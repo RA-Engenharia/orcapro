@@ -8421,7 +8421,7 @@ modulos: [
 { id: "carpintaria", nome: "Carpintaria", g: "orcar" },
 { id: "propmodelos", nome: "Modelos de Proposta", curto: "Modelos de proposta", g: "orcar" },
 { id: "bases", nome: "Bases e Composições", curto: "Bases e composições", g: "orcar" },
-{ id: "bim", nome: "BIM 3D ao 7D", curto: "BIM" } ,
+{ id: "bim", nome: "BIM 3D ao 7D", curto: "NativBIM" } ,
 { id: "clientes", nome: "Clientes", g: "obra" },
 { id: "contratos", nome: "Contratos", g: "obra" },
 { id: "obras", nome: "Obras", g: "obra" },
@@ -8668,11 +8668,16 @@ return;
 try { window.open(base + "/admin", "_blank", "noopener"); }
 catch (e) { if (typeof UI !== "undefined") UI.toast("Não consegui abrir o painel de vendas.", "erro"); }
 },
+MARCA_MENU: { bim: "img/nativbim.svg", cplpro: "img/cplpro.svg" },
+_sbIcone: function (id, tam) {
+var src = this.MARCA_MENU.hasOwnProperty(id) ? this.MARCA_MENU[id] : "";
+return src ? '<img class="sb-prod" src="' + src + '" width="24" height="24" alt="" draggable="false">' : svg(id, tam);
+},
 _sbItem: function (m, viewAtiva, dentroDeGrupo) {
 var nome = typeof MenuArvore !== "undefined" ? MenuArvore.rotulo(m) : (m.curto || m.nome);
 var tr = !!this._trancadoModela && this._trancadoModela(m.id);
 return '<button class="sb-item' + (m.id === viewAtiva ? " on" : "") + (dentroDeGrupo ? " sb-filho" : "") + (tr ? " sb-trancado" : "")
-+ '" data-view="' + m.id + '"' + (tr ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + svg(m.id, dentroDeGrupo ? 16 : 20) + '</span><span class="sb-rot">'
++ '" data-view="' + m.id + '"' + (tr ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + this._sbIcone(m.id, dentroDeGrupo ? 16 : 20) + '</span><span class="sb-rot">'
 + Util.esc(nome) + (tr && typeof Icones !== "undefined" ? ' <span class="sb-cadeado" aria-label="trancado">' + Icones.get("cadeado", 11) + "</span>" : "") + "</span></button>";
 },
 _abertosChave: function () { return this._menuChave() + ":grp"; },
@@ -8879,12 +8884,13 @@ return "";
 })()
 + escondidos.map(function (m) {
 var trM = !!self._trancadoModela && self._trancadoModela(m.id);
-return '<button class="sb-item' + (trM ? " sb-trancado" : "") + '" data-view="' + m.id + '"' + (trM ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + svg(m.id, 19) + "</span><span>" + m.nome + "</span></button>";
+return '<button class="sb-item' + (trM ? " sb-trancado" : "") + '" data-view="' + m.id + '"' + (trM ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + self._sbIcone(m.id, 19) + "</span><span>" + m.nome + "</span></button>";
 }).join("") + "</div></div>";
 }
 var est = '<style id="sb-menu-css">'
 + ".sb-grp-bt{width:100%}"
 + ".sb-item.sb-filho .sb-ic{opacity:.8}"
++ ".sb-ic .sb-prod{display:block;width:24px;height:24px;margin:-2px -1px;flex:none}"
 + ".sb-grp-bt.tem-ativo{color:#fff;background:rgba(255,255,255,.10)}"
 + ".sb-grp-bt.tem-ativo .sb-ic{opacity:1;color:#fff}"
 + ".sb-mais{position:relative}"
@@ -92177,5 +92183,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=0d77e9bff3"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=91fbfd7924","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=c320f215c0"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=7692b5ff6e"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=91fbfd7924","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=463c5ca1b8"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

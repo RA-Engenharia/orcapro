@@ -17,6 +17,9 @@
  * ⚠ Nenhuma cor escrita no desenho: só classe (ix-…). Cor escrita não acompanha o tema escuro nem o desabilitado.
  * Desenho próprio: nada copiado de biblioteca nem de programa comercial.
  *
+ * O CONTORNO É PRETO e o cheio de cor é meio transparente desde 26/12/2026 (pedido do RT da RA): ver `corpo`. O traço de cor que fecha a figura
+ * sai preto sozinho; o traço de cor solto (cota, fio, eixo) continua na cor. "ct" é o contorno escrito à mão (o selo redondo).
+ *
  * Como se escreve: "camada:primitivas|camada:primitivas", pintadas NA ORDEM escrita. Primitiva: caminho "M…", "c cx cy r", "e cx cy rx ry".
  *   n traço neutro · nt traço neutro fraco · nd tracejado · a b c faces neutras (clara, média, escura) · s cinza sozinho (cabo, alça, parede de planta) · w papel · wl/wf branco sobre cor
  *   <cor> traço · <cor>d tracejado · <cor>1 cheio · <cor>2 claro · <cor>3 sombra      (cor = az pe vd vm am rx ma)
@@ -42,7 +45,7 @@
   /* ---- peças que se repetem (grade 32) ---- */
   function folha(x, y, w, h) { var d = "M" + x + " " + y + "h" + (w - 5) + "l5 5v" + (h - 5) + "h-" + w + "z"; return "w:" + d + "|n:" + d + "M" + (x + w - 5) + " " + y + "v5h5"; }
   function papel(x, y, w, h) { var d = "M" + x + " " + y + "h" + w + "v" + h + "h-" + w + "z"; return "w:" + d + "|n:" + d; }
-  function selo(k, dentro) { return k + "1:c 24.5 24.5 6|wl:" + dentro; }
+  function selo(k, dentro) { return k + "1:c 24.5 24.5 6|ct:c 24.5 24.5 6|wl:" + dentro; }
   var MAIS = selo("vd", "M24.5 21v7M21 24.5h7"), VISTO = selo("vd", "M21.5 24.5l2.3 2.5 4-5"), XIS = selo("vm", "M22 22l5 5M27 22l-5 5"), CICLO = selo("pe", "M21.8 24a2.8 2.8 0 0 1 5-1.2M27.2 25a2.8 2.8 0 0 1-5 1.2M27 20.8v2.2h-2.2M22 28.2v-2.2h2.2");
   var BRILHO = "am1:M24.5 17l1.7 5.3 5.3 1.7-5.3 1.7-1.7 5.3-1.7-5.3-5.3-1.7 5.3-1.7z|am:M24.5 17l1.7 5.3 5.3 1.7-5.3 1.7-1.7 5.3-1.7-5.3-5.3-1.7 5.3-1.7z";
   var RAIO = "am1:M25 14.5l-7.5 9h4.5l-2 7.5 8.5-10.5h-5z|am:M25 14.5l-7.5 9h4.5l-2 7.5 8.5-10.5h-5z";
@@ -328,7 +331,7 @@
     caixaSel: "az2:M2.5 2.500h11v11h-11z|azd:M2.5 2.500h11v11h-11z|az1:M1 1h3v3h-3zM12 1h3v3h-3zM1 12h3v3h-3zM12 12h3v3h-3z",
     expandir: "n:M1.5 5.500v-4h4M10.5 1.500h4v4M14.5 10.500v4h-4M5.5 14.500h-4v-4",
     restaurar: "a:M5.5 1.500h9v8h-9z|n:M5.5 1.500h9v8h-9z|w:M1.5 5.500h9v8h-9z|n:M1.5 5.500h9v8h-9zM1.5 7.500h9",
-    lixeira: "vm2:M3.5 4.500h9l-1 10h-7z|vm:M3.5 4.500l1 10h7l1-10M1.5 4.500h13M6 4.500v-2.500h4v2.500M6.5 7v5M9.5 7v5",
+    lixeira: "vm1:M3.5 4.500h9l-1 10h-7z|n:M3.5 4.500l1 10h7l1-10M1.5 4.500h13M6 4.500v-2.500h4v2.500|wl:M6.5 7v5M9.5 7v5",
     editar: "am1:M12 1.500l2.5 2.5-8.5 8.5-3.5 1 1-3.500z|am:M12 1.500l2.5 2.5-8.5 8.5-3.5 1 1-3.500zM10 3.500l2.5 2.5",
     copiar: "a:M1.5 1.500h8v10h-8z|n:M1.5 1.500h8v10h-8z|w:M5.5 4.500h9v10h-9z|az:M5.5 4.500h9v10h-9z|nt:M7.5 7.500h5M7.5 10.500h5",
     tabela: "w:M1.5 2.500h13v11h-13z|az1:M1.5 2.500h13v3h-13z|n:M1.5 2.500h13v11h-13zM1.5 5.500h13M1.5 9.500h13M6.5 2.500v11",
@@ -440,7 +443,7 @@
     vassoura: "ma:M14 1.500l-6 7M14.5 2l-6 7|am1:M6 7l4 3.5-3.5 4h-5c2-1.5 3-4 4.5-7.500z|am:M6 7l4 3.5-3.5 4h-5c2-1.5 3-4 4.5-7.500zM5 14.500l2-3.5",
     livro: "az1:M2.5 1.500h11v11h-11z|az:M2.5 1.500h11v11h-11z|az3:M2.5 1.500h2.500v11h-2.500z|w:M2.5 12.500h11v2h-11z|n:M2.5 12.500h11v2h-11z|wl:M7 4.500h4.500M7 7h3",
     relatorio: FL + "|nt:M5 7.500h6M5 9.500h6|az1:M5 11h2v2.500h-2zM8 10h2v3.500h-2z",
-    grafico: "n:M1.5 1.500v13h13|b:M3.5 9h2.500v5h-2.500z|az2:M7 6h2.500v8h-2.500z|az1:M10.5 3h2.500v11h-2.500z",
+    grafico: "n:M1.5 1.500v13h13|b:M3.5 9h2.500v5h-2.500z|az2:M7 6h2.500v8h-2.500z|az1:M10.5 3h2.500v11h-2.500z|n:M3.5 14.5v-5.500h2.500v5.500M7 14.5v-8.500h2.500v8.500M10.5 14.5v-11.500h2.500v11.500",
     pavimentos: "b:M2.5 11l5.5-2.5 5.5 2.5-5.5 2.500z|a:M2.5 8l5.5-2.5 5.5 2.5-5.5 2.500z|n:M2.5 11l5.5 2.5 5.5-2.500M2.5 8l5.5 2.5 5.5-2.5|az1:M2.5 5l5.5-2.5 5.5 2.5-5.5 2.500z|az:M2.5 5l5.5-2.5 5.5 2.5-5.5 2.500z",
     mao: "am2:M4.5 9v-4a1 1 0 0 1 2 0v-2a1 1 0 0 1 2 0v0a1 1 0 0 1 2 0v2a1 1 0 0 1 2 0v5c0 3-1.5 4.5-4 4.500s-3.5-1-4.5-3l-2-3.500a1 1 0 0 1 2.5-1z|n:M4.5 10v-5a1 1 0 0 1 2 0v3M6.5 8v-5a1 1 0 0 1 2 0v5M8.5 8v-4.500a1 1 0 0 1 2 0v4.500M10.5 8v-2.500a1 1 0 0 1 2 0v4.500c0 3-1.5 4.5-4 4.500s-3.5-1-4.5-3l-2-3.500a1 1 0 0 1 2.5-1"
   };
@@ -472,18 +475,45 @@
     if (p[0] === "e") return '<ellipse cx="' + p[1] + '" cy="' + p[2] + '" rx="' + p[3] + '" ry="' + p[4] + '"/>' + resto;
     return '<circle cx="' + p[1] + '" cy="' + p[2] + '" r="' + p[3] + '"/>' + resto;
   }
-  function corpo(def) {
-    var h = "", ls = def.split("|"), i, m, q, ps, s;
+  /* CONTORNO PRETO (26/12/2026, pedido do RT da RA: "as linhas que delimitam tem que ser linha preta... e as cores com um pouquinho de
+     transparência"). O desenho continua escrito com a linha da cor; aqui se separa o que DELIMITA (preto, ix-ct) do que É a cor:
+       - traço de cor que fecha a forma (termina em z, círculo, elipse) ou que acompanha a borda de um cheio do mesmo desenho → contorno;
+       - traço de cor solto (a linha da cota, o fio, a seta de eixo) → continua na cor: ele não delimita nada, ele é o assunto.
+     ⚠ Pintar todo traço de cor de preto apagava o significado: a cota roxa, os três fios e o eixo viravam o mesmo risco. */
+  function pedacos(p) {   /* "M…zM…" e "c 8 8 6M1 2h3" em partes */
+    var o = [], i = p.charAt(0) === "M" ? 0 : p.indexOf("M"); if (i < 0) return [p];
+    if (i > 0) o.push(p.slice(0, i));
+    return o.concat(p.slice(i).split(/(?=M)/));
+  }
+  function borda(p, cheios) {
+    if (p.charAt(0) !== "M" || /z\s*$/.test(p)) return true;
+    for (var i = 0; i < cheios.length; i++) if (cheios[i].indexOf(p) >= 0) return true;
+    return false;
+  }
+  /* cheio de cor escrito SEM linha: nestes o cheio é a própria figura (a seta, a letra, o selo) e leva o contorno; nos outros é um detalhe
+     dentro da figura (a faixa clara do tubo, o brilho) e contornar cada um viraria um borrão a 16 px */
+  var CONTORNAR = {}; "baixar enviar importar exportar texto tiposTexto pdf mover disciplinas check niveis auditar novaFolha familiaNova fecharInativas".split(" ").forEach(function (n) { CONTORNAR[n] = 1; });
+  function corpo(def, contornar) {
+    var h = "", ls = def.split("|"), i, m, q, ps, s, k, cheios = [], ct, c2;
+    for (i = 0; i < ls.length; i++) if (/^(?:az|pe|vd|vm|am|rx|ma)[123]:|^[abcsw]:/.test(ls[i])) cheios.push(ls[i]);
     for (i = 0; i < ls.length; i++) {
       q = ls[i].indexOf(":"); if (q < 0) continue;
-      ps = ls[i].slice(q + 1).split(";"); s = "";
-      for (m = 0; m < ps.length; m++) if (ps[m]) s += prim(ps[m]);
-      h += '<g class="ix-' + ls[i].slice(0, q) + '">' + s + "</g>";
+      k = ls[i].slice(0, q); ps = ls[i].slice(q + 1).split(";"); s = ""; ct = ""; c2 = /^(?:az|pe|vd|vm|am|rx|ma)$/.test(k);
+      for (m = 0; m < ps.length; m++) if (ps[m]) {
+        if (!c2) { s += prim(ps[m]); continue; }
+        pedacos(ps[m]).forEach(function (p) { if (borda(p, cheios)) ct += prim(p); else s += prim(p); });
+      }
+      if (s) h += '<g class="ix-' + k + '">' + s + "</g>";
+      if (contornar && /^(?:az|pe|vd|vm|am|rx|ma)1$/.test(k)) for (m = 0; m < ps.length; m++) pedacos(ps[m]).forEach(function (p) {
+        if (!p) return; for (var z = 0; z < ls.length; z++) if (z !== i && ls[z].indexOf(p) >= 0) return;   /* já tem linha */
+        ct += prim(p);
+      });
+      if (ct) h += '<g class="ix-ct">' + ct + "</g>";
     }
     return h;
   }
   var CACHE = {};
-  function montar(tab, nome, grade) { var k = grade + nome; if (!CACHE[k]) CACHE[k] = corpo(tab[nome]); return CACHE[k]; }
+  function montar(tab, nome, grade) { var k = grade + nome; if (!CACHE[k]) CACHE[k] = corpo(tab[nome], grade === 16 && CONTORNAR[nome]); return CACHE[k]; }
   function tem(o, k) { return !!k && Object.prototype.hasOwnProperty.call(o, k); }
 
   var MARCA = '<defs><linearGradient id="@a" gradientUnits="userSpaceOnUse" x1="317" y1="121.6" x2="317" y2="277.1"><stop offset="0" stop-color="#1d446f"/><stop offset="1" stop-color="#0b1d35"/></linearGradient><linearGradient id="@i" gradientUnits="userSpaceOnUse" x1="259.1" y1="92.6" x2="394.3" y2="83"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9d9ec"/></linearGradient>' +
@@ -520,7 +550,7 @@
       var s = this.svg(nome, tam, comando); if (s) return s;
       if (!global.Icones || !global.Icones.solo) return "";
       s = global.Icones.solo(nome, tam || 16);
-      return s ? s.replace('class="ic-svg"', 'class="ic-svg icx' + (COR[nome] ? " icx-" + COR[nome] : "") + '"') : "";
+      return s ? s.replace('class="ic-svg"', 'class="ic-svg icx' + (COR[nome] ? " icx-" + COR[nome] : "") + (s.indexOf("ic-kf") > 0 ? " icx-cheio" : "") + '"') : "";   /* icx-cheio: tem cheio de cor, então a linha dele vira contorno preto */
     },
     /* a cor de significado do ícone v2 ("" = azul, a de sempre) */
     corDe: function (nome) { return COR[nome] || ""; },

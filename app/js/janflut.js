@@ -61,12 +61,14 @@
     var x = Math.max(num(p.left, 0) + 8, p.right - w - 12 - off), y = p.top + 12 + off;
     return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: null, hMax: Math.round(Math.max(160, p.bottom - y - 12)) };
   }
+  /* a janela sai do palco pelos lados ou por cima? (1 px de folga do arredondamento) */
+  function foraDoPalco(r, p) { return !!(r && p && r.width > 0 && (r.left < p.left - 1 || r.right > p.right + 1 || r.top < p.top - 1)); }
   function chave(tipo) { return PREFIXO + String(tipo || "geral").replace(/[^a-z0-9_-]+/gi, "-").toLowerCase(); }
   function lerEstado(tipo, ls) {
     try { var s = (ls || global.localStorage).getItem(chave(tipo)); if (!s) return null; var o = JSON.parse(s); return o && typeof o === "object" ? o : null; } catch (e) { return null; }
   }
   function gravarEstado(tipo, o, ls) {
-    try { (ls || global.localStorage).setItem(chave(tipo), JSON.stringify({ x: o.x, y: o.y, w: o.w, h: o.h, estado: o.estado === "max" ? "max" : "normal" })); return true; } catch (e) { return false; }
+    try { (ls || global.localStorage).setItem(chave(tipo), JSON.stringify(o.arrastada ? { x: o.x, y: o.y, w: o.w, h: o.h, estado: o.estado === "max" ? "max" : "normal", arrastada: 1 } : { x: o.x, y: o.y, w: o.w, h: o.h, estado: o.estado === "max" ? "max" : "normal" })); return true; } catch (e) { return false; }
   }
   /* o estado guardado volta só como normal/max: minimizado ao reabrir esconderia a janela que a pessoa acabou de pedir */
   function estadoAoAbrir(salvo) { return salvo && salvo.estado === "max" ? "max" : "normal"; }
@@ -130,7 +132,7 @@
     if (!j || !j.tipo || j.estado === "min" || j.estado === "fora") return;
     var r = j.estado === "max" && j.normal ? j.normal : retAtual(j);
     if (!(r && r.w > 0)) return;   /* oculta mede 0: não grava um tamanho que a encolheria a 220 px na próxima abertura */
-    gravarEstado(j.tipo, { x: r.x, y: r.y, w: r.w, h: r.h, estado: j.estado });
+    gravarEstado(j.tipo, { x: r.x, y: r.y, w: r.w, h: r.h, estado: j.estado, arrastada: j.arrastada });
   }
 
   function minimizar(j) {
@@ -188,15 +190,16 @@
     barra.addEventListener("pointerdown", function (e) {
       if (e.button !== 0 || (e.target && e.target.closest && e.target.closest(".jn-bt"))) return;
       if (j.estado === "max") return;
-      var r = mover.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      var r = mover.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, andou = false;
       frente(j);
       try { barra.setPointerCapture(e.pointerId); } catch (eC) {}
       function mv(ev) {
+        andou = true;
         var l = limitar({ x: ev.clientX - dx, y: ev.clientY - dy, w: r.width, h: null }, vw(), vh());
         if (j.modal) { mover.style.position = "fixed"; mover.style.margin = "0"; mover.style.width = r.width + "px"; }
         mover.style.left = l.x + "px"; mover.style.top = l.y + "px";
       }
-      function up() { barra.removeEventListener("pointermove", mv); barra.removeEventListener("pointerup", up); barra.removeEventListener("pointercancel", up); if (!j.modal) salvar(j); }
+      function up() { barra.removeEventListener("pointermove", mv); barra.removeEventListener("pointerup", up); barra.removeEventListener("pointercancel", up); if (!j.modal) { if (andou) j.arrastada = true; salvar(j); } }
       barra.addEventListener("pointermove", mv); barra.addEventListener("pointerup", up); barra.addEventListener("pointercancel", up);
       e.preventDefault();
     });
@@ -446,6 +449,8 @@
          Propriedades e da fita. Quem ficou com esse canto gravado (x = 0 sem nunca ter arrastado, com o y de nascer) volta para o lugar certo. */
       var salvo = lerEstado(j.tipo), r = el.getBoundingClientRect ? el.getBoundingClientRect() : null, pal = o.palco ? posNoPalco(r && r.width ? r.width : 360, palcoBim(), 0) : null;
       if (salvo && salvo.x === 0 && r && Math.abs(salvo.y - r.top) < 1) salvo = null;
+      if (salvo && salvo.arrastada) j.arrastada = true;
+      else if (salvo && pal && foraDoPalco({ left: salvo.x, top: salvo.y, right: salvo.x + num(salvo.w, 0), width: num(salvo.w, 0) }, palcoBim())) salvo = null;   /* gravada com o desenho mais largo */
       el.style.right = "auto"; el.style.resize = "both";   /* a altura máxima é a do dono (o cartão tem a sua) */
       aplicarRet(j, salvo ? { x: salvo.x, y: salvo.y, w: salvo.w, h: salvo.h } : pal || { x: r ? r.left : vw() - 380, y: r ? r.top : 120, w: r && r.width ? r.width : 360, h: null });
       if (pal && !salvo) el.style.maxHeight = pal.hMax + "px";
@@ -454,6 +459,11 @@
       /* o dono escondeu o cartão (aplicou/cancelou): a pílula sai junto */
       if (global.MutationObserver) { try { new global.MutationObserver(function () { if (el.style.display === "none" && j.pilula) { if (j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula); j.pilula = null; el.classList.remove("jn-min"); j.estado = "normal"; } }).observe(el, { attributes: true, attributeFilter: ["style"] }); } catch (eM) {} }
       lista.push(j);
+    } else if (o.palco && j.estado === "normal" && !j.arrastada) {
+      /* ⚠ o desenho mudou de tamanho desde a última vez (abriu um painel ao lado, a aba, ou o próprio cartão alargou): sem isto o cartão ficava no canto de
+         antes, em cima do painel (26/12/2026). Só para quem NINGUÉM arrastou: posição escolhida pela pessoa fica. A gravação também acontece ao minimizar e ao fechar: ela sozinha não diz que houve arrasto. */
+      var pc = palcoBim(), rc = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (foraDoPalco(rc, pc)) { var pn = posNoPalco(rc.width, pc, 0); if (pn) { aplicarRet(j, pn); el.style.maxHeight = pn.hMax + "px"; } }
     }
     if (o.titulo) j.titulo = String(o.titulo);
     var bar = el.firstElementChild && el.firstElementChild.classList && el.firstElementChild.classList.contains("jn-barra") ? el.firstElementChild : null;
@@ -477,7 +487,7 @@
     /* "há modal VISÍVEL?" — minimizado conta como não */
     modalVisivel: function () { return !!(doc && doc.getElementById("modal-bg")); }, maximizar: api(maximizar), fechar: api(fechar), destacar: api(destacar),
     /* motor puro (teste de unidade) */
-    _limitar: limitar, _posInicial: posInicial, _posNoPalco: posNoPalco, _yDoPadrao: yDoPadrao, _chave: chave, _lerEstado: lerEstado, _gravarEstado: gravarEstado, _estadoAoAbrir: estadoAoAbrir
+    _limitar: limitar, _posInicial: posInicial, _posNoPalco: posNoPalco, _foraDoPalco: foraDoPalco, _yDoPadrao: yDoPadrao, _chave: chave, _lerEstado: lerEstado, _gravarEstado: gravarEstado, _estadoAoAbrir: estadoAoAbrir
   };
   global.JanelasFlut = JanelasFlut;
   if (typeof module !== "undefined" && module.exports) module.exports = JanelasFlut;

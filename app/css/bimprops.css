@@ -23,23 +23,50 @@
 .bp1-tipo:hover { background: var(--rv-hover); }
 .bp1-tipo:disabled { cursor: default; color: var(--rv-tx-off); }
 .bp1-tipo-fam { font-size: var(--t-mini); color: var(--rv-tx-fraco); }
-.bp1-tipo-nome { font-weight: var(--p-forte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bp1-tipo-nome { font-weight: var(--p-forte); overflow-wrap: anywhere; max-width: 100%; }   /* o nome INTEIRO, em quantas linhas precisar */
+/* a janela de TROCAR O TIPO (js/bimtipocartoes.js): ao lado do painel, um cartão por tipo com a miniatura, o nome inteiro e a espessura.
+   position: fixed porque o painel é estreito e rola: dentro dele o nome saía cortado */
 .bp1-tipos {
-  position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 20;
-  background: var(--rv-painel-bg); color: var(--rv-painel-tx);
-  border: 1px solid var(--rv-linha-forte); box-shadow: 0 6px 18px var(--rv-sombra);
-  max-height: 320px; display: flex; flex-direction: column;
+  position: fixed; z-index: 60; box-sizing: border-box; display: flex; flex-direction: column; outline: 0;
+  background: var(--rv-painel-bg); color: var(--rv-painel-tx); font-size: var(--t-mini);
+  border: 1px solid var(--rv-linha-forte); border-radius: 6px; box-shadow: 0 10px 30px var(--rv-sombra);
 }
-.bp1-tipos-busca {
-  margin: 4px; padding: 2px 5px; font: inherit; font-size: var(--t-mini);
-  background: var(--rv-tela); color: var(--rv-painel-tx); border: 1px solid var(--rv-linha-forte); border-radius: 2px;
+.bp1-tipos-cab { display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 2px 14px; }
+.bp1-tipos-tit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.bp1-tipos-tit span { font-size: var(--t-mini); color: var(--rv-tx-fraco); }
+.bp1-tipos-x { flex: none; width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.bp1-tipos-x:hover { background: var(--rv-hover); }
+.bp1-tipos .bp1-tipos-busca {
+  width: auto; height: 34px; box-sizing: border-box; margin: 6px 14px; padding: 4px 10px; font: inherit; font-size: 13px;
+  background: var(--rv-tela); color: var(--rv-painel-tx); border: 1px solid var(--rv-linha-forte); border-radius: 4px;
 }
-.bp1-tipos-lista { list-style: none; margin: 0; padding: 0 0 4px; overflow: auto; font-size: var(--t-mini); }
-.bp1-tipos-grupo { padding: 4px 8px 2px; font-weight: var(--p-forte); font-size: var(--t-mini); color: var(--rv-tx-fraco); }
-.bp1-tipos-item { padding: 3px 8px 3px 16px; cursor: pointer; }
-.bp1-tipos-item:hover, .bp1-tipos-item.bp1-ativo { background: var(--rv-hover); }
-.bp1-tipos-item.bp1-atual { font-weight: var(--p-forte); }
-.bp1-tipos-vazio { padding: 6px 8px; color: var(--rv-tx-fraco); }
+.bp1-tipos-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 0 14px 8px; border-bottom: 1px solid var(--rv-linha); }
+.bp1-tipos-chip { padding: 4px 9px; border: 1px solid var(--rv-linha-forte); border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: var(--t-mini); cursor: pointer; }
+.bp1-tipos-chip:hover { background: var(--rv-hover); }
+.bp1-tipos-chip[aria-pressed="true"] { background: var(--rv-painel-tx); border-color: var(--rv-painel-tx); color: var(--rv-painel-bg); }
+.bp1-tipos-chip-sep { margin-left: 8px; }
+.bp1-tipos .bp1-tipos-esp { width: auto; height: 27px; padding: 2px 6px; font: inherit; font-size: var(--t-mini); background: var(--rv-tela); color: inherit; border: 1px solid var(--rv-linha-forte); border-radius: 4px; }
+.bp1-tipos-lista { list-style: none; margin: 0; padding: 4px 14px 12px; overflow: auto; flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; align-content: start; }
+.bp1-tipos-grupo { grid-column: 1 / -1; padding: 10px 0 1px; font-weight: var(--p-forte); font-size: 13px; color: var(--rv-painel-tx); }
+.bp1-tipos-grupo[data-n]::after { content: attr(data-n) " tipos"; margin-left: 8px; font-weight: 400; font-size: var(--t-mini); color: var(--rv-tx-fraco); }
+.bp1-tipos-item { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px 8px; border: 1px solid var(--rv-linha); border-radius: 5px; background: var(--rv-tela); cursor: pointer; line-height: 1.3; }
+.bp1-tipos-item.bp1-ativo { border-color: var(--rv-painel-tx); background: var(--rv-hover); }
+.bp1-tipos-item.bp1-atual { box-shadow: inset 0 0 0 2px var(--rv-ativo-borda); }
+/* o fundo da miniatura é claro nos dois temas: as cores dela são as do material (branco da massa, cinza do bloco), não as da tela */
+.bp1-tipos-img { display: block; width: 100%; aspect-ratio: 176 / 132; box-sizing: border-box; object-fit: contain; border-radius: 3px; background: #f3f5f7; overflow: hidden; }
+.bp1-tipos-img svg { display: block; width: 100%; height: 100%; }
+.bp1-tipos-img:not([src]):is(img) { color: transparent; }
+.bp1-tipos-nome { font-weight: var(--p-forte); overflow-wrap: anywhere; }
+.bp1-tipos-res { color: var(--rv-tx-fraco); }
+.bp1-tipos-hoje { position: absolute; top: 10px; left: 12px; padding: 1px 7px; border-radius: 3px; background: var(--rv-sel); color: var(--rv-painel-tx); font-weight: var(--p-forte); }
+.bp1-sem-img .bp1-tipos-hoje { position: static; align-self: flex-start; }
+.bp1-tipos-vazio { grid-column: 1 / -1; padding: 24px 0; color: var(--rv-tx-fraco); }
+.bp1-tipos-pe { flex: none; height: 84px; box-sizing: border-box; overflow: auto; padding: 8px 14px; border-top: 1px solid var(--rv-linha); line-height: 1.4; }
+.bp1-tipos-pe[hidden] { display: none; }
+.bp1-tipos-pe b { display: block; }
+.bp1-tipos-nota { color: var(--rv-tx-fraco); }
+.rv-tipo-mini.bp1-mini-parede { width: 62px; height: 46px; padding: 1px; box-sizing: border-box; background: #f3f5f7; cursor: pointer; }
+.bp1-mini-parede svg { width: 100%; height: 100%; display: block; }
 
 /* o retrato da peça no alto (js/retratopeca.js) e a foto de cada tipo na lista */
 .bp1-topo-foto { flex-wrap: wrap; }
@@ -49,9 +76,6 @@
 .rv-foto img:not([src]) { visibility: hidden; }
 .rv-foto-icone { background: #fff; }
 .rv-foto-icone img { object-fit: contain; padding: 12% 0; box-sizing: border-box; opacity: .75; }
-.bp1-tipos-item.bp1-com-foto { display: flex; align-items: center; gap: 9px; padding-left: 8px; min-height: 40px; }
-.bp1-com-foto img { flex: none; width: 48px; height: 38px; object-fit: contain; border-radius: 3px; background: #dcdfe1; }
-.bp1-com-foto img:not([src]) { color: transparent; }
 
 /* ---- linha do filtro, Editar tipo e menu */
 .bp1-linha { flex-wrap: wrap; }

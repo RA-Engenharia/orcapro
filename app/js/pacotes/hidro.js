@@ -47542,6 +47542,7 @@ function segSeg(p1, q1, p2, q2) { var H = HR(); return H && H._int && H._int.seg
 var RESERVATORIOS = { "ra-caixa-dagua": 1, "hid-caixa-dagua": 1, "hid-reservatorio-tanque": 1 };
 var GEO_BAR = {
 declividade: 0.005,
+faixaCruzamento: 0.60,
 tocoMin: 0.30,
 voltasCota: 5,
 passoPasse: 0.10,
@@ -48417,14 +48418,25 @@ var yAlvo = daPlanoR ? r4(PlR.y0 + PlR.faltaMax) : yAlvoEst, At = P3(A.x, cx.S.y
 var cT = conflito(At, Ab, rS, function (Tq) { return Tq.volume && Tq.id === cx.id; });
 if (!cT) {
 var nF = soCol(Pl.folhas), nSC = Pl.semCaminho.length, nCF = Pl.colunasFora.length;
+var contorna = true, usouSob = false;
+function sobEsgoto(yP) {
+return existentes.filter(function (t) {
+if (t.sistema !== "esgoto" && t.sistema !== "pluvial" || d2(t.a, t.b) <= TOL || Math.abs(t.a.y - t.b.y) > d2(t.a, t.b)) return false;
+var yT = Math.min(t.a.y, t.b.y), mx = (t.a.x + t.b.x) / 2, mz = (t.a.z + t.b.z) / 2; if (yT <= yP + EPS || yT - t.r - (yP + rS) > GEO_BAR.faixaCruzamento) return false;
+return !Ap.lajes.some(function (L) { return L.topo > yP + EPS && L.topo < yT && mx >= L.x0 - EPS && mx <= L.x1 + EPS && mz >= L.z0 - EPS && mz <= L.z1 + EPS; });
+}).map(function (t) { return { a: P3(t.a.x, yP, t.a.z), b: P3(t.b.x, yP, t.b.z), r: t.r, sistema: t.sistema, id: t.id, sob: true }; });
+}
+function baseEm(Ab) { var sb = contorna ? sobEsgoto(Ab.y) : []; if (sb.length) usouSob = true; return baseTopo.concat([{ a: At, b: Ab, r: rS, sistema: "agua_fria", id: "tomada" }]).concat(sb); }
 var yTent = yAlvo, Pl2 = null, Ab2 = Ab;
 var MAX_TENT = 10, plOk = null, abOk = null;
 function serve(Px) { return Px && !Px.baixa && !Px.colunaFalha && soCol(Px.folhas) >= Math.max(nF, daPlanoR ? 0 : 1) && Px.semCaminho.length <= nSC && Px.colunasFora.length <= nCF && !(Px.faltaMax > 1 / CASAS); }
+for (var iV = 0; iV < 2 && !plOk; iV++) {
+if (iV) { if (!usouSob) break; contorna = false; yTent = yAlvo; novos = baseTopo.slice(); }
 for (var iT = 0; iT < MAX_TENT && yTent < cx.S.y - GEO_BAR.descidaMin + EPS; iT++) {
 Ab2 = P3(A.x, yTent, A.z);
 if (iT > 0) novos = baseTopo.slice();
 if (iT > 0 && conflito(At, Ab2, rS, function (Tq) { return Tq.volume && Tq.id === cx.id; })) break;
-Pl2 = planejarCom(yTent, baseTopo.concat([{ a: At, b: Ab2, r: rS, sistema: "agua_fria", id: "tomada" }]), true);
+Pl2 = planejarCom(yTent, baseEm(Ab2), true);
 if (Pl2.baixa || Pl2.colunaFalha) break;
 if (Pl2.faltaMax > 1 / CASAS) { yTent = r4(Math.ceil((yTent + Pl2.faltaMax) * 100 - EPS) / 100); continue; }
 if (!serve(Pl2)) break;
@@ -48432,8 +48444,9 @@ plOk = Pl2; abOk = Ab2;
 if (!(Pl2.decl < decl0 - EPS)) break;
 yTent = r4(yTent + 0.02);
 }
-if (plOk && Pl2 !== plOk) { novos = baseTopo.slice(); Ab2 = abOk; Pl2 = planejarCom(abOk.y, baseTopo.concat([{ a: At, b: Ab2, r: rS, sistema: "agua_fria", id: "tomada" }]), true); }
-if (plOk && serve(Pl2)) { Pl = Pl2; tomada = { a: At, b: Ab2 }; }
+}
+if (plOk && Pl2 !== plOk) { novos = baseTopo.slice(); Ab2 = abOk; Pl2 = planejarCom(abOk.y, baseEm(Ab2), true); }
+if (plOk && serve(Pl2)) { Pl = Pl2; tomada = { a: At, b: Ab2 }; novos = novos.filter(function (q) { return !q.sob; }); }
 } else aviso(nome + ": a descida do barrilete até a laje (tomada vertical na saída) esbarra em " + cT.com + " — o barrilete ficou na cota da saída (sem os 5 kPa da NBR 5626:2020 6.9.3); gire a caixa (a saída para o lado livre) e trace de novo", [cx.id, cT.com],
 { tipo: "ops", ops: [{ op: "instancia", id: cx.id, rotY: r4(cx.rot + Math.PI / 2) }], texto: "girar a caixa 90° (a saída para outro lado)" });
 }

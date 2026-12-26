@@ -947,6 +947,11 @@
       try { mini.innerHTML = global.Icones ? global.Icones.get(md.tipo && md.tipo.cat === "parede" ? "parede" : (md.tipo && md.tipo.cat === "pilar" ? "pilar" : "quadrado"), 26) : ""; } catch (e) {}
       var foto = this._foto(doc, ctx, md, function (cx) { if (cx.parentNode === topo) { topo.replaceChild(mini, cx); topo.className = topo.className.replace(" bp1-topo-foto", ""); } });
       if (foto) topo.className += " bp1-topo-foto";
+      /* parede: no lugar do ícone genérico, a miniatura do tipo que está na peça (o clique nela também abre a troca) */
+      if (!foto && md.tipo && md.tipo.cat === "parede" && !md.tipo.varios && global.BimTipoCartoes) {
+        var svgT = ""; try { svgT = global.BimTipoCartoes.miniatura(global.BimTipoCartoes.ler({ id: md.tipo.tipoId, nome: md.tipo.nome, campos: elDe(ctx.estado, md.ids[0]) }, global.AlvTipos)); } catch (eM) { svgT = ""; }
+        if (svgT) { mini.innerHTML = svgT; mini.className += " bp1-mini-parede"; mini.title = "Trocar o tipo"; mini.onclick = function () { var b = topo.querySelector("button.bp1-tipo"); if (b && !b.disabled) b.click(); }; }
+      }
       topo.appendChild(foto || mini);
       var sel = el(doc, "div", "rv-tipo-sel bp1-tipo-sel");
       if (!md.tipo) {
@@ -1155,10 +1160,10 @@
       if (ok) this._status("Marcas renumeradas em " + BPm().REGISTRO[cat].nome + ".");
       return ok;
     },
-    trocarTipo: function (itemId, busca) {
+    trocarTipo: function (itemId, busca, escolhido) {
       var ctx = this.contextoTela(), md = ctx && this._tela ? this.modelo(ctx, this._tela.idsTodos, this._tela.filtro) : null;
       if (!md || !md.tipo) return { ok: false, erro: "Escolha uma categoria." };
-      var lista = this._listaTipos(ctx, md, busca || ""), item = lista.filter(function (t) { return t.id === itemId; })[0];
+      var item = escolhido || this._listaTipos(ctx, md, busca || "").filter(function (t) { return t.id === itemId; })[0];
       var r = this.opsTrocarTipo(ctx, md.ids, md.tipo.cat, item);
       if (!r.ok) { this._status(r.erro); return r; }
       if (!this.despachar(r.ops, "Trocar tipo")) return { ok: false, erro: "O editor recusou a troca." };
@@ -1168,7 +1173,7 @@
     _listaTipos: function (ctx, md, busca) {
       var famId = null, c0 = elDe(ctx.estado, md.ids[0]); if (c0 && c0.famId) famId = c0.famId;
       var l = this.tiposDisponiveis(ctx, md.tipo.cat, famId), q = txt(busca).trim().toLowerCase();
-      if (q) l = l.filter(function (t) { return (txt(t.familia) + " " + txt(t.nome)).toLowerCase().indexOf(q) >= 0; });
+      if (q) l = l.filter(function (t) { var x = txt(t.familia) + " " + txt(t.nome); return global.BimTipoCartoes ? global.BimTipoCartoes.bate(x, q) : x.toLowerCase().indexOf(q) >= 0; });
       /* LOTE 3-5 (13/11/2026): torneira e misturador com conjunto ENXUTO — os demais modelos do catálogo ficam "legado" (fora da lista,
          achados pela busca); o tipo continua na família, então o projeto salvo abre igual e o orçamento não muda */
       else { var atual = c0 && c0.tipoId != null ? String(c0.tipoId) : ""; l = l.filter(function (t) { return !t.legado || String(t.tipoFam) === atual; }); }   /* o tipo legado JÁ usado pela peça continua na lista */
@@ -1194,41 +1199,18 @@
     },
     _abrirTipos: function (doc, sel, bt, ctx, md) {
       if (this._abrirCartoes(bt, ctx, md)) return;
-      var self = this, ja = sel.querySelector(".bp1-tipos");
-      if (ja) { ja.parentNode.removeChild(ja); bt.setAttribute("aria-expanded", "false"); return; }
-      var cx = el(doc, "div", "bp1-tipos"), bus = el(doc, "input", "bp1-tipos-busca"), ul = el(doc, "ul", "bp1-tipos-lista");
-      bus.type = "search"; bus.placeholder = "Buscar tipo"; bus.setAttribute("aria-label", "Buscar tipo"); bus.setAttribute("aria-controls", "bp1-tipos-lista");
-      ul.id = "bp1-tipos-lista"; ul.setAttribute("role", "listbox"); ul.setAttribute("aria-label", "Tipos de " + md.tipo.familia);
-      cx.appendChild(bus); cx.appendChild(ul); sel.appendChild(cx); bt.setAttribute("aria-expanded", "true");
-      var ativo = 0, itens = [];
-      function fechar(foco) { if (self._vitrine) { self._vitrine.parar(); self._vitrine = null; } if (cx.parentNode) cx.parentNode.removeChild(cx); bt.setAttribute("aria-expanded", "false"); if (foco) bt.focus(); }
-      function escolher(t) { fechar(false); var r = self.trocarTipo(t.id, bus.value); if (!r.ok) self._status(r.erro); }
-      function pintar() {
-        itens = self._listaTipos(ctx, md, bus.value); ul.innerHTML = "";
-        var grupo = null;
-        itens.forEach(function (t, i) {
-          if (t.familia !== grupo) { grupo = t.familia; var gh = el(doc, "li", "bp1-tipos-grupo", grupo || ""); gh.setAttribute("role", "presentation"); ul.appendChild(gh); }
-          var li = el(doc, "li", "bp1-tipos-item" + (t.id === md.tipo.tipoId ? " bp1-atual" : "") + (i === ativo ? " bp1-ativo" : ""), t.nome);
-          li.setAttribute("role", "option"); li.setAttribute("aria-selected", t.id === md.tipo.tipoId ? "true" : "false"); li.id = "bp1-t-" + i;
-          li.setAttribute("data-bp1-tipo", t.id);
-          if (t.famId != null && global.RetratoPeca && global.RetratoPeca.disponivel()) { li.className += " bp1-com-foto"; var im = doc.createElement("img"); im.alt = ""; im.setAttribute("data-bp1-foto", String(i)); li.insertBefore(im, li.firstChild); }
-          li.onmousedown = function (ev) { ev.preventDefault(); escolher(t); };
-          ul.appendChild(li);
-        });
-        if (!itens.length) { var v = el(doc, "li", "bp1-tipos-vazio", "Nenhum tipo com \"" + bus.value + "\"."); v.setAttribute("role", "presentation"); ul.appendChild(v); }
-        if (itens[ativo]) bus.setAttribute("aria-activedescendant", "bp1-t-" + ativo);
-        self._fotosTipos(ul, itens, ctx);
-      }
-      bus.oninput = function () { ativo = 0; pintar(); };
-      bus.onkeydown = function (ev) {
-        if (ev.key === "ArrowDown") { ev.preventDefault(); ativo = Math.min(itens.length - 1, ativo + 1); pintar(); }
-        else if (ev.key === "ArrowUp") { ev.preventDefault(); ativo = Math.max(0, ativo - 1); pintar(); }
-        else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); if (itens[ativo]) escolher(itens[ativo]); }
-        else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); fechar(true); }
-      };
-      bus.onblur = function () { setTimeout(function () { if (cx.parentNode && !cx.contains(doc.activeElement)) fechar(false); }, 150); };
-      var at = 0; this._listaTipos(ctx, md, "").forEach(function (t, i) { if (t.id === md.tipo.tipoId) at = i; }); ativo = at;
-      pintar(); bus.focus();
+      var self = this, TC = global.BimTipoCartoes, varias = md.pecas.length;
+      if (this._cartoes) { this._cartoes.fechar(true); return; }
+      if (!TC) return;
+      function temFoto(t) { return t.famId != null && !!(global.RetratoPeca && global.RetratoPeca.disponivel()); }
+      bt.setAttribute("aria-expanded", "true");
+      this._cartoes = TC.abrir({ doc: doc, host: sel.parentNode || sel, ancora: bt, atualId: md.tipo.tipoId, tipoAtual: md.tipo.varios ? "" : md.tipo.nome,
+        titulo: varias > 1 ? "Trocar o tipo das " + varias + (md.tipo.cat === "parede" ? " paredes" : " peças") + " selecionadas" : "Trocar o tipo " + (md.tipo.cat === "parede" ? "desta parede" : "desta peça" + (md.tipo.familia ? " (" + txt(md.tipo.familia).toLowerCase() + ")" : "")),
+        rotuloLista: "Tipos de " + md.tipo.familia, dicaBusca: md.tipo.cat === "parede" ? "Buscar, por exemplo: bloco 14 fachada" : "Buscar tipo",
+        itens: function (q) { return self._listaTipos(ctx, md, q); }, ler: function (t) { return TC.ler(t, md.tipo.cat === "parede" ? global.AlvTipos : null); }, temFoto: temFoto,
+        fotos: function (ul, itens) { self._fotosTipos(ul, itens, ctx); },
+        escolher: function (t) { var r = self.trocarTipo(t.id, "", t); if (!r.ok) self._status(r.erro); },
+        aoFechar: function (foco) { self._cartoes = null; if (self._vitrine) { self._vitrine.parar(); self._vitrine = null; } bt.setAttribute("aria-expanded", "false"); if (foco) bt.focus(); } });
     },
 
     /* --------------------------------------------- Editar tipo (diálogo) */

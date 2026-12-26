@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.618",
+versao: "1.2.619",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -19229,12 +19229,13 @@ var off = (num(n, 0) % 6) * 24, w = Math.max(220, Math.min(num(largura, 560), pw
 var x = Math.max(num(p.left, 0) + 8, p.right - w - 12 - off), y = p.top + 12 + off;
 return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: null, hMax: Math.round(Math.max(160, p.bottom - y - 12)) };
 }
+function foraDoPalco(r, p) { return !!(r && p && r.width > 0 && (r.left < p.left - 1 || r.right > p.right + 1 || r.top < p.top - 1)); }
 function chave(tipo) { return PREFIXO + String(tipo || "geral").replace(/[^a-z0-9_-]+/gi, "-").toLowerCase(); }
 function lerEstado(tipo, ls) {
 try { var s = (ls || global.localStorage).getItem(chave(tipo)); if (!s) return null; var o = JSON.parse(s); return o && typeof o === "object" ? o : null; } catch (e) { return null; }
 }
 function gravarEstado(tipo, o, ls) {
-try { (ls || global.localStorage).setItem(chave(tipo), JSON.stringify({ x: o.x, y: o.y, w: o.w, h: o.h, estado: o.estado === "max" ? "max" : "normal" })); return true; } catch (e) { return false; }
+try { (ls || global.localStorage).setItem(chave(tipo), JSON.stringify(o.arrastada ? { x: o.x, y: o.y, w: o.w, h: o.h, estado: o.estado === "max" ? "max" : "normal", arrastada: 1 } : { x: o.x, y: o.y, w: o.w, h: o.h, estado: o.estado === "max" ? "max" : "normal" })); return true; } catch (e) { return false; }
 }
 function estadoAoAbrir(salvo) { return salvo && salvo.estado === "max" ? "max" : "normal"; }
 var doc = global.document || null;
@@ -19292,7 +19293,7 @@ function salvar(j) {
 if (!j || !j.tipo || j.estado === "min" || j.estado === "fora") return;
 var r = j.estado === "max" && j.normal ? j.normal : retAtual(j);
 if (!(r && r.w > 0)) return;
-gravarEstado(j.tipo, { x: r.x, y: r.y, w: r.w, h: r.h, estado: j.estado });
+gravarEstado(j.tipo, { x: r.x, y: r.y, w: r.w, h: r.h, estado: j.estado, arrastada: j.arrastada });
 }
 function minimizar(j) {
 j = j && j.el ? j : reg(j); if (!vivo(j) || j.estado === "min" || j.estado === "fora") return false;
@@ -19346,15 +19347,16 @@ function ligarArrasto(j, barra, mover) {
 barra.addEventListener("pointerdown", function (e) {
 if (e.button !== 0 || (e.target && e.target.closest && e.target.closest(".jn-bt"))) return;
 if (j.estado === "max") return;
-var r = mover.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+var r = mover.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, andou = false;
 frente(j);
 try { barra.setPointerCapture(e.pointerId); } catch (eC) {}
 function mv(ev) {
+andou = true;
 var l = limitar({ x: ev.clientX - dx, y: ev.clientY - dy, w: r.width, h: null }, vw(), vh());
 if (j.modal) { mover.style.position = "fixed"; mover.style.margin = "0"; mover.style.width = r.width + "px"; }
 mover.style.left = l.x + "px"; mover.style.top = l.y + "px";
 }
-function up() { barra.removeEventListener("pointermove", mv); barra.removeEventListener("pointerup", up); barra.removeEventListener("pointercancel", up); if (!j.modal) salvar(j); }
+function up() { barra.removeEventListener("pointermove", mv); barra.removeEventListener("pointerup", up); barra.removeEventListener("pointercancel", up); if (!j.modal) { if (andou) j.arrastada = true; salvar(j); } }
 barra.addEventListener("pointermove", mv); barra.addEventListener("pointerup", up); barra.addEventListener("pointercancel", up);
 e.preventDefault();
 });
@@ -19569,6 +19571,8 @@ j = { el: el, corpo: el, tipo: String(o.tipo || el.id || "adotada"), titulo: Str
 el.classList.add("jn-janela"); el.classList.add("jn-adotada"); el.setAttribute("data-jn-tipo", j.tipo);
 var salvo = lerEstado(j.tipo), r = el.getBoundingClientRect ? el.getBoundingClientRect() : null, pal = o.palco ? posNoPalco(r && r.width ? r.width : 360, palcoBim(), 0) : null;
 if (salvo && salvo.x === 0 && r && Math.abs(salvo.y - r.top) < 1) salvo = null;
+if (salvo && salvo.arrastada) j.arrastada = true;
+else if (salvo && pal && foraDoPalco({ left: salvo.x, top: salvo.y, right: salvo.x + num(salvo.w, 0), width: num(salvo.w, 0) }, palcoBim())) salvo = null;
 el.style.right = "auto"; el.style.resize = "both";
 aplicarRet(j, salvo ? { x: salvo.x, y: salvo.y, w: salvo.w, h: salvo.h } : pal || { x: r ? r.left : vw() - 380, y: r ? r.top : 120, w: r && r.width ? r.width : 360, h: null });
 if (pal && !salvo) el.style.maxHeight = pal.hMax + "px";
@@ -19576,6 +19580,9 @@ el.addEventListener("pointerdown", function () { frente(j); }, true);
 if (o.localizar) el.addEventListener("click", function (e) { var b = e.target && e.target.closest ? e.target.closest(o.localizar) : null; if (b) setTimeout(function () { if (j.estado === "normal" || j.estado === "max") minimizar(j); }, 0); });
 if (global.MutationObserver) { try { new global.MutationObserver(function () { if (el.style.display === "none" && j.pilula) { if (j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula); j.pilula = null; el.classList.remove("jn-min"); j.estado = "normal"; } }).observe(el, { attributes: true, attributeFilter: ["style"] }); } catch (eM) {} }
 lista.push(j);
+} else if (o.palco && j.estado === "normal" && !j.arrastada) {
+var pc = palcoBim(), rc = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+if (foraDoPalco(rc, pc)) { var pn = posNoPalco(rc.width, pc, 0); if (pn) { aplicarRet(j, pn); el.style.maxHeight = pn.hMax + "px"; } }
 }
 if (o.titulo) j.titulo = String(o.titulo);
 var bar = el.firstElementChild && el.firstElementChild.classList && el.firstElementChild.classList.contains("jn-barra") ? el.firstElementChild : null;
@@ -19596,7 +19603,7 @@ abrir: abrir, adotar: adotar, decorarModal: decorarModal, aoLocalizar: aoLocaliz
 minimizar: api(function (j) { return j.modal ? modalMinimizar(j) : minimizar(j); }), restaurar: api(function (j) { return j.modal ? modalRestaurar(j) : restaurar(j); }),
 modal: function () { limpar(); for (var i = lista.length - 1; i >= 0; i--) if (lista[i].modal) return lista[i]; return null; },
 modalVisivel: function () { return !!(doc && doc.getElementById("modal-bg")); }, maximizar: api(maximizar), fechar: api(fechar), destacar: api(destacar),
-_limitar: limitar, _posInicial: posInicial, _posNoPalco: posNoPalco, _yDoPadrao: yDoPadrao, _chave: chave, _lerEstado: lerEstado, _gravarEstado: gravarEstado, _estadoAoAbrir: estadoAoAbrir
+_limitar: limitar, _posInicial: posInicial, _posNoPalco: posNoPalco, _foraDoPalco: foraDoPalco, _yDoPadrao: yDoPadrao, _chave: chave, _lerEstado: lerEstado, _gravarEstado: gravarEstado, _estadoAoAbrir: estadoAoAbrir
 };
 global.JanelasFlut = JanelasFlut;
 if (typeof module !== "undefined" && module.exports) module.exports = JanelasFlut;

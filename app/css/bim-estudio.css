@@ -491,8 +491,8 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv
  * ===================================================================== */
 
 /* as duas tintas — neutra (grafite / cinza-claro) e o acento azul técnico. Valem nas duas peles (a clássica também). */
-html .bim-revit { --ic-tinta: #3a434e; --ic-acento: #1663c7; }
-html .bim-revit[data-rv-tema="escuro"] { --ic-tinta: #c9d1da; --ic-acento: #6cb0f2; }
+html .bim-revit { --ic-tinta: #0b0e13; --ic-acento: #1663c7; }
+html .bim-revit[data-rv-tema="escuro"] { --ic-tinta: #eef3f9; --ic-acento: #6cb0f2; }
 /* ⚠ só nos lugares de fundo NEUTRO (fita, barra de acesso rápido, barra da vista, Navegador, cabeçalhos, menus).
    Num botão de fundo colorido (aba Arquivo, botão primário) o ícone segue a cor do texto dele — grafite sobre azul some. */
 html .bim-revit :is(.rv-cmd-ico, .rv-fita-mais .rv-painel-rec, .rv-qat, .rv-vb, .rv-no, .rv-doca-cab, .rv-status, .bbo, .rv-disc-menu) .ic-svg,
@@ -875,7 +875,7 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-quadros="1"] .rv
  * Cada cor tem quatro tons: linha (o contraste de 3:1 mora aqui), 1 cheio, 2 claro, 3 sombra. O desenho nunca escreve cor.
  * ===================================================================== */
 html .bim-revit, html body.bim-app {
-  --ix-n: #48525d; --ix-nt: #98a3ae; --ix-a: #f3f5f7; --ix-b: #d3d9df; --ix-c: #a7b1bc; --ix-s: #8b96a2; --ix-w: #ffffff; --ix-br: #ffffff;
+  --ix-n: #0b0e13; --ix-nt: #6f7a86; --ix-ct: #0b0e13; --ix-alfa: .8; --ix-a: #f3f5f7; --ix-b: #d3d9df; --ix-c: #a7b1bc; --ix-s: #8b96a2; --ix-w: #ffffff; --ix-br: #ffffff;
   --ix-az: #14549f; --ix-az1: #3d85d8; --ix-az2: #b5d3f5; --ix-az3: #2468b8;
   --ix-pe: #0b6272; --ix-pe1: #1f9aac; --ix-pe2: #aee0e6; --ix-pe3: #147b8b;
   --ix-vd: #1d6a34; --ix-vd1: #3b9f56; --ix-vd2: #bfe5c8; --ix-vd3: #2a7f43;
@@ -884,7 +884,7 @@ html .bim-revit, html body.bim-app {
   --ix-rx: #6735a4; --ix-rx1: #9563d0; --ix-rx2: #dfcdf4; --ix-rx3: #7544b2;
   --ix-ma: #75461f; --ix-ma1: #ba8049; --ix-ma2: #e8ccaa; --ix-ma3: #935c2e; }
 html .bim-revit[data-rv-tema="escuro"], html body.bim-app[data-tema="escuro"], html[data-tema="escuro"] body.bim-app {
-  --ix-n: #c5ced8; --ix-nt: #7b8793; --ix-a: #75818d; --ix-b: #55616c; --ix-c: #3d4751; --ix-s: #98a5b2; --ix-w: #2b333c; --ix-br: #ffffff;
+  --ix-n: #eef3f9; --ix-nt: #8b97a4; --ix-ct: #eef3f9; --ix-alfa: .84; --ix-a: #75818d; --ix-b: #55616c; --ix-c: #3d4751; --ix-s: #98a5b2; --ix-w: #2b333c; --ix-br: #ffffff;
   --ix-az: #84bdf8; --ix-az1: #3f86d6; --ix-az2: #6fabe9; --ix-az3: #2a62a6;
   --ix-pe: #6fd3df; --ix-pe1: #1f93a4; --ix-pe2: #4db6c4; --ix-pe3: #156b78;
   --ix-vd: #83d79a; --ix-vd1: #37964f; --ix-vd2: #60b878; --ix-vd3: #266c39;
@@ -894,6 +894,10 @@ html .bim-revit[data-rv-tema="escuro"], html body.bim-app[data-tema="escuro"], h
   --ix-ma: #e2b586; --ix-ma1: #a56d3a; --ix-ma2: #c48f5c; --ix-ma3: #7a4c25; }
 .ix-svg .ix-n { stroke: var(--ix-n); } .ix-svg .ix-nt { stroke: var(--ix-nt); } .ix-svg .ix-nd { stroke: var(--ix-n); stroke-dasharray: 3 2; }
 .ix-svg .ix-a { fill: var(--ix-a); } .ix-svg .ix-b { fill: var(--ix-b); } .ix-svg .ix-c { fill: var(--ix-c); } .ix-svg .ix-s { fill: var(--ix-s); } .ix-svg .ix-w { fill: var(--ix-w); }
+/* CONTORNO PRETO E COR MEIO TRANSPARENTE (26/12/2026, pedido do RT da RA): a linha que delimita é preta (no escuro, quase branca: preto sobre
+   marinho some) e o cheio de cor deixa passar um pouco do fundo. Só os cheios de COR: papel e corpo neutro transparentes sujavam o desenho. */
+.ix-svg { shape-rendering: geometricPrecision; } .ix-svg .ix-ct { stroke: var(--ix-ct); }
+.ix-svg :is(.ix-az1, .ix-az2, .ix-az3, .ix-pe1, .ix-pe2, .ix-pe3, .ix-vd1, .ix-vd2, .ix-vd3, .ix-vm1, .ix-vm2, .ix-vm3, .ix-am1, .ix-am2, .ix-am3, .ix-rx1, .ix-rx2, .ix-rx3, .ix-ma1, .ix-ma2, .ix-ma3) { fill-opacity: var(--ix-alfa); }
 .ix-svg .ix-wl { stroke: var(--ix-br); stroke-width: 1.4; } .ix-svg .ix-wf { fill: var(--ix-br); }
 .ix-svg .ix-az { stroke: var(--ix-az); } .ix-svg .ix-azd { stroke: var(--ix-az); stroke-dasharray: 3 2; } .ix-svg .ix-az1 { fill: var(--ix-az1); } .ix-svg .ix-az2 { fill: var(--ix-az2); } .ix-svg .ix-az3 { fill: var(--ix-az3); }
 .ix-svg .ix-pe { stroke: var(--ix-pe); } .ix-svg .ix-ped { stroke: var(--ix-pe); stroke-dasharray: 3 2; } .ix-svg .ix-pe1 { fill: var(--ix-pe1); } .ix-svg .ix-pe2 { fill: var(--ix-pe2); } .ix-svg .ix-pe3 { fill: var(--ix-pe3); }
@@ -905,6 +909,8 @@ html .bim-revit[data-rv-tema="escuro"], html body.bim-app[data-tema="escuro"], h
 /* os ícones que seguem no desenho v2: o acento azul vira a cor do assunto (IconesBim.COR) */
 html .bim-revit .ic-svg.icx, html body.bim-app .ic-svg.icx { color: var(--ic-tinta); }
 .ic-svg.icx :is(.ic-k, .ic-kd) { stroke: var(--ic-acento); } .ic-svg.icx :is(.ic-kf, .ic-ks) { fill: var(--ic-acento); }
+.ic-svg.icx-cheio .ic-k { stroke: var(--ic-tinta); } .ic-svg.icx-cheio .ic-kf { fill: var(--ix-az1); fill-opacity: var(--ix-alfa); }
+.ic-svg.icx-cheio.icx-pe .ic-kf { fill: var(--ix-pe1); } .ic-svg.icx-cheio.icx-vd .ic-kf { fill: var(--ix-vd1); } .ic-svg.icx-cheio.icx-vm .ic-kf { fill: var(--ix-vm1); } .ic-svg.icx-cheio.icx-am .ic-kf { fill: var(--ix-am1); } .ic-svg.icx-cheio.icx-rx .ic-kf { fill: var(--ix-rx1); } .ic-svg.icx-cheio.icx-ma .ic-kf { fill: var(--ix-ma1); }   /* contorno preto e cor dentro, como os novos (26/12/2026) */
 html .bim-revit .ic-svg.icx-pe, html body.bim-app .ic-svg.icx-pe { --ic-acento: var(--ix-pe); }
 html .bim-revit .ic-svg.icx-vd, html body.bim-app .ic-svg.icx-vd { --ic-acento: var(--ix-vd); }
 html .bim-revit .ic-svg.icx-vm, html body.bim-app .ic-svg.icx-vm { --ic-acento: var(--ix-vm); }

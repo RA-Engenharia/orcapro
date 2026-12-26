@@ -110,6 +110,7 @@
   /* GEOMETRIA (critério de projeto da RA, não é norma — cada número com o porquê) */
   var GEO_BAR = {
     declividade: 0.005,     // hid:ok R-C10: 0,5 % é PRÁTICA de memorial (P-C5/P-C9), não está na NBR 5626:2020 (6.6.2 só pede evitar bolsa de ar)
+    faixaCruzamento: 0.60,  // hid:ok água × esgoto que se cruzam na mesma faixa (m): o mesmo número de js/hidcriterios.js GEO.faixaCruzamento
     tocoMin: 0.30,          // hid:ok perna mínima entre duas conexões que o auditor aceita sem acusar toco (m)
     voltasCota: 5,          // hid:ok voltas da conta da cota mínima (revisão A3): a perda do tubo mais longo converge em 1–2
     passoPasse: 0.10,       // hid:ok passo da amostragem da parede candidata ao prumo do passe na laje (ADM-003)
@@ -1254,17 +1255,32 @@
            a única tentativa era descartada e o barrilete voltava para a cota da saída (10,03 m, colado no fundo da caixa: −1,05 kPa < 5 kPa,
            NBR 5626:2020 6.9.3) com 3,7 m de altura livre embaixo. Agora o plano SOBE o que faltou e tenta de novo (até 4 vezes), sempre abaixo da
            saída (descidaMin) — nunca desce além da conta (a espera mais alta continua com o nó e o registro acima dela). */
+        /* ⚠ ÁGUA NUNCA POR BAIXO DO ESGOTO (26/12/2026, regressão do plano baixo): o barrilete que descia para o apoio passava por baixo do pluvial que corre entre a caixa e o
+           forro, e o cartão saía "Aplicar com proibido" (interferencia.aguaSobEsgoto). O tubo horizontal de esgoto ou pluvial logo acima do plano, sem laje entre os dois, conta
+           como obstáculo TAMBÉM na cota do plano: o barrilete contorna. Sem contorno, vale o plano baixo de antes (água ligada) e o critério
+           continua dizendo o que está errado. */
+        var contorna = true, usouSob = false;
+        function sobEsgoto(yP) {
+          return existentes.filter(function (t) {
+            if (t.sistema !== "esgoto" && t.sistema !== "pluvial" || d2(t.a, t.b) <= TOL || Math.abs(t.a.y - t.b.y) > d2(t.a, t.b)) return false;
+            var yT = Math.min(t.a.y, t.b.y), mx = (t.a.x + t.b.x) / 2, mz = (t.a.z + t.b.z) / 2; if (yT <= yP + EPS || yT - t.r - (yP + rS) > GEO_BAR.faixaCruzamento) return false;
+            return !Ap.lajes.some(function (L) { return L.topo > yP + EPS && L.topo < yT && mx >= L.x0 - EPS && mx <= L.x1 + EPS && mz >= L.z0 - EPS && mz <= L.z1 + EPS; });
+          }).map(function (t) { return { a: P3(t.a.x, yP, t.a.z), b: P3(t.b.x, yP, t.b.z), r: t.r, sistema: t.sistema, id: t.id, sob: true }; });
+        }
+        function baseEm(Ab) { var sb = contorna ? sobEsgoto(Ab.y) : []; if (sb.length) usouSob = true; return baseTopo.concat([{ a: At, b: Ab, r: rS, sistema: "agua_fria", id: "tomada" }]).concat(sb); }
         var yTent = yAlvo, Pl2 = null, Ab2 = Ab;
         var MAX_TENT = 10, plOk = null, abOk = null;   // hid:ok até 10 tentativas (o que faltou de altura, depois 2 cm por vez pela declividade cheia)
         /* o plano baixo só serve se liga as MESMAS esperas (ou MAIS: sob a cobertura ele pode ligar as que o plano da saída perdeu), sem caminho perdido
            nem coluna fora. ⚠ Revisão Codex (19/12, r4 item 8): conferido ANTES de guardar a tentativa — a mais alta (buscando a declividade cheia)
            que perde uma espera não pode tomar o lugar da mais baixa que já atendia todas */
         function serve(Px) { return Px && !Px.baixa && !Px.colunaFalha && soCol(Px.folhas) >= Math.max(nF, daPlanoR ? 0 : 1) && Px.semCaminho.length <= nSC && Px.colunasFora.length <= nCF && !(Px.faltaMax > 1 / CASAS); }
+        for (var iV = 0; iV < 2 && !plOk; iV++) {   // hid:ok contornando o esgoto; sem contorno, o plano de antes
+        if (iV) { if (!usouSob) break; contorna = false; yTent = yAlvo; novos = baseTopo.slice(); }
         for (var iT = 0; iT < MAX_TENT && yTent < cx.S.y - GEO_BAR.descidaMin + EPS; iT++) {
           Ab2 = P3(A.x, yTent, A.z);
           if (iT > 0) novos = baseTopo.slice();   /* sem a árvore da tentativa anterior (ela mesma barrava a nova descida) */
           if (iT > 0 && conflito(At, Ab2, rS, function (Tq) { return Tq.volume && Tq.id === cx.id; })) break;
-          Pl2 = planejarCom(yTent, baseTopo.concat([{ a: At, b: Ab2, r: rS, sistema: "agua_fria", id: "tomada" }]), true);
+          Pl2 = planejarCom(yTent, baseEm(Ab2), true);
           if (Pl2.baixa || Pl2.colunaFalha) break;
           if (Pl2.faltaMax > 1 / CASAS) { yTent = r4(Math.ceil((yTent + Pl2.faltaMax) * 100 - EPS) / 100); continue; }   /* sobe o que faltou, arredondado ao cm de cima */
           if (!serve(Pl2)) break;   /* fecha mas perde espera: fica a anterior (se houver) */
@@ -1272,10 +1288,11 @@
           if (!(Pl2.decl < decl0 - EPS)) break;
           yTent = r4(yTent + 0.02);   // hid:ok 2 cm por tentativa até a declividade cheia
         }
+        }
         /* a última que fechou vale (o plano guardado tem de ser o último calculado: refaz quando a última tentativa não foi a que fechou) */
-        if (plOk && Pl2 !== plOk) { novos = baseTopo.slice(); Ab2 = abOk; Pl2 = planejarCom(abOk.y, baseTopo.concat([{ a: At, b: Ab2, r: rS, sistema: "agua_fria", id: "tomada" }]), true); }
+        if (plOk && Pl2 !== plOk) { novos = baseTopo.slice(); Ab2 = abOk; Pl2 = planejarCom(abOk.y, baseEm(Ab2), true); }
         /* o plano baixo só vale se uma tentativa serviu (serve(), acima) */
-        if (plOk && serve(Pl2)) { Pl = Pl2; tomada = { a: At, b: Ab2 }; }   /* N23: a falta medida em cotas arredondadas a 0,1 mm (r4): 0,000005 m não é falta */
+        if (plOk && serve(Pl2)) { Pl = Pl2; tomada = { a: At, b: Ab2 }; novos = novos.filter(function (q) { return !q.sob; }); }   /* N23: a falta medida em cotas arredondadas a 0,1 mm (r4): 0,000005 m não é falta */
       } else aviso(nome + ": a descida do barrilete até a laje (tomada vertical na saída) esbarra em " + cT.com + " — o barrilete ficou na cota da saída (sem os 5 kPa da NBR 5626:2020 6.9.3); gire a caixa (a saída para o lado livre) e trace de novo", [cx.id, cT.com],
         { tipo: "ops", ops: [{ op: "instancia", id: cx.id, rotY: r4(cx.rot + Math.PI / 2) }], texto: "girar a caixa 90° (a saída para outro lado)" });   // hid:ok um quarto de volta
     }

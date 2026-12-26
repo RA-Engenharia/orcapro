@@ -916,7 +916,7 @@
       /* as bases de preço e as composições, numa porta só (prévia ?previa=orcamento, js/orcguiaui.js). NÃO é tela: o clique abre o
          painel (App.VIEW_ACOES.bases). Fora da prévia o Perfis.permite responde false e o item não existe (EM_PREVIA em js/perfis.js). */
       { id: "bases", nome: "Bases e Composições", curto: "Bases e composições", g: "orcar" },
-      { id: "bim", nome: "BIM 3D ao 7D", curto: "BIM" }   /* `curto`: o azulejo de 138 px (23/11/2026) — o nome inteiro apertava em 3 linhas */,
+      { id: "bim", nome: "BIM 3D ao 7D", curto: "NativBIM" }   /* `curto`: o azulejo de 138 px (23/11/2026) — o nome inteiro apertava em 3 linhas */,
       { id: "clientes", nome: "Clientes", g: "obra" },
       { id: "contratos", nome: "Contratos", g: "obra" },
       { id: "obras", nome: "Obras", g: "obra" },
@@ -1306,6 +1306,14 @@
       catch (e) { if (typeof UI !== "undefined") UI.toast("Não consegui abrir o painel de vendas.", "erro"); }
     },
 
+    /* A MARCA do produto no lugar do ícone de linha (pedido de 26/12/2026: "fica só ali o BIM, é bom colocar o logo nosso lá").
+       Cor fixa, a mesma nos dois temas: é marca. alt vazio porque o nome já vem escrito ao lado. */
+    MARCA_MENU: { bim: "img/nativbim.svg", cplpro: "img/cplpro.svg" },
+    _sbIcone: function (id, tam) {
+      var src = this.MARCA_MENU.hasOwnProperty(id) ? this.MARCA_MENU[id] : "";
+      return src ? '<img class="sb-prod" src="' + src + '" width="24" height="24" alt="" draggable="false">' : svg(id, tam);
+    },
+
     /* Um item da barra. Dentro de um grupo usa o rótulo curto: com "Equipe"
        na frente, "Ponto / Folha" vira "Ponto" e para de quebrar em duas
        linhas — quatro itens quebravam assim. */
@@ -1318,7 +1326,7 @@
          ⚠ `.sb-rot` é o rótulo: com a barra recolhida o CSS o tira da vista SEM tirar do leitor de tela
          (clip, não display:none), e o `title` com o nome é posto por `_menuRecolhidoAplicar`. */
       return '<button class="sb-item' + (m.id === viewAtiva ? " on" : "") + (dentroDeGrupo ? " sb-filho" : "") + (tr ? " sb-trancado" : "")
-        + '" data-view="' + m.id + '"' + (tr ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + svg(m.id, dentroDeGrupo ? 16 : 20) + '</span><span class="sb-rot">'
+        + '" data-view="' + m.id + '"' + (tr ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + this._sbIcone(m.id, dentroDeGrupo ? 16 : 20) + '</span><span class="sb-rot">'
         + Util.esc(nome) + (tr && typeof Icones !== "undefined" ? ' <span class="sb-cadeado" aria-label="trancado">' + Icones.get("cadeado", 11) + "</span>" : "") + "</span></button>";
     },
 
@@ -1682,7 +1690,7 @@
           })()
           + escondidos.map(function (m) {
             var trM = !!self._trancadoModela && self._trancadoModela(m.id);
-            return '<button class="sb-item' + (trM ? " sb-trancado" : "") + '" data-view="' + m.id + '"' + (trM ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + svg(m.id, 19) + "</span><span>" + m.nome + "</span></button>";
+            return '<button class="sb-item' + (trM ? " sb-trancado" : "") + '" data-view="' + m.id + '"' + (trM ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + self._sbIcone(m.id, 19) + "</span><span>" + m.nome + "</span></button>";
           }).join("") + "</div></div>";
       }
       /* estilo injetado de propósito: o css/app.css já ficou preso no cache
@@ -1693,6 +1701,7 @@
            css/app.css, `.sb-fly`) --- */
         + ".sb-grp-bt{width:100%}"
         + ".sb-item.sb-filho .sb-ic{opacity:.8}"
+        + ".sb-ic .sb-prod{display:block;width:24px;height:24px;margin:-2px -1px;flex:none}"
         /* o grupo que contém a tela aberta fica marcado mesmo com a aba
            fechada — é o rastro de onde a pessoa está */
         + ".sb-grp-bt.tem-ativo{color:#fff;background:rgba(255,255,255,.10)}"
