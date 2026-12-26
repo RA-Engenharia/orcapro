@@ -19,6 +19,7 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function fmt(n, c) { var U = global.Util; return U && U.fmtNum ? U.fmtNum(n, c == null ? 2 : c) : String(Math.round(Number(n || 0) * 100) / 100).replace(".", ","); }
   function num(v, d) { var n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
+  function arr(a) { return Array.isArray(a) ? a : []; }
   function r4(v) { return Math.round(v * 10000) / 10000; }
   function r6(v) { return Math.round(v * 1e6) / 1e6; }
   function status(t) { try { if (global.BimShell && BimShell.status) BimShell.status(t); } catch (e) {} }
@@ -1698,7 +1699,9 @@
         }
       }
       /* chegou no MEIO de um tubo: ele é DIVIDIDO no ponto (o tê ou a junção fica no nó) */
-      if (!feito45 && alvo && alvo.tipo === "meio" && I.dividirTrecho) { var fimD = pts[pts.length - 1]; I.dividirTrecho(est, alvo.trecho, fimD).forEach(function (o) { ed.ops.push(o); }); }
+      var histT = null, divT = [];   /* o histórico ANTES do clique e a divisão do destino: a curva de transposição automática simula por cima deles */
+      try { histT = (ed.ops || []).slice(); } catch (eHt) { histT = []; }
+      if (!feito45 && alvo && alvo.tipo === "meio" && I.dividirTrecho) { var fimD = pts[pts.length - 1]; divT = I.dividirTrecho(est, alvo.trecho, fimD); divT.forEach(function (o) { ed.ops.push(o); }); }
       /* ESPAÇO CURTO (13/11/2026): a virada que nem a conexão-conexão comporta anda o mínimo (BimInst.ajustarViradas) — nunca luva no lugar da curva */
       var renOk = !!(renivel && renivel.ok && renivel.ops.length), rebOps = rebaixoT ? rebaixoT.ops : [];
       /* (com o traço renivelado o estado de antes já não vale para as viradas dele: o ajuste da virada fica para o próximo clique) */
@@ -1707,7 +1710,11 @@
       /* o ajuste da virada mexe num trecho JÁ desenhado: ele e o clique vão num LOTE (um Ctrl+Z desfaz os dois — revisão 13/11, achado 4) */
       var extrasV = ajV && ajV.ajustes.length ? ajV.extras : [];
       /* o traço renivelado e a caixa rebaixada mexem em peças JÁ desenhadas: vão no mesmo LOTE do clique (um Ctrl+Z desfaz tudo) */
-      if (renOk || rebOps.length) ctx.op({ op: "lote", id: "hid-mao-" + Date.now(), origem: "hidmao", ops: rebOps.concat(renOk ? renivel.ops : []).concat(criados) });
+      /* PEDIDO 161 (26/12/2026): o tubo de água que cruza outro já ganha a CURVA DE TRANSPOSIÇÃO (js/hidtranspauto.js), no mesmo lote do tubo: um Ctrl+Z desfaz os dois */
+      var tpA = null; this._transp = null;
+      if (!S.gravidade && !renOk && !rebOps.length && global.HidTranspAuto && !this._ensaio) { try { tpA = global.HidTranspAuto.auto(est, ctx.famAval, histT, criados, { antes: divT, traco: ((this._traco && this._traco.ids) || []).concat(alvo && alvo.trecho != null ? [alvo.trecho] : []).concat(divT.map(function (o) { return o.id; })) }); } catch (eTp) { tpA = null; } }
+      if (tpA && tpA.ops.length) ctx.op({ op: "lote", id: "hid-transp-" + Date.now(), origem: "hidtransp", ops: extrasV.concat(criados, tpA.ops) });
+      else if (renOk || rebOps.length) ctx.op({ op: "lote", id: "hid-mao-" + Date.now(), origem: "hidmao", ops: rebOps.concat(renOk ? renivel.ops : []).concat(criados) });
       else if (extrasV.length) ctx.op({ op: "lote", id: "hid-virada-" + Date.now(), origem: "hidvirada", ops: extrasV.concat(criados) });
       else {
         criados.forEach(function (o, k) { if (k < criados.length - 1) ed.ops.push(o); });
@@ -1747,18 +1754,24 @@
         });
         if (furoD != null) msg += " ⚠ o ramal sobe " + fmt(c.inclinacao, 1) + " % e fura o piso a " + Math.round(furoD * 100) + " cm da caixa: desça a caixa com o Prolongador ou comece o ramal mais baixo";
       }
+      if (tpA && tpA.postas.length) {
+        var tpU = tpA.postas[tpA.postas.length - 1]; this._transp = { P: tpU.P, primeiro: tpU.novo, fim: { x: fim.x, y: fim.y, z: fim.z } };
+        msg += " — curva de transposição " + (tpA.postas.length > 1 ? "em " + tpA.postas.length + " cruzamentos" : tpU.rotulo) + ". Espaço: passa para o outro tubo ou vira";
+      }
+      if (tpA && tpA.recusas.length) msg += " ⚠ cruza o tubo " + tpA.recusas.map(function (x) { return x.outro; }).join(", ") + " sem curva de transposição: " + String(tpA.recusas[0].motivo || "").replace(/^Curva de transposição não cabe aqui: /, "").replace(/\.$/, "");
       /* ⚠ CRUZOU ALGUMA COISA (26/11/2026): o traço ponto a ponto não conferia nada — passava por dentro de outro tubo ou da louça calado. Agora avisa
          (não bloqueia: quem desenha à mão decide), com o nome do que cruzou. As famílias dos dois pontos e os tubos do próprio traço não contam. */
       if (global.HidMao && global.HidMao._int && global.HidMao._int.colide && !livre) {
         try {
           var trIds = (this._traco ? this._traco.ids : []).concat(alvo && alvo.trecho != null ? [alvo.trecho] : []).concat(criados.map(function (o9) { return o9.id; }));
           var segsC = criados.filter(function (o9, k9) { return !(k9 === 0 && self._traco && self._traco.ids.length === 0 && self._traco.famInst != null); }).map(function (o9) { return { a: o9.p1, b: o9.p2, sistema: o9.sistema }; });
+          if (tpA && (tpA.postas.length || tpA.recusas.length)) trIds = trIds.concat(tpA.postas.concat(tpA.recusas).map(function (x) { return x.outro; }), tpA.ops.map(function (x) { return x.id; }));   /* esse cruzamento já foi resolvido ou avisado */
           var bateC = segsC.length ? global.HidMao._int.colide(est, ctx.famAval, segsC, c.dn, trIds, [alvo && alvo.famInst, this._traco && this._traco.famInst]) : null;
           if (bateC) msg += " ⚠ o traço " + bateC + " — confira (Ctrl+Z desfaz)";
         } catch (eC9) {}
       }
       /* o traço em curso guarda o que nasceu (o renivelar seguinte mexe nele inteiro); chegou num destino → acabou */
-      if (this._traco) criados.forEach(function (o9) { if (self._traco.ids.indexOf(o9.id) < 0) self._traco.ids.push(o9.id); });
+      if (this._traco) criados.concat(tpA ? this._pedacosDe(tpA, criados) : []).forEach(function (o9) { if (self._traco.ids.indexOf(o9.id) < 0) self._traco.ids.push(o9.id); });
       if (alvo) { this._traco = null; ctx.fim(); this._sobe = false; this._bocaCx = null; this._planoCota(); ctx.hint(msg + " — ligado em " + self._rotAlvo(alvo) + (self._cantoMsg || "") + ". Clique o início do próximo, ou Esc."); }
       else {
         ctx.inicio(fim); ctx.hint(msg + ". Continuando do fim — clique o próximo ponto, ou Esc.");
@@ -1766,11 +1779,43 @@
         if (c.ferramenta === "tubo" && criados.length) {
           var uC = criados[criados.length - 1], nP1 = !!(this._sobe && S.gravidade), pC = nP1 ? uC.p1 : uC.p2, lC = nP1 ? uC.p2 : uC.p1;
           this._contDe = { id: uC.id, longe: { x: lC.x, y: lC.y, z: lC.z }, perto: { x: pC.x, y: pC.y, z: pC.z }, naP1: nP1, i: null, cfg: this._cfgTubo(c, S) };
+          if (tpA && tpA.ops.length) this._contRefaz(tpA.estado, fim);
         }
       }
       this._ultimaSaida = fim.y - base;
       ctx.marcar();
       this.pintarProps();
+    },
+    /* PEDIDO 161: a curva parte o tubo em dois. Quem segue desenhando estica o ÚLTIMO pedaço, e os pedaços do traço contam como do traço */
+    _pedacosDe: function (tpA, criados) {
+      var ts = arr(tpA.estado && tpA.estado.instalacoes && tpA.estado.instalacoes.trechos), out = [];
+      criados.forEach(function (c) { var L = Math.sqrt(Math.pow(c.p2.x - c.p1.x, 2) + Math.pow(c.p2.y - c.p1.y, 2) + Math.pow(c.p2.z - c.p1.z, 2)); if (!(L > 0)) return;
+        ts.forEach(function (t) { if (t.sistema !== c.sistema) return; var dentro = ["p1", "p2"].every(function (k) { var a = Math.sqrt(Math.pow(t[k].x - c.p1.x, 2) + Math.pow(t[k].y - c.p1.y, 2) + Math.pow(t[k].z - c.p1.z, 2)), b = Math.sqrt(Math.pow(t[k].x - c.p2.x, 2) + Math.pow(t[k].y - c.p2.y, 2) + Math.pow(t[k].z - c.p2.z, 2)); return a + b - L < 1e-4; }); if (dentro) out.push({ id: t.id }); }); });   // hid:ok 0,1 mm: o ponto está sobre o tubo
+      return out;
+    },
+    _contRefaz: function (estado, fim) {
+      var cD = this._contDe; if (!cD) return;
+      var t = arr(estado && estado.instalacoes && estado.instalacoes.trechos).filter(function (x) { return ["p1", "p2"].some(function (k) { return Math.abs(x[k].x - fim.x) + Math.abs(x[k].y - fim.y) + Math.abs(x[k].z - fim.z) < 1e-3; }); }); if (t.length !== 1) return;   // hid:ok 1 mm: o mesmo ponto
+      t = t[0]; var p1 = Math.abs(t.p1.x - fim.x) + Math.abs(t.p1.y - fim.y) + Math.abs(t.p1.z - fim.z) < 1e-3, l = p1 ? t.p2 : t.p1;   // hid:ok 1 mm: o mesmo ponto
+      cD.id = t.id; cD.naP1 = p1; cD.longe = { x: l.x, y: l.y, z: l.z };
+    },
+    /* ESPAÇO NA CURVA DE TRANSPOSIÇÃO (pedido 161): outro tubo → vira → volta. `k` = { P, primeiro, fim } (a recém-lançada) ou { P } (a selecionada). Um lote por toque. */
+    girarTransposicao: function (k) {
+      var b = B(), TA = global.HidTranspAuto; if (!b || !TA || !k || !k.P) return false;
+      var est = b.editarEstado ? b.editarEstado() : null; est = est && est.estado; if (!est || !TA.curvaEm(est, k.P)) return false;
+      var mem = this._transpMem;   /* sem lembrar por onde a volta começou, a curva selecionada só pulava de um tubo para o outro e nunca virava */
+      var r = TA.ciclo(est, b.familiaAvaliar, b.editarOps ? b.editarOps() : [], k.P, { primeiro: k.primeiro != null ? k.primeiro : (mem && Math.abs(mem.P.x - k.P.x) + Math.abs(mem.P.y - k.P.y) + Math.abs(mem.P.z - k.P.z) < 0.02 ? mem.primeiro : null) });   // hid:ok 2 cm: a mesma curva
+      if (!r.ok) { status("Curva de transposição: " + r.motivo); return true; }   /* a tecla era dela: diz por que não girou */
+      var ctx = k.fim && this._ctx ? this._ctx() : null, lote = { op: "lote", id: "hid-transp-" + Date.now(), origem: "hidtransp", ops: r.ops };
+      if (ctx && ctx.edit && ctx.edit.p1) ctx.op(lote); else b.editarLote(lote);
+      this._transpMem = { P: r.P, primeiro: r.novo };
+      if (k.fim) {
+        this._transp = { P: r.P, primeiro: r.novo, fim: k.fim };
+        var e2 = b.editarEstado ? b.editarEstado() : null; if (e2 && e2.estado) this._contRefaz(e2.estado, k.fim);
+        if (this._traco) { var ids = this._traco.ids; r.ops.forEach(function (o) { if (o.op === "trecho" && String(r.novo) === String(o.id) && ids.indexOf(o.id) < 0) ids.push(o.id); }); }
+      }
+      var txt = "Curva de transposição " + r.rotulo + ". Espaço de novo muda outra vez."; status(txt); try { if (ctx) ctx.hint(txt); } catch (eH) {}
+      return true;
     },
     /* ------------------------------------------------ LIGAR A → B (modelagem pelos conectores, 17/10/2026)
      * Pedido do Rogério: "clicar numa conexão e ligar até a outra, e ele já ligar, entendendo a inclinação". Com a
@@ -2511,6 +2556,7 @@
       var t0 = this._sugAgora(); try { return this._sugMover(cursor); } finally { this._sugMedir("mover", this._sugAgora() - t0); }
     },
     _sugMover: function (cursor) {
+      this._sugCursor = cursor && isFinite(cursor.x) && isFinite(cursor.z) ? { x: cursor.x, z: cursor.z } : null;
       var HS = global.HidSugestao, c = this.cfg, ctx = this._ctx ? this._ctx() : null;
       /* esgoto (19/12) e ÁGUA FRIA/QUENTE (20/12/2026 — js/hidsugestao.js candidatosAgua) */
       var sisIma = c && (c.sistema === "esgoto" || (HS && HS.SIS_AGUA && HS.SIS_AGUA[c.sistema] === 1));
@@ -2708,6 +2754,13 @@
       /* ESPAÇO = ACEITAR O TRACEJADO (pedido do Rogério, 23/12/2026): na sugestão do ímã e na prévia do Ligar A → B. Não espera a pausa do mouse: rota ainda
          na fila é calculada na hora. A tecla presa (repeat) não aceita a sugestão seguinte sem querer. Sem tracejado, o Espaço segue para quem já o usa (girar). */
       var esp = (ev.key === " " || ev.code === "Space") && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey;
+      /* a curva de transposição que acabou de entrar é a dona do Espaço até o mouse sair do lugar atrás de um tracejado */
+      var tpE = BimInstUI._transp, mE = BimInstUI._sugCursor;
+      if (esp && tpE && !BimInstUI._ligacao && !(BimInstUI._sug && mE && Math.abs(mE.x - tpE.fim.x) + Math.abs(mE.z - tpE.fim.z) > 0.30) && HSk && HSk.enterLivre && HSk.enterLivre(ev, typeof document !== "undefined" ? document : (global.document || null), true)) {   // hid:ok 30 cm: o mouse foi para outro lugar
+        if (ev.repeat || BimInstUI.girarTransposicao(tpE)) { ev.preventDefault(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation(); else ev.stopPropagation(); return; }
+        BimInstUI._transp = null;
+      }
+      if (ev.key === "Escape") BimInstUI._transp = null;
       if (esp && (BimInstUI._sug || BimInstUI._ligacao)) {
         if (!HSk || !HSk.enterLivre || !HSk.enterLivre(ev, typeof document !== "undefined" ? document : (global.document || null), true)) return;
         ev.preventDefault(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation(); else ev.stopPropagation();
@@ -4056,7 +4109,12 @@
       if (ev.key !== " " || ev.ctrlKey || ev.altKey || ev.metaKey || !BimInstUI._previaHidro()) return;   /* P8: só com a prévia hidro */
       var a = typeof document !== "undefined" ? document.activeElement : null; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
       var b = B(), sel = []; try { sel = (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { sel = []; }
-      if (sel.length === 1 && BimInstUI.girarExcentrica(sel[0])) { ev.preventDefault(); ev.stopPropagation(); }
+      if (sel.length === 1 && BimInstUI.girarExcentrica(sel[0])) { ev.preventDefault(); ev.stopPropagation(); return; }
+      var cxT = sel.length === 1 && BimInstUI._ultimaRede ? arr(BimInstUI._ultimaRede.conexoes).filter(function (c) { return "edit:" + c.id === String(sel[0]) && c.tipo === "curva_transposicao"; })[0] : null;
+      if (cxT && !(BimInstUI.armada && BimInstUI.armada())) {
+        var kT = { P: { x: cxT.x, y: cxT.y, z: cxT.z } }; ev.preventDefault(); ev.stopPropagation(); if (ev.repeat) return;
+        if (BimInstUI.girarTransposicao(kT) && global.HidSelecaoUI && global.HidSelecaoUI.reselecionar) global.HidSelecaoUI.reselecionar(sel[0], kT.P);
+      }
     },
     mudarJunta: function (j, junta, motivo) {
       var b = B(); if (!b || !b.instOp) return false;

@@ -124,7 +124,7 @@
     o.id = id; o.p1 = p1; o.p2 = p2;
     if (t.aplicacaoAuto) delete o.aplicacao;
     delete o.passantes;
-    if (o.transpLado) { var v = tr.vec({ x: o.transpLado.x, y: 0, z: o.transpLado.z }); o.transpLado = { x: v.x, z: v.z }; }
+    if (o.transpLado) { var v = tr.vec({ x: o.transpLado.x, y: o.transpLado.y || 0, z: o.transpLado.z }); o.transpLado = { x: v.x, z: v.z }; if (v.y) o.transpLado.y = v.y; }
     if (copia) {
       delete o.nome;
       if (o.tomada != null) { if (mapa[String(o.tomada)]) o.tomada = mapa[String(o.tomada)]; else { delete o.tomada; } }   // a tomada aponta para o esgoto NOVO; sem ele, não aponta para ninguém

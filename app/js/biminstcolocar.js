@@ -80,10 +80,10 @@
     "cx:uniao":       { tipo: "uniao", nome: "União", so: ["agua_fria", "agua_quente"], pecaLinha: "uniao" },
     "cx:te_inspecao": { tipo: "te_inspecao", nome: "Tê de inspeção", so: ["esgoto", "pluvial", "ventilacao"], pecaLinha: "te_inspecao" },
     /* 06/11/2026: a CURVA DE TRANSPOSIÇÃO soldável (js/biminsttransp.js): peça em linha posta NO CRUZAMENTO com outro tubo de água (cfg.outro) — só se a regra de "cabe"
-       passa; sem ficha de peça no catálogo gerado (a medida vem de js/biminstgeodados.js): entra pendente no orçamento, como a SINAPI diz. Fora da paleta (ORDEM_INLINE). */
-    "cx:curva_transposicao": { tipo: "curva_transposicao", nome: "Curva de transposição", so: ["agua_fria"], pecaLinha: "curva_transposicao", transposicao: true, semFicha: true }
+       passa. 26/12/2026 (pedido 161): na paleta; o tubo cruzado sai do ponto do mouse e o Espaço passa a peça para o outro tubo e vira o arco. */
+    "cx:curva_transposicao": { tipo: "curva_transposicao", nome: "Curva de transposição", so: ["agua_fria", "agua_quente"], pecaLinha: "curva_transposicao", transposicao: true, semFicha: true }
   };
-  var ORDEM_INLINE = ["ra-registro-gaveta", "ra-registro-pressao", "ra-registro-esfera", "ra-valvula-retencao", "cx:luva", "cx:reducao", "cx:te", "cx:juncao", "cx:uniao", "cx:te_inspecao"];
+  var ORDEM_INLINE = ["ra-registro-gaveta", "ra-registro-pressao", "ra-registro-esfera", "ra-valvula-retencao", "cx:luva", "cx:reducao", "cx:te", "cx:juncao", "cx:uniao", "cx:te_inspecao", "cx:curva_transposicao"];
   function oQue(famId) { var I = BI(); if (I && I.ACESSORIO_DA_FAM && I.ACESSORIO_DA_FAM[famId]) return "acessorio"; if (CONEXOES[famId]) return "conexao"; return null; }
   function nomeInline(famId) { var I = BI(); if (oQue(famId) === "acessorio") return I.ACESSORIOS[I.ACESSORIO_DA_FAM[famId]].nome; return CONEXOES[famId] ? CONEXOES[famId].nome : famId; }
 
@@ -354,19 +354,28 @@
     var C = CONEXOES[cfg.famId];
     if (C.pendente) return falha(C.nome + ": " + C.pendente + ".");
     if (C.so && C.so.indexOf(t.sistema) < 0) return falha(C.nome + " é de " + C.so.join("/") + ": o trecho " + t.id + " é de " + I.SISTEMAS[t.sistema].nome.toLowerCase() + " (use o tê).");
-    var mg = GEO.margemPonta + I.TOL;
+    var mg = GEO.margemPonta + I.TOL, dirArco = null;
     if (C.transposicao) {
       /* a curva de transposição entra no PONTO do cruzamento com o tubo `cfg.outro`, e só se a regra passa (biminsttransp: DN 20 soldável, a 90°, mesma cota, reta livre A + folga de nó) */
       var HT = dep("HidTransp", "./biminsttransp.js"), HRt = dep("HidRota", "./hidrota.js"), outro = cfg.outro ? (typeof cfg.outro === "object" ? cfg.outro : trechoDe(estado, cfg.outro)) : null;
       if (!HT) return falha("A regra da curva de transposição não carregou.");
-      if (!outro) return falha("Escolha o tubo que a curva vai atravessar por cima.");
-      var cr = HT.cruzamento(t, outro);
-      if (!cr) return falha("Os tubos " + t.id + " e " + outro.id + " não se cruzam em planta (ou o cruzamento fica na ponta de um deles).");
-      var rl = HT.retaLivre(arr(estado && estado.instalacoes && estado.instalacoes.trechos), t, cr.sa, I.TOL), mgNo = HRt && HRt.GEO && HRt.GEO.margemNo != null ? HRt.GEO.margemNo : 0.08;   // hid:ok a folga de nó do motor (HidRota.GEO.margemNo)
-      var avT = HT.avaliar({ sistema: t.sistema, material: t.material, dn: t.dn, cruzadoSistema: outro.sistema, cruzadoDn: outro.dn, horizontal: Math.abs(t.p2.y - t.p1.y) <= HT.TOL_COTA && Math.abs(outro.p2.y - outro.p1.y) <= HT.TOL_COTA,
-                             cos: cr.cos, dy: cr.dy, retaAntes: rl.antes, retaDepois: rl.depois, margem: mgNo });
+      if (!outro) {   /* pela paleta: o cruzamento mais perto do mouse */
+        var perto = null;
+        arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (x) { if (x.id === t.id) return; var c3 = HT.cruzamento3(t, x); if (c3 && c3.toca && (!perto || Math.abs(c3.sa - s) < Math.abs(perto.c.sa - s))) perto = { t: x, c: c3 }; });
+        if (!perto) return falha("Passe o mouse no tubo de água, perto do ponto em que ele encosta em outro tubo.");
+        outro = perto.t;
+      }
+      /* Espaço (o giro da ferramenta): 90° = no outro tubo, 180° = no outro tubo com o arco virado, 270° = neste, virado */
+      var quarto = Math.round(giro / 90) % 4, lado = num(cfg.lado, 0);   // hid:ok quartos de volta
+      if (quarto) {
+        var cfg2 = {}; Object.keys(cfg).forEach(function (kc) { cfg2[kc] = cfg[kc]; }); cfg2.giro = 0; cfg2.outro = quarto === 3 ? outro.id : t.id;
+        var base2 = HT.par(arr(estado.instalacoes.trechos), quarto === 3 ? t : outro, quarto === 3 ? outro : t, {}); cfg2.lado = (base2.lado || 1) * (quarto === 1 ? 1 : -1);
+        return inserir(estado, famAval, ops, { trecho: quarto === 3 ? t.id : outro.id }, cfg2);
+      }
+      var mgNo = cfg.margem != null ? num(cfg.margem, 0) : HRt && HRt.GEO && HRt.GEO.margemNo != null ? HRt.GEO.margemNo : 0.08;   // hid:ok a folga de nó do motor (HidRota.GEO.margemNo)
+      var avT = HT.par(arr(estado && estado.instalacoes && estado.instalacoes.trechos), t, outro, { lado: lado, margem: mgNo, tol: I.TOL });
       if (!avT.ok) return falha("Curva de transposição não cabe aqui: " + avT.motivo);
-      s = cr.sa;
+      s = avT.sa; dirArco = avT.dir;
     }
     s = Math.max(mg, Math.min(Lt - mg, s));
     var J = ponto(s), par = I.dividirTrecho(estado, t.id, J);
@@ -377,6 +386,7 @@
     /* a peça em linha do nó NOVO (união / tê de inspeção): na ponta de chegada do trecho de montante; as das pontas de origem ficam */
     delete o1.pecaFim; delete o2.pecaIni;
     if (C.pecaLinha) o1.pecaFim = C.pecaLinha;
+    if (dirArco) { delete o1.transpLado; delete o2.transpLado; if (dirArco.y < 0.999) o1.transpLado = { x: r4(dirArco.x), y: r4(dirArco.y), z: r4(dirArco.z) }; }   /* sem a marca, o arco é para cima */   // hid:ok cosseno: para cima
     var lote = [o1, o2], tipoFicha = C.tipo, dnFicha = t.dn, dnsM = arr(M.dns).map(Number), ramalOp = null, ramalDir = null;
     if (C.tipo === "reducao") {
       var dnN = num(cfg.dnNovo, NaN);
@@ -947,7 +957,7 @@
 
   var BimInstColocar = {
     VERSAO: 1, GEO: GEO, CONEXOES: CONEXOES, ORDEM_INLINE: ORDEM_INLINE,
-    passoGiroPeca: passoGiroPeca, oQue: oQue, nomeInline: nomeInline, tuboSob: tuboSob, encaixeGrade: encaixeGrade, inserir: inserir, girar: girar, textoGiro: textoGiro, poseFamilia: poseFamilia, cotaParede: cotaParede,
+    passoGiroPeca: passoGiroPeca, oQue: oQue, nomeInline: nomeInline, tuboSob: tuboSob, marcasDe: marcasDe, encaixeGrade: encaixeGrade, inserir: inserir, girar: girar, textoGiro: textoGiro, poseFamilia: poseFamilia, cotaParede: cotaParede,
     paredeAtras: paredeAtras, frenteAcessorio: frenteAcessorio, giroPara: giroPara, ladoComodo: ladoComodo, ladoJusante: ladoJusante, idsUsados: idsUsados, novoId: novoId,
     montar3d: T.montar3d, tela: T
   };

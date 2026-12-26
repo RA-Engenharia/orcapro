@@ -12,12 +12,13 @@
  * tools/gerar-hidgeo-dados.js. A LEITURA: A = meio comprimento (o desenho marca A dos dois lados, da face da bolsa ao centro) ⇒ a
  * peça mede 2·A de ponta a ponta; D = DE do tubo; B = Ø externo da bolsa; R = raio do arco central (a curva de baixo, sobre o
  * tubo cruzado).
- *   ⚠ PENDENTE: o desenho marca a letra C (altura total do arco) mas a tabela NÃO traz o valor. Sem C não se afirma a folga livre
- *   por cima do tubo cruzado. Regra CONSERVADORA usada aqui: o tubo cruzado tem DE ≤ D, DE ≤ 2·R (cabe sob o
- *   arco pelo raio lido) e DE ≤ 20 mm (teto fixo enquanto C não consta) — o menor dos três. Nos DN 20, 25 e 32: DE ≤ 20 mm. Confirmar com a peça física
- *   (releitura da pág. 17 em 06/11/2026: a tabela traz só A, B, D e R; C não aparece).
+ *   ⚠ O desenho marca a letra C (altura total do arco) mas a tabela NÃO traz o valor. A folga sob o arco é a do RAIO lido (R): o tubo cruzado tem
+ *   DE ≤ D (a peça transpõe tubo do diâmetro dela) e DE ≤ 2·R. Até 26/12/2026 havia um teto de DE 20 mm em qualquer DN; o RT pediu a curva
+ *   no cruzamento de dois tubos Ø25 (pedido 161) e o R de 16,5 mm da peça de 25 comporta o raio de 12,5 mm do tubo.
  *
- * ESCOPO: PVC soldável DN 20, 25 e 32 (DN_PERMITIDOS; 25 e 32 liberados em 06/11/2026 com a mesma regra conservadora). A peça de PPR (Amanco 92349, outro material) NÃO entra.
+ * ESCOPO: água fria e quente. PVC soldável DN 20, 25 e 32 (Amanco) e CPVC DN 15 e 22 (Tigre Aquatherm, FT out/2025 pág. 14). A peça de PPR (Amanco 92349…92351) NÃO
+ * entra: o manual só cota o comprimento (390 mm), sem o raio do arco — não dá para afirmar que o outro tubo passa.
+ * O CRUZAMENTO É EM 3D (pedido 161): o arco sai na normal dos dois tubos — para cima ou para baixo no piso e no forro, para um lado ou outro na parede.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -29,32 +30,30 @@
   }
   var MM = 1 / 1000;
   var TIPO = "curva_transposicao", MATERIAL = "pvc_soldavel";
-  /* 20 (pedido de 05/11/2026) + 25 e 32 (liberados em 06/11/2026: a ficha FTC000001 pág. 17 traz A, B, D e R deles; a altura C segue fora da
-     tabela, por isso a regra conservadora abaixo vale para os três DN) */
-  var DN_PERMITIDOS = [20, 25, 32];   // hid:ok escopo do pedido, não é norma
-  /* maior DE de tubo cruzado que passa sob o arco enquanto a altura C não consta da ficha: 20 mm em qualquer DN da peça (conservador) */
-  var DE_CRUZADO_MAX = 20;   // hid:ok regra conservadora do coordenador (C não tabelada), não é norma
+  /* os DN que têm a peça na ficha, por material */
+  var DN_PERMITIDOS = [20, 25, 32], DNS = { pvc_soldavel: DN_PERMITIDOS, cpvc: [15, 22] };   // hid:ok os DN das fichas, não é norma
   var AGUA = { agua_fria: 1, agua_quente: 1 };
-  /* os dois tubos cruzam a 90° ± ~5° (o seno de 5°) e na mesma cota ± 5 mm — tolerâncias de GEOMETRIA, não de norma */
-  var TOL_COS = 0.087, TOL_COTA = 0.005, FIM_TUBO = 0.02, EPS = 1e-9, EPS_DEN = 1e-12;   // hid:ok
+  /* TOL_COS: o "a 90°" do traçado automático (± ~5°); TOL_COTA: mesma altura ± 5 mm — tolerâncias de GEOMETRIA, não de norma */
+  var TOL_COS = 0.087, TOL_COTA = 0.005, FIM_TUBO = 0.02, EPS = 1e-9, EPS_DEN = 1e-12, SENO_MIN = 0.17, TOCA = 0.0005;   // hid:ok geometria: tubos quase paralelos (10°) não se cruzam; meio milímetro de folga já não toca
 
   function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function ficha(dn) {
-    var GD = dep("HidGeoDados", "./biminstgeodados.js"), c = GD && GD.conexoes && GD.conexoes[MATERIAL] && GD.conexoes[MATERIAL][TIPO];
+  function ficha(dn, material) {
+    material = material || MATERIAL;
+    var GD = dep("HidGeoDados", "./biminstgeodados.js"), c = GD && GD.conexoes && GD.conexoes[material] && GD.conexoes[material][TIPO];
     return c ? (c[String(dn)] || null) : null;
   }
   /* a regra da peça no DN (m / mm); null = a peça não serve a este DN (fora do escopo ou fora do catálogo) */
-  function regra(dn) {
-    dn = Number(dn);
-    var f = ficha(dn);
-    if (!f || DN_PERMITIDOS.indexOf(dn) < 0 || !(f.A > 0) || !(f.D > 0) || !(f.R > 0)) return null;
-    return { dn: dn, tipo: TIPO, material: MATERIAL,
+  function regra(dn, material) {
+    dn = Number(dn); material = material || MATERIAL;
+    var f = ficha(dn, material);
+    if (!f || !DNS[material] || DNS[material].indexOf(dn) < 0 || !(f.A > 0) || !(f.D > 0) || !(f.R > 0)) return null;
+    return { dn: dn, tipo: TIPO, material: material, raio: f.R * MM, meioDe: f.D / 2,
              A: f.A * MM,                                  /* m: da face da bolsa ao centro — a reta livre que cada lado precisa */
              L: (f.L != null ? f.L : 2 * f.A) * MM,        /* m: comprimento total */
-             deMaxCruzado: Math.min(f.D, 2 * f.R, DE_CRUZADO_MAX),         /* mm: o maior DE de tubo que passa sob o arco (conservador; ver o cabeçalho) */
+             deMaxCruzado: Math.min(f.D, 2 * f.R),         /* mm: o maior DE de tubo que passa sob o arco (ver o cabeçalho) */
              hArco: (f.R + f.D / 2) * MM,                  /* m: a crista acima do eixo (R + D/2) — só o desenho 3D */
              codigo: f.codigo || null,
-             fonte: "Amanco Wavin FT FTC000001 (rev. Out/2025) pág. " + f.pag + ": A " + f.A + ", B " + f.od + ", D " + f.D + ", R " + f.R + " mm; altura C do arco não tabelada (pendente)" };
+             fonte: material === "cpvc" ? "Tigre, FT Aquatherm (out/2025) pág. " + f.pag + ": A " + f.A + ", DE " + f.D + ", R " + f.R + " mm; altura do arco não tabelada (pendente)" : "Amanco Wavin FT FTC000001 (rev. Out/2025) pág. " + f.pag + ": A " + f.A + ", B " + f.od + ", D " + f.D + ", R " + f.R + " mm; altura C do arco não tabelada (pendente)" };
   }
 
   function cm(m) { return Math.round(m * 1000) / 10; }   // hid:ok formatação do texto: metros → centímetros com uma casa
@@ -73,6 +72,37 @@
     if (sa < FIM_TUBO || sa > La - FIM_TUBO || sb < FIM_TUBO || sb > Lb - FIM_TUBO) return null;   /* na ponta é junção, não cruzamento */
     var ya = a.p1.y + (a.p2.y - a.p1.y) * ta, yb = b.p1.y + (b.p2.y - b.p1.y) * tb;
     return { x: a.p1.x + dax * ta, z: a.p1.z + daz * ta, sa: sa, sb: sb, La: La, Lb: Lb, cos: Math.abs((dax * dbx + daz * dbz) / (La * Lb)), dy: yb - ya, ya: ya };
+  }
+
+  /* o DE (mm) do tubo: no PVC soldável o DN já é o DE; no CPVC, no PPR e no cobre vem da tabela do tubo */
+  function deDe(t) {
+    if (t.material === MATERIAL) return num(t.dn, 0);
+    var G = dep("HidGeo", "./biminstgeo.js"), c = null; try { c = G && G.cotasTubo ? G.cotasTubo(t.material, t.dn) : null; } catch (e) { c = null; }
+    return c && c.de > 0 ? c.de : num(t.dn, 0);
+  }
+  /* o cruzamento EM 3D de dois tubos retos: { P (no eixo de a), sa, sb (m, a partir de p1), n (normal dos dois, a direção do arco), dist (m, de a para b ao longo de n), seno, toca }
+     ou null (paralelos, ou não se cruzam longe das pontas). n aponta para cima quando dá; na parede, para o lado de x (ou z) crescente. */
+  function cruzamento3(a, b) {
+    var A = { x: a.p2.x - a.p1.x, y: a.p2.y - a.p1.y, z: a.p2.z - a.p1.z }, B = { x: b.p2.x - b.p1.x, y: b.p2.y - b.p1.y, z: b.p2.z - b.p1.z };
+    var La = Math.sqrt(A.x * A.x + A.y * A.y + A.z * A.z), Lb = Math.sqrt(B.x * B.x + B.y * B.y + B.z * B.z); if (!(La > EPS) || !(Lb > EPS)) return null;
+    A = { x: A.x / La, y: A.y / La, z: A.z / La }; B = { x: B.x / Lb, y: B.y / Lb, z: B.z / Lb };
+    var n = { x: A.y * B.z - A.z * B.y, y: A.z * B.x - A.x * B.z, z: A.x * B.y - A.y * B.x }, s = Math.sqrt(n.x * n.x + n.y * n.y + n.z * n.z); if (s < SENO_MIN) return null;
+    n = { x: n.x / s, y: n.y / s, z: n.z / s };
+    var maior = Math.abs(n.y) > SENO_MIN ? n.y : (Math.abs(n.x) > SENO_MIN ? n.x : n.z); if (maior < 0) n = { x: -n.x, y: -n.y, z: -n.z };
+    var w = { x: b.p1.x - a.p1.x, y: b.p1.y - a.p1.y, z: b.p1.z - a.p1.z }, c = A.x * B.x + A.y * B.y + A.z * B.z, wa = w.x * A.x + w.y * A.y + w.z * A.z, wb = w.x * B.x + w.y * B.y + w.z * B.z;
+    var sa = (wa - c * wb) / (s * s), sb = (c * wa - wb) / (s * s);
+    if (sa < FIM_TUBO || sa > La - FIM_TUBO || sb < FIM_TUBO || sb > Lb - FIM_TUBO) return null;   /* na ponta é junção, não cruzamento */
+    var dist = w.x * n.x + w.y * n.y + w.z * n.z;
+    return { P: { x: a.p1.x + A.x * sa, y: a.p1.y + A.y * sa, z: a.p1.z + A.z * sa }, sa: sa, sb: sb, La: La, Lb: Lb, n: n, dist: dist, seno: s, cos: Math.abs(c), toca: Math.abs(dist) < (deDe(a) + deDe(b)) / 2 * MM - TOCA };
+  }
+  /* a curva em `t` por cima de `outro`: lado +1 = na direção de n, −1 = a contrária; sem lado, a que foge do outro tubo (na mesma altura, para cima)
+     → { ok, motivo, regra, P, sa, lado, dir } */
+  function par(trechos, t, outro, o) {
+    o = o || {}; var cr = cruzamento3(t, outro);
+    if (!cr) return { ok: false, motivo: "os tubos " + t.id + " e " + outro.id + " não se cruzam (ou o cruzamento fica na ponta de um deles).", regra: regra(t.dn, t.material) };
+    var lado = o.lado ? (o.lado < 0 ? -1 : 1) : (cr.dist > EPS + MM ? -1 : 1), rl = retaLivre(trechos, t, cr.sa, o.tol);
+    var av = avaliar({ sistema: t.sistema, material: t.material, dn: t.dn, cruzadoSistema: outro.sistema, cruzadoDn: deDe(outro), cos: cr.cos, dy: lado * cr.dist, retaAntes: rl.antes, retaDepois: rl.depois, margem: o.margem });
+    return { ok: av.ok, motivo: av.motivo, regra: av.regra, P: cr.P, sa: cr.sa, lado: lado, dir: { x: cr.n.x * lado, y: cr.n.y * lado, z: cr.n.z * lado }, cr: cr };
   }
 
   /* os pontos (m, ao longo do tubo `t` a partir de p1) onde ele tem NÓ: as duas pontas e toda ponta de OUTRO tubo do mesmo sistema que cai no
@@ -103,16 +133,20 @@
      → { ok, motivo (PT-BR, curto, o porquê), regra } */
   function avaliar(c) {
     c = c || {};
-    var R = regra(c.dn);
+    var mat = c.material, R = regra(c.dn, mat), dns = DNS[mat];
     function nao(m) { return { ok: false, motivo: m, regra: R }; }
-    if (c.sistema !== "agua_fria") return nao("a curva de transposição é de água fria; este tubo não é.");
-    if (c.material !== MATERIAL) return nao("a curva de transposição é de PVC soldável (a de PPR é outra peça e não entra aqui).");
-    if (!R) return nao("só há curva de transposição para DN " + DN_PERMITIDOS.join("/") + " de PVC soldável; este tubo é DN " + c.dn + ".");
+    if (!AGUA[c.sistema]) return nao("a curva de transposição é de água fria e quente; este tubo não é.");
+    if (!dns) return nao("a curva de transposição com medida no catálogo é a de PVC soldável e a de CPVC" + (mat === "ppr" ? " (a ficha da de PPR não traz a altura do arco)" : "") + ".");
+    if (!R) return nao("só há curva de transposição para DN " + dns.join("/") + " de " + (mat === "cpvc" ? "CPVC" : "PVC soldável") + "; este tubo é DN " + c.dn + ".");
     if (c.horizontal === false) return nao("a curva de transposição é para tubos horizontais (o arco sobe pelo eixo vertical).");
     if (!AGUA[c.cruzadoSistema]) return nao("só se cruza outro tubo de água; esgoto, ventilação, pluvial e gás desviam.");
-    if (num(c.cruzadoDn, 0) > R.deMaxCruzado + EPS) return nao("o arco libera tubo de até DE " + R.deMaxCruzado + " mm; o tubo cruzado é DN " + c.cruzadoDn + ".");
-    if (!(num(c.cos, 1) <= TOL_COS)) return nao("só cruza a 90°; este cruzamento é de " + graus(c.cos) + "°.");
-    if (Math.abs(num(c.dy, 0)) > TOL_COTA) return nao("os dois tubos não estão na mesma cota (" + cm(Math.abs(c.dy)) + " cm de diferença).");
+    var deC = num(c.cruzadoDn, 0), cs = Math.min(1, Math.abs(num(c.cos, 1))), sen = Math.sqrt(1 - cs * cs), dy = num(c.dy, 0);
+    if (deC > R.deMaxCruzado + EPS) return nao("o arco libera tubo de até DE " + R.deMaxCruzado + " mm; o tubo cruzado é DE " + deC + ".");
+    /* cruzando em ângulo, o corte do outro tubo fica mais largo (DE ÷ seno): tem de caber no vão do arco (2·R) */
+    if (cs > TOL_COS && !(deC * MM <= 2 * R.raio * sen + EPS)) return nao("o cruzamento é muito fechado (" + graus(c.cos) + "°): o outro tubo não cabe no vão do arco.");
+    /* `dy` = quanto o outro tubo está para o lado do arco */
+    if (Math.abs(dy) >= (deC / 2 + R.meioDe) * MM - TOCA) return nao("os dois tubos não estão na mesma cota (" + cm(Math.abs(dy)) + " cm de diferença): um já passa livre do outro.");
+    if (dy > TOL_COTA && dy + deC / 2 * MM > R.raio + EPS) return nao("os dois tubos não estão na mesma cota (" + cm(dy) + " cm de diferença, para o lado do arco): vire o arco para o outro lado.");
     var precisa = R.A + num(c.margem, 0);
     if (num(c.retaAntes, 0) < precisa - EPS || num(c.retaDepois, 0) < precisa - EPS) {
       var lado = num(c.retaAntes, 0) < num(c.retaDepois, 0) ? num(c.retaAntes, 0) : num(c.retaDepois, 0);
@@ -121,7 +155,7 @@
     return { ok: true, motivo: null, regra: R };
   }
 
-  var HidTransp = { TIPO: TIPO, MATERIAL: MATERIAL, DN_PERMITIDOS: DN_PERMITIDOS, TOL_COS: TOL_COS, TOL_COTA: TOL_COTA, ficha: ficha, regra: regra, cruzamento: cruzamento, nosNoEixo: nosNoEixo, retaLivre: retaLivre, avaliar: avaliar };
+  var HidTransp = { TIPO: TIPO, MATERIAL: MATERIAL, DN_PERMITIDOS: DN_PERMITIDOS, TOL_COS: TOL_COS, TOL_COTA: TOL_COTA, DNS: DNS, ficha: ficha, regra: regra, cruzamento: cruzamento, cruzamento3: cruzamento3, par: par, deDe: deDe, nosNoEixo: nosNoEixo, retaLivre: retaLivre, avaliar: avaliar };
   global.HidTransp = HidTransp;
   if (typeof module !== "undefined" && module.exports) module.exports = HidTransp;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

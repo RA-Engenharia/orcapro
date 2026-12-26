@@ -84,6 +84,10 @@
     var E = {};
     trechos.forEach(function (t) { if (t && t.p1 && t.p2 && partivel(I, t)) { var e = eixo(t); if (e) E[t.id] = { t: t, e: e }; } });
     function marca(id, c) { (cortes[id] = cortes[id] || []).push(c); }
+    /* ⚠ 26/12/2026 (pedido 161): a CURVA DE TRANSPOSIÇÃO tem o nó em cima do tubo que ela pula. As pontas dos dois lados dela não são ramal: cortando ali, o tubo de baixo virava
+       cruzeta e a peça sumia da rede */
+    var pulos = []; trechos.forEach(function (t) { if (t && t.p1 && t.pecaIni === "curva_transposicao") pulos.push(t.p1); if (t && t.p2 && t.pecaFim === "curva_transposicao") pulos.push(t.p2); });
+    function ehPulo(q) { return pulos.some(function (p) { return Math.abs(p.x - q.x) + Math.abs(p.y - q.y) + Math.abs(p.z - q.z) <= tol; }); }
     /* (a) ponta de outro trecho encostada no interior */
     trechos.forEach(function (u) {
       if (!u || !u.p1 || !u.p2) return;
@@ -91,7 +95,7 @@
         var d = E[id]; if (d.t.id === u.id || d.t.sistema !== u.sistema) return;
         ["p1", "p2"].forEach(function (k) {
           var pr = projetar(d.e, u[k]);
-          if (pr.d <= tol && pr.s > tol && pr.s < d.e.L - tol) marca(id, { sa: pr.s, sb: pr.s, de: "ramal", ref: u.id });
+          if (pr.d <= tol && pr.s > tol && pr.s < d.e.L - tol && !ehPulo(u[k])) marca(id, { sa: pr.s, sb: pr.s, de: "ramal", ref: u.id });
         });
       });
     });

@@ -837,13 +837,13 @@
     transpDoTubo: function (trechoId) {
       var c = U._ctx(), HT = dep("HidTransp"), BC = dep("BimInstColocar"); if (!c || !HT || !BC || !BC.inserir) return null;
       var ts = arr(c.estado && c.estado.instalacoes && c.estado.instalacoes.trechos), t = ts.filter(function (x) { return String(x.id) === String(trechoId); })[0];
-      if (!t || t.sistema !== "agua_fria" || t.material !== HT.MATERIAL || !HT.regra(t.dn)) return null;
+      if (!t || (t.sistema !== "agua_fria" && t.sistema !== "agua_quente") || !HT.regra(t.dn, t.material)) return null;
       var cand = [];
       ts.forEach(function (o) {
         if (o.id === t.id || (o.sistema !== "agua_fria" && o.sistema !== "agua_quente")) return;
-        var cr = HT.cruzamento(t, o); if (!cr) return;
+        var cr = HT.cruzamento3(t, o); if (!cr || !cr.toca) return;
         var r = BC.inserir(c.estado, c.avaliarFam, c.ops, { trecho: t.id }, { famId: "cx:curva_transposicao", outro: o.id });
-        cand.push({ outro: o.id, sistema: o.sistema, dn: o.dn, x: cr.x, z: cr.z, ok: !!(r && r.ok), motivo: r && !r.ok ? r.motivo : null });
+        cand.push({ outro: o.id, sistema: o.sistema, dn: o.dn, x: cr.P.x, z: cr.P.z, ok: !!(r && r.ok), motivo: r && !r.ok ? r.motivo : null });
       });
       return cand.length ? { trecho: t.id, candidatos: cand } : null;
     },
@@ -1369,6 +1369,7 @@
       var parado = null;
       function concluir() {
       var caixaPosta = null;   /* a caixa d'água que este plano põe (o cartão diz qual e onde) */
+      var pressaoMedida = null;
       /* (b9) o cômodo limpo no (a0) cujo traçado novo NÃO fechou: o traçado anterior volta (o "apagar" dele sai do lote) — refazer
          nunca deixa o cômodo sem nada; a pendência do cartão diz por que o novo não fechou. E a rede só sai se for refeita no (d). */
       var devolver = {};
@@ -1476,6 +1477,7 @@
             if (lig.length) avisos.push({ texto: "Ambiente " + d.amb + ": o ramal de água fria foi retraçado desviando da coluna da espera " + onde(lig) + ", que sobe pela parede nesse ponto e ficou ligada ao barrilete — confira o novo caminho do ramal.", elementos: arr(lig[0].ramais).slice(0, 1) });
             if (nao.length) avisos.push({ texto: "Ambiente " + d.amb + ": o ramal de água fria foi retraçado para liberar a coluna da espera " + onde(nao) + ", mas o barrilete final não a ligou (veja a pendência dela) — confira o novo caminho do ramal ou trace o cômodo de novo.", elementos: arr(nao[0].ramais).slice(0, 1) });
           });
+          pressaoMedida = U._juntarCores(RB);   /* a pressão de cada ponto nesta opção (o "Comparar opções" mostra o pior) */
           RB.ops.forEach(function (o) { ops.push(o); });
           RB.pendencias.forEach(function (p) { pendencias.push(p); });
           RB.avisos.forEach(function (a) { avisos.push(a); });
@@ -1668,7 +1670,7 @@
       pendencias.forEach(function (p) { if (/^A corrigir/.test(String(p.texto)) && !p.acao) p.acao = { tipo: "guia", texto: U._comoCorrigir(p.chave) }; });
       /* ⚠ o PROIBIDO de projetista também tira o "Pronto" (revisão de 22/12/2026): o cartão escrevia "Pronto: nenhuma ponta solta" ao lado de "atravessa a viga" */
       var nDura = num0(crit && crit.contagem && crit.contagem.dura); aCorrigir += nDura;
-      return { ok: true, incompleto: aCorrigir > 0, aCorrigir: aCorrigir, proibidos: nDura, invariantes: inv.falhas, ops: opsAcerto.concat(ops), resumo: resumo, faltam: faltam, avisos: avisos, pendencias: pendencias, criterios: crit, opcoes: nOp, rapido: !!par.rapido, indice: Math.min(iOp, nOp - 1), escopo: esc0, ambientes: ambs, redes: redes, kits: kits, piscinas: piscinas, opsNaProposta: nOpsDe(c), caimento: U._caimentoDoPlano(ambs), fora: esc0.tipo === "todos" || parado ? null : U._mudaFora(c, opsAcerto.concat(ops), esc0.aparelhos), parado: parado };
+      return { ok: true, incompleto: aCorrigir > 0, aCorrigir: aCorrigir, proibidos: nDura, invariantes: inv.falhas, ops: opsAcerto.concat(ops), resumo: resumo, faltam: faltam, avisos: avisos, pendencias: pendencias, criterios: crit, opcoes: nOp, rapido: !!par.rapido, indice: Math.min(iOp, nOp - 1), escopo: esc0, ambientes: ambs, redes: redes, kits: kits, piscinas: piscinas, opsNaProposta: nOpsDe(c), caimento: U._caimentoDoPlano(ambs), fora: esc0.tipo === "todos" || parado ? null : U._mudaFora(c, opsAcerto.concat(ops), esc0.aparelhos), parado: parado, pressaoMedida: pressaoMedida };
       }
       if (opcoes._passos) return { passos: true, n: esc0.aparelhos.length, passo: function (k) { passoSeed(esc0.aparelhos[k]); }, prontos: function () { return ambs.filter(function (R) { return R.ok && R.ops.length; }).length; }, parar: pararEm, concluir: concluir };
       esc0.aparelhos.forEach(passoSeed);
@@ -2092,8 +2094,8 @@
       return U._depoisPlanejar(U.planejarTentando({ uids: uids, opcaoRota: opcoes.opcaoRota, refazerEditados: opcoes.refazerEditados }), uids, opcoes);
     },
     /* a barra do Traçar: um cartão fixo no alto da tela com UI.progresso (js/progresso.js); some sozinho ao terminar */
-    _barraTA: function (ctl) {
-      ctl = ctl || {}; var d = global.document, el = d.createElement("div"), corpo = d.createElement("div"), p = null;
+    _barraTA: function (ctl, o) {
+      ctl = ctl || {}; o = o || {}; var d = global.document, el = d.createElement("div"), corpo = d.createElement("div"), p = null;
       el.setAttribute("data-hid", "ta-barra"); el.setAttribute("role", "status");
       el.style.cssText = "position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:9500;width:min(460px,92vw);background:var(--surface,#fff);border:1px solid var(--border,#d0d5dc);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px 14px";
       d.body.appendChild(el); el.appendChild(corpo);
@@ -2101,16 +2103,18 @@
       var bt = d.createElement("div"); bt.style.cssText = "display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"; el.appendChild(bt);
       bt.innerHTML = '<button type="button" class="btn sm" data-hid-barra="melhor" disabled>Usar o que já ficou pronto</button><button type="button" class="btn sm" data-hid-barra="cancelar">Cancelar (Esc)</button>';
       var bM = bt.children[0], bC = bt.children[1], DICA = { nada: "Disponível quando o primeiro ambiente fechar.", parcial: "Para aqui e mostra a prévia dos ambientes já traçados. Os outros ficam como estavam.", melhor: "O traçado está inteiro. O sistema ainda tenta melhorar: pare quando quiser e fique com o melhor até aqui." };
+      if (o.so === "cancelar") bM.style.display = "none";   /* a comparação não tem "o que já ficou pronto": a prévia de antes continua na tela */
       function pede(q, b, t) { if (ctl.pedido) return; ctl.pedido = q; bM.disabled = bC.disabled = true; b.textContent = t; }
       bM.title = DICA.nada; bM.onclick = function () { pede("melhor", bM, "Parando…"); }; bC.onclick = function () { pede("cancelar", bC, "Cancelando…"); };
       ctl.aoPoder = function (q) { if (ctl.pedido) return; bM.disabled = false; bM.title = DICA[q]; bM.textContent = q === "melhor" ? "Usar o melhor até aqui" : "Usar o que já ficou pronto"; };
       function esc27(ev) { if (ev.key === "Escape" && el.parentNode) { ev.preventDefault(); ev.stopPropagation(); pede("cancelar", bC, "Cancelando…"); } }
       d.addEventListener("keydown", esc27, true);
-      try { if (global.UI && global.UI.progresso) p = global.UI.progresso(corpo, { titulo: "Traçando o projeto", etapas: [{ id: "ta", peso: 7, rotulo: "Traçado" }, { id: "mel", peso: 3, rotulo: "Procurando um traçado melhor" }] }); } catch (e) { p = null; }   // hid:ok pesos da barra (tela)
+      try { if (global.UI && global.UI.progresso) p = global.UI.progresso(corpo, { titulo: o.titulo || "Traçando o projeto", etapas: o.etapas || [{ id: "ta", peso: 7, rotulo: "Traçado" }, { id: "mel", peso: 3, rotulo: "Procurando um traçado melhor" }] }); } catch (e) { p = null; }   // hid:ok pesos da barra (tela)
       function some(ms) { d.removeEventListener("keydown", esc27, true); bt.style.display = "none"; setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, ms || 0); }
       return {
         some: function () { if (p) p.fim(); some(0); },
-        avisa: function (f, t) { var m = /tentativa (\d+) de (\d+)/.exec(t); if (p) p.etapa(m ? "mel" : "ta", m ? (Number(m[1]) - 1 + f) / Number(m[2]) : f, t); else corpo.textContent = t + " · " + Math.round(f * 100) + "%"; },
+        avisa: function (f, t) { if (o.etapas) { if (p) p.etapa(o.etapas[f >= 0.98 ? 1 : 0].id, f >= 0.98 ? 0.5 : f, t); else corpo.textContent = t; return; }   /* a barra da comparação tem as etapas dela */   // hid:ok frações da barra (tela)
+           var m = /tentativa (\d+) de (\d+)/.exec(t); if (p) p.etapa(m ? "mel" : "ta", m ? (Number(m[1]) - 1 + f) / Number(m[2]) : f, t); else corpo.textContent = t + " · " + Math.round(f * 100) + "%"; },
         fim: function () { if (p) p.fim(); some(600); },   // hid:ok ms até a barra sumir (tela)
         erro: function (t) { if (p) p.erro(t); else corpo.textContent = t; some(6000); }   // hid:ok ms até o recado de erro sumir (tela)
       };
@@ -2221,17 +2225,83 @@
     },
     /* ⚠ O TAB TEM VOLTA (revisão de 22/12/2026): ele replanejava sem a tentativa vencedora e sem as respostas da pessoa — o plano com 1 ponto a corrigir dava
        lugar a outros de 12 e 3 e não voltava mais. O plano que abriu o cartão fica guardado (`base`) e é ELE que volta na sua vez, sem recalcular. */
+    _opcoesTab: function (P, opcao, extra) {
+      var rp = P.replano || {}, o = { uids: U._planoUids, opcaoRota: opcao, perguntarManual: false }; Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; });
+      if (rp.respostas) o._respostas = rp.respostas; if (rp.par) o._tentativa = rp.par; return o;
+    },
     _replanejarTab: function (P, opcao, extra) {
-      var rp = P.replano || {}, base = P.base || P, o = { uids: U._planoUids, opcaoRota: opcao, perguntarManual: false }; Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; });
-      if (rp.respostas) o._respostas = rp.respostas; if (rp.par) o._tentativa = rp.par;
-      var N = U.planejar(o); if (N && N.ok) { N.indice = opcao; N.replano = P.replano; N.base = base; }
+      var base = P.base || P, N = U.planejar(U._opcoesTab(P, opcao, extra)); if (N && N.ok) { N.indice = opcao; N.replano = P.replano; N.base = base; }
       return N;
     },
     _mostrarOpcao: function (N) { if (U._plano && U._plano.curto) { N.curto = true; N.titulo = U._plano.titulo; } if (U._plano && U._plano.titulo) N.titulo = U._plano.titulo; U._plano = N; U._previa(N.ops); U._cardMostrar(N); return true; },
+    /* OPÇÕES LADO A LADO (26/12/2026, item C2): calcula as que faltam, mede todas na mesma régua (js/hidopcoes.js) e põe a tabela no cartão. Nada é gravado: clicar numa
+       opção só troca a prévia do 3D. As já calculadas ficam guardadas em P.comparacao; trocar entre elas não recalcula. */
+    _podeComparar: function (P) { return !!(dep("HidOpcoes") && P && P.ok && !P.soCaimento && !P.simples && !P.parado && typeof P.alternar !== "function" && (P.opcoes > 1 || P.rapido) && !P.comparacao); },
+    compararOpcoes: function () {
+      var P = U._plano, H = dep("HidOpcoes"); if (!U._podeComparar(P) || U._tracando) return null;
+      var naTela = !!(global.document && global.document.body), ctl = { pedido: null }, bar = naTela ? U._barraTA(ctl, { titulo: "Comparando as opções", so: "cancelar", etapas: [{ id: "ta", peso: 9, rotulo: "Opções" }, { id: "mel", peso: 1, rotulo: "Preços" }] }) : null;   // hid:ok pesos da barra (tela)
+      U._tracando = true; U._ctlComparar = ctl; var planos = {}; planos[P.indice] = P; if (P.base && P.base.indice !== P.indice) planos[P.base.indice] = P.base;
+      function falta() { var n = P.rapido && P.opcoes < 2 ? 2 : P.opcoes; for (var i = 0; i < n; i++) if (!planos[i]) return i; return -1; }   // hid:ok no modo rápido a 1ª conta diz quantas são
+      function acabou(e) { U._tracando = false; U._ctlComparar = null; if (bar) { if (e && !e.cancelado) bar.erro("Comparar opções não terminou: " + (e.message || e)); else if (e) bar.some(); else bar.fim(); } if (e) status(e.cancelado ? "Comparação cancelada. A prévia continua a mesma." : "Comparar opções não terminou: " + (e.message || e)); }
+      function proxima() {
+        var i = falta(); if (i < 0) return Promise.resolve();
+        var n = Math.max(2, P.opcoes), o = U._opcoesTab(P, i, P.rapido ? { rapido: false } : null); o._ctl = ctl;   // hid:ok compara a partir de duas
+        return U.planejarPassos(o, function (f, t) { if (bar) bar.avisa((i + f) / n, "Opção " + (i + 1) + " de " + n + ". " + t); }).then(function (N) {
+          if (!N || !N.ok) { if (i === 1 && P.rapido) { P.opcoes = 1; P.rapido = false; return null; } planos[i] = { falhou: true, erro: N && N.erro }; return proxima(); }
+          if (P.rapido) { P.rapido = false; P.opcoes = N.opcoes; }   /* a contagem de verdade só sai com todas as estratégias */
+          if (N.opcoes < 2) { P.opcoes = 1; return null; } N.replano = P.replano; N.base = P.base || P; N.indice = i; planos[i] = N; return proxima();
+        });
+      }
+      return proxima().then(function () { if (bar) bar.avisa(0.98, "Medindo o custo no orçamento"); return U._basePreco(); }).then(function (base) {   // hid:ok fração da barra (tela)
+        acabou(null); if (U._plano !== P) return null;   /* a pessoa aplicou ou fechou o cartão enquanto a conta rodava */
+        var L = Object.keys(planos).map(Number).sort(function (a, b) { return a - b; }).map(function (i) { return planos[i]; }).filter(function (x) { return x && x.ok; });
+        if (L.length < 2) { status("Só há um caminho possível para este traçado: não há o que comparar."); U._cardMostrar(P); return null; }   // hid:ok comparar pede duas
+        return U._compararPlanos(P, L, base);
+      })["catch"](function (e) { acabou(e || new Error("motivo desconhecido")); return null; });
+    },
+    _compararPlanos: function (P, L, base) {
+      var H = dep("HidOpcoes"), BE = dep("BimEdit"), c = U._ctx(), OMU = global.OrcModeloUI; if (!c) return null;
+      var M = L.map(function (N) { return H.medir({ plano: N, indice: N.indice, estado: BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: N.ops }])), avaliarFam: c.avaliarFam, custo: base ? { base: base, opcoes: OMU && OMU.opcoes ? OMU.opcoes() : {} } : null }); });
+      var C = { planos: L, medidas: M, r: H.comparar(M), minis: H.mini(M), base: base ? (OMU && OMU.rotuloBase ? OMU.rotuloBase() : "base de preços carregada") : null };
+      var el = global.document && global.document.getElementById && global.document.getElementById("hid-tracar"); if (el && el.style) el.style.width = "min(" + (L.length > 2 ? 560 : 470) + "px,calc(100vw - 32px))";   // hid:ok a tabela pede um cartão mais largo (px)
+      L.forEach(function (N) { N.comparacao = C; N.opcoes = Math.max(N.opcoes, L.length); if (P.titulo) N.titulo = P.titulo; });
+      U._cardMostrar(P); U._cardAbrir();
+      /* ⚠ a janela do cartão é presa pela ESQUERDA (js/janflut.js): alargada, crescia para fora da tela, e a 2ª opção e o Cancelar sumiam */
+      if (el && el.style && el.getBoundingClientRect && global.innerWidth) { var rT = el.getBoundingClientRect(), sai = rT.right + 16 - global.innerWidth; if (sai > 0) el.style.left = Math.max(8, rT.left - sai) + "px"; }   // hid:ok folga até a borda da tela (px)
+      status("Opções lado a lado. Clique numa coluna para ver a opção no 3D; a indicada é a " + (M[C.r.indicada].indice + 1) + ": " + C.r.motivo + "."); return C;
+    },
+    /* a base do orçamento do programa; sem ela carregada, carrega (uma vez) e espera. Não veio: a comparação sai sem custo, dizendo isso */
+    ESPERA_BASE_MS: 30000,   // hid:ok quanto a comparação espera a base de preços (ms)
+    _basePreco: function () {
+      var O = global.OrcModeloUI; if (!O || !O.base) return Promise.resolve(null);
+      return new Promise(function (ok) {
+        var b = null; try { b = O.base(); } catch (e) { b = null; } if (b || !O.carregarBase) { ok(b); return; }
+        var t0 = Date.now(), fim = false; function sai(v) { if (fim) return; fim = true; ok(v); }
+        try { O.carregarBase(function () { var v = null; try { v = O.base(); } catch (e) { v = null; } sai(v); }); } catch (e2) { sai(null); return; }
+        (function olha() { if (fim) return; if (!O._carregando || Date.now() - t0 > U.ESPERA_BASE_MS) { var v = null; try { v = O.base(); } catch (e) { v = null; } sai(v); return; } setTimeout(olha, 250); })();   // hid:ok de quanto em quanto olha (ms)
+      });
+    },
+    /* troca a prévia pela opção já calculada */
+    verOpcao: function (i) { var C = U._plano && U._plano.comparacao; if (!C || !C.planos[i]) return false; if (C.planos[i] === U._plano) return true; status("Traçar automaticamente: opção " + (C.planos[i].indice + 1) + " no 3D."); return U._mostrarOpcao(C.planos[i]); },
+    _comparacaoHtml: function (P) {
+      var C = P.comparacao, H = dep("HidOpcoes"); if (!C || !H) return ""; var M = C.medidas, B = C.r.melhor, HD = dep("HidHidraulica");
+      function v(x, c) { return Number(x).toFixed(c).replace(".", ","); }
+      function linha(rot, k, f) { return '<div class="hidtr-cmp-r" role="row"><span role="rowheader">' + rot + "</span>" + M.map(function (m, i) { var t = f(m), b = arr(B[k]).indexOf(i) >= 0; return '<span role="cell" class="' + (b ? "melhor " : "") + (C.planos[i] === P ? "atual" : "") + '" data-hid-tr-cmp="' + k + i + '"' + (t.dica ? ' title="' + esc(t.dica) + '"' : "") + ">" + (t.ruim ? '<b class="ruim">' + esc(t.t) + "</b>" : "<b>" + esc(t.t) + "</b>") + (t.s ? "<small>" + esc(t.s) + "</small>" : "") + "</span>"; }).join("") + "</div>"; }
+      var h = '<section class="hidtr-cmp" data-hid-tr-comparacao="' + M.length + '" style="--n:' + M.length + '" role="table" aria-label="Opções lado a lado"><div class="hidtr-cmp-r hidtr-cmp-cab" role="row"><span role="columnheader">Opções lado a lado</span>' + M.map(function (m, i) {
+        var a = C.planos[i] === P; return '<button type="button" role="columnheader" data-hid-tr="cmp-ver" data-n="' + i + '" class="' + (a ? "atual" : "") + '" aria-pressed="' + a + '" title="Ver esta opção no 3D">' + C.minis[i] + "<b>" + (m.indice + 1) + ". " + esc(m.nome) + "</b><small>" + (a ? "No 3D agora" : "Ver no 3D") + "</small></button>"; }).join("") + "</div>";
+      h += linha("Corrigir no traçado", "corrigir", function (m) { return { t: m.corrigir ? String(m.corrigir) : "nada", ruim: m.corrigir > 0 }; });
+      h += linha("Choques", "choques", function (m) { return m.choques ? { t: m.choques.length ? String(m.choques.length) : "nenhum", ruim: m.choques.length > 0, dica: m.choques.map(function (q) { return q.texto; }).join("; ") } : { t: "não medido" }; });
+      h += linha("Pior pressão", "pressao", function (m) { if (!m.pressao) return { t: "não medida", dica: "Sem caixa d'água ligada ao traçado não há pressão a calcular." }; var mc = HD && HD.kpaParaM ? HD.kpaParaM(m.pressao.pdin) : null; return { t: v(m.pressao.pdin, 1) + " kPa", s: "mínima " + v(m.pressao.pmin, 0) + " kPa", ruim: !m.pressao.ok, dica: (m.pressao.aparelho ? m.pressao.aparelho + ". " : "") + (mc != null ? v(mc, 2) + " mca" : "") }; });   // hid:ok casas do número na tela
+      h += linha("Custo", "custo", function (m) { return m.custo ? { t: H.reais(m.custo.total), s: m.custo.semPreco.length ? m.custo.semPreco.length + " sem preço" : "", dica: m.custo.itens + " itens" + (m.custo.semPreco.length ? ". Sem preço na base: " + m.custo.semPreco.join("; ") : "") } : { t: "sem base" }; });
+      h += linha("Conexões", "conexoes", function (m) { return { t: String(m.conexoes) }; }) + linha("Tubo", "metros", function (m) { return { t: v(m.metros, 1) + " m" }; });
+      return h + '</section><p class="hidtr-cmp-ind" data-hid-tr-indicada="' + C.r.indicada + '">Indicada: <b>opção ' + (M[C.r.indicada].indice + 1) + "</b>. " + esc(C.r.motivo.charAt(0).toUpperCase() + C.r.motivo.slice(1)) + '.</p><p class="muted">' + (C.base ? "Custo direto, sem BDI, só do que a opção põe. " + esc(C.base) + "." : "Sem custo: a base de preços não carregou. Abra Tabelas de Preço, escolha o estado e compare de novo.") + " Na figura, o que muda entre as opções aparece forte.</p>";
+    },
     alternarOpcao: function () {
       if (U._plano && U._plano.soCaimento) return false;
       var P = U._plano; if (!P || !P.ok) return false;
       if (typeof P.alternar === "function") return P.alternar();   /* a prévia do EDITAR TUBO (js/hideditarui.js) troca a própria opção */
+      if (U._tracando) return false;
+      if (P.comparacao) { var LC = P.comparacao.planos; return U.verOpcao((LC.indexOf(P) + 1) % LC.length); }   /* já calculadas: troca na hora */
       /* modo rápido: só a 1ª opção foi calculada — a primeira vez que o Tab é apertado calcula todas as estratégias (sob demanda) */
       if (P.rapido && P.opcoes < 2) {
         status("Traçar automaticamente: calculando as alternativas…");
@@ -2251,6 +2321,7 @@
     aplicarTracado: function () {
       var P = U._plano, c = U._ctx(); if (!P || !P.ok || !c || P.aguardando) return null;
       if (P.soCaimento) { var uC = arr(U._planoUids); U.cancelarTracado(); return U.tracarAuto({ uids: uC, todos: !uC.length, comBarra: true }); }   /* o cartão era só a conta: o botão é o Traçar */
+      if (U._ctlComparar) U._ctlComparar.pedido = "cancelar";   /* aplicou no meio da comparação: a conta para */
       if (P.pressaoCores) { U._pressaoPrevia = false; U._pressaoOps = null; }   /* aplicado: as cores ficam (são deste traçado); a próxima op as limpa */
       /* CRITÉRIO DE PROJETISTA: com PROIBIDO na prévia (o aparelho colado na janela, a ventilação sem saída…) o sistema não aplica
          calado — explica e pergunta; aplicar assim é decisão do RT */
@@ -2344,7 +2415,7 @@
       if (ok) U.tracarAuto({ uids: U._planoUids || [], todos: true });
       return ok;
     },
-    cancelarTracado: function () { U._previa(null); U._cardFechar(); U._plano = null; if (U._pressaoPrevia) { U._pressaoPrevia = false; U.mostrarPressao(null); } return true; },
+    cancelarTracado: function () { if (U._ctlComparar) U._ctlComparar.pedido = "cancelar"; U._previa(null); U._cardFechar(); U._plano = null; if (U._pressaoPrevia) { U._pressaoPrevia = false; U.mostrarPressao(null); } return true; },
     /* ============ PRESSÃO EM CORES (14/11/2026, pedido do Rogério): verde / amarelo / vermelho em cada ponto (esfera sobre o aparelho)
        e trecho (a cor da verificação, js/biminstui.js _corVerif) — js/hidpressaocores.js. Fica no 3D até "Limpar cores" ou a próxima conferência. */
     _juntarCores: function (RB) {
@@ -2467,6 +2538,8 @@
       var R = P.resumo;
       h += '<p data-hid-tr-resumo class="hidtr-nums">' + [[R.tubos, "tubo(s)"], [String(R.metros).replace(".", ","), "m de tubo"], [R.conexoes, "conexão(ões)"], [R.ambientes, "ambiente(s)"]].map(function (x) { return "<span><b>" + x[0] + "</b> " + x[1] + "</span>"; }).join(" ") + "</p>";
       if (R.caixaPosta) h += '<p class="hidtr-ok" data-hid-tr-caixa="' + esc(R.caixaPosta.id) + '">' + esc(R.caixaPosta.texto) + "</p>";
+      if (P.comparacao) h += U._comparacaoHtml(P);
+      else if (U._podeComparar(P)) h += '<p class="hidtr-cmp-bt"><button type="button" class="btn sm" data-hid-tr="comparar" title="Calcula os outros caminhos possíveis e põe lado a lado: tubo, conexões, choques, custo do orçamento e pressão no pior ponto">Comparar opções</button><span class="muted">' + (P.opcoes > 1 ? P.opcoes + " caminhos possíveis" : "Outros caminhos, lado a lado") + "</span></p>";
       if (P.incompleto) h += '<p class="hidtr-erro" data-hid-tr-incompleto="' + (P.aCorrigir || arr(P.invariantes).length) + '">Traçado INCOMPLETO: ' + (P.aCorrigir || arr(P.invariantes).length) + ' ponto(s) a corrigir, listados abaixo. Você pode aplicar o que ficou pronto e corrigir depois.</p>';
       if (P.parado) h += '<p class="hidtr-parado" data-hid-tr-parado="' + P.parado.length + '"><b>Parei a seu pedido.</b> ' + (P.parado.length === 1 ? "Ficou" : "Ficaram") + " sem traçar: " + P.parado.map(function (x) { return esc(x.nome) + (x.tinha ? " (o traçado anterior continua)" : ""); }).join("; ") + '. Depois de aplicar, clique num aparelho de cada um com o botão direito e use Traçar automaticamente.</p>';
       if (P.tentativas) h += '<p class="' + (P.tentativas.serviu ? "hidtr-ok" : "muted") + '" data-hid-tr-tentativas="' + P.tentativas.feitas.length + '">' + esc(P.tentativas.texto) + "</p>";
@@ -2508,7 +2581,7 @@
       }
       var pede = function (a) { return a.k === "pend" || !!a.acao && /^(ops|dn|guia|refazer)$/.test(a.acao.tipo); };
       h += grupo(av.filter(pede), "Precisa de você", true, "data-hid-tr-avisos") + grupo(av.filter(function (a) { return !pede(a); }), "Como foi feito", av.length <= U.MAX_AVISOS / 2, "data-hid-tr-feito");
-      if (P.opcoes > 1) h += '<p class="muted" data-hid-tr-opcao>Opção ' + (P.indice + 1) + " de " + P.opcoes + ' — <button type="button" class="btn sm ghost" data-hid-tr="opcao">Tab: outra opção</button></p>';
+      if (P.opcoes > 1 && !P.comparacao) h += '<p class="muted" data-hid-tr-opcao>Opção ' + (P.indice + 1) + " de " + P.opcoes + ' — <button type="button" class="btn sm ghost" data-hid-tr="opcao">Tab: outra opção</button></p>';
       var nDura = P.criterios && P.criterios.contagem ? P.criterios.contagem.dura : 0;
       h += '<div class="hidtr-bt"><button type="button" class="btn sm primary" data-hid-tr="aplicar"' + (nDura ? ' data-hid-tr-dura="' + nDura + '" title="Há proibido(s) de projetista: aplicar pede confirmação (decisão do RT)">Aplicar com proibido (RT)' : ">Aplicar (Enter)") + '</button><button type="button" class="btn sm" data-hid-tr="cancelar">Cancelar (Esc)</button></div>';
       return h;
@@ -2519,7 +2592,7 @@
       if (!bt) return;
       det.setAttribute("data-hid-tr-detalhes", "1"); sm.textContent = "Avisos e detalhes" + (nAv ? " (" + nAv + " aviso(s))" : ""); det.appendChild(sm);
       [].slice.call(el.children).forEach(function (n) {
-        if (n === bt || n.matches(".hidtr-cab,[data-hid-tr-resumo],[data-hid-tr-caixa],[data-hid-tr-incompleto],[data-hid-tr-dup],.hidtr-erro,[data-hid-tr-soltas]")) return;
+        if (n === bt || n.matches(".hidtr-cab,.hidtr-cmp,.hidtr-cmp-ind,.hidtr-cmp-bt,[data-hid-tr-resumo],[data-hid-tr-caixa],[data-hid-tr-incompleto],[data-hid-tr-dup],.hidtr-erro,[data-hid-tr-soltas]")) return;
         if (n.tagName === "DETAILS") n.removeAttribute("open");
         det.appendChild(n);
       });
@@ -2535,7 +2608,7 @@
           var tx = ev.target && ev.target.closest ? ev.target.closest(".hidtr-tx") : null; if (tx) { tx.classList.toggle("aberto"); return; }
           var b = ev.target && ev.target.closest ? ev.target.closest("[data-hid-tr]") : null; if (!b) return;
           var a = b.getAttribute("data-hid-tr");
-          if (a === "faltam-criar") U.resolverFaltam("criar"); else if (a === "faltam-posicionar") U.resolverFaltam("posicionar"); else if (a === "aplicar") U.aplicarTracado(); else if (a === "opcao") U.alternarOpcao(); else if (a === "remover") U.removerDuplicado(b.getAttribute("data-id"));
+          if (a === "faltam-criar") U.resolverFaltam("criar"); else if (a === "faltam-posicionar") U.resolverFaltam("posicionar"); else if (a === "aplicar") U.aplicarTracado(); else if (a === "opcao") U.alternarOpcao(); else if (a === "comparar") U.compararOpcoes(); else if (a === "cmp-ver") U.verOpcao(Number(b.getAttribute("data-n"))); else if (a === "remover") U.removerDuplicado(b.getAttribute("data-id"));
           else if (a === "crit-ver") U.critMostrar(Number(b.getAttribute("data-n")));
           else if (a === "solta-ver") U.soltaMostrar(Number(b.getAttribute("data-n")));
           else if (a === "refazer") U.refazerAjustados();
@@ -2558,6 +2631,8 @@
             "#hid-tracar [data-hid-tr-feito] .hidtr-tx{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}#hid-tracar [data-hid-tr-feito] .hidtr-tx.aberto{display:block}" +
             "#hid-tracar .hidtr-cai{list-style:none;padding:0;margin:4px 0}#hid-tracar .hidtr-cai>li{--c:var(--ok,#1f7a3a);border:1px solid var(--border,#d9e2ec);border-left:4px solid var(--c);border-radius:8px;padding:8px 10px;margin:0 0 8px}#hid-tracar .hidtr-cai>.hidtr-cai-nao{--c:var(--erro,#b42318)}#hid-tracar .hidtr-cai>.hidtr-cai-justo,#hid-tracar .hidtr-cai>.hidtr-cai-sob_laje{--c:#b45309}#hid-tracar .hidtr-cai>.hidtr-cai-sem_destino{--c:var(--muted,#64748b)}" +
             "#hid-tracar .hidtr-ccab{display:flex;justify-content:space-between;align-items:center;gap:8px}#hid-tracar .hidtr-chip{color:var(--c);border:1px solid var(--c);border-radius:999px;padding:0 8px;font-size:11px;font-weight:600;white-space:nowrap}#hid-tracar .hidtr-cbar{position:relative;display:block;height:8px;border-radius:4px;background:var(--surface-2,#e8eef5);margin:8px 0 2px}#hid-tracar .hidtr-cbar i{display:block;height:100%;border-radius:4px;background:var(--c)}#hid-tracar .hidtr-cbar u{position:absolute;top:-3px;width:2px;height:14px;margin-left:-2px;background:var(--text,#1a1a1a)}" +
+            "#hid-tracar .hidtr-cmp{margin:8px 0 6px;border:1px solid var(--border,#d9e2ec);border-radius:10px;overflow:hidden}#hid-tracar .hidtr-cmp-r{display:grid;grid-template-columns:84px repeat(var(--n),minmax(0,1fr));align-items:stretch;border-top:1px solid var(--border,#e5ebf2)}#hid-tracar .hidtr-cmp-cab{border-top:0}#hid-tracar .hidtr-cmp-r>span{padding:6px 8px;display:flex;flex-direction:column;justify-content:center;font-variant-numeric:tabular-nums;min-width:0}#hid-tracar .hidtr-cmp-r>span:first-child{color:var(--muted,#64748b);font-size:11.5px}#hid-tracar .hidtr-cmp b{font-weight:600;overflow-wrap:anywhere}#hid-tracar .hidtr-cmp small{font-size:11px;opacity:.75}" +
+            "#hid-tracar .hidtr-cmp .melhor b{color:var(--ok,#1f7a3a)}#hid-tracar .hidtr-cmp .ruim{color:var(--erro,#b42318)}#hid-tracar .hidtr-cmp span.atual{background:var(--surface-2,#f1f5f9)}#hid-tracar .hidtr-cmp button{display:flex;flex-direction:column;gap:2px;text-align:left;font:inherit;font-size:12px;line-height:1.3;color:inherit;background:transparent;border:0;border-top:3px solid transparent;padding:6px 8px;cursor:pointer;min-width:0}#hid-tracar .hidtr-cmp button svg{width:100%;height:auto;display:block}#hid-tracar .hidtr-cmp button.atual{background:var(--surface-2,#f1f5f9);border-top-color:var(--accent,#0e6fb8)}#hid-tracar .hidtr-cmp button:hover{background:var(--surface-2,#f1f5f9)}#hid-tracar .hidtr-cmp button:focus-visible{outline:2px solid var(--accent,#0e6fb8);outline-offset:-2px}#hid-tracar .hidtr-cmp-bt{display:flex;align-items:center;gap:10px}" +
             "#hid-tracar .hidtr-cnum{display:flex;justify-content:space-between;font-size:11px;font-variant-numeric:tabular-nums}#hid-tracar .hidtr-cmu{font-weight:600;margin-top:6px}#hid-tracar .hidtr-cai ul{margin-bottom:0}";
           d.head.appendChild(st);
         }

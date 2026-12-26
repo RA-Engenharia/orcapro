@@ -433,7 +433,9 @@
     if (o.cima || c.cima) { var cu = pv(o.cima || c.cima), cq = sub(cu, mul(axT, dot(cu, axT))); if (Math.sqrt(dot(cq, cq)) > 0.5) upT = nrmz(cq); }
     /* o "S" do produto: quatro arcos tangentes de raio R (o "Raio" da família) até a crista H — sobe, passa por cima, desce */
     /* a largura do "S": 2·B (a cota B da família, do meio à base do arco); o raio dos arcos sai da largura e da crista */
-    var sideT = nrmz(cross(axT, upT)), Ht = t.crista, W0 = t.B > Ht ? 2 * t.B : 0, w1 = W0 ? W0 / 4 : 0, R = W0 ? (w1 * w1 + Ht * Ht / 4) / Ht : Math.max(t.raio || Ht, Ht / 2 + 0.5);
+    var sideT = nrmz(cross(axT, upT)), fT = (((G.dados ? G.dados() : {}).conexoes || {}).pvc_soldavel || {}).curva_transposicao, rF = fT && fT[String(c.dn)] ? fT[String(c.dn)].R : 0,
+      /* a crista nunca abaixo do raio da ficha + meio tubo (pedido 161): com a da família o tubo de baixo aparecia encostando no arco */
+      Ht = Math.max(t.crista, rF + de / 2), W0 = t.B > Ht ? 2 * t.B : 0, w1 = W0 ? W0 / 4 : 0, R = W0 ? (w1 * w1 + Ht * Ht / 4) / Ht : Math.max(t.raio || Ht, Ht / 2 + 0.5);
     if (!W0) { var cth = 1 - Ht / (2 * R); w1 = R * Math.sqrt(Math.max(0, 1 - cth * cth)); }
     var W = 4 * w1;
     var Fa0 = add(pv(c), mul(e1.dir, (Lt / 2) * MM)), xa = (Lt - W) / 2, est = [], n = lod === "longe" ? 8 : 32;

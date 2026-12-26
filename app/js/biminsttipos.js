@@ -791,19 +791,22 @@
     return true;
   };
 
+  /* ⚠ a paleta carrega DEPOIS deste arquivo: ligada só no `ligar`, ela não existia, a guarda __tiposLigado impedia a segunda tentativa e o seletor com a
+     foto sumia na primeira mudança do modelo (26/12/2026: Espaço na curva de transposição). Por isso cada pintura confere de novo; ligar duas vezes não empilha. */
+  function ligarPaleta() {
+    var S = global.BimShell, BP = global.BimPropsUI; if (!S || !BP || !BP.render || BP.__tiposLigado) return;
+    var pr = BP.render; BP.__tiposLigado = true;
+    BP.render = function () { var r = pr.apply(this, arguments); try { if (S._estado && S._estado.props && S._estado.props.bp1) BimInstTipos.decorar(S._raiz, S._estado.props); } catch (e) {} return r; };
+  }
   /* ligação com a casca (no navegador): depois de pintar Propriedades e a fita */
   BimInstTipos.ligar = function () {
     var S = global.BimShell; if (!S || S.__tiposLigado) return !!(S && S.__tiposLigado);
     var pp = S.pintarProps, pf = S.pintarFita, self = this;
-    S.pintarProps = function (esq) { var r = pp.apply(this, arguments); try { self.decorar(this._raiz, this._estado && this._estado.props); } catch (e) {} return r; };
+    S.pintarProps = function (esq) { ligarPaleta(); var r = pp.apply(this, arguments); try { self.decorar(this._raiz, this._estado && this._estado.props); } catch (e) {} return r; };
     if (pf) S.pintarFita = function () { var r = pf.apply(this, arguments); try { self.marcarFita(this._raiz); } catch (e) {} return r; };
     /* FLUIDEZ (17/10/2026): a PALETA (js/bimpropsui.js) se repinta sozinha depois de cada op/desfazer (render, sem passar
        pelo pintarProps) — o seletor sumia na primeira mudança e a linha de tipo antiga voltava */
-    var BP = global.BimPropsUI;
-    if (BP && BP.render && !BP.__tiposLigado) {
-      var pr = BP.render; BP.__tiposLigado = true;
-      BP.render = function () { var r = pr.apply(this, arguments); try { if (S._estado && S._estado.props && S._estado.props.bp1) self.decorar(S._raiz, S._estado.props); } catch (e) {} return r; };
-    }
+    ligarPaleta();
     S.__tiposLigado = true; this.instalar(); return true;
   };
 

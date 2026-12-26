@@ -449,7 +449,7 @@
     /* PENDÊNCIAS FINAIS: a peça em linha na ponta (união / tê de inspeção), só no grupo de sistema que a usa */
     ["pecaIni", "pecaFim"].forEach(function (kp) { var pl = PECAS_LINHA[o[kp]]; if (pl && pl.indexOf(s.grupo) >= 0) t[kp] = o[kp]; else if (!pl && tipoForcavel(o[kp], s.grupo)) t[kp] = o[kp]; });
     /* CURVA DE TRANSPOSIÇÃO atrás de uma subida vertical: o lado (horizontal, unitário) para onde o arco da peça se afasta do eixo — sem ele o arco é para cima (+y) */
-    if (o.transpLado && isFinite(Number(o.transpLado.x)) && isFinite(Number(o.transpLado.z))) { var tlx = Number(o.transpLado.x), tlz = Number(o.transpLado.z), tln = Math.sqrt(tlx * tlx + tlz * tlz); if (tln > 0.5) t.transpLado = { x: tlx / tln, z: tlz / tln }; }   /* frente 3: conexão manual (qualquer tipo de HidPortas) */
+    if (o.transpLado && isFinite(Number(o.transpLado.x)) && isFinite(Number(o.transpLado.z))) { var tlx = Number(o.transpLado.x), tlz = Number(o.transpLado.z), tly = Number(o.transpLado.y) || 0, tln = Math.sqrt(tlx * tlx + tly * tly + tlz * tlz); if (tln > 0.5) { t.transpLado = { x: tlx / tln, z: tlz / tln }; if (tly) t.transpLado.y = tly / tln; } }   /* frente 3: conexão manual (qualquer tipo de HidPortas) */
     camposObra(o, t);   /* FLUIDEZ: comentários e fase da instância */
     if (s.grupo === "esgoto" && (o.redeParte === "coletor" || o.redeParte === "saida")) t.redeParte = o.redeParte;   /* o coletor e a saída da rede externa (js/hidrede.js): o HidES os trata como coletor mesmo sem tubo de queda */
     var apls = APLICACOES[s.grupo] || {};
@@ -879,7 +879,7 @@
   function opDoTrecho(t) {
     var o = { op: "trecho", id: t.id, sistema: t.sistema, material: t.material, dn: t.dn, p1: { x: t.p1.x, y: t.p1.y, z: t.p1.z }, p2: { x: t.p2.x, y: t.p2.y, z: t.p2.z } };
     ["pn", "classe", "iso", "serie", "linha", "continua", "larg", "alt", "bitola", "pecaIni", "pecaFim", "nivelId"].forEach(function (k) { if (t[k] != null && t[k] !== "") o[k] = t[k]; });   /* nivelId: dividir/estender/mover ponta herdam o pavimento */
-    if (t.transpLado) o.transpLado = { x: t.transpLado.x, z: t.transpLado.z };
+    if (t.transpLado) { o.transpLado = { x: t.transpLado.x, z: t.transpLado.z }; if (t.transpLado.y) o.transpLado.y = t.transpLado.y; }
     if (!t.aplicacaoAuto && t.aplicacao) o.aplicacao = t.aplicacao;
     return o;
   }
@@ -1061,10 +1061,10 @@
   function motivoTransposicao(ramos, cruzado) {
     var HT = dep("HidTransp", "./biminsttransp.js"); if (!HT) return null;
     var rp = ramos.filter(function (r) { return r.pecaLinha === "curva_transposicao"; }); if (!rp.length) rp = ramos;
-    var dn = Math.round(Math.max.apply(null, rp.map(function (r) { return r.dn || 0; }))), R = HT.regra(dn);
-    if (!R) return "a curva de transposição só existe para DN " + HT.DN_PERMITIDOS.join("/") + " de PVC soldável; este tubo é DN " + dn;
+    var dn = Math.round(Math.max.apply(null, rp.map(function (r) { return r.dn || 0; }))), mat = (rp[0] || {}).material, R = HT.regra(dn, mat);
+    if (!R) return HT.DNS[mat] ? "a curva de transposição só existe para DN " + HT.DNS[mat].join("/") + " de " + MATERIAIS[mat].nome + "; este tubo é DN " + dn : "a curva de transposição só existe em PVC soldável e CPVC";
     if (cruzado && !(cruzado.sistema === "agua_fria" || cruzado.sistema === "agua_quente")) return "só se cruza outro tubo de água";
-    if (cruzado && (cruzado.dn || 0) > R.deMaxCruzado + 1e-6) return "o arco libera tubo de até DE " + R.deMaxCruzado + " mm; o tubo cruzado é DN " + cruzado.dn;
+    if (cruzado && HT.deDe(cruzado) > R.deMaxCruzado + 1e-6) return "o arco libera tubo de até DE " + R.deMaxCruzado + " mm; o tubo cruzado é DN " + cruzado.dn;
     return null;
   }
   function forcadaDoNo(ramos, sistema) {
@@ -1111,7 +1111,7 @@
     aviso.forEach(function (t) { avisos.push(t); });
     var cxF = { tipo: tipo, sistema: sistema, material: mat, aplicacao: maior.aplicacao, dn: dnM, dn2: dnVis || (dnM === dnm ? 0 : dnm), forcada: true };
     /* a curva de transposição atrás de uma subida vertical: o lado do arco (horizontal) vem do trecho que leva a peça (transpLado); sem ele o arco é para cima */
-    if (tipo === "curva_transposicao") { var rL = ramos.filter(function (r) { return r.pecaLinha === tipo && r.transpLado; })[0]; if (rL) cxF.cima = [rL.transpLado.x, 0, rL.transpLado.z]; }
+    if (tipo === "curva_transposicao") { var rL = ramos.filter(function (r) { return r.pecaLinha === tipo && r.transpLado; })[0]; if (rL) cxF.cima = [rL.transpLado.x, rL.transpLado.y || 0, rL.transpLado.z]; }
     return [cxF];
   }
   /* CRUZETA: só onde o fabricante tem a peça. Soldável marrom: Tigre 22090259 (DN 25) e 22090500 (DN 50), catálogo predial p. 7
