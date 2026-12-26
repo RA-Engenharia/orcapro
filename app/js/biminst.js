@@ -1518,7 +1518,7 @@
     });
     function quadroEm(P) {
       for (var i = 0; i < quadros.length; i++) {
-        var q = quadros[i], dx = P.x - q.x, dz = P.z - q.z, lx = dx * Math.cos(q.r) - dz * Math.sin(q.r), lz = dx * Math.sin(q.r) + dz * Math.cos(q.r), ly = P.y - q.y, f = 0.02;
+        var q = quadros[i], dx = P.x - q.x, dz = P.z - q.z, lx = dx * Math.cos(q.r) - dz * Math.sin(q.r), lz = dx * Math.sin(q.r) + dz * Math.cos(q.r), ly = P.y - q.y, f = 0.02 + 1e-6;   /* a folga é "até 2 cm": o eletroduto da ponta da fila chega exatamente nela e o arredondamento recusava um lado e aceitava o outro */
         if (lx >= q.c.x0 - f && lx <= q.c.x1 + f && ly >= q.c.y0 - f && ly <= q.c.y1 + f && lz >= q.c.z0 - f && lz <= q.c.z1 + f) return q;
       }
       return null;

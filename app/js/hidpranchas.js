@@ -132,6 +132,7 @@
       frisos: 4, frisoFaixa: 0.45, crivoMin: 0.06 },
     vinco: 40, quant: 10000, ladosCirc: 16, folgaVista: 4, folgaRotulos: 20, entreVistas: 10, corteFracW: 0.62, corteFracH: 0.55, folgaRotulo: 0.9,
     folgaAmb: 0.12, recuoFrente: 0.01, ambFolga: 1.0, ambTol: 0.06,
+    ambFolgaBim: 0.5, ambMeiaParede: 0.08, ambPontaM: 0.5,   /* a caixa do ambiente pode passar isto do contorno do cômodo desenhado; além disso é cortada nele, mais meia parede */
     ambExterno: { areaM2: 40, nivelM: 0.6 },   /* aparelho fora de todo cômodo desenhado: caixa de paredes maior que isto (o lote) ou aberta num lado = área externa */
     ladoParede: { dentroM: 0.06, passoM: 0.05, minM: 0.25, juntaM: 0.5, donoM: 0.6, noM: 0.05, embutidoM: 0.02 },   /* qual cômodo encosta em cada trecho da parede: sonda 6 cm para dentro, de 5 em 5 cm; cantos e paredes de travessia (até 50 cm) não abrem trecho novo */
     /* 05/12/2026 (caderno HID-R00 do Rogério: "muita visibilidade, isso aí não tá bom"): a planta do pavimento inteiro a 1:50 deixava o banheiro com 45 mm
@@ -155,7 +156,7 @@
     /* CONJUNTO "ISOMÉTRICOS (PRANCHA ÚNICA)" (15/11/2026, referência do Rogério: prancha com vários isométricos numerados e título embaixo com linha):
        grade colunas x linhas de células (mm de papel); o ISO - GERAL ocupa geral x geral células (canto superior esquerdo); faixa = altura do título embaixo da vista;
        alcance = raio (m) em volta da caixa d'água onde os tubos entram na vista; caixaMeia = meia-largura (m) da caixa quando a família não traz o diâmetro */
-    isos: { formato: "A0", formatos: ["A0", "A1"], colunas: 4, linhas: 4, geral: 2, gap: 8, faixa: 14, circulo: 4.6, margem: 3, kMax: 140, alcance: 1.5, caixaMeia: 1.0, fracTitulo: 0.92, penaTitulo: 0.16 }, reserv: { escalas: [25, 50, 100], barAlcance: 3.0, alcances: [3.0, 2.0, 1.2, 0.6], folga: 0.3, margemParede: 0.2, quebraPos: 0.25, alcance: 2.5, epsRaio: 1e-9, tolPav: 0.05, tolTubo: 0.3, folgaFoto: 0.15, altFoto: 1.0, pad: 14, minPoli: 3, cotaOff: 8, fracTit: 0.76, fracEsc: 1.3, folgaTit: 2.6, padraoEsq: [1.0, 1.0], escalaMax: 100, barMargem: 0.5, tolConector: 0.15, colPasso: 16, colPassoMin: 9, colDesce: 9, barDesce: 5, boiaRaio: 1.4, ladoBoia: 5, regRaio: 1.6, limiteRotulo: 18,
+    isos: { formato: "A0", formatos: ["A0", "A1"], colunas: 4, linhas: 4, geral: 2, gap: 8, faixa: 14, circulo: 4.6, margem: 3, kMax: 140, alcance: 1.5, caixaMeia: 1.0, fracTitulo: 0.92, penaTitulo: 0.16 }, reserv: { escalas: [25, 50, 100], barAlcance: 3.0, alcances: [3.0, 2.0, 1.2, 0.6], folga: 0.3, margemParede: 0.2, quebraPos: 0.25, alcance: 2.5, epsRaio: 1e-9, tolPav: 0.05, tolTubo: 0.3, folgaFoto: 0.15, altFoto: 1.0, pad: 14, minPoli: 3, cotaOff: 8, cotaPasso: 2, cotaPassos: 10, cotaLivre: 2.5, cordas: 24, fracTit: 0.76, fracEsc: 1.3, folgaTit: 2.6, padraoEsq: [1.0, 1.0], escalaMax: 100, barMargem: 0.5, tolConector: 0.15, colPasso: 16, colPassoMin: 9, colDesce: 9, barDesce: 5, boiaRaio: 1.4, ladoBoia: 5, regRaio: 1.6, limiteRotulo: 18,
       apoioMax: 30, laje: 3, alaje: 6, parede: 1.6, tampa: 1.6, topoFolga: 3, nivel: 0.75, beiral: 1, respiro: 2, stub: 6, colet: 4, entreTxt: 3, cotaTxt: 6, cotaFolga: 8, extIni: 1, extFim: 1.5, extFolgaTxt: 1.2, quebra: 1.2, alimFrac: 0.1, consFrac: 0.12, extrFrac: 0.2, limpFrac: 0.12, entre: 12,
       rotSemLig: "SEM LIGAÇÃO", rotInter: "INTERLIGAÇÃO COM ", rotInterJunta: " E ", interDesce: 1.6, rotAlim: "AF-ALIMENTAÇÃO", rotCons: "AF-CONSUMO", rotExtr: "EXTRAVASOR E LIMPEZA", rotApoiada: "BASE APOIADA NA LAJE", rotDesce: "DESCEM ATÉ A SAÍDA LIVRE", parte: { alim: "alimentacao", cons: "saida", extr: "extravasor", limp: "limpeza" },
       reAlim: /^entrada|alimenta/i, reCons: /^sa[ií]da|consumo/i, reExtr: /extrav/i, reLimp: /limp/i }
@@ -404,6 +405,15 @@
     /* ⚠ O NOME NÃO SAI DO CÍRCULO DELE (25/12/2026, casa de referência: "AF-1" e "SR-13" escritos ao lado de um balão vazio): o posicionador via o próprio balão como peça no caminho e
        empurrava o nome para fora. O texto que mora num círculo (balão do isométrico, do esquema e da coluna) fica onde o afastar já o pôs livre; os outros rótulos é que desviam dele. */
     var noBalao = {}; arr(prim.simbolos).forEach(function (s) { if (s.tipo === "balao") noBalao[txt(s.id) + "|" + txt(s.trecho)] = 1; });
+    /* 26/12/2026 (HID-08): o rótulo que muda de lugar puxava a chamada do lugar onde o TEXTO estava; a linha curta não chegava ao tubo ("AF ø20" com um risquinho solto). O rótulo de um trecho
+       aponta para o ponto do tubo dele mais perto do texto; o que já tem chamada própria fica como está. */
+    var tubDe = {}, temCh = {}; arr(prim.linhas).forEach(function (l) { if (l.trecho == null) return; if (l.tipo === "tubo" && !l.oculto) (tubDe[l.trecho] = tubDe[l.trecho] || []).push(l); else if (l.tipo === "chamada") temCh[l.trecho + "|" + (l.rot || "")] = 1; });
+    function alvoDe(t) {
+      var L = tubDe[t.trecho]; if (!L || temCh[t.trecho + "|" + (t.tipo || "")] || temCh[t.trecho + "|"]) return undefined;
+      var w = larg(t.s, t.h), al = t.al || "C", cx = al === "C" ? t.x : (al === "D" ? t.x - w / 2 : t.x + w / 2), cy = t.y - 0.36 * t.h, m = null;
+      L.forEach(function (l) { var dx = l.x2 - l.x1, dy = l.y2 - l.y1, L2 = dx * dx + dy * dy, k = L2 ? Math.max(0, Math.min(1, ((cx - l.x1) * dx + (cy - l.y1) * dy) / L2)) : 0, x = l.x1 + dx * k, y = l.y1 + dy * k, d = Math.hypot(cx - x, cy - y); if (!m || d < m.d) m = { d: d, x: x, y: y }; });
+      return [m.x + ox, m.y + oy];
+    }
     arr(prim.textos).forEach(function (t) {
       if (t.tipo === "coluna" && t.rBox > 0 && t.box) { balaoColuna(D, t, ox, oy, prim.lim, chCol[t.trecho]); return; }
       if (t.linhas && t.linhas.length > 1) {   /* rótulo de várias linhas (ver "NÓ CRÍTICO EM LINHAS"): uma <text> por linha, a 1ª na posição do afastar */
@@ -414,7 +424,7 @@
         t.linhas.forEach(function (l0, il) { D.texto(t.x + ox, t.y + oy + il * t.h * KIl.entreLinhas, l0, t.h, { al: t.al || "C", evitar: !chF, attr: ' data-rotulo="' + esc(t.tipo) + '"' + (il ? ' data-cont="1"' : "") + (chF && il === ulL ? ' data-chamada-folha="' + esc(chF) + '"' : "") }); });   /* data-cont: linha de continuação (quem lê o SVG remonta o rótulo inteiro) */
         return;
       }
-      D.texto(t.x + ox, t.y + oy, t.s, t.h, { al: t.al || "C", evitar: !noBalao[txt(t.s) + "|" + txt(t.trecho)], cor: t.tipo === "aparelho" || t.tipo === "produto" ? K2.corPeca : undefined, attr: ' data-rotulo="' + esc(t.tipo) + '"' });
+      D.texto(t.x + ox, t.y + oy, t.s, t.h, { al: t.al || "C", evitar: !noBalao[txt(t.s) + "|" + txt(t.trecho)], alvo: alvoDe(t), cor: t.tipo === "aparelho" || t.tipo === "produto" ? K2.corPeca : undefined, attr: ' data-rotulo="' + esc(t.tipo) + '"' });
     });   /* R02: a CHAMADA da peça especial em itálico, como na referência */
   }
 
@@ -720,9 +730,16 @@
         for (var j = 0; j < N; j++) {
           var t0 = j / N * Math.PI * 2, t1 = (j + 1) / N * Math.PI * 2;
           [0, h].forEach(function (d) {
-            function pt(t) { var c1 = Math.cos(t) * s.raio, c2 = Math.sin(t) * s.raio; return eixo === "x" ? W(s.x + d, s.y + c1, s.z + c2) : eixo === "z" ? W(s.x + c1, s.y + c2, s.z + d) : W(s.x + c1, s.y + d - h / 2, s.z + c2); }
+            function pt(t) { var c1 = Math.cos(t) * s.raio, c2 = Math.sin(t) * s.raio; return eixo === "x" ? W(s.x + d, s.y + c1, s.z + c2) : eixo === "z" ? W(s.x + c1, s.y + c2, s.z + d) : W(s.x + c1, s.y + d, s.z + c2); }
             out.push([pt(t0), pt(t1)]);
           });
+        }
+        /* ⚠ 26/12/2026 (folhas da piscina): 1) o cilindro em pé nasce em s.y (é assim no 3D, js/bim.js, e na caixa da família); aqui ele descia meia altura; 2) faltavam os dois
+           lados (a silhueta): visto de lado, o cilindro saía como dois risquinhos soltos (corpo de registro, encaixe do bocal, motor da bomba) */
+        if (viewer) {
+          var e0 = W(0, 0, 0), e1 = eixo === "x" ? W(1, 0, 0) : eixo === "z" ? W(0, 0, 1) : W(0, 1, 0), ax = [e1[0] - e0[0], e1[1] - e0[1], e1[2] - e0[2]];
+          var px = ax[1] * viewer[2] - ax[2] * viewer[1], py = ax[2] * viewer[0] - ax[0] * viewer[2], pz = ax[0] * viewer[1] - ax[1] * viewer[0], Lp = Math.sqrt(px * px + py * py + pz * pz);
+          if (Lp > 0.02) { var b0 = W(s.x, s.y, s.z); [s.raio / Lp, -s.raio / Lp].forEach(function (k) { var q0 = [b0[0] + px * k, b0[1] + py * k, b0[2] + pz * k]; out.push([q0, [q0[0] + ax[0] * h, q0[1] + ax[1] * h, q0[2] + ax[2] * h]]); }); }
         }
       }
     });
@@ -856,7 +873,7 @@
         var N = K2.ladosCirc, eixo = s.eixo || "y", h = s.altura || 0, A = [], B = [];
         for (var k = 0; k < N; k++) {
           var t = k / N * Math.PI * 2, c1 = Math.cos(t) * s.raio, c2 = Math.sin(t) * s.raio;
-          [[A, 0], [B, h]].forEach(function (e) { e[0].push(eixo === "x" ? [s.x + e[1], s.y + c1, s.z + c2] : eixo === "z" ? [s.x + c1, s.y + c2, s.z + e[1]] : [s.x + c1, s.y + e[1] - h / 2, s.z + c2]); });
+          [[A, 0], [B, h]].forEach(function (e) { e[0].push(eixo === "x" ? [s.x + e[1], s.y + c1, s.z + c2] : eixo === "z" ? [s.x + c1, s.y + c2, s.z + e[1]] : [s.x + c1, s.y + e[1], s.z + c2]); });
         }
         prismaDe(A, B);
       }
@@ -1177,12 +1194,14 @@
     return { tipo: "corte", ph: ph, titulo: tit, escala: ph.escala, w: wEl + K2.folgaVista * 2, h: Math.max(bb.y1, d.yFundo) - bb.y0 + K2.folgaCorte / 2 + K2.elev.folgaTit * 2 + K2.elev.alturaTit + K2.folgaVista * 2,
       desenhar: function (D, x, y, chk) {
         var ox = x + K2.folgaVista - bb.x0 + mV, oy = y + K2.folgaVista - bb.y0;
-        /* o título vai EMBAIXO da elevação: o número da parede no círculo e a escala (padrão das outras vistas) */
-        D._tituloK = K2.elev.tituloK; D._tituloMaxW = wEl; tituloVistaRv(D, x + K2.folgaVista, oy + d.yFundo + K2.folgaCorte / 2 + K2.elev.folgaTit * 2, tit, "ESC 1:" + ph.escala); D._tituloMaxW = null; D._tituloK = null; referenciaElev(D, ph);   /* ⚠ 17/12/2026: o número é o da VISTA NA FOLHA (sequência do Revit, como as plantas); o nº da parede (ph.n) repetia o "1" da planta na mesma folha e nada na planta remete a ele */
         desenhar(D, d, ox, oy, chk);
         /* a cadeia de cotas não tem trecho de menos de 4 mm de papel (7 cm a 1:25): o número não cabe entre as chamadas e saía em cima de uma cota
            (rótulo × cota na parede hidráulica 15 do projeto exemplo, 25/10/2026) — o ponto que cai tão perto do anterior fica de fora da cadeia */
-        cadeiasElevacao(D, d, ph, 1000 / ph.escala, ox, oy, chk, { folgaH: K2.folgaCorte / 2 });
+        var cd = cadeiasElevacao(D, d, ph, 1000 / ph.escala, ox, oy, chk, { folgaH: K2.folgaCorte / 2 });
+        /* 26/12/2026 (HID-03 de obra real): a cadeia desce quando o número cai num rótulo e cortava o título; ele vai abaixo do que a cadeia ocupou de verdade (como na folha do ambiente) */
+        var yTit = oy + d.yFundo + K2.folgaCorte / 2 + K2.elev.folgaTit * 2; if (cd && isFinite(cd.yMax)) yTit = Math.max(yTit, cd.yMax + K2.elev.folgaTit / 2);
+        /* o título vai EMBAIXO da elevação: o número da parede no círculo e a escala (padrão das outras vistas) */
+        D._tituloK = K2.elev.tituloK; D._tituloMaxW = wEl; tituloVistaRv(D, x + K2.folgaVista, yTit, tit, "ESC 1:" + ph.escala); D._tituloMaxW = null; D._tituloK = null; referenciaElev(D, ph);   /* ⚠ 17/12/2026: o número é o da VISTA NA FOLHA (sequência do Revit, como as plantas); o nº da parede (ph.n) repetia o "1" da planta na mesma folha e nada na planta remete a ele */
         arr(d.avisos).forEach(function (m) { c.avisos.push(m); });
         c.prims.push(d);
       } };
@@ -1408,7 +1427,7 @@
     D.texto = function (x, y, s0, h, o) {
       o = o || {};
       var w = base.call(this, x, y, s0, h, o);
-      if (o.evitar && !o.rot && txt(s0) && this.tb.length) this._rot.push({ i: this.s.length - 1, t: this.tb.length - 1, c: (this.caixas && !o.semCaixa) ? this.caixas.length - 1 : -1, x: x, y: y, s: s0, h: h, o: o });
+      if (o.evitar && !o.rot && txt(s0) && this.tb.length) this._rot.push({ i: this.s.length - 1, t: this.tb.length - 1, c: (this.caixas && !o.semCaixa) ? this.caixas.length - 1 : -1, x: x, y: y, ax: o.alvo ? o.alvo[0] : x, ay: o.alvo ? o.alvo[1] : y, s: s0, h: h, o: o });   /* alvo: a peça que o nome chama; a linha de chamada sai dela, não do lugar onde o texto estava (26/12/2026) */
       return w;
     };
     D.resolverRotulos = function (chk) {
@@ -1440,22 +1459,22 @@
         var livre = livreFixos(b0), pos = null, riscando = null, k, d;
         if (!livre) for (k = 1; k <= K2.posAneis && !pos; k++) for (d = 0; d < POS_DIR.length && !pos; d++) {
           var dx = POS_DIR[d][0] * rc.h * 1.3 * k, dy = POS_DIR[d][1] * rc.h * 1.3 * k, b = [b0[0] + dx, b0[1] + dy, b0[2] + dx, b0[3] + dy];
-          if (livreFixos(b) && chamadaLivre(rc.x, rc.y, b)) { if (!cruzaCota(rc.x, rc.y, b)) pos = { x: rc.x + dx, y: rc.y + dy, b: b }; else riscando = riscando || { x: rc.x + dx, y: rc.y + dy, b: b }; }
+          if (livreFixos(b) && chamadaLivre(rc.ax, rc.ay, b)) { if (!cruzaCota(rc.ax, rc.ay, b)) pos = { x: rc.x + dx, y: rc.y + dy, b: b }; else riscando = riscando || { x: rc.x + dx, y: rc.y + dy, b: b }; }
         }
         /* SEGUNDA VOLTA (25/12/2026): perto não há lugar; mais longe, em mais direções, com a linha de chamada. Antes o rótulo ficava onde estava, em cima do título da vista. */
         if (!livre && !pos) for (k = K2.posAneis + 1; k <= K2.posAneisLonge && !pos; k++) for (d = 0; d < K2.posBalao.dirs && !pos; d++) {
           var aL = 2 * Math.PI * d / K2.posBalao.dirs, dxL = Math.cos(aL) * (rc.h * 1.3 * k + (b0[2] - b0[0]) / 2 * Math.abs(Math.cos(aL))), dyL = Math.sin(aL) * rc.h * 1.3 * k, bL = [b0[0] + dxL, b0[1] + dyL, b0[2] + dxL, b0[3] + dyL];
           if (self._area && (bL[0] < self._area.x || bL[2] > self._area.x + self._area.w || bL[1] < self._area.y || bL[3] > self._area.y + self._area.h)) continue;
-          if (livreFixos(bL) && chamadaLivre(rc.x, rc.y, bL)) { if (!cruzaCota(rc.x, rc.y, bL)) pos = { x: rc.x + dxL, y: rc.y + dyL, b: bL }; else riscando = riscando || { x: rc.x + dxL, y: rc.y + dyL, b: bL }; }
+          if (livreFixos(bL) && chamadaLivre(rc.ax, rc.ay, bL)) { if (!cruzaCota(rc.ax, rc.ay, bL)) pos = { x: rc.x + dxL, y: rc.y + dyL, b: bL }; else riscando = riscando || { x: rc.x + dxL, y: rc.y + dyL, b: bL }; }
         }
         pos = pos || riscando;
         if (!pos) { self.tb[rc.t] = salvo; return; }
         base.call(self, pos.x, pos.y, rc.s, rc.h, rc.o);   /* escreve no fim; troca pelo lugar antigo */
         var ns = self.s.pop(), nt = self.tb.pop(), nc = rc.c >= 0 && self.caixas ? self.caixas.pop() : null;
         self.s[rc.i] = ns; self.tb[rc.t] = nt; if (nc && rc.c >= 0) self.caixas[rc.c] = nc;
-        var cx = Math.max(pos.b[0], Math.min(rc.x, pos.b[2])), cy = Math.max(pos.b[1], Math.min(rc.y, pos.b[3]));
-        self.linha(rc.x, rc.y, cx, cy, "HID-COTA");
-        if (chk) (chk.chamadas = chk.chamadas || []).push([rc.x, rc.y, cx, cy]);   /* V12: a linha de chamada do rótulo movido (balão agrupado incluso) entra na conferência de cruzamento com texto */
+        var cx = Math.max(pos.b[0], Math.min(rc.ax, pos.b[2])), cy = Math.max(pos.b[1], Math.min(rc.ay, pos.b[3]));
+        self.linha(rc.ax, rc.ay, cx, cy, "HID-COTA");
+        if (chk) (chk.chamadas = chk.chamadas || []).push([rc.ax, rc.ay, cx, cy]);   /* V12: a linha de chamada do rótulo movido (balão agrupado incluso) entra na conferência de cruzamento com texto */
         movidos++;
       });
       this._rot = []; this._movidos = (this._movidos || 0) + movidos;
@@ -1886,9 +1905,29 @@
     CH_FOLHA.forEach(function (q) { if (folhaDe[q.id]) return; folhas.forEach(function (f) { if (!folhaDe[q.id] && q.nome && txt(f.titulo).toUpperCase().indexOf(q.nome) >= 0) folhaDe[q.id] = f.rotulo; }); });
     folhas.forEach(function (f) { if (!f.svg || f.svg.indexOf("data-chamada-folha") < 0) return;
       /* a chamada do isométrico geral traz o grupo ("amb-3|esgoto"): a folha do cômodo daquele grupo; sem ela, a folha do cômodo */
-      naFolha(f, function (svg) { return svg.replace(/(data-chamada-folha="([^"]*)"[^>]*>)([^<~]*)~[0-9a-z]+</g, function (m0, pre, id, antes) { return pre + antes + (folhaDe[id] || folhaDe[id.replace(/\|[^|]*$/, "")] || "-") + "<"; }); }); });
+      naFolha(f, function (svg) { return svg.replace(/(data-chamada-folha="([^"]*)"[^>]*>)([^<~]*)~[0-9a-z]+</g, function (m0, pre, id, antes) { var fl = folhaDe[id] || folhaDe[id.replace(/\|[^|]*$/, "")]; return !fl && /VER FOLHA/.test(antes) ? pre + "<" : pre + antes + (fl || "-") + "<"; }); }); });   /* cômodo sem folha própria: só o nome, sem "VER FOLHA -" */
+  }
+  /* ⚠ O TUBO DO VIZINHO NÃO É DO CÔMODO (26/12/2026, casa de referência): a área gourmet só tem a pia da churrasqueira, sem tubo ligado, e ganhava duas folhas com a água e o esgoto do banheiro que
+     correm na parede comum. O sistema em que TODO ponto dos aparelhos do cômodo está sem tubo (nem ligado, nem com ponta a menos de K2.ambPontaM) não dá isométrico ali; vira aviso na janela. */
+  function marcarSemLigacao(ambs, rede, nomeAp, avisos) {
+    var livre = {}; arr(rede && rede.conectoresLivres).forEach(function (k) { livre[txt(k && k.id != null ? k.id : k)] = 1; });
+    arr(ambs).forEach(function (am) {
+      if (!am || !am.ambienteBim) return; var por = {};
+      arr(rede && rede.conectores).forEach(function (k) {
+        if (arr(am.aparelhos).indexOf(k.famInst) < 0 || !/^(agua_fria|agua_quente|esgoto)$/.test(txt(k.sistema))) return;
+        var q = por[k.sistema] = por[k.sistema] || { n: 0, com: 0, fam: k.famInst }; q.n++;
+        if (!livre[txt(k.id)] || arr(rede.trechos).some(function (t) { return t.sistema === k.sistema && (dist3d(t.p1, k) < K2.ambPontaM || dist3d(t.p2, k) < K2.ambPontaM); })) q.com++;
+      });
+      if (!por.agua_fria && !por.esgoto) return;
+      if (por.agua_fria && !por.agua_quente) por.agua_quente = { n: 0, com: por.agua_fria.com, fam: por.agua_fria.fam };   /* sem ponto de água quente no cômodo, ela acompanha a fria */
+      var falta = [], alvo = null;
+      Object.keys(por).forEach(function (s) { if (por[s].com) return; (am.semSis = am.semSis || {})[s] = 1; if (s !== "agua_quente") { falta.push(s === "esgoto" ? "esgoto" : "água fria"); alvo = alvo || por[s].fam; } });   /* água quente é opcional: não vira aviso */
+      if (falta.length && avisos) { var nm = ""; try { nm = nomeAp ? txt(nomeAp(alvo)) : ""; } catch (e) { nm = ""; } avisos.push(txt(am.nome) + ": " + (nm ? "ponto " + nm : "aparelho") + " sem tubo de " + falta.sort().join(" e ") + ". Ligue no modelo para o cômodo ganhar o isométrico."); }
+    });
+    return ambs;
   }
   function ambienteQuer(am, sis) {
+    var S0 = am && am.semSis; if (S0 && arr(sis).length && arr(sis).every(function (s) { return S0[s] || (s === "ventilacao" && S0.esgoto); })) return false;
     var L = arr(am && am.sistemas); if (!L.length) return true;
     return arr(sis).some(function (s) { return L.indexOf(s) >= 0 || (s === "ventilacao" && L.indexOf("esgoto") >= 0); });
   }
@@ -1931,6 +1970,17 @@
       var f0 = null; arr(estado.familias).forEach(function (f) { if (f.id === g.fams[0]) f0 = f; });
       try { g.bim = f0 && HKi && HKi._int && HKi._int.ambienteDe ? HKi._int.ambienteDe(estado, f0) : null; } catch (e) { g.bim = null; }
       if (g.bim && !txt(g.bim.nome).trim()) g.bim = null;
+      /* ⚠ A CAIXA NÃO PASSA DO CÔMODO DESENHADO (26/12/2026, casa de referência): o aparelho num cômodo aberto (área gourmet, copa) olhava pela abertura e só parava na parede do outro lado da
+         casa; a vista do ambiente saía com o banheiro e a cozinha dos vizinhos dentro. Só corta o lado que passou do contorno além da folga: a caixa medida nas paredes continua mandando. */
+      if (g.bim) {
+        var cb = g.bim.calc ? arr(g.bim.calc.contorno) : [];
+        if (cb.length >= 3) {   // hid:ok polígono tem 3+ vértices
+          var bx = cb.map(function (q) { return q.x; }), bz = cb.map(function (q) { return q.z; }), px = g.pts.map(function (q) { return q[0]; }), pz = g.pts.map(function (q) { return q[1]; }), F2 = K2.ambFolgaBim, E2 = K2.ambMeiaParede;
+          var c0 = Math.min.apply(null, bx), c1 = Math.max.apply(null, bx), d0 = Math.min.apply(null, bz), d1 = Math.max.apply(null, bz);
+          if (g.x0 < c0 - F2) g.x0 = Math.min(c0 - E2, Math.min.apply(null, px)); if (g.x1 > c1 + F2) g.x1 = Math.max(c1 + E2, Math.max.apply(null, px));
+          if (g.z0 < d0 - F2) g.z0 = Math.min(d0 - E2, Math.min.apply(null, pz)); if (g.z1 > d1 + F2) g.z1 = Math.max(d1 + E2, Math.max.apply(null, pz));
+        }
+      }
       /* ⚠ O QUE FICA FORA DA CASA NÃO É "ÁREA DE SERVIÇO" (25/12/2026, casa de referência): a torneira do jardim olhava para as quatro paredes em volta, achava os muros do lote e virava um
          ambiente do tamanho do terreno; como o nome da elevação era o da primeira caixa que continha a parede, TODAS as elevações dos banheiros saíam "ÁREA DE SERVIÇO 1 - PAREDE BJ", e a
          torneira ainda ganhava isométrico, esquema e perspectiva só dela. Aparelho fora de todo cômodo desenhado (num pavimento que TEM cômodos), com um lado aberto, dando para o muro ou
@@ -3995,12 +4045,15 @@
           var L2 = Math.hypot(s2[2] - s2[0], s2[3] - s2[1]); if (L2 * s >= 8 && !(outro[t.sistema] && outro[t.sistema].L >= L2)) outro[t.sistema] = { L: L2, s: s2 };
         });
         /* 8 mm de papel: o menor pedaço que ainda se vê como tubo */
-        Object.keys(outro).forEach(function (sis) { var g = outro[sis].s, hT2 = D0().E.T.cota; D.texto((g[0] + g[2]) / 2 * s + ox + hT2 * 0.6, (g[1] + g[3]) / 2 * s + oy - hT2 * 0.4, NOME_SIS[sis].toUpperCase(), hT2, { evitar: true }); });   // hid:ok afastamento do nome em mm de papel
+        Object.keys(outro).forEach(function (sis) { var g = outro[sis].s, hT2 = D0().E.T.cota; D.texto((g[0] + g[2]) / 2 * s + ox + hT2 * 0.6, (g[1] + g[3]) / 2 * s + oy - hT2 * 0.4, NOME_SIS[sis].toUpperCase(), hT2, { evitar: true, alvo: [(g[0] + g[2]) / 2 * s + ox, (g[1] + g[3]) / 2 * s + oy] }); });   // hid:ok afastamento do nome em mm de papel
         /* o BARRILETE por cima da foto/contorno: tubos em linha, as COLUNAS em círculo com o nome e o DN, os registros em X, o DN ao longo do tronco */
         if (bar.tubos.length) {
           var hT = D0().E.T.cota, KIb = HI().K, rReg = R.regRaio, rotulos = [];
           var P2 = function (p) { return [p.x * s + ox, p.z * s + oy]; };
           var todosB = bar.tubos.map(function (t1) { var q1 = clipSegCaixa(t1.p1.x, t1.p1.z, t1.p2.x, t1.p2.z, bx0, bx1, bz0, bz1); return q1 && [q1[0] * s + ox, q1[1] * s + oy, q1[2] * s + ox, q1[3] * s + oy]; }).filter(Boolean);
+          /* o contorno da caixa, em cordas: o nome da ligação não corta o círculo (26/12/2026, "ALIMENTAÇÃO DN 25" atravessava a caixa) */
+          var contornoCx = []; for (var ic = 0; ic < R.cordas; ic++) { var ag = 2 * Math.PI * ic / R.cordas, ah2 = 2 * Math.PI * (ic + 1) / R.cordas; contornoCx.push([(cx + m * Math.cos(ag)) * s + ox, (cz + m * Math.sin(ag)) * s + oy, (cx + m * Math.cos(ah2)) * s + ox, (cz + m * Math.sin(ah2)) * s + oy]); }   // hid:ok volta completa em cordas
+          D._guias = arr(D._guias).concat(contornoCx);   /* e o posicionador do fim da folha também desvia dele */
           /* ⚠ PLANTA SEM NOMES (25/12/2026): só o tronco levava "DN 50" e todos os tubos saíam azuis; quem lê não sabia qual é a alimentação, o extravasor ou a limpeza */
           var maiorBar = {}, dnBar0 = {}, compBar = {};
           bar.tubos.forEach(function (u) {
@@ -4021,12 +4074,12 @@
             /* o DN fica ao lado do tubo (afastado pela altura do texto); um rótulo só onde não há outro perto */
             var lx = mx - uy * (hT * 1.1) - (uy > 0.5 ? c.AP.largTexto(tx, hT) : 0), ly = my + ux * (hT * 1.1) + hT * 0.35;
             /* e nunca em cima de outro tubo: anda ao longo do próprio tubo e, se preciso, passa para o outro lado */
-            var wD = c.AP.largTexto(tx, hT), bate = function (X2, Y2) { return todosB.some(function (g) { return segCruzaCaixa(g, [X2, Y2 - 0.76 * hT, X2 + wD, Y2 + 0.18 * hT], 0.4); }); };   // hid:ok altura e folga da caixa de texto em mm de papel (as do caixaTexto)
+            var wD = c.AP.largTexto(tx, hT), bate = function (X2, Y2) { return todosB.concat(contornoCx).some(function (g) { return segCruzaCaixa(g, [X2, Y2 - 0.76 * hT, X2 + wD, Y2 + 0.18 * hT], 0.4); }); };   // hid:ok altura e folga da caixa de texto em mm de papel (as do caixaTexto)
             if (bate(lx, ly)) [0, 0.12, -0.12, 0.25, -0.25, 0.38, -0.38].some(function (f) {   // hid:ok frações do comprimento do tubo
               return [lx, 2 * mx - lx - wD].some(function (xx) { var X3 = xx + ux * len * f, Y3 = (Math.abs(uy) > 0.5 || xx === lx ? ly : 2 * my - ly + hT * 0.7) + uy * len * f; if (bate(X3, Y3)) return false; lx = X3; ly = Y3; return true; });   // hid:ok
             });
             if (rotulos.some(function (r) { return Math.abs(r[0] - lx) < c.AP.largTexto(tx, hT) + 1 && Math.abs(r[1] - ly) < hT * 1.3; })) return;
-            rotulos.push([lx, ly, c.AP.largTexto(tx, hT)]); D.texto(lx, ly, tx, hT, { evitar: true });
+            rotulos.push([lx, ly, c.AP.largTexto(tx, hT)]); D.texto(lx, ly, tx, hT, { evitar: true, alvo: [mx, my] });
           });
           bar.colunas.forEach(function (k) {
             if (k.x < bx0 || k.x > bx1 || k.z < bz0 || k.z > bz1) return;
@@ -4048,7 +4101,21 @@
         zsC.forEach(function (v, i) { py.push([(cx - m) * s + ox, v * s + oy]); if (i) vy.push(br(v - zsC[i - 1], 2)); });
         /* o número da cota anda ao longo da linha para fora de onde um TUBO (a saída por baixo da caixa) ou a OUTRA cadeia cruzam: na caixa redonda da
            casa de referência o "1,51" do diâmetro caía sobre a saída e o "0,45" sobre a linha da cota vertical (04/12/2026) */
-        var yH = (cz + m) * s + oy + R.cotaOff, xV = (cx - m) * s + ox - R.cotaOff;
+        /* 26/12/2026 (HID-17 de obra real): o tubo que CORRE na mesma linha da cadeia (a alimentação descendo ao lado da caixa) ficava por baixo da cota inteira.
+           A cadeia se afasta da caixa, de 2 em 2 mm, até a primeira linha sem tubo paralelo; não havendo, fica na distância de sempre */
+        function afastamento(horiz, borda, sinal, p0, p1, lim) {
+          for (var k = 0; k <= R.cotaPassos; k++) {
+            var of = R.cotaOff + k * R.cotaPasso, ln = borda + sinal * of; if (k && (sinal > 0 ? ln > lim : ln < lim)) break;
+            var bateP = chk.tubos.some(function (t) {
+              var a = horiz ? t[1] : t[0], b = horiz ? t[3] : t[2], u0 = horiz ? t[0] : t[1], u1 = horiz ? t[2] : t[3];
+              return Math.abs(a - ln) < R.cotaLivre && Math.abs(b - ln) < R.cotaLivre && Math.min(Math.max(u0, u1), p1) - Math.max(Math.min(u0, u1), p0) > R.cotaLivre;
+            });
+            if (!bateP) return of;
+          }
+          return R.cotaOff;
+        }
+        var ofH = afastamento(true, (cz + m) * s + oy, 1, xsC[0] * s + ox, xsC[xsC.length - 1] * s + ox, oy + bb.y1), ofV = afastamento(false, (cx - m) * s + ox, -1, zsC[0] * s + oy, zsC[zsC.length - 1] * s + oy, x + 3);   // hid:ok 3 mm de papel da borda do bloco
+        var yH = (cz + m) * s + oy + ofH, xV = (cx - m) * s + ox - ofV;
         function cruza(horiz, c0) {
           var out = [];
           chk.tubos.forEach(function (t) {
@@ -4058,8 +4125,8 @@
           });
           return out;
         }
-        if (px.length > 1) D.cadeia(px, -R.cotaOff, vx, { attrs: vx.map(function () { return ' data-cota="reservatorio"'; }), evitar: cruza(true, yH).concat(py.length > 1 ? [[xV, yH]] : []) });
-        if (py.length > 1) D.cadeia(py, -R.cotaOff, vy, { attrs: vy.map(function () { return ' data-cota="reservatorio"'; }), evitar: cruza(false, xV).concat(px.length > 1 ? [[xV, yH]] : []) });
+        if (px.length > 1) D.cadeia(px, -ofH, vx, { attrs: vx.map(function () { return ' data-cota="reservatorio"'; }), evitar: cruza(true, yH).concat(py.length > 1 ? [[xV, yH]] : []) });
+        if (py.length > 1) D.cadeia(py, -ofV, vy, { attrs: vy.map(function () { return ' data-cota="reservatorio"'; }), evitar: cruza(false, xV).concat(px.length > 1 ? [[xV, yH]] : []) });
         for (var qq = nS; qq < D.sg.length; qq++) chk.cotas.push(D.sg[qq]);
         tituloVistaRv(D, x + K2.folgaVista / 2, y + (bb.y1 - bb.y0) + R.pad + K2.folgaVista / 2, tit, "ESC 1:" + esc + " - cotas em m");
       } };
@@ -5335,6 +5402,8 @@
       var cru = p.motivo || p.texto || p.chave; var t = humano(M.textoPendencia ? M.textoPendencia(cru) : cru); if (!t || vistos[t]) return;
       vistos[t] = 1; out.push(t);
     });
+    var A = AN(), pts = A ? A.pontosUtilizacao(r) : [];
+    if (A && A.nadaVerificado(pts)) out.push("Pressão nos pontos de água: não calculada em nenhum dos " + pts.length + " pontos (confira se a rede liga cada ponto à caixa d'água ou à rede pública). O quadro de pressões não sai nas pranchas.");
     return out;
   }
   /* 23/12/2026, decisão do RT da RA: erro e verificação do CÁLCULO não vão escritos na prancha. 26/12/2026, o Rogério ("menos é mais"): o que falta confirmar também sai da
@@ -6111,6 +6180,7 @@
     var prefixo = txt(opcoes.prefixo).trim() ? cfg.prefixo : (txt(opcoes.codigo).trim() ? txt(opcoes.codigo).trim().toUpperCase() : cfg.prefixo);
     var codigo = txt(opcoes.codigo).trim() || prefixo, rev = cfg.revisao, data = txt(opcoes.data).trim() || hoje();
     var ambientes = arr(opcoes.ambientes).length ? opcoes.ambientes : ambientesAuto(modelo.estado, pavs), nomeAp = nomeAparelhoFn(modelo.estado);
+    if (!arr(opcoes.ambientes).length) marcarSemLigacao(ambientes, rede, nomeAp, avisos);
     /* 17/12/2026 (HID-R00 (13): o "Detalhe 3" desenhado no modelo sumiu calado): a chamada sem louça dentro do retângulo não vira folha do caderno — o aviso diz qual e o que fazer */
     arr(opcoes.ambientes).forEach(function (am) { if (am && am.chamada && !arr(am.aparelhos).length) avisos.push("Chamada \u201c" + txt(am.nome) + "\u201d: não há louça/aparelho dentro do retângulo, por isso ela não virou folha de detalhe. Aumente o retângulo até as peças ou apague a chamada."); });
     /* 17/11/2026: nível de referência (forro, laje, platibanda...) sem ambiente nem rede própria não é pavimento: não reparte a faixa nem ganha folha */
@@ -6258,6 +6328,7 @@
           if (!ambienteDoPav(ctx0, am, pv)) return;   /* 17/11/2026: o prumo que só atravessa o nível não cria ambiente */
           if ((temCaderno && ambCoberto(am, pv)) || isoAmbs[txt(am.nome).toUpperCase()] || isoAmbs[txt(am.id).toUpperCase()]) { omit.persp++; return; }
           if (escA.length && escA.indexOf(txt(am.id).toUpperCase()) < 0 && escA.indexOf(txt(am.nome).toUpperCase()) < 0) return;
+          if (am.semSis && !ambienteQuer(am, sistemas.filter(function (x) { return /^(agua_fria|agua_quente|esgoto|ventilacao)$/.test(x); }))) return;   /* nenhum aparelho do cômodo ligado: só haveria tubo do vizinho */
           var pz = perspectivaDe(ctx0, am, pv);
           if (pz && perspVazia(pz)) { avisos.push("Perspectiva " + txt(am.nome) + " - " + pv.nome + ": sem tubo nem peça (folha vazia) - suprimida."); pz = null; }
           if (pz) defs.push({ id: "perspectiva-" + am.id + "-" + defs.length, titulo: "PERSPECTIVA ISOMÉTRICA - " + txt(am.nome).toUpperCase() + (pavsA.length > 1 ? " - " + pv.nome.toUpperCase() : ""), tipo: "perspectiva", persp: pz, pv: pv, grupo: "perspectivas", ambiente: am.id });
@@ -6328,6 +6399,7 @@
     var linPtNotas = null;
     if (CJ.analista && AN()) {
       var linPt = AN().pontosUtilizacao(resultado, { nomeAp: nomeAp });
+      if (AN().nadaVerificado(linPt)) linPt = [];   /* nenhuma pressão calculada: vai para a lista de itens a confirmar (listaConfirmar), não para a folha */
       /* a tabela é a prova do cálculo que vai para a obra: sai SEMPRE que o conjunto estiver marcado, em qualquer porte. Obra pequena: vai como bloco da coluna de notas (folha de NOTAS se não couber), para não abrir uma folha só para ela */
       if (linPt.length && obraPequena) linPtNotas = linPt;
       else if (linPt.length && !pontosNoQuadro(defs, linPt, geo) && !pontosNoEsquema(defs, linPt, geo)) { var pgPt = AN().paginarPontos(linPt, geo.area, K2.titulo); pgPt.forEach(function (pg, kp) { defs.push({ id: "pressoes" + (kp ? "-" + (kp + 1) : ""), titulo: AN().TITULO.pontos + (pgPt.length > 1 ? " (" + (kp + 1) + "/" + pgPt.length + ")" : ""), tipo: "pressoes", linhas: pg, grupo: "pressoes" }); }); }
@@ -6561,7 +6633,7 @@
   }
   /* F5: as convenções e o texto do balão da legenda para um projeto (a rede e o modelo), sem gerar folha — o teste confere os nomes de prumada */
   function convencoesTeste(rede, modelo, ix) { var a = EXISTE; EXISTE = existeDe(rede, modelo, ix || {}); try { return { convencoes: convencoesDe(), balao: textoBalao(), temBalao: legendaExiste("balao") }; } finally { EXISTE = a; } }
-  var _int = { tubosDoComodo: tubosDoComodo, pecasDoComodo: pecasDoComodo, caixaCom: caixaCom, linhasEspeciais: linhasEspeciais, volumeParede: volumeParede, destinosIso: destinosIso, tagsColunaIso: tagsColunaIso, quebrarNota: quebrarNota, blocoRemissao: blocoRemissao, tituloRemissao: tituloRemissao, letraNotas: letraNotas, paginarNotas: paginarNotas, escadaNotas: escadaNotas, tituloVistaRv: tituloVistaRv, escalaRv: escalaRv, simboloLoucaPlanta: simboloLoucaPlanta, envolventeLocal: envolventeLocal, linhasFamilia: linhasFamilia, legLinhas: legLinhas, siglaLeg: siglaLeg, medirLegenda: medirLegenda, contornoUniao: contornoUniao, recorteAmp: recorteAmp, convencoesTeste: convencoesTeste, etiquetasDoPav: etiquetasDoPav, cotasFundoDoPav: cotasFundoDoPav, vistasDoPav: vistasDoPav, paginarQuadro: paginarQuadro, largurasQuadro: largurasQuadro, juntarEsquemaQuadro: juntarEsquemaQuadro, letraQuadro: letraQuadro, auditarFolha: auditarFolha, ocupacaoSvg: ocupacaoSvg, caixaDoSvg: caixaDoSvg, gradeMosaico: gradeMosaico, escalaCelula: escalaCelula, montarMosaicos: montarMosaicos, juntarPoucoOcupadas: juntarPoucoOcupadas, tirarDuplicadas: tirarDuplicadas, ocultoDaVista: ocultoDaVista, setFoto3d: function (f) { FOTO3D = typeof f === "function" ? f : null; }, oclusaoVista: oclusaoVista, vistaAuto: vistaAuto, trechosDaVista: trechosDaVista, pavsEfetivos: pavsEfetivos, pavsDosAmbientes: pavsDosAmbientes, pavDoAmbiente: pavDoAmbiente, ambienteMolhado: ambienteMolhado, ambienteDoPav: ambienteDoPav, perspVazia: perspVazia, plantaComConteudo: plantaComConteudo, assinaturaCorte: assinaturaCorte, PROIBIDA_QUADRO: PROIBIDA_QUADRO, clipSegCaixa: clipSegCaixa, produtoDoAcessorio: produtoDoAcessorio, setPosicionador: function (v) { POS_ATIVO = !!v; }, posicionador: posicionador, caixaLivre: caixaLivre, blocoVista: blocoVista, soHidro: soHidro, linhasQuadro: linhasQuadro, K2: K2, nomeAparelhoFn: nomeAparelhoFn, linhasLegendaPontos: linhasLegendaPontos, medirTabela: medirTabela, desenharQr: desenharQr, portalDe: portalDe, linkAmbientes: linkAmbientes, rotuloQrAmb: rotuloQrAmb, rasterDe: rasterDe, fotoPlanta: fotoPlanta, paredesDoPav: paredesDoPav, ctxBase: ctxBase, estilo: estilo, marcarCamadas: marcarCamadas, perspectivaDe: perspectivaDe, folhaPerspectiva: folhaPerspectiva, formasDe: formasDe, formasPlanta: formasPlanta, plantaPrim: plantaPrim, desenhar: desenhar,
+  var _int = { marcarSemLigacao: marcarSemLigacao, ambienteQuer: ambienteQuer, geoHid: geoHid, marcasDobra: marcasDobra, tubosDoComodo: tubosDoComodo, pecasDoComodo: pecasDoComodo, caixaCom: caixaCom, linhasEspeciais: linhasEspeciais, volumeParede: volumeParede, destinosIso: destinosIso, tagsColunaIso: tagsColunaIso, quebrarNota: quebrarNota, blocoRemissao: blocoRemissao, tituloRemissao: tituloRemissao, letraNotas: letraNotas, paginarNotas: paginarNotas, escadaNotas: escadaNotas, tituloVistaRv: tituloVistaRv, escalaRv: escalaRv, simboloLoucaPlanta: simboloLoucaPlanta, envolventeLocal: envolventeLocal, linhasFamilia: linhasFamilia, legLinhas: legLinhas, siglaLeg: siglaLeg, medirLegenda: medirLegenda, contornoUniao: contornoUniao, recorteAmp: recorteAmp, convencoesTeste: convencoesTeste, etiquetasDoPav: etiquetasDoPav, cotasFundoDoPav: cotasFundoDoPav, vistasDoPav: vistasDoPav, paginarQuadro: paginarQuadro, largurasQuadro: largurasQuadro, juntarEsquemaQuadro: juntarEsquemaQuadro, letraQuadro: letraQuadro, auditarFolha: auditarFolha, ocupacaoSvg: ocupacaoSvg, caixaDoSvg: caixaDoSvg, gradeMosaico: gradeMosaico, escalaCelula: escalaCelula, montarMosaicos: montarMosaicos, juntarPoucoOcupadas: juntarPoucoOcupadas, tirarDuplicadas: tirarDuplicadas, ocultoDaVista: ocultoDaVista, setFoto3d: function (f) { FOTO3D = typeof f === "function" ? f : null; }, oclusaoVista: oclusaoVista, vistaAuto: vistaAuto, trechosDaVista: trechosDaVista, pavsEfetivos: pavsEfetivos, pavsDosAmbientes: pavsDosAmbientes, pavDoAmbiente: pavDoAmbiente, ambienteMolhado: ambienteMolhado, ambienteDoPav: ambienteDoPav, perspVazia: perspVazia, plantaComConteudo: plantaComConteudo, assinaturaCorte: assinaturaCorte, PROIBIDA_QUADRO: PROIBIDA_QUADRO, clipSegCaixa: clipSegCaixa, produtoDoAcessorio: produtoDoAcessorio, setPosicionador: function (v) { POS_ATIVO = !!v; }, posicionador: posicionador, caixaLivre: caixaLivre, blocoVista: blocoVista, soHidro: soHidro, linhasQuadro: linhasQuadro, K2: K2, nomeAparelhoFn: nomeAparelhoFn, linhasLegendaPontos: linhasLegendaPontos, medirTabela: medirTabela, desenharQr: desenharQr, portalDe: portalDe, linkAmbientes: linkAmbientes, rotuloQrAmb: rotuloQrAmb, rasterDe: rasterDe, fotoPlanta: fotoPlanta, paredesDoPav: paredesDoPav, ctxBase: ctxBase, estilo: estilo, marcarCamadas: marcarCamadas, perspectivaDe: perspectivaDe, folhaPerspectiva: folhaPerspectiva, formasDe: formasDe, formasPlanta: formasPlanta, plantaPrim: plantaPrim, desenhar: desenhar,
     bordasTubo: bordasTubo, obstaculosFormas: obstaculosFormas, deTubo: deTubo, listasArq: listasArq, fundoArquitetura: fundoArquitetura, trechosDoPav: trechosDoPav, poliCheio: poliCheio, br: br, larg: larg, larguraNota: larguraNota, n: n, dois: dois, esc: esc,
     CAMADA_SIS: CAMADA_SIS, NOME_SIS: NOME_SIS, NOME_SIS_Q: NOME_SIS_Q, ORD_SIS_P: ORD_SIS_P, notasDe: notasDe, legendaItens: legendaItens, simboloLeg: simboloLeg, nomeFamilia: nomeFamilia, rotuloPecaPlanta: rotuloPecaPlanta,
     paredesDoPav: paredesDoPav, paredesHidraulicas: paredesHidraulicas, donoDaPeca: donoDaPeca, tubosDosPontos: tubosDosPontos, RE_CAIXA_REDE: RE_CAIXA_REDE, cotasFundoDoPav: cotasFundoDoPav, regiaoDaPlanta: regiaoDaPlanta, referenciaElev: referenciaElev, chaveElev: chaveElev, desenhoCorte: desenhoCorte, cadeiasElevacao: cadeiasElevacao, recortaEixo: recortaEixo, linhasLoucas: linhasLoucas, ehLoucaDe: ehLoucaDe, redeDoHidro: redeDoHidro, famForaDoGrupo: famForaDoGrupo, APARELHO_RE: APARELHO_RE, caixasReais: caixasReais, dnRotulo: dnRotulo, gruposRotulo: gruposRotulo, iconePeca: iconePeca, conferirFolha: conferirFolha, hoje: hoje, FONTE: FONTE, PAD: PAD, dist3d: dist3d };

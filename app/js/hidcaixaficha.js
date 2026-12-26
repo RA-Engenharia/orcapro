@@ -23,6 +23,9 @@
 
   function ehLegada(fi) {
     if (!fi || !FAMS[fi.famId] || /-ficha$/.test(String(fi.tipoId || ""))) return null;
+    /* 26/12/2026: caixas de gordura e de inspeção AMANCO sem a troca — na ficha a saída sobe 26 cm e sai 8 cm para fora: com tubo ligado, ou a
+       troca é recusada, ou o tubo sai da bolsa a ~30 % de declividade (a tubulação a jusante tem de ser refeita). A caixa antiga segue como está. */
+    if ((fi.famId === "hid-caixa-gordura" || fi.famId === "hid-caixa-inspecao") && /amanco/.test(String(fi.tipoId || ""))) return null;
     var f = HF() && HF().porId(fi.famId), novo = String(fi.tipoId || "") + SUF;
     return f && f.tipos.some(function (t) { return t.id === novo; }) ? novo : null;
   }
@@ -47,6 +50,12 @@
         arr(I.conectoresDoEstado(cur, avaliarFam)).some(function (k) { return k.famInst !== id && perto(k, q); });
     }
     function dir(a, b) { var v = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }, L = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / L, y: v.y / L, z: v.z / L }; }
+    /* 26/12/2026: algo encostado NO MEIO do tubo (ramal em T, peça, outra boca) ficaria solto quando a ponta andasse */
+    function noMeio(t, bocasCaixa) {
+      var p = t.p1, v = { x: t.p2.x - p.x, y: t.p2.y - p.y, z: t.p2.z - p.z }, L2 = v.x * v.x + v.y * v.y + v.z * v.z;
+      function meio(q) { if (perto(t.p1, q) || perto(t.p2, q) || L2 < 1e-8) return false; var s = ((q.x - p.x) * v.x + (q.y - p.y) * v.y + (q.z - p.z) * v.z) / L2; return s > 0 && s < 1 && perto({ x: p.x + s * v.x, y: p.y + s * v.y, z: p.z + s * v.z }, q); } /* hid:ok tolerância numérica de comprimento zero */
+      return TS.some(function (u) { return u.id !== t.id && (meio(u.p1) || meio(u.p2)); }) || PS.some(meio) || bocasCaixa.some(meio);
+    }
     for (var i = 0; i < antes.length; i++) {
       var a = antes[i], b = depois.filter(function (k) { return k.id === a.id; })[0];
       var ligados = [], pecas = [];
@@ -62,7 +71,9 @@
       var d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }; if (Math.hypot(d.x, d.y, d.z) < 1e-4) continue;
       for (var j = 0; j < ligados.length; j++) {
         var L = ligados[j], outra = L.ponta === "p1" ? "p2" : "p1", tn = clone(L.t), d0 = dir(tn[outra], tn[L.ponta]);
+        if (noMeio(L.t, arr(I.conectoresDoEstado(cur, avaliarFam)).filter(function (k) { return k.famInst !== id; }))) return falha("o tubo " + L.t.id + " tem ramal ou peça ligada no meio dele, que ficaria solta; refaça a ligação desta boca");
         tn[L.ponta] = { x: tn[L.ponta].x + d.x, y: tn[L.ponta].y + d.y, z: tn[L.ponta].z + d.z };
+        if ((tn[L.ponta].x - tn[outra].x) * (L.t[L.ponta].x - L.t[outra].x) + (tn[L.ponta].z - tn[outra].z) * (L.t[L.ponta].z - L.t[outra].z) < 0) return falha("o tubo " + L.t.id + " é curto demais e viraria ao contrário; refaça a ligação desta boca");
         var d1 = dir(tn[outra], tn[L.ponta]), cosA = d0.x * d1.x + d0.y * d1.y + d0.z * d1.z;
         /* revisão 14/11 (M1): com a outra ponta presa (conexão, outro tubo, aparelho), girar o tubo o tira do eixo da conexão de lá */
         if (cosA < 0.99985 && presa(L.t, outra)) return falha("o tubo " + L.t.id + " está preso na outra ponta e sairia do eixo da conexão (" + (Math.acos(Math.min(1, cosA)) * 180 / Math.PI).toFixed(1).replace(".", ",") + "°); refaça a ligação desta boca");

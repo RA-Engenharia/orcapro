@@ -11584,7 +11584,7 @@ var FAM_PBR = {
 'pintura automotiva vermelha': { cor: 0x9e1b1b, rug: 0.32, met: 0.1, cc: 1, ccr: 0.05 }, 'pintura automotiva azul': { cor: 0x1f3f6e, rug: 0.32, met: 0.3, cc: 1, ccr: 0.05 },
 'pneu': { cor: 0x1b1c1e, rug: 0.85, met: 0 }, 'roda de liga': { cor: 0xb8bcc1, rug: 0.3, met: 0.9 }, 'farol': { cor: 0xdfe6ec, rug: 0.08, met: 0.3, cc: 1, ccr: 0.02 },
 'lanterna vermelha': { cor: 0xa0161a, rug: 0.15, met: 0, cc: 1, ccr: 0.03 }, 'plástico preto': { cor: 0x232427, rug: 0.6, met: 0 }, 'vidro automotivo': { cor: 0x1c242c, rug: 0.04, met: 0.3, op: 0.86, cc: 1, ccr: 0.02 }, 'placa branca': { cor: 0xf2f2ee, rug: 0.5, met: 0 },
-'pvc cinza tigre': { cor: 0x55606e, rug: 0.5, met: 0, cc: 0.15, ccr: 0.4 }, 'tampa preta tigre': { cor: 0x1f2124, rug: 0.62, met: 0 },
+'pvc cinza tigre': { cor: 0x55606e, rug: 0.5, met: 0, cc: 0.15, ccr: 0.4 }, 'pvc cinza amanco': { cor: 0x8a8e92, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'pvc bege amanco': { cor: 0x989b7c, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'tampa bege amanco': { cor: 0x9c8f72, rug: 0.55, met: 0 }, 'tampa preta tigre': { cor: 0x1f2124, rug: 0.62, met: 0 },
 'metal cromado acetinado': { cor: 0xf2f4f6, rug: 0.3, met: 0.85 },
 'vermelho': { cor: 0xb3201f, rug: 0.45, met: 0.1, cc: 0.3, ccr: 0.25 }, 'polietileno verde': { cor: 0x2f7d34, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 },
 'polietileno amarelo': { cor: 0xe0b114, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 }, 'metal preto': { cor: 0x1f2124, rug: 0.4, met: 0.3, cc: 0.3, ccr: 0.3 },
@@ -11915,6 +11915,7 @@ estMarcarMat(famMatsCor[k], String(nome || '').trim() || k);
 return famMatsCor[k];
 }
 S._famDefinir = famDefinir; S._famAval = famAval; S._famIgual = famIgual;
+S._famBase = function (id) { var f = famReg.lista[id]; return (f && f.mob) || null; };
 S._famPulou = function () {
 editSoltarSel();
 if (S.selected && S.selected.userData && S.selected.userData.mid === 'edit') { if (S.prevMat) S.selected.material = S.prevMat; S.selected = null; S.prevMat = null; if (S._contornoSelecao) S._contornoSelecao(null); }
@@ -18250,6 +18251,7 @@ S.camera.position.copy(P); S.orbit.target.copy(A2); S.orbit.update(); return tru
 _corMalha: function (id) { var m = S && S.meshPorUid['edit:' + id]; return m && m.material && m.material.color ? m.material.color.getHexString() : null; },
 _corMaterialFam: function (nome) { return (S && S._famCorDefinida) ? S._famCorDefinida(nome) : false; },
 famComPontoHidro: function (uid) { return !!(S && S._famComPontoHidro && S._famComPontoHidro(uid)); },
+familiaBase: function (famId) { return (S && S._famBase) ? S._famBase(famId) : null; },
 familiaAvaliar: function (famId, tipoId, inst) { return (S && S._famAval) ? S._famAval(famId, tipoId, inst) : null; },
 familiaVersao: function () { return (S && S._famVersao) ? S._famVersao() : null; },
 luzesDoModelo: function () { return (S && S._luzes) ? S._luzes() : []; },

@@ -469,7 +469,7 @@
     ],
     extraDados: [["Fecho_hidrico_mm", "fechoHidrico_mm", "Fecho hídrico"]],
     solidos: CX_CORPO,
-    conectores: [{ id: "saida", nome: "Saída", sistema: "esgoto", dn: "DN_saida", x: "0", y: "-Altura", z: "0", papel: "saida", dir: dv("piso"), origemPos: "extremidade", aConferir: "saída pelo fundo do corpo; ralo seco e sifonado têm a mesma saída (DN da ficha)" }], material: "PVC"
+    conectores: [{ id: "saida", nome: "Saída", sistema: "esgoto", dn: "DN_saida", x: "se(Saida_lateral; Saida_x; 0)", y: "se(Saida_lateral; -Saida_eixo; -Altura)", z: "0", papel: "saida", dir: dv("piso"), dirf: { x: "se(Saida_lateral; 1; 0)", y: "se(Saida_lateral; 0; -1)", z: "0" }, origemPos: "extremidade", aConferir: "tipo de saída de lado (Amanco): no bocal lateral, na cota C da ficha; demais tipos: pelo fundo do corpo (DN da ficha)" }], material: "PVC"
   });
   /* RALO LINEAR (15/12/2026, pedido do dono): canal de inox com grelha de fendas (ou tampa lisa para receber o porcelanato) embutido no piso.
      Origem = piso acabado, centro do canal; o corpo desce Altura abaixo do piso e o corpo de saída mais Altura_saida. Os tipos GENÉRICOS (50/70/90/120 cm,
@@ -527,8 +527,10 @@
       /* ⚠ 18/12/2026: a cota do conector Tigre continua "-Altura - Prolongador" (a de antes). Uma versão do dia trocou por Tampa_esp + Bocas_abaixo_topo e deslocou 16 conectores de tipo editado
          pelo "Editar tipo" (inst.$tipo), soltando tubo de cliente (revisão). O desenho NÃO precisa disso: a bolsa vai ao conector quando cabe no corpo (ligarBocas → cabe). */
       var YB_TIGRE = "-Altura - Prolongador";
-      if (k.id === "entrada") { k.x = "se(Estilo_tigre; -Largura_bocais/2; -Diametro/2)"; k.y = "se(Estilo_tigre; " + YB_TIGRE + "; 0)"; }
-      if (k.id === "saida") { k.x = "se(Estilo_tigre; Largura_bocais/2; Diametro/2)"; k.y = "se(Estilo_tigre; " + YB_TIGRE + "; " + k.y + ")"; k.aConferir = "tipo Tigre da ficha: entrada e saída na MESMA cota, a Bocas_abaixo_topo do topo do corpo, na ponta das bolsas; demais tipos: " + k.aConferir; }
+      /* 26/12/2026: o tipo da ficha AMANCO (Estilo_amanco) leva os eixos lidos do desenho em escala da FT FTC000003: saída em Bocal_saida, a
+         Altura abaixo do piso; entrada em Bocal_entrada, Desnivel_entrada acima. Os tipos antigos (Estilo_amanco não) ficam onde sempre estiveram. */
+      if (k.id === "entrada") { k.x = "se(Estilo_amanco; -Bocal_entrada; se(Estilo_tigre; -Largura_bocais/2; -Diametro/2))"; k.y = "se(Estilo_amanco; Desnivel_entrada - Altura - Prolongador; se(Estilo_tigre; " + YB_TIGRE + "; 0))"; }
+      if (k.id === "saida") { k.x = "se(Estilo_amanco; Bocal_saida; se(Estilo_tigre; Largura_bocais/2; Diametro/2))"; k.y = "se(Estilo_amanco; " + YB_TIGRE + "; se(Estilo_tigre; " + YB_TIGRE + "; " + k.y + "))"; k.aConferir = "tipo Tigre da ficha: entrada e saída na MESMA cota, a Bocas_abaixo_topo do topo do corpo, na ponta das bolsas; demais tipos: " + k.aConferir; }
       if (k.id === "entrada") k.aConferir = "tipo Tigre da ficha: na cota das bocas (Bocas_abaixo_topo), na ponta da bolsa; demais tipos: " + k.aConferir;
     });
   });
@@ -1053,6 +1055,12 @@
   var COTAS_METAL = {   /* [Largura, Altura, Profundidade] por uso */
     "hid-torneira": [[0.057, 0.118, 0.108], [0.060, 0.083, 0.154], [0.099, 0.210, 0.178], [0.099, 0.347, 0.233], [0.099, 0.310, 0.257], [0.057, 0.094, 0.150], [0.046, 0.118, 0.135]],   /* hid:ok geometria dos desenhos cotados Docol págs. 44, 45 e 91 (uso 6 sem desenho: a conferir) */
     "hid-misturador": [[0.260, 0.210, 0.176], [0.260, 0.090, 0.170], [0.322, 0.347, 0.233], [0.322, 0.294, 0.257], [0.230, 0.054, 0.110]] };   /* hid:ok geometria dos desenhos cotados Docol págs. 44 e 91 (misturador de parede de lavatório sem desenho: a conferir) */
+  var PROL_DESC = "Prolongador DN 300 entre o corpo e o porta-tampa (0 = sem): o corpo e as bocas descem essa altura e a tampa fica no piso. Altura útil: Amanco 70900 = 170 mm, 70901 = 390 mm (FT pág. 10); Tigre 27801552 (cortável)";   // hid:ok texto/padrão neutro da ficha
+  /* a forma e os eixos das caixas Amanco da ficha (26/12/2026) */
+  var PAR_AMANCO = [X("Estilo_amanco", "simnao", false, "Forma 3D", "Caixa Amanco pelo desenho da ficha FTC000003 (PVC bege, bolsas abertas, sifão/calha, tampa redonda na moldura quadrada) — o tipo da ficha liga"),
+    X("Com_tampa", "simnao", true, "Forma 3D", "Desenha o porta-tampa e a tampa (o corpo vendido sozinho não os inclui)"), X("Com_cesto", "simnao", false, "Forma 3D", "Desenha o cesto de limpeza da caixa de gordura"),
+    X("Bocal_saida", "comprimento", 0, "Dimensões", "Do eixo da caixa à ponta da bolsa de saída (desenho da ficha)"), X("Bocal_entrada", "comprimento", 0, "Dimensões", "Do eixo da caixa à ponta das bolsas de entrada (desenho da ficha)"),   // hid:ok texto/padrão neutro da ficha
+    X("Desnivel_entrada", "comprimento", 0, "Dimensões", "Eixo da entrada acima do eixo da saída (desenho da ficha)")];   // hid:ok texto/padrão neutro da ficha
   var GERADA = {
     "hid-bacia-caixa-acoplada": { g: "bacia_caixa", p: { L: "Largura", C: "Comprimento", Hb: "Altura_borda", Ht: "Altura_total", Pc: "Prof_caixa", Ep: "Esgoto_parede", Aa: "Agua_altura", Al: "Agua_lateral", aberta: "Tampa_aberta", metais: "Com_metais" },
       env: ["0", "0", "-Esgoto_parede + Comprimento/2", "Largura", "Altura_total", "Comprimento"], x: [METAIS, TAMPA] },
@@ -1094,19 +1102,23 @@
       x: [X("Peca_ficha", "simnao", false, "Forma 3D", "Corpo, grelha e bocas desenhados pelas cotas da ficha (o mesmo motor da peça do traçado, js/biminstgeo.js)"),
         X("Diametro_corpo", "comprimento", 0, "Dimensões", "Ø do corpo pela ficha (as bocas ficam nesse raio); 0 = a regra antiga (a face da Largura)"),
         X("Saida_altura", "comprimento", 0, "Dimensões", "Eixo da saída acima do fundo do corpo (hSaida da ficha); 0 = no fundo"), XI("Prolongador", "comprimento", 0, "Dimensões", "Prolongador entre o corpo e o porta-grelha (0 = sem): o corpo e as bocas descem essa altura e a grelha fica no piso")] },
-    "hid-ralo": { g: "ralo", p: { D: "min(Largura; Profundidade)", H: "Altura", quadrado: "Grelha_quadrada", oculto: "Grelha_oculta" }, env: ["0", "-Altura", "0", "Largura", "Altura", "Profundidade"],
+    "hid-ralo": { g: "ralo", p: { D: "min(Largura; Profundidade)", H: "Altura", quadrado: "Grelha_quadrada", oculto: "Grelha_oculta", lat: "se(Saida_lateral; 1; 0)", Sx: "Saida_x", Se: "Saida_eixo", cz: "se(Corpo_cinza; 1; 0)", al: "se(Grelha_aluminio; 1; 0)" }, env: ["se(Saida_lateral; (Saida_x - Largura/2)/2; 0)", "-Altura", "0", "se(Saida_lateral; Saida_x + Largura/2; Largura)", "Altura", "Profundidade"],
       x: [X("Grelha_quadrada", "simnao", true, "Forma 3D", "Grelha quadrada (lido da descrição do catálogo: QD/QUADRADO); não = redonda", DESC(/\bQD\b|QUADRAD|\bQ\b/i, 1, 0)),
-        X("Grelha_oculta", "simnao", false, "Forma 3D", "Ralo oculto: tampa lisa que recebe a peça de porcelanato (sem fendas); não = grelha com fendas")] },
+        X("Grelha_oculta", "simnao", false, "Forma 3D", "Ralo oculto: tampa lisa que recebe a peça de porcelanato (sem fendas); não = grelha com fendas"),
+        X("Saida_lateral", "simnao", false, "Forma 3D", "Saída de lado (bocal horizontal abaixo da grelha); não = saída pelo fundo"),
+        X("Saida_x", "comprimento", 0.0645, "Dimensões", "Saída de lado: do centro da grelha à ponta do bocal"),   /* hid:ok Amanco FTC000036 p.9: C 114,5 menos meia grelha de 100 */
+        X("Saida_eixo", "comprimento", 0.033, "Dimensões", "Saída de lado: eixo do bocal abaixo do piso"),   /* hid:ok Amanco FTC000036 p.9: lida em escala no desenho */
+        X("Corpo_cinza", "simnao", false, "Forma 3D", "Corpo de PVC cinza (não = branco)"), X("Grelha_aluminio", "simnao", false, "Forma 3D", "Grelha de alumínio com fendas em diagonal")] },
     /* CAIXAS ENTERRADAS (27/10/2026): cada uma tem a FORMA do produto da Amanco Wavin (FT FTC000003, págs. 7 a 10) — ver o bloco no js/hidlouca.js.
        `Altura` (a profundidade do ponto de saída, usada pelo nivelamento e pelos conectores) NÃO muda: o desenho é que ganhou a forma do catálogo. */
-    "hid-caixa-gordura": { g: "caixa_gordura", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais", Dn: "se(DN_saida > 0; DN_saida; 100)", n3: "1", tg: "se(Estilo_tigre; 1; 0)", yb: "Bocas_abaixo_topo", Fpt: "Porta_tampa_lado", Pl: "se(Estilo_tigre; Prolongador; 0)" },   /* hid:ok DN100 da saída (D1 da ficha) quando o tipo não traz */
-      env: ["0", "-max(Altura; Tampa_esp + Corpo_altura) - Prolongador", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura; Tampa_esp + Corpo_altura) + Prolongador", "max(Corpo_diametro; Tampa_lado)"],
+    "hid-caixa-gordura": { g: "caixa_gordura", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais", Dn: "se(DN_saida > 0; DN_saida; 100)", n3: "1", tg: "se(Estilo_tigre; 1; 0)", yb: "Bocas_abaixo_topo", Fpt: "Porta_tampa_lado", Pl: "se(Estilo_tigre; Prolongador; se(Estilo_amanco; Prolongador; 0))", am: "se(Estilo_amanco; 1; 0)", gd: "1", ct: "se(Com_tampa; 1; 0)", cc: "se(Com_cesto; 1; 0)", Xs: "Bocal_saida", Xe: "Bocal_entrada", Ys: "Altura", dE: "Desnivel_entrada", De: "se(DN_entrada > 0; DN_entrada; 75)" },   /* hid:ok DN100 da saída (D1 da ficha) quando o tipo não traz; DN75 = D2 */
+      env: ["0", "-max(Altura; Tampa_esp + Corpo_altura) - Prolongador", "0", "max(max(Largura_bocais; Tampa_lado); se(Estilo_amanco; 2*Bocal_saida; 0))", "max(Altura; Tampa_esp + Corpo_altura) + Prolongador", "max(Corpo_diametro; Tampa_lado)"],
       x: [G("Corpo_diametro", 0.308, [0.2, 0.5], L("A"), "Ø do corpo (letra A da ficha, pág. 7)"), G("Corpo_altura", 0.461, [0.3, 0.8], L("B"), "Altura do corpo sob a tampa (letra B, pág. 7)"),   /* hid:ok geometria: o padrão é a DN300 da ficha */
         G("Largura_bocais", 0.422, [0.3, 0.7], L("C"), "Largura total com os bocais (letra C, pág. 7)"), G("Tampa_lado", 0.321, [0.2, 0.5], L("F"), "Lado da tampa quadrada (letra F, pág. 7)"),   /* hid:ok geometria */
-        G("Tampa_esp", 0.047, [0.02, 0.1], L("G"), "Espessura da tampa (letra G, pág. 7)"), X("Estilo_tigre", "simnao", false, "Forma 3D", "Forma das caixas múltiplas Tigre (corpo cinza-escuro, porta-tampa e tampa reforçada preta) — o tipo da ficha Tigre liga"), X("Bocas_abaixo_topo", "comprimento", 0, "Dimensões", "Eixo das bocas abaixo do topo do corpo (letra C do desenho Tigre); 0 = a regra antiga"), X("Porta_tampa_lado", "comprimento", 0, "Dimensões", "Lado do porta-tampa (Tigre: C = 388 mm); 0 = 1,11 × a tampa"), XI("Prolongador", "comprimento", 0, "Dimensões", "Prolongador Tigre DN 300 entre o corpo e o porta-tampa (0 = sem): o corpo e as bocas descem essa altura e a tampa fica no piso")] },   /* hid:ok geometria */
-    "hid-caixa-inspecao": { g: "caixa_inspecao", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais_z", Pr: "max(0; Altura - Tampa_esp - Corpo_altura)", Dn: "se(DN_saida > 0; DN_saida; 100)", tg: "se(Estilo_tigre; 1; 0)", yb: "Bocas_abaixo_topo", Fpt: "Porta_tampa_lado", Pl: "se(Estilo_tigre; Prolongador; 0)" },   /* hid:ok DN100 dos bocais (D1/D2 da ficha) quando o tipo não traz; o prolongador DN300 (Amanco p.10) é cortado até a profundidade do ponto de saída */
-      env: ["0", "-max(Altura; Tampa_esp + Corpo_altura) - Prolongador", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura; Tampa_esp + Corpo_altura) + Prolongador", "max(Largura_bocais_z; Tampa_lado)"],
-      x: CX_INSPECAO.concat([XI("Prolongador", "comprimento", 0, "Dimensões", "Prolongador Tigre DN 300 entre o corpo e o porta-tampa (0 = sem): o corpo e as bocas descem essa altura e a tampa fica no piso"), X("Estilo_tigre", "simnao", false, "Forma 3D", "Forma das caixas múltiplas Tigre (corpo cinza-escuro, porta-tampa e tampa reforçada preta) — o tipo da ficha Tigre liga"), X("Bocas_abaixo_topo", "comprimento", 0, "Dimensões", "Eixo das bocas abaixo do topo do corpo (letra C do desenho Tigre); 0 = a regra antiga"), X("Porta_tampa_lado", "comprimento", 0, "Dimensões", "Lado do porta-tampa (Tigre: C = 388 mm); 0 = 1,11 × a tampa")]) },
+        G("Tampa_esp", 0.047, [0.02, 0.1], L("G"), "Espessura da tampa (letra G, pág. 7)"), X("Estilo_tigre", "simnao", false, "Forma 3D", "Forma das caixas múltiplas Tigre (corpo cinza-escuro, porta-tampa e tampa reforçada preta) — o tipo da ficha Tigre liga"), X("Bocas_abaixo_topo", "comprimento", 0, "Dimensões", "Eixo das bocas abaixo do topo do corpo (letra C do desenho Tigre); 0 = a regra antiga"), X("Porta_tampa_lado", "comprimento", 0, "Dimensões", "Lado do porta-tampa (Tigre: C = 388 mm); 0 = 1,11 × a tampa"), XI("Prolongador", "comprimento", 0, "Dimensões", PROL_DESC)].concat(PAR_AMANCO) },   /* hid:ok geometria */
+    "hid-caixa-inspecao": { g: "caixa_inspecao", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais_z", Pr: "max(0; Altura - Tampa_esp - Corpo_altura)", Dn: "se(DN_saida > 0; DN_saida; 100)", tg: "se(Estilo_tigre; 1; 0)", yb: "Bocas_abaixo_topo", Fpt: "Porta_tampa_lado", Pl: "se(Estilo_tigre; Prolongador; se(Estilo_amanco; Prolongador; 0))", am: "se(Estilo_amanco; 1; 0)", gd: "0", ct: "se(Com_tampa; 1; 0)", cc: "0", Xs: "Bocal_saida", Xe: "Bocal_entrada", Ys: "Altura", dE: "Desnivel_entrada", De: "se(DN_entrada > 0; DN_entrada; 100)" },   /* hid:ok DN100 dos bocais (D1/D2 da ficha) quando o tipo não traz; o prolongador DN300 (Amanco p.10) é cortado até a profundidade do ponto de saída */
+      env: ["0", "-max(Altura; Tampa_esp + Corpo_altura) - Prolongador", "0", "max(max(Largura_bocais; Tampa_lado); se(Estilo_amanco; 2*Bocal_saida; 0))", "max(Altura; Tampa_esp + Corpo_altura) + Prolongador", "max(Largura_bocais_z; Tampa_lado)"],
+      x: CX_INSPECAO.concat([XI("Prolongador", "comprimento", 0, "Dimensões", PROL_DESC), X("Estilo_tigre", "simnao", false, "Forma 3D", "Forma das caixas múltiplas Tigre (corpo cinza-escuro, porta-tampa e tampa reforçada preta) — o tipo da ficha Tigre liga"), X("Bocas_abaixo_topo", "comprimento", 0, "Dimensões", "Eixo das bocas abaixo do topo do corpo (letra C do desenho Tigre); 0 = a regra antiga"), X("Porta_tampa_lado", "comprimento", 0, "Dimensões", "Lado do porta-tampa (Tigre: C = 388 mm); 0 = 1,11 × a tampa")]).concat(PAR_AMANCO) },
     "hid-caixa-areia": { g: "caixa_inspecao", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais_z", Pr: "max(0; Altura + Bolsao - Tampa_esp - Corpo_altura)", Dn: "se(DN_saida > 0; DN_saida; 100)" },   /* hid:ok DN100 dos bocais quando o tipo não traz */
       env: ["0", "-max(Altura + Bolsao; Tampa_esp + Corpo_altura)", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura + Bolsao; Tampa_esp + Corpo_altura)", "max(Largura_bocais_z; Tampa_lado)"],
       x: CX_INSPECAO.concat([X("Bolsao", "comprimento", 0.15, "Dimensões", "Bolsão de areia abaixo do tubo de saída (NBR 10844: ≥ 0,15 m): o tambor da inspeção sobre um prolongador DN300 cortado até a profundidade da saída + o bolsão (Amanco FT p.10, prolongador 300 × 200 ou 300 × 420)")]) },   /* hid:ok 0,15 m: mínimo da NBR 10844 */
@@ -1859,14 +1871,14 @@
   /* O FUNDO DO CORPO de cada família (fórmula, local; o Prolongador desce corpo e bocas juntos) e o RAIO da bolsa (meia DN + 8 mm: a luva da ficha, js/biminstgeo.js cotasConexao od).
      ⚠ A bolsa só é desenhada NO CONECTOR quando cabe INTEIRA entre o piso (y = 0: o topo, ou o porta-grelha) e o fundo do corpo. Conector fora do corpo (tipo com y = 0 na fórmula, caixa
      legada, dado gravado à mão como Entrada_prof 0,20 + Prolongador 0,20) fica com o desenho de antes — nenhuma boca nova furando o piso nem pendurada abaixo do corpo (revisão 18/12/2026). */
-  var FUNDO_CORPO = { "hid-caixa-sifonada": "-Altura - Prolongador", "hid-caixa-gordura": "-(Tampa_esp + Corpo_altura) - se(Estilo_tigre; Prolongador; 0)",
-    "hid-caixa-inspecao": "-max(Altura; Tampa_esp + Corpo_altura) - se(Estilo_tigre; Prolongador; 0)", "hid-caixa-areia": "-max(Altura + Bolsao; Tampa_esp + Corpo_altura)" };
+  var FUNDO_CORPO = { "hid-caixa-sifonada": "-Altura - Prolongador", "hid-caixa-gordura": "-(Tampa_esp + Corpo_altura) - se(Estilo_tigre; Prolongador; se(Estilo_amanco; Prolongador; 0))",
+    "hid-caixa-inspecao": "-max(Altura; Tampa_esp + Corpo_altura) - se(Estilo_tigre; Prolongador; se(Estilo_amanco; Prolongador; 0))", "hid-caixa-areia": "-max(Altura + Bolsao; Tampa_esp + Corpo_altura)" };
   /* O TOPO da ENTRADA segue a convenção que a ficha já grava: o TUBO (meia DN) fica 5 mm abaixo do topo — Entrada_prof padrão = meia DN + 5 mm (0,025 m no DN 40). É a cota que a ficha
      põe nos conectores dos clientes; mudar o padrão do tipo moveria esses conectores. Por isso a parede da bolsa (meia DN + 8 mm) pode entrar até 3 mm na zona do porta-grelha (raio da
      bolsa − meia DN − 5 mm); o que passa disso (conector acima de −(meia DN + 5 mm)) está fora. A saída e o fundo do corpo seguem a regra da bolsa inteira (raio). */
   /* O TOPO do corpo (onde a zona do porta-grelha começa): o Prolongador desce o corpo e as bocas JUNTOS, então o topo de referência da entrada é −Prolongador, não o piso (revisão 18/12/2026: com
      Prolongador 0,20 e Entrada_prof 0 a bolsa subia 22 mm para dentro do prolongador) */
-  var TOPO_CORPO = { "hid-caixa-sifonada": "-Prolongador", "hid-caixa-gordura": "-se(Estilo_tigre; Prolongador; 0)", "hid-caixa-inspecao": "-se(Estilo_tigre; Prolongador; 0)", "hid-caixa-areia": "0" };
+  var TOPO_CORPO = { "hid-caixa-sifonada": "-Prolongador", "hid-caixa-gordura": "-se(Estilo_tigre; Prolongador; se(Estilo_amanco; Prolongador; 0))", "hid-caixa-inspecao": "-se(Estilo_tigre; Prolongador; se(Estilo_amanco; Prolongador; 0))", "hid-caixa-areia": "0" };
   function cabeDa(e, k) {
     var y = "(" + String(k.y) + ")", dn = "se((" + String(k.dn || 0) + ") > 0; (" + String(k.dn || 0) + "); 100)", r = "((" + dn + " + 16)/2000)";   /* hid:ok meia DN + 8 mm (mm → m) */
     var topo = k.papel === "saida" ? y + " + " + r + " <= 0.001" : y + " + " + dn + "/2000 + 0.005 <= (" + TOPO_CORPO[e.id] + ") + 0.001";   /* hid:ok meia DN + 5 mm da ficha (mm → m) */
@@ -2285,6 +2297,55 @@
       fam.tipoIcone = t.id;   /* a miniatura do seletor sai do tipo da ficha Tigre (tools/hid-icones.html) */
     });
   }
+  /* CAIXAS AMANCO DA FICHA (26/12/2026). O tipo antigo lia C (a LARGURA nos bocais, 422 / 424) como Altura e punha a entrada no piso e a saída
+     no fundo. Ele fica IGUAL (legado: projeto salvo não solta tubo); o desenho certo vai num tipo NOVO "<id>-ficha", antes dele.
+     Os eixos das bocas não têm cota na ficha: saem do DESENHO, que está em escala (conferido contra A, B, C, E, F e G com até 2 mm). */
+  var AMANCO_CAIXA = {
+    "hid-caixa-gordura": { pag: 7, v: { Corpo_diametro: 0.308, Corpo_altura: 0.461, Largura_bocais: 0.422, Tampa_lado: 0.321, Tampa_esp: 0.047, Altura: 0.166, DN_saida: 100, DN_entrada: 75, Bocal_saida: 0.231, Bocal_entrada: 0.19, Desnivel_entrada: 0.043 },   // hid:ok ficha Amanco FTC000003
+      cotas: "A=308; B=461; C=422; E=508; F=321; G=47; D1=DN100 (saída); D2=DN75; D3=DN50/40",   // hid:ok ficha Amanco FTC000003
+      itens: { "21524": { Com_tampa: true, Com_cesto: true }, "13152": { Com_tampa: false, Com_cesto: false }, "21523": { Com_tampa: false, Com_cesto: true } } },   // hid:ok ficha Amanco FTC000003
+    "hid-caixa-inspecao": { pag: 8, v: { Corpo_diametro: 0.332, Corpo_altura: 0.201, Largura_bocais: 0.424, Largura_bocais_z: 0.386, Tampa_lado: 0.321, Tampa_esp: 0.047, Altura: 0.165, DN_saida: 100, DN_entrada: 100, Bocal_saida: 0.231, Bocal_entrada: 0.193, Desnivel_entrada: 0.029 },   // hid:ok ficha Amanco FTC000003
+      cotas: "A=332; B=201; C1=424; C2=386; E=248; F=321; G=47; D1=D2=DN100",   // hid:ok ficha Amanco FTC000003
+      itens: { "23122": { Com_tampa: true }, "13154": { Com_tampa: false, pag: 9 } } }   // hid:ok ficha Amanco FTC000003
+  };
+  function fichaAmancoCaixa(fam) {
+    var F = AMANCO_CAIXA[fam.id]; if (!F) return;
+    fam.tipos.filter(function (t) { return t.valores.Fabricante === "Amanco Wavin" && F.itens[t.valores.Codigo] && !/-ficha$/.test(t.id); }).forEach(function (t0) {
+      var t = JSON.parse(JSON.stringify(t0)), v = t.valores, it = F.itens[v.Codigo], pag = it.pag || F.pag;
+      t.id = t0.id + "-ficha"; t.nome = t0.nome + " — medidas da ficha"; t0.legado = true;
+      Object.keys(F.v).forEach(function (k) { v[k] = F.v[k]; });
+      v.Estilo_amanco = true; v.Com_tampa = it.Com_tampa; v.Com_cesto = !!it.Com_cesto; v.Pagina_cotas = pag;
+      v.Cotas_ficha = F.cotas + " (Amanco Wavin FT FTC000003, pág. " + pag + ")";   // hid:ok ficha Amanco FTC000003
+      var conf = ["Altura (eixo da saída abaixo do piso), Desnivel_entrada, Bocal_saida e Bocal_entrada: a ficha não os cota (interpretada da ficha, pág. " + F.pag + ": lida em escala no desenho)"];
+      v.Conferir = conf.join("; "); v.A_conferir = true; t.conferir = conf;
+      t.avisos = arr(t0.avisos).filter(function (a) { return a !== AV_LETRAS && a !== AV_CONECTOR && !/Tigre sem cotas/.test(a); });
+      if (!it.Com_tampa) t.avisos.push("O corpo não inclui a tampa: a Amanco vende a tampa com porta-tampa à parte (cód. 13151, pág. 9).");   // hid:ok ficha Amanco FTC000003
+      fam.tipos.splice(fam.tipos.indexOf(t0), 0, t);   // hid:ok ficha Amanco FTC000003
+    });
+  }
+  /* RALOS AMANCO DE SAÍDA LATERAL (26/12/2026): o nome do produto diz "saída lateral" e o desenho da ficha cota a saída de lado; o tipo antigo (saída pelo fundo) fica IGUAL, como
+     legado (projeto salvo abre igual). O tipo novo leva o sufixo "-lateral" e NÃO "-ficha": o "Atualizar para as medidas da ficha" (js/hidcaixaficha.js) não o oferece, porque a troca
+     levaria a ponta do tubo do fundo para o lado e o tubo atravessaria o corpo do ralo. */
+  var AMANCO_LATERAL = { "20500": { C: 114.5, A: 52, B: 94.6, pag: 9 }, "20515": { C: 116.5, A: 52, B: 97.8, pag: 9 }, "10343": { C: 114.5, A: 52, B: 94.6, pag: 9, cinza: true },   /* hid:ok ficha Amanco FTC000036 */
+    "20499": { C: 113.8, A: 52, B: 94.6, pag: 11 }, "10342": { C: 113.8, A: 52, B: 94.6, pag: 11, cinza: true } };   /* hid:ok ficha Amanco FTC000036 */
+  function fichaRaloLateral(fam) {
+    if (fam.id !== "hid-ralo") return;
+    fam.tipos.filter(function (t) { return t.valores.Fabricante === "Amanco Wavin" && AMANCO_LATERAL[t.valores.Codigo]; }).forEach(function (t0) {
+      var t = JSON.parse(JSON.stringify(t0)), v = t.valores, it = AMANCO_LATERAL[v.Codigo];
+      t.id = t0.id + "-lateral"; t.nome = t0.nome + " — medidas da ficha"; t0.legado = true;
+      v.Largura = 0.1; v.Profundidade = 0.1; v.Altura = mm(it.A); v.DN_saida = 40; v.Saida_lateral = true; v.Saida_x = mm(it.C - 50); v.Saida_eixo = 0.033;   /* hid:ok ficha Amanco FTC000036: grelha 100, DN 40, eixo lido em escala */
+      v.Corpo_cinza = !!it.cinza; v.Grelha_aluminio = !!it.cinza; v.Pagina_cotas = it.pag;
+      v.Cotas_ficha = "A=" + it.A + "; B=" + String(it.B).replace(".", ",") + "; C=" + String(it.C).replace(".", ",") + " (Amanco Wavin FT FTC000036, pág. " + it.pag + ")";
+      var conf = ["Eixo da saída abaixo do piso: a ficha não o cota (interpretada da ficha, pág. " + it.pag + ": lida em escala no desenho); ponta do bocal = cota C menos meia grelha (100 do nome do produto)"];
+      v.Conferir = conf.join("; "); v.A_conferir = true; t.conferir = conf;
+      t.avisos = arr(t0.avisos).filter(function (a) { return a !== AV_CONECTOR && !/Tigre/.test(a); });
+      fam.tipos.splice(fam.tipos.indexOf(t0), 0, t);   // hid:ok ficha Amanco FTC000036
+    });
+    /* ⚠ O PADRÃO CONTINUA DE SAÍDA PELO FUNDO (26/12/2026): com o lateral em primeiro, o ralo posto sem escolher o modelo nascia com a boca para um lado só, e unir (UB) a um tubo do outro lado era
+       recusado; a descida pronta (test-hid-unir-conexao [11a]) sumiu. O primeiro da lista é o ralo seco cilíndrico de saída CENTRAL (20514, mesma grelha, altura e DN do 20500). */
+    var ic = -1; fam.tipos.forEach(function (t, i) { if (ic < 0 && t.valores.Fabricante === "Amanco Wavin" && String(t.valores.Codigo) === "20514") ic = i; });
+    if (ic > 0) fam.tipos.unshift(fam.tipos.splice(ic, 1)[0]);
+  }
   function enxugar(fam) {
     var usos = USOS_ENXUTOS[fam.id]; if (!usos) return;
     var fica = {};
@@ -2337,9 +2398,10 @@
     if (e.id === "hid-ralo-linear") tigreLinear(fam, e);
     enxugar(fam);
     fichaTigre(fam);
+    fichaAmancoCaixa(fam);
     fichaSifonada(fam);
     fichaSifonadaTigre(fam);
-    fichaRaloTigre(fam);
+    fichaRaloTigre(fam); fichaRaloLateral(fam);
     raloGenericos(fam);
     cotasTigreRegistro(fam);
     ocultarCaixasSemCota(fam);

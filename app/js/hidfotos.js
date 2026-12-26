@@ -77,8 +77,16 @@
   function daPeca(q) {
     if (!q) return null;
     var ks = q.dn == null ? null : chaves(q.dn, q.dn2);
-    if (q.familia && PROD[q.familia] === 1) { var pr = item("", "produto:" + txt(q.codigo).replace(/\D/g, "")); return pr ? montar(pr, null) : null; }
-    if (q.familia) { var tf = FAM[q.familia]; return tf && item("", tf) ? montar(item("", tf), ks) : null; }
+    if (q.familia) {
+      /* a foto do PRÓPRIO código ganha (louças e, desde 26/12/2026, as caixas enterradas Amanco) */
+      var pr = q.codigo ? item("", "produto:" + txt(q.codigo).replace(/\D/g, "")) : null;
+      if (pr) return montar(pr, pr.cotas && pr.cotas.produto ? ["produto"] : null);
+      var tf = PROD[q.familia] === 1 ? null : FAM[q.familia], itf = tf ? item("", tf) : null;
+      /* ⚠ a foto de FAMÍLIA é de um fabricante só: a caixa Amanco não mostra a foto da Tigre */
+      var marca = itf && (dados().docs[itf.doc] || {}).fabricante;
+      if (!itf || (q.fabricante && marca && txt(q.fabricante).toLowerCase().split(" ")[0] !== txt(marca).toLowerCase().split(" ")[0])) return null;
+      return montar(itf, ks);
+    }
     var ac = ACES[txt(q.tipo) + "|" + txt(q.variante)];
     if (ac) return item("", ac) ? montar(item("", ac), ks) : null;
     if (q.tipo === "caixa_sifonada") return item("", "caixa_sifonada") ? montar(item("", "caixa_sifonada"), [txt(q.dn)]) : null;

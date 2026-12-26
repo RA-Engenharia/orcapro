@@ -1003,7 +1003,7 @@
     var par = null, best = 1e9;
     for (var i = 0; i < 3; i++) for (var j = i + 1; j < 3; j++) { var dv = desvio(eixos[i].dir, eixos[j].dir); if (dv < best) { best = dv; par = [i, j]; } }
     var ra = eixos[par[0]], rb = eixos[par[1]], ram = eixos.filter(function (_, k) { return k !== par[0] && k !== par[1]; })[0];
-    var cot = cotasConexao(c.material, c.tipo, c.dn, c.tipo === "te_reducao" ? (c.dn2 || ram.dn) : 0, ram.dn);
+    var cot = desenhoDerivacao(cotasConexao(c.material, c.tipo, c.dn, c.tipo === "te_reducao" ? (c.dn2 || ram.dn) : 0, ram.dn), c, ram.dn);
     var jusR = cot.ponta && cot.zp ? jusante([ra, rb]) : null, duas = !jusR;   /* sem a ponta nas cotas: as DUAS bocas da linha são bolsa (como na ficha) */
     if (jusR && jusR !== ra) { var tmp = ra; ra = rb; rb = tmp; }
     var linha = pp.pernas.filter(function (x) { return !x.tampa && pp.pernas.some(function (y) { return y !== x && dot(x.d, y.d) < -0.99; }); });
@@ -1011,7 +1011,11 @@
     var curta = function (L0) { return L0.slice().sort(function (x, y) { return (x.face - x.conector) - (y.face - y.conector); })[0]; };
     var pA = linha.filter(function (x) { return x.luva; })[0], pB = curta(linha.filter(function (x) { return x !== pA; })); if (!pB || (!duas && (!pA || !(pA.luvaIni > 0)))) return null;
     var ppR = perfilProduto(c.material, c.tipo === "juncao" ? "juncao" : "te", ram.dn) || perfilProduto(c.material, "juncao", ram.dn) || perfilProduto(c.material, "te", ram.dn); if (!ppR) return null;
-    var lR = curta(ppR.pernas.filter(function (x) { return !x.tampa && !x.luva && ppR.pernas.some(function (y) { return y !== x && dot(x.d, y.d) < -0.99; }); })); if (!lR) return null;
+    /* o ramal tem de vir de uma perna de BOLSA: o alargamento junto da face. A perna de ponta (anel longe da face, depois tubo liso) era a
+       "mais curta" no perfil DN 50 da série reforçada e o ramal saía como ponta (26/12/2026) */
+    var ehBolsa = function (x) { var e = pernaPts(x), rM = 0, sM = 0; e.forEach(function (q) { if (q[1] >= rM) { rM = q[1]; sM = q[0]; } }); return x.face - sM <= 20; };
+    var candR = ppR.pernas.filter(function (x) { return !x.tampa && !x.luva && ppR.pernas.some(function (y) { return y !== x && dot(x.d, y.d) < -0.99; }); });
+    var lR = curta(candR.filter(ehBolsa)) || curta(candR); if (!lR) return null;
     var za = cot.zp, zb = cot.zr, zc = cot.zb, Lp = cot.ponta, tb = cotasTubo(c.material, c.dn), rT = tb.de / 2;
     if (duas) {   /* as faces da construção da ficha (conexaoBruta), as mesmas portas */
       if (c.tipo === "juncao") { var ladoA = dot(ram.dir, ra.dir) > dot(ram.dir, rb.dir); za = cot.L * (ladoA ? 0.6 : 0.4); zb = cot.L - za; zc = cot.L * 0.6; }
@@ -1294,6 +1298,32 @@
                    joelho45_misto: "joelho45", te_bucha: "te_reducao", te_rosca: "te_reducao", te_transicao: "te_reducao", uniao_mista: "uniao", uniao_flangeada: "uniao",
                    plug: "cap", luva_correr: "luva", luva_reducao: "reducao", bucha_longa: "bucha" };
   function tipoBaseGeo(tipo) { return BASE_GEO[tipo] || tipo; }
+  /* ⚠ PÉ DE COLUNA SÉRIE R (26/12/2026): a peça que a lista de material nomeia (Amanco 18309/11981/14873, FT Esgoto SR p.10/11) tem BOLSA NAS DUAS PONTAS.
+     Pelo tipo-base ela caia no perfil medido da CURVA (ponta × bolsa, da peça Tigre) no DN 100: o desenho tinha ponta e o quantitativo somava uma
+     LUVA que na obra não existe. Ela não herda o perfil nem a ponta da curva; a decisão de 07/11 (ponta × bolsa com luva) segue nas OUTRAS peças série R.
+     A escolha de fabricante por conexão ainda não existe (anotado em docs/hidro/FALTA-CATALOGO.md). */
+  function peDeColunaBB(material, tipo) { return material === "pvc_serie_r" && tipo === "curva_pe_coluna"; }
+  /* qual leitura vale para a derivação: pelo DN da linha e o do ramal (a invertida e a dupla têm desenho próprio: ficam como estão) */
+  function desenhoDerivacao(cot, c, dnRamal) {
+    var t = c.tipoOrig || c.tipo, dnL = num(c.dn, 0), dnR = c.tipo === "te_reducao" ? num(c.dn2 || dnRamal, 0) : num(dnRamal, 0);
+    if (t === "juncao_dupla" || t === "juncao_invertida") return cot;
+    if (c.tipo === "juncao") return comDesenho(cot, c.material, dnR < dnL ? "juncao_reducao" : "juncao", dnR < dnL ? dnL + "x" + dnR : String(dnL));
+    if (c.tipo === "te_reducao") return comDesenho(cot, c.material, "te_reducao", dnL + "x" + dnR);
+    if (c.tipo === "te" && dnR === dnL) return comDesenho(cot, c.material, "te", String(dnL));
+    return cot;
+  }
+  /* MEDIDAS DO DESENHO COTADO (26/12/2026, lote 2 do catálogo; HidGeoDados.desenho, gerado por tools/gerar-hidgeo-dados.js): só
+     valem na construção genérica (a peça com perfil medido do produto já saiu antes). Sem leitura da bitola, a cota fica como estava. */
+  function comDesenho(cot, material, tipo, chave) {
+    var d = ((((dados().desenho || {})[material] || {})[tipo]) || {})[chave];
+    if (!cot || !d || cot.produto) return cot;   /* a cota do produto medido manda */
+    Object.keys(d).forEach(function (c) { if (["f", "pag", "interpretacao", "codigo"].indexOf(c) < 0) { cot[c] = d[c]; cot.origem[c] = "catalogo"; } });
+    cot.desenho = d.codigo; cot.fontes = (cot.fontes || []).concat([fonte(d.f, d.pag)]);
+    delete cot.origem.divisao; delete cot.odb; delete cot.origem.odb;   /* o ramal usa a bolsa da luva do DN dele */
+    cot.interpretacao = !!d.interpretacao;
+    cot.aConferir = cot.interpretacao || Object.keys(cot.origem).some(function (c) { return cot.origem[c] === "proporcao" && c !== "odb"; });
+    return cot;
+  }
   /* BUCHA DE REDUÇÃO SOLDÁVEL: no catálogo Tigre (RA Brain/Pesquisas/Tigre BIM, "Catálogo de famílias") a bitola 32 × 20 só existe LONGA (cód. 22076752, 44 mm no .rfa) — não há a curta, que começa em 25 × 20, 32 × 25, 40 × 32… (29/11/2026, frente F8). Onde o fabricante só vende a longa, a peça desenhada é a longa (o tipo da conexão e o preço seguem como estavam; só a forma). Mesmas bitolas sem curta no catálogo: 40 × 25, 50 × 32, 50 × 25, 60 × 25, 60 × 32, 75 × 50, 85 × 60. */
   var BUCHA_SO_LONGA = { "32x20": 1, "40x25": 1, "50x32": 1, "50x25": 1, "60x25": 1, "60x32": 1, "75x50": 1, "85x60": 1 };
   function conexaoBruta(c, eixos, o) {
@@ -1306,7 +1336,7 @@
     }
     var RAg = c && c.material === "pvc_soldavel" && !o.semReal ? dep("HidGeoRealAgua", "./biminstgeoreal-agua.js") : null;
     if (RAg && RAg.conexao) { var rAg = RAg.conexao(HidGeo, c, eixos, o); if (rAg) return rAg; }
-    if (c && BASE_GEO[c.tipo]) { var cb = {}; Object.keys(c).forEach(function (k) { cb[k] = c[k]; }); cb.tipo = BASE_GEO[c.tipo]; c = cb; }
+    if (c && BASE_GEO[c.tipo]) { var cb = {}; Object.keys(c).forEach(function (k) { cb[k] = c[k]; }); cb.tipo = BASE_GEO[c.tipo]; cb.tipoOrig = c.tipo; c = cb; }
     /* ⚠ JOELHO/CURVA ENTRE DOIS TUBOS QUE SAEM DO NÓ PARA O MESMO LADO (24/10/2026, obra 176 teste): os drenos de dois
        ar-condicionados desciam pela MESMA prumada e terminavam no mesmo ponto — o "joelho" entre eles dobraria 180°. A
        tangente da curva é R·tan(180°/2) = R·1,6·10¹⁶: a peça saiu com 15 trilhões de metros e y = 1,85·10¹⁴ m, e foi ela
@@ -1320,7 +1350,8 @@
     /* LUVA DN 40 DO ESGOTO SN (15/11/2026): a ficha (Tigre FT Esgoto Série Normal, p.7) dá a junta do DN 40 SOLDÁVEL — sem anel de borracha, sem canaleta —; o perfil
        medido tinha frisos de anel. Fica a construção genérica da luva com as cotas da ficha (A 39 · B 18), boca soldável */
     var luva40SN = !!(c && c.material === "pvc_esgoto" && c.tipo === "luva" && tipoOrig !== "luva_correr" && num(c.dn, 0) === 40);   /* a LUVA DE CORRER 40 não é a luva soldável: tem o perfil medido (45 × Ø50,2, Tigre cód. 27580459) */
-    if (c && tipoOrig !== "plug" && !luva40SN) ppP = perfilProduto(cP.material, cP.tipo, cP.dn);
+    var peBB = !!(c && peDeColunaBB(c.material, tipoOrig));
+    if (c && tipoOrig !== "plug" && !luva40SN && !peBB) ppP = perfilProduto(cP.material, cP.tipo, cP.dn);
     /* JUNÇÃO SIMPLES SN NA TABELA TIGRE (17/11/2026, decisão: vale a tabela do catálogo, não o perfil medido): 100 x 50 sai pela construção paramétrica com A/B/C/G */
     if (ppP && c && c.material === "pvc_esgoto" && c.tipo === "juncao" && eixos && eixos.length === 3 && TIGRE_JUNCAO[String(num(c.dn, 0)) + "x" + Math.min.apply(null, eixos.map(function (x) { return x.dn; }))]) ppP = null;
     if (ppP && c && c.tipo === "te" && eixos && eixos.length === 3 && teSN(c.material, "te", num(c.dn, 0), 0, Math.min.apply(null, eixos.map(function (x) { return x.dn; })))) ppP = null;   /* tê SN 50: bolsa × bolsa da tabela Tigre, não o perfil medido (ponta × bolsa) */
@@ -1334,7 +1365,7 @@
     if (tipo === "joelho90" || tipo === "joelho45" || tipo === "curva90" || tipo === "curva45") {
       if (eixos.length < 2) return null;
       var a = eixos[0], b = eixos[1];
-      cot = cotasConexao(mat, tipo, c.dn);
+      cot = comDesenho(cotasConexao(mat, peBB ? tipoOrig : tipo, c.dn), mat, tipoOrig, String(num(c.dn, 0)));
       var de = cot.de, z, Rb;
       if (cot.R != null && !cot.produto) { var del = desvio(a.dir, b.dir) * Math.PI / 180; Rb = cot.R; z = Rb * Math.tan(del / 2) + cot.pb + 2; }
       else if (cot.R != null) { z = cot.z; Rb = cot.R; }
@@ -1377,6 +1408,7 @@
       var ra = eixos[par[0]], rb = eixos[par[1]], ramais = eixos.filter(function (_, k) { return k !== par[0] && k !== par[1]; });
       var dnRamal = Math.min.apply(null, ramais.map(function (x) { return x.dn; }));
       cot = cotasConexao(mat, tipo === "cruzeta" ? "te" : tipo, c.dn, tipo === "te_reducao" ? (c.dn2 || dnRamal) : 0, dnRamal, tipo === "cruzeta");
+      if (ramais.length === 1) cot = desenhoDerivacao(cot, c, dnRamal);
       cot = cotaDaBoca(cot);
       var jusR = cot.ponta && cot.zp ? jusante([ra, rb]) : null;
       if (jusR && jusR !== ra) { var tmp = ra; ra = rb; rb = tmp; }   /* ra = a de jusante (a ponta) */
@@ -1470,7 +1502,7 @@
          E + F e a TAMPA de inspeção de lado (Ø A, face a B − C/2 do eixo), como o produto da ficha (pág. 24). A tampa sai no
          meio do corpo (a altura dela não é cotada: forma de desenho, a conferir). Sem nó ponta-bolsa: duas bolsas. */
       if (eixos.length < 2) return null;
-      cot = cotasConexao(mat, "te_inspecao", c.dn);
+      cot = comDesenho(cotasConexao(mat, "te_inspecao", c.dn), mat, "te_inspecao", String(num(c.dn, 0)));
       var jI = cot.ponta != null ? jusante(eixos.slice(0, 2)) : null, ia = jI || eixos[0], ib = ia === eixos[0] ? eixos[1] : eixos[0];
       var LI = Math.max(cot.L, cot.pb + (cot.ponta || cot.pb) + 10), hI = LI / 2, axI = nrmz(sub(ib.dir, ia.dir)), segI = segsDe(lod, cot.de, 3);
       var camI = reta(add(P, mul(ia.dir, hI * MM)), axI);
@@ -1546,6 +1578,31 @@
         anelBorracha(mA, camQ, 0, +1, cg, segsDe(lod, cot.de)); anelBorracha(mA, camQ, L2, -1, cpq, segsDe(lod, cot.de));
         porta(grande, zg, cot.pb); porta(peq, zq, cot.pb2);
       }
+    } else if (tipo === "cap" && tipoOrig !== "plug" && eixos.length === 1) {
+      /* CAP sem perfil medido (26/12/2026): a bolsa cobre a ponta do tubo, que para no nó; o fundo fica depois do nó */
+      var ek = eixos[0];
+      cot = comDesenho(cotasConexao(mat, "cap", c.dn), mat, "cap", String(num(c.dn, 0)));
+      var Lk = Math.max(cot.L, cot.pb + 4), pk = [], Fk = add(P, mul(ek.dir, cot.pb * MM)), camK = reta(Fk, mul(ek.dir, -1)), segK = segsDe(lod, cot.de);
+      var rk = raioCorpo(cot);
+      boca(pk, 0, +1, cot); pk.push([Math.max(Lk - 3, cot.pb + 0.5), rk], [Lk, rk * 0.85], [Lk, 0]);
+      varrer(m, camK, escala(pk), segK, false); anelBorracha(mA, camK, 0, +1, cot, segK);
+      porta(ek, cot.pb, cot.pb);
+    } else if (tipo === "cap" && tipoOrig === "plug" && eixos.length === 1) {
+      /* PLUG (macho; ficha SN p.22: A altura, C o que entra, D a aba): entra C na bolsa da ponta do tubo e a aba encosta nela */
+      var eg = eixos[0];
+      cot = cotasConexao(mat, "cap", c.dn);
+      var Cg = cot.pb * 0.8, Dg = cot.od * 0.95;
+      cot = comDesenho({ tipo: "plug", material: mat, dn: cot.dn, de: cot.de, pb: cot.pb, od: cot.od, C: Cg, odAba: Dg, L: Cg + 0.25 * cot.od, origem: { C: "proporcao", odAba: "proporcao", L: "proporcao" }, fontes: [], aConferir: true }, mat, "plug", String(num(c.dn, 0)));
+      var rg = cot.de / 2, rA = cot.odAba / 2, fora = Math.max(cot.L - cot.C, 6), eA = Math.min(4, fora * 0.35), camG = reta(add(P, mul(eg.dir, cot.C * MM)), mul(eg.dir, -1)), Cg2 = cot.C;
+      /* s = 0 no fim que entra; cresce para fora: corpo oco no DE, a aba na face, o pescoço e o topo de pega */
+      varrer(m, camG, escala([[2, rg - 3], [0, rg - 1.5], [0, rg - 0.5], [1.5, rg], [Cg2, rg], [Cg2, rA], [Cg2 + eA, rA], [Cg2 + eA, rA * 0.38], [Cg2 + fora - eA, rA * 0.38], [Cg2 + fora - eA, rA * 0.6], [Cg2 + fora, rA * 0.6], [Cg2 + fora, 0]]), segsDe(lod, cot.de), false);
+      porta(eg, 0, 0);
+    } else if (tipo === "bucha" && eixos.length === 2) {
+      /* BUCHA colocada sozinha: a mesma peça da bucha do nó, encaixada na bolsa do tubo maior (os dois tubos param no nó) */
+      var gB = eixos[0].dn >= eixos[1].dn ? eixos[0] : eixos[1], pB = gB === eixos[0] ? eixos[1] : eixos[0];
+      var bu = bucha(mat, gB.dn, pB.dn, P, pB.dir, 0, lod);
+      porta(gB, 0, 0); porta(pB, 0, 0);
+      return { partes: bu.partes, portas: portas, cotas: bu.cotas, aConferir: true };
     } else return null;
     var partesC = [cascaSaida(m)]; if (mA.idx.length) partesC.push(cascaSaida(mA, "anel"));
     return { partes: partesC, portas: portas, cotas: cot, aConferir: !!(cot && cot.aConferir) };
@@ -1699,6 +1756,7 @@
   }
   /* a conexão sai de fábrica com PONTA a jusante? (o biminst usa para deduzir a luva) */
   function temPonta(material, tipo, dn) {
+    if (peDeColunaBB(material, tipo)) return false;   /* bolsa × bolsa: não entra luva */
     tipo = tipoBaseGeo(tipo);   /* a junção de redução tem a ponta da junção do DN da linha */
     if (JUNTA[material] !== "anel") return false;
     if (tipo === "reducao") { var PRr = material === "pvc_esgoto" || (material === "pvc_serie_r" && String(dn) === "100") ? produto() : null; return !!(PRr && PRr.reducao && Object.keys(PRr.reducao).some(function (k) { return k.split("x")[0] === String(dn); })); }

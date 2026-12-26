@@ -135,6 +135,29 @@
             T[lado] = Er; if (stub) tiraToco();
             return;
           }
+          /* ⚠ 26/12/2026 (ralo sifonado do chuveiro do exemplo): o canto A é uma JUNÇÃO na linha reta do ramal (dois trechos em linha + este). Antes o alinhamento desistia e o tubo saía do
+             ralo a 5,7 cm do centro. A junção anda pela própria linha até o ponto de onde a mesma direção (os 45°) leva ao centro; a linha não muda de lugar nem de declividade */
+          if (viz.length === 2 && !levar && !stub && viz.every(function (W) { return W.sistema === T.sistema && fixosT.indexOf(W) < 0; }) && naLinha()) return;
+          function naLinha() {
+            var pt = viz.map(function (W) { var k = igual(W.p1, A) ? "p1" : "p2", F = W[k === "p1" ? "p2" : "p1"], L = d2(F, A); return { W: W, k: k, F: F, L: L, u: { x: (F.x - A.x) / (L || 1), z: (F.z - A.z) / (L || 1) } }; });
+            if (pt.some(function (q) { return q.L < TOL || Math.abs(q.F.y - A.y) > q.L; })) return false;
+            if (pt[0].u.x * pt[1].u.x + pt[0].u.z * pt[1].u.z > -0.9999) return false;   // hid:ok os dois em linha reta (menos de 1°)
+            if (outros.some(function (x) { return Math.abs(num(x.x, 1e9) - A.x) <= TOL && Math.abs(num(x.z, 1e9) - A.z) <= TOL; })) return false;   // hid:ok sentinela de coordenada ausente
+            var a = pt[0].u, dt = a.x * u.z - a.z * u.x; if (Math.abs(dt) < 1e-6) return false;   // hid:ok paralelismo numérico (det ~ 0)
+            var wx = C.x - A.x, wz = C.z - A.z, s = (wx * u.z - wz * u.x) / dt, t = (a.x * wz - a.z * wx) / dt, rE = d2(E, C);   /* A + s·a = C − t·u */
+            var q = s >= 0 ? pt[0] : pt[1], o2 = s >= 0 ? pt[1] : pt[0], as = Math.abs(s);
+            if (!(q.L - as >= margem) || !(t - rE >= MIN_CHEGADA)) return false;
+            /* nada pendurado na linha entre o lugar velho e o novo da junção (com a folga de uma conexão): mudaria de tubo */
+            var preso = todosT.some(function (W) { return W !== T && W !== q.W && W !== o2.W && [W.p1, W.p2].some(function (p) { var lx = (p.x - A.x) * q.u.x + (p.z - A.z) * q.u.z, lt = Math.abs((p.x - A.x) * q.u.z - (p.z - A.z) * q.u.x); return lt <= 0.02 && lx > -margem && lx < as + margem && Math.abs(p.y - A.y) <= 0.05; }); });   // hid:ok 2 cm na linha e 5 cm na altura: o tubo que deriva dela
+            if (preso) return false;
+            var Aq = { x: r4(A.x + q.u.x * as), y: r4(A.y + (q.F.y - A.y) * as / q.L), z: r4(A.z + q.u.z * as) }, Eq = { x: r4(C.x - u.x * rE), z: r4(C.z - u.z * rE) }, i0 = (A.y - E.y) / Lh, Ln = d2(Aq, Eq);
+            Eq.y = i0 >= 0 ? Math.floor(Math.min(E.y, Aq.y - i0 * Ln) * 1e4 + 1e-6) / 1e4 : Math.ceil((Aq.y - i0 * Ln) * 1e4 - 1e-6) / 1e4;   // hid:ok grade de 0,1 mm
+            if (Math.abs(Eq.y - E.y) > 0.03) return false;   // hid:ok 3 cm: além disso a peça teria de andar
+            ajustes.push({ trecho: String(T.id), vizinho: String(q.W.id), peca: String(K.id), lateral: r4(lat), naLinha: r4(as) });
+            T[oL] = { x: Aq.x, y: Aq.y, z: Aq.z }; T[lado] = { x: Eq.x, y: Eq.y, z: Eq.z };
+            [q, o2].forEach(function (p) { p.W[p.k] = { x: Aq.x, y: Aq.y, z: Aq.z }; });
+            return true;
+          }
           if (viz.length !== 1 || viz[0].sistema !== T.sistema) return;
           if (outros.some(function (x) { return Math.abs(num(x.x, 1e9) - A.x) <= TOL && Math.abs(num(x.z, 1e9) - A.z) <= TOL; })) return;   // hid:ok sentinela de coordenada ausente
           var V = viz[0], vL = igual(V.p1, A) ? "p1" : "p2", A0 = V[vL === "p1" ? "p2" : "p1"], L1 = d2(A0, A);

@@ -669,7 +669,7 @@
         cand.push({ jus: jusK, inverte: inverte, k: k, b: b, d: Math.sqrt(Math.pow(t[k].x - b.x, 2) + Math.pow(t[k].z - b.z, 2)), co: co, pen: (b.vert && !gr && (t[k].y - b.y) * b.vy <= 0) ? 1 : 0, dnZero: (kind === "peca" || kind === "familia") && !(num(b.dn, 0) > 0) });
       });
     });
-    if (!cand.length) { var msC = motivosPapel.length ? motivosPapel : motivos; return recusa(motivosPapel.length ? "O tubo " + idT + " não liga " + na_ + " " + nomeCx() + ": " + msC[0] + "." : "O tubo " + idT + " não encontra boca livre " + na_ + " " + nomeCx() + (msC.length ? ": " + msC.filter(function (x, i, a) { return a.indexOf(x) === i; }).join("; ") : "") + "."); }
+    if (!cand.length) { var msC = motivosPapel.length ? motivosPapel : motivos; return recusa(motivosPapel.length ? "O tubo " + idT + " não liga " + na_ + " " + nomeCx() + ": " + msC[0] + "." : "O tubo " + idT + " não encontra boca livre " + na_ + " " + nomeCx() + (msC.length ? ": " + msC.filter(function (x, i, a) { return a.indexOf(x) === i; }).join("; ") : "") + "." + (kind !== "conexao" && msC.some(function (x) { return /lado oposto|do eixo dela/.test(x); }) ? " Gire " + (kind === "familia" || kind === "peca" ? "a peça" : "a caixa") + " até a boca ficar de frente para o tubo e una de novo." : "")); }
     cand.sort(function (a, b) { return a.pen - b.pen || a.d - b.d || b.co - a.co; });
     var K = cand[0].k, Bc = cand[0].b, Q = t[outroLado(K)], Lh = hz({ x: Q.x, z: Q.z }, { x: Bc.x, z: Bc.z }), dnZero = !!cand[0].dnZero, vertB = !!Bc.vert, inverte = !!cand[0].inverte;
     if (Lh < MN) return recusa("Entre a ponta do tubo " + idT + " e a boca " + Bc.id + " sobrariam " + cm(Lh) + " cm em planta (mínimo " + cm(MN) + " cm entre nós).");

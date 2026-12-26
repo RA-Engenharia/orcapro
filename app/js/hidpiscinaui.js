@@ -311,10 +311,16 @@
         var R = U._rede(), D = dep("HidPiscinaDoc");
         if (out && out.ok && out.folhas && R && D && modelo && modelo.estado) {
           var o = opcoes || {}, r = D.pranchas(modelo.estado, R, { obra: o.obra, responsavel: o.responsavel, registro: o.registro, empresa: o.empresa, logo: o.logo, avaliarFam: modelo.avaliarFam, revisao: out.revisao, formato: out.folhas[0] && out.folhas[0].formato });
-          if (r.ok) { out.folhas = out.folhas.concat(r.folhas); out.avisos = arr(out.avisos).concat(r.avisos); }
+          if (r.ok) { out.folhas = out.folhas.concat(r.folhas); out.avisos = arr(out.avisos).concat(r.avisos); if (arr(r.confirmar).length) out.confirmar = arr(out.confirmar).concat(r.confirmar); }
         }
       } catch (e) { if (out && out.avisos) out.avisos.push("piscina: " + (e && e.message ? e.message : e)); }
       return out;
+    }
+    /* a janela Gerar pranchas mostra também o que falta na piscina (saiu da folha em 26/12/2026) */
+    if (HPr && HPr.listaConfirmar && !HPr.listaConfirmar._piscina) {
+      var lc0 = HPr.listaConfirmar;
+      HPr.listaConfirmar = function () { var L = lc0.apply(this, arguments), D = dep("HidPiscinaDoc"), R = null; try { R = U._rede(); } catch (e) { R = null; } return R && D && D.confirmar ? arr(L).concat(D.confirmar(R)) : L; };
+      HPr.listaConfirmar._piscina = true;
     }
     if (HPr && HPr.gerar && !HPr.gerar._piscina) {
       var p0 = HPr.gerar;

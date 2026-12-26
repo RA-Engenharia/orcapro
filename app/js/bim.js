@@ -15352,7 +15352,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'pneu': { cor: 0x1b1c1e, rug: 0.85, met: 0 }, 'roda de liga': { cor: 0xb8bcc1, rug: 0.3, met: 0.9 }, 'farol': { cor: 0xdfe6ec, rug: 0.08, met: 0.3, cc: 1, ccr: 0.02 },
     'lanterna vermelha': { cor: 0xa0161a, rug: 0.15, met: 0, cc: 1, ccr: 0.03 }, 'plástico preto': { cor: 0x232427, rug: 0.6, met: 0 }, 'vidro automotivo': { cor: 0x1c242c, rug: 0.04, met: 0.3, op: 0.86, cc: 1, ccr: 0.02 }, 'placa branca': { cor: 0xf2f2ee, rug: 0.5, met: 0 },
     /* FAMÍLIAS CAIXAS: as caixas múltiplas Tigre (foto do produto: corpo de PVC cinza-azulado escuro, tampa reforçada preta de ABS) */
-    'pvc cinza tigre': { cor: 0x55606e, rug: 0.5, met: 0, cc: 0.15, ccr: 0.4 }, 'tampa preta tigre': { cor: 0x1f2124, rug: 0.62, met: 0 },
+    'pvc cinza tigre': { cor: 0x55606e, rug: 0.5, met: 0, cc: 0.15, ccr: 0.4 }, 'pvc cinza amanco': { cor: 0x8a8e92, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'pvc bege amanco': { cor: 0x989b7c, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'tampa bege amanco': { cor: 0x9c8f72, rug: 0.55, met: 0 }, 'tampa preta tigre': { cor: 0x1f2124, rug: 0.62, met: 0 },
     /* FAMÍLIAS R2 (revisão 14/11, decisão da coordenação): o cromado polido acima fica como está para todas as famílias; a placa GRANDE e
        plana da válvula de descarga (que espelhava o chão escuro e saía PRETA no print) usa este, o mesmo tratamento do cromado dos registros
        no tubo (js/biminstgeo.js PAPEL.cromado) — só js/hidlouca.js geoValvula o pede */
@@ -15765,6 +15765,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return famMatsCor[k];
   }
   S._famDefinir = famDefinir; S._famAval = famAval; S._famIgual = famIgual;
+  S._famBase = function (id) { var f = famReg.lista[id]; return (f && f.mob) || null; };   /* a peça da biblioteca de que esta família do projeto é cópia */
   /* a remontagem tirava a seleção da peça do editor: sem ela, o Porta/Janela armado ficava com a peça selecionada */
   S._famPulou = function () {
     editSoltarSel();
@@ -23790,6 +23791,7 @@ window.BIM = {
   /* a família avaliada como o viewer a vê (o mesmo cache do desenho) — para o orçamento do modelo */
   _corMaterialFam: function (nome) { return (S && S._famCorDefinida) ? S._famCorDefinida(nome) : false; },
   famComPontoHidro: function (uid) { return !!(S && S._famComPontoHidro && S._famComPontoHidro(uid)); },   /* 30/11/2026: a família tem ponto de água/esgoto (clicável no foco hidro) */
+  familiaBase: function (famId) { return (S && S._famBase) ? S._famBase(famId) : null; },
   familiaAvaliar: function (famId, tipoId, inst) { return (S && S._famAval) ? S._famAval(famId, tipoId, inst) : null; },
   familiaVersao: function () { return (S && S._famVersao) ? S._famVersao() : null; },
   /* FAMIMPORT: as luzes das luminárias importadas (js/familiamalha.js) — [{id, potencia, fluxo, temperatura, posicao}] */

@@ -198,7 +198,7 @@
      do banheiro nem ao TQ de esgoto (a revisão achou a pia no ramal da bacia sem aviso). Tanque e
      máquina de louça entram quando o projeto pedir (parametros.paraCaixaGordura). */
   var PARA_GORDURA = ["pia_cozinha"];
-  var FAM_GORDURA = "hid-caixa-gordura";
+  var FAM_GORDURA = "hid-caixa-gordura", DEGRAU_CG = 0.15;   // hid:ok 15 cm: o degrau em S na boca da caixa, menor que duas curvas de 45° com as bolsas
   var NUNCA_NA_GORDURA = ["tanque", "maquina_lavar_roupa"];   /* nunca na caixa de gordura, nem a montante dela (regra de projeto da RA) */
   var SIFAO_PROPRIO = { bacia_caixa_acoplada: 1, bacia_valvula: 1, lavatorio: 1, pia_cozinha: 1, tanque: 1, mictorio: 1, bide: 1 };
   var REGISTRO_FAM = "ra-registro-gaveta";
@@ -309,7 +309,7 @@
        montante dela — ela recebe só a pia de cozinha e afins. Depois da caixa, a saída dela e o ramal do tanque podem cair na MESMA caixa de inspeção. */
     p.gorduraRecusada = p.paraCaixaGordura.filter(function (k) { return NUNCA_NA_GORDURA.indexOf(k) >= 0; });
     p.paraCaixaGordura = p.paraCaixaGordura.filter(function (k) { return NUNCA_NA_GORDURA.indexOf(k) < 0; });
-    p.areaTecnica = src.areaTecnica && isFinite(num(src.areaTecnica.x, NaN)) && isFinite(num(src.areaTecnica.z, NaN)) ? { x: r4(num(src.areaTecnica.x, 0)), z: r4(num(src.areaTecnica.z, 0)) } : null;
+    p.areaTecnica = src.areaTecnica && isFinite(num(src.areaTecnica.x, NaN)) && isFinite(num(src.areaTecnica.z, NaN)) ? { x: r4(num(src.areaTecnica.x, 0)), z: r4(num(src.areaTecnica.z, 0)), auto: !!src.areaTecnica.auto } : null;
     var B = BI(), mat = src.material || (e && e.material) || {};
     p.material = {};
     ["esgoto", "agua_fria", "ventilacao"].forEach(function (s) {
@@ -1399,9 +1399,10 @@
       /* caixa/ralo sifonado não tem UHC próprio: soma o que chega nele */
       if (RECEPTOR[f.aparelho]) { f.uhc = 0; f.dn = comercial(mat, forc != null ? forc : (f.dnCon || B.MATERIAIS[mat].dn)); return; }
       /* MICTÓRIO (19/10/2026): a linha da Tabela 3 da NBR 8160 sai do TIPO DE DESCARGA (f.aparelhoEs), não do nome genérico "mictorio" (sem linha: caía no DN 100 do material) */
-      var apEs = f.aparelhoEs || f.aparelho, dmin = NRM.esAparelho(apEs, "dn_min", uso);
+      var apEs = f.aparelhoEs || f.aparelho, semLinha = f.tipo === "aparelho" && apEs === "ralo_seco";   /* ralo de saída lateral (família): não é linha da Tabela 3: DN do bocal e UHC pelo DN (como o ralo-peça), sem pendência de tabela */
+      var dmin = semLinha ? null : NRM.esAparelho(apEs, "dn_min", uso);
       f.dn = forc != null ? forc : (dmin != null ? dmin : (f.dnCon > 0 ? f.dnCon : null));
-      f.uhc = NRM.esAparelho(apEs, "uhc", uso);
+      f.uhc = semLinha ? null : NRM.esAparelho(apEs, "uhc", uso);
       if (f.uhc == null && f.dn != null) f.uhc = NRM.uhcPorDn(f.dn, uso);
       if (f.uhc == null) f.uhc = 0;
       if (f.dn == null && !RECEPTOR[f.aparelho]) { saida.pendencias.push(pend("es.aparelhos[" + f.aparelho + "].dn_min", "DN do ramal de descarga de " + f.ref + " sem tabela nem DN no ponto — usado o DN padrão do material; rode o dimensionamento", [f.ap ? f.ap.id : f.ref], { tipo: "dimensionar" })); f.dn = B.MATERIAIS[mat].dn; }
@@ -2270,6 +2271,17 @@
         var en = melhorG.e, dy = en.y - op.y, m1 = salvar();
         var r1 = emitirEsgoto(subgrupo({ tipo: "ponto", id: op.id, conector: { x: en.x, y: g.piso, z: en.z, dn: en.dn }, cotaLivre: true, entradaMax: entrada.entradaMaxCG }), gi);
         if (r1.erro) { voltar(m1); erroRota = r1; continue; }
+        /* ⚠ 26/12/2026: a caixa nascia na linha do SIFÃO e o tubo corre no eixo da PAREDE, 5 cm ao lado; o último trecho virava um S de 7 cm na boca da caixa, menor que as duas
+           bolsas (peças sobrepostas). Quando o degrau é desse tamanho, a caixa anda até a linha do tubo e a rota é refeita; não deu, fica a primeira */
+        var ultCG = trechos.slice(m1.nt).filter(function (t) { return t.sistema === "esgoto" && d2(t.p2, en) < 0.002 && d2(t.p1, t.p2) > 0.005 && d2(t.p1, t.p2) < DEGRAU_CG; })[0];   // hid:ok 2 mm / 5 mm: tolerância de desenho
+        if (ultCG && (!P.areaTecnica || P.areaTecnica.auto)) {   /* o lugar que o projetista indicou não anda */
+          var guarda = { x: op.x, z: op.z }, vx = Math.cos(op.rotY), vz = -Math.sin(op.rotY), dxG = ultCG.p1.x - en.x, dzG = ultCG.p1.z - en.z, lon = dxG * vx + dzG * vz;
+          op.x = r4(op.x + dxG - lon * vx); op.z = r4(op.z + dzG - lon * vz);
+          var en2 = conectoresFamilia(op).filter(function (c) { return c.id === "entrada"; })[0]; voltar(m1); m1 = salvar();   /* o voltar devolve o PRÓPRIO retrato: sem tirar outro, a rota nova o suja */
+          var r2G = en2 ? emitirEsgoto(subgrupo({ tipo: "ponto", id: op.id, conector: { x: en2.x, y: g.piso, z: en2.z, dn: en2.dn }, cotaLivre: true, entradaMax: entrada.entradaMaxCG }), gi) : { erro: "sem entrada" };
+          if (!r2G.erro) { r1 = r2G; en = en2; dy = en.y - op.y; }
+          else { voltar(m1); m1 = salvar(); op.x = guarda.x; op.z = guarda.z; r1 = emitirEsgoto(subgrupo({ tipo: "ponto", id: op.id, conector: { x: en.x, y: g.piso, z: en.z, dn: en.dn }, cotaLivre: true, entradaMax: entrada.entradaMaxCG }), gi); if (r1.erro) { voltar(m1); erroRota = r1; continue; } }
+        }
         var R = r1.arv.Y[r1.arv.raiz]; op.y = r4(R - dy);
         /* 23/12/2026: a caixa que tem PROLONGADOR fica com a tampa no piso e o corpo desce pelo prolongador. Descer (ou subir) a caixa inteira enterrava a tampa ou a deixava acima do piso. */
         if (op.y < g.piso - EPS) {

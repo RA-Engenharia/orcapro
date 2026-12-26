@@ -55,6 +55,10 @@
     if (!ve || ve.pendente || !fin(ve.limite) || !fin(p.pressaoEstatica_kpa)) return "PENDENTE";   /* estática não verificada (sem verificação, nível máximo ausente ou ponto sem estática): nunca SIM */
     return "SIM";
   }
+  /* 26/12/2026: o ponto sem sigla (cuba dentro de bancada, móvel importado) saía na folha com o CÓDIGO INTERNO da peça; a folha é para a obra: nome do aparelho ou "ponto de água" */
+  function nomeLegivel(p) { var a = txt(p && p.aparelho).replace(/_/g, " "); return a ? a.charAt(0).toUpperCase() + a.slice(1) : "Ponto de água"; }
+  /* nenhum ponto verificado (a rede não chega à caixa, falta a alimentação…): a tabela seria uma coluna inteira de PENDENTE. Não sai na folha; vira item a confirmar na janela. "NÃO" sempre sai */
+  function nadaVerificado(linhas) { return !!arr(linhas).length && arr(linhas).every(function (l) { return l.atende === "PENDENTE" && !fin(l.pDin_kpa); }); }
   function pontosUtilizacao(res, o) {
     o = o || {};
     var S = (res && res.sistemas) || {}, out = [];
@@ -62,7 +66,7 @@
       var ve = verifEstatica(S[par[0]]);
       arr(S[par[0]] && S[par[0]].pontos).forEach(function (p) {
         var id = p.famInst != null ? p.famInst : p.no, nome = typeof o.nomeAp === "function" && p.famInst != null ? txt(o.nomeAp(p.famInst)) : "";
-        out.push({ sistema: par[0], sigla: par[1], id: txt(id), nome: nome || txt(id), aparelho: txt(p.aparelho), cota_m: p.cota, vazao_ls: p.vazao_ls,
+        out.push({ sistema: par[0], sigla: par[1], id: txt(id), nome: nome || nomeLegivel(p), aparelho: txt(p.aparelho), cota_m: p.cota, vazao_ls: p.vazao_ls,
                    pDin_kpa: p.pressaoDinamica_kpa, pEst_kpa: p.pressaoEstatica_kpa, pMin_kpa: p.pressaoMinima_kpa, atende: atendeDe(p, ve), estMax_kpa: ve ? ve.limite : null, status: txt(p.status) });
       });
     });
@@ -463,7 +467,7 @@
 
   var HidPranchasAnalista = {
     VERSAO: 1, K: K, TITULO: K.tit,
-    pontosUtilizacao: pontosUtilizacao, textoPonto: textoPonto, notaEstatica: notaEstatica, paginarRede: paginarRede, celulasPonto: celulasPonto, CAB_PONTOS: CAB_PONTOS, paginarPontos: paginarPontos,
+    pontosUtilizacao: pontosUtilizacao, nadaVerificado: nadaVerificado, textoPonto: textoPonto, notaEstatica: notaEstatica, paginarRede: paginarRede, celulasPonto: celulasPonto, CAB_PONTOS: CAB_PONTOS, paginarPontos: paginarPontos,
     nosCriticos: nosCriticos, textoNo: textoNo, rotulosDosNos: rotulosDosNos,
     tubosQueda: tubosQueda, uhcPorParte: uhcPorParte, textoTQ: textoTQ, textoUhc: textoUhc,
     numeracaoConexoes: numeracaoConexoes,

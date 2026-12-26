@@ -184,6 +184,12 @@
         /* o CADEADO do Alinhar (js/bimalinharinst.js): a referência andou → a peça travada acompanha */
         try { var AIc = global.BimAlinharInst; if (AIc && AIc.conferir && !U._ocupado) { var c2 = U._ctx(); if (c2) AIc.conferir(c2.estado); } } catch (eAI) {} }, 0);
     },
+    /* o projeto acabou de abrir com a caixa d'água fora do ponto: uma linha na barra de baixo, sem mexer em nada */
+    _avisarFora: function (c) {
+      var L = U.caixasFora(c); if (!L.length) return false;
+      status("Caixa d'água " + L[0].caixa + ": " + U._textoFora(L[0]) + ". Para acertar: botão direito na caixa > Religar os tubos desta caixa (mostra a prévia antes).");
+      return true;
+    },
     /* o ciclo: o que entrou, mudou ou saiu desde a última vez */
     processar: function (st) {
       var K = dep("HidKit"), c = U._ctx(st); if (!K || !c) return null;
@@ -191,7 +197,7 @@
       U._ligarNivel();
       var sigCx = U._sigCaixas(c);
       var cxMov = U._caixasMovidas(), jaBar = U._barJaRefeito; U._barJaRefeito = null;   /* sempre: também atualiza a pose vista (abrir, desfazer e importar aceitam a de agora) */
-      if (U._vistos == null) { U._vistos = ids; U._len = len; U._nivelBase(c.estado); U._cxSig = sigCx; return null; }   /* abriu o projeto: o que já está lá não ganha kit sozinho (nem religa pelo nível) */
+      if (U._vistos == null) { U._vistos = ids; U._len = len; U._nivelBase(c.estado); U._cxSig = sigCx; U._avisarFora(c); return null; }   /* abriu o projeto: o que já está lá não ganha kit sozinho (nem religa pelo nível) */
       if (len < U._len) {
         /* ⚠ UM Ctrl+Z desfaz a AÇÃO inteira: se o que saiu foi o lote AUTOMÁTICO do kit (posicionar, mover, apagar o aparelho),
            sai junto a op da pessoa que o disparou — senão "apagar o chuveiro" precisava de dois Ctrl+Z e o primeiro deixava o
@@ -208,7 +214,7 @@
       }
       /* ⚠ a lista de ops SALTOU mais de uma (replay: abriu outra obra, importou, sincronizou): o que veio já estava
          pronto — vira a nova base, sem gerar kit (cada ação da pessoa grava UMA op; o lote do kit é uma op) */
-      if (len > U._len + 1) { U._len = len; U._vistos = ids; U._cxSig = sigCx; return null; }
+      if (len > U._len + 1) { U._len = len; U._vistos = ids; U._cxSig = sigCx; U._avisarFora(c); return null; }
       U._len = len;
       /* 15/11/2026: o tipo (capacidade) da caixa d'água mudou pelas propriedades/Editar tipo → o barrilete dela se refaz (um lote) */
       var cxTroc = U._caixasTrocadas(sigCx); U._cxSig = sigCx;
@@ -639,6 +645,30 @@
       status("Prévia da correção: " + r.texto + ". Enter aplica, Esc cancela; um Ctrl+Z desfaz.");
       return P;
     },
+    /* CAIXA D'ÁGUA DO PROJETO ANTIGO (26/12/2026, js/hidcaixareligar.js): o ponto de saída da caixa mudou de lugar e o barrilete salvo ficou com a ponta solta.
+       ⚠ Nada muda ao abrir: o painel, as Propriedades da caixa e o botão direito OFERECEM; o clique abre a prévia, Enter grava num lote (um Ctrl+Z).
+       A conta é cara (a rede inteira) e o painel se redesenha muito: guarda pelo nº de operações + a última. */
+    _cxFora: { k: null, v: [] },
+    caixasFora: function (c) {
+      var R = dep("HidCaixaReligar"); c = c || U._ctx(); if (!R || !c) return [];
+      var u = arr(c.ops)[arr(c.ops).length - 1], k = U.chaveSufixo() + "|" + nOpsDe(c) + "|" + (u ? u.op + ":" + u.id : ""); if (U._cxFora.k === k) return U._cxFora.v;
+      var v = []; try { v = R.analisar({ estado: c.estado, avaliarFam: c.avaliarFam }); } catch (e) { v = []; }
+      U._cxFora = { k: k, v: v }; return v;
+    },
+    _textoFora: function (x) {
+      var s = x.saidas[0], nF = x.furos.length;
+      return s ? "a ponta do tubo de " + (s.porta === "entrada" ? "entrada" : "saída") + " está a " + String(Math.round(s.dist * 1000) / 10).replace(".", ",") + " cm do ponto da caixa" : (nF > 1 ? "os furos do extravasor e da limpeza não estão" : "o furo " + (x.furos[0].porta === "limpeza" ? "da limpeza" : "do extravasor") + " não está") + " onde o tubo chega";   // hid:ok m → cm com 1 casa no texto
+    },
+    religarCaixa: function (id) {
+      var HC = dep("HidCorrigir"), c = U._ctx(); if (!HC || !HC.religarCaixa || !c) return null;
+      if (id == null) { var L = U.caixasFora(c); if (!L.length) { status("Religar a caixa d'água: os tubos já chegam nos pontos da caixa."); return null; } id = L[0].caixa; }
+      var r = HC.religarCaixa({ estado: c.estado, avaliarFam: c.avaliarFam, ops: c.ops }, String(id));
+      if (!r.ok) { U.ultimo = { ok: false, erro: "Religar a caixa d'água: " + (r.motivo || "não deu") }; status(U.ultimo.erro); U._redesenhar(); return r; }
+      var P = U._planoCorrigir(c, r, "Religar a caixa d'água " + id);
+      U._plano = P; U._planoUids = []; U._previa(P.ops); U._cardMostrar(P);
+      status("Prévia: os tubos voltam para os pontos da caixa " + id + ". Enter aplica, Esc cancela; um Ctrl+Z desfaz.");
+      return P;
+    },
     corrigirAmbiente: function (ambId) {
       var HC = dep("HidCorrigir"), c = U._ctx(); if (!HC || !c || ambId == null) return null;
       var r = HC.ambiente({ estado: c.estado, avaliarFam: c.avaliarFam, ops: c.ops }, String(ambId).replace(/^edit:/, ""));
@@ -697,6 +727,8 @@
         aoMudar: function (v) { var o = {}; o[CH] = isFinite(v) && v > 0 ? v : 0; op({ inst: o }, "Caixa " + id + ": cota máxima do fundo " + (o[CH] ? String(o[CH]).replace(".", ",") + " m" : "sem limite") + "."); } });
       ps.push({ id: "hid:cx-pressao", rotulo: "Pressão nos pontos", tipo: "botao", rotuloBotao: U._pressaoAtual ? "Recalcular cores" : "Pressão em cores", fn: function () { U.conferirPressao(id); } });
       if (U._pressaoAtual) ps.push({ id: "hid:cx-pressao-limpar", rotulo: "Cores de pressão", tipo: "botao", rotuloBotao: "Limpar cores", fn: function () { U.mostrarPressao(null); } });
+      var foraP = U.caixasFora(c).filter(function (x) { return x.caixa === id; })[0];
+      if (foraP) ps.unshift({ id: "hid:cx-religar", rotulo: "Tubos fora do ponto", tipo: "botao", rotuloBotao: "Religar (ver a prévia)", title: "Nesta caixa " + U._textoFora(foraP) + ". Os tubos voltam para o ponto; nenhum diâmetro muda.", fn: function () { U.religarCaixa(id); } });
       ps.push({ id: "hid:cx-conectar", rotulo: "Aparelhos soltos", tipo: "botao", rotuloBotao: "Conectar", fn: function () { U.conectarSoltos(); } });
       return ps;
     },
@@ -1466,7 +1498,15 @@
       /* ⚠ O TRAÇADO NÃO TRAVA (22/12/2026, o Rogério: "travar o processo é a pior hipótese; tem que gerar, e se tiver erro, a opção de corrigir"). Substitui a recusa de
          21/12: a falta que o motor não resolveu vai NOMEADA no topo do cartão e nas pendências (com Mostrar no 3D), o plano sai marcado `incompleto` e o resto do projeto
          é entregue. A outra metade da regra continua: nunca aparece como pronto (o cartão diz INCOMPLETO e a tela das pranchas e o memorial seguem listando o erro do cálculo). */
-      if (!inv.ok) inv.falhas.slice().reverse().forEach(function (f) { pendencias.unshift({ chave: f.chave, texto: "A corrigir: " + f.texto, elementos: arr(f.elementos) }); });
+      var doUsuario = {}; avisos.forEach(function (a) { if (a.manual) doUsuario[String(a.manual)] = a; });
+      if (!inv.ok) inv.falhas.slice().reverse().forEach(function (f) {
+        var pf = { chave: f.chave, texto: "A corrigir: " + f.texto, elementos: arr(f.elementos) };
+        /* 26/12/2026: o tubo atravessado foi desenhado pela pessoa → o Corrigir da pendência é o mesmo Substituir do aviso (apagar o dela e retraçar é escolha dela,
+           nunca do automático) e o aviso repetido sai */
+        var avM = f.chave === "inv.choque" ? pf.elementos.map(function (e) { return doUsuario[String(e)]; }).filter(Boolean)[0] : null;
+        if (avM) { pf.acao = avM.acao; pf.texto += ". O tubo " + avM.manual + " foi desenhado à mão e fica como está até você escolher Corrigir (ele sai e o traçado é refeito)"; avisos = avisos.filter(function (a) { return a !== avM; }); }
+        pendencias.unshift(pf);
+      });
       /* ⚠ TAMBÉM É INCOMPLETO (22/12/2026): o esgoto que saiu PARCIAL e a ponta solta. O banheiro do Rogério tinha "ESGOTO NÃO TRAÇADO" e 4 pontas soltas e
          o cartão não dizia INCOMPLETO, porque os invariantes só olham o que foi traçado. */
       var aCorrigir = inv.falhas.length;
@@ -1487,6 +1527,7 @@
       if (/ponta_solta/.test(chave)) return "arraste a ponta selecionada até o tubo ou a boca da peça mais perto, ou apague o tubo se ele sobrou, e trace de novo.";
       if (/ligado\.cota|declividade/.test(chave)) return "ajuste a cota das pontas do tubo selecionado para a água descer até a caixa e trace de novo.";
       if (/ventila/.test(chave)) return "ponha a coluna de ventilação numa parede sem viga, num shaft ou na fachada e trace de novo.";
+      if (/choque/.test(chave)) return "um tubo está dentro do outro no ponto marcado: arraste um deles para o lado (ou para outra altura) e trace de novo.";
       if (/esgoto_divide|esgoto_ciclo/.test(chave)) return "apague o ramal de esgoto que sobra: cada aparelho tem um só caminho até a caixa.";
       return "mova a peça ou o tubo que está no caminho (veja os itens selecionados) e trace de novo.";
     },
@@ -1498,6 +1539,12 @@
       { id: "caixa", nome: "caixa sifonada em outro lugar", par: { moverCaixaSifonada: true } },
       { id: "parede", nome: "subida da água por outra parede", par: { trocarParedeAgua: true } }
     ],
+    /* 26/12/2026: cruzou outro tubo → ANTES das três, a tentativa de DESVIAR dele (os tubos do choque viram volume proibido no roteador do cômodo). Só existe quando
+       há choque: sem ele não há o que desviar e a tentativa seria um plano a mais à toa. */
+    _tentativasDe: function (P0) {
+      var ids = {}; arr(P0 && P0.pendencias).forEach(function (p) { if (p.chave === "inv.choque") arr(p.elementos).forEach(function (e) { ids[String(e)] = 1; }); });
+      ids = Object.keys(ids); return (ids.length ? [{ id: "tubos", nome: "desviar do tubo atravessado", par: { desviarTubos: ids } }] : []).concat(U.TENTATIVAS);
+    },
     _notaPlano: function (P) {
       if (!P || !P.ok) return Infinity;
       return (num0(P.aCorrigir) - num0(P.proibidos)) * 100 + num0(P.proibidos) * 10;   // hid:ok pesos da comparação: o que falta ligar vale mais que o proibido de projetista
@@ -1557,7 +1604,7 @@
       o = U._comRespostas(o);
       var t0 = U._agora(), q0 = U._msPergunta, P0 = U.planejar(o); if (!U._precisaTentar(P0, o)) return U._replano(P0, o, null);
       var melhor = P0, feitas = [], venceu = null, t1 = U._agora(), ms1 = t1 - t0 - (U._msPergunta - q0), corte = { teto: U._tetoTent(ms1), rodadas: [], largadas: [], puladas: [], erros: [] };
-      U.TENTATIVAS.forEach(function (T) {
+      U._tentativasDe(P0).forEach(function (T) {
         if (!U._notaPlano(melhor)) return;
         if (!U._cabe(T, ms1, t1 + corte.teto - U._agora())) { corte.puladas.push(T.nome); return; }
         var P = null; try { P = U.planejar(U._opcoesTentativa(o, T)); corte.rodadas.push(T.nome); } catch (e) { P = null; corte.erros.push(T.nome); }
@@ -1570,16 +1617,16 @@
       var t0 = U._agora(), q0 = U._msPergunta;
       return U.planejarPassos(o, avisa, espera).then(function (P0) {
         if (!U._precisaTentar(P0, o)) return U._replano(P0, o, null);
-        var melhor = P0, feitas = [], venceu = null, k = 0, ms1 = U._agora() - t0 - (U._msPergunta - q0), corte = { teto: U._tetoTent(ms1), rodadas: [], largadas: [], puladas: [], erros: [] }, fim = U._agora() + corte.teto;
+        var LT = U._tentativasDe(P0), melhor = P0, feitas = [], venceu = null, k = 0, ms1 = U._agora() - t0 - (U._msPergunta - q0), corte = { teto: U._tetoTent(ms1), rodadas: [], largadas: [], puladas: [], erros: [] }, fim = U._agora() + corte.teto;
         return (function proxima() {
-          var T = U.TENTATIVAS[k], pronto = !U._notaPlano(melhor);
+          var T = LT[k], pronto = !U._notaPlano(melhor);
           if (!T || pronto) return U._replano(U._fechaTentativas(P0, melhor, feitas, venceu && venceu.nome, pronto ? null : corte), o, venceu);
           if (!U._cabe(T, ms1, fim - U._agora())) { corte.puladas.push(T.nome); k++; return proxima(); }
           k++;
           /* o relógio é olhado a cada passo: a tentativa que passa do teto é largada no meio (plano pela metade não entra na comparação) */
           var largar = null, largou = new Promise(function (ok) { largar = ok; }), pausa = espera || function (fn) { setTimeout(fn, 0); };
           var esperaT = function (fn) { if (U._agora() >= fim) { corte.largadas.push(T.nome); largar(null); return; } pausa(fn); };
-          return Promise.race([largou, U.planejarPassos(U._opcoesTentativa(o, T), function (f, t) { if (typeof avisa === "function") avisa(f, "Corrigindo sozinho, tentativa " + k + " de " + U.TENTATIVAS.length + " (" + T.nome + "): " + t); }, esperaT).then(function (P) { corte.rodadas.push(T.nome); return P; }, function () { corte.erros.push(T.nome); return null; })]).then(function (P) {
+          return Promise.race([largou, U.planejarPassos(U._opcoesTentativa(o, T), function (f, t) { if (typeof avisa === "function") avisa(f, "Corrigindo sozinho, tentativa " + k + " de " + LT.length + " (" + T.nome + "): " + t); }, esperaT).then(function (P) { corte.rodadas.push(T.nome); return P; }, function () { corte.erros.push(T.nome); return null; })]).then(function (P) {
             if (U._mudou(P0, P)) feitas.push(T.nome); if (U._serve(P0, P, melhor)) { melhor = P; venceu = T; }
             return proxima();
           });
@@ -2354,6 +2401,7 @@
       if (idU && UIi && UIi.pontoInterligar && UIi.pontoInterligar(c.estado, c.avaliarFam, idU)) extra.push({ id: "hid-interligar", rotulo: "Interligar a…", fn: function () { UIi.interligarDe(idU); } });
       /* 29/11/2026 (hidro à mão F1): o aparelho com saída de esgoto liga na caixa sifonada / ralo sifonado mais perto do pavimento, pela mesma prévia do Ligar A → B */
       if (idU && UIi && UIi.ligarNaCaixa) { var pAp = UIi.pontoInterligar(c.estado, c.avaliarFam, idU); if (pAp && pAp.tipo === "aparelho" && pAp.sistema === "esgoto") extra.push({ id: "hid-ligar-caixa", rotulo: "Ligar na caixa sifonada", fn: function () { UIi.ligarNaCaixa(idU); } }); }
+      if (cxM && U.caixasFora(c).some(function (x) { return x.caixa === cxM; })) extra.unshift({ id: "hid-religar-caixa", rotulo: "Religar os tubos desta caixa", fn: function () { U.religarCaixa(cxM); } });
       if (cxM) return extra.concat([{ id: "hid-ligar-peca", rotulo: "Ligar esta peça (barrilete)", fn: function () { U.ligarPeca(cxM); } }, { id: "hid-montar-barrilete", rotulo: "Montar barrilete", fn: function () { U.montarBarrilete({ caixa: cxM }); } }]);
       var nAp = 0; try { nAp = U._aparelhosDe(c).length; } catch (eAp) { nAp = 0; }
       if (!nAp) return extra;
@@ -2388,11 +2436,13 @@
     /* o botão grande no topo do painel Instalações (js/hidcalcui.js) */
     htmlTopo: function () {
       var des = false; try { des = U.desatualizado(); } catch (eD) {}
+      var fora = []; try { fora = U.caixasFora(); } catch (eF) { fora = []; }
       return '<div data-hid="kit-tracar-topo" style="margin:8px 0;padding:8px 10px;border:1px solid rgba(56,189,248,.55);border-radius:10px;background:rgba(56,189,248,.08)">' +
         '<b style="font-size:12.5px">Traçar instalações</b>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn" data-hid="kit-tracar-amb" style="flex:1;min-height:34px" title="Traça só o ambiente selecionado (ou o do último aparelho posto)">Deste ambiente</button>' +
         '<button class="btn primary" data-hid="kit-tracar-proj" style="flex:1;min-height:34px;font-weight:600" title="Atalho TA — traça todos os aparelhos de uma vez">Do projeto todo</button></div>' +
         (des ? '<p data-hid="kit-desatualizado" style="font-size:11.5px;margin:6px 0 0;color:#d97706">Traçado desatualizado — o modelo mudou depois do traçado. <button class="btn sm" data-hid="kit-tracar-proj">Traçar de novo</button></p>' : '') +
+        fora.slice(0, 3).map(function (x) { return '<p data-hid="kit-caixa-fora" style="font-size:11.5px;margin:6px 0 0;color:#d97706">Caixa d\'água ' + esc(x.caixa) + ": " + esc(U._textoFora(x)) + '. <button class="btn sm" data-hid="kit-cx-religar" data-id="' + esc(x.caixa) + '" title="Mostra a prévia antes; nenhum diâmetro muda; um Ctrl+Z desfaz">Religar os tubos</button></p>'; }).join("") +   // hid:ok até 3 caixas na faixa do painel
         '<p class="muted" style="font-size:11.5px;margin:6px 0 0">Posicione primeiro os aparelhos e os pontos-chave do esgoto (caixa sifonada, ralo, caixa de inspeção, de gordura, tubo de queda): o que já está no modelo é o destino fixo. O traçado só roda quando você clica aqui; você vê a prévia antes; Tab alterna a opção; um Ctrl+Z desfaz.</p></div>';
     },
 
@@ -2462,6 +2512,7 @@
       if (a === "kit-tracar") { U.tracarAuto({ comBarra: true }); return true; }
       if (a === "kit-tracar-proj") { U.tracarProjeto({ comBarra: true }); return true; }
       if (a === "kit-tracar-amb") { U.tracarAmbiente({ comBarra: true }); return true; }
+      if (a === "kit-cx-religar") { U.religarCaixa(el && el.getAttribute ? el.getAttribute("data-id") : null); return true; }
       if (a === "kit-ligar") { U.ligarAgora(null); return true; }
       if (a === "kit-gerar") { U.gerarKits(); return true; }
       if (a === "kit-auto") { U.alternar(!!(el && el.checked)); return true; }

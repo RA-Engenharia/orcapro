@@ -21,6 +21,7 @@
  *  I4 declividade: todo trecho horizontal de esgoto tem inclinação definida e ≥ a mínima do DN (BimInst.abaixoDaMinima);
  *  I5 água fria com caixa d'água no modelo: todo ponto de água fria dos aparelhos do escopo tem tubo e está ligado, pelo
  *     grafo, à saída de uma caixa d'água (nenhum trecho solto entre a caixa e o ponto).
+ *  I7 (26/12/2026) tubo nenhum do traçado ATRAVESSA outro tubo do modelo (js/hidconflito.js entreTubos): o choque que sobrou vai nomeado, com o lugar.
  * Nenhum número de norma aqui: a declividade vem do BimInst (a regra do modelador, NBR 8160).
  * ===================================================================== */
 (function (global) {
@@ -29,6 +30,9 @@
   function arr(a) { return Array.isArray(a) ? a : []; }
   var UM_PAVIMENTO = 2;   // hid:ok m: aparelhos a menos de 2 m de altura entre si = o mesmo pavimento (geometria, não norma)
   var RE_RES = /^hid-caixa-dagua|reservatorio/;
+  /* o que fica na laje junto da caixa d'água e não faz dali um pavimento (26/12/2026: a base de apoio da caixa sobre a laje com platibanda contava como aparelho no "2º pavimento";
+     a casa térrea deixava de ser térrea e o Traçar parava de pôr o ventilador primário DN 100) */
+  var RE_EQUIP = /^hid-(base-caixa|torneira-boia|cisterna|bomba|motobomba|pressurizador|central-agua|boiler|aquecedor|registro|valvula|sn-|tela-ponta)/;
 
   function famDe(estado, id) { return arr(estado && estado.familias).filter(function (f) { return String(f.id) === String(id); })[0] || null; }
   function ehBacia(f) { return !!f && /bacia/.test(String(f.famId)); }
@@ -128,8 +132,16 @@
       else if (!trechos.some(function (t) { return t.sistema === "ventilacao" && +t.dn >= dn100 && ligadoAoEsgoto(est, t); }))
         falha("inv.ventilador_primario", "edificação com bacia sem ventilador primário DN " + dn100 + " ligado ao coletor ou ao tubo de queda (NBR 8160 4.3.11)" + (trechos.some(function (t) { return t.sistema === "ventilacao" && +t.dn >= dn100; }) ? " — há ventilação DN " + dn100 + ", mas solta do esgoto" : ""), bacias.map(function (f) { return f.id; }));
     }
+    /* I7 — nenhum tubo do traçado atravessa outro. ⚠ O exemplo completo saiu com o barrilete DN 50 dentro do ladrão DN 75 da área técnica e um tubo dentro da
+       ventilação, e nada acusava antes do auditor: o critério de projetista só dizia "tubos colados, 0 cm". */
+    var HCf = dep("HidConflito", "./hidconflito.js"), CH = null; try { CH = HCf && HCf.entreTubos ? HCf.entreTubos(est, { novos: novos, avaliarFam: aval, rede: Rd }) : null; } catch (eCh) { CH = null; }
+    if (!CH) falha("inv.choque_sem_conferencia", "não consegui conferir se algum tubo do traçado atravessa outro (HidConflito não carregou): confira no 3D", []);
+    else CH.forEach(function (c) { falha("inv.choque", descTubo(c.a) + " atravessa " + descTubo(c.b) + " em (" + f2(c.x) + "; " + f2(c.y) + "; " + f2(c.z) + ") m: não achei passagem livre ali (faltam " + f2(-c.folga * 100) + " cm)", [c.a.id, c.b.id]); });   // hid:ok m → cm no texto
     return { ok: !falhas.length, falhas: falhas };
   }
+  function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }   // hid:ok formatação
+  var NOME_SIS = { esgoto: "esgoto", agua_fria: "água fria", agua_quente: "água quente", ventilacao: "ventilação", pluvial: "pluvial", gas: "gás", dreno: "dreno" };
+  function descTubo(t) { return "o tubo " + t.id + " (" + (NOME_SIS[t.sistema] || String(t.sistema || "").replace(/_/g, " ")) + " DN " + t.dn + ")"; }
 
   /* o trecho de ventilação está LIGADO ao esgoto? uma ponta dele no fim de um trecho de esgoto (o topo do tubo de queda) ou no interior de um
      esgoto (o tê da tomada no subcoletor). Distância de ponto a segmento em 3D, tolerância do modelador */
@@ -153,7 +165,7 @@
     var pd = Math.max.apply(null, [0].concat(ws.map(function (c) { return +c.altura; })));
     var bs = ws.filter(function (c) { return +c.altura >= pd / 2; }).map(function (c) { return +c.cy - +c.altura / 2; }).sort(function (a, b) { return a - b; });   // hid:ok meio pé-direito / meia altura
     var niv = []; bs.forEach(function (y) { if (!niv.length || y - niv[niv.length - 1] >= UM_PAVIMENTO) niv.push(y); });
-    var aps = arr(est && est.familias).filter(function (f) { return /^hid-/.test(String(f.famId)) && !RE_RES.test(String(f.famId)); }).map(function (f) { return +f.y || 0; });
+    var aps = arr(est && est.familias).filter(function (f) { return /^hid-/.test(String(f.famId)) && !RE_RES.test(String(f.famId)) && !RE_EQUIP.test(String(f.famId)); }).map(function (f) { return +f.y || 0; });
     return niv.filter(function (y, i) { return i === 0 || aps.some(function (ya) { return ya >= y - UM_PAVIMENTO / 2 && ya < y + UM_PAVIMENTO; }); });   // hid:ok meio pavimento abaixo (piso rebaixado)
   }
   /* quem PROPÕE o TVP de fora (js/hidkitui.js): edificação TÉRREA (um pavimento só de paredes) com bacia do escopo no piso dela. ⚠ revisão

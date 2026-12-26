@@ -233,8 +233,52 @@
     return opcoes;
   }
   /* o Ligar A → B: SEGUIR O TUBO (quando se aplica) é a 1ª opção; as rotas do traçado vêm depois (Tab) */
+  /* RALO DE SAÍDA LATERAL (26/12/2026, hid-ralo tipos "-lateral"): o bocal é horizontal, então o tubo tem de SAIR NA DIREÇÃO DELE antes de qualquer descida — sem este toco a rota começava
+     descendo na ponta do bocal, como se a saída fosse pelo fundo. O toco é o mesmo da peça caixa/ralo (15 cm na declividade mínima); destino atrás da saída → duas curvas de 45°
+     para o lado dele (nunca joelho de 90° na planta), como na peça. → { ops:[trechos], fim:{x,y,z} } ou null (não é ralo de saída lateral) */
+  function tocoLateral(estado, avaliarFam, famInst, B, prefixo) {
+    var f = arr(estado && estado.familias).filter(function (x) { return String(x.id) === String(famInst); })[0];
+    if (!f || f.famId !== "hid-ralo" || typeof avaliarFam !== "function") return null;
+    var av = null; try { av = avaliarFam(f.famId, f.tipoId, f.inst || {}); } catch (e) { av = null; }
+    if (!av || !av.valores || !av.valores.Saida_lateral) return null;
+    var I = BI(), c = arr(I.conectoresDoEstado(estado, avaliarFam)).filter(function (k) { return String(k.famInst) === String(famInst) && k.sistema === "esgoto"; })[0];
+    if (!c) return null;
+    var rot = num(f.rotY, 0), dx = Math.cos(rot), dz = -Math.sin(rot), dn = num(c.dn, 40) || 40, iS = num(I.inclinacaoMinima ? I.inclinacaoMinima("esgoto", dn) : null, 2) / 100;   // hid:ok DN de reserva (a declividade vem da norma)
+    var Lt = 0.15, q0 = { x: r4(c.x), y: r4(c.y), z: r4(c.z) }, q1 = { x: r4(q0.x + dx * Lt), y: r4(q0.y - iS * Lt), z: r4(q0.z + dz * Lt) };   // hid:ok 15 cm de toco reto: a bolsa + a folga até a 1ª conexão (o mesmo da peça)
+    function T(n, p1, p2) { return { op: "trecho", id: prefixo + "toco" + n, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: p1, p2: p2 }; }
+    var ops = [T("", q0, q1)], fim = q1;
+    if (B && (num(B.x, 0) - q1.x) * dx + (num(B.z, 0) - q1.z) * dz < 0) {
+      var px = -dz, pz = dx; if ((B.x - q1.x) * px + (B.z - q1.z) * pz < 0) { px = -px; pz = -pz; }
+      var L = 0.15, ux = (dx + px) * Math.SQRT1_2, uz = (dz + pz) * Math.SQRT1_2;   // hid:ok 15 cm cada perna (bolsa + folga), como na peça
+      var qd = { x: r4(q1.x + ux * L), y: r4(q1.y - iS * L), z: r4(q1.z + uz * L) }, q2 = { x: r4(qd.x + px * L), y: r4(qd.y - iS * L), z: r4(qd.z + pz * L) };
+      ops.push(T("2", q1, qd), T("3", qd, q2)); fim = q2;
+    }
+    return { ops: ops, fim: fim, dn: dn };
+  }
+  /* o "Ligar A → B" saindo de um ralo de saída lateral: a rota começa na ponta do toco (um tubo, não a louça) e o toco vai à frente das ops de cada opção */
+  function ligarLateral(estado, avaliarFam, A, B, opts) {
+    if (!A || A.tipo !== "conector" || A.famInst == null || !B || (A.sistema && A.sistema !== "esgoto")) return null;
+    var pre = PREFIXO + (opts.seq || (++SEQ) + "-"), tk = tocoLateral(estado, avaliarFam, A.famInst, B, pre);
+    if (!tk) return null;
+    var obs = null; try { obs = HR().obstaculosDoBim(estado, avaliarFam); } catch (eO) { obs = null; }
+    for (var i = 0; i < tk.ops.length; i++) {
+      var bx = bate45(estado, obs, tk.ops[i].p1, tk.ops[i].p2, tk.dn, null, opts);
+      if (bx) return { ok: false, erro: "a saída lateral do ralo " + txt(A.famInst) + " " + bx + " — gire o ralo para o lado da ligação", opcoes: [] };
+    }
+    var o2 = {}; Object.keys(opts).forEach(function (k) { o2[k] = opts[k]; }); o2._quedaMin = 0.006;   // hid:ok 6 mm: a ponta do toco já é tubo (o mesmo da saída da peça)
+    var r = ligarRota(estado, avaliarFam, { tipo: "ponta", x: tk.fim.x, y: tk.fim.y, z: tk.fim.z, sistema: "esgoto", dn: tk.dn, famInst: A.famInst }, B, o2);
+    if (r && r.ok) r.opcoes = arr(r.opcoes).map(function (o) {
+      var c = {}; Object.keys(o).forEach(function (k) { c[k] = o[k]; });
+      c.ops = unirColineares(JSON.parse(JSON.stringify(tk.ops)).concat(o.ops), arr(estado && estado.instalacoes && estado.instalacoes.trechos));
+      var m = metragem(estado, c.ops); c.comprimento = m.comprimento; c.comprimentoProlongamento = m.prolongamento; c.comprimentoVentilacao = m.ventilacao;
+      return c;
+    });
+    return r;
+  }
   function ligar(estado, avaliarFam, A, B, opts) {
     opts = opts || {};
+    var lat = ligarLateral(estado, avaliarFam, A, B, opts);
+    if (lat) { if (lat.ok) medirOpcoes(estado, lat.opcoes); return lat; }
     var sg = null; try { sg = opts.semSeguir ? null : seguirTubo(estado, avaliarFam, A, B, opts); } catch (eS) { sg = null; }
     var r = ligarRota(estado, avaliarFam, A, B, opts);
     if (!sg || !sg.opcao) { if (sg && sg.motivo && r && !r.ok) r.erro = r.erro + " (seguindo o tubo: " + sg.motivo + ")"; if (r && r.ok) medirOpcoes(estado, r.opcoes); return r; }
@@ -399,7 +443,7 @@
     /* ⚠ 6 mm, não 1 mm (26/11/2026): com 1 mm a "descida" do toco até o ramal saía com 0,9 mm, o modelador recusa tubo de até 5 mm e a estratégia
        inteira caía — caixa sifonada → tubo de queda nunca ligava ("o modelador recusou lg-piso-es-4"). Com 6 mm ela existe e o arremate abaixo (vt)
        a tira: a caixa desce com o prolongador ou o toco inclina e funde no 1º horizontal (um tubo só, nenhuma luva). */
-    if (tocoA) par.quedaMin = 0.006;   /* a ponta do toco da caixa já está na cota da rota: sem a descida mínima do ponto de APARELHO (é tubo, não louça) */   // hid:ok 6 mm: acima do menor tubo que o modelador aceita (5 mm)
+    if (tocoA || opts._quedaMin) par.quedaMin = 0.006;   /* a ponta do toco da caixa já está na cota da rota: sem a descida mínima do ponto de APARELHO (é tubo, não louça) */   // hid:ok 6 mm: acima do menor tubo que o modelador aceita (5 mm)
     /* o id do "aparelho" é o da FAMÍLIA do ponto: a conferência tubo × louça sabe que o toco que chega nele é dela */
     var apId = A.famInst != null ? String(A.famInst) : "A";
     if (dnA > 0) par.dn[apId + ":c"] = dnA;
@@ -801,7 +845,7 @@
     out.sort(function (a, b) { return (temAmb ? (b.mesmoAmbiente ? 1 : 0) - (a.mesmoAmbiente ? 1 : 0) : 0) || (b.livre ? 1 : 0) - (a.livre ? 1 : 0) || a.dist - b.dist; });
     var m = out[0]; return { pk: m.pk, dist: r4(m.dist), mesmoAmbiente: m.mesmoAmbiente, livre: m.livre, candidatas: out.length };
   }
-  var HidLigar = { VERSAO: 1, caixaMaisPerto: caixaMaisPerto, bate45: bate45, unirColineares: unirColineares, ligar: ligar, seguirTubo: seguirTubo, metragem: metragem, medirOpcoes: medirOpcoes, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo, _quedaToco: quedaToco };   /* opsRebaixo: o traço à mão (js/biminstui.js) rebaixa a caixa como aqui */
+  var HidLigar = { VERSAO: 1, caixaMaisPerto: caixaMaisPerto, tocoLateral: tocoLateral, bate45: bate45, unirColineares: unirColineares, ligar: ligar, seguirTubo: seguirTubo, metragem: metragem, medirOpcoes: medirOpcoes, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo, _quedaToco: quedaToco };   /* opsRebaixo: o traço à mão (js/biminstui.js) rebaixa a caixa como aqui */
   global.HidLigar = HidLigar;
   if (typeof module !== "undefined" && module.exports) module.exports = HidLigar;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1332,6 +1332,14 @@
     var np = naoPiora(ctx, ops, "tomada", null); if (!np.ok) return { ok: false, motivo: "afastar o tê: " + np.motivo };
     return { ok: true, ops: ops, texto: "o tê da ventilação anda " + Math.round(feitos[0].de * 1000) + " → " + Math.round(feitos[0].para * 1000) + " mm da junção (a ventilação inteira junto)", mudados: ops.map(function (o) { return String(o.id); }), apagados: [] };
   }
+  /* a caixa d'água do projeto antigo: a proposta do HidCaixaReligar com a mesma recusa das outras correções (não pode piorar o modelo) */
+  function religarCaixa(ctx, caixa) {
+    var HRl = dep("HidCaixaReligar", "./hidcaixareligar.js"); if (!HRl) return { ok: false, motivo: "o motor de religar a caixa não está carregado" };
+    var r = HRl.propor(ctx, caixa); if (!r.ok) return r;
+    var np = naoPiora(ctx, r.ops, "ponta", null); if (!np.ok) return { ok: false, motivo: "religar a caixa " + caixa + ": " + np.motivo + ". Use Montar barrilete para refazer as ligações desta caixa (mostra a prévia antes)." };
+    r.restam = arr(r.restam).map(function (q) { return { titulo: HRl.PORTAS[q.porta].nome + " da caixa " + caixa, texto: q.motivo, ids: [String(caixa)] }; });
+    return r;
+  }
   function correcaoDe(a) {
     if (a.origem === "verificar") {
       if (a.tipo === "inclinacao") return { tipo: "inclinacao", texto: /SOBE/.test(a.texto) ? "Corrigir o sentido/a inclinação do trecho (os pontos ficam)" : "Dar a inclinação mínima (a jusante desce, os pontos em planta ficam)" };
@@ -1358,6 +1366,13 @@
       var a = { chave: "v" + k + ":" + i.tipo + ":" + arr(i.ids).join(","), origem: "verificar", tipo: i.tipo, gravidade: i.gravidade, titulo: i.rotuloTipo, texto: i.texto, ids: arr(i.ids).map(String), ponto: i.x == null ? null : { x: i.x, y: i.y, z: i.z } };
       a.correcao = correcaoDe(a); out.push(a);
     });
+    /* CAIXA D'ÁGUA DO PROJETO ANTIGO (26/12/2026, js/hidcaixareligar.js): a ponta que parou no lugar antigo da saída e o ponto da caixa sem tubo se consertam juntos.
+       "Levar a ponta até o ponto mais perto" (10 cm) não alcança os 16 cm e, se alcançasse, deixaria o registro e o barrilete para trás. */
+    var HRl = dep("HidCaixaReligar", "./hidcaixareligar.js"), foraCx = []; try { foraCx = HRl ? HRl.analisar(ctx) : []; } catch (eRl) { foraCx = []; }
+    foraCx.forEach(function (x) {
+      var trs = x.saidas.concat(x.furos).map(function (s) { return s.trecho; });
+      out.forEach(function (a) { if ((a.tipo === "ponta" && trs.indexOf(a.ids[0]) >= 0) || (a.tipo === "conector" && (a.ids[0] === x.caixa || (x.saidas.length && String(a.ids[0]).indexOf("bar-" + x.caixa + "-") === 0)))) a.correcao = { tipo: "caixaReligar", caixa: x.caixa, texto: "Religar os tubos da caixa d'água no ponto certo (com a prévia; nenhum DN muda)" }; });
+    });
     var Q = null; try { Q = auditar(doEstado(ctx.estado, ctx.avaliarFam)); } catch (e2) { Q = null; }
     arr(Q && Q.apontamentos).forEach(function (q, k) {
       var a = { chave: "c" + k + ":" + q.regra + ":" + arr(q.ids).join(","), origem: "criterio", tipo: q.regra, regra: q.regra, gravidade: q.gravidade === "dura" ? "erro" : "aviso", titulo: q.titulo, texto: q.texto, porque: q.porque, fonte: q.fonte, ids: arr(q.ids).map(String), ponto: q.ponto || null, corrigir: q.corrigir || null, obstaculo: q.obstaculo || null };
@@ -1383,6 +1398,7 @@
       else if (c.tipo === "transposicao") r = corrigirTransposicao(ctx, a);
       else if (c.tipo === "embutir") r = corrigirEmbutir(ctx, a);
       else if (c.tipo === "tomada") r = corrigirTomada(ctx, a);
+      else if (c.tipo === "caixaReligar") r = religarCaixa(ctx, c.caixa);
       else if (c.tipo === "ops") r = { ok: true, ops: JSON.parse(JSON.stringify(c.ops)), texto: c.texto, mudados: c.ops.map(function (o) { return String(o.id); }), apagados: c.ops.filter(function (o) { return o.op === "apagar"; }).map(function (o) { return String(o.id); }) };
       else return { ok: false, tela: c.tipo, motivo: c.texto, famInst: c.famInst || null, aparelhos: c.aparelhos || null };   /* ligarPeca / tracar / rt: a tela faz (prévia do Traçar) */
     } catch (e) { r = { ok: false, motivo: "a correção falhou: " + (e && e.message ? e.message : e) }; }
@@ -1412,7 +1428,7 @@
     var restam = achadosCorr(c2).filter(function (a) { return noAmbiente(c2, a, amb); });
     return { ok: feitos > 0, ops: ops, textos: textos, corrigidos: feitos, restam: restam, recusados: recusados, motivo: feitos ? "" : "nada neste ambiente se corrige sozinho" + (Object.keys(recusados).length ? " (" + Object.keys(recusados).map(function (k2) { return recusados[k2]; }).join("; ") + ")" : "") };
   }
-  var HidCorrigir = { CORR: CORR, achados: achadosCorr, propor: proporCorr, ambiente: ambienteCorr, _int: { naoPiora: naoPiora, placar: placar, noAmbiente: noAmbiente, opTrecho: opTrecho, comOriginal: comOriginal } };
+  var HidCorrigir = { CORR: CORR, achados: achadosCorr, propor: proporCorr, ambiente: ambienteCorr, religarCaixa: religarCaixa, _int: { naoPiora: naoPiora, placar: placar, noAmbiente: noAmbiente, opTrecho: opTrecho, comOriginal: comOriginal } };
   global.HidCorrigir = HidCorrigir;
 
   var HidCriterios = {

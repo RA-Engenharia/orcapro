@@ -92,7 +92,9 @@
     var volsCx = volsFam.filter(function (v) { return /caixa-dagua|reservatorio/.test(String(v.famId)); });
     var pecas = arr(est.instalacoes && est.instalacoes.pecas).filter(function (p) { return !velhos.some(function (t) { return String(p.id) === String(t.id) + "-terminal"; }); });
     var es = Tsem.filter(function (t) { return t.sistema === "esgoto" && !t.vertical && num(t.dn, 0) >= dn100 && t.p1 && t.p2; });
-    var AF = Tsem.filter(function (t) { return t.sistema === "agua_fria" || t.sistema === "agua_quente"; });
+    /* ⚠ 26/12/2026: só a ÁGUA contava — a vertical DN 100 subia por dentro da descida pluvial e do gás da fachada. Agora todo tubo que não é esgoto nem ventilação
+       (o esgoto é o subcoletor em que ele nasce; a outra ventilação é conferida em teCabe) */
+    var AF = Tsem.filter(function (t) { return t.p1 && t.p2 && t.sistema !== "esgoto" && t.sistema !== "ventilacao"; });
     var hSaida = num(e.parametros && e.parametros.alturaSaidaVentilacao, GEO.alturaSaida);
     var topoTerm = Math.max.apply(null, [hSaida].concat(pecas.filter(function (p) { return p.peca === "terminal_ventilacao"; }).map(function (p) { return num(p.y, 0); })));
     /* ⚠ o terminal ACIMA DA COBERTURA pela mesma regra do ventilador do TQ (js/hidambiente.js topoVentilacao: cobertura/telhado do modelo
@@ -118,7 +120,7 @@
       var bateF = volsFam.filter(function (v) { return BI.cortaVolume(v, base, topo, -(raio100 + GEO.afastamentoAgua)); })[0];
       if (bateF) return { motivo: "a vertical passa a menos de " + f2(GEO.afastamentoAgua * 100) + " cm da família " + bateF.id };
       var fAF = Math.min.apply(null, [Infinity].concat(AF.map(function (a) { return distSegSeg(P, topo, a.p1, a.p2) - raio100 - num(a.dn, 20) / 2000; })));   // hid:ok DN mm → raio m
-      if (fAF < GEO.afastamentoAgua) return { motivo: "a " + f2(fAF * 100) + " cm da água" };
+      if (fAF < GEO.afastamentoAgua) return { motivo: "a " + f2(fAF * 100) + " cm de outro tubo (água, pluvial ou gás)" };
       var fPc = Math.min.apply(null, [Infinity].concat(pecas.map(function (pc) {
         var D = BI.PECAS && BI.PECAS[pc.peca], rp = D && isFinite(+D.r) ? +D.r : num(pc.dn, 0) / 2000, q = { x: num(pc.x, 0), y: num(pc.y, 0), z: num(pc.z, 0) };   // hid:ok DN mm → raio m
         if (q.y > topo.y + GEO.afastamentoAgua || q.y < P.y - GEO.afastamentoAgua - rp) return Infinity;

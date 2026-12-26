@@ -416,6 +416,8 @@
   /* CORRIGIR uma peça solta: o Corrigir automático do HidCorrigir ("levar a ponta até o ponto/tubo mais perto"), com a mesma recusa de correção que piora o modelo */
   function corrigirSolta(trecho) {
     var HC = global.HidCorrigir, m = modelo(), b = B(), ach = E.vivoPontas[String(trecho)];
+    /* a caixa d'água do projeto antigo leva o barrilete junto: sempre com a prévia (js/hidkitui.js religarCaixa) */
+    if (ach && ach.correcao && ach.correcao.tipo === "caixaReligar" && dep("HidKitUI") && dep("HidKitUI").religarCaixa) { dep("HidKitUI").religarCaixa(ach.correcao.caixa); return true; }
     if (!HC || !m || !b || !b.editarLote || !ach) { E.msg = { k: "aviso", t: "Esta ponta não tem correção automática: ligue-a no 3D." }; redesenhar(); return false; }
     var r = HC.propor({ estado: m.estado, avaliarFam: m.avaliarFam, ops: m.ops }, ach);
     if (!r || !r.ok || !arr(r.ops).length) { E.msg = { k: "aviso", t: "Ponta do trecho " + trecho + ": " + (r && r.motivo ? r.motivo : "sem correção automática") + "." }; redesenhar(); return false; }

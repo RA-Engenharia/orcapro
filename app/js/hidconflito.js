@@ -14,6 +14,8 @@
  *   trecho(ctx, t)                    [{ tipo: "pilar"|"viga"|"louca", obstaculo, texto }] do trecho t = { sistema, dn, material, p1, p2 }
  *   sentido(t, o)                     [{ tipo: "sobe"|"declividade", texto }] — só sistema de gravidade; o.sobe = o traço vai de jusante para montante
  *   avaliar(ctx, t, o)                { conflitos, texto, tipos } — os dois juntos
+ *   entreTubos(estado, o)             (26/12/2026) os pares de tubos NÃO LIGADOS que se atravessam no modelo: [{ a, b, folga, x, y, z }] — o.novos = só os
+ *                                     pares com tubo do lote novo. É a conferência do fim do traçado automático (js/hidtracoinv.js, I7)
  *
  * Nenhum valor de norma aqui: a folga, a zona de furo e a declividade mínima vêm do HidCriterios e do biminst/HidNormas.
  * ===================================================================== */
@@ -112,7 +114,48 @@
     return { conflitos: conflitos, tipos: Object.keys(tipos), texto: conflitos.length ? "⚠ " + conflitos.map(function (c) { return c.texto; }).join("; ") : "" };
   }
 
-  var HidConflito = { VERSAO: 2, contexto: contexto, contextoGuardado: contextoGuardado, esquecerContexto: esquecerContexto, stats: stats, trecho: trecho, sentido: sentido, avaliar: avaliar, REGRAS: REGRAS };
+  /* TUBO QUE ATRAVESSA TUBO (26/12/2026). POR QUE: cada etapa do Traçar desvia do que existe quando ELA roda; o que vem depois (DN aumentado pelo cálculo, ajuste de
+     encaixe, ventilador primário, rede externa) podia terminar em cima de um tubo já posto e o cartão dizia "Pronto". Aqui o resultado inteiro é medido: a
+     distância entre os eixos menos os dois raios < 0 = um tubo dentro do outro. ⚠ Tubos LIGADOS não contam: pela ponta, pela ponta no meio do outro (tê) ou
+     por um toco dentro do corpo da mesma conexão (até 2 × a soma dos raios — a régua do auditor do projeto, tools/hid-auditar-projeto.js zonaConexao). */
+  var ZONA_CONEXAO = 2, ENCOSTO = 0.001, CORPO_PECA = 0.45;   // hid:ok geometria: o corpo da conexão em soma de raios; 1 mm de arredondamento; 45 cm = dentro da caixa de 0,60 m em que os dois chegam
+  function seg3(p1, q1, p2, q2) { var H = dep("HidCriterios", "./hidcriterios.js"); return H._int.segSeg3(p1, q1, p2, q2); }
+  function d3(a, b) { var x = a.x - b.x, y = a.y - b.y, z = a.z - b.z; return Math.sqrt(x * x + y * y + z * z); }
+  function ligaveis(a, b) { return a.sistema === b.sistema || (/^(esgoto|ventilacao)$/.test(a.sistema) && /^(esgoto|ventilacao)$/.test(b.sistema)); }
+  function entreTubos(estado, o) {
+    o = o || {}; var B = BI(), H = HC(), out = []; if (!B || !H || !H._int || !H._int.segSeg3) return null;
+    var TOL = num(B.TOL, 0.02), T = arr(estado && estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t && t.p1 && t.p2 && num(t.dn, 0) > 0 && !/^ele/.test(String(t.sistema)); });   // hid:ok tolerância de nó de reserva
+    var S = T.map(function (t) { var r = num(t.dn, 0) / 2000; return { t: t, r: r, x0: Math.min(t.p1.x, t.p2.x) - r, x1: Math.max(t.p1.x, t.p2.x) + r, y0: Math.min(t.p1.y, t.p2.y) - r, y1: Math.max(t.p1.y, t.p2.y) + r, z0: Math.min(t.p1.z, t.p2.z) - r, z1: Math.max(t.p1.z, t.p2.z) + r, viz: null }; });   // hid:ok DN mm → raio m
+    function ehNovo(id) { id = String(id); return !o.novos || !!o.novos[id] || !!o.novos[id.replace(/(#\d+|b)$/, "")]; }
+    S.sort(function (a, b) { return a.x0 - b.x0; });
+    /* os dois tubos que chegam na MESMA caixa (inspeção, sifonada, areia, ralo) se encontram dentro dela: não é choque. Sem avaliarFam, só as peças do modelo */
+    var naPeca = {}, R = null; try { R = o.rede || (B.rede ? B.rede(estado, o.avaliarFam) : null); } catch (eR) { R = null; }
+    arr(R && R.ligacoes).forEach(function (l) { if (l && l.trecho != null && (l.tipo === "peca" || l.famInst != null)) (naPeca[String(l.trecho)] = naPeca[String(l.trecho)] || []).push({ k: String(l.famInst != null ? l.famInst : l.alvo), x: l.x, y: l.y, z: l.z }); });
+    function mesmaPeca(a, b, q) { return arr(naPeca[String(a.t.id)]).some(function (u) { return arr(naPeca[String(b.t.id)]).some(function (v) { return u.k === v.k && d3(u, q) <= CORPO_PECA && d3(v, q) <= CORPO_PECA; }); }); }
+    function ponto(a, b) { var m = null, md = Infinity; [a.p1, a.p2].forEach(function (p) { var d = seg3(p, p, b.p1, b.p2); if (d < md) { md = d; m = p; } }); [b.p1, b.p2].forEach(function (p) { var d = seg3(p, p, a.p1, a.p2); if (d < md) { md = d; m = p; } }); return md <= TOL ? m : null; }
+    function perto(s) { return S.filter(function (q) { return q !== s && q.x0 <= s.x1 + TOL && q.x1 >= s.x0 - TOL && q.y0 <= s.y1 + TOL && q.y1 >= s.y0 - TOL && q.z0 <= s.z1 + TOL && q.z1 >= s.z0 - TOL; }); }
+    function vizinhos(s) { if (!s.viz) { s.viz = []; perto(s).forEach(function (q) { if (!ligaveis(s.t, q.t)) return; var p = ponto(s.t, q.t); if (p) s.viz.push({ s: q, p: p }); }); } return s.viz; }
+    function ligados(a, b) {   /* caminho de a até b passando só por toco dentro do corpo da conexão */
+      var vis = [a], fila = vizinhos(a).map(function (e) { return { s: e.s, p: e.p, d: 0 }; }), lim = ZONA_CONEXAO * (a.r + b.r) + ENCOSTO;
+      while (fila.length) { var q = fila.shift(); if (q.s === b) return true; if (vis.indexOf(q.s) >= 0) continue; vis.push(q.s); vizinhos(q.s).forEach(function (e) { var d = q.d + d3(q.p, e.p); if (d <= lim) fila.push({ s: e.s, p: e.p, d: d }); }); }
+      return false;
+    }
+    S.forEach(function (a, i) {
+      for (var j = i + 1; j < S.length && S[j].x0 <= a.x1; j++) {
+        var b = S[j]; if (b.y0 > a.y1 || b.y1 < a.y0 || b.z0 > a.z1 || b.z1 < a.z0) continue;
+        if (!ehNovo(a.t.id) && !ehNovo(b.t.id)) continue;
+        var f = seg3(a.t.p1, a.t.p2, b.t.p1, b.t.p2) - a.r - b.r; if (f >= -ENCOSTO || ligados(a, b)) continue;
+        /* o ponto do choque: o do tubo novo mais perto do outro (passo de 1/40 do trecho: é para mostrar no 3D, não para calcular) */
+        var nv = ehNovo(a.t.id) ? a : b, ou = nv === a ? b : a, best = null, bd = Infinity;
+        for (var k = 0; k <= 40; k++) { var s = k / 40, p = { x: nv.t.p1.x + (nv.t.p2.x - nv.t.p1.x) * s, y: nv.t.p1.y + (nv.t.p2.y - nv.t.p1.y) * s, z: nv.t.p1.z + (nv.t.p2.z - nv.t.p1.z) * s }, d = seg3(p, p, ou.t.p1, ou.t.p2); if (d < bd) { bd = d; best = p; } }   // hid:ok amostras do trecho
+        if (mesmaPeca(a, b, best)) continue;
+        out.push({ a: nv.t, b: ou.t, folga: f, x: best.x, y: best.y, z: best.z });
+      }
+    });
+    return out;
+  }
+
+  var HidConflito = { VERSAO: 3, entreTubos: entreTubos, contexto: contexto, contextoGuardado: contextoGuardado, esquecerContexto: esquecerContexto, stats: stats, trecho: trecho, sentido: sentido, avaliar: avaliar, REGRAS: REGRAS };   // hid:ok número da versão do módulo
   global.HidConflito = HidConflito;
   if (typeof module !== "undefined" && module.exports) module.exports = HidConflito;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

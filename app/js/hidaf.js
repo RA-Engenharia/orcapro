@@ -108,7 +108,14 @@
     if (HB && HB.ehEscritorio(famId)) return HB.aparelho(famId);
     var f = familiaHid(famId);
     if (f && f.aparelhoPrograma) return NORMA_DA_FAMILIA[famId] || NORMA_DO_PROGRAMA[f.aparelhoPrograma] || null;
-    return aparelhoDoKit(famId);
+    return aparelhoDoKit(famId) || pelaBase(famId, tipoId, uso);
+  }
+  /* 26/12/2026 (casa de referência): a peça da biblioteca COPIADA para dentro do projeto (família com id próprio e fam.mob = o id-base: bancada do banho, ilha, banheira) é o mesmo aparelho.
+     O Traçar já a reconhecia pela base (js/hidkit.js tipoDaFamilia) e declarava o aparelho; no traçado à mão ela ficava sem vazão nem peso (pressão pendente rio acima) e a folha escrevia o id interno. */
+  function pelaBase(famId, tipoId, uso) {
+    var V = global.BIM, f = familiaHid(famId), b = (f && f.mob) || null;
+    if (!b && V && V.familiaBase) { try { b = V.familiaBase(famId) || null; } catch (e) { b = null; } }   /* a família do ARQUIVO só o visor conhece */
+    return b && b !== famId ? aparelhoDaFamilia(b, tipoId, uso) : null;
   }
   /* N23 (25/10/2026) — o APARELHO DE NORMA das famílias do CATÁLOGO (bancada de pedra com cuba, tanque com gabinete…): o kit do
      hidro (dados-fonte/hidro/kits/kits.json → js/hidkitdados.js) já declara qual aparelho cada família é (`familias` do kit e

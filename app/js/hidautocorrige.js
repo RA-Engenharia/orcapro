@@ -94,7 +94,7 @@
     var out = { ok: false, convergiu: false, voltas: 0, aplicadas: [], corrigidos: [], duplicados: [], pendencias: [], resultado: null, relatorio: [] };
     if (!io || typeof io.calcular !== "function" || typeof io.aplicarOps !== "function") { out.pendencias.push({ chave: "autocorrecao.io", motivo: "sem calcular/aplicar: a autocorreção não rodou" }); return out; }
     var vistas = {}, R = null, v, tipos = arr(opc.tipos).length ? opc.tipos : TIPOS_AUTO;
-    function corrigiveis() { return arr(io.achados()).filter(function (a) { return a && a.correcao && a.gravidade !== "info" && tipos.indexOf(a.tipo) >= 0; }).slice(0, cMax); }
+    function corrigiveis() { return arr(io.achados()).filter(function (a) { return a && a.correcao && a.correcao.tipo !== "caixaReligar" && a.gravidade !== "info" && tipos.indexOf(a.tipo) >= 0; }).slice(0, cMax); }
     for (v = 1; v <= voltas; v++) {
       out.voltas = v;
       R = io.calcular(); if (!R) { out.pendencias.push({ chave: "autocorrecao.calculo", motivo: "o cálculo falhou na volta " + v }); break; }

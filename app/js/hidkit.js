@@ -85,6 +85,7 @@
        ilha) tem os pontos de água da base, mas o app nunca a apelidava (só o tools/opbim-hidro.js chamava o apelidarFamilia): o Verificar
        mostrava os pontos sem tubo e o Traçar automaticamente não a via como aparelho. Agora a base é procurada pela própria família. */
     var defF = null; try { defF = (HF() && HF().porId && HF().porId(famId)) || (global.FamiliasRA && global.FamiliasRA.obter ? global.FamiliasRA.obter(famId, true) : null); } catch (eF) { defF = null; }
+    if (!(defF && defF.mob) && global.BIM && global.BIM.familiaBase) { try { defF = { mob: global.BIM.familiaBase(famId) }; } catch (eB) { defF = null; } }   /* 26/12/2026: no app, a família do ARQUIVO só o visor conhece (o registro da biblioteca não a tem) */
     if (defF && defF.mob && defF.mob !== famId) return apelidarFamilia(famId, defF.mob);
     return null;
   }

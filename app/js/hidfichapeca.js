@@ -57,7 +57,7 @@
     if (a.classe === "peca") return F.daPeca({ tipo: o.peca === "caixa_inspecao" ? "caixa_inspecao" : o.peca, dn: o.dn });
     /* família: só a foto do PRÓPRIO fabricante (a regra do js/hidgaleria.js) */
     var v = (av && av.valores) || {}, G = HG(), g = G ? G.foto({ famId: o.famId, fabricante: v.Fabricante, codigo: v.Codigo }) : null;
-    return g ? F.daPeca({ familia: o.famId, dn: v.DN, codigo: v.Codigo }) : null;
+    return g ? F.daPeca({ familia: o.famId, dn: v.DN, codigo: v.Codigo, fabricante: v.Fabricante }) : null;
   }
   function fichaDe(a) {
     var P = HP(), o = a.obj; if (!P) return null;

@@ -509,7 +509,7 @@
     });
     /* tubos APARENTES na fachada: as descidas e o ladrão do pluvial, o ventilador primário e o alimentador de água (os que sobem fora da parede) */
     out.tubosAparentes = arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) {
-      return t && t.p1 && t.p2 && /^(tel-calha|AP-AT-|AF-ALIM-|VE-PRIM-|bar-caixa1-(extravasor|limpeza))/.test(String(t.id)) && Math.max(num(t.p1.y, 0), num(t.p2.y, 0)) > 0.05;
+      return t && t.p1 && t.p2 && /^(tel-calha|AP-AT-|AF-ALIM-|VE-PRIM-|vprim-|bar-caixa1-(extravasor|limpeza))/.test(String(t.id)) && Math.max(num(t.p1.y, 0), num(t.p2.y, 0)) > 0.05;
     }).map(function (t) { return { id: String(t.id), sistema: txt(t.sistema), dn: num(t.dn, 50), a: [num(t.p1.x, 0), num(t.p1.y, 0), num(t.p1.z, 0)], b: [num(t.p2.x, 0), num(t.p2.y, 0), num(t.p2.z, 0)] }; });
 
     /* caixas elétricas das instalações (caixa 4×2 e 4×4 da parede) que NÃO coincidem com um dispositivo já lido (a 6 cm): ponto do modelo sem a família do dispositivo */

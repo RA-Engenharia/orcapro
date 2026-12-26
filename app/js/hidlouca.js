@@ -1352,7 +1352,70 @@
     grelha(partes, lado, false, 0, q);
     return partes;
   }
+  /* RALO DE SAÍDA LATERAL (26/12/2026, Amanco FTC000036 págs. 9 e 11): corpo de paredes retas (quadrado ou redondo), bocal DN 40 de lado com o eixo abaixo da grelha e ponta no
+     conector (Sx, Se), grelha branca de fendas em pétala ou de alumínio com fendas em diagonal (corpo cinza). Proporções da foto do catálogo; só o bocal usa a cota C. */
+  var CINZA_AM = "PVC cinza Amanco";
+  function fitaPlana(m, pts, larg, y) {   /* faixa horizontal ao longo dos pontos [x, z], face para cima (as fendas da grelha) */
+    var i, n = pts.length, i0 = m.v.length / 3;
+    for (i = 0; i < n; i++) {
+      var a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1, w = larg * (i === 0 || i === n - 1 ? 0.25 : 0.5), nx = -dz / L * w, nz = dx / L * w;
+      m.v.push(pts[i][0] + nx, y, pts[i][1] + nz, pts[i][0] - nx, y, pts[i][1] - nz);
+    }
+    for (i = 0; i < n - 1; i++) { var k = i0 + 2 * i; m.f.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+  }
+  function fendaChapa(m, pts, larg, y) {   /* a fitaPlana com 1 mm de espessura: sólido fechado */
+    var v0 = m.v.length / 3, f0 = m.f.length, n = pts.length, i;
+    fitaPlana(m, pts, larg, y);
+    for (i = 0; i < 2 * n; i++) m.v.push(m.v[3 * (v0 + i)], y - 0.001, m.v[3 * (v0 + i) + 2]);
+    var fim = m.f.length, b = 2 * n;
+    for (i = f0; i < fim; i += 3) m.f.push(m.f[i] + b, m.f[i + 2] + b, m.f[i + 1] + b);
+    function lado(a, c) { m.f.push(a, a + b, c, c, a + b, c + b); }
+    for (i = 0; i < n - 1; i++) { lado(v0 + 2 * i, v0 + 2 * i + 2); lado(v0 + 2 * i + 3, v0 + 2 * i + 1); }
+    lado(v0 + 1, v0); lado(v0 + 2 * n - 2, v0 + 2 * n - 1);
+    orientar(m, f0);
+  }
+  function geoRaloLateral(P, q) {
+    var D = P.D, H = P.H, h = D / 2, redondo = !(P.quadrado > 0.5), cor = P.cz > 0.5 ? CINZA_AM : PVC, partes = [], k, i;
+    var co = parte("corpo", "Corpo", cor), bc = parte("bocal", "Bocal de saída (DN 40)", cor), dentro = parte("boca", "Interior do bocal", PRETO),
+      pg = parte("porta-grelha", "Aro da grelha", cor), gr = parte("grelha", "Grelha", P.al > 0.5 ? "Alumínio" : BRANCO), fe = parte("fendas", "Fendas da grelha", PRETO);
+    var hc = h * 0.94, rb = 0.019, ri = 0.017, ye = -P.Se;   /* hid:ok geometria: bocal rente ao fundo, como no desenho da ficha (DN 40) */
+    if (redondo) {
+      torno(co.m, [[hc * 0.9, -H], [hc * 0.97, -H + 0.003], [hc, -H + 0.008], [hc, -0.006]], q.N, { c: [0, 0, 0] });
+      torno(pg.m, [[hc, -0.007], [h * 0.983, -0.006], [h * 0.983, 0.0012], [h * 0.95, 0.0016], [h * 0.93, 0.0012]], q.N, { c: [0, 0, 0], fechado: false });
+      torno(gr.m, [[h * 0.93, 0], [h * 0.93, 0.0022], [0, 0.0026]], q.N, { c: [0, 0, 0] });
+    } else {
+      caixaR(co.m, { x0: -hc, x1: hc, y0: -H, y1: -0.006, z0: -hc, z1: hc, r: 0.004, rad: 0.008 }, q);
+      caixaR(pg.m, { x0: -h * 0.983, x1: h * 0.983, y0: -0.007, y1: 0.0012, z0: -h * 0.983, z1: h * 0.983, r: 0.0012, rad: 0.006 }, q);
+      caixaR(gr.m, { x0: -h * 0.92, x1: h * 0.92, y0: 0, y1: 0.0026, z0: -h * 0.92, z1: h * 0.92, r: 0.0006, rad: 0.004 }, q);
+    }
+    /* o bocal: tubo de parede fina da face do corpo até a ponta (a ponta = o conector), com o colar junto ao corpo */
+    var x0 = hc - 0.006, L = P.Sx - x0;
+    torno(bc.m, [[rb + 0.0012, 0], [rb + 0.0012, 0.007], [rb, 0.0085], [rb, L], [ri, L], [ri, 0.006]], q.N, { c: [x0, ye, 0], eixo: [1, 0, 0], fechado: false });
+    torno(dentro.m, [[0, 0.0072], [ri, 0.0072], [ri, 0.008], [0, 0.008]], q.N, { c: [x0, ye, 0], eixo: [1, 0, 0] });   /* fundo escuro do bocal: disco fino fechado */
+    var yf = 0.0029;
+    if (P.al > 0.5) {
+      /* quatro quadrantes com três fendas paralelas em diagonal, o sentido alternado */
+      var m0 = h * 0.42, e = h * 0.2;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (qd) {
+        var s = qd[0] * qd[1], cx = qd[0] * m0, cz = qd[1] * m0;
+        for (i = -1; i <= 1; i++) {
+          var meia = h * (i ? 0.3 : 0.44), ox = cx + i * e * 0.707, oz = cz - s * i * e * 0.707;
+          fendaChapa(fe.m, [[ox - meia * 0.707, oz - s * meia * 0.707], [ox, oz], [ox + meia * 0.707, oz + s * meia * 0.707]], h * 0.105, yf);
+        }
+      });
+    } else {
+      /* dez pétalas curvas em volta do centro */
+      for (k = 0; k < 10; k++) {
+        var pts = [], a0 = TAU * k / 10;
+        for (i = 0; i <= 6; i++) { var t = i / 6, rr = h * (0.2 + 0.54 * t), a = a0 + 1.0 * t * t; pts.push([rr * Math.cos(a), rr * Math.sin(a)]); }
+        fendaChapa(fe.m, pts, h * 0.14, yf);
+      }
+    }
+    partes.push(co, bc, dentro, pg, gr, fe);
+    return partes;
+  }
   function geoRalo(P, q) {
+    if (P.lat > 0.5) return geoRaloLateral(P, q);
     var D = P.D, H = P.H, partes = [], co = parte("corpo", "Corpo", PVC);
     torno(co.m, [[D * 0.18, -H], [D * 0.2, -H + 0.004], [D * 0.36, -H * 0.55], [D * 0.44, -0.012], [D * 0.47, -0.004]], q.N, { c: [0, 0, 0] });
     partes.push(co);
@@ -1515,7 +1578,116 @@
     bocalX(m, sg > 0 ? b.x - 0.04 : b.x - L, sg > 0 ? b.x + L : b.x + 0.04, b.y, b.z, r, N);
     return true;
   }
+  /* ---------- CAIXAS AMANCO PELO DESENHO DA FICHA (26/12/2026, pedido do Rogério: caixas "com tampa e entradas de verdade") ----------
+     FT FTC000003 (rev. ago/2024) págs. 7, 8 e 10: o desenho técnico está em escala (conferido contra as letras A, B, C, E, F e G com até 2 mm).
+     Do desenho saem os eixos das bocas (a ficha não os cota) e a assimetria da largura C: a bolsa da SAÍDA vai mais longe que as das entradas.
+     Forma pela foto do produto: PVC bege, corpo com o ressalto na altura das bocas, bolsas curtas abertas, porta-tampa quadrado com aletas,
+     tampa com a grelha circular, e por dentro o sifão e o cesto (gordura) ou a calha de meia-cana (inspeção).
+     P: D, H (corpo), Ft, Gt (tampa), Pl (prolongador), ct (tem tampa), cc (tem cesto), Xs/Xe (ponta da saída e das entradas), Ys (eixo da saída
+     abaixo do piso), dE (entrada acima da saída), Dn/De (DN), gd (1 = gordura, 0 = inspeção). Origem = piso acabado no eixo. */
+  var BEGE_AM = "PVC bege Amanco", TAMPA_AM = "Tampa bege Amanco";
+  /* corpo ABERTO (copo com parede): quem olha de cima vê o que há dentro — é o que distingue o "corpo" (sem tampa) do cilindro maciço */
+  function copoAm(m, R, yT, yB, yRessalto, N) {
+    var e = 0.006;   // hid:ok espessura de parede do desenho
+    torno(m, [[0, yB], [R * 0.93, yB], [R * 0.985, yB + 0.012], [R, yB + 0.03], [R, yRessalto - 0.012], [R * 1.035, yRessalto], [R * 1.035, yT - 0.022], [R * 1.06, yT - 0.018], [R * 1.06, yT],
+      [R * 1.035 - e, yT], [R * 1.035 - e, yRessalto], [R - e, yRessalto - 0.012], [R - e, yB + 0.03], [R * 0.93 - e, yB + e], [0, yB + e]], N, { c: [0, 0, 0] });
+  }
+  /* boca da ficha: o toco que sai da parede, a bolsa na ponta e o fundo recuado (a membrana que se vê na foto: mesma cor da peça, não um furo preto) */
+  function bolsaAm(m, ax, y, xParede, xPonta, dn, N) {
+    var r = (dn + 8) / 2000, rb = r + 0.006, Lb = Math.min(0.026, (xPonta - xParede) * 0.7), n = Math.max(12, N);   // hid:ok bolsa do desenho (meio-DN + 4 mm)
+    var c0 = [ax[0] * xParede, y, ax[2] * xParede], c1 = [ax[0] * (xPonta - Lb), y, ax[2] * (xPonta - Lb)];
+    tubo(m, [c0, c1], r, n, { rc: 0 });
+    torno(m, [[r, 0], [rb, 0.004], [rb, Lb - 0.002], [rb - 0.002, Lb], [r - 0.003, Lb], [r - 0.005, Lb - 0.004], [r - 0.006, Lb - 0.022], [r * 0.62, Lb - 0.022], [r * 0.6, Lb - 0.018], [r * 0.3, Lb - 0.018], [0, Lb - 0.018]], n, { c: c1, eixo: ax });
+  }
+  /* a aba de reforço em arco sobre a boca (a foto da gordura e da inspeção) */
+  function arcoAm(m, ang, y, R, raio) {
+    var pts = [], i;
+    for (i = 0; i <= 8; i++) { var t = -1 + i / 4, a = ang + t * raio / R; pts.push([Math.cos(a) * R * 1.038, y + Math.cos(t * Math.PI / 2) * raio * 1.15, Math.sin(a) * R * 1.038]); }
+    tubo(m, pts, 0.004, 6, { rc: 0.01, arco: 2 });
+  }
+  /* aleta: cunha triangular de 5 mm entre a aba e a parede do porta-tampa; l = lado ([±1, 0] ou [0, ±1]), t = posição no lado */
+  function aletaAm(m, l, t, o, sai, y0, y1) {
+    var f0 = m.f.length, i0 = m.v.length / 3;
+    [-0.0025, 0.0025].forEach(function (e) {
+      [[o, y0], [o + sai, y0], [o, y1]].forEach(function (p) { var u = t + e; m.v.push(l[0] ? l[0] * p[0] : u, p[1], l[1] ? l[1] * p[0] : u); });
+    });
+    [[0, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [2, 5, 3], [2, 3, 0]].forEach(function (f) { m.f.push(i0 + f[0], i0 + f[1], i0 + f[2]); });
+    orientar(m, f0);
+  }
+  function tampaAm(partes, Ft, Gt, q) {
+    var pt = parte("porta-tampa", "Porta-tampa", TAMPA_AM), tp = parte("tampa", "Tampa", TAMPA_AM), Fp = Ft + 0.042, i, k, N = Math.max(12, q.N);   // hid:ok aba de 21 mm (desenho)
+    var yA = -Gt + 0.004;
+    [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (l) {   /* a moldura: quatro réguas (a boca do porta-tampa fica aberta) */
+      var e = (Fp - Ft) / 2 + 0.006;
+      caixaR(pt.m, { x0: l[0] ? (l[0] > 0 ? Fp / 2 - e : -Fp / 2) : -Fp / 2, x1: l[0] ? (l[0] > 0 ? Fp / 2 : -Fp / 2 + e) : Fp / 2, y0: yA, y1: yA + 0.008,
+        z0: l[1] ? (l[1] > 0 ? Fp / 2 - e : -Fp / 2) : -Fp / 2, z1: l[1] ? (l[1] > 0 ? Fp / 2 : -Fp / 2 + e) : Fp / 2, r: 0.002, rad: 0.004 }, q);
+      for (i = 0; i < 5; i++) aletaAm(pt.m, l, -Ft * 0.4 + Ft * 0.2 * i, Ft / 2 + 0.004, (Fp - Ft) / 2 - 0.004, yA + 0.008, -0.008);   /* as aletas triangulares em cima da aba (foto da pág. 9) */
+      caixaR(pt.m, { x0: l[0] ? l[0] * Ft / 2 - 0.004 : -Ft / 2, x1: l[0] ? l[0] * Ft / 2 + 0.004 : Ft / 2, y0: -0.064, y1: yA, z0: l[1] ? l[1] * Ft / 2 - 0.004 : -Ft / 2, z1: l[1] ? l[1] * Ft / 2 + 0.004 : Ft / 2, r: 0, rad: 0.001 }, q);   /* a saia: C = 64 da tampa 13151 (pág. 9) */
+    });
+    /* a face do porta-tampa é QUADRADA; a tampa que abre é REDONDA dentro dela (fotos da pág. 9) */
+    caixaR(pt.m, { x0: -Ft / 2 - 0.004, x1: Ft / 2 + 0.004, y0: yA + 0.006, y1: -0.006, z0: -Ft / 2 - 0.004, z1: Ft / 2 + 0.004, r: 0.003, rad: 0.008 }, q);
+    var rT = Ft * 0.47;
+    torno(tp.m, [[0, -0.008], [rT, -0.008], [rT, -0.001], [rT - 0.003, 0], [0, 0]], Math.max(32, N), { c: [0, 0, 0] });
+    [0.14, 0.23, 0.32, 0.41].forEach(function (f) { torno(tp.m, [[Ft * f, 0], [Ft * f + 0.0045, 0], [Ft * f + 0.0045, 0.0022], [Ft * f, 0.0022]], Math.max(32, N), { c: [0, -0.0004, 0], fechado: true }); });   /* a grelha circular em relevo */
+    for (i = 0; i < 20; i++) { var a = i * TAU / 20; tubo(tp.m, [[Math.cos(a) * Ft * 0.14, 0.0004, Math.sin(a) * Ft * 0.14], [Math.cos(a) * Ft * 0.41, 0.0004, Math.sin(a) * Ft * 0.41]], 0.0016, 4, { rc: 0 }); }
+    var rg = parte("rasgos", "Rasgos de levantar a tampa", PRETO);
+    for (i = 0; i < 4; i++) {   /* os quatro rasgos de levantar, a 45° (foto da pág. 9) */
+      var ar = Math.PI / 4 + i * Math.PI / 2, cr = Math.cos(ar), sr = Math.sin(ar), rm = Ft * 0.345, lt = Ft * 0.052, lr = Ft * 0.019, i0 = rg.m.v.length / 3;
+      var f0 = rg.m.f.length;
+      [0.0016, 0.0026].forEach(function (yy) { [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (c) { var d = rm + c[1] * lr, t = c[0] * lt; rg.m.v.push(cr * d - sr * t, yy, sr * d + cr * t); }); });
+      [[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6], [0, 4, 5], [0, 5, 1], [1, 5, 6], [1, 6, 2], [2, 6, 7], [2, 7, 3], [3, 7, 4], [3, 4, 0]].forEach(function (f) { rg.m.f.push(i0 + f[0], i0 + f[1], i0 + f[2]); });
+      orientar(rg.m, f0);
+    }
+    partes.push(pt, tp, rg);
+  }
+  function geoCaixaAmanco(P, q) {
+    if (P.Pl > 0.001) return comProlongador(geoCaixaAmanco(semProlongador(P), q), P.Pl, P.Gt, q, { cor: BEGE_AM, fica: { tampa: 1, "porta-tampa": 1 } });
+    var R = P.D / 2, B = P.H, Gt = P.Gt, N = q.N, gd = P.gd > 0.5, partes = [];
+    var co = parte("corpo", "Corpo", BEGE_AM), bo = parte("bocais", "Bocais", BEGE_AM);
+    var BS = bocasDe(P), bS = bocaDoPapel(BS, "saida"), bE = bocaDoPapel(BS, "entrada");
+    var yT = -Gt, yB = -Gt - B, ys = bS ? bS.y : -P.Ys, ye = bE ? bE.y : -P.Ys + P.dE, xs = bS ? Math.abs(bS.x) : P.Xs, xe = bE ? Math.abs(bE.x) : P.Xe;
+    var dnS = bS && bS.dn > 0 ? bS.dn : P.Dn, dnE = bE && bE.dn > 0 ? bE.dn : P.De;
+    var yR = gd ? yT - B * 0.53 : ye - (dnE + 8) / 2000 - 0.014;   /* o ressalto do corpo abaixo das bocas */
+    copoAm(co.m, R, yT, yB, yR, Math.max(16, N));
+    var Rp = R * 1.02;
+    bolsaAm(bo.m, [1, 0, 0], ys, Rp, xs, dnS, N); arcoAm(co.m, 0, ys, R, (dnS + 40) / 2000);
+    bolsaAm(bo.m, [-1, 0, 0], ye, Rp, xe, dnE, N); arcoAm(co.m, Math.PI, ye, R, (dnE + 40) / 2000);
+    /* as duas bocas de lado (±Z): na gordura DN50/40 (D3), na inspeção DN100; ficha: mesma cota da entrada, C2 na inspeção = as duas pontas */
+    var dnL = gd ? 50 : dnE;
+    bolsaAm(bo.m, [0, 0, 1], ye, Rp, xe, dnL, N); arcoAm(co.m, Math.PI / 2, ye, R, (dnL + 40) / 2000);
+    bolsaAm(bo.m, [0, 0, -1], ye, Rp, xe, dnL, N); arcoAm(co.m, -Math.PI / 2, ye, R, (dnL + 40) / 2000);
+    partes.push(co, bo);
+    var i, k;
+    if (gd) {
+      /* o sifão da saída (sifonagem 22109: Ø 94, 346 de altura, pág. 10): sai da boca, curva e desce com a ponta em bisel */
+      var sif = parte("sifao", "Sifão da saída (interno)", BEGE_AM), rS = 0.047, xS = R - 0.055, yFim = ys + (dnS / 2000) - 0.344;
+      tubo(sif.m, [[R * 1.02, ys, 0], [xS, ys, 0], [xS, Math.max(yFim, yB + 0.05), 0]], rS, Math.max(10, N), { rc: 0.06 });
+      partes.push(sif);
+      if (P.cc > 0.5) {
+        /* o cesto de limpeza (21522: C = 363, pág. 8): aberto do lado do sifão (o recorte da peça), com os rasgos e a alça */
+        var ce = parte("cesto", "Cesto de limpeza (interno)", BEGE_AM), rc = R - 0.022, rb = rc * 0.86, y0 = yT - 0.02, y1 = yT - 0.35, n = 22;
+        var pos = function (ang, f) { var r = rc + (rb - rc) * f; return [Math.cos(ang) * r, y0 + (y1 - y0) * f, Math.sin(ang) * r]; };
+        var a0 = Math.PI * 0.3, a1 = TAU - Math.PI * 0.3;
+        for (i = 0; i <= n; i++) { var a = a0 + (a1 - a0) * i / n; tubo(ce.m, [pos(a, 0), pos(a, 1)], 0.006, 5, { rc: 0 }); }
+        [0, 0.34, 0.67, 1].forEach(function (f) { var pts = []; for (k = 0; k <= n; k++) pts.push(pos(a0 + (a1 - a0) * k / n, f)); tubo(ce.m, pts, f === 0 || f === 1 ? 0.007 : 0.0045, 5, { rc: 0 }); });
+        for (i = -2; i <= 2; i++) tubo(ce.m, [[i * rb * 0.3, y1, -rb * 0.75], [i * rb * 0.3, y1, rb * 0.75]], 0.005, 5, { rc: 0 });   /* o fundo gradeado */
+        tubo(ce.m, [[-0.02, y0, -rc * 0.92], [-0.02, y0 + 0.012, -rc * 0.4], [-0.02, y0 + 0.014, rc * 0.4], [-0.02, y0, rc * 0.92]], 0.005, 6, { rc: 0.03, arco: 4 });   /* a alça */
+        partes.push(ce);
+      }
+    } else {
+      /* a calha em meia-cana e os dois calços arredondados do fundo (foto do corpo 13154) */
+      var ca = parte("calha", "Calha do fundo", BEGE_AM), yF = ys - (dnS + 8) / 2000;
+      [-1, 1].forEach(function (s) {
+        caixaR(ca.m, { x0: -R * 0.7, x1: R * 0.7, y0: yB + 0.006, y1: yF + 0.045, z0: s > 0 ? (dnS + 8) / 2000 : -R * 0.82, z1: s > 0 ? R * 0.82 : -(dnS + 8) / 2000, r: 0.02, rad: 0.03 }, q);
+      });
+      caixaR(ca.m, { x0: -R * 0.96, x1: R * 0.96, y0: yB + 0.006, y1: Math.max(yB + 0.012, yF), z0: -(dnS + 8) / 2000, z1: (dnS + 8) / 2000, r: 0.002, rad: 0.004 }, q);
+      partes.push(ca);
+    }
+    if (P.ct > 0.5) tampaAm(partes, P.Ft, Gt, q);
+    return partes;
+  }
   function geoCaixaGordura(P, q) {
+    if (P.am > 0.5) return geoCaixaAmanco(P, q);
     if (P.tg > 0.5) return comProlongador(geoCaixaGorduraTigre(semProlongador(P), q), P.Pl || 0, P.Gt, q);   /* as bocas voltam ao conector depois de o prolongador descer o conjunto */
     return geoCaixaGorduraTigre(P, q);
   }
@@ -1573,6 +1745,7 @@
     return partes;
   }
   function geoCaixaInspecao(P, q) {
+    if (P.am > 0.5) return geoCaixaAmanco(P, q);
     if (P.tg > 0.5 && P.Pl > 0.001) return comProlongador(geoCaixaInspecao(semProlongador(P), q), P.Pl, P.Gt, q);   /* as bocas sobem o que o prolongador desce: voltam ao conector */
     if (P.tg > 0.5) {
       /* ⚠ CAIXA DE INSPEÇÃO TIGRE DN 100 (14/11/2026 — fotos e ficha do Rogério: A 388 porta-tampa, C 458 nos bocais, D 300 corpo, H 249, 4 × DN 100).
