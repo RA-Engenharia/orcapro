@@ -3035,6 +3035,9 @@ var ORDEM = [
 var DURACAO = 1800;
 var FOLGA_AUTO = 0.25;
 var ALTURA_PADRAO = 3;
+var FOLGA_EDITOR = 0.8;
+var PE_PADRAO = 2.8;
+var ABAIXO_NIVEL = 0.6;
 var EPS = 1e-9;
 function ehNum(x) { return typeof x === "number" && isFinite(x); }
 function arr(a) { return Object.prototype.toString.call(a) === "[object Array]" ? a : []; }
@@ -3094,9 +3097,21 @@ for (k = 0; k < ORDEM.length; k++) if (cont[ORDEM[k].id] > 0) modos.push({ id: O
 return { modos: modos, desl: desl, auto: false };
 }
 if (temCarimbo) return { modos: [], desl: desl, auto: false };
-return planoAutomatico(lista);
+return planoAutomatico(lista, opts.folga);
 }
-function planoAutomatico(lista) {
+function faixasDosNiveis(niveis) {
+var L = arr(niveis).filter(function (n) { return n && ehNum(n.y); }).slice().sort(function (a, b) { return a.y - b.y; }), out = [];
+L.forEach(function (n, i) { out.push({ nome: txt(n.nome) || "Nível " + (i + 1), y0: n.y, y1: i + 1 < L.length ? L[i + 1].y : n.y + (ehNum(n.pe) && n.pe > 1 ? n.pe : PE_PADRAO) }); });
+if (out.length) { var u = out[out.length - 1]; out.push({ nome: "Cobertura", y0: u.y1, y1: u.y1 + 1 }); }
+return out;
+}
+function pavimentoDaCota(y0, faixas) {
+var F = arr(faixas), r = F[0] || null;
+if (!ehNum(y0)) return r;
+for (var i = 1; i < F.length; i++) if (y0 >= F[i].y0 - ABAIXO_NIVEL) r = F[i];
+return r;
+}
+function planoAutomatico(lista, fracao) {
 var pavs = [], idx = {}, i;
 for (i = 0; i < lista.length; i++) {
 var p = lista[i]; if (!p || p.uid == null || p.pav == null || txt(p.pav) === "") continue;
@@ -3112,7 +3127,7 @@ var temY = pavs.every(function (g) { return isFinite(g.y0); });
 pavs.sort(function (a, b) { return temY ? (a.y0 - b.y0) || (a.ordem - b.ordem) : (a.ordem - b.ordem); });
 var soma = 0, n = 0;
 pavs.forEach(function (g) { if (isFinite(g.y0) && isFinite(g.y1) && g.y1 > g.y0) { soma += g.y1 - g.y0; n++; } });
-var altura = n ? soma / n : ALTURA_PADRAO, folga = FOLGA_AUTO * altura;
+var altura = n ? soma / n : ALTURA_PADRAO, folga = (ehNum(fracao) && fracao > 0 ? fracao : FOLGA_AUTO) * altura;
 var niveis = {}, cnt = 0;
 pavs.forEach(function (g, ix) {
 var dy = ix * folga; if (dy <= EPS) return;
@@ -3283,7 +3298,7 @@ if (s.slice(0, 2) === "0.") s = s.slice(1);
 return (neg ? "-" : "") + s;
 }
 var Explodir = {
-ORDEM: ORDEM, DURACAO: DURACAO, FOLGA_AUTO: FOLGA_AUTO,
+ORDEM: ORDEM, DURACAO: DURACAO, FOLGA_AUTO: FOLGA_AUTO, FOLGA_EDITOR: FOLGA_EDITOR, faixasDosNiveis: faixasDosNiveis, pavimentoDaCota: pavimentoDaCota,
 lerCarimbo: lerCarimbo, paraCena: paraCena, ehIdentidade: ehIdentidade, plano: plano,
 suave: suave, novoEstado: novoEstado, ir: ir, passo: passo,
 caixaDoCarimbo: caixaDoCarimbo, caixaDosPontos: caixaDosPontos, cantos: cantos, uniao: uniao, desloca: desloca, pontoDoFuro: pontoDoFuro, distanciaParaCaber: distanciaParaCaber,
@@ -12292,6 +12307,17 @@ if (o.ativo && !Object.keys(o.incluir).length && !o.desligadas.length && !Object
 return o;
 }
 function pdfCamadasDe(pr) { return pdfCamadasNorm(pr && pr.pdfCamadas) || { ativo: true, incluir: {}, desligadas: [], variantes: {} }; }
+function idsUnicos(folhas) {
+var usados = {}, mudou = false;
+var out = arr(folhas).map(function (f) {
+var base = txt(f && f.id); if (!base) return f;
+var id = base, k = 2; while (usados[id]) id = base + '-p' + (k++);
+usados[id] = 1;
+if (id === base) return f;
+var c = {}; Object.keys(f).forEach(function (x) { c[x] = f[x]; }); c.id = id; mudou = true; return c;
+});
+return mudou ? out : folhas;
+}
 function normalizar(pr) {
 pr = pr || {};
 var formato = FORMATOS[pr.formato] ? pr.formato : 'A1';
@@ -12303,12 +12329,16 @@ var o = { id: txt(f.id) || ('f' + (i + 1)), n: num(f.n, i + 1), conteudo: txt(f.
 blocos: arr(f.blocos).map(bloco).filter(function (b) { return !!b; }), imagemInteira: txt(f.imagemInteira),
 auto: txt(f.auto) };
 if (f.cdDe) o.cdDe = txt(f.cdDe).slice(0, 60);
+if (f.gerTit) o.gerTit = txt(f.gerTit);
+if (f.gerAss) o.gerAss = txt(f.gerAss);
+if (f.guardada) o.guardada = txt(f.guardada).slice(0, 80);
 paramsFolha(f, o);
 if (FORMATOS[f.formato] && f.formato !== formato) o.formato = f.formato;
 if ((f.orientacao === 'retrato' || f.orientacao === 'paisagem') && f.orientacao !== orient) o.orientacao = f.orientacao;
 var pv = pvDaFolha(f.pv); if (pv) o.pv = pv;
 return o;
 });
+folhas = idsUnicos(folhas);
 var pdfCam = pdfCamadasNorm(pr.pdfCamadas), res0 = {
 id: txt(pr.id), obraId: txt(pr.obraId), nome: txt(pr.nome) || 'Prancha', formato: formato, orientacao: orient,
 origem: txt(pr.origem), origemId: txt(pr.origemId), criadoEm: txt(pr.criadoEm),
@@ -12340,6 +12370,125 @@ b.x = a.x; b.y = a.y; fora.push({ ix: ix, tipo: b.tipo, titulo: txt(b.tituloVist
 } else { b.x = Math.max(a.x, Math.min(b.x, a.x + a.w - b.w)); b.y = Math.max(a.y, Math.min(b.y, a.y + a.h - hh)); }
 });
 return { ok: true, folha: f, mudou: true, fora: fora, area: a, de: ant, para: { formato: F, orientacao: O } };
+}
+function tituloGerado(f) { return txt(f && (f.gerTit || f.conteudo)).replace(/^\s*\S*\d\S*\s+-\s+/, '').replace(/\s+/g, ' ').trim().toUpperCase(); }
+function tituloSemPagina(t) { return t.replace(/\s*\(\d+\s*\/\s*\d+\)/g, ''); }
+function lugarDaPlanta(t) { var i = t.lastIndexOf(' - '); return /^PLANTAS?\b/.test(t) && i > 0 ? t.slice(i + 3) : ''; }
+function copia(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+function ehGerada(f) { return !!(f && !f.guardada && !f.cdDe && f.imagemInteira && String(f.id).indexOf('-') >= 0); }
+var PARAMS_MANTIDOS = ['numero', 'desenhadoPor', 'projetadoPor', 'verificadoPor', 'aprovadoPor', 'dataEmissao', 'eixoGuia'];
+function prenderNoPapel(blocos, papel) {
+blocos.forEach(function (b) {
+b.x = Math.max(0, Math.min(num(b.x, 0), Math.max(0, papel.w - num(b.w, 0))));
+b.y = Math.max(0, Math.min(num(b.y, 0), Math.max(0, papel.h - num(b.h, 0))));
+});
+}
+function manterDesenho(novo, antigo, o) {
+o = o || {};
+var reg = copia(novo), avisos = [], ant = antigo ? copia(antigo) : null;
+var novas = arr(reg.folhas);
+novas.forEach(function (f) { f.blocos = arr(f.blocos); f.gerTit = txt(f.conteudo); });
+if (!ant) return { reg: reg, avisos: avisos };
+var velhas = arr(ant.folhas), geradas = velhas.filter(ehGerada), guardadas = velhas.filter(function (f) { return f && f.guardada; });
+var par = [], usada = [], outroNome = [];
+function livre(f) { return usada.indexOf(velhas.indexOf(f)) < 0; }
+function casar(f, i) { usada.push(velhas.indexOf(f)); (par[i] = par[i] || []).push(f); }
+function passo(lista, serve, unico) {
+lista.forEach(function (f) {
+if (!livre(f)) return;
+var c = [];
+novas.forEach(function (n, i) { if (!par[i] && serve(f, n)) c.push(i); });
+if (!c.length || (unico && c.length > 1)) return;
+if (unico && lista.filter(function (g) { return livre(g) && serve(g, novas[c[0]]); }).length > 1) return;
+casar(f, c[0]);
+});
+}
+var idDe = function (f) { return f.guardada || f.id; };
+passo(geradas, function (f, n) { return n.id === idDe(f) && tituloGerado(n) === tituloGerado(f); });
+passo(geradas, function (f, n) { return tituloGerado(n) === tituloGerado(f); }, true);
+passo(geradas, function (f, n) { return n.id === idDe(f) && tituloSemPagina(tituloGerado(n)) === tituloSemPagina(tituloGerado(f)); });
+var antesDoLugar = usada.length;
+passo(geradas, function (f, n) { var a = lugarDaPlanta(tituloGerado(f)); return !!a && a === lugarDaPlanta(tituloGerado(n)); }, true);
+usada.slice(antesDoLugar).forEach(function (iv) { outroNome.push(velhas[iv]); });
+guardadas.forEach(function (g) {
+var c = [], mesmo = [];
+novas.forEach(function (n, i) { if (tituloGerado(n) === tituloGerado(g)) { c.push(i); if (n.id === g.guardada) mesmo.push(i); } });
+var i = mesmo.length ? mesmo[0] : (c.length === 1 ? c[0] : -1);
+if (i >= 0) casar(g, i);
+});
+var papelDe = function (pr, f) { var fo = formatoDaFolha(pr, f); return { nome: fo.formato + (fo.orientacao === 'retrato' ? ' retrato' : ''), papel: geometria(fo.formato, fo.orientacao, 'RA').papel }; };
+novas.forEach(function (n, i) {
+arr(par[i]).forEach(function (f) {
+var blocos = arr(f.blocos);
+if (!f.guardada) {
+PARAMS_MANTIDOS.forEach(function (k) { if (f[k]) n[k] = f[k]; });
+if (arr(f.revisoes).length) n.revisoes = f.revisoes;
+if (f.apareceNaLista === false) n.apareceNaLista = false;
+if (f.gerTit && f.conteudo && f.conteudo !== f.gerTit) n.conteudo = f.conteudo;
+}
+if (!blocos.length) return;
+var p0 = papelDe(ant, f), p1 = papelDe(reg, n), nb = copia(blocos);
+if (txt(f.escala) && txt(n.escala) && f.escala !== n.escala) avisos.push({ tipo: 'escala', folha: n.gerTit, n: nb.length, de: f.escala, para: n.escala });
+if (p0.nome !== p1.nome) { avisos.push({ tipo: 'papel', folha: n.gerTit, n: nb.length, de: p0.nome, para: p1.nome }); prenderNoPapel(nb, p1.papel); }
+if (outroNome.indexOf(f) >= 0 || (f.gerAss && n.gerAss && f.gerAss !== n.gerAss)) avisos.push({ tipo: 'conteudo', folha: n.gerTit, n: nb.length });
+n.blocos = n.blocos.concat(nb);
+});
+});
+var ids = {}, extras = [];
+novas.forEach(function (n) { ids[n.id] = 1; });
+var idLivre = function (base) { var id = base, j = 2; while (ids[id]) id = base + '-' + (j++); ids[id] = 1; return id; };
+var nomeAntigo = function (f) { return txt(f.gerTit || f.conteudo); };
+var comPapel = function (f, pr) { var fo = formatoDaFolha(pr, f); f.formato = fo.formato; f.orientacao = fo.orientacao; };
+velhas.forEach(function (f, iv) {
+if (!f || usada.indexOf(iv) >= 0) return;
+if (ehGerada(f)) {
+if (o.parcial && !ids[f.id]) { ids[f.id] = 1; comPapel(f, ant); extras.push(f); return; }
+if (!arr(f.blocos).length) return;
+var fo = formatoDaFolha(ant, f);
+extras.push({ id: idLivre('guardada-' + f.id), guardada: f.id, gerTit: nomeAntigo(f), conteudo: 'GUARDADO (folha que saiu): ' + nomeAntigo(f), escala: f.escala,
+formato: fo.formato, orientacao: fo.orientacao, blocos: f.blocos, imagemInteira: '' });
+avisos.push({ tipo: 'some', folha: nomeAntigo(f), n: f.blocos.length });
+return;
+}
+if (f.guardada && !arr(f.blocos).length) return;
+var alvo = null;
+if (!f.guardada && f.imagemInteira) {
+var origem = geradas.filter(function (g) { return g.imagemInteira === f.imagemInteira; });
+if (origem.length === 1) novas.forEach(function (n, i) { if (arr(par[i]).indexOf(origem[0]) >= 0) alvo = n; });
+if (!alvo && f.gerTit) { var mt = novas.filter(function (n) { return tituloGerado(n) === tituloGerado({ gerTit: f.gerTit }); }); if (mt.length === 1) alvo = mt[0]; }
+if (alvo) f.imagemInteira = alvo.imagemInteira;
+else if (!o.parcial) { f.imagemInteira = ''; avisos.push({ tipo: 'copia', folha: txt(f.conteudo), n: arr(f.blocos).length }); }
+}
+if (!alvo || !f.imagemInteira) comPapel(f, ant);
+else {
+var q0 = papelDe(ant, f), q1 = papelDe(reg, alvo);
+if (q0.nome !== q1.nome && arr(f.blocos).length) { avisos.push({ tipo: 'papel', folha: txt(f.conteudo), n: f.blocos.length, de: q0.nome, para: q1.nome }); prenderNoPapel(f.blocos, q1.papel); }
+f.formato = formatoDaFolha(reg, alvo).formato; f.orientacao = formatoDaFolha(reg, alvo).orientacao;
+}
+f.id = idLivre(f.id); extras.push(f);
+});
+reg.folhas = novas.concat(extras);
+reg.folhas.forEach(function (f, i) { f.n = i + 1; });
+var ca = ant.carimbo || {}, cn = reg.carimbo = reg.carimbo || {};
+Object.keys(ca).forEach(function (k) { var v = ca[k]; if (v != null && v !== '' && !(Array.isArray(v) && !v.length)) cn[k] = v; });
+if (arr(ant.coluna).length && !arr(reg.coluna).length) reg.coluna = ant.coluna;
+if (ant.pdfCamadas) reg.pdfCamadas = ant.pdfCamadas;
+return { reg: reg, avisos: avisos };
+}
+function textoAvisosDesenho(avisos, depois) {
+if (!arr(avisos).length) return '';
+var itens = function (n) { return n + (n === 1 ? ' item seu' : ' itens seus'); };
+var L = avisos.slice(0, 12).map(function (a) {
+var f = '"' + a.folha + '"';
+if (a.tipo === 'some') return '- ' + f + ' não sai nesta geração: ' + itens(a.n) + (a.n === 1 ? ' vai' : ' vão') + ' para uma folha "GUARDADO" no fim do conjunto, sem o desenho de fundo.';
+if (a.tipo === 'escala') return '- ' + f + ': a escala muda de ' + a.de + ' para ' + a.para + '; ' + itens(a.n) + (a.n === 1 ? ' fica no mesmo lugar do papel e pode' : ' ficam no mesmo lugar do papel e podem') + ' não apontar para o mesmo ponto.';
+if (a.tipo === 'papel') return '- ' + f + ': o papel muda de ' + a.de + ' para ' + a.para + '; confira a posição de ' + itens(a.n) + '.';
+if (a.tipo === 'copia') return '- A cópia ' + f + ' mostrava uma folha que não sai nesta geração: fica sem o desenho de fundo.';
+return '- ' + f + ': o conteúdo da folha mudou; confira a posição de ' + itens(a.n) + '.';
+});
+if (avisos.length > 12) L.push('- e mais ' + (avisos.length - 12) + '.');
+if (depois) return 'O que você desenhou ou escreveu nas folhas foi mantido; confira:\n' + L.join('\n');
+return 'O que você desenhou ou escreveu nas folhas não é apagado, mas confira antes de gerar:\n' + L.join('\n') + '\n\nGerar mesmo assim? (Cancelar deixa tudo como está.)';
 }
 function moverFolhaNoConjunto(pr, i, dir) {
 var n = JSON.parse(JSON.stringify(normalizar(pr))), j = i + (dir < 0 ? -1 : 1);
@@ -12953,7 +13102,8 @@ listaFolhas: listaFolhas, listaVistas: listaVistas, tabelaRevisoes: tabelaReviso
 CARIMBO_RA: CARIMBO_RA, MODELOS_CARIMBO: MODELOS_CARIMBO, carimboConta: carimboConta, usarCarimboConta: usarCarimboConta, CAMADAS_CARIMBO_RA: CAMADAS_CARIMBO_RA, ALT_MAIUSCULA: ALT_MAIUSCULA, ESCALAS_FOLHA: ESCALAS_FOLHA,
 girarViewport: girarViewport, moverFolhaNoConjunto: moverFolhaNoConjunto, tamanhoViewportGirado: tamanhoViewportGirado, centralizarBloco: centralizarBloco, desfazerGiro: desfazerGiro, modeloCarimbo: modeloCarimbo, geometriaDe: geometriaDe, formatoDaFolha: formatoDaFolha, trocarPapelFolha: trocarPapelFolha, dadosCarimbo: dadosCarimbo, carimboRA: carimboRA, autotexto: autotexto, chaveCampo: chaveCampo, camposLivres: camposLivres,
 lerCamposTexto: lerCamposTexto, camposTexto: camposTexto, carimboResolvido: carimboResolvido, tituloCurto: tituloCurto, fmtRegistro: fmtRegistro, cabe: cabe, largTexto: largTexto,
-escolherEscala: escolherEscala, empacotar: empacotar, gerarJogo: gerarJogo, gerarJogoAuto: gerarJogoAuto };
+escolherEscala: escolherEscala, empacotar: empacotar, gerarJogo: gerarJogo, gerarJogoAuto: gerarJogoAuto,
+manterDesenho: manterDesenho, textoAvisosDesenho: textoAvisosDesenho, idsUnicos: idsUnicos };
 global.Prancha = Prancha;
 if (typeof module !== 'undefined' && module.exports) module.exports = Prancha;
 })(typeof window !== 'undefined' ? window : this);
@@ -13205,14 +13355,19 @@ return px * 0.2;
 function viewportSvg(vp, b) {
 var esc0 = +b.escala || 50, vb = b.recorte ? { x: b.recorte.x0, y: b.recorte.y0, w: b.recorte.x1 - b.recorte.x0, h: b.recorte.y1 - b.recorte.y0 } : vp.vb;
 var idp = 'd2-hach-' + String(b.vistaId).replace(/[^\w-]/g, '_');
-return String(vp.svg || '')
+return idsDaVista(String(vp.svg || ''), idp + (b.escalaPropria ? '-' + b.escala : ''))
 .replace(/^<svg[^>]*>/, '<svg xmlns="http://www.w3.org/2000/svg" class="pv-vp" width="100%" height="100%" viewBox="' + vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h + '" preserveAspectRatio="xMidYMid meet" style="display:block;overflow:hidden"><style>' + ESTILO_PAPEL + '</style>')
 .replace(/(data-mm="([\d.]+)"[^>]*?)?stroke-width="([\d.]+)" vector-effect="non-scaling-stroke"/g, function (m, pre, dmm, px) {
 var mmP = dmm != null && dmm !== '' && isFinite(+dmm) && +dmm > 0 ? +dmm : penaMm(+px, vp);
 return (pre || '') + 'stroke-width="' + (Math.round(mmP * esc0 / 1000 * 1e6) / 1e6) + '"';
 })
-.replace(/stroke-dasharray="[^"]*" data-traco="([^"]*)"/g, 'stroke-dasharray="$1"')
-.replace(/d2-hach/g, idp);
+.replace(/stroke-dasharray="[^"]*" data-traco="([^"]*)"/g, 'stroke-dasharray="$1"');
+}
+function idsDaVista(s, idp) {
+var ids = {}, re = /<(?:pattern|clipPath|marker|mask|linearGradient|radialGradient)\b[^>]*?\sid="([^"]+)"/g, m;
+while ((m = re.exec(s))) ids[m[1]] = m[1].indexOf('d2-hach') === 0 ? m[1].replace('d2-hach', idp) : idp + '-' + m[1];
+return s.replace(/(\sid="|url\(#|href="#)([^")]+)(?=[")])/g, function (t, pre, id) { return ids.hasOwnProperty(id) ? pre + ids[id] : t; })
+.replace(/d2-hach/g, function (t, pos, tudo) { return tudo.substr(pos, idp.length) === idp ? t : idp; });
 }
 function tituloVista(b, vp) {
 if (b.mostrarTitulo === false) return '';
@@ -13304,6 +13459,7 @@ rec = rec || {};
 var g = geo, P = g.papel, M = g.moldura, corpo;
 if (fl.imagemInteira && rec.imagens && rec.imagens[fl.imagemInteira]) {
 corpo = '<img src="' + esc(rec.imagens[fl.imagemInteira]) + '" style="position:absolute;left:0;top:0;width:' + mm(P.w) + ';height:' + mm(P.h) + '">';
+corpo += (fl.blocos || []).map(function (b, i) { return blocoHtml(b, rec, i).replace(/^<div /, '<div data-pv-mao="1" '); }).join('');
 } else {
 corpo = '<div style="' + abs(M.x, M.y, M.w, M.h, 'border:0.5mm solid #111') + '"></div>' +
 (fl.blocos || []).map(function (b, i) { return blocoHtml(b, rec, i); }).join('') + coluna(pr, g) + carimbo(pr, fl, g, rec) + eixoGuia(fl, g, rec);
@@ -16156,6 +16312,10 @@ if (o.nivelMover && typeof o.nivelMover === "object" && o.nivelMover.antes && o.
 var nm = { antes: {}, depois: {} };
 ["antes", "depois"].forEach(function (q) { Object.keys(o.nivelMover[q] || {}).slice(0, 200).forEach(function (k) { var v = Number(o.nivelMover[q][k]); if (isFinite(v) && Math.abs(v) < 1e4) nm[q][String(k).slice(0, 120)] = v; }); });
 if (Object.keys(nm.antes).length) l.nivelMover = nm;
+}
+if (Array.isArray(o.vistaMuda)) {
+var vm = o.vistaMuda.filter(function (m) { return !!m && m.a === "vistas" && typeof m.k === "string" && /^d2v-/.test(m.k); }).slice(0, 4);
+if (vm.length) l.vistaMuda = vm;
 }
 return l;
 });
@@ -42914,7 +43074,8 @@ var ORIGEM = "metalica-calc", PREFIXO = "metsvg:";
 function arr(v) { return Array.isArray(v) ? v : []; }
 function txt(v) { return v == null ? "" : String(v); }
 function dataUrlSvg(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
-function registro(r, existente, obraId, o) {
+function registro(r, existente, obraId, o) { return juntar(r, existente, obraId, o).reg; }
+function juntar(r, existente, obraId, o) {
 o = o || {};
 var folhas = arr(r && r.folhas).map(function (f, i) {
 return { id: "met-" + f.id, n: i + 1, conteudo: txt(f.numero) + " - " + txt(f.titulo), escala: txt(f.escala), blocos: [], imagemInteira: PREFIXO + f.id };
@@ -42922,7 +43083,7 @@ return { id: "met-" + f.id, n: i + 1, conteudo: txt(f.numero) + " - " + txt(f.ti
 var reg = { nome: o.nome || "Pranchas da estrutura metálica", origem: o.origem || ORIGEM, formato: (r && r.folhas && r.folhas[0] && r.folhas[0].formato) || "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: folhas };
 if (existente && existente.id) { reg.id = existente.id; reg.criadoEm = existente.criadoEm; }
 reg.obraId = txt(obraId);
-return reg;
+return (global.Prancha || require("./prancha.js")).manterDesenho(reg, existente);
 }
 function enviar(r, o) {
 o = o || {};
@@ -42930,7 +43091,9 @@ var BF = global.BimFolhaUI; if (!BF || !BF.salvarRegistro || !global.Store || !r
 var regs = []; try { regs = arr(BF.registros()); } catch (e) { regs = []; }
 var origem = o.origem || ORIGEM, exist = regs.filter(function (x) { return x && x.origem === origem; })[0] || null, obra = o.obraId;
 if (obra == null) { try { var G = BF.G ? BF.G() : null; obra = G && G._bimSel; } catch (e2) { obra = ""; } }
-var salvo = BF.salvarRegistro(registro(r, exist, obra, o)); if (!salvo) return null;
+var mg = juntar(r, exist, obra, o), tx = (global.Prancha || require("./prancha.js")).textoAvisosDesenho(mg.avisos);
+if (tx && typeof global.confirm === "function" && !global.confirm(tx)) return { cancelado: true };
+var salvo = BF.salvarRegistro(mg.reg); if (!salvo) return null;
 BF._imagensExternas = BF._imagensExternas || {};
 r.folhas.forEach(function (f) { BF._imagensExternas[PREFIXO + f.id] = dataUrlSvg(f.svg); });
 var primeira = BF.idFolha ? BF.idFolha(salvo.id, "met-" + r.folhas[0].id) : null;
@@ -44788,7 +44951,8 @@ pintar(a, g, true, true);
 }
 } else if (nome === "image") {
 var ik = txt(a["data-im"]).replace(/[^A-Za-z0-9]/g, "");
-if (ik && num(a.width, 0) > 0 && num(a.height, 0) > 0) { ops.push(g.rot ? (function () { var M = g.M, iw = num(a.width, 0), ih = num(a.height, 0), ix = num(a.x, 0), iy = num(a.y, 0), O = [M[0] * ix + M[2] * (iy + ih) + M[4], M[1] * ix + M[3] * (iy + ih) + M[5]]; return "q " + f(M[0] * iw * PT) + " " + f(-M[1] * iw * PT) + " " + f(-M[2] * ih * PT) + " " + f(M[3] * ih * PT) + " " + f(O[0] * PT) + " " + f((H - O[1]) * PT) + " cm /Im_" + ik + " Do Q"; })() : "q " + f(num(a.width, 0) * g.k * PT) + " 0 0 " + f(num(a.height, 0) * g.k * PT) + " " + f(X(num(a.x, 0), g)) + " " + f(Y(num(a.y, 0) + num(a.height, 0), g)) + " cm /Im_" + ik + " Do Q"); ims[ik] = 1; } else nPulado++;
+if (ik && num(a.width, 0) > 0 && num(a.height, 0) > 0) { if (/rotate\(/.test(txt(a.transform))) { var gi = mulM(g.rot ? g.M : [g.k, 0, 0, g.k, g.tx, g.ty], matrizDe(a.transform, false)); g = { tx: g.tx, ty: g.ty, k: g.k, M: gi, rot: true }; }
+ops.push(g.rot ? (function () { var M = g.M, iw = num(a.width, 0), ih = num(a.height, 0), ix = num(a.x, 0), iy = num(a.y, 0), O = [M[0] * ix + M[2] * (iy + ih) + M[4], M[1] * ix + M[3] * (iy + ih) + M[5]]; return "q " + f(M[0] * iw * PT) + " " + f(-M[1] * iw * PT) + " " + f(-M[2] * ih * PT) + " " + f(M[3] * ih * PT) + " " + f(O[0] * PT) + " " + f((H - O[1]) * PT) + " cm /Im_" + ik + " Do Q"; })() : "q " + f(num(a.width, 0) * g.k * PT) + " 0 0 " + f(num(a.height, 0) * g.k * PT) + " " + f(X(num(a.x, 0), g)) + " " + f(Y(num(a.y, 0) + num(a.height, 0), g)) + " cm /Im_" + ik + " Do Q"); ims[ik] = 1; } else nPulado++;
 }
 }
 if (ocPend) emc(ocPend);
@@ -44805,7 +44969,7 @@ var cam = info.camadas || null, ocIds = [];
 pgs.forEach(function (p) { Object.keys(p.ocs || {}).forEach(function (nm) { p.ocs[nm].forEach(function (id) { if (ocIds.indexOf(id) < 0) ocIds.push(id); }); }); });
 var nPre = 5 + 2 * pgs.length + (Array.isArray(info.imagens) ? (info.imagens || []).filter(function (im) { return im && typeof im.jpeg === "string" && im.jpeg.length > 4 && num(im.pxW, 0) > 0 && num(im.pxH, 0) > 0 && pgs[num(im.pagina, 0)]; }).length : 0);
 var porChave0 = info.imagensPorChave || {}, nCh = 0, chv = [];
-pgs.forEach(function (p) { (p.ims || []).forEach(function (k) { if (porChave0[k] && (typeof porChave0[k].jpeg === "string" || typeof porChave0[k].flate === "string") && chv.indexOf(k) < 0) { chv.push(k); nCh++; } }); });
+pgs.forEach(function (p) { (p.ims || []).forEach(function (k) { if (porChave0[k] && (typeof porChave0[k].jpeg === "string" || typeof porChave0[k].flate === "string") && chv.indexOf(k) < 0) { chv.push(k); nCh++; if (porChave0[k].alfa) nCh++; } }); });
 var ocBase = nPre + nCh + 1, ocNum = {}, ocObjs = [];
 if (ocIds.length) {
 ocIds.forEach(function (id, i) { ocNum[id] = ocBase + i; ocObjs.push("<< /Type /OCG /Name (" + win1252(txt(cam && cam.nomes && cam.nomes[id] || id)) + ") /Intent /View >>"); });
@@ -44905,7 +45069,11 @@ objs.push("<< /Length " + cont.length + " >>\nstream\n" + cont + "\nendstream");
 imgs.forEach(function (im) {
 objs.push("<< /Type /XObject /Subtype /Image /Width " + Math.round(num(im.pxW, 1)) + " /Height " + Math.round(num(im.pxH, 1)) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + im.jpeg.length + " >>\nstream\n" + im.jpeg + "\nendstream");
 });
-chavesUsadas.forEach(function (k) { var im = porChave[k], ehF = typeof im.flate === "string", dado = ehF ? im.flate : im.jpeg; objs.push("<< /Type /XObject /Subtype /Image /Width " + Math.round(num(im.pxW, 1)) + " /Height " + Math.round(num(im.pxH, 1)) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /" + (ehF ? "FlateDecode" : "DCTDecode") + " /Length " + dado.length + " >>\nstream\n" + dado + "\nendstream"); });
+var mascaras = [];
+chavesUsadas.forEach(function (k) { var im = porChave[k], ehF = typeof im.flate === "string", dado = ehF ? im.flate : im.jpeg, sm = "";
+if (im.alfa) { sm = " /SMask " + (baseCh + chavesUsadas.length + mascaras.length) + " 0 R"; mascaras.push("<< /Type /XObject /Subtype /Image /Width " + Math.round(num(im.pxW, 1)) + " /Height " + Math.round(num(im.pxH, 1)) + " /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length " + im.alfa.length + " >>\nstream\n" + im.alfa + "\nendstream"); }
+objs.push("<< /Type /XObject /Subtype /Image" + sm + " /Width " + Math.round(num(im.pxW, 1)) + " /Height " + Math.round(num(im.pxH, 1)) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /" + (ehF ? "FlateDecode" : "DCTDecode") + " /Length " + dado.length + " >>\nstream\n" + dado + "\nendstream"); });
+mascaras.forEach(function (o) { objs.push(o); });
 ocObjs.forEach(function (o) { objs.push(o); });
 extra.forEach(function (o) { objs.push(o || "null"); });
 var s = (itv ? "%PDF-1.7" : ocIds.length ? "%PDF-1.5" : "%PDF-1.4") + "\n%\xe2\xe3\xcf\xd3\n", offs = [];
@@ -45986,10 +46154,12 @@ var rotV = b.rot === 90 || b.rot === 180 || b.rot === 270 ? b.rot : 0, impV = ro
 var s = P.viewportSvg(vp, b), k = Math.min(b.w / dwV, b.h / dhV), ox = b.x + (b.w - vb.w * k) / 2 - vb.x * k, oy = b.y + (b.h - vb.h * k) / 2 - vb.y * k;
 s = resolverCss(s, P.ESTILO_PAPEL);
 if (ctx.cfg) s = classificar(s, ctx.cfg, ctx, b);
+var ehDet = s.indexOf('class="d2-detalhe"') >= 0;
 s = s.replace(/<image\b([^>]*?)\bhref="(data:[^"]+)"([^>]*?)\/?>/g, function (_, a1, uri, a2) {
-var ch = "v" + (ctx.n++); ctx.imagens[ch] = uri;
+var ch = "v" + (ctx.n++); ctx.imagens[ch] = uri; if (ehDet) ctx.alfa[ch] = 1;
 var x = num((/\bx="([^"]*)"/.exec(a1 + a2) || [])[1], 0), y = num((/\by="([^"]*)"/.exec(a1 + a2) || [])[1], 0), w = num((/\bwidth="([^"]*)"/.exec(a1 + a2) || [])[1], 0), h = num((/\bheight="([^"]*)"/.exec(a1 + a2) || [])[1], 0);
-return "<image data-im=\"" + ch + "\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
+var gir = /\btransform="([^"]*)"/.exec(a1 + a2);
+return "<image data-im=\"" + ch + "\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"" + (gir ? " transform=\"" + gir[1] + "\"" : "") + "/>";
 });
 var sobre = "", PIx = PIm(), sv = {};
 if (ctx.inter && ctx.cfg && PIx && PIx.sobreposicao) { try { sobre = PIx.sobreposicao({ vp: vp, b: b, svg: s, I: ctx.inter, cam: ctx.cam, cfg: ctx.cfg, pr: ctx.pr, folha: ctx.fl, ix: i, saida: sv }) || ""; } catch (eSob) { sobre = ""; } }
@@ -46098,15 +46268,25 @@ lin("RT: " + (c.responsavel || E.responsavel || "")); if (c.local) lin("LOCAL: "
 lin("DATA " + txt(c.data) + "   ESC " + txt(fl.escala) + "   COD " + txt(fl.numero || (c.codigo ? c.codigo + "-" + ("0" + fl.n).slice(-2) : "")) + "   FOLHA " + ("0" + fl.n).slice(-2) + "/" + ("0" + (pr.folhas || []).length).slice(-2));
 return s;
 }
+function svgDosBlocos(blocos, rec) {
+var FDp = global.FolhaDesenho || (typeof require === "function" ? require("./folhadesenho.js") : null), s = "";
+(blocos || []).forEach(function (b) {
+if (!b) return;
+if (b.tipo === "texto") s += blocoTexto(b);
+else if (b.tipo === "tabela") s += blocoTabela(b);
+else if (b.tipo === "desenho" && b.forma !== "imagem" && FDp) s += FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec && rec.projeto) });
+});
+return s;
+}
+function comBlocos(svg, blocos, rec) {
+var s = svgDosBlocos(blocos, rec);
+return s ? String(svg).replace(/<\/svg>\s*$/, function () { return "<g data-folha-mao=\"1\">" + s + "</g></svg>"; }) : svg;
+}
 function svgDaFolha(P, pr, fl, rec, geo, dims, camadas, inter) {
 rec = rec || {}; dims = dims || {};
-var g = geo, Pp = g.papel, M = g.moldura, ctx = { n: 0, imagens: {}, cfg: camCfg(camadas), cam: { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, vps: [], inter: inter || null, pr: pr, fl: fl }, s = "";
+var g = geo, Pp = g.papel, M = g.moldura, ctx = { n: 0, imagens: {}, alfa: {}, cfg: camCfg(camadas), cam: { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, vps: [], inter: inter || null, pr: pr, fl: fl }, s = "";
 s += "<rect x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\" fill=\"#fff\"/>";
-if (fl.imagemInteira && rec.imagens && rec.imagens[fl.imagemInteira]) {
-ctx.imagens.i0 = rec.imagens[fl.imagemInteira]; s += "<image data-im=\"i0\" x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\"/>";
-} else {
-s += "<rect x=\"" + n3(M.x + 0.25) + "\" y=\"" + n3(M.y + 0.25) + "\" width=\"" + n3(M.w - 0.5) + "\" height=\"" + n3(M.h - 0.5) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.5\"/>";
-(fl.blocos || []).forEach(function (b, i) {
+function desenharBloco(b, i) {
 if (b.tipo === "viewport") s += viewport(P, b, i, rec, ctx);
 else if (b.tipo === "texto") s += blocoTexto(b);
 else if (b.tipo === "tabela") s += blocoTabela(b);
@@ -46122,7 +46302,13 @@ var uri = b.tipo === "vista" ? rec.vistas && rec.vistas[b.vistaId || b.origemVis
 if (uri) { var ch = "b" + i; ctx.imagens[ch] = uri; s += "<image data-im=\"" + ch + "\" data-fit=\"1\" x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\"/>"; }
 if (b.titulo) s += "<text x=\"" + n3(b.x) + "\" y=\"" + n3(b.y + b.h + 4) + "\" font-size=\"3.528\" fill=\"#111\">" + esc(b.titulo) + "</text>";
 }
-});
+}
+if (fl.imagemInteira && rec.imagens && rec.imagens[fl.imagemInteira]) {
+ctx.imagens.i0 = rec.imagens[fl.imagemInteira]; s += "<image data-im=\"i0\" x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\"/>";
+(fl.blocos || []).forEach(desenharBloco);
+} else {
+s += "<rect x=\"" + n3(M.x + 0.25) + "\" y=\"" + n3(M.y + 0.25) + "\" width=\"" + n3(M.w - 0.5) + "\" height=\"" + n3(M.h - 0.5) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.5\"/>";
+(fl.blocos || []).forEach(desenharBloco);
 s += coluna(P, pr, g) + carimbo(P, pr, fl, g, rec, ctx);
 if (ctx.inter && ctx.inter.indice !== false && ctx.inter.comIndice) s += "<text x=\"20\" y=\"7.4\" font-size=\"2.6\" fill=\"#0b57a4\">Indice de folhas</text><line x1=\"20\" y1=\"8.2\" x2=\"" + n3(20 + (SP() ? SP().largura("Indice de folhas", 2.6, false) : 20)) + "\" y2=\"8.2\" stroke=\"#0b57a4\" stroke-width=\"0.15\"/>";
 var PIx = global.PdfInterativo || (typeof require === "function" ? require("./pdfinterativo.js") : null);
@@ -46133,7 +46319,7 @@ var d = dims[ch]; x = +x; y = +y; w = +w; h = +h;
 if (d && d.w > 0 && d.h > 0) { var k = Math.min(w / d.w, h / d.h), nw = d.w * k, nh = d.h * k; x += (w - nw) / 2; y += (h - nh) / 2; w = nw; h = nh; }
 return "<image data-im=\"" + ch + "\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
 });
-return { svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + Pp.w + "mm\" height=\"" + Pp.h + "mm\" viewBox=\"0 0 " + Pp.w + " " + Pp.h + "\">" + s + "</svg>", imagens: ctx.imagens, cam: ctx.cam, vps: ctx.vps, rodape: ctx.rodape || null };
+return { svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + Pp.w + "mm\" height=\"" + Pp.h + "mm\" viewBox=\"0 0 " + Pp.w + " " + Pp.h + "\">" + s + "</svg>", alfa: ctx.alfa, imagens: ctx.imagens, cam: ctx.cam, vps: ctx.vps, rodape: ctx.rodape || null };
 }
 function gerar(itens, opc) {
 opc = opc || {}; var P = opc.P || global.PranchaUI, SPM = SP();
@@ -46142,13 +46328,14 @@ var todas = [], pend = [];
 var I = opc.interativo && opc.interativo.ativo !== false ? opc.interativo : null, PI = global.PdfInterativo || (typeof require === "function" ? require("./pdfinterativo.js") : null);
 if (I && !PI) I = null;
 if (I) I.comIndice = I.indice !== false && itens.length >= 1;
-itens.forEach(function (it, ix) { var r0 = svgDaFolha(P, it.pr, it.folha, it.rec, it.geo, null, null); todas.push({ it: it, imagens: r0.imagens, pref: "p" + ix + "_" }); });
+itens.forEach(function (it, ix) { var r0 = svgDaFolha(P, it.pr, it.folha, it.rec, it.geo, null, null); todas.push({ it: it, imagens: r0.imagens, alfa: r0.alfa, pref: "p" + ix + "_" }); });
 var uris = {}, dims = {};
 todas.forEach(function (t) { Object.keys(t.imagens).forEach(function (ch) { uris[t.pref + ch] = t.imagens[ch]; }); });
 if (I && I.imagem3d && /^data:image\//.test(txt(I.imagem3d.uri))) uris.capa3d = I.imagem3d.uri;
-var chaves = Object.keys(uris), cod = {};
+var chaves = Object.keys(uris), cod = {}, alfa = {};
+todas.forEach(function (t) { Object.keys(t.alfa || {}).forEach(function (ch) { alfa[t.pref + ch] = 1; }); });
 var seq = Promise.resolve();
-chaves.forEach(function (k) { seq = seq.then(function () { return codificar(uris[k]); }).then(function (r) { if (r && (typeof r.flate === "string" || typeof r.jpeg === "string")) { cod[k] = r; dims[k] = { w: r.pxW, h: r.pxH }; } }); });
+chaves.forEach(function (k) { seq = seq.then(function () { return codificar(uris[k], alfa[k] ? { alfa: true } : undefined); }).then(function (r) { if (r && (typeof r.flate === "string" || typeof r.jpeg === "string")) { cod[k] = r; dims[k] = { w: r.pxW, h: r.pxH }; } }); });
 var camTot = { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, cfgCam = camCfg(opc.camadas);
 return seq.then(function () {
 if (I) { if (cod.capa3d) I._capa3d = { w: cod.capa3d.pxW, h: cod.capa3d.pxH }; else delete I._capa3d; }
@@ -46186,7 +46373,16 @@ var w = im.naturalWidth || im.width || 1, h = im.naturalHeight || im.height || 1
 if (/^data:image\/svg/.test(uri) || !(im.naturalWidth > 0)) { var q = Math.max(1, 2400 / Math.max(w, h)); w = Math.round(w * q); h = Math.round(h * q); }
 if (Math.max(w, h) > lado) { var r = lado / Math.max(w, h); w = Math.round(w * r); h = Math.round(h * r); }
 var cv = global.document.createElement("canvas"); cv.width = w; cv.height = h;
-var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(im, 0, 0, w, h);
+var cx = cv.getContext("2d"), comAlfa = opc.alfa && typeof global.CompressionStream === "function";
+if (!comAlfa) { cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); }
+cx.drawImage(im, 0, 0, w, h);
+if (comAlfa) {
+var pa = cx.getImageData(0, 0, w, h).data, cor = new Uint8Array(w * h * 3), masc = new Uint8Array(w * h), vaza = false;
+for (var p = 0, q = 0, m = 0; p < pa.length; p += 4, m++) { var al = pa[p + 3]; masc[m] = al; if (al < 255) vaza = true; cor[q++] = al ? pa[p] : 255; cor[q++] = al ? pa[p + 1] : 255; cor[q++] = al ? pa[p + 2] : 255; }
+var zip = function (u8) { return new global.Response(new global.Blob([u8]).stream().pipeThrough(new global.CompressionStream("deflate"))).arrayBuffer().then(function (ab) { return binario(new Uint8Array(ab)); }); };
+Promise.all([zip(cor), vaza ? zip(masc) : null]).then(function (z) { var o = { flate: z[0], pxW: w, pxH: h }; if (z[1]) o.alfa = z[1]; res(o); }, function () { res(null); });
+return;
+}
 if (typeof global.CompressionStream === "function") {
 var px = cx.getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3);
 for (var i = 0, j = 0; i < px.length; i += 4) { rgb[j++] = px[i]; rgb[j++] = px[i + 1]; rgb[j++] = px[i + 2]; }
@@ -46202,7 +46398,7 @@ im.onerror = function () { res(null); };
 im.src = uri;
 });
 }
-var FolhaPdf = { CAMADAS: CAMADAS, classificar: classificar, svgDaFolha: svgDaFolha, gerar: gerar, resolverCss: resolverCss, codificarNavegador: codificarNavegador };
+var FolhaPdf = { CAMADAS: CAMADAS, classificar: classificar, svgDaFolha: svgDaFolha, svgDosBlocos: svgDosBlocos, comBlocos: comBlocos, gerar: gerar, resolverCss: resolverCss, codificarNavegador: codificarNavegador };
 global.FolhaPdf = FolhaPdf;
 if (typeof module !== "undefined" && module.exports) module.exports = FolhaPdf;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -106333,9 +106529,10 @@ tipoT("t2", "2 mm Arial (nota)", 2.0),
 tipoT("t25", "2,5 mm Arial", 2.5),
 tipoT("t35", "3,5 mm Arial", 3.5),
 tipoT("t5", "5 mm Arial", 5.0, { negrito: true }),
-tipoT("t7", "7 mm Arial", 7.0, { negrito: true })
+tipoT("t7", "7 mm Arial", 7.0, { negrito: true }),
+tipoT("tdet", "2,5 mm Arial (chamada de detalhe)", 2.5, { seta: "bolinha", fundo: "Transparente", pena: 3 })
 ];
-var SETAS = { seta: "Seta 30 graus", ponto: "Ponto", nenhuma: "Nenhuma" };
+var SETAS = { seta: "Seta 30 graus", ponto: "Ponto", bolinha: "Bolinha vazada", nenhuma: "Nenhuma" };
 var PARAMS_TIPO_TEXTO = [
 { campo: "texto", bip: "TEXT_SIZE", nome: "Tamanho do texto", grupo: "Texto", dado: "numero", un: "mm" },
 { campo: "fonte", bip: "TEXT_FONT", nome: "Fonte do texto", grupo: "Texto", dado: "texto" },
@@ -107013,6 +107210,7 @@ function opTexto(o) {
 var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "texto", x: r4(+o.x), y: r4(+o.y), texto: String(o.texto || "").trim(), tipoTexto: o.tipoTexto || "t25" };
 if (o.comLider && fin(+o.lx) && fin(+o.ly)) { it.comLider = true; it.lx = r4(+o.lx); it.ly = r4(+o.ly); }
 if (o.alinhH) it.alinhH = o.alinhH; if (fin(+o.rot)) it.rot = r4(+o.rot);
+if (o.cot === "o" || o.cot === "d") it.cot = o.cot;
 return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "Escreva o texto." };
 }
 function opSimbolo(o) {
@@ -107113,6 +107311,11 @@ return '<text x="0" y="0" font-size="100"' + (ancora ? ' text-anchor="' + ancora
 ' transform="translate(' + n4(p[0]) + " " + n4(p[1]) + ")" + (rot ? " rotate(" + n4(rot) + ")" : "") + " scale(" + n4(sx * 1e3) / 1e3 + " " + n4(s * 1e3) / 1e3 + ')" class="' + cls + '">' + conteudo + "</text>";
 }
 function largTexto(s, h, t) { return String(s).length * h * 0.56 * (t && +t.fatorLargura > 0 ? +t.fatorLargura : 1); }
+function medidaTexto(it, t, k, linhas) {
+var h = num(t && t.texto, 2.5) * k, L = linhas || String(it.texto || "").split(/\r?\n/), P = dep("SvgPdf", "./svgpdf.js"), fl = t && +t.fatorLargura > 0 ? +t.fatorLargura : 1, w = 0;
+L.forEach(function (l) { w = Math.max(w, P && P.largura ? P.largura(l, h, !!(t && t.negrito)) * fl : largTexto(l, h, t)); });
+return { h: h, lh: h * 1.45, linhas: L, w: w, x0: it.alinhH === "Centro" ? -w / 2 : it.alinhH === "Direita" ? -w : 0 };
+}
 function angLegivel(v) { var a = Math.atan2(v[1], v[0]) * 180 / Math.PI; if (a >= 89) a -= 180; else if (a < -91) a += 180; return a; }
 function fundoTexto(p, w, h, rot, ancora) {
 var x0 = ancora === "middle" ? -w / 2 : ancora === "end" ? -w : 0;
@@ -107247,17 +107450,20 @@ var cls = "a7-item a7-cota a7-cota-" + m.tipo + (/^arq/.test(String(it.auto || "
 return '<g class="' + cls + '" data-a7="' + esc(it.id) + '"' + cor + ">" + s + "</g>";
 }
 function svgTexto(it, t, k, jogo, sel, linhas) {
-var h = num(t.texto, 2.5) * k, w = penaPx(t.pena, jogo), L = linhas || String(it.texto || "").split(/\r?\n/), s = "", p = [num(it.x, 0), num(it.y, 0)];
-var anc = it.alinhH === "Centro" ? "middle" : it.alinhH === "Direita" ? "end" : "start", rot = num(it.rot, 0), lh = h * 1.45;
-var wMax = 0; L.forEach(function (l) { wMax = Math.max(wMax, largTexto(l, h, t)); });
-var x0 = anc === "middle" ? -wMax / 2 : anc === "end" ? -wMax : 0;
+var B = medidaTexto(it, t, k, linhas), h = B.h, L = B.linhas, lh = B.lh, wMax = B.w, x0 = B.x0, w = penaPx(t.pena, jogo), s = "", p = [num(it.x, 0), num(it.y, 0)];
+var anc = it.alinhH === "Centro" ? "middle" : it.alinhH === "Direita" ? "end" : "start", rot = num(it.rot, 0);
 if (it.comLider && fin(+it.lx) && fin(+it.ly)) {
 var alvo = [+it.lx, +it.ly], des = num(t.deslocChamada, 2) * k;
 var ancora = [p[0] + (alvo[0] < p[0] ? x0 - des : x0 + wMax + des), p[1] - h * 0.35];
 if (alvo[0] >= p[0] + x0 && alvo[0] <= p[0] + x0 + wMax) ancora = [p[0] + x0 + wMax / 2, alvo[1] < p[1] ? p[1] - h * 1.2 : p[1] + (L.length - 1) * lh + h * 0.5];
-s += lnS(ancora, alvo, w, "a7-l");
-var dS = unit(sub(alvo, ancora)) || [1, 0];
-if (t.seta === "ponto") s += '<circle cx="' + n4(alvo[0]) + '" cy="' + n4(alvo[1]) + '" r="' + n4(0.5 * k) + '" class="a7-cheio"/>';
+var joelho = it.cot === "o" ? [alvo[0], ancora[1]] : it.cot === "d" ? [ancora[0] + (alvo[0] < p[0] ? -3 : 3) * k, ancora[1]] : null;
+var ult = joelho || ancora, rb = t.seta === "bolinha" ? 1 * k : 0, fim = alvo;
+if (rb) { var dv = sub(alvo, ult), dl = Math.sqrt(dv[0] * dv[0] + dv[1] * dv[1]); if (dl > rb) fim = sub(alvo, mul(dv, rb / dl)); }
+if (joelho) s += lnS(ancora, joelho, w, "a7-l");
+if (!joelho || Math.abs(joelho[0] - fim[0]) > 1e-6 || Math.abs(joelho[1] - fim[1]) > 1e-6) s += lnS(ult, fim, w, "a7-l");
+var dS = unit(sub(alvo, ult)) || [1, 0];
+if (rb) s += '<circle cx="' + n4(alvo[0]) + '" cy="' + n4(alvo[1]) + '" r="' + n4(rb) + '" fill="none" stroke-width="' + w + '" ' + NS + ' class="a7-l a7-bolinha"/>';
+else if (t.seta === "ponto") s += '<circle cx="' + n4(alvo[0]) + '" cy="' + n4(alvo[1]) + '" r="' + n4(0.5 * k) + '" class="a7-cheio"/>';
 else if (t.seta !== "nenhuma") s += marcaS(alvo, dS, { marca: "seta" }, k, w);
 }
 if (t.fundo !== "Transparente" || t.borda) {
@@ -107476,6 +107682,10 @@ function P(p, m) { m = m || 0; if (!p || !fin(p[0]) || !fin(p[1])) return; b.x0 
 a.itens.forEach(function (o) {
 var it = o.it;
 if (fin(+it.x)) P([+it.x, +it.y], 12 * k);
+if (it.tipo === "texto" && fin(+it.x) && fin(+it.y)) {
+var B = medidaTexto(it, o.t, k), gr = num(it.rot, 0) * Math.PI / 180, cg = Math.cos(gr), sg = Math.sin(gr);
+[[B.x0, -B.h], [B.x0 + B.w, -B.h], [B.x0, (B.linhas.length - 1) * B.lh], [B.x0 + B.w, (B.linhas.length - 1) * B.lh]].forEach(function (c) { P([+it.x + c[0] * cg - c[1] * sg, +it.y + c[0] * sg + c[1] * cg], 2 * k); });
+}
 if (it.tipo === "nivelCota") P([+it.x + (it.lado === "esq" ? -1 : 1) * (largTexto(textoNivelCota(it), 2.5 * k, null) + 6 * k), +it.y], 3 * k);
 if (fin(+it.lx)) P([+it.lx, +it.ly], 4 * k);
 arr(it.pts).forEach(function (q) { P([+q.x, +q.y], 4 * k); });
@@ -124299,7 +124509,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = FamiliasAg
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/propriasra.js ==== */
 try {
-(function (g) { var L = [{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","custoUnitario":699.39,"custoMO":0,"custoMAT":699.39,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Mdf Branco Diamante 18mm 2 faces Duratex, a vista R$ 699,39 (indisponivel em 20/10/2026) https://www.madeiramadeira.com.br/mdf-branco-diamante-18mm-1850-x-2750mm-2-faces-duratex-394067604.html | outras: Fibraplac R$ 454,33 (MadeiraMadeira); SINAPI MG 06/2026 34665 R$ 65,69/m2 = R$ 334,19/chapa"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","custoUnitario":669.39,"custoMO":0,"custoMAT":669.39,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Mdf Freijo Puro 18mm 2 faces Duratex, a vista R$ 669,39 https://www.madeiramadeira.com.br/mdf-freijo-puro-18mm-1850-x-2750mm-2-faces-duratex-290198842.html | outras: Cumaru Raiz 564,08; Amendoeira 550,28; Carvalho Poro 526,30; Amendola Rustica 521,06; Linho Couro 463,36"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","custoUnitario":351.86,"custoMO":0,"custoMAT":351.86,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Mdf Branco 6mm 2 faces Fibraplac, a vista R$ 351,86 (indisponivel; ficha com espessura inconsistente) https://www.madeiramadeira.com.br/mdf-branco-6mm-1850-x-2750mm-2-faces-chapa-fibraplac-664952399.html | outra: SINAPI MG 06/2026 34669 R$ 36,38/m2 = R$ 185,08/chapa"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","custoUnitario":1.568,"custoMO":0,"custoMAT":1.568,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Fita de Borda Pvc Branco Tx 22mm x 20m, a vista R$ 31,36 / 20 m = R$ 1,568/m https://www.madeiramadeira.com.br/fita-de-borda-pvc-branco-tx-22mm-x-20m-769858831.html"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","custoUnitario":4.5685,"custoMO":0,"custoMAT":4.5685,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Fita de Borda Rehau Carvalho Indiano 22mm 20 m, a vista R$ 91,37 / 20 m = R$ 4,5685/m (indisponivel) https://www.madeiramadeira.com.br/fita-de-borda-rehau-carvalho-indiano-22mm-com-20mt-621607759.html | outras: Oasis Proadec 84,20; Carvalho Dian 54,80; Carvalho Berlin 54,65; Carvalho Hanover 48,40; Brise 36,16 (20 m)"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","custoUnitario":4.09,"custoMO":0,"custoMAT":4.09,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: GMAD, Dobradica Ms Slow Reta Calco Fixo TN - FGVTN, R$ 4,09 (indisponivel) https://www.gmad.com.br/produto/dobradica-ms-slow-reta-calco-fixo-tn-fgvtn-151890 | outra: HD Ferragens kit 10 R$ 30,94 = 3,09/un (MadeiraMadeira)"},{"codigo":"PROP-9307","descricao":"CORREDICA TELESCOPICA 45 CM COM AMORTECEDOR (PAR)","unidade":"par","custoUnitario":38.9,"custoMO":0,"custoMAT":38.9,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Corredica Telescopica Trilho Amortecedor Gaveta Armario 45cm, R$ 38,90 o par https://www.madeiramadeira.com.br/corredica-telescopica-trilho-amortecedor-gaveta-armario-45cm-565122337.html | outra: Metalnox kit 2 pares R$ 54,90 = 27,45/par"},{"codigo":"PROP-9308","descricao":"PE PLASTICO REGULAVEL PARA MOVEL (BASE DE ARMARIO)","unidade":"un","custoUnitario":5.9,"custoMO":0,"custoMAT":5.9,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: GMAD, Pe Plastico Regulavel 192mm Branco, R$ 5,90 (indisponivel) https://www.gmad.com.br/produto/pe-plastico-regulavel-192mm-branco-150730"},{"codigo":"PROP-9309","descricao":"TUBO CABIDEIRO OBLONGO PARA GUARDA-ROUPA","unidade":"m","custoUnitario":53.12,"custoMO":0,"custoMAT":53.12,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Tubo Cabideiro Canaletado Aluminio Oblongo 3 m, R$ 159,36 / 3 m = R$ 53,12/m (indisponivel) https://www.madeiramadeira.com.br/tubo-cabideiro-canaletado-aluminio-oblongo-3-mts-4651448.html | outras: Renna inox 3 m R$ 48,20; GMAD cromado 3 m R$ 31,36"},{"codigo":"PROP-9310","descricao":"SUPORTE LATERAL PARA TUBO CABIDEIRO OBLONGO","unidade":"un","custoUnitario":6.36,"custoMO":0,"custoMAT":6.36,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Suporte Lateral Cabideiro Tubo Oblongo 10 pecas, R$ 63,60 / 10 = R$ 6,36/un (indisponivel) https://www.madeiramadeira.com.br/suporte-lateral-cabideiro-guarda-roupa-tubo-oblongo-10-pecas-3431368.html"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","custoUnitario":215.3,"custoMO":0,"custoMAT":215.3,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: GMAD, Puxador Cardif 420mm Aluminio Anodizado Fosco - Zen, R$ 215,30 https://www.gmad.com.br/produto/puxador-cardif-420mm-aluminio-anodizado-fosco-zen-150975"},{"codigo":"PROP-MOB-9001","descricao":"ARMARIO PLANEJADO BALCAO BASE (COZINHA/BANHEIRO/AREA) EM MDF 18 MM BRANCO, FRENTE BRANCA, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, PES REGULAVEIS, SEM TAMPO - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1223.05,"custoMO":308.04,"custoMAT":915.01,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.8745,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo | corpo 1.59200 m2 + frente 0.52210 m2 = 2.11410 m2 de pecas / (5,0875 m2 x 0,90) = 0.4617 chapa por modulo / 0.5280 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":13.9307,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"6.396 m de borda aparente x 1,15 (perda provisoria RA) / 0.5280 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.52800 m2 / (5,0875 x 0,90) = 0.1153 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":3.7879,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.5280 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":1.894,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.5280 m2"},{"codigo":"PROP-9308","descricao":"PE PLASTICO REGULAVEL PARA MOVEL (BASE DE ARMARIO)","unidade":"un","coeficiente":7.5758,"custoUnitario":5.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"4 pes regulaveis / 0.5280 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":37.8788,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"20 parafusos 4,8x40 (base 6, travessas 8, prateleira 6) / 0.5280 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":68.1819,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"36 parafusos 3,5x25 (fundo 20 a cada 15 cm, dobradicas 8, pes 8) / 0.5280 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9002","descricao":"ARMARIO PLANEJADO BALCAO BASE EM MDF 18 MM, CAIXA BRANCA E FRENTE AMADEIRADA/COR, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, PES REGULAVEIS, SEM TAMPO - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1258.43,"custoMO":308.04,"custoMAT":950.39,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.6586,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo | corpo (caixa) 1.59200 m2 / (5,0875 x 0,90) = 0.3477 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.216,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 0.52210 m2 / (5,0875 x 0,90) = 0.1140 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":13.9307,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"6.396 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 0.5280 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.52800 m2 / (5,0875 x 0,90) = 0.1153 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":3.7879,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.5280 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":1.894,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.5280 m2"},{"codigo":"PROP-9308","descricao":"PE PLASTICO REGULAVEL PARA MOVEL (BASE DE ARMARIO)","unidade":"un","coeficiente":7.5758,"custoUnitario":5.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"4 pes regulaveis / 0.5280 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":37.8788,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"20 parafusos 4,8x40 (base 6, travessas 8, prateleira 6) / 0.5280 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":68.1819,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"36 parafusos 3,5x25 (fundo 20 a cada 15 cm, dobradicas 8, pes 8) / 0.5280 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9003","descricao":"ARMARIO PLANEJADO AEREO EM MDF 18 MM BRANCO, FRENTE BRANCA, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, FIXADO EM PAREDE - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1168.5,"custoMO":308.04,"custoMAT":860.46,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.7989,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm | corpo 1.12148 m2 + frente 0.41482 m2 = 1.53630 m2 de pecas / (5,0875 m2 x 0,90) = 0.3355 chapa por modulo / 0.4200 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":15.5415,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"5.676 m de borda aparente x 1,15 (perda provisoria RA) / 0.4200 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.42000 m2 / (5,0875 x 0,90) = 0.0917 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.4200 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":2.381,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.4200 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":9.5239,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (fixacao na parede) / 0.4200 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":42.8572,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"18 parafusos 4,8x40 / 0.4200 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":61.9048,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"26 parafusos 3,5x25 (fundo 18, dobradicas 8) / 0.4200 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9004","descricao":"ARMARIO PLANEJADO AEREO EM MDF 18 MM, CAIXA BRANCA E FRENTE AMADEIRADA/COR, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, FIXADO EM PAREDE - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1208.73,"custoMO":308.04,"custoMAT":900.69,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.5832,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm | corpo (caixa) 1.12148 m2 / (5,0875 x 0,90) = 0.2449 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2158,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 0.41482 m2 / (5,0875 x 0,90) = 0.0906 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":15.5415,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"5.676 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 0.4200 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.42000 m2 / (5,0875 x 0,90) = 0.0917 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.4200 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":2.381,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.4200 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":9.5239,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (fixacao na parede) / 0.4200 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":42.8572,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"18 parafusos 4,8x40 / 0.4200 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":61.9048,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"26 parafusos 3,5x25 (fundo 18, dobradicas 8) / 0.4200 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9005","descricao":"GUARDA-ROUPA PLANEJADO EM MDF 18 MM BRANCO, PORTAS DE ABRIR BRANCAS, GAVETAS INTERNAS COM CORREDICA, CABIDEIRO, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1235.18,"custoMO":308.04,"custoMAT":927.14,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.7504,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape | corpo 5.86904 m2 + frente 2.37683 m2 = 8.24587 m2 de pecas / (5,0875 m2 x 0,90) = 1.8009 chapa por modulo / 2.4000 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":12.7401,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"26.588 m de borda aparente x 1,15 (perda provisoria RA) / 2.4000 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2922,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 3.21000 m2 / (5,0875 x 0,90) = 0.7011 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.1667,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"10 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 2.4000 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":0.8334,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 2.4000 m2"},{"codigo":"PROP-9307","descricao":"CORREDICA TELESCOPICA 45 CM COM AMORTECEDOR (PAR)","unidade":"par","coeficiente":0.8334,"custoUnitario":38.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 pares de corredica (2 gavetas internas) / 2.4000 m2 de frente"},{"codigo":"PROP-9309","descricao":"TUBO CABIDEIRO OBLONGO PARA GUARDA-ROUPA","unidade":"m","coeficiente":0.4017,"custoUnitario":53.12,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"0,964 m de tubo cabideiro / 2.4000 m2 de frente"},{"codigo":"PROP-9310","descricao":"SUPORTE LATERAL PARA TUBO CABIDEIRO OBLONGO","unidade":"un","coeficiente":0.8334,"custoUnitario":6.36,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 suportes de tubo / 2.4000 m2 de frente"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":1.6667,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 2.4000 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":21.6667,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"52 parafusos 4,8x40 (base/topo 16, prateleiras 16, rodape 4, gavetas 16) / 2.4000 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":62.5,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"150 parafusos 3,5x25 (fundo 46, fundos de gaveta 36, dobradicas 40, corredicas 24, suportes 4) / 2.4000 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9006","descricao":"GUARDA-ROUPA PLANEJADO EM MDF 18 MM, CAIXA BRANCA E PORTAS DE ABRIR AMADEIRADAS/COR, GAVETAS INTERNAS COM CORREDICA, CABIDEIRO, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1266.91,"custoMO":308.04,"custoMAT":958.87,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.5341,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape | corpo (caixa) 5.86904 m2 / (5,0875 x 0,90) = 1.2818 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2163,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 2.37683 m2 / (5,0875 x 0,90) = 0.5191 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":12.7401,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"26.588 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 2.4000 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2922,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 3.21000 m2 / (5,0875 x 0,90) = 0.7011 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.1667,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"10 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 2.4000 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":0.8334,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 2.4000 m2"},{"codigo":"PROP-9307","descricao":"CORREDICA TELESCOPICA 45 CM COM AMORTECEDOR (PAR)","unidade":"par","coeficiente":0.8334,"custoUnitario":38.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 pares de corredica (2 gavetas internas) / 2.4000 m2 de frente"},{"codigo":"PROP-9309","descricao":"TUBO CABIDEIRO OBLONGO PARA GUARDA-ROUPA","unidade":"m","coeficiente":0.4017,"custoUnitario":53.12,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"0,964 m de tubo cabideiro / 2.4000 m2 de frente"},{"codigo":"PROP-9310","descricao":"SUPORTE LATERAL PARA TUBO CABIDEIRO OBLONGO","unidade":"un","coeficiente":0.8334,"custoUnitario":6.36,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 suportes de tubo / 2.4000 m2 de frente"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":1.6667,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 2.4000 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":21.6667,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"52 parafusos 4,8x40 (base/topo 16, prateleiras 16, rodape 4, gavetas 16) / 2.4000 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":62.5,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"150 parafusos 3,5x25 (fundo 46, fundos de gaveta 36, dobradicas 40, corredicas 24, suportes 4) / 2.4000 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9007","descricao":"ARMARIO PLANEJADO TORRE/PANELEIRO/DESPENSA ALTO EM MDF 18 MM BRANCO, FRENTE BRANCA, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1236.08,"custoMO":308.04,"custoMAT":928.04,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.7637,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm | corpo 4.20912 m2 + frente 1.66483 m2 = 5.87395 m2 de pecas / (5,0875 m2 x 0,90) = 1.2829 chapa por modulo / 1.6800 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":11.1934,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"16.352 m de borda aparente x 1,15 (perda provisoria RA) / 1.6800 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 1.68000 m2 / (5,0875 x 0,90) = 0.3669 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"8 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 1.6800 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":1.1905,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 1.6800 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2.381,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 1.6800 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":26.1905,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"44 parafusos 4,8x40 / 1.6800 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":44.0477,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"74 parafusos 3,5x25 (fundo 42, dobradicas 32) / 1.6800 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9008","descricao":"ARMARIO PLANEJADO TORRE/PANELEIRO/DESPENSA ALTO EM MDF 18 MM, CAIXA BRANCA E FRENTE AMADEIRADA/COR, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1263.16,"custoMO":308.04,"custoMAT":955.12,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.5472,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm | corpo (caixa) 4.20912 m2 / (5,0875 x 0,90) = 0.9193 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2165,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 1.66483 m2 / (5,0875 x 0,90) = 0.3636 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":11.1934,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"16.352 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 1.6800 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 1.68000 m2 / (5,0875 x 0,90) = 0.3669 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"8 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 1.6800 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":1.1905,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 1.6800 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2.381,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 1.6800 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":26.1905,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"44 parafusos 4,8x40 / 1.6800 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":44.0477,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"74 parafusos 3,5x25 (fundo 42, dobradicas 32) / 1.6800 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9009","descricao":"PAINEL DE PAREDE EM MDF 18 MM AMADEIRADO/COR 2 FACES (PAINEL DE TV OU CABECEIRA LISA, SEM ESTOFAMENTO), BORDAS COM FITA PVC, FIXADO COM BUCHA E PARAFUSO - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de painel. Painel tipico 1,80 x 1,20 m (faixa dos paineis/cabeceiras do catalogo). Chapa com aproveitamento 90 % (Arauco). MO: SEINFRA-CE 028.1 C2910 'PRATELEIRA DE MADEIRA DE LEI PLAINADA' = 0,923 h carpinteiro + 0,923 h ajudante por m2 (unica analoga achada para painel fixado em parede). Precos lidos em 20/10/2026.","referenciaCodigo":"SEINFRA-CE C2910","custoUnitario":217.93,"custoMO":55.39,"custoMAT":162.54,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2185,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"1 m2 de painel / (5,0875 m2 x 0,90) = chapa por m2"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":3.1945,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"painel tipico 1,80 x 1,20 m: perimetro 6.00 m x 1,15 / 2.16 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2.7778,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"6 buchas S10 com parafuso por painel tipico / 2.16 m2"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.923,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 C2910 'PRATELEIRA DE MADEIRA DE LEI PLAINADA' = 0,923 h carpinteiro + 0,923 h ajudante por m2 (unica analoga achada para painel fixado em parede)"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.923,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 C2910 'PRATELEIRA DE MADEIRA DE LEI PLAINADA' = 0,923 h carpinteiro + 0,923 h ajudante por m2 (unica analoga achada para painel fixado em parede)"}]},{"codigo":"PROP-MOB-9010","descricao":"NICHO DE PAREDE EM MDF 18 MM AMADEIRADO/COR, 60 X 30 X 25 CM (L X A X P), SEM FUNDO, BORDAS COM FITA PVC, FIXADO EM PAREDE - FORNECIMENTO E INSTALACAO","unidade":"un","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por unidade. Chapa com aproveitamento 90 % (Arauco). MO pela taxa de armario por m2 de frente (SEINFRA-CE C0228) aplicada aos 0,18 m2 de frente. Precos lidos em 20/10/2026.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":126.94,"custoMO":51.86,"custoMAT":75.08,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.0944,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"nicho 60 x 30 x 25 cm (Tok&Stok Squad 60x25x30): pecas 0.4320 m2 / (5,0875 x 0,90)"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":1.9872,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"borda frontal 1.728 m x 1,15"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":8,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"8 parafusos 4,8x40 (4 cantos x 2)"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"2 buchas S10 com parafuso (fixacao)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.864,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"4,8 h/m2 de frente (SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273) x 0,18 m2 de frente do nicho"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.864,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"idem, ajudante 4,8 h/m2 x 0,18 m2"}]},{"codigo":"PROP-OBRA-9301","descricao":"BANHEIRA DE HIDROMASSAGEM ACRILICA 170 X 80 CM, 1 MOTOBOMBA E AQUECEDOR, PADRAO ASTRA CAPRI GRAN LUXO P3 OU EQUIVALENTE","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":7022.4,"custoMO":0,"custoMAT":7022.4,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Casas Bahia, Astra Capri Gran Luxo P3 110V com aquecedor 170x80, R$ 7.022,40 no cartao (o maior dos 3 achados: Extra Capri Luxo P3 220V R$ 6.549,51; Telhanorte Ouro Fino Premium 170x80x42 R$ 5.499,90). Lido no resultado de busca em 04/12/2026 (as paginas recusam leitura automatica) - conferir com o fornecedor antes da proposta.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9302","descricao":"COIFA DE PAREDE PIRAMIDAL EM ACO INOX 90 CM (BRASTEMP BAI91BR OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":1676,"custoMO":0,"custoMAT":1676,"custoEQ":0,"categoria":"MAT","observacao":"catalogo de mobiliario do sistema (js/mobcatalogo.js, coifa-brastemp-bai91br): VAREJO www.brastemp.com.br a vista, 20/10/2026, R$ 1.676,00","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9303","descricao":"LUMINARIA PAINEL PLAFON LED DE SOBREPOR, QUADRADA *30 X 30* CM, 24 W, BIVOLT (EQUIVALENTE AO INSUMO SINAPI 44795, SEM PRECO NA SINAPI 06/2026)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":63.9,"custoMO":0,"custoMAT":63.9,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Telhanorte, Painel de LED Sobrepor Quadrado 30x30 cm 24 W 6500K Avant (ref. 1775227) R$ 63,90 - https://www.telhanorte.com.br/led-painel-de-sobrepor-quadrado-30x30cm-24w-6500k-branco-pop-nh1680-avant-1775227/p (preco lido no resultado de busca em 04/12/2026; a pagina hoje mostra o produto indisponivel e sem preco). O maior dos 3 achados: Loja do Mecanico, Plafon LED Quadrado Sobrepor 24W 4000K Amatools R$ 50,48 (pagina lida em 04/12/2026, sem estoque) - https://www.lojadomecanico.com.br/produto/633396/69/883/plafon-led-quadrado-sobrepor-24w-4000k-branco-amatools-5200056 ; Telhanorte, Painel LED 24W Lux Quadrado Sobrepor 6500K Taschibra (ref. 1515047) lista R$ 42,90 (pagina lida em 04/12/2026) - https://www.telhanorte.com.br/painel-led-de-sobrepor-quadrado-315x31cm-24w-6500k-branco-autovolt-taschibra-1515047/p . Nao usados: anuncio de marketplace no Extra (Foxlux, R$ 230,91; pagina recusou a leitura, HTTP 403) e lista de busca do Magazine Luiza (pagina recusou a leitura) - sem o produto e o preco conferidos.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9304","descricao":"QUADRO DE DISTRIBUICAO DE EMBUTIR EM CHAPA DE ACO GALVANIZADO, COM BARRAMENTO TRIFASICO 225 A, PARA 70 DISJUNTORES DIN (SEM DISJUNTORES)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":2076.9,"custoMO":0,"custoMAT":2076.9,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Loja Agrometal, Quadro Distribuicao Embutir 225A Trifasico 70 Disj Gomes (ref. 461, chapa galvanizada) R$ 2.076,90 no cartao - https://www.lojaagrometal.com.br/produto/quadro-distribuicao-embutir-225a-trifasico-70-disj-gomes-94338 (pagina lida em 04/12/2026; produto indisponivel no momento). O maior dos 3 achados: Mega Paineis Eletricos, Quadro Distribuicao 70 Disjuntores Din Barramento Trifasico 200A Embutir 1000 x 380 x 120 mm (QDE-70T200) lista R$ 1.491,00 - https://www.megapaineiseletricos.com.br/quadro-de-distribuicao-200a-embutir/qd-70-circ-trifasico-1000x380x120mm (lida em 04/12/2026, disponivel em 3 dias uteis); Eletro FM, Quadro de Distribuicao em chapa metalica p/ 70 disjuntor DIN c/ barramento 225A Embutir R$ 1.104,26 - https://www.eletrofm.com.br/automacao/caixa-quadro-de-comando/quadro-de-distribuicao-em-chapa-metalica-p-70-disjuntor-din-c-barram-225a-embutir/ (lida em 04/12/2026, em estoque).","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9305","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 100 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (ALBACETE OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":5656.73,"custoMO":0,"custoMAT":5656.73,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 100 Lt (cod. 037923) R$ 5.656,73 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina em 21/10/2026, js/hidprecomercadodados.js; em 04/12/2026 a pagina mostra so o 'a partir de' R$ 4.477,95, sem as variacoes). O maior dos achados: Carrapeta vertical aco 316 100 Lt R$ 5.646,26 e vertical aco 304 100 Lt R$ 4.716,92 (21/10/2026, mesma loja); Aquecedores Farias, Aquecedor Boiler Eletrico por Acumulacao Thermotini Horizontal 100 L aco inox 304 alta pressao (EHAP100) lista R$ 4.699,99 - https://www.aquecedoresfarias.com.br/aquecedor-boiler-eletrico-por-acumulacao-thermotini-horizontal-100-litros-alta-pressao (lida em 04/12/2026, disponibilidade imediata). Nao usados: anuncios de usados/marketplace (OLX) sem procedencia.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9306","descricao":"VALVULA DE SEGURANCA (ALIVIO DE PRESSAO) PARA BOILER, 1 POL. BSP, 4 BAR (CALEFFI 531 OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":634.55,"custoMO":0,"custoMAT":634.55,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Hidrotermicos (hidro.eco.br), 5316 Valvula Alivio de Pressao de Seguranca para Boiler 1\"-1.1/4\" R$ 634,55 - https://www.hidro.eco.br/5316-valvula-de-seguranca (21/10/2026, js/hidprecomercadodados.js). O maior de 4: Aclon Center Caleffi 531640 R$ 614,39; Conexo Pecas 6 bar 1\" R$ 584,83; Energia Solucoes em Aquecimento Caleffi 531640 R$ 562,29 (todos 21/10/2026).","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9101","descricao":"REVESTIMENTO DE PAREDE EM PEDRA MOLEDO (QUARTZITO OU CALCARIO LAMINADO SERRADO) ASSENTADA COM ARGAMASSA COLANTE AC III SOBRE ARGAMASSA 1:3","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI MG 06/2026 so tem pedra natural em PISO. Mesmos insumos, coeficientes e mao de obra da 101731 (piso em pedra Sao Tome assentado sobre argamassa 1:3, AF_02/2026); a pedra e o insumo 4710 (quartzito/calcario laminado serrado).","referenciaCodigo":"SINAPI 101731","custoUnitario":387.44,"custoMO":77.49,"custoMAT":309.87,"custoEQ":0.08,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"4710","descricao":"PEDRA QUARTZITO OU CALCARIO LAMINADO, SERRADA, TIPO CARIRI, ITACOLOMI, LAGOA SANTA, LUMINARIA, PIRENOPOLIS, SAO TOME OU OUTRAS SIMILARES DA REGIAO, *20 X *40 CM, E= *1,5 A *2,5 CM","unidade":"M2","coeficiente":1.075,"custoUnitario":255.82,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"pedra laminada serrada: coeficiente da 101731 (perda inclusa) | preco: analitico MG 06/2026 (o sintetico de MG nao tem preco para este insumo)"},{"codigo":"37595","descricao":"ARGAMASSA COLANTE TIPO AC III","unidade":"KG","coeficiente":6.85,"custoUnitario":2.12,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"argamassa colante AC III: coeficiente da 101731 | preco: sintetico MG 06/2026"},{"codigo":"87298","descricao":"ARGAMASSA TRAÇO 1:3 (EM VOLUME DE CIMENTO E AREIA MÉDIA ÚMIDA) PARA CONTRAPISO, PREPARO MECÂNICO COM BETONEIRA 400 L. AF_08/2019","unidade":"M3","coeficiente":0.0307,"custoUnitario":807.33,"custoMO":142.1465,"custoMAT":662.5236,"custoEQ":2.6599,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"argamassa 1:3 de regularizacao: coeficiente da 101731"},{"codigo":"88309","descricao":"PEDREIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.25,"custoUnitario":33.62,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"pedreiro: coeficiente da 101731"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.25,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"servente: coeficiente da 101731"}]},{"codigo":"PROP-OBRA-9102","descricao":"ACABAMENTO EFEITO CONCRETO APARENTE SOBRE REBOCO: TEXTURA ACRILICA EM 2 DEMAOS E PINTURA HIDROFUGANTE COM SILICONE EM 2 DEMAOS","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI nao tem o acabamento de concreto aparente sobre alvenaria. Soma de composicoes SINAPI de mesma natureza: 95305 (textura acrilica, uma demao) x 2 + 102489 (hidrofugante com silicone, 2 demaos). O chapisco e o emboco sao os da parede.","referenciaCodigo":"SINAPI 95305 + 102489","custoUnitario":61.02,"custoMO":29.88,"custoMAT":31.14,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"95305","descricao":"TEXTURA ACRÍLICA, APLICAÇÃO MANUAL EM PAREDE, UMA DEMÃO. AF_04/2023","unidade":"M2","coeficiente":2,"custoUnitario":15.73,"custoMO":6.7172,"custoMAT":9.0128,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"textura acrilica: 2 demaos (a 95305 e de uma demao)"},{"codigo":"102489","descricao":"PINTURA HIDROFUGANTE COM SILICONE, APLICAÇÃO MANUAL, 2 DEMÃOS. AF_05/2021","unidade":"M2","coeficiente":1,"custoUnitario":29.56,"custoMO":16.4489,"custoMAT":13.1111,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"hidrofugante com silicone, 2 demaos (protecao do efeito concreto)"}]},{"codigo":"PROP-OBRA-9103","descricao":"FORRO DE BEIRAL EXTERNO EM PLACA CIMENTICIA LISA E = 10 MM SOBRE ESTRUTURA DE ACO ZINCADO (PERFIL CANALETA C, PENDURAIS E FIXACOES)","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI so tem o forro de drywall (gesso) para ambiente interno. Insumos e mao de obra da 96110 (forro em drywall com estrutura, AF_08/2023) com a placa de gesso 39413 trocada pela placa cimenticia 11062 (area externa).","referenciaCodigo":"SINAPI 96110","custoUnitario":109.24,"custoMO":30.51,"custoMAT":78.73,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.5456,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"mao de obra da 96110"},{"codigo":"88278","descricao":"MONTADOR DE ESTRUTURAS METÁLICAS COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.5456,"custoUnitario":31.04,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"mao de obra da 96110"},{"codigo":"43131","descricao":"ARAME GALVANIZADO 6 BWG, D = 5,16 MM (0,157 KG/M), OU 8 BWG, D = 4,19 MM (0,101 KG/M), OU 10 BWG, D = 3,40 MM (0,0713 KG/M)","unidade":"KG","coeficiente":0.0616,"custoUnitario":23.14,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"40547","descricao":"PARAFUSO ZINCADO, AUTO BROCANTE, FLANGEADO, 4,2 MM X 19 MM","unidade":"CENTO","coeficiente":0.0204,"custoUnitario":31.56,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39443","descricao":"PARAFUSO DRY WALL, EM ACO ZINCADO, CABECA LENTILHA E PONTA BROCA (LB), LARGURA 4,2 MM, COMPRIMENTO 13 MM","unidade":"UN","coeficiente":2.0446,"custoUnitario":0.28,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39435","descricao":"PARAFUSO DRY WALL, EM ACO FOSFATIZADO, CABECA TROMBETA E PONTA AGULHA (TA), COMPRIMENTO 25 MM","unidade":"UN","coeficiente":9.6469,"custoUnitario":0.12,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39434","descricao":"MASSA DE REJUNTE EM PO PARA DRYWALL, A BASE DE GESSO, SECAGEM RAPIDA, PARA TRATAMENTO DE JUNTAS DE CHAPA DE GESSO (NECESSITA ADICAO DE AGUA)","unidade":"KG","coeficiente":0.6926,"custoUnitario":3.73,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39432","descricao":"FITA DE PAPEL REFORCADA COM LAMINA DE METAL PARA REFORCO DE CANTOS DE CHAPA DE GESSO PARA DRYWALL","unidade":"M","coeficiente":1.4276,"custoUnitario":2.98,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39430","descricao":"PENDURAL OU PRESILHA REGULADORA, EM ACO GALVANIZADO, COM CORPO, MOLA E REBITE, PARA PERFIL TIPO CANALETA DE ESTRUTURA EM FORROS DRYWALL","unidade":"UN","coeficiente":2.0446,"custoUnitario":1.87,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39427","descricao":"PERFIL CANALETA, FORMATO C, EM ACO ZINCADO, PARA ESTRUTURA FORRO DRYWALL, E = 0,5 MM, *46 X 18* (L X H), COMPRIMENTO 3 M","unidade":"M","coeficiente":2.2212,"custoUnitario":4.97,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"11062","descricao":"PLACA CIMENTICIA LISA E = 10 MM, DE 1,20 X *2,50* M (SEM AMIANTO)","unidade":"M2","coeficiente":1.0838,"custoUnitario":49.11,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"placa cimenticia 10 mm no lugar da placa de gesso 39413 (beiral externo): mesmo coeficiente da 96110 | preco: sintetico MG 06/2026"}]},{"codigo":"PROP-OBRA-9104","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 100 L, ALTA PRESSAO, INOX, 220 V, COM VALVULA DE SEGURANCA - FORNECIMENTO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI e a SUDECAP nao tem boiler eletrico. Fornecimento: insumos proprios PROP-OBRA-9305 (boiler 100 L, o volume do modelo) e PROP-OBRA-9306 (valvula de seguranca na entrada de agua fria, manual do fabricante), precos de mercado (cotacao RA de 21/10/2026, data-base). Instalacao: encanador e auxiliar com os coeficientes da 103517 (aquecedor de acumulacao compacto, a composicao SINAPI analoga). O circuito eletrico e da eletrica.","referenciaCodigo":"SINAPI 103517 (MO)","custoUnitario":6386.73,"custoMO":95.45,"custoMAT":6291.28,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9305","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 100 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (ALBACETE OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":5656.73,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"o boiler eletrico 100 L | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 100 Lt (cod. 037923) R$ 5.656,73 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina em 21/10/2026, js/hidprecomercadodados.js; em 04/12/2026 a pagina mostra so o 'a partir de' R$ 4.477,95, sem as variacoes). O maior dos achados: Carrapeta vertical aco 316 100 Lt R$ 5.646,26 e vertical aco 304 100 Lt R$ 4.716,92 (21/10/2026, mesma loja); Aquecedores Farias, Aquecedor Boiler Eletrico por Acumulacao Thermotini Horizontal 100 L aco inox 304 alta pressao (EHAP100) lista R$ 4.699,99 - https://www.aquecedoresfarias.com.br/aquecedor-boiler-eletrico-por-acumulacao-thermotini-horizontal-100-litros-alta-pressao (lida em 04/12/2026, disponibilidade imediata). Nao usados: anuncios de usados/marketplace (OLX) sem procedencia.","conferir":true},{"codigo":"PROP-OBRA-9306","descricao":"VALVULA DE SEGURANCA (ALIVIO DE PRESSAO) PARA BOILER, 1 POL. BSP, 4 BAR (CALEFFI 531 OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":634.55,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a valvula de seguranca | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Hidrotermicos (hidro.eco.br), 5316 Valvula Alivio de Pressao de Seguranca para Boiler 1\"-1.1/4\" R$ 634,55 - https://www.hidro.eco.br/5316-valvula-de-seguranca (21/10/2026, js/hidprecomercadodados.js). O maior de 4: Aclon Center Caleffi 531640 R$ 614,39; Conexo Pecas 6 bar 1\" R$ 584,83; Energia Solucoes em Aquecimento Caleffi 531640 R$ 562,29 (todos 21/10/2026).","conferir":true},{"codigo":"88267","descricao":"ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":32.99,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"encanador: coeficiente da 103517"},{"codigo":"88248","descricao":"AUXILIAR DE ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":27.02,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de encanador: coeficiente da 103517"}],"conferir":true},{"codigo":"PROP-OBRA-9105","descricao":"BANHEIRA DE HIDROMASSAGEM ACRILICA 170 X 80 CM COM MOTOBOMBA E AQUECEDOR - FORNECIMENTO E INSTALACAO HIDRAULICA","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI nao tem banheira. Fornecimento: insumo proprio PROP-OBRA-9301 (preco de mercado, cotacao RA 04/12/2026). Instalacao: encanador e servente da 86872 (tanque de louca com coluna), a louca com a maior mao de obra de instalacao da SINAPI MG. O ponto eletrico do motor e o circuito da eletrica.","referenciaCodigo":"SINAPI 86872 (MO)","custoUnitario":7107.11,"custoMO":84.71,"custoMAT":7022.4,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9301","descricao":"BANHEIRA DE HIDROMASSAGEM ACRILICA 170 X 80 CM, 1 MOTOBOMBA E AQUECEDOR, PADRAO ASTRA CAPRI GRAN LUXO P3 OU EQUIVALENTE","unidade":"UN","coeficiente":1,"custoUnitario":7022.4,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a banheira | PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Casas Bahia, Astra Capri Gran Luxo P3 110V com aquecedor 170x80, R$ 7.022,40 no cartao (o maior dos 3 achados: Extra Capri Luxo P3 220V R$ 6.549,51; Telhanorte Ouro Fino Premium 170x80x42 R$ 5.499,90). Lido no resultado de busca em 04/12/2026 (as paginas recusam leitura automatica) - conferir com o fornecedor antes da proposta.","conferir":true},{"codigo":"88267","descricao":"ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.8752,"custoUnitario":32.99,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"encanador: coeficiente da 86872"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.9183,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"servente: coeficiente da 86872"}],"conferir":true},{"codigo":"PROP-OBRA-9106","descricao":"REVESTIMENTO DE FORNALHA EM TIJOLO CERAMICO REFRATARIO 6,3 X 11,4 X 22,9 CM, ASSENTADO COM ARGAMASSA","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI nao tem fornalha refrataria. Tijolo refratario 10617 (SINAPI) em espelho, junta de 1 cm; argamassa de assentamento 1:3 (a argamassa refrataria nao existe na base - adotada a de cimento e areia); mao de obra da 103318 (alvenaria de 14 cm).","referenciaCodigo":"SINAPI 103318 (MO)","custoUnitario":496.69,"custoMO":49,"custoMAT":447.63,"custoEQ":0.06,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"10617","descricao":"TIJOLO CERAMICO REFRATARIO DE *6,3 X 11,4 X 22,9* CM (L X A X C)","unidade":"UN","coeficiente":60.1823,"custoUnitario":7.21,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 / ((0,063 + 0,01) x (0,229 + 0,01)) = 57.3164 tijolos por m2 + 5 % de perda | preco: sintetico MG 06/2026"},{"codigo":"87298","descricao":"ARGAMASSA TRAÇO 1:3 (EM VOLUME DE CIMENTO E AREIA MÉDIA ÚMIDA) PARA CONTRAPISO, PREPARO MECÂNICO COM BETONEIRA 400 L. AF_08/2019","unidade":"M3","coeficiente":0.0207,"custoUnitario":807.33,"custoMO":142.1465,"custoMAT":662.5236,"custoEQ":2.6599,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"juntas de 1 cm na espessura de 11,4 cm: (1 - area dos tijolos) x 0,114 m + 5 %"},{"codigo":"88309","descricao":"PEDREIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1,"custoUnitario":33.62,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"pedreiro: coeficiente da 103318"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.5,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"servente: coeficiente da 103318"}]},{"codigo":"PROP-OBRA-9107","descricao":"CHURRASQUEIRA DE ALVENARIA 2,20 X 0,70 M REVESTIDA EM PEDRA, FORNALHA REFRATARIA, 2 BANCADAS LATERAIS COM TAMPO DE GRANITO E COIFA INOX - CONSTRUCAO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA pela geometria da familia (js/familiasmobcoz.js, a220): alvenaria 4,55 m2 (base central 1,10 x 0,80, fundo, laterais e lintel); chapisco, emboco e pedra nas faces aparentes 3,33 m2; fornalha 1,775 m2 (fundo 0,90 x 0,75, laterais 2 x 0,55 x 0,55, piso 0,90 x 0,55); tampos 2 x 0,55 x 0,74 = 0,814 m2. Grelha e espetos sao utensilios (fora).","referenciaCodigo":"SINAPI 103318 / 87905 / 87775 / 86889","custoUnitario":5578.93,"custoMO":811.66,"custoMAT":4766.43,"custoEQ":0.84,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"103318","descricao":"ALVENARIA DE VEDAÇÃO DE BLOCOS VAZADOS DE CONCRETO DE 14X19X39 CM (ESPESSURA 14 CM) E ARGAMASSA DE ASSENTAMENTO COM PREPARO EM BETONEIRA. AF_12/2021","unidade":"M2","coeficiente":4.55,"custoUnitario":113.26,"custoMO":47.5358,"custoMAT":65.6942,"custoEQ":0.03,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"alvenaria de blocos de concreto 14 cm: base, fundo, laterais e lintel = 4,55 m2"},{"codigo":"87905","descricao":"CHAPISCO APLICADO EM ALVENARIA (COM PRESENÇA DE VÃOS) E ESTRUTURAS DE CONCRETO DE FACHADA, COM COLHER DE PEDREIRO. ARGAMASSA TRAÇO 1:3 COM PREPARO EM BETONEIRA 400L. AF_10/2022","unidade":"M2","coeficiente":3.33,"custoUnitario":9.57,"custoMO":7.7239,"custoMAT":1.8362,"custoEQ":0.01,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"chapisco das faces aparentes: 3,33 m2"},{"codigo":"87775","descricao":"EMBOÇO OU MASSA ÚNICA EM ARGAMASSA TRAÇO 1:2:8, PREPARO MECÂNICO COM BETONEIRA 400 L, APLICADA MANUALMENTE EM PANOS DE FACHADA COM PRESENÇA DE VÃOS, ESPESSURA DE 25 MM. AF_08/2022","unidade":"M2","coeficiente":3.33,"custoUnitario":64.69,"custoMO":44.2495,"custoMAT":20.3506,"custoEQ":0.09,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"emboco das faces aparentes: 3,33 m2"},{"codigo":"PROP-OBRA-9101","descricao":"REVESTIMENTO DE PAREDE EM PEDRA MOLEDO (QUARTZITO OU CALCARIO LAMINADO SERRADO) ASSENTADA COM ARGAMASSA COLANTE AC III SOBRE ARGAMASSA 1:3","unidade":"M2","coeficiente":3.33,"custoUnitario":387.44,"custoMO":77.49,"custoMAT":309.87,"custoEQ":0.08,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"PROPRIA","memoria":"revestimento em pedra das faces aparentes (pedra cinza): 3,33 m2"},{"codigo":"PROP-OBRA-9106","descricao":"REVESTIMENTO DE FORNALHA EM TIJOLO CERAMICO REFRATARIO 6,3 X 11,4 X 22,9 CM, ASSENTADO COM ARGAMASSA","unidade":"M2","coeficiente":1.775,"custoUnitario":496.69,"custoMO":49,"custoMAT":447.63,"custoEQ":0.06,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"PROPRIA","memoria":"fornalha refrataria: 1,775 m2"},{"codigo":"86889","descricao":"BANCADA DE GRANITO CINZA POLIDO, DE 1,50 X 0,60 M, PARA PIA DE COZINHA - FORNECIMENTO E INSTALAÇÃO. AF_02/2026","unidade":"UN","coeficiente":0.9044,"custoUnitario":659.12,"custoMO":85.4574,"custoMAT":573.6626,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"tampos de granito 0,814 m2 pela bancada de granito 86889 (1,50 x 0,60 = 0,90 m2 por unidade)"},{"codigo":"PROP-OBRA-9302","descricao":"COIFA DE PAREDE PIRAMIDAL EM ACO INOX 90 CM (BRASTEMP BAI91BR OU EQUIVALENTE)","unidade":"UN","coeficiente":1.2222,"custoUnitario":1676,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"coifa: a boca tem 1,10 m e a coifa do catalogo 0,90 m - proporcional a largura (lado mais caro) | catalogo de mobiliario do sistema (js/mobcatalogo.js, coifa-brastemp-bai91br): VAREJO www.brastemp.com.br a vista, 20/10/2026, R$ 1.676,00","conferir":true}],"conferir":true},{"codigo":"PROP-OBRA-9108","descricao":"LUMINARIA TIPO PLAFON QUADRADA, DE SOBREPOR, COM LED DE 24 W - FORNECIMENTO E INSTALACAO (103785 COM A LUMINARIA A PRECO DE MERCADO)","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI 103785 (plafon quadrado de sobrepor LED 24 W, AF_09/2024) esta sem preco em MG 06/2026 - o insumo 44795 (a luminaria) nao tem preco em nenhuma UF. Fornecimento: insumo proprio PROP-OBRA-9303 (preco de mercado, cotacao RA 04/12/2026). Instalacao: eletricista e auxiliar com os coeficientes da 103785.","referenciaCodigo":"SINAPI 103785","custoUnitario":90,"custoMO":26.1,"custoMAT":63.9,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9303","descricao":"LUMINARIA PAINEL PLAFON LED DE SOBREPOR, QUADRADA *30 X 30* CM, 24 W, BIVOLT (EQUIVALENTE AO INSUMO SINAPI 44795, SEM PRECO NA SINAPI 06/2026)","unidade":"UN","coeficiente":1,"custoUnitario":63.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a luminaria (no lugar do insumo 44795 da 103785, coeficiente 1) | PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Telhanorte, Painel de LED Sobrepor Quadrado 30x30 cm 24 W 6500K Avant (ref. 1775227) R$ 63,90 - https://www.telhanorte.com.br/led-painel-de-sobrepor-quadrado-30x30cm-24w-6500k-branco-pop-nh1680-avant-1775227/p (preco lido no resultado de busca em 04/12/2026; a pagina hoje mostra o produto indisponivel e sem preco). O maior dos 3 achados: Loja do Mecanico, Plafon LED Quadrado Sobrepor 24W 4000K Amatools R$ 50,48 (pagina lida em 04/12/2026, sem estoque) - https://www.lojadomecanico.com.br/produto/633396/69/883/plafon-led-quadrado-sobrepor-24w-4000k-branco-amatools-5200056 ; Telhanorte, Painel LED 24W Lux Quadrado Sobrepor 6500K Taschibra (ref. 1515047) lista R$ 42,90 (pagina lida em 04/12/2026) - https://www.telhanorte.com.br/painel-led-de-sobrepor-quadrado-315x31cm-24w-6500k-branco-autovolt-taschibra-1515047/p . Nao usados: anuncio de marketplace no Extra (Foxlux, R$ 230,91; pagina recusou a leitura, HTTP 403) e lista de busca do Magazine Luiza (pagina recusou a leitura) - sem o produto e o preco conferidos.","conferir":true},{"codigo":"88264","descricao":"ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.6088,"custoUnitario":34.11,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"eletricista: coeficiente da 103785"},{"codigo":"88247","descricao":"AUXILIAR DE ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.1902,"custoUnitario":28.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de eletricista: coeficiente da 103785"}],"conferir":true},{"codigo":"PROP-OBRA-9109","descricao":"QUADRO DE DISTRIBUICAO DE ENERGIA EM CHAPA DE ACO GALVANIZADO, DE EMBUTIR, COM BARRAMENTO TRIFASICO, PARA 70 DISJUNTORES DIN 225A - FORNECIMENTO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: o projeto pede 54 modulos (com a reserva da Tabela 59 da NBR 5410) e a SINAPI vai ate 48 (106023, sem preco em MG 06/2026). Fornecimento: insumo proprio PROP-OBRA-9304 (quadro de 70 DIN, preco de mercado, cotacao RA 04/12/2026). Argamassa e mao de obra: coeficientes da 101881 (os maiores entre a 101881 e a 106023).","referenciaCodigo":"SINAPI 101881 (argamassa e MO)","custoUnitario":2220.3,"custoMO":133.04,"custoMAT":2087.26,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9304","descricao":"QUADRO DE DISTRIBUICAO DE EMBUTIR EM CHAPA DE ACO GALVANIZADO, COM BARRAMENTO TRIFASICO 225 A, PARA 70 DISJUNTORES DIN (SEM DISJUNTORES)","unidade":"UN","coeficiente":1,"custoUnitario":2076.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"o quadro de 70 disjuntores DIN | PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Loja Agrometal, Quadro Distribuicao Embutir 225A Trifasico 70 Disj Gomes (ref. 461, chapa galvanizada) R$ 2.076,90 no cartao - https://www.lojaagrometal.com.br/produto/quadro-distribuicao-embutir-225a-trifasico-70-disj-gomes-94338 (pagina lida em 04/12/2026; produto indisponivel no momento). O maior dos 3 achados: Mega Paineis Eletricos, Quadro Distribuicao 70 Disjuntores Din Barramento Trifasico 200A Embutir 1000 x 380 x 120 mm (QDE-70T200) lista R$ 1.491,00 - https://www.megapaineiseletricos.com.br/quadro-de-distribuicao-200a-embutir/qd-70-circ-trifasico-1000x380x120mm (lida em 04/12/2026, disponivel em 3 dias uteis); Eletro FM, Quadro de Distribuicao em chapa metalica p/ 70 disjuntor DIN c/ barramento 225A Embutir R$ 1.104,26 - https://www.eletrofm.com.br/automacao/caixa-quadro-de-comando/quadro-de-distribuicao-em-chapa-metalica-p-70-disjuntor-din-c-barram-225a-embutir/ (lida em 04/12/2026, em estoque).","conferir":true},{"codigo":"87367","descricao":"ARGAMASSA TRAÇO 1:1:6 (EM VOLUME DE CIMENTO, CAL E AREIA MÉDIA ÚMIDA) PARA EMBOÇO/MASSA ÚNICA/ASSENTAMENTO DE ALVENARIA DE VEDAÇÃO, PREPARO MANUAL. AF_08/2019","unidade":"M3","coeficiente":0.0189,"custoUnitario":827.77,"custoMO":279.3966,"custoMAT":548.3734,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"argamassa 1:1:6 de chumbamento: coeficiente da 101881"},{"codigo":"88264","descricao":"ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":2.056,"custoUnitario":34.11,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"eletricista: coeficiente da 101881"},{"codigo":"88247","descricao":"AUXILIAR DE ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":2.056,"custoUnitario":28.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de eletricista: coeficiente da 101881"}],"conferir":true}], P = {}; L.forEach(function (c) { P[String(c.codigo).toUpperCase()] = c; });
+(function (g) { var L = [{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","custoUnitario":699.39,"custoMO":0,"custoMAT":699.39,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Mdf Branco Diamante 18mm 2 faces Duratex, a vista R$ 699,39 (indisponivel em 20/10/2026) https://www.madeiramadeira.com.br/mdf-branco-diamante-18mm-1850-x-2750mm-2-faces-duratex-394067604.html | outras: Fibraplac R$ 454,33 (MadeiraMadeira); SINAPI MG 06/2026 34665 R$ 65,69/m2 = R$ 334,19/chapa"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","custoUnitario":669.39,"custoMO":0,"custoMAT":669.39,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Mdf Freijo Puro 18mm 2 faces Duratex, a vista R$ 669,39 https://www.madeiramadeira.com.br/mdf-freijo-puro-18mm-1850-x-2750mm-2-faces-duratex-290198842.html | outras: Cumaru Raiz 564,08; Amendoeira 550,28; Carvalho Poro 526,30; Amendola Rustica 521,06; Linho Couro 463,36"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","custoUnitario":351.86,"custoMO":0,"custoMAT":351.86,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Mdf Branco 6mm 2 faces Fibraplac, a vista R$ 351,86 (indisponivel; ficha com espessura inconsistente) https://www.madeiramadeira.com.br/mdf-branco-6mm-1850-x-2750mm-2-faces-chapa-fibraplac-664952399.html | outra: SINAPI MG 06/2026 34669 R$ 36,38/m2 = R$ 185,08/chapa"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","custoUnitario":1.568,"custoMO":0,"custoMAT":1.568,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Fita de Borda Pvc Branco Tx 22mm x 20m, a vista R$ 31,36 / 20 m = R$ 1,568/m https://www.madeiramadeira.com.br/fita-de-borda-pvc-branco-tx-22mm-x-20m-769858831.html"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","custoUnitario":4.5685,"custoMO":0,"custoMAT":4.5685,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Fita de Borda Rehau Carvalho Indiano 22mm 20 m, a vista R$ 91,37 / 20 m = R$ 4,5685/m (indisponivel) https://www.madeiramadeira.com.br/fita-de-borda-rehau-carvalho-indiano-22mm-com-20mt-621607759.html | outras: Oasis Proadec 84,20; Carvalho Dian 54,80; Carvalho Berlin 54,65; Carvalho Hanover 48,40; Brise 36,16 (20 m)"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","custoUnitario":4.09,"custoMO":0,"custoMAT":4.09,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: GMAD, Dobradica Ms Slow Reta Calco Fixo TN - FGVTN, R$ 4,09 (indisponivel) https://www.gmad.com.br/produto/dobradica-ms-slow-reta-calco-fixo-tn-fgvtn-151890 | outra: HD Ferragens kit 10 R$ 30,94 = 3,09/un (MadeiraMadeira)"},{"codigo":"PROP-9307","descricao":"CORREDICA TELESCOPICA 45 CM COM AMORTECEDOR (PAR)","unidade":"par","custoUnitario":38.9,"custoMO":0,"custoMAT":38.9,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Corredica Telescopica Trilho Amortecedor Gaveta Armario 45cm, R$ 38,90 o par https://www.madeiramadeira.com.br/corredica-telescopica-trilho-amortecedor-gaveta-armario-45cm-565122337.html | outra: Metalnox kit 2 pares R$ 54,90 = 27,45/par"},{"codigo":"PROP-9308","descricao":"PE PLASTICO REGULAVEL PARA MOVEL (BASE DE ARMARIO)","unidade":"un","custoUnitario":5.9,"custoMO":0,"custoMAT":5.9,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: GMAD, Pe Plastico Regulavel 192mm Branco, R$ 5,90 (indisponivel) https://www.gmad.com.br/produto/pe-plastico-regulavel-192mm-branco-150730"},{"codigo":"PROP-9309","descricao":"TUBO CABIDEIRO OBLONGO PARA GUARDA-ROUPA","unidade":"m","custoUnitario":53.12,"custoMO":0,"custoMAT":53.12,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Tubo Cabideiro Canaletado Aluminio Oblongo 3 m, R$ 159,36 / 3 m = R$ 53,12/m (indisponivel) https://www.madeiramadeira.com.br/tubo-cabideiro-canaletado-aluminio-oblongo-3-mts-4651448.html | outras: Renna inox 3 m R$ 48,20; GMAD cromado 3 m R$ 31,36"},{"codigo":"PROP-9310","descricao":"SUPORTE LATERAL PARA TUBO CABIDEIRO OBLONGO","unidade":"un","custoUnitario":6.36,"custoMO":0,"custoMAT":6.36,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Suporte Lateral Cabideiro Tubo Oblongo 10 pecas, R$ 63,60 / 10 = R$ 6,36/un (indisponivel) https://www.madeiramadeira.com.br/suporte-lateral-cabideiro-guarda-roupa-tubo-oblongo-10-pecas-3431368.html"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","custoUnitario":215.3,"custoMO":0,"custoMAT":215.3,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: GMAD, Puxador Cardif 420mm Aluminio Anodizado Fosco - Zen, R$ 215,30 https://www.gmad.com.br/produto/puxador-cardif-420mm-aluminio-anodizado-fosco-zen-150975"},{"codigo":"PROP-MOB-9001","descricao":"ARMARIO PLANEJADO BALCAO BASE (COZINHA/BANHEIRO/AREA) EM MDF 18 MM BRANCO, FRENTE BRANCA, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, PES REGULAVEIS, SEM TAMPO - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1223.05,"custoMO":308.04,"custoMAT":915.01,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.8745,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo | corpo 1.59200 m2 + frente 0.52210 m2 = 2.11410 m2 de pecas / (5,0875 m2 x 0,90) = 0.4617 chapa por modulo / 0.5280 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":13.9307,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"6.396 m de borda aparente x 1,15 (perda provisoria RA) / 0.5280 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.52800 m2 / (5,0875 x 0,90) = 0.1153 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":3.7879,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.5280 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":1.894,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.5280 m2"},{"codigo":"PROP-9308","descricao":"PE PLASTICO REGULAVEL PARA MOVEL (BASE DE ARMARIO)","unidade":"un","coeficiente":7.5758,"custoUnitario":5.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"4 pes regulaveis / 0.5280 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":37.8788,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"20 parafusos 4,8x40 (base 6, travessas 8, prateleira 6) / 0.5280 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":68.1819,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"36 parafusos 3,5x25 (fundo 20 a cada 15 cm, dobradicas 8, pes 8) / 0.5280 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9002","descricao":"ARMARIO PLANEJADO BALCAO BASE EM MDF 18 MM, CAIXA BRANCA E FRENTE AMADEIRADA/COR, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, PES REGULAVEIS, SEM TAMPO - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1258.43,"custoMO":308.04,"custoMAT":950.39,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.6586,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo | corpo (caixa) 1.59200 m2 / (5,0875 x 0,90) = 0.3477 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.216,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 0.52210 m2 / (5,0875 x 0,90) = 0.1140 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":13.9307,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"6.396 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 0.5280 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.52800 m2 / (5,0875 x 0,90) = 0.1153 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":3.7879,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.5280 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":1.894,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.5280 m2"},{"codigo":"PROP-9308","descricao":"PE PLASTICO REGULAVEL PARA MOVEL (BASE DE ARMARIO)","unidade":"un","coeficiente":7.5758,"custoUnitario":5.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"4 pes regulaveis / 0.5280 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":37.8788,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"20 parafusos 4,8x40 (base 6, travessas 8, prateleira 6) / 0.5280 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":68.1819,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"36 parafusos 3,5x25 (fundo 20 a cada 15 cm, dobradicas 8, pes 8) / 0.5280 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9003","descricao":"ARMARIO PLANEJADO AEREO EM MDF 18 MM BRANCO, FRENTE BRANCA, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, FIXADO EM PAREDE - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1168.5,"custoMO":308.04,"custoMAT":860.46,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.7989,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm | corpo 1.12148 m2 + frente 0.41482 m2 = 1.53630 m2 de pecas / (5,0875 m2 x 0,90) = 0.3355 chapa por modulo / 0.4200 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":15.5415,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"5.676 m de borda aparente x 1,15 (perda provisoria RA) / 0.4200 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.42000 m2 / (5,0875 x 0,90) = 0.0917 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.4200 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":2.381,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.4200 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":9.5239,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (fixacao na parede) / 0.4200 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":42.8572,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"18 parafusos 4,8x40 / 0.4200 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":61.9048,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"26 parafusos 3,5x25 (fundo 18, dobradicas 8) / 0.4200 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9004","descricao":"ARMARIO PLANEJADO AEREO EM MDF 18 MM, CAIXA BRANCA E FRENTE AMADEIRADA/COR, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, FIXADO EM PAREDE - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1208.73,"custoMO":308.04,"custoMAT":900.69,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.5832,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm | corpo (caixa) 1.12148 m2 / (5,0875 x 0,90) = 0.2449 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2158,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 0.41482 m2 / (5,0875 x 0,90) = 0.0906 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":15.5415,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"5.676 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 0.4200 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.42000 m2 / (5,0875 x 0,90) = 0.0917 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.4200 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":2.381,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.4200 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":9.5239,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (fixacao na parede) / 0.4200 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":42.8572,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"18 parafusos 4,8x40 / 0.4200 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":61.9048,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"26 parafusos 3,5x25 (fundo 18, dobradicas 8) / 0.4200 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9005","descricao":"GUARDA-ROUPA PLANEJADO EM MDF 18 MM BRANCO, PORTAS DE ABRIR BRANCAS, GAVETAS INTERNAS COM CORREDICA, CABIDEIRO, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1235.18,"custoMO":308.04,"custoMAT":927.14,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.7504,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape | corpo 5.86904 m2 + frente 2.37683 m2 = 8.24587 m2 de pecas / (5,0875 m2 x 0,90) = 1.8009 chapa por modulo / 2.4000 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":12.7401,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"26.588 m de borda aparente x 1,15 (perda provisoria RA) / 2.4000 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2922,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 3.21000 m2 / (5,0875 x 0,90) = 0.7011 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.1667,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"10 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 2.4000 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":0.8334,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 2.4000 m2"},{"codigo":"PROP-9307","descricao":"CORREDICA TELESCOPICA 45 CM COM AMORTECEDOR (PAR)","unidade":"par","coeficiente":0.8334,"custoUnitario":38.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 pares de corredica (2 gavetas internas) / 2.4000 m2 de frente"},{"codigo":"PROP-9309","descricao":"TUBO CABIDEIRO OBLONGO PARA GUARDA-ROUPA","unidade":"m","coeficiente":0.4017,"custoUnitario":53.12,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"0,964 m de tubo cabideiro / 2.4000 m2 de frente"},{"codigo":"PROP-9310","descricao":"SUPORTE LATERAL PARA TUBO CABIDEIRO OBLONGO","unidade":"un","coeficiente":0.8334,"custoUnitario":6.36,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 suportes de tubo / 2.4000 m2 de frente"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":1.6667,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 2.4000 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":21.6667,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"52 parafusos 4,8x40 (base/topo 16, prateleiras 16, rodape 4, gavetas 16) / 2.4000 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":62.5,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"150 parafusos 3,5x25 (fundo 46, fundos de gaveta 36, dobradicas 40, corredicas 24, suportes 4) / 2.4000 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9006","descricao":"GUARDA-ROUPA PLANEJADO EM MDF 18 MM, CAIXA BRANCA E PORTAS DE ABRIR AMADEIRADAS/COR, GAVETAS INTERNAS COM CORREDICA, CABIDEIRO, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1266.91,"custoMO":308.04,"custoMAT":958.87,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.5341,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape | corpo (caixa) 5.86904 m2 / (5,0875 x 0,90) = 1.2818 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2163,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 2.37683 m2 / (5,0875 x 0,90) = 0.5191 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":12.7401,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"26.588 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 2.4000 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2922,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 3.21000 m2 / (5,0875 x 0,90) = 0.7011 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.1667,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"10 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 2.4000 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":0.8334,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 2.4000 m2"},{"codigo":"PROP-9307","descricao":"CORREDICA TELESCOPICA 45 CM COM AMORTECEDOR (PAR)","unidade":"par","coeficiente":0.8334,"custoUnitario":38.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 pares de corredica (2 gavetas internas) / 2.4000 m2 de frente"},{"codigo":"PROP-9309","descricao":"TUBO CABIDEIRO OBLONGO PARA GUARDA-ROUPA","unidade":"m","coeficiente":0.4017,"custoUnitario":53.12,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"0,964 m de tubo cabideiro / 2.4000 m2 de frente"},{"codigo":"PROP-9310","descricao":"SUPORTE LATERAL PARA TUBO CABIDEIRO OBLONGO","unidade":"un","coeficiente":0.8334,"custoUnitario":6.36,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 suportes de tubo / 2.4000 m2 de frente"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":1.6667,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 2.4000 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":21.6667,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"52 parafusos 4,8x40 (base/topo 16, prateleiras 16, rodape 4, gavetas 16) / 2.4000 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":62.5,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"150 parafusos 3,5x25 (fundo 46, fundos de gaveta 36, dobradicas 40, corredicas 24, suportes 4) / 2.4000 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9007","descricao":"ARMARIO PLANEJADO TORRE/PANELEIRO/DESPENSA ALTO EM MDF 18 MM BRANCO, FRENTE BRANCA, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1236.08,"custoMO":308.04,"custoMAT":928.04,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.7637,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm | corpo 4.20912 m2 + frente 1.66483 m2 = 5.87395 m2 de pecas / (5,0875 m2 x 0,90) = 1.2829 chapa por modulo / 1.6800 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":11.1934,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"16.352 m de borda aparente x 1,15 (perda provisoria RA) / 1.6800 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 1.68000 m2 / (5,0875 x 0,90) = 0.3669 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"8 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 1.6800 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":1.1905,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 1.6800 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2.381,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 1.6800 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":26.1905,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"44 parafusos 4,8x40 / 1.6800 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":44.0477,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"74 parafusos 3,5x25 (fundo 42, dobradicas 32) / 1.6800 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9008","descricao":"ARMARIO PLANEJADO TORRE/PANELEIRO/DESPENSA ALTO EM MDF 18 MM, CAIXA BRANCA E FRENTE AMADEIRADA/COR, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1263.16,"custoMO":308.04,"custoMAT":955.12,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.5472,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm | corpo (caixa) 4.20912 m2 / (5,0875 x 0,90) = 0.9193 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2165,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 1.66483 m2 / (5,0875 x 0,90) = 0.3636 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":11.1934,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"16.352 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 1.6800 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 1.68000 m2 / (5,0875 x 0,90) = 0.3669 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"8 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 1.6800 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":1.1905,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 1.6800 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2.381,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 1.6800 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":26.1905,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"44 parafusos 4,8x40 / 1.6800 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":44.0477,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"74 parafusos 3,5x25 (fundo 42, dobradicas 32) / 1.6800 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9009","descricao":"PAINEL DE PAREDE EM MDF 18 MM AMADEIRADO/COR 2 FACES (PAINEL DE TV OU CABECEIRA LISA, SEM ESTOFAMENTO), BORDAS COM FITA PVC, FIXADO COM BUCHA E PARAFUSO - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de painel. Painel tipico 1,80 x 1,20 m (faixa dos paineis/cabeceiras do catalogo). Chapa com aproveitamento 90 % (Arauco). MO: SEINFRA-CE 028.1 C2910 'PRATELEIRA DE MADEIRA DE LEI PLAINADA' = 0,923 h carpinteiro + 0,923 h ajudante por m2 (unica analoga achada para painel fixado em parede). Precos lidos em 20/10/2026.","referenciaCodigo":"SEINFRA-CE C2910","custoUnitario":217.93,"custoMO":55.39,"custoMAT":162.54,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2185,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"1 m2 de painel / (5,0875 m2 x 0,90) = chapa por m2"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":3.1945,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"painel tipico 1,80 x 1,20 m: perimetro 6.00 m x 1,15 / 2.16 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2.7778,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"6 buchas S10 com parafuso por painel tipico / 2.16 m2"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.923,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 C2910 'PRATELEIRA DE MADEIRA DE LEI PLAINADA' = 0,923 h carpinteiro + 0,923 h ajudante por m2 (unica analoga achada para painel fixado em parede)"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.923,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 C2910 'PRATELEIRA DE MADEIRA DE LEI PLAINADA' = 0,923 h carpinteiro + 0,923 h ajudante por m2 (unica analoga achada para painel fixado em parede)"}]},{"codigo":"PROP-MOB-9010","descricao":"NICHO DE PAREDE EM MDF 18 MM AMADEIRADO/COR, 60 X 30 X 25 CM (L X A X P), SEM FUNDO, BORDAS COM FITA PVC, FIXADO EM PAREDE - FORNECIMENTO E INSTALACAO","unidade":"un","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por unidade. Chapa com aproveitamento 90 % (Arauco). MO pela taxa de armario por m2 de frente (SEINFRA-CE C0228) aplicada aos 0,18 m2 de frente. Precos lidos em 20/10/2026.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":126.94,"custoMO":51.86,"custoMAT":75.08,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.0944,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"nicho 60 x 30 x 25 cm (Tok&Stok Squad 60x25x30): pecas 0.4320 m2 / (5,0875 x 0,90)"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":1.9872,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"borda frontal 1.728 m x 1,15"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":8,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"8 parafusos 4,8x40 (4 cantos x 2)"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"2 buchas S10 com parafuso (fixacao)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.864,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"4,8 h/m2 de frente (SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273) x 0,18 m2 de frente do nicho"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.864,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"idem, ajudante 4,8 h/m2 x 0,18 m2"}]},{"codigo":"PROP-OBRA-9301","descricao":"BANHEIRA DE HIDROMASSAGEM ACRILICA 170 X 80 CM, 1 MOTOBOMBA E AQUECEDOR, PADRAO ASTRA CAPRI GRAN LUXO P3 OU EQUIVALENTE","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":7022.4,"custoMO":0,"custoMAT":7022.4,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Casas Bahia, Astra Capri Gran Luxo P3 110V com aquecedor 170x80, R$ 7.022,40 no cartao (o maior dos 3 achados: Extra Capri Luxo P3 220V R$ 6.549,51; Telhanorte Ouro Fino Premium 170x80x42 R$ 5.499,90). Lido no resultado de busca em 04/12/2026 (as paginas recusam leitura automatica) - conferir com o fornecedor antes da proposta.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9302","descricao":"COIFA DE PAREDE PIRAMIDAL EM ACO INOX 90 CM (BRASTEMP BAI91BR OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":1676,"custoMO":0,"custoMAT":1676,"custoEQ":0,"categoria":"MAT","observacao":"catalogo de mobiliario do sistema (js/mobcatalogo.js, coifa-brastemp-bai91br): VAREJO www.brastemp.com.br a vista, 20/10/2026, R$ 1.676,00","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9303","descricao":"LUMINARIA PAINEL PLAFON LED DE SOBREPOR, QUADRADA *30 X 30* CM, 24 W, BIVOLT (EQUIVALENTE AO INSUMO SINAPI 44795, SEM PRECO NA SINAPI 06/2026)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":63.9,"custoMO":0,"custoMAT":63.9,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Telhanorte, Painel de LED Sobrepor Quadrado 30x30 cm 24 W 6500K Avant (ref. 1775227) R$ 63,90 - https://www.telhanorte.com.br/led-painel-de-sobrepor-quadrado-30x30cm-24w-6500k-branco-pop-nh1680-avant-1775227/p (preco lido no resultado de busca em 04/12/2026; a pagina hoje mostra o produto indisponivel e sem preco). O maior dos 3 achados: Loja do Mecanico, Plafon LED Quadrado Sobrepor 24W 4000K Amatools R$ 50,48 (pagina lida em 04/12/2026, sem estoque) - https://www.lojadomecanico.com.br/produto/633396/69/883/plafon-led-quadrado-sobrepor-24w-4000k-branco-amatools-5200056 ; Telhanorte, Painel LED 24W Lux Quadrado Sobrepor 6500K Taschibra (ref. 1515047) lista R$ 42,90 (pagina lida em 04/12/2026) - https://www.telhanorte.com.br/painel-led-de-sobrepor-quadrado-315x31cm-24w-6500k-branco-autovolt-taschibra-1515047/p . Nao usados: anuncio de marketplace no Extra (Foxlux, R$ 230,91; pagina recusou a leitura, HTTP 403) e lista de busca do Magazine Luiza (pagina recusou a leitura) - sem o produto e o preco conferidos.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9304","descricao":"QUADRO DE DISTRIBUICAO DE EMBUTIR EM CHAPA DE ACO GALVANIZADO, COM BARRAMENTO TRIFASICO 225 A, PARA 70 DISJUNTORES DIN (SEM DISJUNTORES)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":2076.9,"custoMO":0,"custoMAT":2076.9,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Loja Agrometal, Quadro Distribuicao Embutir 225A Trifasico 70 Disj Gomes (ref. 461, chapa galvanizada) R$ 2.076,90 no cartao - https://www.lojaagrometal.com.br/produto/quadro-distribuicao-embutir-225a-trifasico-70-disj-gomes-94338 (pagina lida em 04/12/2026; produto indisponivel no momento). O maior dos 3 achados: Mega Paineis Eletricos, Quadro Distribuicao 70 Disjuntores Din Barramento Trifasico 200A Embutir 1000 x 380 x 120 mm (QDE-70T200) lista R$ 1.491,00 - https://www.megapaineiseletricos.com.br/quadro-de-distribuicao-200a-embutir/qd-70-circ-trifasico-1000x380x120mm (lida em 04/12/2026, disponivel em 3 dias uteis); Eletro FM, Quadro de Distribuicao em chapa metalica p/ 70 disjuntor DIN c/ barramento 225A Embutir R$ 1.104,26 - https://www.eletrofm.com.br/automacao/caixa-quadro-de-comando/quadro-de-distribuicao-em-chapa-metalica-p-70-disjuntor-din-c-barram-225a-embutir/ (lida em 04/12/2026, em estoque).","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9305","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 100 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (ALBACETE OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":5656.73,"custoMO":0,"custoMAT":5656.73,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 100 Lt (cod. 037923) R$ 5.656,73 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina em 21/10/2026, js/hidprecomercadodados.js; em 04/12/2026 a pagina mostra so o 'a partir de' R$ 4.477,95, sem as variacoes). O maior dos achados: Carrapeta vertical aco 316 100 Lt R$ 5.646,26 e vertical aco 304 100 Lt R$ 4.716,92 (21/10/2026, mesma loja); Aquecedores Farias, Aquecedor Boiler Eletrico por Acumulacao Thermotini Horizontal 100 L aco inox 304 alta pressao (EHAP100) lista R$ 4.699,99 - https://www.aquecedoresfarias.com.br/aquecedor-boiler-eletrico-por-acumulacao-thermotini-horizontal-100-litros-alta-pressao (lida em 04/12/2026, disponibilidade imediata). Nao usados: anuncios de usados/marketplace (OLX) sem procedencia.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9307","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 200 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (CUMULUS, ALBACETE OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":8321.18,"custoMO":0,"custoMAT":8321.18,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos 3 precos lidos naquela data, a mesma loja): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 200 Lt (cod. 037923) R$ 8.321,18 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina, js/hidprecomercadodados.js, item aquecedor|eletrico_acumulacao_200l). Os outros: vertical aco 316 200 Lt R$ 8.307,23 e vertical aco 304 200 Lt R$ 6.957,98. A Cumulus (o modelo do desenho) nao tem preco publico de varejo: vale o do mesmo volume - cotar com o fornecedor antes da proposta.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9306","descricao":"VALVULA DE SEGURANCA (ALIVIO DE PRESSAO) PARA BOILER, 1 POL. BSP, 4 BAR (CALEFFI 531 OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":634.55,"custoMO":0,"custoMAT":634.55,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Hidrotermicos (hidro.eco.br), 5316 Valvula Alivio de Pressao de Seguranca para Boiler 1\"-1.1/4\" R$ 634,55 - https://www.hidro.eco.br/5316-valvula-de-seguranca (21/10/2026, js/hidprecomercadodados.js). O maior de 4: Aclon Center Caleffi 531640 R$ 614,39; Conexo Pecas 6 bar 1\" R$ 584,83; Energia Solucoes em Aquecimento Caleffi 531640 R$ 562,29 (todos 21/10/2026).","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9101","descricao":"REVESTIMENTO DE PAREDE EM PEDRA MOLEDO (QUARTZITO OU CALCARIO LAMINADO SERRADO) ASSENTADA COM ARGAMASSA COLANTE AC III SOBRE ARGAMASSA 1:3","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI MG 06/2026 so tem pedra natural em PISO. Mesmos insumos, coeficientes e mao de obra da 101731 (piso em pedra Sao Tome assentado sobre argamassa 1:3, AF_02/2026); a pedra e o insumo 4710 (quartzito/calcario laminado serrado).","referenciaCodigo":"SINAPI 101731","custoUnitario":387.44,"custoMO":77.49,"custoMAT":309.87,"custoEQ":0.08,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"4710","descricao":"PEDRA QUARTZITO OU CALCARIO LAMINADO, SERRADA, TIPO CARIRI, ITACOLOMI, LAGOA SANTA, LUMINARIA, PIRENOPOLIS, SAO TOME OU OUTRAS SIMILARES DA REGIAO, *20 X *40 CM, E= *1,5 A *2,5 CM","unidade":"M2","coeficiente":1.075,"custoUnitario":255.82,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"pedra laminada serrada: coeficiente da 101731 (perda inclusa) | preco: analitico MG 06/2026 (o sintetico de MG nao tem preco para este insumo)"},{"codigo":"37595","descricao":"ARGAMASSA COLANTE TIPO AC III","unidade":"KG","coeficiente":6.85,"custoUnitario":2.12,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"argamassa colante AC III: coeficiente da 101731 | preco: sintetico MG 06/2026"},{"codigo":"87298","descricao":"ARGAMASSA TRAÇO 1:3 (EM VOLUME DE CIMENTO E AREIA MÉDIA ÚMIDA) PARA CONTRAPISO, PREPARO MECÂNICO COM BETONEIRA 400 L. AF_08/2019","unidade":"M3","coeficiente":0.0307,"custoUnitario":807.33,"custoMO":142.1465,"custoMAT":662.5236,"custoEQ":2.6599,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"argamassa 1:3 de regularizacao: coeficiente da 101731"},{"codigo":"88309","descricao":"PEDREIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.25,"custoUnitario":33.62,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"pedreiro: coeficiente da 101731"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.25,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"servente: coeficiente da 101731"}]},{"codigo":"PROP-OBRA-9102","descricao":"ACABAMENTO EFEITO CONCRETO APARENTE SOBRE REBOCO: TEXTURA ACRILICA EM 2 DEMAOS E PINTURA HIDROFUGANTE COM SILICONE EM 2 DEMAOS","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI nao tem o acabamento de concreto aparente sobre alvenaria. Soma de composicoes SINAPI de mesma natureza: 95305 (textura acrilica, uma demao) x 2 + 102489 (hidrofugante com silicone, 2 demaos). O chapisco e o emboco sao os da parede.","referenciaCodigo":"SINAPI 95305 + 102489","custoUnitario":61.02,"custoMO":29.88,"custoMAT":31.14,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"95305","descricao":"TEXTURA ACRÍLICA, APLICAÇÃO MANUAL EM PAREDE, UMA DEMÃO. AF_04/2023","unidade":"M2","coeficiente":2,"custoUnitario":15.73,"custoMO":6.7172,"custoMAT":9.0128,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"textura acrilica: 2 demaos (a 95305 e de uma demao)"},{"codigo":"102489","descricao":"PINTURA HIDROFUGANTE COM SILICONE, APLICAÇÃO MANUAL, 2 DEMÃOS. AF_05/2021","unidade":"M2","coeficiente":1,"custoUnitario":29.56,"custoMO":16.4489,"custoMAT":13.1111,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"hidrofugante com silicone, 2 demaos (protecao do efeito concreto)"}]},{"codigo":"PROP-OBRA-9103","descricao":"FORRO DE BEIRAL EXTERNO EM PLACA CIMENTICIA LISA E = 10 MM SOBRE ESTRUTURA DE ACO ZINCADO (PERFIL CANALETA C, PENDURAIS E FIXACOES)","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI so tem o forro de drywall (gesso) para ambiente interno. Insumos e mao de obra da 96110 (forro em drywall com estrutura, AF_08/2023) com a placa de gesso 39413 trocada pela placa cimenticia 11062 (area externa).","referenciaCodigo":"SINAPI 96110","custoUnitario":109.24,"custoMO":30.51,"custoMAT":78.73,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.5456,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"mao de obra da 96110"},{"codigo":"88278","descricao":"MONTADOR DE ESTRUTURAS METÁLICAS COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.5456,"custoUnitario":31.04,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"mao de obra da 96110"},{"codigo":"43131","descricao":"ARAME GALVANIZADO 6 BWG, D = 5,16 MM (0,157 KG/M), OU 8 BWG, D = 4,19 MM (0,101 KG/M), OU 10 BWG, D = 3,40 MM (0,0713 KG/M)","unidade":"KG","coeficiente":0.0616,"custoUnitario":23.14,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"40547","descricao":"PARAFUSO ZINCADO, AUTO BROCANTE, FLANGEADO, 4,2 MM X 19 MM","unidade":"CENTO","coeficiente":0.0204,"custoUnitario":31.56,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39443","descricao":"PARAFUSO DRY WALL, EM ACO ZINCADO, CABECA LENTILHA E PONTA BROCA (LB), LARGURA 4,2 MM, COMPRIMENTO 13 MM","unidade":"UN","coeficiente":2.0446,"custoUnitario":0.28,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39435","descricao":"PARAFUSO DRY WALL, EM ACO FOSFATIZADO, CABECA TROMBETA E PONTA AGULHA (TA), COMPRIMENTO 25 MM","unidade":"UN","coeficiente":9.6469,"custoUnitario":0.12,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39434","descricao":"MASSA DE REJUNTE EM PO PARA DRYWALL, A BASE DE GESSO, SECAGEM RAPIDA, PARA TRATAMENTO DE JUNTAS DE CHAPA DE GESSO (NECESSITA ADICAO DE AGUA)","unidade":"KG","coeficiente":0.6926,"custoUnitario":3.73,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39432","descricao":"FITA DE PAPEL REFORCADA COM LAMINA DE METAL PARA REFORCO DE CANTOS DE CHAPA DE GESSO PARA DRYWALL","unidade":"M","coeficiente":1.4276,"custoUnitario":2.98,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39430","descricao":"PENDURAL OU PRESILHA REGULADORA, EM ACO GALVANIZADO, COM CORPO, MOLA E REBITE, PARA PERFIL TIPO CANALETA DE ESTRUTURA EM FORROS DRYWALL","unidade":"UN","coeficiente":2.0446,"custoUnitario":1.87,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39427","descricao":"PERFIL CANALETA, FORMATO C, EM ACO ZINCADO, PARA ESTRUTURA FORRO DRYWALL, E = 0,5 MM, *46 X 18* (L X H), COMPRIMENTO 3 M","unidade":"M","coeficiente":2.2212,"custoUnitario":4.97,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"11062","descricao":"PLACA CIMENTICIA LISA E = 10 MM, DE 1,20 X *2,50* M (SEM AMIANTO)","unidade":"M2","coeficiente":1.0838,"custoUnitario":49.11,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"placa cimenticia 10 mm no lugar da placa de gesso 39413 (beiral externo): mesmo coeficiente da 96110 | preco: sintetico MG 06/2026"}]},{"codigo":"PROP-OBRA-9104","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 100 L, ALTA PRESSAO, INOX, 220 V, COM VALVULA DE SEGURANCA - FORNECIMENTO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI e a SUDECAP nao tem boiler eletrico. Fornecimento: insumos proprios PROP-OBRA-9305 (boiler 100 L, o volume do modelo) e PROP-OBRA-9306 (valvula de seguranca na entrada de agua fria, manual do fabricante), precos de mercado (cotacao RA de 21/10/2026, data-base). Instalacao: encanador e auxiliar com os coeficientes da 103517 (aquecedor de acumulacao compacto, a composicao SINAPI analoga). O circuito eletrico e da eletrica.","referenciaCodigo":"SINAPI 103517 (MO)","custoUnitario":6386.73,"custoMO":95.45,"custoMAT":6291.28,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9305","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 100 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (ALBACETE OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":5656.73,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"o boiler eletrico 100 L | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 100 Lt (cod. 037923) R$ 5.656,73 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina em 21/10/2026, js/hidprecomercadodados.js; em 04/12/2026 a pagina mostra so o 'a partir de' R$ 4.477,95, sem as variacoes). O maior dos achados: Carrapeta vertical aco 316 100 Lt R$ 5.646,26 e vertical aco 304 100 Lt R$ 4.716,92 (21/10/2026, mesma loja); Aquecedores Farias, Aquecedor Boiler Eletrico por Acumulacao Thermotini Horizontal 100 L aco inox 304 alta pressao (EHAP100) lista R$ 4.699,99 - https://www.aquecedoresfarias.com.br/aquecedor-boiler-eletrico-por-acumulacao-thermotini-horizontal-100-litros-alta-pressao (lida em 04/12/2026, disponibilidade imediata). Nao usados: anuncios de usados/marketplace (OLX) sem procedencia.","conferir":true},{"codigo":"PROP-OBRA-9306","descricao":"VALVULA DE SEGURANCA (ALIVIO DE PRESSAO) PARA BOILER, 1 POL. BSP, 4 BAR (CALEFFI 531 OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":634.55,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a valvula de seguranca | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Hidrotermicos (hidro.eco.br), 5316 Valvula Alivio de Pressao de Seguranca para Boiler 1\"-1.1/4\" R$ 634,55 - https://www.hidro.eco.br/5316-valvula-de-seguranca (21/10/2026, js/hidprecomercadodados.js). O maior de 4: Aclon Center Caleffi 531640 R$ 614,39; Conexo Pecas 6 bar 1\" R$ 584,83; Energia Solucoes em Aquecimento Caleffi 531640 R$ 562,29 (todos 21/10/2026).","conferir":true},{"codigo":"88267","descricao":"ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":32.99,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"encanador: coeficiente da 103517"},{"codigo":"88248","descricao":"AUXILIAR DE ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":27.02,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de encanador: coeficiente da 103517"}],"conferir":true},{"codigo":"PROP-OBRA-9110","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 200 L, ALTA PRESSAO, INOX, 220 V, COM VALVULA DE SEGURANCA - FORNECIMENTO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI e a SUDECAP nao tem boiler eletrico. Fornecimento: insumos proprios PROP-OBRA-9307 (boiler 200 L, o volume do modelo) e PROP-OBRA-9306 (valvula de seguranca na entrada de agua fria, manual do fabricante), precos de mercado (cotacao RA de 21/10/2026, data-base). Instalacao: encanador e auxiliar com os coeficientes da 103517 (aquecedor de acumulacao compacto, a composicao SINAPI analoga). O circuito eletrico e da eletrica.","referenciaCodigo":"SINAPI 103517 (MO)","custoUnitario":9051.18,"custoMO":95.45,"custoMAT":8955.73,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9307","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 200 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (CUMULUS, ALBACETE OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":8321.18,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"o boiler eletrico 200 L | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos 3 precos lidos naquela data, a mesma loja): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 200 Lt (cod. 037923) R$ 8.321,18 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina, js/hidprecomercadodados.js, item aquecedor|eletrico_acumulacao_200l). Os outros: vertical aco 316 200 Lt R$ 8.307,23 e vertical aco 304 200 Lt R$ 6.957,98. A Cumulus (o modelo do desenho) nao tem preco publico de varejo: vale o do mesmo volume - cotar com o fornecedor antes da proposta.","conferir":true},{"codigo":"PROP-OBRA-9306","descricao":"VALVULA DE SEGURANCA (ALIVIO DE PRESSAO) PARA BOILER, 1 POL. BSP, 4 BAR (CALEFFI 531 OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":634.55,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a valvula de seguranca | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Hidrotermicos (hidro.eco.br), 5316 Valvula Alivio de Pressao de Seguranca para Boiler 1\"-1.1/4\" R$ 634,55 - https://www.hidro.eco.br/5316-valvula-de-seguranca (21/10/2026, js/hidprecomercadodados.js). O maior de 4: Aclon Center Caleffi 531640 R$ 614,39; Conexo Pecas 6 bar 1\" R$ 584,83; Energia Solucoes em Aquecimento Caleffi 531640 R$ 562,29 (todos 21/10/2026).","conferir":true},{"codigo":"88267","descricao":"ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":32.99,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"encanador: coeficiente da 103517"},{"codigo":"88248","descricao":"AUXILIAR DE ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":27.02,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de encanador: coeficiente da 103517"}],"conferir":true},{"codigo":"PROP-OBRA-9105","descricao":"BANHEIRA DE HIDROMASSAGEM ACRILICA 170 X 80 CM COM MOTOBOMBA E AQUECEDOR - FORNECIMENTO E INSTALACAO HIDRAULICA","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI nao tem banheira. Fornecimento: insumo proprio PROP-OBRA-9301 (preco de mercado, cotacao RA 04/12/2026). Instalacao: encanador e servente da 86872 (tanque de louca com coluna), a louca com a maior mao de obra de instalacao da SINAPI MG. O ponto eletrico do motor e o circuito da eletrica.","referenciaCodigo":"SINAPI 86872 (MO)","custoUnitario":7107.11,"custoMO":84.71,"custoMAT":7022.4,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9301","descricao":"BANHEIRA DE HIDROMASSAGEM ACRILICA 170 X 80 CM, 1 MOTOBOMBA E AQUECEDOR, PADRAO ASTRA CAPRI GRAN LUXO P3 OU EQUIVALENTE","unidade":"UN","coeficiente":1,"custoUnitario":7022.4,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a banheira | PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Casas Bahia, Astra Capri Gran Luxo P3 110V com aquecedor 170x80, R$ 7.022,40 no cartao (o maior dos 3 achados: Extra Capri Luxo P3 220V R$ 6.549,51; Telhanorte Ouro Fino Premium 170x80x42 R$ 5.499,90). Lido no resultado de busca em 04/12/2026 (as paginas recusam leitura automatica) - conferir com o fornecedor antes da proposta.","conferir":true},{"codigo":"88267","descricao":"ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.8752,"custoUnitario":32.99,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"encanador: coeficiente da 86872"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.9183,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"servente: coeficiente da 86872"}],"conferir":true},{"codigo":"PROP-OBRA-9106","descricao":"REVESTIMENTO DE FORNALHA EM TIJOLO CERAMICO REFRATARIO 6,3 X 11,4 X 22,9 CM, ASSENTADO COM ARGAMASSA","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI nao tem fornalha refrataria. Tijolo refratario 10617 (SINAPI) em espelho, junta de 1 cm; argamassa de assentamento 1:3 (a argamassa refrataria nao existe na base - adotada a de cimento e areia); mao de obra da 103318 (alvenaria de 14 cm).","referenciaCodigo":"SINAPI 103318 (MO)","custoUnitario":496.69,"custoMO":49,"custoMAT":447.63,"custoEQ":0.06,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"10617","descricao":"TIJOLO CERAMICO REFRATARIO DE *6,3 X 11,4 X 22,9* CM (L X A X C)","unidade":"UN","coeficiente":60.1823,"custoUnitario":7.21,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 / ((0,063 + 0,01) x (0,229 + 0,01)) = 57.3164 tijolos por m2 + 5 % de perda | preco: sintetico MG 06/2026"},{"codigo":"87298","descricao":"ARGAMASSA TRAÇO 1:3 (EM VOLUME DE CIMENTO E AREIA MÉDIA ÚMIDA) PARA CONTRAPISO, PREPARO MECÂNICO COM BETONEIRA 400 L. AF_08/2019","unidade":"M3","coeficiente":0.0207,"custoUnitario":807.33,"custoMO":142.1465,"custoMAT":662.5236,"custoEQ":2.6599,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"juntas de 1 cm na espessura de 11,4 cm: (1 - area dos tijolos) x 0,114 m + 5 %"},{"codigo":"88309","descricao":"PEDREIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1,"custoUnitario":33.62,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"pedreiro: coeficiente da 103318"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.5,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"servente: coeficiente da 103318"}]},{"codigo":"PROP-OBRA-9107","descricao":"CHURRASQUEIRA DE ALVENARIA 2,20 X 0,70 M REVESTIDA EM PEDRA, FORNALHA REFRATARIA, 2 BANCADAS LATERAIS COM TAMPO DE GRANITO E COIFA INOX - CONSTRUCAO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA pela geometria da familia (js/familiasmobcoz.js, a220): alvenaria 4,55 m2 (base central 1,10 x 0,80, fundo, laterais e lintel); chapisco, emboco e pedra nas faces aparentes 3,33 m2; fornalha 1,775 m2 (fundo 0,90 x 0,75, laterais 2 x 0,55 x 0,55, piso 0,90 x 0,55); tampos 2 x 0,55 x 0,74 = 0,814 m2. Grelha e espetos sao utensilios (fora).","referenciaCodigo":"SINAPI 103318 / 87905 / 87775 / 86889","custoUnitario":5578.93,"custoMO":811.66,"custoMAT":4766.43,"custoEQ":0.84,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"103318","descricao":"ALVENARIA DE VEDAÇÃO DE BLOCOS VAZADOS DE CONCRETO DE 14X19X39 CM (ESPESSURA 14 CM) E ARGAMASSA DE ASSENTAMENTO COM PREPARO EM BETONEIRA. AF_12/2021","unidade":"M2","coeficiente":4.55,"custoUnitario":113.26,"custoMO":47.5358,"custoMAT":65.6942,"custoEQ":0.03,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"alvenaria de blocos de concreto 14 cm: base, fundo, laterais e lintel = 4,55 m2"},{"codigo":"87905","descricao":"CHAPISCO APLICADO EM ALVENARIA (COM PRESENÇA DE VÃOS) E ESTRUTURAS DE CONCRETO DE FACHADA, COM COLHER DE PEDREIRO. ARGAMASSA TRAÇO 1:3 COM PREPARO EM BETONEIRA 400L. AF_10/2022","unidade":"M2","coeficiente":3.33,"custoUnitario":9.57,"custoMO":7.7239,"custoMAT":1.8362,"custoEQ":0.01,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"chapisco das faces aparentes: 3,33 m2"},{"codigo":"87775","descricao":"EMBOÇO OU MASSA ÚNICA EM ARGAMASSA TRAÇO 1:2:8, PREPARO MECÂNICO COM BETONEIRA 400 L, APLICADA MANUALMENTE EM PANOS DE FACHADA COM PRESENÇA DE VÃOS, ESPESSURA DE 25 MM. AF_08/2022","unidade":"M2","coeficiente":3.33,"custoUnitario":64.69,"custoMO":44.2495,"custoMAT":20.3506,"custoEQ":0.09,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"emboco das faces aparentes: 3,33 m2"},{"codigo":"PROP-OBRA-9101","descricao":"REVESTIMENTO DE PAREDE EM PEDRA MOLEDO (QUARTZITO OU CALCARIO LAMINADO SERRADO) ASSENTADA COM ARGAMASSA COLANTE AC III SOBRE ARGAMASSA 1:3","unidade":"M2","coeficiente":3.33,"custoUnitario":387.44,"custoMO":77.49,"custoMAT":309.87,"custoEQ":0.08,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"PROPRIA","memoria":"revestimento em pedra das faces aparentes (pedra cinza): 3,33 m2"},{"codigo":"PROP-OBRA-9106","descricao":"REVESTIMENTO DE FORNALHA EM TIJOLO CERAMICO REFRATARIO 6,3 X 11,4 X 22,9 CM, ASSENTADO COM ARGAMASSA","unidade":"M2","coeficiente":1.775,"custoUnitario":496.69,"custoMO":49,"custoMAT":447.63,"custoEQ":0.06,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"PROPRIA","memoria":"fornalha refrataria: 1,775 m2"},{"codigo":"86889","descricao":"BANCADA DE GRANITO CINZA POLIDO, DE 1,50 X 0,60 M, PARA PIA DE COZINHA - FORNECIMENTO E INSTALAÇÃO. AF_02/2026","unidade":"UN","coeficiente":0.9044,"custoUnitario":659.12,"custoMO":85.4574,"custoMAT":573.6626,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"tampos de granito 0,814 m2 pela bancada de granito 86889 (1,50 x 0,60 = 0,90 m2 por unidade)"},{"codigo":"PROP-OBRA-9302","descricao":"COIFA DE PAREDE PIRAMIDAL EM ACO INOX 90 CM (BRASTEMP BAI91BR OU EQUIVALENTE)","unidade":"UN","coeficiente":1.2222,"custoUnitario":1676,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"coifa: a boca tem 1,10 m e a coifa do catalogo 0,90 m - proporcional a largura (lado mais caro) | catalogo de mobiliario do sistema (js/mobcatalogo.js, coifa-brastemp-bai91br): VAREJO www.brastemp.com.br a vista, 20/10/2026, R$ 1.676,00","conferir":true}],"conferir":true},{"codigo":"PROP-OBRA-9108","descricao":"LUMINARIA TIPO PLAFON QUADRADA, DE SOBREPOR, COM LED DE 24 W - FORNECIMENTO E INSTALACAO (103785 COM A LUMINARIA A PRECO DE MERCADO)","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI 103785 (plafon quadrado de sobrepor LED 24 W, AF_09/2024) esta sem preco em MG 06/2026 - o insumo 44795 (a luminaria) nao tem preco em nenhuma UF. Fornecimento: insumo proprio PROP-OBRA-9303 (preco de mercado, cotacao RA 04/12/2026). Instalacao: eletricista e auxiliar com os coeficientes da 103785.","referenciaCodigo":"SINAPI 103785","custoUnitario":90,"custoMO":26.1,"custoMAT":63.9,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9303","descricao":"LUMINARIA PAINEL PLAFON LED DE SOBREPOR, QUADRADA *30 X 30* CM, 24 W, BIVOLT (EQUIVALENTE AO INSUMO SINAPI 44795, SEM PRECO NA SINAPI 06/2026)","unidade":"UN","coeficiente":1,"custoUnitario":63.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a luminaria (no lugar do insumo 44795 da 103785, coeficiente 1) | PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Telhanorte, Painel de LED Sobrepor Quadrado 30x30 cm 24 W 6500K Avant (ref. 1775227) R$ 63,90 - https://www.telhanorte.com.br/led-painel-de-sobrepor-quadrado-30x30cm-24w-6500k-branco-pop-nh1680-avant-1775227/p (preco lido no resultado de busca em 04/12/2026; a pagina hoje mostra o produto indisponivel e sem preco). O maior dos 3 achados: Loja do Mecanico, Plafon LED Quadrado Sobrepor 24W 4000K Amatools R$ 50,48 (pagina lida em 04/12/2026, sem estoque) - https://www.lojadomecanico.com.br/produto/633396/69/883/plafon-led-quadrado-sobrepor-24w-4000k-branco-amatools-5200056 ; Telhanorte, Painel LED 24W Lux Quadrado Sobrepor 6500K Taschibra (ref. 1515047) lista R$ 42,90 (pagina lida em 04/12/2026) - https://www.telhanorte.com.br/painel-led-de-sobrepor-quadrado-315x31cm-24w-6500k-branco-autovolt-taschibra-1515047/p . Nao usados: anuncio de marketplace no Extra (Foxlux, R$ 230,91; pagina recusou a leitura, HTTP 403) e lista de busca do Magazine Luiza (pagina recusou a leitura) - sem o produto e o preco conferidos.","conferir":true},{"codigo":"88264","descricao":"ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.6088,"custoUnitario":34.11,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"eletricista: coeficiente da 103785"},{"codigo":"88247","descricao":"AUXILIAR DE ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.1902,"custoUnitario":28.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de eletricista: coeficiente da 103785"}],"conferir":true},{"codigo":"PROP-OBRA-9109","descricao":"QUADRO DE DISTRIBUICAO DE ENERGIA EM CHAPA DE ACO GALVANIZADO, DE EMBUTIR, COM BARRAMENTO TRIFASICO, PARA 70 DISJUNTORES DIN 225A - FORNECIMENTO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: o projeto pede 54 modulos (com a reserva da Tabela 59 da NBR 5410) e a SINAPI vai ate 48 (106023, sem preco em MG 06/2026). Fornecimento: insumo proprio PROP-OBRA-9304 (quadro de 70 DIN, preco de mercado, cotacao RA 04/12/2026). Argamassa e mao de obra: coeficientes da 101881 (os maiores entre a 101881 e a 106023).","referenciaCodigo":"SINAPI 101881 (argamassa e MO)","custoUnitario":2220.3,"custoMO":133.04,"custoMAT":2087.26,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9304","descricao":"QUADRO DE DISTRIBUICAO DE EMBUTIR EM CHAPA DE ACO GALVANIZADO, COM BARRAMENTO TRIFASICO 225 A, PARA 70 DISJUNTORES DIN (SEM DISJUNTORES)","unidade":"UN","coeficiente":1,"custoUnitario":2076.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"o quadro de 70 disjuntores DIN | PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Loja Agrometal, Quadro Distribuicao Embutir 225A Trifasico 70 Disj Gomes (ref. 461, chapa galvanizada) R$ 2.076,90 no cartao - https://www.lojaagrometal.com.br/produto/quadro-distribuicao-embutir-225a-trifasico-70-disj-gomes-94338 (pagina lida em 04/12/2026; produto indisponivel no momento). O maior dos 3 achados: Mega Paineis Eletricos, Quadro Distribuicao 70 Disjuntores Din Barramento Trifasico 200A Embutir 1000 x 380 x 120 mm (QDE-70T200) lista R$ 1.491,00 - https://www.megapaineiseletricos.com.br/quadro-de-distribuicao-200a-embutir/qd-70-circ-trifasico-1000x380x120mm (lida em 04/12/2026, disponivel em 3 dias uteis); Eletro FM, Quadro de Distribuicao em chapa metalica p/ 70 disjuntor DIN c/ barramento 225A Embutir R$ 1.104,26 - https://www.eletrofm.com.br/automacao/caixa-quadro-de-comando/quadro-de-distribuicao-em-chapa-metalica-p-70-disjuntor-din-c-barram-225a-embutir/ (lida em 04/12/2026, em estoque).","conferir":true},{"codigo":"87367","descricao":"ARGAMASSA TRAÇO 1:1:6 (EM VOLUME DE CIMENTO, CAL E AREIA MÉDIA ÚMIDA) PARA EMBOÇO/MASSA ÚNICA/ASSENTAMENTO DE ALVENARIA DE VEDAÇÃO, PREPARO MANUAL. AF_08/2019","unidade":"M3","coeficiente":0.0189,"custoUnitario":827.77,"custoMO":279.3966,"custoMAT":548.3734,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"argamassa 1:1:6 de chumbamento: coeficiente da 101881"},{"codigo":"88264","descricao":"ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":2.056,"custoUnitario":34.11,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"eletricista: coeficiente da 101881"},{"codigo":"88247","descricao":"AUXILIAR DE ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":2.056,"custoUnitario":28.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de eletricista: coeficiente da 101881"}],"conferir":true}], P = {}; L.forEach(function (c) { P[String(c.codigo).toUpperCase()] = c; });
 var R = { lista: function () { return JSON.parse(JSON.stringify(L)); }, obter: function (c) { var x = P[String(c).toUpperCase()]; return x ? JSON.parse(JSON.stringify(x)) : null; }, fonte: "PROPRIA-RA", uf: "MG", mes: "2026-10" };
 g.PropriasRA = R; if (typeof module !== "undefined" && module.exports) module.exports = R;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -127101,6 +127311,7 @@ custo: { mo: 0, mat: 0, eq: 0, total: 0 }, unitario: l.unitario, horasAcc: {}, e
 ordem.push(k);
 }
 if (l.provisorio) g.provisorio = l.provisorio;
+if (l.semPrecoBase) g.semPrecoBase = true;
 if (est) g.estimativa = est;
 g.quantidade += num(l.quantidade);
 if (g.elementos.indexOf(elId) < 0) g.elementos.push(elId);
@@ -127364,6 +127575,7 @@ if (!l.provisorio && num(rm.nFontes, 0) === 1) l.provisorio = { motivo: "1 fonte
 if (s.moDe) linhasS = [l].concat(linhasMoComInsumos(s, base, opcoes)); else if (s.moFalta) l.avisos.push(s.moFalta);
 }
 else l = { codigo: "", descricao: s.rotulo, unidade: "", unidadeQto: s.unidade, quantidade: r4(s.quantidade), status: "pendente", avisos: [s.motivo], horas: [], servico: s.id };
+if (s.semPrecoBase) l.semPrecoBase = true;
 somar(s.id, s.rotulo, { linhas: linhasS || [l], resumo: null, peso: false });
 });
 var ECi = dep("EleCircuitos", "./elecircuitos.js");
@@ -127408,8 +127620,10 @@ var g = porCod[k], fh = fecharHoras(g.horasAcc, opcoes);
 return { codigo: g.codigo, descricao: g.descricao, unidade: g.unidade, status: g.status, quantidade: r4(g.quantidade),
 custo: g.status === "ok" ? { mo: r2(g.custo.mo), mat: r2(g.custo.mat), eq: r2(g.custo.eq), total: r2(g.custo.total) } : null,
 unitario: g.unitario, horas: fh.horas, horasTotal: fh.horasTotal, duracaoDias: fh.duracaoDias, funcaoCritica: fh.funcaoCritica,
-elementos: g.elementos, avisos: g.avisos, bloco: g.bloco || undefined, provisorio: g.provisorio || undefined, estimativa: g.estimativa || undefined };
+elementos: g.elementos, avisos: g.avisos, bloco: g.bloco || undefined, provisorio: g.provisorio || undefined, estimativa: g.estimativa || undefined,
+semPrecoBase: g.semPrecoBase || undefined };
 });
+porComposicao.forEach(function (g) { if (!g.semPrecoBase) delete g.semPrecoBase; });
 porComposicao.forEach(function (g) { if (!g.provisorio) delete g.provisorio; if (!g.estimativa) delete g.estimativa; });
 porComposicao.forEach(function (g) { if (!g.bloco) delete g.bloco; });
 var ok = porComposicao.filter(function (g) { return g.status === "ok"; });
@@ -127475,6 +127689,10 @@ if (it.mercado && g.provisorio) it.mercado.provisorio = { motivo: g.provisorio.m
 if (/^MARM:/.test(String(g.codigo)) && g.custo && g.quantidade > 0) it.mercado = { custoUnitario: r2(g.custo.total / g.quantidade), baseFonte: "MARMORARIA" };
 if (g.estimativa) { it.estimativa = { motivo: g.estimativa }; it.descricao = txt(it.descricao) + " — " + g.estimativa; }
 itens.push(it);
+}
+else if (g.semPrecoBase && g.status === "pendente" && g.quantidade > 0) {
+itens.push({ codigo: "", descricao: g.descricao + " (sem composição SINAPI)", unidade: g.unidade, quantidade: r4(g.quantidade), elementos: g.elementos.slice(),
+semPreco: { motivo: (g.avisos || [])[0] || "sem composição SINAPI" } });
 }
 else if (g.status === "fora-escopo") foraEscopo.push({ codigo: g.codigo, descricao: g.descricao, status: g.status, quantidade: g.quantidade, motivo: (g.avisos || [])[0] || "fora do escopo da obra", elementos: g.elementos.slice() });
 else fora.push({ codigo: g.codigo, descricao: g.descricao, status: g.status, quantidade: g.quantidade, motivo: (g.avisos || [])[0] || (g.status === "ok" ? "quantidade zero" : g.status), elementos: g.elementos.slice() });
@@ -127723,10 +127941,14 @@ chaves: {
 "interruptor|simples|10a|3": [["91966","UN","INTERRUPTOR SIMPLES (3 MÓDULOS), 10A/250V, SEM SUPORTE E SEM PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"sem"}],["91967","UN","INTERRUPTOR SIMPLES (3 MÓDULOS), 10A/250V, INCLUINDO SUPORTE E PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"com"}]],
 "interruptor|simples|10a|4": [["91974","UN","INTERRUPTOR SIMPLES (4 MÓDULOS), 10A/250V, SEM SUPORTE E SEM PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"sem"}],["91975","UN","INTERRUPTOR SIMPLES (4 MÓDULOS), 10A/250V, INCLUINDO SUPORTE E PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"com"}]],
 "interruptor|simples|10a|6": [["91976","UN","INTERRUPTOR SIMPLES (6 MÓDULOS), 10A/250V, SEM SUPORTE E SEM PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"sem"}],["91977","UN","INTERRUPTOR SIMPLES (6 MÓDULOS), 10A/250V, INCLUINDO SUPORTE E PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"com"}]],
+"joelho45|cpvc|agua:distribuicao|15": [["89638","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "joelho45|cpvc|agua:distribuicao|22": [["89720","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho45|cpvc|agua:distribuicao|28": [["89725","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho45|cpvc|agua:distribuicao|35": [["89734","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 35MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho45|cpvc|agua:distribuicao|42": [["104024","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 42MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"joelho45|cpvc|agua:distribuicao|54": [["89789","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 54MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho45|cpvc|agua:distribuicao|73": [["89791","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho45|cpvc|agua:distribuicao|89": [["89793","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "joelho45|cpvc|agua:prumada|15": [["89638","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "joelho45|cpvc|agua:prumada|22": [["89642","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "joelho45|cpvc|agua:prumada|28": [["89647","UN","JOELHO 45 GRAUS, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
@@ -127775,9 +127997,14 @@ chaves: {
 "joelho45|elet_roscavel|eletrica:laje|25": [["97562","UN","CURVA 135 GRAUS PARA ELETRODUTO, PVC, ROSCÁVEL, DN 25 MM (3/4\"), PARA CIRCUITOS TERMINAIS, INSTALADA EM LAJE - FORNECIMENTO E INSTALAÇÃO. AF",{}]],
 "joelho45|elet_roscavel|eletrica:parede|25": [["97564","UN","CURVA 135 GRAUS PARA ELETRODUTO, PVC, ROSCÁVEL, DN 25 MM (3/4\"), PARA CIRCUITOS TERMINAIS, INSTALADA EM PAREDE - FORNECIMENTO E INSTALAÇÃO. ",{}]],
 "joelho45|elet_roscavel|eletrica:piso|25": [["97562","UN","CURVA 135 GRAUS PARA ELETRODUTO, PVC, ROSCÁVEL, DN 25 MM (3/4\"), PARA CIRCUITOS TERMINAIS, INSTALADA EM LAJE - FORNECIMENTO E INSTALAÇÃO. AF",{"obs":"a SINAPI não tem a composição para eletrica:piso: usada a de eletrica:laje (a de maior custo entre eletrica:laje)"}]],
+"joelho45|ppr|agua:distribuicao|20": [["104198","UN","JOELHO 45 GRAUS, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "joelho45|ppr|agua:distribuicao|25": [["96651","UN","JOELHO 45 GRAUS, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "joelho45|ppr|agua:distribuicao|32": [["96653","UN","JOELHO 45 GRAUS, PPR, DN 32 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "joelho45|ppr|agua:distribuicao|40": [["96655","UN","JOELHO 45 GRAUS, PPR, DN 40 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
+"joelho45|ppr|agua:distribuicao|50": [["96691","UN","JOELHO 45 GRAUS, PPR, DN 50 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho45|ppr|agua:distribuicao|63": [["96693","UN","JOELHO 45 GRAUS, PPR, DN 63 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho45|ppr|agua:distribuicao|75": [["96695","UN","JOELHO 45 GRAUS, PPR, DN 75 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho45|ppr|agua:distribuicao|90": [["104193","UN","JOELHO 45 GRAUS, PPR, F/ F, DN 90 MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "joelho45|ppr|agua:prumada|20": [["104198","UN","JOELHO 45 GRAUS, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "joelho45|ppr|agua:prumada|25": [["96685","UN","JOELHO 45 GRAUS, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25"}]],
 "joelho45|ppr|agua:prumada|32": [["96687","UN","JOELHO 45 GRAUS, PPR, DN 32 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25"}]],
@@ -127829,6 +128056,9 @@ chaves: {
 "joelho45|pvc_soldavel|agua:distribuicao|32": [["89414","UN","JOELHO 45 GRAUS, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho45|pvc_soldavel|agua:distribuicao|40": [["103981","UN","JOELHO 45 GRAUS, PVC, SOLDÁVEL, DN 40MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho45|pvc_soldavel|agua:distribuicao|50": [["103985","UN","JOELHO 45 GRAUS, PVC, SOLDÁVEL, DN 50MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"joelho45|pvc_soldavel|agua:distribuicao|60": [["89506","UN","JOELHO 45 GRAUS, PVC, SOLDÁVEL, DN 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho45|pvc_soldavel|agua:distribuicao|75": [["89515","UN","JOELHO 45 GRAUS, PVC, SOLDÁVEL, DN 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho45|pvc_soldavel|agua:distribuicao|85": [["89523","UN","JOELHO 45 GRAUS, PVC, SOLDÁVEL, DN 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "joelho45|pvc_soldavel|agua:prumada|20": [["89359","UN","JOELHO 45 GRAUS, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "joelho45|pvc_soldavel|agua:prumada|25": [["89485","UN","JOELHO 45 GRAUS, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho45|pvc_soldavel|agua:prumada|32": [["89493","UN","JOELHO 45 GRAUS, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -127868,9 +128098,16 @@ chaves: {
 "joelho90_transicao|cpvc|agua:reservacao|15x1/2": [["89640","UN","JOELHO DE TRANSIÇÃO, 90 GRAUS, CPVC, SOLDÁVEL, DN 15MM X 1/2\", INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/20",{"obs":"a SINAPI não tem joelho de transição 15 × 1/2 para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:ramal)"}]],
 "joelho90_transicao|cpvc|agua:reservacao|22x1/2": [["89644","UN","JOELHO DE TRANSIÇÃO, 90 GRAUS, CPVC, SOLDÁVEL, DN 22MM X 1/2\", INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/20",{"obs":"a SINAPI não tem joelho de transição 22 × 1/2 para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:ramal)"}]],
 "joelho90_transicao|cpvc|agua:reservacao|22x3/4": [["89645","UN","JOELHO DE TRANSIÇÃO, 90 GRAUS, CPVC, SOLDÁVEL, DN 22MM X 3/4\", INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/20",{"obs":"a SINAPI não tem joelho de transição 22 × 3/4 para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:ramal)"}]],
+"joelho90|cobre|agua:distribuicao|104": [["94620","UN","COTOVELO EM COBRE, DN 104 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "joelho90|cobre|agua:distribuicao|15": [["92311","UN","COTOVELO EM COBRE, DN 15 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "joelho90|cobre|agua:distribuicao|22": [["92312","UN","COTOVELO EM COBRE, DN 22 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ",{}]],
 "joelho90|cobre|agua:distribuicao|28": [["92313","UN","COTOVELO EM COBRE, DN 28 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ",{}]],
+"joelho90|cobre|agua:distribuicao|35": [["92289","UN","COTOVELO EM COBRE, DN 35 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|cobre|agua:distribuicao|42": [["92290","UN","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|cobre|agua:distribuicao|54": [["92291","UN","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|cobre|agua:distribuicao|66": [["92292","UN","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|cobre|agua:distribuicao|79": [["94618","UN","COTOVELO EM COBRE, DN 79 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"joelho90|cobre|agua:prumada|104": [["94620","UN","COTOVELO EM COBRE, DN 104 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "joelho90|cobre|agua:prumada|15": [["92326","UN","COTOVELO EM COBRE, DN 15 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "joelho90|cobre|agua:prumada|22": [["92287","UN","COTOVELO EM COBRE, DN 22 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "joelho90|cobre|agua:prumada|28": [["92288","UN","COTOVELO EM COBRE, DN 28 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
@@ -127878,6 +128115,8 @@ chaves: {
 "joelho90|cobre|agua:prumada|42": [["92290","UN","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "joelho90|cobre|agua:prumada|54": [["92291","UN","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "joelho90|cobre|agua:prumada|66": [["92292","UN","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
+"joelho90|cobre|agua:prumada|79": [["94618","UN","COTOVELO EM COBRE, DN 79 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"joelho90|cobre|agua:ramal|104": [["94620","UN","COTOVELO EM COBRE, DN 104 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "joelho90|cobre|agua:ramal|15": [["92326","UN","COTOVELO EM COBRE, DN 15 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{}]],
 "joelho90|cobre|agua:ramal|22": [["92327","UN","COTOVELO EM COBRE, DN 22 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{}]],
 "joelho90|cobre|agua:ramal|28": [["92328","UN","COTOVELO EM COBRE, DN 28 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{}]],
@@ -127885,6 +128124,7 @@ chaves: {
 "joelho90|cobre|agua:ramal|42": [["92290","UN","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
 "joelho90|cobre|agua:ramal|54": [["92291","UN","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
 "joelho90|cobre|agua:ramal|66": [["92292","UN","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
+"joelho90|cobre|agua:ramal|79": [["94618","UN","COTOVELO EM COBRE, DN 79 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "joelho90|cobre|agua:reservacao|104": [["94620","UN","COTOVELO EM COBRE, DN 104 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "joelho90|cobre|agua:reservacao|15": [["92326","UN","COTOVELO EM COBRE, DN 15 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
 "joelho90|cobre|agua:reservacao|22": [["92327","UN","COTOVELO EM COBRE, DN 22 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
@@ -127894,10 +128134,16 @@ chaves: {
 "joelho90|cobre|agua:reservacao|54": [["94614","UN","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "joelho90|cobre|agua:reservacao|66": [["94616","UN","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "joelho90|cobre|agua:reservacao|79": [["94618","UN","COTOVELO EM COBRE, DN 79 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
+"joelho90|cpvc|agua:distribuicao|114": [["94754","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"joelho90|cpvc|agua:distribuicao|15": [["89637","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "joelho90|cpvc|agua:distribuicao|22": [["89719","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|cpvc|agua:distribuicao|28": [["89723","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|cpvc|agua:distribuicao|35": [["89729","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 35MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|cpvc|agua:distribuicao|42": [["104023","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 42MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"joelho90|cpvc|agua:distribuicao|54": [["89788","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 54MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|cpvc|agua:distribuicao|73": [["89790","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|cpvc|agua:distribuicao|89": [["89792","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|cpvc|agua:prumada|114": [["94754","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "joelho90|cpvc|agua:prumada|15": [["89637","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "joelho90|cpvc|agua:prumada|22": [["89641","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "joelho90|cpvc|agua:prumada|28": [["89646","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
@@ -127906,6 +128152,7 @@ chaves: {
 "joelho90|cpvc|agua:prumada|54": [["89788","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 54MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|cpvc|agua:prumada|73": [["89790","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|cpvc|agua:prumada|89": [["89792","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"joelho90|cpvc|agua:ramal|114": [["94754","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "joelho90|cpvc|agua:ramal|15": [["89637","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|cpvc|agua:ramal|22": [["89641","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|cpvc|agua:ramal|28": [["89646","UN","JOELHO 90 GRAUS, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -127975,9 +128222,15 @@ chaves: {
 "joelho90|eletrocalha|horizontal|700": [["97307","UN","CURVA HORIZONTAL 90º, PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 700MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇÃO.",{"var":"curva"}],["97309","UN","COTOVELO HORIZONTAL 90º, PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 700MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇ",{"var":"cotovelo"}]],
 "joelho90|eletrocalha|horizontal|75": [["97277","UN","CURVA HORIZONTAL 90º, PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 75MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇÃO. ",{"var":"curva"}],["97279","UN","COTOVELO HORIZONTAL 90º PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 75MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇÃO",{"var":"cotovelo"}]],
 "joelho90|eletrocalha|horizontal|800": [["97308","UN","CURVA HORIZONTAL 90º, PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 800MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇÃO.",{"var":"curva"}],["97310","UN","COTOVELO HORIZONTAL 90º, PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 800MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇ",{"var":"cotovelo"}]],
+"joelho90|ppr|agua:distribuicao|110": [["96697","UN","JOELHO 90 GRAUS, PPR, DN 110 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|ppr|agua:distribuicao|20": [["104199","UN","JOELHO 90 GRAUS, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "joelho90|ppr|agua:distribuicao|25": [["96650","UN","JOELHO 90 GRAUS, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "joelho90|ppr|agua:distribuicao|32": [["96652","UN","JOELHO 90 GRAUS, PPR, DN 32 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "joelho90|ppr|agua:distribuicao|40": [["96654","UN","JOELHO 90 GRAUS, PPR, DN 40 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
+"joelho90|ppr|agua:distribuicao|50": [["96690","UN","JOELHO 90 GRAUS, PPR, DN 50 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|ppr|agua:distribuicao|63": [["96692","UN","JOELHO 90 GRAUS, PPR, DN 63 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|ppr|agua:distribuicao|75": [["96694","UN","JOELHO 90 GRAUS, PPR, DN 75 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|ppr|agua:distribuicao|90": [["96696","UN","JOELHO 90 GRAUS, PPR, DN 90 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "joelho90|ppr|agua:prumada|110": [["96697","UN","JOELHO 90 GRAUS, PPR, DN 110 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25"}]],
 "joelho90|ppr|agua:prumada|20": [["104199","UN","JOELHO 90 GRAUS, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "joelho90|ppr|agua:prumada|25": [["96684","UN","JOELHO 90 GRAUS, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25"}]],
@@ -128027,11 +128280,16 @@ chaves: {
 "joelho90|pvc_serie_r|pluvial:ramal|40": [["89514","UN","JOELHO 90 GRAUS, PVC, SERIE R, ÁGUA PLUVIAL, DN 40 MM, JUNTA SOLDÁVEL, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "joelho90|pvc_serie_r|pluvial:ramal|50": [["89518","UN","JOELHO 90 GRAUS, PVC, SERIE R, ÁGUA PLUVIAL, DN 50 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "joelho90|pvc_serie_r|pluvial:ramal|75": [["89522","UN","JOELHO 90 GRAUS, PVC, SERIE R, ÁGUA PLUVIAL, DN 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
+"joelho90|pvc_soldavel|agua:distribuicao|110": [["94686","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 110 MM INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "joelho90|pvc_soldavel|agua:distribuicao|20": [["89404","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|pvc_soldavel|agua:distribuicao|25": [["89408","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|pvc_soldavel|agua:distribuicao|32": [["89413","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|pvc_soldavel|agua:distribuicao|40": [["103980","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 40MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|pvc_soldavel|agua:distribuicao|50": [["103984","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 50MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"joelho90|pvc_soldavel|agua:distribuicao|60": [["89505","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|pvc_soldavel|agua:distribuicao|75": [["89513","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|pvc_soldavel|agua:distribuicao|85": [["89521","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"joelho90|pvc_soldavel|agua:prumada|110": [["94686","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 110 MM INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "joelho90|pvc_soldavel|agua:prumada|20": [["89358","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "joelho90|pvc_soldavel|agua:prumada|25": [["89481","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|pvc_soldavel|agua:prumada|32": [["89492","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128040,6 +128298,7 @@ chaves: {
 "joelho90|pvc_soldavel|agua:prumada|60": [["89505","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|pvc_soldavel|agua:prumada|75": [["89513","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|pvc_soldavel|agua:prumada|85": [["89521","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"joelho90|pvc_soldavel|agua:ramal|110": [["94686","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 110 MM INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "joelho90|pvc_soldavel|agua:ramal|20": [["89358","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|pvc_soldavel|agua:ramal|25": [["89362","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "joelho90|pvc_soldavel|agua:ramal|32": [["89367","UN","JOELHO 90 GRAUS, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128072,6 +128331,7 @@ chaves: {
 "joelho_bucha|pvc_soldavel|agua:reservacao|20x1/2": [["90373","UN","JOELHO 90 GRAUS COM BUCHA DE LATÃO, PVC, SOLDÁVEL, DN 25MM, X 1/2 INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06",{"obs":"substituto: a SINAPI não tem joelho 90° com bucha de latão 20 × 1/2; usada a 25 × 1/2 (a peça imediatamente acima) · a SINAPI não tem joelho 90° com bucha de latão 25 × 1/2 para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:ramal)"}]],
 "joelho_bucha|pvc_soldavel|agua:reservacao|25x1/2": [["90373","UN","JOELHO 90 GRAUS COM BUCHA DE LATÃO, PVC, SOLDÁVEL, DN 25MM, X 1/2 INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06",{"obs":"a SINAPI não tem joelho 90° com bucha de latão 25 × 1/2 para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:ramal)"}]],
 "joelho_bucha|pvc_soldavel|agua:reservacao|25x3/4": [["89366","UN","JOELHO 90 GRAUS COM BUCHA DE LATÃO, PVC, SOLDÁVEL, DN 25MM, X 3/4 INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06",{"obs":"a SINAPI não tem joelho 90° com bucha de latão 25 × 3/4 para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:ramal)"}]],
+"juncao_dupla|pvc_serie_r|pluvial:ramal|100": [["89574","UN","JUNÇÃO DUPLA, PVC, SERIE R, ÁGUA PLUVIAL, DN 100 X 100 X 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/202",{}]],
 "juncao|pvc_esgoto|esgoto:prumada|100": [["89834","UN","JUNÇÃO SIMPLES, PVC, SERIE NORMAL, ESGOTO PREDIAL, DN 100 X 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM PRUMADA DE ESGOTO SANITÁRIO OU ",{}]],
 "juncao|pvc_esgoto|esgoto:prumada|100x50": [["104353","UN","JUNÇÃO DE REDUÇÃO INVERTIDA, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 100 X 50 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM PRUMADA DE ESGOTO S",{"obs":"a SINAPI só tem a junção de REDUÇÃO INVERTIDA 100 × 50 (a mais próxima da junção simples)"}]],
 "juncao|pvc_esgoto|esgoto:prumada|100x75": [["104355","UN","JUNÇÃO DE REDUCAO INVERTIDA, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 100 X 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM PRUMADA DE ESGOTO S",{"obs":"a SINAPI só tem a junção de REDUÇÃO INVERTIDA 100 × 75 (a mais próxima da junção simples)"}]],
@@ -128196,9 +128456,16 @@ chaves: {
 "luva_correr|pvc_soldavel|agua:reservacao|40": [["104159","UN","LUVA DE CORRER, PVC, SOLDÁVEL, DN 40MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem luva de correr 40 para agua:reservacao: usada a de agua:distribuicao (a de maior custo entre agua:distribuicao e agua:prumada)"}]],
 "luva_correr|pvc_soldavel|agua:reservacao|50": [["103996","UN","LUVA DE CORRER, PVC, SOLDÁVEL, DN 50MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem luva de correr 50 para agua:reservacao: usada a de agua:distribuicao (a de maior custo entre agua:distribuicao e agua:prumada)"}]],
 "luva_correr|pvc_soldavel|agua:reservacao|60": [["89598","UN","LUVA DE CORRER, PVC, SOLDÁVEL, DN 60MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem luva de correr 60 para agua:reservacao: usada a de agua:prumada (a de maior custo entre agua:prumada)"}]],
+"luva|cobre|agua:distribuicao|104": [["94612","UN","LUVA DE COBRE, DN 104 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "luva|cobre|agua:distribuicao|15": [["92314","UN","LUVA EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93080","UN","LUVA PASSANTE EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. A",{"var":"passante"}]],
 "luva|cobre|agua:distribuicao|22": [["92315","UN","LUVA EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93084","UN","LUVA PASSANTE EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. A",{"var":"passante"}]],
 "luva|cobre|agua:distribuicao|28": [["92316","UN","LUVA EM COBRE, DN 28 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93090","UN","LUVA PASSANTE EM COBRE, DN 28 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. A",{"var":"passante"}]],
+"luva|cobre|agua:distribuicao|35": [["93061","UN","LUVA PASSANTE EM COBRE, DN 35 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|cobre|agua:distribuicao|42": [["93064","UN","LUVA PASSANTE EM COBRE, DN 42 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|cobre|agua:distribuicao|54": [["93067","UN","LUVA PASSANTE EM COBRE, DN 54 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|cobre|agua:distribuicao|66": [["92298","UN","LUVA EM COBRE, DN 66 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|cobre|agua:distribuicao|79": [["94610","UN","LUVA EM COBRE, DN 79 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"luva|cobre|agua:prumada|104": [["94612","UN","LUVA DE COBRE, DN 104 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "luva|cobre|agua:prumada|15": [["93103","UN","LUVA PASSANTE EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04",{"var":"passante","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "luva|cobre|agua:prumada|22": [["92293","UN","LUVA EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93050","UN","LUVA PASSANTE EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante"}]],
 "luva|cobre|agua:prumada|28": [["92294","UN","LUVA EM COBRE, DN 28 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93056","UN","LUVA PASSANTE EM COBRE, DN 28 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante"}]],
@@ -128206,6 +128473,8 @@ chaves: {
 "luva|cobre|agua:prumada|42": [["92296","UN","LUVA EM COBRE, DN 42 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93064","UN","LUVA PASSANTE EM COBRE, DN 42 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante"}]],
 "luva|cobre|agua:prumada|54": [["92297","UN","LUVA EM COBRE, DN 54 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93067","UN","LUVA PASSANTE EM COBRE, DN 54 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante"}]],
 "luva|cobre|agua:prumada|66": [["92298","UN","LUVA EM COBRE, DN 66 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93070","UN","LUVA PASSANTE EM COBRE, DN 66 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante"}]],
+"luva|cobre|agua:prumada|79": [["94610","UN","LUVA EM COBRE, DN 79 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"luva|cobre|agua:ramal|104": [["94612","UN","LUVA DE COBRE, DN 104 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "luva|cobre|agua:ramal|15": [["92329","UN","LUVA EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93103","UN","LUVA PASSANTE EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04",{"var":"passante"}]],
 "luva|cobre|agua:ramal|22": [["92330","UN","LUVA EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93107","UN","LUVA PASSANTE EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04",{"var":"passante"}]],
 "luva|cobre|agua:ramal|28": [["92331","UN","LUVA EM COBRE, DN 28 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}],["93113","UN","LUVA PASSANTE EM COBRE, DN 28 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04",{"var":"passante"}]],
@@ -128213,6 +128482,7 @@ chaves: {
 "luva|cobre|agua:ramal|42": [["93064","UN","LUVA PASSANTE EM COBRE, DN 42 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante","obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
 "luva|cobre|agua:ramal|54": [["93067","UN","LUVA PASSANTE EM COBRE, DN 54 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"var":"passante","obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
 "luva|cobre|agua:ramal|66": [["92298","UN","LUVA EM COBRE, DN 66 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
+"luva|cobre|agua:ramal|79": [["94610","UN","LUVA EM COBRE, DN 79 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "luva|cobre|agua:reservacao|104": [["94612","UN","LUVA DE COBRE, DN 104 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "luva|cobre|agua:reservacao|15": [["93103","UN","LUVA PASSANTE EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04",{"var":"passante","obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
 "luva|cobre|agua:reservacao|22": [["93107","UN","LUVA PASSANTE EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04",{"var":"passante","obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
@@ -128222,10 +128492,16 @@ chaves: {
 "luva|cobre|agua:reservacao|54": [["94606","UN","LUVA EM COBRE, DN 54 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "luva|cobre|agua:reservacao|66": [["94608","UN","LUVA EM COBRE, DN 66 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "luva|cobre|agua:reservacao|79": [["94610","UN","LUVA EM COBRE, DN 79 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
+"luva|cpvc|agua:distribuicao|114": [["94739","UN","LUVA, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"luva|cpvc|agua:distribuicao|15": [["89651","UN","LUVA, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "luva|cpvc|agua:distribuicao|22": [["89736","UN","LUVA, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|cpvc|agua:distribuicao|28": [["89755","UN","LUVA, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|cpvc|agua:distribuicao|35": [["89760","UN","LUVA, CPVC, SOLDÁVEL, DN 35MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|cpvc|agua:distribuicao|42": [["104025","UN","LUVA, CPVC, SOLDÁVEL, DN 42MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"luva|cpvc|agua:distribuicao|54": [["89835","UN","LUVA, CPVC, SOLDÁVEL, DN 54MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|cpvc|agua:distribuicao|73": [["89838","UN","LUVA, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|cpvc|agua:distribuicao|89": [["89840","UN","LUVA, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|cpvc|agua:prumada|114": [["94739","UN","LUVA, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "luva|cpvc|agua:prumada|15": [["89651","UN","LUVA, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "luva|cpvc|agua:prumada|22": [["89658","UN","LUVA, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "luva|cpvc|agua:prumada|28": [["89670","UN","LUVA, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
@@ -128234,6 +128510,7 @@ chaves: {
 "luva|cpvc|agua:prumada|54": [["89835","UN","LUVA, CPVC, SOLDÁVEL, DN 54MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|cpvc|agua:prumada|73": [["89838","UN","LUVA, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|cpvc|agua:prumada|89": [["89840","UN","LUVA, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"luva|cpvc|agua:ramal|114": [["94739","UN","LUVA, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "luva|cpvc|agua:ramal|15": [["89651","UN","LUVA, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|cpvc|agua:ramal|22": [["89658","UN","LUVA, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|cpvc|agua:ramal|28": [["89670","UN","LUVA, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128290,9 +128567,15 @@ chaves: {
 "luva|elet_soldavel|eletrica:aparente|20": [["104445","UN","LUVA PARA ELETRODUTO, PVC, SOLDÁVEL, DN 20 MM (1/2''), APARENTE - FORNECIMENTO E INSTALAÇÃO. AF_01/2026",{}]],
 "luva|elet_soldavel|eletrica:aparente|25": [["104446","UN","LUVA PARA ELETRODUTO, PVC, SOLDÁVEL, DN 25 MM (3/4''), APARENTE - FORNECIMENTO E INSTALAÇÃO. AF_01/2026",{}]],
 "luva|elet_soldavel|eletrica:aparente|32": [["104447","UN","LUVA PARA ELETRODUTO, PVC, SOLDÁVEL, DN 32 MM (1''), APARENTE - FORNECIMENTO E INSTALAÇÃO. AF_01/2026",{}]],
+"luva|ppr|agua:distribuicao|110": [["96709","UN","LUVA, PPR, DN 110 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|ppr|agua:distribuicao|20": [["104200","UN","LUVA, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "luva|ppr|agua:distribuicao|25": [["96656","UN","LUVA, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "luva|ppr|agua:distribuicao|32": [["96659","UN","LUVA, PPR, DN 32 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "luva|ppr|agua:distribuicao|40": [["96663","UN","LUVA, PPR, DN 40 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
+"luva|ppr|agua:distribuicao|50": [["96705","UN","LUVA, PPR, DN 50 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|ppr|agua:distribuicao|63": [["96706","UN","LUVA, PPR, DN 63 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|ppr|agua:distribuicao|75": [["96707","UN","LUVA, PPR, DN 75 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|ppr|agua:distribuicao|90": [["96708","UN","LUVA, PPR, DN 90 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "luva|ppr|agua:prumada|110": [["96709","UN","LUVA, PPR, DN 110 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "luva|ppr|agua:prumada|20": [["104200","UN","LUVA, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "luva|ppr|agua:prumada|25": [["96698","UN","LUVA, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25"}]],
@@ -128342,11 +128625,16 @@ chaves: {
 "luva|pvc_serie_r|pluvial:ramal|40": [["89544","UN","LUVA SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 40 MM, JUNTA SOLDÁVEL, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "luva|pvc_serie_r|pluvial:ramal|50": [["89545","UN","LUVA SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 50 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "luva|pvc_serie_r|pluvial:ramal|75": [["89547","UN","LUVA SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
+"luva|pvc_soldavel|agua:distribuicao|110": [["94671","UN","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "luva|pvc_soldavel|agua:distribuicao|20": [["89417","UN","LUVA, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|pvc_soldavel|agua:distribuicao|25": [["89424","UN","LUVA, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|pvc_soldavel|agua:distribuicao|32": [["89431","UN","LUVA, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|pvc_soldavel|agua:distribuicao|40": [["103988","UN","LUVA, PVC, SOLDÁVEL, DN 40MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|pvc_soldavel|agua:distribuicao|50": [["103995","UN","LUVA, PVC, SOLDÁVEL, DN 50MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"luva|pvc_soldavel|agua:distribuicao|60": [["89597","UN","LUVA, PVC, SOLDÁVEL, DN 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|pvc_soldavel|agua:distribuicao|75": [["89611","UN","LUVA, PVC, SOLDÁVEL, DN 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|pvc_soldavel|agua:distribuicao|85": [["89614","UN","LUVA, PVC, SOLDÁVEL, DN 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"luva|pvc_soldavel|agua:prumada|110": [["94671","UN","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "luva|pvc_soldavel|agua:prumada|20": [["89371","UN","LUVA, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "luva|pvc_soldavel|agua:prumada|25": [["89528","UN","LUVA, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|pvc_soldavel|agua:prumada|32": [["89541","UN","LUVA, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128355,6 +128643,7 @@ chaves: {
 "luva|pvc_soldavel|agua:prumada|60": [["89597","UN","LUVA, PVC, SOLDÁVEL, DN 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|pvc_soldavel|agua:prumada|75": [["89611","UN","LUVA, PVC, SOLDÁVEL, DN 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|pvc_soldavel|agua:prumada|85": [["89614","UN","LUVA, PVC, SOLDÁVEL, DN 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"luva|pvc_soldavel|agua:ramal|110": [["94671","UN","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "luva|pvc_soldavel|agua:ramal|20": [["89371","UN","LUVA, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|pvc_soldavel|agua:ramal|25": [["89378","UN","LUVA, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "luva|pvc_soldavel|agua:ramal|32": [["89386","UN","LUVA, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128398,6 +128687,10 @@ chaves: {
 "ralo_sifonado|pvc|pluvial|100x40": [["89495","UN","RALO SIFONADO, PVC, DN 100 X 40 MM, JUNTA SOLDÁVEL, FORNECIDO E INSTALADO EM RAMAIS DE ENCAMINHAMENTO DE ÁGUA PLUVIAL. AF_06/2022",{}]],
 "reducao|cobre|agua:distribuicao|22x15": [["93085","UN","BUCHA DE REDUÇÃO EM COBRE, DN 22 MM X 15 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FO",{"var":"curta"}]],
 "reducao|cobre|agua:distribuicao|28x22": [["93091","UN","BUCHA DE REDUÇÃO EM COBRE, DN 28 MM X 22 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E IN",{"var":"curta"}]],
+"reducao|cobre|agua:distribuicao|35x28": [["93062","UN","BUCHA DE REDUÇÃO EM COBRE, DN 35 MM X 28 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E I",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"reducao|cobre|agua:distribuicao|42x35": [["93065","UN","BUCHA DE REDUÇÃO EM COBRE, DN 42 MM X 35 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E I",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"reducao|cobre|agua:distribuicao|54x42": [["93068","UN","BUCHA DE REDUÇÃO EM COBRE, DN 54 MM X 42 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E I",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"reducao|cobre|agua:distribuicao|66x54": [["93071","UN","BUCHA DE REDUÇÃO EM COBRE, DN 66 MM X 54 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E I",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "reducao|cobre|agua:prumada|22x15": [["93085","UN","BUCHA DE REDUÇÃO EM COBRE, DN 22 MM X 15 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FO",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:distribuicao (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "reducao|cobre|agua:prumada|28x22": [["93057","UN","BUCHA DE REDUÇÃO EM COBRE, DN 28 MM X 22 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E I",{"var":"curta"}]],
 "reducao|cobre|agua:prumada|35x28": [["93062","UN","BUCHA DE REDUÇÃO EM COBRE, DN 35 MM X 28 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E I",{"var":"curta"}]],
@@ -128416,17 +128709,24 @@ chaves: {
 "reducao|cobre|agua:reservacao|42x35": [["93065","UN","BUCHA DE REDUÇÃO EM COBRE, DN 42 MM X 35 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E I",{"var":"curta","obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:prumada (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
 "reducao|cobre|agua:reservacao|54x42": [["93068","UN","BUCHA DE REDUÇÃO EM COBRE, DN 54 MM X 42 MM, SEM ANEL DE SOLDA, PONTA X BOLSA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E I",{"var":"curta","obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:prumada (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
 "reducao|cobre|agua:reservacao|66x54": [["105213","UN","BUCHA DE REDUÇÃO EM COBRE, PONTA X BOLSA, 66 X 54 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta"}]],
+"reducao|cpvc|agua:distribuicao|22x15": [["89666","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN22MM X 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "reducao|cpvc|agua:distribuicao|28x22": [["89759","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN 28MM X 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta"}]],
 "reducao|cpvc|agua:distribuicao|35x28": [["89764","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN35MM X 28MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta"}]],
 "reducao|cpvc|agua:distribuicao|42x22": [["89832","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN 42MM X 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta"}]],
+"reducao|cpvc|agua:distribuicao|54x28": [["105214","UN","BUCHA DE REDUÇÃO CPVC, SOLDÁVEL, DN 54 X 28 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"reducao|cpvc|agua:distribuicao|54x35": [["105218","UN","BUCHA DE REDUÇÃO CPVC, SOLDÁVEL, DN 54 X 35 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "reducao|cpvc|agua:prumada|22x15": [["89666","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN22MM X 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "reducao|cpvc|agua:prumada|28x22": [["89678","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN28MM X 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "reducao|cpvc|agua:prumada|35x28": [["89689","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN35MM X 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "reducao|cpvc|agua:prumada|42x22": [["89832","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN 42MM X 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:distribuicao (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
+"reducao|cpvc|agua:prumada|54x28": [["105214","UN","BUCHA DE REDUÇÃO CPVC, SOLDÁVEL, DN 54 X 28 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"reducao|cpvc|agua:prumada|54x35": [["105218","UN","BUCHA DE REDUÇÃO CPVC, SOLDÁVEL, DN 54 X 35 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "reducao|cpvc|agua:ramal|22x15": [["89666","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN22MM X 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta"}]],
 "reducao|cpvc|agua:ramal|28x22": [["89678","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN28MM X 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta"}]],
 "reducao|cpvc|agua:ramal|35x28": [["89689","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN35MM X 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta"}]],
 "reducao|cpvc|agua:ramal|42x22": [["89832","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN 42MM X 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta","obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:distribuicao (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
+"reducao|cpvc|agua:ramal|54x28": [["105214","UN","BUCHA DE REDUÇÃO CPVC, SOLDÁVEL, DN 54 X 28 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"reducao|cpvc|agua:ramal|54x35": [["105218","UN","BUCHA DE REDUÇÃO CPVC, SOLDÁVEL, DN 54 X 35 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "reducao|cpvc|agua:reservacao|22x15": [["89666","UN","BUCHA DE REDUÇÃO, CPVC, SOLDÁVEL, DN22MM X 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta","obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
 "reducao|cpvc|agua:reservacao|28x22": [["105215","UN","BUCHA DE REDUÇÃO CPVC, SOLDÁVEL, DN 28 X 22 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta"}]],
 "reducao|cpvc|agua:reservacao|35x28": [["105216","UN","BUCHA DE REDUÇÃO CPVC, SOLDÁVEL, DN 35 X 28 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta"}]],
@@ -128445,19 +128745,30 @@ chaves: {
 "reducao|eletrocalha|horizontal|700x600": [["97273","UN","REDUÇÃO PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 700X600MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇÃO. AF_04/202",{}]],
 "reducao|eletrocalha|horizontal|75x50": [["97253","UN","REDUÇÃO PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, 75X50MM E ALTURA 50MM - FORNECIMENTO E INSTALAÇÃO. AF_04/2023",{}]],
 "reducao|eletrocalha|horizontal|800x700": [["97272","UN","REDUÇÃO PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 800X700MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇÃO. AF_04/202",{}]],
+"reducao|ppr|agua:distribuicao|25x20": [["104191","UN","BUCHA DE REDUÇÃO, PPR, DN 25 X 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "reducao|ppr|agua:distribuicao|32x25": [["96662","UN","BUCHA DE REDUÇÃO, PPR, 32 X 25, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","var":"curta"}]],
 "reducao|ppr|agua:distribuicao|40x25": [["96664","UN","BUCHA DE REDUÇÃO, PPR, 40 X 25, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","var":"curta"}]],
+"reducao|ppr|agua:distribuicao|50x25": [["105229","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"reducao|ppr|agua:distribuicao|50x32": [["105146","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"reducao|ppr|agua:distribuicao|50x40": [["105229","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a bucha de redução PPR 50 × 40: usada a de 50 × 25 (a vizinha de maior custo entre 50 × 25 e 50 × 32, em reservação) — confira o preço do fabricante · a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "reducao|ppr|agua:prumada|25x20": [["104191","UN","BUCHA DE REDUÇÃO, PPR, DN 25 X 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "reducao|ppr|agua:prumada|32x25": [["96702","UN","BUCHA DE REDUÇÃO, PPR, 32 X 25, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","var":"curta"}]],
 "reducao|ppr|agua:prumada|40x25": [["96704","UN","BUCHA DE REDUÇÃO, PPR, 40 X 25, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","var":"curta"}]],
+"reducao|ppr|agua:prumada|50x25": [["105229","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"reducao|ppr|agua:prumada|50x32": [["105146","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"reducao|ppr|agua:prumada|50x40": [["105229","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a bucha de redução PPR 50 × 40: usada a de 50 × 25 (a vizinha de maior custo entre 50 × 25 e 50 × 32, em reservação) — confira o preço do fabricante · a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "reducao|ppr|agua:ramal|25x20": [["104191","UN","BUCHA DE REDUÇÃO, PPR, DN 25 X 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"var":"curta"}]],
 "reducao|ppr|agua:ramal|32x25": [["96702","UN","BUCHA DE REDUÇÃO, PPR, 32 X 25, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","var":"curta","obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
 "reducao|ppr|agua:ramal|40x25": [["96704","UN","BUCHA DE REDUÇÃO, PPR, 40 X 25, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","var":"curta","obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
+"reducao|ppr|agua:ramal|50x25": [["105229","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"reducao|ppr|agua:ramal|50x32": [["105146","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta","obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"reducao|ppr|agua:ramal|50x40": [["105229","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a bucha de redução PPR 50 × 40: usada a de 50 × 25 (a vizinha de maior custo entre 50 × 25 e 50 × 32, em reservação) — confira o preço do fabricante · a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "reducao|ppr|agua:reservacao|25x20": [["105230","UN","BUCHA DE REDUÇÃO, PPR, DN 25 X 20 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta"}]],
 "reducao|ppr|agua:reservacao|32x25": [["105231","UN","BUCHA DE REDUÇÃO, PPR, DN 32 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta"}]],
 "reducao|ppr|agua:reservacao|40x25": [["105232","UN","BUCHA DE REDUÇÃO, PPR, DN 40 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta"}]],
 "reducao|ppr|agua:reservacao|50x25": [["105229","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta"}]],
 "reducao|ppr|agua:reservacao|50x32": [["105146","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"var":"curta"}]],
+"reducao|ppr|agua:reservacao|50x40": [["105229","UN","BUCHA DE REDUÇÃO, PPR, DN 50 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a bucha de redução PPR 50 × 40: usada a de 50 × 25 (a vizinha de maior custo entre 50 × 25 e 50 × 32, em reservação) — confira o preço do fabricante"}]],
 "reducao|pvc_esgoto|esgoto:prumada|50x40": [["104341","UN","BUCHA DE REDUÇÃO LONGA, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 50 X 40 MM, JUNTA SOLDÁVEL E ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE DESCA",{"var":"longa","obs":"a SINAPI não tem a composição para esgoto:prumada: usada a de esgoto:ramal (a de maior custo entre esgoto:ramal)"}]],
 "reducao|pvc_esgoto|esgoto:prumada|75x50": [["104343","UN","JUNÇÃO DE REDUÇÃO INVERTIDA, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 75 X 50 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE DESCARGA OU",{"obs":"a SINAPI não tem a redução 75 × 50 de esgoto: usada a junção de redução invertida 75 × 50 (a peça da SINAPI com o mesmo par de DN, de maior custo, a do ramal)"}]],
 "reducao|pvc_esgoto|esgoto:ramal_ventilacao|50x40": [["104341","UN","BUCHA DE REDUÇÃO LONGA, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 50 X 40 MM, JUNTA SOLDÁVEL E ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE DESCA",{"var":"longa","obs":"a SINAPI não tem a composição para esgoto:ramal_ventilacao: usada a de esgoto:ramal (a de maior custo entre esgoto:prumada e esgoto:ramal)"}]],
@@ -128473,6 +128784,10 @@ chaves: {
 "reducao|pvc_soldavel|agua:distribuicao|50x25": [["103998","UN","LUVA DE REDUÇÃO, PVC, SOLDÁVEL, DN 50MM X 25MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"luva"}],["103999","UN","BUCHA DE REDUÇÃO, LONGA, PVC, SOLDÁVEL, DN 50 X 25 MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"longa"}]],
 "reducao|pvc_soldavel|agua:distribuicao|50x32": [["104003","UN","BUCHA DE REDUÇÃO, LONGA, PVC, SOLDÁVEL, DN 50 X 32 MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"longa"}]],
 "reducao|pvc_soldavel|agua:distribuicao|50x40": [["104009","UN","BUCHA DE REDUÇÃO, CURTA, PVC, SOLDÁVEL, DN 50 X 40 MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta"}]],
+"reducao|pvc_soldavel|agua:distribuicao|60x25": [["103968","UN","BUCHA DE REDUÇÃO, LONGA, PVC, SOLDÁVEL, DN 60 X 25 MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"longa","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"reducao|pvc_soldavel|agua:distribuicao|60x32": [["103969","UN","BUCHA DE REDUÇÃO, LONGA, PVC, SOLDÁVEL, DN 60 X 32 MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"longa","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"reducao|pvc_soldavel|agua:distribuicao|60x50": [["103971","UN","BUCHA DE REDUÇÃO, LONGA, PVC, SOLDÁVEL, DN 60 X 50 MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"longa","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"reducao|pvc_soldavel|agua:distribuicao|75x50": [["103972","UN","BUCHA DE REDUÇÃO, LONGA, PVC, SOLDÁVEL, DN 75 X 50 MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"longa","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "reducao|pvc_soldavel|agua:prumada|25x20": [["89373","UN","LUVA DE REDUÇÃO, PVC, SOLDÁVEL, DN 25MM X 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"luva","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "reducao|pvc_soldavel|agua:prumada|32x20": [["103962","UN","BUCHA DE REDUÇÃO, LONGA, PVC, SOLDÁVEL, DN 32 X 20 MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"longa"}]],
 "reducao|pvc_soldavel|agua:prumada|32x25": [["89532","UN","LUVA DE REDUÇÃO, PVC, SOLDÁVEL, DN 32MM X 25MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"luva"}],["103957","UN","BUCHA DE REDUÇÃO, CURTA, PVC, SOLDÁVEL, DN 32 X 25 MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"var":"curta"}]],
@@ -128552,6 +128867,7 @@ chaves: {
 "te_inspecao|pvc_serie_r|pluvial:ramal|100": [["89559","UN","TÊ DE INSPEÇÃO, PVC, SERIE R, ÁGUA PLUVIAL, DN 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "te_inspecao|pvc_serie_r|pluvial:ramal|150": [["104172","UN","TÊ DE INSPEÇÃO, PVC, SERIE R, ÁGUA PLUVIAL, DN 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "te_inspecao|pvc_serie_r|pluvial:ramal|75": [["89550","UN","TÊ DE INSPEÇÃO, PVC, SERIE R, ÁGUA PLUVIAL, DN 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
+"te_reducao|cpvc|agua:distribuicao|22x15": [["104015","UN","TE DE REDUÇÃO, CPVC, SOLDÁVEL, DN 22 X 15 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "te_reducao|cpvc|agua:distribuicao|28x22": [["104018","UN","TE DE REDUÇÃO, CPVC, SOLDÁVEL, DN 28 X 22 MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|cpvc|agua:distribuicao|35x28": [["104019","UN","TE DE REDUÇÃO, CPVC, SOLDÁVEL, DN 35 X 28 MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|cpvc|agua:distribuicao|42x35": [["104030","UN","TE DE REDUÇÃO, CPVC, SOLDÁVEL, DN 42 X 35 MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128583,6 +128899,7 @@ chaves: {
 "te_reducao|pvc_serie_r|pluvial:prumada|150x100": [["89704","UN","TÊ, PVC, SERIE R, ÁGUA PLUVIAL, DN 150 X 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM CONDUTORES VERTICAIS DE ÁGUAS PLUVIAIS. AF_06/2022",{}]],
 "te_reducao|pvc_serie_r|pluvial:ramal|100x75": [["89573","UN","TÊ, PVC, SERIE R, ÁGUA PLUVIAL, DN 100 X 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "te_reducao|pvc_serie_r|pluvial:ramal|150x100": [["104175","UN","TÊ, PVC, SERIE R, ÁGUA PLUVIAL, DN 150 X 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
+"te_reducao|pvc_soldavel|agua:distribuicao|110x60": [["94702","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 110 MM X 60 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te_reducao|pvc_soldavel|agua:distribuicao|25x20": [["89442","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 25MM X 20MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|pvc_soldavel|agua:distribuicao|32x25": [["89445","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 32MM X 25MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|pvc_soldavel|agua:distribuicao|40x32": [["104012","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 40MM X 32MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128590,6 +128907,9 @@ chaves: {
 "te_reducao|pvc_soldavel|agua:distribuicao|50x25": [["104006","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 50MM X 25MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|pvc_soldavel|agua:distribuicao|50x32": [["104008","UN","TE DE REDUÇÃO, 90 GRAUS, PVC, SOLDÁVEL, DN 50 MM X 32 MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|pvc_soldavel|agua:distribuicao|50x40": [["104005","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 50MM X 40MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"te_reducao|pvc_soldavel|agua:distribuicao|75x50": [["89630","UN","TE DE REDUÇÃO, PVC, SOLDÁVEL, DN 75MM X 50MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te_reducao|pvc_soldavel|agua:distribuicao|85x60": [["89632","UN","TE DE REDUÇÃO, PVC, SOLDÁVEL, DN 85MM X 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te_reducao|pvc_soldavel|agua:prumada|110x60": [["94702","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 110 MM X 60 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te_reducao|pvc_soldavel|agua:prumada|25x20": [["89397","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 25MM X 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "te_reducao|pvc_soldavel|agua:prumada|32x25": [["89622","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 32MM X 25MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|pvc_soldavel|agua:prumada|40x32": [["89624","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 40MM X 32MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128599,6 +128919,7 @@ chaves: {
 "te_reducao|pvc_soldavel|agua:prumada|50x40": [["89626","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 50MM X 40MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|pvc_soldavel|agua:prumada|75x50": [["89630","UN","TE DE REDUÇÃO, PVC, SOLDÁVEL, DN 75MM X 50MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|pvc_soldavel|agua:prumada|85x60": [["89632","UN","TE DE REDUÇÃO, PVC, SOLDÁVEL, DN 85MM X 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"te_reducao|pvc_soldavel|agua:ramal|110x60": [["94702","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 110 MM X 60 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te_reducao|pvc_soldavel|agua:ramal|25x20": [["89397","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 25MM X 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|pvc_soldavel|agua:ramal|32x25": [["89400","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 32MM X 25MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te_reducao|pvc_soldavel|agua:ramal|40x32": [["104012","UN","TÊ DE REDUÇÃO, PVC, SOLDÁVEL, DN 40MM X 32MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:distribuicao (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
@@ -128621,9 +128942,16 @@ chaves: {
 "terminal_ventilacao|pvc_esgoto|ventilacao|100": [["104356","UN","TERMINAL DE VENTILAÇÃO, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 100 MM, JUNTA SOLDÁVEL, FORNECIDO E INSTALADO EM PRUMADA DE ESGOTO SANITÁRIO O",{}]],
 "terminal_ventilacao|pvc_esgoto|ventilacao|50": [["104348","UN","TERMINAL DE VENTILAÇÃO, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 50 MM, JUNTA SOLDÁVEL, FORNECIDO E INSTALADO EM PRUMADA DE ESGOTO SANITÁRIO OU",{}]],
 "terminal_ventilacao|pvc_esgoto|ventilacao|75": [["104351","UN","TERMINAL DE VENTILAÇÃO, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 75 MM, JUNTA SOLDÁVEL, FORNECIDO E INSTALADO EM PRUMADA DE ESGOTO SANITÁRIO OU",{}]],
+"te|cobre|agua:distribuicao|104": [["94625","UN","TE EM COBRE, DN 104 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te|cobre|agua:distribuicao|15": [["92317","UN","TE EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "te|cobre|agua:distribuicao|22": [["92318","UN","TE EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "te|cobre|agua:distribuicao|28": [["92319","UN","TE EM COBRE, DN 28 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
+"te|cobre|agua:distribuicao|35": [["92301","UN","TE EM COBRE, DN 35 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|cobre|agua:distribuicao|42": [["92302","UN","TE EM COBRE, DN 42 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|cobre|agua:distribuicao|54": [["92303","UN","TE EM COBRE, DN 54 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|cobre|agua:distribuicao|66": [["92304","UN","TE EM COBRE, DN 66 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|cobre|agua:distribuicao|79": [["94624","UN","TE EM COBRE, DN 79 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"te|cobre|agua:prumada|104": [["94625","UN","TE EM COBRE, DN 104 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te|cobre|agua:prumada|15": [["92332","UN","TE EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "te|cobre|agua:prumada|22": [["92299","UN","TE EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "te|cobre|agua:prumada|28": [["92300","UN","TE EM COBRE, DN 28 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
@@ -128631,6 +128959,8 @@ chaves: {
 "te|cobre|agua:prumada|42": [["92302","UN","TE EM COBRE, DN 42 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "te|cobre|agua:prumada|54": [["92303","UN","TE EM COBRE, DN 54 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "te|cobre|agua:prumada|66": [["92304","UN","TE EM COBRE, DN 66 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
+"te|cobre|agua:prumada|79": [["94624","UN","TE EM COBRE, DN 79 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"te|cobre|agua:ramal|104": [["94625","UN","TE EM COBRE, DN 104 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te|cobre|agua:ramal|15": [["92332","UN","TE EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "te|cobre|agua:ramal|22": [["92333","UN","TE EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
 "te|cobre|agua:ramal|28": [["92334","UN","TE EM COBRE, DN 28 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{}]],
@@ -128638,6 +128968,7 @@ chaves: {
 "te|cobre|agua:ramal|42": [["92302","UN","TE EM COBRE, DN 42 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
 "te|cobre|agua:ramal|54": [["92303","UN","TE EM COBRE, DN 54 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
 "te|cobre|agua:ramal|66": [["92304","UN","TE EM COBRE, DN 66 MM, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
+"te|cobre|agua:ramal|79": [["94624","UN","TE EM COBRE, DN 79 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te|cobre|agua:reservacao|104": [["94625","UN","TE EM COBRE, DN 104 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "te|cobre|agua:reservacao|15": [["92332","UN","TE EM COBRE, DN 15 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
 "te|cobre|agua:reservacao|22": [["92333","UN","TE EM COBRE, DN 22 MM, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
@@ -128647,10 +128978,16 @@ chaves: {
 "te|cobre|agua:reservacao|54": [["94622","UN","TE EM COBRE, DN 54 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "te|cobre|agua:reservacao|66": [["94623","UN","TE EM COBRE, DN 66 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "te|cobre|agua:reservacao|79": [["94624","UN","TE EM COBRE, DN 79 MM, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
+"te|cpvc|agua:distribuicao|114": [["94763","UN","TE, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"te|cpvc|agua:distribuicao|15": [["89691","UN","TE, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "te|cpvc|agua:distribuicao|22": [["89765","UN","TE, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|cpvc|agua:distribuicao|28": [["89768","UN","TÊ, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|cpvc|agua:distribuicao|35": [["89769","UN","TÊ, CPVC, SOLDÁVEL, DN35MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|cpvc|agua:distribuicao|42": [["104022","UN","TE, CPVC, SOLDÁVEL, DN 42MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"te|cpvc|agua:distribuicao|54": [["89845","UN","TÊ, CPVC, SOLDÁVEL, DN 54 MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|cpvc|agua:distribuicao|73": [["89846","UN","TÊ, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|cpvc|agua:distribuicao|89": [["89847","UN","TÊ, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|cpvc|agua:prumada|114": [["94763","UN","TE, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te|cpvc|agua:prumada|15": [["89691","UN","TE, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "te|cpvc|agua:prumada|22": [["89697","UN","TE, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "te|cpvc|agua:prumada|28": [["89705","UN","TÊ, CPVC, SOLDÁVEL, DN28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
@@ -128659,6 +128996,7 @@ chaves: {
 "te|cpvc|agua:prumada|54": [["89845","UN","TÊ, CPVC, SOLDÁVEL, DN 54 MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|cpvc|agua:prumada|73": [["89846","UN","TÊ, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|cpvc|agua:prumada|89": [["89847","UN","TÊ, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"te|cpvc|agua:ramal|114": [["94763","UN","TE, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te|cpvc|agua:ramal|15": [["89691","UN","TE, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|cpvc|agua:ramal|22": [["89697","UN","TE, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|cpvc|agua:ramal|28": [["89705","UN","TÊ, CPVC, SOLDÁVEL, DN28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128689,9 +129027,15 @@ chaves: {
 "te|eletrocalha|horizontal|700": [["97324","UN","TÊ HORIZONTAL 90º, PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 700MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇÃO. AF",{}]],
 "te|eletrocalha|horizontal|75": [["97314","UN","TÊ HORIZONTAL 90º, PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 75MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇÃO. AF_",{}]],
 "te|eletrocalha|horizontal|800": [["97325","UN","TÊ HORIZONTAL 90º, PARA ELETROCALHA, LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA DE 800MM E ALTURA DE 50MM - FORNECIMENTO E INSTALAÇÃO. AF",{}]],
+"te|ppr|agua:distribuicao|110": [["96717","UN","TÊ NORMAL, PPR, DN 110 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|ppr|agua:distribuicao|20": [["104202","UN","TÊ NORMAL, PPR, 90 GRAUS, DN 20 X 20 X 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "te|ppr|agua:distribuicao|25": [["96665","UN","TÊ NORMAL, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "te|ppr|agua:distribuicao|32": [["96666","UN","TÊ NORMAL, PPR, DN 32 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "te|ppr|agua:distribuicao|40": [["96667","UN","TÊ NORMAL, PPR, DN 40 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
+"te|ppr|agua:distribuicao|50": [["96713","UN","TÊ NORMAL, PPR, DN 50 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|ppr|agua:distribuicao|63": [["96714","UN","TÊ NORMAL, PPR, DN 63 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|ppr|agua:distribuicao|75": [["96715","UN","TÊ NORMAL, PPR, DN 75 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|ppr|agua:distribuicao|90": [["96716","UN","TÊ NORMAL, PPR, DN 90 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "te|ppr|agua:prumada|110": [["96717","UN","TÊ NORMAL, PPR, DN 110 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25"}]],
 "te|ppr|agua:prumada|20": [["104202","UN","TÊ NORMAL, PPR, 90 GRAUS, DN 20 X 20 X 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "te|ppr|agua:prumada|25": [["96710","UN","TÊ NORMAL, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022",{"pn":"25"}]],
@@ -128738,11 +129082,16 @@ chaves: {
 "te|pvc_serie_r|pluvial:ramal|100": [["89571","UN","TÊ, PVC, SERIE R, ÁGUA PLUVIAL, DN 100 X 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "te|pvc_serie_r|pluvial:ramal|150": [["104177","UN","TÊ, PVC, SERIE R, ÁGUA PLUVIAL, DN 150 X 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "te|pvc_serie_r|pluvial:ramal|75": [["89566","UN","TÊ, PVC, SERIE R, ÁGUA PLUVIAL, DN 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
+"te|pvc_soldavel|agua:distribuicao|110": [["94701","UN","TÊ, PVC, SOLDÁVEL, DN 110 MM INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te|pvc_soldavel|agua:distribuicao|20": [["89438","UN","TE, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|pvc_soldavel|agua:distribuicao|25": [["89440","UN","TE, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|pvc_soldavel|agua:distribuicao|32": [["89443","UN","TE, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|pvc_soldavel|agua:distribuicao|40": [["104011","UN","TE, PVC, SOLDÁVEL, DN 40MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|pvc_soldavel|agua:distribuicao|50": [["104004","UN","TE, PVC, SOLDÁVEL, DN 50MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"te|pvc_soldavel|agua:distribuicao|60": [["89628","UN","TE, PVC, SOLDÁVEL, DN 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|pvc_soldavel|agua:distribuicao|75": [["89629","UN","TE, PVC, SOLDÁVEL, DN 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|pvc_soldavel|agua:distribuicao|85": [["89631","UN","TE, PVC, SOLDÁVEL, DN 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"te|pvc_soldavel|agua:prumada|110": [["94701","UN","TÊ, PVC, SOLDÁVEL, DN 110 MM INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te|pvc_soldavel|agua:prumada|20": [["89393","UN","TE, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "te|pvc_soldavel|agua:prumada|25": [["89617","UN","TE, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|pvc_soldavel|agua:prumada|32": [["89620","UN","TE, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128751,6 +129100,7 @@ chaves: {
 "te|pvc_soldavel|agua:prumada|60": [["89628","UN","TE, PVC, SOLDÁVEL, DN 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|pvc_soldavel|agua:prumada|75": [["89629","UN","TE, PVC, SOLDÁVEL, DN 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|pvc_soldavel|agua:prumada|85": [["89631","UN","TE, PVC, SOLDÁVEL, DN 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"te|pvc_soldavel|agua:ramal|110": [["94701","UN","TÊ, PVC, SOLDÁVEL, DN 110 MM INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "te|pvc_soldavel|agua:ramal|20": [["89393","UN","TE, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|pvc_soldavel|agua:ramal|25": [["89395","UN","TE, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "te|pvc_soldavel|agua:ramal|32": [["89398","UN","TE, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128833,9 +129183,16 @@ chaves: {
 "tubo|cobre_frigorigeno|frigorigeno|22.22": [["106035","M","TUBO EM COBRE FLEXÍVEL, DN 7/8\", COM ISOLAMENTO, INSTALADO EM RAMAL DE ALIMENTAÇÃO DE AR-CONDICIONADO - FORNECIMENTO E INSTALAÇÃO. AF_07/202",{"iso":"com"}]],
 "tubo|cobre_frigorigeno|frigorigeno|6.35": [["97327","M","TUBO EM COBRE FLEXÍVEL, DN 1/4\", COM ISOLAMENTO, INSTALADO EM RAMAL DE ALIMENTAÇÃO DE AR-CONDICIONADO - FORNECIMENTO E INSTALAÇÃO. AF_07/202",{"iso":"com"}]],
 "tubo|cobre_frigorigeno|frigorigeno|9.52": [["97328","M","TUBO EM COBRE FLEXÍVEL, DN 3/8\", COM ISOLAMENTO, INSTALADO EM RAMAL DE ALIMENTAÇÃO DE AR-CONDICIONADO - FORNECIMENTO E INSTALAÇÃO. AF_07/202",{"iso":"com"}]],
+"tubo|cobre|agua:distribuicao|104": [["94605","M","TUBO EM COBRE RÍGIDO, DN 104 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem","obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "tubo|cobre|agua:distribuicao|15": [["92305","M","TUBO EM COBRE RÍGIDO, DN 15 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ",{"classe":"E","iso":"sem"}],["92308","M","TUBO EM COBRE RÍGIDO, DN 15 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ",{"classe":"E","iso":"com"}]],
 "tubo|cobre|agua:distribuicao|22": [["92306","M","TUBO EM COBRE RÍGIDO, DN 22 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ",{"classe":"E","iso":"sem"}],["92309","M","TUBO EM COBRE RÍGIDO, DN 22 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ",{"classe":"E","iso":"com"}]],
 "tubo|cobre|agua:distribuicao|28": [["92307","M","TUBO EM COBRE RÍGIDO, DN 28 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ",{"classe":"E","iso":"sem"}],["92310","M","TUBO EM COBRE RÍGIDO, DN 28 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ",{"classe":"E","iso":"com"}]],
+"tubo|cobre|agua:distribuicao|35": [["92283","M","TUBO EM COBRE RÍGIDO, DN 35 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|cobre|agua:distribuicao|42": [["92284","M","TUBO EM COBRE RÍGIDO, DN 42 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|cobre|agua:distribuicao|54": [["92285","M","TUBO EM COBRE RÍGIDO, DN 54 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|cobre|agua:distribuicao|66": [["92286","M","TUBO EM COBRE RÍGIDO, DN 66 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|cobre|agua:distribuicao|79": [["94604","M","TUBO EM COBRE RÍGIDO, DN 79 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem","obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"tubo|cobre|agua:prumada|104": [["94605","M","TUBO EM COBRE RÍGIDO, DN 104 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem","obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "tubo|cobre|agua:prumada|15": [["92323","M","TUBO EM COBRE RÍGIDO, DN 15 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "tubo|cobre|agua:prumada|22": [["92275","M","TUBO EM COBRE RÍGIDO, DN 22 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"sem"}],["92281","M","TUBO EM COBRE RÍGIDO, DN 22 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com"}]],
 "tubo|cobre|agua:prumada|28": [["92276","M","TUBO EM COBRE RÍGIDO, DN 28 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"sem"}],["92282","M","TUBO EM COBRE RÍGIDO, DN 28 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com"}]],
@@ -128843,6 +129200,8 @@ chaves: {
 "tubo|cobre|agua:prumada|42": [["92278","M","TUBO EM COBRE RÍGIDO, DN 42 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"sem"}],["92284","M","TUBO EM COBRE RÍGIDO, DN 42 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com"}]],
 "tubo|cobre|agua:prumada|54": [["92279","M","TUBO EM COBRE RÍGIDO, DN 54 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"sem"}],["92285","M","TUBO EM COBRE RÍGIDO, DN 54 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com"}]],
 "tubo|cobre|agua:prumada|66": [["92280","M","TUBO EM COBRE RÍGIDO, DN 66 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"sem"}],["92286","M","TUBO EM COBRE RÍGIDO, DN 66 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com"}]],
+"tubo|cobre|agua:prumada|79": [["94604","M","TUBO EM COBRE RÍGIDO, DN 79 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem","obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"tubo|cobre|agua:ramal|104": [["94605","M","TUBO EM COBRE RÍGIDO, DN 104 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem","obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "tubo|cobre|agua:ramal|15": [["92320","M","TUBO EM COBRE RÍGIDO, DN 15 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"classe":"E","iso":"sem"}],["92323","M","TUBO EM COBRE RÍGIDO, DN 15 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"classe":"E","iso":"com"}]],
 "tubo|cobre|agua:ramal|22": [["92321","M","TUBO EM COBRE RÍGIDO, DN 22 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"classe":"E","iso":"sem"}],["92324","M","TUBO EM COBRE RÍGIDO, DN 22 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"classe":"E","iso":"com"}]],
 "tubo|cobre|agua:ramal|28": [["92322","M","TUBO EM COBRE RÍGIDO, DN 28 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"classe":"E","iso":"sem"}],["92325","M","TUBO EM COBRE RÍGIDO, DN 28 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"classe":"E","iso":"com"}]],
@@ -128850,6 +129209,7 @@ chaves: {
 "tubo|cobre|agua:ramal|42": [["92284","M","TUBO EM COBRE RÍGIDO, DN 42 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
 "tubo|cobre|agua:ramal|54": [["92285","M","TUBO EM COBRE RÍGIDO, DN 54 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
 "tubo|cobre|agua:ramal|66": [["92286","M","TUBO EM COBRE RÍGIDO, DN 66 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:ramal: usada a de agua:prumada (a de maior custo entre agua:prumada e agua:distribuicao)"}]],
+"tubo|cobre|agua:ramal|79": [["94604","M","TUBO EM COBRE RÍGIDO, DN 79 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem","obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "tubo|cobre|agua:reservacao|104": [["94605","M","TUBO EM COBRE RÍGIDO, DN 104 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem"}]],
 "tubo|cobre|agua:reservacao|15": [["92323","M","TUBO EM COBRE RÍGIDO, DN 15 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
 "tubo|cobre|agua:reservacao|22": [["92324","M","TUBO EM COBRE RÍGIDO, DN 22 MM, CLASSE E, COM ISOLAMENTO, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ",{"classe":"E","iso":"com","obs":"a SINAPI não tem a composição para agua:reservacao: usada a de agua:ramal (a de maior custo entre agua:distribuicao e agua:prumada e agua:ramal)"}]],
@@ -128859,10 +129219,16 @@ chaves: {
 "tubo|cobre|agua:reservacao|54": [["94602","M","TUBO EM COBRE RÍGIDO, DN 54 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem"}]],
 "tubo|cobre|agua:reservacao|66": [["94603","M","TUBO EM COBRE RÍGIDO, DN 66 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem"}]],
 "tubo|cobre|agua:reservacao|79": [["94604","M","TUBO EM COBRE RÍGIDO, DN 79 MM, CLASSE E, SEM ISOLAMENTO, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"classe":"E","iso":"sem"}]],
+"tubo|cpvc|agua:distribuicao|114": [["94723","M","TUBO, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
+"tubo|cpvc|agua:distribuicao|15": [["89633","M","TUBO, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "tubo|cpvc|agua:distribuicao|22": [["89716","M","TUBO, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|cpvc|agua:distribuicao|28": [["89717","M","TUBO, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|cpvc|agua:distribuicao|35": [["89718","M","TUBO, CPVC, SOLDÁVEL, DN 35MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|cpvc|agua:distribuicao|42": [["104021","M","TUBO, CPVC, SOLDÁVEL, DN 42MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"tubo|cpvc|agua:distribuicao|54": [["89772","M","TUBO, CPVC, SOLDÁVEL, DN 54MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|cpvc|agua:distribuicao|73": [["89773","M","TUBO, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|cpvc|agua:distribuicao|89": [["89775","M","TUBO, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|cpvc|agua:prumada|114": [["94723","M","TUBO, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "tubo|cpvc|agua:prumada|15": [["89633","M","TUBO, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "tubo|cpvc|agua:prumada|22": [["89634","M","TUBO, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "tubo|cpvc|agua:prumada|28": [["89635","M","TUBO, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
@@ -128871,6 +129237,7 @@ chaves: {
 "tubo|cpvc|agua:prumada|54": [["89772","M","TUBO, CPVC, SOLDÁVEL, DN 54MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|cpvc|agua:prumada|73": [["89773","M","TUBO, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|cpvc|agua:prumada|89": [["89775","M","TUBO, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"tubo|cpvc|agua:ramal|114": [["94723","M","TUBO, CPVC, SOLDÁVEL, DN 114 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "tubo|cpvc|agua:ramal|15": [["89633","M","TUBO, CPVC, SOLDÁVEL, DN 15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|cpvc|agua:ramal|22": [["89634","M","TUBO, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|cpvc|agua:ramal|28": [["89635","M","TUBO, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -128967,9 +129334,15 @@ chaves: {
 "tubo|eletrocalha|bandeja|700": [["97247","M","ELETROCALHA LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA 700MM E ALTURA 50MM, INCLUSIVE EMENDA E FIXAÇÃO - FORNECIMENTO E INSTALAÇÃO. AF_04",{}]],
 "tubo|eletrocalha|bandeja|75": [["97237","M","ELETROCALHA LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA 75MM E ALTURA 50MM, INCLUSIVE EMENDA E FIXAÇÃO - FORNECIMENTO E INSTALAÇÃO. AF_04/",{}]],
 "tubo|eletrocalha|bandeja|800": [["97248","M","ELETROCALHA LISA OU PERFURADA EM AÇO GALVANIZADO, LARGURA 800MM E ALTURA 50MM, INCLUSIVE EMENDA E FIXAÇÃO - FORNECIMENTO E INSTALAÇÃO. AF_04",{}]],
+"tubo|ppr|agua:distribuicao|110": [["96683","M","TUBO, PPR, DN 110, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|ppr|agua:distribuicao|20": [["104195","M","TUBO, PPR, DN 20, CLASSE PN25, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "tubo|ppr|agua:distribuicao|25": [["96644","M","TUBO, PPR, DN 25, CLASSE PN 20, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"20"}],["96647","M","TUBO, PPR, DN 25, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "tubo|ppr|agua:distribuicao|32": [["96645","M","TUBO, PPR, DN 32, CLASSE PN 12, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"12"}],["96648","M","TUBO, PPR, DN 32, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "tubo|ppr|agua:distribuicao|40": [["96646","M","TUBO, PPR, DN 40, CLASSE PN 12, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"12"}],["96649","M","TUBO, PPR, DN 40, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
+"tubo|ppr|agua:distribuicao|50": [["96679","M","TUBO, PPR, DN 50, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|ppr|agua:distribuicao|63": [["96680","M","TUBO, PPR, DN 63, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|ppr|agua:distribuicao|75": [["96681","M","TUBO, PPR, DN 75, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|ppr|agua:distribuicao|90": [["96682","M","TUBO, PPR, DN 90, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "tubo|ppr|agua:prumada|110": [["96675","M","TUBO, PPR, DN 110, CLASSE PN 12, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"12"}],["96683","M","TUBO, PPR, DN 110, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
 "tubo|ppr|agua:prumada|20": [["104195","M","TUBO, PPR, DN 20, CLASSE PN25, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25","obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "tubo|ppr|agua:prumada|25": [["96668","M","TUBO, PPR, DN 25, CLASSE PN 20, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"20"}],["96676","M","TUBO, PPR, DN 25, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{"pn":"25"}]],
@@ -129019,11 +129392,16 @@ chaves: {
 "tubo|pvc_serie_r|pluvial:ramal|40": [["89508","M","TUBO PVC, SÉRIE R, ÁGUA PLUVIAL, DN 40 MM, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "tubo|pvc_serie_r|pluvial:ramal|50": [["89509","M","TUBO PVC, SÉRIE R, ÁGUA PLUVIAL, DN 50 MM, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "tubo|pvc_serie_r|pluvial:ramal|75": [["89511","M","TUBO PVC, SÉRIE R, ÁGUA PLUVIAL, DN 75 MM, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
+"tubo|pvc_soldavel|agua:distribuicao|110": [["94655","M","TUBO, PVC, SOLDÁVEL, DE 110MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:distribuicao nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "tubo|pvc_soldavel|agua:distribuicao|20": [["89401","M","TUBO, PVC, SOLDÁVEL, DE 20MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|pvc_soldavel|agua:distribuicao|25": [["89402","M","TUBO, PVC, SOLDÁVEL, DE 25MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|pvc_soldavel|agua:distribuicao|32": [["89403","M","TUBO, PVC, SOLDÁVEL, DE 32MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|pvc_soldavel|agua:distribuicao|40": [["103978","M","TUBO, PVC, SOLDÁVEL, DE 40MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|pvc_soldavel|agua:distribuicao|50": [["103979","M","TUBO, PVC, SOLDÁVEL, DE 50MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"tubo|pvc_soldavel|agua:distribuicao|60": [["89450","M","TUBO, PVC, SOLDÁVEL, DE 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|pvc_soldavel|agua:distribuicao|75": [["89451","M","TUBO, PVC, SOLDÁVEL, DE 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|pvc_soldavel|agua:distribuicao|85": [["89452","M","TUBO, PVC, SOLDÁVEL, DE 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"tubo|pvc_soldavel|agua:prumada|110": [["94655","M","TUBO, PVC, SOLDÁVEL, DE 110MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:prumada nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "tubo|pvc_soldavel|agua:prumada|20": [["89355","M","TUBO, PVC, SOLDÁVEL, DE 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "tubo|pvc_soldavel|agua:prumada|25": [["89446","M","TUBO, PVC, SOLDÁVEL, DE 25MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|pvc_soldavel|agua:prumada|32": [["89447","M","TUBO, PVC, SOLDÁVEL, DE 32MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -129032,6 +129410,7 @@ chaves: {
 "tubo|pvc_soldavel|agua:prumada|60": [["89450","M","TUBO, PVC, SOLDÁVEL, DE 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|pvc_soldavel|agua:prumada|75": [["89451","M","TUBO, PVC, SOLDÁVEL, DE 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|pvc_soldavel|agua:prumada|85": [["89452","M","TUBO, PVC, SOLDÁVEL, DE 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"tubo|pvc_soldavel|agua:ramal|110": [["94655","M","TUBO, PVC, SOLDÁVEL, DE 110MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{"obs":"a SINAPI não tem a composição para agua:ramal nem para outra aplicação de tubulação: usada a de agua:reservacao (a única que existe)"}]],
 "tubo|pvc_soldavel|agua:ramal|20": [["89355","M","TUBO, PVC, SOLDÁVEL, DE 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|pvc_soldavel|agua:ramal|25": [["89356","M","TUBO, PVC, SOLDÁVEL, DE 25MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "tubo|pvc_soldavel|agua:ramal|32": [["89357","M","TUBO, PVC, SOLDÁVEL, DE 32MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -129052,10 +129431,14 @@ chaves: {
 "tubo|pvc_soldavel|dreno|20": [["104315","M","TUBO, PVC, SOLDÁVEL, DE 20MM, INSTALADO EM DRENO DE AR CONDICIONADO - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{}]],
 "tubo|pvc_soldavel|dreno|25": [["89865","M","TUBO, PVC, SOLDÁVEL, DE 25MM, INSTALADO EM DRENO DE AR-CONDICIONADO - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{}]],
 "tubo|pvc_soldavel|dreno|32": [["104316","M","TUBO, PVC, SOLDÁVEL, DE 32MM, INSTALADO EM DRENO DE AR CONDICIONADO - FORNECIMENTO E INSTALAÇÃO. AF_08/2022",{}]],
+"uniao|cpvc|agua:distribuicao|15": [["89654","UN","UNIÃO, CPVC, SOLDÁVEL, DN15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "uniao|cpvc|agua:distribuicao|22": [["89741","UN","UNIÃO, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "uniao|cpvc|agua:distribuicao|28": [["89757","UN","UNIÃO, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "uniao|cpvc|agua:distribuicao|35": [["89762","UN","UNIÃO, CPVC, SOLDÁVEL, DN35MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "uniao|cpvc|agua:distribuicao|42": [["104027","UN","UNIÃO, CPVC, SOLDÁVEL, DN 42MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"uniao|cpvc|agua:distribuicao|54": [["89837","UN","UNIÃO, CPVC, SOLDÁVEL, DN 54MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"uniao|cpvc|agua:distribuicao|73": [["89839","UN","UNIÃO, CPVC, SOLDÁVEL, DN 73MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"uniao|cpvc|agua:distribuicao|89": [["89841","UN","UNIÃO, CPVC, SOLDÁVEL, DN 89MM, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "uniao|cpvc|agua:prumada|15": [["89654","UN","UNIÃO, CPVC, SOLDÁVEL, DN15MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "uniao|cpvc|agua:prumada|22": [["89661","UN","UNIÃO, CPVC, SOLDÁVEL, DN22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "uniao|cpvc|agua:prumada|28": [["89674","UN","UNIÃO, CPVC, SOLDÁVEL, DN28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
@@ -129085,6 +129468,9 @@ chaves: {
 "uniao|pvc_soldavel|agua:distribuicao|32": [["89435","UN","UNIÃO, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "uniao|pvc_soldavel|agua:distribuicao|40": [["103990","UN","UNIÃO, PVC, SOLDÁVEL, DN 40MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "uniao|pvc_soldavel|agua:distribuicao|50": [["103997","UN","UNIÃO, PVC, SOLDÁVEL, DN 50MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
+"uniao|pvc_soldavel|agua:distribuicao|60": [["89609","UN","UNIÃO, PVC, SOLDÁVEL, DN 60MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"uniao|pvc_soldavel|agua:distribuicao|75": [["89612","UN","UNIÃO, PVC, SOLDÁVEL, DN 75MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
+"uniao|pvc_soldavel|agua:distribuicao|85": [["89615","UN","UNIÃO, PVC, SOLDÁVEL, DN 85MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:distribuicao: usada a de agua:prumada (a de maior custo entre agua:ramal e agua:prumada)"}]],
 "uniao|pvc_soldavel|agua:prumada|20": [["89375","UN","UNIÃO, PVC, SOLDÁVEL, DN 20MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{"obs":"a SINAPI não tem a composição para agua:prumada: usada a de agua:ramal (a de maior custo entre agua:ramal e agua:distribuicao)"}]],
 "uniao|pvc_soldavel|agua:prumada|25": [["89536","UN","UNIÃO, PVC, SOLDÁVEL, DN 25MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
 "uniao|pvc_soldavel|agua:prumada|32": [["89552","UN","UNIÃO, PVC, SOLDÁVEL, DN 32MM, INSTALADO EM PRUMADA DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_06/2022",{}]],
@@ -129138,10 +129524,10 @@ chaves: {
 },
 insumos: {
 "bucha|ppr|32x20": {"i":null,"mo":{"agua:ramal":["96702","BUCHA DE REDUÇÃO, PPR, 32 X 25, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022","peça análoga: reducao 32 × 25"],"agua:distribuicao":["96662","BUCHA DE REDUÇÃO, PPR, 32 X 25, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: reducao 32 × 25"],"agua:prumada":["96702","BUCHA DE REDUÇÃO, PPR, 32 X 25, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022","peça análoga: reducao 32 × 25"],"agua:reservacao":["105231","BUCHA DE REDUÇÃO, PPR, DN 32 X 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: reducao 32 × 25"]}},
-"bucha|ppr|40x32": {"i":null,"mo":{"agua:ramal":["105146","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: reducao 50 × 32 (aplicação reservacao: a de ramal não tem)"],"agua:distribuicao":["105146","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: reducao 50 × 32 (aplicação reservacao: a de distribuicao não tem)"],"agua:prumada":["105146","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: reducao 50 × 32 (aplicação reservacao: a de prumada não tem)"],"agua:reservacao":["105146","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: reducao 50 × 32"]}},
+"bucha|ppr|40x32": {"i":null,"mo":{"agua:ramal":["105146","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: reducao 50 × 32"],"agua:distribuicao":["105146","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: reducao 50 × 32"],"agua:prumada":["105146","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: reducao 50 × 32"],"agua:reservacao":["105146","BUCHA DE REDUÇÃO, PPR, DN 50 X 32 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: reducao 50 × 32"]}},
 "cap|cpvc|22": {"i":null,"mo":{"agua:ramal":["89658","LUVA, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022","peça análoga: luva 22"],"agua:distribuicao":["89736","LUVA, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022","peça análoga: luva 22"],"agua:prumada":["89658","LUVA, CPVC, SOLDÁVEL, DN 22MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022","peça análoga: luva 22"],"agua:reservacao":["94725","LUVA, CPVC, SOLDÁVEL, DN 22 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 22"]}},
 "cap|cpvc|28": {"i":null,"mo":{"agua:ramal":["89670","LUVA, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022","peça análoga: luva 28"],"agua:distribuicao":["89755","LUVA, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022","peça análoga: luva 28"],"agua:prumada":["89670","LUVA, CPVC, SOLDÁVEL, DN 28MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_06/2022","peça análoga: luva 28"],"agua:reservacao":["94727","LUVA, CPVC, SOLDÁVEL, DN 28 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 28"]}},
-"cap|ppr|20": {"i":null,"mo":{"agua:ramal":["104200","LUVA, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 20"],"agua:distribuicao":["96656","LUVA, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 25"],"agua:prumada":["104200","LUVA, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 20"],"agua:reservacao":["96736","LUVA, PPR, DN 20 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 20"]}},
+"cap|ppr|20": {"i":null,"mo":{"agua:ramal":["104200","LUVA, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 20"],"agua:distribuicao":["104200","LUVA, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 20"],"agua:prumada":["104200","LUVA, PPR, DN 20 MM, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 20"],"agua:reservacao":["96736","LUVA, PPR, DN 20 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 20"]}},
 "cap|pvc_esgoto|150": {"i":null,"mo":{"esgoto:ramal":["95693","LUVA SIMPLES, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. A","peça análoga: luva 150 (aplicação subcoletor: a de ramal não tem)"],"esgoto:prumada":["95693","LUVA SIMPLES, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. A","peça análoga: luva 150 (aplicação subcoletor: a de prumada não tem)"],"esgoto:subcoletor":["95693","LUVA SIMPLES, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. A","peça análoga: luva 150"],"esgoto:ramal_ventilacao":["95693","LUVA SIMPLES, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. A","peça análoga: luva 150 (aplicação subcoletor: a de ramal_ventilacao não tem)"],"pluvial:ramal":null,"pluvial:prumada":null}},
 "cap|pvc_esgoto|200": {"i":null,"mo":{"esgoto:ramal":null,"esgoto:prumada":null,"esgoto:subcoletor":null,"esgoto:ramal_ventilacao":null,"pluvial:ramal":null,"pluvial:prumada":null}},
 "cap|pvc_esgoto|40": {"i":null,"mo":{"esgoto:ramal":["104357","CAP, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. AF_08/2022","peça análoga: cap 100"],"esgoto:prumada":["104357","CAP, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. AF_08/2022","peça análoga: cap 100"],"esgoto:subcoletor":["104357","CAP, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. AF_08/2022","peça análoga: cap 100"],"esgoto:ramal_ventilacao":["104357","CAP, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 100 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. AF_08/2022","peça análoga: cap 100"],"pluvial:ramal":null,"pluvial:prumada":null}},
@@ -129155,10 +129541,10 @@ insumos: {
 "joelho45|cobre|15": {"i":["39879","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 15 MM"],"mo":{"agua:ramal":["92326","COTOVELO EM COBRE, DN 15 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ","peça análoga: joelho90 15"],"agua:distribuicao":["92311","COTOVELO EM COBRE, DN 15 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 15"],"agua:prumada":["92326","COTOVELO EM COBRE, DN 15 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ","peça análoga: joelho90 15"],"agua:reservacao":["92326","COTOVELO EM COBRE, DN 15 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ","peça análoga: joelho90 15"]}},
 "joelho45|cobre|22": {"i":["39880","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 22 MM"],"mo":{"agua:ramal":["92327","COTOVELO EM COBRE, DN 22 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ","peça análoga: joelho90 22"],"agua:distribuicao":["92312","COTOVELO EM COBRE, DN 22 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ","peça análoga: joelho90 22"],"agua:prumada":["92287","COTOVELO EM COBRE, DN 22 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 22"],"agua:reservacao":["92327","COTOVELO EM COBRE, DN 22 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ","peça análoga: joelho90 22"]}},
 "joelho45|cobre|28": {"i":["39881","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 28 MM"],"mo":{"agua:ramal":["92328","COTOVELO EM COBRE, DN 28 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ","peça análoga: joelho90 28"],"agua:distribuicao":["92313","COTOVELO EM COBRE, DN 28 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇ","peça análoga: joelho90 28"],"agua:prumada":["92288","COTOVELO EM COBRE, DN 28 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 28"],"agua:reservacao":["92328","COTOVELO EM COBRE, DN 28 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RAMAL E SUB-RAMAL DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. ","peça análoga: joelho90 28"]}},
-"joelho45|cobre|35": {"i":["39882","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 35 MM"],"mo":{"agua:ramal":["92289","COTOVELO EM COBRE, DN 35 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 35"],"agua:distribuicao":["92289","COTOVELO EM COBRE, DN 35 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 35 (aplicação ramal: a de distribuicao não tem)"],"agua:prumada":["92289","COTOVELO EM COBRE, DN 35 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 35"],"agua:reservacao":["92289","COTOVELO EM COBRE, DN 35 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 35"]}},
-"joelho45|cobre|42": {"i":["39883","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 42 MM"],"mo":{"agua:ramal":["92290","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 42"],"agua:distribuicao":["92290","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 42 (aplicação ramal: a de distribuicao não tem)"],"agua:prumada":["92290","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 42"],"agua:reservacao":["92290","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 42"]}},
-"joelho45|cobre|54": {"i":["39884","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 54 MM"],"mo":{"agua:ramal":["92291","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 54"],"agua:distribuicao":["92291","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 54 (aplicação ramal: a de distribuicao não tem)"],"agua:prumada":["92291","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 54"],"agua:reservacao":["94614","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: joelho90 54"]}},
-"joelho45|cobre|66": {"i":["39885","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 66 MM"],"mo":{"agua:ramal":["92292","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 66"],"agua:distribuicao":["92292","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 66 (aplicação ramal: a de distribuicao não tem)"],"agua:prumada":["92292","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 66"],"agua:reservacao":["94616","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: joelho90 66"]}},
+"joelho45|cobre|35": {"i":["39882","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 35 MM"],"mo":{"agua:ramal":["92289","COTOVELO EM COBRE, DN 35 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 35"],"agua:distribuicao":["92289","COTOVELO EM COBRE, DN 35 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 35"],"agua:prumada":["92289","COTOVELO EM COBRE, DN 35 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 35"],"agua:reservacao":["92289","COTOVELO EM COBRE, DN 35 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 35"]}},
+"joelho45|cobre|42": {"i":["39883","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 42 MM"],"mo":{"agua:ramal":["92290","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 42"],"agua:distribuicao":["92290","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 42"],"agua:prumada":["92290","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 42"],"agua:reservacao":["92290","COTOVELO EM COBRE, DN 42 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 42"]}},
+"joelho45|cobre|54": {"i":["39884","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 54 MM"],"mo":{"agua:ramal":["92291","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 54"],"agua:distribuicao":["92291","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 54"],"agua:prumada":["92291","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 54"],"agua:reservacao":["94614","COTOVELO EM COBRE, DN 54 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: joelho90 54"]}},
+"joelho45|cobre|66": {"i":["39885","UN","CURVA 45 GRAUS DE COBRE SEM ANEL DE SOLDA, BOLSA X BOLSA, 66 MM"],"mo":{"agua:ramal":["92292","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 66"],"agua:distribuicao":["92292","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 66"],"agua:prumada":["92292","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM PRUMADA DE HIDRÁULICA PREDIAL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022","peça análoga: joelho90 66"],"agua:reservacao":["94616","COTOVELO EM COBRE, DN 66 MM, 90 GRAUS, SEM ANEL DE SOLDA, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: joelho90 66"]}},
 "joelho90_transicao|ppr|25x1/2": {"i":null,"mo":{"agua:ramal":["96637","JOELHO 90 GRAUS, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: joelho90 25"],"agua:distribuicao":["96650","JOELHO 90 GRAUS, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: joelho90 25"],"agua:prumada":["96684","JOELHO 90 GRAUS, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022","peça análoga: joelho90 25"],"agua:reservacao":["96748","JOELHO 90 GRAUS, PPR, DN 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: joelho90 25"]}},
 "juncao|pvc_esgoto|150": {"i":null,"mo":{"esgoto:ramal":null,"esgoto:prumada":null,"esgoto:subcoletor":null,"esgoto:ramal_ventilacao":null,"pluvial:ramal":null,"pluvial:prumada":null}},
 "luva_correr|pvc_esgoto|150": {"i":null,"mo":{"esgoto:ramal":["95693","LUVA SIMPLES, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. A","peça análoga: luva 150 (aplicação subcoletor: a de ramal não tem)"],"esgoto:prumada":["95693","LUVA SIMPLES, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. A","peça análoga: luva 150 (aplicação subcoletor: a de prumada não tem)"],"esgoto:subcoletor":["95693","LUVA SIMPLES, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. A","peça análoga: luva 150"],"esgoto:ramal_ventilacao":["95693","LUVA SIMPLES, PVC, SÉRIE NORMAL, ESGOTO PREDIAL, DN 150 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM SUBCOLETOR AÉREO DE ESGOTO SANITÁRIO. A","peça análoga: luva 150 (aplicação subcoletor: a de ramal_ventilacao não tem)"],"pluvial:ramal":null,"pluvial:prumada":null}},
@@ -129174,7 +129560,7 @@ insumos: {
 "transicao|ppr|40x1 1/4": {"i":null,"mo":{"agua:ramal":["96703","LUVA, PPR, DN 40 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 40"],"agua:distribuicao":["96663","LUVA, PPR, DN 40 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 40"],"agua:prumada":["96703","LUVA, PPR, DN 40 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 40"],"agua:reservacao":["96741","LUVA, PPR, DN 40 MM, CLASSE PN 25, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 40"]}},
 "uniao_mista|ppr|25x3/4": {"i":null,"mo":{"agua:ramal":["96639","LUVA, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM RAMAL OU SUB-RAMAL DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 25"],"agua:distribuicao":["96656","LUVA, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 25"],"agua:prumada":["96698","LUVA, PPR, DN 25 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO . AF_08/2022","peça análoga: luva 25"],"agua:reservacao":["96737","LUVA, PPR, DN 25 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 25"]}},
 "uniao_mista|ppr|32x1": {"i":null,"mo":{"agua:ramal":["96701","LUVA, PPR, DN 32 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 32"],"agua:distribuicao":["96659","LUVA, PPR, DN 32 MM, CLASSE PN 25, INSTALADO EM RAMAL DE DISTRIBUIÇÃO DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 32"],"agua:prumada":["96701","LUVA, PPR, DN 32 MM, CLASSE PN 25, INSTALADO EM PRUMADA DE ÁGUA FORNECIMENTO E INSTALAÇÃO. AF_08/2022","peça análoga: luva 32"],"agua:reservacao":["96739","LUVA, PPR, DN 32 MM, CLASSE PN 25, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 32"]}},
-"uniao|pvc_soldavel|110": {"i":["9908","UN","UNIAO PVC, SOLDAVEL, 110 MM, PARA AGUA FRIA PREDIAL"],"mo":{"agua:ramal":["94671","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 110 (aplicação reservacao: a de ramal não tem)"],"agua:distribuicao":["94671","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 110 (aplicação reservacao: a de distribuicao não tem)"],"agua:prumada":["94671","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 110 (aplicação reservacao: a de prumada não tem)"],"agua:reservacao":["94671","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 110"]}}
+"uniao|pvc_soldavel|110": {"i":["9908","UN","UNIAO PVC, SOLDAVEL, 110 MM, PARA AGUA FRIA PREDIAL"],"mo":{"agua:ramal":["94671","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 110"],"agua:distribuicao":["94671","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 110"],"agua:prumada":["94671","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 110"],"agua:reservacao":["94671","LUVA, PVC, SOLDÁVEL, DN 110 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024","peça análoga: luva 110"]}}
 } };
 global.BimInstSinapi = T;
 if (typeof module !== "undefined" && module.exports) module.exports = T;
@@ -129431,6 +129817,7 @@ if (o.tomada != null && o.tomada !== "" && t.continua) t.tomada = txt(o.tomada).
 if (t.continua && o.predio != null && o.predio !== "") t.predio = txt(o.predio).slice(0, 120);
 if (t.continua && o.piscLinha != null && o.piscLinha !== "") t.piscLinha = txt(o.piscLinha).slice(0, 120);
 if (t.continua && o.saidaLivre != null && o.saidaLivre !== "") t.saidaLivre = txt(o.saidaLivre).slice(0, 120);
+if (o.bar != null && o.bar !== "" && o.barParte) { t.bar = txt(o.bar).slice(0, 120); t.barParte = txt(o.barParte).slice(0, 40); }
 if (JUNTAS[o.juntaIni]) t.juntaIni = o.juntaIni;
 if (o.excentrica === "inferior" || o.excentrica === "superior") t.excentrica = o.excentrica;
 if (JUNTAS[o.juntaFim]) t.juntaFim = o.juntaFim;
@@ -129893,6 +130280,7 @@ var PERNA_CURVA_LEGADA = { "pvc_esgoto|150": 553.6, "pvc_esgoto|200": 607.1, "pv
 function conexaoNoCatalogo(material, tipo, chave) {
 var GD = dep("HidGeoDados", "./biminstgeodados.js"), k = txt(chave);
 if (!GD) return false;
+if (tipo === "juncao_dupla" && k.indexOf("x") < 0 && conexaoNoCatalogo(material, tipo, k + "x" + k)) return true;
 return ["conexoes", "conexoesBrutas"].some(function (q) { var m = GD[q] && GD[q][material]; return !!(m && m[tipo] && m[tipo][k]); }) ||
 arr(GD.semCota).some(function (r) { return !!r && r.material === material && r.tipo === tipo && txt(r.dn) === k; });
 }
@@ -129959,6 +130347,28 @@ aviso.forEach(function (t) { avisos.push(t); });
 var cxF = { tipo: tipo, sistema: sistema, material: mat, aplicacao: maior.aplicacao, dn: dnM, dn2: dnM === dnm ? 0 : dnm, forcada: true };
 if (tipo === "curva_transposicao") { var rL = ramos.filter(function (r) { return r.pecaLinha === tipo && r.transpLado; })[0]; if (rL) cxF.cima = [rL.transpLado.x, 0, rL.transpLado.z]; }
 return [cxF];
+}
+var CRUZETA_DN = { pvc_soldavel: [25, 50] };
+function juncaoDuplaDoNo(ramos, sistema) {
+var par = null, best = 999, i, j;
+for (i = 0; i < 4; i++) for (j = i + 1; j < 4; j++) { var d = desvio(ramos[i].dir, ramos[j].dir); if (d < best) { best = d; par = [i, j]; } }
+var resto = [0, 1, 2, 3].filter(function (k) { return k !== par[0] && k !== par[1]; });
+var ra = ramos[par[0]], rb = ramos[par[1]], rc = ramos[resto[0]], rd = ramos[resto[1]];
+if (best > 15) return { ok: false, motivo: "sem um tubo principal reto" };
+function beta(r) { return grau(Math.abs(dot(r.dir, ra.dir))); }
+if (!(beta(rc) >= 25 && beta(rc) <= 65 && beta(rd) >= 25 && beta(rd) <= 65)) return { ok: false, motivo: "os ramais não chegam a 45° do tubo principal" };
+function fora(r) { var c = dot(r.dir, ra.dir), v = { x: r.dir.x - ra.dir.x * c, y: r.dir.y - ra.dir.y * c, z: r.dir.z - ra.dir.z * c }, L = Math.sqrt(dot(v, v)) || 1; return { x: v.x / L, y: v.y / L, z: v.z / L }; }
+if (dot(fora(rc), fora(rd)) > -0.7) return { ok: false, motivo: "os dois ramais não estão em lados opostos do tubo principal" };
+if (dot(rc.dir, ra.dir) * dot(rd.dir, ra.dir) <= 0) return { ok: false, motivo: "os dois ramais vêm de sentidos contrários do tubo principal" };
+if (sistema === "esgoto" || sistema === "pluvial") {
+var dy = ra.dir.y - rb.dir.y, jus = Math.abs(dy) > EPS_FLUXO ? (dy < 0 ? ra : rb) : (ra.jus && !rb.jus ? ra : (rb.jus && !ra.jus ? rb : null));
+if (jus && ((!rc.jus && dot(rc.dir, jus.dir) > 0) || (!rd.jus && dot(rd.dir, jus.dir) > 0))) return { ok: false, motivo: "um ramal entra CONTRA o fluxo da linha principal" };
+}
+var dn = Math.round(ra.dn);
+if ([rb, rc, rd].some(function (r) { return Math.abs(r.dn - ra.dn) >= 0.5; }))
+return { ok: false, motivo: "junção dupla com DN diferentes (" + [ra, rb, rc, rd].map(function (r) { return Math.round(r.dn); }).join("/") + ") não existe no catálogo" };
+if ([rb, rc, rd].some(function (r) { return r.material !== ra.material; })) return { ok: false, motivo: "junção dupla com materiais diferentes" };
+return { ok: true, dn: dn };
 }
 function decidir(ramos, sistema, conector, avisos) {
 var forca = forcadaDoNo(ramos, sistema);
@@ -130093,7 +130503,22 @@ else cx(ehJuncao ? "juncao" : "te", dnRun);
 return out;
 }
 if (n === 4) {
-avisos.push("nó com quatro trechos (cruzeta): a SINAPI 06/2026 não tem cruzeta nesta tabela — desdobre em dois tês ou orce à parte");
+var grav4 = sistema === "esgoto" || sistema === "pluvial" || sistema === "ventilacao";
+if (!grav4) {
+var dnC = Math.round(maior.dn), temC = CRUZETA_DN[maior.material] || [];
+var iguaisC = ramos.every(function (r) { return Math.abs(r.dn - maior.dn) < 0.5 && r.material === maior.material; });
+avisos.push(iguaisC && temC.indexOf(dnC) >= 0
+? "nó com quatro trechos (cruzeta DN " + dnC + "): a SINAPI 06/2026 não tem composição de cruzeta — orce à parte ou desdobre em dois tês"
+: "nó com quatro trechos: cruzeta de " + ((MATERIAIS[maior.material] || {}).nome || maior.material) + " DN " + dnC + " não existe no catálogo dos fabricantes" +
+(temC.length ? " (só DN " + temC.join(" e ") + ", com as quatro bocas iguais)" : "") + " — desdobre em dois tês");
+cx("cruzeta", maior.dn);
+return out;
+}
+var jd = juncaoDuplaDoNo(ramos, sistema);
+if (jd.ok && conexaoNoCatalogo(maior.material, "juncao_dupla", txt(jd.dn))) { cx("juncao_dupla", jd.dn); return out; }
+avisos.push("nó com quatro trechos: " + (jd.ok
+? "junção dupla DN " + jd.dn + " de " + ((MATERIAIS[maior.material] || {}).nome || maior.material) + " não existe no catálogo dos fabricantes"
+: jd.motivo) + " — não há cruzeta de " + SISTEMAS[sistema].nome.toLowerCase() + " no catálogo: ligue cada ramal com a sua junção de 45°, uma adiante da outra");
 cx("cruzeta", maior.dn);
 return out;
 }
@@ -130568,7 +130993,7 @@ return a ? " — " + a.toLowerCase() + " (" + (SISTEMAS[item.sistema] ? SISTEMAS
 var SUBSTITUTO_SINAPI = { curva90: "joelho90", curva45: "joelho45" };
 var MAT_ESGOTO_CURVA = { pvc_esgoto: 1, pvc_serie_r: 1, pvc_esgoto_enterrado: 1 };
 function dnChave(item) { var dn2k = item.dn2 ? txt(item.dn2).replace(/\./g, " ").replace(/\s+/g, " ").trim() : ""; return txt(item.dn) + (dn2k ? "x" + dn2k : ""); }
-function chaveMat(item) { return [item.peca, item.material, dnChave(item)].join("|"); }
+function chaveMat(item) { return [item.peca === "reducao" && item.material === "ppr" ? "bucha" : item.peca, item.material, dnChave(item)].join("|"); }
 function idMercadoCurva(item) {
 if (item.material && !MAT_ESGOTO_CURVA[item.material]) return chaveMat(item);
 return item.peca + "_" + (item.sistema === "pluvial" ? "pluvial" : "esgoto") + "|" + txt(item.dn);
@@ -130645,7 +131070,38 @@ j.dn2 = "50"; j.partede = c.dn + "x40";
 b.tipo = "reducao"; b.dn = "50"; b.dn2 = "40"; b.id = c.id + ":bucha"; b.partede = c.dn + "x40"; b.nome = "Bucha de redução longa 50 × 40 (derivação da junção " + c.dn + " × 40)";
 return [j, b];
 }
-return [c];
+return teAguaEmPartes(c) || [c];
+}
+function temPrecoConexao(c) { var it = itemConexao(c); return !it.semTabela && (sinapiDe(it).status === "ok" || !!refMercado(it)); }
+function teAguaEmPartes(c) {
+if (!c || c.tipo !== "te_reducao" || !c.dn2 || c.incluso || grupoDe(c.sistema) !== "agua" || flexOuSemTabela(c.material) || temPrecoConexao(c)) return null;
+var d1 = Math.round(num(c.dn, 0)), d2 = Math.round(num(c.dn2, 0)), par = d1 + "x" + d2, meio, k, i;
+if (!(d1 > d2 && d2 > 0)) return null;
+function parte(tipo, dn, dn2, n) {
+var o = {}; Object.keys(c).forEach(function (q) { o[q] = c[q]; });
+o.tipo = tipo; o.dn = dn; o.dn2 = dn2 || 0; o.partede = par; if (n) o.id = c.id + ":bucha" + (n > 1 ? n : "");
+o.nome = nomeConexao(tipo, c.material);
+return o;
+}
+function serve(lista) { return lista.every(temPrecoConexao) ? lista : null; }
+meio = arr((MATERIAIS[c.material] || {}).dns).map(Number).filter(function (d) { return d > d2 && d < d1; }).sort(function (a, b) { return a - b; });
+for (i = 0; i < meio.length; i++) { k = serve([parte("te_reducao", d1, meio[i]), parte("reducao", meio[i], d2, 1)]); if (k) return k; }
+k = serve([parte("te", d1), parte("reducao", d1, d2, 1)]); if (k) return k;
+for (i = 0; i < meio.length; i++) { k = serve([parte("te", d1), parte("reducao", d1, meio[i], 1), parte("reducao", meio[i], d2, 2)]); if (k) return k; }
+return null;
+}
+function sinapiConexao(c) {
+var ps = partesConexao(c), rs = ps.map(function (p) { var it = itemConexao(p), s = it.semTabela ? { status: "pendente", rotulo: rotuloItem(it), motivo: it.semTabela } : sinapiDe(it), m = s.status === "ok" ? null : refMercado(it);
+return { p: p, s: s, m: m, tx: p.nome + " " + p.dn + (p.dn2 ? " × " + p.dn2 : "") }; });
+if (rs.length === 1) {
+if (!rs[0].m) return rs[0].s;
+var u = {}; Object.keys(rs[0].s).forEach(function (q) { u[q] = rs[0].s[q]; }); u.motivo = (u.motivo ? u.motivo + " — " : "") + rs[0].m.texto + ": R$ " + rs[0].m.valor.toFixed(2).replace(".", ","); return u;
+}
+var r = { status: rs.every(function (x) { return x.s.status === "ok"; }) ? "ok" : "pendente", unidade: "UN", alternativas: 0, rotulo: c.nome + " DN " + c.dn + (c.dn2 ? " × " + c.dn2 : ""),
+codigo: rs.map(function (x) { return x.s.codigo || (x.m ? "ref. de mercado" : "pendente"); }).join(" + "), descricao: rs.map(function (x) { return x.s.descricao || x.tx; }).join(" + "),
+observacao: "montagem com " + rs.map(function (x) { return x.tx.toLowerCase(); }).join(" + ") + " (a SINAPI não tem a peça " + c.dn + " × " + c.dn2 + ")" };
+if (r.status !== "ok") r.motivo = r.observacao + ": " + rs.filter(function (x) { return x.s.status !== "ok"; }).map(function (x) { return x.m ? x.m.texto : x.s.motivo; }).join("; ");
+return r;
 }
 function itemConexao(c) {
 var M = MATERIAIS[c.material] || {};
@@ -130862,6 +131318,7 @@ if (sp.mercadoSemPreco) { o.mercadoSemPrecoId = sp.mercadoSemPreco; var PMs = gl
 else {
 o.codigo = ""; o.motivo = sp.motivo;
 var rm = refMercado(it); if (rm) { o.referenciaMercado = rm; var moL = moAnalogaDe(it); if (moL) { if (moL.falta) o.moFalta = moL.texto; else o.moDe = moL; } }
+else if (it.peca === "cruzeta" || it.peca === "juncao_dupla") o.semPrecoBase = true;
 }
 out.push(o);
 }
@@ -131444,13 +131901,16 @@ var R = rede(estado, avaliarFam), S = sistemas(estado, avaliarFam, R), cod = {},
 servicosOrc(estado, avaliarFam).forEach(function (l) { cod[l.id] = l; });
 function sit(id) { var l = cod[id]; return l ? { codigo: l.codigo || "", situacao: l.codigo ? "ok" : "pendente", motivo: l.motivo || "", unidade: l.unidade, quantidade: l.quantidade } : { codigo: "", situacao: "—", motivo: "", unidade: "", quantidade: null }; }
 function sisDe(tid) { var c = S.de(tid); return c ? c.codigo + " " + c.nome : ""; }
+function sitCx(c) { var s0 = sit(c.id), mais = [":bucha", ":bucha2"].map(function (x) { return cod[c.id + x]; }).filter(Boolean); if (!mais.length) return s0;
+var ls = [cod[c.id]].concat(mais).filter(Boolean), falta = ls.filter(function (l) { return !l.codigo; });
+return { codigo: ls.map(function (l) { return l.codigo || (l.referenciaMercado ? "ref. de mercado" : "pendente"); }).join(" + "), situacao: falta.length ? "pendente" : "ok", motivo: falta.map(function (l) { return l.motivo || ""; }).join("; "), unidade: s0.unidade, quantidade: s0.quantidade }; }
 R.trechos.forEach(function (t) {
 var M = MATERIAIS[t.material] || {}, s0 = sit(t.id);
 linhas.push({ id: t.id, categoria: categoriaRevit("trecho", t.sistema, t.material), tipo: M.nome, sistema: SISTEMAS[t.sistema].nome, nomeSistema: sisDe(t.id), tamanho: tamanhoTrecho(t),
 comprimento: t.comprimento, quantidade: s0.quantidade, unidade: s0.unidade, codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
 });
 R.conexoes.forEach(function (c) {
-var s0 = sit(c.id);
+var s0 = sitCx(c);
 linhas.push({ id: c.id, categoria: categoriaRevit("conexao", c.sistema, c.material), tipo: c.nome, sistema: SISTEMAS[c.sistema].nome, nomeSistema: sisDe(arr(c.ramos)[0]), tamanho: c.dn + (c.dn2 ? " × " + c.dn2 : ""),
 comprimento: null, quantidade: 1, unidade: "un", codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
 });
@@ -131525,10 +131985,10 @@ var BimInst = {
 VERSAO: 1, COR_REFERENCIA: COR_REFERENCIA, normRef: normRef,
 SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, ALTURAS_CAIXA: ALTURAS_CAIXA,
 COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
-conexaoNoCatalogo: conexaoNoCatalogo, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
+conexaoNoCatalogo: conexaoNoCatalogo, CRUZETA_DN: CRUZETA_DN, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
 normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
 conectoresDe: conectoresDe, famDoPonto: famDoPonto, cidDoPonto: cidDoPonto, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, _caixa: CAIXA, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
-ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
+ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, sinapiConexao: sinapiConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
 quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
 ACESSORIOS: ACESSORIOS, ACESSORIO_DA_FAM: ACESSORIO_DA_FAM, DISPOSITIVOS: DISPOSITIVOS, BITOLA_REF: BITOLA_REF, TIPOS_VERIF: TIPOS_VERIF,
 ACESSORIO_MIN: ACESSORIO_MIN, ACESSORIO_MAX: ACESSORIO_MAX, ACESSORIO_PADRAO: ACESSORIO_PADRAO,
@@ -132125,16 +132585,25 @@ return out2;
 function compPed(q) { return Math.sqrt(Math.pow(q[1].x - q[0].x, 2) + Math.pow(q[1].y - q[0].y, 2) + Math.pow(q[1].z - q[0].z, 2)); }
 function trechos(pts, apl, aresta, extra) {
 var ult = null;
+var deit = {}, yNo = {}, noPlano = function (q) { return Math.abs(q.y - yRun) < 1e-4; };
+if (TTv) for (var kg = 1; kg < pts.length; kg++) {
+if (!noPlano(pts[kg - 1]) || !noPlano(pts[kg])) continue;
+var kf = kg; while (kf + 1 < pts.length && noPlano(pts[kf + 1])) kf++;
+var Dg = TTv.drapear(pts.slice(kg - 1, kf + 1).map(function (q) { return [q.x, q.z]; }), base, yRun, { filtro: filtroT, livre: livreDeViga });
+deit[kg] = { D: Dg, fim: kf }; yNo[kg - 1] = Dg.P[0][1]; yNo[kf] = Dg.P[Dg.P.length - 1][1]; kg = kf;
+}
+function noTeto(i) { var q = pts[i]; return noPlano(q) && yNo[i] != null ? { x: q.x, y: r4(yNo[i]), z: q.z } : noTetoLocal(q); }
 for (var k = 1; k < pts.length; k++) {
-if (Math.sqrt(Math.pow(pts[k].x - pts[k - 1].x, 2) + Math.pow(pts[k].y - pts[k - 1].y, 2) + Math.pow(pts[k].z - pts[k - 1].z, 2)) < 0.006) continue;
+if (!deit[k] && Math.sqrt(Math.pow(pts[k].x - pts[k - 1].x, 2) + Math.pow(pts[k].y - pts[k - 1].y, 2) + Math.pow(pts[k].z - pts[k - 1].z, 2)) < 0.006) continue;
 var ap = typeof apl === "function" ? apl(pts[k - 1], pts[k]) : apl, pedacos;
-if (TTv && Math.abs(pts[k - 1].y - yRun) < 1e-4 && Math.abs(pts[k].y - yRun) < 1e-4) {
-var Dv = TTv.drapear([[pts[k - 1].x, pts[k - 1].z], [pts[k].x, pts[k].z]], base, yRun, { filtro: filtroT }), apD = ap;
+if (deit[k]) {
+var Dv = deit[k].D, k0 = k, apD = ap;
 pedacos = [];
 var apDe = function (Sv) { return Sv === "degrau" ? "parede" : (Sv && Sv.tipo === "laje" ? "laje" : (Sv && Sv.tipo === "forro" ? "forro" : apD)); };
 for (var iv = 1; iv < Dv.P.length; iv++) { var qa = { x: r4(Dv.P[iv - 1][0]), y: r4(Dv.P[iv - 1][1]), z: r4(Dv.P[iv - 1][2]) }, qb = { x: r4(Dv.P[iv][0]), y: r4(Dv.P[iv][1]), z: r4(Dv.P[iv][2]) }, apIv = apDe(Dv.sup[iv - 1]); pedacos = pedacos.concat(recortarLig(qa, qb).map(function (pq) { pq.ap = apIv; pq.drap = true; return pq; })); }
-ctx.feitos.push({ p1: { x: pts[k - 1].x, y: yRun, z: pts[k - 1].z }, p2: { x: pts[k].x, y: yRun, z: pts[k].z }, sombra: true });
-} else pedacos = recortarLig(noTetoLocal(pts[k - 1]), noTetoLocal(pts[k]));
+k = deit[k0].fim;
+for (var ks = k0; ks <= k; ks++) if (d2(pts[ks - 1], pts[ks]) >= 0.006) ctx.feitos.push({ p1: { x: pts[ks - 1].x, y: yRun, z: pts[ks - 1].z }, p2: { x: pts[ks].x, y: yRun, z: pts[ks].z }, sombra: true });
+} else pedacos = recortarLig(noTeto(k - 1), noTeto(k));
 var tinha = pedacos.length;
 pedacos = pedacos.filter(function (pq) { return compPed(pq) >= 0.006; });
 if (tinha && !pedacos.length && ult && extra && extra.continua && k === pts.length - 1) ult.continua = "p2";
@@ -132147,6 +132616,7 @@ aresta.trechos.push(op); ult = op;
 });
 }
 }
+function livreDeViga(p, q) { return !colide(ctx, { x: p[0], y: p[1], z: p[2] }, { x: q[0], y: q[1], z: q[2] }, cfg).length; }
 function vertOuDeitado(apH) { return function (a, b) { return Math.abs(a.y - b.y) > 0.05 && Math.abs(a.x - b.x) < 0.01 && Math.abs(a.z - b.z) < 0.01 ? "parede" : apH; }; }
 function conflito(r, oque) { if (r && r.conflito) out.avisos.push("eletroduto " + oque + " cruza " + r.conflito.map(function (q) { return q.tipo + " " + q.id; }).join(", ") + " (nenhuma das rotas ortogonais passa livre) — mude o caminho ou desvie à mão"); }
 var amarradaEm = null;
@@ -133249,7 +133719,7 @@ latao_fundido: { cor: "#94703E", rug: 0.6, met: 0.75, verniz: 0, nome: "latão f
 volantePreto: { cor: "#1B1C1E", rug: 0.32, met: 0, verniz: 0.5, env: 0.7, nome: "volante preto do registro de pressão (Docol)" },
 porca: { cor: "#3B3632", rug: 0.6, met: 0.3, verniz: 0, nome: "porca do castelo (escura)" },
 cromado: { cor: "#F2F4F6", rug: 0.3, met: 0.85, verniz: 0, nome: "cromado" },
-laranja: { cor: "#E8891C", rug: 0.5, met: 0, verniz: 0.1, env: 0.5, nome: "alavanca borboleta laranja do registro de esfera (PVC)" },
+alavanca: { cor: "#B3201F", rug: 0.5, met: 0, verniz: 0.1, env: 0.5, nome: "alavanca borboleta vermelha do registro de esfera (PVC)" },
 volanteAmarelo: { cor: "#F0B90B", rug: 0.38, met: 0, verniz: 0.3, env: 0.6, nome: "volante de alumínio pintado de amarelo (Docol)" },
 adaptador: { cor: "#6A5442", rug: 0.5, met: 0, verniz: 0, env: 0.5, nome: "adaptador curto soldável × rosca (PVC marrom)" },
 volante: { cor: "#8E2B2B", rug: 0.5, met: 0.2, verniz: 0, env: 0.6, nome: "volante pintado" },
@@ -134447,7 +134917,7 @@ prismaPoligono(mp, base, mul(EIX[ax], (pl.e1 - pl.e0) * MM), P2, topo);
 });
 var latao = /bruto|acabamento/.test(a.variante), partes = [cascaSaida(mc, latao ? "latao" : "corpo")];
 if (mk.idx.length) partes.push(cascaSaida(mk, "cromado"));
-if (mp.idx.length) partes.push(cascaSaida(mp, latao ? "latao" : (a.acessorio === "registro_esfera" ? "laranja" : "corpo")));
+if (mp.idx.length) partes.push(cascaSaida(mp, latao ? "latao" : (a.acessorio === "registro_esfera" ? "alavanca" : "corpo")));
 if (mb.idx.length) partes.push(cascaSaida(mb, "azul"));
 var Lc = rg.conectores.length >= 2 ? Math.abs(rg.conectores[1].x - rg.conectores[0].x) : 0;
 var rMeio = 0; (rg.corpo.ext || []).forEach(function (q) { if (Math.abs(q[0] - xm) <= 20) rMeio = Math.max(rMeio, q[1]); });
@@ -134807,7 +135277,7 @@ if (area < 0) { base.reverse(); P2.reverse(); }
 if (dot(cross(d, fr), zz) < 0) { base.reverse(); P2.reverse(); }
 prismaPoligono(mw, base, mul(zz, e * MM), P2);
 });
-return { partes: [cascaSaida(mc, "corpo"), cascaSaida(ml, "laranja"), cascaSaida(mw, "laranja")], frente: fr, aConferir: true, comprimento: Lff * MM,
+return { partes: [cascaSaida(mc, "corpo"), cascaSaida(ml, "alavanca"), cascaSaida(mw, "alavanca")], frente: fr, aConferir: true, comprimento: Lff * MM,
 cotas: { corpo: rB * 2, altura: Q0 + hH + hC + rise + tk, bolsa: cs.pb, origem: "proporcao", fonte: null, aConferir: "registro de esfera sem família medida neste DN: corpo, porcas e borboleta em proporção do desenho do produto; confira no catálogo" } };
 }
 function registroPvc(a, o, C, d, de, matTubo) {
@@ -136788,7 +137258,8 @@ recortarTri(P, N, f, lo, hi).forEach(function (q) { out.push({ P: [q[0].p, q[1].
 return out;
 }
 function renderElemento(el, B, o) {
-var tris = triangulosDe(el, B, o); if (!tris.length) return null;
+var louca = el.papel === "louca";
+var tris = triangulosDe(el, B, louca ? {} : o); if (!tris.length) return null;
 var ppmE = el.papel === "tubo" ? Math.min(o.ppm, o.ppmTubo || 600) : o.ppm;
 var ppm = ppmE * SS, V = [-B.dir[0], -B.dir[1], -B.dir[2]];
 var ex = el.eixo2d && Math.hypot(el.eixo2d[0], el.eixo2d[1]) > 1e-9 ? el.eixo2d : [1, 0], la = Math.hypot(ex[0], ex[1]), ca = ex[0] / la, sa = ex[1] / la;
@@ -136841,7 +137312,7 @@ A[k] = 1;
 var p0 = NB[3 * k], p1 = NB[3 * k + 1], p2 = NB[3 * k + 2], bs = BASES[MI[k]], su = !!bs.suave;
 var df = Math.max(0, p0 * L0 + p1 * L1 + p2 * L2), sp = Math.pow(Math.max(0, p0 * H0 + p1 * H1 + p2 * H2), 28);
 var fat = su ? 0.80 + 0.22 * df : 0.34 + 0.72 * df;
-for (var ch = 0; ch < 3; ch++) RGB[3 * k + ch] = Math.min(1, Math.fround(bs[ch]) * fat + (su ? 0.03 : 0.10) * sp);
+for (var ch = 0; ch < 3; ch++) RGB[3 * k + ch] = louca ? 1 : Math.min(1, Math.fround(bs[ch]) * fat + (su ? 0.03 : 0.10) * sp);
 }
 var cosD = Math.cos(ANG_DOBRA_PX * Math.PI / 180), borda = PL.borda;
 borda.fill(0, 0, W * H);
@@ -136857,7 +137328,7 @@ if (Z[k2] < Z[kk] - dTol) { borda[kk] = 1; break; }
 if (NB[3 * kk] * NB[3 * k2] + NB[3 * kk + 1] * NB[3 * k2 + 1] + NB[3 * kk + 2] * NB[3 * k2 + 2] < cosD && Z[k2] <= Z[kk]) { borda[kk] = 1; break; }
 }
 }
-for (k = 0; k < W * H; k++) if (borda[k]) for (ch = 0; ch < 3; ch++) RGB[3 * k + ch] = RGB[3 * k + ch] * 0.15 + CONTORNO[ch] * 0.85;
+for (k = 0; k < W * H; k++) if (borda[k] && !louca) for (ch = 0; ch < 3; ch++) RGB[3 * k + ch] = RGB[3 * k + ch] * 0.15 + CONTORNO[ch] * 0.85;
 var w = W / SS | 0, h = H / SS | 0, rgba = new Uint8ClampedArray(w * h * 4);
 for (var yo = 0; yo < h; yo++) for (var xo = 0; xo < w; xo++) {
 var sr = 0, sg = 0, sb = 0, sa2 = 0;
@@ -136935,7 +137406,7 @@ return R;
 }
 var CE = [];
 function arestasDe(R, B, outros, o) {
-var FR0 = feicoesDe(R, B), FE = FR0._FE, FS = FR0._FS, segs = [], tolZ = Math.max(0.0025, 3 / R._ppm), tolS = Math.max(tolZ, 0.008);
+var FR0 = feicoesDe(R, B), FE = FR0._FE, FS = FR0._FS, segs = [], tolZ = Math.max(0.0025, 3 / R._ppm), tolS = R._tolS || Math.max(tolZ, 0.008);
 var BO = B.O, Br = B.r, Bu = B.up;
 function zEm(Rx, lx, ly) {
 var X = Math.floor((lx - Rx._x0) * Rx._ppm), Y = Math.floor((ly - Rx._y0) * Rx._ppm);
@@ -137092,6 +137563,58 @@ var apS0 = CACHE.size, apB0 = CACHE.bytes;
 aparar(false);
 CACHE.ultimoAparar = { antes: apS0, depois: CACHE.size, mbAntes: Math.round(apB0 / 1048576), mbDepois: Math.round(CACHE.bytes / 1048576), elementos: elementos.length };
 return out;
+}
+function semMiolo(ml) {
+var P = ml.pos, I = ml.idx, n = P.length / 3, c = [0, 0, 0], M = [0, 0, 0, 0, 0, 0], d = [0.6, 0.5, 0.62], i, k;
+if (!n || !ml.nrm) return ml;
+for (i = 0; i < n; i++) for (k = 0; k < 3; k++) c[k] += P[3 * i + k] / n;
+for (i = 0; i < n; i++) { var x = P[3 * i] - c[0], y = P[3 * i + 1] - c[1], z = P[3 * i + 2] - c[2]; M[0] += x * x; M[1] += x * y; M[2] += x * z; M[3] += y * y; M[4] += y * z; M[5] += z * z; }
+for (k = 0; k < 40; k++) {
+var a = M[0] * d[0] + M[1] * d[1] + M[2] * d[2], b = M[1] * d[0] + M[3] * d[1] + M[4] * d[2], g = M[2] * d[0] + M[4] * d[1] + M[5] * d[2], L = Math.sqrt(a * a + b * b + g * g);
+if (!(L > 0)) return ml; d = [a / L, b / L, g / L];
+}
+var fica = [];
+for (i = 0; i + 2 < I.length; i += 3) {
+var m = [0, 0, 0], q = [0, 0, 0];
+for (k = 0; k < 3; k++) for (var j = 0; j < 3; j++) { m[k] += P[3 * I[i + j] + k] / 3; q[k] += ml.nrm[3 * I[i + j] + k]; }
+var w = [m[0] - c[0], m[1] - c[1], m[2] - c[2]], t = w[0] * d[0] + w[1] * d[1] + w[2] * d[2], r = [w[0] - t * d[0], w[1] - t * d[1], w[2] - t * d[2]];
+if ((r[0] * q[0] + r[1] * q[1] + r[2] * q[2]) < -0.3 * Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) * Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])) continue;
+fica.push(I[i], I[i + 1], I[i + 2]);
+}
+return { pos: P, nrm: ml.nrm, idx: fica, base: ml.base };
+}
+function vetor(elementos, B, o) {
+o = o || {}; o.ppm = o.ppm || 1200;
+var R = [], S = [], out = [];
+try {
+elementos.forEach(function (el) {
+var tubo = el.papel === "tubo", e2 = el;
+if (tubo) { e2 = {}; Object.keys(el).forEach(function (k) { e2[k] = el[k]; }); e2.malhas = el.malhas.map(semMiolo); }
+var r = renderElemento(e2, B, o); if (!r) return;
+r._ifc = el.ifc || ""; r._veu = !!el.veu; if (tubo) r._tolS = 0.2; caixaG(r); R.push(r); if (!el.veu) S.push(r);
+});
+R.forEach(function (r) {
+arestasDe(r, B, S.filter(function (q) { return q !== r; }), o).forEach(function (q) { out.push({ id: r.id, papel: r.papel, ifc: r._ifc, veu: r._veu, seg: q.s, sil: q.sil }); });
+});
+} finally { poolSoltar(); }
+return out;
+}
+function malhaNaCaixa(ml, mn, mx) {
+var pos = [], nrm = [], I = ml.idx;
+function eixo(i) { return function (p) { return p[i]; }; }
+for (var t = 0; t + 2 < I.length; t += 3) {
+var P = [], N = [];
+for (var j = 0; j < 3; j++) { var v = I[t + j]; P.push([ml.pos[3 * v], ml.pos[3 * v + 1], ml.pos[3 * v + 2]]); N.push(ml.nrm ? [ml.nrm[3 * v], ml.nrm[3 * v + 1], ml.nrm[3 * v + 2]] : [0, 0, 0]); }
+var L = [[{ p: P[0], n: N[0] }, { p: P[1], n: N[1] }, { p: P[2], n: N[2] }]];
+for (var e = 0; e < 3 && L.length; e++) {
+var f = eixo(e), L2 = [];
+L.forEach(function (q) { recortarTri([q[0].p, q[1].p, q[2].p], [q[0].n, q[1].n, q[2].n], f, mn[e], mx[e]).forEach(function (s) { L2.push(s); }); });
+L = L2;
+}
+L.forEach(function (q) { q.forEach(function (s) { pos.push(s.p[0], s.p[1], s.p[2]); nrm.push(s.n[0], s.n[1], s.n[2]); }); });
+}
+var idx = []; for (var k = 0; k < pos.length / 3; k++) idx.push(k);
+return { pos: pos, nrm: ml.nrm ? nrm : null, idx: idx, base: ml.base };
 }
 var PNG_DO_RGBA = typeof WeakMap !== "undefined" ? new WeakMap() : null;
 function pngDe(im) {
@@ -137369,7 +137892,7 @@ function reiniciarAssinc() {
 try { if (AS.w) AS.w.terminate(); } catch (e) {}
 AS.w = null; AS.falhou = false; AS.motivo = ""; AS.voo = {}; AS.geo.clear(); AS.png.clear(); AS.ultimaGen = {}; AS.prontos.clear(); AS.porVista.clear();
 }
-var API = { LIMITE_TESTE_PNG_MS: 400, LIMITE_PNG_MS_IMAGEM: 150, LIMITE_PNG_MS_ETAPA: 1500, desligadoPor: null, testePngMs: null, ligada: true, cache: CACHE, TETO_PX: TETO_PX, TETO_CACHE_BYTES: TETO_CACHE_BYTES, TETO_CENA_BYTES: TETO_CENA_BYTES, renderizar: renderizar, renderElemento: renderElemento, malhaMundo: malhaMundo, agoraEp: agoraEp, corBase: corBase, pngDe: pngDe, recortarTri: recortarTri, NEUTRO: NEUTRO, SS: SS,
+var API = { LIMITE_TESTE_PNG_MS: 400, LIMITE_PNG_MS_IMAGEM: 150, LIMITE_PNG_MS_ETAPA: 1500, desligadoPor: null, testePngMs: null, ligada: true, cache: CACHE, TETO_PX: TETO_PX, TETO_CACHE_BYTES: TETO_CACHE_BYTES, TETO_CENA_BYTES: TETO_CENA_BYTES, renderizar: renderizar, renderElemento: renderElemento, vetor: vetor, malhaNaCaixa: malhaNaCaixa, malhaMundo: malhaMundo, agoraEp: agoraEp, corBase: corBase, pngDe: pngDe, recortarTri: recortarTri, NEUTRO: NEUTRO, SS: SS,
 assincrona: assincrona, pedir: pedir, pronto: pronto, ultimoDaVista: ultimoDaVista, assinatura: assinatura, desenhando: desenhando,
 reiniciarAssinc: reiniciarAssinc, geracaoPronta: 0, aoPronto: null, criarWorker: null, _as: AS,
 _proto: { empacotarPedido: empacotarPedido, desempacotarEls: desempacotarEls, empacotarSaida: empacotarSaida, desempacotarSaida: desempacotarSaida, faixaDoPlano: faixaDoPlano } };
@@ -140229,7 +140752,7 @@ def(COMUM, [
 "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",
 "nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit",
 "render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "apresentar-reforma",
-"elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "vista-desenho", "duplicar-vista",
+"elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "detalhe-area", "vista-desenho", "duplicar-vista",
 "modelos-vista", "vg-vista", "estilos-objeto", "cores-categoria", "cores-categoria-paleta", "navegador-org", "tabela-quantidades", "levantamento-material",
 "nova-folha", "posicionar-vista", "revisoes-folha", "lista-folhas", "lista-vistas", "exportar-dxf", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha",
 "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias",
@@ -140498,7 +141021,8 @@ var REGRAS_VISTA = [
 ["3PCED", "ele-m-caixa ele-m-aparelhos ele-projeto ele-auto-sel ele-auto-todos ele-ilum ele-circ ele-fiacao mob-auto-sel mob-auto-todos mob-auto-refazer mob-auto-acess"],
 ["3PCED", "marm-ambiente marm-banho marm-cozinha p11-dxf p11-csv p11-entorno p11-cerca-divisa p11-cercas cotar-selecao cota-furacao"],
 ["PCED", "fx-sobrepor fx-filtros fx-linhas-finas fx-linhas-ocultas-exibir fx-linhas-ocultas-remover duplicar-vista"],
-["PCE", "chamada-detalhe chamada-circular hid-detalhe"],
+["PCE", "chamada-detalhe chamada-circular"],
+["3PCED", "hid-detalhe detalhe-area"],
 ["F", "folha-linha folha-retangulo folha-circulo folha-imagem folha-norte folha-escala folha-nuvem duplicar-folha excluir-folha"]
 ];
 var MOTIVOS_CONTEUDO = [
@@ -148015,6 +148539,7 @@ return b;
 function cotasDe(d, est, lugares) {
 var e = normEstilo(est), cx = caixa(d), out = [];
 if (!cx || !e.cotas) return out;
+if (d.detalhe) return out;
 var mc = [], lug = lugares || (temMarcaEsq(d, e) ? lugaresEsquadrias(d.esquadrias, d.portas, e.escala / 1000, d.cortes) : []);
 lug.forEach(function (L, i) { var of = offRot(d.esquadrias[i] && d.esquadrias[i].off); L.caixas.forEach(function (b) { mc.push([b[0] + of.dx, b[1] + of.dz, b[2] + of.dx, b[3] + of.dz]); }); });
 var ehInstC = function (c) { return !!(c && (c.inst || (c.k && String(c.k).indexOf("|inst:") >= 0))); };
@@ -148357,7 +148882,7 @@ var m = 32 * k;
 if (lugEsq.length) cotas.forEach(function (c) { m = Math.max(m, Math.abs(c.linha - c.base) + 9 * k); });
 var conv = e.convencao === "reforma" ? CONV_REFORMA : (e.convencao === "construirDemolir" ? CONV_CD : null);
 var semLeg = !!(conv && (conv.legenda === false || (extra && extra.semLegenda))), convFill = conv ? (conv.novo.hachura ? "url(#d2-hach-n)" : conv.novo.fill) : null;
-var vb = { x: cx.x0 - m, y: cx.y0 - m, w: Math.max((cx.x1 - cx.x0) + 2 * m + (d.tipo === "corte" && e.niveis ? 88 * k : 0), conv && !semLeg ? 118 * k : 0), h: (cx.y1 - cx.y0) + 2 * m + (e.titulo ? 10 * k : 0) + (conv && !semLeg ? 22 * k : 0) };
+var vb = { x: cx.x0 - m, y: cx.y0 - m, w: Math.max((cx.x1 - cx.x0) + 2 * m + (d.tipo === "corte" && e.niveis && !d.detalhe ? 88 * k : 0), conv && !semLeg ? 118 * k : 0), h: (cx.y1 - cx.y0) + 2 * m + (e.titulo ? 10 * k : 0) + (conv && !semLeg ? 22 * k : 0) };
 var cad = d.cad || [], cadPath = "", cadTx = "";
 if (cad.length) {
 var q = { x0: vb.x, y0: vb.y, x1: vb.x + vb.w, y1: vb.y + vb.h };
@@ -148434,32 +148959,37 @@ ordLc.forEach(function (kc) { p.push('<path d="' + gLc[kc] + '" class="d2-vista"
 if (lin) p.push('<path d="' + lin + '" class="d2-vista" stroke-width="' + pena.vista + '" ' + NS + "/>");
 }
 var fill = fillCorte(e.preenchimento);
-var fechados = "", abertos = "", fase = {}, porCatC = {};
+var fechados = "", abertos = "", fase = {}, porCatC = {}, soCheio = "";
 (d.cortes || []).forEach(function (c) {
-if (c.fase) { var q = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (c.fechado) q.f += caminho(c.pts, true); else q.a += caminho(c.pts, false); return; }
+if (c.fase) { var q = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (c.fechado) { if (c.semContorno) q.s = (q.s || "") + caminho(c.pts, true); else q.f += caminho(c.pts, true); } else q.a += caminho(c.pts, false); return; }
+if (c.fechado && c.semContorno && !porCat) { soCheio += caminho(c.pts, true); return; }
 if (c.fechado) fechados += caminho(c.pts, true, c.arcos); else abertos += caminho(c.pts, false, c.arcos);
-if (porCat) { var kk = c.k || "_"; var q2 = porCatC[kk] || (porCatC[kk] = { f: "", a: "" }); if (c.fechado) q2.f += caminho(c.pts, true, c.arcos); else q2.a += caminho(c.pts, false, c.arcos); }
+if (porCat) { var kk = c.k || "_"; var q2 = porCatC[kk] || (porCatC[kk] = { f: "", a: "" }); if (c.fechado && c.semContorno) q2.s = (q2.s || "") + caminho(c.pts, true); else if (c.fechado) q2.f += caminho(c.pts, true, c.arcos); else q2.a += caminho(c.pts, false, c.arcos); }
 });
 var stN = conv ? ' style="stroke:' + conv.novo.cor + '"' : "";
 if (porCat) {
 Object.keys(porCatC).forEach(function (kc) {
 var q2 = porCatC[kc], dc = ' data-cat="' + esc(kc) + '"';
+if (q2.s) p.push('<path d="' + q2.s + '" fill="' + (conv ? convFill : fill) + '" fill-rule="evenodd" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + dc + ' stroke-opacity="0"' + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
 if (q2.f) p.push('<path d="' + q2.f + '" fill="' + (conv ? convFill : fill) + '" fill-rule="evenodd" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + dc + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
 if (q2.a) p.push('<path d="' + q2.a + '" fill="none" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + dc + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
 });
 } else {
+if (soCheio) p.push('<path d="' + soCheio + '" fill="' + (conv ? convFill : fill) + '" fill-rule="evenodd" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '" stroke-opacity="0"' + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
 if (fechados) p.push('<path d="' + fechados + '" fill="' + (conv ? convFill : fill) + '" fill-rule="evenodd" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
 if (abertos) p.push('<path d="' + abertos + '" fill="none" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
 }
 }
 if (conv && p6) {
-var fN = "", aN = "";
+var fN = "", aN = "", sN = "";
 fase = {};
 (d.cortes || []).forEach(function (c) {
 var ck = extra.p6.estilos && c.k ? extra.p6.estilos[c.k] : null; if (ck && (ck.visivel === false || ck.oculto)) return;
 var constroi = RE_CONSTROI.test(String(c.t || c.ifc || "IFCWALL"));
-if (c.fase) { var qf = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (c.fechado && constroi) qf.f += caminho(c.pts, true, c.arcos); else qf.a += caminho(c.pts, !!c.fechado, c.arcos); return; }
-if (!constroi) return; if (c.fechado) fN += caminho(c.pts, true, c.arcos); else aN += caminho(c.pts, false, c.arcos); });
+var soF = c.fechado && c.semContorno;
+if (c.fase) { var qf = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (soF) { if (constroi) qf.s = (qf.s || "") + caminho(c.pts, true); } else if (c.fechado && constroi) qf.f += caminho(c.pts, true, c.arcos); else qf.a += caminho(c.pts, !!c.fechado, c.arcos); return; }
+if (!constroi) return; if (soF) sN += caminho(c.pts, true); else if (c.fechado) fN += caminho(c.pts, true, c.arcos); else aN += caminho(c.pts, false, c.arcos); });
+if (sN) p.push('<path d="' + sN + '" fill="' + convFill + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" stroke-opacity="0" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
 if (fN) p.push('<path d="' + fN + '" fill="' + convFill + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
 if (aN) p.push('<path d="' + aN + '" fill="none" class="d2-corte d2-corte-novo" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
 }
@@ -148472,8 +149002,9 @@ if (p6 && p6.cima) p.push('<g class="d2-p6 d2-p6-cima">' + p6.cima + "</g>");
 if (!p6 && d.instImagens) p.push(svgInstImagens(d.instImagens, d.instClip));
 if (d.inst) p.push(svgInst(d.inst, k, pena));
 if (d.eleRef && d.eleRef.itens && d.eleRef.itens.length) p.push(svgEleRef(d.eleRef, k));
+if (d.detalhe) p.push(svgDetalhe(d.detalhe, k, extra && extra.p6 ? extra.p6.penas : null));
 if (A7) p.push(A7.svg(d.anotP7, e, pena, "fundo"));
-if (d.tipo === "corte" && e.niveis) { var sNv = svgNiveis(d, cx, e, pena); if (sNv) p.push(sNv); }
+if (d.tipo === "corte" && e.niveis && !d.detalhe) { var sNv = svgNiveis(d, cx, e, pena); if (sNv) p.push(sNv); }
 if (d.tipo === "planta" && e.marcasCorte) (d.marcas || []).forEach(function (mc) { p.push(svgMarcaCorte(mc, e, pena)); });
 if (d.tipo === "planta" && d.caimentos && d.caimentos.length && e.caimentoTelha !== false) p.push(svgCaimentos(d.caimentos, e, pena));
 if (lugEsq.length) p.push(svgMarcasEsquadrias(d.esquadrias, e, pena, lugEsq));
@@ -148611,15 +149142,20 @@ if (ab) solta(out[ab.tipo], G, ab.t0, ab.t1);
 return out;
 }
 var ESP_REVEST = 0.045, MAX_PAREDES = 6000;
-function bordasParedes(cs) {
+function bordasParedes(cs, rec) {
 if (!cs || !cs.length || cs.length > MAX_PAREDES) return null;
+function naBorda(l) {
+var E = 1e-6; function em(i, v) { return Math.abs(l[i] - v) < E && Math.abs(l[i + 2] - v) < E; }
+return em(0, rec.x0) || em(0, rec.x1) || em(1, rec.y0) || em(1, rec.y1);
+}
 var arcos = "", it = cs.map(function (c) {
 var P = c.pts || [], n = P.length, A = 0, per = 0, i, a, b; for (i = 0; i < n; i++) { a = P[i]; b = P[(i + 1) % n]; A += a[0] * b[1] - b[0] * a[1]; per += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])); }
 if (c.arcos) arcos += caminho(P, true, c.arcos);
 return { pts: P, camada: per > 0 && Math.abs(A) / per <= ESP_REVEST ? "revest" : "corpo", hach: "", g: c.u != null ? String(c.u) : null, soCorpo: !!c.arcos };
 }), B = bordasCamadas(it);
+if (rec) { B.ext = B.ext.filter(function (l) { return !naBorda(l); }); B.int = B.int.filter(function (l) { return !naBorda(l); }); }
 function d(L) { return L.map(function (l) { return "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); }).join(""); }
-return { ext: d(B.ext) + arcos, int: d(B.int) };
+return { ext: d(B.ext) + arcos, int: d(B.int), segs: B };
 }
 var MM_CONTORNO = 0.5, MM_DIVISA = 0.09;
 function svgBordas(lista) {
@@ -148699,6 +149235,7 @@ if (l) s += '<path d="' + l + '" fill="none" class="d2-fase d2-fase-' + st + '" 
 });
 Object.keys(cortesF || {}).forEach(function (st) {
 var g = gDe(st), q = cortesF[st], sty = conv ? ' style="stroke:' + g.cor + '"' : "";
+if (q.s && g.fill !== "none") s += '<path d="' + q.s + '" fill="' + g.fill + '" fill-rule="evenodd" class="d2-fase d2-fase-' + st + '" stroke="' + g.cor + '" stroke-opacity="0"' + sty + ' stroke-width="' + pena.corte + '" ' + NS + "/>";
 if (q.f) s += '<path d="' + q.f + '" fill="' + g.fill + '" fill-rule="evenodd" class="d2-fase d2-fase-' + st + '" stroke="' + g.cor + '"' + sty + trFase(g, k) + ' stroke-width="' + pena.corte + '" ' + NS + "/>";
 if (q.a) s += '<path d="' + q.a + '" fill="none" class="d2-fase d2-fase-' + st + '" stroke="' + g.cor + '"' + sty + trFase(g, k) + ' stroke-width="' + pena.corte + '" ' + NS + "/>";
 });
@@ -149051,6 +149588,13 @@ return '<pattern id="d2p6-' + esc(id) + (mt ? "-mt" : "") + (corMat && !mt ? "-c
 (tr ? '<path d="' + tr + '" fill="none" stroke-width="' + (+pr.espessura || 0.09) + '" style="stroke:' + cor + '"/>' : "") +
 (ch ? '<path d="' + ch + '" style="fill:' + cor + '"/>' : "") + "</g></pattern>";
 }
+var DET_PEDRAS = "M1.2 1.9L1.8 1.5L2 2.1L1.5 2.4Z M6.7 .9L7.5 1.2L6.9 1.6Z M11.9 3.1L12.3 3.7L11.6 3.6Z M3.9 5.8L4.6 5.3L4.7 5.9Z M9.6 6.8L10.1 6.7L10.3 7.2L9.8 7.3Z M.9 8.9L1.4 9.5L.7 9.6Z M7.3 9.5L8 9.4L7.8 10Z M13.3 8.5L13.7 8.3L14 8.9L13.5 9.2Z";
+var DET_RISCOS = "M4.3 1.2L4.6 1.4 M9.3 2.3L9.4 2.7 M13.9 1.1L14.3 .9 M2.1 4.3L2.5 4.2 M7.4 4.1L7.7 4.4 M14.2 5.4L14.3 5.8 M6.3 7.3L6.7 7.2 M2.9 7.4L3.1 7.7 M12.1 6.2L12.4 6.5 M4.5 9.1L4.8 9.3 M10.8 9.8L11.2 9.7 M.6 6.1L.8 5.8 M5.4 2.9L5.5 3 M10.3 4.9L10.4 5";
+var DET_PISO = "M3.2 .6L3.8 .8L3.2 1.1Z M11.3 1.1L11.9 .8L11.9 1.4Z M7.2 1.3L7.5 1.4 M14.3 .6L14.6 .8 M.8 1.5L1.1 1.3";
+function detPadrao(id, k, w, h, pedras, riscos, semFundo) {
+return '<pattern id="' + id + '" patternUnits="userSpaceOnUse" width="' + n4(w * k) + '" height="' + n4(h * k) + '">' + (semFundo ? "" : '<rect width="' + n4(w * k) + '" height="' + n4(h * k) + '" fill="#e8e8e8"/>') +
+'<g transform="scale(' + (Math.round(k * 1e7) / 1e7) + ')"><path d="' + pedras + (riscos ? " " + riscos : "") + '" fill="none" stroke="#7d7d7d" stroke-width="0.07" style="stroke:#7d7d7d;fill:none"/></g></pattern>';
+}
 function svgSubj(s) {
 var L = "", C = "";
 ((s && s.linhas) || []).forEach(function (l) { L += "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); });
@@ -149060,8 +149604,41 @@ return '<g class="d2-subj" opacity="0.5" style="pointer-events:none">' +
 (L ? '<path d="' + L + '" fill="none" stroke-width="0.7" ' + NS + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") +
 (C ? '<path d="' + C + '" fill="none" stroke-width="1" ' + NS + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") + "</g>";
 }
+function svgDetalhe(dt, k, penas) {
+var DC = global.DetalheCorte; if (!dt || !DC) return "";
+function wd(mm) { return ' stroke-width="' + p6Px(mm, penas) + '" ' + NS; }
+function ret(x0, x1, y0, y1, fill, mm, cls) {
+return '<rect x="' + n4(x0) + '" y="' + n4(y0) + '" width="' + n4(x1 - x0) + '" height="' + n4(y1 - y0) + '" fill="' + fill + '" class="' + cls + '"' + wd(mm) + ' style="stroke:' + P6_TINTA + '"/>';
+}
+var s = "";
+(dt.camadas || []).forEach(function (c) { s += ret(c.x0, c.x1, c.y0, c.y1, c.nucleo ? "none" : "#ffffff", 0.18, c.nucleo ? "d2-det-nucleo" : "d2-det-camada"); });
+if ((dt.faixa || []).length) s += "<defs>" + detPadrao("d2p6-det-piso", k, 15, 2.2, DET_PISO, "") + "</defs>";
+(dt.faixa || []).forEach(function (f) {
+s += '<rect x="' + n4(f.x0) + '" y="' + n4(f.y0) + '" width="' + n4(f.x1 - f.x0) + '" height="' + n4(f.y1 - f.y0) + '" fill="url(#d2p6-det-piso)" class="d2-det-piso"' + wd(0.18) + ' style="stroke:#8c8c8c"/>';
+});
+(dt.pontas || []).forEach(function (p) {
+var g = DC.pontaSVG(p), cor = corOk(p.cor);
+s += '<path d="' + g.recuo + '" fill="#ffffff" stroke="none" class="d2-det-recuo"/>' +
+'<path d="' + g.lobo + '" fill="' + cor + '" stroke="none" class="d2-det-lobo"/>' +
+'<path d="' + g.boca + '" fill="#ffffff" class="d2-det-boca"' + wd(0.25) + ' style="stroke:' + P6_TINTA + '"/>' +
+'<path d="' + g.contorno + '" fill="none" class="d2-det-s"' + wd(0.25) + ' style="stroke:' + P6_TINTA + '"/>';
+});
+(dt.quebras || []).forEach(function (q) {
+s += '<path d="' + caminho(q, false) + '" fill="none" class="d2-det-quebra" stroke-linejoin="miter"' + wd(0.5) + ' style="stroke:' + P6_TINTA + '"/>';
+});
+return '<g class="d2-detalhe" style="pointer-events:none">' + s + "</g>";
+}
+function p6Paredes(d, e) {
+var gW = {}, o = {}; if (evDe(e).cam) return o;
+(d.cortes || []).forEach(function (c) {
+if (!c.fechado || (e.convencao && c.fase)) return;
+var key = c.k || "_"; if (/^OST_Walls/.test(key) && key.indexOf("|inst:") < 0) (gW[key] = gW[key] || []).push(c);
+});
+Object.keys(gW).forEach(function (key) { var b = bordasParedes(gW[key], d.p6Recorte); if (b) o[key] = b; });
+return o;
+}
 function p6Corpo(d, e, p6) {
-var k = e.escala / 1000, est = p6.estilos || {}, penas = p6.penas, gL = {}, gF = {}, gA = {}, usados = {}, defs = "", gW = {}, gB = {};
+var k = e.escala / 1000, est = p6.estilos || {}, penas = p6.penas, gL = {}, gF = {}, gA = {}, usados = {}, defs = "", gB = p6Paredes(d, e), gT = {}, gR = {}, temS = {};
 function st(key) { return est[key] || est._ || { proj: 2, corte: 3, cor: "#000000", padrao: "continua", preench: "vazio" }; }
 (d.linhas || []).forEach(function (l, i) {
 var key = (d.linhasK && d.linhasK[i]) || "_";
@@ -149070,10 +149647,12 @@ gL[key] = (gL[key] || "") + "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + "
 (d.cortes || []).forEach(function (c) {
 if (e.convencao && c.fase) return;
 var key = c.k || "_";
-if (c.fechado && /^OST_Walls/.test(key) && key.indexOf("|inst:") < 0) (gW[key] = gW[key] || []).push(c);
-if (c.fechado) gF[key] = (gF[key] || "") + caminho(c.pts, true, c.arcos); else gA[key] = (gA[key] || "") + caminho(c.pts, false, c.arcos);
+var ehPar = /^OST_Walls/.test(key) && key.indexOf("|inst:") < 0, cam = caminho(c.pts, !!c.fechado, c.arcos);
+if (c.fechado) { gF[key] = (gF[key] || "") + cam; if (c.semContorno) temS[key] = 1; else gT[key] = (gT[key] || "") + cam; }
+else if (c.doRecorte && ehPar) gR[key] = (gR[key] || "") + cam;
+else gA[key] = (gA[key] || "") + cam;
 });
-if (!evDe(e).cam) Object.keys(gW).forEach(function (key) { gB[key] = bordasParedes(gW[key]); });
+Object.keys(gR).forEach(function (key) { if (!gB[key]) gA[key] = (gA[key] || "") + gR[key]; });
 function bordasP6(key, mm, w, cor, op, cls, solto) {
 var b = gB[key], s = "", mmD = Math.min(mm, MM_DIVISA);
 if (b.int) s += '<path d="' + b.int + '" fill="none" class="d2-p6-divisa' + cls + '" data-cat="' + esc(key) + '" data-mm="' + mmD + '" stroke-width="' + p6Px(mmD, penas) + '" ' + NS + op + ' style="stroke:' + cor + solto + '"/>';
@@ -149102,7 +149681,9 @@ return;
 }
 var mm = p6PenaEf(penas, s.corte, e), w = p6Px(mm, penas), cor = p6Cor(s);
 var pr = (p6.preenchimentos || {})[s.preench], fill = "none";
-if ((p6.nivelDetalhe !== "baixo" || s.corCat) && pr) {
+var detConc = !!d.detalhe && s.preench === "concreto";
+if (detConc) { cor = "#8c8c8c"; mm = 0.18; w = p6Px(mm, penas); }
+if ((p6.nivelDetalhe !== "baixo" || s.corCat) && pr && !(d.detalhe && s.preench === "concreto")) {
 if (pr.tipo === "solido") fill = s.meioTom ? "#cfd3d8" : corOk(s.corPreench || pr.cor);
 else if (pr.tipo === "padrao") {
 var pid = String(s.preench) + (s.meioTom ? "-mt" : (s.corPreench ? "-c" + String(s.corPreench).replace("#", "") : ""));
@@ -149110,12 +149691,14 @@ if (!usados[pid]) { usados[pid] = 1; defs += p6Padrao(s.preench, pr, k, !!s.meio
 fill = "url(#d2p6-" + esc(pid) + ")";
 }
 }
+if (detConc) { if (!usados._detConc) { usados._detConc = 1; defs += detPadrao("d2p6-det-concreto", k, 15, 10.6, DET_PEDRAS, DET_RISCOS) + detPadrao("d2p6-det-concreto-s", k, 15, 10.6, DET_PEDRAS, DET_RISCOS, true); } fill = "url(#d2p6-det-concreto)"; }
 if (evDe(e).cam && /wall|parede/i.test(key)) fill = /\|fmt/.test(key) ? "url(#d2-hach-ex)" : "#ffffff";
 if (e.corteForcado && !evDe(e).cam && /wall|parede/i.test(key)) {
 fill = fillCorte(e.preenchimento);
 if (PREENCH_PADROES[e.preenchimento] && e.preenchimento !== "hachura" && !usados["_corte"]) { usados["_corte"] = 1; defs += defPreenchimento(e.preenchimento, k); }
 }
-if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + (gB[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + '"/>' + (gB[key] ? bordasP6(key, mm, w, cor, p6Op(s), "", "") : "");
+if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + (gB[key] || temS[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + '"/>' + (gB[key] ? bordasP6(key, mm, w, cor, p6Op(s), "", "") :
+(temS[key] && gT[key] ? '<path d="' + gT[key] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>' : ""));
 if (gA[key]) corpo += '<path d="' + gA[key] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>';
 });
 marcaCima();
@@ -149124,12 +149707,15 @@ Object.keys(gL).sort(function (a, b) { var sa = sufI(a), sb = sufI(b); return sa
 if (Object.keys(gF).some(ehInst)) Object.keys(gF).sort().forEach(function (key) {
 if (ehInst(key)) return; var s = st(key); if (s.visivel === false || s.oculto) return;
 var mm = p6PenaEf(penas, s.corte, e), w = p6Px(mm, penas), cor = p6Cor(s), pr = (p6.preenchimentos || {})[s.preench], fill = "none";
+if (d.detalhe && s.preench === "concreto") { cor = "#8c8c8c"; mm = 0.18; w = p6Px(mm, penas); }
 if (p6.nivelDetalhe !== "baixo" && pr && pr.tipo === "padrao") { var pid2 = String(s.preench) + (s.meioTom ? "-mt" : (s.corPreench ? "-c" + String(s.corPreench).replace("#", "") : "")); if (usados[pid2]) fill = "url(#d2p6-" + esc(pid2) + ")"; }
-corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-opacity="' + (fill === "none" ? 0 : 0.35) + '" fill-rule="evenodd" class="d2-corte d2-p6-sobre" data-cat="' + esc(key) + '" stroke-width="' + w + '" ' + NS + (gB[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + ';pointer-events:none"/>' + (gB[key] ? bordasP6(key, mm, w, cor, "", " d2-p6-sobre", ";pointer-events:none") : "");
+if (d.detalhe && s.preench === "concreto" && usados._detConc) fill = "url(#d2p6-det-concreto-s)";
+corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-opacity="' + (fill === "none" ? 0 : 0.35) + '" fill-rule="evenodd" class="d2-corte d2-p6-sobre" data-cat="' + esc(key) + '" stroke-width="' + w + '" ' + NS + (gB[key] || temS[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + ';pointer-events:none"/>' + (gB[key] ? bordasP6(key, mm, w, cor, "", " d2-p6-sobre", ";pointer-events:none") :
+(temS[key] ? '<path d="' + (gT[key] || "") + (gA[key] || "") + '" fill="none" class="d2-corte d2-p6-sobre" data-cat="' + esc(key) + '" stroke-width="' + w + '" ' + NS + ' style="stroke:' + cor + ';pointer-events:none"/>' : ""));
 });
 var ehFundo = function (key) { var s0 = st(key); return key.indexOf("|fundo:") >= 0 && !(s0 && s0.visivel === false); };
 var tracoL = "stroke-dasharray:" + n4(1.2 * e.escala / 1000 * 2) + " " + n4(0.8 * e.escala / 1000 * 2);
-var temInst = Object.keys(gF).concat(Object.keys(gL)).some(ehInst);
+var temInst = !d.detalhe && Object.keys(gF).concat(Object.keys(gL)).some(ehInst);
 if (temInst) Object.keys(gF).concat(Object.keys(gA)).filter(function (key, i, A) { return A.indexOf(key) === i && ehFundo(key); }).forEach(function (key) {
 var w2 = p6Px(p6PenaEf(penas, st(key).corte, e), penas);
 if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + esc(key) + '" stroke-width="' + w2 + '" ' + NS + ' style="stroke:#6b7280;' + tracoL + ';pointer-events:none"/>';
@@ -149499,7 +150085,7 @@ PENAS: PENAS, FATOR_PENA: FATOR_PENA, fatorPena: fatorPena, CONVENCOES: CONVENCO
 estiloPadrao: estiloPadrao, normEstilo: normEstilo, svgEleRef: svgEleRef,
 fmtNum: fmtNum, fmtMedida: fmtMedida, fmtCota: fmtCota, agrupar: agrupar,
 caixa: caixa, PALETA_COTA: PALETA_COTA, opcoesCor: opcoesCor, escolherCor: escolherCor, cotas: cotasDe, niveisDaVista: niveisDaVista, layoutNiveis: layoutNiveis, chaveNivel: chaveNivel, svg: svg, svgWoodFrame: svgWoodFrame, bordasCamadas: bordasCamadas, pontosPorta: pontosPorta, arcoPorta: arcoPorta, proximaLetra: proximaLetra, escalaQueCabe: escalaQueCabe, cotaAlinhada: svgCotaAlinhada,
-P6: { colunaEscala: p6ColunaEscala, penaMm: p6PenaMm, penaEf: p6PenaEf, px: p6Px, traco: p6Traco, corpo: p6Corpo, marcas: p6Marcas, caixa: p6Caixa, padrao: p6Padrao }
+P6: { colunaEscala: p6ColunaEscala, penaMm: p6PenaMm, penaEf: p6PenaEf, px: p6Px, traco: p6Traco, corpo: p6Corpo, marcas: p6Marcas, caixa: p6Caixa, padrao: p6Padrao, paredes: p6Paredes }
 };
 global.Desenho2D = Desenho2D;
 if (typeof module !== "undefined" && module.exports) module.exports = Desenho2D;
@@ -150367,6 +150953,7 @@ return { t: p.t, cor: p.cor, rot: p.rot, x: p.x + Math.sin(a) * cy, y: p.y - Mat
 },
 _anotarBase: function (d, dados, folha) {
 var self = this, out = { tipo: dados.tipo, cortes: dados.cortes, linhas: dados.linhas };
+if (dados.area) out.area = dados.area;
 if (dados.instImagens) { out.instImagens = dados.instImagens; if (dados.instClip) out.instClip = dados.instClip; }
 if (dados.portas && dados.portas.length) out.portas = dados.portas;
 if (dados.subj && d.tipo === "planta" && !folha) out.subj = dados.subj;
@@ -150684,7 +151271,7 @@ var L = [], LI = [], LU = [];
 res.arestas.forEach(function (ar) {
 var ifc = pt.ifc[ar.id] || "IFCPIPESEGMENT";
 L.push(ar.seg.slice()); LI.push(ifc);
-if (pt.tag) LU.push({ t: ifc, u: "edit:" + ar.id, inst: ar.sil ? { k: "p5silhueta", pena: 2, cor: "#1c1c1c", padrao: "continua" } : { k: "p5aresta", pena: 1, cor: "#1c1c1c", padrao: "continua" } });
+if (pt.tag) LU.push({ t: ifc, u: "edit:" + ar.id, inst: ar.papel === "louca" ? { k: "p5louca", pena: 1, cor: "#8c8c8c", padrao: "continua" } : (ar.sil ? { k: "p5silhueta", pena: 2, cor: "#1c1c1c", padrao: "continua" } : { k: "p5aresta", pena: 1, cor: "#1c1c1c", padrao: "continua" }) });
 });
 var troca = function (v, novo) { return v.slice(0, pt.ini).concat(novo, v.slice(pt.ini + pt.n)); };
 bruto.linhas = troca(bruto.linhas, L);
@@ -150761,6 +151348,7 @@ if (global.InfMapaPlantaUI) { try { global.InfMapaPlantaUI.agendar(id); } catch 
 },
 _penasZoom: function (id) {
 var c = this._cache[id], PZ = global.BimPenasZoom; if (!c || !c.svg || !PZ || c._pzAg) return;
+if (c._sz && !(c._sz.w > 0 && c._sz.h > 0)) return;
 var self = this, f = global.requestAnimationFrame || function (fn) { return global.setTimeout(fn, 16); };
 c._pzAg = true;
 f(function () {
@@ -150838,7 +151426,7 @@ if (!p0 || Math.abs(ev.clientX - p0.x) > 4 || Math.abs(ev.clientY - p0.y) > 4) r
 var pt = self._ptSvg(id, ev); if (pt) self.alternarGraute(id, pt);
 });
 try { if (global.ResizeObserver) new global.ResizeObserver(function (ents) { var c0 = self._cache[id]; if (!c0) return; if (ents && ents.length) { var cr = ents[ents.length - 1].contentRect; c0._sz = { w: cr.width, h: cr.height }; }
-if (!self.visivel(id)) return; if (c0.sujo) { c0.sujo = false; self._fundo = true; try { self.atualizar(id); } finally { self._fundo = false; } } else if (c0.camadaPend) { c0.camadaPend = false; self._camadas(id); } }).observe(v); } catch (eRO) {}
+if (!self.visivel(id)) return; if (c0.sujo) { c0.sujo = false; self._fundo = true; try { self.atualizar(id); } finally { self._fundo = false; } } else if (c0.camadaPend) { c0.camadaPend = false; self._camadas(id); } self._penasZoom(id); }).observe(v); } catch (eRO) {}
 v.addEventListener("wheel", function (ev) {
 var c = self._cache[id]; if (!c || !c.vb) return;
 ev.preventDefault();
@@ -150939,6 +151527,7 @@ return;
 var SLm = global.BimSelecao;
 if (!arr && SLm && SLm.move2d && SLm.move2d(id, ev, self._ptSvg(id, ev))) return;
 if (self._pick && self._pick.id === id && self._pick.pts.length === 1) self._mostrarPick(id, ev);
+var M6m = self._p6(); if (!arr && M6m && M6m.mover2d) M6m.mover2d(id, ev, self._ptSvg(id, ev));
 var AU = global.BimAmbienteUI;
 if (!arr && AU && AU.mover2d) AU.mover2d(id, ev, self._ptSvg(id, ev));
 if (!arr && global.BimAnot2DUI && global.BimAnot2DUI._f) global.BimAnot2DUI.mover2d(id, ev, self._ptSvg(id, ev));
@@ -150949,6 +151538,7 @@ var dx = (ev.clientX - arr.x) * arr.s, dy = (ev.clientY - arr.y) * arr.s;
 self._aplicarVb(id, { x: arr.vb.x - dx, y: arr.vb.y - dy, w: arr.vb.w, h: arr.vb.h });
 });
 function solta(ev) {
+var M6s = self._p6(); if (M6s && M6s.solta2d && ev && ev.type === "pointerup" && M6s.solta2d(id, ev, self._ptSvg(id, ev))) return;
 if (rot) {
 var r0 = rot; rot = null;
 if (r0.moveu && ev && ev.type === "pointerup") { self.rotuloMover(id, r0.chave, r0.o0.dx + r0.dx, r0.o0.dz + r0.dz); self.redesenhar(id, false); }
@@ -151540,6 +152130,8 @@ def = { tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, pro
 }
 Object.keys(ext).forEach(function (k) { def[k] = ext[k]; });
 try { var vD = M.estado().vistas[d.id], eD = vD ? M.efetivo(vD, M.estado()) : null; if (eD && eD.disciplina) def.disciplina = eD.disciplina; } catch (eDi) {}
+var vDt = M.estado().vistas[d.id]; if (vDt && vDt.detalhe) { def.instDetalhe = true; def.instFrente = vDt.detFrente || 0; }
+if (vDt && vDt.iso) return M.posExtracao(d.id, this._fotoDetalheIso(vDt), null);
 if (this._assinc) def.instAssinc = true;
 var bruto = b.vista2d(def), pos = M.posExtracao(d.id, bruto, d.p6 === "chamada" ? d.ret : null);
 if (pos && pos !== bruto && this._desenhandoDe(bruto)) pos._bruto = bruto;
@@ -151549,11 +152141,24 @@ _p6Anotar: function (d, dados, out) {
 var M = this._p6(); if (!M) return out;
 out.linhasK = dados.linhasK;
 var mk = this._p6Marcas(d), v = M.estado().vistas[d.id];
+if (v && v.iso) out.detalhe = {};
 if (v && dados.p6Recorte && M.efetivo(v, M.estado()).recorte.visivel) { var r = dados.p6Recorte; mk.push({ tipo: "recorte", x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }); }
 if (d.p6 === "chamada") {
 out.marcas = []; out.eixos = [];
 var R = d.ret;
 if (out.ambientes && out.ambientes.itens) out.ambientes.itens = out.ambientes.itens.filter(function (it) { return it.x >= R.x0 && it.x <= R.x1 && it.y >= R.y0 && it.y <= R.y1; });
+}
+var DC = global.DetalheCorte;
+if (DC && v && v.detalhe && !v.iso && v.linha && dados.p6Recorte) {
+try {
+var stD = B() && B().editarEstado ? B().editarEstado().estado : null;
+out.detalhe = DC.elementos({ cortes: dados.cortes, recorte: dados.p6Recorte, escala: M.efetivo(v, M.estado()).escala, estado: stD, linha: v.linha, piso: v.detPiso || 0, acabado: !!v.detAcabado, estilos: dados.p6Estilos,
+corDe: (function () {
+var cor = {}, I = global.BimInst;
+try { var R = I.rede(stD, B().familiaAvaliar); (R.trechos || []).forEach(function (t) { var s = I.SISTEMAS[t.sistema]; if (s) cor["edit:" + t.id] = s.cor; }); } catch (eC) {}
+return function (u) { return cor[u] || null; };
+})() });
+} catch (eDt) { try { if (global.console) global.console.warn("[detalhe] " + (eDt && eDt.message)); } catch (eC) {} }
 }
 if (mk.length) out.marcasP6 = mk;
 return out;
@@ -151586,7 +152191,7 @@ if (v.tipo === "elevacao" && (!v.interior || String(v.nivelId) === String(d.nive
 var L = v.linha, cx = v.ponto ? v.ponto.x : (L.ax + L.bx) / 2, cy = v.ponto ? v.ponto.z : (L.az + L.bz) / 2;
 out.push({ tipo: "elevacao", id: k, x: cx, y: cy, dir: olhar(L), rotulo: v.numero || "" });
 }
-if (v.tipo === "corte") out.push({ tipo: "corte", id: k, letra: v.marca || "?", a: [v.linha.ax, v.linha.az], b: [v.linha.bx, v.linha.bz], olhar: olhar(v.linha) });
+if (v.tipo === "corte" && !v.iso && (!v.detalhe || String(v.nivelId) === String(d.nivel && d.nivel.id))) out.push({ tipo: "corte", id: k, letra: v.marca || "?", a: [v.linha.ax, v.linha.az], b: [v.linha.bx, v.linha.bz], olhar: olhar(v.linha) });
 }
 if (v.tipo === "chamada" && v.paiId === d.id && v.ret) {
 var fo = self._p6FolhaDe(k);
@@ -151656,9 +152261,91 @@ this._p6Depois(v, true, "“" + v.nome + "” criada. Em Propriedades: Desenhar 
 try { M.armarPick(v.id, "linha"); } catch (e) {}
 return v;
 },
+criarDetalheArea: function (idPlanta, ret, opc) {
+var M = this._p6(), d = this.def(idPlanta), DC = global.DetalheCorte, b = B();
+opc = opc || {};
+if (!M || !DC || !d || d.tipo !== "planta") { toast("O detalhe é marcado numa planta aberta.", "aviso"); return null; }
+var st = null; try { st = b.editarEstado().estado; } catch (e0) { st = null; }
+if (!st) { toast("Abra um modelo primeiro.", "aviso"); return null; }
+var I = global.BimInst, FP = global.HidFichaPeca, AC = global.BimAcabamento, R = null;
+try { R = I ? I.rede(st, b.familiaAvaliar) : null; } catch (e1) { R = null; }
+var piso = d.nivel.y, teto = null;
+this.niveis().forEach(function (n) { if (n.y > piso + 0.5 && (teto === null || n.y < teto)) teto = n.y; });
+var ehIso = opc.tipo === "iso";
+var p = DC[ehIso ? "planejarIso" : "planejar"]({ estado: st, R: R, ret: ret, piso: piso, teto: teto === null ? piso + 3 : teto, olhar: opc.olhar, escala: opc.escala,
+loucas: this._loucasDe(st),
+fichaDe: function (uid) { try { return FP ? FP.montar(st, b.familiaAvaliar, R, uid, null) : null; } catch (e2) { return null; } },
+acabamento: function (q) { try { return AC && AC.ambienteNoPonto ? AC.ambienteNoPonto(st, q) : null; } catch (e3) { return null; } } });
+if (!p.ok) { toast(p.motivo, "aviso"); return null; }
+var n = M.proximoDetalhe(), vs = M.estado().vistas, sufixo = ehIso ? " - Isométrico" : "", usados = {};
+Object.keys(vs).forEach(function (k) { usados[String(vs[k].nome || "").toLowerCase()] = 1; });
+Object.keys(vs).some(function (k) {
+var q = vs[k]; if (!q.detalhe || !!q.iso === ehIso || !DC.mesmoRet(q.detRet, ret) || usados[("Detalhe " + q.numero + sufixo).toLowerCase()]) return false;
+n = q.numero; return true;
+});
+var v = M.criarDetalhe({ nome: "Detalhe " + n + sufixo, numero: String(n), marca: "D" + n, detalhe: true, detFrente: p.frente, detPiso: p.piso,
+detRet: { x0: ret.x0, z0: ret.z0, x1: ret.x1, z1: ret.z1 }, iso: ehIso ? p.iso : null,
+detAcabado: p.chamadas.some(function (c) { return c.uid === "piso"; }),
+nivelId: d.nivel.id, disciplina: "hidraulica", discExp: true, nivelDetalhe: "alto", escala: p.escala, semModelo: true,
+linha: p.linha, recorte: { ativo: true, visivel: false, x0: p.recorte.x0, y0: p.recorte.y0, x1: p.recorte.x1, y1: p.recorte.y1 } },
+function (vista) { return Bim2D.opsDoDetalhe(vista.id, p); });
+return this._p6Depois(v, true, "“" + v.nome + "” criada (1:" + v.escala + "): está no Navegador › Vistas de detalhe; arraste para a folha.");
+},
+_fotoDetalheIso: function (v, emLinhas) {
+var b = B(), q = v.iso, rc = v.recorte, st = null;
+var vazio = { ok: true, tipo: "corte", cortes: [], linhas: [], linhasIfc: [], info: {} };
+try { st = b.editarEstado().estado; } catch (e0) { st = null; }
+if (!st || !b.fotoIso || !rc) return vazio;
+var I = global.BimInst, cores = {}, loucas = this._loucasDe(st).map(function (l) { return String(l.id); });
+Object.keys((I && I.SISTEMAS) || {}).forEach(function (k) { cores[k] = global.DetalheCorte.corCheia(I.SISTEMAS[k].cor); });
+var c = [(q.min[0] + q.max[0]) / 2, (q.min[1] + q.max[1]) / 2, (q.min[2] + q.max[2]) / 2];
+var dot = function (a) { return a[0] * c[0] + a[1] * c[1] + a[2] * c[2]; };
+var mm = (rc.x1 - rc.x0) / (v.escala || 10) * 1000;
+var r = b.fotoIso({ detalhe: { paredes: q.paredes, loucas: loucas, cores: cores }, R: q.R, U: q.U, V: q.V, T: c, uT: dot(q.R), vT: -dot(q.U),
+u0: rc.x0, u1: rc.x1, v0: rc.y0, v1: rc.y1, min: q.min, max: q.max, largura: Math.round(mm * 14), vetor: !!emLinhas });
+vazio.area = { x0: rc.x0, y0: rc.y0, x1: rc.x1, y1: rc.y1 };
+if (r && r.ok && r.url) vazio.instImagens = [{ x: rc.x0, y: rc.y0, w: rc.x1 - rc.x0, h: rc.y1 - rc.y0, ang: 0, href: r.url }];
+else vazio.info.erroFoto = (r && r.erro) || "sem foto";
+if (emLinhas && r && r.vetor) { vazio.linhas = r.vetor.map(function (q) { return q.seg; }); vazio.linhasIfc = r.vetor.map(function (q) { return q.ifc; }); vazio.linhasCor = r.vetor.map(function (q) { return q.cor; }); }
+return vazio;
+},
+detalheEmLinhas: function (idVista) {
+var M = this._p6(), v = M ? M.estado().vistas[idVista] : null; if (!v || !v.iso) return null;
+var r = this._fotoDetalheIso(v, true); return r.linhas.length ? r : null;
+},
+_loucasDe: function (st) {
+var out = [], b = B(), NV = global.BimInstNivel, F = global.FamiliaUI;
+if (!b || !b.familiaAvaliar || !NV || !F || !F.biblioteca) return out;
+var cat = {}; try { F.biblioteca().forEach(function (f) { cat[f.id] = f.categoria; }); } catch (e0) { return out; }
+(st.familias || []).forEach(function (fi) {
+if (NV.classeDaCategoria(cat[fi.famId]) !== "aparelho") return;
+var av = null; try { av = b.familiaAvaliar(fi.famId, fi.tipoId, fi.inst); } catch (e1) { av = null; }
+var c = av && av.caixa; if (!c || !isFinite(c.x0)) return;
+var co = Math.cos(fi.rotY || 0), si = Math.sin(fi.rotY || 0), xs = [], zs = [];
+[[c.x0, c.z0], [c.x0, c.z1], [c.x1, c.z0], [c.x1, c.z1]].forEach(function (q) { xs.push(fi.x + q[0] * co + q[1] * si); zs.push(fi.z - q[0] * si + q[1] * co); });
+out.push({ id: fi.id, x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: fi.y + c.y0, y1: fi.y + c.y1, z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs) });
+});
+return out;
+},
+opsDoDetalhe: function (idVista, p) {
+var A = global.BimAnotP7, ops = []; if (!A) return ops;
+var base = "an-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e5).toString(36), mm = p.escala / 1000, i = 0;
+(p.chamadas || []).forEach(function (c) {
+var r = A.opTexto({ id: base + "-" + (++i), vista: idVista, x: c.x, y: c.y, texto: c.texto, tipoTexto: "tdet", comLider: true, lx: c.ponto[0], ly: c.ponto[1], alinhH: c.lado === "esq" ? "Direita" : "Esquerda", cot: c.cot });
+if (r.ok) ops.push(r.op);
+});
+if (p.cotaH) {
+var xc = p.cotaH.x, xr = xc - 4 * mm;
+var rc = A.opCota({ id: base + "-" + (++i), vista: idVista, cota: "linear", orient: "v", refs: [{ x: xr, y: p.cotaH.yTopo }, { x: xr, y: p.cotaH.yBase }], off: xr - xc, prefixo: "H = " });
+if (rc.ok) ops.push(rc.op);
+}
+return ops;
+},
 criarChamada: function (idPai, ret, extra) {
 var M = this._p6(), pai = this.def(idPai); if (!M || !pai || pai.tipo === "desenho") return null;
 var n = Object.keys(M.estado().vistas).filter(function (k) { return M.estado().vistas[k].tipo === "chamada"; }).length + 1;
+var deDet = {}; Object.keys(M.estado().vistas).forEach(function (k) { var q = M.estado().vistas[k]; if (q.detalhe) deDet[q.numero] = 1; });
+while (deDet[String(n)]) n++;
 var campos = { nome: "Detalhe " + n, paiId: idPai, ret: ret, numero: String(n) };
 if (extra && extra.forma === "circulo") { campos.forma = "circulo"; campos.circ = extra.circ; }
 var v = M.criar("chamada", campos);
@@ -152301,6 +152988,773 @@ global.BimEstiloVista = BimEstiloVista;
 if (typeof module !== "undefined" && module.exports) module.exports = BimEstiloVista;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/detalhecorte.js ==== */
+try {
+(function (global) {
+"use strict";
+var ESCALAS = [5, 10, 20, 25];
+var CAIXA_PAPEL = { w: 0.180, h: 0.150 };
+var H_TEXTO = 2.5;
+var E = 1e-6;
+function arr(a) { return Array.isArray(a) ? a : []; }
+function num(v, d) { v = Number(v); return isFinite(v) ? v : d; }
+function r4(v) { return Math.round(v * 1e4) / 1e4; }
+function txt(v) { return v == null ? "" : String(v); }
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+function dep(g, mod) {
+if (global[g]) return global[g];
+if (typeof require === "function") { try { return require(mod); } catch (e) { return null; } }
+return null;
+}
+function larguraLinha(l, h) { var P = dep("SvgPdf", "./svgpdf.js"); return P && P.largura ? P.largura(l, h) : txt(l).length * h * 0.66; }
+function raioDe(dn) { var d = parseFloat(txt(dn).split(/[x×]/)[0]); return (d > 0 ? d : 50) / 2000; }
+function dentroRet(p1, p2, ret) {
+var t0 = 0, t1 = 1, dx = p2.x - p1.x, dz = p2.z - p1.z;
+var P = [-dx, dx, -dz, dz], Q = [p1.x - ret.x0, ret.x1 - p1.x, p1.z - ret.z0, ret.z1 - p1.z];
+for (var i = 0; i < 4; i++) {
+if (Math.abs(P[i]) < 1e-12) { if (Q[i] < 0) return null; continue; }
+var t = Q[i] / P[i];
+if (P[i] < 0) { if (t > t1) return null; if (t > t0) t0 = t; }
+else { if (t < t0) return null; if (t < t1) t1 = t; }
+}
+function em(t) { return { x: p1.x + dx * t, y: p1.y + (p2.y - p1.y) * t, z: p1.z + dz * t }; }
+return { a: em(t0), b: em(t1), t0: t0, t1: t1 };
+}
+function pontoNoRet(p, r) { return p.x >= r.x0 - E && p.x <= r.x1 + E && p.z >= r.z0 - E && p.z <= r.z1 + E; }
+function normRet(r) { return { x0: Math.min(r.x0, r.x1), x1: Math.max(r.x0, r.x1), z0: Math.min(r.z0, r.z1), z1: Math.max(r.z0, r.z1) }; }
+function posPeca(p) { var c = p.centro || p; return { x: num(c.x, 0), y: num(c.y, 0), z: num(c.z, 0) }; }
+var DetalheCorte = {
+ESCALAS: ESCALAS,
+pecasNoRet: function (R, ret) {
+ret = normRet(ret);
+var out = { trechos: [], pecas: [] };
+arr(R && R.trechos).forEach(function (t) {
+if (!t || !t.p1 || !t.p2) return;
+var c = dentroRet(t.p1, t.p2, ret); if (!c) return;
+var lx = Math.abs(c.b.x - c.a.x), lz = Math.abs(c.b.z - c.a.z), ly = Math.abs(c.b.y - c.a.y);
+if (lx + lz + ly < 0.005) return;
+out.trechos.push({ t: t, a: c.a, b: c.b, lx: lx, lz: lz, ly: ly, vertical: !!t.vertical || (ly > 3 * (lx + lz)) });
+});
+["conexoes", "pecas", "acessorios"].forEach(function (g) {
+arr(R && R[g]).forEach(function (p) {
+if (!p || p.id == null) return;
+if (p.peca === "terminal_ventilacao") return;
+var q = posPeca(p); if (!pontoNoRet(q, ret)) return;
+out.pecas.push({ o: p, grupo: g, p: q });
+});
+});
+return out;
+},
+eixoDe: function (dentro, ret) {
+var x = 0, z = 0;
+dentro.trechos.forEach(function (s) { x += s.lx; z += s.lz; });
+var lado = (ret.x1 - ret.x0) >= (ret.z1 - ret.z0) ? "x" : "z", outro = lado === "x" ? "z" : "x", tem = { x: x > 0.05, z: z > 0.05 };
+return !tem[lado] && tem[outro] ? outro : lado;
+},
+planoDe: function (dentro, ret, eixo) {
+var k = eixo === "x" ? "z" : "x";
+var ralo = dentro.pecas.filter(function (q) { return /^(ralo|caixa_sifonada|caixa_seca)/.test(txt(q.o.peca)); });
+if (ralo.length) {
+ralo.sort(function (a, b) { return (/sifonada/.test(b.o.peca) ? 1 : 0) - (/sifonada/.test(a.o.peca) ? 1 : 0) || raioDe(b.o.dn) - raioDe(a.o.dn); });
+return ralo[0].p[k];
+}
+var vert = dentro.trechos.filter(function (s) { return s.vertical; });
+if (vert.length) {
+vert.sort(function (a, b) { return num(b.t.dn, 0) - num(a.t.dn, 0) || b.ly - a.ly; });
+return vert[0].a[k];
+}
+var s = 0, w = 0;
+dentro.trechos.forEach(function (q) { var L = q.lx + q.lz + q.ly; s += (q.a[k] + q.b[k]) / 2 * L; w += L; });
+if (w > 0) return s / w;
+return (ret[k + "0"] + ret[k + "1"]) / 2;
+},
+olharDe: function (pedido, dentro, eixo, plano) {
+var k = eixo === "x" ? "z" : "x", neg = eixo === "x" ? "cima" : "esq", pos = eixo === "x" ? "baixo" : "dir";
+if (pedido === neg || pedido === pos) return pedido;
+var n = 0, p = 0;
+dentro.trechos.forEach(function (s) { var m = (s.a[k] + s.b[k]) / 2, L = s.lx + s.lz + s.ly; if (m < plano - 0.02) n += L; else if (m > plano + 0.02) p += L; });
+dentro.pecas.forEach(function (q) { if (q.p[k] < plano - 0.02) n += 0.1; else if (q.p[k] > plano + 0.02) p += 0.1; });
+return p > n + 1e-9 ? pos : neg;
+},
+linhaDe: function (olhar, ret, plano) {
+var eixo = (olhar === "cima" || olhar === "baixo") ? "x" : "z";
+if (eixo === "x") return olhar === "cima" ? { ax: ret.x0, az: plano, bx: ret.x1, bz: plano } : { ax: ret.x1, az: plano, bx: ret.x0, bz: plano };
+return olhar === "dir" ? { ax: plano, az: ret.z0, bx: plano, bz: ret.z1 } : { ax: plano, az: ret.z1, bx: plano, bz: ret.z0 };
+},
+escalaDe: function (pedida, w, h) {
+var p = parseInt(txt(pedida).replace(/^1:/, ""), 10);
+if (p > 0) return p;
+for (var i = 0; i < ESCALAS.length; i++) if (w / ESCALAS[i] <= CAIXA_PAPEL.w + 1e-9 && h / ESCALAS[i] <= CAIXA_PAPEL.h + 1e-9) return ESCALAS[i];
+return ESCALAS[ESCALAS.length - 1];
+},
+vistaDe: function (linha) {
+var dx = linha.bx - linha.ax, dz = linha.bz - linha.az, L = Math.sqrt(dx * dx + dz * dz) || 1, ux = dx / L, uz = dz / L;
+var nx = uz, nz = -ux;
+return {
+L: L, ux: ux, uz: uz, nx: nx, nz: nz,
+x: function (p) { return (p.x - linha.ax) * ux + (p.z - linha.az) * uz; },
+y: function (p) { return -p.y; },
+prof: function (p) { return (p.x - linha.ax) * nx + (p.z - linha.az) * nz; }
+};
+},
+lajeSob: function (estado, ret, nivel) {
+var cx = (ret.x0 + ret.x1) / 2, cz = (ret.z0 + ret.z1) / 2, achou = null;
+arr(estado && estado.caixas).forEach(function (c) {
+if (!c || c.tipo !== "laje" || (c.ifc && c.ifc !== "IFCSLAB")) return;
+var hx = num(c.comprimento, 0) / 2, hz = num(c.espessura, 0) / 2, topo = num(c.cy, 0) + num(c.altura, 0) / 2;
+if (cx < c.cx - hx - E || cx > c.cx + hx + E || cz < c.cz - hz - E || cz > c.cz + hz + E) return;
+if (isFinite(nivel) && (topo > nivel + 0.35 || topo < nivel - 0.8)) return;
+if (!achou || topo > achou.topo) {
+var nome = txt((c.tipoPiso && c.tipoPiso.nome) || (c.tipoLaje && c.tipoLaje.nome) || c.nome);
+achou = { topo: topo, id: c.id, contrapiso: /contrapiso/i.test(nome) || c.papel === "contrapiso" };
+}
+});
+return achou;
+},
+paredesCortadas: function (estado, linha) {
+var V = this.vistaDe(linha), PC = dep("ParedeCamadas", "./paredecamadas.js"), out = [];
+arr(estado && estado.caixas).forEach(function (c) {
+if (!c || c.tipo !== "parede" || c.arco) return;
+var co = Math.cos(num(c.rotY, 0)), si = Math.sin(num(c.rotY, 0)), Nx = si, Nz = co, dn = V.ux * Nx + V.uz * Nz;
+if (Math.abs(dn) < 0.7) return;
+var L = PC ? PC.layout(c) : null, T = L && L.T > 0 ? L.T : num(c.espessura, 0); if (!(T > 0)) return;
+var sgn = L ? L.sgn : 1;
+function xDe(w) { return (w - ((linha.ax - c.cx) * Nx + (linha.az - c.cz) * Nz)) / dn; }
+var xa = xDe(-T / 2), xb = xDe(T / 2), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
+if (x1 < -0.001 || x0 > V.L + 0.001) return;
+var m = (x0 + x1) / 2, px = linha.ax + V.ux * m - c.cx, pz = linha.az + V.uz * m - c.cz, u = px * co - pz * si;
+if (Math.abs(u) > num(c.comprimento, 0) / 2 + T) return;
+var cam = [];
+arr(L && L.camadas).forEach(function (k) {
+var a = xDe(k.w0 * sgn), b = xDe(k.w1 * sgn);
+cam.push({ x0: Math.min(a, b), x1: Math.max(a, b), face: k.face, rotulo: k.rotulo });
+});
+out.push({ id: c.id, x0: x0, x1: x1, y0: num(c.cy, 0) - num(c.altura, 0) / 2, y1: num(c.cy, 0) + num(c.altura, 0) / 2, camadas: cam });
+});
+return out;
+},
+linhaDoRet: function (R, ret, pedidoOlhar) {
+ret = normRet(ret);
+var dentro = this.pecasNoRet(R, ret);
+var pedido = { "cima": "cima", "baixo": "baixo", "esq": "esq", "dir": "dir" }[pedidoOlhar] || "auto";
+var eixo = pedido === "cima" || pedido === "baixo" ? "x" : (pedido === "esq" || pedido === "dir" ? "z" : this.eixoDe(dentro, ret));
+var plano = this.planoDe(dentro, ret, eixo), k = eixo === "x" ? "z" : "x";
+plano = clamp(plano, ret[k + "0"] + 0.01, ret[k + "1"] - 0.01);
+var olhar = this.olharDe(pedido, dentro, eixo, plano), praNeg = olhar === "cima" || olhar === "esq";
+return { dentro: dentro, eixo: eixo, plano: plano, olhar: olhar, linha: this.linhaDe(olhar, ret, plano),
+prof: praNeg ? plano - ret[k + "0"] : ret[k + "1"] - plano, frente: praNeg ? ret[k + "1"] - plano : plano - ret[k + "0"] };
+},
+planejar: function (o) {
+o = o || {};
+if (!o.ret) return { ok: false, motivo: "Desenhe o retângulo na planta." };
+var ret = normRet(o.ret);
+if (ret.x1 - ret.x0 < 0.1 || ret.z1 - ret.z0 < 0.1) return { ok: false, motivo: "Região pequena demais: marque dois cantos mais afastados." };
+var L0 = this.linhaDoRet(o.R, ret, o.olhar), dentro = L0.dentro, eixo = L0.eixo, olhar = L0.olhar, linha = L0.linha, prof = L0.prof, frente = L0.frente;
+linha.inv = false; linha.prof = r4(Math.max(0.05, prof));
+var laje = this.lajeSob(o.estado, ret, Number(o.piso));
+var piso = laje ? laje.topo : num(o.piso, 0), teto = num(o.teto, piso + 3);
+var V = this.vistaDe(linha);
+var fundo = null;
+dentro.trechos.forEach(function (s) { var y = Math.min(s.a.y, s.b.y) - raioDe(s.t.dn); if (fundo === null || y < fundo) fundo = y; });
+dentro.pecas.forEach(function (q) {
+var y = q.p.y - raioDe(q.o.dn);
+if (q.o.corpo && isFinite(+q.o.corpo.base)) y = Math.min(y, +q.o.corpo.base);
+if (fundo === null || y < fundo) fundo = y;
+});
+var base = (dentro.trechos.length || dentro.pecas.length) ? fundo - 0.10 : piso - 0.30;
+var topo = piso + 0.45, alta = null;
+dentro.pecas.forEach(function (q) { if (q.grupo === "conexoes") return; var y = q.p.y + raioDe(q.o.dn); if (y <= teto && (alta === null || y > alta)) alta = y; });
+if (alta !== null && alta + 0.15 > topo) topo = alta + 0.15;
+this.loucasNoRet(o.loucas, ret).forEach(function (l) {
+if (l.y0 < piso + 1.10 && l.y1 > piso) topo = Math.max(topo, Math.min(l.y1 + 0.05, piso + 1.10));
+});
+topo = Math.min(topo, teto);
+if (base > piso - 0.15) base = piso - 0.15;
+var recorte = { x0: 0, y0: r4(-topo), x1: r4(V.L), y1: r4(-base) };
+var escala = this.escalaDe(o.escala, recorte.x1 - recorte.x0, recorte.y1 - recorte.y0);
+var alvos = this.alvos({ estado: o.estado, linha: linha, recorte: recorte, escala: escala, dentro: dentro, piso: piso, laje: laje, fichaDe: o.fichaDe, acabamento: o.acabamento, ret: ret, frente: frente, prof: prof, loucas: o.loucas });
+var col = this.colunas(alvos.chamadas, recorte, escala);
+var cotaH = null;
+if (fundo !== null && dentro.trechos.length + dentro.pecas.length) {
+var yb = null;
+dentro.trechos.forEach(function (s) { var y = Math.min(s.a.y, s.b.y) - raioDe(s.t.dn); if (yb === null || y < yb) yb = y; });
+if (yb === null) yb = fundo;
+if (piso - yb > 0.02) {
+var mm = escala / 1000, xc = recorte.x1 + col.larguraDir + 8 * mm;
+cotaH = { x: r4(xc), yTopo: r4(-piso), yBase: r4(-yb), valor: r4(piso - yb) };
+}
+}
+return { ok: true, motivo: "", linha: linha, frente: r4(Math.max(0, frente)), eixo: eixo, olhar: olhar, recorte: recorte, escala: escala,
+piso: r4(piso), base: r4(base), topo: r4(topo), cotaH: cotaH, chamadas: col.chamadas, pecas: alvos.pecas };
+},
+camaraIso: function (estado, ret, olhar) {
+var cx = (ret.x0 + ret.x1) / 2, cz = (ret.z0 + ret.z1) / 2, peso = { xn: 0, xp: 0, zn: 0, zp: 0 };
+arr(estado && estado.caixas).forEach(function (c) {
+if (!c || c.tipo !== "parede" || c.arco) return;
+var emX = Math.abs(Math.cos(num(c.rotY, 0))) > 0.7, L = num(c.comprimento, 0) / 2, T = num(c.espessura, 0) / 2;
+var ox = Math.min(c.cx + (emX ? L : T), ret.x1) - Math.max(c.cx - (emX ? L : T), ret.x0);
+var oz = Math.min(c.cz + (emX ? T : L), ret.z1) - Math.max(c.cz - (emX ? T : L), ret.z0);
+if (emX && ox > 0.05 && c.cz > ret.z0 - 0.15 && c.cz < ret.z1 + 0.15) peso[c.cz < cz ? "zn" : "zp"] += ox;
+if (!emX && oz > 0.05 && c.cx > ret.x0 - 0.15 && c.cx < ret.x1 + 0.15) peso[c.cx < cx ? "xn" : "xp"] += oz;
+});
+var sx = peso.xp > peso.xn ? -1 : 1, sz = peso.zp > peso.zn ? -1 : 1;
+if (olhar === "cima") sz = 1; else if (olhar === "baixo") sz = -1;
+if (olhar === "esq") sx = 1; else if (olhar === "dir") sx = -1;
+var r3 = Math.sqrt(3), V = [sx / r3, 1 / r3, sz / r3], R = [V[2], 0, -V[0]], l = Math.sqrt(R[0] * R[0] + R[2] * R[2]);
+R = [R[0] / l, 0, R[2] / l];
+var U = [V[1] * R[2] - V[2] * R[1], V[2] * R[0] - V[0] * R[2], V[0] * R[1] - V[1] * R[0]];
+return { sx: sx, sz: sz, V: V, R: R, U: U,
+x: function (p) { return p.x * R[0] + p.y * R[1] + p.z * R[2]; },
+y: function (p) { return -(p.x * U[0] + p.y * U[1] + p.z * U[2]); },
+prof: function (p) { return -(p.x * V[0] + p.y * V[1] + p.z * V[2]); } };
+},
+paredesDoFundo: function (estado, ret, cam) {
+var cx = (ret.x0 + ret.x1) / 2, cz = (ret.z0 + ret.z1) / 2;
+return arr(estado && estado.caixas).filter(function (c) {
+if (!c || c.tipo !== "parede" || c.arco) return false;
+var emX = Math.abs(Math.cos(num(c.rotY, 0))) > 0.7, L = num(c.comprimento, 0) / 2, T = num(c.espessura, 0) / 2;
+var ox = Math.min(c.cx + (emX ? L : T), ret.x1) - Math.max(c.cx - (emX ? L : T), ret.x0);
+var oz = Math.min(c.cz + (emX ? T : L), ret.z1) - Math.max(c.cz - (emX ? T : L), ret.z0);
+if (emX) return ox > 0.05 && c.cz > ret.z0 - 0.15 && c.cz < ret.z1 + 0.15 && (c.cz - cz) * cam.sz < 0;
+return oz > 0.05 && c.cx > ret.x0 - 0.15 && c.cx < ret.x1 + 0.15 && (c.cx - cx) * cam.sx < 0;
+});
+},
+planejarIso: function (o) {
+var p = this.planejar(o); if (!p.ok) return p;
+var ret = normRet(o.ret), cam = this.camaraIso(o.estado, ret, o.olhar), paredes = this.paredesDoFundo(o.estado, ret, cam), piso = p.piso;
+var laje = this.lajeSob(o.estado, ret, Number(o.piso));
+var min = [ret.x0 - (cam.sx > 0 ? 0.12 : 0), p.base, ret.z0 - (cam.sz > 0 ? 0.12 : 0)], max = [ret.x1 + (cam.sx < 0 ? 0.12 : 0), p.topo, ret.z1 + (cam.sz < 0 ? 0.12 : 0)];
+var caixa = { x0: min[0], x1: max[0], z0: min[2], z1: max[2] }, dentro = this.naAltura(this.pecasNoRet(o.R, caixa), p.base, p.topo);
+var us = [], vs = [];
+function cabe(x, y, z, folga) { var q = { x: x, y: clamp(y, min[1], max[1]), z: z }, u = cam.x(q), v = cam.y(q); us.push(u - folga, u + folga); vs.push(v - folga, v + folga); }
+function caixaCabe(x0, x1, y0, y1, z0, z1) { [x0, x1].forEach(function (x) { [y0, y1].forEach(function (y) { [z0, z1].forEach(function (z) { cabe(clamp(x, min[0], max[0]), y, clamp(z, min[2], max[2]), 0); }); }); }); }
+caixaCabe(min[0], max[0], min[1], piso, min[2], max[2]);
+paredes.forEach(function (w) {
+var emX = Math.abs(Math.cos(num(w.rotY, 0))) > 0.7, T = num(w.espessura, 0) / 2, L = num(w.comprimento, 0) / 2;
+caixaCabe(w.cx - (emX ? L : T), w.cx + (emX ? L : T), piso, p.topo, w.cz - (emX ? T : L), w.cz + (emX ? T : L));
+});
+dentro.trechos.forEach(function (t) { cabe(t.a.x, t.a.y, t.a.z, 0.08); cabe(t.b.x, t.b.y, t.b.z, 0.08); });
+dentro.pecas.forEach(function (q) { cabe(q.p.x, q.p.y, q.p.z, 0.1); });
+this.loucasNoRet(o.loucas, caixa).forEach(function (l) { caixaCabe(l.x0, l.x1, l.y0, l.y1, l.z0, l.z1); });
+var rc = { x0: r4(Math.min.apply(null, us) - 0.02), y0: r4(Math.min.apply(null, vs) - 0.02), x1: r4(Math.max.apply(null, us) + 0.02), y1: r4(Math.max.apply(null, vs) + 0.02) };
+var escala = this.escalaDe(o.escala, rc.x1 - rc.x0, rc.y1 - rc.y0);
+var frenteX = cam.sx > 0 ? ret.x1 : ret.x0, frenteZ = cam.sz > 0 ? ret.z1 : ret.z0, meio = { x: (ret.x0 + ret.x1) / 2, z: (ret.z0 + ret.z1) / 2 };
+var amb = o.acabamento ? o.acabamento(meio) : null;
+function pt(x, y, z) { var q = { x: x, y: y, z: z }; return [cam.x(q), cam.y(q)]; }
+var iso = { arquitetura: function (por) {
+if (paredes.length) {
+var c = paredes[0], emX = Math.abs(Math.cos(num(c.rotY, 0))) > 0.7, T = num(c.espessura, 0) / 2, L = num(c.comprimento, 0) / 2;
+var a = emX ? Math.max(c.cx - L, ret.x0) : Math.max(c.cz - L, ret.z0), b = emX ? Math.min(c.cx + L, ret.x1) : Math.min(c.cz + L, ret.z1);
+var pts = [];
+[0.85, 0.65, 0.45].forEach(function (h) {
+[0.3, 0.6, 0.45, 0.15, 0.85, 0.06, 0.94].forEach(function (f) { var s = a + (b - a) * f, y = piso + (p.topo - piso) * h; pts.push(emX ? pt(s, y, c.cz + cam.sz * T) : pt(c.cx + cam.sx * T, y, s)); });
+});
+por("edit:" + c.id, "PAREDE", pts);
+}
+var fx = [0.25, 0.4, 0.6, 0.75, 0.12, 0.88];
+if (amb && txt(amb.acabPiso)) por("piso", "PISO ACABADO", fx.map(function (f) { return pt(ret.x0 + (ret.x1 - ret.x0) * f, piso, frenteZ - cam.sz * (ret.z1 - ret.z0) * 0.12); }));
+if (laje) por("edit:" + laje.id, laje.contrapiso ? "CONTRAPISO" : "LAJE", fx.map(function (f) { return pt(ret.x0 + (ret.x1 - ret.x0) * f, piso - 0.06, frenteZ); }));
+} };
+var alvos = this.alvos({ estado: o.estado, linha: p.linha, V: cam, iso: iso, recorte: rc, escala: escala, dentro: dentro, piso: piso, laje: laje, fichaDe: o.fichaDe, ret: caixa, topo: p.topo, base: p.base, loucas: o.loucas });
+var col = this.colunas(alvos.chamadas, rc, escala);
+p.recorte = rc; p.escala = escala; p.chamadas = col.chamadas; p.pecas = alvos.pecas; p.cotaH = null;
+p.iso = { sx: cam.sx, sz: cam.sz, V: cam.V, R: cam.R, U: cam.U, min: min.map(r4), max: max.map(r4), paredes: paredes.map(function (c) { return c.id; }) };
+return p;
+},
+naAltura: function (dentro, base, topo) {
+var out = { trechos: [], pecas: dentro.pecas.filter(function (q) { return q.p.y >= base - E && q.p.y <= topo + E; }) };
+dentro.trechos.forEach(function (s) {
+var ya = s.a.y, yb = s.b.y, lo = Math.min(ya, yb), hi = Math.max(ya, yb);
+if (hi < base || lo > topo) return;
+function corta(p, q) { var y = clamp(p.y, base, topo); if (y === p.y) return p; var f = (y - p.y) / (q.y - p.y); return { x: p.x + (q.x - p.x) * f, y: y, z: p.z + (q.z - p.z) * f }; }
+var a = corta(s.a, s.b), b = corta(s.b, s.a);
+out.trechos.push({ t: s.t, a: a, b: b, lx: Math.abs(b.x - a.x), lz: Math.abs(b.z - a.z), ly: Math.abs(b.y - a.y), vertical: s.vertical });
+});
+return out;
+},
+mesmoRet: function (a, b) {
+if (!a || !b) return false;
+var A = normRet(a), B = normRet(b), i = Math.max(0, Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0)) * Math.max(0, Math.min(A.z1, B.z1) - Math.max(A.z0, B.z0));
+var u = (A.x1 - A.x0) * (A.z1 - A.z0) + (B.x1 - B.x0) * (B.z1 - B.z0) - i;
+return u > 0 && i / u > 0.7;
+},
+loucasNoRet: function (loucas, ret) {
+return arr(loucas).filter(function (l) { return l && Math.min(l.x1, ret.x1) - Math.max(l.x0, ret.x0) > 0.05 && Math.min(l.z1, ret.z1) - Math.max(l.z0, ret.z0) > 0.05; });
+},
+materialDe: function (m) {
+if (!m) return "";
+var curto = { pvc_esgoto: "PVC N", pvc_serie_r: "PVC R", pvc_soldavel: "PVC SOLDÁVEL", pvc_descarga: "PVC DE DESCARGA", pvc_esgoto_enterrado: "PVC ENTERRADO", ppr: "PPR", cpvc: "CPVC", cobre: "COBRE" }[m];
+if (curto) return curto;
+var BI = dep("BimInst", "./biminst.js"), M = BI && BI.MATERIAIS ? BI.MATERIAIS[m] : null;
+return M ? txt(M.nome).replace(/\s*\(.*$/, "").toUpperCase() : "";
+},
+nomeChamada: function (o2, papel, titulo, nomeTubo) {
+var dn = txt(o2.dn).replace(/x/g, " × ") + (o2.dn2 ? " × " + o2.dn2 : ""), base = txt(titulo), tam = "";
+if (o2.dn && o2.dn !== "-" && base.slice(-dn.length) === dn) {
+base = base.slice(0, base.length - dn.length).replace(/\s*DN\s*$/, "").replace(/\s+$/, "");
+tam = (papel === "peca" && /×/.test(dn) ? "" : "Ø") + dn + "MM";
+}
+if (papel === "tubo") base = nomeTubo || "TUBO";
+var mat = papel === "tubo" || papel === "conexao" ? this.materialDe(o2.material) : "";
+return [base.toUpperCase(), mat, tam].filter(function (p) { return !!p; }).join(" ");
+},
+nomeDoTubo: function (s, o, V) {
+var t = s.t, a = t.p1, b = t.p2, alto = a.y >= b.y ? a : b, rc = o.recorte;
+if (s.vertical) {
+var sobe = o.dentro.pecas.some(function (q) {
+if (!/^(ralo|caixa_sifonada|caixa_seca)/.test(txt(q.o.peca))) return false;
+return Math.abs(q.p.x - alto.x) < 0.2 && Math.abs(q.p.z - alto.z) < 0.2 && q.p.y >= alto.y - 0.1 && q.p.y - alto.y < 0.45;
+}) || arr(o.loucas).some(function (l) {
+return alto.x > l.x0 - 0.1 && alto.x < l.x1 + 0.1 && alto.z > l.z0 - 0.1 && alto.z < l.z1 + 0.1 && alto.y > o.piso - 0.25 && alto.y < o.piso + 0.1 && l.y0 < o.piso + 0.3;
+});
+if (sobe) return "PROLONGAMENTO";
+}
+var fora = [a, b].some(function (p) {
+if (o.ret && o.iso) return p.y > o.topo + 0.01 || p.y < o.base - 0.01 || !pontoNoRet(p, { x0: o.ret.x0 - 0.01, x1: o.ret.x1 + 0.01, z0: o.ret.z0 - 0.01, z1: o.ret.z1 + 0.01 });
+var x = V.x(p), y = V.y(p); return x < rc.x0 - 0.01 || x > rc.x1 + 0.01 || y < rc.y0 - 0.01 || y > rc.y1 + 0.01;
+});
+return fora ? "SAÍDA" : "TUBO";
+},
+silhuetas: function (dentro, loucas, V) {
+var out = [];
+dentro.trechos.forEach(function (s) {
+var r = raioDe(s.t.dn);
+out.push({ id: s.t.id, tubo: true, r: r, ax: V.x(s.a), ay: V.y(s.a), ap: V.prof(s.a), bx: V.x(s.b), by: V.y(s.b), bp: V.prof(s.b) });
+});
+dentro.pecas.forEach(function (q) {
+var p = { x: q.p.x, y: q.p.y, z: q.p.z }; if (q.o.corpo && isFinite(+q.o.corpo.base)) p.y = (q.p.y + +q.o.corpo.base) / 2;
+var r = raioDe(q.o.dn) * 1.3;
+out.push({ id: q.o.id, r: r, x: V.x(p), y: V.y(p), prof: V.prof(p) });
+var c = q.o.corpo, rc = c && +c.diam > 0 ? +c.diam / 2000 : 0;
+if (rc && isFinite(+c.base) && q.p.y - +c.base > 0.02) {
+var a = { x: q.p.x, y: q.p.y, z: q.p.z }, b = { x: q.p.x, y: +c.base, z: q.p.z }, xm = V.x(a), y0 = Math.min(V.y(a), V.y(b)), y1 = Math.max(V.y(a), V.y(b));
+out.push({ id: q.o.id, corpo: true, x0: xm - rc, x1: xm + rc, y0: y0, y1: y1, frente: Math.min(V.prof(a), V.prof(b)) - rc });
+}
+});
+arr(loucas).forEach(function (l) {
+var xs = [], ys = [], ps = [];
+[l.y0, l.y1].forEach(function (y) {
+[[l.x0, l.z0], [l.x0, l.z1], [l.x1, l.z0], [l.x1, l.z1]].forEach(function (c) { var p = { x: c[0], y: y, z: c[1] }; xs.push(V.x(p)); ys.push(V.y(p)); ps.push(V.prof(p)); });
+});
+out.push({ id: l.id, louca: true, x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: Math.min.apply(null, ys), y1: Math.max.apply(null, ys), frente: Math.min.apply(null, ps) });
+});
+return out;
+},
+coberto: function (sils, x, y, frente, id, semLouca) {
+for (var i = 0; i < sils.length; i++) {
+var s = sils[i]; if (s.id === id) continue;
+if (s.corpo) { if (x > s.x0 && x < s.x1 && y > s.y0 && y < s.y1 && s.frente < frente - 0.004) return true; continue; }
+if (s.louca) { if (!semLouca && x > s.x0 && x < s.x1 && y > s.y0 && y < s.y1 && s.frente < frente - 0.004) return true; continue; }
+if (s.tubo) {
+var dx = s.bx - s.ax, dy = s.by - s.ay, L2 = dx * dx + dy * dy, t = L2 > 1e-8 ? clamp(((x - s.ax) * dx + (y - s.ay) * dy) / L2, 0, 1) : 0;
+var ex = s.ax + dx * t - x, ey = s.ay + dy * t - y;
+var pr = L2 > 1e-8 ? s.ap + (s.bp - s.ap) * t : Math.min(s.ap, s.bp);
+if (ex * ex + ey * ey < s.r * s.r && pr - s.r < frente - 0.004) return true;
+continue;
+}
+if ((x - s.x) * (x - s.x) + (y - s.y) * (y - s.y) < s.r * s.r && s.prof - s.r < frente - 0.004) return true;
+}
+return false;
+},
+escolherPonto: function (amostras, sils, id, ja, rc, k) {
+var melhor = null, md = -1, m = 0.001;
+for (var i = 0; i < amostras.length; i++) {
+var a = amostras[i];
+if (a.x < rc.x0 + m || a.x > rc.x1 - m || a.y < rc.y0 + m || a.y > rc.y1 - m) continue;
+if (this.coberto(sils, a.x, a.y, a.frente, id, a.baixo)) continue;
+var d = Infinity;
+for (var j = 0; j < ja.length; j++) d = Math.min(d, Math.sqrt((a.x - ja[j][0]) * (a.x - ja[j][0]) + (a.y - ja[j][1]) * (a.y - ja[j][1])));
+if (d >= 3 * k) return [r4(a.x), r4(a.y)];
+if (d > md) { md = d; melhor = [r4(a.x), r4(a.y)]; }
+}
+return melhor;
+},
+alvos: function (o) {
+var self = this, V = o.V || this.vistaDe(o.linha), rc = o.recorte, out = [], pecas = [], por = {}, ordem = [], ja = [], k = (o.escala || 10) / 1000;
+var sils = this.silhuetas(o.dentro, o.loucas, V), sistemas = {}, variosSis = false;
+function conta(sis, id, amostras) { if (self.escolherPonto(amostras, sils, id, [], rc, k)) sistemas[sis] = 1; }
+function naFaixa(p) { if (o.iso) return true; var d = V.prof(p); return d >= -o.frente - E && d <= o.linha.prof + E; }
+function visivel(p) { var x = V.x(p), y = V.y(p); return x >= rc.x0 + E && x <= rc.x1 - E && y >= rc.y0 - E && y <= rc.y1 + E && naFaixa(p); }
+function nomeDe(uid, o2, papel, nomeTubo) {
+var f = o.fichaDe ? o.fichaDe(uid) : null;
+if (!f || !f.titulo) return null;
+return { nome: self.nomeChamada(o2, papel, f.titulo, nomeTubo), sis: f.sistema && f.sistema.nome ? f.sistema.nome.toUpperCase() : "" };
+}
+var cands = [];
+function juntar(t, sis, uid, id, amostras, peso) {
+conta(sis, id, amostras);
+cands.push({ t: t, uid: uid, id: id, amostras: amostras, peso: peso });
+}
+o.dentro.pecas.forEach(function (q) {
+var p = q.p, pv = { x: p.x, y: p.y, z: p.z };
+if (q.o.corpo && isFinite(+q.o.corpo.base)) pv.y = (p.y + +q.o.corpo.base) / 2;
+if (!visivel(pv)) return;
+var papel = q.grupo === "conexoes" ? "conexao" : (q.grupo === "pecas" ? "peca" : "acessorio");
+var uid = "edit:" + q.o.id, t = nomeDe(uid, q.o, papel); if (!t) return;
+var cx = V.x(pv), cy = V.y(pv), r = raioDe(q.o.dn) * 1.3, frente = V.prof(pv) - r, am = [{ x: cx, y: cy, frente: frente }];
+[0.45, 0.8].forEach(function (f) { for (var a = 0; a < 8; a++) am.push({ x: cx + r * f * Math.cos(a * Math.PI / 4), y: cy + r * f * Math.sin(a * Math.PI / 4), frente: frente }); });
+if (pv.y < o.piso - 0.02) am.forEach(function (a) { a.baixo = true; });
+juntar(t, q.o.sistema, uid, q.o.id, am, -V.prof(pv));
+});
+o.dentro.trechos.forEach(function (s) {
+var m = { x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2, z: (s.a.z + s.b.z) / 2 };
+var lv = Math.abs(V.x(s.b) - V.x(s.a)) + s.ly;
+if (lv < 0.06 || !naFaixa(m)) return;
+var uid = "edit:" + s.t.id, t = nomeDe(uid, s.t, "tubo", self.nomeDoTubo(s, o, V)); if (!t) return;
+var r = raioDe(s.t.dn), ax = V.x(s.a), ay = V.y(s.a), bx = V.x(s.b), by = V.y(s.b), L = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)) || 1;
+var nx = -(by - ay) / L, ny = (bx - ax) / L, am = [];
+[0.5, 0.35, 0.65, 0.22, 0.78, 0.1, 0.9].forEach(function (f) {
+var prof = V.prof(s.a) + (V.prof(s.b) - V.prof(s.a)) * f;
+[0, 0.5, -0.5].forEach(function (d) { am.push({ x: ax + (bx - ax) * f + nx * r * d, y: ay + (by - ay) * f + ny * r * d, frente: prof - r }); });
+});
+if (m.y < o.piso - 0.02) am.forEach(function (a) { a.baixo = true; });
+juntar(t, s.t.sistema, uid, s.t.id, am, lv);
+});
+var paredes = o.iso ? [] : this.paredesCortadas(o.estado, o.linha).filter(function (w) { return w.x1 > rc.x0 + 0.01 && w.x0 < rc.x1 - 0.01; });
+function arqPts(uid, texto, pts) {
+var am = pts.map(function (q) { return { x: q[0], y: q[1], frente: 1e9 }; }), p = self.escolherPonto(am, sils, null, ja, rc, k) || [r4(pts[0][0]), r4(pts[0][1])];
+ja.push(p); out.push({ uid: uid, texto: texto, ponto: p });
+}
+function arq(uid, texto, xs, y) { arqPts(uid, texto, xs.map(function (x) { return [x, y]; })); }
+if (o.iso) o.iso.arquitetura(arqPts);
+if (paredes.length) {
+var w = paredes[0], x0 = Math.max(w.x0, rc.x0), x1 = Math.min(w.x1, rc.x1);
+var yTopoW = Math.max(rc.y0, -w.y1), yBaseW = Math.min(rc.y1, -o.piso);
+if (yBaseW > yTopoW) arq("edit:" + w.id, "PAREDE", [(x0 + x1) / 2, x0 + (x1 - x0) * 0.3, x0 + (x1 - x0) * 0.7], yTopoW + (yBaseW - yTopoW) * 0.45);
+}
+var amb = null;
+if (o.acabamento && !o.iso) amb = o.acabamento({ x: (o.ret.x0 + o.ret.x1) / 2, z: (o.ret.z0 + o.ret.z1) / 2 });
+function xsLivres(frac) {
+var xs = [];
+[0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24, 0.32].forEach(function (d) {
+var x = clamp(rc.x0 + (rc.x1 - rc.x0) * (frac + d), rc.x0 + 0.02, rc.x1 - 0.03);
+if (!paredes.some(function (w) { return x > w.x0 - 0.02 && x < w.x1 + 0.02; })) xs.push(x);
+});
+return xs.length ? xs : [rc.x1 - 0.03];
+}
+if (amb && txt(amb.acabPiso)) arq("piso", "PISO ACABADO", xsLivres(0.22), -o.piso + 0.0015);
+if (o.laje && !o.iso) arq("edit:" + o.laje.id, o.laje.contrapiso ? "CONTRAPISO" : "LAJE", xsLivres(0.72), -o.piso + 0.07);
+variosSis = Object.keys(sistemas).length > 1;
+cands.forEach(function (c) {
+var texto = c.t.nome + (variosSis && c.t.sis ? " - " + c.t.sis : "");
+if (!por[texto]) { por[texto] = []; ordem.push(texto); }
+por[texto].push(c);
+});
+ordem.forEach(function (texto) {
+var l = por[texto].sort(function (a, b) { return b.peso - a.peso; });
+for (var i = 0; i < l.length; i++) {
+var p = self.escolherPonto(l[i].amostras, sils, l[i].id, ja, rc, k);
+if (!p) continue;
+ja.push(p); out.push({ uid: l[i].uid, texto: texto, ponto: p }); pecas.push(l[i].uid);
+break;
+}
+});
+return { chamadas: out, pecas: pecas };
+},
+quebrarTexto: function (t, max) {
+var s = txt(t), i = s.indexOf(" - "), sis = i > 0 ? s.slice(i + 3) : "";
+function cola(p) { return p.replace(/ /g, "\u0001"); }
+s = (i > 0 ? s.slice(0, i) : s).replace(/ × /g, cola).replace(/PVC (N|R|SOLDÁVEL|DE DESCARGA|ENTERRADO)(?= |$)/, cola);
+var pal = s.split(" ").concat(sis ? [cola("- " + sis)] : []);
+function dividir(m) {
+var linhas = [], cur = "";
+pal.forEach(function (p) {
+if (cur && (cur + " " + p).length > m) { linhas.push(cur); cur = p.replace(/^-\u0001/, ""); }
+else cur = cur ? cur + " " + p : p;
+});
+return cur ? linhas.concat([cur]) : linhas;
+}
+function maior(l) { return l.reduce(function (v, x) { return Math.max(v, x.length); }, 0); }
+max = max || 22;
+if (sis && txt(t).length > max && i <= max + 4) return [txt(t).slice(0, i), sis];
+var best = dividir(max), g;
+for (var m = max - 1; m > 3 && (g = dividir(m)).length === best.length; m--) if (maior(g) < maior(best)) best = g;
+return best.map(function (l) { return l.replace(/\u0001/g, " "); });
+},
+caixaTexto: function (c, escala) {
+var k = escala / 1000, h = H_TEXTO * k, ls = txt(c.texto).split("\n"), w = 0;
+ls.forEach(function (l) { w = Math.max(w, larguraLinha(l, h)); });
+var x0 = c.lado === "esq" ? c.x - w : c.x;
+return { x0: x0, x1: x0 + w, y0: c.y - h, y1: c.y + (ls.length - 1) * h * 1.45 + h * 0.2 };
+},
+caminho: function (c, escala) {
+var k = escala / 1000, h = H_TEXTO * k, cx = this.caixaTexto(c, escala), des = 2 * k;
+var a = [c.lado === "esq" ? cx.x1 + des : cx.x0 - des, c.y - h * 0.35], p = c.ponto;
+var cot = c.cot === "d" ? [a[0] + (c.lado === "esq" ? 1 : -1) * 3 * k, a[1]] : [p[0], a[1]];
+return [a, cot, [p[0], p[1]]];
+},
+cruzam: function (A, B) {
+function o(p, q, r) { var v = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return v > 1e-12 ? 1 : v < -1e-12 ? -1 : 0; }
+function seg(a, b, c, d) { return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; }
+for (var i = 0; i + 1 < A.length; i++) for (var j = 0; j + 1 < B.length; j++) if (seg(A[i], A[i + 1], B[j], B[j + 1])) return true;
+return false;
+},
+cortaCaixa: function (P, cx) {
+for (var i = 0; i + 1 < P.length; i++) {
+for (var s = 0; s <= 40; s++) {
+var x = P[i][0] + (P[i + 1][0] - P[i][0]) * s / 40, y = P[i][1] + (P[i + 1][1] - P[i][1]) * s / 40;
+if (x > cx.x0 + 1e-6 && x < cx.x1 - 1e-6 && y > cx.y0 + 1e-6 && y < cx.y1 - 1e-6) return true;
+}
+}
+return false;
+},
+sobrepoe: function (A, B, tol) {
+for (var i = 0; i + 1 < A.length; i++) for (var j = 0; j + 1 < B.length; j++) {
+var a = A[i], b = A[i + 1], c = B[j], d = B[j + 1], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx * dx + dy * dy);
+if (L < tol) continue;
+var ux = dx / L, uy = dy / L;
+if (Math.abs((c[0] - a[0]) * uy - (c[1] - a[1]) * ux) > tol || Math.abs((d[0] - a[0]) * uy - (d[1] - a[1]) * ux) > tol) continue;
+var t0 = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy, t1 = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy;
+if (Math.min(L, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) > 2 * tol) return true;
+}
+return false;
+},
+pertoDe: function (P, q, dist) {
+for (var i = 0; i + 1 < P.length; i++) {
+var a = P[i], dx = P[i + 1][0] - a[0], dy = P[i + 1][1] - a[1], L2 = dx * dx + dy * dy;
+var t = L2 > 0 ? clamp(((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2, 0, 1) : 0;
+var ex = a[0] + dx * t - q[0], ey = a[1] + dy * t - q[1];
+if (Math.sqrt(ex * ex + ey * ey) < dist) return true;
+}
+return false;
+},
+colunas: function (alvos, rc, escala) {
+var self = this, k = escala / 1000, h = H_TEXTO * k, gap = 1.6 * k, meio = (rc.x0 + rc.x1) / 2, meiaLarg = Math.max(1e-6, (rc.x1 - rc.x0) / 2), lim = rc.y1 + 8 * k;
+function empilhado(letras) { var v = 0; alvos.forEach(function (a) { v += h * 1.45 * self.quebrarTexto(a.texto, letras).length + gap; }); return v / 2; }
+var letras = 22; [28, 34].forEach(function (q) { if (empilhado(letras) > 0.9 * (rc.y1 - rc.y0)) letras = q; });
+var todos = alvos.map(function (a) {
+var linhas = self.quebrarTexto(a.texto, letras), w = 0;
+linhas.forEach(function (l) { w = Math.max(w, larguraLinha(l, h)); });
+return { c: { uid: a.uid, texto: linhas.join("\n"), ponto: [a.ponto[0], a.ponto[1]], lado: a.ponto[0] < meio ? "esq" : "dir", x: 0, y: 0, cot: "o" },
+w: w, n: linhas.length, alt: h * 1.45 * linhas.length };
+});
+function lugar(t) {
+var c = t.c, s = c.lado === "esq" ? 1 : -1;
+c.x = s > 0 ? rc.x0 - 8 * k : rc.x1 + 8 * k;
+t.ax = c.x + s * 2 * k; t.ay = c.y - h * 0.35; t.px = c.ponto[0]; t.py = c.ponto[1]; t.bx = c.cot === "d" ? t.ax + s * 3 * k : t.px;
+t.x0 = s > 0 ? c.x - t.w : c.x; t.x1 = t.x0 + t.w; t.y0 = c.y - h; t.y1 = c.y + (t.n - 1) * h * 1.45 + h * 0.2;
+t.cy0 = Math.min(t.y0, t.py); t.cy1 = Math.max(t.y1, t.py); t.cx0 = Math.min(t.x0, t.px); t.cx1 = Math.max(t.x1, t.px);
+}
+function lado(ax, ay, bx, by, cx, cy) { var v = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); return v > 1e-12 ? 1 : v < -1e-12 ? -1 : 0; }
+function trechos(ax, ay, bx, by, cx, cy, dx, dy) {
+if (Math.max(ax, bx) < Math.min(cx, dx) - k || Math.max(cx, dx) < Math.min(ax, bx) - k || Math.max(ay, by) < Math.min(cy, dy) - k || Math.max(cy, dy) < Math.min(ay, by) - k) return false;
+if (lado(ax, ay, bx, by, cx, cy) * lado(ax, ay, bx, by, dx, dy) < 0 && lado(cx, cy, dx, dy, ax, ay) * lado(cx, cy, dx, dy, bx, by) < 0) return true;
+var ex = bx - ax, ey = by - ay, L = Math.sqrt(ex * ex + ey * ey), tol = 0.5 * k; if (L < tol) return false;
+ex /= L; ey /= L;
+if (Math.abs((cx - ax) * ey - (cy - ay) * ex) > tol || Math.abs((dx - ax) * ey - (dy - ay) * ex) > tol) return false;
+var t0 = (cx - ax) * ex + (cy - ay) * ey, t1 = (dx - ax) * ex + (dy - ay) * ey;
+return Math.min(L, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) > 2 * tol;
+}
+function naCaixa(ax, ay, bx, by, t) {
+var u0 = 0, u1 = 1, dx = bx - ax, dy = by - ay, p = [-dx, dx, -dy, dy], q = [ax - t.x0, t.x1 - ax, ay - t.y0, t.y1 - ay];
+for (var i = 0; i < 4; i++) {
+if (Math.abs(p[i]) < 1e-12) { if (q[i] <= 0) return false; }
+else { var r = q[i] / p[i]; if (p[i] < 0) { if (r > u1) return false; if (r > u0) u0 = r; } else { if (r < u0) return false; if (r < u1) u1 = r; } }
+}
+return u1 - u0 > 1e-9;
+}
+function noPonto(ax, ay, bx, by, x, y) {
+var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, f = L2 > 0 ? clamp(((x - ax) * dx + (y - ay) * dy) / L2, 0, 1) : 0, ex = ax + dx * f - x, ey = ay + dy * f - y;
+return ex * ex + ey * ey < 1.96 * k * k;
+}
+function par(a, b) {
+if (a.cy1 < b.cy0 - 2 * k || b.cy1 < a.cy0 - 2 * k || a.cx1 < b.cx0 - 2 * k || b.cx1 < a.cx0 - 2 * k) return 0;
+var pen = 0;
+if (trechos(a.ax, a.ay, a.bx, a.ay, b.ax, b.ay, b.bx, b.ay) || trechos(a.ax, a.ay, a.bx, a.ay, b.bx, b.ay, b.px, b.py) ||
+trechos(a.bx, a.ay, a.px, a.py, b.ax, b.ay, b.bx, b.ay) || trechos(a.bx, a.ay, a.px, a.py, b.bx, b.ay, b.px, b.py)) pen += 200;
+if (naCaixa(a.ax, a.ay, a.bx, a.ay, b) || naCaixa(a.bx, a.ay, a.px, a.py, b) || naCaixa(b.ax, b.ay, b.bx, b.ay, a) || naCaixa(b.bx, b.ay, b.px, b.py, a)) pen += 200;
+if (a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) pen += 1000;
+if (noPonto(a.ax, a.ay, a.bx, a.ay, b.px, b.py) || noPonto(a.bx, a.ay, a.px, a.py, b.px, b.py)) pen += 60;
+if (noPonto(b.ax, b.ay, b.bx, b.ay, a.px, a.py) || noPonto(b.bx, b.ay, b.px, b.py, a.px, a.py)) pen += 60;
+return pen;
+}
+function proprio(t) { return Math.abs(t.ay - t.py) / k + (t.c.cot === "d" ? 40 : 0) + Math.max(0, t.c.lado === "esq" ? t.px - meio : meio - t.px) * 0.5 / k; }
+function custoDe(t) { var v = proprio(t); for (var i = 0; i < todos.length; i++) if (todos[i] !== t) v += par(t, todos[i]); return v; }
+function total() { var v = 0; for (var i = 0; i < todos.length; i++) { v += proprio(todos[i]); for (var j = i + 1; j < todos.length; j++) v += par(todos[i], todos[j]); } return v; }
+function assentar(l) {
+var b = [], d = 0, desl = [], i, n = 0;
+for (i = 0; i < l.length; i++) {
+desl.push(d); b.push([l[i].c.ponto[1] + h * 0.35 - d, 1]); d += l[i].alt + gap;
+while (b.length > 1 && b[b.length - 2][0] / b[b.length - 2][1] > b[b.length - 1][0] / b[b.length - 1][1]) { var u = b.pop(); b[b.length - 1][0] += u[0]; b[b.length - 1][1] += u[1]; }
+}
+var zMax = lim - (d - gap), zMin = Math.min(rc.y0 + h, zMax);
+b.forEach(function (g) { var z = clamp(g[0] / g[1], zMin, zMax); for (var q = 0; q < g[1]; q++, n++) { l[n].c.y = z + desl[n]; lugar(l[n]); } });
+}
+var cols = { esq: [], dir: [] }, max = Math.ceil(todos.length / 2) + 1;
+todos.forEach(function (t) { cols[t.c.lado].push(t); });
+["esq", "dir"].forEach(function (L) {
+var outro = L === "esq" ? "dir" : "esq";
+while (cols[L].length > max) {
+cols[L].sort(function (a, b) { return Math.abs(a.c.ponto[0] - meio) - Math.abs(b.c.ponto[0] - meio); });
+var t = cols[L].shift(); t.c.lado = outro; cols[outro].push(t);
+}
+});
+["esq", "dir"].forEach(function (L) { cols[L].sort(function (a, b) { return a.c.ponto[1] - b.c.ponto[1] || a.c.ponto[0] - b.c.ponto[0]; }); assentar(cols[L]); });
+var N = todos.length, M = [], pro = [], muda = [], semente = 20271, contas = 0, i, j;
+function acaso(n) { semente = (semente * 16807) % 2147483647; return n ? semente % n : semente / 2147483647; }
+for (i = 0; i < N; i++) { todos[i].i = i; muda[i] = false; }
+function medir() {
+var ruins = 0;
+for (i = 0; i < N; i++) { pro[i] = proprio(todos[i]); todos[i].ladoV = todos[i].c.lado; todos[i].cotV = todos[i].c.cot; for (j = 0; j < N; j++) { M[i * N + j] = i === j ? 0 : par(todos[i], todos[j]); if (j > i && M[i * N + j] >= 200) ruins++; } }
+return ruins;
+}
+function foto() { return { esq: cols.esq.slice(), dir: cols.dir.slice(), cot: todos.map(function (t) { return t.c.cot; }) }; }
+function montar(f) { ["esq", "dir"].forEach(function (L) { cols[L] = f[L].slice(); cols[L].forEach(function (t) { t.c.lado = L; t.c.cot = f.cot[t.i]; }); assentar(cols[L]); }); }
+function experimentar(listas) {
+var antes = [], mex = [], cand = [], d = 0, a, b, t, v;
+listas.forEach(function (l) { l.forEach(function (t) { antes.push([t, t.c.y, t.ladoV, t.cotV]); }); assentar(l); });
+antes.forEach(function (q) { var t = q[0]; if (Math.abs(t.c.y - q[1]) > 1e-9 || t.c.lado !== q[2] || t.c.cot !== q[3]) { mex.push(t); muda[t.i] = true; } });
+for (a = 0; a < mex.length; a++) {
+t = mex[a]; v = proprio(t); d += v - pro[t.i]; cand.push(t.i, -1, v);
+for (b = 0; b < N; b++) { if (b === t.i || (muda[b] && b < t.i)) continue; v = par(t, todos[b]); d += v - M[t.i * N + b]; cand.push(t.i, b, v); }
+}
+mex.forEach(function (t) { muda[t.i] = false; }); contas++;
+return { d: d, cand: cand, mex: mex };
+}
+function aceitar(e) {
+for (var q = 0; q < e.cand.length; q += 3) { var x = e.cand[q], y = e.cand[q + 1], v = e.cand[q + 2]; if (y < 0) pro[x] = v; else { M[x * N + y] = v; M[y * N + x] = v; } }
+e.mex.forEach(function (t) { t.ladoV = t.c.lado; t.cotV = t.c.cot; });
+}
+function outraRodada() { montar(foi); if (!medir() && rodada > 1) return false; agora = melhor; volta = 0; rodada++; return true; }
+function encaixar(l, t) { var n = 0; while (n < l.length && l[n].c.ponto[1] < t.c.ponto[1]) n++; l.splice(clamp(n + acaso(5) - 2, 0, l.length), 0, t); }
+medir();
+var agora = total(), melhor = agora, foi = foto(), voltas = N < 3 ? 0 : Math.min(14000, Math.max(8000, 380 * N));
+for (var volta = 0, rodada = 1; volta < voltas || (rodada < 4 && outraRodada()); volta++) {
+var temp = 90 * Math.pow(0.012, volta / voltas), t = todos[acaso(N)], L = t.c.lado, O = L === "esq" ? "dir" : "esq", de = cols[L], pos = de.indexOf(t), modo = acaso(10), nova = de.slice(), outra = null, para;
+if (modo < 4) { para = clamp(pos + (acaso(2) ? 1 : -1) * (1 + acaso(3)), 0, de.length - 1); if (para === pos) continue; nova[pos] = de[para]; nova[para] = t; }
+else if (modo < 7) { para = acaso(de.length); if (para === pos) continue; nova.splice(pos, 1); nova.splice(para, 0, t); }
+else if (modo < 8) t.c.cot = t.c.cot === "o" ? "d" : "o";
+else {
+var u = modo === 9 && cols[O].length ? cols[O][acaso(cols[O].length)] : null;
+if (Math.abs(t.c.ponto[0] - meio) > 0.5 * meiaLarg || (u ? Math.abs(u.c.ponto[0] - meio) > 0.5 * meiaLarg : cols[O].length >= max)) continue;
+outra = cols[O].slice(); nova.splice(pos, 1); if (u) outra.splice(outra.indexOf(u), 1);
+encaixar(outra, t); t.c.lado = O; if (u) { encaixar(nova, u); u.c.lado = L; }
+}
+var ex = experimentar(outra ? [nova, outra] : [nova]);
+if (ex.d <= 0 || acaso() < Math.exp(-ex.d / temp)) {
+aceitar(ex); cols[L] = nova; if (outra) cols[O] = outra; agora += ex.d;
+if (agora < melhor - 0.01) { melhor = agora; foi = foto(); }
+} else { t.c.lado = t.ladoV; t.c.cot = t.cotV; if (outra) cols[O].forEach(function (q) { q.c.lado = O; }); assentar(de); if (outra) assentar(cols[O]); }
+}
+montar(foi);
+var larg = { esq: 0, dir: 0 };
+["esq", "dir"].forEach(function (L) { cols[L].forEach(function (t) { t.c.x = r4(t.c.x); t.c.y = r4(t.c.y); larg[L] = Math.max(larg[L], t.w + 8 * k); }); });
+function soC(t) { return t.c; }
+return { chamadas: cols.esq.map(soC).concat(cols.dir.map(soC)), larguraEsq: larg.esq, larguraDir: larg.dir, custo: Math.round(melhor), contas: contas };
+},
+elementos: function (o) {
+var k = o.escala / 1000, rc = o.recorte, out = { quebras: [], pontas: [], faixa: [], camadas: [], bordas: [] };
+var EB = 1e-5;
+var iv = {}, tubos = [];
+["topo", "base", "esq", "dir"].forEach(function (l) { iv[l] = { piso: [], resto: [] }; });
+arr(o.cortes).forEach(function (c) {
+if (!c || !c.fechado) return;
+var t = txt(c.t || c.ifc), arq = /WALL|SLAB|COLUMN|BEAM|ROOF/i.test(t), tubo = /PIPESEGMENT/i.test(t) && /\|inst:/.test(txt(c.k));
+if (!arq && !tubo) return;
+if (!c.semContorno) return;
+for (var i = 0; i < c.pts.length; i++) {
+var a = c.pts[i], b = c.pts[(i + 1) % c.pts.length], lado = null, e0, e1;
+if (Math.abs(a[1] - rc.y0) < EB && Math.abs(b[1] - rc.y0) < EB) { lado = "topo"; e0 = Math.min(a[0], b[0]); e1 = Math.max(a[0], b[0]); }
+else if (Math.abs(a[1] - rc.y1) < EB && Math.abs(b[1] - rc.y1) < EB) { lado = "base"; e0 = Math.min(a[0], b[0]); e1 = Math.max(a[0], b[0]); }
+else if (Math.abs(a[0] - rc.x0) < EB && Math.abs(b[0] - rc.x0) < EB) { lado = "esq"; e0 = Math.min(a[1], b[1]); e1 = Math.max(a[1], b[1]); }
+else if (Math.abs(a[0] - rc.x1) < EB && Math.abs(b[0] - rc.x1) < EB) { lado = "dir"; e0 = Math.min(a[1], b[1]); e1 = Math.max(a[1], b[1]); }
+if (!lado || e1 - e0 < 1e-4) continue;
+if (tubo) { tubos.push({ lado: lado, e0: e0, e1: e1, key: c.k, u: c.u }); continue; }
+iv[lado][/SLAB/i.test(t) ? "piso" : "resto"].push([e0, e1]);
+}
+});
+["topo", "base", "esq", "dir"].forEach(function (lado) {
+["piso", "resto"].forEach(function (g) {
+var l = iv[lado][g].slice().sort(function (a, b) { return a[0] - b[0]; }), j = [];
+l.forEach(function (s) { var u = j[j.length - 1]; if (u && s[0] <= u[1] + 0.004) u[1] = Math.max(u[1], s[1]); else j.push([s[0], s[1]]); });
+j.forEach(function (s) { out.bordas.push({ lado: lado, a: s[0], b: s[1] }); out.quebras.push(DetalheCorte.quebraPontos(lado, s[0], s[1], rc, k)); });
+});
+});
+var vistos = {};
+tubos.sort(function (a, b) { return (b.e1 - b.e0) - (a.e1 - a.e0); });
+tubos.forEach(function (t) {
+var chave = t.lado + "|" + t.u;
+if (vistos[chave]) return; vistos[chave] = 1;
+var larg = t.e1 - t.e0; if (larg > 0.35) return;
+var meio = (t.e0 + t.e1) / 2, h = t.lado === "topo" || t.lado === "base";
+var q = h ? [meio, t.lado === "topo" ? rc.y0 : rc.y1] : [t.lado === "esq" ? rc.x0 : rc.x1, meio];
+var fora = t.lado === "topo" ? [0, -1] : t.lado === "base" ? [0, 1] : t.lado === "esq" ? [-1, 0] : [1, 0];
+var st = (o.estilos || {})[t.key] || {}, cor = o.corDe ? o.corDe(t.u) : null;
+out.pontas.push({ q: q, fora: fora, r: larg / 2, cor: DetalheCorte.corCheia(cor || st.corPreench || "#888888"), u: t.u });
+});
+var paredes = o.estado && o.linha ? this.paredesCortadas(o.estado, o.linha) : [];
+var limites = {};
+arr(o.cortes).forEach(function (c) {
+if (!c || !c.fechado || !/WALL/i.test(txt(c.t || c.ifc))) return;
+var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+c.pts.forEach(function (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+paredes.forEach(function (w) {
+var a = Math.max(x0, w.x0), b = Math.min(x1, w.x1);
+if (b - a < 0.02) return;
+var lim = limites[w.id] || (limites[w.id] = { x0: a, x1: b, y0: y0, y1: y1, w: w });
+lim.y0 = Math.min(lim.y0, y0); lim.y1 = Math.max(lim.y1, y1); lim.x0 = Math.min(lim.x0, a); lim.x1 = Math.max(lim.x1, b);
+});
+});
+Object.keys(limites).forEach(function (id) {
+var l = limites[id];
+l.w.camadas.forEach(function (c) {
+var a = Math.max(c.x0, l.x0), b = Math.min(c.x1, l.x1);
+if (b - a < 0.003) return;
+out.camadas.push({ x0: a, x1: b, y0: l.y0, y1: l.y1, nucleo: c.face === "nucleo" });
+});
+});
+if (o.acabado) {
+var piso = -o.piso, esp = 2.2 * k;
+var segs = [];
+arr(o.cortes).forEach(function (c) {
+if (!c || !c.fechado || !/SLAB/i.test(txt(c.t || c.ifc))) return;
+var x0 = Infinity, x1 = -Infinity, y0 = Infinity;
+c.pts.forEach(function (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); });
+if (Math.abs(y0 - piso) < 0.01) segs.push([x0, x1]);
+});
+segs.sort(function (a, b) { return a[0] - b[0]; });
+segs.forEach(function (s) {
+var partes = [[s[0], s[1]]];
+paredes.forEach(function (w) {
+var nv = [];
+partes.forEach(function (p) {
+if (w.x1 <= p[0] || w.x0 >= p[1]) { nv.push(p); return; }
+if (w.x0 > p[0]) nv.push([p[0], w.x0]);
+if (w.x1 < p[1]) nv.push([w.x1, p[1]]);
+});
+partes = nv;
+});
+partes.forEach(function (p) { if (p[1] - p[0] > 0.01) out.faixa.push({ x0: p[0], x1: p[1], y0: piso, y1: piso + esp }); });
+});
+}
+return out;
+},
+quebraPontos: function (lado, a, b, rc, k) {
+var horiz = lado === "topo" || lado === "base", fixo = lado === "topo" ? rc.y0 : lado === "base" ? rc.y1 : lado === "esq" ? rc.x0 : rc.x1;
+var ext = 3 * k, ini = a - ext, fim = b + ext, m = (a + b) / 2;
+var L = fim - ini, c = Math.min(2.0 * k, L * 0.18), v = Math.min(3.0 * k, L * 0.3);
+var pts = [[ini, 0], [m - c, 0], [m - c * 0.35, -v], [m + c * 0.35, v], [m + c, 0], [fim, 0]];
+return pts.map(function (p) { return horiz ? [p[0], fixo + p[1]] : [fixo + p[1], p[0]]; });
+},
+corCheia: function (hex) {
+var m = /^#?([0-9a-f]{6})$/i.exec(txt(hex)); if (!m) return "#888888";
+var v = [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4), 16)], mx = Math.max(v[0], v[1], v[2], 1);
+return "#" + v.map(function (c) { var x = Math.min(255, Math.round(c * 0.8 * 255 / mx)).toString(16); return x.length < 2 ? "0" + x : x; }).join("");
+},
+pontaSVG: function (p) {
+var f = p.fora, n = [-f[1], f[0]], r = p.r, a = r * 0.75;
+function P(t, s) { return (p.q[0] + n[0] * t + f[0] * s).toFixed(5) + " " + (p.q[1] + n[1] * t + f[1] * s).toFixed(5); }
+var lobo = "M" + P(-r, 0) + "C" + P(-r, a) + " " + P(0, a) + " " + P(0, 0) + "Z";
+var recuo = "M" + P(0, 0) + "C" + P(0, -a) + " " + P(r, -a) + " " + P(r, 0) + "Z";
+var boca = "M" + P(0, 0) + "C" + P(0, a) + " " + P(r, a) + " " + P(r, 0) + "C" + P(r, -a) + " " + P(0, -a) + " " + P(0, 0) + "Z";
+var contorno = "M" + P(-r, 0) + "C" + P(-r, a) + " " + P(0, a) + " " + P(0, 0) + "C" + P(0, -a) + " " + P(r, -a) + " " + P(r, 0);
+return { lobo: lobo, recuo: recuo, boca: boca, contorno: contorno };
+}
+};
+global.DetalheCorte = DetalheCorte;
+if (typeof module !== "undefined" && module.exports) module.exports = DetalheCorte;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimmodelovista.js ==== */
 try {
 (function (global) {
@@ -152468,6 +153922,10 @@ if (/^[a-z][a-z-]{1,23}$/.test(txt(v.estilo))) o.estilo = txt(v.estilo);
 if (v.linha) { var l = obj(v.linha); o.linha = { ax: num(l.ax, 0), az: num(l.az, 0), bx: num(l.bx, 1), bz: num(l.bz, 0), inv: !!l.inv, prof: Math.max(0, num(l.prof, 0)) }; }
 if (v.marca) o.marca = txt(v.marca).slice(0, 8);
 if (v.interior) o.interior = true;
+if (v.detalhe === true && tipo === "corte") { o.detalhe = true; o.detFrente = Math.max(0, num(v.detFrente, 0)); o.detPiso = num(v.detPiso, 0); if (v.detAcabado === true) o.detAcabado = true;
+if (v.detRet && isFinite(+v.detRet.x0) && isFinite(+v.detRet.z1)) o.detRet = { x0: +v.detRet.x0, z0: +v.detRet.z0, x1: +v.detRet.x1, z1: +v.detRet.z1 };
+var q = v.iso; if (q && q.V && q.R && q.U && q.min && q.max) o.iso = { sx: num(q.sx, 1), sz: num(q.sz, 1), V: q.V.slice(0, 3).map(Number), R: q.R.slice(0, 3).map(Number), U: q.U.slice(0, 3).map(Number), min: q.min.slice(0, 3).map(Number), max: q.max.slice(0, 3).map(Number), paredes: (q.paredes || []).slice(0, 40).map(String) };
+}
 if (v.ponto && isFinite(+v.ponto.x) && isFinite(+v.ponto.z)) o.ponto = { x: +v.ponto.x, z: +v.ponto.z };
 if (v.paiId) o.paiId = txt(v.paiId);
 if (v.ret) { var r = obj(v.ret); o.ret = { x0: num(r.x0, 0), y0: num(r.y0, 0), x1: num(r.x1, 1), y1: num(r.y1, 1) }; }
@@ -152602,6 +154060,7 @@ return s;
 },
 _fundoDeDisciplina: function (ef, regra) {
 var F = global.BimFoco, vd = ef && ef.disciplina, fn = F && F[regra || "fundoNaVista"];
+if (ef && ef.detalhe && (regra || "fundoNaVista") === "fundoNaVista") return null;
 if (!F || !fn || !vd || F.daVista(vd) === "coordenacao") return null;
 if (regra === "ocultaNaVista" && !(F.OCULTA_EM && F.OCULTA_EM[F.daVista(vd)])) return null;
 var idx = null;
@@ -152669,7 +154128,7 @@ est[k] = self.estiloCategoria(cat, ef, estilos, f ? obj(ef.filtros)[f] : null);
 if (mt && mt.preench) { est[k].preench = mt.preench; if (mt.cor) est[k].corPreench = mt.cor; }
 if (ins) {
 if (ins.pena) est[k].proj = est[k].corte = ins.pena; if (ins.cor) est[k].cor = ins.cor; if (ins.padrao) est[k].padrao = ins.padrao;
-if (ins.meioTom) est[k].meioTom = true;
+if (ins.meioTom && !(ef && ef.detalhe)) est[k].meioTom = true;
 if (ins.oculto) est[k].oculto = true;
 if (ins.preench) { est[k].preench = ins.preench; if (ins.corPreench) est[k].corPreench = ins.corPreench; }
 }
@@ -152719,6 +154178,7 @@ var efA = this.efetivo(v, this.estado()), an = obj(efA.anot), Ev = EV(), comEsti
 if (comEstilo && out.ambientes && out.ambientes.paginacao && !Ev.paginacaoVisivel(efA)) delete out.ambientes.paginacao;
 if (comEstilo && out.ambientes && out.ambientes.acab && !Ev.paraDesenho(efA)) delete out.ambientes.acab;
 if (comEstilo && Ev.soArquitetura && Ev.soArquitetura(efA)) { delete out.inst; delete out.eleRef; delete out.instImagens; }
+if (efA.detalhe) { out.eixos = []; out.cotasModelo = []; out.niveis = []; out.anotacao = null; delete out.ambientes; }
 if (an.eixos === false) out.eixos = [];
 if (an.etiquetas === false) out.anotacao = null;
 if (an.cotas === false) out.cotasModelo = [];
@@ -152739,11 +154199,17 @@ recortar: function (dados, cx) {
 if (!dados || !cx) return dados;
 var x0 = Math.min(cx.x0, cx.x1), x1 = Math.max(cx.x0, cx.x1), y0 = Math.min(cx.y0, cx.y1), y1 = Math.max(cx.y0, cx.y1);
 if (!(x1 - x0 > 1e-6) || !(y1 - y0 > 1e-6)) return dados;
-var linhas = [], lk = [], lud = [], cortes = [];
+var linhas = [], viz = ["linhasK", "linhasUd", "linhasIfc", "linhasCor"].filter(function (k) { return Array.isArray(dados[k]); }), lv = {}, cortes = [];
+viz.forEach(function (k) { lv[k] = []; });
 arr(dados.linhas).forEach(function (l, i) {
 var r = BimModeloVista._clipSeg(l[0], l[1], l[2], l[3], x0, y0, x1, y1); if (!r) return;
-linhas.push(r); if (dados.linhasK) lk.push(dados.linhasK[i]); if (dados.linhasUd) lud.push(dados.linhasUd[i]);
+linhas.push(r); viz.forEach(function (k) { lv[k].push(dados[k][i]); });
 });
+function pedaco(c, pts, fechado, marca) {
+var o = {}; Object.keys(c).forEach(function (k) { if (k !== "arcos") o[k] = c[k]; });
+o.pts = pts; o.fechado = fechado; if (marca) o[marca] = true;
+return o;
+}
 var E = 1e-7;
 function naBorda(a, b) {
 return (Math.abs(a[0] - x0) < E && Math.abs(b[0] - x0) < E) || (Math.abs(a[0] - x1) < E && Math.abs(b[0] - x1) < E) ||
@@ -152754,7 +154220,7 @@ var pts = arr(c.pts);
 if (!c.fechado) {
 for (var i = 0; i + 1 < pts.length; i++) {
 var r = BimModeloVista._clipSeg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], x0, y0, x1, y1);
-if (r) cortes.push({ pts: [[r[0], r[1]], [r[2], r[3]]], fechado: false, k: c.k, t: c.t, u: c.u, inst: c.inst });
+if (r) cortes.push(pedaco(c, [[r[0], r[1]], [r[2], r[3]]], false));
 }
 return;
 }
@@ -152762,15 +154228,15 @@ var poly = BimModeloVista._clipPoly(pts, x0, y0, x1, y1);
 if (poly.length < 3) return;
 var dentro = pts.every(function (q) { return q[0] >= x0 - E && q[0] <= x1 + E && q[1] >= y0 - E && q[1] <= y1 + E; });
 if (dentro) { cortes.push(c); return; }
-cortes.push({ pts: poly, fechado: true, semContorno: true, k: c.k, t: c.t, u: c.u, inst: c.inst });
+cortes.push(pedaco(c, poly, true, "semContorno"));
 var tr = null;
 for (var j = 0; j < poly.length; j++) {
 var a = poly[j], b = poly[(j + 1) % poly.length];
-if (naBorda(a, b)) { if (tr) { cortes.push({ pts: tr, fechado: false, k: c.k, t: c.t, u: c.u, inst: c.inst }); tr = null; } continue; }
+if (naBorda(a, b)) { if (tr) { cortes.push(pedaco(c, tr, false, "doRecorte")); tr = null; } continue; }
 if (!tr) tr = [a.slice()];
 tr.push(b.slice());
 }
-if (tr) cortes.push({ pts: tr, fechado: false, k: c.k, t: c.t, u: c.u, inst: c.inst });
+if (tr) cortes.push(pedaco(c, tr, false, "doRecorte"));
 });
 var out = {}; Object.keys(dados).forEach(function (k) { out[k] = dados[k]; });
 out.linhas = linhas; out.cortes = cortes;
@@ -152795,7 +154261,7 @@ if (o.pts.length < 3) return null;
 if (o.eixo && !(o.eixo.cx >= x0 && o.eixo.cx <= x1 && o.eixo.cy >= y0 && o.eixo.cy <= y1)) o.eixo = null;
 return o;
 }).filter(Boolean);
-if (dados.linhasK) out.linhasK = lk; if (dados.linhasUd) out.linhasUd = lud;
+viz.forEach(function (k) { out[k] = lv[k]; });
 if (dados.portas) out.portas = arr(dados.portas).filter(function (p) {
 var q = p && p.arcos && p.arcos[0] ? p.arcos[0].c : (p && p.folhas && p.folhas[0] ? p.folhas[0][0] : null);
 return !!q && q[0] >= x0 - E && q[0] <= x1 + E && q[1] >= y0 - E && q[1] <= y1 + E;
@@ -152984,7 +154450,7 @@ return no;
 function grupos(lista, prefixo) {
 var out = [];
 self.GRUPOS.forEach(function (g) {
-var fs = lista.filter(function (it) { return (it.kit && it.tipo === "planta" ? g.kit === it.kit : !g.kit && g.tipos[it.tipo]) && (!g.so || (g.so === "interior") === !!it.interior); }).sort(cmp);
+var fs = lista.filter(function (it) { if (it.detalhe) return g.id === "g-detalhes"; return (it.kit && it.tipo === "planta" ? g.kit === it.kit : !g.kit && g.tipos[it.tipo]) && (!g.so || (g.so === "interior") === !!it.interior); }).sort(cmp);
 if (!fs.length) return;
 var filhos;
 if (org === "nivel" && (g.kit || g.tipos.planta || g.tipos.forro || g.tipos.estrutural)) {
@@ -153123,6 +154589,7 @@ var v = null; try { v = this.estado().vistas[id] || null; } catch (e0) { v = nul
 var ef = v ? this.efetivo(v, this.estado()) : this.vistaPadrao("planta");
 if (soExplicita && !(ef.discExp === true || (ef.travados && ef.travados.disciplina))) return null;
 var vd = ef.disciplina; if (!vd || F.daVista(vd) === "coordenacao") return null;
+if (ef.detalhe && (regra || "fundoNaVista") === "fundoNaVista") return null;
 var fn = F[regra || "fundoNaVista"]; if (!fn) return null;
 if (regra === "ocultaNaVista" && !(F.OCULTA_EM && F.OCULTA_EM[F.daVista(vd)])) return null;
 return function (sis) {
@@ -153397,6 +154864,21 @@ if (P10 && P10.ativo && P10.ativo() && BFz && P10.vista) { var vp = P10.vista(),
 this.mutar("Criar vista", [{ a: "vistas", k: id }], function () { e.vistas[id] = v; });
 return v;
 },
+proximoDetalhe: function () {
+var usados = {}, vs = this.estado().vistas, n = 1;
+Object.keys(vs).forEach(function (k) { usados[txt(vs[k].nome).toLowerCase()] = 1; if (vs[k].detalhe && vs[k].numero) usados["detalhe " + vs[k].numero] = 1; });
+while (usados["detalhe " + n]) n++;
+return n;
+},
+criarDetalhe: function (campos, opsDe) {
+var e = this.estado(), id = this.novoId(), v = this.normVista(assign(this.vistaPadrao("corte"), obj(campos), { id: id, tipo: "corte" })), antes = this._snap("vistas", id);
+e.vistas[id] = v;
+this.gravar();
+var muda = [{ a: "vistas", k: id, antes: antes, depois: this._snap("vistas", id) }], ops = arr(opsDe ? opsDe(v) : []), b = global.BIM, foi = false;
+if (ops.length && b && b.b2Op) { try { foi = !!b.b2Op({ op: "lote", id: "det-" + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36), ops: ops, vistaMuda: muda }); } catch (eL) { foi = false; } }
+if (!foi) this._empurrarOp("Detalhe", muda);
+return v;
+},
 duplicarVista: function (id, modo) {
 modo = modo || "so";
 var P = P2(), d = P ? P.def(id) : null; if (!d) return null;
@@ -153413,6 +154895,7 @@ else { var nv0 = this.duplicar(e, o, this.novoId(), this._nomesNativos()); r = {
 if (!r.ok) { toast(r.erro, "aviso"); return null; }
 var nv = r.vista;
 if (nv.tipo === "corte" && P && D2()) nv.marca = this.proximaLetraCorte();
+if (nv.detalhe) { var nd = this.proximoDetalhe(); nv.nome = "Detalhe " + nd + (nv.iso ? " - Isométrico" : ""); nv.numero = String(nd); nv.marca = "D" + nd; }
 var chaves = [{ a: "vistas", k: nv.id }]; if (modo === "dependente") chaves.push({ a: "vistas", k: nv.depId });
 if (r.opsAnot && r.opsAnot.length && global.BIM && global.BIM.b2Op) { try { global.BIM.b2Op({ op: "lote", id: "dup-" + base, ops: r.opsAnot }); } catch (eL) {} }
 this.mutar(MT && MT.MODOS_DUP[modo] || "Duplicar vista", chaves, function () {
@@ -153441,7 +154924,7 @@ return r;
 proximaLetraCorte: function () {
 var P = P2(), usadas = [];
 try { usadas = P.cortes().map(function (c) { return c.letra; }); } catch (e) { usadas = []; }
-var vs = this.estado().vistas; Object.keys(vs).forEach(function (k) { if (vs[k].tipo === "corte" && vs[k].marca) usadas.push(vs[k].marca); });
+var vs = this.estado().vistas; Object.keys(vs).forEach(function (k) { if (vs[k].tipo === "corte" && vs[k].marca && !vs[k].detalhe) usadas.push(vs[k].marca); });
 return D2().proximaLetra(usadas);
 },
 excluir: function (id) {
@@ -153709,7 +155192,7 @@ armarPick: function (id, modo) {
 var P = P2(); if (!P || !P._cache[id] || !P._cache[id].el) { toast("Abra a vista primeiro.", "aviso"); return false; }
 this._pick = { id: id, modo: modo, pts: [] };
 P._cache[id].el.setAttribute("data-d2-pick", "1");
-var dica = { recorte: "Região de recorte: clique dois cantos.", chamada: "Chamada de detalhe: clique dois cantos da região.", "chamada-circulo": "Chamada circular: clique o CENTRO e depois um ponto da borda do círculo.", linha: "Linha de detalhe: clique o início e o fim (Esc encerra).", interior: "Elevação interior: clique dentro do cômodo, perto da parede que quer ver." }[modo];
+var dica = { recorte: "Região de recorte: clique dois cantos.", chamada: "Chamada de detalhe: clique dois cantos da região.", "chamada-circulo": "Chamada circular: clique o CENTRO e depois um ponto da borda do círculo.", linha: "Linha de detalhe: clique o início e o fim (Esc encerra).", interior: "Elevação interior: clique dentro do cômodo, perto da parede que quer ver.", detalhe: "Detalhe: marque o retângulo (dois cantos, ou aperte, arraste e solte)." }[modo];
 status(dica + " Esc cancela.");
 var self = this;
 if (!this._esc && typeof document !== "undefined") {
@@ -153721,12 +155204,18 @@ return true;
 cancelarPick: function () {
 var P = P2(), pk = this._pick; if (!pk) return;
 try { if (P && P._cache[pk.id] && P._cache[pk.id].el) P._cache[pk.id].el.removeAttribute("data-d2-pick"); } catch (e) {}
-this._pick = null; status("Ferramenta encerrada.");
+this._pick = null;
+if (pk.modo === "detalhe") {
+try { var svD = P._cache[pk.id].el.querySelector(".d2-det-pick"); if (svD) svD.parentNode.removeChild(svD); } catch (e3) {}
+this._barraDetalhe(false);
+}
+status("Ferramenta encerrada.");
 },
 clique2d: function (id, ev, pt) {
 var pk = this._pick; if (!pk || pk.id !== id || !pt || (ev && ev.button !== 0)) return false;
 pk.pts.push(pt);
 var P = P2();
+if (pk.modo === "detalhe") return this._cliqueDetalhe(id, ev);
 if (pk.modo === "interior") { this.cancelarPick(); if (P && P.criarElevacaoInterior) P.criarElevacaoInterior(id, pt); return true; }
 if (pk.pts.length < 2) { status("Agora o segundo ponto."); return true; }
 var a = pk.pts[0], b = pk.pts[1];
@@ -153750,6 +155239,75 @@ this.gravar(); this._redesenhar(id, true); this._repintarProps(); status("Regiã
 }
 if (pk.modo === "chamada" && P && P.criarChamada) P.criarChamada(id, { x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) });
 return true;
+},
+_det: { tipo: "corte", olhar: "auto", escala: "auto" },
+armarDetalhe: function () {
+var P = P2(), g = this._G, st = g && g._bimVxEst ? g._bimVxEst() : null, a = st && P && P.ehVista2d(st.ativa) ? st.ativa : null, d = a ? P.def(a) : null;
+if (!d || d.tipo !== "planta") {
+var pid = g && g._d2PlantaPadrao ? g._d2PlantaPadrao() : null;
+if (!pid) { toast("Abra um modelo primeiro.", "aviso"); return false; }
+g._d2Abrir(pid, (P.def(pid) || {}).nome || "Planta baixa"); a = pid;
+}
+try { if (global.BIM && global.BIM.editarArmar) global.BIM.editarArmar(null); } catch (e) {}
+this.cancelarPick();
+if (!this.armarPick(a, "detalhe")) return false;
+try { var I = global.BimInst, b = global.BIM; this._pick.R = I && b && b.editarEstado ? I.rede(b.editarEstado().estado, b.familiaAvaliar) : null; } catch (eR) { this._pick.R = null; }
+this._barraDetalhe(true);
+return true;
+},
+_barraDetalhe: function (on) {
+var B = global.BimBarraOpcoes, self = this, c = this._det;
+if (!B || !B.externa) return;
+if (!on) { B.externa(null); return; }
+B.externa({ rotulo: "Detalhe", campos: [
+{ id: "tipo", rotulo: "Detalhe em", valor: c.tipo, dica: "Corte: vista em corte com chamadas e cota H. Planta: a chamada de detalhe (entra na numeração das pranchas).",
+opcoes: [{ id: "corte", rotulo: "Corte" }, { id: "iso", rotulo: "Isométrico" }, { id: "planta", rotulo: "Planta" }] },
+{ id: "olhar", rotulo: "Olhar", valor: c.olhar, dica: "Para onde o corte olha, na planta.",
+opcoes: [{ id: "auto", rotulo: "Automático" }, { id: "cima", rotulo: "\u2191" }, { id: "baixo", rotulo: "\u2193" }, { id: "esq", rotulo: "\u2190" }, { id: "dir", rotulo: "\u2192" }] },
+{ id: "escala", rotulo: "Escala", valor: c.escala, dica: "Automática: a maior em que o desenho cabe em 180 \u00D7 150 mm.",
+opcoes: [{ id: "auto", rotulo: "Automática" }, { id: "5", rotulo: "1:5" }, { id: "10", rotulo: "1:10" }, { id: "20", rotulo: "1:20" }, { id: "25", rotulo: "1:25" }] }
+], mudar: function (k, v) { c[k] = v; self._mostrarDetalhe(); } });
+},
+_cliqueDetalhe: function (id, ev) {
+var pk = this._pick, P = P2(), c = this._det;
+if (ev) pk.tela = { x: ev.clientX, y: ev.clientY };
+if (pk.pts.length < 2) { status("Agora o canto oposto (ou arraste e solte)."); return true; }
+var a = pk.pts[0], b = pk.pts[1], ret = { x0: r4(Math.min(a[0], b[0])), z0: r4(Math.min(a[1], b[1])), x1: r4(Math.max(a[0], b[0])), z1: r4(Math.max(a[1], b[1])) };
+if (ret.x1 - ret.x0 < 0.1 || ret.z1 - ret.z0 < 0.1) { pk.pts.pop(); toast("Região pequena demais: marque o canto oposto mais longe.", "aviso"); return true; }
+this.cancelarPick();
+if (c.tipo === "planta") { if (P && P.criarChamada) P.criarChamada(id, { x0: ret.x0, y0: ret.z0, x1: ret.x1, y1: ret.z1 }); return true; }
+if (P && P.criarDetalheArea) P.criarDetalheArea(id, ret, { tipo: c.tipo, olhar: c.olhar, escala: c.escala === "auto" ? null : c.escala });
+return true;
+},
+mover2d: function (id, ev, pt) {
+var pk = this._pick; if (!pk || pk.modo !== "detalhe" || pk.id !== id || !pt) return;
+pk.ult = pt; this._mostrarDetalhe();
+},
+solta2d: function (id, ev, pt) {
+var pk = this._pick; if (!pk || pk.modo !== "detalhe" || pk.id !== id || !pt || !ev || ev.button !== 0 || pk.pts.length !== 1 || !pk.tela) return false;
+if (Math.abs(ev.clientX - pk.tela.x) + Math.abs(ev.clientY - pk.tela.y) < 10) return false;
+pk.pts.push(pt); return this._cliqueDetalhe(id, null);
+},
+_mostrarDetalhe: function () {
+var pk = this._pick, P = P2(), DC = global.DetalheCorte;
+if (!pk || pk.modo !== "detalhe" || !pk.pts.length || !pk.ult || !P || !DC) return;
+var c = P._cache[pk.id]; if (!c || !c.svg || typeof document === "undefined") return;
+var a = pk.pts[0], b = pk.ult, NSV = "http://www.w3.org/2000/svg", g = c.svg.querySelector(".d2-det-pick");
+if (!g) { g = document.createElementNS(NSV, "g"); g.setAttribute("class", "d2-det-pick"); g.setAttribute("style", "pointer-events:none"); c.svg.appendChild(g); }
+var x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), z0 = Math.min(a[1], b[1]), z1 = Math.max(a[1], b[1]);
+var h = '<rect x="' + x0 + '" y="' + z0 + '" width="' + (x1 - x0) + '" height="' + (z1 - z0) + '" style="fill:var(--d2-sel,#1c6fd6);fill-opacity:.08;stroke:var(--d2-sel,#1c6fd6);stroke-width:1.5;stroke-dasharray:6 4" vector-effect="non-scaling-stroke"/>';
+if (this._det.tipo === "corte" && x1 - x0 > 0.05 && z1 - z0 > 0.05) {
+var L = DC.linhaDoRet(pk.R, { x0: x0, z0: z0, x1: x1, z1: z1 }, this._det.olhar), l = L.linha, m = null;
+try { m = c.svg.getScreenCTM(); } catch (eM) { m = null; }
+var u = m && m.a ? 1 / Math.abs(m.a) : 0.01;
+var dx = L.olhar === "dir" ? 1 : L.olhar === "esq" ? -1 : 0, dz = L.olhar === "baixo" ? 1 : L.olhar === "cima" ? -1 : 0;
+h += '<line x1="' + l.ax + '" y1="' + l.az + '" x2="' + l.bx + '" y2="' + l.bz + '" style="stroke:var(--d2-sel,#1c6fd6);stroke-width:2.5" vector-effect="non-scaling-stroke" class="d2-det-linha"/>';
+[[l.ax, l.az], [l.bx, l.bz]].forEach(function (q) {
+var tx = q[0] + dx * 16 * u, tz = q[1] + dz * 16 * u, nx = -dz * 6 * u, nz = dx * 6 * u;
+h += '<path d="M' + tx + " " + tz + "L" + (q[0] + nx) + " " + (q[1] + nz) + "L" + (q[0] - nx) + " " + (q[1] - nz) + 'Z" class="d2-det-seta" data-olhar="' + L.olhar + '" style="fill:var(--d2-sel,#1c6fd6)"/>';
+});
+}
+g.innerHTML = h;
 },
 registrar: function (reg, G) {
 this._G = G || this._G;
@@ -153796,9 +155354,11 @@ var a = ativa2d(), P = P2(), d = a ? P.def(a) : null;
 if (!d || d.tipo === "desenho") { toast("Abra uma planta, corte ou elevação 2D e use a Chamada de detalhe nela.", "aviso"); return true; }
 self.armarPick(a, "chamada"); return true;
 };
-try { R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-detalhe", rotulo: "Detalhe", icone: "alvo", dica: "Detalhe da prancha hidrossanitária: desenhe um retângulo na planta em volta do trecho. A região vira um detalhe numerado das pranchas (na ordem em que foi feito); no Gerar pranchas você escolhe quais sistemas cada detalhe mostra. Sem nenhum detalhe, as pranchas saem por ambiente, como antes." }]); } catch (eHd) { }
+try { R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-detalhe", rotulo: "Detalhe", icone: "alvo", dica: "Desenhe um retângulo na planta em volta do trecho: sai o detalhe em corte, com chamadas e cota H. Na barra de opções, \"Planta\" faz a chamada de detalhe numerada das pranchas (no Gerar pranchas você escolhe os sistemas de cada uma)." }]); } catch (eHd) { }
 try { var BDd = global.BimDisciplinas; if (BDd && BDd.declarar) BDd.declarar(["hid-detalhe"], "hidraulica"); } catch (eBd) { }
-reg["hid-detalhe"] = function () { return reg["chamada-detalhe"](); };
+try { R.acrescentar("vista", "Vista", "Criar", [{ id: "detalhe-area", rotulo: "Detalhe por\nretângulo", icone: "alvo", dica: "Desenhe um retângulo na planta: sai o detalhe em corte, com a parede, o piso, a tubulação inteira, as chamadas e a cota H. Vai para o Navegador e você arrasta para a folha." }]); } catch (eDa) {}
+reg["detalhe-area"] = function () { self.armarDetalhe(); return true; };
+reg["hid-detalhe"] = function () { self.armarDetalhe(); return true; };
 reg["chamada-circular"] = function () {
 var a = ativa2d(), P = P2(), d = a ? P.def(a) : null;
 if (!d || d.tipo === "desenho") { toast("Abra uma planta, corte ou elevação 2D e use a Chamada circular nela.", "aviso"); return true; }
@@ -153960,7 +155520,7 @@ Object.keys(est.vistas).forEach(function (k) {
 if (!/^d2v-/.test(k)) return;
 var v = est.vistas[k], nv = NV.filter(function (n) { return String(n.id) === String(v.nivelId); })[0];
 if (Dv && Dv.ehAuto(k) && (!nv || !mostraKit(Dv.kitDoId(k)))) return;
-out.push({ id: k, kit: Dv ? Dv.kitDaVista(k, v) : null, auto: !!(Dv && Dv.ehAuto(k)), tipo: v.tipo, nome: v.nome, disciplina: self.efetivo(v, est).disciplina, nivel: nv ? nv.nome : "", nivelId: nv ? nv.id : null, interior: !!v.interior,
+out.push({ id: k, kit: Dv ? Dv.kitDaVista(k, v) : null, auto: !!(Dv && Dv.ehAuto(k)), tipo: v.tipo, nome: v.nome, disciplina: self.efetivo(v, est).disciplina, nivel: nv ? nv.nome : "", nivelId: nv ? nv.id : null, interior: !!v.interior, detalhe: !!v.detalhe,
 icone: { forro: "planta", estrutural: "estrutura", elevacao: "casa", corte: "corte", chamada: "alvo", desenho: "regua" }[v.tipo] || "planta" });
 });
 return out;
@@ -156271,9 +157831,15 @@ if (mod.pendenciasPreco && mod.pendenciasPreco.length) {
 h += '<div class="om-sec om-pend" data-om="pendencias-preco"><b>Preço provisório — cotar com o fornecedor (' + mod.pendenciasPreco.length + ")</b><ul>" +
 mod.pendenciasPreco.map(function (g) { return "<li><b>" + esc(g.codigo) + "</b> " + esc(curto(g.descricao.split(" — PREÇO PROVISÓRIO")[0], 90)) + " — " + moeda(g.custo.total) + " — " + esc(g.provisorio.motivo) + "</li>"; }).join("") + "</ul></div>";
 }
-if (mod.pendencias.length) {
-h += '<div class="om-sec om-pend" data-om="pendencias"><b>Fora do orçamento (' + mod.pendencias.length + ")</b><ul>";
-mod.pendencias.forEach(function (g) { h += "<li" + (g.quantidade > 0 ? ' data-om-pend-qtd="' + esc(String(g.quantidade)) + '"' : "") + "><b>" + esc(g.codigo || "sem código") + "</b> " + esc(curto(g.descricao, 70)) + (g.quantidade > 0 ? " — " + fmt(g.quantidade, 2) + " " + esc(unTela(g.unidade)) : "") + " — " + g.elementos.length + " peça(s): " + esc((g.avisos || [])[0] || g.status) + "</li>"; });
+var semPreco = mod.pendencias.filter(function (g) { return g.semPrecoBase && g.status === "pendente" && g.quantidade > 0; });
+var foraOrc = mod.pendencias.filter(function (g) { return semPreco.indexOf(g) < 0; });
+if (semPreco.length) {
+h += '<div class="om-sec om-pend" data-om="sem-preco"><b>Entram no orçamento SEM PREÇO (' + semPreco.length + ") — o total acima não as contém</b><ul>" +
+semPreco.map(function (g) { return "<li><b>" + esc(curto(g.descricao, 70)) + "</b> — " + fmt(g.quantidade, 2) + " " + esc(unTela(g.unidade)) + " — " + esc((g.avisos || [])[0] || g.status) + "</li>"; }).join("") + "</ul></div>";
+}
+if (foraOrc.length) {
+h += '<div class="om-sec om-pend" data-om="pendencias"><b>Fora do orçamento (' + foraOrc.length + ")</b><ul>";
+foraOrc.forEach(function (g) { h += "<li" + (g.quantidade > 0 ? ' data-om-pend-qtd="' + esc(String(g.quantidade)) + '"' : "") + "><b>" + esc(g.codigo || "sem código") + "</b> " + esc(curto(g.descricao, 70)) + (g.quantidade > 0 ? " — " + fmt(g.quantidade, 2) + " " + esc(unTela(g.unidade)) : "") + " — " + g.elementos.length + " peça(s): " + esc((g.avisos || [])[0] || g.status) + "</li>"; });
 h += "</ul></div>";
 }
 if (mod.foraEscopo && mod.foraEscopo.length) {
@@ -156285,7 +157851,7 @@ try {
 if (global.MarmModulo && MarmModulo.liberado() && global.MarmorariaUI && MarmorariaUI.bancadas().length)
 h += '<div class="om-sec" data-om="marm-sec"><label><input type="checkbox" data-om="marm"' + (p.marmTabela ? " checked" : "") + '> Bancadas de pedra: usar a <b>tabela de preços da marmoraria</b> (no lugar da composição de cada bancada — não soma as duas)</label></div>';
 } catch (eM2) {}
-h += '<div class="om-acoes"><button class="btn sm" data-om="atualizar">Atualizar</button><button class="btn sm primary" data-om="enviar"' + (ok.length ? "" : ' disabled title="Nenhum serviço está pronto para enviar ao orçamento."') + ">Enviar ao orçamento da obra</button></div>";
+h += '<div class="om-acoes"><button class="btn sm" data-om="atualizar">Atualizar</button><button class="btn sm primary" data-om="enviar"' + (ok.length || semPreco.length ? "" : ' disabled title="Nenhum serviço está pronto para enviar ao orçamento."') + ">Enviar ao orçamento da obra</button></div>";
 corpo.innerHTML = h;
 this._ultimo = mod;
 this._ligar(corpo);
@@ -156326,9 +157892,11 @@ var G = global.Gestao, obra = null;
 try { obra = G && G._bimSel ? Store.obter(Auth.empresaId(), "obras", G._bimSel) : null; } catch (e) {}
 var antes = []; try { antes = (Store.listarOrcamentos(Auth.empresaId()) || []).filter(function (o) { return o && o.origemBim && o.origemBim.obraId === (G && G._bimSel || null); }); } catch (e2) {}
 var tot = 0; mod.porComposicao.forEach(function (g) { if (g.status === "ok" && g.quantidade > 0 && g.custo) tot += g.custo.total; });
-var html = '<p style="font-size:13px">Vai ser criado um <b>orçamento novo</b>' + (obra ? " para a obra <b>" + esc(obra.nome) + "</b>" : "") + " com <b>" + seed.itens.length + " composição(ões)</b> do modelo — " + moeda(tot) + " de custo direto na base " + esc(this.rotuloBase()) + ". O BDI e as condições entram no orçamento, como sempre.</p>" +
+var nSemPreco = seed.itens.filter(function (it) { return it.semPreco; }).length;
+var html = '<p style="font-size:13px">Vai ser criado um <b>orçamento novo</b>' + (obra ? " para a obra <b>" + esc(obra.nome) + "</b>" : "") + " com <b>" + seed.itens.length + " composição(ões)</b> do modelo — " + moeda(tot) + (nSemPreco ? " (parcial)" : "") + " de custo direto na base " + esc(this.rotuloBase()) + ". O BDI e as condições entram no orçamento, como sempre.</p>" +
 '<div style="max-height:260px;overflow:auto"><table class="tbl" data-om="previa"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th></tr></thead><tbody>' +
-seed.itens.map(function (it) { return "<tr><td>" + esc(it.codigo) + "</td><td>" + esc(curto(it.descricao, 70)) + "</td><td>" + fmt(it.quantidade, 2) + " " + esc(unTela(it.unidade)) + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+seed.itens.map(function (it) { return "<tr><td>" + (it.semPreco ? "<b>SEM PREÇO</b>" : esc(it.codigo)) + "</td><td>" + esc(curto(it.descricao, 70)) + "</td><td>" + fmt(it.quantidade, 2) + " " + esc(unTela(it.unidade)) + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+(nSemPreco ? '<p data-om="previa-sem-preco" style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>' + nSemPreco + " item(ns) entram SEM PREÇO</b> (a SINAPI não tem composição): o total fica <b>parcial</b> até você informar o custo na planilha, e a proposta fica bloqueada.</p>" : "") +
 (seed.fora.length ? '<p style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>Não entram (' + seed.fora.length + "):</b> " + seed.fora.map(function (f) { return esc((f.codigo || "sem código") + " — " + f.motivo); }).join("; ") + "</p>" : "") +
 (seed.foraEscopo && seed.foraEscopo.length ? '<p class="muted" style="font-size:12.5px" data-om="previa-fora-escopo"><b>Fora do escopo da obra (' + seed.foraEscopo.length + "):</b> " + seed.foraEscopo.map(function (f) { return esc(String(f.descricao || "").replace(/^Fora do escopo da obra — /, "") + " (" + f.elementos.length + " peça(s))"); }).join("; ") + "</p>" : "") +
 (antes.length ? '<p class="muted" style="font-size:12.5px">Já existe ' + antes.length + " orçamento(s) feito(s) do modelo desta obra. Ele(s) fica(m) como está(ão): este é OUTRO.</p>" : "") +
@@ -156351,6 +157919,12 @@ Orcamento.addEtapa(orc, seed.nome);
 var etapa = orc.etapas[orc.etapas.length - 1], semPreco = 0, etapaConstr = etapa, etapaDem = null;
 seed.itens.forEach(function (it) {
 if (it.bloco === "demolicao") { if (!etapaDem) { Orcamento.addEtapa(orc, "Demolição (reforma) — do modelo"); etapaDem = orc.etapas[orc.etapas.length - 1]; } etapa = etapaDem; } else etapa = etapaConstr;
+if (it.semPreco) {
+Orcamento.addItem(orc, etapa.id, { codigo: "", descricao: it.descricao, unidade: it.unidade, custoUnitario: 0, custoMO: 0, custoMAT: 0, custoEQ: 0 }, it.quantidade);
+var nvS = etapa.itens[etapa.itens.length - 1]; if (nvS) { nvS.bimElementos = (it.elementos || []).slice(0, 200); nvS.semPrecoBase = { motivo: it.semPreco.motivo }; }
+semPreco++;
+return;
+}
 if (it.mercado) {
 Orcamento.addItem(orc, etapa.id, { codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, custoUnitario: it.mercado.custoUnitario, custoMO: it.mercado.custoMO || 0, custoMAT: it.mercado.custoMO ? 0 : it.mercado.custoUnitario, custoEQ: 0, baseFonte: it.mercado.baseFonte || "MERCADO" }, it.quantidade);
 var nvM = etapa.itens[etapa.itens.length - 1]; if (nvM) nvM.bimElementos = (it.elementos || []).slice(0, 200);
@@ -156385,7 +157959,7 @@ base: this.rotuloBase(), composicoes: seed.itens.length, fora: seed.fora.length 
 var g = Store.salvarOrcamento(Auth.empresaId(), orc);
 if (!g) { toast("Não gravei o orçamento (armazenamento cheio ou lista ilegível). Nada foi criado.", "erro", 9000); return null; }
 try { console.info("[orcmodelo] orçamento criado " + orc.id + " (" + seed.itens.length + " itens, obra " + orc.origemBim.obraId + ")"); } catch (eC) {}
-toast("Orçamento \"" + orc.nome + "\" criado: " + seed.itens.length + " composição(ões)" + (semPreco ? ", " + semPreco + " sem preço na base — revise" : "") + ". Abra em Orçamentos.", "ok", 9000);
+toast("Orçamento \"" + orc.nome + "\" criado: " + seed.itens.length + " composição(ões)" + (semPreco ? ", " + semPreco + " sem preço — o total está PARCIAL, revise" : "") + ". Abra em Orçamentos.", "ok", 9000);
 return orc;
 }
 };
@@ -159417,7 +160991,7 @@ sec.push({ nome: "Identidade", params: pk });
 var cx = this._ultimaRede ? this._ultimaRede.conexoes.filter(function (x) { return x.id === id; })[0] : null;
 if (!cx) return null;
 titulo = cx.nome + (cx.forcada ? " (escolhida)" : " (automática)");
-sp = cx.material && /^duto_/.test(cx.material) ? { status: "pendente", motivo: "conexão de duto é orçada em m² de chapa" } : I.sinapiDe({ peca: cx.tipo, sistema: cx.sistema, material: cx.material, aplicacao: cx.aplicacao, dn: cx.dn, dn2: cx.dn2 });
+sp = cx.material && /^duto_/.test(cx.material) ? { status: "pendente", motivo: "conexão de duto é orçada em m² de chapa" } : I.sinapiConexao(cx);
 sec.push({ nome: "Identidade", params: [ro("ic:tipo", "Conexão", cx.nome), ro("ic:dn", "DN", cx.dn + (cx.dn2 ? " × " + cx.dn2 : "")), ro("ic:mat", "Material", (I.MATERIAIS[cx.material] || {}).nome),
 ro("ic:ramos", "Trechos", cx.ramos.join(", "), "A conexão é deduzida da geometria: mude os trechos, ela muda junto. Não se apaga à parte.")] });
 var HSp = global.HidSelecao, pc0 = null, cmp0 = [];
@@ -208733,7 +210307,7 @@ var x; try { x = P.gerar(r, opcoesPranchas()); } catch (e) { toast("Pranchas: " 
 if (!x || !x.ok || !arr(x.folhas).length) { toast("Pranchas: " + ((x && arr(x.avisos)[0]) || "nada gerado") + ".", "erro", 9000); return; }
 U.pranchas = x; U.modo = "pranchas"; render();
 var env = null; try { env = global.MetalFolhasBim ? global.MetalFolhasBim.enviar(x, {}) : null; } catch (eF) { env = null; }
-status("Pranchas da estrutura desenhada: " + x.folhas.length + " folhas" + (env ? " (também em Navegador › Folhas)." : "."));
+status("Pranchas da estrutura desenhada: " + x.folhas.length + " folhas" + (env && env.cancelado ? " (as Folhas do BIM ficaram como estavam)." : env ? " (também em Navegador › Folhas)." : "."));
 }
 function solucoesAvisoPrancha(a) {
 a = String(a);
@@ -209398,7 +210972,7 @@ var op = this.opFolhas(); op.codigo = "EST-MET"; op.formato = "A1";
 var r = X.gerar(M, op); if (!r.ok) { toast("Pranchas executivas: " + (r.avisos[0] || "nada gerado"), "erro", 9000); return false; }
 var env = null; try { env = MF.enviar(r, { abrir: true, origem: "metalica-executivo", nome: "Pranchas executivas da estrutura metálica" }); } catch (e) { env = null; }
 var ruim = r.conferencia.filter(function (c) { return c.textoTexto.length || c.textoTraco.length || c.foraDaArea || c.vistasSobrepostas || c.semLugar.length; });
-toast(r.folhas.length + " pranchas executivas" + (env ? " em Navegador › Folhas" + (env.atualizou ? " (atualizadas)" : "") : " (sem as Folhas do BIM abertas)") + ". Ligações saem como A DIMENSIONAR - NÃO VERIFICADAS." + (ruim.length ? " Conferir sobreposição: " + ruim.map(function (c) { return c.folha; }).join(", ") : ""), ruim.length ? "aviso" : "ok", 10000);
+toast(r.folhas.length + " pranchas executivas" + (env && env.cancelado ? " (as Folhas do BIM ficaram como estavam)" : env ? " em Navegador › Folhas" + (env.atualizou ? " (atualizadas)" : "") : " (sem as Folhas do BIM abertas)") + ". Ligações saem como A DIMENSIONAR - NÃO VERIFICADAS." + (ruim.length ? " Conferir sobreposição: " + ruim.map(function (c) { return c.folha; }).join(", ") : ""), ruim.length ? "aviso" : "ok", 10000);
 this.ultimo = { tipo: "executivo", folhas: r.folhas.length, conferencia: r.conferencia, avisos: r.avisos };
 return r;
 },
@@ -253054,6 +254628,7 @@ BimBarraOpcoes.substituiPainel = function () {
 if (!this.ativa()) return false;
 try { return !!(global.BimShell && global.BimShell.raiz && global.BimShell.raiz() && global.BimShell.raiz().querySelector(".rv-fita")); } catch (e) { return false; }
 };
+BimBarraOpcoes.externa = function (x) { UIst.ext = x && x.campos ? x : null; if (this.ativa()) this.pintar(); return !!UIst.ext; };
 BimBarraOpcoes.slot = function () { var e = this._garantir(); return e ? e.querySelector('[data-bbo="slot"]') : null; };
 BimBarraOpcoes.elemento = function () { return UIst.el; };
 BimBarraOpcoes.ferramenta = function () { return UIst.sub; };
@@ -253082,7 +254657,7 @@ try { if (global.BimBarraSnaps && global.BimBarraSnaps.garantir) global.BimBarra
 return this.pintar();
 };
 function opcoes(lista, valor) {
-function op(o) { return '<option value="' + esc(o.id) + '"' + (String(o.id) === String(valor) ? " selected" : "") + ">" + esc(o.rotulo) + "</option>"; }
+function op(o) { return '<option value="' + esc(o.id) + '"' + (String(o.id) === String(valor) ? " selected" : "") + (o.inativo ? " disabled" : "") + ">" + esc(o.rotulo) + "</option>"; }
 if (!lista.some(function (o) { return o.grupo; })) return lista.map(op).join("");
 var soltos = [], ordem = [], por = {};
 lista.forEach(function (o) { if (!o.grupo) { soltos.push(o); return; } if (!por[o.grupo]) { por[o.grupo] = []; ordem.push(o.grupo); } por[o.grupo].push(o); });
@@ -253166,6 +254741,11 @@ BimBarraOpcoes.pintar = function () {
 var el = this._garantir(); if (!el) return false;
 var sub = UIst.sub, corpo = el.querySelector('[data-bbo="corpo"]'), slot = el.querySelector('[data-bbo="slot"]');
 el.setAttribute("data-bbo-sub", sub || "");
+if (!sub && UIst.ext) {
+var x = UIst.ext;
+corpo.innerHTML = '<span class="bbo-nome">' + esc(x.rotulo) + "</span>" + x.campos.map(function (c2) { return campoSel("ext:" + c2.id, c2.rotulo, c2.opcoes, c2.valor, c2.dica); }).join("");
+this._fecharMenu(); return true;
+}
 if (!sub) { corpo.innerHTML = '<span class="bbo-nome bbo-vazio">Modificar</span>'; this._fecharMenu(); return true; }
 var c = this.cfg(sub), h = '<span class="bbo-nome">' + esc(this._nome(sub)) + "</span>";
 var b2 = this._camposB2(sub, c);
@@ -253258,8 +254838,10 @@ marcar: v ? "Marcador ligado: a próxima porta/janela já nasce identificada na 
 }
 });
 el.addEventListener("change", function (e) {
-var t = e.target, sub = UIst.sub; if (!sub || !t) return;
+var t = e.target, sub = UIst.sub; if (!t) return;
 var k = t.getAttribute("data-bbo"); if (!k) return;
+if (k.indexOf("ext:") === 0) { var x = UIst.ext; if (x) { x.campos.forEach(function (c2) { if ("ext:" + c2.id === k) c2.valor = t.value; }); if (x.mudar) x.mudar(k.slice(4), t.value); } return; }
+if (!sub) return;
 self._campo(sub, k, t.value, t);
 });
 el.addEventListener("wheel", function (e) {
@@ -258247,14 +259829,33 @@ return o.__explId;
 function assinatura() {
 var s = "";
 modelos().forEach(function (mo) { s += mo.mid + ":" + idDe(mo.grupo) + ":" + idDe(mo.elementos) + ":" + (mo.elementos ? mo.elementos.length : 0) + ":" + (mo.grupo ? mo.grupo.children.length : 0) + "|"; });
+if (modelos().some(semPavimento)) s += niveisDoProjeto().map(function (n) { return n.nome + "@" + n.y + "/" + (n.pe || ""); }).join(",");
 return s;
+}
+function semPavimento(mo) { return !!(mo && mo.editor && !(mo.pavimentos || []).some(function (p) { return p && p.eids; })); }
+function niveisDoProjeto() {
+var L = []; try { L = global.Bim2D && global.Bim2D.niveis ? global.Bim2D.niveis() || [] : []; } catch (_) { L = []; }
+return L.map(function (n) { return { nome: n.nome, y: +n.y, pe: +(n.pe || n.peDireito || n.peDireitoDeclarado) || null }; });
+}
+var _cx = new THREE.Box3();
+function pavimentosPelaCota(mo, pavPorUid) {
+var F = E.faixasDosNiveis(niveisDoProjeto()), pes = {};
+if (!F.length || !mo.grupo) return;
+mo.grupo.children.forEach(function (m) {
+if (!m.isMesh || m.userData.expressID == null || !m.geometry || !m.geometry.attributes || !m.geometry.attributes.position) return;
+if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+_cx.copy(m.geometry.boundingBox).applyMatrix4(m.userData._matFechada || m.matrix);
+var u = mo.mid + ":" + m.userData.expressID; if (isFinite(_cx.min.y) && !(pes[u] <= _cx.min.y)) pes[u] = _cx.min.y;
+});
+Object.keys(pes).forEach(function (u) { pavPorUid[u] = E.pavimentoDaCota(pes[u], F); });
 }
 function reindexar() {
 var s = assinatura();
 if (s === sig && plano) return plano;
 sig = s; malhas = {}; caixas = {}; listaUids = [];
-var pecas = [], nVol = 0, pavPorUid = {};
+var pecas = [], nVol = 0, pavPorUid = {}, doEditor = false;
 modelos().forEach(function (mo) {
+if (semPavimento(mo)) { pavimentosPelaCota(mo, pavPorUid); doEditor = true; }
 var pvs = (mo.pavimentos || []).filter(function (p) { return p && p.eids; }).slice();
 pvs.sort(function (a, b) { return (a.y0 == null ? 1e9 : a.y0) - (b.y0 == null ? 1e9 : b.y0); });
 pvs.forEach(function (pv, i) {
@@ -258273,7 +259874,7 @@ if (e.vol) nVol++;
 pecas.push({ uid: e.uid, modulo: e.vol ? e.vol.modulo : null, carimbo: e.vol ? (e.vol.explodir || "") : "", pav: pv.nome, y0: pv.y0, y1: pv.y1 });
 });
 });
-plano = E.plano(pecas, { matriz: matriz() });
+plano = E.plano(pecas, { matriz: matriz(), folga: doEditor ? E.FOLGA_EDITOR : 0 });
 plano.nVol = nVol; plano.nPecas = pecas.length;
 return plano;
 }
@@ -258292,7 +259893,7 @@ comprimento: v.comprimento || "", furos: fu, ligacoes: lg, ficha: fi, nFuros: fu
 function info() {
 var p = reindexar();
 return { modos: p.modos.map(function (m) { return { id: m.id, nome: m.nome, n: m.n }; }), auto: !!p.auto, nPecas: p.nPecas, nVol: p.nVol,
-motivo: p.modos.length ? "" : (p.nPecas ? "Este modelo não traz peças com afastamento definido e tem um só pavimento: não há o que explodir." : "Nenhum modelo aberto.") };
+motivo: p.modos.length ? "" : (p.nPecas ? "As peças deste modelo estão todas no mesmo pavimento e nenhuma traz afastamento definido: não há o que explodir." : "Nenhum modelo aberto.") };
 }
 function contarVertices() {
 var n = 0, temAg = false;
@@ -258326,6 +259927,11 @@ var b = holder._explBase; if (!b) return;
 if (b.arr === attr.array) { attr.array.set(b.base); attr.needsUpdate = true; }
 holder._explBase = null;
 }
+function fantasma(f) {
+var g = S._focoFantasma ? S._focoFantasma() : null; if (!g || !g.cheio) return;
+f(g.cheio, g.geo.attributes.position, "iniVert", "nVert");
+if (g.linhasGeo) f(g.tracos, g.linhasGeo.attributes.position, "ini", "n");
+}
 function movel() { var ks = Object.keys(dMap); Object.keys(dMap2).forEach(function (u) { if (!dMap[u]) ks.push(u); }); return ks; }
 function aplicar(k, k2) {
 if (k2 === undefined) k2 = est2.k;
@@ -258348,6 +259954,7 @@ if (mo._agreg) mescladas(mo._agreg).forEach(function (pt) { moverBuffer(pt, pt.m
 var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
 if (ar && ar.ls) moverBuffer(ar, ar.ls.geometry.attributes.position, ar.faixas, k, k2, "ini", "n");
 });
+fantasma(function (h, attr, a, b) { moverBuffer(h, attr, h.faixas, k, k2, a, b); });
 ativoAplicado = true;
 }
 function finalizar() {
@@ -258365,6 +259972,7 @@ if (mo._agreg) mescladas(mo._agreg).forEach(function (pt) { soltarBase(pt, pt.ma
 var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
 if (ar && ar.ls) soltarBase(ar, ar.ls.geometry.attributes.position);
 });
+fantasma(function (h, attr) { soltarBase(h, attr); });
 ativoAplicado = false;
 }
 function precisaReaplicar() {
@@ -258374,6 +259982,7 @@ if (mo._agreg) mescladas(mo._agreg).forEach(function (pt) { var b = pt._explBase
 var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
 if (ar && ar.ls) { var b2 = ar._explBase; if (!b2 || b2.arr !== ar.ls.geometry.attributes.position.array) r = true; }
 });
+fantasma(function (h, attr) { if (!h._explBase || h._explBase.arr !== attr.array) r = true; });
 movel().forEach(function (u) { (malhas[u] || []).forEach(function (m) { if (!m.userData._explPos0) r = true; }); });
 return r;
 }
@@ -259813,13 +261422,15 @@ var ABA_ACABAMENTOS = [
 { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] }
 ];
 var ABA_INSTALACOES = [
-{ nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo"] },
-{ nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-equipar", "ifc-instalacoes-hid"] },
+{ nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo", "ifc-instalacoes-hid"] },
+{ nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-equipar"] },
 { nome: "Rede de tubos", ids: ["cota", { grupo: "gm-cota-rede", rotulo: "Cotar a\nrede", icone: "regua", disc: "hidraulica", grande: true,
 dica: "Cota e numera a rede de uma vez: os trechos iguais ao último tocado, a rede inteira à vista, a numeração R01-T001…, a planilha por ramal e a limpeza das cotas.",
-itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] }] },
-{ nome: "Anotar", ids: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] },
-{ nome: "Verificar e documentar", ids: ["verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
+itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] },
+{ grupo: "gm-etq-rede", rotulo: "Etiquetar\nos tubos", icone: "nota", disc: "hidraulica", grande: true,
+dica: "Etiqueta os tubos da planta aberta (sistema, DN e inclinação): todos, só os que faltam, arrumar as etiquetas, seta de escoamento e cota de fundo.",
+itens: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] }] },
+{ nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
 ];
 var ABA_ELETRICA = [
 { nome: "Elétrica · Modelar", ids: ["eletroduto", "eletrocalha", "ele-m-caixa", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "ele-m-aparelhos"] },
@@ -259900,7 +261511,7 @@ var ABA_ANOTAR = [
 { nome: "Identificar", ids: ["identificar-categoria", "identificar-todos"] }
 ];
 var ABA_DETALHAR = [
-{ nome: "Detalhe 2D", ids: ["p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
+{ nome: "Detalhe 2D", ids: ["detalhe-area", "p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
 { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
 { nome: "Revisões", ids: ["p7-nuvem", "p7-revisoes"] },
 { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }
@@ -260091,10 +261702,17 @@ var A = r.ABAS;
 for (var i = A.length - 1; i >= 0; i--) if (A[i].tipo !== "backstage" && !arr(A[i].paineis).length) A.splice(i, 1);
 this._ordenar();
 this._orgAssin = this._assinFita();
+this._ligarGrupos();
 if (ctx) this.aplicarContexto(ctx);
 var ids = r.ids(), vistos = {}, rep = [];
 ids.forEach(function (id) { if (vistos[id]) rep.push(id); vistos[id] = 1; });
 return { ok: !rep.length, repetidos: rep, antes: antes, depois: ids.length };
+},
+_ligarGrupos: function () {
+var r = R(), c = CMD(), self = this, novos = {}, n = 0; if (!r || !c || !c.tem || !this._G) return 0;
+this.grupos().forEach(function (g) { if (r.comando(g.grupo) && !c.tem(g.grupo)) { novos[g.grupo] = function () { return self.menuGrupo(g.grupo); }; n++; } });
+if (n) c.registrar(novos);
+return n;
 },
 _selecao: function () { var b = B(); try { return (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { return []; } },
 _instEstado: function () { var b = B(); try { var e = b && b.editarEstado ? b.editarEstado() : null; return e && e.estado ? (e.estado.instalacoes || null) : null; } catch (e2) { return null; } },
@@ -266365,6 +267983,11 @@ IFCFOOTING: ["EST-FUNDACAO", "forte"], IFCPILE: ["EST-FUNDACAO", "forte"], IFCRE
 IFCPIPESEGMENT: ["HID-TUBULACAO", "medio"], IFCFLOWSEGMENT: ["HID-TUBULACAO", "medio"], IFCPIPEFITTING: ["HID-TUBULACAO", "medio"],
 IFCFLOWFITTING: ["HID-TUBULACAO", "medio"], IFCSANITARYTERMINAL: ["HID-APARELHO", "leve"], IFCFLOWTERMINAL: ["HID-APARELHO", "leve"],
 IFCCABLECARRIERSEGMENT: ["ELE-ELETRODUTO", "medio"], IFCSITE: ["TER-TERRENO", "medio"], IFCGEOGRAPHICELEMENT: ["TER-TERRENO", "medio"],
+IFCVALVE: ["HID-REGISTRO", "medio"], IFCFLOWCONTROLLER: ["HID-REGISTRO", "medio"], IFCWASTETERMINAL: ["HID-APARELHO", "leve"], IFCDISTRIBUTIONCHAMBERELEMENT: ["HID-CAIXA", "medio"],
+IFCFLOWSTORAGEDEVICE: ["HID-RESERVATORIO", "medio"], IFCTANK: ["HID-RESERVATORIO", "medio"], IFCPUMP: ["HID-EQUIPAMENTO", "medio"], IFCFLOWMETER: ["HID-EQUIPAMENTO", "medio"], IFCFIRESUPPRESSIONTERMINAL: ["INC-APARELHO", "leve"],
+IFCCABLECARRIERFITTING: ["ELE-ELETRODUTO", "medio"], IFCCABLESEGMENT: ["ELE-CABO", "leve"], IFCJUNCTIONBOX: ["ELE-CAIXA", "leve"], IFCOUTLET: ["ELE-TOMADA", "leve"], IFCSWITCHINGDEVICE: ["ELE-INTERRUPTOR", "leve"],
+IFCLIGHTFIXTURE: ["ELE-LUMINARIA", "leve"], IFCELECTRICDISTRIBUTIONBOARD: ["ELE-QUADRO", "medio"], IFCDISTRIBUTIONBOARD: ["ELE-QUADRO", "medio"], IFCELECTRICAPPLIANCE: ["ELE-EQUIPAMENTO", "leve"],
+IFCDUCTSEGMENT: ["CLI-DUTO", "medio"], IFCDUCTFITTING: ["CLI-DUTO", "medio"], IFCSYSTEMFURNITURE: ["ARQ-MOBILIARIO", "leve"],
 IFCBUILDINGELEMENTPROXY: ["ARQ-GENERICO", "medio"]
 };
 function categoria(ifc) { return CATEGORIAS[String(ifc || "").toUpperCase()] || ["ARQ-GENERICO", "medio"]; }
@@ -266372,7 +267995,8 @@ var FASE_DXF = { demolido: ["DEMOLIDO", "DEMOLIDO"], temporario: ["TEMPORARIO", 
 var CAMADA_CLASSE = [
 ["d2-eixo-g", "ANOT-EIXO"], ["d2-marca", "ANOT-MARCA-CORTE"], ["d2-nivel", "ANOT-NIVEL"], ["d2-titulo", "ANOT-TITULO"],
 ["d2-amb-legenda", "ANOT-LEGENDA"], ["d2-ambientes", "ARQ-AMBIENTE-IDENT"], ["d2-inst", "INST-REDE"], ["d2-cad", "CAD-VINCULO"],
-["d2-cota", "ANOT-COTA"], ["d2-acima", "ANOT-ACIMA"], ["d2-bloco-planta", "ARQ-BLOCOS"], ["d2-esquadrias", "ANOT-ESQUADRIA"]
+["d2-cota", "ANOT-COTA"], ["d2-acima", "ANOT-ACIMA"], ["d2-bloco-planta", "ARQ-BLOCOS"], ["d2-esquadrias", "ANOT-ESQUADRIA"],
+["d2-det-camada", "ARQ-PAREDE-DIVISA"], ["d2-det-nucleo", "ARQ-PAREDE-DIVISA"], ["d2-det-piso", "ARQ-PISO-CORTE"], ["d2-det-lobo", "HID-TUBULACAO-CORTE"], ["d2-det-boca", "HID-TUBULACAO-CORTE"], ["d2-det-s", "HID-TUBULACAO-CORTE"], ["d2-det-quebra", "ANOT-QUEBRA"]
 ];
 function num(v) { var n = Math.round((+v || 0) * 1e6) / 1e6; if (Math.abs(n) < 1e-9) n = 0; return String(n); }
 function txtDxf(s) {
@@ -266430,12 +268054,21 @@ var PADROES_HATCH = {
 cruzada: { nome: "RA-CRUZADA", fam: [{ a: 45, dxl: 0, dyl: 0.75 }, { a: 135, dxl: 0, dyl: 0.75 }] },
 tijolo: { nome: "RA-TIJOLO", fam: [{ a: 0, dxl: 0, dyl: 0.4 }, { a: 90, dxl: 0.4, dyl: 0.67, dash: [0.4, -0.4] }] },
 concreto: { nome: "RA-CONCRETO", fam: [{ a: 0, dxl: 0.45, dyl: 0.45, dash: [0, -0.9] }, { a: 63, dxl: 0.9, dyl: 1.7, dash: [0, -1.8] }] },
+areia: { nome: "RA-AREIA", fam: [{ a: 0, dxl: 0.47, dyl: 0.47, dash: [0, -0.94] }] },
+gesso: { nome: "RA-GESSO", fam: [{ a: 0, dxl: 0.19, dyl: 0.19, dash: [0, -0.38] }] },
+brita: { nome: "RA-BRITA", fam: [{ a: 0, dxl: 0.8, dyl: 0.8, dash: [0.5, -1.1] }, { a: 60, dxl: 0.8, dyl: 0.8, dash: [0.5, -1.1] }, { a: 120, dxl: 0.8, dyl: 0.8, dash: [0.5, -1.1] }] },
+terra: { nome: "RA-TERRA", fam: [{ a: 45, dxl: 0, dyl: 1.2, dash: [1, -0.8] }, { a: 45, dxl: 0, dyl: 1.45, dash: [1, -0.8] }, { a: 0, dxl: 0.6, dyl: 1.3, dash: [0, -1.2] }] },
+madeira: { nome: "RA-MADEIRA", fam: [{ a: 0, dxl: 0.9, dyl: 0.32, dash: [1.7, -0.2] }] },
+isolamento: { nome: "RA-ISOLAMENTO", fam: [{ a: 65, dxl: 0, dyl: 1.1 }, { a: 115, dxl: 0, dyl: 1.1 }] },
+telha: { nome: "RA-TELHA", fam: [{ a: 45, dxl: 0, dyl: 0.95 }] },
 "wf-osb": { nome: "RA-WF-OSB", fam: [{ a: 45, dxl: 0, dyl: 0.5, dash: [1.4, -0.5] }, { a: 135, dxl: 0, dyl: 0.5, dash: [1.4, -0.5] }] },
 "wf-gesso": { nome: "RA-WF-GESSO", fam: [{ a: 0, dxl: 0.35, dyl: 0.35, dash: [0, -0.7] }] },
 "wf-cimenticia": { nome: "RA-WF-CIMENT", fam: [{ a: 45, dxl: 0, dyl: 0.35 }] },
 "wf-la": { nome: "RA-WF-LA", fam: [{ a: 0, dxl: 0, dyl: 0.8, dash: [1.2, -0.6] }, { a: 90, dxl: 0.6, dyl: 1.2, dash: [0.6, -1.8] }] },
 "wf-ripa": { nome: "RA-WF-RIPA", fam: [{ a: 90, dxl: 0, dyl: 0.8 }] }
 };
+var PRE_P6 = { solido: "solido", cinza: "cinza", aco: "aco", alvenaria: "hachura", bloco: "cruzada", concreto: "concreto", areia: "areia", gesso: "gesso", brita: "brita", terra: "terra", madeira: "madeira", isolamento: "isolamento", telha: "telha" };
+var LT_P6 = { oculta: "TRACEJADO", projecao: "PROJECAO", centro: "TRACO-PONTO", eixo: "TRACO-PONTO", corte: "TRACO-PONTO", limite: "TRACO-PONTO", demolido: "DEMOLIDO" };
 var WF_CAMADA = { osb: ["WF-OSB", "wf-osb"], gesso: ["WF-GESSO", "wf-gesso"], cimenticia: ["WF-CIMENTICIA", "wf-cimenticia"], la: ["WF-LA", "wf-la"], ripa: ["WF-RIPA", "wf-ripa"], imper: ["WF-IMPERMEABILIZACAO", null], solido: ["WF-CAMADA", null] };
 var WF_LINHA = { membrana: "WF-MEMBRANA", vapor: "WF-BARREIRA-VAPOR" };
 function wfCamadaMontante(tipo) { return /^guia/.test(tipo) ? "WF-GUIA" : (/^(verga|peitoril|espacador)/.test(tipo) ? "WF-VERGA" : "WF-MONTANTE"); }
@@ -266869,11 +268502,12 @@ if (tag === "g" || tag === "svg") { if (fecha) pilha.pop(); else if (!auto) pilh
 if (tag === "text") {
 if (!fecha) { txtAberto = { a: a, s: "" }; if (auto) txtAberto = null; continue; }
 var t = txtAberto; txtAberto = null; if (!t || pulado(t.a["class"])) continue;
-var tr = t.a.transform || "", mt = /translate\(([-\d.eE]+)[ ,]+([-\d.eE]+)\)/.exec(tr), mr = /rotate\(([-\d.eE]+)\)/.exec(tr), ms = /scale\(([-\d.eE]+)\)/.exec(tr);
+var tr = t.a.transform || "", mt = /translate\(([-\d.eE]+)[ ,]+([-\d.eE]+)\)/.exec(tr), mr = /rotate\(([-\d.eE]+)\)/.exec(tr), ms = /scale\((?:[-\d.eE]+[ ,]+)?([-\d.eE]+)\)/.exec(tr);
 var fs = +(t.a["font-size"] || 100), sc = ms ? +ms[1] : 1, x = mt ? +mt[1] : +(t.a.x || 0), y = mt ? +mt[2] : +(t.a.y || 0);
 var p = xf.pt(x, y);
 if (!dentro(p[0], p[1], opts.recorte)) continue;
 var etx = doc.texto(camadaAtual(t.a["class"]), p[0], p[1], fs * sc * xf.s * 0.7, desesc(t.s), -(mr ? +mr[1] : 0), t.a["text-anchor"] === "middle");
+if (etx && t.a["text-anchor"] === "end") etx.direita = true;
 var ctx2 = corDoStyle(t.a.style); if (etx && ctx2) etx.cor = ctx2;
 continue;
 }
@@ -266885,9 +268519,9 @@ var da = String(a["stroke-dasharray"] || "").trim().split(/[\s,]+/).filter(Boole
 var lt = da >= 4 ? "TRACO-PONTO" : da >= 2 ? "TRACEJADO" : null, n0 = doc.entidades.length;
 if (tag === "line") seg(cam, +a.x1, +a.y1, +a.x2, +a.y2);
 else if (tag === "path") pathPts(a.d || "").forEach(function (c) { poli(cam, c.pts, c.fechado); });
-if (lt) for (var ie = n0; ie < doc.entidades.length; ie++) doc.entidades[ie].lt = lt;
 else if (tag === "circle") { var pc = xf.pt(+a.cx, +a.cy); if (dentro(pc[0], pc[1], opts.recorte)) doc.circulo(cam, pc[0], pc[1], +a.r * xf.s); }
 else if (tag === "rect") { var x0 = +a.x, y0 = +a.y, w = +a.width, hh = +a.height; poli(cam, +a.rx >= hh / 2 - 1e-6 && w > hh ? capsula(x0, y0, w, hh) : [[x0, y0], [x0 + w, y0], [x0 + w, y0 + hh], [x0, y0 + hh]], true); }
+if (lt) for (var ie = n0; ie < doc.entidades.length; ie++) doc.entidades[ie].lt = lt;
 var cDx = corDoStyle(a.style); if (cDx) for (var ic = n0; ic < doc.entidades.length; ic++) doc.entidades[ic].cor = cDx;
 }
 function capsula(x, y, w, h) {
@@ -266918,17 +268552,48 @@ var rec = opts.recorte || null;
 var estCota = opts.estiloCota || doc.estiloCota("RA 1-" + e.escala, { escala: k, fator: 1, texto: e.textoCota, casas: e.unidade === "m" ? e.casas : 0, traco: 1.6 });
 var camadasUsadas = doc._usadas = doc._usadas || {};
 function cam(nome, mm, lt) { return doc.camada(pre + nome, mm, lt); }
-var lin = dados.linhas || [], lifc = dados.linhasIfc || [];
+var EST = dados.p6Estilos || null;
+function estDe(ch) { return EST ? (EST[ch] || EST._ || null) : null; }
+function vestir(ent, s) {
+if (!ent || !s) return ent;
+var cr = s.meioTom ? "#9aa0a6" : String(s.cor || "").toLowerCase();
+if (/^#[0-9a-f]{6}$/.test(cr) && cr !== "#000000") ent.cor = cr;
+if (LT_P6[s.padrao]) ent.lt = LT_P6[s.padrao];
+return ent;
+}
+function encheDe(s, ch) {
+if (!s) return e.preenchimento === "vazio" ? null : { pre: e.preenchimento };
+if (e.corteForcado && /wall|parede/i.test(ch)) return e.preenchimento === "vazio" ? null : { pre: e.preenchimento };
+var q = PRE_P6[s.preench]; if (!q) return null;
+if (q === "solido" || q === "cinza" || q === "aco") return { pre: "solido", cor: s.meioTom ? "#cfd3d8" : (s.corPreench || { solido: "#3a3a3a", cinza: "#cfd3d8", aco: "#1f1f1f" }[q]) };
+return { pre: q, cor: s.meioTom ? "#9aa0a6" : (s.corPreench || null) };
+}
+var lin = dados.linhas || [], lifc = dados.linhasIfc || [], lk = dados.linhasK || [], lcor = dados.linhasCor || [];
 lin.forEach(function (l, i) {
+var sl = estDe(lk[i] || "_"); if (sl && sl.visivel === false) return;
 var c = categoria(lifc[i]), n = cam(c[0] + "-VISTA", pn.vista);
 var p1 = xf.pt(l[0], l[1]), p2 = xf.pt(l[2], l[3]), r = recortarSeg(p1[0], p1[1], p2[0], p2[1], rec);
-if (r) doc.linha(n, r[0], r[1], r[2], r[3]);
+if (r) { var eL = vestir(doc.linha(n, r[0], r[1], r[2], r[3]), sl); if (eL && lcor[i]) eL.cor = lcor[i]; }
 });
+var par = EST && D2.P6 && D2.P6.paredes ? D2.P6.paredes({ cortes: (dados.cortes || []).filter(function (c) { return !FASE_DXF[c.fase]; }), p6Recorte: dados.p6Recorte }, e) : {};
+Object.keys(par).forEach(function (ch) {
+var sp = estDe(ch); if (sp && (sp.visivel === false || sp.oculto)) return;
+[[par[ch].segs.ext, cam("ARQ-PAREDE-CORTE", pn.corte)], [par[ch].segs.int, cam("ARQ-PAREDE-DIVISA", pn.vista)]].forEach(function (g) {
+g[0].forEach(function (l) { var a = xf.pt(l[0], l[1]), b = xf.pt(l[2], l[3]), r = recortarSeg(a[0], a[1], b[0], b[1], rec); if (r) vestir(doc.linha(g[1], r[0], r[1], r[2], r[3]), sp); });
+});
+});
+function nucleosDe(c) {
+var dt = dados.detalhe, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; if (!dt || !/wall|parede/i.test(c.k || "")) return [];
+(c.pts || []).forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
+return (dt.camadas || []).filter(function (q) { var mx = (q.x0 + q.x1) / 2, my = (q.y0 + q.y1) / 2; return q.nucleo && mx > x0 && mx < x1 && my > y0 && my < y1; })
+.map(function (q) { return [[q.x0, q.y0], [q.x1, q.y0], [q.x1, q.y1], [q.x0, q.y1]].map(function (t) { return xf.pt(t[0], t[1]); }); });
+}
 var hach = {};
 (dados.cortes || []).forEach(function (c) {
+var sc = estDe(c.k || "_"), naUniao = !!par[c.k || "_"] && !c.arcos && (c.fechado || c.doRecorte), semTraco = c.semContorno || naUniao; if (sc && (sc.visivel === false || sc.oculto)) return;
 var ct = categoria(c.rev ? "IFCCOVERING.REVEST" : c.ifc), mm = ct[1] === "forte" ? pn.corte : ct[1] === "medio" ? pn.marca : pn.vista;
 var fz = FASE_DXF[c.fase];
-if (fz) {
+if (fz) { if (c.semContorno) return;
 var nf = cam(ct[0] + "-" + fz[0], mm, fz[1]), Pf = (c.pts || []).map(function (q) { return xf.pt(q[0], q[1]); });
 if (Pf.length < 2) return;
 if (!rec || Pf.every(function (q) { return dentro(q[0], q[1], rec); })) { doc.poli(nf, Pf, !!c.fechado); return; }
@@ -266940,19 +268605,22 @@ var P = (c.pts || []).map(function (q) { return xf.pt(q[0], q[1]); });
 if (P.length < 2) return;
 var todo = !rec || P.every(function (q) { return dentro(q[0], q[1], rec); });
 if (todo) {
-doc.poli(n, P, !!c.fechado);
-if (c.fechado && P.length >= 3 && e.preenchimento !== "vazio") (hach[ct[0]] = hach[ct[0]] || []).push(P);
+if (!semTraco) vestir(doc.poli(n, P, !!c.fechado), sc);
+var en = c.fechado && P.length >= 3 ? encheDe(sc, c.k || "_") : null, hk = en ? (sc ? ct[0] + "|" + en.pre + "|" + (en.cor || "") : ct[0]) : "";
+if (en) (hach[hk] = hach[hk] || { cat: ct[0], pre: en.pre, cor: en.cor || null, doEstilo: !!sc, lacos: [] }).lacos.push.apply(hach[hk].lacos, nucleosDe(c).length ? nucleosDe(c) : [P]);
 } else {
-for (var i = 0; i + 1 < P.length + (c.fechado ? 1 : 0); i++) {
+if (!semTraco) for (var i = 0; i + 1 < P.length + (c.fechado ? 1 : 0); i++) {
 var a = P[i], b = P[(i + 1) % P.length], r = recortarSeg(a[0], a[1], b[0], b[1], rec);
-if (r) doc.linha(n, r[0], r[1], r[2], r[3]);
+if (r) vestir(doc.linha(n, r[0], r[1], r[2], r[3]), sc);
 }
 }
 });
-var prE = e.preenchimento, solD = { cinza: { cor: "#cfd3d8" }, solido: { cor: "#3a3a3a" }, preto: { aci: 7 } }[prE];
-Object.keys(hach).forEach(function (ct) {
-if (solD) doc.hachura(cam("HACHURA-" + ct, pn.cota), hach[ct], null, true, solD);
-else doc.hachura(cam("HACHURA-" + ct, pn.cota), hach[ct], 1.6 * k * xf.s, false, PADROES_HATCH[prE] ? { padrao: prE } : null);
+var SOL_D = { cinza: { cor: "#cfd3d8" }, solido: { cor: "#3a3a3a" }, preto: { aci: 7 } };
+Object.keys(hach).forEach(function (hk) {
+var h = hach[hk], ct = h.cat, solD = h.pre === "solido" && h.cor ? { cor: h.cor } : SOL_D[h.pre], pdH = PADROES_HATCH[h.pre] ? { padrao: h.pre } : null;
+if (h.doEstilo && !solD && h.cor) { pdH = pdH || {}; pdH.cor = h.cor; }
+if (solD) doc.hachura(cam("HACHURA-" + ct, pn.cota), h.lacos, null, true, solD);
+else doc.hachura(cam("HACHURA-" + ct, pn.cota), h.lacos, 1.6 * k * xf.s, false, pdH);
 });
 Object.keys(dados.linhasFase || {}).forEach(function (st) {
 var fz = FASE_DXF[st]; if (!fz) return;
@@ -267056,7 +268724,7 @@ var dmM = doc.cota(cCota, estCota, p1, p2, pl, ang, v * xf.s, D2.fmtMedida(v, e)
 var svg = opts.svg || D2.svg(dados, e, { titulo: opts.titulo || "" }).svg;
 var mapa = {}; CAMADA_CLASSE.forEach(function (cc) { mapa[cc[1]] = doc.especificar(pre + cc[1], cc[1] === "ANOT-TITULO" || cc[1] === "ANOT-EIXO" || cc[1] === "ANOT-MARCA-CORTE" || cc[1] === "ANOT-ESQUADRIA" ? pn.marca : cc[1] === "CAD-VINCULO" ? pn.vista : pn.cota); });
 mapa.ANOT = doc.especificar(pre + "ANOT", pn.cota);
-svgParaDxf(svg, doc, xf, { recorte: rec, camadas: mapa, pular: { "d2-papel": 1, "d2-vista": 1, "d2-corte": 1, "d2-porta": 1, "d2-cota": 1, "d2-amb-alvo": 1, "d2-amb-cores": 1, "d2-amb-sel-l": 1, "d2-acima-l": 1, "d2-wf": 1, "d2-fase-demolido": 1, "d2-fase-temporario": 1, "d2-bloco-fundo": 1, "d2-p6-cima": 1 } });
+svgParaDxf(svg, doc, xf, { recorte: rec, camadas: mapa, pular: { "d2-papel": 1, "d2-vista": 1, "d2-corte": 1, "d2-porta": 1, "d2-cota": 1, "d2-amb-alvo": 1, "d2-amb-cores": 1, "d2-amb-sel-l": 1, "d2-acima-l": 1, "d2-wf": 1, "d2-fase-demolido": 1, "d2-fase-temporario": 1, "d2-bloco-fundo": 1, "d2-p6-cima": 1, "d2-p6-alvo": 1, "d2-p6-contorno": 1, "d2-p6-divisa": 1, "d2-p6-sobre-louca": 1, "d2-det-recuo": 1 } });
 doc.camadasUsadas = Object.keys(camadasUsadas);
 return doc;
 }
@@ -268462,7 +270130,14 @@ ativo: function () { try { return !!(global.BimPrevia && global.BimPrevia.modela
 G: function () { return this._G || global.Gestao || null; },
 obraKey: function () { var g = this.G(); return String((g && g._bimSel) || "geral"); },
 empresa: function () { try { return global.Auth && global.Auth.empresaId ? global.Auth.empresaId() : null; } catch (e) { return null; } },
-registros: function () { var g = this.G(); try { return (g && g._prRegs) ? g._prRegs() : []; } catch (e) { return []; } },
+registros: function () {
+var g = this.G(), l; try { l = (g && g._prRegs) ? g._prRegs() : []; } catch (e) { return []; }
+var P = PR(); if (!P || !P.idsUnicos) return l;
+return arr(l).map(function (r) {
+var f = r && P.idsUnicos(r.folhas); if (!r || f === r.folhas) return r;
+var c = {}; Object.keys(r).forEach(function (k) { c[k] = r[k]; }); c.folhas = f; return c;
+});
+},
 salvarRegistro: function (reg, semPilha) {
 if (!global.Store) return null;
 this._conferirObra();
@@ -268752,6 +270427,7 @@ try { var cf = global.BimCoresCatUI ? global.BimCoresCatUI.paraImpressao(vistaId
 if (tagSI) an = this.semTuboDados(an);
 if (tagSI === "arquitetura") exF.porCategoria = true;
 if (tagCV === "~rf") exF.semLegenda = true;
+if (exF.p6) an.p6Estilos = exF.p6.estilos;
 var res = D.svg(an, est, exF);
 var svgV = tagSI ? this.semInstalacao(res.svg) : res.svg; if (tagSI === "arquitetura") svgV = this.penasArq(svgV);
 try { var IMPf = global.InfMapaPlantaUI, MPf = global.InfMapaPlanta; if (IMPf && MPf && d.tipo === "planta") { var ffM = IMPf.fundoFolha(vistaId, res.vb, est.escala); if (ffM) svgV = MPf.injetarNoSvg(svgV, res.vb, ffM.uri, ffM.texto, est.escala); else IMPf.pedirFolha(vistaId, res.vb, est.escala); } } catch (eMF) { }
@@ -268808,6 +270484,11 @@ return { uri: uri, pxW: cv.width, pxH: cv.height, wMm: wMm, hMm: hMm, nome: nome
 _restaurar3d: function (antes) {
 if (!antes || !global.BimVista || !global.BIM) return;
 try { BIM.aplicarVista(BimVista.vista({ nome: "_antes", completa: true, camera: antes.camera, cortes: antes.cortes, visibilidade: antes.visibilidade, aparencias: antes.aparencias, modelos: antes.modelos, estilo: antes.estilo, medidas: antes.medidas, cotaRede: antes.cotaRede })); } catch (e) {}
+},
+vistasDetalhe: function () {
+var b2 = B2(), M = global.BimModeloVista, L = [];
+try { var vs = M && b2 && M.ativo() ? M.estado().vistas : {}; Object.keys(vs).forEach(function (k) { if (vs[k].detalhe && b2.def(k)) L.push({ id: k, nome: vs[k].nome, tipo: "Detalhe", escala: vs[k].escala }); }); } catch (e) {}
+return L;
 },
 vistasExtras: function () {
 var L = [], b2 = B2(), g = this.G();
@@ -268906,6 +270587,8 @@ _semImagem: function (a) { var k = a && a.folha && a.folha.imagemInteira; return
 _refazerAgora: function (a) {
 var rf = this._refazedorDe(a.folha.imagemInteira), r;
 try { r = rf.refazer(); } catch (e) { r = { ok: false, motivo: e && e.message ? e.message : String(e) }; }
+var av = arr(r && r.avisos).join(" ");
+if (av && av !== this._avisoRefeito) { this._avisoRefeito = av; toast(av, "aviso"); }
 if (r && r.ok && (this._imagensExternas || {})[a.folha.imagemInteira]) return true;
 this._motivoRefazer = (r && r.motivo) || "A folha não existe mais no modelo atual.";
 return false;
@@ -268935,6 +270618,8 @@ return '<div class="pv-barra" data-pv-barra="1">' +
 '<span class="pv-barra-sep"></span><button type="button" data-pv-acao="menos" title="Afastar (roda do mouse)">−</button><button type="button" data-pv-acao="ajustar" title="Folha inteira na tela" data-pv-zoom="1">' + pct + '%</button><button type="button" data-pv-acao="mais" title="Aproximar (roda do mouse)">+</button></div>';
 },
 pintar: function (id) {
+var te = this._telas[id], ed = this._editor;
+if (te && te.el && ed && te.el.contains && te.el.contains(ed.el)) this._fecharEditor();
 var t = this._telas[id], a = this.achar(id); if (!t || !t.el) return false;
 if (!a) { t.el.innerHTML = '<div class="d2-vazio">Esta folha não existe mais nesta obra.</div>'; return false; }
 a = this._sincronizar(a);
@@ -269376,6 +271061,7 @@ if (this._foraDaArea(a, f, ix)) toast("Parte do bloco ficou fora da área de des
 return true;
 },
 _foraDaArea: function (a, f, ix) {
+if (f.imagemInteira) { var b = f.blocos[ix], P = a.geo.papel; return !!b && (b.x < -0.5 || b.y < -0.5 || b.x + b.w > P.w + 0.5 || b.y + b.h > P.h + 0.5); }
 var pr = clone(a.pr); pr.folhas = [f];
 return PR().conferir(pr).fora.some(function (q) { return q.bloco === ix; });
 },
@@ -270019,6 +271705,14 @@ var run = function () { return fn.call(self, id); };
 if (!a || !a.pr) return Promise.resolve(run());
 return this._prepararRasters(a.pr, a.pr.folhas).then(run, run);
 },
+vpCad: function (b) {
+var dz = this.desenhoVp(b); if (!dz || dz.tipo === "3d") return null;
+return { dados: this._emLinhas(b.vistaId, dz.dados), estilo: dz.estilo, vb: dz.vb, svgSemTitulo: dz.svg };
+},
+_emLinhas: function (vistaId, dados) {
+var b2 = B2(), v = null; try { v = b2 && b2.detalheEmLinhas ? b2.detalheEmLinhas(vistaId) : null; } catch (e) { v = null; }
+return v ? Object.assign({}, dados, { linhas: v.linhas, linhasIfc: v.linhasIfc, linhasCor: v.linhasCor, linhasK: null }) : dados;
+},
 exportarDxfComImagens: function (id) { var self = this; return this._comRasters(id, function (idr) { return self.exportarDxf(idr); }); },
 exportarCadComImagens: function (id) { var self = this; return this._comRasters(id, function (idr) { return self.exportarCad(idr); }); },
 exportarDwgComImagens: function (id) { var self = this; return this._comRasters(id, function (idr) { return self.exportarDwg(idr); }); },
@@ -270030,7 +271724,7 @@ if (this.ehFolha(id)) {
 var a = this.achar(id); if (!a) return null;
 if (/^(hid|met)svg:/.test(a.folha.imagemInteira || "")) return this.exportarCad(id);
 var vps = {}, self = this;
-a.folha.blocos.forEach(function (b) { if (b.tipo === "viewport") { var dz = self.desenhoVp(b); if (dz && dz.tipo !== "3d") vps[self.chaveVp(b)] = { dados: dz.dados, estilo: dz.estilo, vb: dz.vb, svgSemTitulo: dz.svg }; } });
+a.folha.blocos.forEach(function (b) { if (b.tipo === "viewport") { var dz = self.vpCad(b); if (dz) vps[self.chaveVp(b)] = dz; } });
 var logoConta = null; try { logoConta = global.Empresa && global.Empresa.logo ? global.Empresa.logo() : null; } catch (eL) {}
 var ro = this._optsRaster ? this._optsRaster(a.pr) : {}, doc = X.daFolha(a.pr, a.folha, a.geo, vps, { projeto: this.projeto(), empresa: this.empresaDados(), logo: !!logoConta, rasters: ro.rasters, logoRasters: ro.logoRasters });
 var nome = PR().nomeArquivo(a.pr, a.folha, this.projeto(), "dxf");
@@ -270040,7 +271734,7 @@ return { nome: nome, camadas: doc.ordem.slice() };
 }
 if (B2() && B2().ehVista2d(id)) {
 var dz2 = this.desenho(id, true); if (!dz2) { toast("Não consegui desenhar a vista.", "erro"); return null; }
-var doc2 = X.daVista(dz2.dados, dz2.estilo, { titulo: dz2.nome });
+var doc2 = X.daVista(this._emLinhas(id, dz2.dados), dz2.estilo, { titulo: dz2.nome });
 var nome2 = String(dz2.nome).replace(/[\\\/:*?"<>|]+/g, "-") + " - 1-" + dz2.escala + ".dxf";
 this._baixar(nome2, X.escrever(doc2));
 toast("DXF da vista: " + nome2 + " (1:1 em metros, " + doc2.ordem.length + " camadas por categoria, cotas medem de novo no AutoCAD).", "ok");
@@ -270052,7 +271746,8 @@ return null;
 },
 _svgDaFolhaHidro: function (f) {
 var u = (this._imagensExternas || {})[f.imagemInteira]; if (!u) return "";
-try { return decodeURIComponent(String(u).replace(/^data:image\/svg\+xml;charset=utf-8,/, "")); } catch (e) { return ""; }
+var s = ""; try { s = decodeURIComponent(String(u).replace(/^data:image\/svg\+xml;charset=utf-8,/, "")); } catch (e) { return ""; }
+var FP = global.FolhaPdf; return s && FP && FP.comBlocos ? FP.comBlocos(s, f.blocos, { projeto: this.projeto() }) : s;
 },
 cadDoRegistro: function (id, opc) {
 opc = opc || {}; var BC = global.BimCad; if (!BC) { toast("O módulo de CAD único não carregou.", "erro"); return null; }
@@ -270084,7 +271779,7 @@ else { var nm = nomesDe(misto ? " - metalica" : ""); saidas.push({ o: BC.paraCad
 if (comuns.length) {
 var logoConta = null; try { logoConta = global.Empresa && global.Empresa.logo ? global.Empresa.logo() : null; } catch (eL) {}
 var folhas = comuns.map(function (f) {
-var vps = {}; arr(f.blocos).forEach(function (b) { if (b.tipo === "viewport") { var dz = self.desenhoVp(b); if (dz && dz.tipo !== "3d") vps[self.chaveVp(b)] = { dados: dz.dados, estilo: dz.estilo, vb: dz.vb, svgSemTitulo: dz.svg }; } });
+var vps = {}; arr(f.blocos).forEach(function (b) { if (b.tipo === "viewport") { var dz = self.vpCad(b); if (dz) vps[self.chaveVp(b)] = dz; } });
 return { folha: f, vps: vps, nome: PR().numeroFolha(pr, f), geo: PR().geometriaDe(pr, f) };
 });
 var ro = self._optsRaster ? self._optsRaster(pr) : {}, nc = nomesDe(misto ? " - folhas" : ""), mk = function (lista, dxfNome, dwgNome) { return BC.paraCadFolhas({ pr: pr, geo: a.geo, projeto: self.projeto(), empresa: self.empresaDados(), logo: !!logoConta, rasters: ro.rasters, logoRasters: ro.logoRasters, folhas: lista }, { disciplina: opc.disciplina || "geral", dxfNome: dxfNome, dwgNome: dwgNome }); };
@@ -270304,7 +271999,7 @@ return itens;
 escolherVista: function () {
 var self = this, g = this.G(), st = g && g._bimVxEst(), id = st && st.ativa;
 if (!this.ehFolha(id)) { toast("Abra uma folha primeiro (Navegador › Folhas ou Folhas › Folha).", "aviso"); return; }
-var vs = this.vistas2d().concat(this.vistasExtras()); if (!vs.length) { toast("Nenhuma planta ou corte ainda.", "aviso"); return; }
+var vs = this.vistas2d().concat(this.vistasDetalhe(), this.vistasExtras()); if (!vs.length) { toast("Nenhuma planta ou corte ainda.", "aviso"); return; }
 global.UI.modal("Posicionar vista", vs.map(function (v) { return '<label style="display:block;font-size:12.5px;padding:3px 0"><input type="radio" name="pv-vs" value="' + esc(v.id) + '"> ' + esc(v.nome) + (v.escala ? " · 1:" + esc(v.escala) : " · " + esc(v.tipo)) + "</label>"; }).join(""),
 [{ texto: "Posicionar", classe: "primary", onClick: function () { var r = document.querySelector('input[name="pv-vs"]:checked'); global.UI.fecharModal(); if (r) self.posicionar(id, r.value); } },
 { texto: "Cancelar", onClick: function () { global.UI.fecharModal(); } }]);
@@ -273541,7 +275236,7 @@ out.lajes.push({ id: String(c.id), pts: pts, area: G.areaPol(pts), topo: r4(num(
 });
 var pavs = arr(op.pavimentos).filter(function (p) { return p && isFinite(+p.cota); }).map(function (p) { return { nome: txt(p.nome) || "Pavimento", cota: +p.cota }; });
 if (!pavs.length) {
-var bases = agruparBases(out.paredes.filter(function (w) { return !w.muro; }).map(function (w) { return w.base; }), TOL_PAV);
+var basesCom = [], bases = agruparBases(out.paredes.filter(function (w) { return !w.muro; }).map(function (w) { return w.base; }), TOL_PAV);
 if (op.pavimentosPor === "ambientes") {
 var paredesV = out.paredes.filter(function (w) { return !w.muro; });
 var soltos = {};
@@ -273570,6 +275265,7 @@ if (!temParede || dono) { soltos[String(a.id)] = 1; out.ambientesIgnorados.push(
 motivo: !temParede ? "sem nome e sem parede em volta" : "sem nome, desenhado dentro do pé-direito do \"" + dono.nome + "\" (teto a " + dono.teto.toFixed(2).replace(".", ",") + " m)" }); }
 });
 var basesAmb = arr(est.ambientes).filter(function (a) { return a && a.calc && a.calc.estado === "delimitado" && arr(a.calc.contorno).length >= 3 && S.de(a) !== "demolido" && !soltos[String(a.id)]; }).map(function (a) { return num(a.calc.base, 0); });
+basesCom = basesAmb;
 if (basesAmb.length) {
 var extras = [], ambsV = arr(est.ambientes).filter(function (a) { return a && a.calc && a.calc.estado === "delimitado" && arr(a.calc.contorno).length >= 3 && S.de(a) !== "demolido"; });
 var perto = function (y) { return basesAmb.some(function (b) { return Math.abs(b - y) <= TOL_PAV; }); };
@@ -273601,7 +275297,8 @@ if (!bases.length) bases = [0];
 var nivs = []; try { nivs = global.BimEdit && global.BimEdit.niveisAtuais ? arr(global.BimEdit.niveisAtuais()) : []; } catch (eNv) { nivs = []; }
 pavs = bases.map(function (b, i) {
 var nv = nivs.filter(function (q) { return q && txt(q.nome) && isFinite(+q.elevacao) && Math.abs(+q.elevacao - b) <= TOL_PAV; }).sort(function (x, y) { return Math.abs(+x.elevacao - b) - Math.abs(+y.elevacao - b); })[0];
-return { nome: nv ? txt(nv.nome) : (i === 0 ? "Térreo" : "Pavimento " + (i + 1)), cota: r4(b) };
+var soCota = op.pavimentosPor === "ambientes" && i > 0 && basesCom.length > 0 && !basesCom.some(function (q) { return Math.abs(q - b) <= TOL_PAV; });
+return { nome: nv ? txt(nv.nome) : (i === 0 ? "Térreo" : soCota ? "Nível " + (b >= 0 ? "+" : "-") + Math.abs(b).toFixed(2).replace(".", ",") : "Pavimento " + (i + 1)), cota: r4(b) };
 });
 }
 pavs.sort(function (a, b) { return a.cota - b.cota; });
@@ -275753,6 +277450,13 @@ if (Q.tom.ligacao === "direta") return ehCaixa;
 if (ehCaixa) return true;
 return num(q.corrente, 10) >= (Q.tom.tipoId === "t20" ? 20 : 10) - 1e-9;
 }
+function comAguaQuente(est, aval, f) {
+var BI = dep("BimInst", "./biminst.js"), T = arr(est && est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && t.sistema === "agua_quente"; }), av = null;
+if (!T.length || !BI || !BI.conectoresDe) return false;
+try { av = typeof aval === "function" ? aval(f.famId, f.tipoId, f.inst || {}) : null; } catch (e) { av = null; }
+function perto(p, q) { return !!p && Math.abs(num(p.x, 0) - q.x) <= 0.1 && Math.abs(num(p.y, 0) - q.y) <= 0.1 && Math.abs(num(p.z, 0) - q.z) <= 0.1; }
+return arr(BI.conectoresDe(av, f)).some(function (q) { return q.sistema === "agua_quente" && T.some(function (t) { return perto(t.p1, q) || perto(t.p2, q); }); });
+}
 function gerar(o) {
 o = o || {};
 var R = RG(), E = EA(), ESQ = ER(), est = o.estado, aval = o.avaliarFam, C = R.criterios(o.criterios), L = leitura(est, aval), dentro = E.dentro;
@@ -275764,12 +277468,15 @@ var luzSanca = !(o.criterios && (o.criterios.fitaSanca === false || o.criterios.
 if (!(o.criterios && (o.criterios.chuveiroTodos === false || o.criterios.chuveiroTodos === 0))) {
 var defCh = R.APARELHOS.filter(function (d) { return d.id === "chuveiro_220"; })[0], jaAp = {};
 L.aparelhos.forEach(function (q) { jaAp[q.id] = 1; });
+var comAq = [];
 L.chuveiros.forEach(function (ch) {
 if (jaAp[ch.id] || !defCh) return;
+if (comAguaQuente(est, aval, ch.f)) { comAq.push(ch.id); return; }
 ops.push({ op: "instancia", id: ch.id, inst: { Eletrico: true } });
 var pc = [num(ch.f.x, 0), num(ch.f.z, 0)];
 L.aparelhos.push({ chave: ch.id, id: ch.id, def: defCh, irmaos: 1, f: ch.f, va: {}, p: pc, dir: ch.dir, pav: ch.pav, amb: L.ambDe(add(pc, ch.dir, 0.3), ch.pav) || L.ambDe(pc, ch.pav), pts: null, porOpcao: true });
 });
+if (comAq.length) avisos.push((comAq.length > 1 ? comAq.length + " chuveiros recebem" : "O chuveiro " + comAq[0] + " recebe") + " água quente do aquecedor: não " + (comAq.length > 1 ? "viraram elétricos nem ganharam" : "virou elétrico nem ganhou") + " ponto de 220 V" + (comAq.length > 1 ? " (" + comAq.join(", ") + ")" : "") + ".");
 L.chuveirosIndef = L.chuveirosIndef.filter(function (q) { return !L.aparelhos.some(function (ap) { return ap.id === q.id; }); });
 L.boxes.forEach(function (bx) {
 if (L.chuveiros.some(function (ch) { return ch.pav === bx.pav && dentro(ch.p, bx.pts); })) return;
@@ -281361,7 +283068,9 @@ var folhas = r.folhas.map(function (f, i) { return { id: "est-" + f.id, n: i + 1
 var reg = { nome: "Vista de Estrutura", origem: ORIGEM_VISTA, formato: r.formato, orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: folhas, assinaturaModelo: ass };
 if (existente && existente.id) { reg.id = existente.id; reg.criadoEm = existente.criadoEm; }
 reg.obraId = txt(ctx && ctx.obraId);
-return reg;
+var PRm = global.Prancha || require("./prancha.js"), mg = PRm.manterDesenho(reg, existente), tx = PRm.textoAvisosDesenho(mg.avisos, true);
+if (tx) { try { global.UI.toast(tx, "aviso"); } catch (e) {} }
+return mg.reg;
 }
 function txt(v) { return v == null ? "" : String(v); }
 function refazerImagens() {
@@ -291225,11 +292934,25 @@ if (mudou) { var H = []; G.forEach(function (x) { var h = H[H.length - 1]; if (h
 if (G.length === 1 && !G[0].S) {
 return { P: P2.map(function (p) { return [p[0], yFalta, p[1]]; }), sup: P2.slice(1).map(function () { return null; }), semTeto: true };
 }
+function foraDaViga(g0, g1, ya, yb) {
+var desce = ya > yb, alto = Math.max(ya, yb), baixo = Math.min(ya, yb), b0 = g1.b, dB = (am[g1.j0 - 1].d + am[g1.j0].d) / 2;
+function ruim(c, fim) { var A = [c.x, alto, c.z], B = [c.x, baixo, c.z]; return !opc.livre([b0[0], alto, b0[1]], A) || !opc.livre(A, B) || !opc.livre(B, [fim.x, baixo, fim.z]); }
+function longe(j, passo, lim) { var q = am[j]; while (j !== lim && Math.abs(am[j + passo].d - dB) <= 0.60 && am[j + passo].seg === am[g1.j0].seg) { j += passo; q = am[j]; } return q; }
+var ini = { x: b0[0], z: b0[1] };
+if (desce) {
+if (!ruim(ini, longe(g1.j0, 1, g1.j1))) return;
+for (var j = g1.j0; j < g1.j1 && am[j].d <= dB + 0.60; j++) if (!ruim(am[j], longe(j, 1, g1.j1))) { g0.j1 = j; g1.j0 = j + 1; g1.b = [am[j].x, am[j].z]; return; }
+} else {
+if (!ruim(ini, longe(g1.j0 - 1, -1, g0.j0))) return;
+for (var i = g1.j0 - 1; i > g0.j0 && am[i].d >= dB - 0.60; i--) if (!ruim(am[i], longe(i, -1, g0.j0))) { g0.j1 = i - 1; g1.j0 = i; g1.b = [am[i].x, am[i].z]; return; }
+}
+}
 for (var gb = 1; gb < G.length; gb++) {
 var g0 = G[gb - 1], g1 = G[gb], A0 = am[g1.j0 - 1], B0 = am[g1.j0], lo = [A0.x, A0.z], hi = [B0.x, B0.z];
 if (A0.seg === B0.seg) for (var it = 0; it < 10; it++) { var mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]; if (cls(mid[0], mid[1]) === g1.S) hi = mid; else lo = mid; }
 var xb = (lo[0] + hi[0]) / 2, zb = (lo[1] + hi[1]) / 2, ya2 = yTubo(g0.S, xb, zb), yb2 = yTubo(g1.S, xb, zb);
 g1.b = [xb, zb];
+if (opc.livre && Math.abs(ya2 - yb2) >= 0.02 && !opc.parede) foraDaViga(g0, g1, ya2, yb2);
 if (Math.abs(ya2 - yb2) < 0.02 || !opc.parede || opc.parede(xb, zb, Math.min(ya2, yb2), Math.max(ya2, yb2), 0.10)) continue;
 var dB = (A0.d + B0.d) / 2, achou = null;
 if (ya2 < yb2) { for (var j1 = g1.j0 - 1; j1 > g0.j0 && am[j1].d >= dB - 0.60 && achou == null; j1--) if (opc.parede(am[j1].x, am[j1].z, ya2, yb2, 0.02)) achou = j1; if (achou != null) { g0.j1 = achou - 1; g1.j0 = achou; g1.b = [am[achou].x, am[achou].z]; } }
@@ -292183,6 +293906,28 @@ c.drId = atual.id;
 grupos.forEach(function (g) { g.somaIb = r2(g.somaIb); g.sensibilidade_mA = 30; });
 return grupos;
 }
+var FASE_SEGUINTE = { A: "B", B: "C", C: "A" };
+function correnteDaFase(circs, f) {
+var re = 0, im = 0;
+arr(circs).forEach(function (c) {
+var fx = String(c && c.fases || ""), ib = num(c && c.dim && c.dim.ib, 0); if (fx.indexOf(f) < 0) return;
+if (fx.length === 2) { re += ib * Math.sqrt(3) / 2; im += (FASE_SEGUINTE[f] === fx.replace(f, "") ? 1 : -1) * ib / 2; } else re += ib;
+});
+return Math.sqrt(re * re + im * im);
+}
+function disjuntorGeral(circs, fases, k, inEntrada) {
+var serie = TB().GERAL_A, soma = 0, vet = 0, In = null;
+arr(fases).forEach(function (f) {
+var s = 0; arr(circs).forEach(function (c) { if (c.fases && c.fases.indexOf(f) >= 0) s += c.dim.ib; });
+soma = Math.max(soma, s * k); vet = Math.max(vet, correnteDaFase(circs, f) * k);
+});
+serie.forEach(function (x) { if (In == null && x >= soma - 1e-9) In = x; });
+if (inEntrada && In != null && In > inEntrada) {
+var cabe = serie.filter(function (x) { return x >= vet - 1e-9 && x <= inEntrada + 1e-9; });
+if (cabe.length) return { In: cabe[cabe.length - 1], ib: vet, vetorial: true, aritmetica: soma, inAritmetica: In };
+}
+return { In: In, ib: soma, vetorial: false };
+}
 function dentroPol(p, P) {
 var c = false;
 for (var i = 0, j = P.length - 1; i < P.length; j = i++) { var a = P[i], b = P[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1] + 1e-15) + a[0]) c = !c; }
@@ -292293,12 +294038,13 @@ despr = novo;
 circs.forEach(function (c) { c.dim.desprezado = !!despr[c.id]; });
 }
 dimTodos(null);
-var nF = fs.fases.length, iFase = {}; fs.fases.forEach(function (f) { iFase[f] = 0; });
-circs.forEach(function (c) { if (!c.fases) return; c.fases.split("").forEach(function (f) { iFase[f] += c.dim.ib; }); });
+var nF = fs.fases.length;
 var ciKVA = pontos.reduce(function (s, p) { return s + (p.va || 0) / 1000; }, 0), k = ciKVA > 0 ? Math.min(1, dem.demanda_kVA / ciKVA) : 1;
-var iMax = 0; Object.keys(iFase).forEach(function (f) { iMax = Math.max(iMax, iFase[f] * k); });
-var inG = null; T.GERAL_A.forEach(function (x) { if (inG == null && x >= iMax - 1e-9) inG = x; });
-var geral = { In: inG, polos: nF, ib: r2(iMax), fatorDemanda: r2(k), regra: "corrente de demanda da fase mais carregada = soma das correntes de projeto da fase × (demanda ND-5.1 ÷ carga instalada); o disjuntor geral não passa do disjuntor da entrada (critério RA, seletividade)" };
+var dg = disjuntorGeral(circs, fs.fases, k, dem.entrada ? dem.entrada.disjuntor_A : null), iMax = dg.ib;
+var inG = dg.In;
+var geral = { In: inG, polos: nF, ib: r2(iMax), fatorDemanda: r2(k), regra: "corrente de demanda da fase mais carregada = soma " + (dg.vetorial ? "VETORIAL " : "") + "das correntes de projeto da fase × (demanda ND-5.1 ÷ carga instalada)" +
+(dg.vetorial ? " — cargas em " + C.tensaoFF.valor + " V a ±30°; a soma aritmética (" + f2(dg.aritmetica) + " A) pediria " + dg.inAritmetica + " A" : "") + "; o disjuntor geral não passa do disjuntor da entrada (critério RA, seletividade)" };
+if (dg.vetorial) { geral.vetorial = true; geral.aritmetica = r2(dg.aritmetica); geral.inAritmetica = dg.inAritmetica; }
 if (inG == null) pend.push({ texto: "Disjuntor geral: " + f2(iMax) + " A por fase passa de 250 A — divida a instalação em mais de um quadro ou faça o projeto do quadro geral à parte." });
 if (dem.entrada && inG != null && inG > dem.entrada.disjuntor_A) pend.push({ texto: "Disjuntor geral de " + inG + " A acima do disjuntor da entrada CEMIG (" + dem.entrada.disjuntor_A + " A): reveja o fornecimento." });
 var alim = { comprimento: C.alimentadorComprimento.valor, provisorio: !(C.alimentadorComprimento.alterado || C.alimentadorComprimento.informado), nCarr: nF === 1 ? 2 : 3, ref: "B1" }, secA = null;
@@ -292659,6 +294405,7 @@ if (out.caixaFica) falha(PASS);
 return out;
 }
 var EleCircuitos = {
+_correnteDaFase: correnteDaFase, _disjuntorGeral: disjuntorGeral,
 doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
 CRITERIOS: CRITERIOS, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, criteriosGravados: criteriosGravados, gravarCriteriosMesclando: gravarCriteriosMesclando, criteriosPadrao: criteriosPadrao, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
 dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,
@@ -293306,7 +295053,8 @@ var d = txt(g.sinapi && g.sinapi.rotulo || g.nome || g.material).replace(/ \(el�
 linhas.push({ cel: [d, "Ø" + (g.dn || "?"), br(g.metros != null ? g.metros : g.quantidade, 2) + " m"] });
 });
 }
-if (!linhas.length) { linhas.push({ cel: ["quantitativo do modelo sem eletrodutos", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não tem eletrodutos - nada foi inventado."); }
+if (!linhas.length && !q) { linhas.push({ cel: ["quantitativo do modelo não informado", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - nada foi inventado."); }
+else if (!linhas.length) { linhas.push({ cel: ["quantitativo do modelo sem eletrodutos", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não tem eletrodutos - nada foi inventado."); }
 return tab(D, A0, x, y, [W * 0.62, W * 0.17, W * 0.21], ["Descrição do Material", "Diâmetro Nominal", "Comprimento (m)"], linhas, KU.h, "ELE-TABELA-ELETRODUTOS", ["E", "C", "C"], { titulo: "Lista de Materiais - Eletrodutos" });
 }
 var CAM_COND = { F: "ELE-COND-F", N: "ELE-COND-N", PE: "ELE-COND-T", R: "ELE-COND-R" };
@@ -293753,6 +295501,14 @@ var ins = false;
 for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) { var xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1]; if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi)) ins = !ins; }
 return ins;
 }
+function perto(pt, poly, lim) {
+var l2 = lim * lim * 1.01, x = pt[0], y = pt[1];
+for (var i = 0, n = poly.length; i < n; i++) {
+var a = poly[i], b = poly[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9, t = ((x - a[0]) * dx + (y - a[1]) * dy) / L2; if (t < 0) t = 0; else if (t > 1) t = 1;
+var ex = x - (a[0] + t * dx), ey = y - (a[1] + t * dy); if (ex * ex + ey * ey < l2 && Math.hypot(ex, ey) < lim) return true;
+}
+return false;
+}
 function dPoly(pt, poly) { var m = 1e9; for (var i = 0; i < poly.length; i++) m = Math.min(m, distSeg(pt, poly[i], poly[(i + 1) % poly.length])); return m; }
 var arestas = [];
 walls.forEach(function (w) { var q = w.pts; for (var i2 = 0; i2 < q.length; i2++) { var u1 = q[i2], v1 = q[(i2 + 1) % q.length]; if (Math.abs(u1[0] - v1[0]) + Math.abs(u1[1] - v1[1]) > 0.05) arestas.push([u1, v1]); } });
@@ -294145,8 +295901,8 @@ function tocaCp(bx, inf) { for (var ic = 0; ic < fixosCp.length; ic++) if (caixa
 var marcasBox = [], hN = 2.4, blocosPlan = [];
 var PM = 0.8, SM = 1.05;
 function segSeg(a, b, c0, d0) {
-function o(p, q, w) { return (q[0] - p[0]) * (w[1] - p[1]) - (q[1] - p[1]) * (w[0] - p[0]); }
-return o(a, b, c0) * o(a, b, d0) < 0 && o(c0, d0, a) * o(c0, d0, b) < 0;
+var ux = b[0] - a[0], uy = b[1] - a[1]; if (!((ux * (c0[1] - a[1]) - uy * (c0[0] - a[0])) * (ux * (d0[1] - a[1]) - uy * (d0[0] - a[0])) < 0)) return false;
+var vx = d0[0] - c0[0], vy = d0[1] - c0[1]; return (vx * (a[1] - c0[1]) - vy * (a[0] - c0[0])) * (vx * (b[1] - c0[1]) - vy * (b[0] - c0[0])) < 0;
 }
 function segCaixa(a, b, bx) {
 var t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1], pp = [-dx, dx, -dy, dy], qq = [a[0] - bx[0], bx[2] - a[0], a[1] - bx[1], bx[3] - a[1]];
@@ -294193,13 +295949,14 @@ function ambNo(pt) { for (var i = 0; i < ambsP.length; i++) { var b = ambsP[i].b
 function caixaNoAmb(bx, am) {
 if (am.bb && (bx[0] < am.bb[0] || bx[1] < am.bb[1] || bx[2] > am.bb[2] || bx[3] > am.bb[3])) return false;
 var xs = [bx[0], (bx[0] + bx[2]) / 2, bx[2]], ys = [bx[1], (bx[1] + bx[3]) / 2, bx[3]];
-for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) { var pt = [xs[i], ys[j]]; if (!pip(pt, am.pts) || dPoly(pt, am.pts) < 0.25) return false; }
+for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) { var pt = [xs[i], ys[j]]; if (!pip(pt, am.pts) || perto(pt, am.pts, 0.25)) return false; }
 return true;
 }
 var planos = [], vistosLeg = {};
 function segsDoPlano(p0) {
+if (p0._segs) return p0._segs;
 var pe = [-p0.du[1] * 0.55, p0.du[0] * 0.55];
-return [[p0.A, p0.Ls], [p0.Ls, p0.T], [[p0.Ab[0] - pe[0], p0.Ab[1] - pe[1]], [p0.Ab[0] + pe[0], p0.Ab[1] + pe[1]]]].concat(p0.linhas.map(function (r0) { return [[r0.x0, r0.y], [r0.x1, r0.y]]; }));
+return (p0._segs = [[p0.A, p0.Ls], [p0.Ls, p0.T], [[p0.Ab[0] - pe[0], p0.Ab[1] - pe[1]], [p0.Ab[0] + pe[0], p0.Ab[1] + pe[1]]]].concat(p0.linhas.map(function (r0) { return [[r0.x0, r0.y], [r0.x1, r0.y]]; })));
 }
 function boxToca(a, b, m) { return a[0] < b[2] + m && a[2] > b[0] - m && a[1] < b[3] + m && a[3] > b[1] - m; }
 var pontaOk = {}, gradeLig = null;
@@ -294210,32 +295967,37 @@ for (var cx = c0; cx <= c1; cx++) for (var cy = r0; cy <= r1; cy++) { var l = gr
 return out;
 }
 function envCand(cd) { return [Math.min(cd.box[0], cd.A[0], cd.Ls[0], cd.T[0]), Math.min(cd.box[1], cd.A[1], cd.Ls[1], cd.T[1]), Math.max(cd.box[2], cd.A[0], cd.Ls[0], cd.T[0]), Math.max(cd.box[3], cd.A[1], cd.Ls[1], cd.T[1])]; }
-function validaCand(cd, it) {
-if (cd._est === undefined) cd._est = validaEstatico(cd, it);
-if (!cd._est) return false;
-return validaDinamico(cd, it);
-}
-function validaEstatico(cd, it) {
-var i, j, T = cd.T, A = cd.A, Ls = cd.Ls, box = cd.box;
+function pontaLivre(T, it) {
 var kT = it.k + "@" + T[0].toFixed(3) + "," + T[1].toFixed(3);
-if (pontaOk[kT] === undefined) { var lp = ligPerto(T), okT = true; for (i = 0; i < lp.length && okT; i++) if (lp[i].k !== it.k && distSeg(T, lp[i].a, lp[i].b) < 2.0) okT = false; pontaOk[kT] = okT; }
-if (!pontaOk[kT]) return false;
-if (box[0] < areaD[0] || box[2] > areaD[2] || box[1] < areaD[1] || box[3] > areaD[3]) return false;
-if (!caixaNoAmb(box, cd.am)) return false;
-if (!livreG(box, 0.25) && !(cd.masc && mascaraCabe(box))) return false;
-for (i = 0; i < simbolos.length; i++) if (caixaToca(box, simbolos[i].forma, 0.6)) return false;
-if (tocaCp(box, 0.6)) return false;
-if (!cd.ext && (!pip(A, cd.am.pts) || !pip([(A[0] + T[0]) / 2, (A[1] + T[1]) / 2], cd.am.pts))) return false;
-var lsg = tracosPerto(Math.min(A[0], Ls[0]) - 0.4, Math.min(A[1], Ls[1]) - 0.4, Math.max(A[0], Ls[0]) + 0.4, Math.max(A[1], Ls[1]) + 0.4);
-for (i = 0; i < lsg.length; i++) { var sgm = lsg[i]; if ((sgm.dono !== undefined ? sgm.dono : donoSeg[sgm[0].toFixed(3) + "," + sgm[1].toFixed(3) + "," + sgm[2].toFixed(3) + "," + sgm[3].toFixed(3)]) === it.k) { if (segSeg(A, Ls, [sgm[0], sgm[1]], [sgm[2], sgm[3]])) return false; continue; } if (segSeg(A, Ls, [sgm[0], sgm[1]], [sgm[2], sgm[3]]) || distSeg([sgm[0], sgm[1]], A, Ls) < 0.35 || distSeg([sgm[2], sgm[3]], A, Ls) < 0.35) return false; }
-if (tbToca(Math.min(A[0], Ls[0]) - 0.4, Math.min(A[1], Ls[1]) - 0.4, Math.max(A[0], Ls[0]) + 0.4, Math.max(A[1], Ls[1]) + 0.4)) { var tbs = D.tb || []; for (i = 0; i < tbs.length; i++) if (segCaixa(A, Ls, [tbs[i][0] - 0.4, tbs[i][1] - 0.4, tbs[i][2] + 0.4, tbs[i][3] + 0.4])) return false; }
-var lx0 = Math.min(A[0], Ls[0]), lx1 = Math.max(A[0], Ls[0]), ly0 = Math.min(A[1], Ls[1]), ly1 = Math.max(A[1], Ls[1]);
-for (i = 0; i < simbolos.length; i++) {
-var fS = simbolos[i].forma, rS = raioF(fS) + 0.6; if (fS.c[0] + rS < lx0 || fS.c[0] - rS > lx1 || fS.c[1] + rS < ly0 || fS.c[1] - rS > ly1) continue;
-for (j = 0; j <= 12; j++) if (dentroF([A[0] + (Ls[0] - A[0]) * j / 12, A[1] + (Ls[1] - A[1]) * j / 12], fS, 0.5)) return false;
+if (pontaOk[kT] === undefined) { var lp = ligPerto(T), okT = true; for (var i = 0; i < lp.length && okT; i++) if (lp[i].k !== it.k && distSeg(T, lp[i].a, lp[i].b) < 2.0) okT = false; pontaOk[kT] = okT; }
+return pontaOk[kT];
 }
-if (segCaixa([A[0] + cd.du[0] * 0.6, A[1] + cd.du[1] * 0.6], Ls, box)) return false;
-return true;
+function linhaLivre(A, T, Ls, am, ext, it) {
+var i, j, S = simbolosN();
+if (!ext && (!pip(A, am.pts) || !pip([(A[0] + T[0]) / 2, (A[1] + T[1]) / 2], am.pts))) return 2;
+var lx0 = Math.min(A[0], Ls[0]), lx1 = Math.max(A[0], Ls[0]), ly0 = Math.min(A[1], Ls[1]), ly1 = Math.max(A[1], Ls[1]);
+for (i = 0; i < S.length; i++) {
+var s0 = S[i], rS = s0.r + 0.6; if (s0.x + rS < lx0 || s0.x - rS > lx1 || s0.y + rS < ly0 || s0.y - rS > ly1) continue;
+for (j = 0; j <= 12; j++) if (dentroF([A[0] + (Ls[0] - A[0]) * j / 12, A[1] + (Ls[1] - A[1]) * j / 12], s0.f, 0.5)) return 2;
+}
+var lsg = tracosPerto(lx0 - 0.4, ly0 - 0.4, lx1 + 0.4, ly1 + 0.4), dx = Ls[0] - A[0], dy = Ls[1] - A[1], L2 = dx * dx + dy * dy || 1e-9;
+function encosta(x, y) { var t = Math.max(0, Math.min(1, ((x - A[0]) * dx + (y - A[1]) * dy) / L2)), ex = x - (A[0] + t * dx), ey = y - (A[1] + t * dy); return ex * ex + ey * ey < 0.13 && Math.hypot(ex, ey) < 0.35; }
+for (i = 0; i < lsg.length; i++) {
+var sgm = lsg[i]; if (segSeg(A, Ls, [sgm[0], sgm[1]], [sgm[2], sgm[3]])) return 3;
+if (donoDe(sgm) !== it.k && (encosta(sgm[0], sgm[1]) || encosta(sgm[2], sgm[3]))) return 3;
+}
+if (tbToca(lx0 - 0.4, ly0 - 0.4, lx1 + 0.4, ly1 + 0.4)) { var tbs = D.tb || []; for (i = 0; i < tbs.length; i++) if (segCaixa(A, Ls, [tbs[i][0] - 0.4, tbs[i][1] - 0.4, tbs[i][2] + 0.4, tbs[i][3] + 0.4])) return 3; }
+return 1;
+}
+function donoDe(g) { if (g.dono !== undefined) return g.dono; if (g._dn === undefined) { var v = donoSeg[g[0].toFixed(3) + "," + g[1].toFixed(3) + "," + g[2].toFixed(3) + "," + g[3].toFixed(3)]; g._dn = v === undefined ? null : v; } return g._dn; }
+var simN = null;
+function simbolosN() { if (!simN || simN.length !== simbolos.length) simN = simbolos.map(function (s1) { var f = s1.forma; return { f: f, x: f.c[0], y: f.c[1], r: raioF(f), rc: f.t === "c" ? f.r : f.hu + f.hv }; }); return simN; }
+function caixaLivre(box, am, masc) {
+if (box[0] < areaD[0] || box[2] > areaD[2] || box[1] < areaD[1] || box[3] > areaD[3]) return false;
+if (!caixaNoAmb(box, am)) return false;
+if (!livreG(box, 0.25) && !(masc && mascaraCabe(box))) return false;
+for (var i = 0, S = simbolosN(); i < S.length; i++) { var s0 = S[i], rc = s0.rc + 0.6; if (s0.x + rc < box[0] || s0.x - rc > box[2] || s0.y + rc < box[1] || s0.y - rc > box[3]) continue; if (caixaToca(box, s0.f, 0.6)) return false; }
+return !tocaCp(box, 0.6);
 }
 function validaDinamico(cd, it) {
 var i, j, T = cd.T, A = cd.A, Ls = cd.Ls, box = cd.box, ev = cd._env || (cd._env = envCand(cd));
@@ -294258,7 +296020,7 @@ if (distSeg(T, o.A, o.Ls) < 1.0) return false;
 return true;
 }
 var donoSeg = {};
-var cacheCand = {};
+var cacheCand = {}, cacheMalha = {};
 function mascaraCabe(box) {
 var b = [box[0] - 0.25, box[1] - 0.25, box[2] + 0.25, box[3] + 0.25];
 if (tbToca(b[0], b[1], b[2], b[3]) || cruzaParede(box)) return false;
@@ -294275,62 +296037,70 @@ var t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1], pq = [[-dx, a[0] - bx[0]
 for (var i = 0; i < 4; i++) { var pp = pq[i][0], qq = pq[i][1]; if (Math.abs(pp) < 1e-12) { if (qq < 0) return 0; continue; } var r = qq / pp; if (pp < 0) { if (r > t1) return 0; if (r > t0) t0 = r; } else { if (r < t0) return 0; if (r < t1) t1 = r; } }
 return Math.max(0, t1 - t0) * Math.hypot(dx, dy);
 }
-function candidatos(it, cs1, nLin, fino, ext, masc) {
+function malhaDe(it, fino, ext) {
+var km = it.k + "|" + (fino ? "f" : "") + (ext ? "e" : ""); if (cacheMalha[km]) return cacheMalha[km];
+var fr = [], k0, passoF = fino ? 0.02 : 0.04;
+for (k0 = 0; k0 <= (fino ? 48 : 24); k0++) { fr.push(0.5 + (k0 % 2 ? 1 : -1) * Math.ceil(k0 / 2) * passoF); } fr.unshift(0.5);
+var angs = [Math.PI / 2, -Math.PI / 2, 1.05, -1.05, 2.1, -2.1, 0.7, -0.7, 2.45, -2.45, 1.4, -1.4, 1.75, -1.75], ds = [8, 10, 6.5, 12, 14.5];
+if (fino) { angs = []; for (var ga = 20; ga <= 340; ga += 10) angs.push(ga * Math.PI / 180); ds = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]; }
+if (ext) ds = ds.concat([16, 17, 18, 19, 20, 21, 22]);
+var nA = angs.length, nD = ds.length, pts = [], cod = [], nota = [], s18 = Math.sin(18 * Math.PI / 180);
+fr.forEach(function (f0, iF) {
+if (f0 < 0.04 || f0 > 0.96) return;
+var Tp = posEm(it, it.L * f0), T = Tp.p, u = Tp.u, am = ambNo(T); if ((!am && !ext) || !pontaLivre(T, it)) return;
+pts[iF] = { p: T, u: u, am: am };
+for (var iD = 0; iD < nD; iD++) for (var iA = 0; iA < nA; iA++) {
+var d0 = ds[iD], an = angs[iA], n0y = u[0] * Math.sin(an) + u[1] * Math.cos(an), Ax = T[0] + (u[0] * Math.cos(an) - u[1] * Math.sin(an)) * d0, Ay = T[1] + n0y * d0;
+if (Math.abs((T[0] - Ax) / d0 * u[1] - (T[1] - Ay) / d0 * u[0]) < s18) continue;
+cod.push((iF * nD + iD) * nA + iA); nota.push(Math.abs(f0 - 0.5) * 12 + Math.abs(d0 - 9) * 0.35 + Math.abs(Math.abs(an) - Math.PI / 2) * 1.5 + (Ay > T[1] ? 0.3 : 0));
+}
+});
+var ord = cod.map(function (c, i) { return i; }); ord.sort(function (a1, b1) { return nota[a1] - nota[b1] || a1 - b1; });
+return (cacheMalha[km] = { pts: pts, angs: angs, ds: ds, nA: nA, nD: nD, cod: ord.map(function (i) { return cod[i]; }), lin: new Int8Array(fr.length * nD * nA), bloq: {} });
+}
+function variante(it, cs1, nLin, fino, ext, masc) {
 var ck = it.k + "|" + cs1.map(function (c) { return c.cid; }).join(",") + "|" + nLin + (fino ? "f" : "") + (ext ? "e" : "") + (masc ? "m" : "");
 if (cacheCand[ck]) return cacheCand[ck];
 var g = cs1.map(function (c) { var wl = A0.largTexto(c.lab, hN), wm = c.tipos.length * PM + 1.0; return { c: c, wl: wl, wm: wm, w: Math.max(wm, wl) + 1.2 }; }), porLin = Math.ceil(g.length / nLin), linhasG = [], i, W = 0;
 for (i = 0; i < g.length; i += porLin) linhasG.push(g.slice(i, i + porLin));
 linhasG.forEach(function (lg0) { var w0 = 2.4; lg0.forEach(function (x) { w0 += x.w; }); W = Math.max(W, w0); });
-var out = [], fr = [], k0;
-var passoF = fino ? 0.02 : 0.04;
-for (k0 = 0; k0 <= (fino ? 48 : 24); k0++) { fr.push(0.5 + (k0 % 2 ? 1 : -1) * Math.ceil(k0 / 2) * passoF); } fr.unshift(0.5);
-var angs = [Math.PI / 2, -Math.PI / 2, 1.05, -1.05, 2.1, -2.1, 0.7, -0.7, 2.45, -2.45, 1.4, -1.4, 1.75, -1.75], ds = [8, 10, 6.5, 12, 14.5];
-if (fino) { angs = []; for (var ga = 20; ga <= 340; ga += 10) angs.push(ga * Math.PI / 180); ds = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]; }
-if (ext) ds = ds.concat([16, 17, 18, 19, 20, 21, 22]);
-fr.forEach(function (f0) {
-if (f0 < 0.04 || f0 > 0.96) return;
-var Tp = posEm(it, it.L * f0), T = Tp.p, u = Tp.u, am = ambNo(T); if (!am && !ext) return;
-ds.forEach(function (d0) { angs.forEach(function (an) {
-var n0 = [u[0] * Math.cos(an) - u[1] * Math.sin(an), u[0] * Math.sin(an) + u[1] * Math.cos(an)], A = [T[0] + n0[0] * d0, T[1] + n0[1] * d0], dl = [T[0] - A[0], T[1] - A[1]], du = [dl[0] / d0, dl[1] / d0];
-if (Math.abs(du[0] * u[1] - du[1] * u[0]) < Math.sin(18 * Math.PI / 180)) return;
-var amC = ext ? ambNo(A) : am; if (!amC) return;
-[1, -1].forEach(function (h) {
-var x0 = Math.min(A[0], A[0] + h * W), x1 = Math.max(A[0], A[0] + h * W), box = [x0, A[1] - 4.1, x1, A[1] + 1.4 + (linhasG.length - 1) * 6.4];
-out.push({ T: T, u: u, A: A, du: du, h: h, W: W, box: box, am: amC, ext: !!ext, masc: !!masc, Ld: d0, Ls: [T[0] - du[0] * 0.8, T[1] - du[1] * 0.8], Ab: [T[0] - du[0] * 2.6, T[1] - du[1] * 2.6], linhasG: linhasG, score: Math.abs(f0 - 0.5) * 12 + Math.abs(d0 - 9) * 0.35 + Math.abs(Math.abs(an) - Math.PI / 2) * 1.5 + (A[1] > T[1] ? 0.3 : 0) });
-});
-}); });
-});
-out.sort(function (a1, b1) { return a1.score - b1.score; });
-cacheCand[ck] = out;
-return out;
+var M = malhaDe(it, fino, ext), n = M.cod.length * 2;
+return (cacheCand[ck] = { it: it, M: M, W: W, linhasG: linhasG, ext: !!ext, masc: !!masc, n: n, est: new Int8Array(n), posto: {} });
 }
-function candidatosValidos(it, cs1, fino, ext, max) {
+function posicao(V, i) {
+if (V.est[i] === 2) return null; if (V.posto[i]) return V.posto[i];
+var M = V.M, c = M.cod[i >> 1], iA = c % M.nA, iDF = (c - iA) / M.nA, iD = iDF % M.nD, q = M.pts[(iDF - iD) / M.nD], T = q.p, u = q.u, d0 = M.ds[iD], an = M.angs[iA], h = i % 2 ? -1 : 1, W = V.W;
+var raio = (iDF - iD) / M.nD * M.nA + iA;
+if (M.lin[c] === 2 || (!M.lin[c] && M.bloq[raio] <= d0)) { V.est[i] = 2; return null; }
+var n0 = [u[0] * Math.cos(an) - u[1] * Math.sin(an), u[0] * Math.sin(an) + u[1] * Math.cos(an)], A = [T[0] + n0[0] * d0, T[1] + n0[1] * d0], dl = [T[0] - A[0], T[1] - A[1]], du = [dl[0] / d0, dl[1] / d0], Ls = [T[0] - du[0] * 0.8, T[1] - du[1] * 0.8];
+var am = V.ext ? ambNo(A) : q.am;
+if (!M.lin[c]) {
+var ll = am ? linhaLivre(A, T, Ls, am, V.ext, V.it) : 2; M.lin[c] = ll === 1 ? 1 : 2; if (ll === 3 && !(M.bloq[raio] <= d0)) M.bloq[raio] = d0;
+if (ll !== 1) { V.est[i] = 2; return null; }
+}
+var x0 = Math.min(A[0], A[0] + h * W), x1 = Math.max(A[0], A[0] + h * W), box = [x0, A[1] - 4.1, x1, A[1] + 1.4 + (V.linhasG.length - 1) * 6.4];
+if (!V.est[i]) {
+V.est[i] = caixaLivre(box, am, V.masc) && !segCaixa([A[0] + du[0] * 0.6, A[1] + du[1] * 0.6], Ls, box) ? 1 : 2;
+if (V.est[i] === 2) return null;
+}
+var cd = { T: T, u: u, A: A, du: du, h: h, W: W, box: box, am: am, ext: V.ext, masc: V.masc, Ls: Ls, Ab: [T[0] - du[0] * 2.6, T[1] - du[1] * 2.6], linhas: [] };
+V.linhasG.forEach(function (lg0, r) { var y = A[1] + r * 6.4, cur = A[0] + h * 1.2, gs = []; lg0.forEach(function (gg) { gs.push({ cx: cur + h * gg.w / 2, g: gg }); cur += h * gg.w; }); cd.linhas.push({ y: y, x0: x0, x1: x1, gs: gs }); });
+return cd;
+}
+function lugares(it, cs1, fino, ext, masc, max) {
 var out = [];
 for (var nLin = 1; nLin <= 4 && out.length < max; nLin++) {
 if (nLin > 1 && cs1.length < nLin + 1) break;
-var cands = candidatos(it, cs1, nLin, fino, ext);
-for (var i = 0; i < cands.length && out.length < max; i++) {
-var cd = cands[i]; if (cd._est === false) continue;
-cd.linhas = []; cd.A2 = cd.A;
-cd.linhasG.forEach(function (lg0, r) { var y = cd.A[1] + r * 6.4, cur = cd.A[0] + cd.h * 1.2, gs = []; lg0.forEach(function (gg) { gs.push({ cx: cur + cd.h * gg.w / 2, g: gg }); cur += cd.h * gg.w; }); cd.linhas.push({ y: y, x0: Math.min(cd.A[0], cd.A[0] + cd.h * cd.W), x1: Math.max(cd.A[0], cd.A[0] + cd.h * cd.W), gs: gs }); });
-if (validaCand(cd, it)) { cd.it = it; cd.vivo = true; cd.cs = cs1; out.push(cd); }
+var V = variante(it, cs1, nLin, fino, ext, masc);
+for (var i = 0; i < V.n && out.length < max; i++) {
+var cd = posicao(V, i); if (!cd || !validaDinamico(cd, it)) continue;
+V.posto[i] = cd; cd.it = it; cd.vivo = true; cd.cs = cs1; out.push(cd);
 }
 }
 return out;
 }
-function tentaPlano(it, cs1, fino, ext, masc) {
-for (var nLin = 1; nLin <= 4; nLin++) {
-if (nLin > 1 && cs1.length < nLin + 1) break;
-var cands = candidatos(it, cs1, nLin, fino, ext, masc);
-for (var i = 0; i < cands.length; i++) {
-var cd = cands[i]; if (cd._est === false) continue;
-cd.linhas = []; cd.A2 = cd.A;
-cd.linhasG.forEach(function (lg0, r) { var y = cd.A[1] + r * 6.4, cur = cd.A[0] + cd.h * 1.2, gs = []; lg0.forEach(function (gg) { gs.push({ cx: cur + cd.h * gg.w / 2, g: gg }); cur += cd.h * gg.w; }); cd.linhas.push({ y: y, x0: Math.min(cd.A[0], cd.A[0] + cd.h * cd.W), x1: Math.max(cd.A[0], cd.A[0] + cd.h * cd.W), gs: gs }); });
-if (validaCand(cd, it)) { cd.it = it; cd.vivo = true; cd.cs = cs1; return cd; }
-}
-}
-return null;
-}
+function candidatosValidos(it, cs1, fino, ext, max) { return lugares(it, cs1, fino, ext, false, max); }
+function tentaPlano(it, cs1, fino, ext, masc) { return lugares(it, cs1, fino, ext, masc, 1)[0] || null; }
 function desenhaPlano(p0) {
 var it = p0.it, A = p0.A, T = p0.T, du = p0.du, Ab = p0.Ab;
 if (p0.masc) { D.fundo(p0.box[0] - 0.25, p0.box[1] - 0.25, p0.box[2] - p0.box[0] + 0.5, p0.box[3] - p0.box[1] + 0.5, "#ffffff"); diag.chamadaMascara = (diag.chamadaMascara || 0) + 1; }
@@ -294531,7 +296301,7 @@ var E = o.etapas || null, RES = null, fioN;
 function laco(lista, fn, depois) { if (E) E.laco(lista, fn, depois); else { lista.forEach(function (x0) { fn(x0); }); depois(); } }
 function termina(r) { if (E) E.fim(r); else RES = r; }
 indexaSg();
-var ambVisto = {};
+var ambVisto = {}, nomesFora = [];
 function poeBlocoAmb(x) {
 var kA = txt(x.nome).toUpperCase() + "|" + (fin(x.area) ? x.area.toFixed(1) : "") + "|" + (fin(x.cx) ? x.cx.toFixed(1) : "") + "|" + (fin(x.cz) ? x.cz.toFixed(1) : ""); if (ambVisto[kA]) return; ambVisto[kA] = 1;
 var g0 = x.cls && x.cls.grupo || "demais", linhas = [txt(x.nome).toUpperCase(), "Área=" + br(x.area, 2) + " m²", "Perímetro=" + br(x.perimetro, 2) + " m",
@@ -294547,7 +296317,7 @@ if (!cc) {
 var l1N = [linhas[0]], wN = A0.largTexto(linhas[0], hh), hN0 = hh * 1.4;
 cc = procuraNoAmb(pref, wN, hN0, polyA, bl) || null;
 if (!cc) { cc = procuraMenosCruzes(pref, wN, hN0, polyA, bl, true); if (cc) bl.mascara = true; }
-if (!cc) { cc = pref; bl.mascara = true; }
+if (!cc) { nomesFora.push({ x: x, nome: linhas[0], w: wN, h: hN0, hh: hh, poly: polyA, pref: pref }); return; }
 bl.linhas = l1N; bl.wB = wB = wN; bl.hB = hB = hN0; bl.soNome = true;
 }
 bl.cc = cc; bl.box = [cc[0] - wB / 2, cc[1] - hB / 2, cc[0] + wB / 2, cc[1] + hB / 2]; blocosPlan.push(bl);
@@ -294558,14 +296328,70 @@ if (!cc) { cc = procuraMenosCruzes(pref, wB, hB, polyA, bl); if (cc) bl.mascara 
 cc = cc || procuraFora(pref, wB, hB, janela(pref, 50), bl, 0.5, semTexto) || pref;
 bl.cc = cc; bl.box = [cc[0] - wB / 2, cc[1] - hB / 2, cc[0] + wB / 2, cc[1] + hB / 2]; blocosPlan.push(bl);
 }
+function guiaLivre(a, b) {
+var Lg = dist2(a, b), np = Math.max(2, Math.ceil(Lg / 0.6)), i, j, cruz = 0, S = simbolosN();
+for (i = 0; i < blocosPlan.length; i++) if (boxToca([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])], blocosPlan[i].box, 0.4) && segCaixa(a, b, [blocosPlan[i].box[0] - 0.4, blocosPlan[i].box[1] - 0.4, blocosPlan[i].box[2] + 0.4, blocosPlan[i].box[3] + 0.4])) return -1;
+for (i = 0; i <= np; i++) {
+var px = a[0] + (b[0] - a[0]) * i / np, py = a[1] + (b[1] - a[1]) * i / np;
+if (tbToca(px - 0.35, py - 0.35, px + 0.35, py + 0.35)) return -1;
+for (j = 0; j < S.length; j++) if (Math.abs(S[j].x - px) < S[j].rc + 0.5 && Math.abs(S[j].y - py) < S[j].rc + 0.5 && dentroF([px, py], S[j].f, 0.4)) return -1;
+}
+var ls = tracosPerto(a[0], a[1], b[0], b[1]);
+for (i = 0; i < ls.length; i++) if (segSeg(a, b, [ls[i][0], ls[i][1]], [ls[i][2], ls[i][3]])) cruz++;
+return cruz;
+}
+function nomeComGuia(nf) {
+var P0 = nf.poly, xs = P0.map(function (q) { return q[0]; }), ys = P0.map(function (q) { return q[1]; }), alvos = [], cand = [], melhor = null, bc = 1e18, xx, yy, i, j, S = simbolosN();
+for (yy = Math.min.apply(null, ys) + 0.6; yy < Math.max.apply(null, ys); yy += 0.8) for (xx = Math.min.apply(null, xs) + 0.6; xx < Math.max.apply(null, xs); xx += 0.8) {
+var pt = [xx, yy]; if (!pip(pt, P0) || dPoly(pt, P0) < 0.9 || !livreG([xx - 0.5, yy - 0.5, xx + 0.5, yy + 0.5], 0.2, true)) continue;
+for (i = 0; i < S.length; i++) if (dentroF(pt, S[i].f, 0.9)) break;
+if (i === S.length) alvos.push(pt);
+}
+if (!alvos.length) return false;
+var jw = janela(nf.pref, 55);
+for (yy = jw[1] + nf.h / 2; yy <= jw[3] - nf.h / 2; yy += 1.5) for (xx = jw[0] + nf.w / 2; xx <= jw[2] - nf.w / 2; xx += 1.5) cand.push([xx, yy, Math.hypot(xx - nf.pref[0], yy - nf.pref[1])]);
+cand.sort(function (a1, b1) { return a1[2] - b1[2]; });
+var dMaxAlvo = Math.max.apply(null, alvos.map(function (q) { return dist2(q, nf.pref); }));
+for (i = 0; i < cand.length; i++) {
+var cx = cand[i][0], cy = cand[i][1], bx = [cx - nf.w / 2, cy - nf.h / 2, cx + nf.w / 2, cy + nf.h / 2];
+if (cand[i][2] - dMaxAlvo - nf.w / 2 - 1 > bc) break;
+if (!livreG(bx, 0.6, true) || tocaCp(bx, 0.6)) continue;
+var ok = true; for (j = 0; j < blocosPlan.length && ok; j++) if (boxToca(bx, blocosPlan[j].box, 0.8)) ok = false;
+for (j = 0; j < S.length && ok; j++) if (caixaToca(bx, S[j].f, 0.6)) ok = false;
+if (!ok) continue;
+var noOutro = ambsP.some(function (o1) { return pip([cx, cy], o1.pts) || pip([bx[0], cy], o1.pts) || pip([bx[2], cy], o1.pts); }) ? 30 : 0;
+[[bx[0] - 0.7, cy], [bx[2] + 0.7, cy], [cx, bx[1] - 0.5], [cx, bx[3] + 0.5]].forEach(function (s0, is) {
+for (var ia = 0; ia < alvos.length; ia++) {
+var cst = dist2(s0, alvos[ia]) + noOutro + (is > 1 ? 1.5 : 0); if (cst >= bc) continue;
+var nc = guiaLivre(s0, alvos[ia]); if (nc < 0) continue;
+cst += 6 * nc; if (cst < bc) { bc = cst; melhor = { c: [cx, cy], box: bx, de: s0, ate: alvos[ia] }; }
+}
+});
+}
+if (!melhor) return false;
+L(D, melhor.de[0], melhor.de[1], melhor.ate[0], melhor.ate[1], "ELE-TEXTO");
+var pts8 = []; for (i = 0; i < 8; i++) pts8.push([melhor.ate[0] + 0.45 * Math.cos(i * Math.PI / 4), melhor.ate[1] + 0.45 * Math.sin(i * Math.PI / 4)]);
+D.cheio(pts8, "#000", cm("ELE-TEXTO"));
+D.texto(melhor.c[0], melhor.c[1] - nf.h / 2 + nf.hh * 0.95, nf.nome, nf.hh, { al: "C", attr: cm("ELE-TEXTO") });
+indexaSg();
+nf.feito = { amb: nf.x.id, c: melhor.c.slice(), box: melhor.box.slice(), mascara: false, soNome: true, nome: nf.nome, guia: [melhor.de.slice(), melhor.ate.slice()] };
+return true;
+}
 function aposBlocos() {
-marca("fiacao");
 fioN = D.sg.length;
+if (nomesFora.length) {
+marca("ambientes");
+nomesFora.forEach(function (nf) {
+if (nomeComGuia(nf)) return;
+blocosPlan.push({ linhas: [nf.nome], hh: nf.hh, wB: nf.w, hB: nf.h, pref: nf.pref, poly: nf.poly, vivo: true, amb: nf.x.id, mascara: true, soNome: true, cc: nf.pref, box: [nf.pref[0] - nf.w / 2, nf.pref[1] - nf.h / 2, nf.pref[0] + nf.w / 2, nf.pref[1] + nf.h / 2] });
+});
+}
+marca("fiacao");
 resolveChamadas(rotLig, aposChamadas);
 }
 function aposChamadas() {
 marca("ambientes");
-diag.blocos = blocosPlan.map(function (bl) { return { amb: bl.amb, c: bl.cc.slice(), box: bl.box.slice(), mascara: !!bl.mascara, soNome: !!bl.soNome, nome: bl.linhas[0] }; });
+diag.blocos = blocosPlan.map(function (bl) { return { amb: bl.amb, c: bl.cc.slice(), box: bl.box.slice(), mascara: !!bl.mascara, soNome: !!bl.soNome, nome: bl.linhas[0] }; }).concat(nomesFora.map(function (nf) { return nf.feito; }).filter(Boolean));
 blocosPlan.forEach(function (bl) { if (bl.mascara) D.fundo(bl.box[0] - 0.35, bl.box[1] - 0.35, bl.box[2] - bl.box[0] + 0.7, bl.box[3] - bl.box[1] + 0.7, "#ffffff"); bl.linhas.forEach(function (l1, i3) { D.texto(bl.cc[0], bl.cc[1] - bl.hB / 2 + bl.hh * 0.95 + i3 * bl.hh * 1.4, l1, bl.hh, { al: "C", attr: cm("ELE-TEXTO") }); }); });
 aposMascaras();
 }
@@ -295041,8 +296867,10 @@ var k = A.demanda.cargaInstalada_kW > 0 ? Math.min(1, A.demanda.demanda_kVA / (A
 o.push("1) Corrente de projeto por fase (soma das IB dos circuitos de cada fase): " + cargaTxt);
 o.push("2) Fator de demanda do conjunto: k = demanda da ND-5.1 / potência instalada (soma dos pontos, em VA) = " + br(A.demanda.demanda_kVA, 2) + " kVA / " + br(A.pontos.reduce(function (s, p) { return s + (p.va || 0); }, 0) / 1000, 2) + " kVA = " + br(k, 2) + " (no máximo 1)");
 o.push("3) Corrente de demanda da fase mais carregada: Ig = " + br(mx, 2) + " A × " + br(k, 2) + " = " + br(mx * k, 2) + " A");
+if (g.vetorial) o.push("      A soma aritmética pediria " + g.inAritmetica + " A, acima do disjuntor da entrada. Refeita pela soma VETORIAL (carga fase-neutro a 0°, carga entre fases a ±30° da tensão da fase, mesmo fator de potência): Ig = " + br(g.ib, 2) + " A");
 var inG = null; T.GERAL_A.forEach(function (x) { if (inG == null && x >= mx * k - 1e-9) inG = x; });
-o.push("4) Disjuntor geral: menor valor da série (" + T.GERAL_A.join(", ") + " A) com In ≥ Ig = " + (inG != null ? inG + " A" : "acima da série") + ", " + g.polos + (g.polos === 1 ? " polo" : " polos") + (A.demanda.entrada ? "; limitado pelo disjuntor da entrada da ND-5.1 (" + A.demanda.entrada.disjuntor_A + " A, faixa " + A.demanda.entrada.faixa + ")" : ""));
+o.push(g.vetorial ? "4) Disjuntor geral: maior valor da série (" + T.GERAL_A.join(", ") + " A) com Ig ≤ In ≤ disjuntor da entrada = " + g.In + " A, " + g.polos + (g.polos === 1 ? " polo" : " polos") + "; disjuntor da entrada da ND-5.1: " + A.demanda.entrada.disjuntor_A + " A, faixa " + A.demanda.entrada.faixa :
+"4) Disjuntor geral: menor valor da série (" + T.GERAL_A.join(", ") + " A) com In ≥ Ig = " + (inG != null ? inG + " A" : "acima da série") + ", " + g.polos + (g.polos === 1 ? " polo" : " polos") + (A.demanda.entrada ? "; limitado pelo disjuntor da entrada da ND-5.1 (" + A.demanda.entrada.disjuntor_A + " A, faixa " + A.demanda.entrada.faixa + ")" : ""));
 o.push("5) Seção pelo critério da capacidade (" + T.T36.item + ", " + al.ref + ", " + al.nCarr + " condutores carregados — " + T.T46.item + "; FCT = " + br(T.fatorTemperatura(C.tempAmbiente.valor), 2) + "): Iz(tabela) × FCT ≥ In do geral = " + g.In + " A");
 var S = T.T36.secoes, ftA = T.fatorTemperatura(C.tempAmbiente.valor);
 for (var i = 0; i < S.length; i++) {
@@ -296251,10 +298079,24 @@ var A = analiseAtual(), P = global.ElePranchas; if (!A || !P) { status("O editor
 if (!A.ok) { status(A.motivo); return; }
 if (!A.projetoGravado) { status("Rode \"Circuitos e quadro\" antes das pranchas (o projeto fica gravado no quadro)."); return; }
 var c = ctxCarimbo(), r = prancha(A); if (!r.ok) { status(arr(r.avisos).join(" ")); return r; }
-var dados = P.exportar(r, formato === "dxf" ? "dxf" : "pdf"), nome = "ELE " + (c.obra || "projeto") + (formato === "dxf" ? ".dxf" : ".pdf");
+var dados = P.exportar(comDesenho(r), formato === "dxf" ? "dxf" : "pdf"), nome = "ELE " + (c.obra || "projeto") + (formato === "dxf" ? ".dxf" : ".pdf");
 var ok = dados && baixar(nome, dados, formato === "dxf" ? "application/dxf" : "application/pdf");
 status(ok ? "Pranchas elétricas: " + r.folhas.length + " folha(s) — " + nome + (r.avisos.length ? " · " + r.avisos.length + " aviso(s)" : "") : "Não consegui gerar o arquivo das pranchas.");
 return r;
+}
+function comDesenho(r) {
+var BF = global.BimFolhaUI, FP = global.FolhaPdf || (typeof require === "function" ? require("./folhapdf.js") : null);
+if (!BF || !BF.registros || !FP || !FP.comBlocos) return r;
+var reg = arr(BF.registros()).filter(function (x) { return x && x.origem === "ele"; })[0]; if (!reg) return r;
+var novo = { folhas: r.folhas.map(function (f) { return { id: "ele-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "elesvg:" + f.id, formato: f.formato }; }), formato: r.folhas[0] && r.folhas[0].formato };
+var por = {}; arr((global.Prancha || require("./prancha.js")).manterDesenho(novo, reg).reg.folhas).forEach(function (f) { if (arr(f.blocos).length && f.imagemInteira) por[f.imagemInteira] = f.blocos; });
+if (!Object.keys(por).length) return r;
+var r2 = {}; Object.keys(r).forEach(function (k) { r2[k] = r[k]; });
+r2.folhas = r.folhas.map(function (f) {
+var bl = por["elesvg:" + f.id]; if (!bl) return f;
+var q = {}; Object.keys(f).forEach(function (k) { q[k] = f[k]; }); q.svg = FP.comBlocos(f.svg, bl); return q;
+});
+return r2;
 }
 function pranchasNasAbas() {
 var BF = global.BimFolhaUI, P = global.ElePranchas;
@@ -296268,7 +298110,9 @@ var obra = String((global.Gestao && global.Gestao._bimSel) || ""), exist = arr(B
 var reg = { nome: "Pranchas da elétrica", origem: "ele", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, obraId: obra,
 folhas: r.folhas.map(function (f, i) { return { id: "ele-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "elesvg:" + f.id, n: i + 1, formato: f.formato }; }) };
 if (exist && exist.id) { reg.id = exist.id; reg.criadoEm = exist.criadoEm; }
-var salvo = BF.salvarRegistro(reg); if (!salvo) return { ok: false, motivo: "não consegui salvar as folhas" };
+var PRm = global.Prancha || require("./prancha.js"), mg = PRm.manterDesenho(reg, exist), tx = PRm.textoAvisosDesenho(mg.avisos);
+if (tx) { var ok = true; try { ok = typeof global.confirm === "function" ? !!global.confirm(tx) : true; } catch (eC) { ok = true; } if (!ok) return { ok: false, cancelado: true, motivo: "Geração cancelada: as folhas ficaram como estavam." }; }
+var salvo = BF.salvarRegistro(mg.reg); if (!salvo) return { ok: false, motivo: "não consegui salvar as folhas" };
 BF._imagensExternas = BF._imagensExternas || {};
 r.folhas.forEach(function (f) { BF._imagensExternas["elesvg:" + f.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(f.svg); });
 return { ok: true, folhas: r.folhas.length, verificacao: r.verificacao || null, registro: salvo.id };
@@ -296302,23 +298146,49 @@ function nomePav(s) { return String(s == null ? "" : s).trim().toUpperCase().rep
 function migrarFolhasEle(velhas, novas, pav1) {
 var porId = {}, porNome = {}, usados = {}, avisos = [], casadas = [], mudou = false, antigo = false;
 arr(novas).forEach(function (f) { porId[f.id] = f; var m = RX_PLANTA.exec(String(f.titulo || "")); if (m) porNome[nomePav(m[1])] = f; });
+var conjunta = {}, plantaEm = {};
+arr(novas).forEach(function (f) {
+var m = RX_PLANTA.exec(String(f.titulo || "")), partes = m ? nomePav(m[1]).split(/ *, *| +E +/) : [];
+if (partes.length > 1) partes.forEach(function (p) { if (p && !porNome[p]) { porNome[p] = f; conjunta[f.id] = 1; } });
+});
 if (pav1 != null && !porNome[nomePav(pav1)] && porId["projeto-eletrico"]) porNome[nomePav(pav1)] = porId["projeto-eletrico"];
-var saida = arr(velhas).map(function (fo) {
+var gerada = function (fo) { return !!fo && !fo.cdDe && /^ele-/.test(String(fo.id)); }, origem = {};
+var saida = arr(velhas).slice().sort(function (a, b) { return (gerada(a) ? 0 : 1) - (gerada(b) ? 0 : 1); }).map(function (fo) {
 var km = /^elesvg:(.+)$/.exec(String(fo && fo.imagemInteira || "")); if (!km) return fo;
 var de = km[1], tit = String(fo.conteudo || ""), m = RX_PLANTA.exec(tit), alvo = null;
+if (!gerada(fo) && origem[de]) {
+if (origem[de].id === de) return fo;
+var fc = {}; Object.keys(fo).forEach(function (k) { fc[k] = fo[k]; });
+fc.imagemInteira = "elesvg:" + origem[de].id; if (origem[de].formato) fc.formato = origem[de].formato; casadas.push({ de: de, para: origem[de].id }); mudou = true; return fc;
+}
 if (m) { alvo = porNome[nomePav(m[1])] || null; if (RX_ANTIGA.test(tit)) antigo = true; else if (!alvo) alvo = porId[de] || null; }
 else {
 if (de === "quadro-cargas" || de === "unifilar") antigo = true;
 alvo = porId[de] || (/QUADRO DE CARGAS|UNIFILAR/i.test(tit) || de === "quadro-cargas" || de === "unifilar" ? porId["projeto-eletrico"] || null : null);
 }
 if (!alvo) { avisos.push("A folha \"" + tit + "\" não tem mais par no projeto elétrico de agora: use Gerar de novo."); return fo; }
-usados[alvo.id] = 1; casadas.push({ de: de, para: alvo.id });
+casadas.push({ de: de, para: alvo.id });
+if (!gerada(fo)) {
+if (de === alvo.id) return fo;
+var fs = {}; Object.keys(fo).forEach(function (k) { fs[k] = fo[k]; });
+fs.imagemInteira = "elesvg:" + alvo.id; if (alvo.formato) fs.formato = alvo.formato; mudou = true; return fs;
+}
+usados[alvo.id] = 1; origem[de] = alvo;
+var umSo = !!m && nomePav(m[1]).split(/ *, *| +E +/).length === 1;
+var primeira = umSo && conjunta[alvo.id] ? plantaEm[alvo.id] : null;
+if (primeira) {
+if (arr(fo.blocos).length) { primeira.blocos = arr(primeira.blocos).concat(arr(fo.blocos)); avisos.push("O desenho da folha \"" + tit + "\" passou para \"" + primeira.conteudo + "\": confira a posição."); }
+mudou = true; return null;
+}
 var cont = (alvo.numero ? alvo.numero + " - " : "") + alvo.titulo;
-if (fo.imagemInteira === "elesvg:" + alvo.id && fo.conteudo === cont) return fo;
+var igual = fo.imagemInteira === "elesvg:" + alvo.id && fo.conteudo === cont;
+if (igual && !(m && conjunta[alvo.id])) return fo;
 var f2 = {}; Object.keys(fo).forEach(function (k) { f2[k] = fo[k]; });
-f2.imagemInteira = "elesvg:" + alvo.id; f2.conteudo = cont; if (alvo.escala) f2.escala = alvo.escala; if (alvo.formato) f2.formato = alvo.formato;
-mudou = true; return f2;
-});
+f2.imagemInteira = "elesvg:" + alvo.id; f2.conteudo = cont; if (fo.gerTit) f2.gerTit = cont; if (alvo.escala) f2.escala = alvo.escala; if (alvo.formato) f2.formato = alvo.formato;
+if (m && conjunta[alvo.id]) plantaEm[alvo.id] = f2;
+if (!igual) mudou = true; return f2;
+}).filter(function (f) { return !!f; });
+var posicao = {}; arr(velhas).forEach(function (f, i) { posicao[f.id] = i; }); saida.sort(function (a, b) { return posicao[a.id] - posicao[b.id]; });
 if (antigo) {
 var idsReg = {}, nMax = 0; saida.forEach(function (fo) { idsReg[fo.id] = 1; if (+fo.n > nMax) nMax = +fo.n; });
 arr(novas).forEach(function (f) {
@@ -299226,6 +301096,10 @@ if ((ww + 2 * FG <= reg.w + 1e-6 && hh + FG + tH <= reg.h + 1e-6) || !prox) brea
 es = prox; reesc = true;
 }
 if (reesc && op.escTxt) op.escTxt = "1 : " + es;
+if (op.justo) {
+var wTit = op.titulo ? Math.max(A0.largTexto(op.titulo, 4.2) + 8 + larguraNorteEscala(k), 60) : 0;
+reg = { x: reg.x, y: reg.y, w: Math.min(reg.w, Math.max(ww + 2 * mg, wTit + 4)), h: Math.min(reg.h, hh + mg + tH + 6) };
+}
 var ox = reg.x + (reg.w - ww) / 2, oy = reg.y + Math.min(mg, Math.max(FG, reg.h - hh - tH));
 desenhaPrimitivas(D, pr.itens, function (x, z) { return [ox + (x - b.x0) * k, oy + (z - b.z0) * k]; }, k);
 var tit = null;
@@ -299233,9 +301107,10 @@ if (op.titulo) {
 var yT = Math.min(oy + hh + Math.max(4, mg - 2) + 6, reg.y + reg.h - 7), xT = ox, wT0 = Math.max(A0.largTexto(op.titulo, 4.2), op.escTxt ? A0.largTexto(op.escTxt, 2.4) + 1 : 0);
 if (xT + wT0 > reg.x + reg.w) xT = Math.max(reg.x, reg.x + reg.w - wT0);
 tituloVista(D, xT, yT, op.titulo, op.escTxt); tit = { x: xT, y: yT, w: wT0 };
-var xNE = xT + wT0 + 8, wNE = 2 * 4.4 + 9 + Math.min(46, 50 * k) + 6;
+var xNE = xT + wT0 + 8, wNE = larguraNorteEscala(k), yNE = yT;
 if (xNE + wNE > reg.x + reg.w) xNE = reg.x + reg.w - wNE;
-if (xNE >= reg.x) { tit.norteEscala = norteEscala(D, xNE, yT, k, anguloNorteDe(PQ._estado)); tit.norteEscala.xNE = xNE; if (xNE < xT + wT0 + 2) { pr.avisos = (pr.avisos || []).concat(["Norte e escala gráfica da planta " + txt(P.nome) + " encostam no título (faixa estreita)."]); } }
+if (xNE < xT + wT0 + 2 && yT + 5.4 + 9 + 5.4 <= reg.y + reg.h) { xNE = xT; yNE = yT + 5.4 + 9; }
+if (xNE >= reg.x) { tit.norteEscala = norteEscala(D, xNE, yNE, k, anguloNorteDe(PQ._estado)); tit.norteEscala.xNE = xNE; if (yNE === yT && xNE < xT + wT0 + 2) { pr.avisos = (pr.avisos || []).concat(["Norte e escala gráfica da planta " + txt(P.nome) + " encostam no título (faixa estreita)."]); } }
 else pr.avisos = (pr.avisos || []).concat(["Norte e escala gráfica da planta " + txt(P.nome) + " sem lugar na faixa."]);
 }
 var nTx = pr.itens.filter(function (it) { return it.tipo === "texto"; }).length, cxP = pr.caixa ? [ox + (pr.caixa.x0 - b.x0) * k, oy + (pr.caixa.z0 - b.z0) * k, ox + (pr.caixa.x1 - b.x0) * k, oy + (pr.caixa.z1 - b.z0) * k] : null;
@@ -299415,13 +301290,15 @@ function anguloNorteDe(estado) {
 var imp = estado && estado.terreno && estado.terreno.implantacao;
 return imp && imp.anguloNorte !== "" && imp.anguloNorte != null && isFinite(+imp.anguloNorte) ? +imp.anguloNorte : null;
 }
+function metrosEscala(k) { return [1, 2, 5, 10, 20, 50].filter(function (m) { return m * k <= 46; }).pop() || 1; }
+function larguraNorteEscala(k) { return 2 * 4.4 + 9 + metrosEscala(k) * k + 5; }
 function norteEscala(D, x, y, k, ang) {
 var r0 = 4.4, cx = x + r0 + 0.5, cy = y - 1.2, nx0 = 0.38 * r0, sem = ang == null, a = (sem ? 0 : ang) * Math.PI / 180, ux = -Math.sin(a), uy = -Math.cos(a), nx = -uy, ny = ux;
 C(D, cx, cy, r0, "REF-DET"); CH(D, [[cx + ux * r0 * 1.35, cy + uy * r0 * 1.35], [cx + nx * nx0, cy + ny * nx0], [cx - nx * nx0, cy - ny * nx0]], "#000", "REF-DET");
 L(D, cx - ux * r0, cy - uy * r0, cx + ux * r0 * 0.2, cy + uy * r0 * 0.2, "REF-DET");
 if (Math.abs(ux) < 0.09 && uy < 0) T(D, cx + r0 + 1.6, cy + 1.0, "N", 3.0, { peso: 0.2 });
 else T(D, cx + ux * (r0 * 1.35 + 1.0) + (ux >= 0 ? 0.6 : -0.6) - 0.9, cy + uy * (r0 * 1.35 + 1.0) + (uy < -0.5 ? -0.3 : 2.2), "N", 3.0, { peso: 0.2 });
-var met = [1, 2, 5, 10, 20, 50].filter(function (m) { return m * k <= 46; }).pop() || 1, nseg = met <= 1 ? 2 : (met <= 5 ? met : 5), seg = met / nseg, xb = x + 2 * r0 + 9, yb = y - 0.2, h0 = 1.6;
+var met = metrosEscala(k), nseg = met <= 1 ? 2 : (met <= 5 ? met : 5), seg = met / nseg, xb = x + 2 * r0 + 9, yb = y - 0.2, h0 = 1.6;
 for (var i = 0; i < nseg; i++) {
 var x0 = xb + i * seg * k; R(D, x0, yb, seg * k, h0, "REF-DET"); if (i % 2 === 0) CH(D, [[x0, yb], [x0 + seg * k, yb], [x0 + seg * k, yb + h0], [x0, yb + h0]], "#000", "REF-DET");
 if (seg * k >= 7 || i % 2 === 0) T(D, x0, yb - 0.9, String(Math.round(i * seg * 100) / 100).replace(".", ","), 2.0, { al: "C" });
@@ -299580,15 +301457,23 @@ Q0.slice(1).forEach(function (Q) {
 if (!v) return; BLx.push({ nome: (j ? "Diagrama unifilar " : "Quadro de cargas ") + Q.nome, w: v.w, folha: "QUADROS DE CARGAS E DIAGRAMAS", des: function (Dd, x, y) { desenha(Dd, v, x, y); return v.h; } });
 });
 });
-function plantaNa(fl, Pv, reg, ch) {
+function plantaNa(fl, Pv, reg, ch, justo) {
 var escTxt = "1 : " + ch.esc + (ch.rot ? " (planta girada 90°: o norte do modelo aponta para a esquerda)" : "");
-var rp = planta(fl.D, A, Pv, reg, { esc: ch.esc, rot: ch.rot, mg: MG, titulo: "Planta Baixa - Pontos Elétricos - " + txt(Pv.nome), escTxt: escTxt }, PQ);
+var rp = planta(fl.D, A, Pv, reg, { esc: ch.esc, rot: ch.rot, mg: MG, titulo: "Planta Baixa - Pontos Elétricos - " + txt(Pv.nome), escTxt: escTxt, justo: !!justo }, PQ);
+if (justo && rp.regiao) reg = { x: rp.regiao[0], y: rp.regiao[1], w: rp.regiao[2] - rp.regiao[0], h: rp.regiao[3] - rp.regiao[1] };
 avisos = avisos.concat(arr(rp.avisos));
 if (rp.primitivas) { nPrim++; fl.nPrim = (fl.nPrim || 0) + 1; } else if (rp.esc && rp.fios > 0) { nAntiga++; fl.nAnt = (fl.nAnt || 0) + 1; }
 if (rp.reescalada) avisos.push("Planta " + txt(Pv.nome) + ": não coube na faixa a 1:" + ch.esc + " e saiu a 1:" + rp.esc + ".");
 fl.reserv.push([reg.x, reg.y, reg.x + reg.w, reg.y + reg.h]);
-fl.escala = "1:" + (rp.esc || ch.esc);
+var esD = "1:" + (rp.esc || ch.esc);
+fl.escala = fl.nPlantas && fl.escala !== esD ? "INDICADA" : esD; fl.nPlantas = (fl.nPlantas || 0) + 1;
 return rp;
+}
+var folhaPl = null;
+function tamanhoPl(Pv, es) { var e = extLayout(Pv); if (!e) return null; var k = 1000 / es; return { w: Math.max((e.x1 - e.x0) * k + 2 * MG + 12, 110), h: (e.z1 - e.z0) * k + MG + 8 + TIT + 14 }; }
+function lugarNaFolha(fl, Pv, es) {
+var t = tamanhoPl(Pv, es); if (!t) return null;
+var M = new MapaLivre(fl.D, ar, fl.reserv), p = M.acha(t.w, t.h, FB); return p ? { x: p.x, y: p.y, w: Math.min(t.w, ar.x + ar.w - p.x), h: Math.min(t.h, ar.y + ar.h - p.y) } : null;
 }
 arr(PQ.pavimentos).forEach(function (Pv, ip) {
 if (ip === 0 && esc1) {
@@ -299597,10 +301482,15 @@ medidas.escalaPlanta = rp.esc || esc1.es; medidas.faixa = { lado: fx.lado, x: fx
 medidas.desenho = fin(rp.w) ? { w: rp.w, h: rp.h } : null; medidas.caixaPapel = rp.caixaPapel || null; medidas.girada = !!rp.rot || (!rp.primitivas && !!fx.rot); medidas.primitivas = !!rp.primitivas;
 return;
 }
-var fp = nova("planta-" + (ip + 1), "PLANTA BAIXA - PONTOS ELÉTRICOS - " + txt(Pv.nome).toUpperCase());
 var reg = { x: ar.x, y: ar.y, w: ar.w, h: ar.h }, ch0 = escolheEscala(Pv, reg.w - 2 * MG, reg.h - MG - 8 - TIT, { e: extLayout(Pv), semRot: usaPrim });
+if (usaPrim && ch0 && folhaPl) {
+var esF = Math.max(ch0.esc, folhaPl.es), lug = lugarNaFolha(folhaPl.f, Pv, esF);
+if (lug) { plantaNa(folhaPl.f, Pv, lug, { esc: esF, rot: false }, true); folhaPl.nomes.push(txt(Pv.nome).toUpperCase()); folhaPl.f.titulo = "PLANTA BAIXA - PONTOS ELÉTRICOS - " + folhaPl.nomes.slice(0, -1).join(", ") + " E " + folhaPl.nomes[folhaPl.nomes.length - 1]; return; }
+}
+var fp = nova("planta-" + (ip + 1), "PLANTA BAIXA - PONTOS ELÉTRICOS - " + txt(Pv.nome).toUpperCase());
 if (!ch0) { avisos.push("Planta " + Pv.nome + ": não cabe nem a 1:250."); return; }
-plantaNa(fp, Pv, reg, ch0);
+plantaNa(fp, Pv, reg, ch0, usaPrim);
+if (usaPrim) folhaPl = { f: fp, es: ch0.esc, nomes: [txt(Pv.nome).toUpperCase()] };
 if (ip === 0) { medidas.escalaPlanta = null; medidas.plantaFolhaPropria = ch0.esc; }
 });
 f.escala = esc1 ? "1:" + esc1.es : "INDICADA";
@@ -303691,6 +305581,66 @@ if (!feitas && o.semLugar) o.semLugar.push(a.nome);
 });
 return q;
 }
+function nomeComGuia(D, M, a, ambientes, nome, h, gu) {
+var G = GEO(), A = AP(), P = arr(a.pts).map(function (p) { return M.Pp(p); }), b0 = P.length > 2 ? G.bbox(P) : null, pf = M.P(a.cx, a.cz), w = largTexto(nome, h) + 1, hB = h * 1.25, alc = 55, alvos = [], cand = [], melhor = null, bc = 1e18, x, y, i;
+if (!b0) return false;
+var ar = gu.area || [b0[0] - alc, b0[1] - alc, b0[2] + alc, b0[3] + alc], jan = [Math.min(b0[0], pf[0] - alc), Math.min(b0[1], pf[1] - alc), Math.max(b0[2], pf[0] + alc), Math.max(b0[3], pf[1] + alc)];
+var tb = arr(D.tb).filter(function (t) { return cruzaCaixa(t, jan, 0); }), sg = [], tubo = [];
+arr(D.sg).forEach(function (q, k) { if (Math.max(q[0], q[2]) < jan[0] || Math.min(q[0], q[2]) > jan[2] || Math.max(q[1], q[3]) < jan[1] || Math.min(q[1], q[3]) > jan[3]) return; (arr(D.sgc)[k] === gu.tubo ? tubo : sg).push(q); });
+function semTraco(L, b) { for (var k = 0; k < L.length; k++) if (A.dentroCaixa(L[k], b)) return false; return true; }
+function folga(b, f) { return [b[0] - f, b[1] - f, b[2] + f, b[3] + f]; }
+function semTexto(b, f) { return !tb.some(function (t) { return cruzaCaixa(t, b, f); }); }
+function cruzam(p, q, s) { var d = (q[0] - p[0]) * (s[3] - s[1]) - (q[1] - p[1]) * (s[2] - s[0]), u, v; if (Math.abs(d) < 1e-12) return false; u = ((s[0] - p[0]) * (s[3] - s[1]) - (s[1] - p[1]) * (s[2] - s[0])) / d; v = ((s[0] - p[0]) * (q[1] - p[1]) - (s[1] - p[1]) * (q[0] - p[0])) / d; return u >= 0 && u <= 1 && v >= 0 && v <= 1; }
+function borda(p) { var m = 1e9; P.forEach(function (q, k) { var r = P[(k + 1) % P.length], dx = r[0] - q[0], dy = r[1] - q[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / L2)) : 0; m = Math.min(m, Math.hypot(p[0] - q[0] - t * dx, p[1] - q[1] - t * dy)); }); return m; }
+var pc = null, miolo = P.length > 2 ? G.bbox(P) : null, hs = [h, h * 0.9, Math.max(1.8, h * 0.82)], iH;
+for (iH = 0; iH < hs.length && !pc; iH++) {
+var wH = largTexto(nome, hs[iH]) + 0.4, aH = hs[iH] * 1.1;
+for (y = miolo[1] + aH / 2; y <= miolo[3] - aH / 2; y += 0.6) for (x = miolo[0] + wH / 2; x <= miolo[2] - wH / 2; x += 0.6) {
+var bi = [x - wH / 2, y - aH / 2, x + wH / 2, y + aH / 2];
+if (pc && Math.hypot(x - pf[0], y - pf[1]) >= pc.d) continue;
+if (![[bi[0], bi[1]], [bi[2], bi[1]], [bi[0], bi[3]], [bi[2], bi[3]]].every(function (q) { return G.pontoEmPol(q, P); })) continue;
+if (!semTexto(bi, 0.4) || !semTraco(tubo, folga(bi, 0.4)) || naArea(M, gu.paredes, bi)) continue;
+pc = { x: x, y: y, d: Math.hypot(x - pf[0], y - pf[1]), h: hs[iH], b: bi };
+}
+}
+if (pc) { if (!semTraco(sg, pc.b)) mascara(D, [pc.b[0] - 0.1, pc.b[1] - 0.1, pc.b[2] + 0.1, pc.b[3] + 0.1]); D.texto(pc.x, pc.y + pc.h * 0.36, nome, pc.h, { al: "C" }); return true; }
+[true, false].forEach(function (limpo) {
+if (alvos.length) return;
+for (y = b0[1] + 0.8; y < b0[3]; y += 1.1) for (x = b0[0] + 0.8; x < b0[2]; x += 1.1) {
+var bA = [x - 0.6, y - 0.6, x + 0.6, y + 0.6];
+if (G.pontoEmPol([x, y], P) && borda([x, y]) >= 0.9 && semTexto(bA, 0.2) && semTraco(tubo, bA) && (!limpo || semTraco(sg, bA))) alvos.push([x, y]);
+}
+});
+if (!alvos.length) return false;
+var outros = arr(ambientes).filter(function (q) { return q !== a && arr(q.pts).length > 2; }).map(function (q) { return q.pts.map(function (p) { return M.Pp(p); }); });
+for (y = Math.max(ar[1], pf[1] - alc) + hB / 2; y <= Math.min(ar[3], pf[1] + alc) - hB / 2; y += 1.5) for (x = Math.max(ar[0], pf[0] - alc) + w / 2; x <= Math.min(ar[2], pf[0] + alc) - w / 2; x += 1.5) cand.push([x, y, Math.hypot(x - pf[0], y - pf[1])]);
+cand.sort(function (p, q) { return p[2] - q[2]; });
+var raio = alvos.reduce(function (m, q) { return Math.max(m, Math.hypot(q[0] - pf[0], q[1] - pf[1])); }, 0);
+function busca(nMiras, nLugares) {
+for (i = 0; i < cand.length && nLugares > 0 && cand[i][2] - raio - w / 2 - 1 <= bc; i++) {
+var c = cand[i], b = [c[0] - w / 2, c[1] - hB / 2, c[0] + w / 2, c[1] + hB / 2];
+if (!semTexto(b, 0.6) || !semTraco(tubo, folga(b, 0.5)) || !semTraco(sg, folga(b, 0.5)) || naArea(M, gu.paredes, b)) continue;
+nLugares--;
+var noOutro = outros.some(function (O) { return G.pontoEmPol([c[0], c[1]], O) || G.pontoEmPol([b[0], c[1]], O) || G.pontoEmPol([b[2], c[1]], O); }) ? 30 : 0;
+[[b[0] - 0.7, c[1]], [b[2] + 0.7, c[1]], [c[0], b[1] - 0.5], [c[0], b[3] + 0.5]].forEach(function (de, is) {
+alvos.map(function (q) { return { q: q, d: Math.hypot(q[0] - de[0], q[1] - de[1]) + noOutro + (is > 1 ? 1.5 : 0) }; }).sort(function (p, q) { return p.d - q.d; }).slice(0, nMiras).forEach(function (t) {
+if (t.d >= bc) return;
+if (tb.some(function (bT) { return !!A.dentroCaixa([de[0], de[1], t.q[0], t.q[1]], [bT[0] - 0.3, bT[1] - 0.3, bT[2] + 0.3, bT[3] + 0.3]); })) return;
+var custo = t.d + 6 * tubo.filter(function (s) { return cruzam(de, t.q, s); }).length + 0.3 * Math.min(12, sg.filter(function (s) { return cruzam(de, t.q, s); }).length);
+if (custo < bc) { bc = custo; melhor = { c: c, de: de, ate: t.q }; }
+});
+});
+}
+}
+busca(5, Infinity);
+if (!melhor) busca(60, 600);
+if (!melhor) return false;
+var pt = []; for (i = 0; i < 8; i++) pt.push([melhor.ate[0] + 0.45 * Math.cos(i * Math.PI / 4), melhor.ate[1] + 0.45 * Math.sin(i * Math.PI / 4)]);
+D.linha(melhor.de[0], melhor.de[1], melhor.ate[0], melhor.ate[1], "ARQ-LIDER"); D.cheio(pt, "#000", ' data-cam="ARQ-LIDER"');
+D.texto(melhor.c[0], melhor.c[1] - hB / 2 + h * 0.98, nome, h, { al: "C" });
+(D._guias = D._guias || []).push([melhor.de[0], melhor.de[1], melhor.ate[0], melhor.ate[1]]);
+return true;
+}
 function rotulosAmbientes(D, M, ambientes, o) {
 o = o || {};
 var semLugar = [];
@@ -303702,6 +305652,7 @@ var jogos = [];
 if (o.completo) jogos.push([nome, ar, a.piso ? piso : null, pe]);
 jogos.push([nome, ar], [nome]);
 var cc = rotuloBloco(D, c, null, area, { jogos: jogos.map(function (j) { return j.filter(function (x) { return !!x; }); }), h: 2.4 });
+if (!cc && o.guia) cc = nomeComGuia(D, M, a, ambientes, txt(a.nome).toUpperCase(), 2.2, o.guia);
 if (!cc && o.forcar !== false) cc = rotuloLivre(D, c, txt(a.nome).toUpperCase(), 2.4, arr(a.pts).map(function (p) { return M.Pp(p); }));
 if (!cc) semLugar.push(a.nome);
 });
@@ -312910,12 +314861,36 @@ var ctM = (ctx && ctx.cortes) || cortesOk(cfg && cfg.cortes) || (ctx && ctx.obra
 if (ctM) o.cortes = ctM;
 return o;
 }
-function registroFolhas(r, existente, obraId) {
-var folhas = r.folhas.map(function (f, i) { return { id: "arq-" + f.id, n: i + 1, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "arqsvg:" + f.id, formato: f.formato }; });
+function mesclarRegistro(r, existente, obraId) {
+var folhas = r.folhas.map(function (f, i) { return { id: "arq-" + f.id, n: i + 1, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "arqsvg:" + f.id, formato: f.formato, gerAss: arr(f.blocos).slice().sort().join("|") }; });
 var reg = { nome: "Pranchas de arquitetura", origem: "arq", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: folhas };
 if (existente && existente.id) { reg.id = existente.id; reg.criadoEm = existente.criadoEm; }
 reg.obraId = txt(obraId);
-return reg;
+return (global.Prancha || require("./prancha.js")).manterDesenho(reg, existente);
+}
+function registroFolhas(r, existente, obraId) { return mesclarRegistro(r, existente, obraId).reg; }
+function obraDoCtx(ctx) { return ctx && ctx.obraId != null ? ctx.obraId : (ctx && ctx.obraKey); }
+function registroSalvo(ctx) {
+var BF = global.BimFolhaUI, regs = []; if (!BF || !BF.registros) return null;
+try { regs = arr(BF.registros()); } catch (e) { regs = []; }
+return regs.filter(function (x) { return x && x.origem === "arq" && String(x.obraId || "") === String((ctx && ctx.obraId) || ""); })[0] || null;
+}
+function confirmarDesenho(r, ctx) {
+var ex = registroSalvo(ctx); if (!ex) return true;
+var tx = (global.Prancha || require("./prancha.js")).textoAvisosDesenho(mesclarRegistro(r, ex, obraDoCtx(ctx)).avisos);
+if (!tx) return true;
+try { return typeof global.confirm === "function" ? !!global.confirm(tx) : true; } catch (e) { return true; }
+}
+function comDesenho(r, ctx) {
+var ex = registroSalvo(ctx), FP = global.FolhaPdf || (typeof require === "function" ? require("./folhapdf.js") : null); if (!ex || !FP || !FP.comBlocos) return r;
+var por = {}; arr(registroFolhas(r, ex, obraDoCtx(ctx)).folhas).forEach(function (f) { if (arr(f.blocos).length && f.imagemInteira) por[f.imagemInteira] = f.blocos; });
+if (!Object.keys(por).length) return r;
+var r2 = {}; Object.keys(r).forEach(function (k) { r2[k] = r[k]; });
+r2.folhas = r.folhas.map(function (f) {
+var bl = por["arqsvg:" + f.id]; if (!bl) return f;
+var q = {}; Object.keys(f).forEach(function (k) { q[k] = f[k]; }); q.svg = FP.comBlocos(f.svg, bl); return q;
+});
+return r2;
 }
 function dataUrlSvg(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
 function marcado(v) { return v ? " checked" : ""; }
@@ -313116,21 +315091,22 @@ if (!ctx || !ctx.modelo || !ctx.modelo.estado) return { ok: false, avisos: ["Abr
 var c = A.normalizarConfig(cfg), r = A.gerar(ctx.modelo, opcoesDe(ctx, c));
 ULTIMO.r = r; ULTIMO.ctx = ctx; ULTIMO.cfg = c;
 if (!r || !r.ok) return r || { ok: false, avisos: [] };
+if (saida.abas && !confirmarDesenho(r, ctx)) return { ok: false, cancelado: true, folhas: [], avisos: ["Geração cancelada: as folhas ficaram como estavam."] };
 gravarMemoria(ctx.obraKey, c);
-var nome = nomeUnico(r);
+var nome = nomeUnico(r), rm = comDesenho(r, ctx);
 r.arquivos = [];
-if (saida.pdf) { var pdf = A.exportar(r, "pdf"); if (pdf && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
-if (saida.dxf) { var dxf = A.exportar(r, "dxf"); if (dxf && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
-if (saida.cad) { var cad = A.exportar(r, "cad"), nc = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + "-CAD.zip"; if (cad && baixar(nc, cad, "application/zip")) r.arquivos.push(nc); }
+if (saida.pdf) { var pdf = A.exportar(rm, "pdf"); if (pdf && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
+if (saida.dxf) { var dxf = A.exportar(rm, "dxf"); if (dxf && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
+if (saida.cad) { var cad = A.exportar(rm, "cad"), nc = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + "-CAD.zip"; if (cad && baixar(nc, cad, "application/zip")) r.arquivos.push(nc); }
 if (saida.dwg) {
-r.dwgPromessa = gerarDwg(r, { postar: saida.dwgPostar }).then(function (d) {
+r.dwgPromessa = gerarDwg(rm, { postar: saida.dwgPostar }).then(function (d) {
 if (d.ok && baixar(d.nome, d.zip, "application/zip")) { r.arquivos.push(d.nome); toast("DWG gerado: " + d.nome + (d.avisos ? " · " + d.avisos + " aviso(s) do conversor" : ""), d.avisos ? "aviso" : "ok"); }
 else toast("DWG não saiu: " + (d.erro || "falha ao baixar") + (/DWG só no app/.test(d.erro || "") ? "" : " O DXF continua disponível e abre no AutoCAD."), "aviso");
 return d;
 });
 }
-if (saida.pdfFolhas) A.arquivosPorFolha(r).forEach(function (a) { if (baixar(a.nome, a.dados, "application/pdf")) r.arquivos.push(a.nome); });
-if (saida.zip) { var zip = A.zipDasFolhas(r), nz = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + ".zip"; if (zip && baixar(nz, zip, "application/zip")) r.arquivos.push(nz); }
+if (saida.pdfFolhas) A.arquivosPorFolha(rm).forEach(function (a) { if (baixar(a.nome, a.dados, "application/pdf")) r.arquivos.push(a.nome); });
+if (saida.zip) { var zip = A.zipDasFolhas(rm), nz = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + ".zip"; if (zip && baixar(nz, zip, "application/zip")) r.arquivos.push(nz); }
 if (saida.abas) r.abas = abrirNasAbas(r, ctx);
 return r;
 }
@@ -313256,7 +315232,7 @@ U.modal("Arranjo das folhas de arquitetura", htmlArranjo(r, cfg), [
 { texto: "Reorganizar", onClick: function () { var r2 = reorganizar(ctx, cfg); U.fecharModal(); toast("Arranjo refeito: " + (r2 && r2.folhas ? r2.folhas.length : 0) + " folha(s).", "ok"); } },
 { texto: "Aplicar", classe: "primary", onClick: function () {
 var raiz = global.document.querySelector('[data-arq="arranjo"]').parentNode, c = AQ().normalizarConfig(cfg); c.fixos = fixosDaTela(raiz); c.arranjoFormato = r.diagrama.formato;
-var r2 = gerar(ctx, c, { pdf: false, dxf: false, abas: true }); U.fecharModal(); toast("Arranjo aplicado: " + (r2 && r2.folhas ? r2.folhas.length : 0) + " folha(s).", "ok");
+var r2 = gerar(ctx, c, { pdf: false, dxf: false, abas: true }); U.fecharModal(); if (r2 && r2.cancelado) { toast(r2.avisos[0], "info"); return; } toast("Arranjo aplicado: " + (r2 && r2.folhas ? r2.folhas.length : 0) + " folha(s).", "ok");
 } }
 ]);
 return true;
@@ -320510,7 +322486,8 @@ cena.add(m);
 });
 return { cena: cena, soltar: function () { cena.traverse(function (o) { if (o.material && o.material.dispose) o.material.dispose(); if (o.geometry && o.geometry.dispose) o.geometry.dispose(); }); } };
 }
-var BimCorViva = { BRANCO_NEVE: BRANCO_NEVE, CONCRETO: CONCRETO, CONCRETO_ARMADO: CONCRETO_ARMADO, LUZ: LUZ, SALA: SALA, ESTUDIO: ESTUDIO, RESPOSTA: RESPOSTA, luzNaFace: luzNaFace, FOLGA_SOMBRA: FOLGA_SOMBRA, viesDaSombra: viesDaSombra, GLSL: GLSL, GANCHO: GANCHO, tom: tom, instalar: instalar, nome: nome, ambiente: ambiente };
+function ehFolhagem(nome) { return /^(folha (verde|variegada)|flor |tronco palmeira|casca de arvore)/i.test(String(nome || "")); }
+var BimCorViva = { ehFolhagem: ehFolhagem, BRANCO_NEVE: BRANCO_NEVE, CONCRETO: CONCRETO, CONCRETO_ARMADO: CONCRETO_ARMADO, LUZ: LUZ, SALA: SALA, ESTUDIO: ESTUDIO, RESPOSTA: RESPOSTA, luzNaFace: luzNaFace, FOLGA_SOMBRA: FOLGA_SOMBRA, viesDaSombra: viesDaSombra, GLSL: GLSL, GANCHO: GANCHO, tom: tom, instalar: instalar, nome: nome, ambiente: ambiente };
 if (!global.BimCorViva) global.BimCorViva = BimCorViva;
 if (typeof module !== "undefined" && module.exports) module.exports = BimCorViva;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -321826,7 +323803,7 @@ if (!this._unloadLigado && global.addEventListener) {
 this._unloadLigado = true;
 global.addEventListener("beforeunload", function (ev) {
 try { if (global.Retomar && global.Retomar._motivo) return; } catch (eRt) {}
-try { if (self._proj && global.App && global.App.view === "bim" && self.sujo()) { ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e) {}
+try { if (self._proj && global.App && global.App.view === "bim" && !global.App._demoCasa && self.sujo()) { ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e) {}
 });
 }
 },
@@ -322014,6 +323991,7 @@ return this.abrirExemplo({ arquivo: this.CASA_REF, referencia: true, cliente: !!
 },
 regraCasaReferencia: function (s) {
 s = s || {};
+if (s.demoCasa) return { abrir: false, motivo: "a demonstração 3D abre a casa ela mesma (js/demo3d.js)" };
 if (s.automatizado && !s.forcado) return { abrir: false, motivo: "navegador sem tela (automação)" };
 if (s.jaAbriu) return { abrir: false, motivo: "já abriu uma vez para este usuário" };
 if (s.projetoAberto) return { abrir: false, motivo: "há um projeto aberto" };
@@ -322038,6 +324016,7 @@ try { s.modelos = (global.Store.listar(e, "bim_modelos") || []).length; } catch 
 try { s.jaAbriu = !!global.localStorage.getItem(this.CHAVE_CASA_REF + this._usuarioCasaRef()); } catch (e4) {}
 try { var nv = global.navigator || {}; s.automatizado = !!nv.webdriver || /HeadlessChrome/.test(String(nv.userAgent || "")); } catch (e5) {}
 try { s.forcado = global.localStorage.getItem(this.CHAVE_CASA_REF_FORCAR) === "1"; } catch (e6) {}
+try { s.demoCasa = !!(global.Demo3d && global.Demo3d.ativa()); } catch (e7) {}
 return s;
 },
 _talvezCasaReferencia: function () {
@@ -322128,15 +324107,17 @@ _instalarPranchasProntas: function (obraId, pk, out) {
 var BF = global.BimFolhaUI;
 if (!BF || !BF.salvarRegistro || !BF.registros || !pk || pk.obra !== String(obraId).replace(/^.*::/, "")) return false;
 if (!this._imagensProntas(pk)) return false;
-var regs = BF.registros(), n = {};
+var regs = BF.registros(), n = {}, avisos = [];
 pk.registros.forEach(function (rg) {
 var fs0 = rg.folhas || []; if (!fs0.length) return;
 var exist = regs.filter(function (x) { return x && x.origem === rg.origem && String(x.obraId || obraId) === String(obraId); })[0] || null;
 var reg = { nome: rg.nome, origem: rg.origem, formato: fs0[0].formato, orientacao: "paisagem", carimbo: { modelo: "RA" }, obraId: obraId, pronta: true,
 folhas: fs0.map(function (f, i) { return { id: rg.origem + "-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "refsvg:" + f.numero, n: i + 1, formato: f.formato }; }) };
 if (exist && exist.id) { reg.id = exist.id; reg.criadoEm = exist.criadoEm; }
-if (BF.salvarRegistro(reg)) n[rg.origem] = fs0.length;
+var mg = (global.Prancha || require("./prancha.js")).manterDesenho(reg, exist);
+if (BF.salvarRegistro(mg.reg)) { n[rg.origem] = fs0.length; avisos = avisos.concat(mg.avisos); }
 });
+if (avisos.length) toast((global.Prancha || require("./prancha.js")).textoAvisosDesenho(avisos, true), "aviso", 12000);
 var v = pk.verificacao || {};
 out.folhas = n.arq || 0; out.hidro = n.hidro || 0; out.ele = n.ele || 0; out.clim = n.clim || 0; out.prontas = true;
 out.sobreposicao = { arq: v.arq, hidro: v.hidro, ele: v.ele, clim: v.clim };
@@ -322219,6 +324200,7 @@ var out = { folhas: 0, cena: false }, ab = ex && ex.abrir && typeof ex.abrir ===
 var tz = Date.now(); out.tempos = {}; function marca(k) { var t1 = Date.now(); out.tempos[k] = t1 - tz; tz = t1; }
 var cortesArq = ab && ab.cortes && isFinite(+ab.cortes.A) && isFinite(+ab.cortes.B) ? { A: +ab.cortes.A, B: +ab.cortes.B } : { A: 7.0, B: 7.55 };
 out.sobreposicao = { arq: null, hidro: null, ele: null, clim: null };
+try { if (ab && ab.hidro && global.HidCalcUI && global.HidCalcUI.definirEntradas) global.HidCalcUI.definirEntradas(obraId, ab.hidro); } catch (eHe) {}
 var prontas = false;
 try { prontas = !!(pk && this._instalarPranchasProntas(obraId, pk, out)); } catch (ePk) { out.prontasMotivo = String(ePk && ePk.message || ePk); }
 marca("prontas");
@@ -322242,13 +324224,8 @@ marca("arq");
 try {
 var HCu = global.HidCalcUI, HPu = global.HidPranchasUI;
 if (!prontas && HCu && HCu.dimensionar && HPu && HPu.gerar && HPu._int && HPu._int.ctxAtual) {
-var kHid = "orcapro:hid:entrada", lsHid = null, E0 = HCu.estado, antes = { uso: E0.uso, valores: JSON.parse(JSON.stringify(E0.valores || {})), alim: JSON.parse(JSON.stringify(E0.alim || {})) };
-try { lsHid = global.localStorage.getItem(kHid); } catch (eK) {}
+var E0 = HCu.estado;
 if (HCu.entrada) HCu.entrada();
-try {
-var stH = global.BIM.editarEstado().estado, cxH = (stH.familias || []).filter(function (f) { return f.famId === "hid-caixa-dagua"; })[0];
-if (cxH && isFinite(+cxH.y)) { E0.alim.nivelAgua = Math.round((+cxH.y + 0.15) * 100) / 100; E0.alim.nivelAguaMax = Math.round((+cxH.y + 0.85) * 100) / 100; }
-} catch (eN) {}
 var Rh = HCu.dimensionar();
 if (Rh) {
 var cxh = HPu._int.ctxAtual(); cxh.pavimentos = pav;
@@ -322257,10 +324234,7 @@ if (rh && rh.ok) { out.hidro = (rh.folhas || []).length; out.sobreposicao.hidro 
 else out.hidroMotivo = (rh && rh.avisos ? rh.avisos.join(" ") : "não gerou");
 }
 try { if (global.BimInstUI) { global.BimInstUI._corVerif = null; } if (global.BIM && global.BIM.editarReconstruir) global.BIM.editarReconstruir(); } catch (eCor) {}
-try {
-E0.uso = antes.uso; E0.valores = antes.valores; E0.alim = antes.alim; E0.resultado = null; E0.opsNoCalculo = null;
-if (lsHid == null) global.localStorage.removeItem(kHid); else global.localStorage.setItem(kHid, lsHid);
-} catch (eR) {}
+E0.resultado = null; E0.opsNoCalculo = null;
 }
 } catch (eH) { out.hidroMotivo = String(eH && eH.message || eH); }
 marca("hidro");
@@ -322452,6 +324426,7 @@ zip = global.OpFormato.projetoParaZip(m.proj, g._opMeta(), global.BimBcf.zipEscr
 } catch (e1) { return Promise.resolve({ ok: false, montar: true, motivo: "não consegui montar o arquivo do projeto: " + (e1 && e1.message || e1) }); }
 var noSistema = this._guardarNoSistema(p.id, zip, { nome: p.nome, obraId: p.obraId, salvoEm: quando0 });
 var noPc = this._servidor().then(function (srv) {
+if (global.Demo3d && global.Demo3d.ativa()) return { ok: false, motivo: "a demonstração não grava arquivos no computador" };
 if (!srv) {
 var okD = false; try { okD = !!g._opBaixar(P().nomeArquivo(p.nome) + P().EXT, zip, "application/zip"); } catch (eD) {}
 return { ok: okD, baixado: okD, online: true };

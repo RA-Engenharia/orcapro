@@ -119,7 +119,10 @@
   }
 
   function renderElemento(el, B, o) {
-    var tris = triangulosDe(el, B, o); if (!tris.length) return null;
+    /* LOUÇA do detalhe: entra para ESCONDER o que está atrás dela (pintor + linha escondida). Sai branca, sem contorno de
+       raster (a linha fina é a aresta) e INTEIRA: cortada pela faixa da vista ela saía pela metade */
+    var louca = el.papel === "louca";
+    var tris = triangulosDe(el, B, louca ? {} : o); if (!tris.length) return null;
     /* o TUBO é um cilindro: 600 px/m bastam (DN 100 = 60 px) e o traço vem do vetor; a conexão na resolução pedida */
     var ppmE = el.papel === "tubo" ? Math.min(o.ppm, o.ppmTubo || 600) : o.ppm;
     var ppm = ppmE * SS, V = [-B.dir[0], -B.dir[1], -B.dir[2]];
@@ -179,7 +182,7 @@
       var p0 = NB[3 * k], p1 = NB[3 * k + 1], p2 = NB[3 * k + 2], bs = BASES[MI[k]], su = !!bs.suave;
       var df = Math.max(0, p0 * L0 + p1 * L1 + p2 * L2), sp = Math.pow(Math.max(0, p0 * H0 + p1 * H1 + p2 * H2), 28);
       var fat = su ? 0.80 + 0.22 * df : 0.34 + 0.72 * df;
-      for (var ch = 0; ch < 3; ch++) RGB[3 * k + ch] = Math.min(1, Math.fround(bs[ch]) * fat + (su ? 0.03 : 0.10) * sp);
+      for (var ch = 0; ch < 3; ch++) RGB[3 * k + ch] = louca ? 1 : Math.min(1, Math.fround(bs[ch]) * fat + (su ? 0.03 : 0.10) * sp);
     }
     /* CONTORNO no raster: silhueta (vizinho vazio), salto de profundidade (a bolsa sobre o tubo) e dobra da normal */
     var cosD = Math.cos(ANG_DOBRA_PX * Math.PI / 180), borda = PL.borda;
@@ -197,7 +200,7 @@
         if (NB[3 * kk] * NB[3 * k2] + NB[3 * kk + 1] * NB[3 * k2 + 1] + NB[3 * kk + 2] * NB[3 * k2 + 2] < cosD && Z[k2] <= Z[kk]) { borda[kk] = 1; break; }
       }
     }
-    for (k = 0; k < W * H; k++) if (borda[k]) for (ch = 0; ch < 3; ch++) RGB[3 * k + ch] = RGB[3 * k + ch] * 0.15 + CONTORNO[ch] * 0.85;
+    for (k = 0; k < W * H; k++) if (borda[k] && !louca) for (ch = 0; ch < 3; ch++) RGB[3 * k + ch] = RGB[3 * k + ch] * 0.15 + CONTORNO[ch] * 0.85;
     /* REDUÇÃO do supersample (média 2×2, alfa = cobertura) */
     var w = W / SS | 0, h = H / SS | 0, rgba = new Uint8ClampedArray(w * h * 4);
     for (var yo = 0; yo < h; yo++) for (var xo = 0; xo < w; xo++) {
@@ -304,7 +307,7 @@
   }
   var CE = [];   /* os elementos que podem cobrir a aresta da vez (reaproveitada: não nasce lista por aresta) */
   function arestasDe(R, B, outros, o) {
-    var FR0 = feicoesDe(R, B), FE = FR0._FE, FS = FR0._FS, segs = [], tolZ = Math.max(0.0025, 3 / R._ppm), tolS = Math.max(tolZ, 0.008);
+    var FR0 = feicoesDe(R, B), FE = FR0._FE, FS = FR0._FS, segs = [], tolZ = Math.max(0.0025, 3 / R._ppm), tolS = R._tolS || Math.max(tolZ, 0.008);
     var BO = B.O, Br = B.r, Bu = B.up;
     /* a profundidade no pixel do ponto (o z-buffer do elemento): na silhueta a superfície é rasante — o pixel guarda um
        ponto alguns mm mais perto, então a silhueta do próprio elemento tem tolerância maior (8 mm); a dobra, a normal */
@@ -521,6 +524,67 @@
     CACHE.ultimoAparar = { antes: apS0, depois: CACHE.size, mbAntes: Math.round(apB0 / 1048576), mbDepois: Math.round(CACHE.bytes / 1048576), elementos: elementos.length };
     /* a vista acabou: o que não é desta vista sai até o teto; o pesado, até o TETO_CENA */
     return out;
+  }
+
+  /* SÓ AS ARESTAS (25/12/2026): o detalhe isométrico é uma FOTO da cena, e no DXF ele saía só com as chamadas, sem desenho.
+     Aqui as mesmas peças da foto viram linha. Diferente do `renderizar`, cada ponto é testado contra TODOS os sólidos (o
+     z-buffer deles), não só contra os que o pintor desenha depois. `veu: true` = a peça que a foto mostra transparente
+     (parede do fundo, piso): tem aresta, mas não esconde ninguém. Devolve [{ id, papel, ifc, seg: [x1, y1, x2, y2], sil }]. */
+  /* ⚠ O TUBO É OCO: a silhueta da parede de DENTRO corre a 1,8 mm da de fora e a tolerância de 8 mm da silhueta não separa as
+     duas — cada tubo saía com linha dupla de um lado e tracejada do outro. Aqui sai a face que olha para o eixo (fica o anel da
+     ponta) e a tolerância abre: num cilindro cheio a silhueta nunca é tapada por ele mesmo. */
+  function semMiolo(ml) {
+    var P = ml.pos, I = ml.idx, n = P.length / 3, c = [0, 0, 0], M = [0, 0, 0, 0, 0, 0], d = [0.6, 0.5, 0.62], i, k;
+    if (!n || !ml.nrm) return ml;
+    for (i = 0; i < n; i++) for (k = 0; k < 3; k++) c[k] += P[3 * i + k] / n;
+    for (i = 0; i < n; i++) { var x = P[3 * i] - c[0], y = P[3 * i + 1] - c[1], z = P[3 * i + 2] - c[2]; M[0] += x * x; M[1] += x * y; M[2] += x * z; M[3] += y * y; M[4] += y * z; M[5] += z * z; }
+    for (k = 0; k < 40; k++) {   /* o eixo = a direção em que os vértices mais se espalham (potência na matriz de inércia) */
+      var a = M[0] * d[0] + M[1] * d[1] + M[2] * d[2], b = M[1] * d[0] + M[3] * d[1] + M[4] * d[2], g = M[2] * d[0] + M[4] * d[1] + M[5] * d[2], L = Math.sqrt(a * a + b * b + g * g);
+      if (!(L > 0)) return ml; d = [a / L, b / L, g / L];
+    }
+    var fica = [];
+    for (i = 0; i + 2 < I.length; i += 3) {
+      var m = [0, 0, 0], q = [0, 0, 0];
+      for (k = 0; k < 3; k++) for (var j = 0; j < 3; j++) { m[k] += P[3 * I[i + j] + k] / 3; q[k] += ml.nrm[3 * I[i + j] + k]; }
+      var w = [m[0] - c[0], m[1] - c[1], m[2] - c[2]], t = w[0] * d[0] + w[1] * d[1] + w[2] * d[2], r = [w[0] - t * d[0], w[1] - t * d[1], w[2] - t * d[2]];
+      if ((r[0] * q[0] + r[1] * q[1] + r[2] * q[2]) < -0.3 * Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) * Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])) continue;
+      fica.push(I[i], I[i + 1], I[i + 2]);
+    }
+    return { pos: P, nrm: ml.nrm, idx: fica, base: ml.base };
+  }
+  function vetor(elementos, B, o) {
+    o = o || {}; o.ppm = o.ppm || 1200;
+    var R = [], S = [], out = [];
+    try {
+      elementos.forEach(function (el) {
+        var tubo = el.papel === "tubo", e2 = el;
+        if (tubo) { e2 = {}; Object.keys(el).forEach(function (k) { e2[k] = el[k]; }); e2.malhas = el.malhas.map(semMiolo); }
+        var r = renderElemento(e2, B, o); if (!r) return;
+        r._ifc = el.ifc || ""; r._veu = !!el.veu; if (tubo) r._tolS = 0.2; caixaG(r); R.push(r); if (!el.veu) S.push(r);
+      });
+      R.forEach(function (r) {
+        arestasDe(r, B, S.filter(function (q) { return q !== r; }), o).forEach(function (q) { out.push({ id: r.id, papel: r.papel, ifc: r._ifc, veu: r._veu, seg: q.s, sil: q.sil }); });
+      });
+    } finally { poolSoltar(); }
+    return out;
+  }
+  /* a malha cortada pela caixa [mn, mx] (os seis planos de corte da foto): a mesma forma da malhaMundo, em triângulos soltos */
+  function malhaNaCaixa(ml, mn, mx) {
+    var pos = [], nrm = [], I = ml.idx;
+    function eixo(i) { return function (p) { return p[i]; }; }
+    for (var t = 0; t + 2 < I.length; t += 3) {
+      var P = [], N = [];
+      for (var j = 0; j < 3; j++) { var v = I[t + j]; P.push([ml.pos[3 * v], ml.pos[3 * v + 1], ml.pos[3 * v + 2]]); N.push(ml.nrm ? [ml.nrm[3 * v], ml.nrm[3 * v + 1], ml.nrm[3 * v + 2]] : [0, 0, 0]); }
+      var L = [[{ p: P[0], n: N[0] }, { p: P[1], n: N[1] }, { p: P[2], n: N[2] }]];
+      for (var e = 0; e < 3 && L.length; e++) {
+        var f = eixo(e), L2 = [];
+        L.forEach(function (q) { recortarTri([q[0].p, q[1].p, q[2].p], [q[0].n, q[1].n, q[2].n], f, mn[e], mx[e]).forEach(function (s) { L2.push(s); }); });
+        L = L2;
+      }
+      L.forEach(function (q) { q.forEach(function (s) { pos.push(s.p[0], s.p[1], s.p[2]); nrm.push(s.n[0], s.n[1], s.n[2]); }); });
+    }
+    var idx = []; for (var k = 0; k < pos.length / 3; k++) idx.push(k);
+    return { pos: pos, nrm: ml.nrm ? nrm : null, idx: idx, base: ml.base };
   }
 
   /* o PNG da imagem (navegador): canvas → data URL; sem DOM devolve null (quem chama pode usar o rgba) */
@@ -886,7 +950,7 @@
     AS.w = null; AS.falhou = false; AS.motivo = ""; AS.voo = {}; AS.geo.clear(); AS.png.clear(); AS.ultimaGen = {}; AS.prontos.clear(); AS.porVista.clear();
   }
 
-  var API = { LIMITE_TESTE_PNG_MS: 400, LIMITE_PNG_MS_IMAGEM: 150, LIMITE_PNG_MS_ETAPA: 1500, desligadoPor: null, testePngMs: null, ligada: true, cache: CACHE, TETO_PX: TETO_PX, TETO_CACHE_BYTES: TETO_CACHE_BYTES, TETO_CENA_BYTES: TETO_CENA_BYTES, renderizar: renderizar, renderElemento: renderElemento, malhaMundo: malhaMundo, agoraEp: agoraEp, corBase: corBase, pngDe: pngDe, recortarTri: recortarTri, NEUTRO: NEUTRO, SS: SS,
+  var API = { LIMITE_TESTE_PNG_MS: 400, LIMITE_PNG_MS_IMAGEM: 150, LIMITE_PNG_MS_ETAPA: 1500, desligadoPor: null, testePngMs: null, ligada: true, cache: CACHE, TETO_PX: TETO_PX, TETO_CACHE_BYTES: TETO_CACHE_BYTES, TETO_CENA_BYTES: TETO_CENA_BYTES, renderizar: renderizar, renderElemento: renderElemento, vetor: vetor, malhaNaCaixa: malhaNaCaixa, malhaMundo: malhaMundo, agoraEp: agoraEp, corBase: corBase, pngDe: pngDe, recortarTri: recortarTri, NEUTRO: NEUTRO, SS: SS,
     /* C3: o Worker (ver "A PLANTA FORA DA THREAD PRINCIPAL") */
     assincrona: assincrona, pedir: pedir, pronto: pronto, ultimoDaVista: ultimoDaVista, assinatura: assinatura, desenhando: desenhando,
     reiniciarAssinc: reiniciarAssinc, geracaoPronta: 0, aoPronto: null, criarWorker: null, _as: AS,

@@ -807,7 +807,8 @@
     lin(10, 'Custo Direto (sem BDI)', { formula: ref(SH_SINT, 'C' + sintTot), result: grandCusto }, MOEDA, { bold: true });
     // BDI em R$ = venda − custo (com truncamento, "custo × BDI%" não fecha com a soma dos itens)
     lin(11, 'BDI (R$)', { formula: 'B12-B10', result: Math.round((totVenda - grandCusto) * 100) / 100 }, MOEDA, { bold: true });
-    lin(12, 'PREÇO DE VENDA', { formula: ref(SH_SINT, 'F' + sintTot), result: totVenda }, MOEDA, { head: true, bold: true, size: 13 });
+    var _parcialX = (global.Orcamento && Orcamento.avisoTotalParcial) ? Orcamento.avisoTotalParcial(orc) : '';
+    lin(12, _parcialX ? 'PREÇO DE VENDA — ' + _parcialX : 'PREÇO DE VENDA', { formula: ref(SH_SINT, 'F' + sintTot), result: totVenda }, MOEDA, { head: true, bold: true, size: 13 });
     /* linha 16 é livre (a dica ocupa 14-15; a composição começa na 17) */
     if (sintOpcRow) {
       var _tR = (global.Orcamento && Orcamento.totais) ? Orcamento.totais(orc) : null;

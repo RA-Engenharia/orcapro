@@ -72,6 +72,35 @@
   function txt(v) { return v == null ? "" : String(v); }
   function fin(v) { return typeof v === "number" && isFinite(v); }
   function num(v, d) { var x = Number(v); return v != null && v !== "" && isFinite(x) ? x : d; }
+  /* ⚠ A prancha vai ao cliente: chave interna de tabela ou de catálogo ("catalogo.clim.peso_condensadora[38TVCB185S]",
+     "cl.exaustao.vazao") saía impressa em vermelho na coluna de pendências. Aqui ela vira o NOME do dado que falta.
+     Só o texto muda: nenhuma pendência é escondida, e o memorial segue mostrando a chave para quem audita. */
+  var ROT_CHAVE = {
+    "cl.exaustao.vazao": "taxa de exaustão por uso (fonte)",
+    "cl.simultaneidade": "fator de simultaneidade da central (fonte)",
+    "cl.nbr16655_3.shgf_outras_latitudes": "fator solar do vidro para a latitude da obra (NBR 16655-3)",
+    "cl.equipamentos.densidade": "carga de equipamentos por área (fonte)",
+    "cl.ocupacao.densidade": "densidade de ocupação (fonte)",
+    "cl.duto.perda_unitaria": "perda de carga unitária do duto (fonte)",
+    "catalogo.clim.afastamentos_condensadora": "afastamentos da condensadora no catálogo",
+    "catalogo.clim.disjuntor": "disjuntor recomendado no catálogo",
+    "catalogo.clim.peso_condensadora": "peso da condensadora no catálogo",
+    "ambiente.pessoas": "número de pessoas do ambiente",
+    "ambiente.equipamentos": "equipamentos do ambiente",
+    "ambiente.equipamentos_w": "potência dos equipamentos do ambiente",
+    "ambiente.iluminacao_w": "potência de iluminação do ambiente",
+    "ambiente.paredes.azimute": "orientação da parede do ambiente",
+    "ambiente.vidros.azimute": "orientação do vidro do ambiente"
+  };
+  var ROT_USO = { dormitorio: "dormitório", escritorio: "escritório", comercio: "comércio", refeicao: "refeição" };
+  function humano(s) {
+    return txt(s).replace(/\b(cl|catalogo|ambiente)\.[A-Za-z0-9_.]*[A-Za-z0-9_](\[[^\]]*\](\.[A-Za-z_]+)?)?/g, function (m) {
+      var det = (m.match(/\[([^\]]*)\]/) || [])[1], base = m.replace(/\[[^\]]*\]/, ""), k = base.toLowerCase();
+      var r = ROT_CHAVE[k] || base.split(".").pop().replace(/_/g, " ");
+      if (det && !/^ambiente\./.test(k)) { var u = /^uso=(.*)$/.exec(det); r += u ? " - uso " + (ROT_USO[u[1]] || u[1].replace(/_/g, " ")) : " (" + det + ")"; }
+      return r;
+    });
+  }
   function n(v) { return fin(v) ? String(Math.round(v * 1000) / 1000) : "NaN"; }   // clim:ok casas do SVG
   function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function dois(k) { return ("0" + k).slice(-2); }   // clim:ok rótulo nn
@@ -163,7 +192,7 @@
       if (e.duto) arr(e.duto.pendencias).forEach(function (p) { add(p, s.rot); });
       if (e.duto && e.duto.terminais && e.duto.terminais.status === "pendente") add("seleção de grelha/difusor (catálogo)", s.rot);
     });
-    return ordem.map(function (t) { return "não verificado: falta " + t + (mapa[t].length ? " (" + mapa[t].join(", ") + ")" : ""); });
+    return ordem.map(function (t) { return "não verificado: falta " + humano(t) + (mapa[t].length ? " (" + mapa[t].join(", ") + ")" : ""); });
   }
 
   /* ------------------------------------------------------------ PRIMITIVAS da planta */
@@ -380,7 +409,7 @@
     var dv = rd.desnivel_m;
     out.push(fin(dv) ? "desnível = " + br(Math.abs(dv), 2) + " m (" + (dv < 0 ? "condensadora abaixo da evaporadora" : (dv > 0 ? "condensadora acima da evaporadora" : "mesmo nível")) + ")" : { t: "desnível não verificado", cor: K2.vermelho });
     var ex = obj0(rd.extras);
-    if (ex.cargaAdicional_pendente) out.push({ t: "carga adicional de gás: não verificado: falta " + ex.cargaAdicional_pendente, cor: K2.vermelho });
+    if (ex.cargaAdicional_pendente) out.push({ t: "carga adicional de gás: não verificado: falta " + humano(ex.cargaAdicional_pendente), cor: K2.vermelho });
     else if (fin(ex.cargaAdicional_g)) out.push("carga adicional de gás: " + br(ex.cargaAdicional_g, 0) + " g" + (arr(ex.cargaAdicionalPassos)[0] ? "  (" + arr(ex.cargaAdicionalPassos)[0] + ")" : ""));
     else out.push({ t: "carga adicional de gás: não verificado: falta o dado do catálogo", cor: K2.vermelho });
     var iso = obj0(rd.isolamento);
@@ -511,7 +540,7 @@
     D.linha(ex + 36, ey + 15, ex + 36, ey + 22, "CLI-COTA"); D.texto(ex + 38, ey + 22, "C (lateral)", hP, {});
     var linhasEv = [];
     var vistos = {};
-    c.sis.forEach(function (sy) { arr(obj0(sy.esc.evaporadora).pendencias).forEach(function (p) { if (!vistos[p]) { vistos[p] = 1; linhasEv.push({ t: "não verificado: falta " + p, cor: K2.vermelho }); } }); });
+    c.sis.forEach(function (sy) { arr(obj0(sy.esc.evaporadora).pendencias).forEach(function (p) { if (!vistos[p]) { vistos[p] = 1; linhasEv.push({ t: "não verificado: falta " + humano(p), cor: K2.vermelho }); } }); });
     linhasEv.push({ t: "Cotas A, B e C: a conferir no manual de instalação do fabricante (afastamentos ao teto, à parede lateral e ao piso não extraídos do catálogo). Não executar sem conferir.", cor: K2.vermelho });
     bloco(D, A, x2 + 4, y2 + G.txtY, wt, linhasEv, hP);
     return { escala: "SEM ESCALA" };
@@ -608,10 +637,10 @@
     var pend = [];
     if (r && r.fixture) pend.push({ t: "TABELAS DE TESTE - NÃO É NORMA. PRANCHA NÃO PODE SER EMITIDA.", cor: K2.vermelho });
     var porChave = {};
-    arr(r && r.pendencias).forEach(function (p) { var k = txt(p.chave); if (porChave[k]) return; porChave[k] = 1; pend.push({ t: "não verificado: falta " + k, cor: K2.vermelho }); });
+    arr(r && r.pendencias).forEach(function (p) { var k = txt(p.chave); if (porChave[k]) return; porChave[k] = 1; pend.push({ t: "não verificado: falta " + humano(k), cor: K2.vermelho }); });
     c.locais.forEach(function (t) { pend.push({ t: t, cor: K2.vermelho }); });
-    arr(r && r.verificacoes).forEach(function (v) { if (v && v.status === "pendente" && v.motivo) pend.push({ t: "não verificado: " + txt(v.nome) + " - " + txt(v.motivo), cor: K2.vermelho }); });
-    arr(r && r.avisos).filter(function (q) { return q.gravidade === "erro"; }).forEach(function (q) { pend.push({ t: "Erro de cálculo: " + corta(q.texto, K2.maxNorma), cor: K2.vermelho }); });
+    arr(r && r.verificacoes).forEach(function (v) { if (v && v.status === "pendente" && v.motivo) pend.push({ t: "não verificado: " + txt(v.nome) + " - " + humano(v.motivo), cor: K2.vermelho }); });
+    arr(r && r.avisos).filter(function (q) { return q.gravidade === "erro"; }).forEach(function (q) { pend.push({ t: "Erro de cálculo: " + corta(humano(q.texto), K2.maxNorma), cor: K2.vermelho }); });
     var total = pend.length;
     if (total > K2.maxPend) { pend = pend.slice(0, K2.maxPend); pend.push({ t: "+" + (total - K2.maxPend) + " pendência(s) não listadas - ver o memorial, seção de pendências.", cor: K2.vermelho }); }
     if (pend.length) out.push({ titulo: "PENDÊNCIAS", itens: pend, cor: K2.vermelho });
@@ -741,7 +770,7 @@
     return null;
   }
 
-  var ClimPranchas = { VERSAO: 1, K2: K2, gerar: gerar, exportar: exportar, estilo: estilo, pol: pol };
+  var ClimPranchas = { VERSAO: 1, K2: K2, gerar: gerar, exportar: exportar, estilo: estilo, pol: pol, humano: humano };
   global.ClimPranchas = ClimPranchas;
   if (typeof module !== "undefined" && module.exports) module.exports = ClimPranchas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

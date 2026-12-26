@@ -151,24 +151,56 @@
   }
   /* o registro das folhas no BIM (Store bim_pranchas): as folhas prontas entram como IMAGEM INTEIRA (a folha gerada fora,
      com carimbo); o desenho em si fica só na sessão (refeito pelo Gerar — a folha nunca guarda uma cópia velha) */
-  function registroFolhas(r, existente, obraId, o) {
+  function mesclarRegistro(r, existente, obraId, o) {
     o = o || {};
-    var novas = r.folhas.map(function (f) { return { id: "hid-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "hidsvg:" + f.id }; });
-    /* mesclar = a folha avulsa (perspectiva de UM ambiente) entra junto das que já estão, trocando a de mesmo id */
-    var folhas = o.mesclar && existente ? arr(existente.folhas).filter(function (f) { return !novas.some(function (q) { return q.id === f.id; }); }).concat(novas) : novas;
-    folhas.forEach(function (f, i) { f.n = i + 1; });
+    /* o papel de CADA folha: o que a pessoa desenha é em mm do papel dela, e os isométricos podem sair num formato diferente das plantas */
+    var folhas = r.folhas.map(function (f, i) { return { id: "hid-" + f.id, n: i + 1, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "hidsvg:" + f.id, formato: f.formato }; });
     var reg = { nome: o.nome || "Pranchas do hidrossanitário", origem: o.origem || "hidro", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: folhas };
     if (existente && existente.id) { reg.id = existente.id; reg.criadoEm = existente.criadoEm; }
     reg.obraId = txt(obraId);
-    return reg;
+    /* ⚠ o desenho à mão e as folhas da pessoa passam para o registro novo (js/prancha.js manterDesenho). mesclar = a folha avulsa (perspectiva de UM ambiente):
+       as outras folhas do conjunto ficam como estão */
+    return PRN().manterDesenho(reg, existente, { parcial: !!o.mesclar });
+  }
+  function registroFolhas(r, existente, obraId, o) { return mesclarRegistro(r, existente, obraId, o).reg; }
+  function PRN() { return global.Prancha || require("./prancha.js"); }
+  function FPD() { return global.FolhaPdf || (typeof require === "function" ? require("./folhapdf.js") : null); }
+  /* o registro que já existe no BIM para esta geração (null = nunca gerou) */
+  function registroSalvo(ctx, o) {
+    var BF = global.BimFolhaUI, org = (o && o.origem) || "hidro", regs = [];
+    if (!BF || !BF.registros) return null;
+    try { regs = arr(BF.registros()); } catch (e) { regs = []; }
+    return regs.filter(function (x) { return x && x.origem === org; })[0] || null;   /* BF.registros() já é só o da obra aberta */
+  }
+  /* o mesmo r, com o que a pessoa desenhou dentro do SVG de cada folha (só para o que sai em arquivo: a aba de folha desenha por cima da imagem) */
+  function comDesenho(r, ctx, o) {
+    var ex = registroSalvo(ctx, o), FP = FPD(); if (!ex || !FP || !FP.comBlocos) return r;
+    var reg = registroFolhas(r, ex, txt(ex.obraId), o), por = {};
+    arr(reg.folhas).forEach(function (f) { if (arr(f.blocos).length && f.imagemInteira) por[f.imagemInteira] = f.blocos; });
+    if (!Object.keys(por).length) return r;
+    var r2 = {}; Object.keys(r).forEach(function (k) { r2[k] = r[k]; });
+    r2.folhas = r.folhas.map(function (f) {
+      var bl = por["hidsvg:" + f.id]; if (!bl) return f;
+      var q = {}; Object.keys(f).forEach(function (k) { q[k] = f[k]; }); q.svg = FP.comBlocos(f.svg, bl); return q;
+    });
+    return r2;
   }
   function dataUrlSvg(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
 
   /* ------------------------------------------------------------ tela */
   function marcado(v) { return v ? " checked" : ""; }
+  /* ⚠ 25/12/2026 (casa de referência: 6 desconectores longe da ventilação): o erro de cálculo não sai escrito na prancha (decisão do RT), então ele é avisado AQUI, antes de gerar.
+     Antes só aparecia depois, na pergunta de exportar. Gerar continua livre: o desenho não muda e a decisão é do calculista. */
+  function errosCalculoHtml(r) {
+    var e = arr(r && r.avisos).filter(function (a) { return a && a.gravidade === "erro"; });
+    if (!e.length) return "";
+    return '<div data-hpr="errocalc" role="alert" style="grid-column:1/-1;border:1px solid var(--vermelho);border-radius:var(--raio-sm);padding:8px"><b style="color:var(--vermelho)">Antes de gerar, conferir ' + e.length + (e.length > 1 ? " erros" : " erro") + ' de cálculo</b> <span class="muted">(não saem escritos nas pranchas)</span>' +
+      '<ul style="margin:6px 0 0;padding-left:18px;max-height:140px;overflow:auto">' + e.map(function (a) { return "<li>" + esc(a.texto) + "</li>"; }).join("") + "</ul></div>";
+  }
   function html(ctx, cfg) {
     var P = HP(), sis = sistemasDoResultado(ctx.resultado), ambs = ambientesDoCtx(ctx), em = ctx.empresa || {}, ob = ctx.obra || {};
     var h = '<div data-hpr="tela" data-modal-largo="1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13px">';
+    h += errosCalculoHtml(ctx.resultado);
     h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Disciplinas e sistemas</b></legend>' +
       sis.map(function (s) { return '<label style="display:block"><input type="checkbox" data-hpr-sis="' + s + '"' + marcado(!cfg.sistemas.length || cfg.sistemas.indexOf(s) >= 0) + "> " + esc(NOME_SIS[s] || s) + "</label>"; }).join("") + "</fieldset>";
     h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Folha e escala</b></legend>' +
@@ -263,8 +295,17 @@
   }
   function entregar(ctx, c, r, saida) {
     var P = HP();
+    if (!r || !r.ok) { ULTIMO.r = r; ULTIMO.ctx = ctx; return r || { ok: false, avisos: [] }; }
+    /* ⚠ o que a pessoa desenhou nas folhas não é apagado, mas se alguma sai, muda de escala ou de papel ela decide ANTES: cancelar não grava nem baixa nada */
+    if (saida.abas) {
+      var exD = registroSalvo(ctx, saida.registro);
+      var txD = exD ? PRN().textoAvisosDesenho(mesclarRegistro(r, exD, txt(exD.obraId), saida.registro).avisos) : "";
+      if (txD) {
+        var okD = true; try { okD = typeof global.confirm === "function" ? !!global.confirm(txD) : true; } catch (eD) { okD = true; }
+        if (!okD) return { ok: false, cancelado: true, folhas: [], avisos: ["Geração cancelada: as folhas ficaram como estavam."] };
+      }
+    }
     ULTIMO.r = r; ULTIMO.ctx = ctx;
-    if (!r || !r.ok) return r || { ok: false, avisos: [] };
     gravarMemoria(ctx.obraKey, c);
     var nome = (r.prefixo || "HID") + "-" + (r.revisao || "R00") + " projeto hidrossanitario";
     r.arquivos = [];
@@ -277,8 +318,9 @@
       var okExp = true; try { okExp = typeof global.confirm === "function" ? !!global.confirm(txNL) : true; } catch (eC) { okExp = true; }
       if (!okExp) { saida = { pdf: false, dxf: false, abas: saida.abas, registro: saida.registro }; r.exportacaoRecusada = true; }
     }
-    if (saida.pdf) { var pdf = P.exportar(r, "pdf"); if (pdf && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
-    if (saida.dxf) { var dxf = P.exportar(r, "dxf"); if (dxf && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
+    var rm = (saida.pdf || saida.dxf) ? comDesenho(r, ctx, saida.registro) : r;
+    if (saida.pdf) { var pdf = P.exportar(rm, "pdf"); if (pdf && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
+    if (saida.dxf) { var dxf = P.exportar(rm, "dxf"); if (dxf && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
     if (saida.abas) r.abas = abrirNasAbas(r, ctx, saida.registro);
     return r;
   }
@@ -289,14 +331,14 @@
     if (!ctx || !ctx.resultado) return { ok: false, folhas: [], avisos: ["Dimensione primeiro: sem resultado não há o que apresentar."] };
     var base = lerMemoria(ctx.obraKey), c; Object.keys(cfg || {}).forEach(function (k) { base[k] = cfg[k]; }); c = P.normalizarConfig(base);
     limparCacheFotos();
-    return P.gerar(ctx.resultado, ctx.modelo, opcoesDe(ctx, c));
+    var r = P.gerar(ctx.resultado, ctx.modelo, opcoesDe(ctx, c));
+    return r && r.ok ? comDesenho(r, ctx) : r;
   }
   /* as folhas nas ABAS DE FOLHA do BIM: um registro só por obra (o Gerar de novo SUBSTITUI as folhas — idempotente) */
   function abrirNasAbas(r, ctx, o) {
     o = o || {};
     var BF = global.BimFolhaUI; if (!BF || !BF.salvarRegistro || !global.Store) return null;
-    var regs = []; try { regs = arr(BF.registros()); } catch (e) { regs = []; }
-    var org = o.origem || "hidro", exist = regs.filter(function (x) { return x && x.origem === org; })[0] || null;
+    var exist = registroSalvo(ctx, o);
     var salvo = BF.salvarRegistro(registroFolhas(r, exist, ctx && ctx.obraId != null ? ctx.obraId : (ctx && ctx.obraKey), o));   /* a obra do BIM (o registro só aparece na obra dele) */
     if (!salvo) return null;
     BF._imagensExternas = BF._imagensExternas || {};
@@ -324,7 +366,7 @@
     var CU = global.HidCalcUI, tv = CU && CU.travaDn ? CU.travaDn() : null;
     if (tv && tv.bloqueia) return { ok: false, bloqueado: true, texto: tv.texto, avisos: [tv.texto] };
     var r = null; try { r = gerar(ctx, lerMemoria(ctx.obraKey), { pdf: false, dxf: false, abas: true, manterCache: true, registro: { semAbrir: true } }); } catch (e2) { r = null; }
-    return r && r.ok ? r : null;
+    return r && (r.ok || r.cancelado) ? r : null;
   }
 
   /* ------------------------------------------------------------ prévia 3D do ambiente na modelagem */
@@ -485,7 +527,7 @@
     return true;
   }
 
-  var HidPranchasUI = { carregarFiguras: carregarFiguras, precarregarIcones: precarregarIcones, abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
+  var HidPranchasUI = { carregarFiguras: carregarFiguras, precarregarIcones: precarregarIcones, abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, comDesenho: comDesenho, errosCalculoHtml: errosCalculoHtml, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
     _int: { cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, chamadasDoModelo: chamadasDoModelo, ambientesDoCtx: ambientesDoCtx, opcoesDe: opcoesDe, sisChamada: sisChamada, gravarSisChamada: gravarSisChamada, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
   global.HidPranchasUI = HidPranchasUI;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasUI;

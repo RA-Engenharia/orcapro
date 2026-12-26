@@ -168,6 +168,16 @@
       reg["hid-etq-cf"] = function () { return U.alternarVista("cf"); };
       reg["ctx-nome-prumada"] = function () { return U.nomePrumada() || true; };
       return true;
+    },
+    /* ⚠ o grupo hidro carrega DEPOIS da casca do BIM ter montado a fita (o mesmo caso do js/hidkitui.js): inscrito só na raiz de anotação, o registro já
+       tinha passado e os cinco botões de etiqueta não existiam na fita — só apareciam para quem saía do BIM e entrava de novo (achado em 25/12/2026) */
+    _registrarTarde: function () {
+      try {
+        var R = global.BimRibbon, Cm = global.BimCmd; if (!R || !Cm || !R.aba || !R.aba("instalacoes") || (R.comando && R.comando("hid-etq-todos"))) return false;
+        var reg = {}; U.registrar(reg, global.Gestao); Cm.registrar(reg);
+        var Sh = global.BimShell; if (Sh && Sh.pintarFita && Sh._raiz) Sh.pintarFita();
+        return true;
+      } catch (e) { return false; }
     }
   };
 
@@ -177,5 +187,6 @@
     if (global.BimAnot && BimAnot.parte) BimAnot.parte({ nome: "hid-etiquetas", ativo: function () { return false; }, fita: function (reg, G) { return U.registrar(reg, G); } });
   } catch (e0) {}
   global.HidEtiquetasUI = U;
+  if (global.document && global.setTimeout) global.setTimeout(function () { U._registrarTarde(); }, 0);
   if (typeof module !== "undefined" && module.exports) module.exports = U;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

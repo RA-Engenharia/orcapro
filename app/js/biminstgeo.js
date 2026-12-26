@@ -483,7 +483,9 @@
     volantePreto: { cor: "#1B1C1E", rug: 0.32, met: 0, verniz: 0.5, env: 0.7, nome: "volante preto do registro de pressão (Docol)" },
     porca: { cor: "#3B3632", rug: 0.6, met: 0.3, verniz: 0, nome: "porca do castelo (escura)" },
     cromado: { cor: "#F2F4F6", rug: 0.3, met: 0.85, verniz: 0, nome: "cromado" },   /* LOTE 3-5: rug 0,1 / met 1 espelhava o chão escuro do ambiente e o cromado saía PRETO no print; rug 0,3 / met 0,85 = cromado polido com o reflexo difuso */
-    laranja: { cor: "#E8891C", rug: 0.5, met: 0, verniz: 0.1, env: 0.5, nome: "alavanca borboleta laranja do registro de esfera (PVC)" },
+    /* ⚠ VERMELHA por pedido do RT (a foto Tigre VS traz a borboleta laranja). O tom é o mesmo do material 'vermelho' das famílias (js/bim.js):
+       o registro posto no tubo e o posto como família têm de sair iguais. O papel se chama pelo que a peça É, não pela cor. */
+    alavanca: { cor: "#B3201F", rug: 0.5, met: 0, verniz: 0.1, env: 0.5, nome: "alavanca borboleta vermelha do registro de esfera (PVC)" },
     volanteAmarelo: { cor: "#F0B90B", rug: 0.38, met: 0, verniz: 0.3, env: 0.6, nome: "volante de alumínio pintado de amarelo (Docol)" },
     adaptador: { cor: "#6A5442", rug: 0.5, met: 0, verniz: 0, env: 0.5, nome: "adaptador curto soldável × rosca (PVC marrom)" },
     volante: { cor: "#8E2B2B", rug: 0.5, met: 0.2, verniz: 0, env: 0.6, nome: "volante pintado" },
@@ -2026,7 +2028,7 @@
     });
     var latao = /bruto|acabamento/.test(a.variante), partes = [cascaSaida(mc, latao ? "latao" : "corpo")];
     if (mk.idx.length) partes.push(cascaSaida(mk, "cromado"));
-    if (mp.idx.length) partes.push(cascaSaida(mp, latao ? "latao" : (a.acessorio === "registro_esfera" ? "laranja" : "corpo")));   /* a borboleta do registro de esfera é laranja (Tigre), nunca a cor do tubo */
+    if (mp.idx.length) partes.push(cascaSaida(mp, latao ? "latao" : (a.acessorio === "registro_esfera" ? "alavanca" : "corpo")));   /* a borboleta do registro de esfera tem cor própria, nunca a do tubo */
     if (mb.idx.length) partes.push(cascaSaida(mb, "azul"));
     var Lc = rg.conectores.length >= 2 ? Math.abs(rg.conectores[1].x - rg.conectores[0].x) : 0;
     /* as cotas da peça MEDIDA (corpo = o maior diâmetro no meio; altura = do fundo do corpo ao topo) e, onde a ficha da base
@@ -2057,7 +2059,7 @@
        castelo com a PORCA sextavada grande, o pescoço roscado com os filetes, a porca do engaxetamento e a HASTE com a ponta quadrada
        (onde entra o acabamento). Cotas da ficha da base (corpo e altura) quando há; o resto em proporção declarada (aConferir). */
     /* REGISTRO DE ESFERA (16/11/2026, print do Rogério: "saiu como disco com pino no meio do tubo"): qualquer esfera (soldável, roscável, borboleta; qualquer DN) tem a forma do
-       produto — corpo, porcas de união, bolsas e a BORBOLETA laranja. Com a família medida (DN 20, 25, 32, 60) vale a medida; nos outros DN a forma paramétrica, a conferir. */
+       produto — corpo, porcas de união, bolsas e a BORBOLETA vermelha. Com a família medida (DN 20, 25, 32, 60) vale a medida; nos outros DN a forma paramétrica, a conferir. */
     if (a.acessorio === "registro_esfera" && !/^(aco|inox|cobre)/.test(a.material || "")) { var rE = o.semProduto ? null : registroProduto(a, o, C, d, fr); return rE || registroEsfera(a, o, C, d, fr, de); }
     if (a.acessorio === "registro_gaveta" && a.variante === "bruto" && !a.base && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || "")) return registroGavetaVolante(a, o, C, d, fr, de);
     if ((a.acessorio === "registro_gaveta" || a.acessorio === "registro_pressao") && a.variante === "bruto" && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || ""))
@@ -2468,7 +2470,7 @@
       if (dot(cross(d, fr), zz) < 0) { base.reverse(); P2.reverse(); }
       prismaPoligono(mw, base, mul(zz, e * MM), P2);
     });
-    return { partes: [cascaSaida(mc, "corpo"), cascaSaida(ml, "laranja"), cascaSaida(mw, "laranja")], frente: fr, aConferir: true, comprimento: Lff * MM,
+    return { partes: [cascaSaida(mc, "corpo"), cascaSaida(ml, "alavanca"), cascaSaida(mw, "alavanca")], frente: fr, aConferir: true, comprimento: Lff * MM,
              cotas: { corpo: rB * 2, altura: Q0 + hH + hC + rise + tk, bolsa: cs.pb, origem: "proporcao", fonte: null, aConferir: "registro de esfera sem família medida neste DN: corpo, porcas e borboleta em proporção do desenho do produto; confira no catálogo" } };
   }
   function registroPvc(a, o, C, d, de, matTubo) {

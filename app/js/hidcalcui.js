@@ -48,7 +48,7 @@
   var ROTULOS = { area_m2: "Área construída (m²)", dormitorios: "Dormitórios", unidades: "Unidades", funcionarios: "Funcionários", trabalhadores: "Trabalhadores", trabalhadores_turno: "Trabalhadores por turno",
     alunos: "Alunos", leitos: "Leitos", hospedados: "Hospedados", hospedes: "Hóspedes", refeicoes: "Refeições por dia", lugares: "Lugares", vagas: "Vagas" };
   var CASAS_Q = 3, LIMITE_LISTA = 40;   // hid:ok casas decimais da vazão e tamanho da lista na tela (apresentação)
-  var CHAVE_LS = "orcapro:hid:entrada";
+  var CHAVE_LS = "orcapro:hid:entrada";   /* ⚠ a gravação ANTIGA (uma só por computador): só se lê; cada obra grava em CHAVE_LS + ":" + obra — ver ENTRADAS POR OBRA */
   var CORES = { ok: "#2e9e5b", aviso: "#e0a100", falha: "#d33a2c" };   // verde / âmbar / vermelho: ok, não verificado, reprovado
   var FAMILIA_DO_GRUPO = { bacia: "hid-bacia-caixa-acoplada", lavatorio: "hid-lavatorio-coluna", chuveiro: "hid-chuveiro", pia: "hid-pia-cozinha", tanque: "hid-tanque-lavar", mictorio: "hid-mictorio" };
   var RESERVATORIOS = { "ra-caixa-dagua": 1, "hid-caixa-dagua": 1, "hid-reservatorio-tanque": 1 };
@@ -62,7 +62,7 @@
     opcAF: { tempoBacia: "", tempoMictorio: "", maquinaAquecimento: false },
     rota: { sel: null, dest: {}, piso: "", params: {}, terreo: false, atravessarViga: false, res: null, opsNaProposta: null, aplicada: null, previaI: null, previa: null, sug: false, idsAplicados: [], avisosInclinacao: null },
     /* água quente / pluvial / incêndio: padrões preenchidos ("zero configuração"); o RT confere e edita */
-    aq: { ligado: false, tipo: "passagem", energia: "gas", aquecedor: "", coletor: "", tempoRecuperacao: "", volume: "" },
+    aq: { ligado: false, tipo: "passagem", energia: "gas", aquecedor: "", coletor: "", tempoRecuperacao: "", volume: "", perda: "", limitador: true, limitadorConfirmado: false, isolamento: false },
     ap: { ligado: false, cidade: "", situacao: "cobertura", intensidade: "", fonteIntensidade: "", areaCobertura: "" },
     inc: { ligado: false, ocupacao: "", area: "", altura: "", carga: "", construidaAte2005: false, nivelMax: "", extintorCap: "", ch: { risco: "", metodo: "calculo", k: "", peDireito: "", defletor: "", obstrucoes: "", areaSistema: "" }, d2: {}, confirmacoes: [], cfItem: "", cfJust: "", cfResp: "" },
     tr: { ligado: false, tipo: "fossa", padrao: "", tMedia: "", tMesFrio: "", limpezaAnos: "", ensaios: "", percMedia: "", camadas: "", lencol: "", vazao: "", ox: "", oy: "", oz: "" },
@@ -78,18 +78,54 @@
   function lerAuto() { try { E.auto = global.localStorage.getItem(CHAVE_AUTO) !== "0"; } catch (e) {} }
   function salvarAuto() { try { global.localStorage.setItem(CHAVE_AUTO, E.auto ? "1" : "0"); } catch (e) {} }
 
-  function salvarLS() { try { global.localStorage.setItem(CHAVE_LS, JSON.stringify({ uso: E.uso, valores: E.valores, populacao: E.populacao, alim: E.alim, rec: E.rec, aq: E.aq, ap: E.ap, inc: E.inc, tr: E.tr, ind: E.ind, opcAF: E.opcAF })); } catch (e) {} }
-  function lerLS() {
+  /* ⚠ ENTRADAS DO CÁLCULO POR OBRA (25/12/2026). Roteiro do defeito: a gravação era UMA por computador. Quem calculava a obra A com a água a 8,95 m e abria a
+     obra B, de caixa a 5,40 m, recebia na B os 8,95 m, os moradores, a cidade da chuva e o aquecedor da A: a pressão da B saía 35 kPa acima da real, sem aviso
+     nenhum — e ia assim para o memorial e as pranchas. Agora cada obra guarda as suas. A gravação antiga fica parada: a obra que já existia quando esta versão
+     chegou ao computador parte dela (é o que ela mostrava antes); obra criada depois nasce com os valores iniciais. */
+  var CHAVE_DESDE = CHAVE_LS + ":desde";
+  var GRUPOS_ENTRADA = ["alim", "rec", "aq", "ap", "inc", "tr", "ind", "opcAF"];
+  function entradasDaObra() { var o = { uso: E.uso, valores: E.valores, populacao: E.populacao }; GRUPOS_ENTRADA.forEach(function (g) { o[g] = E[g]; }); return o; }
+  var INICIO_ENTRADA = JSON.stringify(entradasDaObra()), INICIO_ROTA = JSON.stringify(E.rota), INICIO_TPL = JSON.stringify(E.tpl);
+  var obraNaTela = null;   /* de qual obra são as entradas que estão em E (null: ainda não li nenhuma) */
+  function obraAberta() { var g = global.Gestao; return String((g && g._bimSel) || "geral"); }
+  function chaveDaObra(ob) { return CHAVE_LS + ":" + ob; }
+  /* o dia em que esta versão chegou ao computador (gravado na 1ª carga do módulo): é ele que separa a obra antiga, que parte da gravação antiga, da nova */
+  function desde() {
+    var d = null;
+    try { d = global.localStorage.getItem(CHAVE_DESDE); if (!d) { d = new Date().toISOString(); global.localStorage.setItem(CHAVE_DESDE, d); } } catch (e) {}
+    return d;
+  }
+  function obraAntiga(ob) {
+    if (ob === "geral") return true;
+    var o = null, d = desde();
+    try { o = global.Store && global.Auth ? Store.obter(Auth.empresaId(), "obras", ob) : null; } catch (e) { o = null; }
+    return !o || !o.criadoEm || !d || String(o.criadoEm) < String(d);
+  }
+  function salvarLS() { try { global.localStorage.setItem(chaveDaObra(obraNaTela || obraAberta()), JSON.stringify(entradasDaObra())); } catch (e) {} }
+  function lerLS(ob) {
     try {
-      var o = JSON.parse(global.localStorage.getItem(CHAVE_LS) || "null"); if (!o) return;
+      var t = global.localStorage.getItem(chaveDaObra(ob)); if (!t && obraAntiga(ob)) t = global.localStorage.getItem(CHAVE_LS);
+      var o = JSON.parse(t || "null"); if (!o) return;
       if (o.uso) E.uso = o.uso; if (o.valores) E.valores = o.valores; if (o.populacao != null) E.populacao = o.populacao;
-      if (o.alim) Object.keys(o.alim).forEach(function (k) { E.alim[k] = o.alim[k]; });
-      if (o.rec) Object.keys(o.rec).forEach(function (k) { E.rec[k] = o.rec[k]; });
-      ["aq", "ap", "inc", "tr", "ind", "opcAF"].forEach(function (g) { if (o[g]) Object.keys(o[g]).forEach(function (k) { E[g][k] = o[g][k]; }); });
+      GRUPOS_ENTRADA.forEach(function (g) { if (o[g]) Object.keys(o[g]).forEach(function (k) { E[g][k] = o[g][k]; }); });
     } catch (e) {}
   }
-  var lido = false;
-  function carregarPrefs() { if (!lido) { lido = true; lerLS(); lerAuto(); } }   /* só leitura: as preferências salvas, sem escolher padrão nenhum */
+  /* trocou a obra: as entradas, o resultado, a proposta do Traçar e as cores do cálculo da anterior não valem para esta */
+  function zerarDaObra() {
+    var p = JSON.parse(INICIO_ENTRADA); Object.keys(p).forEach(function (k) { E[k] = p[k]; });
+    E.rota = JSON.parse(INICIO_ROTA); E.tpl = JSON.parse(INICIO_TPL); E.clima = null; E.hidTemplate = null; E.destinosAP = {};
+    E.resultado = null; E.conf = null; E.opsNoCalculo = null; E.chave = null; E.modeloNoCalculo = null; E.vivo = null; E.vivoPontas = {};
+    E.memorialHtml = null; E.memorial = null; E.msg = null; E.afConfirmado = null; E.dnAceito = null; E._autoFeito = null;
+    if (global.BimInstUI && global.BimInstUI._corVerif) global.BimInstUI._corVerif = null;
+  }
+  /* só leitura: as entradas salvas da obra aberta, sem escolher padrão nenhum. Todo caminho do cálculo passa por aqui antes de ler E */
+  function carregarPrefs() {
+    var ob = obraAberta(), primeira = obraNaTela === null;
+    if (ob === obraNaTela) return;
+    if (!primeira) zerarDaObra();
+    obraNaTela = ob; lerLS(ob);
+    if (primeira) lerAuto();
+  }
 
   /* ------------------------------------------------------------------ o modelo do BIM */
   function modelo() {
@@ -130,6 +166,25 @@
     arr(m.estado.familias).forEach(function (f) { if (RESERVATORIOS[f.famId]) out.push({ id: f.id, famId: f.famId, conector: f.id + ":saida" }); });
     return out;
   }
+  /* NÍVEL D'ÁGUA FORA DA CAIXA (25/12/2026): a água não pode estar acima nem abaixo do corpo da caixa. O nível informado que não cabe em nenhuma caixa do modelo
+     (a caixa mudou de altura depois, ou o número veio de outra obra) não entra na conta: vale o mais desfavorável, e o aviso diz os dois números. Devolve a faixa
+     da caixa mais perto (null: cabe, não há nível informado ou o modelo não tem caixa para conferir) */
+  var FOLGA_NIVEL_M = 0.02;   // hid:ok folga de digitação do nível (2 cm)
+  function foraDaCaixa(m, nivel) {
+    if (nivel == null || !m || typeof m.avaliarFam !== "function") return null;
+    var faixas = [], cabe = false;
+    arr(m.estado && m.estado.familias).forEach(function (f) {
+      if (!f || !RESERVATORIOS[f.famId]) return;
+      var av = null, h, y; try { av = m.avaliarFam(f.famId, f.tipoId, f.inst); } catch (e) { av = null; }
+      h = av && av.valores ? num(av.valores.Altura, null) : null; y = num(f.inst && f.inst.y != null ? f.inst.y : f.y, null);
+      if (h == null || y == null) { cabe = true; return; }   /* caixa sem altura na ficha: não há como conferir */
+      if (nivel >= y - FOLGA_NIVEL_M && nivel <= y + h + FOLGA_NIVEL_M) cabe = true;
+      faixas.push({ id: f.id, y0: y, y1: y + h, dist: nivel < y ? y - nivel : nivel - y - h });
+    });
+    if (cabe || !faixas.length) return null;
+    return faixas.sort(function (a, b) { return a.dist - b.dist; })[0];
+  }
+  function textoFora(qual, nivel, fx) { return "nível d'água " + qual + " informado (" + fmt(nivel, 2) + " m) fora da caixa d'água do modelo (de " + fmt(fx.y0, 2) + " a " + fmt(fx.y1, 2) + " m)"; }
   function pontasAF(m) {
     var out = [], BI = dep("BimInst");
     if (!m || !BI) return out;
@@ -145,7 +200,7 @@
     return out;
   }
   function garantirPadroes(m) {
-    if (!lido) { lido = true; lerLS(); lerAuto(); }
+    carregarPrefs();
     var us = usos();
     if (!E.uso || us.indexOf(E.uso) < 0) E.uso = us.indexOf("residencial_unifamiliar") >= 0 ? "residencial_unifamiliar" : (us[0] || null);
     if (E.valores.pavimentos == null || E.valores.pavimentos === "") { var pv = pavimentos().length; E.valores.pavimentos = pv > 0 ? pv : INICIAL.pavimentos; }
@@ -207,8 +262,11 @@
       var pt = pontasAF(m).filter(function (x) { return x.rot === E.alim.ponto; })[0] || pontasAF(m)[0];
       if (pt) al.ponto = pt.ponto;
     } else {
-      if (num(E.alim.nivelAgua, null) != null) al.nivelAgua = num(E.alim.nivelAgua, null);
-      if (num(E.alim.nivelAguaMax, null) != null) al.nivelAguaMax = num(E.alim.nivelAguaMax, null);
+      var nMin = num(E.alim.nivelAgua, null), nMax = num(E.alim.nivelAguaMax, null), fMin = foraDaCaixa(m, nMin), fMax = foraDaCaixa(m, nMax);
+      if (nMin != null && !fMin) al.nivelAgua = nMin;
+      if (nMax != null && !fMax) al.nivelAguaMax = nMax;
+      if (fMin) al.motivoSemNivel = textoFora("mínimo", nMin, fMin) + ": não entrou na conta; considerado na cota da saída do reservatório (o mais desfavorável)";
+      if (fMax) al.motivoSemNivelMax = textoFora("máximo", nMax, fMax) + ": não entrou na conta; considerado o topo da caixa";
       var rs = reservatorios(m);
       if (rs.length > 1 && E.alim.conector) al.conector = E.alim.conector;
     }
@@ -233,7 +291,7 @@
     }
     /* PROJETO COM MEMORIAL DE CÁLCULO (18/10/2026): peça "só desenho" vira aviso com Corrigir e pendência do memorial */
     var HBm = dep("HidBiblioteca"); if (HBm && HBm.memorialDoProjeto) en.memorial = !!HBm.memorialDoProjeto();
-    var cq = entradaAQ(), cp = entradaAP(m), ci = entradaINC(m);
+    var cq = entradaAQ(m), cp = entradaAP(m), ci = entradaINC(m);
     if (cq) en.aguaQuente = cq;
     if (cp) en.pluvial = cp;
     if (ci) en.incendio = ci;
@@ -344,7 +402,7 @@
     if (!HD) { if (!auto) { E.msg = { k: "erro", t: "Dimensionamento: módulo não carregado (js/hiddimensionar.js)." }; redesenhar(); } return null; }
     if (!m) { if (!auto) { E.msg = { k: "erro", t: "Abra o BIM para dimensionar." }; redesenhar(); } return null; }
     var R = null;
-    if (leitura) carregarPrefs();
+    carregarPrefs();
     if (!auto) { try { var HBd = dep("HidBiblioteca"); if (HBd && HBd.marcarDimensionado) HBd.marcarDimensionado(); } catch (eM) {} }   /* o projeto passa a "ter dimensionamento": o memorial liga por padrão */
     try { R = HD.calcular(entrada(m)); } catch (e) { E.msg = { k: "erro", t: "O cálculo falhou: " + (e && e.message ? e.message : e) }; redesenhar(); return null; }
     E.resultado = R; E.conf = null; E.opsNoCalculo = assinatura(m); E.chave = chaveCalculo(m); if (!auto) E.msg = null; E.memorialHtml = null;
@@ -1007,6 +1065,10 @@
         (pt.length ? pt.map(function (p) { return '<option value="' + esc(p.rot) + '"' + (p.rot === E.alim.ponto ? " selected" : "") + ">" + esc(p.rot) + "</option>"; }).join("") : '<option value="">nenhuma ponta livre no modelo</option>') + "</select></label>";
     } else {
       h += campo("Nível d'água mínimo (m)", "alim:nivelAgua", E.alim.nivelAgua, ' placeholder="cota da saída (conservador)"') + campo("Nível d'água máximo (m)", "alim:nivelAguaMax", E.alim.nivelAguaMax, ' placeholder="caixa cheia (opcional)"');
+      [["mínimo", num(E.alim.nivelAgua, null)], ["máximo", num(E.alim.nivelAguaMax, null)]].forEach(function (x) {
+        var fx = foraDaCaixa(m, x[1]); if (!fx) return;
+        h += '<span data-hid="nivel-fora" style="flex-basis:100%;font-size:12px;color:' + CORES.falha + '">O nível ' + x[0] + " (" + fmt(x[1], 2) + " m) não entra na conta: a caixa vai de " + fmt(fx.y0, 2) + " a " + fmt(fx.y1, 2) + " m.</span>";
+      });
       if (rs.length > 1) h += '<label style="display:flex;flex-direction:column;gap:2px;font-size:12px;min-width:200px;flex:2"><span>Reservatório que alimenta</span><select class="inp" data-hid-campo="alim:conector">' +
         rs.map(function (r) { return '<option value="' + esc(r.conector) + '"' + (r.conector === E.alim.conector ? " selected" : "") + ">" + esc(r.id + " (" + r.famId + ")") + "</option>"; }).join("") + "</select></label>";
       else if (!rs.length) h += '<span class="muted" style="font-size:12px;align-self:center">Nenhum reservatório no modelo: coloque uma caixa-d\'água (biblioteca abaixo) ou use a rede pública.</span>';
@@ -1060,29 +1122,95 @@
   }
   function alturaDoModelo() { var ps = pavimentos(); if (ps.length < 2) return null; var c = ps.map(function (p) { return p.cota; }); return Math.max.apply(null, c) - Math.min.apply(null, c); }
 
-  function entradaAQ() {
-    var a = E.aq; if (!a.ligado) return null;
+  /* ---------------------------------------------------------------- O AQUECEDOR QUE ESTÁ NO MODELO (25/12/2026)
+     ⚠ Roteiro do defeito: o painel nascia com a água quente DESLIGADA e nunca dizia ao motor em que aparelho a água fria vira quente (aguaQuente.alimentacao). Com o boiler desenhado e
+     ligado nas duas redes, a entrada dele ficava sem vazão nem peso, a falta subia pelo barrilete e TODAS as pressões da casa saíam "pendente" — o quadro de pressões da prancha
+     vinha sem um número e o isométrico escrevia "P - kPa". O motor já sabia resolver (js/hiddimensionar.js, pontosExtra); faltava contar a ele o que o desenho mostra.
+     Enquanto a pessoa não mexe no painel, vale o aquecedor do modelo; mexeu em qualquer campo, valem os dela (E.aq.auto = false) — e o painel tem a volta ("Seguir o aquecedor do modelo").
+     Painel gravado antes desta regra com a água quente LIGADA é escolha da pessoa: fica como está. */
+  function aquecedoresDoModelo(m) {
+    var T = dep("HidAQTraco"); if (!T || !T.aquecedores || !m || !m.estado) return [];
+    var L; try { L = arr(T.aquecedores(m.estado, m.avaliarFam)); } catch (e) { return []; }
+    if (L.length < 2) return L;
+    /* mais de um: o que tem tubo na saída de água quente vem primeiro (é a rede dele que o cálculo resolve) */
+    var livre = {}, BI = dep("BimInst");
+    try { arr(BI.rede(m.estado, m.avaliarFam).conectoresLivres).forEach(function (k) { if (k.sistema === "agua_quente") livre[String(k.famInst)] = 1; }); } catch (e2) {}
+    return L.filter(function (A) { return !livre[String(A.f.id)]; }).concat(L.filter(function (A) { return livre[String(A.f.id)]; }));
+  }
+  function aqSegueModelo() { return E.aq.auto === undefined ? !E.aq.ligado : !!E.aq.auto; }
+  /* a configuração que VALE agora. Não grava nada: o estado da tela segue sendo o que a pessoa escolheu */
+  function aqVigente(m) {
+    var a = {}, L = aquecedoresDoModelo(m); Object.keys(E.aq).forEach(function (k) { a[k] = E.aq[k]; });
+    a.modelo = L; a.auto = aqSegueModelo(); if (!a.auto) return a;
+    a.ligado = L.length > 0; if (!L.length) return a;
+    var A = L[0], iguais = L.filter(function (x) { return !!x.acumulacao === !!A.acumulacao; }), vol = 0, pot = 0, semPot = false;
+    a.tipo = A.acumulacao ? "acumulacao" : "passagem"; a.energia = A.gas ? "gas" : "eletrico"; a.tempoRecuperacao = "";
+    a.aquecedor = A.acumulacao ? "" : String(A.f.tipoId || "").replace(/^t-/, "");
+    iguais.forEach(function (x) { var v = x.valores || {}, p = num(v.Potencia_kW, null) != null ? num(v.Potencia_kW, 0) : num(v.Potencia_W, 0) / 1000; vol += num(v.Volume_L, 0); if (p > 0) pot += p; else semPot = true; });   // hid:ok W → kW
+    a.volume = A.acumulacao && vol > 0 ? vol : ""; a.potencia_kW = A.acumulacao && !semPot ? pot : null;
+    return a;
+  }
+  /* mexeu num campo: o que estava na tela (lido do modelo) vira o ponto de partida dela */
+  function aqDaPessoa(m) {
+    if (!aqSegueModelo()) { E.aq.auto = false; return; }
+    var a = aqVigente(m); ["ligado", "tipo", "energia", "aquecedor", "coletor", "tempoRecuperacao", "volume"].forEach(function (k) { E.aq[k] = a[k]; }); E.aq.auto = false;
+  }
+  function textoAquecedor(A) {
+    var v = A.valores || {}, p = num(v.Potencia_kW, null) != null ? num(v.Potencia_kW, 0) : num(v.Potencia_W, 0) / 1000;   // hid:ok W → kW
+    return A.nome + (v.Fabricante ? " " + v.Fabricante : "") + (v.Codigo ? " " + v.Codigo : "") + (num(v.Volume_L, 0) > 0 ? ", " + fmt(v.Volume_L, 0) + " L" : "") + (p > 0 ? ", " + fmt(p, 1) + " kW" : "");
+  }
+  /* a ficha do aquecedor de passagem: cada fabricante escreve a vazão e a pressão mínima com um nome */
+  function fichaAquecedor(it) {
+    function v(rs) { var i, x; for (i = 0; i < rs.length; i++) { x = valorDaFicha(it, rs[i]); if (x != null) return x; } return null; }
+    var q = v([/Vazão de água/i, /^vazaoDeltaT20_Lmin$/]), p = v([/Pressão de água.*mínima/i, /^pressaoMinimaAcionamento_mca$/, /^pressaoMin_mca$/]), o = { nome: it.codigo, vazao_l_min: q, fonte: fonteDoItem(it) };
+    if (p != null) o.pressaoMin_kpa = p * 9.80665;   // hid:ok mca → kPa (g = 9,80665 m/s², física)
+    return o;
+  }
+  function aquecedoresCatalogo(energia) { return equipamentos(energia === "eletrico" ? "aquecedor_eletrico_passagem" : "aquecedor_gas_passagem"); }
+
+  function isolamentoDoModelo(m) {
+    var ts = arr(m && m.estado && m.estado.instalacoes && m.estado.instalacoes.trechos).filter(function (t) { return t && t.sistema === "agua_quente"; });
+    return { total: ts.length, falta: ts.filter(function (t) { return t.isolamento !== true; }).map(function (t) { return String(t.id); }) };
+  }
+  function entradaAQ(m) {
+    var a = aqVigente(m || modelo()); if (!a.ligado) return null;
     var cfg = { uso: E.uso, aquecimento: { tipo: a.tipo, energia: a.tipo === "solar" ? "solar" : a.energia } }, it;
     if (num(a.tempoRecuperacao, null) != null) cfg.aquecimento.tempoRecuperacao_h = num(a.tempoRecuperacao, null);
+    else if (a.tipo === "acumulacao" && num(a.potencia_kW, 0) > 0) cfg.aquecimento.potencia_kW = num(a.potencia_kW, 0);
     if (num(a.volume, null) != null) cfg.aquecimento.volumeAdotado_L = num(a.volume, null);
+    if (a.auto && a.volume) cfg.aquecimento.fonteVolume = "o aquecedor do modelo: " + textoAquecedor(a.modelo[0]) + (a.modelo.length > 1 ? " e mais " + (a.modelo.length - 1) : "");
     if (a.tipo === "passagem" && a.aquecedor) {
-      it = equipamentos("aquecedor_gas_passagem").filter(function (x) { return x.id === a.aquecedor; })[0];
-      if (it) {
-        var pm = valorDaFicha(it, /Pressão de água.*mínima/i);
-        cfg.aquecedor = { nome: it.codigo, vazao_l_min: valorDaFicha(it, /Vazão de água/i), fonte: fonteDoItem(it) };
-        if (pm != null) cfg.aquecedor.pressaoMin_kpa = pm * 9.80665;   // hid:ok mca → kPa (g = 9,80665 m/s², física)
-      }
+      it = aquecedoresCatalogo(a.energia).filter(function (x) { return x.id === a.aquecedor; })[0];
+      if (it) cfg.aquecedor = fichaAquecedor(it);
+    }
+    if (a.tipo === "passagem" && num(a.perda, null) != null) { cfg.aquecedor = cfg.aquecedor || {}; cfg.aquecedor.perda_kpa = num(a.perda, null); }
+    /* de onde a rede de água quente parte e quem consome a água fria: é o que o desenho mostra, com o painel automático ou não */
+    if (a.modelo.length) {
+      var fontes = a.modelo.map(function (A) { return { conector: String(A.aq.id), entradaAF: String(A.f.id) }; });
+      cfg.alimentacao = fontes[0]; if (fontes.length > 1) cfg.alimentacao.outros = fontes.slice(1);
     }
     if (a.tipo === "solar" && a.coletor) {
       it = equipamentos("coletor_solar").filter(function (x) { return x.id === a.coletor; })[0];
       if (it) { var ar = valorDaFicha(it, /Área externa/i); if (ar != null) cfg.aquecimento.coletorArea_m2 = ar; }
     }
+    /* limitador de 45 °C nos pontos de banho e lavatório (NBR 5626:2020 6.10.4.3). ⚠ Três estados, nunca "nasce previsto": a caixa nascia marcada em toda obra e
+       a verificação saía "atende" sozinha (revisão 1.2.613, item 1). Só a marcação da pessoa (limitadorConfirmado) vale como previsto; desmarcar é "não tem"
+       (reprova); sem escolha é "a confirmar". Gravação antiga com limitador: true era o padrão da tela, não escolha — por isso o campo novo. */
+    if (a.limitador !== false) {
+      if (a.limitadorConfirmado === true) { cfg.limitador45 = true; cfg.fonteLimitador45 = "confirmado no projeto (misturador termostático ou válvula limitadora)"; }
+      else cfg.limitador45AConfirmar = true;
+    }
+    /* isolamento: o tubo do modelo GUARDA se é isolado (o traçado automático marca, e o orçamento cobra o isolante). O cálculo dizia "o modelo não informa" — informava. */
+    var iq = isolamentoDoModelo(m || modelo());
+    if (a.isolamento === true) { cfg.isolamento = true; cfg.fonteIsolamento = "declarado no painel"; }
+    else if (iq.total && !iq.falta.length) { cfg.isolamento = true; cfg.fonteIsolamento = "lido do modelo (" + iq.total + " trechos)"; }
+    else if (iq.falta.length) cfg.isolamentoFalta = iq.falta;
     return cfg;
   }
   function entradaAP(m) {
     var a = E.ap; if (!a.ligado) return null;
     var cfg = { situacao: a.situacao }, ar = areasCobertura(m);
-    if (a.cidade && a.cidade !== "__outra") cfg.cidade = a.cidade;
+    if (a.cidade && a.cidade !== "__outra") { cfg.cidade = a.cidade; var av = avisoCidade(); if (av) cfg.avisoCidade = av; }
     if (num(a.intensidade, null) != null) { cfg.intensidade_mm_h = num(a.intensidade, null); if (a.fonteIntensidade) cfg.fonteIntensidade = a.fonteIntensidade; }
     if (ar.length) cfg.areas = ar.map(function (x) { return { id: x.id, area_m2: x.area_m2 }; });
     else if (num(a.areaCobertura, null) != null) cfg.areas = [{ id: "cobertura", area_m2: num(a.areaCobertura, null) }];
@@ -1147,10 +1275,33 @@
     if (arr(a.confirmacoes).length) cfg.confirmacoesRT = JSON.parse(JSON.stringify(a.confirmacoes));
     return cfg;
   }
-  /* padrões ao abrir ("zero configuração"): Barbacena (a cidade da tabela), a divisão A-2, área do programa e altura do modelo */
+  /* A CIDADE DA CHUVA (25/12/2026): a da obra, quando está nas tabelas. Antes toda obra começava em Barbacena/MG, calada — a calha de uma obra em Goiás saía com a
+     chuva de Barbacena e nada dizia isso. Sem a cidade da obra na tabela, começa por uma do mesmo estado (ou Barbacena) e o aviso manda conferir. */
+  function semAcento(s) { s = String(s == null ? "" : s).trim().toLowerCase(); return s.normalize ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s; }
+  function cidadeDaObra() {
+    var o = dadosEmpresa().obra || {}, c = String(o.cidade || "").trim(), uf = String(o.uf || "").trim().toUpperCase(), ml;
+    if (!c) { ml = /^\s*([^\/,]+?)\s*(?:\/|,| - )\s*([A-Za-z]{2})\s*$/.exec(String(o.local || "")); if (ml) { c = ml[1]; uf = ml[2].toUpperCase(); } }
+    return c ? c + (uf ? "/" + uf : "") : "";
+  }
+  function cidadeInicial(cs) {
+    var co = cidadeDaObra(), alvo = semAcento(co), uf = (/\/([A-Z]{2})$/.exec(co) || [])[1];
+    var igual = co ? cs.filter(function (c) { return semAcento(c) === alvo; })[0] : null;
+    if (igual) return igual;
+    var bq = cs.indexOf("Barbacena/MG") >= 0 ? "Barbacena/MG" : (cs[0] || "__outra");   // a tabela de intensidades cresceu: a cidade da obra da RA (MG) é o padrão
+    return uf && uf !== "MG" ? (cs.filter(function (c) { return c.slice(-3) === "/" + uf; })[0] || bq) : bq;   // hid:ok 3 caracteres do fim do código ("/UF"), só texto
+  }
+  /* o que dizer quando a chuva da conta não é a da cidade da obra e ninguém escolheu isso (a escolha da pessoa no campo vale sem recado) */
+  function avisoCidade() {
+    if (E.ap.cidadeAuto !== true || !E.ap.cidade || E.ap.cidade === "__outra") return "";
+    var co = cidadeDaObra();
+    if (co && semAcento(co) === semAcento(E.ap.cidade)) return "";
+    return (co ? co + " não está nas tabelas de chuva" : "a obra não tem cidade no cadastro") + ": a conta usou a chuva de " + E.ap.cidade + ". Escolha a cidade de referência no campo Cidade ou informe a intensidade com a fonte";
+  }
+  /* padrões ao abrir ("zero configuração"): a cidade da obra, a divisão A-2, área do programa e altura do modelo */
   function padroesSistemas() {
     var cs = cidadesPluvial(), os = ocupacoes();
-    if (!E.ap.cidade) E.ap.cidade = cs.indexOf("Barbacena/MG") >= 0 ? "Barbacena/MG" : (cs[0] || "__outra");   // a tabela de intensidades cresceu: a cidade da obra da RA (MG) é o padrão
+    /* a Barbacena posta sozinha antes desta regra, com o pluvial nunca ligado (ninguém a escolheu), segue a regra nova */
+    if (!E.ap.cidade || (E.ap.cidadeAuto === undefined && !E.ap.ligado && E.ap.cidade === "Barbacena/MG")) { E.ap.cidade = cidadeInicial(cs); E.ap.cidadeAuto = true; }
     if (!E.inc.ocupacao) E.inc.ocupacao = (os.filter(function (o) { return o.divisao === "A-2"; })[0] || os[0] || {}).divisao || "";
     if (E.inc.area === "") E.inc.area = E.valores.area_m2 != null ? E.valores.area_m2 : INICIAL.area_m2;
     if (E.inc.altura === "") { var h = alturaDoModelo(); if (h != null && h > 0) E.inc.altura = Math.round(h * 100) / 100; }   // hid:ok arredondamento a 2 casas
@@ -1161,20 +1312,31 @@
   }
   function caixa(nome, rot, ligado) { return '<label style="font-size:12px;display:flex;align-items:center;gap:6px;margin:4px 0"><input type="checkbox" data-hid-campo="' + nome + '"' + (ligado ? " checked" : "") + "> <b>" + esc(rot) + "</b></label>"; }
 
-  function htmlAguaQuente() {
-    var a = E.aq, h = '<div data-hid="aq">' + caixa("aq:ligado", "Água quente", a.ligado);
+  function htmlAguaQuente(m) {
+    var a = aqVigente(m || modelo()), h = '<div data-hid="aq">' + caixa("aq:ligado", "Água quente", a.ligado), nM = a.modelo.length;
+    if (nM) {
+      h += a.auto ? '<p class="muted" data-hid="aq-modelo" style="font-size:11.5px;margin:2px 0">Lido do modelo: ' + esc(textoAquecedor(a.modelo[0])) + (nM > 1 ? " (e mais " + (nM - 1) + ")" : "") + ". Mude qualquer campo para usar os seus valores.</p>"
+                  : caixa("aq:auto", "Seguir o aquecedor do modelo", false) + '<p class="muted" data-hid="aq-modelo" style="font-size:11.5px;margin:2px 0">No modelo: ' + esc(textoAquecedor(a.modelo[0])) + (nM > 1 ? " (e mais " + (nM - 1) + ")" : "") +
+                    (a.ligado ? ". O cálculo usa os valores que você informou." : ". Com a água quente desligada a entrada do aquecedor fica sem consumo, e as pressões da água fria saem pendentes.") + "</p>";
+    }
     if (!a.ligado) return h + "</div>";
     h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">' +
       selectOpc("aq:tipo", "Tipo de aquecimento", a.tipo, [{ v: "passagem", t: "Passagem (aquecedor instantâneo)" }, { v: "acumulacao", t: "Acumulação (reservatório térmico)" }, { v: "solar", t: "Solar (coletores)" }]);
     if (a.tipo !== "solar") h += selectOpc("aq:energia", "Energia", a.energia, [{ v: "gas", t: "Gás" }, { v: "eletrico", t: "Elétrico" }]);
     if (a.tipo === "passagem") {
-      var eq = equipamentos("aquecedor_gas_passagem");
-      h += selectOpc("aq:aquecedor", "Aquecedor do catálogo", a.aquecedor, [{ v: "", t: eq.length ? "— escolha (sem escolha: não verificado) —" : "catálogo sem aquecedores" }].concat(eq.map(function (it) { return { v: it.id, t: it.codigo + (it.fabricante ? " (" + it.fabricante + ")" : "") }; })));
+      var eq = aquecedoresCatalogo(a.energia);
+      h += selectOpc("aq:aquecedor", "Aquecedor do catálogo", a.aquecedor, [{ v: "", t: eq.length ? "— escolha (sem escolha: não verificado) —" : "catálogo sem aquecedores" }].concat(eq.map(function (it) { return { v: it.id, t: it.codigo + (it.fabricante ? " (" + it.fabricante + ")" : "") }; }))) +
+        campo("Perda de carga no aquecedor (kPa)", "aq:perda", a.perda, ' placeholder="do catálogo do fabricante"');   /* sem ela a rede de água quente fica sem pressão: o motor cobrava e a tela não tinha onde informar */
     } else if (a.tipo === "solar") {
       var co = equipamentos("coletor_solar");
       h += selectOpc("aq:coletor", "Coletor solar do catálogo", a.coletor, [{ v: "", t: co.length ? "— escolha (sem escolha: não verificado) —" : "catálogo sem coletores" }].concat(co.map(function (it) { return { v: it.id, t: it.codigo + (it.fabricante ? " (" + it.fabricante + ")" : "") }; })));
-    } else h += campo("Tempo de recuperação (h)", "aq:tempoRecuperacao", a.tempoRecuperacao, ' placeholder="informe"') + campo("Volume adotado (L)", "aq:volume", a.volume, ' placeholder="opcional: o menor comercial que atende"');
-    return h + "</div></div>";
+    } else h += campo("Tempo de recuperação (h)", "aq:tempoRecuperacao", a.tempoRecuperacao, num(a.potencia_kW, 0) > 0 ? ' placeholder="calculado pela potência do aquecedor"' : ' placeholder="informe"') + campo("Volume adotado (L)", "aq:volume", a.volume, ' placeholder="opcional: o menor comercial que atende"');
+    h += "</div>" + caixa("aq:limitador", "Misturador termostático nos pontos de banho e lavatório (limita a 45 °C)", a.limitador !== false && a.limitadorConfirmado === true);
+    if (a.limitador !== false && a.limitadorConfirmado !== true) h += '<p class="muted" data-hid="aq-lim45-nota" style="font-size:11.5px;margin:2px 0">Sem marcar, o limitador sai como item a confirmar. Marque quando a peça estiver prevista.</p>';
+    var iq = isolamentoDoModelo(m || modelo());
+    h += iq.total && !iq.falta.length ? '<p class="muted" data-hid="aq-isol" style="font-size:11.5px;margin:2px 0">Isolamento térmico: marcado em todos os ' + iq.total + " trechos de água quente do modelo.</p>"
+      : caixa("aq:isolamento", "Isolamento térmico em toda a rede de água quente", a.isolamento === true) + (iq.falta.length ? '<p class="muted" data-hid="aq-isol" style="font-size:11.5px;margin:2px 0">No modelo, ' + iq.falta.length + " de " + iq.total + " trechos estão sem isolamento.</p>" : "");
+    return h + "</div>";
   }
   function htmlPluvial(m) {
     var a = E.ap, h = '<div data-hid="ap">' + caixa("ap:ligado", "Águas pluviais", a.ligado);
@@ -1183,6 +1345,7 @@
     h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">' +
       selectOpc("ap:cidade", "Cidade (tabela de intensidades)", a.cidade, cs.map(function (c) { return { v: c, t: IDF_SO[c] ? c + " (equação IDF)" : c }; }).concat([{ v: "__outra", t: "Outra cidade (informar a intensidade)" }])) +
       selectOpc("ap:situacao", "Situação (período de retorno)", a.situacao, [{ v: "cobertura", t: "Cobertura / terraço" }, { v: "pavimentada", t: "Área pavimentada" }, { v: "sem_extravasamento", t: "Sem extravasamento" }]);
+    var avC = avisoCidade(); if (avC) h += '<span data-hid="ap-cidade-aviso" style="flex-basis:100%;font-size:12px;color:' + CORES.falha + '">' + esc(avC.charAt(0).toUpperCase() + avC.slice(1)) + ".</span>";
     if (a.cidade === "__outra") h += campo("Intensidade informada pelo projetista (mm/h)", "ap:intensidade", a.intensidade, ' placeholder="informe"') + campo("Fonte da intensidade", "ap:fonteIntensidade", a.fonteIntensidade, ' placeholder="ex.: estudo, posto, ano"');
     h += (ar.length ? '<span class="muted" data-hid="ap-areas" style="font-size:12px;align-self:center;flex:2">Áreas lidas do modelo: ' + ar.length + " (" + fmt(tot, 1) + " m² em projeção horizontal)</span>" : campo("Área de cobertura (m²)", "ap:areaCobertura", a.areaCobertura, ' placeholder="sem telhado no modelo: informe"')) + "</div>";
     return h + "</div>";
@@ -1239,7 +1402,7 @@
     h += htmlConfirmacoes(a, { raiz: 'data-hid="inc-conf"', item: 'data-hid="inc-conf-item"', add: 'data-hid="inc-conf-add"', del: 'data-hid="inc-conf-del"', campo: "data-hid-campo", pre: "inc:", sugestoes: [] });
     return h + "</div>";
   }
-  function htmlSistemas(m) { return '<div data-hid="sistemas"><b>Água quente, pluvial e incêndio</b>' + htmlAguaQuente() + htmlPluvial(m) + htmlIncendio() + "</div>"; }
+  function htmlSistemas(m) { return '<div data-hid="sistemas"><b>Água quente, pluvial e incêndio</b>' + htmlAguaQuente(m) + htmlPluvial(m) + htmlIncendio() + "</div>"; }
 
   /* resultado dos três sistemas: situação, números principais e "não verificado: falta X" por pendência */
   function pendLista(ps) {
@@ -1264,6 +1427,7 @@
       h += '<div data-hid="res-aq"><b>Água quente</b> ' + pilula(aq.status === "vazio" ? "pendente" : aq.status) + '<p style="font-size:12px;margin:2px 0 6px">' +
         (aq.consumo && aq.consumo.volumeNecessario_L != null ? "volume necessário " + fmt(aq.consumo.volumeNecessario_L, 0) + " L · " : "") + "aquecimento " + esc(x.tipo || E.aq.tipo) +
         (x.potencia_kW != null ? " · " + fmt(x.potencia_kW, 1) + " kW" : "") + (x.nAquecedores != null ? " · " + x.nAquecedores + " aquecedor(es)" : "") + (x.nColetores != null ? " · " + x.nColetores + " coletor(es)" : "") + " · " + arr(aq.trechos).length + " trecho(s) de rede</p>" +
+        arr(aq.avisos).filter(function (z) { return /limitador de 45 °C a confirmar/.test(z.texto || ""); }).map(function (z) { return '<p data-hid="aq-lim45" style="font-size:12px;margin:2px 0 6px"><b>A confirmar:</b> ' + esc(z.texto) + ". " + esc((z.corrigir && z.corrigir.texto) || "") + ".</p>"; }).join("") +   // hid:ok só o texto do aviso
         pendLista(pendDe(R, ["aq.", "entrada.aguaQuente", "água quente", "catalogo."])) + "</div>";
     }
     if (ap) {
@@ -1879,6 +2043,7 @@
   function ligar(raiz) {
     raiz.onclick = function (ev) {
       var bt = ev.target && ev.target.closest ? ev.target.closest("[data-hid]") : null; if (!bt || bt.disabled) return;
+      carregarPrefs();   /* a obra pode ter mudado com o painel aberto: o clique vale para a obra de agora */
       var a = bt.getAttribute("data-hid");
       if (/^kit-/.test(a) && dep("HidKitUI")) { dep("HidKitUI").clique(a, bt); return; }   /* PROJETO INTELIGENTE (js/hidkitui.js) */
       if (/^pisc-/.test(a) && dep("HidPiscinaUI")) { dep("HidPiscinaUI").clique(a, bt); return; }   /* PISCINA (js/hidpiscinaui.js) */
@@ -1926,6 +2091,7 @@
     raiz.onchange = function (ev) {
       var el = ev.target, n = el && el.getAttribute ? el.getAttribute("data-hid-campo") : null; if (!n) return;
       var v = el.type === "checkbox" ? el.checked : el.value;
+      carregarPrefs();   /* idem: o valor digitado entra na obra aberta, nunca na anterior */
       if (n.indexOf("kit:") === 0 && dep("HidKitUI")) { dep("HidKitUI").campo(n, v); return; }   /* PROJETO INTELIGENTE (js/hidkitui.js) */
       if (n.indexOf("pisc:") === 0 && dep("HidPiscinaUI")) { dep("HidPiscinaUI").campo(n, v); redesenhar(); return; }   /* PISCINA (js/hidpiscinaui.js) */
       if (n === "vivo:auto") { E.auto = !!v; salvarAuto(); E._autoFeito = null; redesenhar(); return; }
@@ -1937,8 +2103,10 @@
       else if (n.indexOf("rec:") === 0) E.rec[n.split(":")[1]] = v;
       else if (n.indexOf("af:") === 0) E.opcAF[n.split(":")[1]] = v;
       else if (n === "tpl:id") { E.tpl.id = v; salvarLS(); redesenhar(); return; }
-      else if (n.indexOf("aq:") === 0) E.aq[n.split(":")[1]] = v;
-      else if (n.indexOf("ap:") === 0) E.ap[n.split(":")[1]] = v;
+      else if (n === "aq:auto") E.aq.auto = !!v;
+      else if (n === "aq:limitador" || n === "aq:isolamento") { E.aq[n.split(":")[1]] = !!v; if (n === "aq:limitador") E.aq.limitadorConfirmado = !!v; }   /* não são dados do aquecedor: marcar aqui não desliga o "seguir o aquecedor do modelo" */
+      else if (n.indexOf("aq:") === 0) { aqDaPessoa(modelo()); E.aq[n.split(":")[1]] = v; }
+      else if (n.indexOf("ap:") === 0) { E.ap[n.split(":")[1]] = v; if (n === "ap:cidade") E.ap.cidadeAuto = false; }   /* a cidade que a pessoa escolheu vale sem recado */
       else if (n.indexOf("inc:ch:") === 0) E.inc.ch[n.split(":")[2]] = v;
       else if (n.indexOf("inc:d2:") === 0) E.inc.d2[n.split(":")[2]] = !!v;
       else if (n.indexOf("inc:") === 0) E.inc[n.split(":")[1]] = v;
@@ -1952,13 +2120,15 @@
       else if (n === "rota:terreo") { E.rota.terreo = !!v; return; }
       else if (n === "rota:viga") { E.rota.atravessarViga = !!v; return; }
       salvarLS();
-      if (n === "uso" || n === "alim:tipo" || n === "rec:ligado" || /^(aq|ap|inc|tr|ind):(ligado|tipo|cidade|fluido)$/.test(n) || n.indexOf("lib:") === 0) redesenhar();
+      if (n === "uso" || n === "alim:tipo" || n === "rec:ligado" || /^(aq|ap|inc|tr|ind):(ligado|tipo|cidade|fluido|auto|energia)$/.test(n) || (n.indexOf("aq:") === 0 && aquecedoresDoModelo(modelo()).length) || n.indexOf("lib:") === 0) redesenhar();
+      /* o nível fora da caixa: o recado aparece (e some) na hora em que se digita, não só no próximo Dimensionar */
+      else if (/^alim:nivelAgua/.test(n) && (foraDaCaixa(modelo(), num(v, null)) || raiz.querySelector('[data-hid="nivel-fora"]'))) redesenhar();
       else { var q = raiz.querySelector('[data-hid="quadro"]'); if (q) redesenhar(); }
     };
   }
 
   var HidCalcUI = {
-    VERSAO: 1, estado: E, opcoesAF: opcoesAF, problemasCriterio: problemasCriterio, GOLPE_CAMPOS: GOLPE_CAMPOS, autoCorrigir: autoCorrigir, pluvialAteARua: pluvialAteARua, nomearCaixas: nomearCaixas, ligarCaixas: ligarCaixas,
+    VERSAO: 1, opcoesAF: opcoesAF, problemasCriterio: problemasCriterio, GOLPE_CAMPOS: GOLPE_CAMPOS, autoCorrigir: autoCorrigir, pluvialAteARua: pluvialAteARua, nomearCaixas: nomearCaixas, ligarCaixas: ligarCaixas,
     /* o js/biminstui.js chama isto ao desenhar o painel Instalações (corpo = #bim-inst-corpo) */
     montar: function (corpo) {
       if (!corpo || !doc) return false;
@@ -1969,29 +2139,47 @@
     },
     travaDn: travaDn, resultadoDocumentos: resultadoDocumentos, chaveCalculo: chaveCalculo, aceitarDn: aceitarDn, trocarMarcados: trocarMarcados, porta: portaDaTrava, notasDn: notasDn,
     perguntar: function (t) { return typeof global.confirm === "function" ? global.confirm(t) : true; }, confirmarAguaFriaSemCalculo: confirmarAguaFriaSemCalculo, comRessalva: comRessalva, ressalvaAF: ressalvaAF, semAlimentacaoUltima: function () { return semAlimUlt; }, avisoAlimentacao: function () { return E.alim.avisoMigracao || null; }, conferenciaDn: conferenciaDn, modeloMudou: modeloMudou,
+    aquecedoresDoModelo: aquecedoresDoModelo, aqVigente: aqVigente, aqDaPessoa: aqDaPessoa, entradaAQ: entradaAQ, fichaAquecedor: fichaAquecedor,
     dimensionar: dimensionar, vivo: function () { return E.vivo; }, autoTick: function () { return autoTick(); }, aplicar: aplicar, memorial: memorial, planilhas: planilhas, pranchas: pranchas, redesenhar: redesenhar,
     /* a tela "Gerar documentos" (js/hiddocumentosui.js) monta a entrada com o que esta tela já sabe */
     dadosEmpresa: dadosEmpresa, pavimentos: pavimentos, materiaisProjeto: materiaisDoModelo, modeloAtual: function () { return modelo(); },
     listaMaterial: function () { return listaMaterialDoModelo(modelo()); }, comIcones: comIcones,
     /* FRENTE H8: o programa de necessidades (uso e porte) para o volume da caixa d'água proposta pelo Traçar (js/hidbarrilete.js) */
-    programa: function () { if (!lido) { lido = true; lerLS(); lerAuto(); } return E.uso ? programaEntrada() : null; },
+    programa: function () { carregarPrefs(); return E.uso ? programaEntrada() : null; },
     entrada: function () { var m = modelo(); if (m) garantirPadroes(m); return m ? entrada(m) : null; },
     /* a entrada do cálculo sobre um estado que ainda NÃO está no editor (o Traçar + o lote): opsK = todas as ops, com o lote */
     /* ⚠ NUNCA muda a tela nem grava nada: os padrões (uso, alimentação…) são decididos sobre o estado COM o lote (se o lote cria a caixa, a
        alimentação é o reservatório) e DESFEITOS no fim — a alimentação "rede pública" gravada por aqui deixava a água fria sem cálculo para sempre */
     entradaDoEstado: function (estado, opsK) {
       var m = modelo(); if (!m) return null;
-      if (!lido) { lido = true; lerLS(); lerAuto(); }
+      carregarPrefs();
       semAlimUlt = !E.alim.tipo && !reservatorios({ estado: estado, opsK: opsK }).length;
-      var s0 = { uso: E.uso, pav: E.valores.pavimentos, alim: E.alim.tipo, cid: E.ap.cidade, oc: E.inc.ocupacao, ar: E.inc.area, al: E.inc.altura };
+      var s0 = { uso: E.uso, pav: E.valores.pavimentos, alim: E.alim.tipo, cid: E.ap.cidade, cida: E.ap.cidadeAuto, oc: E.inc.ocupacao, ar: E.inc.area, al: E.inc.altura };
       try {
         var mc = { estado: estado, ops: m.ops, opsK: opsK, avaliarFam: m.avaliarFam };
         garantirPadroes(mc);
         return entrada(mc);
-      } finally { E.uso = s0.uso; E.valores.pavimentos = s0.pav; E.alim.tipo = s0.alim; E.ap.cidade = s0.cid; E.inc.ocupacao = s0.oc; E.inc.area = s0.ar; E.inc.altura = s0.al; }
+      } finally { E.uso = s0.uso; E.valores.pavimentos = s0.pav; E.alim.tipo = s0.alim; E.ap.cidade = s0.cid; E.ap.cidadeAuto = s0.cida; E.inc.ocupacao = s0.oc; E.inc.area = s0.ar; E.inc.altura = s0.al; }
     },
+    /* A OBRA QUE CHEGA PRONTA (a casa de referência) traz as entradas do cálculo dela no arquivo — nível da caixa, moradores, cidade da chuva: gravam como as da
+       obra (nunca nas de outra) e, sendo ela a obra aberta, já valem na tela. O que o arquivo não traz fica no valor inicial */
+    definirEntradas: function (obraId, dados) {
+      var ob = String(obraId || "geral"), p = JSON.parse(INICIO_ENTRADA);
+      Object.keys(dados || {}).forEach(function (k) {
+        if (!(k in p) || dados[k] == null) return;
+        if (p[k] && typeof p[k] === "object") Object.keys(dados[k]).forEach(function (c) { p[k][c] = dados[k][c]; }); else p[k] = dados[k];
+      });
+      try { global.localStorage.setItem(chaveDaObra(ob), JSON.stringify(p)); } catch (e) {}   /* sem gravação (cota cheia): valem ao menos nesta sessão */
+      if (obraAberta() === ob) { if (obraNaTela === null) lerAuto(); zerarDaObra(); Object.keys(p).forEach(function (k) { E[k] = p[k]; }); obraNaTela = ob; }
+      return p;
+    },
+    carregarPrefs: carregarPrefs, avisoCidade: avisoCidade, foraDaCaixa: function (n) { return foraDaCaixa(modelo(), n); }, obraDasEntradas: function () { return obraNaTela; },
     cidadesPluvial: cidadesPluvial, propor: propor, aplicarRota: aplicarRota, corrigirRota: corrigirRota, areasCobertura: areasCobertura, htmlConfirmacoes: htmlConfirmacoes, confAdicionar: confAdicionar, uniaoPoligonos: uniaoPoligonos, aplicarTratamento: aplicarTratamento, redeInd: redeInd, aplicarTemplate: aplicarTemplate, trocarTipo: trocarTipo, acaoTrocarTipo: acaoTrocarTipo, desfazerTemplate: desfazerTemplate, baixarTemplate: baixarTemplate, manual: manual, poligonosPorNivel: poligonosPorNivel, assinatura: assinatura, modeloMudou: modeloMudou, pecasExistentes: pecasExistentes, problemas: problemas, aplicarCores: aplicarCores, indiceBiblioteca: indiceBiblioteca
   };
+  /* ⚠ quem lê o estado de fora (a prancha, a ficha da peça, Propriedades, a folha) recebe o da OBRA ABERTA: sem isto, calcular a obra A, abrir a B e gerar as
+     folhas dela pelo navegador, sem passar pela tela do cálculo, levava para a B o resultado da A */
+  Object.defineProperty(HidCalcUI, "estado", { enumerable: true, get: function () { carregarPrefs(); return E; } });
+  desde();   /* a data em que esta versão chegou ao computador: tem de existir antes de a pessoa criar a próxima obra */
   global.HidCalcUI = HidCalcUI;
   if (typeof module !== "undefined" && module.exports) module.exports = HidCalcUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

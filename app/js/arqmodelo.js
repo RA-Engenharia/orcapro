@@ -243,7 +243,7 @@
     /* ---- pavimentos */
     var pavs = arr(op.pavimentos).filter(function (p) { return p && isFinite(+p.cota); }).map(function (p) { return { nome: txt(p.nome) || "Pavimento", cota: +p.cota }; });
     if (!pavs.length) {
-      var bases = agruparBases(out.paredes.filter(function (w) { return !w.muro; }).map(function (w) { return w.base; }), TOL_PAV);
+      var basesCom = [], bases = agruparBases(out.paredes.filter(function (w) { return !w.muro; }).map(function (w) { return w.base; }), TOL_PAV);
       /* ⚠ opcoes.pavimentosPor = "ambientes" (a elétrica, 12/2026): pavimento é onde há AMBIENTE (cômodo delimitado), não onde há
          base de parede. Roteiro do defeito (casa térrea real, 12/2026): platibandas, fechamentos do caixote e paredes sobre a laje
          têm a base a 2,20 / 2,70 / 2,80 / 3,00 / 3,58 m e viravam "Pavimento 2", "NÍVEL LAJE EXISTENTE" e "Nível 10"; o pacote
@@ -290,6 +290,7 @@
            (a) PONTO ELÉTRICO (opcoes.pontosEle, a altura do piso da família) fora de ambiente ignorado e fora do pé-direito de um
            cômodo de baixo, ou (b) 3 ou mais paredes de pé-direito inteiro (≥ 2,20 m). Platibanda, fechamento curto e a parede alta
            solitária (caixote) continuam fora — o roteiro da casa térrea acima. */
+        basesCom = basesAmb;
         if (basesAmb.length) {
           var extras = [], ambsV = arr(est.ambientes).filter(function (a) { return a && a.calc && a.calc.estado === "delimitado" && arr(a.calc.contorno).length >= 3 && S.de(a) !== "demolido"; });
           var perto = function (y) { return basesAmb.some(function (b) { return Math.abs(b - y) <= TOL_PAV; }); };
@@ -328,7 +329,10 @@
       pavs = bases.map(function (b, i) {
         /* o nível MAIS PRÓXIMO da cota (a casa de referência tem "CAIXOTE" a 4,20 e "NÉVEL ESTRUTURA CAIXA DE ÁGUA" a 4,40 para o caixote a 4,40) */
         var nv = nivs.filter(function (q) { return q && txt(q.nome) && isFinite(+q.elevacao) && Math.abs(+q.elevacao - b) <= TOL_PAV; }).sort(function (x, y) { return Math.abs(+x.elevacao - b) - Math.abs(+y.elevacao - b); })[0];
-        return { nome: nv ? txt(nv.nome) : (i === 0 ? "Térreo" : "Pavimento " + (i + 1)), cota: r4(b) };
+        /* ⚠ a cota que só entrou pelas paredes ou pelos pontos (sem cômodo nenhum nela e sem nível com esse nome) leva o nome da COTA: a laje da caixa d'água
+           de uma casa de dois andares saía na prancha elétrica como "PAVIMENTO 3" (25/12/2026) */
+        var soCota = op.pavimentosPor === "ambientes" && i > 0 && basesCom.length > 0 && !basesCom.some(function (q) { return Math.abs(q - b) <= TOL_PAV; });
+        return { nome: nv ? txt(nv.nome) : (i === 0 ? "Térreo" : soCota ? "Nível " + (b >= 0 ? "+" : "-") + Math.abs(b).toFixed(2).replace(".", ",") : "Pavimento " + (i + 1)), cota: r4(b) };
       });
     }
     pavs.sort(function (a, b) { return a.cota - b.cota; });

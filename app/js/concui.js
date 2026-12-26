@@ -133,7 +133,10 @@
     var reg = { nome: "Vista de Estrutura", origem: ORIGEM_VISTA, formato: r.formato, orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: folhas, assinaturaModelo: ass };
     if (existente && existente.id) { reg.id = existente.id; reg.criadoEm = existente.criadoEm; }
     reg.obraId = txt(ctx && ctx.obraId);
-    return reg;
+    /* mantém o desenho à mão. A vista se refaz sozinha quando o modelo muda: não pergunta, mas conta o que mudou de lugar */
+    var PRm = global.Prancha || require("./prancha.js"), mg = PRm.manterDesenho(reg, existente), tx = PRm.textoAvisosDesenho(mg.avisos, true);
+    if (tx) { try { global.UI.toast(tx, "aviso"); } catch (e) {} }
+    return mg.reg;
   }
   function txt(v) { return v == null ? "" : String(v); }
   /* B1: a imagem da folha da estrutura só vive na memória; recarregada a página, refaz do modelo aberto SEM mexer no registro (edições e carimbo ficam) */

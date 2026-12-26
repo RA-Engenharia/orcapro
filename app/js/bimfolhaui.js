@@ -51,7 +51,15 @@
     empresa: function () { try { return global.Auth && global.Auth.empresaId ? global.Auth.empresaId() : null; } catch (e) { return null; } },
 
     /* ---------------------------------------------------------- dados */
-    registros: function () { var g = this.G(); try { return (g && g._prRegs) ? g._prRegs() : []; } catch (e) { return []; } },
+    registros: function () {
+      var g = this.G(), l; try { l = (g && g._prRegs) ? g._prRegs() : []; } catch (e) { return []; }
+      /* ⚠ id de folha repetido em registro antigo: a tela, o desfazer e o gerar de novo têm de ver o MESMO id (Prancha.idsUnicos) */
+      var P = PR(); if (!P || !P.idsUnicos) return l;
+      return arr(l).map(function (r) {
+        var f = r && P.idsUnicos(r.folhas); if (!r || f === r.folhas) return r;
+        var c = {}; Object.keys(r).forEach(function (k) { c[k] = r[k]; }); c.folhas = f; return c;
+      });
+    },
     /* `semPilha`: gravação que não é do usuário (o quadro acompanhando a vista) não entra no Ctrl+Z */
     salvarRegistro: function (reg, semPilha) {
       if (!global.Store) return null;
@@ -397,6 +405,7 @@
       if (tagSI) an = this.semTuboDados(an);
       if (tagSI === "arquitetura") exF.porCategoria = true;
       if (tagCV === "~rf") exF.semLegenda = true;   /* a legenda é o bloco da folha: o quadro da vista fica do mesmo tamanho da folha de origem */
+      if (exF.p6) an.p6Estilos = exF.p6.estilos;   /* o DXF desenha dos dados: precisa saber o que o estilo da vista esconde, pinta e preenche (js/bimdxf.js) */
       var res = D.svg(an, est, exF);
       /* `def`: a vista COMO ESTAVA ao desenhar (a Prancha Viva tira a matriz dela: desenho e matriz sempre da mesma vista) */
       var svgV = tagSI ? this.semInstalacao(res.svg) : res.svg; if (tagSI === "arquitetura") svgV = this.penasArq(svgV);   /* arquitetura: as penas do pedido */   /* só a vista GERADA como arquitetura/estrutural (diálogo) vai sem tubulação; a padrão da vista não decide */
@@ -474,6 +483,12 @@
       try { BIM.aplicarVista(BimVista.vista({ nome: "_antes", completa: true, camera: antes.camera, cortes: antes.cortes, visibilidade: antes.visibilidade, aparencias: antes.aparencias, modelos: antes.modelos, estilo: antes.estilo, medidas: antes.medidas, cotaRede: antes.cotaRede })); } catch (e) {}
     },
     /* as vistas que a folha aceita além das plantas e cortes: as 4 elevações do modelo e as vistas 3D (a atual e as salvas) */
+    /* os DETALHES por retângulo (js/detalhecorte.js) entram na lista de "Posicionar vista" */
+    vistasDetalhe: function () {
+      var b2 = B2(), M = global.BimModeloVista, L = [];
+      try { var vs = M && b2 && M.ativo() ? M.estado().vistas : {}; Object.keys(vs).forEach(function (k) { if (vs[k].detalhe && b2.def(k)) L.push({ id: k, nome: vs[k].nome, tipo: "Detalhe", escala: vs[k].escala }); }); } catch (e) {}
+      return L;
+    },
     vistasExtras: function () {
       var L = [], b2 = B2(), g = this.G();
       if (b2 && b2.DIRS_ELEV) b2.DIRS_ELEV.forEach(function (d) { var id = b2.idElevacao(d), df = b2.def(id); if (df) L.push({ id: id, nome: df.nome, tipo: "Elevação", escala: b2.estilo(id).escala }); });
@@ -583,6 +598,9 @@
     _refazerAgora: function (a) {
       var rf = this._refazedorDe(a.folha.imagemInteira), r;
       try { r = rf.refazer(); } catch (e) { r = { ok: false, motivo: e && e.message ? e.message : String(e) }; }
+      /* ⚠ refazer pode MEXER no registro (folhas antigas da elétrica viram uma conjunta, com o desenho junto): o recado tem de chegar à tela */
+      var av = arr(r && r.avisos).join(" ");
+      if (av && av !== this._avisoRefeito) { this._avisoRefeito = av; toast(av, "aviso"); }
       if (r && r.ok && (this._imagensExternas || {})[a.folha.imagemInteira]) return true;
       this._motivoRefazer = (r && r.motivo) || "A folha não existe mais no modelo atual.";
       return false;
@@ -615,6 +633,10 @@
         '<span class="pv-barra-sep"></span><button type="button" data-pv-acao="menos" title="Afastar (roda do mouse)">−</button><button type="button" data-pv-acao="ajustar" title="Folha inteira na tela" data-pv-zoom="1">' + pct + '%</button><button type="button" data-pv-acao="mais" title="Aproximar (roda do mouse)">+</button></div>';
     },
     pintar: function (id) {
+      /* ⚠ repintar com o editor de texto aberto: o innerHTML tira o campo, o "blur" grava e repinta NO MEIO, e o desenho de
+         fora (montado antes de gravar) cobria o texto novo — salvo, mas sumido da tela. Grava ANTES de ler o registro. */
+      var te = this._telas[id], ed = this._editor;
+      if (te && te.el && ed && te.el.contains && te.el.contains(ed.el)) this._fecharEditor();
       var t = this._telas[id], a = this.achar(id); if (!t || !t.el) return false;
       if (!a) { t.el.innerHTML = '<div class="d2-vazio">Esta folha não existe mais nesta obra.</div>'; return false; }
       a = this._sincronizar(a);
@@ -1101,6 +1123,7 @@
     /* o aviso "fora da área" só do bloco que mexeu, com a área do carimbo DESTE conjunto (sem o modelo de
        carimbo a conta usava a área do carimbo simples e avisava à toa; e um bloco vizinho fora avisava de novo a cada passo) */
     _foraDaArea: function (a, f, ix) {
+      if (f.imagemInteira) { var b = f.blocos[ix], P = a.geo.papel; return !!b && (b.x < -0.5 || b.y < -0.5 || b.x + b.w > P.w + 0.5 || b.y + b.h > P.h + 0.5); }
       var pr = clone(a.pr); pr.folhas = [f];
       return PR().conferir(pr).fora.some(function (q) { return q.bloco === ix; });
     },
@@ -1795,6 +1818,16 @@
       if (!a || !a.pr) return Promise.resolve(run());
       return this._prepararRasters(a.pr, a.pr.folhas).then(run, run);
     },
+    /* o que um viewport leva para o CAD (DXF da folha e arquivo CAD único); null = sem desenho ou vista 3D, que é imagem */
+    vpCad: function (b) {
+      var dz = this.desenhoVp(b); if (!dz || dz.tipo === "3d") return null;
+      return { dados: this._emLinhas(b.vistaId, dz.dados), estilo: dz.estilo, vb: dz.vb, svgSemTitulo: dz.svg };
+    },
+    /* o DETALHE ISOMÉTRICO na tela e no PDF é uma foto; para o CAD ele vai em linhas (js/bim2dui.js detalheEmLinhas) */
+    _emLinhas: function (vistaId, dados) {
+      var b2 = B2(), v = null; try { v = b2 && b2.detalheEmLinhas ? b2.detalheEmLinhas(vistaId) : null; } catch (e) { v = null; }
+      return v ? Object.assign({}, dados, { linhas: v.linhas, linhasIfc: v.linhasIfc, linhasCor: v.linhasCor, linhasK: null }) : dados;
+    },
     exportarDxfComImagens: function (id) { var self = this; return this._comRasters(id, function (idr) { return self.exportarDxf(idr); }); },
     exportarCadComImagens: function (id) { var self = this; return this._comRasters(id, function (idr) { return self.exportarCad(idr); }); },
     exportarDwgComImagens: function (id) { var self = this; return this._comRasters(id, function (idr) { return self.exportarDwg(idr); }); },
@@ -1808,7 +1841,7 @@
           /* folha das pranchas do hidro (imagem inteira = o SVG gerado): o DXF antigo desta aba saía só com a moldura e o carimbo; vai pelo CAD único */
           if (/^(hid|met)svg:/.test(a.folha.imagemInteira || "")) return this.exportarCad(id);
           var vps = {}, self = this;
-          a.folha.blocos.forEach(function (b) { if (b.tipo === "viewport") { var dz = self.desenhoVp(b); if (dz && dz.tipo !== "3d") vps[self.chaveVp(b)] = { dados: dz.dados, estilo: dz.estilo, vb: dz.vb, svgSemTitulo: dz.svg }; } });
+          a.folha.blocos.forEach(function (b) { if (b.tipo === "viewport") { var dz = self.vpCad(b); if (dz) vps[self.chaveVp(b)] = dz; } });
           var logoConta = null; try { logoConta = global.Empresa && global.Empresa.logo ? global.Empresa.logo() : null; } catch (eL) {}
           var ro = this._optsRaster ? this._optsRaster(a.pr) : {}, doc = X.daFolha(a.pr, a.folha, a.geo, vps, { projeto: this.projeto(), empresa: this.empresaDados(), logo: !!logoConta, rasters: ro.rasters, logoRasters: ro.logoRasters });
           var nome = PR().nomeArquivo(a.pr, a.folha, this.projeto(), "dxf");
@@ -1818,7 +1851,7 @@
         }
         if (B2() && B2().ehVista2d(id)) {
           var dz2 = this.desenho(id, true); if (!dz2) { toast("Não consegui desenhar a vista.", "erro"); return null; }
-          var doc2 = X.daVista(dz2.dados, dz2.estilo, { titulo: dz2.nome });
+          var doc2 = X.daVista(this._emLinhas(id, dz2.dados), dz2.estilo, { titulo: dz2.nome });
           var nome2 = String(dz2.nome).replace(/[\\\/:*?"<>|]+/g, "-") + " - 1-" + dz2.escala + ".dxf";
           this._baixar(nome2, X.escrever(doc2));
           toast("DXF da vista: " + nome2 + " (1:1 em metros, " + doc2.ordem.length + " camadas por categoria, cotas medem de novo no AutoCAD).", "ok");
@@ -1833,7 +1866,8 @@
        Roteiro do defeito: o DXF desta tela (daFolha) não tinha layout, CTB nem penas, e a aba do hidro exportava só moldura e carimbo. */
     _svgDaFolhaHidro: function (f) {
       var u = (this._imagensExternas || {})[f.imagemInteira]; if (!u) return "";
-      try { return decodeURIComponent(String(u).replace(/^data:image\/svg\+xml;charset=utf-8,/, "")); } catch (e) { return ""; }
+      var s = ""; try { s = decodeURIComponent(String(u).replace(/^data:image\/svg\+xml;charset=utf-8,/, "")); } catch (e) { return ""; }
+      var FP = global.FolhaPdf; return s && FP && FP.comBlocos ? FP.comBlocos(s, f.blocos, { projeto: this.projeto() }) : s;   /* o que foi desenhado à mão vai no CAD */
     },
     /* → { saidas: [{ o, base, partes, rotulo }], o, base, partes (= a 1ª saída) } | null. O registro pode MISTURAR folhas do hidro (imagem inteira = SVG gerado) e folhas comuns
        (viewports do BIM): cada grupo vira a sua saída (CTB RA_Hidrossanitario × RA_Geral); nenhuma folha some em silêncio. */
@@ -1867,7 +1901,7 @@
         if (comuns.length) {
           var logoConta = null; try { logoConta = global.Empresa && global.Empresa.logo ? global.Empresa.logo() : null; } catch (eL) {}
           var folhas = comuns.map(function (f) {
-            var vps = {}; arr(f.blocos).forEach(function (b) { if (b.tipo === "viewport") { var dz = self.desenhoVp(b); if (dz && dz.tipo !== "3d") vps[self.chaveVp(b)] = { dados: dz.dados, estilo: dz.estilo, vb: dz.vb, svgSemTitulo: dz.svg }; } });
+            var vps = {}; arr(f.blocos).forEach(function (b) { if (b.tipo === "viewport") { var dz = self.vpCad(b); if (dz) vps[self.chaveVp(b)] = dz; } });
             return { folha: f, vps: vps, nome: PR().numeroFolha(pr, f), geo: PR().geometriaDe(pr, f) };
           });
           var ro = self._optsRaster ? self._optsRaster(pr) : {}, nc = nomesDe(misto ? " - folhas" : ""), mk = function (lista, dxfNome, dwgNome) { return BC.paraCadFolhas({ pr: pr, geo: a.geo, projeto: self.projeto(), empresa: self.empresaDados(), logo: !!logoConta, rasters: ro.rasters, logoRasters: ro.logoRasters, folhas: lista }, { disciplina: opc.disciplina || "geral", dxfNome: dxfNome, dwgNome: dwgNome }); };
@@ -2106,7 +2140,7 @@
     escolherVista: function () {
       var self = this, g = this.G(), st = g && g._bimVxEst(), id = st && st.ativa;
       if (!this.ehFolha(id)) { toast("Abra uma folha primeiro (Navegador › Folhas ou Folhas › Folha).", "aviso"); return; }
-      var vs = this.vistas2d().concat(this.vistasExtras()); if (!vs.length) { toast("Nenhuma planta ou corte ainda.", "aviso"); return; }
+      var vs = this.vistas2d().concat(this.vistasDetalhe(), this.vistasExtras()); if (!vs.length) { toast("Nenhuma planta ou corte ainda.", "aviso"); return; }
       global.UI.modal("Posicionar vista", vs.map(function (v) { return '<label style="display:block;font-size:12.5px;padding:3px 0"><input type="radio" name="pv-vs" value="' + esc(v.id) + '"> ' + esc(v.nome) + (v.escala ? " · 1:" + esc(v.escala) : " · " + esc(v.tipo)) + "</label>"; }).join(""),
         [{ texto: "Posicionar", classe: "primary", onClick: function () { var r = document.querySelector('input[name="pv-vs"]:checked'); global.UI.fecharModal(); if (r) self.posicionar(id, r.value); } },
          { texto: "Cancelar", onClick: function () { global.UI.fecharModal(); } }]);

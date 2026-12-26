@@ -359,6 +359,8 @@
     if (!this.ativa()) return false;
     try { return !!(global.BimShell && global.BimShell.raiz && global.BimShell.raiz() && global.BimShell.raiz().querySelector(".rv-fita")); } catch (e) { return false; }
   };
+  /* ferramenta que não é traço do 3D: { rotulo, campos:[{id,rotulo,opcoes,valor,dica}], mudar(id,valor) }; null tira */
+  BimBarraOpcoes.externa = function (x) { UIst.ext = x && x.campos ? x : null; if (this.ativa()) this.pintar(); return !!UIst.ext; };
   /* onde a barra das ferramentas de transformar (js/bimprecisaoui.js) entra */
   BimBarraOpcoes.slot = function () { var e = this._garantir(); return e ? e.querySelector('[data-bbo="slot"]') : null; };
   BimBarraOpcoes.elemento = function () { return UIst.el; };
@@ -394,7 +396,7 @@
 
   /* --------------------------------------------- campos de cada ferramenta */
   function opcoes(lista, valor) {
-    function op(o) { return '<option value="' + esc(o.id) + '"' + (String(o.id) === String(valor) ? " selected" : "") + ">" + esc(o.rotulo) + "</option>"; }
+    function op(o) { return '<option value="' + esc(o.id) + '"' + (String(o.id) === String(valor) ? " selected" : "") + (o.inativo ? " disabled" : "") + ">" + esc(o.rotulo) + "</option>"; }
     /* 30/11/2026: a lista dos tipos de parede passou de 700 — com `grupo`, sai em <optgroup> (na ordem em que o grupo aparece; sem grupo, no topo) */
     if (!lista.some(function (o) { return o.grupo; })) return lista.map(op).join("");
     var soltos = [], ordem = [], por = {};
@@ -490,6 +492,11 @@
     var el = this._garantir(); if (!el) return false;
     var sub = UIst.sub, corpo = el.querySelector('[data-bbo="corpo"]'), slot = el.querySelector('[data-bbo="slot"]');
     el.setAttribute("data-bbo-sub", sub || "");
+    if (!sub && UIst.ext) {   /* ferramenta de outra tela (o Detalhe na planta 2D): os campos dela na mesma barra */
+      var x = UIst.ext;
+      corpo.innerHTML = '<span class="bbo-nome">' + esc(x.rotulo) + "</span>" + x.campos.map(function (c2) { return campoSel("ext:" + c2.id, c2.rotulo, c2.opcoes, c2.valor, c2.dica); }).join("");
+      this._fecharMenu(); return true;
+    }
     if (!sub) { corpo.innerHTML = '<span class="bbo-nome bbo-vazio">Modificar</span>'; this._fecharMenu(); return true; }
     var c = this.cfg(sub), h = '<span class="bbo-nome">' + esc(this._nome(sub)) + "</span>";
     var b2 = this._camposB2(sub, c);
@@ -608,8 +615,10 @@
       }
     });
     el.addEventListener("change", function (e) {
-      var t = e.target, sub = UIst.sub; if (!sub || !t) return;
+      var t = e.target, sub = UIst.sub; if (!t) return;
       var k = t.getAttribute("data-bbo"); if (!k) return;
+      if (k.indexOf("ext:") === 0) { var x = UIst.ext; if (x) { x.campos.forEach(function (c2) { if ("ext:" + c2.id === k) c2.valor = t.value; }); if (x.mudar) x.mudar(k.slice(4), t.value); } return; }
+      if (!sub) return;
       self._campo(sub, k, t.value, t);
     });
     /* tela estreita: a roda do mouse rola a barra na horizontal (ela tem uma linha só) */

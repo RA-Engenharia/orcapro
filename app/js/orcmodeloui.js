@@ -468,10 +468,16 @@
         h += '<div class="om-sec om-pend" data-om="pendencias-preco"><b>Preço provisório — cotar com o fornecedor (' + mod.pendenciasPreco.length + ")</b><ul>" +
           mod.pendenciasPreco.map(function (g) { return "<li><b>" + esc(g.codigo) + "</b> " + esc(curto(g.descricao.split(" — PREÇO PROVISÓRIO")[0], 90)) + " — " + moeda(g.custo.total) + " — " + esc(g.provisorio.motivo) + "</li>"; }).join("") + "</ul></div>";
       }
-      if (mod.pendencias.length) {
-        h += '<div class="om-sec om-pend" data-om="pendencias"><b>Fora do orçamento (' + mod.pendencias.length + ")</b><ul>";
+      var semPreco = mod.pendencias.filter(function (g) { return g.semPrecoBase && g.status === "pendente" && g.quantidade > 0; });
+      var foraOrc = mod.pendencias.filter(function (g) { return semPreco.indexOf(g) < 0; });
+      if (semPreco.length) {
+        h += '<div class="om-sec om-pend" data-om="sem-preco"><b>Entram no orçamento SEM PREÇO (' + semPreco.length + ") — o total acima não as contém</b><ul>" +
+          semPreco.map(function (g) { return "<li><b>" + esc(curto(g.descricao, 70)) + "</b> — " + fmt(g.quantidade, 2) + " " + esc(unTela(g.unidade)) + " — " + esc((g.avisos || [])[0] || g.status) + "</li>"; }).join("") + "</ul></div>";
+      }
+      if (foraOrc.length) {
+        h += '<div class="om-sec om-pend" data-om="pendencias"><b>Fora do orçamento (' + foraOrc.length + ")</b><ul>";
         /* P11: a pendência com quantidade (o volume de corte/aterro sem composição) mostra a quantidade */
-        mod.pendencias.forEach(function (g) { h += "<li" + (g.quantidade > 0 ? ' data-om-pend-qtd="' + esc(String(g.quantidade)) + '"' : "") + "><b>" + esc(g.codigo || "sem código") + "</b> " + esc(curto(g.descricao, 70)) + (g.quantidade > 0 ? " — " + fmt(g.quantidade, 2) + " " + esc(unTela(g.unidade)) : "") + " — " + g.elementos.length + " peça(s): " + esc((g.avisos || [])[0] || g.status) + "</li>"; });
+        foraOrc.forEach(function (g) { h += "<li" + (g.quantidade > 0 ? ' data-om-pend-qtd="' + esc(String(g.quantidade)) + '"' : "") + "><b>" + esc(g.codigo || "sem código") + "</b> " + esc(curto(g.descricao, 70)) + (g.quantidade > 0 ? " — " + fmt(g.quantidade, 2) + " " + esc(unTela(g.unidade)) : "") + " — " + g.elementos.length + " peça(s): " + esc((g.avisos || [])[0] || g.status) + "</li>"; });
         h += "</ul></div>";
       }
       /* FORA DO ESCOPO DA OBRA (04/12/2026): decisão de escopo com o motivo — não é pendência e não entra no total; listado à parte para se ver */
@@ -485,7 +491,7 @@
         if (global.MarmModulo && MarmModulo.liberado() && global.MarmorariaUI && MarmorariaUI.bancadas().length)
           h += '<div class="om-sec" data-om="marm-sec"><label><input type="checkbox" data-om="marm"' + (p.marmTabela ? " checked" : "") + '> Bancadas de pedra: usar a <b>tabela de preços da marmoraria</b> (no lugar da composição de cada bancada — não soma as duas)</label></div>';
       } catch (eM2) {}
-      h += '<div class="om-acoes"><button class="btn sm" data-om="atualizar">Atualizar</button><button class="btn sm primary" data-om="enviar"' + (ok.length ? "" : ' disabled title="Nenhum serviço está pronto para enviar ao orçamento."') + ">Enviar ao orçamento da obra</button></div>";
+      h += '<div class="om-acoes"><button class="btn sm" data-om="atualizar">Atualizar</button><button class="btn sm primary" data-om="enviar"' + (ok.length || semPreco.length ? "" : ' disabled title="Nenhum serviço está pronto para enviar ao orçamento."') + ">Enviar ao orçamento da obra</button></div>";
       corpo.innerHTML = h;
       this._ultimo = mod;
       this._ligar(corpo);
@@ -532,9 +538,11 @@
       /* o total da prévia = as composições que vão (status ok e quantidade > 0); por código pegava só a 1ª quando o mesmo código
          vem em duas linhas (demolição, ESTIMATIVA do pré-lançamento de estrutura) */
       var tot = 0; mod.porComposicao.forEach(function (g) { if (g.status === "ok" && g.quantidade > 0 && g.custo) tot += g.custo.total; });
-      var html = '<p style="font-size:13px">Vai ser criado um <b>orçamento novo</b>' + (obra ? " para a obra <b>" + esc(obra.nome) + "</b>" : "") + " com <b>" + seed.itens.length + " composição(ões)</b> do modelo — " + moeda(tot) + " de custo direto na base " + esc(this.rotuloBase()) + ". O BDI e as condições entram no orçamento, como sempre.</p>" +
+      var nSemPreco = seed.itens.filter(function (it) { return it.semPreco; }).length;
+      var html = '<p style="font-size:13px">Vai ser criado um <b>orçamento novo</b>' + (obra ? " para a obra <b>" + esc(obra.nome) + "</b>" : "") + " com <b>" + seed.itens.length + " composição(ões)</b> do modelo — " + moeda(tot) + (nSemPreco ? " (parcial)" : "") + " de custo direto na base " + esc(this.rotuloBase()) + ". O BDI e as condições entram no orçamento, como sempre.</p>" +
         '<div style="max-height:260px;overflow:auto"><table class="tbl" data-om="previa"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th></tr></thead><tbody>' +
-        seed.itens.map(function (it) { return "<tr><td>" + esc(it.codigo) + "</td><td>" + esc(curto(it.descricao, 70)) + "</td><td>" + fmt(it.quantidade, 2) + " " + esc(unTela(it.unidade)) + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+        seed.itens.map(function (it) { return "<tr><td>" + (it.semPreco ? "<b>SEM PREÇO</b>" : esc(it.codigo)) + "</td><td>" + esc(curto(it.descricao, 70)) + "</td><td>" + fmt(it.quantidade, 2) + " " + esc(unTela(it.unidade)) + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+        (nSemPreco ? '<p data-om="previa-sem-preco" style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>' + nSemPreco + " item(ns) entram SEM PREÇO</b> (a SINAPI não tem composição): o total fica <b>parcial</b> até você informar o custo na planilha, e a proposta fica bloqueada.</p>" : "") +
         (seed.fora.length ? '<p style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>Não entram (' + seed.fora.length + "):</b> " + seed.fora.map(function (f) { return esc((f.codigo || "sem código") + " — " + f.motivo); }).join("; ") + "</p>" : "") +
         (seed.foraEscopo && seed.foraEscopo.length ? '<p class="muted" style="font-size:12.5px" data-om="previa-fora-escopo"><b>Fora do escopo da obra (' + seed.foraEscopo.length + "):</b> " + seed.foraEscopo.map(function (f) { return esc(String(f.descricao || "").replace(/^Fora do escopo da obra — /, "") + " (" + f.elementos.length + " peça(s))"); }).join("; ") + "</p>" : "") +
         (antes.length ? '<p class="muted" style="font-size:12.5px">Já existe ' + antes.length + " orçamento(s) feito(s) do modelo desta obra. Ele(s) fica(m) como está(ão): este é OUTRO.</p>" : "") +
@@ -558,6 +566,13 @@
       seed.itens.forEach(function (it) {
         /* P10: a demolição da reforma vai numa etapa própria */
         if (it.bloco === "demolicao") { if (!etapaDem) { Orcamento.addEtapa(orc, "Demolição (reforma) — do modelo"); etapaDem = orc.etapas[orc.etapas.length - 1]; } etapa = etapaDem; } else etapa = etapaConstr;
+        /* cruzeta / junção dupla: sem composição SINAPI — linha própria zerada e marcada, nunca procurada em base nenhuma */
+        if (it.semPreco) {
+          Orcamento.addItem(orc, etapa.id, { codigo: "", descricao: it.descricao, unidade: it.unidade, custoUnitario: 0, custoMO: 0, custoMAT: 0, custoEQ: 0 }, it.quantidade);
+          var nvS = etapa.itens[etapa.itens.length - 1]; if (nvS) { nvS.bimElementos = (it.elementos || []).slice(0, 200); nvS.semPrecoBase = { motivo: it.semPreco.motivo }; }
+          semPreco++;
+          return;
+        }
         /* hidro (pendências finais, 18/10/2026): a REFERÊNCIA DE MERCADO entra como item próprio (fonte "MERCADO"), com o preço
            de varejo levantado — só material; nunca procurada na SINAPI */
         if (it.mercado) {
@@ -598,7 +613,7 @@
       var g = Store.salvarOrcamento(Auth.empresaId(), orc);
       if (!g) { toast("Não gravei o orçamento (armazenamento cheio ou lista ilegível). Nada foi criado.", "erro", 9000); return null; }
       try { console.info("[orcmodelo] orçamento criado " + orc.id + " (" + seed.itens.length + " itens, obra " + orc.origemBim.obraId + ")"); } catch (eC) {}
-      toast("Orçamento \"" + orc.nome + "\" criado: " + seed.itens.length + " composição(ões)" + (semPreco ? ", " + semPreco + " sem preço na base — revise" : "") + ". Abra em Orçamentos.", "ok", 9000);
+      toast("Orçamento \"" + orc.nome + "\" criado: " + seed.itens.length + " composição(ões)" + (semPreco ? ", " + semPreco + " sem preço — o total está PARCIAL, revise" : "") + ". Abra em Orçamentos.", "ok", 9000);
       return orc;
     }
   };

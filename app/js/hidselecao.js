@@ -108,7 +108,7 @@
   }
   function ang(u, v) { var c = u.x * v.x + u.y * v.y + u.z * v.z; return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI; }
   /* o item do catálogo do fabricante para a conexão (tipo, material, DN): { fabricante, codigo, descricao, fonte } | null */
-  var TIPO_CAT = { joelho90: ["joelho90", "joelho_90"], joelho45: ["joelho45", "joelho_45"], curva90: ["curva_90", "curva"], curva45: ["curva"], te: ["te"], juncao: ["juncao"], luva: ["luva", "luva_simples", "luva_simp"], reducao: ["reducao", "bucha_red", "luva_red"], te_inspecao: ["te_inspecao"], cap: ["cap"], uniao: ["uniao", "uniao_soldavel"] };
+  var TIPO_CAT = { joelho90: ["joelho90", "joelho_90"], joelho45: ["joelho45", "joelho_45"], curva90: ["curva_90", "curva"], curva45: ["curva"], te: ["te"], juncao: ["juncao"], juncao_dupla: ["juncao"], cruzeta: ["cruzeta_soldavel"], luva: ["luva", "luva_simples", "luva_simp"], reducao: ["reducao", "bucha_red", "luva_red"], te_inspecao: ["te_inspecao"], cap: ["cap"], uniao: ["uniao", "uniao_soldavel"] };
   var MAT_CAT = { pvc_soldavel: /soldavel|agua-fria/i, pvc_esgoto: /esgoto/i, pvc_serie_r: /serie-r|reforcad/i, cpvc: /cpvc|aquatherm|quente/i, ppr: /ppr/i };
   function itemCatalogo(tipo, material, dn) {
     var C = CAT(); if (!C || !C.itens) return null;
@@ -119,6 +119,11 @@
       if (rx && !rx.test(js)) return false;
       if (tipo === "curva45" && !/45/.test(d)) return false;
       if (tipo === "curva90" && !/90/.test(d)) return false;
+      /* ⚠ o catálogo guarda simples, dupla, invertida e de redução no MESMO tipo "juncao": sem separar, a junção SIMPLES DN 75/100 saía na ficha com o
+         código da junção DUPLA (a primeira da lista), e a dupla saía "não consta no catálogo" */
+      if (tipo === "juncao_dupla" && !/DUP/.test(d)) return false;
+      if (tipo === "juncao") { var rx2 = d.match(/(\d{2,3})\s*X\s*(\d{2,3})/); if (/DUP|INVERT|\bRED\b/.test(d) || (rx2 && rx2[1] !== rx2[2])) return false; }   // hid:ok grupos do texto "DN x DN" da descrição
+      if (tipo === "cruzeta") return txt(it.dn) === dnS;   /* "Cruzeta Soldável 25": a descrição não traz "mm" nem "DN"; o DN vem no campo */
       var m = d.match(/(?:DN\s*)?(\d{2,3})\s*(?:MM)?/g) || [];
       return m.some(function (s) { return (s.match(/\d+/) || [""])[0] === dnS; }) && (/MM|DN/.test(d));
     })[0];

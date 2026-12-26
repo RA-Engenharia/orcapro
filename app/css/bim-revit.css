@@ -944,6 +944,11 @@
 /* B3: o desenho na folha (linha de altura zero, nuvem, norte) mostra a seleção por um brilho, não por um contorno da caixa */
 .pv-papel [data-pv-tipo="desenho"][data-pv-sel] { outline: none; filter: drop-shadow(0 0 0.5mm #1a6cb5) drop-shadow(0 0 0.5mm #1a6cb5); }
 .pv-papel [data-pv-tipo="desenho"] { cursor: move; }
+/* desenho à mão numa folha GERADA: fica acima da camada de ajuste das vistas do hidro (z-index 1 a 5). Forma (linha, retângulo…) só prende o clique onde há traço,
+   para um retângulo em volta de uma vista não impedir de escolher a vista */
+.pv-papel [data-pv-mao] { z-index: 6; }
+.pv-papel [data-pv-mao][data-pv-tipo="desenho"] { pointer-events: none; }
+.pv-papel [data-pv-mao][data-pv-tipo="desenho"] svg * { pointer-events: visiblePainted; }
 /* ⚠ NAVEGADOR DE PROJETO SEMPRE COM A SETA (23/12/2026, pedido do RT da RA: "fica mostrando uma mãozinha, incomoda muito"): nenhum item, botão de filtro,
    etapa ou aba do painel troca o cursor — nem a vista que se arrasta para a folha. Só o campo de pesquisa mantém o cursor de texto; as alças de
    tamanho mantêm a seta dupla. !important porque a pele do estúdio (css/bim-estudio.css) pede a mãozinha com especificidade maior. */
@@ -961,9 +966,12 @@
 .pv-papel.pv-ativa [data-pv-bloco]:not([data-pv-on]), .pv-papel.pv-ativa [data-pr-carimbo] { opacity: .32; }
 .pv-papel.pv-ativa [data-pv-on] { outline: 0.5mm dashed #d9822b; outline-offset: 0.5mm; cursor: grab; }
 .pv-papel.pv-ativa [data-pv-on]:active { cursor: grabbing; }
-.pv-barra { position: sticky; top: 0; left: 0; z-index: 4; display: flex; align-items: center; gap: 2px; width: max-content; max-width: 100%; margin: -8px 0 8px; padding: 3px; border: 1px solid var(--rv-linha); border-radius: 6px; background: var(--rv-painel-bg); color: var(--rv-painel-tx); box-shadow: 0 1px 4px rgba(0,0,0,.16); font-size: var(--t-micro); }
+.pv-barra { position: sticky; top: 0; left: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; width: max-content; max-width: 100%; margin: -8px 0 8px; padding: 3px; border: 1px solid var(--rv-linha); border-radius: 6px; background: var(--rv-painel-bg); color: var(--rv-painel-tx); box-shadow: 0 1px 4px rgba(0,0,0,.16); font-size: var(--t-micro); }
 .pv-barra button { min-width: 28px; height: 26px; padding: 0 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .pv-barra button small { margin-left: 4px; font-size: inherit; }
+/* ⚠ Sem isto, em tela estreita os botões encolhem até 28 px e o rótulo de um escreve por cima do vizinho:
+   a barra quebra a linha, e cada botão fica do tamanho do próprio texto. */
+.pv-barra button { flex: 0 0 auto; white-space: nowrap; }
 .pv-barra button:hover { background: var(--rv-hover); }
 .pv-barra button.on { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); }
 .pv-barra button:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 1px; }

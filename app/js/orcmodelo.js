@@ -695,6 +695,7 @@
           ordem.push(k);
         }
         if (l.provisorio) g.provisorio = l.provisorio;   /* revisão A1: o preço provisório (mobiliário sob consulta) viaja até o orçamento */
+        if (l.semPrecoBase) g.semPrecoBase = true;
         if (est) g.estimativa = est;
         g.quantidade += num(l.quantidade);
         if (g.elementos.indexOf(elId) < 0) g.elementos.push(elId);
@@ -1026,6 +1027,7 @@
         if (s.moDe) linhasS = [l].concat(linhasMoComInsumos(s, base, opcoes)); else if (s.moFalta) l.avisos.push(s.moFalta);
       }
       else l = { codigo: "", descricao: s.rotulo, unidade: "", unidadeQto: s.unidade, quantidade: r4(s.quantidade), status: "pendente", avisos: [s.motivo], horas: [], servico: s.id };
+      if (s.semPrecoBase) l.semPrecoBase = true;   /* cruzeta / junção dupla: vai ao orçamento SEM PREÇO (paraOrcamento) */
       somar(s.id, s.rotulo, { linhas: linhasS || [l], resumo: null, peso: false });
     });
     /* CIRCUITOS ELÉTRICOS (frente E2, js/elecircuitos.js): o que só o projeto dos circuitos sabe — cabo por seção (a cor vai no
@@ -1079,8 +1081,10 @@
       return { codigo: g.codigo, descricao: g.descricao, unidade: g.unidade, status: g.status, quantidade: r4(g.quantidade),
                custo: g.status === "ok" ? { mo: r2(g.custo.mo), mat: r2(g.custo.mat), eq: r2(g.custo.eq), total: r2(g.custo.total) } : null,
                unitario: g.unitario, horas: fh.horas, horasTotal: fh.horasTotal, duracaoDias: fh.duracaoDias, funcaoCritica: fh.funcaoCritica,
-               elementos: g.elementos, avisos: g.avisos, bloco: g.bloco || undefined, provisorio: g.provisorio || undefined, estimativa: g.estimativa || undefined };
+               elementos: g.elementos, avisos: g.avisos, bloco: g.bloco || undefined, provisorio: g.provisorio || undefined, estimativa: g.estimativa || undefined,
+               semPrecoBase: g.semPrecoBase || undefined };
     });
+    porComposicao.forEach(function (g) { if (!g.semPrecoBase) delete g.semPrecoBase; });
     porComposicao.forEach(function (g) { if (!g.provisorio) delete g.provisorio; if (!g.estimativa) delete g.estimativa; });
     porComposicao.forEach(function (g) { if (!g.bloco) delete g.bloco; });   /* P10: só a demolição leva bloco (o resto fica como antes) */
     var ok = porComposicao.filter(function (g) { return g.status === "ok"; });
@@ -1179,6 +1183,12 @@
         if (/^MARM:/.test(String(g.codigo)) && g.custo && g.quantidade > 0) it.mercado = { custoUnitario: r2(g.custo.total / g.quantidade), baseFonte: "MARMORARIA" };
         if (g.estimativa) { it.estimativa = { motivo: g.estimativa }; it.descricao = txt(it.descricao) + " — " + g.estimativa; }   /* a marca vai NA LINHA */
         itens.push(it);
+      }
+      else if (g.semPrecoBase && g.status === "pendente" && g.quantidade > 0) {
+        /* ⚠ sem código (nunca inventado) e sem preço: entra ZERADA, e o app já trata zero como lacuna (planilha em vermelho, proposta e
+           apresentação bloqueadas). A descrição continua verdadeira depois que a pessoa informar o preço. */
+        itens.push({ codigo: "", descricao: g.descricao + " (sem composição SINAPI)", unidade: g.unidade, quantidade: r4(g.quantidade), elementos: g.elementos.slice(),
+                     semPreco: { motivo: (g.avisos || [])[0] || "sem composição SINAPI" } });
       }
       else if (g.status === "fora-escopo") foraEscopo.push({ codigo: g.codigo, descricao: g.descricao, status: g.status, quantidade: g.quantidade, motivo: (g.avisos || [])[0] || "fora do escopo da obra", elementos: g.elementos.slice() });
       else fora.push({ codigo: g.codigo, descricao: g.descricao, status: g.status, quantidade: g.quantidade, motivo: (g.avisos || [])[0] || (g.status === "ok" ? "quantidade zero" : g.status), elementos: g.elementos.slice() });

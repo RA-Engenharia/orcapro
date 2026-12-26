@@ -57,7 +57,9 @@
     ["3PCED", "marm-ambiente marm-banho marm-cozinha p11-dxf p11-csv p11-entorno p11-cerca-divisa p11-cercas cotar-selecao cota-furacao"],
     /* gráficos e vistas derivadas: pedem uma vista 2D na frente */
     ["PCED", "fx-sobrepor fx-filtros fx-linhas-finas fx-linhas-ocultas-exibir fx-linhas-ocultas-remover duplicar-vista"],
-    ["PCE", "chamada-detalhe chamada-circular hid-detalhe"],
+    ["PCE", "chamada-detalhe chamada-circular"],
+    /* DETALHE por retângulo: abre a planta de trabalho sozinho, de onde quer que se esteja */
+    ["3PCED", "hid-detalhe detalhe-area"],
     /* desenho no papel da folha (js/bimfolhaui.js: "Abra uma folha") */
     ["F", "folha-linha folha-retangulo folha-circulo folha-imagem folha-norte folha-escala folha-nuvem duplicar-folha excluir-folha"]
   ];

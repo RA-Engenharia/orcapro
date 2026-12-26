@@ -786,9 +786,11 @@
     tipoT("t25", "2,5 mm Arial", 2.5),
     tipoT("t35", "3,5 mm Arial", 3.5),
     tipoT("t5", "5 mm Arial", 5.0, { negrito: true }),
-    tipoT("t7", "7 mm Arial", 7.0, { negrito: true })
+    tipoT("t7", "7 mm Arial", 7.0, { negrito: true }),
+    /* a chamada do DETALHE (js/detalhecorte.js): bolinha vazada na peça, linha com um cotovelo e sem tarja atrás do texto */
+    tipoT("tdet", "2,5 mm Arial (chamada de detalhe)", 2.5, { seta: "bolinha", fundo: "Transparente", pena: 3 })
   ];
-  var SETAS = { seta: "Seta 30 graus", ponto: "Ponto", nenhuma: "Nenhuma" };
+  var SETAS = { seta: "Seta 30 graus", ponto: "Ponto", bolinha: "Bolinha vazada", nenhuma: "Nenhuma" };
   var PARAMS_TIPO_TEXTO = [
     { campo: "texto", bip: "TEXT_SIZE", nome: "Tamanho do texto", grupo: "Texto", dado: "numero", un: "mm" },
     { campo: "fonte", bip: "TEXT_FONT", nome: "Fonte do texto", grupo: "Texto", dado: "texto" },
@@ -1567,6 +1569,7 @@
     var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "texto", x: r4(+o.x), y: r4(+o.y), texto: String(o.texto || "").trim(), tipoTexto: o.tipoTexto || "t25" };
     if (o.comLider && fin(+o.lx) && fin(+o.ly)) { it.comLider = true; it.lx = r4(+o.lx); it.ly = r4(+o.ly); }
     if (o.alinhH) it.alinhH = o.alinhH; if (fin(+o.rot)) it.rot = r4(+o.rot);
+    if (o.cot === "o" || o.cot === "d") it.cot = o.cot;   /* cotovelo da linha de chamada: ortogonal ou com patamar curto */
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "Escreva o texto." };
   }
   function opSimbolo(o) {
@@ -1677,6 +1680,14 @@
       ' transform="translate(' + n4(p[0]) + " " + n4(p[1]) + ")" + (rot ? " rotate(" + n4(rot) + ")" : "") + " scale(" + n4(sx * 1e3) / 1e3 + " " + n4(s * 1e3) / 1e3 + ')" class="' + cls + '">' + conteudo + "</text>";
   }
   function largTexto(s, h, t) { return String(s).length * h * 0.56 * (t && +t.fatorLargura > 0 ? +t.fatorLargura : 1); }
+  /* TEXTO LIVRE (a nota e a chamada do detalhe): o retângulo das linhas em volta do ponto dele, antes de girar. A largura vem das letras da fonte (js/svgpdf.js; Arial e
+     Helvetica têm as mesmas): com 0,56 h por letra a linha toda em maiúscula passava da conta e a folha, que recorta a vista por esta caixa, comia a última letra
+     ("DESCARG"). A cota segue no largTexto: algarismo ocupa 0,556 h. */
+  function medidaTexto(it, t, k, linhas) {
+    var h = num(t && t.texto, 2.5) * k, L = linhas || String(it.texto || "").split(/\r?\n/), P = dep("SvgPdf", "./svgpdf.js"), fl = t && +t.fatorLargura > 0 ? +t.fatorLargura : 1, w = 0;
+    L.forEach(function (l) { w = Math.max(w, P && P.largura ? P.largura(l, h, !!(t && t.negrito)) * fl : largTexto(l, h, t)); });
+    return { h: h, lh: h * 1.45, linhas: L, w: w, x0: it.alinhH === "Centro" ? -w / 2 : it.alinhH === "Direita" ? -w : 0 };
+  }
   /* TEXTO DA COTA LEGÍVEL (01/12/2026, Rogério: "tem cota para um lado, cota para o outro, cota em cima da linha"): a vertical lia de cima
      para baixo OU de baixo para cima conforme 0,001° de diferença no traçado (a regra antiga tinha folga só de um lado). Agora a faixa é
      [-91°, 89°): a vertical é SEMPRE -90° (lida de baixo para cima, da direita — NBR 10126) e o texto vai sempre para o lado de cima da leitura. */
@@ -1830,17 +1841,21 @@
   }
   /* ---- texto com chamada (líder) */
   function svgTexto(it, t, k, jogo, sel, linhas) {
-    var h = num(t.texto, 2.5) * k, w = penaPx(t.pena, jogo), L = linhas || String(it.texto || "").split(/\r?\n/), s = "", p = [num(it.x, 0), num(it.y, 0)];
-    var anc = it.alinhH === "Centro" ? "middle" : it.alinhH === "Direita" ? "end" : "start", rot = num(it.rot, 0), lh = h * 1.45;
-    var wMax = 0; L.forEach(function (l) { wMax = Math.max(wMax, largTexto(l, h, t)); });
-    var x0 = anc === "middle" ? -wMax / 2 : anc === "end" ? -wMax : 0;
+    var B = medidaTexto(it, t, k, linhas), h = B.h, L = B.linhas, lh = B.lh, wMax = B.w, x0 = B.x0, w = penaPx(t.pena, jogo), s = "", p = [num(it.x, 0), num(it.y, 0)];
+    var anc = it.alinhH === "Centro" ? "middle" : it.alinhH === "Direita" ? "end" : "start", rot = num(it.rot, 0);
     if (it.comLider && fin(+it.lx) && fin(+it.ly)) {
       var alvo = [+it.lx, +it.ly], des = num(t.deslocChamada, 2) * k;
       var ancora = [p[0] + (alvo[0] < p[0] ? x0 - des : x0 + wMax + des), p[1] - h * 0.35];
       if (alvo[0] >= p[0] + x0 && alvo[0] <= p[0] + x0 + wMax) ancora = [p[0] + x0 + wMax / 2, alvo[1] < p[1] ? p[1] - h * 1.2 : p[1] + (L.length - 1) * lh + h * 0.5];
-      s += lnS(ancora, alvo, w, "a7-l");
-      var dS = unit(sub(alvo, ancora)) || [1, 0];
-      if (t.seta === "ponto") s += '<circle cx="' + n4(alvo[0]) + '" cy="' + n4(alvo[1]) + '" r="' + n4(0.5 * k) + '" class="a7-cheio"/>';
+      /* UM COTOVELO (mesmo traçado de js/detalhecorte.js caminho): "o" = na horizontal até a prumada do alvo; "d" = patamar de 3 mm */
+      var joelho = it.cot === "o" ? [alvo[0], ancora[1]] : it.cot === "d" ? [ancora[0] + (alvo[0] < p[0] ? -3 : 3) * k, ancora[1]] : null;
+      var ult = joelho || ancora, rb = t.seta === "bolinha" ? 1 * k : 0, fim = alvo;
+      if (rb) { var dv = sub(alvo, ult), dl = Math.sqrt(dv[0] * dv[0] + dv[1] * dv[1]); if (dl > rb) fim = sub(alvo, mul(dv, rb / dl)); }   /* a linha para na borda da bolinha: o miolo fica vazado */
+      if (joelho) s += lnS(ancora, joelho, w, "a7-l");
+      if (!joelho || Math.abs(joelho[0] - fim[0]) > 1e-6 || Math.abs(joelho[1] - fim[1]) > 1e-6) s += lnS(ult, fim, w, "a7-l");
+      var dS = unit(sub(alvo, ult)) || [1, 0];
+      if (rb) s += '<circle cx="' + n4(alvo[0]) + '" cy="' + n4(alvo[1]) + '" r="' + n4(rb) + '" fill="none" stroke-width="' + w + '" ' + NS + ' class="a7-l a7-bolinha"/>';
+      else if (t.seta === "ponto") s += '<circle cx="' + n4(alvo[0]) + '" cy="' + n4(alvo[1]) + '" r="' + n4(0.5 * k) + '" class="a7-cheio"/>';
       else if (t.seta !== "nenhuma") s += marcaS(alvo, dS, { marca: "seta" }, k, w);
     }
     if (t.fundo !== "Transparente" || t.borda) {
@@ -2079,6 +2094,11 @@
     a.itens.forEach(function (o) {
       var it = o.it;
       if (fin(+it.x)) P([+it.x, +it.y], 12 * k);
+      /* o TEXTO inteiro entra na caixa: a chamada do detalhe e a nota comprida passam do desenho, e só pelo ponto delas o papel (e a folha) cortava as letras */
+      if (it.tipo === "texto" && fin(+it.x) && fin(+it.y)) {
+        var B = medidaTexto(it, o.t, k), gr = num(it.rot, 0) * Math.PI / 180, cg = Math.cos(gr), sg = Math.sin(gr);
+        [[B.x0, -B.h], [B.x0 + B.w, -B.h], [B.x0, (B.linhas.length - 1) * B.lh], [B.x0 + B.w, (B.linhas.length - 1) * B.lh]].forEach(function (c) { P([+it.x + c[0] * cg - c[1] * sg, +it.y + c[0] * sg + c[1] * cg], 2 * k); });
+      }
       if (it.tipo === "nivelCota") P([+it.x + (it.lado === "esq" ? -1 : 1) * (largTexto(textoNivelCota(it), 2.5 * k, null) + 6 * k), +it.y], 3 * k);
       if (fin(+it.lx)) P([+it.lx, +it.ly], 4 * k);
       arr(it.pts).forEach(function (q) { P([+q.x, +q.y], 4 * k); });

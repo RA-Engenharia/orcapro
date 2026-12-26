@@ -59,6 +59,12 @@
     IFCPIPESEGMENT: ["HID-TUBULACAO", "medio"], IFCFLOWSEGMENT: ["HID-TUBULACAO", "medio"], IFCPIPEFITTING: ["HID-TUBULACAO", "medio"],
     IFCFLOWFITTING: ["HID-TUBULACAO", "medio"], IFCSANITARYTERMINAL: ["HID-APARELHO", "leve"], IFCFLOWTERMINAL: ["HID-APARELHO", "leve"],
     IFCCABLECARRIERSEGMENT: ["ELE-ELETRODUTO", "medio"], IFCSITE: ["TER-TERRENO", "medio"], IFCGEOGRAPHICELEMENT: ["TER-TERRENO", "medio"],
+    /* 25/12/2026: registro, caixa, tomada, luminária, quadro, duto e bomba caíam todos em ARQ-GENERICO */
+    IFCVALVE: ["HID-REGISTRO", "medio"], IFCFLOWCONTROLLER: ["HID-REGISTRO", "medio"], IFCWASTETERMINAL: ["HID-APARELHO", "leve"], IFCDISTRIBUTIONCHAMBERELEMENT: ["HID-CAIXA", "medio"],
+    IFCFLOWSTORAGEDEVICE: ["HID-RESERVATORIO", "medio"], IFCTANK: ["HID-RESERVATORIO", "medio"], IFCPUMP: ["HID-EQUIPAMENTO", "medio"], IFCFLOWMETER: ["HID-EQUIPAMENTO", "medio"], IFCFIRESUPPRESSIONTERMINAL: ["INC-APARELHO", "leve"],
+    IFCCABLECARRIERFITTING: ["ELE-ELETRODUTO", "medio"], IFCCABLESEGMENT: ["ELE-CABO", "leve"], IFCJUNCTIONBOX: ["ELE-CAIXA", "leve"], IFCOUTLET: ["ELE-TOMADA", "leve"], IFCSWITCHINGDEVICE: ["ELE-INTERRUPTOR", "leve"],
+    IFCLIGHTFIXTURE: ["ELE-LUMINARIA", "leve"], IFCELECTRICDISTRIBUTIONBOARD: ["ELE-QUADRO", "medio"], IFCDISTRIBUTIONBOARD: ["ELE-QUADRO", "medio"], IFCELECTRICAPPLIANCE: ["ELE-EQUIPAMENTO", "leve"],
+    IFCDUCTSEGMENT: ["CLI-DUTO", "medio"], IFCDUCTFITTING: ["CLI-DUTO", "medio"], IFCSYSTEMFURNITURE: ["ARQ-MOBILIARIO", "leve"],
     IFCBUILDINGELEMENTPROXY: ["ARQ-GENERICO", "medio"]
   };
   function categoria(ifc) { return CATEGORIAS[String(ifc || "").toUpperCase()] || ["ARQ-GENERICO", "medio"]; }
@@ -69,7 +75,9 @@
   var CAMADA_CLASSE = [
     ["d2-eixo-g", "ANOT-EIXO"], ["d2-marca", "ANOT-MARCA-CORTE"], ["d2-nivel", "ANOT-NIVEL"], ["d2-titulo", "ANOT-TITULO"],
     ["d2-amb-legenda", "ANOT-LEGENDA"], ["d2-ambientes", "ARQ-AMBIENTE-IDENT"], ["d2-inst", "INST-REDE"], ["d2-cad", "CAD-VINCULO"],
-    ["d2-cota", "ANOT-COTA"], ["d2-acima", "ANOT-ACIMA"], ["d2-bloco-planta", "ARQ-BLOCOS"], ["d2-esquadrias", "ANOT-ESQUADRIA"]
+    ["d2-cota", "ANOT-COTA"], ["d2-acima", "ANOT-ACIMA"], ["d2-bloco-planta", "ARQ-BLOCOS"], ["d2-esquadrias", "ANOT-ESQUADRIA"],
+    /* DETALHE por retângulo (js/desenho2d.js svgDetalhe): as camadas da parede, o piso acabado, a boca do tubo cortado e a quebra */
+    ["d2-det-camada", "ARQ-PAREDE-DIVISA"], ["d2-det-nucleo", "ARQ-PAREDE-DIVISA"], ["d2-det-piso", "ARQ-PISO-CORTE"], ["d2-det-lobo", "HID-TUBULACAO-CORTE"], ["d2-det-boca", "HID-TUBULACAO-CORTE"], ["d2-det-s", "HID-TUBULACAO-CORTE"], ["d2-det-quebra", "ANOT-QUEBRA"]
   ];
 
   /* --------------------------------------------------------------- doc */
@@ -140,6 +148,14 @@
     cruzada: { nome: "RA-CRUZADA", fam: [{ a: 45, dxl: 0, dyl: 0.75 }, { a: 135, dxl: 0, dyl: 0.75 }] },
     tijolo: { nome: "RA-TIJOLO", fam: [{ a: 0, dxl: 0, dyl: 0.4 }, { a: 90, dxl: 0.4, dyl: 0.67, dash: [0.4, -0.4] }] },
     concreto: { nome: "RA-CONCRETO", fam: [{ a: 0, dxl: 0.45, dyl: 0.45, dash: [0, -0.9] }, { a: 63, dxl: 0.9, dyl: 1.7, dash: [0, -1.8] }] },
+    /* os outros preenchimentos dos estilos de objeto (data/estilos-objeto-ra.json), para o DXF sair com a hachura da folha */
+    areia: { nome: "RA-AREIA", fam: [{ a: 0, dxl: 0.47, dyl: 0.47, dash: [0, -0.94] }] },
+    gesso: { nome: "RA-GESSO", fam: [{ a: 0, dxl: 0.19, dyl: 0.19, dash: [0, -0.38] }] },
+    brita: { nome: "RA-BRITA", fam: [{ a: 0, dxl: 0.8, dyl: 0.8, dash: [0.5, -1.1] }, { a: 60, dxl: 0.8, dyl: 0.8, dash: [0.5, -1.1] }, { a: 120, dxl: 0.8, dyl: 0.8, dash: [0.5, -1.1] }] },
+    terra: { nome: "RA-TERRA", fam: [{ a: 45, dxl: 0, dyl: 1.2, dash: [1, -0.8] }, { a: 45, dxl: 0, dyl: 1.45, dash: [1, -0.8] }, { a: 0, dxl: 0.6, dyl: 1.3, dash: [0, -1.2] }] },
+    madeira: { nome: "RA-MADEIRA", fam: [{ a: 0, dxl: 0.9, dyl: 0.32, dash: [1.7, -0.2] }] },
+    isolamento: { nome: "RA-ISOLAMENTO", fam: [{ a: 65, dxl: 0, dyl: 1.1 }, { a: 115, dxl: 0, dyl: 1.1 }] },
+    telha: { nome: "RA-TELHA", fam: [{ a: 45, dxl: 0, dyl: 0.95 }] },
     /* WOOD FRAME (fase 2C): a hachura de cada CAMADA da parede de quadro (a mesma ideia do <pattern> d2-wf-* da tela) */
     "wf-osb": { nome: "RA-WF-OSB", fam: [{ a: 45, dxl: 0, dyl: 0.5, dash: [1.4, -0.5] }, { a: 135, dxl: 0, dyl: 0.5, dash: [1.4, -0.5] }] },
     "wf-gesso": { nome: "RA-WF-GESSO", fam: [{ a: 0, dxl: 0.35, dyl: 0.35, dash: [0, -0.7] }] },
@@ -147,6 +163,10 @@
     "wf-la": { nome: "RA-WF-LA", fam: [{ a: 0, dxl: 0, dyl: 0.8, dash: [1.2, -0.6] }, { a: 90, dxl: 0.6, dyl: 1.2, dash: [0.6, -1.8] }] },
     "wf-ripa": { nome: "RA-WF-RIPA", fam: [{ a: 90, dxl: 0, dyl: 0.8 }] }
   };
+  /* preenchimento do estilo de objeto → o do DXF (o que não está aqui sai só com o contorno: vazio, vidro, branco) */
+  var PRE_P6 = { solido: "solido", cinza: "cinza", aco: "aco", alvenaria: "hachura", bloco: "cruzada", concreto: "concreto", areia: "areia", gesso: "gesso", brita: "brita", terra: "terra", madeira: "madeira", isolamento: "isolamento", telha: "telha" };
+  /* padrão de linha do estilo → o tipo de linha do DXF */
+  var LT_P6 = { oculta: "TRACEJADO", projecao: "PROJECAO", centro: "TRACO-PONTO", eixo: "TRACO-PONTO", corte: "TRACO-PONTO", limite: "TRACO-PONTO", demolido: "DEMOLIDO" };
   /* WOOD FRAME: camada (hach do quadro) → [nome da camada DXF, padrão de hachura] ; montante por tipo → camada */
   var WF_CAMADA = { osb: ["WF-OSB", "wf-osb"], gesso: ["WF-GESSO", "wf-gesso"], cimenticia: ["WF-CIMENTICIA", "wf-cimenticia"], la: ["WF-LA", "wf-la"], ripa: ["WF-RIPA", "wf-ripa"], imper: ["WF-IMPERMEABILIZACAO", null], solido: ["WF-CAMADA", null] };
   var WF_LINHA = { membrana: "WF-MEMBRANA", vapor: "WF-BARREIRA-VAPOR" };
@@ -629,12 +649,13 @@
       if (tag === "text") {
         if (!fecha) { txtAberto = { a: a, s: "" }; if (auto) txtAberto = null; continue; }
         var t = txtAberto; txtAberto = null; if (!t || pulado(t.a["class"])) continue;
-        var tr = t.a.transform || "", mt = /translate\(([-\d.eE]+)[ ,]+([-\d.eE]+)\)/.exec(tr), mr = /rotate\(([-\d.eE]+)\)/.exec(tr), ms = /scale\(([-\d.eE]+)\)/.exec(tr);
+        var tr = t.a.transform || "", mt = /translate\(([-\d.eE]+)[ ,]+([-\d.eE]+)\)/.exec(tr), mr = /rotate\(([-\d.eE]+)\)/.exec(tr), ms = /scale\((?:[-\d.eE]+[ ,]+)?([-\d.eE]+)\)/.exec(tr);   /* scale(sx sy) da anotação: vale a de ALTURA (sem isto a letra ia a metros no DXF) */
         var fs = +(t.a["font-size"] || 100), sc = ms ? +ms[1] : 1, x = mt ? +mt[1] : +(t.a.x || 0), y = mt ? +mt[2] : +(t.a.y || 0);
         var p = xf.pt(x, y);
         if (!dentro(p[0], p[1], opts.recorte)) continue;
         /* a letra do SVG é o corpo (font-size); a altura do DXF é a da maiúscula (~0,7 do corpo) */
         var etx = doc.texto(camadaAtual(t.a["class"]), p[0], p[1], fs * sc * xf.s * 0.7, desesc(t.s), -(mr ? +mr[1] : 0), t.a["text-anchor"] === "middle");
+        if (etx && t.a["text-anchor"] === "end") etx.direita = true;   /* a coluna da esquerda das chamadas termina no ponto, não começa nele */
         var ctx2 = corDoStyle(t.a.style); if (etx && ctx2) etx.cor = ctx2;   /* cor da cota/anotação (style="fill:#rrggbb") */
         continue;
       }
@@ -647,9 +668,9 @@
       var lt = da >= 4 ? "TRACO-PONTO" : da >= 2 ? "TRACEJADO" : null, n0 = doc.entidades.length;
       if (tag === "line") seg(cam, +a.x1, +a.y1, +a.x2, +a.y2);
       else if (tag === "path") pathPts(a.d || "").forEach(function (c) { poli(cam, c.pts, c.fechado); });
-      if (lt) for (var ie = n0; ie < doc.entidades.length; ie++) doc.entidades[ie].lt = lt;
       else if (tag === "circle") { var pc = xf.pt(+a.cx, +a.cy); if (dentro(pc[0], pc[1], opts.recorte)) doc.circulo(cam, pc[0], pc[1], +a.r * xf.s); }
       else if (tag === "rect") { var x0 = +a.x, y0 = +a.y, w = +a.width, hh = +a.height; poli(cam, +a.rx >= hh / 2 - 1e-6 && w > hh ? capsula(x0, y0, w, hh) : [[x0, y0], [x0 + w, y0], [x0 + w, y0 + hh], [x0, y0 + hh]], true); }
+      if (lt) for (var ie = n0; ie < doc.entidades.length; ie++) doc.entidades[ie].lt = lt;   /* ⚠ no fim: no meio do if/else o círculo e o retângulo TRACEJADOS não saíam no DXF (25/12/2026) */
       var cDx = corDoStyle(a.style); if (cDx) for (var ic = n0; ic < doc.entidades.length; ic++) doc.entidades[ic].cor = cDx;
     }
     /* a etiqueta de código comprido é uma CÁPSULA na tela (rect com rx = meia altura): em canto vivo o CAD mostrava outra etiqueta */
@@ -690,22 +711,61 @@
     var estCota = opts.estiloCota || doc.estiloCota("RA 1-" + e.escala, { escala: k, fator: 1, texto: e.textoCota, casas: e.unidade === "m" ? e.casas : 0, traco: 1.6 });
     var camadasUsadas = doc._usadas = doc._usadas || {};
     function cam(nome, mm, lt) { return doc.camada(pre + nome, mm, lt); }
+    /* ⚠ O DXF SAI COMO A FOLHA (25/12/2026). Na folha com estilo por categoria cada linha e cada corte tem uma CHAVE
+       (linhasK[i], cortes[i].k → p6Estilos) que esconde, pinta, traceja e preenche. O DXF não lia nada disso: no nível de
+       detalhe alto o tubo saía CORTADO e hachurado (a forma 2D antiga, que na folha é só o alvo do clique), a categoria
+       desligada em Visibilidade voltava e a cor do sistema virava preto. Sem p6Estilos (folha sem disciplina), como antes. */
+    var EST = dados.p6Estilos || null;
+    function estDe(ch) { return EST ? (EST[ch] || EST._ || null) : null; }
+    function vestir(ent, s) {
+      if (!ent || !s) return ent;
+      var cr = s.meioTom ? "#9aa0a6" : String(s.cor || "").toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(cr) && cr !== "#000000") ent.cor = cr;
+      if (LT_P6[s.padrao]) ent.lt = LT_P6[s.padrao];
+      return ent;
+    }
+    /* o preenchimento da chave → { pre, cor } do DXF; null = só o contorno */
+    function encheDe(s, ch) {
+      if (!s) return e.preenchimento === "vazio" ? null : { pre: e.preenchimento };
+      if (e.corteForcado && /wall|parede/i.test(ch)) return e.preenchimento === "vazio" ? null : { pre: e.preenchimento };
+      var q = PRE_P6[s.preench]; if (!q) return null;
+      if (q === "solido" || q === "cinza" || q === "aco") return { pre: "solido", cor: s.meioTom ? "#cfd3d8" : (s.corPreench || { solido: "#3a3a3a", cinza: "#cfd3d8", aco: "#1f1f1f" }[q]) };
+      return { pre: q, cor: s.meioTom ? "#9aa0a6" : (s.corPreench || null) };
+    }
     /* 1) o que se VÊ além do corte: camada <CAT>-VISTA */
-    var lin = dados.linhas || [], lifc = dados.linhasIfc || [];
+    var lin = dados.linhas || [], lifc = dados.linhasIfc || [], lk = dados.linhasK || [], lcor = dados.linhasCor || [];
     lin.forEach(function (l, i) {
+      var sl = estDe(lk[i] || "_"); if (sl && sl.visivel === false) return;
       var c = categoria(lifc[i]), n = cam(c[0] + "-VISTA", pn.vista);
       var p1 = xf.pt(l[0], l[1]), p2 = xf.pt(l[2], l[3]), r = recortarSeg(p1[0], p1[1], p2[0], p2[1], rec);
-      if (r) doc.linha(n, r[0], r[1], r[2], r[3]);
+      if (r) { var eL = vestir(doc.linha(n, r[0], r[1], r[2], r[3]), sl); if (eL && lcor[i]) eL.cor = lcor[i]; }
     });
     /* 2) o que é CORTADO: <CAT>-CORTE (contorno) + HACHURA-<CAT> */
+    /* AS PAREDES SAEM UNIDAS, como na folha: contorno forte só por fora e divisa fina com o revestimento (Desenho2D.P6.paredes), no lugar do
+       polígono fechado de cada uma. O contorno da folha vinha também pelo SVG e saía repetido na camada ANOT (25/12/2026). */
+    var par = EST && D2.P6 && D2.P6.paredes ? D2.P6.paredes({ cortes: (dados.cortes || []).filter(function (c) { return !FASE_DXF[c.fase]; }), p6Recorte: dados.p6Recorte }, e) : {};
+    Object.keys(par).forEach(function (ch) {
+      var sp = estDe(ch); if (sp && (sp.visivel === false || sp.oculto)) return;
+      [[par[ch].segs.ext, cam("ARQ-PAREDE-CORTE", pn.corte)], [par[ch].segs.int, cam("ARQ-PAREDE-DIVISA", pn.vista)]].forEach(function (g) {
+        g[0].forEach(function (l) { var a = xf.pt(l[0], l[1]), b = xf.pt(l[2], l[3]), r = recortarSeg(a[0], a[1], b[0], b[1], rec); if (r) vestir(doc.linha(g[1], r[0], r[1], r[2], r[3]), sp); });
+      });
+    });
+    /* DETALHE: a hachura é do NÚCLEO; reboco e revestimento ficam brancos (na folha eles cobrem a hachura; no CAD nada cobre nada) */
+    function nucleosDe(c) {
+      var dt = dados.detalhe, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; if (!dt || !/wall|parede/i.test(c.k || "")) return [];
+      (c.pts || []).forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
+      return (dt.camadas || []).filter(function (q) { var mx = (q.x0 + q.x1) / 2, my = (q.y0 + q.y1) / 2; return q.nucleo && mx > x0 && mx < x1 && my > y0 && my < y1; })
+        .map(function (q) { return [[q.x0, q.y0], [q.x1, q.y0], [q.x1, q.y1], [q.x0, q.y1]].map(function (t) { return xf.pt(t[0], t[1]); }); });
+    }
     var hach = {};
     (dados.cortes || []).forEach(function (c) {
+      var sc = estDe(c.k || "_"), naUniao = !!par[c.k || "_"] && !c.arcos && (c.fechado || c.doRecorte), semTraco = c.semContorno || naUniao; if (sc && (sc.visivel === false || sc.oculto)) return;
       var ct = categoria(c.rev ? "IFCCOVERING.REVEST" : c.ifc), mm = ct[1] === "forte" ? pn.corte : ct[1] === "medio" ? pn.marca : pn.vista;
       /* FASES (P10, 14/10/2026): o DEMOLIDO e o TEMPORÁRIO saíam aqui como corte comum (contínuo e hachurado) e de
          novo, tracejados, pela anotação do SVG. Agora vão UMA vez, na camada <CAT>-DEMOLIDO / <CAT>-TEMPORARIO com o
          tipo de linha dela (DEMOLIDO 1,5 / 1 mm; TRACO-PONTO) e sem hachura — como na tela */
       var fz = FASE_DXF[c.fase];
-      if (fz) {
+      if (fz) { if (c.semContorno) return;   /* os lados do pedaço recortado vêm em separado */
         var nf = cam(ct[0] + "-" + fz[0], mm, fz[1]), Pf = (c.pts || []).map(function (q) { return xf.pt(q[0], q[1]); });
         if (Pf.length < 2) return;
         if (!rec || Pf.every(function (q) { return dentro(q[0], q[1], rec); })) { doc.poli(nf, Pf, !!c.fechado); return; }
@@ -717,20 +777,23 @@
       if (P.length < 2) return;
       var todo = !rec || P.every(function (q) { return dentro(q[0], q[1], rec); });
       if (todo) {
-        doc.poli(n, P, !!c.fechado);
-        if (c.fechado && P.length >= 3 && e.preenchimento !== "vazio") (hach[ct[0]] = hach[ct[0]] || []).push(P);
+        if (!semTraco) vestir(doc.poli(n, P, !!c.fechado), sc);
+        var en = c.fechado && P.length >= 3 ? encheDe(sc, c.k || "_") : null, hk = en ? (sc ? ct[0] + "|" + en.pre + "|" + (en.cor || "") : ct[0]) : "";
+        if (en) (hach[hk] = hach[hk] || { cat: ct[0], pre: en.pre, cor: en.cor || null, doEstilo: !!sc, lacos: [] }).lacos.push.apply(hach[hk].lacos, nucleosDe(c).length ? nucleosDe(c) : [P]);
       } else {
-        for (var i = 0; i + 1 < P.length + (c.fechado ? 1 : 0); i++) {
+        if (!semTraco) for (var i = 0; i + 1 < P.length + (c.fechado ? 1 : 0); i++) {
           var a = P[i], b = P[(i + 1) % P.length], r = recortarSeg(a[0], a[1], b[0], b[1], rec);
-          if (r) doc.linha(n, r[0], r[1], r[2], r[3]);
+          if (r) vestir(doc.linha(n, r[0], r[1], r[2], r[3]), sc);
         }
       }
     });
     /* PREENCHIMENTO DO CORTE (16/11/2026): o escolhido na vista — sólido (cinza, preto, escuro) ou o padrão (45°, cruzada, tijolo, concreto) */
-    var prE = e.preenchimento, solD = { cinza: { cor: "#cfd3d8" }, solido: { cor: "#3a3a3a" }, preto: { aci: 7 } }[prE];
-    Object.keys(hach).forEach(function (ct) {
-      if (solD) doc.hachura(cam("HACHURA-" + ct, pn.cota), hach[ct], null, true, solD);
-      else doc.hachura(cam("HACHURA-" + ct, pn.cota), hach[ct], 1.6 * k * xf.s, false, PADROES_HATCH[prE] ? { padrao: prE } : null);
+    var SOL_D = { cinza: { cor: "#cfd3d8" }, solido: { cor: "#3a3a3a" }, preto: { aci: 7 } };
+    Object.keys(hach).forEach(function (hk) {
+      var h = hach[hk], ct = h.cat, solD = h.pre === "solido" && h.cor ? { cor: h.cor } : SOL_D[h.pre], pdH = PADROES_HATCH[h.pre] ? { padrao: h.pre } : null;
+      if (h.doEstilo && !solD && h.cor) { pdH = pdH || {}; pdH.cor = h.cor; }
+      if (solD) doc.hachura(cam("HACHURA-" + ct, pn.cota), h.lacos, null, true, solD);
+      else doc.hachura(cam("HACHURA-" + ct, pn.cota), h.lacos, 1.6 * k * xf.s, false, pdH);
     });
     /* FASES: as arestas VISTAS da peça demolida/temporária (quando o desenho as traz) */
     Object.keys(dados.linhasFase || {}).forEach(function (st) {
@@ -849,7 +912,7 @@
     var svg = opts.svg || D2.svg(dados, e, { titulo: opts.titulo || "" }).svg;
     var mapa = {}; CAMADA_CLASSE.forEach(function (cc) { mapa[cc[1]] = doc.especificar(pre + cc[1], cc[1] === "ANOT-TITULO" || cc[1] === "ANOT-EIXO" || cc[1] === "ANOT-MARCA-CORTE" || cc[1] === "ANOT-ESQUADRIA" ? pn.marca : cc[1] === "CAD-VINCULO" ? pn.vista : pn.cota); });
     mapa.ANOT = doc.especificar(pre + "ANOT", pn.cota);
-    svgParaDxf(svg, doc, xf, { recorte: rec, camadas: mapa, pular: { "d2-papel": 1, "d2-vista": 1, "d2-corte": 1, "d2-porta": 1, "d2-cota": 1, "d2-amb-alvo": 1, "d2-amb-cores": 1, "d2-amb-sel-l": 1, "d2-acima-l": 1, "d2-wf": 1, "d2-fase-demolido": 1, "d2-fase-temporario": 1, "d2-bloco-fundo": 1, "d2-p6-cima": 1 } });
+    svgParaDxf(svg, doc, xf, { recorte: rec, camadas: mapa, pular: { "d2-papel": 1, "d2-vista": 1, "d2-corte": 1, "d2-porta": 1, "d2-cota": 1, "d2-amb-alvo": 1, "d2-amb-cores": 1, "d2-amb-sel-l": 1, "d2-acima-l": 1, "d2-wf": 1, "d2-fase-demolido": 1, "d2-fase-temporario": 1, "d2-bloco-fundo": 1, "d2-p6-cima": 1, "d2-p6-alvo": 1, "d2-p6-contorno": 1, "d2-p6-divisa": 1, "d2-p6-sobre-louca": 1, "d2-det-recuo": 1 } });
     doc.camadasUsadas = Object.keys(camadasUsadas);
     return doc;
   }

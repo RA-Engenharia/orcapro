@@ -207,11 +207,12 @@
       /* ⚠ O TOTAL FICA SEMPRE À VISTA. No NT ele fecha a lista; aqui ele é o pé da tabela, preso no fim
          da caixa que rola (css #main.pl-fixa … tfoot), porque o Rogério pediu em 08/11/2026 que títulos e
          total não sumissem ao rolar um orçamento de 461 itens (js/plfixa.js). Mesmos números do motor. */
+      var parcial = (typeof Orcamento !== "undefined" && Orcamento.avisoTotalParcial) ? Orcamento.avisoTotalParcial(orc) : "";   /* peça sem SINAPI ainda sem preço */
       h += '</tbody><tfoot><tr class="nt-total"><td colspan="' + COLS + '"><div class="nt-totais">' +
-        '<div class="nt-tq">' + c.qtdItens + (c.qtdItens === 1 ? " item" : " itens") + " em " + c.qtdEtapas + (c.qtdEtapas === 1 ? " etapa" : " etapas") + '</div>' +
+        '<div class="nt-tq">' + c.qtdItens + (c.qtdItens === 1 ? " item" : " itens") + " em " + c.qtdEtapas + (c.qtdEtapas === 1 ? " etapa" : " etapas") + (parcial ? ' <b style="color:var(--perigo,#b42318)">' + esc(parcial) + '</b>' : "") + '</div>' +
         '<div class="nt-tl"><span>Custo total:</span><b>' + Util.fmtMoeda(c.custoDireto) + '</b></div>' +
         '<div class="nt-tl nt-tl-bdi"><span>BDI (' + esc(Util.fmtPct(c.pct)) + ')' + (c.bdiNoPU ? '' : ' no preço final') + ':</span><b>' + Util.fmtMoeda(c.bdiValor) + '</b></div>' +
-        '<div class="nt-tg"><span>Total global:</span><b>' + Util.fmtMoeda(c.precoVenda) + '</b></div>' +
+        '<div class="nt-tg"><span>' + (parcial ? "Total parcial:" : "Total global:") + '</span><b>' + Util.fmtMoeda(c.precoVenda) + '</b></div>' +
         '</div></td></tr></tfoot></table>';
       return h;
     },

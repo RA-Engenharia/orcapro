@@ -154,15 +154,22 @@
     }).filter(function (s) { return s.L >= minimo - K.eps; });
   }
 
+  /* a parte da caixa d'água a que o tubo pertence: a marca do trecho (barParte) ou, sem ela, o id que o js/hidbarrilete.js dá ("bar-<caixa>-<parte>-n"). "" = rede comum */
+  function parteDaCaixa(t) {
+    if (t && t.barParte) return String(t.barParte);
+    var m = /^bar-.+-(tomada|saida|barrilete|coluna|ventilacao|extravasor|limpeza|alimentacao|respiro)-\d+b?$/.exec(String(t && t.id));
+    return m ? m[1] : "";
+  }
+  var AUX_CAIXA = { tomada: 1, saida: 1, ventilacao: 1, extravasor: 1, limpeza: 1, alimentacao: 1, respiro: 1 };
   /* água fria: a regra do isométrico (coluna × sub-ramal). Mesmo resultado que o hidisometrico.colunasAF sempre deu. */
   function colunasAF(trechosAF, minimo, KK) {
     KK = KK || K;
     var tol = num(KK.tolNo_m, K.tolNo_m), real = num(KK.colunaRealMin_m, K.colunaRealMin_m), eps = num(KK.eps, K.eps);
     /* ⚠ (21/12/2026, HID-R00 do RT: "3 colunas DN 50 para 2 aparelhos") as peças da CAIXA — tomada, respiro (ventilação do barrilete), extravasor,
        limpeza e alimentação da boia (js/hidbarrilete.js: bar-<caixa>-<parte>-n) — não são coluna nem sub-ramal: o respiro vertical de 1,09 m virava
-       "SR-n DN 50" e, mais longo, "AF-n" na prancha */
-    var AUX_CAIXA = /^bar-.+-(tomada|ventilacao|extravasor|limpeza|alimentacao|saida)-\d+b?$/;
-    var vert = arr(trechosAF).filter(function (t) { return t.vertical && !AUX_CAIXA.test(String(t.id)); });
+       "SR-n DN 50" e, mais longo, "AF-n" na prancha. ⚠ 25/12/2026: vale também para o tubo desenhado à mão com a marca da parte (a alimentação que sobe da
+       rua chega ao ponto mais alto da rede e era contada como coluna). */
+    var vert = arr(trechosAF).filter(function (t) { return t.vertical && !AUX_CAIXA[parteDaCaixa(t)]; });
     var lista = cadeias(vert, tol, KK).filter(function (c) { return c.L >= minimo - eps; });
     lista.sort(porXZ);
     var out = {}, nC = 0, nS = 0, yTopo = -Infinity;
@@ -255,7 +262,7 @@
   }
 
   /* hid:geometria-fim */
-  var HidPrumadas = { VERSAO: 2, ehTuboQueda: ehTuboQueda, descidas: descidas, nomeDaCadeia: nomeDaCadeia, K: K, PREFIXO: PREFIXO, NOME_PREFIXO: NOME_PREFIXO, nomear: nomear, colunasAF: colunasAF, aplicarNomes: aplicarNomes, cadeias: cadeias, opNome: opNome };
+  var HidPrumadas = { VERSAO: 2, ehTuboQueda: ehTuboQueda, descidas: descidas, nomeDaCadeia: nomeDaCadeia, K: K, PREFIXO: PREFIXO, NOME_PREFIXO: NOME_PREFIXO, nomear: nomear, colunasAF: colunasAF, parteDaCaixa: parteDaCaixa, AUX_CAIXA: AUX_CAIXA, aplicarNomes: aplicarNomes, cadeias: cadeias, opNome: opNome };
   global.HidPrumadas = HidPrumadas;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPrumadas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

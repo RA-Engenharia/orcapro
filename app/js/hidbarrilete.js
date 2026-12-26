@@ -90,6 +90,7 @@
   function f2(v) { return (Math.round(num(v, 0) * 100) / 100).toFixed(2).replace(".", ","); }   // hid:ok formatação
   var EPS = 1e-6;   // hid:ok tolerância numérica
   var FOLGA_LIMITE = 0.001;   // hid:ok 1 mm de sobra nas comparações de folga (o arredondamento a 4 casas — o mesmo do HidRota)
+  var LADO_VIGA = 0.01, LADO_PILAR = 0.03;   // hid:ok folga ao lado da estrutura: 1 cm da viga (a bolsa da luva) e 3 cm do pilar (critério estrutura.pilar, HidCriterios folgaEstrutura)
   var PASSO_DESLOC = 0.05;   // hid:ok passo da sonda da coluna deslocada (m): menor que qualquer enchimento de rebaixo
   var PASSO_COLUNA = 0.25;   // hid:ok passo da sonda da coluna embutida (m): menor que a espessura de laje e o pé-direito
   var APOIO = 0.001;   // hid:ok o tubo APOIADO na laje: a geratriz de baixo 1 mm acima do topo (nada de tubo dentro da laje)
@@ -555,9 +556,16 @@
     var RG_FAM = "ra-registro-esfera", tipoRg = B.varianteAuto ? B.varianteAuto("registro_esfera", { sistema: "agua_fria", material: matAF, aplicacao: "reservacao" }) : "soldavel";
     var Ap = apoios(estado), teto = cx.S.y;
     var obst = H.obstaculosDoBim(estado, avaliarFam), vols = arr(obst.familias), TEL = arr(obst.telhados);
-    /* B2b: vigas e pilares como cápsulas (ver o fim do conflito): eixo da viga na meia altura; pilar no eixo vertical */
-    var ESTR = arr(obst.vigas).map(function (v) { var al = num(v.altura, 0), yM = num(v.topo, 0) - al / 2; return { id: v.id, a: P3(v.p1.x, yM, v.p1.z), b: P3(v.p2.x, yM, v.p2.z), r: Math.max(num(v.largura, 0), al) / 2 }; })
-      .concat(arr(obst.pilares).map(function (q) { var y0 = num(q.base, 0); return { id: q.id, pilar: true, a: P3(q.x, y0, q.z), b: P3(q.x, y0 + num(q.altura, 0), q.z), r: Math.max(num(q.largura, 0), num(q.profundidade, 0)) / 2 }; }));
+    /* B2b: vigas e pilares (ver o fim do conflito): eixo da viga na meia altura; pilar no eixo vertical. `r` = a cápsula, que só descarta depressa o que está longe; quem decide é a
+       caixa da peça (`cx`), a mesma do auditor */
+    var HCr = dep("HidCriterios", "./hidcriterios.js"), KCr = HCr && HCr._int && HCr._int.recorte && HCr._int.caixaCentro ? HCr._int : null;
+    var ESTR = arr(obst.vigas).map(function (v) {
+      var al = num(v.altura, 0), tp = num(v.topo, 0), yM = tp - al / 2, lg = num(v.largura, 0), cxV = KCr && al > 0 && lg > 0 ? KCr.caixaSeg(v.p1, v.p2, lg, tp - al, tp) : null;
+      return { id: v.id, a: P3(v.p1.x, yM, v.p1.z), b: P3(v.p2.x, yM, v.p2.z), r: cxV ? Math.sqrt(lg * lg + al * al) / 2 + LADO_VIGA : Math.max(lg, al) / 2, cx: cxV, lado: LADO_VIGA };
+    }).concat(arr(obst.pilares).map(function (q) {
+      var y0 = num(q.base, 0), h = num(q.altura, 0), lx = num(q.largura, 0), lz = num(q.profundidade, 0) || lx, cxP = KCr && lx > 0 && h > 0 ? KCr.caixaCentro(q.x, q.z, lx, lz, q.rotY, y0, y0 + h) : null;
+      return { id: q.id, pilar: true, a: P3(q.x, y0, q.z), b: P3(q.x, y0 + h, q.z), r: cxP ? Math.sqrt(lx * lx + lz * lz) / 2 + LADO_PILAR : Math.max(lx, num(q.profundidade, 0)) / 2, cx: cxP, lado: LADO_PILAR };
+    }));
     if (TEL.length && H.telhadoAbaixoDe && !opc.secundaria) {
       var tcx = H.telhadoAbaixoDe(TEL, cx.c.x, cx.c.z);
       if (tcx && cx.yt > tcx.y - EPS) aviso(nome + ": o topo da caixa (" + f2(cx.yt) + " m) passa da face de baixo do telhado " + tcx.id + " (" + f2(tcx.y) + " m) — a caixa atravessa a cobertura: suba o telhado nesse trecho ou baixe a caixa (os tubos horizontais dela correm abaixo do telhado)", [cx.id, tcx.id]);
@@ -609,13 +617,17 @@
       }
       /* B2b (06/11/2026, Casa 487) — critério estrutura.viga/estrutura.pilar (js/hidcriterios.js): o barrilete NUNCA fura viga nem pilar (furo é
          decisão do estrutural) — passa SOBRE a laje/viga ou contorna. Antes as vigas só entravam como apoio (o suporte): acima do plano elas eram
-         ignoradas e o barrilete atravessava a VT, a VK e o P12; a coluna descia pela CD2-1. A peça vira uma cápsula no eixo dela (raio = metade da
-         maior seção): exata na altura (a viga de seção mais alta que larga), um pouco a mais de folga ao lado. Com parametros.atravessarViga, como
-         no traçado do ambiente, a viga não barra. */
+         ignoradas e o barrilete atravessava a VT, a VK e o P12; a coluna descia pela CD2-1. Com parametros.atravessarViga, como no traçado do
+         ambiente, a viga não barra.
+         ⚠ 25/12/2026: a peça é um RETÂNGULO. Enquanto ela valia como cápsula (raio = metade da MAIOR dimensão), a viga de 14 × 60 pesava 60 cm de largura: a
+         coluna que desce por fora da fachada, a 3 cm da parede, "batia" na viga de borda e saía 15 cm para fora, com quatro joelhos (casa de referência,
+         AF-E e AF-D). Agora é a caixa do auditor (HidCriterios): 1 cm ao lado da viga, encosto livre em cima e embaixo; 3 cm em volta do pilar */
       if (!par.atravessarViga) {
         for (var jv = 0; jv < ESTR.length; jv++) {
           var ev = ESTR[jv];
-          if (segSeg(a, b, ev.a, ev.b) - r - ev.r < -FOLGA_LIMITE) return { com: (ev.pilar ? "o pilar " : "a viga ") + ev.id, estrutura: true };
+          if (segSeg(a, b, ev.a, ev.b) - r - ev.r >= -FOLGA_LIMITE) continue;
+          if (ev.cx && !KCr.recorte(ev.cx, a, b, r + ev.lado - FOLGA_LIMITE, Math.max(0, r - FOLGA_LIMITE))) continue;
+          return { com: (ev.pilar ? "o pilar " : "a viga ") + ev.id, estrutura: true };
         }
       }
       return null;

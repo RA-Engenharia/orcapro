@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.612",
+versao: "1.2.613",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -6732,6 +6732,7 @@ return win;
 },
 _levarParaOutraTela: function (win, recado) {
 var self = this;
+if (win && win.demo3dBarrada) return;
 var arraste = function () { self._toast(recado || "Janela aberta. Arraste-a para o outro monitor — o que você gravar numa aparece na outra.", "ok"); };
 if (typeof global.getScreenDetails !== "function") { arraste(); return; }
 var jaPediu = false;
@@ -15350,6 +15351,11 @@ if (!(L.custoUnitario > 0)) out.push({ numero: L.numero, codigo: L.codigo, descr
 });
 return out;
 },
+avisoTotalParcial: function (orc) {
+var n = 0;
+this.calcular(orc).linhas.forEach(function (L) { if (L.item && L.item.semPrecoBase && !(L.custoUnitario > 0)) n++; });
+return n ? "TOTAL PARCIAL: " + n + (n === 1 ? " item sem preço não está no valor" : " itens sem preço não estão no valor") : "";
+},
 itensPrecoProvisorio: function (orc) {
 var out = [];
 this.calcular(orc).linhas.forEach(function (L) {
@@ -15597,6 +15603,8 @@ n(l.precoUnitario), n(l.precoVenda)
 rows.push("");
 rows.push(["CUSTO DIRETO", "", "", "", "", "", "", "", "", n(c.custoDireto), "", ""].join(";"));
 if (!c.bdiNoPU) rows.push(["BDI " + Util.fmtNum(c.pct, 2) + "%", "", "", "", "", "", "", "", "", "", "", n(c.bdiValor)].join(";"));
+var parcial = this.avisoTotalParcial(orc);
+if (parcial) rows.push([q(parcial), "", "", "", "", "", "", "", "", "", "", ""].join(";"));
 rows.push(["PRECO DE VENDA", "", "", "", "", "", "", "", "", "", "", n(c.precoVenda)].join(";"));
 return "﻿" + rows.join("\r\n");
 },
@@ -20759,6 +20767,8 @@ if (typeof Margem !== "undefined" && Margem.previa()) {
 subPreco += '<button class="btn ghost sm n3" data-acao="margem-abrir" title="Quanto sobra de lucro neste preço (em R$ e em %) e o BDI que leva ao lucro que você quer">' +
 ic("dinheiro", 14) + 'Margem de lucro</button>';
 }
+var _parcial = Orcamento.avisoTotalParcial ? Orcamento.avisoTotalParcial(orc) : "";
+if (_parcial) subPreco = '<b data-orc-total-parcial="1" style="color:var(--perigo,#b42318)">' + Util.esc(_parcial) + '</b> ' + (subPreco || "");
 cab2 += M.kpis([
 { rotulo: "custo direto", valor: Util.fmtMoeda(t.custoDireto) },
 { rotulo: "BDI", valor: Util.fmtPct(t.bdiPercentual), sub: Util.fmtMoeda(t.bdiValor) },
@@ -21116,7 +21126,7 @@ html += '<tr class="tot-geral"><td colspan="' + (6 + _lay.nPre) + '">TOTAL GERAL
 (_c.qtdSubEtapas ? " e " + _c.qtdSubEtapas + (_c.qtdSubEtapas === 1 ? " sub etapa" : " sub etapas") : "") +
 (_c.bdiNoPU ? " · BDI " + Util.fmtPct(_c.pct) + " embutido no preço unitário" : "") +
 this._seloPrecisao(_c.modo) +
-'</span></td>' +
+'</span>' + (Orcamento.avisoTotalParcial && Orcamento.avisoTotalParcial(orc) ? ' <b style="color:var(--perigo,#b42318);font-size:11px">' + Util.esc(Orcamento.avisoTotalParcial(orc)) + '</b>' : '') + '</td>' +
 '<td class="num">' + Util.fmtMoeda(_tt.custoDireto) + '</td>' +
 UI._celulasCatSub(_lay, _catX && _catX.total) +
 '<td class="num">' + Util.fmtMoeda(_tt.precoVenda) + '</td><td></td></tr>' +
@@ -22604,6 +22614,8 @@ html += '<div class="rel-kpis">' +
 '<div><span>BDI</span><b>' + Util.fmtPct(t.bdiPercentual) + '</b></div>' +
 '<div><span>Valor BDI</span><b>' + Util.fmtMoeda(t.bdiValor) + '</b></div>' +
 '<div class="dest"><span>Preço de Venda</span><b>' + Util.fmtMoeda(t.precoVenda) + '</b></div></div>';
+var _parcialR = Orcamento.avisoTotalParcial ? Orcamento.avisoTotalParcial(orc) : "";
+if (_parcialR) html += '<p style="color:#b42318;font-weight:700;margin:4px 0">' + Util.esc(_parcialR) + '</p>';
 var _opcRel = Util.arr(orc.etapas).some(function (e) { return e && e.opcional; });
 var _marcaOpc = ' <i data-opcional="1" style="font-weight:400;color:#b45309">(adicional opcional)</i>';
 if (_opcRel) html += '<p class="muted" data-nota="rel-opcional" style="font-size:11.5px;margin:-4px 0 8px">O preço de venda inclui <b>' + Util.fmtMoeda(t.precoOpcional) +
@@ -23840,7 +23852,8 @@ if (cfgArr.categoria || _prazoTxt) lin(9, 'Categoria / prazo', [cfgArr.categoria
 }
 lin(10, 'Custo Direto (sem BDI)', { formula: ref(SH_SINT, 'C' + sintTot), result: grandCusto }, MOEDA, { bold: true });
 lin(11, 'BDI (R$)', { formula: 'B12-B10', result: Math.round((totVenda - grandCusto) * 100) / 100 }, MOEDA, { bold: true });
-lin(12, 'PREÇO DE VENDA', { formula: ref(SH_SINT, 'F' + sintTot), result: totVenda }, MOEDA, { head: true, bold: true, size: 13 });
+var _parcialX = (global.Orcamento && Orcamento.avisoTotalParcial) ? Orcamento.avisoTotalParcial(orc) : '';
+lin(12, _parcialX ? 'PREÇO DE VENDA — ' + _parcialX : 'PREÇO DE VENDA', { formula: ref(SH_SINT, 'F' + sintTot), result: totVenda }, MOEDA, { head: true, bold: true, size: 13 });
 if (sintOpcRow) {
 var _tR = (global.Orcamento && Orcamento.totais) ? Orcamento.totais(orc) : null;
 lin(16, 'Adicionais opcionais (no preço acima)', { formula: ref(SH_SINT, 'F' + sintOpcRow), result: _tR ? num(_tR.precoOpcional) : 0 }, MOEDA, { bold: true });
@@ -74090,11 +74103,12 @@ lst.forEach(function (it) { h += linha(it, sx.id); });
 if (lanc && LancRapido.mostraApos(lanc, "sub", sx.id, e.id)) h += lancHtml(sx.id + " " + e.id, rec || recS);
 });
 });
+var parcial = (typeof Orcamento !== "undefined" && Orcamento.avisoTotalParcial) ? Orcamento.avisoTotalParcial(orc) : "";
 h += '</tbody><tfoot><tr class="nt-total"><td colspan="' + COLS + '"><div class="nt-totais">' +
-'<div class="nt-tq">' + c.qtdItens + (c.qtdItens === 1 ? " item" : " itens") + " em " + c.qtdEtapas + (c.qtdEtapas === 1 ? " etapa" : " etapas") + '</div>' +
+'<div class="nt-tq">' + c.qtdItens + (c.qtdItens === 1 ? " item" : " itens") + " em " + c.qtdEtapas + (c.qtdEtapas === 1 ? " etapa" : " etapas") + (parcial ? ' <b style="color:var(--perigo,#b42318)">' + esc(parcial) + '</b>' : "") + '</div>' +
 '<div class="nt-tl"><span>Custo total:</span><b>' + Util.fmtMoeda(c.custoDireto) + '</b></div>' +
 '<div class="nt-tl nt-tl-bdi"><span>BDI (' + esc(Util.fmtPct(c.pct)) + ')' + (c.bdiNoPU ? '' : ' no preço final') + ':</span><b>' + Util.fmtMoeda(c.bdiValor) + '</b></div>' +
-'<div class="nt-tg"><span>Total global:</span><b>' + Util.fmtMoeda(c.precoVenda) + '</b></div>' +
+'<div class="nt-tg"><span>' + (parcial ? "Total parcial:" : "Total global:") + '</span><b>' + Util.fmtMoeda(c.precoVenda) + '</b></div>' +
 '</div></td></tr></tfoot></table>';
 return h;
 },

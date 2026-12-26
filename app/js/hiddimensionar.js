@@ -112,17 +112,21 @@
 
     /* 2) água fria e esgoto (a mesma rede); a água quente antes, se o aquecedor sai da água fria */
     var cfgAQ = entrada.aguaQuente || null, perfilAF;
-    var entradaAF = cfgAQ && cfgAQ.alimentacao ? cfgAQ.alimentacao.entradaAF : null;
-    if (AQ && entradaAF) {
+    /* mais de um aquecedor (um por apartamento): cada um pede à água fria o que a rede DELE consome (alimentacao.outros, 25/12/2026); a rede de água quente calculada adiante é a do primeiro */
+    var fontesAQ = cfgAQ && cfgAQ.alimentacao && cfgAQ.alimentacao.entradaAF ? [cfgAQ.alimentacao].concat(arr(cfgAQ.alimentacao.outros)) : [];
+    if (AQ) fontesAQ.forEach(function (fonteAQ, iF) {
+      var entradaAF = fonteAQ.entradaAF, enF = entrada;
+      if (iF) { enF = {}; Object.keys(entrada).forEach(function (k) { enF[k] = entrada[k]; }); enF.aguaQuente = {}; Object.keys(cfgAQ).forEach(function (k) { enF.aguaQuente[k] = cfgAQ[k]; }); enF.aguaQuente.alimentacao = fonteAQ; }
       /* 1ª passada da água quente em contexto DESCARTÁVEL: só a demanda (ΣP e Q na saída do aquecedor) — ela não
          depende de pressão. A pendência de pressão desta passada não pode ir ao resultado. */
-      var dem = AQ.demanda(AQ.calcular(entrada, NR.contexto(), R, { programa: res.programa, soDemanda: true }));
-      perfilAF = { pontosExtra: {} };
+      var dem = AQ.demanda(AQ.calcular(enF, NR.contexto(), R, { programa: res.programa, soDemanda: true }));
+      perfilAF = perfilAF || { pontosExtra: {} };
       perfilAF.pontosExtra[entradaAF] = dem ? { aparelho: "aquecedor (" + entradaAF + ")", vazao_ls: dem.vazao_ls, peso: dem.peso, pressaoMin_kpa: (cfgAQ.aquecedor || {}).pressaoMin_kpa,
                                                 fonte: { doc: "soma da água quente a jusante do aquecedor (HidAQ)", tipo: "calculado" } }
                                               : { aparelho: "aquecedor (" + entradaAF + ")" };
       if (!dem) ctx.pendencia("agua_quente.demanda", "a demanda da água quente na saída do aquecedor não foi calculada (vazão de ponto pendente): a água fria do aquecedor fica sem consumo", "água fria — aquecedor " + entradaAF);
-    }
+    });
+    if (fontesAQ.length > 1) aviso("agua_quente", "aviso", "há " + fontesAQ.length + " aquecedores no modelo: a água fria já conta o consumo de todos; as pressões da água quente são as da rede do " + fontesAQ[0].entradaAF, fontesAQ.slice(1).map(function (x) { return x.entradaAF; }), null);
     /* F7 (Casa 487): consumo de PONTO que a tabela da norma não tem (ex.: ducha higiênica sem linha em af.aparelhos): entrada.pontosExtraAF = { famInst: { aparelho, vazao_ls, peso, pressaoMin_kpa?, fonte } }
        — o RT declara a premissa (ficha do fabricante); sem isto o ponto ficava sem vazão/peso e derrubava o barrilete inteiro e a pressão dinâmica. */
     if (entrada.pontosExtraAF && typeof entrada.pontosExtraAF === "object") {

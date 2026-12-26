@@ -139,7 +139,10 @@
     var h = lerHist(), C = dep("HidCalcUI"), E = C ? C.estado : null, ult = arr(h.revisoes)[arr(h.revisoes).length - 1];
     var prox = ult ? "R" + (function (n) { return (n < 10 ? "0" : "") + n; })((parseInt(String(ult.rev).replace(/\D/g, ""), 10) || 0) + 1) : "R00";   // hid:ok data, número da revisão e tamanho da lista na tela (apresentação)
     var CC = dep("ClimCalcUI"), temClima = !!(CC && CC.estado && CC.estado.resultado);
+    /* o mesmo aviso de "Gerar pranchas" (desconectores longe da ventilação e outros erros de cálculo não saem escritos nas folhas) */
+    var HPU = dep("HidPranchasUI"), rCalc = (C && C.resultadoDocumentos ? C.resultadoDocumentos() : null) || (E && E.resultado);
     return '<div data-hid-docs="tela" style="font-size:13px">' +
+      (HPU && HPU.errosCalculoHtml ? HPU.errosCalculoHtml(rCalc) : "") +
       (!E || !E.resultado ? '<p class="muted" data-hid-docs="sem-resultado">Dimensione o hidrossanitário primeiro: os documentos saem do modelo e do cálculo atual.</p>' : "") +
       '<p style="margin:0 0 8px">Os documentos saem do modelo e do dimensionamento atual' + (temClima ? " (com a climatização)" : "") + ". Tudo num arquivo .zip; o botão <b>PDF</b> de cada documento abre a impressão (Salvar como PDF mantém os links).</p>" +
       '<fieldset style="border:1px solid rgba(127,127,127,.3);border-radius:8px;padding:6px 10px;margin:0 0 8px"><legend>Documentos</legend>' +

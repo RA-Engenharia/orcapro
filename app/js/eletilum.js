@@ -678,12 +678,25 @@
     function compPed(q) { return Math.sqrt(Math.pow(q[1].x - q[0].x, 2) + Math.pow(q[1].y - q[0].y, 2) + Math.pow(q[1].z - q[0].z, 2)); }
     function trechos(pts, apl, aresta, extra) {
       var ult = null;   /* o último eletroduto gravado por ESTA chamada */
+      /* ⚠ os pedaços DEITADOS vão ao teto antes do laço, a sequência inteira de uma vez (25/12/2026): a subida e a descida que emendam neles
+         começam e terminam na altura em que o pedaço vizinho FICOU. Roteiro do defeito (casa de referência, estar de pé-direito duplo):
+         o caminho deitado passava da laje de 6,00 para a de 3,00 e chegava à caixa do interruptor DENTRO da parede, onde não há laje
+         nenhuma; o pedaço deitado seguia a laje vizinha (3,015) e a descida, medida sozinha, ficava no plano da sala (6,015) — saía um
+         eletroduto 3 m mais alto que o teto, com a ponta solta no ar e os 3 m a mais no orçamento */
+      var deit = {}, yNo = {}, noPlano = function (q) { return Math.abs(q.y - yRun) < 1e-4; };
+      if (TTv) for (var kg = 1; kg < pts.length; kg++) {
+        if (!noPlano(pts[kg - 1]) || !noPlano(pts[kg])) continue;
+        var kf = kg; while (kf + 1 < pts.length && noPlano(pts[kf + 1])) kf++;
+        var Dg = TTv.drapear(pts.slice(kg - 1, kf + 1).map(function (q) { return [q.x, q.z]; }), base, yRun, { filtro: filtroT, livre: livreDeViga });
+        deit[kg] = { D: Dg, fim: kf }; yNo[kg - 1] = Dg.P[0][1]; yNo[kf] = Dg.P[Dg.P.length - 1][1]; kg = kf;
+      }
+      function noTeto(i) { var q = pts[i]; return noPlano(q) && yNo[i] != null ? { x: q.x, y: r4(yNo[i]), z: q.z } : noTetoLocal(q); }
       for (var k = 1; k < pts.length; k++) {
-        if (Math.sqrt(Math.pow(pts[k].x - pts[k - 1].x, 2) + Math.pow(pts[k].y - pts[k - 1].y, 2) + Math.pow(pts[k].z - pts[k - 1].z, 2)) < 0.006) continue;
+        if (!deit[k] && Math.sqrt(Math.pow(pts[k].x - pts[k - 1].x, 2) + Math.pow(pts[k].y - pts[k - 1].y, 2) + Math.pow(pts[k].z - pts[k - 1].z, 2)) < 0.006) continue;
         var ap = typeof apl === "function" ? apl(pts[k - 1], pts[k]) : apl, pedacos;
-        if (TTv && Math.abs(pts[k - 1].y - yRun) < 1e-4 && Math.abs(pts[k].y - yRun) < 1e-4) {
+        if (deit[k]) {
           /* deitado no teto que varia: os pedaços da superfície, com o degrau na divisa */
-          var Dv = TTv.drapear([[pts[k - 1].x, pts[k - 1].z], [pts[k].x, pts[k].z]], base, yRun, { filtro: filtroT }), apD = ap;
+          var Dv = deit[k].D, k0 = k, apD = ap;
           pedacos = [];
           /* ⚠ a aplicação de cada pedaço pela SUPERFÍCIE em que ele corre (revisão adversarial, 18/12/2026). Roteiro do defeito: quarto
              com forro só em parte e laje por cima; o pedaço deitado fora do forro corre DENTRO da laje (2,815 m), mas herdava "forro"
@@ -693,8 +706,9 @@
           for (var iv = 1; iv < Dv.P.length; iv++) { var qa = { x: r4(Dv.P[iv - 1][0]), y: r4(Dv.P[iv - 1][1]), z: r4(Dv.P[iv - 1][2]) }, qb = { x: r4(Dv.P[iv][0]), y: r4(Dv.P[iv][1]), z: r4(Dv.P[iv][2]) }, apIv = apDe(Dv.sup[iv - 1]); pedacos = pedacos.concat(recortarLig(qa, qb).map(function (pq) { pq.ap = apIv; pq.drap = true; return pq; })); }
           /* ⚠ as rotas desta ligação são escolhidas no plano do yRun: o "corre por cima" compara com a SOMBRA do trecho nesse plano
              (o trecho deitado no teto inclinado tem outra altura e não seria visto — a segunda rota saía por cima da primeira) */
-          ctx.feitos.push({ p1: { x: pts[k - 1].x, y: yRun, z: pts[k - 1].z }, p2: { x: pts[k].x, y: yRun, z: pts[k].z }, sombra: true });
-        } else pedacos = recortarLig(noTetoLocal(pts[k - 1]), noTetoLocal(pts[k]));
+          k = deit[k0].fim;
+          for (var ks = k0; ks <= k; ks++) if (d2(pts[ks - 1], pts[ks]) >= 0.006) ctx.feitos.push({ p1: { x: pts[ks - 1].x, y: yRun, z: pts[ks - 1].z }, p2: { x: pts[ks].x, y: yRun, z: pts[ks].z }, sombra: true });
+        } else pedacos = recortarLig(noTeto(k - 1), noTeto(k));
         /* ⚠ o pedaço é medido DEPOIS de levado ao teto do lugar (22/12/2026). Roteiro do defeito: a sala de teto alto puxava a alimentação da
            luz do cômodo vizinho, de teto mais baixo. O caminho chegava à luz do vizinho no plano da sala e descia até ela; mas o trecho
            deitado já tinha sido levado ao teto do vizinho, e a descida virava um eletroduto de comprimento ZERO (lig-amb3-el-12), que o
@@ -713,6 +727,8 @@
         });
       }
     }
+    /* o degrau do teto não fura viga nem pilar (js/eletracado.js drapear): p, q = [x, y, z] */
+    function livreDeViga(p, q) { return !colide(ctx, { x: p[0], y: p[1], z: p[2] }, { x: q[0], y: q[1], z: q[2] }, cfg).length; }
     function vertOuDeitado(apH) { return function (a, b) { return Math.abs(a.y - b.y) > 0.05 && Math.abs(a.x - b.x) < 0.01 && Math.abs(a.z - b.z) < 0.01 ? "parede" : apH; }; }
     function conflito(r, oque) { if (r && r.conflito) out.avisos.push("eletroduto " + oque + " cruza " + r.conflito.map(function (q) { return q.tipo + " " + q.id; }).join(", ") + " (nenhuma das rotas ortogonais passa livre) — mude o caminho ou desvie à mão"); }
 

@@ -344,7 +344,8 @@
       } else if (nome === "image") {
         /* HIDRO-3D: <image data-im="chave" x y width height> = o raster (JPEG de info.imagensPorChave[chave]) desenhado NESTA ordem (atrás do que vem depois); sem data-im a imagem segue pulada */
         var ik = txt(a["data-im"]).replace(/[^A-Za-z0-9]/g, "");
-        if (ik && num(a.width, 0) > 0 && num(a.height, 0) > 0) { ops.push(g.rot ? (function () { var M = g.M, iw = num(a.width, 0), ih = num(a.height, 0), ix = num(a.x, 0), iy = num(a.y, 0), O = [M[0] * ix + M[2] * (iy + ih) + M[4], M[1] * ix + M[3] * (iy + ih) + M[5]]; return "q " + f(M[0] * iw * PT) + " " + f(-M[1] * iw * PT) + " " + f(-M[2] * ih * PT) + " " + f(M[3] * ih * PT) + " " + f(O[0] * PT) + " " + f((H - O[1]) * PT) + " cm /Im_" + ik + " Do Q"; })() : "q " + f(num(a.width, 0) * g.k * PT) + " 0 0 " + f(num(a.height, 0) * g.k * PT) + " " + f(X(num(a.x, 0), g)) + " " + f(Y(num(a.y, 0) + num(a.height, 0), g)) + " cm /Im_" + ik + " Do Q"); ims[ik] = 1; } else nPulado++;
+        if (ik && num(a.width, 0) > 0 && num(a.height, 0) > 0) { if (/rotate\(/.test(txt(a.transform))) { var gi = mulM(g.rot ? g.M : [g.k, 0, 0, g.k, g.tx, g.ty], matrizDe(a.transform, false)); g = { tx: g.tx, ty: g.ty, k: g.k, M: gi, rot: true }; }   /* o giro da própria imagem */
+        ops.push(g.rot ? (function () { var M = g.M, iw = num(a.width, 0), ih = num(a.height, 0), ix = num(a.x, 0), iy = num(a.y, 0), O = [M[0] * ix + M[2] * (iy + ih) + M[4], M[1] * ix + M[3] * (iy + ih) + M[5]]; return "q " + f(M[0] * iw * PT) + " " + f(-M[1] * iw * PT) + " " + f(-M[2] * ih * PT) + " " + f(M[3] * ih * PT) + " " + f(O[0] * PT) + " " + f((H - O[1]) * PT) + " cm /Im_" + ik + " Do Q"; })() : "q " + f(num(a.width, 0) * g.k * PT) + " 0 0 " + f(num(a.height, 0) * g.k * PT) + " " + f(X(num(a.x, 0), g)) + " " + f(Y(num(a.y, 0) + num(a.height, 0), g)) + " cm /Im_" + ik + " Do Q"); ims[ik] = 1; } else nPulado++;
       }
     }
     if (ocPend) emc(ocPend);
@@ -371,7 +372,7 @@
     pgs.forEach(function (p) { Object.keys(p.ocs || {}).forEach(function (nm) { p.ocs[nm].forEach(function (id) { if (ocIds.indexOf(id) < 0) ocIds.push(id); }); }); });
     var nPre = 5 + 2 * pgs.length + (Array.isArray(info.imagens) ? (info.imagens || []).filter(function (im) { return im && typeof im.jpeg === "string" && im.jpeg.length > 4 && num(im.pxW, 0) > 0 && num(im.pxH, 0) > 0 && pgs[num(im.pagina, 0)]; }).length : 0);
     var porChave0 = info.imagensPorChave || {}, nCh = 0, chv = [];
-    pgs.forEach(function (p) { (p.ims || []).forEach(function (k) { if (porChave0[k] && (typeof porChave0[k].jpeg === "string" || typeof porChave0[k].flate === "string") && chv.indexOf(k) < 0) { chv.push(k); nCh++; } }); });
+    pgs.forEach(function (p) { (p.ims || []).forEach(function (k) { if (porChave0[k] && (typeof porChave0[k].jpeg === "string" || typeof porChave0[k].flate === "string") && chv.indexOf(k) < 0) { chv.push(k); nCh++; if (porChave0[k].alfa) nCh++; } }); });
     var ocBase = nPre + nCh + 1, ocNum = {}, ocObjs = [];
     if (ocIds.length) {
       ocIds.forEach(function (id, i) { ocNum[id] = ocBase + i; ocObjs.push("<< /Type /OCG /Name (" + win1252(txt(cam && cam.nomes && cam.nomes[id] || id)) + ") /Intent /View >>"); });
@@ -478,7 +479,12 @@
       objs.push("<< /Type /XObject /Subtype /Image /Width " + Math.round(num(im.pxW, 1)) + " /Height " + Math.round(num(im.pxH, 1)) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + im.jpeg.length + " >>\nstream\n" + im.jpeg + "\nendstream");
     });
     /* por chave: JPEG (DCTDecode) ou RGB 8 bits deflate (FlateDecode, SEM perda — a vista 3D e o logo da folha) */
-    chavesUsadas.forEach(function (k) { var im = porChave[k], ehF = typeof im.flate === "string", dado = ehF ? im.flate : im.jpeg; objs.push("<< /Type /XObject /Subtype /Image /Width " + Math.round(num(im.pxW, 1)) + " /Height " + Math.round(num(im.pxH, 1)) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /" + (ehF ? "FlateDecode" : "DCTDecode") + " /Length " + dado.length + " >>\nstream\n" + dado + "\nendstream"); });
+    /* TRANSPARÊNCIA (im.alfa = canal alfa em deflate): vai num objeto /SMask, depois de todas as imagens; sem alfa o PDF sai byte a byte como antes */
+    var mascaras = [];
+    chavesUsadas.forEach(function (k) { var im = porChave[k], ehF = typeof im.flate === "string", dado = ehF ? im.flate : im.jpeg, sm = "";
+      if (im.alfa) { sm = " /SMask " + (baseCh + chavesUsadas.length + mascaras.length) + " 0 R"; mascaras.push("<< /Type /XObject /Subtype /Image /Width " + Math.round(num(im.pxW, 1)) + " /Height " + Math.round(num(im.pxH, 1)) + " /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length " + im.alfa.length + " >>\nstream\n" + im.alfa + "\nendstream"); }
+      objs.push("<< /Type /XObject /Subtype /Image" + sm + " /Width " + Math.round(num(im.pxW, 1)) + " /Height " + Math.round(num(im.pxH, 1)) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /" + (ehF ? "FlateDecode" : "DCTDecode") + " /Length " + dado.length + " >>\nstream\n" + dado + "\nendstream"); });
+    mascaras.forEach(function (o) { objs.push(o); });
     ocObjs.forEach(function (o) { objs.push(o); });
     extra.forEach(function (o) { objs.push(o || "null"); });
     var s = (itv ? "%PDF-1.7" : ocIds.length ? "%PDF-1.5" : "%PDF-1.4") + "\n%\xe2\xe3\xcf\xd3\n", offs = [];

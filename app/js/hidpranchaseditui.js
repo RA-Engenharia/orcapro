@@ -129,6 +129,7 @@
       var HC = global.HidCalcUI; if (HC && HC.porta) HC.porta(function () { refazerFoto(BF); }, "refazer as folhas");
       return null;
     }
+    if (r && r.cancelado) { ST.msg = "Ajuste guardado. As folhas ficaram como estavam."; atualizarPainel(BF); return null; }
     if (!r || !r.ok) { ST.msg = "Ajuste guardado. Para refazer a foto do 3D, dimensione de novo (Instalações › Dimensionar): ele entra na próxima geração."; atualizarPainel(BF); return null; }
     ST.msg = "Foto do 3D refeita com o seu ajuste."; repintar(BF);
     return r;
@@ -216,6 +217,8 @@
       doc.addEventListener("pointermove", mv, true); doc.addEventListener("pointerup", up, true);
     }
     camada.addEventListener("pointerdown", function (ev) {
+      if (BF._editor) return;   /* escrevendo: o clique fora só GRAVA o texto (quem trata é a tela da folha) */
+      if (BF._ferr && BF._ferr.id === tabId) return;   /* ⚠ com Texto/Linha armado o clique em cima de uma vista é DA FOLHA: a camada de ajuste engolia o clique e nada era escrito ali */
       var alvo = ev.target, p = mm(ev); if (!p) return;
       var el = alvo.closest ? alvo.closest("[data-hid-bloco],[data-hid-rot],[data-hid-alca],[data-hid-mold],[data-hid-tit]") : null; if (!el) return;
       ev.stopPropagation(); ev.preventDefault();
@@ -453,10 +456,14 @@
   function pdfVetorial(BF, itens, nome) {
     var S = dep("SvgPdf", "./svgpdf.js"), svgs = [], faltou = 0;
     if (!S || !S.pdf) return null;
+    var FP = global.FolhaPdf || (typeof require === "function" ? require("./folhapdf.js") : null);
+    /* vista arrastada para a folha e imagem/logo não entram por este caminho (só o SVG): devolve null e o PDF da folha sai pelo caminho geral, com tudo */
+    if (arr(itens).some(function (a) { return arr(a.folha.blocos).some(function (b) { return b.tipo === "viewport" || b.tipo === "vista" || b.tipo === "imagem" || (b.tipo === "desenho" && b.forma === "imagem"); }); })) return null;
     arr(itens).forEach(function (a) {
-      var id = txt(a.folha.imagemInteira).replace(/^hidsvg:/, "");
-      if (FOLHAS[id]) svgs.push(svgAtual(id));
-      else { var u = (BF._imagensExternas || {})[a.folha.imagemInteira]; if (u) svgs.push(svgDeUrl(u)); else faltou++; }
+      var id = txt(a.folha.imagemInteira).replace(/^hidsvg:/, ""), s = "";
+      if (FOLHAS[id]) s = svgAtual(id);
+      else { var u = (BF._imagensExternas || {})[a.folha.imagemInteira]; if (u) s = svgDeUrl(u); else faltou++; }
+      if (s) svgs.push(FP && FP.comBlocos ? FP.comBlocos(s, a.folha.blocos) : s);
     });
     if (!svgs.length || faltou) return null;
     var bytes = S.pdf(svgs, { titulo: txt(nome).replace(/\.pdf$/, ""), imagensPorChave: MODELO.imagens || {} });

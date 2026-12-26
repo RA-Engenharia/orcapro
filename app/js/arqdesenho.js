@@ -665,7 +665,76 @@
     });
     return q;
   }
-  /* rótulos de ambiente: nome, área, piso, pé-direito — no lugar livre mais perto do centro */
+  /* ⚠ O NOME QUE NÃO CABE VAI PARA FORA, COM UMA GUIA (25/12/2026, casa de referência; a regra da prancha elétrica, js/elepranchas.js nomeComGuia, agora também no fundo do hidro). Roteiro do
+     defeito: banho de 6 m² na 1:100, com louça, tubo e rótulo de DN; o nome não tinha lugar livre e saía sobre fundo branco em cima do tubo. Como no desenho feito à mão: o nome fica no
+     lugar livre mais perto e uma linha fina termina num ponto cheio DENTRO do ambiente. Dentro de OUTRO cômodo só se não houver lugar fora de todos.
+     gu = { area: [x0, y0, x1, y1] (papel: o bloco da vista), tubo: camada que a guia evita cruzar }. A guia fica em D._guias (quem vem depois desvia dela). */
+  function nomeComGuia(D, M, a, ambientes, nome, h, gu) {
+    var G = GEO(), A = AP(), P = arr(a.pts).map(function (p) { return M.Pp(p); }), b0 = P.length > 2 ? G.bbox(P) : null, pf = M.P(a.cx, a.cz), w = largTexto(nome, h) + 1, hB = h * 1.25, alc = 55, alvos = [], cand = [], melhor = null, bc = 1e18, x, y, i;
+    if (!b0) return false;
+    var ar = gu.area || [b0[0] - alc, b0[1] - alc, b0[2] + alc, b0[3] + alc], jan = [Math.min(b0[0], pf[0] - alc), Math.min(b0[1], pf[1] - alc), Math.max(b0[2], pf[0] + alc), Math.max(b0[3], pf[1] + alc)];
+    var tb = arr(D.tb).filter(function (t) { return cruzaCaixa(t, jan, 0); }), sg = [], tubo = [];
+    arr(D.sg).forEach(function (q, k) { if (Math.max(q[0], q[2]) < jan[0] || Math.min(q[0], q[2]) > jan[2] || Math.max(q[1], q[3]) < jan[1] || Math.min(q[1], q[3]) > jan[3]) return; (arr(D.sgc)[k] === gu.tubo ? tubo : sg).push(q); });
+    function semTraco(L, b) { for (var k = 0; k < L.length; k++) if (A.dentroCaixa(L[k], b)) return false; return true; }
+    function folga(b, f) { return [b[0] - f, b[1] - f, b[2] + f, b[3] + f]; }
+    function semTexto(b, f) { return !tb.some(function (t) { return cruzaCaixa(t, b, f); }); }
+    function cruzam(p, q, s) { var d = (q[0] - p[0]) * (s[3] - s[1]) - (q[1] - p[1]) * (s[2] - s[0]), u, v; if (Math.abs(d) < 1e-12) return false; u = ((s[0] - p[0]) * (s[3] - s[1]) - (s[1] - p[1]) * (s[2] - s[0])) / d; v = ((s[0] - p[0]) * (q[1] - p[1]) - (s[1] - p[1]) * (q[0] - p[0])) / d; return u >= 0 && u <= 1 && v >= 0 && v <= 1; }
+    function borda(p) { var m = 1e9; P.forEach(function (q, k) { var r = P[(k + 1) % P.length], dx = r[0] - q[0], dy = r[1] - q[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / L2)) : 0; m = Math.min(m, Math.hypot(p[0] - q[0] - t * dx, p[1] - q[1] - t * dy)); }); return m; }
+    /* ⚠ ANTES DA GUIA, DENTRO MESMO SOBRE A LOUÇA (25/12/2026, casa de referência: LAVABO, LAVANDERIA e DEPÓSITO jogados para fora na planta de esgoto): a louça e o móvel são fundo cinza e o
+       nome pode passar por cima deles, com máscara; texto, tubo e parede continuam proibidos. A letra encolhe até 1,8 mm. */
+    var pc = null, miolo = P.length > 2 ? G.bbox(P) : null, hs = [h, h * 0.9, Math.max(1.8, h * 0.82)], iH;
+    for (iH = 0; iH < hs.length && !pc; iH++) {
+      var wH = largTexto(nome, hs[iH]) + 0.4, aH = hs[iH] * 1.1;
+      for (y = miolo[1] + aH / 2; y <= miolo[3] - aH / 2; y += 0.6) for (x = miolo[0] + wH / 2; x <= miolo[2] - wH / 2; x += 0.6) {
+        var bi = [x - wH / 2, y - aH / 2, x + wH / 2, y + aH / 2];
+        if (pc && Math.hypot(x - pf[0], y - pf[1]) >= pc.d) continue;
+        if (![[bi[0], bi[1]], [bi[2], bi[1]], [bi[0], bi[3]], [bi[2], bi[3]]].every(function (q) { return G.pontoEmPol(q, P); })) continue;
+        if (!semTexto(bi, 0.4) || !semTraco(tubo, folga(bi, 0.4)) || naArea(M, gu.paredes, bi)) continue;
+        pc = { x: x, y: y, d: Math.hypot(x - pf[0], y - pf[1]), h: hs[iH], b: bi };
+      }
+    }
+    if (pc) { if (!semTraco(sg, pc.b)) mascara(D, [pc.b[0] - 0.1, pc.b[1] - 0.1, pc.b[2] + 0.1, pc.b[3] + 0.1]); D.texto(pc.x, pc.y + pc.h * 0.36, nome, pc.h, { al: "C" }); return true; }
+    /* onde a guia termina: dentro do ambiente, longe da parede, fora de texto e de tubo (sobre a louça só se não houver piso livre) */
+    [true, false].forEach(function (limpo) {
+      if (alvos.length) return;
+      for (y = b0[1] + 0.8; y < b0[3]; y += 1.1) for (x = b0[0] + 0.8; x < b0[2]; x += 1.1) {
+        var bA = [x - 0.6, y - 0.6, x + 0.6, y + 0.6];
+        if (G.pontoEmPol([x, y], P) && borda([x, y]) >= 0.9 && semTexto(bA, 0.2) && semTraco(tubo, bA) && (!limpo || semTraco(sg, bA))) alvos.push([x, y]);
+      }
+    });
+    if (!alvos.length) return false;
+    var outros = arr(ambientes).filter(function (q) { return q !== a && arr(q.pts).length > 2; }).map(function (q) { return q.pts.map(function (p) { return M.Pp(p); }); });
+    for (y = Math.max(ar[1], pf[1] - alc) + hB / 2; y <= Math.min(ar[3], pf[1] + alc) - hB / 2; y += 1.5) for (x = Math.max(ar[0], pf[0] - alc) + w / 2; x <= Math.min(ar[2], pf[0] + alc) - w / 2; x += 1.5) cand.push([x, y, Math.hypot(x - pf[0], y - pf[1])]);
+    cand.sort(function (p, q) { return p[2] - q[2]; });
+    var raio = alvos.reduce(function (m, q) { return Math.max(m, Math.hypot(q[0] - pf[0], q[1] - pf[1])); }, 0);
+    function busca(nMiras, nLugares) {
+    for (i = 0; i < cand.length && nLugares > 0 && cand[i][2] - raio - w / 2 - 1 <= bc; i++) {   /* daí em diante nem a guia mais curta ganharia */
+      var c = cand[i], b = [c[0] - w / 2, c[1] - hB / 2, c[0] + w / 2, c[1] + hB / 2];
+      if (!semTexto(b, 0.6) || !semTraco(tubo, folga(b, 0.5)) || !semTraco(sg, folga(b, 0.5)) || naArea(M, gu.paredes, b)) continue;
+      nLugares--;
+      var noOutro = outros.some(function (O) { return G.pontoEmPol([c[0], c[1]], O) || G.pontoEmPol([b[0], c[1]], O) || G.pontoEmPol([b[2], c[1]], O); }) ? 30 : 0;
+      [[b[0] - 0.7, c[1]], [b[2] + 0.7, c[1]], [c[0], b[1] - 0.5], [c[0], b[3] + 0.5]].forEach(function (de, is) {
+        alvos.map(function (q) { return { q: q, d: Math.hypot(q[0] - de[0], q[1] - de[1]) + noOutro + (is > 1 ? 1.5 : 0) }; }).sort(function (p, q) { return p.d - q.d; }).slice(0, nMiras).forEach(function (t) {
+          if (t.d >= bc) return;
+          if (tb.some(function (bT) { return !!A.dentroCaixa([de[0], de[1], t.q[0], t.q[1]], [bT[0] - 0.3, bT[1] - 0.3, bT[2] + 0.3, bT[3] + 0.3]); })) return;
+          var custo = t.d + 6 * tubo.filter(function (s) { return cruzam(de, t.q, s); }).length + 0.3 * Math.min(12, sg.filter(function (s) { return cruzam(de, t.q, s); }).length);
+          if (custo < bc) { bc = custo; melhor = { c: c, de: de, ate: t.q }; }
+        });
+      });
+    }
+    }
+    busca(5, Infinity);
+    /* ⚠ SEGUNDA VOLTA (25/12/2026): num banho cheio de rótulo as 5 miras mais perto tinham todas um texto no caminho da guia, e "BANHO DA SUÍTE 3" ficou sem nome na planta de esgoto com meio cômodo
+       de piso livre do outro lado. Antes de desistir, os lugares mais perto tentam também as outras miras. */
+    if (!melhor) busca(60, 600);
+    if (!melhor) return false;
+    var pt = []; for (i = 0; i < 8; i++) pt.push([melhor.ate[0] + 0.45 * Math.cos(i * Math.PI / 4), melhor.ate[1] + 0.45 * Math.sin(i * Math.PI / 4)]);
+    D.linha(melhor.de[0], melhor.de[1], melhor.ate[0], melhor.ate[1], "ARQ-LIDER"); D.cheio(pt, "#000", ' data-cam="ARQ-LIDER"');
+    D.texto(melhor.c[0], melhor.c[1] - hB / 2 + h * 0.98, nome, h, { al: "C" });
+    (D._guias = D._guias || []).push([melhor.de[0], melhor.de[1], melhor.ate[0], melhor.ate[1]]);
+    return true;
+  }
+  /* rótulos de ambiente: nome, área, piso, pé-direito — no lugar livre mais perto do centro. o.guia = a saída do nome que não cabe dentro (nomeComGuia) */
   function rotulosAmbientes(D, M, ambientes, o) {
     o = o || {};
     var semLugar = [];
@@ -678,6 +747,7 @@
       jogos.push([nome, ar], [nome]);
       var cc = rotuloBloco(D, c, null, area, { jogos: jogos.map(function (j) { return j.filter(function (x) { return !!x; }); }), h: 2.4 });
       /* R02: sem lugar livre para o bloco inteiro, o NOME entra sobre máscara dentro do ambiente (a área e o piso estão no quadro de acabamentos) */
+      if (!cc && o.guia) cc = nomeComGuia(D, M, a, ambientes, txt(a.nome).toUpperCase(), 2.2, o.guia);
       if (!cc && o.forcar !== false) cc = rotuloLivre(D, c, txt(a.nome).toUpperCase(), 2.4, arr(a.pts).map(function (p) { return M.Pp(p); }));
       if (!cc) semLugar.push(a.nome);
     });

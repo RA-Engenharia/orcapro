@@ -187,6 +187,7 @@
 
     _levarParaOutraTela: function (win, recado) {
       var self = this;
+      if (win && win.demo3dBarrada) return;   /* na demonstração a janela não abriu (js/demo3d.js): não dizer que abriu, nem pedir permissão das telas */
       var arraste = function () { self._toast(recado || "Janela aberta. Arraste-a para o outro monitor — o que você gravar numa aparece na outra.", "ok"); };
       if (typeof global.getScreenDetails !== "function") { arraste(); return; }
       var jaPediu = false;

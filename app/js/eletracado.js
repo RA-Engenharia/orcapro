@@ -188,12 +188,30 @@
       if (G.length === 1 && !G[0].S) {   /* nenhum teto no caminho todo: na altura de antes (pendência de quem chama) */
         return { P: P2.map(function (p) { return [p[0], yFalta, p[1]]; }), sup: P2.slice(1).map(function () { return null; }), semTeto: true };
       }
+      /* ⚠ O DEGRAU NÃO FURA A VIGA (25/12/2026). Roteiro do defeito: a laje rebaixada do banho encosta na laje do hall numa VIGA (é onde
+         o degrau de laje sempre fica); o eletroduto descia dentro dela e corria 7 cm pelo concreto da viga até a laje baixa. O pedaço
+         ALTO segue por cima da viga, no enchimento do rebaixo, e o degrau vai para depois dela: o 1º ponto, até 60 cm para o lado do
+         teto mais baixo, em que o pedaço alto, o degrau e o pedaço baixo ficam livres. Sem ponto livre nada muda (quem audita acusa). */
+      function foraDaViga(g0, g1, ya, yb) {
+        var desce = ya > yb, alto = Math.max(ya, yb), baixo = Math.min(ya, yb), b0 = g1.b, dB = (am[g1.j0 - 1].d + am[g1.j0].d) / 2;
+        function ruim(c, fim) { var A = [c.x, alto, c.z], B = [c.x, baixo, c.z]; return !opc.livre([b0[0], alto, b0[1]], A) || !opc.livre(A, B) || !opc.livre(B, [fim.x, baixo, fim.z]); }
+        function longe(j, passo, lim) { var q = am[j]; while (j !== lim && Math.abs(am[j + passo].d - dB) <= 0.60 && am[j + passo].seg === am[g1.j0].seg) { j += passo; q = am[j]; } return q; }
+        var ini = { x: b0[0], z: b0[1] };
+        if (desce) {
+          if (!ruim(ini, longe(g1.j0, 1, g1.j1))) return;
+          for (var j = g1.j0; j < g1.j1 && am[j].d <= dB + 0.60; j++) if (!ruim(am[j], longe(j, 1, g1.j1))) { g0.j1 = j; g1.j0 = j + 1; g1.b = [am[j].x, am[j].z]; return; }
+        } else {
+          if (!ruim(ini, longe(g1.j0 - 1, -1, g0.j0))) return;
+          for (var i = g1.j0 - 1; i > g0.j0 && am[i].d >= dB - 0.60; i--) if (!ruim(am[i], longe(i, -1, g0.j0))) { g0.j1 = i - 1; g1.j0 = i; g1.b = [am[i].x, am[i].z]; return; }
+        }
+      }
       /* as divisas: a bissecção (1 mm) ou, fora de parede, a parede mais perto pelo lado do teto mais baixo */
       for (var gb = 1; gb < G.length; gb++) {
         var g0 = G[gb - 1], g1 = G[gb], A0 = am[g1.j0 - 1], B0 = am[g1.j0], lo = [A0.x, A0.z], hi = [B0.x, B0.z];
         if (A0.seg === B0.seg) for (var it = 0; it < 10; it++) { var mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]; if (cls(mid[0], mid[1]) === g1.S) hi = mid; else lo = mid; }
         var xb = (lo[0] + hi[0]) / 2, zb = (lo[1] + hi[1]) / 2, ya2 = yTubo(g0.S, xb, zb), yb2 = yTubo(g1.S, xb, zb);
         g1.b = [xb, zb];
+        if (opc.livre && Math.abs(ya2 - yb2) >= 0.02 && !opc.parede) foraDaViga(g0, g1, ya2, yb2);
         if (Math.abs(ya2 - yb2) < 0.02 || !opc.parede || opc.parede(xb, zb, Math.min(ya2, yb2), Math.max(ya2, yb2), 0.10)) continue;
         var dB = (A0.d + B0.d) / 2, achou = null;
         if (ya2 < yb2) { for (var j1 = g1.j0 - 1; j1 > g0.j0 && am[j1].d >= dB - 0.60 && achou == null; j1--) if (opc.parede(am[j1].x, am[j1].z, ya2, yb2, 0.02)) achou = j1; if (achou != null) { g0.j1 = achou - 1; g1.j0 = achou; g1.b = [am[achou].x, am[achou].z]; } }

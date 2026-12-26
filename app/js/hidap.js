@@ -128,6 +128,7 @@
       premissa("intensidade pluviométrica", r.valor_mm_h + " mm/h — informada pelo projetista: " + cfg.fonteIntensidade, "entrada");
       r.status = "ok"; return r;
     }
+    if (cfg.cidade && cfg.avisoCidade) aviso(out.avisos, "aviso", cfg.avisoCidade, [], { texto: "conferir a cidade da chuva" });   /* a cidade não é a da obra nem foi escolhida: quem chama explica (js/hidcalcui.js avisoCidade) */
     /* Tabela 5 e IDF da cidade ANTES do posto: o posto confirmado só vale quando as duas falham (decisão do RT, 11/12/2026) — projeto antigo que
        guardou um posto para cidade que agora tem Tabela 5 ou IDF passa a usar a fonte nova, com aviso (valor antigo e novo) */
     var pre = cfg.cidade && T != null ? { c: NR().consulta("ap.intensidade.localidade", { localidade: cfg.cidade, periodo_anos: T }, "intensidade_mm_h"), ei: idfDaCidade(cfg.cidade, T, ctx, "pluvial — intensidade") } : null;

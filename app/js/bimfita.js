@@ -331,17 +331,22 @@
     { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] }
   ];
   var ABA_INSTALACOES = [
-    { nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo"] },
+    /* 25/12/2026: "Instalações do IFC" veio para a coluna do "Tubos do DWG" (as duas trazem rede de fora): sozinha no Projeto inteligente abria uma coluna de ~130 px */
+    { nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo", "ifc-instalacoes-hid"] },
     /* rodada 5: "Traçar neste ambiente" e "Traçar o projeto todo" (js/hidkitui.js) já se diziam deste painel e caíam no "Mais" */
     /* rodada 6 (11/12/2026): o "Auditar ambientes" é VERIFICAÇÃO e foi para o Verificar e documentar — sozinho numa coluna aqui ele
        alargava o painel em ~140 px e, a 1440 px, o Verificar e documentar ia inteiro para o "Mais painéis" */
-    { nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-equipar", "ifc-instalacoes-hid"] },
+    { nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-equipar"] },
     { nome: "Rede de tubos", ids: ["cota", { grupo: "gm-cota-rede", rotulo: "Cotar a\nrede", icone: "regua", disc: "hidraulica", grande: true,
         dica: "Cota e numera a rede de uma vez: os trechos iguais ao último tocado, a rede inteira à vista, a numeração R01-T001…, a planilha por ramal e a limpeza das cotas.",
-        itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] }] },
-    /* ETIQUETAS DE TUBO (F4 da noite de 01/12/2026, js/hidetiquetasui.js): etiquetar a vista, arrumar, seta de escoamento e cota de fundo */
-    { nome: "Anotar", ids: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] },
-    { nome: "Verificar e documentar", ids: ["verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
+        itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] },
+      /* ETIQUETAS DE TUBO (F4 da noite de 01/12/2026, js/hidetiquetasui.js): etiquetar a vista, arrumar, seta de escoamento e cota de fundo.
+         25/12/2026: eram cinco botões grandes num painel próprio (~400 px) que a 1440 px não cabia; ficam num botão com ▾, irmão do "Cotar a rede" */
+      { grupo: "gm-etq-rede", rotulo: "Etiquetar\nos tubos", icone: "nota", disc: "hidraulica", grande: true,
+        dica: "Etiqueta os tubos da planta aberta (sistema, DN e inclinação): todos, só os que faltam, arrumar as etiquetas, seta de escoamento e cota de fundo.",
+        itens: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] }] },
+    /* 25/12/2026: o "Detalhe" (retângulo na planta → corte com chamadas, js/detalhecorte.js) não estava na lista e caía no "Mais painéis" */
+    { nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
   ];
   /* 14/11/2026 — a ELÉTRICA ganhou aba própria (pedido do Rogério: a faixa única de Instalações não cabia e o "Mais painéis" a engolia).
      Hidrossanitário fica em `instalacoes` (o id é o que os módulos de hidro e a vista Instalações conhecem); nenhum id mudou de nome.
@@ -437,7 +442,7 @@
      "Mais painéis". Anotar = medir, cotar, escrever e identificar; DETALHAR = o desenho 2D de detalhe, as revisões e a documentação
      (o Detail do Revit). Nenhum id, ação ou atalho mudou. */
   var ABA_DETALHAR = [
-    { nome: "Detalhe 2D", ids: ["p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
+    { nome: "Detalhe 2D", ids: ["detalhe-area", "p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
     /* B3 (01/12): o desenho na folha tem painel próprio — sem estar aqui ia para "Mais" e ninguém achava. Rodada 8: veio da Folhas para
        cá — linha, retângulo, círculo, imagem, norte, escala e nuvem são desenho 2D, como a linha de detalhe */
     { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
@@ -687,10 +692,20 @@
       for (var i = A.length - 1; i >= 0; i--) if (A[i].tipo !== "backstage" && !arr(A[i].paineis).length) A.splice(i, 1);
       this._ordenar();
       this._orgAssin = this._assinFita();
+      this._ligarGrupos();
       if (ctx) this.aplicarContexto(ctx);
       var ids = r.ids(), vistos = {}, rep = [];
       ids.forEach(function (id) { if (vistos[id]) rep.push(id); vistos[id] = 1; });
       return { ok: !rep.length, repetidos: rep, antes: antes, depois: ids.length };
+    },
+
+    /* ⚠ o submenu cujos comandos chegam DEPOIS (o grupo hidro carrega sob demanda) só nasce nesta reorganização: o `registrar` abaixo já passou, e o botão
+       aparecia sem abrir nada (25/12/2026, "Etiquetar os tubos"). Só entra o que ainda não tem ação. */
+    _ligarGrupos: function () {
+      var r = R(), c = CMD(), self = this, novos = {}, n = 0; if (!r || !c || !c.tem || !this._G) return 0;
+      this.grupos().forEach(function (g) { if (r.comando(g.grupo) && !c.tem(g.grupo)) { novos[g.grupo] = function () { return self.menuGrupo(g.grupo); }; n++; } });
+      if (n) c.registrar(novos);
+      return n;
     },
 
     /* ============================================================ CATEGORIA DA SELEÇÃO */

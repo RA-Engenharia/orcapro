@@ -67,6 +67,13 @@
   function HAQ() { return dep("HidAQ", "./hidaq.js"); }
   function HHi() { return dep("HidHidraulica", "./hidhidraulica.js"); }
   function arr(a) { return Array.isArray(a) ? a : []; }
+  /* ⚠ o laço engrossa o DN até onde dá e PARA quando o ponto não tem saída: um DN maior na proposta não prova que a pressão foi atendida. Se com os DN propostos ainda sobra ponto ou nó
+     abaixo do mínimo, não se oferece "aumentar o DN": a pessoa pagaria tubo maior e continuaria sem pressão */
+  function acaoDePressao(R2, acao) {
+    var falta = arr(R2 && R2.pontos).some(function (p) { return p.ok === false; }) ||
+      arr(R2 && R2.verificacoes).some(function (v) { return /press/i.test(v.nome) && /m[ií]nima/i.test(v.nome) && v.status === "reprovado"; });
+    return falta ? null : acao;
+  }
   function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
   function txt(v) { return v == null ? "" : String(v); }
   var CASAS = 10000;   // hid:ok 4 casas do biminst
@@ -759,7 +766,8 @@
         out.hidraulica.push(resumo);
         var acao = mud.length ? { tipo: "dn", mudancas: mud, texto: "aumentar o DN: " + mud.slice(0, 4).map(function (m) { return m.id + " " + m.de + " → " + m.para; }).join("; ") + (mud.length > 4 ? " e mais " + (mud.length - 4) + " trecho(s)" : "") } : null;   // hid:ok até 4 itens no texto
         if (vRep.length) out.pendencias.push({ chave: "ta.aq_velocidade", texto: "Água quente do aquecedor " + fA.id + ": velocidade acima do limite da NBR 5626 em " + vRep.length + " trecho(s) (" + vRep.slice(0, 4).map(function (v) { return v.alvo + " " + f2(v.valor) + " > " + f2(v.limite) + " m/s"; }).join("; ") + ")" + (acao ? " — Corrigir aumenta o DN" : " — sem DN comercial que resolva: divida o ramal"), elementos: vRep.map(function (v) { return String(v.alvo); }), gravidade: "erro", acao: acao });   // hid:ok até 4 itens no texto
-        if (pRep.length) out.pendencias.push({ chave: "ta.aq_pressao", texto: "Água quente do aquecedor " + fA.id + ": " + pRep.length + " nó(s) da rede sem a pressão mínima da NBR 5626 com " + f2(carga) + " kPa na saída do aquecedor (" + pRep.slice(0, 4).map(function (v) { return v.alvo + " " + f2(v.valor) + " < " + f2(v.limite) + " kPa"; }).join("; ") + ")" + (acao ? " — Corrigir aumenta o DN no caminho do ponto crítico" : " — aumentar DN não resolve: eleve o reservatório ou pressurize"), elementos: pRep.map(function (v) { return String(v.alvo); }), gravidade: "erro", acao: acao });   // hid:ok até 4 itens no texto
+        var acaoP = acaoDePressao(R2, acao);
+        if (pRep.length) out.pendencias.push({ chave: "ta.aq_pressao", texto: "Água quente do aquecedor " + fA.id + ": " + pRep.length + " nó(s) da rede sem a pressão mínima da NBR 5626 com " + f2(carga) + " kPa na saída do aquecedor (" + pRep.slice(0, 4).map(function (v) { return v.alvo + " " + f2(v.valor) + " < " + f2(v.limite) + " kPa"; }).join("; ") + ")" + (acaoP ? " — Corrigir aumenta o DN no caminho do ponto crítico" : " — aumentar DN não resolve: eleve o reservatório ou pressurize"), elementos: pRep.map(function (v) { return String(v.alvo); }), gravidade: "erro", acao: acaoP });   // hid:ok até 4 itens no texto
         if (!vRep.length && !pRep.length) out.decisoes.push({ id: "aq.hidraulica", texto: "Água quente do aquecedor " + fA.id + ": velocidade e pressão conferidas pela NBR 5626 (método dos pesos, js/hidaq.js) com o DN traçado — " + (pDin != null ? f2(carga) + " kPa informados na saída do aquecedor" : "velocidade conferida; a pressão foi conferida contra o TETO de " + f2(carga) + " kPa (pressão estática máxima), não contra a pressão real") + "." });
         if (pDin == null) out.pendencias.push({ chave: "ta.aq_pressao_entrada", texto: "Água quente do aquecedor " + fA.id + ": a pressão REAL na saída do aquecedor depende da água fria na entrada dele menos a perda do aparelho (catálogo) — rode o Dimensionar (pressão do reservatório) para conferir a pressão mínima dos pontos", elementos: [String(fA.id)], gravidade: "pendencia" });
       });
@@ -779,7 +787,7 @@
     return ids;
   }
 
-  var HidAQTraco = { VERSAO: 2, tracar: tracar, aquecedores: aquecedores, anteriores: anteriores };
+  var HidAQTraco = { VERSAO: 2, tracar: tracar, aquecedores: aquecedores, anteriores: anteriores, _int: { acaoDePressao: acaoDePressao } };
   global.HidAQTraco = HidAQTraco;
   if (typeof module !== "undefined" && module.exports) module.exports = HidAQTraco;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

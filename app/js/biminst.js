@@ -424,6 +424,9 @@
     /* FRENTE H8 (21/10/2026): as SAÍDAS LIVRES da caixa d'água (js/hidbarrilete.js) — extravasor e limpeza (descarga livre e visível),
        a ventilação do barrilete, a espera do alimentador da boia e o respiro do boiler: extremidade aberta que a R-E2 permite */
     if (t.continua && o.saidaLivre != null && o.saidaLivre !== "") t.saidaLivre = txt(o.saidaLivre).slice(0, 120);
+    /* 25/12/2026: de QUAL parte da caixa d'água é o tubo (js/hidbarrilete.js: alimentacao, extravasor, limpeza, barrilete…). Só a operação sabia; o estado aplicado não guardava, e a folha
+       chamava a alimentação que sobe da rua até a boia de "coluna de água fria" e punha o DN dela no barrilete. */
+    if (o.bar != null && o.bar !== "" && o.barParte) { t.bar = txt(o.bar).slice(0, 120); t.barParte = txt(o.barParte).slice(0, 40); }
     /* QUALIDADE VISUAL 1 (juntas, 17/10/2026): como esta ponta do tubo encontra a PONTA de uma conexão de esgoto —
        "luva" (padrão: luva de verdade, no quantitativo), "bolsa" (a bolsa do próprio tubo) ou "invertida" (luva contra
        o fluxo: aviso com o motivo). Ausente = luva. juntaIni vale para p1, juntaFim para p2. */
@@ -1019,6 +1022,9 @@
   function conexaoNoCatalogo(material, tipo, chave) {
     var GD = dep("HidGeoDados", "./biminstgeodados.js"), k = txt(chave);
     if (!GD) return false;
+    /* a série R escreve a junção dupla pelas bocas ("100x100"), a série normal pelo DN ("100"): sem olhar as duas, a peça FORÇADA na série R era
+       recusada como "não existe no catálogo" com ela listada na ficha */
+    if (tipo === "juncao_dupla" && k.indexOf("x") < 0 && conexaoNoCatalogo(material, tipo, k + "x" + k)) return true;
     /* M7 (frente 1c): a peça SEM COTA (a ficha lista, sem tabela dimensional) também existe no catálogo — a junção de redução 75×50 (Amanco 11705) é assim */
     return ["conexoes", "conexoesBrutas"].some(function (q) { var m = GD[q] && GD[q][material]; return !!(m && m[tipo] && m[tipo][k]); }) ||
            arr(GD.semCota).some(function (r) { return !!r && r.material === material && r.tipo === tipo && txt(r.dn) === k; });
@@ -1098,6 +1104,33 @@
     /* a curva de transposição atrás de uma subida vertical: o lado do arco (horizontal) vem do trecho que leva a peça (transpLado); sem ele o arco é para cima */
     if (tipo === "curva_transposicao") { var rL = ramos.filter(function (r) { return r.pecaLinha === tipo && r.transpLado; })[0]; if (rL) cxF.cima = [rL.transpLado.x, 0, rL.transpLado.z]; }
     return [cxF];
+  }
+  /* CRUZETA: só onde o fabricante tem a peça. Soldável marrom: Tigre 22090259 (DN 25) e 22090500 (DN 50), catálogo predial p. 7
+     (dados-fonte/hidro/catalogos/tigre-soldavel.json). js/hidlados.js lê esta mesma tabela. */
+  var CRUZETA_DN = { pvc_soldavel: [25, 50] };   // hid:ok DN do catálogo
+  /* os quatro ramos formam a junção dupla? { ok, dn } | { ok:false, motivo }. A linha = o par mais alinhado; os outros dois a 25–65° (a mesma janela da
+     junção simples), em lados opostos, vindos do mesmo lado da linha e, no esgoto/pluvial, de montante; os dois da linha e os dois ramais no mesmo DN */
+  function juncaoDuplaDoNo(ramos, sistema) {
+    var par = null, best = 999, i, j;
+    for (i = 0; i < 4; i++) for (j = i + 1; j < 4; j++) { var d = desvio(ramos[i].dir, ramos[j].dir); if (d < best) { best = d; par = [i, j]; } }
+    var resto = [0, 1, 2, 3].filter(function (k) { return k !== par[0] && k !== par[1]; });
+    var ra = ramos[par[0]], rb = ramos[par[1]], rc = ramos[resto[0]], rd = ramos[resto[1]];
+    /* quando os dois ramais também são opostos entre si, o par "mais alinhado" pode empatar (cruz a 90°): a junção dupla exige os ramais a 45° */
+    if (best > 15) return { ok: false, motivo: "sem um tubo principal reto" };
+    function beta(r) { return grau(Math.abs(dot(r.dir, ra.dir))); }
+    if (!(beta(rc) >= 25 && beta(rc) <= 65 && beta(rd) >= 25 && beta(rd) <= 65)) return { ok: false, motivo: "os ramais não chegam a 45° do tubo principal" };
+    function fora(r) { var c = dot(r.dir, ra.dir), v = { x: r.dir.x - ra.dir.x * c, y: r.dir.y - ra.dir.y * c, z: r.dir.z - ra.dir.z * c }, L = Math.sqrt(dot(v, v)) || 1; return { x: v.x / L, y: v.y / L, z: v.z / L }; }
+    if (dot(fora(rc), fora(rd)) > -0.7) return { ok: false, motivo: "os dois ramais não estão em lados opostos do tubo principal" };
+    if (dot(rc.dir, ra.dir) * dot(rd.dir, ra.dir) <= 0) return { ok: false, motivo: "os dois ramais vêm de sentidos contrários do tubo principal" };
+    if (sistema === "esgoto" || sistema === "pluvial") {
+      var dy = ra.dir.y - rb.dir.y, jus = Math.abs(dy) > EPS_FLUXO ? (dy < 0 ? ra : rb) : (ra.jus && !rb.jus ? ra : (rb.jus && !ra.jus ? rb : null));
+      if (jus && ((!rc.jus && dot(rc.dir, jus.dir) > 0) || (!rd.jus && dot(rd.dir, jus.dir) > 0))) return { ok: false, motivo: "um ramal entra CONTRA o fluxo da linha principal" };
+    }
+    var dn = Math.round(ra.dn);
+    if ([rb, rc, rd].some(function (r) { return Math.abs(r.dn - ra.dn) >= 0.5; }))
+      return { ok: false, motivo: "junção dupla com DN diferentes (" + [ra, rb, rc, rd].map(function (r) { return Math.round(r.dn); }).join("/") + ") não existe no catálogo" };
+    if ([rb, rc, rd].some(function (r) { return r.material !== ra.material; })) return { ok: false, motivo: "junção dupla com materiais diferentes" };
+    return { ok: true, dn: dn };
   }
   /* decide a conexão de UM nó de UM sistema. ramos = [{trecho, dir, dn, material, aplicacao, passante}] */
   function decidir(ramos, sistema, conector, avisos) {
@@ -1267,7 +1300,26 @@
       return out;
     }
     if (n === 4) {
-      avisos.push("nó com quatro trechos (cruzeta): a SINAPI 06/2026 não tem cruzeta nesta tabela — desdobre em dois tês ou orce à parte");
+      var grav4 = sistema === "esgoto" || sistema === "pluvial" || sistema === "ventilacao";
+      if (!grav4) {
+        /* ⚠ CRUZETA SÓ ONDE O FABRICANTE TEM (CRUZETA_DN): fora disso o nó continua marcado como cruzeta, sem preço, e o aviso diz que ela não existe
+           — antes "Cruzeta DN 32" entrava na lista de material como se fosse peça de loja */
+        var dnC = Math.round(maior.dn), temC = CRUZETA_DN[maior.material] || [];
+        var iguaisC = ramos.every(function (r) { return Math.abs(r.dn - maior.dn) < 0.5 && r.material === maior.material; });
+        avisos.push(iguaisC && temC.indexOf(dnC) >= 0
+          ? "nó com quatro trechos (cruzeta DN " + dnC + "): a SINAPI 06/2026 não tem composição de cruzeta — orce à parte ou desdobre em dois tês"
+          : "nó com quatro trechos: cruzeta de " + ((MATERIAIS[maior.material] || {}).nome || maior.material) + " DN " + dnC + " não existe no catálogo dos fabricantes" +
+            (temC.length ? " (só DN " + temC.join(" e ") + ", com as quatro bocas iguais)" : "") + " — desdobre em dois tês");
+        cx("cruzeta", maior.dn);
+        return out;
+      }
+      /* JUNÇÃO DUPLA (pedido do RT): dois ramais a 45°, um de cada lado do tubo principal, a favor do escoamento, chegando no mesmo ponto = UMA peça.
+         Antes saía "cruzeta" de esgoto, que não existe em catálogo nenhum */
+      var jd = juncaoDuplaDoNo(ramos, sistema);
+      if (jd.ok && conexaoNoCatalogo(maior.material, "juncao_dupla", txt(jd.dn))) { cx("juncao_dupla", jd.dn); return out; }
+      avisos.push("nó com quatro trechos: " + (jd.ok
+        ? "junção dupla DN " + jd.dn + " de " + ((MATERIAIS[maior.material] || {}).nome || maior.material) + " não existe no catálogo dos fabricantes"
+        : jd.motivo) + " — não há cruzeta de " + SISTEMAS[sistema].nome.toLowerCase() + " no catálogo: ligue cada ramal com a sua junção de 45°, uma adiante da outra");
       cx("cruzeta", maior.dn);
       return out;
     }
@@ -1914,7 +1966,9 @@
      preço de curva de esgoto (colisão B3 apontada pela coleta): usa a chave genérica, que só existe se alguém coletar o preço dela. */
   var MAT_ESGOTO_CURVA = { pvc_esgoto: 1, pvc_serie_r: 1, pvc_esgoto_enterrado: 1 };
   function dnChave(item) { var dn2k = item.dn2 ? txt(item.dn2).replace(/\./g, " ").replace(/\s+/g, " ").trim() : ""; return txt(item.dn) + (dn2k ? "x" + dn2k : ""); }
-  function chaveMat(item) { return [item.peca, item.material, dnChave(item)].join("|"); }
+  /* a REDUÇÃO de PPR é a bucha de redução M/F do catálogo (Amanco 14214 a 14597): o preço levantado e a MO análoga estão em "bucha|ppr|40x32", e o nó pede
+     "reducao|ppr|40x32". Sem este apelido (25/12/2026) a peça saía "pendente" com o preço na base. */
+  function chaveMat(item) { return [item.peca === "reducao" && item.material === "ppr" ? "bucha" : item.peca, item.material, dnChave(item)].join("|"); }
   function idMercadoCurva(item) {
     if (item.material && !MAT_ESGOTO_CURVA[item.material]) return chaveMat(item);
     return item.peca + "_" + (item.sistema === "pluvial" ? "pluvial" : "esgoto") + "|" + txt(item.dn);
@@ -2013,7 +2067,44 @@
       b.tipo = "reducao"; b.dn = "50"; b.dn2 = "40"; b.id = c.id + ":bucha"; b.partede = c.dn + "x40"; b.nome = "Bucha de redução longa 50 × 40 (derivação da junção " + c.dn + " × 40)";
       return [j, b];
     }
-    return [c];
+    return teAguaEmPartes(c) || [c];
+  }
+  /* TÊ DE REDUÇÃO DE ÁGUA QUE A BASE NÃO TEM (25/12/2026): a SINAPI 06/2026 só tem o tê de redução em alguns pares (PVC soldável 32 × 25, 50 × 40…; PPR e cobre, nenhum),
+     e o par 32 × 20 nem existe no catálogo: na obra monta-se o tê com a derivação que existe e a bucha na bolsa dela. O orçamento e a lista levam essa montagem, cada
+     peça com a sua composição real — a mesma ideia da junção 75 × 40, aí de cima. Ordem: (1) tê de redução do mesmo DN com a menor derivação que serve + bucha;
+     (2) tê igual + bucha; (3) tê igual + duas buchas em série. Sem um caminho com TODAS as peças orçáveis, fica o tê de redução pendente (nunca um total pela metade). */
+  function temPrecoConexao(c) { var it = itemConexao(c); return !it.semTabela && (sinapiDe(it).status === "ok" || !!refMercado(it)); }
+  function teAguaEmPartes(c) {
+    if (!c || c.tipo !== "te_reducao" || !c.dn2 || c.incluso || grupoDe(c.sistema) !== "agua" || flexOuSemTabela(c.material) || temPrecoConexao(c)) return null;
+    var d1 = Math.round(num(c.dn, 0)), d2 = Math.round(num(c.dn2, 0)), par = d1 + "x" + d2, meio, k, i;
+    if (!(d1 > d2 && d2 > 0)) return null;
+    function parte(tipo, dn, dn2, n) {
+      var o = {}; Object.keys(c).forEach(function (q) { o[q] = c[q]; });
+      o.tipo = tipo; o.dn = dn; o.dn2 = dn2 || 0; o.partede = par; if (n) o.id = c.id + ":bucha" + (n > 1 ? n : "");
+      o.nome = nomeConexao(tipo, c.material);   /* o nome de sempre: a parte cai no MESMO grupo das outras peças iguais (o grupo leva o nome da 1ª) */
+      return o;
+    }
+    function serve(lista) { return lista.every(temPrecoConexao) ? lista : null; }
+    meio = arr((MATERIAIS[c.material] || {}).dns).map(Number).filter(function (d) { return d > d2 && d < d1; }).sort(function (a, b) { return a - b; });
+    for (i = 0; i < meio.length; i++) { k = serve([parte("te_reducao", d1, meio[i]), parte("reducao", meio[i], d2, 1)]); if (k) return k; }
+    k = serve([parte("te", d1), parte("reducao", d1, d2, 1)]); if (k) return k;
+    for (i = 0; i < meio.length; i++) { k = serve([parte("te", d1), parte("reducao", d1, meio[i], 1), parte("reducao", meio[i], d2, 2)]); if (k) return k; }
+    return null;
+  }
+  /* a situação da SINAPI de UMA conexão do desenho, para o painel e a tabela por elemento: a que é montada com duas peças (junção 75 × 40, tê 32 × 20) mostra os dois
+     códigos — antes o painel dizia "pendente" para a peça que o orçamento já levava (25/12/2026) */
+  function sinapiConexao(c) {
+    var ps = partesConexao(c), rs = ps.map(function (p) { var it = itemConexao(p), s = it.semTabela ? { status: "pendente", rotulo: rotuloItem(it), motivo: it.semTabela } : sinapiDe(it), m = s.status === "ok" ? null : refMercado(it);
+      return { p: p, s: s, m: m, tx: p.nome + " " + p.dn + (p.dn2 ? " × " + p.dn2 : "") }; });
+    if (rs.length === 1) {   /* sem composição, com preço de varejo levantado: o motivo diz qual (como a caixa de inspeção já fazia) */
+      if (!rs[0].m) return rs[0].s;
+      var u = {}; Object.keys(rs[0].s).forEach(function (q) { u[q] = rs[0].s[q]; }); u.motivo = (u.motivo ? u.motivo + " — " : "") + rs[0].m.texto + ": R$ " + rs[0].m.valor.toFixed(2).replace(".", ","); return u;
+    }
+    var r = { status: rs.every(function (x) { return x.s.status === "ok"; }) ? "ok" : "pendente", unidade: "UN", alternativas: 0, rotulo: c.nome + " DN " + c.dn + (c.dn2 ? " × " + c.dn2 : ""),
+      codigo: rs.map(function (x) { return x.s.codigo || (x.m ? "ref. de mercado" : "pendente"); }).join(" + "), descricao: rs.map(function (x) { return x.s.descricao || x.tx; }).join(" + "),
+      observacao: "montagem com " + rs.map(function (x) { return x.tx.toLowerCase(); }).join(" + ") + " (a SINAPI não tem a peça " + c.dn + " × " + c.dn2 + ")" };
+    if (r.status !== "ok") r.motivo = r.observacao + ": " + rs.filter(function (x) { return x.s.status !== "ok"; }).map(function (x) { return x.m ? x.m.texto : x.s.motivo; }).join("; ");
+    return r;
   }
   function itemConexao(c) {
     var M = MATERIAIS[c.material] || {};
@@ -2290,6 +2381,9 @@
       else {
         o.codigo = ""; o.motivo = sp.motivo;
         var rm = refMercado(it); if (rm) { o.referenciaMercado = rm; var moL = moAnalogaDe(it); if (moL) { if (moL.falta) o.moFalta = moL.texto; else o.moDe = moL; } }   /* pendências finais: o preço de varejo levantado, nunca "a cotar"; 1g: + a MO análoga */
+        /* ⚠ CRUZETA E JUNÇÃO DUPLA (pedido do RT, 25/12/2026): sem composição e sem referência de mercado, a peça NÃO pode sumir do orçamento — o
+           total passaria por completo sem ela. Vai como linha SEM PREÇO (o js/orcmodelo.js lança com custo zero, sem código inventado). */
+        else if (it.peca === "cruzeta" || it.peca === "juncao_dupla") o.semPrecoBase = true;
       }
       out.push(o);
     }
@@ -3047,13 +3141,17 @@
     servicosOrc(estado, avaliarFam).forEach(function (l) { cod[l.id] = l; });
     function sit(id) { var l = cod[id]; return l ? { codigo: l.codigo || "", situacao: l.codigo ? "ok" : "pendente", motivo: l.motivo || "", unidade: l.unidade, quantidade: l.quantidade } : { codigo: "", situacao: "—", motivo: "", unidade: "", quantidade: null }; }
     function sisDe(tid) { var c = S.de(tid); return c ? c.codigo + " " + c.nome : ""; }
+    /* a conexão montada com duas peças (as partes levam ":bucha" no id): a linha dela mostra os códigos de todas, não só o da 1ª */
+    function sitCx(c) { var s0 = sit(c.id), mais = [":bucha", ":bucha2"].map(function (x) { return cod[c.id + x]; }).filter(Boolean); if (!mais.length) return s0;
+      var ls = [cod[c.id]].concat(mais).filter(Boolean), falta = ls.filter(function (l) { return !l.codigo; });
+      return { codigo: ls.map(function (l) { return l.codigo || (l.referenciaMercado ? "ref. de mercado" : "pendente"); }).join(" + "), situacao: falta.length ? "pendente" : "ok", motivo: falta.map(function (l) { return l.motivo || ""; }).join("; "), unidade: s0.unidade, quantidade: s0.quantidade }; }
     R.trechos.forEach(function (t) {
       var M = MATERIAIS[t.material] || {}, s0 = sit(t.id);
       linhas.push({ id: t.id, categoria: categoriaRevit("trecho", t.sistema, t.material), tipo: M.nome, sistema: SISTEMAS[t.sistema].nome, nomeSistema: sisDe(t.id), tamanho: tamanhoTrecho(t),
                     comprimento: t.comprimento, quantidade: s0.quantidade, unidade: s0.unidade, codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
     });
     R.conexoes.forEach(function (c) {
-      var s0 = sit(c.id);
+      var s0 = sitCx(c);
       linhas.push({ id: c.id, categoria: categoriaRevit("conexao", c.sistema, c.material), tipo: c.nome, sistema: SISTEMAS[c.sistema].nome, nomeSistema: sisDe(arr(c.ramos)[0]), tamanho: c.dn + (c.dn2 ? " × " + c.dn2 : ""),
                     comprimento: null, quantidade: 1, unidade: "un", codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
     });
@@ -3138,10 +3236,10 @@
     VERSAO: 1, COR_REFERENCIA: COR_REFERENCIA, normRef: normRef,
     SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, ALTURAS_CAIXA: ALTURAS_CAIXA,
     COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
-    conexaoNoCatalogo: conexaoNoCatalogo, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
+    conexaoNoCatalogo: conexaoNoCatalogo, CRUZETA_DN: CRUZETA_DN, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
     normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
     conectoresDe: conectoresDe, famDoPonto: famDoPonto, cidDoPonto: cidDoPonto, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, _caixa: CAIXA, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
-    ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
+    ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, sinapiConexao: sinapiConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
     quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
     /* P12 */
     ACESSORIOS: ACESSORIOS, ACESSORIO_DA_FAM: ACESSORIO_DA_FAM, DISPOSITIVOS: DISPOSITIVOS, BITOLA_REF: BITOLA_REF, TIPOS_VERIF: TIPOS_VERIF,

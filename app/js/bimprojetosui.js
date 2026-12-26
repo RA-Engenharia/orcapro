@@ -426,7 +426,7 @@
           /* a recarga pedida pelo próprio app (versão nova, memória) não pergunta: a modelagem está gravada na obra e a
              página volta com o projeto aberto e alterado (js/retomar.js) */
           try { if (global.Retomar && global.Retomar._motivo) return; } catch (eRt) {}
-          try { if (self._proj && global.App && global.App.view === "bim" && self.sujo()) { ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e) {}
+          try { if (self._proj && global.App && global.App.view === "bim" && !global.App._demoCasa && self.sujo()) { ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e) {}
         });
       }
     },
@@ -661,6 +661,7 @@
     /* a REGRA (pura): s = { projetoAberto, carregando, cenaCheia, obraNoAlto, projetos, edicoes, modelos, jaAbriu, automatizado, forcado } → { abrir, motivo } */
     regraCasaReferencia: function (s) {
       s = s || {};
+      if (s.demoCasa) return { abrir: false, motivo: "a demonstração 3D abre a casa ela mesma (js/demo3d.js)" };
       if (s.automatizado && !s.forcado) return { abrir: false, motivo: "navegador sem tela (automação)" };
       if (s.jaAbriu) return { abrir: false, motivo: "já abriu uma vez para este usuário" };
       if (s.projetoAberto) return { abrir: false, motivo: "há um projeto aberto" };
@@ -685,6 +686,7 @@
       try { s.jaAbriu = !!global.localStorage.getItem(this.CHAVE_CASA_REF + this._usuarioCasaRef()); } catch (e4) {}
       try { var nv = global.navigator || {}; s.automatizado = !!nv.webdriver || /HeadlessChrome/.test(String(nv.userAgent || "")); } catch (e5) {}
       try { s.forcado = global.localStorage.getItem(this.CHAVE_CASA_REF_FORCAR) === "1"; } catch (e6) {}
+      try { s.demoCasa = !!(global.Demo3d && global.Demo3d.ativa()); } catch (e7) {}
       return s;
     },
     /* na montagem do BIM, com a tela inicial na frente: lê o índice (assíncrono), aplica a regra e, se for a primeira vez, MARCA e abre */
@@ -787,15 +789,17 @@
       var BF = global.BimFolhaUI;
       if (!BF || !BF.salvarRegistro || !BF.registros || !pk || pk.obra !== String(obraId).replace(/^.*::/, "")) return false;
       if (!this._imagensProntas(pk)) return false;
-      var regs = BF.registros(), n = {};
+      var regs = BF.registros(), n = {}, avisos = [];
       pk.registros.forEach(function (rg) {
         var fs0 = rg.folhas || []; if (!fs0.length) return;
         var exist = regs.filter(function (x) { return x && x.origem === rg.origem && String(x.obraId || obraId) === String(obraId); })[0] || null;
         var reg = { nome: rg.nome, origem: rg.origem, formato: fs0[0].formato, orientacao: "paisagem", carimbo: { modelo: "RA" }, obraId: obraId, pronta: true,
                     folhas: fs0.map(function (f, i) { return { id: rg.origem + "-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "refsvg:" + f.numero, n: i + 1, formato: f.formato }; }) };
         if (exist && exist.id) { reg.id = exist.id; reg.criadoEm = exist.criadoEm; }
-        if (BF.salvarRegistro(reg)) n[rg.origem] = fs0.length;
+        var mg = (global.Prancha || require("./prancha.js")).manterDesenho(reg, exist);   /* abrir o exemplo de novo não apaga o que foi desenhado nele */
+        if (BF.salvarRegistro(mg.reg)) { n[rg.origem] = fs0.length; avisos = avisos.concat(mg.avisos); }
       });
+      if (avisos.length) toast((global.Prancha || require("./prancha.js")).textoAvisosDesenho(avisos, true), "aviso", 12000);
       var v = pk.verificacao || {};
       out.folhas = n.arq || 0; out.hidro = n.hidro || 0; out.ele = n.ele || 0; out.clim = n.clim || 0; out.prontas = true;
       out.sobreposicao = { arq: v.arq, hidro: v.hidro, ele: v.ele, clim: v.clim };
@@ -892,6 +896,9 @@
       var cortesArq = ab && ab.cortes && isFinite(+ab.cortes.A) && isFinite(+ab.cortes.B) ? { A: +ab.cortes.A, B: +ab.cortes.B } : { A: 7.0, B: 7.55 };   /* térreo: AA pela escada de marinheiro e pelo alçapão, BB pela caixa d'água e pelo closet */
       out.sobreposicao = { arq: null, hidro: null, ele: null, clim: null };
       /* a casa de referência traz as folhas-imagem PRONTAS (arquitetura, hidro, elétrica, clima): nenhum motor roda na abertura */
+      /* as entradas do cálculo do hidro desta obra (abrir.hidro: nível da caixa, moradores, cidade da chuva) — valem com as folhas prontas ou não, para o
+         "Dimensionar" da pessoa dar o mesmo que as folhas mostram. Cada obra guarda as suas (js/hidcalcui.js): nada disto entra nas obras da pessoa */
+      try { if (ab && ab.hidro && global.HidCalcUI && global.HidCalcUI.definirEntradas) global.HidCalcUI.definirEntradas(obraId, ab.hidro); } catch (eHe) {}
       var prontas = false;
       try { prontas = !!(pk && this._instalarPranchasProntas(obraId, pk, out)); } catch (ePk) { out.prontasMotivo = String(ePk && ePk.message || ePk); }
       marca("prontas");
@@ -920,16 +927,8 @@
       try {
         var HCu = global.HidCalcUI, HPu = global.HidPranchasUI;
         if (!prontas && HCu && HCu.dimensionar && HPu && HPu.gerar && HPu._int && HPu._int.ctxAtual) {
-          /* ⚠ o "Dimensionar" grava a entrada do cálculo no aparelho (orcapro:hid:entrada, de TODAS as obras): o exemplo guarda o que havia e devolve —
-             "nada disto entra nas suas obras" */
-          var kHid = "orcapro:hid:entrada", lsHid = null, E0 = HCu.estado, antes = { uso: E0.uso, valores: JSON.parse(JSON.stringify(E0.valores || {})), alim: JSON.parse(JSON.stringify(E0.alim || {})) };
-          try { lsHid = global.localStorage.getItem(kHid); } catch (eK) {}
+          var E0 = HCu.estado;
           if (HCu.entrada) HCu.entrada();   /* o uso e o programa padrão da tela (residencial unifamiliar, pelos aparelhos do modelo) */
-          /* o nível d'água da caixa do projeto (informado, não o mais desfavorável): mínimo 15 cm acima da saída, máximo na altura do extravasor */
-          try {
-            var stH = global.BIM.editarEstado().estado, cxH = (stH.familias || []).filter(function (f) { return f.famId === "hid-caixa-dagua"; })[0];
-            if (cxH && isFinite(+cxH.y)) { E0.alim.nivelAgua = Math.round((+cxH.y + 0.15) * 100) / 100; E0.alim.nivelAguaMax = Math.round((+cxH.y + 0.85) * 100) / 100; }
-          } catch (eN) {}
           var Rh = HCu.dimensionar();
           if (Rh) {
             var cxh = HPu._int.ctxAtual(); cxh.pavimentos = pav;
@@ -938,10 +937,7 @@
             else out.hidroMotivo = (rh && rh.avisos ? rh.avisos.join(" ") : "não gerou");
           }
           try { if (global.BimInstUI) { global.BimInstUI._corVerif = null; } if (global.BIM && global.BIM.editarReconstruir) global.BIM.editarReconstruir(); } catch (eCor) {}
-          try {
-            E0.uso = antes.uso; E0.valores = antes.valores; E0.alim = antes.alim; E0.resultado = null; E0.opsNoCalculo = null;
-            if (lsHid == null) global.localStorage.removeItem(kHid); else global.localStorage.setItem(kHid, lsHid);
-          } catch (eR) {}
+          E0.resultado = null; E0.opsNoCalculo = null;
         }
       } catch (eH) { out.hidroMotivo = String(eH && eH.message || eH); }
       marca("hidro");
@@ -1166,6 +1162,8 @@
       } catch (e1) { return Promise.resolve({ ok: false, montar: true, motivo: "não consegui montar o arquivo do projeto: " + (e1 && e1.message || e1) }); }
       var noSistema = this._guardarNoSistema(p.id, zip, { nome: p.nome, obraId: p.obraId, salvoEm: quando0 });
       var noPc = this._servidor().then(function (srv) {
+        /* demonstração 3D: modela e guarda neste aparelho, mas não grava arquivo — e não diz que gravou */
+        if (global.Demo3d && global.Demo3d.ativa()) return { ok: false, motivo: "a demonstração não grava arquivos no computador" };
         if (!srv) {
           /* versão online: sem servidor local, o arquivo vem para Downloads */
           var okD = false; try { okD = !!g._opBaixar(P().nomeArquivo(p.nome) + P().EXT, zip, "application/zip"); } catch (eD) {}

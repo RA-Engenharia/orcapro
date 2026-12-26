@@ -128,7 +128,7 @@
   function viewportSvg(vp, b) {
     var esc0 = +b.escala || 50, vb = b.recorte ? { x: b.recorte.x0, y: b.recorte.y0, w: b.recorte.x1 - b.recorte.x0, h: b.recorte.y1 - b.recorte.y0 } : vp.vb;
     var idp = 'd2-hach-' + String(b.vistaId).replace(/[^\w-]/g, '_');
-    return String(vp.svg || '')
+    return idsDaVista(String(vp.svg || ''), idp + (b.escalaPropria ? '-' + b.escala : ''))
       .replace(/^<svg[^>]*>/, '<svg xmlns="http://www.w3.org/2000/svg" class="pv-vp" width="100%" height="100%" viewBox="' + vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h + '" preserveAspectRatio="xMidYMid meet" style="display:block;overflow:hidden"><style>' + ESTILO_PAPEL + '</style>')
       /* P6: a linha do estilo de objeto traz a pena de papel em `data-mm` (já com o fator de
          "Espessura das linhas", js/desenho2d.js FATOR_PENA) — vale ela, não o px de tela */
@@ -138,8 +138,15 @@
       })
       /* TRACEJADO (js/desenho2d.js tracoAttr): o traço de TELA é em px; no papel volta o traço do desenho
          (mm × escala, guardado em data-traco) — o mesmo texto de antes, byte a byte */
-      .replace(/stroke-dasharray="[^"]*" data-traco="([^"]*)"/g, 'stroke-dasharray="$1"')
-      .replace(/d2-hach/g, idp);
+      .replace(/stroke-dasharray="[^"]*" data-traco="([^"]*)"/g, 'stroke-dasharray="$1"');
+  }
+  /* ⚠ ID ÚNICO POR VISTA NA FOLHA (hachura, brita, padrões do quadro de madeira, recorte): a aba aberta continua na página,
+     escondida, com os MESMOS ids — o navegador usava o dela e a folha saía sem preenchimento. Vale para toda vista. */
+  function idsDaVista(s, idp) {
+    var ids = {}, re = /<(?:pattern|clipPath|marker|mask|linearGradient|radialGradient)\b[^>]*?\sid="([^"]+)"/g, m;
+    while ((m = re.exec(s))) ids[m[1]] = m[1].indexOf('d2-hach') === 0 ? m[1].replace('d2-hach', idp) : idp + '-' + m[1];
+    return s.replace(/(\sid="|url\(#|href="#)([^")]+)(?=[")])/g, function (t, pre, id) { return ids.hasOwnProperty(id) ? pre + ids[id] : t; })
+      .replace(/d2-hach/g, function (t, pos, tudo) { return tudo.substr(pos, idp.length) === idp ? t : idp; });
   }
   /* o título de vista: número de detalhe no círculo, nome sublinhado e a escala */
   function tituloVista(b, vp) {
@@ -248,6 +255,9 @@
     if (fl.imagemInteira && rec.imagens && rec.imagens[fl.imagemInteira]) {
       // a folha já pronta (ex.: a prancha oficial gerada fora): a imagem inteira, sem moldura por cima
       corpo = '<img src="' + esc(rec.imagens[fl.imagemInteira]) + '" style="position:absolute;left:0;top:0;width:' + mm(P.w) + ';height:' + mm(P.h) + '">';
+      /* ⚠ o que a pessoa escreveu ou desenhou vai POR CIMA da imagem (antes a folha gerada ficava só com a imagem: o botão Texto
+         gravava e nada aparecia). `data-pv-mao`: fica acima da camada de ajuste do hidro (css/bim-revit.css) */
+      corpo += (fl.blocos || []).map(function (b, i) { return blocoHtml(b, rec, i).replace(/^<div /, '<div data-pv-mao="1" '); }).join('');
     } else {
       corpo = '<div style="' + abs(M.x, M.y, M.w, M.h, 'border:0.5mm solid #111') + '"></div>' +
         (fl.blocos || []).map(function (b, i) { return blocoHtml(b, rec, i); }).join('') + coluna(pr, g) + carimbo(pr, fl, g, rec) + eixoGuia(fl, g, rec);

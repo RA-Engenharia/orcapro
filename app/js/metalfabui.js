@@ -244,7 +244,7 @@
       var r = X.gerar(M, op); if (!r.ok) { toast("Pranchas executivas: " + (r.avisos[0] || "nada gerado"), "erro", 9000); return false; }
       var env = null; try { env = MF.enviar(r, { abrir: true, origem: "metalica-executivo", nome: "Pranchas executivas da estrutura metálica" }); } catch (e) { env = null; }
       var ruim = r.conferencia.filter(function (c) { return c.textoTexto.length || c.textoTraco.length || c.foraDaArea || c.vistasSobrepostas || c.semLugar.length; });
-      toast(r.folhas.length + " pranchas executivas" + (env ? " em Navegador › Folhas" + (env.atualizou ? " (atualizadas)" : "") : " (sem as Folhas do BIM abertas)") + ". Ligações saem como A DIMENSIONAR - NÃO VERIFICADAS." + (ruim.length ? " Conferir sobreposição: " + ruim.map(function (c) { return c.folha; }).join(", ") : ""), ruim.length ? "aviso" : "ok", 10000);
+      toast(r.folhas.length + " pranchas executivas" + (env && env.cancelado ? " (as Folhas do BIM ficaram como estavam)" : env ? " em Navegador › Folhas" + (env.atualizou ? " (atualizadas)" : "") : " (sem as Folhas do BIM abertas)") + ". Ligações saem como A DIMENSIONAR - NÃO VERIFICADAS." + (ruim.length ? " Conferir sobreposição: " + ruim.map(function (c) { return c.folha; }).join(", ") : ""), ruim.length ? "aviso" : "ok", 10000);
       this.ultimo = { tipo: "executivo", folhas: r.folhas.length, conferencia: r.conferencia, avisos: r.avisos };
       return r;
     },

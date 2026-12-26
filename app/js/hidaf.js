@@ -47,12 +47,14 @@
   /* N23: o TOCO da saída lateral do reservatório até a descida da tomada (adaptador, registro, tê da ventilação) — critério de projeto
      declarado (não é norma): até isto somado, deitado na cota da saída (± a tolerância), conta como tomada (NBR 5626:2020 6.9.3) */
   var TOMADA_TOCO_MAX = 0.60;   // hid:ok m de toco deitado na saída (o js/hidbarrilete.js usa 0,30 m)
+  var EPS_QUEDA = 0.01;         // hid:ok ponto percentual: comparação da queda da ducha na passada de volta (arredondamento)
   var TOMADA_TOCO_DY = 0.01;    // hid:ok 1 cm: "na cota da saída"
 
   /* família do modelo → nome do aparelho nas tabelas (CONTRATO §1.1). A
      entrada.aparelhos força outro (ex.: chuveiro elétrico). Família fora
      daqui e sem força = pendência "entrada.aparelhos[<id>]". */
-  var APARELHO_DA_FAMILIA = { "ra-bacia": "bacia_caixa_acoplada", "ra-lavatorio": "lavatorio", "ra-chuveiro": "chuveiro" };
+  var APARELHO_DA_FAMILIA = { "ra-bacia": "bacia_caixa_acoplada", "ra-lavatorio": "lavatorio", "ra-chuveiro": "chuveiro",
+                              "hid-caixa-descarga-embutida": "bacia_caixa_acoplada" };   /* a linha da tabela é a da CAIXA de descarga (embutida ou acoplada, a vazão é a mesma) */
   /* Famílias hid-* (js/hidfamilias.js) declaram `aparelhoPrograma` (bacia, lavatorio, pia, tanque, mictorio, chuveiro,
      ducha_higienica). Daí sai a chave da tabela da norma (af.aparelhos / es.aparelhos). "bacia" cobre caixa acoplada E
      convencional; a convencional é a de válvula de descarga (nome da própria família). Sem correspondência na tabela
@@ -67,16 +69,38 @@
      de queda da ducha de banho). Entra no memorial como critério do projetista. Prevalecem, nesta ordem:
      entrada.aparelhos[famInst] e entrada.pontosExtraAF (ficha do fabricante declarada pelo RT). */
   var ADOTADO_RA = { ducha_higienica: { tabela: "chuveiro", texto: "ducha higiênica: adotadas a vazão e o peso da linha do chuveiro da tabela de aparelhos da norma (a fonte vai junto, no ponto) — a tabela não tem a ducha e o fabricante não informa a vazão; decisão RA de 19/12/2026, substituir pela ficha do fabricante quando houver (entrada.pontosExtraAF)" } };
-  function adotadoRA(famId) {
+  function adotadoRA(famId, tipoId, uso) {
     var f = familiaHid(famId), prog = f && f.aparelhoPrograma;
     if (!prog && famId === "hid-ducha-higienica") prog = "ducha_higienica";
+    if (!prog) prog = usoDoMetal(famId, tipoId, uso);   /* a base de misturador "para ducha higiênica" é a mesma peça sem linha na tabela */
     return prog && ADOTADO_RA[prog] ? { nome: prog, tabela: ADOTADO_RA[prog].tabela, texto: ADOTADO_RA[prog].texto } : null;
   }
   function familiaHid(famId) {
     var F = dep("HidFamilias", "./hidfamilias.js");
     try { return F && F.porId ? F.porId(famId) : null; } catch (e) { return null; }
   }
-  function aparelhoDaFamilia(famId) {
+  /* TORNEIRA E MISTURADOR AVULSOS (25/12/2026): a família é uma só para as 164 torneiras (e outra para os 140 misturadores) e quem diz o uso é o
+     NOME do tipo do catálogo ("Torneira Jardim 1130", "Torneira Tanque/Máquina 1134", "Misturador para Cozinha de Mesa"). O cálculo só olhava a
+     família: a torneira de jardim ficava sem vazão nem peso e, como o somatório é da rede, levava junto a casa inteira — na casa de referência os 20
+     pontos de água fria saíam com a pressão "pendente" por causa de três torneiras de jardim. (A torneira que o Traçar põe na pia não caía nisto: o kit
+     declara o aparelho dela em entrada.aparelhos.)
+     A ordem é a da MAIOR vazão da tabela, a favor da segurança: "Tanque/Máquina" conta como máquina de lavar e "Jardim/Tanque" como tanque. A
+     torneira longa de parede não tem uso escrito e é a de uso geral: vale a linha que a própria tabela chama de "torneira de jardim ou lavagem em
+     geral". O campo Uso da peça (Propriedades) manda sobre o nome. O que não diz o uso continua pendente, nunca por palpite. */
+  var METAL_AVULSO = { "hid-torneira": 1, "hid-misturador": 1 };
+  var USO_DO_METAL = [[/m[aá]quina/i, "maquina_lavar_roupa"], [/banheira/i, "banheira"], [/tanque|lavanderia/i, "tanque"], [/cozinha|\bpia\b/i, "pia_cozinha"], [/chuveiro/i, "chuveiro"],
+                      [/higi[eê]nica/i, "ducha_higienica"], [/jardim|lavagem|limpeza/i, "torneira_jardim"], [/lavat[oó]rio|cuba/i, "lavatorio"], [/bid[eê]/i, "bide"]];
+  function usoDoTexto(s) { for (var i = 0; i < USO_DO_METAL.length; i++) if (USO_DO_METAL[i][0].test(s)) return USO_DO_METAL[i][1]; return null; }
+  function usoDoMetal(famId, tipoId, uso) {
+    if (!METAL_AVULSO[famId]) return null;
+    var escrito = uso != null ? usoDoTexto(String(uso)) : null; if (escrito) return escrito;
+    var f = tipoId != null ? familiaHid(famId) : null, t = f ? arr(f.tipos).filter(function (x) { return x.id === tipoId; })[0] : null, nome = t ? String(t.nome || "") : "";
+    if (!nome || /boia/i.test(nome)) return null;   /* a "torneira de boia" é a chegada da caixa d'água, não um ponto de uso */
+    return usoDoTexto(nome) || (/torneira longa/i.test(nome) ? "torneira_jardim" : null);
+  }
+  /* aparelhoDaFamilia(famId) responde pela família; com o tipo (e o Uso da peça) responde também pelos metais avulsos */
+  function aparelhoDaFamilia(famId, tipoId, uso) {
+    var metal = usoDoMetal(famId, tipoId, uso); if (metal) return ADOTADO_RA[metal] ? null : metal;
     if (APARELHO_DA_FAMILIA[famId]) return APARELHO_DA_FAMILIA[famId];
     /* BIBLIOTECA DO ESCRITÓRIO (js/biminstbiblioteca.js): a bacia/o mictório importados do Revit pelo tipo equivalente;
        a peça genérica (não reconhecida, não mapeada) volta null = pendência, nunca um aparelho por palpite */
@@ -245,12 +269,13 @@
     } else if (num(al.nivelAgua, null) != null) Hsrc = num(al.nivelAgua, 0);
     /* Casa 487 (F9): nível mínimo DECLARADO na cota da saída (a caixa esvazia até a saída quando falta água da rede; sem folga por boia). Premissa de projeto, não "dado faltando": sem o aviso de "não informado" */
     else if (al.nivelMinimoNaSaida) { Hsrc = nS.y; alAviso = "nível d'água mínimo na cota da saída do reservatório (premissa de projeto: a caixa pode esvaziar até a saída)"; premissa("nível d'água mínimo", "cota da saída do reservatório (" + f2(nS.y) + " m): a caixa pode esvaziar até a saída quando falta água da rede pública; sem folga por boia"); }
-    else { Hsrc = nS.y; alAviso = "nível d'água mínimo não informado: considerado na cota da saída do reservatório (o mais desfavorável)"; aviso(out.avisos, SIS, "aviso", alAviso, nS.aparelho ? [nS.aparelho.famInst] : [], { texto: "informar o nível d'água mínimo do reservatório (entrada.alimentacao.nivelAgua)" }); }
+    else { Hsrc = nS.y; alAviso = al.motivoSemNivel || "nível d'água mínimo não informado: considerado na cota da saída do reservatório (o mais desfavorável)"; aviso(out.avisos, SIS, "aviso", alAviso, nS.aparelho ? [nS.aparelho.famInst] : [], { texto: "informar o nível d'água mínimo do reservatório (entrada.alimentacao.nivelAgua)" }); }
     /* ⚠ ESTÁTICA com o nível MÁXIMO (revisão F7 A2): o nível mínimo é o do cálculo dinâmico
        (conservador para a pressão que falta), mas para a pressão que SOBRA (VRP) o lado seguro é o
        máximo — extravasor/boia. Ordem: informado (nivelAguaMax) → mínimo + altura útil → topo do
        reservatório da família (declarado) → sem dado: verificação estática PENDENTE. */
     var Hmax = null, origemMax = null;
+    if (!rede && al.motivoSemNivelMax) aviso(out.avisos, SIS, "aviso", al.motivoSemNivelMax, nS.aparelho ? [nS.aparelho.famInst] : [], { texto: "corrigir o nível d'água máximo do reservatório" });
     if (rede && num(al.cargaEstatica_m, null) != null) { Hmax = num(al.cargaEstatica_m, 0); origemMax = al.origemCargaEstatica || "carga estática informada"; }
     /* ⚠ "pressao" (carga DINÂMICA vinda de outro cálculo) não é estática: sem cargaEstatica_m a estática fica PENDENTE
        (revisão fase 2 A1 — antes caía em "pressão disponível da rede pública" com a carga dinâmica) */
@@ -313,10 +338,10 @@
       var a = n.aparelho, papel = CONECTOR_ALIMENTACAO[a.famId] && CONECTOR_ALIMENTACAO[a.famId][a.cid];
       if (papel === "alimentacao" && G.nos[src].aparelho && CONECTOR_ALIMENTACAO[G.nos[src].aparelho.famId] && fontesInterligadas(G, [src, nid])) { aviso(out.avisos, SIS, "info", "a saída do reservatório " + a.famInst + " está ligada ao barrilete comum com " + G.nos[src].aparelho.famInst + " (mesmo nível d'água): fonte irmã, não é ponto de consumo", [a.famInst], null); return; }
       if (papel) { aviso(out.avisos, SIS, "aviso", "a " + (papel === "chegada" ? "entrada (boia)" : "saída") + " do reservatório " + a.famInst + " está no meio da rede alimentada por outro ponto: confira o esquema", [a.famInst], null); return; }
-      var ap = aparelhosForcados[a.famInst] || aparelhoDaFamilia(a.famId);
+      var ap = aparelhosForcados[a.famInst] || aparelhoDaFamilia(a.famId, a.tipoId, a.uso);
       var ex = perfil.pontosExtra ? perfil.pontosExtra[a.famInst] : null;
       /* premissa RA (ver ADOTADO_RA): só na água fria pela tabela (o perfil da água quente tem tabela própria), sem aparelho forçado nem ponto extra */
-      var adot = (!ap && !ex && !perfil.aparelho) ? adotadoRA(a.famId) : null;
+      var adot = (!ap && !ex && !perfil.aparelho) ? adotadoRA(a.famId, a.tipoId, a.uso) : null;
       if (adot) {
         ap = adot.tabela;
         if (!out.premissas.some(function (p) { return p.item === "Vazão e peso da ducha higiênica"; })) out.premissas.push({ item: "Vazão e peso da ducha higiênica", valor: adot.texto, origem: "criterio_projetista" });
@@ -325,7 +350,10 @@
                  pressaoDinamica_kpa: null, pressaoEstatica_kpa: null, ok: null, eta: null, status: "pendente", fontePmin: null };
       if (adot) { pt.adotadoComo = adot.tabela; pt.premissa = adot.texto; }
       if (ex) { pt.aparelho = ap = ex.aparelho || ap || "ponto"; pt.extra = true; }
-      if (!ap) ctx.pendencia("entrada.aparelhos[" + a.famInst + "]", "a família " + (a.famId || "?") + " não tem aparelho de norma associado (vazão e peso)", NOME);
+      if (METAL_AVULSO[a.famId] && ap && !aparelhosForcados[a.famInst] && !ex && !out.premissas.some(function (p) { return p.item === "Vazão e peso das torneiras e misturadores avulsos"; }))
+        out.premissas.push({ item: "Vazão e peso das torneiras e misturadores avulsos", valor: "linha da tabela de aparelhos pelo uso escrito na peça (campo Uso) ou no nome do produto; nome com dois usos conta pelo de maior vazão (tanque/máquina = máquina de lavar) e torneira de parede sem uso escrito conta como torneira de lavagem em geral", origem: "criterio_projetista" });
+      if (!ap) ctx.pendencia("entrada.aparelhos[" + a.famInst + "]", METAL_AVULSO[a.famId] ? "o produto de " + a.famInst + " não diz para que serve: escreva o Uso em Propriedades (jardim, tanque, máquina de lavar, pia de cozinha, lavatório, chuveiro, banheira ou bidê) e o cálculo usa a vazão da norma"
+                                                                                  : "a família " + (a.famId || "?") + " não tem aparelho de norma associado (vazão e peso)", NOME);
       else {
         /* consumo do ponto: tabela da água fria, a do perfil (água quente) ou o que outro cálculo
            entregou (pontosExtra: a entrada de água fria do aquecedor consome o que a água quente pede) */
@@ -406,10 +434,20 @@
        mínimo — o dimensionamento pode AUMENTAR (60, 75…) mas nunca baixar disto. Os ramais e sub-ramais seguem a NBR, sem mínimo. */
     var HBRm = dep("HidBarrilete", "./hidbarrilete.js");
     function dnMinDe(e) { var m = HBRm && HBRm.dnMinimoDe && e && e.trecho != null ? HBRm.dnMinimoDe(e.trecho) : null; return m != null ? m : 0; }
+    /* 25/12/2026: registro logo depois do tubo (ele leva o DN do tubo que chega). O de gaveta de PPR só tem perda publicada a partir do DN 25: com o ramal escolhido em DN 20 o
+       ponto ficava "pendente" para sempre. O tubo que chega nele parte do menor DN com número — decisão escrita nas premissas; DN travado pela pessoa não muda. */
+    function dnMinRegistro(e) {
+      var P0 = HP(), m = 0, qual = null; if (!P0 || !P0.dnMinimoComK) return 0;
+      (filhos[e.para] || []).forEach(function (eid2) {
+        var a = E[eid2] && E[eid2].e; if (!a || a.tipo !== "acessorio" || a.material !== e.material) return;
+        var d = P0.dnMinimoComK(a.material, a.conexao); if (d != null && d > m) { m = d; qual = a.conexao; }
+      });
+      return { dn: m, conexao: qual };
+    }
     Object.keys(E).forEach(function (eid) {
       var r = E[eid], e = r.e;
       if (e.tipo !== "tubo" || r.travado || r.q == null) return;
-      var lista = dns(e.material).filter(function (d) { return d >= dnMinDe(e); }), comDi = [], escolhido = null;
+      var mReg = dnMinRegistro(e), lista = dns(e.material).filter(function (d) { return d >= dnMinDe(e) && d >= (mReg.dn || 0); }), comDi = [], escolhido = null;
       lista.forEach(function (d) { var x = di(e.material, d, "trecho " + e.trecho); if (x) comDi.push({ dn: d, di: x }); });
       if (!comDi.length) {
         if (perfil.di) perfil.di(e.material, lista[0], "trecho " + e.trecho, true);
@@ -423,10 +461,38 @@
       }
       r.dn = escolhido || comDi[comDi.length - 1].dn;
       r.dnsPossiveis = comDi.map(function (x) { return x.dn; });
+      if (mReg.dn && r.dn === mReg.dn && dns(e.material)[0] < mReg.dn) premissa("DN mínimo do tubo que chega ao " + String(mReg.conexao).replace(/_/g, " ") + " de " + e.material, "DN " + mReg.dn + ": o menor em que o fabricante publica a perda de carga da peça");
     });
+    /* AS PARTES DE UM TUBO ANDAM JUNTAS (25/12/2026). Dois casos, o mesmo tubo na obra:
+       · cortado por REGISTRO: o laço engrossava uma metade só e o "Aplicar" deixava DN 40 antes do registro e DN 32 depois — uma redução a mais que ninguém pediu;
+       · atravessado por uma DERIVAÇÃO: no modelo é um tubo, com um diâmetro. A conta usava DN 25 antes do tê e DN 20 depois, o "Aplicar" gravava 25 no tubo inteiro
+         e a pressão mostrada não era a do desenho (e o tubo de trás engrossava para compensar uma perda que não existe).
+       grupoDe[aresta] = { l: [arestas], prof } */
+    var grupos = [], grupoDe = {};
+    (function () {
+      var prof = {}, doTrecho = {};
+      ordem.forEach(function (nid) { prof[nid] = pai[nid] ? prof[G.arestas[pai[nid]].de] + 1 : 0; });
+      ordem.forEach(function (nid) {
+        var eid = pai[nid], r = eid && E[eid]; if (!r || r.e.tipo !== "tubo" || r.travado || !r.dnsPossiveis || r.dn == null) return;
+        var tid = r.e.trecho, sobe = pai[r.e.de], g = tid != null && doTrecho[tid] ? doTrecho[tid] : null, passou = false;   /* o tubo que chega por um registro, sem derivação no caminho, é a continuação do de cima */
+        while (!g && sobe && E[sobe] && E[sobe].e.tipo === "acessorio" && filhos[E[sobe].e.para].length === 1) { passou = true; sobe = pai[E[sobe].e.de]; }
+        if (!g && passou && sobe && E[sobe] && E[sobe].e.tipo === "tubo" && E[sobe].e.material === r.e.material && filhos[E[sobe].e.para].length === 1) g = grupoDe[sobe] || null;
+        if (g) { g.l.push(eid); g.prof = Math.max(g.prof, prof[nid]); } else { g = { l: [eid], prof: prof[nid] }; grupos.push(g); }
+        grupoDe[eid] = g; if (tid != null) doTrecho[tid] = g;
+      });
+    })();
+    /* todas as partes no maior DN delas; devolve se mudou alguma */
+    function igualarPartes() {
+      var mudou = false;
+      grupos.forEach(function (g) {
+        var m = g.l.reduce(function (x, eid) { return Math.max(x, E[eid].dn); }, 0);
+        g.l.forEach(function (eid) { var r = E[eid]; if (r.dn < m && r.dnsPossiveis.indexOf(m) >= 0) { r.dn = m; mudou = true; } });
+      });
+      return mudou;
+    }
     /* ⚠ o DN não aumenta no sentido do escoamento (opção, padrão sim): o trecho
        a montante fica com pelo menos o maior DN dos que ele alimenta */
-    function propagarMontante() {
+    function passarMontante() {
       if (opc.dnNaoAumentaAJusante === false) return;
       for (var k2 = ordem.length - 1; k2 >= 0; k2--) {
         var nid2 = ordem[k2], pe = pai[nid2]; if (!pe || !E[pe]) continue;
@@ -440,7 +506,14 @@
         });
       }
     }
+    /* a derivação que engrossa leva junto o tubo inteiro onde ela sai, e ele o que vem antes: repete até assentar (o DN só sobe, então termina) */
+    function propagarMontante() { do { passarMontante(); } while (igualarPartes()); }
     propagarMontante();
+    Object.keys(E).forEach(function (eid) { E[eid].dn0 = E[eid].dn; });   /* o DN pela vazão e pela velocidade: o piso da passada de volta (8b) */
+    function subirDn(eid) {
+      var de0 = E[eid].dn, g = grupoDe[eid], l = g ? g.l.filter(function (x) { return x === eid || E[x].dn === de0; }) : [eid];
+      l.forEach(function (x) { var r = E[x], p = r.dnsPossiveis[r.dnsPossiveis.indexOf(r.dn) + 1]; if (p == null) return; r.dn = p; r.aumentado = (r.aumentado || 0) + 1; });
+    }
 
     /* 7) hidráulica: perdas e pressões (refeita a cada aumento de DN) */
     var pmRede = ctx.consulta("af.pressao.dinamica_minima_rede", null, "valor", NOME + " — rede");
@@ -734,7 +807,7 @@
         candD.forEach(function (eid) { E[eid].di = guardaDi[eid]; });
         if (!candD.length || !otim || otim.pior.q > num(limDucha.valor, 0)) { duchaSemSaida[dv.pd.no] = 1; continue; }
         candD.sort(function (x, y) { return (hfAresta(y, E[y].q) || 0) - (hfAresta(x, E[x].q) || 0); });
-        var rd = E[candD[0]]; rd.dn = rd.dnsPossiveis[rd.dnsPossiveis.indexOf(rd.dn) + 1]; rd.aumentado = (rd.aumentado || 0) + 1;
+        subirDn(candD[0]);
         propagarMontante(); avaliar(); iter++;
         continue;
       }
@@ -758,12 +831,47 @@
         semSaida.push({ no: pior, deficit: dpPior, travado: temTravado }); impossivel[pior] = 1; continue;
       }
       cand.sort(function (x, y) { return (E[y].hf || 0) - (E[x].hf || 0); });
-      var rr = E[cand[0]]; rr.dn = rr.dnsPossiveis[rr.dnsPossiveis.indexOf(rr.dn) + 1];
-      rr.aumentado = (rr.aumentado || 0) + 1;
+      subirDn(cand[0]);
       propagarMontante();
       avaliar(); iter++;
     }
     out.iteracoes = iter;
+
+    /* 8b) PASSADA DE VOLTA (25/12/2026). Roteiro do defeito: o laço acima engrossa, um degrau por vez, o trecho de MAIOR PERDA do caminho e nunca volta atrás. Na
+       casa de referência, com o aquecedor no ponto mais alto da rede, ele levou primeiro a saída da caixa de DN 50 para 60 e só depois o ramal do aquecedor de
+       25 para 40, que era o problema: com o ramal em 40 a saída em 50 já atendia, mas o DN 60 ficava — tubo, registro e flange mais caros que ninguém pediu.
+       Aqui cada trecho engrossado tenta descer um degrau e fica no menor DN em que TODAS as pressões e a regra da ducha continuam atendidas; nunca abaixo do DN da
+       vazão/velocidade (dn0) nem do maior DN que ele alimenta; as partes de um tubo cortado por registro descem juntas. Com ponto sem saída por trecho travado não mexe: ali o resultado explica o que falta. */
+    (function voltar() {
+      if (!iter || semSaida.some(function (s) { return !s.estatica; })) return;
+      function maiorAbaixo(eid, g) {
+        return (filhos[E[eid].e.para] || []).reduce(function (m, f) { var rf = E[f]; if (!rf || g.l.indexOf(f) >= 0) return m; return Math.max(m, rf.e.tipo === "tubo" ? num(rf.dn, 0) : maiorAbaixo(f, g)); }, 0);
+      }
+      var quedas = {}; out.pontos.forEach(function (pd) { if (ehDucha(pd) && duchaSemSaida[pd.no]) { var q0 = duchaQueda(pd); quedas[pd.no] = q0 ? q0.pior.q : null; } });
+      function atende() {
+        if (ordem.some(function (nid) { return nid !== src && !pendNo[nid] && !impossivel[nid] && deficit(nid) > 0; })) return false;
+        if (duchaViolada()) return false;
+        return !out.pontos.some(function (pd) { if (quedas[pd.no] == null) return false; var q1 = duchaQueda(pd); return !q1 || q1.pior.q > quedas[pd.no] + EPS_QUEDA; });
+      }
+      function dnDe(g) { return g.l.reduce(function (m, eid) { return Math.max(m, E[eid].dn); }, 0); }
+      var mudou = true, voltas = 0;
+      while (mudou && voltas++ < limite) {
+        mudou = false;
+        grupos.sort(function (a, b) { return dnDe(b) - dnDe(a) || b.prof - a.prof; });
+        grupos.forEach(function (g) {
+          for (;;) {
+            var dn = dnDe(g), tubos = g.l.filter(function (eid) { return E[eid].dn === dn; }), menor = null;
+            if (tubos.some(function (eid) { return !(E[eid].dn > E[eid].dn0); })) return;
+            tubos.forEach(function (eid) { var L = E[eid].dnsPossiveis, x = L[L.indexOf(dn) - 1]; menor = menor == null ? x : Math.max(menor, x); });
+            if (menor == null || tubos.some(function (eid) { return menor < E[eid].dn0; })) return;
+            if (opc.dnNaoAumentaAJusante !== false && g.l.some(function (eid) { return maiorAbaixo(eid, g) > menor; })) return;
+            tubos.forEach(function (eid) { E[eid].dn = menor; }); avaliar();
+            if (!atende()) { tubos.forEach(function (eid) { E[eid].dn = dn; }); avaliar(); return; }
+            tubos.forEach(function (eid) { if (E[eid].aumentado) E[eid].aumentado--; }); mudou = true;
+          }
+        });
+      }
+    })();
 
     /* 9) resultado por trecho, verificações */
     function verif(alvo, nome, valor, limite, unidade, eta, ok, passos, fonte, status) {
@@ -885,8 +993,8 @@
     if (!rede) Object.keys(G.nos).forEach(function (nid) {
       var n = G.nos[nid]; if (visto[nid] || !n.aparelho) return;
       var a = n.aparelho, papel = CONECTOR_ALIMENTACAO[a.famId] && CONECTOR_ALIMENTACAO[a.famId][a.cid]; if (papel) return;
-      var adot0 = perfil.aparelho ? null : adotadoRA(a.famId);
-      var ap = aparelhosForcados[a.famInst] || aparelhoDaFamilia(a.famId) || (adot0 ? adot0.nome : null); if (!ap) return;   /* a pressão mínima pela própria ducha (a premissa é só vazão e peso) */
+      var adot0 = perfil.aparelho ? null : adotadoRA(a.famId, a.tipoId, a.uso);
+      var ap = aparelhosForcados[a.famInst] || aparelhoDaFamilia(a.famId, a.tipoId, a.uso) || (adot0 ? adot0.nome : null); if (!ap) return;   /* a pressão mínima pela própria ducha (a premissa é só vazão e peso) */
       var pg0 = ctx.consulta("af.pressao.dinamica_minima_ponto", null, "valor", "ponto " + a.famInst), pp0 = perfil.aparelho ? null : opcional(ctx, "af.aparelhos", { aparelho: ap }, "pressao_min_kpa");
       var cs0 = [pg0, pp0].filter(function (c) { return c && c.ok; }).sort(function (x, y) { return num(y.valor, 0) - num(x.valor, 0); });
       if (!cs0.length) return;
@@ -1134,7 +1242,7 @@
   }
   var HORA_S = 3600;
 
-  var HidAF = { VERSAO: 1, alimentador: alimentador, METODOS: METODOS, APARELHO_DA_FAMILIA: APARELHO_DA_FAMILIA, aparelhoDaFamilia: aparelhoDaFamilia, grupoDaFamilia: grupoDaFamilia, CONECTOR_ALIMENTACAO: CONECTOR_ALIMENTACAO, calcular: calcular };
+  var HidAF = { VERSAO: 1, alimentador: alimentador, METODOS: METODOS, APARELHO_DA_FAMILIA: APARELHO_DA_FAMILIA, aparelhoDaFamilia: aparelhoDaFamilia, adotadoRA: adotadoRA, grupoDaFamilia: grupoDaFamilia, CONECTOR_ALIMENTACAO: CONECTOR_ALIMENTACAO, calcular: calcular };
   global.HidAF = HidAF;
   if (typeof module !== "undefined" && module.exports) module.exports = HidAF;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

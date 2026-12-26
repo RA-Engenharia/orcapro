@@ -738,6 +738,10 @@
       this._demo = true;
       this.tela = "editor";
       this.aba = aba;
+      /* DEMONSTRAÇÃO 3D DO SITE (?demo=1&exemplo=casa, js/demo3d.js): o modelador com a casa de referência; a trava de
+         exportação entra antes de qualquer tela existir */
+      this._demoCasa = typeof Demo3d !== "undefined" && Demo3d.ehDemo3d(qs);
+      if (this._demoCasa) Demo3d.instalarTrava(window);
       // vitrine da GESTÃO: semeia dados de exemplo (empresa "demo") e permite deep-link
       // ?demo=1&view=<modulo> (dashboard, obras, rdos, medicoes, financeiro...) p/ site e screenshots
       try { if (typeof DemoGestao !== "undefined") DemoGestao.seed({ obra: _obraNome }); } catch (e) {}
@@ -752,12 +756,14 @@
       // disfarçada (?view=tabelas), dispara a ação depois do render.
       var vwAcao = (vw && !this.viewValida(vw) && this.VIEW_ACOES[vw]) ? vw : null;
       if (vw && !this.viewValida(vw)) vw = null;
+      if (this._demoCasa) vw = "bim";
       if (vw && vw !== "orcamentos" && typeof Gestao !== "undefined") { this.view = vw; this.tela = "gestao"; }
       // Sem deep-link (?view=/?aba=), a vitrine abre na NOVA CARA: Painel Executivo/Financeiro
       // (a OBRA TESTE alimenta os gráficos; quem quer o editor usa ?aba=planilha como antes).
       if (!vw && !/[?&]aba=/.test(qs) && typeof Gestao !== "undefined") { this.view = "dashboard"; this.tela = "gestao"; }
       this.bindGlobal();
       this.render();
+      if (this._demoCasa) Demo3d.iniciar();
       if (vwAcao) { var sAc = this; setTimeout(function () { try { sAc.irPara(vwAcao); } catch (eAc) {} }, 0); }
       // OBRA TESTE ORÇAPRO completa na vitrine: semeia DEPOIS da base SINAPI carregar
       // (os itens do orçamento pescam código/preço reais da base). Empresa "demo" é
@@ -767,6 +773,7 @@
         // Guard de TENANT: a sessão pode ter mudado enquanto a base baixava (ex.: visitante
         // saiu/logou de verdade). Só semeia se ainda estamos na vitrine, na empresa "demo".
         if (!sDemo._demo || (typeof Auth === "undefined") || Auth.empresaId() !== "demo") return;
+        if (sDemo._demoCasa) return;   /* a demonstração 3D não usa a OBRA TESTE, e o re-render mexeria no BIM aberto */
         try {
           if (typeof ObraDemo !== "undefined" && typeof LastPlanner !== "undefined" && typeof Orcamento !== "undefined") {
             ObraDemo.criar();
@@ -985,7 +992,7 @@
         try { if (typeof OrcGuiaUI !== "undefined") OrcGuiaUI.semearModelos(); } catch (eSb) {}
         try { if (typeof OrcGuiaUI !== "undefined") OrcGuiaUI.interesseVerificar(this); } catch (eIn) {}
       }
-      if (!this._tourTentado) {
+      if (!this._tourTentado && !this._demoCasa) {   /* o tour não abre por cima da demonstração 3D */
         this._tourTentado = true;
         var selfT = this;
         setTimeout(function () {

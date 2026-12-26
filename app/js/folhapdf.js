@@ -211,10 +211,14 @@
     s = resolverCss(s, P.ESTILO_PAPEL);
     if (ctx.cfg) s = classificar(s, ctx.cfg, ctx, b);
     /* a vista 3D guarda a imagem no próprio SVG (<image href=data:…>): vira a imagem da folha, inteira, sem reamostrar */
+    /* DETALHE: as imagens das peças, tubos e louças se sobrepõem e têm fundo transparente; compostas sobre branco, a da louça
+       (grande) apagava no PDF os tubos e a brita atrás dela. Só elas levam a transparência; as outras vistas saem como antes. */
+    var ehDet = s.indexOf('class="d2-detalhe"') >= 0;
     s = s.replace(/<image\b([^>]*?)\bhref="(data:[^"]+)"([^>]*?)\/?>/g, function (_, a1, uri, a2) {
-      var ch = "v" + (ctx.n++); ctx.imagens[ch] = uri;
+      var ch = "v" + (ctx.n++); ctx.imagens[ch] = uri; if (ehDet) ctx.alfa[ch] = 1;
       var x = num((/\bx="([^"]*)"/.exec(a1 + a2) || [])[1], 0), y = num((/\by="([^"]*)"/.exec(a1 + a2) || [])[1], 0), w = num((/\bwidth="([^"]*)"/.exec(a1 + a2) || [])[1], 0), h = num((/\bheight="([^"]*)"/.exec(a1 + a2) || [])[1], 0);
-      return "<image data-im=\"" + ch + "\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
+      var gir = /\btransform="([^"]*)"/.exec(a1 + a2);   /* a peça ou o tubo girado: sem o giro a imagem caía fora do lugar no PDF */
+      return "<image data-im=\"" + ch + "\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"" + (gir ? " transform=\"" + gir[1] + "\"" : "") + "/>";
     });
     var sobre = "", PIx = PIm(), sv = {};
     if (ctx.inter && ctx.cfg && PIx && PIx.sobreposicao) { try { sobre = PIx.sobreposicao({ vp: vp, b: b, svg: s, I: ctx.inter, cam: ctx.cam, cfg: ctx.cfg, pr: ctx.pr, folha: ctx.fl, ix: i, saida: sv }) || ""; } catch (eSob) { sobre = ""; } }   /* etapas, revisão anterior e nuvem de revisão: camadas por cima do desenho */
@@ -333,32 +337,51 @@
     return s;
   }
 
+  /* o que a pessoa escreveu ou desenhou numa folha GERADA, em SVG (mm), para entrar no SVG do gerador (PDF, DXF e CAD que saem dele).
+     Só texto, tabela e desenho: vista arrastada para a folha e imagem/logo precisam da tela (saem no PDF da aba da folha). */
+  function svgDosBlocos(blocos, rec) {
+    var FDp = global.FolhaDesenho || (typeof require === "function" ? require("./folhadesenho.js") : null), s = "";
+    (blocos || []).forEach(function (b) {
+      if (!b) return;
+      if (b.tipo === "texto") s += blocoTexto(b);
+      else if (b.tipo === "tabela") s += blocoTabela(b);
+      else if (b.tipo === "desenho" && b.forma !== "imagem" && FDp) s += FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec && rec.projeto) });
+    });
+    return s;
+  }
+  function comBlocos(svg, blocos, rec) {
+    var s = svgDosBlocos(blocos, rec);
+    return s ? String(svg).replace(/<\/svg>\s*$/, function () { return "<g data-folha-mao=\"1\">" + s + "</g></svg>"; }) : svg;
+  }
+
   /* a folha inteira: 1 unidade = 1 mm. `dims` ({chave:{w,h}}) deixa a imagem "caber" no quadro sem esticar (object-fit: contain) */
   function svgDaFolha(P, pr, fl, rec, geo, dims, camadas, inter) {
     rec = rec || {}; dims = dims || {};
-    var g = geo, Pp = g.papel, M = g.moldura, ctx = { n: 0, imagens: {}, cfg: camCfg(camadas), cam: { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, vps: [], inter: inter || null, pr: pr, fl: fl }, s = "";
+    var g = geo, Pp = g.papel, M = g.moldura, ctx = { n: 0, imagens: {}, alfa: {}, cfg: camCfg(camadas), cam: { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, vps: [], inter: inter || null, pr: pr, fl: fl }, s = "";
     s += "<rect x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\" fill=\"#fff\"/>";
+    function desenharBloco(b, i) {
+      if (b.tipo === "viewport") s += viewport(P, b, i, rec, ctx);
+      else if (b.tipo === "texto") s += blocoTexto(b);
+      else if (b.tipo === "tabela") s += blocoTabela(b);
+      else if (b.tipo === "desenho") {   /* B3: o desenho na folha — o MESMO SVG da tela (js/folhadesenho.js); a imagem entra pelo caminho das imagens do PDF */
+        var FDp = global.FolhaDesenho || (typeof require === "function" ? require("./folhadesenho.js") : null);
+        if (FDp) s += FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec.projeto), imagem: function (bb, x, y, w, h) {
+          var uriD = rec.imagens && rec.imagens[bb.chave]; if (!uriD) return "";
+          var chD = "d" + i; ctx.imagens[chD] = uriD; return "<image data-im=\"" + chD + "\" data-fit=\"1\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
+        } });
+      }
+      else if (b.tipo === "vista" || b.tipo === "imagem") {
+        var uri = b.tipo === "vista" ? rec.vistas && rec.vistas[b.vistaId || b.origemVista] : rec.imagens && rec.imagens[b.chave];
+        if (uri) { var ch = "b" + i; ctx.imagens[ch] = uri; s += "<image data-im=\"" + ch + "\" data-fit=\"1\" x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\"/>"; }
+        if (b.titulo) s += "<text x=\"" + n3(b.x) + "\" y=\"" + n3(b.y + b.h + 4) + "\" font-size=\"3.528\" fill=\"#111\">" + esc(b.titulo) + "</text>";
+      }
+    }
     if (fl.imagemInteira && rec.imagens && rec.imagens[fl.imagemInteira]) {
       ctx.imagens.i0 = rec.imagens[fl.imagemInteira]; s += "<image data-im=\"i0\" x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\"/>";
+      (fl.blocos || []).forEach(desenharBloco);   /* o que a pessoa pôs na folha gerada vai por cima, como na tela */
     } else {
       s += "<rect x=\"" + n3(M.x + 0.25) + "\" y=\"" + n3(M.y + 0.25) + "\" width=\"" + n3(M.w - 0.5) + "\" height=\"" + n3(M.h - 0.5) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.5\"/>";
-      (fl.blocos || []).forEach(function (b, i) {
-        if (b.tipo === "viewport") s += viewport(P, b, i, rec, ctx);
-        else if (b.tipo === "texto") s += blocoTexto(b);
-        else if (b.tipo === "tabela") s += blocoTabela(b);
-        else if (b.tipo === "desenho") {   /* B3: o desenho na folha — o MESMO SVG da tela (js/folhadesenho.js); a imagem entra pelo caminho das imagens do PDF */
-          var FDp = global.FolhaDesenho || (typeof require === "function" ? require("./folhadesenho.js") : null);
-          if (FDp) s += FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec.projeto), imagem: function (bb, x, y, w, h) {
-            var uriD = rec.imagens && rec.imagens[bb.chave]; if (!uriD) return "";
-            var chD = "d" + i; ctx.imagens[chD] = uriD; return "<image data-im=\"" + chD + "\" data-fit=\"1\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
-          } });
-        }
-        else if (b.tipo === "vista" || b.tipo === "imagem") {
-          var uri = b.tipo === "vista" ? rec.vistas && rec.vistas[b.vistaId || b.origemVista] : rec.imagens && rec.imagens[b.chave];
-          if (uri) { var ch = "b" + i; ctx.imagens[ch] = uri; s += "<image data-im=\"" + ch + "\" data-fit=\"1\" x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\"/>"; }
-          if (b.titulo) s += "<text x=\"" + n3(b.x) + "\" y=\"" + n3(b.y + b.h + 4) + "\" font-size=\"3.528\" fill=\"#111\">" + esc(b.titulo) + "</text>";
-        }
-      });
+      (fl.blocos || []).forEach(desenharBloco);
       s += coluna(P, pr, g) + carimbo(P, pr, fl, g, rec, ctx);
       if (ctx.inter && ctx.inter.indice !== false && ctx.inter.comIndice) s += "<text x=\"20\" y=\"7.4\" font-size=\"2.6\" fill=\"#0b57a4\">Indice de folhas</text><line x1=\"20\" y1=\"8.2\" x2=\"" + n3(20 + (SP() ? SP().largura("Indice de folhas", 2.6, false) : 20)) + "\" y2=\"8.2\" stroke=\"#0b57a4\" stroke-width=\"0.15\"/>";
       var PIx = global.PdfInterativo || (typeof require === "function" ? require("./pdfinterativo.js") : null);
@@ -370,7 +393,7 @@
       if (d && d.w > 0 && d.h > 0) { var k = Math.min(w / d.w, h / d.h), nw = d.w * k, nh = d.h * k; x += (w - nw) / 2; y += (h - nh) / 2; w = nw; h = nh; }
       return "<image data-im=\"" + ch + "\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
     });
-    return { svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + Pp.w + "mm\" height=\"" + Pp.h + "mm\" viewBox=\"0 0 " + Pp.w + " " + Pp.h + "\">" + s + "</svg>", imagens: ctx.imagens, cam: ctx.cam, vps: ctx.vps, rodape: ctx.rodape || null };
+    return { svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + Pp.w + "mm\" height=\"" + Pp.h + "mm\" viewBox=\"0 0 " + Pp.w + " " + Pp.h + "\">" + s + "</svg>", alfa: ctx.alfa, imagens: ctx.imagens, cam: ctx.cam, vps: ctx.vps, rodape: ctx.rodape || null };
   }
 
   /* itens: [{ pr, folha, rec, geo }]. opc.codificar(uri) → Promise<{ flate|jpeg (texto binário), pxW, pxH }>; opc.dimensoes(uri) → Promise<{w,h}> (opcional). */
@@ -381,13 +404,14 @@
     var I = opc.interativo && opc.interativo.ativo !== false ? opc.interativo : null, PI = global.PdfInterativo || (typeof require === "function" ? require("./pdfinterativo.js") : null);
     if (I && !PI) I = null;
     if (I) I.comIndice = I.indice !== false && itens.length >= 1;
-    itens.forEach(function (it, ix) { var r0 = svgDaFolha(P, it.pr, it.folha, it.rec, it.geo, null, null); todas.push({ it: it, imagens: r0.imagens, pref: "p" + ix + "_" }); });
+    itens.forEach(function (it, ix) { var r0 = svgDaFolha(P, it.pr, it.folha, it.rec, it.geo, null, null); todas.push({ it: it, imagens: r0.imagens, alfa: r0.alfa, pref: "p" + ix + "_" }); });
     var uris = {}, dims = {};
     todas.forEach(function (t) { Object.keys(t.imagens).forEach(function (ch) { uris[t.pref + ch] = t.imagens[ch]; }); });
     if (I && I.imagem3d && /^data:image\//.test(txt(I.imagem3d.uri))) uris.capa3d = I.imagem3d.uri;   /* a imagem de capa do modelo 3D (página "Modelo 3D" do PDF interativo) */
-    var chaves = Object.keys(uris), cod = {};
+    var chaves = Object.keys(uris), cod = {}, alfa = {};
+    todas.forEach(function (t) { Object.keys(t.alfa || {}).forEach(function (ch) { alfa[t.pref + ch] = 1; }); });
     var seq = Promise.resolve();
-    chaves.forEach(function (k) { seq = seq.then(function () { return codificar(uris[k]); }).then(function (r) { if (r && (typeof r.flate === "string" || typeof r.jpeg === "string")) { cod[k] = r; dims[k] = { w: r.pxW, h: r.pxH }; } }); });
+    chaves.forEach(function (k) { seq = seq.then(function () { return codificar(uris[k], alfa[k] ? { alfa: true } : undefined); }).then(function (r) { if (r && (typeof r.flate === "string" || typeof r.jpeg === "string")) { cod[k] = r; dims[k] = { w: r.pxW, h: r.pxH }; } }); });
     var camTot = { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, cfgCam = camCfg(opc.camadas);
     return seq.then(function () {
       if (I) { if (cod.capa3d) I._capa3d = { w: cod.capa3d.pxW, h: cod.capa3d.pxH }; else delete I._capa3d; }
@@ -427,7 +451,16 @@
           if (/^data:image\/svg/.test(uri) || !(im.naturalWidth > 0)) { var q = Math.max(1, 2400 / Math.max(w, h)); w = Math.round(w * q); h = Math.round(h * q); }
           if (Math.max(w, h) > lado) { var r = lado / Math.max(w, h); w = Math.round(w * r); h = Math.round(h * r); }
           var cv = global.document.createElement("canvas"); cv.width = w; cv.height = h;
-          var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(im, 0, 0, w, h);
+          var cx = cv.getContext("2d"), comAlfa = opc.alfa && typeof global.CompressionStream === "function";
+          if (!comAlfa) { cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); }
+          cx.drawImage(im, 0, 0, w, h);
+          if (comAlfa) {
+            var pa = cx.getImageData(0, 0, w, h).data, cor = new Uint8Array(w * h * 3), masc = new Uint8Array(w * h), vaza = false;
+            for (var p = 0, q = 0, m = 0; p < pa.length; p += 4, m++) { var al = pa[p + 3]; masc[m] = al; if (al < 255) vaza = true; cor[q++] = al ? pa[p] : 255; cor[q++] = al ? pa[p + 1] : 255; cor[q++] = al ? pa[p + 2] : 255; }
+            var zip = function (u8) { return new global.Response(new global.Blob([u8]).stream().pipeThrough(new global.CompressionStream("deflate"))).arrayBuffer().then(function (ab) { return binario(new Uint8Array(ab)); }); };
+            Promise.all([zip(cor), vaza ? zip(masc) : null]).then(function (z) { var o = { flate: z[0], pxW: w, pxH: h }; if (z[1]) o.alfa = z[1]; res(o); }, function () { res(null); });
+            return;
+          }
           if (typeof global.CompressionStream === "function") {
             var px = cx.getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3);
             for (var i = 0, j = 0; i < px.length; i += 4) { rgb[j++] = px[i]; rgb[j++] = px[i + 1]; rgb[j++] = px[i + 2]; }
@@ -444,7 +477,7 @@
     });
   }
 
-  var FolhaPdf = { CAMADAS: CAMADAS, classificar: classificar, svgDaFolha: svgDaFolha, gerar: gerar, resolverCss: resolverCss, codificarNavegador: codificarNavegador };
+  var FolhaPdf = { CAMADAS: CAMADAS, classificar: classificar, svgDaFolha: svgDaFolha, svgDosBlocos: svgDosBlocos, comBlocos: comBlocos, gerar: gerar, resolverCss: resolverCss, codificarNavegador: codificarNavegador };
   global.FolhaPdf = FolhaPdf;
   if (typeof module !== "undefined" && module.exports) module.exports = FolhaPdf;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

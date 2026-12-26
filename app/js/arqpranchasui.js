@@ -76,12 +76,39 @@
     return o;
   }
   /* o registro das folhas no BIM (Store bim_pranchas): cada folha pronta entra como IMAGEM INTEIRA (a folha gerada fora, com carimbo) */
-  function registroFolhas(r, existente, obraId) {
-    var folhas = r.folhas.map(function (f, i) { return { id: "arq-" + f.id, n: i + 1, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "arqsvg:" + f.id, formato: f.formato }; });   /* o papel de CADA folha (o arranjo mistura formatos); normalizar só guarda o que difere do conjunto */
+  function mesclarRegistro(r, existente, obraId) {
+    /* gerAss = o que a folha contém (os desenhos do arranjo): mudou o conteúdo, o aviso diz para conferir o que foi posto à mão */
+    var folhas = r.folhas.map(function (f, i) { return { id: "arq-" + f.id, n: i + 1, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "arqsvg:" + f.id, formato: f.formato, gerAss: arr(f.blocos).slice().sort().join("|") }; });   /* o papel de CADA folha (o arranjo mistura formatos); normalizar só guarda o que difere do conjunto */
     var reg = { nome: "Pranchas de arquitetura", origem: "arq", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: folhas };
     if (existente && existente.id) { reg.id = existente.id; reg.criadoEm = existente.criadoEm; }
     reg.obraId = txt(obraId);
-    return reg;
+    return (global.Prancha || require("./prancha.js")).manterDesenho(reg, existente);   /* o desenho à mão e as folhas da pessoa passam para o registro novo */
+  }
+  function registroFolhas(r, existente, obraId) { return mesclarRegistro(r, existente, obraId).reg; }
+  function obraDoCtx(ctx) { return ctx && ctx.obraId != null ? ctx.obraId : (ctx && ctx.obraKey); }
+  function registroSalvo(ctx) {
+    var BF = global.BimFolhaUI, regs = []; if (!BF || !BF.registros) return null;
+    try { regs = arr(BF.registros()); } catch (e) { regs = []; }
+    return regs.filter(function (x) { return x && x.origem === "arq" && String(x.obraId || "") === String((ctx && ctx.obraId) || ""); })[0] || null;
+  }
+  /* antes de gerar por cima: o que a pessoa desenhou fica, mas se uma folha sai, muda de escala, papel ou conteúdo ela decide. false = cancelou */
+  function confirmarDesenho(r, ctx) {
+    var ex = registroSalvo(ctx); if (!ex) return true;
+    var tx = (global.Prancha || require("./prancha.js")).textoAvisosDesenho(mesclarRegistro(r, ex, obraDoCtx(ctx)).avisos);
+    if (!tx) return true;
+    try { return typeof global.confirm === "function" ? !!global.confirm(tx) : true; } catch (e) { return true; }
+  }
+  /* o mesmo r com o desenho à mão dentro do SVG de cada folha (só para os arquivos; a aba de folha desenha por cima da imagem) */
+  function comDesenho(r, ctx) {
+    var ex = registroSalvo(ctx), FP = global.FolhaPdf || (typeof require === "function" ? require("./folhapdf.js") : null); if (!ex || !FP || !FP.comBlocos) return r;
+    var por = {}; arr(registroFolhas(r, ex, obraDoCtx(ctx)).folhas).forEach(function (f) { if (arr(f.blocos).length && f.imagemInteira) por[f.imagemInteira] = f.blocos; });
+    if (!Object.keys(por).length) return r;
+    var r2 = {}; Object.keys(r).forEach(function (k) { r2[k] = r[k]; });
+    r2.folhas = r.folhas.map(function (f) {
+      var bl = por["arqsvg:" + f.id]; if (!bl) return f;
+      var q = {}; Object.keys(f).forEach(function (k) { q[k] = f[k]; }); q.svg = FP.comBlocos(f.svg, bl); return q;
+    });
+    return r2;
   }
   function dataUrlSvg(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
 
@@ -305,22 +332,23 @@
     var c = A.normalizarConfig(cfg), r = A.gerar(ctx.modelo, opcoesDe(ctx, c));
     ULTIMO.r = r; ULTIMO.ctx = ctx; ULTIMO.cfg = c;
     if (!r || !r.ok) return r || { ok: false, avisos: [] };
+    if (saida.abas && !confirmarDesenho(r, ctx)) return { ok: false, cancelado: true, folhas: [], avisos: ["Geração cancelada: as folhas ficaram como estavam."] };
     gravarMemoria(ctx.obraKey, c);
-    var nome = nomeUnico(r);
+    var nome = nomeUnico(r), rm = comDesenho(r, ctx);   /* os ARQUIVOS levam o que foi desenhado à mão; o r da tela fica limpo */
     r.arquivos = [];
-    if (saida.pdf) { var pdf = A.exportar(r, "pdf"); if (pdf && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
-    if (saida.dxf) { var dxf = A.exportar(r, "dxf"); if (dxf && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
-    if (saida.cad) { var cad = A.exportar(r, "cad"), nc = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + "-CAD.zip"; if (cad && baixar(nc, cad, "application/zip")) r.arquivos.push(nc); }
+    if (saida.pdf) { var pdf = A.exportar(rm, "pdf"); if (pdf && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
+    if (saida.dxf) { var dxf = A.exportar(rm, "dxf"); if (dxf && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
+    if (saida.cad) { var cad = A.exportar(rm, "cad"), nc = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + "-CAD.zip"; if (cad && baixar(nc, cad, "application/zip")) r.arquivos.push(nc); }
     if (saida.dwg) {   /* assíncrono: o servidor local converte; a promessa fica em r.dwgPromessa (o r volta já com o resto) */
-      r.dwgPromessa = gerarDwg(r, { postar: saida.dwgPostar }).then(function (d) {
+      r.dwgPromessa = gerarDwg(rm, { postar: saida.dwgPostar }).then(function (d) {
         if (d.ok && baixar(d.nome, d.zip, "application/zip")) { r.arquivos.push(d.nome); toast("DWG gerado: " + d.nome + (d.avisos ? " · " + d.avisos + " aviso(s) do conversor" : ""), d.avisos ? "aviso" : "ok"); }
         else toast("DWG não saiu: " + (d.erro || "falha ao baixar") + (/DWG só no app/.test(d.erro || "") ? "" : " O DXF continua disponível e abre no AutoCAD."), "aviso");
         return d;
       });
     }
     /* um PDF por folha e o ZIP delas: PE_<CLIENTE>_<PRANCHA>_RXX (cliente do cadastro da obra; revisão da obra, R00 se não houver) */
-    if (saida.pdfFolhas) A.arquivosPorFolha(r).forEach(function (a) { if (baixar(a.nome, a.dados, "application/pdf")) r.arquivos.push(a.nome); });
-    if (saida.zip) { var zip = A.zipDasFolhas(r), nz = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + ".zip"; if (zip && baixar(nz, zip, "application/zip")) r.arquivos.push(nz); }
+    if (saida.pdfFolhas) A.arquivosPorFolha(rm).forEach(function (a) { if (baixar(a.nome, a.dados, "application/pdf")) r.arquivos.push(a.nome); });
+    if (saida.zip) { var zip = A.zipDasFolhas(rm), nz = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + ".zip"; if (zip && baixar(nz, zip, "application/zip")) r.arquivos.push(nz); }
     if (saida.abas) r.abas = abrirNasAbas(r, ctx);
     return r;
   }
@@ -460,7 +488,7 @@
       { texto: "Reorganizar", onClick: function () { var r2 = reorganizar(ctx, cfg); U.fecharModal(); toast("Arranjo refeito: " + (r2 && r2.folhas ? r2.folhas.length : 0) + " folha(s).", "ok"); } },
       { texto: "Aplicar", classe: "primary", onClick: function () {
         var raiz = global.document.querySelector('[data-arq="arranjo"]').parentNode, c = AQ().normalizarConfig(cfg); c.fixos = fixosDaTela(raiz); c.arranjoFormato = r.diagrama.formato;
-        var r2 = gerar(ctx, c, { pdf: false, dxf: false, abas: true }); U.fecharModal(); toast("Arranjo aplicado: " + (r2 && r2.folhas ? r2.folhas.length : 0) + " folha(s).", "ok");
+        var r2 = gerar(ctx, c, { pdf: false, dxf: false, abas: true }); U.fecharModal(); if (r2 && r2.cancelado) { toast(r2.avisos[0], "info"); return; } toast("Arranjo aplicado: " + (r2 && r2.folhas ? r2.folhas.length : 0) + " folha(s).", "ok");
       } }
     ]);
     return true;

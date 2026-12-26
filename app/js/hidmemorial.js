@@ -104,6 +104,18 @@
     x = humanizaChaves(x);
     return x.replace(/\(\s*\)/g, "").replace(/,\s*,/g, ",").replace(/\s+([,.;])/g, "$1").replace(/[ \t]{2,}/g, " ");
   }
+  /* ⚠ 25/12/2026: a pendência IMPRESSA (prancha e memorial) é para quem RECEBE o documento. O texto cru do cálculo fala com quem DIGITA e saía inteiro na folha
+     ("informe aguaQuente.distanciaMaxSemRetorno_m COM a fonte (aguaQuente.fonteDistancia)", "não está na biblioteca da RA"). Aqui sai o pedido de preenchimento, o
+     nome de variável e o bastidor; na TELA o texto do cálculo segue inteiro. Unidade não é variável: "kPa" passa. */
+  var RE_VARIAVEL = /(?:\b(?:entrada|opcoes|config|cfg)\.|\b[a-z]+_[a-z0-9_]+|\b[a-z]{3,}[A-Z][a-z]\w*|\.js\b|\binform(?:e|ar)\b)/;
+  function textoPendencia(x) {
+    return String(x == null ? "" : x)
+      .replace(/\s*\((?:[^()]|\([^()]*\))*\)/g, function (par) { return RE_VARIAVEL.test(par) ? "" : par; })
+      .replace(/(?:\s*[—–;:,]|\s+-|\s+e|\s+ou)\s*\binform(?:e|ar)\b[\s\S]*$/i, "")
+      .replace(/,?\s*que N[ÃA]O est[áa] na biblioteca da RA/gi, "")
+      .replace(/:\s*o (?:valor|crit[ée]rio) num[ée]rico n[ãa]o est[áa] no texto lido/gi, "")
+      .trim();
+  }
   /* decisão do projetista: some a frase que cita código, ferramenta, a ordem do Rogério ou o estrutural */
   var RE_BASTIDOR = /(?:\b(?:tools|js|dados-fonte)\/|\.js\b|\bBim[A-Z]\w*\.|\bHid[A-Z]\w*\.|\bClim[A-Z]\w*\.|ordem direta|vale como regra do projeto|\(F\d\)|\bo motor\b|a ferramenta|o TA\b|\bTA punha|\bTraçar automaticamente\b|Corrigir sozinho|DECIS[ÃA]O DO ROG|ESTADO DO MODELO|AUTOCORRE[ÇC][ÃA]O|\bRogério\b|ROG[ÉE]RIO)/;
   var RE_ESTRUTURAL = /^\s*(?:PILARES|preparo estrutural)/i;
@@ -302,7 +314,7 @@
   function itensConfirmar(r, k) {
     var out = [], vistos = {}, grupos = {}, temasVistos = {};
     function add(item, motivo, premissa) {
-      var it = chaveHumana(limpaFonte(item)).replace(/\s+/g, " ").trim(); if (!it || vistos[it]) return;
+      var it = chaveHumana(limpaFonte(textoPendencia(item))).replace(/\s+/g, " ").trim(); if (!it || vistos[it]) return;
       for (var ti = 0; ti < TEMAS_CONFIRMAR.length; ti++) if (TEMAS_CONFIRMAR[ti][0].test(it)) { if (temasVistos[ti]) return; temasVistos[ti] = 1; it = TEMAS_CONFIRMAR[ti][1]; break; }
       if (vistos[it]) return;
       /* a mesma verificação em vários alvos ("… — gas-t1", "… — gas-t4") vira UM item com a lista dos alvos */
@@ -317,7 +329,7 @@
     }
     objs(obj(r).premissas).filter(function (p) { return p.origem === "confirmacao_rt"; }).forEach(function (p) { add(p.item, p.projeto ? "item do projeto a confirmar com o responsável técnico" : "", p.valor); });
     objs(obj(r).pendencias).forEach(function (p) { add(p.texto || p.motivo || p.chave, "dado ou fonte não disponível", p.premissa); });
-    objs(obj(r).verificacoes).filter(function (v) { return v.status === "pendente"; }).forEach(function (v) { add(String(v.nome || v.id || "") + (v.alvo ? " — " + v.alvo : ""), "verificação não concluída por falta de dado", v.premissa); });
+    objs(obj(r).verificacoes).filter(function (v) { return v.status === "pendente" && !v.aConfirmar; }).forEach(function (v) { add(String(v.nome || v.id || "") + (v.alvo ? " — " + v.alvo : ""), "verificação não concluída por falta de dado", v.premissa); });
     if (k) {
       objs(k.pendencias).forEach(function (p) { add("Climatização: " + (p.texto || p.motivo || p.chave), "dado ou fonte não disponível", p.premissa); });
       objs(k.verificacoes).filter(function (v) { return v.status === "pendente"; }).forEach(function (v) { add("Climatização: " + String(v.nome || v.id || "") + (v.alvo ? " — " + v.alvo : ""), "verificação não concluída por falta de dado", v.premissa); });
@@ -1122,7 +1134,7 @@
         var pend = v.status === "pendente";
         return trw([td(t(v.id, "verificações")), td(sis[v.sistema] || t(v.sistema, "verificações")), td(t(v.alvo, "verificações")), td(t(v.nome, "verificações")),
           tn(pend || !fin(v.valor) ? "não verificado" : br(v.valor, 3) + NB + t(v.unidade || "", "verificações")), tn(fin(v.limite) ? br(v.limite, 3) : "—"), tn(br(v.eta, 2)),
-          td(sit(v.status)), td(passosLista(v.passos, "verificação " + v.id)), td(fonteCurta(v.fonte))], clsLinha(v.status));
+          td(v.aConfirmar ? '<span class="pend">A CONFIRMAR</span>' : sit(v.status)), td(passosLista(v.passos, "verificação " + v.id)), td(fonteCurta(v.fonte))], clsLinha(v.status));
       }), { classe: "resumo" });
     return h;
   }
@@ -1304,7 +1316,7 @@
 
   /* hid:fisica-fim */
 
-  var HidMemorial = { rotuloTema: rotuloTema, chaveHumana: chaveHumana, itensConfirmar: itensConfirmar, gerar: gerar, SECOES: SECOES, CORES: COR, limpaFonte: limpaFonte, decisaoCliente: decisaoCliente, creaTxt: creaTxt, enderecoTxt: enderecoTxt };
+  var HidMemorial = { rotuloTema: rotuloTema, textoPendencia: textoPendencia, chaveHumana: chaveHumana, itensConfirmar: itensConfirmar, gerar: gerar, SECOES: SECOES, CORES: COR, limpaFonte: limpaFonte, decisaoCliente: decisaoCliente, creaTxt: creaTxt, enderecoTxt: enderecoTxt };
   global.HidMemorial = HidMemorial;
   if (typeof module !== "undefined" && module.exports) module.exports = HidMemorial;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

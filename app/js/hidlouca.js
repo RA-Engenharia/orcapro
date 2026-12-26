@@ -1074,19 +1074,19 @@
     var ax = parede ? [0, 0, 1] : [0, 1, 0], corpo = parte("corpo", "Corpo do registro", LATAO), rb = Math.min(Pp * 0.32, 0.022), lc = H - Pp / 2 - 0.035;
     if (tipo === 2 && P.dn > 0) {
       /* REGISTRO DE ESFERA = A MESMA FORMA DO ACESSÓRIO NO TUBO (pedido da coordenação, 16/11/2026): corpo de PVC marrom, porcas de união ranhuradas, bolsas,
-         haste e borboleta laranja vêm do HidGeo.registro (js/biminstgeo.js, a ponte geoRegistroTubo) e a peça é ESCALADA, eixo a eixo, para a caixa das cotas da família
+         haste e borboleta vermelha vêm do HidGeo.registro (js/biminstgeo.js, a ponte geoRegistroTubo) e a peça é ESCALADA, eixo a eixo, para a caixa das cotas da família
          (Comprimento no eixo do tubo, Profundidade = largura, Altura = da base do corpo ao topo da borboleta; origem no eixo, corpo de -P/2 a Altura - P/2). Sem o HidGeo, cai no desenho simples abaixo. */
       var rs = null; try { rs = geoRegistroTubo({ C: C, DN: P.dn, ac: 1, vi: 0 }, q); } catch (e0) { rs = null; }
       if (rs && rs.length) {
         var mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9], i, k;   /* comprimento e largura = os do CORPO (a borboleta pode abrir mais que ele); a altura é a do conjunto */
-        rs.forEach(function (pt) { for (i = 0; i + 2 < pt.m.v.length; i += 3) for (k = 0; k < 3; k++) { if (k !== 1 && pt.nome === "laranja") continue; var c = pt.m.v[i + k]; if (c < mn[k]) mn[k] = c; if (c > mx[k]) mx[k] = c; } });
+        rs.forEach(function (pt) { for (i = 0; i + 2 < pt.m.v.length; i += 3) for (k = 0; k < 3; k++) { if (k !== 1 && pt.nome === "alavanca") continue; var c = pt.m.v[i + k]; if (c < mn[k]) mn[k] = c; if (c > mx[k]) mx[k] = c; } });
         var sx = C / Math.max(1e-6, mx[0] - mn[0]), sy = H / Math.max(1e-6, mx[1] - mn[1]), sz = Pp / Math.max(1e-6, mx[2] - mn[2]), cx = (mn[0] + mx[0]) / 2, cz = (mn[2] + mx[2]) / 2;
         var lx0 = 1e9, lx1 = -1e9;   /* as asas da borboleta não passam do comprimento da peça (a caixa do fabricante é o comprimento entre as pontas) */
-        rs.forEach(function (pt) { if (pt.nome !== "laranja") return; for (i = 0; i + 2 < pt.m.v.length; i += 3) { var xx = (pt.m.v[i] - cx) * sx; if (xx < lx0) lx0 = xx; if (xx > lx1) lx1 = xx; } });
+        rs.forEach(function (pt) { if (pt.nome !== "alavanca") return; for (i = 0; i + 2 < pt.m.v.length; i += 3) { var xx = (pt.m.v[i] - cx) * sx; if (xx < lx0) lx0 = xx; if (xx > lx1) lx1 = xx; } });
         var kl = lx1 > lx0 ? Math.min(1, C / 2 / Math.max(Math.abs(lx0), Math.abs(lx1))) : 1;
         rs.forEach(function (pt) {
-          for (i = 0; i + 2 < pt.m.v.length; i += 3) { pt.m.v[i] = (pt.m.v[i] - cx) * sx * (pt.nome === "laranja" ? kl : 1); pt.m.v[i + 1] = (pt.m.v[i + 1] - mn[1]) * sy - Pp / 2; pt.m.v[i + 2] = (pt.m.v[i + 2] - cz) * sz; }
-          pt.material = pt.nome === "laranja" ? "Laranja" : (pt.nome === "anel" ? "Preto" : "PVC marrom"); pt.acessorio = pt.nome === "laranja";
+          for (i = 0; i + 2 < pt.m.v.length; i += 3) { pt.m.v[i] = (pt.m.v[i] - cx) * sx * (pt.nome === "alavanca" ? kl : 1); pt.m.v[i + 1] = (pt.m.v[i + 1] - mn[1]) * sy - Pp / 2; pt.m.v[i + 2] = (pt.m.v[i + 2] - cz) * sz; }
+          pt.material = pt.nome === "alavanca" ? "Vermelho" : (pt.nome === "anel" ? "Preto" : "PVC marrom"); pt.acessorio = pt.nome === "alavanca";
         });
         return rs;
       }

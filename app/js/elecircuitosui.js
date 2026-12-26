@@ -149,10 +149,25 @@
     if (!A.ok) { status(A.motivo); return; }
     if (!A.projetoGravado) { status("Rode \"Circuitos e quadro\" antes das pranchas (o projeto fica gravado no quadro)."); return; }
     var c = ctxCarimbo(), r = prancha(A); if (!r.ok) { status(arr(r.avisos).join(" ")); return r; }
-    var dados = P.exportar(r, formato === "dxf" ? "dxf" : "pdf"), nome = "ELE " + (c.obra || "projeto") + (formato === "dxf" ? ".dxf" : ".pdf");
+    var dados = P.exportar(comDesenho(r), formato === "dxf" ? "dxf" : "pdf"), nome = "ELE " + (c.obra || "projeto") + (formato === "dxf" ? ".dxf" : ".pdf");
     var ok = dados && baixar(nome, dados, formato === "dxf" ? "application/dxf" : "application/pdf");
     status(ok ? "Pranchas elétricas: " + r.folhas.length + " folha(s) — " + nome + (r.avisos.length ? " · " + r.avisos.length + " aviso(s)" : "") : "Não consegui gerar o arquivo das pranchas.");
     return r;
+  }
+  /* o mesmo r com o que foi desenhado à mão nas folhas da aba dentro do SVG (só para o arquivo baixado) */
+  function comDesenho(r) {
+    var BF = global.BimFolhaUI, FP = global.FolhaPdf || (typeof require === "function" ? require("./folhapdf.js") : null);
+    if (!BF || !BF.registros || !FP || !FP.comBlocos) return r;
+    var reg = arr(BF.registros()).filter(function (x) { return x && x.origem === "ele"; })[0]; if (!reg) return r;
+    var novo = { folhas: r.folhas.map(function (f) { return { id: "ele-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "elesvg:" + f.id, formato: f.formato }; }), formato: r.folhas[0] && r.folhas[0].formato };
+    var por = {}; arr((global.Prancha || require("./prancha.js")).manterDesenho(novo, reg).reg.folhas).forEach(function (f) { if (arr(f.blocos).length && f.imagemInteira) por[f.imagemInteira] = f.blocos; });
+    if (!Object.keys(por).length) return r;
+    var r2 = {}; Object.keys(r).forEach(function (k) { r2[k] = r[k]; });
+    r2.folhas = r.folhas.map(function (f) {
+      var bl = por["elesvg:" + f.id]; if (!bl) return f;
+      var q = {}; Object.keys(f).forEach(function (k) { q[k] = f[k]; }); q.svg = FP.comBlocos(f.svg, bl); return q;
+    });
+    return r2;
   }
   /* as pranchas elétricas (quadro de cargas + unifilar e a planta de pontos e eletrodutos) nas ABAS DE FOLHA do BIM, sem baixar arquivo:
      um registro só por obra (gerar de novo SUBSTITUI as folhas — idempotente), como as pranchas de arquitetura e do hidro. Devolve
@@ -169,7 +184,10 @@
     var reg = { nome: "Pranchas da elétrica", origem: "ele", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, obraId: obra,
                 folhas: r.folhas.map(function (f, i) { return { id: "ele-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "elesvg:" + f.id, n: i + 1, formato: f.formato }; }) };
     if (exist && exist.id) { reg.id = exist.id; reg.criadoEm = exist.criadoEm; }
-    var salvo = BF.salvarRegistro(reg); if (!salvo) return { ok: false, motivo: "não consegui salvar as folhas" };
+    /* ⚠ o desenho à mão e as folhas da pessoa passam para o registro novo; folha que sai, muda de escala ou de papel = pergunta antes de gravar */
+    var PRm = global.Prancha || require("./prancha.js"), mg = PRm.manterDesenho(reg, exist), tx = PRm.textoAvisosDesenho(mg.avisos);
+    if (tx) { var ok = true; try { ok = typeof global.confirm === "function" ? !!global.confirm(tx) : true; } catch (eC) { ok = true; } if (!ok) return { ok: false, cancelado: true, motivo: "Geração cancelada: as folhas ficaram como estavam." }; }
+    var salvo = BF.salvarRegistro(mg.reg); if (!salvo) return { ok: false, motivo: "não consegui salvar as folhas" };
     BF._imagensExternas = BF._imagensExternas || {};
     r.folhas.forEach(function (f) { BF._imagensExternas["elesvg:" + f.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(f.svg); });
     return { ok: true, folhas: r.folhas.length, verificacao: r.verificacao || null, registro: salvo.id };
@@ -214,23 +232,55 @@
   function migrarFolhasEle(velhas, novas, pav1) {
     var porId = {}, porNome = {}, usados = {}, avisos = [], casadas = [], mudou = false, antigo = false;
     arr(novas).forEach(function (f) { porId[f.id] = f; var m = RX_PLANTA.exec(String(f.titulo || "")); if (m) porNome[nomePav(m[1])] = f; });
+    /* ⚠ FOLHA DIVIDIDA: dois pavimentos pequenos saem numa folha só, "… - 2º PAVIMENTO E 3º PAVIMENTO". A folha antiga tem um nome
+       só e ficava sem par; cada nome do título conjunto passa a achar a folha conjunta (o título inteiro continua valendo) */
+    var conjunta = {}, plantaEm = {};
+    arr(novas).forEach(function (f) {
+      var m = RX_PLANTA.exec(String(f.titulo || "")), partes = m ? nomePav(m[1]).split(/ *, *| +E +/) : [];
+      if (partes.length > 1) partes.forEach(function (p) { if (p && !porNome[p]) { porNome[p] = f; conjunta[f.id] = 1; } });
+    });
     if (pav1 != null && !porNome[nomePav(pav1)] && porId["projeto-eletrico"]) porNome[nomePav(pav1)] = porId["projeto-eletrico"];
-    var saida = arr(velhas).map(function (fo) {
+    /* ⚠ CÓPIA QUE A PESSOA FEZ (id "f…" ou `cdDe`) não é folha antiga a migrar: era somada à original, a aba sumia e o desenho dobrava.
+       Ela passa intacta, só com a imagem seguindo a da folha de onde saiu */
+    var gerada = function (fo) { return !!fo && !fo.cdDe && /^ele-/.test(String(fo.id)); }, origem = {};
+    var saida = arr(velhas).slice().sort(function (a, b) { return (gerada(a) ? 0 : 1) - (gerada(b) ? 0 : 1); }).map(function (fo) {
       var km = /^elesvg:(.+)$/.exec(String(fo && fo.imagemInteira || "")); if (!km) return fo;
       var de = km[1], tit = String(fo.conteudo || ""), m = RX_PLANTA.exec(tit), alvo = null;
+      if (!gerada(fo) && origem[de]) {
+        if (origem[de].id === de) return fo;
+        var fc = {}; Object.keys(fo).forEach(function (k) { fc[k] = fo[k]; });
+        fc.imagemInteira = "elesvg:" + origem[de].id; if (origem[de].formato) fc.formato = origem[de].formato; casadas.push({ de: de, para: origem[de].id }); mudou = true; return fc;
+      }
       if (m) { alvo = porNome[nomePav(m[1])] || null; if (RX_ANTIGA.test(tit)) antigo = true; else if (!alvo) alvo = porId[de] || null; }
       else {
         if (de === "quadro-cargas" || de === "unifilar") antigo = true;
         alvo = porId[de] || (/QUADRO DE CARGAS|UNIFILAR/i.test(tit) || de === "quadro-cargas" || de === "unifilar" ? porId["projeto-eletrico"] || null : null);
       }
       if (!alvo) { avisos.push("A folha \"" + tit + "\" não tem mais par no projeto elétrico de agora: use Gerar de novo."); return fo; }
-      usados[alvo.id] = 1; casadas.push({ de: de, para: alvo.id });
+      casadas.push({ de: de, para: alvo.id });
+      if (!gerada(fo)) {   /* cópia cuja original não está mais no conjunto: acha a imagem pelo título, sem mudar nome nem conteúdo */
+        if (de === alvo.id) return fo;
+        var fs = {}; Object.keys(fo).forEach(function (k) { fs[k] = fo[k]; });
+        fs.imagemInteira = "elesvg:" + alvo.id; if (alvo.formato) fs.formato = alvo.formato; mudou = true; return fs;
+      }
+      usados[alvo.id] = 1; origem[de] = alvo;
+      /* ⚠ duas folhas antigas na MESMA folha conjunta: fica uma aba só, e o desenhado à mão na outra passa para ela */
+      var umSo = !!m && nomePav(m[1]).split(/ *, *| +E +/).length === 1;
+      var primeira = umSo && conjunta[alvo.id] ? plantaEm[alvo.id] : null;
+      if (primeira) {
+        if (arr(fo.blocos).length) { primeira.blocos = arr(primeira.blocos).concat(arr(fo.blocos)); avisos.push("O desenho da folha \"" + tit + "\" passou para \"" + primeira.conteudo + "\": confira a posição."); }
+        mudou = true; return null;
+      }
       var cont = (alvo.numero ? alvo.numero + " - " : "") + alvo.titulo;
-      if (fo.imagemInteira === "elesvg:" + alvo.id && fo.conteudo === cont) return fo;
+      var igual = fo.imagemInteira === "elesvg:" + alvo.id && fo.conteudo === cont;
+      if (igual && !(m && conjunta[alvo.id])) return fo;
       var f2 = {}; Object.keys(fo).forEach(function (k) { f2[k] = fo[k]; });
-      f2.imagemInteira = "elesvg:" + alvo.id; f2.conteudo = cont; if (alvo.escala) f2.escala = alvo.escala; if (alvo.formato) f2.formato = alvo.formato;
-      mudou = true; return f2;
-    });
+      f2.imagemInteira = "elesvg:" + alvo.id; f2.conteudo = cont; if (fo.gerTit) f2.gerTit = cont; if (alvo.escala) f2.escala = alvo.escala; if (alvo.formato) f2.formato = alvo.formato;
+      if (m && conjunta[alvo.id]) plantaEm[alvo.id] = f2;
+      if (!igual) mudou = true; return f2;
+    }).filter(function (f) { return !!f; });
+    /* a volta à ordem em que as folhas estavam (as geradas foram tratadas primeiro) */
+    var posicao = {}; arr(velhas).forEach(function (f, i) { posicao[f.id] = i; }); saida.sort(function (a, b) { return posicao[a.id] - posicao[b.id]; });
     if (antigo) {
       var idsReg = {}, nMax = 0; saida.forEach(function (fo) { idsReg[fo.id] = 1; if (+fo.n > nMax) nMax = +fo.n; });
       arr(novas).forEach(function (f) {

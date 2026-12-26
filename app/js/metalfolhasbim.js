@@ -27,7 +27,9 @@
   /* r = o resultado de AcoPranchas(Livre).gerar ({ ok, folhas:[{ id, numero, titulo, escala, formato, svg }] }) */
   /* o.origem / o.nome: outro jogo de folhas com registro próprio (ex.: as pranchas EXECUTIVAS, js/metalexecutivo.js, origem
      "metalica-executivo") — sem isso um jogo apagaria o outro */
-  function registro(r, existente, obraId, o) {
+  function registro(r, existente, obraId, o) { return juntar(r, existente, obraId, o).reg; }
+  /* → { reg, avisos } do desenho à mão: o registro novo com o que a pessoa desenhou nas folhas do anterior */
+  function juntar(r, existente, obraId, o) {
     o = o || {};
     var folhas = arr(r && r.folhas).map(function (f, i) {
       return { id: "met-" + f.id, n: i + 1, conteudo: txt(f.numero) + " - " + txt(f.titulo), escala: txt(f.escala), blocos: [], imagemInteira: PREFIXO + f.id };
@@ -35,17 +37,19 @@
     var reg = { nome: o.nome || "Pranchas da estrutura metálica", origem: o.origem || ORIGEM, formato: (r && r.folhas && r.folhas[0] && r.folhas[0].formato) || "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: folhas };
     if (existente && existente.id) { reg.id = existente.id; reg.criadoEm = existente.criadoEm; }
     reg.obraId = txt(obraId);
-    return reg;
+    return (global.Prancha || require("./prancha.js")).manterDesenho(reg, existente);
   }
 
-  /* grava nas Folhas do BIM. → { registro, primeira, folhas } | null (sem BIM aberto / sem armazenamento) */
+  /* grava nas Folhas do BIM. → { registro, primeira, folhas } | { cancelado: true } (a pessoa não quis mexer no desenho dela) | null (sem BIM aberto / sem armazenamento) */
   function enviar(r, o) {
     o = o || {};
     var BF = global.BimFolhaUI; if (!BF || !BF.salvarRegistro || !global.Store || !r || !arr(r.folhas).length) return null;
     var regs = []; try { regs = arr(BF.registros()); } catch (e) { regs = []; }
     var origem = o.origem || ORIGEM, exist = regs.filter(function (x) { return x && x.origem === origem; })[0] || null, obra = o.obraId;
     if (obra == null) { try { var G = BF.G ? BF.G() : null; obra = G && G._bimSel; } catch (e2) { obra = ""; } }
-    var salvo = BF.salvarRegistro(registro(r, exist, obra, o)); if (!salvo) return null;
+    var mg = juntar(r, exist, obra, o), tx = (global.Prancha || require("./prancha.js")).textoAvisosDesenho(mg.avisos);
+    if (tx && typeof global.confirm === "function" && !global.confirm(tx)) return { cancelado: true };
+    var salvo = BF.salvarRegistro(mg.reg); if (!salvo) return null;
     BF._imagensExternas = BF._imagensExternas || {};
     r.folhas.forEach(function (f) { BF._imagensExternas[PREFIXO + f.id] = dataUrlSvg(f.svg); });
     var primeira = BF.idFolha ? BF.idFolha(salvo.id, "met-" + r.folhas[0].id) : null;

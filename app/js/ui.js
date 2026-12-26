@@ -1874,6 +1874,8 @@
         subPreco += '<button class="btn ghost sm n3" data-acao="margem-abrir" title="Quanto sobra de lucro neste preço (em R$ e em %) e o BDI que leva ao lucro que você quer">' +
           ic("dinheiro", 14) + 'Margem de lucro</button>';
       }
+      var _parcial = Orcamento.avisoTotalParcial ? Orcamento.avisoTotalParcial(orc) : "";
+      if (_parcial) subPreco = '<b data-orc-total-parcial="1" style="color:var(--perigo,#b42318)">' + Util.esc(_parcial) + '</b> ' + (subPreco || "");
       cab2 += M.kpis([
         { rotulo: "custo direto", valor: Util.fmtMoeda(t.custoDireto) },
         { rotulo: "BDI", valor: Util.fmtPct(t.bdiPercentual), sub: Util.fmtMoeda(t.bdiValor) },
@@ -2419,7 +2421,7 @@
           (_c.qtdSubEtapas ? " e " + _c.qtdSubEtapas + (_c.qtdSubEtapas === 1 ? " sub etapa" : " sub etapas") : "") +
           (_c.bdiNoPU ? " · BDI " + Util.fmtPct(_c.pct) + " embutido no preço unitário" : "") +
           this._seloPrecisao(_c.modo) +
-          '</span></td>' +
+          '</span>' + (Orcamento.avisoTotalParcial && Orcamento.avisoTotalParcial(orc) ? ' <b style="color:var(--perigo,#b42318);font-size:11px">' + Util.esc(Orcamento.avisoTotalParcial(orc)) + '</b>' : '') + '</td>' +
         '<td class="num">' + Util.fmtMoeda(_tt.custoDireto) + '</td>' +
         UI._celulasCatSub(_lay, _catX && _catX.total) +
         '<td class="num">' + Util.fmtMoeda(_tt.precoVenda) + '</td><td></td></tr>' +
@@ -4549,6 +4551,8 @@
         '<div><span>BDI</span><b>' + Util.fmtPct(t.bdiPercentual) + '</b></div>' +
         '<div><span>Valor BDI</span><b>' + Util.fmtMoeda(t.bdiValor) + '</b></div>' +
         '<div class="dest"><span>Preço de Venda</span><b>' + Util.fmtMoeda(t.precoVenda) + '</b></div></div>';
+      var _parcialR = Orcamento.avisoTotalParcial ? Orcamento.avisoTotalParcial(orc) : "";
+      if (_parcialR) html += '<p style="color:#b42318;font-weight:700;margin:4px 0">' + Util.esc(_parcialR) + '</p>';
       /* ⚠ ADICIONAL OPCIONAL NO RELATÓRIO (revisão de 13/09/2026). O "Preço de
          Venda" deste documento é o `precoVenda` — COM as etapas marcadas como
          adicional opcional — e nada dizia isso, ao lado de uma proposta que as

@@ -2886,12 +2886,12 @@
       if (!porFam[k.famInst]) { porFam[k.famInst] = []; ordem.push(k.famInst); }
       porFam[k.famInst].push({ id: B.cidDoPonto(k.id) || k.sistema, sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z, parede: k.parede || null });
     });
-    var famDe = {}, instDe = {}; arr(estado && estado.familias).forEach(function (f) { famDe[f.id] = f.famId; instDe[f.id] = f.inst; });
+    var famDe = {}, instDe = {}, tipoIdDe = {}; arr(estado && estado.familias).forEach(function (f) { famDe[f.id] = f.famId; instDe[f.id] = f.inst; tipoIdDe[f.id] = f.tipoId; });
     var forcado = extra.aparelhos || {}, grupoDe = extra.grupoDe || {}, ESm = dep("HidES", "./hides.js");
     var caixasGordura = ordem.filter(function (id) { return famDe[id] === FAM_GORDURA; }).map(function (id) { return { id: String(id), grupo: grupoDe[id] != null ? grupoDe[id] : null, conectores: porFam[id] }; });
     ordem = ordem.filter(function (id) { return famDe[id] !== FAM_GORDURA; });
     var aparelhos = ordem.map(function (id) {
-      var ap = forcado[id] || (AF && AF.aparelhoDaFamilia ? AF.aparelhoDaFamilia(famDe[id]) : null) || "";
+      var ap = forcado[id] || (AF && AF.aparelhoDaFamilia ? AF.aparelhoDaFamilia(famDe[id], tipoIdDe[id], (instDe[id] || {}).Uso) : null) || "";
       var apEs = ap === "mictorio" && ESm && ESm.mictorioDe ? ESm.mictorioDe(instDe[id]).aparelho : null;   /* mictório: linha da Tabela 3 pelo Tipo_descarga */
       return { id: String(id), aparelho: ap, aparelhoEs: apEs, saidaEsgoto: saidaEsgoto(instDe[id]), grupo: grupoDe[id] != null ? grupoDe[id] : null, conectores: porFam[id] };
     }).filter(function (a) { return !extra.so || extra.so.indexOf(a.id) >= 0; });

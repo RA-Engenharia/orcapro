@@ -1418,7 +1418,7 @@
   var HidCriterios = {
     VERSAO: 1, GEO: GEO, NOTA: NOTA, REGRAS: R, corrigir: HidCorrigir,
     auditar: auditar, doEstado: doEstado, caixasAbertura: caixasAbertura, classificarAmbiente: classificarAmbiente, resumo: resumo, lancarPassantes: lancarPassantes, travessiasLaje: travessiasLaje,
-    _int: { recorte: recorte, caixaSeg: caixaSeg, segSeg3: segSeg3, dentroPoli: dentroPoli, normTrechos: normTrechos }
+    _int: { recorte: recorte, caixaSeg: caixaSeg, caixaCentro: caixaCentro, segSeg3: segSeg3, dentroPoli: dentroPoli, normTrechos: normTrechos }
   };
   global.HidCriterios = HidCriterios;
   if (typeof module !== "undefined" && module.exports) module.exports = HidCriterios;

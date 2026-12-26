@@ -352,8 +352,15 @@
     }
     /* potência de recuperação (física): P = ρ·c·V·(t_aq − t_fria) / t_rec */
     if (aqc.tipo === "acumulacao") {
-      var trec = num(aqc.tempoRecuperacao_h, null);
-      if (trec == null || !(trec > 0)) ctx.pendencia("entrada.aguaQuente.aquecimento.tempoRecuperacao_h", "tempo de recuperação do reservatório não informado: a potência do aquecedor não foi calculada", "água quente — potência");
+      var trec = num(aqc.tempoRecuperacao_h, null), pot = num(aqc.potencia_kW, null);
+      /* o aquecedor do modelo traz a POTÊNCIA da ficha: a conta é a mesma, resolvida no tempo (25/12/2026) — perguntar o tempo a quem já escolheu o aparelho travava o cálculo */
+      if (!(trec > 0) && pot > 0) {
+        if (r.volumeAdotado_L != null && T.t_aquecedor != null && T.t_fria != null) {
+          var rhoP = H.agua(T.t_fria).rho; r.potencia_kW = pot;
+          r.tempoRecuperacao_h = rhoP * r.volumeAdotado_L / LS * C_AGUA_KJ_KG_K * (T.t_aquecedor - T.t_fria) / (pot * S_POR_H);
+          r.passos.push("t = ρ·V·c·ΔT / P = " + f2(rhoP) + " × " + f3(r.volumeAdotado_L / LS) + " m³ × " + C_AGUA_KJ_KG_K + " kJ/(kg·K) × " + (T.t_aquecedor - T.t_fria) + " K / (" + f2(pot) + " kW × 3600 s/h) = " + f2(r.tempoRecuperacao_h) + " h (potência da ficha do aquecedor do modelo)");
+        }
+      } else if (trec == null || !(trec > 0)) ctx.pendencia("entrada.aguaQuente.aquecimento.tempoRecuperacao_h", "tempo de recuperação do reservatório não informado: a potência do aquecedor não foi calculada", "água quente — potência");
       else if (r.volumeAdotado_L != null && T.t_aquecedor != null && T.t_fria != null) {
         var rho = H.agua(T.t_fria).rho, m = rho * r.volumeAdotado_L / LS;
         r.potencia_kW = m * C_AGUA_KJ_KG_K * (T.t_aquecedor - T.t_fria) / (trec * S_POR_H);
@@ -817,11 +824,22 @@
     var l45 = t20("uso_corporal_limitador"), corp = arr(out.pontos).filter(function (p) { return CORPORAL[p.aparelho]; });
     if (l45 && ta != null && ta > l45.v && corp.length) {
       var com = {}; arr(cfg.limitador45).forEach(function (id) { com[id] = 1; });
+      var aConf = [];
       corp.forEach(function (p) {
         var okP = cfg.limitador45 === true || !!com[p.famInst];
-        verif(p.famInst, "limitador automático de " + l45.v + " °C no ponto de uso corporal", okP ? 1 : 0, 1, "un", okP, ["a água pode chegar a " + ta + " °C (> " + l45.v + " °C) no " + p.aparelho + ": " + (okP ? "limitador declarado" : "sem limitador automático") + " (" + l45.item + ")"], l45.fonte);
+        /* ⚠ revisão 1.2.613, item 1: a tela mandava limitador45 = true sem ninguém ter escolhido (caixa que nascia marcada) e o ponto saía "atende" por uma peça
+           que o projeto não tem. Sem escolha da pessoa o estado é "a confirmar" (ok = null): não é "atende" nem reprovação. */
+        var semEscolha = !okP && cfg.limitador45AConfirmar === true;
+        var v = verif(p.famInst, "limitador automático de " + l45.v + " °C no ponto de uso corporal", okP ? 1 : (semEscolha ? null : 0), 1, "un", semEscolha ? null : okP, ["a água pode chegar a " + ta + " °C (> " + l45.v + " °C) no " + p.aparelho + ": " + (okP ? "limitador " + (cfg.fonteLimitador45 || "declarado") : (semEscolha ? "limitador a confirmar (ninguém marcou que ele existe)" : "sem limitador automático")) + " (" + l45.item + ")"], l45.fonte);
+        if (semEscolha) { v.aConfirmar = true; aConf.push(p); return; }
         if (!okP) aviso(out.avisos, "erro", "ponto " + p.famInst + " (" + p.aparelho + ") pode passar de " + l45.v + " °C sem limitador automático (NBR 5626:2020 " + l45.item + ")", [p.famInst], { texto: "prever misturador termostático/limitador de " + l45.v + " °C no ponto (entrada.aguaQuente.limitador45: [" + p.famInst + "])" });
       });
+      if (aConf.length) {
+        var pontosTxt = aConf.map(function (p) { return p.aparelho.replace(/_/g, " ") + " " + p.famInst; }).join(", ");
+        var itemConf = "limitador automático de " + l45.v + " °C (misturador termostático ou válvula limitadora) nos pontos: " + pontosTxt;
+        out.premissas.push({ item: itemConf, valor: "o projeto não dá o limitador como instalado: prever a peça nos pontos listados (NBR 5626:2020 " + l45.item + ")", origem: "confirmacao_rt", projeto: true });
+        aviso(out.avisos, "aviso", "limitador de " + l45.v + " °C a confirmar em " + aConf.length + " ponto(s) de uso corporal (" + pontosTxt + "), NBR 5626:2020 " + l45.item, aConf.map(function (p) { return p.famInst; }), { texto: "marcar \"Misturador termostático nos pontos de banho e lavatório\" em Água quente quando a peça estiver prevista" });
+      }
     }
     /* 6.10.4.4 (NOTA): 38 °C recomendado em ducha higiênica, creche, clínica e hospital — aviso */
     var l38 = t20("recomendada_ducha_infantil_saude"), uso = cfg.uso || (extra.programa && extra.programa.uso) || null;
@@ -866,9 +884,9 @@
     /* 6.12.3: isolamento em toda a extensão (o modelo não marca isolamento no tubo: o projetista declara) + D.3.5 */
     var iso = ctx.consulta("aq2020.isolamento", { parametro: "toda_extensao" }, "valor", "água quente — isolamento");
     if (iso.ok && arr(out.trechos).length) {
-      var okI = cfg.isolamento === true;
-      verif("rede de água quente", "isolamento térmico em toda a extensão", okI ? 1 : null, 1, "", okI ? true : null, [okI ? "isolamento em toda a extensão declarado (" + iso.linha.item + ")" : "pendente: o modelo não informa o isolamento — declare entrada.aguaQuente.isolamento = true com a especificação (" + iso.linha.item + ")"], iso.fonte);
-      if (!okI) ctx.pendencia("entrada.aguaQuente.isolamento", "isolamento térmico em toda a extensão da água quente não informado (NBR 5626:2020 6.12.3)", "água quente — isolamento");
+      var okI = cfg.isolamento === true, falI = arr(cfg.isolamentoFalta);
+      verif("rede de água quente", "isolamento térmico em toda a extensão", okI ? 1 : null, 1, "", okI ? true : null, [okI ? "isolamento em toda a extensão " + (cfg.fonteIsolamento || "declarado") + " (" + iso.linha.item + ")" : (falI.length ? "pendente: " + falI.length + " trecho(s) de água quente sem isolamento no modelo (" + falI.slice(0, 6).join(", ") + (falI.length > 6 ? "…" : "") + ")" : "pendente: o modelo não informa o isolamento — declare entrada.aguaQuente.isolamento = true com a especificação") + " (" + iso.linha.item + ")"], iso.fonte);   // hid:ok até 6 itens no texto
+      if (!okI) ctx.pendencia("entrada.aguaQuente.isolamento", (falI.length ? "isolamento térmico: " + falI.length + " trecho(s) de água quente sem isolamento no modelo (" + falI.slice(0, 6).join(", ") + (falI.length > 6 ? "…" : "") + ")" : "isolamento térmico em toda a extensão da água quente não informado") + " (NBR 5626:2020 6.12.3)", "água quente — isolamento");   // hid:ok até 6 itens no texto
       var d35 = ctx.consulta("aq2020.isolamento", { parametro: "trecho_sem_recirculacao_m" }, "valor", "água quente — isolamento");
       var rc = out.recirculacao;
       if (d35.ok && rc && rc.maior && !rc.precisaRetorno && rc.maior.comprimento_m > num(d35.valor, 0) && !okI) aviso(out.avisos, "aviso", "sem recirculação, trecho de " + f2(rc.maior.comprimento_m) + " m após o aquecedor (> " + d35.valor + " m): a norma recomenda isolar (" + d35.linha.item + ")", [], { texto: "especificar isolamento" });

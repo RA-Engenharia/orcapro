@@ -224,6 +224,13 @@
       if (v.linha) { var l = obj(v.linha); o.linha = { ax: num(l.ax, 0), az: num(l.az, 0), bx: num(l.bx, 1), bz: num(l.bz, 0), inv: !!l.inv, prof: Math.max(0, num(l.prof, 0)) }; }
       if (v.marca) o.marca = txt(v.marca).slice(0, 8);
       if (v.interior) o.interior = true;
+      /* DETALHE por retângulo (js/detalhecorte.js): é um corte com marca própria. detFrente = quanto da tubulação à frente do plano
+         aparece; detPiso/detAcabado = o piso medido na criação (o desenho não pode depender de reachar a laje) */
+      if (v.detalhe === true && tipo === "corte") { o.detalhe = true; o.detFrente = Math.max(0, num(v.detFrente, 0)); o.detPiso = num(v.detPiso, 0); if (v.detAcabado === true) o.detAcabado = true;
+        if (v.detRet && isFinite(+v.detRet.x0) && isFinite(+v.detRet.z1)) o.detRet = { x0: +v.detRet.x0, z0: +v.detRet.z0, x1: +v.detRet.x1, z1: +v.detRet.z1 };
+        /* ISOMÉTRICO do mesmo retângulo: a câmera e a caixa do que aparece (js/detalhecorte.js planejarIso) */
+        var q = v.iso; if (q && q.V && q.R && q.U && q.min && q.max) o.iso = { sx: num(q.sx, 1), sz: num(q.sz, 1), V: q.V.slice(0, 3).map(Number), R: q.R.slice(0, 3).map(Number), U: q.U.slice(0, 3).map(Number), min: q.min.slice(0, 3).map(Number), max: q.max.slice(0, 3).map(Number), paredes: (q.paredes || []).slice(0, 40).map(String) };
+      }
       if (v.ponto && isFinite(+v.ponto.x) && isFinite(+v.ponto.z)) o.ponto = { x: +v.ponto.x, z: +v.ponto.z };
       if (v.paiId) o.paiId = txt(v.paiId);
       if (v.ret) { var r = obj(v.ret); o.ret = { x0: num(r.x0, 0), y0: num(r.y0, 0), x1: num(r.x1, 1), y1: num(r.y1, 1) }; }
@@ -385,6 +392,7 @@
        (Coordenação). A disciplina GRAVADA na peça (BIM.elementos) só desempata o que a classe IFC não decide (js/bimfoco.js). */
     _fundoDeDisciplina: function (ef, regra) {
       var F = global.BimFoco, vd = ef && ef.disciplina, fn = F && F[regra || "fundoNaVista"];
+      if (ef && ef.detalhe && (regra || "fundoNaVista") === "fundoNaVista") return null;   /* DETALHE: parede, piso e louça fazem parte do desenho, sem meio-tom */
       if (!F || !fn || !vd || F.daVista(vd) === "coordenacao") return null;
       if (regra === "ocultaNaVista" && !(F.OCULTA_EM && F.OCULTA_EM[F.daVista(vd)])) return null;   /* a vista não esconde nada: custo zero */
       var idx = null;
@@ -478,7 +486,7 @@
           if (mt && mt.preench) { est[k].preench = mt.preench; if (mt.cor) est[k].corPreench = mt.cor; }
           if (ins) {
             if (ins.pena) est[k].proj = est[k].corte = ins.pena; if (ins.cor) est[k].cor = ins.cor; if (ins.padrao) est[k].padrao = ins.padrao;
-            if (ins.meioTom) est[k].meioTom = true;
+            if (ins.meioTom && !(ef && ef.detalhe)) est[k].meioTom = true;
             if (ins.oculto) est[k].oculto = true;   /* PARIDADE: alvo de clique sem tinta (o Alto desenha pela vista da cena) */
             if (ins.preench) { est[k].preench = ins.preench; if (ins.corPreench) est[k].corPreench = ins.corPreench; }
           }
@@ -537,6 +545,9 @@
       if (comEstilo && out.ambientes && out.ambientes.acab && !Ev.paraDesenho(efA)) delete out.ambientes.acab;
       /* ARQUITETURA PURA (21/12/2026): sem instalação (seta de escoamento, CF, ø, TQ), sem projeto elétrico e sem a imagem das peças de instalação */
       if (comEstilo && Ev.soArquitetura && Ev.soArquitetura(efA)) { delete out.inst; delete out.eleRef; delete out.instImagens; }
+      /* DETALHE: o que explica o desenho são as chamadas e a cota H (anotações da própria vista); eixo, nível, cota automática e
+         etiqueta do modelo só atravessariam o desenho */
+      if (efA.detalhe) { out.eixos = []; out.cotasModelo = []; out.niveis = []; out.anotacao = null; delete out.ambientes; }
       if (an.eixos === false) out.eixos = [];
       if (an.etiquetas === false) out.anotacao = null;
       if (an.cotas === false) out.cotasModelo = [];
@@ -562,11 +573,23 @@
       if (!dados || !cx) return dados;
       var x0 = Math.min(cx.x0, cx.x1), x1 = Math.max(cx.x0, cx.x1), y0 = Math.min(cx.y0, cx.y1), y1 = Math.max(cx.y0, cx.y1);
       if (!(x1 - x0 > 1e-6) || !(y1 - y0 > 1e-6)) return dados;
-      var linhas = [], lk = [], lud = [], cortes = [];
+      /* ⚠ AS LISTAS VIZINHAS ANDAM JUNTAS (25/12/2026). `linhasIfc` ficava com o tamanho de antes: na vista recortada o tipo de
+         cada linha era o de OUTRA, e no DXF o tubo caía na camada da parede, da viga e do pilar */
+      var linhas = [], viz = ["linhasK", "linhasUd", "linhasIfc", "linhasCor"].filter(function (k) { return Array.isArray(dados[k]); }), lv = {}, cortes = [];
+      viz.forEach(function (k) { lv[k] = []; });
       arr(dados.linhas).forEach(function (l, i) {
         var r = BimModeloVista._clipSeg(l[0], l[1], l[2], l[3], x0, y0, x1, y1); if (!r) return;
-        linhas.push(r); if (dados.linhasK) lk.push(dados.linhasK[i]); if (dados.linhasUd) lud.push(dados.linhasUd[i]);
+        linhas.push(r); viz.forEach(function (k) { lv[k].push(dados[k][i]); });
       });
+      /* ⚠ O PEDAÇO LEVA TUDO O QUE A PEÇA DIZIA (25/12/2026): só iam a chave, o tipo e o id. Sem a FASE, a parede existente ou a
+         demolir que cruza a borda saía como parede NOVA (vermelha, na convenção de reforma); sem a categoria, ia para a camada
+         genérica do DXF; sem as `partes`, a etiqueta da outra parede da união sumia. Só o arco não vai: ele aponta para vértices
+         que o recorte mudou. `doRecorte` = o traço que sobrou de um contorno fechado (Desenho2D: a parede unida não o repete) */
+      function pedaco(c, pts, fechado, marca) {
+        var o = {}; Object.keys(c).forEach(function (k) { if (k !== "arcos") o[k] = c[k]; });
+        o.pts = pts; o.fechado = fechado; if (marca) o[marca] = true;
+        return o;
+      }
       var E = 1e-7;
       function naBorda(a, b) {
         return (Math.abs(a[0] - x0) < E && Math.abs(b[0] - x0) < E) || (Math.abs(a[0] - x1) < E && Math.abs(b[0] - x1) < E) ||
@@ -577,7 +600,7 @@
         if (!c.fechado) {
           for (var i = 0; i + 1 < pts.length; i++) {
             var r = BimModeloVista._clipSeg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], x0, y0, x1, y1);
-            if (r) cortes.push({ pts: [[r[0], r[1]], [r[2], r[3]]], fechado: false, k: c.k, t: c.t, u: c.u, inst: c.inst });
+            if (r) cortes.push(pedaco(c, [[r[0], r[1]], [r[2], r[3]]], false));
           }
           return;
         }
@@ -585,15 +608,15 @@
         if (poly.length < 3) return;
         var dentro = pts.every(function (q) { return q[0] >= x0 - E && q[0] <= x1 + E && q[1] >= y0 - E && q[1] <= y1 + E; });
         if (dentro) { cortes.push(c); return; }
-        cortes.push({ pts: poly, fechado: true, semContorno: true, k: c.k, t: c.t, u: c.u, inst: c.inst });
+        cortes.push(pedaco(c, poly, true, "semContorno"));
         var tr = null;
         for (var j = 0; j < poly.length; j++) {
           var a = poly[j], b = poly[(j + 1) % poly.length];
-          if (naBorda(a, b)) { if (tr) { cortes.push({ pts: tr, fechado: false, k: c.k, t: c.t, u: c.u, inst: c.inst }); tr = null; } continue; }
+          if (naBorda(a, b)) { if (tr) { cortes.push(pedaco(c, tr, false, "doRecorte")); tr = null; } continue; }
           if (!tr) tr = [a.slice()];
           tr.push(b.slice());
         }
-        if (tr) cortes.push({ pts: tr, fechado: false, k: c.k, t: c.t, u: c.u, inst: c.inst });
+        if (tr) cortes.push(pedaco(c, tr, false, "doRecorte"));
       });
       var out = {}; Object.keys(dados).forEach(function (k) { out[k] = dados[k]; });
       out.linhas = linhas; out.cortes = cortes;
@@ -620,7 +643,7 @@
         if (o.eixo && !(o.eixo.cx >= x0 && o.eixo.cx <= x1 && o.eixo.cy >= y0 && o.eixo.cy <= y1)) o.eixo = null;   /* rótulo fora do recorte: sai */
         return o;
       }).filter(Boolean);
-      if (dados.linhasK) out.linhasK = lk; if (dados.linhasUd) out.linhasUd = lud;
+      viz.forEach(function (k) { out[k] = lv[k]; });
       /* PORTA: o símbolo fica inteiro ou sai inteiro — fica a porta cuja dobradiça (centro do arco) está no recorte */
       if (dados.portas) out.portas = arr(dados.portas).filter(function (p) {
         var q = p && p.arcos && p.arcos[0] ? p.arcos[0].c : (p && p.folhas && p.folhas[0] ? p.folhas[0][0] : null);
@@ -838,7 +861,7 @@
         var out = [];
         self.GRUPOS.forEach(function (g) {
           /* PLANTAS POR DISCIPLINA: a planta de um kit vai para o grupo dele (forro e estrutural ficam no grupo do tipo) */
-          var fs = lista.filter(function (it) { return (it.kit && it.tipo === "planta" ? g.kit === it.kit : !g.kit && g.tipos[it.tipo]) && (!g.so || (g.so === "interior") === !!it.interior); }).sort(cmp);
+          var fs = lista.filter(function (it) { if (it.detalhe) return g.id === "g-detalhes"; return (it.kit && it.tipo === "planta" ? g.kit === it.kit : !g.kit && g.tipos[it.tipo]) && (!g.so || (g.so === "interior") === !!it.interior); }).sort(cmp);
           if (!fs.length) return;
           var filhos;
           if (org === "nivel" && (g.kit || g.tipos.planta || g.tipos.forro || g.tipos.estrutural)) {
@@ -1006,6 +1029,7 @@
       var ef = v ? this.efetivo(v, this.estado()) : this.vistaPadrao("planta");
       if (soExplicita && !(ef.discExp === true || (ef.travados && ef.travados.disciplina))) return null;
       var vd = ef.disciplina; if (!vd || F.daVista(vd) === "coordenacao") return null;
+      if (ef.detalhe && (regra || "fundoNaVista") === "fundoNaVista") return null;
       var fn = F[regra || "fundoNaVista"]; if (!fn) return null;
       if (regra === "ocultaNaVista" && !(F.OCULTA_EM && F.OCULTA_EM[F.daVista(vd)])) return null;
       return function (sis) {
@@ -1309,6 +1333,25 @@
       this.mutar("Criar vista", [{ a: "vistas", k: id }], function () { e.vistas[id] = v; });
       return v;
     },
+    /* DETALHE por retângulo: o próximo número livre — "Detalhe N" não pode bater com o de uma chamada de detalhe (ou outra vista) */
+    proximoDetalhe: function () {
+      var usados = {}, vs = this.estado().vistas, n = 1;
+      Object.keys(vs).forEach(function (k) { usados[txt(vs[k].nome).toLowerCase()] = 1; if (vs[k].detalhe && vs[k].numero) usados["detalhe " + vs[k].numero] = 1; });
+      while (usados["detalhe " + n]) n++;
+      return n;
+    },
+    /* a vista do detalhe e as anotações dela NUM PASSO SÓ: o lote leva a vista junto (vistaMuda), então um Ctrl+Z desfaz tudo.
+       opsDe(vista) → ops de anotação. */
+    criarDetalhe: function (campos, opsDe) {
+      var e = this.estado(), id = this.novoId(), v = this.normVista(assign(this.vistaPadrao("corte"), obj(campos), { id: id, tipo: "corte" })), antes = this._snap("vistas", id);
+      e.vistas[id] = v;
+      this.gravar();
+      var muda = [{ a: "vistas", k: id, antes: antes, depois: this._snap("vistas", id) }], ops = arr(opsDe ? opsDe(v) : []), b = global.BIM, foi = false;
+      if (ops.length && b && b.b2Op) { try { foi = !!b.b2Op({ op: "lote", id: "det-" + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36), ops: ops, vistaMuda: muda }); } catch (eL) { foi = false; } }
+      if (!foi) this._empurrarOp("Detalhe", muda);
+      return v;
+    },
+
     /* DUPLICAR em 3 modos (C1, js/bimvistasmotor.js): "so" = só a vista · "detalhes" = com as anotações 2D · "dependente" = segue a mãe (rótulo "Dependente de X") */
     duplicarVista: function (id, modo) {
       modo = modo || "so";
@@ -1326,6 +1369,7 @@
       if (!r.ok) { toast(r.erro, "aviso"); return null; }
       var nv = r.vista;
       if (nv.tipo === "corte" && P && D2()) nv.marca = this.proximaLetraCorte();
+      if (nv.detalhe) { var nd = this.proximoDetalhe(); nv.nome = "Detalhe " + nd + (nv.iso ? " - Isométrico" : ""); nv.numero = String(nd); nv.marca = "D" + nd; }
       /* o dependente de uma planta/corte NATIVO: a mãe precisa existir no estado com o que a identifica (nível, faixa, linha) */
       var chaves = [{ a: "vistas", k: nv.id }]; if (modo === "dependente") chaves.push({ a: "vistas", k: nv.depId });
       /* as anotações copiadas entram ANTES da vista: o 1º Ctrl+Z tira a vista (o que se vê); o 2º, as cópias */
@@ -1358,7 +1402,7 @@
     proximaLetraCorte: function () {
       var P = P2(), usadas = [];
       try { usadas = P.cortes().map(function (c) { return c.letra; }); } catch (e) { usadas = []; }
-      var vs = this.estado().vistas; Object.keys(vs).forEach(function (k) { if (vs[k].tipo === "corte" && vs[k].marca) usadas.push(vs[k].marca); });
+      var vs = this.estado().vistas; Object.keys(vs).forEach(function (k) { if (vs[k].tipo === "corte" && vs[k].marca && !vs[k].detalhe) usadas.push(vs[k].marca); });
       return D2().proximaLetra(usadas);
     },
     excluir: function (id) {
@@ -1645,7 +1689,7 @@
       var P = P2(); if (!P || !P._cache[id] || !P._cache[id].el) { toast("Abra a vista primeiro.", "aviso"); return false; }
       this._pick = { id: id, modo: modo, pts: [] };
       P._cache[id].el.setAttribute("data-d2-pick", "1");
-      var dica = { recorte: "Região de recorte: clique dois cantos.", chamada: "Chamada de detalhe: clique dois cantos da região.", "chamada-circulo": "Chamada circular: clique o CENTRO e depois um ponto da borda do círculo.", linha: "Linha de detalhe: clique o início e o fim (Esc encerra).", interior: "Elevação interior: clique dentro do cômodo, perto da parede que quer ver." }[modo];
+      var dica = { recorte: "Região de recorte: clique dois cantos.", chamada: "Chamada de detalhe: clique dois cantos da região.", "chamada-circulo": "Chamada circular: clique o CENTRO e depois um ponto da borda do círculo.", linha: "Linha de detalhe: clique o início e o fim (Esc encerra).", interior: "Elevação interior: clique dentro do cômodo, perto da parede que quer ver.", detalhe: "Detalhe: marque o retângulo (dois cantos, ou aperte, arraste e solte)." }[modo];
       status(dica + " Esc cancela.");
       var self = this;
       if (!this._esc && typeof document !== "undefined") {
@@ -1657,13 +1701,19 @@
     cancelarPick: function () {
       var P = P2(), pk = this._pick; if (!pk) return;
       try { if (P && P._cache[pk.id] && P._cache[pk.id].el) P._cache[pk.id].el.removeAttribute("data-d2-pick"); } catch (e) {}
-      this._pick = null; status("Ferramenta encerrada.");
+      this._pick = null;
+      if (pk.modo === "detalhe") {
+        try { var svD = P._cache[pk.id].el.querySelector(".d2-det-pick"); if (svD) svD.parentNode.removeChild(svD); } catch (e3) {}
+        this._barraDetalhe(false);
+      }
+      status("Ferramenta encerrada.");
     },
     /* gancho no pointerdown do Bim2D: true = o clique era da P6 */
     clique2d: function (id, ev, pt) {
       var pk = this._pick; if (!pk || pk.id !== id || !pt || (ev && ev.button !== 0)) return false;
       pk.pts.push(pt);
       var P = P2();
+      if (pk.modo === "detalhe") return this._cliqueDetalhe(id, ev);
       if (pk.modo === "interior") { this.cancelarPick(); if (P && P.criarElevacaoInterior) P.criarElevacaoInterior(id, pt); return true; }
       if (pk.pts.length < 2) { status("Agora o segundo ponto."); return true; }
       var a = pk.pts[0], b = pk.pts[1];
@@ -1687,6 +1737,81 @@
       }
       if (pk.modo === "chamada" && P && P.criarChamada) P.criarChamada(id, { x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) });
       return true;
+    },
+
+    /* --- DETALHE por retângulo (js/detalhecorte.js) ------------------------ */
+    /* o último uso, lembrado enquanto o programa está aberto */
+    _det: { tipo: "corte", olhar: "auto", escala: "auto" },
+    armarDetalhe: function () {
+      var P = P2(), g = this._G, st = g && g._bimVxEst ? g._bimVxEst() : null, a = st && P && P.ehVista2d(st.ativa) ? st.ativa : null, d = a ? P.def(a) : null;
+      if (!d || d.tipo !== "planta") {   /* sem planta na frente: abre a planta de trabalho antes */
+        var pid = g && g._d2PlantaPadrao ? g._d2PlantaPadrao() : null;
+        if (!pid) { toast("Abra um modelo primeiro.", "aviso"); return false; }
+        g._d2Abrir(pid, (P.def(pid) || {}).nome || "Planta baixa"); a = pid;
+      }
+      try { if (global.BIM && global.BIM.editarArmar) global.BIM.editarArmar(null); } catch (e) {}
+      this.cancelarPick();
+      if (!this.armarPick(a, "detalhe")) return false;
+      try { var I = global.BimInst, b = global.BIM; this._pick.R = I && b && b.editarEstado ? I.rede(b.editarEstado().estado, b.familiaAvaliar) : null; } catch (eR) { this._pick.R = null; }
+      this._barraDetalhe(true);
+      return true;
+    },
+    _barraDetalhe: function (on) {
+      var B = global.BimBarraOpcoes, self = this, c = this._det;
+      if (!B || !B.externa) return;
+      if (!on) { B.externa(null); return; }
+      B.externa({ rotulo: "Detalhe", campos: [
+        { id: "tipo", rotulo: "Detalhe em", valor: c.tipo, dica: "Corte: vista em corte com chamadas e cota H. Planta: a chamada de detalhe (entra na numeração das pranchas).",
+          opcoes: [{ id: "corte", rotulo: "Corte" }, { id: "iso", rotulo: "Isométrico" }, { id: "planta", rotulo: "Planta" }] },
+        { id: "olhar", rotulo: "Olhar", valor: c.olhar, dica: "Para onde o corte olha, na planta.",
+          opcoes: [{ id: "auto", rotulo: "Automático" }, { id: "cima", rotulo: "\u2191" }, { id: "baixo", rotulo: "\u2193" }, { id: "esq", rotulo: "\u2190" }, { id: "dir", rotulo: "\u2192" }] },
+        { id: "escala", rotulo: "Escala", valor: c.escala, dica: "Automática: a maior em que o desenho cabe em 180 \u00D7 150 mm.",
+          opcoes: [{ id: "auto", rotulo: "Automática" }, { id: "5", rotulo: "1:5" }, { id: "10", rotulo: "1:10" }, { id: "20", rotulo: "1:20" }, { id: "25", rotulo: "1:25" }] }
+      ], mudar: function (k, v) { c[k] = v; self._mostrarDetalhe(); } });
+    },
+    /* 1º canto guardado; o 2º cria */
+    _cliqueDetalhe: function (id, ev) {
+      var pk = this._pick, P = P2(), c = this._det;
+      if (ev) pk.tela = { x: ev.clientX, y: ev.clientY };
+      if (pk.pts.length < 2) { status("Agora o canto oposto (ou arraste e solte)."); return true; }
+      var a = pk.pts[0], b = pk.pts[1], ret = { x0: r4(Math.min(a[0], b[0])), z0: r4(Math.min(a[1], b[1])), x1: r4(Math.max(a[0], b[0])), z1: r4(Math.max(a[1], b[1])) };
+      if (ret.x1 - ret.x0 < 0.1 || ret.z1 - ret.z0 < 0.1) { pk.pts.pop(); toast("Região pequena demais: marque o canto oposto mais longe.", "aviso"); return true; }
+      this.cancelarPick();
+      if (c.tipo === "planta") { if (P && P.criarChamada) P.criarChamada(id, { x0: ret.x0, y0: ret.z0, x1: ret.x1, y1: ret.z1 }); return true; }
+      if (P && P.criarDetalheArea) P.criarDetalheArea(id, ret, { tipo: c.tipo, olhar: c.olhar, escala: c.escala === "auto" ? null : c.escala });
+      return true;
+    },
+    /* o retângulo AO VIVO: acompanha o mouse e, em corte, já mostra a linha e a seta do olhar */
+    mover2d: function (id, ev, pt) {
+      var pk = this._pick; if (!pk || pk.modo !== "detalhe" || pk.id !== id || !pt) return;
+      pk.ult = pt; this._mostrarDetalhe();
+    },
+    /* apertar, arrastar e soltar também vale: soltou longe de onde apertou = 2º canto */
+    solta2d: function (id, ev, pt) {
+      var pk = this._pick; if (!pk || pk.modo !== "detalhe" || pk.id !== id || !pt || !ev || ev.button !== 0 || pk.pts.length !== 1 || !pk.tela) return false;
+      if (Math.abs(ev.clientX - pk.tela.x) + Math.abs(ev.clientY - pk.tela.y) < 10) return false;
+      pk.pts.push(pt); return this._cliqueDetalhe(id, null);
+    },
+    _mostrarDetalhe: function () {
+      var pk = this._pick, P = P2(), DC = global.DetalheCorte;
+      if (!pk || pk.modo !== "detalhe" || !pk.pts.length || !pk.ult || !P || !DC) return;
+      var c = P._cache[pk.id]; if (!c || !c.svg || typeof document === "undefined") return;
+      var a = pk.pts[0], b = pk.ult, NSV = "http://www.w3.org/2000/svg", g = c.svg.querySelector(".d2-det-pick");
+      if (!g) { g = document.createElementNS(NSV, "g"); g.setAttribute("class", "d2-det-pick"); g.setAttribute("style", "pointer-events:none"); c.svg.appendChild(g); }
+      var x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), z0 = Math.min(a[1], b[1]), z1 = Math.max(a[1], b[1]);
+      var h = '<rect x="' + x0 + '" y="' + z0 + '" width="' + (x1 - x0) + '" height="' + (z1 - z0) + '" style="fill:var(--d2-sel,#1c6fd6);fill-opacity:.08;stroke:var(--d2-sel,#1c6fd6);stroke-width:1.5;stroke-dasharray:6 4" vector-effect="non-scaling-stroke"/>';
+      if (this._det.tipo === "corte" && x1 - x0 > 0.05 && z1 - z0 > 0.05) {
+        var L = DC.linhaDoRet(pk.R, { x0: x0, z0: z0, x1: x1, z1: z1 }, this._det.olhar), l = L.linha, m = null;
+        try { m = c.svg.getScreenCTM(); } catch (eM) { m = null; }
+        var u = m && m.a ? 1 / Math.abs(m.a) : 0.01;   /* 1 px na unidade do desenho */
+        var dx = L.olhar === "dir" ? 1 : L.olhar === "esq" ? -1 : 0, dz = L.olhar === "baixo" ? 1 : L.olhar === "cima" ? -1 : 0;
+        h += '<line x1="' + l.ax + '" y1="' + l.az + '" x2="' + l.bx + '" y2="' + l.bz + '" style="stroke:var(--d2-sel,#1c6fd6);stroke-width:2.5" vector-effect="non-scaling-stroke" class="d2-det-linha"/>';
+        [[l.ax, l.az], [l.bx, l.bz]].forEach(function (q) {
+          var tx = q[0] + dx * 16 * u, tz = q[1] + dz * 16 * u, nx = -dz * 6 * u, nz = dx * 6 * u;
+          h += '<path d="M' + tx + " " + tz + "L" + (q[0] + nx) + " " + (q[1] + nz) + "L" + (q[0] - nx) + " " + (q[1] - nz) + 'Z" class="d2-det-seta" data-olhar="' + L.olhar + '" style="fill:var(--d2-sel,#1c6fd6)"/>';
+        });
+      }
+      g.innerHTML = h;
     },
 
     /* --- fita (prévia do modelador) --------------------------------------- */
@@ -1737,9 +1862,12 @@
       };
       /* ⚠ 17/12/2026 (o Rogério, prancha de referência: "um botão para selecionar uma área e criar o detalhe"): o MESMO comando da Chamada de detalhe, na fita
          da Hidráulica — a chamada vira detalhe da prancha hidrossanitária (na ordem do número, com os sistemas escolhidos no Gerar pranchas). */
-      try { R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-detalhe", rotulo: "Detalhe", icone: "alvo", dica: "Detalhe da prancha hidrossanitária: desenhe um retângulo na planta em volta do trecho. A região vira um detalhe numerado das pranchas (na ordem em que foi feito); no Gerar pranchas você escolhe quais sistemas cada detalhe mostra. Sem nenhum detalhe, as pranchas saem por ambiente, como antes." }]); } catch (eHd) { /* fita sem a aba: segue */ }
+      try { R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-detalhe", rotulo: "Detalhe", icone: "alvo", dica: "Desenhe um retângulo na planta em volta do trecho: sai o detalhe em corte, com chamadas e cota H. Na barra de opções, \"Planta\" faz a chamada de detalhe numerada das pranchas (no Gerar pranchas você escolhe os sistemas de cada uma)." }]); } catch (eHd) { /* fita sem a aba: segue */ }
       try { var BDd = global.BimDisciplinas; if (BDd && BDd.declarar) BDd.declarar(["hid-detalhe"], "hidraulica"); } catch (eBd) { /* sem disciplinas */ }
-      reg["hid-detalhe"] = function () { return reg["chamada-detalhe"](); };
+      /* DETALHE por retângulo (js/detalhecorte.js): o mesmo comando na aba Hidrossanitário e na aba Detalhar */
+      try { R.acrescentar("vista", "Vista", "Criar", [{ id: "detalhe-area", rotulo: "Detalhe por\nretângulo", icone: "alvo", dica: "Desenhe um retângulo na planta: sai o detalhe em corte, com a parede, o piso, a tubulação inteira, as chamadas e a cota H. Vai para o Navegador e você arrasta para a folha." }]); } catch (eDa) {}
+      reg["detalhe-area"] = function () { self.armarDetalhe(); return true; };
+      reg["hid-detalhe"] = function () { self.armarDetalhe(); return true; };
       reg["chamada-circular"] = function () {
         var a = ativa2d(), P = P2(), d = a ? P.def(a) : null;
         if (!d || d.tipo === "desenho") { toast("Abra uma planta, corte ou elevação 2D e use a Chamada circular nela.", "aviso"); return true; }
@@ -1913,7 +2041,7 @@
         if (!/^d2v-/.test(k)) return;
         var v = est.vistas[k], nv = NV.filter(function (n) { return String(n.id) === String(v.nivelId); })[0];
         if (Dv && Dv.ehAuto(k) && (!nv || !mostraKit(Dv.kitDoId(k)))) return;   /* automática que o usuário mexeu, de um nível que saiu: fica guardada, sem aparecer */
-        out.push({ id: k, kit: Dv ? Dv.kitDaVista(k, v) : null, auto: !!(Dv && Dv.ehAuto(k)), tipo: v.tipo, nome: v.nome, disciplina: self.efetivo(v, est).disciplina, nivel: nv ? nv.nome : "", nivelId: nv ? nv.id : null, interior: !!v.interior,
+        out.push({ id: k, kit: Dv ? Dv.kitDaVista(k, v) : null, auto: !!(Dv && Dv.ehAuto(k)), tipo: v.tipo, nome: v.nome, disciplina: self.efetivo(v, est).disciplina, nivel: nv ? nv.nome : "", nivelId: nv ? nv.id : null, interior: !!v.interior, detalhe: !!v.detalhe,
                    icone: { forro: "planta", estrutural: "estrutura", elevacao: "casa", corte: "corte", chamada: "alvo", desenho: "regua" }[v.tipo] || "planta" });
       });
       return out;

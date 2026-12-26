@@ -165,7 +165,17 @@
       var comDn = rs.filter(function (x) { return x.dn != null && x.dn !== ""; });
       if (comDn.length) {                                       /* registro: valor por DN, sem interpolar nem extrapolar */
         rs = comDn.filter(function (x) { return num(x.dn, null) === num(dn, null); });
-        if (!rs.length) { ctx.consulta("af.perda.localizada.k", { material: material, conexao: conexao, dn: dn }, "k", uso); return null; }
+        /* 25/12/2026: o registro de gaveta de PPR só tem ensaio do fabricante no DN 25. O registro no DN 32 da saída do aquecedor ficava "sem perda" → o trecho e todos os
+           pontos de água quente saíam "pendente" e o laço nem subia o DN. O coeficiente de uma mesma peça CAI com o diâmetro (o atrito relativo cai): acima do maior DN
+           ensaiado vale o K dele, como premissa escrita — erra para mais perda. Abaixo do menor ensaiado o K seria MAIOR que o tabelado: aí não se adota nada
+           (continua pendência; quem escolhe o DN já parte do menor com ensaio — dnMinimoComK). */
+        if (!rs.length) {
+          var maiorK = comDn.reduce(function (m, x) { return m == null || num(x.dn, 0) > num(m.dn, 0) ? x : m; }, null);
+          if (num(dn, null) != null && num(dn, 0) > num(maiorK.dn, 0)) {
+            rs = [maiorK];
+            premissa("perda localizada de " + String(conexao).replace(/_/g, " ") + " DN " + dn + " de " + material, "K do DN " + maiorK.dn + ", o maior com ensaio do fabricante — o coeficiente cai com o diâmetro (a favor da segurança)");
+          } else { ctx.consulta("af.perda.localizada.k", { material: material, conexao: conexao, dn: dn }, "k", uso); return null; }
+        }
       }
       if (conexao === "reducao" && extra.jaNoTe) {              /* o R do tê de redução central já contém a redução */
         premissa("perda localizada de redução ao lado do tê de redução central", "o R do tê de redução central do fabricante já inclui a redução: não somada de novo");
@@ -268,7 +278,15 @@
              passos: ["PS = PN × ft(" + f2(T) + " °C) = " + f2(PN) + " × " + f3(f) + " = " + f2(PN * f) + " kPa (NBR 5648, item 1 e 4.2.3, Figura 2 — ft lido em gráfico, ±0,02)"] };
   }
 
-  var HidPerda = { VERSAO: 1, SEM_PERDA_TABELADA: SEM_PERDA_TABELADA, criar: criar, tuboNorma: tuboNorma, conferirCatalogo: conferirCatalogo, pressaoServico: pressaoServico };
+  /* o menor DN em que a peça TEM ensaio do fabricante (linhas por DN da tabela de K): o motor não escolhe um tubo menor do que isso onde a peça está — abaixo dele não existe
+     número para a perda, e o ponto inteiro sairia "pendente". null = a peça não depende do DN (ou não está na tabela) e não limita nada. */
+  function dnMinimoComK(material, conexao) {
+    var N = NR(); if (!N || !N.tabela("af.perda.localizada.k")) return null;
+    var ds = N.linhas("af.perda.localizada.k", { material: material }).filter(function (x) { return x.conexao === conexao && x.dn != null && x.dn !== ""; }).map(function (x) { return num(x.dn, null); }).filter(function (x) { return x != null; });
+    return ds.length ? Math.min.apply(null, ds) : null;
+  }
+
+  var HidPerda = { VERSAO: 1, SEM_PERDA_TABELADA: SEM_PERDA_TABELADA, dnMinimoComK: dnMinimoComK, criar: criar, tuboNorma: tuboNorma, conferirCatalogo: conferirCatalogo, pressaoServico: pressaoServico };
   global.HidPerda = HidPerda;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPerda;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

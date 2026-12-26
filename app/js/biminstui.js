@@ -3256,7 +3256,7 @@
       return this._matAp(THREE, ap, sobre);
     },
     /* REGISTRO / ACESSÓRIO DE TUBO (16/11/2026, print do Rogério: no modo "cor por sistema" o corpo do registro de esfera saía AZUL e a borboleta bege/chapada): peça com papel
-       próprio mantém a cor do PRODUTO em qualquer modo — corpo marrom do PVC, borboleta laranja, latão do registro de metal; o sistema aparece no tubo e na etiqueta, não no registro */
+       próprio mantém a cor do PRODUTO em qualquer modo — corpo marrom do PVC, borboleta vermelha, latão do registro de metal; o sistema aparece no tubo e na etiqueta, não no registro */
     _matRegistro: function (THREE, material, sistema, papel) { return this._matPeca(THREE, material, sistema, papel, null, true); },
     alternarModoCor: function (modo) {
       this.modoCor = modo === "sistema" ? "sistema" : "material";
@@ -3712,7 +3712,7 @@
         var cx = this._ultimaRede ? this._ultimaRede.conexoes.filter(function (x) { return x.id === id; })[0] : null;
         if (!cx) return null;
         titulo = cx.nome + (cx.forcada ? " (escolhida)" : " (automática)");
-        sp = cx.material && /^duto_/.test(cx.material) ? { status: "pendente", motivo: "conexão de duto é orçada em m² de chapa" } : I.sinapiDe({ peca: cx.tipo, sistema: cx.sistema, material: cx.material, aplicacao: cx.aplicacao, dn: cx.dn, dn2: cx.dn2 });
+        sp = cx.material && /^duto_/.test(cx.material) ? { status: "pendente", motivo: "conexão de duto é orçada em m² de chapa" } : I.sinapiConexao(cx);
         sec.push({ nome: "Identidade", params: [ro("ic:tipo", "Conexão", cx.nome), ro("ic:dn", "DN", cx.dn + (cx.dn2 ? " × " + cx.dn2 : "")), ro("ic:mat", "Material", (I.MATERIAIS[cx.material] || {}).nome),
           ro("ic:ramos", "Trechos", cx.ramos.join(", "), "A conexão é deduzida da geometria: mude os trechos, ela muda junto. Não se apaga à parte.")] });
         /* SELEÇÃO (14/11/2026, js/hidselecao.js): família/tipo, DN de cada boca, fabricante/código, ângulo — e a TROCA por outra compatível ali mesmo */

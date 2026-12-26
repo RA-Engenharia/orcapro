@@ -296,6 +296,7 @@
   function cotasDe(d, est, lugares) {
     var e = normEstilo(est), cx = caixa(d), out = [];
     if (!cx || !e.cotas) return out;
+    if (d.detalhe) return out;   /* DETALHE: a única cota é a H, que é anotação da vista */
     /* MARCA DE PORTA/JANELA × COTA (24/12/2026): a marca (J1 + "120×100/110") fica do lado de fora da parede, no mesmo papel da
        1ª linha de cota, e o texto dela encostava na linha e no número. Onde há marca, a cadeia daquele lado nasce depois dela;
        sem marca, os 9 mm de sempre. `lugares` = lugaresEsquadrias já calculado (o svg), senão calcula aqui (o DXF usa o mesmo). */
@@ -727,7 +728,7 @@
     if (lugEsq.length) cotas.forEach(function (c) { m = Math.max(m, Math.abs(c.linha - c.base) + 9 * k); });
     var conv = e.convencao === "reforma" ? CONV_REFORMA : (e.convencao === "construirDemolir" ? CONV_CD : null);
     var semLeg = !!(conv && (conv.legenda === false || (extra && extra.semLegenda))), convFill = conv ? (conv.novo.hachura ? "url(#d2-hach-n)" : conv.novo.fill) : null;
-    var vb = { x: cx.x0 - m, y: cx.y0 - m, w: Math.max((cx.x1 - cx.x0) + 2 * m + (d.tipo === "corte" && e.niveis ? 88 * k : 0), conv && !semLeg ? 118 * k : 0), h: (cx.y1 - cx.y0) + 2 * m + (e.titulo ? 10 * k : 0) + (conv && !semLeg ? 22 * k : 0) };
+    var vb = { x: cx.x0 - m, y: cx.y0 - m, w: Math.max((cx.x1 - cx.x0) + 2 * m + (d.tipo === "corte" && e.niveis && !d.detalhe ? 88 * k : 0), conv && !semLeg ? 118 * k : 0), h: (cx.y1 - cx.y0) + 2 * m + (e.titulo ? 10 * k : 0) + (conv && !semLeg ? 22 * k : 0) };
     /* vínculo CAD (DWG/DXF): fica FORA da caixa das cotas (cota mede o modelo),
        mas o papel cresce para ele caber inteiro */
     var cad = d.cad || [], cadPath = "", cadTx = "";
@@ -825,35 +826,42 @@
     }
     /* 2) o que é CORTADO — preenchimento + contorno na pena grossa */
     var fill = fillCorte(e.preenchimento);
-    var fechados = "", abertos = "", fase = {}, porCatC = {};
+    var fechados = "", abertos = "", fase = {}, porCatC = {}, soCheio = "";
     (d.cortes || []).forEach(function (c) {
-      if (c.fase) { var q = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (c.fechado) q.f += caminho(c.pts, true); else q.a += caminho(c.pts, false); return; }   /* P10 */
+      if (c.fase) { var q = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (c.fechado) { if (c.semContorno) q.s = (q.s || "") + caminho(c.pts, true); else q.f += caminho(c.pts, true); } else q.a += caminho(c.pts, false); return; }   /* P10 */
+      /* ⚠ O TRAÇO NÃO CORRE NA BORDA DO RECORTE (25/12/2026): o pedaço recortado (semContorno, js/bimmodelovista.js recortar) já traz os
+         lados dele em separado; aqui ele só preenche. Fechado na pena do corte, a peça parecia terminar onde a vista termina */
+      if (c.fechado && c.semContorno && !porCat) { soCheio += caminho(c.pts, true); return; }
       if (c.fechado) fechados += caminho(c.pts, true, c.arcos); else abertos += caminho(c.pts, false, c.arcos);   /* CURVA: c.arcos */
-      if (porCat) { var kk = c.k || "_"; var q2 = porCatC[kk] || (porCatC[kk] = { f: "", a: "" }); if (c.fechado) q2.f += caminho(c.pts, true, c.arcos); else q2.a += caminho(c.pts, false, c.arcos); }
+      if (porCat) { var kk = c.k || "_"; var q2 = porCatC[kk] || (porCatC[kk] = { f: "", a: "" }); if (c.fechado && c.semContorno) q2.s = (q2.s || "") + caminho(c.pts, true); else if (c.fechado) q2.f += caminho(c.pts, true, c.arcos); else q2.a += caminho(c.pts, false, c.arcos); }
     });
     /* CONVENÇÃO DE REFORMA: o que não tem fase marcada é a CONSTRUIR (a fase de agora) — vermelho com hachura; style inline vence a classe */
     var stN = conv ? ' style="stroke:' + conv.novo.cor + '"' : "";
     if (porCat) {
       Object.keys(porCatC).forEach(function (kc) {
         var q2 = porCatC[kc], dc = ' data-cat="' + esc(kc) + '"';
+        if (q2.s) p.push('<path d="' + q2.s + '" fill="' + (conv ? convFill : fill) + '" fill-rule="evenodd" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + dc + ' stroke-opacity="0"' + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
         if (q2.f) p.push('<path d="' + q2.f + '" fill="' + (conv ? convFill : fill) + '" fill-rule="evenodd" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + dc + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
         if (q2.a) p.push('<path d="' + q2.a + '" fill="none" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + dc + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
       });
     } else {
+      if (soCheio) p.push('<path d="' + soCheio + '" fill="' + (conv ? convFill : fill) + '" fill-rule="evenodd" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '" stroke-opacity="0"' + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
       if (fechados) p.push('<path d="' + fechados + '" fill="' + (conv ? convFill : fill) + '" fill-rule="evenodd" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
       if (abertos) p.push('<path d="' + abertos + '" fill="none" class="d2-corte' + (conv ? " d2-corte-novo" : "") + '"' + stN + ' stroke-width="' + pena.corte + '" ' + NS + "/>");
     }
     }
     /* CONVENÇÃO DE REFORMA com os estilos de objeto (P6): o que é a construir é repintado em vermelho com hachura por cima do corpo */
     if (conv && p6) {
-      var fN = "", aN = "";
+      var fN = "", aN = "", sN = "";
       /* a convenção pinta o que se CONSTRÓI (parede, pilar, laje, esquadria, telhado…): móvel, louça e equipamento novos seguem o desenho normal */
       fase = {};   /* ⚠ com os estilos de objeto o existente e o a demolir nunca chegavam ao svgFases: saíam na pena normal, sem a cor da convenção (02/12/2026) */
       (d.cortes || []).forEach(function (c) {
         var ck = extra.p6.estilos && c.k ? extra.p6.estilos[c.k] : null; if (ck && (ck.visivel === false || ck.oculto)) return;
         var constroi = RE_CONSTROI.test(String(c.t || c.ifc || "IFCWALL"));
-        if (c.fase) { var qf = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (c.fechado && constroi) qf.f += caminho(c.pts, true, c.arcos); else qf.a += caminho(c.pts, !!c.fechado, c.arcos); return; }
-        if (!constroi) return; if (c.fechado) fN += caminho(c.pts, true, c.arcos); else aN += caminho(c.pts, false, c.arcos); });
+        var soF = c.fechado && c.semContorno;   /* pedaço recortado: os lados vêm em separado */
+        if (c.fase) { var qf = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (soF) { if (constroi) qf.s = (qf.s || "") + caminho(c.pts, true); } else if (c.fechado && constroi) qf.f += caminho(c.pts, true, c.arcos); else qf.a += caminho(c.pts, !!c.fechado, c.arcos); return; }
+        if (!constroi) return; if (soF) sN += caminho(c.pts, true); else if (c.fechado) fN += caminho(c.pts, true, c.arcos); else aN += caminho(c.pts, false, c.arcos); });
+      if (sN) p.push('<path d="' + sN + '" fill="' + convFill + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" stroke-opacity="0" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
       if (fN) p.push('<path d="' + fN + '" fill="' + convFill + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
       if (aN) p.push('<path d="' + aN + '" fill="none" class="d2-corte d2-corte-novo" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
     }
@@ -874,9 +882,10 @@
     if (!p6 && d.instImagens) p.push(svgInstImagens(d.instImagens, d.instClip));   /* PARIDADE: a vista da cena (Alto) */
     if (d.inst) p.push(svgInst(d.inst, k, pena));
     if (d.eleRef && d.eleRef.itens && d.eleRef.itens.length) p.push(svgEleRef(d.eleRef, k));   /* a planta elétrica como na prancha, por cima do modelo */
+    if (d.detalhe) p.push(svgDetalhe(d.detalhe, k, extra && extra.p6 ? extra.p6.penas : null));   /* DETALHE: por cima do modelo, por baixo das chamadas */
     if (A7) p.push(A7.svg(d.anotP7, e, pena, "fundo"));   /* P7: região preenchida e mascaramento, por cima do modelo */
     /* 3) anotação */
-    if (d.tipo === "corte" && e.niveis) { var sNv = svgNiveis(d, cx, e, pena); if (sNv) p.push(sNv); }
+    if (d.tipo === "corte" && e.niveis && !d.detalhe) { var sNv = svgNiveis(d, cx, e, pena); if (sNv) p.push(sNv); }
     if (d.tipo === "planta" && e.marcasCorte) (d.marcas || []).forEach(function (mc) { p.push(svgMarcaCorte(mc, e, pena)); });
     if (d.tipo === "planta" && d.caimentos && d.caimentos.length && e.caimentoTelha !== false) p.push(svgCaimentos(d.caimentos, e, pena));   /* PLANTA DE COBERTURA: seta de caimento + % + tipo de telha */
     if (lugEsq.length) p.push(svgMarcasEsquadrias(d.esquadrias, e, pena, lugEsq));   /* marca P01/J01 + medidas em cm */
@@ -1057,15 +1066,21 @@
      0,45 mm coladas viravam uma barra, e o encontro de duas paredes saía cortado. A mesma regra das camadas: contorno só por fora, divisa fina com o
      revestimento (até 4,5 cm de espessura), nada entre paredes iguais. → { ext, int } em caminhos SVG, ou null (parede demais: o contorno de sempre) */
   var ESP_REVEST = 0.045, MAX_PAREDES = 6000;
-  function bordasParedes(cs) {
+  function bordasParedes(cs, rec) {
     if (!cs || !cs.length || cs.length > MAX_PAREDES) return null;
+    /* `rec` = a caixa do recorte da vista: o que corre em cima dela não é face de parede, é onde a vista acaba */
+    function naBorda(l) {
+      var E = 1e-6; function em(i, v) { return Math.abs(l[i] - v) < E && Math.abs(l[i + 2] - v) < E; }
+      return em(0, rec.x0) || em(0, rec.x1) || em(1, rec.y0) || em(1, rec.y1);
+    }
     var arcos = "", it = cs.map(function (c) {
       var P = c.pts || [], n = P.length, A = 0, per = 0, i, a, b; for (i = 0; i < n; i++) { a = P[i]; b = P[(i + 1) % n]; A += a[0] * b[1] - b[0] * a[1]; per += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])); }
       if (c.arcos) arcos += caminho(P, true, c.arcos);
       return { pts: P, camada: per > 0 && Math.abs(A) / per <= ESP_REVEST ? "revest" : "corpo", hach: "", g: c.u != null ? String(c.u) : null, soCorpo: !!c.arcos };
     }), B = bordasCamadas(it);
+    if (rec) { B.ext = B.ext.filter(function (l) { return !naBorda(l); }); B.int = B.int.filter(function (l) { return !naBorda(l); }); }
     function d(L) { return L.map(function (l) { return "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); }).join(""); }
-    return { ext: d(B.ext) + arcos, int: d(B.int) };
+    return { ext: d(B.ext) + arcos, int: d(B.int), segs: B };
   }
   var MM_CONTORNO = 0.5, MM_DIVISA = 0.09;   /* penas do Padrão RA: contorno do que é cortado 0,50 mm; divisa de camada 0,09 mm */
   function svgBordas(lista) {
@@ -1156,6 +1171,7 @@
     });
     Object.keys(cortesF || {}).forEach(function (st) {
       var g = gDe(st), q = cortesF[st], sty = conv ? ' style="stroke:' + g.cor + '"' : "";
+      if (q.s && g.fill !== "none") s += '<path d="' + q.s + '" fill="' + g.fill + '" fill-rule="evenodd" class="d2-fase d2-fase-' + st + '" stroke="' + g.cor + '" stroke-opacity="0"' + sty + ' stroke-width="' + pena.corte + '" ' + NS + "/>";
       if (q.f) s += '<path d="' + q.f + '" fill="' + g.fill + '" fill-rule="evenodd" class="d2-fase d2-fase-' + st + '" stroke="' + g.cor + '"' + sty + trFase(g, k) + ' stroke-width="' + pena.corte + '" ' + NS + "/>";
       if (q.a) s += '<path d="' + q.a + '" fill="none" class="d2-fase d2-fase-' + st + '" stroke="' + g.cor + '"' + sty + trFase(g, k) + ' stroke-width="' + pena.corte + '" ' + NS + "/>";
     });
@@ -1586,6 +1602,15 @@
       (tr ? '<path d="' + tr + '" fill="none" stroke-width="' + (+pr.espessura || 0.09) + '" style="stroke:' + cor + '"/>' : "") +
       (ch ? '<path d="' + ch + '" style="fill:' + cor + '"/>' : "") + "</g></pattern>";
   }
+  /* CONCRETO do detalhe (só nele): fundo cinza-claro, pedrinhas pequenas em contorno e risquinhos, esparsos e irregulares
+     (o desenho de prancha aprovado). `piso` = a faixa do acabado, com uma ou outra pedra. Medidas em mm de papel. */
+  var DET_PEDRAS = "M1.2 1.9L1.8 1.5L2 2.1L1.5 2.4Z M6.7 .9L7.5 1.2L6.9 1.6Z M11.9 3.1L12.3 3.7L11.6 3.6Z M3.9 5.8L4.6 5.3L4.7 5.9Z M9.6 6.8L10.1 6.7L10.3 7.2L9.8 7.3Z M.9 8.9L1.4 9.5L.7 9.6Z M7.3 9.5L8 9.4L7.8 10Z M13.3 8.5L13.7 8.3L14 8.9L13.5 9.2Z";
+  var DET_RISCOS = "M4.3 1.2L4.6 1.4 M9.3 2.3L9.4 2.7 M13.9 1.1L14.3 .9 M2.1 4.3L2.5 4.2 M7.4 4.1L7.7 4.4 M14.2 5.4L14.3 5.8 M6.3 7.3L6.7 7.2 M2.9 7.4L3.1 7.7 M12.1 6.2L12.4 6.5 M4.5 9.1L4.8 9.3 M10.8 9.8L11.2 9.7 M.6 6.1L.8 5.8 M5.4 2.9L5.5 3 M10.3 4.9L10.4 5";
+  var DET_PISO = "M3.2 .6L3.8 .8L3.2 1.1Z M11.3 1.1L11.9 .8L11.9 1.4Z M7.2 1.3L7.5 1.4 M14.3 .6L14.6 .8 M.8 1.5L1.1 1.3";
+  function detPadrao(id, k, w, h, pedras, riscos, semFundo) {
+    return '<pattern id="' + id + '" patternUnits="userSpaceOnUse" width="' + n4(w * k) + '" height="' + n4(h * k) + '">' + (semFundo ? "" : '<rect width="' + n4(w * k) + '" height="' + n4(h * k) + '" fill="#e8e8e8"/>') +
+      '<g transform="scale(' + (Math.round(k * 1e7) / 1e7) + ')"><path d="' + pedras + (riscos ? " " + riscos : "") + '" fill="none" stroke="#7d7d7d" stroke-width="0.07" style="stroke:#7d7d7d;fill:none"/></g></pattern>';
+  }
   /* SUBJACENTE: o contorno cortado e as linhas do outro nível, num cinza só e sem pegar o clique */
   function svgSubj(s) {
     var L = "", C = "";
@@ -1596,9 +1621,46 @@
       (L ? '<path d="' + L + '" fill="none" stroke-width="0.7" ' + NS + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") +
       (C ? '<path d="' + C + '" fill="none" stroke-width="1" ' + NS + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") + "</g>";
   }
+  /* DETALHE por retângulo (js/detalhecorte.js elementos): camadas da parede, piso acabado, ponta de tubo em S com meia
+     elipse e a QUEBRA grossa com zigue-zague nas bordas em que a peça continua. Só existe na vista de detalhe. */
+  function svgDetalhe(dt, k, penas) {
+    var DC = global.DetalheCorte; if (!dt || !DC) return "";
+    function wd(mm) { return ' stroke-width="' + p6Px(mm, penas) + '" ' + NS; }
+    function ret(x0, x1, y0, y1, fill, mm, cls) {
+      return '<rect x="' + n4(x0) + '" y="' + n4(y0) + '" width="' + n4(x1 - x0) + '" height="' + n4(y1 - y0) + '" fill="' + fill + '" class="' + cls + '"' + wd(mm) + ' style="stroke:' + P6_TINTA + '"/>';
+    }
+    var s = "";
+    /* reboco e revestimento: brancos por cima da hachura (ela é do NÚCLEO); o núcleo só ganha as duas linhas */
+    (dt.camadas || []).forEach(function (c) { s += ret(c.x0, c.x1, c.y0, c.y1, c.nucleo ? "none" : "#ffffff", 0.18, c.nucleo ? "d2-det-nucleo" : "d2-det-camada"); });
+    if ((dt.faixa || []).length) s += "<defs>" + detPadrao("d2p6-det-piso", k, 15, 2.2, DET_PISO, "") + "</defs>";
+    (dt.faixa || []).forEach(function (f) {
+      s += '<rect x="' + n4(f.x0) + '" y="' + n4(f.y0) + '" width="' + n4(f.x1 - f.x0) + '" height="' + n4(f.y1 - f.y0) + '" fill="url(#d2p6-det-piso)" class="d2-det-piso"' + wd(0.18) + ' style="stroke:#8c8c8c"/>';
+    });
+    (dt.pontas || []).forEach(function (p) {
+      var g = DC.pontaSVG(p), cor = corOk(p.cor);
+      s += '<path d="' + g.recuo + '" fill="#ffffff" stroke="none" class="d2-det-recuo"/>' +
+        '<path d="' + g.lobo + '" fill="' + cor + '" stroke="none" class="d2-det-lobo"/>' +
+        '<path d="' + g.boca + '" fill="#ffffff" class="d2-det-boca"' + wd(0.25) + ' style="stroke:' + P6_TINTA + '"/>' +
+        '<path d="' + g.contorno + '" fill="none" class="d2-det-s"' + wd(0.25) + ' style="stroke:' + P6_TINTA + '"/>';
+    });
+    (dt.quebras || []).forEach(function (q) {
+      s += '<path d="' + caminho(q, false) + '" fill="none" class="d2-det-quebra" stroke-linejoin="miter"' + wd(0.5) + ' style="stroke:' + P6_TINTA + '"/>';
+    });
+    return '<g class="d2-detalhe" style="pointer-events:none">' + s + "</g>";
+  }
+  /* AS PAREDES UNIDAS da vista com estilo por categoria: chave → bordasParedes. Fonte única da tela, da folha e do DXF (js/bimdxf.js). */
+  function p6Paredes(d, e) {
+    var gW = {}, o = {}; if (evDe(e).cam) return o;   /* caderno: as camadas desenham as linhas por cima */
+    (d.cortes || []).forEach(function (c) {
+      if (!c.fechado || (e.convencao && c.fase)) return;
+      var key = c.k || "_"; if (/^OST_Walls/.test(key) && key.indexOf("|inst:") < 0) (gW[key] = gW[key] || []).push(c);
+    });
+    Object.keys(gW).forEach(function (key) { var b = bordasParedes(gW[key], d.p6Recorte); if (b) o[key] = b; });
+    return o;
+  }
   /* o corpo do desenho (o que se VÊ e o que é CORTADO) agrupado por chave de estilo */
   function p6Corpo(d, e, p6) {
-    var k = e.escala / 1000, est = p6.estilos || {}, penas = p6.penas, gL = {}, gF = {}, gA = {}, usados = {}, defs = "", gW = {}, gB = {};   /* gW: os contornos das paredes · gB: as bordas delas (bordasParedes) */
+    var k = e.escala / 1000, est = p6.estilos || {}, penas = p6.penas, gL = {}, gF = {}, gA = {}, usados = {}, defs = "", gB = p6Paredes(d, e), gT = {}, gR = {}, temS = {};   /* gB: as bordas das paredes unidas · gT/temS: o traço, quando há pedaço recortado (só preenche) · gR: os lados desse pedaço */
     function st(key) { return est[key] || est._ || { proj: 2, corte: 3, cor: "#000000", padrao: "continua", preench: "vazio" }; }
     (d.linhas || []).forEach(function (l, i) {
       var key = (d.linhasK && d.linhasK[i]) || "_";
@@ -1607,10 +1669,13 @@
     (d.cortes || []).forEach(function (c) {
       if (e.convencao && c.fase) return;   /* CONVENÇÃO DE REFORMA: o existente e o a demolir saem só na cor da convenção (svgFases) */
       var key = c.k || "_";
-      if (c.fechado && /^OST_Walls/.test(key) && key.indexOf("|inst:") < 0) (gW[key] = gW[key] || []).push(c);
-      if (c.fechado) gF[key] = (gF[key] || "") + caminho(c.pts, true, c.arcos); else gA[key] = (gA[key] || "") + caminho(c.pts, false, c.arcos);   /* CURVA: c.arcos */
+      var ehPar = /^OST_Walls/.test(key) && key.indexOf("|inst:") < 0, cam = caminho(c.pts, !!c.fechado, c.arcos);   /* CURVA: c.arcos */
+      if (c.fechado) { gF[key] = (gF[key] || "") + cam; if (c.semContorno) temS[key] = 1; else gT[key] = (gT[key] || "") + cam; }
+      else if (c.doRecorte && ehPar) gR[key] = (gR[key] || "") + cam;
+      else gA[key] = (gA[key] || "") + cam;
     });
-    if (!evDe(e).cam) Object.keys(gW).forEach(function (key) { gB[key] = bordasParedes(gW[key]); });
+    /* os lados do pedaço recortado: na parede unida eles já estão no contorno (repetidos, a divisa fina do reboco voltava a ser traço forte) */
+    Object.keys(gR).forEach(function (key) { if (!gB[key]) gA[key] = (gA[key] || "") + gR[key]; });
     /* o contorno por fora e a divisa do revestimento, no lugar do traço de cada contorno */
     function bordasP6(key, mm, w, cor, op, cls, solto) {
       var b = gB[key], s = "", mmD = Math.min(mm, MM_DIVISA);
@@ -1645,8 +1710,10 @@
       }
       var mm = p6PenaEf(penas, s.corte, e), w = p6Px(mm, penas), cor = p6Cor(s);
       var pr = (p6.preenchimentos || {})[s.preench], fill = "none";
+      var detConc = !!d.detalhe && s.preench === "concreto";   /* DETALHE: o concreto da prancha aprovada, com contorno cinza fino */
+      if (detConc) { cor = "#8c8c8c"; mm = 0.18; w = p6Px(mm, penas); }
       /* CORES POR CATEGORIA: o preenchimento da categoria (corCat) aparece também no nível de detalhe baixo — é o que a pessoa pediu para ver */
-      if ((p6.nivelDetalhe !== "baixo" || s.corCat) && pr) {
+      if ((p6.nivelDetalhe !== "baixo" || s.corCat) && pr && !(d.detalhe && s.preench === "concreto")) {   /* no detalhe o concreto é o dele (abaixo) */
         if (pr.tipo === "solido") fill = s.meioTom ? "#cfd3d8" : corOk(s.corPreench || pr.cor);   /* MATERIAIS: corPreench = a cor do padrão do material do projeto */
         else if (pr.tipo === "padrao") {
           var pid = String(s.preench) + (s.meioTom ? "-mt" : (s.corPreench ? "-c" + String(s.corPreench).replace("#", "") : ""));
@@ -1654,6 +1721,7 @@
           fill = "url(#d2p6-" + esc(pid) + ")";
         }
       }
+      if (detConc) { if (!usados._detConc) { usados._detConc = 1; defs += detPadrao("d2p6-det-concreto", k, 15, 10.6, DET_PEDRAS, DET_RISCOS) + detPadrao("d2p6-det-concreto-s", k, 15, 10.6, DET_PEDRAS, DET_RISCOS, true); } fill = "url(#d2p6-det-concreto)"; }
       /* PAREDE DO CADERNO: o corte da parede é branco (as camadas desenham as linhas por cima); só a parede EXISTENTE (chave "|fmt", meio-tom da fase) leva a hachura cinza-clara */
       if (evDe(e).cam && /wall|parede/i.test(key)) fill = /\|fmt/.test(key) ? "url(#d2-hach-ex)" : "#ffffff";
       /* PREENCHIMENTO DO CORTE escolhido na vista: vale para a parede cortada (as outras categorias seguem o estilo de objeto) */
@@ -1661,7 +1729,8 @@
         fill = fillCorte(e.preenchimento);
         if (PREENCH_PADROES[e.preenchimento] && e.preenchimento !== "hachura" && !usados["_corte"]) { usados["_corte"] = 1; defs += defPreenchimento(e.preenchimento, k); }
       }
-      if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + (gB[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + '"/>' + (gB[key] ? bordasP6(key, mm, w, cor, p6Op(s), "", "") : "");
+      if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + (gB[key] || temS[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + '"/>' + (gB[key] ? bordasP6(key, mm, w, cor, p6Op(s), "", "") :
+        (temS[key] && gT[key] ? '<path d="' + gT[key] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>' : ""));
       if (gA[key]) corpo += '<path d="' + gA[key] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>';
     });
     marcaCima();
@@ -1673,15 +1742,18 @@
     if (Object.keys(gF).some(ehInst)) Object.keys(gF).sort().forEach(function (key) {
       if (ehInst(key)) return; var s = st(key); if (s.visivel === false || s.oculto) return;
       var mm = p6PenaEf(penas, s.corte, e), w = p6Px(mm, penas), cor = p6Cor(s), pr = (p6.preenchimentos || {})[s.preench], fill = "none";
+      if (d.detalhe && s.preench === "concreto") { cor = "#8c8c8c"; mm = 0.18; w = p6Px(mm, penas); }   /* o contorno do concreto continua cinza fino */
       if (p6.nivelDetalhe !== "baixo" && pr && pr.tipo === "padrao") { var pid2 = String(s.preench) + (s.meioTom ? "-mt" : (s.corPreench ? "-c" + String(s.corPreench).replace("#", "") : "")); if (usados[pid2]) fill = "url(#d2p6-" + esc(pid2) + ")"; }
-      corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-opacity="' + (fill === "none" ? 0 : 0.35) + '" fill-rule="evenodd" class="d2-corte d2-p6-sobre" data-cat="' + esc(key) + '" stroke-width="' + w + '" ' + NS + (gB[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + ';pointer-events:none"/>' + (gB[key] ? bordasP6(key, mm, w, cor, "", " d2-p6-sobre", ";pointer-events:none") : "");   /* o clique passa: quem seleciona é o tubo embaixo */
+      if (d.detalhe && s.preench === "concreto" && usados._detConc) fill = "url(#d2p6-det-concreto-s)";   /* sobre o tubo vai só a brita, sem o fundo cinza */
+      corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-opacity="' + (fill === "none" ? 0 : 0.35) + '" fill-rule="evenodd" class="d2-corte d2-p6-sobre" data-cat="' + esc(key) + '" stroke-width="' + w + '" ' + NS + (gB[key] || temS[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + ';pointer-events:none"/>' + (gB[key] ? bordasP6(key, mm, w, cor, "", " d2-p6-sobre", ";pointer-events:none") :
+        (temS[key] ? '<path d="' + (gT[key] || "") + (gA[key] || "") + '" fill="none" class="d2-corte d2-p6-sobre" data-cat="' + esc(key) + '" stroke-width="' + w + '" ' + NS + ' style="stroke:' + cor + ';pointer-events:none"/>' : ""));   /* o clique passa: quem seleciona é o tubo embaixo */
     });
     /* ⚠ A LOUÇA TAMBÉM PASSA POR CIMA (14/11/2026, 1.2.308 — o Rogério: "o vaso está como se estivesse por baixo da conexão; tem que tracejar ele
        também, igual as paredes; a pia também — a projeção por cima, transparente, e o tubo sai por baixo"). A louça e o equipamento (chave de
        FUNDO, meio-tom) voltam por cima da instalação só como CONTORNO TRACEJADO fino, sem preenchimento e sem pegar o clique. */
     var ehFundo = function (key) { var s0 = st(key); return key.indexOf("|fundo:") >= 0 && !(s0 && s0.visivel === false); };   /* a chave da louça em meio-tom (js/bimmodelovista.js: "|fundo:") */
     var tracoL = "stroke-dasharray:" + n4(1.2 * e.escala / 1000 * 2) + " " + n4(0.8 * e.escala / 1000 * 2);
-    var temInst = Object.keys(gF).concat(Object.keys(gL)).some(ehInst);
+    var temInst = !d.detalhe && Object.keys(gF).concat(Object.keys(gL)).some(ehInst);   /* no DETALHE a louça sai cheia: sem o tracejado por cima */
     if (temInst) Object.keys(gF).concat(Object.keys(gA)).filter(function (key, i, A) { return A.indexOf(key) === i && ehFundo(key); }).forEach(function (key) {
       var w2 = p6Px(p6PenaEf(penas, st(key).corte, e), penas);
       if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + esc(key) + '" stroke-width="' + w2 + '" ' + NS + ' style="stroke:#6b7280;' + tracoL + ';pointer-events:none"/>';
@@ -2147,7 +2219,7 @@
     fmtNum: fmtNum, fmtMedida: fmtMedida, fmtCota: fmtCota, agrupar: agrupar,
     caixa: caixa, PALETA_COTA: PALETA_COTA, opcoesCor: opcoesCor, escolherCor: escolherCor, cotas: cotasDe, niveisDaVista: niveisDaVista, layoutNiveis: layoutNiveis, chaveNivel: chaveNivel, svg: svg, svgWoodFrame: svgWoodFrame, bordasCamadas: bordasCamadas, pontosPorta: pontosPorta, arcoPorta: arcoPorta, proximaLetra: proximaLetra, escalaQueCabe: escalaQueCabe, cotaAlinhada: svgCotaAlinhada,
     /* P6 */
-    P6: { colunaEscala: p6ColunaEscala, penaMm: p6PenaMm, penaEf: p6PenaEf, px: p6Px, traco: p6Traco, corpo: p6Corpo, marcas: p6Marcas, caixa: p6Caixa, padrao: p6Padrao }
+    P6: { colunaEscala: p6ColunaEscala, penaMm: p6PenaMm, penaEf: p6PenaEf, px: p6Px, traco: p6Traco, corpo: p6Corpo, marcas: p6Marcas, caixa: p6Caixa, padrao: p6Padrao, paredes: p6Paredes }
   };
   global.Desenho2D = Desenho2D;
   if (typeof module !== "undefined" && module.exports) module.exports = Desenho2D;

@@ -178,6 +178,20 @@
     return o;
   }
   function pdfCamadasDe(pr) { return pdfCamadasNorm(pr && pr.pdfCamadas) || { ativo: true, incluir: {}, desligadas: [], variantes: {} }; }
+  /* ⚠ ID REPETIDO: o hidro gerado antes desta correção (e a casa de referência pronta) gravou "hidro-ambientes-2" em duas
+     folhas. A aba procura a folha pelo id e ficava com a ÚLTIMA: o que a pessoa escrevia numa ia para a outra, sem aviso.
+     A repetida ganha "-p2", o mesmo sufixo do gerador. Sem repetição devolve a MESMA lista. */
+  function idsUnicos(folhas) {
+    var usados = {}, mudou = false;
+    var out = arr(folhas).map(function (f) {
+      var base = txt(f && f.id); if (!base) return f;
+      var id = base, k = 2; while (usados[id]) id = base + '-p' + (k++);
+      usados[id] = 1;
+      if (id === base) return f;
+      var c = {}; Object.keys(f).forEach(function (x) { c[x] = f[x]; }); c.id = id; mudou = true; return c;
+    });
+    return mudou ? out : folhas;
+  }
   function normalizar(pr) {
     pr = pr || {};
     var formato = FORMATOS[pr.formato] ? pr.formato : 'A1';
@@ -189,6 +203,11 @@
                blocos: arr(f.blocos).map(bloco).filter(function (b) { return !!b; }), imagemInteira: txt(f.imagemInteira),
                auto: txt(f.auto) };   /* auto = a chave do "Gerar pranchas" (gerarJogo): gerar de novo atualiza esta folha */
       if (f.cdDe) o.cdDe = txt(f.cdDe).slice(0, 60);   /* CONSTRUIR E DEMOLIR: a folha de origem desta cópia */
+      /* DESENHO À MÃO NA FOLHA GERADA (manterDesenho): o título e o conteúdo do gerador na última geração, e a folha "GUARDADO"
+         de um desenho cuja folha saiu. ⚠ Sem isto o primeiro salvar apagava a ligação e o gerar de novo perdia o rumo. */
+      if (f.gerTit) o.gerTit = txt(f.gerTit);
+      if (f.gerAss) o.gerAss = txt(f.gerAss);
+      if (f.guardada) o.guardada = txt(f.guardada).slice(0, 80);
       paramsFolha(f, o);   /* P8: os parâmetros da folha */
       /* B2: papel próprio da folha — só vai para o registro quando difere do conjunto (folha antiga abre igual) */
       if (FORMATOS[f.formato] && f.formato !== formato) o.formato = f.formato;
@@ -198,6 +217,7 @@
       var pv = pvDaFolha(f.pv); if (pv) o.pv = pv;
       return o;
     });
+    folhas = idsUnicos(folhas);
     var pdfCam = pdfCamadasNorm(pr.pdfCamadas), res0 = {
       id: txt(pr.id), obraId: txt(pr.obraId), nome: txt(pr.nome) || 'Prancha', formato: formato, orientacao: orient,
       origem: txt(pr.origem), origemId: txt(pr.origemId), criadoEm: txt(pr.criadoEm),
@@ -237,6 +257,152 @@
       } else { b.x = Math.max(a.x, Math.min(b.x, a.x + a.w - b.w)); b.y = Math.max(a.y, Math.min(b.y, a.y + a.h - hh)); }
     });
     return { ok: true, folha: f, mudou: true, fora: fora, area: a, de: ant, para: { formato: F, orientacao: O } };
+  }
+
+  /* =====================================================================
+   * DESENHO À MÃO NA FOLHA GERADA (25/12/2026, pedido do Rogério: "o que foi escrito ou desenhado à mão deve aparecer na folha
+   * gerada e continuar lá ao gerar de novo; se não der para manter algum item, avise antes de gerar em vez de apagar").
+   * Roteiro do defeito: cada "Gerar pranchas" montava o registro do zero, com `blocos: []` em toda folha, e gravava por cima — o
+   * texto e as linhas da pessoa sumiam sem aviso (as folhas criadas por ela dentro do conjunto também).
+   *
+   *   manterDesenho(novo, antigo, o) → { reg, avisos }    puro: não altera o que recebe. o = { parcial } (geração de só parte do
+   *                                    conjunto: a folha antiga que não veio de novo fica como está)
+   *   textoAvisosDesenho(avisos)     → o texto da pergunta antes de gerar ('' quando não há o que dizer)
+   *
+   * ⚠ NADA com desenho é apagado: a folha que sai do projeto vira uma folha "GUARDADO" no fim do conjunto, e volta para a folha
+   * dela se ela for gerada de novo. O casamento é por id E título; o id sozinho não vale, porque os geradores numeram por posição
+   * ("planta-2" passa a ser outro pavimento quando entra um antes) e o desenho iria para a folha errada em silêncio.
+   * ===================================================================== */
+  function tituloGerado(f) { return txt(f && (f.gerTit || f.conteudo)).replace(/^\s*\S*\d\S*\s+-\s+/, '').replace(/\s+/g, ' ').trim().toUpperCase(); }
+  function tituloSemPagina(t) { return t.replace(/\s*\(\d+\s*\/\s*\d+\)/g, ''); }
+  function lugarDaPlanta(t) { var i = t.lastIndexOf(' - '); return /^PLANTAS?\b/.test(t) && i > 0 ? t.slice(i + 3) : ''; }
+  function copia(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  /* gerada = veio do gerador (imagem inteira, id "disciplina-…"); a cópia feita pela pessoa tem id "f…" sem hífen (ou `cdDe`) */
+  function ehGerada(f) { return !!(f && !f.guardada && !f.cdDe && f.imagemInteira && String(f.id).indexOf('-') >= 0); }
+  var PARAMS_MANTIDOS = ['numero', 'desenhadoPor', 'projetadoPor', 'verificadoPor', 'aprovadoPor', 'dataEmissao', 'eixoGuia'];
+  /* o papel encolheu ou mudou: o bloco que passaria da borda é puxado para dentro (nunca cortado) */
+  function prenderNoPapel(blocos, papel) {
+    blocos.forEach(function (b) {
+      b.x = Math.max(0, Math.min(num(b.x, 0), Math.max(0, papel.w - num(b.w, 0))));
+      b.y = Math.max(0, Math.min(num(b.y, 0), Math.max(0, papel.h - num(b.h, 0))));
+    });
+  }
+  function manterDesenho(novo, antigo, o) {
+    o = o || {};
+    var reg = copia(novo), avisos = [], ant = antigo ? copia(antigo) : null;
+    var novas = arr(reg.folhas);
+    novas.forEach(function (f) { f.blocos = arr(f.blocos); f.gerTit = txt(f.conteudo); });
+    if (!ant) return { reg: reg, avisos: avisos };
+    var velhas = arr(ant.folhas), geradas = velhas.filter(ehGerada), guardadas = velhas.filter(function (f) { return f && f.guardada; });
+    var par = [], usada = [], outroNome = [];   /* par[i da nova] = [antigas]; usada[i da antiga]; outroNome = casadas pelo pavimento */
+    function livre(f) { return usada.indexOf(velhas.indexOf(f)) < 0; }
+    function casar(f, i) { usada.push(velhas.indexOf(f)); (par[i] = par[i] || []).push(f); }
+    function passo(lista, serve, unico) {
+      lista.forEach(function (f) {
+        if (!livre(f)) return;
+        var c = [];
+        novas.forEach(function (n, i) { if (!par[i] && serve(f, n)) c.push(i); });
+        if (!c.length || (unico && c.length > 1)) return;
+        /* 2 antigas com o mesmo título e 1 nova: adivinhar qual é a dela poria o desenho na folha errada */
+        if (unico && lista.filter(function (g) { return livre(g) && serve(g, novas[c[0]]); }).length > 1) return;
+        casar(f, c[0]);
+      });
+    }
+    var idDe = function (f) { return f.guardada || f.id; };
+    passo(geradas, function (f, n) { return n.id === idDe(f) && tituloGerado(n) === tituloGerado(f); });
+    passo(geradas, function (f, n) { return tituloGerado(n) === tituloGerado(f); }, true);
+    passo(geradas, function (f, n) { return n.id === idDe(f) && tituloSemPagina(tituloGerado(n)) === tituloSemPagina(tituloGerado(f)); });
+    /* o título da planta lista o que ela tem ("… E CORTES DAS PAREDES HIDRÁULICAS - TÉRREO") e muda quando entra ou sai um conjunto: sobrando UMA planta
+       antiga e UMA nova do mesmo pavimento, é a mesma folha — e o aviso diz que o conteúdo mudou */
+    var antesDoLugar = usada.length;
+    passo(geradas, function (f, n) { var a = lugarDaPlanta(tituloGerado(f)); return !!a && a === lugarDaPlanta(tituloGerado(n)); }, true);
+    usada.slice(antesDoLugar).forEach(function (iv) { outroNome.push(velhas[iv]); });
+    /* o desenho guardado volta para a folha dele, depois das geradas (a nova pode já ter par) */
+    guardadas.forEach(function (g) {
+      var c = [], mesmo = [];
+      novas.forEach(function (n, i) { if (tituloGerado(n) === tituloGerado(g)) { c.push(i); if (n.id === g.guardada) mesmo.push(i); } });
+      var i = mesmo.length ? mesmo[0] : (c.length === 1 ? c[0] : -1);
+      if (i >= 0) casar(g, i);
+    });
+    var papelDe = function (pr, f) { var fo = formatoDaFolha(pr, f); return { nome: fo.formato + (fo.orientacao === 'retrato' ? ' retrato' : ''), papel: geometria(fo.formato, fo.orientacao, 'RA').papel }; };
+    novas.forEach(function (n, i) {
+      arr(par[i]).forEach(function (f) {
+        var blocos = arr(f.blocos);
+        if (!f.guardada) {
+          PARAMS_MANTIDOS.forEach(function (k) { if (f[k]) n[k] = f[k]; });
+          if (arr(f.revisoes).length) n.revisoes = f.revisoes;
+          if (f.apareceNaLista === false) n.apareceNaLista = false;
+          if (f.gerTit && f.conteudo && f.conteudo !== f.gerTit) n.conteudo = f.conteudo;   /* nome que a pessoa digitou */
+        }
+        if (!blocos.length) return;
+        var p0 = papelDe(ant, f), p1 = papelDe(reg, n), nb = copia(blocos);
+        if (txt(f.escala) && txt(n.escala) && f.escala !== n.escala) avisos.push({ tipo: 'escala', folha: n.gerTit, n: nb.length, de: f.escala, para: n.escala });
+        if (p0.nome !== p1.nome) { avisos.push({ tipo: 'papel', folha: n.gerTit, n: nb.length, de: p0.nome, para: p1.nome }); prenderNoPapel(nb, p1.papel); }
+        if (outroNome.indexOf(f) >= 0 || (f.gerAss && n.gerAss && f.gerAss !== n.gerAss)) avisos.push({ tipo: 'conteudo', folha: n.gerTit, n: nb.length });
+        n.blocos = n.blocos.concat(nb);
+      });
+    });
+    /* o resto do conjunto antigo, na ordem em que estava: as folhas da pessoa, os guardados e o que saiu */
+    var ids = {}, extras = [];
+    novas.forEach(function (n) { ids[n.id] = 1; });
+    var idLivre = function (base) { var id = base, j = 2; while (ids[id]) id = base + '-' + (j++); ids[id] = 1; return id; };
+    var nomeAntigo = function (f) { return txt(f.gerTit || f.conteudo); };
+    /* ⚠ PAPEL DA FOLHA MANTIDA: igual ao do conjunto, ela não guardava papel nenhum; o conjunto gerado passava de A1 para A3, a folha
+       da pessoa virava A3 junto e o desenho ficava fora do papel, sem aviso. Cada folha que fica leva o papel que tinha */
+    var comPapel = function (f, pr) { var fo = formatoDaFolha(pr, f); f.formato = fo.formato; f.orientacao = fo.orientacao; };
+    velhas.forEach(function (f, iv) {
+      if (!f || usada.indexOf(iv) >= 0) return;
+      if (ehGerada(f)) {
+        if (o.parcial && !ids[f.id]) { ids[f.id] = 1; comPapel(f, ant); extras.push(f); return; }
+        if (!arr(f.blocos).length) return;   /* folha gerada sem nada da pessoa: o gerador a refaz quando voltar */
+        var fo = formatoDaFolha(ant, f);
+        extras.push({ id: idLivre('guardada-' + f.id), guardada: f.id, gerTit: nomeAntigo(f), conteudo: 'GUARDADO (folha que saiu): ' + nomeAntigo(f), escala: f.escala,
+                      formato: fo.formato, orientacao: fo.orientacao, blocos: f.blocos, imagemInteira: '' });
+        avisos.push({ tipo: 'some', folha: nomeAntigo(f), n: f.blocos.length });
+        return;
+      }
+      if (f.guardada && !arr(f.blocos).length) return;
+      var alvo = null;
+      if (!f.guardada && f.imagemInteira) {
+        /* cópia de folha gerada: acompanha a folha de origem; a chave da imagem é por posição e pode passar a ser de OUTRA folha */
+        var origem = geradas.filter(function (g) { return g.imagemInteira === f.imagemInteira; });
+        if (origem.length === 1) novas.forEach(function (n, i) { if (arr(par[i]).indexOf(origem[0]) >= 0) alvo = n; });
+        if (!alvo && f.gerTit) { var mt = novas.filter(function (n) { return tituloGerado(n) === tituloGerado({ gerTit: f.gerTit }); }); if (mt.length === 1) alvo = mt[0]; }
+        if (alvo) f.imagemInteira = alvo.imagemInteira;
+        else if (!o.parcial) { f.imagemInteira = ''; avisos.push({ tipo: 'copia', folha: txt(f.conteudo), n: arr(f.blocos).length }); }
+      }
+      if (!alvo || !f.imagemInteira) comPapel(f, ant);
+      else {   /* a cópia mostra a imagem da folha de origem: o papel acompanha a imagem, e o desenho é puxado para dentro com aviso */
+        var q0 = papelDe(ant, f), q1 = papelDe(reg, alvo);
+        if (q0.nome !== q1.nome && arr(f.blocos).length) { avisos.push({ tipo: 'papel', folha: txt(f.conteudo), n: f.blocos.length, de: q0.nome, para: q1.nome }); prenderNoPapel(f.blocos, q1.papel); }
+        f.formato = formatoDaFolha(reg, alvo).formato; f.orientacao = formatoDaFolha(reg, alvo).orientacao;
+      }
+      f.id = idLivre(f.id); extras.push(f);
+    });
+    reg.folhas = novas.concat(extras);
+    reg.folhas.forEach(function (f, i) { f.n = i + 1; });
+    /* o que a pessoa digitou no conjunto (carimbo, notas, camadas do PDF) também fica */
+    var ca = ant.carimbo || {}, cn = reg.carimbo = reg.carimbo || {};
+    Object.keys(ca).forEach(function (k) { var v = ca[k]; if (v != null && v !== '' && !(Array.isArray(v) && !v.length)) cn[k] = v; });
+    if (arr(ant.coluna).length && !arr(reg.coluna).length) reg.coluna = ant.coluna;
+    if (ant.pdfCamadas) reg.pdfCamadas = ant.pdfCamadas;
+    return { reg: reg, avisos: avisos };
+  }
+  /* `depois` = a folha já se refez sozinha (vista de estrutura, casa de referência): o recado informa, não pergunta */
+  function textoAvisosDesenho(avisos, depois) {
+    if (!arr(avisos).length) return '';
+    var itens = function (n) { return n + (n === 1 ? ' item seu' : ' itens seus'); };
+    var L = avisos.slice(0, 12).map(function (a) {
+      var f = '"' + a.folha + '"';
+      if (a.tipo === 'some') return '- ' + f + ' não sai nesta geração: ' + itens(a.n) + (a.n === 1 ? ' vai' : ' vão') + ' para uma folha "GUARDADO" no fim do conjunto, sem o desenho de fundo.';
+      if (a.tipo === 'escala') return '- ' + f + ': a escala muda de ' + a.de + ' para ' + a.para + '; ' + itens(a.n) + (a.n === 1 ? ' fica no mesmo lugar do papel e pode' : ' ficam no mesmo lugar do papel e podem') + ' não apontar para o mesmo ponto.';
+      if (a.tipo === 'papel') return '- ' + f + ': o papel muda de ' + a.de + ' para ' + a.para + '; confira a posição de ' + itens(a.n) + '.';
+      if (a.tipo === 'copia') return '- A cópia ' + f + ' mostrava uma folha que não sai nesta geração: fica sem o desenho de fundo.';
+      return '- ' + f + ': o conteúdo da folha mudou; confira a posição de ' + itens(a.n) + '.';
+    });
+    if (avisos.length > 12) L.push('- e mais ' + (avisos.length - 12) + '.');
+    if (depois) return 'O que você desenhou ou escreveu nas folhas foi mantido; confira:\n' + L.join('\n');
+    return 'O que você desenhou ou escreveu nas folhas não é apagado, mas confira antes de gerar:\n' + L.join('\n') + '\n\nGerar mesmo assim? (Cancelar deixa tudo como está.)';
   }
 
   /* B4: MOVER uma folha para cima/baixo no conjunto: a ordem do array é a do Navegador, do PDF em lote e do DXF/CAD, e o número (n e o `numero` digitado) acompanha a posição —
@@ -1017,7 +1183,8 @@
     CARIMBO_RA: CARIMBO_RA, MODELOS_CARIMBO: MODELOS_CARIMBO, carimboConta: carimboConta, usarCarimboConta: usarCarimboConta, CAMADAS_CARIMBO_RA: CAMADAS_CARIMBO_RA, ALT_MAIUSCULA: ALT_MAIUSCULA, ESCALAS_FOLHA: ESCALAS_FOLHA,
     girarViewport: girarViewport, moverFolhaNoConjunto: moverFolhaNoConjunto, tamanhoViewportGirado: tamanhoViewportGirado, centralizarBloco: centralizarBloco, desfazerGiro: desfazerGiro, modeloCarimbo: modeloCarimbo, geometriaDe: geometriaDe, formatoDaFolha: formatoDaFolha, trocarPapelFolha: trocarPapelFolha, dadosCarimbo: dadosCarimbo, carimboRA: carimboRA, autotexto: autotexto, chaveCampo: chaveCampo, camposLivres: camposLivres,
     lerCamposTexto: lerCamposTexto, camposTexto: camposTexto, carimboResolvido: carimboResolvido, tituloCurto: tituloCurto, fmtRegistro: fmtRegistro, cabe: cabe, largTexto: largTexto,
-    escolherEscala: escolherEscala, empacotar: empacotar, gerarJogo: gerarJogo, gerarJogoAuto: gerarJogoAuto };
+    escolherEscala: escolherEscala, empacotar: empacotar, gerarJogo: gerarJogo, gerarJogoAuto: gerarJogoAuto,
+    manterDesenho: manterDesenho, textoAvisosDesenho: textoAvisosDesenho, idsUnicos: idsUnicos };
   global.Prancha = Prancha;
   if (typeof module !== 'undefined' && module.exports) module.exports = Prancha;
 })(typeof window !== 'undefined' ? window : this);

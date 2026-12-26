@@ -296,12 +296,21 @@
   }
   function pranchasNasAbas(o) {
     o = o || {};
+    /* gerarFolhas já troca as imagens na memória: cancelando, voltam as que estavam (senão a folha antiga mostraria a imagem nova) */
+    var IM = (global.BimFolhaUI && global.BimFolhaUI._imagensExternas) || {}, antes = {};
+    Object.keys(IM).forEach(function (k) { if (/^climsvg:/.test(k)) antes[k] = IM[k]; });
     var g = gerarFolhas(o); if (!g.ok) return g;
     var r = g.r, BF = global.BimFolhaUI, obra = obraAtual(), exist = arr(BF.registros()).filter(function (x) { return x && x.origem === "clim" && String(x.obraId || "") === obra; })[0] || null;
     var reg = { nome: "Pranchas da climatização", origem: "clim", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, obraId: obra,
                 folhas: r.folhas.map(function (f, i) { return { id: "clim-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "climsvg:" + f.id, n: i + 1, formato: f.formato }; }) };
     if (exist && exist.id) { reg.id = exist.id; reg.criadoEm = exist.criadoEm; }
-    var salvo = BF.salvarRegistro(reg); if (!salvo) return { ok: false, motivo: "não consegui salvar as folhas" };
+    /* mantém o desenho à mão; o que muda de lugar, escala ou papel pergunta antes de gravar */
+    var PRm = global.Prancha || require("./prancha.js"), mg = PRm.manterDesenho(reg, exist), tx = PRm.textoAvisosDesenho(mg.avisos);
+    if (tx && typeof global.confirm === "function" && !global.confirm(tx)) {
+      Object.keys(BF._imagensExternas).forEach(function (k) { if (/^climsvg:/.test(k)) { if (antes[k]) BF._imagensExternas[k] = antes[k]; else delete BF._imagensExternas[k]; } });
+      return { ok: false, cancelado: true, motivo: "Geração cancelada: as folhas ficaram como estavam." };
+    }
+    var salvo = BF.salvarRegistro(mg.reg); if (!salvo) return { ok: false, motivo: "não consegui salvar as folhas" };
     try { global.localStorage.setItem(CHAVE_PR + obra, JSON.stringify({ ambientes: o.ambientes || null, estacao: o.estacao || "", pavimentos: o.pavimentos || null })); } catch (eL) {}
     return { ok: true, folhas: r.folhas.length, verificacao: r.verificacao || null, registro: salvo.id };
   }

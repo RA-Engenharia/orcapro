@@ -532,7 +532,9 @@
         linhas.push({ cel: [d, "Ø" + (g.dn || "?"), br(g.metros != null ? g.metros : g.quantidade, 2) + " m"] });
       });
     }
-    if (!linhas.length) { linhas.push({ cel: ["quantitativo do modelo sem eletrodutos", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não tem eletrodutos - nada foi inventado."); }
+    /* ⚠ (25/12/2026) quem não passa o quantitativo não pode ler "o modelo não tem eletrodutos": a casa da demonstração saiu com esse recado e 300 m de eletroduto na planta ao lado */
+    if (!linhas.length && !q) { linhas.push({ cel: ["quantitativo do modelo não informado", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - nada foi inventado."); }
+    else if (!linhas.length) { linhas.push({ cel: ["quantitativo do modelo sem eletrodutos", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não tem eletrodutos - nada foi inventado."); }
     return tab(D, A0, x, y, [W * 0.62, W * 0.17, W * 0.21], ["Descrição do Material", "Diâmetro Nominal", "Comprimento (m)"], linhas, KU.h, "ELE-TABELA-ELETRODUTOS", ["E", "C", "C"], { titulo: "Lista de Materiais - Eletrodutos" });
   }
 
@@ -1062,6 +1064,15 @@
       for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) { var xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1]; if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi)) ins = !ins; }
       return ins;
     }
+    /* dPoly(pt, poly) < lim, sem medir até o fim: para na primeira aresta perto, e só tira a raiz quando o quadrado está no limite */
+    function perto(pt, poly, lim) {
+      var l2 = lim * lim * 1.01, x = pt[0], y = pt[1];
+      for (var i = 0, n = poly.length; i < n; i++) {
+        var a = poly[i], b = poly[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9, t = ((x - a[0]) * dx + (y - a[1]) * dy) / L2; if (t < 0) t = 0; else if (t > 1) t = 1;
+        var ex = x - (a[0] + t * dx), ey = y - (a[1] + t * dy); if (ex * ex + ey * ey < l2 && Math.hypot(ex, ey) < lim) return true;
+      }
+      return false;
+    }
     function dPoly(pt, poly) { var m = 1e9; for (var i = 0; i < poly.length; i++) m = Math.min(m, distSeg(pt, poly[i], poly[(i + 1) % poly.length])); return m; }
     var arestas = [];
     walls.forEach(function (w) { var q = w.pts; for (var i2 = 0; i2 < q.length; i2++) { var u1 = q[i2], v1 = q[(i2 + 1) % q.length]; if (Math.abs(u1[0] - v1[0]) + Math.abs(u1[1] - v1[1]) > 0.05) arestas.push([u1, v1]); } });
@@ -1518,9 +1529,10 @@
     function tocaCp(bx, inf) { for (var ic = 0; ic < fixosCp.length; ic++) if (caixaToca(bx, fixosCp[ic], inf)) return true; return false; }
     var marcasBox = [], hN = 2.4, blocosPlan = [];   /* blocos dos ambientes (nome, área...) PLANEJADOS: só são escritos depois das chamadas, e cedem lugar a elas */
     var PM = 0.8, SM = 1.05;   /* passo e meia-altura das marcas de condutor (medidas no PDF do modelo: traço de 2,05 mm, passo de 0,75-0,8 mm) */
+    /* (a conta sem função interna nem lista nova: é chamada milhões de vezes pela busca do lugar das chamadas) */
     function segSeg(a, b, c0, d0) {
-      function o(p, q, w) { return (q[0] - p[0]) * (w[1] - p[1]) - (q[1] - p[1]) * (w[0] - p[0]); }
-      return o(a, b, c0) * o(a, b, d0) < 0 && o(c0, d0, a) * o(c0, d0, b) < 0;
+      var ux = b[0] - a[0], uy = b[1] - a[1]; if (!((ux * (c0[1] - a[1]) - uy * (c0[0] - a[0])) * (ux * (d0[1] - a[1]) - uy * (d0[0] - a[0])) < 0)) return false;
+      var vx = d0[0] - c0[0], vy = d0[1] - c0[1]; return (vx * (a[1] - c0[1]) - vy * (a[0] - c0[0])) * (vx * (b[1] - c0[1]) - vy * (b[0] - c0[0])) < 0;
     }
     function segCaixa(a, b, bx) {
       var t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1], pp = [-dx, dx, -dy, dy], qq = [a[0] - bx[0], bx[2] - a[0], a[1] - bx[1], bx[3] - a[1]];
@@ -1572,7 +1584,7 @@
     function caixaNoAmb(bx, am) {
       if (am.bb && (bx[0] < am.bb[0] || bx[1] < am.bb[1] || bx[2] > am.bb[2] || bx[3] > am.bb[3])) return false;   /* fora da caixa do ambiente: nem precisa do polígono */
       var xs = [bx[0], (bx[0] + bx[2]) / 2, bx[2]], ys = [bx[1], (bx[1] + bx[3]) / 2, bx[3]];
-      for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) { var pt = [xs[i], ys[j]]; if (!pip(pt, am.pts) || dPoly(pt, am.pts) < 0.25) return false; }
+      for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) { var pt = [xs[i], ys[j]]; if (!pip(pt, am.pts) || perto(pt, am.pts, 0.25)) return false; }
       return true;
     }
     /* a CHAMADA do modelo (não há seta de sentido no eletroduto): as marcas de condutor de cada circuito em pé sobre uma linha de base horizontal curta, o nº do circuito
@@ -1582,13 +1594,14 @@
     /* ⚠ a SETA conta (18/12/2026, revisão adversarial): a ponta (Ls → T) e a base do triângulo (Ab ± 0,55 mm) entram nos testes — sem elas a máscara
        branca de um bloco ou de outra chamada escondia a seta e quem lia não sabia em que eletroduto a chamada encostava */
     function segsDoPlano(p0) {
+      if (p0._segs) return p0._segs;
       var pe = [-p0.du[1] * 0.55, p0.du[0] * 0.55];
-      return [[p0.A, p0.Ls], [p0.Ls, p0.T], [[p0.Ab[0] - pe[0], p0.Ab[1] - pe[1]], [p0.Ab[0] + pe[0], p0.Ab[1] + pe[1]]]].concat(p0.linhas.map(function (r0) { return [[r0.x0, r0.y], [r0.x1, r0.y]]; }));
+      return (p0._segs = [[p0.A, p0.Ls], [p0.Ls, p0.T], [[p0.Ab[0] - pe[0], p0.Ab[1] - pe[1]], [p0.Ab[0] + pe[0], p0.Ab[1] + pe[1]]]].concat(p0.linhas.map(function (r0) { return [[r0.x0, r0.y], [r0.x1, r0.y]]; })));
     }
     function boxToca(a, b, m) { return a[0] < b[2] + m && a[2] > b[0] - m && a[1] < b[3] + m && a[3] > b[1] - m; }
     /* ⚠ DESEMPENHO (18/12/2026): a planta cheia de uma reforma levava 107 s só aqui (34 s medindo a ponta contra TODOS os 1.900 traços de eletroduto,
        28 s em tracosPerto). A parte da validação que só depende do desenho já feito (paredes, ligações, símbolos, textos) não muda enquanto as
-       chamadas se resolvem: fica guardada no próprio candidato (cd._est); a ponta é medida uma vez por posição (pontaOk) e só contra os traços
+       chamadas se resolvem: fica guardada por posição (est e lin, em malhaDe e variante); a ponta é medida uma vez por posição (pontaOk) e só contra os traços
        das células vizinhas; e a chamada já posta longe (envelopes sem contato) não é testada traço a traço. O resultado é o MESMO. */
     var pontaOk = {}, gradeLig = null;
     function ligPerto(T) {
@@ -1598,34 +1611,45 @@
       return out;
     }
     function envCand(cd) { return [Math.min(cd.box[0], cd.A[0], cd.Ls[0], cd.T[0]), Math.min(cd.box[1], cd.A[1], cd.Ls[1], cd.T[1]), Math.max(cd.box[2], cd.A[0], cd.Ls[0], cd.T[0]), Math.max(cd.box[3], cd.A[1], cd.Ls[1], cd.T[1])]; }
-    function validaCand(cd, it) {
-      if (cd._est === undefined) cd._est = validaEstatico(cd, it);
-      if (!cd._est) return false;
-      return validaDinamico(cd, it);
-    }
-    function validaEstatico(cd, it) {
-      var i, j, T = cd.T, A = cd.A, Ls = cd.Ls, box = cd.box;
+    /* a ponta encosta só no próprio trecho: a 2 mm ou mais de qualquer outro eletroduto (medida uma vez por posição) */
+    function pontaLivre(T, it) {
       var kT = it.k + "@" + T[0].toFixed(3) + "," + T[1].toFixed(3);
-      if (pontaOk[kT] === undefined) { var lp = ligPerto(T), okT = true; for (i = 0; i < lp.length && okT; i++) if (lp[i].k !== it.k && distSeg(T, lp[i].a, lp[i].b) < 2.0) okT = false; pontaOk[kT] = okT; }
-      if (!pontaOk[kT]) return false;
-      if (box[0] < areaD[0] || box[2] > areaD[2] || box[1] < areaD[1] || box[3] > areaD[3]) return false;
-      if (!caixaNoAmb(box, cd.am)) return false;
-      if (!livreG(box, 0.25) && !(cd.masc && mascaraCabe(box))) return false;
-      for (i = 0; i < simbolos.length; i++) if (caixaToca(box, simbolos[i].forma, 0.6)) return false;
-      if (tocaCp(box, 0.6)) return false;
-      if (!cd.ext && (!pip(A, cd.am.pts) || !pip([(A[0] + T[0]) / 2, (A[1] + T[1]) / 2], cd.am.pts))) return false;   /* a chamada fica no mesmo ambiente, sem atravessar parede */
-      /* a ponta encosta só no próprio trecho: a 2 mm ou mais de qualquer outro eletroduto (medido no começo, com pontaOk) */
+      if (pontaOk[kT] === undefined) { var lp = ligPerto(T), okT = true; for (var i = 0; i < lp.length && okT; i++) if (lp[i].k !== it.k && distSeg(T, lp[i].a, lp[i].b) < 2.0) okT = false; pontaOk[kT] = okT; }
+      return pontaOk[kT];
+    }
+    /* a LINHA da chamada (da base A até perto da seta, Ls) contra o desenho já feito. Não depende do texto nem do lado da base: é medida uma vez por
+       posição e vale para todas as variantes do trecho (1 a 4 linhas de texto, todos os circuitos ou a metade, com e sem máscara) */
+    /* → 1 = livre · 2 = barrada · 3 = barrada por TRAÇO ou TEXTO (qualquer linha mais comprida na mesma direção também está: malha.bloq) */
+    function linhaLivre(A, T, Ls, am, ext, it) {
+      var i, j, S = simbolosN();
+      if (!ext && (!pip(A, am.pts) || !pip([(A[0] + T[0]) / 2, (A[1] + T[1]) / 2], am.pts))) return 2;   /* a chamada fica no mesmo ambiente, sem atravessar parede */
       /* a linha de chamada não cruza traço (nenhum outro eletroduto, símbolo desenhado, parede), texto, símbolo nem outra chamada */
-      var lsg = tracosPerto(Math.min(A[0], Ls[0]) - 0.4, Math.min(A[1], Ls[1]) - 0.4, Math.max(A[0], Ls[0]) + 0.4, Math.max(A[1], Ls[1]) + 0.4);
-      for (i = 0; i < lsg.length; i++) { var sgm = lsg[i]; if ((sgm.dono !== undefined ? sgm.dono : donoSeg[sgm[0].toFixed(3) + "," + sgm[1].toFixed(3) + "," + sgm[2].toFixed(3) + "," + sgm[3].toFixed(3)]) === it.k) { if (segSeg(A, Ls, [sgm[0], sgm[1]], [sgm[2], sgm[3]])) return false; continue; } if (segSeg(A, Ls, [sgm[0], sgm[1]], [sgm[2], sgm[3]]) || distSeg([sgm[0], sgm[1]], A, Ls) < 0.35 || distSeg([sgm[2], sgm[3]], A, Ls) < 0.35) return false; }
-      if (tbToca(Math.min(A[0], Ls[0]) - 0.4, Math.min(A[1], Ls[1]) - 0.4, Math.max(A[0], Ls[0]) + 0.4, Math.max(A[1], Ls[1]) + 0.4)) { var tbs = D.tb || []; for (i = 0; i < tbs.length; i++) if (segCaixa(A, Ls, [tbs[i][0] - 0.4, tbs[i][1] - 0.4, tbs[i][2] + 0.4, tbs[i][3] + 0.4])) return false; }
       var lx0 = Math.min(A[0], Ls[0]), lx1 = Math.max(A[0], Ls[0]), ly0 = Math.min(A[1], Ls[1]), ly1 = Math.max(A[1], Ls[1]);
-      for (i = 0; i < simbolos.length; i++) {
-        var fS = simbolos[i].forma, rS = raioF(fS) + 0.6; if (fS.c[0] + rS < lx0 || fS.c[0] - rS > lx1 || fS.c[1] + rS < ly0 || fS.c[1] - rS > ly1) continue;   /* longe da linha de chamada */
-        for (j = 0; j <= 12; j++) if (dentroF([A[0] + (Ls[0] - A[0]) * j / 12, A[1] + (Ls[1] - A[1]) * j / 12], fS, 0.5)) return false;
+      for (i = 0; i < S.length; i++) {
+        var s0 = S[i], rS = s0.r + 0.6; if (s0.x + rS < lx0 || s0.x - rS > lx1 || s0.y + rS < ly0 || s0.y - rS > ly1) continue;   /* longe da linha de chamada */
+        for (j = 0; j <= 12; j++) if (dentroF([A[0] + (Ls[0] - A[0]) * j / 12, A[1] + (Ls[1] - A[1]) * j / 12], s0.f, 0.5)) return 2;
       }
-      if (segCaixa([A[0] + cd.du[0] * 0.6, A[1] + cd.du[1] * 0.6], Ls, box)) return false;   /* a chamada sai da base para FORA, sem passar pelos próprios números */
-      return true;
+      var lsg = tracosPerto(lx0 - 0.4, ly0 - 0.4, lx1 + 0.4, ly1 + 0.4), dx = Ls[0] - A[0], dy = Ls[1] - A[1], L2 = dx * dx + dy * dy || 1e-9;
+      function encosta(x, y) { var t = Math.max(0, Math.min(1, ((x - A[0]) * dx + (y - A[1]) * dy) / L2)), ex = x - (A[0] + t * dx), ey = y - (A[1] + t * dy); return ex * ex + ey * ey < 0.13 && Math.hypot(ex, ey) < 0.35; }
+      for (i = 0; i < lsg.length; i++) {
+        var sgm = lsg[i]; if (segSeg(A, Ls, [sgm[0], sgm[1]], [sgm[2], sgm[3]])) return 3;
+        if (donoDe(sgm) !== it.k && (encosta(sgm[0], sgm[1]) || encosta(sgm[2], sgm[3]))) return 3;   /* o próprio trecho só não pode ser cruzado */
+      }
+      if (tbToca(lx0 - 0.4, ly0 - 0.4, lx1 + 0.4, ly1 + 0.4)) { var tbs = D.tb || []; for (i = 0; i < tbs.length; i++) if (segCaixa(A, Ls, [tbs[i][0] - 0.4, tbs[i][1] - 0.4, tbs[i][2] + 0.4, tbs[i][3] + 0.4])) return 3; }
+      return 1;
+    }
+    /* o trecho dono do traço (a chave com as coordenadas é montada uma vez por traço) */
+    function donoDe(g) { if (g.dono !== undefined) return g.dono; if (g._dn === undefined) { var v = donoSeg[g[0].toFixed(3) + "," + g[1].toFixed(3) + "," + g[2].toFixed(3) + "," + g[3].toFixed(3)]; g._dn = v === undefined ? null : v; } return g._dn; }
+    /* os símbolos em números: centro, raio do círculo em volta e o da caixaToca — a raiz não é refeita a cada tentativa */
+    var simN = null;
+    function simbolosN() { if (!simN || simN.length !== simbolos.length) simN = simbolos.map(function (s1) { var f = s1.forma; return { f: f, x: f.c[0], y: f.c[1], r: raioF(f), rc: f.t === "c" ? f.r : f.hu + f.hv }; }); return simN; }
+    /* a CAIXA da chamada (os números) contra o desenho já feito */
+    function caixaLivre(box, am, masc) {
+      if (box[0] < areaD[0] || box[2] > areaD[2] || box[1] < areaD[1] || box[3] > areaD[3]) return false;
+      if (!caixaNoAmb(box, am)) return false;
+      if (!livreG(box, 0.25) && !(masc && mascaraCabe(box))) return false;
+      for (var i = 0, S = simbolosN(); i < S.length; i++) { var s0 = S[i], rc = s0.rc + 0.6; if (s0.x + rc < box[0] || s0.x - rc > box[2] || s0.y + rc < box[1] || s0.y - rc > box[3]) continue; if (caixaToca(box, s0.f, 0.6)) return false; }
+      return !tocaCp(box, 0.6);
     }
     function validaDinamico(cd, it) {
       var i, j, T = cd.T, A = cd.A, Ls = cd.Ls, box = cd.box, ev = cd._env || (cd._env = envCand(cd));
@@ -1648,7 +1672,7 @@
       return true;
     }
     var donoSeg = {};
-    var cacheCand = {};
+    var cacheCand = {}, cacheMalha = {};
     /* ⚠ CHAMADA COM MÁSCARA (18/12/2026, pente fino da planta elétrica): última saída do trecho sem lugar livre. A caixa da chamada pode ficar sobre
        eletroduto/fiação com máscara branca por baixo (wipeout, como no CAD) — nunca sobre texto, símbolo ou parede, e só se esconde pouco traço:
        no máximo 2 travessias e 12 mm de linha somados (uma linha correndo escondida ao longo da base sumiria da leitura) */
@@ -1669,62 +1693,80 @@
       for (var i = 0; i < 4; i++) { var pp = pq[i][0], qq = pq[i][1]; if (Math.abs(pp) < 1e-12) { if (qq < 0) return 0; continue; } var r = qq / pp; if (pp < 0) { if (r > t1) return 0; if (r > t0) t0 = r; } else { if (r < t0) return 0; if (r < t1) t1 = r; } }
       return Math.max(0, t1 - t0) * Math.hypot(dx, dy);
     }
-    function candidatos(it, cs1, nLin, fino, ext, masc) {
+    /* ⚠ MEMÓRIA E TEMPO (25/12/2026). Roteiro do defeito: na busca fina de um trecho apertado são 47 pontas × 17 comprimentos × 33 ângulos × 2 lados =
+       52 mil posições, e cada posição era um OBJETO com oito listas, guardado até o fim — uma lista dessas por combinação de circuitos, nº de linhas
+       de texto e máscara. A planta de uma casa de dois andares pedia 5,6 GB e 28 s (dois projetos reais: 4,2 e 4,5 GB): a aba do navegador cai antes
+       disso. Agora a malha de posições é UMA por trecho, em números; a linha da chamada é medida uma vez por posição; e o objeto só nasce
+       quando a posição já passou pelo desenho feito. A ORDEM das tentativas é a mesma (a nota e, no empate, a ordem da malha): a folha sai
+       idêntica — tools/test-ele-prancha-memoria.js */
+    function malhaDe(it, fino, ext) {
+      var km = it.k + "|" + (fino ? "f" : "") + (ext ? "e" : ""); if (cacheMalha[km]) return cacheMalha[km];
+      var fr = [], k0, passoF = fino ? 0.02 : 0.04;
+      for (k0 = 0; k0 <= (fino ? 48 : 24); k0++) { fr.push(0.5 + (k0 % 2 ? 1 : -1) * Math.ceil(k0 / 2) * passoF); } fr.unshift(0.5);
+      var angs = [Math.PI / 2, -Math.PI / 2, 1.05, -1.05, 2.1, -2.1, 0.7, -0.7, 2.45, -2.45, 1.4, -1.4, 1.75, -1.75], ds = [8, 10, 6.5, 12, 14.5];
+      if (fino) { angs = []; for (var ga = 20; ga <= 340; ga += 10) angs.push(ga * Math.PI / 180); ds = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]; }
+      if (ext) ds = ds.concat([16, 17, 18, 19, 20, 21, 22]);   /* só para os trechos que não couberam: chamada de até 22 mm e base no ambiente vizinho */
+      var nA = angs.length, nD = ds.length, pts = [], cod = [], nota = [], s18 = Math.sin(18 * Math.PI / 180);
+      fr.forEach(function (f0, iF) {
+        if (f0 < 0.04 || f0 > 0.96) return;
+        var Tp = posEm(it, it.L * f0), T = Tp.p, u = Tp.u, am = ambNo(T); if ((!am && !ext) || !pontaLivre(T, it)) return;
+        pts[iF] = { p: T, u: u, am: am };
+        for (var iD = 0; iD < nD; iD++) for (var iA = 0; iA < nA; iA++) {
+          var d0 = ds[iD], an = angs[iA], n0y = u[0] * Math.sin(an) + u[1] * Math.cos(an), Ax = T[0] + (u[0] * Math.cos(an) - u[1] * Math.sin(an)) * d0, Ay = T[1] + n0y * d0;
+          if (Math.abs((T[0] - Ax) / d0 * u[1] - (T[1] - Ay) / d0 * u[0]) < s18) continue;
+          cod.push((iF * nD + iD) * nA + iA); nota.push(Math.abs(f0 - 0.5) * 12 + Math.abs(d0 - 9) * 0.35 + Math.abs(Math.abs(an) - Math.PI / 2) * 1.5 + (Ay > T[1] ? 0.3 : 0));
+        }
+      });
+      var ord = cod.map(function (c, i) { return i; }); ord.sort(function (a1, b1) { return nota[a1] - nota[b1] || a1 - b1; });
+      return (cacheMalha[km] = { pts: pts, angs: angs, ds: ds, nA: nA, nD: nD, cod: ord.map(function (i) { return cod[i]; }), lin: new Int8Array(fr.length * nD * nA), bloq: {} });   /* lin: 0 = não medida, 1 = linha livre, 2 = linha barrada · bloq: por ponta e ângulo, o menor comprimento já barrado por traço ou texto */
+    }
+    /* uma variante do trecho (que circuitos, em quantas linhas de texto, com ou sem máscara) sobre a malha dele. est: 0 = não medida, 1 = livre do desenho já feito, 2 = barrada */
+    function variante(it, cs1, nLin, fino, ext, masc) {
       var ck = it.k + "|" + cs1.map(function (c) { return c.cid; }).join(",") + "|" + nLin + (fino ? "f" : "") + (ext ? "e" : "") + (masc ? "m" : "");
       if (cacheCand[ck]) return cacheCand[ck];
       var g = cs1.map(function (c) { var wl = A0.largTexto(c.lab, hN), wm = c.tipos.length * PM + 1.0; return { c: c, wl: wl, wm: wm, w: Math.max(wm, wl) + 1.2 }; }), porLin = Math.ceil(g.length / nLin), linhasG = [], i, W = 0;
       for (i = 0; i < g.length; i += porLin) linhasG.push(g.slice(i, i + porLin));
       linhasG.forEach(function (lg0) { var w0 = 2.4; lg0.forEach(function (x) { w0 += x.w; }); W = Math.max(W, w0); });
-      var out = [], fr = [], k0;
-      var passoF = fino ? 0.02 : 0.04;
-      for (k0 = 0; k0 <= (fino ? 48 : 24); k0++) { fr.push(0.5 + (k0 % 2 ? 1 : -1) * Math.ceil(k0 / 2) * passoF); } fr.unshift(0.5);
-      var angs = [Math.PI / 2, -Math.PI / 2, 1.05, -1.05, 2.1, -2.1, 0.7, -0.7, 2.45, -2.45, 1.4, -1.4, 1.75, -1.75], ds = [8, 10, 6.5, 12, 14.5];
-      if (fino) { angs = []; for (var ga = 20; ga <= 340; ga += 10) angs.push(ga * Math.PI / 180); ds = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]; }
-      if (ext) ds = ds.concat([16, 17, 18, 19, 20, 21, 22]);   /* só para os trechos que não couberam: chamada de até 22 mm e base no ambiente vizinho */
-      fr.forEach(function (f0) {
-        if (f0 < 0.04 || f0 > 0.96) return;
-        var Tp = posEm(it, it.L * f0), T = Tp.p, u = Tp.u, am = ambNo(T); if (!am && !ext) return;
-        ds.forEach(function (d0) { angs.forEach(function (an) {
-          var n0 = [u[0] * Math.cos(an) - u[1] * Math.sin(an), u[0] * Math.sin(an) + u[1] * Math.cos(an)], A = [T[0] + n0[0] * d0, T[1] + n0[1] * d0], dl = [T[0] - A[0], T[1] - A[1]], du = [dl[0] / d0, dl[1] / d0];
-          if (Math.abs(du[0] * u[1] - du[1] * u[0]) < Math.sin(18 * Math.PI / 180)) return;
-          var amC = ext ? ambNo(A) : am; if (!amC) return;
-          [1, -1].forEach(function (h) {
-            var x0 = Math.min(A[0], A[0] + h * W), x1 = Math.max(A[0], A[0] + h * W), box = [x0, A[1] - 4.1, x1, A[1] + 1.4 + (linhasG.length - 1) * 6.4];
-            out.push({ T: T, u: u, A: A, du: du, h: h, W: W, box: box, am: amC, ext: !!ext, masc: !!masc, Ld: d0, Ls: [T[0] - du[0] * 0.8, T[1] - du[1] * 0.8], Ab: [T[0] - du[0] * 2.6, T[1] - du[1] * 2.6], linhasG: linhasG, score: Math.abs(f0 - 0.5) * 12 + Math.abs(d0 - 9) * 0.35 + Math.abs(Math.abs(an) - Math.PI / 2) * 1.5 + (A[1] > T[1] ? 0.3 : 0) });
-          });
-        }); });
-      });
-      out.sort(function (a1, b1) { return a1.score - b1.score; });
-      cacheCand[ck] = out;
-      return out;
+      var M = malhaDe(it, fino, ext), n = M.cod.length * 2;   /* cada posição da malha vale por duas: a base para a direita e para a esquerda */
+      return (cacheCand[ck] = { it: it, M: M, W: W, linhasG: linhasG, ext: !!ext, masc: !!masc, n: n, est: new Int8Array(n), posto: {} });
     }
-    function candidatosValidos(it, cs1, fino, ext, max) {
+    /* a i-ésima tentativa da variante, já livre do desenho feito — ou null. `posto` guarda a que chegou a ir para a folha: quem a tira e recoloca (passada2) mexe na mesma */
+    function posicao(V, i) {
+      if (V.est[i] === 2) return null; if (V.posto[i]) return V.posto[i];
+      var M = V.M, c = M.cod[i >> 1], iA = c % M.nA, iDF = (c - iA) / M.nA, iD = iDF % M.nD, q = M.pts[(iDF - iD) / M.nD], T = q.p, u = q.u, d0 = M.ds[iD], an = M.angs[iA], h = i % 2 ? -1 : 1, W = V.W;
+      var raio = (iDF - iD) / M.nD * M.nA + iA;
+      if (M.lin[c] === 2 || (!M.lin[c] && M.bloq[raio] <= d0)) { V.est[i] = 2; return null; }
+      var n0 = [u[0] * Math.cos(an) - u[1] * Math.sin(an), u[0] * Math.sin(an) + u[1] * Math.cos(an)], A = [T[0] + n0[0] * d0, T[1] + n0[1] * d0], dl = [T[0] - A[0], T[1] - A[1]], du = [dl[0] / d0, dl[1] / d0], Ls = [T[0] - du[0] * 0.8, T[1] - du[1] * 0.8];
+      var am = V.ext ? ambNo(A) : q.am;
+      if (!M.lin[c]) {
+        var ll = am ? linhaLivre(A, T, Ls, am, V.ext, V.it) : 2; M.lin[c] = ll === 1 ? 1 : 2; if (ll === 3 && !(M.bloq[raio] <= d0)) M.bloq[raio] = d0;
+        if (ll !== 1) { V.est[i] = 2; return null; }
+      }
+      var x0 = Math.min(A[0], A[0] + h * W), x1 = Math.max(A[0], A[0] + h * W), box = [x0, A[1] - 4.1, x1, A[1] + 1.4 + (V.linhasG.length - 1) * 6.4];
+      if (!V.est[i]) {
+        /* (o último teste: a chamada sai da base para FORA, sem passar pelos próprios números) */
+        V.est[i] = caixaLivre(box, am, V.masc) && !segCaixa([A[0] + du[0] * 0.6, A[1] + du[1] * 0.6], Ls, box) ? 1 : 2;
+        if (V.est[i] === 2) return null;
+      }
+      var cd = { T: T, u: u, A: A, du: du, h: h, W: W, box: box, am: am, ext: V.ext, masc: V.masc, Ls: Ls, Ab: [T[0] - du[0] * 2.6, T[1] - du[1] * 2.6], linhas: [] };
+      V.linhasG.forEach(function (lg0, r) { var y = A[1] + r * 6.4, cur = A[0] + h * 1.2, gs = []; lg0.forEach(function (gg) { gs.push({ cx: cur + h * gg.w / 2, g: gg }); cur += h * gg.w; }); cd.linhas.push({ y: y, x0: x0, x1: x1, gs: gs }); });
+      return cd;
+    }
+    /* até `max` lugares para o trecho, na ordem da nota */
+    function lugares(it, cs1, fino, ext, masc, max) {
       var out = [];
       for (var nLin = 1; nLin <= 4 && out.length < max; nLin++) {
         if (nLin > 1 && cs1.length < nLin + 1) break;
-        var cands = candidatos(it, cs1, nLin, fino, ext);
-        for (var i = 0; i < cands.length && out.length < max; i++) {
-          var cd = cands[i]; if (cd._est === false) continue;   /* reprovado pelo desenho já feito: nem monta as linhas */
-          cd.linhas = []; cd.A2 = cd.A;
-          cd.linhasG.forEach(function (lg0, r) { var y = cd.A[1] + r * 6.4, cur = cd.A[0] + cd.h * 1.2, gs = []; lg0.forEach(function (gg) { gs.push({ cx: cur + cd.h * gg.w / 2, g: gg }); cur += cd.h * gg.w; }); cd.linhas.push({ y: y, x0: Math.min(cd.A[0], cd.A[0] + cd.h * cd.W), x1: Math.max(cd.A[0], cd.A[0] + cd.h * cd.W), gs: gs }); });
-          if (validaCand(cd, it)) { cd.it = it; cd.vivo = true; cd.cs = cs1; out.push(cd); }
+        var V = variante(it, cs1, nLin, fino, ext, masc);
+        for (var i = 0; i < V.n && out.length < max; i++) {
+          var cd = posicao(V, i); if (!cd || !validaDinamico(cd, it)) continue;
+          V.posto[i] = cd; cd.it = it; cd.vivo = true; cd.cs = cs1; out.push(cd);
         }
       }
       return out;
     }
-    function tentaPlano(it, cs1, fino, ext, masc) {
-      for (var nLin = 1; nLin <= 4; nLin++) {
-        if (nLin > 1 && cs1.length < nLin + 1) break;
-        var cands = candidatos(it, cs1, nLin, fino, ext, masc);
-        for (var i = 0; i < cands.length; i++) {
-          var cd = cands[i]; if (cd._est === false) continue;   /* reprovado pelo desenho já feito: nem monta as linhas */
-          cd.linhas = []; cd.A2 = cd.A;
-          cd.linhasG.forEach(function (lg0, r) { var y = cd.A[1] + r * 6.4, cur = cd.A[0] + cd.h * 1.2, gs = []; lg0.forEach(function (gg) { gs.push({ cx: cur + cd.h * gg.w / 2, g: gg }); cur += cd.h * gg.w; }); cd.linhas.push({ y: y, x0: Math.min(cd.A[0], cd.A[0] + cd.h * cd.W), x1: Math.max(cd.A[0], cd.A[0] + cd.h * cd.W), gs: gs }); });
-          if (validaCand(cd, it)) { cd.it = it; cd.vivo = true; cd.cs = cs1; return cd; }
-        }
-      }
-      return null;
-    }
+    function candidatosValidos(it, cs1, fino, ext, max) { return lugares(it, cs1, fino, ext, false, max); }
+    function tentaPlano(it, cs1, fino, ext, masc) { return lugares(it, cs1, fino, ext, masc, 1)[0] || null; }
     function desenhaPlano(p0) {
       var it = p0.it, A = p0.A, T = p0.T, du = p0.du, Ab = p0.Ab;
       if (p0.masc) { D.fundo(p0.box[0] - 0.25, p0.box[1] - 0.25, p0.box[2] - p0.box[0] + 0.5, p0.box[3] - p0.box[1] + 0.5, "#ffffff"); diag.chamadaMascara = (diag.chamadaMascara || 0) + 1; }   /* a linha que cruza a chamada passa por baixo */
@@ -1949,7 +1991,7 @@
     function laco(lista, fn, depois) { if (E) E.laco(lista, fn, depois); else { lista.forEach(function (x0) { fn(x0); }); depois(); } }
     function termina(r) { if (E) E.fim(r); else RES = r; }
     indexaSg();
-    var ambVisto = {};
+    var ambVisto = {}, nomesFora = [];
     function poeBlocoAmb(x) {
       var kA = txt(x.nome).toUpperCase() + "|" + (fin(x.area) ? x.area.toFixed(1) : "") + "|" + (fin(x.cx) ? x.cx.toFixed(1) : "") + "|" + (fin(x.cz) ? x.cz.toFixed(1) : ""); if (ambVisto[kA]) return; ambVisto[kA] = 1;   /* ambiente em dobro no modelo: um bloco só */
       var g0 = x.cls && x.cls.grupo || "demais", linhas = [txt(x.nome).toUpperCase(), "Área=" + br(x.area, 2) + " m²", "Perímetro=" + br(x.perimetro, 2) + " m",
@@ -1970,7 +2012,8 @@
           var l1N = [linhas[0]], wN = A0.largTexto(linhas[0], hh), hN0 = hh * 1.4;
           cc = procuraNoAmb(pref, wN, hN0, polyA, bl) || null;
           if (!cc) { cc = procuraMenosCruzes(pref, wN, hN0, polyA, bl, true); if (cc) bl.mascara = true; }
-          if (!cc) { cc = pref; bl.mascara = true; }
+          /* nem só o nome: vai para fora com uma guia (nomeComGuia), depois que todos os blocos estiverem no lugar */
+          if (!cc) { nomesFora.push({ x: x, nome: linhas[0], w: wN, h: hN0, hh: hh, poly: polyA, pref: pref }); return; }
           bl.linhas = l1N; bl.wB = wB = wN; bl.hB = hB = hN0; bl.soNome = true;
         }
         bl.cc = cc; bl.box = [cc[0] - wB / 2, cc[1] - hB / 2, cc[0] + wB / 2, cc[1] + hB / 2]; blocosPlan.push(bl);
@@ -1988,14 +2031,77 @@
       cc = cc || procuraFora(pref, wB, hB, janela(pref, 50), bl, 0.5, semTexto) || pref;
       bl.cc = cc; bl.box = [cc[0] - wB / 2, cc[1] - hB / 2, cc[0] + wB / 2, cc[1] + hB / 2]; blocosPlan.push(bl);
     }
+    /* ⚠ O NOME QUE NÃO CABE VAI PARA FORA, COM UMA GUIA (25/12/2026, casa de referência, ELE-01). Roteiro do defeito: depósito de 1,6 x 1,6 m a 1:100,
+       com a luz no meio, duas tomadas e a porta. Nem só o nome cabia dentro e a última saída o escrevia no polo do cômodo com máscara branca: "DEPÓSITO"
+       escondia a potência, o circuito e a letra do comando da própria luz. Agora é como no desenho feito à mão: o nome fica no lugar livre mais perto e uma linha
+       fina termina num ponto cheio DENTRO do ambiente. Dentro de OUTRO cômodo só se não houver lugar fora de todos (a guia diz de quem é o nome).
+       A guia cruza parede (não há como entrar sem isso) e, no mínimo possível, eletroduto; nunca texto, símbolo ou bloco de outro ambiente */
+    function guiaLivre(a, b) {
+      var Lg = dist2(a, b), np = Math.max(2, Math.ceil(Lg / 0.6)), i, j, cruz = 0, S = simbolosN();
+      for (i = 0; i < blocosPlan.length; i++) if (boxToca([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])], blocosPlan[i].box, 0.4) && segCaixa(a, b, [blocosPlan[i].box[0] - 0.4, blocosPlan[i].box[1] - 0.4, blocosPlan[i].box[2] + 0.4, blocosPlan[i].box[3] + 0.4])) return -1;
+      for (i = 0; i <= np; i++) {
+        var px = a[0] + (b[0] - a[0]) * i / np, py = a[1] + (b[1] - a[1]) * i / np;
+        if (tbToca(px - 0.35, py - 0.35, px + 0.35, py + 0.35)) return -1;
+        for (j = 0; j < S.length; j++) if (Math.abs(S[j].x - px) < S[j].rc + 0.5 && Math.abs(S[j].y - py) < S[j].rc + 0.5 && dentroF([px, py], S[j].f, 0.4)) return -1;
+      }
+      var ls = tracosPerto(a[0], a[1], b[0], b[1]);
+      for (i = 0; i < ls.length; i++) if (segSeg(a, b, [ls[i][0], ls[i][1]], [ls[i][2], ls[i][3]])) cruz++;
+      return cruz;
+    }
+    function nomeComGuia(nf) {
+      var P0 = nf.poly, xs = P0.map(function (q) { return q[0]; }), ys = P0.map(function (q) { return q[1]; }), alvos = [], cand = [], melhor = null, bc = 1e18, xx, yy, i, j, S = simbolosN();
+      /* onde a guia termina: dentro do ambiente, longe das paredes, fora de símbolo, texto e traço */
+      for (yy = Math.min.apply(null, ys) + 0.6; yy < Math.max.apply(null, ys); yy += 0.8) for (xx = Math.min.apply(null, xs) + 0.6; xx < Math.max.apply(null, xs); xx += 0.8) {
+        var pt = [xx, yy]; if (!pip(pt, P0) || dPoly(pt, P0) < 0.9 || !livreG([xx - 0.5, yy - 0.5, xx + 0.5, yy + 0.5], 0.2, true)) continue;
+        for (i = 0; i < S.length; i++) if (dentroF(pt, S[i].f, 0.9)) break;
+        if (i === S.length) alvos.push(pt);
+      }
+      if (!alvos.length) return false;
+      var jw = janela(nf.pref, 55);
+      for (yy = jw[1] + nf.h / 2; yy <= jw[3] - nf.h / 2; yy += 1.5) for (xx = jw[0] + nf.w / 2; xx <= jw[2] - nf.w / 2; xx += 1.5) cand.push([xx, yy, Math.hypot(xx - nf.pref[0], yy - nf.pref[1])]);
+      cand.sort(function (a1, b1) { return a1[2] - b1[2]; });
+      var dMaxAlvo = Math.max.apply(null, alvos.map(function (q) { return dist2(q, nf.pref); }));
+      for (i = 0; i < cand.length; i++) {
+        var cx = cand[i][0], cy = cand[i][1], bx = [cx - nf.w / 2, cy - nf.h / 2, cx + nf.w / 2, cy + nf.h / 2];
+        if (cand[i][2] - dMaxAlvo - nf.w / 2 - 1 > bc) break;   /* daqui em diante nem a guia mais curta ganharia */
+        if (!livreG(bx, 0.6, true) || tocaCp(bx, 0.6)) continue;
+        var ok = true; for (j = 0; j < blocosPlan.length && ok; j++) if (boxToca(bx, blocosPlan[j].box, 0.8)) ok = false;
+        for (j = 0; j < S.length && ok; j++) if (caixaToca(bx, S[j].f, 0.6)) ok = false;
+        if (!ok) continue;
+        var noOutro = ambsP.some(function (o1) { return pip([cx, cy], o1.pts) || pip([bx[0], cy], o1.pts) || pip([bx[2], cy], o1.pts); }) ? 30 : 0;
+        [[bx[0] - 0.7, cy], [bx[2] + 0.7, cy], [cx, bx[1] - 0.5], [cx, bx[3] + 0.5]].forEach(function (s0, is) {
+          for (var ia = 0; ia < alvos.length; ia++) {
+            var cst = dist2(s0, alvos[ia]) + noOutro + (is > 1 ? 1.5 : 0); if (cst >= bc) continue;
+            var nc = guiaLivre(s0, alvos[ia]); if (nc < 0) continue;
+            cst += 6 * nc; if (cst < bc) { bc = cst; melhor = { c: [cx, cy], box: bx, de: s0, ate: alvos[ia] }; }
+          }
+        });
+      }
+      if (!melhor) return false;
+      L(D, melhor.de[0], melhor.de[1], melhor.ate[0], melhor.ate[1], "ELE-TEXTO");
+      var pts8 = []; for (i = 0; i < 8; i++) pts8.push([melhor.ate[0] + 0.45 * Math.cos(i * Math.PI / 4), melhor.ate[1] + 0.45 * Math.sin(i * Math.PI / 4)]);
+      D.cheio(pts8, "#000", cm("ELE-TEXTO"));
+      D.texto(melhor.c[0], melhor.c[1] - nf.h / 2 + nf.hh * 0.95, nf.nome, nf.hh, { al: "C", attr: cm("ELE-TEXTO") });
+      indexaSg();
+      nf.feito = { amb: nf.x.id, c: melhor.c.slice(), box: melhor.box.slice(), mascara: false, soNome: true, nome: nf.nome, guia: [melhor.de.slice(), melhor.ate.slice()] };
+      return true;
+    }
     function aposBlocos() {
+    fioN = D.sg.length;   /* daqui em diante, os traços são da guia do nome e da fiação (linha de base, marcas de condutor, linha da chamada): máscara nenhuma os cobre */
+    if (nomesFora.length) {
+      marca("ambientes");
+      nomesFora.forEach(function (nf) {
+        if (nomeComGuia(nf)) return;
+        /* sem lugar nem para a guia: o nome no polo, com máscara (a última saída de sempre) */
+        blocosPlan.push({ linhas: [nf.nome], hh: nf.hh, wB: nf.w, hB: nf.h, pref: nf.pref, poly: nf.poly, vivo: true, amb: nf.x.id, mascara: true, soNome: true, cc: nf.pref, box: [nf.pref[0] - nf.w / 2, nf.pref[1] - nf.h / 2, nf.pref[0] + nf.w / 2, nf.pref[1] + nf.h / 2] });
+      });
+    }
     marca("fiacao");
-    fioN = D.sg.length;   /* daqui em diante, os traços são da fiação (linha de base, marcas de condutor, linha da chamada): máscara nenhuma os cobre */
     resolveChamadas(rotLig, aposChamadas);   /* as chamadas resolvem em conjunto com os blocos dos ambientes (que se movem dentro do ambiente se for preciso) */
     }
     function aposChamadas() {
     marca("ambientes");
-    diag.blocos = blocosPlan.map(function (bl) { return { amb: bl.amb, c: bl.cc.slice(), box: bl.box.slice(), mascara: !!bl.mascara, soNome: !!bl.soNome, nome: bl.linhas[0] }; });
+    diag.blocos = blocosPlan.map(function (bl) { return { amb: bl.amb, c: bl.cc.slice(), box: bl.box.slice(), mascara: !!bl.mascara, soNome: !!bl.soNome, nome: bl.linhas[0] }; }).concat(nomesFora.map(function (nf) { return nf.feito; }).filter(Boolean));
     blocosPlan.forEach(function (bl) { if (bl.mascara) D.fundo(bl.box[0] - 0.35, bl.box[1] - 0.35, bl.box[2] - bl.box[0] + 0.7, bl.box[3] - bl.box[1] + 0.7, "#ffffff");   /* dentro da folga que as chamadas já respeitam (0,4 mm): a máscara nunca esconde uma chamada */ bl.linhas.forEach(function (l1, i3) { D.texto(bl.cc[0], bl.cc[1] - bl.hB / 2 + bl.hh * 0.95 + i3 * bl.hh * 1.4, l1, bl.hh, { al: "C", attr: cm("ELE-TEXTO") }); }); });
     aposMascaras();
     }

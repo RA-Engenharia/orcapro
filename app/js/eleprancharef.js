@@ -1293,6 +1293,11 @@
       es = prox; reesc = true;
     }
     if (reesc && op.escTxt) op.escTxt = "1 : " + es;
+    /* op.justo (planta que divide a folha): a região dada é o MÁXIMO; medida a planta de verdade, ela encolhe até o que o desenho, o título e o norte ocupam */
+    if (op.justo) {
+      var wTit = op.titulo ? Math.max(A0.largTexto(op.titulo, 4.2) + 8 + larguraNorteEscala(k), 60) : 0;
+      reg = { x: reg.x, y: reg.y, w: Math.min(reg.w, Math.max(ww + 2 * mg, wTit + 4)), h: Math.min(reg.h, hh + mg + tH + 6) };
+    }
     /* a caixa desenhada no meio da faixa na largura; no alto, com a margem de sempre (mg) se sobrar altura para ela e para o título */
     var ox = reg.x + (reg.w - ww) / 2, oy = reg.y + Math.min(mg, Math.max(FG, reg.h - hh - tH));
     desenhaPrimitivas(D, pr.itens, function (x, z) { return [ox + (x - b.x0) * k, oy + (z - b.z0) * k]; }, k);
@@ -1302,9 +1307,10 @@
       if (xT + wT0 > reg.x + reg.w) xT = Math.max(reg.x, reg.x + reg.w - wT0);
       tituloVista(D, xT, yT, op.titulo, op.escTxt); tit = { x: xT, y: yT, w: wT0 };
       /* norte + escala gráfica na mesma linha do título, à direita dele; sem largura na região, vão abaixo do título; sem lugar nenhum, aviso (nunca sai da folha) */
-      var xNE = xT + wT0 + 8, wNE = 2 * 4.4 + 9 + Math.min(46, 50 * k) + 6;
+      var xNE = xT + wT0 + 8, wNE = larguraNorteEscala(k), yNE = yT;
       if (xNE + wNE > reg.x + reg.w) xNE = reg.x + reg.w - wNE;
-      if (xNE >= reg.x) { tit.norteEscala = norteEscala(D, xNE, yT, k, anguloNorteDe(PQ._estado)); tit.norteEscala.xNE = xNE; if (xNE < xT + wT0 + 2) { pr.avisos = (pr.avisos || []).concat(["Norte e escala gráfica da planta " + txt(P.nome) + " encostam no título (faixa estreita)."]); } }
+      if (xNE < xT + wT0 + 2 && yT + 5.4 + 9 + 5.4 <= reg.y + reg.h) { xNE = xT; yNE = yT + 5.4 + 9; }   /* embaixo do título e da escala escrita */
+      if (xNE >= reg.x) { tit.norteEscala = norteEscala(D, xNE, yNE, k, anguloNorteDe(PQ._estado)); tit.norteEscala.xNE = xNE; if (yNE === yT && xNE < xT + wT0 + 2) { pr.avisos = (pr.avisos || []).concat(["Norte e escala gráfica da planta " + txt(P.nome) + " encostam no título (faixa estreita)."]); } }
       else pr.avisos = (pr.avisos || []).concat(["Norte e escala gráfica da planta " + txt(P.nome) + " sem lugar na faixa."]);
     }
     var nTx = pr.itens.filter(function (it) { return it.tipo === "texto"; }).length, cxP = pr.caixa ? [ox + (pr.caixa.x0 - b.x0) * k, oy + (pr.caixa.z0 - b.z0) * k, ox + (pr.caixa.x1 - b.x0) * k, oy + (pr.caixa.z1 - b.z0) * k] : null;
@@ -1533,13 +1539,17 @@
     var imp = estado && estado.terreno && estado.terreno.implantacao;
     return imp && imp.anguloNorte !== "" && imp.anguloNorte != null && isFinite(+imp.anguloNorte) ? +imp.anguloNorte : null;
   }
+  /* a escala gráfica: a maior divisão redonda que cabe em 46 mm de papel; e a largura REAL do conjunto norte + escala + folga do último número. ⚠ A conta usava sempre
+     50 m x k (46 mm) mesmo com a barra de 2 m (20 mm): numa faixa estreita o conjunto era empurrado para cima do título (25/12/2026, casa de referência, 1:100) */
+  function metrosEscala(k) { return [1, 2, 5, 10, 20, 50].filter(function (m) { return m * k <= 46; }).pop() || 1; }
+  function larguraNorteEscala(k) { return 2 * 4.4 + 9 + metrosEscala(k) * k + 5; }
   function norteEscala(D, x, y, k, ang) {
     var r0 = 4.4, cx = x + r0 + 0.5, cy = y - 1.2, nx0 = 0.38 * r0, sem = ang == null, a = (sem ? 0 : ang) * Math.PI / 180, ux = -Math.sin(a), uy = -Math.cos(a), nx = -uy, ny = ux;
     C(D, cx, cy, r0, "REF-DET"); CH(D, [[cx + ux * r0 * 1.35, cy + uy * r0 * 1.35], [cx + nx * nx0, cy + ny * nx0], [cx - nx * nx0, cy - ny * nx0]], "#000", "REF-DET");
     L(D, cx - ux * r0, cy - uy * r0, cx + ux * r0 * 0.2, cy + uy * r0 * 0.2, "REF-DET");
     if (Math.abs(ux) < 0.09 && uy < 0) T(D, cx + r0 + 1.6, cy + 1.0, "N", 3.0, { peso: 0.2 });   /* norte para cima: o "N" fica ao lado do círculo (não invade a linha de cima) */
     else T(D, cx + ux * (r0 * 1.35 + 1.0) + (ux >= 0 ? 0.6 : -0.6) - 0.9, cy + uy * (r0 * 1.35 + 1.0) + (uy < -0.5 ? -0.3 : 2.2), "N", 3.0, { peso: 0.2 });
-    var met = [1, 2, 5, 10, 20, 50].filter(function (m) { return m * k <= 46; }).pop() || 1, nseg = met <= 1 ? 2 : (met <= 5 ? met : 5), seg = met / nseg, xb = x + 2 * r0 + 9, yb = y - 0.2, h0 = 1.6;
+    var met = metrosEscala(k), nseg = met <= 1 ? 2 : (met <= 5 ? met : 5), seg = met / nseg, xb = x + 2 * r0 + 9, yb = y - 0.2, h0 = 1.6;
     for (var i = 0; i < nseg; i++) {
       var x0 = xb + i * seg * k; R(D, x0, yb, seg * k, h0, "REF-DET"); if (i % 2 === 0) CH(D, [[x0, yb], [x0 + seg * k, yb], [x0 + seg * k, yb + h0], [x0, yb + h0]], "#000", "REF-DET");
       if (seg * k >= 7 || i % 2 === 0) T(D, x0, yb - 0.9, String(Math.round(i * seg * 100) / 100).replace(".", ","), 2.0, { al: "C" });
@@ -1742,15 +1752,26 @@
         if (!v) return; BLx.push({ nome: (j ? "Diagrama unifilar " : "Quadro de cargas ") + Q.nome, w: v.w, folha: "QUADROS DE CARGAS E DIAGRAMAS", des: function (Dd, x, y) { desenha(Dd, v, x, y); return v.h; } });
       });
     });
-    function plantaNa(fl, Pv, reg, ch) {
+    function plantaNa(fl, Pv, reg, ch, justo) {
       var escTxt = "1 : " + ch.esc + (ch.rot ? " (planta girada 90°: o norte do modelo aponta para a esquerda)" : "");
-      var rp = planta(fl.D, A, Pv, reg, { esc: ch.esc, rot: ch.rot, mg: MG, titulo: "Planta Baixa - Pontos Elétricos - " + txt(Pv.nome), escTxt: escTxt }, PQ);
+      var rp = planta(fl.D, A, Pv, reg, { esc: ch.esc, rot: ch.rot, mg: MG, titulo: "Planta Baixa - Pontos Elétricos - " + txt(Pv.nome), escTxt: escTxt, justo: !!justo }, PQ);
+      if (justo && rp.regiao) reg = { x: rp.regiao[0], y: rp.regiao[1], w: rp.regiao[2] - rp.regiao[0], h: rp.regiao[3] - rp.regiao[1] };
       avisos = avisos.concat(arr(rp.avisos));
       if (rp.primitivas) { nPrim++; fl.nPrim = (fl.nPrim || 0) + 1; } else if (rp.esc && rp.fios > 0) { nAntiga++; fl.nAnt = (fl.nAnt || 0) + 1; }
       if (rp.reescalada) avisos.push("Planta " + txt(Pv.nome) + ": não coube na faixa a 1:" + ch.esc + " e saiu a 1:" + rp.esc + ".");
       fl.reserv.push([reg.x, reg.y, reg.x + reg.w, reg.y + reg.h]);
-      fl.escala = "1:" + (rp.esc || ch.esc);
+      var esD = "1:" + (rp.esc || ch.esc);
+      fl.escala = fl.nPlantas && fl.escala !== esD ? "INDICADA" : esD; fl.nPlantas = (fl.nPlantas || 0) + 1;
       return rp;
+    }
+    /* ⚠ OS PAVIMENTOS DIVIDEM A FOLHA (25/12/2026, casa de referência). Roteiro: cada pavimento depois do 1º abria uma folha A1 só para ele e reservava a folha inteira — a
+       planta de cima (10 x 13 m a 1:50) ocupava um quarto do papel, nenhuma tabela podia entrar no branco, e a laje da caixa d'água, com UM ponto, ganhava
+       uma A1 própria. Agora a planta reserva só o que ocupa; o pavimento seguinte entra ao lado, na MESMA escala, se couber inteiro; e o branco que sobra recebe as tabelas. */
+    var folhaPl = null;
+    function tamanhoPl(Pv, es) { var e = extLayout(Pv); if (!e) return null; var k = 1000 / es; return { w: Math.max((e.x1 - e.x0) * k + 2 * MG + 12, 110), h: (e.z1 - e.z0) * k + MG + 8 + TIT + 14 }; }
+    function lugarNaFolha(fl, Pv, es) {
+      var t = tamanhoPl(Pv, es); if (!t) return null;
+      var M = new MapaLivre(fl.D, ar, fl.reserv), p = M.acha(t.w, t.h, FB); return p ? { x: p.x, y: p.y, w: Math.min(t.w, ar.x + ar.w - p.x), h: Math.min(t.h, ar.y + ar.h - p.y) } : null;
     }
     arr(PQ.pavimentos).forEach(function (Pv, ip) {
       if (ip === 0 && esc1) {
@@ -1760,10 +1781,15 @@
         return;
       }
       /* pavimento seguinte (ou planta que não coube na folha 1): folha própria, na maior escala que couber nela */
-      var fp = nova("planta-" + (ip + 1), "PLANTA BAIXA - PONTOS ELÉTRICOS - " + txt(Pv.nome).toUpperCase());
       var reg = { x: ar.x, y: ar.y, w: ar.w, h: ar.h }, ch0 = escolheEscala(Pv, reg.w - 2 * MG, reg.h - MG - 8 - TIT, { e: extLayout(Pv), semRot: usaPrim });
+      if (usaPrim && ch0 && folhaPl) {
+        var esF = Math.max(ch0.esc, folhaPl.es), lug = lugarNaFolha(folhaPl.f, Pv, esF);
+        if (lug) { plantaNa(folhaPl.f, Pv, lug, { esc: esF, rot: false }, true); folhaPl.nomes.push(txt(Pv.nome).toUpperCase()); folhaPl.f.titulo = "PLANTA BAIXA - PONTOS ELÉTRICOS - " + folhaPl.nomes.slice(0, -1).join(", ") + " E " + folhaPl.nomes[folhaPl.nomes.length - 1]; return; }
+      }
+      var fp = nova("planta-" + (ip + 1), "PLANTA BAIXA - PONTOS ELÉTRICOS - " + txt(Pv.nome).toUpperCase());
       if (!ch0) { avisos.push("Planta " + Pv.nome + ": não cabe nem a 1:250."); return; }
-      plantaNa(fp, Pv, reg, ch0);
+      plantaNa(fp, Pv, reg, ch0, usaPrim);
+      if (usaPrim) folhaPl = { f: fp, es: ch0.esc, nomes: [txt(Pv.nome).toUpperCase()] };
       if (ip === 0) { medidas.escalaPlanta = null; medidas.plantaFolhaPropria = ch0.esc; }
     });
     f.escala = esc1 ? "1:" + esc1.es : "INDICADA";

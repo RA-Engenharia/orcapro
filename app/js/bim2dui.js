@@ -530,6 +530,7 @@
     },
     _anotarBase: function (d, dados, folha) {
       var self = this, out = { tipo: dados.tipo, cortes: dados.cortes, linhas: dados.linhas };
+      if (dados.area) out.area = dados.area;   /* vista sem traço nenhum (o detalhe isométrico é a foto): o quadro é este */
       if (dados.instImagens) { out.instImagens = dados.instImagens; if (dados.instClip) out.instClip = dados.instClip; }   /* PARIDADE: a vista da cena das instalações (Alto) */
       if (dados.portas && dados.portas.length) out.portas = dados.portas;   /* PORTA: folha aberta + arco do giro (js/simboloporta.js) */
       if (dados.subj && d.tipo === "planta" && !folha) out.subj = dados.subj;   /* SUBJACENTE (js/bimmodelovista.js, C7): outro nível por baixo, só na tela */
@@ -959,7 +960,7 @@
       res.arestas.forEach(function (ar) {
         var ifc = pt.ifc[ar.id] || "IFCPIPESEGMENT";
         L.push(ar.seg.slice()); LI.push(ifc);
-        if (pt.tag) LU.push({ t: ifc, u: "edit:" + ar.id, inst: ar.sil ? { k: "p5silhueta", pena: 2, cor: "#1c1c1c", padrao: "continua" } : { k: "p5aresta", pena: 1, cor: "#1c1c1c", padrao: "continua" } });
+        if (pt.tag) LU.push({ t: ifc, u: "edit:" + ar.id, inst: ar.papel === "louca" ? { k: "p5louca", pena: 1, cor: "#8c8c8c", padrao: "continua" } : (ar.sil ? { k: "p5silhueta", pena: 2, cor: "#1c1c1c", padrao: "continua" } : { k: "p5aresta", pena: 1, cor: "#1c1c1c", padrao: "continua" }) });
       });
       /* ⚠ sem splice.apply: com ~195 mil arestas o apply estoura o limite de argumentos (a sombra não entrava e a vista
          ficava "desenhando" para sempre — e2e 16/11/2026) */
@@ -1054,6 +1055,9 @@
        (só estilo — nenhuma geometria refeita). Um quadro de animação por vista: a roda do mouse não refaz nada a cada passo. */
     _penasZoom: function (id) {
       var c = this._cache[id], PZ = global.BimPenasZoom; if (!c || !c.svg || !PZ || c._pzAg) return;
+      /* vista escondida (outra aba na frente): o getScreenCTM devolve 1 px/m e as penas apagariam textos e hachuras, que ficavam
+         apagados ao voltar para a aba. Quem refaz é o ResizeObserver, quando a vista reaparece. */
+      if (c._sz && !(c._sz.w > 0 && c._sz.h > 0)) return;
       var self = this, f = global.requestAnimationFrame || function (fn) { return global.setTimeout(fn, 16); };
       c._pzAg = true;
       f(function () {
@@ -1155,7 +1159,7 @@
       /* FLUIDEZ (17/10/2026): a vista marcada "suja" enquanto escondida (js/bimambienteui.js) se refaz quando aparece */
       /* FLUIDEZ (25/10/2026): refeita em segundo plano (escondida) → ao aparecer, só a camada de seleção/alças (camadaPend) */
       try { if (global.ResizeObserver) new global.ResizeObserver(function (ents) { var c0 = self._cache[id]; if (!c0) return; if (ents && ents.length) { var cr = ents[ents.length - 1].contentRect; c0._sz = { w: cr.width, h: cr.height }; }   /* RODADA 11: o tamanho da vista, para escalaTela (sem layout forçado) */
-        if (!self.visivel(id)) return; if (c0.sujo) { c0.sujo = false; self._fundo = true; try { self.atualizar(id); } finally { self._fundo = false; } } else if (c0.camadaPend) { c0.camadaPend = false; self._camadas(id); } }).observe(v); } catch (eRO) {}
+        if (!self.visivel(id)) return; if (c0.sujo) { c0.sujo = false; self._fundo = true; try { self.atualizar(id); } finally { self._fundo = false; } } else if (c0.camadaPend) { c0.camadaPend = false; self._camadas(id); } self._penasZoom(id); }).observe(v); } catch (eRO) {}
       v.addEventListener("wheel", function (ev) {
         var c = self._cache[id]; if (!c || !c.vb) return;
         ev.preventDefault();
@@ -1281,6 +1285,7 @@
         var SLm = global.BimSelecao;   /* SELECIONAR: a janela, o arrasto da peça/alça e o realce sob o cursor */
         if (!arr && SLm && SLm.move2d && SLm.move2d(id, ev, self._ptSvg(id, ev))) return;
         if (self._pick && self._pick.id === id && self._pick.pts.length === 1) self._mostrarPick(id, ev);
+        var M6m = self._p6(); if (!arr && M6m && M6m.mover2d) M6m.mover2d(id, ev, self._ptSvg(id, ev));   /* DETALHE: o retângulo ao vivo */
         var AU = global.BimAmbienteUI;   /* P2-D: o realce da região antes do clique */
         if (!arr && AU && AU.mover2d) AU.mover2d(id, ev, self._ptSvg(id, ev));
         if (!arr && global.BimAnot2DUI && global.BimAnot2DUI._f) global.BimAnot2DUI.mover2d(id, ev, self._ptSvg(id, ev));   /* P7: o elástico da anotação */
@@ -1291,6 +1296,7 @@
         self._aplicarVb(id, { x: arr.vb.x - dx, y: arr.vb.y - dy, w: arr.vb.w, h: arr.vb.h });
       });
       function solta(ev) {
+        var M6s = self._p6(); if (M6s && M6s.solta2d && ev && ev.type === "pointerup" && M6s.solta2d(id, ev, self._ptSvg(id, ev))) return;   /* DETALHE: arrastar e soltar */
         if (rot) {
           var r0 = rot; rot = null;
           if (r0.moveu && ev && ev.type === "pointerup") { self.rotuloMover(id, r0.chave, r0.o0.dx + r0.dx, r0.o0.dz + r0.dz); self.redesenhar(id, false); }
@@ -1967,6 +1973,9 @@
       Object.keys(ext).forEach(function (k) { def[k] = ext[k]; });
       /* a DISCIPLINA da vista vai junto: a planta hidrossanitária desenha os tubos na cor por sistema (js/bim.js, 15/12/2026) */
       try { var vD = M.estado().vistas[d.id], eD = vD ? M.efetivo(vD, M.estado()) : null; if (eD && eD.disciplina) def.disciplina = eD.disciplina; } catch (eDi) {}
+      var vDt = M.estado().vistas[d.id]; if (vDt && vDt.detalhe) { def.instDetalhe = true; def.instFrente = vDt.detFrente || 0; }   /* DETALHE por retângulo (js/bim.js) */
+      /* DETALHE ISOMÉTRICO: a imagem é a foto da cena (a mesma do isométrico das pranchas do hidro); as chamadas são anotações */
+      if (vDt && vDt.iso) return M.posExtracao(d.id, this._fotoDetalheIso(vDt), null);
       if (this._assinc) def.instAssinc = true;   /* C3: a planta Alto das instalações no Worker (ver _extrairTela) */
       var bruto = b.vista2d(def), pos = M.posExtracao(d.id, bruto, d.p6 === "chamada" ? d.ret : null);
       /* C3: desenhando no Worker — o bruto fica junto até a sombra chegar (_aplicarSombra refaz só o pós-extração) */
@@ -1978,11 +1987,25 @@
       var M = this._p6(); if (!M) return out;
       out.linhasK = dados.linhasK;
       var mk = this._p6Marcas(d), v = M.estado().vistas[d.id];
+      if (v && v.iso) out.detalhe = {};   /* sem isso o papel guardava a faixa dos níveis à direita (coisa de corte) e sobrava branco na folha */
       if (v && dados.p6Recorte && M.efetivo(v, M.estado()).recorte.visivel) { var r = dados.p6Recorte; mk.push({ tipo: "recorte", x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }); }
       if (d.p6 === "chamada") {
         out.marcas = []; out.eixos = [];
         var R = d.ret;
         if (out.ambientes && out.ambientes.itens) out.ambientes.itens = out.ambientes.itens.filter(function (it) { return it.x >= R.x0 && it.x <= R.x1 && it.y >= R.y0 && it.y <= R.y1; });
+      }
+      /* DETALHE: quebras, pontas em S, camadas da parede e piso acabado — só na vista de detalhe (as outras saem iguais) */
+      var DC = global.DetalheCorte;
+      if (DC && v && v.detalhe && !v.iso && v.linha && dados.p6Recorte) {
+        try {
+          var stD = B() && B().editarEstado ? B().editarEstado().estado : null;
+          out.detalhe = DC.elementos({ cortes: dados.cortes, recorte: dados.p6Recorte, escala: M.efetivo(v, M.estado()).escala, estado: stD, linha: v.linha, piso: v.detPiso || 0, acabado: !!v.detAcabado, estilos: dados.p6Estilos,
+            corDe: (function () {   /* a ponta em S leva a cor do SISTEMA do tubo */
+              var cor = {}, I = global.BimInst;
+              try { var R = I.rede(stD, B().familiaAvaliar); (R.trechos || []).forEach(function (t) { var s = I.SISTEMAS[t.sistema]; if (s) cor["edit:" + t.id] = s.cor; }); } catch (eC) {}
+              return function (u) { return cor[u] || null; };
+            })() });
+        } catch (eDt) { try { if (global.console) global.console.warn("[detalhe] " + (eDt && eDt.message)); } catch (eC) {} }
       }
       if (mk.length) out.marcasP6 = mk;
       return out;
@@ -2018,7 +2041,8 @@
             var L = v.linha, cx = v.ponto ? v.ponto.x : (L.ax + L.bx) / 2, cy = v.ponto ? v.ponto.z : (L.az + L.bz) / 2;
             out.push({ tipo: "elevacao", id: k, x: cx, y: cy, dir: olhar(L), rotulo: v.numero || "" });
           }
-          if (v.tipo === "corte") out.push({ tipo: "corte", id: k, letra: v.marca || "?", a: [v.linha.ax, v.linha.az], b: [v.linha.bx, v.linha.bz], olhar: olhar(v.linha) });
+          /* a marca do DETALHE só na planta do nível dele: nas outras plantas ela não aponta nada */
+          if (v.tipo === "corte" && !v.iso && (!v.detalhe || String(v.nivelId) === String(d.nivel && d.nivel.id))) out.push({ tipo: "corte", id: k, letra: v.marca || "?", a: [v.linha.ax, v.linha.az], b: [v.linha.bx, v.linha.bz], olhar: olhar(v.linha) });
         }
         if (v.tipo === "chamada" && v.paiId === d.id && v.ret) {
           /* a bolha leva o numero do detalhe e, com a vista numa FOLHA, o numero da folha (n / folha, como a chamada do Revit) */
@@ -2100,10 +2124,100 @@
       try { M.armarPick(v.id, "linha"); } catch (e) {}
       return v;
     },
+    /* DETALHE por retângulo (js/detalhecorte.js): ret = {x0,z0,x1,z1} na planta. Cria a vista em corte, as chamadas e a
+       cota H num passo só. Devolve a vista (ou null, com o motivo na tela). */
+    criarDetalheArea: function (idPlanta, ret, opc) {
+      var M = this._p6(), d = this.def(idPlanta), DC = global.DetalheCorte, b = B();
+      opc = opc || {};
+      if (!M || !DC || !d || d.tipo !== "planta") { toast("O detalhe é marcado numa planta aberta.", "aviso"); return null; }
+      var st = null; try { st = b.editarEstado().estado; } catch (e0) { st = null; }
+      if (!st) { toast("Abra um modelo primeiro.", "aviso"); return null; }
+      var I = global.BimInst, FP = global.HidFichaPeca, AC = global.BimAcabamento, R = null;
+      try { R = I ? I.rede(st, b.familiaAvaliar) : null; } catch (e1) { R = null; }
+      var piso = d.nivel.y, teto = null;
+      this.niveis().forEach(function (n) { if (n.y > piso + 0.5 && (teto === null || n.y < teto)) teto = n.y; });
+      var ehIso = opc.tipo === "iso";
+      var p = DC[ehIso ? "planejarIso" : "planejar"]({ estado: st, R: R, ret: ret, piso: piso, teto: teto === null ? piso + 3 : teto, olhar: opc.olhar, escala: opc.escala,
+        loucas: this._loucasDe(st),
+        fichaDe: function (uid) { try { return FP ? FP.montar(st, b.familiaAvaliar, R, uid, null) : null; } catch (e2) { return null; } },
+        acabamento: function (q) { try { return AC && AC.ambienteNoPonto ? AC.ambienteNoPonto(st, q) : null; } catch (e3) { return null; } } });
+      if (!p.ok) { toast(p.motivo, "aviso"); return null; }
+      /* o corte e o isométrico do MESMO retângulo levam o mesmo número: "Detalhe 1" e "Detalhe 1 - Isométrico" */
+      var n = M.proximoDetalhe(), vs = M.estado().vistas, sufixo = ehIso ? " - Isométrico" : "", usados = {};
+      Object.keys(vs).forEach(function (k) { usados[String(vs[k].nome || "").toLowerCase()] = 1; });
+      Object.keys(vs).some(function (k) {
+        var q = vs[k]; if (!q.detalhe || !!q.iso === ehIso || !DC.mesmoRet(q.detRet, ret) || usados[("Detalhe " + q.numero + sufixo).toLowerCase()]) return false;
+        n = q.numero; return true;
+      });
+      var v = M.criarDetalhe({ nome: "Detalhe " + n + sufixo, numero: String(n), marca: "D" + n, detalhe: true, detFrente: p.frente, detPiso: p.piso,
+        detRet: { x0: ret.x0, z0: ret.z0, x1: ret.x1, z1: ret.z1 }, iso: ehIso ? p.iso : null,
+        detAcabado: p.chamadas.some(function (c) { return c.uid === "piso"; }),
+        nivelId: d.nivel.id, disciplina: "hidraulica", discExp: true, nivelDetalhe: "alto", escala: p.escala, semModelo: true,
+        linha: p.linha, recorte: { ativo: true, visivel: false, x0: p.recorte.x0, y0: p.recorte.y0, x1: p.recorte.x1, y1: p.recorte.y1 } },
+        function (vista) { return Bim2D.opsDoDetalhe(vista.id, p); });
+      return this._p6Depois(v, true, "“" + v.nome + "” criada (1:" + v.escala + "): está no Navegador › Vistas de detalhe; arraste para a folha.");
+    },
+    _fotoDetalheIso: function (v, emLinhas) {
+      var b = B(), q = v.iso, rc = v.recorte, st = null;
+      var vazio = { ok: true, tipo: "corte", cortes: [], linhas: [], linhasIfc: [], info: {} };
+      try { st = b.editarEstado().estado; } catch (e0) { st = null; }
+      if (!st || !b.fotoIso || !rc) return vazio;
+      var I = global.BimInst, cores = {}, loucas = this._loucasDe(st).map(function (l) { return String(l.id); });
+      Object.keys((I && I.SISTEMAS) || {}).forEach(function (k) { cores[k] = global.DetalheCorte.corCheia(I.SISTEMAS[k].cor); });
+      var c = [(q.min[0] + q.max[0]) / 2, (q.min[1] + q.max[1]) / 2, (q.min[2] + q.max[2]) / 2];
+      var dot = function (a) { return a[0] * c[0] + a[1] * c[1] + a[2] * c[2]; };
+      var mm = (rc.x1 - rc.x0) / (v.escala || 10) * 1000;
+      var r = b.fotoIso({ detalhe: { paredes: q.paredes, loucas: loucas, cores: cores }, R: q.R, U: q.U, V: q.V, T: c, uT: dot(q.R), vT: -dot(q.U),
+        u0: rc.x0, u1: rc.x1, v0: rc.y0, v1: rc.y1, min: q.min, max: q.max, largura: Math.round(mm * 14), vetor: !!emLinhas });
+      vazio.area = { x0: rc.x0, y0: rc.y0, x1: rc.x1, y1: rc.y1 };
+      if (r && r.ok && r.url) vazio.instImagens = [{ x: rc.x0, y: rc.y0, w: rc.x1 - rc.x0, h: rc.y1 - rc.y0, ang: 0, href: r.url }];
+      else vazio.info.erroFoto = (r && r.erro) || "sem foto";
+      if (emLinhas && r && r.vetor) { vazio.linhas = r.vetor.map(function (q) { return q.seg; }); vazio.linhasIfc = r.vetor.map(function (q) { return q.ifc; }); vazio.linhasCor = r.vetor.map(function (q) { return q.cor; }); }
+      return vazio;
+    },
+    /* PARA O CAD: o detalhe isométrico na tela e no PDF é a foto da cena; no DXF ele sai em linhas, das mesmas peças da
+       foto (o arquivo trazia só as chamadas, apontando para o nada). null = a vista não é um detalhe isométrico. */
+    detalheEmLinhas: function (idVista) {
+      var M = this._p6(), v = M ? M.estado().vistas[idVista] : null; if (!v || !v.iso) return null;
+      var r = this._fotoDetalheIso(v, true); return r.linhas.length ? r : null;
+    },
+    /* a caixa no mundo de cada louça (bacia, lavatório, pia, tanque): o detalhe as faz caber e sabe o que elas escondem */
+    _loucasDe: function (st) {
+      var out = [], b = B(), NV = global.BimInstNivel, F = global.FamiliaUI;
+      if (!b || !b.familiaAvaliar || !NV || !F || !F.biblioteca) return out;
+      var cat = {}; try { F.biblioteca().forEach(function (f) { cat[f.id] = f.categoria; }); } catch (e0) { return out; }
+      (st.familias || []).forEach(function (fi) {
+        if (NV.classeDaCategoria(cat[fi.famId]) !== "aparelho") return;
+        var av = null; try { av = b.familiaAvaliar(fi.famId, fi.tipoId, fi.inst); } catch (e1) { av = null; }
+        var c = av && av.caixa; if (!c || !isFinite(c.x0)) return;
+        var co = Math.cos(fi.rotY || 0), si = Math.sin(fi.rotY || 0), xs = [], zs = [];
+        [[c.x0, c.z0], [c.x0, c.z1], [c.x1, c.z0], [c.x1, c.z1]].forEach(function (q) { xs.push(fi.x + q[0] * co + q[1] * si); zs.push(fi.z - q[0] * si + q[1] * co); });
+        out.push({ id: fi.id, x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: fi.y + c.y0, y1: fi.y + c.y1, z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs) });
+      });
+      return out;
+    },
+    /* as chamadas e a cota H do plano como anotações comuns (mover, editar, apagar, acrescentar) */
+    opsDoDetalhe: function (idVista, p) {
+      var A = global.BimAnotP7, ops = []; if (!A) return ops;
+      var base = "an-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e5).toString(36), mm = p.escala / 1000, i = 0;
+      (p.chamadas || []).forEach(function (c) {
+        var r = A.opTexto({ id: base + "-" + (++i), vista: idVista, x: c.x, y: c.y, texto: c.texto, tipoTexto: "tdet", comLider: true, lx: c.ponto[0], ly: c.ponto[1], alinhH: c.lado === "esq" ? "Direita" : "Esquerda", cot: c.cot });
+        if (r.ok) ops.push(r.op);
+      });
+      if (p.cotaH) {
+        var xc = p.cotaH.x, xr = xc - 4 * mm;
+        var rc = A.opCota({ id: base + "-" + (++i), vista: idVista, cota: "linear", orient: "v", refs: [{ x: xr, y: p.cotaH.yTopo }, { x: xr, y: p.cotaH.yBase }], off: xr - xc, prefixo: "H = " });
+        if (rc.ok) ops.push(rc.op);
+      }
+      return ops;
+    },
     /* CHAMADA DE DETALHE: a região (coordenadas da vista-mãe) vira uma vista em escala maior */
     criarChamada: function (idPai, ret, extra) {
       var M = this._p6(), pai = this.def(idPai); if (!M || !pai || pai.tipo === "desenho") return null;
       var n = Object.keys(M.estado().vistas).filter(function (k) { return M.estado().vistas[k].tipo === "chamada"; }).length + 1;
+      /* o DETALHE por retângulo tem numeração própria e o mesmo nome "Detalhe N": pula os números que ele já usa */
+      var deDet = {}; Object.keys(M.estado().vistas).forEach(function (k) { var q = M.estado().vistas[k]; if (q.detalhe) deDet[q.numero] = 1; });
+      while (deDet[String(n)]) n++;
       var campos = { nome: "Detalhe " + n, paiId: idPai, ret: ret, numero: String(n) };
       if (extra && extra.forma === "circulo") { campos.forma = "circulo"; campos.circ = extra.circ; }   /* CHAMADA CIRCULAR */
       var v = M.criar("chamada", campos);

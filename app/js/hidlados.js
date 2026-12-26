@@ -47,10 +47,9 @@
   var EM_PE = 0.95;          // hid:ok cosseno com a vertical (o mesmo do biminst)
   var EM_LINHA = 0.98;       // hid:ok dois tubos opostos (até ~11°): peça em linha
   var MEIO = Math.SQRT1_2;
+  var COS25 = 0.906, COS65 = 0.423;   // hid:ok a janela da junção no motor (25° a 65°)
   var MEIO_MM = 0.5;         // hid:ok dois DN a menos de meio milímetro são o mesmo
   var TE = 3, CRUZ = 4;      // hid:ok quantos tubos chegam no nó: tê = 3, cruzeta = 4
-  /* CRUZETA: só onde o fabricante tem a peça. Soldável marrom: Tigre 22090259 (DN 25) e 22090500 (DN 50), catálogo soldável p. 7 (dados-fonte/hidro/catalogos/tigre-soldavel.json). */
-  var CRUZETA = { pvc_soldavel: [25, 50] };   // hid:ok DN do catálogo
   var RUIM = /CONTRA o fluxo|sem dois alinhados|não existe|desdobre a ligação|nenhuma conexão|não existe tê|o DN não pode reduzir|boca|bocas/;
 
   function escoa(s) { return /^(esgoto|pluvial)$/.test(String(s)); }
@@ -147,6 +146,15 @@
       out.push(d);
     }
     dirs.forEach(function (d) { por(neg(d)); });
+    /* JUNÇÃO SIMPLES → DUPLA: o lado que serve é o ESPELHO do ramal no tubo principal (o oposto do ramal viria de jusante, contra o fluxo) */
+    if ((grav || no.sistema === "ventilacao") && dirs.length === TE) {
+      var lin = null, a, b;
+      for (a = 0; a < TE; a++) for (b = a + 1; b < TE; b++) if (dot(dirs[a], dirs[b]) < -EM_LINHA) lin = [a, b];
+      if (lin) {
+        var m = dirs[lin[0]], r = dirs[TE - lin[0] - lin[1]], c2 = 2 * dot(r, m);
+        if (Math.abs(dot(r, m)) > COS65 && Math.abs(dot(r, m)) < COS25) por({ x: c2 * m.x - r.x, y: c2 * m.y - r.y, z: c2 * m.z - r.z });
+      }
+    }
     /* em linha (luva, redução, tê de inspeção): os lados em volta do tubo */
     if (dirs.length === 2 && dot(dirs[0], dirs[1]) < -EM_LINHA) {
       var u = dirs[0], v, w;
@@ -182,8 +190,9 @@
       var cruz = rs.length === TE, dns = cruz ? [dnL] : dnsDaSaida(no.material, no.sistema, dnL), tipo = cruz ? "cruzeta" : (escoa(no.sistema) || no.sistema === "ventilacao" ? "juncao" : "te");
       var op = opEspera(estado, no, rs, d, dnL, tipo), S = simular(rs, no, op), ruim = S ? motivoDe(S.avisos) : "a peça não pôde ser conferida", P = d3(op.p1, no) > TOL_NO ? op.p1 : op.p2;
       if (S && S.cx && !ruim && S.cx.tipo === "cruzeta") {
-        var tem = CRUZETA[no.material] || [];
-        if (escoa(no.sistema) || no.sistema === "ventilacao") ruim = "No esgoto a segunda entrada é outra junção, não cruzeta: continue o tubo e ponha a junção adiante.";
+        var tem = (BI().CRUZETA_DN || {})[no.material] || [];
+        if (escoa(no.sistema) || no.sistema === "ventilacao") ruim = "No esgoto a segunda entrada é outra junção, não cruzeta: " +
+          (BI().conexaoNoCatalogo(no.material, "juncao_dupla", String(dnL)) ? "para a junção dupla use o lado espelhado do ramal, ou continue o tubo e ponha a junção adiante." : "continue o tubo e ponha a junção adiante.");
         else if (!iguais || tem.indexOf(dnL) < 0) ruim = "Cruzeta de " + (BI().MATERIAIS[no.material] || {}).nome + (tem.length ? " só existe no catálogo em DN " + tem.join(" e ") + (iguais ? "" : ", com as quatro bocas iguais") : " não existe no catálogo") + ": use dois tês seguidos.";
       }
       if (!S || !S.cx || ruim) { if (cruz || (S && S.cx)) out.recusas.push({ dir: d, P: P, motivo: ruim || "Não há peça de catálogo para este lado." }); return; }
@@ -233,7 +242,7 @@
     return { ok: true, op: { op: "instAlterar", id: trecho, dn: +dn } };
   }
 
-  var HidLados = { lados: lados, abrir: abrir, fechar: fechar, mudarSaida: mudarSaida, dnsDaSaida: dnsDaSaida, CRUZETA: CRUZETA };
+  var HidLados = { lados: lados, abrir: abrir, fechar: fechar, mudarSaida: mudarSaida, dnsDaSaida: dnsDaSaida };
   global.HidLados = HidLados;
   if (typeof module !== "undefined" && module.exports) module.exports = HidLados;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

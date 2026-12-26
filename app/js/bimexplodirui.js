@@ -63,14 +63,34 @@
     function assinatura() {
       var s = "";
       modelos().forEach(function (mo) { s += mo.mid + ":" + idDe(mo.grupo) + ":" + idDe(mo.elementos) + ":" + (mo.elementos ? mo.elementos.length : 0) + ":" + (mo.grupo ? mo.grupo.children.length : 0) + "|"; });
+      if (modelos().some(semPavimento)) s += niveisDoProjeto().map(function (n) { return n.nome + "@" + n.y + "/" + (n.pe || ""); }).join(",");
       return s;
+    }
+    /* o modelo feito no editor não traz `pavimentos` com as peças (o IFC traz): o pavimento sai da cota, pelos níveis do projeto */
+    function semPavimento(mo) { return !!(mo && mo.editor && !(mo.pavimentos || []).some(function (p) { return p && p.eids; })); }
+    function niveisDoProjeto() {
+      var L = []; try { L = global.Bim2D && global.Bim2D.niveis ? global.Bim2D.niveis() || [] : []; } catch (_) { L = []; }
+      return L.map(function (n) { return { nome: n.nome, y: +n.y, pe: +(n.pe || n.peDireito || n.peDireitoDeclarado) || null }; });
+    }
+    var _cx = new THREE.Box3();
+    function pavimentosPelaCota(mo, pavPorUid) {
+      var F = E.faixasDosNiveis(niveisDoProjeto()), pes = {};
+      if (!F.length || !mo.grupo) return;
+      mo.grupo.children.forEach(function (m) {
+        if (!m.isMesh || m.userData.expressID == null || !m.geometry || !m.geometry.attributes || !m.geometry.attributes.position) return;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        _cx.copy(m.geometry.boundingBox).applyMatrix4(m.userData._matFechada || m.matrix);
+        var u = mo.mid + ":" + m.userData.expressID; if (isFinite(_cx.min.y) && !(pes[u] <= _cx.min.y)) pes[u] = _cx.min.y;
+      });
+      Object.keys(pes).forEach(function (u) { pavPorUid[u] = E.pavimentoDaCota(pes[u], F); });
     }
     function reindexar() {
       var s = assinatura();
       if (s === sig && plano) return plano;
       sig = s; malhas = {}; caixas = {}; listaUids = [];
-      var pecas = [], nVol = 0, pavPorUid = {};
+      var pecas = [], nVol = 0, pavPorUid = {}, doEditor = false;
       modelos().forEach(function (mo) {
+        if (semPavimento(mo)) { pavimentosPelaCota(mo, pavPorUid); doEditor = true; }
         var pvs = (mo.pavimentos || []).filter(function (p) { return p && p.eids; }).slice();
         pvs.sort(function (a, b) { return (a.y0 == null ? 1e9 : a.y0) - (b.y0 == null ? 1e9 : b.y0); });
         pvs.forEach(function (pv, i) {
@@ -89,7 +109,7 @@
           pecas.push({ uid: e.uid, modulo: e.vol ? e.vol.modulo : null, carimbo: e.vol ? (e.vol.explodir || "") : "", pav: pv.nome, y0: pv.y0, y1: pv.y1 });
         });
       });
-      plano = E.plano(pecas, { matriz: matriz() });
+      plano = E.plano(pecas, { matriz: matriz(), folga: doEditor ? E.FOLGA_EDITOR : 0 });
       plano.nVol = nVol; plano.nPecas = pecas.length;
       return plano;
     }
@@ -110,7 +130,7 @@
     function info() {
       var p = reindexar();
       return { modos: p.modos.map(function (m) { return { id: m.id, nome: m.nome, n: m.n }; }), auto: !!p.auto, nPecas: p.nPecas, nVol: p.nVol,
-        motivo: p.modos.length ? "" : (p.nPecas ? "Este modelo não traz peças com afastamento definido e tem um só pavimento: não há o que explodir." : "Nenhum modelo aberto.") };
+        motivo: p.modos.length ? "" : (p.nPecas ? "As peças deste modelo estão todas no mesmo pavimento e nenhuma traz afastamento definido: não há o que explodir." : "Nenhum modelo aberto.") };
     }
 
     /* ---------------------------------------------------------------- mover */
@@ -154,6 +174,12 @@
       holder._explBase = null;
     }
 
+    /* o fundo translúcido da disciplina ativa (js/bim.js focoFantasmaMontar): o cheio e os traços, com os trechos de cada peça */
+    function fantasma(f) {
+      var g = S._focoFantasma ? S._focoFantasma() : null; if (!g || !g.cheio) return;
+      f(g.cheio, g.geo.attributes.position, "iniVert", "nVert");
+      if (g.linhasGeo) f(g.tracos, g.linhasGeo.attributes.position, "ini", "n");
+    }
     /* as peças que andam: as do modo (dMap) e as do grupo aberto (dMap2) */
     function movel() { var ks = Object.keys(dMap); Object.keys(dMap2).forEach(function (u) { if (!dMap[u]) ks.push(u); }); return ks; }
     function aplicar(k, k2) {
@@ -181,6 +207,7 @@
         var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
         if (ar && ar.ls) moverBuffer(ar, ar.ls.geometry.attributes.position, ar.faixas, k, k2, "ini", "n");
       });
+      fantasma(function (h, attr, a, b) { moverBuffer(h, attr, h.faixas, k, k2, a, b); });
       ativoAplicado = true;
     }
     function finalizar() {
@@ -199,6 +226,7 @@
         var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
         if (ar && ar.ls) soltarBase(ar, ar.ls.geometry.attributes.position);
       });
+      fantasma(function (h, attr) { soltarBase(h, attr); });
       ativoAplicado = false;
     }
     /* buffer reconstruído com a explodida ligada (raio-X, troca de textura): a identidade do array muda */
@@ -209,6 +237,7 @@
         var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
         if (ar && ar.ls) { var b2 = ar._explBase; if (!b2 || b2.arr !== ar.ls.geometry.attributes.position.array) r = true; }
       });
+      fantasma(function (h, attr) { if (!h._explBase || h._explBase.arr !== attr.array) r = true; });
       movel().forEach(function (u) { (malhas[u] || []).forEach(function (m) { if (!m.userData._explPos0) r = true; }); });
       return r;
     }

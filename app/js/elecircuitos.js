@@ -565,6 +565,35 @@
     return grupos;
   }
 
+  /* corrente de linha da fase `f` = soma VETORIAL das correntes dos circuitos (com o mesmo fator de potência): a carga fase-neutro entra a 0°, a carga entre
+     fases a +30° (com a fase seguinte) ou −30° (com a anterior), porque V_AB = V_A − V_B está 30° adiantada de V_A; a trifásica equilibrada entra a 0° */
+  var FASE_SEGUINTE = { A: "B", B: "C", C: "A" };
+  function correnteDaFase(circs, f) {
+    var re = 0, im = 0;
+    arr(circs).forEach(function (c) {
+      var fx = String(c && c.fases || ""), ib = num(c && c.dim && c.dim.ib, 0); if (fx.indexOf(f) < 0) return;
+      if (fx.length === 2) { re += ib * Math.sqrt(3) / 2; im += (FASE_SEGUINTE[f] === fx.replace(f, "") ? 1 : -1) * ib / 2; } else re += ib;
+    });
+    return Math.sqrt(re * re + im * im);
+  }
+  /* ⚠ O DISJUNTOR GERAL × O DA ENTRADA (25/12/2026). Roteiro do defeito: a corrente da fase era a soma ARITMÉTICA das correntes dos circuitos. Uma carga em 220 V não está em
+     fase com a de 127 V, então a soma aritmética passa até 15 % da corrente real. Numa casa de 28,62 kVA de demanda (75 A por fase; entrada C2 da ND-5.1, 80 A) ela
+     dava 82,9 A, o geral saía de 100 A e o auditor acusava "acima do disjuntor da entrada" — erro que ninguém consegue resolver, porque a entrada sai da mesma demanda.
+     A soma aritmética continua mandando (a favor da segurança); só quando ela pede um geral acima do disjuntor da entrada a corrente é refeita pela
+     soma vetorial, e o geral é o maior valor da série entre essa corrente e o disjuntor da entrada. Se nem a vetorial cabe, o erro fica: a entrada é que está pequena. */
+  function disjuntorGeral(circs, fases, k, inEntrada) {
+    var serie = TB().GERAL_A, soma = 0, vet = 0, In = null;
+    arr(fases).forEach(function (f) {
+      var s = 0; arr(circs).forEach(function (c) { if (c.fases && c.fases.indexOf(f) >= 0) s += c.dim.ib; });
+      soma = Math.max(soma, s * k); vet = Math.max(vet, correnteDaFase(circs, f) * k);
+    });
+    serie.forEach(function (x) { if (In == null && x >= soma - 1e-9) In = x; });
+    if (inEntrada && In != null && In > inEntrada) {
+      var cabe = serie.filter(function (x) { return x >= vet - 1e-9 && x <= inEntrada + 1e-9; });
+      if (cabe.length) return { In: cabe[cabe.length - 1], ib: vet, vetorial: true, aritmetica: soma, inAritmetica: In };
+    }
+    return { In: In, ib: soma, vetorial: false };
+  }
   /* ------------------------------------------------------------------ ANALISAR */
   /* ⚠ O PAVIMENTO DE CADA ELETRODUTO — fonte única das pranchas (js/elepranchas.js e js/eleprancharef.js), 12/2026. Antes cada
      planta recortava os eletrodutos por uma janela de cota (ym < cota do pavimento de cima − 0,40): o eletroduto do FORRO ou do
@@ -710,15 +739,16 @@
     }
     dimTodos(null);
     /* geral, alimentador e queda do alimentador */
-    var nF = fs.fases.length, iFase = {}; fs.fases.forEach(function (f) { iFase[f] = 0; });
-    circs.forEach(function (c) { if (!c.fases) return; c.fases.split("").forEach(function (f) { iFase[f] += c.dim.ib; }); });
+    var nF = fs.fases.length;
     var ciKVA = pontos.reduce(function (s, p) { return s + (p.va || 0) / 1000; }, 0), k = ciKVA > 0 ? Math.min(1, dem.demanda_kVA / ciKVA) : 1;
-    var iMax = 0; Object.keys(iFase).forEach(function (f) { iMax = Math.max(iMax, iFase[f] * k); });
+    var dg = disjuntorGeral(circs, fs.fases, k, dem.entrada ? dem.entrada.disjuntor_A : null), iMax = dg.ib;
     /* revisão 21/10/2026: o geral ia só até 50 A (63 A no tripolar) — o SOBRADO de teste (70,6 A) saía SEM disjuntor geral e sem
        alimentador, no orçamento e no auditor, em silêncio. Agora a série usual até 250 A; acima do DIN da SINAPI o orçamento usa a
        composição pública de maior preço que cobre (provisório — js/eletabelas.js disjuntorCodigo) */
-    var inG = null; T.GERAL_A.forEach(function (x) { if (inG == null && x >= iMax - 1e-9) inG = x; });
-    var geral = { In: inG, polos: nF, ib: r2(iMax), fatorDemanda: r2(k), regra: "corrente de demanda da fase mais carregada = soma das correntes de projeto da fase × (demanda ND-5.1 ÷ carga instalada); o disjuntor geral não passa do disjuntor da entrada (critério RA, seletividade)" };
+    var inG = dg.In;
+    var geral = { In: inG, polos: nF, ib: r2(iMax), fatorDemanda: r2(k), regra: "corrente de demanda da fase mais carregada = soma " + (dg.vetorial ? "VETORIAL " : "") + "das correntes de projeto da fase × (demanda ND-5.1 ÷ carga instalada)" +
+      (dg.vetorial ? " — cargas em " + C.tensaoFF.valor + " V a ±30°; a soma aritmética (" + f2(dg.aritmetica) + " A) pediria " + dg.inAritmetica + " A" : "") + "; o disjuntor geral não passa do disjuntor da entrada (critério RA, seletividade)" };
+    if (dg.vetorial) { geral.vetorial = true; geral.aritmetica = r2(dg.aritmetica); geral.inAritmetica = dg.inAritmetica; }
     if (inG == null) pend.push({ texto: "Disjuntor geral: " + f2(iMax) + " A por fase passa de 250 A — divida a instalação em mais de um quadro ou faça o projeto do quadro geral à parte." });
     if (dem.entrada && inG != null && inG > dem.entrada.disjuntor_A) pend.push({ texto: "Disjuntor geral de " + inG + " A acima do disjuntor da entrada CEMIG (" + dem.entrada.disjuntor_A + " A): reveja o fornecimento." });
     var alim = { comprimento: C.alimentadorComprimento.valor, provisorio: !(C.alimentadorComprimento.alterado || C.alimentadorComprimento.informado), nCarr: nF === 1 ? 2 : 3, ref: "B1" }, secA = null;
@@ -1191,6 +1221,7 @@
   }
 
   var EleCircuitos = {
+    _correnteDaFase: correnteDaFase, _disjuntorGeral: disjuntorGeral,
     doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
     CRITERIOS: CRITERIOS, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, criteriosGravados: criteriosGravados, gravarCriteriosMesclando: gravarCriteriosMesclando, criteriosPadrao: criteriosPadrao, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
     dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,

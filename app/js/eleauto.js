@@ -332,6 +332,18 @@
     return num(q.corrente, 10) >= (Q.tom.tipoId === "t20" ? 20 : 10) - 1e-9;
   }
 
+  /* ⚠ CHUVEIRO COM ÁGUA QUENTE NÃO É ELÉTRICO (25/12/2026): chega tubo de água quente no ponto do misturador, então quem aquece é o aquecedor
+     (boiler, gás, solar). Roteiro do defeito: com "todo chuveiro é elétrico" ligado de fábrica, a casa de referência (boiler e dois chuveiros com
+     misturador) saía do lançador com os dois marcados Eletrico = sim; a família perde o ponto de água quente, o tubo ficava solto na parede e o
+     auditor do hidro acusava PONTA_SOLTA. Só o tubo LIGADO conta (10 cm do ponto): aquecedor no projeto, sozinho, não diz qual chuveiro ele serve. */
+  function comAguaQuente(est, aval, f) {
+    var BI = dep("BimInst", "./biminst.js"), T = arr(est && est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && t.sistema === "agua_quente"; }), av = null;
+    if (!T.length || !BI || !BI.conectoresDe) return false;
+    try { av = typeof aval === "function" ? aval(f.famId, f.tipoId, f.inst || {}) : null; } catch (e) { av = null; }
+    function perto(p, q) { return !!p && Math.abs(num(p.x, 0) - q.x) <= 0.1 && Math.abs(num(p.y, 0) - q.y) <= 0.1 && Math.abs(num(p.z, 0) - q.z) <= 0.1; }
+    return arr(BI.conectoresDe(av, f)).some(function (q) { return q.sistema === "agua_quente" && T.some(function (t) { return perto(t.p1, q) || perto(t.p2, q); }); });
+  }
+
   /* ---------------------------------------------------------------- GERAR */
   function gerar(o) {
     o = o || {};
@@ -352,12 +364,15 @@
     if (!(o.criterios && (o.criterios.chuveiroTodos === false || o.criterios.chuveiroTodos === 0))) {
       var defCh = R.APARELHOS.filter(function (d) { return d.id === "chuveiro_220"; })[0], jaAp = {};
       L.aparelhos.forEach(function (q) { jaAp[q.id] = 1; });
+      var comAq = [];
       L.chuveiros.forEach(function (ch) {
         if (jaAp[ch.id] || !defCh) return;
+        if (comAguaQuente(est, aval, ch.f)) { comAq.push(ch.id); return; }
         ops.push({ op: "instancia", id: ch.id, inst: { Eletrico: true } });
         var pc = [num(ch.f.x, 0), num(ch.f.z, 0)];
         L.aparelhos.push({ chave: ch.id, id: ch.id, def: defCh, irmaos: 1, f: ch.f, va: {}, p: pc, dir: ch.dir, pav: ch.pav, amb: L.ambDe(add(pc, ch.dir, 0.3), ch.pav) || L.ambDe(pc, ch.pav), pts: null, porOpcao: true });
       });
+      if (comAq.length) avisos.push((comAq.length > 1 ? comAq.length + " chuveiros recebem" : "O chuveiro " + comAq[0] + " recebe") + " água quente do aquecedor: não " + (comAq.length > 1 ? "viraram elétricos nem ganharam" : "virou elétrico nem ganhou") + " ponto de 220 V" + (comAq.length > 1 ? " (" + comAq.join(", ") + ")" : "") + ".");
       L.chuveirosIndef = L.chuveirosIndef.filter(function (q) { return !L.aparelhos.some(function (ap) { return ap.id === q.id; }); });
       /* o box sem chuveiro modelado: o ponto precisa do chuveiro (a posição do ponto d'água manda) */
       L.boxes.forEach(function (bx) {

@@ -1451,6 +1451,14 @@
       return out;
     },
 
+    /* TOTAL PARCIAL: a peça que a base não tem (cruzeta, junção dupla) entra zerada com `semPrecoBase`. Enquanto ficar zerada o total
+     * não a contém, e quem imprime o total tem de dizer. Informado o custo, o aviso some sozinho. */
+    avisoTotalParcial: function (orc) {
+      var n = 0;
+      this.calcular(orc).linhas.forEach(function (L) { if (L.item && L.item.semPrecoBase && !(L.custoUnitario > 0)) n++; });
+      return n ? "TOTAL PARCIAL: " + n + (n === 1 ? " item sem preço não está no valor" : " itens sem preço não estão no valor") : "";
+    },
+
     /* PENDÊNCIAS DE PREÇO (revisão A1, 20/10/2026): item orçado com PREÇO PROVISÓRIO — o mobiliário de alto padrão "sob
      * consulta" entra com o maior preço da categoria (regra RA: incerto = o mais alto) e precisa ser cotado com o fornecedor.
      * NÃO bloqueia proposta (o valor existe e é o conservador); a tela lista para ninguém tomar provisório por preço real. */
@@ -1891,6 +1899,9 @@
       // com BDI apartado a soma das linhas é o custo: o BDI PRECISA aparecer como
       // linha própria, senão o arquivo não fecha consigo mesmo
       if (!c.bdiNoPU) rows.push(["BDI " + Util.fmtNum(c.pct, 2) + "%", "", "", "", "", "", "", "", "", "", "", n(c.bdiValor)].join(";"));
+      /* ⚠ revisão 1.2.613, item 6: peça sem preço entra zerada e o CSV mostrava o preço de venda como se fosse o total (planilha, relatório e Excel já avisavam) */
+      var parcial = this.avisoTotalParcial(orc);
+      if (parcial) rows.push([q(parcial), "", "", "", "", "", "", "", "", "", "", ""].join(";"));
       rows.push(["PRECO DE VENDA", "", "", "", "", "", "", "", "", "", "", n(c.precoVenda)].join(";"));
       return "﻿" + rows.join("\r\n"); // BOM p/ acentos no Excel
     },

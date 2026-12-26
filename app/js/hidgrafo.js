@@ -84,7 +84,7 @@
     var BI = dep("BimInst", "./biminst.js"), TOL = BI ? BI.TOL : null;
     var quer = {}; arr(sistemas).forEach(function (s) { quer[s] = 1; });
     var trechos = arr(R && R.trechos).filter(function (t) { return quer[t.sistema]; });
-    var famId = {}, tipoDe = {}; arr(estado && estado.familias).forEach(function (f) { famId[f.id] = f.famId; tipoDe[f.id] = f.tipoId; });
+    var famId = {}, tipoDe = {}, usoDe = {}; arr(estado && estado.familias).forEach(function (f) { famId[f.id] = f.famId; tipoDe[f.id] = f.tipoId; usoDe[f.id] = f.inst && f.inst.Uso != null ? String(f.inst.Uso) : ""; });
 
     /* 1) pontos → nós (pontas a menos de TOL são o mesmo nó) */
     var pts = [], idxT = {};
@@ -122,7 +122,7 @@
       else if (lg.tipo === "peca") { if (pecaDe[lg.alvo] == null) pecaDe[lg.alvo] = n; else une(pecaDe[lg.alvo], n); }
       else if (lg.tipo === "aparelho" && /:saida2$/.test(String(lg.alvo))) (saida2De[lg.famInst] = saida2De[lg.famInst] || []).push(n);
       else if (lg.tipo === "aparelho" && HPZ && HPZ.equipamento(famId[lg.famInst])) (equipNo[lg.famInst] = equipNo[lg.famInst] || {})[String(lg.alvo).slice(String(lg.famInst).length + 1)] = n;
-      else if (lg.tipo === "aparelho") aparelhoDe[n] = { conector: lg.alvo, famInst: lg.famInst, famId: famId[lg.famInst] || null, cid: String(lg.alvo).slice(String(lg.famInst).length + 1), pontoAgua: lg.pontoAgua || null };   /* M2 (frente 1c): a peça do ponto de água (joelho/luva com bucha) para a perda localizada */
+      else if (lg.tipo === "aparelho") aparelhoDe[n] = { conector: lg.alvo, famInst: lg.famInst, famId: famId[lg.famInst] || null, tipoId: tipoDe[lg.famInst] || null, uso: usoDe[lg.famInst] || "", cid: String(lg.alvo).slice(String(lg.famInst).length + 1), pontoAgua: lg.pontoAgua || null };   /* M2 (frente 1c): a peça do ponto de água (joelho/luva com bucha) para a perda localizada */
       else if (lg.tipo === "acessorio") (faces[lg.famInst] = faces[lg.famInst] || []).push({ no: n, face: String(lg.alvo).slice(-1) });
     });
 

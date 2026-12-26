@@ -1285,6 +1285,12 @@
           ["antes", "depois"].forEach(function (q) { Object.keys(o.nivelMover[q] || {}).slice(0, 200).forEach(function (k) { var v = Number(o.nivelMover[q][k]); if (isFinite(v) && Math.abs(v) < 1e4) nm[q][String(k).slice(0, 120)] = v; }); });
           if (Object.keys(nm.antes).length) l.nivelMover = nm;
         }
+        /* DETALHE por retângulo (js/bimmodelovista.js criarDetalhe): a vista criada vai junto no lote das chamadas, para o
+           Desfazer/Refazer tirar e devolver as duas coisas de uma vez. Só estado de VISTA passa. */
+        if (Array.isArray(o.vistaMuda)) {
+          var vm = o.vistaMuda.filter(function (m) { return !!m && m.a === "vistas" && typeof m.k === "string" && /^d2v-/.test(m.k); }).slice(0, 4);
+          if (vm.length) l.vistaMuda = vm;
+        }
         return l;
       });
       function fin(v) { return typeof v === "number" && isFinite(v); }

@@ -291,14 +291,31 @@
     for (var i = 0; i < linhas.length; i += por) pg.push(linhas.slice(i, i + por));
     return pg;
   }
-  /* a folha do quadro de pressões: c.linhasPontos (já paginadas), c.titulo; api: { larg, AP (tituloVista), titulo (mm), h } */
+  /* ⚠ 25/12/2026: o quadro de pressões de uma casa ocupava uma folha A1 sozinho (um quarto usado). Ele desce para o vão da última folha do quadro de materiais quando CABE INTEIRO,
+     em uma coluna ou em duas lado a lado; não cabendo, segue na folha dele (nunca encolhe a letra nem corta ponto). */
+  /* em duas colunas os títulos das pressões abreviam (a unidade já está no subtítulo): por extenso, as duas tabelas passavam 1 cm da folha */
+  function cabPontos(nc) { return nc > 1 ? CAB_PONTOS.map(function (t) { return t.replace("P DINÂMICA (kPa)", "P DIN.").replace("P ESTÁTICA (kPa)", "P EST.").replace("P MÍNIMA (kPa)", "P MÍN."); }) : CAB_PONTOS; }
+  function altPontos(n) { return (n + 1) * K.letra * K.linhaF + K.letra * 2.6; }
+  function encaixePontos(linhas, w, h, titulo, api) {
+    var rows = arr(linhas).map(celulasPonto), nc;
+    for (nc = 1; nc <= 2; nc++) {
+      var wT = largurasColunas(cabPontos(nc), rows, { larg: api.larg, h: K.letra }).reduce(function (a, b) { return a + b; }, 0);
+      var por = Math.ceil(rows.length / nc), hh = titulo + altPontos(por);
+      if (nc * wT + (nc - 1) * K.letra * 4 + 8 <= w && hh <= h) return { cols: nc, por: por, h: hh };   // hid:ok margem lateral da folha (mm de papel)
+    }
+    return null;
+  }
+  /* a folha (ou o bloco) do quadro de pressões: c.linhasPontos (já paginadas), c.titulo, c.colunasPontos; api: { larg, AP (tituloVista), titulo (mm), h } */
   function folhaPontos(c, api) {
-    var D = c.D, a = c.geo.area, rows = arr(c.linhasPontos).map(celulasPonto);
-    c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "Valores do resultado do Dimensionar - pressões em kPa; vazão em L/s");
+    var D = c.D, a = c.geo.area, rows = arr(c.linhasPontos).map(celulasPonto), nc = c.colunasPontos || 1, por = Math.ceil(rows.length / nc), x = a.x + 4, yFim = 0, k;
+    c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "Valores do resultado do Dimensionar - pressões em kPa; vazão em L/s" + (nc > 1 ? " (DIN. = dinâmica, EST. = estática, MÍN. = mínima)" : ""));
     var neg = function (l, i) { return i === 8 && l[8] !== "SIM"; };
-    var t = tabela(D, a.x + 4, a.y + api.titulo, CAB_PONTOS, rows, { larg: api.larg, h: K.letra }, { vermelho: neg, dir: function (i) { return i >= 3 && i <= 7; } });
+    for (k = 0; k < nc; k++) {
+      var t = tabela(D, x, a.y + api.titulo, cabPontos(nc), rows.slice(k * por, (k + 1) * por), { larg: api.larg, h: K.letra }, { vermelho: neg, dir: function (i) { return i >= 3 && i <= 7; } });
+      x += t.w + K.letra * 4; yFim = Math.max(yFim, t.y);
+    }
     var ve = c.estaticaMax, lim = ve && fin(ve.limite) ? "; P estática ≤ " + br(ve.limite, K.casas.pressao_kpa) + " kPa" + (ve.item ? " (" + ve.norma + ", " + ve.item + ")" : "") : "";
-    D.texto(a.x + 4, t.y + K.letra * 1.6, "ATENDE = P dinâmica ≥ P mínima da peça" + lim + ", como no resultado do Dimensionar; PENDENTE = não verificado, nunca aprovado.", K.letra * 0.9, { attr: ' data-analista="nota"' });
+    D.texto(a.x + 4, yFim + K.letra * 1.6, "ATENDE = P dinâmica ≥ P mínima da peça" + lim + ", como no resultado do Dimensionar; PENDENTE = não verificado, nunca aprovado.", K.letra * 0.9, { attr: ' data-analista="nota"' });
     return { escala: "SEM ESCALA" };
   }
 
@@ -451,7 +468,7 @@
     tubosQueda: tubosQueda, uhcPorParte: uhcPorParte, textoTQ: textoTQ, textoUhc: textoUhc,
     numeracaoConexoes: numeracaoConexoes,
     redeExterna: redeExterna, notaLigacao: notaLigacao, NOTA_RECOBRIMENTO: NOTA_RECOBRIMENTO,
-    folhaPontos: folhaPontos, folhaRedeExterna: folhaRedeExterna, _dep: dep
+    folhaPontos: folhaPontos, encaixePontos: encaixePontos, folhaRedeExterna: folhaRedeExterna, _dep: dep
   };
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasAnalista;
   if (typeof window !== "undefined") window.HidPranchasAnalista = HidPranchasAnalista;

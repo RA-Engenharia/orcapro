@@ -137,7 +137,12 @@
     return { cena: cena, soltar: function () { cena.traverse(function (o) { if (o.material && o.material.dispose) o.material.dispose(); if (o.geometry && o.geometry.dispose) o.geometry.dispose(); }); } };
   }
 
-  var BimCorViva = { BRANCO_NEVE: BRANCO_NEVE, CONCRETO: CONCRETO, CONCRETO_ARMADO: CONCRETO_ARMADO, LUZ: LUZ, SALA: SALA, ESTUDIO: ESTUDIO, RESPOSTA: RESPOSTA, luzNaFace: luzNaFace, FOLGA_SOMBRA: FOLGA_SOMBRA, viesDaSombra: viesDaSombra, GLSL: GLSL, GANCHO: GANCHO, tom: tom, instalar: instalar, nome: nome, ambiente: ambiente };
+  /* FOLHAGEM (25/12/2026): folha, flor e tronco de planta (js/familiaspais.js) são lâminas finas aos milhares; a linha de contorno de cada uma, somada,
+     virava uma mancha cinza por cima do verde. No sombreado e no realista a planta vai SEM contorno; na linha oculta as arestas são o desenho dela.
+     Grama e forração ficam de fora: ali a linha delimita o canteiro. */
+  function ehFolhagem(nome) { return /^(folha (verde|variegada)|flor |tronco palmeira|casca de arvore)/i.test(String(nome || "")); }
+
+  var BimCorViva = { ehFolhagem: ehFolhagem, BRANCO_NEVE: BRANCO_NEVE, CONCRETO: CONCRETO, CONCRETO_ARMADO: CONCRETO_ARMADO, LUZ: LUZ, SALA: SALA, ESTUDIO: ESTUDIO, RESPOSTA: RESPOSTA, luzNaFace: luzNaFace, FOLGA_SOMBRA: FOLGA_SOMBRA, viesDaSombra: viesDaSombra, GLSL: GLSL, GANCHO: GANCHO, tom: tom, instalar: instalar, nome: nome, ambiente: ambiente };
   if (!global.BimCorViva) global.BimCorViva = BimCorViva;   /* o js/bim.js também o importa (demo do site): vale o que o app carregou, que é o da versão */
   if (typeof module !== "undefined" && module.exports) module.exports = BimCorViva;
 })(typeof window !== "undefined" ? window : globalThis);

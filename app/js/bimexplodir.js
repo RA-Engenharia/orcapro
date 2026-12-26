@@ -30,6 +30,9 @@
   var DURACAO = 1800;     /* ms da animação padrão (900 até 03/11/2026: o Rogério pediu 50% mais lenta) */
   var FOLGA_AUTO = 0.25;  /* folga do modo automático: fração da altura média do pavimento */
   var ALTURA_PADRAO = 3;  /* m — só quando o modelo não diz a altura de NENHUM pavimento */
+  var FOLGA_EDITOR = 0.8; /* modelo feito aqui: abre o bastante para ver dentro de cada pavimento */
+  var PE_PADRAO = 2.8;    /* m — o pé-direito do último nível quando ele não declara o dele */
+  var ABAIXO_NIVEL = 0.6; /* m — laje, viga, forro e o esgoto sob a laje ficam até isto ABAIXO do nível, e são dele */
   var EPS = 1e-9;
 
   function ehNum(x) { return typeof x === "number" && isFinite(x); }
@@ -104,11 +107,28 @@
     }
     /* o modelo TEM carimbos mas todos zerados: não há o que explodir, e o automático não deve inventar */
     if (temCarimbo) return { modos: [], desl: desl, auto: false };
-    return planoAutomatico(lista);
+    return planoAutomatico(lista, opts.folga);
+  }
+
+  /* MODELO FEITO NO EDITOR (25/12/2026): a peça não guarda o pavimento dela, e a casa de dois andares respondia "tem um só pavimento: não há o que
+     explodir". O pavimento sai da COTA: `niveis` = [{nome, y, pe}] do projeto, na cena. Cada nível vai até o de cima; o que passa do pé-direito do último
+     é a cobertura, que sobe à parte (a casa térrea também abre: o telhado sai e o interior aparece). → [{nome, y0, y1}] de baixo para cima */
+  function faixasDosNiveis(niveis) {
+    var L = arr(niveis).filter(function (n) { return n && ehNum(n.y); }).slice().sort(function (a, b) { return a.y - b.y; }), out = [];
+    L.forEach(function (n, i) { out.push({ nome: txt(n.nome) || "Nível " + (i + 1), y0: n.y, y1: i + 1 < L.length ? L[i + 1].y : n.y + (ehNum(n.pe) && n.pe > 1 ? n.pe : PE_PADRAO) }); });
+    if (out.length) { var u = out[out.length - 1]; out.push({ nome: "Cobertura", y0: u.y1, y1: u.y1 + 1 }); }
+    return out;
+  }
+  /* a faixa da peça que COMEÇA na cota y0 (a mais alta que ela alcança); abaixo do 1º nível (fundação, terreno) é do 1º */
+  function pavimentoDaCota(y0, faixas) {
+    var F = arr(faixas), r = F[0] || null;
+    if (!ehNum(y0)) return r;
+    for (var i = 1; i < F.length; i++) if (y0 >= F[i].y0 - ABAIXO_NIVEL) r = F[i];
+    return r;
   }
 
   /* sem carimbo: os pavimentos sobem. Precisa de ≥ 2 pavimentos (com um só não há o que afastar → modos vazio) */
-  function planoAutomatico(lista) {
+  function planoAutomatico(lista, fracao) {
     var pavs = [], idx = {}, i;
     for (i = 0; i < lista.length; i++) {
       var p = lista[i]; if (!p || p.uid == null || p.pav == null || txt(p.pav) === "") continue;
@@ -125,7 +145,7 @@
     pavs.sort(function (a, b) { return temY ? (a.y0 - b.y0) || (a.ordem - b.ordem) : (a.ordem - b.ordem); });
     var soma = 0, n = 0;
     pavs.forEach(function (g) { if (isFinite(g.y0) && isFinite(g.y1) && g.y1 > g.y0) { soma += g.y1 - g.y0; n++; } });
-    var altura = n ? soma / n : ALTURA_PADRAO, folga = FOLGA_AUTO * altura;
+    var altura = n ? soma / n : ALTURA_PADRAO, folga = (ehNum(fracao) && fracao > 0 ? fracao : FOLGA_AUTO) * altura;
     var niveis = {}, cnt = 0;
     pavs.forEach(function (g, ix) {
       var dy = ix * folga; if (dy <= EPS) return;
@@ -342,7 +362,7 @@
   }
 
   var Explodir = {
-    ORDEM: ORDEM, DURACAO: DURACAO, FOLGA_AUTO: FOLGA_AUTO,
+    ORDEM: ORDEM, DURACAO: DURACAO, FOLGA_AUTO: FOLGA_AUTO, FOLGA_EDITOR: FOLGA_EDITOR, faixasDosNiveis: faixasDosNiveis, pavimentoDaCota: pavimentoDaCota,
     lerCarimbo: lerCarimbo, paraCena: paraCena, ehIdentidade: ehIdentidade, plano: plano,
     suave: suave, novoEstado: novoEstado, ir: ir, passo: passo,
     caixaDoCarimbo: caixaDoCarimbo, caixaDosPontos: caixaDosPontos, cantos: cantos, uniao: uniao, desloca: desloca, pontoDoFuro: pontoDoFuro, distanciaParaCaber: distanciaParaCaber,

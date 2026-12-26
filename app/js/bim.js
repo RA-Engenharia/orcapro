@@ -2850,6 +2850,28 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try { sc.background = new THREE.Color(0xffffff); renderer.autoClear = true; renderer.clippingPlanes = []; renderer.render(sc, cam); }
     finally { renderer.autoClear = ac; renderer.clippingPlanes = pl; lixo.forEach(function (q) { q.dispose(); }); }
   }
+  /* as peças que a foto do detalhe isométrico mostrou, em LINHAS (para o DXF): as mesmas malhas, cortadas pela mesma caixa,
+     no mesmo plano de projeção. Parede e piso são véu: têm aresta e não escondem o tubo (js/biminstsombra.js vetor). */
+  function arestasDaFoto(malhas, o, sR, sU, Rn, Un, Vn, T) {
+    var SB = window.HidSombra; if (!SB || !SB.vetor) return null;
+    var els = {}, ord = [], nm3 = new THREE.Matrix3(), i = 0;
+    malhas.forEach(function (m) {
+      var ud = m.userData || {}, geo = m.geometry, pa = geo && geo.attributes && geo.attributes.position, nmM = m.material && m.material.name; if (!pa) return;
+      if (ud.decal || ud.semIfc || nmM === 'inst:marca' || nmM === 'inst:marcacao') return;   /* a marca impressa é textura: em linha virava um retângulo solto no meio do tubo */
+      var na = geo.attributes.normal, pp = ud.instPapel, veu = !pp && !ud.instFam;
+      nm3.getNormalMatrix(m.matrixWorld);
+      var ml = SB.malhaNaCaixa(SB.malhaMundo(pa.array, na ? na.array : null, geo.index ? geo.index.array : null, pa.count, m.matrixWorld.elements, nm3.elements, [1, 1, 1]), o.min, o.max);
+      if (!ml.idx.length) return;
+      /* cada malha da parede é uma camada: juntas num elemento só, a aresta entre elas sumiria; a peça de várias malhas é uma só */
+      var k = veu ? 'veu' + (i++) : String(ud.expressID);
+      if (!els[k]) { els[k] = { id: String(ud.expressID), papel: pp || (veu ? 'peca' : 'louca'), ifc: String(ud.tipo || (veu ? 'IFCWALL' : 'IFCSANITARYTERMINAL')), veu: veu, malhas: [], cor: pp === 'tubo' ? (o.detalhe.cores || {})[ud.instSis || ud._sisK || ''] : null }; ord.push(k); }
+      els[k].malhas.push(ml);
+    });
+    var cor = {}; ord.forEach(function (k) { if (els[k].cor) cor[els[k].id] = els[k].cor; });
+    var L = SB.vetor(ord.map(function (k) { return els[k]; }), { O: [T.x, T.y, T.z], r: [Rn.x, Rn.y, Rn.z], up: [Un.x, Un.y, Un.z], dir: [-Vn.x, -Vn.y, -Vn.z] }, { ppm: 1200 });
+    /* só a parede e a laje fecham nas bordas do recorte (como na foto); da peça, a linha do corte também aparece */
+    return L.map(function (q) { return { seg: [q.seg[0] * sR + o.uT, q.seg[1] * sU + o.vT, q.seg[2] * sR + o.uT, q.seg[3] * sU + o.vT], ifc: q.ifc, papel: q.papel, veu: q.veu, cor: cor[q.id] || null }; });
+  }
   S._fotoIso = function (o) {
     var W = Math.max(400, Math.min(4096, Math.round(+o.largura || 2200))), du = o.u1 - o.u0, dv = o.v1 - o.v0;
     if (!(du > 0 && dv > 0)) return { ok: false, erro: 'recorte vazio' };
@@ -2867,9 +2889,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       grid.visible = false; scene.background = new THREE.Color(0xffffff);
       /* 17/11/2026 (o Rogério: "o piso esconde tubos e conexões"; a parede e o piso saíam CINZA OPACOS na foto): os ACABAMENTOS são grupos FORA do modelo — pintura das paredes (p4-pinturas),
          piso (acab-pisos), fases e ambientes 2D — e o semArquitetura só olhava as malhas do modelo. Na foto da prancha eles ficam ocultos (a arquitetura é o contorno desenhado pela folha). */
-      if (o.semArquitetura || o.soLinhas) { bk.grp = []; scene.children.forEach(function (g0) { if (g0.name && /^(p4-pinturas|acab-pisos|p10-fases|p2d-ambientes|p11-divisa-linha|pag-paginacao)$/.test(g0.name) && g0.visible !== false) { bk.grp.push([g0, g0.visible]); g0.visible = false; } });
+      if (o.semArquitetura || o.soLinhas || o.detalhe) { bk.grp = []; scene.children.forEach(function (g0) { if (g0.name && /^(p4-pinturas|acab-pisos|p10-fases|p2d-ambientes|p11-divisa-linha|pag-paginacao)$/.test(g0.name) && g0.visible !== false) { bk.grp.push([g0, g0.visible]); g0.visible = false; } });
         /* a GRADE DE EIXOS (linha azul tracejada e bolinha) é da tela: fica solta na cena, fora do modelo, e saía na folha de esgoto como um tubo fino azul (22/12/2026) */
-        if (o.soInstalacao) (edit.b2objs || []).forEach(function (g1) { if (g1.userData && g1.userData.eixoId != null && g1.visible !== false) { bk.grp.push([g1, g1.visible]); g1.visible = false; } });
+        if (o.soInstalacao || o.detalhe) (edit.b2objs || []).forEach(function (g1) { if (g1.userData && g1.userData.eixoId != null && g1.visible !== false) { bk.grp.push([g1, g1.visible]); g1.visible = false; } });
         /* 23/12/2026: as COTAS E LINHAS DE TELA soltas na cena (fora do modelo) saíam como riscos azuis sem número em toda folha do hidro (visto num projeto real: planta, isométrico e detalhe).
            O desenho da folha é do gerador; linha e texto que não são filhos de peça do modelo não entram na foto. As arestas da foto nascem DENTRO das malhas e ficam. */
         (function soltas(g2) { (g2.children || []).forEach(function (q) { if (q === modelRoot) return; if ((q.isLine || q.isSprite) && q.visible !== false) { bk.grp.push([q, q.visible]); q.visible = false; } else soltas(q); }); })(scene); }
@@ -2909,7 +2931,53 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
          meio-tom; na de esgoto, o inverso; e o esgoto é VERDE, que é a cor da legenda"). o.foco = ['agua'] | ['esgoto'] | ambos:
          o sistema da folha sai na cor da LEGENDA da prancha (AF azul, AQ vermelho, ES/VE verde), o outro em cinza claro translúcido.
          Troca o material só durante a foto (volta no finally); louça e arquitetura ('outros') ficam como estão. */
-      if (o.foco && o.foco.length) {
+      /* DETALHE ISOMÉTRICO (js/detalhecorte.js planejarIso): tubo na cor do sistema e conexão cinza, os dois com contorno; a parede
+         do FUNDO em creme quase transparente e a da frente fora; laje e piso leves; louça em linha fina; o resto não entra */
+      if (o.detalhe) {
+        var DT = o.detalhe, ehFundoP = {}, ehLoucaD = {}, MATd = {};
+        (DT.paredes || []).forEach(function (k0) { ehFundoP[k0] = 1; }); (DT.loucas || []).forEach(function (k0) { ehLoucaD[k0] = 1; });
+        var sol = function (nome, cor, op, emis) { if (!MATd[nome]) MATd[nome] = new THREE.MeshStandardMaterial({ color: cor, emissive: cor, emissiveIntensity: emis == null ? 0.45 : emis, roughness: 0.85, metalness: 0, envMapIntensity: 0.1, transparent: op < 1, opacity: op, depthWrite: op >= 1, side: THREE.DoubleSide }); return MATd[nome]; };
+        /* sem tone mapping: o branco da louça e o creme saem exatamente a cor pedida */
+        var liso = function (nome, cor) { if (!MATd[nome]) MATd[nome] = new THREE.MeshBasicMaterial({ color: cor, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }); return MATd[nome]; };
+        /* VÉU (parede do fundo, laje): mistura pelo MENOR valor. A parede em camadas são várias malhas — com transparência comum
+           elas se somavam até ficar opaca; assim não somam, e o tubo atrás continua na cor dele */
+        var veu = function (nome, cor) { var mv = liso(nome, cor); mv.transparent = true; mv.depthWrite = false; mv.blending = THREE.CustomBlending; mv.blendEquation = THREE.MinEquation; return mv; };
+        var vazioD = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, colorWrite: false, depthWrite: false }); MATd.vazio = vazioD;
+        var linha = function (cor) { var n0 = 'ln' + cor; if (!MATd[n0]) MATd[n0] = new THREE.LineBasicMaterial({ color: cor }); return MATd[n0]; };
+        /* o CONTORNO de sólido redondo: a casca de trás, inchada pela normal (a aresta do three não desenha a silhueta do cilindro) */
+        var casca = new THREE.MeshBasicMaterial({ color: 0x1c1c1c, side: THREE.BackSide }); MATd.casca = casca;
+        var folga = (o.u1 - o.u0) / W * 2.2;
+        casca.onBeforeCompile = function (sh) { sh.uniforms.uFolga = { value: folga }; sh.vertexShader = 'uniform float uFolga;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normalize(normal) * uFolga;'); };
+        casca.customProgramCacheKey = function () { return 'det-casca'; };
+        var mostra = [];   /* o que entra na foto (mesmo a peça que a tela desenha pelo mesclado) */
+        var trocar = function (m, mat) { bk.trocas.push([m, m.material]); m.material = mat; if (mat !== vazioD) mostra.push(m); };
+        var fora = function (m) { trocar(m, vazioD); bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; };
+        var arestas = function (m, cor, ang) {
+          try { if (!m.geometry) return; var ln = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, ang || 30), linha(cor)); ln.userData._ctrFoto = true; ln.renderOrder = 3; m.add(ln); (bk.ctr = bk.ctr || []).push([m, ln]); } catch (_) {}
+        };
+        bk.trocas = []; bk.matsFoco = MATd; bk.esc = bk.esc || []; bk.mostra = mostra;
+        var alvosM = []; todasMalhas(function (m) { if (m.isMesh && !m.userData._casca) alvosM.push(m); });
+        alvosM.forEach(function (m) {
+          var ud = m.userData || {}, id = String(ud.expressID), tipo = String(ud.tipo || '').toUpperCase(), pp = ud.instPapel;
+          if (ehLoucaD[id] && ud.instFam) { trocar(m, liso('louca', 0xfdfdfd)); arestas(m, 0x7a7a7a, 32); return; }
+          if (pp) {
+            var sis = ud.instSis || ud._sisK || '';
+            if (/^(eletrica|bandeja|ar|frigorigeno)$/.test(sis) || ['tubo', 'conexao', 'peca', 'acessorio', 'pontoAgua'].indexOf(pp) < 0) { fora(m); return; }
+            if (pp === 'tubo') {
+              if (!MATd['t' + sis]) { var cT = new THREE.Color(DT.cores[sis] || '#888888'); MATd['t' + sis] = new THREE.MeshStandardMaterial({ color: cT.clone().multiplyScalar(0.12), emissive: cT, emissiveIntensity: 0.6, roughness: 0.9, metalness: 0, envMapIntensity: 0.05 }); }
+              trocar(m, MATd['t' + sis]);
+            }
+            else trocar(m, sol('cx', 0xbab5ae, 1, 0.12));
+            try { if (m.geometry && m.geometry.attributes.normal) { var cs = new THREE.Mesh(m.geometry, casca); cs.userData._casca = true; m.add(cs); (bk.casca = bk.casca || []).push([m, cs]); } } catch (_) {}
+            if (pp !== 'tubo') arestas(m, 0x3a3a3a, 40);
+            return;
+          }
+          if (/^IFCWALL/.test(tipo) && ehFundoP[id]) { trocar(m, veu('parede', 0xfbf4e0)); arestas(m, 0x9a9488, 30); return; }
+          if (/^IFC(SLAB|COVERING)/.test(tipo)) { trocar(m, veu('piso', 0xeceeef)); arestas(m, 0x8c8c8c, 30); return; }
+          fora(m);
+        });
+        try { sincronizarAgregado(); } catch (_) {}
+      } else if (o.foco && o.foco.length) {
         try { construirSisIdx(); } catch (_) {}
         var focA = o.foco.indexOf('agua') >= 0, focE = o.foco.indexOf('esgoto') >= 0;
         var mF = function (c, op, solida, semBrilho) { return new THREE.MeshStandardMaterial({ color: c, emissive: ((op < 1 && !solida) || semBrilho) ? 0x000000 : c, emissiveIntensity: o.volumes ? 0.16 : 0.45, roughness: 0.85, metalness: 0, envMapIntensity: 0.15, transparent: op < 1, opacity: op, depthWrite: (op >= 1 || !!solida), side: THREE.DoubleSide }); };
@@ -3076,6 +3144,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       /* ⚠ agregação ADIADA (edição com a planta na frente): sem foco/seleção/isolamento nenhuma chamada acima sincroniza, e a foto da prancha
          sairia com o mesclado antigo (revisão cruzada 20/12/2026). Sincroniza SEMPRE antes de desenhar — sem adiar. */
       try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}
+      /* DETALHE ISOMÉTRICO: a foto é peça por peça. O mesclado só tem cor por vértice e acende a luz por conta dele (o creme da
+         parede virava cinza): sai só durante a foto, e as peças da foto voltam para a câmera */
+      if (o.detalhe) {
+        bk.cam = [];
+        scene.traverse(function (g) { if (g.userData && g.userData.agregado && g.visible) { bk.cam.push([g, g.visible, g.layers.mask]); g.visible = false; } });
+        (bk.mostra || []).forEach(function (m) { bk.cam.push([m, m.visible, m.layers.mask]); m.visible = true; m.layers.set(0); });
+      }
       renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
       if (o.volumes && o.volumes.length) {
         desenharVolumes(o.volumes, cam, W);
@@ -3085,6 +3160,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
       var x2 = c2.getContext('2d'); x2.fillStyle = '#ffffff'; x2.fillRect(0, 0, W, H); x2.drawImage(cv, 0, 0, W, H, 0, 0, W, H);
       out = { ok: true, volumes: (o.volumes || []).length, url: c2.toDataURL('image/jpeg', 0.92), w: W, h: H, nFoco: bk.trocas ? bk.trocas.length : 0 };
+      if (o.vetor && o.detalhe) out.vetor = arestasDaFoto(bk.mostra || [], o, sR, sU, Rn, Un, Vn, T);
       /* DIAGNÓSTICO (só leitura, para a prova das pranchas): o que a foto mostra dentro do recorte — o tipo, o sistema, o papel, a cor e a caixa de cada malha visível */
       if (o.diagMalhas) {
         out.topo = scene.children.map(function (g) { var nm = 0; g.traverse(function (q) { if (q.isMesh) nm++; }); return { t: g.type, n: g.name || null, vis: g.visible, filhos: g.children.length, malhas: nm }; });
@@ -3112,6 +3188,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (bk.esc) for (var ie0 = bk.esc.length - 1; ie0 >= 0; ie0--) bk.esc[ie0][0].visible = bk.esc[ie0][1];   /* ordem inversa: a malha tocada duas vezes volta ao 1º valor salvo */
       if (bk.voltaSo) { try { bk.voltaSo(); } catch (_) {} }   /* o Isolar da tela volta a esconder o que escondia (depois do bk.esc: o que a vista da prancha escondeu e o Isolar também fica como estava) */
       if (bk.ocultou) { try { sincronizarAgregado(); } catch (_) {} }
+      if (bk.cam) for (var ic0 = bk.cam.length - 1; ic0 >= 0; ic0--) { bk.cam[ic0][0].visible = bk.cam[ic0][1]; bk.cam[ic0][0].layers.mask = bk.cam[ic0][2]; }
+      if (bk.casca) bk.casca.forEach(function (t) { try { t[0].remove(t[1]); } catch (_) {} });   /* a geometria é a da peça: não se descarta */
       if (bk.ctr) bk.ctr.forEach(function (t) { try { t[0].remove(t[1]); t[1].geometry.dispose(); } catch (_) {} });
       if (bk.grp) bk.grp.forEach(function (t) { t[0].visible = t[1]; });   /* volta ao valor que tinha (salvo antes de esconder) */
       if (bk.ln) bk.ln.forEach(function (t) { try { t[0].remove(t[1]); } catch (_) {} });   /* as arestas ficam no cache (não descarta a geometria) */
@@ -7680,6 +7758,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   S._linhaOn = function () { return !!EST.luz; };
   /* ---- linha oculta: as arestas (uma malha por modelo) ---- */
+  /* planta (folha, flor, tronco): pelo nome do material — o de verdade, quando a cor da tela é trocada por outro material */
+  function ehFolhagem(m) {
+    var u = m.material && m.material.userData, o = u && u.matOrig && u.matOrig.userData;
+    if (m.userData && m.userData.folhagem) return true;
+    return BimCorViva.ehFolhagem((u && u.nomeMaterial) || (o && o.nomeMaterial));
+  }
   function estArestasMontar(mo) {
     var t0 = (typeof performance !== 'undefined') ? performance.now() : 0;
     var orig = S._origemAgreg || texAncora(), faixas = [], tot = 0, pulados = 0;
@@ -7691,7 +7775,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var rv = m.geometry.rev2d;   /* REVESTIMENTO COM VOLUME: as linhas vêm prontas do motor (a borda sempre; o contorno de cada pedra só na linha oculta) */
       if (!rv && nVerts(m.geometry) > SNAP_MAX_VERT) { pulados++; return; }
       var arr = arestasDe(m.geometry);
-      if (arr.length) { faixas.push({ ref: m, ini: tot / 3, n: arr.length / 3, arr: arr, M: (m.userData._matFechada || m.matrix).elements }); tot += arr.length; }
+      if (arr.length) { faixas.push({ ref: m, ini: tot / 3, n: arr.length / 3, arr: arr, soLinha: ehFolhagem(m), M: (m.userData._matFechada || m.matrix).elements }); tot += arr.length; }
       if (rv && rv.pecas && rv.pecas.length) { faixas.push({ ref: m, ini: tot / 3, n: rv.pecas.length / 3, arr: rv.pecas, soLinha: true, M: (m.userData._matFechada || m.matrix).elements }); tot += rv.pecas.length; }
     });
     /* ⚠ a matriz em double e a origem subtraída ANTES do float32 (a lição da
@@ -13021,8 +13105,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* o topo: o nível de cima (ACIMA DO CORTE) quando ele está de fato acima (≥ 1,5 m do corte); senão 3 m acima do
            corte — o barrilete e o ramal no forro são da planta do pavimento (a mesma faixa da camada do js/bim2dui.js) */
         var topoI = (acimaTopo != null && acimaTopo >= +def.yCorte + 1.5) ? acimaTopo : +def.yCorte + 3.0;
-        var loI = planta ? (+def.yCorte - topoI) : 0, hiI = far - 0.5 + (planta ? 0.8 : 0);
-        instVet.faixa = planta ? [Math.round((+def.yCorte - hiI) * 1000) / 1000, Math.round(topoI * 1000) / 1000] : [0, Math.round(hiI * 1000) / 1000];
+        /* DETALHE por retângulo (js/detalhecorte.js): a tubulação NÃO é cortada pelo plano — o que está entre o plano e a frente
+           do retângulo aparece inteiro (senão a caixa sifonada saía pela metade). Corte e elevação continuam em 0. */
+        var loI = planta ? (+def.yCorte - topoI) : (def.instDetalhe ? -(Math.max(0, +def.instFrente) || 0) : 0), hiI = far - 0.5 + (planta ? 0.8 : 0);
+        instVet.faixa = planta ? [Math.round((+def.yCorte - hiI) * 1000) / 1000, Math.round(topoI * 1000) / 1000] : [Math.round(Math.min(0, loI) * 1000) / 1000, Math.round(hiI * 1000) / 1000];
         var fI = function (p) { return sFn(p[0], p[1], p[2]); };
         /* ISOLAR/OCULTAR na TELA (rodada 3 do Hidro, planta 2D): o desenho vetorial sai da REDE, que ignora o BimSelInst; sem isto o Isolar sistema deixava os tubos dos outros sistemas na planta. Folha/PDF (semTemporario) e o Revelar ocultos continuam com tudo. */
         var ocTela = null; try { var SIv = window.BimSelInst, MVv = window.BimModeloVista; if (SIv && SIv.ocultosMapa && !(SIv.revelando && SIv.revelando()) && !(MVv && MVv._semTemp > 0) && Object.keys(SIv.ocultosMapa()).length) ocTela = S._foraDoCliqueTemp(true); /* o que SEGUE escondido, não a lista: Isolar tipo/pavimento do painel depois do Isolar mostra de novo (revisão 2, N2) */ } catch (eOt) { ocTela = null; }
@@ -13043,10 +13129,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           if (p6Oc && (p6Oc({ tipo: pg.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: pg.id }) || ocultoSis(pg.sistema))) return;
           var cxp = [0, 0, 0]; pg.pts.forEach(function (q) { cxp[0] += q[0] / pg.pts.length; cxp[1] += q[1] / pg.pts.length; cxp[2] += q[2] / pg.pts.length; });
           var fc = fI(cxp); if (fc < loI - 1e-6 || fc > hiI + 1e-6) return;
+          /* DETALHE: o tubo vem inteiro da sombra, que sabe o que está atrás da louça; o disco da "prumada" (tubo visto de
+             topo) furava o vaso por cima — fica só como alvo do clique */
+          var soAlvo = pg.oculto || (def.instDetalhe && instVet.sombra && /p3prum/.test(String(pg.k || '')));
           var c2 = { pts: pg.pts.map(function (q) { return [telaX(q[0], q[1], q[2]), telaY(q[0], q[1], q[2])]; }), fechado: true,
                      /* contorno na pena 4 (~0,2 mm a 1:50, como a referência; a pena 2 dava 0,11) e as faixas de luz do
                         tubo sombreado sem contorno (o traço na cor da própria faixa) */
-                     inst: pg.oculto ? { k: 'p0alvo', pena: 1, cor: '#000000', padrao: 'continua', oculto: true }
+                     inst: soAlvo ? { k: 'p0alvo', pena: 1, cor: '#000000', padrao: 'continua', oculto: true }
                        : { k: pg.k, pena: pg.semContorno ? 1 : 4, cor: pg.semContorno ? pg.preenchCor : '#000000', padrao: 'continua', preench: 'solido', corPreench: pg.preenchCor } };
           if (p6Tag) { c2.t = pg.ifc || 'IFCPIPESEGMENT'; c2.u = 'edit:' + pg.id; }
           cortes.push(c2); instVet.solidos++;
@@ -13057,11 +13146,24 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             (Rr.trechos || []).forEach(function (tq) { trPorId[tq.id] = tq; });
             /* a cor do SISTEMA é a do preenchimento do tubo no padrão de apresentação (a mesma da forma do Alto) */
             var corPre = {}; (Fm.polys || []).forEach(function (pg) { if (pg.papel === 'tubo' && pg.sistema && pg.preenchCor && !corPre[pg.sistema]) corPre[pg.sistema] = pg.preenchCor; });
+            var idLouca = null;
+            if (def.instDetalhe) {
+              idLouca = {};
+              (edit.estado.familias || []).forEach(function (fi) { var fam = famReg.lista[fi.famId]; if (fam && NVi.classeDaCategoria(fam.categoria) === 'aparelho') idLouca[fi.id] = 1; });
+            }
             var corSisS = function (sis) { try { var c = new THREE.Color(corPre[sis] || (BimInst.SISTEMAS[sis] || {}).cor || '#888888'); return [c.r, c.g, c.b]; } catch (e) { return null; } };
             modelRoot.traverse(function (m) {
               var ud = m.userData || {};
-              if (!m.isMesh || !m.geometry || !ud.instPapel || ud.instUnif || !cadeiaVisivel(m)) return;
-              if (['tubo', 'conexao', 'peca', 'acessorio'].indexOf(ud.instPapel) < 0) return;
+              if (!m.isMesh || !m.geometry || ud.instUnif || !cadeiaVisivel(m)) return;
+              /* DETALHE: a louça entra na sombra como "louca" (só a de dentro da profundidade do detalhe) */
+              var papS = ud.instPapel;
+              if (idLouca && ud.instFam && idLouca[ud.expressID]) {
+                var bbL = new THREE.Box3().setFromObject(m), cL = bbL.getCenter(new THREE.Vector3()), fL = fI([cL.x, cL.y, cL.z]);
+                if (fL < loI - 0.35 || fL > hiI + 0.35) return;
+                papS = 'louca';
+              }
+              if (!papS) return;
+              if (['tubo', 'conexao', 'peca', 'acessorio', 'louca'].indexOf(papS) < 0) return;
               if (m.userData && (m.userData.decal || m.userData.semIfc)) return; if (m.material && (m.material.name === 'inst:marca' || m.material.name === 'inst:marcacao')) return;   /* a faixa da MARCAÇÃO do fabricante (textura 0,3 mm acima da peça) não entra na vista 2D: as bordas dela virariam aresta */
               var sisM = sisDe['edit:' + ud.expressID];
               if (p6Oc && (p6Oc(ud) || ocultoSis(sisM))) return;
@@ -13071,9 +13173,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
               var kE = String(ud.expressID != null ? ud.expressID : m.uuid);
               if (!elsS[kE]) {
                 var tq = trPorId[ud.expressID], ex2 = tq ? [(tq.p2.x - tq.p1.x) * r.x + (tq.p2.y - tq.p1.y) * r.y + (tq.p2.z - tq.p1.z) * r.z, -((tq.p2.x - tq.p1.x) * upv.x + (tq.p2.y - tq.p1.y) * upv.y + (tq.p2.z - tq.p1.z) * upv.z)] : null;
-                elsS[kE] = { id: kE, papel: ud.instPapel, eixo2d: ex2, malhas: [], ifc: ud.tipo || '' }; ordS.push(kE);
+                elsS[kE] = { id: kE, papel: papS, eixo2d: ex2, malhas: [], ifc: ud.tipo || '' }; ordS.push(kE);
               }
-              var baseS = SB.corBase(ud.instPapel, mc, instVet.sombra.cor, corSisS(sisM));
+              var baseS = papS === 'louca' ? [1, 1, 1] : SB.corBase(papS, mc, instVet.sombra.cor, corSisS(sisM));
+              /* DETALHE: conexão e peça em cinza claro (o desenho de prancha aprovado); o tubo leva a cor do sistema e o que é
+                 escuro de fábrica (volante, grelha preta) continua escuro */
+              if (def.instDetalhe && papS !== 'tubo' && papS !== 'louca' && Math.max(baseS[0], baseS[1], baseS[2]) > 0.35) { baseS = [0.86, 0.84, 0.82]; baseS.suave = true; }
               /* ⚠ C3 (16/11/2026): as malhas no mundo só são montadas QUANDO PRECISAM (malhaMundo) — com o Worker, a vista
                  já pronta não precisa delas (só da chave), e a montagem de ~1.000 peças pesava na thread da página */
               elsS[kE].malhas.push({ _m: m, base: baseS });
@@ -13120,7 +13225,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             var iniLS = linhas.length;
             rS.arestas.forEach(function (ar) {
               linhas.push(ar.seg.slice()); linhasIfc.push((elsS[ar.id] || {}).ifc || 'IFCPIPESEGMENT'); instVet.linhas++;
-              if (p6Tag) linhasUd.push({ t: (elsS[ar.id] || {}).ifc || 'IFCPIPESEGMENT', u: 'edit:' + ar.id, inst: ar.sil ? { k: 'p5silhueta', pena: 2, cor: '#1c1c1c', padrao: 'continua' } : { k: 'p5aresta', pena: 1, cor: '#1c1c1c', padrao: 'continua' } });   /* a silhueta na pena 2 (a referência tem 0,22 mm de papel), a dobra na 1 */
+              if (p6Tag) linhasUd.push({ t: (elsS[ar.id] || {}).ifc || 'IFCPIPESEGMENT', u: 'edit:' + ar.id, inst: ar.papel === 'louca' ? { k: 'p5louca', pena: 1, cor: '#8c8c8c', padrao: 'continua' } : (ar.sil ? { k: 'p5silhueta', pena: 2, cor: '#1c1c1c', padrao: 'continua' } : { k: 'p5aresta', pena: 1, cor: '#1c1c1c', padrao: 'continua' }) });   /* a silhueta na pena 2 (a referência tem 0,22 mm de papel), a dobra na 1 */
             });
             /* C3: a vista saiu SEM a sombra pronta — o que o Bim2D precisa para pôr a sombra no lugar quando o Worker
                responder, sem extrair a vista de novo (Bim2D._aplicarSombra): onde as arestas da sombra começam nas linhas e
@@ -13156,7 +13261,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             /* o registro (peça do sistema) em contorno PRETO fino, como a conexão; a louça e o equipamento em MEIO-TOM, atrás
                (chave "fundo": desenhada antes dos cortes — js/bimmodelovista.js classificar) */
             var estS = function (u) { if (sisDe[u]) return { k: 'p4acess', pena: 2, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 2 }; };
-            (rI.cortes || []).forEach(function (c) { var es2 = estS(c.u); if (es2) c.inst = es2; if (!p6Tag) { delete c.t; delete c.u; } cortes.push(c); instVet.solidos++; });
+            /* DETALHE com sombra: a louça vem de lá (inteira e escondendo o que está atrás); o traço cortado dela sai daqui */
+            var doDetalhe = function (u) { return !!(def.instDetalhe && instVet.sombra && idLoucaV[String(u || '').replace(/^edit:/, '')]); };
+            var idLoucaV = {};
+            if (def.instDetalhe) (edit.estado.familias || []).forEach(function (fi) { var fam = famReg.lista[fi.famId]; if (fam && NVi.classeDaCategoria(fam.categoria) === 'aparelho') idLoucaV[fi.id] = 1; });
+            (rI.cortes || []).forEach(function (c) { if (doDetalhe(c.u)) return; var es2 = estS(c.u); if (es2) c.inst = es2; if (!p6Tag) { delete c.t; delete c.u; } cortes.push(c); instVet.solidos++; });
             /* ⚠ PESO DA LOUÇA (20/12/2026): os traços da louça (bacia, cuba, caixa sifonada…) saem da malha no detalhe
                máximo — ~6 mil por vaso, e cada peça a mais pesava a planta inteira (SVG, cortes, o mouse sobre ela).
                Por peça, viram poucas linhas (BimFluidez.simplificarTracos, 3 mm). O registro (contorno preto) fica como
@@ -13164,6 +13273,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             var porPeca = {}, ordPeca = [], simpl = (typeof window !== 'undefined' && window.BimFluidez) && window.BimFluidez.simplificarTracos;
             (rI.linhas || []).forEach(function (l, il) {
               var ud2 = (rI.linhasUd || [])[il] || {}, es3 = estS(ud2.u);
+              if (doDetalhe(ud2.u)) return;
               if (simpl && es3 && es3.k === 'louca') {
                 var kp = String(ud2.u == null ? '' : ud2.u);
                 if (!porPeca[kp]) { porPeca[kp] = { l: [], i: [] }; ordPeca.push(kp); }
@@ -15503,6 +15613,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (s.esq) { m.userData.esq = true; if (!matSobre && m.material && m.material.userData && m.material.userData.famPBR) m.userData.instPorMat = true; }
       if (s.id != null) m.userData.famSolido = s.id;   /* PORTA: a planta reconhece o sólido da folha (js/simboloporta.js) */
       if (s.marca) { m.userData.semIfc = true; m.userData.decal = true; m.castShadow = false; }   /* FAMÍLIAS R2: a gravação fica fora do SketchUp, da vista 2D e da sombra (como no biminstui) */
+      if (BimCorViva.ehFolhagem(s.material)) m.userData.folhagem = true;   /* a planta não leva contorno (ehFolhagem): a marca é da PEÇA, porque o material da tela muda com o foco da disciplina e a seleção */
       if (s.parte) m.userData.parte = s.parte;   /* PARTE MÓVEL (porta, folha, gaveta — js/partesmoveis.js): o clique do 3D abre só ela */
       if (/^água da piscina$/i.test(String(s.material || ''))) m.userData.sem2d = true;
       if (s.interno) m.userData.sem2d = true;   /* peça INTERNA da família (sifão, cesto da caixa de gordura): só no 3D — a planta mostrava o miolo pela tampa */   /* PISCINA: translúcida, fora do desenho 2D */
@@ -16599,8 +16710,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* desfazer/refazer da edição (Ctrl+Z / Ctrl+Y e a barra de título) */
   /* VISTAS (js/bimmodelovista.js, op vistaAjuste): a op só devolve/refaz o ESTADO DAS VISTAS — a geometria não muda, então a cena NÃO é reconstruída; só grava a lista de ops */
   function editSoGravar() { if (opts.onEdicao && !edit._replay) { try { opts.onEdicao(edit.ops.slice()); } catch (_) {} } }
-  S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editRevAvancar(); editTirarProv(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'antes'); } catch (_eVa) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {}   /* mover nível mantendo os elementos: a cota do nível volta junto */ if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
-  S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); editRevAvancar(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'depois'); } catch (_eVb) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+  S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editRevAvancar(); editTirarProv(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'antes'); } catch (_eVa) {} editSoGravar(); return true; } try { if (o && o.vistaMuda && window.BimModeloVista) BimModeloVista.restaurar(o.vistaMuda, 'antes'); } catch (_eVm) {}   /* DETALHE: a vista e as chamadas nascem num lote só — um Ctrl+Z tira as duas */ try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {}   /* mover nível mantendo os elementos: a cota do nível volta junto */ if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+  S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); editRevAvancar(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'depois'); } catch (_eVb) {} editSoGravar(); return true; } try { if (o && o.vistaMuda && window.BimModeloVista) BimModeloVista.restaurar(o.vistaMuda, 'depois'); } catch (_eVm2) {} try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
   S._editReconstruir = function () { if (edit.ops.length) editRebuild(); };
   S._editOpExterna = function (o) { editOp(o); };
   /* ⚠ O LOTE É TUDO OU NADA (revisão cruzada do Codex, volta 2, 20/12/2026, item 3): editOp põe o lote na lista ANTES de reconstruir a cena; se a
@@ -21325,8 +21436,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var nv = 0, ni = 0, i, j, g;
     for (i = 0; i < lista.length; i++) { g = lista[i].geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
     var orig = S._origemAgreg || texAncora(), pos = new Float32Array(nv * 3), idx = new Uint32Array(ni), vo = 0, io = 0;
+    var fxF = [], fxL = [];   /* de quem é cada trecho: a vista explodida (js/bimexplodirui.js) leva o fundo junto — sem isto os tubos subiam e a casa translúcida ficava no chão */
     for (i = 0; i < lista.length; i++) {
       var m = lista[i], M = (m.userData._matFechada || m.matrix).elements, a = m.geometry.attributes.position, n = a.count;
+      fxF.push({ ref: m, iniVert: vo, nVert: n });
       for (j = 0; j < n; j++) {
         var x = a.getX(j), y = a.getY(j), z = a.getZ(j), o = (vo + j) * 3;
         pos[o] = M[0] * x + M[4] * y + M[8] * z + M[12] - orig[0];
@@ -21350,13 +21463,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* o contorno das peças de fundo (meio-tom): sai do MESMO cache das linhas de contorno — só entra o que já foi aquecido (calcular
        aresta aqui travaria a tela); se faltou, o fim do aquecimento refaz a montagem (estContornoTick) */
     var faltou = false, tot = 0, c;
-    for (i = 0; i < lista.length; i++) { c = arestasCache.get(lista[i].geometry); if (!c) faltou = true; else tot += c.length; }
+    var semPlanta = lista.filter(function (mp) { return !ehFolhagem(mp); });   /* a folhagem do fundo também vai sem contorno */
+    for (i = 0; i < semPlanta.length; i++) { c = arestasCache.get(semPlanta[i].geometry); if (!c) faltou = true; else tot += c.length; }
     var linhasGeo = null;
     if (tot) {
       var lp = new Float32Array(tot), lo = 0;
-      for (i = 0; i < lista.length; i++) {
-        c = arestasCache.get(lista[i].geometry); if (!c) continue;
-        var M2 = (lista[i].userData._matFechada || lista[i].matrix).elements;
+      for (i = 0; i < semPlanta.length; i++) {
+        c = arestasCache.get(semPlanta[i].geometry); if (!c) continue;
+        var M2 = (semPlanta[i].userData._matFechada || semPlanta[i].matrix).elements;
+        fxL.push({ ref: semPlanta[i], ini: lo / 3, n: c.length / 3 });
         for (j = 0; j < c.length; j += 3) {
           var x2 = c[j], y2 = c[j + 1], z2 = c[j + 2];
           lp[lo++] = M2[0] * x2 + M2[4] * y2 + M2[8] * z2 + M2[12] - orig[0];
@@ -21370,8 +21485,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       grupo.add(ln);
     }
     scene.add(grupo);
-    FOCO.gh = { grupo: grupo, geo: geo, linhasGeo: linhasGeo, mat: mat, n: lista.length, linhas: !faltou };
+    FOCO.gh = { grupo: grupo, geo: geo, linhasGeo: linhasGeo, mat: mat, n: lista.length, linhas: !faltou, cheio: { faixas: fxF }, tracos: { faixas: fxL } };
   }
+  S._focoFantasma = function () { return FOCO.gh; };
   /* o material de destaque da peça: a cor do SISTEMA (hidrossanitário) ou o âmbar dos eletrodutos. A classificação do sistema roda uma vez (construirSisIdx)
      e grava `_sisK` na malha. Cor opaca, na paleta do usuário (Cores por sistema) — não cria material novo por quadro. */
   var FOCO_ELE = {};
@@ -23829,7 +23945,7 @@ window.BIM = {
     return (S && S._texEscolher) ? S._texEscolher(!!on) : Promise.resolve({ on: false });
   },
   /* ESTILO VISUAL (prévia ?previa=visual): 'linha' | 'sombreado' | 'textura' | 'realista' */
-  estiloVisual: function (modo) { return (S && S._estiloVisual) ? S._estiloVisual(modo) : Promise.resolve(null); },
+  estiloVisual: function (modo, o) { return (S && S._estiloVisual) ? S._estiloVisual(modo, o) : Promise.resolve(null); },
   estiloLuz: function (o) { return (S && S._estLuz) ? S._estLuz(o) : false; },
   estiloVisualEstado: function () { return (S && S._estEstado) ? S._estEstado() : null; },
   /* só o modo (30/11/2026): quem pergunta a CADA QUADRO usa este — o estado completo monta o resumo das texturas varrendo as peças */
