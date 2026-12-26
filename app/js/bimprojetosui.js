@@ -1666,21 +1666,26 @@
       var srv = this._srvRes;
       /* o que está aberto SEM projeto (a obra do alto) pode virar projeto daqui */
       var comoProj = cenaCheia && !this._proj && g && g._bimSel;
-      /* A TELA INICIAL NOVA (26/12/2026, pedido 164): recentes à esquerda, o palco do cubo no centro, BIM no Brasil à direita.
+      /* A TELA INICIAL NOVA (26/12/2026, pedido 164): o palco do cubo em cima, os projetos logo abaixo e o BIM no Brasil e no mundo descendo a tela (pedidos 174 e 175).
          ⚠ O esqueleto é montado UMA vez e só os espaços mudam: este pintar roda 3 vezes ao abrir (índice, servidor) e refazer tudo
-         recomeçava a abertura do cubo no meio. Sem js/biminicio.js a tela funciona do mesmo jeito, só sem o palco e a coluna da direita. */
+         recomeçava a abertura do cubo no meio. Sem js/biminicio.js a tela funciona do mesmo jeito, só sem o palco e as partes de leitura. */
       if (!el._bi || !el.contains(el._bi.cartao)) {
-        el.innerHTML = '<div class="bp-cartao bi-cartao"><div class="bp-cab" data-bi-vao="cab"></div><div class="bi-grade"><div class="bi-esq" data-bi-vao="esq"></div>' +
-          '<div class="bi-centro"><div class="bi-palco" data-bi-palco></div><div data-bi-vao="acoes"></div><div data-bi-vao="tpls"></div></div><div class="bi-dir" data-bi-vao="dir"></div></div>' +
-          '<div data-bi-vao="pe"></div></div>';
+        /* (174) a tela desce em capítulos: o palco com o mural atrás, os projetos, e embaixo o que a pessoa vai passando */
+        el.innerHTML = '<div class="bp-cartao bi-cartao"><div class="bi-topo"><div class="bp-cab" data-bi-vao="cab"></div><nav class="bi-nav" data-bi-vao="nav" aria-label="Partes desta tela"></nav></div>' +
+          '<div class="bi-hero"><div class="bi-mural" aria-hidden="true"></div><div class="bi-palco" data-bi-palco></div><aside class="bi-prazo" data-bi-vao="prazo"></aside></div>' +
+          '<div class="bi-miolo"><div data-bi-vao="acoes" data-bi-parte="projetos"></div><div class="bi-esq" data-bi-vao="esq"></div><div data-bi-vao="tpls"></div><div data-bi-vao="destaque"></div>' +
+          '<section class="bi-mundo-s" data-bi-parte="mundo"><header><h3>O BIM no mundo e no Brasil</h3><p>Gire o globo e escolha um país, um estado ou uma cidade para ver o que ele exige e desde quando.</p></header><div class="bm" data-bi-vao="mundo"></div></section>' +
+          '<div data-bi-vao="brasil" data-bi-parte="brasil"></div><div data-bi-vao="leituras" data-bi-parte="leituras"></div>' +
+          '<div class="bi-par"><div data-bi-vao="eventos" data-bi-parte="eventos"></div><div data-bi-vao="novo"></div></div><div data-bi-vao="casa" data-bi-parte="casa"></div><div data-bi-vao="pe"></div></div></div>';
         var vaos = {}; [].forEach.call(el.querySelectorAll("[data-bi-vao]"), function (v) { vaos[v.getAttribute("data-bi-vao")] = v; });
         el._bi = { cartao: el.firstChild, vaos: vaos, html: {}, palco: null };
         var hp = el.querySelector("[data-bi-palco]");
         if (global.BimInicio && global.BimCuboLogo) el._bi.palco = global.BimInicio.palco(hp); else hp.style.display = "none";
+        if (global.BimInicio) global.BimInicio.ligar(el, vaos);
       }
       var bi = el._bi;
       function poe(k, h) { if (bi.html[k] === h) return; bi.html[k] = h; bi.vaos[k].innerHTML = h; }
-      poe("cab", '<div class="bp-marca">' + (global.IconesBim ? global.IconesBim.marca(30) : ico("obra", 28)) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
+      poe("cab", '<div class="bp-marca">' + (global.IconesBim ? global.IconesBim.marca(30) : ico("obra", 28)) + '</div><div style="flex:1;min-width:0"><h2>NativBIM <b class="bi-ano">2027</b></h2>' +
           "<p>Abra um projeto ou comece um novo. O modelo só entra na tela quando você escolher.</p></div>" +
           (comoProj ? '<button type="button" class="bp-mini" data-bp="salvar-como" title="O que está aberto na obra “' + esc(obraNome(g._bimSel)) + '” vira um projeto (recentes, sistema e computador)">Salvar o que está aberto como projeto</button>' : "") +
           (cenaCheia ? '<button type="button" class="bp-mini" data-bp="voltar">Voltar ao modelo</button>' : "") +
@@ -1714,10 +1719,9 @@
       /* TEMPLATE DE INÍCIO (20/10/2026): começar do zero já pela disciplina — o cartão abre o Novo projeto com ele marcado */
       poe("tpls", global.BimTplInicio ? '<section class="bp-sec bp-tpls" data-bp-tpls><h3>Começar do zero com um template</h3><div class="bp-tpl-grade">' +
           global.BimTplInicio.grupos().map(function (gr) {
-            return '<button type="button" class="bp-tpl" data-bp="tpl" data-id="' + esc(gr.id) + '" title="' + esc(gr.descricao) + '">' + ico(gr.icone, 18) +
+            return '<button type="button" class="bp-tpl" data-bp="tpl" data-id="' + esc(gr.id) + '" title="' + esc(gr.descricao) + '"><img src="img/inicio/tpl-' + esc(gr.id) + '.webp" alt="" width="640" height="384" loading="lazy">' +
               "<b>" + esc(gr.nome) + "</b><span>" + esc(gr.sub) + "</span></button>";
           }).join("") + '</div><p class="bp-sub" style="margin:8px 0 0">Níveis, vistas, penas e prancha do padrão RA já prontos.</p></section>' : "");
-      poe("dir", global.BimInicio ? global.BimInicio.htmlDireita(new Date()) : "");
       poe("pe", '<section class="bp-sec" data-bp-modelos><h3>Modelos IFC salvos na obra</h3>' + this._htmlModelos() + "</section>" +
         '<p class="bp-rodape">Arraste para cá um projeto .opbim (abre o projeto) ou um modelo .ifc (abre sem projeto).</p>');
       if (bi.palco) bi.palco.tocar();
