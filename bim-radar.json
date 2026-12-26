@@ -1,0 +1,343 @@
+{
+ "em": "2026-12-26",
+ "noticias": [
+  {
+   "t": "BIM Fórum Brasil participa da 5ª Conferência Nacional de Arquitetura e Urbanismo",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-18",
+   "url": "https://bimforum.org.br/noticias/bim-forum-brasil-participa-da-5a-conferencia-nacional-de-arquitetura-e-urbanismo/"
+  },
+  {
+   "t": "Webinar do BFB e Acciona mostra o uso de nuvem de pontos na Linha 6 do Metrô de São Paulo",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-18",
+   "url": "https://bimforum.org.br/noticias/webinar-do-bfb-e-acciona-mostra-o-uso-de-nuvem-de-pontos-na-linha-6-do-metro-de-sao-paulo/"
+  },
+  {
+   "t": "Projeto BIM 360 Brasil amplia acesso a soluções tecnológicas",
+   "f": "Obrasgov (gov.br)",
+   "data": "2026-12-17",
+   "url": "https://www.gov.br/obrasgov/pt-br/noticias/2026/projeto-bim-360-brasil-amplia-acesso-a-solucoes-tecnologicas",
+   "resumo": "Mais eficiência, padronização e acesso à tecnologia: o MGI estrutura compra centralizada de soluções BIM para impulsionar a transformação digital das obras públicas.",
+   "corpo": [
+    "Iniciativa apresentada pelo Ministério da Gestão e da Inovação em Serviços Públicos - MGI, o Projeto BIM 360 Brasil, foi conduzido pela diretora Marfisa Castro da Central de Compras da Secretaria de Gestão e Inovação (Seges/MGI). O projeto prevê a realização de uma compra pública centralizada de suítes e softwares BIM, com abrangência nacional e possibilidade de participação de órgãos e entidades da Administração Pública federal, estadual, municipal e do Distrito Federal.",
+    "A contratação busca racionalizar as aquisições governamentais, estabelecer requisitos técnicos comuns, favorecer a interoperabilidade entre diferentes soluções e proporcionar melhores condições comerciais para o poder público. A iniciativa também pretende ampliar o acesso às ferramentas utilizadas no desenvolvimento, na coordenação, na compatibilização e na gestão de projetos de engenharia e arquitetura, incluindo capacitações e consultorias para o uso das ferramentas tecnológicas.",
+    "O processo será realizado por meio do Sistema de Registro de Preços (SRP), permitindo que os órgãos participantes registrem suas demandas e realizem as contratações conforme suas necessidades, seu planejamento e sua disponibilidade orçamentária.",
+    "As Intenções de Registro de Preços (IRPs) nº 18/2026 a 28/2026 estão previstas para o período de 4 a 23 de dezembro de 2026. Confira as IRPs abertas acessando o portal do MGI.",
+    "As duas iniciativas apresentadas no congresso demonstram a atuação do MGI em diferentes dimensões da transformação digital do setor público: de um lado, a construção de referências técnicas que orientem as contratações; de outro, a estruturação de mecanismos de aquisição que ampliem o acesso às ferramentas tecnológicas. Em conjunto, essas ações buscam criar condições para uma adoção mais ampla, integrada e eficiente do BIM na Administração Pública.",
+    "Fontes: EraBIM.com e CGIMO"
+   ],
+   "licenca": "Texto de gov.br, sem alterações, sob licença Creative Commons Atribuição-SemDerivações 3.0."
+  },
+  {
+   "t": "MGI leva ao 9º Congresso Internacional \"A Era BIM\" iniciativas para modernizar as obras públicas",
+   "f": "Obrasgov (gov.br)",
+   "data": "2026-12-17",
+   "url": "https://www.gov.br/obrasgov/pt-br/noticias/2026/mgi-leva-ao-9o-congresso-iniciativas-para-modernizar-as-obras-publicas",
+   "resumo": "Padronização de requisitos técnicos e compra pública centralizada de softwares estão entre as ações do Ministério para fortalecer a implementação do BIM na Administração Pública.",
+   "corpo": [
+    "O Ministério da Gestão e da Inovação em Serviços Públicos (MGI), por meio da Diretoria de Normas e Sistemas de Logística (Delog) e da Central de Compras, apresentou iniciativas para ampliar e fortalecer a adoção da Modelagem da Informação da Construção (BIM) na Administração Pública durante o 9º Congresso Internacional A ERA BIM, realizado de 24 a 26 de novembro, em São Paulo. Os debates destacaram duas frentes de atuação do Ministério: a construção de referências nacionais para padronizar os requisitos das contratações públicas em BIM e o Projeto BIM 360 Brasil, que, em sua primeira etapa, busca ampliar o acesso dos órgãos públicos às soluções tecnológicas necessárias à aplicação da metodologia.",
+    "Padronização de requisitos para avançar nas contratações públicas em BIM",
+    "O avanço do BIM no setor público depende de um ambiente institucional capaz de estabelecer critérios claros para a contratação e a fiscalização de projetos. Esse foi o tema do painel BIM começa com bons requisitos: o primeiro passo para contratar projetos em BIM em obras públicas, mediado por Leila Szecinski, do MGI.",
+    "Daiane Dias, do Exército Brasileiro, chamou a atenção para a diversidade de exigências presentes nos editais de contratações públicas. Mesmo quando solicitam projetos desenvolvidos nativamente em BIM, os órgãos nem sempre especificam os usos previstos, as informações que devem constar nos modelos ou os critérios para sua verificação. Essa falta de padronização exige adaptações constantes das empresas e pode dificultar sua participação nas licitações.",
+    "Diante desse cenário, foi apresentada a construção do Anexo Nacional BIM, desenvolvido no âmbito da Estratégia BIM BR, com a participação de diferentes instituições, entre elas MGI, Exército Brasileiro, Caixa Econômica Federal, Ministério da Saúde, Fiocruz e Fundo Nacional de Desenvolvimento da Educação (FNDE). A proposta é estabelecer requisitos mínimos e padronizados para as contratações de projetos de edificações públicas, considerando as particularidades de cada tipo de empreendimento.",
+    "Talita Dal Bosco, do Comitê BIM do FNDE, explicou que o instrumento será acompanhado de uma ficha de aplicabilidade, que permitirá aos órgãos selecionarem os requisitos pertinentes a cada contratação. O conjunto também contará com o IDS Nacional e exemplos de aplicação. Com isso, as exigências poderão ser definidas desde o início do processo, permitindo que empresas contratadas e fiscais tenham critérios previamente estabelecidos para a elaboração e a verificação dos modelos.",
+    "O painel também abordou a importância de considerar as diferentes etapas do ciclo de vida dos empreendimentos. Nina Farnese apresentou a experiência da Caixa Econômica Federal na análise de projetos e na verificação de conformidade para a liberação de recursos, destacando que a instituição já está preparada para receber projetos em BIM e acompanha o crescimento dessas entregas. Já Silvia Maria Soares, representante da Fiocruz, trouxe a perspectiva da gestão de ativos complexos na área da saúde, com destaque para os desafios relacionados à operação e à manutenção das edificações.",
+    "Em desenvolvimento e consulta pública, o Anexo Nacional BIM representa um avanço na construção de referências comuns para as contratações públicas.",
+    "Acesse e contribua: https://www.gov.br/obrasgov/pt-br/assuntos/bim-obras-publicas/anexo-nacional-bim"
+   ],
+   "licenca": "Texto de gov.br, sem alterações, sob licença Creative Commons Atribuição-SemDerivações 3.0."
+  },
+  {
+   "t": "Projeto VIAS fecha 2026 com guias, modelos e cursos para o setor ferroviário",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-17",
+   "url": "https://bimforum.org.br/noticias/projeto-vias-fecha-2026-com-guias-modelos-e-cursos-para-o-setor-ferroviario/"
+  },
+  {
+   "t": "1º Congresso ibero-latino-americano de openBIM® reúne países para acelerar a digitalização na construção",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-15",
+   "url": "https://bimforum.org.br/noticias/1o-congresso-ibero-latino-americano-de-openbim-reune-paises-para-acelerar-a-digitalizacao-na-construcao/"
+  },
+  {
+   "t": "ABDI abre credenciamento gratuito de software houses para a Vitrine de Soluções BIM",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-11",
+   "url": "https://bimforum.org.br/noticias/abdi-abre-credenciamento-gratuito-de-software-houses-para-a-vitrine-de-solucoes-bim/"
+  },
+  {
+   "t": "BFB defende BIM e industrialização como base de um novo modelo de produção, no BIMDay Pernambuco",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-09",
+   "url": "https://bimforum.org.br/noticias/bfb-defende-bim-e-industrializacao-como-base-de-um-novo-modelo-de-producao-no-bimday-pernambuco/"
+  },
+  {
+   "t": "MGI apresenta avanços do Obrasgov.br e integração do BIM durante evento sobre desenvolvimento da indústria brasileira",
+   "f": "Obrasgov (gov.br)",
+   "data": "2026-12-08",
+   "url": "https://www.gov.br/obrasgov/pt-br/noticias/2026/mgi-apresenta-avancos-do-obrasgov-br-e-integracao-do-bim-durante-evento-sobre-desenvolvimento-da-industria-brasileira",
+   "resumo": "Secretária-adjunta de Gestão e Inovação da pasta, Regina Lemos, detalhou o uso da plataforma que serve à estratégia de governança, transparência e gestão digital das obras públicas",
+   "corpo": [
+    "Os avanços da plataforma Obrasgov.br, gerida pelo Ministério da Gestão e da Inovação em Serviços Públicos (MGI), estiveram entre os destaques, nesta segunda-feira (7/12), do primeiro dia de realização do evento Indústria 5.0 – O Encontro da Nova Indústria Brasil, promovido pela Agência Brasileira de Desenvolvimento Industrial (ABDI), em Brasília. Além das melhorias na plataforma, o MGI apresentou as novas funcionalidades do módulo BIM (Modelagem da Informação da Construção) integrado ao Obrasgov.br.",
+    "A modelagem BIM é uma metodologia que utiliza modelos 3D inteligentes para gerenciar informações de um projeto de construção, ao longo de todo o seu ciclo de vida. É uma abordagem colaborativa que integra dados estruturados e multidisciplinares, permitindo a criação, o compartilhamento e o gerenciamento de informações relevantes para a construção.",
+    "O Encontro da Nova Indústria Brasil acontece até esta quarta-feira (9/12) e reúne representantes do setor público, da indústria, da academia e de instituições de inovação para debater soluções voltadas à transformação digital, à competitividade e ao desenvolvimento sustentável da indústria brasileira. No primeiro dia de evento, a secretária-adjunta de Gestão e Inovação do MGI, Regina Lemos, tomou parte do painel “Ecossistema BIM no Brasil: Integração Tecnológica, Difusão Regional e Aplicação Prática”.",
+    "Convidada para apresentar o tema “Evoluções e funcionalidades do módulo BIM da plataforma Obrasgov”, Lemos detalhou como a tecnologia tem fortalecido a gestão dos investimentos públicos em infraestrutura. A apresentação mostrou a evolução do Obrasgov.br, ferramenta de fundamental relevância para a padronização e o monitoramento do ciclo de vida das obras públicas, e que torna possível a governança baseada em informação, padronização, controle de riscos, rastreabilidade e transparência.",
+    "\"A integração do Obrasgov com a metodologia BIM e às diretrizes da legislação de licitações e contratos amplia a qualidade dos projetos, favorece a integração de informações e fortalece a gestão dos empreendimentos ao longo de todo o seu ciclo de vida. Nosso objetivo é garantir que a tecnologia seja uma aliada da boa gestão e da entrega de melhores resultados para a população de forma transparente”, afirmou a secretária-adjunta.",
+    "A evolução do Obrasgov.br prevê ainda a implementação de um Ambiente Comum de Dados, que permitirá organizar e compartilhar informações produzidas durante as etapas de planejamento, projeto, contratação, execução e operação das obras públicas.",
+    "Outro destaque para o aprimoramento da plataforma está na futura incorporação de funcionalidades voltadas à sustentabilidade, incluindo instrumentos para cálculo das emissões de carbono ao longo do ciclo das obras. Na prática, esses recursos irão permitir que gestores acompanhem indicadores ambientais das obras públicas e tenham mais subsídios para a tomada de decisões orientadas pela sustentabilidade.",
+    "Com a constante evolução do Obrasgov.br, o MGI amplia a transparência, a eficiência e a capacidade de acompanhamento dos investimentos em infraestrutura em todo o país, fortalecendo uma governança baseada em dados, com maior rastreabilidade, controle e qualidade das informações.",
+    "No evento, a programação de BIM e Construção Industrializada foi organizada pela ABDI em parceria com o Ministério do Desenvolvimento, Indústria, Comércio e Serviços (MDIC). Também foram abordados temas relacionados às estratégias nacionais, à gestão pública digital, às políticas de industrialização e à visão do setor produtivo.",
+    "Fonte: MGI"
+   ],
+   "licenca": "Texto de gov.br, sem alterações, sob licença Creative Commons Atribuição-SemDerivações 3.0."
+  },
+  {
+   "t": "Carlos Bomfim apresenta diagnóstico de HIS e lança GT15 em evento da ABDI",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-08",
+   "url": "https://bimforum.org.br/noticias/carlos-bomfim-apresenta-diagnostico-de-his-e-lanca-gt15-em-evento-da-abdi/"
+  },
+  {
+   "t": "GT12 faz balanço de 2026 e define ações para 2027",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-07",
+   "url": "https://bimforum.org.br/noticias/gt12-faz-balanco-de-2026-e-define-acoes-para-2027/"
+  },
+  {
+   "t": "Webinar do BFB com o MPOR discute gêmeos digitais de aeroportos",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-04",
+   "url": "https://bimforum.org.br/noticias/webinar-do-bfb-com-o-mpor-discute-gemeos-digitais-de-aeroportos/"
+  },
+  {
+   "t": "Governo do Brasil vai promover compra conjunta de softwares para ampliar o uso do BIM no país",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-02",
+   "url": "https://bimforum.org.br/noticias/governo-do-brasil-vai-promover-compra-conjunta-de-softwares-para-ampliar-o-uso-do-bim-no-pais/"
+  },
+  {
+   "t": "BFB apresenta os resultados da 3ª edição da Pesquisa de Digitalização na Construção",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-02",
+   "url": "https://bimforum.org.br/noticias/bfb-apresenta-resultado-da-3a-edicao-da-pesquisa-de-digitalizacao-na-construcao/"
+  },
+  {
+   "t": "Governo propõe requisitos nacionais e verificáveis para contratações BIM",
+   "f": "BIM Fórum Brasil",
+   "data": "2026-12-01",
+   "url": "https://bimforum.org.br/noticias/governo-propoe-requisitos-nacionais-e-verificaveis-para-contratacoes-bim/"
+  },
+  {
+   "t": "CAU/AC participa do XVI BIM Fórum Roadshow Brasil em Rio Branco",
+   "f": "CAU/BR",
+   "data": "2026-12-01",
+   "url": "https://caubr.gov.br/cau-ac-participa-do-xvi-bim-forum-roadshow-brasil-em-rio-branco/?hilite=BIM"
+  },
+  {
+   "t": "Governo do Brasil vai promover compra conjunta de softwares para ampliar o uso do BIM no país",
+   "f": "Obrasgov (gov.br)",
+   "data": "2026-11-30",
+   "url": "https://www.gov.br/obrasgov/pt-br/noticias/2026/governo-do-brasil-vai-promover-compra-conjunta-de-softwares-para-ampliar-o-uso-do-bim-no-pais",
+   "resumo": "Iniciativa fortalece a Estratégia BIM BR, busca reduzir custos e modernizar a gestão de obras públicas. Órgãos e entidades de todo o país poderão manifestar interesse na contratação",
+   "corpo": [
+    "O Ministério da Gestão e da Inovação em Serviços Públicos (MGI), por meio da Central de Compras da Secretaria de Gestão e Inovação (Seges), realizará, de 4 a 23 de dezembro, as Intenções de Registro de Preços (IRP) n° 18/2026 a 28/2026, para a compra pública centralizada de suítes e softwares de Building Information Modeling (BIM), ou Modelagem da Informação da Construção.",
+    "Nesse período, órgãos e entidades da Administração Pública federal, estadual, municipal e do Distrito Federal poderão registrar suas demandas por licenças de suítes e softwares destinados ao desenvolvimento, à coordenação, à compatibilização e à gestão de projetos de engenharia e arquitetura.",
+    "A compra pública centralizada contribui para a implementação da Estratégia Nacional de Disseminação do BIM (Estratégia BIM BR), atualizada pelo Decreto nº 11.888/2024 e busca racionalizar as aquisições governamentais, estabelecer requisitos técnicos comuns, favorecer a interoperabilidade entre soluções e obter melhores condições comerciais para o poder público.",
+    "Entenda o projeto",
+    "O BIM transforma a forma como projetos de engenharia e arquitetura são concebidos, executados e gerenciados. A metodologia integra, por meio de modelos digitais, informações sobre todo o ciclo de vida de um empreendimento, como custos, prazos, desempenho, especificações técnicas, operação e manutenção. Com isso, as equipes podem trabalhar de forma integrada, colaborativa e orientada por dados.",
+    "A adoção da metodologia requer ferramentas tecnológicas capazes de integrar informações digitais, apoiar a coordenação entre diferentes disciplinas, permitir o compartilhamento seguro de dados e favorecer a interoperabilidade entre plataformas. Essas ferramentas também contribuem para a rastreabilidade das informações produzidas ao longo do ciclo de vida dos empreendimentos.",
+    "A compra pública será realizada por meio do Sistema de Registro de Preços (SRP). Os quantitativos serão consolidados pela Central de Compras (UASG 201057) a partir das demandas registradas nas IRPs. Cada órgão ou entidade participante poderá realizar suas contratações conforme suas necessidades, seu planejamento e sua disponibilidade orçamentária.",
+    "A iniciativa tem abrangência nacional. Ao permitir a participação de órgãos e entidades de diferentes esferas de governo às soluções tecnológicas necessárias à adoção da metodologia BIM, a medida fortalece essa política pública e favorece a modernização da gestão de obras públicas, com maior eficiência, transparência e previsibilidade de custos e prazos.",
+    "Como se preparar",
+    "Para participar da IRP, os órgãos e entidades deverão registrar suas demandas no sistema ComprasGov e enviar a memória de cálculo que justifique os quantitativos registrados. Para os órgãos do Sistema de Administração dos Recursos de Tecnologia da Informação (SISP), será necessário encaminhar também o formulário de autodeclaração assinado pela autoridade competente e cópia ou link da publicação do Documento de Estratégia de Uso de Software e de Serviços de Computação em Nuvem, aprovado pela autoridade competente do órgão ou autoridade superior.",
+    "A documentação deverá ser encaminhada ao endereço eletrônico indicado no Comunicado de IRP.",
+    "Webinar – Para apresentar a contratação centralizada de softwares BIM, orientar as pessoas interessadas e esclarecer dúvidas sobre a participação na IRP, o MGI realizará uma live no dia 4 de dezembro, às 10h, com transmissão pelo canal oficial do ministério no YouTube.",
+    "Acompanhe o webinar pelo canal do MGI no YouTube: https://www.youtube.com/watch?v=xzhRLRnvepc"
+   ],
+   "licenca": "Texto de gov.br, sem alterações, sob licença Creative Commons Atribuição-SemDerivações 3.0."
+  },
+  {
+   "t": "Webinar: Intenção de Registro de Preços - Projeto BIM 360 BRASIL",
+   "f": "Obrasgov (gov.br)",
+   "data": "2026-11-30",
+   "url": "https://www.gov.br/obrasgov/pt-br/noticias/2026/webinar-intencao-de-registro-de-precos-do-projeto-bim-360-brasil",
+   "resumo": "Participe da contratação de softwares do projeto BIM 360 Brasil",
+   "corpo": [
+    "O Ministério da Gestão e da Inovação em Serviços Públicos (MGI) informa que, em breve, órgãos e entidades da Administração Pública poderão manifestar interesse em participar da contratação conjunta de soluções de software para projetos em BIM, no âmbito da iniciativa BIM 360 Brasil. As Intenções de Registro de Preços (IRPs) nºs 18 a 28/2026 estarão abertas para manifestação de 4 a 23 de dezembro.",
+    "Tira-dúvidas ao vivo Para conhecer a iniciativa e esclarecer dúvidas, participe do webinar no dia 4 de dezembro, às 10h (horário de Brasília), no canal do MGI no YouTube: Intenção d e Registro de Preços do Projeto BIM 360 BRASIL Para manifestar interesse, acesse: www.compras.gov.br"
+   ],
+   "licenca": "Texto de gov.br, sem alterações, sob licença Creative Commons Atribuição-SemDerivações 3.0."
+  },
+  {
+   "t": "Rio de Janeiro recebe congresso temático de openBIM® em 10 e 11 de dezembro",
+   "f": "CAU/BR",
+   "data": "2026-11-24",
+   "url": "https://caubr.gov.br/rio-de-janeiro-recebe-congresso-tematico-de-openbim-em-10-e-11-de-dezembro/?hilite=BIM"
+  },
+  {
+   "t": "MDIC oferece capacitação gratuita em BIM com formação a distância",
+   "f": "CBIC",
+   "data": "2026-11-17",
+   "url": "https://cbic.org.br/109805-2/"
+  },
+  {
+   "t": "Pesquisa sobre maturidade digital e BIM na habitação de interesse social recebe respostas até 19 de novembro",
+   "f": "CBIC",
+   "data": "2026-11-09",
+   "url": "https://cbic.org.br/pesquisa-sobre-maturidade-digital-e-bim-na-habitacao-de-interesse-social-recebe-respostas-ate-19-de-novembro/"
+  },
+  {
+   "t": "Avanços na implementação da Estratégia BIM BR no Brasil",
+   "f": "Obrasgov (gov.br)",
+   "data": "2026-10-29",
+   "url": "https://www.gov.br/obrasgov/pt-br/noticias/2026/avancos-na-implementacao-da-estrategia-bim-br",
+   "resumo": "Brasil avança na implementação do BIM no setor público",
+   "corpo": [
+    "No dia 15 de julho de 2026 a Rede BIM de Governos Latino-americanos publicou em suas redes sociais notícia sobre os “Avanços na implementação do BIM no Brasil.”",
+    "Por meio de documento técnico apresentado por representante do Brasil na Rede, a publicação ressaltou a liderança do país na região na implementação do BIM no setor público.",
+    "Foram destacadas as principais áreas onde já é possível identificar os avanços na implementação da ferramenta, tais como:",
+    "Educação; Saúde; Segurança Pública; Habitação Social; e Edificações Governamentais.",
+    "Além disso, reforçou-se como a experiência brasileira demonstra uma visão de longo prazo, acompanhado de governança e trabalho interinstitucional para a transformação digital no setor público.",
+    "Saiba mais!!!",
+    "Disponibilizamos os seguintes links de acessos aos sites:",
+    "Instagram: https://www.instagram.com/redbimgoblatam/",
+    "Facebook: https://www.facebook.com/p/Red-BIM-Gob-Latam-100069419160452/"
+   ],
+   "licenca": "Texto de gov.br, sem alterações, sob licença Creative Commons Atribuição-SemDerivações 3.0."
+  },
+  {
+   "t": "Programa BIM na Prática leva transformação digital a pequenas e médias empresas da construção",
+   "f": "CBIC",
+   "data": "2026-07-03",
+   "url": "https://cbic.org.br/programa-bim-na-pratica-leva-transformacao-digital-a-pequenas-e-medias-empresas-da-construcao/"
+  },
+  {
+   "t": "Cartilha orienta implementação do BIM na administração pública",
+   "f": "Obrasgov (gov.br)",
+   "data": "2026-06-16",
+   "url": "https://www.gov.br/obrasgov/pt-br/noticias/2026/cartilha-orienta-implementacao-do-bim-na-administracao-publica",
+   "resumo": "",
+   "corpo": [
+    "Durante o XI Fórum Nacional da Rede de Parcerias, Transferências e Compras Públicas (PARCOM 2026), realizado de 9 a 11 de junho de 2026, foi lançada a Cartilha de Orientação para Implementação da Modelagem da Informação da Construção (BIM) na Administração Pública.",
+    "A publicação foi elaborada pela Secretaria de Gestão e Inovação do Ministério da Gestão e da Inovação em Serviços Públicos (MGI) e integra uma das ações do Plano de Trabalho da Nova Estratégia BIM BR, coordenada pelo Ministério do Desenvolvimento, Indústria, Comércio e Serviços (MDIC). Seu objetivo é apoiar gestores, servidores e profissionais envolvidos na adoção do BIM, oferecendo orientações práticas para sua implementação nos órgãos da administração pública federal, estadual e municipal. O material também foi desenvolvido para ampla disseminação no âmbito da Rede de Parcerias do MGI.",
+    "Estruturada em formato de perguntas e respostas, a cartilha busca facilitar a compreensão dos principais conceitos, etapas e desafios relacionados à implementação do BIM. O conteúdo reúne referências a experiências já consolidadas no setor público, além de links para documentos, normativos e materiais complementares que auxiliam na jornada de transformação digital da gestão de obras e ativos públicos.",
+    "Os temas foram organizados de forma encadeada, em tópicos e subtópicos, proporcionando uma visão abrangente dos aspectos estratégicos, institucionais e operacionais relacionados à adoção do BIM na administração pública.",
+    "A cartilha está disponível gratuitamente no Portal Obrasgov.br"
+   ],
+   "licenca": "Texto de gov.br, sem alterações, sob licença Creative Commons Atribuição-SemDerivações 3.0."
+  },
+  {
+   "t": "IA pode ajudar na aceleração da adoção do BIM pelas empresas",
+   "f": "CBIC",
+   "data": "2026-05-20",
+   "url": "https://cbic.org.br/ia-pode-ajudar-na-aceleracao-da-adocao-do-bim-pelas-empresas/"
+  }
+ ],
+ "eventos": [
+  {
+   "nome": "openBIM Hackathon 2027",
+   "inicio": "2027-03-07",
+   "fim": "2027-03-09",
+   "local": "Praga, República Tcheca",
+   "organizador": "buildingSMART International",
+   "url": "https://www.buildingsmart.org/events/"
+  },
+  {
+   "nome": "buildingSMART International Summit - Praga 2027",
+   "inicio": "2027-03-09",
+   "fim": "2027-03-11",
+   "local": "Praga Congress Centre, Praga, República Tcheca",
+   "organizador": "buildingSMART International",
+   "url": "https://www.buildingsmart.org/events/"
+  },
+  {
+   "nome": "BIM World Paris 2027",
+   "inicio": "2027-03-31",
+   "fim": "2027-04-01",
+   "local": "Paris, França",
+   "organizador": "BIM World",
+   "url": "https://www.bim-world.de/"
+  },
+  {
+   "nome": "FEICON 2027",
+   "inicio": "2027-04-06",
+   "fim": "2027-04-09",
+   "local": "São Paulo Expo, São Paulo",
+   "organizador": "RX",
+   "url": "https://www.feicon.com.br/"
+  },
+  {
+   "nome": "BIM.Infra Congress 2027",
+   "inicio": "2027-04-11",
+   "fim": "2027-04-13",
+   "local": "Dresden, Alemanha",
+   "organizador": "TU Dresden",
+   "url": "https://tu-dresden.de/bu/verkehr/ivs/gsa/die-professur/newsuebersicht/bim-infra-kongress-2027-in-dresden-vom-11-bis-13-april-2027?set_language=en"
+  },
+  {
+   "nome": "BIM Fórum Conference 2027",
+   "inicio": "2027-05-06",
+   "fim": "2027-05-07",
+   "local": "Av. Olavo Fontoura, 1209, Santana, São Paulo (SP)",
+   "organizador": "BIM Fórum Brasil",
+   "url": "https://bimforumconference.com.br/"
+  },
+  {
+   "nome": "X SBQP - Simpósio Brasileiro de Qualidade do Projeto",
+   "inicio": "2027-05-19",
+   "fim": "2027-05-21",
+   "local": "FAU/UFAL, Maceió (AL)",
+   "organizador": "ANTAC",
+   "url": "https://antac.org.br/eventos"
+  },
+  {
+   "nome": "Digital Construction Week 2027",
+   "inicio": "2027-06-23",
+   "fim": "2027-06-24",
+   "local": "Excel London, Londres, Reino Unido",
+   "organizador": "Digital Construction Week",
+   "url": "https://www.digitalconstructionweek.com/"
+  },
+  {
+   "nome": "TECSIC 2027 (com o 1º SBTECSIC)",
+   "inicio": "2027-08-16",
+   "fim": "2027-08-18",
+   "local": "São Paulo (SP)",
+   "organizador": "ANTAC",
+   "url": "https://antac.org.br/eventos"
+  },
+  {
+   "nome": "Concrete Show 2027",
+   "inicio": "2027-08-17",
+   "fim": "2027-08-19",
+   "local": "São Paulo Expo, São Paulo",
+   "organizador": "Informa Markets",
+   "url": "https://www.concreteshow.com.br/"
+  },
+  {
+   "nome": "BIM World Copenhagen 2027",
+   "inicio": "2027-09-22",
+   "fim": "2027-09-23",
+   "local": "Copenhague, Dinamarca",
+   "organizador": "BIM World",
+   "url": "https://www.bim-world.de/"
+  },
+  {
+   "nome": "6º BIM Summit Brasil + 10º SeBIM",
+   "inicio": "2027-10-28",
+   "fim": "2027-10-28",
+   "local": "UniBH, Belo Horizonte (MG)",
+   "organizador": "CAQH-BIM, Offsite Hub Brasil e BIM Academy Spain",
+   "url": "https://doity.com.br/6-bim-summit-brasil"
+  },
+  {
+   "nome": "BIM World Munich 2027",
+   "inicio": "2027-11-24",
+   "fim": "2027-11-25",
+   "local": "Munique, Alemanha",
+   "organizador": "BIM World",
+   "url": "https://www.bim-world.de/"
+  }
+ ]
+}
