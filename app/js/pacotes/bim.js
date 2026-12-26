@@ -144064,11 +144064,21 @@ global.BimCmd = BimCmd;
 if (typeof module !== "undefined" && module.exports) module.exports = BimCmd;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/icones27.js ==== */
+try {
+(function (global) {
+"use strict";
+var Icones27 = { COLS: 16, LINHAS: 12, ORDEM: "parede laje tiposParede niveis eixo escada escadaU porta janela ambiente gerarAmbientes demolir tee tubo tracarAuto pia auditar desconexao alvo eletroduto eletrocalha raio pontos quadro checklist circAuditar docEletrico pranchaEletrica fiacao medir area cotaLinear cotaSelecao ajustes texto nota etiqueta camadas modelosVista olho apresentar camera vista3d planta casa orbita pincel corte parametros familiaNova pessoas fases filtro opcoesProjeto buscar selecionarId localizarSubstituir estilosLinha estruturaDesenhada estoque obra abrir pasta importar exportar baixar enviar gerarDeDesenho desSelecionarParedes caixaSel similar criarGrupo telhado telhadoAuto telhadoAmbientes estrutura tesoura telha calha calculadora contorno ajustarParedes conferirModulacao paredecebola elevacoes bloco prancha pilar viga varinha concSugerir prelancar projetoEstrutural portico grafico desenhoFabricacao numerar dinheiro guindaste cebola paleta paginarPiso revestimento azulejo forro sanca familia engrenagem mesa inserirModulo editar explodirPecas chapasFitas planoCorte excel pergolado deck revolucao varredura unir subtrair expandir terreno curvas plataforma divisa sol regua tabela chuva quimica drenagem redeAgua redeEsgoto tanque loteamento bueiro poste placaVia contencao ponte pavimentacao entorno3d superficies terrenoMapa corredor greide secaoVia eixoVia compararSup extrusao calcular desLinha nuvem pranchasProjeto novaFolha posicionar janelas fecharInativas clash cronograma ciclo criterios extintor quantIlustrado ia insumo cotasAuto balanca clique caminhao pavimentos imprimir pdf cubo quadrado revit".split(" ") };
+global.Icones27 = Icones27;
+if (typeof module !== "undefined" && module.exports) module.exports = Icones27;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/iconesbim.js ==== */
 try {
 (function (global) {
 "use strict";
 function r1(v) { return Math.round(v * 10) / 10; }
+function r3(v) { return Math.round(v * 1000) / 1000; }
 function iso(ox, oy, s) { return function (x, y, z) { return r1(ox + (x - y) * s) + " " + r1(oy + (x + y) * s / 2 - z * s); }; }
 function pol(P, pts) { var d = "M", i; for (i = 0; i < pts.length; i++) d += (i ? "L" : "") + P(pts[i][0], pts[i][1], pts[i][2]); return d + "z"; }
 function cx(P, x, y, z, a, b, h, t, l) {
@@ -144543,8 +144553,14 @@ if (!tem(T2, n)) return "";
 var v = grande ? 32 : 16;
 return '<svg class="ic-svg ix-svg" data-ic="' + nome + '" data-ix="' + n + '" viewBox="0 0 ' + v + " " + v + '" width="' + t + '" height="' + t + '" fill="none" stroke-linecap="butt" stroke-linejoin="round" aria-hidden="true" style="flex:0 0 auto"><g stroke-width="1">' + montar(T2, n, v) + "</g></svg>";
 },
+foto: function (nome, tam, comando) {
+var t = tam || 16, F = global.Icones27, n = tem(CMD_G, comando) && F && F.ORDEM.indexOf(CMD_G[comando]) >= 0 ? CMD_G[comando] : nome, i = F && t >= 24 ? F.ORDEM.indexOf(n) : -1;
+if (i < 0) return "";
+return '<svg class="ic-svg ix-svg ix27" data-ic="' + nome + '" data-ix="' + n + '" viewBox="0 0 64 64" width="' + t + '" height="' + t + '" aria-hidden="true" style="flex:0 0 auto;background-position:' +
+r3(i % F.COLS / (F.COLS - 1) * 100) + "% " + r3(Math.floor(i / F.COLS) / (F.LINHAS - 1) * 100) + '%"></svg>';
+},
 get: function (nome, tam, comando) {
-var s = this.svg(nome, tam, comando); if (s) return s;
+var s = this.foto(nome, tam, comando) || this.svg(nome, tam, comando); if (s) return s;
 if (!global.Icones || !global.Icones.solo) return "";
 s = global.Icones.solo(nome, tam || 16);
 return s ? s.replace('class="ic-svg"', 'class="ic-svg icx' + (COR[nome] ? " icx-" + COR[nome] : "") + (s.indexOf("ic-kf") > 0 ? " icx-cheio" : "") + '"') : "";
@@ -145419,7 +145435,8 @@ g.layout.forEach(function (it) { if (it.filhos) it.filhos.forEach(function (b) {
 g.grandes.forEach(function (o) {
 o.b.classList.remove("rv-cmd-sm");
 var rot = o.b.querySelector(".rv-cmd-rot"); if (rot) rot.innerHTML = o.rot;
-if (o.svg) { o.svg.setAttribute("width", o.w); o.svg.setAttribute("height", o.h); }
+if (o.mi && o.mi.parentNode) o.mi.parentNode.replaceChild(o.svg, o.mi);
+else if (o.svg) { o.svg.setAttribute("width", o.w); o.svg.setAttribute("height", o.h); }
 });
 pn.__rvEncolhido = null; pn.removeAttribute("data-rv-encolhido");
 return true;
@@ -145436,7 +145453,9 @@ var botoes = [];
 layout.forEach(function (it) { if (it.filhos) botoes = botoes.concat(it.filhos); else botoes.push(it.el); });
 guarda.forEach(function (o) {
 o.b.classList.add("rv-cmd-sm");
-if (o.svg) { o.svg.setAttribute("width", "16"); o.svg.setAttribute("height", "16"); }
+var cx16 = o.svg && o.svg.classList.contains("ix27") ? el("span") : null;
+if (cx16) { cx16.innerHTML = ico(o.svg.getAttribute("data-ic"), 16, o.b.getAttribute("data-rv-cmd")); o.mi = cx16.firstElementChild; o.svg.parentNode.replaceChild(o.mi, o.svg); }
+else if (o.svg) { o.svg.setAttribute("width", "16"); o.svg.setAttribute("height", "16"); }
 var rot = o.b.querySelector(".rv-cmd-rot");
 if (rot) {
 var menu = !!rot.querySelector(".rv-cmd-seta"), linha = el("span", null, self._linhasRotulo(o.b.getAttribute("aria-label") || rot.textContent, false)[0]);

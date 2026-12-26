@@ -28,6 +28,7 @@
   "use strict";
 
   function r1(v) { return Math.round(v * 10) / 10; }
+  function r3(v) { return Math.round(v * 1000) / 1000; }
   /* ---- a perspectiva isométrica (2:1) dos volumes: x para a direita e para baixo, y para a esquerda e para baixo, z para cima ---- */
   function iso(ox, oy, s) { return function (x, y, z) { return r1(ox + (x - y) * s) + " " + r1(oy + (x + y) * s / 2 - z * s); }; }
   function pol(P, pts) { var d = "M", i; for (i = 0; i < pts.length; i++) d += (i ? "L" : "") + P(pts[i][0], pts[i][1], pts[i][2]); return d + "z"; }
@@ -545,9 +546,20 @@
       var v = grande ? 32 : 16;
       return '<svg class="ic-svg ix-svg" data-ic="' + nome + '" data-ix="' + n + '" viewBox="0 0 ' + v + " " + v + '" width="' + t + '" height="' + t + '" fill="none" stroke-linecap="butt" stroke-linejoin="round" aria-hidden="true" style="flex:0 0 auto"><g stroke-width="1">' + montar(T2, n, v) + "</g></svg>";
     },
-    /* o que a casca chama: o desenho novo quando existe; senão o v2 com o acento na cor do assunto (classe icx-…); "" = ícone desconhecido */
+    /* O ÍCONE 2027 (pedido 168, 26/12/2026): o elemento real em isométrica sobre a base da disciplina. São uns cem traços por ícone; com uma
+       centena de botões na tela isso pesaria na fita, então vêm prontos numa folha só (img/icones/nativbim-27-*.webp, feita por
+       tools/icones-nativbim/entregar.js) e o css/bim-estudio.css escolhe a folha clara ou a escura (.ix27).
+       ⚠ Só de 24 px para cima: em 16 a base some e o desenho vira mancha, e o miúdo de uma cor lê melhor.
+       ⚠ Continua sendo um <svg> com ix-svg, data-ic e data-ix: a fita, o desabilitado e os testes procuram por eles. */
+    foto: function (nome, tam, comando) {
+      var t = tam || 16, F = global.Icones27, n = tem(CMD_G, comando) && F && F.ORDEM.indexOf(CMD_G[comando]) >= 0 ? CMD_G[comando] : nome, i = F && t >= 24 ? F.ORDEM.indexOf(n) : -1;
+      if (i < 0) return "";
+      return '<svg class="ic-svg ix-svg ix27" data-ic="' + nome + '" data-ix="' + n + '" viewBox="0 0 64 64" width="' + t + '" height="' + t + '" aria-hidden="true" style="flex:0 0 auto;background-position:' +
+        r3(i % F.COLS / (F.COLS - 1) * 100) + "% " + r3(Math.floor(i / F.COLS) / (F.LINHAS - 1) * 100) + '%"></svg>';
+    },
+    /* o que a casca chama: o ícone 2027; senão o desenho novo quando existe; senão o v2 com o acento na cor do assunto (classe icx-…); "" = ícone desconhecido */
     get: function (nome, tam, comando) {
-      var s = this.svg(nome, tam, comando); if (s) return s;
+      var s = this.foto(nome, tam, comando) || this.svg(nome, tam, comando); if (s) return s;
       if (!global.Icones || !global.Icones.solo) return "";
       s = global.Icones.solo(nome, tam || 16);
       return s ? s.replace('class="ic-svg"', 'class="ic-svg icx' + (COR[nome] ? " icx-" + COR[nome] : "") + (s.indexOf("ic-kf") > 0 ? " icx-cheio" : "") + '"') : "";   /* icx-cheio: tem cheio de cor, então a linha dele vira contorno preto */

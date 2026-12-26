@@ -1135,7 +1135,8 @@
         g.grandes.forEach(function (o) {
           o.b.classList.remove("rv-cmd-sm");
           var rot = o.b.querySelector(".rv-cmd-rot"); if (rot) rot.innerHTML = o.rot;
-          if (o.svg) { o.svg.setAttribute("width", o.w); o.svg.setAttribute("height", o.h); }
+          if (o.mi && o.mi.parentNode) o.mi.parentNode.replaceChild(o.svg, o.mi);
+          else if (o.svg) { o.svg.setAttribute("width", o.w); o.svg.setAttribute("height", o.h); }
         });
         pn.__rvEncolhido = null; pn.removeAttribute("data-rv-encolhido");
         return true;
@@ -1152,7 +1153,10 @@
       layout.forEach(function (it) { if (it.filhos) botoes = botoes.concat(it.filhos); else botoes.push(it.el); });
       guarda.forEach(function (o) {
         o.b.classList.add("rv-cmd-sm");
-        if (o.svg) { o.svg.setAttribute("width", "16"); o.svg.setAttribute("height", "16"); }
+        /* ⚠ o ícone 2027 não se encolhe para 16 px (a base e a peça viram mancha): entra o desenho miúdo, e o grande volta com o espaço */
+        var cx16 = o.svg && o.svg.classList.contains("ix27") ? el("span") : null;
+        if (cx16) { cx16.innerHTML = ico(o.svg.getAttribute("data-ic"), 16, o.b.getAttribute("data-rv-cmd")); o.mi = cx16.firstElementChild; o.svg.parentNode.replaceChild(o.mi, o.svg); }
+        else if (o.svg) { o.svg.setAttribute("width", "16"); o.svg.setAttribute("height", "16"); }
         var rot = o.b.querySelector(".rv-cmd-rot");
         if (rot) {
           var menu = !!rot.querySelector(".rv-cmd-seta"), linha = el("span", null, self._linhasRotulo(o.b.getAttribute("aria-label") || rot.textContent, false)[0]);

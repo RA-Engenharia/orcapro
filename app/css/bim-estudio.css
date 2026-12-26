@@ -921,6 +921,9 @@ html .bim-revit .ic-svg.icx-ma, html body.bim-app .ic-svg.icx-ma { --ic-acento: 
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .ic-svg:is(.ix-svg, .icx) { opacity: 1; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button .ic-svg.icx { color: var(--ic-tinta); }   /* grafite, como o corpo dos novos: lado a lado, o preto do texto destoava */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-qa button[aria-pressed="true"] { background: var(--rv-ativo); box-shadow: inset 0 0 0 1px var(--rv-foco); }
+/* OS ÍCONES 2027 (js/icones27.js): uma folha com todos, 16 por linha, em 64 px; a posição de cada um vem no próprio ícone */
+.ix27 { background-image: url(../img/icones/nativbim-27-claro.webp); background-repeat: no-repeat; background-size: 1600% auto; }
+html .bim-revit[data-rv-tema="escuro"] .ix27, html body.bim-app[data-tema="escuro"] .ix27, html[data-tema="escuro"] body.bim-app .ix27 { background-image: url(../img/icones/nativbim-27-escuro.webp); }
 /* DESABILITADO: o mesmo ícone em cinza, com menos contraste — apagado, não sumido. Cor acesa em botão que não responde é promessa falsa. */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit button:disabled .ix-svg, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit [data-rv-embreve] .ix-svg { filter: grayscale(1); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit button:disabled .ic-svg.icx { --ic-acento: var(--ic-tinta); }
