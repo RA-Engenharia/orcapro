@@ -95,7 +95,7 @@
     var s = txt(svg), raiz = /<svg\b([^>]*)>/.exec(s); if (!raiz) return null;
     var ra = attrs(raiz[1]), vb = txt(ra.viewBox).split(/[\s,]+/).map(Number), W = vb.length === 4 ? vb[2] : num(ra.width, 210), H = vb.length === 4 ? vb[3] : num(ra.height, 297);
     var ops = ["1 J 1 j"], pilha = [{ tx: 0, ty: 0, k: 1, M: [1, 0, 0, 1, 0, 0], rot: false, fill: null, stroke: null, sw: null, fs: null, anchor: null, peso: null, oculto: false }], re = /<(\/?)([a-zA-Z]+)\b([^>]*?)(\/?)>|([^<]+)/g, m, emTexto = null, emTitulo = false;
-    var nTexto = 0, nTraco = 0, nPulado = 0, nSemEstilo = 0, ims = {}, clips = {}, emClip = null;
+    var nTexto = 0, nTraco = 0, nPulado = 0, nSemEstilo = 0, ims = {}, clips = {}, emClip = null, temMono = false;
     var padroes = {}, emPad = null, xf = null;
     /* CAMADAS (OCG, 16/11/2026): data-ocg="id" (ou "mestre+variante": o conteúdo só aparece com os DOIS ligados) no <g> ou no elemento envolve o conteúdo em /OC /OCn BDC … EMC; com
        dois ids os BDC ficam ANINHADOS (conteúdo dentro de um OCG desligado some — vale em Acrobat, Edge/Chrome, MuPDF; o OCMD /AllOn não foi respeitado pelo MuPDF). O PDF lista as
@@ -298,14 +298,16 @@
         if (emTexto.g.oculto || /^none$/.test(txt(emTexto.a.display))) { emTexto = null; continue; }
         var tg = emTexto.g, ta = emTexto.a, conteudo = /white-space:\s*pre/.test(txt(ta.style)) ? desEsc(emTexto.t).replace(/[\r\n\t]/g, " ") : desEsc(emTexto.t).replace(/\s+/g, " ").trim(); emTexto = null;   /* style="white-space:pre" (título espaçado do quadro de legendas, "Q U A D R O   D E …"): as palavras ficam separadas */
         if (!conteudo) continue;
-        var corpo = num(tg.fs, 3) * tg.k, neg = /bold|[6-9]00/.test(txt(tg.peso)), w = largura(conteudo, corpo, neg), anc = tg.anchor || "start";
+        /* FONTE de máquina de escrever (texto da folha): Courier é uma das fontes-base do PDF e toda letra mede 0,6 do corpo */
+        var mono = /courier|monospace/i.test(txt(ta["font-family"])), corpo = num(tg.fs, 3) * tg.k, neg = /bold|[6-9]00/.test(txt(tg.peso)), w = mono ? conteudo.length * 0.6 * corpo : largura(conteudo, corpo, neg), anc = tg.anchor || "start";
+        if (mono) temMono = true;
         var dx = anc === "middle" ? -w / 2 : (anc === "end" ? -w : 0), x = num(ta.x, 0) * tg.k, y = num(ta.y, 0) * tg.k, rt = rotate(ta.transform), ang = rt ? rt.a * Math.PI / 180 : 0;
         var tgRot = !!tg.rot, thG = tgRot ? Math.atan2(tg.M[1], tg.M[0]) : 0;
         if (tgRot) ang += thG;   /* texto dentro de um grupo girado: o ângulo do texto soma o giro do grupo */
         var c = Math.cos(ang), sn = Math.sin(ang), px = x + dx * c, py = y + dx * sn, gt = { tx: tg.tx, ty: tg.ty, k: 1 }, fc = cor(tg.fill != null ? tg.fill : "#000") || [0, 0, 0];
         ops.push(f(fc[0]) + " " + f(fc[1]) + " " + f(fc[2]) + " rg");
         var it = /italic|oblique/.test(txt(ta["font-style"])) ? 0.2 : 0;   /* itálico = inclinação de 0,2 na matriz do texto (sem fonte extra: a numeração dos objetos do PDF não muda) */
-        ops.push("BT /" + (neg ? "F2" : "F1") + " " + f(corpo * PT) + " Tf " + f(c) + " " + f(-sn) + " " + f(sn + it * c) + " " + f(c - it * sn) + " " + (tgRot ? (function () { var lc = Math.cos(ang - thG), ls = Math.sin(ang - thG), q2 = XY(num(ta.x, 0) + dx / tg.k * lc, num(ta.y, 0) + dx / tg.k * ls, tg); return f(q2[0]) + " " + f(q2[1]); })() : f(X(px, gt)) + " " + f(Y(py, gt))) + " Tm (" + win1252(conteudo) + ") Tj ET");
+        ops.push("BT /" + (mono ? "F5" : neg ? "F2" : "F1") + " " + f(corpo * PT) + " Tf " + f(c) + " " + f(-sn) + " " + f(sn + it * c) + " " + f(c - it * sn) + " " + (tgRot ? (function () { var lc = Math.cos(ang - thG), ls = Math.sin(ang - thG), q2 = XY(num(ta.x, 0) + dx / tg.k * lc, num(ta.y, 0) + dx / tg.k * ls, tg); return f(q2[0]) + " " + f(q2[1]); })() : f(X(px, gt)) + " " + f(Y(py, gt))) + " Tm (" + win1252(conteudo) + ") Tj ET");
         nTexto++;
         continue;
       }
@@ -349,7 +351,7 @@
       }
     }
     if (ocPend) emc(ocPend);
-    return { w: W, h: H, ocs: ocs, ops: ops, nTexto: nTexto, nTraco: nTraco, nPulado: nPulado, nSemEstilo: nSemEstilo, ims: Object.keys(ims) };
+    return { w: W, h: H, ocs: ocs, ops: ops, nTexto: nTexto, nTraco: nTraco, nPulado: nPulado, nSemEstilo: nSemEstilo, ims: Object.keys(ims), mono: temMono };
   }
 
   /* ---------------------------------------------------------------------------------------------------------------------------------
@@ -472,7 +474,7 @@
       });
       (p.ims || []).forEach(function (kc) { var ix = chavesUsadas.indexOf(kc); if (ix >= 0) xo.push("/Im_" + kc + " " + (baseCh + ix) + " 0 R"); });
       var prop = Object.keys(p.ocs || {}).map(function (nm) { return "/" + nm + " " + ocNum[p.ocs[nm].join("+")] + " 0 R"; });
-      objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + f(p.w * PT) + " " + f(p.h * PT) + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>" + (xo.length ? " /XObject << " + xo.join(" ") + " >>" : "") + (prop.length ? " /Properties << " + prop.join(" ") + " >>" : "") + " >> /Contents " + (7 + 2 * i) + " 0 R" + (annPg[i] ? " /Annots [" + annPg[i].join(" ") + "] /Tabs /S" : "") + " >>");
+      objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + f(p.w * PT) + " " + f(p.h * PT) + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R" + (p.mono ? " /F5 << /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>" : "") + " >>" + (xo.length ? " /XObject << " + xo.join(" ") + " >>" : "") + (prop.length ? " /Properties << " + prop.join(" ") + " >>" : "") + " >> /Contents " + (7 + 2 * i) + " 0 R" + (annPg[i] ? " /Annots [" + annPg[i].join(" ") + "] /Tabs /S" : "") + " >>");
       objs.push("<< /Length " + cont.length + " >>\nstream\n" + cont + "\nendstream");
     });
     imgs.forEach(function (im) {
@@ -501,7 +503,7 @@
     var s = ""; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
     var pags = (s.match(/\/Type \/Page\b(?!s)/g) || []).length, textos = [], tam = [], corpos = [];
     s.replace(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g, function (_, w, h) { tam.push([Math.round(+w / PT), Math.round(+h / PT)]); return _; });
-    s.replace(/\/F[12] ([\d.]+) Tf[^(]*\(((?:\\.|[^\\)])*)\) Tj/g, function (_, c, t) { corpos.push(+c / PT); textos.push(t.replace(/\\(.)/g, "$1")); return _; });
+    s.replace(/\/F[125] ([\d.]+) Tf[^(]*\(((?:\\.|[^\\)])*)\) Tj/g, function (_, c, t) { corpos.push(+c / PT); textos.push(t.replace(/\\(.)/g, "$1")); return _; });
     var xr = /startxref\n(\d+)\n%%EOF\s*$/.exec(s), xrOk = !!xr && s.substr(+xr[1], 4) === "xref";
     var imagens = (s.match(/\/Subtype \/Image\b/g) || []).length;
     return { ok: /^%PDF-1\.\d/.test(s) && xrOk, paginas: pags, tamanhos: tam, textos: textos, corpos: corpos, imagens: imagens, camadas: (s.match(/\/Type \/OCG\b/g) || []).length };

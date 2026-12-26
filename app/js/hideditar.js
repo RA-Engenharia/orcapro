@@ -1158,7 +1158,219 @@
              mensagem: "Tê de inspeção DN " + t.dn + " no tubo " + id + ", a " + cm(Math.sqrt(Math.pow(r.ponto.x - t.p1.x, 2) + Math.pow(r.ponto.y - t.p1.y, 2) + Math.pow(r.ponto.z - t.p1.z, 2))) + " cm do início (a peça do catálogo, no orçamento)" };
   }
 
-  var HidEditar = { VERSAO: 1, COMP_DESLOCADO: COMP_DESLOCADO, MIN_DIVISAO: MIN_DIVISAO, dividir: dividir, unir: unir, estender: estender, unirConexao: unirConexao, desvio: desvio, alinharCota: alinharCota, inspecao: inspecao,
+  /* ================================================================== APAGAR O CAMINHO ENTRE DUAS PEÇAS (26/12/2026, B6)
+   * Duas peças escolhidas (aparelho, caixa/ralo, conexão ou tubo): sai, em cada sistema em que as duas estão ligadas, o trajeto mais curto de tubos entre elas.
+   * O que o trajeto não usa fica: o tubo que passa por um tê é encurtado, não apagado. Nada além do caminho some e nada se religa por conta
+   * própria. o = { avaliarFam, nome(id) → texto para o recado }. */
+  function apagarCaminho(estado, uidA, uidB, o) {
+    o = o || {}; var A = tirarId(uidA), Bq = tirarId(uidB), B = BI();
+    if (!B) return recusa("O motor das instalações não está carregado.");
+    if (!A || !Bq || A === Bq) return recusa("Escolha duas peças diferentes (Ctrl+clique soma).");
+    var TOL = B.TOL || 0.02, T = trechosDe(estado), R = B.rede(estado, o.avaliarFam), ins = (estado && estado.instalacoes) || {};
+    var nome = function (id) { return o.nome ? o.nome(id) : id; };
+    var acess = {}; arr(ins.acessorios).forEach(function (a) { acess[a.id] = 1; }); arr(R.acessorios).forEach(function (a) { acess[a.id] = 1; });
+    var sistemas = {}; T.forEach(function (t) { (sistemas[t.sistema] = sistemas[t.sistema] || []).push(t); });
+    var ops = [], saem = [], apagados = [], tocados = [], textos = [], avisos = [], achou = false, temA = false, temB = false, usados = {};
+    var proj = function (t, P) { var v = { x: t.p2.x - t.p1.x, y: t.p2.y - t.p1.y, z: t.p2.z - t.p1.z }, L2 = v.x * v.x + v.y * v.y + v.z * v.z;
+      var s = L2 > 0 ? Math.max(0, Math.min(1, ((P.x - t.p1.x) * v.x + (P.y - t.p1.y) * v.y + (P.z - t.p1.z) * v.z) / L2)) : 0;
+      return { s: s, L: Math.sqrt(L2), d: d3(P, { x: t.p1.x + v.x * s, y: t.p1.y + v.y * s, z: t.p1.z + v.z * s }) }; };
+    var em = function (t, s) { return { x: r4(t.p1.x + (t.p2.x - t.p1.x) * s), y: r6(t.p1.y + (t.p2.y - t.p1.y) * s), z: r4(t.p1.z + (t.p2.z - t.p1.z) * s) }; };
+    Object.keys(sistemas).forEach(function (sis) {
+      var lista = sistemas[sis], nos = [], arestas = [], rot = {}, porT = {}, doT = {};
+      var no = function (P) { for (var i = 0; i < nos.length; i++) if (d3(nos[i], P) <= TOL + 0.001) return i; nos.push({ x: P.x, y: P.y, z: P.z }); return nos.length - 1; };   // hid:ok 1 mm de folga numérica
+      var ids = {}; lista.forEach(function (t) { ids[t.id] = t; });
+      var lig = arr(R.ligacoes).filter(function (l) { return ids[l.trecho]; });
+      lista.forEach(function (t) {
+        var cortes = [0, 1];
+        var corta = function (P) { var q = proj(t, P); if (q.d <= TOL && q.s * q.L > TOL && (1 - q.s) * q.L > TOL) cortes.push(q.s); };
+        lista.forEach(function (u) { if (u !== t) { corta(u.p1); corta(u.p2); } });
+        lig.forEach(function (l) { if (l.trecho === t.id && l.y != null) corta(l); });
+        cortes.sort(function (a, b) { return a - b; });
+        var L = d3(t.p1, t.p2), ant = 0; porT[t.id] = [];
+        cortes.slice(1).forEach(function (s) {
+          if ((s - ant) * L <= TOL) return;
+          var e = { t: t, s0: ant, s1: s, a: no(em(t, ant)), b: no(em(t, s)), len: (s - ant) * L };
+          arestas.push(e); porT[t.id].push(e); ant = s;
+        });
+      });
+      var marca = function (n, chave) { (rot[chave] = rot[chave] || {})[n] = 1; };
+      var perto = function (tid, P, max) { var m = null, dm = max; arr(porT[tid]).forEach(function (e) { [e.a, e.b].forEach(function (n) { var d = d3(nos[n], P); if (d < dm) { dm = d; m = n; } }); }); return m; };
+      lig.forEach(function (l) {
+        var k = l.tipo === "peca" ? l.alvo : l.famInst; if (k == null) return;
+        var n = l.y != null ? perto(l.trecho, l, 1e9) : null; if (n != null) marca(n, String(k));
+      });
+      arr(R.conexoes).forEach(function (c) { if (c.sistema !== sis) return; arestas.forEach(function (e) { [e.a, e.b].forEach(function (n) { if (d3(nos[n], c) <= 0.05) marca(n, String(c.id)); }); }); });   // hid:ok 5 cm: o nó da conexão
+      lista.forEach(function (t) { arr(porT[t.id]).forEach(function (e) { marca(e.a, String(t.id)); marca(e.b, String(t.id)); }); });
+      var de = Object.keys(rot[A] || {}).map(Number), ate = rot[Bq] || {};
+      if (de.length) temA = true; if (Object.keys(ate).length) temB = true;
+      if (!de.length || !Object.keys(ate).length) return;
+      /* menor caminho (comprimento); dentro de uma mesma peça (caixa, aparelho, registro) anda-se de graça */
+      var viz = nos.map(function () { return []; });
+      arestas.forEach(function (e) { viz[e.a].push({ n: e.b, e: e, len: e.len }); viz[e.b].push({ n: e.a, e: e, len: e.len }); });
+      Object.keys(rot).forEach(function (k) { if (ids[k]) return; var l = Object.keys(rot[k]).map(Number); l.forEach(function (x) { l.forEach(function (y) { if (x !== y) viz[x].push({ n: y, e: null, len: 0 }); }); }); });
+      var dist = {}, veio = {}, fila = [], fim = null;
+      de.forEach(function (n) { dist[n] = 0; fila.push(n); });
+      while (fila.length) {
+        fila.sort(function (x, y) { return dist[x] - dist[y]; });
+        var n = fila.shift(); if (ate[n]) { fim = n; break; }
+        viz[n].forEach(function (v) { var d = dist[n] + v.len; if (dist[v.n] == null || d < dist[v.n] - 1e-9) { dist[v.n] = d; veio[v.n] = { de: n, e: v.e }; if (fila.indexOf(v.n) < 0) fila.push(v.n); } });
+      }
+      if (fim == null) return;
+      var sai = [];
+      for (var k = fim; veio[k]; k = veio[k].de) if (veio[k].e) sai.push(veio[k].e);
+      [A, Bq].forEach(function (id) { arr(porT[id]).forEach(function (e) { if (sai.indexOf(e) < 0) sai.push(e); }); });   /* o tubo escolhido sai inteiro */
+      if (!sai.length) return;
+      achou = true;
+      var fora = function (e) { return sai.indexOf(e) >= 0; };
+      sai.forEach(function (e) { doT[e.t.id] = 1; saem.push({ op: "trecho", id: "sai-" + saem.length, sistema: sis, material: e.t.material, dn: e.t.dn, p1: em(e.t, e.s0), p2: em(e.t, e.s1) }); });   /* só para a prévia */
+      /* o que sobra de cada tubo mexido: os pedaços seguidos fora do trajeto ficam como estão (nada some além do caminho) */
+      var metros = 0, n2 = 0, restos = [];
+      Object.keys(doT).forEach(function (tid) {
+        var t = ids[tid], pedacos = [], atual = null;
+        porT[tid].forEach(function (e) { if (fora(e)) { atual = null; return; } if (!atual) pedacos.push(atual = []); atual.push(e); });
+        restos.push({ t: t, fica: pedacos });
+      });
+      restos.forEach(function (r) {
+        var t = r.t, L = d3(t.p1, t.p2), fica = r.fica, sobra = fica.reduce(function (s, p) { return s + p.reduce(function (q, e) { return q + e.len; }, 0); }, 0);
+        metros += L - sobra; n2++;
+        if (!fica.length) { ops.push({ op: "apagar", id: t.id }); apagados.push(t.id); return; }
+        tocados.push(t.id);
+        fica.forEach(function (p, i) {
+          var q = B.opDoTrecho(t), s0 = p[0].s0, s1 = p[p.length - 1].s1;
+          if (i > 0) q.id = novoId(usados, String(t.id), estado);
+          q.p1 = em(t, s0); q.p2 = em(t, s1);
+          if (s0 > 0) delete q.pecaIni; if (s1 < 1) delete q.pecaFim;
+          ops.push(q);
+        });
+      });
+      textos.push(nomeSis(sis) + ": " + n2 + (n2 > 1 ? " trechos" : " trecho") + ", " + (Math.round(metros * 100) / 100).toFixed(2).replace(".", ",") + " m");
+      /* quem perde a ligação neste sistema (aparelho ou caixa que não é nenhuma das duas escolhidas) */
+      var vivo = function (x) { return arestas.some(function (e) { return !fora(e) && (e.a === x || e.b === x); }); };
+      Object.keys(rot).forEach(function (k) {
+        if (ids[k] || k === A || k === Bq || acess[k] || arr(R.conexoes).some(function (c) { return String(c.id) === k; })) return;
+        var l = Object.keys(rot[k]).map(Number);
+        if (l.some(function (x) { return sai.some(function (e) { return e.a === x || e.b === x; }); }) && !l.some(vivo)) avisos.push(nome(k) + " fica sem a ligação de " + nomeSis(sis) + ".");
+      });
+    });
+    if (!achou) return recusa(!temA || !temB ? "Uma das duas peças não tem tubo ligado: não há caminho para apagar." : "Não há caminho de tubos entre as duas peças escolhidas.");
+    return { ok: true, ops: ops, saem: saem, apagados: apagados, tocados: tocados, ids: apagados.concat(tocados), textos: textos, avisos: avisos, motivo: "", mensagem: "Sai o caminho: " + textos.join("; ") + "." };
+  }
+
+  /* APAGAR E RELIGAR (26/12/2026): o trecho do MEIO entre dois tubos (chanfro, desvio) sai e os dois de fora são prolongados até o cruzamento, num lote só.
+     uid = o trecho do meio ou um joelho dele. DN e material de ninguém mudam; a conexão do cruzamento é a que a rede deduz. No esgoto e no pluvial o tubo de
+     baixo mantém o caimento; o de cima só se ajusta enquanto ficar na mínima, e em planta não se muda mais de 60° de uma vez (só há peça de até 45°, NBR 8160). */
+  function religar(estado, uid, o) {
+    o = o || {}; var B = BI(), id = tirarId(uid);
+    if (!B) return recusa("O motor das instalações não está carregado.");
+    var T = trechosDe(estado), ins = (estado && estado.instalacoes) || {}, R = B.rede(estado, o.avaliarFam), TOL = (B.TOL || 0.02) + 0.001, porId = {};   // hid:ok 1 mm
+    T.forEach(function (t) { porId[t.id] = t; });
+    var NAO_HA = "Este trecho não está entre dois tubos: não há o que religar (use Delete).", TRES = "Há um tê com os três ramais ligados numa ponta: apague o ramal antes de religar.";
+    var num = function (v, c) { return String((Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c)).replace(".", ","); };
+    var vizinhos = function (t, P) { return T.filter(function (u) { return u.id !== t.id && u.sistema === t.sistema && (d3(u.p1, P) <= TOL || d3(u.p2, P) <= TOL); }); };
+    var outra = function (t, P) { return d3(t.p1, P) <= d3(t.p2, P) ? "p2" : "p1"; };   /* a ponta de t do outro lado de P */
+    var M = porId[id];
+    if (!M) {
+      var cx = arr(R.conexoes).filter(function (c) { return String(c.id) === id; })[0];
+      if (!cx) return recusa("Selecione o trecho do meio (ou um joelho dele).");
+      var ramos = arr(cx.ramos).filter(function (r) { return porId[r]; });
+      if (ramos.length > 2) return recusa("O tê tem os três ramais ligados: apague o ramal antes de religar.");
+      var cand = ramos.map(function (r) { return porId[r]; }).filter(function (t) {
+        var longe = d3(t.p1, cx) >= d3(t.p2, cx) ? t.p1 : t.p2; return vizinhos(t, longe).length === 1;
+      }).sort(function (a, b) { return d3(a.p1, a.p2) - d3(b.p1, b.p2); });
+      if (ramos.length < 2 || !cand.length) return recusa("Este joelho já é o encontro dos dois tubos: não há trecho do meio para tirar (o Delete apaga o joelho).");
+      M = cand[0];
+    }
+    /* a cadeia para cada lado: até 3 tubos em sequência por ligações de dois */
+    var cadeia = function (ponta) {
+      var out = [], t = M, P = M[ponta], n = 0;
+      while (n++ < 3) {
+        var v = vizinhos(t, P); if (v.length !== 1) { out.fim = v.length; break; }
+        var k = outra(v[0], P); out.push({ t: v[0], perto: k === "p1" ? "p2" : "p1" }); t = v[0]; P = v[0][k];
+      }
+      return out;
+    };
+    var LA = cadeia("p1"), LB = cadeia("p2");
+    if (!LA.length || !LB.length) return recusa((!LA.length && LA.fim > 1) || (!LB.length && LB.fim > 1) ? TRES : NAO_HA);
+    var dirPara = function (q) { var a = q.t[q.perto === "p1" ? "p2" : "p1"], b = q.t[q.perto]; var v = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }, L = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1; return { x: v.x / L, y: v.y / L, z: v.z / L }; };   /* do longe para o perto */
+    var esc = function (a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    var vet = function (a, b) { var x = a.y * b.z - a.z * b.y, y = a.z * b.x - a.x * b.z, z = a.x * b.y - a.y * b.x; return Math.sqrt(x * x + y * y + z * z); };
+    var fora = function (q) { return q.t[q.perto === "p1" ? "p2" : "p1"]; };
+    var alinhados = function (qa, qb) {
+      var dA = dirPara(qa), dB = dirPara(qb), a = fora(qa), b = fora(qb), w = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+      return vet(dA, dB) < 0.002 && esc(dA, dB) < 0 && vet(w, dA) <= 0.005;   // hid:ok 0,1° e 5 mm: a mesma reta
+    };
+    var A = LA[0], Bq = LB[0], sai = [M];
+    /* DESVIO: três trechos (45° + reta paralela + 45°) entre dois tubos alinhados, com qualquer um dos três escolhido → os de fora viram um só */
+    if (!alinhados(A, Bq)) {
+      [[1, 1], [2, 0], [0, 2]].some(function (p) {
+        var qa = LA[p[0]], qb = LB[p[1]]; if (!qa || !qb || !alinhados(qa, qb)) return false;
+        var tira = [M].concat(LA.slice(0, p[0]).map(function (q) { return q.t; }), LB.slice(0, p[1]).map(function (q) { return q.t; }));
+        var d = dirPara(qa), incl = tira.map(function (t) { var v = { x: t.p2.x - t.p1.x, y: t.p2.y - t.p1.y, z: t.p2.z - t.p1.z }; return Math.acos(Math.min(1, Math.abs(esc(v, d)) / (Math.sqrt(esc(v, v)) || 1))) * 180 / Math.PI; });
+        if (incl.filter(function (g) { return Math.abs(g - 45) <= 3; }).length !== 2 || incl.filter(function (g) { return g <= 3; }).length !== 1) return false;   // hid:ok graus
+        A = qa; Bq = qb; sai = tira; return true;
+      });
+    }
+    var ta = A.t, tb = Bq.t;
+    if (ta.id === tb.id || sai.indexOf(ta) >= 0 || sai.indexOf(tb) >= 0) return recusa(NAO_HA);
+    if (ta.material !== tb.material) return recusa("Os dois tubos são de materiais diferentes: não há peça para juntar.");
+    var ids = {}; sai.forEach(function (t) { ids[t.id] = 1; });
+    if (arr(ins.acessorios).some(function (a) { return ids[a.trecho]; })) return recusa("Há registro ou acessório no trecho que sairia: tire-o antes.");
+    if (arr(R.ligacoes).some(function (l) { return ids[l.trecho]; })) return recusa("O trecho que sairia alimenta um ponto de aparelho ou peça.");
+    var noMeio = function (t, P) { var v = { x: t.p2.x - t.p1.x, y: t.p2.y - t.p1.y, z: t.p2.z - t.p1.z }, L2 = esc(v, v), s = L2 > 0 ? ((P.x - t.p1.x) * v.x + (P.y - t.p1.y) * v.y + (P.z - t.p1.z) * v.z) / L2 : 0, L = Math.sqrt(L2);
+      return s * L > TOL && (1 - s) * L > TOL && d3(P, { x: t.p1.x + v.x * s, y: t.p1.y + v.y * s, z: t.p1.z + v.z * s }) <= TOL; };
+    if (T.some(function (u) { return !ids[u.id] && sai.some(function (t) { return u.sistema === t.sistema && (noMeio(t, u.p1) || noMeio(t, u.p2)); }); })) return recusa("Há um ramal ligado no trecho que sairia: apague o ramal antes.");
+    var dA = dirPara(A), dB = dirPara(Bq), aF = fora(A), bF = fora(Bq), aN = ta[A.perto], bN = tb[Bq.perto];
+    var grav = ta.sistema === "esgoto" || ta.sistema === "pluvial", deitado = Math.abs(dA.y) < 0.2 && Math.abs(dB.y) < 0.2;
+    var ops = sai.map(function (t) { return { op: "apagar", id: t.id }; }), J = null, umSo = false, notas = [];
+    var caimento = function (cima, baixo) { var h = Math.hypot(baixo.x - cima.x, baixo.z - cima.z); return h > 1e-6 ? (cima.y - baixo.y) / h * 100 : null; };
+    var minimo = function (t) { return B.inclinacaoMinima(t.sistema, t.dn); };
+    var poe = function (q, P) { var op = B.opDoTrecho(q.t); op[q.perto] = { x: r4(P.x), y: r6(P.y), z: r4(P.z) }; delete op[q.perto === "p1" ? "pecaIni" : "pecaFim"]; return op; };
+    if (vet(dA, dB) < 0.002) {   // hid:ok 0,1°: paralelos
+      if (!alinhados(A, Bq)) return recusa("Os dois tubos são paralelos e não alinhados: não há cruzamento para religar.");
+      if (Math.abs(ta.dn - tb.dn) <= 0.5) {
+        umSo = true;
+        if (grav && deitado) { var i1 = caimento(aF.y >= bF.y ? aF : bF, aF.y >= bF.y ? bF : aF); if (i1 != null && B.abaixoDaMinima(ta.sistema, ta.dn, i1)) return recusa("Num tubo só o caimento ficaria em " + num(i1, 1) + " % (mínimo " + num(minimo(ta), 1) + " % no DN " + ta.dn + "): não religo."); }
+        ops.push(poe(A, bF)); ops.push({ op: "apagar", id: tb.id });
+        J = null;
+      } else { J = bN; ops.push(poe(A, bN)); }
+    } else {
+      var w = { x: aF.x - bF.x, y: aF.y - bF.y, z: aF.z - bF.z }, sA, sB;
+      if (grav && deitado) {   /* o cruzamento em PLANTA; a cota sai do tubo de baixo */
+        var den = dA.x * dB.z - dA.z * dB.x; if (Math.abs(den) < 1e-6) return recusa("Os dois tubos não se cruzam em planta: não há como religar.");
+        sA = ((bF.x - aF.x) * dB.z - (bF.z - aF.z) * dB.x) / den; sB = ((bF.x - aF.x) * dA.z - (bF.z - aF.z) * dA.x) / den;
+      } else {
+        var c = esc(dA, dB), d0 = esc(dA, w), e0 = esc(dB, w), n = 1 - c * c;
+        sA = (c * e0 - d0) / n; sB = (e0 - c * d0) / n;
+        var folga2 = d3({ x: aF.x + dA.x * sA, y: aF.y + dA.y * sA, z: aF.z + dA.z * sA }, { x: bF.x + dB.x * sB, y: bF.y + dB.y * sB, z: bF.z + dB.z * sB });
+        if (folga2 > 0.005) return recusa("Os eixos dos dois tubos não se cruzam (passam a " + num(folga2 * 100, 1) + " cm um do outro): não há como religar.");   // hid:ok 5 mm
+      }
+      if (sA < MIN_DIVISAO || sB < MIN_DIVISAO) return recusa("O cruzamento fica para trás de um dos tubos: não há como religar.");
+      var JA = { x: aF.x + dA.x * sA, y: aF.y + dA.y * sA, z: aF.z + dA.z * sA }, JB = { x: bF.x + dB.x * sB, y: bF.y + dB.y * sB, z: bF.z + dB.z * sB };
+      if (grav && deitado) {
+        var aCima = aN.y >= bN.y, cima = aCima ? A : Bq, baixoJ = aCima ? JB : JA, cimaF = fora(cima);
+        J = { x: baixoJ.x, y: baixoJ.y, z: baixoJ.z };
+        var iNovo = caimento(cimaF, J), iVelho = caimento(cimaF, cima.t[cima.perto]);
+        if (iNovo == null || B.abaixoDaMinima(cima.t.sistema, cima.t.dn, iNovo)) return recusa("O caimento do tubo de cima cairia para " + num(iNovo || 0, 1) + " % (mínimo " + num(minimo(cima.t), 1) + " % no DN " + cima.t.dn + "): não religo.");
+        if (iVelho != null && Math.abs(iNovo - iVelho) > 0.05) notas.push("o caimento do tubo de cima passa de " + num(iVelho, 2) + " % para " + num(iNovo, 2) + " %");   // hid:ok % : só diz o que mudou
+        var u1 = Math.hypot(J.x - cimaF.x, J.z - cimaF.z) || 1, bxF = fora(aCima ? Bq : A), u2 = Math.hypot(bxF.x - J.x, bxF.z - J.z) || 1;
+        var cosP = ((J.x - cimaF.x) * (bxF.x - J.x) + (J.z - cimaF.z) * (bxF.z - J.z)) / (u1 * u2);
+        if (cosP < 0.5) return recusa("No horizontal o " + (ta.sistema === "pluvial" ? "pluvial" : "esgoto") + " só muda de direção com peça de até 45° (NBR 8160); o cruzamento pediria " + Math.round(Math.acos(Math.max(-1, cosP)) * 180 / Math.PI) + "°: não religo.");
+      } else J = JA;
+      ops.push(poe(A, J)); ops.push(poe(Bq, J));
+    }
+    /* a prova: a rede do resultado tem de saber fazer a junta */
+    var novo = estadoCom(estado, ops); if (!novo) return recusa("O editor não aceita este religamento.");
+    var R2 = B.rede(novo, o.avaliarFam), perto = function (q) { return J && d3(q, J) <= 0.06; };   // hid:ok 6 cm
+    var antes = {}; arr(R.avisos).forEach(function (a) { antes[a.texto] = 1; });
+    var novos = arr(R2.avisos).filter(function (a) { return !antes[a.texto] && (perto(a) || (!J && ids[a.trecho] == null && (a.trecho === ta.id))); });
+    var nJ = J ? arr(R2.conexoes).filter(function (c) { return perto(c) && c.sistema === ta.sistema; }) : [];
+    if (J && (!nJ.length || novos.length)) return recusa(novos.length ? "Não há peça para este encontro: " + novos[0].texto + "." : "Não há peça para este encontro de tubos: não religo.");
+    var nomes = nJ.filter(function (c) { return c.juntaDe == null; }).map(function (c) { return String(c.nome || c.tipo); });
+    var msg = "Religado: " + (sai.length > 1 ? "saem " + sai.length + " trechos" : "sai o trecho do meio") + (umSo ? " e os dois de fora viram um tubo só" : (nomes.length ? " e entra " + nomes.join(" + ") : "")) + (notas.length ? " (" + notas.join("; ") + ")" : "") + ".";
+    return { ok: true, ops: ops, apagados: sai.map(function (t) { return t.id; }).concat(umSo ? [tb.id] : []), ids: [ta.id].concat(umSo ? [] : [tb.id]), J: J, umSo: umSo, conexoes: nomes, avisos: notas, motivo: "", mensagem: msg };
+  }
+
+  var HidEditar = { VERSAO: 1, COMP_DESLOCADO: COMP_DESLOCADO, MIN_DIVISAO: MIN_DIVISAO, dividir: dividir, unir: unir, estender: estender, unirConexao: unirConexao, apagarCaminho: apagarCaminho, religar: religar, desvio: desvio, alinharCota: alinharCota, inspecao: inspecao,
                     _int: { estadoCom: estadoCom, contar: contar, opCompleta: opCompleta, partir: partir, deTubo: deTubo, localizar: localizar, afastamentoPadrao: function (t) { return Math.max(deTubo(t) + folga(), margemNo() / Math.SQRT2); } } };
   global.HidEditar = HidEditar;
   if (typeof module !== "undefined" && module.exports) module.exports = HidEditar;

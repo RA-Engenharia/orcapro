@@ -41,7 +41,7 @@
     cor("agua-fria", "#0080FF"), cor("agua-fria-iso", "#0D3A9A", [18, 25, 35]), cor("agua-fria-claro", "#5B9BD5", [18, 25]),
     cor("agua-quente", "#FF0000"), cor("agua-quente-iso", "#A01818", [18, 25, 35]),
     cor("esgoto", "#008000"), cor("esgoto-marrom", "#B5694A", [18, 25]),
-    cor("pluvial", "#8080C0"), cor("incendio", "#C62828", [25, 35, 50]), cor("industrial", "#6D4C41", [25, 35, 50]), cor("gas", "#C9A400", [25, 35, 50])
+    cor("pluvial", "#8080C0"), cor("incendio", "#C62828", [25, 35, 50]), cor("industrial", "#6D4C41", [25, 35, 50]), cor("gas", "#E9E050", [25, 35, 50])
   ];
   var PALETA_BASE = [
     cor("pendencia", "#C00000", [18, 25, 35]), cor("destaque-ra", "#00406A", [13, 18, 25])

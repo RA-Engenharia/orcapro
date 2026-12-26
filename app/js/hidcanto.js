@@ -16,6 +16,7 @@
  *   esticar(estado, id, ponta, comp) a ponta solta anda no PRÓPRIO eixo: é o mesmo tubo, mais comprido ou mais curto. Nenhuma peça.
  *   noEixo(longe, perto, P)          P continua o tubo longe→perto? (até ANG_MESMO graus) → o ponto já em cima do eixo | null.
  *
+ * PARALELOS desencontrados ganham um trecho de ligação (água no esquadro; esgoto a 45°); o clicado primeiro fica parado.
  * Devolve { ok, ops, mensagem, avisos, ids, estado, ponto, conexoes, previa:[{a,b}] } | { ok:false, motivo }. As ops vão num lote só (um Ctrl+Z).
  * ===================================================================== */
 (function (global) {
@@ -245,10 +246,74 @@
   function num0(v) { v = Number(v); return isFinite(v) ? v : 0; }
   function soltosDe(A, C) { var m = {}; [A, C].forEach(function (P) { if (P.solto) m[P.id] = 1; }); return m; }
 
+  /* ⚠ PARALELOS DESENCONTRADOS (B5, 26/12/2026): não há canto — entra um TRECHO DE LIGAÇÃO entre as duas pontas. O tubo clicado primeiro fica PARADO (no
+     Estender, a referência); o outro só anda no PRÓPRIO eixo, até a frente da ponta parada: DN e caimento de ninguém mudam.
+     Água: trecho no esquadro (dois joelhos de 90°; se há diferença de lado E de altura, um deitado e um em pé). Esgoto e pluvial: trecho a 45° a favor do
+     fluxo (dois joelhos de 45°), só se a cota dos dois tubos já dá o caimento mínimo nele — senão recusa e diz quantos centímetros faltam. */
+  function paralelos(estado, A, C, o, R0, estender) {
+    var B = BI(), P = estender ? C : A, M = P === A ? C : A, esg = escoa(A.t.sistema);
+    /* nas frases, o tubo pelo papel dele, nunca pelo código interno */
+    var nP = estender ? "o tubo de referência" : "o tubo clicado primeiro", nM = estender ? "o tubo puxado até ele" : "o segundo tubo";
+    if (esg) {
+      if (!deitado(A.e) || !deitado(C.e)) return recusa("Dois tubos de esgoto em pé não se ligam por aqui: a passagem de um para o outro é um desvio da coluna — desenhe-o à mão.");
+      if (dot(P.e.u, M.e.u) < 0 && !virar(M, { tipo: "ponta", k: "p1" }, "p2")) return recusa("Os dois tubos escoam em sentidos contrários e " + nM + " não pode ser invertido (está ligado ou tem caimento). Inverta o sentido dele antes.");
+    }
+    var pares = [];
+    ["p1", "p2"].forEach(function (p) { ["p1", "p2"].forEach(function (m) { if (P.livre[p] && M.livre[m]) pares.push({ p: p, m: m, d: d3(P.t[p], M.t[m]) }); }); });
+    if (!pares.length) return recusa("Para ligar tubos paralelos, os dois precisam de uma ponta solta.");
+    pares.sort(function (x, y) { return x.d - y.d; });
+    var motivo = "", i;
+    for (i = 0; i < pares.length; i++) {
+      var par = pares[i], a = P.t[par.p], u = M.e.u, s = dot(sub(a, M.t.p1), u), f = mais(M.t.p1, u, s), off = sub(a, f), dist = len(off);
+      var fica = M.t[outra(par.m)], dirM = sub(M.t[par.m], fica);
+      if (dist > VERTICAL_MAX) return recusa("Os dois tubos estão a " + cm(dist) + " cm um do outro: longe demais para um trecho de ligação. Desenhe o caminho.");
+      if (dist < COMP_MIN) return recusa("Os dois tubos estão desencontrados por " + cm(dist) + " cm, pouco para um trecho com duas conexões. Alinhe um deles antes (Alinhar, AL).");
+      var g = null, h = null, segs = [], novoM, andaM;
+      if (esg) {
+        /* quem chega (p2) e quem sai (p1) */
+        if (par.p === par.m) continue;
+        var chega = par.p === "p2" ? P : M, sai = chega === P ? M : P, v = chega.e.u, Lv = Math.sqrt(v.x * v.x + v.z * v.z), uf = { x: v.x / Lv, y: 0, z: v.z / Lv };
+        var w0 = sub(sai.t.p1, chega.t.p1), along = w0.x * uf.x + w0.z * uf.z, nl = { x: w0.x - uf.x * along, y: 0, z: w0.z - uf.z * along }, d = len(nl);
+        if (d < COMP_MIN) return recusa("Os dois tubos estão um por cima do outro (só a altura muda): no esgoto, desenhe a descida à mão.");
+        var naLinha = function (T, x, z) { var t = ((x - T.p1.x) * (T.p2.x - T.p1.x) + (z - T.p1.z) * (T.p2.z - T.p1.z)) / (Math.pow(T.p2.x - T.p1.x, 2) + Math.pow(T.p2.z - T.p1.z, 2)); return { x: x, y: T.p1.y + (T.p2.y - T.p1.y) * t, z: z }; };
+        if (chega === P) { g = a; h = naLinha(sai.t, a.x + nl.x + uf.x * d, a.z + nl.z + uf.z * d); andaM = h; }
+        else { h = a; g = naLinha(chega.t, a.x - nl.x - uf.x * d, a.z - nl.z - uf.z * d); andaM = g; }
+        var Lp = d * Math.SQRT2, imin = B.declMinDn(A.t.sistema, Math.max(num0(A.t.dn), num0(C.t.dn))), queda = g.y - h.y, precisa = imin / 100 * Lp;
+        if (queda < precisa - 0.0005) { motivo = motivo || "O trecho de ligação a 45° precisa descer " + cm(precisa) + " cm (mínimo de " + pct(imin) + "%) e a cota dos dois tubos só dá " + (queda >= 0 ? cm(queda) + " cm" : "uma subida de " + cm(-queda) + " cm") + ". O tubo que sai tem de estar mais baixo: ajuste a cota dele e ligue de novo."; continue; }   // hid:ok folga de meio milímetro no arredondamento
+        segs = [[rp(g), rp(h)]];
+      } else {
+        andaM = f;
+        var lado = Math.sqrt(off.x * off.x + off.z * off.z), alto = Math.abs(off.y);
+        if (lado > 0.02 && alto > 0.02) segs = [[rp(a), rp({ x: f.x, y: a.y, z: f.z })], [rp({ x: f.x, y: a.y, z: f.z }), rp(f)]];   // hid:ok o TOL
+        else segs = [[rp(a), rp(f)]];
+      }
+      if (segs.some(function (sg) { return d3(sg[0], sg[1]) < COMP_MIN; })) { motivo = motivo || "O desencontro de lado ou de altura é pequeno demais para um trecho com duas conexões. Alinhe os tubos antes (Alinhar, AL)."; continue; }
+      novoM = rp(andaM);
+      var vn = sub(novoM, fica);
+      if (dot(vn, dirM) <= 0 || len(vn) < COMP_MIN) { motivo = motivo || nM.charAt(0).toUpperCase() + nM.slice(1) + " ficaria com menos de " + cm(COMP_MIN) + " cm ao andar até a frente da ponta d" + nP + "."; continue; }
+      var usados = {}, por = {}; arr(estado.instalacoes.trechos).forEach(function (t) { usados[t.id] = 1; por[t.id] = t; });
+      arr(estado.instalacoes.pecas).concat(arr(estado.instalacoes.acessorios)).forEach(function (k) { usados[k.id] = 1; });
+      var hist = B.idsCitados && arr(o.ops).length ? B.idsCitados(null, o.ops) : {}; Object.keys(hist).forEach(function (k) { usados[k] = 1; });
+      var ops = [], ids = [P.id, M.id], previa = [], notas = [], antes = M.t[par.m];
+      if (d3(antes, novoM) > 0.0005 || M.andou) {   // hid:ok meio milímetro
+        var p1n = par.m === "p1" ? novoM : M.t.p1, p2n = par.m === "p2" ? novoM : M.t.p2;
+        ops.push(opDe(M.t, p1n, p2n, [par.m])); previa.push({ a: antes, b: novoM });
+      }
+      segs.forEach(function (sg) {
+        var id = B.idLivre ? B.idLivre(estado, P.id, { sufixo: "-p", usados: usados }) : P.id + "-p" + ids.length; usados[id] = 1;
+        var op = opDe(cp(P.t), sg[0], sg[1], ["p1", "p2"]); op.id = id; delete op.continua; delete op.tomada; ops.push(op); ids.push(id); previa.push({ a: sg[0], b: sg[1] });
+      });
+      notas.push("os tubos são paralelos: entrou um trecho de ligação de " + cm(segs.reduce(function (t, sg) { return t + d3(sg[0], sg[1]); }, 0)) + " cm" + (esg ? " a 45°, a favor do fluxo" : "") + "; " + nP + " ficou parado");
+      return fechar(estado, ops, ids, previa, notas, segs[0][0], R0, o, gravidade(A.t.sistema), por, { soltos: soltosDe(A, C) });
+    }
+    return recusa(motivo || (esg ? "No esgoto, um tubo tem de chegar (ponta final) e o outro sair (ponta inicial), com as duas soltas." : "Não achei um par de pontas soltas que se liguem."));
+  }
+
   /* mesmo eixo: a ponta de um vai até a do outro e viram UM tubo (iguais) ou ficam com a redução (DN diferente). Nunca luva. */
   function emLinha(estado, A, C, o, R0, estender) {
     var v = sub(C.t.p1, A.t.p1), s = dot(v, A.e.u), fora = len(sub(v, { x: A.e.u.x * s, y: A.e.u.y * s, z: A.e.u.z * s }));
-    if (Math.abs(dot(A.e.u, C.e.u)) < 0.998 || fora > 0.02) return recusa("Os tubos são paralelos (ou quase): não há ponto de encontro entre eles.");   // hid:ok ~3,6° e o TOL
+    if (Math.abs(dot(A.e.u, C.e.u)) < 0.998) return recusa("Os tubos são quase paralelos: não há ponto de encontro entre eles. Deixe os dois paralelos (Alinhar, AL) ou em ângulo.");   // hid:ok ~3,6°
+    if (fora > 0.02) return paralelos(estado, A, C, o, R0, estender);   // hid:ok o TOL
     var best = null;
     ["p1", "p2"].forEach(function (a) { ["p1", "p2"].forEach(function (c) { var d = d3(A.t[a], C.t[c]); if (!best || d < best.d) best = { a: a, c: c, d: d }; }); });
     /* sobrepostos: o encontro não é "entre" os dois */

@@ -430,6 +430,7 @@ incendio: { nome: 'Incêndio (PPCI)', cor: '#dc2626' },
 ventilacao: { nome: 'Ventilação', cor: '#7c3aed' },
 outros: { nome: 'Outros / não classificado', cor: '#6b7a8a' }
 };
+try { if (window.HidCores) SIS_ORDEM.forEach(function (k) { var c = HidCores.doSistema(k); if (c) SIS_PADRAO[k].cor = c; }); } catch (_) {}
 var sisCores = {}; SIS_ORDEM.forEach(function (k) { sisCores[k] = SIS_PADRAO[k].cor; });
 try { var _sc0 = JSON.parse(localStorage.getItem('orcapro:bim:sistemas') || '{}'); SIS_ORDEM.forEach(function (k) { if (_sc0[k] && /^#[0-9a-f]{6}$/i.test(_sc0[k])) sisCores[k] = _sc0[k]; }); } catch (_) {}
 function salvarSisCores() { try { localStorage.setItem('orcapro:bim:sistemas', JSON.stringify(sisCores)); } catch (_) {} }
@@ -6182,6 +6183,7 @@ if (S._metc && S._metc.mover(e)) return;
 if (S._metp && S._metp.mover(e)) return;
 if (S._mtq && S._mtq.mover(e)) return;
 if (S.edit && S.edit.on && S.edit.sub === 'inst' && S._travaMover && S._travaMover(e)) return;
+if (S.edit && S.edit.on && S.edit.sub === 'inst' && S._paredeMover && S._paredeMover(e)) return;
 if (S._prec && S._prec.mover(e)) {
 if (window.BimPlantaModelar && BimPlantaModelar.moverForma3d) BimPlantaModelar.moverForma3d();
 return;
@@ -8026,6 +8028,7 @@ var q = snapVivo.p.clone().project(camera);
 if (q.z > 1 || q.z < -1) { snapMarca.style.display = 'none'; return; }
 var x = (q.x + 1) / 2 * rc.width + (rc.left - hr.left), y = (1 - q.y) / 2 * rc.height + (rc.top - hr.top);
 snapMarca.style.left = x + 'px'; snapMarca.style.top = y + 'px'; snapMarca.style.display = 'block';
+var rt = snapMarca.querySelector('[data-sm="rot"]'); rt.style.display = rt.textContent ? '' : 'none';
 var vg = SNAP_VIS[snapVivo.tipo];
 if (snapVivo.tipo) guiasEm(x, y, vg ? vg.cor : '#22c55e');
 else guiasEsconder();
@@ -8135,7 +8138,7 @@ ico.style.borderColor = vis.cor; ico.style.borderRadius = vis.borda;
 ico.style.transform = (!glifo && (sn.tipo === 'aresta' || sn.tipo === 'intersecao')) ? 'rotate(45deg)' : '';
 var nmP = nomeDaPeca(sn.obj);
 snapMarca.querySelector('[data-sm="rot"]').textContent = vis.rot + (nmP ? ' · ' + nmP : '');
-snapMarca.querySelector('[data-sm="rot"]').style.color = glifo ? (sn.cor || vis.cor) : vis.cor;
+snapMarca.querySelector('[data-sm="rot"]').style.color = sn.editor ? '#fff' : vis.cor;
 if (sn.editor && window.BimPrecisao) snapMarca.querySelector('[data-sm="rot"]').textContent = (BimPrecisao.ROTULO[sn.tipo] || vis.rot) + (sn.extra ? ' · ' + sn.extra : '');
 snapVivo = { p: sn.p.clone(), tipo: sn.tipo };
 posicionarSnapMarca();
@@ -12032,9 +12035,14 @@ return q;
 }
 var editDist = document.createElement('div');
 editDist.style.cssText = 'position:absolute;z-index:6;display:none;background:rgba(255,255,255,.98);border:1px solid var(--aco,#2d6a9c);border-radius:var(--raio-sm,8px);padding:3px 6px;color:var(--texto,#1a2b3c);font-size:12px;white-space:nowrap;pointer-events:auto';
-editDist.innerHTML = '<span data-edd="txt" style="font-weight:600;color:var(--aco,#2d6a9c)"></span> <input data-edd="inp" inputmode="decimal" placeholder="m" style="width:52px;background:#ffffff;border:1px solid #9db4c8;border-radius:5px;color:var(--texto,#1a2b3c);font-size:12px;padding:1px 4px">';
+editDist.innerHTML = '<span data-edd="txt" style="font-weight:600;color:var(--aco,#2d6a9c)"></span> <input data-edd="inp" inputmode="decimal" placeholder="m" style="width:52px;margin-left:6px;background:#ffffff;border:1px solid #9db4c8;border-radius:5px;color:var(--texto,#1a2b3c);font-size:12px;padding:1px 4px">';
 host.appendChild(editDist);
 S.editDist = editDist;
+function editDistDigitando() {
+var i = editDist.querySelector('[data-edd="inp"]'), t = editDist.querySelector('[data-edd="txt"]');
+if (i && i.value && t) t.textContent = edit._dnTxt || '';
+}
+editDist.addEventListener('input', editDistDigitando);
 function editPreviewLimpar() {
 if (edit.linhaProv) { scene.remove(edit.linhaProv); if (edit.linhaProv.geometry) edit.linhaProv.geometry.dispose(); edit.linhaProv = null; }
 edit.pPrev = null;
@@ -12063,7 +12071,7 @@ if (_sugG) { scene.remove(_sugG); _sugG.traverse(function (o) { if (o.geometry) 
 if (!segs || !segs.length) return true;
 var I = window.BimInst, g = new THREE.Group(); g.name = 'inst-sugestao'; g.userData.sugestao = segs.length;
 var porCor = {};
-segs.forEach(function (q) { var cor = q.sistema === 'ventilacao' ? '#2e7d32' : ((I && I.SISTEMAS && I.SISTEMAS[q.sistema] && I.SISTEMAS[q.sistema].cor) || '#b0413e'); (porCor[cor] = porCor[cor] || []).push(q); });
+segs.forEach(function (q) { var cor = (I && I.SISTEMAS && I.SISTEMAS[q.sistema] && I.SISTEMAS[q.sistema].cor) || '#b0413e'; (porCor[cor] = porCor[cor] || []).push(q); });
 Object.keys(porCor).forEach(function (cor) {
 var pts = []; porCor[cor].forEach(function (q) { pts.push(new THREE.Vector3(q.a.x, q.a.y, q.a.z), new THREE.Vector3(q.b.x, q.b.y, q.b.z)); });
 var geo = new THREE.BufferGeometry().setFromPoints(pts), ln = new THREE.LineSegments(geo, new THREE.LineDashedMaterial({ color: cor, dashSize: 0.08, gapSize: 0.05, depthTest: false, transparent: true, opacity: 0.95 }));
@@ -12077,6 +12085,7 @@ try { if (U && U.sugestaoMover) U.sugestaoMover({ x: p.x, z: p.z }); } catch (eS
 if (!TP || !I || !cfg || ['tubo', 'eletroduto', 'eletrocalha', 'duto'].indexOf(cfg.ferramenta) < 0) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
 var est = edit.estado, trs = (est && est.instalacoes && est.instalacoes.trechos) || [];
 var y1 = p1.y, A = { x: p1.x, y: y1, z: p1.z }, Bp = { x: p.x, y: edit._prevComY && isFinite(p.y) ? p.y : y1, z: p.z };
+if (!edit._prevComY && U.alinharPonto) { try { var al = U.alinharPonto(A, Bp, null, { desenhar: true }); if (al) Bp = { x: al.p.x, y: Bp.y, z: al.p.z }; } catch (eAl) { edit._tuboErr = String(eAl && eAl.message || eAl); } }
 var pr = TP.preparar(cfg, trs, A, Bp, window.HidGeo, I.MATERIAIS, I.SISTEMAS);
 if (!(pr.eixo.L > 1e-6)) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
 edit._conflito = null; try { edit._conflito = U.conflitoTraco ? U.conflitoTraco(p1, Bp, { comY: !!edit._prevComY }) : null; } catch (eCf) { edit._conflito = null; }
@@ -12186,6 +12195,7 @@ scene.add(edit.linhaProv);
 edit.linhaProv.geometry.setFromPoints([edit.p1, p]);
 }
 var d = Math.sqrt(Math.pow(p.x - edit.p1.x, 2) + Math.pow(p.z - edit.p1.z, 2));
+if (edit.sub === 'inst' && edit._prevComY) d = edit.p1.distanceTo(p);
 var rc2 = canvasEl.getBoundingClientRect();
 editDist.style.display = '';
 editDist.style.left = (clientX - rc2.left + 16) + 'px';
@@ -12196,6 +12206,7 @@ var sdE = editDist.querySelector('[data-edd="seta"]');
 if (!sdE && tx) { sdE = document.createElement('span'); sdE.setAttribute('data-edd', 'seta'); sdE.setAttribute('data-seta-descida', '1'); sdE.style.cssText = 'display:none;margin-left:4px;font:700 15px/15px sans-serif;color:#b0413e'; sdE.textContent = '\u279c'; tx.parentNode.insertBefore(sdE, tx.nextSibling); }
 var rotI = edit.sub === 'inst' && window.BimInstUI && BimInstUI.rotuloTraco ? BimInstUI.rotuloTraco(edit.p1, p) : null;
 if (rotI && tx) tx.textContent += ' · ' + rotI.texto;
+edit._dnTxt = rotI ? rotI.texto : ''; editDistDigitando();
 var cfV = edit.sub === 'inst' ? edit._conflito : null;
 if (cfV && tx) { tx.style.color = '#c62828'; editDist.style.borderColor = '#c62828'; editDist.setAttribute('data-conflito', cfV.tipos.join(',')); }
 else { if (tx) tx.style.color = ''; editDist.style.borderColor = ''; editDist.removeAttribute('data-conflito'); }
@@ -12217,6 +12228,10 @@ if (S._volDistDigitada && S._volDistDigitada()) return;
 var inp2 = editDist.querySelector('[data-edd="inp"]');
 var num2 = parseFloat(String(inp2.value || '').replace(',', '.'));
 if (!(num2 > 0.01) || !edit.p1) return;
+if (edit.sub === 'inst' && window.BimInstUI && BimInstUI.travaAtiva && BimInstUI.travaAtiva() === 's' && BimInstUI._setaDir) {
+var sd = BimInstUI._setaDir, pS = new THREE.Vector3(edit.p1.x + sd.x * num2, edit.p1.y + sd.y * num2, edit.p1.z + sd.z * num2);
+inp2.value = ''; inp2.blur(); editClique({ clientX: 0, clientY: 0, shiftKey: false }, null, pS); return;
+}
 var dir;
 if (edit.pPrev) {
 var ddx = edit.pPrev.x - edit.p1.x, ddz = edit.pPrev.z - edit.p1.z;
@@ -12225,11 +12240,26 @@ dir = len > 1e-6 ? { x: ddx / len, z: ddz / len } : { x: 1, z: 0 };
 } else dir = { x: 1, z: 0 };
 var p2 = new THREE.Vector3(edit.p1.x + dir.x * num2, edit.p1.y, edit.p1.z + dir.z * num2);
 if (edit.sub === 'inst' && window.BimInstUI && BimInstUI.travaAtiva && BimInstUI.travaAtiva() === 'v') p2.set(edit.p1.x, edit.p1.y + (edit.pPrev && edit.pPrev.y < edit.p1.y - 1e-6 ? -1 : 1) * num2, edit.p1.z);
+var Rt = edit.sub === 'inst' && window.BimInstUI && BimInstUI.travaAtiva && BimInstUI.travaAtiva() ? edit._travaR : null;
+if (Rt && Math.abs(Rt.p1.x - edit.p1.x) + Math.abs(Rt.p1.y - edit.p1.y) + Math.abs(Rt.p1.z - edit.p1.z) < 1e-3) {
+var vx = Rt.p.x - Rt.p1.x, vy = Rt.p.y - Rt.p1.y, vz = Rt.p.z - Rt.p1.z, Lt = Math.sqrt(vx * vx + vy * vy + vz * vz);
+if (Lt > 1e-4) p2.set(edit.p1.x + vx / Lt * num2, edit.p1.y + vy / Lt * num2, edit.p1.z + vz / Lt * num2);
+}
+var dW = edit.sub === 'inst' && window.HidParede && HidParede.ativo() ? HidParede.direcao() : null;
+if (dW) p2.set(edit.p1.x + dW.x * num2, edit.p1.y + dW.y * num2, edit.p1.z + dW.z * num2);
 inp2.value = '';
+if (edit.sub === 'inst') inp2.blur();
 if (edit.sub === 'viga' || edit.sub === 'inst') { editClique({ clientX: 0, clientY: 0, shiftKey: false }, null, p2); return; }
 if (edit.sub !== 'parede') return;
 editConcluirParede(p2);
 });
+document.addEventListener('keydown', function (ev) {
+if (!edit.on || edit.sub !== 'inst' || !edit.p1 || !editDist.offsetParent) return;
+if (ev.ctrlKey || ev.metaKey || ev.altKey || !/^[0-9.,]$/.test(ev.key)) return;
+var tg = ev.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName || '') || tg.isContentEditable) return;
+var cx = editDist.querySelector('[data-edd="inp"]'); if (!cx) return;
+ev.preventDefault(); ev.stopImmediatePropagation(); cx.value = ev.key; cx.focus(); editDistDigitando();
+}, true);
 function editConcluirParede(p2) {
 var cxP = editCaixaParede(edit.p1, p2);
 if (!cxP) {
@@ -12290,6 +12320,7 @@ edit._travaR = r; edit._prevComY = true;
 try { editPreview(new THREE.Vector3(r.pv.x, r.pv.y, r.pv.z), e.clientX, e.clientY); } finally { edit._prevComY = false; }
 var tx = editDist.querySelector('[data-edd="txt"]');
 if (tx) tx.textContent = r.rotulo + (tx.textContent.indexOf(' · ') >= 0 ? ' · ' + tx.textContent.split(' · ').slice(1).join(' · ') : '');
+editDistDigitando();
 editDist.setAttribute('data-trava', modo);
 U.travaMostrarGuia(r); S._travaGuiaOn = true;
 var h = r.rotulo + (r.tipo === 'horizontal' ? '. Clique para fixar o trecho; digite o comprimento na caixinha; ' : '. Clique para fixar a vertical; ') + (U.travaCfgTeclas ? U.travaCfgTeclas() : 'X, Z, Y ou N troca; a mesma tecla solta') + '.';
@@ -12301,10 +12332,123 @@ try {
 var U = window.BimInstUI, SU = window.HidSelecaoUI, T = window.HidTrava;
 if (!U || !SU || !T || !T.alvoNaTrava || !SU.encaixeDoClique || !edit.p1 || !U.cfg) return null;
 var enc = SU.encaixeDoClique(U.cfg.sistema); if (!enc || !enc.P) return null;
-return T.alvoNaTrava(modo, edit.p1, enc.P, { tol: 0.02, so90: U.cfg.angulo === 'orto' || !!(e && e.shiftKey) }) ? { P: enc.P, alvo: enc.alvo, nome: enc.nome || enc.tipo || 'o alvo' } : null;
+return T.alvoNaTrava(modo, edit.p1, enc.P, { tol: 0.02, dir: U._setaDir, so90: U.cfg.angulo === 'orto' || !!(e && e.shiftKey) }) ? { P: enc.P, alvo: enc.alvo, nome: enc.nome || enc.tipo || 'o alvo' } : null;
 } catch (_) { return null; }
 };
+S._previaTravada = function (dir) {
+if (!edit.p1 || !dir) return false;
+var p = new THREE.Vector3(edit.p1.x + dir.x * 0.6, edit.p1.y + dir.y * 0.6, edit.p1.z + dir.z * 0.6), t = S._telaDe ? S._telaDe(p.x, p.y, p.z) : null;
+edit._travaR = { p1: { x: edit.p1.x, y: edit.p1.y, z: edit.p1.z }, p: { x: p.x, y: p.y, z: p.z }, pv: { x: p.x, y: p.y, z: p.z }, dir: dir };
+edit._prevComY = true; try { editPreview(p, t ? t.x : 0, t ? t.y : 0); } finally { edit._prevComY = false; }
+return true;
+};
 S._travaMoverUltimo = function () { return _travaUlt ? S._travaMover(_travaUlt, true) : false; };
+var _paredeT = 0, _paredeOc = [], _paredeFant = [], _paredeCtr = [], _paredeCam = 0;
+S._paredeMover = function (e) {
+var H = window.HidParede; if (!H || !H.ativo() || !H.plano3d() || (e.buttons && e.pointerType !== 'touch')) return false;
+var t = performance.now(); if (t - _paredeT < 25) return true; _paredeT = t;
+var p = H.mover(e, S._travaRaio(e.clientX, e.clientY)); if (!p) return true;
+if (edit.p1) { edit._prevComY = true; try { editPreview(new THREE.Vector3(p.x, p.y, p.z), e.clientX, e.clientY); } finally { edit._prevComY = false; } }
+return true;
+};
+S._paredeVista = function (ocultar, fantasma, extra) {
+_paredeOc.forEach(function (m) { m.visible = true; });
+_paredeFant.forEach(function (r) { if (r.m.material === r.f) r.m.material = r.o; try { r.f.dispose(); } catch (_) {} });
+_paredeCtr.forEach(function (r) { r.m.remove(r.l); r.l.geometry.dispose(); r.l.material.dispose(); });
+_paredeOc = []; _paredeFant = []; _paredeCtr = [];
+if (!ocultar) return 0;
+var quase = {}, contorno = {}, chave = function (id) { return String(id).indexOf(':') >= 0 ? String(id) : 'edit:' + id; };
+((extra && extra.quase) || []).forEach(function (id) { quase[chave(id)] = 1; });
+((extra && extra.contorno) || []).forEach(function (id) { contorno[chave(id)] = 1; });
+var fora = {}; ocultar.forEach(function (id) { fora[String(id).indexOf(':') >= 0 ? id : 'edit:' + id] = 1; });
+var alvoF = fantasma && String(fantasma).indexOf(':') >= 0 ? String(fantasma) : 'edit:' + fantasma;
+todasMalhas(function (m) {
+var u = uidDeMalha(m); if (!u) return;
+if (contorno[u] && !fora[u] && m.geometry && m.geometry.attributes && m.geometry.attributes.position && m.geometry.attributes.position.count <= 60000) {
+var ln = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: 0xc0c0c0 })); ln.userData._ctrParede = true; ln.raycast = function () {}; m.add(ln); _paredeCtr.push({ m: m, l: ln });
+}
+if (fora[u] && m.visible !== false) { m.visible = false; _paredeOc.push(m); }
+else if ((u === alvoF || quase[u]) && m.material && !Array.isArray(m.material) && m.material.clone) {
+var f = m.material.clone(); f.transparent = true; f.opacity = u === alvoF ? 0.22 : 0.07; f.depthWrite = false;
+_paredeFant.push({ m: m, o: m.material, f: f }); m.material = f;
+}
+});
+return _paredeOc.length + _paredeFant.length;
+};
+var PAREDE_NAO = /^IFC(FLOW|PIPE|DUCT|CABLE|DISTRIBUTION|SANITARY|WASTE|FURNI|SYSTEMFURNI|DOOR|WINDOW|SPACE|SITE|GEOGRAPHIC|RAILING|STAIR|RAMP|FASTENER|MECHANICALFASTENER|ENERGY|LIGHT|LAMP|ELECTRIC|OUTLET|SWITCHING|VALVE|TANK|PUMP|ROOF|REINFORC|ANNOTATION|GRID|OPENING)/;
+S._faceNoRaio = function (cx, cy) {
+var rc = canvasEl.getBoundingClientRect();
+mouse.x = ((cx - rc.left) / rc.width) * 2 - 1; mouse.y = -((cy - rc.top) / rc.height) * 2 + 1;
+ray.setFromCamera(mouse, camera);
+var hits = ray.intersectObjects(modelRoot.children, true), h = null, i;
+for (i = 0; i < hits.length; i++) {
+var o = hits[i].object;
+if (!o.isMesh || !hits[i].face || !o.userData || o.userData.expressID == null || o.userData.mid === 'edit' || o.userData.marcador) continue;
+if (o.visible === false || !visivelParaRaio(o) || foraDoClip(hits[i].point)) continue;
+h = hits[i]; break;
+}
+if (!h) return null;
+var m = h.object, tipo = String(m.userData.tipo || '').toUpperCase(), sim = function () { return { recusa: true, t: h.distance, tipo: tipo }; };
+if (PAREDE_NAO.test(tipo) || m.userData.instSis) return sim();
+modelRoot.updateMatrixWorld(true); m.updateMatrixWorld(true);
+var inv = new THREE.Matrix4().copy(modelRoot.matrixWorld).invert(), P = h.point.clone().applyMatrix4(inv), o0 = ray.ray.origin.clone().applyMatrix4(inv);
+var A = new THREE.Vector3(), Bv = new THREE.Vector3(), C = new THREE.Vector3(), N = new THREE.Vector3(), E = new THREE.Vector3();
+function tri(mm, ia, ib, ic) {
+var pa = mm.geometry.attributes.position;
+A.fromBufferAttribute(pa, ia).applyMatrix4(mm.matrixWorld).applyMatrix4(inv); Bv.fromBufferAttribute(pa, ib).applyMatrix4(mm.matrixWorld).applyMatrix4(inv); C.fromBufferAttribute(pa, ic).applyMatrix4(mm.matrixWorld).applyMatrix4(inv);
+N.copy(Bv).sub(A); E.copy(C).sub(A); N.cross(E); return N.lengthSq() > 1e-14 ? N.normalize() : null;
+}
+var n = tri(m, h.face.a, h.face.b, h.face.c); if (!n) return sim();
+n = n.clone(); if (Math.abs(n.y) > 0.17) return sim();
+n.y = 0; n.normalize(); if (n.x * (o0.x - P.x) + n.z * (o0.z - P.z) < 0) n.negate();
+var ux = n.z, uz = -n.x, s0 = Infinity, s1 = -Infinity, y0 = Infinity, y1 = -Infinity, eid = m.userData.expressID, mid = m.userData.mid;
+todasMalhas(function (mm) {
+if (!mm.isMesh || mm.userData.expressID !== eid || mm.userData.mid !== mid || !mm.geometry || !mm.geometry.attributes.position) return;
+mm.updateMatrixWorld(true);
+var ix = mm.geometry.index ? mm.geometry.index.array : null, q = ix ? ix.length : mm.geometry.attributes.position.count, k;
+for (k = 0; k + 2 < q; k += 3) {
+var nt = tri(mm, ix ? ix[k] : k, ix ? ix[k + 1] : k + 1, ix ? ix[k + 2] : k + 2);
+if (!nt || Math.abs(nt.x * n.x + nt.z * n.z) < 0.996 || Math.abs((A.x - P.x) * n.x + (A.z - P.z) * n.z) > 0.006) continue;
+[A, Bv, C].forEach(function (v) { var s = (v.x - P.x) * ux + (v.z - P.z) * uz; if (s < s0) s0 = s; if (s > s1) s1 = s; if (v.y < y0) y0 = v.y; if (v.y > y1) y1 = v.y; });
+}
+});
+if (!(s1 - s0 >= 0.2) || !(y1 - y0 >= 0.3)) return sim();
+return { uid: uidDeMalha(m), tipo: tipo, t: h.distance, p: { x: P.x, y: P.y, z: P.z }, n: [n.x, 0, n.z], s0: s0, s1: s1, y0: y0, y1: y1 };
+};
+S._pisoSob = function (y, y0) {
+var piso = null; try { (S._pavimentosCorte ? S._pavimentosCorte() : []).forEach(function (p) { var f = p.y - 1.2; if (f <= y + 0.01 && f >= y0 - 0.6 && (piso === null || f > piso)) piso = f; }); } catch (_) {}
+return piso === null ? y0 : piso;
+};
+S._elementosRef = function () {
+var inv, por = {}, out = [], cx = new THREE.Box3();
+modelRoot.updateMatrixWorld(true); inv = new THREE.Matrix4().copy(modelRoot.matrixWorld).invert();
+todasMalhas(function (m) {
+if (!m.isMesh || m.userData.expressID == null || m.userData.mid === 'edit' || !m.geometry) return;
+if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+m.updateMatrixWorld(true); cx.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+var u = uidDeMalha(m), e = por[u];
+if (!e) { e = por[u] = { uid: u, tipo: String(m.userData.tipo || '').toUpperCase(), min: [cx.min.x, cx.min.y, cx.min.z], max: [cx.max.x, cx.max.y, cx.max.z] }; out.push(e); return; }
+['x', 'y', 'z'].forEach(function (k, i) { if (cx.min[k] < e.min[i]) e.min[i] = cx.min[k]; if (cx.max[k] > e.max[i]) e.max[i] = cx.max[k]; });
+});
+return out;
+};
+S._temModeloAberto = function () { return S.modelos.some(function (mo) { return mo && mo.mid !== 'edit' && !mo.sintetico && mo.visivel !== false && mo.grupo && mo.grupo.children.length; }); };
+S._irCamera = function (c) {
+if (!c || !c.pos || !c.alvo) return false;
+cancelTween(); if (S._pararInercia) S._pararInercia();
+var de = { p: camera.position.clone(), a: orbit.target.clone() }, p = new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]), a = new THREE.Vector3(c.alvo[0], c.alvo[1], c.alvo[2]);
+if (c.up) camera.up.set(c.up[0], c.up[1], c.up[2]);
+if (c.fov) { camera.fov = c.fov; camera.updateProjectionMatrix(); }
+var t0 = performance.now(), meu = ++_paredeCam;
+var passo = function () {
+if (meu !== _paredeCam) return;
+var k = Math.min(1, (performance.now() - t0) / 250), s = k * k * (3 - 2 * k);
+camera.position.lerpVectors(de.p, p, s); orbit.target.lerpVectors(de.a, a, s); orbit.update(); camera.lookAt(orbit.target);
+if (k < 1) requestAnimationFrame(passo);
+};
+passo();
+return true;
+};
 function editSt() {
 var el = editPanel.querySelector('[data-ed="st"]');
 if (el) el.textContent = edit.ops.length + ' operação(ões) · ' + ((edit.modelo && edit.modelo.nEl) || 0) + ' elemento(s)';
@@ -12895,15 +13039,26 @@ try { enquadrarObj(new THREE.Box3().setFromObject(g), 1.4); } catch (e) {}
 return { ok: true, malhas: g.children.length };
 };
 var instPrevG = null;
-S._editPreviaInst = function (ops) {
+S._editPreviaInst = function (ops, o) {
 if (instPrevG) { scene.remove(instPrevG); instPrevG.traverse(function (o) { if (o.geometry) o.geometry.dispose(); }); instPrevG = null; }
 if (!ops || !ops.length || !window.BimInstUI || !S.edit) return { ok: true, malhas: 0 };
 var st = BimEdit.aplicar((S.edit.ops || []).concat(ops)), ids = {}, g = new THREE.Group(), n = 0, ult = BimInstUI._ultimaRede, cv = BimInstUI._corVerif;
 ops.forEach(function (o) { if (o && o.id != null) ids[o.id] = 1; });
-var mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0b5d80, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+var mat = new THREE.MeshStandardMaterial({ color: (o && o.cor) || 0x38bdf8, emissive: (o && o.emissivo) || 0x0b5d80, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+var porCima = !!(o && o.porCima); if (porCima) { mat.depthTest = false; mat.opacity = 0.95; }
 BimInstUI._corVerif = null;
-try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = mat; g.add(m); n++; }); }); } catch (eP) {}
+try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = mat; if (porCima) m.renderOrder = 999; g.add(m); n++; }); }); } catch (eP) {}
 BimInstUI._corVerif = cv; BimInstUI._ultimaRede = ult;
+if (o && o.destaque) try {
+var mF = new THREE.MeshBasicMaterial({ color: o.cor || 0xff6d00, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }), alt = (canvasEl && canvasEl.clientHeight) || 600, eixoY = new THREE.Vector3(0, 1, 0);
+(((st.instalacoes || {}).trechos) || []).forEach(function (t) {
+if (!ids[t.id] || !t.p1 || !t.p2) return;
+var a = new THREE.Vector3(t.p1.x, t.p1.y, t.p1.z), b = new THREE.Vector3(t.p2.x, t.p2.y, t.p2.z), v = b.clone().sub(a), L = v.length(); if (L < 1e-4) return;
+var meio = a.clone().add(b).multiplyScalar(0.5), pxM = camera.isPerspectiveCamera ? 2 * camera.position.distanceTo(meio) * Math.tan(camera.fov * Math.PI / 360) / alt : (camera.top - camera.bottom) / (camera.zoom || 1) / alt;
+var cil = new THREE.Mesh(new THREE.CylinderGeometry(Math.max((+t.dn || 25) / 2000, 3 * pxM), Math.max((+t.dn || 25) / 2000, 3 * pxM), L, 10), mF);
+cil.position.copy(meio); cil.quaternion.setFromUnitVectors(eixoY, v.normalize()); cil.renderOrder = 1000; cil.userData.destaque = true; g.add(cil); n++;
+});
+} catch (eD) {}
 g.userData.previaInst = true; scene.add(g); instPrevG = g;
 return { ok: true, malhas: n };
 };
@@ -13054,6 +13209,15 @@ else if (!rTv) { S._hint('Trava ' + tvm + ': não achei o ponto — a vista olha
 else pForcado = new THREE.Vector3(rTv.p.x, rTv.p.y, rTv.p.z);
 }
 if (pForcado && !encTv) edit._travaModo = tvm;
+}
+}
+edit._paredeModo = false;
+if (edit.sub === 'inst' && window.HidParede && HidParede.ativo() && !(e && e._planta) && !edit._travaModo) {
+if (pForcado) edit._paredeModo = true;
+else if (e && isFinite(e.clientX)) {
+var rp = HidParede.clique(e, S._travaRaio(e.clientX, e.clientY));
+if (rp === false) return;
+if (rp) { pForcado = new THREE.Vector3(rp.p.x, rp.p.y, rp.p.z); edit._paredeModo = !rp.alvo; }
 }
 }
 if (edit.sub === 'ambiente' && !pForcado) {
@@ -17703,6 +17867,14 @@ limpar4DTarefas: function () { if (S && S._limpar4DTarefas) S._limpar4DTarefas()
 aplicar4DSim: function (cena) { return (S && S._aplicar4DSim) ? S._aplicar4DSim(cena) : { ok: false, erro: 'visualizador não montado' }; },
 enquadrarUids: function (uids, opts) { return (S && S._enquadrarUids) ? S._enquadrarUids(uids, opts) : false; },
 cameraAtual: function () { return (S && S._cameraAtual) ? S._cameraAtual() : null; },
+paredeVista: function (ocultar, fantasma, extra) { return (S && S._paredeVista) ? S._paredeVista(ocultar, fantasma, extra) : 0; },
+irCamera: function (c) { return (S && S._irCamera) ? S._irCamera(c) : false; },
+previaTravada: function (dir) { return (S && S._previaTravada) ? S._previaTravada(dir) : false; },
+faceNoRaio: function (cx, cy) { return (S && S._faceNoRaio) ? S._faceNoRaio(cx, cy) : null; },
+pisoSob: function (y, y0) { return (S && S._pisoSob) ? S._pisoSob(y, y0) : y0; },
+elementosRef: function () { return (S && S._elementosRef) ? S._elementosRef() : []; },
+temModeloAberto: function () { return !!(S && S._temModeloAberto && S._temModeloAberto()); },
+versaoCena: function () { return (S && S._partesVersao) || 0; },
 aplicarVista: function (v, opts) {
 if (opts && opts.vista && opts.vista !== '3d') return (S && S._aplicarVistaNa) ? S._aplicarVistaNa(opts.vista, v) : { ok: false, erro: 'visualizador não montado' };
 return (S && S._aplicarVista) ? S._aplicarVista(v, opts) : { ok: false, erro: 'visualizador não montado' };
@@ -17943,7 +18115,7 @@ try { limparClash(); } catch (eC) {}
 return true;
 },
 precisao: function () { return (S && S._prec) ? S._prec.api : null; },
-editarPreviaInst: function (ops) { return (S && S._editPreviaInst) ? S._editPreviaInst(ops) : { ok: false, malhas: 0 }; },
+editarPreviaInst: function (ops, o) { return (S && S._editPreviaInst) ? S._editPreviaInst(ops, o) : { ok: false, malhas: 0 }; },
 sugestaoInst: function (segs) { return (S && S._sugestaoInst) ? S._sugestaoInst(segs) : false; },
 sugestaoInstEstado: function () { try { var g = S && S.scene ? S.scene.getObjectByName('inst-sugestao') : null, e = S && S.edit; return { segs: g ? g.userData.sugestao : 0, linhas: g ? g.children.length : 0, tubo: !!(e && e._tuboG && e._tuboG.parent), linhaVerde: !!(e && e.linhaProv && e.linhaProv.visible) }; } catch (eS) { return null; } },
 editarPrevia: function (ops) { return (S && S._editPrevia) ? S._editPrevia(ops) : { ok: false, malhas: 0 }; },

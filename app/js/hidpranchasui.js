@@ -89,6 +89,7 @@
   /* o objeto de opções do HidPranchas.gerar: a configuração + o CARIMBO (empresa, RT, obra) */
   /* os ÍCONES das peças (img/hid-pecas: a imagem da peça gerada da geometria do modelo) para o QUADRO DE MATERIAIS: PNG → JPEG em
      fundo branco (o PDF leva JPEG). Carrega uma vez, quando a tela abre; até chegar, o quadro usa o ícone vetorial. */
+  /* willReadFrequently: a tela é desenhada na memória e não na placa de vídeo. São ~300 fotos e cada toDataURL esperava a placa: até 1 s por foto em PC sem placa (26/12/2026) */
   var ICONES_J = {}, icCarregando = null;
   function precarregarIcones() {
     var HPc = global.HidPecas, d = global.document; if (icCarregando || !HPc || !HPc.carregarIcones || !HPc.icones || !d) return icCarregando;
@@ -96,7 +97,7 @@
       return Promise.all(Object.keys(mapa || {}).map(function (nome) {
         return new Promise(function (res) {
           var im = new global.Image(); im.onload = function () {
-            try { var cv = d.createElement("canvas"), L = /--ft$/.test(nome) ? 256 : 128; cv.width = L; cv.height = L; var x = cv.getContext("2d"); x.fillStyle = "#ffffff"; x.fillRect(0, 0, L, L); x.drawImage(im, 0, 0, L, L);
+            try { var cv = d.createElement("canvas"), L = /--ft$/.test(nome) ? 256 : 128; cv.width = L; cv.height = L; var x = cv.getContext("2d", { willReadFrequently: true }); x.fillStyle = "#ffffff"; x.fillRect(0, 0, L, L); x.drawImage(im, 0, 0, L, L);
               var url = cv.toDataURL("image/jpeg", 0.9); ICONES_J[nome] = { url: url, jpeg: global.atob(url.replace(/^data:image\/jpeg;base64,/, "")), pxW: L, pxH: L }; } catch (e) { /* ícone fica vetorial */ }
             res();
           }; im.onerror = function () { res(); }; im.src = mapa[nome];
@@ -112,10 +113,10 @@
       if (ICONES_J["fig:" + nome]) return null;
       return new Promise(function (res) {
         var im = new global.Image(); im.onerror = function () { res(); }; im.onload = function () {
-          try { var cv = d.createElement("canvas"); cv.width = im.naturalWidth; cv.height = im.naturalHeight; var x = cv.getContext("2d"); x.fillStyle = "#ffffff"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(im, 0, 0);
+          try { var cv = d.createElement("canvas"); cv.width = im.naturalWidth; cv.height = im.naturalHeight; var x = cv.getContext("2d", { willReadFrequently: true }); x.fillStyle = "#ffffff"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(im, 0, 0);
             var url = cv.toDataURL("image/jpeg", 0.88); ICONES_J["fig:" + nome] = { url: url, jpeg: global.atob(url.replace(/^data:image\/jpeg;base64,/, "")), pxW: cv.width, pxH: cv.height }; } catch (e) { /* fica o vetorial */ }
           res();
-        }; im.src = "img/hid-detalhes/" + nome + ".jpg";
+        }; im.src = "img/" + (nome.indexOf("/") >= 0 ? "" : "hid-detalhes/") + nome + ".jpg";
       });
     })).then(function () { return ICONES_J; });
   }
@@ -197,10 +198,18 @@
     return '<div data-hpr="errocalc" role="alert" style="grid-column:1/-1;border:1px solid var(--vermelho);border-radius:var(--raio-sm);padding:8px"><b style="color:var(--vermelho)">Antes de gerar, conferir ' + e.length + (e.length > 1 ? " erros" : " erro") + ' de cálculo</b> <span class="muted">(não saem escritos nas pranchas)</span>' +
       '<ul style="margin:6px 0 0;padding-left:18px;max-height:140px;overflow:auto">' + e.map(function (a) { return "<li>" + esc(a.texto) + "</li>"; }).join("") + "</ul></div>";
   }
+  /* o que falta confirmar no projeto: saiu das pranchas (26/12/2026) e é aqui que a pessoa vê, antes de gerar; o memorial também lista */
+  function confirmarHtml(r) {
+    var P = HP(), L = P && P.listaConfirmar ? P.listaConfirmar(r) : [];
+    if (!L.length) return "";
+    return '<div data-hpr="confirmar" style="grid-column:1/-1;border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><b>' + L.length + (L.length > 1 ? " itens a confirmar" : " item a confirmar") + ' no projeto</b> <span class="muted">(não saem escritos nas pranchas; constam no memorial)</span>' +
+      '<ul style="margin:6px 0 0;padding-left:18px;max-height:140px;overflow:auto">' + L.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></div>";
+  }
   function html(ctx, cfg) {
     var P = HP(), sis = sistemasDoResultado(ctx.resultado), ambs = ambientesDoCtx(ctx), em = ctx.empresa || {}, ob = ctx.obra || {};
     var h = '<div data-hpr="tela" data-modal-largo="1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13px">';
     h += errosCalculoHtml(ctx.resultado);
+    h += confirmarHtml(ctx.resultado);
     h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Disciplinas e sistemas</b></legend>' +
       sis.map(function (s) { return '<label style="display:block"><input type="checkbox" data-hpr-sis="' + s + '"' + marcado(!cfg.sistemas.length || cfg.sistemas.indexOf(s) >= 0) + "> " + esc(NOME_SIS[s] || s) + "</label>"; }).join("") + "</fieldset>";
     h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Folha e escala</b></legend>' +
@@ -512,7 +521,7 @@
         if (!r || !r.ok) { if (msg) msg.textContent = "Não gerou: " + arr(r && r.avisos).join(" "); return; }
         U.fecharModal();
         var v = r.verificacao || {};
-        toast(r.folhas.length + " folha(s) geradas · sobreposição: texto×texto " + v.sobreposicoes + ", rótulo×tubo " + v.rotuloTubo + ", rótulo×cota " + v.rotuloCota + (arr(r.avisos).length ? " · " + r.avisos.length + " aviso(s)" : "") + ((r.auditoria && r.auditoria.reprovadas) ? " · " + r.auditoria.reprovadas + " folha(s) reprovada(s) pelo auditor" : "") + (r.liberado === false ? " · conferir antes de emitir" : ""), (v.sobreposicoes || v.rotuloTubo || v.rotuloCota || r.liberado === false) ? "aviso" : "ok");
+        toast(r.folhas.length + " folha(s) geradas · sobreposição: texto×texto " + v.sobreposicoes + ", rótulo×tubo " + v.rotuloTubo + ", rótulo×cota " + v.rotuloCota + (arr(r.avisos).length ? " · " + r.avisos.length + " aviso(s)" : "") + (arr(r.confirmar).length ? " · " + r.confirmar.length + " item(ns) a confirmar (ver Gerar pranchas ou o memorial)" : "") + ((r.auditoria && r.auditoria.reprovadas) ? " · " + r.auditoria.reprovadas + " folha(s) reprovada(s) pelo auditor" : "") + (r.liberado === false ? " · conferir antes de emitir" : ""), (v.sobreposicoes || v.rotuloTubo || v.rotuloCota || r.liberado === false) ? "aviso" : "ok");
         }
       } }
     ]);

@@ -425,6 +425,12 @@
   <script src="js/sondagem.js"></script>
   <script src="js/sondagemui.js"></script>
   <script src="js/folhadesenho.js"></script>
+  <script src="js/folhageom.js"></script>   <!-- FOLHA MANUAL: arco, hachura, encaixe, orto e medida digitada (motor puro) -->
+  <script src="js/folhaeditar.js"></script>   <!-- FOLHA MANUAL: girar, espelhar, repetir, alinhar, distribuir, grupo e ordem (motor puro) -->
+  <script src="js/folhaformas.js"></script>   <!-- FOLHA MANUAL: polilinha, arco, elipse, polígono, seta e hachura -->
+  <script src="js/folhacota.js"></script>   <!-- FOLHA MANUAL: cota (linear, alinhada, cadeia) e chamada com várias setas (motor puro) -->
+  <script src="js/folhabiblioteca.js"></script>   <!-- FOLHA MANUAL: detalhes típicos, símbolos hidráulicos e blocos próprios -->
+  <script src="js/folhaquadro.js"></script>   <!-- FOLHA MANUAL: tabela na folha (livre, Excel e quantitativos do modelo) -->
   <script src="js/prancha.js"></script>
   <script src="js/qibcarimbo.js"></script>   <!-- carimbo do escritório lido da folha do QiBuilder; a prancha.js usa quando gravado na empresa -->
   <script src="js/pranchaui.js"></script>
@@ -759,6 +765,7 @@
   <!-- B5: instalações do modelador (tabela SINAPI gerada por tools/gerar-biminst-sinapi.js + motor puro) -->
   <script src="js/biminstsinapi.js"></script>
   <!-- PADRÃO DE APRESENTAÇÃO DE INSTALAÇÕES (17/10/2026): cor, pena e traço por sistema, filtros, modelos de vista e rótulos (dados GERADOS por tools/gerar-biminst-padrao.js) -->
+  <script src="js/bimcoreshid.js"></script>   <!-- AS CORES DO HIDRÁULICO numa tabela só (tela e prancha, 25/12/2026) -->
   <script src="js/biminstpadraodados.js"></script>
   <script src="js/biminst.js"></script>
   <!-- LIGAÇÃO ELÉTRICA DA ILUMINAÇÃO (21/10/2026): colocou a luminária, nascem o ponto de luz, os interruptores, o eletroduto e a fiação (motor puro; números da pesquisa NBR 5410 em eletilumdados; contrato com o render em docs/eletrica/CONTRATO-ILUMINACAO.md) -->
@@ -896,9 +903,12 @@
   <script src="js/hideditar.js"></script>   <!-- EDITAR TUBO: dividir sem luva, unir, estender até, desvio de 45°, alinhar cota, ponto de inspeção (motor puro, 01/12/2026) -->
   <script src="js/hidcanto.js"></script>   <!-- APARAR, ESTENDER E PUXAR TUBO: o encontro de dois eixos (motor puro, 22/12/2026) -->
   <script src="js/hidlados.js"></script>   <!-- ABRIR E FECHAR SAÍDA NA CONEXÃO: joelho → tê → cruzeta e a medida da saída (motor puro, 24/12/2026) -->
+  <script src="js/hidguias.js"></script>   <!-- ALINHAMENTO COM LINHA-GUIA ao traçar e ao puxar o tubo (25/12/2026) -->
+  <script src="js/bimtuboarraste.js"></script>   <!-- O TUBO DE VERDADE enquanto se arrasta ou puxa: planta, corte e 3D (25/12/2026) -->
   <script src="js/hidcantoui.js"></script>   <!-- APARAR, ESTENDER E PUXAR TUBO: tracejado e clique na planta, no corte e no 3D -->
   <script src="js/hideditarui.js"></script>   <!-- EDITAR TUBO: painel Editar da aba do tubo e botão direito, com a prévia do Traçar -->
   <script src="js/hidcadtubo.js"></script>   <!-- TUBOS PELAS LINHAS DO DWG: junta pontas, endireita 45°/90°, esgoto escoa para a saída (motor puro, 01/12/2026) -->
+  <script src="js/hidparede.js"></script>   <!-- MODELAR NA PAREDE: a parede vira o plano de trabalho no 3D (25/12/2026) -->
   <script src="js/hidcadtuboui.js"></script>   <!-- TUBOS PELAS LINHAS DO DWG: diálogo, escolher linhas na planta e a prévia do Traçar (aba Hidrossanitário) -->
   <script src="js/hidconflito.js"></script>   <!-- AVISO DE CONFLITO AO DESENHAR: pilar, viga, louça e esgoto subindo na prévia do tubo (motor puro, 01/12/2026) -->
   <script src="js/hidtransformar.js"></script>   <!-- COPIAR / ESPELHAR / GIRAR / MATRIZ / MOVER levando os tubos, as peças e os registros (motor puro, F2 de 01/12/2026) -->
@@ -922,6 +932,7 @@
   <script src="js/hidetiquetas.js"></script>   <!-- ETIQUETAS DE TUBO E PRUMADA, seta de escoamento e cota de fundo na planta (motor puro) -->
   <script src="js/hidetiquetasui.js"></script>   <!-- ETIQUETAS: Etiquetar a vista (todos, faltam, arrumar), nome da prumada, setas e CF -->
   <script src="js/hidtrava.js"></script>   <!-- TRAVA DE DIREÇÃO DO TUBO no 3D e nos cortes: teclas X, Z, Y, N, B com o traço aberto (29/11/2026) -->
+  <script src="js/hidsetas.js"></script>   <!-- JOELHO EM UM CLIQUE: setas na ponta do traço que travam a direção (26/12/2026) -->
   <script src="js/hidcalcui.js"></script>
   </template>
   <template data-grupo="nucleo">
@@ -1480,6 +1491,10 @@
   <script src="js/marmorariapranchas.js"></script>   <!-- MARMORARIA: executivo (folhas com carimbo RA, SVG/PDF/DXF) -->
   <script src="js/marmorariaui.js"></script>
   <script src="js/bimfolhaui.js"></script>
+  <script src="js/folhaferramentasui.js"></script>   <!-- FOLHA MANUAL: desenhar clicando (orto, encaixe, medida digitada, alças) -->
+  <script src="js/folhaquadroui.js"></script>   <!-- FOLHA MANUAL: tabela na folha, a fiação -->
+  <script src="js/folhaextras.js"></script>   <!-- FOLHA MANUAL: formato digitado, margens, notas gerais, legenda e PNG -->
+  <script src="js/folhaeditarui.js"></script>   <!-- FOLHA MANUAL: seleção múltipla e o menu Editar -->
   <script src="js/pranchaviva.js"></script>   <!-- PRANCHA VIVA: a matriz folha ↔ modelo (viewport, ponto de vista, folha com matriz), câmeras, corte, a peça com orçamento e etapa -->
   <script src="js/pranchavivaui.js"></script>   <!-- PRANCHA VIVA: a tela (folha → 3D no ponto tocado → folha), o pacote do link e a importação das pranchas ligadas -->
   <script src="js/arqgeo.js"></script>   <!-- PRANCHAS DE ARQUITETURA (reforma/ampliação): geometria plana (união exata de áreas) -->

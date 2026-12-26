@@ -944,6 +944,11 @@
 /* B3: o desenho na folha (linha de altura zero, nuvem, norte) mostra a seleção por um brilho, não por um contorno da caixa */
 .pv-papel [data-pv-tipo="desenho"][data-pv-sel] { outline: none; filter: drop-shadow(0 0 0.5mm #1a6cb5) drop-shadow(0 0 0.5mm #1a6cb5); }
 .pv-papel [data-pv-tipo="desenho"] { cursor: move; }
+/* FOLHA MANUAL: formas por pontos só pegam o clique no TRAÇO (a caixa delas cobriria a vista de baixo) */
+.pv-papel [data-pv-tipo="desenho"][data-pv-pontos] { pointer-events: none; }
+.pv-papel [data-pv-tipo="desenho"][data-pv-pontos] svg * { pointer-events: visiblePainted; }
+.pv-papel .pv-vert { position: absolute; background: #fff; border: 1.5px solid #1a6cb5; box-sizing: border-box; cursor: crosshair; z-index: 6; }
+.pv-papel .pv-medida { position: absolute; white-space: nowrap; background: #fffbe6; color: #111; border: 1px solid #b59b2a; border-radius: 3px; pointer-events: none; z-index: 7; font-family: system-ui, sans-serif; line-height: 1.35; }
 /* desenho à mão numa folha GERADA: fica acima da camada de ajuste das vistas do hidro (z-index 1 a 5). Forma (linha, retângulo…) só prende o clique onde há traço,
    para um retângulo em volta de uma vista não impedir de escolher a vista */
 .pv-papel [data-pv-mao] { z-index: 6; }
@@ -972,6 +977,10 @@
 /* ⚠ Sem isto, em tela estreita os botões encolhem até 28 px e o rótulo de um escreve por cima do vizinho:
    a barra quebra a linha, e cada botão fica do tamanho do próprio texto. */
 .pv-barra button { flex: 0 0 auto; white-space: nowrap; }
+/* FOLHA MANUAL: a barra ganhou ferramentas e tem de caber numa linha em 1440 px */
+.pv-barra button { padding: 0 5px; }
+.pv-barra button small { margin-left: 2px; }
+.pv-barra .pv-barra-sep { margin: 0 2px; }
 .pv-barra button:hover { background: var(--rv-hover); }
 .pv-barra button.on { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); }
 .pv-barra button:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 1px; }
@@ -982,6 +991,8 @@
 .pv-menu-tit { grid-column: 1 / -1; padding: 2px 4px 4px; color: var(--rv-tx-fraco); }
 .pv-menu button { padding: 4px 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
 .pv-menu button:hover { background: var(--rv-hover); }
+.pv-menu button:disabled { opacity: .4; cursor: default; background: transparent; }
+.pv-menu-editar button, .pv-menu[data-pv-menu="formas"] button { text-align: left; white-space: nowrap; }
 .pv-menu button.on { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); font-weight: 600; }
 .pv-menu .pv-menu-vista { grid-column: 1 / -1; text-align: left; border-top: 1px solid var(--rv-linha); border-radius: 0; margin-top: 2px; }
 .pv-edit { position: absolute; z-index: 5; box-sizing: border-box; margin: 0; padding: 0.4mm 0.8mm; border: 0.35mm solid #1a6cb5; border-radius: 0.4mm; background: #fffef4; color: #111; font-family: Arial, Helvetica, sans-serif; line-height: 1.3; resize: none; outline: none; box-shadow: 0 0 0 1mm rgba(26,108,181,.18); }

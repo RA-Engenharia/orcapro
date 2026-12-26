@@ -101,6 +101,8 @@
       SISTEMAS[k].linha = { pena: ps[k].pena, mm: ps[k].mm, padrao: ps[k].padrao };
     });
   })();
+  /* CORES (25/12/2026, js/bimcoreshid.js): as do hidráulico saem da tabela única que a prancha também usa */
+  (function () { var HC = dep("HidCores", "./bimcoreshid.js"); if (HC) HC.aplicar(SISTEMAS); })();
   /* P8 (revisão da junção, 18/10/2026, decisão da coordenação): o que mudou nas INSTALAÇÕES do BIM geral (cor do padrão,
      rótulo da planta, luva na ponta da conexão de esgoto) fica atrás da prévia ?previa=hidro. Sem BimPrevia (Node, testes
      dos motores) vale o comportamento novo. Lido no máximo a cada 250 ms (a cor é lida milhares de vezes por reconstrução). */
@@ -2447,10 +2449,13 @@
     /* LIGAÇÃO ELÉTRICA (21/10/2026, js/eletilum.js): o número de condutores do trecho entra no rótulo ("EL Ø20 · 3#1,5") */
     var fiacaoT = {}, ligs = arr(inst.ligacoes);
     ligs.forEach(function (rg) { Object.keys(rg.fiacao || {}).forEach(function (tid) { fiacaoT[tid] = rg.fiacao[tid].n + "#" + String(num(rg.secao, 1.5)).replace(".", ","); }); });
+    var mapaFn = null; try { var HCp = dep("HidCores", "./bimcoreshid.js"); if (HCp && o.rede) mapaFn = HCp.mapa(o.rede, estado); } catch (eFn) { mapaFn = null; }
     arr(inst.trechos).forEach(function (t) {
       var lo = Math.min(t.p1.y, t.p2.y), hi = Math.max(t.p1.y, t.p2.y);
       if (hi < y0 - 1e-6 || lo > y1 + 1e-6) return;
       var S = SISTEMAS[t.sistema], acima = lo > yc + 1e-6;
+      /* a cor da FUNÇÃO (abastecimento, extravasor, gordura) também na planta */
+      if (mapaFn && mapaFn[t.id]) S = { cor: mapaFn[t.id], abrev: S.abrev, gravidade: S.gravidade, linha: S.linha, nome: S.nome, grupo: S.grupo };
       var M = MATERIAIS[t.material] || {};
       var larg = M.secao === "retangular" ? t.larg : t.diametro;
       if (t.vertical) { out.simbolos.push({ tipo: "prumada", x: r4(t.p1.x), y: r4(t.p1.z), r: r4(Math.max(larg, 0.05) / 2 + 0.02), cor: S.cor, id: t.id, sistema: t.sistema }); }

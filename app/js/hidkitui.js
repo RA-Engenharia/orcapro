@@ -20,6 +20,7 @@
   function arr(a) { return Array.isArray(a) ? a : []; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function status(t) { try { if (global.BimShell && BimShell.status) BimShell.status(t); } catch (e) {} }
+  function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info"); } catch (e) {} }
   function d2(a, b) { var dx = a.x - b.x, dz = a.z - b.z; return Math.sqrt(dx * dx + dz * dz); }
   function num0(v) { var n = Number(v); return isFinite(n) ? n : 0; }
   /* nº de ops da PESSOA (sem o lote "ifc-ref" das paredes de referência, que entra/sai com o IFC e não é ação dela) */
@@ -559,6 +560,56 @@
       if (!tipo) { status("Ligar esta peça: " + id + " não é aparelho, equipamento nem caixa d'água do hidrossanitário."); return null; }
       if (tipo === "caixa") return U.montarBarrilete({ caixa: id });
       return U.tracarAuto({ uids: ["edit:" + id] });
+    },
+    /* LIGAR VÁRIAS PEÇAS ESCOLHIDAS (26/12/2026, B3/B4): puxa os tubos das bocas de todas as peças selecionadas para a mesma rede, pelo mesmo Traçar —
+       uma prévia, um Ctrl+Z. Sem regra nova de traçado: quem decide tê, junção, caimento e diâmetro é o motor de sempre. */
+    ligaveisDaSelecao: function (c) {
+      c = c || U._ctx(); if (!c || !c.b || !c.b.selecao) return [];
+      return arr(c.b.selecao().uids).map(function (u) { return String(u).replace(/^edit:/, ""); }).filter(function (id) { return U._ehLigavel(c, id); });
+    },
+    ligarSelecionados: function () {
+      var c = U._ctx(); if (!c) { status("Abra o BIM para ligar as peças."); return null; }
+      var ids = U.ligaveisDaSelecao(c);
+      if (!ids.length) { status("Ligar selecionados: selecione antes as peças (aparelhos ou equipamentos); Ctrl+clique soma."); return null; }
+      var pecas = ids.filter(function (id) { return U._ehLigavel(c, id) !== "caixa"; });
+      if (!pecas.length) return U.montarBarrilete({ caixa: ids[0] });
+      return U.tracarAuto({ uids: pecas.map(function (id) { return "edit:" + id; }), comBarra: true, curto: true });
+    },
+    /* APAGAR O CAMINHO ENTRE DUAS PEÇAS (26/12/2026, B6 — o motor é HidEditar.apagarCaminho): os tubos que vão sair ficam destacados, o cartão diz quantos
+       metros e quem fica sem ligação; Enter apaga num lote só (um Ctrl+Z volta), Esc cancela */
+    apagarCaminho: function () {
+      var c = U._ctx(), HE = dep("HidEditar"), K = dep("HidKit"), BIi = dep("BimInst"); if (!c || !HE || !HE.apagarCaminho) { status("Abra o BIM para apagar o caminho."); return null; }
+      var sel = c.b.selecao ? arr(c.b.selecao().uids) : [];
+      if (sel.length !== 2) { status("Apagar caminho: selecione exatamente duas peças (Ctrl+clique soma)."); return null; }
+      var nome = function (id) {
+        var f = arr(c.estado.familias).filter(function (x) { return String(x.id) === id; })[0], t = f && K ? K.tipoDaFamilia(f.famId, f.tipoId) : null;
+        if (f) return "O aparelho (" + String((t && (K.kits()[t] || {}).nome) || "peça").toLowerCase() + ")";
+        var p = arr(c.estado.instalacoes && c.estado.instalacoes.pecas).filter(function (x) { return String(x.id) === id; })[0];
+        return p ? String(((BIi && BIi.PECAS[p.peca]) || {}).nome || "a peça") : "Uma peça";
+      };
+      var r = HE.apagarCaminho(c.estado, sel[0], sel[1], { avaliarFam: c.avaliarFam, nome: nome });
+      if (!r.ok) { status(r.motivo); try { if (global.UI && global.UI.toast) global.UI.toast(r.motivo, "aviso"); } catch (eT) {} return r; }
+      var P = { ok: true, simples: true, ops: r.ops, resumo: { tubos: 0, metros: 0, conexoes: 0, kits: 0, ambientes: 0, pontasNovas: [], dns: {} }, textos: r.textos, avisos: r.avisos, pendencias: [], criterios: null, opcoes: 1, indice: 0,
+        escopo: { tipo: "caminho" }, ambientes: [], redes: [], kits: [], piscinas: [], opsNaProposta: nOpsDe(c), titulo: "Apagar caminho", prefixo: "hidcaminho" };
+      U._plano = P; U._planoUids = [];
+      U._previa(r.saem, { porCima: true, cor: 0xd93025, emissivo: 0x8a1c14 });   /* o que vai sair, em vermelho por cima */
+      U._cardMostrar(P);
+      status("Apagar caminho: o trecho em vermelho sai. Enter apaga, Esc cancela.");
+      return P;
+    },
+    /* APAGAR E RELIGAR (26/12/2026): o motor é HidEditar.religar — sai o trecho do meio, os dois de fora se encontram, num lote só (um Ctrl+Z) */
+    apagarEReligar: function () {
+      var c = U._ctx(), HE = dep("HidEditar"); if (!c || !HE || !HE.religar) { status("Abra o BIM para religar."); return null; }
+      var sel = c.b.selecao ? arr(c.b.selecao().uids) : [];
+      if (sel.length !== 1) { status("Apagar e religar: selecione o trecho do meio (ou um joelho dele)."); return null; }
+      var av = c.b.familiaAvaliar ? function (f, t, i) { return c.b.familiaAvaliar(f, t, i); } : null;
+      var r = HE.religar(c.estado, sel[0], { avaliarFam: av });
+      if (!r.ok) { status(r.motivo); toast(r.motivo, "aviso"); return r; }
+      try { if (c.b.selecionar) c.b.selecionar([], "trocar"); } catch (eS) {}
+      var ok = false; U._ocupado = true;
+      try { ok = c.b.editarLote({ op: "lote", id: "hidrelig-" + String(new Date().getTime()), origem: "hidkit", pedido: "Apagar e religar", ops: JSON.parse(JSON.stringify(r.ops)) }); } finally { U._ocupado = false; }
+      status(ok ? r.mensagem + " Ctrl+Z desfaz." : "O editor recusou o religamento.");
+      return ok ? r : { ok: false, motivo: "recusado" };
     },
     /* ⚠ N23 (25/10/2026) — CORRIGIR O TRAÇADO FEITO À MÃO (js/hidcriterios.js HidCorrigir): a correção de UM achado (ou de todos os do
        ambiente) abre a MESMA prévia do Traçar (cartão + tubos translúcidos): "Muda:" o que cada correção faz e "Sai do modelo:" o que
@@ -1740,6 +1791,7 @@
     },
     _depoisPlanejar: function (P, uids, opcoes) {
       opcoes = opcoes || {};
+      if (opcoes.curto && P) { P.curto = true; P.titulo = "Ligar selecionados"; }
       U._plano = P; U._planoUids = uids;
       if (!P.ok) { U.ultimo = { ok: false, erro: P.erro }; U._previa(null); U._cardMostrar(P); U._redesenhar(); status(P.erro); return P; }
       /* PONTOS-CHAVE: o projetista põe antes a caixa sifonada/ralo/CI/CG/TQ; o que está no modelo é destino FIXO (o motor reaproveita).
@@ -1832,7 +1884,7 @@
       var N = U.planejar(o); if (N && N.ok) { N.indice = opcao; N.replano = P.replano; N.base = base; }
       return N;
     },
-    _mostrarOpcao: function (N) { U._plano = N; U._previa(N.ops); U._cardMostrar(N); return true; },
+    _mostrarOpcao: function (N) { if (U._plano && U._plano.curto) { N.curto = true; N.titulo = U._plano.titulo; } U._plano = N; U._previa(N.ops); U._cardMostrar(N); return true; },
     alternarOpcao: function () {
       var P = U._plano; if (!P || !P.ok) return false;
       if (typeof P.alternar === "function") return P.alternar();   /* a prévia do EDITAR TUBO (js/hideditarui.js) troca a própria opção */
@@ -1873,6 +1925,7 @@
       try { var BUi = global.BimInstUI, c3 = U._ctx(); if (ok && BUi && BUi.criterios && c3) { BUi._crit = BUi.criterios(c3.estado, c3.avaliarFam); if (BUi.achadosCorr) BUi._achados = BUi.achadosCorr({ estado: c3.estado }); } } catch (eCr) {}
       /* traçado sobre um IFC de arquitetura: o IFC fica translúcido para ver a rede (js/biminstui.js aposTracarIfc, 06/11/2026) */
       try { var BUi2 = global.BimInstUI; if (ok && BUi2 && BUi2.aposTracarIfc) BUi2.aposTracarIfc(); } catch (eVi) {}
+      if (P.escopo && P.escopo.tipo === "caminho") { status(ok ? "Caminho apagado: " + P.textos.join("; ") + ". Ctrl+Z volta tudo." : "O editor recusou apagar o caminho."); U._redesenhar(); return U.ultimo; }
       if (P.escopo && P.escopo.tipo === "corrigir") { status(ok ? "Correção aplicada: " + arr(P.textos).join("; ") + ". Ctrl+Z desfaz tudo." : "O editor recusou a correção."); try { var BUc = global.BimInstUI; if (ok && BUc && BUc.verificarSistemas) BUc.verificarSistemas(); } catch (eV) {} U._redesenhar(); return U.ultimo; }
       status(ok ? "Traçado aplicado: " + P.resumo.tubos + " tubo(s) (" + String(P.resumo.metros).replace(".", ",") + " m), " + P.resumo.conexoes + " conexão(ões), " + P.resumo.kits + " kit(s), " + P.resumo.ambientes + " ambiente(s)" + (P.resumo.pontasNovas.length ? " — " + P.resumo.pontasNovas.length + " ponta(s) solta(s)" : ", nenhuma ponta solta") + (arr(P.resumo.caixasNovas).length ? ". Criei a caixa sifonada " + P.resumo.caixasNovas.join(", ") : "") + ". Ctrl+Z desfaz tudo." : "O editor recusou o traçado.");
       if (ok) { U._sigTracado = U._sigModelo(); U._avisouDesat = false; }   /* traçado feito: daqui em diante, mexer nas peças só avisa "desatualizado" */
@@ -2012,7 +2065,7 @@
       return U.tracarAuto({ uids: ids.map(function (id) { return "edit:" + id; }), todos: true });
     },
 
-    _previa: function (ops) { var b = B(); try { if (b && b.editarPreviaInst) b.editarPreviaInst(ops && ops.length ? ops : null); } catch (e) {} U._previaPlanta(ops); },
+    _previa: function (ops, o) { var b = B(); try { if (b && b.editarPreviaInst) b.editarPreviaInst(ops && ops.length ? ops : null, o); } catch (e) {} U._previaPlanta(ops); },
     /* a PRÉVIA nas PLANTAS abertas (o 3D tem a dele, no js/bim.js): os tubos e as peças do lote, translúcidos, por cima do desenho */
     _previaPlanta: function (ops) {
       var d = global.document, P2 = global.Bim2D, IC = global.BimInstCon, BIi = dep("BimInst"); if (!d || !P2 || !IC || !IC.noDesenho) return;
@@ -2051,6 +2104,11 @@
         return h + '<div class="hidtr-bt"><button type="button" class="btn sm" data-hid-tr="faltam-posicionar">Posicionar eu mesmo</button><button type="button" class="btn sm primary" data-hid-tr="faltam-criar">Deixar o sistema criar</button></div>';
       }
       if (!P.ok) return h + '<p class="hidtr-erro" data-hid-tr-erro>' + esc(P.erro) + '</p><div class="hidtr-bt"><button type="button" class="btn sm" data-hid-tr="cancelar">Fechar</button></div>';
+      if (P.simples) {   /* apagar o caminho: só o que sai, quem fica sem ligação e os dois botões */
+        h += '<p data-hid-tr-resumo>O que está em vermelho sai (o tubo que passa por um tê é só encurtado):</p><ul>' + arr(P.textos).map(function (t) { return "<li><b>" + esc(t) + "</b></li>"; }).join("") + "</ul>";
+        if (arr(P.avisos).length) h += '<ul data-hid-tr-avisos>' + P.avisos.map(function (t) { return '<li class="hid-pend">' + esc(t) + "</li>"; }).join("") + "</ul>";
+        return h + '<div class="hidtr-bt"><button type="button" class="btn sm primary" data-hid-tr="aplicar">Apagar (Enter)</button><button type="button" class="btn sm" data-hid-tr="cancelar">Cancelar (Esc)</button></div>';
+      }
       var R = P.resumo;
       h += '<p data-hid-tr-resumo><b>' + R.tubos + "</b> tubo(s) · " + String(R.metros).replace(".", ",") + " m · <b>" + R.conexoes + "</b> conexão(ões)" + (R.kits ? " · " + R.kits + " kit(s)" : "") + " · " + R.ambientes + " ambiente(s)</p>";
       if (P.incompleto) h += '<p class="hidtr-erro" data-hid-tr-incompleto="' + (P.aCorrigir || arr(P.invariantes).length) + '">Traçado INCOMPLETO: ' + (P.aCorrigir || arr(P.invariantes).length) + ' ponto(s) a corrigir, listados abaixo. Você pode aplicar o que ficou pronto e corrigir depois.</p>';
@@ -2088,6 +2146,18 @@
       h += '<div class="hidtr-bt"><button type="button" class="btn sm primary" data-hid-tr="aplicar"' + (nDura ? ' data-hid-tr-dura="' + nDura + '" title="Há proibido(s) de projetista: aplicar pede confirmação (decisão do RT)">Aplicar com proibido (RT)' : ">Aplicar (Enter)") + '</button><button type="button" class="btn sm" data-hid-tr="cancelar">Cancelar (Esc)</button></div>';
       return h;
     },
+    /* CARTÃO CURTO ("Ligar selecionados"): ficam o resumo, o que impede ou muda o Aplicar (traçado incompleto, ponta solta, aparelho duplicado, proibido) e os botões; o resto entra recolhido */
+    _encurtar: function (el) {
+      var d = el.ownerDocument, det = d.createElement("details"), sm = d.createElement("summary"), bt = el.querySelector(".hidtr-bt"), nAv = el.querySelectorAll("[data-hid-tr-aviso]").length;
+      if (!bt) return;
+      det.setAttribute("data-hid-tr-detalhes", "1"); sm.textContent = "Avisos e detalhes" + (nAv ? " (" + nAv + " aviso(s))" : ""); det.appendChild(sm);
+      [].slice.call(el.children).forEach(function (n) {
+        if (n === bt || n.matches(".hidtr-cab,[data-hid-tr-resumo],[data-hid-tr-incompleto],[data-hid-tr-dup],.hidtr-erro,[data-hid-tr-soltas]")) return;
+        if (n.tagName === "DETAILS") n.removeAttribute("open");
+        det.appendChild(n);
+      });
+      if (det.children.length > 1) el.insertBefore(det, bt);
+    },
     _cardMostrar: function (P) {
       var d = global.document; if (!d || !d.body) return;
       var el = d.getElementById("hid-tracar");
@@ -2113,6 +2183,7 @@
         }
       }
       el.innerHTML = U._cardHtml(P);
+      if (P.curto && P.ok) U._encurtar(el);
       el.style.display = "block";
       /* JANELAS (js/janflut.js): arrastar, pílula, maximizar, posição lembrada; os "ver" (crit/solta/av) minimizam o cartão */
       try { if (global.JanelasFlut && JanelasFlut.adotar) JanelasFlut.adotar(el, { tipo: "hid-tracar", titulo: P.titulo || "Traçar automaticamente", aoFechar: function () { U.cancelarTracado(); }, localizar: '[data-hid-tr="crit-ver"],[data-hid-tr="solta-ver"],[data-hid-tr="av-ver"]' }); } catch (eJ) {}
@@ -2154,6 +2225,15 @@
       reg[U.ID_PROJ] = function () { U.tracarProjeto({ comBarra: true }); return true; };
       reg[U.ID_CMD] = function () { U.tracarAuto({ comBarra: true }); return true; };
       reg[U.ID_BAR] = function () { U.montarBarrilete(); return true; };
+      try { R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-ligar-selecao", rotulo: "Ligar selecionados", icone: "link", dica: "Selecione as peças (Ctrl+clique soma) e clique: os tubos de todas saem das bocas e entram na mesma rede, com uma só prévia. Enter aplica, Esc cancela e um Ctrl+Z desfaz." }]); } catch (e) {}
+      reg["hid-ligar-selecao"] = function () { U.ligarSelecionados(); return true; };
+      try { R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-apagar-caminho", rotulo: "Apagar caminho", icone: "lixeira", dica: "Selecione duas peças (Ctrl+clique soma): os tubos entre elas ficam destacados e um cartão diz o que sai antes de apagar. Um Ctrl+Z volta tudo." }]); } catch (e) {}
+      reg["hid-apagar-caminho"] = function () { U.apagarCaminho(); return true; };
+      try { R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-religar", rotulo: "Apagar e religar", icone: "link", dica: "Selecione o trecho do meio de um chanfro ou desvio (ou um joelho dele): ele sai e os dois tubos de fora se encontram. No esgoto, só com o caimento mínimo e peça de até 45° no plano. Um Ctrl+Z volta tudo." }]); } catch (e) {}
+      reg["hid-religar"] = function () { U.apagarEReligar(); return true; };
+      try { if (global.BimDisciplinas && BimDisciplinas.declarar) BimDisciplinas.declarar(["hid-religar"], "hidraulica"); } catch (eDs3) {}
+      try { if (global.BimDisciplinas && BimDisciplinas.declarar) BimDisciplinas.declarar(["hid-apagar-caminho"], "hidraulica"); } catch (eDs2) {}
+      try { if (global.BimDisciplinas && BimDisciplinas.declarar) BimDisciplinas.declarar(["hid-ligar-selecao"], "hidraulica"); } catch (eDs) {}
       /* N23: CAIXA D'ÁGUA EM UM CLIQUE — pôs a caixa, o barrilete aparece na prévia (Enter aplica) */
       if (!U._ouveCaixa && global.addEventListener) { U._ouveCaixa = true; global.addEventListener("bim:familia-colocada", function (ev) { U.aoColocarFamilia(ev && ev.detail); }); }
       /* a fita por DISCIPLINA (js/bimdisciplinas.js): o comando é da hidráulica — sem declarar, a aba Instalações aparecia na

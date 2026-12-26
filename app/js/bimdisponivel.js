@@ -52,7 +52,7 @@
     ["3PCED", "met-chapa met-perfil met-enrijecedor met-vigas-pilares met-mecanica met-dobrada met-plano met-grade-eixos met-cotas-eixos met-niveis-3d met-parafusos-ver"],
     ["3PCED", "met-lig-inteligente met-lig-lote met-placa-base met-chapa-ext met-cant-dupla met-emenda met-clip met-contravento met-no met-apagar-lig met-galpao-portico"],
     ["3PCED", "icar-equipamento icar-posicao icar-pontos icar-simular peso-pecas peso-tipo marc-inserir marc-pergolado marc-deck marc-tesoura"],
-    ["3PCED", "conexao hid-cad-tubo tracar-auto tracar-ambiente tracar-projeto montar-barrilete hid-equipar-sel hid-equipar-todos cota cota-iguais cota-todas cota-numerar cota-limpar desconexoes"],
+    ["3PCED", "conexao hid-parede hid-cad-tubo tracar-auto tracar-ambiente tracar-projeto montar-barrilete hid-equipar-sel hid-equipar-todos cota cota-iguais cota-todas cota-numerar cota-limpar desconexoes"],
     ["3PCED", "ele-m-caixa ele-m-aparelhos ele-projeto ele-auto-sel ele-auto-todos ele-ilum ele-circ ele-fiacao mob-auto-sel mob-auto-todos mob-auto-refazer mob-auto-acess"],
     ["3PCED", "marm-ambiente marm-banho marm-cozinha p11-dxf p11-csv p11-entorno p11-cerca-divisa p11-cercas cotar-selecao cota-furacao"],
     /* gráficos e vistas derivadas: pedem uma vista 2D na frente */
@@ -61,7 +61,7 @@
     /* DETALHE por retângulo: abre a planta de trabalho sozinho, de onde quer que se esteja */
     ["3PCED", "hid-detalhe detalhe-area"],
     /* desenho no papel da folha (js/bimfolhaui.js: "Abra uma folha") */
-    ["F", "folha-linha folha-retangulo folha-circulo folha-imagem folha-norte folha-escala folha-nuvem duplicar-folha excluir-folha"]
+    ["F", "folha-linha folha-retangulo folha-circulo folha-imagem folha-norte folha-escala folha-nuvem folha-polilinha folha-arco folha-elipse folha-poligono folha-seta folha-hachura folha-cota-linear folha-cota-alinhada folha-cota-cadeia folha-chamada folha-tabela folha-tab-tubos folha-tab-conexoes folha-tab-acessorios folha-tab-modelo folha-biblioteca folha-salvar-bloco folha-legenda folha-notas folha-formato folha-png folha-renumerar folha-ed-vistas-x folha-ed-vistas-y folha-ed-girar folha-ed-espelhar folha-ed-repetir folha-ed-alinhar folha-ed-distribuir folha-ed-agrupar folha-ed-desagrupar folha-ed-travar folha-ed-soltar folha-ed-frente folha-ed-tras duplicar-folha excluir-folha"]
   ];
 
   /* ============================================================ CONTEÚDO DO MODELO
@@ -80,6 +80,13 @@
     /* js/conclanc.js:609 ("Nenhuma parede para apoiar a estrutura") e js/bimcotasui.js:321 */
     ["paredes", "Não há parede no modelo. Lance as paredes em Arquitetura › Parede.",
       "conc-sugerir conc-pre-auto conc-pre-macica conc-pre-trelicada conc-pre-refazer cotas-automaticas"],
+    /* js/hideditarui.js: o Desvio de 45° à mão na aba Hidrossanitário */
+    ["umaPecaSel", "Selecione antes o trecho do meio (ou um joelho dele) entre dois tubos.", "hid-religar"],
+    ["duasPecasSel", "Selecione antes duas peças do mesmo traçado (Ctrl+clique soma).", "hid-apagar-caminho"],
+    ["pecaLigavelSel", "Selecione antes as peças a ligar (aparelhos ou equipamentos; Ctrl+clique soma).", "hid-ligar-selecao"],
+    ["tuboDeitado", "Selecione antes um tubo deitado (clique nele no 3D ou na planta).", "hid-desvio45"],
+    /* js/hidparede.js: parede do editor OU face de um modelo aberto (IFC) */
+    ["paredeOuModelo", "Não há parede no modelo. Lance as paredes em Arquitetura › Parede ou abra um modelo IFC.", "hid-parede"],
     /* js/esqautoui.js:91, js/mobautoui.js:59, js/eleautoui.js:69 */
     ["ambientes", "Não há ambiente no modelo. Crie os ambientes em Arquitetura › Ambientes.",
       "esq-auto-sel esq-auto-todos esq-auto-acess mob-auto-sel mob-auto-todos mob-auto-refazer mob-auto-acess ele-auto-sel hid-equipar-sel"],
@@ -264,6 +271,7 @@
     else if (!fams.length) f.madeiraMarcenaria = false;
     else if (deps.madeiraMarcenaria) f.madeiraMarcenaria = !!deps.madeiraMarcenaria(fams);
     function algumOk(l) { return arr(l).some(function (t) { return t && t.ok; }); }
+    f.paredeOuModelo = f.paredes || !!deps.modeloAberto;
     f.ambientes = arr(estado.ambientes).length > 0;
     f.telhados = algumOk(estado.telhados);
     f.forros = algumOk(estado.forros);

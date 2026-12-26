@@ -42,7 +42,7 @@
   /* ---------------------------------------------------------------- [PURA] */
   /* tecla (minúscula) → modo */
   var TECLAS = { x: "x", z: "z", y: "v", n: "h", b: "d45" };
-  var NOMES = { x: "eixo X (lado)", z: "eixo Z (frente/trás)", v: "VERTICAL (sobe/desce)", h: "plano HORIZONTAL (90°/45°)", d45: "45° no plano do corte" };
+  var NOMES = { s: "direção da seta", x: "eixo X (lado)", z: "eixo Z (frente/trás)", v: "VERTICAL (sobe/desce)", h: "plano HORIZONTAL (90°/45°)", d45: "45° no plano do corte" };
   var MODOS_3D = { x: 1, z: 1, v: 1, h: 1 }, MODOS_CORTE = { h: 1, v: 1, d45: 1 };
   /* as cores: as do BimEixo (X vermelho, Y verde, Z azul); o plano horizontal e o 45° têm a deles */
   var COR = { x: "#e03c31", z: "#1f6feb", v: "#2ea043", h: "#d97706", d45: "#7c3aed" };
@@ -70,6 +70,7 @@
   /* no corte, X e Z (do 3D) valem como "horizontal"; no 3D, o 45° do corte não existe */
   function modoNoContexto(modo, contexto) {
     if (!modo) return null;
+    if (modo === "s") return "s";   /* a seta da ponta do traço (js/hidsetas.js): a direção vem junto, não de tecla */
     if (contexto === "corte") return modo === "x" || modo === "z" ? "h" : modo;
     return modo === "d45" ? null : modo;
   }
@@ -103,7 +104,14 @@
          dir:{x,y,z} (a direção travada, unitária), tipo: "horizontal"|"vertical", dist (m, horizontal ou vertical), graus (planta) }
        ou null (sem ponto: o raio não cruza, ou a vista olha ao longo do eixo). */
   function projetar3d(modo, p1, ray, o) {
-    o = o || {}; if (!p1 || !ray || !MODOS_3D[modo]) return null;
+    o = o || {}; if (!p1 || !ray) return null;
+    /* SETA (js/hidsetas.js): só PARA O LADO da seta, na reta dela */
+    if (modo === "s") {
+      var ud = o.dir ? unit(o.dir) : null, ss = ud ? maisPertoDaReta(ray, p1, ud) : null; if (ss == null || !(ss > 0.01)) return null;
+      var vert = Math.abs(ud.y) > 0.999, flat = Math.abs(ud.y) < 1e-6;
+      return { modo: "s", p: { x: r4(p1.x + ud.x * ss), y: flat ? p1.y : r6(p1.y + ud.y * ss), z: r4(p1.z + ud.z * ss) }, dir: ud, tipo: vert ? "vertical" : (flat ? "horizontal" : "inclinado"), dist: ss, graus: Math.round(Math.atan2(-ud.z, ud.x) * 1800 / Math.PI) / 10 };
+    }
+    if (!MODOS_3D[modo]) return null;
     if (modo === "x" || modo === "z") {
       var u = modo === "x" ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 }, s = maisPertoDaReta(ray, p1, u); if (s == null) return null;
       return { modo: modo, p: { x: r4(p1.x + u.x * s), y: p1.y, z: r4(p1.z + u.z * s) }, dir: u, tipo: "horizontal", dist: Math.abs(s), graus: modo === "x" ? (s >= 0 ? 0 : 180) : (s >= 0 ? 90 : -90) };
@@ -124,7 +132,14 @@
      X/Z: desvio lateral em planta; vertical: distância horizontal ao ponto atual (a cota é livre — é o destino); N (plano horizontal): desvio da direção de 45° (ou 90°)
      mais perto. Nos horizontais a cota de P é livre: a declividade do DN leva o tubo até ela. P colado em p1 (< 3 cm) não conta. o = { tol, so90 } */
   function alvoNaTrava(modo, p1, P, o) {
-    o = o || {}; if (!p1 || !P || !MODOS_3D[modo] || !fin(P.x) || !fin(P.z)) return false;
+    o = o || {}; if (!p1 || !P || !fin(P.x) || !fin(P.z)) return false;
+    if (modo === "s") {
+      var us = o.dir ? unit(o.dir) : null; if (!us) return false;
+      var wx = P.x - p1.x, wy = fin(P.y) ? P.y - p1.y : 0, wz = P.z - p1.z, sp = wx * us.x + wy * us.y + wz * us.z; if (!(sp > 0.03)) return false;
+      if (Math.abs(us.y) < 1e-6) wy = 0;   /* deitado: a cota do destino é livre (a declividade leva até ela) */
+      return Math.sqrt(Math.max(0, wx * wx + wy * wy + wz * wz - sp * sp)) <= (fin(o.tol) ? o.tol : 0.02);
+    }
+    if (!MODOS_3D[modo]) return false;
     var tol = fin(o.tol) ? o.tol : 0.02, dx = P.x - p1.x, dz = P.z - p1.z, h = Math.sqrt(dx * dx + dz * dz), dy = fin(P.y) && fin(p1.y) ? P.y - p1.y : 0;
     if (modo === "v") return h <= tol && Math.abs(dy) > 0.03;
     if (h < 0.03) return false;
@@ -144,8 +159,14 @@
 
   /* O PONTO NO CORTE com a trava (o ponto w já está no plano do corte, no mundo): → { tipo, p } | null.
      v = vertical (cota do cursor) · h (e x/z) = horizontal na cota do p1 · d45 = 45° no plano (comprimento do cursor) */
-  function pontoTravado(p1, w, modo) {
+  function pontoTravado(p1, w, modo, dir) {
     if (!p1 || !w || !modo) return null;
+    if (modo === "s") {
+      var u = dir ? unit(dir) : null; if (!u) return null;
+      var k = (w.x - p1.x) * u.x + (w.y - p1.y) * u.y + (w.z - p1.z) * u.z, flat = Math.abs(u.y) < 1e-6;
+      if (!(k > 0.01)) return null;
+      return { tipo: Math.abs(u.y) > 0.999 ? "vertical" : (flat ? "horizontal" : "inclinado"), p: { x: r4(p1.x + u.x * k), y: flat ? p1.y : r6(p1.y + u.y * k), z: r4(p1.z + u.z * k) } };
+    }
     if (modo === "v") return { tipo: "vertical", p: { x: p1.x, y: r6(w.y), z: p1.z } };
     if (modo === "h" || modo === "x" || modo === "z") return { tipo: "horizontal", p: { x: r4(w.x), y: p1.y, z: r4(w.z) } };
     if (modo === "d45") {
@@ -206,6 +227,8 @@
       var ctx = this._ctx ? this._ctx() : null;
       if (!this._trava) return null;
       if (!this.cfg || !FERRS[this.cfg.ferramenta] || !ctx || !ctx.edit || !ctx.edit.p1) { this._trava = null; return null; }
+      /* a seta vale só para o PRÓXIMO trecho: o traço andou, ela solta */
+      if (this._trava === "s") { var a0 = this._setaP1, b0 = ctx.edit.p1; if (!a0 || Math.abs(a0.x - b0.x) + Math.abs(a0.y - b0.y) + Math.abs(a0.z - b0.z) > 1e-3) { this._trava = null; return null; } }
       var cx = this.travaContexto(); if (!cx) return null;
       return modoNoContexto(this._trava, cx);
     };
@@ -253,7 +276,7 @@
       var modo = this.travaAtiva(), ctx = this._ctx ? this._ctx() : null, c = this.cfg, I = global.BimInst;
       if (!modo || !ctx || !ctx.edit || !ctx.edit.p1 || !ray || this.travaContexto() !== "3d") return null;
       var p1 = { x: ctx.edit.p1.x, y: ctx.edit.p1.y, z: ctx.edit.p1.z };
-      var r = projetar3d(modo, p1, ray, { so90: !!(c && c.angulo === "orto") || !!(ev && ev.shiftKey), livre: this.livre ? this.livre(ev) : false });
+      var r = projetar3d(modo, p1, ray, { dir: this._setaDir, so90: !!(c && c.angulo === "orto") || !!(ev && ev.shiftKey), livre: this.livre ? this.livre(ev) : false });
       if (!r) return null;
       var Sis = I && I.SISTEMAS && c ? I.SISTEMAS[c.sistema] : null;
       r.pv = r.tipo === "horizontal" ? comDeclividade(p1, r.p, { gravidade: !!(Sis && Sis.gravidade), inclinacao: c ? c.inclinacao : 0, sobe: !!this._sobe }) : { x: r.p.x, y: r.p.y, z: r.p.z };
@@ -282,7 +305,7 @@
       ln.setAttribute("x1", a.x); ln.setAttribute("y1", a.y); ln.setAttribute("x2", z.x); ln.setAttribute("y2", z.y); ln.setAttribute("stroke", cor);
       c1.setAttribute("cx", o.x); c1.setAttribute("cy", o.y); c1.setAttribute("fill", cor);
       c2.setAttribute("cx", f.x); c2.setAttribute("cy", f.y); c2.setAttribute("stroke", cor);
-      tx.setAttribute("x", f.x + 10); tx.setAttribute("y", f.y - 10); tx.setAttribute("fill", cor); tx.textContent = r.rotulo;
+      tx.textContent = "";   /* a trava e a medida já estão na caixinha junto do cursor: aqui só a linha (a etiqueta laranja duplicava) */
       gEl.setAttribute("data-modo", r.modo); gEl.setAttribute("data-dist", String(Math.round(r.dist * 10000) / 10000));
       gEl.style.display = "block";
     };

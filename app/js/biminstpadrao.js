@@ -85,16 +85,19 @@
       var BI = alvos.BimInst || dep("BimInst", "./biminst.js");
       var NV = alvos.BimInstNivel || dep("BimInstNivel", "./biminstnivel.js");
       var MV = alvos.BimModeloVista || global.BimModeloVista || null;
+      var HC = global.HidCores || (typeof require === "function" ? require("./bimcoreshid.js") : null);   /* a tabela única vence a cor do modelo de referência (ventilação) */
       Object.keys(d.sistemas).forEach(function (k) {
         var s = d.sistemas[k];
         if (BI && BI.SISTEMAS && BI.SISTEMAS[k]) {
-          BI.SISTEMAS[k].cor = s.cor;
+          BI.SISTEMAS[k].cor = (HC && HC.doSistema(k)) || s.cor;
           BI.SISTEMAS[k].linha = { pena: s.pena, mm: s.mm, padrao: s.padrao };
           rel.sistemas.push(k);
         }
         /* NÍVEL DE DETALHE: a linha única leva a pena, a cor e o tipo do padrão (o objeto é o exportado pelo motor) */
         if (NV && NV.ESTILO_SIS) {
-          NV.ESTILO_SIS[k] = { cor: s.cor, mm: s.mm, pena: s.pena, padrao: s.padrao, contorno: s.corContorno || null };   /* contorno = a linha única do Médio */
+          /* a planta na tela segue a mesma tabela (25/12/2026): a linha única do Médio saía com a cor de contorno do modelo (esgoto preto, água fria azul-escuro) */
+          var tb = HC && HC.doSistema(k);
+          NV.ESTILO_SIS[k] = { cor: tb || s.cor, mm: s.mm, pena: s.pena, padrao: s.padrao, contorno: tb || s.corContorno || null };   /* contorno = a linha única do Médio */
           rel.linhaUnica.push(k);
         }
       });

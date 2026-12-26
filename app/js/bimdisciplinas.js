@@ -150,7 +150,7 @@
   var SEMPRE = [
     "componentes", "gerar-ambientes", "editar-contorno", "apoiar", "chamada-circular", "padrao-cotas-projeto",
     "p7-nivel-cota", "p7-estilos-linha", "p7-padroes-linha", "gerenc-estilos-linha", "gerenc-padroes-linha",
-    "folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem",
+    "folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem", "folha-polilinha", "folha-arco", "folha-elipse", "folha-poligono", "folha-seta", "folha-hachura", "folha-cota-linear", "folha-cota-alinhada", "folha-cota-cadeia", "folha-chamada", "folha-tabela", "folha-tab-tubos", "folha-tab-conexoes", "folha-tab-acessorios", "folha-tab-modelo", "folha-biblioteca", "folha-salvar-bloco", "folha-legenda", "folha-notas", "folha-formato", "folha-png", "folha-renumerar", "folha-ed-vistas-x", "folha-ed-vistas-y", "folha-ed-girar", "folha-ed-espelhar", "folha-ed-repetir", "folha-ed-alinhar", "folha-ed-distribuir", "folha-ed-agrupar", "folha-ed-desagrupar", "folha-ed-travar", "folha-ed-soltar", "folha-ed-frente", "folha-ed-tras",
     "exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar",
     "ajustar-paredes", "ajustar-tudo-paredes", "rodape", "rodape-acab", "telhado-auto", "telhado-ambientes", "telhado-param", "hid-detalhe",
     /* madeiramento da cobertura (tesouras, terças, apoios) */
@@ -252,7 +252,8 @@
     /* o submenu "Cotar a rede" da organização de 23/10/2026 (js/bimfita.js ORG) */
     "gm-cota-rede",
     /* ETIQUETAS DE TUBO (F4 da noite de 01/12/2026, js/hidetiquetasui.js) */
-    "hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"]);
+    "hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf",
+    "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar"]);
   def(["hidraulica", "eletrica"], ["verificar-sistemas", "desconexoes", "tabela-mep"]);
 
   /* ELÉTRICA & DADOS */

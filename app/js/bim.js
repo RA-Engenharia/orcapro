@@ -871,6 +871,8 @@ function montar(host, opts) {
     ventilacao:  { nome: 'Ventilação',       cor: '#7c3aed' },
     outros:      { nome: 'Outros / não classificado', cor: '#6b7a8a' }
   };
+  /* a tabela do hidráulico (js/bimcoreshid.js) é a mesma da tela e da prancha; a cor escolhida à mão (abaixo) continua valendo */
+  try { if (window.HidCores) SIS_ORDEM.forEach(function (k) { var c = HidCores.doSistema(k); if (c) SIS_PADRAO[k].cor = c; }); } catch (_) {}
   var sisCores = {}; SIS_ORDEM.forEach(function (k) { sisCores[k] = SIS_PADRAO[k].cor; });
   try { var _sc0 = JSON.parse(localStorage.getItem('orcapro:bim:sistemas') || '{}'); SIS_ORDEM.forEach(function (k) { if (_sc0[k] && /^#[0-9a-f]{6}$/i.test(_sc0[k])) sisCores[k] = _sc0[k]; }); } catch (_) {}
   function salvarSisCores() { try { localStorage.setItem('orcapro:bim:sistemas', JSON.stringify(sisCores)); } catch (_) {} }
@@ -8309,7 +8311,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._metc && S._metc.mover(e)) return;   /* METÁLICA: pilar, viga, diagonal, terça e chapa clicando — encaixe 3D e a prévia da peça (js/metalcriarui.js) */
     if (S._metp && S._metp.mover(e)) return;   /* METÁLICA › PEÇAS PRONTAS: a peça inteira em arame segue o cursor (js/metalprontasui.js) */
     if (S._mtq && S._mtq.mover(e)) return;   /* METÁLICA › T — TANQUES (14/10/2026, js/metaltanqueui.js): o contorno do tanque segue o cursor */
-    if (S.edit && S.edit.on && S.edit.sub === 'inst' && S._travaMover && S._travaMover(e)) return;   /* TRAVA DE DIREÇÃO DO TUBO (js/hidtrava.js): o ponto sai da reta/plano travado, não do snap */
+    if (S.edit && S.edit.on && S.edit.sub === 'inst' && S._travaMover && S._travaMover(e)) return;
+    if (S.edit && S.edit.on && S.edit.sub === 'inst' && S._paredeMover && S._paredeMover(e)) return;   /* MODELAR NA PAREDE (js/hidparede.js): o ponto sai do plano da parede */   /* TRAVA DE DIREÇÃO DO TUBO (js/hidtrava.js): o ponto sai da reta/plano travado, não do snap */
     if (S._prec && S._prec.mover(e)) {   /* B3: com a prévia do modelador, o editor usa os snaps de precisão (js/bimprecisaoui.js) */
       if (window.BimPlantaModelar && BimPlantaModelar.moverForma3d) BimPlantaModelar.moverForma3d();   /* PLANTA: a prévia da forma da barra (retângulo, círculo…) segue o cursor também no 3D */
       return;
@@ -10671,6 +10674,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (q.z > 1 || q.z < -1) { snapMarca.style.display = 'none'; return; } // atrás da câmera/fora do frustum
     var x = (q.x + 1) / 2 * rc.width + (rc.left - hr.left), y = (1 - q.y) / 2 * rc.height + (rc.top - hr.top);
     snapMarca.style.left = x + 'px'; snapMarca.style.top = y + 'px'; snapMarca.style.display = 'block';
+    var rt = snapMarca.querySelector('[data-sm="rot"]'); rt.style.display = rt.textContent ? '' : 'none';   /* sem texto, sem caixa escura */
     /* as guias seguem o MESMO ponto do mundo, reprojetado a cada quadro — se
        fossem posicionadas uma vez só, ficariam penduradas na tela enquanto o
        amortecimento da câmera ainda desliza, que é o defeito que esta função
@@ -10818,7 +10822,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     ico.style.transform = (!glifo && (sn.tipo === 'aresta' || sn.tipo === 'intersecao')) ? 'rotate(45deg)' : '';
     var nmP = nomeDaPeca(sn.obj);
     snapMarca.querySelector('[data-sm="rot"]').textContent = vis.rot + (nmP ? ' · ' + nmP : '');
-    snapMarca.querySelector('[data-sm="rot"]').style.color = glifo ? (sn.cor || vis.cor) : vis.cor;
+    snapMarca.querySelector('[data-sm="rot"]').style.color = sn.editor ? '#fff' : vis.cor;   /* o fundo da etiqueta é escuro: as cores dos glifos do editor (var(--aco), var(--amarelo)) sumiam nele; a cor do tipo fica no ícone e nas guias */
     if (sn.editor && window.BimPrecisao) snapMarca.querySelector('[data-sm="rot"]').textContent = (BimPrecisao.ROTULO[sn.tipo] || vis.rot) + (sn.extra ? ' · ' + sn.extra : '');
     snapVivo = { p: sn.p.clone(), tipo: sn.tipo };
     posicionarSnapMarca();
@@ -15911,9 +15915,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   // DOM fora da cena — nunca é clipado nem raycastado)
   var editDist = document.createElement('div');
   editDist.style.cssText = 'position:absolute;z-index:6;display:none;background:rgba(255,255,255,.98);border:1px solid var(--aco,#2d6a9c);border-radius:var(--raio-sm,8px);padding:3px 6px;color:var(--texto,#1a2b3c);font-size:12px;white-space:nowrap;pointer-events:auto';
-  editDist.innerHTML = '<span data-edd="txt" style="font-weight:600;color:var(--aco,#2d6a9c)"></span> <input data-edd="inp" inputmode="decimal" placeholder="m" style="width:52px;background:#ffffff;border:1px solid #9db4c8;border-radius:5px;color:var(--texto,#1a2b3c);font-size:12px;padding:1px 4px">';
+  editDist.innerHTML = '<span data-edd="txt" style="font-weight:600;color:var(--aco,#2d6a9c)"></span> <input data-edd="inp" inputmode="decimal" placeholder="m" style="width:52px;margin-left:6px;background:#ffffff;border:1px solid #9db4c8;border-radius:5px;color:var(--texto,#1a2b3c);font-size:12px;padding:1px 4px">';
   host.appendChild(editDist);
   S.editDist = editDist; // re-home
+  /* DIGITANDO o comprimento, a medida do mouse sai da etiqueta (repetia a do campo e encostava nele): sobram o DN e o campo */
+  function editDistDigitando() {
+    var i = editDist.querySelector('[data-edd="inp"]'), t = editDist.querySelector('[data-edd="txt"]');
+    if (i && i.value && t) t.textContent = edit._dnTxt || '';
+  }
+  editDist.addEventListener('input', editDistDigitando);
   function editPreviewLimpar() {
     if (edit.linhaProv) { scene.remove(edit.linhaProv); if (edit.linhaProv.geometry) edit.linhaProv.geometry.dispose(); edit.linhaProv = null; }
     edit.pPrev = null;
@@ -15948,7 +15958,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!segs || !segs.length) return true;
     var I = window.BimInst, g = new THREE.Group(); g.name = 'inst-sugestao'; g.userData.sugestao = segs.length;
     var porCor = {};
-    segs.forEach(function (q) { var cor = q.sistema === 'ventilacao' ? '#2e7d32' : ((I && I.SISTEMAS && I.SISTEMAS[q.sistema] && I.SISTEMAS[q.sistema].cor) || '#b0413e'); (porCor[cor] = porCor[cor] || []).push(q); });
+    segs.forEach(function (q) { var cor = (I && I.SISTEMAS && I.SISTEMAS[q.sistema] && I.SISTEMAS[q.sistema].cor) || '#b0413e'; (porCor[cor] = porCor[cor] || []).push(q); });
     Object.keys(porCor).forEach(function (cor) {
       var pts = []; porCor[cor].forEach(function (q) { pts.push(new THREE.Vector3(q.a.x, q.a.y, q.a.z), new THREE.Vector3(q.b.x, q.b.y, q.b.z)); });
       var geo = new THREE.BufferGeometry().setFromPoints(pts), ln = new THREE.LineSegments(geo, new THREE.LineDashedMaterial({ color: cor, dashSize: 0.08, gapSize: 0.05, depthTest: false, transparent: true, opacity: 0.95 }));
@@ -15962,6 +15972,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!TP || !I || !cfg || ['tubo', 'eletroduto', 'eletrocalha', 'duto'].indexOf(cfg.ferramenta) < 0) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
     var est = edit.estado, trs = (est && est.instalacoes && est.instalacoes.trechos) || [];
     var y1 = p1.y, A = { x: p1.x, y: y1, z: p1.z }, Bp = { x: p.x, y: edit._prevComY && isFinite(p.y) ? p.y : y1, z: p.z };   /* _prevComY: a trava de direção (vertical, declividade) — js/hidtrava.js */
+    /* LINHA-GUIA (25/12/2026, js/hidguias.js): a prévia vai para o mesmo ponto que o clique vai dar (BimInstUI.clique chama a mesma função) */
+    if (!edit._prevComY && U.alinharPonto) { try { var al = U.alinharPonto(A, Bp, null, { desenhar: true }); if (al) Bp = { x: al.p.x, y: Bp.y, z: al.p.z }; } catch (eAl) { edit._tuboErr = String(eAl && eAl.message || eAl); } }
     var pr = TP.preparar(cfg, trs, A, Bp, window.HidGeo, I.MATERIAIS, I.SISTEMAS);
     if (!(pr.eixo.L > 1e-6)) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
     /* AVISO DE CONFLITO AO VIVO (F6, js/hidconflito.js): pilar, viga, louça, esgoto subindo — a prévia fica vermelha e o rótulo diz (o clique segue livre) */
@@ -16085,6 +16097,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       edit.linhaProv.geometry.setFromPoints([edit.p1, p]);
     }
     var d = Math.sqrt(Math.pow(p.x - edit.p1.x, 2) + Math.pow(p.z - edit.p1.z, 2));
+    if (edit.sub === 'inst' && edit._prevComY) d = edit.p1.distanceTo(p);   /* com altura na prévia (parede, trava) o número é o do tubo, não o da sombra no piso */
     var rc2 = canvasEl.getBoundingClientRect();
     editDist.style.display = '';
     editDist.style.left = (clientX - rc2.left + 16) + 'px';
@@ -16096,6 +16109,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!sdE && tx) { sdE = document.createElement('span'); sdE.setAttribute('data-edd', 'seta'); sdE.setAttribute('data-seta-descida', '1'); sdE.style.cssText = 'display:none;margin-left:4px;font:700 15px/15px sans-serif;color:#b0413e'; sdE.textContent = '\u279c'; tx.parentNode.insertBefore(sdE, tx.nextSibling); }
     var rotI = edit.sub === 'inst' && window.BimInstUI && BimInstUI.rotuloTraco ? BimInstUI.rotuloTraco(edit.p1, p) : null;
     if (rotI && tx) tx.textContent += ' · ' + rotI.texto;
+    edit._dnTxt = rotI ? rotI.texto : ''; editDistDigitando();
     var cfV = edit.sub === 'inst' ? edit._conflito : null;   /* F6: o aviso de conflito (js/hidconflito.js) — texto e moldura vermelhos, sem bloquear o clique */
     if (cfV && tx) { tx.style.color = '#c62828'; editDist.style.borderColor = '#c62828'; editDist.setAttribute('data-conflito', cfV.tipos.join(',')); }   /* o texto do conflito vai no rótulo vermelho próprio (editConflitoRotulo) */
     else { if (tx) tx.style.color = ''; editDist.style.borderColor = ''; editDist.removeAttribute('data-conflito'); }
@@ -16118,6 +16132,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var inp2 = editDist.querySelector('[data-edd="inp"]');
     var num2 = parseFloat(String(inp2.value || '').replace(',', '.'));
     if (!(num2 > 0.01) || !edit.p1) return;
+    /* SETA travada (js/hidsetas.js): o número anda na direção dela, mesmo sem o mouse ter mexido */
+    if (edit.sub === 'inst' && window.BimInstUI && BimInstUI.travaAtiva && BimInstUI.travaAtiva() === 's' && BimInstUI._setaDir) {
+      var sd = BimInstUI._setaDir, pS = new THREE.Vector3(edit.p1.x + sd.x * num2, edit.p1.y + sd.y * num2, edit.p1.z + sd.z * num2);
+      inp2.value = ''; inp2.blur(); editClique({ clientX: 0, clientY: 0, shiftKey: false }, null, pS); return;
+    }
     var dir;
     if (edit.pPrev) {
       var ddx = edit.pPrev.x - edit.p1.x, ddz = edit.pPrev.z - edit.p1.z;
@@ -16127,11 +16146,30 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var p2 = new THREE.Vector3(edit.p1.x + dir.x * num2, edit.p1.y, edit.p1.z + dir.z * num2);
     /* trava VERTICAL (js/hidtrava.js): o comprimento digitado é a altura, para o lado em que o cursor estava (cima ou baixo) */
     if (edit.sub === 'inst' && window.BimInstUI && BimInstUI.travaAtiva && BimInstUI.travaAtiva() === 'v') p2.set(edit.p1.x, edit.p1.y + (edit.pPrev && edit.pPrev.y < edit.p1.y - 1e-6 ? -1 : 1) * num2, edit.p1.z);
+    /* direção TRAVADA em qualquer eixo (js/hidtrava.js): o digitado anda nela, inclusive com caimento */
+    var Rt = edit.sub === 'inst' && window.BimInstUI && BimInstUI.travaAtiva && BimInstUI.travaAtiva() ? edit._travaR : null;
+    if (Rt && Math.abs(Rt.p1.x - edit.p1.x) + Math.abs(Rt.p1.y - edit.p1.y) + Math.abs(Rt.p1.z - edit.p1.z) < 1e-3) {
+      var vx = Rt.p.x - Rt.p1.x, vy = Rt.p.y - Rt.p1.y, vz = Rt.p.z - Rt.p1.z, Lt = Math.sqrt(vx * vx + vy * vy + vz * vz);
+      if (Lt > 1e-4) p2.set(edit.p1.x + vx / Lt * num2, edit.p1.y + vy / Lt * num2, edit.p1.z + vz / Lt * num2);
+    }
+    /* MODELAR NA PAREDE (js/hidparede.js): o digitado anda na direção que a prévia mostra, também em pé */
+    var dW = edit.sub === 'inst' && window.HidParede && HidParede.ativo() ? HidParede.direcao() : null;
+    if (dW) p2.set(edit.p1.x + dW.x * num2, edit.p1.y + dW.y * num2, edit.p1.z + dW.z * num2);
     inp2.value = '';
+    if (edit.sub === 'inst') inp2.blur();   /* devolve o teclado: P, F, X, Z voltam a valer no trecho seguinte */
     if (edit.sub === 'viga' || edit.sub === 'inst') { editClique({ clientX: 0, clientY: 0, shiftKey: false }, null, p2); return; }
     if (edit.sub !== 'parede') return;
     editConcluirParede(p2);
   });
+  /* o número digitado durante o traço do tubo no 3D vai para a caixinha SEM clicar nela (ela anda junto do cursor, não dá para alcançá-la). Sem isto o
+     número se perdia e o Enter caía na casca, que repete o último comando — desligava a ferramenta no meio do traço (e2e-hid-parede, 25/12/2026) */
+  document.addEventListener('keydown', function (ev) {
+    if (!edit.on || edit.sub !== 'inst' || !edit.p1 || !editDist.offsetParent) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || !/^[0-9.,]$/.test(ev.key)) return;
+    var tg = ev.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName || '') || tg.isContentEditable) return;
+    var cx = editDist.querySelector('[data-edd="inp"]'); if (!cx) return;
+    ev.preventDefault(); ev.stopImmediatePropagation(); cx.value = ev.key; cx.focus(); editDistDigitando();
+  }, true);
   // conclui a parede em p2 (2º clique OU distância digitada) com o traço ENCADEADO
   function editConcluirParede(p2) {
     var cxP = editCaixaParede(edit.p1, p2);
@@ -16199,6 +16237,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try { editPreview(new THREE.Vector3(r.pv.x, r.pv.y, r.pv.z), e.clientX, e.clientY); } finally { edit._prevComY = false; }
     var tx = editDist.querySelector('[data-edd="txt"]');
     if (tx) tx.textContent = r.rotulo + (tx.textContent.indexOf(' · ') >= 0 ? ' · ' + tx.textContent.split(' · ').slice(1).join(' · ') : '');
+    editDistDigitando();
     editDist.setAttribute('data-trava', modo);
     U.travaMostrarGuia(r); S._travaGuiaOn = true;
     var h = r.rotulo + (r.tipo === 'horizontal' ? '. Clique para fixar o trecho; digite o comprimento na caixinha; ' : '. Clique para fixar a vertical; ') + (U.travaCfgTeclas ? U.travaCfgTeclas() : 'X, Z, Y ou N troca; a mesma tecla solta') + '.';
@@ -16211,10 +16250,132 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var U = window.BimInstUI, SU = window.HidSelecaoUI, T = window.HidTrava;
       if (!U || !SU || !T || !T.alvoNaTrava || !SU.encaixeDoClique || !edit.p1 || !U.cfg) return null;
       var enc = SU.encaixeDoClique(U.cfg.sistema); if (!enc || !enc.P) return null;
-      return T.alvoNaTrava(modo, edit.p1, enc.P, { tol: 0.02, so90: U.cfg.angulo === 'orto' || !!(e && e.shiftKey) }) ? { P: enc.P, alvo: enc.alvo, nome: enc.nome || enc.tipo || 'o alvo' } : null;
+      return T.alvoNaTrava(modo, edit.p1, enc.P, { tol: 0.02, dir: U._setaDir, so90: U.cfg.angulo === 'orto' || !!(e && e.shiftKey) }) ? { P: enc.P, alvo: enc.alvo, nome: enc.nome || enc.tipo || 'o alvo' } : null;
     } catch (_) { return null; }
   };
+  /* a seta acabou de travar a direção (js/hidsetas.js): mostra o trecho de 60 cm nela, para o sentido aparecer antes de o mouse andar */
+  S._previaTravada = function (dir) {
+    if (!edit.p1 || !dir) return false;
+    var p = new THREE.Vector3(edit.p1.x + dir.x * 0.6, edit.p1.y + dir.y * 0.6, edit.p1.z + dir.z * 0.6), t = S._telaDe ? S._telaDe(p.x, p.y, p.z) : null;
+    edit._travaR = { p1: { x: edit.p1.x, y: edit.p1.y, z: edit.p1.z }, p: { x: p.x, y: p.y, z: p.z }, pv: { x: p.x, y: p.y, z: p.z }, dir: dir };
+    edit._prevComY = true; try { editPreview(p, t ? t.x : 0, t ? t.y : 0); } finally { edit._prevComY = false; }
+    return true;
+  };
   S._travaMoverUltimo = function () { return _travaUlt ? S._travaMover(_travaUlt, true) : false; };
+  /* ---- MODELAR NA PAREDE (js/hidparede.js): a prévia no plano, o que sai da frente e a câmera. Só visibilidade e material: nada é reconstruído ---- */
+  var _paredeT = 0, _paredeOc = [], _paredeFant = [], _paredeCtr = [], _paredeCam = 0;
+  S._paredeMover = function (e) {
+    var H = window.HidParede; if (!H || !H.ativo() || !H.plano3d() || (e.buttons && e.pointerType !== 'touch')) return false;
+    var t = performance.now(); if (t - _paredeT < 25) return true; _paredeT = t;
+    var p = H.mover(e, S._travaRaio(e.clientX, e.clientY)); if (!p) return true;
+    if (edit.p1) { edit._prevComY = true; try { editPreview(new THREE.Vector3(p.x, p.y, p.z), e.clientX, e.clientY); } finally { edit._prevComY = false; } }
+    return true;
+  };
+  S._paredeVista = function (ocultar, fantasma, extra) {
+    _paredeOc.forEach(function (m) { m.visible = true; });
+    _paredeFant.forEach(function (r) { if (r.m.material === r.f) r.m.material = r.o; try { r.f.dispose(); } catch (_) {} });
+    _paredeCtr.forEach(function (r) { r.m.remove(r.l); r.l.geometry.dispose(); r.l.material.dispose(); });
+    _paredeOc = []; _paredeFant = []; _paredeCtr = [];
+    if (!ocultar) return 0;
+    var quase = {}, contorno = {}, chave = function (id) { return String(id).indexOf(':') >= 0 ? String(id) : 'edit:' + id; };
+    ((extra && extra.quase) || []).forEach(function (id) { quase[chave(id)] = 1; });
+    ((extra && extra.contorno) || []).forEach(function (id) { contorno[chave(id)] = 1; });
+    var fora = {}; ocultar.forEach(function (id) { fora[String(id).indexOf(':') >= 0 ? id : 'edit:' + id] = 1; });   /* "mid:expressID" = peça do modelo aberto */
+    var alvoF = fantasma && String(fantasma).indexOf(':') >= 0 ? String(fantasma) : 'edit:' + fantasma;
+    todasMalhas(function (m) {
+      var u = uidDeMalha(m); if (!u) return;
+      if (contorno[u] && !fora[u] && m.geometry && m.geometry.attributes && m.geometry.attributes.position && m.geometry.attributes.position.count <= 60000) {   /* a louça com contorno claro; malha densa fica sem (EdgesGeometry travaria) */
+        var ln = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: 0xc0c0c0 })); ln.userData._ctrParede = true; ln.raycast = function () {}; m.add(ln); _paredeCtr.push({ m: m, l: ln });
+      }
+      if (fora[u] && m.visible !== false) { m.visible = false; _paredeOc.push(m); }
+      else if ((u === alvoF || quase[u]) && m.material && !Array.isArray(m.material) && m.material.clone) {
+        var f = m.material.clone(); f.transparent = true; f.opacity = u === alvoF ? 0.22 : 0.07; f.depthWrite = false;
+        _paredeFant.push({ m: m, o: m.material, f: f }); m.material = f;
+      }
+    });
+    return _paredeOc.length + _paredeFant.length;
+  };
+  /* PAREDE DE MODELO ABERTO (IFC, malha importada — pedido do Rogério, 26/12/2026): a face EM PÉ clicada dá o plano. Só LEITURA: nada é gravado na peça.
+     → { uid, tipo, t, p, n, s0, s1, y0, y1 } | { recusa: true, t, tipo } | null (nada de modelo aberto sob o cursor).
+     ⚠ O tubo, a louça, a porta e o móvel também têm facetas em pé: ficam de fora pelo tipo, e a faceta curva pelo tamanho mínimo (0,20 × 0,30 m, o da parede de
+     referência). Os limites são os dos triângulos NO MESMO PLANO da face clicada — a peça inteira daria a espessura e o outro braço de uma parede em L. */
+  var PAREDE_NAO = /^IFC(FLOW|PIPE|DUCT|CABLE|DISTRIBUTION|SANITARY|WASTE|FURNI|SYSTEMFURNI|DOOR|WINDOW|SPACE|SITE|GEOGRAPHIC|RAILING|STAIR|RAMP|FASTENER|MECHANICALFASTENER|ENERGY|LIGHT|LAMP|ELECTRIC|OUTLET|SWITCHING|VALVE|TANK|PUMP|ROOF|REINFORC|ANNOTATION|GRID|OPENING)/;
+  S._faceNoRaio = function (cx, cy) {
+    var rc = canvasEl.getBoundingClientRect();
+    mouse.x = ((cx - rc.left) / rc.width) * 2 - 1; mouse.y = -((cy - rc.top) / rc.height) * 2 + 1;
+    ray.setFromCamera(mouse, camera);
+    var hits = ray.intersectObjects(modelRoot.children, true), h = null, i;
+    for (i = 0; i < hits.length; i++) {
+      var o = hits[i].object;
+      if (!o.isMesh || !hits[i].face || !o.userData || o.userData.expressID == null || o.userData.mid === 'edit' || o.userData.marcador) continue;
+      if (o.visible === false || !visivelParaRaio(o) || foraDoClip(hits[i].point)) continue;
+      h = hits[i]; break;
+    }
+    if (!h) return null;
+    var m = h.object, tipo = String(m.userData.tipo || '').toUpperCase(), sim = function () { return { recusa: true, t: h.distance, tipo: tipo }; };
+    if (PAREDE_NAO.test(tipo) || m.userData.instSis) return sim();
+    modelRoot.updateMatrixWorld(true); m.updateMatrixWorld(true);
+    var inv = new THREE.Matrix4().copy(modelRoot.matrixWorld).invert(), P = h.point.clone().applyMatrix4(inv), o0 = ray.ray.origin.clone().applyMatrix4(inv);
+    var A = new THREE.Vector3(), Bv = new THREE.Vector3(), C = new THREE.Vector3(), N = new THREE.Vector3(), E = new THREE.Vector3();
+    function tri(mm, ia, ib, ic) {
+      var pa = mm.geometry.attributes.position;
+      A.fromBufferAttribute(pa, ia).applyMatrix4(mm.matrixWorld).applyMatrix4(inv); Bv.fromBufferAttribute(pa, ib).applyMatrix4(mm.matrixWorld).applyMatrix4(inv); C.fromBufferAttribute(pa, ic).applyMatrix4(mm.matrixWorld).applyMatrix4(inv);
+      N.copy(Bv).sub(A); E.copy(C).sub(A); N.cross(E); return N.lengthSq() > 1e-14 ? N.normalize() : null;
+    }
+    var n = tri(m, h.face.a, h.face.b, h.face.c); if (!n) return sim();
+    n = n.clone(); if (Math.abs(n.y) > 0.17) return sim();   /* piso, teto, topo, água de telhado */
+    n.y = 0; n.normalize(); if (n.x * (o0.x - P.x) + n.z * (o0.z - P.z) < 0) n.negate();   /* a normal olha para quem clicou */
+    var ux = n.z, uz = -n.x, s0 = Infinity, s1 = -Infinity, y0 = Infinity, y1 = -Infinity, eid = m.userData.expressID, mid = m.userData.mid;
+    todasMalhas(function (mm) {
+      if (!mm.isMesh || mm.userData.expressID !== eid || mm.userData.mid !== mid || !mm.geometry || !mm.geometry.attributes.position) return;
+      mm.updateMatrixWorld(true);
+      var ix = mm.geometry.index ? mm.geometry.index.array : null, q = ix ? ix.length : mm.geometry.attributes.position.count, k;
+      for (k = 0; k + 2 < q; k += 3) {
+        var nt = tri(mm, ix ? ix[k] : k, ix ? ix[k + 1] : k + 1, ix ? ix[k + 2] : k + 2);
+        if (!nt || Math.abs(nt.x * n.x + nt.z * n.z) < 0.996 || Math.abs((A.x - P.x) * n.x + (A.z - P.z) * n.z) > 0.006) continue;
+        [A, Bv, C].forEach(function (v) { var s = (v.x - P.x) * ux + (v.z - P.z) * uz; if (s < s0) s0 = s; if (s > s1) s1 = s; if (v.y < y0) y0 = v.y; if (v.y > y1) y1 = v.y; });
+      }
+    });
+    if (!(s1 - s0 >= 0.2) || !(y1 - y0 >= 0.3)) return sim();
+    return { uid: uidDeMalha(m), tipo: tipo, t: h.distance, p: { x: P.x, y: P.y, z: P.z }, n: [n.x, 0, n.z], s0: s0, s1: s1, y0: y0, y1: y1 };
+  };
+  /* o piso do pavimento sob a cota y da face (o do IFC; sem pavimento declarado, o pé da face) */
+  S._pisoSob = function (y, y0) {
+    var piso = null; try { (S._pavimentosCorte ? S._pavimentosCorte() : []).forEach(function (p) { var f = p.y - 1.2; if (f <= y + 0.01 && f >= y0 - 0.6 && (piso === null || f > piso)) piso = f; }); } catch (_) {}
+    return piso === null ? y0 : piso;
+  };
+  /* as peças dos modelos abertos, cada uma com a sua caixa — para tirar da frente o que tampa a parede escolhida */
+  S._elementosRef = function () {
+    var inv, por = {}, out = [], cx = new THREE.Box3();
+    modelRoot.updateMatrixWorld(true); inv = new THREE.Matrix4().copy(modelRoot.matrixWorld).invert();
+    todasMalhas(function (m) {
+      if (!m.isMesh || m.userData.expressID == null || m.userData.mid === 'edit' || !m.geometry) return;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      m.updateMatrixWorld(true); cx.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+      var u = uidDeMalha(m), e = por[u];
+      if (!e) { e = por[u] = { uid: u, tipo: String(m.userData.tipo || '').toUpperCase(), min: [cx.min.x, cx.min.y, cx.min.z], max: [cx.max.x, cx.max.y, cx.max.z] }; out.push(e); return; }
+      ['x', 'y', 'z'].forEach(function (k, i) { if (cx.min[k] < e.min[i]) e.min[i] = cx.min[k]; if (cx.max[k] > e.max[i]) e.max[i] = cx.max[k]; });
+    });
+    return out;
+  };
+  S._temModeloAberto = function () { return S.modelos.some(function (mo) { return mo && mo.mid !== 'edit' && !mo.sintetico && mo.visivel !== false && mo.grupo && mo.grupo.children.length; }); };
+  /* só a câmera, com um passo curto: aplicar um ponto de vista mexeria nos cortes, nas cores e nas cotas de quem está trabalhando */
+  S._irCamera = function (c) {
+    if (!c || !c.pos || !c.alvo) return false;
+    cancelTween(); if (S._pararInercia) S._pararInercia();
+    var de = { p: camera.position.clone(), a: orbit.target.clone() }, p = new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]), a = new THREE.Vector3(c.alvo[0], c.alvo[1], c.alvo[2]);
+    if (c.up) camera.up.set(c.up[0], c.up[1], c.up[2]);
+    if (c.fov) { camera.fov = c.fov; camera.updateProjectionMatrix(); }
+    var t0 = performance.now(), meu = ++_paredeCam;
+    var passo = function () {
+      if (meu !== _paredeCam) return;
+      var k = Math.min(1, (performance.now() - t0) / 250), s = k * k * (3 - 2 * k);
+      camera.position.lerpVectors(de.p, p, s); orbit.target.lerpVectors(de.a, a, s); orbit.update(); camera.lookAt(orbit.target);
+      if (k < 1) requestAnimationFrame(passo);
+    };
+    passo();
+    return true;
+  };
   function editSt() {
     var el = editPanel.querySelector('[data-ed="st"]');
     if (el) el.textContent = edit.ops.length + ' operação(ões) · ' + ((edit.modelo && edit.modelo.nEl) || 0) + ' elemento(s)';
@@ -16903,15 +17064,27 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   };
   /* HIDROSSANITÁRIO (js/hidcalcui.js): prévia das instalações de uma opção de traçado — só o que as ops criam, azul translúcido, nada gravado */
   var instPrevG = null;
-  S._editPreviaInst = function (ops) {
+  S._editPreviaInst = function (ops, o) {
     if (instPrevG) { scene.remove(instPrevG); instPrevG.traverse(function (o) { if (o.geometry) o.geometry.dispose(); }); instPrevG = null; }
     if (!ops || !ops.length || !window.BimInstUI || !S.edit) return { ok: true, malhas: 0 };
     var st = BimEdit.aplicar((S.edit.ops || []).concat(ops)), ids = {}, g = new THREE.Group(), n = 0, ult = BimInstUI._ultimaRede, cv = BimInstUI._corVerif;
     ops.forEach(function (o) { if (o && o.id != null) ids[o.id] = 1; });
-    var mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0b5d80, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+    var mat = new THREE.MeshStandardMaterial({ color: (o && o.cor) || 0x38bdf8, emissive: (o && o.emissivo) || 0x0b5d80, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+    var porCima = !!(o && o.porCima); if (porCima) { mat.depthTest = false; mat.opacity = 0.95; }   /* o desvio de poucos centímetros some dentro do próprio tubo: aqui a prévia passa por cima */
     BimInstUI._corVerif = null;
-    try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = mat; g.add(m); n++; }); }); } catch (eP) {}   /* a linha de referência (RP) em desenho aparece na prévia */
+    try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = mat; if (porCima) m.renderOrder = 999; g.add(m); n++; }); }); } catch (eP) {}   /* a linha de referência (RP) em desenho aparece na prévia */
     BimInstUI._corVerif = cv; BimInstUI._ultimaRede = ult;
+    /* DESTAQUE (desvio): um tubo de 25 mm visto de longe é um fio; por cima dele vai um cilindro em cor forte, na espessura do tubo e nunca mais fino que 6 px */
+    if (o && o.destaque) try {
+      var mF = new THREE.MeshBasicMaterial({ color: o.cor || 0xff6d00, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }), alt = (canvasEl && canvasEl.clientHeight) || 600, eixoY = new THREE.Vector3(0, 1, 0);
+      (((st.instalacoes || {}).trechos) || []).forEach(function (t) {
+        if (!ids[t.id] || !t.p1 || !t.p2) return;
+        var a = new THREE.Vector3(t.p1.x, t.p1.y, t.p1.z), b = new THREE.Vector3(t.p2.x, t.p2.y, t.p2.z), v = b.clone().sub(a), L = v.length(); if (L < 1e-4) return;
+        var meio = a.clone().add(b).multiplyScalar(0.5), pxM = camera.isPerspectiveCamera ? 2 * camera.position.distanceTo(meio) * Math.tan(camera.fov * Math.PI / 360) / alt : (camera.top - camera.bottom) / (camera.zoom || 1) / alt;
+        var cil = new THREE.Mesh(new THREE.CylinderGeometry(Math.max((+t.dn || 25) / 2000, 3 * pxM), Math.max((+t.dn || 25) / 2000, 3 * pxM), L, 10), mF);
+        cil.position.copy(meio); cil.quaternion.setFromUnitVectors(eixoY, v.normalize()); cil.renderOrder = 1000; cil.userData.destaque = true; g.add(cil); n++;
+      });
+    } catch (eD) {}
     g.userData.previaInst = true; scene.add(g); instPrevG = g;
     return { ok: true, malhas: n };
   };
@@ -17092,6 +17265,16 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           else pForcado = new THREE.Vector3(rTv.p.x, rTv.p.y, rTv.p.z);
         }
         if (pForcado && !encTv) edit._travaModo = tvm;
+      }
+    }
+    /* MODELAR NA PAREDE (25/12/2026, js/hidparede.js): o clique escolhe a parede, ou dá o ponto no plano dela; o resto é o clique de sempre */
+    edit._paredeModo = false;
+    if (edit.sub === 'inst' && window.HidParede && HidParede.ativo() && !(e && e._planta) && !edit._travaModo) {
+      if (pForcado) edit._paredeModo = true;   /* comprimento digitado: o ponto já vem pronto */
+      else if (e && isFinite(e.clientX)) {
+        var rp = HidParede.clique(e, S._travaRaio(e.clientX, e.clientY));
+        if (rp === false) return;
+        if (rp) { pForcado = new THREE.Vector3(rp.p.x, rp.p.y, rp.p.z); edit._paredeModo = !rp.alvo; }
       }
     }
     /* P2-C — GANCHOS: "Aplicar por ambiente" (js/bimacabamento.js + Gestao._ambClique) —
@@ -23102,6 +23285,14 @@ window.BIM = {
   aplicar4DSim: function (cena) { return (S && S._aplicar4DSim) ? S._aplicar4DSim(cena) : { ok: false, erro: 'visualizador não montado' }; },
   enquadrarUids: function (uids, opts) { return (S && S._enquadrarUids) ? S._enquadrarUids(uids, opts) : false; },
   cameraAtual: function () { return (S && S._cameraAtual) ? S._cameraAtual() : null; },
+  paredeVista: function (ocultar, fantasma, extra) { return (S && S._paredeVista) ? S._paredeVista(ocultar, fantasma, extra) : 0; },   /* js/hidparede.js */
+  irCamera: function (c) { return (S && S._irCamera) ? S._irCamera(c) : false; },
+  previaTravada: function (dir) { return (S && S._previaTravada) ? S._previaTravada(dir) : false; },   /* js/hidsetas.js */
+  faceNoRaio: function (cx, cy) { return (S && S._faceNoRaio) ? S._faceNoRaio(cx, cy) : null; },   /* parede de modelo aberto (js/hidparede.js) */
+  pisoSob: function (y, y0) { return (S && S._pisoSob) ? S._pisoSob(y, y0) : y0; },
+  elementosRef: function () { return (S && S._elementosRef) ? S._elementosRef() : []; },
+  temModeloAberto: function () { return !!(S && S._temModeloAberto && S._temModeloAberto()); },
+  versaoCena: function () { return (S && S._partesVersao) || 0; },
   aplicarVista: function (v, opts) {
     /* opts.vista = id: aplica SÓ naquela vista (a aba do ponto de vista); as outras ficam como estão */
     if (opts && opts.vista && opts.vista !== '3d') return (S && S._aplicarVistaNa) ? S._aplicarVistaNa(opts.vista, v) : { ok: false, erro: 'visualizador não montado' };
@@ -23421,7 +23612,7 @@ window.BIM = {
   /* B3: o desenho de precisão (só com a prévia do modelador): snaps, seleção, estado — fita, e2e e suporte */
   precisao: function () { return (S && S._prec) ? S._prec.api : null; },
   /* B8 (modelagem por comando): a prévia é um grupo fantasma (nada gravado); o lote aplicado é UMA op na lista — desfaz de uma vez */
-  editarPreviaInst: function (ops) { return (S && S._editPreviaInst) ? S._editPreviaInst(ops) : { ok: false, malhas: 0 }; },
+  editarPreviaInst: function (ops, o) { return (S && S._editPreviaInst) ? S._editPreviaInst(ops, o) : { ok: false, malhas: 0 }; },
   /* O ÍMÃ DO TRAÇO À MÃO (19/12/2026): a rota sugerida tracejada no 3D (segs = HidSugestao.segmentos; null limpa) */
   sugestaoInst: function (segs) { return (S && S._sugestaoInst) ? S._sugestaoInst(segs) : false; },
   sugestaoInstEstado: function () { try { var g = S && S.scene ? S.scene.getObjectByName('inst-sugestao') : null, e = S && S.edit; return { segs: g ? g.userData.sugestao : 0, linhas: g ? g.children.length : 0, tubo: !!(e && e._tuboG && e._tuboG.parent), linhaVerde: !!(e && e.linhaProv && e.linhaProv.visible) }; } catch (eS) { return null; } },

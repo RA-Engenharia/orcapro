@@ -8,7 +8,7 @@
  *   HidCaderno.blocoAmbiente(c, D, A, am, pv, o)  desenha o BLOCO de um ambiente (planta + isométrico + tabelas) no retângulo A da folha D
  *   HidCaderno.folhaAmbientes(c, def)             a folha de pranchas (A1) com 2 blocos de ambiente
  *
- * O BLOCO DE AMBIENTE é a folha da referência da Tânia (HIDRO TANIA Folha 04 — esgoto da lavanderia) refeita com os dados da Casa 487
+ * O BLOCO DE AMBIENTE segue a folha de referência do padrão RA (esgoto da lavanderia)
  * (PADRAO-HIDRO.md §4): planta do ambiente à esquerda, ISOMÉTRICO 30° no centro com o BALÃO DE CÓDIGO (S-1, F-2…) em cada peça, e à direita as
  * tabelas "Tubos" e "Conexões" (quantidade · descrição · código) e as notas. Cores dos tubos = padrão RA hidráulica v1.0.
  * NADA É INVENTADO: tubo, conexão, DN, comprimento e altura vêm da rede (BimInst.rede) e do resultado do cálculo.
@@ -36,7 +36,8 @@
     cabCurto: { "Abrev.": "Abr.", "DN (mm)": "DN", "Compr. (m)": "m", "Descrição": "Descr.", "Código": "Cód." },   /* a forma curta do cabeçalho quando nem a letra a 70 % cabe na coluna (tabelaCaderno) */
     cor: { tinta: "#2E4050", offwhite: "#F1EDE4", areia: "#D4C3A0", terracota: "#B5694A", terracotaEsc: "#9C4F36", grafite: "#2b2b2b", cinza: "#7a7a7a", faixa: "#E7E2D6" },
     A3: [420, 297], margem: 10, cabecalho: 15, rodape: 12,
-    escalasPlanta: [25, 50, 75, 100],   /* a maior que cabe (23/12/2026): na 1:75 e na 1:100 os rótulos do banheiro se amontoavam com metade da coluna vazia */ colunaPlanta: 15, colunaPlantaSem: 3,
+    denComShaft: 25,   /* até que escala a planta do cômodo cede para mostrar a coluna que corre fora dele */
+    escalasPlanta: [20, 25, 50, 75, 100],   /* a maior que cabe (23/12/2026): na 1:75 e na 1:100 os rótulos do banheiro se amontoavam com metade da coluna vazia */ colunaPlanta: 15, colunaPlantaSem: 3,
     /* R05 (Casa 487): a planta do ambiente NÃO leva balão de conexão (como a folha da Tânia: os S-n/F-n ficam no isométrico e nas tabelas); só DN, cotas e setas */
     baloesNaPlanta: false,
     foraDaPlanta: /janela|porta|cortina|lustre|luminaria|coifa|tapete|espelho|(^|-)tv|painel|ripado|carro|piscina|^hid-pisc|^hid-tubo|^hid-conex/i,
@@ -48,11 +49,13 @@
     /* HIDRO-3D (29/10/2026): página/bloco por AMBIENTE e GRUPO DE SISTEMA (água | esgoto+ventilação | pluvial | gás), como a folha da Tânia ("ESGOTO - LAVANDERIA"):
        planta de detalhe na 1:25 (ou a primeira escala que couber), vista cotada, isométrico maior e tabelas só do grupo */
     denAlvo: 50, gapFolha: 6,   /* a escala que a planta e as elevações do cômodo procuram; o respiro entre os dois blocos da folha (mm) */
-    maxElevacoes: 3, folgaCelula: 2,   /* quantas elevações a folha do cômodo traz no máximo (a planta divide a coluna com elas) e a folga em volta de cada uma (mm) */
+    maxElevacoes: 3, folgaCelula: 0.5,   /* quantas elevações a folha do cômodo traz no máximo (a planta divide a coluna com elas) e a folga em volta de cada uma (mm) */
     ladoALado: 150, fracPlanta: 0.44,   /* mm de coluna a partir dos quais planta e elevação ficam lado a lado; a parte da planta */
     semTabela: 0.52,   /* fração da largura para planta + elevação quando as tabelas saem do bloco (o resto é do isométrico) */
-    semTabelaOpcoes: [0.52, 0.56, 0.60],   /* a coluna de planta + elevação cresce (o isométrico cede) só quando isso melhora uma escala (paredesDaFolha) */
-    detalhe: { cortaY: 2.4, denMin: 25, colunas: [0.36, 0.38, 0.26], fPlanta: 0.50, fVista: 0.38, perspKMax: 110 },
+    semTabelaOpcoes: [0.52, 0.56, 0.60, 0.64],
+    denPlantaBoa: 25,   /* a planta do cômodo já está boa na 1:25: acima disso (1:20) só se não custar escala de elevação */
+    fTElev: 0.60,   /* até esta largura a coluna cresce também por causa de uma elevação; acima dela, só se a PLANTA ganhar escala (o isométrico não encolhe por uma elevação) */   /* a coluna de planta + elevação cresce (o isométrico cede) só quando isso melhora uma escala (paredesDaFolha) */
+    detalhe: { cortaY: 2.4, denMin: 20, colunas: [0.36, 0.38, 0.26], fPlanta: 0.50, fVista: 0.38, perspKMax: 110 },
     linhaTab: 4.6, notaH: 2.1, entreLinhas: 1.35,
     ptAltura: 0.6,   /* altura de ponto padrão (m), só como texto de nota quando o ponto não traz y */
     /* COTAS DE LOCAÇÃO (14/11/2026, pedido do Rogério, referência "Det. Esgoto - Banheiro 1:20"): da face interna da parede ao EIXO de cada ponto
@@ -619,7 +622,7 @@
   }
   /* A DIVISÃO DA COLUNA ENTRE PLANTA E ELEVAÇÃO (23/12/2026): era meio a meio fixo, e um banheiro comprido caía para 1:75 com a elevação em 1:100 e sobra de papel embaixo.
      Testa as frações e fica com a que dá as maiores escalas (a pior das duas manda); empate: a mais perto da fração de sempre. */
-  var ESC_VISTA = [25, 50, 75, 100], FRACOES = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65], FRAC_BLOCO = [0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65];   // hid:ok escalas de desenho, frações da coluna e da altura da folha (diagramação)
+  var ESC_VISTA = [20, 25, 50, 75, 100], FRACOES = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.52, 0.48, 0.58, 0.62, 0.64, 0.67], FRAC_BLOCO = [0.35, 0.4, 0.43, 0.45, 0.46, 0.47, 0.48, 0.5, 0.52, 0.53, 0.54, 0.55, 0.57, 0.6, 0.65];   // hid:ok escalas de desenho, frações da coluna e da altura da folha (diagramação)
   /* o tamanho (mm) da elevação desenhada na 1:e, com a louça e as cadeias de cota que ela vai ter na folha. Guardado na própria elevação: a folha experimenta várias alturas de bloco */
   function tamElevacao(c, ph, e) {
     var t = ph._tam || (ph._tam = {}), b; ph.louca = true; ph.cotaV = I().K2.elev.cotaV;
@@ -658,7 +661,9 @@
       if (!melhor || menorQue(nt, melhor.n)) melhor = { n: nt, f: f, lado: lado, den: [a, b] };
     }
     /* 23/12/2026: lado a lado com a largura meio a meio, o banheiro comprido saía 1:75 num bloco com espaço sobrando. As frações de largura e o empilhado também concorrem. */
-    if (vaoLado) [K.fracPlanta].concat(FRACOES).forEach(function (f) { tenta(f, R.w * f, R.h, denVi(R.h, R.w * (1 - f) - vaoLado), true); });
+    /* ⚠ além das frações redondas, a fração EXATA que cada escala de planta pede: o lavabo perdia a elevação na 1:25 por 1 mm (26/12/2026) */
+    var exatas = K.escalasPlanta.map(function (e) { return (box.w * 1000 / e + 4 + mg.esq + mg.dir + 0.2) / R.w; }).filter(function (f) { return f > 0.25 && f < 0.75; });   // hid:ok faixa da fração da coluna
+    if (vaoLado) [K.fracPlanta].concat(FRACOES, exatas).forEach(function (f) { tenta(f, R.w * f, R.h, denVi(R.h, R.w * (1 - f) - vaoLado), true); });
     [fPl / tot].concat(FRACOES).forEach(function (f) { tenta(f, R.w, R.h * tot * f, denVi(R.h * tot * (1 - f), R.w), false); });
     return { fPl: tot * melhor.f, fVi: tot * (1 - melhor.f), lado: melhor.lado, f: melhor.f, den: melhor.den };
   }
@@ -710,8 +715,9 @@
     }
     var escolha = escalaDa(caixaDaPlanta(am, true), d);
     if (am.ate) {
+      /* ⚠ 26/12/2026: com a 1:20 na lista a coluna de fora (o TV do lavabo) sumia da planta só para o cômodo subir da 1:25; abaixo da 1:25 quem manda é mostrar a coluna */
       var comShaft = escalaDa(caixaDaPlanta(am), d);
-      if (comShaft.coube && comShaft.den <= escolha.den) escolha = comShaft;
+      if (comShaft.coube && comShaft.den <= Math.max(escolha.den, K.denComShaft)) escolha = comShaft;
       else if (d.trs.some(function (t) { return t.externo; })) {   /* a coluna de fora fica no isométrico e na tabela; na planta ela sairia cortada na borda */
         var dPl = {}; for (var kd in d) if (Object.prototype.hasOwnProperty.call(d, kd)) dPl[kd] = d[kd];
         dPl.trs = d.trs.filter(function (t) { return !t.externo; }); d = dPl;
@@ -822,7 +828,10 @@
       if (g.eixo === "x") { var yl = (g.lado === "a" ? box.z0 * s - offL : box.z1 * s + offL); obstLoc.push([p0, yl - fLoc, p1, yl + fLoc]); }
       else { var xl = (g.lado === "a" ? box.x0 * s - offL : box.x1 * s + offL); obstLoc.push([xl - fLoc, p0, xl + fLoc, p1]); }
     });
-    var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, obstaculos: II.obstaculosFormas(fm, s).concat(obstLoc), limite: { x0: R.x - ox, y0: R.y - oy, x1: R.x + R.w - ox, y1: R.y + R.h - oy }, segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto, etiquetas: etq,
+    /* a CF que a planta geral deixou para a ampliada (mesma caixa do cômodo, para nenhuma se perder) */
+    var cfAmb = [];
+    Object.keys(sisAm).forEach(function (sis) { if (II.cotasFundoDoPav) cfAmb = cfAmb.concat(II.cotasFundoDoPav(c, sis, pv, den, true).filter(function (q) { return q.x >= am.x0 && q.x <= am.x1 && q.y >= am.z0 && q.y <= am.z1; })); });
+    var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, cotasFundo: cfAmb, obstaculos: II.obstaculosFormas(fm, s).concat(obstLoc), limite: { x0: R.x - ox, y0: R.y - oy, x1: R.x + R.w - ox, y1: R.y + R.h - oy }, segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto, etiquetas: etq,
       noPapel: function (l, ac) { return (ac ? d.acess : d.ligs).indexOf(ac || l) >= 0; } });   /* a caixa do jardim na ponta do tubo que sai do cômodo dava um "CI 600mm" cortado na borda do recorte */
     arr(prim.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + ": " + m); });
     if (fotoP) {
@@ -1177,6 +1186,8 @@
     /* o.paredes: a lista já decidida pela folha (paredesDaFolha), que também disse às plantas quais elevações não repetir */
     var phsV = o.semVista ? [] : (o.paredes ? o.paredes.phs : paredesDoAmbiente(c, am, pv)), grade = o.colTab && o.paredes && o.paredes.grade || null;
     var fPl = phsV.length ? fracaoPlanta(DT) : 0.62, fVi = phsV.length ? fracaoVista(DT) : 0;
+    /* com a lista de pontos fora do bloco (tabelas na faixa), planta e elevação empilhadas usam a altura toda (sobravam 12 % em branco) */
+    if (o.colTab && phsV.length) { var kT = (R1.h - 3) / R1.h / (fPl + fVi); fPl *= kT; fVi *= kT; }
     /* sem as tabelas no bloco a largura sobra: planta e elevação LADO A LADO, cada uma com a altura toda (uma em cima da outra as duas caíam para 1:75) */
     var aoLado = !!(o.colTab && phsV.length && R1.w >= K.ladoALado), fr = null;
     if (phsV.length && !grade) { try { fr = dividirColuna(c, D, R1, am, pv, d, phsV, fPl, fVi, aoLado ? gap : 0); } catch (eF) { fr = null; } if (fr) { fPl = fr.fPl; fVi = fr.fVi; aoLado = fr.lado; } }
@@ -1239,7 +1250,6 @@
     out.push("Os códigos Fn, En (balões do isométrico) são os da tabela de conexões; a lista de material do ambiente é a soma dos tubos e peças desenhados.");
     out.push("Esgoto e ventilação conforme a planta de esgoto; conferir caimento e DN nas pranchas HID antes de executar.");
     out.push("* Peça modelada acima do recorte do isométrico (prumo de ventilação interrompido): consta na tabela, não no desenho.");
-    out.push("Pontos que o ambiente trouxer em cor vermelha na prancha geral são pendência do projeto: não executar sem a confirmação do responsável técnico.");
     return out;
   }
 
@@ -1286,24 +1296,29 @@
       return { am: am, cg: cg, DT: g ? K.detalhe : null, d: dadosAmbiente(cg, am, def.pv), phs: paredesDoAmbiente(cg, am, def.pv, true) };
     });
     function monta(alts) {
-      var fora = 0, pior = 0, soma = 0, out = bl.map(function (b, i) {
+      var fora = 0, pior = 0, soma = 0, plan = 0, elv = 0, out = bl.map(function (b, i) {
         if (!b) return { phs: [], grade: null };
         /* a largura da coluna de planta + elevação: a de sempre, e maior só quando alguma escala melhora (ou uma elevação a mais entra) */
         var ret = retanguloDoBloco(a, n, i, alts), fP = fracaoPlanta(b.DT), fV = fracaoVista(b.DT), esc1 = null;
+        if (fx.cabe) { var hC = colunasDoBloco(ret, true, b.DT).R1.h, kT = (hC - 3) / hC / (fP + fV); fP *= kT; fV *= kT; }   /* a mesma conta do blocoAmbiente */
         (fx.cabe && b.phs.length ? K.semTabelaOpcoes : [K.semTabela]).forEach(function (fT) {
           var R1 = colunasDoBloco(ret, fx.cabe, b.DT, fT).R1, gr = null, dn, fo, nt;
           if (fx.cabe && b.phs.length > 1) gr = gradeElevacoes(b.cg, c.D, R1, b.am, def.pv, b.d, b.phs, fP, fV);
           dn = gr ? gr.dens : b.phs.length ? dividirColuna(b.cg, c.D, R1, b.am, def.pv, b.d, b.phs.slice(0, 1), fP, fV, R1.w >= K.ladoALado ? K.gapBloco : 0).den : [0];
           fo = b.phs.length - (gr ? gr.cel.length : Math.min(1, b.phs.length));
-          /* só vale o que passa da escala alvo (1:50): alargar para levar uma elevação da 1:50 à 1:25 estreitaria o isométrico sem ninguém ter pedido */
-          nt = [fo, Math.max.apply(null, dn.concat(K.denAlvo)), dn.reduce(function (s0, e) { return s0 + Math.max(e, K.denAlvo); }, 0)];
-          if (!esc1 || menorQue(nt, esc1.nt)) esc1 = { nt: nt, gr: gr, dn: dn, fo: fo, fT: fT };
+          /* primeiro a escala alvo (1:50) para todo mundo; empatou, a PLANTA maior; depois as elevações. ⚠ 26/12/2026 (o Rogério: meia folha em branco no lavabo e na lavanderia com a
+             planta minúscula). O empate final fica com a coluna mais estreita. */
+          var elvO = dn.slice(1).reduce(function (s0, e) { return s0 + (fT <= K.fTElev ? e : Math.max(e, K.denAlvo)); }, 0);
+          nt = [fo, Math.max.apply(null, dn.concat(K.denAlvo)), dn.reduce(function (s0, e) { return s0 + Math.max(e, K.denAlvo); }, 0), Math.max(dn[0], K.denPlantaBoa), elvO, dn[0]];
+          if (!esc1 || menorQue(nt, esc1.nt)) esc1 = { nt: nt, gr: gr, dn: dn, fo: fo, fT: fT, elvO: elvO };
         });
         fora += esc1.fo;
         esc1.dn.forEach(function (e) { pior = Math.max(pior, e, K.denAlvo); soma += Math.max(e, K.denAlvo); });
+        /* a planta grande vai primeiro para o bloco com mais desenho (26/12/2026: a do esgoto da lavanderia, cheia, saía na 1:50 e a da água, quase vazia, na 1:25) */
+        plan += Math.max(esc1.dn[0], K.denPlantaBoa) * b.d.trs.reduce(function (s0, t) { return s0 + comprimento3d(t); }, 0); elv += esc1.elvO;
         return { phs: b.phs.slice(0, esc1.gr ? esc1.gr.cel.length : 1), grade: esc1.gr, fT: esc1.fT };
       });
-      return { out: out, nota: [fora, pior, soma] };
+      return { out: out, nota: [fora, pior, soma, plan, elv] };
     }
     if (n !== 2 || !fx.cabe || !bl[0] || !bl[1]) return monta(null).out;
     var q0 = bl[0].d.trs.length + bl[0].d.ligs.length, q1 = bl[1].d.trs.length + bl[1].d.ligs.length, alvoF = Math.max(FRAC_BLOCO[0], Math.min(FRAC_BLOCO[FRAC_BLOCO.length - 1], q0 / Math.max(q0 + q1, 1)));

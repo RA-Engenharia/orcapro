@@ -1257,6 +1257,9 @@
       /* TRAVA DE DIREÇÃO NO 3D (29/11/2026, js/hidtrava.js): o js/bim.js já projetou o cursor na direção travada (X, Z, vertical ou plano horizontal)
          e deixou o modo em ed._travaModo; o clique segue o MESMO caminho do corte (vertical / horizontal com a declividade do DN), sem procurar alvo */
       var travaM = ed._travaModo || null; ed._travaModo = null;
+      /* MODELAR NA PAREDE (js/hidparede.js): o ponto já está no plano, travado e alinhado — segue o caminho do corte, sem procurar alvo nem travar de novo */
+      var paredeM = !!ed._paredeModo; ed._paredeModo = false;
+      if (paredeM && !(ev && ev._corte)) ev = { _corte: true, _alvo: null, altKey: false, shiftKey: !!(ev && ev.shiftKey) };
       if (travaM && ed.p1 && !(ev && ev._corte)) ev = { _corte: true, _alvo: null, _trava: travaM, altKey: false, shiftKey: !!(ev && ev.shiftKey) };
       /* C1: "Interligar a…" deixou o ponto de partida guardado — o 1º clique real começa nele e este mesmo clique é o destino */
       if (this._interligar && !ed.p1 && c.ferramenta === "tubo" && !(ev && ev._forcar)) {
@@ -1332,6 +1335,13 @@
         refP = global.BimInstConectar.snapProlongamento((est.instalacoes || {}).trechos, p, c.sistema, null, ed.p1 || null);
         if (refP) { p = { x: refP.x, y: p.y, z: refP.z }; this._ultimoSnap = refP; }
       }   /* CORTE: a peça sob o cursor (js/biminstcon.js pickCorte) */
+      /* LINHA-GUIA (25/12/2026): sem alvo de ligação e fora do prolongamento, o ponto do clique é o que a guia mostrou */
+      this._ultimaGuia = null;
+      if (!alvo && !refP && !this._encurtar && !(ev && (ev._corte || ev._ensaio || ev._encaixe || ev._forcar))) {
+        var al = this.alinharPonto(ed.p1, p, ev);
+        if (al) { p = { x: al.p.x, y: p.y, z: al.p.z }; this._ultimaGuia = al; }
+      }
+      if (global.HidGuias && !(ev && ev._ensaio)) global.HidGuias.limpar();
       if (!ed.p1) {
         this._tomadaVent = null;   /* traço novo: a tomada do traço anterior não vale mais */
         /* ⚠ (revisão Codex) o DN do tubo de queda vale só no traço da ventilação primária: o próximo traço volta ao DN que o projetista tinha
@@ -1519,6 +1529,7 @@
       }
       /* NO CORTE: o clique traz a COTA — subir/descer na vertical, inclinado a 45° no plano do corte, ou seguir na horizontal */
       var corteP = ev && ev._corte && !alvo ? this.pontoCorte(p1, p, livre, ev._trava) : null;
+      if (corteP) corteP = this.alinharCorte(p1, corteP, ev);
       if (corteP && corteP.tipo === "horizontal" && ev._mudaPlano) corteP = null;   /* o Tab trocou o plano: o traço vai ao plano novo a 90° (planta) */
       if (alvo && !livre && this._inicio && this.tentarLigacao(ctx, this._inicio, alvo, base)) return;
       this._inicio = null;   /* clique solto (ou A → B sem rota): segue ponto a ponto */
@@ -1788,7 +1799,7 @@
     },
     /* o ponto do CORTE travado no plano dele: vertical, horizontal ou 45° (Alt = livre) */
     pontoCorte: function (p1, p, livre, trava) {
-      if (trava && global.HidTrava) { var rT = global.HidTrava.pontoTravado(p1, p, trava); if (rT) return rT; }   /* TRAVA POR TECLA (js/hidtrava.js): vertical, horizontal ou 45° forçados */
+      if (trava && global.HidTrava) { var rT = global.HidTrava.pontoTravado(p1, p, trava, this._setaDir); if (rT) return rT; }   /* TRAVA POR TECLA (js/hidtrava.js): vertical, horizontal ou 45° forçados */
       var dx = p.x - p1.x, dz = p.z - p1.z, h = Math.sqrt(dx * dx + dz * dz), dy = p.y - p1.y;
       if (livre) return { tipo: "livre", p: { x: r4(p.x), y: r6(p.y), z: r4(p.z) } };
       var a = Math.atan2(dy, h), passo = Math.PI / 4, k = Math.round(a / passo), L = Math.sqrt(h * h + dy * dy);
@@ -1806,7 +1817,67 @@
       return !!this.agarrar(est, ctx.famAval, { x: q.x, z: q.z }, c.sistema, null, ed.p1 ? ed.p1.y : (ed.base || 0) + this.alturaTrabalho(true), ed.p1 || null);
     },
     /* o clique num CORTE/ELEVAÇÃO (js/bimplantamodelar.js clique2d) → o ponto do mundo no plano do corte */
+    /* DIGITAR NO CORTE E NA ELEVAÇÃO (25/12/2026, o Rogério: "traçado manual com eficiência"): na planta e no 3D o número digitado já abria a caixinha; no
+       corte as teclas iam para a caixa do 3D, escondida atrás. Aqui: o comprimento anda na direção que a prévia mostra; o ângulo (opcional) é o do
+       desenho — 0 = para a direita, 90 = sobe, −90 = desce. A declividade, a conexão e o aviso são os do clique de sempre. */
+    _pontoDigCorte: function (def, p1, dirP, comp, ang) {
+      var d;
+      if (ang !== null) {
+        var K = global.BimInstCon, o = K.doDesenho(def, { x: 0, y: 0 }), u = K.doDesenho(def, { x: 1, y: 0 }); if (!o || !u) return null;
+        var hx = u.x - o.x, hz = u.z - o.z, h = Math.sqrt(hx * hx + hz * hz); if (!(h > 1e-9)) return null;
+        var c = Math.cos(ang * Math.PI / 180), s = Math.sin(ang * Math.PI / 180); d = { x: c * hx / h, y: s, z: c * hz / h };
+      } else {
+        if (!dirP) return null;
+        var dx = dirP.x - p1.x, dy = dirP.y - p1.y, dz = dirP.z - p1.z, L = Math.sqrt(dx * dx + dy * dy + dz * dz); if (!(L > 1e-6)) return null;
+        d = { x: dx / L, y: dy / L, z: dz / L };
+      }
+      return { x: r4(p1.x + d.x * comp), y: r6(p1.y + d.y * comp), z: r4(p1.z + d.z * comp) };
+    },
+    _fecharDigCorte: function () {
+      var b = this._digCorte; this._digCorte = null; if (!b) return;
+      try { if (b.box.contains(document.activeElement)) document.activeElement.blur(); b.box.parentNode.removeChild(b.box); } catch (e) {}
+    },
+    _confirmarDigCorte: function () {
+      var b = this._digCorte, D = global.Bim2D, P = global.BimPrecisao, ctx = this.cfg ? this._ctx() : null; if (!b || !P || !ctx || !ctx.edit || !ctx.edit.p1) { this._fecharDigCorte(); return false; }
+      var def = D && D.def ? D.def(b.id) : null, tc = b.box.querySelector('[data-pm="comp"]').value, ta = b.box.querySelector('[data-pm="ang"]').value;
+      var comp = P.lerNumero(tc), ang = ta.trim() ? P.lerAngulo(ta) : null;
+      if (comp == null || !(comp > 0.005)) { ctx.hint("Comprimento inválido: use metros (2,50) ou 250 cm."); return false; }
+      if (ta.trim() && ang == null) { ctx.hint("Ângulo inválido: use graus (45 ou -90)."); return false; }
+      var u = this._ultDirCorte, q = def ? this._pontoDigCorte(def, ctx.edit.p1, u && u.p, comp, ang) : null;
+      if (!q) { ctx.hint("Mova o mouse para a direção do tubo (ou digite o ângulo) e tecle Enter."); return false; }
+      var trava = this.travaCorte ? this.travaCorte() : null;
+      this._fecharDigCorte();
+      if (global.HidGuias) global.HidGuias.limpar();
+      this.clique(ctx, q, { _corte: true, _trava: trava || undefined });
+      return true;
+    },
+    _teclaCorte: function (ev) {
+      var U = BimInstUI;
+      if (U._digCorte && U._digCorte.box.contains(ev.target)) {
+        if (ev.key === "Enter") { ev.preventDefault(); ev.stopImmediatePropagation(); U._confirmarDigCorte(); }
+        else if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); U._fecharDigCorte(); }
+        else if (ev.key === "Tab") { ev.preventDefault(); ev.stopImmediatePropagation(); var c = U._digCorte.box.querySelector('[data-pm="comp"]'), g = U._digCorte.box.querySelector('[data-pm="ang"]'); (document.activeElement === c ? g : c).focus(); }
+        else ev.stopPropagation();
+        return;
+      }
+      if (ev.ctrlKey || ev.metaKey || ev.altKey || !/^[0-9.,]$/.test(ev.key)) return;
+      if (!U.cfg || U.cfg.ferramenta !== "tubo" || !U.travaContexto || U.travaContexto() !== "corte") return;
+      var t = ev.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable || document.getElementById("modal-bg")) return;
+      var ult = U._ultCorte, D = global.Bim2D, c2 = ult && D && D._cache ? D._cache[ult.id] : null; if (!c2 || !c2.tela) return;
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      U._fecharDigCorte();
+      var box = document.createElement("div"); box.className = "pm-dig"; box.setAttribute("data-pm", "digita-corte");
+      box.innerHTML = '<label>Comprimento <input data-pm="comp" inputmode="decimal" autocomplete="off" aria-label="Comprimento em metros"></label>' +
+        '<label>Ângulo <input data-pm="ang" inputmode="decimal" autocomplete="off" aria-label="Ângulo em graus: 0 direita, 90 sobe"></label>';
+      c2.tela.appendChild(box);
+      var rc = c2.tela.getBoundingClientRect(), e = ult.ev;
+      if (e && isFinite(e.clientX)) { box.style.left = (e.clientX - rc.left + 16) + "px"; box.style.top = (e.clientY - rc.top + 14) + "px"; }
+      box.style.display = "flex";
+      var inp = box.querySelector('[data-pm="comp"]'); inp.value = ev.key; inp.focus();
+      U._digCorte = { id: ult.id, box: box };
+    },
     cliqueCorte: function (id, ev, p) {
+      this._fecharDigCorte();
       if (!this._previaHidro()) return false;   /* P8: só com a prévia hidro */
       var D = global.Bim2D, K = global.BimInstCon, def = D && D.def ? D.def(id) : null;
       if (!def || def.tipo === "planta" || !K || !p || !this.cfg) return false;
@@ -1964,7 +2035,8 @@
       var w = pkH ? pkH.P : (K.noPlano ? K.noPlano(def, { x: p[0], y: p[1] }, this._tPlano(id, def, ed)) : K.doDesenho(def, { x: p[0], y: p[1] })); if (!w) { limpar(); return true; }
       this._ultCorte = { id: id, ev: ev, p: p };   /* a tecla de trava refaz a prévia no mesmo ponto do mouse (js/hidtrava.js) */
       var tvC = this.travaCorte ? this.travaCorte() : null;
-      var r = pkH && !tvC ? { tipo: "ligar", p: w } : this.pontoCorte(ed.p1, w, !!(ev && ev.altKey), tvC), a = K.noDesenho(def, ed.p1), q = K.noDesenho(def, r.p);
+      var r = pkH && !tvC ? { tipo: "ligar", p: w } : this.alinharCorte(ed.p1, this.pontoCorte(ed.p1, w, !!(ev && ev.altKey), tvC), tvC ? { _trava: tvC, altKey: !!(ev && ev.altKey) } : ev, { desenhar: true }), a = K.noDesenho(def, ed.p1), q = K.noDesenho(def, r.p);
+      this._ultDirCorte = { p1: ed.p1, p: r.p };   /* a direção em curso: é nela que o comprimento digitado anda */
       if (!a || !q) { limpar(); return true; }
       var NS = "http://www.w3.org/2000/svg";
       if (!g) { g = document.createElementNS(NS, "g"); g.setAttribute("class", "inst-corte-prev"); g.setAttribute("pointer-events", "none"); g.setAttribute("data-inst-corte-prev", "1"); }
@@ -2688,6 +2760,56 @@
       return outra.y > alvo.y + 1e-6;
     },
     livre: function (ev) { var c = this.cfg; return !!((c && c.angulo === "livre") || (ev && ev.altKey)); },
+    /* ALINHAMENTO COM LINHA-GUIA (25/12/2026, js/hidguias.js). UMA função para a prévia (planta, 3D, corte) e para o clique: o que a guia mostra é o ponto que
+       nasce. O encaixe é por proximidade EM PIXELS (10 px na vista ativa) e Alt segurado suspende. */
+    tolGuia: function (p, y) {
+      var K = global.BimInstCon, pr = K && K._projetor ? K._projetor() : null; if (!pr || !p) return 0;   /* sem tela (teste de motor) não há o que alinhar */
+      var o = { x: p.x, y: isFinite(y) ? y : 0, z: p.z }, a = pr(o); if (!a) return 0;
+      var m = 0; [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach(function (v) { var b = pr({ x: o.x + v[0], y: o.y + v[1], z: o.z + v[2] }); if (b) m = Math.max(m, Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.y - a.y, 2))); });
+      return m > 1 ? Math.min(0.6, 10 / m) : 0;   // hid:ok 10 px; teto de 60 cm no zoom muito longe
+    },
+    _refsGuias: function (ctx) {
+      var H = global.HidGuias, I = BI(); if (!H || !ctx || !ctx.edit) return null;
+      var est = ctx.edit.estado || { instalacoes: {}, familias: [] }, n = 0; try { n = B().editarOps().length; } catch (e) {}
+      var c = this._refs; if (c && c.n === n && c.est === est) return c.r;
+      var cs = []; try { cs = I.conectoresDoEstado(est, ctx.famAval); } catch (e2) { cs = []; }
+      var r = H.referencias(est, { conectores: cs });
+      this._refs = { n: n, est: est, r: r }; return r;
+    },
+    _guiaViva: function () { var self = this; return function () { var c = self.cfg, x = self._ctx(); return !!(c && c.ferramenta === "tubo" && x && x.edit && x.edit.sub === "inst"); }; },
+    /* o ponto do traço em planta: p1 = o anterior (null no 1º clique), p = o do cursor já travado em ângulo. → { p:{x,z}, guias } | null */
+    alinharPonto: function (p1, p, ev, o) {
+      var H = global.HidGuias, c = this.cfg; if (!H || !c || c.ferramenta !== "tubo" || !p) return null;
+      var r = null;
+      if (!H.suspenso(ev) && this._previaHidro()) {
+        var ctx = this._ctx(), refs = this._refsGuias(ctx), y = p1 && isFinite(p1.y) ? p1.y : (isFinite(p.y) ? p.y : 0), de = null, dir = null;
+        if (p1) {   /* traço travado num ângulo (múltiplo de 15°): a guia anda SOBRE a direção, nunca a entorta */
+          var dx = p.x - p1.x, dz = p.z - p1.z, L = Math.sqrt(dx * dx + dz * dz), g = Math.atan2(dz, dx) * 180 / Math.PI;
+          if (L > 0.02 && Math.abs(g - Math.round(g / 15) * 15) < 0.05) { de = p1; dir = { x: dx / L, z: dz / L }; }   // hid:ok 0,05°: ponto que veio de uma trava
+        }
+        r = refs ? H.encaixar({ x: p.x, z: p.z }, refs, { tol: this.tolGuia(p, y), de: de, dir: dir }) : null;
+        if (o && o.desenhar) { if (r) H.desenhar(r.guias, y, this._guiaViva()); else H.limpar(); }
+      } else if (o && o.desenhar) H.limpar();
+      return r;
+    },
+    /* o mesmo no CORTE: subindo/descendo alinha a ALTURA (boca, outro tubo); na horizontal, a posição (coluna, boca) sem sair da cota */
+    alinharCorte: function (p1, r, ev, o) {
+      var H = global.HidGuias, c = this.cfg; if (!H || !c || c.ferramenta !== "tubo" || !p1 || !r || !r.p) return r;
+      var g = null, out = r;
+      if (!H.suspenso(ev) && !(ev && ev._trava) && this._previaHidro()) {
+        var ctx = this._ctx(), refs = this._refsGuias(ctx), tol = this.tolGuia(r.p, r.p.y);
+        if (refs && tol > 0 && r.tipo === "vertical") {
+          var q = H.cota(r.p.y, refs, tol);
+          if (q && Math.abs(q.y - p1.y) > 0.02) { out = { tipo: r.tipo, p: { x: r.p.x, y: q.y, z: r.p.z } }; g = [{ a: q.anc, b: { x: r.p.x, y: q.y, z: r.p.z }, tipo: "cota", rotulo: q.rotulo }]; }
+        } else if (refs && tol > 0 && r.tipo === "horizontal") {
+          var dx = r.p.x - p1.x, dz = r.p.z - p1.z, L = Math.sqrt(dx * dx + dz * dz);
+          var e = L > 0.02 ? H.encaixar(r.p, refs, { tol: tol, de: p1, dir: { x: dx / L, z: dz / L } }) : null;
+          if (e) { out = { tipo: r.tipo, p: { x: e.p.x, y: r.p.y, z: e.p.z } }; g = e.guias; }
+        }
+      }
+      if (o && o.desenhar) { if (g) H.desenhar(g, out.p.y, this._guiaViva()); else H.limpar(); }
+      return out;
+    },
     /* direção travada (planta): o múltiplo de 45° (ou de 90°) mais perto, PROJETANDO o cursor nela */
     travar: function (p1, p, so90) {
       var dx = p.x - p1.x, dz = p.z - p1.z, d = Math.sqrt(dx * dx + dz * dz); if (!(d > 1e-9)) return { x: p.x, z: p.z };
@@ -3483,11 +3605,12 @@
       });
       var livres = {};
       R.pontasLivres.forEach(function (p) { var t = porId[p.trecho]; if (!t) return; livres[p.trecho + ":" + (Math.hypot(t.p1.x - p.x, t.p1.y - p.y, t.p1.z - p.z) < 0.03 ? 0 : 1)] = true; });
+      var corFn = null; if (self.modoCor === "sistema" && global.HidCores) { try { corFn = global.HidCores.mapa(R, st); } catch (eFn) { corFn = null; } }   /* cor da função, a mesma da prancha */
       /* 3) TUBOS: DE e espessura reais, encurtados na bolsa, ponta chanfrada onde fica à vista, luva/bolsa a cada barra */
       R.trechos.forEach(function (t) {
         var a = new THREE.Vector3(t.p1.x, t.p1.y, t.p1.z), b = new THREE.Vector3(t.p2.x, t.p2.y, t.p2.z), u = b.clone().sub(a), L = u.length(); if (!(L > 0)) return;
         u.normalize();
-        var M = I.MATERIAIS[t.material], m, corV = self._corVerif && self._corVerif[t.id], extra = [];
+        var M = I.MATERIAIS[t.material], m, corV = (self._corVerif && self._corVerif[t.id]) || (corFn && corFn[t.id]) || null, extra = [];
         var repT = unif ? NV.representacao({ classe: M.secao === "retangular" ? "duto" : "tubo" }, nivel) : null;
         if (repT && repT.modo === "linha") {   /* NÍVEL: linha única na pena e cor do sistema (a da verificação vence) */
           var lm = self._linhaMalhas(THREE, t.id, corV);
@@ -3993,7 +4116,7 @@
       }
       h += '<p style="font-size:12px;margin:4px 0">' + q.ligacoes + " ligação(ões) em aparelho ou peça · " + q.pontasLivres + " ponta(s) livre(s)" + (q.conectoresLivres ? " · " + q.conectoresLivres + " ponto(s) de aparelho sem tubo" : "") + "</p>";
       if (q.avisos.length) h += '<div data-inst="avisos" style="font-size:12px;color:var(--amarelo,#b45309)"><b>Avisos (' + q.avisos.length + ")</b><ul style=\"margin:4px 0;padding-left:18px\">" + q.avisos.slice(0, 30).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul></div>";
-      h += '<p class="muted" style="font-size:11.5px">Código SINAPI só da tabela do mapa (js/biminstsinapi.js); sem composição = pendente, e entra em "Fora do orçamento" no Orçamento do modelo. Cores: AF azul, AQ vermelho, esgoto marrom, ventilação marrom claro, pluvial verde, eletroduto amarelo, caixa elétrica laranja, duto cinza-azulado.</p>' +
+      h += '<p class="muted" style="font-size:11.5px">Sem composição SINAPI, a peça fica pendente e entra em "Fora do orçamento" no Orçamento do modelo. Cores: água fria azul, água quente vermelha, esgoto verde, ventilação cinza, pluvial lilás, eletroduto amarelo, caixa elétrica laranja, duto cinza-azulado.</p>' +
         '<div style="display:flex;gap:6px;justify-content:flex-end"><button class="btn sm" data-inst="atualizar">Atualizar</button><button class="btn sm primary" data-inst="orc">Orçamento do modelo</button></div>';
       h += this.htmlP12(est, q);   /* P12: acessórios, dispositivos, sistemas, verificação, legenda e tabela de peças */
       corpo.innerHTML = h;
@@ -4037,6 +4160,8 @@
   BimInstUI.registrarFita();
   try { if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", BimInstUI._teclaLigacao, true); } catch (eK) {}
   try { if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", BimInstUI._teclaEspaco, true); } catch (eE) {}   /* ESPAÇO: gira a redução excêntrica */   /* LIGAR A → B: Tab/Enter/Esc da prévia */
+  /* na JANELA e na captura: antes do editor do 3D (escondido atrás do corte), que também ouve número */
+  if (typeof window !== "undefined" && window.addEventListener && typeof document !== "undefined") window.addEventListener("keydown", BimInstUI._teclaCorte, true);
   global.BimInstUI = BimInstUI;
   /* MEMÓRIA ALTA (js/memvigia.js aliviar, no máximo a cada 5 min): o cache de geometria solta as gerações que NÃO estão na
      cena (as de antes da última montagem); a da cena fica — ela é a geometria das malhas desenhadas agora */

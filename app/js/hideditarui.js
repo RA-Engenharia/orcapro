@@ -19,6 +19,7 @@
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info"); } catch (e) {} }
   function tirar(uid) { return String(uid == null ? "" : uid).replace(/^edit:/, ""); }
+  var PREVIA = { porCima: true, destaque: true, cor: 0xff6d00, emissivo: 0xb34700 };   /* a prévia do desvio: laranja forte, visível de longe */
   function cmTxt(v) { return String(Math.round(v * 1000) / 10).replace(".", ","); }   // hid:ok m → cm com 1 casa
 
   var U = {
@@ -104,6 +105,7 @@
     desvio: function (uid, ponto) {
       var c = U._ctx(), E = dep("HidEditar"); if (!c || !E) { U._aviso("Desvio 45°: abra o BIM."); return null; }
       var id = tirar(uid) || U._sel(c)[0], t = U._trechoDe(c, id); if (!t) { U._aviso("Desvio 45°: selecione um tubo deitado."); return null; }
+      if (typeof U.perguntar !== "function" && global.document && global.document.body) return U._desvioJanela(c, id, t, ponto);
       var padrao = E._int.afastamentoPadrao(t), af = U.afastCm == null ? Math.round(padrao * 1000) / 10 : U.afastCm;   // hid:ok m → cm com 1 casa
       var v1 = U._pedir("Desvio de 45° no tubo " + id + ": afastamento do eixo, em cm (padrão: 2 raios + folga)", String(af).replace(".", ","));
       if (v1 == null) return null;
@@ -118,6 +120,117 @@
       return U._abrir(c, "Desvio de 45° — " + id, function (i) {
         var m = modos[i]; return E.desvio(c.estado, id, onde, { modo: m[0], lado: m[1], afastamento: a / 100, comprimento: cc / 100, avaliarFam: c.avaliarFam, ops: U._hist() });   // hid:ok cm → m
       }, modos.length);
+    },
+    /* A JANELA DO DESVIO (26/12/2026): antes eram duas perguntas do navegador e o Tab. Agora os quatro lados à vista (o que não dá aparece apagado, com o
+       motivo), as duas medidas digitadas e a prévia refeita a cada mudança. Enter aplica num lote (um Ctrl+Z desfaz), Esc cancela. */
+    MODOS_DESVIO: [["lateral", 1, "Pelo lado A"], ["lateral", -1, "Pelo lado B"], ["cima", 1, "Por cima"], ["baixo", 1, "Por baixo"]],
+    _desvioSimular: function (c, id, ponto, afCm, compCm) {
+      var E = dep("HidEditar"), t = U._trechoDe(c, id);
+      return U.MODOS_DESVIO.map(function (m) {
+        var r = E.desvio(c.estado, id, ponto ? { ponto: ponto } : {}, { modo: m[0], lado: m[1], afastamento: isFinite(afCm) ? afCm / 100 : undefined, comprimento: compCm / 100, avaliarFam: c.avaliarFam, ops: U._hist() });   // hid:ok cm → m
+        var mot = r.ok ? "" : r.motivo;
+        if (!r.ok && m[0] !== "lateral" && t && (t.sistema === "esgoto" || t.sistema === "pluvial")) mot += " Por cima ou por baixo, um dos dois trechos a 45° teria de subir e o caimento deixaria de valer.";
+        return { modo: m[0], lado: m[1], rotulo: m[2], r: r, motivo: mot };
+      });
+    },
+    _desvioFechar: function () {
+      var j = U._dv; U._dv = null; if (!j) return;
+      U._garras(true);
+      var K = dep("HidKitUI"); if (K && K._previa) K._previa(null);
+      try { global.removeEventListener("keydown", j.tecla, true); } catch (e) {}
+      if (j.el && j.el.parentNode) j.el.parentNode.removeChild(j.el);
+    },
+    /* os pegadores da seleção ficam no meio do tubo, bem em cima do desvio: saem enquanto a janela está aberta */
+    _garras: function (ver) { var d = global.document; if (!d || !d.querySelectorAll) return; [].slice.call(d.querySelectorAll(".bim-inst-con")).forEach(function (e) { e.style.visibility = ver ? "" : "hidden"; }); },
+    /* "Água fria DN 25": na tela o tubo se chama pelo sistema e pelo diâmetro, nunca pelo código interno */
+    _nomeTubo: function (t) { var B = dep("BimInst"), s = B && B.SISTEMAS ? B.SISTEMAS[t.sistema] : null; return (s && s.nome ? s.nome : String(t.sistema)) + " DN " + t.dn; },
+    /* o lado dito por quem olha a tela: projeta o tubo e o deslocamento na vista ativa (planta/corte ou 3D) */
+    _ladoNaTela: function (t, lado) {
+      var L = Math.sqrt(Math.pow(t.p2.x - t.p1.x, 2) + Math.pow(t.p2.z - t.p1.z, 2)), reserva = lado > 0 ? "Por um lado" : "Pelo outro lado";
+      if (!(L > 0)) return reserva;
+      var m = { x: (t.p1.x + t.p2.x) / 2, y: (t.p1.y + t.p2.y) / 2, z: (t.p1.z + t.p2.z) / 2 };
+      var n = { x: m.x - (t.p2.z - t.p1.z) / L * 0.3 * lado, y: m.y, z: m.z + (t.p2.x - t.p1.x) / L * 0.3 * lado };
+      var a = null, b = null, d = global.document;
+      try {
+        var tela = d && d.querySelector ? d.querySelector('.bim-tela[data-ativa="1"]') : null, vid = tela ? tela.getAttribute("data-vista") : null;
+        if (vid && vid !== "3d" && global.Bim2D && global.BimInstCon && BimInstCon.noDesenho) { var def = Bim2D.def(vid); a = BimInstCon.noDesenho(def, m); b = BimInstCon.noDesenho(def, n); }
+        else if (global.BIM && BIM.telaDe) { a = BIM.telaDe(m.x, m.y, m.z); b = BIM.telaDe(n.x, n.y, n.z); }
+      } catch (e) {}
+      if (!a || !b) return reserva;
+      var dx = b.x - a.x, dy = b.y - a.y;
+      if (!(Math.abs(dx) + Math.abs(dy) > 0)) return reserva;
+      if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? "Pela esquerda" : "Pela direita";
+      if (vid && vid !== "3d") return dy < 0 ? "Para o alto da folha" : "Para o pé da folha";
+      return dy < 0 ? "Por trás" : "Pela frente";
+    },
+    _desvioJanela: function (c, id, t, ponto) {
+      var E = dep("HidEditar"), K = dep("HidKitUI"), d = global.document; if (!E || !K) { U._aviso("Desvio 45°: a prévia do hidro não carregou."); return null; }
+      if (K._plano) K.cancelarTracado();
+      U._desvioFechar();
+      /* sem medida digitada, cada lado usa o SEU mínimo (por cima pede mais que pelo lado): o campo mostra o do lado escolhido */
+      var digitado = U.afastCm != null, af = digitado ? U.afastCm : Math.round(E._int.afastamentoPadrao(t) * 1000) / 10;   // hid:ok m → cm com 1 casa
+      var el = d.createElement("div"); el.id = "hid-desvio"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Desvio de 45°");
+      el.style.cssText = "position:fixed;right:16px;top:170px;z-index:100000;width:min(320px,calc(100vw - 32px));max-height:70vh;overflow:auto;background:var(--rv-painel-bg,var(--card,#fff));color:var(--rv-painel-tx,var(--texto,#1a1a1a));border:1px solid var(--rv-linha-forte,#b4b4b4);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.22);padding:10px 12px;font-size:12.5px";
+      var campo = function (k, rot, v) { return '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px">' + rot + '<input type="text" inputmode="decimal" data-dv-campo="' + k + '" value="' + String(v).replace(".", ",") + '" style="width:72px;text-align:right;padding:3px 6px;font:inherit"></label>'; };
+      el.innerHTML = '<div style="font-weight:700;margin-bottom:6px">Desvio de 45° — ' + String(U._nomeTubo(t)).replace(/[<>&"]/g, "") + '</div><div data-dv="modos" style="display:grid;grid-template-columns:1fr 1fr;gap:6px"></div>' +
+        campo("af", "Afastamento do eixo (cm)", af) + campo("cp", "Parte deslocada (cm)", U.compCm) +
+        '<div data-dv="texto" aria-live="polite" style="margin-top:8px"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button type="button" class="btn btn-sm" data-dv="cancelar">Cancelar</button><button type="button" class="btn btn-sm btn-primary" data-dv="aplicar">Aplicar</button></div>';
+      d.body.appendChild(el);
+      var j = { el: el, c: c, id: id, ponto: ponto, idx: 0, lista: [], t: null };
+      /* as frases do motor na língua da janela: sem o código do tubo, sem "Tab" (o lado se troca no botão) e sem "lado A/B" */
+      var nome = U._nomeTubo(t), nomeMin = nome.charAt(0).toLowerCase() + nome.slice(1), lados = { A: U._ladoNaTela(t, 1), B: U._ladoNaTela(t, -1) };
+      var fala = function (m) {
+        return String(m).replace("; Tab troca de lado", "").replace(/pelo lado ([AB])/g, function (x, k) { return lados[k].toLowerCase(); })
+          .split("tubo " + id + " ").join("tubo de " + nomeMin + " ").split("tubo " + id + ":").join("tubo de " + nomeMin + ":");
+      };
+      var q = function (s) { return el.querySelector(s); };
+      var pintar = function () {
+        var a = U._num(q('[data-dv-campo="af"]').value), cp = U._num(q('[data-dv-campo="cp"]').value), caixa = q('[data-dv="modos"]'), tx = q('[data-dv="texto"]');
+        caixa.innerHTML = ""; tx.textContent = ""; j.lista = [];
+        if (!digitado) a = NaN;
+        if ((digitado && !(a > 0)) || !(cp > 0)) { K._previa(null); tx.textContent = "Informe o afastamento e a parte deslocada em cm (maior que zero)."; q('[data-dv="aplicar"]').disabled = true; return; }
+        if (digitado) U.afastCm = a;
+        U.compCm = cp;
+        j.lista = U._desvioSimular(j.c, id, ponto, a, cp);
+        if (!j.lista[j.idx].r.ok) { for (var k = 0; k < j.lista.length; k++) if (j.lista[k].r.ok) { j.idx = k; break; } }
+        var motivos = {};
+        lados = { A: U._ladoNaTela(t, 1), B: U._ladoNaTela(t, -1) };
+        j.lista.forEach(function (m, k) { if (m.modo === "lateral") m.rotulo = lados[m.lado > 0 ? "A" : "B"]; });
+        j.lista.forEach(function (m, k) {
+          var b = d.createElement("button"); b.type = "button"; b.className = "btn btn-sm" + (k === j.idx && m.r.ok ? " btn-primary" : ""); b.setAttribute("data-dv-modo", m.modo + (m.modo === "lateral" ? (m.lado > 0 ? "A" : "B") : ""));
+          b.textContent = m.rotulo; b.setAttribute("aria-pressed", k === j.idx && m.r.ok ? "true" : "false");
+          if (!m.r.ok) { var mot = fala(m.motivo); b.disabled = true; b.title = mot; b.style.opacity = ".45"; (motivos[mot] = motivos[mot] || []).push(m.rotulo); }
+          b.addEventListener("click", function () { j.idx = k; pintar(); });
+          /* passar o mouse (ou o foco) num lado mostra por onde ele vai, antes de escolher */
+          var ver = function (q) { return function () { if (q.r.ok) K._previa(q.r.ops, PREVIA); }; };
+          var volta = function () { var s = j.lista[j.idx]; if (s && s.r.ok) K._previa(s.r.ops, PREVIA); };
+          b.addEventListener("mouseenter", ver(m)); b.addEventListener("focus", ver(m)); b.addEventListener("mouseleave", volta); b.addEventListener("blur", volta);
+          caixa.appendChild(b);
+        });
+        var sel = j.lista[j.idx];
+        if (!digitado && sel.r.ok) q('[data-dv-campo="af"]').value = String(Math.round(sel.r.afastamento * 1000) / 10).replace(".", ",");   // hid:ok m → cm com 1 casa
+        var linha = function (txt, cor) { var p = d.createElement("div"); p.style.marginTop = "4px"; if (cor) p.style.color = cor; p.textContent = txt; tx.appendChild(p); };
+        if (sel.r.ok) { linha(fala(sel.r.mensagem) + "."); arr(sel.r.avisos).forEach(function (w) { linha(fala(w), "var(--erro,#b42318)"); }); K._previa(sel.r.ops, PREVIA); }
+        else K._previa(null);
+        Object.keys(motivos).forEach(function (m) { linha(motivos[m].join(" e ") + ": " + m, "var(--texto-fraco,#5b6b7c)"); });
+        q('[data-dv="aplicar"]').disabled = !sel.r.ok;
+      };
+      var aplicar = function () {
+        var sel = j.lista[j.idx]; if (!sel || !sel.r.ok) return false;
+        var r = sel.r, c2 = U._ctx() || j.c, P = K._planoCorrigir(j.c, { ops: r.ops, textos: [fala(r.mensagem)], mudados: r.ids, apagados: r.apagados, restam: [] }, "Desvio de 45° — " + nome);
+        P.prefixo = "hideditar"; U.ultimo = r; U._desvioFechar(); K._plano = P; K._planoUids = [];
+        K.aplicarTracado(); return !!c2;
+      };
+      j.tecla = function (e) {
+        if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); U._desvioFechar(); status("Desvio cancelado: nada mudou."); }
+        else if (e.key === "Enter" && !(e.target && e.target.tagName === "BUTTON")) { e.preventDefault(); e.stopImmediatePropagation(); aplicar(); }
+      };
+      global.addEventListener("keydown", j.tecla, true);
+      el.addEventListener("input", function (e) { if (e.target && e.target.getAttribute("data-dv-campo") === "af") digitado = true; if (j.t) clearTimeout(j.t); j.t = setTimeout(pintar, 250); });
+      q('[data-dv="cancelar"]').addEventListener("click", function () { U._desvioFechar(); status("Desvio cancelado: nada mudou."); });
+      q('[data-dv="aplicar"]').addEventListener("click", aplicar);
+      U._dv = j; U._garras(false); pintar();
+      return j;
     },
     alinhar: function () {
       var c = U._ctx(), E = dep("HidEditar"); if (!c || !E) { U._aviso("Alinhar cota: abra o BIM."); return null; }
@@ -288,6 +401,32 @@
       else return false;
       return true;
     },
+    /* há um tubo DEITADO na seleção? (o botão Desvio 45° da aba Hidrossanitário fica apagado sem ele) */
+    temTuboDeitado: function () {
+      var b = dep("BIM"), uids = []; try { uids = (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { uids = []; }
+      if (!uids.length) return false;
+      var c = U._ctx(); if (!c) return false;
+      return uids.some(function (u) { var t = U._trechoDe(c, tirar(u)); return !!t && !t.vertical && !/^(eletrica|ar|frigorigeno|bandeja)$/.test(t.sistema); });
+    },
+    registrar: function (reg, R) {
+      R = R || global.BimRibbon; if (!R || !reg) return false;
+      var ID = "hid-desvio45";
+      if (!(R.comando && R.comando(ID))) try {
+        R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: ID, rotulo: "Desvio 45°", icone: "angulo",
+          dica: "Com um tubo deitado selecionado: desvia de um obstáculo com 45° + reta paralela + 45°. Abre a janela com lado A, lado B, por cima e por baixo, as medidas para digitar e a prévia; Enter aplica, um Ctrl+Z desfaz." }]);
+      } catch (e) {}
+      reg[ID] = function () { U.fita("desvio"); return true; };
+      try { var BD = global.BimDisciplinas; if (BD && BD.declarar) BD.declarar([ID], "hidraulica"); } catch (eD) {}
+      return true;
+    },
+    _registrarTarde: function () {
+      try {
+        var R = global.BimRibbon, Cm = global.BimCmd; if (!R || !Cm || !R.aba || !R.aba("instalacoes") || (R.comando && R.comando("hid-desvio45"))) return false;
+        var reg = {}; U.registrar(reg, R); Cm.registrar(reg);
+        var Sh = global.BimShell; if (Sh && Sh.pintarFita && Sh._raiz) Sh.pintarFita();
+        return true;
+      } catch (e) { return false; }
+    },
     /* o botão direito no tubo: o = { uid, ponto: {x, z} (planta) } */
     itensMenu: function (o) {
       o = o || {}; if (!o.uid || !U._ativo()) return [];
@@ -305,6 +444,14 @@
       return it;
     }
   };
+  /* o mesmo gancho do js/hidparede.js: o registrar do projeto inteligente chama o meu */
+  (function embrulhar() {
+    var K = global.HidKitUI; if (!K || K._hidDesvioEmbrulho) return;
+    K._hidDesvioEmbrulho = true;
+    var origR = K.registrar;
+    if (typeof origR === "function") K.registrar = function (reg, R) { var r = origR.apply(this, arguments); try { U.registrar(reg, R); } catch (e) {} return r; };
+  })();
   global.HidEditarUI = U;
+  if (global.document && global.setTimeout) global.setTimeout(function () { U._registrarTarde(); }, 0);
   if (typeof module !== "undefined" && module.exports) module.exports = U;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

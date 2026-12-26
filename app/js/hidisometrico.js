@@ -51,7 +51,7 @@
     fatores: [200, 160, 130, 100, 80, 60, 50, 40, 30, 25, 20, 15, 12, 10],   /* mm de papel por metro do modelo (sem escala; maior primeiro). 13/11/2026: 200/160/130 — o banheiro de 3 m parava em 100 mm/m e ocupava 1/3 da A1 (desenho no canto); o maior que couber enche a folha */
     fatorPadrao: 30,
     fatoresGeral: [200, 160, 130, 100, 80, 60, 50, 40, 30, 25, 20, 18, 16, 14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3],   /* o isométrico GERAL (a rede inteira num desenho) desce mais: num lote de 30 m a casa toda não cabe a 10 mm/m */
-    geral: { folga: 0.12, tol: 0.05, rNo: 0.55, rPonto: 0.8, rColuna: 5.2, hColuna: 2.4, tocoMin_m: 0.3, compNome_m: 0.8, setaMin_m: 1.2, passos: 36 },   /* folga/tol: a mesma caixa do caderno (js/hidcaderno.js dadosAmbiente); tocoMin_m: pedaço menor que isto só leva rótulo quando muda o DN; passos: lados do círculo da caixa d'água */
+    geral: { folga: 0.12, tol: 0.05, rNo: 0.55, rPonto: 0.8, rColuna: 5.2, hColuna: 2.4, tocoMin_m: 0.3, curtoMin_m: 0.8, compNome_m: 0.8, setaMin_m: 1.2, passos: 36 },   /* folga/tol: a mesma caixa do caderno (js/hidcaderno.js dadosAmbiente); tocoMin_m: pedaço menor que isto só leva rótulo quando muda o DN; passos: lados do círculo da caixa d'água */
     ancoras: [0.5, 0.35, 0.65, 0.2, 0.8],                 /* posições (fração do trecho) onde o rótulo tenta ficar, em ordem de preferência */
     ancorasCurtas: [0.5, 0.3, 0.7], meio: 0.5, arrPos: 0.4,
     h: 2.5, hPeq: 2.1,                                    /* altura de letra: rótulos e anotações menores (padrão RA: cota/nota 2,5) */
@@ -160,7 +160,7 @@
     var S = (res && res.sistemas) || {};
     arr(S.agua_fria && S.agua_fria.trechos).forEach(function (t) {
       var o = ix.agua_fria[t.id];
-      if (!o) ix.agua_fria[t.id] = { dn: t.dn, dnModelo: t.dnModelo, vazao_ls: t.vazao_ls, status: t.status, pressaoMontante_kpa: t.pressaoMontante_kpa, pressaoJusante_kpa: t.pressaoJusante_kpa };
+      if (!o) ix.agua_fria[t.id] = { dn: t.dn, dnModelo: t.dnModelo, vazao_ls: t.vazao_ls, status: t.status, pressaoMontante_kpa: t.pressaoMontante_kpa, pressaoJusante_kpa: t.pressaoJusante_kpa, pDe: t.pDe };
       else { if (t.dn > o.dn) o.dn = t.dn; if (t.vazao_ls > o.vazao_ls) o.vazao_ls = t.vazao_ls; }
     });
     /* CÁLCULO NO ISOMÉTRICO: pressão disponível em cada ponto de utilização (Pju = a do ponto no resultado; Pm = a de montante do trecho que chega nele).
@@ -180,7 +180,7 @@
     /* fase 2 e F3: água quente (como a fria), pluvial (como o esgoto: declividade) e incêndio (trechos da rede de hidrantes) */
     arr(S.agua_quente && S.agua_quente.trechos).forEach(function (t) {
       var o = ix.agua_quente[t.id];
-      if (!o) ix.agua_quente[t.id] = { dn: t.dn, dnModelo: t.dnModelo, vazao_ls: t.vazao_ls, status: t.status };
+      if (!o) ix.agua_quente[t.id] = { dn: t.dn, dnModelo: t.dnModelo, vazao_ls: t.vazao_ls, status: t.status, pDe: t.pDe };
       else if (t.dn > o.dn) o.dn = t.dn;
     });
     arr(S.pluvial && S.pluvial.trechos).forEach(function (t) {
@@ -331,10 +331,13 @@
       var r = arr(c.ramos).filter(function (id) { return ids[id]; }); if (r.length < 3) return;   // hid:ok derivação = 3 ramos
       var p = proj(c, k); S.push({ tipo: "no", x: p[0], y: p[1], r: KG.rNo, camada: "HID-SIMBOLO", box: [p[0] - KG.rNo, p[1] - KG.rNo, p[0] + KG.rNo, p[1] + KG.rNo], id: c.id, naLinha: true });
     });
+    var comRegistro = {};   /* trecho → DN escrito no rótulo do registro que está nele */
     arr(rede.acessorios).forEach(function (a) {
       var t = porId[a.trecho] || porId[a.novoId]; if (!t || !a.centro) return;
       var c = gravata(a, k, L, S);
-      if (!cob[t.id] && !dentro(a.centro.x, a.centro.y, a.centro.z)) pend.push({ s: (SIGLA_ACESSORIO[a.acessorio] || "RG") + " DN " + a.dn, h: K.hPeq, tipo: "registro", camada: "HID-TEXTO", trecho: a.id, anchors: [c], prio: 1 });
+      if (cob[t.id] || dentro(a.centro.x, a.centro.y, a.centro.z)) return;
+      pend.push({ s: (SIGLA_ACESSORIO[a.acessorio] || "RG") + " DN " + a.dn, h: K.hPeq, tipo: "registro", camada: "HID-TEXTO", trecho: a.id, anchors: [c], prio: 1 });
+      [a.trecho, a.novoId].forEach(function (id) { if (id != null) comRegistro[id] = a.dn; });
     });
     /* 5) pontos de utilização e caixas: o símbolo sempre; o nome e a altura só do que não está numa folha de cômodo */
     var ja = {}, daCaixa = {}; arr(opcoes.reservatorios).forEach(function (q) { daCaixa[String(q.id)] = 1; });
@@ -371,13 +374,16 @@
     var fora = trs.filter(function (t) { return !cob[t.id]; });
     function chave(t) { return [t.sistema, dnDoTrecho(t, ix), t.vertical ? "v" : "h", incDoTrecho(t, ix), NOME_PARTE[parte(t)] || "", t.vertical ? nomeDoTubo[t.id] || "" : ""].join("|"); }
     var cs = corridas(fora, chave);
-    function vizinhaComDn(c) { return cs.some(function (o) { return o !== c && o.L >= KG.tocoMin_m && o.maior.sistema === c.maior.sistema && dnDoTrecho(o.maior, ix) === dnDoTrecho(c.maior, ix) && o.trechos.some(function (a) { return c.trechos.some(function (b) { return dist3(a.p1, b.p1) <= K.tolNo_m || dist3(a.p1, b.p2) <= K.tolNo_m || dist3(a.p2, b.p1) <= K.tolNo_m || dist3(a.p2, b.p2) <= K.tolNo_m; }); }); }); }
+    function vizinhaComDn(c, min) { return cs.some(function (o) { return o !== c && o.L >= min && o.maior.sistema === c.maior.sistema && dnDoTrecho(o.maior, ix) === dnDoTrecho(c.maior, ix) && o.trechos.some(function (a) { return c.trechos.some(function (b) { return dist3(a.p1, b.p1) <= K.tolNo_m || dist3(a.p1, b.p2) <= K.tolNo_m || dist3(a.p2, b.p1) <= K.tolNo_m || dist3(a.p2, b.p2) <= K.tolNo_m; }); }); }); }
     cs.forEach(function (c) {
       var t = c.maior, dn = dnDoTrecho(t, ix), inf = ix[t.sistema] ? ix[t.sistema][t.id] : null, nomeC = nomeDoTubo[t.id], np = NOME_PARTE[parte(t)];
       c.trechos.forEach(function (q) { var i2 = ix[q.sistema] ? ix[q.sistema][q.id] : null; if (i2 && i2.dnModelo != null && i2.dn != null && i2.dn !== i2.dnModelo) avisos.push("Trecho " + q.id + ": DN calculado " + i2.dn + " difere do DN do modelo " + i2.dnModelo + " (desenhado o calculado)."); });
       if (inf == null && dn == null) avisos.push("Trecho " + t.id + ": sem DN no cálculo nem no modelo.");
       if (nomeC && col[nomeC] && col[nomeC].L >= K.colunaMin_m && col[nomeC].dn === dn) return;   /* o DN da coluna está no balão dela */
-      if (c.L < KG.tocoMin_m && vizinhaComDn(c)) return;
+      if (c.L < KG.tocoMin_m && vizinhaComDn(c, KG.tocoMin_m)) return;
+      /* ⚠ 26/12/2026: junto da caixa d'água e do barrilete o mesmo "DN 50" saía quatro, cinco vezes empilhado. O pedaço curto não repete o DN que já está escrito ao lado: no rótulo do
+         registro que está nele, ou no rótulo da corrida vizinha comprida (essa SEMPRE leva o rótulo: duas curtas nunca se calam uma pela outra) */
+      if (c.L < KG.curtoMin_m && dn != null && (vizinhaComDn(c, KG.curtoMin_m) || c.trechos.some(function (q) { return comRegistro[q.id] === dn; }))) return;
       var s = (np && c.L >= KG.compNome_m ? np + "  " : "") + (dn == null ? "DN a confirmar" : "DN " + dn) + (incDoTrecho(t, ix) ? "  " + incDoTrecho(t, ix) : "");
       pend.push({ s: s, h: K.hPeq, tipo: "dn", camada: "HID-TEXTO", trecho: t.id, anchors: K.ancoras.map(function (f) { return eixo(t, f); }), prio: 3, comprimento: c.Lm });   // hid:ok prioridade do rótulo no desenho
       rotulados.push(t.id);

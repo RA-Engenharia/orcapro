@@ -242,9 +242,11 @@
     pal.forEach(function (p) { var c = at ? at + " " + p : p; if (at && SPM.largura(c, corpo, neg) > larg) { lin.push(at); at = p; } else at = c; });
     if (at) lin.push(at); return lin;
   }
-  function blocoTexto(b) {
-    var fs = b.alt > 0 ? b.alt / 0.716 : 2.822, s = "";
-    (b.linhas || []).forEach(function (l, i) { if (l) s += "<text x=\"" + n3(b.x) + "\" y=\"" + n3(b.y + i * fs * 1.3 + fs * 1.0) + "\" font-size=\"" + n3(fs) + "\" fill=\"#111\"" + (b.negrito ? " font-weight=\"bold\"" : "") + ">" + esc(l) + "</text>"; });
+  function blocoTexto(b, campos) {
+    var fs = b.alt > 0 ? b.alt / 0.716 : 2.822, s = "", P = global.Prancha;
+    var x = b.alinh === "centro" ? b.x + b.w / 2 : b.alinh === "direita" ? b.x + b.w : b.x;
+    var extra = (b.alinh ? " text-anchor=\"" + (b.alinh === "centro" ? "middle" : "end") + "\"" : "") + (b.italico ? " font-style=\"italic\"" : "") + (b.fonte === "mono" ? " font-family=\"Courier, monospace\"" : "");
+    (b.linhas || []).forEach(function (l, i) { if (l && campos && P && P.autotexto) l = P.autotexto(l, campos); if (l) s += "<text x=\"" + n3(x) + "\" y=\"" + n3(b.y + i * fs * 1.3 + fs * 1.0) + "\" font-size=\"" + n3(fs) + "\" fill=\"" + (/^#[0-9a-fA-F]{6}$/.test(b.cor || "") ? b.cor : "#111") + "\"" + (b.negrito ? " font-weight=\"bold\"" : "") + extra + ">" + esc(l) + "</text>"; });
     return s;
   }
   /* ⚠ LEGENDA DA FOLHA (17/12/2026): a tabela com `amostras` (Construir e Demolir) saía no PDF sem os quadradinhos de cor
@@ -341,9 +343,12 @@
      Só texto, tabela e desenho: vista arrastada para a folha e imagem/logo precisam da tela (saem no PDF da aba da folha). */
   function svgDosBlocos(blocos, rec) {
     var FDp = global.FolhaDesenho || (typeof require === "function" ? require("./folhadesenho.js") : null), s = "";
+    /* os campos (#folha, #data…) da folha destes blocos: quem exporta a folha gerada passa só os blocos */
+    var campos = rec && rec.campos, BF = global.BimFolhaUI;
+    if (!campos && BF && BF.camposDeBlocos && (blocos || []).some(function (b) { return b && b.tipo === "texto" && (b.linhas || []).join("").indexOf("#") >= 0; })) campos = BF.camposDeBlocos(blocos);
     (blocos || []).forEach(function (b) {
       if (!b) return;
-      if (b.tipo === "texto") s += blocoTexto(b);
+      if (b.tipo === "texto") s += blocoTexto(b, campos);
       else if (b.tipo === "tabela") s += blocoTabela(b);
       else if (b.tipo === "desenho" && b.forma !== "imagem" && FDp) s += FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec && rec.projeto) });
     });
@@ -357,11 +362,13 @@
   /* a folha inteira: 1 unidade = 1 mm. `dims` ({chave:{w,h}}) deixa a imagem "caber" no quadro sem esticar (object-fit: contain) */
   function svgDaFolha(P, pr, fl, rec, geo, dims, camadas, inter) {
     rec = rec || {}; dims = dims || {};
+    /* ⚠ o P daqui é o PranchaUI (quem desenha o carimbo): os campos saem do motor (global.Prancha), senão o PDF leva "#folha" cru */
+    var PRc = global.Prancha, campos = PRc && PRc.camposDoTexto ? PRc.camposDoTexto(pr, fl, rec.projeto, rec.empresa) : null;
     var g = geo, Pp = g.papel, M = g.moldura, ctx = { n: 0, imagens: {}, alfa: {}, cfg: camCfg(camadas), cam: { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, vps: [], inter: inter || null, pr: pr, fl: fl }, s = "";
     s += "<rect x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\" fill=\"#fff\"/>";
     function desenharBloco(b, i) {
       if (b.tipo === "viewport") s += viewport(P, b, i, rec, ctx);
-      else if (b.tipo === "texto") s += blocoTexto(b);
+      else if (b.tipo === "texto") s += blocoTexto(b, campos);
       else if (b.tipo === "tabela") s += blocoTabela(b);
       else if (b.tipo === "desenho") {   /* B3: o desenho na folha — o MESMO SVG da tela (js/folhadesenho.js); a imagem entra pelo caminho das imagens do PDF */
         var FDp = global.FolhaDesenho || (typeof require === "function" ? require("./folhadesenho.js") : null);

@@ -193,9 +193,14 @@
     candidatos(no).forEach(function (tipo) {
       var nome = I.nomeConexao(tipo, no.material);
       /* tê × junção pela GEOMETRIA (a mesma janela do BimInst.decidir): a junção só onde o ramal chega a 25–65° da linha; o tê só a 70–90° */
-      if (beta != null && tipo !== no.tipo && (/^juncao/.test(tipo) ? !(beta >= 25 && beta <= 65) : beta < 70)) return;   // hid:ok janela de ângulo do motor (geometria)
       if (tipo === no.tipo) { out.push({ tipo: tipo, nome: nome, atual: true, ok: true }); return; }
       var r = H.opsForcar(base, no, tipo); if (!r.ok) return;
+      if (beta != null && (/^juncao/.test(tipo) ? !(beta >= 25 && beta <= 65) : beta < 70)) {   // hid:ok janela de ângulo do motor (geometria)
+        /* o tê e a junção que a geometria não deixa APARECEM, apagados, com o motivo (26/12/2026); as variações deles e a peça que o
+           diâmetro não tem não são opção deste nó */
+        if (tipo === "te" || tipo === "juncao") out.push({ tipo: tipo, nome: nome, atual: false, ok: false, motivo: (tipo === "juncao" ? "A junção vale com o ramal chegando entre 25° e 65° do tubo principal" : "O tê vale com o ramal chegando entre 70° e 90° do tubo principal") + "; aqui ele chega a " + Math.round(beta) + "°." });
+        return;
+      }
       var R = redeDe(simular(base, [r.op]), famAval), n2 = noNaRede(R, no);
       if (n2 && n2.tipo === tipo) out.push({ tipo: tipo, nome: nome, atual: false, ok: true });
     });

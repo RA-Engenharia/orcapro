@@ -720,8 +720,10 @@
    * face da parede (tubo encostado: o eixo a DE/2 da face), no eixo da parede (embutido) e nos eixos da grade.
    * opts.tol (m), opts.ref = { a, b } (o eixo arrastado, em planta) ou { p } (ponto). Só a componente NORMAL ao eixo
    * é encaixada (a de ao longo do eixo fica como o mouse). */
-  function linhasDe(estado, fora, de) {
+  function linhasDe(estado, fora, de, extra) {
     var L = [], ins = (estado && estado.instalacoes) || {};
+    /* 25/12/2026: o eixo do tubo arrastado também alinha com a boca da louça, a caixa e a coluna (js/hidguias.js) */
+    arr(extra).forEach(function (l) { if (l.tipo !== "boca" && l.tipo !== "caixa" && l.tipo !== "coluna") return; L.push({ a: l.a, b: l.b, tipo: l.tipo, texto: "alinhado " + l.rotulo }); });
     arr(ins.trechos).forEach(function (t) { if (fora[t.id] || hlen(t.p1, t.p2) <= 0.02) return; L.push({ a: { x: t.p1.x, z: t.p1.z }, b: { x: t.p2.x, z: t.p2.z }, tipo: "tubo", texto: "alinhado ao tubo " + t.id }); });
     arr(estado && estado.caixas).forEach(function (c) {
       if (c.tipo !== "parede" || !(c.comprimento > 0)) return;
@@ -745,7 +747,7 @@
     }
     var out = { d: { x: d.x, y: d.y || 0, z: d.z }, guia: null, distParede: null };
     if (!ref) return out;
-    var L = linhasDe(estado, fora, de);
+    var L = linhasDe(estado, fora, de, opts.extra);
     function nrm(a, b) { var dx = b.x - a.x, dz = b.z - a.z, l = Math.sqrt(dx * dx + dz * dz) || 1; return { ux: dx / l, uz: dz / l, nx: -dz / l, nz: dx / l }; }
     var cands = [];
     if (ref.a) {
@@ -1151,9 +1153,18 @@
           d.x = ax * u.x + no * nx; d.z = ax * u.z + no * nz;
         }
         var guia = null, dp = null;
+        this._guias = null;
         if (!a.ponta && (d.y === 0) && !livre) {
-          var px = this._pxM(); var en = encaixe(a.E, a.alvos, d, { tol: 12 * px });
+          var px = this._pxM(); var en = encaixe(a.E, a.alvos, d, { tol: 12 * px, extra: this._refsArr(a).linhas });
           d = en.d; guia = en.guia; dp = en.distParede;
+          if (guia) this._guias = [{ a: { x: guia.a.x, y: null, z: guia.a.z }, b: { x: guia.b.x, z: guia.b.z }, tipo: guia.tipo, rotulo: guia.texto.replace(/^alinhado /, "") }];
+        } else if (a.ponta && a.t && !livre && global.HidGuias) {
+          /* PONTA PUXADA (25/12/2026): ela anda no eixo do tubo; a guia diz onde parar (coluna, boca, parede, outro eixo) */
+          var fx = a.ponta === "p1" ? a.t.p2 : a.t.p1, mv = a.t[a.ponta], vx = mv.x - fx.x, vz = mv.z - fx.z, Lv = Math.sqrt(vx * vx + vz * vz);
+          if (Lv > 0.02) {
+            var al = global.HidGuias.encaixar({ x: mv.x + d.x, z: mv.z + d.z }, this._refsArr(a), { tol: 10 * this._pxM(), de: fx, dir: { x: vx / Lv, z: vz / Lv } });
+            if (al) { d = { x: al.p.x - mv.x, y: d.y, z: al.p.z - mv.z }; this._guias = al.guias; }
+          }
         }
         var Ld = Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
         if (a.dig && Ld > 1e-6) { var v = num(a.dig.replace(",", "."), NaN); if (isFinite(v) && v > 0) d = mul(d, v / Ld); }
@@ -1174,6 +1185,14 @@
         m = d.x * u.x + d.y * u.y + d.z * u.z;
         E.mostrarGuia(a.eixo, a.base, add(a.base, d), m);
         return { d: d, guia: guia, distParede: dp };
+      },
+      /* as referências de alinhamento do arraste (sem o que está sendo arrastado): montadas uma vez por arraste */
+      _refsArr: function (a) {
+        if (a.refs) return a.refs;
+        var H = global.HidGuias, I = BI(), cs = [];
+        if (!H) return (a.refs = { linhas: [], cotas: [] });
+        try { cs = I.conectoresDoEstado(a.E, this._aval()); } catch (e) { cs = []; }
+        return (a.refs = H.referencias(a.E, { conectores: cs, fora: a.alvos }));
       },
       /* metros por pixel na vista do arraste (o encaixe é de ~12 px) */
       _pxM: function () {
@@ -1200,23 +1219,37 @@
           a.res = rg; a.guia = null; a.distParede = null;
           a.d = (rg.ok || rg.confirmar) && rg.d ? { x: rg.d.x, y: rg.d.y, z: rg.d.z } : { x: 0, y: 0, z: 0 };
           try { b.editarPreviaInst(rg.ops && rg.ops.length ? rg.ops : []); } catch (eP) {}
-          this._rotulo(a.ev, a); return;
+          this._tubos(a); this._rotulo(a.ev, a); return;
         }
         if (a.p0px && a.vista === "3d" && !a.ponta) r = this._deslocEixo(a);
         else { var P = this._ponto(a.ev); if (!P) return; r = this._desloc(P, a.ev.shiftKey || a.ev.altKey); }
         a.d = r.d; a.guia = r.guia; a.distParede = r.distParede;
+        if (global.HidGuias) global.HidGuias.desenhar(this._guias, a.y0, function () { return !!global.BimInstArr._a; });
         /* a prévia sem as opções do Corrigir (elas rodam o traçado automático: só no soltar) */
         a.res = len(a.d) > 1e-4 ? arrastar(a.E, this._aval(), a.alvos, a.d, { ponta: a.ponta, _semCorrigir: true, manterAngulos: !a.livre }) : null;
         try { b.editarPreviaInst(a.res && a.res.ops.length ? a.res.ops : []); } catch (e) {}
-        this._rotulo(a.ev, a);
+        this._tubos(a); this._rotulo(a.ev, a);
+      },
+      /* O TUBO DE VERDADE durante o arraste (25/12/2026, js/bimtuboarraste.js): a prévia 3D acima não existe na planta nem no corte — lá só aparecia
+         a distância. Recusado pelo motor (sem ops), desenha-se o arraste cru, em vermelho: a pessoa vê onde estava tentando pôr o tubo. */
+      _tubos: function (a) {
+        var T = global.BimTuboArraste; if (!T) return;
+        a.medida = "";
+        var r = a.res;
+        if (!r) { T.limpar(); return; }
+        var ops = r.ops && r.ops.length ? r.ops : null, erro = !r.ok && !r.confirmar;
+        if (!ops) { if (r.ok) { T.limpar(); return; } ops = T.translado(a.E, a.alvos, a.d, a.ponta); erro = true; }
+        var q = T.quadro(a.E, ops), meu = q.tubos.filter(function (t) { return (a.t && t.id === a.t.id) || a.alvos.indexOf("edit:" + t.id) >= 0; })[0] || q.tubos[0];
+        a.medida = meu ? T.medida(meu) : "";
+        T.desenhar(q, { erro: erro });
       },
       /* a cota TEMPORÁRIA ao lado do cursor: a distância movida (ou a digitada), a parede e o encaixe */
       _rotulo: function (ev, a) {
-        if (!this._rot) { this._rot = document.createElement("div"); this._rot.className = "bim-inst-arr-cota"; this._rot.style.cssText = "position:fixed;z-index:60;pointer-events:none;background:#0b3b5c;color:#fff;font:600 12px/1.3 sans-serif;padding:3px 7px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.35);white-space:nowrap"; document.body.appendChild(this._rot); }
+        if (!this._rot) { this._rot = document.createElement("div"); this._rot.className = "bim-inst-arr-cota"; this._rot.style.cssText = "position:fixed;z-index:60;pointer-events:none;background:#0b3b5c;color:#fff;font:600 12px/1.3 sans-serif;padding:3px 7px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.35);white-space:nowrap;white-space:pre-line"; document.body.appendChild(this._rot); }
         if (a.modo === "girar") {
           var rg2 = a.res, tg = !rg2 ? "…" : (rg2.ok ? (rg2.ops && rg2.ops.length ? rg2.rotulo + (rg2.avisos.filter(function (x) { return !/^conexão trocada/.test(x); }).length ? " · " + rg2.avisos.filter(function (x) { return !/^conexão trocada/.test(x); })[0] : "") : "sem mudança") : (rg2.confirmar ? rg2.rotulo + " · ⚠ " + rg2.erro : "⚠ " + rg2.erro));
           tg += " · Tab: deslocar";
-          this._rot.textContent = tg; this._rot.style.left = (ev.clientX + 16) + "px"; this._rot.style.top = (ev.clientY + 14) + "px"; this._rot.style.display = "block";
+          this._rot.textContent = (a.medida ? a.medida + "\n" : "") + tg; this._rot.style.left = (ev.clientX + 16) + "px"; this._rot.style.top = (ev.clientY + 14) + "px"; this._rot.style.display = "block";
           this._rot.setAttribute("data-dist", String(r4(len(a.d)))); this._rot.setAttribute("data-modo", "girar"); this._rot.setAttribute("data-angulo", rg2 && rg2.angulo ? String(rg2.angulo) : "");
           status("Girando o joelho: " + tg + " (Esc cancela).");
           return;
@@ -1225,11 +1258,11 @@
         var Ld = len(a.d), t = (a.ponta ? "" : (a.livre ? "[girando vizinhos · Tab: manter ângulos] " : "[ângulos mantidos · Tab: girar vizinhos] ")) + (a.dig ? "⌨ " + a.dig + " m" : "↔ " + fmt(Ld) + " m") + (a.distParede != null ? " · parede " + fmt(a.distParede * 100, 1) + " cm" : "") + (a.guia ? " · " + a.guia.texto : "");
         if (a.res && !a.res.ok && a.res.erro) t += " · ⚠ " + a.res.erro;
         else if (a.res && a.res.trocas && a.res.trocas.length) t += " · ⚠ conexão trocada";
-        this._rot.textContent = t; this._rot.style.left = (ev.clientX + 16) + "px"; this._rot.style.top = (ev.clientY + 14) + "px"; this._rot.style.display = "block";
+        this._rot.textContent = (a.medida ? a.medida + "\n" : "") + t; this._rot.style.left = (ev.clientX + 16) + "px"; this._rot.style.top = (ev.clientY + 14) + "px"; this._rot.style.display = "block";
         this._rot.setAttribute("data-dist", String(r4(Ld)));
         status("Arrastando: " + t + " (Esc cancela).");
       },
-      _tirarRotulo: function () { if (this._rot) this._rot.style.display = "none"; },
+      _tirarRotulo: function () { if (this._rot) this._rot.style.display = "none"; if (global.BimTuboArraste) global.BimTuboArraste.limpar(); if (global.HidGuias) global.HidGuias.limpar(); this._guias = null; },
       /* digitar a distância durante o arraste */
       _teclas: function (on) {
         var self = this;

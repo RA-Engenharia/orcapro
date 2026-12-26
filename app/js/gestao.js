@@ -11180,6 +11180,8 @@
       for (k in m) if (Object.prototype.hasOwnProperty.call(m, k)) f[k] = m[k];
       f.vista = BD.tipoVista(id, def);
       f.ladoALado = !!st.lado && !st.max;
+      try { if (window.HidEditarUI && HidEditarUI.temTuboDeitado) f.tuboDeitado = HidEditarUI.temTuboDeitado(); } catch (eT) {}
+      try { if (window.HidKitUI && HidKitUI.ligaveisDaSelecao) f.pecaLigavelSel = HidKitUI.ligaveisDaSelecao().length > 0; if (window.BIM && BIM.selecao) { f.duasPecasSel = ((BIM.selecao().uids) || []).length === 2; f.umaPecaSel = ((BIM.selecao().uids) || []).length === 1; } } catch (eL) {}   /* a seleção muda sem op: fora do cache */
       /* o cálculo de concreto não é op do modelo: pergunta direto, fora do cache */
       try { if (window.ConcUI && ConcUI.ultimoCalculo) f.concCalculado = !!ConcUI.ultimoCalculo(); } catch (eC) {}
       return f;
@@ -11212,8 +11214,9 @@
         if (window.MadTelhadoDes && MadTelhadoDes.pendentes && MadTelhadoDes.pendentes() > 0) return c ? c.fatos : {};
         var r = window.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
         if (!r || !r.estado) return {};
-        if (c && c.estado === r.estado && c.ops === r.ops) return c.fatos;
-        var deps = {};
+        var aberto = !!(BIM.temModeloAberto && BIM.temModeloAberto());   /* abrir um IFC não muda o estado do editor */
+        if (c && c.estado === r.estado && c.ops === r.ops && c.aberto === aberto) return c.fatos;
+        var deps = { modeloAberto: aberto };
         if (window.AlvAssentamento3D) deps.familiaDe = AlvAssentamento3D.familiaDe;
         if (window.WoodFrameQuadro) deps.ehWf = WoodFrameQuadro.ehWf;
         if (window.BimCobertura && BimCobertura.listarCalhas) deps.listarCalhas = BimCobertura.listarCalhas;
@@ -11222,7 +11225,7 @@
           var p = Marcenaria.doModelo(fams, function (a, b, d) { return BIM.familiaAvaliar(a, b, d); });
           return !!(p && ((p.pecas && p.pecas.length) || (p.serradas && p.serradas.length)));
         };
-        c = this._bimFatosCache = { estado: r.estado, ops: r.ops, fatos: BD.fatosDoModelo(r.estado, deps) };
+        c = this._bimFatosCache = { estado: r.estado, ops: r.ops, aberto: aberto, fatos: BD.fatosDoModelo(r.estado, deps) };
         return c.fatos;
       } catch (e) { return {}; }
     },

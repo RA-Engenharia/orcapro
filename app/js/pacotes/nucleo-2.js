@@ -14951,6 +14951,8 @@ var f = {}, m = this._bimFatosModelo(BD), k;
 for (k in m) if (Object.prototype.hasOwnProperty.call(m, k)) f[k] = m[k];
 f.vista = BD.tipoVista(id, def);
 f.ladoALado = !!st.lado && !st.max;
+try { if (window.HidEditarUI && HidEditarUI.temTuboDeitado) f.tuboDeitado = HidEditarUI.temTuboDeitado(); } catch (eT) {}
+try { if (window.HidKitUI && HidKitUI.ligaveisDaSelecao) f.pecaLigavelSel = HidKitUI.ligaveisDaSelecao().length > 0; if (window.BIM && BIM.selecao) { f.duasPecasSel = ((BIM.selecao().uids) || []).length === 2; f.umaPecaSel = ((BIM.selecao().uids) || []).length === 1; } } catch (eL) {}
 try { if (window.ConcUI && ConcUI.ultimoCalculo) f.concCalculado = !!ConcUI.ultimoCalculo(); } catch (eC) {}
 return f;
 },
@@ -14978,8 +14980,9 @@ try {
 if (window.MadTelhadoDes && MadTelhadoDes.pendentes && MadTelhadoDes.pendentes() > 0) return c ? c.fatos : {};
 var r = window.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
 if (!r || !r.estado) return {};
-if (c && c.estado === r.estado && c.ops === r.ops) return c.fatos;
-var deps = {};
+var aberto = !!(BIM.temModeloAberto && BIM.temModeloAberto());
+if (c && c.estado === r.estado && c.ops === r.ops && c.aberto === aberto) return c.fatos;
+var deps = { modeloAberto: aberto };
 if (window.AlvAssentamento3D) deps.familiaDe = AlvAssentamento3D.familiaDe;
 if (window.WoodFrameQuadro) deps.ehWf = WoodFrameQuadro.ehWf;
 if (window.BimCobertura && BimCobertura.listarCalhas) deps.listarCalhas = BimCobertura.listarCalhas;
@@ -14988,7 +14991,7 @@ if (window.Marcenaria && Marcenaria.doModelo && BIM.familiaAvaliar) deps.madeira
 var p = Marcenaria.doModelo(fams, function (a, b, d) { return BIM.familiaAvaliar(a, b, d); });
 return !!(p && ((p.pecas && p.pecas.length) || (p.serradas && p.serradas.length)));
 };
-c = this._bimFatosCache = { estado: r.estado, ops: r.ops, fatos: BD.fatosDoModelo(r.estado, deps) };
+c = this._bimFatosCache = { estado: r.estado, ops: r.ops, aberto: aberto, fatos: BD.fatosDoModelo(r.estado, deps) };
 return c.fatos;
 } catch (e) { return {}; }
 },
@@ -92072,5 +92075,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=e2c803ef81"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=17adc7d390","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=4ed0e4057b"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=282c20679a"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=33aef743a0","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=1f9aea95fd"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

@@ -200,7 +200,7 @@
         return im ? '<image href="' + esc(im) + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" preserveAspectRatio="xMidYMid meet"/>'
                   : '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="none" stroke="#b3261e" stroke-width="0.3" stroke-dasharray="2 1"/><text x="' + (x + w / 2) + '" y="' + (y + h / 2) + '" font-size="2.6" text-anchor="middle" fill="#b3261e">imagem não está neste computador</text>';
       } });
-      return '<div data-pv-bloco="' + i + '" data-pv-tipo="desenho" data-pv-forma="' + esc(b.forma) + '" style="' + abs(b.x, b.y, b.w, b.h) + '"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (b.w || 0.01) + ' ' + (b.h || 0.01) + '" width="' + mm(b.w || 0.01) + '" height="' + mm(b.h || 0.01) + '" style="position:absolute;left:0;top:0;overflow:visible">' + svgD + '</svg></div>';
+      return '<div data-pv-bloco="' + i + '" data-pv-tipo="desenho" data-pv-forma="' + esc(b.forma) + '"' + (b.pts || b.forma === 'elipse' || b.forma === 'poligono' ? ' data-pv-pontos="1"' : '') + ' style="' + abs(b.x, b.y, b.w, b.h) + '"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (b.w || 0.01) + ' ' + (b.h || 0.01) + '" width="' + mm(b.w || 0.01) + '" height="' + mm(b.h || 0.01) + '" style="position:absolute;left:0;top:0;overflow:visible">' + svgD + '</svg></div>';
     }
     if (b.tipo === 'viewport') {
       /* a cópia com escala própria tem o desenho DELA (anotação na escala da cópia) */
@@ -221,7 +221,12 @@
              : '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:0.3mm dashed #b3261e;color:#b3261e;font-size:9pt">imagem não está neste computador</div>';
     } else if (b.tipo === 'texto') {
       var fsT = b.alt > 0 ? mm(b.alt / 0.716) : '8pt';   /* `alt` = altura da maiúscula em mm (como o texto do CAD) */
-      t = '<div data-pv-texto="1" style="font-size:' + fsT + ';line-height:1.3;white-space:pre' + (b.negrito ? ';font-weight:bold' : '') + '">' + (b.linhas || []).map(function (l) { return '<div>' + (l ? esc(l) : '&#160;') + '</div>'; }).join('') + '</div>';
+      /* texto formatado (folha manual): cor, itálico, alinhamento, fonte e os campos #obra, #folha… resolvidos na hora */
+      var est = (b.cor ? ';color:' + b.cor : '') + (b.italico ? ';font-style:italic' : '') + (b.fonte === 'mono' ? ';font-family:\'Courier New\',Courier,monospace' : '');
+      /* ⚠ centro e direita ancoram no MESMO ponto do PDF mesmo quando a linha passa da caixa (text-align do navegador não faz isso) */
+      var anc = b.alinh ? ' style="width:max-content;margin-left:' + (b.alinh === 'centro' ? '50%;transform:translateX(-50%)' : '100%;transform:translateX(-100%)') + '"' : '';
+      var PRx = global.Prancha;
+      t = '<div data-pv-texto="1" style="font-size:' + fsT + ';line-height:1.3;white-space:pre' + (b.negrito ? ';font-weight:bold' : '') + est + '">' + (b.linhas || []).map(function (l) { if (l && rec.campos && PRx && PRx.autotexto) l = PRx.autotexto(l, rec.campos); return '<div' + anc + '>' + (l ? esc(l) : '&#160;') + '</div>'; }).join('') + '</div>';
     } else if (b.tipo === 'tabela') {
       var am = b.amostras || null;   /* a legenda da prancha: um quadradinho (svg) antes do texto de cada linha */
       /* ⚠ AS MESMAS LARGURAS DO PDF (17/12/2026): Prancha.colunasTabela (o texto de cada coluna, ou o que a pessoa puxou no
@@ -251,6 +256,8 @@
 
   function folha(pr, fl, rec, geo) {
     rec = rec || {};
+    /* campos automáticos do texto DESTA folha (número, escala, revisão mudam de folha para folha) */
+    if (global.Prancha && global.Prancha.camposDoTexto) rec.campos = global.Prancha.camposDoTexto(pr, fl, rec.projeto, rec.empresa);
     var g = geo, P = g.papel, M = g.moldura, corpo;
     if (fl.imagemInteira && rec.imagens && rec.imagens[fl.imagemInteira]) {
       // a folha já pronta (ex.: a prancha oficial gerada fora): a imagem inteira, sem moldura por cima

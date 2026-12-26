@@ -31,10 +31,18 @@
   function cor(v, d) { v = txt(v); return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : d; }
   function n3(v) { return String(r3(v)); }
 
+  /* ------------------------------------------------------------ formas registradas (js/folhaformas.js e as que vierem) */
+  var EXTRAS = {};
+  function registrar(nome, def) { EXTRAS[nome] = def; ROTULO[nome] = def.rotulo; }
+  /* ⚠ o que TODA forma registrada guarda além do dela: fixa (cadeado) e grp (grupo) */
+  function comuns(b, o) { if (o && b.fixa === true) o.fixa = true; if (o && b.grp) o.grp = txt(b.grp).slice(0, 24); return o; }
+
   /* ------------------------------------------------------------ normalizar */
   function normalizar(b) {
     b = b || {};
-    var f = txt(b.forma); if (FORMAS.indexOf(f) < 0) return null;
+    var f = txt(b.forma);
+    if (EXTRAS[f]) return comuns(b, EXTRAS[f].normalizar(b, { tipo: "desenho", forma: f, x: 0, y: 0, w: 0, h: 0, titulo: "", subtitulo: "" }));
+    if (FORMAS.indexOf(f) < 0) return null;
     var o = { tipo: "desenho", forma: f, x: r3(num(b.x, 0)), y: r3(num(b.y, 0)), w: Math.max(0, num(b.w, 0)), h: Math.max(0, num(b.h, 0)), titulo: "", subtitulo: "" };
     var estilado = f === "linha" || f === "retangulo" || f === "circulo" || f === "nuvem";
     if (estilado) {
@@ -53,7 +61,7 @@
       o.escala = Math.max(1, Math.min(5000, Math.round(num(b.escala, 100)))); o.ref = txt(b.ref);   /* ref: id da vista da qual a escala foi lida ("" = digitada) */
       var g = escalaGrafica(o.escala); o.w = g.totalMm; o.h = 8; o.cor = cor(b.cor, "#000000");
     }
-    return o;
+    return comuns(b, o);
   }
 
   /* ------------------------------------------------------------ criar */
@@ -61,6 +69,7 @@
      imagem: { x, y, w, h, chave, ar }; norte: { x, y } (centro); escala: { x, y, escala, ref } (canto superior esquerdo). */
   function criar(forma, o) {
     o = o || {}; var b = { forma: forma };
+    if (EXTRAS[forma]) { Object.keys(o).forEach(function (k) { b[k] = o[k]; }); b.forma = forma; return normalizar(b); }
     if (forma === "linha") {
       var xa = num(o.x1, 0), ya = num(o.y1, 0), xb = num(o.x2, 0), yb = num(o.y2, 0);
       b.x = Math.min(xa, xb); b.y = Math.min(ya, yb); b.w = Math.abs(xb - xa); b.h = Math.abs(yb - ya);
@@ -122,6 +131,7 @@
 
   /* ------------------------------------------------------------ primitivas (mm de papel, y para BAIXO) */
   function primitivas(b) {
+    if (EXTRAS[b.forma]) return EXTRAS[b.forma].primitivas(b);
     var P = [], f = b.forma, x = b.x, y = b.y, w = b.w, h = b.h;
     if (f === "linha") P.push({ t: "linha", p: b.inv ? [x, y + h, x + w, y] : [x, y, x + w, y + h] });
     else if (f === "retangulo") P.push({ t: "poli", pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], fechada: true });
@@ -152,6 +162,7 @@
   /* o = { x, y: deslocamento da origem (bloco em coordenadas locais na tela: passa b.x, b.y); editor: área de clique; imagem(b, x, y, w, h): <image/> da imagem;
            numeroRev: o número a mostrar no marcador da nuvem } */
   function svg(b, o) {
+    if (EXTRAS[b.forma]) return EXTRAS[b.forma].svg(b, o || {});
     o = o || {}; var ox = o.x || 0, oy = o.y || 0, f = b.forma, s = "", cx0 = b.x - ox, cy0 = b.y - oy, w = b.w, h = b.h;
     /* o bloco pode ser de uma forma ainda não normalizada na tela: o motor só desenha o que conhece */
     if (f === "linha") {
@@ -192,7 +203,12 @@
   function tetoImagem(dataUrl) { var n = txt(dataUrl).length; return { ok: n > 0 && n <= TETO_IMAGEM, bytes: n, teto: TETO_IMAGEM }; }
 
   var FolhaDesenho = { FORMAS: FORMAS, ROTULO: ROTULO, TETO_IMAGEM: TETO_IMAGEM, normalizar: normalizar, criar: criar, svg: svg, primitivas: primitivas, escalaGrafica: escalaGrafica,
-    nuvemPontos: nuvemPontos, revisoesDasNuvens: revisoesDasNuvens, numeroRev: numeroRev, tetoImagem: tetoImagem };
+    nuvemPontos: nuvemPontos, revisoesDasNuvens: revisoesDasNuvens, numeroRev: numeroRev, tetoImagem: tetoImagem,
+    registrar: registrar, EXTRAS: EXTRAS };
   global.FolhaDesenho = FolhaDesenho;
-  if (typeof module !== "undefined" && module.exports) module.exports = FolhaDesenho;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = FolhaDesenho;
+    /* no Node (testes) as formas registradas vêm junto; no navegador o index.html as carrega logo depois deste arquivo */
+    require("./folhageom.js"); require("./folhaformas.js"); require("./folhacota.js"); require("./folhaquadro.js"); require("./folhabiblioteca.js");
+  }
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -410,6 +410,12 @@
           sn = (daGrade && sn) ? { p: q, tipo: "grade" } : (sn && dist(q, sn.p) <= 1e-6 ? sn : null);
         }
       }
+      /* LINHA-GUIA do tubo (25/12/2026, js/hidguias.js): alinha com o que está ao lado e embaixo; em cima de um alvo de ligação o clique é dele */
+      if (sub === "inst" && global.BimInstUI && global.BimInstUI.alinharPonto) {
+        var U0 = global.BimInstUI, noAlvo = !!(U0.alvoEm && U0.alvoEm(cur)) || !!(global.HidSelecaoUI && global.HidSelecaoUI.encaixeDoClique && global.HidSelecaoUI.encaixeDoClique(U0.cfg && U0.cfg.sistema));
+        if (noAlvo) { if (global.HidGuias) global.HidGuias.limpar(); }
+        else { var al = U0.alinharPonto(base.ang || null, q, ev, { desenhar: true }); if (al) { q = P(al.p.x, al.p.z); if (sn && dist(q, sn.p) > 1e-6) sn = null; } }
+      }
       var ref = base.ang || base.snap;
       return { p: q, raw: cur, sn: sn, tol: tol, base: ref, graus: ref && dist(ref, q) > 1e-9 && Bo ? Bo.grausDe(ref, q) : null, dist: ref ? dist(ref, q) : 0, travado: !!(aj && aj.travado),
                lista: lista, tabIdx: cic ? cic.idx : 0, tabN: cic ? cic.n : 0 };

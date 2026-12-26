@@ -425,6 +425,15 @@
         if (g == null) g = daCur.graus;
         var q = Pr().pontoPor(base, d, g);
         caixaEsconder();
+        /* TUBO COM TRAVA no 3D (25/12/2026): o comprimento digitado anda na direção TRAVADA, inclusive em pé — antes o ponto saía sempre no plano */
+        if (!f && edit.sub === "inst" && edit.p1 && edit._travaR && global.BimInstUI && global.BimInstUI.travaAtiva && global.BimInstUI.travaAtiva()) {
+          var R = edit._travaR, vx = R.p.x - R.p1.x, vy = R.p.y - R.p1.y, vz = R.p.z - R.p1.z, L = Math.sqrt(vx * vx + vy * vy + vz * vz);
+          if (L > 1e-4 && d > 0.01) { api.clique({ clientX: 0, clientY: 0, shiftKey: false }, null, V3({ x: edit.p1.x + vx / L * d, z: edit.p1.z + vz / L * d }, edit.p1.y + vy / L * d)); return true; }
+        }
+        if (!f && edit.sub === "inst" && edit.p1 && global.HidParede && global.HidParede.ativo()) {
+          var dp = global.HidParede.direcao();
+          if (dp && d > 0.01 && !inAng.value.trim()) { api.clique({ clientX: 0, clientY: 0, shiftKey: false }, null, V3({ x: edit.p1.x + dp.x * d, z: edit.p1.z + dp.z * d }, edit.p1.y + dp.y * d)); return true; }
+        }
         if (f) { passoComPonto(q); return true; }
         if (!(d > 0.01)) return false;
         if (edit.sub === "parede") api.concluirParede(V3(q));
@@ -1431,7 +1440,12 @@
           adquirir(sp);   /* rastreamento e paralelo: o cursor parado ~0,5 s adquire */
           var base = baseAtual(), pv = sp.p;
           /* parede e viga: a trava orto/ângulo do editor de sempre (botão Orto, ∠) vale também aqui */
-          if (!ferramenta() && edit.p1 && (edit.sub === "parede" || edit.sub === "viga")) { var q = api.ajustar(V3(sp.p), e); pv = { x: q.x, z: q.z }; }
+          if (!ferramenta() && edit.p1 && (edit.sub === "parede" || edit.sub === "viga" || edit.sub === "inst")) { var q = api.ajustar(V3(sp.p), e); pv = { x: q.x, z: q.z }; }
+          /* LINHA-GUIA do tubo no 3D (25/12/2026): com o 1º ponto, a prévia (js/bim.js editTuboPrev) já alinha; antes dele, o marcador vai para o ponto alinhado */
+          if (!ferramenta() && edit.sub === "inst" && !edit.p1 && global.BimInstUI && global.BimInstUI.alinharPonto) {
+            var al = global.BimInstUI.alinharPonto(null, { x: pv.x, y: edit.base, z: pv.z }, e, { desenhar: true });
+            if (al) { pv = al.p; mostrarMarca({ p: pv, tipo: null }); }
+          }
           if (ferramenta()) { if (pr.passo !== "sel") fantasma(sp.p); }
           else if (edit.p1) elastico(pv);
           if (base && pr.passo !== "pos") caixaMostrar(e, base, pv);

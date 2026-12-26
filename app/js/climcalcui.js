@@ -138,8 +138,13 @@
     if (!b || !b.editarLote) { E.msg = { k: "erro", t: "O editor do BIM não está disponível para aplicar." }; redesenhar(); return false; }
     if (!ops.length) { E.msg = { k: "info", t: "Nada a aplicar." }; redesenhar(); return false; }
     var ids = ops.map(function (o) { return o.id; });
+    var antes = idsExistentes(modelo());
     var ok = b.editarLote({ op: "lote", id: "clim-" + String(new Date().getTime()), origem: "climatizacao", ops: JSON.parse(JSON.stringify(ops)) });   // um lote = uma entrada de desfazer
     if (!ok) { E.msg = { k: "erro", t: "O editor recusou as alterações." }; redesenhar(); return false; }
+    /* 26/12/2026: dreno que encontra outro dreno é DIVIDIDO pelo motor (js/biminst.js cria o pedaço id + "b"): o pedaço não está nas ops e
+       ficava esquecido no modelo depois de "Desfazer a aplicação" (e bloqueava o memorial: "o modelo mudou"). Entra só o que nasceu aqui (clim-…). */
+    var pedacos = Object.keys(idsExistentes(modelo())).filter(function (id) { return !antes[id] && id.indexOf(PREFIXO) === 0 && ids.indexOf(id) < 0; });
+    ids = ids.concat(pedacos);
     var inv = []; for (var i = ids.length - 1; i >= 0; i--) inv.push({ op: "apagar", id: ids[i] });
     E.aplicado = { rotulo: rotulo, ids: ids, opsDesfazer: inv };
     E.msg = { k: "ok", t: rotulo + ": " + ops.length + " operação(ões) no modelo. Ctrl+Z (ou \"Desfazer a aplicação\") desfaz tudo de uma vez." };

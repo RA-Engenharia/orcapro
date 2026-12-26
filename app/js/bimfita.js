@@ -166,7 +166,7 @@
     c("ctx-ed-dividir", "Dividir\ntubo", "regua", "Parte o tubo selecionado em dois, a uma distância da ponta, SEM luva (nenhuma conexão a mais). No botão direito sobre o tubo na planta, divide no ponto clicado. Atalho: DV."),
     c("ctx-ed-unir", "Unir\ntubos", "link", "Une dois tubos em linha (o 2º com Ctrl+clique; ou um tubo que encosta noutro) num só: mesmo sistema, DN e material, e nenhum tê, peça ou registro no nó. A luva do nó sai do orçamento. Atalho: UN."),
     c("ctx-ed-estender", "Estender\naté", "eixo", "A ponta solta do 1º tubo selecionado cresce na própria direção até o eixo do 2º (Ctrl+clique) e liga: tê na água, junção de 45° no esgoto (com a declividade). Recusa dizendo a cota ou o ângulo que não fecha. Atalho: ET."),
-    c("ctx-ed-desvio", "Desvio\n45°", "angulo", "No tubo deitado: 45° + reta paralela + 45° (4 joelhos de 45°). Lateral em qualquer sistema (o esgoto mantém a declividade pelo caminho mais longo); por cima ou por baixo só na água. Tab troca a opção. Atalho: DS."),
+    c("ctx-ed-desvio", "Desvio\n45°", "angulo", "No tubo deitado: 45° + reta paralela + 45° (4 joelhos de 45°). Abre a janela com lado A, lado B, por cima e por baixo à vista, as duas medidas para digitar e a prévia na hora; o que não dá aparece apagado com o motivo. Lateral em qualquer sistema (o esgoto mantém a declividade pelo caminho mais longo); por cima ou por baixo só na água. Enter aplica, um Ctrl+Z desfaz. Atalho: DS."),
     c("ctx-ed-alinhar", "Alinhar\ncota", "camadas", "Põe os tubos de água selecionados na cota do ÚLTIMO selecionado (Ctrl+clique), pelo eixo, topo ou fundo (Tab). As verticais ligadas esticam ou encolhem. O esgoto fica de fora: a cota vem da declividade. Atalho: AT."),
     c("ctx-ed-unirconexao", "Unir à\nconexão", "link", "Unir à conexão: clique no que fica ESTÁTICO — caixa, ralo, conexão (joelho, tê, junção) ou aparelho, do traçado ou de família — e depois no TUBO. Ele vem até o ponto de ligação livre mais perto, mantendo a inclinação que tinha. Sem nada ligado e sem mexer na inclinação de outros tubos: faz direto. Com tubos ligados (ou se mexer na inclinação de algum): pergunta A mover tudo junto (cada trecho mantém a inclinação; o que sai de ponto fixo só ganha inclinação e é nomeado) ou B ajustar só o tubo (a inclinação dele muda e é dita). Caixa de família precisa ter prolongador para descer. Um Ctrl+Z desfaz tudo. Esc cancela. Atalho: UB."),
     c("ctx-ed-inspecao", "Ponto de\ninspeção", "buscar", "Põe o tê de inspeção do catálogo no tubo de esgoto deitado (NBR 8160) — só onde a peça existe (DN 75, 100 e 150). Entra no orçamento. Atalho: TS."),
@@ -332,7 +332,7 @@
   ];
   var ABA_INSTALACOES = [
     /* 25/12/2026: "Instalações do IFC" veio para a coluna do "Tubos do DWG" (as duas trazem rede de fora): sozinha no Projeto inteligente abria uma coluna de ~130 px */
-    { nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo", "ifc-instalacoes-hid"] },
+    { nome: "Hidrossanitário", ids: ["componentes", "tubo", "hid-parede", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo", "ifc-instalacoes-hid", "hid-desvio45", "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar"] },
     /* rodada 5: "Traçar neste ambiente" e "Traçar o projeto todo" (js/hidkitui.js) já se diziam deste painel e caíam no "Mais" */
     /* rodada 6 (11/12/2026): o "Auditar ambientes" é VERIFICAÇÃO e foi para o Verificar e documentar — sozinho numa coluna aqui ele
        alargava o painel em ~140 px e, a 1440 px, o Verificar e documentar ia inteiro para o "Mais painéis" */
@@ -445,7 +445,20 @@
     { nome: "Detalhe 2D", ids: ["detalhe-area", "p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
     /* B3 (01/12): o desenho na folha tem painel próprio — sem estar aqui ia para "Mais" e ninguém achava. Rodada 8: veio da Folhas para
        cá — linha, retângulo, círculo, imagem, norte, escala e nuvem são desenho 2D, como a linha de detalhe */
-    { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
+    { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo",
+      { grupo: "folha-formas", rotulo: "Formas", icone: "editar", grande: true, dica: "Polilinha, arco, elipse, polígono regular, seta e hachura na folha (orto F8, encaixe F3, medida digitada).",
+        itens: ["folha-polilinha", "folha-arco", "folha-elipse", "folha-poligono", "folha-seta", "folha-hachura"] },
+      { grupo: "folha-cotar", rotulo: "Cotar", icone: "regua", grande: true, dica: "Cotas na folha (na escala da vista embaixo) e chamada com várias setas.",
+        itens: ["folha-cota-linear", "folha-cota-alinhada", "folha-cota-cadeia", "folha-chamada"] },
+      { grupo: "folha-tabelas", rotulo: "Tabela", icone: "tabela", grande: true, dica: "Tabela na folha: livre ou colada do Excel, e quantitativos ligados ao modelo (tubos, conexões, acessórios).",
+        itens: ["folha-tabela", "folha-tab-tubos", "folha-tab-conexoes", "folha-tab-acessorios", "folha-tab-modelo"] },
+      { grupo: "folha-editar", rotulo: "Editar", icone: "editar", grande: true, dica: "Girar, espelhar, repetir, alinhar, distribuir, agrupar, travar e ordem do que está selecionado na folha (Shift+clique soma).",
+        itens: ["folha-ed-girar", "folha-ed-espelhar", "folha-ed-repetir", "folha-ed-alinhar", "folha-ed-distribuir", "folha-ed-agrupar", "folha-ed-desagrupar", "folha-ed-travar", "folha-ed-soltar", "folha-ed-frente", "folha-ed-tras", "folha-ed-vistas-x", "folha-ed-vistas-y"] },
+      { grupo: "folha-bib", rotulo: "Biblioteca", icone: "estrela", grande: true, dica: "Detalhes típicos, símbolos, legenda, notas gerais e os seus blocos.",
+        itens: ["folha-biblioteca", "folha-salvar-bloco", "folha-legenda", "folha-notas"] },
+      { grupo: "folha-saida", rotulo: "Folha", icone: "prancha", dica: "Formato do papel digitado e exportação em PNG.",
+        itens: ["folha-formato", "folha-renumerar", "folha-png"] },
+      "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
     { nome: "Revisões", ids: ["p7-nuvem", "p7-revisoes"] },
     { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }
   ];
@@ -518,6 +531,7 @@
     "tracar-auto": "Traçado\nautomático",
     /* rodada 6: "Tubos pelas linhas do DWG" alargava a 2ª pilha do painel Hidrossanitário em ~50 px (a dica diz o resto) */
     "hid-cad-tubo": "Tubos do DWG",
+    "hid-parede": "Na parede",
     /* rodada 5: no painel "Cálculo e critérios" o "do pré-lançamento" (≈ 90 px) empurrava o Projeto estrutural para o "Mais" (a dica diz tudo) */
     "conc-criterios": "Critérios"
   };

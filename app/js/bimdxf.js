@@ -1190,7 +1190,17 @@
     /* outros blocos: o contorno e o título (imagem/foto não vai para o DXF) */
     (folha.blocos || []).forEach(function (b) {
       if (b.tipo === "viewport") return;
-      if (b.tipo === "texto") { (b.linhas || []).forEach(function (l, i) { doc.texto(cTx, b.x, Y(b.y + 3 + i * 3.6), 2.0, l, 0, false); }); return; }
+      if (b.tipo === "texto") {
+        /* texto da folha: altura, cor, alinhamento e campos como no PDF (itálico e fonte de máquina não existem no estilo do DXF) */
+        var campos = PR && PR.camposDoTexto ? PR.camposDoTexto(pr, folha, opts.projeto, opts.empresa) : null, hm = b.alt > 0 ? b.alt : 2.0, passo = b.alt > 0 ? b.alt / 0.716 * 1.3 : 3.6;
+        var camT = b.cor ? doc.camada("FOLHA-TEXTO-C" + aciDe(b.cor), 0.18, null, aciDe(b.cor)) : cTx;
+        (b.linhas || []).forEach(function (l, i) {
+          if (campos && PR.autotexto) l = PR.autotexto(l, campos);
+          var tx = b.x; if (b.alinh === "centro") tx = b.x + b.w / 2; else if (b.alinh === "direita") tx = b.x + b.w - String(l).length * hm * 0.85;
+          doc.texto(camT, tx, Y(b.y + (b.alt > 0 ? b.alt / 0.716 + i * passo : 3 + i * passo)), hm, l, 0, b.alinh === "centro");
+        });
+        return;
+      }
       if (b.tipo === "tabela") { tabelaDxf(doc, cCar, cTx, b, Y); return; }
       if (b.tipo === "desenho") { desenhoDxf(doc, b, Y, cTx, opts); return; }
       ret(cCar, b.x, b.y, b.w, b.h);
@@ -1221,12 +1231,24 @@
     var FDx = global.FolhaDesenho; if (!FDx) return;
     var esp = b.esp || 0.25, aci = aciDe(b.cor), nome = "FOLHA-DESENHO-" + String(esp).replace(".", "_") + "-C" + aci, cam = doc.camada(nome, esp, null, aci);
     FDx.primitivas(b).forEach(function (q) {
-      var e = null;
-      if (q.t === "linha") e = doc.linha(cam, q.p[0], Y(q.p[1]), q.p[2], Y(q.p[3]));
-      else if (q.t === "poli") e = doc.poli(cam, q.pts.map(function (p) { return [p[0], Y(p[1])]; }), q.fechada);
-      else if (q.t === "circulo") e = doc.circulo(cam, q.x, Y(q.y), q.r);
-      else if (q.t === "texto") doc.texto(cTx, q.x, Y(q.y), q.h * 0.7, q.s, 0, q.centro);
-      if (e && b.trac) e.lt = "TRACEJADO";
+      var e = null, c = cam, ac = aci;
+      if (q.so === "encaixe") return;   /* contorno que só existe para clicar (hachura sem borda) */
+      /* FOLHA MANUAL (26/12): a primitiva pode ter pena própria (traço da hachura mais fino que a borda) */
+      /* ...e a própria cor (detalhes da biblioteca): camada por cor, para a pena sair certa */
+      var acq = q.cor && q.t !== "texto" ? aciDe(q.cor) : aci;
+      if ((q.esp && q.esp !== esp) || acq !== aci) c = doc.camada("FOLHA-DESENHO-" + String(q.esp || esp).replace(".", "_") + "-C" + acq, q.esp || esp, null, acq);
+      if (q.preench && q.pts && !q.semDxf) doc.hachura(c, [q.pts.map(function (p) { return [p[0], Y(p[1])]; })], null, true, { cor: q.preench, aci: aciDe(q.preench) });
+      if (q.t === "linha") e = doc.linha(c, q.p[0], Y(q.p[1]), q.p[2], Y(q.p[3]));
+      else if (q.t === "poli") { if (!q.semTraco) e = doc.poli(c, q.pts.map(function (p) { return [p[0], Y(p[1])]; }), q.fechada); }
+      else if (q.t === "circulo") { e = doc.circulo(c, q.x, Y(q.y), q.r); if (q.cheio && q.r > 0) { var anel = []; for (var k = 0; k < 8; k++) anel.push([q.x + q.r * Math.cos(k * Math.PI / 4), Y(q.y) + q.r * Math.sin(k * Math.PI / 4)]); doc.hachura(c, [anel], null, true); } }
+      else if (q.t === "arco") e = doc.arco(c, q.x, Y(q.y), q.r, q.a0, q.a1);   /* mesmo sentido anti-horário do FolhaGeom: só o y troca */
+      else if (q.t === "texto") {
+        /* TEXT do DXF nasce no começo ou no meio da linha de base; "end" recua a largura estimada (0,6 da altura por letra) */
+        var alt = q.h * 0.7, ang = q.ang || 0, tx = q.x, ty = Y(q.y), larg = q.ancora !== "end" ? 0 : global.SvgPdf && global.SvgPdf.largura ? global.SvgPdf.largura(String(q.s), q.h, !!q.negrito) : String(q.s).length * alt * 0.85;
+        if (larg) { tx -= larg * Math.cos(ang * Math.PI / 180); ty -= larg * Math.sin(ang * Math.PI / 180); }
+        doc.texto(q.cor ? doc.camada("FOLHA-TEXTO-C" + aciDe(q.cor), 0.18, null, aciDe(q.cor)) : cTx, tx, ty, alt, q.s, ang, q.ancora ? q.ancora === "middle" : q.centro);
+      }
+      if (e && ((b.trac && q.trac !== false && !q.motivo) || q.dash)) e.lt = "TRACEJADO";
     });
     if (b.forma === "imagem") {
       /* 30/11/2026: a imagem VAI para o DXF, vetorizada em SOLIDs de cor verdadeira (js/dxfraster.js); o raster vem pronto de fora (b._raster ou opts.rasters[chave]) porque decodificar pixels exige navegador */
