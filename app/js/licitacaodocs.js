@@ -858,12 +858,65 @@
        - Unidade diferente da do item ou soma zero: não abre. */
     /* regime: o das tabelas do edital; sem ele, o do orçamento; sem ele, o da tabela de encargos do órgão (que diz o próprio regime) */
     var regimeProj = regimeProjeto(leitura, orc);
-    var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMoCoef = 0, daBaseMotivo = {};
+    var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMoCoef = 0, daBasePorIgual = 0, daBaseMotivo = {};
     /* 27/11/2026: o motivo de cada item que NÃO abriu pela base vai escrito na pendência (antes: só "UF, competência ou regime") */
     function naoAbriu(m) { daBaseRegime++; daBaseMotivo[m] = (daBaseMotivo[m] || 0) + 1; return null; }
     function txtReg(r) { return r === true ? "desonerado" : (r === false ? "não desonerado" : "não informado"); }
     function regimeOk(r) { return regimeProj !== null && (r === true || r === false) && r === regimeProj; }
     function ufOk(u) { var x = s(u).toUpperCase(); return !!(x && ufOrcamento && x === ufOrcamento); }
+    /* 26/12/2026: "Fechar em um valor" só no material. O item guarda as parcelas de depois do fechamento; a CPU aberta pela base levava o fator
+       ÚNICO e a hora do servente saía de 25,80 para 22,54 num desconto que foi só em material (100 de 111 CPUs da CAERN), com o resumo MO/MAT/EQ
+       diferente do da planilha. Aqui são dois passos: (1) o que mexeu em TUDO (desconto linear, fechar em todos os itens) é um fator só, em
+       todos os insumos; (2) o que sobra é da parcela escolhida, e só os insumos dela levam.
+       ⚠ O fator do passo 1 não se tira da parcela pequena: num item de R$ 0,28, os 10% do linear na mão de obra são menos de um centavo, pareciam
+       arredondamento, e a hora do servente VOLTAVA ao preço cheio (15,66 -> 18,46). Por isso ele vem do custo do item antes do fechamento.
+       ⚠ A divisão de ANTES é a que o ÓRGÃO mandou (it.orgao, gravada na importação), e só sem ela a da base: medindo contra a base, a diferença
+       de classificação entre os dois passaria por ajuste.
+       Devolve "ok", "igual" (o item não foi mexido por parcela: o fator único é o certo) ou "" (não separa: fator único, com pendência). */
+    var FxDoc = _dep("Fechamento"), mexidas = (FxDoc && FxDoc.parcelasMexidas) ? FxDoc.parcelasMexidas(orc) : [], custoAntesFx = (FxDoc && FxDoc.custosAntes) ? FxDoc.custosAntes(orc) : {};
+    var fechouValor = !!(orc.fechamento || orc.fechamentoAnterior);
+    var dscDoc = lic.descontoLinear || lic.descontoItens || lic.readequadaAoLance || null, regraMoCoef = !!dscDoc && !dscDoc.incidencia && dscDoc.moCoeficiente === true;
+    /* o fator do desconto linear: com a regra da mão de obra pelo coeficiente, a hora fica a da tabela; sem ela (ou sem MO), vai no unitário */
+    function escalarLinear(ins, k) {
+      var r = (regraMoCoef && global.Licitacao && global.Licitacao.escalarInsumosMO) ? global.Licitacao.escalarInsumosMO({ insumos: ins }, k) : { mo: 0 };
+      if (r.mo) daBaseMoCoef++; else escalarTodos(ins, k);
+    }
+    function escalarPelaParcela(it, c, ins, sm, cu, orgCusto) {
+      var P = ["custoMO", "custoMAT", "custoEQ"], tb = 0, ti = 0, p0 = {}, difs = {}, maior = "", fora0 = 0, fora1 = 0, k = 1;
+      var cuFx = nm(custoAntesFx[it.id]), org = it.orgao || {}, antes = { custoMO: nm(org.mo), custoMAT: nm(org.mat), custoEQ: nm(org.eq) };
+      P.forEach(function (p) { ti += nm(it[p]); });
+      if (!(ti > 0)) return "igual";
+      if (!(antes.custoMO + antes.custoMAT + antes.custoEQ > 0)) antes = c;
+      P.forEach(function (p) { tb += nm(antes[p]); });
+      if (!(tb > 0) || Math.abs(ti - cu) > 0.02) return "";
+      P.forEach(function (p) {
+        p0[p] = nm(antes[p]) / tb * sm;
+        if (mexidas.indexOf(p) < 0) { fora0 += p0[p]; fora1 += nm(it[p]); }
+      });
+      /* 2 centavos: o que a repartição das parcelas pode deixar de sobra. O k0 é o MESMO fator que o documento dava antes do fechamento
+         (kf, abaixo): assim o que o fechamento não mexeu sai igual ao documento de antes dele */
+      var folga = 0.021 + Math.abs(sm - orgCusto), k0 = Math.abs(cuFx - orgCusto) <= 0.005 ? 1 : cuFx / (Math.abs(sm - orgCusto) <= 0.01 ? orgCusto : sm);
+      if (fora0 > 0) k = Math.abs(k0 * fora0 - fora1) <= folga ? k0 : fora1 / fora0;
+      if (Math.abs(k - 1) < 1e-9) k = 1;
+      var resto = cu - k * sm;
+      mexidas.forEach(function (p) {
+        if (!(p0[p] > 0)) return;
+        difs[p] = nm(it[p]) - k * p0[p]; resto -= difs[p]; p0[p] *= k;
+        if (!maior || Math.abs(difs[p]) > Math.abs(difs[maior])) maior = p;
+      });
+      if (!maior) return "igual";
+      difs[maior] += resto;
+      var guarda = ins.map(function (x) { return [x.custoUnitario, x.custoTotal, x.coeficiente]; }), nMo = daBaseMoCoef;
+      if (k0 !== 1) escalarLinear(ins, k0);
+      if (Math.abs(k / k0 - 1) > 1e-9) escalarTodos(ins, k / k0);   // fechamento em todos os itens: no unitário, como na composição gravada
+      if (FxDoc.moverComposicao(ins, difs, p0)) return "ok";
+      ins.forEach(function (x, n) { x.custoUnitario = guarda[n][0]; x.coeficiente = guarda[n][2]; if (x.custoTotal != null) x.custoTotal = guarda[n][1]; });
+      daBaseMoCoef = nMo;
+      return "";
+    }
+    function escalarTodos(ins, k) {
+      ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * k * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
+    }
     function composicaoDaBase(it, Ln, fonteRaw, ehSeinfra, orgCusto) {
       var cod = s(Ln.codigo || it.codigo);
       if (!cod || cod === "—") return null;
@@ -944,7 +997,7 @@
         /* revisão 10/12: SEM desconto (custo do item = custo do órgão) a CPU provada pelo órgão não leva fator nenhum: os preços dos
            insumos ficam os da tabela e só o centavo de cada linha é acertado (abaixo); não fechando assim, não abre. */
         if (provadaPeloOrgao && orgCusto !== null && Math.abs(cu - orgCusto) <= 0.011) acertoSoCentavo = true;
-        else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > 0.011) {
+        else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > (fechouValor ? 0.005 : 0.011)) {   // item que o fechamento baixou em 1 centavo saía "Sem detalhamento"
           /* 02/12/2026 (CAERN, revisão): o órgão TRUNCA cada linha, e a soma cheia da CPU passa alguns centavos do custo dele. O fator sobre
              o custo truncado levava essa sobra junto e ~300 de 697 saíam "Sem detalhamento" com 10% de desconto. A base já provou que é a
              do órgão (fecha(orgCusto)); o fator que leva a CPU ao custo do ITEM é sobre a soma dela mesma. */
@@ -956,12 +1009,16 @@
              essa escolha, o k vai no custo unitário como antes. */
           /* revisão 01/12: vale também a READEQUADA ao lance (a próxima peça que a licitante entrega); desconto concentrado
              (só material/MO/equipamento) não liga a regra; desconto gravado antes da escolha existir (sem o campo) = sem a regra,
-             como os itens dele foram feitos. Fechar valor por cima: fica como antes (o fator dele já quebra a regra da MO). */
-          var dsc = lic.descontoLinear || lic.descontoItens || lic.readequadaAoLance || null;
-          var moCoefDoc = !!dsc && !orc.fechamento && !dsc.incidencia && dsc.moCoeficiente === true;
-          var rMO = (moCoefDoc && global.Licitacao && global.Licitacao.escalarInsumosMO) ? global.Licitacao.escalarInsumosMO({ insumos: ins }, kf) : { mo: 0 };
-          if (rMO.mo) daBaseMoCoef++;
-          else ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
+             como os itens dele foram feitos.
+             26/12/2026: "Fechar em um valor" por cima só tira a regra do item cujo CUSTO ele mexeu por igual (o fator dele vai no unitário).
+             Fechamento no BDI não mexe em custo, e o de uma parcela só separa (escalarPelaParcela): nos dois a hora continua a da tabela. */
+          var cuFx0 = nm(custoAntesFx[it.id]);
+          if (!(cuFx0 > 0) || Math.abs(cuFx0 - cu) <= 0.005) escalarLinear(ins, kf);
+          else {
+            var porParc = mexidas.length ? escalarPelaParcela(it, c, ins, sm, cu, orgCusto) : "igual";
+            if (porParc !== "ok") escalarTodos(ins, kf);
+            if (!porParc) daBasePorIgual++;
+          }
           sm = soma(); daBaseEsc++; escalou = true;
         }
         /* sobra de centavo da conta em 4 casas (coeficiente grande x unitário): cada linha imprime o valor ao centavo, para baixo ou para
@@ -1150,7 +1207,7 @@
       /* administração no formato do edital: fecha o centavo ANTES de repartir as categorias (usa os mesmos insumos) */
       var adm = null;
       if (it.composicaoOrgao && it.composicaoOrgao.formato === "administracao") {
-        adm = fecharAdministracao(it.composicaoOrgao, ins, nm(Ln.custoUnitario), !(lic.descontoLinear || lic.descontoItens || orc.fechamento));
+        adm = fecharAdministracao(it.composicaoOrgao, ins, nm(Ln.custoUnitario), !(lic.descontoLinear || lic.descontoItens || fechouValor));
         if (!adm) pend.dados.push("Item " + numeroDoc + " (" + s(Ln.codigo) + "): a composição da administração (formato do edital) não fecha com o custo da planilha, diverge dos totais impressos pelo órgão (sem desconto) ou veio incompleta (" + R(nm(Ln.custoUnitario)) + ") ou veio incompleta; saiu no formato comum. Conferir.");
         else {
           adm.pu = Ln.precoUnit; adm.pt = Ln.precoTotal; adm.qtd = Ln.quantidade; adm.unidade = s(Ln.unidade);
@@ -1221,6 +1278,7 @@
     if (daBaseEsc) pend.dados.push(daBaseEsc + " composição(ões) da base reescalada(s) pelo fator do desconto do item (o mesmo dos itens com composição do órgão).");
     if (daBaseMoCoef) pend.dados.push(daBaseMoCoef + " dessas com a mão de obra pelo coeficiente (custo/hora da tabela mantido), como os itens com composição do órgão.");
     if (codConsertado.length) pend.dados.push("Código de insumo lido pela metade no PDF do órgão e acertado pela base (mesmo final e mesma descrição): " + codConsertado.slice(0, 12).join("; ") + (codConsertado.length > 12 ? "…" : "") + ".");
+    if (daBasePorIgual) pend.dados.push(daBasePorIgual + " composição(ões) da base em que não foi possível mexer só na parcela escolhida no \"Fechar em um valor\": nelas todos os insumos levaram o mesmo fator, inclusive a mão de obra. Conferir a hora de mão de obra antes de entregar.");
     if (daBaseNao.length) pend.dados.push(daBaseNao.length + " item(ns) com composição na base que NÃO fecha com o custo do item (diferença acima de R$ 0,01, mesmo com o fator do desconto): saem sem detalhamento. " + daBaseNao.slice(0, 8).join("; ") + (daBaseNao.length > 8 ? " e mais " + (daBaseNao.length - 8) : "") + ". Conferir.");
     if (daBaseRegime) pend.dados.push(daBaseRegime + " item(ns) sem composição no pacote NÃO foram abertos pela base e saem \"Sem detalhamento\". Motivo: " +
       Object.keys(daBaseMotivo).map(function (m) { return m + " (" + daBaseMotivo[m] + ")"; }).join("; ") + ". Corrija no orçamento (⚙ Parâmetros: UF e regime) ou envie o certame de novo ao OrçaPRO.");

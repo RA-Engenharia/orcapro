@@ -60,6 +60,8 @@
     ["PCE", "chamada-detalhe chamada-circular"],
     /* DETALHE por retângulo: abre a planta de trabalho sozinho, de onde quer que se esteja */
     ["3PCED", "hid-detalhe detalhe-area"],
+    /* VISTA DE CÁLCULO (js/hidvistacalcui.js): pinta o 3D e a planta; na folha e na tabela não há o que pintar */
+    ["3PCED", "hid-vista-calculo"],
     /* desenho no papel da folha (js/bimfolhaui.js: "Abra uma folha") */
     ["F", "folha-linha folha-retangulo folha-circulo folha-imagem folha-norte folha-escala folha-nuvem folha-polilinha folha-arco folha-elipse folha-poligono folha-seta folha-hachura folha-cota-linear folha-cota-alinhada folha-cota-cadeia folha-chamada folha-tabela folha-tab-tubos folha-tab-conexoes folha-tab-acessorios folha-tab-modelo folha-biblioteca folha-salvar-bloco folha-legenda folha-notas folha-formato folha-png folha-renumerar folha-ed-vistas-x folha-ed-vistas-y folha-ed-girar folha-ed-espelhar folha-ed-repetir folha-ed-alinhar folha-ed-distribuir folha-ed-agrupar folha-ed-desagrupar folha-ed-travar folha-ed-soltar folha-ed-frente folha-ed-tras duplicar-folha excluir-folha"]
   ];

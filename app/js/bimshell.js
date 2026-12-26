@@ -217,7 +217,8 @@
         if (ev.key === "F1" && ev.ctrlKey && !ev.altKey && !ev.metaKey && self._doca) { self._doca.fitaRec(); ev.preventDefault(); return; }
         if (ev.key === "Escape" && !self._focoTravado && self.focoAtivo()) { self.alternarFoco(false); ev.preventDefault(); ev.stopPropagation(); return; }
         if (ev.key === "Escape") { var n = CMD() && CMD().cancelar(); if (n) { self.pintarFita(); ev.preventDefault(); } }
-        else if (ev.key === "Enter") { var c = CMD(); if (c && c.ultimo()) { c.repetir(); self.pintarFita(); ev.preventDefault(); } }
+        /* janela de pergunta aberta: o Enter é do botão com foco (26/12/2026: ele repetia o último comando e o "Excluir" não confirmava) */
+        else if (ev.key === "Enter" && !(alvo.closest && alvo.closest(".modal-bg")) && !document.getElementById("modal-bg")) { var c = CMD(); if (c && c.ultimo()) { c.repetir(); self.pintarFita(); ev.preventDefault(); } }
         else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "z" || ev.key === "Z") && !ev.shiftKey) { self.executar("desfazer"); ev.preventDefault(); }
         else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "y" || ev.key === "Y" || ((ev.key === "z" || ev.key === "Z") && ev.shiftKey))) { self.executar("refazer"); ev.preventDefault(); }
         /* G = grade do chão (fita Vista › Exibir › Grade), sem Ctrl/Alt: o Ctrl+G do navegador fica livre */

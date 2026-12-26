@@ -116,11 +116,13 @@
     /* ------------------------------------------------- seleção e desenho */
     selecionar: function (k, id, vista) {
       this._sel = k ? { k: k, id: id, vista: vista } : null;
+      /* a marca vira a ÚNICA seleção: com um tubo ou uma parede ainda selecionados, o Delete apagaria a peça e não o corte */
+      if (k) { try { if (global.BIM && global.BIM.limpar) global.BIM.limpar(); } catch (eL) {} try { var AN = global.BimAnot2DUI; if (AN && (AN._sels || []).length) AN._sels = []; } catch (eA) {} }
       var Bd = D(); if (!Bd) return;
       Object.keys(Bd._cache).forEach(function (v) { MC.aposDesenhar(v); });
       if (this._sel) {
         var o = this.obj();
-        status((o ? o.nome : "Marca") + " selecionada: arraste para mover, alças nas pontas, ⇅ inverte, ↻ ou Espaço gira; duplo clique abre a vista.");
+        status((o ? o.nome : "Marca") + " selecionada: arraste para mover, alças nas pontas, ⇅ inverte, ↻ ou Espaço gira; duplo clique abre a vista; Delete apaga.");
         this._pintarProps();
       } else {
         try { var S = global.BimShell; if (S && S._estado && S._estado.props && S._estado.props.daMarca) S.pintarProps(null); } catch (e) {}
@@ -173,7 +175,8 @@
         { id: "mc:inv", rotulo: "Olhar para o outro lado", tipo: "sim-nao", valor: !!o.L.inv }
       ] });
       sec.push({ nome: "Vista", params: [
-        { id: "mc:ir", rotulo: "Vista", tipo: "botao", rotuloBotao: "Ir para a vista", fn: function () { self.irParaVista(); } }
+        { id: "mc:ir", rotulo: "Vista", tipo: "botao", rotuloBotao: "Ir para a vista", fn: function () { self.irParaVista(); } },
+        { id: "mc:apagar", rotulo: "Apagar", tipo: "botao", rotuloBotao: "Apagar (Delete)", fn: function () { self.apagar(); } }
       ] });
       S.pintarProps({ daMarca: true, semEditarTipo: true, titulo: o.nome, icone: "corte", secoes: sec,
         onMudar: function (pid, valor) {
@@ -190,6 +193,24 @@
     /* JUNÇÃO 18/10/2026: ao abrir a vista, a marca (que é da planta) deixa de estar selecionada — senão o Propriedades da
        vista aberta continuava mostrando a marca (sem a Espessura das linhas da vista; e2e-bim-desenho2d [d]) */
     irParaVista: function () { var o = this.obj(), Bd = D(); if (!o || !Bd) return false; var vid = o.vistaId; this.selecionar(null); Bd.abrir(vid); return true; },
+
+    /* APAGAR pela marca (26/12/2026, pedido do Rogério: "qualquer detalhamento que foi criado, corte, quando eu clicar nele, deletar, ele ser deletado").
+       A pergunta é a mesma da árvore do projeto (a vista pode ter cota, texto e lugar numa folha), com o foco no botão: Delete e Enter apagam. */
+    apagar: function () {
+      var s = this._sel, Bd = D(), M = M6(), self = this; if (!s || !Bd) return false;
+      if (s.k === "corte") {
+        var c = Bd.estado().cortes.filter(function (x) { return x.id === s.id; })[0]; if (!c || !Bd._pedirExclusao) return false;
+        Bd._pedirExclusao(c);
+      } else { if (!M || !M.pedirExclusao || !M.estado().vistas[s.id]) return false; M.pedirExclusao(s.id); }
+      setTimeout(function () {
+        var d = doc(), bs = d ? d.querySelectorAll(".modal .btn.danger, .modal button.danger, [role=dialog] button.danger") : [], b = bs[bs.length - 1];
+        if (b && b.focus) b.focus();
+        /* apagada: a marca deixa de existir, a seleção também */
+        if (b) b.addEventListener("click", function () { setTimeout(function () { if (self._sel && self._sel.id === s.id && !self._existe(s)) self.selecionar(null); }, 0); });
+      }, 30);
+      return true;
+    },
+    _existe: function (s) { var Bd = D(), M = M6(); return s.k === "corte" ? !!Bd && Bd.estado().cortes.some(function (x) { return x.id === s.id; }) : !!M && !!M.estado().vistas[s.id]; },
 
     /* ----------------------------------------------------------- eventos */
     _vistaDe: function (el) {
@@ -307,6 +328,7 @@
       var self = this, o = this.obj(), F = global.BimFita;
       var itens = [{ tit: o ? o.nome : "Marca" }, { id: "mc-ir", rot: "Ir para a vista", fn: function () { self.irParaVista(); } }];
       if (o && o.tipo === "linha") itens.push({ id: "mc-inv", rot: "Inverter o olhar", fn: function () { self.inverter(); } }, { id: "mc-girar", rot: "Girar 90°", dir: "Espaço", fn: function () { self.girar90(); } });
+      itens.push({ id: "mc-apagar", rot: "Apagar", dir: "Delete", fn: function () { self.apagar(); } });
       var x = ev.clientX, y = ev.clientY;
       if (F && F._abrirMenu) F._abrirMenu({ getBoundingClientRect: function () { return { left: x, top: y, bottom: y, right: x }; }, contains: function () { return false; } }, itens, "marca");
     },
@@ -315,6 +337,8 @@
       var t = ev.target || {};
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable) return;
       if (ev.key === " " || ev.code === "Space") { if (this.obj() && this.obj().tipo === "linha") { this._parar(ev); this.girar90(); } return; }
+      if (doc().querySelector(".modal-bg, .modal-overlay, [role=dialog][aria-modal=true]")) return;   /* a pergunta está aberta: a tecla é dela */
+      if (ev.key === "Delete" || ev.key === "Del") { if (this.apagar()) this._parar(ev); return; }
       if (ev.key === "Escape") this.selecionar(null);
     },
     instalar: function () {

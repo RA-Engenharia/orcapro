@@ -800,7 +800,13 @@
     n.pos = q; n.cascas = (ml.cascas || []).map(function (c) { return c.slice(); });
     return n;
   }
+  /* ⚠ MEMÓRIA DO BARRILETE (26/12/2026, medido no Traçar da casa com caixa d'água): noMemo() guardava, por nó medido, a peça 3D INTEIRA no lugar dela (uma cópia
+     da malha por posição tentada, até 5.000 nós), e quem usa noMemo só lê recuos, faces e bolsas: metade da memória viva do Traçar era malha que ninguém lia.
+     SO_MEDIDA ligada (medirNo: noMemo, facesNo e a regra das juntas do biminst) = a conexão entra no cache SEM a malha, com chave própria ("m"), e as partes não são
+     copiadas para a posição; quem desenha (no()) nunca acha essa entrada. A conta dos recuos não passa pela malha. */
+  var SO_MEDIDA = false;
   function partesTransl(partes, T) { return (partes || []).map(function (pt) { var o = {}; Object.keys(pt).forEach(function (k) { o[k] = pt[k]; }); if (pt.malha) o.malha = malhaTransl(pt.malha, T); return o; }); }
+  function semMalha(partes) { return (partes || []).map(function (pt) { var o = {}; Object.keys(pt).forEach(function (k) { if (k !== "malha") o[k] = pt[k]; }); return o; }); }
   function guardar(k, v) {
     var nb = bytesDeValor(v), ant = CACHE.b.get(k); if (ant != null) CACHE.bytes -= ant;
     CACHE.m.set(k, v); CACHE.b.set(k, nb); CACHE.bytes += nb;
@@ -830,8 +836,25 @@
   }
   /* JOELHO/CURVA DO TUBO DE DESCIDA DA VÁLVULA (15/11/2026): o tubo é BRANCO e a curva do pé é AZUL de fábrica, com anéis (peça de catálogo "tubo de descida com
      joelho azul"): as peças do material pvc_descarga ganham o papel "azulDescarga" (o anel de borracha e as marcas ficam como estão) */
+  /* JOELHO 90° COM VISITA (pedido 162, 26/12/2026). A boca de visita sai no eixo da PONTA (a perna de jusante), do lado oposto a ela, como na foto do catálogo
+     (Amanco 11653, Tigre 26257468). Face a 102 mm do eixo: a altura total 202 mm da tabela Tigre (js/hidcatalogosn.js, joelho90Visita H) menos os 100 mm da ponta; a série R
+     100 × 75 (Amanco 14151) sai a 106 mm. O disco é o plug que a fecha (a peça vai na lista: BimInst.partesConexao). */
+  var VISITA_Z = { 50: 102.3, 75: 106 };
+  function bocaDeVisita(c, eixos, o) {
+    var dnV = num(c.dn2, 0), ex = (eixos || []).filter(function (e) { return e && e.dir; }); if (!dnV || ex.length !== 2) return [];
+    var jus = jusante(ex) || ex[0], d = mul(jus.dir, -1), lv = cotasConexao(c.material, "luva", dnV), linha = cotasConexao(c.material, "joelho90", c.dn);
+    var b = { material: c.material, dn: dnV, de: lv.de, od: lv.od, pb: lv.pb, e: lv.e, junta: lv.junta }, z = VISITA_Z[dnV] || (linha.z || 100), q = [], lod = (o || {}).lod;
+    var m = new Malha(), mA = new Malha(), mT = new Malha(), cam = reta(pv(c), d), segs = segsDe(lod, lv.de);
+    boca(q, z, -1, b); q.reverse();
+    varrer(m, cam, escala(perfilRamal("te", b, raioCorpo(linha), 1, z).concat(q)), segs, false);
+    anelBorracha(mA, cam, z, -1, b, segs);
+    var rP = lv.de / 2, rA = Math.min(lv.od / 2, rP + 3);
+    varrer(mT, cam, escala([[z - lv.pb * 0.6, 0], [z - lv.pb * 0.6, rP], [z + 1, rP], [z + 1, rA], [z + 5, rA], [z + 5, 0]]), segs, false);
+    return [cascaSaida(m)].concat(mA.idx.length ? [cascaSaida(mA, "anel")] : []).concat([cascaSaida(mT)]);
+  }
   function conexao(c, eixos, o) {
     var g = conexaoCaching(c, eixos, o);
+    if (g && c && c.tipo === "joelho90_visita" && g.partes) { var gv = {}; Object.keys(g).forEach(function (k) { gv[k] = g[k]; }); gv.partes = g.partes.concat(bocaDeVisita(c, eixos, o)); g = gv; }
     if (g && c && c.material === "pvc_descarga" && g.partes) g.partes = g.partes.map(function (pt) {
       if (pt.papel && pt.papel !== "corpo") return pt;
       var q = {}; Object.keys(pt).forEach(function (k) { q[k] = pt[k]; }); q.papel = "azulDescarga"; return q;
@@ -845,11 +868,11 @@
     var oo = o || {}, TR = oo.trechos || null;
     var P = pv(c), ex = eixos.map(function (e) { var tr = TR && TR[e.trecho]; return { l: e.lado, d: e.dir, dn: e.dn, m: e.material, p: !!e.passante, x: tr && tr.excentrica ? tr.excentrica : null }; });
     var k = "c" + chaveDe({ c: semCampos(c, ["x", "y", "z", "id", "ramos", "juntaDe", "nome", "sinapi", "codigo"]), e: ex, o: semCampos(oo, ["trechos"]) });
-    var h = achar(k);
+    var h = achar(k) || (SO_MEDIDA ? achar("m" + k) : null);
     if (h) {
       CACHE.acertos++;
       var r = {}; Object.keys(h).forEach(function (x) { r[x] = h[x]; });
-      r.partes = partesTransl(h.partes, P);
+      r.partes = SO_MEDIDA ? h.partes : partesTransl(h.partes, P);   /* na medida só se lê */
       r.portas = h.portas.map(function (pt) { var q = {}; Object.keys(pt).forEach(function (x) { q[x] = pt[x]; }); var e = eixos[pt._eixo]; if (e) { q.trecho = e.trecho; q.lado = e.lado; } delete q._eixo; return q; });
       return r;
     }
@@ -862,8 +885,8 @@
     });
     if (portasRel.some(function (q) { return q._eixo == null; })) return g;   /* porta sem eixo conhecido: não guarda */
     var rel = {}; Object.keys(g).forEach(function (x) { rel[x] = g[x]; });
-    rel.partes = partesTransl(g.partes, mul(P, -1)); rel.portas = portasRel;
-    guardar(k, rel);
+    rel.partes = SO_MEDIDA ? semMalha(g.partes) : partesTransl(g.partes, mul(P, -1)); rel.portas = portasRel;
+    guardar(SO_MEDIDA ? "m" + k : k, rel);
     return g;
   }
 
@@ -974,7 +997,7 @@
     var cc = {}; Object.keys(c).forEach(function (k) { cc[k] = c[k]; }); cc.x = 0; cc.y = 0; cc.z = 0; cc.ramos = ids;
     /* a peça sintética do traçado já DECLARA quem chega e quem sai (ramos[i].chega): o caimento não manda aqui — sem isso o
        prédio inteiro descia 13 cm e a ventilação caía dentro da caixa sifonada (test-hid-predio, 14/11/2026) */
-    var r0 = null; SEM_GRAVIDADE++; try { r0 = no([cc], T, { tol: 1e-6 }); } catch (e) { r0 = null; } finally { SEM_GRAVIDADE--; }
+    var r0 = null; SEM_GRAVIDADE++; try { r0 = medirNo([cc], T, { tol: 1e-6 }); } catch (e) { r0 = null; } finally { SEM_GRAVIDADE--; }
     return ids.map(function (id, i) { if (!r0) return null; var f = ramos[i].passante ? null : (r0.faces || {})[id + ":" + (ramos[i].chega ? 1 : 0)]; return f == null ? null : f; });
   }
   /* JOELHO DN 40 SN pela ficha (Tigre FT Esgoto Série Normal p.7: A = 39, B = 18, C = 21): o perfil medido tinha a bolsa de 15 mm (conector em 23,8) e a face em 38,8. A bolsa passa a ter
@@ -1643,7 +1666,7 @@
   var GARANTIA = { ligada: true };
   /* perf 16/11/2026: o MESMO nó (as mesmas conexões, os mesmos trechos que ele toca, as mesmas opções) é medido milhares de vezes pelo Traçar (encaixe/folga a cada passada): 84% das chamadas repetiam um nó já medido.
      noMemo = no() com memória por CONTEÚDO (a chave leva as conexões, os trechos que elas citam e as opções — qualquer op que mude o nó muda a chave, então nunca devolve conta velha). Só para quem LÊ recuos/faces/bolsas
-     (o objeto é compartilhado: quem desenha o 3D e pode mexer nas partes continua chamando no()). */
+     (o objeto é compartilhado e vem SEM as partes: quem desenha o 3D continua chamando no()). */
   var NM = { m: {}, n: 0, t: 0 };
   function noMemo(lista, trechosPorId, o) {
     var ag = Date.now(), k = null; if (ag - NM.t > 60000 || NM.n > 5000) { NM.m = {}; NM.n = 0; } NM.t = ag;
@@ -1652,7 +1675,14 @@
       k = JSON.stringify([lista, refs, o || null, CACHE.ligado]);
     } catch (eK) { return no(lista, trechosPorId, o); }
     var h = NM.m[k]; if (h !== undefined) return h.r;
-    var r = no(lista, trechosPorId, o); NM.m[k] = { r: r }; NM.n++; return r;
+    var r = medirNo(lista, trechosPorId, o); NM.m[k] = { r: r }; NM.n++; return r;
+  }
+  /* o nó só MEDIDO: os mesmos recuos, faces e bolsas do no(), sem as partes 3D (nem no resultado nem no cache) */
+  function medirNo(lista, trechosPorId, o) {
+    var r, antes = SO_MEDIDA; SO_MEDIDA = true;
+    try { r = no(lista, trechosPorId, o); } finally { SO_MEDIDA = antes; }
+    if (r) r.pecas = r.pecas.map(function (p) { return { id: p.id, aConferir: p.aConferir, cotas: p.cotas }; });
+    return r;
   }
   function no(lista, trechosPorId, o) {
     o = o || {};
@@ -1678,7 +1708,7 @@
         /* a peça do PERFIL MEDIDO já traz a luva da família como parte própria (luvaEixo): ela vira a peça da luva */
         var iE = eixos.indexOf(e), pLuva = g.partes.filter(function (pt) { return pt.luvaEixo != null && pt.luvaEixo === iE; });
         if (lv) {   /* PONTA + LUVA (padrão): a luva recebe a ponta e o tubo que segue — sem bolsa do tubo */
-          var lg = pLuva.length ? { partes: lv.invertida ? espelharLuva(pLuva, P, p.dir) : pLuva, recuo: p.recuo, cotas: cotasConexao(princ.material, "luva", e ? e.dn : princ.dn), aConferir: false }
+          var lg = pLuva.length ? { partes: lv.invertida && !SO_MEDIDA ? espelharLuva(pLuva, P, p.dir) : pLuva, recuo: p.recuo, cotas: cotasConexao(princ.material, "luva", e ? e.dn : princ.dn), aConferir: false }
             : (p.produto && luvaProduto(princ.material, e ? e.dn : princ.dn, P, p.dir, p.z / MM, o.lod)) || luvaNaPonta(princ.material, e ? e.dn : princ.dn, P, p.dir, p.z / MM, !!lv.invertida, o.lod);
           out.pecas.push({ id: lv.id, partes: lg.partes, aConferir: lg.aConferir, cotas: lg.cotas });
           recuo({ trecho: p.trecho, lado: p.lado, recuo: lg.recuo, z: Math.max(num(p.z, 0), lg.recuo) });   /* z: até onde a peça vai no eixo (a luva) — a conferência do encaixe */
@@ -2705,7 +2735,7 @@
     Malha: Malha, varrer: varrer, _varrerLento: varrerLento, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,   /* caixaM: a caixa de inspeção de alvenaria (js/hidcigeo.js) */
     cotasTubo: cotasTubo, cotasConexao: cotasConexao, aparencia: aparencia,
     conexaoBruta: conexaoBruta, tipoBaseGeo: tipoBaseGeo, dados: dados,   /* js/biminstgeoreal-agua.js */
-    tubo: tubo, eixosDoNo: eixosDoNo, conexao: conexao, conexaoProduto: conexaoProduto, perfilProduto: perfilProduto, luvaProduto: luvaProduto, bucha: bucha, no: no, noMemo: noMemo, luvaNaPonta: luvaNaPonta, temPonta: temPonta, peca: peca, corpoPeca: corpoPeca, cotasPeca: cotasPeca, alcanceDerivacao: alcanceDerivacao, faceProduto: faceProduto, facesNo: facesNo, registro: registro, pecaSimples: pecaSimples, marcador: marcador, perfilRamal: perfilRamal,
+    tubo: tubo, eixosDoNo: eixosDoNo, conexao: conexao, conexaoProduto: conexaoProduto, perfilProduto: perfilProduto, luvaProduto: luvaProduto, bucha: bucha, no: no, noMemo: noMemo, medirNo: medirNo, luvaNaPonta: luvaNaPonta, temPonta: temPonta, peca: peca, corpoPeca: corpoPeca, cotasPeca: cotasPeca, alcanceDerivacao: alcanceDerivacao, faceProduto: faceProduto, facesNo: facesNo, registro: registro, pecaSimples: pecaSimples, marcador: marcador, perfilRamal: perfilRamal,
     TETO_CONEXAO: 2000, TETO_CONEXAO_GRANDE: 2800, tetoConexao: tetoConexao, TETO_PRODUTO: 3200, TETO_PRODUTO_GRANDE: 4800, TETO_ANEL: 200, TETO_TUBO: 400, TETO_PECA: 4200, TETO_REGISTRO: 5400
   };
   global.HidGeo = HidGeo;

@@ -1764,10 +1764,13 @@
       corpo += '<path d="' + gL[key] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + esc(key) + '" stroke-width="' + w3 + '" ' + NS + ' style="stroke:#6b7280;' + tracoL + ';pointer-events:none"/>';
     });
     var cima = "";
-    if (d.blocos && d.blocos.length && !e.convencao && d.tipo === "planta") {
+    /* 26/12/2026 (print do Rogério: "a parede, ela tá cortando"): a PAREDE EM CAMADAS também é pintada depois deste corpo (svgWoodFrame) e cobria o tubo
+       embutido e o que atravessa. Com camada ou com bloco, a instalação volta por cima, com o contorno da parede em transparência sobre ela. */
+    var temBloco = !!(d.blocos && d.blocos.length), temCamada = !!(d.wf && d.wf.length);
+    if ((temBloco || temCamada) && !e.convencao && d.tipo === "planta") {
       cima = corpo.slice(corteCima); corpo = corpo.slice(0, corteCima);
       /* o PILAR embutido na alvenaria: a fiada não o conhece — ele volta por cima para não sumir sob os blocos */
-      Object.keys(gF).sort().forEach(function (key) {
+      if (temBloco) Object.keys(gF).sort().forEach(function (key) {
         var s = st(key); if (ehInst(key) || s.visivel === false || s.oculto || !/column|pilar/i.test(key)) return;
         cima += '<path d="' + gF[key] + '" fill="#8d8d8d" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" stroke-width="' + p6Px(p6PenaEf(penas, s.corte, e), penas) + '" ' + NS + ' style="stroke:' + p6Cor(s) + '"/>';
       });

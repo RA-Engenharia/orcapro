@@ -18,10 +18,9 @@
  *           exato da solução), sug?: { caixa, subir, vazao_ls, cotaPiso } (para as sugestões de pressurização) }
  *
  * NADA INVENTADO: a perda em kPa vem do perda_m do próprio cálculo (HidAF/HidPerda) convertida com o HidHidraulica; o ganho de uma troca de
- * DN vem de RECALCULAR (opc.simular) — sem simulação, fica sem número; o ganho de joelho → curva só tem número quando a tabela de norma
- * (af.perda.localizada.k, a mesma do HidPerda) traz o K da curva MENOR que o do joelho do mesmo material. Hoje não traz (PPR: a curva adota o K
- * do joelho; PVC soldável: a tabela de comprimento equivalente não tem curva): vira NOTA "a confirmar na ficha do fabricante", sem número,
- * e sem botão — o editor não tem operação que troque a conexão (as conexões são deduzidas da geometria, js/biminst.js rede()).
+ * DN ou de joelho por curva vem de RECALCULAR (opc.simular); sem simulação, o DN fica sem número e a curva usa a tabela do fabricante
+ * (af.perda.localizada.leq do PVC soldável, Manual Técnico Tigre 2025; ou o K do material). Material cuja tabela não dá à curva valor menor
+ * que o do joelho (PPR Amanco: mesmo K) fica sem número e sem op, com o motivo.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -97,24 +96,79 @@
     return out;
   }
 
-  /* joelho → curva: só dá número se a tabela de norma traz K de curva menor que o do joelho; senão, nota "a confirmar" */
-  function solucoesCurva(op, af) {
-    var out = [], porId = {};
+  /* comprimento equivalente (m) da peça na tabela de norma; null = sem linha */
+  function leqTabela(material, conexao, dn) {
+    var N = NR(), r = null; if (!N || !N.consulta) return null;
+    try { r = N.consulta("af.perda.localizada.leq", { material: material, conexao: conexao, dn: dn }, "leq_m"); } catch (e) { r = null; }
+    return r && r.ok ? num(r.valor, null) : null;
+  }
+  var CURVA_DO = { joelho90: "curva90", joelho45: "curva45" };
+  function dist3(a, b) { var x = a.x - b.x, y = a.y - b.y, z = a.z - b.z; return Math.sqrt(x * x + y * y + z * z); }
+  /* A CURVA CABE? do centro do nó à ponta do tubo a curva ocupa raio + bolsa; cada tubo do nó precisa desse comprimento (o joelho ocupa bem menos). Sem a cota da
+     peça, não se afirma que cabe: devolve o motivo. */
+  function motivoNaoCabe(no, tipo, porTrecho) {
+    var G0 = dep("HidGeo", "./biminstgeo.js"), c = null, ruim = null;
+    try { c = G0 && G0.cotasConexao ? G0.cotasConexao(no.material, tipo, no.dn) : null; } catch (e) { c = null; }
+    var perna = c ? num(c.z, null) != null ? num(c.z, 0) : (num(c.R, null) != null ? num(c.R, 0) + num(c.pb, 0) : null) : null;
+    if (perna == null) return "sem a medida da curva DN " + no.dn + " no catálogo";
+    arr(no.ramos).forEach(function (id) {
+      var t = porTrecho[String(id)]; if (!t || !t.p1 || !t.p2) return;
+      var L = dist3(t.p1, t.p2); if (L * 1000 + 1e-6 < perna && !ruim) ruim = "o tubo " + id + " tem " + Math.round(L * 100) + " cm e a curva precisa de " + Math.ceil(perna / 10) + " cm";   // hid:ok metro para mm/cm (texto da tela)
+    });
+    return ruim;
+  }
+  /* joelho → curva longa (26/12/2026): a op é a PEÇA ESCOLHIDA do nó (pecaIni/pecaFim, HidComponentes.opsForcar), que a rede, a perda, o 3D e o orçamento já leem.
+     O ganho sai de RECALCULAR (opc.simular); sem simulação, da tabela do fabricante (comprimento equivalente da curva × o do joelho, com o J do próprio trecho; ou o K).
+     Material sem valor de curva na tabela: sem op e sem número, com o motivo. */
+  function solucoesCurva(op, af, estado, avaliarFam, opc, folgaAtual) {
+    var out = [], porId = {}, porTrecho = {}, rede = opc && opc.rede, HC = dep("HidComponentes", "./biminstcomponentes.js"), nSim = 0, MAXSIM = num(opc && opc.maxSim, 3);   // hid:ok cada simulação é um cálculo completo (custo na tela)
     arr(af && af.trechos).forEach(function (t) { if (t && t.id != null) porId[String(t.id)] = t; });
+    arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) { if (t) porTrecho[String(t.id)] = t; });
+    if (!rede && BI() && BI().rede && Object.keys(porTrecho).length) { try { rede = BI().rede(estado, avaliarFam); } catch (eR) { rede = null; } }
+    var usados = {};
     op.top.forEach(function (it) {
       var t = porId[it.trecho]; if (!t) return;
       var js = arr(t.conexoes).filter(function (c) { return JOELHOS[c.tipo] && num(c.perda_m, 0) > 0; }); if (!js.length) return;
-      var n = js.length, perdaJ = js.reduce(function (s, c) { return s + mKpa(num(c.perda_m, 0)); }, 0);
-      var kj = kTabela(t.material, "joelho90"), kc = kTabela(t.material, "curva90"), v = num(t.velocidade_ms, null), ganho = null, nota;
-      if (kj && kc && kc.k < kj.k - 1e-9 && v != null) {
-        ganho = mKpa((kj.k - kc.k) * n * v * v / (2 * G));
-        nota = n + " joelho(s) do trecho " + it.trecho + " custam " + f2(perdaJ) + " kPa; trocar por curva 90° (K " + f2(kc.k) + " contra " + f2(kj.k) + " do joelho, tabela do fabricante) ganha cerca de " + f2(ganho) + " kPa";
-      } else {
-        nota = n + " joelho(s) do trecho " + it.trecho + " custam " + f2(perdaJ) + " kPa. A curva de raio longo perde menos, mas a tabela de norma carregada " +
-          (kc ? "adota para a curva o mesmo K do joelho (" + (kc.premissa || "sem K próprio do fabricante") + ")" : "não traz comprimento equivalente nem K da curva para este material") +
-          ": ganho A CONFIRMAR na ficha do fabricante, sem número. O editor não troca a conexão por botão (as conexões saem da geometria): redesenhe o ponto com uma curva (dois trechos de 45°)";
+      var perdaJ = js.reduce(function (s, c) { return s + mKpa(num(c.perda_m, 0)); }, 0), v = num(t.velocidade_ms, null), ganhoTab = 0, tem = 0, mesmoK = null;
+      js.forEach(function (c) {
+        var cv = CURVA_DO[c.tipo]; if (!cv) return;
+        var lc = leqTabela(t.material, cv, t.dn), lj = num(c.leq_m, null);
+        if (lc != null && lj != null && lc < lj - 1e-9) { ganhoTab += mKpa(num(c.perda_m, 0)) * (1 - lc / lj); tem++; return; }   // hid:ok tolerância numérica
+        var kj = kTabela(t.material, c.tipo), kc = kTabela(t.material, cv);
+        if (kj && kc && kc.k < kj.k - 1e-9 && v != null) { ganhoTab += mKpa((kj.k - kc.k) * v * v / (2 * G)); tem++; }   // hid:ok tolerância numérica
+        else if (kc) mesmoK = kc;
+      });
+      var cab = js.length + " joelho(s) do trecho " + it.trecho + " custam " + f2(perdaJ) + " kPa";
+      if (!tem) {
+        var semNum = cab + ". A tabela " + (mesmoK ? "dá à curva o mesmo K do joelho neste material" : "não traz a perda da curva neste material e diâmetro") + ": sem ganho comprovado, a troca não é oferecida";
+        out.push({ tipo: "curva", trecho: it.trecho, ops: null, ganho_kpa: null, nota: semNum, texto: "Joelho por curva no trecho " + it.trecho + ": " + semNum });
+        return;
       }
-      out.push({ tipo: "curva", trecho: it.trecho, ops: null, ganho_kpa: ganho, nota: nota, texto: "Trocar joelho por curva no trecho " + it.trecho + " — " + nota });
+      var ops = [], naoCabe = [], n = 0, jaVai = false;
+      if (HC && HC.opsForcar) arr(rede && rede.conexoes).forEach(function (c) {
+        var cv = CURVA_DO[c.tipo]; if (!cv || c.forcada || arr(c.ramos).length !== 2 || c.sistema !== "agua_fria" || arr(c.ramos).map(String).indexOf(it.trecho) < 0) return;
+        if (usados[c.id]) { jaVai = true; return; }
+        if (leqTabela(c.material, cv, c.dn) == null && !kTabela(c.material, cv)) return;
+        var m = motivoNaoCabe(c, cv, porTrecho); if (m) { naoCabe.push(m); return; }
+        var f = HC.opsForcar(estado, c, cv); if (!f || !f.ok) { naoCabe.push(f && f.motivo || "o nó não aceita a troca"); return; }
+        usados[c.id] = 1; n++;
+        ops = ops.concat(f.op.op === "lote" ? f.op.ops : [f.op]);
+      });
+      if (!ops.length && jaVai && !naoCabe.length) return;   /* os joelhos deste trecho já estão na troca de outro trecho da lista */
+      var ganho = null, simulou = false;
+      if (ops.length && typeof opc.simular === "function" && nSim < MAXSIM) {
+        nSim++;
+        try {
+          var R2 = opc.simular(ops), c2 = R2 && R2.sistemas && R2.sistemas.agua_fria && R2.sistemas.agua_fria.pontoCritico;
+          if (c2 && num(c2.folga_kpa, null) != null && folgaAtual != null) { ganho = num(c2.folga_kpa, 0) - folgaAtual; simulou = true; }
+        } catch (e) { ganho = null; }
+      }
+      if (ganho == null) ganho = ganhoTab;
+      var feito = n + (n === 1 ? " joelho" : " joelhos") + " por curva longa no trecho " + it.trecho;
+      var pq = naoCabe.length ? "Não cabe em " + naoCabe.length + (naoCabe.length === 1 ? " nó: " : " nós: ") + naoCabe[0] : "";
+      if (!ops.length) { out.push({ tipo: "curva", trecho: it.trecho, ops: null, ganho_kpa: naoCabe.length ? null : ganhoTab, nota: cab + ". " + (pq || "A curva longa perde menos (tabela do fabricante)"), texto: "Joelho por curva no trecho " + it.trecho + ": " + (pq || cab) }); return; }
+      var nota = "Trocar " + feito + ": " + (simulou ? "o ponto mais desfavorável ganha " : "ganho de cerca de ") + f2(ganho) + " kPa (perda da tabela do fabricante)" + (pq ? ". " + pq : "");
+      out.push({ tipo: "curva", trecho: it.trecho, ops: ops, n: n, ganho_kpa: ganho, nota: nota, texto: nota });
     });
     return out;
   }
@@ -158,7 +212,7 @@
     /* soluções: só quando não passou (verde não pede conserto) */
     if (sit === "vermelho" || sit === "amarelo") {
       var folga = pc ? num(pc.folga_kpa, null) : null;
-      out.solucoes = solucoesDN(R, af, op, opc, folga).concat(solucoesCurva(op, af));
+      out.solucoes = solucoesDN(R, af, op, opc, folga).concat(solucoesCurva(op, af, estado, avaliarFam, opc, folga));
       if (mp.contagem.vermelho > 0 || mp.contagem.amarelo > 0) {
         try { arr(PC.sugestoes(mp, opc.sug || {})).forEach(function (sg) { out.solucoes.push({ tipo: sg.tipo, ops: null, ganho_kpa: null, texto: sg.texto, nota: sg.texto, elementos: sg.elementos || null }); }); } catch (eS) {}
       }
@@ -169,7 +223,7 @@
         if (vEst.length) {
           var sg0 = opc.sug || {}, cxA = {}; Object.keys(sg0.caixa || {}).forEach(function (k) { cxA[k] = sg0.caixa[k]; });
           if (cxA.id != null && cxA.yb == null) { var fcx = arr(estado && estado.familias).filter(function (f) { return String(f.id) === String(cxA.id); })[0]; if (fcx) cxA.yb = num(fcx.inst && fcx.inst.y != null ? fcx.inst.y : fcx.y, null); }
-          var faltaM = vEst.reduce(function (m, v) { return Math.max(m, mKpaInv(num(v.limite, 0) - num(v.valor, 0))); }, 0), subM = Math.ceil(faltaM * 100 - 1e-9) / 100;
+          var faltaM = vEst.reduce(function (m, v) { return Math.max(m, mKpaInv(num(v.limite, 0) - num(v.valor, 0))); }, 0), subM = Math.ceil(faltaM * 100 - 1e-9) / 100;   // hid:ok tolerância numérica
           var mpX = { pontos: vEst.map(function (v) { return { famInst: String(v.alvo), aparelho: null, pdin: num(v.valor, 0), pmin: num(v.limite, 0), faixa: "baixa", yPiso: null }; }) };
           var tem = {}; out.solucoes.forEach(function (x) { tem[x.tipo] = 1; });
           arr(PC.sugestoes(mpX, { caixa: cxA, subir: subM, vazao_ls: sg0.vazao_ls })).forEach(function (sg) { if (tem[sg.tipo]) return; out.solucoes.push({ tipo: sg.tipo, ops: null, ganho_kpa: null, texto: sg.texto, nota: sg.texto, elementos: sg.elementos || null }); });

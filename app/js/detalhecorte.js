@@ -200,23 +200,9 @@
         prof: praNeg ? plano - ret[k + "0"] : ret[k + "1"] - plano, frente: praNeg ? ret[k + "1"] - plano : plano - ret[k + "0"] };
     },
 
-    /* ------------------------------------------------------------ PLANEJAR
-     * o = { estado, R (rede), ret:{x0,z0,x1,z1}, piso, teto, olhar, escala,
-     *       loucas:[{id,x0,x1,y0,y1,z0,z1}] (caixa no mundo das louças),
-     *       fichaDe(uid) → {titulo, sistema} , acabamento(p) → ambiente|null } */
-    planejar: function (o) {
-      o = o || {};
-      if (!o.ret) return { ok: false, motivo: "Desenhe o retângulo na planta." };
-      var ret = normRet(o.ret);
-      if (ret.x1 - ret.x0 < 0.1 || ret.z1 - ret.z0 < 0.1) return { ok: false, motivo: "Região pequena demais: marque dois cantos mais afastados." };
-      var L0 = this.linhaDoRet(o.R, ret, o.olhar), dentro = L0.dentro, eixo = L0.eixo, olhar = L0.olhar, linha = L0.linha, prof = L0.prof, frente = L0.frente;
-      linha.inv = false; linha.prof = r4(Math.max(0.05, prof));
-      var laje = this.lajeSob(o.estado, ret, Number(o.piso));
-      var piso = laje ? laje.topo : num(o.piso, 0), teto = num(o.teto, piso + 3);
-      var V = this.vistaDe(linha);
-
-      /* faixa de altura */
-      var fundo = null;
+    /* a FAIXA DE ALTURA do detalhe (o mesmo critério no corte e no isométrico livre, js/detalheiso.js): o = { piso, teto, loucas } */
+    faixaDe: function (o, ret, dentro) {
+      var piso = o.piso, teto = o.teto, fundo = null;
       dentro.trechos.forEach(function (s) { var y = Math.min(s.a.y, s.b.y) - raioDe(s.t.dn); if (fundo === null || y < fundo) fundo = y; });
       dentro.pecas.forEach(function (q) {
         var y = q.p.y - raioDe(q.o.dn);
@@ -235,6 +221,25 @@
       });
       topo = Math.min(topo, teto);
       if (base > piso - 0.15) base = piso - 0.15;
+      return { fundo: fundo, base: base, topo: topo };
+    },
+
+    /* ------------------------------------------------------------ PLANEJAR
+     * o = { estado, R (rede), ret:{x0,z0,x1,z1}, piso, teto, olhar, escala,
+     *       loucas:[{id,x0,x1,y0,y1,z0,z1}] (caixa no mundo das louças),
+     *       fichaDe(uid) → {titulo, sistema} , acabamento(p) → ambiente|null } */
+    planejar: function (o) {
+      o = o || {};
+      if (!o.ret) return { ok: false, motivo: "Desenhe o retângulo na planta." };
+      var ret = normRet(o.ret);
+      if (ret.x1 - ret.x0 < 0.1 || ret.z1 - ret.z0 < 0.1) return { ok: false, motivo: "Região pequena demais: marque dois cantos mais afastados." };
+      var L0 = this.linhaDoRet(o.R, ret, o.olhar), dentro = L0.dentro, eixo = L0.eixo, olhar = L0.olhar, linha = L0.linha, prof = L0.prof, frente = L0.frente;
+      linha.inv = false; linha.prof = r4(Math.max(0.05, prof));
+      var laje = this.lajeSob(o.estado, ret, Number(o.piso));
+      var piso = laje ? laje.topo : num(o.piso, 0), teto = num(o.teto, piso + 3);
+      var V = this.vistaDe(linha);
+
+      var F = this.faixaDe({ piso: piso, teto: teto, loucas: o.loucas }, ret, dentro), fundo = F.fundo, base = F.base, topo = F.topo;
       var recorte = { x0: 0, y0: r4(-topo), x1: r4(V.L), y1: r4(-base) };
       var escala = this.escalaDe(o.escala, recorte.x1 - recorte.x0, recorte.y1 - recorte.y0);
 
@@ -404,7 +409,7 @@
         if (o.ret && o.iso) return p.y > o.topo + 0.01 || p.y < o.base - 0.01 || !pontoNoRet(p, { x0: o.ret.x0 - 0.01, x1: o.ret.x1 + 0.01, z0: o.ret.z0 - 0.01, z1: o.ret.z1 + 0.01 });   /* isométrico: o quadro não corta; quem corta é a caixa */
         var x = V.x(p), y = V.y(p); return x < rc.x0 - 0.01 || x > rc.x1 + 0.01 || y < rc.y0 - 0.01 || y > rc.y1 + 0.01;
       });
-      return fora ? "SAÍDA" : "TUBO";
+      return fora && !o.semSaida ? "SAÍDA" : "TUBO";   /* o isométrico paramétrico diz TUBO: "saída" não é nome de catálogo e repetia a chamada do mesmo tubo */
     },
 
     /* ------------------------------------------------------------ QUEM APARECE NO DESENHO
@@ -429,6 +434,7 @@
         }
       });
       arr(loucas).forEach(function (l) {
+        if (l.vazado) return;   /* a pia de cozinha sai transparente no isométrico: o que passa atrás continua visível e com chamada */
         var xs = [], ys = [], ps = [];
         [l.y0, l.y1].forEach(function (y) {
           [[l.x0, l.z0], [l.x0, l.z1], [l.x1, l.z0], [l.x1, l.z1]].forEach(function (c) { var p = { x: c[0], y: y, z: c[1] }; xs.push(V.x(p)); ys.push(V.y(p)); ps.push(V.prof(p)); });
@@ -543,9 +549,10 @@
       }
       if (amb && txt(amb.acabPiso)) arq("piso", "PISO ACABADO", xsLivres(0.22), -o.piso + 0.0015);
       if (o.laje && !o.iso) arq("edit:" + o.laje.id, o.laje.contrapiso ? "CONTRAPISO" : "LAJE", xsLivres(0.72), -o.piso + 0.07);
-      variosSis = Object.keys(sistemas).length > 1;
+      variosSis = o.comSistema != null ? !!o.comSistema : Object.keys(sistemas).length > 1;
       cands.forEach(function (c) {
-        var texto = c.t.nome + (variosSis && c.t.sis ? " - " + c.t.sis : "");
+        if (o.omitir && o.omitir[c.t.nome + "|" + c.t.sis]) return;   /* este tubo já vai numa chamada mais completa (nome + aparelho + pressão) */
+        var texto = c.t.nome + (variosSis && c.t.sis ? " - " + c.t.sis : "") + (o.sufixo ? o.sufixo(c.uid) : "");   /* sufixo: a altura H da peça, na chamada dela */
         if (!por[texto]) { por[texto] = []; ordem.push(texto); }
         por[texto].push(c);
       });
@@ -565,6 +572,8 @@
        abre a linha. No menor número de linhas, fica a divisão mais curta: "PROLONGAMENTO / PVC N Ø50MM", não "PROLONGAMENTO PVC N / Ø50MM". No desenho de várias redes todas
        quebram igual, o nome em cima e o sistema embaixo (o nome pode passar 4 letras do limite) */
     quebrarTexto: function (t, max) {
+      /* quem escreve em linhas (a pressão: "Pm …" / "Pju …") fica em linhas */
+      if (txt(t).indexOf("\n") >= 0) { var self = this, out = []; txt(t).split("\n").forEach(function (l) { out = out.concat(self.quebrarTexto(l, max)); }); return out; }
       var s = txt(t), i = s.indexOf(" - "), sis = i > 0 ? s.slice(i + 3) : "";
       function cola(p) { return p.replace(/ /g, "\u0001"); }
       s = (i > 0 ? s.slice(0, i) : s).replace(/ × /g, cola).replace(/PVC (N|R|SOLDÁVEL|DE DESCARGA|ENTERRADO)(?= |$)/, cola);
@@ -647,7 +656,9 @@
      * ⚠ Até 24/12/2026 a ordem era a altura da peça e uma troca de pares olhava só o CRUZAMENTO: no isométrico a "luva" de baixo foi parar no alto
      *   da coluna e a "saída" de cima foi parar embaixo, com a linha atravessando a bacia inteira. O comprimento da linha agora entra na conta:
      *   a perna que sai da altura do texto custa 1 por mm de papel; linha que cruza outra, passa em cima de texto ou da bolinha de outra peça custa mais */
-    colunas: function (alvos, rc, escala) {
+    /* obst (opcional, só o isométrico): [{a:[x,y], b:[x,y], r}] — tubos e textos que a linha de chamada não deve cruzar nem percorrer por cima */
+    colunas: function (alvos, rc, escala, obst) {
+      if (!alvos.length) return { chamadas: [], larguraEsq: 0, larguraDir: 0, custo: 0, contas: 0 };   /* sem chamada nenhuma a busca sorteava de uma lista vazia e quebrava */
       var self = this, k = escala / 1000, h = H_TEXTO * k, gap = 1.6 * k, meio = (rc.x0 + rc.x1) / 2, meiaLarg = Math.max(1e-6, (rc.x1 - rc.x0) / 2), lim = rc.y1 + 8 * k;
       /* a coluna que não cabe na altura do desenho alarga o texto (menos linhas por nome): com 40 nomes de três linhas a coluna passava 40 % do desenho, e a linha de quem
          sobrava atravessava tudo */
@@ -703,7 +714,23 @@
         return pen;
       }
       /* chamada que passa do meio para o lado mais longe custa meio milímetro por milímetro a mais: só vai se for para não cruzar */
-      function proprio(t) { return Math.abs(t.ay - t.py) / k + (t.c.cot === "d" ? 40 : 0) + Math.max(0, t.c.lado === "esq" ? t.px - meio : meio - t.px) * 0.5 / k; }
+      /* o trecho da linha de chamada atravessa o obstáculo, ou corre por cima dele (dentro da largura do tubo)? */
+      function noObst(ax, ay, bx, by, o) {
+        var cx = o.a[0], cy = o.a[1], dx = o.b[0], dy = o.b[1], tol = (o.r || 0) + 0.5 * k;
+        if (Math.max(ax, bx) < Math.min(cx, dx) - tol || Math.max(cx, dx) < Math.min(ax, bx) - tol || Math.max(ay, by) < Math.min(cy, dy) - tol || Math.max(cy, dy) < Math.min(ay, by) - tol) return false;
+        if (lado(ax, ay, bx, by, cx, cy) * lado(ax, ay, bx, by, dx, dy) < 0 && lado(cx, cy, dx, dy, ax, ay) * lado(cx, cy, dx, dy, bx, by) < 0) return true;
+        var ex = bx - ax, ey = by - ay, L = Math.sqrt(ex * ex + ey * ey); if (L < tol) return false;
+        ex /= L; ey /= L;
+        if (Math.abs((cx - ax) * ey - (cy - ay) * ex) > tol || Math.abs((dx - ax) * ey - (dy - ay) * ex) > tol) return false;
+        var t0 = (cx - ax) * ex + (cy - ay) * ey, t1 = (dx - ax) * ex + (dy - ay) * ey;
+        return Math.min(L, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) > 2 * tol;
+      }
+      function cruzaObst(t) {
+        var v = 0;
+        for (var i = 0; i < obst.length; i++) if (noObst(t.ax, t.ay, t.bx, t.ay, obst[i]) || noObst(t.bx, t.ay, t.px, t.py, obst[i])) v += 150;
+        return v;
+      }
+      function proprio(t) { return Math.abs(t.ay - t.py) / k + (t.c.cot === "d" ? 40 : 0) + Math.max(0, t.c.lado === "esq" ? t.px - meio : meio - t.px) * 0.5 / k + (obst ? cruzaObst(t) : 0); }
       function custoDe(t) { var v = proprio(t); for (var i = 0; i < todos.length; i++) if (todos[i] !== t) v += par(t, todos[i]); return v; }
       function total() { var v = 0; for (var i = 0; i < todos.length; i++) { v += proprio(todos[i]); for (var j = i + 1; j < todos.length; j++) v += par(todos[i], todos[j]); } return v; }
       /* as alturas de uma coluna numa dada ordem: cada texto na altura da peça; os que se encostariam andam juntos, metade para cada lado */
@@ -761,7 +788,7 @@
       function outraRodada() { montar(foi); if (!medir() && rodada > 1) return false; agora = melhor; volta = 0; rodada++; return true; }
       function encaixar(l, t) { var n = 0; while (n < l.length && l[n].c.ponto[1] < t.c.ponto[1]) n++; l.splice(clamp(n + acaso(5) - 2, 0, l.length), 0, t); }
       medir();
-      var agora = total(), melhor = agora, foi = foto(), voltas = N < 3 ? 0 : Math.min(14000, Math.max(8000, 380 * N));
+      var agora = total(), melhor = agora, foi = foto(), voltas = N < (obst ? 1 : 3) ? 0 : Math.min(14000, Math.max(8000, 380 * N));
       for (var volta = 0, rodada = 1; volta < voltas || (rodada < 4 && outraRodada()); volta++) {
         var temp = 90 * Math.pow(0.012, volta / voltas), t = todos[acaso(N)], L = t.c.lado, O = L === "esq" ? "dir" : "esq", de = cols[L], pos = de.indexOf(t), modo = acaso(10), nova = de.slice(), outra = null, para;
         if (modo < 4) { para = clamp(pos + (acaso(2) ? 1 : -1) * (1 + acaso(3)), 0, de.length - 1); if (para === pos) continue; nova[pos] = de[para]; nova[para] = t; }

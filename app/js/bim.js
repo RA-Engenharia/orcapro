@@ -2862,7 +2862,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (ud.decal || ud.semIfc || nmM === 'inst:marca' || nmM === 'inst:marcacao') return;   /* a marca impressa é textura: em linha virava um retângulo solto no meio do tubo */
       var na = geo.attributes.normal, pp = ud.instPapel, veu = !pp && !ud.instFam;
       nm3.getNormalMatrix(m.matrixWorld);
-      var ml = SB.malhaNaCaixa(SB.malhaMundo(pa.array, na ? na.array : null, geo.index ? geo.index.array : null, pa.count, m.matrixWorld.elements, nm3.elements, [1, 1, 1]), o.min, o.max);
+      var lv = o.detalhe && o.detalhe.livre ? o.detalhe : null, ehPar = /^IFCWALL/.test(String(ud.tipo || '').toUpperCase()), ehPiso = /^IFC(SLAB|COVERING)/.test(String(ud.tipo || '').toUpperCase());
+      var ml = SB.malhaNaCaixa(SB.malhaMundo(pa.array, na ? na.array : null, geo.index ? geo.index.array : null, pa.count, m.matrixWorld.elements, nm3.elements, [1, 1, 1]), lv && !ehPiso ? (ehPar ? lv.pMin : lv.tMin) : o.min, lv && !ehPiso ? (ehPar ? lv.pMax : lv.tMax) : o.max);
       if (!ml.idx.length) return;
       /* cada malha da parede é uma camada: juntas num elemento só, a aresta entre elas sumiria; a peça de várias malhas é uma só */
       var k = veu ? 'veu' + (i++) : String(ud.expressID);
@@ -2874,7 +2875,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* só a parede e a laje fecham nas bordas do recorte (como na foto); da peça, a linha do corte também aparece */
     return L.map(function (q) { return { seg: [q.seg[0] * sR + o.uT, q.seg[1] * sU + o.vT, q.seg[2] * sR + o.uT, q.seg[3] * sU + o.vT], ifc: q.ifc, papel: q.papel, veu: q.veu, cor: cor[q.id] || null }; });
   }
-  S._fotoIso = function (o) {
+  /* ⚠ DETALHE ISOMÉTRICO SEM O FOCO DA TELA (26/12/2026): com o foco por disciplina ligado, a malha única "foco-fantasma" (cinza azulado translúcido, solta na cena)
+     entrava na foto e a parede branca saía cinza depois de qualquer redesenho. Como a planta e o corte, o detalhe é fotografado dentro do focoSem (e volta no fim) */
+  S._detFocoMutante = false;   /* CONTROLE NEGATIVO da e2e (tools/e2e-detalhe-iso.js): true desliga o conserto */
+  S._fotoIso = function (o) { return o && o.detalhe && !S._detFocoMutante ? focoSem(function () { return fotoIso0(o); }) : fotoIso0(o); };
+  var fotoIso0 = function (o) {
     var W = Math.max(400, Math.min(4096, Math.round(+o.largura || 2200))), du = o.u1 - o.u0, dv = o.v1 - o.v0;
     if (!(du > 0 && dv > 0)) return { ok: false, erro: 'recorte vazio' };
     var H = Math.max(200, Math.min(4096, Math.round(W * dv / du))), sR = Math.sqrt(o.R[0] * o.R[0] + o.R[1] * o.R[1] + o.R[2] * o.R[2]), sU = Math.sqrt(o.U[0] * o.U[0] + o.U[1] * o.U[1] + o.U[2] * o.U[2]);
@@ -2952,6 +2957,25 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         casca.onBeforeCompile = function (sh) { sh.uniforms.uFolga = { value: folga }; sh.vertexShader = 'uniform float uFolga;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normalize(normal) * uFolga;'); };
         casca.customProgramCacheKey = function () { return 'det-casca'; };
         var mostra = [];   /* o que entra na foto (mesmo a peça que a tela desenha pelo mesclado) */
+        /* ISOMÉTRICO LIVRE (js/detalheiso.js): a PAREDE tem a caixa de corte dela, separada da caixa do tubo e da peça — cortar a parede não corta o cano.
+           Por isso o corte é por material (local), não um só para a cena */
+        var LV = !!DT.livre, plTubo = null, plPar = null, sisPedido = null, tubosSis = [];
+        if (LV) {
+          var planosDe = function (a, b) { return [new THREE.Plane(_V3(1, 0, 0), -a[0]), new THREE.Plane(_V3(-1, 0, 0), b[0]), new THREE.Plane(_V3(0, 1, 0), -a[1]), new THREE.Plane(_V3(0, -1, 0), b[1]), new THREE.Plane(_V3(0, 0, 1), -a[2]), new THREE.Plane(_V3(0, 0, -1), b[2])]; };
+          plTubo = planosDe(DT.tMin, DT.tMax); plPar = planosDe(DT.pMin, DT.pMax);
+          renderer.clippingPlanes = []; renderer.localClippingEnabled = true;
+          if (DT.sis && DT.sis.length) {
+            sisPedido = {}; DT.sis.forEach(function (s0) { sisPedido[s0] = 1; });
+            /* a peça sem sistema no nome segue o tubo em que encosta */
+            todasMalhas(function (m) { var u0 = m.userData || {}, k0 = u0.instSis || u0._sisK; if (m.isMesh && u0.instPapel === 'tubo' && k0) { try { tubosSis.push({ k: k0, b: new THREE.Box3().setFromObject(m) }); } catch (_) {} } });
+          }
+        }
+        var sisDoEncostado = function (m) {
+          var bx; try { bx = new THREE.Box3().setFromObject(m); } catch (_) { return ''; } if (bx.isEmpty()) return '';
+          var c0 = bx.getCenter(_V3(0, 0, 0)), melhor = '', dm = 0.2;
+          for (var i0 = 0; i0 < tubosSis.length; i0++) { var d0 = tubosSis[i0].b.distanceToPoint(c0); if (d0 < dm) { dm = d0; melhor = tubosSis[i0].k; } }
+          return melhor;
+        };
         var trocar = function (m, mat) { bk.trocas.push([m, m.material]); m.material = mat; if (mat !== vazioD) mostra.push(m); };
         var fora = function (m) { trocar(m, vazioD); bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; };
         var arestas = function (m, cor, ang) {
@@ -2962,10 +2986,17 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         alvosM.forEach(function (m) {
           var ud = m.userData || {}, id = String(ud.expressID), tipo = String(ud.tipo || '').toUpperCase(), pp = ud.instPapel;
           if (ehLoucaD[id] && ud.instFam) { trocar(m, liso('louca', 0xfdfdfd)); arestas(m, 0x7a7a7a, 32); return; }
+          /* a pia de cozinha é "mobiliário" (a malha não leva instFam) e fica na frente do ramal: transparente (mesma mistura da parede), o esgoto embaixo dela continua aparecendo */
+          if (ehLoucaD[id] && DT.livre) { trocar(m, veu('loucaVazada', 0xfdfdfd)); arestas(m, 0x7a7a7a, 32); return; }
           if (pp) {
             var sis = ud.instSis || ud._sisK || '';
             if (/^(eletrica|bandeja|ar|frigorigeno)$/.test(sis) || ['tubo', 'conexao', 'peca', 'acessorio', 'pontoAgua'].indexOf(pp) < 0) { fora(m); return; }
-            if (pp === 'tubo') {
+            if (sisPedido && !sisPedido[sis || sisDoEncostado(m)]) { fora(m); return; }
+            /* a alavanca do registro de esfera sai vermelha (como é a peça), não cinza de conexão */
+            if (LV && m.material && /^inst:alavanca/.test(String(m.material.name || ''))) { trocar(m, sol('alavanca', 0xd32f2f, 1, 0.5)); arestas(m, 0x5a1010, 30); return; }
+            /* no isométrico paramétrico a conexão e o registro saem na cor do sistema, como no detalhe em corte (cinza sumia contra a parede branca);
+               a caixa (sifonada, de gordura, ralo) continua cinza: grande, na cor do sistema ela tomava o desenho */
+            if (pp === 'tubo' || (LV && (pp === 'conexao' || pp === 'acessorio') && DT.cores[sis])) {
               if (!MATd['t' + sis]) { var cT = new THREE.Color(DT.cores[sis] || '#888888'); MATd['t' + sis] = new THREE.MeshStandardMaterial({ color: cT.clone().multiplyScalar(0.12), emissive: cT, emissiveIntensity: 0.6, roughness: 0.9, metalness: 0, envMapIntensity: 0.05 }); }
               trocar(m, MATd['t' + sis]);
             }
@@ -2974,10 +3005,32 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             if (pp !== 'tubo') arestas(m, 0x3a3a3a, 40);
             return;
           }
-          if (/^IFCWALL/.test(tipo) && ehFundoP[id]) { trocar(m, veu('parede', 0xfbf4e0)); arestas(m, 0x9a9488, 30); return; }
-          if (/^IFC(SLAB|COVERING)/.test(tipo)) { trocar(m, veu('piso', 0xeceeef)); arestas(m, 0x8c8c8c, 30); return; }
+          if (/^IFCWALL/.test(tipo) && ehFundoP[id]) { trocar(m, veu('parede', LV ? 0xf9f8f6 : 0xfbf4e0)); arestas(m, LV ? 0x8e8e8e : 0x9a9488, 30); return; }
+          /* o forro e a laje de cima não entram no isométrico paramétrico: com a parede alta eles apareciam como um segundo piso por cima dos tubos */
+          if (LV && /^IFC(SLAB|COVERING)/.test(tipo) && new THREE.Box3().setFromObject(m).min.y > DT.tMin[1] + 1.2) { fora(m); return; }
+          if (/^IFC(SLAB|COVERING)/.test(tipo)) { trocar(m, veu('piso', LV ? 0xefefef : 0xeceeef)); arestas(m, LV ? 0xa6a6a6 : 0x8c8c8c, 30); return; }
           fora(m);
         });
+        if (LV) {
+          /* cada material recebe a caixa dele. As arestas são filhas das malhas: a da parede corta com a parede, a do piso com a união, o resto com o tubo */
+          Object.keys(MATd).forEach(function (k0) { if (k0 !== 'vazio') MATd[k0].clippingPlanes = plTubo; });
+          if (MATd.parede) MATd.parede.clippingPlanes = plPar;
+          if (MATd.piso) MATd.piso.clippingPlanes = null;
+          (bk.ctr || []).forEach(function (t0) {
+            var tp0 = String((t0[0].userData || {}).tipo || '').toUpperCase();
+            if (/^IFCWALL/.test(tp0)) { if (!MATd.lnPar) { MATd.lnPar = new THREE.LineBasicMaterial({ color: 0x8e8e8e }); MATd.lnPar.clippingPlanes = plPar; } t0[1].material = MATd.lnPar; }
+            else if (/^IFC(SLAB|COVERING)/.test(tp0)) { if (!MATd.lnPiso) MATd.lnPiso = new THREE.LineBasicMaterial({ color: 0xa6a6a6 }); t0[1].material = MATd.lnPiso; }
+          });
+          renderer.clippingPlanes = planosDe(mn, mx);
+          /* o CORTE da parede desenhado: o contorno de cada pedaço que ficou (sem ele a parede cortada some no branco) */
+          if ((DT.contornos || []).length) {
+            var mlc = new THREE.LineBasicMaterial({ color: 0x6f6f6f }); MATd.lnCorte = mlc;
+            DT.contornos.forEach(function (b0) {
+              var bg1 = new THREE.BoxGeometry(b0.x1 - b0.x0, b0.y1 - b0.y0, b0.z1 - b0.z0), eg = new THREE.EdgesGeometry(bg1); bg1.dispose();
+              var lc = new THREE.LineSegments(eg, mlc); lc.position.set((b0.x0 + b0.x1) / 2, (b0.y0 + b0.y1) / 2, (b0.z0 + b0.z1) / 2); lc.renderOrder = 4; scene.add(lc); (bk.extra = bk.extra || []).push(lc);
+            });
+          }
+        }
         try { sincronizarAgregado(); } catch (_) {}
       } else if (o.foco && o.foco.length) {
         try { construirSisIdx(); } catch (_) {}
@@ -3194,6 +3247,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (bk.casca) bk.casca.forEach(function (t) { try { t[0].remove(t[1]); } catch (_) {} });   /* a geometria é a da peça: não se descarta */
       if (bk.ctr) bk.ctr.forEach(function (t) { try { t[0].remove(t[1]); t[1].geometry.dispose(); } catch (_) {} });
       if (bk.grp) bk.grp.forEach(function (t) { t[0].visible = t[1]; });   /* volta ao valor que tinha (salvo antes de esconder) */
+      if (bk.extra) bk.extra.forEach(function (q) { try { scene.remove(q); q.geometry.dispose(); } catch (_) {} });
       if (bk.ln) bk.ln.forEach(function (t) { try { t[0].remove(t[1]); } catch (_) {} });   /* as arestas ficam no cache (não descarta a geometria) */
       if (bk.trocas) { for (var it0 = bk.trocas.length - 1; it0 >= 0; it0--) bk.trocas[it0][0].material = bk.trocas[it0][1];   /* ordem inversa: a malha trocada duas vezes volta ao material original */
          try { sincronizarAgregado(); } catch (_) {} Object.keys(bk.matsFoco).forEach(function (k) { try { bk.matsFoco[k].dispose(); } catch (_) {} }); }
@@ -8454,6 +8508,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try { if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.aoSelecionar) BimTelhadoPecaUI.aoSelecionar(novo); } catch (_) {}   /* T5: a peça do telhado sai junto com a seleção */
     try { if (window.BimVaoArr && BimVaoArr.aoSelecionar) BimVaoArr.aoSelecionar(novo); } catch (_) {}   /* PORTAS E JANELAS (js/bimvaoarr.js): as cotas temporárias da abertura selecionada */
     try { if (window.BimInstCon && BimInstCon.aoSelecionar) BimInstCon.aoSelecionar(novo); } catch (_) {}   /* CONECTORES À VISTA (js/biminstcon.js): o "+" de cada ponto livre da peça de instalação */
+    try { if (window.HidVistaCalcUI && HidVistaCalcUI.ligada) HidVistaCalcUI.aoSelecionar(novo); } catch (_) {}   /* VISTA DE CÁLCULO: o quadro mostra o tubo selecionado */
     try { if (S._ctr && S._ctr.aoSelecionar) S._ctr.aoSelecionar(novo); } catch (_) {}   /* TELHADO SEGUE AS PAREDES (js/bimcontornoui.js): clicou no telhado por perímetro = alças do contorno já na tela */
     return novo;
   }
@@ -17078,6 +17133,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     BimInstUI._corVerif = null;
     try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = matDe(el.id); if (porCima) m.renderOrder = 999; g.add(m); n++; }); }); } catch (eP) {}   /* a linha de referência (RP) em desenho aparece na prévia */
     BimInstUI._corVerif = cv; BimInstUI._ultimaRede = ult;
+    /* 26/12/2026: o Traçar também PÕE peça (a caixa d'água, a caixa sifonada). Sem o corpo dela aqui, a prévia mostrava os tubos do barrilete saindo do nada
+       e a pessoa aplicava sem ver onde a caixa ia ficar. Só na prévia por sistemas (a do Traçar): as outras movem peça que já está na cena. */
+    if (o && o.sistemas) try {
+      var novas = {}; ops.forEach(function (q) { if (q && q.op === 'familia' && q.id != null) novas[q.id] = 1; });
+      st.familias.forEach(function (fi) { if (!novas[fi.id]) return; var av = famAval(fi.famId, fi.tipoId, fi.inst); if (!av || !av.solidos || !av.solidos.length) return;
+        famMalhas(av, fi, mat).forEach(function (m) { m.userData.previaFam = fi.id; g.add(m); n++; }); });
+    } catch (eF) {}
     /* DESTAQUE (desvio): um tubo de 25 mm visto de longe é um fio; por cima dele vai um cilindro em cor forte, na espessura do tubo e nunca mais fino que 6 px */
     if (o && o.destaque) try {
       var mF = new THREE.MeshBasicMaterial({ color: o.cor || 0xff6d00, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }), alt = (canvasEl && canvasEl.clientHeight) || 600, eixoY = new THREE.Vector3(0, 1, 0);
@@ -23488,6 +23550,7 @@ window.BIM = {
   foraDoCliqueTemp: function () { return (S && S._foraDoCliqueTemp) ? S._foraDoCliqueTemp() : {}; },   /* o filtro do clique/Tab/janela do Isolar (js/bimselecao.js _semFundoTemp) */
   selOcSuspender: function () { return (S && S._selOcSuspender) ? S._selOcSuspender() : function () {}; },
   _selFotoMutante: function (v) { if (S) S._selFotoMutante = !!v; return !!(S && S._selFotoMutante); },   /* CONTROLE NEGATIVO da e2e (tools/e2e-hid-isolar-folha.js) */
+  _detFocoMutante: function (v) { if (S) S._detFocoMutante = !!v; return !!(S && S._detFocoMutante); },   /* CONTROLE NEGATIVO da e2e (tools/e2e-detalhe-iso.js) */
   _selOcMutante: function (v) { if (S) S._selOcMutante = !!v; return !!(S && S._selOcMutante); },   /* CONTROLE NEGATIVO da e2e (tools/e2e-hid-isolar-folha.js) */
   /* ISOLAR COM CONTEXTO (js/bimselinst.js): as peças em meio-tom no 3D (lista vazia desliga) e a aparência de uma peça (teste) */
   meioTom3d: function (uids) { return (S && S._meioTom3d) ? S._meioTom3d(uids || []) : 0; },

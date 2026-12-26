@@ -160,6 +160,12 @@
     });
     return out.sort(function (a, b) { return a.nome < b.nome ? -1 : 1; });
   }
+  /* a peça ESCOLHIDA no nó que não é tipo da lista (joelho com visita, tê de inspeção, curva curta…): existe no catálogo e tem foto — o seletor dizia
+     "tipo sem correspondência no catálogo" (26/12/2026) */
+  function cxFora(c) {
+    if (!c || !c.tipo || !CX_MAT[c.material] || !BI() || !BI().nomeConexao) return null;
+    return { id: "", cat: "conexao", nome: CX_MAT[c.material][0] + BI().nomeConexao(c.tipo, c.material) + " " + CX_MAT[c.material][1], familia: CATEGORIAS.conexao, tipoConexao: c.tipo, material: c.material, icone: fotoTipo({ cat: "conexao", material: c.material, tipo: c.tipo }, "") };
+  }
   function HB() { return dep("HidBiblioteca", "./biminstbiblioteca.js"); }
   /* FILTRO (18/10/2026): cada tipo carrega a ORIGEM (orcapro/escritorio/minha) e se ENTRA NO CÁLCULO ({ entra, rotulo, motivo }) */
   function marcar(it, f, tipoId) {
@@ -463,7 +469,7 @@
       var ac = arr(ins.acessorios).filter(function (x) { return x.id === id; })[0];
       if (ac) return { cat: "acessorio", atual: this.tipo("acessorio:" + ac.famId) || null, alvo: { acessorio: ac } };
       var R = U._ultimaRede, c = R ? arr(R.conexoes).filter(function (x) { return x.id === id; })[0] : null;
-      if (c) return { cat: "conexao", atual: this.tipo("conexao:" + c.tipo + ":" + (c.material || "")) || null, alvo: { conexao: c } };
+      if (c) return { cat: "conexao", atual: this.tipo("conexao:" + c.tipo + ":" + (c.material || "")) || cxFora(c), alvo: { conexao: c } };
       return null;
     }
     var c0 = U.cfg; if (!c0 || (esquema && esquema.uid)) return null;

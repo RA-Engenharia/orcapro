@@ -175,6 +175,14 @@
     });
     return soma;
   }
+  /* o item importado não tinha parcela; um "Fechar valor" no meio (já desfeito ou não) pode ter gravado. Sem parcela no retrato e com a soma
+     fora do custo que voltou, ela é do preço velho: sai. Retrato antigo sem o campo, com parcela que fecha, fica como está. */
+  function _tirarParcelaVelha(it, a) {
+    if (a.custoMO !== undefined || a.custoMAT !== undefined || a.custoEQ !== undefined) return;
+    var s0 = num(it.custoMO) + num(it.custoMAT) + num(it.custoEQ);
+    if (!(s0 > 0) || Math.abs(s0 - num(it.custoUnitario)) <= 0.02) return;
+    delete it.custoMO; delete it.custoMAT; delete it.custoEQ;
+  }
   function _copiaInsumos(it) {
     return (it && Array.isArray(it.insumos) && it.insumos.length) ? JSON.parse(JSON.stringify(it.insumos)) : null;
   }
@@ -1462,6 +1470,9 @@
     desfazerDesconto: function (orc) {
       var lic = this.cfg(orc);
       if (!lic || !lic.descontoLinear) return { ok: false, erro: "Não há desconto linear para desfazer." };
+      /* ⚠ com "Fechar valor" por cima, o desfazer daqui devolvia o preço cheio e deixava as parcelas do fechamento; desfazendo o fechamento
+         depois, voltava o preço COM desconto, sem desconto nenhum registrado. A mesma trava do aplicar. */
+      if (orc.fechamento) return { ok: false, erro: "Este orçamento tem um \"Fechar valor\" ativo por cima do desconto. Desfaça o fechamento antes." };
       var d = lic.descontoLinear, n = 0;
       d.antes.forEach(function (a) {
         var e = (orc.etapas || []).filter(function (x) { return x.id === a.etapaId; })[0];
@@ -1471,6 +1482,7 @@
         if (a.custoMO !== undefined) it.custoMO = a.custoMO;
         if (a.custoMAT !== undefined) it.custoMAT = a.custoMAT;
         if (a.custoEQ !== undefined) it.custoEQ = a.custoEQ;
+        _tirarParcelaVelha(it, a);
         if (a.custoBase != null) it.custoBase = a.custoBase;
         if (a.insumos) it.insumos = a.insumos; else if (a.insumos === null) delete it.insumos;
         /* as auxiliares descontadas nascem com o desconto concentrado; registro de antes dele não tem o campo */
@@ -1881,6 +1893,7 @@
     desfazerDescontoItens: function (orc) {
       var lic = this.cfg(orc);
       if (!lic || !lic.descontoItens) return { ok: false, erro: "Não há desconto por item para desfazer." };
+      if (orc.fechamento) return { ok: false, erro: "Este orçamento tem um \"Fechar valor\" ativo por cima do desconto. Desfaça o fechamento antes." };
       var d = lic.descontoItens, n = 0;
       d.antes.forEach(function (a) {
         var e = (orc.etapas || []).filter(function (x) { return x.id === a.etapaId; })[0];
@@ -1890,6 +1903,7 @@
         if (a.custoMO !== undefined) it.custoMO = a.custoMO;
         if (a.custoMAT !== undefined) it.custoMAT = a.custoMAT;
         if (a.custoEQ !== undefined) it.custoEQ = a.custoEQ;
+        _tirarParcelaVelha(it, a);
         if (a.custoBase != null) it.custoBase = a.custoBase;
         if (a.insumos) it.insumos = a.insumos; else if (a.insumos === null) delete it.insumos;
         n++;

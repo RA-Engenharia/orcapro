@@ -532,6 +532,18 @@
     function perdaDistribuida(q, d, L, material, uso) { return PD.distribuida(q, d, L, material, uso); }
     function perdaLocal(conexao, material, dn, J, v, uso, variante, extra) { return PD.local(conexao, material, dn, J, v, uso, variante, extra); }
     var TOL_MORTO = 0.02, MORTOS = arr(est.instalacoes && est.instalacoes.ramosMortos).filter(function (q) { return q.sistema === SIS; });   // hid:ok o TOL do biminst (mesmo nó)
+    /* CURVA LONGA ESCOLHIDA NO NÓ (26/12/2026, vista de cálculo): a conexão da conta saía só da geometria e a curva posta no lugar do joelho não mudava a pressão.
+       Vale a escolha gravada na ponta do tubo (pecaIni/pecaFim) e só quando a tabela tem a perda da curva naquele material e DN; sem ela a conta segue com o joelho, que perde mais. */
+    var CURVAS = [];
+    arr(est.instalacoes && est.instalacoes.trechos).forEach(function (t) {
+      if (!t || t.sistema !== SIS) return;
+      [["pecaIni", t.p1], ["pecaFim", t.p2]].forEach(function (q) { if (q[1] && (t[q[0]] === "curva90" || t[q[0]] === "curva45")) CURVAS.push({ peca: t[q[0]], p: q[1] }); });
+    });
+    function curvaNoNo(n, material, dn) {
+      var no = G.nos[n], c = no && CURVAS.filter(function (q) { return Math.abs(q.p.x - no.x) + Math.abs(q.p.y - no.y) + Math.abs(q.p.z - no.z) <= TOL_MORTO; })[0];
+      if (!c) return undefined;
+      return NR().consulta("af.perda.localizada.leq", { material: material, conexao: c.peca, dn: dn }, "leq_m").ok || NR().consulta("af.perda.localizada.k", { material: material, conexao: c.peca }, "k").ok ? c.peca : undefined;
+    }
     /* as conexões que a aresta "e" atravessa ao sair do nó de montante */
     function conexoesNaSaida(e) {
       var n = e.de, pe = pai[n], lista = [];
@@ -551,7 +563,7 @@
           if (Math.abs(dnE - dnIn) > 0) { lista.push("reducao"); lista.extra.push({ dnMont: dnIn }); }
           return lista;
         }
-        var avs = [], cx = B.decidir([{ dir: dIn, dn: dnIn, material: ep.material, aplicacao: ep.aplicacao, vertical: ep.vertical },
+        var avs = [], cx = B.decidir([{ dir: dIn, dn: dnIn, material: ep.material, aplicacao: ep.aplicacao, vertical: ep.vertical, pecaLinha: CURVAS.length ? curvaNoNo(n, e.material, dnE) : undefined },
                                       { dir: Gr.dirSaindo(e, n), dn: dnE, material: e.material, aplicacao: e.aplicacao, vertical: e.vertical }], SIS, null, avs);
         cx.forEach(function (c) { lista.push(c.tipo === "te_reducao" ? "reducao" : c.tipo); lista.extra.push({ dnMont: dnIn }); });
         return lista;
@@ -726,7 +738,19 @@
        à toa (já foi DN 110 no teste); com o nível INFORMADO, o toco é conferido como o resto da tomada. */
     var tocoNaSaida = {};
     if (alAviso) Object.keys(tomada).forEach(function (nid) { if (Math.abs(G.nos[nid].y - nS.y) <= TOMADA_TOCO_DY) tocoNaSaida[nid] = 1; });
-    function pmRedeNo(nid) { return tocoNaSaida[nid] ? null : (tomada[nid] ? 0 : (pmRede.ok ? num(pmRede.valor, 0) : null)); }
+    /* VENTILAÇÃO DO BARRILETE (26/12/2026, achado na vista de cálculo): o tubo que sobe acima do nível d'água com a ponta ABERTA não leva água a ninguém — nele há
+       ar, e a "carga" acima do nível sai negativa por natureza. Contado como rede, ele era sempre o pior nó: "pressão NEGATIVA, eleve o reservatório" com o
+       projeto todo atendendo. Só o ramo SEM consumo que termina na saída livre de ventilação; a pressão negativa num tubo que leva água continua erro. */
+    var ventLivre = {};
+    (function () {
+      var livre = {}; arr(est.instalacoes && est.instalacoes.trechos).forEach(function (t) { if (t && t.sistema === SIS && /^ventila/i.test(String(t.saidaLivre || ""))) livre[String(t.id)] = 1; });
+      ordem.forEach(function (fim) {
+        if (!pai[fim] || (filhos[fim] || []).length || pontoDe[fim]) return;
+        var e = G.arestas[pai[fim]], n = fim, g = 0; if (e.trecho == null || !livre[String(e.trecho)]) return;
+        while (n !== src && pai[n] && (filhos[n] || []).length <= 1 && !pontoDe[n] && g++ <= G.ordemA.length) { ventLivre[n] = 1; n = G.arestas[pai[n]].de; }
+      });
+    })();
+    function pmRedeNo(nid) { return tocoNaSaida[nid] || ventLivre[nid] ? null : (tomada[nid] ? 0 : (pmRede.ok ? num(pmRede.valor, 0) : null)); }
     function deficit(nid) {   /* kPa que faltam no nó (0 = atende) */
       var p = pressaoKpa(nid); if (p == null) return 0;
       var lp = pontoDe[nid] ? pminPonto(pontoDe[nid], false).v : null;
@@ -908,7 +932,7 @@
                 comprimento_m: e.comprimento, desnivel_m: e.desnivel, somaPesos: r.somaPesos, vazao_ls: r.q, velocidade_ms: r.v != null ? r.v : null,
                 J_m_m: r.J != null ? r.J : null, perdaDistribuida_m: r.hfDist != null ? r.hfDist : null, conexoes: r.conexoes || [], perdaLocalizada_m: r.hfLoc != null ? r.hfLoc : null,
                 perda_m: r.hf, pressaoMontante_kpa: pressaoKpa(e.de), pressaoJusante_kpa: pressaoKpa(e.para),
-                tomada: !!tomada[e.para], tocoNaSaida: !!tocoNaSaida[e.para],   /* NBR 5626:2020, 6.9.3: a pressão em cores não julga pelos 5 kPa quem o cálculo dispensa */
+                tomada: !!tomada[e.para], tocoNaSaida: !!tocoNaSaida[e.para], ventLivre: !!ventLivre[e.para],   /* NBR 5626:2020, 6.9.3: a pressão em cores não julga pelos 5 kPa quem o cálculo dispensa */
                 status: pend.length ? "pendente" : "ok", passos: r.passosQ.concat(r.passosH || []), pendencias: pend };
       if (r.aumentado) t.passos.push("DN aumentado " + r.aumentado + " vez(es) para atender a pressão a jusante");
       if (e.tipo === "tubo" && r.v != null) {
@@ -958,7 +982,7 @@
     var minNo = null, minP = null, maxEst = null, maxNo = null, minT = null, minTNo = null;
     ordem.forEach(function (nid) {
       if (nid === src) return;
-      if (!pendNo[nid] && !tomada[nid]) { var p = pressaoKpa(nid); if (p != null && (minP == null || p < minP)) { minP = p; minNo = nid; } }
+      if (!pendNo[nid] && !tomada[nid] && !ventLivre[nid]) { var p = pressaoKpa(nid); if (p != null && (minP == null || p < minP)) { minP = p; minNo = nid; } }
       if (!pendNo[nid] && tomada[nid] && tocoNaSaida[nid]) { var pS0 = pressaoKpa(nid); if (pS0 != null && pS0 < 0) premissa("toco da saída do reservatório (tomada d'água)", (al.nivelMinimoNaSaida ? "nível d'água mínimo na cota da saída: no toco deitado nessa cota a pressão é só a perda de entrada (" + f2(pS0) + " kPa) — não julgada neste trecho (tomada d'água; NBR 5626:2020, 6.9.3)" : "nível d'água mínimo não informado: no toco deitado na cota da saída a pressão calculada é só a perda de entrada (" + f2(pS0) + " kPa) — não julgada; informe o nível d'água mínimo para conferir a tomada (NBR 5626:2020, 6.9.3)")); }
       else if (!pendNo[nid] && tomada[nid]) { var pt0 = pressaoKpa(nid); if (pt0 != null && (minT == null || pt0 < minT)) { minT = pt0; minTNo = nid; } }
       var pe = pressaoEstKpa(nid); if (pe != null && (maxEst == null || pe > maxEst)) { maxEst = pe; maxNo = nid; }

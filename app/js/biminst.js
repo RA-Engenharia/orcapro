@@ -1077,11 +1077,18 @@
     if (tipo !== "joelho90") return false;
     try { var sJ = sinapiDe(itemConexao({ tipo: tipo, material: mat, dn: dn, dn2: 0, sistema: sistema, aplicacao: aplicacao })); return !!sJ && sJ.status === "ok"; } catch (eJ) { return false; }
   }
+  /* JOELHO 90° COM VISITA (pedido 162, 26/12/2026): o DN da boca de visita que o fabricante tem para o DN do joelho (100 × 50 na série normal, 100 × 75 na série R); 0 = não existe */
+  function visitaDn(mat, dn) {
+    var ds = arr((MATERIAIS[mat] || {}).dns).map(Number).filter(function (d) { return d < dn; }).sort(function (a, b) { return b - a; });
+    for (var i = 0; i < ds.length; i++) if (conexaoNoCatalogo(mat, "joelho90_visita", dn + "x" + ds[i])) return ds[i];
+    return 0;
+  }
   function decidirForcada(tipo, ramos, sistema, conector, avisos) {
     var av0 = [], base = decidirBase(ramos, sistema, conector, av0), HP = dep("HidPortas", "./biminstportas.js");
     var maior = ramos.slice().sort(function (a, b) { return b.dn - a.dn; })[0], dnM = Math.round(maior.dn), dnm = Math.round(Math.min.apply(null, ramos.map(function (r) { return r.dn; })));
     var nome = nomeConexao(tipo, maior.material), mat = maior.material, motivo = tipo === "curva_transposicao" ? motivoTransposicao(ramos, null) : null, aviso = [];
-    var chave = dnM === dnm ? txt(dnM) : dnM + "x" + dnm;
+    var chave = dnM === dnm ? txt(dnM) : dnM + "x" + dnm, dnVis = tipo === "joelho90_visita" && dnM === dnm ? visitaDn(mat, dnM) : 0;
+    if (dnVis) chave = dnM + "x" + dnVis;   /* pedido 162: o 2º DN do joelho com visita é o da BOCA DE VISITA, não o de um tubo */
     var cf = conferirPortas({ tipo: tipo, material: mat, ramos: ramos, conector: !!conector });
     cf.itens.forEach(function (it) {
       if (it.tipo === "invertida") aviso.push(it.texto);
@@ -1102,7 +1109,7 @@
     }
     av0.forEach(function (t) { if (/^transição de material/.test(t)) avisos.push(t); });
     aviso.forEach(function (t) { avisos.push(t); });
-    var cxF = { tipo: tipo, sistema: sistema, material: mat, aplicacao: maior.aplicacao, dn: dnM, dn2: dnM === dnm ? 0 : dnm, forcada: true };
+    var cxF = { tipo: tipo, sistema: sistema, material: mat, aplicacao: maior.aplicacao, dn: dnM, dn2: dnVis || (dnM === dnm ? 0 : dnm), forcada: true };
     /* a curva de transposição atrás de uma subida vertical: o lado do arco (horizontal) vem do trecho que leva a peça (transpLado); sem ele o arco é para cima */
     if (tipo === "curva_transposicao") { var rL = ramos.filter(function (r) { return r.pecaLinha === tipo && r.transpLado; })[0]; if (rL) cxF.cima = [rL.transpLado.x, 0, rL.transpLado.z]; }
     return [cxF];
@@ -1787,6 +1794,7 @@
     var HGj = dep("HidGeo", "./biminstgeo.js"), FOLGA_BOLSA = 0.002;   // hid:ok 2 mm de bolsa (a mesma tolerância do auditor de encaixe 3D)
     if (HGj && HGj.no && HGj.cotasConexao) {
       var porIdJ = {}; trechos.forEach(function (t) { porIdJ[t.id] = t; });
+      var medeJ = HGj.medirNo || HGj.no;   /* só os recuos e as faces: sem montar a peça 3D (memória, 26/12/2026) */
       juntas.forEach(function (jn) {
         if (jn.junta !== "luva" || !jn.auto) return;
         var t = porIdJ[jn.trecho]; if (!t) return;
@@ -1795,7 +1803,7 @@
         /* a MESMA conta do 3D e do auditor de encaixe (js/biminstgeo.js no): o tubo entre o fundo da bolsa da luva e o da peça seguinte comporta as
            duas bolsas? Se não, a luva encavala — a ponta vai direto na bolsa da seguinte */
         var lA = conexoes.filter(function (c) { return c.sistema === t.sistema && dist(c, Pi) <= TOL; }), lB = conexoes.filter(function (c) { return c.sistema === t.sistema && dist(c, Pf) <= TOL; });
-        var gA = null, gB = null; try { gA = HGj.no(lA, porIdJ, { tol: TOL }); gB = HGj.no(lB, porIdJ, { tol: TOL }); } catch (eNo) { gA = gB = null; }
+        var gA = null, gB = null; try { gA = medeJ(lA, porIdJ, { tol: TOL }); gB = medeJ(lB, porIdJ, { tol: TOL }); } catch (eNo) { gA = gB = null; }
         var rA = gA && gA.recuos ? gA.recuos[t.id + ":" + jn.lado] : null, rB = gB && gB.recuos ? gB.recuos[t.id + ":" + (jn.lado ? 0 : 1)] : null;
         var clJ = null; try { clJ = HGj.cotasConexao(t.material, "luva", t.dn); } catch (eCl) { clJ = null; }
         var pbJ = clJ ? num(clJ.pb2 || clJ.pb, 0) / 1000 : 0;
@@ -1809,7 +1817,7 @@
            tem de andar (BimInst.minimoVirada: a mesma conta). */
         var ppJ = null; try { ppJ = HGj.perfilProduto ? HGj.perfilProduto(jn.material, jn.principal, jn.dnPrincipal || jn.dn) : null; } catch (eLj) { ppJ = null; }
         var comPonta = !!(ppJ && arr(ppJ.pernas).some(function (x) { return x.luva; }));
-        var gA2 = null; try { gA2 = HGj.no(lA.filter(function (c) { return !(c.tipo === "luva" && String(c.juntaDe) === String(t.id)); }), porIdJ, { tol: TOL }); } catch (eNo2) { gA2 = null; }
+        var gA2 = null; try { gA2 = medeJ(lA.filter(function (c) { return !(c.tipo === "luva" && String(c.juntaDe) === String(t.id)); }), porIdJ, { tol: TOL }); } catch (eNo2) { gA2 = null; }
         var kP = t.id + ":" + jn.lado, pontaJ = gA2 && gA2.recuos ? ((gA2.recuos[kP] || 0) + ((gA2.faces || {})[kP] || gA2.recuos[kP] || 0)) / 2 : null;
         var minJ = comPonta && pontaJ > 0 ? pontaJ + rB - FOLGA_BOLSA : rA + rB;   /* conexão-conexão: a ponta até o fundo da bolsa seguinte; bolsa-tubo-bolsa: os dois fundos */
         var fL = rA, fB = rB;
@@ -2069,6 +2077,12 @@
       b.tipo = "reducao"; b.dn = "50"; b.dn2 = "40"; b.id = c.id + ":bucha"; b.partede = c.dn + "x40"; b.nome = "Bucha de redução longa 50 × 40 (derivação da junção " + c.dn + " × 40)";
       return [j, b];
     }
+    /* pedido 162: a boca de visita do joelho é uma BOLSA aberta; o plug que a fecha é outra peça e vai na lista e no orçamento */
+    if (c && c.tipo === "joelho90_visita" && c.dn2) {
+      var pv = {}; Object.keys(c).forEach(function (q) { pv[q] = c[q]; });
+      pv.tipo = "plug"; pv.dn = Number(c.dn2); pv.dn2 = 0; pv.id = c.id + ":plug"; pv.partede = c.dn + "x" + c.dn2; pv.nome = nomeConexao("plug", c.material);
+      return [c, pv];
+    }
     return teAguaEmPartes(c) || [c];
   }
   /* TÊ DE REDUÇÃO DE ÁGUA QUE A BASE NÃO TEM (25/12/2026): a SINAPI 06/2026 só tem o tê de redução em alguns pares (PVC soldável 32 × 25, 50 × 40…; PPR e cobre, nenhum),
@@ -2104,7 +2118,7 @@
     }
     var r = { status: rs.every(function (x) { return x.s.status === "ok"; }) ? "ok" : "pendente", unidade: "UN", alternativas: 0, rotulo: c.nome + " DN " + c.dn + (c.dn2 ? " × " + c.dn2 : ""),
       codigo: rs.map(function (x) { return x.s.codigo || (x.m ? "ref. de mercado" : "pendente"); }).join(" + "), descricao: rs.map(function (x) { return x.s.descricao || x.tx; }).join(" + "),
-      observacao: "montagem com " + rs.map(function (x) { return x.tx.toLowerCase(); }).join(" + ") + " (a SINAPI não tem a peça " + c.dn + " × " + c.dn2 + ")" };
+      observacao: "montagem com " + rs.map(function (x) { return x.tx.toLowerCase(); }).join(" + ") + (c.tipo === "joelho90_visita" ? " (o plug fecha a boca de visita)" : " (a SINAPI não tem a peça " + c.dn + " × " + c.dn2 + ")") };
     if (r.status !== "ok") r.motivo = r.observacao + ": " + rs.filter(function (x) { return x.s.status !== "ok"; }).map(function (x) { return x.m ? x.m.texto : x.s.motivo; }).join("; ");
     return r;
   }
@@ -3244,7 +3258,7 @@
     conexaoNoCatalogo: conexaoNoCatalogo, CRUZETA_DN: CRUZETA_DN, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
     normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
     conectoresDe: conectoresDe, famDoPonto: famDoPonto, cidDoPonto: cidDoPonto, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, _caixa: CAIXA, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
-    ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, sinapiConexao: sinapiConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
+    ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, visitaDn: visitaDn, sinapiConexao: sinapiConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
     quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
     /* P12 */
     ACESSORIOS: ACESSORIOS, ACESSORIO_DA_FAM: ACESSORIO_DA_FAM, DISPOSITIVOS: DISPOSITIVOS, BITOLA_REF: BITOLA_REF, TIPOS_VERIF: TIPOS_VERIF,

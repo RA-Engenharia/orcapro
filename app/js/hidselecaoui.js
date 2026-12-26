@@ -34,6 +34,7 @@
   }
 
   var SU = {
+    reselecionar: reselecionar,
     alcas: function (st, uid) {
       var id = String(uid || "").replace(/^edit:/, ""), I = global.BimInst, out = [], ins = st.instalacoes || {};
       var k = arr(ins.pecas).filter(function (x) { return String(x.id) === id; })[0];
@@ -47,6 +48,7 @@
       if (fi && !fi.host && global.BimInstColocar) { out.push({ alca: "girar", icone: "↻", x: fi.x + 0.3, y: fi.y + 0.1, z: fi.z, nome: "Girar 90° (os tubos dos pontos vão junto)", livre: false }); return out; }
       var no = noDe(id);
       if (no && /^(te|juncao)/.test(String(no.tipo))) out.push({ alca: "inverter-ramal", icone: "⇋", x: no.x, y: no.y + 0.15, z: no.z, nome: "Inverter o lado do ramal (" + no.nome + ")", livre: false });
+      if (no && global.HidSubstituirUI && global.HidSubstituirUI.serve("edit:" + id)) out.push({ alca: "substituir", icone: "⇆", x: no.x, y: no.y - 0.15, z: no.z, nome: "Substituir por outra conexão (com foto)", livre: false });   // hid:ok 15 cm abaixo do nó: fora do caminho do '+'
       if (no && global.HidLados) try { out = out.concat(SU._lados(st, no)); } catch (eL) {}
       return out;
     },
@@ -73,6 +75,7 @@
     },
     acao: function (tipo, uid, ev) {
       if (/^(lado|semlado|menos|dn):/.test(tipo)) return SU._acaoLado(tipo, uid, ev && ev.target ? ev.target.value : null);
+      if (tipo === "substituir") { var pS = global.HidSubstituirUI ? global.HidSubstituirUI.abrir(uid) : null; return pS || { ok: false }; }
       var st = estado(), H = HS(), id = String(uid || "").replace(/^edit:/, ""), r = null, sg = ev && ev.shiftKey ? -1 : 1;
       if (!st || !H) return { ok: false, motivo: "O 3D ainda não abriu." };
       var k = arr((st.instalacoes || {}).pecas).filter(function (x) { return String(x.id) === id; })[0];
@@ -94,7 +97,7 @@
       if (!r.ok) { status(r.motivo); return r; }
       aplicar(r.op);
       status("Conexão do nó trocada" + (tipo === "duplo45" ? " por 2 × 45° (um tubo a 45° no canto)" : "") + ". Os tubos seguem ligados; o orçamento conta a peça nova. Ctrl+Z desfaz.");
-      reselecionar("edit:" + cxId, { x: no.x, y: no.y, z: no.z });
+      reselecionar("edit:" + cxId, r.P || { x: no.x, y: no.y, z: no.z });   /* o tê que virou Y sai do lugar: o nó novo é o da junção */
       return r;
     },
 

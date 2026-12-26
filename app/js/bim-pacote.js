@@ -1956,7 +1956,8 @@ var ud = m.userData || {}, geo = m.geometry, pa = geo && geo.attributes && geo.a
 if (ud.decal || ud.semIfc || nmM === 'inst:marca' || nmM === 'inst:marcacao') return;
 var na = geo.attributes.normal, pp = ud.instPapel, veu = !pp && !ud.instFam;
 nm3.getNormalMatrix(m.matrixWorld);
-var ml = SB.malhaNaCaixa(SB.malhaMundo(pa.array, na ? na.array : null, geo.index ? geo.index.array : null, pa.count, m.matrixWorld.elements, nm3.elements, [1, 1, 1]), o.min, o.max);
+var lv = o.detalhe && o.detalhe.livre ? o.detalhe : null, ehPar = /^IFCWALL/.test(String(ud.tipo || '').toUpperCase()), ehPiso = /^IFC(SLAB|COVERING)/.test(String(ud.tipo || '').toUpperCase());
+var ml = SB.malhaNaCaixa(SB.malhaMundo(pa.array, na ? na.array : null, geo.index ? geo.index.array : null, pa.count, m.matrixWorld.elements, nm3.elements, [1, 1, 1]), lv && !ehPiso ? (ehPar ? lv.pMin : lv.tMin) : o.min, lv && !ehPiso ? (ehPar ? lv.pMax : lv.tMax) : o.max);
 if (!ml.idx.length) return;
 var k = veu ? 'veu' + (i++) : String(ud.expressID);
 if (!els[k]) { els[k] = { id: String(ud.expressID), papel: pp || (veu ? 'peca' : 'louca'), ifc: String(ud.tipo || (veu ? 'IFCWALL' : 'IFCSANITARYTERMINAL')), veu: veu, malhas: [], cor: pp === 'tubo' ? (o.detalhe.cores || {})[ud.instSis || ud._sisK || ''] : null }; ord.push(k); }
@@ -1966,7 +1967,9 @@ var cor = {}; ord.forEach(function (k) { if (els[k].cor) cor[els[k].id] = els[k]
 var L = SB.vetor(ord.map(function (k) { return els[k]; }), { O: [T.x, T.y, T.z], r: [Rn.x, Rn.y, Rn.z], up: [Un.x, Un.y, Un.z], dir: [-Vn.x, -Vn.y, -Vn.z] }, { ppm: 1200 });
 return L.map(function (q) { return { seg: [q.seg[0] * sR + o.uT, q.seg[1] * sU + o.vT, q.seg[2] * sR + o.uT, q.seg[3] * sU + o.vT], ifc: q.ifc, papel: q.papel, veu: q.veu, cor: cor[q.id] || null }; });
 }
-S._fotoIso = function (o) {
+S._detFocoMutante = false;
+S._fotoIso = function (o) { return o && o.detalhe && !S._detFocoMutante ? focoSem(function () { return fotoIso0(o); }) : fotoIso0(o); };
+var fotoIso0 = function (o) {
 var W = Math.max(400, Math.min(4096, Math.round(+o.largura || 2200))), du = o.u1 - o.u0, dv = o.v1 - o.v0;
 if (!(du > 0 && dv > 0)) return { ok: false, erro: 'recorte vazio' };
 var H = Math.max(200, Math.min(4096, Math.round(W * dv / du))), sR = Math.sqrt(o.R[0] * o.R[0] + o.R[1] * o.R[1] + o.R[2] * o.R[2]), sU = Math.sqrt(o.U[0] * o.U[0] + o.U[1] * o.U[1] + o.U[2] * o.U[2]);
@@ -2023,6 +2026,22 @@ var folga = (o.u1 - o.u0) / W * 2.2;
 casca.onBeforeCompile = function (sh) { sh.uniforms.uFolga = { value: folga }; sh.vertexShader = 'uniform float uFolga;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normalize(normal) * uFolga;'); };
 casca.customProgramCacheKey = function () { return 'det-casca'; };
 var mostra = [];
+var LV = !!DT.livre, plTubo = null, plPar = null, sisPedido = null, tubosSis = [];
+if (LV) {
+var planosDe = function (a, b) { return [new THREE.Plane(_V3(1, 0, 0), -a[0]), new THREE.Plane(_V3(-1, 0, 0), b[0]), new THREE.Plane(_V3(0, 1, 0), -a[1]), new THREE.Plane(_V3(0, -1, 0), b[1]), new THREE.Plane(_V3(0, 0, 1), -a[2]), new THREE.Plane(_V3(0, 0, -1), b[2])]; };
+plTubo = planosDe(DT.tMin, DT.tMax); plPar = planosDe(DT.pMin, DT.pMax);
+renderer.clippingPlanes = []; renderer.localClippingEnabled = true;
+if (DT.sis && DT.sis.length) {
+sisPedido = {}; DT.sis.forEach(function (s0) { sisPedido[s0] = 1; });
+todasMalhas(function (m) { var u0 = m.userData || {}, k0 = u0.instSis || u0._sisK; if (m.isMesh && u0.instPapel === 'tubo' && k0) { try { tubosSis.push({ k: k0, b: new THREE.Box3().setFromObject(m) }); } catch (_) {} } });
+}
+}
+var sisDoEncostado = function (m) {
+var bx; try { bx = new THREE.Box3().setFromObject(m); } catch (_) { return ''; } if (bx.isEmpty()) return '';
+var c0 = bx.getCenter(_V3(0, 0, 0)), melhor = '', dm = 0.2;
+for (var i0 = 0; i0 < tubosSis.length; i0++) { var d0 = tubosSis[i0].b.distanceToPoint(c0); if (d0 < dm) { dm = d0; melhor = tubosSis[i0].k; } }
+return melhor;
+};
 var trocar = function (m, mat) { bk.trocas.push([m, m.material]); m.material = mat; if (mat !== vazioD) mostra.push(m); };
 var fora = function (m) { trocar(m, vazioD); bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; };
 var arestas = function (m, cor, ang) {
@@ -2033,10 +2052,13 @@ var alvosM = []; todasMalhas(function (m) { if (m.isMesh && !m.userData._casca) 
 alvosM.forEach(function (m) {
 var ud = m.userData || {}, id = String(ud.expressID), tipo = String(ud.tipo || '').toUpperCase(), pp = ud.instPapel;
 if (ehLoucaD[id] && ud.instFam) { trocar(m, liso('louca', 0xfdfdfd)); arestas(m, 0x7a7a7a, 32); return; }
+if (ehLoucaD[id] && DT.livre) { trocar(m, veu('loucaVazada', 0xfdfdfd)); arestas(m, 0x7a7a7a, 32); return; }
 if (pp) {
 var sis = ud.instSis || ud._sisK || '';
 if (/^(eletrica|bandeja|ar|frigorigeno)$/.test(sis) || ['tubo', 'conexao', 'peca', 'acessorio', 'pontoAgua'].indexOf(pp) < 0) { fora(m); return; }
-if (pp === 'tubo') {
+if (sisPedido && !sisPedido[sis || sisDoEncostado(m)]) { fora(m); return; }
+if (LV && m.material && /^inst:alavanca/.test(String(m.material.name || ''))) { trocar(m, sol('alavanca', 0xd32f2f, 1, 0.5)); arestas(m, 0x5a1010, 30); return; }
+if (pp === 'tubo' || (LV && (pp === 'conexao' || pp === 'acessorio') && DT.cores[sis])) {
 if (!MATd['t' + sis]) { var cT = new THREE.Color(DT.cores[sis] || '#888888'); MATd['t' + sis] = new THREE.MeshStandardMaterial({ color: cT.clone().multiplyScalar(0.12), emissive: cT, emissiveIntensity: 0.6, roughness: 0.9, metalness: 0, envMapIntensity: 0.05 }); }
 trocar(m, MATd['t' + sis]);
 }
@@ -2045,10 +2067,29 @@ try { if (m.geometry && m.geometry.attributes.normal) { var cs = new THREE.Mesh(
 if (pp !== 'tubo') arestas(m, 0x3a3a3a, 40);
 return;
 }
-if (/^IFCWALL/.test(tipo) && ehFundoP[id]) { trocar(m, veu('parede', 0xfbf4e0)); arestas(m, 0x9a9488, 30); return; }
-if (/^IFC(SLAB|COVERING)/.test(tipo)) { trocar(m, veu('piso', 0xeceeef)); arestas(m, 0x8c8c8c, 30); return; }
+if (/^IFCWALL/.test(tipo) && ehFundoP[id]) { trocar(m, veu('parede', LV ? 0xf9f8f6 : 0xfbf4e0)); arestas(m, LV ? 0x8e8e8e : 0x9a9488, 30); return; }
+if (LV && /^IFC(SLAB|COVERING)/.test(tipo) && new THREE.Box3().setFromObject(m).min.y > DT.tMin[1] + 1.2) { fora(m); return; }
+if (/^IFC(SLAB|COVERING)/.test(tipo)) { trocar(m, veu('piso', LV ? 0xefefef : 0xeceeef)); arestas(m, LV ? 0xa6a6a6 : 0x8c8c8c, 30); return; }
 fora(m);
 });
+if (LV) {
+Object.keys(MATd).forEach(function (k0) { if (k0 !== 'vazio') MATd[k0].clippingPlanes = plTubo; });
+if (MATd.parede) MATd.parede.clippingPlanes = plPar;
+if (MATd.piso) MATd.piso.clippingPlanes = null;
+(bk.ctr || []).forEach(function (t0) {
+var tp0 = String((t0[0].userData || {}).tipo || '').toUpperCase();
+if (/^IFCWALL/.test(tp0)) { if (!MATd.lnPar) { MATd.lnPar = new THREE.LineBasicMaterial({ color: 0x8e8e8e }); MATd.lnPar.clippingPlanes = plPar; } t0[1].material = MATd.lnPar; }
+else if (/^IFC(SLAB|COVERING)/.test(tp0)) { if (!MATd.lnPiso) MATd.lnPiso = new THREE.LineBasicMaterial({ color: 0xa6a6a6 }); t0[1].material = MATd.lnPiso; }
+});
+renderer.clippingPlanes = planosDe(mn, mx);
+if ((DT.contornos || []).length) {
+var mlc = new THREE.LineBasicMaterial({ color: 0x6f6f6f }); MATd.lnCorte = mlc;
+DT.contornos.forEach(function (b0) {
+var bg1 = new THREE.BoxGeometry(b0.x1 - b0.x0, b0.y1 - b0.y0, b0.z1 - b0.z0), eg = new THREE.EdgesGeometry(bg1); bg1.dispose();
+var lc = new THREE.LineSegments(eg, mlc); lc.position.set((b0.x0 + b0.x1) / 2, (b0.y0 + b0.y1) / 2, (b0.z0 + b0.z1) / 2); lc.renderOrder = 4; scene.add(lc); (bk.extra = bk.extra || []).push(lc);
+});
+}
+}
 try { sincronizarAgregado(); } catch (_) {}
 } else if (o.foco && o.foco.length) {
 try { construirSisIdx(); } catch (_) {}
@@ -2204,6 +2245,7 @@ if (bk.cam) for (var ic0 = bk.cam.length - 1; ic0 >= 0; ic0--) { bk.cam[ic0][0].
 if (bk.casca) bk.casca.forEach(function (t) { try { t[0].remove(t[1]); } catch (_) {} });
 if (bk.ctr) bk.ctr.forEach(function (t) { try { t[0].remove(t[1]); t[1].geometry.dispose(); } catch (_) {} });
 if (bk.grp) bk.grp.forEach(function (t) { t[0].visible = t[1]; });
+if (bk.extra) bk.extra.forEach(function (q) { try { scene.remove(q); q.geometry.dispose(); } catch (_) {} });
 if (bk.ln) bk.ln.forEach(function (t) { try { t[0].remove(t[1]); } catch (_) {} });
 if (bk.trocas) { for (var it0 = bk.trocas.length - 1; it0 >= 0; it0--) bk.trocas[it0][0].material = bk.trocas[it0][1];
 try { sincronizarAgregado(); } catch (_) {} Object.keys(bk.matsFoco).forEach(function (k) { try { bk.matsFoco[k].dispose(); } catch (_) {} }); }
@@ -6289,6 +6331,7 @@ try { if (window.MetalComponenteUI && MetalComponenteUI.aoSelecionar) MetalCompo
 try { if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.aoSelecionar) BimTelhadoPecaUI.aoSelecionar(novo); } catch (_) {}
 try { if (window.BimVaoArr && BimVaoArr.aoSelecionar) BimVaoArr.aoSelecionar(novo); } catch (_) {}
 try { if (window.BimInstCon && BimInstCon.aoSelecionar) BimInstCon.aoSelecionar(novo); } catch (_) {}
+try { if (window.HidVistaCalcUI && HidVistaCalcUI.ligada) HidVistaCalcUI.aoSelecionar(novo); } catch (_) {}
 try { if (S._ctr && S._ctr.aoSelecionar) S._ctr.aoSelecionar(novo); } catch (_) {}
 return novo;
 }
@@ -13052,6 +13095,11 @@ var porCima = !!(o && o.porCima); if (porCima) { mat.depthTest = false; mat.opac
 BimInstUI._corVerif = null;
 try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = matDe(el.id); if (porCima) m.renderOrder = 999; g.add(m); n++; }); }); } catch (eP) {}
 BimInstUI._corVerif = cv; BimInstUI._ultimaRede = ult;
+if (o && o.sistemas) try {
+var novas = {}; ops.forEach(function (q) { if (q && q.op === 'familia' && q.id != null) novas[q.id] = 1; });
+st.familias.forEach(function (fi) { if (!novas[fi.id]) return; var av = famAval(fi.famId, fi.tipoId, fi.inst); if (!av || !av.solidos || !av.solidos.length) return;
+famMalhas(av, fi, mat).forEach(function (m) { m.userData.previaFam = fi.id; g.add(m); n++; }); });
+} catch (eF) {}
 if (o && o.destaque) try {
 var mF = new THREE.MeshBasicMaterial({ color: o.cor || 0xff6d00, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }), alt = (canvasEl && canvasEl.clientHeight) || 600, eixoY = new THREE.Vector3(0, 1, 0);
 (((st.instalacoes || {}).trechos) || []).forEach(function (t) {
@@ -18034,6 +18082,7 @@ semTemporario3d: function (fn) { return (S && S._semTemporario3d) ? S._semTempor
 foraDoCliqueTemp: function () { return (S && S._foraDoCliqueTemp) ? S._foraDoCliqueTemp() : {}; },
 selOcSuspender: function () { return (S && S._selOcSuspender) ? S._selOcSuspender() : function () {}; },
 _selFotoMutante: function (v) { if (S) S._selFotoMutante = !!v; return !!(S && S._selFotoMutante); },
+_detFocoMutante: function (v) { if (S) S._detFocoMutante = !!v; return !!(S && S._detFocoMutante); },
 _selOcMutante: function (v) { if (S) S._selOcMutante = !!v; return !!(S && S._selOcMutante); },
 meioTom3d: function (uids) { return (S && S._meioTom3d) ? S._meioTom3d(uids || []) : 0; },
 meioTomAmostra: function (uid) { return (S && S._meioTomAmostra) ? S._meioTomAmostra(uid) : null; },

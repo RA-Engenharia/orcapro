@@ -355,7 +355,9 @@
       var K = dep("HidKit"), lista = K.achatar(ops), ids = {}, ultimo = -1;
       lista.forEach(function (o, i) { if (o.amb === ambId && o.op !== "apagar" && o.id != null) { ids[o.id] = 1; ultimo = i; } });
       var HMa = dep("HidManter"), liv = HMa ? HMa.editados({ ops: ops, inteligente: U._loteInteligente }).livres : {};   /* a trava ligada/desligada não é edição, e o tubo que a pessoa soltou não pergunta */
-      return lista.some(function (o, i) { if (HMa && (HMa.soTrava(o) || liv[String(o.id)] || liv[String(o.trecho)])) return false; return i > ultimo && o.kit == null && o.amb == null && ((o.id != null && ids[o.id]) || (o.trecho != null && ids[o.trecho])) && ["instAlterar", "mover", "apagar", "acessorio", "trecho"].indexOf(o.op) >= 0; });   /* N23: "trecho" = o tubo refeito à mão (Corrigir) */
+      /* ⚠ barToco: o toco da espera que o barrilete recolheu, no MESMO lote do Traçar (js/hidbarrilete.js semTocos). Não é edição de ninguém: sem isto, todo cômodo com válvula de descarga
+         era tido por "editado à mão" e o Traçar perguntava se podia refazer o que a pessoa nunca tocou (test-hid-manter [8]) */
+      return lista.some(function (o, i) { if (o.barToco) return false; if (HMa && (HMa.soTrava(o) || liv[String(o.id)] || liv[String(o.trecho)])) return false; return i > ultimo && o.kit == null && o.amb == null && ((o.id != null && ids[o.id]) || (o.trecho != null && ids[o.trecho])) && ["instAlterar", "mover", "apagar", "acessorio", "trecho"].indexOf(o.op) >= 0; });   /* N23: "trecho" = o tubo refeito à mão (Corrigir) */
     },
     /* GERAR/AJUSTAR NUNCA TROCA DN CALADO (22/12/2026): os trechos já desenhados que sairiam com outro DN depois destas ops → confirma; "Não" = nada muda */
     _trocasDn: function (c, ops) {
@@ -1331,7 +1333,7 @@
         /* a espera do cômodo retraçado muda de nome (o traçado renumera): comparada pelo SERVIÇO (r4 item 6) */
         function servicos(lst, Rx) {
           var porId = {}; arr(Rx.ops).forEach(function (o) { if (o && o.id != null) porId[String(o.id)] = o; if (o && o.novoId != null) porId[String(o.novoId)] = o; });
-          return arr(lst).filter(function (id) { return porId[String(id)]; }).map(function (id) { var o = porId[String(id)]; return (o.valvula || /-afb$/.test(String(id))) ? "valvula" : "consumo"; });
+          return arr(lst).filter(function (id) { return porId[String(id)]; }).map(function (id) { var o = porId[String(id)]; return (o.valvula || o.kitParte === "valvula" || /-afb$/.test(String(id))) ? "valvula" : "consumo"; });   /* a coluna que cai direto na prumada do kit também é a da válvula (js/hidbarrilete.js recolherTocos) */
         }
         function falta(s0, s1) { return s0.some(function (k) { return s1.filter(function (x) { return x === k; }).length < s0.filter(function (x) { return x === k; }).length; }); }
         var dosAlvos = {}; alvo.forEach(function (a) { Object.keys(idsDe(a.R.ops)).forEach(function (k) { dosAlvos[k] = 1; }); });
@@ -1366,6 +1368,7 @@
       }
       var parado = null;
       function concluir() {
+      var caixaPosta = null;   /* a caixa d'água que este plano põe (o cartão diz qual e onde) */
       /* (b9) o cômodo limpo no (a0) cujo traçado novo NÃO fechou: o traçado anterior volta (o "apagar" dele sai do lote) — refazer
          nunca deixa o cômodo sem nada; a pendência do cartão diz por que o novo não fechou. E a rede só sai se for refeita no (d). */
       var devolver = {};
@@ -1449,16 +1452,19 @@
       } else if (HBR) {
         try {
           var todosB = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]);
-          var RB = HBR.montar({ estado: BE.aplicar(todosB), avaliarFam: c.avaliarFam, ops: todosB, parametros: par, pressao: true, oferta: true, programa: U._programa() });
+          var RB = HBR.montar({ estado: BE.aplicar(todosB), avaliarFam: c.avaliarFam, ops: todosB, parametros: par, pressao: true, oferta: true, programa: U._programa(),
+            umAmbiente: function () { return esc0.tipo !== "todos" && arr(esc0.aparelhos).some(function (a) { return U._ambTracado(c, a); }); } });   /* só parte do projeto, e ela já tinha traçado */
           /* 15/11/2026 (pedido do Rogério: "apaguei a caixa, rodei o Traçar e voltou a caixa antiga"): sem caixa no modelo o Traçar PÕE a caixa
              PARAMÉTRICA (família hid-caixa-dagua, com alimentação/boia, saída, extravasor e limpeza), no tipo comercial que atende a reservação
-             do programa (HidBarrilete.ofertar), e monta o barrilete dela no MESMO lote — antes só avisava (o Corrigir punha a caixa). */
-          if (RB.oferta && RB.oferta.acao && RB.oferta.op && !RB.ligadas) {
+             do programa (HidBarrilete.ofertar), e monta o barrilete dela no MESMO lote — antes só avisava (o Corrigir punha a caixa).
+             ⚠ soPropor (26/12/2026): outro reservatório no projeto, caixa do Traçar que a pessoa apagou, ou um cômodo só sendo refeito — só o aviso */
+          if (RB.oferta && RB.oferta.acao && RB.oferta.op && !RB.oferta.soPropor && !RB.ligadas) {
             var opCx = JSON.parse(JSON.stringify(RB.oferta.op)), todosC = c.ops.concat([{ op: "lote", id: "previa", ops: ops.concat([opCx]) }]);
             var RB2 = HBR.montar({ estado: BE.aplicar(todosC), avaliarFam: c.avaliarFam, ops: todosC, parametros: par, pressao: true, oferta: false, programa: U._programa() });
             if (RB2.ligadas) {
               ops.push(opCx);
               var txCx = RB.oferta.aviso && RB.oferta.aviso.texto ? String(RB.oferta.aviso.texto).replace(/^Sem caixa d'água no modelo: proponho/, "Sem caixa d'água no modelo: pus").replace(/ O Corrigir põe a caixa; o Traçar monta o barrilete\.$/, "") : "Caixa d'água posta.";
+              caixaPosta = { id: opCx.id, texto: RB.oferta.curto, raio: RB.oferta.raio };   /* o cartão diz, na prévia, que a caixa entrou e onde; a planta mostra a pegada dela */
               RB = RB2; RB.avisos = [{ texto: txCx, elementos: [opCx.id] }].concat(RB2.avisos);
             }
           }
@@ -1474,7 +1480,11 @@
           RB.pendencias.forEach(function (p) { pendencias.push(p); });
           RB.avisos.forEach(function (a) { avisos.push(a); });
           /* o respiro do boiler modelado aqui fecha a pendência da H6 (ta.boiler_respiro) daquele aquecedor */
-          if (RB.respiros.length) pendencias = pendencias.filter(function (p) { return !(p.chave === "ta.boiler_respiro" && arr(p.elementos).some(function (x) { return RB.respiros.indexOf(String(x)) >= 0; })); });
+          if (RB.respiros.length) {
+            var fechadas = {}; pendencias = pendencias.filter(function (p) { var f = p.chave === "ta.boiler_respiro" && arr(p.elementos).some(function (x) { return RB.respiros.indexOf(String(x)) >= 0; }); if (f) fechadas[p.texto] = 1; return !f; });
+            /* ⚠ e na cópia que o memorial lê (aqInfo): sem isto ele dizia "respiro não modelado" com o respiro no desenho (26/12/2026) */
+            ops.forEach(function (o) { if (o.aqInfo) o.aqInfo.pendencias = arr(o.aqInfo.pendencias).filter(function (p) { return !fechadas[p.motivo]; }); });
+          }
           if (RB.ligadas) avisos.push({ texto: "Barrilete: " + RB.ligadas + " espera(s) de água fria ligada(s) à caixa d'água " + RB.caixas.filter(function (x) { return x.ligadas; }).map(function (x) { return x.id; }).join(", ") + " (saída com registro, ventilação, colunas com registro, extravasor, limpeza e boia). " + arr(RB.decisoes).map(function (d) { return d.texto; }).join(" "), elementos: RB.caixas.map(function (x) { return x.id; }) });
         } catch (eB) { pendencias.push({ chave: "ta.barrilete", texto: "Barrilete: o traçado falhou (" + (eB && eB.message ? eB.message : eB) + "); ligue à mão", elementos: [] }); }
       }
@@ -1559,6 +1569,7 @@
          avisa, com Mostrar no 3D e Corrigir (= substituir: apaga o tubo à mão e refaz a prévia); manter = aplicar como está */
       try { U._conflitosManuais(c, ops, resumo).forEach(function (a) { avisos.push(a); }); } catch (eMn) {}
       resumo.caixasNovas = ambs.filter(function (R) { return R.caixaSifonada && !R.caixaSifonada.existente; }).map(function (R) { return R.caixaSifonada.id; });
+      resumo.caixaPosta = caixaPosta;
       /* ⚠ NÃO PERGUNTA DUAS VEZES (23/12/2026): ao traçar de novo, a caixa que o próprio Traçar criou (mesmo id, já no modelo) contava como "falta" e o cartão "Faltam pontos" voltava a cada
          vez — escondia o aviso de pressão baixa e, aberto, impedia a prévia do barrilete de abrir (e2e-hid-barrilete [c2] e [f]). */
       var csNoModelo = {}; arr(est.instalacoes && est.instalacoes.pecas).forEach(function (k) { if (/^(caixa_sifonada|ralo_sifonado)/.test(String(k.peca))) csNoModelo[String(k.id)] = 1; });
@@ -2350,6 +2361,7 @@
     },
     _conferirCoresVelhas: function () {
       if (!U._pressaoAtual || U._pressaoPrevia) return false;
+      if (global.HidVistaCalcUI && global.HidVistaCalcUI.ligada) return false;   /* a vista de cálculo refaz as cores sozinha: limpar aqui apagaria a tela a cada edição */
       var b = B(), n = null; try { n = b && b.editarOps ? b.editarOps().length : null; } catch (e) { n = null; }
       if (n == null) return false;
       if (U._pressaoOps == null) { U._pressaoOps = n; return false; }   /* recém-aplicado: as cores são deste modelo */
@@ -2411,6 +2423,7 @@
       var d = global.document, P2 = global.Bim2D, IC = global.BimInstCon, BIi = dep("BimInst"); if (!d || !P2 || !IC || !IC.noDesenho) return;
       [].slice.call(d.querySelectorAll("g[data-hidtr-previa]")).forEach(function (g) { if (g.parentNode) g.parentNode.removeChild(g); });
       if (!ops || !ops.length) return;
+      var cxP = (U._plano && U._plano.resumo && U._plano.resumo.caixaPosta) || {};   /* a caixa d'água que o Traçar pôs entra com o tamanho dela, não como um pontinho */
       var ids = []; try { ids = P2.plantasAbertas() || []; } catch (e) { ids = []; }
       ids.forEach(function (vid) {
         var svg = d.querySelector('.bim-tela[data-vista="' + vid + '"] .d2-vista-tela svg'), def = null; try { def = P2.def(vid); } catch (e) {}
@@ -2428,7 +2441,7 @@
             if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < w / 2) el("circle", { cx: a.x, cy: a.y, r: w / 2 + 0.01, fill: corDe(o.sistema), stroke: "#0b5d80", "stroke-width": 0.01 });   // hid:ok contorno do tubo vertical (m)
             else el("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: corDe(o.sistema), "stroke-width": w, "stroke-linecap": "round" });
           } else if ((o.op === "peca" || o.op === "familia") && isFinite(num0(o.x))) {
-            var q = no({ x: o.x, y: num0(o.y), z: o.z }), r = o.op === "peca" ? num0(((BIi && BIi.PECAS[o.peca]) || {}).r) || 0.05 : 0.08;   // hid:ok marca da família proposta (8 cm)
+            var q = no({ x: o.x, y: num0(o.y), z: o.z }), r = o.op === "peca" ? num0(((BIi && BIi.PECAS[o.peca]) || {}).r) || 0.05 : (cxP.id === o.id && num0(cxP.raio)) || 0.08;   // hid:ok marca da família proposta (8 cm)
             if (q) el("circle", { cx: q.x, cy: q.y, r: r, fill: "rgba(56,189,248,.35)", stroke: "#0b5d80", "stroke-width": 0.015 });   // hid:ok contorno da marca (m)
           }
         });
@@ -2453,6 +2466,7 @@
       }
       var R = P.resumo;
       h += '<p data-hid-tr-resumo class="hidtr-nums">' + [[R.tubos, "tubo(s)"], [String(R.metros).replace(".", ","), "m de tubo"], [R.conexoes, "conexão(ões)"], [R.ambientes, "ambiente(s)"]].map(function (x) { return "<span><b>" + x[0] + "</b> " + x[1] + "</span>"; }).join(" ") + "</p>";
+      if (R.caixaPosta) h += '<p class="hidtr-ok" data-hid-tr-caixa="' + esc(R.caixaPosta.id) + '">' + esc(R.caixaPosta.texto) + "</p>";
       if (P.incompleto) h += '<p class="hidtr-erro" data-hid-tr-incompleto="' + (P.aCorrigir || arr(P.invariantes).length) + '">Traçado INCOMPLETO: ' + (P.aCorrigir || arr(P.invariantes).length) + ' ponto(s) a corrigir, listados abaixo. Você pode aplicar o que ficou pronto e corrigir depois.</p>';
       if (P.parado) h += '<p class="hidtr-parado" data-hid-tr-parado="' + P.parado.length + '"><b>Parei a seu pedido.</b> ' + (P.parado.length === 1 ? "Ficou" : "Ficaram") + " sem traçar: " + P.parado.map(function (x) { return esc(x.nome) + (x.tinha ? " (o traçado anterior continua)" : ""); }).join("; ") + '. Depois de aplicar, clique num aparelho de cada um com o botão direito e use Traçar automaticamente.</p>';
       if (P.tentativas) h += '<p class="' + (P.tentativas.serviu ? "hidtr-ok" : "muted") + '" data-hid-tr-tentativas="' + P.tentativas.feitas.length + '">' + esc(P.tentativas.texto) + "</p>";
@@ -2505,7 +2519,7 @@
       if (!bt) return;
       det.setAttribute("data-hid-tr-detalhes", "1"); sm.textContent = "Avisos e detalhes" + (nAv ? " (" + nAv + " aviso(s))" : ""); det.appendChild(sm);
       [].slice.call(el.children).forEach(function (n) {
-        if (n === bt || n.matches(".hidtr-cab,[data-hid-tr-resumo],[data-hid-tr-incompleto],[data-hid-tr-dup],.hidtr-erro,[data-hid-tr-soltas]")) return;
+        if (n === bt || n.matches(".hidtr-cab,[data-hid-tr-resumo],[data-hid-tr-caixa],[data-hid-tr-incompleto],[data-hid-tr-dup],.hidtr-erro,[data-hid-tr-soltas]")) return;
         if (n.tagName === "DETAILS") n.removeAttribute("open");
         det.appendChild(n);
       });

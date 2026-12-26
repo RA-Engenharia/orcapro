@@ -152,7 +152,7 @@
     "p7-nivel-cota", "p7-estilos-linha", "p7-padroes-linha", "gerenc-estilos-linha", "gerenc-padroes-linha",
     "folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem", "folha-polilinha", "folha-arco", "folha-elipse", "folha-poligono", "folha-seta", "folha-hachura", "folha-cota-linear", "folha-cota-alinhada", "folha-cota-cadeia", "folha-chamada", "folha-tabela", "folha-tab-tubos", "folha-tab-conexoes", "folha-tab-acessorios", "folha-tab-modelo", "folha-biblioteca", "folha-salvar-bloco", "folha-legenda", "folha-notas", "folha-formato", "folha-png", "folha-renumerar", "folha-ed-vistas-x", "folha-ed-vistas-y", "folha-ed-girar", "folha-ed-espelhar", "folha-ed-repetir", "folha-ed-alinhar", "folha-ed-distribuir", "folha-ed-agrupar", "folha-ed-desagrupar", "folha-ed-travar", "folha-ed-soltar", "folha-ed-frente", "folha-ed-tras",
     "exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar",
-    "ajustar-paredes", "ajustar-tudo-paredes", "rodape", "rodape-acab", "telhado-auto", "telhado-ambientes", "telhado-param", "hid-detalhe",
+    "ajustar-paredes", "ajustar-tudo-paredes", "rodape", "rodape-acab", "telhado-auto", "telhado-ambientes", "telhado-param", "hid-detalhe", "hid-vista-calculo",
     /* madeiramento da cobertura (tesouras, terças, apoios) */
     "mad-cob", "mad-cob-calc", "mad-cob-ver", "mad-cob-ap-auto", "mad-cob-ap-laje", "mad-cob-ap-paredes", "mad-cob-ap-pilares",
     "mad-cob-fech-fechado", "mad-cob-fech-aberto", "mad-cob-tes-auto", "mad-cob-tes-pratt", "mad-cob-tes-howe", "mad-cob-tes-fink", "mad-cob-aparente", "mad-cob-oculta",

@@ -288,6 +288,7 @@
       var base = [t1, t2, t3, t4, s1, s2, s3, s4], cfA = null;
       /* a cota das ligações junto ao aquecedor: a mais perto do corpo que não esbarra em nada (a bancada logo embaixo) — passo de
          meio centímetro (a grade do traçado é de 5 cm; aqui o vão entre o aquecedor e o que está embaixo é de poucos cm) */
+      var TOCO_MIN = 0.30;   // hid:ok a mesma perna mínima entre duas conexões do barrilete (m)
       var PASSO_LIG = 0.005, rMaxA = Math.max(rAF, raio(dnAq)), NLAT = 12;   // hid:ok passo e faixa da busca da cota (m); até 12 passos da grade para o lado
       var y0A = vA ? (cima ? Math.max(vA.y1, yBaixo) : Math.min(vA.y0, yBaixo)) : yBaixo;
       /* as camadas da parede (a mesma regra das descidas, R-AQ4): o eixo da água fria, a mais rasa com o cobrimento, a mais funda */
@@ -297,7 +298,10 @@
          registro + duas margens e a raiz da distribuição vai junto */
       var modoRg = 1, Lst = Math.ceil(dQ / G.passo) * G.passo;
       var raiz0 = { x: raiz.x, z: raiz.z }, dQ0 = dQ;
-      for (var tent = 0; tent < 4 && !eLat; tent++) {   // hid:ok os dois modos do registro, com o afastamento cheio e depois com o cruzamento na folga
+      /* ⚠ TOCO NA ENTRADA DO AQUECEDOR (26/12/2026, TOCO_ENTRE_CONEXOES no auditor): a descida parava no 1º lugar livre, a 20–29 cm da entrada, e sobrava um toco entre
+         dois joelhos. Ela anda mais um pouco pela parede (30 cm ou mais, ou no prumo da entrada); só sem esse lugar vale a mais perto */
+      for (var tentC = 0; tentC < 8 && !eLat; tentC++) {   // hid:ok os 4 modos de baixo, primeiro sem o toco e depois com ele
+      var tent = tentC % 4, comToco = tentC >= 4;   // hid:ok os dois modos do registro, com o afastamento cheio e depois com o cruzamento na folga
       cruzaFolga = tent >= 2;
       if (tent === 2) { modoRg = 1; dQ = dQ0; raiz = raiz0; s4.p2.x = raiz.x; s4.p2.z = raiz.z; }
       if (tent % 2 === 1) { modoRg = 2; dQ = 0; raiz = { x: r4(eAQ.x - nA.x * (embutir + dL + Lst)), z: r4(eAQ.z - nA.z * (embutir + dL + Lst)) }; s4.p2.x = raiz.x; s4.p2.z = raiz.z; }
@@ -305,7 +309,8 @@
         var kk = kL % (NLAT * 2 + 2), prof = camA[Math.floor(kL / (NLAT * 2 + 2))], lado = kk % 2 === 0 ? ladoAF : -ladoAF, off = meiaL + afast + rAF + Math.floor(kk / 2) * G.passo;
         var cP = eixoA({ x: num(fA.x, 0), z: num(fA.z, 0) }, prof), cand = { x: r4(cP.x + tgA.x * lado * off), z: r4(cP.z + tgA.z * lado * off) };
         if (noutraParede(cand)) continue;
-        var eAFp = eixoA(A.af, prof), eAQp = eixoA(A.aq, prof);
+        var eAFp = eixoA(A.af, prof), eAQp = eixoA(A.aq, prof), dLat = Math.sqrt((cand.x - eAFp.x) * (cand.x - eAFp.x) + (cand.z - eAFp.z) * (cand.z - eAFp.z));
+        if (!comToco && dLat > EPS && dLat < TOCO_MIN - EPS) continue;
         /* v3-água (06/11/2026): a descida da água fria no lado OPOSTO ao do conector, com a saída de água quente entre os dois, atravessava a própria saída
            (ta-aq-*-af × ta-aq-*-s: TUBO_ATRAVESSA_TUBO) — antes só não saía assim porque a água fria do ambiente ocupava aquele lado */
         if (((cand.x - eAQp.x) * tgA.x + (cand.z - eAQp.z) * tgA.z) * ((eAFp.x - eAQp.x) * tgA.x + (eAFp.z - eAQp.z) * tgA.z) < -EPS) continue;

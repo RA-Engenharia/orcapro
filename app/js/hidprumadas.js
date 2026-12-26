@@ -177,6 +177,9 @@
     /* 15/11/2026 (auditoria do PDF real): "AF-n" = COLUNA só se a cadeia vertical PARTE do barrilete/caixa (ou do nível mais alto da rede de AF) e desce ≥ 1,5 m;
        o resto (descida de um ramal horizontal até o ponto) é SUB-RAMAL "SR-n" */
     function ehColuna(c) {
+      /* ⚠ 26/12/2026: a coluna do BARRILETE é coluna com qualquer comprimento. Ela passou a cair no topo da prumada do aparelho (js/hidbarrilete.js recolherTocos): a cadeia, que antes
+         era um toco sem nome, ficou com 1,33 m (do forro à espera do lavatório) e saía "SR-n" — a folha do reservatório mostrava 2 das 5 colunas */
+      if (c.trechos.some(function (t) { return parteDaCaixa(t) === "coluna"; })) return true;
       if (c.L < real - eps) return false;
       if (c.ids.some(function (id) { return /^bar-/.test(String(id)); })) return true;
       var doBar = arr(trechosAF).some(function (t) { return /^bar-/.test(String(t.id)) && !t.vertical && [t.p1, t.p2].some(function (p) { return Math.abs(p.x - c.x) < tol && Math.abs(p.z - c.z) < tol && Math.abs(p.y - c.ymax) < K.topo_m; }); });

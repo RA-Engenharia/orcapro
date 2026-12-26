@@ -229,7 +229,15 @@
       if (v.detalhe === true && tipo === "corte") { o.detalhe = true; o.detFrente = Math.max(0, num(v.detFrente, 0)); o.detPiso = num(v.detPiso, 0); if (v.detAcabado === true) o.detAcabado = true;
         if (v.detRet && isFinite(+v.detRet.x0) && isFinite(+v.detRet.z1)) o.detRet = { x0: +v.detRet.x0, z0: +v.detRet.z0, x1: +v.detRet.x1, z1: +v.detRet.z1 };
         /* ISOMÉTRICO do mesmo retângulo: a câmera e a caixa do que aparece (js/detalhecorte.js planejarIso) */
-        var q = v.iso; if (q && q.V && q.R && q.U && q.min && q.max) o.iso = { sx: num(q.sx, 1), sz: num(q.sz, 1), V: q.V.slice(0, 3).map(Number), R: q.R.slice(0, 3).map(Number), U: q.U.slice(0, 3).map(Number), min: q.min.slice(0, 3).map(Number), max: q.max.slice(0, 3).map(Number), paredes: (q.paredes || []).slice(0, 40).map(String) };
+        var q = v.iso;
+        /* ISOMÉTRICO PARAMÉTRICO (js/detalheiso.js): guarda só o que a pessoa escolheu (giro, inclinação, sistemas, paredes, corte, grupos e o que mexeu); câmera e caixa
+           saem do modelo a cada desenho. ⚠ NENHUMA LISTA aqui dentro (sistemas em texto "agua_fria+esgoto"): a op do Desfazer é uma lista, a nuvem recusa lista
+           dentro de lista e opValida jogava a op fora — a vista ficava sem Ctrl+Z e o Ctrl+Z seguinte desfazia a tubulação */
+        if (q && q.param) {
+          var DIn = global.DetalheIso; o.iso = { param: 1, sx: num(q.sx, 1), sz: num(q.sz, 1) };
+          if (DIn) { var na = DIn.normAjustes(q); Object.keys(na).forEach(function (k) { o.iso[k] = na[k]; }); o.iso.sis = DIn.idDe(na.sis); }
+          else ["giro", "incl", "sis", "par", "corte", "grupos", "aj"].forEach(function (k) { if (q[k] !== undefined) o.iso[k] = q[k]; });
+        } else if (q && q.V && q.R && q.U && q.min && q.max) o.iso = { sx: num(q.sx, 1), sz: num(q.sz, 1), V: q.V.slice(0, 3).map(Number), R: q.R.slice(0, 3).map(Number), U: q.U.slice(0, 3).map(Number), min: q.min.slice(0, 3).map(Number), max: q.max.slice(0, 3).map(Number), paredes: (q.paredes || []).slice(0, 40).map(String) };   /* vista antiga: fica como foi salva */
       }
       if (v.ponto && isFinite(+v.ponto.x) && isFinite(+v.ponto.z)) o.ponto = { x: +v.ponto.x, z: +v.ponto.z };
       if (v.paiId) o.paiId = txt(v.paiId);
@@ -1199,6 +1207,11 @@
         }
         if (/^d2v-/.test(id)) ide.params.push({ id: "p6:excluir", rotulo: "Vista", tipo: "botao", rotuloBotao: "Excluir esta vista", fn: function () { self.pedirExclusao(id); } });
       }
+      /* ISOMÉTRICO PARAMÉTRICO: giro, sistemas, paredes e corte vêm primeiro; o quadro sai do modelo, então as seções de recorte e
+         de linha de corte não valem nele */
+      if (v.iso && v.iso.param && global.DetalheIsoUI) {
+        out.secoes = global.DetalheIsoUI.secoes(id, v).concat(secs.filter(function (s) { return !/^(Extensões|Região de recorte)/.test(s.nome); }));
+      }
       out.titulo = d.nome;
       return out;
     },
@@ -1231,6 +1244,8 @@
     /* Bim2D._mudar: devolve true quando a mudança é da P6 (e já foi aplicada) */
     mudar: function (id, pid, valor) {
       var self = this;
+      /* o isométrico paramétrico refaz quadro e nome junto com a mudança (js/detalheisoui.js), num Ctrl+Z só */
+      if (/^iso:/.test(String(pid)) && global.DetalheIsoUI) { global.DetalheIsoUI.prop(id, pid, valor); return true; }
       /* DESFAZER: toda mudança de Propriedades da vista vira UMA op (Ctrl+Z devolve a vista como estava) */
       return this.mutar("Propriedades da vista", [{ a: "vistas", k: id }], function () { return self._mudar0(id, pid, valor); });
     },
@@ -1352,6 +1367,16 @@
       return v;
     },
 
+    /* VÁRIAS vistas de detalhe de uma vez ("uma vista para cada sistema"), num passo só de desfazer */
+    criarDetalhes: function (lista) {
+      var self = this, e = this.estado(), ids = [], campos = arr(lista);
+      campos.forEach(function () { var id = self.novoId(); while (ids.indexOf(id) >= 0 || e.vistas[id]) id = id + "x"; ids.push(id); });
+      this.mutar(campos.length > 1 ? "Detalhes isométricos" : "Detalhe isométrico", ids.map(function (id) { return { a: "vistas", k: id }; }), function () {
+        campos.forEach(function (c, i) { e.vistas[ids[i]] = self.normVista(assign(self.vistaPadrao("corte"), obj(c), { id: ids[i], tipo: "corte" })); });
+      });
+      return ids.map(function (id) { return e.vistas[id]; }).filter(function (v) { return !!v; });
+    },
+
     /* DUPLICAR em 3 modos (C1, js/bimvistasmotor.js): "so" = só a vista · "detalhes" = com as anotações 2D · "dependente" = segue a mãe (rótulo "Dependente de X") */
     duplicarVista: function (id, modo) {
       modo = modo || "so";
@@ -1361,7 +1386,7 @@
       if (/^d2c-/.test(id)) { o.tipo = "corte"; o.linha = { ax: d.corte.ax, az: d.corte.az, bx: d.corte.bx, bz: d.corte.bz, inv: !!d.corte.inv, prof: d.corte.prof || 0 }; }
       o.nome = d.nome; o.id = id;
       var anot = [];
-      if (modo === "detalhes") { try { var st = global.BIM && global.BIM.editarEstado ? global.BIM.editarEstado().estado : null, A7 = global.BimAnotP7; if (st && A7 && A7.itensDaVista) anot = A7.itensDaVista(st, id); } catch (eA) { anot = []; } }
+      if (modo === "detalhes") { try { var st = global.BIM && global.BIM.editarEstado ? global.BIM.editarEstado().estado : null, A7 = global.BimAnotP7; if (st && A7 && A7.itensDaVista) anot = A7.itensDaVista(st, id).filter(function (x) { return !x.chaveIso; }); } catch (eA) { anot = []; } }   /* as automáticas do isométrico a vista nova refaz sozinha */
       var seq = 0, base = Date.now().toString(36);
       var r;
       if (MT) r = MT.duplicar(e, o, modo, this.novoId(), { extras: this._nomesNativos(), anotacoes: anot, novoIdAnot: function (i) { return "an-" + base + "-" + (++seq) + "-" + i; } });
@@ -1760,14 +1785,17 @@
       var B = global.BimBarraOpcoes, self = this, c = this._det;
       if (!B || !B.externa) return;
       if (!on) { B.externa(null); return; }
-      B.externa({ rotulo: "Detalhe", campos: [
+      var campos = [
         { id: "tipo", rotulo: "Detalhe em", valor: c.tipo, dica: "Corte: vista em corte com chamadas e cota H. Planta: a chamada de detalhe (entra na numeração das pranchas).",
           opcoes: [{ id: "corte", rotulo: "Corte" }, { id: "iso", rotulo: "Isométrico" }, { id: "planta", rotulo: "Planta" }] },
         { id: "olhar", rotulo: "Olhar", valor: c.olhar, dica: "Para onde o corte olha, na planta.",
           opcoes: [{ id: "auto", rotulo: "Automático" }, { id: "cima", rotulo: "\u2191" }, { id: "baixo", rotulo: "\u2193" }, { id: "esq", rotulo: "\u2190" }, { id: "dir", rotulo: "\u2192" }] },
         { id: "escala", rotulo: "Escala", valor: c.escala, dica: "Automática: a maior em que o desenho cabe em 180 \u00D7 150 mm.",
           opcoes: [{ id: "auto", rotulo: "Automática" }, { id: "5", rotulo: "1:5" }, { id: "10", rotulo: "1:10" }, { id: "20", rotulo: "1:20" }, { id: "25", rotulo: "1:25" }] }
-      ], mudar: function (k, v) { c[k] = v; self._mostrarDetalhe(); } });
+      ];
+      if (c.tipo === "iso" && global.DetalheIso) campos.splice(1, 0, { id: "sistemas", rotulo: "Sistemas", valor: c.sistemas || "", dica: "O que o isométrico mostra. \"Uma vista para cada\" cria uma por sistema que existir na região.",
+        opcoes: global.DetalheIso.OPCOES.concat([{ id: "cada", rotulo: "Uma vista para cada" }]) });
+      B.externa({ rotulo: "Detalhe", campos: campos, mudar: function (k, v) { c[k] = v; if (k === "tipo") self._barraDetalhe(true); self._mostrarDetalhe(); } });
     },
     /* 1º canto guardado; o 2º cria */
     _cliqueDetalhe: function (id, ev) {
@@ -1778,7 +1806,7 @@
       if (ret.x1 - ret.x0 < 0.1 || ret.z1 - ret.z0 < 0.1) { pk.pts.pop(); toast("Região pequena demais: marque o canto oposto mais longe.", "aviso"); return true; }
       this.cancelarPick();
       if (c.tipo === "planta") { if (P && P.criarChamada) P.criarChamada(id, { x0: ret.x0, y0: ret.z0, x1: ret.x1, y1: ret.z1 }); return true; }
-      if (P && P.criarDetalheArea) P.criarDetalheArea(id, ret, { tipo: c.tipo, olhar: c.olhar, escala: c.escala === "auto" ? null : c.escala });
+      if (P && P.criarDetalheArea) P.criarDetalheArea(id, ret, { tipo: c.tipo, olhar: c.olhar, escala: c.escala === "auto" ? null : c.escala, sistemas: c.sistemas || "" });
       return true;
     },
     /* o retângulo AO VIVO: acompanha o mouse e, em corte, já mostra a linha e a seta do olhar */

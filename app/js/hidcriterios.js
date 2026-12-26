@@ -42,6 +42,8 @@
   function r4(v) { return Math.round(v * CASAS) / CASAS; }
   function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
   function fcm(v) { return String(Math.round(v * 100)); }
+  /* a folga que FALTA nunca aparece igual ao mínimo: 9,7 cm arredondava para 10 e o aviso dizia "está a 10 cm (mínimo livre 10 cm)", que ninguém entende */
+  function fcmFalta(v, min) { return Math.round(v * 100) < Math.round(min * 100) ? fcm(v) : String(Math.floor(v * 1000 + EPS) / 10).replace(".", ","); }   // hid:ok m → cm com uma casa
 
   /* ⚠ CRITÉRIO DE PROJETO (não é norma) — cada um com o porquê no docs/hidro/CRITERIOS-DE-PROJETISTA.md §2.
      Trocáveis em entrada.parametros (mesmo nome). */
@@ -656,7 +658,7 @@
         var uw = { x: w.p2.x - w.p1.x, y: w.p2.y - w.p1.y, z: w.p2.z - w.p1.z }, ue = { x: e.p2.x - e.p1.x, y: e.p2.y - e.p1.y, z: e.p2.z - e.p1.z }, Lw = Math.sqrt(uw.x * uw.x + uw.y * uw.y + uw.z * uw.z), Le = Math.sqrt(ue.x * ue.x + ue.y * ue.y + ue.z * ue.z);
         if (Lw > EPS && Le > EPS && Math.abs(uw.x * ue.x + uw.y * ue.y + uw.z * ue.z) / (Lw * Le) < Math.SQRT1_2) minAf = G.folgaCruzamento;
       }
-      if (dd < minAf - TOL_FOLGA) add("interferencia.afastamento", [w.id, e.id], ptEm(w.p1, w.p2, 1 / 2), "A " + quem(w) + " está a " + fcm(Math.max(0, dd)) + " cm do " + quem(e) + " (mínimo livre " + fcm(minAf) + " cm).");
+      if (dd < minAf - TOL_FOLGA) add("interferencia.afastamento", [w.id, e.id], ptEm(w.p1, w.p2, 1 / 2), "A " + quem(w) + " está a " + fcmFalta(Math.max(0, dd), minAf) + " cm " + (e.sistema === "ventilacao" ? "da " : "do ") + quem(e) + " (mínimo livre " + fcm(minAf) + " cm).");
     }
 
     /* ---------- LEITURA: diagonal e cômodo cruzado pelo meio */

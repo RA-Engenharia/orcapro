@@ -11741,6 +11741,8 @@
         try { if (window.HidSubirTuboUI && HidSubirTuboUI.itensMenu) itNiv = itNiv.concat(HidSubirTuboUI.itensMenu({ uid: sob || uid })); } catch (eSt) {}
         /* DETALHAMENTO DA PEÇA (24/12/2026, js/hidfichapecaui.js): o primeiro item na conexão, no registro, no tubo, na caixa e na louça */
         try { if (window.HidFichaPecaUI && HidFichaPecaUI.itensMenu) itNiv = HidFichaPecaUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eFp) {}
+        /* SUBSTITUIR A CONEXÃO (26/12/2026, js/hidsubstituirui.js): as peças que servem naquele ponto, por foto */
+        try { if (window.HidSubstituirUI && HidSubstituirUI.itensMenu) itNiv = HidSubstituirUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eSb) {}
         /* SELECIONAR A REDE (01/12/2026, js/hidselredeui.js): trecho, sistema, isolar e trocar sistema no tubo; sistema na caixa, conexão e registro */
         try { if (window.HidSelRedeUI && HidSelRedeUI.itensMenu) itNiv = itNiv.concat(HidSelRedeUI.itensMenu({ uid: sob || uid })); } catch (eSr) {}
         /* EDITAR TUBO (01/12/2026, js/hideditarui.js): dividir (no ponto clicado), unir, estender, desvio de 45°, alinhar cota e inspeção */

@@ -358,11 +358,13 @@
   /* ---------------------------------------------------------------- CÁLCULO VIVO (js/hidcalcvivo.js, 15/11/2026)
      Pedido do Rogério: "os cálculos rodam sozinhos, mostram montante/jusante, o resultado no 3D com a pressão (passou = verde, não passou =
      vermelho), onde perde pressão e a solução". A análise sai do MESMO resultado do dimensionar(); aqui só a fiação. */
-  function simularOps(ops) {   /* o cálculo COM as ops, sem gravar no modelo (o ganho de uma solução de DN) */
-    var m = modelo(), HD = dep("HidDimensionar"), BE = dep("BimEdit"); if (!m || !HD || !BE) return null;
+  function simularOps(ops, comDnDoDesenho) {   /* o cálculo COM as ops, sem gravar no modelo (o ganho de uma solução de DN) */
+    var m = modelo(), HD = dep("HidDimensionar"), BE = dep("BimEdit"), b = B(); if (!m || !HD || !BE || !b || !b.editarOps) return null;
     try {
-      var est = BE.aplicar(m.ops.concat([{ op: "lote", id: "previa-viva", ops: JSON.parse(JSON.stringify(ops)) }]));
-      return HD.calcular(entrada({ estado: est, ops: m.ops, avaliarFam: m.avaliarFam }));
+      /* ⚠ 26/12/2026: editarEstado().ops é a QUANTIDADE de operações, não a lista — a conta estourava aqui, calada, e o ganho nunca aparecia na tela */
+      var todas = b.editarOps().concat([{ op: "lote", id: "previa-viva", ops: JSON.parse(JSON.stringify(ops)) }]), m2 = { estado: BE.aplicar(todas), ops: m.ops, opsK: todas, avaliarFam: m.avaliarFam };
+      if (!comDnDoDesenho) return HD.calcular(entrada(m2));
+      var msg = E.msg, r = conferir(m2); E.msg = msg; return r;
     } catch (e) { return null; }
   }
   function achadosPonta(A, m) {   /* a peça solta que tem Corrigir automático (HidCorrigir: levar a ponta até o ponto/tubo mais perto) */
@@ -388,6 +390,7 @@
   function pintarPressao(statusCores) {
     var HK = dep("HidKitUI"), A = E.vivo; if (!HK || !HK.mostrarPressao || !A || !A.mapa) return false;
     if (HK._plano || HK._pressaoPrevia) return false;
+    if (dep("HidVistaCalcUI") && dep("HidVistaCalcUI").ligada) return false;   /* vista de cálculo ligada: as cores são do DESENHO; o painel pintaria o dimensionamento livre por cima */
     var cores = {}; Object.keys(statusCores || {}).forEach(function (k) { cores[k] = statusCores[k]; });
     /* a pressão manda nos trechos de ÁGUA FRIA e nos pontos; o esgoto/ventilação/pluvial ligado ao mesmo aparelho (o ramal da bacia) mantém a cor da verificação */
     var idsAF = {}; arr(A.trechosAF).forEach(function (t) { idsAF[String(t.id)] = 1; });
@@ -395,6 +398,7 @@
     HK.mostrarPressao({ cores: cores, pontos: A.mapa.pontos, contagem: A.mapa.contagem, sugestoes: [] });
     E._pintouPressao = true; return true;
   }
+  function painelNaTela() { return !!(E._raiz && doc && doc.body && doc.body.contains(E._raiz)); }
   function dimensionar(auto) {
     var leitura = auto === "leitura";   /* emissão de documento: só calcula — não marca o projeto, não grava preferência, não troca a mensagem */
     auto = auto === true || leitura;   /* chamado pelo vigia do "Calcular sozinho": não mexe no projeto (memorial, mensagem) */
@@ -406,9 +410,8 @@
     if (!auto) { try { var HBd = dep("HidBiblioteca"); if (HBd && HBd.marcarDimensionado) HBd.marcarDimensionado(); } catch (eM) {} }   /* o projeto passa a "ter dimensionamento": o memorial liga por padrão */
     try { R = HD.calcular(entrada(m)); } catch (e) { E.msg = { k: "erro", t: "O cálculo falhou: " + (e && e.message ? e.message : e) }; redesenhar(); return null; }
     E.resultado = R; E.conf = null; E.opsNoCalculo = assinatura(m); E.chave = chaveCalculo(m); if (!auto) E.msg = null; E.memorialHtml = null;
-    E.vivo = analisarVivo(R, m);
-    var st = aplicarCores(R);
-    pintarPressao(st);
+    E.vivo = E.semPintura && !painelNaTela() ? null : analisarVivo(R, m);   /* a vista de cálculo faz a análise dela, com o DN do desenho */
+    if (!E.semPintura) pintarPressao(aplicarCores(R));
     if (!leitura) salvarLS();
     redesenhar();
     return R;
@@ -445,7 +448,7 @@
     if (E._autoQuieto < AUTO_QUIETO) { E._autoQuieto++; if (E._autoQuieto < AUTO_QUIETO) return false; }
     if (k === E._autoFeito) return false;
     var m = modelo();
-    if (!temAguaFria(m) || (E.resultado && !modeloMudou())) { E._autoFeito = k; return false; }
+    if (!temAguaFria(m) || (E.resultado && E.vivo && !modeloMudou())) { E._autoFeito = k; return false; }
     E._autoOcupado = true;
     try { dimensionar(true); } catch (e) {} finally { E._autoOcupado = false; E._autoFeito = chaveModelo(); }
     return true;
@@ -595,6 +598,32 @@
     if (!temHidro(m.estado)) return E.resultado;   /* nada de hidro desenhado: não há DN a preservar */
     if (!E.conf) E.conf = conferir(m);
     return E.conf;
+  }
+  /* VISTA DE CÁLCULO (js/hidvistacalcui.js, 26/12/2026): o resultado do que está DESENHADO (DN travado no do desenho). Não pinta, não grava, não troca a mensagem do painel. */
+  function calculoDoDesenho() {
+    var m = modelo(); if (!m || !dep("HidDimensionar") || !temHidro(m.estado)) return null;
+    var msg = E.msg;
+    garantirPadroes(m);
+    if (!E.resultado || modeloMudou() || E.chave !== chaveCalculo(m)) { E.semPintura = true; try { dimensionar("leitura"); } finally { E.semPintura = false; } }
+    if (E.resultado && !E.conf) E.conf = conferir(m);
+    var erro = E.msg && E.msg !== msg && E.msg.k === "erro" ? E.msg.t : null; E.msg = msg;
+    return { resultado: E.resultado && E.conf ? E.conf : null, livre: E.resultado, estado: m.estado, avaliarFam: m.avaliarFam, chave: E.chave, erro: erro };
+  }
+  /* as saídas para o que não passou, com o ganho medido sobre o DESENHO: o cálculo da obra com cada troca aplicada numa cópia */
+  function solucoesDoDesenho(c) {
+    var V = dep("HidCalcVivo"); if (!V || !c || !c.resultado) return null;
+    var R = {}, rs = reservatorios({ estado: c.estado }), vz = 0;
+    Object.keys(c.resultado).forEach(function (k) { R[k] = c.resultado[k]; });
+    R.ops = arr(c.livre && c.livre.ops);   /* os DN maiores vêm do cálculo livre; a folga de hoje, do desenho */
+    arr(R.sistemas && R.sistemas.agua_fria && R.sistemas.agua_fria.trechos).forEach(function (t) { vz = Math.max(vz, num(t.vazao_ls, 0)); });
+    var A = null; try { A = V.analisar(R, c.estado, c.avaliarFam, { simular: function (ops) { return simularOps(ops, true); }, sug: { caixa: { id: rs.length ? rs[0].id : null }, vazao_ls: vz > 0 ? vz : null } }); } catch (e) { A = null; }
+    /* "todos os diâmetros" é a primeira saída da lista e fica de fora do teto de simulações do motor: o ganho dela sempre é medido */
+    arr(A && A.solucoes).forEach(function (s) {
+      if (s.tipo !== "dn" || s.trecho || s.ganho_kpa != null || !A.pontoCritico) return;
+      var r2 = simularOps(s.ops, true), c2 = r2 && r2.sistemas && r2.sistemas.agua_fria && r2.sistemas.agua_fria.pontoCritico;
+      if (c2 && num(c2.folga_kpa, null) != null && num(A.pontoCritico.folga_kpa, null) != null) s.ganho_kpa = num(c2.folga_kpa, 0) - num(A.pontoCritico.folga_kpa, 0);
+    });
+    return A ? { lista: A.solucoes, critico: A.pontoCritico, caixa: rs.length ? rs[0] : null } : null;
   }
   function conferir(m) {
     var HD = dep("HidDimensionar"), DC = dep("HidDnCoerente"), trav = {}, doKit = {}, R;
@@ -1944,7 +1973,7 @@
         var rot = { dn: "Aumentar o diâmetro", curva: "Trocar joelho por curva", vrp: "Pressão alta", subir: "Subir a caixa", pressurizador: "Pressurizador" }[so.tipo] || "Solução";
         var ganho = so.ganho_kpa != null ? " — ganho de cerca de " + fmt(so.ganho_kpa, 1) + " kPa no ponto crítico (recalculado)" : (so.tipo === "dn" ? " — o ganho exato aparece ao aplicar" : "");
         return { tipo: "vivo-sol-" + so.tipo, titulo: rot + ganho, texto: so.texto, gravidade: "aviso", pecas: so.trecho ? [String(so.trecho)] : arr(so.elementos).map(String), _so: so,
-                 solucoes: so.ops && so.ops.length ? [{ id: "vv", texto: so.tipo === "dn" ? (so.trecho ? "aumentar o DN do trecho " + so.trecho : "aplicar todos os diâmetros calculados") : "aplicar", temOps: true }] : [] };
+                 solucoes: so.ops && so.ops.length ? [{ id: "vv", texto: so.tipo === "dn" ? (so.trecho ? "aumentar o DN do trecho " + so.trecho : "aplicar todos os diâmetros calculados") : (so.tipo === "curva" ? "trocar " + so.n + " joelho(s) por curva longa" : "aplicar"), temOps: true }] : [] };
       });
       h += '<div data-hid="vivo-solucoes">' + PCd.lista(probsC, { titulo: "Soluções (" + A.solucoes.length + ")", prefixoIndice: "vv", acoes: function (sol) { return sol.temOps ? sol.texto : false; }, gravidade: "aviso" }) + "</div>";
     }
@@ -2016,7 +2045,7 @@
     var m = modelo();
     css();
     garantirPadroes(m);
-    if (E.resultado && m && E.opsNoCalculo != null && assinatura(m) !== E.opsNoCalculo && !E.obsoletoAvisado) { E.obsoletoAvisado = true; aplicarCores(null); if (E._pintouPressao && dep("HidKitUI") && dep("HidKitUI").mostrarPressao && !dep("HidKitUI")._pressaoPrevia) { dep("HidKitUI").mostrarPressao(null); E._pintouPressao = false; } }
+    if (E.resultado && m && E.opsNoCalculo != null && assinatura(m) !== E.opsNoCalculo && !E.obsoletoAvisado) { E.obsoletoAvisado = true; aplicarCores(null); if (E._pintouPressao && dep("HidKitUI") && dep("HidKitUI").mostrarPressao && !dep("HidKitUI")._pressaoPrevia && !(dep("HidVistaCalcUI") && dep("HidVistaCalcUI").ligada)) { dep("HidKitUI").mostrarPressao(null); E._pintouPressao = false; } }
     if (E.resultado && m && assinatura(m) === E.opsNoCalculo) E.obsoletoAvisado = false;
     raiz.innerHTML = htmlTudo(m).replace(/(<table class="tbl")/g, '<div class="hid-rola">$1').replace(/<\/table>/g, "</table></div>");
     if (dep("ProblemaCard")) {
@@ -2142,6 +2171,7 @@
     travaDn: travaDn, resultadoDocumentos: resultadoDocumentos, chaveCalculo: chaveCalculo, aceitarDn: aceitarDn, trocarMarcados: trocarMarcados, porta: portaDaTrava, notasDn: notasDn,
     perguntar: function (t) { return typeof global.confirm === "function" ? global.confirm(t) : true; }, confirmarAguaFriaSemCalculo: confirmarAguaFriaSemCalculo, comRessalva: comRessalva, ressalvaAF: ressalvaAF, semAlimentacaoUltima: function () { return semAlimUlt; }, avisoAlimentacao: function () { return E.alim.avisoMigracao || null; }, conferenciaDn: conferenciaDn, modeloMudou: modeloMudou,
     aquecedoresDoModelo: aquecedoresDoModelo, aqVigente: aqVigente, aqDaPessoa: aqDaPessoa, entradaAQ: entradaAQ, fichaAquecedor: fichaAquecedor,
+    calculoDoDesenho: calculoDoDesenho, solucoesDoDesenho: solucoesDoDesenho, simularOps: simularOps,
     dimensionar: dimensionar, vivo: function () { return E.vivo; }, autoTick: function () { return autoTick(); }, aplicar: aplicar, memorial: memorial, planilhas: planilhas, pranchas: pranchas, redesenhar: redesenhar,
     /* a tela "Gerar documentos" (js/hiddocumentosui.js) monta a entrada com o que esta tela já sabe */
     dadosEmpresa: dadosEmpresa, pavimentos: pavimentos, materiaisProjeto: materiaisDoModelo, modeloAtual: function () { return modelo(); },

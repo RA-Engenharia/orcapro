@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.616",
+versao: "1.2.617",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -22265,7 +22265,8 @@ var html = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minma
 html += M.secao({ titulo: "Custo por etapa", corpoHtml: this._barH(sint.map(function (s) { return { rotulo: s.codigo + " " + s.nome, valor: s.custoDireto }; }), function (v) { return Util.fmtMoeda(v); }) });
 html += M.secao({ titulo: "Curva ABC das etapas (Pareto)", corpoHtml: this._pareto(sint) });
 var mme = this._mmeOrc(orc);
-if (mme.total > 0) html += M.secao({ titulo: "Composição (MO/MAT/EQ)", corpoHtml: this._donut([{ rotulo: "Mão de obra", valor: mme.mo, cor: "#2563eb" }, { rotulo: "Material", valor: mme.mat, cor: "#16a34a" }, { rotulo: "Equipamento", valor: mme.eq, cor: "#f59e0b" }]) });
+if (mme.total > 0) html += M.secao({ titulo: "Composição (MO/MAT/EQ)", corpoHtml: this._donut([{ rotulo: "Mão de obra", valor: mme.mo, cor: "#2563eb" }, { rotulo: "Material", valor: mme.mat, cor: "#16a34a" }, { rotulo: "Equipamento", valor: mme.eq, cor: "#f59e0b" }]) +
+(mme.cobertura ? '<p class="muted" style="font-size:12px;margin:6px 0 0">' + Util.esc(mme.cobertura) + ". O gráfico conta só os separados.</p>" : "") });
 if (typeof Cronograma !== "undefined") {
 var r = Cronograma.estimar(orc), porCat = {};
 r.etapas.forEach(function (e) { porCat[e.categoria] = (porCat[e.categoria] || 0) + e.duracao; });
@@ -22303,6 +22304,14 @@ return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%">' + grid + '<p
 },
 _mmeOrc: function (orc) {
 var mo = 0, mat = 0, eq = 0;
+var falta = (orc.etapas || []).some(function (e) { return (e.itens || []).some(function (it) {
+return Util.num(it.custoUnitario) > 0 && !(Util.num(it.custoMO) + Util.num(it.custoMAT) + Util.num(it.custoEQ) > 0); }); });
+if (falta && typeof Colunas !== "undefined" && Colunas.categorias) {
+try {
+var K = Colunas.categorias(orc, null, (typeof App !== "undefined" && App._colunasCtx) ? App._colunasCtx(orc) : null), T = K.total;
+return { mo: T.mo, mat: T.mat, eq: T.eq, total: T.mo + T.mat + T.eq, cobertura: K.cobertura.sem ? Colunas.textoCobertura(K.cobertura) : "" };
+} catch (eK) { }
+}
 (orc.etapas || []).forEach(function (e) { (e.itens || []).forEach(function (it) {
 var q = Util.num(it.quantidade);
 var m = it.modoCusto;
@@ -70941,7 +70950,51 @@ if (it && it.modoCusto === "mo") return ["custoMO"];
 if (it && it.modoCusto === "matEq") return ["custoMAT", "custoEQ"];
 return ["custoMO", "custoMAT", "custoEQ"];
 }
-function elegivel(it, parcela) {
+function temParcelas(it) {
+return num(it.custoMO) + num(it.custoMAT) + num(it.custoEQ) > 0;
+}
+function mapaDivisao(orc, ctx) {
+var C = _dep("Colunas"), mapa = {};
+if (!C || !C.categoriasItem) return mapa;
+((orc && orc.etapas) || []).forEach(function (e) {
+((e && e.itens) || []).forEach(function (it) {
+if (!it || it.id == null || temParcelas(it)) return;
+var c = null;
+try { c = C.categoriasItem(it, ctx || null); } catch (eC) { c = null; }
+var soma = c ? num(c.mo) + num(c.mat) + num(c.eq) : 0;
+if (!(soma > 0)) return;
+mapa[it.id] = { custoMO: num(c.mo) / soma, custoMAT: num(c.mat) / soma, custoEQ: num(c.eq) / soma };
+});
+});
+return mapa;
+}
+function _divisaoDe(orc, opts) {
+return (opts && opts.divisao) || mapaDivisao(orc, null);
+}
+function parcelasDe(it, div) {
+if (temParcelas(it)) return { custoMO: num(it.custoMO), custoMAT: num(it.custoMAT), custoEQ: num(it.custoEQ) };
+var d = div && it.id != null ? div[it.id] : null, Orc = O();
+if (!d || !Orc || !Orc.repartirParcelas) return null;
+var p = { custoMO: d.custoMO, custoMAT: d.custoMAT, custoEQ: d.custoEQ };
+if (it.modoCusto) p.modoCusto = it.modoCusto;
+return Orc.repartirParcelas(p, num(it.custoUnitario), "truncar2") ? p : null;
+}
+function _gravarDivisao(it, div) {
+if (temParcelas(it)) return;
+var p = parcelasDe(it, div);
+if (!p) return;
+it.custoMO = num(p.custoMO); it.custoMAT = num(p.custoMAT); it.custoEQ = num(p.custoEQ);
+}
+function semDivisaoDe(orc, div) {
+var r = { n: 0, custo: 0 };
+itensElegiveis(orc, null).forEach(function (x) {
+if (parcelasDe(x.item, div)) return;
+r.n++; r.custo += num(x.item.quantidade) * num(x.item.custoUnitario);
+});
+r.custo = tr2(r.custo);
+return r;
+}
+function elegivel(it, parcela, div) {
 if (!it) return false;
 if (it.fechamentoTravado) return false;
 if (it.qtdPendente) return false;
@@ -70949,30 +71002,42 @@ if (!(num(it.quantidade) > 0)) return false;
 if (!(num(it.custoUnitario) > 0)) return false;
 if (parcela) {
 if (parcelasAtivas(it).indexOf(parcela) < 0) return false;
-return num(it[parcela]) > 0;
+var pcs = parcelasDe(it, div);
+return !!pcs && num(pcs[parcela]) > 0;
 }
 return true;
 }
-function baseDe(orc, parcela) {
+function baseDe(orc, parcela, div) {
 var soma = 0;
 ((orc && orc.etapas) || []).forEach(function (e) {
 if (e && e.opcional) return;
 (e.itens || []).forEach(function (it) {
-if (!elegivel(it, parcela)) return;
-soma += num(it.quantidade) * num(parcela ? it[parcela] : it.custoUnitario);
+if (!elegivel(it, parcela, div)) return;
+soma += num(it.quantidade) * num(parcela ? parcelasDe(it, div)[parcela] : it.custoUnitario);
 });
 });
 return tr2(soma);
 }
-function itensElegiveis(orc, parcela) {
+function _tetoDe(orc, parcela, div) {
+var Orc = O(), c = Orc.calcular(orc), pct = {}, base = 0, venda = 0;
+(c.linhas || []).forEach(function (L) { pct[L.itemId] = num(L.bdiPct); });
+var geral = 1 + num((orc.bdi || {}).percentual) / 100;
+itensElegiveis(orc, parcela, div).forEach(function (x) {
+var v = num(x.item.quantidade) * num(parcelasDe(x.item, div)[parcela]);
+base += v; venda += v * (pct[x.item.id] != null ? 1 + pct[x.item.id] / 100 : geral);
+});
+return { fator: base > 0 ? venda / base : geral, maximo: tr2(venda) };
+}
+function itensElegiveis(orc, parcela, div) {
 var out = [];
 ((orc && orc.etapas) || []).forEach(function (e) {
 if (e && e.opcional) return;
-(e.itens || []).forEach(function (it) { if (elegivel(it, parcela)) out.push({ etapa: e, item: it }); });
+(e.itens || []).forEach(function (it) { if (elegivel(it, parcela, div)) out.push({ etapa: e, item: it }); });
 });
 return out;
 }
-function simular(orc, alvo, modoId) {
+function simular(orc, alvo, modoId, opts) {
+opts = opts || {};
 var Orc = O();
 if (!Orc) return { ok: false, erro: "Motor de orçamento indisponível." };
 var modo = MODOS[modoId];
@@ -71035,33 +71100,60 @@ out.avisos = avisos; out.bloqueios = bloqueios;
 return out;
 }
 var parcela = modo.parcela;
-var base = baseDe(orc, parcela);
-var elegiveis = itensElegiveis(orc, parcela);
+var div = parcela ? _divisaoDe(orc, opts) : null;
+var base = baseDe(orc, parcela, div);
+var elegiveis = itensElegiveis(orc, parcela, div);
 out.itensAfetados = elegiveis.length;
 out.base = base;
+if (parcela) {
+out.semDivisao = semDivisaoDe(orc, div);
+out.pelaComposicao = elegiveis.filter(function (x) { return !temParcelas(x.item); }).length;
+}
 if (!elegiveis.length) {
-return { ok: false, erro: parcela
-? "Nenhum item deste orçamento tem " + nomeParcela(parcela) + " com valor — não há onde distribuir. Escolha outra forma."
+return { ok: false, semDivisao: out.semDivisao, erro: (parcela && opts.naoCarregada)
+? "Ainda não dá para saber quanto há de " + nomeParcela(parcela) + " neste orçamento: a composição dos itens não foi carregada da base."
+: parcela
+? "Nenhum item deste orçamento tem " + nomeParcela(parcela) + " com valor — não há onde distribuir. Escolha outra forma." +
+(out.semDivisao.n ? " " + _textoSemDivisao(out.semDivisao, opts) : "")
 : "Nenhum item elegível para receber a diferença." };
 }
 var fatorBdi = 1 + num(t.bdiPercentual) / 100;
 var custoAlvo = fatorBdi > 0 ? (alvo / fatorBdi) : alvo;
 var deltaCusto = custoAlvo - custo;
+if (parcela) {
+var teto = _tetoDe(orc, parcela, div);
+deltaCusto = teto.fator > 0 ? (alvo - atual) / teto.fator : (alvo - atual);
+custoAlvo = custo + deltaCusto;
+out.maximo = teto.maximo;
+}
 out.custoAlvo = tr2(custoAlvo);
 out.deltaCusto = tr2(deltaCusto);
 var novaBase = base + deltaCusto;
 out.fator = base > 0 ? (novaBase / base) : 0;
 if (novaBase <= 0) {
+if (parcela) out.semTeto = true;
 bloqueios.push("O desconto pedido (" + fmt(Math.abs(delta)) + ") é maior que " +
-(parcela ? "toda a " + nomeParcela(parcela) + " do orçamento (" + fmt(base) + ")" : "o custo inteiro") +
-". Não dá para tirar mais do que existe.");
+(parcela ? _P(parcela).todo + " do orçamento, que com BDI vale " + fmt(out.maximo) + (opts.naoCarregada ? " (contando só os itens com a composição já carregada)" : "") : "o custo inteiro") + "." +
+(parcela ? (opts.parcial ? "" : " Mesmo zerando " + _P(parcela).o + ", o orçamento só desce até " + fmt(tr2(atual - out.maximo)) + ".")
+: " Não dá para tirar mais do que existe."));
 } else if (parcela && out.fator > 3) {
-avisos.push("A " + nomeParcela(parcela) + " teria de " + (out.fator > 1 ? "subir" : "cair") + " " +
-fmtPct((out.fator - 1) * 100) + " para absorver a diferença sozinha, porque ela é só " +
+avisos.push(_P(parcela).O + " teria de " + (out.fator > 1 ? "subir" : "cair") + " " +
+fmtPct((out.fator - 1) * 100) + " para absorver a diferença, porque representa só " +
 fmtPct(base / custo * 100) + " do custo. O preço unitário desses itens vai ficar irreconhecível — considere distribuir em todos os itens ou no BDI.");
 } else if (parcela && out.fator < 0.4) {
-avisos.push("A " + nomeParcela(parcela) + " cairia " + fmtPct((1 - out.fator) * 100) +
+avisos.push(_P(parcela).O + " cairia " + fmtPct((1 - out.fator) * 100) +
 ". Confira se o custo restante ainda paga a execução.");
+}
+if (parcela && out.semDivisao.n) avisos.push(_textoSemDivisao(out.semDivisao, opts));
+if (parcela && novaBase > 0) {
+var igual = elegiveis.filter(function (x) {
+var pcs = parcelasDe(x.item, div);
+return !_composicaoSepara(x.item, parcela, pcs, num(pcs[parcela]) * (out.fator - 1));
+}).length;
+out.composicaoPorIgual = igual;
+if (igual) avisos.push((igual === 1 ? "Em 1 item a composição não separa " : "Em " + igual + " itens a composição não separa ") + _P(parcela).o +
+" do resto (traz composição dentro de composição, ou não fecha com o custo do item). O preço do item sai certo, mas ali todos os insumos mudam na mesma proporção, inclusive " +
+(parcela === "custoMO" ? "o material" : "a mão de obra") + ". Confira " + (igual === 1 ? "essa composição" : "essas composições") + " antes de imprimir.");
 }
 var nOficiais = 0;
 elegiveis.forEach(function (x) {
@@ -71075,8 +71167,8 @@ avisos.push(nOficiais + " item(ns) vêm de base oficial e ficarão com preço di
 out.avisos = avisos; out.bloqueios = bloqueios;
 return out;
 }
-function pesosSugeridos(orc, modos) {
-var Orc = O();
+function pesosSugeridos(orc, modos, opts) {
+var Orc = O(), div = _divisaoDe(orc, opts);
 var t = Orc ? Orc.totais(orc) : { custoDireto: 0, bdiValor: 0 };
 var cAlvo = Orc ? custoAlvoDe(orc, t) : 0;
 var bdiAlvo = (Orc && temOpcional(orc)) ? (precoAlvoDe(orc, t) - cAlvo) : num(t.bdiValor);
@@ -71086,7 +71178,7 @@ var M = MODOS[id], p;
 if (!M) return;
 if (id === "bdi") p = num(bdiAlvo);
 else if (id === "total") p = Orc ? cAlvo : num(t.custoDireto);
-else p = baseDe(orc, M.parcela);
+else p = baseDe(orc, M.parcela, div);
 p = Math.max(p, 0.01);
 pesos[id] = p; soma += p;
 });
@@ -71102,12 +71194,14 @@ var custos = [], bdiC = [];
 criterios.forEach(function (c) { (c.modo === "bdi" ? bdiC : custos).push(c); });
 return custos.concat(bdiC);
 }
-function simularMulti(orc, alvo, criterios) {
+function simularMulti(orc, alvo, criterios, opts) {
 var Orc = O();
 if (!Orc) return { ok: false, erro: "Motor de orçamento indisponível." };
 criterios = (criterios || []).filter(function (c) { return c && MODOS[c.modo] && num(c.pct) > 0; });
 if (!criterios.length) return { ok: false, erro: "Escolha ao menos uma forma de distribuir a diferença." };
-if (criterios.length === 1) return simular(orc, alvo, criterios[0].modo);
+if (criterios.length === 1) return simular(orc, alvo, criterios[0].modo, opts);
+var div = _divisaoDe(orc, opts);
+var oS = { divisao: div, parcial: true, motivosSemDivisao: opts && opts.motivosSemDivisao, naoCarregada: !!(opts && opts.naoCarregada) };
 var t = Orc.totais(orc);
 var atual = precoAlvoDe(orc, t);
 alvo = num(alvo);
@@ -71118,25 +71212,43 @@ criterios.forEach(function (c) { somaPct += num(c.pct); });
 if (somaPct <= 0) return { ok: false, erro: "As porcentagens somam zero." };
 var delta = tr2(alvo - atual);
 var ordem = _ordenarCascata(criterios);
-var partes = [], avisos = [], bloqueios = [];
+var partes = [], avisos = [], bloqueios = [], semTeto = false;
 var copia = JSON.parse(JSON.stringify(orc));
 var acumulado = atual;
 ordem.forEach(function (c) {
 var fatia = delta * (num(c.pct) / somaPct);
 var alvoParcial = tr2(acumulado + fatia);
-var s = simular(copia, alvoParcial, c.modo);
+var s = simular(copia, alvoParcial, c.modo, oS);
 var parte = { modo: c.modo, pct: num(c.pct), valor: tr2(fatia), alvoParcial: alvoParcial, ok: !!s.ok };
 if (!s.ok) { parte.erro = s.erro; bloqueios.push(MODOS[c.modo].rotulo + ": " + s.erro); }
 else {
-if (s.bloqueios && s.bloqueios.length) { parte.bloqueio = s.bloqueios[0]; bloqueios.push(MODOS[c.modo].rotulo + ": " + s.bloqueios[0]); }
+if (s.bloqueios && s.bloqueios.length) {
+parte.bloqueio = s.bloqueios[0];
+if (s.semTeto) semTeto = true;
+bloqueios.push(MODOS[c.modo].rotulo + ": " + s.bloqueios[0] +
+(s.semTeto ? " Ali cabem no máximo " + fmtPct(Math.floor(s.maximo / Math.abs(delta) * somaPct * 100) / 100) + " da diferença." : ""));
+}
 (s.avisos || []).forEach(function (a) { if (avisos.indexOf(a) < 0) avisos.push(a); });
 if (c.modo === "bdi") parte.bdiNovo = s.bdiNovo;
 else { parte.itens = s.itensAfetados; parte.fator = s.fator; }
-var r = aplicar(copia, alvoParcial, c.modo, { forcar: true, silencioso: true });
+if (s.semTeto) { partes.push(parte); return; }
+var r = aplicar(copia, alvoParcial, c.modo, { forcar: true, silencioso: true, divisao: div });
 if (r.ok) acumulado = num(r.atingido);
 }
 partes.push(parte);
 });
+var soParcelas = ordem.every(function (c) { return !!MODOS[c.modo].parcela; });
+if (semTeto && soParcelas) {
+var teto = 0;
+ordem.forEach(function (c) { teto += _tetoDe(orc, MODOS[c.modo].parcela, div).maximo; });
+teto = tr2(teto);
+if (Math.abs(delta) >= teto) {
+var nomes = ordem.map(function (c) { return nomeParcela(MODOS[c.modo].parcela); });
+var juntos = nomes.slice(0, -1).join(", ") + " e " + nomes[nomes.length - 1];
+bloqueios = ["O desconto pedido (" + fmt(Math.abs(delta)) + ") é maior que " + juntos + " juntos, que com BDI valem " + fmt(teto) + (oS.naoCarregada ? " (contando só os itens com a composição já carregada)" : "") +
+". Mesmo zerando tudo isso, o orçamento só desce até " + fmt(tr2(atual - teto)) + "."];
+}
+}
 var outM = {
 ok: true, multi: true, alvo: alvo, atual: atual, delta: delta,
 sentido: delta > 0 ? "acrescimo" : "desconto",
@@ -71144,8 +71256,18 @@ custoAtual: custoAlvoDe(orc, t), bdiAtual: num(t.bdiPercentual),
 partes: partes, previsto: tr2(acumulado),
 avisos: avisos, bloqueios: bloqueios
 };
+if (ordem.filter(function (c) { return MODOS[c.modo].mexeEmCusto; }).length > 1) outM.itensUnicos = _itensUnicos(orc, ordem, div);
+if (semTeto) outM.semTeto = true;
 if (temOpcional(orc)) { outM.semOpcionais = true; outM.opcionaisAtual = num(t.precoOpcional); }
 return outM;
+}
+function _itensUnicos(orc, criterios, div) {
+var vistos = {}, n = 0;
+criterios.forEach(function (c) {
+if (!MODOS[c.modo].mexeEmCusto) return;
+itensElegiveis(orc, MODOS[c.modo].parcela, div).forEach(function (x) { if (!vistos[x.item.id]) { vistos[x.item.id] = 1; n++; } });
+});
+return n;
 }
 function aplicarMulti(orc, alvo, criterios, opts) {
 opts = opts || {};
@@ -71153,7 +71275,8 @@ var Orc = O();
 criterios = (criterios || []).filter(function (c) { return c && MODOS[c.modo] && num(c.pct) > 0; });
 if (!criterios.length) return { ok: false, erro: "Escolha ao menos uma forma de distribuir a diferença." };
 if (criterios.length === 1) return aplicar(orc, alvo, criterios[0].modo, opts);
-var sim = simularMulti(orc, alvo, criterios);
+var div = _divisaoDe(orc, opts);
+var sim = simularMulti(orc, alvo, criterios, { divisao: div, motivosSemDivisao: opts.motivosSemDivisao });
 if (!sim.ok) return { ok: false, erro: sim.erro };
 if (sim.bloqueios && sim.bloqueios.length && !opts.forcar) {
 return { ok: false, erro: sim.bloqueios[0], bloqueios: sim.bloqueios };
@@ -71173,6 +71296,7 @@ insumos: _copiaIns(x.item)
 });
 });
 });
+var heranca = _heranca(orc);
 var somaPct = 0;
 criterios.forEach(function (c) { somaPct += num(c.pct); });
 var delta = num(sim.delta);
@@ -71183,7 +71307,7 @@ var acumulado = num(sim.atual), aplicadas = [], avisos = [];
 ordem.forEach(function (c) {
 var fatia = delta * (num(c.pct) / somaPct);
 var alvoParcial = tr2(acumulado + fatia);
-var r = aplicar(orc, alvoParcial, c.modo, { forcar: true, motivo: motivo, silencioso: true, por: opts.por });
+var r = aplicar(orc, alvoParcial, c.modo, { forcar: true, motivo: motivo, silencioso: true, semHeranca: true, por: opts.por, divisao: div, motivosSemDivisao: opts.motivosSemDivisao });
 if (!r.ok) { aplicadas.push({ modo: c.modo, ok: false, erro: r.erro }); return; }
 acumulado = num(r.atingido);
 aplicadas.push({ modo: c.modo, ok: true, pct: num(c.pct), valor: tr2(fatia),
@@ -71197,22 +71321,29 @@ criterios: ordem.map(function (c) { return { modo: c.modo, pct: num(c.pct) }; })
 valorAnterior: num(sim.atual), delta: delta, por: opts.por || ""
 };
 if (sim.semOpcionais) orc.fechamento.base = "semOpcionais";
+_herdar(orc, heranca);
 var fim = Orc.totais(orc);
 var sobra = tr2(num(sim.alvo) - precoAlvoDe(orc, fim));
+var parcelaU = null, temParcela = ordem.some(function (c) { return !!MODOS[c.modo].parcela; }), antesTroco = null;
 if (Math.abs(sobra) >= 0.01) {
 var deCusto = ordem.filter(function (c) { return MODOS[c.modo].mexeEmCusto; });
 if (deCusto.length) {
 var ultimo = deCusto[deCusto.length - 1];
-var parcelaU = MODOS[ultimo.modo].parcela;
+parcelaU = MODOS[ultimo.modo].parcela;
 var listaU = itensElegiveis(orc, parcelaU);
 if (listaU.length) {
+antesTroco = listaU.map(function (x) {
+return { etapaId: x.etapa.id, itemId: x.item.id, custoUnitario: num(x.item.custoUnitario),
+custoMO: num(x.item.custoMO), custoMAT: num(x.item.custoMAT), custoEQ: num(x.item.custoEQ) };
+});
 _resolverResiduo(orc, { alvo: num(sim.alvo) }, parcelaU, listaU);
 fim = Orc.totais(orc);
 sobra = tr2(num(sim.alvo) - precoAlvoDe(orc, fim));
 }
 }
 }
-_alinharInsumos(orc, antes.itens);
+if (!temParcela) _alinharInsumos(orc, antes.itens);
+else if (antesTroco) _alinharInsumos(orc, antesTroco, parcelaU);
 if (Math.abs(sobra) >= 0.01) {
 avisos.push("Cheguei a " + fmt(precoAlvoDe(orc, fim)) + " — " + fmt(Math.abs(sobra)) +
 (sobra > 0 ? " abaixo" : " acima") + " do alvo. É o degrau de arredondamento do orçamento; " +
@@ -71220,12 +71351,63 @@ avisos.push("Cheguei a " + fmt(precoAlvoDe(orc, fim)) + " — " + fmt(Math.abs(s
 }
 return { ok: true, modo: "combinado", alvo: num(sim.alvo), atingido: precoAlvoDe(orc, fim),
 sobra: sobra, partes: aplicadas, avisos: avisos,
-itensAfetados: aplicadas.reduce(function (s, a) { return s + (a.itens || 0); }, 0) };
+itensAfetados: sim.itensUnicos != null ? sim.itensUnicos : aplicadas.reduce(function (s, a) { return s + (a.itens || 0); }, 0) };
 }
 function _copiaIns(it) {
 return (it && Array.isArray(it.insumos) && it.insumos.length) ? JSON.parse(JSON.stringify(it.insumos)) : null;
 }
-function _alinharInsumos(orc, itensAntes) {
+function _parcelaDoInsumo(i) {
+if (String(i.tipo || "").toUpperCase() === "COMPOSICAO") {
+var E = _dep("Execucao");
+return (E && E.ehMoPura && E.ehMoPura(i.descricao)) ? "custoMO" : "";
+}
+var c = String(i.categoria || i.cat || "").toUpperCase();
+return c === "MO" ? "custoMO" : (c === "MAT" ? "custoMAT" : (c === "EQ" ? "custoEQ" : ""));
+}
+function _somaIns(insumos) {
+var t = 0;
+insumos.forEach(function (i) { if (i && typeof i === "object") t += num(i.coeficiente) * num(i.custoUnitario); });
+return t;
+}
+function _fechaCom(soma, cu, pct) { return Math.abs(soma - cu) <= Math.max(0.02, cu * (pct || 0.01)); }
+function _seguemFechando(soma, cu, dif) { return _fechaCom(soma, cu) && _fechaCom(soma + dif, cu + dif, 0.009); }
+function _fatoresPorParcela(insumos, difs, antes) {
+var movel = { custoMO: 0, custoMAT: 0, custoEQ: 0 }, k = {}, ok = true;
+insumos.forEach(function (i) {
+if (!i || typeof i !== "object") return;
+var p = _parcelaDoInsumo(i);
+if (p) movel[p] += num(i.coeficiente) * num(i.custoUnitario);
+});
+Object.keys(difs).forEach(function (p) {
+var d = num(difs[p]), m = movel[p], a = num(antes[p]);
+if (Math.abs(d) < 1e-9) return;
+if (!(m > 0) || Math.abs(m - a) > 0.1 * a + 0.02 || m + d < -0.02) { ok = false; return; }
+k[p] = Math.max(0, (m + d) / m);
+});
+return ok ? k : null;
+}
+function moverComposicao(insumos, difs, antes) {
+var k = _fatoresPorParcela(insumos, difs, antes);
+if (!k) return false;
+insumos.forEach(function (i) {
+if (!i || typeof i !== "object") return;
+var p = _parcelaDoInsumo(i);
+if (p && k[p] != null) _escalarInsumo(i, k[p]);
+});
+return true;
+}
+function _composicaoSepara(it, parcela, pcs, dif) {
+if (!Array.isArray(it.insumos) || !it.insumos.length) return true;
+var soma = _somaIns(it.insumos), d = {};
+if (!(soma > 0)) return true;
+d[parcela] = dif;
+return _seguemFechando(soma, num(it.custoUnitario), dif) && !!_fatoresPorParcela(it.insumos, d, pcs);
+}
+function _escalarInsumo(i, k) {
+i.custoUnitario = Math.round(num(i.custoUnitario) * k * 1e4) / 1e4;
+if (i.custoTotal != null) i.custoTotal = Math.round(num(i.coeficiente) * num(i.custoUnitario) * 1e4) / 1e4;
+}
+function _alinharInsumos(orc, itensAntes, parcela, div) {
 var porEtapa = {};
 ((orc && orc.etapas) || []).forEach(function (e) { porEtapa[e.id] = e; });
 (itensAntes || []).forEach(function (a) {
@@ -71234,17 +71416,27 @@ var it = e && (e.itens || []).filter(function (x) { return x.id === a.itemId; })
 if (!it || !Array.isArray(it.insumos) || !it.insumos.length) return;
 var cu0 = num(a.custoUnitario), cu1 = num(it.custoUnitario);
 if (!(cu0 > 0) || !(cu1 > 0) || Math.abs(cu1 - cu0) < 1e-9) return;
-var soma = 0;
-it.insumos.forEach(function (i) { if (i && typeof i === "object") soma += num(i.coeficiente) * num(i.custoUnitario); });
+var soma = _somaIns(it.insumos);
 if (!(soma > 0)) return;
+if (parcela && _seguemFechando(soma, cu0, cu1 - cu0)) {
+var p0 = parcelasDe({ id: a.itemId, modoCusto: it.modoCusto, custoUnitario: cu0, custoMO: a.custoMO, custoMAT: a.custoMAT, custoEQ: a.custoEQ }, div);
+var difs = {}; difs[parcela] = cu1 - cu0;
+if (p0 && moverComposicao(it.insumos, difs, p0)) return;
+}
 var k = cu1 / soma;
 if (Math.abs(k - 1) < 1e-9) return;
-it.insumos.forEach(function (i) {
-if (!i || typeof i !== "object") return;
-i.custoUnitario = Math.round(num(i.custoUnitario) * k * 1e4) / 1e4;
-if (i.custoTotal != null) i.custoTotal = Math.round(num(i.coeficiente) * num(i.custoUnitario) * 1e4) / 1e4;
+it.insumos.forEach(function (i) { if (i && typeof i === "object") _escalarInsumo(i, k); });
 });
-});
+}
+function _P(p) {
+return p === "custoMO" ? { o: "a mão de obra", O: "A mão de obra", todo: "toda a mão de obra" }
+: (p === "custoMAT" ? { o: "o material", O: "O material", todo: "todo o material" }
+: { o: "o equipamento", O: "O equipamento", todo: "todo o equipamento" });
+}
+function _textoSemDivisao(sd, opts) {
+return (sd.n === 1 ? "1 item, que soma " : sd.n + " itens, que somam ") + fmt(sd.custo) + " de custo, " +
+(sd.n === 1 ? "ficou" : "ficaram") + " fora desta conta: não há como separar mão de obra, material e equipamento " +
+(sd.n === 1 ? "dele" : "deles") + "." + (opts && opts.motivosSemDivisao ? " Motivo: " + opts.motivosSemDivisao + "." : "");
 }
 function nomeParcela(p) {
 return p === "custoMO" ? "mão de obra" : (p === "custoMAT" ? "material" : (p === "custoEQ" ? "equipamento" : "parcela"));
@@ -71254,12 +71446,14 @@ function fmtPct(v) { var U0 = U(); return (U0 && U0.fmtNum ? U0.fmtNum(v, 2) : N
 function aplicar(orc, alvo, modoId, opts) {
 opts = opts || {};
 var Orc = O();
-var sim = simular(orc, alvo, modoId);
+var div = (MODOS[modoId] && MODOS[modoId].parcela) ? _divisaoDe(orc, opts) : null;
+var sim = simular(orc, alvo, modoId, { divisao: div, motivosSemDivisao: opts.motivosSemDivisao });
 if (!sim.ok) return { ok: false, erro: sim.erro };
 if (sim.bloqueios && sim.bloqueios.length && !opts.forcar) {
 return { ok: false, erro: sim.bloqueios[0], bloqueios: sim.bloqueios };
 }
 var antes = { bdiPercentual: (orc.bdi ? num(orc.bdi.percentual) : 0), itens: [] };
+var heranca = opts.semHeranca ? null : _heranca(orc);
 var motivo = opts.motivo || ("Fechamento do orçamento em " + fmt(sim.alvo) +
 " (" + (sim.sentido === "acrescimo" ? "acréscimo" : "desconto") + " de " + fmt(Math.abs(sim.delta)) + ")");
 if (modoId === "bdi") {
@@ -71272,6 +71466,7 @@ var achado = _melhorBdi(orc, sim.alvo, sim.bdiNovo);
 orc.bdi.percentual = achado.pct;
 var depoisB = Orc.totais(orc);
 orc.fechamento = registro(sim, modoId, antes, motivo, opts);
+_herdar(orc, heranca);
 var resB = { ok: true, modo: modoId, alvo: sim.alvo, atingido: precoAlvoDe(orc, depoisB),
 bdiNovo: achado.pct, itensAfetados: 0, avisos: (sim.avisos || []).slice() };
 var sobraB = tr2(sim.alvo - precoAlvoDe(orc, depoisB));
@@ -71284,7 +71479,7 @@ fmt(precoAlvoDe(orc, depoisB)) + " (" + (sobraB > 0 ? "faltam " : "passou ") + f
 return resB;
 }
 var parcela = MODOS[modoId].parcela;
-var lista = itensElegiveis(orc, parcela);
+var lista = itensElegiveis(orc, parcela, div);
 lista.forEach(function (x) {
 antes.itens.push({
 etapaId: x.etapa.id, itemId: x.item.id,
@@ -71294,10 +71489,12 @@ custoBase: x.item.custoBase != null ? num(x.item.custoBase) : null,
 insumos: _copiaIns(x.item)
 });
 });
+if (parcela) lista.forEach(function (x) { _gravarDivisao(x.item, div); });
 var res = _convergir(orc, sim, parcela, lista);
-_alinharInsumos(orc, antes.itens);
+_alinharInsumos(orc, antes.itens, parcela, div);
 _registrarJustificativas(orc, antes, lista, motivo);
 orc.fechamento = registro(sim, modoId, antes, motivo, opts);
+_herdar(orc, heranca);
 var avisosC = (sim.avisos || []).slice();
 if (Math.abs(num(res.sobra)) >= 0.01) {
 var menorQ = null;
@@ -71354,7 +71551,7 @@ for (voltas = 1; voltas <= MAX; voltas++) {
 var t = Orc.totais(orc);
 var falta = sim.alvo - precoAlvoDe(orc, t);
 if (Math.abs(falta) < 0.005) break;
-var fatorBdi = 1 + num(t.bdiPercentual) / 100;
+var fatorBdi = (parcela && orc.bdiDiferenciado) ? _tetoDe(orc, parcela, null).fator : 1 + num(t.bdiPercentual) / 100;
 var faltaCusto = fatorBdi > 0 ? (falta / fatorBdi) : falta;
 var baseAtual = baseDe(orc, parcela);
 if (!(baseAtual > 0)) break;
@@ -71464,15 +71661,80 @@ try { if (typeof Ajustes !== "undefined" && Ajustes.restaurar) Ajustes.restaurar
 }
 var alvoAntigo = f.alvo;
 delete orc.fechamento;
+if (f.heranca) orc.fechamentoAnterior = f.heranca;
 var Orc = O();
 return { ok: true, voltouPara: Orc ? precoAlvoDe(orc, Orc.totais(orc)) : 0, alvoDesfeito: alvoAntigo };
 }
 function ativo(orc) { return !!(orc && orc.fechamento); }
+function _parcelasDoRegistro(f) {
+var r = [];
+[f && f.modo].concat(((f && f.criterios) || []).map(function (c) { return c && c.modo; })).forEach(function (m) {
+var p = m && MODOS[m] && MODOS[m].parcela;
+if (p && r.indexOf(p) < 0) r.push(p);
+});
+return r;
+}
+function _heranca(orc) {
+var f = orc && orc.fechamento, h = (f && f.heranca) || (orc && orc.fechamentoAnterior) || null;
+if (!f) return h;
+var parcelas = ((h && h.parcelas) || []).slice(), itens = ((h && h.itens) || []).slice(), vistos = {};
+_parcelasDoRegistro(f).forEach(function (p) { if (parcelas.indexOf(p) < 0) parcelas.push(p); });
+itens.forEach(function (x) { vistos[x.itemId] = 1; });
+((f.antes && f.antes.itens) || []).forEach(function (x) {
+if (vistos[x.itemId]) return;
+var n = { itemId: x.itemId, custoUnitario: x.custoUnitario, custoMO: x.custoMO, custoMAT: x.custoMAT, custoEQ: x.custoEQ };
+if (x.custoBase != null) n.custoBase = x.custoBase;
+if (Array.isArray(x.insumos)) n.precos = x.insumos.map(function (i) { return num(i && i.custoUnitario); });
+itens.push(n);
+});
+return (parcelas.length || itens.length) ? { parcelas: parcelas, itens: itens } : null;
+}
+function _herdar(orc, h) {
+if (h) orc.fechamento.heranca = h;
+delete orc.fechamentoAnterior;
+}
+function parcelasMexidas(orc) {
+var h = _heranca(orc);
+return (h && h.parcelas) || [];
+}
+function mexeuEmParcela(orc) { return parcelasMexidas(orc).length > 0; }
+function custosAntes(orc) {
+var h = _heranca(orc), r = {};
+((h && h.itens) || []).forEach(function (x) { r[x.itemId] = num(x.custoUnitario); });
+return r;
+}
+function aoRestaurarPreco(orc, it) {
+var f = orc && orc.fechamento, h = (f && f.heranca) || (orc && orc.fechamentoAnterior), a = null, u = null, id = it && it.id;
+((h && h.itens) || []).forEach(function (x) { if (x.itemId === id) a = x; });
+((f && f.antes && f.antes.itens) || []).forEach(function (x) { if (x.itemId === id) u = x; });
+var primeiro = !a;
+a = a || u;
+if (!a) return false;
+var cu = num(it.custoUnitario), cu0 = num(a.custoUnitario), igual = Math.abs(cu0 - cu) < 0.005;
+it.custoMO = num(a.custoMO); it.custoMAT = num(a.custoMAT); it.custoEQ = num(a.custoEQ);
+if (a.custoBase != null) it.custoBase = igual || !(cu0 > 0) ? a.custoBase : Math.round(num(a.custoBase) * cu / cu0 * 100) / 100;
+if (!igual && temParcelas(it) && O().repartirParcelas) O().repartirParcelas(it, cu, "truncar2");
+if (primeiro && Array.isArray(a.insumos)) it.insumos = JSON.parse(JSON.stringify(a.insumos));
+else if (Array.isArray(a.precos) && Array.isArray(it.insumos) && a.precos.length === it.insumos.length) {
+it.insumos.forEach(function (i, n) {
+if (!i || typeof i !== "object" || num(i.custoUnitario) === a.precos[n]) return;
+i.custoUnitario = a.precos[n];
+_escalarInsumo(i, 1);
+});
+}
+if (!igual && Array.isArray(it.insumos)) {
+var soma = _somaIns(it.insumos);
+if (soma > 0 && !_fechaCom(soma, cu)) it.insumos.forEach(function (i) { if (i && typeof i === "object") _escalarInsumo(i, cu / soma); });
+}
+return true;
+}
 global.Fechamento = {
 MODOS: MODOS, ORDEM_MODOS: ORDEM_MODOS,
 simular: simular, aplicar: aplicar, desfazer: desfazer, ativo: ativo,
 simularMulti: simularMulti, aplicarMulti: aplicarMulti, pesosSugeridos: pesosSugeridos,
-baseDe: baseDe, itensElegiveis: itensElegiveis, elegivel: elegivel
+baseDe: baseDe, itensElegiveis: itensElegiveis, elegivel: elegivel,
+mapaDivisao: mapaDivisao, parcelasDe: parcelasDe,
+moverComposicao: moverComposicao, mexeuEmParcela: mexeuEmParcela, parcelasMexidas: parcelasMexidas, custosAntes: custosAntes, aoRestaurarPreco: aoRestaurarPreco
 };
 if (typeof module !== "undefined" && module.exports) module.exports = global.Fechamento;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -71963,6 +72225,12 @@ var u = num(i.custoUnitario);
 soma += num(i.coeficiente) * ((!cat || _catDe(i) === cat) ? u * fator : u);
 });
 return soma;
+}
+function _tirarParcelaVelha(it, a) {
+if (a.custoMO !== undefined || a.custoMAT !== undefined || a.custoEQ !== undefined) return;
+var s0 = num(it.custoMO) + num(it.custoMAT) + num(it.custoEQ);
+if (!(s0 > 0) || Math.abs(s0 - num(it.custoUnitario)) <= 0.02) return;
+delete it.custoMO; delete it.custoMAT; delete it.custoEQ;
 }
 function _copiaInsumos(it) {
 return (it && Array.isArray(it.insumos) && it.insumos.length) ? JSON.parse(JSON.stringify(it.insumos)) : null;
@@ -72888,6 +73156,7 @@ return { ok: true, pct: p.pct, itens: p.plano.length, semReferencia: p.semRefere
 desfazerDesconto: function (orc) {
 var lic = this.cfg(orc);
 if (!lic || !lic.descontoLinear) return { ok: false, erro: "Não há desconto linear para desfazer." };
+if (orc.fechamento) return { ok: false, erro: "Este orçamento tem um \"Fechar valor\" ativo por cima do desconto. Desfaça o fechamento antes." };
 var d = lic.descontoLinear, n = 0;
 d.antes.forEach(function (a) {
 var e = (orc.etapas || []).filter(function (x) { return x.id === a.etapaId; })[0];
@@ -72897,6 +73166,7 @@ it.custoUnitario = a.custoUnitario;
 if (a.custoMO !== undefined) it.custoMO = a.custoMO;
 if (a.custoMAT !== undefined) it.custoMAT = a.custoMAT;
 if (a.custoEQ !== undefined) it.custoEQ = a.custoEQ;
+_tirarParcelaVelha(it, a);
 if (a.custoBase != null) it.custoBase = a.custoBase;
 if (a.insumos) it.insumos = a.insumos; else if (a.insumos === null) delete it.insumos;
 if (a.auxiliaresDesconto) it.auxiliaresDesconto = a.auxiliaresDesconto; else delete it.auxiliaresDesconto;
@@ -73219,6 +73489,7 @@ return { ok: true, itens: p.plano.length, semReferencia: p.semReferencia, totalA
 desfazerDescontoItens: function (orc) {
 var lic = this.cfg(orc);
 if (!lic || !lic.descontoItens) return { ok: false, erro: "Não há desconto por item para desfazer." };
+if (orc.fechamento) return { ok: false, erro: "Este orçamento tem um \"Fechar valor\" ativo por cima do desconto. Desfaça o fechamento antes." };
 var d = lic.descontoItens, n = 0;
 d.antes.forEach(function (a) {
 var e = (orc.etapas || []).filter(function (x) { return x.id === a.etapaId; })[0];
@@ -73228,6 +73499,7 @@ it.custoUnitario = a.custoUnitario;
 if (a.custoMO !== undefined) it.custoMO = a.custoMO;
 if (a.custoMAT !== undefined) it.custoMAT = a.custoMAT;
 if (a.custoEQ !== undefined) it.custoEQ = a.custoEQ;
+_tirarParcelaVelha(it, a);
 if (a.custoBase != null) it.custoBase = a.custoBase;
 if (a.insumos) it.insumos = a.insumos; else if (a.insumos === null) delete it.insumos;
 n++;
@@ -75749,11 +76021,52 @@ if (recusou) semUfBase.push(cod);
 return null;
 }
 var regimeProj = regimeProjeto(leitura, orc);
-var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMoCoef = 0, daBaseMotivo = {};
+var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMoCoef = 0, daBasePorIgual = 0, daBaseMotivo = {};
 function naoAbriu(m) { daBaseRegime++; daBaseMotivo[m] = (daBaseMotivo[m] || 0) + 1; return null; }
 function txtReg(r) { return r === true ? "desonerado" : (r === false ? "não desonerado" : "não informado"); }
 function regimeOk(r) { return regimeProj !== null && (r === true || r === false) && r === regimeProj; }
 function ufOk(u) { var x = s(u).toUpperCase(); return !!(x && ufOrcamento && x === ufOrcamento); }
+var FxDoc = _dep("Fechamento"), mexidas = (FxDoc && FxDoc.parcelasMexidas) ? FxDoc.parcelasMexidas(orc) : [], custoAntesFx = (FxDoc && FxDoc.custosAntes) ? FxDoc.custosAntes(orc) : {};
+var fechouValor = !!(orc.fechamento || orc.fechamentoAnterior);
+var dscDoc = lic.descontoLinear || lic.descontoItens || lic.readequadaAoLance || null, regraMoCoef = !!dscDoc && !dscDoc.incidencia && dscDoc.moCoeficiente === true;
+function escalarLinear(ins, k) {
+var r = (regraMoCoef && global.Licitacao && global.Licitacao.escalarInsumosMO) ? global.Licitacao.escalarInsumosMO({ insumos: ins }, k) : { mo: 0 };
+if (r.mo) daBaseMoCoef++; else escalarTodos(ins, k);
+}
+function escalarPelaParcela(it, c, ins, sm, cu, orgCusto) {
+var P = ["custoMO", "custoMAT", "custoEQ"], tb = 0, ti = 0, p0 = {}, difs = {}, maior = "", fora0 = 0, fora1 = 0, k = 1;
+var cuFx = nm(custoAntesFx[it.id]), org = it.orgao || {}, antes = { custoMO: nm(org.mo), custoMAT: nm(org.mat), custoEQ: nm(org.eq) };
+P.forEach(function (p) { ti += nm(it[p]); });
+if (!(ti > 0)) return "igual";
+if (!(antes.custoMO + antes.custoMAT + antes.custoEQ > 0)) antes = c;
+P.forEach(function (p) { tb += nm(antes[p]); });
+if (!(tb > 0) || Math.abs(ti - cu) > 0.02) return "";
+P.forEach(function (p) {
+p0[p] = nm(antes[p]) / tb * sm;
+if (mexidas.indexOf(p) < 0) { fora0 += p0[p]; fora1 += nm(it[p]); }
+});
+var folga = 0.021 + Math.abs(sm - orgCusto), k0 = Math.abs(cuFx - orgCusto) <= 0.005 ? 1 : cuFx / (Math.abs(sm - orgCusto) <= 0.01 ? orgCusto : sm);
+if (fora0 > 0) k = Math.abs(k0 * fora0 - fora1) <= folga ? k0 : fora1 / fora0;
+if (Math.abs(k - 1) < 1e-9) k = 1;
+var resto = cu - k * sm;
+mexidas.forEach(function (p) {
+if (!(p0[p] > 0)) return;
+difs[p] = nm(it[p]) - k * p0[p]; resto -= difs[p]; p0[p] *= k;
+if (!maior || Math.abs(difs[p]) > Math.abs(difs[maior])) maior = p;
+});
+if (!maior) return "igual";
+difs[maior] += resto;
+var guarda = ins.map(function (x) { return [x.custoUnitario, x.custoTotal, x.coeficiente]; }), nMo = daBaseMoCoef;
+if (k0 !== 1) escalarLinear(ins, k0);
+if (Math.abs(k / k0 - 1) > 1e-9) escalarTodos(ins, k / k0);
+if (FxDoc.moverComposicao(ins, difs, p0)) return "ok";
+ins.forEach(function (x, n) { x.custoUnitario = guarda[n][0]; x.coeficiente = guarda[n][2]; if (x.custoTotal != null) x.custoTotal = guarda[n][1]; });
+daBaseMoCoef = nMo;
+return "";
+}
+function escalarTodos(ins, k) {
+ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * k * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
+}
 function composicaoDaBase(it, Ln, fonteRaw, ehSeinfra, orgCusto) {
 var cod = s(Ln.codigo || it.codigo);
 if (!cod || cod === "—") return null;
@@ -75803,13 +76116,15 @@ var acertoSoCentavo = false;
 if (motivoMeta && !fecha(cu) && !provadaPeloOrgao) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
 if (!fecha(cu)) {
 if (provadaPeloOrgao && orgCusto !== null && Math.abs(cu - orgCusto) <= 0.011) acertoSoCentavo = true;
-else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > 0.011) {
+else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > (fechouValor ? 0.005 : 0.011)) {
 var kf = cu / (Math.abs(sm - orgCusto) <= 0.01 ? orgCusto : sm);
-var dsc = lic.descontoLinear || lic.descontoItens || lic.readequadaAoLance || null;
-var moCoefDoc = !!dsc && !orc.fechamento && !dsc.incidencia && dsc.moCoeficiente === true;
-var rMO = (moCoefDoc && global.Licitacao && global.Licitacao.escalarInsumosMO) ? global.Licitacao.escalarInsumosMO({ insumos: ins }, kf) : { mo: 0 };
-if (rMO.mo) daBaseMoCoef++;
-else ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
+var cuFx0 = nm(custoAntesFx[it.id]);
+if (!(cuFx0 > 0) || Math.abs(cuFx0 - cu) <= 0.005) escalarLinear(ins, kf);
+else {
+var porParc = mexidas.length ? escalarPelaParcela(it, c, ins, sm, cu, orgCusto) : "igual";
+if (porParc !== "ok") escalarTodos(ins, kf);
+if (!porParc) daBasePorIgual++;
+}
 sm = soma(); daBaseEsc++; escalou = true;
 }
 if ((escalou || acertoSoCentavo) && !fecha(cu)) {
@@ -75958,7 +76273,7 @@ return { codigo: cod, descricao: d, unidade: un, fonte: s(x.fonte), coef: co, cu
 });
 var adm = null;
 if (it.composicaoOrgao && it.composicaoOrgao.formato === "administracao") {
-adm = fecharAdministracao(it.composicaoOrgao, ins, nm(Ln.custoUnitario), !(lic.descontoLinear || lic.descontoItens || orc.fechamento));
+adm = fecharAdministracao(it.composicaoOrgao, ins, nm(Ln.custoUnitario), !(lic.descontoLinear || lic.descontoItens || fechouValor));
 if (!adm) pend.dados.push("Item " + numeroDoc + " (" + s(Ln.codigo) + "): a composição da administração (formato do edital) não fecha com o custo da planilha, diverge dos totais impressos pelo órgão (sem desconto) ou veio incompleta (" + R(nm(Ln.custoUnitario)) + ") ou veio incompleta; saiu no formato comum. Conferir.");
 else {
 adm.pu = Ln.precoUnit; adm.pt = Ln.precoTotal; adm.qtd = Ln.quantidade; adm.unidade = s(Ln.unidade);
@@ -76020,6 +76335,7 @@ if (daBaseN) pend.dados.push(daBaseN + " item(ns) sem composição no pacote sa�
 if (daBaseEsc) pend.dados.push(daBaseEsc + " composição(ões) da base reescalada(s) pelo fator do desconto do item (o mesmo dos itens com composição do órgão).");
 if (daBaseMoCoef) pend.dados.push(daBaseMoCoef + " dessas com a mão de obra pelo coeficiente (custo/hora da tabela mantido), como os itens com composição do órgão.");
 if (codConsertado.length) pend.dados.push("Código de insumo lido pela metade no PDF do órgão e acertado pela base (mesmo final e mesma descrição): " + codConsertado.slice(0, 12).join("; ") + (codConsertado.length > 12 ? "…" : "") + ".");
+if (daBasePorIgual) pend.dados.push(daBasePorIgual + " composição(ões) da base em que não foi possível mexer só na parcela escolhida no \"Fechar em um valor\": nelas todos os insumos levaram o mesmo fator, inclusive a mão de obra. Conferir a hora de mão de obra antes de entregar.");
 if (daBaseNao.length) pend.dados.push(daBaseNao.length + " item(ns) com composição na base que NÃO fecha com o custo do item (diferença acima de R$ 0,01, mesmo com o fator do desconto): saem sem detalhamento. " + daBaseNao.slice(0, 8).join("; ") + (daBaseNao.length > 8 ? " e mais " + (daBaseNao.length - 8) : "") + ". Conferir.");
 if (daBaseRegime) pend.dados.push(daBaseRegime + " item(ns) sem composição no pacote NÃO foram abertos pela base e saem \"Sem detalhamento\". Motivo: " +
 Object.keys(daBaseMotivo).map(function (m) { return m + " (" + daBaseMotivo[m] + ")"; }).join("; ") + ". Corrija no orçamento (⚙ Parâmetros: UF e regime) ou envie o certame de novo ao OrçaPRO.");

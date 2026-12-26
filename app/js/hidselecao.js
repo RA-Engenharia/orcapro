@@ -177,6 +177,70 @@
     novo.id = nid; novo.p1 = chega.q; novo.p2 = sai.q; delete novo.pecaIni; delete novo.pecaFim; ops.push(novo);
     return { ok: true, ops: ops, novo: nid };
   }
+  /* O TÊ QUE VIRA Y (pedido 162, 26/12/2026: "eu quero que o T vire um Y, para não estrangular ali"). No esgoto o ramal que entra a 90° na linha vira JUNÇÃO de 45°
+     a favor do escoamento: a peça desce d na linha, o ramal para d antes do eixo e um tubo a 45° fecha com um joelho de 45° (o tubo que chega e a linha não saem do
+     lugar). d = a menor distância em que a ponta do joelho entra na bolsa da junção, pelas cotas das peças; se o motor da rede ainda acusar falta, cresce de 1 em 1 cm.
+     ⚠ Só passa o que a REDE confirma: junção no nó novo, 45° no ramal, nenhum aviso a mais e a declividade mínima em cada tubo mexido. */
+  var PASSO_Y = 0.01, FOLGA_Y = 0.12;   // hid:ok passo e folga de busca (geometria do desenho, m)
+  function distanciaY(material, dnL, dnR) {
+    var G = dep("HidGeo", "./biminstgeo.js"), j = null, k = null, l = null;
+    try { j = G.cotasConexao(material, "juncao", dnL, dnR < dnL ? dnR : 0, dnR); k = G.cotasConexao(material, "joelho45", dnR); l = G.cotasConexao(material, "luva", dnR); } catch (e) { j = null; }
+    var zb = j ? num(j.zb, 0) || num(j.L, 0) * 0.6 : 0;   // hid:ok sem a cota do ramal: a proporção declarada no HidGeo
+    if (!zb) zb = 0.75 * dnL + 0.9 * dnR;                 // hid:ok sem cota nenhuma: proporção de desenho (mm)
+    var L = zb - num(l && l.pb, 0) + num(k && (k.zp || k.z), 0.7 * dnR);   // hid:ok idem
+    return Math.ceil(L / 1000 * Math.SQRT1_2 / PASSO_Y) * PASSO_Y;
+  }
+  function planoY(estado, famAval, no) {
+    var I = BI(), rs = ramosDoNo(estado, no), al = principal(rs);
+    if (!no || !/^(esgoto|pluvial)$/.test(txt(no.sistema))) return { ok: false, motivo: "a junção de 45° é do esgoto e do pluvial" };
+    if (!al) return { ok: false, motivo: "o nó não tem a linha e um ramal" };
+    if (al.desvio > 12) return { ok: false, motivo: "os dois tubos da linha não estão alinhados" };   // hid:ok a janela do motor
+    var rc = rs[al.c], li = [rs[al.a], rs[al.b]];
+    if (rc.lado === "passa") return { ok: false, motivo: "o ramal passa direto pelo nó" };
+    function desce(r) { return r.lado === "p1" || (r.lado === "passa" && (r.t.p2.x - r.t.p1.x) * r.dir.x + (r.t.p2.y - r.t.p1.y) * r.dir.y + (r.t.p2.z - r.t.p1.z) * r.dir.z > 0); }
+    var jus = li.filter(desce), P = rc.t[rc.lado], longe = rc.lado === "p1" ? "p2" : "p1";
+    if (rc.lado === "p1" || jus.length !== 1) return { ok: false, motivo: "o escoamento sai pelo ramal: a junção precisa que a saída siga em linha reta. Inverta o ramal ou refaça a saída no alinhamento" };
+    jus = jus[0]; var mon = li[0] === jus ? li[1] : li[0], dnL = Math.max(num(jus.t.dn, 0), num(mon.t.dn, 0)), dnR = num(rc.t.dn, 0), f = jus.dir, b = rc.dir;
+    var ab = ang(f, b); if (ab < 70 || ab > 110) return { ok: false, motivo: "o ramal chega a " + Math.round(Math.min(ab, 180 - ab)) + "° da linha" };   // hid:ok 90° ± 20 (a janela do tê no motor)
+    var fimJ = jus.lado === "passa" ? jus.t.p2 : (jus.lado === "p1" ? jus.t.p2 : jus.t.p1), LJ = d3(P, fimJ), LB = d3(P, rc.t[longe]), solta = livreEm(estado, rc.t[longe], rc.t.id);
+    if (solta) try { solta = !I.conectoresDoEstado(estado, famAval || null).some(function (k) { return d3(k, rc.t[longe]) <= 0.03; }); } catch (eC) {}   // hid:ok 3 cm: o ponto do aparelho
+    /* só o entorno do nó (rápido no modelo grande): os avisos de antes são todos os dele, para o que já existia não reprovar a troca */
+    var base = entorno(estado, no), R0 = redeDe(base, famAval), perto0 = R0 ? arr(R0.avisos).map(function (a) { return txt(a.texto); }) : [], d0 = distanciaY(no.material, dnL, dnR), ult = "", d, i;
+    for (d = d0; d <= d0 + FOLGA_Y + 1e-9; d = Math.round((d + PASSO_Y) * 1000) / 1000) {   // hid:ok mm
+      if (LJ < d + 0.03) return { ok: false, motivo: ult || "a linha depois do tê tem " + Math.round(LJ * 100) + " cm e a junção com o joelho de 45° precisa de " + Math.ceil((d + 0.05) * 100) + " cm. Afaste a peça seguinte" };   // hid:ok 3 a 5 cm: a ponta da peça
+      var N = { x: r4(P.x + f.x * d), y: Math.round((P.y + f.y * d) * 1e6) / 1e6, z: r4(P.z + f.z * d) }, Q = { x: r4(P.x + b.x * d), y: Math.round((P.y + b.y * d) * 1e6) / 1e6, z: r4(P.z + b.z * d) }, ops = [], oB = I.opDoTrecho(rc.t), novo = null;
+      if (R0 && arr(R0.conexoes).some(function (c) { return c.juntaDe == null && d3(c, no) > 0.03 && distSeg(c, P, N) < 0.03; })) return { ok: false, motivo: "há outra conexão na linha a menos de " + Math.ceil(d * 100) + " cm depois do tê. Afaste uma da outra" };   // hid:ok 3 cm: o mesmo nó
+      delete oB.pecaFim;
+      if (!solta && LB < d + 0.05) return { ok: false, motivo: "o ramal " + rc.t.id + " tem " + Math.round(LB * 100) + " cm e precisa de " + Math.ceil((d + 0.05) * 100) + " cm" };   // hid:ok 5 cm
+      if (solta && LB < d + 0.05) {   /* a espera curta (o tubo que o "+" abriu): gira inteira para os 45° */
+        var LE = Math.max(LB, d * Math.SQRT2 + 0.06);   // hid:ok 6 cm de tubo à mostra, como na espera
+        oB.p2 = N; oB.p1 = { x: r4(N.x + (b.x - f.x) * Math.SQRT1_2 * LE), y: Math.round((N.y + (b.y - f.y) * Math.SQRT1_2 * LE) * 1e6) / 1e6, z: r4(N.z + (b.z - f.z) * Math.SQRT1_2 * LE) };
+        subir(oB, "p1", I, pctDe(rc.t));
+      } else {
+        novo = I.opDoTrecho(rc.t); delete novo.pecaIni; delete novo.pecaFim; delete novo.continua; delete novo.tomada;
+        novo.id = idNovoY(estado, rc.t); novo.p1 = Q; novo.p2 = N; subir(novo, "p1", I, pctDe(rc.t)); Q = novo.p1; oB.p2 = { x: Q.x, y: Q.y, z: Q.z };
+        if (!cai(oB, I, rc.t)) return { ok: false, motivo: "o ramal " + rc.t.id + " ficaria com menos que a declividade mínima do DN " + rc.t.dn };
+      }
+      li.forEach(function (r) { if (r.lado === "passa") return; var o = I.opDoTrecho(r.t); o[r.lado] = { x: N.x, y: N.y, z: N.z }; delete o[r.lado === "p1" ? "pecaIni" : "pecaFim"]; ops.push(o); });
+      if (ops.some(function (o) { return !cai(o, I, trecho(estado, o.id)); })) return { ok: false, motivo: "a linha ficaria com menos que a declividade mínima" };
+      ops.push(oB); if (novo) ops.push(novo);
+      var e2 = simular(base, ops), R = redeDe(e2, famAval), n2 = R ? noNaRede(R, N) : null, q2 = R && novo ? noNaRede(R, Q) : null;
+      if (!n2 || !/^juncao/.test(txt(n2.tipo))) return { ok: false, motivo: "a rede não monta a junção aqui" + (n2 ? " (daria " + txt(n2.nome || n2.tipo).toLowerCase() + ")" : "") };
+      if (novo && (!q2 || !/45/.test(txt(q2.tipo)))) return { ok: false, motivo: "o ramal não faz o joelho de 45°" };
+      var av = avisosPerto(R, N).concat(avisosPerto(R, Q)).filter(function (t) { return perto0.indexOf(t) < 0; });
+      if (!av.length) return { ok: true, ops: ops, no: { x: N.x, y: N.y, z: N.z }, tipo: n2.tipo, nome: n2.nome, d: d, desvio: !!novo };
+      ult = av[0];
+    }
+    return { ok: false, motivo: ult || "não coube" };
+  }
+  function avisosPerto(R, P) { return arr(R.avisos).filter(function (a) { return d3(a, P) <= 0.35; }).map(function (a) { return txt(a.texto); }); }   // hid:ok raio de busca (geometria)
+  function minima(o, I) { return I.declMinDn ? num(I.declMinDn(o.sistema, o.dn), 0) : 0; }
+  function pctDe(o) { var h = Math.hypot(o.p2.x - o.p1.x, o.p2.z - o.p1.z); return h < 0.02 ? null : (o.p1.y - o.p2.y) / h * 100; }   // hid:ok 2 cm em planta = vertical
+  /* a declividade mínima do DN — ou a que o tubo JÁ tinha, se ele já estava abaixo dela (o defeito não é desta troca) */
+  function cai(o, I, antes) { var p = pctDe(o), a = antes ? pctDe(antes) : null, m = minima(o, I); return p == null || p >= (a != null ? Math.min(a, m) : m) - 0.02; }   // hid:ok 0,02 % de arredondamento
+  /* a ponta `k` sobe até a declividade mínima do tubo */
+  function subir(o, k, I, ja) { var m = minima(o, I), h = Math.hypot(o.p2.x - o.p1.x, o.p2.z - o.p1.z), y = o.p2.y + h * (ja != null ? Math.min(ja, m) : m) / 100; if (o[k].y < y) o[k] = { x: o[k].x, y: Math.ceil(y * 1e6) / 1e6, z: o[k].z }; }
+  function idNovoY(estado, t) { var ids = {}, I = BI(); arr(ins(estado).trechos).forEach(function (x) { ids[x.id] = 1; }); if (I.idLivre) return I.idLivre(estado, t.id, { sufixo: "-y", usados: ids }); var n = 1; while (ids[t.id + "-y" + n]) n++; return t.id + "-y" + n; }
   function candidatos(no) {
     var P = HP(), I = BI(); if (!P || !I) return [];
     var n = P.info(no.tipo) ? P.ligaTubo(no.tipo, false) : arr(no.ramos).length, df = P.deflexao(no.tipo);
@@ -209,6 +273,13 @@
       var pl = plano2x45(estado, no);
       out.push({ tipo: "duplo45", nome: "2 × " + I.nomeConexao("joelho45", no.material) + " (com tubo a 45°)", atual: false, ok: pl.ok, motivo: pl.ok ? "" : pl.motivo });
     }
+    /* pedido 162: o tê do esgoto vira Y — entra no lugar da junção apagada */
+    /* ⚠ o ramal de DN menor a 90° também entra: a rede o chama de junção de redução (tê de redução é proibido no esgoto), mas o tubo segue a 90° da linha */
+    if (/^(te|te_reducao|juncao_reducao)$/.test(no.tipo) && /^(esgoto|pluvial)$/.test(txt(no.sistema)) && beta != null && beta >= 70) {
+      var py = planoY(estado, famAval, no), tY = al && num(rs[al.c].t.dn, 0) < num(no.dn, 0) - 0.5 ? "juncao_reducao" : "juncao";   // hid:ok meio mm: DN diferente
+      out = out.filter(function (o) { return o.tipo !== "juncao" || o.ok; });
+      out.push({ tipo: "y", peca: py.ok ? py.tipo : tY, nome: I.nomeConexao(py.ok ? py.tipo : tY, no.material) + " (Y, com o ramal a 45°)", atual: false, ok: py.ok, motivo: py.ok ? "" : py.motivo });
+    }
     if (no.forcada) out.push({ tipo: "auto", nome: "Voltar ao automático", atual: false, ok: true });
     return out;
   }
@@ -219,6 +290,10 @@
     if (tipo === "duplo45") {
       var pl = plano2x45(estado, no); if (!pl.ok) return { ok: false, motivo: pl.motivo };
       return { ok: true, op: lote(pl.ops, "Trocar o 90° por 2 × 45°"), novo: pl.novo };
+    }
+    if (tipo === "y") {
+      var py = planoY(estado, famAval, no); if (!py.ok) return { ok: false, motivo: "O tê não vira Y aqui: " + py.motivo + "." };
+      return { ok: true, op: lote(py.ops, "Trocar o tê por junção de 45°"), P: py.no, tipoDepois: py.tipo };
     }
     var r = H.opsForcar(estado, no, tipo); if (!r.ok) return r;
     var base = entorno(estado, no), R = redeDe(simular(base, [H.opsForcar(base, no, tipo).op]), famAval), n2 = noNaRede(R, no);
@@ -353,7 +428,7 @@
   }
 
   var HidSelecao = { VERSAO: 1, simular: simular, bocasPeca: bocasPeca, propsConexao: propsConexao, itemCatalogo: itemCatalogo, compativeis: compativeis, trocar: trocar,
-                     plano2x45: plano2x45, inverterRamal: inverterRamal, girarPeca: girarPeca, inverterPeca: inverterPeca, passoGiro: passoGiro, encaixes: encaixes, encaixeTela: encaixeTela,
+                     plano2x45: plano2x45, planoY: planoY, inverterRamal: inverterRamal, girarPeca: girarPeca, inverterPeca: inverterPeca, passoGiro: passoGiro, encaixes: encaixes, encaixeTela: encaixeTela,
                      _ramosDoNo: ramosDoNo };
   global.HidSelecao = HidSelecao;
   if (typeof module !== "undefined" && module.exports) module.exports = HidSelecao;

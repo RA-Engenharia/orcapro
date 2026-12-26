@@ -710,12 +710,26 @@
     this.cruz = { parede: 0, laje: 0, viga: 0 }; this.idsCruz = {};
   }
 
+  /* ⚠ O CANTO DA CASA É PAREDE CHEIA (26/12/2026). As paredes do modelo terminam no EIXO uma da outra; o cobrimento de 2 cm era cobrado também nessa ponta, e o ramal embutido
+     não podia virar o canto na mesma profundidade: subia 6,7 cm para a camada da frente, andava 5 cm e voltava (4 joelhos a mais por banheiro nos prédios; JOELHO_DUPLO no
+     auditor). Aqui a parede cuja ponta cai DENTRO de outra ganha a meia espessura dela: o cobrimento passa a valer só até a face de verdade. */
+  function paredesComCanto(O) {
+    if (O.comCanto) return O.comCanto;
+    var ws = O.lista.filter(function (ob) { return ob.tipo === "parede" && ob.p1 && ob.p2; });
+    O.comCanto = ws.map(function (w) {
+      function mais(p) { var m = 0; ws.forEach(function (v) { if (v !== w && Math.abs(w.ux * v.ux + w.uz * v.uz) < 0.5 && faixaCruza(w.y0, w.y1, v.y0, v.y1) && dentro(v, p.x, p.z, FOLGA_LIMITE)) m = Math.max(m, v.hw); }); return m; }   // hid:ok cos 60°: só a parede que cruza, não a que continua
+      var a = mais(w.p1), b = mais(w.p2); if (!(a > 0) && !(b > 0)) return null;
+      var c = retSeg({ x: w.p1.x - w.ux * a, z: w.p1.z - w.uz * a }, { x: w.p2.x + w.ux * b, z: w.p2.z + w.uz * b }, w.hw * 2); if (c) { c.y0 = w.y0; c.y1 = w.y1; c.id = w.id; } return c;
+    }).filter(Boolean);
+    return O.comCanto;
+  }
   /* contexto de UMA rota: livre(k) e aresta(a,b) para o A* */
   function contextoRota(W, G, o) {
     var P = W.P, cacheN = {}, r = o.r, obst = W.O.lista.filter(function (ob) { return faixaCruza(ob.tipo === "familia" && o.b0 === -INF ? ob.y0 + FAMILIA_RASA : ob.y0, ob.y1, o.b0, o.b1); });
     /* cinta (modo "cinta"): bloqueia só o tubo acima do DN-limite; até lá o tubo passa embutido */
     function proib(ob) { return ob.modo === "proibido" || (ob.modo === "cinta" && 2 * r * 1000 > num(ob.limiteMm, LIMITE_DN_CINTA_MM) + EPS); }   // hid:ok m → mm
     var paredes = obst.filter(function (ob) { return ob.tipo === "parede"; });
+    var cantos = o.modo === "parede" ? paredesComCanto(W.O).filter(function (w) { return faixaCruza(w.y0, w.y1, o.b0, o.b1); }) : [];
     var verts = W.verticais.concat(o.sistema === "agua_fria" ? W.verticaisAQ : []).filter(function (v) { return !o.ignorar[v.ref] && faixaCruza(v.y0, v.y1, o.b0 - P.folga, o.b1 + P.folga); });
     var tubos = W.tubos.filter(function (t) { return !o.ignorar[t.ref]; });
     if (o.sistema === "agua_fria") tubos = tubos.concat(W.tubosAgua);
@@ -729,7 +743,8 @@
     /* ⚠ "na parede" = DENTRO dela, com o cobrimento até a face (QUALIDADE VISUAL 2): com a face contando,
        o ramal "embutido" corria colado na face, metade no ambiente; a tolerância das pontas continua */
     function naParede(x, z) {
-      if (paredes.some(function (w) { return dentro(w, x, z, -Math.min(P.cobrimento, w.hw / 2)); })) return true;
+      function cheia(w) { return dentro(w, x, z, -Math.min(P.cobrimento, w.hw / 2)); }
+      if (paredes.some(cheia) || cantos.some(cheia)) return true;
       return pontas.some(function (q) { return Math.abs(q.x - x) + Math.abs(q.z - z) <= P.tolFace + P.passo + EPS; }) && paredes.some(function (w) { return dentro(w, x, z, P.tolFace); });
     }
     /* ⚠ folgas comparadas com 1 mm de sobra (o arredondamento a 4 casas mexe 0,1 mm): o nó EXATAMENTE no limite (bacia a 10 cm)
@@ -1887,6 +1902,13 @@
          um do outro (família importada, Casa 487: 6,4 mm) davam um trecho de 6 mm entre dois joelhos (NO_COM_FOLGA no auditor). Abaixo de
          MICRO_DENTE o primeiro canto some: o nó do ponto fica na linha do ramal e a descida/subida até o ponto sai fora de prumo por esses mm. */
       if (rota.pts.length >= PONTOS_CANTO && Math.abs(f.y - cota) > EPS && d2(rota.pts[0], rota.pts[1]) < MICRO_DENTE) rota.pts.shift();
+      /* ⚠ A PONTA DO RAMAL MAIS FUNDO NA PAREDE (26/12/2026, bacia do banheiro térreo no auditor): o ponto da ponta descia na camada dele, 5 cm à frente do ramal, e o tubo fazia joelho,
+         5 cm, joelho. Vale o que já vale para os pontos do meio (sobreORamal): a descida sai no plano do ramal e o toco que já vai até o ponto fica esses 5 cm mais comprido.
+         Só pela parede, e só quando o desvio entra na parede na direção do próprio toco. */
+      if (C.modo === "parede" && f.ponta && rota.pts.length >= PONTOS_CANTO && Math.abs(f.y - cota) > EPS) {
+        var pD0 = rota.pts[0], pD1 = rota.pts[1], dD = d2(pD0, pD1), txD = f.ponta.x - f.x, tzD = f.ponta.z - f.z, LtD = Math.sqrt(txD * txD + tzD * tzD), dxD = pD0.x - pD1.x, dzD = pD0.z - pD1.z;
+        if (dD > EPS && dD <= P.embutir + P.passo + EPS && d2(f, pD0) < EPS && LtD > EPS && Math.abs(dxD * tzD - dzD * txD) / LtD <= EPS && dxD * txD + dzD * tzD > 0) { rota.pts.shift(); f.x = pD1.x; f.z = pD1.z; }
+      }
       var primeiraRaiz = rota.alvo.tipo === "raiz" && !usadaRaiz;
       if (rota.alvo.tipo === "peca" && arv.nos[rota.alvo.no]) arv.nos[rota.alvo.no].teUsado = true;   /* o pé da descida virou tê */
       if (rota.alvo.tipo === "raiz" && usadaRaiz) arv.teRaiz = null;   /* o 2º lado chegou no pé: o tê fechou */
@@ -1986,11 +2008,16 @@
     if (!ws.length) return null;
     ws.sort(function (a, b) { return Math.abs(local(a, p.x, p.z).v) - Math.abs(local(b, p.x, p.z).v); });
     var w = ws[0], melhor = null;
-    arr(g.aparelhos).forEach(function (a) { arr(a.conectores).forEach(function (c) {
-      var q = c.ponta || c, v = local(w, q.x, q.z).v, d = d2(q, p);
-      if (Math.abs(v) <= EPS) return;
-      if (!melhor || d < melhor.d - EPS) melhor = { d: d, s: v > 0 ? 1 : -1 };
-    }); });
+    /* ⚠ O PONTO DENTRO DA PAREDE NÃO DIZ O LADO DO CÔMODO (26/12/2026): a espera do chuveiro pode estar no plano fundo da parede, já depois do eixo dela, e o volante virava para
+       a rua. Vale o ponto mais perto que está na face ou fora dela; só sem nenhum é que o embutido decide */
+    [true, false].forEach(function (naFace) {
+      if (melhor) return;
+      arr(g.aparelhos).forEach(function (a) { arr(a.conectores).forEach(function (c) {
+        var q = c.ponta || c, v = local(w, q.x, q.z).v, d = d2(q, p);
+        if (Math.abs(v) <= EPS || (naFace && Math.abs(v) < w.hw - FOLGA_LIMITE)) return;
+        if (!melhor || d < melhor.d - EPS) melhor = { d: d, s: v > 0 ? 1 : -1 };
+      }); });
+    });
     if (!melhor) return null;
     return { x: -w.uz * melhor.s, y: 0, z: w.ux * melhor.s };
   }
@@ -2938,7 +2965,7 @@
     NUNCA_NA_GORDURA: NUNCA_NA_GORDURA, ehCinta: ehCinta, cintaPassa: cintaPassa, shaftNoCanto: shaftNoCanto, shaftsDaCinta: shaftsDaCinta, LIMITE_DN_CINTA_MM: LIMITE_DN_CINTA_MM,   /* cinta não é bloqueio: o tubo até o DN-limite embute */
     telhadoAbaixoDe: telhadoAbaixoDe, tuboSobreTelhado: tuboSobreTelhado,   /* 27/10/2026: o telhado como obstáculo (nada de tubo horizontal sobre a telha) */
     ligacaoDoProprioAparelho: ligacaoDoProprioAparelho,   /* a mesma regra no auditor (js/hidcriterios.js): motor e auditor não discordam */
-    _int: { juncaoDoPe: juncaoDoPe, uniaoCubas: uniaoCubas, saidaDaCaixa: saidaDaCaixa, Arvore: Arvore, Mundo: Mundo, LAJE_MIN: LAJE_MIN, contextoRota: contextoRota, aEstrela: aEstrela, Grade: Grade, eixo: eixo, corta: corta, retSeg: retSeg, retCentro: retCentro, segSeg3: segSeg3, chanfrar: chanfrar, normObstaculos: normObstaculos, parametros: parametros }
+    _int: { frenteRegistro: frenteRegistro, juncaoDoPe: juncaoDoPe, uniaoCubas: uniaoCubas, saidaDaCaixa: saidaDaCaixa, Arvore: Arvore, Mundo: Mundo, LAJE_MIN: LAJE_MIN, contextoRota: contextoRota, aEstrela: aEstrela, Grade: Grade, eixo: eixo, corta: corta, retSeg: retSeg, retCentro: retCentro, segSeg3: segSeg3, chanfrar: chanfrar, normObstaculos: normObstaculos, parametros: parametros }
   };
   global.HidRota = HidRota;
   if (typeof module !== "undefined" && module.exports) module.exports = HidRota;

@@ -1383,8 +1383,17 @@
   /* ===================================================== LEITURA DO ESTADO */
   /* VISTA DEPENDENTE (js/bimmodelovista.js, C1): a anotação mora na vista-MÃE e a dependente a mostra — lê e grava pela raiz */
   function raizV(v) { try { var M = global.BimModeloVista; return M && M.raizAnotacao ? M.raizAnotacao(v) : v; } catch (e) { return v; } }
-  function itensDaVista(estado, vista) { var a = estado && estado.anot2d, r = raizV(vista); return arr(a && a.itens).filter(function (x) { return x && x.vista === r; }); }
-  function item(estado, id) { var a = estado && estado.anot2d; var L = arr(a && a.itens); for (var i = 0; i < L.length; i++) if (String(L[i].id) === String(id)) return L[i]; return null; }
+  function itensDaVista(estado, vista) {
+    var a = estado && estado.anot2d, r = raizV(vista), L = arr(a && a.itens).filter(function (x) { return x && x.vista === r; }), D = global.BimAnotDerivadas;
+    /* as AUTOMÁTICAS do isométrico (js/detalheisoui.js): calculadas do modelo, não gravadas */
+    if (D) { var d = arr(D(estado, r)); if (d.length) L = L.concat(d); }
+    return L;
+  }
+  function item(estado, id) {
+    var a = estado && estado.anot2d; var L = arr(a && a.itens); for (var i = 0; i < L.length; i++) if (String(L[i].id) === String(id)) return L[i];
+    var D = global.BimAnotDerivadas; if (D && String(id).indexOf("di|") === 0) { var d = arr(D(estado, String(id).split("|")[1])); for (var j = 0; j < d.length; j++) if (d[j].id === id) return d[j]; }
+    return null;
+  }
   /* REVISÕES DO PROJETO — o formato que a P8 (carimbo, tabela de revisões) lê:
      [{ id, numero, data, descricao, emitidoPor, nuvens, vistas }], em ordem de número */
   function revisoes(estado) { var a = estado && estado.anot2d; return arr(a && a.revisoes).map(clone); }

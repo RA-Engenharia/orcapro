@@ -146,7 +146,7 @@
     iteracoesOferta: 3,     // hid:ok tentativas de altura da caixa proposta (barrilete → pressão → barrilete)
     entreforroSobe: [0.15, 0.10, 0.05, 0],   // hid:ok F5 Casa 487 (27/10/2026): folgas (m) acima do mínimo da laje testadas, da MAIOR para a menor, para o plano de distribuição sobre a laje ter declividade (critério RA)
     descidaMin: 0.05,       // hid:ok N23: o barrilete só desce pela tomada vertical se ganhar mais que isto (abaixo, já está no apoio)
-    zDesvios: [2, 4, 6]     // hid:ok passos da grade dos desvios em "Z" (os do js/hidaqtraco.js)
+    zDesvios: [2, 4, 6, 8]  // hid:ok passos da grade dos desvios em "Z" (os do js/hidaqtraco.js, e o de 40 cm: com duas colunas quase alinhadas o de 30 cm deixava toco)
   };
   /* a 2ª saída (coluna exclusiva da válvula de descarga): a espera com DN a partir deste é a da válvula (a de lavatório, pia, chuveiro e
      caixa acoplada é 20/25); os ângulos tentados a partir da saída principal, na ordem (o lado oposto é o da entrada da boia) */
@@ -160,6 +160,9 @@
     o.S = S2;
     return o;
   }
+  /* a descida em v (diferença num eixo) deixa toco até a coluna: mais que 2 mm (não está no prumo) e menos que o toco mínimo mais um passo da grade */
+  function tocoCurto() { var H = HR(); return GEO_BAR.tocoMin + num(H && H.GEO && H.GEO.passo, 0); }
+  function daToco(v) { v = Math.abs(v); return v > 0.002 && v < tocoCurto() - EPS ? 1 : 0; }   // hid:ok 2 mm: alinhado
   /* SINAPI (MG 06/2026 — data/sinapi-MG-2026-06.json): os itens da CAIXA que o modelo não desenha. tools/test-hid-barrilete.js
      confere cada código e o começo da descrição na base. Chave = bitola de rosca (BimInst.BITOLA_REF) ou DN (mm) em texto. */
   var SINAPI_CAIXA = {
@@ -233,7 +236,7 @@
       if (!predio && !solta && !/^espera de alimentação \(barrilete\/coluna\)/.test(String(e.motivo))) return;
       out.push({ opOrig: o && o.op === "trecho" ? o : null, trecho: String(e.trecho), ponta: e.ponta, x: num(e.x, 0), y: num(e.y, 0), z: num(e.z, 0), dn: num(t.dn, 0), material: t.material, predio: predio ? String(o.predio || "") : null,
                  aq: o.aq != null ? String(o.aq) : null, kit: o.kit != null ? String(o.kit) : null, amb: o.amb != null ? String(o.amb) : null,
-                 valvula: o.valvula === true || (/-afb$/.test(String(e.trecho)) && trs[String(o.amb) + "-afc"] != null),
+                 valvula: o.valvula === true || (/-afb$/.test(String(e.trecho)) && trs[String(o.amb) + "-afc"] != null) || (o.kitParte === "valvula" && !predio),   /* a prumada do kit da válvula, quando a coluna já cai no topo dela (recolherTocos) */
                  antiga: /-afb$/.test(String(e.trecho)) && o.valvula !== true && trs[String(o.amb) + "-afc"] == null, solta: solta });
     });
     return out;
@@ -358,8 +361,88 @@
    * e = { estado, avaliarFam, ops (as do modelo + o lote da prévia), parametros, caixa (id, opcional: só ela),
    *       pressao (true = conferir a pressão pela NBR 5626), oferta (true = sem caixa, propor uma), programa (HidPrograma) }
    * → { ops, avisos[], pendencias[], decisoes[], ligadas, caixas[], esperasLigadas[], respiros[], oferta, pressao } */
+  /* ⚠ A COLUNA CAI NO TOPO DO TUBO QUE ELA ALIMENTA (26/12/2026, JOELHO_DUPLO do auditor). Sem caixa no modelo, o cômodo deixa a espera de água num toco
+     ao lado da prumada (o "-afc" de 20 cm e o "-afb" da válvula, de 12 cm): é onde quem liga à mão chega. Com o barrilete, a coluna descia no fim do
+     toco e a água fazia um "Z": coluna, joelho, 20 cm, joelho, prumada — dois joelhos por coluna que só andam o tubo de lado. Agora o toco sai e a
+     coluna desce no prumo da prumada (o plano é o mesmo; só muda onde ela cai). Se ali ela não couber reta, a espera volta para o toco, como antes.
+     O toco que a pessoa mexeu (trocou o DN, moveu, travou, pôs registro) fica: só sai o que o Traçar pôs. */
+  function tocosDeEspera(e) {
+    var est = e.estado || {}, I = est.instalacoes || {}, TOL = BI() ? BI().TOL : 0.02, ops = achatar(e.ops), op = {}, mexido = {}, out = [];   // hid:ok a tolerância do motor
+    ops.forEach(function (o) {
+      if (!o) return;
+      if (o.op === "trecho" && o.id != null) { op[String(o.id)] = o; delete mexido[String(o.id)]; }
+      else if ((o.op === "instAlterar" || o.op === "mover") && o.id != null) mexido[String(o.id)] = 1;
+      else if (o.op === "acessorio" && o.trecho != null) mexido[String(o.trecho)] = 1;
+    });
+    var afs = arr(I.trechos).filter(function (t) { return t.sistema === "agua_fria" && t.p1 && t.p2; }), aberta = null;
+    afs.forEach(function (t) {
+      var id = String(t.id), o = op[id]; if (!o || o.ambParte !== "espera_agua" || mexido[id] || !(t.continua === "p1" || t.continua === "p2")) return;
+      var E = t[t.continua], P = t[t.continua === "p1" ? "p2" : "p1"], L = d2(E, P); if (Math.abs(E.y - P.y) > TOL || !(L > EPS) || L >= GEO_BAR.tocoMin - EPS) return;
+      var liga = afs.filter(function (q) { return q !== t && segSeg(P, P, q.p1, q.p2) <= TOL; }); if (liga.length !== 1) return;   /* tê no topo: a coluna não tem um tubo só para continuar */
+      var v = liga[0], k = d3(v.p1, P) <= TOL ? "p1" : (d3(v.p2, P) <= TOL ? "p2" : null), w = k ? v[k === "p1" ? "p2" : "p1"] : null;
+      if (!w || d2(v[k], w) > EPS || !(v[k].y - w.y > TOL)) return;   /* só a prumada, com o topo aqui: a coluna continua reta */
+      if (arr(I.pecas).some(function (q) { return d3({ x: num(q.x, 0), y: num(q.y, 0), z: num(q.z, 0) }, P) <= TOL; })) return;
+      if (!aberta) { aberta = {}; esperas(est, e.avaliarFam, e.ops).forEach(function (s) { aberta[s.trecho + "|" + s.ponta] = s; }); }
+      if (!aberta[id + "|" + t.continua]) return;   /* já ligada (ou de prédio): não é a espera desta conta */
+      out.push({ toco: id, dn: num(t.dn, 0), tronco: String(v.id), ponta: k, continua: v.continua === k || v.continua === "ambos" ? null : (v.continua ? "ambos" : k), x: P.x, y: P.y, z: P.z });
+    });
+    return out;
+  }
+  function opsDosTocos(L) {
+    var out = []; L.forEach(function (t) {
+      var o = { op: "instAlterar", id: t.tronco, barToco: true }; if (t.continua) o.continua = t.continua;
+      o[t.ponta === "p1" ? "partidoIni" : "partidoFim"] = true;   /* a coluna e a prumada do mesmo DN são UM tubo (cada parte com o seu dono, para refazer só uma): sem luva entre elas, como no tubo dividido (js/hideditar.js) */
+      out.push({ op: "apagar", id: t.toco, barToco: true }, o);   /* barToco: quem separa o lote do cômodo do lote do barrilete sabe de quem são estas duas */
+    });
+    return out;
+  }
+  /* o modelo como fica sem esses tocos (o cálculo não reaplica as operações: só tira o tubo e abre a ponta da prumada) */
+  function semTocos(e, L) {
+    var e2 = {}, fora = {}, abre = {}, est = {}, I = {}, dnDe = {}; Object.keys(e).forEach(function (k) { e2[k] = e[k]; });
+    L.forEach(function (t) { fora[t.toco] = 1; dnDe[t.tronco] = t.dn; if (t.continua) abre[t.tronco] = t.continua; });
+    Object.keys(e.estado).forEach(function (k) { est[k] = e.estado[k]; }); Object.keys(e.estado.instalacoes).forEach(function (k) { I[k] = e.estado.instalacoes[k]; });
+    I.trechos = arr(I.trechos).filter(function (t) { return !fora[String(t.id)]; }).map(function (t) { var c = abre[String(t.id)]; if (!c) return t; var n = {}; Object.keys(t).forEach(function (k) { n[k] = t[k]; }); n.continua = c; return n; });
+    est.instalacoes = I; e2.estado = est; e2.dnDaEspera = dnDe; e2.ops = arr(e.ops).concat([{ op: "lote", id: "bar-tocos", origem: "hidkit", ops: opsDosTocos(L) }]);
+    return e2;
+  }
   function montar(e) {
     e = e || {};
+    var T = e.recolherTocos === false || !BI() || !caixas(e.estado || {}, e.avaliarFam).length ? [] : tocosDeEspera(e), R = null;
+    while (T.length) {
+      R = montar0(semTocos(e, T));
+      var cai = {}, ruim = {}, de = {};
+      R.ops.forEach(function (o) { if (o.barEspera == null) return; var k = String(o.barEspera); if (o.barDesvio || o.barPasse || o.barTe) ruim[k] = 1; else if (o.op === "trecho") cai[k] = 1; });
+      var ficam = T.filter(function (t) { return cai[t.tronco] && !ruim[t.tronco]; });
+      if (ficam.length === T.length) {
+        T.forEach(function (t) { de[t.tronco] = t.toco; });
+        /* quem chamou conhece a espera pelo nome dela no cômodo (o toco) */
+        R.esperasLigadas = R.esperasLigadas.map(function (id) { return de[id] || id; }); R.tocos = T;
+        R.ops.forEach(function (o) { if (o.op === "trecho" && o.barEspera != null && de[String(o.barEspera)]) o.partidoFim = true; });
+        R.ops = opsDosTocos(T).concat(R.ops);
+        return emLinha(e, R);
+      }
+      T = ficam;
+    }
+    return emLinha(e, montar0(e));
+  }
+  /* A COLUNA QUE CONTINUA A ESPERA EM PÉ (26/12/2026): a coluna do prédio sobe até o registro e deixa uma espera de 15 cm acima dele; a do barrilete descia
+     em cima dela e a rede contava uma luva a 12 cm do joelho, no meio de um tubo reto. Mesmo prumo, mesmo DN, mesmo material: é UM tubo, cortado no
+     comprimento — as mesmas marcas do tubo dividido. DN diferente continua com a redução. */
+  function emLinha(e, R) {
+    var trs = {}, col = {};
+    arr(e.estado && e.estado.instalacoes && e.estado.instalacoes.trechos).forEach(function (t) { trs[String(t.id)] = t; });
+    R.ops.forEach(function (o) { if (o.op === "trecho" && o.barEspera != null && o.sistema === "agua_fria") (col[String(o.barEspera)] = col[String(o.barEspera)] || []).push(o); });
+    Object.keys(col).forEach(function (id) {
+      var t = trs[id]; if (!t || !t.p1 || !t.p2 || col[id].length !== 1) return;
+      var o = col[id][0], k = t.p1.y > t.p2.y ? "p1" : "p2", w = k === "p1" ? t.p2 : t.p1;
+      if (o.barDesvio || o.barPasse || o.barTe || o.partidoFim || t[k === "p1" ? "partidoIni" : "partidoFim"]) return;
+      if (o.dn !== t.dn || o.material !== t.material || d3(o.p2, t[k]) > EPS || d2(o.p1, o.p2) > EPS || d2(t[k], w) > EPS || !(o.p1.y > o.p2.y)) return;
+      o.partidoFim = true;
+      var m = { op: "instAlterar", id: id, barToco: true }; m[k === "p1" ? "partidoIni" : "partidoFim"] = true; R.ops.push(m);
+    });
+    return R;
+  }
+  function montar0(e) {
     var estado = e.estado || {}, avaliarFam = e.avaliarFam, par = e.parametros || {}, B = BI(), K = HK(), H = HR();
     var out = { ops: [], avisos: [], pendencias: [], decisoes: [], ligadas: 0, caixas: [], esperasLigadas: [], respiros: [], oferta: null, pressao: [], barInfo: [], reservas: [] };
     function pend(chave, texto, els, acao) { out.pendencias.push({ chave: chave, texto: texto, motivo: texto, elementos: arr(els).map(String), acao: acao || null }); }
@@ -368,6 +451,8 @@
     var opsAch = achatar(e.ops);
     var CX = caixas(estado, avaliarFam).filter(function (c) { return e.caixa == null || c.id === String(e.caixa); });
     var ESP = esperas(estado, avaliarFam, e.ops);
+    /* ⚠ o toco que saiu pode ser mais grosso que a prumada (a válvula de descarga em DN 75 sobre a prumada de DN 50): a coluna segue o DN dele, senão recolher o toco afinava a coluna */
+    if (e.dnDaEspera) ESP.forEach(function (s) { s.dn = Math.max(s.dn, num(e.dnDaEspera[s.trecho], 0)); });
     if (!ESP.length) {
       if (CX.length && e.caixa != null) aviso("Barrilete da caixa " + CX[0].id + ": nenhuma espera de água fria no modelo para ligar — trace os ambientes antes (Traçar automaticamente) e monte de novo.", [CX[0].id]);
       return out;
@@ -427,18 +512,21 @@
       if (lV.length && lC.length && cx.S && !SAT.length) {
         /* ⚠ AS DUAS SAÍDAS NA MESMA COTA (24/12/2026): a família tem UMA cota de furo (Y_saida) e a flange pede outra conforme o DN (DN 50 = 5,5 cm, DN 75 = 9,5 cm).
            Com DN diferentes, o tubo da 2ª nascia a 4 cm do conector dela e a rede não ligava. Vale a cota maior nas duas. */
-        var furoPar = 0;
-        for (var ia = 0; ia < ANG_SAIDA2.length && !sec; ia++) {
+        var furoPar = 0, limpa = null;
+        /* ⚠ (26/12/2026) entre os dois quartos de volta livres vale o de barrilete melhor (a nota do planejarCom: toco, água perto do esgoto). Antes valia sempre o primeiro: a
+           descida da válvula a 12 cm da coluna dela pedia dois joelhos com um toco que não se monta, com o outro lado da caixa livre */
+        for (var ia = 0; ia < ANG_SAIDA2.length && !(limpa && (limpa.nota < EPS || ia > 1)); ia++) {   // hid:ok os dois primeiros são os quartos de volta
           var Rv = montarCaixa(e, saidaGirada(cx, ANG_SAIDA2[ia]), lV, opsAch, { secundaria: true, nOp0: 500, furoMin: furoPar });   // hid:ok ids da 2ª saída a partir de 500
           if (!(Rv.ok && Rv.ligadas === lV.length)) continue;
           if (coladaS(Rv)) continue;   /* ⚠ a 2ª saída que não desce até a laje nunca vale (16/12/2026: -6,79 kPa no topo dela, ver coladaS) */
           var Rp = mc(e, cx, lC, opsAch, { obst: Rv.novos.map(function (o) { return { a: o.a, b: o.b, r: o.r, sistema: o.sistema, id: "2ª saída · " + o.id }; }), saida2: { dn: Rv.dnSaida, ang: ANG_SAIDA2[ia] }, furoMin: furoPar });
           if (!furoPar && Rp.dnSaida && Math.abs(cotaFuro(Rv.dnSaida) - cotaFuro(Rp.dnSaida)) > EPS) { furoPar = Math.max(cotaFuro(Rv.dnSaida), cotaFuro(Rp.dnSaida)); ia--; continue; }
           if (!Rp.ok || Rp.semTomada) continue;
-          if (!esbarra(Rp) && !esbarra(Rv)) { sec = Rv; ang2 = ANG_SAIDA2[ia]; R = Rp; }
+          var notaP = num(Rp.notaPlano, 0) + num(Rv.notaPlano, 0);
+          if (!esbarra(Rp) && !esbarra(Rv)) { if (!limpa || notaP < limpa.nota - EPS) limpa = { sec: Rv, ang: ANG_SAIDA2[ia], R: Rp, nota: notaP }; }
           else if (!reserva) reserva = { sec: Rv, ang: ANG_SAIDA2[ia], R: Rp };
         }
-        if (!sec && reserva) { sec = reserva.sec; ang2 = reserva.ang; R = reserva.R; }
+        limpa = limpa || reserva; if (limpa) { sec = limpa.sec; ang2 = limpa.ang; R = limpa.R; }
       }
       /* N23 (revisão, 26/10/2026): a regra de projeto é COLUNA exclusiva da válvula, não necessariamente SAÍDA exclusiva da caixa. Monta-se
          também a configuração de UMA saída só (cada espera já tem a sua coluna desde o barrilete) e a 2ª saída só fica se não piora:
@@ -676,6 +764,7 @@
     novos = base0.slice();
     var PES = H.PESOS || {}, pesoCx = num(PES.conexao, 0);
     var pesoAfasta = 0, PESO_AFASTA = 20;   // hid:ok peso de ficar a menos de 10 cm livres de esgoto/ventilação (m equivalentes): maior que qualquer volta
+    var PESO_RUIM = 20;   // hid:ok o caminho que não se monta (tê colado num nó, tubo no lugar da coluna vizinha): maior que qualquer volta, mas ainda liga se for o único (m equivalentes)
     var pesoToco = pesoCx * 1.5;   // hid:ok peso de uma perna curta: um desvio e meio (com 2 a 2ª saída do [b] do test-hid-barrilete deixa de cair no fallback) (m equivalentes)
     /* a distância do centro da caixa que contorna o corpo (com a tampa) por fora, com o tubo e a folga, arredondada à grade */
     var contorno = Math.ceil((Math.max(cx.R, num(cx.av && cx.av.valores && cx.av.valores.Diametro, 0) / 2) + rS + folga) / passo + 1) * passo;
@@ -902,23 +991,42 @@
         folhas.forEach(function (l) { if (d2(l.L, q) <= EPS * 10) g0++; });   // hid:ok tolerância do nó (a coluna que desce dele)
         return g0;
       }
+      /* ⚠ O LUGAR DAS OUTRAS COLUNAS (26/12/2026, BANCADA-COZ-2C-AQ): cada caminho só via os tubos já lançados. O ramal do aquecedor passava a 7 cm do prumo da
+         espera da pia, ainda por ligar, e a coluna dela não descia mais: a pia ficava fora do barrilete ("desça à mão"). Passar EXATAMENTE por cima da espera
+         vizinha vale (o tê sai dali), desde que não caia colado na ponta do trecho */
+      function noLugarDeOutra(s, a, b, rL) {
+        var ux = b.x - a.x, uz = b.z - a.z, L = Math.sqrt(ux * ux + uz * uz), n = 0; if (L < EPS) return 0;
+        ativas.forEach(function (o) {
+          if (o === s) return; var c = (o.passe && o.passe.Q) || o.L, k = Math.max(0, Math.min(1, ((c.x - a.x) * ux + (c.z - a.z) * uz) / (L * L))), d = d2(c, { x: a.x + ux * k, z: a.z + uz * k });
+          if (d <= EPS * 10) { var da = k * L, db = L - da; if ((da > EPS * 10 && da < mNo - EPS) || (db > EPS * 10 && db < mNo - EPS)) n++; }   // hid:ok tolerância do nó
+          else if (d < rL + raio(o.dnCol) + folga - FOLGA_LIMITE) n++;
+        });
+        return n;
+      }
+      var tePonta = GEO_BAR.tocoMin + passo;
       ativas.forEach(function (s) {
         var rL = raio(s.dnCol), melhor = null;
         arvore.forEach(function (sg, is) {
           var cand = [sg.a, sg.b], ux = sg.b.x - sg.a.x, uz = sg.b.z - sg.a.z, LL = ux * ux + uz * uz;
           if (LL > EPS) { var tt = ((s.L.x - sg.a.x) * ux + (s.L.z - sg.a.z) * uz) / LL, Ls = Math.sqrt(LL);
             [0, 1, -1, 2, -2, 3, -3].forEach(function (nP) { var t2 = tt + nP * passo / Ls; if (t2 > EPS && t2 < 1 - EPS) cand.push({ x: r4(sg.a.x + ux * t2), z: r4(sg.a.z + uz * t2) }); });   // hid:ok passos da grade ao redor do pé da perpendicular
+            /* e um tê longe o bastante de cada ponta do tubo (sem toco entre ele e o nó): sem isto o ramal da espera quase alinhada com a vizinha só tinha tês colados nela */
+            [tePonta, tePonta + 2 * passo].forEach(function (dT) { if (Ls >= 2 * dT - EPS) [dT / Ls, 1 - dT / Ls].forEach(function (t3) { cand.push({ x: r4(sg.a.x + ux * t3), z: r4(sg.a.z + uz * t3) }); }); });   // hid:ok dois lugares por ponta
           }
           cand.forEach(function (q) {
             if (grauNo(q) >= 3) return;   // hid:ok tê = 3 ligações (a 4ª seria cruzeta)
+            /* ⚠ O TÊ COLADO NO NÓ (26/12/2026, BANCADA-COZ-2C-AQ e CASA-AQ no auditor): as pernas do caminho novo eram medidas, mas não o que SOBRA do tubo que o tê
+               parte. Com duas colunas quase alinhadas (17,5 mm), o tê saía a 17,5 mm do joelho da vizinha: nó com folga, cruzeta de quatro bocas e tocos de 12 cm */
+            var custoTe = 0; [sg.a, sg.b].forEach(function (pe) { var dp = d2(q, pe); if (dp <= EPS * 10 || LL <= EPS) return; custoTe += dp < mNo - EPS ? PESO_RUIM : (dp < GEO_BAR.tocoMin - EPS ? pesoToco : 0); });   // hid:ok tolerância do nó
             var cams = Math.abs(q.x - s.L.x) < EPS || Math.abs(q.z - s.L.z) < EPS ? [[q, s.L]] : [[q, { x: s.L.x, z: q.z }, s.L], [q, { x: q.x, z: s.L.z }, s.L]];
+            if (curtaPerto && cams.length === 2 && Math.abs(q.z - s.L.z) < Math.abs(q.x - s.L.x)) cams.reverse();
             GEO_BAR.zDesvios.forEach(function (nP) { [1, -1].forEach(function (sgn) { var o2 = sgn * nP * passo;
               cams.push([q, { x: q.x + o2, z: q.z }, { x: q.x + o2, z: s.L.z }, s.L]); cams.push([q, { x: q.x, z: q.z + o2 }, { x: s.L.x, z: q.z + o2 }, s.L]); }); });
             /* a espera ATRÁS da caixa (o prédio: a coluna do outro lado do reservatório): o "U" que contorna o corpo dela por fora */
             [1, -1].forEach(function (sgn) { var zA = r4(cx.c.z + sgn * contorno), xA = r4(cx.c.x + sgn * contorno);
               cams.push([q, { x: q.x, z: zA }, { x: s.L.x, z: zA }, s.L]); cams.push([q, { x: xA, z: q.z }, { x: xA, z: s.L.z }, s.L]); });
             cams.forEach(function (cm) {
-              var custo = 0, ok = true;
+              var custo = custoTe, ok = true;
               for (var m = 1; m < cm.length && ok; m++) {
                 var a = P3(cm[m - 1].x, teto, cm[m - 1].z), b = P3(cm[m].x, teto, cm[m].z), Lg = d2(a, b); if (Lg < EPS) continue;
                 /* a perna mais curta que um nó (o joelho colado no tê) não é tubo que se monte */
@@ -926,7 +1034,7 @@
                 if (conflito(a, b, Math.max(rL, rS), null)) { ok = false; break; }
                 modoAfasta = true; var cfAf = conflito(a, b, Math.max(rL, rS), null); modoAfasta = false;
                 if (cfAf) custo += pesoAfasta;   /* a 10 cm livres da ventilação/esgoto (mínimo do projeto): o caminho que cumpre ganha; sem ele, este ainda fecha */
-                custo += Lg;
+                custo += Lg + PESO_RUIM * noLugarDeOutra(s, a, b, rL);
                 /* perna curta (< 30 cm) entre duas conexões é toco (TOCO_ENTRE_CONEXOES / TE_TOCO_JOELHO do auditor): pesa como um desvio, para a árvore preferir o caminho sem ela */
                 if (Lg < GEO_BAR.tocoMin - EPS) custo += pesoToco;
               }
@@ -1063,17 +1171,22 @@
     }
     var usarDesvio = false;   /* o desvio por baixo do obstáculo (desvioColuna) só entra como ÚLTIMO recurso, no plano final (ver depois do res.semTomada) */
     var modoAfasta = false;   /* conflito() exige o afastamento água × esgoto/ventilação (10 cm livres) — usado só como PREFERÊNCIA no caminho do barrilete */
+    var curtaPerto = false;   /* no L do barrilete, a perna curta fica junto do tê (e não da coluna): só decide entre caminhos do mesmo custo */
     var regColuna = false, modoAsc = false, raizTomada = false;   /* raizTomada: a descida vertical da saída chega ao pé da árvore — lá só ela se liga (o tê do barrilete pode nascer no próprio pé, sem toco e joelho) */
     function planejarCom(yP, base, reg, asc) {
       teto = yP; base0 = base; regColuna = !!reg; modoAsc = !!asc;
       var temTomada = base.some(function (q) { return q.id === "tomada"; }), P = null;
-      /* VARIANTES: (1) com 10 cm livres de esgoto/ventilação (peso alto no caminho); (2) como antes. (A opção raizTomada — o tê no próprio pé da
-         tomada — fica desligada: trocava o toco do tê pelo toco do primeiro desvio, sem ganho, e mudava a 2ª saída.) Vale a de MENOR nota —
+      /* VARIANTES: (1) com 10 cm livres de esgoto/ventilação (peso alto no caminho); (2) a mesma com o tê no próprio pé da tomada (26/12/2026: sozinha ela só
+         trocava um toco por outro, por isso ficava desligada; agora só entra quando dá MENOS pernas curtas que a 1ª); (3) a (2) com a perna curta do L junto da descida: a caixa
+         a 15 cm do alinhamento das colunas gastava um desvio de 15 cm em CADA coluna e o tubo ainda voltava por cima de si; perto da descida o desvio é um só e o tê sai na curva
+         (PREDIO-3P-2C-CAIXA); (4) como antes. Vale a de MENOR nota —
          coluna ou caminho perdido, falta de declividade e pernas curtas (< 30 cm, toco) entre conexões; empate fica com a primeira da lista (a que
-         cumpre o afastamento). A de sempre entra na disputa: nunca perder ligação, descida nem somar toco para economizar um tê. */
-      var variantes = temTomada ? [{ raiz: false, af: true }, { raiz: false, af: false }] : [{ raiz: false, af: false }], melhorV = null;
+         cumpre o afastamento). A de sempre entra na disputa: nunca perder ligação, descida nem somar toco para economizar um tê.
+         ⚠ (26/12/2026, CASA-CAIXA e CASA-COMPLETA) o trecho que ainda passa a menos de 10 cm do esgoto ou da ventilação entra na nota, abaixo de qualquer perna curta: a 1ª variante
+         sem perna curta encerrava a disputa com a água a 9 cm da ventilação do tanque, e a do tê no pé da tomada passava livre. */
+      var variantes = temTomada ? [{ raiz: false, af: true }, { raiz: true, af: true }, { raiz: true, af: true, curta: true }, { raiz: false, af: false }] : [{ raiz: false, af: false }], melhorV = null;
       function rodarVariante(v) {
-        raizTomada = v.raiz; pesoAfasta = v.af ? PESO_AFASTA : 0;
+        raizTomada = v.raiz; curtaPerto = !!v.curta; pesoAfasta = v.af ? PESO_AFASTA : 0;
         var at = lista.slice(), pc = [], Pv = null;
         for (var tent = 0; tent <= lista.length; tent++) {
           Pv = planejarArvore(at);
@@ -1082,11 +1195,14 @@
           at = at.filter(function (s) { return s !== Pv.colunaFalha.l; });
         }
         Pv.colunasFora = pc;
-        var curtas = 0; arr(Pv.cadeias).forEach(function (cd) { if (d3(cd.p1, cd.p2) < GEO_BAR.tocoMin - EPS) curtas++; });
-        return { P: Pv, nota: pc.length * 1000 + arr(Pv.semCaminho).length * 1000 + (Pv.baixa ? 1e6 : 0) + (Pv.faltaMax > 1 / CASAS ? 1e5 : 0) + curtas };   // hid:ok pesos de ordenação da nota (lexicográfico: baixa > falta > nº de peças), não são cálculo de engenharia
+        var curtas = 0, perto = 0; modoAfasta = true;
+        arr(Pv.cadeias).forEach(function (cd) { if (d3(cd.p1, cd.p2) < GEO_BAR.tocoMin - EPS) curtas++; var cA = conflito(cd.p1, cd.p2, rS, null); if (cA && (cA.sistema === "esgoto" || cA.sistema === "ventilacao")) perto++; });
+        modoAfasta = false;
+        return { P: Pv, nota: pc.length * 1000 + arr(Pv.semCaminho).length * 1000 + (Pv.baixa ? 1e6 : 0) + (Pv.faltaMax > 1 / CASAS ? 1e5 : 0) + curtas + Math.min(perto, 99) / 1000 };   // hid:ok pesos de ordenação da nota (lexicográfico: baixa > falta > nº de peças), não são cálculo de engenharia
       }
       var ultimaV = null, nV = [];
       for (var tv = 0; tv < variantes.length; tv++) {
+        if (variantes[tv].raiz && melhorV.nota < EPS) { nV.push(melhorV.nota); continue; }   /* já há um plano sem perna curta, sem coluna fora e longe do esgoto */
         var rv = rodarVariante(variantes[tv]); ultimaV = tv; nV.push(rv.nota);
         if (!melhorV || rv.nota < melhorV.nota - EPS) melhorV = { nota: rv.nota, P: rv.P, tv: tv };
       }
@@ -1095,7 +1211,7 @@
       if (variantes.length > 1 && nV[nV.length - 1] >= 1000) melhorV = { tv: variantes.length - 1 };
       /* o plano guardado (as folhas guardam p1/p2) tem de ser o último calculado: refaz a escolhida se não foi a última */
       P = melhorV.tv === ultimaV ? (melhorV.P || rodarVariante(variantes[melhorV.tv]).P) : rodarVariante(variantes[melhorV.tv]).P;
-      P._args = [yP, base, reg, asc];
+      P._args = [yP, base, reg, asc]; P.nota = melhorV.nota != null ? melhorV.nota : nV[nV.length - 1];
       return P;
     }
     var baseTopo = base0.slice(), Pl, tomada = null;
@@ -1117,8 +1233,10 @@
     /* NADA SOBRE O TELHADO (27/10/2026): com telhado no modelo o plano na cota da SAÍDA da caixa pode não ligar NENHUMA espera (o tronco, à altura da
        caixa, ficaria sobre a telha). Aí a cota de baixo vem da conta de cada coluna (a espera + o nó + o registro), sem a árvore, e o plano baixo
        — a tomada vertical e o tronco sob a cobertura — é tentado direto. */
+    /* ⚠ (26/12/2026, BAN-2LAV) vale com ou sem telhado: a coluna atrás da descida (entre ela e a caixa) também não liga na cota da saída, porque o tubo voltaria por cima do toco
+       dela. Sem telhado o plano baixo nem era tentado: o barrilete parava 10 cm abaixo da saída, pendurado, com uma descida em que o tê e o joelho não cabem */
     var yAlvoEst = null;
-    if (TEL.length && !opc.satelite && !Pl.baixa && !soCol(Pl.folhas) && lista.some(function (q) { return !q.fonte; })) {
+    if (!opc.satelite && !Pl.baixa && !soCol(Pl.folhas) && lista.some(function (q) { return !q.fonte; })) {
       lista.filter(function (q) { return !q.fonte; }).forEach(function (q) {
         var rLq = raio(q.dnCol), spq = suporte(Ap, q.L, q.L, rLq, cx.S.y), yB0q = spq > -Infinity ? spq + rLq : q.y, nq = Math.max(q.y + mNo, Math.max(yB0q + folga, q.y + TOL) + Lr + mNo + TOL + APOIO);
         yAlvoEst = yAlvoEst == null ? nq : Math.max(yAlvoEst, nq);
@@ -1227,7 +1345,7 @@
     }
     /* a descida era possível (o plano baixo existe) e não coube: o barrilete ficou na cota da saída — quem escolhe o lado da 2ª saída
        (montar) usa isto para tentar outro, em vez de aceitar um lado em que a coluna do consumo cruza a da válvula (N23, 26/10/2026) */
-    res.semTomada = !!(PlR && !tomada);
+    res.semTomada = !!(PlR && !tomada); res.notaPlano = num(Pl.nota, 0);
     if (PlR && !tomada) Pl = planejarCom(cx.S.y, baseTopo);   /* sem a descida: o plano da cota da saída, como antes (o estado das folhas volta) */
     /* 17/11/2026: coluna que esbarra num obstáculo sobre a espera (tubo, viga, equipamento): refaz o MESMO plano com o desvio em 2 etapas (desvioColuna) —
        só se liga mais esperas e nada falha; é o último recurso (as tentativas de lado/plano de antes seguem como eram) */
@@ -1768,6 +1886,12 @@
       Ad_extravasor: X ? dnX : 0, Ang_extravasor: X ? angLocal(X.d) : 0, Y_extravasor: X ? r4(X.t1.p1.y - cx.yb) : 0,
       Ad_limpeza: Lp ? dnL : 0, Ang_limpeza: Lp ? angLocal(Lp.d) : 0, Y_limpeza: Lp ? r4(Lp.t1.p1.y - cx.yb) : 0 }, bar: cx.id, barParte: "adaptadores" });
     orc.pendencias.forEach(function (p) { pend(p.chave, p.texto, [cx.id]); });
+    /* ⚠ A CAIXA ERGUIDA PRECISA DE BASE (26/12/2026). O Traçar sobe a caixa que ele pôs até a pressão fechar, e o modelo a mostra no ar: sem dizer, a obra descobre na hora de montar.
+       Sai no cartão, no painel e no memorial; não vira desenho nem vai à prancha. Só a caixa posta pelo Traçar (id "caixa<n>"): a que a pessoa pôs, ela sabe onde apoia. */
+    if (RE_CAIXA_TA.test(cx.id)) {
+      var apoC = suporte(Ap, { x: cx.c.x - cx.R, z: cx.c.z }, { x: cx.c.x + cx.R, z: cx.c.z }, cx.R, cx.yb, true), altB = r4(cx.yb - apoC);
+      if (apoC > -Infinity && altB > BASE_SEM_ESTRUTURA + EPS) pend("bar.base_caixa", nome + ": fica " + f2(altB) + " m acima do apoio (base a " + f2(cx.yb) + " m) e precisa de base ou estrutura de " + f2(altB) + " m, a confirmar com o projeto estrutural", [cx.id]);
+    }
 
     var nCol = folhas.filter(function (l) { return res.esperasLigadas.indexOf(l.trecho) >= 0; }).length;
     if (opc.satelite) res.decisoes.unshift({ id: "bar.satelite", texto: nome + " (" + (cx.volume ? f2(cx.volume).replace(",00", "") + " L, " : "") + "base a " + f2(cx.yb) + " m), interligada à caixa " + opc.satelite.primaria.id + ": saída DN " + dnSaida + " com registro de gaveta (isola esta caixa para manutenção) e ventilação logo depois dele, ligada ao coletor comum; extravasor DN " + dnX + " e limpeza com registro e saída livre; entrada de boia com registro. O barrilete e as colunas são os da caixa " + opc.satelite.primaria.id + "." });
@@ -1982,6 +2106,73 @@
              acao: { tipo: "ops", ops: [{ op: "instancia", id: cx.id, tipoId: esc.t.id }], texto: "trocar pela de " + vl(esc.v) + " L" }, volumeNecessario: V, volumeSugerido: esc.v, tipoId: esc.t.id };
   }
 
+  /* ⚠ QUANDO O TRAÇAR SÓ PROPÕE A CAIXA, SEM PÔR (26/12/2026). A água sai sempre da caixa d'água, então sem caixa no modelo o Traçar põe uma (15/11/2026). Três casos em que
+     pôr seria passar por cima da pessoa, e o aviso com o Corrigir basta:
+     (a) já há um reservatório no projeto que o barrilete não sabe ligar (retangular, conjunto com bomba, família da pessoa): outra caixa seria a segunda;
+     (b) a pessoa apagou a caixa que o Traçar tinha posto: voltava a cada Traçar, e apagar de novo não adiantava. O id "caixa<n>" só o Traçar e o Corrigir dele
+         dão; a peça posta à mão tem outro id, e apagar essa continua pedindo a caixa nova, como o RT quis em 15/11;
+     (c) está refazendo um cômodo só (e.umAmbiente, função: só é perguntada aqui): a caixa é do projeto inteiro. */
+  var RE_RESERV = /reservat[oó]rio|cisterna|caixa[ _-]*(d['’]?|de)?[ _-]*[aá]gua/i, RE_CAIXA_TA = /^caixa\d+$/;
+  function motivoSoPropor(e) {
+    var F = HFm(), outro = arr((e.estado || {}).familias).filter(function (f) {
+      if (!f || RESERVATORIOS[f.famId]) return false; var BB = global.HidBiblioteca, d = (F && F.porId && F.porId(f.famId)) || (BB && BB.familia && BB.familia(f.famId)) || {};   /* a do programa ou a importada pela pessoa */
+      return RE_RESERV.test(String(f.famId)) || RE_RESERV.test(String(d.nome || ""));
+    })[0];
+    if (outro) return "o projeto já tem um reservatório (" + outro.id + ") que o barrilete automático não liga, e outra caixa seria a segunda";
+    var posta = {}, apagada = false;
+    achatar(e.ops).forEach(function (o) { var id = String(o.id); if (o.op === "familia" && o.famId === "hid-caixa-dagua" && RE_CAIXA_TA.test(id)) posta[id] = 1; else if (o.op === "apagar" && posta[id]) apagada = true; });
+    if (apagada) return "você apagou a que o Traçar tinha posto";
+    return typeof e.umAmbiente === "function" && e.umAmbiente() ? "aqui só um ambiente está sendo refeito, e a caixa é do projeto inteiro" : null;
+  }
+
+  /* ⚠ A CAIXA QUE ANDA NÃO PERDE O APOIO NEM ENCOSTA EM NADA (26/12/2026). A caixa posta pelo Traçar anda até 60 cm para o tubo descer no prumo; olhando só os tubos, ela podia ficar
+     com a base no ar fora da laje, ou colada na platibanda, no pilar, na viga do telhado ou no boiler ao lado. Devolve cabe(q, y): a caixa em q continua com o apoio que tinha em `de` — a
+     mesma cota, os mesmos elementos por baixo, nenhuma parte da base a mais para fora da laje — e, com a base em y (null = na cota do apoio), a 5 cm ou mais de tudo o que o motor conhece:
+     parede, pilar, viga, telhado e outra família (caixa, boiler, casa de máquinas). A laje vale pelo contorno de verdade (girada, em L, com furo), não pelo retângulo que a envolve.
+     O motor não conhece base de alvenaria solta nem apoio sobre a telha: ali a caixa já não era posta. */
+  var ENCOSTO_CAIXA = 0.05;   // hid:ok 5 cm: menos que isso é caixa encostada (critério de projeto, não norma)
+  var BASE_SEM_ESTRUTURA = 0.05;   // hid:ok 5 cm: acima disso a caixa está no ar sem uma base (calço e regularização cabem em 5 cm; critério de projeto, não norma)
+  function noPoligono(p, pol) { var c = false; for (var i = 0, j = pol.length - 1; i < pol.length; j = i++) { var a = pol[i], b = pol[j]; if (((a.z > p.z) !== (b.z > p.z)) && (p.x < (b.x - a.x) * (p.z - a.z) / (b.z - a.z) + a.x)) c = !c; } return c; }
+  /* o ponto em cima da laje como ela é: o contorno livre menos os furos, ou o retângulo no giro dele */
+  function sobreLaje(c, L, q) {
+    if (!c) return q.x >= L.x0 - EPS && q.x <= L.x1 + EPS && q.z >= L.z0 - EPS && q.z <= L.z1 + EPS;
+    if (arr(c.contorno).length >= 3) return noPoligono(q, c.contorno) && !arr(c.furos).some(function (f) { return f && arr(f.pts).length >= 3 && noPoligono(q, f.pts); });   // hid:ok polígono: 3 pontos
+    var cs = Math.cos(num(c.rotY, 0)), sn = Math.sin(num(c.rotY, 0)), dx = q.x - num(c.cx, 0), dz = q.z - num(c.cz, 0);
+    return Math.abs(dx * cs - dz * sn) <= num(c.comprimento, 0) / 2 + EPS && Math.abs(dx * sn + dz * cs) <= num(c.espessura, 0) / 2 + EPS;
+  }
+  function lugarDaCaixa(o) {
+    var B = BI(), H = HR(), Ap = apoios(o.estado), vols = B && B.volumesFamilias ? arr(B.volumesFamilias(o.estado, o.avaliarFam)) : [], tol = 0.01, voltas = 16, lajeDe = {};   // hid:ok 1 cm de cota; 16 pontos na borda da base
+    arr(o.estado && o.estado.caixas).forEach(function (c) { if (c && c.tipo === "laje") lajeDe[String(c.id)] = c; });
+    function borda(p, f) { var l = [p]; [o.R, o.R / 2].forEach(function (r) { for (var g = 0; g < voltas; g++) l.push({ x: p.x + r * f * Math.cos(2 * Math.PI * g / voltas), z: p.z + r * f * Math.sin(2 * Math.PI * g / voltas) }); }); return l; }
+    function planta(p, a, b) { return segSeg({ x: p.x, y: 0, z: p.z }, { x: p.x, y: 0, z: p.z }, { x: a.x, y: 0, z: a.z }, { x: b.x, y: 0, z: b.z }); }
+    function ate(p, c, ux, uz, hl, hw) { var dx = p.x - c.x, dz = p.z - c.z, u = Math.max(0, Math.abs(dx * ux + dz * uz) - hl), w = Math.max(0, Math.abs(-dx * uz + dz * ux) - hw); return Math.sqrt(u * u + w * w); }
+    /* o que está embaixo da base: a cota, quem apoia nela e quanto da base cai fora da laje */
+    function apoio(p) {
+      var y = suporte(Ap, { x: p.x - o.R, z: p.z }, { x: p.x + o.R, z: p.z }, o.R, Infinity, true), ids = {}, noAr = 0;
+      if (!(y > -Infinity)) return { y: null, ids: ids, noAr: 0 };
+      var lajes = Ap.lajes.filter(function (L) { return Math.abs(L.topo - y) <= tol; }), pts = borda(p, 1);
+      pts.forEach(function (q) { var L = lajes.filter(function (l) { return sobreLaje(lajeDe[String(l.id)], l, q); })[0]; if (L) ids["laje"] = 1; else noAr++; });
+      Ap.paredes.forEach(function (w) { if (Math.abs(w.topo - y) <= tol && planta(p, w.p1, w.p2) <= w.esp / 2 + o.R) ids[w.id] = 1; });
+      Ap.vigas.forEach(function (v) { if (Math.abs(v.topo - y) <= tol && planta(p, v.p1, v.p2) <= num(v.largura, 0) / 2 + o.R) ids[v.id] = 1; });
+      return { y: y, ids: ids, noAr: noAr };
+    }
+    function encosta(p, y0) {
+      var y1 = y0 + o.H, lim = o.R + ENCOSTO_CAIXA - EPS;
+      function altura(a, b) { return b > y0 + tol && a < y1 + ENCOSTO_CAIXA - EPS; }
+      if (Ap.paredes.some(function (w) { return altura(w.base, w.topo) && planta(p, w.p1, w.p2) - w.esp / 2 < lim; })) return "parede";
+      if (Ap.vigas.some(function (v) { return altura(v.topo - num(v.altura, 0), v.topo) && planta(p, v.p1, v.p2) - num(v.largura, 0) / 2 < lim; })) return "viga";
+      if (arr(o.obst.pilares).some(function (k) { var c = Math.cos(num(k.rotY, 0)), s = Math.sin(num(k.rotY, 0)); return altura(num(k.base, 0), num(k.base, 0) + num(k.altura, 0)) && ate(p, k, c, -s, num(k.largura, 0) / 2, num(k.profundidade, 0) / 2) < lim; })) return "pilar";
+      if (vols.some(function (v) { return altura(v.y0, v.y1) && ate(p, { x: v.cx, z: v.cz }, v.ux, v.uz, v.hl, v.hw) < lim; })) return "familia";
+      if (H.telhadoAbaixoDe && borda(p, 1 + ENCOSTO_CAIXA / o.R).some(function (q) { var t = H.telhadoAbaixoDe(o.obst.telhados, q.x, q.z); return !!t && altura(t.y, t.topo); })) return "telhado";
+      return null;
+    }
+    var A = apoio(o.de);
+    return function (q, y) {
+      var N = apoio(q); if (N.y !== A.y || N.noAr > A.noAr || Object.keys(A.ids).some(function (k) { return !N.ids[k]; })) return false;
+      return y == null && A.y == null ? true : !encosta(q, y == null ? A.y : y);
+    };
+  }
+
   function ofertar(e, ESP) {
     var estado = e.estado || {}, avaliarFam = e.avaliarFam, K = HK(), F = HFm(), PG = HPG(), N = NN(), PC = HPC(), BE = BEd();
     var fam = F && F.porId ? F.porId("hid-caixa-dagua") : null;
@@ -2009,7 +2200,7 @@
     var pos = alvo ? centro(alvo) : cg;
     /* ⚠ 24/12/2026: a caixa caía EM CIMA da ventilação que sobe pelo mesmo ambiente (o tubo atravessava o reservatório). A posição anda o mínimo, dentro do ambiente,
        até livrar todo tubo de outro sistema que passa da cota do apoio dela; sem lugar livre, fica no centro e o critério acusa. */
-    var desviou = "";
+    var desviou = "", livreDe = null, andou = null, virada = "com a saída virada para as esperas";
     (function () {
       var Rc = num(esc.av.valores.Diametro, 0) / 2, apo = suporte(apoios(estado), { x: pos.x - Rc, z: pos.z }, { x: pos.x + Rc, z: pos.z }, Rc, Infinity, true);
       var yPe = apo > -Infinity ? apo : Math.max.apply(null, ESP.map(function (s) { return s.y; }));
@@ -2022,6 +2213,7 @@
           return Math.hypot(p.x - t.p1.x - dx * u, p.z - t.p1.z - dz * u) < Rf + num(t.dn, 0) / 2000 + num(GEO_BAR.afastamento, 0.10);   // hid:ok mm → m (raio); afastamento água × esgoto/ventilação
         });
       }
+      livreDe = function (q, de) { return (!alvo || dentro(q, alvo.contorno)) && colide(q, Rv).length <= colide(de, Rv).length; };
       var bate = colide(pos, Rv), folgas = [Rv, Rc]; if (!bate.length) return;
       for (var iF = 0; iF < folgas.length; iF++) for (var rr = 1; rr <= 20; rr++) for (var g = 0; g < 16; g++) {   // hid:ok até 2 m do centro, de 10 em 10 cm, em 16 rumos
         var q = { x: r4(pos.x + rr * 0.1 * Math.cos(g * Math.PI / 8)), z: r4(pos.z + rr * 0.1 * Math.sin(g * Math.PI / 8)) };   // hid:ok o passo e o rumo da linha de cima
@@ -2034,23 +2226,69 @@
        de teste) e o RT da RA reprova tubo de água fora de eixo. A caixa fica no esquadro do cômodo (a maior parede dele), no quarto de volta mais perto daquele rumo. */
     var esq = 0, maior = 0; if (alvo) alvo.contorno.forEach(function (q, i) { var w = alvo.contorno[(i + 1) % alvo.contorno.length], c = Math.hypot(w.x - q.x, w.z - q.z); if (c > maior + EPS) { maior = c; esq = Math.atan2(-(w.z - q.z), w.x - q.x); } });
     rot = esq + Math.round((rot - esq) / (Math.PI / 2)) * (Math.PI / 2);   // hid:ok quarto de volta
+    /* ⚠ A TOMADA NO PRUMO OU LONGE DAS COLUNAS (26/12/2026, tocos de 11 a 29 cm no auditor, cenários com aquecedor): o centro das esperas punha a descida da caixa a poucos
+       centímetros da linha das colunas, e o barrilete saía com tê, toco e joelho para vencer essa diferença. A caixa anda o mínimo (até 60 cm, no mesmo cômodo e sem encostar em
+       outro tubo) para a descida ficar alinhada com a coluna ou a 35 cm ou mais dela: o tronco segue reto e cada coluna sai dele com uma perna que se monta */
+    (function () {
+      var op0 = { op: "familia", id: "caixa-prova", famId: "hid-caixa-dagua", tipoId: esc.t.id, x: r4(pos.x), y: 0, z: r4(pos.z), rotY: r4(rot), inst: {} }, cx0 = null;
+      try { cx0 = caixas(BE.aplicar([op0]), avaliarFam)[0]; } catch (eCx) { cx0 = null; } if (!cx0 || !cx0.S) return;
+      var braco = { x: cx0.S.x + Math.cos(rot) * GEO_BAR.tocoSaida - pos.x, z: cx0.S.z - Math.sin(rot) * GEO_BAR.tocoSaida - pos.z }, topo = {}, min = tocoCurto(), LIM = 0.6;   // hid:ok até 60 cm do lugar escolhido
+      tocosDeEspera(e).forEach(function (t) { topo[t.toco] = t; });
+      function doTopo(s) { return topo[s.trecho] || s; }
+      /* a válvula de descarga tem saída só dela, a um quarto de volta da principal (ANG_SAIDA2): a conta dela é com essa descida, não com a principal */
+      var soV = ESP.filter(function (s) { return s.valvula && s.predio == null && !s.aq; }), soC = ESP.filter(function (s) { return soV.indexOf(s) < 0; });
+      var duas = soV.length > 0 && soC.length > 0, PC = (duas ? soC : ESP).map(doTopo), PV = duas ? soV.map(doTopo) : [];
+      function gira(v, a) { var c = Math.cos(a), s = Math.sin(a); return { x: v.x * c + v.z * s, z: v.z * c - v.x * s }; }   /* o mesmo giro do saidaGirada */
+      var cabe = lugarDaCaixa({ estado: estado, avaliarFam: avaliarFam, obst: obst, de: pos, R: num(esc.av.valores.Diametro, 0) / 2, H: num(esc.av.valores.Altura, 0) });
+      /* quantos tocos a descida em A deixa até as colunas L. Em cima de uma coluna não, nem quando ela é a única desta saída: o nó da descida já tem três tubos, as outras esperas não
+         teriam de onde sair, e sem descida até o apoio a 2ª saída é recusada (no banheiro sozinho a válvula de descarga ficava sem água) */
+      function conta(L, A) { var n = 0; L.forEach(function (p) { var ex = A.x - p.x, ez = A.z - p.z; n += daToco(ex) + daToco(ez); if (Math.sqrt(ex * ex + ez * ez) < min - EPS) n += ESP.length * 2; }); return n; }
+      var melhor = null;
+      function procurar(volta) {
+        var A0 = gira(braco, volta * Math.PI / 2), A2 = PV.length ? [gira(A0, ANG_SAIDA2[0]), gira(A0, ANG_SAIDA2[1])] : [];   // hid:ok quarto de volta; os dois lados da 2ª saída
+        [A0].concat(A2).forEach(function (a) { a.x += pos.x; a.z += pos.z; });
+        function deltas(k) {
+          var l = [0]; function por(L, A) { L.forEach(function (p) { [0, min, -min].forEach(function (m) { var d = p[k] + m - A[k]; if (Math.abs(d) <= LIM) l.push(d); }); }); }
+          por(PC, A0); A2.forEach(function (a) { por(PV, a); });
+          return l;
+        }
+        function nDe(dx, dz) { function em(a) { return { x: a.x + dx, z: a.z + dz }; } return conta(PC, em(A0)) + (A2.length ? Math.min(conta(PV, em(A2[0])), conta(PV, em(A2[1]))) : 0); }
+        deltas("x").forEach(function (dx) { deltas("z").forEach(function (dz) {
+          var q = { x: r4(pos.x + dx), z: r4(pos.z + dz) }, L = Math.sqrt(dx * dx + dz * dz); if (L > LIM + EPS) return;
+          var n = nDe(dx, dz); if (melhor && !(n < melhor.n || (n === melhor.n && L < melhor.L - EPS))) return;
+          if (L > EPS && ((livreDe && !livreDe(q, pos)) || !cabe(q, null))) return;
+          melhor = { n: n, L: L, q: q, volta: volta };
+        }); });
+      }
+      /* ⚠ (26/12/2026) o lugar no prumo pode esbarrar num tubo ou perder um apoio por poucos centímetros, e a caixa ficava onde estava, com o toco. A saída fica no quarto de volta
+         que olha para as esperas; só quando ali não há lugar sem toco a caixa gira (girar não tira a base redonda do apoio) */
+      var paraEsp = gira(braco, Math.PI / 2), lado = paraEsp.x * ux + paraEsp.z * uz >= 0 ? 1 : 3;   // hid:ok quartos de volta: 1 = +90°, 3 = -90°
+      [0, lado, 4 - lado, 2].forEach(function (v) { if (!melhor || melhor.n) procurar(v); });   // hid:ok os quatro quartos de volta, do que olha para as esperas ao oposto
+      var antes = { de: pos, texto: desviou, cabe: cabe, rot: rot, virada: virada };
+      if (melhor && melhor.volta) { rot += melhor.volta * Math.PI / 2; if (rot > Math.PI + EPS) rot -= 2 * Math.PI; virada = "com a saída num quarto de volta em que a descida fica no prumo ou afastada das colunas"; }   // hid:ok quarto de volta
+      if (melhor && melhor.L > EPS) { andou = antes; pos = melhor.q; desviou += (desviou ? " e mais " : "; andou ") + f2(melhor.L) + " m para a descida ficar no prumo ou afastada das colunas"; }
+    })();
     /* ALTURA: apoiada no que estiver embaixo (laje/forro, topo das paredes), subindo o que o barrilete e a pressão pedirem */
-    var Ap = apoios(estado), R0 = num(esc.av.valores.Diametro, 0) / 2, sup = suporte(Ap, { x: pos.x - R0, z: pos.z }, { x: pos.x + R0, z: pos.z }, R0, Infinity, true);   /* N23: a CAIXA apoia em tudo o que está embaixo dela (a platibanda/terça pulada vale só para o tubo do barrilete) */
+    var Ap = apoios(estado), R0 = num(esc.av.valores.Diametro, 0) / 2, sup, yb, id, opF, subiu, yNivel; assentar();
+    /* ⚠ a altura final só se sabe aqui: se nela a caixa que andou encosta em alguma coisa (a platibanda, a viga do telhado, a telha), fica o lugar de antes */
+    if (andou && !andou.cabe(pos, opF.y)) { pos = andou.de; desviou = andou.texto; rot = andou.rot; virada = andou.virada; assentar(); }
+    function assentar() {
+    sup = suporte(Ap, { x: pos.x - R0, z: pos.z }, { x: pos.x + R0, z: pos.z }, R0, Infinity, true);   /* N23: a CAIXA apoia em tudo o que está embaixo dela (a platibanda/terça pulada vale só para o tubo do barrilete) */
     var yTopEsp = Math.max.apply(null, ESP.map(function (s) { return s.y; }));
     /* 27/11/2026 (obra de teste do Rogério, DWG vinculado sem laje modelada): sem nada embaixo, a caixa nascia na cota da espera mais alta — DENTRO do
        pavimento de cima (3,39 m, com o superior a 3,42 m). Sem apoio no modelo, ela vai para o primeiro NÍVEL da obra acima das esperas (a laje da
        cobertura que o projeto ainda não modelou); sem nível acima, a espera mais alta, como antes. */
-    var yNivel = null;
+    yNivel = null;
     if (!(sup > -Infinity)) {
       var NVs = arr(e.niveis); if (!NVs.length) { try { NVs = global.Bim2D && global.Bim2D.niveis ? arr(global.Bim2D.niveis()) : []; } catch (eN) { NVs = []; } }
       /* acima das esperas E do aparelho mais alto (a espera pode estar no forro do térreo e o chuveiro do superior a 5,62 m) */
       var yRef = yTopEsp; arr(estado.familias).forEach(function (f) { if (K && K.tipoDaFamilia && K.tipoDaFamilia(f.famId, f.tipoId) && num(f.y, null) != null) yRef = Math.max(yRef, num(f.y, 0)); });
       NVs.forEach(function (n) { var y = num(n.y != null ? n.y : n.elevacao, null); if (y != null && y >= yRef - EPS && (yNivel == null || y < yNivel)) yNivel = y; });
     }
-    var yb = r4(sup > -Infinity ? sup : (yNivel != null ? yNivel : yTopEsp)), id = "caixa1", nId = 1;
+    yb = r4(sup > -Infinity ? sup : (yNivel != null ? yNivel : yTopEsp)); id = "caixa1"; var nId = 1;
     while (arr(estado.familias).some(function (f) { return String(f.id) === id; })) { nId++; id = "caixa" + nId; }
-    var opF = { op: "familia", id: id, famId: "hid-caixa-dagua", tipoId: esc.t.id, x: r4(pos.x), y: yb, z: r4(pos.z), rotY: r4(rot), inst: {} };
-    var subiu = 0;
+    opF = { op: "familia", id: id, famId: "hid-caixa-dagua", tipoId: esc.t.id, x: r4(pos.x), y: yb, z: r4(pos.z), rotY: r4(rot), inst: {} };
+    subiu = 0;
     for (var it = 0; it < GEO_BAR.iteracoesOferta; it++) {
       var todos = arr(e.ops).concat([{ op: "lote", id: "previa-oferta", ops: [opF] }]), est1 = BE.aplicar(todos);
       var R = montar({ estado: est1, avaliarFam: avaliarFam, ops: todos, parametros: e.parametros, caixa: id, pressao: true, oferta: false });
@@ -2060,17 +2298,21 @@
       if (!d) break;
       opF.y = r4(opF.y + d); subiu = r4(subiu + d);
     }
-    var nomeT = prod ? txt(prod[PROD_NOME]) : esc.t.nome;
+    }
+    var nomeT = prod ? txt(prod[PROD_NOME]) : esc.t.nome, soProp = motivoSoPropor(e);
     var preco = sin ? " — SINAPI " + prod[PROD_SINAPI] + ": R$ " + f2(sin.preco) + " (" + txt(sin.data) + ", fornecimento e instalação)" : " — sem preço SINAPI na ficha (pendência)";
-    var texto = "Sem caixa d'água no modelo: proponho a " + nomeT + preco + ", " + regra + desviou + ", com a saída virada para as esperas; base a " + f2(opF.y) + " m" + (subiu ? " (" + f2(subiu) + " m acima do apoio: a altura para o barrilete descer até as esperas e a pressão mínima no ponto mais desfavorável — apoio/estrado a confirmar com o estrutural)" : (yNivel != null && !(sup > -Infinity) ? " (no primeiro nível acima das esperas, " + f2(yNivel) + " m: a laje de apoio ainda não está no modelo — confirmar com o estrutural)" : " (apoiada na laje/forro)")) +
-      ". Volume: reservação mínima de " + f2(V) + " L = " + arr(Pr.consumoDiario && Pr.consumoDiario.passos).join("; ") + " × 1 dia (NBR 5626:2020 6.5.6.2)" + (premissas.length ? "; " + premissas.join("; ") : "") + ". O Corrigir põe a caixa; o Traçar monta o barrilete.";
-    return { aviso: { texto: texto, elementos: ESP.map(function (s) { return s.trecho; }).concat(alvo ? [String(alvo.id)] : []), acao: { tipo: "ops", ops: [opF], texto: "pôr a caixa d'água de " + f2(esc.v).replace(",00", "") + " L" } },
-             acao: true, op: opF, volume: V, tipo: esc.t.id, nomeTipo: nomeT, capacidade: esc.v, sinapi: sin ? { codigo: prod[PROD_SINAPI], preco: sin.preco, data: sin.data } : null, regra: regra, premissas: premissas, subiu: subiu, ambiente: alvo ? String(alvo.id) : null };
+    var texto = "Sem caixa d'água no modelo: proponho a " + nomeT + preco + ", " + regra + desviou + ", " + virada + "; base a " + f2(opF.y) + " m" + (subiu ? " (" + f2(subiu) + " m acima do apoio: a altura para o barrilete descer até as esperas e a pressão mínima no ponto mais desfavorável — apoio/estrado a confirmar com o estrutural)" : (yNivel != null && !(sup > -Infinity) ? " (no primeiro nível acima das esperas, " + f2(yNivel) + " m: a laje de apoio ainda não está no modelo — confirmar com o estrutural)" : " (apoiada na laje/forro)")) +
+      ". Volume: reservação mínima de " + f2(V) + " L = " + arr(Pr.consumoDiario && Pr.consumoDiario.passos).join("; ") + " × 1 dia (NBR 5626:2020 6.5.6.2)" + (premissas.length ? "; " + premissas.join("; ") : "") + "." + (soProp ? " Não pus sozinho: " + soProp + "." : "") + " O Corrigir põe a caixa; o Traçar monta o barrilete.";
+    /* a frase curta do cartão da prévia: qual caixa e onde (o aviso inteiro, com a conta do volume, fica na lista) */
+    var curto = "Caixa d'água posta: " + f2(esc.v).replace(",00", "") + " L, " + regra.split(/ — | \(/)[0] + ", com a base a " + f2(opF.y) + " m" + (sup > -Infinity ? (subiu ? " (" + f2(subiu) + " m acima do apoio)" : "") : " (sem laje de apoio no modelo)") + (sup > -Infinity && subiu > BASE_SEM_ESTRUTURA + EPS ? ": precisa de base ou estrutura de " + f2(subiu) + " m" : "") + ".";
+    return { soPropor: soProp, curto: curto, aviso: { texto: texto, elementos: ESP.map(function (s) { return s.trecho; }).concat(alvo ? [String(alvo.id)] : []), acao: { tipo: "ops", ops: [opF], texto: "pôr a caixa d'água de " + f2(esc.v).replace(",00", "") + " L" } },
+             acao: true, op: opF, volume: V, tipo: esc.t.id, nomeTipo: nomeT, capacidade: esc.v, raio: num(esc.av.valores.Diametro, 0) / 2, sinapi: sin ? { codigo: prod[PROD_SINAPI], preco: sin.preco, data: sin.data } : null, regra: regra, premissas: premissas, subiu: subiu, ambiente: alvo ? String(alvo.id) : null };
   }
 
   /* o DN mínimo de um trecho do barrilete (pelo id "bar-<caixa>-<parte>-<n>"): saída, tomada, tronco, coletor e coluna de descida; null nos
      demais (ventilação, extravasor, limpeza, alimentação e os ramais do ambiente seguem a norma, sem este mínimo) */
   function dnMinimoDe(idTrecho) {
+    if (/^predio\d+-[a-z]+-af(-bar)?$/.test(String(idTrecho))) return GEO_BAR.dnMinColuna;   /* a coluna de água do prédio e a espera dela (js/hidpredio.js) */
     var m = /^bar-.+-(saida|tomada|barrilete|coletor|coluna)-\d+b?$/.exec(String(idTrecho));
     if (!m) return null;
     return m[1] === "coluna" ? GEO_BAR.dnMinColuna : GEO_BAR.dnMinBarrilete;
@@ -2078,7 +2320,7 @@
 
   var HidBarrilete = { VERSAO: 1, comBase: false, dnMinimoDe: dnMinimoDe, GEO_BAR: GEO_BAR, SINAPI_CAIXA: SINAPI_CAIXA, RESERVATORIOS: RESERVATORIOS, PREFIXO_ORC: PREFIXO_ORC,
     montar: montar, volumeExagerado: volumeExagerado, reservacaoDe: reservacaoDe, caixas: caixas, esperas: esperas, anteriores: anteriores, ofertar: ofertar, conferirPressao: conferirPressao, orcamentoCaixa: orcamentoCaixa,
-    _int: { esperas: esperas, CHAVE_COTA_MAX: CHAVE_COTA_MAX, suporte: suporte, apoios: apoios, respiroDoCatalogo: respiroDoCatalogo, respiroReserva: respiroReserva, naRebaixo: naRebaixo, pisoDoRebaixo: pisoDoRebaixo } };
+    _int: { esperas: esperas, tocosDeEspera: tocosDeEspera, lugarDaCaixa: lugarDaCaixa, CHAVE_COTA_MAX: CHAVE_COTA_MAX, suporte: suporte, apoios: apoios, respiroDoCatalogo: respiroDoCatalogo, respiroReserva: respiroReserva, naRebaixo: naRebaixo, pisoDoRebaixo: pisoDoRebaixo } };
   global.HidBarrilete = HidBarrilete;
   if (typeof module !== "undefined" && module.exports) module.exports = HidBarrilete;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

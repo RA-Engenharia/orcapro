@@ -4092,7 +4092,8 @@
       html += M.secao({ titulo: "Custo por etapa", corpoHtml: this._barH(sint.map(function (s) { return { rotulo: s.codigo + " " + s.nome, valor: s.custoDireto }; }), function (v) { return Util.fmtMoeda(v); }) });
       html += M.secao({ titulo: "Curva ABC das etapas (Pareto)", corpoHtml: this._pareto(sint) });
       var mme = this._mmeOrc(orc);
-      if (mme.total > 0) html += M.secao({ titulo: "Composição (MO/MAT/EQ)", corpoHtml: this._donut([{ rotulo: "Mão de obra", valor: mme.mo, cor: "#2563eb" }, { rotulo: "Material", valor: mme.mat, cor: "#16a34a" }, { rotulo: "Equipamento", valor: mme.eq, cor: "#f59e0b" }]) });
+      if (mme.total > 0) html += M.secao({ titulo: "Composição (MO/MAT/EQ)", corpoHtml: this._donut([{ rotulo: "Mão de obra", valor: mme.mo, cor: "#2563eb" }, { rotulo: "Material", valor: mme.mat, cor: "#16a34a" }, { rotulo: "Equipamento", valor: mme.eq, cor: "#f59e0b" }]) +
+        (mme.cobertura ? '<p class="muted" style="font-size:12px;margin:6px 0 0">' + Util.esc(mme.cobertura) + ". O gráfico conta só os separados.</p>" : "") });
       if (typeof Cronograma !== "undefined") {
         var r = Cronograma.estimar(orc), porCat = {};
         r.etapas.forEach(function (e) { porCat[e.categoria] = (porCat[e.categoria] || 0) + e.duracao; });
@@ -4139,6 +4140,16 @@
        a planilha da tela ao lado. */
     _mmeOrc: function (orc) {
       var mo = 0, mat = 0, eq = 0;
+      /* ⚠ ORÇAMENTO COM ITEM SEM PARCELA GRAVADA (importado só com o preço): a divisão é a da coluna Custo MO/MAT/EQ. Somar só o gravado
+         mostrava 56% de material onde a planilha dizia 31%, porque o "Fechar em um valor" grava a parcela só nos itens em que mexeu (26/12/2026). */
+      var falta = (orc.etapas || []).some(function (e) { return (e.itens || []).some(function (it) {
+        return Util.num(it.custoUnitario) > 0 && !(Util.num(it.custoMO) + Util.num(it.custoMAT) + Util.num(it.custoEQ) > 0); }); });
+      if (falta && typeof Colunas !== "undefined" && Colunas.categorias) {
+        try {
+          var K = Colunas.categorias(orc, null, (typeof App !== "undefined" && App._colunasCtx) ? App._colunasCtx(orc) : null), T = K.total;
+          return { mo: T.mo, mat: T.mat, eq: T.eq, total: T.mo + T.mat + T.eq, cobertura: K.cobertura.sem ? Colunas.textoCobertura(K.cobertura) : "" };
+        } catch (eK) { /* sem o contexto, soma o que está gravado */ }
+      }
       (orc.etapas || []).forEach(function (e) { (e.itens || []).forEach(function (it) {
         var q = Util.num(it.quantidade);
         var m = it.modoCusto;

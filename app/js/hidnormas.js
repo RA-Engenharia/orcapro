@@ -112,18 +112,31 @@
     return true;
   }
   /* as linhas que casam; as linhas exatas antes das de "*" (a regra específica manda) */
+  /* memória (26/12/2026): o filtro corre na linha como ela está guardada e só vira objeto a linha que casa — montar a tabela inteira a cada consulta
+     era 1,1 GB de lixo num Traçar. O que sai é o mesmo: objetos novos, que quem recebe pode mexer. */
+  function linhasQueCasam(chave, filtro) {
+    var t = base().tabelas[real(chave)]; if (!t) return null;
+    if (!Array.isArray(t.dados)) return tabela(chave).linhas.filter(function (x) { return casa(x, filtro); });
+    var cols = arr(t.colunas), ks = Object.keys(filtro || {}), pos = ks.map(function (c) { return cols.lastIndexOf(c); }), out = [];
+    t.dados.forEach(function (l) {
+      if (!Array.isArray(l)) { if (casa(l || {}, filtro)) out.push(copia(l)); return; }
+      var so = {}; ks.forEach(function (c, i) { if (pos[i] >= 0) so[c] = l[pos[i]]; });
+      if (!casa(so, filtro)) return;
+      var o = {}; cols.forEach(function (c, i) { o[c] = l[i]; }); out.push(o);
+    });
+    return out;
+  }
   function linhas(chave, filtro) {
-    var t = tabela(chave); if (!t) return [];
-    var l = t.linhas.filter(function (x) { return casa(x, filtro); });
+    var l = linhasQueCasam(chave, filtro); if (!l) return [];
     var exatas = l.filter(function (x) { return !Object.keys(filtro || {}).some(function (c) { return x[c] === "*"; }); });
     return exatas.concat(l.filter(function (x) { return exatas.indexOf(x) < 0; }));
   }
 
   function fonte(chave) {
-    var t = tabela(chave); if (!t) return null;
-    var f = t.fonte || {};
-    return { chave: t.chave, titulo: t.titulo, norma: t.norma, edicao: t.edicao, doc: f.doc || "", url: f.url || "", pagina: f.pagina == null ? "" : f.pagina,
-             tabela: f.tabela || "", tipo: f.tipo || "", unidade: t.unidade,
+    var k = real(chave), t = base().tabelas[k]; if (!t) return null;   /* só o cabeçalho: não monta as linhas */
+    var f = copia(t.fonte) || {};
+    return { chave: k, titulo: t.titulo || "", norma: t.norma || "", edicao: t.edicao || "", doc: f.doc || "", url: f.url || "", pagina: f.pagina == null ? "" : f.pagina,
+             tabela: f.tabela || "", tipo: f.tipo || "", unidade: t.unidade || "",
              /* cópia não licenciada conferida (NBR 10844, 17/10/2026): o resultado avisa que falta o exemplar próprio */
              exemplarLicenciado: f.exemplarLicenciado === false ? false : undefined, obs: f.exemplarLicenciado === false ? (f.obs || "") : undefined };
   }

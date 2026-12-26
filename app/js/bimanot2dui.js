@@ -277,7 +277,9 @@
     _nivelY: function (id) { var P = P2(), d = P && P.def ? P.def(id) : null; return d && d.nivel ? num(d.nivel.y, 0) : null; },
     _op: function (o) {
       var b = B(); if (!b || !b.b2Op) { toast("O editor do modelo não está aberto.", "erro"); return false; }
-      var ok = b.b2Op(o);
+      /* anotação AUTOMÁTICA do isométrico: mexer nela ajusta a vista (js/detalheisoui.js), não grava anotação */
+      var di = global.DetalheIsoUI && global.DetalheIsoUI.aplicarOp ? global.DetalheIsoUI.aplicarOp(o) : null;
+      var ok = di === null ? b.b2Op(o) : di;
       if (!ok) toast("Não consegui gravar a anotação (dado inválido).", "aviso");
       return ok;
     },
@@ -896,7 +898,7 @@
     /* ----------------------------------------------- desenho (gancho no js/bim2dui.js) */
     anotarVista: function (d) {
       if (!this.ativo() || !d) return null;
-      var M = A7(), st = this.estado(); if (!st || !st.anot2d) return null;
+      var M = A7(), st = this.estado(); if (!st || (!st.anot2d && !(global.DetalheIsoUI && global.DetalheIsoUI.ehParametrica(d.id)))) return null;
       var sm = null; if (this._sels.length) { sm = {}; this._sels.forEach(function (k) { sm[k] = 1; }); }
       return M.anotarVista(st, d.id, { nivelY: d.nivel ? num(d.nivel.y, 0) : null, sel: this._sel, sels: sm });
     },

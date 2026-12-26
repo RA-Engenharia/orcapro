@@ -15426,6 +15426,7 @@ try { if (window.BimInstUI && BimInstUI.itensMenu) itNiv = itNiv.concat(BimInstU
 try { if (window.HidKitUI && HidKitUI.itensMenu && window.BimPrevia && BimPrevia.hidro && BimPrevia.hidro()) itNiv = itNiv.concat(HidKitUI.itensMenu({ ev: ev, ponto: extra.pontoPlanta || null, uid: sob || uid })); } catch (eTa) {}
 try { if (window.HidSubirTuboUI && HidSubirTuboUI.itensMenu) itNiv = itNiv.concat(HidSubirTuboUI.itensMenu({ uid: sob || uid })); } catch (eSt) {}
 try { if (window.HidFichaPecaUI && HidFichaPecaUI.itensMenu) itNiv = HidFichaPecaUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eFp) {}
+try { if (window.HidSubstituirUI && HidSubstituirUI.itensMenu) itNiv = HidSubstituirUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eSb) {}
 try { if (window.HidSelRedeUI && HidSelRedeUI.itensMenu) itNiv = itNiv.concat(HidSelRedeUI.itensMenu({ uid: sob || uid })); } catch (eSr) {}
 try { if (window.HidEditarUI && HidEditarUI.itensMenu) itNiv = itNiv.concat(HidEditarUI.itensMenu({ uid: sob || uid, ponto: extra.pontoPlanta ? { x: extra.pontoPlanta[0], z: extra.pontoPlanta[1] } : null })); } catch (eEd) {}
 try { if (window.HidEtiquetasUI && HidEtiquetasUI.itensMenu) itNiv = itNiv.concat(HidEtiquetasUI.itensMenu({ uid: sob || uid })); } catch (eNp) {}
@@ -74064,8 +74065,8 @@ return self._anaBasesEstado(F);
 },
 _colAnaSt: null,
 _colAnaTent: null,
-_colunasAnaGarantir: function (orc) {
-if (!orc || typeof Colunas === "undefined" || typeof InsumosOrc === "undefined" || !Colunas.visivel(orc, "cat")) return false;
+_colunasAnaGarantir: function (orc, forcar) {
+if (!orc || typeof Colunas === "undefined" || typeof InsumosOrc === "undefined" || (!forcar && !Colunas.visivel(orc, "cat"))) return false;
 var self = this, id = orc.id;
 var faltam = Orcamento.linhas(orc).filter(function (L) { return L && L.item && !Colunas.categoriasItem(L.item); });
 if (!faltam.length) return false;
@@ -74073,7 +74074,7 @@ var redesenha = function () {
 try {
 var ae = document.activeElement;
 var digitando = ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName || "");
-if (self.orcAtual && self.orcAtual.id === id && self.tela === "editor" && self.aba === "planilha" && !digitando) self.render();
+if (self.orcAtual && self.orcAtual.id === id && self.tela === "editor" && self.aba === "planilha" && !digitando && Colunas.visivel(self.orcAtual, "cat")) self.render();
 } catch (e) {}
 };
 var R = this._insumosOrcResolver();
@@ -81256,7 +81257,7 @@ UI.modal("" + (typeof Icones !== "undefined" ? Icones.get("dinheiro", 15) : "") 
 ]);
 var campo = UI.el("fx-alvo");
 if (campo) {
-campo.oninput = function () { self.fecharSimular(); };
+campo.oninput = function () { self._fxDigitou(); };
 campo.focus();
 }
 var chks = document.querySelectorAll(".fx-modo");
@@ -81265,27 +81266,104 @@ chks[i].onchange = function () { self._fxSincronizar(true); };
 }
 var pesos = document.querySelectorAll(".fx-peso");
 for (var j = 0; j < pesos.length; j++) {
-pesos[j].oninput = function () { self._fx.manual = true; self.fecharSimular(); };
+pesos[j].oninput = function () { self._fx.manual = true; self._fxDigitou(); };
 }
 this._fxSincronizar(true);
+},
+_fxDigitou: function () {
+var self = this, fx = this._fx;
+clearTimeout(fx.relogio);
+if (!(fx.ms > 120)) { this.fecharSimular(); return; }
+fx.relogio = setTimeout(function () { if (self._fx === fx && UI.el("fx-alvo")) self.fecharSimular(); }, 250);
 },
 _fxSincronizar: function (recalcular) {
 var self = this, orc = this.orcAtual;
 var marcados = [];
 document.querySelectorAll(".fx-modo").forEach(function (c) { if (c.checked) marcados.push(c.value); });
 this._fx.modos = marcados;
+if (this._fxUsaParcela()) this._fxPrepararDivisao();
 var varios = marcados.length > 1;
 document.querySelectorAll(".fx-peso-box").forEach(function (b) {
 b.style.display = (varios && marcados.indexOf(b.dataset.para) >= 0) ? "" : "none";
 });
 if (varios && recalcular && !this._fx.manual) {
-var sug = Fechamento.pesosSugeridos(orc, marcados);
+var sug = Fechamento.pesosSugeridos(orc, marcados, this._fxOpts());
 sug.forEach(function (s) {
 var el = document.querySelector('.fx-peso[data-modo="' + s.modo + '"]');
 if (el) el.value = Util.fmtNum(s.pct, 1);
 });
 }
 this.fecharSimular();
+},
+_fxLimiteMs: 25000,
+_fxUsaParcela: function () {
+return ((this._fx && this._fx.modos) || []).some(function (id) { return !!(Fechamento.MODOS[id] || {}).parcela; });
+},
+_fxOpts: function () {
+var fx = this._fx || {};
+return fx.divisao ? { divisao: fx.divisao, motivosSemDivisao: fx.motivos || "", naoCarregada: !!fx.naoCarregou } : {};
+},
+_fxMedirDivisao: function () {
+var orc = this.orcAtual, fx = this._fx;
+if (!orc || !fx || typeof Colunas === "undefined") return;
+var ctx = this._colunasCtx(orc);
+fx.divisao = Fechamento.mapaDivisao(orc, ctx);
+var motivos = [], buscando = false, falta = 0, pedir = false;
+Util.arr(orc.etapas).forEach(function (e) {
+if (!e || e.opcional) return;
+Util.arr(e.itens).forEach(function (it) {
+if (!Fechamento.elegivel(it, null) || Fechamento.parcelasDe(it, fx.divisao)) return;
+var m = Colunas.motivoSem(it, ctx);
+var est = (ctx && m.chave === "nao-carregada") ? ctx.estado(Colunas.fonteDoItem(it), it) : "";
+var porque = /^outro-regime/.test(est) ? "a base carregada é de outro regime (desonerado ou não desonerado)"
+: (est === "sem-arquivo" ? "não há arquivo do analítico para esta UF" : (Colunas.MOTIVOS[m.chave] || m.chave));
+if (motivos.indexOf(porque) < 0) motivos.push(porque);
+if (!est) return;
+if (est === "carregando") buscando = true;
+else if (est === "falhou" || est === "pendente" || est === "outra-uf") { falta++; pedir = true; }
+else if (/^outro-regime/.test(est)) pedir = true;
+});
+});
+fx.motivos = motivos.join("; ");
+fx.buscando = buscando; fx.falta = falta; fx.pedir = pedir;
+},
+_fxPrepararDivisao: function () {
+var self = this, fx = this._fx, orc = this.orcAtual;
+if (!fx || fx.preparou) return;
+fx.preparou = true; fx.naoCarregou = false;
+var vez = fx.vez = (fx.vez || 0) + 1;
+var pedir = function () { try { self._colunasAnaGarantir(orc, true); } catch (eG) {} self._fxMedirDivisao(); };
+pedir();
+if (!fx.buscando) { fx.naoCarregou = fx.falta > 0; return; }
+var ate = Date.now() + this._fxLimiteMs, pedidos = 0, passou = false;
+var olhar = function () {
+if (self._fx !== fx || fx.vez !== vez || self.orcAtual !== orc || !UI.el("fx-alvo")) return;
+self._fxMedirDivisao();
+if (!fx.buscando && fx.pedir && pedidos++ < 3) pedir();
+if (fx.buscando) {
+if (!passou && Date.now() < ate) { setTimeout(olhar, 400); return; }
+fx.buscando = false;
+if (!passou) { passou = true; fx.naoCarregou = true; self._fxSincronizar(true); }
+setTimeout(olhar, 1500);
+return;
+}
+fx.naoCarregou = fx.falta > 0;
+self._fxSincronizar(true);
+};
+setTimeout(olhar, 400);
+},
+_fxAvisoBase: function () {
+return '<div data-fx-base="1" style="padding:8px 10px;border-radius:6px;background:rgba(234,88,12,.08);border:1px solid rgba(234,88,12,.28);font-size:12px;margin-bottom:5px">' +
+"⚠ A composição de parte dos itens não foi carregada da base, e esta conta não os inclui. Confira a internet." +
+'<div style="margin-top:6px"><button type="button" class="btn sm" data-fx-denovo="1">Tentar de novo</button></div></div>';
+},
+_fxTentarDeNovo: function () {
+var fx = this._fx, st = this._anaBasesSt || {};
+if (!fx) return;
+this._colAnaTent = null; this._colAnaSt = null;
+Object.keys(st).forEach(function (k) { if (st[k] && st[k].estado === "falhou") delete st[k]; });
+fx.preparou = false;
+this._fxSincronizar(true);
 },
 _fxCriterios: function () {
 var out = [];
@@ -81316,11 +81394,18 @@ box.innerHTML = '<div style="padding:8px;border-radius:6px;background:rgba(234,8
 "As porcentagens somam <b>" + Util.fmtNum(somaPct, 1) + "%</b> — ajuste para fechar 100%.</div>";
 if (cxAv) cxAv.innerHTML = ""; this._fx.sim = null; return;
 }
-var s = (crit.length > 1) ? Fechamento.simularMulti(orc, alvo, crit) : Fechamento.simular(orc, alvo, crit[0].modo);
+if (this._fx.buscando && this._fxUsaParcela()) {
+box.innerHTML = '<div class="muted" data-fx-buscando="1" style="padding:8px;font-size:12px">Buscando na base a divisão em mão de obra, material e equipamento dos itens. A conta aparece em instantes.</div>';
+if (cxAv) cxAv.innerHTML = ""; this._fx.sim = null; return;
+}
+var t0 = Date.now();
+var s = (crit.length > 1) ? Fechamento.simularMulti(orc, alvo, crit, this._fxOpts()) : Fechamento.simular(orc, alvo, crit[0].modo, this._fxOpts());
+this._fx.ms = Date.now() - t0;
 this._fx.sim = s;
+var avBase = (this._fx.naoCarregou && this._fxUsaParcela()) ? this._fxAvisoBase() : "";
 if (!s.ok) {
 box.innerHTML = '<div style="padding:8px;border-radius:6px;background:rgba(220,38,38,.08);color:#dc2626;font-size:12px">' + Util.esc(s.erro) + "</div>";
-if (cxAv) cxAv.innerHTML = "";
+if (cxAv) { cxAv.innerHTML = avBase; this._fxLigarBotoes(cxAv); }
 return;
 }
 var sobe = s.delta > 0;
@@ -81347,24 +81432,39 @@ h += '<div style="margin-top:5px;font-size:12px">BDI vai de <b>' + Util.fmtPct(s
 "</b> para <b>" + Util.fmtPct(s.bdiNovo) + "</b>. " +
 '<span class="muted">Nenhum custo é alterado.</span></div>';
 } else {
-h += '<div style="margin-top:5px;font-size:12px">' + s.itensAfetados + " item(ns) terão o custo ajustado" +
+h += s.semTeto ? "" : '<div style="margin-top:5px;font-size:12px">' + s.itensAfetados + " item(ns) terão o custo ajustado" +
 (s.fator ? " (fator <b>" + Util.fmtNum(s.fator, 4) + "</b>)" : "") + ". " +
-'<span class="muted">O BDI não muda.</span></div>';
+'<span class="muted">O BDI não muda.' +
+(s.pelaComposicao ? " Em " + s.pelaComposicao + " a divisão vem da composição do item, como na coluna Custo MO/MAT/EQ." : "") + "</span></div>";
 }
 h += "</div>";
 box.innerHTML = h;
 if (cxAv) {
-var av = "";
+var av = avBase;
 (s.bloqueios || []).forEach(function (b) {
 av += '<div style="padding:8px 10px;border-radius:6px;background:rgba(220,38,38,.10);border:1px solid rgba(220,38,38,.35);font-size:12px;margin-bottom:5px">' +
 "⛔ <b>Não dá para aplicar:</b> " + Util.esc(b) + "</div>";
 });
+if (s.semTeto) {
+av += '<div style="margin:0 0 6px"><button type="button" class="btn sm" data-fx-todos="1">Distribuir em todos os itens</button></div>';
+}
 (s.avisos || []).forEach(function (a) {
 av += '<div style="padding:8px 10px;border-radius:6px;background:rgba(234,88,12,.08);border:1px solid rgba(234,88,12,.28);font-size:12px;margin-bottom:5px">' +
 "⚠ " + Util.esc(a) + "</div>";
 });
 cxAv.innerHTML = av;
+this._fxLigarBotoes(cxAv);
 }
+},
+_fxLigarBotoes: function (cx) {
+var self = this, ach = function (q) { return cx.querySelector ? cx.querySelector(q) : null; };
+var bt = ach("[data-fx-todos]"), bd = ach("[data-fx-denovo]");
+if (bt) bt.onclick = function () {
+document.querySelectorAll(".fx-modo").forEach(function (c) { c.checked = c.value === "total"; });
+self._fx.manual = false;
+self._fxSincronizar(true);
+};
+if (bd) bd.onclick = function () { self._fxTentarDeNovo(); };
 },
 fecharAplicar: function () {
 var self = this, orc = this.orcAtual;
@@ -81376,12 +81476,14 @@ var somaPct = 0; crit.forEach(function (c) { somaPct += Util.num(c.pct); });
 if (crit.length > 1 && Math.abs(somaPct - 100) > 0.5) {
 UI.toast("As porcentagens somam " + Util.fmtNum(somaPct, 1) + "% — ajuste para fechar 100%.", "erro"); return;
 }
-var multi = crit.length > 1;
-var s = multi ? Fechamento.simularMulti(orc, alvo, crit) : Fechamento.simular(orc, alvo, crit[0].modo);
+if (this._fx.buscando && this._fxUsaParcela()) { UI.toast("Ainda estou buscando na base a divisão dos itens. Tente de novo em instantes.", "aviso"); return; }
+var multi = crit.length > 1, fxO = this._fxOpts();
+var s = multi ? Fechamento.simularMulti(orc, alvo, crit, fxO) : Fechamento.simular(orc, alvo, crit[0].modo, fxO);
 if (!s.ok) { UI.toast(s.erro, "erro"); return; }
 if (s.bloqueios && s.bloqueios.length) { UI.toast(s.bloqueios[0], "erro"); return; }
 var aplicar = function () {
-var opts = { por: (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) ? (Auth.usuario().email || "") : "" };
+var opts = { por: (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) ? (Auth.usuario().email || "") : "",
+divisao: fxO.divisao, motivosSemDivisao: fxO.motivosSemDivisao };
 var r = multi ? Fechamento.aplicarMulti(orc, alvo, crit, opts)
 : Fechamento.aplicar(orc, alvo, crit[0].modo, opts);
 if (!r.ok) { UI.toast(r.erro, "erro"); return; }
@@ -81395,7 +81497,7 @@ else msg += " — BDI ajustado, nenhum custo alterado.";
 UI.toast(msg, "ok");
 };
 var mexeCusto = crit.some(function (c) { return Fechamento.MODOS[c.modo].mexeEmCusto; });
-var nItens = multi ? (s.partes || []).reduce(function (a, p) { return a + (p.itens || 0); }, 0) : s.itensAfetados;
+var nItens = !multi ? s.itensAfetados : (s.itensUnicos != null ? s.itensUnicos : (s.partes || []).reduce(function (a, p) { return a + (p.itens || 0); }, 0));
 if (mexeCusto) {
 UI.modal("" + (typeof Icones !== "undefined" ? Icones.get("alerta", 15) : "") + " Confirmar o ajuste nos custos",
 '<p style="font-size:13px;margin-top:0">Isto vai alterar o <b>custo unitário de ' + nItens +
@@ -81637,7 +81739,7 @@ if (typeof Analitico === "undefined" || !Analitico.carregado || !Analitico.obter
 var compA = self._normComp(Analitico.competencia), compO = self._normComp(orc.competenciaSinapi);
 if (!compA) return null;
 var a = Analitico.obter(cod);
-return a ? { codigo: cod, descricao: a.descricao, custoUnitario: a.custoUnitario, unidade: a.unidade, insumos: a.insumos, fonte: "SINAPI", uf: Analitico.uf, mes: String(Analitico.competencia || ""), desonerado: Analitico.desonerado, competenciaConferida: !!(compO && compA === compO) } : null;
+return a ? { codigo: cod, descricao: a.descricao, custoUnitario: a.custoUnitario, custoMO: a.custoMO, custoMAT: a.custoMAT, custoEQ: a.custoEQ, unidade: a.unidade, insumos: a.insumos, fonte: "SINAPI", uf: Analitico.uf, mes: String(Analitico.competencia || ""), desonerado: Analitico.desonerado, competenciaConferida: !!(compO && compA === compO) } : null;
 }
 if (!F || F === "PROPRIA" || F === "PROPRIO" || typeof AnaliticoBases === "undefined" || !AnaliticoBases.suporta(F)) return null;
 var meta = AnaliticoBases.meta(F), inst = AnaliticoBases.baseInstalada(F);
@@ -81646,7 +81748,7 @@ var compOk = !!(inst && inst.competencia && AnaliticoBases.conferirCompetencia(m
 if (F === "SETOP") { var csS = AnaliticoBases.contextoSetop(); compOk = !!(csS && csS.origem !== "base" && AnaliticoBases.normComp(meta.mes) === csS.comp); }
 var b = AnaliticoBases.obter(F, cod);
 var reg = (meta.desonerado === true || meta.desonerado === false) ? meta.desonerado : (inst && compOk ? inst.desonerado : null);
-return b ? { codigo: cod, descricao: b.descricao, custoUnitario: b.custoUnitario, unidade: b.unidade, insumos: b.insumos, fonte: F, uf: meta.uf, mes: meta.rotuloComp || meta.mes, desonerado: reg, competenciaConferida: compOk } : null;
+return b ? { codigo: cod, descricao: b.descricao, custoUnitario: b.custoUnitario, custoMO: b.custoMO, custoMAT: b.custoMAT, custoEQ: b.custoEQ, unidade: b.unidade, insumos: b.insumos, fonte: F, uf: meta.uf, mes: meta.rotuloComp || meta.mes, desonerado: reg, competenciaConferida: compOk } : null;
 };
 opc.motivoBase = function (it) {
 var F = String((it && (it.baseFonte || it.origem)) || "").toUpperCase().trim();
@@ -82869,7 +82971,7 @@ var it = etapa && (etapa.itens || []).filter(function (x) { return x.id === item
 if (!it) return;
 var base = Ajustes.restaurar(it, campo);
 if (base === null) return;
-if (campo === "custoUnitario") it.custoUnitario = base;
+if (campo === "custoUnitario") { it.custoUnitario = base; if (typeof Fechamento !== "undefined") Fechamento.aoRestaurarPreco(orc, it); }
 else if (String(campo).indexOf("coef:") === 0) {
 var cod = String(campo).slice(5);
 var atual = (it.coeficientes && cod in it.coeficientes) ? Util.num(it.coeficientes[cod]) : base;
@@ -82924,7 +83026,7 @@ var et = (orc.etapas || []).filter(function (e) { return e.id === i.etapaId; })[
 var it = et && (et.itens || []).filter(function (x) { return x.id === i.itemId; })[0];
 if (!it) return;
 Ajustes.restaurarTudo(it).forEach(function (c) {
-if (c.campo === "custoUnitario") it.custoUnitario = c.base;
+if (c.campo === "custoUnitario") { it.custoUnitario = c.base; if (typeof Fechamento !== "undefined") Fechamento.aoRestaurarPreco(orc, it); }
 });
 if (it.coeficientes) delete it.coeficientes;
 });
@@ -92075,5 +92177,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=4d6b07f918"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=3685d7b10b","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=737544af75"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=37b8a47915"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=91fbfd7924","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=4ac9c17e5b"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

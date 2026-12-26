@@ -190,6 +190,9 @@
         var rs = raio(dn) + raio(num(t.dn, dn)), qx = t.p1.x - g.p1.x, qz = t.p1.z - g.p1.z, u = (qx * sz - qz * sx) / den, v = (qx * rz - qz * rx) / den;
         if (u * L < -rs || (u - 1) * L > rs || v * Lt < -rs || (v - 1) * Lt > rs) return;
         var X = { x: g.p1.x + rx * u, z: g.p1.z + rz * u }; if (d2(X, w) < rs || d2(X, c) < rs) return;   /* nas pontas do ramal é ligação */
+        /* ⚠ O TUBO QUE SE LIGA NA ESPERA NÃO ESTÁ NO CAMINHO DELA (26/12/2026). Com o canto de 45° o caminho conferido começa na ORIGEM da espera, onde chegam os ramais do cômodo.
+           O ramal do segundo tanque, que entra ali em junção, contava como tubo atravessado: o ramal externo descia 11 cm e ganhava dois joelhos (AS-2TANQUES, DEGRAU_RAMAL). */
+        if ([t.p1, t.p2].some(function (q) { return [g.p1, g.p2].some(function (k) { return d2(q, k) < geoTol() && Math.abs(num(q.y, 0) - num(k.y, 0)) < geoTol(); }); })) return;
         var yT = t.p1.y + (t.p2.y - t.p1.y) * Math.max(0, Math.min(1, v)), yR = g.p1.y + (g.p2.y - g.p1.y) * Math.max(0, Math.min(1, u)), mg = rs + folga;
         if (yR >= yT + mg - EPS || yR <= yT - mg + EPS) return;
         if (out.ids.indexOf(t.id) < 0) out.ids.push(t.id);

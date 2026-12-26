@@ -205,6 +205,13 @@
     var r2 = null, ok = false;
     function refaz(prev) { var e2 = clonePar(e, par, reserva); if (prev) e2.parametros._tomadaPrev = prev; try { r2 = ligar0(e2); } catch (eR) { r2 = null; } ok = !!(r2 && r2.ok && r2.reservaEncaixe > EPS && !pendEncaixe(r2) && pendVent(r2) <= pendVent(r)); }   /* a mesma tomada que deixa um desconector sem ventilação (pendência nova) não vale: busca inteira */
     refaz(tomPrev); if (!ok && tomPrev) refaz(null);
+    /* ⚠ A 2ª DESCIDA (26/12/2026, test-hid-vent-aclive [2a]): o que falta é medido na peça que ligou no ramal raso; com o esgoto mais baixo a escolha passa da junção 45° para o tê 90°,
+       que pede mais altura, e o ambiente ficava com a pendência "ainda não encaixa" a poucos centímetros de encaixar. Desce mais uma vez o que o tê pede — uma só */
+    var p2 = !ok && r2 && r2.ok && pendVent(r2) <= pendVent(r) ? pendEncaixe(r2) : null, a2 = p2 && p2.acao;
+    if (a2 && num(a2.falta0Mm, 0) > EPS_ENCAIXE * 1000 && a2.yTomada != null) {   // hid:ok m → mm
+      var mais = r4(Math.max(reserva, num(a2.piso, 0) - num(a2.cobrimento, 0) - (num(a2.yTomada, 0) - (num(a2.falta0Mm, 0) / 1000 + MARGEM_ENCAIXE) + raio(num(a2.dnEs, 0)))));   // hid:ok mm → m
+      if (mais > reserva + EPS) { var r2a = r2; reserva = mais; refaz(null); if (!ok) r2 = r2 || r2a; }
+    }
     return { pe: pe, reserva: reserva, base: num(a.reserva, 0), r2: r2, ok: ok };
   }
   /* ENCAIXE DAS PEÇAS (07/11/2026, prints do Rogério na 1.2.262 — js/hidencaixe.js): DEPOIS da opção escolhida (a escolha não muda), o tubo que
@@ -311,6 +318,30 @@
     var rB = com(null);
     return semAgua(rB) && rA && rA.ok && !(rB && rB.ok) ? rA : rB;
   }
+  /* ⚠ A ESPERA DE ÁGUA QUE ESPREME A VENTILAÇÃO (26/12/2026, bancada de 2 cubas e área com tanque e máquina no auditor). A espera nasce a 44 cm da ponta da fileira, distância do tempo
+     em que o registro ficava no ramal; ali ela caía no único trecho de parede livre, e a ventilação subia a 4–8 cm da coluna DN 50 que vai descer nela. O registro hoje fica na descida da
+     espera: refaz UMA vez com ela mais perto da fileira (31 cm, o toco entre conexões continua inteiro). Só vale se a ventilação deixar de passar perto e nada piorar.
+     ⚠ Espremer também é AFINAR (a área do tanque da casa, test-hid-espera-tanque [3]): com a coluna reservada na espera de sempre, o DN 50 ficava a 9,4 cm dela na ponta da
+     parede — 6 mm a menos que os 10 cm — e a ventilação caía para DN 40, com redução acima do teto, na parede do outro lado. Com a espera a 31 cm o DN 50 cabe inteiro. */
+  function ventEspremida(r) { return batidasVent(r) + arr(r && r.avisos).filter(function (a) { return /ventila[çc][ãa]o.*ficou em DN .*com a redu[çc][ãa]o/.test(String(a && a.texto || "")); }).length; }
+  function esperaMaisPerto(r, e) {
+    var par = (e && e.parametros) || {}; if (!r || !r.ok || !r.esperaNaPonta || par._esperaPerto || !ventEspremida(r)) return r;
+    if (typeof process !== "undefined" && process.env && process.env.HID_SEM_ESPERA_PERTO === "1") return r;   /* controle negativo do test-hid-tracado-tocos */
+    /* a mesma ponta da fileira primeiro: mais perto, a outra ponta também passa a caber na parede e pode ficar mais perto da referência, mas trocar de lado leva a descida para junto
+       da ventilação do outro aparelho (na área do tanque ela perdia a subida atrás da água e ia por 1 m sob o piso até a parede oposta). A outra só quando a mesma não resolve */
+    var rE = null;
+    [r.esperaNaPonta, -r.esperaNaPonta].forEach(function (lado) {
+      if (rE && !ventEspremida(rE)) return;
+      var pE = {}; Object.keys(par).forEach(function (k) { pE[k] = par[k]; }); pE._esperaPerto = lado;
+      var eE = {}; Object.keys(e).forEach(function (k) { eE[k] = e[k]; }); eE.parametros = pE;
+      var rL = null; try { rL = ligarBase(eE); } catch (eEp) { rL = null; }
+      if (!rL || !rL.ok || ventEspremida(rL) >= ventEspremida(rE || r) || batidasVent(rL) > batidasVent(r) || arr(rL.pendencias).length > arr(r.pendencias).length) return;
+      rE = rL;
+    });
+    if (!rE) return r;
+    (rE.decisoes = rE.decisoes || []).push({ id: "amb.espera_perto", texto: "Espera de água do ambiente mais perto dos aparelhos: na distância de sempre, a coluna que desce nela ficaria colada na ventilação ou não deixaria lugar para o DN dela." });
+    return rE;
+  }
   function ligar1(e) {
     var r = ligarBase(e), par = (e && e.parametros) || {};
     /* o TQ AUTOMÁTICO no 1º lugar do shaft pode não deixar o ramal chegar (a caixa sifonada sem caminho livre até ele): como a sonda do
@@ -339,6 +370,7 @@
       if (rC && rC.ok && defeitosArvore(rC) > defeitosArvore(r)) rC = null;
       if (rC && rC.ok && !arr(rC.pendencias).some(function (p) { return p.chave === "amb.ventilacao"; })) { (rC.decisoes = rC.decisoes || []).push({ id: "amb.caixa_perto_tq", texto: "Caixa sifonada puxada para o tubo de queda " + (rC.tqAuto ? "do shaft" : "") + ": perto da bacia a ventilação dela não tinha parede livre para subir (as paredes levam a água fria); perto do shaft ela sobe no lugar da coluna, ao lado do TQ." }); r = rC; }
     }
+    r = esperaMaisPerto(r, e);
     var m = r && r.ok ? r.medidaLavatorio : null;
     if (!m || arr(par._lavDireto).length || par._reservaEncaixe) return r;
     var volta = [];
@@ -357,7 +389,7 @@
     var caixaFica = m.caixaUsuario && m.recept.every(function (q) { return ids.indexOf(String(q)) >= 0; }) ? m.caixaUsuario : null;
     var par2 = {}; Object.keys(par).forEach(function (k) { par2[k] = par[k]; }); par2._lavDireto = ids;
     var e2 = {}; Object.keys(e).forEach(function (k) { e2[k] = e[k]; }); e2.parametros = par2;
-    var r2 = null; try { r2 = ligarBase(e2); } catch (eL) { r2 = null; }
+    var r2 = null; try { r2 = esperaMaisPerto(ligarBase(e2), e2); } catch (eL) { r2 = null; }   /* o lavatório direto muda o ramal e, com ele, o lugar da ventilação */
     if (!r2 || !r2.ok) return ficaVolta("sem caminho para o ramal" + (r2 && arr(r2.pendencias)[0] ? " (" + String(r2.pendencias[0].motivo || r2.pendencias[0].texto).slice(0, 120) + ")" : ""));
     if (pendenciaBarraDireto(r, r2)) return ficaVolta("ligado direto, ganharia pendência nova (" + String((arr(r2.pendencias).filter(function (p) { return !arr(r.pendencias).some(function (q) { return q.chave === p.chave; }); })[0] || arr(r2.pendencias)[0] || {}).motivo || "").slice(0, 120) + ")");
     /* e o refeito não pode continuar voltando: a conta é no traçado novo, como a do auditor */
@@ -1033,7 +1065,8 @@
       }
       return o;
     }
-    kitOps.forEach(function (o) { if (o.kitParte === "chuveiro" && /-ch-espera$/.test(txt(o.id))) esperaCh[o.kit] = o.continua === "p2" ? o.p2 : o.p1; });   /* a ponta aberta (p1 desde a FRENTE B, 19/10/2026: sentido da água) */
+    var esperaEra = {};   /* a espera que um traçado anterior virou: onde ela estava (a área em que a caixa sifonada procura lugar nasce dos pontos; ver esperasViradas) */
+    kitOps.forEach(function (o) { if (o.kitParte === "chuveiro" && /-ch-espera$/.test(txt(o.id))) { esperaCh[o.kit] = o.continua === "p2" ? o.p2 : o.p1; if (o.esperaEra) esperaEra[o.kit] = o.esperaEra; else delete esperaEra[o.kit]; } });   /* a ponta aberta (p1 desde a FRENTE B, 19/10/2026: sentido da água) */
     M.fams.forEach(function (f) {
       var tipo = K.tipoDaFamilia(f.famId, f.tipoId); if (K.aparelhoDoElemento) { var uso = K.aparelhoDoElemento(f, tipo, M.bim && M.bim.nome); tipo = uso.aparelho; if (uso.origem !== "kit" && uso.origem !== "manual") aviso("Uso do aparelho " + f.id + ": TANQUE (" + uso.origem + ") — não vai à caixa de gordura (NBR 8160: só pia de cozinha); o campo Uso do aparelho troca", [String(f.id)]); } else if (K.aparelhoNorma) tipo = K.aparelhoNorma(tipo); tipos[f.id] = tipo;   /* bancada de pedra = pia de cozinha / lavatório da norma (js/hidkit.js aparelhoNorma) */
       var cs = K._int.conectores(avaliarFam, f).filter(function (c) { return c.sistema === "esgoto" || c.sistema === "agua_fria"; });
@@ -1096,7 +1129,7 @@
       var corpo = NR.corpoCaixa(uhc, "caixa sifonada"), pc = pecaCaixa(corpo), rC = B.PECAS.caixa_sifonada.r;
       var lim = NR.distVent(pc.saida, "caixa sifonada: distância ao ponto ventilado");
       var vols = (B.volumesFamilias(estado, avaliarFam) || []).filter(function (v) { return v.y0 < piso + geo(par, "peDireito") && v.y1 > piso; });
-      var xs = [], zs = []; aparelhos.forEach(function (a) { a.conectores.forEach(function (c) { xs.push(c.x); zs.push(c.z); }); }); recept.forEach(function (r) { xs.push(r.x); zs.push(r.z); });
+      var xs = [], zs = []; aparelhos.forEach(function (a) { a.conectores.forEach(function (c) { var q = c.sistema === "agua_fria" && esperaEra[a.id] || c; xs.push(q.x); zs.push(q.z); }); }); recept.forEach(function (r) { xs.push(r.x); zs.push(r.z); });
       var area = poli ? { x0: Math.min.apply(null, poli.map(function (q) { return q.x; })), x1: Math.max.apply(null, poli.map(function (q) { return q.x; })), z0: Math.min.apply(null, poli.map(function (q) { return q.z; })), z1: Math.max.apply(null, poli.map(function (q) { return q.z; })) }
         : { x0: Math.min.apply(null, xs) - geo(par, "margem"), x1: Math.max.apply(null, xs) + geo(par, "margem"), z0: Math.min.apply(null, zs) - geo(par, "margem"), z1: Math.max.apply(null, zs) + geo(par, "margem") };
       var ralos = pecas.filter(function (k) { return k.peca !== "caixa_sifonada"; }).map(function (k) { return { x: k.x, z: k.z, r: (B.PECAS[k.peca] || {}).r || 0 }; });
@@ -1406,7 +1439,9 @@
           /* v3-água (06/11/2026): sem a prumada da válvula, a espera ao lado da referência faz tê + toco + tê — o toco com no mínimo 30 cm (o auditor reprova < 30 cm entre conexões; TRACAR-E2E, referência no meio da fileira) */
           if (!colKit) lat = Math.max(lat, 0.31);   // hid:ok 31 cm: acima do limite de 30 cm do toco entre conexões
           var tMin = ts.length ? Math.min.apply(null, ts) : 0, tMax = ts.length ? Math.max.apply(null, ts) : 0;
-          var cands = [{ t: tMin - gap, lado: -1 }, { t: tMax + gap, lado: 1 }].filter(function (c) {
+          var gapP = par._esperaPerto ? Math.min(gap, Math.max(lat, 0.31)) : gap;   // hid:ok 31 cm: acima do limite de 30 cm do toco entre conexões
+          var cands = [{ t: tMin - gapP, lado: -1 }, { t: tMax + gapP, lado: 1 }].filter(function (c) {
+            if (par._esperaPerto && c.lado !== par._esperaPerto) return false;
             var ax = { x: base.x + tg.x * c.t, z: base.z + tg.z * c.t }, face = { x: ax.x - nW.x * geo(par, "embutir"), z: ax.z - nW.z * geo(par, "embutir") }, w = K._int.paredeDe(estado, face, null);
             if (!w) return false;
             var wu = { x: w.p2.x - w.p1.x, z: w.p2.z - w.p1.z }, Lw = Math.sqrt(wu.x * wu.x + wu.z * wu.z), tw = ((face.x - w.p1.x) * wu.x + (face.z - w.p1.z) * wu.z) / Lw;
@@ -1419,7 +1454,7 @@
             return true;
           }).sort(function (a, b) { return tV != null ? Math.abs(a.t - tV) - Math.abs(b.t - tV) : Math.abs(a.t) - Math.abs(b.t); });
           var tE0, tAlt = null;
-          if (cands.length) { tE0 = cands[0].t; if (cands[0].lado < 0) tg = { x: -tg.x, z: -tg.z }, tE0 = -tE0; }
+          if (cands.length) { tE0 = cands[0].t; if (gap > lat + EPS) Object.defineProperty(out, "esperaNaPonta", { value: cands[0].lado, configurable: true }); }
           else {
             /* sem lugar na ponta: ao lado da referência, do lado dos aparelhos (o traçado avisa se não fechar) */
             var cm = ts.length ? ts.reduce(function (a, b) { return a + b; }, 0) / ts.length : 0;
@@ -1442,7 +1477,10 @@
             }
             if (!naPonta) aviso("a espera de água do ambiente não coube na ponta da fileira de pontos: ficou ao lado da referência — confira o traçado", ids, { tipo: "destino", sistema: "agua_fria" });
           }
-          var pE0 = { x: r4(base.x + tg.x * tE0), z: r4(base.z + tg.z * tE0) }, tE = K._int.tetoDe(estado, { x: r4(pE0.x - nW.x * geo(par, "embutir")), z: r4(pE0.z - nW.z * geo(par, "embutir")) }, piso);
+          /* ⚠ 26/12/2026 (TOCO_ENTRE_CONEXOES de 5 cm no auditor, BAN-COZINHA-AQ e CASA-AQ): com aquecedor o ramal corre um passo mais fundo na parede (xAF), mas a espera
+             ao lado da prumada da válvula ficava no plano dela: a descida chegava 5 cm à frente do ramal e fazia joelho, 5 cm, joelho. A espera nasce no plano do ramal */
+          var fdE = colKit ? xAF : 0;
+          var pE0 = { x: r4(base.x + tg.x * tE0 + nW.x * fdE), z: r4(base.z + tg.z * tE0 + nW.z * fdE) }, tE = K._int.tetoDe(estado, { x: r4(pE0.x - nW.x * geo(par, "embutir")), z: r4(pE0.z - nW.z * geo(par, "embutir")) }, piso);
           esperaAF = { x: pE0.x, y: colKit ? r4(Math.max(colKit.p1.y, colKit.p2.y)) : yEsperaAF(pE0, r4(tE.y - geo(par, "folga"))), z: pE0.z };
           /* a prumada exclusiva da válvula (6.14.5) termina em espera PRÓPRIA, separada da do consumo do banheiro
              (N23, 26/10/2026: antes se juntavam num tê — ver o "-afb" mais abaixo) */
@@ -1480,8 +1518,11 @@
     if (par.rapido) parR.rapido = true;
     if (par.reservaTe === true) parR.reservaTe = true;   /* o refazer da tomada da ventilação (ligarSemEncaixe): a rota reserva o espaço do tê */
     /* o traçado do ambiente com uma caixa sifonada (a escolhida ou uma alternativa) e destinos dados */
+    /* ⚠ a espera do kit que este traçado vira entra na rota JÁ VIRADA (test-hid-predio [8]): a malha da busca nasce dos tubos do modelo, e com a espera ainda no lugar velho o esgoto do
+       banheiro saía 1,7 cm diferente quando a pessoa mandava traçar de novo sem ter mudado nada */
+    var esperasViradas = {};
     function rotearCom(cxP, dest) {
-      var opsModelo = soInst(opsLimpo).concat(novas.filter(function (o) { return o.op === "peca" && o.ambParte !== "caixa_sifonada"; })).concat(cxP && cxP._op ? [cxP._op] : []);
+      var opsModelo = soInst(opsLimpo).map(function (o) { return o.op === "trecho" && esperasViradas[o.id] || o; }).concat(novas.filter(function (o) { return o.op === "peca" && o.ambParte !== "caixa_sifonada"; })).concat(cxP && cxP._op ? [cxP._op] : []);
       var pecasRota = pecas.map(function (k) { return { id: k.id, peca: k.peca, sistema: "esgoto", dn: k.dn, x: k.x, y: k.y, z: k.z, grupo: "1" }; });
       if (cxP && !pecas.some(function (k) { return k.id === cxP.id; })) pecasRota.push({ id: cxP.id, peca: cxP.peca, sistema: "esgoto", dn: cxP.dn, x: cxP.x, y: cxP.y, z: cxP.z, grupo: "1" });
       var en = { aparelhos: aparelhos, pecas: pecasRota, caixasGordura: cgsRota, entradaMaxCG: entradaMaxGordura(), obstaculos: obst, destinos: dest, grupos: [{ id: "1", piso: piso }], piso: piso, parametros: parR, opsModelo: opsModelo, reservaAQ: reservaAQ };
@@ -1527,6 +1568,17 @@
         exist.forEach(function (e) { if (e.sistema === n.sistema && !liga(n, e) && H._int.segSeg3(n.p1, n.p2, e.p1, e.p2) - raio(num(n.dn, 0)) - raio(num(e.dn, 0)) < -EPS) out0.push([String(n.id), String(e.id)]); });
       });
       return out0;
+    }
+    /* o mesmo com o ESGOTO (26/12/2026): quantas vezes o ramal da opção passa por dentro de um tubo de esgoto que já está no modelo — a descida da máquina de
+       lavar vem com o kit, e a rota só conhece os tubos dela mesma. */
+    function atravessaEsgoto(opsO) {
+      var n0 = 0, exist = arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema === "esgoto" && String(t.id).indexOf(ambId + "-") !== 0; });
+      function liga(a, b) { return [a.p1, a.p2].some(function (p) { return H._int.segSeg3(p, p, b.p1, b.p2) <= B.TOL; }) || [b.p1, b.p2].some(function (p) { return H._int.segSeg3(p, p, a.p1, a.p2) <= B.TOL; }); }
+      arr(opsO).forEach(function (n) {
+        if (n.op !== "trecho" || n.sistema !== "esgoto" || !n.p1 || !n.p2) return;
+        exist.forEach(function (e) { if (!liga(n, e) && H._int.segSeg3(n.p1, n.p2, e.p1, e.p2) - raio(num(n.dn, 0)) - raio(num(e.dn, 0)) < -EPS) n0++; });
+      });
+      return n0;
     }
     /* v3-água (06/11/2026): o ramal de água do ambiente que passa POR TRÁS da subida do registro do chuveiro (o desvio no fundo da parede, a 5 cm
        dela, que a atravessaAgua não acusa): vira o Z de 5 cm (joelho + toco + joelho) na espera. `pe` = o pé da subida; o ramal horizontal acima
@@ -1671,6 +1723,16 @@
       var outro = tr.filter(function (o) { return o !== h && [o.p1, o.p2].some(function (p) { return aqui(p, fim); }); })[0];
       if (!outro) return null;   /* sem continuação no plano novo: não é desvio de plano (é o toco do ponto) */
       return { x: r4(fim.x), z: r4(fim.z) };
+    }
+    /* o ponto E é alcançado por uma descida cujo topo se liga ao ramal por um toco (até duas camadas embutidas)? → { x, z } do outro fim do toco (o plano do ramal) ou null */
+    function planoDaChegada(ops, E) {
+      var tr = arr(ops).filter(function (o) { return o.op === "trecho" && o.sistema === "agua_fria" && o.p1 && o.p2; }), mn = geo(par, "margemNo");
+      function em(p, q) { return d2(p, q) <= EPS && Math.abs(num(p.y, 0) - num(q.y, 0)) <= mn; }
+      var v = tr.filter(function (o) { return d2(o.p1, o.p2) <= EPS && (em(o.p1, E) || em(o.p2, E)); })[0]; if (!v) return null;
+      var topo = em(v.p1, E) ? v.p2 : v.p1, h = tr.filter(function (o) { return d2(o.p1, o.p2) > EPS && d2(o.p1, o.p2) <= geo(par, "embutir") * 2 + EPS && (em(o.p1, topo) || em(o.p2, topo)); });   // hid:ok o toco da troca de camada: até duas camadas embutidas
+      if (h.length !== 1 || tr.some(function (o) { return o !== v && o !== h[0] && (em(o.p1, topo) || em(o.p2, topo)); })) return null;   /* outro tubo nasce ali: não é só troca de camada */
+      var fim = em(h[0].p1, topo) ? h[0].p2 : h[0].p1;
+      return tr.some(function (o) { return o !== h[0] && (em(o.p1, fim) || em(o.p2, fim)); }) ? { x: r4(fim.x), z: r4(fim.z) } : null;
     }
     function notaAF(Rx) { return !Rx || !Rx.opcoes.length ? 2 : (autoCruzaAF(Rx.opcoes[0].ops) ? 1 : 0); }
     var csOp = novas.filter(ehCs)[0] || null;
@@ -1844,7 +1906,7 @@
           if (Rv && Rv.opcoes && Rv.opcoes.length && !atravessaAgua(Rv.opcoes[0].ops).length && !virados.some(function (v) { return passaPorTras(Rv.opcoes[0].ops, v.pe); })) {
             R = Rv;
             virados.forEach(function (v) {
-              var nv = copia(v.opE); nv[v.aberta] = { x: v.E1.x, y: v.E1.y, z: v.E1.z }; delete nv.amb; delete nv.ambParte; nv.kitVirado = true;
+              var nv = copia(v.opE); nv[v.aberta] = { x: v.E1.x, y: v.E1.y, z: v.E1.z }; delete nv.amb; delete nv.ambParte; nv.kitVirado = true; nv.esperaEra = v.opE.esperaEra || v.guarda;
               novas.push(nv); esperaCh[v.f.id] = v.E1;
               decide("amb.espera_chuveiro", "A espera do kit do chuveiro " + v.f.id + " virou para o lado de onde vem a água: o ramal chega ao registro pela parede sem atravessar a subida dele.");
             });
@@ -1871,6 +1933,34 @@
           if (RJ && RJ.opcoes && RJ.opcoes.length && notaAF(RJ) <= notaAF(R) && !jogDaEspera(RJ.opcoes[0].ops, eJ)) { R = RJ; destinos = dJ; esperaAF = eJ; decide("amb.agua_plano", "A espera do ambiente desceu para o plano embutido do ramal (" + f2(eJ.x) + "; " + f2(eJ.z) + "): sem o toco de desvio de plano entre a espera e o ramal."); }
         }
       }
+      /* ⚠ A ESPERA DO CHUVEIRO NO PLANO DO RAMAL (26/12/2026, o mínimo de conexões). No prédio o ramal passa por trás da prumada da válvula, 6,7 cm mais fundo na parede, e a espera do kit
+         do chuveiro nascia na camada da frente: tê ou joelho, toco de 6,7 cm e outro joelho só para trocar de camada (TOCO_ENTRE_CONEXOES em todo banheiro). A espera sai do pé da subida
+         para TRÁS, até o plano do ramal, em vez de sair para o lado: a descida nasce direto do ramal. Só se as duas peças couberem nessa distância e a rota nova não atravessar nada. */
+      if (R && R.opcoes && R.opcoes.length) (function () {
+        var troca = [], HE = dep("HidEncaixe", "./hidencaixe.js"), HGe = dep("HidGeo", "./biminstgeo.js");
+        M.fams.forEach(function (f) {
+          if (tipos[f.id] !== "chuveiro" || !esperaCh[f.id]) return;
+          var doKit = kitOps.concat(novas).filter(function (o) { return o.op === "trecho" && String(o.kit) === String(f.id); }), opE = doKit.filter(function (o) { return /-ch-espera$/.test(txt(o.id)); }).pop(); if (!opE) return;
+          var aberta = opE.continua === "p2" ? "p2" : "p1", pe = aberta === "p1" ? opE.p2 : opE.p1, E0 = opE[aberta], F = planoDaChegada(R.opcoes[0].ops, E0); if (!F) return;
+          var dx = F.x - E0.x, dz = F.z - E0.z, lx = E0.x - pe.x, lz = E0.z - pe.z, L = d2(E0, pe), D = d2(F, E0);
+          if (!(L > EPS) || Math.abs(dx * lx + dz * lz) > 0.02 * L * D) return;   // hid:ok cos ≈ 0: o toco é perpendicular à espera (a troca de camada na parede)
+          var ap = aparelhos.filter(function (a) { return String(a.id) === String(f.id); })[0], cAF = ap ? ap.conectores.filter(function (c) { return c.sistema === "agua_fria"; })[0] : null; if (!cAF) return;
+          var nv = copia(opE); nv[aberta] = { x: r4(pe.x + dx), y: E0.y, z: r4(pe.z + dz) }; delete nv.amb; delete nv.ambParte; nv.kitVirado = true; nv.esperaEra = opE.esperaEra || { x: E0.x, z: E0.z };
+          var sobe = doKit.filter(function (o) { return /-ch-sobe$/.test(txt(o.id)); }).pop(), q = nv[aberta], falta = null;
+          try { falta = HE && sobe ? HE.deficits([nv, sobe, { op: "trecho", id: "desce", sistema: "agua_fria", material: nv.material, dn: nv.dn, p1: { x: q.x, y: q.y + 1, z: q.z }, p2: q }], { BimInst: B, HidGeo: HGe }) : null; } catch (eF) { falta = null; }
+          if (!falta || falta[nv.id] > 0) return;   /* os dois joelhos não cabem nessa distância: fica a espera ao lado */
+          troca.push({ f: f, nv: nv, E1: q, cAF: cAF, guarda: { x: cAF.x, z: cAF.z } });
+        });
+        if (!troca.length) return;
+        troca.forEach(function (v) { v.cAF.x = v.E1.x; v.cAF.z = v.E1.z; esperasViradas[v.nv.id] = v.nv; });
+        var Rp = rotearCom(caixa, destinos), okP = Rp && Rp.opcoes && Rp.opcoes.length && !atravessaAgua(Rp.opcoes[0].ops).length && notaAF(Rp) <= notaAF(R) && !troca.some(function (v) { return planoDaChegada(Rp.opcoes[0].ops, v.E1); });
+        if (!okP) { troca.forEach(function (v) { v.cAF.x = v.guarda.x; v.cAF.z = v.guarda.z; delete esperasViradas[v.nv.id]; }); return; }
+        R = Rp;
+        troca.forEach(function (v) {
+          novas = novas.filter(function (o) { return o.id !== v.nv.id; }); novas.push(v.nv); esperaCh[v.f.id] = v.E1;
+          decide("amb.espera_chuveiro", "A espera do kit do chuveiro " + v.f.id + " sai para trás, até o plano em que o ramal corre na parede: a descida nasce direto do ramal, sem toco para trocar de camada.");
+        });
+      })();
       /* ⚠ a caixa sifonada nasce no ponto de MENOR TRAÇADO REAL entre os melhores candidatos: a soma das distâncias
          enganava — o ralo do box dava a volta pela frente da caixa (print do banheiro da etapa 1) */
       /* ⚠ AS ALTERNATIVAS TAMBÉM QUANDO A 1ª CAIXA NÃO FECHA (16/12/2026, BWC suíte 03 do sobrado): a 1ª caixa ficou espremida entre a bacia e o
@@ -1927,7 +2017,8 @@
               parR.unirNaCaixa = [String(ralo.id)].concat(idV);
               var Ru = rotearCom(lg.cx, destinos); delete parR.unirNaCaixa;
               if (!(Ru && Ru.opcoes && Ru.opcoes.length) || contorna(Ru, lg.cx).length || vizinhoVolta(Ru, lg.cx) || alcance(Ru, lg.cx) > fora0) return;
-              if (!melhorU || Ru.opcoes[0].custo < melhorU.R.opcoes[0].custo - EPS) melhorU = { R: Ru, lg: lg, idV: idV };
+              var nA = atravessaEsgoto(Ru.opcoes[0].ops);   /* primeiro sem passar por dentro da descida da máquina; entre as iguais, a de menor custo */
+              if (!melhorU || nA < melhorU.nA || (nA === melhorU.nA && Ru.opcoes[0].custo < melhorU.R.opcoes[0].custo - EPS)) melhorU = { R: Ru, lg: lg, idV: idV, nA: nA };
             });
           });
         });
@@ -2156,7 +2247,8 @@
              Agora são DUAS esperas, cada uma com o seu ramal: a do consumo (o tronco do banheiro, que termina no toco "-afc") e a da válvula
              (este "-afb", marcado `valvula`, que o barrilete leva à 2ª saída). Ficam afastadas: a da válvula só sai até a lateral da
              prumada (no máximo meia distância do vão), sem passar pelo topo do tronco do consumo. */
-          var dj = d2(juntar.de, esperaAF) || 1, uj = { x: (esperaAF.x - juntar.de.x) / dj, z: (esperaAF.z - juntar.de.z) / dj };
+          /* os tocos correm ao longo da parede (a espera pode estar num plano mais fundo que a prumada: pela reta entre as duas eles sairiam tortos) */
+          var pj = (esperaAF.x - juntar.de.x) * juntar.tg.x + (esperaAF.z - juntar.de.z) * juntar.tg.z, dj = Math.abs(pj) || 1, uj = { x: juntar.tg.x * (pj < 0 ? -1 : 1), z: juntar.tg.z * (pj < 0 ? -1 : 1) };
           /* a espera do CONSUMO continua onde sempre ficou (a lateral além do topo do tronco: as outras esperas do pavimento foram
              afastadas dela) — um toco com o DN do tronco; a da VÁLVULA fica do lado da prumada dela, no sentido da água */
           var troncoC = novas.filter(function (o) { return o.op === "trecho" && o.sistema === "agua_fria" && o.continua && ["p1", "p2"].some(function (k) { return d3(o[k], esperaAF) <= B.TOL; }); })[0];
@@ -2490,10 +2582,14 @@
       var outros = novas.filter(function (o) { return o.op === "trecho" && o.sistema !== "esgoto"; }).concat(arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema !== "esgoto"; }));
       /* CASA-CAIXA (pendência 3 da 1.2.283, 13/11/2026): com caixa d'água no modelo, a COLUNA do barrilete (js/hidbarrilete.js) desce exatamente
          na prumada da ESPERA de água fria do ambiente, que ainda não existe quando a ventilação é traçada — a ventilação passava a 6–9 cm dela.
-         O prolongamento vertical da espera até o teto entra como obstáculo de água (o mesmo afastamento de 10 cm), e a coluna depois desce livre */
-      var temCaixaDagua = arr(estado.familias).some(function (f) { return /caixa-dagua/.test(String(f.famId)); });
-      if (temCaixaDagua) outros = outros.concat(outros.filter(function (t) {
-        return t.sistema === "agua_fria" && t.p1 && t.p2 && Math.abs(t.p1.x - t.p2.x) + Math.abs(t.p1.z - t.p2.z) < 1e-3 && !!t.continua;   // hid:ok tolerância de desenho / DN de reserva (geometria, não norma)
+         O prolongamento vertical da espera até o teto entra como obstáculo de água (o mesmo afastamento de 10 cm), e a coluna depois desce livre.
+         ⚠ 26/12/2026 (COZ-2PIAS, AS-2TANQUES, CASA-AQ, BANCADA-COZ-2C-AQ no auditor): a reserva só valia com a caixa JÁ no modelo. Sem ela, o próprio Traçar põe
+         a caixa no mesmo lote, depois dos cômodos, e a coluna DN 50 descia a 4–9 cm da ventilação. Espera aberta no alto é lugar de coluna: a reserva vale sempre.
+         E no banheiro com válvula de descarga a espera fica num toco ao lado da prumada, mas a coluna cai no TOPO dela (js/hidbarrilete.js recolherTocos) */
+      var topoDeEspera = {}; outros.forEach(function (t) { if (t.op === "trecho" && t.ambParte === "espera_agua" && t.p1 && t.p2) { var pT = t.continua === "p1" ? t.p2 : t.p1; topoDeEspera[r4(pT.x) + "|" + r4(pT.y) + "|" + r4(pT.z)] = 1; } });
+      outros = outros.concat(outros.filter(function (t) {
+        if (t.sistema !== "agua_fria" || !t.p1 || !t.p2 || Math.abs(t.p1.x - t.p2.x) + Math.abs(t.p1.z - t.p2.z) >= 1e-3) return false;   // hid:ok tolerância de desenho / DN de reserva (geometria, não norma)
+        var pA = t.p1.y >= t.p2.y ? t.p1 : t.p2; return !!t.continua || !!topoDeEspera[r4(pA.x) + "|" + r4(pA.y) + "|" + r4(pA.z)];
       }).map(function (t) {
         var top = t.p1.y >= t.p2.y ? t.p1 : t.p2, yTeto = piso + Math.max(geo(par, "peDireito"), geo(par, "alturaSaidaVentilacao"));   /* até onde a ventilação sobe: a coluna vem do barrilete, acima do forro */
         /* a coluna que vai descer ali tem o DN mínimo de coluna do barrilete (DN 50), não o DN 25 da espera: o obstáculo é do tamanho dela */
@@ -2654,7 +2750,7 @@
         return a + b + 2 * (cL ? (cL.pb2 || cL.pb || 0) / 1000 : 0);
       }
       function subida(c, r, yAte, alvo, rColuna) {
-        var best = null, passoDes = null, passoP = geo(par, "passoParede"), nP = Math.round(geo(par, "deslizeParede") / passoP), nPmax = nP * 2;
+        var best = null, soLivre = null, passoDes = null, passoP = geo(par, "passoParede"), nP = Math.round(geo(par, "deslizeParede") / passoP), nPmax = nP * 2;
         /* ⚠ o tê fica ACIMA DO EIXO do ramal (4.3.16 b 1): a derivação sobe o que o enchimento sob o piso deixa — o ideal é o
            tubo da ventilação inteiro acima do ramal; o mínimo, o eixo dela na geratriz de cima do ramal */
         var hIdeal = raio(c.dnEs) + r + geo(par, "folga"), hMin = raio(c.dnEs);
@@ -2840,13 +2936,15 @@
                27 e 34 mm); o tê da chegada com o DN da COLUNA (ateColuna leva o dn) */
             var segsF = desvio ? segs.concat(extra ? extra.segs : []) : todas;   /* com o desvio na parede, a rota nova (o bateEm do desvio não confere a própria subida) */
             var duro = bate && bateDuro(segsF, r, extra ? extra.exceto : null, tomada);
-            var nota = c.viol * 1000 + (duro ? PESO_BATE_DURO : 0) + (bate || (desvio && bateProprio(segsF, r)) || bloqueia(segsF, r, c) ? (bate && !duro ? PESO_BATE_AFAST : 100) : 0) + Lh + (canto ? geo(par, "pesoCurva") : 0) + (desvio ? desvio + geo(par, "pesoCurva") * 2 : 0) + (extra ? extra.L : 0) + c.s * 0.01 + (semIni ? 100 : 0) + (!CV && soltoNoAr(segsF) > geo(par, "margemNo") ? PESO_SOLTO : 0);   // hid:ok pesos da escolha: norma, colisão, comprimento (sem o aclive inicial da tabela pesa como a colisão)
+            if (soLivre && (bate || w !== soLivre)) continue;
+            var tapa = bloqueia(segsF, r, c);
+            var nota = c.viol * 1000 + (duro ? PESO_BATE_DURO : 0) + (bate || (desvio && bateProprio(segsF, r)) || tapa ? ((bate && !duro) || (soLivre && !(desvio && bateProprio(segsF, r))) ? PESO_BATE_AFAST : 100) : 0) + Lh + (canto ? geo(par, "pesoCurva") : 0) + (desvio ? desvio + geo(par, "pesoCurva") * 2 : 0) + (extra ? extra.L : 0) + c.s * 0.01 + (semIni ? 100 : 0) + (!CV && soltoNoAr(segsF) > geo(par, "margemNo") ? PESO_SOLTO : 0);   // hid:ok pesos da escolha: norma, colisão, comprimento (sem o aclive inicial da tabela pesa como a colisão)
             var faltaE = best && nota >= best.nota - EPS ? 0 : encaixeFalta(segsF, j45, alvo ? (extra && extra.dn > 0 ? extra.dn : (CV ? num(CV.dn, dnV0) : dnV0)) : null) + MARGEM_ENCAIXE;
             var faltaOnde = ondeE.i, falta0 = ondeE.f0;
             if (faltaE > EPS_ENCAIXE) nota += PESO_ENCAIXE;
             /* o que não encaixa no trecho do tê faz o esgoto do ambiente descer (aprofundarEncaixe): rede e caixa de inspeção mais fundas, +25 % no orçamento na revisão de 09/11/2026. Pesa mais que passar perto da água */
             if (falta0 > EPS_ENCAIXE) nota += PESO_PROFUNDIDADE;
-            if (!best || nota < best.nota - EPS) best = { c: c, q: q, canto: canto, yC: yC, yW: yW, Lh: Lh, top: top, bate: bate, nota: nota, extra: extra, segs: segs, w: w, hTe: r4(T.y - c.P.y), desvio: desvio, angMenor: j45, faltaEncaixe: faltaE, faltaOnde: faltaOnde, falta0: falta0, aclive: acT, semIni: semIni, porCima: modoH === 1 };
+            if (!best || nota < best.nota - EPS) best = { c: c, q: q, canto: canto, yC: yC, yW: yW, Lh: Lh, top: top, bate: bate, nota: nota, extra: extra, segs: segs, w: w, hTe: r4(T.y - c.P.y), soAgua: bate && !duro && tapa, desvio: desvio, angMenor: j45, faltaEncaixe: faltaE, faltaOnde: faltaOnde, falta0: falta0, aclive: acT, semIni: semIni, porCima: modoH === 1 };
             }
           }
         }); }
@@ -2861,6 +2959,13 @@
            a 25 cm a subida DN 50 ficava a 9,6 cm da prumada de água; a 26 cm, 10,4 cm — o passo de 5 cm pulava a posição livre). A régua é a do próprio varrer (bateEm: afastamento da água e folga de montagem; encaixeFalta: as faces medidas das peças DN 50) — uma só para todo caminho */
         if (best && !CV && !par.rapido && r >= raio(50) - EPS && (best.bate || best.faltaEncaixe - MARGEM_ENCAIXE > EPS_ENCAIXE)) {   // hid:ok DN do terminal de ventilação
           passoDes = par.rapido ? 0.05 : 0.01; nP = nPmax; varrer();   // hid:ok 1 cm (passo do deslize fino da subida dentro da parede, pelo desvio)
+        }
+        /* ⚠ 26/12/2026 (bancada de 2 cubas): a escolhida passa perto da água E corre sobre o lugar da subida de outro sifão. Quem faz as duas coisas paga só o peso da água (30) e ganhava
+           da posição ao lado que faz uma só (100): a ventilação ficava a 4 cm da coluna com 12 cm livres a um palmo. Procura de novo, na MESMA parede, só entre as que não tocam no afastamento da água (noutra parede a
+           subida do outro sifão perde o tubo em que ela se ligava e ganha terminal próprio na cobertura) */
+        if (best && best.soAgua) {
+          var bAgua = best; best = null; soLivre = bAgua.w; varrer(); soLivre = null;
+          if (!best || best.nota >= bAgua.nota + PESO_BATE_AFAST) best = bAgua;
         }
         return best;
       }

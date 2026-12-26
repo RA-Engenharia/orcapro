@@ -345,7 +345,10 @@
       novas.push(opCV);
       if (terminal(pid + "-cv-terminal", dnCV, opCV.p2)) delete opCV.continua;
       /* COLUNA DE ÁGUA FRIA: do barrilete (topo da obra) para baixo; aparada na ligação mais baixa depois do "ligar" */
-      var F = G.sh.af, dnAF = pvcAf.dn, yAF0 = r4(terreno + geo(par, "afBase"));
+      /* ⚠ DN 50 NO MÍNIMO TAMBÉM NO PRÉDIO (26/12/2026): a coluna nascia no DN "provisório do material" (25) e a do barrilete, que chega nela com 50, reduzia
+         em cima do registro — com o ramal da válvula de descarga (DN 50) saindo de uma coluna de 25. A regra é a mesma da casa (GEO_BAR.dnMinColuna):
+         DN 50 até a derivação do cômodo, e só ali reduz; o dimensionamento pode aumentar. */
+      var HBRc = dep("HidBarrilete", "./hidbarrilete.js"), F = G.sh.af, dnAF = Math.max(pvcAf.dn, HBRc && HBRc.GEO_BAR ? num(HBRc.GEO_BAR.dnMinColuna, 0) : 0), yAF0 = r4(terreno + geo(par, "afBase"));
       var opAF = { op: "trecho", id: pid + "-af", sistema: "agua_fria", material: "pvc_soldavel", dn: dnAF, p1: { x: F.x, y: topoObra, z: F.z }, p2: { x: F.x, y: yAF0, z: F.z }, continua: "p1", predio: id, predioParte: "af" };
       novas.push(opAF);
       /* N23 EMBUTIDO (26/10/2026): o SHAFT das prumadas MODELADO e ORÇADO — antes o tubo de queda, a coluna de ventilação e a de água
@@ -360,7 +363,7 @@
       G.prumada = { id: pid, tq: pid + "-tq", vp: pid + "-vp", cv: pid + "-cv", af: pid + "-af", opAF: opAF, dnTQ: dnTQ, dnCV: dnCV, dnAF: dnAF, uhc: uhc, pavimentos: np, x: S.x, z: S.z, yPe: yPe, yTopo: yTopo, espera: { x: r4(E.x), z: r4(E.z) } };
       D("predio.tubo_queda", "Tubo de queda " + pid + " DN " + dnTQ + " (NBR 8160 Tabela 6: " + uhc + " UHC em " + np + " pavimento(s), linha '" + (lin.pavimentos_max === "*" ? "mais de " : "até ") + (lin.pavimentos_max === "*" ? "3" : lin.pavimentos_max) + " pavimentos'; ≥ o maior ramal DN " + dnMax + "), do pé a " + f2(yPe) + " m ao terminal a " + f2(yTopo) + " m (" + topoV.origem + "): esgoto até acima do piso do último pavimento (" + f2(yVP) + " m) e, acima, o ventilador primário DN " + dnTQ + "; pé na horizontal a " + f2(iPe * 100) + " % até a espera em (" + f2(E.x) + "; " + f2(E.z) + ") — a linha da rede leva a uma caixa de inspeção.");
       D("predio.coluna_ventilacao", "Coluna de ventilação " + pid + "-cv DN " + dnCV + " (Tabela 2: TQ DN " + lin.dn + ", " + uhc + " UHC, " + f2(Lcv) + " m), ligada ao TQ a " + f2(yJ) + " m — abaixo do ramal mais baixo — e com terminal próprio acima da cobertura; os ventiladores de cada unidade chegam nela sob o teto.");
-      D("predio.coluna_af", "Coluna de água fria " + pid + "-af do barrilete (topo da obra, " + f2(topoObra) + " m — a ligação ao reservatório fica pendente) até a ligação mais baixa; DN " + dnAF + " provisório do material: o dimensionamento (NBR 5626) confere pela soma dos pesos.");
+      D("predio.coluna_af", "Coluna de água fria " + pid + "-af do barrilete (topo da obra, " + f2(topoObra) + " m — a ligação ao reservatório fica pendente) até a ligação mais baixa; DN " + dnAF + ", o mínimo da coluna: o dimensionamento (NBR 5626) confere pela soma dos pesos e pode aumentar.");
       return { novas: novas, prumada: G.prumada };
     }
 

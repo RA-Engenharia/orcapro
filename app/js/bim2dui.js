@@ -1026,6 +1026,8 @@
       /* CORES POR CATEGORIA (js/bimcorescatui.js): só a TELA recebe as cópias pintadas — c.dados (que a folha e o DXF também leem) fica intacto */
       var dadosTela = c.dados;
       try { if (global.BimCoresCatUI) dadosTela = global.BimCoresCatUI.aplicar2D(id, c.dados, ex) || c.dados; } catch (eCC) { dadosTela = c.dados; }
+      /* VISTA DE CÁLCULO (js/hidvistacalcui.js): verde passa, amarelo no limite, vermelho não passa; também só na TELA, por cima das cores por categoria */
+      try { if (global.HidVistaCalcUI && global.HidVistaCalcUI.ligada) dadosTela = global.HidVistaCalcUI.aplicar2D(id, dadosTela, ex) || dadosTela; } catch (eVC) { /* sem a pintura, o desenho sai normal */ }
       var res = D2().svg(this._anotar(d, dadosTela), this.estilo(id), ex);
       var vbAnt = c.vb;
       c.el.innerHTML = res.svg;
@@ -1039,6 +1041,7 @@
       if (this._pick && this._pick.id === id) c.el.setAttribute("data-d2-pick", "1");
       this._marcaDesenhando(id);
       this._camadas(id);
+      if (global.DetalheIsoUI && global.DetalheIsoUI.camada) { try { global.DetalheIsoUI.camada(id); } catch (eDi) {} }   /* alças e cursor do isométrico voltam depois do redesenho */
       /* MAPA DE FUNDO (js/infmapaplantaui.js): o SVG foi refeito por innerHTML, a foto georreferenciada é reinserida embaixo de tudo */
       if (global.InfMapaPlantaUI) { try { global.InfMapaPlantaUI.aplicar(id); } catch (eMp) {} }
       return true;
@@ -1206,6 +1209,9 @@
         var c = self._cache[id]; if (!c || !c.vb) return;
         if (c._zs) c._zs.concluir();   /* ZOOM SUAVE: o botão apertado assenta o zoom (o ponto do clique é o que a pessoa vê) */
         if (self._pick && self._pick.id === id && ev.button === 0) { self._clicarPick(id, ev); return; }
+        /* ISOMÉTRICO PARAMÉTRICO (js/detalheisoui.js): girar arrastando, alças do corte e clique na parede */
+        var DIu = global.DetalheIsoUI;
+        if (DIu && DIu.down && ev.button === 0 && DIu.down(id, ev, self._ptSvg(id, ev))) { ev.preventDefault(); try { v.setPointerCapture(ev.pointerId); } catch (eDi) {} return; }
         /* CONTA-GOTAS (js/bimcontagotas.js): Alt+clique capta o tipo da peça e arma a ferramenta dela; Ctrl+Alt+clique aplica.
            ANTES de qualquer ferramenta: com a Parede armada, o Alt+clique numa porta tem de captar a porta, não começar parede.
            (Com um traço em andamento o Alt é do traço — o próprio conta-gotas recusa.) */
@@ -1275,6 +1281,7 @@
       v.addEventListener("auxclick", function (ev) { if (ev.button === 1) ev.preventDefault(); });
       v.addEventListener("pointermove", function (ev) {
         try { self._eleConfereModelar(id); } catch (eCm2) {}
+        if (global.DetalheIsoUI && global.DetalheIsoUI.move && global.DetalheIsoUI._arr && global.DetalheIsoUI.move(id, ev, self._ptSvg(id, ev))) return;
         if (rot) {   /* arrastando um rótulo: o grupo acompanha o mouse; o desenho refeito vem ao soltar */
           if (!rot.moveu && Math.abs(ev.clientX - rot.x) + Math.abs(ev.clientY - rot.y) < 4) return;
           var pm = self._ptSvg(id, ev); if (!pm) return;
@@ -1296,6 +1303,7 @@
         self._aplicarVb(id, { x: arr.vb.x - dx, y: arr.vb.y - dy, w: arr.vb.w, h: arr.vb.h });
       });
       function solta(ev) {
+        if (ev && global.DetalheIsoUI && global.DetalheIsoUI.up && global.DetalheIsoUI.up(id, ev, self._ptSvg(id, ev), ev.type === "pointercancel")) return;
         var M6s = self._p6(); if (M6s && M6s.solta2d && ev && ev.type === "pointerup" && M6s.solta2d(id, ev, self._ptSvg(id, ev))) return;   /* DETALHE: arrastar e soltar */
         if (rot) {
           var r0 = rot; rot = null;
@@ -1975,7 +1983,7 @@
       try { var vD = M.estado().vistas[d.id], eD = vD ? M.efetivo(vD, M.estado()) : null; if (eD && eD.disciplina) def.disciplina = eD.disciplina; } catch (eDi) {}
       var vDt = M.estado().vistas[d.id]; if (vDt && vDt.detalhe) { def.instDetalhe = true; def.instFrente = vDt.detFrente || 0; }   /* DETALHE por retângulo (js/bim.js) */
       /* DETALHE ISOMÉTRICO: a imagem é a foto da cena (a mesma do isométrico das pranchas do hidro); as chamadas são anotações */
-      if (vDt && vDt.iso) return M.posExtracao(d.id, this._fotoDetalheIso(vDt), null);
+      if (vDt && vDt.iso) { var fDt = this._fotoDetalheIso(vDt); return M.posExtracao(d.id, fDt, vDt.iso.param ? fDt.area : null); }   /* o livre: o quadro é o do plano de agora */
       if (this._assinc) def.instAssinc = true;   /* C3: a planta Alto das instalações no Worker (ver _extrairTela) */
       var bruto = b.vista2d(def), pos = M.posExtracao(d.id, bruto, d.p6 === "chamada" ? d.ret : null);
       /* C3: desenhando no Worker — o bruto fica junto até a sombra chegar (_aplicarSombra refaz só o pós-extração) */
@@ -2130,6 +2138,8 @@
       var M = this._p6(), d = this.def(idPlanta), DC = global.DetalheCorte, b = B();
       opc = opc || {};
       if (!M || !DC || !d || d.tipo !== "planta") { toast("O detalhe é marcado numa planta aberta.", "aviso"); return null; }
+      /* o ISOMÉTRICO é o livre: giro, sistemas, corte das paredes e anotações que se refazem (js/detalheisoui.js) */
+      if (opc.tipo === "iso" && global.DetalheIsoUI && global.DetalheIso) return global.DetalheIsoUI.criar(idPlanta, ret, opc);
       var st = null; try { st = b.editarEstado().estado; } catch (e0) { st = null; }
       if (!st) { toast("Abra um modelo primeiro.", "aviso"); return null; }
       var I = global.BimInst, FP = global.HidFichaPeca, AC = global.BimAcabamento, R = null;
@@ -2162,17 +2172,34 @@
       var vazio = { ok: true, tipo: "corte", cortes: [], linhas: [], linhasIfc: [], info: {} };
       try { st = b.editarEstado().estado; } catch (e0) { st = null; }
       if (!st || !b.fotoIso || !rc) return vazio;
-      var I = global.BimInst, cores = {}, loucas = this._loucasDe(st).map(function (l) { return String(l.id); });
+      /* isométrico LIVRE: a câmera, a caixa, as paredes e o quadro saem do modelo de AGORA (nada do que ficou guardado na vista) */
+      var pl = null;
+      if (q.param && global.DetalheIsoUI) {
+        pl = global.DetalheIsoUI.plano(v);
+        if (!pl || !pl.ok) { vazio.info.erroFoto = (pl && pl.motivo) || "sem plano"; vazio.area = { x0: rc.x0, y0: rc.y0, x1: rc.x1, y1: rc.y1 }; return vazio; }
+        q = pl.iso; rc = pl.recorte;
+      }
+      if (!q.V) return vazio;
+      var I = global.BimInst, cores = {}, loucas = this._loucasDe(st, !!pl).map(function (l) { return String(l.id); });
       Object.keys((I && I.SISTEMAS) || {}).forEach(function (k) { cores[k] = global.DetalheCorte.corCheia(I.SISTEMAS[k].cor); });
       var c = [(q.min[0] + q.max[0]) / 2, (q.min[1] + q.max[1]) / 2, (q.min[2] + q.max[2]) / 2];
       var dot = function (a) { return a[0] * c[0] + a[1] * c[1] + a[2] * c[2]; };
       var mm = (rc.x1 - rc.x0) / (v.escala || 10) * 1000;
-      var r = b.fotoIso({ detalhe: { paredes: q.paredes, loucas: loucas, cores: cores }, R: q.R, U: q.U, V: q.V, T: c, uT: dot(q.R), vT: -dot(q.U),
+      var det = { paredes: q.paredes, loucas: loucas, cores: cores };
+      if (pl) { det.livre = true; det.sis = q.sis; det.tMin = q.tMin; det.tMax = q.tMax; det.pMin = q.pMin; det.pMax = q.pMax; det.contornos = pl.parCortes; }
+      var r = b.fotoIso({ detalhe: det, R: q.R, U: q.U, V: q.V, T: c, uT: dot(q.R), vT: -dot(q.U),
         u0: rc.x0, u1: rc.x1, v0: rc.y0, v1: rc.y1, min: q.min, max: q.max, largura: Math.round(mm * 14), vetor: !!emLinhas });
       vazio.area = { x0: rc.x0, y0: rc.y0, x1: rc.x1, y1: rc.y1 };
       if (r && r.ok && r.url) vazio.instImagens = [{ x: rc.x0, y: rc.y0, w: rc.x1 - rc.x0, h: rc.y1 - rc.y0, ang: 0, href: r.url }];
       else vazio.info.erroFoto = (r && r.erro) || "sem foto";
       if (emLinhas && r && r.vetor) { vazio.linhas = r.vetor.map(function (q) { return q.seg; }); vazio.linhasIfc = r.vetor.map(function (q) { return q.ifc; }); vazio.linhasCor = r.vetor.map(function (q) { return q.cor; }); }
+      /* no CAD o corte da parede também aparece (na foto ele é desenhado na cena) */
+      if (emLinhas && pl && vazio.linhas.length) pl.parCortes.forEach(function (w) {
+        var P0 = function (x, y, z) { var q0 = { x: x, y: y, z: z }; return [pl.cam.x(q0), pl.cam.y(q0)]; }, X = [w.x0, w.x1], Y = [w.y0, w.y1], Z = [w.z0, w.z1], seg = function (a, b) { vazio.linhas.push([a[0], a[1], b[0], b[1]]); vazio.linhasIfc.push("IFCWALL"); vazio.linhasCor.push(null); };
+        Y.forEach(function (y) { Z.forEach(function (z) { seg(P0(X[0], y, z), P0(X[1], y, z)); }); });
+        Y.forEach(function (y) { X.forEach(function (x) { seg(P0(x, y, Z[0]), P0(x, y, Z[1])); }); });
+        X.forEach(function (x) { Z.forEach(function (z) { seg(P0(x, Y[0], z), P0(x, Y[1], z)); }); });
+      });
       return vazio;
     },
     /* PARA O CAD: o detalhe isométrico na tela e no PDF é a foto da cena; no DXF ele sai em linhas, das mesmas peças da
@@ -2182,17 +2209,20 @@
       var r = this._fotoDetalheIso(v, true); return r.linhas.length ? r : null;
     },
     /* a caixa no mundo de cada louça (bacia, lavatório, pia, tanque): o detalhe as faz caber e sabe o que elas escondem */
-    _loucasDe: function (st) {
+    /* comPia (só o detalhe isométrico): a pia de cozinha é "mobiliário" na biblioteca, mas tem ligação de esgoto — no isométrico ela é louça do sistema e precisa aparecer */
+    _loucasDe: function (st, comPia) {
       var out = [], b = B(), NV = global.BimInstNivel, F = global.FamiliaUI;
       if (!b || !b.familiaAvaliar || !NV || !F || !F.biblioteca) return out;
       var cat = {}; try { F.biblioteca().forEach(function (f) { cat[f.id] = f.categoria; }); } catch (e0) { return out; }
       (st.familias || []).forEach(function (fi) {
-        if (NV.classeDaCategoria(cat[fi.famId]) !== "aparelho") return;
+        var aparelho = NV.classeDaCategoria(cat[fi.famId]) === "aparelho";
+        if (!aparelho && !(comPia && cat[fi.famId] === "mobiliario")) return;
         var av = null; try { av = b.familiaAvaliar(fi.famId, fi.tipoId, fi.inst); } catch (e1) { av = null; }
         var c = av && av.caixa; if (!c || !isFinite(c.x0)) return;
+        if (!aparelho && !(av.conectores && av.conectores.length)) return;
         var co = Math.cos(fi.rotY || 0), si = Math.sin(fi.rotY || 0), xs = [], zs = [];
         [[c.x0, c.z0], [c.x0, c.z1], [c.x1, c.z0], [c.x1, c.z1]].forEach(function (q) { xs.push(fi.x + q[0] * co + q[1] * si); zs.push(fi.z - q[0] * si + q[1] * co); });
-        out.push({ id: fi.id, x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: fi.y + c.y0, y1: fi.y + c.y1, z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs) });
+        out.push({ id: fi.id, x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: fi.y + c.y0, y1: fi.y + c.y1, z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs), vazado: !aparelho });
       });
       return out;
     },

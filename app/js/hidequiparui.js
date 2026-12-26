@@ -135,7 +135,7 @@
       R = R || global.BimRibbon; if (!R || !reg) return false;
       if (!(R.comando && R.comando(ID))) try {
         R.acrescentar("instalacoes", "Instalações", "Projeto inteligente", [
-          { id: ID, rotulo: "Equipar\nambiente", icone: "mais", grande: true, tipo: "menu",
+          { id: ID, rotulo: "Equipar\nambiente", icone: "mais", tipo: "menu",
             dica: "Põe as peças sanitárias que faltam pelo nome do ambiente (banheiro, suíte, lavabo, PNE, cozinha, área de serviço, gourmet): bacia, lavatório ou bancada com cuba e torneira, box com chuveiro e ralo, pia, tanque e o ponto da lavadora — paramétricas, com os pontos e o preço, respeitando porta, janela e circulação. Um Ctrl+Z desfaz; rodar de novo não duplica.",
             itens: [{ id: ID + "-sel", rotulo: "No ambiente selecionado", icone: "mais" }, { id: ID + "-todos", rotulo: "Em todos os ambientes", icone: "mais" }, { id: ID + "-opcoes", rotulo: "Opções (padrão, bacia, PNE, traçar em seguida)", icone: "regua" }] },
           { id: ID_AUD, rotulo: "Auditar\nambientes", icone: "calculadora", grande: true, dica: "Ambiente sanitário sem a peça obrigatória, peça de água sem o ponto, torneira não escolhida, ponto sem tubo depois do Traçar — cada um com Corrigir e Mostrar no 3D." }

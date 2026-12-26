@@ -3661,7 +3661,7 @@
           var mb = new THREE.Mesh(new THREE.BoxGeometry(s0, porT && porT.alt ? porT.alt * 1.08 : s0, s0), G ? self._matPeca(THREE, c.material, c.sistema, "corpo", null, /^agua/.test(String(c.sistema))) : self._mat(THREE, I.SISTEMAS[c.sistema].cor));
           mb.position.set(c.x, c.y, c.z); ms = [mb];
         }
-        out.push({ id: c.id, ifc: ifcCx(c.sistema), malhas: papel(ms, "conexao"), disciplina: discDe(c.sistema), nome: c.nome + " DN " + c.dn + (c.dn2 ? " × " + c.dn2 : "") + " (conexão automática" + (!gx && !baixo && G && G.JUNTA && G.JUNTA[c.material] && !(I.MATERIAIS[c.material] || {}).secao ? "; CONEXÃO SEM PEÇA DE CATÁLOGO NESTE NÓ — reveja o traçado" : "") + (gx && gx.aConferir ? "; forma com cota a conferir" : "") + ")", qto: { contagem: 1 }, derivada: true });
+        out.push({ id: c.id, ifc: ifcCx(c.sistema), malhas: papel(ms, "conexao"), disciplina: discDe(c.sistema), nome: c.nome + " DN " + c.dn + (c.dn2 ? " × " + c.dn2 : "") + (c.forcada ? " (conexão escolhida" : " (conexão automática") + (!gx && !baixo && G && G.JUNTA && G.JUNTA[c.material] && !(I.MATERIAIS[c.material] || {}).secao ? "; CONEXÃO SEM PEÇA DE CATÁLOGO NESTE NÓ — reveja o traçado" : "") + (gx && gx.aConferir ? "; forma com cota a conferir" : "") + ")", qto: { contagem: 1 }, derivada: true });
       });
       R.pecas.forEach(function (k) {
         var P = I.PECAS[k.peca], cor = P.sistemas[0] === "eletrica" ? I.COR_CAIXA_ELETRICA : I.SISTEMAS[k.sistema].cor, ms, gp = pecaGeo[k.id];
@@ -3847,10 +3847,10 @@
           psC.push(ro("ic:fab", "Fabricante / código", pc0.codigo ? pc0.fabricante + " " + pc0.codigo : "—", pc0.codigo ? pc0.descricao + " (" + pc0.fonte + ")" : pc0.fonte));
           sec.push({ nome: "Conexão (catálogo)", params: psC });
           var outras = cmp0.filter(function (o2) { return !o2.atual; });
-          if (outras.length) sec.push({ nome: "Trocar a conexão", params: outras.map(function (o2) {
+          if (outras.length) sec.push({ nome: "Trocar a conexão", params: (global.HidSubstituirUI && global.HidSubstituirUI.serve("edit:" + cx.id) ? [{ id: "ic:fotos", rotulo: "Peças que servem", tipo: "botao", rotuloBotao: "Ver por foto", fn: function () { global.HidSubstituirUI.abrir("edit:" + cx.id); } }] : []).concat(outras.map(function (o2) {
             return o2.ok ? { id: "ic:tr:" + o2.tipo, rotulo: "Trocar por", tipo: "botao", rotuloBotao: o2.nome, fn: function () { if (global.HidSelecaoUI) global.HidSelecaoUI.trocar(cx.id, o2.tipo); } }
                          : ro("ic:tr:" + o2.tipo, o2.nome, "não cabe aqui", o2.motivo);
-          }) });
+          })) });
         }
         /* frente 3: a conexão escolhida pelo projetista (Componentes > Conexão manual) e o caminho de volta */
         var escol = global.HidComponentes && cx.sistema ? global.HidComponentes.escolhaDoNo(st, cx) : null;
