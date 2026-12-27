@@ -130,7 +130,7 @@
     var porId = {}, algumaEstr = false;
     var ps = lista.map(function (w) {
       var F = U.familia(w.fam), T = U.unidade(F.pecas["amarracao-t"] || F.pecas.inteiro); porId[w.id] = w; if (F.funcao === "estrutural") algumaEstr = true;
-      return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA };
+      return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA, solto: w.c && w.c.vinculoSolto ? { p1: !!w.c.vinculoSolto.a, p2: !!w.c.vinculoSolto.b } : null };
     });
     var ns = P.nos(ps); if (!ns.length) return;
     ns.forEach(function (n) {
@@ -138,7 +138,7 @@
       n.v = n.tipo === "T" ? 1 : (n.tipo === "L" && String(a.a.w.id) > String(b.a.w.id) ? 1 : 0);
     });
     if (!algumaEstr || !A || !A.custo) { P.aplicar(ns, porId); return; }
-    var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
+    var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), w.c && w.c.vinculoSolto ? (w.c.vinculoSolto.a ? "a" : "") + (w.c.vinculoSolto.b ? "b" : "") : "", w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
     if (_par.v[ch]) { ns.forEach(function (n, i) { n.v = _par.v[ch][i]; }); P.aplicar(ns, porId); return; }
     P.acertarParidades(ns, porId, function (e) { return A.custo(e, { junta: porId[e.id].junta }); });
     _par.v[ch] = ns.map(function (n) { return n.v; }); _par.chaves.push(ch);

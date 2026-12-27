@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.629",
+versao: "1.2.630",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -96826,6 +96826,7 @@ for (var i = 0; i < paredes.length; i++) for (var k = i + 1; k < paredes.length;
 var a = paredes[i], b = paredes[k], X = cruz(a, b);
 if (!X) {
 ["p1", "p2"].forEach(function (qa) { ["p1", "p2"].forEach(function (qb) {
+if (a.solto && b.solto && a.solto[qa] && b.solto[qb]) return;
 var A = a[qa], B = b[qb]; if (Math.sqrt((A.x - B.x) * (A.x - B.x) + (A.y - B.y) * (A.y - B.y)) < 0.05) { junta(A, a, qa); junta(A, b, qb); }
 }); });
 continue;
@@ -97541,7 +97542,7 @@ if (!P || lista.length < 2) return;
 var porId = {}, algumaEstr = false;
 var ps = lista.map(function (w) {
 var F = U.familia(w.fam), T = U.unidade(F.pecas["amarracao-t"] || F.pecas.inteiro); porId[w.id] = w; if (F.funcao === "estrutural") algumaEstr = true;
-return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA };
+return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA, solto: w.c && w.c.vinculoSolto ? { p1: !!w.c.vinculoSolto.a, p2: !!w.c.vinculoSolto.b } : null };
 });
 var ns = P.nos(ps); if (!ns.length) return;
 ns.forEach(function (n) {
@@ -97549,7 +97550,7 @@ var a = n.linhas[0], b = n.linhas[1];
 n.v = n.tipo === "T" ? 1 : (n.tipo === "L" && String(a.a.w.id) > String(b.a.w.id) ? 1 : 0);
 });
 if (!algumaEstr || !A || !A.custo) { P.aplicar(ns, porId); return; }
-var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
+var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), w.c && w.c.vinculoSolto ? (w.c.vinculoSolto.a ? "a" : "") + (w.c.vinculoSolto.b ? "b" : "") : "", w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
 if (_par.v[ch]) { ns.forEach(function (n, i) { n.v = _par.v[ch][i]; }); P.aplicar(ns, porId); return; }
 P.acertarParidades(ns, porId, function (e) { return A.custo(e, { junta: porId[e.id].junta }); });
 _par.v[ch] = ns.map(function (n) { return n.v; }); _par.chaves.push(ch);
@@ -98104,7 +98105,7 @@ var c = r.caixa || { x0: 0, y0: 0, x1: 1, y1: 1 }, m = 4 * k;
 function n(v) { return Math.round(v * 10000) / 10000; }
 return '<svg xmlns="http://www.w3.org/2000/svg" class="alv-fiada" style="text-rendering:geometricPrecision;letter-spacing:0;word-spacing:0" viewBox="' + n(c.x0 - m) + " " + n(c.y0 - m) + " " + n(c.x1 - c.x0 + 2 * m) + " " + n(c.y1 - c.y0 + 2 * m) + '" preserveAspectRatio="xMidYMid meet">' + r.svg + "</svg>";
 }
-var AlvPlanta = { planta: planta, entradaPlanta: entradaPlanta, descricao: descricao, tipoDe: tipoDe, CORES: CORES, nomePeca: nomePeca,
+var AlvPlanta = { planta: planta, entradaPlanta: entradaPlanta, descricao: descricao, tipoDe: tipoDe, CORES: CORES, ORDEM: ORDEM, nomePeca: nomePeca,
 legendaDe: legendaDe, celulaDe: celulaDe, pontosGraute: pontosGraute, sugestao: sugestao, svgCorpo: svgCorpo, svgFiada: svgFiada };
 global.AlvPlanta = AlvPlanta;
 if (typeof module !== "undefined" && module.exports) module.exports = AlvPlanta;

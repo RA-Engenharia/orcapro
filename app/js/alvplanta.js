@@ -360,7 +360,7 @@
     return '<svg xmlns="http://www.w3.org/2000/svg" class="alv-fiada" style="text-rendering:geometricPrecision;letter-spacing:0;word-spacing:0" viewBox="' + n(c.x0 - m) + " " + n(c.y0 - m) + " " + n(c.x1 - c.x0 + 2 * m) + " " + n(c.y1 - c.y0 + 2 * m) + '" preserveAspectRatio="xMidYMid meet">' + r.svg + "</svg>";
   }
 
-  var AlvPlanta = { planta: planta, entradaPlanta: entradaPlanta, descricao: descricao, tipoDe: tipoDe, CORES: CORES, nomePeca: nomePeca,
+  var AlvPlanta = { planta: planta, entradaPlanta: entradaPlanta, descricao: descricao, tipoDe: tipoDe, CORES: CORES, ORDEM: ORDEM, nomePeca: nomePeca,
     legendaDe: legendaDe, celulaDe: celulaDe, pontosGraute: pontosGraute, sugestao: sugestao, svgCorpo: svgCorpo, svgFiada: svgFiada };
   global.AlvPlanta = AlvPlanta;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvPlanta;

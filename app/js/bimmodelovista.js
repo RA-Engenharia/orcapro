@@ -246,6 +246,7 @@
       if (v.linha) { var l = obj(v.linha); o.linha = { ax: num(l.ax, 0), az: num(l.az, 0), bx: num(l.bx, 1), bz: num(l.bz, 0), inv: !!l.inv, prof: Math.max(0, num(l.prof, 0)) }; }
       if (v.marca) o.marca = txt(v.marca).slice(0, 8);
       if (v.interior) o.interior = true;
+      if (v.alvParede) o.alvParede = txt(v.alvParede).slice(0, 80);   /* a elevação de montagem de UMA parede estrutural (js/bim2dui.js elevacaoParede) */
       /* DETALHE por retângulo (js/detalhecorte.js): é um corte com marca própria. detFrente = quanto da tubulação à frente do plano
          aparece; detPiso/detAcabado = o piso medido na criação (o desenho não pode depender de reachar a laje) */
       if (v.detalhe === true && tipo === "corte") { o.detalhe = true; o.detFrente = Math.max(0, num(v.detFrente, 0)); o.detPiso = num(v.detPiso, 0); if (v.detAcabado === true) o.detAcabado = true;

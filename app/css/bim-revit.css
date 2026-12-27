@@ -1363,6 +1363,9 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
   .bim-revit .rv-alca-esq, .bim-revit .rv-alca-dir, .bim-revit .rv-split-h { flex-basis: 10px; }
   .rv-fita-pin { width: 34px; height: 34px; }
 }
+.d2-alv-bt { position: absolute; top: 8px; left: 8px; z-index: 3; min-height: 30px; padding: 5px 12px; border-radius: 6px; background: var(--d2-fundo, #fff); color: var(--d2-tinta, #111); border: 1px solid currentColor; font: 600 var(--t-peq, 12px)/1.2 inherit; font-family: inherit; cursor: pointer; }
+.d2-alv-bt[aria-pressed="true"] { background: #14233B; color: #fff; border-color: #14233B; }
+.d2-alv-bt:focus-visible { outline: 2px solid #2f7fd0; outline-offset: 2px; }
 .d2-desenhando { position: absolute; top: 8px; right: 8px; z-index: 3; padding: 4px 10px; border-radius: 12px; background: var(--d2-fundo, #fff); color: var(--d2-fraco, #555); border: 1px solid currentColor; font-size: var(--t-peq, 12px); pointer-events: none; opacity: .92; }   /* C3: a planta das instalações desenhando no Worker (js/bim2dui.js _marcaDesenhando) */
 .rv-status-aj { display: flex; gap: 4px; margin-left: auto; margin-right: 12px; }
 .rv-status-ajb { font: inherit; font-size: 11px; padding: 1px 8px; border: 1px solid var(--rv-borda, #c8ccd2); border-radius: 4px; background: var(--rv-painel, #fff); color: var(--rv-painel-tx, #222); cursor: pointer; white-space: nowrap; }

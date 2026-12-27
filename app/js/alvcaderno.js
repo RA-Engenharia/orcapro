@@ -23,6 +23,7 @@
   function AP() { return dep("AcoPranchas", "./acopranchas.js"); }
   function PR() { return dep("Prancha", "./prancha.js"); }
   function U() { return dep("AlvUnidades", "./alvunidades.js"); }
+  function DL() { return dep("AlvDetLaje", "./alvdetlaje.js"); }
   function PL() { return dep("AlvPlanta", "./alvplanta.js"); }
   function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
   function arr(v) { return Array.isArray(v) ? v : []; }
@@ -89,10 +90,10 @@
           if (vv && vv.estribo) soma(q.aco, vv.estribo.fi, (Math.floor((v.x1 - v.x0) / vv.estribo.s) + 1) * Math.max(0.1, 0.2 * vv.fiadas - 0.05 + 0.10));   /* estribo de um ramo com gancho de 5 cm em cada ponta */
           if (vv && vv.fiadas > 1) { var ex = vv.fiadas - 1 - (v.y0 + 0.2 * vv.fiadas > w.pag.H - 0.1 ? 1 : 0); if (ex > 0) q.grauteH += 0.2 * ex * (v.x1 - v.x0) * w.l * vazios(w); }   /* fiadas da viga acima da canaleta: furos cheios (a cinta já está contada) */
         });
-        soma(q.aco, 8, 2 * w.pag.L);   /* cinta de respaldo */
+        soma(q.aco, 8, 2 * w.pag.L); if (DL()) soma(q.aco, 8, DL().acoCinta(d, w).m);   /* cinta de respaldo e as dobras dos cantos e encontros da folha de laje e cinta */
       });
       p.pontos.forEach(function (pt) {
-        var w = p.paredes.filter(function (x) { return x.id === pt.parede; })[0], H = w ? w.pag.H : p.H, cfg = w && w.g ? w.g.cfg : null, a = areaPoli(pt.pts), nB = pt.n || (cfg ? cfg.barras : 1), fi = pt.fi || (cfg ? cfg.bitola : 10), tr = (cfg && cfg.transpasse ? cfg.transpasse : 40) * fi / 1000;
+        var w = p.paredes.filter(function (x) { return x.id === pt.parede; })[0], H = w ? w.pag.H : p.H, cfg = w && w.g ? w.g.cfg : null, a = areaPoli(pt.pts), nB = pt.n || (cfg ? cfg.barras : 1), fi = pt.fi || (cfg ? cfg.bitola : 10), tr = DL() ? DL().emenda(d, fi) / 100 : (cfg && cfg.transpasse ? cfg.transpasse : 40) * fi / 1000;
         q.grauteV += a * H; soma(q.aco, fi, nB * (H + p.espLaje + tr));
       });
       ["area", "argamassa", "grauteV", "grauteH", "pontos"].forEach(function (k) { out.total[k] += q[k]; });
@@ -122,7 +123,7 @@
   }
   function caixa(D, x, y, w, h, fill, op, pena, tinta) { poli(D, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], fill, op, pena, tinta); }
   function marca(D, x, y, w, h, m) { if (!m) return; if (m === "/" || m === "X") D.linha(x, y + h, x + w, y, "MET-FINA"); if (m === "\\" || m === "X") D.linha(x, y, x + w, y + h, "MET-FINA"); }
-  function ferro(D, x1, y1, x2, y2, pena) { D.traco([[x1, y1], [x2, y2]]); D.add('<line data-cam="MET-CONTRAVENTO" x1="' + n3(x1) + '" y1="' + n3(y1) + '" x2="' + n3(x2) + '" y2="' + n3(y2) + '" stroke="' + VERM + '" stroke-width="' + (pena || 0.5) + '"/>'); }
+  function ferro(D, x1, y1, x2, y2, pena, tinta) { D.traco([[x1, y1], [x2, y2]]); D.add('<line data-cam="MET-CONTRAVENTO" x1="' + n3(x1) + '" y1="' + n3(y1) + '" x2="' + n3(x2) + '" y2="' + n3(y2) + '" stroke="' + (tinta || VERM) + '" stroke-width="' + (pena || 0.5) + '"/>'); }
   /* o traço da aba baixa da canaleta J: na planta, do lado da laje; na elevação, a altura em que a laje apoia */
   var ABA = "#7a0f3c";
   function abaJ(D, x1, y1, x2, y2) { D.traco([[x1, y1], [x2, y2]]); D.add('<line data-cam="MET-SECUNDARIO" x1="' + n3(x1) + '" y1="' + n3(y1) + '" x2="' + n3(x2) + '" y2="' + n3(y2) + '" stroke="' + ABA + '" stroke-width="0.7"/>'); }
@@ -323,7 +324,7 @@
         /* as alturas são as da J e da laje do projeto; sem nenhuma, o desenho fica com a J genérica 19/11 e laje de 10 */
         var pj = jDoProjeto(c.d), jj = pj.j || { alta: 19, baixa: 11, laje: 11, esp: 10 }, y0 = 41, ls = y0 + jj.laje;
         var v = V(D, x + 16, y + h - 34, 1.55); pilha(v, 0, 0, t, 2, false); v.ret(0, 40, t, 1, "#d9d6cf", 1, 0.1); canaleta(v, 0, y0, t, true, jj.alta, jj.baixa); v.conc(t - 2.5, ls, 48, jj.esp); v.fe(4, ls + 2.5, t + 42, ls + 2.5, 0.4); v.fe(4, ls + 2.5, 4, ls + 7, 0.4);
-        v.ch(4.6, y0 + 5, t + 14, 34, ["CANALETA J " + t + "×" + jj.alta + "/" + jj.baixa + " NA BORDA", CONSTR + " CORRIDO"]); v.ch(t + 30, ls + jj.esp / 2, t + 20, Math.max(70, y0 + jj.alta + 8), ["LAJE DE " + String(jj.esp).replace(".", ",") + " CM NO LADO BAIXO"]); return ["Parede interna: canaleta U. Parede de borda: canaleta J, com o lado alto servindo de forma da laje.", "O ferro da laje entra na cinta. A cinta fecha todas as paredes do pavimento."].concat(pj.semJ ? ["ATENÇÃO: há parede de borda sem canaleta J que feche a altura desta laje: conferir o arremate (ver avisos)."] : []); }],
+        v.ch(4.6, y0 + 5, t + 14, 34, ["CANALETA J " + t + "×" + jj.alta + "/" + jj.baixa + " NA BORDA", CONSTR + " CORRIDO"]); v.ch(t + 30, ls + jj.esp / 2, t + 20, Math.max(70, y0 + jj.alta + 8), ["LAJE DE " + String(jj.esp).replace(".", ",") + " CM NO LADO BAIXO"]); return ["Parede interna: canaleta U. Parede de borda: canaleta J, com o lado alto servindo de forma da laje.", "O ferro da laje entra na cinta. A cinta fecha todas as paredes do pavimento. Junção completa e ferragem: folha LAJE, CINTA E CANALETAS."].concat(pj.semJ ? ["ATENÇÃO: há parede de borda sem canaleta J que feche a altura desta laje: conferir o arremate (ver avisos)."] : []); }],
       ["LAJE DE COBERTURA: APOIO DESLIZANTE", function (D, x, y, w, h) {
         var v = V(D, x + 16, y + h - 34, 1.55); pilha(v, 0, 0, t, 2, false); v.ret(0, 40, t, 1, "#d9d6cf", 1, 0.1); canaleta(v, 0, 41, t, false); v.ret(0, 60, t, 1, "#111", 1, 0.1); v.conc(0, 61, 52, 10); v.ch(3, 60.5, t + 14, 48, ["DUAS CAMADAS DE MANTA", "OU TIRA DE NEOPRENE"]); v.ch(t + 24, 66, t + 16, 77, ["LAJE SEM FERRO NA CINTA"]);
         return ["Só no último pavimento: a laje dilata com o sol e desliza sobre a cinta, sem trincar a parede.", "Isolar e ventilar a cobertura. No revestimento, deixar friso na linha da laje."]; }],
@@ -382,7 +383,7 @@
     var ln = nomes.map(function (nm) { return [nm.toUpperCase(), "PÇ"].concat(q.pavs.map(function (p) { return String(p.pecas[nm] || 0); })).concat([String(q.total.pecas[nm])]); });
     [["ARGAMASSA DE ASSENTAMENTO", "m³", "argamassa", 2], ["GRAUTE NOS FUROS", "m³", "grauteV", 2], ["GRAUTE NAS CANALETAS", "m³", "grauteH", 2], ["ÁREA DE PAREDE (SEM OS VÃOS)", "m²", "area", 1], ["PONTOS DE GRAUTE", "UN", "pontos", 0]].forEach(function (e) { ln.push([e[0], e[1]].concat(q.pavs.map(function (p) { return br(p[e[2]], e[3]); })).concat([br(q.total[e[2]], e[3])])); });
     q.total.acoL.forEach(function (a) { ln.push(["AÇO CA-50 Ø" + String(a.fi).replace(".", ","), "kg"].concat(q.pavs.map(function (p) { var z = p.acoL.filter(function (b) { return b.fi === a.fi; })[0]; return br(z ? z.kg : 0, 1); })).concat([br(a.kg, 1)])); });
-    D.tabela(x, y, cols, ln, { fs: 2.5, fsc: 2.5, hl: 6 }); y += 10 + ln.length * 6; D.textos(x, y, ["Quantidades sem perda. Aço: barra do ponto com a altura da parede, a laje e a emenda; vergas, contravergas e cinta com o comprimento da canaleta."], 2.5, { wmax: larg });
+    D.tabela(x, y, cols, ln, { fs: 2.5, fsc: 2.5, hl: 6 }); y += 10 + ln.length * 6; D.textos(x, y, ["Quantidades sem perda. Aço: barra do ponto com a altura da parede, a laje e a emenda; vergas e contravergas com o comprimento da canaleta; cinta com a canaleta e as dobras dos cantos e encontros."], 2.5, { wmax: larg });
     return { escala: "-" };
   }
 
@@ -420,7 +421,7 @@
       if (p.paredes.some(function (w) { return w.pag.canaletaJ; })) defs.push({ id: "fr-" + p.i, titulo: "FIADA DE RESPALDO - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, "respaldo"); } });
       var pl = planejarElev(c0, p); pl.folhas.forEach(function (f, i) { defs.push({ id: "el-" + p.i + "-" + i, titulo: "ELEVAÇÕES - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaElev(c, p, pl, i); } }); });
     });
-    defs.push({ id: "det", titulo: "DETALHES DE MONTAGEM", fn: folhaDetalhes }); defs.push({ id: "quadros", titulo: "QUADROS DE MATERIAIS", fn: folhaQuadros }); if (d.resultado && arr(d.resultado.trechos).length) defs.push({ id: "cargas", titulo: "CARGAS NA BASE", fn: folhaCargas });
+    defs.push({ id: "det", titulo: "DETALHES DE MONTAGEM", fn: folhaDetalhes }); if (DL()) defs.push({ id: "detlaje", titulo: "LAJE, CINTA E CANALETAS", fn: function (c) { return DL().folha(c, { caixa: caixa, poli: poli, ferro: ferro, bola: bola, jDoProjeto: jDoProjeto, CONSTR: CONSTR }); } }); defs.push({ id: "quadros", titulo: "QUADROS DE MATERIAIS", fn: folhaQuadros }); if (d.resultado && arr(d.resultado.trechos).length) defs.push({ id: "cargas", titulo: "CARGAS NA BASE", fn: folhaCargas });
     var feitas = defs.map(function (f) { var D = new A.Desenho(E, op.depurar ? [] : null), r = {}, c = {}; Object.keys(c0).forEach(function (k) { c[k] = c0[k]; }); c.D = D; try { r = f.fn(c) || {}; } catch (e) { avisos.push("Folha " + f.titulo + ": " + (e && e.message)); D.texto(geo.area.x + 10, geo.area.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", E.T.titulo, { cor: VERM }); r.erro = true; } return { def: f, D: D, escala: r.escala || "INDICADA", erro: !!r.erro }; });
     var emp = op.empresa && typeof op.empresa === "object" ? op.empresa : null, cod = txt(op.codigo).trim() || "EST-ALV", rev = (txt(op.revisao).trim() || "R00").toUpperCase(), data = txt(op.data).trim() || hoje();
     var pr = P.normalizar({ id: "alvcaderno", nome: "Alvenaria estrutural - caderno de montagem", formato: "A1", orientacao: "paisagem", origem: "alvenaria", carimbo: { modelo: "RA", empresa: emp ? "" : txt(op.empresa), responsavel: txt(op.responsavel), registro: txt(op.registro), titulo: txt(op.tituloProfissional), obra: txt(op.obra || d.entrada.obra), proprietario: txt(op.proprietario), contratante: txt(op.contratante), local: txt(op.local), codigo: cod, data: data, revisoes: [[rev.replace(/^R/i, "") || "00", "EMISSÃO INICIAL", data]] },
@@ -438,7 +439,7 @@
     return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + esc(titulo || "Caderno de montagem") + '</title><style>@page{size:841mm 594mm;margin:0}body{margin:0;background:#5b6470;font-family:Arial,Helvetica,sans-serif}.f{background:#fff;margin:14px auto;width:96vw;box-shadow:0 2px 12px rgba(0,0,0,.35)}.f svg{display:block;width:100%;height:auto}.b{position:sticky;top:0;background:#0D1420;color:#fff;padding:8px 14px;display:flex;gap:12px;align-items:center;z-index:2;font-size:14px}.b button{font:inherit;padding:5px 12px;border:0;border-radius:6px;background:#1463C7;color:#fff;cursor:pointer}@media print{.b{display:none}body{background:#fff}.f{margin:0;width:841mm;height:594mm;box-shadow:none;page-break-after:always;overflow:hidden}.f svg{width:841mm;height:594mm}}</style></head><body><div class="b"><b>' +
       esc(titulo || "Caderno de montagem") + "</b><span>" + folhas.length + ' folhas A1</span><button onclick="window.print()">Imprimir ou salvar em PDF</button></div>' + folhas.map(function (f) { return '<div class="f">' + f.svg + "</div>"; }).join("") + "</body></html>";
   }
-  var AlvCaderno = { montar: montar, gerar: gerar, quantidades: quantidades, html: html };
+  var AlvCaderno = { montar: montar, gerar: gerar, quantidades: quantidades, html: html, tipoPeca: tipoPeca, vergaDe: vergaDe };
   global.AlvCaderno = AlvCaderno;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvCaderno;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

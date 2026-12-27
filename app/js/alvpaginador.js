@@ -262,6 +262,7 @@
       var a = paredes[i], b = paredes[k], X = cruz(a, b);
       if (!X) {   /* colineares: ponta com ponta */
         ["p1", "p2"].forEach(function (qa) { ["p1", "p2"].forEach(function (qb) {
+          if (a.solto && b.solto && a.solto[qa] && b.solto[qb]) return;   /* junta de controle: cada lado termina por si, sem bloco atravessando */
           var A = a[qa], B = b[qb]; if (Math.sqrt((A.x - B.x) * (A.x - B.x) + (A.y - B.y) * (A.y - B.y)) < 0.05) { junta(A, a, qa); junta(A, b, qb); }
         }); });
         continue;

@@ -62,7 +62,7 @@
   /* ================================================================ A TELA */
   function css() {
     if (!global.document || document.getElementById("alvest-css")) return; var s = document.createElement("style"); s.id = "alvest-css";
-    s.textContent = ".alvest{font-size:13.5px;display:grid;grid-template-columns:minmax(270px,340px) minmax(0,1fr);gap:18px;align-items:start}@media(max-width:860px){.alvest{grid-template-columns:1fr}}.alvest fieldset{border:1px solid var(--borda,#ccd);border-radius:8px;padding:8px 12px 10px;margin:0 0 10px}.alvest legend{font-weight:600;padding:0 4px}.alvest .cp{display:grid;grid-template-columns:minmax(0,1fr) 118px;gap:8px;align-items:center;margin:5px 0;font-size:13px}.alvest .cp .inp{width:100%;min-width:0}.alvest .cp.lg{grid-template-columns:1fr}.alvest .rs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.alvest .st{padding:9px 12px;border-radius:8px;border-left:4px solid var(--verde,#1f7a3a);background:var(--fundo-2,rgba(0,0,0,.04));margin:0 0 12px;line-height:1.45}.alvest .st.ruim{border-left-color:var(--vermelho,#c0392b)}.alvest .st.av{border-left-color:var(--amarelo,#d99a1e)}.alvest ul{margin:4px 0 0;padding-left:18px}.alvest li{margin:2px 0}.alvest .rol{overflow:auto;max-height:46vh;margin:0 0 12px}.alvest table{width:100%;font-size:12.5px}.alvest td.n,.alvest th.n{text-align:right;font-variant-numeric:tabular-nums}.alvest tr.x td{color:var(--vermelho,#c0392b);font-weight:600}.alvest h4{margin:12px 0 6px}";
+    s.textContent = ".alvest{font-size:13.5px;display:grid;grid-template-columns:minmax(270px,340px) minmax(0,1fr);gap:18px;align-items:start}@media(max-width:860px){.alvest{grid-template-columns:1fr}}.alvest fieldset{border:1px solid var(--borda,#ccd);border-radius:8px;padding:8px 12px 10px;margin:0 0 10px}.alvest legend{font-weight:600;padding:0 4px}.alvest .cp{display:grid;grid-template-columns:minmax(0,1fr) 118px;gap:8px;align-items:center;margin:5px 0;font-size:13px}.alvest .cp .inp{width:100%;min-width:0}.alvest .cp.lg{grid-template-columns:1fr}.alvest .rs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.alvest .st{padding:9px 12px;border-radius:8px;border-left:4px solid var(--verde,#1f7a3a);background:var(--fundo-2,rgba(0,0,0,.04));margin:0 0 12px;line-height:1.45}.alvest .st.ruim{border-left-color:var(--vermelho,#c0392b)}.alvest .st.av{border-left-color:var(--amarelo,#d99a1e)}.alvest ul{margin:4px 0 0;padding-left:18px}.alvest li{margin:2px 0}.alvest .rol{overflow:auto;max-height:46vh;margin:0 0 12px}.alvest table{width:100%;font-size:12.5px}.alvest td.n,.alvest th.n{text-align:right;font-variant-numeric:tabular-nums}.alvest tr.x td{color:var(--vermelho,#c0392b);font-weight:600}.alvest h4{margin:12px 0 6px}.alvest li .ac{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 9px}.alvest li .ac .btn{padding:3px 9px;font-size:12px;line-height:1.35}";
     document.head.appendChild(s);
   }
   var UIA = {
@@ -105,7 +105,7 @@
         '<button type="button" class="btn primary" style="width:100%" data-alvest-ac="calcular">Calcular</button>';
     },
     resultado: function () {
-      var z = document.querySelector('[data-alvest="res"]'), x = this._x; if (!z) return;
+      var z = document.querySelector('[data-alvest="res"]'), x = this._x, self = this; if (!z) return;
       var L = arr(estado().caixas).filter(function (c) { return c.tipo === "parede"; }), n = L.filter(function (c) { return c.graute && c.graute.ativo; }).length;
       var h = '<div class="st' + (n ? "" : " av") + '"><b>' + (n ? n + " de " + L.length + " parede(s) marcada(s) como estrutural." : (L.length ? "Nenhuma parede marcada como estrutural." : "Não há parede desenhada aqui.")) + "</b> " + (L.length ? "Só elas recebem laje e entram no cálculo." : "Desenhe as paredes em Arquitetura e volte.") + (L.length ? '<div style="margin-top:8px"><button type="button" class="btn sm" data-alvest-ac="paredes">Escolher paredes</button> <button type="button" class="btn sm primary" data-alvest-ac="calcular">Calcular</button></div>' : "") + "</div>";
       if (!x) { z.innerHTML = h + '<p class="muted">Confira os dados ao lado e clique em Calcular. O desenho não muda: o cálculo só lê as paredes, os vãos e as lajes.</p>'; return; }
@@ -114,16 +114,61 @@
       if (x.velho) h += '<div class="st av"><b>Os dados mudaram.</b> Clique em Calcular para atualizar o resultado.</div>';
       if (!r) { z.innerHTML = h + '<div class="st ruim"><ul>' + x.erros.map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + "</ul></div>"; return; }
       var at = x.velho ? " disabled" : "";
-      h += '<div class="st' + (r.ok ? "" : " ruim") + '" data-alvest="situacao"><b>' + (r.ok ? "Todas as paredes e vergas passam." : r.erros.length + (r.erros.length > 1 ? " pontos não passam." : " ponto não passa.")) + "</b>" + (r.ok ? "" : '<ul data-alvest="erros">' + r.erros.slice(0, 12).map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + (r.erros.length > 12 ? "<li>e mais " + (r.erros.length - 12) + ", no memorial</li>" : "") + "</ul>") + "</div>" +
+      h += '<div class="st' + (r.ok ? "" : " ruim") + '" data-alvest="situacao"><b>' + (r.ok ? "Todas as paredes e vergas passam." : r.erros.length + (r.erros.length > 1 ? " pontos não passam." : " ponto não passa.")) + "</b>" + (r.ok ? "" : '<ul data-alvest="erros">' + r.erros.slice(0, 12).map(function (e, i) { return self._item(i, e); }).join("") + (r.erros.length > 12 ? "<li>e mais " + (r.erros.length - 12) + ", no memorial</li>" : "") + "</ul>") + "</div>" +
         '<div class="rs"><button type="button" class="btn sm primary" data-alvest-ac="memorial"' + at + '>Memorial de cálculo</button><button type="button" class="btn sm primary" data-alvest-ac="caderno"' + at + '>Caderno de montagem</button><button type="button" class="btn sm" data-alvest-ac="dxf"' + at + ">Caderno em DXF</button></div>";
       h += "<h4>Bloco de cada pavimento</h4>" + '<div class="rol"><table class="tbl" data-alvest="pavs"><thead><tr><th>Pavimento</th><th class="n">Bloco fbk</th><th class="n">Prisma fpk</th><th class="n">fpk pedido</th><th class="n">Argamassa</th><th class="n">Graute</th><th class="n">Uso</th></tr></thead><tbody>' + r.pavimentos.slice().reverse().map(function (p) { return "<tr" + (p.usoMax > 1.0001 ? ' class="x"' : "") + "><td>" + esc(p.nome) + '</td><td class="n">' + fmt(p.bloco.fbk, 0) + '</td><td class="n">' + fmt(p.bloco.fpk, 1) + '</td><td class="n">' + fmt(p.fpkReq, 2) + '</td><td class="n">' + fmt(p.bloco.fa, 0) + '</td><td class="n">' + fmt(p.bloco.fgk, 0) + '</td><td class="n">' + fmt(p.usoMax * 100, 0) + "%</td></tr>"; }).join("") + '</tbody></table></div><p class="muted" style="margin:-6px 0 10px">Resistências em MPa.</p>';
-      h += "<h4>Paredes</h4>" + '<div class="rol"><table class="tbl" data-alvest="paredes"><thead><tr><th>Parede</th><th>Pavimento</th><th class="n">Trecho (m)</th><th class="n">Carga (kN/m)</th><th class="n">Uso</th><th>Graute</th><th>Ferro na ponta</th><th>Resultado</th></tr></thead><tbody>' + r.trechos.slice().sort(function (a, b) { return b.pav === a.pav ? 0 : a.pav - b.pav; }).map(function (k) { return "<tr" + (k.ok ? "" : ' class="x"') + "><td>" + esc(k.nome) + "</td><td>" + esc(r.pavimentos[k.pav].nome) + '</td><td class="n">' + fmt(k.s0) + " a " + fmt(k.s1) + '</td><td class="n">' + fmt(k.g + k.q, 1) + '</td><td class="n">' + fmt((k.graute ? k.usoG : k.uso) * 100, 0) + "%</td><td>" + (k.graute ? "em todos os furos" : "nos pontos") + "</td><td>" + (k.tracao && k.tracao.As > 0 && k.tracao.barras ? esc(k.tracao.barras.texto.replace("φ", "Ø")) : "não precisa") + "</td><td>" + (k.ok ? "passa" : "não passa") + "</td></tr>"; }).join("") + "</tbody></table></div>";
-      var av = x.m.avisos.concat(arr(r.avisos)); if (av.length) h += '<h4>Conferir</h4><div class="st av"><ul>' + av.slice(0, 15).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + (av.length > 15 ? "<li>e mais " + (av.length - 15) + ", no memorial</li>" : "") + "</ul></div>";
+      h += "<h4>Paredes</h4>" + '<div class="rol"><table class="tbl" data-alvest="paredes"><thead><tr><th>Parede</th><th>Pavimento</th><th class="n">Trecho (m)</th><th class="n">Carga (kN/m)</th><th class="n">Uso</th><th>Graute</th><th>Ferro na ponta</th><th>Resultado</th><th></th></tr></thead><tbody>' + r.trechos.slice().sort(function (a, b) { return b.pav === a.pav ? 0 : a.pav - b.pav; }).map(function (k) { return "<tr" + (k.ok ? "" : ' class="x"') + "><td>" + esc(k.nome) + "</td><td>" + esc(r.pavimentos[k.pav].nome) + '</td><td class="n">' + fmt(k.s0) + " a " + fmt(k.s1) + '</td><td class="n">' + fmt(k.g + k.q, 1) + '</td><td class="n">' + fmt((k.graute ? k.usoG : k.uso) * 100, 0) + "%</td><td>" + (k.graute ? "em todos os furos" : "nos pontos") + "</td><td>" + (k.tracao && k.tracao.As > 0 && k.tracao.barras ? esc(k.tracao.barras.texto.replace("φ", "Ø")) : "não precisa") + "</td><td>" + (k.ok ? "passa" : "não passa") + '</td><td><button type="button" class="btn sm" data-alvest-ac="elev:' + esc(k.parede) + '" title="Abre a elevação desta parede com blocos, graute e ferros, como no caderno"' + at + ">Elevação</button></td></tr>"; }).join("") + "</tbody></table></div>";
+      var av = x.m.avisos.concat(arr(r.avisos)); if (av.length) h += '<h4>Conferir</h4><div class="st av"><ul data-alvest="conferir">' + av.slice(0, 30).map(function (a, i) { return self._item(arr(r.erros).length + i, a); }).join("") + (av.length > 30 ? "<li>e mais " + (av.length - 30) + ", no memorial</li>" : "") + "</ul></div>";
       h += '<p class="muted">Valores de resistência tirados de material de ensino sobre a NBR 16868-1:2020. O responsável técnico confere na norma antes de assinar. Este cálculo não faz: ' + esc(arr(r.naoVerificado).join("; ")) + ".</p>";
       z.innerHTML = h;
     },
+    /* QUADRO "CONFERIR" (27/12/2026, pedido do Rogério): cada ponto leva à peça e, quando há conserto certo, conserta (motor js/alvconferir.js) */
+    _ctx: function () { var x = this._x || {}; var nv = []; try { nv = global.BimArqUI && BimArqUI.niveis ? arr(BimArqUI.niveis()) : []; } catch (e) {} return { estado: x.st, m: x.m, r: x.r, f: x.f, niveis: nv }; },
+    _itens: function () { var x = this._x, C = global.AlvConferir; if (!x || !x.r || !C) return []; if (!x.itens) x.itens = C.itens(this._ctx()); return x.itens; },
+    _item: function (i, t) {
+      var it = this._itens()[i], b = "", at = this._x.velho ? " disabled" : ""; if (!it || it.texto !== t) return "<li>" + esc(t) + "</li>";
+      function bt(ac, rot, dica, cl) { return '<button type="button" class="btn sm' + (cl || "") + '" data-alvest-ac="' + ac + '"' + (dica ? ' title="' + esc(dica) + '"' : "") + at + ">" + esc(rot) + "</button>"; }
+      if (it.pecas.length) b += bt("ver3d:" + i, "Ver no 3D", "Minimiza esta janela e mostra a peça no 3D") + bt("planta:" + i, "Ver na planta", "Minimiza esta janela e mostra a peça na planta do pavimento");
+      it.corr.forEach(function (k) { b += bt("corrigir:" + i + ":" + k.id, k.rotulo, k.dica, k.id === "desmarcar" ? "" : " primary"); });
+      return "<li>" + esc(t) + (b ? '<div class="ac">' + b + "</div>" : "") + "</li>";
+    },
+    _minimizar: function () { var z = document.querySelector('#modal-bg [data-alvest="raiz"]'), m = z && z.closest("#modal-bg"), b = m && m.querySelector('[data-jn-acao="minimizar"]'); if (b) b.click(); return !!b; },
+    /* a planta do pavimento da peça: o nível mais perto da base das paredes */
+    _planta: function (y0) { var D = global.Bim2D, me = null; if (!D || !D.niveis) return null; arr(D.niveis()).forEach(function (n) { if (!me || Math.abs(n.y - y0) < Math.abs(me.y - y0)) me = n; }); return me ? D.idPlanta(me.id) : null; },
+    ver: function (i, onde) {
+      var it = this._itens()[i], b = global.BIM, G = global.Gestao, C = global.AlvConferir, self = this; if (!it || !b) return false;
+      var vivos = {}, st = estado(); arr(st.caixas).concat(arr(st.familias)).forEach(function (c) { if (c) vivos[String(c.id)] = 1; });
+      var ids = it.pecas.filter(function (id) { return vivos[id]; }), uids = ids.map(function (id) { return "edit:" + id; });
+      if (!ids.length) { toast("Essa peça não está mais no desenho. Clique em Calcular.", "aviso"); return false; }
+      var pid = onde === "planta" ? this._planta(it.y0 == null ? 0 : it.y0) : null; if (onde === "planta" && !pid) { toast("Não há planta para este pavimento.", "aviso"); return false; }
+      if (!this._minimizar()) UI.fecharModal();
+      try { if (onde === "planta") global.Bim2D.abrir(pid); else if (G && G._bimVxAtivar) G._bimVxAtivar("3d"); } catch (e) {}
+      function mostrar() {
+        try { b.selecionar(uids, "trocar"); } catch (e1) {}
+        if (onde !== "planta") { try { b.enquadrarUids(uids); } catch (e2) {} return true; }
+        var D = global.Bim2D, k = D._cache && D._cache[pid], q = C.caixaPlanta(st, ids); if (!k || !k.svg || !q) return false;
+        var m = 1.5; D._aplicarVb(pid, { x: q.x0 - m, y: q.z0 - m, w: q.x1 - q.x0 + 2 * m, h: q.z1 - q.z0 + 2 * m }); return true;
+      }
+      /* a planta aberta agora se desenha depois da aba aparecer: tenta até ela existir */
+      var n = 0; (function tenta() { setTimeout(function () { if (!mostrar() && n++ < 20) tenta(); }, n ? 250 : 150); })();
+      toast(it.texto + " A janela do cálculo está minimizada embaixo.", it.erro ? "erro" : "info", 9000); return true;
+    },
+    corrigir: function (i, corr) {
+      var it = this._itens()[i], C = global.AlvConferir, b = global.BIM, self = this, r; if (!it) return false;
+      if (this._conferir()) { toast("O desenho mudou: clique em Calcular antes de corrigir.", "aviso"); return false; }
+      r = C.ops(this._ctx(), it, corr); if (!r.ok) { toast(r.motivo, "aviso", 9000); return false; }
+      if (r.acao) { this.acao(r.acao); return true; }
+      if (r.form) {
+        Object.keys(r.form).forEach(function (k) { self._b[k] = r.form[k]; }); this._gravar(); this.form();
+        if (r.foco) { this._velho(); var c = document.querySelector('[data-alvest-c="' + r.foco + '"]'); if (c) { try { c.scrollIntoView({ block: "center" }); } catch (e) {} c.focus(); } toast("Informe a velocidade básica V0 e clique em Calcular.", "info"); return true; }
+      } else if (!b || !b.editarLote || !b.editarLote({ op: "lote", id: "acf-" + Date.now().toString(36), origem: "alvconferir", pedido: "Alvenaria estrutural: " + r.texto, ops: r.ops })) { toast("O editor não aceitou a correção.", "erro"); return false; }
+      this.acao("calcular"); toast(r.texto + (r.ops ? " Ctrl+Z desfaz." : ""), "ok", 8000); return true;
+    },
     acao: function (a) {
-      var self = this;
+      var self = this, pa = String(a).split(":");
+      if (pa[0] === "ver3d" || pa[0] === "planta") { this.ver(+pa[1], pa[0]); return; }
+      if (pa[0] === "elev") { this.elevacao(String(a).slice(5)); return; }
+      if (pa[0] === "corrigir") { this.corrigir(+pa[1], pa[2]); return; }
       if (a === "paredes") { UI.fecharModal(); setTimeout(function () { try { global.BimEmBreveUI.abrirGraute(); } catch (e) { toast("Não consegui abrir a escolha das paredes.", "erro"); } }, 60); return; }
       if (a === "calcular") {
         var l = ler(this.colher()); if (!l.ok) { this._x = { falta: l.erros }; this.resultado(); return; }
@@ -140,6 +185,24 @@
         else { var P = global.PranchasDxf, Z = global.BimBcf, d = P && Z && Z.zipEscrever ? P.arquivos(c) : null; if (!d || !d.nomes.length) { toast("O DXF não saiu: " + ((d && d.avisos[0]) || "o gerador não carregou") + ".", "erro", 9000); return; } if (this._baixar("caderno-alvenaria-estrutural-dxf.zip", Z.zipEscrever(d.arquivos), "application/zip")) toast(d.nomes.length + " folhas em DXF, num arquivo .zip.", "ok", 7000); }
       }
     },
+    /* O QUE OS CORTES E AS ELEVAÇÕES MOSTRAM (js/alvcorte.js): a mesma montagem do caderno. Vale o cálculo da tela se o desenho não mudou; senão recalcula com
+       os dados guardados desta obra; se eles não bastam (falta o V0, por exemplo), sai a paginação com o graute das pontas, sem o ferro do cálculo.
+       Guardado pela assinatura do desenho: a vista se redesenha a cada seleção e não pode pagar o cálculo de novo. */
+    _mont: null,
+    montagem: function () {
+      var C = global.AlvCaderno, A = global.AlvEstrutural; if (!C || !A || !global.AlvUnidades) return null;
+      var x = this._x, as = this._assina(), b = this._b || this._carregar(), usa = x && x.r && !x.velho && x.assin === as, ch = as + "|" + JSON.stringify(b) + "|" + this._chave(), g = this._mont; if (g && g.ch === ch && (!usa || g.r === x.r)) return g.d;
+      var st = usa ? x.st : estado(), va = usa ? x.va : vaosDe(st), r = null, f = usa ? x.f : null, y = usa ? x : null;
+      if (!y) { var l = ler(b); f = l.f; if (!l.ok) { f.ventoAtivo = false; if (l.erros.length > 1) { f = {}; Object.keys(PADRAO).forEach(function (k) { f[k] = PADRAO[k]; }); f.ventoAtivo = false; f.fbkLista = null; } } try { y = rodar(st, va, f, { niveis: this._niveis() }); } catch (e) { y = null; } }
+      if (!y || !y.m || !y.m.entrada) return { ok: false, avisos: y ? arr(y.erros) : ["o cálculo parou."], pavs: [] };
+      r = C.montar(st, va, { modelo: y.m, resultado: y.r, familia: f.familia }); this._mont = { ch: ch, d: r, r: y.r }; return r;
+    },
+    /* menu da parede (planta e 3D) */
+    itensMenu: function (o) {
+      var u = String((o && o.uid) || ""), c = /^edit:/.test(u) ? arr(estado().caixas).filter(function (q) { return q && "edit:" + q.id === u; })[0] : null, self = this; if (!c || c.tipo !== "parede" || c.arco || !(c.graute && c.graute.ativo) || !global.Bim2D || !Bim2D.elevacaoParede) return [];
+      return [{ id: "alv-elevacao", rotulo: "Ver a parede como no caderno de montagem", fn: function () { self.elevacao(c.id); } }];
+    },
+    elevacao: function (id) { var d = this.montagem(), n = ""; arr(d && d.pavs).forEach(function (p) { p.paredes.forEach(function (w) { if (String(w.id) === String(id)) n = w.nome; }); }); this._minimizar(); return global.Bim2D.elevacaoParede(id, n); },
     caderno: function () {
       var x = this._x, em = empresaApp(), ob = obraApp(), cli = ob.clienteNome || ob.cliente || "", C = global.AlvCaderno; if (!x || !x.r || !C) return null;
       return C.gerar(C.montar(x.st, x.va, { modelo: x.m, resultado: x.r, familia: x.f.familia }), { obra: ob.nome || "", local: ob.endereco || ob.local || "", contratante: cli, proprietario: cli, empresa: em.d && em.d.nome ? em.d : "", logo: em.logo || null, responsavel: em.d.responsavel || "", registro: em.d.crea || "", tituloProfissional: em.d.titulo || "", codigo: "EST-ALV", revisao: "R00" });

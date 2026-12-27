@@ -395,6 +395,44 @@
       this._blocoExtras = extras;
       return ls;
     },
+    /* ALVENARIA ESTRUTURAL COMO NO CADERNO DE MONTAGEM, no corte e na elevação (js/alvcorte.js, 27/12/2026). A opção é da vista (estilo.alvMontagem).
+       ⚠ Os dados são os do caderno (js/alvestruturalui.js montagem, com o último cálculo): corte e caderno não podem mostrar coisas diferentes. */
+    _alvQuadro: function (d) { var V = global.BimVistaPlano; if (!V || !global.AlvCorte || !d || d.tipo !== "corte" || !d.corte) return null; var M = this._p6(), v = M ? M.estado().vistas[d.id] : null; return v && (v.iso || v.detalhe) ? null : V.quadro(d); },
+    _alvOculta: function (id) { var M = this._p6(), f = null; try { f = M ? M.defExtracao(id).p6Ocultar : null; } catch (e) { f = null; } return typeof f === "function" ? function (cid) { return !!f({ tipo: "IFCWALL", mid: "edit", expressID: cid }); } : null; },
+    alvTem: function (id) { var d = this.def(id), q = this._alvQuadro(d), b = B(), ee = q && b && b.editarEstado ? b.editarEstado() : null; return !!(ee && ee.estado && global.AlvCorte.tem(ee.estado.caixas, q, this._alvOculta(id))); },
+    _alvMontagem: function (d, dados) {
+      if (!this.estilo(d.id).alvMontagem) return null; var q = this._alvQuadro(d), AU = global.AlvEstruturalUI, b = B(); if (!q || !AU || !AU.montagem) return null;
+      var dd = AU.montagem(); if (!dd || !dd.ok) return null; var r = dados && dados.p6Recorte, oc = this._alvOculta(d.id), st = b.editarEstado().estado, C = this._alvCache || (this._alvCache = {});
+      var ch = JSON.stringify([d.corte, r ? [r.x0, r.y0, r.x1, r.y1] : 0, (st.caixas || []).filter(function (c) { return c && /^(parede|laje|viga|pilar)$/.test(c.tipo); }).map(function (c) { return oc && oc(c.id) ? 1 : 0; }).join("")]);
+      if (!C[d.id] || C[d.id].dd !== dd || C[d.id].ch !== ch) C[d.id] = { dd: dd, ch: ch, m: global.AlvCorte.montar(dd, q, { caixas: st.caixas, oculta: oc, recorte: r ? [Math.min(r.x0, r.x1), Math.min(r.y0, r.y1), Math.max(r.x0, r.x1), Math.max(r.y0, r.y1)] : null }) };
+      return C[d.id].m.ok ? C[d.id].m : null;
+    },
+    /* o botão NA PRÓPRIA VISTA: aparece sempre que o corte ou a elevação mostra parede estrutural */
+    _alvBotao: function (id) {
+      var c = this._cache[id], doc = global.document, self = this; if (!c || !c.el || !doc) return; var bt = c.el.querySelector(".d2-alv-bt"), ha = false; try { ha = this.alvTem(id); } catch (e) { ha = false; }
+      if (!ha) { if (bt) bt.parentNode.removeChild(bt); return; }
+      var on = !!this.estilo(id).alvMontagem;
+      if (!bt) { bt = doc.createElement("button"); bt.type = "button"; bt.className = "d2-alv-bt"; bt.setAttribute("data-d2-alv", "1"); c.el.appendChild(bt); ["pointerdown", "mousedown", "dblclick", "wheel"].forEach(function (t) { bt.addEventListener(t, function (ev) { ev.stopPropagation(); }); }); bt.addEventListener("click", function (ev) { ev.stopPropagation(); self.alvLigar(id, !self.estilo(id).alvMontagem); }); }
+      bt.setAttribute("aria-pressed", on ? "true" : "false"); bt.textContent = on ? "Voltar ao desenho normal" : "Ver blocos, graute e ferros";
+      bt.title = on ? "Mostra as paredes como nas outras vistas" : "Mostra as paredes estruturais desta vista como no caderno de montagem";
+    },
+    alvLigar: function (id, on) {
+      var AU = global.AlvEstruturalUI; if (on && AU && AU.montagem) { var dd = AU.montagem(); if (!dd || !dd.ok) { toast("Não consegui montar a alvenaria: " + ((dd && dd.avisos && dd.avisos[0]) || "o cálculo não carregou."), "aviso"); return false; } }
+      var c = this._cache[id], todo = !!(c && c.vb && c.vbTotal && Math.abs(c.vb.w - c.vbTotal.w) < 0.02 && Math.abs(c.vb.x - c.vbTotal.x) < 0.02);
+      this._mudar(id, "alvMontagem", !!on); if (todo) this.ajustar(id);   /* a vista inteira na tela continua inteira: a legenda entra embaixo */
+      try { if (global.BimShell && global.BimShell.pintarProps) global.BimShell.pintarProps(this.props(id)); } catch (e) {} return true;
+    },
+    /* a ELEVAÇÃO DE UMA PAREDE estrutural: a vista dela já aberta é reposicionada (a parede pode ter andado); senão nasce agora */
+    elevacaoParede: function (cid, nome) {
+      var M = this._p6(), AC = global.AlvCorte, b = B(), st = b && b.editarEstado ? b.editarEstado().estado : null; if (!M || !AC || !st) { toast("Abra um modelo primeiro.", "aviso"); return null; }
+      var c = (st.caixas || []).filter(function (q) { return q && String(q.id) === String(cid); })[0]; if (!c || c.tipo !== "parede" || c.arco) { toast("A elevação de montagem é de uma parede reta.", "aviso"); return null; }
+      var l = AC.linhaDaParede(c, st.caixas), vs = M.estado().vistas, v = null; Object.keys(vs).forEach(function (k) { if (vs[k].alvParede === String(cid)) v = vs[k]; });
+      if (v) { v.linha = l.linha; v.recorte = l.recorte; M.gravar(); }
+      else { v = M.criar("elevacao", { nome: "Montagem da parede " + (nome || cid), linha: l.linha, recorte: l.recorte, numero: nome || "", escala: 25, alvParede: String(cid) }); if (!v) return null; }
+      this._mudarEstilo(v.id, "alvMontagem", true); if (this._cache[v.id]) this._cache[v.id].dados = null;
+      return this._p6Depois(v, true, "Elevação de montagem da parede " + (nome || "") + " aberta. Ela fica no Navegador, em Elevações.");
+    },
+    _mudarEstilo: function (id, k, valor) { var est = this._estiloGravar(id); est[k] = valor; this.estado().estilos[id] = D2().normEstilo(est); this._gravar(); },
     /* o clique no alvéolo (ponto do desenho = mundo x, z). Devolve true quando gravou; a gravação é a op "graute" de sempre (Ctrl+Z desfaz) */
     alternarGraute: function (id, pt) {
       var AP = global.AlvPlanta, BG = global.BimGraute, u = this._blocoUlt && this._blocoUlt[id], b = B();
@@ -696,6 +734,7 @@
         try { if (global.BimTerrenoUI && global.BimTerrenoUI.ativo()) out.cad = (out.cad || []).concat(global.BimTerrenoUI.anotarPlanta(d, this.niveis())); } catch (eT11) {}
       } else {
         out.niveis = this.niveis().map(function (n) { return { nome: n.nome, y: -n.y, cota: n.y }; });
+        try { var alvM = this._alvMontagem(d, dados); if (alvM) out.alvMontagem = alvM; } catch (eAm2) { try { console.warn("[alvenaria no corte]", eAm2); } catch (x) {} }
       }
       /* EIXOS da grade (B2, modelador): na planta a linha inteira; no corte, onde
          o eixo cruza a linha do corte vira uma vertical com a bolinha em cima */
@@ -1053,6 +1092,7 @@
       if (vbAnt && !recalcular) this._aplicarVb(id, vbAnt); else this._aplicarVb(id, res.vb);
       if (this._pick && this._pick.id === id) c.el.setAttribute("data-d2-pick", "1");
       this._marcaDesenhando(id);
+      this._alvBotao(id);
       this._camadas(id);
       if (global.DetalheIsoUI && global.DetalheIsoUI.camada) { try { global.DetalheIsoUI.camada(id); } catch (eDi) {} }   /* alças e cursor do isométrico voltam depois do redesenho */
       /* MAPA DE FUNDO (js/infmapaplantaui.js): o SVG foi refeito por innerHTML, a foto georreferenciada é reinserida embaixo de tudo */
@@ -1724,7 +1764,7 @@
                                        { id: "setaEscoamento", rotulo: "Mostrar seta de escoamento (esgoto e pluvial)", tipo: "sim-nao", valor: this._setaLigada(d) },
                                        { id: "cotaFundo", rotulo: "Mostrar cota de fundo do esgoto (CF)", tipo: "sim-nao", valor: this._cotaFundoLigada(d) },
                                        { id: "caimentoTelha", rotulo: "Mostrar caimento e telha", tipo: "sim-nao", valor: typeof e.caimentoTelha === "boolean" ? e.caimentoTelha : !!(global.BimTelhado && global.BimTelhado.caimentoAuto && global.BimTelhado.caimentoAuto(d.nome + " " + (d.nivel && d.nivel.nome), null)) }]
-                                     : [{ id: "niveis", rotulo: "Níveis", tipo: "sim-nao", valor: e.niveis }]) },
+                                     : [{ id: "niveis", rotulo: "Níveis", tipo: "sim-nao", valor: e.niveis }].concat(this.alvTem(id) || e.alvMontagem ? [{ id: "alvMontagem", rotulo: "Alvenaria como no caderno de montagem", tipo: "sim-nao", valor: !!e.alvMontagem }] : [])) },
         { nome: "Cotas", params: [
           { id: "cotas", rotulo: "Mostrar cotas", tipo: "sim-nao", valor: e.cotas },
           { id: "cotaParcial", rotulo: "Cota em cadeia", tipo: "sim-nao", valor: e.cotaParcial },

@@ -220,6 +220,8 @@
       if (Math.abs(cr) < 0.25) {   /* em linha: ponta com ponta */
         [[0, 0], [0, 1], [1, 0], [1, 1]].forEach(function (q) {
           var pa = q[0] ? A.b : A.a, pb = q[1] ? B.b : B.a;
+          /* JUNTA DE CONTROLE (27/12/2026): as duas pontas soltas (vínculo desligado) = paredes separadas; sem isto a junta criada no desenho não valia no cálculo */
+          if ((q[0] ? A.soltoB : A.soltoA) && (q[1] ? B.soltoB : B.soltoA)) return;
           if (Math.sqrt((pa.x - pb.x) * (pa.x - pb.x) + (pa.z - pb.z) * (pa.z - pb.z)) <= tol) out.push({ i: i, si: q[0] ? A.E.L : 0, j: j, sj: q[1] ? B.E.L : 0, pontaI: true, pontaJ: true, linha: true });
         });
         continue;
@@ -797,7 +799,7 @@
     var L = arr(st && st.caixas).filter(function (c) { return c && c.tipo === "parede" && num(c.comprimento, 0) > 0.05 && (ids ? ids.indexOf(String(c.id)) >= 0 : !!(c.graute && c.graute.ativo)); });
     if (!L.length) { out.avisos.push("Nenhuma parede marcada como alvenaria estrutural."); return out; }
     if (L.some(function (c) { return !!c.arco; })) { out.avisos.push("Parede curva não entra no cálculo: ela foi deixada de fora."); L = L.filter(function (c) { return !c.arco; }); }
-    var PV = [];
+    var PV = [], nLaje = 0;
     L.map(function (c) { return { c: c, y0: num(c.cy, 0) - num(c.altura, 0) / 2, H: num(c.altura, 0) }; }).sort(function (a, b) { return a.y0 - b.y0; }).forEach(function (w) {
       var p = PV.length ? PV[PV.length - 1] : null; if (!p || w.y0 - p.y0 > 0.8) { p = { y0: w.y0, H: 0, l: [] }; PV.push(p); }
       p.l.push(w); p.H = Math.max(p.H, w.H);
@@ -817,7 +819,7 @@
       if (!(esp > 0.02)) esp = eLaje;
       pavs.push({ id: "pav" + i, nome: (nv && nv.nome) || (i ? i + "º pavimento" : "Térreo"), altura: r3(p.H), espLaje: r3(esp), fbk: o.fbk ? o.fbk[i] : null, y0: p.y0, cobertura: cob });
       var qd = cob ? num(cg.qCob, CARGAS.cobertura) : num(cg.q, CARGAS[uso] || 1.5), extra = cob ? num(cg.telhado, CARGAS.telhado) : num(cg.revPiso, CARGAS.revPiso);
-      function laje(ct, e, id, furos) { var xs = ct.map(function (q) { return q.x; }), zs = ct.map(function (q) { return q.z; }), dx = Math.max.apply(null, xs) - Math.min.apply(null, xs), dz = Math.max.apply(null, zs) - Math.min.apply(null, zs); lajes.push({ id: id, nome: String(id), pav: i, contorno: ct, furos: furos || [], esp: e, g: r3((num(cg.gLaje, 0) || e * CARGAS.concretoArmado) + extra), q: qd, tipo: o.lajeTipo === "unidirecional" ? "unidirecional" : "macica", dir: dx <= dz ? { x: 1, z: 0 } : { x: 0, z: 1 } }); }
+      function laje(ct, e, id, furos) { var xs = ct.map(function (q) { return q.x; }), zs = ct.map(function (q) { return q.z; }), dx = Math.max.apply(null, xs) - Math.min.apply(null, xs), dz = Math.max.apply(null, zs) - Math.min.apply(null, zs); lajes.push({ id: id, nome: /^laje suposta/.test(String(id)) ? String(id) : "L" + (++nLaje), pav: i, contorno: ct, furos: furos || [], esp: e, g: r3((num(cg.gLaje, 0) || e * CARGAS.concretoArmado) + extra), q: qd, tipo: o.lajeTipo === "unidirecional" ? "unidirecional" : "macica", dir: dx <= dz ? { x: 1, z: 0 } : { x: 0, z: 1 } }); }
       minhas.forEach(function (c) {
         var ct = contornoDaLaje(c); laje(ct, num(c.altura, 0.1), c.id, furosDaLaje(c));
       });
@@ -831,7 +833,7 @@
         out.paredes[c.id] = { pav: i, nome: nome, familia: fam, t: t };
         if (!w.temLaje && w.H - p.H > 0.25 && minhas.length) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") passa " + br(w.H - p.H, 2) + " m da altura da laje: a laje apoia no meio dela, e o trecho de cima entra só como peso. Para o vento nele, informe a medida em Platibanda. Conferir a cinta na altura da laje.");
         else if (!w.temLaje && Math.abs(w.H - p.H) > 0.25) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") tem " + br(w.H, 2) + " m e o pavimento, " + br(p.H, 2) + " m: ela não chega à laje. Conferir se é estrutural.");
-        pars.push({ id: String(c.id), nome: nome, pav: i, a: f.a, b: f.b, t: t, altura: r3(w.H), revest: num(cg.revParede, CARGAS.revParede), externa: false,
+        pars.push({ id: String(c.id), nome: nome, pav: i, a: f.a, b: f.b, t: t, altura: r3(w.H), revest: num(cg.revParede, CARGAS.revParede), externa: false, soltoA: !!(c.vinculoSolto && c.vinculoSolto.a), soltoB: !!(c.vinculoSolto && c.vinculoSolto.b),
           vaos: V.map(function (v) { return { id: v.id, x0: r3(num(v.x0, 0) + f.L / 2), x1: r3(num(v.x1, 0) + f.L / 2), y0: r3(num(v.y0, 0)), y1: r3(num(v.y1, w.H)) }; }) });
       });
     });
@@ -840,7 +842,7 @@
       if (!c || c.tipo !== "parede" || est[c.id] || !(num(c.comprimento, 0) > 0.05) || !(num(c.altura, 0) > 0.05)) return;
       var yb = num(c.cy, 0) - num(c.altura, 0) / 2, i = -1; PV.forEach(function (p, k) { if (p.y0 + p.H <= yb + 0.35) i = k; }); if (i < 0) return;
       var f = eixoCaixa(c), area = f.L * num(c.altura, 0); arr(vaos && vaos[c.id] && vaos[c.id].aceitos).forEach(function (v) { area -= Math.max(0, num(v.x1, 0) - num(v.x0, 0)) * Math.max(0, num(v.y1, 0) - num(v.y0, 0)); });
-      lineares.push({ pav: i, a: f.a, b: f.b, g: r3(num(cg.vedacao, CARGAS.vedacao) * num(c.espessura, 0.14) * Math.max(0, area) / f.L), nome: "Parede de vedação " + (++nv) + " sobre a laje do " + pavs[i].nome });
+      lineares.push({ id: String(c.id), pav: i, a: f.a, b: f.b, g: r3(num(cg.vedacao, CARGAS.vedacao) * num(c.espessura, 0.14) * Math.max(0, area) / f.L), nome: "Parede de vedação " + (++nv) + " sobre a laje do " + pavs[i].nome });
     });
     /* externa = de um dos lados não há laje, ou a laje acaba sem chegar a outra parede (beiral, sacada). ⚠ Só com a laje a 30 cm, um beiral de 40 cm deixava a casa inteira "interna": a platibanda não pesava. */
     var noPav = PV.map(function (p) { return arr(st.caixas).filter(function (c) { return c && c.tipo === "parede" && num(c.comprimento, 0) > 0.05 && Math.abs(num(c.cy, 0) - num(c.altura, 0) / 2 - p.y0) < 0.8; }).map(function (c) { var f = eixoCaixa(c); return { a: f.a, E: eixoDe(f) }; }); });

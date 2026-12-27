@@ -162,6 +162,7 @@
     if (e && (e.blocosPlanta === "1" || e.blocosPlanta === "2" || e.blocosPlanta === "12")) o.blocosPlanta = e.blocosPlanta;
     if (e && (e.blocosCotas === true || e.blocosCotas === "sim")) o.blocosCotas = true;   /* medidas 34/39/54 nas amarrações */
     if (e && (e.blocosGraute === true || e.blocosGraute === "sim")) o.blocosGraute = true;   /* graute e ferragem sobre a fiada */
+    if (e && (e.alvMontagem === true || e.alvMontagem === "true" || e.alvMontagem === "sim")) o.alvMontagem = true;   /* corte e elevação: a alvenaria estrutural como no caderno de montagem */
     /* MARCA DE ESQUADRIAS (19/11/2026): mesma regra — só grava quando a pessoa escolheu; sem escolha: ligada nas plantas baixas, desligada nas de cobertura e de forro (js/bim2dui.js) */
     if (e && (e.marcaEsquadrias === true || e.marcaEsquadrias === false)) o.marcaEsquadrias = e.marcaEsquadrias;
     /* HIDRO (F4): seta de escoamento (padrão ligada) e cota de fundo (padrão desligada) da planta de instalações — só ficam gravadas quando a pessoa escolheu */
@@ -789,17 +790,23 @@
     /* P7 (js/bimanot.js): a ANOTAÇÃO da vista (cotas por referência, texto, nuvem, linhas e regiões) — o papel cresce para ela */
     var A7 = d.anotP7 && global.BimAnotP7 ? global.BimAnotP7 : null, qa7 = A7 ? A7.caixa(d.anotP7, e) : null;
     if (qa7) { var x7 = Math.min(vb.x, qa7.x0), y7 = Math.min(vb.y, qa7.y0); vb = { x: x7, y: y7, w: Math.max(vb.x + vb.w, qa7.x1) - x7, h: Math.max(vb.y + vb.h, qa7.y1) - y7 }; }
+    /* o título desce quando a cota de baixo passa por onde ele ficaria (a elevação que já nasce cotada saía com a linha da cota total riscando o nome) */
+    var tyV = cx.y1 + m * 0.62 + 6 * k;
+    if (e.titulo && extra && extra.titulo && qa7 && d.tipo === "corte" && qa7.y1 > tyV - 5 * k) { tyV = qa7.y1 + 7 * k; vb = { x: vb.x, y: vb.y, w: vb.w, h: Math.max(vb.h, tyV + 8 * k - vb.y) }; }
     if (d.marcasP6 && d.marcasP6.length) vb = p6Caixa(d.marcasP6, vb, k);   /* P6: o papel cresce para as marcas de elevação */
     var blocos = (!conv && d.tipo === "planta" && d.blocos) ? svgBlocos(d.blocos, e, pena, d.blocosX) : null;
     if (blocos && blocos.caixa) {
       var bx = blocos.caixa, x8 = Math.min(vb.x, bx.x0 - 3 * k), y8 = Math.min(vb.y, bx.y0 - 3 * k);
       vb = { x: x8, y: y8, w: Math.max(vb.x + vb.w, bx.x1 + 3 * k) - x8, h: Math.max(vb.y + vb.h, bx.y1 + 3 * k) - y8 };
     }
+    /* ALVENARIA COMO NO CADERNO DE MONTAGEM (js/alvcorte.js): a parede de frente entra DEBAIXO do corte; a cortada, por cima dele; a legenda numa faixa embaixo */
+    var AlvC = !conv && d.tipo === "corte" && d.alvMontagem && d.alvMontagem.ok ? global.AlvCorte : null, alvM = AlvC ? AlvC.svg(d.alvMontagem, { k: k, px: PX_MM, ns: NS }) : null, alvL = null;
+    if (alvM && !(extra && extra.semLegenda)) { alvL = AlvC.legenda(d.alvMontagem, { k: k, px: PX_MM, ns: NS, x: cx.x0, y: vb.y + vb.h + 1 * k, w: cx.x1 - cx.x0 }); vb = { x: vb.x, y: vb.y, w: Math.max(vb.w, cx.x0 + alvL.w - vb.x), h: vb.h + alvL.h + 3 * k }; }
     var p = [];
     /* P6 — GANCHO: com `extra.p6` (js/bimmodelovista.js) o corpo do desenho sai pelos
        ESTILOS DE OBJETO RA (pena em mm por categoria, padrão de linha, preenchimento por
        material, meio-tom); sem ele, o desenho de sempre */
-    var p6 = extra && extra.p6 ? p6Corpo(d, e, extra.p6) : null;
+    var p6 = extra && extra.p6 ? p6Corpo(d, e, extra.p6, alvM ? alvM.frente : "") : null;
     p.push('<svg xmlns="http://www.w3.org/2000/svg" class="d2-svg" data-d2-tipo="' + esc(d.tipo) + '" viewBox="' + n4(vb.x) + " " + n4(vb.y) + " " + n4(vb.w) + " " + n4(vb.h) + '" preserveAspectRatio="xMidYMid meet"' + (p6 ? ' data-d2-p6="1"' : "") + ">");
     p.push("<defs>" +
       '<pattern id="d2-hach" patternUnits="userSpaceOnUse" width="' + n4(1.6 * k) + '" height="' + n4(1.6 * k) + '" patternTransform="rotate(45)">' +
@@ -835,6 +842,7 @@
       (d.linhas || []).forEach(function (l) { lin += "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); });
       if (lin) p.push('<path d="' + lin + '" class="d2-vista" stroke-width="' + pena.vista + '" ' + NS + "/>");
     }
+    if (alvM && alvM.frente) p.push(alvM.frente);
     /* 2) o que é CORTADO — preenchimento + contorno na pena grossa */
     var fill = fillCorte(e.preenchimento);
     var fechados = "", abertos = "", fase = {}, porCatC = {}, soCheio = "";
@@ -886,6 +894,8 @@
     if (!conv && d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto", extra && extra.p6 && extra.p6.penas));
     /* 2a-bis) BLOCOS NA PLANTA: por cima das camadas; a instalação (p6.cima) volta por cima dos blocos — o tubo tem de continuar legível */
     if (blocos) p.push(blocos.svg);
+    if (alvM && alvM.corte) p.push(alvM.corte);
+    if (alvL) p.push(alvL.svg);
     if (p6 && p6.cima) p.push('<g class="d2-p6 d2-p6-cima">' + p6.cima + "</g>");
     /* 2b) INSTALAÇÕES (B5, js/biminst.js planta): o eixo de cada trecho na cor do
        sistema (acima do corte, tracejado), prumadas, conexões e peças, e o
@@ -927,7 +937,7 @@
       if (AN5 && AN5.svgPlanta) p.push(AN5.svgPlanta(d.anotacao, e, pena));
     }
     if (e.titulo && extra && extra.titulo) {
-      var ty = cx.y1 + m * 0.62 + (e.titulo ? 6 * k : 0);
+      var ty = tyV;
       p.push('<g class="d2-titulo">' + txt(cx.x0, ty, 3.4 * k, esc(String(extra.titulo).toUpperCase()), "d2-tit-tx") +
         '<line x1="' + n4(cx.x0) + '" y1="' + n4(ty + 1.2 * k) + '" x2="' + n4(cx.x0 + Math.max(40 * k, (cx.x1 - cx.x0) * 0.4)) + '" y2="' + n4(ty + 1.2 * k) + '" stroke-width="' + pena.corte + '" ' + NS + ' class="d2-tit-l"/>' +
         txt(cx.x0, ty + 4.6 * k, 2.4 * k, "ESC 1:" + e.escala, "d2-tit-esc") + "</g>");
@@ -1671,7 +1681,7 @@
     return o;
   }
   /* o corpo do desenho (o que se VÊ e o que é CORTADO) agrupado por chave de estilo */
-  function p6Corpo(d, e, p6) {
+  function p6Corpo(d, e, p6, alvFrente) {
     var k = e.escala / 1000, est = p6.estilos || {}, penas = p6.penas, gL = {}, gF = {}, gA = {}, usados = {}, defs = "", gB = p6Paredes(d, e), gT = {}, gR = {}, temS = {};   /* gB: as bordas das paredes unidas · gT/temS: o traço, quando há pedaço recortado (só preenche) · gR: os lados desse pedaço */
     function st(key) { return est[key] || est._ || { proj: 2, corte: 3, cor: "#000000", padrao: "continua", preench: "vazio" }; }
     (d.linhas || []).forEach(function (l, i) {
@@ -1707,6 +1717,7 @@
        o tubo embutido na parede aparece por cima da hachura, como na prancha hidrossanitária */
     var ehInst = function (key) { return key.indexOf("|inst:") >= 0; };
     Object.keys(gL).sort().forEach(function (key) { if (!ehInst(key)) linhaP6(key); });
+    if (alvFrente) corpo += alvFrente;   /* a alvenaria de frente (js/alvcorte.js): por cima do que se vê, por baixo do que está cortado e da instalação */
     var chC = {}, imgFeita = !(d.instImagens && d.instImagens.length); Object.keys(gF).concat(Object.keys(gA)).forEach(function (x) { chC[x] = 1; });
     /* o corte da instalação depois do da arquitetura (o tubo embutido não some debaixo da hachura da parede) */
     /* entre os de instalação, a ORDEM da apresentação vai depois de "|inst:" (p1 tubo, p2 conexão/caixa, p3 prumada) — o
@@ -1779,7 +1790,8 @@
     /* 26/12/2026 (print do Rogério: "a parede, ela tá cortando"): a PAREDE EM CAMADAS também é pintada depois deste corpo (svgWoodFrame) e cobria o tubo
        embutido e o que atravessa. Com camada ou com bloco, a instalação volta por cima, com o contorno da parede em transparência sobre ela. */
     var temBloco = !!(d.blocos && d.blocos.length), temCamada = !!(d.wf && d.wf.length);
-    if ((temBloco || temCamada) && !e.convencao && d.tipo === "planta") {
+    var temAlv = d.tipo === "corte" && !!(d.alvMontagem && d.alvMontagem.corte && d.alvMontagem.corte.length);   /* a seção dos blocos também é pintada depois: o tubo volta por cima */
+    if ((((temBloco || temCamada) && d.tipo === "planta") || temAlv) && !e.convencao) {
       cima = corpo.slice(corteCima); corpo = corpo.slice(0, corteCima);
       /* o PILAR embutido na alvenaria: a fiada não o conhece — ele volta por cima para não sumir sob os blocos */
       if (temBloco) Object.keys(gF).sort().forEach(function (key) {

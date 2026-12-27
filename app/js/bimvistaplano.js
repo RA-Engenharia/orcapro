@@ -283,7 +283,7 @@
 
   var BimVistaPlano = {
     quadro: quadro, paraMundo: paraMundo, daVista: daVista, profundidade: profundidade, raio: raio, nivelNaCota: nivelNaCota,
-    profundidadeDaPeca: profundidadeDaPeca, cantos8: cantos8, fecho: fecho, projetarCaixa: projetarCaixa, naVista: naVista, geometria: geometria, paredeNoRaio: paredeNoRaio,
+    profundidadeDaPeca: profundidadeDaPeca, cantos8: cantos8, pontos3d: pontos3d, fecho: fecho, projetarCaixa: projetarCaixa, naVista: naVista, geometria: geometria, paredeNoRaio: paredeNoRaio,
     ferramentaNaVista: ferramentaNaVista, NOME: NOME, RECUSA: RECUSA, DIRETO_CORTE: DIRETO_CORTE, dist2: dist2
   };
   global.BimVistaPlano = BimVistaPlano;
