@@ -13028,7 +13028,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
            era cortada; a categoria (linhasIfc) e a peça (linhasUd) de cada aresta ficavam e TODAS as arestas depois da 1ª peça com fase
            levavam a peça e a categoria de outra (22.870 de 26.678 arestas da planta a metros da própria peça: pena/camada de outra
            categoria, o clique na linha pegando outra peça). */
-        if (m.userData._fase && linhas.length > l0p10) { var lf = linhasFase[m.userData._fase] || (linhasFase[m.userData._fase] = []); linhas.splice(l0p10).forEach(function (q) { lf.push(q); }); linhasIfc.splice(l0p10); if (udT) linhasUd.splice(l0p10); }
+        /* ⚠ PASSE DAS INSTALAÇÕES (26/12/2026): a bacia, a caixa de inspeção e o equipamento EXISTENTES ficam na lista comum — já saem em
+           meio-tom, com a peça no traço (clique, V/G). Ido para a lista à parte, o passe de fora não os recebia e, na reforma, toda louça
+           existente sumia da planta. O demolido e o temporário seguem à parte (convenção de cor e tracejado) e são recolhidos lá. */
+        if (m.userData._fase && !(def._soInst && m.userData._fase === 'existente') && linhas.length > l0p10) { var lf = linhasFase[m.userData._fase] || (linhasFase[m.userData._fase] = []); linhas.splice(l0p10).forEach(function (q) { lf.push(q); }); linhasIfc.splice(l0p10); if (udT) linhasUd.splice(l0p10); }
     }
     /* REVESTIMENTO COM VOLUME: de cima, a espessura (e a paginação do piso); de frente, o contorno de cada pedra; no corte, a seção de cada peça,
        fechada na face da parede (a pedra não tem fundo: sem fechar, a seção saía aberta e sem preenchimento). A planta de muro corta pelo corpo simples dela. */
@@ -13351,6 +13354,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
                 linhas.push(l); linhasIfc.push((rI.linhasIfc || [])[il] || ''); instVet.solidos++; lcDepois++;
                 if (p6Tag) linhasUd.push({ t: ud2.t, u: ud2.u, inst: estS(ud2.u) });
               });
+            });
+            /* o demolido e o temporário do passe (js/bimp10ui.js) entram na convenção de fases da vista, com o mesmo enxugamento de traços */
+            Object.keys(rI.linhasFase || {}).forEach(function (stF) {
+              var lsF = rI.linhasFase[stF], rF = null; try { rF = simpl ? simpl(lsF, 0.003) : null; } catch (eFs) { rF = null; }
+              linhasFase[stF] = (linhasFase[stF] || []).concat(rF && rF.linhas ? rF.linhas : lsF);
             });
             if (lcAntes) instVet.loucaTracos = { antes: lcAntes, depois: lcDepois, pecas: ordPeca.length, ms: Math.round(performance.now() - lcT0) };
           }

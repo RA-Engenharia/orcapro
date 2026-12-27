@@ -25,6 +25,7 @@
   var FAM_PISCINA = "ra-piscina-splash-tradicional", FAM_CASA = "ra-casa-maquinas-dry-pump";
   var AFASTA = 0.12;       /* da borda de fibra ao eixo da vala (a folga da cava é 0,20) */
   var Y_SUCCAO = -0.66, Y_RETORNO = -0.72, Y_DRENO = -0.30, Y_TAMPADO = -0.05;
+  var DESVIO_RETORNO = 0.08;   /* o retorno corre 8 cm por fora da sucção: na mesma linha, as subidas do ralo e dos bocais furavam o outro tubo (Casa 487, 26/12/2026) */
   var MAT_SUCCAO = "PVC branco", MAT_RETORNO = "PVC marrom";
 
   function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
@@ -127,7 +128,7 @@
   function tubosDe(piscina, casa, vP, vC) {
     var G = dep("PiscinaGeo", "./piscinageo.js"); if (!G) return [];
     var pp = G.portasPiscina(vP), pc = G.portasDryPump(vC);
-    var V = new Vala(vP.Comprimento / 2 + AFASTA, vP.Largura / 2 + AFASTA);
+    var V = new Vala(vP.Comprimento / 2 + AFASTA, vP.Largura / 2 + AFASTA), VR = new Vala(V.hx + DESVIO_RETORNO, V.hz + DESVIO_RETORNO);
     /* a porta da casa em coordenadas locais da piscina (a altura segue relativa) */
     function daCasa(p) {
       var m = paraMundo(casa, p), l = paraLocal(piscina, m[0], m[2]);
@@ -152,8 +153,8 @@
       return c;
     }
     function mundo(lista) { return semDobra(lista).map(function (q) { return paraMundo(piscina, q); }); }
-    function ate(porta, y) {           /* porta da casa → desce à vala → L até o retângulo: devolve o trecho e o ponto em que chegou */
-      var P = daCasa(porta), E = V.projeta(P), trecho = [{ x: P.x, y: P.y, z: P.z }, { x: P.x, y: y, z: P.z }];
+    function ate(porta, y, W) {           /* porta da casa → desce à vala → L até o retângulo: devolve o trecho e o ponto em que chegou */
+      var P = daCasa(porta), E = W.projeta(P), trecho = [{ x: P.x, y: P.y, z: P.z }, { x: P.x, y: y, z: P.z }];
       if (Math.abs(E.x - P.x) > 1e-6 && Math.abs(E.z - P.z) > 1e-6) trecho.push({ x: E.x, y: y, z: P.z });
       trecho.push({ x: E.x, y: y, z: E.z });
       return { trecho: trecho, E: E };
@@ -163,7 +164,7 @@
 
     /* SUCÇÃO: casa → skimmer */
     var dn1 = vP.DN_succao || 0.04, dn2 = vP.DN_retorno || 0.025;
-    var S = ate(pc.succao, Y_SUCCAO), Psk = { x: pp.skimmer.x, z: zl };
+    var S = ate(pc.succao, Y_SUCCAO, V), Psk = { x: pp.skimmer.x, z: zl };
     var trS = S.trecho.concat(comY(V.caminho(S.E, Psk).slice(1), Y_SUCCAO));
     trS.push({ x: pp.skimmer.x, y: Y_SUCCAO, z: pp.skimmer.z }, { x: pp.skimmer.x, y: pp.skimmer.y, z: pp.skimmer.z });
     linha("succao", "Piscina: sucção DN 40 (skimmer)", MAT_SUCCAO, dn1, trS);
@@ -175,12 +176,12 @@
     linha("aspiracao", "Piscina: aspiração DN 40", MAT_SUCCAO, dn1, [{ x: pp.aspiracao.x, y: pp.aspiracao.y, z: pp.aspiracao.z }, { x: pp.aspiracao.x, y: pp.aspiracao.y, z: zl }, { x: pp.aspiracao.x, y: Y_SUCCAO, z: zl }]);
 
     /* RETORNO: casa → 1º bocal → 2º bocal, com a subida de cada um */
-    var R = ate(pc.retorno, Y_RETORNO), bocais = arr(pp.retornos).map(function (b) { return { b: b, q: { x: b.x, z: zl } }; });
-    bocais.sort(function (a, b) { return Math.abs(V.s(a.q) - V.s(R.E)) - Math.abs(V.s(b.q) - V.s(R.E)); });
+    var R = ate(pc.retorno, Y_RETORNO, VR), zr = lado * VR.hz, bocais = arr(pp.retornos).map(function (b) { return { b: b, q: { x: b.x, z: zr } }; });
+    bocais.sort(function (a, b) { return Math.abs(VR.s(a.q) - VR.s(R.E)) - Math.abs(VR.s(b.q) - VR.s(R.E)); });
     var trR = R.trecho.slice(), atual = R.E;
-    bocais.forEach(function (bq) { trR = trR.concat(comY(V.caminho(atual, bq.q).slice(1), Y_RETORNO)); atual = bq.q; });
+    bocais.forEach(function (bq) { trR = trR.concat(comY(VR.caminho(atual, bq.q).slice(1), Y_RETORNO)); atual = bq.q; });
     linha("retorno", "Piscina: retorno DN 25", MAT_RETORNO, dn2, trR);
-    bocais.forEach(function (bq, i) { linha("retorno-" + (i + 1), "Piscina: bocal de retorno " + (i + 1), MAT_RETORNO, dn2, [{ x: bq.q.x, y: Y_RETORNO, z: zl }, { x: bq.q.x, y: bq.b.y, z: zl }, { x: bq.q.x, y: bq.b.y, z: bq.b.z }]); });
+    bocais.forEach(function (bq, i) { linha("retorno-" + (i + 1), "Piscina: bocal de retorno " + (i + 1), MAT_RETORNO, dn2, [{ x: bq.q.x, y: Y_RETORNO, z: zr }, { x: bq.q.x, y: bq.b.y, z: zr }, { x: bq.q.x, y: bq.b.y, z: bq.b.z }]); });
 
     /* DRENAGEM (ponto de descarga: projeto hidráulico) e HIDROTERAPIA (sem jato neste modelo: registro tampado) */
     var Dp = daCasa(pc.drenagem);
@@ -196,6 +197,8 @@
     ehDerivado: function (id) { return /^psc-tubo:/.test(String(id)); },
     aplicar: function (saida) {
       var fams = arr(saida && saida.familias), P = fams.filter(function (f) { return f.famId === FAM_PISCINA; }), C = fams.filter(function (f) { return f.famId === FAM_CASA; });
+      /* ⚠ sobra do partir automático (até a 1.2.626) gravada no projeto: com este id só vale o tubo gerado aqui embaixo. Limpa ao abrir, sem mexer no arquivo */
+      var ins = saida && saida.instalacoes; if (ins && Array.isArray(ins.trechos)) ins.trechos = ins.trechos.filter(function (t) { return !t || !PiscinaDeriv.ehDerivado(t.id); });
       if (!P.length && !C.length) return;
       var vols = arr(saida.volumes), G = dep("PiscinaGeo", "./piscinageo.js");
       /* 1) recorte */

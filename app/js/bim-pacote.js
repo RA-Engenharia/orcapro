@@ -9775,7 +9775,7 @@ ini = -1;
 }
 }
 }
-if (m.userData._fase && linhas.length > l0p10) { var lf = linhasFase[m.userData._fase] || (linhasFase[m.userData._fase] = []); linhas.splice(l0p10).forEach(function (q) { lf.push(q); }); linhasIfc.splice(l0p10); if (udT) linhasUd.splice(l0p10); }
+if (m.userData._fase && !(def._soInst && m.userData._fase === 'existente') && linhas.length > l0p10) { var lf = linhasFase[m.userData._fase] || (linhasFase[m.userData._fase] = []); linhas.splice(l0p10).forEach(function (q) { lf.push(q); }); linhasIfc.splice(l0p10); if (udT) linhasUd.splice(l0p10); }
 }
 function revest2d(m, udT, corta) {
 var g = m.geometry, r = g.rev || {}, L = g.rev2d, deitada = Math.abs(m.rotation.x) > 0.5;
@@ -10018,6 +10018,10 @@ var il = g.i[rs.origem[q]] != null ? g.i[rs.origem[q]] : g.i[0], ud2 = (rI.linha
 linhas.push(l); linhasIfc.push((rI.linhasIfc || [])[il] || ''); instVet.solidos++; lcDepois++;
 if (p6Tag) linhasUd.push({ t: ud2.t, u: ud2.u, inst: estS(ud2.u) });
 });
+});
+Object.keys(rI.linhasFase || {}).forEach(function (stF) {
+var lsF = rI.linhasFase[stF], rF = null; try { rF = simpl ? simpl(lsF, 0.003) : null; } catch (eFs) { rF = null; }
+linhasFase[stF] = (linhasFase[stF] || []).concat(rF && rF.linhas ? rF.linhas : lsF);
 });
 if (lcAntes) instVet.loucaTracos = { antes: lcAntes, depois: lcDepois, pecas: ordPeca.length, ms: Math.round(performance.now() - lcT0) };
 }

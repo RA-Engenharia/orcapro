@@ -8,7 +8,8 @@
  * O QUE FAZ. Só PROPÕE: a tela mostra a prévia, Enter grava num lote e um Ctrl+Z desfaz. ⚠ Nunca roda sozinho — o desenho salvo é da pessoa.
  *  - SAÍDA (e entrada): a ponta vai até o ponto novo e a parte do barrilete presa a ela anda junto, na mesma direção e distância; o tubo que corre nessa direção
  *    só encurta ou estica. Nenhum DN muda e nada é apagado (a peça embutida no tubo — registro — é regravada no lugar novo).
- *  - EXTRAVASOR e LIMPEZA: o tubo fica onde está; quem se ajusta é o FURO da caixa (Ad_/Ang_/Y_ da instância), que é o que o Traçar grava hoje.
+ *  - EXTRAVASOR e LIMPEZA: na caixa antiga o tubo fica onde está; quem se ajusta é o FURO da caixa (Ad_/Ang_/Y_ da instância), que é o que o Traçar grava hoje.
+ *    Na caixa que já guarda o furo (foi ela que mudou de lugar) é o tubo que vai atrás, como na saída.
  *  - O que não dá para andar (tubo inclinado em planta, preso noutro aparelho, sem comprimento, bateria noutro tubo) volta em `restam`, com o motivo.
  *
  * API
@@ -31,6 +32,7 @@
     tuboMin: 0.05,      // hid:ok m: o tubo que encurta fica com pelo menos isto (entre as duas conexões)
     reto: 0.98,         // hid:ok cosseno: o tubo corre na direção do movimento (aceita o caimento do barrilete)
     cruzado: 0.1,       // hid:ok cosseno: o tubo é perpendicular ao movimento
+    furoAltura: 0.01,   // hid:ok m: até aqui o furo da caixa pode acompanhar o tubo sem mudar de altura
     furoFora: 0.05      // hid:ok m: a ponta do extravasor/limpeza está na face da caixa (mais ou menos isto)
   };
   var FAMILIA = /^(ra-caixa-dagua|hid-caixa-dagua|hid-reservatorio-tanque|hid-cisterna)$/;
@@ -78,7 +80,7 @@
   }
 
   /* a parte da rede presa à ponta N anda o vetor `V`. `T` = { id: { p1, p2 } } (cópia; é alterada). Devolve { ok, motivo, mudou, pecas } */
-  function andar(T, ordem, N, V, lig, TOL) {
+  function andar(T, ordem, N, V, lig, TOL, descidaLivre) {
     var D = Math.sqrt(V.x * V.x + V.y * V.y + V.z * V.z), mexe = {}, vistoT = {}, pecas = {}, fila = [], motivo = null;
     function chave(id, q) { return id + "|" + q; }
     function pontasEm(p) { var L = []; ordem.forEach(function (id) { ["p1", "p2"].forEach(function (q) { if (d3(T[id][q], p) <= TOL) L.push({ id: id, q: q }); }); }); return L; }
@@ -99,6 +101,9 @@
       var c = ao(t), temTe = ordem.some(function (id) { return id !== a.id && ["p1", "p2"].some(function (q) { return noMeio(T[id][q], t, TOL); }); });
       if (c >= GEO.reto && !a.cabeca) {
         if (temTe) { motivo = "há um tê no meio do tubo " + a.id; continue; }
+        /* a descida livre do extravasor/limpeza (15 cm) não tem o que encurtar: a ponta de baixo não prende em nada e anda junto */
+        var oq = outra(a.q), dm = (t[a.q].x - t[oq].x) * V.x + (t[a.q].y - t[oq].y) * V.y + (t[a.q].z - t[oq].z) * V.z;
+        if (descidaLivre && dm < 0 && L - D < GEO.tuboMin && pontasEm(t[oq]).length === 1 && !arr(lig[chave(a.id, oq)]).length) por(a.id, oq, false);
         continue;   /* corre na direção do movimento: só encurta ou estica */
       }
       if (c > GEO.cruzado && c < GEO.reto) { motivo = "o tubo " + a.id + " está em ângulo com a saída da caixa"; continue; }
@@ -152,14 +157,20 @@
       bocas.forEach(function (a) { var k = a.id + "|" + a.q; lig[k] = arr(lig[k]).filter(function (l) { return l.peca !== p; }); lig[k].push({ peca: p, preso: false, outras: bocas.filter(function (b) { return b !== a; }) }); });
     });
 
-    /* 1) SAÍDA e ENTRADA: a ponta e o que está preso a ela andam */
-    A.saidas.forEach(function (s) {
+    /* A CAIXA QUE MUDOU DE LUGAR (26/12/2026: a caixa desceu e o barrilete ficou). A caixa que já guarda onde está o furo (Y_ na instância) não é a
+       antiga: quem saiu do lugar foi ela, e o tubo é que vai atrás. ⚠ Levar o furo até o tubo deixava a limpeza 15 cm acima do fundo (a caixa não esvazia) e o
+       extravasor acima da entrada. O furo só acompanha o tubo quando a altura dele não muda. */
+    var peloTubo = [], peloFuro = [];
+    A.furos.forEach(function (s) { (f && f.inst && f.inst["Y_" + s.porta] != null ? peloTubo : peloFuro).push(s); });
+
+    /* 1) SAÍDA e ENTRADA (e o furo de lugar guardado): a ponta e o que está preso a ela andam */
+    A.saidas.concat(peloTubo).forEach(function (s) {
       var foto = {}; ordem.forEach(function (id) { foto[id] = { p1: T[id].p1, p2: T[id].p2 }; });
       function voltar() { ordem.forEach(function (id) { T[id] = foto[id]; }); }
       function tentar(passos) {
         var o = { ruim: null, mud: {}, pcs: {} }, N = { x: s.de.x, y: s.de.y, z: s.de.z };
         passos.forEach(function (V) {
-          if (o.ruim) return; var r = andar(T, ordem, N, V, lig, TOL); if (!r.ok) { o.ruim = r.motivo; return; }
+          if (o.ruim) return; var r = andar(T, ordem, N, V, lig, TOL, !!PORTAS[s.porta].furo); if (!r.ok) { o.ruim = r.motivo; return; }
           N = { x: N.x + V.x, y: N.y + V.y, z: N.z + V.z }; r.mudou.forEach(function (id) { o.mud[id] = 1; }); r.pecas.forEach(function (p) { var q = o.pcs[p] = o.pcs[p] || { x: 0, y: 0, z: 0 }; q.x += V.x; q.y += V.y; q.z += V.z; });
         });
         if (o.ruim) voltar(); return o;
@@ -178,9 +189,9 @@
           if (novo) ruim = "o tubo " + novo.a.id + " entraria no tubo " + novo.b.id;
         }
       }
-      if (ruim) { voltar(); restam.push({ porta: s.porta, motivo: ruim }); return; }
+      if (ruim) { voltar(); if (PORTAS[s.porta].furo && Math.abs(dV.y) <= GEO.furoAltura) { peloFuro.push(s); return; } restam.push({ porta: s.porta, motivo: ruim }); return; }
       Object.keys(mud).forEach(function (id) { mudados[id] = 1; }); Object.keys(pcs).forEach(function (p) { pecasM[p] = pcs[p]; });
-      textos.push("a " + PORTAS[s.porta].nome + " da caixa " + A.caixa + ": a ponta de " + s.trecho + " anda " + cm(s.dist) + " cm até o ponto da caixa, com " + (Object.keys(mud).length - 1) + " tubo(s) preso(s) a ela; nenhum DN muda");
+      textos.push((s.porta === "extravasor" ? "o " : "a ") + PORTAS[s.porta].nome + " da caixa " + A.caixa + ": a ponta de " + s.trecho + " anda " + cm(s.dist) + " cm até o ponto da caixa, com " + (Object.keys(mud).length - 1) + " tubo(s) preso(s) a ela; nenhum DN muda");
     });
     /* as ops: o tubo com a peça em linha volta inteiro e a peça é regravada nele (é o que o editor sabe refazer) */
     var feito = {};
@@ -197,10 +208,10 @@
 
     /* 2) EXTRAVASOR e LIMPEZA: o furo da caixa acompanha o tubo */
     var inst = {}, nomes = [];
-    if (A.furos.length && f) {
+    if (peloFuro.length && f) {
       var av = null; try { av = e.avaliarFam(f.famId, f.tipoId, f.inst || {}); } catch (eA) { av = null; }
       var V = (av && av.valores) || {}, yB = num(f.inst && f.inst.y != null ? f.inst.y : f.y, 0), rot = num(f.rotY, 0), Rx = Math.max(num(V.Diametro, 0), num(V.Diametro_corpo, 0)) / 2;
-      A.furos.forEach(function (s) {
+      peloFuro.forEach(function (s) {
         var K = s.porta === "extravasor" ? "extravasor" : "limpeza", t = orig[s.trecho], dx = s.de.x - num(f.x, 0), dz = s.de.z - num(f.z, 0), Rt = Math.hypot(dx, dz);
         if (V["Ad_" + K] === undefined) { restam.push({ porta: s.porta, motivo: "esta família de caixa não guarda a posição do furo" }); return; }
         if (!(Rx > 0) || Math.abs(Rt - Rx) > GEO.furoFora + num(t.dn, 0) / 2000) { restam.push({ porta: s.porta, motivo: "a ponta de " + s.trecho + " está a " + cm(Math.abs(Rt - Rx)) + " cm da parede da caixa" }); return; }   // hid:ok DN mm → raio m

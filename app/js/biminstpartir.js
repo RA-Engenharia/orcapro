@@ -71,7 +71,10 @@
   function ponto(E, s) { return { x: r4(E.o.x + E.u.x * s), y: r4(E.o.y + E.u.y * s), z: r4(E.o.z + E.u.z * s) }; }
 
   /* tubo que pode ser partido: rígido, de seção redonda, fora de eletroduto/duto */
+  /* ⚠ 26/12/2026: tubo DERIVADO (o da piscina, js/piscinaderiv.js) nasce de novo a cada leitura do modelo, então cortá-lo não o corta: o 1º pedaço era coberto pelo tubo inteiro
+     na leitura seguinte e o 2º ficava gravado. Cada peça nova no projeto deixava mais um pedaço (um projeto real chegou a 129 tubos iguais, um em cima do outro). */
   function partivel(I, t) {
+    if (t.derivado) return false;
     var M = I.MATERIAIS[t.material], S = I.SISTEMAS[t.sistema];
     return !!(M && S && !M.secao && !M.flexivel && !GRUPOS_FORA[S.grupo]);
   }

@@ -4515,11 +4515,13 @@
       });
       return r;
     }
-    function segue(t0, q0, sis) {   /* busca em largura a partir da ponta de fora */
+    /* ⚠ O ESGOTO SÓ É SEGUIDO NO SENTIDO DO ESCOAMENTO (26/12/2026): na junção, a busca subia pelo ramal da pia e a bacia "ia para a caixa de gordura" */
+    function corre(de, ate, rumo) { return !rumo || (ate.y - de.y) * rumo <= 1e-4; }   // hid:ok 0,1 mm: em nível conta nos dois sentidos
+    function segue(t0, q0, sis, rumo) {   /* busca em largura a partir da ponta de fora; rumo: 1 desce, -1 sobe, 0 tanto faz (água) */
       var fila = [{ t: t0, q: q0 }], vis = {}; vis[t0.id] = 1;
       while (fila.length) {
         var e = fila.shift(), d = nomeDe(e.t, e.q); if (d) return d;
-        arr(viz[ch(e.q)]).forEach(function (v) { if (vis[v.t.id] || dentro[v.t.id] || v.t.sistema !== sis) return; vis[v.t.id] = 1; fila.push({ t: v.t, q: v.ate }); });
+        arr(viz[ch(e.q)]).forEach(function (v) { if (vis[v.t.id] || dentro[v.t.id] || v.t.sistema !== sis || !corre(e.q, v.ate, rumo)) return; vis[v.t.id] = 1; fila.push({ t: v.t, q: v.ate }); });
       }
       return null;
     }
@@ -4528,9 +4530,9 @@
       var t = it.t.inteiro || it.t, agua = /^agua/.test(t.sistema);   /* o tubo em pé cortado no piso ou no teto do pavimento: a busca parte da ponta DELE, não do corte */
       function saiDaVista(p, q, cortou) { return cortou || Math.abs(p.y - q.y) > 0.01; }   // hid:ok 1 cm: a ponta do trecho está fora do desenho
       [[saiDaVista(t.p1, it.q1, it.ta > 1e-6), it.q1, t.p1, t.p2], [saiDaVista(t.p2, it.q2, it.tb < 1 - 1e-6), it.q2, t.p2, t.p1]].forEach(function (e) {
-        var fora = e[0], d = null;
-        if (fora) d = segue(t, e[2], t.sistema);
-        else { var vz = arr(viz[ch(e[2])]).filter(function (v) { return v.t.id !== t.id && v.t.sistema === t.sistema; }), ext = vz.filter(function (v) { return !dentro[v.t.id]; }); if (ext.length) d = segue(ext[0].t, ext[0].ate, t.sistema); }
+        var fora = e[0], d = null, rumo = agua ? 0 : (e[2].y <= e[3].y + 1e-6 ? 1 : -1);
+        if (fora) d = segue(t, e[2], t.sistema, rumo);
+        else { var vz = arr(viz[ch(e[2])]).filter(function (v) { return v.t.id !== t.id && v.t.sistema === t.sistema; }), ext = vz.filter(function (v) { return !dentro[v.t.id] && corre(e[2], v.ate, rumo); }); if (ext.length) d = segue(ext[0].t, ext[0].ate, t.sistema, rumo); }
         if (!d) return;
         var vai = agua ? !/d'água|hidrômetro|aquecedor/.test(d[2]) : e[2].y <= e[3].y + 1e-6;   /* esgoto corre para a ponta mais baixa; a água vem do reservatório, do hidrômetro ou do aquecedor */
         var s = vai ? "Vai para " + d[1] + " " + d[2] : "Vem d" + d[1] + " " + d[2]; if (ja[s]) return; ja[s] = 1;

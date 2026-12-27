@@ -38454,11 +38454,12 @@ for (var i = 0; i < DESTINOS.length && !r; i++) if (DESTINOS[i][0].test(id)) r =
 });
 return r;
 }
-function segue(t0, q0, sis) {
+function corre(de, ate, rumo) { return !rumo || (ate.y - de.y) * rumo <= 1e-4; }
+function segue(t0, q0, sis, rumo) {
 var fila = [{ t: t0, q: q0 }], vis = {}; vis[t0.id] = 1;
 while (fila.length) {
 var e = fila.shift(), d = nomeDe(e.t, e.q); if (d) return d;
-arr(viz[ch(e.q)]).forEach(function (v) { if (vis[v.t.id] || dentro[v.t.id] || v.t.sistema !== sis) return; vis[v.t.id] = 1; fila.push({ t: v.t, q: v.ate }); });
+arr(viz[ch(e.q)]).forEach(function (v) { if (vis[v.t.id] || dentro[v.t.id] || v.t.sistema !== sis || !corre(e.q, v.ate, rumo)) return; vis[v.t.id] = 1; fila.push({ t: v.t, q: v.ate }); });
 }
 return null;
 }
@@ -38467,9 +38468,9 @@ if (it.tipo !== "tubo" || !it.q1 || it.t.sistema === "ventilacao") return;
 var t = it.t.inteiro || it.t, agua = /^agua/.test(t.sistema);
 function saiDaVista(p, q, cortou) { return cortou || Math.abs(p.y - q.y) > 0.01; }
 [[saiDaVista(t.p1, it.q1, it.ta > 1e-6), it.q1, t.p1, t.p2], [saiDaVista(t.p2, it.q2, it.tb < 1 - 1e-6), it.q2, t.p2, t.p1]].forEach(function (e) {
-var fora = e[0], d = null;
-if (fora) d = segue(t, e[2], t.sistema);
-else { var vz = arr(viz[ch(e[2])]).filter(function (v) { return v.t.id !== t.id && v.t.sistema === t.sistema; }), ext = vz.filter(function (v) { return !dentro[v.t.id]; }); if (ext.length) d = segue(ext[0].t, ext[0].ate, t.sistema); }
+var fora = e[0], d = null, rumo = agua ? 0 : (e[2].y <= e[3].y + 1e-6 ? 1 : -1);
+if (fora) d = segue(t, e[2], t.sistema, rumo);
+else { var vz = arr(viz[ch(e[2])]).filter(function (v) { return v.t.id !== t.id && v.t.sistema === t.sistema; }), ext = vz.filter(function (v) { return !dentro[v.t.id] && corre(e[2], v.ate, rumo); }); if (ext.length) d = segue(ext[0].t, ext[0].ate, t.sistema, rumo); }
 if (!d) return;
 var vai = agua ? !/d'água|hidrômetro|aquecedor/.test(d[2]) : e[2].y <= e[3].y + 1e-6;
 var s = vai ? "Vai para " + d[1] + " " + d[2] : "Vem d" + d[1] + " " + d[2]; if (ja[s]) return; ja[s] = 1;
@@ -57489,6 +57490,7 @@ alcanceMarca: 2,
 tuboMin: 0.05,
 reto: 0.98,
 cruzado: 0.1,
+furoAltura: 0.01,
 furoFora: 0.05
 };
 var FAMILIA = /^(ra-caixa-dagua|hid-caixa-dagua|hid-reservatorio-tanque|hid-cisterna)$/;
@@ -57527,7 +57529,7 @@ if (R.saidas.length || R.furos.length) out.push(R);
 });
 return out;
 }
-function andar(T, ordem, N, V, lig, TOL) {
+function andar(T, ordem, N, V, lig, TOL, descidaLivre) {
 var D = Math.sqrt(V.x * V.x + V.y * V.y + V.z * V.z), mexe = {}, vistoT = {}, pecas = {}, fila = [], motivo = null;
 function chave(id, q) { return id + "|" + q; }
 function pontasEm(p) { var L = []; ordem.forEach(function (id) { ["p1", "p2"].forEach(function (q) { if (d3(T[id][q], p) <= TOL) L.push({ id: id, q: q }); }); }); return L; }
@@ -57547,6 +57549,8 @@ var L = d3(t.p1, t.p2); if (!(L > EPS)) { por(a.id, outra(a.q), a.cabeca); conti
 var c = ao(t), temTe = ordem.some(function (id) { return id !== a.id && ["p1", "p2"].some(function (q) { return noMeio(T[id][q], t, TOL); }); });
 if (c >= GEO.reto && !a.cabeca) {
 if (temTe) { motivo = "há um tê no meio do tubo " + a.id; continue; }
+var oq = outra(a.q), dm = (t[a.q].x - t[oq].x) * V.x + (t[a.q].y - t[oq].y) * V.y + (t[a.q].z - t[oq].z) * V.z;
+if (descidaLivre && dm < 0 && L - D < GEO.tuboMin && pontasEm(t[oq]).length === 1 && !arr(lig[chave(a.id, oq)]).length) por(a.id, oq, false);
 continue;
 }
 if (c > GEO.cruzado && c < GEO.reto) { motivo = "o tubo " + a.id + " está em ângulo com a saída da caixa"; continue; }
@@ -57595,13 +57599,15 @@ Object.keys(acess).forEach(function (p) {
 var o = acess[p], m = num(o.comprimento, 0) / 2 + TOL, bocas = []; ordem.forEach(function (id) { if (id !== String(o.trecho) && id !== String(o.novoId)) return; ["p1", "p2"].forEach(function (q) { if (d3(T[id][q], { x: num(o.x, 0), y: num(o.y, 0), z: num(o.z, 0) }) <= m) bocas.push({ id: id, q: q }); }); });
 bocas.forEach(function (a) { var k = a.id + "|" + a.q; lig[k] = arr(lig[k]).filter(function (l) { return l.peca !== p; }); lig[k].push({ peca: p, preso: false, outras: bocas.filter(function (b) { return b !== a; }) }); });
 });
-A.saidas.forEach(function (s) {
+var peloTubo = [], peloFuro = [];
+A.furos.forEach(function (s) { (f && f.inst && f.inst["Y_" + s.porta] != null ? peloTubo : peloFuro).push(s); });
+A.saidas.concat(peloTubo).forEach(function (s) {
 var foto = {}; ordem.forEach(function (id) { foto[id] = { p1: T[id].p1, p2: T[id].p2 }; });
 function voltar() { ordem.forEach(function (id) { T[id] = foto[id]; }); }
 function tentar(passos) {
 var o = { ruim: null, mud: {}, pcs: {} }, N = { x: s.de.x, y: s.de.y, z: s.de.z };
 passos.forEach(function (V) {
-if (o.ruim) return; var r = andar(T, ordem, N, V, lig, TOL); if (!r.ok) { o.ruim = r.motivo; return; }
+if (o.ruim) return; var r = andar(T, ordem, N, V, lig, TOL, !!PORTAS[s.porta].furo); if (!r.ok) { o.ruim = r.motivo; return; }
 N = { x: N.x + V.x, y: N.y + V.y, z: N.z + V.z }; r.mudou.forEach(function (id) { o.mud[id] = 1; }); r.pecas.forEach(function (p) { var q = o.pcs[p] = o.pcs[p] || { x: 0, y: 0, z: 0 }; q.x += V.x; q.y += V.y; q.z += V.z; });
 });
 if (o.ruim) voltar(); return o;
@@ -57618,9 +57624,9 @@ var novo = ch.filter(function (c) { return !antes.some(function (a) { return Str
 if (novo) ruim = "o tubo " + novo.a.id + " entraria no tubo " + novo.b.id;
 }
 }
-if (ruim) { voltar(); restam.push({ porta: s.porta, motivo: ruim }); return; }
+if (ruim) { voltar(); if (PORTAS[s.porta].furo && Math.abs(dV.y) <= GEO.furoAltura) { peloFuro.push(s); return; } restam.push({ porta: s.porta, motivo: ruim }); return; }
 Object.keys(mud).forEach(function (id) { mudados[id] = 1; }); Object.keys(pcs).forEach(function (p) { pecasM[p] = pcs[p]; });
-textos.push("a " + PORTAS[s.porta].nome + " da caixa " + A.caixa + ": a ponta de " + s.trecho + " anda " + cm(s.dist) + " cm até o ponto da caixa, com " + (Object.keys(mud).length - 1) + " tubo(s) preso(s) a ela; nenhum DN muda");
+textos.push((s.porta === "extravasor" ? "o " : "a ") + PORTAS[s.porta].nome + " da caixa " + A.caixa + ": a ponta de " + s.trecho + " anda " + cm(s.dist) + " cm até o ponto da caixa, com " + (Object.keys(mud).length - 1) + " tubo(s) preso(s) a ela; nenhum DN muda");
 });
 var feito = {};
 function opT(id, p1, p2) {
@@ -57634,10 +57640,10 @@ ops.push({ op: "apagar", id: String(a.novoId) }, { op: "apagar", id: String(p) }
 });
 Object.keys(mudados).forEach(function (id) { if (!feito[id]) ops.push(opT(id, T[id].p1, T[id].p2)); });
 var inst = {}, nomes = [];
-if (A.furos.length && f) {
+if (peloFuro.length && f) {
 var av = null; try { av = e.avaliarFam(f.famId, f.tipoId, f.inst || {}); } catch (eA) { av = null; }
 var V = (av && av.valores) || {}, yB = num(f.inst && f.inst.y != null ? f.inst.y : f.y, 0), rot = num(f.rotY, 0), Rx = Math.max(num(V.Diametro, 0), num(V.Diametro_corpo, 0)) / 2;
-A.furos.forEach(function (s) {
+peloFuro.forEach(function (s) {
 var K = s.porta === "extravasor" ? "extravasor" : "limpeza", t = orig[s.trecho], dx = s.de.x - num(f.x, 0), dz = s.de.z - num(f.z, 0), Rt = Math.hypot(dx, dz);
 if (V["Ad_" + K] === undefined) { restam.push({ porta: s.porta, motivo: "esta família de caixa não guarda a posição do furo" }); return; }
 if (!(Rx > 0) || Math.abs(Rt - Rx) > GEO.furoFora + num(t.dn, 0) / 2000) { restam.push({ porta: s.porta, motivo: "a ponta de " + s.trecho + " está a " + cm(Math.abs(Rt - Rx)) + " cm da parede da caixa" }); return; }
