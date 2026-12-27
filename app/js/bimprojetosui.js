@@ -227,7 +227,7 @@
       return P().nomeLivre(this._ix, base, id);
     },
     /* `fotoDada` (gravação segura, conflito com a nuvem): guarda ESTA foto, e não a da obra — a versão que está no disco */
-    guardarAnterior: function (obraId, nome, fotoDada) {
+    guardarAnterior: function (obraId, nome, fotoDada, obraDestino) {
       var self = this, g = G(), id = String(obraId || "geral"), nObra = obraNome(id) || "";
       var falhou = function (motivo) {
         toast("Não guardei a modelagem que está na obra “" + (nObra || id) + "”: " + motivo + ". Por isso NADA foi substituído — ela continua na obra como estava.", "erro", 12000);
@@ -236,10 +236,11 @@
       if (!g || !g._opbimMontar || !global.OpFormato || !global.BimBcf) return Promise.resolve(falhou("o formato .opbim não carregou"));
       try { g._bimEdFlush(); } catch (e0) {}
       var foto = fotoDada || this.fotoObra(id), m;
-      var p = { id: uid(), nome: String(nome || this.nomeAnterior(id)), obraId: id, obraNome: nObra, criadoEm: agora() };
+      /* `obraDestino`: o projeto nasce noutro escopo (a área de teste não é obra: a cópia dela vira projeto SEM obra) */
+      var p = { id: uid(), nome: String(nome || this.nomeAnterior(id)), obraId: String(obraDestino || id), obraNome: obraDestino ? "Sem obra" : nObra, criadoEm: agora() };
       try { m = g._opbimMontar({ obraId: id, ops: foto.ops, niveis: foto.niveis, d2: foto.d2 }); }
       catch (e1) { return Promise.resolve(falhou("não consegui montar o arquivo (" + (e1 && e1.message || e1) + ")")); }
-      return this._gravarProjeto(p, m, { automatico: true, assinaturaObra: P().assinatura({ ops: foto.ops, niveis: foto.niveis }) }).then(function (r) {
+      return this._gravarProjeto(p, m, { automatico: true, assinaturaObra: obraDestino ? null : P().assinatura({ ops: foto.ops, niveis: foto.niveis }) }).then(function (r) {
         var sis = r.sistema || {}, pc = r.computador || {};
         if (!r.ok) return falhou(r.montar ? r.motivo : "no sistema, " + (sis.motivo || "falhou") + "; no computador, " + (pc.motivo || (pc.baixado ? "só baixei o arquivo, e o download não dá para conferir" : "falhou")));
         var onde = [];
@@ -250,6 +251,86 @@
         try { if (self.inicioVisivel()) self._pintarInicio(); } catch (eP) {}
         return { ok: true, id: p.id, nome: p.nome };
       }, function (e) { return falhou(String(e && e.message || e)); });
+    },
+
+    /* ========================================================= A MODELAGEM APAGADA TEM VOLTA (26/12/2026, js/bimguarda.js) */
+    /* a modelagem `ops` desta obra já é a de um projeto salvo? */
+    obraSalva: function (obraId, ops) {
+      var c = this.conferirObra(obraId);
+      if (!c || !c.salva) return false;
+      try { return JSON.stringify(this.fotoObra(obraId).ops) === JSON.stringify(ops || []); } catch (e) { return false; }
+    },
+    /* o Gestao avisa: uma modelagem foi apagada e a cópia está no banco. Da tela, a faixa oferece trazer de volta na hora. */
+    aoApagarModelagem: function (ent, daTela) {
+      this._lerApagadas();
+      if (daTela && ent && ent.motivo === "apagou") this._faixaApagada(ent);
+    },
+    _lerApagadas: function () {
+      var self = this, BG = global.BimGuarda;
+      if (!BG) return Promise.resolve([]);
+      return BG.listar(emp()).then(function (l) {
+        self._apagadas = l;
+        if (self.inicioVisivel()) self._pintarInicio();
+        return l;
+      });
+    },
+    _tirarFaixa: function () { var el = typeof document !== "undefined" ? document.getElementById("bp-apagada") : null; if (el) el.remove(); },
+    _faixaApagada: function (ent) {
+      if (typeof document === "undefined" || !document.body) return;
+      var self = this, el = document.getElementById("bp-apagada");
+      if (el) el.remove();
+      el = document.createElement("div"); el.id = "bp-apagada"; el.setAttribute("role", "alert");
+      el.innerHTML = "<span><b>A modelagem desta obra foi apagada.</b> Guardei uma cópia com " + ent.n + " operações neste aparelho.</span>" +
+        '<button type="button" class="bp-mini bp-mini-pri" data-ap="voltar">Trazer de volta</button><button type="button" class="bp-mini" data-ap="ok">Deixar apagada</button>';
+      el.addEventListener("click", function (e) {
+        var b = e.target && e.target.closest ? e.target.closest("[data-ap]") : null;
+        if (!b) return;
+        el.remove();
+        if (b.getAttribute("data-ap") === "voltar") self.trazerDeVolta(ent.id);
+      });
+      this._css();
+      document.body.appendChild(el);
+      clearTimeout(this._faixaT); this._faixaT = setTimeout(function () { try { el.remove(); } catch (e) {} }, 120000);   /* a cópia continua na tela inicial */
+    },
+    /* ⚠ NUNCA GRAVA POR CIMA DO QUE HÁ NA OBRA. Com a cena da obra vazia (acabou de apagar), a modelagem volta para o lugar dela;
+       em qualquer outro caso ela vira um projeto à parte, com nome e data, e abre pelo caminho de sempre (que pergunta e guarda). */
+    trazerDeVolta: function (id) {
+      this._tirarFaixa();
+      var self = this, g = G(), b = B(), BG = global.BimGuarda, e = emp();
+      if (!BG || !g) return Promise.resolve(false);
+      var ent = null;
+      return BG.listar(e).then(function (l) { ent = l.filter(function (x) { return x.id === id; })[0] || null; return ent ? BG.obter(e, id) : null; }).then(function (foto) {
+        if (!foto || !(foto.ops || []).length) { toast("Não achei esta cópia no banco deste aparelho.", "erro", 9000); self._lerApagadas(); return false; }
+        var obra = String(ent.obraId || "geral"), vazia = false;
+        try { vazia = String(g._bimCenaObra) === obra && !!b && !!b.editarAplicar && !(b.editarOps() || []).length && !(g._bimEdOpsDe(obra) || []).length; } catch (x) { vazia = false; }
+        if (vazia) {
+          b.editarAplicar(foto.ops);
+          g._bimAoEditar(foto.ops);
+          if (!g._bimEdFlush()) return false;   /* o recado sai do flush; a cópia continua guardada */
+          toast("A modelagem voltou: " + foto.ops.length + " operações.", "ok", 8000);
+          return BG.tirar(e, id).then(function () { self.esconderInicio(); self._lerApagadas(); return true; });
+        }
+        var semLugar = obra === "geral" || semObra(obra) || !obrasVisiveis().some(function (o) { return String(o.id) === obra; });
+        var nome = P().nomeLivre(self._ix, P().nomeAnterior(ent.obraNome || obraNome(obra) || "", new Date(ent.em)).replace(/^Modelagem anterior/, "Modelagem recuperada"), obra);
+        return self.guardarAnterior(obra, nome, foto, semLugar ? P().SEM_OBRA + uid() : null).then(function (r) {
+          if (!r || !r.ok) return false;
+          return BG.tirar(e, id).then(function () { self._lerApagadas(); return self.abrirRecente(r.id); });
+        });
+      });
+    },
+    descartarApagada: function (id) {
+      var self = this, BG = global.BimGuarda;
+      if (!BG || !global.confirm("Descartar esta cópia da modelagem? Depois disto ela não volta mais.")) return Promise.resolve(false);
+      return BG.tirar(emp(), id).then(function () { self._lerApagadas(); return true; });
+    },
+    _htmlApagadas: function () {
+      var l = this._apagadas || [];
+      if (!l.length) return "";
+      return '<section class="bp-sec bp-apagadas" data-bp-apagadas><h3>Modelagem apagada</h3><p class="bp-sub">Cópias guardadas neste aparelho antes de a modelagem sair da obra. Trazer de volta não mexe no que está na obra hoje.</p><ul class="bp-lista">' +
+        l.map(function (x) {
+          return "<li><b>" + esc(x.obraId === "geral" ? "Área de teste" : x.obraNome || obraNome(x.obraId) || "Projeto sem obra") + '</b> <span class="bp-sub">' + esc(quando(x.em)) + ", " + x.n + " operações" + (x.motivo === "encolheu" ? " (antes de uma redução grande)" : "") + "</span>" +
+            '<span class="bp-apagada-bt"><button type="button" class="bp-mini bp-mini-pri" data-bp="trazer" data-id="' + esc(x.id) + '">Trazer de volta</button><button type="button" class="bp-mini" data-bp="descartar-apagada" data-id="' + esc(x.id) + '">Descartar</button></span></li>';
+        }).join("") + "</ul></section>";
     },
 
     /* ========================================================= ÍNDICE */
@@ -1642,9 +1723,11 @@
       }
       el.style.display = "";
       this._marcarInicio(true);
+      this._tirarFaixa();   /* a tela inicial tem a lista das modelagens apagadas */
       this._pintarInicio();
       this._lerIndice().then(function () { self._pintarInicio(); });
       this._servidor().then(function () { self._pintarInicio(); });
+      this._lerApagadas();
       return true;
     },
     esconderInicio: function () { if (this._inicio) { this._inicio.style.display = "none"; if (this._inicio._bi && this._inicio._bi.palco) this._inicio._bi.palco.parar(); } this._marcarInicio(false); },
@@ -1715,7 +1798,7 @@
           '<button type="button" class="bp-bt" data-bp="abrir-computador"' + (srv && srv.pasta ? ' title="' + esc(srv.pasta) + '"' : "") + "><b>" + ico("pasta", 16) + "Abrir projeto do computador</b><span>Um arquivo .opbim</span></button>" +
           /* ÁREA DE TESTE (14/10/2026, pedido do Rogério): abrir o BIM sem criar obra nem projeto, para experimentar */
           '<button type="button" class="bp-bt" data-bp="teste"><b>' + ico("editar", 16) + "Área de teste</b><span>O BIM vazio, sem obra, para experimentar</span></button>" +
-        "</div>");
+        "</div>" + this._htmlApagadas());
       /* TEMPLATE DE INÍCIO (20/10/2026): começar do zero já pela disciplina — o cartão abre o Novo projeto com ele marcado */
       poe("tpls", global.BimTplInicio ? '<section class="bp-sec bp-tpls" data-bp-tpls><h3>Começar do zero com um template</h3><div class="bp-tpl-grade">' +
           global.BimTplInicio.grupos().map(function (gr) {
@@ -1808,6 +1891,8 @@
         else if (a === "exemplo-cliente") self.abrirExemplo({ cliente: true });
         else if (a === "abrir-recente") self.abrirRecente(id);
         else if (a === "tirar") self.tirarDaLista(id);
+        else if (a === "trazer") self.trazerDeVolta(id);
+        else if (a === "descartar-apagada") self.descartarApagada(id);
         else if (a === "pasta") self.abrirPasta(id);
         else if (a === "abrir-modelos") self.abrirModelosDaObra(self._obraModelos);
         /* PRANCHA VIVA: os modelos da obra entram e a Prancha Viva abre por cima (a trava do módulo é do comando) */
@@ -1909,6 +1994,11 @@
         ".bp-mini{font:inherit;font-size:12px;padding:4px 10px;min-height:28px;border-radius:8px;border:1px solid var(--rv-linha-forte,#b4b4b4);" +
           "background:var(--rv-painel-bg,#f0f0f0);color:inherit;cursor:pointer;white-space:nowrap}" +
         ".bp-mini:hover{background:var(--rv-hover,#d8e6f2)}.bp-mini-pri{border-color:var(--rv-foco,#1a6cb5);font-weight:700}" +
+        ".bp-apagadas{margin-top:18px!important}.bp-apagadas .bp-lista{list-style:none;padding:0;margin:8px 0 0}.bp-apagadas li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 0;border-top:1px solid var(--rv-linha,#d4d4d4)}" +
+        ".bp-apagadas .bp-sub{margin:0}.bp-apagada-bt{margin-left:auto;display:flex;gap:6px}" +
+        "#bp-apagada{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:99990;display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:min(760px,calc(100vw - 32px));box-sizing:border-box;" +
+          "padding:12px 16px;border-radius:8px;background:var(--rv-tela,#fff);color:var(--rv-painel-tx,#1a1a1a);border:1px solid var(--rv-linha-forte,#b4b4b4);border-left:4px solid #d97706;box-shadow:0 10px 30px rgba(0,0,0,.28);font-size:13px;line-height:1.4}" +
+        "#bp-apagada span{flex:1 1 300px}" +
         ".bp-vazio{color:var(--rv-tx-fraco,#6a6a6a);margin:4px 0}.bp-lbl{display:block;font-size:12px;margin-bottom:6px}" +
         ".bp-lbl select{display:block;width:100%;margin-top:3px}.bp-lista{margin:4px 0 10px;padding-left:18px;max-height:150px;overflow:auto}" +
         ".bp-exemplo{margin-bottom:16px}.bp-exemplo-linha{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}.bp-ex{flex:1;min-width:240px;text-align:left}" +

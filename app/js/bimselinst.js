@@ -263,7 +263,7 @@
 
     /* ------------------------------------------------ AÇÕES */
     _vistas2d: function () { var P2 = global.Bim2D; if (!P2 || !P2._cache) return; Object.keys(P2._cache).forEach(function (id) { if (/^d2t-/.test(id)) return; try { P2.atualizar(id); } catch (e) {} }); },
-    /* REVELAR OCULTOS (frente C, 01/12/2026): como no Revit, o que está oculto/isolado temporariamente VOLTA a aparecer, realçado em magenta nas vistas 2D
+    /* REVELAR OCULTOS (frente C, 01/12/2026): o que está oculto/isolado temporariamente VOLTA a aparecer, realçado em magenta nas vistas 2D
        (js/bimmodelovista.js, chave "|rev"), para escolher o que reexibir. Desligar esconde de novo; Reexibir tira a peça da lista de ocultos. */
     revelando: function () { return !!st.revelando; },
     ocultosMapa: function () { return st.ocultos; },

@@ -4755,6 +4755,14 @@ button.pv-t10-i { min-height: 30px; }
 /* ⚠ Com o menu lateral aberto, 6 colunas ficam com ~150 px: ícone + botão "i" tiram o espaço do rótulo e "Margem real" quebrava em 2 linhas. O ícone é só ajuda de leitura; sai nessa faixa. */
 #main .pn[data-modelo="c"] .pc-k-v { font-size: clamp(24px, 1.1vw + 12px, 30px); font-weight: var(--p-forte); letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--texto); overflow-wrap: anywhere; }
 @media (min-width: 1400px) and (max-width: 1699px) { #main .pn[data-modelo="c"] .pc-k-v { font-size: 24px; } #main .pn[data-modelo="c"] .pc-kpi { padding-left: 14px; padding-right: 14px; } #main .pn[data-modelo="c"] .pc-k-ver { width: calc(100% + 28px); margin-left: -14px; margin-right: -14px; padding: 0 14px; } }
+/* ⚠ F11: onde o cartão fica estreito (celular de 320 px, ou valor comprido em 1440) "R$ 17,2 mil" quebrava no MEIO da palavra. O valor
+ * fica numa linha e a letra diminui só quando não cabe: --n é o número de caracteres (painelui.js), cada um ocupa ~0,52em. O teto é o
+ * tamanho das regras de cima. Dentro do @supports porque, com var(), um navegador sem cqw não voltaria para elas. */
+@supports (width: 1cqw) {
+  #main .pn[data-modelo="c"] .pc-kpi { container-type: inline-size; }
+  #main .pn[data-modelo="c"] .pc-k-v { white-space: nowrap; font-size: clamp(16px, calc(100cqw / (var(--n, 11) * .52)), clamp(24px, 1.1vw + 12px, 30px)); }
+  @media (min-width: 1400px) and (max-width: 1699px) { #main .pn[data-modelo="c"] .pc-k-v { font-size: clamp(16px, calc(100cqw / (var(--n, 11) * .52)), 24px); } }
+}
 #main .pn[data-modelo="c"] .pc-kpi-neg .pc-k-v { color: var(--graf-alerta); }
 #main .pn[data-modelo="c"] .pc-kpi-fraco .pc-k-v { color: var(--texto-fraco); }
 #main .pn[data-modelo="c"] .pc-k-t, #main .pn[data-modelo="c"] .pc-k-s { font-size: 13px; line-height: 1.35; min-width: 0; }
@@ -4967,6 +4975,8 @@ button.pv-kpi .pv-delta, button.pv-kpi .pv-kpi-sub, button.pv-kpi .pv-kpi-venc {
 button.pv-kpi .pv-spark { position: absolute; right: 12px; top: 28px; bottom: auto; width: 36px; height: 18px; padding: 0; }
 .pn[data-modelo="b"] button.pv-kpi .pv-spark { top: 28px; bottom: auto; width: 36px; }
 .pv-kpis-info { top: -30px; }
+/* ⚠ F11, modelos A e B em 320 px: o ícone (só enfeite) ficava por cima do valor "R$ 17,2 mil". */
+@media (max-width: 360px) { .pn button.pv-kpi .pv-k-ic { display: none; } }
 
 /* ---- resumo e fila: lado a lado ---- */
 .pv-resumo { align-items: flex-start; flex-direction: column; flex-wrap: nowrap; gap: 2px; padding: 8px 12px; }

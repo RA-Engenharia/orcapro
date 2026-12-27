@@ -458,8 +458,8 @@
    * Cor por MATERIAL (como a peça é de verdade). A cor por SISTEMA é um modo de
    * vista da tela, não a aparência da peça. */
   var APAR = {
-    pvc_soldavel: { cor: "#6A5442", rug: 0.5, met: 0, verniz: 0, env: 0.5, nome: "PVC soldável marrom",
-                    fonteCor: "mediana dos pixels marrons das fotos: catálogo predial (soldável, págs. 12-13) #885D36 e ficha de água fria soldável (joelho, pág. 19) #8F7664; 06/11/2026: o render ao lado da foto do catálogo saía alaranjado (cobre) — tom menos saturado, entre as duas fotos, levemente brilhante (rug 0,5)" },
+    pvc_soldavel: { cor: "#81705F", rug: 0.5, met: 0, verniz: 0, env: 0.5, nome: "PVC soldável marrom",
+                    fonteCor: "mediana dos pixels marrons das fotos: catálogo predial (soldável, págs. 12-13) #885D36 e ficha de água fria soldável (joelho, pág. 19) #8F7664; 06/11/2026: o render ao lado da foto do catálogo saía alaranjado (cobre) — tom menos saturado, entre as duas fotos, levemente brilhante (rug 0,5). 26/12/2026: ainda saía alaranjado ao lado da foto Amanco (#887360; o #8A5E37 aparecia como #956332) — trocado pelo tom que, iluminado, fica como a foto" },
     /* ESGOTO REAL (06/11/2026): a peça é a do perfil medido da família Tigre — a cor é a da foto do catálogo Tigre; acabamento
        levemente brilhante (rugosidade 0,42, ainda plástico: metálico 0, sem verniz) */
     pvc_esgoto: { cor: "#E2E2DE", rug: 0.42, met: 0, verniz: 0, env: 0.5, nome: "PVC esgoto série normal branco",
@@ -471,7 +471,7 @@
        (aecweb, produto TVDV 120798; Krona, catálogo técnico de acessórios 01/2023): tom do branco e do azul a conferir com a foto do produto */
     pvc_descarga: { cor: "#E6E6E1", rug: 0.45, met: 0, verniz: 0, env: 0.5, nome: "PVC branco (tubo de descida da válvula)", fonteCor: "tubo branco da peça de catálogo 'tubo de descida com joelho azul' (aecweb TVDV 120798; Krona acessórios 01/2023); tom a conferir com a foto do produto" },
     pvc_esgoto_enterrado: { cor: "#BF7638", rug: 0.58, met: 0, verniz: 0, env: 0.45, nome: "PVC ocre enterrado", fonteCor: "NBR 7362:2025, tubo ocre (tom a conferir com foto do produto)" },
-    ppr: { cor: "#4F8A3C", rug: 0.55, met: 0, verniz: 0, env: 0.5, nome: "PPR verde", fonteCor: "verde da linha PPR (tom a conferir com foto da ficha)" },
+    ppr: { cor: "#1FA374", rug: 0.55, met: 0, verniz: 0, env: 0.5, nome: "PPR verde", fonteCor: "verde das fotos das fichas Amanco PPR (26/12/2026)" },
     cpvc: { cor: "#E0D2AA", rug: 0.55, met: 0, verniz: 0, env: 0.5, nome: "CPVC creme", fonteCor: "bege/creme da linha CPVC (tom a conferir com foto da ficha)" },
     cobre: { cor: "#B9733F", rug: 0.3, met: 1, verniz: 0, nome: "cobre" },
     cobre_frigorigeno: { cor: "#2E2F31", rug: 0.85, met: 0, verniz: 0, nome: "cobre isolado (espuma elastomérica)" },
@@ -493,6 +493,9 @@
     concreto: { cor: "#B3B1AB", rug: 0.88, met: 0, verniz: 0, env: 0.35, nome: "concreto pré-moldado" }
   };
   var PAPEL = {
+    /* ⚠ A COR É DA MARCA (26/12/2026): a série reforçada Tigre é cinza (APAR.pvc_serie_r); a da Amanco é creme nas fotos das fichas. Só a peça
+       desenhada pela ficha Amanco (js/biminstgeoreal-linhas.js) leva este papel; é CORPO (o modo "cor por sistema" vale para ela) */
+    corpoCreme: { cor: "#E3DCCA", rug: 0.42, met: 0, verniz: 0, env: 0.5, nome: "PVC série reforçada creme (Amanco)", fonteCor: "mediana das fotos das fichas Amanco da série reforçada (#E1DAC8)" },
     latao: { cor: "#C9A44C", rug: 0.3, met: 1, verniz: 0, nome: "latão" },
     bronze: { cor: "#8A5634", rug: 0.8, met: 0.45, verniz: 0, nome: "bronze fundido (corpo da base Deca, superfície áspera)" },
     latao_fundido: { cor: "#94703E", rug: 0.6, met: 0.75, verniz: 0, nome: "latão fundido (corpo do registro, superfície jateada)" },
@@ -503,10 +506,10 @@
        o registro posto no tubo e o posto como família têm de sair iguais. O papel se chama pelo que a peça É, não pela cor. */
     alavanca: { cor: "#B3201F", rug: 0.5, met: 0, verniz: 0.1, env: 0.5, nome: "alavanca borboleta vermelha do registro de esfera (PVC)" },
     volanteAmarelo: { cor: "#F0B90B", rug: 0.38, met: 0, verniz: 0.3, env: 0.6, nome: "volante de alumínio pintado de amarelo (Docol)" },
-    adaptador: { cor: "#6A5442", rug: 0.5, met: 0, verniz: 0, env: 0.5, nome: "adaptador curto soldável × rosca (PVC marrom)" },
+    adaptador: { cor: "#81705F", rug: 0.5, met: 0, verniz: 0, env: 0.5, nome: "adaptador curto soldável × rosca (PVC marrom)" },
     volante: { cor: "#8E2B2B", rug: 0.5, met: 0.2, verniz: 0, env: 0.6, nome: "volante pintado" },
     azulDescarga: { cor: "#2F7FC8", rug: 0.45, met: 0, verniz: 0, env: 0.5, nome: "joelho azul do tubo de descida da válvula (com anéis)" },
-    azul: { cor: "#2F69B3", rug: 0.52, met: 0, verniz: 0, env: 0.5, nome: "conexão com bucha de latão (azul)" },
+    azul: { cor: "#2A8FD9", rug: 0.52, met: 0, verniz: 0, env: 0.5, nome: "conexão com bucha de latão (azul)" },
     grelha: { cor: "#DADDE0", rug: 0.2, met: 1, verniz: 0, nome: "grelha inox" },
     pintura_incendio: { cor: "#B3201F", rug: 0.45, met: 0.1, verniz: 0.15, nome: "aço pintado de vermelho (IT 17 5.16.5)" },
     anel: { cor: "#1F2023", rug: 0.85, met: 0, verniz: 0, nome: "anel de borracha" },
@@ -643,6 +646,9 @@
     } else if (c.junta === "rosca") {
       w = Math.max(2.5, 0.12 * c.de);
       p.push([s0, ro], [s0 + sg * w, ro], [s0 + sg * w, ro * 0.95], [s0 + sg * c.pb, ro * 0.95]);
+    } else if (c.material === "cpvc" || c.material === "ppr") {
+      /* água quente: nas fotos do produto a bolsa é lisa, sem o ressalto nem o friso do soldável marrom */
+      p.push([s0, ro - ch], [s0 + sg * ch, ro], [s0 + sg * c.pb, ro]);
     } else {
       w = Math.max(1.6, 0.07 * c.de);
       var rc = ro * 0.955, rf = ro * 0.972, fim = Math.max(w + 2.5, c.pb - 1.4);
@@ -651,6 +657,7 @@
   }
   function raioCorpo(c) {
     if (bocaDaLuva(c)) return c.de / 2;   /* o corpo da peça de esgoto tem o externo do TUBO; quem é mais larga é a bolsa */
+    if (c.material === "cpvc" || c.material === "ppr") return c.od / 2;   /* água quente: na foto o corpo segue a bolsa, sem degrau */
     if (c.junta === "anel") return Math.max(c.de / 2 + c.e * 1.6, c.de / 2 + 1.5);
     if (c.junta === "capilar") return c.de / 2 + Math.max(0.8, c.e * 1.5);
     return c.od / 2 * 0.94;
@@ -840,21 +847,25 @@
      (Amanco 11653, Tigre 26257468). Face a 102 mm do eixo: a altura total 202 mm da tabela Tigre (js/hidcatalogosn.js, joelho90Visita H) menos os 100 mm da ponta; a série R
      100 × 75 (Amanco 14151) sai a 106 mm. O disco é o plug que a fecha (a peça vai na lista: BimInst.partesConexao). */
   var VISITA_Z = { 50: 102.3, 75: 106 };
-  function bocaDeVisita(c, eixos, o) {
+  /* ⚠ JUNÇÃO 26/12/2026: quando a peça já vem da ficha com a boca de visita (js/biminstgeoreal-linhas.js, `faceV` = a face dela em mm), aqui entra SÓ o plug, nessa face:
+     sem isto o joelho saía com duas bocas, uma dentro da outra. */
+  function bocaDeVisita(c, eixos, o, faceV) {
     var dnV = num(c.dn2, 0), ex = (eixos || []).filter(function (e) { return e && e.dir; }); if (!dnV || ex.length !== 2) return [];
     var jus = jusante(ex) || ex[0], d = mul(jus.dir, -1), lv = cotasConexao(c.material, "luva", dnV), linha = cotasConexao(c.material, "joelho90", c.dn);
-    var b = { material: c.material, dn: dnV, de: lv.de, od: lv.od, pb: lv.pb, e: lv.e, junta: lv.junta }, z = VISITA_Z[dnV] || (linha.z || 100), q = [], lod = (o || {}).lod;
+    var b = { material: c.material, dn: dnV, de: lv.de, od: lv.od, pb: lv.pb, e: lv.e, junta: lv.junta }, z = faceV || VISITA_Z[dnV] || (linha.z || 100), q = [], lod = (o || {}).lod;
     var m = new Malha(), mA = new Malha(), mT = new Malha(), cam = reta(pv(c), d), segs = segsDe(lod, lv.de);
-    boca(q, z, -1, b); q.reverse();
-    varrer(m, cam, escala(perfilRamal("te", b, raioCorpo(linha), 1, z).concat(q)), segs, false);
-    anelBorracha(mA, cam, z, -1, b, segs);
+    if (!faceV) {
+      boca(q, z, -1, b); q.reverse();
+      varrer(m, cam, escala(perfilRamal("te", b, raioCorpo(linha), 1, z).concat(q)), segs, false);
+      anelBorracha(mA, cam, z, -1, b, segs);
+    }
     var rP = lv.de / 2, rA = Math.min(lv.od / 2, rP + 3);
     varrer(mT, cam, escala([[z - lv.pb * 0.6, 0], [z - lv.pb * 0.6, rP], [z + 1, rP], [z + 1, rA], [z + 5, rA], [z + 5, 0]]), segs, false);
-    return [cascaSaida(m)].concat(mA.idx.length ? [cascaSaida(mA, "anel")] : []).concat([cascaSaida(mT)]);
+    return (faceV ? [] : [cascaSaida(m)]).concat(mA.idx.length ? [cascaSaida(mA, "anel")] : []).concat([cascaSaida(mT)]);
   }
   function conexao(c, eixos, o) {
     var g = conexaoCaching(c, eixos, o);
-    if (g && c && c.tipo === "joelho90_visita" && g.partes) { var gv = {}; Object.keys(g).forEach(function (k) { gv[k] = g[k]; }); gv.partes = g.partes.concat(bocaDeVisita(c, eixos, o)); g = gv; }
+    if (g && c && c.tipo === "joelho90_visita" && g.partes) { var gv = {}; Object.keys(g).forEach(function (k) { gv[k] = g[k]; }); gv.partes = g.partes.concat(bocaDeVisita(c, eixos, o, g.faces && g.faces.V)); g = gv; }
     if (g && c && c.material === "pvc_descarga" && g.partes) g.partes = g.partes.map(function (pt) {
       if (pt.papel && pt.papel !== "corpo") return pt;
       var q = {}; Object.keys(pt).forEach(function (k) { q[k] = pt[k]; }); q.papel = "azulDescarga"; return q;
@@ -1368,6 +1379,9 @@
   function conexaoBruta(c, eixos, o) {
     o = o || {};
     var tipoOrig = c && c.tipo;
+    /* ESGOTO E ÁGUA FRIA PELA FICHA (26/12/2026, js/biminstgeoreal-linhas.js): curva curta, plug, visita, junção invertida… com a forma própria */
+    var RLn = c && (c.material === "pvc_soldavel" || (PERFIS_NOVOS.ligado && (c.material === "pvc_esgoto" || c.material === "pvc_serie_r"))) && !o.semReal ? dep("HidGeoRealLinhas", "./biminstgeoreal-linhas.js") : null;
+    if (RLn && RLn.conexao) { var rLn = RLn.conexao(HidGeo, c, eixos, o); if (rLn) return rLn; }
     /* ÁGUA FRIA REAL (06/11/2026): a peça de PVC soldável com a volumetria do produto (js/biminstgeoreal-agua.js) — as portas são as desta construção */
     if (c && c.material === "pvc_soldavel" && c.tipo === "bucha" && eixos && eixos.length === 2) {
       var dgB = Math.max(num(eixos[0].dn, 0), num(eixos[1].dn, 0)), dpB = Math.min(num(eixos[0].dn, 0), num(eixos[1].dn, 0));
@@ -1375,6 +1389,9 @@
     }
     var RAg = c && c.material === "pvc_soldavel" && !o.semReal ? dep("HidGeoRealAgua", "./biminstgeoreal-agua.js") : null;
     if (RAg && RAg.conexao) { var rAg = RAg.conexao(HidGeo, c, eixos, o); if (rAg) return rAg; }
+    /* ÁGUA QUENTE (26/12/2026): bucha, transição rosca fêmea e luva de correr com a forma da ficha (js/biminstgeoreal-quente.js) */
+    var RQg = c && (c.material === "cpvc" || c.material === "ppr") && !o.semReal ? dep("HidGeoRealQuente", "./biminstgeoreal-quente.js") : null;
+    if (RQg && RQg.conexao) { var rQg = RQg.conexao(HidGeo, c, eixos, o); if (rQg) return rQg; }
     if (c && BASE_GEO[c.tipo]) { var cb = {}; Object.keys(c).forEach(function (k) { cb[k] = c[k]; }); cb.tipo = BASE_GEO[c.tipo]; cb.tipoOrig = c.tipo; c = cb; }
     /* ⚠ JOELHO/CURVA ENTRE DOIS TUBOS QUE SAEM DO NÓ PARA O MESMO LADO (24/10/2026, obra 176 teste): os drenos de dois
        ar-condicionados desciam pela MESMA prumada e terminavam no mesmo ponto — o "joelho" entre eles dobraria 180°. A
@@ -1877,7 +1894,11 @@
        a saída) e a grelha redonda de fendas. Antes: corpo cilíndrico e disco de frisos concêntricos nos dois. */
     var ehCx = k.peca === "caixa_sifonada", rot = num(k.rotY, 0), eX = [Math.cos(rot), 0, -Math.sin(rot)], eZ = [Math.sin(rot), 0, Math.cos(rot)];
     var rFundo = ehCx ? rb * 0.94 : rb * 0.78;
-    if (ehCx) {
+    if (ehCx && diam >= 240) {
+      /* DN 250 = "com Tampa": tampa cega redonda, sem grelha (foto do catálogo Tigre p.28; 26/12/2026 — saía com grelha quadrada) */
+      varrer(m, reta(base, Y), escala([[0, 0], [0, rFundo], [4, rb * 0.97], [H - hf, rb], [H - hf, 0]]), seg, false);
+      varrer(m, reta(topoG, Y), escala([[H - hf, 0], [H - hf, rb + 3], [H - 2, rb + 3], [H, rb + 1], [H, 0]]), Math.max(seg, o.lod === "longe" ? seg : 32), false);
+    } else if (ehCx) {
       varrer(m, reta(base, Y), escala([[0, 0], [0, rFundo], [4, rb * 0.97], [H - hf, rb], [H - hf, 0]]), seg, false);
       var Lq = rf;   /* meio lado do porta-grelha */
       caixaM(m, add(topoG, [0, (H - hf / 2 - 0.75) * MM, 0]), [eX, Y, eZ], [Lq * MM, (hf / 2 - 0.75) * MM, Lq * MM]);
@@ -1899,7 +1920,7 @@
     /* org = [x, z] do ponto da boca no mundo (o CONECTOR da família: boca fora do raio ou na diagonal) e livre = sem a trava de altura: o desenho da FAMÍLIA vai exatamente onde o conector está,
        com qualquer valor dos parâmetros (18/12/2026: antes a boca era presa à faixa do corpo e ficava nas cotas fixas da tabela, longe do conector que o parâmetro movia). O eixo começa rb antes do ponto,
        como se viesse do centro do corpo — assim o comprimento da bolsa é o mesmo da boca radial. */
-    function bocaRadial(dir, h, c, fechada, org, livre) {
+    function bocaRadial(dir, h, c, fechada, org, livre, bolsa) {
       var dh = nrmz([dir[0], 0, dir[2]]); if (len(dh) < 0.5) return null;
       var y0 = livre ? h : Math.max(c.od / 2 + 2, Math.min(H - hf - c.od / 2 - (fechada ? 2 : 0), h));   /* a boca LIGADA vai até a borda do corpo (a saída da ficha fica a meio diâmetro do topo) */
       var C0 = add(base, [0, y0 * MM, 0]), Lb = rb + c.pb + 8;
@@ -1908,7 +1929,9 @@
       /* entrada LIVRE (rodada 3, 18/10/2026): tubinho liso e curto, ABERTO, com a borda na boca, como a peça de verdade;
          antes era um toco maciço de 10 lados que lia como octógono grande */
       if (fechada) { var rcF = c.de / 2 + Math.max(1.2, c.e), riF = c.de / 2 - Math.max(0.6, c.e * 0.5), Lf = rb + Math.max(10, 0.4 * c.de); Lb = Lf;
-        pf = [[Lf - 9, 0], [Lf - 9, riF], [Lf, riF], [Lf, rcF + 0.9], [Lf - 1.6, rcF + 0.9], [Lf - 2.2, rcF], [rb * 0.5, rcF], [rb * 0.5, 0]].reverse(); }
+        pf = [[Lf - 9, 0], [Lf - 9, riF], [Lf, riF], [Lf, rcF + 0.9], [Lf - 1.6, rcF + 0.9], [Lf - 2.2, rcF], [rb * 0.5, rcF], [rb * 0.5, 0]].reverse();
+        /* a SAÍDA é uma bolsa: o aro largo da foto do catálogo, na mesma face (não muda onde o tubo liga) */
+        if (bolsa && Lf - 10 > rb) pf = [[Lf - 9, 0], [Lf - 9, riF], [Lf, riF], [Lf, rcF + 3.2], [Lf - 7, rcF + 3.2], [Lf - 8.5, rcF], [rb * 0.5, rcF], [rb * 0.5, 0]].reverse(); }
       else { boca(q, Lb, -1, c); q.reverse(); pf = pf.concat(q); }
       var camR = reta(C0, dh);
       varrer(mb, camR, escala(pf), o.lod === "longe" ? 8 : 24, false);
@@ -1943,11 +1966,11 @@
     var bFE = o.bocasFicha && o.bocasFicha.some(function (e) { return e.papel === "entrada"; }), bFS = o.bocasFicha && o.bocasFicha.some(function (e) { return e.papel === "saida"; });
     if (o.bocasFicha) o.bocasFicha.forEach(function (e) {
       var cb; try { cb = cotasConexao(mat, "luva", e.dn > 0 ? e.dn : dnE); } catch (eC) { cb = null; }
-      bocaRadial(pv(e.dir), (num(k.y, 0) + e.pos[1] - base[1]) / MM, cb || ce, true, [C[0] + e.pos[0], C[2] + e.pos[2]], true);
+      bocaRadial(pv(e.dir), (num(k.y, 0) + e.pos[1] - base[1]) / MM, cb || ce, true, [C[0] + e.pos[0], C[2] + e.pos[2]], true, e.papel === "saida");
     });
     if (o.entradasFicha && o.entradasFicha.length) { if (!bFE) o.entradasFicha.forEach(function (e) { bocaRadial(pv(e.dir), (num(k.y, 0) + e.y - base[1]) / MM, ce, true); }); }
     else if (!bFE) angs.forEach(function (an) { bocaRadial([Math.cos(an), 0, Math.sin(an)], H - hf - ce.od / 2 - 6, ce, true); });
-    if (!temSaida && k.peca === "caixa_sifonada" && !bFS) bocaRadial([1, 0, 0], hS || H * 0.5, cs, true);
+    if (!temSaida && k.peca === "caixa_sifonada" && !bFS) bocaRadial([1, 0, 0], hS || H * 0.5, cs, true, null, false, true);
     if (hS == null) aConf = true;
     var partesP = [cascaSaida(m), cascaSaida(mb), cascaSaida(mg, "grelha")]; if (mA.idx.length) partesP.push(cascaSaida(mA, "anel"));
     /* O SIFÃO POR DENTRO (14/11/2026 — o Rogério: "a sifonada tem um sifão dentro, tem que ter tudo"): o COPO do sifão pendurado sob a grelha,
@@ -2658,7 +2681,11 @@
     var d = nrmz(pv(dir)), Fv = pv(F), m = new Malha(), mk = new Malha(), cot, seg = segsDe(o.lod, 20), parts = [];
     if (tipo === "cap") {
       cot = cotasConexao(material, "cap", dn); var p = [], L = cot.L;
-      boca(p, 0, +1, cot); p.push([L - 3, cot.od / 2 * 0.975], [L, cot.od / 2 * 0.8], [L, 0]);
+      boca(p, 0, +1, cot);
+      if (material === "cpvc" || material === "ppr") {   /* o cap de água quente da foto tem o fundo abaulado */
+        var rK = cot.od / 2, sK = Math.max(cot.pb + 0.5, L - rK * 0.4), hK = L - sK;
+        p.push([sK, rK], [sK + hK * 0.5, rK * 0.92], [sK + hK * 0.82, rK * 0.72], [sK + hK * 0.96, rK * 0.42], [L, 0]);
+      } else p.push([L - 3, cot.od / 2 * 0.975], [L, cot.od / 2 * 0.8], [L, 0]);
       varrer(m, reta(Fv, d), escala(p), segsDe(o.lod, cot.de), false); parts.push(cascaSaida(m));
     } else if (tipo === "luva_correr") {
       cot = cotasConexao(material, "luva_correr", dn);

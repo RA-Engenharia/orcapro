@@ -92,7 +92,9 @@
     var rotulos = {}, dados = arr(ambientes).filter(function (a) { return a && a.id != null; });
     /* 1) todas as especificações do projeto (a numeração é global) */
     dados.forEach(function (a) {
-      reg("piso", a.acabPiso, a.areaPiso, "m2"); reg("forro", a.acabForro, a.areaTeto, "m2"); reg("base", a.acabBase, a.rodape, "m");
+      /* PARTE DO PISO: o acabamento geral leva o que sobrou e cada parte entra com o material e a área dela */
+      reg("piso", a.acabPiso, a.partesPiso && a.partesPiso.length ? a.areaPisoBase : a.areaPiso, "m2"); reg("forro", a.acabForro, a.areaTeto, "m2"); reg("base", a.acabBase, a.rodape, "m");
+      arr(a.partesPiso).forEach(function (p) { if (p) reg("piso", p.material, p.area, "m2"); });
       arr(a.lados).forEach(function (l) {
         if (!l || l.tipo !== "parede") return;
         var ps = arr(l.pintura).filter(function (p) { return p && txt(p.material).replace(/\s/g, ""); });

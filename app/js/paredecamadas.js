@@ -15,7 +15,7 @@
  * e o X resolvidos — e FATIA cada peça em faixas paralelas ao eixo, uma por
  * camada. Cada faixa é um prisma com o material da camada.
  *
- * O CANTO (L em topo), como o Revit une as camadas: cada camada DOBRA o canto.
+ * O CANTO (L em topo), a união das camadas: cada camada DOBRA o canto.
  *   · a parede que PASSA leva o acabamento de fora até o canto de fora (o corte
  *     de sempre), o núcleo até o NÚCLEO da outra (passa por baixo do acabamento
  *     de fora da outra) e o acabamento de dentro até a face de dentro da outra;
@@ -215,7 +215,7 @@
       out[ponta] = porCamada;
     });
     /* T POR CAMADA (30/11/2026 — pendência da noite): a ponta que ENCOSTA na face de outra parede fatiada. O NÚCLEO entra até o
-       núcleo da outra (bloco encontra bloco, como no Revit); os acabamentos param na face acabada da outra (o corte de sempre).
+       núcleo da outra (bloco encontra bloco); os acabamentos param na face acabada da outra (o corte de sempre).
        Quem encosta é quem NÃO tem o `abut`: o `abut` com o id desta parede fica na outra (js/bimarq.js juntas, bloco "T"). */
     arr(un.juntas).forEach(function (j) {
       if (!j || j.tipo !== "T") return;

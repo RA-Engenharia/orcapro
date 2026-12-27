@@ -1024,7 +1024,7 @@
     else if (k.ir === "financeiro") ver = '<button type="button" class="pc-k-ver" data-gacao="graf-ir" data-destino="financeiro">Ver detalhes' + CHEVRON + "</button>";
     else ver = '<button type="button" class="pc-k-ver" data-view="' + esc(k.ir) + '">Ver detalhes' + CHEVRON + "</button>";
     return '<li class="pc-kpi pc-k-' + k.id + (fraco ? " pc-kpi-fraco" : "") + (k.tom === "neg" ? " pc-kpi-neg" : "") + '"><div class="pc-k-topo"><span class="pc-k-r">' + esc(k.rotulo) + selo + "</span>" + info(k.rotulo, k.ajuda, extra)
-      + '<span class="pc-k-ic" aria-hidden="true">' + icone(k.id) + '</span></div><div class="pc-k-v pv-tn">' + esc(valorTxt) + '</div><div class="pc-k-t">' + tend + "</div>" + (sub ? '<div class="pc-k-s">' + sub + "</div>" : "") + ver + "</li>";
+      + '<span class="pc-k-ic" aria-hidden="true">' + icone(k.id) + '</span></div><div class="pc-k-v pv-tn" style="--n:' + String(valorTxt).length + '">' + esc(valorTxt) + '</div><div class="pc-k-t">' + tend + "</div>" + (sub ? '<div class="pc-k-s">' + sub + "</div>" : "") + ver + "</li>";
   }
   function blKpisC(m, c) {
     var cartoes = PD().cartoesExecutivo(m), mostrar = [], vazioFin = "";

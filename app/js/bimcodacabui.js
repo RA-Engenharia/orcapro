@@ -28,7 +28,7 @@
         var q = a && Q.porId ? Q.porId[String(a.id)] : null; if (!q || q.estado !== "delimitado") return;
         var cont = arr(a.calc && a.calc.contorno).map(function (p) { return [p.x, p.z]; });
         out.push({ id: String(a.id), nome: q.nome, contorno: cont, acabPiso: a.acabPiso, acabForro: a.acabForro, acabBase: a.acabBase, acabParede: a.acabParede,
-          altura: q.altura, areaPiso: q.areaPiso, areaTeto: q.areaTeto, rodape: q.rodape, deslocBase: a.deslocBase,
+          altura: q.altura, areaPiso: q.areaPiso, areaPisoBase: q.areaPisoBase, partesPiso: q.partesPiso, areaTeto: q.areaTeto, rodape: q.rodape, deslocBase: a.deslocBase,
           portas: comPortas ? arr(q.lados).reduce(function (m, l) { arr(l.vaos).forEach(function (v) { if (v.piso && v.p0 && v.p1) m.push([v.p0[0], v.p0[1], v.p1[0], v.p1[1]]); }); return m; }, []) : [],
           lados: arr(q.lados).map(function (l) {
             var pint = [];

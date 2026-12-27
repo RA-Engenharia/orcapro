@@ -343,6 +343,17 @@
         });
         if (!meus.length || it.id === "parede") ps.push({ id: "acab:add:" + it.id, rotulo: it.rotulo + (meus.length ? " — mais uma camada" : " — composição"), tipo: "lista", valor: "", opcoes: self._opcoesItem(it, null) });
       });
+      /* PARTE DO PISO (25/12/2026): cada área delimitada com a sua metragem e a composição dela. A escolha grava na hora (um Ctrl+Z desfaz) */
+      var RCp = global.BimRevestCena, partes = RCp && RCp.partesDe ? RCp.partesDe(a) : [];
+      partes.forEach(function (p, n) {
+        var q = Q && Q.partesPiso ? Q.partesPiso.filter(function (z) { return z.id === p.id; })[0] : null, rot = "Parte do piso " + (n + 1);
+        ps.push(ro("acab:pt:m:" + p.id, rot, p.material + (q ? " — " + fmt(q.area, 2) + " m²" : "")));
+        ps.push({ id: "acab:parte:cod:" + p.id, rotulo: rot + " — composição", tipo: "lista", valor: p.codigo || "", opcoes: self._opcoesItem(BA.itemPorId("piso"), p.codigo || null) });
+        var l = linhas.filter(function (z) { return z.servico === "parte:" + p.id; })[0];
+        if (l && p.codigo) ps = ps.concat(self._linhaResultado("acab:pt:" + p.id, l));
+        ps.push({ id: "acab:pt:ed:" + p.id, rotulo: rot, tipo: "botao", rotuloBotao: "Editar área", fn: function () { if (global.BimDelimitaUI) global.BimDelimitaUI.abrir({ id: a.id, face: "topo", camada: p.id, regiao: 0, comodo: true }); } });
+        ps.push({ id: "acab:pt:rm:" + p.id, rotulo: rot, tipo: "botao", rotuloBotao: "Remover parte", fn: function () { self.removerParte(id, p.id); } });
+      });
       if (global.ParedeCebola && ParedeCebola.receitas) ps.push({ id: "acab:receita", rotulo: "Camadas da parede (Parede-Cebola)", tipo: "lista", valor: "", opcoes: [{ id: "", rotulo: "— escolher a receita —" }].concat(ParedeCebola.receitas().map(function (k) { return { id: k.id, rotulo: k.rotulo }; })) });
       ps.push({ id: "acab:cmed", rotulo: "Serviço por código — medida", tipo: "lista", valor: r.codMedida, opcoes: Object.keys(BA.MEDIDAS).map(function (k) { return { id: k, rotulo: BA.MEDIDAS[k].rotulo }; }) });
       ps.push({ id: "acab:cod", rotulo: "Serviço por código", tipo: "texto", valor: "" });
@@ -352,8 +363,19 @@
       ps.push({ id: "acab:aplicar", rotulo: "Acabamentos", tipo: "botao", rotuloBotao: "Aplicar por ambiente", fn: function () { self.aplicarAmbiente(id); } });
       return [{ nome: "Acabamentos", params: ps }];
     },
+    /* grava a lista de partes do piso mudada por `f` (uma op: Ctrl+Z desfaz) */
+    _gravarPartes: function (id, f) {
+      var x = this._ambiente(id), RCp = global.BimRevestCena; if (!x || !RCp || !global.BIM || !BIM.b2Op) return false;
+      var L = f(RCp.partesDe(x.a).map(function (p) { var o = {}, k; for (k in p) o[k] = p[k]; return o; }));
+      if (!BIM.b2Op({ op: "ajustarAmbiente", id: x.a.id, campos: { partesPiso: L.length ? L : null } })) { toast("O editor recusou a mudança do ambiente.", "erro"); return false; }
+      this.aoMudarModelo(); this._repintarProps();
+      return true;
+    },
+    removerParte: function (id, parte) { return this._gravarPartes(id, function (L) { return L.filter(function (p) { return p.id !== parte; }); }); },
     mudarAmbiente: function (id, pid, valor) {
       var x = this._ambiente(id), BA = global.BimAcabamento; if (!x || !BA) return false;
+      var cp = /^acab:parte:cod:(.+)$/.exec(pid);
+      if (cp) return this._gravarPartes(id, function (L) { L.forEach(function (p) { if (p.id !== cp[1]) return; var c = String(valor == null ? "" : valor).trim(); if (c) p.codigo = c.slice(0, 24); else delete p.codigo; }); return L; });
       var r = this._rascunho(String(id), x.a), L = r.servicos, m, v = String(valor == null ? "" : valor).trim();
       function item(med) { for (var i = 0; i < BA.ITENS.length; i++) if (BA.ITENS[i].medida === med) return BA.ITENS[i]; return null; }
       if ((m = /^acab:sv:(\d+)$/.exec(pid))) { if (!L[+m[1]]) return false; if (v) L[+m[1]].codigo = v; else L.splice(+m[1], 1); }

@@ -13993,7 +13993,9 @@ edit.sprites.forEach(function (sp) { scene.remove(sp); if (sp.material && sp.mat
 edit.sprites = [];
 if (S._b2Limpar3d) S._b2Limpar3d();
 if (edit.on) setEdit(false);
+try { edit.estado = BimEdit.aplicar([]); edit.cenaCtx = null; } catch (_) {}
 if (opts.onEdicao) { try { opts.onEdicao([]); } catch (_) {} }
+try { if (window.Bim2D && Bim2D.esvaziou) Bim2D.esvaziou(); } catch (_) {}
 };
 editPanel.addEventListener('click', function (e) {
 var b = e.target.closest('[data-ed]'); if (!b) return; var k = b.getAttribute('data-ed');

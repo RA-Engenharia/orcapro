@@ -1029,7 +1029,10 @@
          ambiente — [{codigo, medida, fator, acab?, rotulo?}], como a op
          "orcar" das peças. Lista de OBJETOS simples (nunca lista dentro de
          lista: a nuvem recusa). Até 16 serviços por ambiente. */
-      servicos: ["servicos", 16]
+      servicos: ["servicos", 16],
+      /* PARTE DO PISO (25/12/2026, js/bimrevestcena.js): [{id, material, forma?, rev?, codigo?}] — lista de objetos só com texto
+         (a forma desenhada é UMA linha de texto, como na parede). Até 12 partes por ambiente. */
+      partesPiso: ["partes", 12]
     },
     /* P2-C: de onde sai a quantidade de cada serviço do ambiente, e em que
        unidade (a composição tem de ser a mesma — regra 2 do js/orcmodelo.js) */
@@ -1055,6 +1058,13 @@
         return o;
       }).filter(function (s) { return s.codigo.length > 0; });
     },
+    /* a parte do piso tem forma? (id, material e a forma desenhada, todos texto, com limite) */
+    partePisoValida: function (p) {
+      function t(v, n, vazio) { return typeof v === "string" && v.length <= n && (vazio || v.trim().length > 0); }
+      return !!p && typeof p === "object" && !Array.isArray(p) && t(p.id, 24) && /^[A-Za-z][A-Za-z0-9_-]*$/.test(p.id) && t(p.material, 120) &&
+        (p.forma == null || (t(p.forma, 6000, true) && /^[-+rcepLAS0-9 .;]*$/.test(p.forma))) && (p.rev == null || t(p.rev, 2000, true)) && (p.codigo == null || t(p.codigo, 24, true)) &&
+        Object.keys(p).every(function (k) { return k === "id" || k === "material" || k === "forma" || k === "rev" || k === "codigo"; });
+    },
     REGRAS_AMBIENTE: ["face", "centro", "nucleo", "centroNucleo"],
     opAmbiente: function (op) { return op === "ambiente" || op === "ajustarAmbiente" || op === "separador" || op === "delimitar" || op === "ambienteRegra"; },
     opAmbienteValida: function (o) {
@@ -1076,6 +1086,7 @@
             BimEdit.medidaAmbienteValida(s.medida) && (s.fator == null || (fin(s.fator) && s.fator > 0)) &&
             (s.acab == null || BimEdit.ACABS_AMBIENTE.indexOf(s.acab) >= 0);
         });
+        if (d[0] === "partes") { var ids = {}; return Array.isArray(v) && v.length <= d[1] && v.every(function (p) { if (!BimEdit.partePisoValida(p) || ids[p.id]) return false; ids[p.id] = 1; return true; }); }
         return false;
       }
       if (!o || !BimEdit.opAmbiente(o.op)) return false;

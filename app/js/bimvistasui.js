@@ -448,7 +448,7 @@
       var escalas = {}; M.ESCALAS.forEach(function (s) { escalas[s] = "1:" + s; }); if (vl.escala && !escalas[vl.escala]) escalas[vl.escala] = "1:" + vl.escala;
       var nF = Object.keys(obj(vl.vg)).length, nA = Object.keys(obj(vl.anot)).length;
       var h = '<h4 style="margin:0 0 4px">' + esc(m.nome) + (m.ra ? ' <span class="muted">(RA — duplique para editar)</span>' : "") + '</h4>' +
-        '<p class="muted" style="margin:0 0 8px;font-size:11.5px">Marque o que o modelo <b>trava</b> na vista: o parâmetro marcado fica cinza nas Propriedades da vista que usa o modelo (como no Revit).</p>' +
+        '<p class="muted" style="margin:0 0 8px;font-size:11.5px">Marque o que o modelo <b>trava</b> na vista: o parâmetro marcado fica cinza nas Propriedades da vista que usa o modelo.</p>' +
         '<table class="tbl" style="width:100%;font-size:12px"><tbody>' +
         lin("escala", "Escala", '<select data-mv-in="escala"' + dis + ">" + opcoes(escalas, vl.escala || 50) + "</select>") +
         lin("nivelDetalhe", "Nível de detalhe", '<select data-mv-in="nivelDetalhe"' + dis + ">" + opcoes(M.NIVEIS_DETALHE, vl.nivelDetalhe || "medio") + "</select>") +

@@ -107,7 +107,7 @@
     nome: ["texto", 80], numero: ["texto", 24], acabPiso: ["texto", 120], acabBase: ["texto", 120], acabParede: ["texto", 120],
     acabForro: ["texto", 120], ocupacao: ["texto", 80], ocupante: ["texto", 80], departamento: ["texto", 80], comentarios: ["texto", 300],
     imagem: ["texto", 300], nivelId: ["nivel"], limiteSuperior: ["nivel"], deslocLimite: ["medida", 100], deslocBase: ["medida", 100],
-    ponto: ["ponto"], params: ["mapa"], servicos: ["servicos", 16]
+    ponto: ["ponto"], params: ["mapa"], servicos: ["servicos", 16], partesPiso: ["partes", 12]
   };
   function campos() { var E = dep("BimEdit", "./bimedit.js"); return (E && E.CAMPOS_AMBIENTE) || CAMPOS_FALLBACK; }
 
@@ -124,6 +124,10 @@
         /* P2-C: os serviços do acabamento (js/bimacabamento.js) — a lista SUBSTITUI a anterior, como a op "orcar" */
         var E = dep("BimEdit", "./bimedit.js"), l = E && E.limparServicosAmbiente ? E.limparServicosAmbiente(v) : [];
         if (l.length) a.servicos = l; else delete a.servicos;
+      }
+      else if (def[0] === "partes") {   /* PARTE DO PISO: a lista substitui a anterior; vazia ou null apaga o campo */
+        var lp = Array.isArray(v) ? v.slice(0, def[1]) : [];
+        if (lp.length) a.partesPiso = clone(lp); else delete a.partesPiso;
       }
       else if (def[0] === "mapa" && v && typeof v === "object" && !Array.isArray(v)) {
         var pr = a.params || (a.params = {});

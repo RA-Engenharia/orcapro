@@ -423,7 +423,7 @@
       status("Tipo \"" + nome + "\" salvo nesta obra — aparece no seletor de Tipo das paredes.");
       return id;
     },
-    /* "Editar tipo" do Revit: a composição desta parede vale para todas as paredes do MESMO tipo (o id base) — num lote, um desfazer só */
+    /* "Editar tipo": a composição desta parede vale para todas as paredes do MESMO tipo (o id base) — num lote, um desfazer só */
     aplicarATodas: function (c) {
       var base = baseDe(c.tipoParede.id), ops = [];
       paredes().forEach(function (x) { if (x.id !== c.id && baseDe(x.tipoParede.id) === base) ops.push({ op: "ajustar", id: x.id, campos: { tipoParede: clone(c.tipoParede) } }); });

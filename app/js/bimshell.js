@@ -997,7 +997,7 @@
          Mais quando há espaço livre que caberia ele"). O laço acima só sabe mandar o painel INTEIRO para o "Mais": um painel de
          botões grandes no fim da faixa ia embora e deixava 100–300 px vazios (Metálica › Custo, Carpintaria › Cálculo da madeira,
          Gerenciar › Colaborar, Hidrossanitário › Verificar e documentar — tools/bim-fita-varredura-mais.js). Agora, como a fita do
-         Revit/Office faz ao estreitar: o 1º painel do "Mais" volta para a faixa com os botões grandes em PILHA PEQUENA (ícone 16 px,
+         Office faz ao estreitar: o 1º painel do "Mais" volta para a faixa com os botões grandes em PILHA PEQUENA (ícone 16 px,
          nome ao lado, 3 por coluna); se couber, fica (e tenta o seguinte); se não, volta ao "Mais" como estava. Só o desenho do
          botão muda — o nó, o id, a ação e a ordem são os mesmos. Sozinho no "Mais", o próprio botão "Mais painéis" sai junto. */
       /* Não coube só ele encolhido? Encolhe também os da faixa, da DIREITA para a esquerda (o que o Office faz ao estreitar), até
@@ -1046,7 +1046,7 @@
         }
       }
       /* 5) SÓ O ÍCONE ANTES DE ESCONDER (rodada 7, 12/12/2026 — pedido do Rogério: "cada aba cabe a 1440 px sem Mais painéis"). É o
-         degrau seguinte da fita do Office/Revit ao estreitar: grande → pequeno com nome → pequeno SÓ com o ícone → painel recolhido. O
+         degrau seguinte da fita do Office ao estreitar: grande → pequeno com nome → pequeno SÓ com o ícone → painel recolhido. O
          painel que ainda iria para o "Mais" volta à faixa com os botões pequenos só com o ícone (o nome fica na dica, no aria-label e no
          nome do painel embaixo); não coube → os da faixa, da DIREITA para a esquerda, perdem o nome até caber; não coube nem assim →
          tudo desta tentativa volta como era. Os da esquerda (o começo do trabalho) são os últimos a perder o nome. Só CSS muda

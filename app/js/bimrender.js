@@ -377,7 +377,10 @@
              tampando o céu do jardim da Casa 487 (achado no render ao vivo, 20/10/2026) */
           if (f[0] === "acabForro" && /c[eé]u\s*aberto|sem\s+forro|^aberto$|descoberto/i.test(nome)) return;
           var peca = { materiais: [nome], ifc: "IFCCOVERING", alfa: 1, cor: null }, ma = material(peca, nome), ga = grupoPara(ma.id, peca, nome);
-          if (ga) self._pelicula(X, ga, c.contorno, c.furos, f[1], f[2]);
+          /* PARTE DO PISO: a película do piso de baixo não cobre as partes delimitadas (que entram como peças, pela cena) */
+          var livre = f[0] === "acabPiso" && global.BimRevestCena && global.BimRevestCena.pisoLivre ? global.BimRevestCena.pisoLivre(a, []) : null;
+          if (ga && livre) livre.forEach(function (L) { self._pelicula(X, ga, L, [], f[1], f[2]); });
+          else if (ga) self._pelicula(X, ga, c.contorno, c.furos, f[1], f[2]);
         });
       });
       /* as luminárias das famílias RA (com fluxo e temperatura de cor) */

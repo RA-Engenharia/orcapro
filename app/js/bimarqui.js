@@ -676,7 +676,7 @@
         (s.params || []).forEach(function (p) { if (IDS[p.id]) ps.push(p); });
       });
       var out = ps.length ? [{ nome: "Modelador (OrçaPRO)", params: ps }] : [];
-      /* PAREDE PARAMÉTRICA (js/paredecamadasui.js): na paleta (molde do Revit) as seções da composição entram INTEIRAS, logo depois
+      /* PAREDE PARAMÉTRICA (js/paredecamadasui.js): na paleta as seções da composição entram INTEIRAS, logo depois
          do Modelador — sem elas a edição só existia fora da paleta (a e2e pegou: a paleta é a tela de quem usa o modelador) */
       try {
         var xPc = this._peca(info && info.uid);

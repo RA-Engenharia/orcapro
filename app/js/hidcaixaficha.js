@@ -26,8 +26,10 @@
     /* 26/12/2026: caixas de gordura e de inspeção AMANCO sem a troca — na ficha a saída sobe 26 cm e sai 8 cm para fora: com tubo ligado, ou a
        troca é recusada, ou o tubo sai da bolsa a ~30 % de declividade (a tubulação a jusante tem de ser refeita). A caixa antiga segue como está. */
     if ((fi.famId === "hid-caixa-gordura" || fi.famId === "hid-caixa-inspecao") && /amanco/.test(String(fi.tipoId || ""))) return null;
-    var f = HF() && HF().porId(fi.famId), novo = String(fi.tipoId || "") + SUF;
-    return f && f.tipos.some(function (t) { return t.id === novo; }) ? novo : null;
+    var f = HF() && HF().porId(fi.famId), base = String(fi.tipoId || "");
+    function tem(id) { return !!f && f.tipos.some(function (t) { return t.id === id; }); }
+    /* "-tg-ficha" = a medida oficial da Tigre que corrigiu a do nome (26/12/2026): é a que a caixa antiga passa a receber */
+    return tem(base + "-tg" + SUF) ? base + "-tg" + SUF : (tem(base + SUF) ? base + SUF : null);
   }
   function famDe(estado, id) { return arr(estado && estado.familias).filter(function (f) { return f.id === id; })[0] || null; }
   function bocasDe(estado, avaliarFam, id) { return arr(BI().conectoresDoEstado(estado, avaliarFam)).filter(function (k) { return k.famInst === id; }); }

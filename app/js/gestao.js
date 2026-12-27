@@ -15941,7 +15941,7 @@
       st.ativa = id;
       /* o painel da folha hidro (fixo na tela) só aparece com a SUA aba na frente — antes ficava por cima do 3D e da planta (30/11) */
       try { if (window.HidPranchasEditUI && HidPranchasEditUI.aoAtivarVista) HidPranchasEditUI.aoAtivarVista(id); } catch (eHP) {}
-      /* FITA NO CONTEXTO DA FOLHA (01/12, como o Revit): abrir uma folha leva a fita para "Vista" (Composição e Desenho na folha);
+      /* FITA NO CONTEXTO DA FOLHA (01/12): abrir uma folha leva a fita para "Vista" (Composição e Desenho na folha);
          sair da folha devolve a aba de antes — só se o usuário não trocou de aba enquanto estava na folha */
       try { this._bimFitaFolha(id); } catch (eFF) {}
       this._bimVxLayout();
@@ -23557,14 +23557,44 @@
          trazido OUTRA versão desta obra, ou a exclusão dela. Regravar a lista velha por cima apagaria a de lá.
          Só a pendência que JÁ foi recusada confere: o registro no disco tem de ser o mesmo de quando ela nasceu. */
       /* desde a PRIMEIRA gravação (revisão Codex v2): a nuvem pode trazer outra versão nos ~3 s da espera do ocioso */
+      var r0 = null;
       if (p.base !== undefined) {
-        var r0 = null; try { r0 = Store.obter(p.emp, "bim_edicoes", p.id); } catch (eO) { r0 = null; }
+        try { r0 = Store.obter(p.emp, "bim_edicoes", p.id); } catch (eO) { r0 = null; }
         var agoraBase = r0 ? String(r0.atualizadoEm || "") : null;
         if (agoraBase !== p.base) return "conflito";
       }
+      /* ⚠ A LISTA VAZIA NUNCA ENTRA NO LUGAR DA CHEIA SEM CÓPIA (26/12/2026, js/bimguarda.js): um defeito zerou a cena e esta
+         linha gravou [] por cima de 2.084 operações. A foto sai ANTES de gravar; a gravação segue de qualquer jeito. */
+      var levar = null;
+      try { levar = this._bimEdFotoAntes(p, r0); } catch (eGu) { levar = null; }
       var ok = false;
       try { ok = !!Store.salvar(p.emp, "bim_edicoes", { id: p.id, ops: p.ops || [] }); } catch (eS) { ok = false; }
+      if (ok && levar) this._bimEdGuardarApagada(p, levar);
       return ok ? "ok" : "recusou";
+    },
+    /* a modelagem que esta gravação vai apagar (ou reduzir à metade), pronta para guardar; null quando não há o que guardar.
+       Fora da tela (abrir projeto, projeto novo, "Não salvar") só guarda o que ainda não está num projeto: abrir um projeto pequeno
+       na obra de um grande JÁ SALVO não apaga nada de ninguém. Da tela guarda sempre: é por ali que um defeito apaga. */
+    _bimEdFotoAntes: function (p, r0) {
+      var BG = window.BimGuarda, BPU = window.BimProjetosUI, antes = (r0 && r0.ops) || [];
+      if (!BG) return null;
+      var motivo = BG.julgar(antes, p.ops);
+      if (!motivo) return null;
+      var daqui = String(p.emp || "") === String(eid() || ""), foto = null;
+      if (!p.daTela && daqui && BPU && BPU.obraSalva && BPU.obraSalva(p.id, antes)) return null;
+      if (daqui && BPU && BPU.fotoObra) { try { foto = BPU.fotoObra(p.id); } catch (eF) { foto = null; } }
+      foto = foto || { niveis: [], d2: null };
+      foto.ops = JSON.parse(JSON.stringify(antes));   /* a do DISCO: a fotoObra enxerga a pendência, que é justamente a lista vazia */
+      return { foto: foto, motivo: motivo };
+    },
+    _bimEdGuardarApagada: function (p, levar) {
+      var self = this, nome = ""; try { nome = this._bimEdNomeObra(p.id); } catch (eN) { nome = ""; }
+      return window.BimGuarda.guardar(p.emp, { obraId: p.id, obraNome: nome, motivo: levar.motivo, foto: levar.foto }).then(function (ent) {
+        /* ⚠ só diz que guardou quando o banco CONFIRMOU */
+        if (!ent) { if (p.daTela && levar.motivo === "apagou") { try { UI.toast("A modelagem desta obra foi apagada (" + levar.foto.ops.length + " operações) e o banco deste aparelho recusou a cópia de segurança. Se não foi de propósito, use Desfazer agora.", "erro", 20000); } catch (eT) {} } return null; }
+        try { if (window.BimProjetosUI && BimProjetosUI.aoApagarModelagem) BimProjetosUI.aoApagarModelagem(ent, !!p.daTela && String(p.emp || "") === String(eid() || "")); } catch (eB) {}
+        return ent;
+      });
     },
     _bimEdCancelaOcioso: function () {
       if (this._bimEdIdle != null) { try { if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(this._bimEdIdle); } catch (eCi) {} this._bimEdIdle = null; }
@@ -26133,7 +26163,7 @@
       if (pAnt && String(pAnt.id) === String(dono)) baseEd = pAnt.base;
       else { var rB = null; try { rB = Store.obter(empEd, "bim_edicoes", dono); } catch (eB) { rB = null; } baseEd = rB ? String(rB.atualizadoEm || "") : null; }
       var emEd = ""; try { emEd = Util.agoraISO(); } catch (eU) { emEd = new Date(agoraEd).toISOString(); }
-      this._bimEdPend = { id: dono, ops: ops, emp: empEd, em: emEd, base: baseEd };
+      this._bimEdPend = { id: dono, ops: ops, emp: empEd, em: emEd, base: baseEd, daTela: true };
       this._bimEdSaveT = setTimeout(function () {
         self._bimEdSaveT = null;
         if (typeof window.requestIdleCallback === "function") self._bimEdIdle = window.requestIdleCallback(function () { self._bimEdIdle = null; self._bimEdFlush(); }, { timeout: self.BIM_ED_OCIOSO_MS });

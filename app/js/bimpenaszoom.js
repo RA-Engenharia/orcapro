@@ -7,7 +7,7 @@
  * os mesmos pixels em qualquer zoom. Afastando, paredes viram faixas pretas,
  * hachura vira mancha e os textos se amontoam.
  *
- * COMO NO REVIT / NO PAPEL: a pena é mm de PAPEL na escala da vista. Quantos
+ * NA TELA COMO NO PAPEL: a pena é mm de PAPEL na escala da vista. Quantos
  * pixels vale 1 mm de papel agora?
  *     pxPorMm = (px de tela por metro do modelo) × escala / 1000
  * (1:50 com 50 px/m na tela = 2,5 px por mm). A linha de tela é a que o
@@ -78,7 +78,7 @@
     if (/ d2-amb-nome /.test(c) || / d2-proj-seta-tx /.test(c)) return "nome";   /* o nome da projeção (seta) some junto com o do ambiente, não antes (18/12/2026) */
     /* rodada 8 do especialista de interface (12/12/2026): o texto das anotações postas à mão (Anotar › Cota/Texto, classe
        a7-tx) caía em "resto" (some abaixo de 8 px): numa planta de ~900 px a 1:50 a cota que o usuário acabou de pôr tem ~5 px
-       e sumia (display:none) — nem se via nem se clicava (tools/e2e-bim-cotas-simulacao.js, "clicar no texto"). Como no Revit,
+       e sumia (display:none) — nem se via nem se clicava (tools/e2e-bim-cotas-simulacao.js, "clicar no texto"). Regra:
        a anotação do usuário fica; só some quando vira pó (< 3 px). O texto gerado do desenho segue a ordem de antes. */
     if (/ a7-tx /.test(c)) return "anotacao";
     if (/ d2-cota-tx /.test(c)) return "cota";

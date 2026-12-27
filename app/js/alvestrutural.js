@@ -16,6 +16,7 @@
  *   [B] BASTOS, P. S. S. Alvenaria Estrutural (notas de aula). UNESP, Bauru, 2021. Tabelas 12 a 23 = Tabelas 1 a 11 da NBR 16868-1.
  *   [P] PARSEKIAN e MEDEIROS (2021), na dissertação de M. L. P. Leite (UEM): relação bloco × argamassa × graute × prisma de concreto (Anexo F).
  *   [S] PARSEKIAN e SOARES (2010), em [B]: aumento de 30% e 60% do cerâmico grauteado e a argamassa e o graute recomendados.
+ *   [A] PARSEKIAN (2021), Parâmetros de projeto de alvenaria estrutural com blocos de concreto, 2ª ed., ABCP: exemplos resolvidos pela NBR 16868-1:2020 (gabaritos do grupo [15] do teste).
  *   As CARGAS (peso da alvenaria, uso, cobertura, revestimento) são da NBR 6120:2019, que está na biblioteca: Tabela 1 (p. 14 e 15), Tabela 4 (p. 18), Tabela 10 (p. 25 e 27).
  *   O VENTO é o do js/acovento.js (NBR 6123).
  * ⚠ É FONTE SECUNDÁRIA (a resistência da alvenaria). O resultado traz `fonte` e o memorial imprime "conferir na NBR 16868-1:2020". Os exemplos resolvidos de [B] são o gabarito do
@@ -108,7 +109,7 @@
   /* estribo de um ramo (cm²): a viga de alvenaria leva o ferro no meio da canaleta */
   var ESTRIBOS = [{ fi: 5, a: 0.196 }, { fi: 6.3, a: 0.312 }, { fi: 8, a: 0.503 }];
   var BARRAS = [{ fi: 8, a: 0.50 }, { fi: 10, a: 0.785 }, { fi: 12.5, a: 1.227 }, { fi: 16, a: 2.011 }];   /* cm² por barra (área nominal) */
-  var PILAR = 5;                                    /* [B] 10.6.3.1: comprimento até 5t é pilar (0,9 na compressão) */
+  var PILAR = 5;                                    /* [B] 10.6.3.1: comprimento até 5t é pilar (0,9 na compressão). ⚠ 26/12/2026: "até" inclui 5t (parede é a que EXCEDE 5t, [B] p. 3): 70 cm em bloco de 14 passava por parede */
   var ABA = 6;                                      /* [B] 10.4.4: aba de até 6t */
   var K_FLEXAO = 1.5;                               /* [B] 10.6.1: flexão no plano da parede */
 
@@ -410,7 +411,8 @@
       if (!n) return;
       var da = area / n, g = num(l.g, 0), q = num(l.q, 0);
       out.area += area; out.semApoio += orfa * da; out.total.g += area * g; out.total.q += area * q;
-      cel.forEach(function (c) { out.reacoes.push({ w: c[0], s: c[1], g: g * da * c[2], q: q * da * c[2] }); });
+      /* l = largura da célula ao longo da parede: a reação é carga por metro, não um ponto */
+      cel.forEach(function (c) { var E = PS[c[0]].E; out.reacoes.push({ w: c[0], s: c[1], l: Math.abs(E.c) * px + Math.abs(E.s) * pz, g: g * da * c[2], q: q * da * c[2] }); });
       if (orfa) out.avisos.push("Laje " + (l.nome || l.id || "") + ": " + br(orfa * da, 2) + " m² sem parede estrutural para apoiar" + (l.tipo === "unidirecional" ? " na direção da nervura" : " (a mais próxima está a mais de " + ALCANCE + " m, ou fora da laje)") + ". Carga não distribuída: corrija antes de usar o resultado.");
       if (balanco) out.avisos.push("Laje " + (l.nome || l.id || "") + ": " + br(balanco * da, 2) + " m² com apoio de um lado só (balanço, ou nervura que para no furo). A carga foi para a parede de apoio; o momento do balanço e a viga de borda do furo não são verificados aqui.");
       if (livre > 1) out.avisos.push("Laje " + (l.nome || l.id || "") + ": balanço de " + br(livre, 1) + " m além da parede. A carga entrou na parede de apoio; a flexão do balanço, na laje e na parede, não é verificada aqui.");
@@ -551,9 +553,11 @@
       if (solto > 0.25) aviso((r.nome || "Parede de vedação") + ": " + br(solto, 2) + " m não estão sobre laje nem sobre parede estrutural. Esse peso (" + br(solto * r.g, 1) + " kN) ficou de fora: conferir onde ela apoia.");
     });
     veda.forEach(function (v, i) { if (v > 0) aviso("Paredes de vedação sobre a laje do " + (PV[i].nome || "pavimento " + (i + 1)) + ": " + br(v, 1) + " kN levados para as paredes estruturais que apoiam a laje. A laje tem de ser calculada com essas paredes em cima."); });
-    LJ.reacoes.forEach(function (r) {   /* junta por posição (5 cm): a verga soma carga por carga */
-      var l = linha[r.w] = linha[r.w] || { m: {}, l: [] }, c = r.ponto ? null : Math.round(r.s / 0.05), o = c == null ? null : l.m[c];
-      if (o) { var P = o.g + o.q + r.g + r.q; if (o.g + o.q > 0 && r.g + r.q > 0) o.s = (o.s * (o.g + o.q) + r.s * (r.g + r.q)) / P; o.g += r.g; o.q += r.q; } else { o = { s: r.s, g: r.g, q: r.q, ponto: r.ponto || null }; if (c != null) l.m[c] = o; l.l.push(o); }
+    /* junta por posição (5 cm): a verga soma carga por carga. A reação da laje guarda a FAIXA que ocupa (s0 a s1). ⚠ 26/12/2026: era um ponto no meio da célula, e a célula que cai em cima da
+     * ponta do vão entrava inteira ou sumia inteira: o cortante da verga saía até 9% menor (o momento quase não mudava, porque é carga junto do apoio) */
+    LJ.reacoes.forEach(function (r) {
+      var l = linha[r.w] = linha[r.w] || { m: {}, l: [] }, c = r.ponto ? null : (r.l ? "f" : "p") + Math.round(r.s / 0.05), o = c == null ? null : l.m[c], Lw = PS[r.w].E.L, a0 = Math.max(0, r.s - (r.l || 0) / 2), b0 = Math.min(Lw, r.s + (r.l || 0) / 2);
+      if (o) { var P = o.g + o.q + r.g + r.q; if (o.g + o.q > 0 && r.g + r.q > 0) o.s = (o.s * (o.g + o.q) + r.s * (r.g + r.q)) / P; o.g += r.g; o.q += r.q; if (r.l) { o.s0 = Math.min(o.s0, a0); o.s1 = Math.max(o.s1, b0); } } else { o = { s: r.s, g: r.g, q: r.q, ponto: r.ponto || null }; if (r.l) { o.s0 = a0; o.s1 = b0; } if (c != null) l.m[c] = o; l.l.push(o); }
     });
     var aplicado = { g: 0, q: 0 }, perdido = 0, pesoPav = PV.map(function () { return { P: 0, x: 0, z: 0 }; }), recebe = PS.map(function () { return []; }), sobre = PS.map(function () { return []; });
     function lancar(w, s0, s1, G, Q) { var c = pontoEm(w, w.E, (s0 + s1) / 2), o = pesoPav[w.pav]; cairNaParede(w, s0, s1, G, Q); aplicado.g += G; aplicado.q += Q; o.P += G + Q; o.x += (G + Q) * c.x; o.z += (G + Q) * c.z; }
@@ -566,7 +570,7 @@
         w.tr.forEach(function (k) { var c = cheios[k.i] ? Math.max(0, PESO_GRAUTE * VAZIO_BLOCO * k.t - grauteParede(k.t)) : 0; lancar(w, k.s0, k.s1, ((gm + c) * w.H + ci) * k.L, 0); });
         w.vs.forEach(function (v) { lancar(w, v.x0, v.x1, (gm * Math.max(0, w.H - (v.y1 - v.y0)) + ci) * (v.x1 - v.x0), 0); });
         if (p === nP - 1 && platib > 0 && w.externa) { sobre[iw].push({ s0: 0, s1: w.E.L, w: gm * platib }); lancar(w, 0, w.E.L, gm * platib * w.E.L, 0); }
-        ((linha[iw] || {}).l || []).forEach(function (r) { lancar(w, r.s, r.s, r.g, r.q); });
+        ((linha[iw] || {}).l || []).forEach(function (r) { var fx = r.s1 > r.s0 + 1e-9; lancar(w, fx ? r.s0 : r.s, fx ? r.s1 : r.s, r.g, r.q); });
       });
       var doPav = TR.filter(function (k) { return k.pav === p; }), GR = {};
       doPav.forEach(function (k) { var g = raiz(k.i); (GR[g] = GR[g] || []).push(k); });
@@ -622,9 +626,10 @@
     PV.forEach(function (pv, i) {
       var hp = num(pv.altura, 0) + num(pv.espLaje, 0), hAc = PV[i + 1] ? num(PV[i + 1].altura, 0) + num(PV[i + 1].espLaje, 0) : 2 * platib, hi = hp / 2 + hAc / 2, o = pesoPav[i];
       var n = { pav: i, z: z[i], h: hi, peso: o.P, cg: o.P > 0 ? { x: o.x / o.P, z: o.z / o.P } : null, desaprumo: o.P * tet, dir: [] };
+      /* ⚠ Mp = momento do vento na platibanda em relação à laje: a força dela age a meia altura, acima da laje. Lançada só como força na laje, faltavam 7% do momento na casa térrea com 1 m de platibanda (26/12/2026) */
       DI.forEach(function (d) {
-        var s2 = 0, vk = 0, q = 0, vi = vista(d.u, i); if (vAtivo) { s2 = AV.fatorS2(ven.categoria, d.classe, Math.max(5, z[i])); s2 = typeof s2 === "number" ? s2 : num(s2 && (s2.valor != null ? s2.valor : s2.s2), 0); vk = v0 * ven.s1 * s2 * ven.s3; q = 0.613 * vk * vk / 1000; }
-        n.dir.push({ s2: s2, vk: vk, q: q, largura: vi.larg, F: q * ca * vi.larg * hi, e: exc * vi.larg, l: vi.l, f: vi.f });
+        var s2 = 0, vk = 0, q = 0, pl = PV[i + 1] ? 0 : platib, vi = vista(d.u, i); if (vAtivo) { s2 = AV.fatorS2(ven.categoria, d.classe, Math.max(5, z[i] + pl)); s2 = typeof s2 === "number" ? s2 : num(s2 && (s2.valor != null ? s2.valor : s2.s2), 0); vk = v0 * ven.s1 * s2 * ven.s3; q = 0.613 * vk * vk / 1000; }
+        n.dir.push({ s2: s2, vk: vk, q: q, largura: vi.larg, F: q * ca * vi.larg * hi, Mp: q * ca * vi.larg * pl * pl / 2, e: exc * vi.larg, l: vi.l, f: vi.f });
       });
       n.s2 = n.dir[0].s2; n.vk = n.dir[0].vk; n.q = n.dir[0].q; n.fxVento = n.dir[0].F; n.fzVento = n.dir[1].F; ven.niveis.push(n);
     });
@@ -640,7 +645,7 @@
         ven.niveis.forEach(function (n) {
           if (n.pav < p) return; var d = n.dir[c.dir], l = d.l + c.sinal * d.e, P = { x: c.u.x * d.f - c.u.z * l, z: c.u.z * d.f + c.u.x * l }, f = itens.length ? repartirVento(itens, c.u, P) : null, fd = f ? repartirVento(itens, c.u, n.cg || P) : null;
           if (!f || !fd) { semCv[c.rot] = 1; return; }
-          cv.forEach(function (k, i) { k.Vw[ic] += f[i] * d.F; k.Mw[ic] += f[i] * d.F * (n.z - zb); k.Vd[ic] += fd[i] * n.desaprumo; k.Md[ic] += fd[i] * n.desaprumo * (n.z - zb); });
+          cv.forEach(function (k, i) { k.Vw[ic] += f[i] * d.F; k.Mw[ic] += f[i] * (d.F * (n.z - zb) + d.Mp); k.Vd[ic] += fd[i] * n.desaprumo; k.Md[ic] += fd[i] * n.desaprumo * (n.z - zb); });
         });
       });
     }
@@ -649,7 +654,7 @@
     /* ---- as verificações de cada trecho */
     var parcial = op.argamassa === "parcial" ? 0.8 : 1, terrea = nP === 1 && uso === "residencial" && op.casaTerrea !== false;
     TR.forEach(function (k) {
-      var he = k.H, lam = he / k.t, Rz = reducaoEsbeltez(lam), gm = GAMA_M, A = k.t * k.L, pil = k.L < PILAR * k.t - 1e-9, fp = pil ? 0.9 : 1, st = { itens: [], req: 0 };
+      var he = k.H, lam = he / k.t, Rz = reducaoEsbeltez(lam), gm = GAMA_M, A = k.t * k.L, pil = k.L <= PILAR * k.t + 1e-9, fp = pil ? 0.9 : 1, st = { itens: [], req: 0 };
       k.lambda = lam; k.R = Rz; k.pilar = pil; k.A = A; k.motivos = [];
       if (lam > LAMBDA_MAX + 1e-9) { if (terrea && lam <= LAMBDA_MAX_ARMADA + 1e-9) { gm = GAMA_M_TERREA; k.nota = "λ entre 24 e 30 em casa térrea: γm = 3,0"; } else k.motivos.push("esbeltez " + br(lam, 1) + " acima de " + LAMBDA_MAX + ": aumente a espessura ou reduza a altura"); }
       if (nP > 2 && k.t < 0.14 - 1e-9) k.motivos.push("espessura de " + br(k.t * 100, 0) + " cm: acima de dois pavimentos a parede estrutural tem no mínimo 14 cm");
@@ -711,7 +716,7 @@
         var dist = [], conc = [], gT = 0, qT = 0, cheiaEmCima = false, pesada = false;
         function faixa(s0, s1, g, q, local) { s0 = Math.max(v.x0, s0); s1 = Math.min(v.x1, s1); if (s1 - s0 < 1e-6) return; dist.push({ a: s0, b: s1, g: g, q: q, local: !!local }); gT += g * (s1 - s0); qT += q * (s1 - s0); }
         faixa(v.x0, v.x1, w.gm * Math.max(0, acima) + grauteCinta(w.t), 0);
-        ((linha[iw] || {}).l || []).forEach(function (r) { if (r.s > v.x0 && r.s < v.x1) { conc.push(r); gT += r.g; qT += r.q; if (r.ponto) pesada = true; } });
+        ((linha[iw] || {}).l || []).forEach(function (r) { if (r.s1 > r.s0 + 1e-9) { faixa(r.s0, r.s1, r.g / (r.s1 - r.s0), r.q / (r.s1 - r.s0)); return; } if (r.s > v.x0 && r.s < v.x1) { conc.push(r); gT += r.g; qT += r.q; if (r.ponto) pesada = true; } });
         sobre[iw].forEach(function (r) { faixa(r.s0, r.s1, r.w, 0); });
         recebe[iw].forEach(function (r) {
           if (Math.min(r.s1, v.x1) - Math.max(r.s0, v.x0) < 1e-6) return;
@@ -733,7 +738,9 @@
           var h = 0.20 * nf - 0.01, dd = h - (nf === 1 ? 0.045 : 0.06), L = a + Math.min(h, 0.30), fd = 0.7 * c.fpkG / GAMA_M, vp = L / h < 3, vg, z1, kL = L / a;
           /* a carga por metro vai no vão de CÁLCULO inteiro, não só no vão livre (dava 4 a 7% a menos que wL²/8); a concentrada de verdade não muda de valor */
           var es = esforcos(L, dist.map(function (r) { return { a: (r.a - v.x0) * kL, b: (r.b - v.x0) * kL, w: (gg * r.g + gq * r.q) / (r.local ? kL : 1) }; }), conc.map(function (r) { return { x: (r.s - v.x0) * kL, P: (gg * r.g + gq * r.q) * (r.ponto ? 1 : kL) }; })), Md = es.M, Vd = es.V;
-          if (vp) { z1 = Math.min(2 / 3 * h, 0.7 * L); vg = { ok: true, As: Md / (FYD * 1000 * z1) * 1e4, AsMin: 0.0010 * w.t * dd * 1e4, x: null, z: z1 }; } else vg = viga(w.t, dd, fd, Md, FYD, h);
+          /* viga-parede ([B] 10.4.6, item 11.3.6): braço de 2/3 da altura, e a norma manda conferir a compressão em cima. ⚠ 26/12/2026: isso faltava; laje pesada sobre vão curto passava com a alvenaria esmagada.
+           * A norma não dá a conta: usa-se o limite da viga comum (linha neutra em 0,45d) */
+          if (vp) { var esm = viga(w.t, dd, fd, Md, FYD, h).ok; z1 = Math.min(2 / 3 * h, 0.7 * L); vg = { ok: esm, motivo: esm ? null : "a compressão no alto da verga passa do limite: use bloco mais forte ou verga mais alta", As: Md / (FYD * 1000 * z1) * 1e4, AsMin: 0.0010 * w.t * dd * 1e4, x: null, z: z1 }; } else vg = viga(w.t, dd, fd, Md, FYD, h);
           if (vg.As == null) { melhor = { ok: false, motivo: vg.motivo, fiadas: nf, h: h, L: L, Md: Md, Vd: Vd }; continue; }
           var As = Math.max(vg.As, vg.AsMin), bar = barrasPara(As, 0, 2, grupoMat), ct = cortanteViga(w.t, dd, Vd, bar ? bar.area : As, c.fpkG), aswMin = nf > 1 ? estriboMinimo(w.t, c.fgk) : 0, est = ct.asw > 0 || nf > 1 ? estriboPara(Math.max(ct.asw, aswMin), dd) : null;
           melhor = { ok: vg.ok && !!bar && ct.ok && (nf > 1 ? !!est : !ct.asw), motivo: vg.motivo || (!bar ? "armadura não cabe em duas barras" : (!ct.ok ? "o cortante passa do limite da alvenaria" : (ct.asw && nf === 1 ? "precisa de estribo" : (nf > 1 && !est ? "o estribo não cabe" : null)))), fiadas: nf, h: h, d: dd, L: L, Md: Md, Vd: Vd, x: vg.x, z: vg.z, AsCalc: vg.As, AsMin: vg.AsMin, As: As, barras: bar, corte: ct, estribo: est, aswMin: aswMin, vigaParede: vp };
@@ -748,6 +755,7 @@
     var maior = maxDe(DI, function (d) { return d.largura; });
     if (maior > 24) aviso("Edificação com " + br(maior, 1) + " m em planta: prever junta de dilatação (no máximo a cada 24 m).");
     if (mat === "concreto" && PS.some(function (w) { return Math.abs(w.t - 0.14) > 0.006; })) aviso("A relação entre bloco e prisma usada aqui foi levantada para bloco de concreto de 14 cm. Nas outras larguras, confirmar o prisma com o fabricante ou por ensaio.");
+    if (mat !== "concreto") aviso("O prisma do bloco cerâmico foi estimado em 50% do bloco. Há fabricante que declara menos: confirmar com o fabricante ou por ensaio antes de comprar" + (R.pavimentos.some(function (q) { return q.bloco.fbk > 10; }) ? ". Para bloco acima de 10 MPa essa relação não foi confirmada em fonte publicada: exija o ensaio." : "."));
     PS.forEach(function (w) { var lm = JUNTA[grupoMat][(w.externa ? 0 : 2) + (w.t >= 0.14 - 1e-9 ? 0 : 1)] * (w.vs.length ? 0.85 : 1); if (w.E.L > lm + 1e-6) aviso("Parede " + nomeW(w) + ": " + br(w.E.L, 2) + " m sem junta de controle; o limite aqui é " + br(lm, 1) + " m" + (w.externa ? " (externa)" : " (interna)") + ". Prever junta ou armadura horizontal nas juntas."); });
     if (nP > 5) aviso("Acima de cinco pavimentos: verificar o colapso progressivo e a estabilidade global (γz), que este cálculo não faz.");
 
@@ -768,8 +776,9 @@
   }
   /* o ferro da ponta tracionada: diagrama linear de tensões com a força permanente favorável, no estádio II (fs = 0,5 fyd); com λ > 16 soma a 2ª ordem fora do plano,
    * trazida para o plano pelo coeficiente j ([B] p. 107 e 108, itens b, c e f2) */
+  /* ⚠ 26/12/2026: a altura do diagrama é a da SEÇÃO (c0 + c1), porque s e sc são das faces de fora; com aba numa ponta só, usar L encurtava a zona tracionada e tirava até 5% do ferro. */
   function ferroDaTracao(k, T, mult, Nd) {
-    var sn = GF_FAV * k.Gt / k.A, s = (T.M * mult / T.W - sn) / 1000, sc = (sn + T.M * mult / (T.q ? k.sec.W0 : k.sec.W1)) / 1000, xt = k.L * s / (s + sc), Ft = 0.5 * s * 1000 * xt * k.t;
+    var sn = GF_FAV * k.Gt / k.A, s = (T.M * mult / T.W - sn) / 1000, sc = (sn + T.M * mult / (T.q ? k.sec.W0 : k.sec.W1)) / 1000, xt = (k.sec.c0 + k.sec.c1) * s / (s + sc), Ft = 0.5 * s * 1000 * xt * k.t;
     Ft += soma(k.abas.filter(function (f) { return T.q ? f.s > k.L - xt : f.s < xt; }), function (f) { return f.larg * f.esp * s * 1000 * Math.max(0, 1 - (T.q ? k.L - f.s : f.s) / xt); });
     var F2 = 0; if (k.lambda > 16) { var M2 = Nd * k.H * k.H / (3600 * k.t); F2 = M2 * coefJ(Nd / (k.A * k.fk * 1000)) / Math.max(0.1, 0.8 * k.L) * (k.L / k.t); Ft += F2; }
     return { As: Ft / (0.5 * FYD * 1000) * 1e4, Ft: Ft, Ft2: F2, xt: xt };

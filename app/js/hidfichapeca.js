@@ -26,6 +26,7 @@
   function HP() { return dep("HidPecas", "./hidpecas.js"); }
   function HF() { return dep("HidFotos", "./hidfotos.js"); }
   function HG() { return dep("HidGaleria", "./hidgaleria.js"); }
+  function RA() { return dep("HidGeoRealAgua", "./biminstgeoreal-agua.js"); }
   function arr(a) { return Array.isArray(a) ? a : []; }
   function txt(v) { return v == null ? "" : String(v); }
   function num(v) { var n = Number(v); return v !== null && v !== "" && v !== undefined && isFinite(n) ? n : null; }
@@ -151,6 +152,8 @@
     if (a.classe === "tubo") { id1("Comprimento", br(o.comprimento, 2) + " m"); id1("Inclinação", o.inclinacao == null ? "vertical" : br(o.inclinacao, 2) + " %"); }
     var y = o.y != null ? o.y : (o.centro ? o.centro.y : null); if (y != null) id1("Altura no modelo", br(y, 2) + " m");
     if (ft && ft.codigo) id1("Código " + ft.fabricante, ft.codigo);
+    /* adaptador curto: a família Tigre só tem o DN 32 de verdade; nos outros o 3D é desenhado pela ficha da Amanco, e a ficha diz */
+    if (a.classe === "conexao" && o.tipo === "adaptador" && o.material === "pvc_soldavel" && RA() && !RA().medidaTigre("adaptador", o.dn)) id1("Medidas do 3D", "ficha Amanco Wavin; a da Tigre está pendente");
     if (fc) {
       var cods = {}, ordC = [];   /* o mesmo fabricante tem mais de um código (barra de 3 e de 6 m): uma linha só */
       arr(fc.comercial && fc.comercial.fabricante).forEach(function (c) { if (!c.codigo || (ft && ft.codigo && txt(c.fabricante) === txt(ft.fabricante))) return; if (!cods[c.fabricante]) { cods[c.fabricante] = []; ordC.push(c.fabricante); } if (cods[c.fabricante].indexOf(txt(c.codigo)) < 0) cods[c.fabricante].push(txt(c.codigo)); });

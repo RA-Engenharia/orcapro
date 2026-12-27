@@ -1016,8 +1016,12 @@
         return { ok: true, ref: pr.ultRevest, texto: msg };
       }
       function porPintura(q, item, alt) {
-        var p = q && !q.erro ? AP().previa(q, item, alt, ctxPintar(estado())) : null, r = AP().op(q, item, alt, nid);
-        return gravarPintura(q, r, item.material + ": " + (p && !p.erro ? AP().etiqueta(p) : r.onde || ""));
+        var p = q && !q.erro ? AP().previa(q, item, alt, ctxPintar(estado())) : null, r = AP().op(q, item, alt, nid), antes = null;
+        /* PARTE DO PISO: guarda como o piso estava, para "delimitar" devolver o resto ao que era (e o código do item, para a parte) */
+        if (q && !q.erro && q.tipo === "ambiente" && q.campo === "acabPiso" && !q.camada) antes = { material: q.caixa.acabPiso || "", rev: (q.caixa.params && q.caixa.params.revPiso) || null };
+        var out = gravarPintura(q, r, item.material + ": " + (p && !p.erro ? AP().etiqueta(p) : r.onde || ""));
+        if (out.ok && antes) { out.ref.antes = antes; out.ref.codigo = item.codigo || ""; }
+        return out;
       }
       function passoP4(e, hit) {
         var f = ferramenta(), st = estado(), passo = pr.passo, q = pr.p4;
@@ -1129,11 +1133,15 @@
           if (global.BimRevestCena && global.BimRevestCena.volumeDoComodo(a, "acabPiso")) return;   /* o piso com volume é da cena (js/bimrevest3d.js): a película por baixo dele piscaria */
           var c = a && a.calc, ent = AV.resolver(a && a.acabPiso, "piso");
           if (!c || !ent || !c.contorno || c.contorno.length < 3) return;
-          var sh = new THREE.Shape(c.contorno.map(function (q) { return new THREE.Vector2(q.x, q.z); }));
-          (c.furos || []).forEach(function (F) { if (F && F.length > 2) sh.holes.push(new THREE.Path(F.map(function (q) { return new THREE.Vector2(q.x, q.z); }))); });
+          /* PARTE DO PISO: com partes delimitadas, a película é o que SOBRA do piso (já com furos e ralos recortados, em pedaços convexos):
+             inteira, ela ficava 1 mm acima das partes e as escondia */
+          var livre = global.BimRevestCena && global.BimRevestCena.pisoLivre ? global.BimRevestCena.pisoLivre(a, furosRalo) : null;
+          if (livre && !livre.length) return;
+          var sh = livre ? livre.map(function (L) { return new THREE.Shape(L.map(function (q) { return new THREE.Vector2(q.x, q.z); })); }) : new THREE.Shape(c.contorno.map(function (q) { return new THREE.Vector2(q.x, q.z); }));
+          if (!livre) (c.furos || []).forEach(function (F) { if (F && F.length > 2) sh.holes.push(new THREE.Path(F.map(function (q) { return new THREE.Vector2(q.x, q.z); }))); });
           /* só o ralo deste ambiente (centro dentro do contorno, na cota do piso) e uma vez por ralo; o 2º furo no mesmo ralo (várias lajes) não repete */
           var vistosA = {};
-          furosRalo.forEach(function (fr) {
+          if (!livre) furosRalo.forEach(function (fr) {
             if (vistosA[fr.ralo] || Math.abs((+fr.y || 0) - (+c.base || 0)) > 0.5 || !fr.pts || fr.pts.length < 3) return;
             var dentro = false, ct = c.contorno, i, j;
             for (i = 0, j = ct.length - 1; i < ct.length; j = i++) { if (((ct[i].z > fr.z) !== (ct[j].z > fr.z)) && (fr.x < (ct[j].x - ct[i].x) * (fr.z - ct[i].z) / (ct[j].z - ct[i].z) + ct[i].x)) dentro = !dentro; }
@@ -1723,6 +1731,15 @@
             realceDe: function (ref, muda) { var q = AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao); return q ? realcePintar(q, muda || {}, null, null, null, true) : null; },
             limpar: function () { realceLimpar(); },
             soltar: function (x, y, item, alt) { if (api.ligar) api.ligar(); return porPintura(alvoPintar(x, y, { comodo: true }), item, alt); },
+            /* "só numa parte": o piso volta ao que era e o material novo vira uma parte (js/bimaplicar.js opParte) → ref da parte, para desenhar */
+            parcial: function (ref) {
+              var q = ref && AP().alvoDe(estado(), ref.id, ref.face, "", 0); if (!q) return { ok: false, erro: "O cômodo não está mais no modelo." };
+              var a = q.caixa, volta = { op: "ajustarAmbiente", id: q.id, campos: { acabPiso: a.acabPiso || null, params: { revPiso: (a.params && a.params.revPiso) || null }, partesPiso: a.partesPiso ? JSON.parse(JSON.stringify(a.partesPiso)) : null } };
+              var r = AP().opParte(q, ref.antes, ref.codigo, nid), o = gravarPintura(q, r, r.erro ? "" : "Só numa parte: desenhe onde o revestimento fica");
+              if (o.ok) { o.ref.voltar = volta; o.ref.original = ref; }   /* "Cancelar" na aba: o piso volta a como estava antes de "Delimitar" */
+              return o;
+            },
+            voltarParte: function (ref) { if (!ref || !ref.voltar) return { ok: false }; realceLimpar(); api.op(ref.voltar); pr.ultRevest = ref.original; return { ok: true, ref: ref.original }; },
             porEm: function (ref, item, alt) { var q = AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao); return q ? porPintura(q, item, alt) : { ok: false, erro: "A peça não está mais no modelo." }; },
             alvoEm: function (x, y) { var q = alvoPintar(x, y, { comodo: true }); return q.erro ? q : { id: q.id, tipo: q.tipo, face: q.face, camada: q.camada, regiao: q.regiao || 0, h: q.h, u: q.u, vao: q.vao != null ? q.vao : null, dados: AP().dados(q) }; },
             /* o revestimento de cima que esta face já tem, longe do ponto clicado (a parede delimitada só até 1,10 m, clicada lá em cima) → a camada, ou "" */

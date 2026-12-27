@@ -41,11 +41,14 @@
   function m2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
   function ico(n, t) { var I = global.IconesBim; return (I && I.get(n, t || 16)) || (global.Icones && global.Icones.solo ? global.Icones.solo(n, t || 16) : ""); }
   function status(t) { try { if (global.BimShell && t) global.BimShell.status(t); } catch (e) { /* sem casca */ } }
+  /* a mesma aba desenha no piso do cômodo (PARTE DO PISO, visto de cima): a frase fala do que está na tela */
+  function oque() { return S && S.fr && S.fr.comodo ? { a: "o piso", na: "no piso", da: "do piso", desta: "deste piso", nesta: "neste piso", toda: "Piso inteiro", todo: "o piso inteiro", ficou: "o piso ficou como estava", nome: "Piso" }
+    : { a: "a parede", na: "na parede", da: "da parede", desta: "desta parede", nesta: "nesta parede", toda: "Parede toda", todo: "a parede toda", ficou: "a parede ficou como estava", nome: "Parede" }; }
 
   var FER = [
     ["sel", "Selecionar", "V", "modificar", "Clique numa forma para mover, puxar os pontos ou digitar a medida."],
     ["ret", "Retângulo", "R", "dlRet", "Clique num canto e depois no canto oposto. Pode digitar a medida: 1,50 x 1,10."],
-    ["reta", "Retas", "L", "dlRetas", "Clique ponto a ponto. Volte ao primeiro ponto para fechar, ou vá de uma borda à outra para partir a parede em duas."],
+    ["reta", "Retas", "L", "dlRetas", "Clique ponto a ponto. Volte ao primeiro ponto para fechar, ou vá de uma borda à outra para partir a face em duas."],
     ["arco", "Arco", "A", "dlArco", "Clique onde o arco começa, onde termina e depois puxe para dar a curva."],
     ["curva", "Curva", "U", "dlCurva", "Clique os pontos por onde a curva passa. Enter termina."],
     ["circ", "Círculo", "C", "dlCirc", "Clique no centro e depois na borda. Pode digitar o raio."],
@@ -71,7 +74,7 @@
     var P = [], U = [], Y = [], c = fr.caixa, D = DL();
     function caixa(p) { var b = [Infinity, Infinity, -Infinity, -Infinity]; p.forEach(function (q) { b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); }); return b; }
     fr.poli.forEach(function (p, i) { var q = fr.poli[(i + 1) % fr.poli.length]; P.push([p[0], p[1], "canto"], [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, "meio"]); });
-    U.push([c[0], "borda"], [c[2], "borda"], [(c[0] + c[2]) / 2, "meio da parede"]); Y.push([c[1], fr.plano ? "borda" : "piso"], [c[3], fr.plano ? "borda" : "topo"]);
+    U.push([c[0], "borda"], [c[2], "borda"], [(c[0] + c[2]) / 2, fr.comodo ? "meio do piso" : "meio da parede"]); Y.push([c[1], fr.plano ? "borda" : "piso"], [c[3], fr.plano ? "borda" : "topo"]);
     fr.furos.forEach(function (f) { var b = caixa(f); f.forEach(function (p) { P.push([p[0], p[1], "canto do vão"]); }); U.push([b[0], "no vão"], [b[2], "no vão"], [(b[0] + b[2]) / 2, "meio do vão"]); Y.push([b[1], "no vão"], [b[3], "no vão"]); });
     F.forEach(function (f, i) {
       if (i === fora) return; if (f.t === "p") f.v.forEach(function (v) { P.push([v.p[0], v.p[1], "ponto"]); }); else if (f.t !== "r") P.push([f.c[0], f.c[1], "centro"]); else P.push([f.a[0], f.a[1], "canto"], [f.b[0], f.a[1], "canto"], [f.b[0], f.b[1], "canto"], [f.a[0], f.b[1], "canto"]);
@@ -127,7 +130,7 @@
 
   /* as delimitações que o pedreiro mais faz, já na medida desta parede: { id, rot, de?, ate?, F? } */
   function prontas(fr) {
-    var D = DL(), c = fr.caixa, W = c[2] - c[0], H = c[3] - c[1], m = (c[0] + c[2]) / 2, L = [{ id: "toda", rot: "Parede toda", F: [] }], pw = r4(Math.round(W * 0.4 / 0.05) * 0.05) || W / 2;
+    var D = DL(), c = fr.caixa, W = c[2] - c[0], H = c[3] - c[1], m = (c[0] + c[2]) / 2, L = [{ id: "toda", rot: fr.comodo ? "Piso inteiro" : "Parede toda", F: [] }], pw = r4(Math.round(W * 0.4 / 0.05) * 0.05) || W / 2;
     function ret(x0, y0, x1, y1) { return { s: 1, t: "r", a: [r4(Math.max(c[0], x0)), r4(Math.max(c[1], y0))], b: [r4(Math.min(c[2], x1)), r4(Math.min(c[3], y1))] }; }
     if (!fr.plano && H > 1.3) L.push({ id: "meia", rot: "Até 1,10 m", ate: 1.1 });
     L.push({ id: "faixa", rot: "Faixa", F: [ret(c[0], c[1] + H * 0.35, c[2], c[1] + H * 0.6)] }, { id: "painel", rot: "Painel no meio", F: [ret(m - pw / 2, c[1], m + pw / 2, c[3])] },
@@ -171,7 +174,7 @@
     if (!fr) { status(d ? "Esta face não abre para delimitar: use a altura (De, até) na ficha." : "Não há revestimento nesta face para delimitar."); return false; }
     nome = "Delimitar: " + d.material; tela = g._bimVxCriarTela(ID, nome); if (!tela) return false;
     try { if (global.BIM.selecionar) global.BIM.selecionar([]); } catch (e) { /* a seleção do 3D fica: as teclas daqui não chegam nela */ }
-    S = { id: ID, nome: nome, ref: { id: ref.id, face: ref.face, camada: ref.camada, regiao: ref.regiao || 0 }, d: d, fr: fr, F: fr.formas, de: fr.de, ate: fr.ate, ini: chave(fr.formas, fr.de, fr.ate), total: 0, area: 0,
+    S = { id: ID, nome: nome, ref: { id: ref.id, face: ref.face, camada: ref.camada, regiao: ref.regiao || 0, comodo: !!ref.comodo, voltar: ref.voltar || null, original: ref.original || null }, d: d, fr: fr, F: fr.formas, de: fr.de, ate: fr.ate, ini: chave(fr.formas, fr.de, fr.ate), total: 0, area: 0,
       fer: fr.formas.length ? "sel" : "ret", sinal: 1, sel: null, lado: null, vert: null, tr: null, cx: null, arr: null, partes: null, sobre: null, dig: "", p: null, bruto: null, guias: [], rot: "", hist: [], fut: [], v: null, livre: false, foto: {}, corte: null, tem: 0, toques: {}, q: 0, volta: volta === ID ? "3d" : volta };
     S.topo = S.topo0 = !fr.trechos.acima.length; totalizar();
     montar(tela, ID); g._bimVxEst().lista.push({ id: ID, nome: nome, janela: null, tipo: "delim" }); g._bimVxAtivar(ID); if (g._nivArvore) g._nivArvore();
@@ -195,10 +198,10 @@
     if (!pendente()) return true;
     var a = api(), muda = a ? mudanca(S.F, S.de, S.ate) : null, p = a ? a.previa(S.ref, muda) : null, r;
     if (!a) return false; if (!p || p.erro) { aviso((p && p.erro) || "Não deu para aplicar o desenho."); return false; }
-    if (!(p.area > 0.0005)) { aviso("O desenho tirou o revestimento da parede toda. Desfaça a última forma, ou cancele e use Remover."); return false; }
+    if (!(p.area > 0.0005)) { aviso("O desenho tirou o revestimento " + (S.fr.comodo ? "do piso inteiro" : "da parede toda") + ". Desfaça a última forma, ou cancele e use Remover."); return false; }
     S.gravando = true; try { r = a.mudar(S.ref, muda, S.d.material); } finally { S.gravando = false; }
     if (!r || !r.ok) { aviso((r && r.erro) || "Não deu para gravar o desenho."); return false; }
-    S.ini = chave(S.F, S.de, S.ate); S.topo0 = S.topo; S.ref = { id: r.ref.id, face: r.ref.face, camada: r.ref.camada, regiao: r.ref.regiao || 0 }; S.feito = r.texto; return true;
+    S.ini = chave(S.F, S.de, S.ate); S.topo0 = S.topo; S.ref = { id: r.ref.id, face: r.ref.face, camada: r.ref.camada, regiao: r.ref.regiao || 0, comodo: !!r.ref.comodo }; S.feito = r.texto; return true;
   }
   function concluir() {
     if (!S) return true; S.tr = S.cx = S.partes = null; if (!gravar()) return false;
@@ -206,11 +209,18 @@
     try { if (global.BimRevestUI && global.BimRevestUI.aoAplicar) global.BimRevestUI.aoAplicar(r); } catch (e) { /* a ficha se atualiza no próximo clique */ }
     return true;
   }
-  function cancelar() { if (!S) return; var m = pendente(); sair(); if (m) status("Delimitação cancelada: a parede ficou como estava."); }
+  /* ⚠ a parte que acabou de nascer e não foi concluída é desfeita: senão o "Cancelar" deixava o piso dividido, com a parte sem composição e o resto
+     orçado em zero. O x da aba não passa por aqui: ele grava o que estiver desenhado */
+  function cancelar() {
+    if (!S) return; var a = api(), nova = S.ref.voltar ? S.ref : null, m = !!nova || pendente(), ficou = oque().ficou, r = null;
+    if (nova && a && a.voltarParte) { S.gravando = true; try { r = a.voltarParte(nova); } finally { S.gravando = false; } }
+    sair(); if (r && r.ok) { try { if (global.BimRevestUI && global.BimRevestUI.aoAplicar) global.BimRevestUI.aoAplicar(r.ref); } catch (e) { /* a ficha se atualiza no próximo clique */ } }
+    if (m) status("Delimitação cancelada: " + ficou + ".");
+  }
   function sair() { var g = G(), v = S.volta || "3d"; S.fim = true; if (g) { g._bimVxFechar(ID); g._bimVxAtivar(v); } else desmontar(ID); }
   /* o x da aba, o Fechar do Navegador e a troca de projeto chegam aqui sem passar pelo Concluir: o que foi desenhado vai para a parede (Ctrl+Z desfaz) */
   function desmontar(id) {
-    if (!S || id !== S.id) return; if (!S.fim) { try { if (!gravar()) status("O desenho não foi aplicado na parede. " + (S.erro || "")); else if (S.feito) status(S.feito + " (Ctrl+Z desfaz.)"); } catch (e) { /* o modelo já saiu */ } }
+    if (!S || id !== S.id) return; if (!S.fim) { try { if (!gravar()) status("O desenho não foi aplicado " + oque().na + ". " + (S.erro || "")); else if (S.feito) status(S.feito + " (Ctrl+Z desfaz.)"); } catch (e) { /* o modelo já saiu */ } }
     if (S.q) global.cancelAnimationFrame(S.q); if (S.ro) S.ro.disconnect(); ["cheia", "baixo", "cima"].forEach(function (k) { trocarFoto(k, null); }); S = null;
   }
   function encerrar() { if (S && !concluir()) cancelar(); }
@@ -219,7 +229,7 @@
   function chaveFace(fr) { return JSON.stringify([fr.poli, fr.furos, fr.tinta, fr.trechos.cheia.rev, fr.trechos.cheia.material, fr.trechos.abaixo.concat(fr.trechos.acima).map(function (t) { return [t.camada, t.material, t.rev, t.limites]; })]); }
   function modeloMudou() {
     if (!S || S.gravando) return; var a = api(), d = a && a.dados(S.ref), fr = d ? a.frente(S.ref) : null, D = DL(), mexeu = pendente(), ini;
-    if (!fr) { S.fim = true; sair(); status("O revestimento saiu desta parede: a aba de delimitar foi fechada."); return; }
+    if (!fr) { S.fim = true; sair(); status("O revestimento saiu " + oque().desta + ": a aba de delimitar foi fechada."); return; }
     ini = chave(fr.formas, fr.de, fr.ate);
     if (!mexeu && ini !== S.ini) { S.F = fr.formas; S.de = fr.de; S.ate = fr.ate; S.sel = S.lado = S.vert = null; S.hist = []; S.fut = []; }
     if (S.cf === chaveFace(fr) && ini === S.ini) return;
@@ -233,11 +243,11 @@
   function bolaDe(d) { var P = global.BimPintarCat, t = P ? P.porNome(d.material) : null, U = global.BimRevestUI; return t && U && U.bola ? U.bola(t) : ""; }
   function montar(tela, id) {
     if (!S || id !== S.id) return; var s = S, d = document.createElement("div"); tela.classList.add("bim-tela-delim"); s.tela = tela; s.cf = chaveFace(s.fr); d.className = "dl"; d.tabIndex = -1;
-    d.innerHTML = '<div class="dl-topo"><div class="dl-tit"></div><div class="dl-area"></div><div class="dl-fim"><button type="button" class="rvt-bt" data-dl="cancelar" title="Sai sem mudar a parede">Cancelar</button><button type="button" class="rvt-bt rvt-bt-forte" data-dl="concluir" title="Aplica o desenho na parede e volta ao 3D (Enter)">Concluir</button></div></div>' +
+    d.innerHTML = '<div class="dl-topo"><div class="dl-tit"></div><div class="dl-area"></div><div class="dl-fim"><button type="button" class="rvt-bt" data-dl="cancelar" title="Sai sem mudar ' + oque().a + '">Cancelar</button><button type="button" class="rvt-bt rvt-bt-forte" data-dl="concluir" title="Aplica o desenho na parede e volta ao 3D (Enter)">Concluir</button></div></div>' +
       '<div class="dl-meio"><div class="dl-fer" role="toolbar" aria-orientation="vertical" aria-label="Ferramentas de delimitar">' +
       ferramentas().map(function (f) { return '<button type="button" data-fer="' + f[0] + '" title="' + esc(f[1] + " (" + f[2] + "): " + f[4]) + '">' + ico(f[3], 20) + "<span>" + f[1] + "</span></button>"; }).join("") +
       '<button type="button" data-dl="prontas" aria-haspopup="true" title="Prontas (P): até 1,10 m, faixa, painel, arco, onda, em volta da porta">' + ico("dlProntas", 20) + "<span>Prontas</span></button></div>" +
-      '<div class="dl-palco"><svg class="dl-svg" role="img" aria-label="A parede de frente, com o revestimento"><defs><mask id="dl-masc" maskUnits="userSpaceOnUse"></mask></defs><g class="dl-mundo"></g><g class="dl-sobre"></g></svg>' +
+      '<div class="dl-palco"><svg class="dl-svg" role="img" aria-label="' + (S.fr.comodo ? "O piso visto de cima" : "A parede de frente") + ', com o revestimento"><defs><mask id="dl-masc" maskUnits="userSpaceOnUse"></mask></defs><g class="dl-mundo"></g><g class="dl-sobre"></g></svg>' +
       '<div class="dl-modo"><div class="dl-sinal" role="group" aria-label="O que o desenho faz"><button type="button" data-sinal="1" title="O revestimento fica dentro do desenho (Espaço troca)">' + ico("dlPor", 16) + 'Colocar</button><button type="button" data-sinal="-1" title="O revestimento sai de dentro do desenho (Espaço troca)">' + ico("dlTirar", 16) + "Tirar</button></div>" +
       '<button type="button" class="dl-ic" data-dl="desfazer" title="Desfazer (Ctrl+Z)" aria-label="Desfazer">' + ico("desfazer", 16) + '</button><button type="button" class="dl-ic" data-dl="refazer" title="Refazer (Ctrl+Y)" aria-label="Refazer">' + ico("refazer", 16) + '</button><button type="button" class="dl-ic" data-dl="enquadrar" title="Enquadrar a parede (F)" aria-label="Enquadrar">' + ico("expandir", 16) + "</button></div>" +
       '<div class="dl-prontas" hidden></div><div class="dl-dig" hidden></div></div></div>' +
@@ -251,7 +261,8 @@
     titulo(); enquadrar(); mundo(); mudou();
   }
   function foco() { try { S.no.raiz.focus({ preventScroll: true }); } catch (e) { /* sem foco: as teclas chegam pelo window */ } }
-  function titulo() { var B = global.BimAplicar, onde = B ? B.rotulo({ tipo: "face", face: S.ref.face }, null) : ""; S.no.tit.innerHTML = bolaDe(S.d) + "<div><b>" + esc(S.d.material) + "</b><span>" + esc(onde.replace(/^na |^no /, "").replace(/^./, function (c) { return c.toUpperCase(); })) + "</span></div>"; }
+  function titulo() { var B = global.BimAplicar, onde = B ? B.rotulo({ tipo: "face", face: S.ref.face }, null) : ""; if (S.fr && S.fr.comodo) onde = "piso";   /* "Face superior" não diz nada para quem está no piso */
+    S.no.tit.innerHTML = bolaDe(S.d) + "<div><b>" + esc(S.d.material) + "</b><span>" + esc(onde.replace(/^na |^no /, "").replace(/^./, function (c) { return c.toUpperCase(); })) + "</span></div>"; }
 
   function enquadrar() {
     var p = S.no.palco, w = p.clientWidth, h = p.clientHeight, c = S.fr.caixa, T = 50, k; if (!w || !h) return;
@@ -391,8 +402,8 @@
       m = DL().medidas(f); h = campoNum("esq", "Da esquerda", m.esq - F[0]) + campoNum("base", S.fr.plano ? "De baixo" : "Do piso", m.base - F[1]) + (f.t === "c" ? campoNum("raio", "Raio", f.r) : campoNum("larg", "Largura", m.larg) + campoNum("alt", "Altura", m.alt)) + "<i>m</i>";
       if (S.vert != null) h += bt("tirar-ponto", "lixeira", "Tirar ponto", "Tira este ponto do contorno (Delete)");
       else if (S.lado != null && (f.t === "r" || f.t === "p")) { l = f.t === "r" ? "L" : f.v[S.lado].l; h += '<span class="dl-seg" role="group" aria-label="Este lado">' + ["L", "A", "S"].map(function (x) { return '<button type="button" data-lado="' + x + '" aria-pressed="' + (x === l ? "true" : "false") + '">' + NOME_LADO[x] + "</button>"; }).join("") + "</span>" + bt("mais-ponto", "mais", "Ponto", "Põe um ponto no meio deste lado"); }
-      h += '<span class="dl-dir">' + bt("duplicar", "copiar", "Duplicar", "Faz uma cópia ao lado (Ctrl+D)") + bt("espelhar", "espelhar", "Espelhar", "Faz uma cópia do outro lado do meio da parede") + bt("excluir", "lixeira", "Excluir", "Tira esta forma (Delete)") + "</span>";
-    } else h = (S.fr.plano ? "" : campoNum("de", "Revestimento de", S.de, "base") + campoNum("ate", "até", S.ate, "topo") + "<i>m</i>") + (S.F.length || S.de != null || S.ate != null ? '<span class="dl-dir">' + bt("limpar", "restaurar", "Parede toda", "Tira todo o desenho e a altura: o revestimento volta a cobrir a parede inteira") + "</span>" : "");
+      h += '<span class="dl-dir">' + bt("duplicar", "copiar", "Duplicar", "Faz uma cópia ao lado (Ctrl+D)") + bt("espelhar", "espelhar", "Espelhar", "Faz uma cópia do outro lado do meio " + oque().da) + bt("excluir", "lixeira", "Excluir", "Tira esta forma (Delete)") + "</span>";
+    } else h = (S.fr.plano ? "" : campoNum("de", "Revestimento de", S.de, "base") + campoNum("ate", "até", S.ate, "topo") + "<i>m</i>") + (S.F.length || S.de != null || S.ate != null ? '<span class="dl-dir">' + bt("limpar", "restaurar", oque().toda, "Tira todo o desenho e a altura: o revestimento volta a cobrir " + (S.fr.comodo ? "o piso inteiro" : "a parede inteira")) + "</span>" : "");
     if (!f && !(S.partes || S.tr || S.cx) && outras().length) {
       l = outras(); m = l.every(function (t) { return t.material === l[0].material; }) ? l[0].material : "outras texturas"; l = '<span class="dl-ordem"><label title="Vale onde as duas se encontram">Sobre ' + esc(m) + '</label><span class="dl-seg" role="group" aria-label="Sobre ' + esc(m) + '">' + [["1", "Na frente"], ["0", "Atrás"]].map(function (x) { return '<button type="button" data-topo="' + x[0] + '" aria-pressed="' + ((x[0] === "1") === !!S.topo ? "true" : "false") + '">' + x[1] + "</button>"; }).join("") + "</span></span>";
       h = h.indexOf('<span class="dl-dir">') < 0 ? h + l : h.replace('<span class="dl-dir">', l + '<span class="dl-dir">');
@@ -501,11 +512,11 @@
     S.dig = S.erro = ""; semMira(); S.no.palco.style.cursor = ""; mudou();
   }
   function adicionar(f, fica) {
-    var m = DL().problema(f), e; if (m) { aviso(m); return false; } if (S.F.length >= DL().MAX_FORMAS) { aviso("Chegou ao limite de " + DL().MAX_FORMAS + " formas nesta parede."); return false; }
+    var m = DL().problema(f), e; if (m) { aviso(m); return false; } if (S.F.length >= DL().MAX_FORMAS) { aviso("Chegou ao limite de " + DL().MAX_FORMAS + " formas " + oque().nesta + "."); return false; }
     if (!fica) guardar(); e = somar({ F: S.F, de: S.de, ate: S.ate }, f, S.fr.caixa); S.F = e.F; S.de = e.de; S.ate = e.ate; if (!S.topo && !S.quis && S.F[0].s > 0) porTopo(true);   /* o que se desenha aparece: a forma nova não nasce escondida atrás da outra textura */
     S.tr = S.cx = S.partes = null; S.dig = S.erro = ""; S.fer = "sel"; S.sel = S.F.length - 1; S.lado = S.vert = null; semMira(); mudou(); return true;
   }
-  function outras() { return S.fr.trechos.abaixo.concat(S.fr.trechos.acima); }
+  function outras() { return S.fr.trechos.abaixo.concat(S.fr.trechos.acima).filter(function (t) { return !t.base; }); }   /* o piso de baixo fica sempre embaixo: não entra na ordem */
   function porTopo(v) { S.topo = v; totalizar(); mundo(); }
   function fecharCaixa(p) { var f = daCaixa(S.fer, S.cx.a, p, S.sinal, S.quad); if (!DL().existe(f)) return; adicionar(f); }
   function porAltura(y) {
@@ -532,7 +543,7 @@
   function terminar() {
     var t = S.tr; if (!t) return; if (t.fim) { aviso("Falta dar a curva do arco: mova o mouse e clique."); return; } if (t.v.length < 2) { S.tr = null; mudou(); return; }
     if (tentarPartir(2 * PEGA / S.v.k)) return;
-    if (t.v.length < 3 && t.v[0].l === "L") { aviso("Uma linha sozinha precisa ir de uma borda à outra da parede. Continue o traço até a borda, ou feche no primeiro ponto."); return; }
+    if (t.v.length < 3 && t.v[0].l === "L") { aviso("Uma linha sozinha precisa ir de uma borda à outra " + oque().da + ". Continue o traço até a borda, ou feche no primeiro ponto."); return; }
     t.v[t.v.length - 1].l = t.v.every(function (v, i) { return i === t.v.length - 1 || v.l === "S"; }) ? "S" : "L"; adicionar({ s: S.sinal, t: "p", v: t.v });
   }
   function voltarPonto() {
@@ -567,9 +578,9 @@
   }
   function duplicar(espelho) {
     if (S.sel == null) return; var D = DL(), f = S.F[S.sel], c = S.fr.caixa, b = D.caixa(f), n; if (espelho) n = D.levar([f], { ax: c[0] + c[2], bx: -1, ay: 0, by: 1 })[0]; else n = D.deslocar(f, b[2] + 0.2 + (b[2] - b[0]) <= c[2] ? b[2] - b[0] + 0.2 : 0.2, 0);
-    if (S.F.length >= D.MAX_FORMAS) { aviso("Chegou ao limite de " + D.MAX_FORMAS + " formas nesta parede."); return; } guardar(); S.F.push(n); S.sel = S.F.length - 1; S.lado = S.vert = null; mudou();
+    if (S.F.length >= D.MAX_FORMAS) { aviso("Chegou ao limite de " + D.MAX_FORMAS + " formas " + oque().nesta + "."); return; } guardar(); S.F.push(n); S.sel = S.F.length - 1; S.lado = S.vert = null; mudou();
   }
-  function colar() { if (!S.copia) return; if (S.F.length >= DL().MAX_FORMAS) { aviso("Chegou ao limite de " + DL().MAX_FORMAS + " formas nesta parede."); return; } guardar(); S.copia = DL().deslocar(S.copia, 0.1, 0.1); S.F.push(S.copia); S.sel = S.F.length - 1; S.lado = S.vert = null; mudou(); }
+  function colar() { if (!S.copia) return; if (S.F.length >= DL().MAX_FORMAS) { aviso("Chegou ao limite de " + DL().MAX_FORMAS + " formas " + oque().nesta + "."); return; } guardar(); S.copia = DL().deslocar(S.copia, 0.1, 0.1); S.F.push(S.copia); S.sel = S.F.length - 1; S.lado = S.vert = null; mudou(); }
   function limpar() { guardar(); S.F = []; S.de = S.ate = null; S.sel = S.lado = S.vert = null; mudou(); }
   function porPronta(id) {
     var p = prontas(S.fr).filter(function (x) { return x.id === id; })[0]; S.no.prontas.hidden = true; if (!p) return; guardar(); S.tr = S.cx = S.partes = null;
@@ -637,8 +648,8 @@
   function props(id) {
     if (!S || id !== S.id) return null; var c = S.fr.caixa;
     return { daVista: true, semEditarTipo: true, titulo: S.nome, icone: "editar", secoes: [
-      { nome: "Revestimento", params: [{ id: "dl-mat", rotulo: "Material", leitura: true, valor: S.d.material }, { id: "dl-face", rotulo: "Face", leitura: true, valor: S.no.tit.querySelector("span:not(.rvt-esf)").textContent }, { id: "dl-area", rotulo: "Área com revestimento", leitura: true, valor: m2(S.area) + " m²" }, { id: "dl-total", rotulo: "Área da parede", leitura: true, valor: m2(S.total) + " m²" }] },
-      { nome: "Desenho", params: [{ id: "dl-formas", rotulo: "Formas", leitura: true, valor: String(S.F.length) }, { id: "dl-med", rotulo: "Parede", leitura: true, valor: mt(c[2] - c[0]) + " x " + mt(c[3] - c[1]) + " m" }, { id: "dl-ok", rotulo: "Aplicar na parede", tipo: "botao", rotuloBotao: "Concluir", fn: function () { concluir(); } }] }
+      { nome: "Revestimento", params: [{ id: "dl-mat", rotulo: "Material", leitura: true, valor: S.d.material }, { id: "dl-face", rotulo: "Face", leitura: true, valor: S.no.tit.querySelector("span:not(.rvt-esf)").textContent }, { id: "dl-area", rotulo: "Área com revestimento", leitura: true, valor: m2(S.area) + " m²" }, { id: "dl-total", rotulo: "Área " + oque().da, leitura: true, valor: m2(S.total) + " m²" }] },
+      { nome: "Desenho", params: [{ id: "dl-formas", rotulo: "Formas", leitura: true, valor: String(S.F.length) }, { id: "dl-med", rotulo: oque().nome, leitura: true, valor: mt(c[2] - c[0]) + " x " + mt(c[3] - c[1]) + " m" }, { id: "dl-ok", rotulo: "Aplicar " + oque().na, tipo: "botao", rotuloBotao: "Concluir", fn: function () { concluir(); } }] }
     ], onMudar: function () { return props(id); } };
   }
 

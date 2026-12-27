@@ -11,7 +11,7 @@
  *    estado diz o que clicar, e o comando continua armado para o próximo
  *    (vários seguidos). Um Ctrl+Z por alinhamento (um lote).
  * 2. As ALÇAS: parede selecionada no corte/elevação (com o modelador) ganha
- *    uma seta no topo e outra na base (como no Revit). Arrastar sobe/desce a
+ *    uma seta no topo e outra na base. Arrastar sobe/desce a
  *    face com a cota temporária (cota da face, altura e o quanto andou), agarra
  *    nas linhas de referência perto (topo/base das outras peças, níveis) e,
  *    solta, vai no passo de 1 cm (ou o da grade). Um Ctrl+Z por arraste.
@@ -171,7 +171,7 @@
       var d = o.d && o.d.id === id ? o.d : null, cv = d && d.modo === "alcaV" ? d.cv : null;
       this.alcas(id, o.sel).forEach(function (q) {
         var y = cv && cv.face === q.k ? cv.y : q.y, up = q.k === "topo" ? -1 : 1, Y = -y;
-        /* a seta (triângulo) fora da face, como no Revit: a do topo aponta para cima, a da base para baixo */
+        /* a seta (triângulo) fora da face: a do topo aponta para cima, a da base para baixo */
         var pts = [[q.u, Y + up * 1.7 * s], [q.u - s, Y + up * 0.35 * s], [q.u + s, Y + up * 0.35 * s]];
         el("path", { d: "M" + pts[0][0] + " " + pts[0][1] + "L" + pts[1][0] + " " + pts[1][1] + "L" + pts[2][0] + " " + pts[2][1] + "Z", "class": "sl-alca sl-alca-v",
           "data-sl-alca": "c" + q.k, "data-sl-id": q.id, style: "fill:#1e88e5;stroke:#fff;stroke-width:1px;cursor:ns-resize", "vector-effect": "non-scaling-stroke" });

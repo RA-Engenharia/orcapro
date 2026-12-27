@@ -75,7 +75,7 @@
     faixa: { nome: "Faixa da vista", so: PLANTAS },
     vg: { nome: "Sobreposições V/G modelo" },
     filtros: { nome: "Filtros de sobreposição V/G" },
-    /* C3/C6 (01/12/2026): a aba Anotação do V/G, a Fase e o Filtro de fase também são do modelo de vista (como no Revit: o parâmetro
+    /* C3/C6 (01/12/2026): a aba Anotação do V/G, a Fase e o Filtro de fase também são do modelo de vista (o parâmetro
        que o modelo inclui fica cinza na vista) */
     anot: { nome: "Anotação (V/G)" },
     fase: { nome: "Fase" },

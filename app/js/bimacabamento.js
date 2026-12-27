@@ -161,6 +161,16 @@
       }
       var base = num(k.base, 0), topo = num(k.topo, base);
       Q.areaPiso = r4(k.areaFace);
+      /* PARTE DO PISO (js/bimrevestcena.js): areaPiso segue o cômodo inteiro (contrapiso, etiqueta, demolição); o acabamento de baixo
+         vale em areaPisoBase e cada parte com a sua área. ⚠ Sem o motor não há como descontar: o piso fica PENDENTE, nunca contado inteiro. */
+      if (arr(a.partesPiso).length) {
+        var RCp = dep("BimRevestCena", "./bimrevestcena.js"), ap = null;
+        try { ap = RCp && RCp.areasDoPiso ? RCp.areasDoPiso(a) : null; } catch (eP) { ap = null; }
+        if (ap) {
+          Q.areaPisoBase = r4(ap.resto); Q.partesPiso = ap.partes.map(function (p) { return { id: p.id, material: p.material, codigo: p.codigo, area: r4(p.area) }; });
+          Q.partesPiso.forEach(function (p) { if (!(p.area > 0)) Q.avisos.push("a parte do piso \"" + p.material + "\" ficou fora do cômodo ou toda embaixo de outra: confira o desenho"); });
+        } else { Q.areaPisoBase = null; Q.partesPiso = []; Q.avisos.push("não foi possível medir as partes delimitadas do piso: piso pendente"); }
+      }
       var fo = forroDe(estado, a, opts);
       Q.areaTeto = r4(fo ? fo.area : k.areaFace); Q.tetoFonte = fo ? "forro" : "ambiente"; if (fo) { Q.forroId = fo.id; if (fo.ids.length > 1) Q.forroIds = fo.ids; }
       var perim = 0, rod = 0, parBruta = 0, parLiq = 0, aVaos = 0;
@@ -258,7 +268,8 @@
   function resumoTexto(Q, fmt) {
     if (!Q || Q.estado !== "delimitado") return "sem quantidade (" + (Q && Q.estado === "redundante" ? "redundante" : "não delimitado") + ")";
     var f = typeof fmt === "function" ? fmt : function (v) { return String(Math.round(v * 100) / 100).replace(".", ","); };
-    return "Piso " + f(Q.areaPiso) + " m² · Rodapé " + f(Q.rodape) + " m · Parede " + f(Q.areaParede) + " m² · Teto " + f(Q.areaTeto) + " m²" + (Q.tetoFonte === "forro" ? " (forro)" : "");
+    var partes = arr(Q.partesPiso).length ? " (" + f(Q.areaPisoBase) + " m² no acabamento geral e " + Q.partesPiso.map(function (p) { return f(p.area) + " m² " + p.material; }).join(", ") + ")" : "";
+    return "Piso " + f(Q.areaPiso) + " m²" + partes + " · Rodapé " + f(Q.rodape) + " m · Parede " + f(Q.areaParede) + " m² · Teto " + f(Q.areaTeto) + " m²" + (Q.tetoFonte === "forro" ? " (forro)" : "");
   }
 
   var BimAcabamento = {

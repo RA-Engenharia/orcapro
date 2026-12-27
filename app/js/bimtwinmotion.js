@@ -1,7 +1,7 @@
 /* =====================================================================
  * bimtwinmotion.js — "SINCRONIZAR COM TWINMOTION" na vista 3D (28/10/2026)
  *
- * Pedido do Rogério: "igual ao Revit". Liga um botão na barra da vista 3D e:
+ * Pedido do Rogério. Liga um botão na barra da vista 3D e:
  *   · girou/andou no 3D  -> a câmera do Twinmotion acompanha (POST /camera);
  *   · mudou a modelagem  -> o Twinmotion atualiza sozinho, sem salvar (POST /glb, debounce 1,5 s).
  * Quem fala com o Twinmotion é o programa local "OrçaPRO Direct Link" (127.0.0.1:8892; contrato em

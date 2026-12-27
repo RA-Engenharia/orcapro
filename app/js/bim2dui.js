@@ -252,7 +252,7 @@
         var VDe = global.BimVistasDisc, MVe = this._p6(), vA = VDe && MVe && VDe.ehAuto(id) ? MVe.estado().vistas[id] : null;
         if (vA && vA.nivelId != null) { var nat = this.estado().estilos[VDe.idNativa(vA.nivelId)]; pd = nat ? (function () { var o = clone(nat); delete o.convencao; return o; })() : (this.estado().padrao || {}).planta; }
         e = pd ? D2().normEstilo(clone(pd)) : D2().estiloPadrao();
-        /* ⚠ PADRÃO REVIT HIDRO (15/12/2026, Rogério: "a visibilidade tem que estar igual ao Revit"): a planta hidrossanitária nasce com o corte das paredes em CINZA
+        /* ⚠ PADRÃO DA PLANTA HIDRO (15/12/2026, Rogério: pedido sobre a visibilidade da planta): a planta hidrossanitária nasce com o corte das paredes em CINZA
            sólido claro (a arquitetura de fundo, como o meio-tom do template MEP), não com a hachura diagonal da arquitetura, que competia com o tubo. Só no nascimento: quem mudar, fica. */
         if (vA && VDe.kitDoId(id) === "hidro") e.preenchimento = "cinza";
         var c = this._cache[id];
@@ -910,6 +910,19 @@
         self._fundo = true; try { self.atualizar(k); } catch (e) { /* a vista fechou no meio */ } finally { self._fundo = false; }
       });
       if (escondidas) { try { self._agendarFundo(); } catch (eF) { /* sem fila */ } }
+    },
+    /* o editor zerou (lixeira, projeto que saiu): a vista na tela volta à folha vazia agora; as escondidas, quando aparecerem */
+    esvaziou: function () {
+      var self = this;
+      this._pre = {};
+      clearTimeout(this._esvT);
+      this._esvT = setTimeout(function () {
+        Object.keys(self._cache).forEach(function (k) {
+          var c = self._cache[k]; if (!c || !c.el) return;
+          if (self.visivel && !self.visivel(k)) { c.sujo = true; return; }
+          try { self.atualizar(k); } catch (e) { /* a vista fechou no meio */ }
+        });
+      }, 30);
     },
     _desenhandoDe: function (dados) { try { var s = dados && dados.info && dados.info.nivelInst && dados.info.nivelInst.sombra; return !!(s && s.desenhando); } catch (e) { return false; } },
     _ligarSombra: function () {
@@ -2053,7 +2066,7 @@
           if (v.tipo === "corte" && !v.iso && (!v.detalhe || String(v.nivelId) === String(d.nivel && d.nivel.id))) out.push({ tipo: "corte", id: k, letra: v.marca || "?", a: [v.linha.ax, v.linha.az], b: [v.linha.bx, v.linha.bz], olhar: olhar(v.linha) });
         }
         if (v.tipo === "chamada" && v.paiId === d.id && v.ret) {
-          /* a bolha leva o numero do detalhe e, com a vista numa FOLHA, o numero da folha (n / folha, como a chamada do Revit) */
+          /* a bolha leva o numero do detalhe e, com a vista numa FOLHA, o numero da folha (n / folha, como numa chamada de detalhe) */
           var fo = self._p6FolhaDe(k);
           out.push({ tipo: "chamada", id: k, x0: v.ret.x0, y0: v.ret.y0, x1: v.ret.x1, y1: v.ret.y1, rotulo: (fo && fo.detalhe) || v.numero || "", folha: fo ? fo.folha : "", forma: v.forma || "", circ: v.forma ? v.circ : null });
         }

@@ -100,13 +100,16 @@
   /* o pedaço que vale para a face já revestida; a ficha e a barrinha mostram o mesmo */
   function naFace() {
     var a = api(), r = E.ref, d = a && r ? a.dados(r) : null, p = d ? a.previa(r, {}) : null; if (!d) return null;
-    return { comodo: !!r.comodo, de: d.de != null ? d.de : null, ate: d.ate != null ? d.ate : null, rev: d.rev || null, forma: d.forma || "", material: d.material, texto: p && !p.erro ? p.area.toFixed(2).replace(".", ",") + " m² " + p.onde : "" };
+    return { comodo: !!r.comodo, parte: !!(r.comodo && r.camada), piso: !!(r.comodo && r.face === "topo"), de: d.de != null ? d.de : null, ate: d.ate != null ? d.ate : null, rev: d.rev || null, forma: d.forma || "", material: d.material, texto: p && !p.erro ? p.area.toFixed(2).replace(".", ",") + " m² " + p.onde : "" };
   }
   function linhaAltura(f) {
     if (f.comodo) return "";
     return '<span class="rvt-alt">De <input data-alt="de" inputmode="decimal" placeholder="base" aria-label="De que altura, em metros" value="' + metro(f.de) + '"> até <input data-alt="ate" inputmode="decimal" placeholder="topo" aria-label="Até que altura, em metros" value="' + metro(f.ate) + '"> m</span>';
   }
-  function podeDelimitar(f) { return !f.comodo && !!(global.BimDelimitaUI && global.BimDelimitaUI.abrir); }
+  /* no cômodo, só o piso: a parte que já existe, ou o material que acabou de cair (dele se sabe como o piso estava) */
+  function podeDelimitar(f) { return (!f.comodo || (f.piso && (f.parte || !!(E.ref && E.ref.antes)))) && !!(global.BimDelimitaUI && global.BimDelimitaUI.abrir); }
+  function dicaDelimitar(f) { return f.comodo ? "Só numa parte do piso: desenhe a área; o resto fica como estava" : "Abre a parede de frente para desenhar onde o revestimento fica: retas, arcos, curvas"; }
+  function dicaRemover(f) { return f.parte ? "Tira esta parte: o piso de baixo aparece ali" : "Tira o revestimento desta face"; }
   function ficha() {
     var el = q(".rvt-ficha"), t = E.item, h, f; if (!el) return;
     if (!t) { el.innerHTML = '<p class="rvt-dica">Puxe uma bola até a parede, o muro ou o piso e solte: já sai revestido. Ou clique na bola e depois na parede.</p>'; return; }
@@ -116,7 +119,7 @@
       h += '<div class="rvt-fi-campos">' + RV().ajustes(E.rev).map(campo).join("") + "</div>";
       h += '<div class="rvt-fi-bts">' + (RV().embaralha(E.rev) ? botao("embaralhar", "ciclo", "Embaralhar", "Sorteia de novo: as peças mudam de lugar") : "") + (mudou() ? botao("padrao", "restaurar", "Voltar ao padrão", "As medidas de fábrica deste revestimento") : "") + "</div>";
     }
-    if (f) h += '<div class="rvt-fi-face"><b>' + esc(f.texto) + "</b>" + linhaAltura(f) + '<div class="rvt-fi-bts">' + (podeDelimitar(f) ? botao("delimitar", "editar", "Delimitar", "Abre a parede de frente para desenhar onde o revestimento fica: retas, arcos, curvas", "rvt-bt-forte") : "") + botao("remover", "lixeira", "Remover", "Tira o revestimento desta face") + "</div></div>";
+    if (f) h += '<div class="rvt-fi-face"><b>' + esc(f.texto) + "</b>" + linhaAltura(f) + '<div class="rvt-fi-bts">' + (podeDelimitar(f) ? botao("delimitar", "editar", "Delimitar", dicaDelimitar(f), "rvt-bt-forte") : "") + botao("remover", "lixeira", "Remover", dicaRemover(f)) + "</div></div>";
     el.innerHTML = h;
   }
   function mudou() { var p = E.item && E.item.rev, k; if (!p || !E.rev) return false; for (k in E.rev) if (k !== "semente" && String(E.rev[k]) !== String(p[k])) return true; return false; }
@@ -158,8 +161,22 @@
     el.blur(); altura();
   }
   function remover() { var a = api(); if (a && E.ref) a.remover(E.ref); E.ref = null; fecharBarra(); ficha(); }
-  function delimitar() { if (E.ref && global.BimDelimitaUI && global.BimDelimitaUI.abrir) { var r = E.ref; fecharBarra(); global.BimDelimitaUI.abrir(r); } }
-  function guardarRef(r) { E.ref = r ? { id: r.id, face: r.face, camada: r.camada, regiao: r.regiao, comodo: !!r.comodo } : null; }
+  function delimitar() {
+    if (!E.ref || !global.BimDelimitaUI || !global.BimDelimitaUI.abrir) return;
+    var r = E.ref, a; fecharBarra();
+    if (r.comodo && !r.camada) {   /* piso do cômodo: primeiro o material vira uma parte (uma op), depois se desenha onde ela fica */
+      a = api(); var p = a && a.parcial ? a.parcial(r) : null;
+      if (!p || !p.ok) { if (p && p.erro) status(p.erro); return; }
+      guardarRef(p.ref); r = E.ref; ficha();
+    }
+    global.BimDelimitaUI.abrir(r);
+  }
+  function guardarRef(r) {
+    var v = r ? { id: r.id, face: r.face, camada: r.camada, regiao: r.regiao, comodo: !!r.comodo } : null;
+    if (v && r.antes) { v.antes = r.antes; v.codigo = r.codigo || ""; }   /* como o piso estava antes da bola: o "só numa parte" devolve o resto */
+    if (v && r.voltar) { v.voltar = r.voltar; v.original = r.original; }
+    E.ref = v;
+  }
 
   /* ----------------------------------------------- puxar a bola até a parede */
   function descer(e) {
@@ -232,8 +249,8 @@
   function barraPintar() {
     var b = E.barra, f = b ? naFace() : null; if (!b) return; if (!f) { fecharBarra(); return; }
     b.innerHTML = '<div class="rvt-ba-tit">' + (E.item ? esfera(E.item) : "") + "<div><b>" + esc(f.material) + "</b><span>" + esc(f.texto) + '</span></div><button type="button" class="rvt-x" data-rvt="fechar-barra" title="Fechar (Esc)" aria-label="Fechar">' + ico("fechar", 14) + "</button></div>" +
-      '<div class="rvt-ba-lin">' + linhaAltura(f) + (podeDelimitar(f) ? botao("delimitar", "editar", "Delimitar", "Abre a parede de frente para desenhar onde o revestimento fica: retas, arcos, curvas", "rvt-bt-forte") : "") +
-      (f.rev && RV().embaralha(f.rev) ? botao("embaralhar", "ciclo", "Embaralhar", "Sorteia de novo: as peças mudam de lugar") : "") + botao("remover", "lixeira", "Remover", "Tira o revestimento desta face") + "</div>";
+      '<div class="rvt-ba-lin">' + linhaAltura(f) + (podeDelimitar(f) ? botao("delimitar", "editar", "Delimitar", dicaDelimitar(f), "rvt-bt-forte") : "") +
+      (f.rev && RV().embaralha(f.rev) ? botao("embaralhar", "ciclo", "Embaralhar", "Sorteia de novo: as peças mudam de lugar") : "") + botao("remover", "lixeira", "Remover", dicaRemover(f)) + "</div>";
   }
   function fecharBarra() { var b = E.barra; E.barra = null; if (b && b.parentNode) b.parentNode.removeChild(b); }
 
@@ -290,7 +307,7 @@
   /* clique simples no 3D com o painel aberto e nenhuma ferramenta armada: a face já revestida abre a aba de delimitar. true = o clique foi usado */
   function cliqueEm(x, y) {
     var a = aberto() ? api() : null, v = a && a.atual(), r, t; if (!a || !v || v.ferramenta) return false;
-    r = a.alvoEm(x, y); if (!r || r.erro || r.vao != null) return false;   /* clique na porta ou na janela é para selecionar a peça, não a parede dela */
+    r = a.alvoEm(x, y); if (!r || r.erro || r.vao != null) return false;   /* numa parte do piso, r.camada é o id dela: o clique abre o desenho dela */   /* clique na porta ou na janela é para selecionar a peça, não a parede dela */
     /* a parede em que a textura foi lançada abre em qualquer ponto da face, também onde a delimitação deixou a parede nua */
     if (!r.dados && r.tipo !== "ambiente") { r.camada = a.camadaDe(r); if (r.camada) r.dados = a.dados(r); }
     if (!r.dados) return false;

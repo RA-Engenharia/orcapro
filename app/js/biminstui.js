@@ -3426,7 +3426,7 @@
        caixas (inspeção, PV, sifonada, ralo), louças e equipamentos ficam no material da obra (a CI de 0,60 virava um cubo verde) */
     _matPeca: function (THREE, material, sistema, papel, corVerif, manterMaterial) {
       var G = global.HidGeo, I = BI(); if (!G) return this._mat(THREE, corVerif || I.SISTEMAS[sistema].cor);
-      var ap = G.aparencia(material, sistema, papel), corpo = !papel || papel === "corpo" || papel === "azul";
+      var ap = G.aparencia(material, sistema, papel), corpo = !papel || papel === "corpo" || papel === "azul" || papel === "corpoCreme";
       var sobre = corpo ? (corVerif || (this.modoCor === "sistema" && !manterMaterial && I.SISTEMAS[sistema] ? I.SISTEMAS[sistema].cor : null)) : null;
       return this._matAp(THREE, ap, sobre);
     },

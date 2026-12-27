@@ -1161,7 +1161,7 @@
     },
 
     /* A2: a janela de seleção (js/bimselecao.js) também pega anotação. j = { x0, y0, x1, y1, modo: "dentro"|"cruzando" } em unidades da vista.
-       Esquerda→direita só o que está INTEIRO dentro; direita→esquerda o que CRUZA (como no Revit). Devolve as chaves. */
+       Esquerda→direita só o que está INTEIRO dentro; direita→esquerda o que CRUZA. Devolve as chaves. */
     pegarJanela: function (id, j) {
       var P = P2(), c = P && P._cache ? P._cache[id] : null, out = [];
       if (!c || !c.svg || !j || !this.ativo()) return out;

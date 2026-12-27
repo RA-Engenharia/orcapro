@@ -339,6 +339,52 @@
     return out;
   }
 
+  /* ------------------------------------------------ PARTE DO PISO (25/12/2026)
+   * Pedido do RT da RA: delimitar só uma parte do piso de um cômodo e aplicar ali outro revestimento; o resto fica como estava.
+   * `partesPiso` do ambiente = [{ id, material, forma?, rev? (texto JSON), codigo? }], na ordem: a de depois passa por cima.
+   * A forma é o mesmo texto da parede (js/bimdelimita.js), no plano do próprio piso: u = x − menor x do cômodo, y = menor z − z
+   * (as mesmas coordenadas do trecho, ver `deitado`). Forma vazia = o piso inteiro.
+   * ⚠ A origem é o canto do CÔMODO, não o ponto do ambiente: arrastar a etiqueta dentro do cômodo não pode mover o desenho.
+   * ⚠ Nenhum m² é contado duas vezes: cada parte perde o que está por cima dela e o piso de baixo perde todas. */
+  function partesDe(a) { return arr(a && a.partesPiso).filter(function (p) { return p && p.id && txt(p.material); }); }
+  function limDaForma(forma) { return forma ? DL().limites({ forma: forma }, { plano: true, dx: 0, dy: 0 }) : []; }
+  function revDaParte(p) { var r = null; if (p && p.rev) { try { r = typeof p.rev === "string" ? JSON.parse(p.rev) : p.rev; } catch (e) { r = null; } } return r && RV().valido(r) ? r : null; }
+  /* base = planoDoComodo (com os furos) → { partes: [{ p, lims, area }] de baixo para cima, resto: os limites "−" do piso de baixo, areaResto } */
+  function regioesDoPiso(a, base) {
+    var R = RV(), acima = [], out = [], ps = partesDe(a), i;
+    for (i = ps.length - 1; i >= 0; i--) {
+      var lims = limDaForma(ps[i].forma).concat(acima), cheio = R.regiao(base.poli, [], lims);
+      out.unshift({ p: ps[i], lims: lims, area: R.regiao(base.poli, base.furos, lims).area });
+      cheio.partes.forEach(function (pt) { acima.push({ s: -1, p: pt.p }); });
+    }
+    return { partes: out, resto: acima, areaResto: R.regiao(base.poli, base.furos, acima).area };
+  }
+  /* os m² que o ORÇAMENTO usa: { total, resto, partes: [{ id, material, codigo, area }] } ou null (cômodo sem parte ou sem contorno).
+     ⚠ Sem os ralos, como a área de piso do js/bimacabamento.js: senão a soma das partes não fecharia com o total do cômodo. */
+  function areasDoPiso(a) {
+    var base = partesDe(a).length ? planoDoComodo(a, "acabPiso", []) : null; if (!base) return null;
+    var g = regioesDoPiso(a, base);
+    return { total: RV().regiao(base.poli, base.furos, []).area, resto: g.areaResto, partes: g.partes.map(function (z) { return { id: txt(z.p.id), material: txt(z.p.material), codigo: txt(z.p.codigo), area: z.area }; }) };
+  }
+  /* em qual parte o ponto do mundo caiu (a de cima primeiro) — o id, ou "" no piso de baixo */
+  function parteNoPonto(a, x, z) {
+    var ps = partesDe(a), base = ps.length ? planoDoComodo(a, "acabPiso", []) : null, D = DL(), i; if (!base) return "";
+    var u = x - base.M.x, v = base.M.z - z;
+    for (i = ps.length - 1; i >= 0; i--) {
+      var F = ps[i].forma ? D.ler(ps[i].forma) || [] : [], ok = !F.length || F[0].s < 0;
+      F.forEach(function (f) { if (D.dentroDe(D.contorno(f), u, v)) ok = f.s > 0; });
+      if (ok) return txt(ps[i].id);
+    }
+    return "";
+  }
+  /* o piso de baixo que sobra, em polígonos convexos no mundo [[{x, z}…]…] — a película lisa é recortada por aqui. null = sem parte: vale o contorno inteiro */
+  function pisoLivre(a, ralos) {
+    var base = partesDe(a).length ? planoDoComodo(a, "acabPiso", ralos) : null; if (!base) return null;
+    var R = RV(), G = R._g, reg = R.regiao(base.poli, base.furos, regioesDoPiso(a, base).resto), out = [];
+    reg.partes.forEach(function (pt) { G.recortar(pt.p, reg).forEach(function (q) { if (q.length > 2) out.push(q.map(function (c) { return { x: base.M.x + c[0], z: base.M.z - c[1] }; })); }); });
+    return out;
+  }
+
   /* todos os trechos revestidos do modelo. vaos = BimEdit.vaosDasParedes(estado); op.ralos = BimEdit.furosDosRalos(estado) */
   function trechos(estado, vaos, op) {
     var R = RV(), P = BP(), A = BA(), out = []; if (!R || !P || !A || !estado) return out;
@@ -371,9 +417,17 @@
     });
     /* piso e forro do AMBIENTE */
     arr(estado.ambientes).forEach(function (a) {
+      var plano = partesDe(a).length ? planoDoComodo(a, "acabPiso", op.ralos) : null, pp = plano ? regioesDoPiso(a, plano) : null;
       ["acabPiso", "acabForro"].forEach(function (campo) {
         var v = volumeDoComodo(a, campo); if (!v) return;
-        poe(planoDoComodo(a, campo, op.ralos), { id: a.id, peca: "ambiente", ambiente: a.id, face: campo === "acabPiso" ? "topo" : "fundo", material: v.item.nome, rev: v.rev });
+        var q = planoDoComodo(a, campo, op.ralos);
+        if (q && pp && campo === "acabPiso") { if (!(pp.areaResto > 1e-4)) return; q.limites = pp.resto; }
+        poe(q, { id: a.id, peca: "ambiente", ambiente: a.id, face: campo === "acabPiso" ? "topo" : "fundo", material: v.item.nome, rev: v.rev });
+      });
+      if (pp) pp.partes.forEach(function (z) {
+        if (!(z.area > 1e-4)) return;
+        var q = planoDoComodo(a, "acabPiso", op.ralos); q.limites = z.lims; q.parte = true;
+        poe(q, { id: a.id, peca: "ambiente", ambiente: a.id, face: "topo", camada: txt(z.p.id), material: txt(z.p.material), rev: revDaParte(z.p) });
       });
     });
     return out;
@@ -534,13 +588,14 @@
     }
     out.borda = mundo(bor); out.pecasLinhas = mundo(pec);
     /* de cima: o piso mostra a paginação; a parede, a espessura (e cada ripa) */
-    out.planta = q.deitado ? out.pecasLinhas : mundo(perfil.length ? bor.concat(perfil) : bor);
+    /* a parte do piso mostra o contorno dela na planta (o porcelanato liso não tem junta para desenhar a divisa) */
+    out.planta = q.deitado ? (q.parte ? mundo(pec.concat(bor)) : out.pecasLinhas) : mundo(perfil.length ? bor.concat(perfil) : bor);
     out.vista = q.deitado ? out.borda : mundo(bor.concat(pec));
     if (folha) { var cp = corpoPlanta(g, q.semente); out.corpo = { pos: f32(cp.pos), idx: cp.idx }; if (q.arco) { var z = dobrar({ pos: cp.pos, nor: cp.pos, uv: cp.pos.map(function () { return 0; }), cor: cp.pos, idx: cp.idx }, q.arco); out.corpo = { pos: f32(z.pos), idx: z.idx, w: f32(z.w) }; } }
     return out;
   }
 
-  var BimRevestCena = { aplicacoes: aplicacoes, formasDe: formasDe, areaEm: areaEm, resto: resto, uDoPonto: uDoPonto, wDoPonto: wDoPonto, baseDaFace: baseDaFace, PELE: PELE, PARAM: PARAM, volumeDoComodo: volumeDoComodo, planoDoComodo: planoDoComodo, trechos: trechos, montar: montar, chave: chave, capa: capa, descobertas: descobertas, vizinhas: vizinhas, teto: teto, MAX_SEG: MAX_SEG,
+  var BimRevestCena = { aplicacoes: aplicacoes, formasDe: formasDe, areaEm: areaEm, resto: resto, uDoPonto: uDoPonto, wDoPonto: wDoPonto, baseDaFace: baseDaFace, PELE: PELE, PARAM: PARAM, volumeDoComodo: volumeDoComodo, planoDoComodo: planoDoComodo, partesDe: partesDe, revDaParte: revDaParte, regioesDoPiso: regioesDoPiso, areasDoPiso: areasDoPiso, parteNoPonto: parteNoPonto, pisoLivre: pisoLivre, trechos: trechos, montar: montar, chave: chave, capa: capa, descobertas: descobertas, vizinhas: vizinhas, teto: teto, MAX_SEG: MAX_SEG,
     _g: { avanco: avanco, tapados: tapados, partir: partir, dobrar: dobrar, noArco: noArco, enxugar: enxugar, deitado: deitado, plano: plano, corpoPlanta: corpoPlanta } };
   if (typeof module !== "undefined" && module.exports) module.exports = BimRevestCena;
   global.BimRevestCena = BimRevestCena;

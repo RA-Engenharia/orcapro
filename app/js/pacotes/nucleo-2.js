@@ -1,134 +1,4 @@
 /* OrcaPRO-pacote:nucleo-2 — gerado por tools/construir-pacotes-js.js a partir do index.html. NÃO EDITE: o fonte é cada arquivo de js/ (veja o mapa de origem). */
-/* ==== js/projclass.js ==== */
-try {
-(function (global) {
-"use strict";
-function mod(g, c) { if (global[g]) return global[g]; if (typeof require === "function") { try { return require(c); } catch (e) { return null; } } return null; }
-var D = mod("ProjClassDados", "./projclass-dados.js");
-function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t.toLowerCase().replace(/[_]+/g, " ").trim(); }
-function tem(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
-function chaveMem(tipo, nome) { return tipo + "|" + sa(nome); }
-function daMemoria(mem, tipo, nome) {
-var m = mem && mem.camadas; if (!m) return null;
-var it = m[chaveMem(tipo, nome)];
-return it && it.classe ? it : null;
-}
-function aprender(mem, tipo, nome, classe, sub, opts) {
-if (!mem || (tipo !== "camada" && tipo !== "bloco") || !sa(nome) || !classe) return { ok: false, motivo: "tipo, nome ou classe ausente" };
-mem.camadas = mem.camadas || {};
-var k = chaveMem(tipo, nome), at = mem.camadas[k], agora = (opts && opts.agora) || new Date().toISOString();
-if (at && at.classe === classe && (at.sub || "") === (sub || "")) { at.usos = (at.usos || 1) + 1; at.ultima = agora; return { ok: true, acao: "reforcado" }; }
-mem.camadas[k] = { tipo: tipo, nome: String(nome), classe: String(classe), sub: String(sub || ""), usos: 1, corrigido: true, ultima: agora };
-return { ok: true, acao: at ? "trocado" : "novo" };
-}
-function porNome(nome, alvo) {
-var t = sa(nome); if (!t || !D) return null;
-for (var i = 0; i < D.regras.length; i++) {
-var r = D.regras[i];
-if (r.alvo !== alvo && r.alvo !== "ambos") continue;
-if (r.re.test(t)) return { classe: r.classe, sub: r.sub || "", fonte: "nome", regra: r.regra + " («" + nome + "»)", confianca: "alta" };
-}
-return null;
-}
-function porAtributos(atribs) {
-if (!atribs || !D) return null;
-var ks = Object.keys(atribs);
-for (var i = 0; i < D.atributos.length; i++) {
-var r = D.atributos[i];
-for (var j = 0; j < ks.length; j++) if (r.re.test(sa(ks[j]))) return { classe: r.classe, sub: r.sub || "", fonte: "atributo", regra: r.regra + " (atributo «" + ks[j] + "»)", confianca: "alta" };
-}
-return null;
-}
-function porTamanho(w, h) {
-if (!(w > 0 && h > 0) || !D) return "";
-var a = Math.min(w, h), b = Math.max(w, h);
-for (var i = 0; i < D.tamanhoLouca.length; i++) {
-var f = D.tamanhoLouca[i];
-if (a >= f.min[0] && b >= f.min[1] && a <= f.max[0] && b <= f.max[1]) return f.sub;
-}
-return "";
-}
-function classificarCamada(nome, mem) {
-var m = daMemoria(mem, "camada", nome);
-if (m) return { classe: m.classe, sub: m.sub || "", fonte: "memoria", regra: "você ensinou: a camada «" + nome + "» é " + m.classe + (m.sub ? " (" + m.sub + ")" : ""), confianca: "alta" };
-var r = porNome(nome, "camada");
-return r && r.classe ? r : { classe: "", sub: "", fonte: "", regra: r ? r.regra : "", confianca: "" };
-}
-function classificarBloco(ins, camadas, mem) {
-var nome = ins.nome || "", anonimo = /^\*/.test(nome);
-var m = daMemoria(mem, "bloco", nome);
-if (m && !anonimo) return { classe: m.classe, sub: m.sub || "", fonte: "memoria", regra: "você ensinou: o bloco «" + nome + "» é " + m.classe + (m.sub ? " (" + m.sub + ")" : ""), confianca: "alta" };
-var r = anonimo ? null : porNome(nome, "bloco");
-if (r && r.classe === "porta" && ins.atribs && Object.keys(ins.atribs).some(function (k) { return /textidnt|^tag$|^id$|^codigo$/.test(sa(k)); })) {
-r.sub = "etiqueta"; r.regra += "; é a ETIQUETA da porta (atributo de identificação), conta 1 porta";
-}
-var ra = porAtributos(ins.atribs);
-if (r && ra && (r.classe === "anotacao" || r.classe === "titulo") && ra.classe !== "anotacao") return ra;
-if (r) return r;
-r = ra;
-if (r) return r;
-var cl = camadas[ins.layer] || classificarCamada(ins.layer, mem);
-if (cl && cl.classe) {
-if (cl.classe === "louca") {
-var sub = porTamanho(ins.w, ins.h);
-return { classe: "louca", sub: sub, fonte: sub ? "camada+tamanho" : "camada", regra: "bloco «" + nome + "» na camada de louças «" + ins.layer + "»" + (sub ? "; tamanho " + (ins.w || 0).toFixed(2) + "×" + (ins.h || 0).toFixed(2) + " m de " + sub : "; o TIPO não sai do nome nem do tamanho"), confianca: sub ? "media" : "baixa" };
-}
-return { classe: cl.classe, sub: cl.sub || "", fonte: "camada", regra: "bloco «" + nome + "» herda a camada «" + ins.layer + "» (" + cl.classe + ")", confianca: "media" };
-}
-return { classe: "", sub: "", fonte: "", regra: "", confianca: "" };
-}
-function paredePorGeometria(segs, P3) {
-if (!P3 || !P3.detectarParedes) return null;
-var retos = segs.filter(function (s) { if (s.curva) return false; var dx = s.x2 - s.x1, dy = s.y2 - s.y1; return dx * dx + dy * dy >= 0.09; });
-if (retos.length < 10) return null;
-var amostra = retos.length > 1500 ? retos.slice(0, 1500) : retos;
-var r = P3.detectarParedes(amostra, { espMin: 0.09, espMax: 0.40 });
-var frac = r.stats.segmentosAnalisados ? r.stats.segmentosUsados / r.stats.segmentosAnalisados : 0;
-var nLig = r.paredes.filter(function (p) { return p.ligada !== false; }).length;
-if (nLig >= 3 && frac >= 0.35) return { frac: frac, n: nLig };
-return null;
-}
-function classificar(dx, opts) {
-opts = opts || {};
-var mem = opts.mem || null, P3 = opts.planta3d || mod("Planta3D", "./planta3d.js");
-var camadas = {}, blocos = {}, naoCam = [], naoBl = {};
-var porCamada = {};
-(dx.segmentos || []).forEach(function (s) { (porCamada[s.layer] = porCamada[s.layer] || []).push(s); });
-var nomes = {}; Object.keys(dx.layers || {}).forEach(function (k) { nomes[k] = 1; });
-(dx.textos || []).forEach(function (t) { nomes[t.layer] = 1; });
-(dx.inserts || []).forEach(function (i) { nomes[i.layer] = 1; });
-Object.keys(nomes).sort().forEach(function (L) {
-var c = classificarCamada(L, mem);
-c.n = (dx.layers && dx.layers[L]) || 0;
-if (!c.classe && opts.geometria !== false && porCamada[L]) {
-var g = paredePorGeometria(porCamada[L], P3);
-if (g) { c.classe = "parede"; c.fonte = "geometria"; c.confianca = "media"; c.regra = "a camada «" + L + "» não diz o que é pelo nome, mas " + Math.round(g.frac * 100) + "% dos traços retos formam pares paralelos na espessura de parede (9–40 cm): parede DEDUZIDA"; }
-}
-camadas[L] = c;
-if (!c.classe && c.n > 0) naoCam.push({ nome: L, n: c.n });
-});
-(dx.inserts || []).forEach(function (ins, ix) {
-var c = classificarBloco(ins, camadas, mem);
-var k = ins.nome + "@" + ins.layer;
-if (!blocos[k]) blocos[k] = { nome: ins.nome, layer: ins.layer, classe: c.classe, sub: c.sub, fonte: c.fonte, regra: c.regra, confianca: c.confianca, n: 0, idx: [] };
-blocos[k].n++; blocos[k].idx.push(ix);
-if (!c.classe || (c.classe === "louca" && !c.sub)) naoBl[k] = blocos[k];
-});
-var resumo = { camadas: Object.keys(camadas).length, camadasNao: naoCam.length, blocosTipos: Object.keys(blocos).length, insercoesNao: 0, porClasse: {} };
-Object.keys(blocos).forEach(function (k) { var b = blocos[k]; resumo.porClasse[b.classe || "nao-reconhecido"] = (resumo.porClasse[b.classe || "nao-reconhecido"] || 0) + b.n; });
-Object.keys(naoBl).forEach(function (k) { resumo.insercoesNao += naoBl[k].n; });
-return {
-camadas: camadas, blocos: blocos,
-naoReconhecidos: { camadas: naoCam.sort(function (a, b) { return b.n - a.n; }), blocos: Object.keys(naoBl).map(function (k) { var b = naoBl[k]; return { nome: b.nome, layer: b.layer, n: b.n, classe: b.classe, motivo: b.classe === "louca" ? "louça sem tipo (nome e tamanho não dizem)" : "nenhuma regra de nome, atributo ou camada" }; }).sort(function (a, b) { return b.n - a.n; }) },
-resumo: resumo
-};
-}
-function deInsert(res, ins) { var b = res.blocos[ins.nome + "@" + ins.layer]; return b || { classe: "", sub: "" }; }
-var ProjClass = { classificar: classificar, classificarCamada: classificarCamada, classificarBloco: classificarBloco, aprender: aprender, deInsert: deInsert, chaveMem: chaveMem, _sa: sa };
-global.ProjClass = ProjClass;
-if (typeof module !== "undefined" && module.exports) module.exports = ProjClass;
-})(typeof window !== "undefined" ? window : globalThis);
-} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/projler.js ==== */
 try {
 (function (global) {
@@ -25294,14 +25164,38 @@ BIM_ED_TETO_MS: 3000,
 BIM_ED_OCIOSO_MS: 1000,
 _bimEdChave: function (p) { return String(p.emp || "") + "|" + String(p.id); },
 _bimEdGravarUma: function (p) {
+var r0 = null;
 if (p.base !== undefined) {
-var r0 = null; try { r0 = Store.obter(p.emp, "bim_edicoes", p.id); } catch (eO) { r0 = null; }
+try { r0 = Store.obter(p.emp, "bim_edicoes", p.id); } catch (eO) { r0 = null; }
 var agoraBase = r0 ? String(r0.atualizadoEm || "") : null;
 if (agoraBase !== p.base) return "conflito";
 }
+var levar = null;
+try { levar = this._bimEdFotoAntes(p, r0); } catch (eGu) { levar = null; }
 var ok = false;
 try { ok = !!Store.salvar(p.emp, "bim_edicoes", { id: p.id, ops: p.ops || [] }); } catch (eS) { ok = false; }
+if (ok && levar) this._bimEdGuardarApagada(p, levar);
 return ok ? "ok" : "recusou";
+},
+_bimEdFotoAntes: function (p, r0) {
+var BG = window.BimGuarda, BPU = window.BimProjetosUI, antes = (r0 && r0.ops) || [];
+if (!BG) return null;
+var motivo = BG.julgar(antes, p.ops);
+if (!motivo) return null;
+var daqui = String(p.emp || "") === String(eid() || ""), foto = null;
+if (!p.daTela && daqui && BPU && BPU.obraSalva && BPU.obraSalva(p.id, antes)) return null;
+if (daqui && BPU && BPU.fotoObra) { try { foto = BPU.fotoObra(p.id); } catch (eF) { foto = null; } }
+foto = foto || { niveis: [], d2: null };
+foto.ops = JSON.parse(JSON.stringify(antes));
+return { foto: foto, motivo: motivo };
+},
+_bimEdGuardarApagada: function (p, levar) {
+var self = this, nome = ""; try { nome = this._bimEdNomeObra(p.id); } catch (eN) { nome = ""; }
+return window.BimGuarda.guardar(p.emp, { obraId: p.id, obraNome: nome, motivo: levar.motivo, foto: levar.foto }).then(function (ent) {
+if (!ent) { if (p.daTela && levar.motivo === "apagou") { try { UI.toast("A modelagem desta obra foi apagada (" + levar.foto.ops.length + " operações) e o banco deste aparelho recusou a cópia de segurança. Se não foi de propósito, use Desfazer agora.", "erro", 20000); } catch (eT) {} } return null; }
+try { if (window.BimProjetosUI && BimProjetosUI.aoApagarModelagem) BimProjetosUI.aoApagarModelagem(ent, !!p.daTela && String(p.emp || "") === String(eid() || "")); } catch (eB) {}
+return ent;
+});
 },
 _bimEdCancelaOcioso: function () {
 if (this._bimEdIdle != null) { try { if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(this._bimEdIdle); } catch (eCi) {} this._bimEdIdle = null; }
@@ -27298,7 +27192,7 @@ if (!this._bimEdDesde) this._bimEdDesde = agoraEd;
 if (pAnt && String(pAnt.id) === String(dono)) baseEd = pAnt.base;
 else { var rB = null; try { rB = Store.obter(empEd, "bim_edicoes", dono); } catch (eB) { rB = null; } baseEd = rB ? String(rB.atualizadoEm || "") : null; }
 var emEd = ""; try { emEd = Util.agoraISO(); } catch (eU) { emEd = new Date(agoraEd).toISOString(); }
-this._bimEdPend = { id: dono, ops: ops, emp: empEd, em: emEd, base: baseEd };
+this._bimEdPend = { id: dono, ops: ops, emp: empEd, em: emEd, base: baseEd, daTela: true };
 this._bimEdSaveT = setTimeout(function () {
 self._bimEdSaveT = null;
 if (typeof window.requestIdleCallback === "function") self._bimEdIdle = window.requestIdleCallback(function () { self._bimEdIdle = null; self._bimEdFlush(); }, { timeout: self.BIM_ED_OCIOSO_MS });
@@ -92314,5 +92208,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=6810852a4d"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=91fbfd7924","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=463c5ca1b8"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=525b19e822"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=f35297431f","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=4cd24330e5"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

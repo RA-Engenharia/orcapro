@@ -1,7 +1,7 @@
 /* =====================================================================
  * bimvg3d.js — Visibilidade/Sobreposição de gráficos (V/G) na VISTA 3D: o MOTOR PURO (02/12/2026).
  *
- * O V/G do 2D (js/bimmodelovista.js + js/bimvistasui.js) vale por categoria do Revit (OST_Walls…). Na {3D} e nas abas 3D valem só
+ * O V/G do 2D (js/bimmodelovista.js + js/bimvistasui.js) vale por categoria IFC/OST (OST_Walls…). Na {3D} e nas abas 3D valem só
  * quatro coisas: Visível, Meio-tom, Cor (da superfície) e Transparência. Este arquivo decide, SEM tela e SEM three.js:
  *   · a que categoria do V/G (OST_*) pertence uma peça do 3D — pela classe IFC, como o 2D faz (BimModeloVista.categoriaDe); e, quando a
  *     classe não diz (peça do editor/família: IFCBUILDINGELEMENTPROXY), pelo grupo do classificador do 3D (js/bimcorescat.js:

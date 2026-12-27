@@ -64,7 +64,7 @@
      hidrossanitária da RA (as mesmas penas e cores do js/hidpranchas.js K2). pena = número da tabela de penas RA
      (data/penas-ra.json: 3 = 0,18 · 4 = 0,25 · 5 = 0,35 · 6 = 0,50 mm a 1:50). */
   var ESTILO_SIS = {
-    /* ⚠ 16/12/2026: cores da legenda "Cores × Tipos de sistema" da prancha de referência aprovada pelo Rogério ("é o jeito que a gente vai parametrizar o nosso") — as mesmas em biminst.js, biminstnivel.js, bimcad.js e hidpranchas.js K2. Substitui a decisão de 29/10 (R01) de não usar as cores do padrão Revit. */
+    /* ⚠ 16/12/2026: cores da legenda "Cores × Tipos de sistema" da prancha de referência aprovada pelo Rogério ("é o jeito que a gente vai parametrizar o nosso") — as mesmas em biminst.js, biminstnivel.js, bimcad.js e hidpranchas.js K2. Substitui a decisão de 29/10 (R01) de não usar as cores de um padrão de fora. */
     agua_fria:   { cor: "#0080FF", mm: 0.35, pena: 5, padrao: "continua" },
     agua_quente: { cor: "#FF0000", mm: 0.35, pena: 5, padrao: "continua" },
     esgoto:      { cor: "#008000", mm: 0.50, pena: 6, padrao: "continua" },

@@ -1802,7 +1802,7 @@
         '<line x1="' + n4(x1) + '" y1="' + n4(y0) + '" x2="' + n4(bx - R * 0.7071) + '" y2="' + n4(by + R * 0.7071) + '" stroke-width="' + pena.cota + '" ' + NS + ' class="d2-p6-chamada-l"/>';
     }
     s += '<circle cx="' + n4(bx) + '" cy="' + n4(by) + '" r="' + n4(R) + '" stroke-width="' + pena.marca + '" ' + NS + ' class="d2-marca-circ"/>';
-    /* com a vista numa folha: numero do detalhe em cima, numero da folha embaixo, separados por um traco (como a chamada do Revit) */
+    /* com a vista numa folha: numero do detalhe em cima, numero da folha embaixo, separados por um traco (como numa chamada de detalhe) */
     if (m.folha) {
       s += '<line x1="' + n4(bx - R) + '" y1="' + n4(by) + '" x2="' + n4(bx + R) + '" y2="' + n4(by) + '" stroke-width="' + pena.cota + '" ' + NS + ' class="d2-p6-chamada-l"/>' +
         txt(bx, by - 0.5 * k, 2.2 * k, esc(m.rotulo || ""), "d2-marca-tx", "middle") + txt(bx, by + 2.4 * k, 1.8 * k, esc(m.folha), "d2-marca-tx", "middle");

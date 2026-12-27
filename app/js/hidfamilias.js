@@ -1240,15 +1240,15 @@
      p.3/9/10: no ponto mais alto da água quente, 0,80 m acima do nível máximo da caixa d'água, em instalação de baixa pressão) não é
      modelado: o Traçar o declara como pendência com o valor. */
   ESPECS.push({
-    id: "hid-boiler-eletrico", nome: "Aquecedor elétrico de acumulação (boiler)", categoria: "equipamento", sistemas: ["agua_fria", "agua_quente"], tipos: ["aquecedor_eletrico_acumulacao"],
+    id: "hid-boiler-eletrico", nome: "Aquecedor elétrico de acumulação (boiler)", categoria: "equipamento", sistemas: ["agua_fria", "agua_quente"], tipos: ["aquecedor_eletrico_acumulacao", "reservatorio_termico"],
     descricao: "Boiler elétrico de parede (cilindro vertical ou horizontal). Origem = centro da face de baixo, rente à parede; o corpo sai Diametro da parede. Válvula de segurança na entrada de água fria (manual do fabricante).",
     avisos: [AV_CONECTOR, "Conexões de água na face de baixo (posição não cotada na ficha). Válvula de segurança na entrada de água fria (manual Cumulus p.8; Albacete p.4). Respiro em instalação de baixa pressão: pendência do Traçar."],
     geo: [
       G("Diametro", 0.46, [0.25, 0.9], N("diametro_mm"), "Diâmetro do corpo (catálogo)"),
-      SC(G("Altura", 0.96, [0.3, 2.5], N("altura_mm"), "Altura total do vertical (catálogo; no horizontal não é usada)")),
-      SC(G("Comprimento", 0.94, [0.3, 2.5], N("largura_mm"), "Comprimento do horizontal (catálogo; no vertical não é usado)")),
+      SC(G("Altura", 0.96, [0.3, 3], N("altura_mm"), "Altura total do vertical (catálogo; no horizontal não é usada)")),
+      SC(G("Comprimento", 0.94, [0.3, 3], N("largura_mm"), "Comprimento do horizontal (catálogo; no vertical não é usado)")),
       DN("DN_agua", null, "DN das ligações de água"),
-      X("Horizontal", "simnao", false, GRUPO, "Boiler horizontal (lido do modelo do catálogo)", function (it) { return { v: !!it.horizontal || /horizontal/i.test(txt(it.codigo)), origem: "catalogo" }; }),
+      X("Horizontal", "simnao", false, GRUPO, "Boiler horizontal (lido do modelo do catálogo)", function (it) { return { v: !!it.horizontal || /horizontal/i.test(txt(it.codigo)) || (it.tipo === "reservatorio_termico" && !/VERT/i.test(txt(it.codigo))), origem: "catalogo" }; }),   /* Heliotek: MK/MKP sem "VERT" é o deitado (LxAxP 680x680x900) */
       XC("Potencia_W", "numero", 0, GRUPO, "Potência da resistência (W) da ficha; 0 = a ficha não dá", DADONUM("potencia_W")),
       X("Tensao_V", "texto", "", GRUPO, "Tensão (ficha)", DADOTXT("tensao_V")),
       X("Valvula_seguranca", "simnao", true, "Instalação", "Válvula de segurança de pressão na entrada de água fria (manual do fabricante: entre o registro e o aquecedor)"),
@@ -2215,6 +2215,22 @@
       novos.push([t0, t]);
     });
     novos.forEach(function (par) { fam.tipos.splice(fam.tipos.indexOf(par[0]), 0, par[1]); });
+    /* MEDIDA OFICIAL DA TIGRE QUE CONTRARIA A DO NOME (26/12/2026, lote 1 do catálogo): a família do fabricante (dados-fonte/hidro/
+       tigre-cotas-rfa.json) E a página do produto dizem a mesma coisa — 100 x 150 x 50 tem 155 de altura (não 150) e a 250 x 230 x 75
+       recebe DN 50 (não 40). ⚠ O tipo "-ficha" NÃO muda: projeto salvo aponta para ele, e mudar a altura ou o DN mexe na boca onde o
+       tubo está ligado. Entra o tipo "-tg-ficha", que passa a ser o oferecido; o "-ficha" vira legado. */
+    var OFICIAL = { "100x150x50": { Altura: 0.155 }, "250x230x75": { DN_entrada: 50 } };   // hid:ok cotas do fabricante (tigre-cotas-rfa.json), não é norma
+    Object.keys(OFICIAL).forEach(function (chave) {
+      var rep = reps[chave]; if (!rep) return;
+      var base = fam.tipos.filter(function (t) { return t.id === rep.id + "-ficha"; })[0]; if (!base) return;
+      var t = JSON.parse(JSON.stringify(base)), v = t.valores, o = OFICIAL[chave], ditas = [];
+      t.id = rep.id + "-tg-ficha"; base.legado = true;
+      if (o.Altura) { v.Altura = o.Altura; ditas.push("altura " + Math.round(o.Altura * 1000) + " mm"); }
+      if (o.DN_entrada) { v.DN_entrada = o.DN_entrada; v.Entrada_prof = Math.round(o.DN_entrada / 2 + 5) / 1000; ditas.push("entradas DN " + o.DN_entrada); }   // hid:ok folga do desenho da boca, não é norma
+      v.Cotas_ficha = v.Cotas_ficha + "; Tigre (família do fabricante e página do produto): " + ditas.join(" e ");
+      v.Link_ficha = "https://www.tigre.com.br/produto/corpo-caixa-sifonada";
+      fam.tipos.splice(fam.tipos.indexOf(base), 0, t);
+    });
     fam.tipos.forEach(function (t) {
       var v = t.valores, d = String(v.Descricao_ficha || "");
       if (t.oculta || t.legado || /-ficha$/.test(t.id)) return;
@@ -2393,7 +2409,13 @@
     else {
       var its = [];
       e.tipos.forEach(function (t) { Cat.porTipo(t).forEach(function (x) { its.push(x); }); });
-      its.forEach(function (x) { fam.tipos.push(montarTipo(e, x)); });
+      its.forEach(function (x) {
+        var tp = montarTipo(e, x);
+        /* ⚠ RESERVATÓRIO TÉRMICO (26/12/2026): não há preço levantado do produto. Ele NÃO herda o preço do boiler de mesmo volume nem o
+           mais alto da família (hidpecas mostrava R$ 9.860,43 de um Albacete 200 L num Heliotek 400 L): sai sem preço, com o aviso */
+        if (x.tipo === "reservatorio_termico") tp.semPreco = "sem preço: " + x.fabricante + " " + x.codigo + " não tem composição SINAPI nem preço levantado do produto — cotar com o fornecedor";
+        fam.tipos.push(tp);
+      });
     }
     if (e.id === "hid-ralo-linear") tigreLinear(fam, e);
     enxugar(fam);

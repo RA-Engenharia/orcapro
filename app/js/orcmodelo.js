@@ -597,7 +597,9 @@
       var reg = !!MR[s.medida] && !MU[s.medida], qr = reg && pc && BP && BP.quantidade ? BP.quantidade(pc, s.medida) : null;
       var un = reg ? (qr ? qr.def.un : MR[s.medida]) : MU[s.medida], fator = num(s.fator, 1), it = !reg && BA ? BA.itemDoServico(s) : null;
       var rot = (s.rotulo || (it && it.rotulo) || (reg ? NOME_MED_AMB[s.medida] + " do ambiente" : s.medida)) + " — " + nome, l;
-      var qv = !delim ? null : (reg ? (qr ? (qr.valorOrc != null ? qr.valorOrc : qr.valor) : null) : (q ? q[s.medida] : null));
+      /* PARTE DO PISO: o revestimento do piso vale só no que sobrou fora das partes; o contrapiso continua no cômodo inteiro */
+      var soBase = !!(q && q.partesPiso) && s.medida === "areaPiso" && !(it && it.id === "contrapiso");
+      var qv = !delim ? null : (reg ? (qr ? (qr.valorOrc != null ? qr.valorOrc : qr.valor) : null) : (q ? q[soBase ? "areaPisoBase" : s.medida] : null));
       if (qv == null) {
         var motivo = !delim ? ((q && q.avisos && q.avisos[0]) || "ambiente sem região fechada: sem quantidade — pendente")
           : (reg && !BP ? "o registro de parâmetros (js/bimparam.js) não carregou: sem ele a medida do ambiente não sai"
@@ -607,7 +609,9 @@
       } else {
         l = arredLinha(orcar({ id: "a" + i, codigo: s.codigo, unidade: un, quantidade: num(qv) * fator, rotulo: rot }, base, opcoes));
         if (qr) { l.param = qr.def.id; l.paramNome = qr.def.nome; }
+        if (soBase && !(num(qv) > 0)) l.avisos.push("as partes delimitadas cobrem o piso inteiro (" + nome + "): nada sobrou para este acabamento");
       }
+      if (q && q.partesPiso && q.partesPiso.length && s.medida === "pecasPiso") l.avisos.push("a paginação conta o piso inteiro, sem descontar as partes delimitadas (" + nome + "): confira as peças");
       l.medida = s.medida; l.fator = fator; l.codigoOrigem = "ambiente"; if (s.acab) l.acab = s.acab;
       /* PAGINAÇÃO NO MODELO (js/bimpaginacao.js via BimAcabamento.quantidades): o piso e a
          parede levam as peças a comprar e a perda da paginação gravada — a quantidade da
@@ -620,6 +624,12 @@
                 : pgA.paredes.filter(function (x) { return x.estado !== "ok"; }).map(function (x) { return "paginação da parede " + x.chave + " " + (x.estado === "desatualizada" ? "desatualizada — repaginar" : "sem face") + " (" + nome + "): " + x.motivo; }))
           .forEach(function (av) { if (av && l.avisos.indexOf(av) < 0) l.avisos.push(av); });
       }
+      linhas.push(l);
+    });
+    /* PARTE DO PISO: uma linha por parte, com a composição que a pessoa escolheu para ela (sem código = fora do orçamento, nunca a "parecida") */
+    arr(q && q.partesPiso).forEach(function (p) {
+      var rot = "Piso (parte: " + p.material + ") — " + nome, l = arredLinha(orcar({ id: p.id, codigo: p.codigo, unidade: "m2", quantidade: num(p.area), rotulo: rot, descricao: rot }, base, opcoes));
+      l.servico = "parte:" + p.id; l.medida = "areaPiso"; l.fator = 1; l.codigoOrigem = "ambiente"; l.acab = "piso"; l.parte = p.id;
       linhas.push(l);
     });
     /* o acabamento escolhido (texto) sem nenhuma composição da medida dele */
