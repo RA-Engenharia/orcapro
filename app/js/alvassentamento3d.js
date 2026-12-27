@@ -125,6 +125,13 @@
      Na estrutural, quem atravessa em cada fiada sai do menor custo da paginação; na vedação, a de id menor atravessa nas ímpares (1ª, 3ª…).
      A escolha fica guardada: a planta, o 3D e o caderno chamam isto a cada desenho e o custo só muda quando a parede muda. */
   var _par = { chaves: [], v: {} };
+  /* a parede vista em planta, sem o pavimento: a do andar repetido tem a mesma chave (desenhada em qualquer sentido) */
+  function chaveDaParede(w) {
+    function p(q) { return Math.round(q.x * 200) + "_" + Math.round(q.y * 200); }
+    function vs(inv) { return w.entrada.vaos.map(function (v) { return [inv ? w.entrada.L - v.x1 : v.x0, inv ? w.entrada.L - v.x0 : v.x1, v.y0, v.y1].map(function (n) { return Math.round(n * 200); }).join("_"); }).sort().join(","); }
+    var a = p(w.p1), b = p(w.p2), inv = a > b;
+    return [inv ? b : a, inv ? a : b, w.fam, w.junta || "", Math.round(num(w.f.H, 0) * 200), vs(inv)].join(";");
+  }
   function encontrar(lista) {
     var P = global.AlvPaginador || (typeof require === "function" ? require("./alvpaginador.js") : null), U = AU(), A = AS();
     if (!P || lista.length < 2) return;
@@ -132,7 +139,7 @@
     var ps = lista.map(function (w) {
       var F = U.familia(w.fam), T = U.unidade(F.pecas["amarracao-t"] || F.pecas.inteiro); porId[w.id] = w; if (F.funcao === "estrutural") algumaEstr = true;
       return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA, solto: w.c && w.c.vinculoSolto ? { p1: !!w.c.vinculoSolto.a, p2: !!w.c.vinculoSolto.b } : null,
-               info: { est: F.funcao === "estrutural", a: U.unidade(F.pecas.inteiro).a, y0: num(w.f.y0, 0), H: num(w.f.H, 0) } };
+               chave: chaveDaParede(w), info: { est: F.funcao === "estrutural", a: U.unidade(F.pecas.inteiro).a, y0: num(w.f.y0, 0), H: num(w.f.H, 0) } };
     });
     var ns = P.nos(ps); if (!ns.length) return;
     var TE = global.AlvTela || (typeof require === "function" ? require("./alvtela.js") : null), inf = {}; ps.forEach(function (q) { inf[q.id] = q.info; });
@@ -142,7 +149,7 @@
       n.v = n.tipo === "T" ? 1 : (n.tipo === "L" && String(a.a.w.id) > String(b.a.w.id) ? 1 : 0);
     });
     if (!algumaEstr || !A || !A.custo) { P.aplicar(ns, porId); return; }
-    var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), w.c && w.c.vinculoSolto ? (w.c.vinculoSolto.a ? "a" : "") + (w.c.vinculoSolto.b ? "b" : "") : "", w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
+    var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), num(w.f.y0, 0).toFixed(3), num(w.f.H, 0).toFixed(3), w.c && w.c.vinculoSolto ? (w.c.vinculoSolto.a ? "a" : "") + (w.c.vinculoSolto.b ? "b" : "") : "", w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
     if (_par.v[ch]) { ns.forEach(function (n, i) { n.v = _par.v[ch][i]; }); P.aplicar(ns, porId); return; }
     P.acertarParidades(ns, porId, function (e) { return A.custo(e, { junta: porId[e.id].junta }); });
     _par.v[ch] = ns.map(function (n) { return n.v; }); _par.chaves.push(ch);

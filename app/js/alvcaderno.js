@@ -68,10 +68,16 @@
       tr.forEach(function (k) {
         if (!(k.tracao && k.tracao.As > 0 && k.tracao.barras)) return;
         [[k.a, k.b], [k.b, k.a]].forEach(function (q) {
-          var dx = q[1].x - q[0].x, dz = q[1].z - q[0].z, d = Math.sqrt(dx * dx + dz * dz) || 1, x = q[0].x + dx / d * 0.1, z = q[0].z + dz / d * 0.1, me = null, md = 0.25;
-          pts.forEach(function (pt) { var e = Math.sqrt((pt.x - x) * (pt.x - x) + (pt.z - z) * (pt.z - z)); if (e < md) { md = e; me = pt; } });
-          if (!me) { var ce = P.celulaDe(ws, x, z, 0.25); if (!ce) { out.avisos.push("Parede " + k.nome + ", " + p.nome + ": não achei furo para o ferro da ponta (" + k.tracao.barras.texto + ")."); return; } me = { parede: k.parede, x: ce.x, z: ce.z, pts: ce.pts, tipo: "cálculo", rotulo: "" }; pts.push(me); }
-          me.rotulo = k.tracao.barras.texto; me.calculo = true; me.n = k.tracao.barras.n; me.fi = k.tracao.barras.fi;
+          /* um grupo de barras por furo, furo depois de furo a partir da ponta (js/alvestrutural.js, ferroDaPonta). ⚠ 27/12/2026: iam todas para um furo só */
+          var B = k.tracao.barras, dx = q[1].x - q[0].x, dz = q[1].z - q[0].z, d = Math.sqrt(dx * dx + dz * dz) || 1, w0 = arr(o.entrada && o.entrada.paredes).concat(m.entrada.paredes).filter(function (w) { return w.id === k.parede; })[0], mo = num(w0 && w0.modulo, 0.20), usados = [], nf, falta = 0;
+          function perto(l, x, z, tol) { var me = null, md = tol; l.forEach(function (pt) { var e = Math.sqrt((pt.x - x) * (pt.x - x) + (pt.z - z) * (pt.z - z)); if (e < md) { md = e; me = pt; } }); return me; }
+          for (nf = 0; nf < num(B.furos, 1); nf++) {
+            var x = q[0].x + dx / d * (0.1 + nf * mo), z = q[0].z + dz / d * (0.1 + nf * mo), livres = pts.filter(function (pt) { return usados.indexOf(pt) < 0; }), me = perto(livres, x, z, nf ? mo * 0.55 : 0.25), ce, r;
+            for (r = 0; !me && r < 3; r++) { ce = P.celulaDe(ws, x + dx / d * mo * 0.5 * r, z + dz / d * mo * 0.5 * r, nf ? mo * 0.6 : 0.25); if (!ce || perto(usados, ce.x, ce.z, 0.05)) continue; me = perto(pts, ce.x, ce.z, 0.05); if (!me) { me = { parede: k.parede, x: ce.x, z: ce.z, pts: ce.pts, tipo: "cálculo", rotulo: "" }; pts.push(me); } }
+            if (!me) { falta++; continue; }
+            usados.push(me); me.rotulo = B.textoFuro || B.texto; me.calculo = true; me.n = B.porFuro || B.n; me.fi = B.fi;
+          }
+          if (falta) out.avisos.push("Parede " + k.nome + ", " + p.nome + ": não achei furo para " + (falta < num(B.furos, 1) ? "parte do" : "o") + " ferro da ponta (" + B.texto + ").");
         });
       });
       /* A VIGA DE CONCRETO QUE SÓ PASSA COM O APOIO GRAUTEADO: todos os furos embaixo dela, do chão até a viga, sem ferro (js/alvvergaconc.js, contato).
@@ -108,7 +114,7 @@
         q.area += w.pag.areaLiquida; q.argamassa += w.pag.argamassaM3; q.grauteH += w.pag.grauteM3;
         w.pag.vergas.forEach(function (v) { var vv = v.tipo === "verga" ? vergaDe(d, p, w, v) : null, b = vv && vv.barras, vc = v.modo === "concreto";
           if (vc) { if (vv && vv.viga) { q.vigaV += vv.viga.concreto; q.vigaF += vv.viga.forma; vv.viga.posicoes.forEach(function (ps) { soma(q.aco, ps.phi, ps.qtd * ps.comprimentoCm / 100); }); } return; }   /* viga de concreto: a lista de ferros é a do detalhamento */
-          var nB = b ? b.n : 2, fi = b ? b.fi : 8; soma(q.aco, fi, nB * (v.x1 - v.x0));
+          var nB = b ? b.n : 2, fi = b ? b.fi : 8, gz = vv && vv.ancoragem && vv.ancoragem.dobra ? 2 * Math.max(0.05, 0.0085 * fi) : 0; soma(q.aco, fi, nB * (v.x1 - v.x0 + gz)); if (vv && vv.pele && vv.pele.n) soma(q.aco, vv.pele.fi, vv.pele.n * (v.x1 - v.x0));
           if (vv && vv.estribo) soma(q.aco, vv.estribo.fi, (Math.floor((v.x1 - v.x0) / vv.estribo.s) + 1) * Math.max(0.1, 0.2 * vv.fiadas - 0.05 + 0.10));   /* estribo de um ramo com gancho de 5 cm em cada ponta */
           if (vv && vv.fiadas > 1) { var ex = vv.fiadas - 1 - (v.y0 + 0.2 * vv.fiadas > w.pag.H - 0.1 ? 1 : 0); if (ex > 0) q.grauteH += 0.2 * ex * (v.x1 - v.x0) * w.l * vazios(w); }   /* fiadas da viga acima da canaleta: furos cheios (a cinta já está contada) */
         });

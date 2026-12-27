@@ -199,11 +199,14 @@
     } catch (e) {}
     return out;
   }
-  function garantirPadroes(m) {
+  function garantirUso() {
     carregarPrefs();
     var us = usos();
     if (!E.uso || us.indexOf(E.uso) < 0) E.uso = us.indexOf("residencial_unifamiliar") >= 0 ? "residencial_unifamiliar" : (us[0] || null);
     if (E.valores.pavimentos == null || E.valores.pavimentos === "") { var pv = pavimentos().length; E.valores.pavimentos = pv > 0 ? pv : INICIAL.pavimentos; }
+  }
+  function garantirPadroes(m) {
+    garantirUso();
     /* ⚠ HID-R00 (21/12/2026): o tipo escolhido SOZINHO (sem caixa no modelo → rede pública) ficava grudado depois que a caixa d'água entrou no modelo —
        o cálculo seguia pedindo "pressão disponível da rede pública" com a caixa ali. O automático acompanha o modelo; o que a pessoa escolheu, fica. */
     /* migração (revisão item 5): alimentação gravada ANTES desta regra (sem tipoAuto) como "rede_publica" com caixa d'água no modelo — era o tipo
@@ -406,7 +409,10 @@
     if (!HD) { if (!auto) { E.msg = { k: "erro", t: "Dimensionamento: módulo não carregado (js/hiddimensionar.js)." }; redesenhar(); } return null; }
     if (!m) { if (!auto) { E.msg = { k: "erro", t: "Abra o BIM para dimensionar." }; redesenhar(); } return null; }
     var R = null;
-    carregarPrefs();
+    /* ⚠ 27/12/2026: o MESMO uso da passada do Traçar (entradaDoEstado). Só com carregarPrefs(), quem gerava documento sem ter aberto o painel calculava com uso
+       vazio: o lavatório virava "uso geral" (2 UHC em vez de 1) e o ramal desenhado em DN 40 era cobrado como DN 50. ⚠ Só uso e pavimentos: a alimentação da
+       água NÃO se decide aqui (garantirPadroes gravaria "rede pública" sozinha e a água fria ficaria sem cálculo; test-hid-dn-coerente [4] e [7]) */
+    garantirUso();
     if (!auto) { try { var HBd = dep("HidBiblioteca"); if (HBd && HBd.marcarDimensionado) HBd.marcarDimensionado(); } catch (eM) {} }   /* o projeto passa a "ter dimensionamento": o memorial liga por padrão */
     try { R = HD.calcular(entrada(m)); } catch (e) { E.msg = { k: "erro", t: "O cálculo falhou: " + (e && e.message ? e.message : e) }; redesenhar(); return null; }
     E.resultado = R; E.conf = null; E.opsNoCalculo = assinatura(m); E.chave = chaveCalculo(m); if (!auto) E.msg = null; E.memorialHtml = null;

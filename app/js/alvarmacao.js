@@ -52,6 +52,9 @@
   }
   function deCanaleta(w, v, r, nf, L, a0, a1) {
     var b = Math.round(w.l * 1000) / 10, h = 20 * nf - 1, B = r && r.barras ? r.barras : { n: 2, fi: 8 }, ps = [{ tipo: "positiva-corrida", nome: "Ferro da canaleta", phi: B.fi, aco: "CA-50", qtd: B.n, comprimentoCm: L - 4, trecho: [2, L - 2], ganchos: [] }], E = r && r.estribo;
+    /* apoio curto: a barra reta não ancora e sobe com dobra de 90° nas duas pontas (NBR 16868-1, 12.7.3 e 12.9; a conta é do js/alvestrutural.js) */
+    if (r && r.ancoragem && r.ancoragem.dobra) { var pt = Math.max(5, Math.min(Math.ceil(0.85 * B.fi), h - 7)); ps[0].comprimentoCm = L - 4 + 2 * pt; ps[0].ganchos = [{ angulo: 90, pontaCm: pt }, { angulo: 90, pontaCm: pt }]; }
+    if (r && r.pele && r.pele.n > 0) ps.push({ tipo: "pele", nome: "Ferro do meio da altura", phi: r.pele.fi, aco: "CA-50", qtd: r.pele.n, comprimentoCm: L - 4, trecho: [2, L - 2], ganchos: [] });
     if (E) { var s = Math.round(E.s * 1000) / 10, ne = Math.floor((L - 10) / s + 1e-6) + 1; ps.push({ tipo: "estribo", nome: "Estribo de um ramo", phi: E.fi, aco: E.fi <= 5 ? "CA-60" : "CA-50", qtd: ne, comprimentoCm: 20 * nf + 5, s: s, zonas: [{ nome: "verga inteira", x0: 5, len: (ne - 1) * s, n: ne }], ganchos: [{ angulo: 90, pontaCm: 5 }, { angulo: 90, pontaCm: 5 }] }); }
     var verga = v.tipo === "verga"; return { b: b, h: h, L: L, cob: 3, larg: { esq: 0, dir: 0 }, posicoes: ps, entrada: { phiEstribo: E ? E.fi : 5 }, forma: "umRamo", contorno: { x0: 0, x1: L }, apoiosMeio: verga ? [{ x: a0 / 2, larg: a0, nome: "" }, { x: L - a1 / 2, larg: a1, nome: "" }] : [], cotas: [0, a0, L - a1, L], cortes: [["A", a0 + (L - a0 - a1) * 0.25]], esc: 25, fiadas: nf, titulo: verga ? "Verga em canaleta" : "Contraverga em canaleta" };
   }

@@ -75,7 +75,9 @@
   <!-- BIM com linhas finas: DEPOIS da cara nova (css/visual.css), que ela refina -->
   <link rel="stylesheet" href="css/bim-fino.css">
   <link rel="stylesheet" href="css/biminicio.css">
+  <link rel="stylesheet" href="css/biminicio-claro.css">
   <link rel="stylesheet" href="css/nativmenu.css">
+  <link rel="stylesheet" href="css/nativcalc.css">
   <!-- camada do especialista de interface do BIM (medida por tools/auditar-visual-bim.js): a ÚLTIMA do BIM -->
   <link rel="stylesheet" href="css/bim-estudio.css">
   <!-- a árvore do Navegador de projeto (linhas, [+]/[−], cores da situação): depois da pele, que define as cores de base -->
@@ -825,6 +827,7 @@
   <script src="js/hidnormasdados.js"></script>
   <script src="js/hidnormas.js"></script>
   <script src="js/hidpecasdados.js"></script>   <!-- PEÇA COMPLETA: ficha técnica das peças (GERADO por tools/gerar-hid-pecas.js) -->
+  <script src="js/hidfotosprod.js"></script>   <!-- foto de catálogo por código de produto (GERADO por tools/gerar-hid-fotos-lote.py) -->
   <script src="js/hidfotosdados.js"></script>   <!-- foto, medidas e código do catálogo do fabricante (GERADO por tools/gerar-hid-fotos.py) -->
   <script src="js/hidfotos.js"></script>
   <script src="js/hidgaleria.js"></script>   <!-- GALERIA DE ESCOLHA do hidro: a foto do catálogo, as prateleiras e os filtros (motor puro, 23/12/2026) -->
@@ -1615,6 +1618,39 @@
   <script src="js/concpranchas.js"></script>   <!-- … o PROJETO EXECUTIVO da superestrutura: pranchas de fôrma, vigas, lajes e pilares saídas do cálculo (C8) -->
   <!-- SIMULAÇÃO VISUAL DO CÁLCULO, fase C7 (16/11/2026): deformada ampliada, diagramas N/V/M, mapa de utilização e flecha das lajes no 3D do BIM; botões na fita Estrutura (concui.js chama o registrar) -->
   <script src="js/concvisual.js"></script>
+  <!-- NATIV: motores de fundação e armadura (27/12/2026): contrato único, famílias paramétricas, sapata isolada, ponte com o modelo, janela única e visor 3D (js/nativ3d.js é módulo ES, o mesmo three do BIM) -->
+  <script src="js/funddados.js"></script>
+  <script src="js/nativcalc.js"></script>
+  <script src="js/nativarmadura.js"></script>
+  <script src="js/fundsapata.js"></script>
+  <script src="js/fundsapatadesenho.js"></script>
+  <script src="js/fundbloco.js"></script>
+  <script src="js/fundblocodesenho.js"></script>
+  <script src="js/fundestaca.js"></script>
+  <script src="js/fundcorrida.js"></script>
+  <script src="js/fundcorridadesenho.js"></script>
+  <script src="js/fundbaldrame.js"></script>
+  <script src="js/fundbaldramedesenho.js"></script>
+  <script src="js/fundtubulao.js"></script>
+  <script src="js/fundtubulaodesenho.js"></script>
+  <script src="js/fundplaca.js"></script>
+  <script src="js/fundradier.js"></script>
+  <script src="js/fundradierdesenho.js"></script>
+  <script src="js/fundrecalque.js"></script>
+  <script src="js/fundrecalquedesenho.js"></script>
+  <script src="js/concpuncao.js"></script>
+  <script src="js/concpuncaodesenho.js"></script>
+  <script src="js/concescada.js"></script>
+  <script src="js/concescadadesenho.js"></script>
+  <script src="js/concreservatorio.js"></script>
+  <script src="js/concreservatoriodesenho.js"></script>
+  <script src="js/concgamaz.js"></script>
+  <script src="js/concespui.js"></script>
+  <script src="js/fundponte.js"></script>
+  <script src="js/nativmemorial.js"></script>
+  <script src="js/nativcalcui.js"></script>
+  <script src="js/fundui.js"></script>
+  <script type="module" src="js/nativ3d.js"></script>
   <!-- CIRCUITOS, QUADRO, CONDUTORES E ELETRODUTOS (frente E2, 21/10/2026): tabelas da NBR 5410 conferidas na imagem (cópia não licenciada), traçado, dimensionamento, auditor, pranchas e a tela -->
   <script src="js/eletabelas.js"></script>
   <script src="js/elecatalogodados.js"></script>   <!-- eletrica-v2 L1: catálogo real dos produtos elétricos (cotas + fonte), gerado por tools/gerar-elecatalogo.js -->

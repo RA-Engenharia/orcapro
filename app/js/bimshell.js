@@ -443,7 +443,7 @@
       bPn.onclick = function () { self.menuPaineis(bPn); };
       dir.appendChild(bPn);
       var bTema = el("button");
-      bTema.type = "button"; bTema.title = "Alternar tema claro/escuro";
+      bTema.type = "button"; bTema.title = "Alternar tema claro/escuro"; bTema.className = "rv-bt-tema";
       bTema.innerHTML = ico("tema", 15);
       bTema.onclick = function () { self.trocarTema(); };
       dir.appendChild(bTema);

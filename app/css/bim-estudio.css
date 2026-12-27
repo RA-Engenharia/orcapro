@@ -179,7 +179,10 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv
      eram espremidas pelo flex a 6 e 14 px com overflow: hidden — nenhum botão alcançável, só uma lasca ("[") ao lado
      do "— NativBIM". Somem no celular; a da direita (camadas, tema, tela cheia), que cabe inteira, fica. */
 @media (max-width: 640px) {
-  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo > .rv-qat:not(:last-child) { display: none; }
+  /* a da direita é a penúltima (depois dela vem a .rv-janela); com :not(:last-child) ela sumia junto e o celular ficava
+     sem o botão de tema. Dela fica só o tema: os outros não cabem em 362 px */
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo > .rv-qat:not(:nth-last-child(2)) { display: none; }
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo > .rv-qat:nth-last-child(2) > :not(.rv-bt-tema) { display: none; }
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-tela > .bim-vcube { top: 104px !important; }
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) [data-bim-barra-toggle] { background: #1463c6 !important; color: #fff !important; }
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) [data-bim-barra] .btn.primary { background: #0a1d39 !important; background-image: none !important; color: #fff; }

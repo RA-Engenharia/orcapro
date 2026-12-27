@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.636",
+versao: "1.2.637",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -94455,7 +94455,7 @@ if (pav > 5) {
 return {
 ok: true, pavimentos: pav, pontos: pontos, total: pontos.length,
 regra: "1 φ10 grauteado por ponto. Uma barra por furo — se o cálculo pedir mais, verificar As,máx (8% da área grauteada).",
-fonte: "ABCP / NBR 16868"
+fonte: "ABCP / NBR 16868-1:2020, 12.3"
 };
 },
 AREA_FURO: { "29": 0.0075, "39-14": 0.0115, "39-19": 0.0190 },
@@ -96920,24 +96920,31 @@ var A = dir(a), B = dir(b), den = A.x * B.y - A.y * B.x; if (Math.abs(den) < 0.1
 var t = ((b.p1.x - a.p1.x) * B.y - (b.p1.y - a.p1.y) * B.x) / den, s = ((b.p1.x - a.p1.x) * A.y - (b.p1.y - a.p1.y) * A.x) / den;
 return { x: a.p1.x + A.x * t, y: a.p1.y + A.y * t, sa: t, sb: s, La: A.L, Lb: B.L };
 }
-function junta(P, w, q, s) {
-var n = null; pts.forEach(function (o) { if (!n && Math.sqrt((o.x - P.x) * (o.x - P.x) + (o.y - P.y) * (o.y - P.y)) < 0.11) n = o; });
+function juntas(a, b) {
+var i1 = a.info, i2 = b.info; if (a === b || !i1 || !i2 || !(i1.H > 0) || !(i2.H > 0)) return true;
+return Math.min(i1.y0 + i1.H, i2.y0 + i2.H) - Math.max(i1.y0, i2.y0) >= Math.min(0.4, Math.min(i1.H, i2.H) / 2) - 1e-6;
+}
+function junta(P, a, qa, sa, b, qb, sb) {
+var n = null; pts.forEach(function (o) {
+if (!n && Math.sqrt((o.x - P.x) * (o.x - P.x) + (o.y - P.y) * (o.y - P.y)) < 0.11 && o.r.every(function (r) { return juntas(r.w, a) && juntas(r.w, b); })) n = o;
+});
 if (!n) { n = { x: P.x, y: P.y, r: [] }; pts.push(n); }
-if (!n.r.some(function (r) { return r.w === w; })) n.r.push({ w: w, q: q, s: s });
+[{ w: a, q: qa, s: sa }, { w: b, q: qb, s: sb }].forEach(function (m) { if (!n.r.some(function (r) { return r.w === m.w; })) n.r.push(m); });
 }
 for (var i = 0; i < paredes.length; i++) for (var k = i + 1; k < paredes.length; k++) {
-var a = paredes[i], b = paredes[k], X = cruz(a, b);
+var a = paredes[i], b = paredes[k]; if (!juntas(a, b)) continue;
+var X = cruz(a, b);
 if (!X) {
 ["p1", "p2"].forEach(function (qa) { ["p1", "p2"].forEach(function (qb) {
 if (a.solto && b.solto && a.solto[qa] && b.solto[qb]) return;
-var A = a[qa], B = b[qb]; if (Math.sqrt((A.x - B.x) * (A.x - B.x) + (A.y - B.y) * (A.y - B.y)) < 0.05) { junta(A, a, qa); junta(A, b, qb); }
+var A = a[qa], B = b[qb]; if (Math.sqrt((A.x - B.x) * (A.x - B.x) + (A.y - B.y) * (A.y - B.y)) < 0.05) junta(A, a, qa, null, b, qb, null);
 }); });
 continue;
 }
 var ta = b.l / 2 + 0.03, tb = a.l / 2 + 0.03;
 if (X.sa < -ta || X.sa > X.La + ta || X.sb < -tb || X.sb > X.Lb + tb) continue;
 var qa2 = Math.abs(X.sa) <= ta ? "p1" : (Math.abs(X.sa - X.La) <= ta ? "p2" : null), qb2 = Math.abs(X.sb) <= tb ? "p1" : (Math.abs(X.sb - X.Lb) <= tb ? "p2" : null);
-junta(X, a, qa2, X.sa); junta(X, b, qb2, X.sb);
+junta(X, a, qa2, X.sa, b, qb2, X.sb);
 }
 pts.forEach(function (n) {
 var linhas = [];
@@ -96961,9 +96968,28 @@ out.push({ tipo: t, x: n.x, y: n.y, linhas: linhas, v: 0 });
 });
 function sNo(w, n) { var d = dir(w); return (n.x - w.p1.x) * d.x + (n.y - w.p1.y) * d.y; }
 out.sNo = sNo;
+andares(out);
 return out;
 }
+function membrosDo(n) { var r = []; n.linhas.forEach(function (li, i) { [li.w, li.a && li.a.w, li.b && li.b.w].forEach(function (w, j) { if (w) r.push({ w: w, i: i, b: j === 2 }); }); }); return r; }
+function andares(lista) {
+lista.forEach(function (n, k) {
+var M = membrosDo(n), pe = Math.min.apply(null, M.map(function (m) { return m.w.info ? m.w.info.y0 : 0; }));
+for (var j = 0; j < lista.length && !n.segue; j++) {
+var o = lista[j]; if (j === k || o.tipo !== n.tipo || Math.abs(o.x - n.x) > 0.02 || Math.abs(o.y - n.y) > 0.02) continue;
+var O = membrosDo(o), peO = Math.min.apply(null, O.map(function (m) { return m.w.info ? m.w.info.y0 : 0; }));
+if (peO > pe + 0.01 || (peO > pe - 0.01 && j > k)) continue;
+var par = M.map(function (m) { return O.filter(function (q) { return q.w === m.w || (m.w.chave && q.w.chave === m.w.chave); })[0]; });
+var comum = M.map(function (m, i) { return i; }).filter(function (i) { return par[i] && par[i].w === M[i].w; })[0];
+if (comum == null && (O.length !== M.length || par.some(function (q) { return !q; }))) continue;
+var i0 = comum == null ? 0 : comum;
+n.segue = { n: o, inv: n.tipo === "C" ? M[i0].b !== par[i0].b : M[i0].i !== par[i0].i };
+}
+});
+}
+function seguir(lista) { lista.forEach(function (n) { var inv = false, r = n, g = 0; while (r.segue && g++ < 200) { if (r.segue.inv) inv = !inv; r = r.segue.n; } if (r !== n) n.v = inv ? 1 - r.v : r.v; }); }
 function aplicar(lista, porId) {
+seguir(lista);
 Object.keys(porId).forEach(function (id) { var e = porId[id].entrada; e.ini = { tipo: "livre" }; e.fim = { tipo: "livre" }; e.interrupcoes = []; e.fixas = []; e.telas = []; });
 lista.forEach(function (n) {
 if (n.tela) { semBloco(n); return; }
@@ -97032,8 +97058,8 @@ grupo.forEach(function (i) { lista[i].v = 1 - lista[i].v; });
 }
 while (mudou && volta++ < 8) {
 mudou = false;
-lista.forEach(function (n, i) { tenta([i]); });
-ids.forEach(function (id) { var l = nosDe[id]; if (l.length > 1) { tenta(l.slice()); for (var a = 0; a < l.length - 1; a++) tenta([l[a], l[a + 1]]); } });
+lista.forEach(function (n, i) { if (!n.segue) tenta([i]); });
+ids.forEach(function (id) { var l = nosDe[id].filter(function (i) { return !lista[i].segue; }); if (l.length > 1) { tenta(l.slice()); for (var a = 0; a < l.length - 1; a++) tenta([l[a], l[a + 1]]); } });
 }
 aplicar(lista, porId);
 return soma(ids);
@@ -97752,6 +97778,12 @@ encontrar(lista);
 return lista;
 }
 var _par = { chaves: [], v: {} };
+function chaveDaParede(w) {
+function p(q) { return Math.round(q.x * 200) + "_" + Math.round(q.y * 200); }
+function vs(inv) { return w.entrada.vaos.map(function (v) { return [inv ? w.entrada.L - v.x1 : v.x0, inv ? w.entrada.L - v.x0 : v.x1, v.y0, v.y1].map(function (n) { return Math.round(n * 200); }).join("_"); }).sort().join(","); }
+var a = p(w.p1), b = p(w.p2), inv = a > b;
+return [inv ? b : a, inv ? a : b, w.fam, w.junta || "", Math.round(num(w.f.H, 0) * 200), vs(inv)].join(";");
+}
 function encontrar(lista) {
 var P = global.AlvPaginador || (typeof require === "function" ? require("./alvpaginador.js") : null), U = AU(), A = AS();
 if (!P || lista.length < 2) return;
@@ -97759,7 +97791,7 @@ var porId = {}, algumaEstr = false;
 var ps = lista.map(function (w) {
 var F = U.familia(w.fam), T = U.unidade(F.pecas["amarracao-t"] || F.pecas.inteiro); porId[w.id] = w; if (F.funcao === "estrutural") algumaEstr = true;
 return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA, solto: w.c && w.c.vinculoSolto ? { p1: !!w.c.vinculoSolto.a, p2: !!w.c.vinculoSolto.b } : null,
-info: { est: F.funcao === "estrutural", a: U.unidade(F.pecas.inteiro).a, y0: num(w.f.y0, 0), H: num(w.f.H, 0) } };
+chave: chaveDaParede(w), info: { est: F.funcao === "estrutural", a: U.unidade(F.pecas.inteiro).a, y0: num(w.f.y0, 0), H: num(w.f.H, 0) } };
 });
 var ns = P.nos(ps); if (!ns.length) return;
 var TE = global.AlvTela || (typeof require === "function" ? require("./alvtela.js") : null), inf = {}; ps.forEach(function (q) { inf[q.id] = q.info; });
@@ -97769,7 +97801,7 @@ var a = n.linhas[0], b = n.linhas[1];
 n.v = n.tipo === "T" ? 1 : (n.tipo === "L" && String(a.a.w.id) > String(b.a.w.id) ? 1 : 0);
 });
 if (!algumaEstr || !A || !A.custo) { P.aplicar(ns, porId); return; }
-var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), w.c && w.c.vinculoSolto ? (w.c.vinculoSolto.a ? "a" : "") + (w.c.vinculoSolto.b ? "b" : "") : "", w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
+var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), num(w.f.y0, 0).toFixed(3), num(w.f.H, 0).toFixed(3), w.c && w.c.vinculoSolto ? (w.c.vinculoSolto.a ? "a" : "") + (w.c.vinculoSolto.b ? "b" : "") : "", w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
 if (_par.v[ch]) { ns.forEach(function (n, i) { n.v = _par.v[ch][i]; }); P.aplicar(ns, porId); return; }
 P.acertarParidades(ns, porId, function (e) { return A.custo(e, { junta: porId[e.id].junta }); });
 _par.v[ch] = ns.map(function (n) { return n.v; }); _par.chaves.push(ch);

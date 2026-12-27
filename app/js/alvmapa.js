@@ -15,8 +15,8 @@
  *   · Momento: a força do vento e do desaprumo entra nas lajes; dentro do pavimento o cortante é constante e M(y) = M(base) − V·y.
  *   · Compressão e tração: valores de cálculo, iguais aos das verificações do memorial na base: N/A ± M·(s − g)/I. A redução por esbeltez não entra (ela é da resistência).
  *   · Deslocamento: as paredes trabalham à flexão (curvatura M/EI, compatível entre elas porque a força foi repartida pela inércia) mais o corte (1,2·V/GA). Laje rígida no plano
- *     dela, com a torção. E = 800 fpk (concreto) ou 600 fpk (cerâmico), Poisson 0,20 e 0,15: Tabela 1 da NBR 16868-1, em Bastos (UNESP, 2021), Tabela 12. Seção sem fissura.
- *     ⚠ O limite é o da NBR 6118:2014, Tabela 13.3 (H/1700 no topo e Hi/850 entre pavimentos, vento frequente ψ1 = 0,30): é a referência que a RA tem em texto oficial.
+ *     dela, com a torção. E = 800 fpk (concreto) ou 600 fpk (cerâmico), Poisson 0,20 e 0,15: Tabela 1 da NBR 16868-1:2020. Seção sem fissura.
+ *     ⚠ O limite é o da NBR 16868-1:2020, 10.3.3 (p. 28): H/1700 no topo e Hi/850 entre pavimentos, com o vento frequente (ψ1 = 0,30).
  * Teste: node tools/test-alvmapa.js
  */
 (function (global) {
@@ -27,7 +27,7 @@
   function casasDe(v, c) { while (c < 4 && Math.abs(v) * Math.pow(10, c) < 10) c++; return c; }   /* número pequeno ganha casa: "0,01 a 0,01" na escala não diz nada */
   function mm(v) { return br(v * 1000, v > 0 ? casasDe(v * 1000, 1) : 0) + " mm"; }
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  var GF = 1.4, GF_FAV = 0.9, PSI0V = 0.6, PSI1V = 0.30;
+  var GF_FAV = 0.9, PSI0V = 0.6, PSI1V = 0.30;
 
   var MODOS = [
     { id: "uso", nome: "Uso", un: "%", casas: 0, titulo: "Quanto cada parede usa do que resiste" },
@@ -58,9 +58,10 @@
   function momento(k, y, op) { var m = 0; casosDe(k, op).forEach(function (i) { m = Math.max(m, Math.abs(k.Mw[i] - k.Vw[i] * y) + Math.abs(k.Mdes[i] - k.Vdes[i] * y)); }); return m; }
   function cortante(k, op) { var m = 0; casosDe(k, op).forEach(function (i) { m = Math.max(m, Math.abs(k.Vw[i]) + Math.abs(k.Vdes[i])); }); return m; }
   /* tensões de cálculo em MPa. No pior caso os dois sentidos do vento contam; num caso só, o sentido dele (o momento comprime a ponta para onde a força empurra) */
-  function tensoes(k, s, y, op, psi0) {
-    var A = k.t * k.L, dN = num(k.pesoM2, 0) * y * k.L, braco = (s - k.sec.g) / k.sec.I, um = /^c\d+$/.test(op || ""), c = -1e9, t = -1e9;
-    var Nd = GF * (k.Gc - dN) + GF * k.Qc, N3 = GF * (k.Gc - dN) + GF * num(psi0, 0.5) * k.Qc, Nt = GF_FAV * (k.Gt - dN);
+  /* gm = os coeficientes do cálculo (R.gamas): 1,4 e 1,4, ou 1,35 e 1,5 quando a carga de uso passa de 5 kN/m² (NBR 16868-1, Tabela 7) */
+  function tensoes(k, s, y, op, psi0, gm) {
+    var GG = num(gm && gm.g, 1.4), GF = num(gm && gm.q, 1.4), A = k.t * k.L, dN = num(k.pesoM2, 0) * y * k.L, braco = (s - k.sec.g) / k.sec.I, um = /^c\d+$/.test(op || ""), c = -1e9, t = -1e9;
+    var Nd = GG * (k.Gc - dN) + GF * k.Qc, N3 = GG * (k.Gc - dN) + GF * num(psi0, 0.5) * k.Qc, Nt = GF_FAV * (k.Gt - dN);
     casosDe(k, op).forEach(function (i) {
       var mw = k.Mw[i] - k.Vw[i] * y, md = k.Mdes[i] - k.Vdes[i] * y, aw = um ? mw * braco : Math.abs(mw * braco), ad = um ? (mw * md < 0 ? -md : md) * braco : Math.abs(md * braco);
       c = Math.max(c, Nd / A + GF * (PSI0V * aw + ad), N3 / A + GF * (aw + ad)); t = Math.max(t, (um ? -1 : 1) * GF * (aw + ad) - Nt / A);
@@ -122,7 +123,7 @@
         /* na fileira do pé e nas pontas mostra o valor da borda, que é o maior e o que o memorial verifica */
         if (j === 0) ym = 0; if (i === 0) sm = 0; if (i === nx - 1) sm = k.L;
         if (M.id === "uso") v = 100 * (k.graute ? k.usoG : k.uso); else if (M.id === "carga") v = carga(k, ym) / k.L; else if (M.id === "momento") v = momento(k, ym, op); else if (M.id === "cortante") v = cortante(k, op);
-        else if (varia) { var tt = tensoes(k, sm, ym, op, r.psi0); v = M.id === "compressao" ? Math.max(0, tt.c) : Math.max(0, tt.t); } else if (D) { var dd = D.em(k.pav, j === ny - 1 ? hT : (y0 + y1) / 2, k.a.x + c * sm, k.a.z + s * sm); v = 1000 * Math.sqrt(dd.x * dd.x + dd.z * dd.z); }
+        else if (varia) { var tt = tensoes(k, sm, ym, op, r.psi0, r.gamas); v = M.id === "compressao" ? Math.max(0, tt.c) : Math.max(0, tt.t); } else if (D) { var dd = D.em(k.pav, j === ny - 1 ? hT : (y0 + y1) / 2, k.a.x + c * sm, k.a.z + s * sm); v = 1000 * Math.sqrt(dd.x * dd.x + dd.z * dd.z); }
         else if (M.id === "sobrecarga") v = k.Q / k.L; else if (M.id === "vento") { var nv = r.vento.niveis[k.pav], dv = nv && nv.dir[+String(op).slice(1) || 0]; v = dv && noVento(k) && fr(k) < vf + 0.4 ? dv.q * r.vento.ca : null; }
         quad([pt(k.pav, k.a.x + c * s0, y0, k.a.z + s * s0), pt(k.pav, k.a.x + c * s1, y0, k.a.z + s * s1), pt(k.pav, k.a.x + c * s1, y1, k.a.z + s * s1), pt(k.pav, k.a.x + c * s0, y1, k.a.z + s * s0)], v, k);
       }

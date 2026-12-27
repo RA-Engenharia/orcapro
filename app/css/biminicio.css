@@ -2,7 +2,7 @@
  * biminicio.css — a TELA INICIAL do NativBIM (26/12/2026, pedidos 164, 174 e 175). Lógica em js/biminicio.js, js/bimmundo.js, js/bimradar.js e js/bimprojetosui.js.
  * ⚠ vale também no "Estilo clássico" (.bim-pele-revit): sem estas regras a tela inicial desmonta lá.
  * ⚠ O prefixo repetido vence o css/visual.css e o css/bim-fino.css, que pintam os `.bp-*` com 4 repetições (ver o cabeçalho do bim-fino).
- * A tela é MARINHO nos dois temas, como sala de cinema: quem traz cor são as imagens, o globo e as fases. Por isso ela redefine aqui
+ * Aqui fica a forma e o tema ESCURO (marinho); o tema claro, que é o padrão, pinta por cima no css/biminicio-claro.css. A tela redefine aqui
  * dentro os tokens --rv-* do tema: tudo o que mora nela (recentes, cartões, botões) escurece junto, sem regra dobrada.
  * ===================================================================== */
 

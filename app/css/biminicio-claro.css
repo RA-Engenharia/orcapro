@@ -1,0 +1,126 @@
+/* =====================================================================
+ * biminicio-claro.css — a tela inicial do NativBIM no TEMA CLARO (27/12/2026,
+ * pedido do dono do produto: o claro é o principal). O tema é o do botão da
+ * barra do BIM (data-rv-tema na casca; o padrão é "claro"). Aqui só há COR:
+ * a forma e o tema escuro continuam no css/biminicio.css, sem mudança.
+ * Os seletores repetem o prefixo de lá; o atributo de tema é o que os faz vencer.
+ * ===================================================================== */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bp-inicio { background: #f4f7fb; color: #0a1d39; color-scheme: light; scrollbar-color: #a9bbd2 #f4f7fb; --rv-painel-bg: #ffffff; --rv-painel-tx: #0a1d39; --rv-tela: #ffffff; --rv-tela-2: #f4f7fb; --rv-painel-cab: #f1f5f9; --rv-linha: #d9e2ec; --rv-linha-forte: #c3d0df; --rv-campo: #7a8ca5; --rv-hover: #eaf1f9; --rv-ativo: #dce9f9; --rv-foco: #1463c6; --rv-tx-fraco: #44546a; --rv-tx-off: #8695ab; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao h3 { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao a { color: #0f54ab; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-mundo-s header p, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-lei-cab p, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-prat header p { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-topo { background: #ffffff; border-bottom: 1px solid #d9e2ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-topo .bp-cab h2 { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-ano { color: #8a5d00; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-ir { color: #33475f; background: transparent; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-ir:hover { color: #0a1d39; background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-hero { background: #e9f0f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-mural { opacity: .22; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-hero::before { background: radial-gradient(46% 72% at 28% 46%, rgba(255, 255, 255, .92), rgba(240, 246, 253, .78) 60%, rgba(233, 240, 249, .45) 100%), linear-gradient(180deg, rgba(244, 247, 251, .55) 0%, rgba(244, 247, 251, .15) 30%, rgba(244, 247, 251, .8) 78%, #f4f7fb 100%); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-palco { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-f-tit span { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-f-tit b { color: color-mix(in srgb, var(--bi-cor) 38%, #0a1d39); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-fase p { color: #14233a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-fase .bi-f-prazo { color: color-mix(in srgb, var(--bi-cor) 42%, #0a1d39); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-fase .bi-f-aqui { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-fase strong { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-aba { color: #0a1d39; background: rgba(255, 255, 255, .94); border: 1px solid #c3d0df; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-aba b { color: color-mix(in srgb, var(--bi-cor) 38%, #0a1d39); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-aba i { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-aba:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-aba[aria-selected="true"] { background: #dce9f9; border-color: var(--bi-cor); color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-aba[aria-selected="true"] i { color: #22344f; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-denovo { color: #0a1d39; background: rgba(255, 255, 255, .9); border: 1px solid #c3d0df; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-denovo:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-prazo { background: rgba(255, 255, 255, .95); border: 1px solid #c3d0df; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-pz-t { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-conta { color: #8a5d00; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-regua { background: #d3deec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-regua b { background: #ffffff; border-color: #7a8ca5; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-regua b.bi-ja { border-color: #1a7541; background: #1a7541; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-regua u { color: #22344f; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-acoes .bp-bt { background: #ffffff; border: 1px solid #c3d0df; color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-acoes .bp-bt span { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-acoes .bp-bt:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-acoes .bp-pri { background: #1a7541; border-color: #1a7541; color: #ffffff; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-acoes .bp-pri span { color: #e4f7ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-acoes .bp-pri:hover { background: #155f34; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-mini { background: #ffffff; color: #0a1d39; border-color: #c3d0df; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-mini:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-mini-pri { background: #dce9f9; border-color: #1463c6; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-esq .bp-tab td { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-foto-bt { background: linear-gradient(160deg, #dce7f5, #eef3fa); color: #47617f; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-foto-bt:has(img) { background: linear-gradient(180deg, #a9c6e8, #e2edf9); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-foto-bt:hover { border-color: #1463c6; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-esq .bp-nome { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-esq .bp-onde .bp-chip { background: #dce9f9; color: #14233a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-esq .bp-ex { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-esq .bp-ex:hover b { color: #1463c6; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-esq .bp-exemplo { background: #ffffff; border: 1px solid #d9e2ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-tpl { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-tpl:hover img { outline-color: #1463c6; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-tpl span { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm { background: radial-gradient(60% 80% at 44% 50%, #ffffff, #e3ecf8 78%); border: 1px solid #d9e2ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-aba { color: #33475f; background: rgba(255, 255, 255, .92); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-aba:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-aba[aria-selected="true"] { color: #0a1d39; background: #dce9f9; border-color: #1463c6; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-lista { background: rgba(255, 255, 255, .92); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-item { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-item b { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-item:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-item[aria-pressed="true"] { background: #dce9f9; color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-legenda { color: #33475f; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-legenda p { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-ficha { background: rgba(255, 255, 255, .95); border: 1px solid #c3d0df; border-top: 3px solid var(--bm-cor); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-f-lugar { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-ficha .bm-f-lugar { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-f-ano b { color: color-mix(in srgb, var(--bm-cor) 58%, #0a1d39); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-f-ano span { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-ficha h4 { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-ficha p { color: #22344f; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-ficha .bm-f-org { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-zoom button { color: #0a1d39; background: rgba(255, 255, 255, .95); border: 1px solid #c3d0df; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bm-zoom button:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-marcos li { background: #ffffff; border: 1px solid #d9e2ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-marcos .bi-vem { background: #e3eefc; border-color: #a9c6ee; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-m-ano b { color: #1a7541; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-m-ano span { color: #1a5c38; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-marcos .bi-vem b { color: #8a5d00; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-marcos .bi-vem .bi-m-ano span { color: #6f4b00; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-marcos h4 { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-marcos p { color: #33475f; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-marcos dt { color: #0a1d39; border-top: 1px solid #d9e2ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-marcos dd { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-nota { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-numeros { border-top: 1px solid #d9e2ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-num b { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-num p { color: #33475f; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-setas button { color: #0a1d39; background: #ffffff; border: 1px solid #c3d0df; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-setas button:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-card { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao a.bi-card { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao a.bi-card:hover > b { color: #1463c6; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-card b { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-card p { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-c-not { background: #ffffff; border: 1px solid #d9e2ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-c-tend { background: #ffffff; border: 1px solid #d9e2ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-c-not:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-c-f { color: #1a7541; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-c-not i { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-ev-d { background: #e3ecf8; color: #14233a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-ev-d b { color: #8a5d00; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-ev-d i { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-ev-l li div > b { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-ev-l p { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-novo b { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-novo div span { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-meta { background: #e4f5ea; border: 1px solid #b5ddc4; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-meta p { color: #14233a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-meta-t span { color: #1a5c38; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bi-casa-c { background: #ffffff; border: 1px solid #d9e2ec; border-top: 4px solid var(--bi-cor); color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bi-casa-c:hover { background: #eaf1f9; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-casa-c b { color: #0a1d39; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-casa-c p { color: #44546a; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-casa-c i { color: #1463c6; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao [data-bp-modelos] { border-top: 1px solid #d9e2ec; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao .bp-lista { color: #22344f; }

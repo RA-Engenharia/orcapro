@@ -11,15 +11,15 @@
  * ---------------------------------------------------------------------
  * NORMA — de onde vem cada número
  * ---------------------------------------------------------------------
- * A norma é a ABNT NBR 16868-1:2020 (projeto). Em 24/12/2026 ela NÃO está na biblioteca de normas da RA. As tabelas e fórmulas daqui vieram da
- * TRANSCRIÇÃO feita em material de ensino publicado, com o item da norma citado em cada uma:
+ * A norma é a ABNT NBR 16868-1:2020 (projeto). As tabelas e fórmulas nasceram em 24/12/2026 de material de ensino e foram CONFERIDAS uma a uma no texto da norma em 27/12/2026
+ * (cópia de consulta, sem exemplar licenciado da RA: o PDF não entra no produto). O que divergia foi corrigido e está marcado com ⚠ 27/12/2026. Material de ensino:
  *   [B] BASTOS, P. S. S. Alvenaria Estrutural (notas de aula). UNESP, Bauru, 2021. Tabelas 12 a 23 = Tabelas 1 a 11 da NBR 16868-1.
  *   [P] PARSEKIAN e MEDEIROS (2021), na dissertação de M. L. P. Leite (UEM): relação bloco × argamassa × graute × prisma de concreto (Anexo F).
  *   [S] PARSEKIAN e SOARES (2010), em [B]: aumento de 30% e 60% do cerâmico grauteado e a argamassa e o graute recomendados.
  *   [A] PARSEKIAN (2021), Parâmetros de projeto de alvenaria estrutural com blocos de concreto, 2ª ed., ABCP: exemplos resolvidos pela NBR 16868-1:2020 (gabaritos do grupo [15] do teste).
  *   As CARGAS (peso da alvenaria, uso, cobertura, revestimento) são da NBR 6120:2019, que está na biblioteca: Tabela 1 (p. 14 e 15), Tabela 4 (p. 18), Tabela 10 (p. 25 e 27).
  *   O VENTO é o do js/acovento.js (NBR 6123).
- * ⚠ É FONTE SECUNDÁRIA (a resistência da alvenaria). O resultado traz `fonte` e o memorial imprime "conferir na NBR 16868-1:2020". Os exemplos resolvidos de [B] são o gabarito do
+ * ⚠ O resultado traz `fonte` com `exemplarLicenciado: false`, e o memorial manda o responsável técnico conferir no exemplar dele. Os exemplos resolvidos de [B] são o gabarito do
  * teste (tools/test-alvestrutural.js): se a conta deixar de bater com eles, o teste reprova.
  *
  * ---------------------------------------------------------------------
@@ -65,7 +65,8 @@
   /* ================================================================ DADOS DA NORMA (fonte em cada bloco) */
   var FONTE = {
     norma: "ABNT NBR 16868-1:2020",
-    situacao: "valores transcritos de material de ensino (Bastos, UNESP, 2021; Parsekian e Medeiros, 2021; Parsekian e Soares, 2010). Conferir na NBR 16868-1:2020 antes de assinar.",
+    situacao: "valores conferidos no texto da NBR 16868-1:2020 em cópia de consulta. O responsável técnico confere no exemplar dele antes de assinar.",
+    exemplarLicenciado: false,
     B: "Bastos, P. S. S. Alvenaria Estrutural. UNESP, Bauru, 2021"
   };
   /* [B] Tabela 13 = Tabela 2 da norma, combinações normais */
@@ -98,11 +99,16 @@
     { fbk: 8, fa: 6, fgk: 20, fpk: 6.0, fpkG: 10.5 }, { fbk: 10, fa: 8, fgk: 20, fpk: 7.0, fpkG: 12.3 }, { fbk: 12, fa: 8, fgk: 25, fpk: 8.4, fpkG: 13.4 },
     { fbk: 14, fa: 12, fgk: 25, fpk: 9.8, fpkG: 15.7 }, { fbk: 16, fa: 12, fgk: 30, fpk: 10.4, fpkG: 16.6 }, { fbk: 18, fa: 14, fgk: 30, fpk: 11.7, fpkG: 18.7 },
     { fbk: 20, fa: 14, fgk: 35, fpk: 12.0, fpkG: 19.2 }, { fbk: 22, fa: 18, fgk: 35, fpk: 12.1, fpkG: 19.4 }, { fbk: 24, fa: 18, fgk: 40, fpk: 13.2, fpkG: 21.1 }];
-  /* [S] bloco cerâmico: prisma = 50% do bloco; todos os furos grauteados = +60%. Argamassa e graute recomendados até fbk 10; acima, 70% e o múltiplo de 5 de cima (2,3 fbk) */
+  /* bloco cerâmico, Tabela F.1 da norma (p. 69; bloco de 14 x 29): parede VAZADA e parede MACIÇA.
+   * ⚠ 27/12/2026: valia prisma = 50% do bloco para todos; na vazada de 10 e 12 MPa a norma dá 45%, e acima de 12 ela não dá valor. A maciça (60%) saía com o prisma da vazada. */
   var CERAMICO = [
-    { fbk: 4, fa: 4, fgk: 15 }, { fbk: 6, fa: 5, fgk: 15 }, { fbk: 8, fa: 6, fgk: 20 }, { fbk: 10, fa: 8, fgk: 25 }, { fbk: 12, fa: 9, fgk: 30 }, { fbk: 14, fa: 10, fgk: 35 }, { fbk: 18, fa: 13, fgk: 40 }]
-    .map(function (c) { c.fpk = r3(0.5 * c.fbk); c.fpkG = r3(0.5 * 1.6 * c.fbk); return c; });
-  function classes(material) { return material === "concreto" ? CONCRETO : CERAMICO; }
+    { fbk: 4, fa: 4, fgk: 15, fpk: 2.0, fpkG: 3.2 }, { fbk: 6, fa: 6, fgk: 15, fpk: 3.0, fpkG: 4.8 }, { fbk: 8, fa: 6, fgk: 20, fpk: 4.0, fpkG: 6.4 },
+    { fbk: 10, fa: 8, fgk: 25, fpk: 4.5, fpkG: 7.2 }, { fbk: 12, fa: 8, fgk: 25, fpk: 5.4, fpkG: 8.6 }];
+  var CERAMICO_MACICA = [
+    { fbk: 10, fa: 8, fgk: 20, fpk: 6.0, fpkG: 9.6 }, { fbk: 14, fa: 12, fgk: 25, fpk: 8.4, fpkG: 13.4 }, { fbk: 18, fa: 15, fgk: 30, fpk: 10.8, fpkG: 17.3 }];
+  function classes(material) { return material === "concreto" ? CONCRETO : (material === "ceramico_macica" ? CERAMICO_MACICA : CERAMICO); }
+  /* combinação frequente (NBR 8681:2003, Tabela 6), para a flecha da verga */
+  var PSI1 = { residencial: 0.4, escritorio: 0.6, loja: 0.6, deposito: 0.7 };
 
   var ES = 210000, FYK = 500;                       /* CA-50 (MPa) */
   var FYD = FYK / GAMA_S;
@@ -175,6 +181,43 @@
       var lim = Math.min(d / 2, 0.39, e.a / Math.max(asw, 1e-9)), s = [0.20, 0.15, 0.10, 0.07].filter(function (p) { return p <= lim + 1e-9; })[0]; if (!s) return;
       if (!out || (out.s < 0.10 - 1e-9 && s > out.s)) out = { fi: e.fi, s: s, area: e.a, asw: e.a / s, req: asw, texto: "φ" + String(e.fi).replace(".", ",") + " c/" + Math.round(s * 100) };
     });
+    return out;
+  }
+
+  /* FLECHA da verga: seção fissurada (estádio II), carga frequente, E = 800 fpk* até 16 GPa (concreto) ou 600 fpk* até 12 GPa (cerâmico), e o dobro da inicial pela fluência
+   * (NBR 16868-1, 9.2.4). Limite de 10.3.1, porque a verga apoia alvenaria: L/500 e 10 mm. m, cm², MPa, kN·m → { w, lim, ok } em m */
+  function flechaVerga(L, b, d, As, bloco, grupo, Ms) {
+    var E = grupo === "ceramico" ? Math.min(12000, 600 * bloco.fpkG) : Math.min(16000, (bloco.fbk > 20 ? 750 : 800) * bloco.fpkG), a = ES / E * As / 1e4 / b, x = -a + Math.sqrt(a * a + 2 * a * d), I = b * (x * x * x / 3 + a * (d - x) * (d - x));
+    var w = 2 * 5 / 48 * Ms * L * L / (E * 1000 * I), lim = Math.min(L / 500, 0.010); return { w: w, lim: lim, ok: w <= lim + 1e-9, E: E, I: I };
+  }
+  /* o FERRO DA VERGA NO APOIO (NBR 16868-1, 12.7.3 e 12.9): reto, 12φ além do centro do apoio, ou 12φ + d/2 além da face; senão com dobra de 90° para cima, que vale até 10φ
+   * (raio interno de 2,5φ). ap = apoio, d = altura útil (m). → { ok, dobra } */
+  function ancoragemVerga(ap, d, fi) {
+    var f = fi / 1000, r = ap - 0.02, s = r - 3.5 * f;
+    if (r - ap / 2 >= 12 * f - 1e-6 || r >= 12 * f + d / 2 - 1e-6) return { ok: true, dobra: false };
+    return { ok: s >= 4 * f - 1e-6 && ((s >= ap / 2 && s - ap / 2 >= 2 * f - 1e-6) || (s >= d / 2 && s >= 2 * f + d / 2 - 1e-6)), dobra: true };
+  }
+  /* o FURO do bloco inteiro da família: { l, b (m), a (cm²) }. Sem família, bloco de concreto com casca de 2,5 cm (3,2 no de 19) */
+  function furoDaParede(w) {
+    var U = dep("AlvUnidades", "./alvunidades.js"), k = w.familia && U ? U.familia(w.familia) : null, un = k && U.unidade(k.pecas.inteiro), g = un && U.geometria(un), h = g && g.furos && g.furos[0], l = h && h.eixo === "y" ? h.w : num(w.modulo, 0.20) - 0.0425, b = h && h.eixo === "y" ? h.d : w.t - (w.t >= 0.185 ? 0.064 : 0.05);
+    l = Math.max(0.04, l); b = Math.max(0.04, b); return { l: l, b: b, a: l * b * 1e4 };
+  }
+  /* quantas barras cabem num furo contando a EMENDA (duas vezes o ferro): até 8% do graute (12.3), distância livre de 20 mm, 1,5φ ou brita 0 mais 5 mm (12.5), 15 mm de graute na borda. No máximo 2, que é o que a obra monta */
+  function barrasNoFuro(b, furo) {
+    var f = b.fi / 1000, e = Math.max(0.020, 1.5 * f, 0.0145); function lado(x) { return Math.floor((x - 0.03 + e) / (f + e) + 1e-6); }
+    return Math.max(0, Math.min(2, Math.floor(0.08 * furo.a / (2 * b.a) + 1e-6), Math.floor(lado(furo.l) * lado(furo.b) / 2)));
+  }
+  /* o FERRO DA PONTA, em furos seguidos a partir da ponta. g = { L (trecho), D (altura da seção), fora (da face de fora da aba até a ponta do trecho), xt (zona tracionada), mod }.
+   * ⚠ 27/12/2026: iam até 6 barras num furo só, que não cabem com a emenda. O ferro que entra parede adentro tem braço menor: a área sobe na mesma proporção. Furo fora da zona tracionada não conta. */
+  function ferroDaPonta(As, furo, g, bitola) {
+    var out = null, nM = Math.max(1, Math.min(6, Math.floor(g.L / (2 * g.mod) + 1e-6))), yc = (g.D - g.xt) / 3, y1 = Math.max(g.xt / 3, g.fora + g.mod / 2), z0 = g.D - y1 - yc, nf, pf;
+    for (nf = 1; nf <= nM; nf++) {
+      if (nf > 1 && g.fora + g.mod * (nf - 0.5) > g.xt + 1e-9) break; var yS = g.fora + g.mod * nf / 2, z = g.D - yS - yc, need = As * (yS > y1 && z > 0 ? Math.max(1, z0 / z) : 1);
+      BARRAS.forEach(function (b) {
+        if (bitola && Math.abs(b.fi - bitola) > 0.01) return; var mx = barrasNoFuro(b, furo);
+        for (pf = 1; pf <= mx; pf++) { var a = nf * pf * b.a, cu = a + 0.15 * nf; if (a < need - 1e-9) continue; if (!out || cu < out.custo - 1e-9) { var t = b.fi === Math.round(b.fi) ? String(b.fi) : String(b.fi).replace(".", ","); out = { n: nf * pf, fi: b.fi, area: a, furos: nf, porFuro: pf, textoFuro: pf + "φ" + t, texto: nf * pf + "φ" + t + (nf > 1 ? " em " + nf + " furos" : ""), need: need, y: g.mod * nf / 2, custo: cu }; } break; }
+      });
+    }
     return out;
   }
 
@@ -517,13 +560,22 @@
     var pai = TR.map(function (k, i) { return i; }); function raiz(i) { while (pai[i] !== i) { pai[i] = pai[pai[i]]; i = pai[i]; } return i; }
     function trechoEm(w, s, folga) { return w.tr.filter(function (k) { return s >= k.s0 - folga && s <= k.s1 + folga; })[0] || null; }
     var Htot = soma(PV, function (p) { return num(p.altura, 0) + num(p.espLaje, 0); });
+    /* ⚠ 27/12/2026: "em nenhuma hipótese pode existir superposição de flanges" (NBR 16868-1, 9.6.2.1). Duas paredes paralelas na mesma transversal usavam as duas o mesmo pedaço dela:
+       agora a aba para no meio do vão livre até a alma da vizinha, e duas paredes que chegam no MESMO ponto (uma de cada lado) dividem a aba. */
+    var almas = {}; enc.forEach(function (e) {
+      if (e.linha) return; var A = PS[e.i], B = PS[e.j], ka = trechoEm(A, e.si, B.t), kb = trechoEm(B, e.sj, A.t); if (!ka || !kb) return;
+      (almas[kb.i] = almas[kb.i] || []).push({ s: e.sj, m: A.t / 2, de: e.i }); (almas[ka.i] = almas[ka.i] || []).push({ s: e.si, m: B.t / 2, de: e.j });
+    });
+    function livreAte(o, so, m, de, lado) {
+      var l = 1e9, junto = 1; arr(almas[o.i]).forEach(function (v) { if (v.de === de) return; var D = (v.s - so) * lado; if (Math.abs(v.s - so) < v.m + m - 1e-6) { junto++; return; } if (D > 0) l = Math.min(l, (D - v.m - m) / 2); }); return { l: Math.max(0, l), junto: junto };
+    }
     enc.forEach(function (e) {
       var A = PS[e.i], B = PS[e.j], ka = trechoEm(A, e.si, B.t), kb = trechoEm(B, e.sj, A.t); if (!ka || !kb) return;
       pai[raiz(ka.i)] = raiz(kb.i); ka.preso = kb.preso = true;
       if (e.linha) return;
-      [[ka, A, e.si, kb, B, e.sj], [kb, B, e.sj, ka, A, e.si]].forEach(function (q) {
+      [[ka, A, e.si, kb, B, e.sj, e.i], [kb, B, e.sj, ka, A, e.si, e.j]].forEach(function (q) {
         /* a aba da parede q[1]: o pedaço da OUTRA (q[4]) para cada lado do encontro, até 6t; a mesa inteira não passa de 1/3 da altura da parede ([B] p. 84) */
-        var k = q[0], o = q[3], so = q[5], lim = ABA * o.t, m = q[1].t / 2, e1 = Math.max(0, Math.min(lim, so - m - o.s0)), e2 = Math.max(0, Math.min(lim, o.s1 - so - m)), larg = Math.min(e1 + e2, Math.max(0, q[1].H / 3 - q[1].t));
+        var k = q[0], o = q[3], so = q[5], lim = ABA * o.t, m = q[1].t / 2, v1 = livreAte(o, so, m, q[6], -1), v2 = livreAte(o, so, m, q[6], 1), e1 = Math.max(0, Math.min(lim, so - m - o.s0, v1.l)), e2 = Math.max(0, Math.min(lim, o.s1 - so - m, v2.l)), larg = Math.min((e1 + e2) / v1.junto, Math.max(0, q[1].H / 3 - q[1].t));
         k.abas.push({ s: Math.max(0, Math.min(k.L, q[2] - k.s0)), larg: larg, esp: o.t, de: q[4].id });
       });
     });
@@ -701,16 +753,20 @@
         }
         /* cisalhamento na junta: [B] 8.3.5 (item 6.2.2.6 e 11.4) */
         var sg = GF_FAV * k.Gt / k.A / 1000, fvk = fvkJunta(c.fa, sg); k.corte = { tau: k.corte.tau / 1000, V: k.corte.V || 0, d: k.corte.d, sigma: sg, fvk: fvk, fvd: fvk / k.gm }; k.corte.uso = k.corte.tau / k.corte.fvd;
-        if (k.corte.uso > 1 + 1e-9) k.motivos.push("cisalhamento do vento acima do que a junta resiste (" + br(k.corte.tau, 2) + " > " + br(k.corte.fvd, 2) + " MPa)");
         /* tração: a junta aguenta ftd; passou disso, armadura no estádio II simplificado ([B] 10.6.2, item 11.5.3), fs = 0,5 fyd */
         var ft = ftkJunta(c.fa) / k.gm, T = k.tracao, s = T.s / 1000; k.tracao = { sigma: s, sn: T.sn / 1000, ftd: ft, Md: T.M, W: T.W, d: T.d, As: 0 };
         if (s > ft + 1e-9) {
           var a1 = ferroDaTracao(k, T, 1, gg * k.G + gq * psi0 * k.Q), a14 = ferroDaTracao(k, T, 1.4, gg * k.G + gq * psi0 * k.Q), mn = 0.001 * k.A * 1e4;
           k.tracao.Ft = a1.Ft; k.tracao.Ft2 = a1.Ft2; k.tracao.xt = a1.xt; k.tracao.AsCalc = a1.As; k.tracao.AsMin = mn; k.tracao.As14 = a14.As;
-          k.tracao.As = Math.max(a1.As, Math.min(mn, a14.As));   /* o mínimo de 0,10% da alma é dispensado quando o ferro posto resiste a 1,4 vez o momento ([B] 9.3) */
-          k.tracao.barras = barrasPara(k.tracao.As, num(op.bitola, 0), 6);
-          if (!k.tracao.barras) k.motivos.push("a tração do vento pede " + br(k.tracao.As, 1) + " cm² em cada ponta, mais do que cabe nos furos: ligue outra parede a esta ponta, aumente a espessura ou distribua o vento em mais paredes");
+          k.tracao.As = Math.max(a1.As, Math.min(mn, a14.As));   /* o mínimo de 0,10% da alma é dispensado quando o ferro posto resiste a 1,4 vez o momento (12.2) */
+          if (k.pilar) { k.tracao.AsMin = 0.0015 * k.A * 1e4; k.tracao.As = Math.max(a1.As, k.tracao.AsMin); k.tracao.estribo = "φ5 c/20"; aviso("Parede " + nomeW(PS[k.w]) + ", " + o.nome + ", trecho de " + br(k.L, 2) + " m: é pilar armado. Ferro de 0,30% da seção (metade em cada ponta) e estribo de 5 mm em toda fiada (NBR 16868-1, 12.2 e 12.6)."); }
+          var wk = PS[k.w], md = num(wk.modulo, 0.20); k.furo = furoDaParede(wk);
+          k.tracao.barras = ferroDaPonta(k.tracao.As, k.furo, { L: k.L, D: k.sec.c0 + k.sec.c1, fora: Math.max(0, T.q ? k.sec.c1 - (k.L - k.sec.g) : k.sec.c0 - k.sec.g), xt: a1.xt, mod: md }, num(op.bitola, 0));
+          /* com ferro, a tensão de cisalhamento é V/(b·d): até o meio do ferro da ponta (11.4.1) */
+          k.corte.dUtil = Math.max(0.5 * k.L, k.L - (k.tracao.barras ? k.tracao.barras.y : md / 2)); k.corte.tau = k.corte.V / (k.t * k.corte.dUtil) / 1000; k.corte.uso = k.corte.tau / k.corte.fvd;
+          if (!k.tracao.barras) k.motivos.push("a tração do vento pede " + br(k.tracao.As, 1) + " cm² em cada ponta, mais do que cabe nos furos da ponta (duas barras por furo, por causa da emenda): ligue outra parede a esta ponta, aumente a espessura ou distribua o vento em mais paredes");
         }
+        if (k.corte.uso > 1 + 1e-9) k.motivos.push("cisalhamento do vento acima do que a junta resiste (" + br(k.corte.tau, 2) + " > " + br(k.corte.fvd, 2) + " MPa)");
         k.ok = !k.motivos.length; k.motivos.forEach(function (m) { erro("Parede " + nomeW(PS[k.w]) + ", " + o.nome + ", trecho de " + br(k.s0, 2) + " a " + br(k.s1, 2) + " m: " + m + "."); });
       });
       o.usoMax = maxDe(l, function (k) { return k.graute ? k.usoG : k.uso; });
@@ -744,19 +800,26 @@
         if (menor < 0.15 - 0.005) erro(quem + ": a verga tem só " + br(Math.max(0, menor) * 100, 0) + " cm de apoio de um lado; o mínimo é 15 cm. Afaste o vão da ponta ou do outro vão.");
         else if (menor < precisa - 0.005) aviso(quem + ": apoio de " + br(menor * 100, 0) + " cm de um lado, e para vão acima de 1,00 m a prática é 30 cm. Grautear o furo do apoio e conferir a compressão ali.");
         if (seg && seg.x0 - v.x1 < 2 * precisa - 0.005 && seg.x0 - v.x1 >= 0.15 - 0.005) aviso(quem + ": o pedaço de " + br((seg.x0 - v.x1) * 100, 0) + " cm até o vão seguinte apoia as duas vergas. Fazer uma verga só, corrida sobre os dois vãos, e grautear esse pedaço inteiro.");
-        var melhor = null, n = Math.max(1, Math.min(4, Math.floor((acima + 0.01) / 0.20)));
-        for (var nf = 1; nf <= n && !(melhor && melhor.ok); nf++) {
-          var h = 0.20 * nf - 0.01, dd = h - (nf === 1 ? 0.045 : 0.06), L = a + Math.min(h, 0.30), fd = 0.7 * c.fpkG / GAMA_M, vp = L / h < 3, vg, z1, kL = L / a;
+        var melhor = null, guarda = null, apV = Math.min(precisa, menor), n = Math.max(1, Math.min(4, Math.floor((acima + 0.01) / 0.20)));
+        for (var nf = 1; nf <= n && !(melhor && melhor.ok && melhor.flecha.ok); nf++) {
+          if (melhor && melhor.ok) guarda = melhor;
+          var h = 0.20 * nf - 0.01, dd = h - (nf === 1 ? 0.045 : 0.06), L = a + Math.min(h, 0.30), fd = 0.7 * parcial * c.fpkG / GAMA_M, vp = L / h < 3, vg, z1, kL = L / a;
           /* a carga por metro vai no vão de CÁLCULO inteiro, não só no vão livre (dava 4 a 7% a menos que wL²/8); a concentrada de verdade não muda de valor */
           var es = esforcos(L, dist.map(function (r) { return { a: (r.a - v.x0) * kL, b: (r.b - v.x0) * kL, w: (gg * r.g + gq * r.q) / (r.local ? kL : 1) }; }), conc.map(function (r) { return { x: (r.s - v.x0) * kL, P: (gg * r.g + gq * r.q) * (r.ponto ? 1 : kL) }; })), Md = es.M, Vd = es.V;
           /* viga-parede ([B] 10.4.6, item 11.3.6): braço de 2/3 da altura, e a norma manda conferir a compressão em cima. ⚠ 26/12/2026: isso faltava; laje pesada sobre vão curto passava com a alvenaria esmagada.
            * A norma não dá a conta: usa-se o limite da viga comum (linha neutra em 0,45d) */
           if (vp) { var esm = viga(w.t, dd, fd, Md, FYD, h).ok; z1 = Math.min(2 / 3 * h, 0.7 * L); vg = { ok: esm, motivo: esm ? null : "a compressão no alto da verga passa do limite: use bloco mais forte ou verga mais alta", As: Md / (FYD * 1000 * z1) * 1e4, AsMin: 0.0010 * w.t * dd * 1e4, x: null, z: z1 }; } else vg = viga(w.t, dd, fd, Md, FYD, h);
-          if (vg.As == null) { melhor = { ok: false, motivo: vg.motivo, fiadas: nf, h: h, L: L, Md: Md, Vd: Vd }; continue; }
-          var As = Math.max(vg.As, vg.AsMin), bar = barrasPara(As, 0, 2, grupoMat), ct = cortanteViga(w.t, dd, Vd, bar ? bar.area : As, c.fpkG), aswMin = nf > 1 ? estriboMinimo(w.t, c.fgk) : 0, est = ct.asw > 0 || nf > 1 ? estriboPara(Math.max(ct.asw, aswMin), dd) : null;
-          melhor = { ok: vg.ok && !!bar && ct.ok && (nf > 1 ? !!est : !ct.asw), motivo: vg.motivo || (!bar ? "armadura não cabe em duas barras" : (!ct.ok ? "o cortante passa do limite da alvenaria" : (ct.asw && nf === 1 ? "precisa de estribo" : (nf > 1 && !est ? "o estribo não cabe" : null)))), fiadas: nf, h: h, d: dd, L: L, Md: Md, Vd: Vd, x: vg.x, z: vg.z, AsCalc: vg.As, AsMin: vg.AsMin, As: As, barras: bar, corte: ct, estribo: est, aswMin: aswMin, vigaParede: vp };
+          if (vg.As == null) { melhor = { ok: false, motivo: vg.motivo, fiadas: nf, h: h, L: L, Md: Md, Vd: Vd, flecha: { w: 0, lim: 0, ok: false } }; continue; }
+          var As = Math.max(vg.As, vg.AsMin), serve = function (fi) { return ancoragemVerga(apV, dd, fi).ok; }, bar = barrasPara(As, 0, 2, grupoMat, serve), semAnc = !bar && !!barrasPara(As, 0, 2, grupoMat), ct = cortanteViga(w.t, dd, Vd, bar ? bar.area : As, c.fpkG), aswMin = nf > 1 ? estriboMinimo(w.t, c.fgk) : 0, est = ct.asw > 0 || nf > 1 ? estriboPara(Math.max(ct.asw, aswMin), dd) : null;
+          melhor = { ok: vg.ok && !!bar && ct.ok && (nf > 1 ? !!est : !ct.asw), motivo: vg.motivo || (semAnc ? "o ferro não ancora no apoio de " + br(apV * 100, 0) + " cm" : !bar ? "armadura não cabe em duas barras" : (!ct.ok ? "o cortante passa do limite da alvenaria" : (ct.asw && nf === 1 ? "precisa de estribo" : (nf > 1 && !est ? "o estribo não cabe" : null)))), fiadas: nf, h: h, d: dd, L: L, Md: Md, Vd: Vd, x: vg.x, z: vg.z, AsCalc: vg.As, AsMin: vg.AsMin, As: As, barras: bar, corte: ct, estribo: est, aswMin: aswMin, vigaParede: vp, ancoragem: bar ? ancoragemVerga(apV, dd, bar.fi) : null,
+            /* quatro fiadas ou mais: uma barra de 10 a cada 20 cm até 2/3 da altura (12.9.2) */
+            pele: nf >= 4 ? { n: Math.floor((2 / 3 * h - 0.05) / 0.20 + 1e-6), fi: 10 } : null };
+          var esS = esforcos(L, dist.map(function (r) { return { a: (r.a - v.x0) * kL, b: (r.b - v.x0) * kL, w: (r.g + PSI1[uso] * r.q) / (r.local ? kL : 1) }; }), conc.map(function (r) { return { x: (r.s - v.x0) * kL, P: (r.g + PSI1[uso] * r.q) * (r.ponto ? 1 : kL) }; }));
+          melhor.Mserv = esS.M; melhor.flecha = flechaVerga(L, w.t, dd, bar ? bar.area : As, c, grupoMat, esS.M);
           if (!melhor.ok && nf === n && vg.ok && bar && ct.ok && est) { melhor.ok = true; melhor.motivo = null; }   /* esgotou a altura: fica com estribo */
         }
+        if (!melhor.ok && guarda) melhor = guarda;
+        if (melhor.ok && !melhor.flecha.ok) aviso(quem + ": a verga resiste, mas pode descer " + br(melhor.flecha.w * 1000, 1) + " mm com o tempo, e a norma aceita " + br(melhor.flecha.lim * 1000, 1) + " mm onde há alvenaria em cima (NBR 16868-1, 10.3.1). Se couber, suba a verga ou use viga de concreto; senão, conferir a esquadria e o revestimento.");
         /* o que já desce em cima do apoio da viga (kN de cálculo): a parede, a laje e o andar de cima naquele pedaço, mais a metade do que o arco tira do vão.
            Para onde o arco joga essa sobra não há regra: conta toda dentro do apoio, a favor da segurança */
         function noApoio(s0, s1) {
@@ -771,7 +834,7 @@
         }
         /* a viga de concreto: a escolhida no desenho é conferida com as medidas dela; na canaleta que não passa, fica a proposta para o botão Corrigir */
         melhor.canaleta = { ok: melhor.ok, motivo: melhor.motivo, Md: melhor.Md };
-        if (!melhor.ok) { var hC = 0.20 * n - 0.01, dC = hC - (n === 1 ? 0.045 : 0.06); melhor.canaleta.MdLimite = VC() ? VC().limiteCanaleta(w.t, dC, 0.7 * c.fpkG / GAMA_M) : null; }
+        if (!melhor.ok) { var hC = 0.20 * n - 0.01, dC = hC - (n === 1 ? 0.045 : 0.06); melhor.canaleta.MdLimite = VC() ? VC().limiteCanaleta(w.t, dC, 0.7 * parcial * c.fpkG / GAMA_M) : null; }
         if (VC() && (v.concreto || !melhor.ok)) {
           var livre = Math.min(ant ? (v.x0 - ant.x1) / 2 : v.x0 - presoNa(0), seg ? (seg.x0 - v.x1) / 2 : w.E.L - v.x1 - presoNa(w.E.L)), base = { a: a, t: w.t, gm: w.gm, gg: gg, gq: gq, uso: uso, fck: num(op.fckViga, 25), caa: num(op.caaViga, 2), sobAlvenaria: recebe[iw].some(function (r) { return Math.min(r.s1, v.x1) - Math.max(r.s0, v.x0) > 0.01; }), fd: 0.7 * parcial * c.fpk / GAMA_M, fdG: 0.7 * parcial * c.fpkG / GAMA_M, revest: num(w.revest, 0), esforcos: esforcos, sobreApoio: function (ap) { return Math.max(noApoio(v.x0 - ap, v.x0), noApoio(v.x1, v.x1 + ap)); }, nome: "VC",
             dist: dist.map(function (r) { return { a: r.a - v.x0, b: r.b - v.x0, g: r.g, q: r.q, local: r.local }; }), conc: conc.map(function (r) { return { x: r.s - v.x0, g: r.g, q: r.q, ponto: r.ponto }; }) };
@@ -792,9 +855,9 @@
     var maior = maxDe(DI, function (d) { return d.largura; });
     if (maior > 24) aviso("Edificação com " + br(maior, 1) + " m em planta: prever junta de dilatação (no máximo a cada 24 m).");
     if (mat === "concreto" && PS.some(function (w) { return Math.abs(w.t - 0.14) > 0.006; })) aviso("A relação entre bloco e prisma usada aqui foi levantada para bloco de concreto de 14 cm. Nas outras larguras, confirmar o prisma com o fabricante ou por ensaio.");
-    if (mat !== "concreto") aviso("O prisma do bloco cerâmico foi estimado em 50% do bloco. Há fabricante que declara menos: confirmar com o fabricante ou por ensaio antes de comprar" + (R.pavimentos.some(function (q) { return q.bloco.fbk > 10; }) ? ". Para bloco acima de 10 MPa essa relação não foi confirmada em fonte publicada: exija o ensaio." : "."));
-    PS.forEach(function (w) { var lm = JUNTA[grupoMat][(w.externa ? 0 : 2) + (w.t >= 0.14 - 1e-9 ? 0 : 1)] * (w.vs.length ? 0.85 : 1); if (w.E.L > lm + 1e-6) aviso("Parede " + nomeW(w) + ": " + br(w.E.L, 2) + " m sem junta de controle; o limite aqui é " + br(lm, 1) + " m" + (w.externa ? " (externa)" : " (interna)") + ". Prever junta ou armadura horizontal nas juntas."); });
-    if (nP > 5) aviso("Acima de cinco pavimentos: verificar o colapso progressivo e a estabilidade global (γz), que este cálculo não faz.");
+    if (mat !== "concreto") aviso("O prisma do bloco cerâmico é o valor de referência da Tabela F.1 da NBR 16868-1, para bloco de 14 x 29 cm" + (mat === "ceramico" ? " de parede vazada" : " de parede maciça") + ". Há fabricante que declara menos: confirmar com o fabricante ou por ensaio antes de comprar.");
+    PS.forEach(function (w) { var lb = JUNTA[grupoMat][(w.externa ? 0 : 2) + (w.t >= 0.14 - 1e-9 ? 0 : 1)], lm = lb * (w.vs.length ? 0.85 : 1), ls = grupoMat === "concreto" ? lb * (w.vs.length ? 0.70 : 0.80) : lm; if (w.E.L > ls + 1e-6) aviso("Parede " + nomeW(w) + ": " + br(w.E.L, 2) + " m sem junta de controle; o limite aqui é " + br(lm, 1) + " m" + (w.externa ? " (externa)" : " (interna)") + (ls < lm - 1e-6 ? ", ou " + br(ls, 1) + " m se o bloco não for curado a vapor" : "") + ". Prever junta ou armadura horizontal nas juntas."); });
+    if (nP > 1) aviso("Edifício de " + nP + " pavimentos: o dano acidental e o colapso progressivo (NBR 16868-1, Anexo A) e a estabilidade global (γz) não são verificados aqui. Conferir à parte.");
 
     /* ---- a carga na base (para a fundação) */
     naBase.forEach(function (k) { var M = 0; k.Mw.forEach(function (m, i) { M = Math.max(M, Math.abs(m) + Math.abs(k.Md[i])); }); R.base.push({ parede: PS[k.w].id, nome: nomeW(PS[k.w]), trecho: k.i, L: k.L, G: k.G / k.L, Q: k.Q / k.L, total: (k.G + k.Q) / k.L, M: M }); });
@@ -869,7 +932,7 @@
         out.paredes[c.id] = { pav: i, nome: nome, familia: fam, t: t };
         if (!w.temLaje && w.H - p.H > 0.25 && minhas.length) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") passa " + br(w.H - p.H, 2) + " m da altura da laje: a laje apoia no meio dela, e o trecho de cima entra só como peso. Para o vento nele, informe a medida em Platibanda. Conferir a cinta na altura da laje.");
         else if (!w.temLaje && Math.abs(w.H - p.H) > 0.25) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") tem " + br(w.H, 2) + " m e o pavimento, " + br(p.H, 2) + " m: ela não chega à laje. Conferir se é estrutural.");
-        pars.push({ id: String(c.id), nome: nome, pav: i, a: f.a, b: f.b, t: t, altura: r3(w.H), modulo: fam && o.moduloDe ? o.moduloDe(fam) : null, revest: num(cg.revParede, Math.max(CARGAS.revParede, num(o.revestDe && o.revestDe(c), 0))), externa: false, soltoA: !!(c.vinculoSolto && c.vinculoSolto.a), soltoB: !!(c.vinculoSolto && c.vinculoSolto.b),
+        pars.push({ id: String(c.id), nome: nome, pav: i, a: f.a, b: f.b, t: t, altura: r3(w.H), modulo: fam && o.moduloDe ? o.moduloDe(fam) : null, familia: fam, revest: num(cg.revParede, Math.max(CARGAS.revParede, num(o.revestDe && o.revestDe(c), 0))), externa: false, soltoA: !!(c.vinculoSolto && c.vinculoSolto.a), soltoB: !!(c.vinculoSolto && c.vinculoSolto.b),
           vaos: V.map(function (v) { return { id: v.id, x0: r3(num(v.x0, 0) + f.L / 2), x1: r3(num(v.x1, 0) + f.L / 2), y0: r3(num(v.y0, 0)), y1: r3(num(v.y1, w.H)), concreto: v.id != null && escV[v.id] ? escV[v.id] : null }; }) });
       });
     });
@@ -903,10 +966,10 @@
   /* [B] Tabela 23 = Tabela 11 */
   function coefJ(x) { var T = [[0, 1], [0.1, 0.88], [0.2, 0.77], [0.3, 0.65], [0.4, 0.53], [0.5, 0.42], [0.6, 0.30]]; if (x >= 0.6) return 0.30; for (var i = 0; i < 6; i++) if (x <= T[i + 1][0]) return T[i][1] + (T[i + 1][1] - T[i][1]) * (x - T[i][0]) / (T[i + 1][0] - T[i][0]); return 1; }
   /* a menor quantidade de barras que cobre As (cm²). Cerâmico de furo liso: 12,5 vale 0,75 e 16 vale 0,5 (item 11.3.3) */
-  function barrasPara(As, bitola, maxN, material) {
+  function barrasPara(As, bitola, maxN, material, serve) {
     var out = null; maxN = maxN || 4;
     BARRAS.forEach(function (b) {
-      if (bitola && Math.abs(b.fi - bitola) > 0.01) return;
+      if ((bitola && Math.abs(b.fi - bitola) > 0.01) || (serve && !serve(b.fi))) return;
       var ef = b.a * (material === "ceramico" ? (b.fi >= 16 ? 0.5 : (b.fi > 10 ? 0.75 : 1)) : 1), n = Math.max(1, Math.ceil(As / ef - 1e-9)); if (n > maxN) return;
       if (!out || n * b.a < out.area - 1e-9) out = { n: n, fi: b.fi, area: n * b.a, texto: n + "φ" + String(b.fi).replace(".", ",") };
     });
@@ -916,7 +979,7 @@
   var AlvEstrutural = { calcular: calcular, doModelo: doModelo, apoiosDaLaje: apoiosDaLaje, CARGAS: CARGAS, reducaoEsbeltez: reducaoEsbeltez, viga: viga, cortanteViga: cortanteViga, fvkJunta: fvkJunta, ftkJunta: ftkJunta, secao: secao, repartirVento: repartirVento, desaprumo: desaprumo, escolherBloco: escolherBloco,
     cargasDasLajes: function (lajes, paredes, op) { return cargasDasLajes(lajes, arr(paredes).map(function (w) { var o = {}; Object.keys(w).forEach(function (k) { o[k] = w[k]; }); o.E = eixoDe(w); return o; }), op); },
     esforcos: esforcos, estriboMinimo: estriboMinimo, estriboPara: estriboPara, grauteParede: grauteParede, grauteCinta: grauteCinta, direcoesDe: function (paredes) { return direcoesDe(arr(paredes).map(function (w) { return { E: eixoDe(w) }; })); },
-    barrasPara: barrasPara, coefJ: coefJ, classes: classes, FONTE: FONTE, TABELAS: { FVK: FVK, FTK: FTK, JUNTA: JUNTA, PSI0: PSI0, PESO: PESO, CONCRETO: CONCRETO, CERAMICO: CERAMICO }, FYD: FYD };
+    barrasPara: barrasPara, ferroDaPonta: ferroDaPonta, barrasNoFuro: barrasNoFuro, furoDaParede: furoDaParede, ancoragemVerga: ancoragemVerga, flechaVerga: flechaVerga, coefJ: coefJ, classes: classes, FONTE: FONTE, TABELAS: { FVK: FVK, FTK: FTK, JUNTA: JUNTA, PSI0: PSI0, PESO: PESO, CONCRETO: CONCRETO, CERAMICO: CERAMICO, CERAMICO_MACICA: CERAMICO_MACICA }, FYD: FYD };
   global.AlvEstrutural = AlvEstrutural;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvEstrutural;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

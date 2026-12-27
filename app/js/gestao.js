@@ -11133,6 +11133,8 @@
 
       /* PRÉ-LANÇAR ESTRUTURA (21/10/2026): Estrutura › Pré-lançamento — lançar, auditar, quantitativo, IFC e critérios (js/concui.js) */
       try { if (window.ConcUI) ConcUI.registrar(reg, self); } catch (eConc) {}
+      /* FUNDAÇÕES E ARMADURAS (27/12/2026): Estrutura › Fundações e armaduras — sapata isolada e famílias de armadura na janela única (js/fundui.js) */
+      try { if (window.FundUI) FundUI.registrar(reg, self); } catch (eFund) {}
       /* ARMADURA (27/12/2026): Estrutura › Ver no 3D › Armadura — liga/desliga as barras dimensionadas (js/bimarmadura3d.js) */
       try { if (window.BimArmadura3D) BimArmadura3D.registrar(reg); } catch (eArm) {}
       /* CIRCUITOS E QUADRO (frente E2, 21/10/2026): Instalações › Circuitos e quadro — dividir, quadro, eletrodutos, dimensionar, auditar, pranchas (js/elecircuitosui.js) */
@@ -16895,7 +16897,15 @@
         nV = cs;
       }
       var sd = (p.sondagens || []).map(function (s) { var o = JSON.parse(JSON.stringify(s)); o.origemId = String(s.id || s.origemId || ""); delete o.id; o.obraId = obra; o.criadoEm = agora; return o; });
-      var csS = PacoteObra.casar(this._sdRegs(), sd, "origemId");
+      var sdAntes = this._sdRegs(), csS = PacoteObra.casar(sdAntes, sd, "origemId");
+      /* ⚠ sondagem NOVA nasce com o método de hoje; a que já existia guarda o que tinha —
+         reimportar o pacote não pode calar o aviso de quem leu o número antigo (_sdAvisoMetodo) */
+      csS.registros.forEach(function (s) {
+        var velha = s.id ? sdAntes.filter(function (x) { return x.id === s.id; })[0] : null;
+        delete s.metodoSim;
+        if (!velha) { if (window.Sondagem) s.metodoSim = Sondagem.METODO; }
+        else if (velha.metodoSim) s.metodoSim = velha.metodoSim;
+      });
       csS.registros.forEach(function (s) { Store.salvar(eid(), "bim_sondagens", s); });
       var pr = (p.pranchas || []).map(function (x) { var n = window.Prancha ? Prancha.normalizar(x) : x; n.origemId = String(x.id || x.origemId || ""); n.id = ""; n.obraId = obra; n.criadoEm = agora; n.origem = "pacote"; return n; });
       var csP = PacoteObra.casar(this._prRegs(), pr, "origemId");
@@ -16965,7 +16975,7 @@
         (semPos ? ' · <b style="color:var(--amarelo)">posição dos furos no 3D é esquemática</b>' : "") + '</p>' +
         '<div class="flex" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">' + abas + '<span style="flex:1"></span>' +
         '<button class="btn sm' + (st.aba === "boletim" ? ' primary' : '') + '" data-sd="aba" data-v="boletim">Boletim</button>' +
-        '<button class="btn sm' + (st.aba === "sim" ? ' primary' : '') + '" data-sd="aba" data-v="sim">Simulador da estaca</button></div>' +
+        '<button class="btn sm' + (st.aba === "sim" ? ' primary' : '') + '" data-sd="aba" data-v="sim">Simulador da estaca</button></div>' + this._sdAvisoMetodo(reg, f) +
         '<style>' + SondagemUI.CSS + '</style>' +
         '<div style="display:grid;grid-template-columns:170px minmax(0,1fr);gap:10px;align-items:start">' +
           '<div><div id="bim-sd-perfil">' + SondagemUI.perfilSVG(f, cls, { zmax: Math.ceil(f.fim || 20), cursor: prof, estaca: est.embut ? { L: est.embut } : null }) + '</div>' +
@@ -16977,20 +16987,42 @@
       box.innerHTML = h;
       this._sdLigar(box);
     },
-    _sdSimHtml: function (reg, f, cls) {
+    _sdParams: function (reg, f) {
       var st = this._sdEst(), est = reg.estacaDoProjeto || {};
-      var carga = st.carga != null ? st.carga : (est.cargaMax || 31.4);
-      var dF = st.dF || est.dFuste || 0.20, dP = st.dP || est.dPonta || 0.16, FS = st.FS || est.FS || 2;
-      var par = { F1: est.F1 || 1.75, F2: est.F2 || 3.5, FS: FS }, e = { dFuste: dF, dPonta: dP, ignorarTopo: est.ignorarTopo != null ? est.ignorarTopo : 0.5 };
-      var res = Sondagem.profundidadeNecessaria(f, carga, e, par, { de: 1, ate: Math.max(2, (f.fim || 10) - 1) });
+      return { est: est, carga: st.carga != null ? st.carga : (est.cargaMax || 31.4), dF: st.dF || est.dFuste || 0.20, dP: st.dP || est.dPonta || 0.16, FS: st.FS || est.FS || 2,
+               opts: { de: 1, ate: Math.max(2, (f.fim || 10) - 1) } };
+    },
+    _sdEP: function (p) { return { e: { dFuste: p.dF, dPonta: p.dP, ignorarTopo: p.est.ignorarTopo != null ? p.est.ignorarTopo : 0.5 }, par: { F1: p.est.F1 || 1.75, F2: p.est.F2 || 3.5, FS: p.FS } }; },
+    /* ⚠ O SIMULADOR NÃO GRAVA RESULTADO: refaz a conta a cada abertura. Então a
+       sondagem que já estava na obra passaria a mostrar outro número sem dizer
+       nada — e quem anotou o antigo (mais alto) cravaria a estaca curta. Sem o
+       carimbo metodoSim do método de hoje, a tela mostra antes × agora até a
+       pessoa conferir. Não dá para saber se ela chegou a usar o simulador, e o
+       texto diz isso ("se você já usou"). */
+    _sdAvisoMetodo: function (reg, f) {
+      if (reg.metodoSim === Sondagem.METODO) return "";
+      var p = this._sdParams(reg, f), ep = this._sdEP(p), Lp = p.est.embut || null, br = function (v, n) { return v.toFixed(n).replace(".", ","); };
+      var c = Sondagem.comparaMetodos(f, p.carga, ep.e, ep.par, p.opts, Lp);
+      var L = function (v) { return v == null ? "carga não alcançada" : "L ≥ " + br(v, 2) + " m"; };
+      var lin = '<li>Comprimento para ' + String(p.carga).replace(".", ",") + ' kN: antes ' + L(c.antes.L) + ', agora <b>' + L(c.agora.L) + '</b></li>';
+      if (Lp) lin += '<li>Estaca do projeto (' + br(Lp, 2) + ' m): antes ' + br(c.antes.Qproj, 1) + ' kN, agora <b>' + (Lp > Sondagem.fimUtil(f) ? 'sem ensaio nessa profundidade' : br(c.agora.Qproj, 1) + ' kN') + '</b></li>';
+      return '<div id="bim-sd-metodo" role="status" style="border:1px solid #b3261e;border-left:5px solid #b3261e;border-radius:6px;padding:8px 10px;margin:0 0 10px;font-size:12.5px">' +
+        '<b>O cálculo da estaca mudou. Recalcule antes de usar.</b><br>O simulador antigo podia mostrar capacidade maior do que a estaca tem. Se você já usou um comprimento ou uma capacidade desta sondagem, confira de novo.' +
+        '<ul style="margin:6px 0 6px 18px;padding:0">' + lin + '</ul>' +
+        '<span class="muted" style="font-size:11.5px">Valores do ' + Util.esc(f.id) + ' com fuste Ø' + Math.round(p.dF * 100) + ' e ponta Ø' + Math.round(p.dP * 100) + ' cm. ' + (c.mudou ? '' : 'Neste furo e com estes dados o resultado não mudou; em outro furo ou diâmetro pode mudar. ') + 'Confira também os outros furos.</span><br>' +
+        '<button class="btn sm primary" data-sd="metodo" style="margin-top:6px">Recalcular com o método novo</button></div>';
+    },
+    _sdSimHtml: function (reg, f, cls) {
+      var P = this._sdParams(reg, f), EP = this._sdEP(P), est = P.est, carga = P.carga, dF = P.dF, dP = P.dP, FS = P.FS, par = EP.par, e = EP.e;
+      var res = Sondagem.profundidadeNecessaria(f, carga, e, par, P.opts);
       var cvL = res.curva, Lp = est.embut || null;
       var noProj = Lp ? Sondagem.capacidade(f, Lp, e, par) : null;
       var vis = Math.min(8, Math.max(5, (res.L || 4) + 2));
       var txt = '<p style="font-size:12.5px;margin:6px 0">Para <b>' + String(carga).replace(".", ",") + ' kN</b> com fuste Ø' + Math.round(dF * 100) + ' e ponta Ø' + Math.round(dP * 100) + ' (FS ' + String(FS).replace(".", ",") + '): ' +
         (res.L != null ? 'a estaca precisa de <b>L ≥ ' + String(res.L.toFixed(2)).replace(".", ",") + ' m</b> no ' + Util.esc(f.id) + '.' : '<b style="color:#b3261e">a carga não é alcançada</b> no trecho ensaiado.') +
         (res.primeiroCritico != null ? ' O solo crítico começa a <b>' + String(res.primeiroCritico.toFixed(2)).replace(".", ",") + ' m</b>' + (res.melhorAntesDoCritico ? ' — antes dele, o melhor é ' + String(res.melhorAntesDoCritico.L.toFixed(2)).replace(".", ",") + ' m (Qadm ' + String(res.melhorAntesDoCritico.Qadm.toFixed(1)).replace(".", ",") + ' kN).' : '.') : '') +
-        (noProj ? ' No projeto (' + String(Lp.toFixed(2)).replace(".", ",") + ' m): Qadm <b>' + String(noProj.Qadm.toFixed(1)).replace(".", ",") + ' kN</b> ' + (noProj.Qadm >= carga ? '✓' : '<b style="color:#b3261e">' + (typeof Icones !== "undefined" ? Icones.get("alerta", 14) + " " : "") + 'insuficiente</b>') + '.' : '') + '</p>' +
-        '<p class="muted" style="font-size:11px;margin:0 0 6px">Aoki-Velloso e Décourt-Quaresma (métodos semiempíricos, NBR 6122): vale o MENOR dos dois ÷ FS. É estimativa para decisão — o projeto assinado manda.</p>';
+        (noProj ? ' No projeto (' + String(Lp.toFixed(2)).replace(".", ",") + ' m): ' + (noProj.alemDoEnsaio ? '<b style="color:#b3261e">a ponta passa do trecho ensaiado</b>; sem ensaio ali não há capacidade a mostrar' : 'Qadm <b>' + String(noProj.Qadm.toFixed(1)).replace(".", ",") + ' kN</b> ' + (noProj.Qadm >= carga ? '✓' : '<b style="color:#b3261e">' + (typeof Icones !== "undefined" ? Icones.get("alerta", 14) + " " : "") + 'insuficiente</b>')) + '.' : '') + '</p>' +
+        '<p class="muted" style="font-size:11px;margin:0 0 6px">Aoki-Velloso e Décourt-Quaresma (métodos semiempíricos, NBR 6122): vale o MENOR dos dois ÷ FS, com N limitado a 50 e o critério do Décourt (lateral ÷ 1,3 + ponta ÷ 4). É estimativa para decisão — o projeto assinado manda.</p>';
       var form = '<div class="flex" style="gap:8px;flex-wrap:wrap;font-size:12px;align-items:end">' +
         '<label>Carga (kN)<br><input type="number" id="bim-sd-carga" value="' + carga + '" step="0.5" style="width:80px"></label>' +
         '<label>Ø fuste (cm)<br><input type="number" id="bim-sd-df" value="' + Math.round(dF * 100) + '" style="width:60px"></label>' +
@@ -17054,6 +17086,11 @@
       if (a === "furo") { st.furo = v; this._sdRender(); if (st.no3d) this._sdMostrar3d(); return; }
       if (a === "aba") { st.aba = v === "sim" ? "sim" : "boletim"; this._sdRender(); return; }
       if (!reg) return;
+      if (a === "metodo") {
+        var salvoM = Store.salvar(eid(), "bim_sondagens", Object.assign({}, reg, { metodoSim: Sondagem.METODO, metodoSimEm: new Date().toISOString() }));
+        if (!salvoM) { UI.toast("Não consegui gravar que esta sondagem foi recalculada. O aviso continua na tela.", "erro"); return; }
+        st.aba = "sim"; this._sdRender(); UI.toast("Recalculado com o método novo. Confira o comprimento em cada furo.", "ok"); return;
+      }
       if (a === "3d") { st.no3d = !st.no3d; if (st.no3d) this._sdMostrar3d(); else { try { BIM.soloLimpar(); } catch (e) {} } this._sdRender(); return; }
       if (a === "pdf") {
         var ch = reg.pdf && reg.pdf.chave;

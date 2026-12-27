@@ -340,8 +340,10 @@
     var phiPE = (function () { var l = cv("bitolasMm", []).filter(function (q) { return q >= Math.max(cv("portaEstriboPhiMinMm", 6.3), phiT * cv("amarracaoPhiMinFracaoEstribo", 1)) - 1e-9; }); return l.length ? l[0] : 8; })();
     var tc = cv("transpasseConstrutivoCm", 40), xL = negCorner.esq ? negCorner.esq.ext : -ext.esq, xR = negCorner.dir ? L - negCorner.dir.ext : L + ext.dir, gap = xR - xL;
     var nPE = cv("portaEstriboNumero", 2), dupla = t.trechos.positivo && t.trechos.positivo.barrasLinha;
-    if (!dupla && gap > 0) criarPos(pos, { elemento: el, tipo: "porta-estribo", nome: "Porta-estribo", phi: phiPE, qtd: nPE, comprimentoCm: acima(gap + 2 * tc, p), trecho: [xL - tc, xR + tc],
-      criterios: ["portaEstriboNumero", "transpasseConstrutivoCm", "amarracaoPhiMinFracaoEstribo"], obs: "ocupa o vão entre as negativas com " + tc + " cm de transpasse construtivo em cada ponta (Bastos, Figura 100); φ ≥ φ do estribo (18.3.3.2 Em1)" });
+    /* ⚠ o transpasse só existe onde há negativa para transpassar: sem ela (apoio extremo sem momento, caso do baldrame) o porta-estribo para no fim das positivas — somar 40 cm ali punha a barra fora do concreto */
+    var tcE = negCorner.esq ? tc : 0, tcD = negCorner.dir ? tc : 0;
+    if (!dupla && gap > 0) criarPos(pos, { elemento: el, tipo: "porta-estribo", nome: "Porta-estribo", phi: phiPE, qtd: nPE, comprimentoCm: acima(gap + tcE + tcD, p), trecho: [xL - tcE, xR + tcD],
+      criterios: ["portaEstriboNumero", "transpasseConstrutivoCm", "amarracaoPhiMinFracaoEstribo"], obs: "ocupa o vão entre as negativas, com " + tc + " cm de transpasse construtivo na ponta em que há negativa (Bastos, Figura 100); φ ≥ φ do estribo (18.3.3.2 Em1)" });
     else if (dupla) { var bl = t.trechos.positivo.barrasLinha; criarPos(pos, { elemento: el, tipo: "armadura-comprimida", nome: "Armadura de compressão (A's) corrida", phi: bl.phi, qtd: bl.n, comprimentoCm: acima(L + ext.esq + ext.dir, p), trecho: [-ext.esq, L + ext.dir], criterios: ["amarracaoPhiMinFracaoEstribo"], obs: "A's da armadura dupla corrida de apoio a apoio (também amarra os cantos dos estribos)" }); }
     passo(R, "am.phi", "Barras de amarração dos cantos do estribo", phiPE, "mm", "φ ≥ φ do estribo = " + fmt(phiT, 1) + " mm; cantos inferiores: barras positivas φ " + fmt(pp && pp.barras ? pp.barras.phi : 0, 1), "NBR 6118:2023/Em1:2026 18.3.3.2");
     if (pp && pp.barras && pp.barras.phi + 1e-9 < phiT) avisos.push("Barras positivas de canto com φ menor que o estribo: viola 18.3.3.2 (Em1).");

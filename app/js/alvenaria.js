@@ -331,7 +331,7 @@
       return {
         ok: true, pavimentos: pav, pontos: pontos, total: pontos.length,
         regra: "1 φ10 grauteado por ponto. Uma barra por furo — se o cálculo pedir mais, verificar As,máx (8% da área grauteada).",
-        fonte: "ABCP / NBR 16868"
+        fonte: "ABCP / NBR 16868-1:2020, 12.3"
       };
     },
 

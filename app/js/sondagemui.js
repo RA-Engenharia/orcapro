@@ -119,7 +119,7 @@
     s.push('<text x="' + (mx + pw / 2) + '" y="' + (H - 18) + '" text-anchor="middle">carga (kN)</text><text x="10" y="' + (my + ph / 2) + '" transform="rotate(-90 10 ' + (my + ph / 2) + ')" text-anchor="middle">comprimento cravado (m)</text>');
     s.push('<g font-size="8.5"><line x1="' + mx + '" y1="' + (H - 6) + '" x2="' + (mx + 14) + '" y2="' + (H - 6) + '" stroke="#1f4e79" stroke-width="1.2"/><text x="' + (mx + 17) + '" y="' + (H - 3) + '">Aoki-Velloso</text>' +
            '<line x1="' + (mx + 90) + '" y1="' + (H - 6) + '" x2="' + (mx + 104) + '" y2="' + (H - 6) + '" stroke="#6aa0d8" stroke-width="1.2" stroke-dasharray="4 2"/><text x="' + (mx + 107) + '" y="' + (H - 3) + '">Décourt-Quaresma</text>' +
-           '<line x1="' + (mx + 205) + '" y1="' + (H - 6) + '" x2="' + (mx + 219) + '" y2="' + (H - 6) + '" stroke="#1b5e20" stroke-width="2.4"/><text x="' + (mx + 222) + '" y="' + (H - 3) + '">Qadm (menor ÷ FS)</text></g></svg>');
+           '<line x1="' + (mx + 205) + '" y1="' + (H - 6) + '" x2="' + (mx + 219) + '" y2="' + (H - 6) + '" stroke="#1b5e20" stroke-width="2.4"/><text x="' + (mx + 222) + '" y="' + (H - 3) + '">Qadm (admissível)</text></g></svg>');
     return s.join('');
   }
 

@@ -10,7 +10,7 @@
  *     Muro travado em cima ou dos lados e reservatório: a parede não anda o bastante, vale o empuxo EM REPOUSO, K0 = 1 − sen φ' (Jaky).
  *   · ESFORÇOS: placa elástica (js/placaelastica.js) presa na base; lados livres = balanço puro; lados presos = envoltória de lado engastado e lado apoiado
  *     (e, no reservatório, também a base apoiada, porque a laje de fundo gira um pouco). O cortante é a reação da própria placa na borda.
- *   · ALVENARIA ARMADA (NBR 16868-1:2020, transcrita em BASTOS, UNESP, 2021): parede com TODOS OS FUROS CHEIOS; MRd = As·fs·z, z = d − 0,4x ≤ 0,95d,
+ *   · ALVENARIA ARMADA (NBR 16868-1:2020): parede com TODOS OS FUROS CHEIOS; MRd = As·fs·z, z = d − 0,4x ≤ 0,95d,
  *     x ≤ 0,45d, fd = 0,7·fpk/2,0; ferro principal mínimo 0,10% da seção (dispensa com MRd ≥ 1,4·MSd), o outro sentido 0,05%; cortante fvk = 0,35 + 17,5ρ ≤ 0,7 MPa;
  *     bloco cerâmico de furo liso: 75% da tensão com Ø 12,5 e 50% de Ø 16 para cima; cobrimento de graute de 15 mm.
  *   · RESERVATÓRIO: a tensão do aço cai à metade para segurar a abertura das fissuras (critério de projeto); a parede ainda leva a tração que a vizinha puxa.
@@ -46,7 +46,7 @@
   var CASCA = { "0.14": 0.035, "0.19": 0.040 }, COB_GRAUTE = 0.015, FIADA = 0.20, FURO = 0.20;
   var FBK_SOLO = 8;   /* bloco de concreto em contato com o solo ou com água: classe A da NBR 6136, fbk 8 para cima */
   var AREA = { 8: 0.503, 10: 0.785, 12.5: 1.227, 16: 2.011, 20: 3.142 };
-  var FONTE = ["ABNT NBR 16868-1:2020, transcrita em BASTOS, P. S. S. Alvenaria Estrutural. UNESP, Bauru, 2021 (conferir na norma antes de assinar)", "ABNT NBR 6122:2022 (flutuação e base)", "GERSCOVICH, D. Empuxos de terra. FEUERJ, 2010 (Rankine)", "UNESP, notas de aula de obras de terra (empuxo em repouso, K0 = 1 − sen φ')"];
+  var FONTE = ["ABNT NBR 16868-1:2020, conferida em cópia de consulta (o responsável técnico confere no exemplar dele antes de assinar)", "ABNT NBR 6122:2022 (flutuação e base)", "GERSCOVICH, D. Empuxos de terra. FEUERJ, 2010 (Rankine)", "UNESP, notas de aula de obras de terra (empuxo em repouso, K0 = 1 − sen φ')"];
 
   /* ------------------------------------------------ EMPUXO */
   function K0(phi) { return 1 - Math.sin(rad(phi)); }
@@ -109,6 +109,12 @@
     });
     if (!melhor) return { ok: false, motivo: motivo }; melhor.uso = Md > 1e-9 ? Md / melhor.MRd : 0; melhor.texto = "Ø " + br(melhor.fi, melhor.fi % 1 ? 1 : 0) + " a cada " + br(melhor.s * 100, 0) + " cm"; return melhor;
   }
+  /* EMENDA do ferro em pé com a espera da base (m): NBR 16868-1, 12.8, manda seguir a NBR 6118, com todas as barras no mesmo lugar. ⚠ 27/12/2026: era 45 diâmetros fixos, metade do que
+   * pede a barra com a tensão toda. A tensão que a barra tem de verdade no pé reduz (As calculado / As posto), com os mínimos da norma. */
+  function emendaDe(b, M, o) {
+    var CD = dep("ConcDetalhe", "./concdetalhe.js"), r = Math.max(0.05, Math.min(1, GF * M / b.MRd) * b.fs / FYD), mt = CV().material(Math.max(15, num(o.fgk, 20)), 500), q = null; try { q = CD.traspasseTracionada(b.fi, mt, 100, { AsCalc: r, AsEf: 1 }); } catch (e) {}
+    if (!q || !(q.l0t > 0)) { var fbd = 2.25 * 0.7 * 0.3 * Math.pow(num(o.fgk, 20), 2 / 3) / 1.4; return sobe(Math.max(2 * b.fi / 4000 * FYD / fbd * r, 0.2), 0.05); } return sobe(q.l0t / 100, 0.05);
+  }
   /* inércia fissurada por metro, para o deslocamento */
   function inerciaII(As, d, n) { var a = n * As / 1e4, x = -a + Math.sqrt(a * a + 2 * a * d); return x * x * x / 3 + a * (d - x) * (d - x); }
 
@@ -153,6 +159,9 @@
       R.cis = cis(V, R.v[face]); if (o.lados !== "livres") { R.cisLado = cis(Vh, R.h[face]); if (R.cisLado.uso > 1.0005) { R.ok = false; R.erros.push("Parede " + nome + ": o cortante no encontro com a parede de lado passa do limite (" + br(R.cisLado.uso * 100, 0) + "%). Use bloco mais largo ou apoios mais próximos."); } }
       if (R.cis.uso > 1.0005) { R.ok = false; R.erros.push("Parede " + nome + ": o cortante na base passa do limite (" + br(R.cis.uso * 100, 0) + "%). Use bloco mais largo, contrafortes mais próximos ou uma parede mais baixa."); }
       var I1 = Math.pow(o.t, 3) / 12, I2 = inerciaII(R.v[face].As, R.v[face].d, 210000 / (o.E / 1000)), f = Math.max(1, I1 / I2); R.casos.forEach(function (g) { for (var i = 0; i < g.w.length; i++) { g.w[i] *= f; wm = Math.max(wm, Math.abs(g.w[i])); } }); R.wmax = wm;
+      ["fora", "dentro"].forEach(function (q) { var b = R.v[q]; if (b && b.ok) b.emenda = emendaDe(b, pico[q].v, o); });
+      /* deslocamento final = 2 x o inicial, pela fluência (9.2.4); limite de 10.3.2: L/150 em balanço, L/300 nos demais, e 10 mm */
+      var bal = o.lados === "livres" && o.topo !== "travado", Lw = bal || o.lados === "livres" ? o.H : Math.min(o.H, L); R.desloc = { w: 2 * wm, lim: Math.min(Lw / (bal ? 150 : 300), 0.010), balanco: bal, vao: Lw }; R.desloc.ok = R.desloc.w <= R.desloc.lim + 1e-9;
       R.uso = Math.max.apply(null, [R.cis.uso, R.cisLado ? R.cisLado.uso : 0].concat(["fora", "dentro"].map(function (f) { return R.v[f] ? GF * pico[f].v / R.v[f].MRd : 0; }), ["fora", "dentro"].map(function (f) { return R.h[f] && o.lados !== "livres" ? GF * pico[f].h / R.h[f].MRd : 0; })));
     }
     return R;
@@ -272,7 +281,7 @@
     faixa(o.phiBase, 10, 45, "Atrito do solo da base (graus)"); faixa(o.fck, 20, 50, "fck da base (MPa)"); faixa(o.fsTomb, 1.2, 5, "Segurança ao tombamento"); faixa(o.fsDesliz, 1.2, 5, "Segurança ao deslizamento"); faixa(o.base.bp, 0, 10, "Base para fora (m)"); faixa(o.base.bt, 0, 15, "Base sob a terra (m)"); faixa(o.base.h, 0.1, 2, "Altura da base (m)"); if (o.sigAdm > 0) faixa(o.sigAdm, 20, 1000, "Tensão admissível da base (kPa)");
     if (!(o.sigAdm > 0)) er.push("Informe a tensão admissível do solo da base."); if (o.tanque && num(o.na, 0) > 0 && !(o.terra > 0)) o.na = null;
     cls = AE().classes(o.material).filter(function (q) { return Math.abs(q.fbk - num(o.fbk, 0)) < 1e-6; })[0]; if (!cls) er.push("Escolha o fbk do bloco."); else if (o.material === "concreto" && cls.fbk < FBK_SOLO) er.push("Em contato com o solo ou com a água, use bloco de concreto classe A (NBR 6136): fbk de 8 MPa ou mais."); if (er.length) return { ok: false, falta: true, uso: uso, erros: er, avisos: av, fonte: FONTE };
-    o.fpk = cls.fpkG; o.fd = 0.7 * cls.fpkG / GM; o.E = (o.material === "concreto" ? Math.min(16000, 800 * cls.fpkG) : Math.min(12000, 600 * cls.fpkG)) * 1000; o.L = num(o.L, 1);
+    o.fpk = cls.fpkG; o.fgk = cls.fgk; o.fd = 0.7 * cls.fpkG / GM; o.E = (o.material === "concreto" ? Math.min(16000, 800 * cls.fpkG) : Math.min(12000, 600 * cls.fpkG)) * 1000; o.L = num(o.L, 1);
     o.repouso = o.tanque || o.topo === "travado" || o.lados === "presos"; if (num(o.na, 0) > o.terra) { av.push("O nível d'água foi limitado à altura da terra."); o.na = o.terra; }
     o.naFora = o.terra > 0 ? Math.max(0, num(o.na, 0)) : 0;
     var F = empuxoFora(o, o.repouso); if (F.erro) return { ok: false, falta: true, uso: uso, erros: [F.erro], avisos: av, fonte: FONTE };
@@ -295,19 +304,19 @@
     if (o.terra > 0 && !o.naFora) av.push("Sem nível d'água: a conta supõe dreno de brita com manta e saída de água funcionando atrás da parede. Se a água puder acumular, informe o nível.");
     if (!o.tanque && o.phiBase == null) av.push("O atrito do fundo da base foi tirado do solo de trás (" + br(phiDaBase(o), 0) + " graus). Se o solo de baixo for outro, informe o atrito dele: muda o deslizamento.");
     if (o.topo === "travado" && R.paredes[0].Vtopo) av.push("A laje de cima recebe " + br(R.paredes[0].Vtopo, 1) + " kN por metro de parede, na horizontal: ela e as paredes que a seguram precisam aguentar.");
-    if (!o.tanque && R.paredes[0].wmax > o.H / 250) av.push("O topo anda cerca de " + br(R.paredes[0].wmax * 1000, 0) + " mm com a terra: não encostar outra obra nele, ou usar bloco mais largo.");
+    R.paredes.forEach(function (w) { if (w.desloc && !w.desloc.ok) av.unshift("Parede " + w.nome + ": resiste, mas com o tempo pode andar " + br(w.desloc.w * 1000, 0) + " mm, e a norma aceita " + br(w.desloc.lim * 1000, 0) + " mm (NBR 16868-1, 10.3.2). Use bloco mais largo, contrafortes ou uma parede mais baixa; se ficar assim, não encostar outra obra nela."); });
     if (o.tanque) av.push("A altura da água é a do extravasor (ladrão): ele precisa existir e não pode ser tampado."); if (o.tanque) av.push("O bloco não veda: impermeabilizar por dentro" + (o.terra > 0 ? " e por fora" : "") + ", com tela nos cantos."); if (o.tanque && o.terra > 0) av.push("O reservatório cheio foi calculado sem a ajuda da terra de fora, como fica antes do reaterro.");
     if (o.topo === "travado") av.push("Só reaterrar depois que a laje de cima estiver pronta e com resistência: ela segura o topo da parede."); R.ok = !R.erros.length; return R;
   }
   function quantidades(R) {
     var o = R.e, KG = 0.785, comp = o.tanque ? 2 * (o.A + o.B) + 4 * o.t : num(o.comprimento, 0) || (o.lados === "presos" ? o.L : 1), area = comp * o.H, q = { comprimento: r2(comp), alvenaria: area, blocos: Math.ceil(area * 12.5 * 1.05), graute: area * o.t * 0.54, acoParede: 0, concreto: 0, lastro: 0, forma: 0, acoBase: 0 };
-    R.paredes.forEach(function (w) { var L = o.tanque ? (R.paredes.length > 1 ? 2 : 4) * w.L : comp; ["fora", "dentro"].forEach(function (f) { if (w.v[f] && w.v[f].ok) q.acoParede += w.v[f].As * KG * L * (o.H + 0.045 * w.v[f].fi + 0.3); if (w.h[f] && w.h[f].ok) q.acoParede += w.h[f].As * KG * o.H * L * 1.1; }); });
+    R.paredes.forEach(function (w) { var L = o.tanque ? (R.paredes.length > 1 ? 2 : 4) * w.L : comp; ["fora", "dentro"].forEach(function (f) { if (w.v[f] && w.v[f].ok) q.acoParede += w.v[f].As * KG * L * (o.H + num(w.v[f].emenda, 0.045 * w.v[f].fi) + 0.3); if (w.h[f] && w.h[f].ok) q.acoParede += w.h[f].As * KG * o.H * L * 1.1; }); });
     var b = R.base, g = b.g; if (g && o.tanque) { q.concreto = g.A * g.B * g.h; q.lastro = g.A * g.B * 0.05; q.forma = 2 * (g.A + g.B) * g.h; ["cima", "baixo"].forEach(function (k) { if (b.ferro[k]) q.acoBase += 2 * b.ferro[k].As * KG * g.A * g.B * 1.1; }); }
     else if (g) { var B = b.est.B; q.concreto = B * g.h * comp; q.lastro = B * 0.05 * comp; q.forma = 2 * g.h * comp; ["cima", "baixo"].forEach(function (k) { if (b.ferro[k]) q.acoBase += (b.ferro[k].As + (b.ferro[k].dist ? b.ferro[k].dist.As : 0.2 * b.ferro[k].As)) * KG * B * comp * 1.1; }); }
     for (var k in q) q[k] = r2(q[k]); q.aco = r2(q.acoParede + q.acoBase); R.quant = q;
   }
 
-  var AlvArrimo = { calcular: calcular, empuxoFora: empuxoFora, esforcos: esforcos, estabilidade: estabilidade, K0: K0, mrd: mrd, arranque: arranque, fundoCheio: fundoCheio, FONTE: FONTE, GW: GW };
+  var AlvArrimo = { calcular: calcular, empuxoFora: empuxoFora, esforcos: esforcos, estabilidade: estabilidade, K0: K0, mrd: mrd, arranque: arranque, emendaDe: emendaDe, fundoCheio: fundoCheio, FONTE: FONTE, GW: GW };
   global.AlvArrimo = AlvArrimo;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvArrimo;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

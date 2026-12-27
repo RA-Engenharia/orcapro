@@ -13,11 +13,19 @@
  *   • monta os volumes 3D das unidades geotécnicas entre os furos
  *     (interpolação pelo inverso da distância) em coordenadas do IFC.
  *
- * ⚠ A capacidade reproduz, número a número, o cálculo em Python que gerou o
- *   memorial de fundação (mesma discretização de 5 cm, mesmos limites de N,
+ * ⚠ O total de cada método (Qu) reproduz, número a número, o cálculo em
+ *   Python que gerou o memorial de fundação (mesma discretização de 5 cm,
  *   mesmo arredondamento "meio para o par" do Python na cota da ponta). O
- *   teste confere os dois; se alguém "simplificar" a conta aqui, o simulador
- *   passa a mostrar uma profundidade diferente da do projeto assinado.
+ *   teste confere os dois.
+ * ⚠ MÉTODO 2 (Sondagem.METODO). Da 1.2.103 em diante a tela dividia o menor
+ *   dos dois totais por FS e só: com N de 80 na ponta, ou com a ponta
+ *   mandando no Décourt-Quaresma, mostrava capacidade A MAIS. Agora:
+ *     – N entra com teto de 50 nos dois métodos;
+ *     – no Décourt vale também o critério do autor (lateral/1,3 + ponta/4);
+ *     – acima de 60 cm, F1 = 1 + D/0,80 e F2 = 2·F1 (Aoki-Velloso);
+ *     – não há resposta abaixo do trecho ensaiado.
+ *   A conta antiga só existe em par.metodo = 1, para a tela dizer "antes era
+ *   X, agora é Y" a quem já usou o número. NUNCA usar para dimensionar.
  * ⚠ Método semiempírico é ESTIMATIVA: a tela diz isso, mostra os dois
  *   métodos e nunca esconde o menor.
  * ===================================================================== */
@@ -42,6 +50,7 @@
     argila_organica:      { nome: 'Argila orgânica',         cor: '#6f6a73', grupo: 'argila', K: 200,  alfa: 0.060, C: 120, organica: true }
   };
   var AV_F1 = 1.75, AV_F2 = 3.50;   // estaca cravada (pré-moldada / madeira por analogia)
+  var METODO = 2, N_TETO = 50;      // ver ⚠ MÉTODO 2 no topo; mudou a conta → sobe o METODO, senão a tela não avisa
 
   /* NBR 6484:2020, anexo A: índice de resistência à penetração → designação */
   function designacao(N, grupo) {
@@ -114,9 +123,9 @@
   }
 
   /* N do ensaio mais próximo: o ensaio da cota i representa o metro centrado em i */
-  function mapaN(f) {
+  function mapaN(f, teto) {
     var m = {}, max = 0;
-    (f.spt || []).forEach(function (s) { var i = Math.round(s.prof); if (i >= 1 && s.N != null) { m[i] = s.N; if (i > max) max = i; } });
+    (f.spt || []).forEach(function (s) { var i = Math.round(s.prof); if (i >= 1 && s.N != null) { m[i] = teto ? Math.min(teto, s.N) : s.N; if (i > max) max = i; } });
     return { m: m, max: max };
   }
   function Nz(M, z) { var i = Math.max(1, Math.min(roundPar(z), M.max)); return M.m[i] != null ? M.m[i] : 0; }
@@ -137,14 +146,17 @@
   /* ---------------------------------------------------------------- *
    * capacidade de UMA estaca com comprimento cravado L (m)
    *   est = { dFuste, dPonta, ignorarTopo }   (m)
-   *   par = { F1, F2, FS }
+   *   par = { F1, F2, FS }   (metodo: 1 = a conta antiga, só para comparar)
+   *   manda: 'aoki' | 'decourt' | 'decourt-parcial' (qual deu o Qadm)
+   *   alemDoEnsaio: a ponta passa do último N medido — o número não vale
    * ---------------------------------------------------------------- */
   function capacidade(f, L, est, par) {
     est = est || {}; par = par || {};
     var D = est.dFuste || 0.20, Dp = est.dPonta || 0.16, ign = est.ignorarTopo != null ? est.ignorarTopo : 0.5;
-    var F1 = par.F1 || AV_F1, F2 = par.F2 || AV_F2, FS = par.FS || 2.0;
+    var F1 = par.F1 || AV_F1, F2 = par.F2 || AV_F2, FS = par.FS || 2.0, antigo = par.metodo === 1;
+    if (!antigo && D > 0.60) { F1 = Math.max(F1, 1 + D / 0.80); F2 = Math.max(F2, 2 * F1); }
     var U = Math.PI * D, Ap = Math.PI * Dp * Dp / 4;
-    var M = mapaN(f), dz = 0.05, z = ign, QlAv = 0;
+    var M = mapaN(f, antigo ? 0 : N_TETO), dz = 0.05, z = ign, QlAv = 0;
     while (z < L - 1e-9) {
       var h = Math.min(dz, L - z), zm = z + h / 2;
       var c = camadaEm(f, zm), T = TIPOS[c ? c.tipo : 'areia'];
@@ -165,18 +177,25 @@
     var Np = sNp / 3;   // ⚠ ÷3 sempre, como no cálculo do projeto (a favor na borda do furo)
     var QpDq = Tp.C * Np * Ap;
     var QuAv = QlAv + QpAv, QuDq = QlDq + QpDq;
+    var parcial = QlDq / 1.3 + QpDq / 4, Qadm = Math.min(QuAv, QuDq) / FS, manda = QuAv <= QuDq ? 'aoki' : 'decourt';
+    if (!antigo && parcial < Qadm - 1e-9) { Qadm = parcial; manda = 'decourt-parcial'; }
     return {
       L: L, camadaPonta: cp ? cp.descricao : '', tipoPonta: cp ? cp.tipo : '', criticoPonta: !!(cp && TIPOS[cp.tipo] && TIPOS[cp.tipo].organica),
       aoki: { Ql: QlAv, Qp: QpAv, Qu: QuAv, Ntip: NtipAv },
-      decourt: { Ql: QlDq, Qp: QpDq, Qu: QuDq, Nsm: Nsm, Np: Np },
-      Qadm: Math.min(QuAv, QuDq) / FS, Qtracao: 0.70 * Math.min(QlAv, QlDq) / FS
+      decourt: { Ql: QlDq, Qp: QpDq, Qu: QuDq, Qparcial: parcial, Nsm: Nsm, Np: Np },
+      F1: F1, F2: F2, manda: manda, alemDoEnsaio: f.fim != null && L > fimUtil(f) + 1e-9,
+      Qadm: Qadm, Qtracao: 0.70 * Math.min(QlAv, QlDq) / FS
     };
   }
+
+  /* ⚠ abaixo do último ensaio a conta repetiria o último N para sempre: a régua acaba ali */
+  function fimUtil(f) { return Math.max(0, (f.fim || 0) - 0.5); }
 
   /* curva capacidade × profundidade (a régua do simulador) */
   function curva(f, est, par, opts) {
     opts = opts || {};
     var L0 = opts.de || 1.0, L1 = opts.ate != null ? opts.ate : Math.max(L0, (f.fim || 10) - 1.0), passo = opts.passo || 0.10;
+    if (f.fim != null && !(par && par.metodo === 1)) L1 = Math.min(L1, fimUtil(f));
     var out = [], n = Math.round((L1 - L0) / passo);
     for (var k = 0; k <= n; k++) {
       var L = Math.round((L0 + k * passo) * 100) / 100;
@@ -200,6 +219,17 @@
     var antes = cv.filter(function (p) { return primeiroCritico == null || p.L <= primeiroCritico - 0.5; });
     var melhor = antes.reduce(function (m, p) { return (!m || p.Qadm > m.Qadm) ? p : m; }, null);
     return { L: L, carga: cargaKN, primeiroCritico: primeiroCritico, melhorAntesDoCritico: melhor, aviso: aviso, curva: cv };
+  }
+
+  /* a mesma estaca pela conta antiga e pela de agora — só para o aviso da tela
+     (Lp = comprimento do projeto, opcional). mudou = o que a pessoa leu não vale mais */
+  function comparaMetodos(f, cargaKN, est, par, opts, Lp) {
+    function lado(m) {
+      var p = { metodo: m }, k; for (k in (par || {})) if (k !== 'metodo') p[k] = par[k];
+      return { L: profundidadeNecessaria(f, cargaKN, est, p, opts).L, Qproj: Lp ? capacidade(f, Lp, est, p).Qadm : null };
+    }
+    var a = lado(1), b = lado(METODO);
+    return { antes: a, agora: b, mudou: a.L !== b.L || (Lp ? Math.abs(a.Qproj - b.Qproj) > 0.05 : false) };
   }
 
   /* ---------------------------------------------------------------- *
@@ -255,7 +285,7 @@
   }
 
   var Sondagem = {
-    TIPOS: TIPOS, designacao: designacao, normalizar: normalizar, furo: furo, camadaEm: camadaEm, classificar: classificar,
+    TIPOS: TIPOS, METODO: METODO, N_TETO: N_TETO, comparaMetodos: comparaMetodos, fimUtil: fimUtil, designacao: designacao, normalizar: normalizar, furo: furo, camadaEm: camadaEm, classificar: classificar,
     capacidade: capacidade, curva: curva, profundidadeNecessaria: profundidadeNecessaria, volumes3D: volumes3D,
     posicaoEsquematica: posicaoEsquematica, _roundPar: roundPar
   };

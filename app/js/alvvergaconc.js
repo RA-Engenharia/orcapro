@@ -16,8 +16,8 @@
  *
  * ⚠ VÃO DE CÁLCULO: vão livre + o comprimento de contato, isto é, a reação no MEIO do pedaço que apoia (nunca menor que o da NBR 6118 14.6.2.4). Antes a
  *   reação era posta perto da face e a tensão contava o apoio inteiro: as duas contas não se equilibravam (revisão de 27/12/2026).
- * ⚠ APOIO NA ALVENARIA: tensão no contato até a resistência de cálculo da parede, SEM o aumento que a norma admite para carga concentrada
- *   (não temos o texto dela). Apoio comprido não distribui por igual: conta no máximo a altura da viga, e nunca menos que 30 cm.
+ * ⚠ APOIO NA ALVENARIA: tensão no contato até a resistência de cálculo da parede, SEM o aumento que a NBR 16868-1:2020, 11.2.4, admite para carga
+ *   concentrada: a favor da segurança. Apoio comprido não distribui por igual: conta no máximo a altura da viga, e nunca menos que 30 cm.
  *   O que a parede já trazia em cima do apoio soma: o.sobreApoio(ap) → kN de cálculo (o peso ali e a parte que o arco tira do vão e joga para os lados).
  * ⚠ O FERRO DE BAIXO VAI TODO DE PONTA A PONTA. O corte pelo diagrama de carga uniforme deixava a barra curta com carga concentrada fora do meio.
  * Teste: node tools/test-alvvergaconc.js

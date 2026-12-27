@@ -253,17 +253,26 @@
       var t = ((b.p1.x - a.p1.x) * B.y - (b.p1.y - a.p1.y) * B.x) / den, s = ((b.p1.x - a.p1.x) * A.y - (b.p1.y - a.p1.y) * A.x) / den;
       return { x: a.p1.x + A.x * t, y: a.p1.y + A.y * t, sa: t, sb: s, La: A.L, Lb: B.L };
     }
-    function junta(P, w, q, s) {   /* acumula no ponto mais perto */
-      var n = null; pts.forEach(function (o) { if (!n && Math.sqrt((o.x - P.x) * (o.x - P.x) + (o.y - P.y) * (o.y - P.y)) < 0.11) n = o; });
+    /* ⚠ 27/12/2026: o encontro é por ALTURA também. Sem isto, com dois pavimentos o canto juntava as quatro paredes num nó só, as de cima
+       repetiam as de baixo e saíam com a ponta livre: zero bloco de canto no 3D, na planta e na quantidade do andar de cima. */
+    function juntas(a, b) {
+      var i1 = a.info, i2 = b.info; if (a === b || !i1 || !i2 || !(i1.H > 0) || !(i2.H > 0)) return true;
+      return Math.min(i1.y0 + i1.H, i2.y0 + i2.H) - Math.max(i1.y0, i2.y0) >= Math.min(0.4, Math.min(i1.H, i2.H) / 2) - 1e-6;
+    }
+    function junta(P, a, qa, sa, b, qb, sb) {   /* acumula no ponto mais perto, entre paredes que se tocam na altura */
+      var n = null; pts.forEach(function (o) {
+        if (!n && Math.sqrt((o.x - P.x) * (o.x - P.x) + (o.y - P.y) * (o.y - P.y)) < 0.11 && o.r.every(function (r) { return juntas(r.w, a) && juntas(r.w, b); })) n = o;
+      });
       if (!n) { n = { x: P.x, y: P.y, r: [] }; pts.push(n); }
-      if (!n.r.some(function (r) { return r.w === w; })) n.r.push({ w: w, q: q, s: s });
+      [{ w: a, q: qa, s: sa }, { w: b, q: qb, s: sb }].forEach(function (m) { if (!n.r.some(function (r) { return r.w === m.w; })) n.r.push(m); });
     }
     for (var i = 0; i < paredes.length; i++) for (var k = i + 1; k < paredes.length; k++) {
-      var a = paredes[i], b = paredes[k], X = cruz(a, b);
+      var a = paredes[i], b = paredes[k]; if (!juntas(a, b)) continue;
+      var X = cruz(a, b);
       if (!X) {   /* colineares: ponta com ponta */
         ["p1", "p2"].forEach(function (qa) { ["p1", "p2"].forEach(function (qb) {
           if (a.solto && b.solto && a.solto[qa] && b.solto[qb]) return;   /* junta de controle: cada lado termina por si, sem bloco atravessando */
-          var A = a[qa], B = b[qb]; if (Math.sqrt((A.x - B.x) * (A.x - B.x) + (A.y - B.y) * (A.y - B.y)) < 0.05) { junta(A, a, qa); junta(A, b, qb); }
+          var A = a[qa], B = b[qb]; if (Math.sqrt((A.x - B.x) * (A.x - B.x) + (A.y - B.y) * (A.y - B.y)) < 0.05) junta(A, a, qa, null, b, qb, null);
         }); });
         continue;
       }
@@ -271,7 +280,7 @@
       var ta = b.l / 2 + 0.03, tb = a.l / 2 + 0.03;
       if (X.sa < -ta || X.sa > X.La + ta || X.sb < -tb || X.sb > X.Lb + tb) continue;
       var qa2 = Math.abs(X.sa) <= ta ? "p1" : (Math.abs(X.sa - X.La) <= ta ? "p2" : null), qb2 = Math.abs(X.sb) <= tb ? "p1" : (Math.abs(X.sb - X.Lb) <= tb ? "p2" : null);
-      junta(X, a, qa2, X.sa); junta(X, b, qb2, X.sb);
+      junta(X, a, qa2, X.sa, b, qb2, X.sb);
     }
     pts.forEach(function (n) {
       var linhas = [];
@@ -296,11 +305,36 @@
     });
     function sNo(w, n) { var d = dir(w); return (n.x - w.p1.x) * d.x + (n.y - w.p1.y) * d.y; }
     out.sNo = sNo;
+    andares(out);
     return out;
   }
 
+  /* PAVIMENTO REPETIDO: o encontro de cima segue a amarração do de baixo (mesma 1ª fiada, uma folha só para o andar tipo).
+     Segue quando todas as paredes dele têm a irmã igual embaixo: mesmo lugar, mesmo bloco, mesmos vãos (w.chave). Também segue o encontro que
+     divide com outro, no mesmo ponto, uma parede de pé-direito duplo: ela não pode passar numa fiada para um e parar para o outro.
+     n.segue = { n: o de baixo, inv: a linha que lá é a 1ª aqui é a 2ª } */
+  function membrosDo(n) { var r = []; n.linhas.forEach(function (li, i) { [li.w, li.a && li.a.w, li.b && li.b.w].forEach(function (w, j) { if (w) r.push({ w: w, i: i, b: j === 2 }); }); }); return r; }
+  function andares(lista) {
+    lista.forEach(function (n, k) {
+      var M = membrosDo(n), pe = Math.min.apply(null, M.map(function (m) { return m.w.info ? m.w.info.y0 : 0; }));
+      for (var j = 0; j < lista.length && !n.segue; j++) {
+        var o = lista[j]; if (j === k || o.tipo !== n.tipo || Math.abs(o.x - n.x) > 0.02 || Math.abs(o.y - n.y) > 0.02) continue;
+        var O = membrosDo(o), peO = Math.min.apply(null, O.map(function (m) { return m.w.info ? m.w.info.y0 : 0; }));
+        if (peO > pe + 0.01 || (peO > pe - 0.01 && j > k)) continue;
+        var par = M.map(function (m) { return O.filter(function (q) { return q.w === m.w || (m.w.chave && q.w.chave === m.w.chave); })[0]; });
+        var comum = M.map(function (m, i) { return i; }).filter(function (i) { return par[i] && par[i].w === M[i].w; })[0];
+        if (comum == null && (O.length !== M.length || par.some(function (q) { return !q; }))) continue;
+        var i0 = comum == null ? 0 : comum;
+        n.segue = { n: o, inv: n.tipo === "C" ? M[i0].b !== par[i0].b : M[i0].i !== par[i0].i };
+      }
+    });
+  }
+  /* de baixo para cima, até a raiz (o 5º andar segue o 4º, que segue o 3º…) */
+  function seguir(lista) { lista.forEach(function (n) { var inv = false, r = n, g = 0; while (r.segue && g++ < 200) { if (r.segue.inv) inv = !inv; r = r.segue.n; } if (r !== n) n.v = inv ? 1 - r.v : r.v; }); }
+
   /* escreve na entrada de cada parede o que o nó manda em cada paridade; v = paridade em que a 1ª linha atravessa */
   function aplicar(lista, porId) {
+    seguir(lista);
     Object.keys(porId).forEach(function (id) { var e = porId[id].entrada; e.ini = { tipo: "livre" }; e.fim = { tipo: "livre" }; e.interrupcoes = []; e.fixas = []; e.telas = []; });
     lista.forEach(function (n) {
       if (n.tela) { semBloco(n); return; }
@@ -376,8 +410,8 @@
     /* 1ª passada em ordem de vizinhança: cada nó escolhe olhando só o que já foi escolhido */
     while (mudou && volta++ < 8) {
       mudou = false;
-      lista.forEach(function (n, i) { tenta([i]); });
-      ids.forEach(function (id) { var l = nosDe[id]; if (l.length > 1) { tenta(l.slice()); for (var a = 0; a < l.length - 1; a++) tenta([l[a], l[a + 1]]); } });
+      lista.forEach(function (n, i) { if (!n.segue) tenta([i]); });
+      ids.forEach(function (id) { var l = nosDe[id].filter(function (i) { return !lista[i].segue; }); if (l.length > 1) { tenta(l.slice()); for (var a = 0; a < l.length - 1; a++) tenta([l[a], l[a + 1]]); } });
     }
     aplicar(lista, porId);
     return soma(ids);

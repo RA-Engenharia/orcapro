@@ -54,7 +54,20 @@
     IDX = {}; arr(dados().itens).forEach(function (it) { IDX[txt(it.mat) + "|" + it.tipo] = it; });
     return IDX;
   }
-  function reiniciar() { IDX = null; }
+  /* 27/12/2026: a foto por CÓDIGO DO TIPO (js/hidfotosprod.js: metais Docol, louças Celite, válvulas Deca, reservatórios, bombas).
+     ⚠ casa família + código INTEIRO: só com os dígitos, "Vertical 50 L" e "MK 500" cairiam no produto errado. */
+  var IDC = null;
+  function chaveCod(fam, cod) { return txt(fam) + "|" + txt(cod).replace(/\s+/g, " ").trim().toLowerCase(); }
+  function doCodigo(fam, cod) {
+    if (!cod) return null;
+    if (!IDC) {
+      IDC = {}; var P = dep("HidFotosProd", "./hidfotosprod.js") || {};
+      arr(P.itens).forEach(function (it) { arr(it.cods).forEach(function (c) { IDC[chaveCod(it.fam, c)] = it; }); });
+    }
+    return IDC[chaveCod(fam, cod)] || null;
+  }
+  function docDe(it) { var P = it.fam ? dep("HidFotosProd", "./hidfotosprod.js") || {} : dados(); return (P.docs || {})[it.doc] || {}; }
+  function reiniciar() { IDX = null; IDC = null; }
   function item(mat, tipo) { return indice()[txt(mat) + "|" + tipo] || null; }
 
   /* rosca do modelo escreve "1 ¼"; a do catálogo, "1 1/4" */
@@ -67,7 +80,7 @@
   }
   function achar(it, ks, soCotas) { var c = it.cotas || {}, d = it.cod || {}; for (var i = 0; i < ks.length; i++) if (c[ks[i]] || (!soCotas && d[ks[i]])) return ks[i]; return null; }
   function montar(it, ks) {
-    var k = ks ? achar(it, ks) : null, D = dados().docs[it.doc] || {};
+    var k = ks ? achar(it, ks) : null, D = docDe(it);
     return { id: it.id, tipo: it.tipo, titulo: it.titulo, figura: it.ic || null, foto: PASTA + it.id + ".jpg", fotoPx: it.foto || null,
              desenho: it.des ? PASTA + it.id + "-d.jpg" : null, desenhoPx: it.des || null, corte: it.corte ? PASTA + it.id + "-c.jpg" : null,
              chave: k, cab: arr(it.cab), cotas: k && it.cotas ? it.cotas[k] || null : null, codigo: k && it.cod ? it.cod[k] || null : null,
@@ -81,6 +94,8 @@
       /* a foto do PRÓPRIO código ganha (louças e, desde 26/12/2026, as caixas enterradas Amanco) */
       var pr = q.codigo ? item("", "produto:" + txt(q.codigo).replace(/\D/g, "")) : null;
       if (pr) return montar(pr, pr.cotas && pr.cotas.produto ? ["produto"] : null);
+      var px = doCodigo(q.familia, q.codigo);
+      if (px) { var r = montar(px, null); r.codigo = txt(q.codigo); r.exato = true; return r; }
       var tf = PROD[q.familia] === 1 ? null : FAM[q.familia], itf = tf ? item("", tf) : null;
       /* ⚠ a foto de FAMÍLIA é de um fabricante só: a caixa Amanco não mostra a foto da Tigre */
       var marca = itf && (dados().docs[itf.doc] || {}).fabricante;
