@@ -40,7 +40,7 @@
 
   var CORES = {
     ceramico_vedacao: 0xb4613d, ceramico_vedacao_v: 0xb4613d, ceramico_estrutural: 0xa8593a, tijolo_macico: 0xb5683f,
-    concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d,
+    tela: 0xb0127b, concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d,
     /* 30/11/2026: as unidades novas do catálogo (concreto celular, gesso, solo-cimento, vidro, cobogó) — mesmas cores do PC_MATS do bim.js */
     concreto_celular: 0xe7e4dc, gesso: 0xf2f0ea, solo_cimento: 0xb9845a, vidro: 0xcfe3e6, cobogo_ceramico: 0xb4613d, cobogo_concreto: 0x9c9a95
   };
@@ -130,9 +130,12 @@
     var porId = {}, algumaEstr = false;
     var ps = lista.map(function (w) {
       var F = U.familia(w.fam), T = U.unidade(F.pecas["amarracao-t"] || F.pecas.inteiro); porId[w.id] = w; if (F.funcao === "estrutural") algumaEstr = true;
-      return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA, solto: w.c && w.c.vinculoSolto ? { p1: !!w.c.vinculoSolto.a, p2: !!w.c.vinculoSolto.b } : null };
+      return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA, solto: w.c && w.c.vinculoSolto ? { p1: !!w.c.vinculoSolto.a, p2: !!w.c.vinculoSolto.b } : null,
+               info: { est: F.funcao === "estrutural", a: U.unidade(F.pecas.inteiro).a, y0: num(w.f.y0, 0), H: num(w.f.H, 0) } };
     });
     var ns = P.nos(ps); if (!ns.length) return;
+    var TE = global.AlvTela || (typeof require === "function" ? require("./alvtela.js") : null), inf = {}; ps.forEach(function (q) { inf[q.id] = q.info; });
+    if (TE && algumaEstr) TE.marcar(ns, function (id) { return inf[id]; });
     ns.forEach(function (n) {
       var a = n.linhas[0], b = n.linhas[1];
       n.v = n.tipo === "T" ? 1 : (n.tipo === "L" && String(a.a.w.id) > String(b.a.w.id) ? 1 : 0);
@@ -245,10 +248,41 @@
     return out;
   }
 
+  /* TELA DE AMARRAÇÃO EM DESTAQUE (27/12/2026): o botão "Ver no 3D" da tela leva à parede, mas a faixa fica dentro da junta e ninguém a via.
+     Aqui ela sai por cima da parede enquanto a parede está escolhida; trocou a escolha ou o modelo, some. A altura é de 2 cm (e não os
+     milímetros da peça) porque de lado a faixa real vira um fio. */
+  function apagarTelas() {
+    var g = estado.realce; if (!g) return; estado.realce = null;
+    if (g.grupo.parent) g.grupo.parent.remove(g.grupo);
+  }
+  function chaveSel() { try { return (global.BIM.selecao().uids || []).slice().sort().join("|"); } catch (e) { return ""; } }
+  function realcarTelas(st, ids) {
+    apagarTelas();
+    var api = estado.api, A = AS(); if (!api || !api.THREE || !A || !global.BimArq || !BimArq.frameDe) return 0;
+    var T = api.THREE, S = api.S, root = (S && S.modelRoot) || api.scene || (S && S.scene), quer = {}, vaosMap = {}, n = 0;
+    arr(ids).forEach(function (i) { quer[String(i)] = 1; });
+    try { vaosMap = api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
+    var unit = estado.unit || (estado.unit = new T.BoxGeometry(1, 1, 1)), g = new T.Group(); g.name = "alv-telas-realce";
+    var mat = estado.matRealce || (estado.matRealce = new T.MeshBasicMaterial({ color: CORES.tela, depthTest: false, depthWrite: false, transparent: true, opacity: 0.9 }));
+    paredesDoEstado(st, vaosMap, true, BimArq.frameDe, BimArq.aMundo, false).forEach(function (w) {
+      if (!quer[w.id] || !arr(w.entrada.telas).length) return;
+      var r = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null), f = w.f; if (!r || !r.ok) return;
+      arr(r.telas).forEach(function (t) {
+        var x = (t.x0 + t.x1) / 2 - f.L / 2, z = w.wN || 0, m = new T.Mesh(unit, mat);
+        m.position.set(f.cx + x * f.co + z * f.si, f.y0 + t.y, f.cz - x * f.si + z * f.co); m.rotation.y = Math.atan2(f.si, f.co);
+        m.scale.set(Math.max(1e-4, t.x1 - t.x0), 0.02, t.larg); m.renderOrder = 990; m.raycast = function () {}; m.userData = { unitBox: true, alvTela: true };
+        g.add(m); n++;
+      });
+    });
+    if (!n || !root) return 0;
+    root.add(g); estado.realce = { grupo: g, sel: chaveSel(), n: n };
+    return n;
+  }
+
   function desenhar(st) {
     var api = estado.api; if (!api || !api.THREE) return null;
     var T = api.THREE, S = api.S, U = AU(), A = AS();
-    limpar();
+    limpar(); apagarTelas();
     if (!U || !A || !global.BimArq || !BimArq.frameDe) return null;
     var vaosMap = {};
     try { vaosMap = api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
@@ -305,6 +339,8 @@
       caixas(r.enchimentos || [], M.verga, r.espessura);   /* o que sobra entre o vão e a fiada inteira da verga ou da contraverga */
       /* o graute dentro da canaleta (verga, contraverga, respaldo) */
       caixas(pre.graute, M.graute);
+      /* tela de amarração: no comando "Alvenaria assentada" aparece através do bloco (dentro da massa ninguém a veria); fora dele fica na junta, como na obra */
+      if ((r.telas || []).length) { M.tela.depthTest = !estado.ligado; M.tela.transparent = !!estado.ligado; M.tela.needsUpdate = true; r.telas.forEach(function (t) { caixas([{ x0: t.x0, x1: t.x1, y0: t.y - 0.002, y1: t.y + 0.002 }], M.tela, t.larg); }); }
       root.add(grupo);
       estado.grupos.push({ id: w.id, grupo: grupo, centro: new T.Vector3(f.cx, f.y0 + f.H / 2, f.cz), raio: Math.max(f.L, f.H) / 2, res: r, soNucleo: w.soNucleo });
     });
@@ -358,10 +394,14 @@
       var r = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null);
       return r && r.ok ? { res: r, familia: w.fam, entrada: w.entrada } : (r || null);
     },
+    realcarTelas: function (st, ids) { return realcarTelas(st || estado.ultimo, ids); },
+    telasEmDestaque: function () { return estado.realce ? estado.realce.n : 0; },
     montar3d: function (api) {
       estado.api = api || null;
       try {
         if (api && api.S && api.S._tickExtra) api.S._tickExtra.push(function () {
+          /* em todo quadro: parado, o 3D desenha poucos quadros por segundo e esperar 15 deixava a faixa na tela por segundos depois de soltar */
+          if (estado.realce && estado.realce.sel !== chaveSel()) apagarTelas();
           if (++estado.quadro % 15) return;
           /* a caixa de corte ligou/desligou: a parede revestida entra/sai do assentamento (sem esperar a próxima reconstrução) */
           var cOn = !!(api.S._cxMain && api.S._cxMain.on);

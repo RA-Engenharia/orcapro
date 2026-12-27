@@ -568,8 +568,9 @@
     pecas.forEach(function (p) { var g = U.geometria(p.u, { c: p.c, a: p.a }); tri += g ? g.triangulos : 12; });
     tri += argamassa.length * 12 + vergas.filter(function (v) { return v.modo !== "canaleta"; }).length * 12;
 
+    var TE = dep("AlvTela", "./alvtela.js"), telas = TE ? TE.daParede({ L: L, H: H, junta: j, l: l, fiadas: fiadas, telas: parede.telas, vaos: parede.vaos, juntasPrumo: juntasPrumo }) : [];
     return {
-      ok: true, id: parede.id, familia: fam.id, funcao: fam.funcao, rotulo: fam.rotulo,
+      ok: true, id: parede.id, familia: fam.id, telas: telas, funcao: fam.funcao, rotulo: fam.rotulo,
       L: r4(L), H: r4(H), junta: j, modulo: { h: r4(c + j), v: r4(hm) }, espessura: l,
       fiadas: fiadas.map(function (f) { return { k: f.k, y: r4(f.y), a: r4(f.a), cheia: f.cheia }; }),
       pecas: pecas, vergas: vergas, argamassa: argamassa, encunhamento: encunhamento,
@@ -640,6 +641,9 @@
     if (temVerga && mVerga) avisos.push("A parede já tem verga no orçamento: a do assentamento não entra de novo.");
     if (temContra && mContra) avisos.push("A parede já tem contraverga no orçamento: a do assentamento não entra de novo.");
     if (res.encunhamento && fam.funcao === "vedacao" && !temEnc) linha(U.ENCUNHAMENTO_SINAPI, res.encunhamento.comprimento, "encunhamento (m)");
+    /* TELA DE AMARRAÇÃO (js/alvtela.js): a composição SINAPI da vedação já traz a tela (insumo 34557/34547) e o pino; somar outra cobrava duas vezes */
+    var TE = dep("AlvTela", "./alvtela.js"), cT = analitico[String(codM2)], temTela = cT ? arr(cT.insumos).some(function (i) { return /^TELA DE A.O SOLDADA.*ALVENARIA/i.test(i.descricao); }) : (fam.funcao === "vedacao" && fam.grupo !== "tijolo_macico");
+    if (TE) TE.resumo(res.telas).forEach(function (t) { if (temTela && !t.rolo) avisos.push(t.n + " telas de amarração: já contadas na composição da alvenaria."); else linha(t.cod, t.rolo ? t.m2 : t.m, "tela de amarração (" + (t.rolo ? "m²" : "m") + ")"); });
     /* detalhamento: as unidades — JÁ DENTRO da composição por m² (sem preço aqui) */
     var comp = analitico[String(codM2)];
     var detalhamento = Object.keys(res.porUnidade).map(function (k2) {

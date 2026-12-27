@@ -768,11 +768,11 @@
     R.trechos = TR.map(function (k) {
       var w = PS[k.w], a = pontoEm(w, w.E, k.s0), b = pontoEm(w, w.E, k.s1);
       return { i: k.i, parede: w.id, nome: nomeW(w), pav: k.pav, s0: r3(k.s0), s1: r3(k.s1), L: k.L, t: k.t, H: k.H, a: a, b: b, grupo: k.grupo, G: k.G, Q: k.Q, Giso: k.Giso, Qiso: k.Qiso, Gc: k.Gc, Qc: k.Qc, Gt: k.Gt, g: k.G / k.L, q: k.Q / k.L, Nd: k.Nd, lambda: k.lambda, R: k.R, pilar: k.pilar, gm: k.gm, nota: k.nota || null,
-        abas: k.abas, sec: k.sec, verif: k.verif, governa: k.governa, fpkReq: k.fpkReq, bloco: k.bloco, fk: k.fk, fd: k.fd, uso: k.uso, usoG: k.usoG || null, graute: k.graute, corte: k.corte, tracao: k.tracao, Vw: k.Vw, Mw: k.Mw, Vdes: k.Vd, Mdes: k.Md, ok: k.ok, motivos: k.motivos };
+        abas: k.abas, sec: k.sec, verif: k.verif, governa: k.governa, fpkReq: k.fpkReq, bloco: k.bloco, fk: k.fk, fd: k.fd, uso: k.uso, usoG: k.usoG || null, graute: k.graute, corte: k.corte, tracao: k.tracao, Vw: k.Vw, Mw: k.Mw, Vdes: k.Vd, Mdes: k.Md, ok: k.ok, motivos: k.motivos, pesoM2: w.gm };
     });
     R.laje = { area: LJ.area, g: LJ.total.g, q: LJ.total.q, continua: op.lajeContinua !== false }; R.vedacao = soma(veda, function (v) { return v; }); R.material = mat; R.parcial = parcial < 1; R.distribuicao = op.distribuicao === "isoladas" ? "isoladas" : "grupos"; R.psi0 = psi0; R.gama = gama; R.uso = uso;
     R.pesoGraute = { furoACada: FURO_A_CADA, parede: grauteParede(PS[0].t), cinta: grauteCinta(PS[0].t) };
-    R.naoVerificado = ["fundação (o relatório dá a carga por metro na base)", "as lajes, e o vão de parede que vai até a laje", "compressão localizada no apoio de verga e de viga", "colapso progressivo", "estabilidade global (γz)", "deslocamento e fissuração em serviço", "flexão da parede fora do plano: vento direto na parede e momento da laje que apoia de um lado só ou em balanço", "a platibanda como peça em balanço", "escada, reservatório e cobertura leve (arrancamento do vento): entram só como carga, se informados", "incêndio"];
+    R.naoVerificado = ["fundação (o relatório dá a carga por metro na base)", "as lajes, e o vão de parede que vai até a laje", "compressão localizada no apoio de verga e de viga", "colapso progressivo", "estabilidade global (γz)", vAtivo ? "fissuração em serviço" : "deslocamento e fissuração em serviço", "flexão da parede fora do plano: vento direto na parede e momento da laje que apoia de um lado só ou em balanço", "a platibanda como peça em balanço", "escada, reservatório e cobertura leve (arrancamento do vento): entram só como carga, se informados", "incêndio"];
     if (!vAtivo) R.naoVerificado.unshift("o vento");
     R.ok = !R.erros.length;
     return R;

@@ -395,6 +395,32 @@
       this._blocoExtras = extras;
       return ls;
     },
+    /* TELA DE AMARRAÇÃO NA PLANTA (js/alvtela.js, 27/12/2026, pedido do Rogério: "se em algum ponto pedir tela de amarração mostra no projeto").
+       Nasce ligada: quem não ligou "Blocos na planta" também precisa ver onde a obra põe a tela. Só existe com parede estrutural no projeto,
+       e esse teste vem primeiro porque é barato: a planta de quem não usa alvenaria estrutural não pagina nada.
+       ⚠ `jaTem` = as paredes que os blocos já desenharam com a tela junto: sem a conta, a faixa saía duas vezes no mesmo lugar. */
+    _telasPlanta: function (d, dados, jaTem) {
+      var AP = global.AlvPlanta, A3 = global.AlvAssentamento3D, AS = global.AlvAssentamento, U = global.AlvUnidades, BA = global.BimArq, b = B();
+      var liga = this.estilo(d.id).telaAmarracao !== false, feitas = {};
+      (jaTem || []).forEach(function (w) { feitas[String(w.id)] = 1; if (!liga) { if (w.f1) w.f1.telas = []; if (w.f2) w.f2.telas = []; } });
+      if (!liga || !AP || !A3 || !AS || !U || !global.AlvTela || !BA || !BA.frameDe || !b || !b.editarEstado) return null;
+      var ee = b.editarEstado(), st = ee && ee.estado;
+      if (!st || !(st.caixas || []).some(function (c) { var F = c && c.tipo === "parede" ? U.familia(A3.familiaDe(c, false)) : null; return !!F && F.funcao === "estrutural"; })) return null;
+      var vistas = {}, temUid = false, yc = dados.yCorte != null ? dados.yCorte : d.nivel.y + d.altura, vm = {}, ls = [], PC = global.ParedeCamadas;
+      (dados.cortes || []).forEach(function (c) { [c].concat(c.partes || []).forEach(function (q) { if (q && q.u) { temUid = true; if (c.fase !== "demolido") vistas[q.u] = 1; } }); });
+      try { if (global.BimEdit) vm = global.BimEdit.vaosDasParedes(st, b.familiaAvaliar ? function (f, t, i) { return b.familiaAvaliar(f, t, i); } : null); } catch (eV) { vm = {}; }
+      var cache = this._telaCache || (this._telaCache = {});
+      A3.paredesDoEstado(st, vm, true, BA.frameDe, BA.aMundo, false).forEach(function (w) {
+        if (!(w.entrada.telas || []).length || feitas[w.id] || w.c.arco) return;
+        if (!(yc > w.f.y0 + 1e-6 && yc < w.f.y1 - 1e-6) || (temUid && !vistas["edit:" + w.id])) return;
+        var chave = JSON.stringify([w.entrada, w.junta]), g = cache[w.id], wN = 0;
+        if (!g || g.chave !== chave) g = cache[w.id] = { chave: chave, res: AS.paginar(w.entrada, w.junta ? { junta: w.junta } : null) };
+        if (!g.res || !g.res.ok) return;
+        if (PC && PC.ehCamadas(w.c)) { var L = PC.layout(w.c), k = L.camadas[L.nucleo]; if (k) wN = (k.w0 + k.w1) / 2 * L.sgn; }
+        AP.planta(w.c, g.res, { fiada: 1, wN: wN }).telas.forEach(function (t) { ls.push({ id: w.id, motivo: t.motivo, pts: t.pts }); });
+      });
+      return ls.length ? ls : null;
+    },
     /* ALVENARIA ESTRUTURAL COMO NO CADERNO DE MONTAGEM, no corte e na elevação (js/alvcorte.js, 27/12/2026). A opção é da vista (estilo.alvMontagem).
        ⚠ Os dados são os do caderno (js/alvestruturalui.js montagem, com o último cálculo): corte e caderno não podem mostrar coisas diferentes. */
     _alvQuadro: function (d) { var V = global.BimVistaPlano; if (!V || !global.AlvCorte || !d || d.tipo !== "corte" || !d.corte) return null; var M = this._p6(), v = M ? M.estado().vistas[d.id] : null; return v && (v.iso || v.detalhe) ? null : V.quadro(d); },
@@ -706,6 +732,7 @@
           }
         } catch (ePc) { /* sem camadas: a planta de sempre */ }
         try { if (this._blocoUlt) delete this._blocoUlt[d.id]; var bl = this._blocosPlanta(d, dados); if (bl) { out.blocos = bl; out.blocosX = this._blocoExtras; } } catch (eBl) { try { console.warn("[blocos na planta]", eBl); } catch (x) {} }
+        try { var tl = this._telasPlanta(d, dados, out.blocos); if (tl) out.telas = tl; } catch (eTl) { try { console.warn("[tela de amarração]", eTl); } catch (x) {} }
         out.marcas = this.estado().cortes.map(function (c) {
           var dx = c.bx - c.ax, dz = c.bz - c.az, L = Math.sqrt(dx * dx + dz * dz) || 1, nx = dz / L, nz = -dx / L;
           if (c.inv) { nx = -nx; nz = -nz; }
@@ -1761,6 +1788,7 @@
                                        { id: "blocosPlanta", rotulo: "Blocos na planta", tipo: "lista", valor: e.blocosPlanta || "", opcoes: [{ id: "", rotulo: "Desligado" }, { id: "1", rotulo: "1ª fiada" }, { id: "2", rotulo: "2ª fiada" }, { id: "12", rotulo: "As duas (2ª tracejada)" }] },
                                        { id: "blocosCotas", rotulo: "Medidas nas amarrações", tipo: "sim-nao", valor: !!e.blocosCotas },
                                        { id: "blocosGraute", rotulo: "Graute e ferragem (clique no alvéolo)", tipo: "sim-nao", valor: !!e.blocosGraute },
+                                       { id: "telaAmarracao", rotulo: "Tela de amarração (alvenaria estrutural)", tipo: "sim-nao", valor: e.telaAmarracao !== false },
                                        { id: "setaEscoamento", rotulo: "Mostrar seta de escoamento (esgoto e pluvial)", tipo: "sim-nao", valor: this._setaLigada(d) },
                                        { id: "cotaFundo", rotulo: "Mostrar cota de fundo do esgoto (CF)", tipo: "sim-nao", valor: this._cotaFundoLigada(d) },
                                        { id: "caimentoTelha", rotulo: "Mostrar caimento e telha", tipo: "sim-nao", valor: typeof e.caimentoTelha === "boolean" ? e.caimentoTelha : !!(global.BimTelhado && global.BimTelhado.caimentoAuto && global.BimTelhado.caimentoAuto(d.nome + " " + (d.nivel && d.nivel.nome), null)) }]

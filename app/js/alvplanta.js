@@ -92,6 +92,9 @@
                         pts: poli([[p.x, -p.l / 2], [p.x + p.c, -p.l / 2], [p.x + p.c, p.l / 2], [p.x, p.l / 2]]), alveolos: alv,
                         aba: p.papel === "canaleta-j" && p.lado ? poli([[p.x, p.lado * p.l / 2], [p.x + p.c, p.lado * p.l / 2]]) : null });
     });
+    /* tela de amarração (js/alvtela.js): as juntas de cima repetem a mesma faixa, na planta é uma só */
+    var vt = {}; out.telas = [];
+    (paginacao.telas || []).forEach(function (t) { var ch = t.x0 + "|" + t.x1; if (vt[ch]) return; vt[ch] = 1; out.telas.push({ motivo: t.motivo, pts: poli([[t.x0, -t.larg / 2], [t.x1, -t.larg / 2], [t.x1, t.larg / 2], [t.x0, t.larg / 2]]) }); });
     return out;
   }
 
@@ -294,6 +297,10 @@
       });
       s += g + "</g>";
     });
+    var nTela = 0;
+    (lista || []).forEach(function (w) {
+      var f = w.f1 || w.f2; ((f && f.telas) || []).forEach(function (t) { nTela++; s += '<path class="d2-tela" data-tela="' + esc(w.id) + '" d="' + d(t.pts) + '" fill="#B0127B" fill-opacity="0.45" stroke="#B0127B" stroke-width="' + n(o.pena * 2) + '" ' + ns + "/>"; });
+    });
     (graute || []).forEach(function (p) {
       var c = caixaDe(p.pts), h = "", W = c.x1 - c.x0, H = c.z1 - c.z0, passo = Math.max(0.018, 1.1 * k), q;
       for (q = passo / 2; q < W + H; q += passo) h += seg([c.x0 + Math.min(q, W), c.z0 + Math.max(0, q - W)], [c.x0 + Math.max(0, q - H), c.z0 + Math.min(q, H)]);
@@ -321,6 +328,7 @@
         var um = graute.filter(function (p) { return !p.compartilhado; }).length;
         linhas.push({ graute: true, t: "Graute e ferragem \u2014 " + (um === graute.length ? um + " ponto(s)" : graute.length + " no desenho, " + um + " no quantitativo (canto conta 1)") });
       }
+      if (nTela) linhas.push({ cor: { cor: "#B0127B", op: "0.45" }, t: "Tela de amarra\u00e7\u00e3o \u2014 " + nTela + (nTela > 1 ? " encontros" : " encontro") });
       var tit = "Blocos \u2014 " + (f1 && f2 ? "1\u00aa e 2\u00aa fiada" : (f2 ? "2\u00aa fiada" : "1\u00aa fiada"));
       var maior = linhas.reduce(function (a, l) { return Math.max(a, l.t.length); }, tit.length);
       var lx = cx.x0, ly = cx.y1 + 5 * k, passoL = 4 * k;

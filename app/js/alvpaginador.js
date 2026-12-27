@@ -301,32 +301,58 @@
 
   /* escreve na entrada de cada parede o que o nó manda em cada paridade; v = paridade em que a 1ª linha atravessa */
   function aplicar(lista, porId) {
-    Object.keys(porId).forEach(function (id) { var e = porId[id].entrada; e.ini = { tipo: "livre" }; e.fim = { tipo: "livre" }; e.interrupcoes = []; e.fixas = []; });
+    Object.keys(porId).forEach(function (id) { var e = porId[id].entrada; e.ini = { tipo: "livre" }; e.fim = { tipo: "livre" }; e.interrupcoes = []; e.fixas = []; e.telas = []; });
     lista.forEach(function (n) {
+      if (n.tela) { semBloco(n); return; }
       n.linhas.slice(0, 2).forEach(function (li, i) {
         var ot = n.linhas[1 - i], passa = i === 0 ? n.v : 1 - n.v;
         if (n.tipo === "C") {   /* continuação: a emenda anda 20 cm de uma fiada para a outra */
           var d = 0.0975;
-          ponta(li.a, passa, d * 2, "C", null, d, -d); ponta(li.b, 1 - passa, d * 2, "C", null, d, -d); return;
+          ponta(n, li.a, passa, d * 2, "C", null, d, -d); ponta(n, li.b, 1 - passa, d * 2, "C", null, d, -d); return;
         }
         if (li.tipo === "corpo") {
           var e = porId[li.w.id].entrada, J = li.w.junta || 0.01;
           e.interrupcoes.push({ x0: li.s - ot.l / 2 - J, x1: li.s + ot.l / 2 + J, paridade: 1 - passa }); e.fixas.push({ x: li.s, paridade: passa, papel: "amarracao-t" });
         } else if (li.tipo === "par") {   /* a 1ª parede leva o 54 inteiro; a 2ª começa depois dele */
           var T = li.a.w.T || 0.39, m = T / 2;
-          ponta(li.a, passa, ot.l, n.tipo, "amarracao-t", m, -ot.l / 2); ponta(li.b, 9, ot.l, n.tipo, null, 0, -ot.l / 2, passa, -m);
-        } else ponta(li.a, passa, ot.l, n.tipo, "amarracao-l", ot.l / 2, -ot.l / 2);
+          ponta(n, li.a, passa, ot.l, n.tipo, "amarracao-t", m, -ot.l / 2); ponta(n, li.b, 9, ot.l, n.tipo, null, 0, -ot.l / 2, passa, -m);
+        } else ponta(n, li.a, passa, ot.l, n.tipo, "amarracao-l", ot.l / 2, -ot.l / 2);
       });
-      n.linhas.slice(2).forEach(function (li) { [li.a, li.b].forEach(function (r) { if (r) ponta(r, 9, n.linhas[0].l, n.tipo, null, 0, -n.linhas[0].l / 2); }); });
-      function ponta(r, par, t, tipo, peca, eP, eN, parB, eB) {
+      sobram(n);
+    });
+    /* a 3ª direção do encontro: chega na face e, na estrutural, liga por tela */
+    function sobram(n) { n.linhas.slice(2).forEach(function (li) { [li.a, li.b].forEach(function (r) { if (r) { ponta(n, r, 9, n.linhas[0].l, n.tipo, null, 0, -n.linhas[0].l / 2); if (n.telaExtra) tela(r.w, r, n.linhas[0], n.telaExtra, n); } }); }); }
+    /* ENCONTRO SEM BLOCO DE AMARRAÇÃO (js/alvtela.js): uma linha passa inteira, as outras param na face dela em toda fiada e levam tela */
+    function semBloco(n) {
+      var mot = n.tela.motivo;
+      if (n.tipo === "C") { var q = n.linhas[0], J2 = (q.a.w.junta || 0.01) / 2; ponta(n, q.a, 9, 0, "C", null, 0, J2); ponta(n, q.b, 9, 0, "C", null, 0, J2); tela(q.a.w, q.a, q, mot, n, true, q.b.w); return; }
+      var D = n.linhas[n.tela.dom], o = n.linhas[1 - n.tela.dom];
+      if (D.tipo === "ponta") ponta(n, D.a, 2, o.l, n.tipo, null, o.l / 2, 0);   /* canto: vai até a face de fora, sem a peça de canto */
+      else if (D.tipo === "par") { ponta(n, D.a, 0, D.l, "C", null, 0.0975, -0.0975); ponta(n, D.b, 1, D.l, "C", null, 0.0975, -0.0975); }
+      if (o.tipo === "corpo") {
+        var J = o.w.junta || 0.01; porId[o.w.id].entrada.interrupcoes.push({ x0: o.s - D.l / 2 - J, x1: o.s + D.l / 2 + J });
+        tela(o.w, { s: o.s, sent: 1 }, D, mot, n); tela(o.w, { s: o.s, sent: -1 }, D, mot, n);
+      } else [o.a, o.b].forEach(function (r) { if (r) { ponta(n, r, 9, D.l, n.tipo, null, 0, -D.l / 2); tela(r.w, r, D, mot, n); } });
+      sobram(n);
+    }
+    function tela(w, r, D, mot, n, emLinha, outra) {
+      var T = global.AlvTela || (typeof require === "function" ? require("./alvtela.js") : null); if (!T) return;
+      var ot = outra || (D.w || D.a.w), i1 = w.info || {}, i2 = ot.info || {}, dy = (i2.y0 || 0) - (i1.y0 || 0);
+      porId[w.id].entrada.telas.push(T.noEncontro({ s: r.s != null && r.sent ? r.s : lista.sNo(w, n), sent: r.sent || (r.q === "p1" ? 1 : -1), meia: D.l / 2, l: w.l, l2: ot.l, motivo: mot, com: ot.id, emLinha: !!emLinha,
+        /* fiadas que não casam: a tela não atravessa, dobra 10 cm na face da outra */
+        dobra: Math.abs((i1.a || 0) - (i2.a || 0)) > 0.002 || (i1.a && Math.abs(dy / (i1.a + 0.01) - Math.round(dy / (i1.a + 0.01))) > 0.05), desde: Math.max(0, dy), ate: i2.H ? dy + i2.H : null,
+        /* a parede que recebe tem porta ou janela bem no encontro: naquela altura não há onde a tela entrar */
+        semY: emLinha ? [] : ((porId[ot.id] && porId[ot.id].entrada.vaos) || []).filter(function (v) { var s2 = lista.sNo(ot, n); return s2 > v.x0 - w.l / 2 && s2 < v.x1 + w.l / 2; }).map(function (v) { return { y0: dy + (v.y0 || 0), y1: dy + v.y1 }; }) }));
+    }
+    function ponta(n, r, par, t, tipo, peca, eP, eN, parB, eB) {
         var w = r.w, d = lista.sNo(w, n), L = Math.sqrt((w.p2.x - w.p1.x) * (w.p2.x - w.p1.x) + (w.p2.y - w.p1.y) * (w.p2.y - w.p1.y));
         var ate = r.q === "p1" ? -d : d - L;   /* quanto falta (+) ou passa (−) da ponta desenhada até o eixo do encontro */
-        var o = { tipo: tipo, passa: par === 0 ? "par" : (par === 1 ? "impar" : "nunca"), t: t, d: ate, fiadas: [0, 1].map(function (p) {
+        var o = { tipo: tipo, passa: par === 2 ? "sempre" : par === 0 ? "par" : (par === 1 ? "impar" : "nunca"), t: t, d: ate, fiadas: [0, 1].map(function (p) {
+          if (par === 2) return { e: ate + eP, tipo: "livre", peca: null };
           return p === par ? { e: ate + eP, tipo: "face", peca: peca } : { e: ate + (p === parB ? eB : eN), tipo: "junta", peca: null };
         }) };
         porId[w.id].entrada[r.q === "p1" ? "ini" : "fim"] = o;
-      }
-    });
+    }
   }
 
   /* a paridade de cada nó pelo menor custo. custoDe(entrada) = custo da parede (AlvAssentamento.custo) */

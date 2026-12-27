@@ -78,7 +78,7 @@
     var tl = { ini: w.entrada.ini, fim: w.entrada.fim }, vaos = arr(w.entrada.vaos);
     pg.fiadas.forEach(function (f) {
       /* onde a outra parede entra na amarração, a fiada mostra o bloco dela em cinza */
-      arr(w.entrada.interrupcoes).forEach(function (q) { if (f.k % 2 === q.paridade) ret("outra", q.x0 + J, q.x1 - J, f.y, f.y + f.a); });
+      arr(w.entrada.interrupcoes).forEach(function (q) { if (q.paridade == null || f.k % 2 === q.paridade) ret("outra", q.x0 + J, q.x1 - J, f.y, f.y + f.a); });
       var a = 1e9, z = -1e9; pg.pecas.forEach(function (b) { if (Math.abs(b.y - f.y) < 0.02) { a = Math.min(a, b.x); z = Math.max(z, b.x + b.c); } }); if (z < a) return;
       if (tl.ini && tl.ini.tipo && tl.ini.tipo !== "livre" && a > J + 0.03 - w.l / 2 && a < w.l) ret("outra", -w.l / 2, a - J, f.y, f.y + f.a);
       if (tl.fim && tl.fim.tipo && tl.fim.tipo !== "livre" && z < L + w.l / 2 - J - 0.03 && z > L - w.l) ret("outra", z + J, L + w.l / 2, f.y, f.y + f.a);
@@ -96,6 +96,8 @@
       if (vaos.some(function (v) { return q.s > v.x0 && q.s < v.x1; })) return;
       ret("graute", q.s - 0.055, q.s + 0.055, 0, H); ferro(q.s, 0.02, q.s, H - 0.05, 0.5, "vertical"); ret("visita", q.s - 0.0375, q.s + 0.0375, 0.03, 0.13);
     });
+    /* tela de amarração na junta (js/alvtela.js) */
+    arr(w.telas).forEach(function (t) { t.ys.forEach(function (v) { ret("tela", t.s0, t.s1, v - 0.006, v + 0.006); }); });
     /* o nome no meio de um pano cheio: fora do vão e só se nada tapa o ponto */
     function livre(x, y) { return !tapa.some(function (t) { return x > t[0] && x < t[2] && y > t[1] && y < t[3]; }); }
     vaos.forEach(function (v, iv) {
@@ -198,6 +200,7 @@
         }
         else if (i.k === "verga") por("4verga", 'fill="#0fa3a3" fill-opacity="0.35" stroke="#111111" stroke-width="' + pn(0.25) + '" ' + ns + ' style="' + TINTA + '"', cam(i.r));
         else if (i.k === "graute") por("5graute", 'fill="#4a4a4a" fill-opacity="' + (corte ? 0.72 : 0.32) + '" stroke="#4a4a4a" stroke-width="' + pn(0.13) + '" ' + ns, cam(i.r));
+        else if (i.k === "tela") por("7tela", 'fill="#B0127B" stroke="#B0127B" stroke-width="' + pn(0.25) + '" ' + ns, cam(i.r));
         else if (i.k === "visita") por("6visita", 'fill="#f07d00" fill-opacity="0.9" stroke="#111111" stroke-width="' + pn(0.18) + '" ' + ns + ' style="' + TINTA + '"', cam(i.r));
         else if (i.k === "ferro") { fer[i.pena] = (fer[i.pena] || "") + "M" + n(i.a[0]) + " " + n(i.a[1]) + "L" + n(i.b[0]) + " " + n(i.b[1]); }
         else if (i.k === "bola") cima += '<circle class="d2-alv-barra" cx="' + n(i.x) + '" cy="' + n(i.y) + '" r="' + n(Math.max(0.005, 0.45 * k)) + '" fill="#d42a20"/>';
@@ -222,7 +225,7 @@
     m.frente.concat(m.corte).forEach(function (g) { g.itens.forEach(function (i) { tem[i.k] = 1; }); });
     P.ORDEM.forEach(function (t) { if (m.tipos[t]) L.push({ t: P.nomePeca(t, m.tipos[t]), c: P.CORES[t].cor, o: P.CORES[t].op, m: P.CORES[t].marca }); });
     if (tem.graute) L.push({ t: "Graute", c: "#4a4a4a", o: 0.5 }); if (tem.ferro || tem.bola) L.push({ t: "Ferro", l: 1 });
-    if (tem.visita) L.push({ t: "Boca de visita", c: "#f07d00", o: 0.9 }); if (tem.outra) L.push({ t: "Bloco da outra parede", c: "#c9c9c9", o: 0.7 });
+    if (tem.visita) L.push({ t: "Boca de visita", c: "#f07d00", o: 0.9 }); if (tem.tela) L.push({ t: "Tela de amarração", c: "#B0127B", o: 1 }); if (tem.outra) L.push({ t: "Bloco da outra parede", c: "#c9c9c9", o: 0.7 });
     function n(v) { return Math.round(v * 100000) / 100000; }
     L.forEach(function (i) {
       var w = (8 + i.t.length * 2.3 * 0.56 + 5) * k; if (x > 0 && x + w > W) { x = 0; y += 5 * k; } var a = o.x + x, b = o.y + y;

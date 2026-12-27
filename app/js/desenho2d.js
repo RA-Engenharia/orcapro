@@ -162,6 +162,7 @@
     if (e && (e.blocosPlanta === "1" || e.blocosPlanta === "2" || e.blocosPlanta === "12")) o.blocosPlanta = e.blocosPlanta;
     if (e && (e.blocosCotas === true || e.blocosCotas === "sim")) o.blocosCotas = true;   /* medidas 34/39/54 nas amarrações */
     if (e && (e.blocosGraute === true || e.blocosGraute === "sim")) o.blocosGraute = true;   /* graute e ferragem sobre a fiada */
+    if (e && (e.telaAmarracao === false || e.telaAmarracao === "nao")) o.telaAmarracao = false;   /* a tela de amarração nasce ligada: só o "não" fica gravado */
     if (e && (e.alvMontagem === true || e.alvMontagem === "true" || e.alvMontagem === "sim")) o.alvMontagem = true;   /* corte e elevação: a alvenaria estrutural como no caderno de montagem */
     /* MARCA DE ESQUADRIAS (19/11/2026): mesma regra — só grava quando a pessoa escolheu; sem escolha: ligada nas plantas baixas, desligada nas de cobertura e de forro (js/bim2dui.js) */
     if (e && (e.marcaEsquadrias === true || e.marcaEsquadrias === false)) o.marcaEsquadrias = e.marcaEsquadrias;
@@ -795,6 +796,9 @@
     if (e.titulo && extra && extra.titulo && qa7 && d.tipo === "corte" && qa7.y1 > tyV - 5 * k) { tyV = qa7.y1 + 7 * k; vb = { x: vb.x, y: vb.y, w: vb.w, h: Math.max(vb.h, tyV + 8 * k - vb.y) }; }
     if (d.marcasP6 && d.marcasP6.length) vb = p6Caixa(d.marcasP6, vb, k);   /* P6: o papel cresce para as marcas de elevação */
     var blocos = (!conv && d.tipo === "planta" && d.blocos) ? svgBlocos(d.blocos, e, pena, d.blocosX) : null;
+    /* na folha o título da vista é da prancha (titulo = false): a legenda da tela ganha uma linha embaixo do desenho */
+    var telas = !conv && d.tipo === "planta" && d.telas && d.telas.length ? d.telas : null, telaY = null;
+    if (telas && !(e.titulo && extra && extra.titulo)) { telaY = vb.y + vb.h + 3 * k; vb = { x: vb.x, y: vb.y, w: Math.max(vb.w, cx.x0 + 80 * k - vb.x), h: vb.h + 5 * k }; }
     if (blocos && blocos.caixa) {
       var bx = blocos.caixa, x8 = Math.min(vb.x, bx.x0 - 3 * k), y8 = Math.min(vb.y, bx.y0 - 3 * k);
       vb = { x: x8, y: y8, w: Math.max(vb.x + vb.w, bx.x1 + 3 * k) - x8, h: Math.max(vb.y + vb.h, bx.y1 + 3 * k) - y8 };
@@ -894,6 +898,7 @@
     if (!conv && d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto", extra && extra.p6 && extra.p6.penas));
     /* 2a-bis) BLOCOS NA PLANTA: por cima das camadas; a instalação (p6.cima) volta por cima dos blocos — o tubo tem de continuar legível */
     if (blocos) p.push(blocos.svg);
+    if (telas) p.push(svgTelas(telas, pena) + (telaY != null ? telaLegenda(cx.x0, telaY, k, pena) : ""));
     if (alvM && alvM.corte) p.push(alvM.corte);
     if (alvL) p.push(alvL.svg);
     if (p6 && p6.cima) p.push('<g class="d2-p6 d2-p6-cima">' + p6.cima + "</g>");
@@ -940,7 +945,9 @@
       var ty = tyV;
       p.push('<g class="d2-titulo">' + txt(cx.x0, ty, 3.4 * k, esc(String(extra.titulo).toUpperCase()), "d2-tit-tx") +
         '<line x1="' + n4(cx.x0) + '" y1="' + n4(ty + 1.2 * k) + '" x2="' + n4(cx.x0 + Math.max(40 * k, (cx.x1 - cx.x0) * 0.4)) + '" y2="' + n4(ty + 1.2 * k) + '" stroke-width="' + pena.corte + '" ' + NS + ' class="d2-tit-l"/>' +
-        txt(cx.x0, ty + 4.6 * k, 2.4 * k, "ESC 1:" + e.escala, "d2-tit-esc") + "</g>");
+        txt(cx.x0, ty + 4.6 * k, 2.4 * k, "ESC 1:" + e.escala, "d2-tit-esc") +
+        /* na folha impressa não há dica do mouse: a cor da tela se explica ao lado da escala */
+        (telas ? telaLegenda(cx.x0 + 20 * k, ty + 4.6 * k, k, pena) : "") + "</g>");
     }
     p.push("</svg>");
     return { svg: p.join(""), caixa: cx, vb: vb, cotas: cotas, estilo: e };
@@ -958,6 +965,17 @@
     var r = AP.svgCorpo(lista, x.graute, { k: k, fina: n4(pena.vista * 0.6), pena: pena.vista, ns: NS, cotas: x.cotas, legenda: x.legenda,
       traco: function (mm) { return tracoK(mm, k); } });
     return { svg: '<g class="d2-bloco-planta">' + r.svg + "</g>", caixa: r.caixa };
+  }
+
+  /* TELA DE AMARRAÇÃO (js/alvtela.js): a faixa da tela sobre a planta comum. d.telas = [{ id, motivo, pts }]. Não pega clique: embaixo está a parede. */
+  function telaLegenda(x, y, k, pena) {
+    return '<path class="d2-tela-leg" d="M' + n4(x) + " " + n4(y - 1.7 * k) + "h" + n4(6 * k) + "v" + n4(1.6 * k) + "h" + n4(-6 * k) + 'z" fill="#B0127B" fill-opacity="0.45" stroke="#B0127B" stroke-width="' + pena.vista + '" ' + NS + "/>" +
+      txt(x + 7.5 * k, y, 2.4 * k, "TELA DE AMARRAÇÃO NA JUNTA", "d2-tit-esc");
+  }
+  function svgTelas(lista, pena) {
+    return '<g class="d2-telas" style="pointer-events:none">' + lista.map(function (t) {
+      return '<path class="d2-tela" data-tela="' + esc(t.id) + '" d="M' + t.pts.map(function (q) { return n4(q[0]) + " " + n4(q[1]); }).join("L") + 'Z" fill="#B0127B" fill-opacity="0.45" stroke="#B0127B" stroke-width="' + pena.vista + '" ' + NS + "/>";
+    }).join("") + "</g>";
   }
 
   /* ---------------------------------------------------- WOOD FRAME (20/11/2026)

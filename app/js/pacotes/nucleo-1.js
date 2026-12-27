@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.630",
+versao: "1.2.631",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -96861,32 +96861,54 @@ out.sNo = sNo;
 return out;
 }
 function aplicar(lista, porId) {
-Object.keys(porId).forEach(function (id) { var e = porId[id].entrada; e.ini = { tipo: "livre" }; e.fim = { tipo: "livre" }; e.interrupcoes = []; e.fixas = []; });
+Object.keys(porId).forEach(function (id) { var e = porId[id].entrada; e.ini = { tipo: "livre" }; e.fim = { tipo: "livre" }; e.interrupcoes = []; e.fixas = []; e.telas = []; });
 lista.forEach(function (n) {
+if (n.tela) { semBloco(n); return; }
 n.linhas.slice(0, 2).forEach(function (li, i) {
 var ot = n.linhas[1 - i], passa = i === 0 ? n.v : 1 - n.v;
 if (n.tipo === "C") {
 var d = 0.0975;
-ponta(li.a, passa, d * 2, "C", null, d, -d); ponta(li.b, 1 - passa, d * 2, "C", null, d, -d); return;
+ponta(n, li.a, passa, d * 2, "C", null, d, -d); ponta(n, li.b, 1 - passa, d * 2, "C", null, d, -d); return;
 }
 if (li.tipo === "corpo") {
 var e = porId[li.w.id].entrada, J = li.w.junta || 0.01;
 e.interrupcoes.push({ x0: li.s - ot.l / 2 - J, x1: li.s + ot.l / 2 + J, paridade: 1 - passa }); e.fixas.push({ x: li.s, paridade: passa, papel: "amarracao-t" });
 } else if (li.tipo === "par") {
 var T = li.a.w.T || 0.39, m = T / 2;
-ponta(li.a, passa, ot.l, n.tipo, "amarracao-t", m, -ot.l / 2); ponta(li.b, 9, ot.l, n.tipo, null, 0, -ot.l / 2, passa, -m);
-} else ponta(li.a, passa, ot.l, n.tipo, "amarracao-l", ot.l / 2, -ot.l / 2);
+ponta(n, li.a, passa, ot.l, n.tipo, "amarracao-t", m, -ot.l / 2); ponta(n, li.b, 9, ot.l, n.tipo, null, 0, -ot.l / 2, passa, -m);
+} else ponta(n, li.a, passa, ot.l, n.tipo, "amarracao-l", ot.l / 2, -ot.l / 2);
 });
-n.linhas.slice(2).forEach(function (li) { [li.a, li.b].forEach(function (r) { if (r) ponta(r, 9, n.linhas[0].l, n.tipo, null, 0, -n.linhas[0].l / 2); }); });
-function ponta(r, par, t, tipo, peca, eP, eN, parB, eB) {
+sobram(n);
+});
+function sobram(n) { n.linhas.slice(2).forEach(function (li) { [li.a, li.b].forEach(function (r) { if (r) { ponta(n, r, 9, n.linhas[0].l, n.tipo, null, 0, -n.linhas[0].l / 2); if (n.telaExtra) tela(r.w, r, n.linhas[0], n.telaExtra, n); } }); }); }
+function semBloco(n) {
+var mot = n.tela.motivo;
+if (n.tipo === "C") { var q = n.linhas[0], J2 = (q.a.w.junta || 0.01) / 2; ponta(n, q.a, 9, 0, "C", null, 0, J2); ponta(n, q.b, 9, 0, "C", null, 0, J2); tela(q.a.w, q.a, q, mot, n, true, q.b.w); return; }
+var D = n.linhas[n.tela.dom], o = n.linhas[1 - n.tela.dom];
+if (D.tipo === "ponta") ponta(n, D.a, 2, o.l, n.tipo, null, o.l / 2, 0);
+else if (D.tipo === "par") { ponta(n, D.a, 0, D.l, "C", null, 0.0975, -0.0975); ponta(n, D.b, 1, D.l, "C", null, 0.0975, -0.0975); }
+if (o.tipo === "corpo") {
+var J = o.w.junta || 0.01; porId[o.w.id].entrada.interrupcoes.push({ x0: o.s - D.l / 2 - J, x1: o.s + D.l / 2 + J });
+tela(o.w, { s: o.s, sent: 1 }, D, mot, n); tela(o.w, { s: o.s, sent: -1 }, D, mot, n);
+} else [o.a, o.b].forEach(function (r) { if (r) { ponta(n, r, 9, D.l, n.tipo, null, 0, -D.l / 2); tela(r.w, r, D, mot, n); } });
+sobram(n);
+}
+function tela(w, r, D, mot, n, emLinha, outra) {
+var T = global.AlvTela || (typeof require === "function" ? require("./alvtela.js") : null); if (!T) return;
+var ot = outra || (D.w || D.a.w), i1 = w.info || {}, i2 = ot.info || {}, dy = (i2.y0 || 0) - (i1.y0 || 0);
+porId[w.id].entrada.telas.push(T.noEncontro({ s: r.s != null && r.sent ? r.s : lista.sNo(w, n), sent: r.sent || (r.q === "p1" ? 1 : -1), meia: D.l / 2, l: w.l, l2: ot.l, motivo: mot, com: ot.id, emLinha: !!emLinha,
+dobra: Math.abs((i1.a || 0) - (i2.a || 0)) > 0.002 || (i1.a && Math.abs(dy / (i1.a + 0.01) - Math.round(dy / (i1.a + 0.01))) > 0.05), desde: Math.max(0, dy), ate: i2.H ? dy + i2.H : null,
+semY: emLinha ? [] : ((porId[ot.id] && porId[ot.id].entrada.vaos) || []).filter(function (v) { var s2 = lista.sNo(ot, n); return s2 > v.x0 - w.l / 2 && s2 < v.x1 + w.l / 2; }).map(function (v) { return { y0: dy + (v.y0 || 0), y1: dy + v.y1 }; }) }));
+}
+function ponta(n, r, par, t, tipo, peca, eP, eN, parB, eB) {
 var w = r.w, d = lista.sNo(w, n), L = Math.sqrt((w.p2.x - w.p1.x) * (w.p2.x - w.p1.x) + (w.p2.y - w.p1.y) * (w.p2.y - w.p1.y));
 var ate = r.q === "p1" ? -d : d - L;
-var o = { tipo: tipo, passa: par === 0 ? "par" : (par === 1 ? "impar" : "nunca"), t: t, d: ate, fiadas: [0, 1].map(function (p) {
+var o = { tipo: tipo, passa: par === 2 ? "sempre" : par === 0 ? "par" : (par === 1 ? "impar" : "nunca"), t: t, d: ate, fiadas: [0, 1].map(function (p) {
+if (par === 2) return { e: ate + eP, tipo: "livre", peca: null };
 return p === par ? { e: ate + eP, tipo: "face", peca: peca } : { e: ate + (p === parB ? eB : eN), tipo: "junta", peca: null };
 }) };
 porId[w.id].entrada[r.q === "p1" ? "ini" : "fim"] = o;
 }
-});
 }
 function acertarParidades(lista, porId, custoDe) {
 var memo = {}, nosDe = {};
@@ -96916,6 +96938,79 @@ return soma(ids);
 var AlvPaginador = { TOL_J: TOL_J, custoJunta: custoJunta, catalogo: catalogo, itensDe: itensDe, resolver: resolver, nos: nos, aplicar: aplicar, acertarParidades: acertarParidades };
 global.AlvPaginador = AlvPaginador;
 if (typeof module !== "undefined" && module.exports) module.exports = AlvPaginador;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/alvtela.js ==== */
+try {
+(function (global) {
+"use strict";
+function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
+function arr(v) { return Array.isArray(v) ? v : []; }
+function r4(v) { return Math.round(v * 10000) / 10000; }
+var DENTRO = 0.40, FORA = 0.10;
+var LARGURAS = [{ l: 0.06, cod: "34550" }, { l: 0.075, cod: "34557" }, { l: 0.105, cod: "34558" }, { l: 0.12, cod: "34547" }, { l: 0.175, cod: "34548" }];
+var ROLO = { cod: "37411", malha: "25 x 25 mm", fio: "1,24 mm" }, PECA = { malha: "15 x 15 mm", fio: "1,20 a 1,70 mm" };
+var MOTIVO = {
+vedacao: "vedação encosta na estrutural",
+altura: "blocos de alturas diferentes: as fiadas não casam",
+direcao: "terceira parede no mesmo encontro",
+prumo: "junta em cima de junta"
+};
+function largura(l) { var o = LARGURAS[0]; LARGURAS.forEach(function (q) { if (q.l <= l - 0.01 + 1e-9) o = q; }); return o; }
+function membros(li) { return [li.w ? { w: li.w, corpo: true } : null, li.a ? { w: li.a.w, r: li.a } : null, li.b ? { w: li.b.w, r: li.b } : null].filter(Boolean); }
+function marcar(ns, info) {
+arr(ns).forEach(function (n) {
+var L2 = n.linhas.slice(0, 2), ms = []; L2.forEach(function (li, i) { membros(li).forEach(function (m) { m.i = i; m.f = info(m.w.id) || {}; ms.push(m); }); });
+var est = ms.filter(function (m) { return m.f.est; }).length; if (!est) return;
+var misto = est < ms.length, alt = !misto && ms.some(function (m) { return Math.abs(num(m.f.a, 0) - num(ms[0].f.a, 0)) > 0.002; });
+if (misto || alt) {
+var dom = 0;
+if (n.tipo !== "C") {
+var nota = function (li) { var m = membros(li), e = m.filter(function (q) { return (info(q.w.id) || {}).est; }).length; return (li.tipo === "corpo" ? 4 : 0) + (e === m.length ? 2 : e ? 1 : 0) + (li.tipo === "par" ? 0.5 : 0); };
+dom = nota(n.linhas[1]) > nota(n.linhas[0]) ? 1 : 0;
+}
+n.tela = { motivo: misto ? "vedacao" : "altura", dom: dom };
+}
+if (n.linhas.length > 2) n.telaExtra = "direcao";
+});
+return ns;
+}
+function noEncontro(o) {
+var face = o.s + o.sent * o.meia, lg = largura(Math.min(num(o.l, 0.14), num(o.l2, 0.14)));
+var a = o.emLinha ? o.s - DENTRO : face - o.sent * FORA, b = o.emLinha ? o.s + DENTRO : face + o.sent * DENTRO;
+return { motivo: o.motivo, x0: r4(Math.min(a, b)), x1: r4(Math.max(a, b)), face: r4(o.emLinha ? o.s : face), sent: o.sent, larg: lg.l, cod: o.emLinha ? ROLO.cod : lg.cod, rolo: !!o.emLinha, dobra: !o.emLinha && !!o.dobra, com: o.com, ate: o.ate == null ? null : o.ate, desde: o.desde == null ? 0 : o.desde, semY: arr(o.semY) };
+}
+function daParede(p) {
+var out = [], fs = arr(p.fiadas), j = num(p.junta, 0.01), L = num(p.L, 0);
+function vao(x0, x1, y) { return arr(p.vaos).some(function (v) { return y > num(v.y0, 0) - 0.005 && y < num(v.y1, 0) + 0.005 && Math.min(x1, num(v.x1, 0)) - Math.max(x0, num(v.x0, 0)) > 0.02; }); }
+arr(p.telas).forEach(function (t) {
+var ini = t.rolo ? t.x0 : (t.sent > 0 ? t.face : Math.max(0, t.x0)), fim = t.rolo ? t.x1 : (t.sent > 0 ? Math.min(L, t.x1) : t.face);
+for (var k = 1; k < fs.length - 1; k += 2) {
+var y = fs[k].y + fs[k].a + j / 2; if (y < t.desde + 0.02 || (t.ate != null && y > t.ate - 0.05) || vao(ini, fim, y) || arr(t.semY).some(function (v) { return y > v.y0 - 0.005 && y < v.y1 + 0.005; })) continue;
+out.push({ motivo: t.motivo, x0: t.x0, x1: t.x1, y: r4(y), junta: k + 2, larg: t.larg, cod: t.cod, rolo: t.rolo, dobra: t.dobra, face: t.face, sent: t.sent, com: t.com });
+}
+});
+var col = [];
+arr(p.juntasPrumo).slice().sort(function (a, b) { return a.fiada - b.fiada; }).forEach(function (q) {
+var c = col.filter(function (o) { return Math.abs(o.x - q.x) < 0.02 && q.fiada - o.f[o.f.length - 1] === 1; })[0]; if (c) c.f.push(q.fiada); else col.push({ x: q.x, f: [q.fiada] });
+});
+var lg = largura(num(p.l, 0.14)), rol = lg.l;
+col.forEach(function (c) {
+for (var i = 0; i < c.f.length; i += 2) { var f = fs[c.f[i] - 1]; if (!f) continue; var y = f.y - j / 2; if (vao(c.x - 0.02, c.x + 0.02, y)) continue;
+out.push({ motivo: "prumo", x0: r4(Math.max(0, c.x - DENTRO)), x1: r4(Math.min(L, c.x + DENTRO)), y: r4(y), junta: c.f[i], larg: rol, cod: ROLO.cod, rolo: true, dobra: false, face: r4(c.x), sent: 1, com: null }); }
+});
+return out;
+}
+function resumo(telas) {
+var m = {}, o = [];
+arr(telas).forEach(function (t) { var c = t.rolo ? 2 * DENTRO : DENTRO + FORA, k = t.cod + "|" + t.larg; if (!m[k]) { m[k] = { cod: t.cod, rolo: t.rolo, larg: t.larg, comp: c, n: 0, m: 0, m2: 0 }; o.push(m[k]); } m[k].n++; m[k].m = r4(m[k].m + c); m[k].m2 = r4(m[k].m2 + c * t.larg); });
+return o.sort(function (a, b) { return a.larg - b.larg || (a.rolo ? 1 : -1); });
+}
+function cm(v) { return String(Math.round(v * 1000) / 10).replace(".", ","); }
+function nome(r) { return "Tela soldada galvanizada " + cm(r.comp) + " x " + cm(r.larg) + " cm, malha " + (r.rolo ? ROLO.malha : PECA.malha); }
+var AlvTela = { DENTRO: DENTRO, FORA: FORA, LARGURAS: LARGURAS, ROLO: ROLO, PECA: PECA, MOTIVO: MOTIVO, largura: largura, marcar: marcar, noEncontro: noEncontro, daParede: daParede, resumo: resumo, nome: nome };
+global.AlvTela = AlvTela;
+if (typeof module !== "undefined" && module.exports) module.exports = AlvTela;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/alvassentamento.js ==== */
@@ -97369,8 +97464,9 @@ graute += v; grautePor[p.cinta ? "cinta" : (p.verga === "contraverga" ? "contrav
 var tri = 0;
 pecas.forEach(function (p) { var g = U.geometria(p.u, { c: p.c, a: p.a }); tri += g ? g.triangulos : 12; });
 tri += argamassa.length * 12 + vergas.filter(function (v) { return v.modo !== "canaleta"; }).length * 12;
+var TE = dep("AlvTela", "./alvtela.js"), telas = TE ? TE.daParede({ L: L, H: H, junta: j, l: l, fiadas: fiadas, telas: parede.telas, vaos: parede.vaos, juntasPrumo: juntasPrumo }) : [];
 return {
-ok: true, id: parede.id, familia: fam.id, funcao: fam.funcao, rotulo: fam.rotulo,
+ok: true, id: parede.id, familia: fam.id, telas: telas, funcao: fam.funcao, rotulo: fam.rotulo,
 L: r4(L), H: r4(H), junta: j, modulo: { h: r4(c + j), v: r4(hm) }, espessura: l,
 fiadas: fiadas.map(function (f) { return { k: f.k, y: r4(f.y), a: r4(f.a), cheia: f.cheia }; }),
 pecas: pecas, vergas: vergas, argamassa: argamassa, encunhamento: encunhamento,
@@ -97428,6 +97524,8 @@ linha(g.cod, g.m, g.tipo + " (m)");
 if (temVerga && mVerga) avisos.push("A parede já tem verga no orçamento: a do assentamento não entra de novo.");
 if (temContra && mContra) avisos.push("A parede já tem contraverga no orçamento: a do assentamento não entra de novo.");
 if (res.encunhamento && fam.funcao === "vedacao" && !temEnc) linha(U.ENCUNHAMENTO_SINAPI, res.encunhamento.comprimento, "encunhamento (m)");
+var TE = dep("AlvTela", "./alvtela.js"), cT = analitico[String(codM2)], temTela = cT ? arr(cT.insumos).some(function (i) { return /^TELA DE A.O SOLDADA.*ALVENARIA/i.test(i.descricao); }) : (fam.funcao === "vedacao" && fam.grupo !== "tijolo_macico");
+if (TE) TE.resumo(res.telas).forEach(function (t) { if (temTela && !t.rolo) avisos.push(t.n + " telas de amarração: já contadas na composição da alvenaria."); else linha(t.cod, t.rolo ? t.m2 : t.m, "tela de amarração (" + (t.rolo ? "m²" : "m") + ")"); });
 var comp = analitico[String(codM2)];
 var detalhamento = Object.keys(res.porUnidade).map(function (k2) {
 var e = res.porUnidade[k2], coef = null;
@@ -97468,7 +97566,7 @@ function AS() { return global.AlvAssentamento || null; }
 function AT() { return global.AlvTipos || null; }
 var CORES = {
 ceramico_vedacao: 0xb4613d, ceramico_vedacao_v: 0xb4613d, ceramico_estrutural: 0xa8593a, tijolo_macico: 0xb5683f,
-concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d,
+tela: 0xb0127b, concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d,
 concreto_celular: 0xe7e4dc, gesso: 0xf2f0ea, solo_cimento: 0xb9845a, vidro: 0xcfe3e6, cobogo_ceramico: 0xb4613d, cobogo_concreto: 0x9c9a95
 };
 function nucleoDe(c) {
@@ -97542,9 +97640,12 @@ if (!P || lista.length < 2) return;
 var porId = {}, algumaEstr = false;
 var ps = lista.map(function (w) {
 var F = U.familia(w.fam), T = U.unidade(F.pecas["amarracao-t"] || F.pecas.inteiro); porId[w.id] = w; if (F.funcao === "estrutural") algumaEstr = true;
-return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA, solto: w.c && w.c.vinculoSolto ? { p1: !!w.c.vinculoSolto.a, p2: !!w.c.vinculoSolto.b } : null };
+return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA, solto: w.c && w.c.vinculoSolto ? { p1: !!w.c.vinculoSolto.a, p2: !!w.c.vinculoSolto.b } : null,
+info: { est: F.funcao === "estrutural", a: U.unidade(F.pecas.inteiro).a, y0: num(w.f.y0, 0), H: num(w.f.H, 0) } };
 });
 var ns = P.nos(ps); if (!ns.length) return;
+var TE = global.AlvTela || (typeof require === "function" ? require("./alvtela.js") : null), inf = {}; ps.forEach(function (q) { inf[q.id] = q.info; });
+if (TE && algumaEstr) TE.marcar(ns, function (id) { return inf[id]; });
 ns.forEach(function (n) {
 var a = n.linhas[0], b = n.linhas[1];
 n.v = n.tipo === "T" ? 1 : (n.tipo === "L" && String(a.a.w.id) > String(b.a.w.id) ? 1 : 0);
@@ -97639,10 +97740,37 @@ cheia(x, a.x1);
 });
 return out;
 }
+function apagarTelas() {
+var g = estado.realce; if (!g) return; estado.realce = null;
+if (g.grupo.parent) g.grupo.parent.remove(g.grupo);
+}
+function chaveSel() { try { return (global.BIM.selecao().uids || []).slice().sort().join("|"); } catch (e) { return ""; } }
+function realcarTelas(st, ids) {
+apagarTelas();
+var api = estado.api, A = AS(); if (!api || !api.THREE || !A || !global.BimArq || !BimArq.frameDe) return 0;
+var T = api.THREE, S = api.S, root = (S && S.modelRoot) || api.scene || (S && S.scene), quer = {}, vaosMap = {}, n = 0;
+arr(ids).forEach(function (i) { quer[String(i)] = 1; });
+try { vaosMap = api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
+var unit = estado.unit || (estado.unit = new T.BoxGeometry(1, 1, 1)), g = new T.Group(); g.name = "alv-telas-realce";
+var mat = estado.matRealce || (estado.matRealce = new T.MeshBasicMaterial({ color: CORES.tela, depthTest: false, depthWrite: false, transparent: true, opacity: 0.9 }));
+paredesDoEstado(st, vaosMap, true, BimArq.frameDe, BimArq.aMundo, false).forEach(function (w) {
+if (!quer[w.id] || !arr(w.entrada.telas).length) return;
+var r = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null), f = w.f; if (!r || !r.ok) return;
+arr(r.telas).forEach(function (t) {
+var x = (t.x0 + t.x1) / 2 - f.L / 2, z = w.wN || 0, m = new T.Mesh(unit, mat);
+m.position.set(f.cx + x * f.co + z * f.si, f.y0 + t.y, f.cz - x * f.si + z * f.co); m.rotation.y = Math.atan2(f.si, f.co);
+m.scale.set(Math.max(1e-4, t.x1 - t.x0), 0.02, t.larg); m.renderOrder = 990; m.raycast = function () {}; m.userData = { unitBox: true, alvTela: true };
+g.add(m); n++;
+});
+});
+if (!n || !root) return 0;
+root.add(g); estado.realce = { grupo: g, sel: chaveSel(), n: n };
+return n;
+}
 function desenhar(st) {
 var api = estado.api; if (!api || !api.THREE) return null;
 var T = api.THREE, S = api.S, U = AU(), A = AS();
-limpar();
+limpar(); apagarTelas();
 if (!U || !A || !global.BimArq || !BimArq.frameDe) return null;
 var vaosMap = {};
 try { vaosMap = api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
@@ -97693,6 +97821,7 @@ caixas(pre.juntas, M.argamassa);
 caixas(r.vergas.filter(function (v) { return v.modo !== "canaleta"; }), M.verga, r.espessura);
 caixas(r.enchimentos || [], M.verga, r.espessura);
 caixas(pre.graute, M.graute);
+if ((r.telas || []).length) { M.tela.depthTest = !estado.ligado; M.tela.transparent = !!estado.ligado; M.tela.needsUpdate = true; r.telas.forEach(function (t) { caixas([{ x0: t.x0, x1: t.x1, y0: t.y - 0.002, y1: t.y + 0.002 }], M.tela, t.larg); }); }
 root.add(grupo);
 estado.grupos.push({ id: w.id, grupo: grupo, centro: new T.Vector3(f.cx, f.y0 + f.H / 2, f.cz), raio: Math.max(f.L, f.H) / 2, res: r, soNucleo: w.soNucleo });
 });
@@ -97740,10 +97869,13 @@ if (!w) return null;
 var r = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null);
 return r && r.ok ? { res: r, familia: w.fam, entrada: w.entrada } : (r || null);
 },
+realcarTelas: function (st, ids) { return realcarTelas(st || estado.ultimo, ids); },
+telasEmDestaque: function () { return estado.realce ? estado.realce.n : 0; },
 montar3d: function (api) {
 estado.api = api || null;
 try {
 if (api && api.S && api.S._tickExtra) api.S._tickExtra.push(function () {
+if (estado.realce && estado.realce.sel !== chaveSel()) apagarTelas();
 if (++estado.quadro % 15) return;
 var cOn = !!(api.S._cxMain && api.S._cxMain.on);
 if (estado.ultimo && cOn !== !!estado.corte) { try { desenhar(estado.ultimo); } catch (eC) {} return; }
@@ -97864,6 +97996,8 @@ out.blocos.push({ u: p.u, tipo: tipoDe(p), c: p.c, l: p.l, a: u.a, x: p.x, amarr
 pts: poli([[p.x, -p.l / 2], [p.x + p.c, -p.l / 2], [p.x + p.c, p.l / 2], [p.x, p.l / 2]]), alveolos: alv,
 aba: p.papel === "canaleta-j" && p.lado ? poli([[p.x, p.lado * p.l / 2], [p.x + p.c, p.lado * p.l / 2]]) : null });
 });
+var vt = {}; out.telas = [];
+(paginacao.telas || []).forEach(function (t) { var ch = t.x0 + "|" + t.x1; if (vt[ch]) return; vt[ch] = 1; out.telas.push({ motivo: t.motivo, pts: poli([[t.x0, -t.larg / 2], [t.x1, -t.larg / 2], [t.x1, t.larg / 2], [t.x0, t.larg / 2]]) }); });
 return out;
 }
 function descricao(familia) {
@@ -98044,6 +98178,10 @@ cresce(tx - 2 * k, tz - 2 * k); cresce(tx + 2 * k, tz + 2 * k);
 });
 s += g + "</g>";
 });
+var nTela = 0;
+(lista || []).forEach(function (w) {
+var f = w.f1 || w.f2; ((f && f.telas) || []).forEach(function (t) { nTela++; s += '<path class="d2-tela" data-tela="' + esc(w.id) + '" d="' + d(t.pts) + '" fill="#B0127B" fill-opacity="0.45" stroke="#B0127B" stroke-width="' + n(o.pena * 2) + '" ' + ns + "/>"; });
+});
 (graute || []).forEach(function (p) {
 var c = caixaDe(p.pts), h = "", W = c.x1 - c.x0, H = c.z1 - c.z0, passo = Math.max(0.018, 1.1 * k), q;
 for (q = passo / 2; q < W + H; q += passo) h += seg([c.x0 + Math.min(q, W), c.z0 + Math.max(0, q - W)], [c.x0 + Math.max(0, q - H), c.z0 + Math.min(q, H)]);
@@ -98070,6 +98208,7 @@ if (graute && graute.length) {
 var um = graute.filter(function (p) { return !p.compartilhado; }).length;
 linhas.push({ graute: true, t: "Graute e ferragem \u2014 " + (um === graute.length ? um + " ponto(s)" : graute.length + " no desenho, " + um + " no quantitativo (canto conta 1)") });
 }
+if (nTela) linhas.push({ cor: { cor: "#B0127B", op: "0.45" }, t: "Tela de amarra\u00e7\u00e3o \u2014 " + nTela + (nTela > 1 ? " encontros" : " encontro") });
 var tit = "Blocos \u2014 " + (f1 && f2 ? "1\u00aa e 2\u00aa fiada" : (f2 ? "2\u00aa fiada" : "1\u00aa fiada"));
 var maior = linhas.reduce(function (a, l) { return Math.max(a, l.t.length); }, tit.length);
 var lx = cx.x0, ly = cx.y1 + 5 * k, passoL = 4 * k;

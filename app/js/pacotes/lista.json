@@ -1,10 +1,10 @@
 {
  "gerador": "tools/construir-pacotes-js.js",
- "fonte": "47ed109d76157c5e9b65aa0a93f0e6f0",
+ "fonte": "39ef5674726ed181e66cf99a519d3064",
  "precache": [
   "js/pacotes/nucleo-1.js",
   "js/pacotes/nucleo-2.js",
-  "js/pacotes/bim.js?v=62b961622b",
+  "js/pacotes/bim.js?v=f7c5078a8c",
   "js/infarvoresmodelo-pacote.js?v=0a0cca00eb",
   "js/infarvorestex-pacote.js?v=397b1012df",
   "js/bim-pacote.js?v=0f302b2cbd",
@@ -12,9 +12,9 @@
   "js/pacotes/hidro.js?v=3ff5061971"
  ],
  "tamanhos": {
-  "js/pacotes/nucleo-1.js": 5982225,
+  "js/pacotes/nucleo-1.js": 5993658,
   "js/pacotes/nucleo-2.js": 5979030,
-  "js/pacotes/bim.js?v=62b961622b": 32230688,
+  "js/pacotes/bim.js?v=f7c5078a8c": 32285558,
   "js/infarvoresmodelo-pacote.js?v=0a0cca00eb": 8541,
   "js/infarvorestex-pacote.js?v=397b1012df": 12988,
   "js/bim-pacote.js?v=0f302b2cbd": 1265718,
