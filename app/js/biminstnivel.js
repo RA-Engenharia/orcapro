@@ -62,21 +62,21 @@
 
   /* hid:fisica-inicio — GEOMETRIA DE DESENHO (mm de papel e pena). Não é valor de norma: é a convenção da prancha
      hidrossanitária da RA (as mesmas penas e cores do js/hidpranchas.js K2). pena = número da tabela de penas RA
-     (data/penas-ra.json: 3 = 0,18 · 4 = 0,25 · 5 = 0,35 · 6 = 0,50 mm a 1:50). */
+     (data/penas-ra.json desde 26/12/2026: 1 = 0,18 · 2 = 0,25 · 3 = 0,35 · 4 = 0,50 mm a 1:50). */
   var ESTILO_SIS = {
     /* ⚠ 16/12/2026: cores da legenda "Cores × Tipos de sistema" da prancha de referência aprovada pelo Rogério ("é o jeito que a gente vai parametrizar o nosso") — as mesmas em biminst.js, biminstnivel.js, bimcad.js e hidpranchas.js K2. Substitui a decisão de 29/10 (R01) de não usar as cores de um padrão de fora. */
-    agua_fria:   { cor: "#0080FF", mm: 0.35, pena: 5, padrao: "continua" },
-    agua_quente: { cor: "#FF0000", mm: 0.35, pena: 5, padrao: "continua" },
-    esgoto:      { cor: "#008000", mm: 0.50, pena: 6, padrao: "continua" },
-    ventilacao:  { cor: "#808080", mm: 0.25, pena: 4, padrao: "continua" },
-    pluvial:     { cor: "#8080C0", mm: 0.35, pena: 5, padrao: "continua" },
-    incendio:    { cor: "#C62828", mm: 0.35, pena: 5, padrao: "continua" },
-    industrial:  { cor: "#6D4C41", mm: 0.35, pena: 5, padrao: "continua" },
-    gas:         { cor: "#C9A400", mm: 0.35, pena: 5, padrao: "continua" },   /* F3 gás (Casa 487): a mesma pena do industrial, amarelo-escuro */
-    dreno:       { cor: "#5DADE2", mm: 0.25, pena: 4, padrao: "oculta" },
-    eletrica:    { cor: "#F2B600", mm: 0.25, pena: 4, padrao: "continua" }
+    agua_fria:   { cor: "#0080FF", mm: 0.35, pena: 3, padrao: "continua" },
+    agua_quente: { cor: "#FF0000", mm: 0.35, pena: 3, padrao: "continua" },
+    esgoto:      { cor: "#008000", mm: 0.50, pena: 4, padrao: "continua" },
+    ventilacao:  { cor: "#808080", mm: 0.25, pena: 2, padrao: "continua" },
+    pluvial:     { cor: "#8080C0", mm: 0.35, pena: 3, padrao: "continua" },
+    incendio:    { cor: "#C62828", mm: 0.35, pena: 3, padrao: "continua" },
+    industrial:  { cor: "#6D4C41", mm: 0.35, pena: 3, padrao: "continua" },
+    gas:         { cor: "#C9A400", mm: 0.35, pena: 3, padrao: "continua" },   /* F3 gás (Casa 487): a mesma pena do industrial, amarelo-escuro */
+    dreno:       { cor: "#5DADE2", mm: 0.25, pena: 2, padrao: "oculta" },
+    eletrica:    { cor: "#F2B600", mm: 0.25, pena: 2, padrao: "continua" }
   };
-  var PENA_SIMBOLO = { mm: 0.25, pena: 4 }, PENA_CONTORNO = { mm: 0.18, pena: 3, cor: "#3c4046" };
+  var PENA_SIMBOLO = { mm: 0.25, pena: 2 }, PENA_CONTORNO = { mm: 0.18, pena: 1, cor: "#3c4046" };
   /* tamanho do símbolo no PAPEL (mm) — multiplicado pela escala dá o tamanho no mundo */
   var SIMBOLO_MM = 2.5, ESCALA_PADRAO = 50, LADOS_CIRCULO = 20;
   /* hid:fisica-fim */
@@ -131,7 +131,7 @@
   function estiloSistema(sis) {
     var e = ESTILO_SIS[sis], I = BI(), S = I && I.SISTEMAS ? I.SISTEMAS[sis] : null;
     if (e) return { cor: e.cor, mm: e.mm, pena: e.pena, padrao: e.padrao, contorno: e.contorno || null };
-    return { cor: S && S.cor ? S.cor : "#404040", mm: 0.25, pena: 4, padrao: "continua", contorno: null };
+    return { cor: S && S.cor ? S.cor : "#404040", mm: 0.25, pena: 2, padrao: "continua", contorno: null };
   }
   /* a chave de estilo de um segmento (a vista 2D agrupa por ela; o 3D escolhe o material) */
   function estiloSeg(s) {
@@ -143,8 +143,8 @@
     if (s.papel === "simbolo") return { cor: e.cor, mm: PENA_SIMBOLO.mm, pena: PENA_SIMBOLO.pena, padrao: "continua", k: "simbolo:" + s.sistema };
     /* a forma da conexão (Médio/Alto) e o tubo em linha dupla (Alto): contorno fino na cor do sistema */
     /* apresentação de prancha (Médio/Alto): a bolsa, o anel e a grade da caixa em traço PRETO fino, como o contorno */
-    if (s.papel === "forma") return { cor: "#000000", mm: PENA_CONTORNO.mm, pena: 2, padrao: "continua", k: "p4forma" };
-    if (s.papel === "grade") return { cor: "#000000", mm: PENA_CONTORNO.mm, pena: 2, padrao: "continua", k: "p4grade" };
+    if (s.papel === "forma") return { cor: "#000000", mm: PENA_CONTORNO.mm, pena: 1, padrao: "continua", k: "p4forma" };
+    if (s.papel === "grade") return { cor: "#000000", mm: PENA_CONTORNO.mm, pena: 1, padrao: "continua", k: "p4grade" };
     return { cor: e.cor, mm: e.mm, pena: e.pena, padrao: e.padrao, k: "tubo:" + s.sistema };
   }
 

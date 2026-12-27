@@ -764,10 +764,10 @@
 }
 
 /* ---------- VISTAS 2D: planta e corte em desenho técnico (js/bim2dui.js + js/desenho2d.js) ----------
-   Papel e tinta seguem o tema do BIM (claro = papel branco, escuro = cinza do tema escuro).
+   Papel e tinta seguem o tema do BIM (claro = papel branco, escuro = azul-grafite #222933 com linha branca).
    A espessura da linha mora no SVG (penas fina/média/grossa, non-scaling-stroke). */
-.bim-grade > .bim-tela.bim-tela-2d { --d2-papel: #ffffff; --d2-tinta: #111111; --d2-fraco: #2b2b2b; --d2-sel: #1a6cb5; background: var(--d2-papel); }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-papel: #232323; --d2-tinta: #ececec; --d2-fraco: #d2d2d2; --d2-sel: #4a9fe0; }
+.bim-grade > .bim-tela.bim-tela-2d { --d2-papel: #ffffff; --d2-tinta: #000000; --d2-fraco: #000000; --d2-sel: #003bbd; --d2-fonte: Arial, "Helvetica Neue", Helvetica, sans-serif; background: var(--d2-papel); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-papel: #222933; --d2-tinta: #ffffff; --d2-fraco: #ffffff; --d2-sel: #5b9bff; }
 .d2-vista-tela { position: absolute; inset: 0; overflow: hidden; cursor: default; touch-action: none; user-select: none; }
 /* SELECIONAR (js/bimselecao.js, 09/10/2026): seta no padrão; a mão só com a Mão ligada e durante o mover */
 .d2-vista-tela[data-d2-mao] { cursor: grab; }
@@ -778,8 +778,10 @@
 .d2-corte { stroke: var(--d2-tinta); stroke-linejoin: miter; }
 .d2-vista { stroke: var(--d2-fraco); fill: none; stroke-linecap: round; }
 .d2-cota line, .d2-eixo, .d2-nivel-l, .d2-tit-l { stroke: var(--d2-tinta); }
-.d2-cota-tx, .d2-nivel-tx, .d2-tit-tx, .d2-tit-esc, .d2-marca-tx { fill: var(--d2-tinta); font-family: var(--fonte); }
-.d2-tit-tx, .d2-marca-tx { font-weight: var(--p-forte); }
+/* TEXTO DO DESENHO (26/12/2026): Arial normal, a letra de projeto; a fonte da interface do sistema fazia a planta parecer uma tela de site */
+.d2-cota-tx, .d2-nivel-tx, .d2-tit-tx, .d2-tit-esc, .d2-marca-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
+.d2-tit-tx { font-weight: 700; }
+svg[data-pz-longe] .d2-esq-c { display: none; }
 .d2-cota-pt, .d2-marca-seta, .d2-nivel-tri { fill: var(--d2-tinta); }
 .d2-marca-circ { fill: var(--d2-papel); stroke: var(--d2-tinta); }
 .d2-marca { cursor: pointer; }
@@ -790,21 +792,21 @@
 .d2-marca:hover .d2-marca-tx { fill: #fff; }
 /* a HACHURA fica atrás do contorno: cinza na vista 2D (24/12/2026); na folha e no PDF o token não existe e ela segue a tinta de sempre */
 .d2-svg pattern line { stroke: var(--d2-hach, var(--d2-tinta)); }
-.bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #8f98a3; --d2-divisa: #6f7780; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #747f8b; --d2-divisa: #96a1ad; }
+.bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #000000; --d2-divisa: #000000; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #ffffff; --d2-divisa: #ffffff; }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern :is(line, path) { stroke: var(--d2-hach); }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle:not([fill="none"]) { fill: var(--d2-hach); }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle[fill="none"] { stroke: var(--d2-hach); }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf-divisa { stroke: var(--d2-divisa); }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf-contorno { stroke: var(--d2-tinta); }
 /* ACIMA DO CORTE (js/desenho2d.js Acima, 14/10/2026): a projeção tracejada da peça acima do plano, em cinza */
-.bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #6b7480; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #a3acb7; }
-.d2-acima-l { stroke: var(--d2-acima, #6b7480); fill: none; stroke-linecap: butt; }
-.d2-acima-tx { fill: var(--d2-acima, #6b7480); font-family: var(--fonte); }
+.bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #000000; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #ffffff; }
+.d2-acima-l { stroke: var(--d2-acima, #000000); fill: none; stroke-linecap: butt; }
+.d2-acima-tx { fill: var(--d2-acima, #000000); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 /* P6 (js/bimmodelovista.js): estilos de objeto RA — meio-tom, marcas de elevação e de chamada, região de recorte */
-.bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #9aa0a6; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #7c838b; }
+.bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #808080; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #90949a; }
 .d2-p6-l { fill: none; stroke-linecap: round; }
 .d2-p6-chamada-l, .d2-p6-recorte { stroke: var(--d2-tinta); fill: none; }
 .d2-p6-elev, .d2-p6-chamada { cursor: pointer; }
@@ -816,7 +818,7 @@
 .d2-vazio { position: absolute; inset: 0; display: grid; place-items: center; color: var(--d2-fraco); font-size: var(--t-peq); padding: 20px; text-align: center; }
 /* vínculo CAD na planta: meio-tom, por baixo do modelo */
 .d2-cad-l { stroke: #9aa3ad; fill: none; stroke-linecap: round; }
-.d2-cad-tx { fill: #9aa3ad; font-family: var(--fonte); }
+.d2-cad-tx { fill: #9aa3ad; font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 .bim-revit[data-rv-tema="escuro"] .d2-cad-l { stroke: #6f7780; }
 .bim-revit[data-rv-tema="escuro"] .d2-cad-tx { fill: #6f7780; }
 /* AMBIENTES na planta (P2-D, js/bimambienteui.js): identificador (nome; número · área),
@@ -830,10 +832,11 @@
   --d2-amb-7: #2f6a62; --d2-amb-8: #6a5843; --d2-amb-9: #3f4c7a; --d2-amb-10: #5c6a27; --d2-amb-11: #74493a; --d2-amb-12: #355f72; --d2-amb-av: #ff8a7a;
 }
 .d2-amb-cor { stroke: none; }
-.d2-amb-tx, .d2-amb-leg-tit, .d2-amb-leg-tx { fill: var(--d2-tinta); font-family: var(--fonte); }
+.d2-amb-tx, .d2-amb-leg-tit, .d2-amb-leg-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 /* a etiqueta do ambiente (nome, numero e area) leva mascara so ao redor das letras onde cruzar linha do desenho */
 .d2-amb-tx, .d2-nivel-tx { paint-order: stroke; stroke: var(--d2-papel, #fff); stroke-opacity: .95; stroke-width: 2.6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.d2-amb-nome, .d2-amb-leg-tit { font-weight: var(--p-forte); }
+.d2-amb-leg-tit { font-weight: 700; }
+.d2-inst-tx { font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }   /* ø25, CS, S a: a mesma letra do resto do desenho */
 .d2-amb-av { fill: var(--d2-amb-av); }
 .d2-amb-alvo { fill: transparent; stroke: none; cursor: move; }   /* 30/11/2026: o nome do ambiente se ARRASTA (clique seleciona; Delete apaga) — o cursor de mover diz isso */
 .d2-amb-tag:hover .d2-amb-alvo { fill: var(--d2-sel); fill-opacity: .08; }

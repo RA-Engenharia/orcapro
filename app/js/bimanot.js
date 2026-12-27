@@ -712,24 +712,27 @@
                     extLinha: 1.5, extChamada: 1.5, intervalo: 1.0, deslocTexto: 0.8, unidade: "m", casas: 2,
                     prefixo: "", sufixo: "", textoEq: "EQ", fundo: "Transparente", sequencia: "Contínuo",
                     negrito: false, italico: false, sublinhado: false, fatorLargura: 1, cor: "" };
+  /* 26/12/2026 (pedido do RT da RA: a cota como nos programas de projeto): a cota posta à mão nasce com texto de 3 mm, o traço inclinado de 3 mm e a linha passando 3 mm do texto da ponta. As
+     de PRANCHA GERADA (linear-cm da estrutura, linear-mm da metálica, linear-ponto da planta automática) ficam em 2,5 mm: são elas que cabem no trecho curto entre dois eixos */
+  function c3(extra) { var o = { texto: 3, tamMarca: 3, extLinha: 3, extChamada: 3, intervalo: 2 }; Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; }); return o; }
   function tipoC(id, nome, estilo, extra) {
     var o = clone(BASE_COTA); o.id = id; o.nome = nome; o.estilo = estilo; o.ra = true;
     Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; });
     return o;
   }
   var TIPOS_COTA = [
-    tipoC("linear", "Linear - 2,5 mm Arial", "Linear"),
+    tipoC("linear", "Linear - 3 mm Arial", "Linear", c3()),
     /* a cota estrutural: unidade, casas e texto do Padrão de detalhamento (v2: 2,5 mm — test-bimanot-cotas confere) */
     tipoC("linear-cm", "Linear - 2,5 mm Arial (cm)", "Linear", { texto: 2.5, unidade: "cm", casas: 0 }),
-    tipoC("linear-centro", "Linear com centro - 2,5 mm Arial", "Linear", { centro: true }),
+    tipoC("linear-centro", "Linear com centro - 3 mm Arial", "Linear", c3({ centro: true })),
     /* COTAS (js/bimcotas.js, 13/10/2026): a cota da METÁLICA — milímetro inteiro, como na fábrica */
     tipoC("linear-mm", "Linear - 2,5 mm Arial (mm)", "Linear", { unidade: "mm", casas: 0 }),
     /* COTAS AUTOMÁTICAS (27/10/2026, js/bimcotas.js cotarPlantaArq): a cota do projeto de arquitetura — metro com 2 casas, marca em PONTO */
     tipoC("linear-ponto", "Linear - 2,5 mm Arial (ponto)", "Linear", { marca: "ponto" }),
-    tipoC("angular", "Angular - 2,5 mm Arial", "Angular", { casas: 2 }),
-    tipoC("radial", "Radial - 2,5 mm Arial", "Radial", { marca: "seta", prefixo: "R " }),
-    tipoC("diametro", "Diâmetro - 2,5 mm Arial", "Diametro", { marca: "seta", prefixo: "Ø " }),
-    tipoC("arco", "Comprimento do arco - 2,5 mm Arial", "ComprimentoDoArco"),
+    tipoC("angular", "Angular - 3 mm Arial", "Angular", c3({ casas: 2 })),
+    tipoC("radial", "Radial - 3 mm Arial", "Radial", c3({ marca: "seta", prefixo: "R " })),
+    tipoC("diametro", "Diâmetro - 3 mm Arial", "Diametro", c3({ marca: "seta", prefixo: "Ø " })),
+    tipoC("arco", "Comprimento do arco - 3 mm Arial", "ComprimentoDoArco", c3()),
     tipoC("elevacao", "Cota de elevação - Triângulo RA", "CotaDeElevacao", { simbolo: "triangulo", casas: 2 }),
     tipoC("elevacao-alvo", "Alvo (Projeto)", "CotaDeElevacao", { simbolo: "alvo", casas: 2 }),
     tipoC("inclinacao", "Inclinação - Seta", "InclinacaoDePonto", { casas: 1, sufixo: "%" })
@@ -815,16 +818,16 @@
 
   /* ===================================================== ESTILOS DE LINHA
    * Nomes dos estilos de linha (inventário, estilosLinha); pena e
-   * traço da RA (NBR 8403: tracejada 3/−1,5; traço-ponto 9,6/−1,6/0/−1,6). */
+   * traço espelham data/estilos-objeto-ra.json (26/12/2026: os traços de uso corrente no desenho BIM). */
   var ESTILOS_LINHA = {
     "<Linhas finas>":    { pena: 1, traco: null },
     "<Linhas>":          { pena: 2, traco: null },
     "<Linhas médias>":   { pena: 3, traco: null },
     "<Linhas grossas>":  { pena: 5, traco: null },
-    "<Linhas ocultas>":  { pena: 2, traco: [3.0, 1.5] },
-    "<Linha de centro>": { pena: 1, traco: [9.6, 1.6, 0.01, 1.6] },
-    "<Demolido>":        { pena: 2, traco: [1.5, 1.0] },
-    "<Projeção>":        { pena: 2, traco: [6.0, 1.5] },
+    "<Linhas ocultas>":  { pena: 2, traco: [4.7625, 2.38125] },
+    "<Linha de centro>": { pena: 1, traco: [20, 5, 10, 5] },
+    "<Demolido>":        { pena: 2, traco: [3.2, 1.6] },
+    "<Projeção>":        { pena: 2, traco: [2.38125, 1.5875] },
     "<Linhas invisíveis>": { pena: 1, traco: null, invisivel: true }
   };
   /* ===================================================== PADRÕES DE PREENCHIMENTO
@@ -856,12 +859,12 @@
     { id: "traco-ponto", nome: "Traço-ponto (9,6 / 1,6 / ponto / 1,6)", mm: [9.6, 1.6, 0.2, 1.6] },
     { id: "pontilhada", nome: "Pontilhada (ponto / 1 mm)", mm: [0.2, 1] },
     { id: "traco-dois-pontos", nome: "Traço-dois-pontos", mm: [9.6, 1.6, 0.2, 1.6, 0.2, 1.6] },
-    { id: "oculta", nome: "Oculta (tracejada)", mm: [3, 1.5] },
-    { id: "projecao", nome: "Projeção (tracejada longa)", mm: [6, 1.5] },
-    { id: "centro", nome: "Centro (traço-ponto)", mm: [9.6, 1.6, 0.2, 1.6] },
-    { id: "eixo", nome: "Eixo (traço-ponto)", mm: [9.6, 1.6, 0.2, 1.6] },
+    { id: "oculta", nome: "Oculta (tracejada)", mm: [4.7625, 2.38125] },
+    { id: "projecao", nome: "Projeção (tracejada)", mm: [2.38125, 1.5875] },
+    { id: "centro", nome: "Centro (traço longo e curto)", mm: [20, 5, 10, 5] },
+    { id: "eixo", nome: "Eixo (traço longo e curto)", mm: [12.7, 3.175, 3.175, 3.175] },
     { id: "corte", nome: "Plano de corte (traço-ponto)", mm: [9.6, 1.6, 0.2, 1.6] },
-    { id: "demolido", nome: "Demolido (tracejado curto)", mm: [1.5, 1] },
+    { id: "demolido", nome: "Demolido (tracejado curto)", mm: [3.2, 1.6] },
     { id: "limite", nome: "Limite (traço-dois-pontos)", mm: [9.6, 1.6, 0.2, 1.6, 0.2, 1.6] }
   ];
   var PONTO_MM = 0.2;

@@ -973,7 +973,7 @@
       res.arestas.forEach(function (ar) {
         var ifc = pt.ifc[ar.id] || "IFCPIPESEGMENT";
         L.push(ar.seg.slice()); LI.push(ifc);
-        if (pt.tag) LU.push({ t: ifc, u: "edit:" + ar.id, inst: ar.papel === "louca" ? { k: "p5louca", pena: 1, cor: "#8c8c8c", padrao: "continua" } : (ar.sil ? { k: "p5silhueta", pena: 2, cor: "#1c1c1c", padrao: "continua" } : { k: "p5aresta", pena: 1, cor: "#1c1c1c", padrao: "continua" }) });
+        if (pt.tag) LU.push({ t: ifc, u: "edit:" + ar.id, inst: ar.papel === "louca" ? { k: "p5louca", pena: 1, cor: "#8c8c8c", padrao: "continua" } : (ar.sil ? { k: "p5silhueta", pena: 1, cor: "#1c1c1c", padrao: "continua" } : { k: "p5aresta", pena: 1, cor: "#1c1c1c", padrao: "continua" }) });
       });
       /* ⚠ sem splice.apply: com ~195 mil arestas o apply estoura o limite de argumentos (a sombra não entrava e a vista
          ficava "desenhando" para sempre — e2e 16/11/2026) */

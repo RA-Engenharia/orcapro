@@ -512,9 +512,9 @@
   /* penas de PAPEL (mm, NBR 8403) por jogo da vista: as mesmas no PDF e no DXF
      (js/bimdxf.js lê daqui; o teste confere a cópia dele) */
   var PENAS_PAPEL = {
-    fina:   { corte: 0.35, vista: 0.13, cota: 0.13, marca: 0.18 },
-    media:  { corte: 0.50, vista: 0.18, cota: 0.13, marca: 0.25 },
-    grossa: { corte: 0.70, vista: 0.25, cota: 0.18, marca: 0.35 }
+    fina:   { corte: 0.35, vista: 0.13, cota: 0.13, marca: 0.13 },
+    media:  { corte: 0.50, vista: 0.18, cota: 0.18, marca: 0.18 },
+    grossa: { corte: 0.70, vista: 0.25, cota: 0.25, marca: 0.25 }
   };
   var TITULO_VISTA_H = 12;   /* mm abaixo do quadro: o título da vista (círculo, nome, escala) */
 

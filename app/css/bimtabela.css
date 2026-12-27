@@ -46,7 +46,7 @@
 }
 
 /* ---------- identificadores na planta (desenho técnico) ---------- */
-.d2-ident-tx { fill: var(--d2-tinta); font-family: var(--fonte); font-weight: var(--p-forte); }
+.d2-ident-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); font-weight: var(--p-forte); }
 .d2-ident-moldura { fill: var(--d2-papel); stroke: var(--d2-tinta); }
 .d2-ident-alvo { fill: transparent; stroke: none; cursor: pointer; }
 .d2-ident:hover .d2-ident-alvo { fill: var(--d2-sel); fill-opacity: .1; }

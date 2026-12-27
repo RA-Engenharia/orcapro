@@ -31,13 +31,13 @@
   /* NBR 8403 — as mesmas penas do papel da prancha (js/prancha.js PENAS_PAPEL;
      o teste confere que as duas tabelas são iguais) */
   var PENAS_PADRAO = {
-    fina:   { corte: 0.35, vista: 0.13, cota: 0.13, marca: 0.18 },
-    media:  { corte: 0.50, vista: 0.18, cota: 0.13, marca: 0.25 },
-    grossa: { corte: 0.70, vista: 0.25, cota: 0.18, marca: 0.35 }
+    fina:   { corte: 0.35, vista: 0.13, cota: 0.13, marca: 0.13 },
+    media:  { corte: 0.50, vista: 0.18, cota: 0.18, marca: 0.18 },
+    grossa: { corte: 0.70, vista: 0.25, cota: 0.25, marca: 0.25 }
   };
   function penas() { return (global.Prancha && global.Prancha.PENAS_PAPEL) || PENAS_PADRAO; }
   /* cor ACI pela espessura (centésimos de mm) */
-  var COR_LW = { 13: 8, 18: 9, 25: 4, 35: 3, 50: 2, 70: 1 };
+  var COR_LW = { 9: 8, 13: 8, 18: 9, 25: 4, 35: 3, 50: 2, 70: 1 };
   var LW_VALIDOS = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
   function lwDe(mm) {
     var c = Math.round(mm * 100), m = LW_VALIDOS[0];
@@ -262,10 +262,10 @@
     var lts = [["ByBlock", hLt.BYBLOCK, []], ["ByLayer", hLt.BYLAYER, []], ["Continuous", hLt.CONTINUOUS, []],
       /* padrões RA (NBR 8403) em mm de papel — o $LTSCALE leva para a escala do modelo */
       ["TRACEJADO", hLt.TRACEJADO, [4, -1.5]], ["TRACO-PONTO", hLt["TRACO-PONTO"], [8, -1.5, 1, -1.5]],
-      /* ACIMA DO CORTE: o tracejado LONGO de projeção (data/estilos-objeto-ra.json "projecao", 6 / 1,5 mm) */
-      ["PROJECAO", hLt.PROJECAO, [6, -1.5]],
-      /* FASES (P10): o tracejado CURTO do demolido (Padrão RA "demolido", 1,5 / 1 mm) */
-      ["DEMOLIDO", hLt.DEMOLIDO, [1.5, -1]]];
+      /* ACIMA DO CORTE: o tracejado de projeção (data/estilos-objeto-ra.json "projecao", 2,38 / 1,59 mm) */
+      ["PROJECAO", hLt.PROJECAO, [2.38125, -1.5875]],
+      /* FASES (P10): o tracejado CURTO do demolido (Padrão RA "demolido", 3,2 / 1,6 mm) */
+      ["DEMOLIDO", hLt.DEMOLIDO, [3.2, -1.6]]];
     if (LAY) Object.keys(doc.ltypes || {}).forEach(function (n) { lts.push([n, hLtDin[n], doc.ltypes[n], "Tracejado RA (mm de papel)"]); });
     tabela("LTYPE", lts.length, function () {
       lts.forEach(function (lt) {

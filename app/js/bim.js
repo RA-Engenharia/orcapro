@@ -809,8 +809,8 @@ function montar(host, opts) {
   // v1.1.82 — TEMA de cores da interface do BIM (escolha do usuário; 'revit' = tema grafite, cinza escuro)
   var TEMAS = {
     orcapro: { nome: 'OrçaPRO', ativo: '#16a34a', bar: 'linear-gradient(180deg,rgba(15,39,64,.9),rgba(15,39,64,0))', painel: 'rgba(15,39,64,.97)', borda: '#24435f', texto: '#dbe8f5', fundo: 'radial-gradient(120% 120% at 50% 0%, #16324f 0%, #0b1a2b 70%)' },
-    revit: { nome: 'Grafite', ativo: '#1858A8', bar: 'linear-gradient(180deg,rgba(59,68,75,.96),rgba(59,68,75,0))', painel: 'rgba(42,49,56,.97)', borda: '#565f66', texto: '#e8eaec', fundo: '#121417' },   /* escuro = preto liso (sem degradê azulado): pedido de 13/11/2026 */
-    claro: { nome: 'Claro', ativo: '#0e7490', bar: 'linear-gradient(180deg,rgba(235,241,247,.95),rgba(235,241,247,0))', painel: 'rgba(248,250,252,.98)', borda: '#c4d0dc', texto: '#1a2b3c', fundo: '#eef0f2' }
+    revit: { nome: 'Grafite', ativo: '#1858A8', bar: 'linear-gradient(180deg,rgba(59,68,75,.96),rgba(59,68,75,0))', painel: 'rgba(42,49,56,.97)', borda: '#565f66', texto: '#e8eaec', fundo: '#222933' },   /* escuro liso, o MESMO papel do desenho 2D (css/bim-revit.css --d2-papel): pedido de 26/12/2026; de 13/11 até aqui era preto */
+    claro: { nome: 'Claro', ativo: '#0e7490', bar: 'linear-gradient(180deg,rgba(235,241,247,.95),rgba(235,241,247,0))', painel: 'rgba(248,250,252,.98)', borda: '#c4d0dc', texto: '#1a2b3c', fundo: '#ffffff' }
   };
   var temaId = 'orcapro';
   try { var t0 = localStorage.getItem('orcapro:bim:tema'); if (t0 && TEMAS[t0]) temaId = t0; } catch (_) {}
@@ -13284,7 +13284,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             var iniLS = linhas.length;
             rS.arestas.forEach(function (ar) {
               linhas.push(ar.seg.slice()); linhasIfc.push((elsS[ar.id] || {}).ifc || 'IFCPIPESEGMENT'); instVet.linhas++;
-              if (p6Tag) linhasUd.push({ t: (elsS[ar.id] || {}).ifc || 'IFCPIPESEGMENT', u: 'edit:' + ar.id, inst: ar.papel === 'louca' ? { k: 'p5louca', pena: 1, cor: '#8c8c8c', padrao: 'continua' } : (ar.sil ? { k: 'p5silhueta', pena: 2, cor: '#1c1c1c', padrao: 'continua' } : { k: 'p5aresta', pena: 1, cor: '#1c1c1c', padrao: 'continua' }) });   /* a silhueta na pena 2 (a referência tem 0,22 mm de papel), a dobra na 1 */
+              if (p6Tag) linhasUd.push({ t: (elsS[ar.id] || {}).ifc || 'IFCPIPESEGMENT', u: 'edit:' + ar.id, inst: ar.papel === 'louca' ? { k: 'p5louca', pena: 1, cor: '#8c8c8c', padrao: 'continua' } : (ar.sil ? { k: 'p5silhueta', pena: 1, cor: '#1c1c1c', padrao: 'continua' } : { k: 'p5aresta', pena: 1, cor: '#1c1c1c', padrao: 'continua' }) });   /* a silhueta na pena 2 (a referência tem 0,22 mm de papel), a dobra na 1 */
             });
             /* C3: a vista saiu SEM a sombra pronta — o que o Bim2D precisa para pôr a sombra no lugar quando o Worker
                responder, sem extrair a vista de novo (Bim2D._aplicarSombra): onde as arestas da sombra começam nas linhas e
@@ -13319,7 +13319,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           if (rI && rI.ok) {
             /* o registro (peça do sistema) em contorno PRETO fino, como a conexão; a louça e o equipamento em MEIO-TOM, atrás
                (chave "fundo": desenhada antes dos cortes — js/bimmodelovista.js classificar) */
-            var estS = function (u) { if (sisDe[u]) return { k: 'p4acess', pena: 2, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 2 }; };
+            var estS = function (u) { if (sisDe[u]) return { k: 'p4acess', pena: 1, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 1 }; };
             /* DETALHE com sombra: a louça vem de lá (inteira e escondendo o que está atrás); o traço cortado dela sai daqui */
             var doDetalhe = function (u) { return !!(def.instDetalhe && instVet.sombra && idLoucaV[String(u || '').replace(/^edit:/, '')]); };
             var idLoucaV = {};

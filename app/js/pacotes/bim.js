@@ -13607,9 +13607,9 @@ return { tipo: 'vista', vistaId: txt(v.id), origemVista: txt(v.origemId), x: cl.
 return normalizar({ nome: o.nome, formato: formato, orientacao: orient, carimbo: o.carimbo, coluna: o.coluna, folhas: folhas, origem: 'vistas' });
 }
 var PENAS_PAPEL = {
-fina: { corte: 0.35, vista: 0.13, cota: 0.13, marca: 0.18 },
-media: { corte: 0.50, vista: 0.18, cota: 0.13, marca: 0.25 },
-grossa: { corte: 0.70, vista: 0.25, cota: 0.18, marca: 0.35 }
+fina: { corte: 0.35, vista: 0.13, cota: 0.13, marca: 0.13 },
+media: { corte: 0.50, vista: 0.18, cota: 0.18, marca: 0.18 },
+grossa: { corte: 0.70, vista: 0.25, cota: 0.25, marca: 0.25 }
 };
 var TITULO_VISTA_H = 12;
 function viewport(b, o) {
@@ -107888,21 +107888,22 @@ var BASE_COTA = { fonte: "Arial", texto: 2.5, pena: 1, penaMarca: 4, marca: "obl
 extLinha: 1.5, extChamada: 1.5, intervalo: 1.0, deslocTexto: 0.8, unidade: "m", casas: 2,
 prefixo: "", sufixo: "", textoEq: "EQ", fundo: "Transparente", sequencia: "Contínuo",
 negrito: false, italico: false, sublinhado: false, fatorLargura: 1, cor: "" };
+function c3(extra) { var o = { texto: 3, tamMarca: 3, extLinha: 3, extChamada: 3, intervalo: 2 }; Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; }); return o; }
 function tipoC(id, nome, estilo, extra) {
 var o = clone(BASE_COTA); o.id = id; o.nome = nome; o.estilo = estilo; o.ra = true;
 Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; });
 return o;
 }
 var TIPOS_COTA = [
-tipoC("linear", "Linear - 2,5 mm Arial", "Linear"),
+tipoC("linear", "Linear - 3 mm Arial", "Linear", c3()),
 tipoC("linear-cm", "Linear - 2,5 mm Arial (cm)", "Linear", { texto: 2.5, unidade: "cm", casas: 0 }),
-tipoC("linear-centro", "Linear com centro - 2,5 mm Arial", "Linear", { centro: true }),
+tipoC("linear-centro", "Linear com centro - 3 mm Arial", "Linear", c3({ centro: true })),
 tipoC("linear-mm", "Linear - 2,5 mm Arial (mm)", "Linear", { unidade: "mm", casas: 0 }),
 tipoC("linear-ponto", "Linear - 2,5 mm Arial (ponto)", "Linear", { marca: "ponto" }),
-tipoC("angular", "Angular - 2,5 mm Arial", "Angular", { casas: 2 }),
-tipoC("radial", "Radial - 2,5 mm Arial", "Radial", { marca: "seta", prefixo: "R " }),
-tipoC("diametro", "Diâmetro - 2,5 mm Arial", "Diametro", { marca: "seta", prefixo: "Ø " }),
-tipoC("arco", "Comprimento do arco - 2,5 mm Arial", "ComprimentoDoArco"),
+tipoC("angular", "Angular - 3 mm Arial", "Angular", c3({ casas: 2 })),
+tipoC("radial", "Radial - 3 mm Arial", "Radial", c3({ marca: "seta", prefixo: "R " })),
+tipoC("diametro", "Diâmetro - 3 mm Arial", "Diametro", c3({ marca: "seta", prefixo: "Ø " })),
+tipoC("arco", "Comprimento do arco - 3 mm Arial", "ComprimentoDoArco", c3()),
 tipoC("elevacao", "Cota de elevação - Triângulo RA", "CotaDeElevacao", { simbolo: "triangulo", casas: 2 }),
 tipoC("elevacao-alvo", "Alvo (Projeto)", "CotaDeElevacao", { simbolo: "alvo", casas: 2 }),
 tipoC("inclinacao", "Inclinação - Seta", "InclinacaoDePonto", { casas: 1, sufixo: "%" })
@@ -107982,10 +107983,10 @@ var ESTILOS_LINHA = {
 "<Linhas>": { pena: 2, traco: null },
 "<Linhas médias>": { pena: 3, traco: null },
 "<Linhas grossas>": { pena: 5, traco: null },
-"<Linhas ocultas>": { pena: 2, traco: [3.0, 1.5] },
-"<Linha de centro>": { pena: 1, traco: [9.6, 1.6, 0.01, 1.6] },
-"<Demolido>": { pena: 2, traco: [1.5, 1.0] },
-"<Projeção>": { pena: 2, traco: [6.0, 1.5] },
+"<Linhas ocultas>": { pena: 2, traco: [4.7625, 2.38125] },
+"<Linha de centro>": { pena: 1, traco: [20, 5, 10, 5] },
+"<Demolido>": { pena: 2, traco: [3.2, 1.6] },
+"<Projeção>": { pena: 2, traco: [2.38125, 1.5875] },
 "<Linhas invisíveis>": { pena: 1, traco: null, invisivel: true }
 };
 var PADROES = {
@@ -108010,12 +108011,12 @@ var PADROES_LINHA = [
 { id: "traco-ponto", nome: "Traço-ponto (9,6 / 1,6 / ponto / 1,6)", mm: [9.6, 1.6, 0.2, 1.6] },
 { id: "pontilhada", nome: "Pontilhada (ponto / 1 mm)", mm: [0.2, 1] },
 { id: "traco-dois-pontos", nome: "Traço-dois-pontos", mm: [9.6, 1.6, 0.2, 1.6, 0.2, 1.6] },
-{ id: "oculta", nome: "Oculta (tracejada)", mm: [3, 1.5] },
-{ id: "projecao", nome: "Projeção (tracejada longa)", mm: [6, 1.5] },
-{ id: "centro", nome: "Centro (traço-ponto)", mm: [9.6, 1.6, 0.2, 1.6] },
-{ id: "eixo", nome: "Eixo (traço-ponto)", mm: [9.6, 1.6, 0.2, 1.6] },
+{ id: "oculta", nome: "Oculta (tracejada)", mm: [4.7625, 2.38125] },
+{ id: "projecao", nome: "Projeção (tracejada)", mm: [2.38125, 1.5875] },
+{ id: "centro", nome: "Centro (traço longo e curto)", mm: [20, 5, 10, 5] },
+{ id: "eixo", nome: "Eixo (traço longo e curto)", mm: [12.7, 3.175, 3.175, 3.175] },
 { id: "corte", nome: "Plano de corte (traço-ponto)", mm: [9.6, 1.6, 0.2, 1.6] },
-{ id: "demolido", nome: "Demolido (tracejado curto)", mm: [1.5, 1] },
+{ id: "demolido", nome: "Demolido (tracejado curto)", mm: [3.2, 1.6] },
 { id: "limite", nome: "Limite (traço-dois-pontos)", mm: [9.6, 1.6, 0.2, 1.6, 0.2, 1.6] }
 ];
 var PONTO_MM = 0.2;
@@ -131292,7 +131293,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = API;
 try {
 (function (global) {
 "use strict";
-var BimInstPadraoDados = {"origem":"convenção usual de mercado (levantada em template de referência)","levantadoEm":"2026-10-17","escalaBase":50,"sistemas":{"agua_fria":{"nome":"Água fria","abrev":"AF","grupo":"agua","cor":"#0080FF","de":"preenchimento do filtro 'SISTEMA - Água Fria' no modelo de referência","corPreenchimento":"#0080FF","corContorno":"#0000FF","pena":5,"mm":0.35,"penaFonte":null,"penaContorno":2,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Água fria e quente - Distribuição","filtroFonte":"SISTEMA - Água Fria","classificacao":"DomesticColdWater","porque":"filtro do sistema de distribuição de água fria no modelo de referência"},"agua_quente":{"nome":"Água quente","abrev":"AQ","grupo":"agua","cor":"#FF0000","de":"preenchimento do filtro 'SISTEMA - Água Quente' no modelo de referência","corPreenchimento":"#FF0000","corContorno":"#800000","pena":5,"mm":0.35,"penaFonte":null,"penaContorno":2,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Outro","filtroFonte":"SISTEMA - Água Quente","classificacao":"DomesticHotWater","porque":"o filtro de água quente aponta para o tipo de sistema de classificação água quente doméstica"},"esgoto":{"nome":"Esgoto","abrev":"ES","grupo":"esgoto","cor":"#008000","de":"preenchimento do filtro 'SISTEMA - Esgoto' no modelo de referência","corPreenchimento":"#008000","corContorno":"#000000","pena":6,"mm":0.5,"penaFonte":null,"penaContorno":2,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Sanitário","filtroFonte":"SISTEMA - Esgoto","classificacao":"Sanitary","porque":"filtro do sistema sanitário"},"ventilacao":{"nome":"Ventilação","abrev":"VE","grupo":"ventilacao","cor":"#C0C0C0","de":"preenchimento do filtro 'SISTEMA - Ventilação' no modelo de referência","corPreenchimento":"#C0C0C0","corContorno":"#000000","pena":4,"mm":0.25,"penaFonte":null,"penaContorno":2,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Ventilação","filtroFonte":"SISTEMA - Ventilação","classificacao":"Vent","porque":"filtro do sistema de ventilação"},"pluvial":{"nome":"Pluvial","abrev":"AP","grupo":"pluvial","cor":"#8080C0","de":"preenchimento do filtro 'SISTEMA - Pluvial' no modelo de referência","corPreenchimento":"#8080C0","corContorno":"#0000A0","pena":5,"mm":0.35,"penaFonte":null,"penaContorno":2,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Pluvial","filtroFonte":"SISTEMA - Pluvial","classificacao":"Sanitary","porque":"filtro do sistema pluvial"}},"padroesLinha":{},"filtros":{"padrao-sis-agua_fria":{"nome":"Sistema – Água fria","tipo":"sistema","fonte":"SISTEMA - Água Fria","ov":{"cor":"#0080FF"},"sistemas":["agua_fria"],"nomes":["Água fria"]},"padrao-sis-agua_quente":{"nome":"Sistema – Água quente","tipo":"sistema","fonte":"SISTEMA - Água Quente","ov":{"cor":"#FF0000"},"sistemas":["agua_quente"],"nomes":["Água quente"]},"padrao-sis-esgoto":{"nome":"Sistema – Esgoto","tipo":"sistema","fonte":"SISTEMA - Esgoto","ov":{"cor":"#008000"},"sistemas":["esgoto"],"nomes":["Esgoto"]},"padrao-sis-ventilacao":{"nome":"Sistema – Ventilação","tipo":"sistema","fonte":"SISTEMA - Ventilação","ov":{"cor":"#C0C0C0"},"sistemas":["ventilacao"],"nomes":["Ventilação"]},"padrao-sis-pluvial":{"nome":"Sistema – Pluvial","tipo":"sistema","fonte":"SISTEMA - Pluvial","ov":{"cor":"#8080C0"},"sistemas":["pluvial"],"nomes":["Pluvial"]},"padrao-aviso-erro":{"nome":"Aviso – inclinação abaixo da mínima ou sistemas misturados","tipo":"aviso","fonte":"AVISO - Pressão menor que 1","ov":{"cor":"#FFFF00","contorno":"#800000"},"verificacao":["inclinacao","misturado"],"descricao":"a fonte pinta de AMARELO o trecho que reprova no cálculo (pressão abaixo da mínima); o OrçaPRO usa a mesma cor para o que reprova na verificação: inclinação abaixo da mínima e sistemas misturados"},"padrao-aviso-falta":{"nome":"Aviso – desconectado (ponta solta, ponto sem tubo)","tipo":"aviso","fonte":"AVISO - Peso 0","ov":{"cor":"#FF00FF","contorno":"#FF00FF"},"verificacao":["ponta","conector","acessorio"],"descricao":"a fonte pinta de MAGENTA o que está sem dado ou sem ligação (peso zero, falta de comprimento equivalente); o OrçaPRO usa a mesma cor para ponta solta e ponto sem tubo"},"padrao-aviso-barra":{"nome":"Aviso – tubo maior que uma barra","tipo":"aviso","fonte":"TUBO MAIOR QUE 6M","ov":{"cor":"#FF8000","contorno":"#FF8000"},"verificacao":["tuboLongo"],"descricao":"a fonte destaca em LARANJA o tubo mais comprido que a barra comercial","limite_m":6.1},"padrao-meio-tom-arquitetura":{"nome":"Meio-tom – arquitetura e louças","tipo":"meioTom","fonte":"ARQ - Paredes","ov":{"meioTom":true},"categorias":["OST_Walls","OST_Floors","OST_PlumbingFixtures","OST_Furniture","OST_Casework"],"descricao":"a fonte deixa paredes, pisos e peças sanitárias em cinza com transparência 70–80 % nas plantas de instalações"}},"modelos":{"inst-planta-completo":{"id":"inst-planta-completo","nome":"Instalações – planta completa","tipoVista":"planta","fonte":"HIDRO - COMPLETO","porque":"planta de coordenação hidrossanitária: todos os sistemas","sistemas":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_DuctCurves":{"visivel":false},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Furniture":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}},"faixa":{"sup":3,"corte":2.1,"inf":-1,"prof":-1}},"tela3d":null},"inst-planta-agua":{"id":"inst-planta-agua","nome":"Instalações – planta de água fria e quente","tipoVista":"planta","fonte":"HIDRO - AF/AQ","porque":"esconde esgoto, ventilação e pluvial como a fonte","sistemas":["agua_fria","agua_quente"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_DuctCurves":{"visivel":false},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Furniture":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":false},"padrao-sis-ventilacao":{"visivel":false},"padrao-sis-pluvial":{"visivel":false}},"faixa":{"sup":3,"corte":2.1,"inf":-1,"prof":-1}},"tela3d":null},"inst-planta-esgoto":{"id":"inst-planta-esgoto","nome":"Instalações – planta de esgoto e pluvial","tipoVista":"planta","fonte":"HIDRO - ESG/PLUV","porque":"esconde a água como a fonte","sistemas":["esgoto","ventilacao","pluvial"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_DuctCurves":{"visivel":false},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Furniture":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":false},"padrao-sis-agua_quente":{"visivel":false},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}},"faixa":{"sup":3,"corte":2.1,"inf":-1,"prof":-1}},"tela3d":null},"inst-isometrico":{"id":"inst-isometrico","nome":"Instalações – isométrico","tipoVista":"isometrico","fonte":"ISOMÉTRICO","porque":"vista 3D isométrica da fonte com o modelo de cálculo aplicado","sistemas":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_GenericModel":{"visivel":false},"OST_DuctCurves":{"visivel":false},"OST_Furniture":{"meioTom":true},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}}},"tela3d":{"modoCor":"sistema","vistaInstalacoes":true}},"inst-3d-coordenacao":{"id":"inst-3d-coordenacao","nome":"Instalações – 3D de coordenação","tipoVista":"3d","fonte":"3D","porque":"3D da fonte; no OrçaPRO, com a arquitetura translúcida da vista Instalações","sistemas":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"coordenacao","estiloVisual":"linhasOcultas","vg":{"OST_GenericModel":{"visivel":false},"OST_DuctCurves":{"visivel":false},"OST_Furniture":{"meioTom":true},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}}},"tela3d":{"modoCor":"sistema","vistaInstalacoes":true}},"inst-detalhe":{"id":"inst-detalhe","nome":"Instalações – detalhe","tipoVista":"chamada","fonte":"VISTA","porque":"a fonte não tem vista de detalhe própria: o detalhe nasce da vista de elevação dela (1:25, detalhe fino)","sistemas":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"valores":{"escala":25,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_GenericModel":{"visivel":false},"OST_DuctCurves":{"visivel":false},"OST_Furniture":{"meioTom":true},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}}},"tela3d":null}},"planta":{"conexao":{"categoria":"OST_PipeFitting","preenchimento":"#FFFFFF","contorno":"#000000","pena":2,"mm":0.13,"hachura":null,"de":"filtros de conexões do modelo de referência: padrão de superfície OCULTO (a conexão fica branca) e o contorno na pena da categoria"},"caixa":{"categoria":"OST_PlumbingFixtures","preenchimento":"#808080","contorno":"#000000","pena":2,"mm":0.13,"hachura":"Preenchimento sólido 50 %","de":"filtro de caixas de esgoto do modelo de referência: cinza com transparência 50 %, contorno preto pena 2"}},"ordemLegenda":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"rotulos":{"tubo":{"porSistema":{"esgoto":{"formato":"ø{dn}[ i={i}%]"},"pluvial":{"formato":"ø{dn}[ i={i}%]"}},"porGrupo":{"agua":{"formato":"ø{dn}"}},"padrao":{"formato":"ø{dn}"},"vertical":{"formato":"ø{dn}"},"casasInclinacao":1,"casasComprimento":2,"de":"etiqueta de tubo da fonte: ø + DN; nos tipos com seta de sentido, ' i=' + inclinação; comprimento num tipo à parte"},"peca":{"formato":"{codigo}[ {dn}mm]","cor":"#FF0000","altura_mm":2},"pecas":{"caixa_sifonada":{"formato":"CS {dn}mm","cor":"#FF0000","altura_mm":2}},"setaFluxo":{"sistemas":["esgoto","pluvial"],"de":"tipos de etiqueta de tubo com seta (←↓ / ↑→) junto da inclinação"},"texto":{"altura_mm":1.75,"fonte":"Arial","cor":"#000000","de":"altura do rótulo da etiqueta de tubo da fonte"}},"semFonte":{"incendio":"o template tem tipos de sistema de incêndio, mas nenhum filtro de cor para eles: fica a cor RA (vermelho escuro)","dreno":"sem sistema de dreno de condensado no template: fica a cor RA","industrial":"sem fluido industrial no template: fica a cor RA","frigorigeno":"sem frigorígeno no template: fica a cor RA","eletrica":"template hidrossanitário: elétrica fica com a cor RA","ar":"template hidrossanitário: duto de ar fica com a cor RA","bandeja":"template hidrossanitário: eletrocalha fica com a cor RA"},"aplicacao":{"modoCorPadrao":"sistema","porque":"na vista Instalações a cor por SISTEMA do padrão é a leitura do projetista (esgoto verde, água fria azul, água quente vermelha); a cor do material continua a um clique e é a que mostra a obra"},"penas":{"escalaBase":50,"tabela":{"5":[0.13,0.18,0.25,0.35,0.49,0.7,0.98,1.19,1.4,1.68,1.96,2.24,2.52,2.8,3.36,3.92],"10":[0.13,0.18,0.25,0.35,0.49,0.7,0.98,1.19,1.4,1.68,1.96,2.24,2.52,2.8,3.36,3.92],"20":[0.11,0.16,0.22,0.3,0.42,0.6,0.84,1.02,1.2,1.44,1.68,1.92,2.16,2.4,2.88,3.36],"25":[0.1,0.15,0.21,0.29,0.4,0.57,0.81,0.98,1.15,1.38,1.61,1.84,2.07,2.3,2.76,3.22],"50":[0.09,0.13,0.18,0.25,0.35,0.5,0.7,0.85,1,1.2,1.4,1.6,1.8,2,2.4,2.8],"75":[0.08,0.12,0.16,0.23,0.32,0.45,0.63,0.77,0.9,1.08,1.26,1.44,1.62,1.8,2.16,2.52],"100":[0.07,0.1,0.14,0.2,0.28,0.4,0.56,0.68,0.8,0.96,1.12,1.28,1.44,1.6,1.92,2.24],"125":[0.07,0.1,0.14,0.19,0.26,0.38,0.52,0.64,0.75,0.9,1.05,1.2,1.35,1.5,1.8,2.1],"200":[0.06,0.08,0.12,0.16,0.23,0.33,0.45,0.55,0.65,0.78,0.91,1.04,1.17,1.3,1.56,1.82],"500":[0.05,0.07,0.09,0.13,0.18,0.25,0.35,0.43,0.5,0.6,0.7,0.8,0.9,1,1.2,1.4]}}};
+var BimInstPadraoDados = {"origem":"convenção usual de mercado (levantada em template de referência)","levantadoEm":"2026-10-17","escalaBase":50,"sistemas":{"agua_fria":{"nome":"Água fria","abrev":"AF","grupo":"agua","cor":"#0080FF","de":"preenchimento do filtro 'SISTEMA - Água Fria' no modelo de referência","corPreenchimento":"#0080FF","corContorno":"#0000FF","pena":3,"mm":0.35,"penaFonte":null,"penaContorno":1,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Água fria e quente - Distribuição","filtroFonte":"SISTEMA - Água Fria","classificacao":"DomesticColdWater","porque":"filtro do sistema de distribuição de água fria no modelo de referência"},"agua_quente":{"nome":"Água quente","abrev":"AQ","grupo":"agua","cor":"#FF0000","de":"preenchimento do filtro 'SISTEMA - Água Quente' no modelo de referência","corPreenchimento":"#FF0000","corContorno":"#800000","pena":3,"mm":0.35,"penaFonte":null,"penaContorno":1,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Outro","filtroFonte":"SISTEMA - Água Quente","classificacao":"DomesticHotWater","porque":"o filtro de água quente aponta para o tipo de sistema de classificação água quente doméstica"},"esgoto":{"nome":"Esgoto","abrev":"ES","grupo":"esgoto","cor":"#008000","de":"preenchimento do filtro 'SISTEMA - Esgoto' no modelo de referência","corPreenchimento":"#008000","corContorno":"#000000","pena":4,"mm":0.5,"penaFonte":null,"penaContorno":1,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Sanitário","filtroFonte":"SISTEMA - Esgoto","classificacao":"Sanitary","porque":"filtro do sistema sanitário"},"ventilacao":{"nome":"Ventilação","abrev":"VE","grupo":"ventilacao","cor":"#C0C0C0","de":"preenchimento do filtro 'SISTEMA - Ventilação' no modelo de referência","corPreenchimento":"#C0C0C0","corContorno":"#000000","pena":2,"mm":0.25,"penaFonte":null,"penaContorno":1,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Ventilação","filtroFonte":"SISTEMA - Ventilação","classificacao":"Vent","porque":"filtro do sistema de ventilação"},"pluvial":{"nome":"Pluvial","abrev":"AP","grupo":"pluvial","cor":"#8080C0","de":"preenchimento do filtro 'SISTEMA - Pluvial' no modelo de referência","corPreenchimento":"#8080C0","corContorno":"#0000A0","pena":3,"mm":0.35,"penaFonte":null,"penaContorno":1,"padrao":"continua","corMaterial":null,"transparencia":null,"fonte":"Pluvial","filtroFonte":"SISTEMA - Pluvial","classificacao":"Sanitary","porque":"filtro do sistema pluvial"}},"padroesLinha":{},"filtros":{"padrao-sis-agua_fria":{"nome":"Sistema – Água fria","tipo":"sistema","fonte":"SISTEMA - Água Fria","ov":{"cor":"#0080FF"},"sistemas":["agua_fria"],"nomes":["Água fria"]},"padrao-sis-agua_quente":{"nome":"Sistema – Água quente","tipo":"sistema","fonte":"SISTEMA - Água Quente","ov":{"cor":"#FF0000"},"sistemas":["agua_quente"],"nomes":["Água quente"]},"padrao-sis-esgoto":{"nome":"Sistema – Esgoto","tipo":"sistema","fonte":"SISTEMA - Esgoto","ov":{"cor":"#008000"},"sistemas":["esgoto"],"nomes":["Esgoto"]},"padrao-sis-ventilacao":{"nome":"Sistema – Ventilação","tipo":"sistema","fonte":"SISTEMA - Ventilação","ov":{"cor":"#C0C0C0"},"sistemas":["ventilacao"],"nomes":["Ventilação"]},"padrao-sis-pluvial":{"nome":"Sistema – Pluvial","tipo":"sistema","fonte":"SISTEMA - Pluvial","ov":{"cor":"#8080C0"},"sistemas":["pluvial"],"nomes":["Pluvial"]},"padrao-aviso-erro":{"nome":"Aviso – inclinação abaixo da mínima ou sistemas misturados","tipo":"aviso","fonte":"AVISO - Pressão menor que 1","ov":{"cor":"#FFFF00","contorno":"#800000"},"verificacao":["inclinacao","misturado"],"descricao":"a fonte pinta de AMARELO o trecho que reprova no cálculo (pressão abaixo da mínima); o OrçaPRO usa a mesma cor para o que reprova na verificação: inclinação abaixo da mínima e sistemas misturados"},"padrao-aviso-falta":{"nome":"Aviso – desconectado (ponta solta, ponto sem tubo)","tipo":"aviso","fonte":"AVISO - Peso 0","ov":{"cor":"#FF00FF","contorno":"#FF00FF"},"verificacao":["ponta","conector","acessorio"],"descricao":"a fonte pinta de MAGENTA o que está sem dado ou sem ligação (peso zero, falta de comprimento equivalente); o OrçaPRO usa a mesma cor para ponta solta e ponto sem tubo"},"padrao-aviso-barra":{"nome":"Aviso – tubo maior que uma barra","tipo":"aviso","fonte":"TUBO MAIOR QUE 6M","ov":{"cor":"#FF8000","contorno":"#FF8000"},"verificacao":["tuboLongo"],"descricao":"a fonte destaca em LARANJA o tubo mais comprido que a barra comercial","limite_m":6.1},"padrao-meio-tom-arquitetura":{"nome":"Meio-tom – arquitetura e louças","tipo":"meioTom","fonte":"ARQ - Paredes","ov":{"meioTom":true},"categorias":["OST_Walls","OST_Floors","OST_PlumbingFixtures","OST_Furniture","OST_Casework"],"descricao":"a fonte deixa paredes, pisos e peças sanitárias em cinza com transparência 70–80 % nas plantas de instalações"}},"modelos":{"inst-planta-completo":{"id":"inst-planta-completo","nome":"Instalações – planta completa","tipoVista":"planta","fonte":"HIDRO - COMPLETO","porque":"planta de coordenação hidrossanitária: todos os sistemas","sistemas":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_DuctCurves":{"visivel":false},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Furniture":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}},"faixa":{"sup":3,"corte":2.1,"inf":-1,"prof":-1}},"tela3d":null},"inst-planta-agua":{"id":"inst-planta-agua","nome":"Instalações – planta de água fria e quente","tipoVista":"planta","fonte":"HIDRO - AF/AQ","porque":"esconde esgoto, ventilação e pluvial como a fonte","sistemas":["agua_fria","agua_quente"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_DuctCurves":{"visivel":false},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Furniture":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":false},"padrao-sis-ventilacao":{"visivel":false},"padrao-sis-pluvial":{"visivel":false}},"faixa":{"sup":3,"corte":2.1,"inf":-1,"prof":-1}},"tela3d":null},"inst-planta-esgoto":{"id":"inst-planta-esgoto","nome":"Instalações – planta de esgoto e pluvial","tipoVista":"planta","fonte":"HIDRO - ESG/PLUV","porque":"esconde a água como a fonte","sistemas":["esgoto","ventilacao","pluvial"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_DuctCurves":{"visivel":false},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Furniture":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":false},"padrao-sis-agua_quente":{"visivel":false},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}},"faixa":{"sup":3,"corte":2.1,"inf":-1,"prof":-1}},"tela3d":null},"inst-isometrico":{"id":"inst-isometrico","nome":"Instalações – isométrico","tipoVista":"isometrico","fonte":"ISOMÉTRICO","porque":"vista 3D isométrica da fonte com o modelo de cálculo aplicado","sistemas":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_GenericModel":{"visivel":false},"OST_DuctCurves":{"visivel":false},"OST_Furniture":{"meioTom":true},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}}},"tela3d":{"modoCor":"sistema","vistaInstalacoes":true}},"inst-3d-coordenacao":{"id":"inst-3d-coordenacao","nome":"Instalações – 3D de coordenação","tipoVista":"3d","fonte":"3D","porque":"3D da fonte; no OrçaPRO, com a arquitetura translúcida da vista Instalações","sistemas":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"valores":{"escala":20,"nivelDetalhe":"alto","disciplina":"coordenacao","estiloVisual":"linhasOcultas","vg":{"OST_GenericModel":{"visivel":false},"OST_DuctCurves":{"visivel":false},"OST_Furniture":{"meioTom":true},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}}},"tela3d":{"modoCor":"sistema","vistaInstalacoes":true}},"inst-detalhe":{"id":"inst-detalhe","nome":"Instalações – detalhe","tipoVista":"chamada","fonte":"VISTA","porque":"a fonte não tem vista de detalhe própria: o detalhe nasce da vista de elevação dela (1:25, detalhe fino)","sistemas":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"valores":{"escala":25,"nivelDetalhe":"alto","disciplina":"hidraulica","estiloVisual":"linhasOcultas","vg":{"OST_GenericModel":{"visivel":false},"OST_DuctCurves":{"visivel":false},"OST_Furniture":{"meioTom":true},"OST_Walls":{"meioTom":true},"OST_Floors":{"meioTom":true},"OST_PlumbingFixtures":{"meioTom":true},"OST_Casework":{"meioTom":true}},"filtros":{"padrao-sis-agua_fria":{"visivel":true},"padrao-sis-agua_quente":{"visivel":true},"padrao-sis-esgoto":{"visivel":true},"padrao-sis-ventilacao":{"visivel":true},"padrao-sis-pluvial":{"visivel":true}}},"tela3d":null}},"planta":{"conexao":{"categoria":"OST_PipeFitting","preenchimento":"#FFFFFF","contorno":"#000000","pena":1,"mm":0.18,"hachura":null,"de":"filtros de conexões do modelo de referência: padrão de superfície OCULTO (a conexão fica branca) e o contorno na pena da categoria"},"caixa":{"categoria":"OST_PlumbingFixtures","preenchimento":"#808080","contorno":"#000000","pena":1,"mm":0.18,"hachura":"Preenchimento sólido 50 %","de":"filtro de caixas de esgoto do modelo de referência: cinza com transparência 50 %, contorno preto pena 2"}},"ordemLegenda":["agua_fria","agua_quente","esgoto","ventilacao","pluvial"],"rotulos":{"tubo":{"porSistema":{"esgoto":{"formato":"ø{dn}[ i={i}%]"},"pluvial":{"formato":"ø{dn}[ i={i}%]"}},"porGrupo":{"agua":{"formato":"ø{dn}"}},"padrao":{"formato":"ø{dn}"},"vertical":{"formato":"ø{dn}"},"casasInclinacao":1,"casasComprimento":2,"de":"etiqueta de tubo da fonte: ø + DN; nos tipos com seta de sentido, ' i=' + inclinação; comprimento num tipo à parte"},"peca":{"formato":"{codigo}[ {dn}mm]","cor":"#FF0000","altura_mm":2},"pecas":{"caixa_sifonada":{"formato":"CS {dn}mm","cor":"#FF0000","altura_mm":2}},"setaFluxo":{"sistemas":["esgoto","pluvial"],"de":"tipos de etiqueta de tubo com seta (←↓ / ↑→) junto da inclinação"},"texto":{"altura_mm":1.75,"fonte":"Arial","cor":"#000000","de":"altura do rótulo da etiqueta de tubo da fonte"}},"semFonte":{"incendio":"o template tem tipos de sistema de incêndio, mas nenhum filtro de cor para eles: fica a cor RA (vermelho escuro)","dreno":"sem sistema de dreno de condensado no template: fica a cor RA","industrial":"sem fluido industrial no template: fica a cor RA","frigorigeno":"sem frigorígeno no template: fica a cor RA","eletrica":"template hidrossanitário: elétrica fica com a cor RA","ar":"template hidrossanitário: duto de ar fica com a cor RA","bandeja":"template hidrossanitário: eletrocalha fica com a cor RA"},"aplicacao":{"modoCorPadrao":"sistema","porque":"na vista Instalações a cor por SISTEMA do padrão é a leitura do projetista (esgoto verde, água fria azul, água quente vermelha); a cor do material continua a um clique e é a que mostra a obra"},"penas":{"escalaBase":50,"tabela":{"10":[0.18,0.25,0.35,0.7,1,1.4,2,2.8,4,5,6,7,8,9,9,9],"20":[0.18,0.25,0.35,0.5,0.7,1,1.4,2,2.8,4,5,6,7,8,9,9],"50":[0.18,0.25,0.35,0.5,0.7,1,1.4,2,2.8,4,5,6,7,8,9,9],"100":[0.1,0.13,0.25,0.35,0.5,0.7,1,1.4,2,2.8,4,5,6,7,8,9],"200":[0.1,0.1,0.18,0.25,0.35,0.5,0.7,1,1.4,2,2.8,4,5,6,7,8],"500":[0.1,0.1,0.1,0.18,0.25,0.35,0.5,0.7,1,1.4,2,2.8,4,5,6,7]}}};
 if (typeof module !== "undefined" && module.exports) module.exports = BimInstPadraoDados;
 global.BimInstPadraoDados = BimInstPadraoDados;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -139054,18 +139055,18 @@ alto: "Tudo em 3D: tubo com diâmetro real e bolsa"
 var PADRAO_VISTA = { "3d": "alto", planta: "alto", forro: "medio", estrutural: "medio", corte: "alto", elevacao: "alto",
 isometrico: "baixo", desenho: "alto", chamada: "alto" };
 var ESTILO_SIS = {
-agua_fria: { cor: "#0080FF", mm: 0.35, pena: 5, padrao: "continua" },
-agua_quente: { cor: "#FF0000", mm: 0.35, pena: 5, padrao: "continua" },
-esgoto: { cor: "#008000", mm: 0.50, pena: 6, padrao: "continua" },
-ventilacao: { cor: "#808080", mm: 0.25, pena: 4, padrao: "continua" },
-pluvial: { cor: "#8080C0", mm: 0.35, pena: 5, padrao: "continua" },
-incendio: { cor: "#C62828", mm: 0.35, pena: 5, padrao: "continua" },
-industrial: { cor: "#6D4C41", mm: 0.35, pena: 5, padrao: "continua" },
-gas: { cor: "#C9A400", mm: 0.35, pena: 5, padrao: "continua" },
-dreno: { cor: "#5DADE2", mm: 0.25, pena: 4, padrao: "oculta" },
-eletrica: { cor: "#F2B600", mm: 0.25, pena: 4, padrao: "continua" }
+agua_fria: { cor: "#0080FF", mm: 0.35, pena: 3, padrao: "continua" },
+agua_quente: { cor: "#FF0000", mm: 0.35, pena: 3, padrao: "continua" },
+esgoto: { cor: "#008000", mm: 0.50, pena: 4, padrao: "continua" },
+ventilacao: { cor: "#808080", mm: 0.25, pena: 2, padrao: "continua" },
+pluvial: { cor: "#8080C0", mm: 0.35, pena: 3, padrao: "continua" },
+incendio: { cor: "#C62828", mm: 0.35, pena: 3, padrao: "continua" },
+industrial: { cor: "#6D4C41", mm: 0.35, pena: 3, padrao: "continua" },
+gas: { cor: "#C9A400", mm: 0.35, pena: 3, padrao: "continua" },
+dreno: { cor: "#5DADE2", mm: 0.25, pena: 2, padrao: "oculta" },
+eletrica: { cor: "#F2B600", mm: 0.25, pena: 2, padrao: "continua" }
 };
-var PENA_SIMBOLO = { mm: 0.25, pena: 4 }, PENA_CONTORNO = { mm: 0.18, pena: 3, cor: "#3c4046" };
+var PENA_SIMBOLO = { mm: 0.25, pena: 2 }, PENA_CONTORNO = { mm: 0.18, pena: 1, cor: "#3c4046" };
 var SIMBOLO_MM = 2.5, ESCALA_PADRAO = 50, LADOS_CIRCULO = 20;
 function norm(n, padrao) { return NIVEIS[n] ? n : (NIVEIS[padrao] ? padrao : "medio"); }
 function padraoVista(tipo) { return PADRAO_VISTA[tipo] || "medio"; }
@@ -139104,7 +139105,7 @@ function classeDaCategoria(cat) { return CAT_CLASSE[cat] || null; }
 function estiloSistema(sis) {
 var e = ESTILO_SIS[sis], I = BI(), S = I && I.SISTEMAS ? I.SISTEMAS[sis] : null;
 if (e) return { cor: e.cor, mm: e.mm, pena: e.pena, padrao: e.padrao, contorno: e.contorno || null };
-return { cor: S && S.cor ? S.cor : "#404040", mm: 0.25, pena: 4, padrao: "continua", contorno: null };
+return { cor: S && S.cor ? S.cor : "#404040", mm: 0.25, pena: 2, padrao: "continua", contorno: null };
 }
 function estiloSeg(s) {
 if (s.papel === "contorno") return { cor: PENA_CONTORNO.cor, mm: PENA_CONTORNO.mm, pena: PENA_CONTORNO.pena, padrao: "continua", k: "contorno" };
@@ -139112,8 +139113,8 @@ var e = estiloSistema(s.sistema);
 if (s.contorno && e.contorno && (s.papel === "simbolo" || s.papel === "tubo")) return s.papel === "simbolo" ? { cor: e.contorno, mm: PENA_SIMBOLO.mm, pena: PENA_SIMBOLO.pena, padrao: "continua", k: "simboloC:" + s.sistema }
 : { cor: e.contorno, mm: PENA_SIMBOLO.mm, pena: PENA_SIMBOLO.pena, padrao: e.padrao, k: "tuboC:" + s.sistema };
 if (s.papel === "simbolo") return { cor: e.cor, mm: PENA_SIMBOLO.mm, pena: PENA_SIMBOLO.pena, padrao: "continua", k: "simbolo:" + s.sistema };
-if (s.papel === "forma") return { cor: "#000000", mm: PENA_CONTORNO.mm, pena: 2, padrao: "continua", k: "p4forma" };
-if (s.papel === "grade") return { cor: "#000000", mm: PENA_CONTORNO.mm, pena: 2, padrao: "continua", k: "p4grade" };
+if (s.papel === "forma") return { cor: "#000000", mm: PENA_CONTORNO.mm, pena: 1, padrao: "continua", k: "p4forma" };
+if (s.papel === "grade") return { cor: "#000000", mm: PENA_CONTORNO.mm, pena: 1, padrao: "continua", k: "p4grade" };
 return { cor: e.cor, mm: e.mm, pena: e.pena, padrao: e.padrao, k: "tubo:" + s.sistema };
 }
 function P(v) { return Array.isArray(v) ? [+v[0], +v[1], +v[2]] : [+v.x, +v.y, +v.z]; }
@@ -150950,9 +150951,9 @@ try {
 (function (global) {
 "use strict";
 var PENAS = {
-fina: { rotulo: "Fina", corte: 1.6, vista: 0.55, cota: 0.6, marca: 0.9 },
-media: { rotulo: "Média", corte: 2.4, vista: 0.9, cota: 0.8, marca: 1.2 },
-grossa: { rotulo: "Grossa", corte: 3.4, vista: 1.3, cota: 1.1, marca: 1.6 }
+fina: { rotulo: "Fina", corte: 1.32, vista: 0.5, cota: 0.5, marca: 0.5 },
+media: { rotulo: "Média", corte: 1.89, vista: 0.68, cota: 0.68, marca: 0.68 },
+grossa: { rotulo: "Grossa", corte: 2.65, vista: 0.95, cota: 0.95, marca: 0.95 }
 };
 var FATOR_PENA = { fina: 0.7, media: 1, grossa: 1.4 };
 function fatorPena(p) { return FATOR_PENA[p] || 1; }
@@ -150963,7 +150964,7 @@ cinza: "Cinza sólido", preto: "Preto sólido", vazio: "Branco (vazio, só conto
 var PREENCH_SOLIDOS = { solido: "#3a3a3a", preto: "#111111", cinza: "#cfd3d8" };
 var PREENCH_PADROES = { hachura: "d2-hach", cruzada: "d2-hach-x", concreto: "d2-hach-c", tijolo: "d2-hach-t" };
 function defPreenchimento(chave, k) {
-var t = "#1a1a1a", q = function (v) { return n4(v * k); };
+var t = "#000000", q = function (v) { return n4(v * k); };
 if (chave === "cruzada") return '<pattern id="d2-hach-x" patternUnits="userSpaceOnUse" width="' + q(2.4) + '" height="' + q(2.4) + '" patternTransform="rotate(45)">' +
 '<line x1="0" y1="0" x2="0" y2="' + q(2.4) + '" stroke="' + t + '" stroke-width="' + q(0.16) + '"/><line x1="0" y1="0" x2="' + q(2.4) + '" y2="0" stroke="' + t + '" stroke-width="' + q(0.16) + '"/></pattern>';
 if (chave === "concreto") return '<pattern id="d2-hach-c" patternUnits="userSpaceOnUse" width="' + q(4) + '" height="' + q(4) + '">' +
@@ -151013,7 +151014,7 @@ function evDe(e) { return (e && ESTILOS_VISTA[e.estiloVista]) || {}; }
 var RE_CONSTROI = /^(IFC(WALL|COLUMN|BEAM|SLAB|ROOF|STAIR|RAMP|RAILING|FOOTING|PILE|MEMBER|PLATE|CURTAINWALL|DOOR|WINDOW|COVERING|BUILDINGELEMENTPART)|PAREDE|PILAR|VIGA|LAJE)/i;
 function estiloPadrao() {
 return { escala: 50, pena: "media", preenchimento: "hachura", cotas: true, marcaCota: "obliquo",
-textoCota: 2.5, unidade: "m", casas: 2, cotaParcial: true, niveis: true, marcasCorte: true, titulo: true,
+textoCota: 3, unidade: "m", casas: 2, cotaParcial: true, niveis: true, marcasCorte: true, titulo: true,
 identAmbiente: true, esquemaCores: "nenhum",
 convencao: "padrao",
 corteForcado: false,
@@ -151028,7 +151029,7 @@ if (!PREENCHIMENTOS[o.preenchimento]) o.preenchimento = "hachura";
 if (!MARCAS_COTA[o.marcaCota]) o.marcaCota = "obliquo";
 if (!UNIDADES[o.unidade]) o.unidade = "m";
 o.escala = Math.max(1, +o.escala || 50);
-o.textoCota = Math.max(1, Math.min(6, +o.textoCota || 2.5));
+o.textoCota = Math.max(1, Math.min(6, +o.textoCota || 3));
 o.casas = Math.max(0, Math.min(3, Math.round(+o.casas)));
 if (isNaN(o.casas)) o.casas = 2;
 o.cotas = !!o.cotas; o.cotaParcial = !!o.cotaParcial; o.niveis = !!o.niveis; o.marcasCorte = !!o.marcasCorte; o.titulo = !!o.titulo;
@@ -151240,13 +151241,21 @@ return '<text x="0" y="0" font-size="100"' + (ancora ? ' text-anchor="' + ancora
 ' transform="translate(' + n4(x) + " " + n4(y) + ")" + (rot ? " rotate(" + rot + ")" : "") + " scale(" + (Math.round(s * 1e7) / 1e7) + ')" class="' + cls + '"' + (extra || "") + ">" + conteudo + "</text>";
 }
 function svgCota(c, e, pena, ocup) {
-var k = e.escala / 1000, h = e.textoCota * k, ext = 2 * k, gap = 1.5 * k, tk = 1.6 * k;
+var k = e.escala / 1000, h = e.textoCota * k, ext = 3 * k, gap = 2 * k, tk = 1.5 * k;
 var sS = e.corCotas ? ' style="stroke:' + e.corCotas + '"' : "", sF = e.corCotas ? ' style="fill:' + e.corCotas + '"' : "";
 var s = "", t = esc(fmtMedida(c.valor, e)), mid = (c.a + c.b) / 2, sent = c.linha >= c.base ? 1 : -1;
 var wT = String(fmtMedida(c.valor, e)).length * h * 0.56, fora = wT + h * 0.5 > Math.abs(c.b - c.a), hi = Math.max(c.a, c.b), lo = Math.min(c.a, c.b);
+var fileira = null;
+if (fora && ocup) {
+var ch2 = c.eixo + "|" + Math.round(c.linha * 1e4) + "|2", tm2 = ocup[ch2] || (ocup[ch2] = []), f2 = h * 0.25;
+if (!tm2.some(function (q) { return mid - wT / 2 - f2 < q[1] && mid + wT / 2 + f2 > q[0]; })) {
+tm2.push([mid - wT / 2, mid + wT / 2]); fora = false;
+fileira = sent < 0 ? -(ext + 0.4 * k) : ext + 0.4 * k + h * 0.716;
+}
+}
 if (fora) mid = hi + ext + h * 0.4 + wT / 2;
 var chaveL = c.eixo + "|" + Math.round(c.linha * 1e4), folgaT = h * 0.3;
-if (ocup) {
+if (ocup && fileira === null) {
 var tomados = ocup[chaveL] || (ocup[chaveL] = []);
 var bate = function (m) { return tomados.some(function (q) { return m - wT / 2 - folgaT < q[1] && m + wT / 2 + folgaT > q[0]; }); };
 if (fora && bate(mid)) {
@@ -151272,20 +151281,20 @@ s += ln(c.a, c.base + sent * gap, c.a, y + sent * ext, pena.cota) + ln(c.b, c.ba
 s += ln(c.a - (e.marcaCota === "obliquo" ? ext : 0), y, c.b + (e.marcaCota === "obliquo" ? ext : 0), y, pena.cota);
 if (fora) s += mid > hi ? ln(hi, y, mid + wT / 2, y, pena.cota) : ln(mid - wT / 2, y, lo, y, pena.cota);
 s += marca(c.a, y, Math.PI) + marca(c.b, y, 0);
-s += txt(mid, y - 0.8 * k, h, t, "d2-cota-tx", "middle", 0, sF);
+s += txt(mid, fileira === null ? y - 0.8 * k : y + fileira, h, t, "d2-cota-tx", "middle", 0, sF);
 } else {
 var x = c.linha;
 s += ln(c.base + sent * gap, c.a, x + sent * ext, c.a, pena.cota) + ln(c.base + sent * gap, c.b, x + sent * ext, c.b, pena.cota);
 s += ln(x, c.a - (e.marcaCota === "obliquo" ? ext : 0), x, c.b + (e.marcaCota === "obliquo" ? ext : 0), pena.cota);
 if (fora) s += mid > hi ? ln(x, hi, x, mid + wT / 2, pena.cota) : ln(x, mid - wT / 2, x, lo, pena.cota);
 s += marca(x, c.a, -Math.PI / 2) + marca(x, c.b, Math.PI / 2);
-s += txt(x - 0.8 * k, mid, h, t, "d2-cota-tx", "middle", -90, sF);
+s += txt(fileira === null ? x - 0.8 * k : x + fileira, mid, h, t, "d2-cota-tx", "middle", -90, sF);
 }
 return '<g class="d2-cota' + (c.parcial ? " d2-parcial" : "") + '">' + s + "</g>";
 }
 function svgCotaAlinhada(c, e, pena) {
 var dx = c.b[0] - c.a[0], dy = c.b[1] - c.a[1], L = Math.sqrt(dx * dx + dy * dy); if (!(L > 1e-6)) return "";
-var k = e.escala / 1000, h = e.textoCota * k, ux = dx / L, uy = dy / L, nx = dy / L, ny = -dx / L, off = +c.off || 0, sg = off >= 0 ? 1 : -1, tk = 1.6 * k, gap = 1.5 * k, ext = 2 * k;
+var k = e.escala / 1000, h = e.textoCota * k, ux = dx / L, uy = dy / L, nx = dy / L, ny = -dx / L, off = +c.off || 0, sg = off >= 0 ? 1 : -1, tk = 2.1213 * k, gap = 2 * k, ext = 3 * k;
 var l1 = [c.a[0] + nx * off, c.a[1] + ny * off], l2 = [c.b[0] + nx * off, c.b[1] + ny * off];
 var sS = e.corCotas ? ' style="stroke:' + e.corCotas + '"' : "", sF = e.corCotas ? ' style="fill:' + e.corCotas + '"' : "";
 function ln(x1, y1, x2, y2, w) { return '<line x1="' + n4(x1) + '" y1="' + n4(y1) + '" x2="' + n4(x2) + '" y2="' + n4(y2) + '" stroke-width="' + w + '" ' + NS + sS + "/>"; }
@@ -151439,7 +151448,7 @@ function svgEixo(ex, cx, e, pena) {
 var k = e.escala / 1000, R = 4 * k, s = "", a = ex.a, b = ex.b, cent = [];
 if (!a) { a = [ex.x, cx.y1 + 4 * k]; b = [ex.x, cx.y0 - 4 * k]; }
 var dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / L, uy = dy / L;
-s += '<line x1="' + n4(a[0]) + '" y1="' + n4(a[1]) + '" x2="' + n4(b[0]) + '" y2="' + n4(b[1]) + '" stroke-width="' + pena.marca + '" ' + NS + tracoK([8, 1.5, 1, 1.5], k) + ' class="d2-eixo"/>';
+s += '<line x1="' + n4(a[0]) + '" y1="' + n4(a[1]) + '" x2="' + n4(b[0]) + '" y2="' + n4(b[1]) + '" stroke-width="' + pena.marca + '" ' + NS + tracoK([12.7, 3.175, 3.175, 3.175], k) + ' class="d2-eixo"/>';
 if (ex.a) cent = [[a[0] - ux * R, a[1] - uy * R], [b[0] + ux * R, b[1] + uy * R]]; else cent = [[b[0], b[1] - R]];
 cent.forEach(function (c) {
 s += '<circle cx="' + n4(c[0]) + '" cy="' + n4(c[1]) + '" r="' + n4(R) + '" stroke-width="' + pena.marca + '" ' + NS + ' class="d2-marca-circ"/>';
@@ -151466,7 +151475,7 @@ return L.map(function (n, q) { return { by: by[q], desloc: desl[q] }; });
 }
 function svgNivel(nv, cx, e, pena, lay) {
 var k = e.escala / 1000, x = cx.x1 + 22 * k, s = "", h = 2.5 * k, ly = lay || { by: nv.y - 1.6 * k, desloc: false };
-s += '<line x1="' + n4(cx.x0 - 3 * k) + '" y1="' + n4(nv.y) + '" x2="' + n4(x + 12 * k) + '" y2="' + n4(nv.y) + '" stroke-width="' + pena.cota + '" ' + NS + tracoK([4, 1.5], k) + ' class="d2-nivel-l"/>';
+s += '<line x1="' + n4(cx.x0 - 3 * k) + '" y1="' + n4(nv.y) + '" x2="' + n4(x + 12 * k) + '" y2="' + n4(nv.y) + '" stroke-width="' + pena.cota + '" ' + NS + tracoK([20, 5, 10, 5], k) + ' class="d2-nivel-l"/>';
 var t = 1.8 * k, rot = esc(nv.nome) + " " + esc(fmtCota(nv.cota != null ? nv.cota : -nv.y));
 function tri(px, py) { return '<path d="M' + n4(px) + " " + n4(py) + "L" + n4(px - t) + " " + n4(py - t * 1.4) + "L" + n4(px + t) + " " + n4(py - t * 1.4) + 'Z" class="d2-nivel-tri"/>'; }
 if (ly.desloc) {
@@ -151608,7 +151617,7 @@ if (aN) p.push('<path d="' + aN + '" fill="none" class="d2-corte d2-corte-novo" 
 p.push(svgFases(fase, d.linhasFase, pena, k, conv));
 if (conv && !semLeg) p.push(svgLegendaReforma(conv, vb, k, pena));
 if (d.portas && d.portas.length) p.push(svgPortas(d.portas, e, pena, extra && extra.p6 ? extra.p6 : null));
-if (!conv && d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto"));
+if (!conv && d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto", extra && extra.p6 && extra.p6.penas));
 if (blocos) p.push(blocos.svg);
 if (p6 && p6.cima) p.push('<g class="d2-p6 d2-p6-cima">' + p6.cima + "</g>");
 if (!p6 && d.instImagens) p.push(svgInstImagens(d.instImagens, d.instClip));
@@ -151769,15 +151778,15 @@ if (rec) { B.ext = B.ext.filter(function (l) { return !naBorda(l); }); B.int = B
 function d(L) { return L.map(function (l) { return "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); }).join(""); }
 return { ext: d(B.ext) + arcos, int: d(B.int), segs: B };
 }
-var MM_CONTORNO = 0.5, MM_DIVISA = 0.09;
-function svgBordas(lista) {
-var it = [], B, s = ""; lista.forEach(function (w) { (w.itens || []).forEach(function (i) { if (i.k === "camada" && i.hach !== "fino") it.push(i); }); }); if (!it.length) return "";
+var MM_CONTORNO = 0.5, MM_DIVISA = 0.18, PENA_CORTE = 4, PENA_FINA = 1;
+function svgBordas(lista, e, penas) {
+var it = [], B, s = "", mmC = penas ? p6PenaEf(penas, PENA_CORTE, e) : MM_CONTORNO, mmD = penas ? p6PenaEf(penas, PENA_FINA, e) : MM_DIVISA; lista.forEach(function (w) { (w.itens || []).forEach(function (i) { if (i.k === "camada" && i.hach !== "fino") it.push(i); }); }); if (!it.length) return "";
 B = bordasCamadas(it); function d(L) { return L.map(function (l) { return "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); }).join(""); }
-if (B.int.length) s += '<path d="' + d(B.int) + '" fill="none" class="d2-wf-divisa" data-mm="' + MM_DIVISA + '" stroke="#6f7780" stroke-width="' + n4(MM_DIVISA * 96 / 25.4) + '" ' + NS + "/>";
-if (B.ext.length) s += '<path d="' + d(B.ext) + '" fill="none" class="d2-wf-contorno" data-mm="' + MM_CONTORNO + '" stroke="#000000" stroke-linecap="square" stroke-width="' + n4(MM_CONTORNO * 96 / 25.4) + '" ' + NS + "/>";
+if (B.int.length) s += '<path d="' + d(B.int) + '" fill="none" class="d2-wf-divisa" data-mm="' + mmD + '" stroke="#000000" stroke-width="' + n4(mmD * 96 / 25.4) + '" ' + NS + "/>";
+if (B.ext.length) s += '<path d="' + d(B.ext) + '" fill="none" class="d2-wf-contorno" data-mm="' + mmC + '" stroke="#000000" stroke-linecap="square" stroke-width="' + n4(mmC * 96 / 25.4) + '" ' + NS + "/>";
 return s;
 }
-function svgWoodFrame(lista, e, pena, nivel) {
+function svgWoodFrame(lista, e, pena, nivel, penas) {
 if (!lista || !lista.length || nivel === "baixo") return "";
 var k = e.escala / 1000, alto = nivel !== "medio", cad = !!evDe(e).cam, s = '<g class="d2-wf' + (cad ? " d2-wf-cad" : "") + '" data-wf-nivel="' + (alto ? "alto" : "medio") + '">' + defsWoodFrame(k);
 var PADROES = { osb: 1, la: 1, gesso: 1, cimenticia: 1, ripa: 1, madeira: 1, alvenaria: 1, bloco: 1, concreto: 1, argamassa: 1, eps: 1, celular: 1 };
@@ -151822,7 +151831,7 @@ txt(mx, my, hT, esc(c.texto), "d2-cota-tx d2-wf-cota-tx", "middle", n4(ang), e.c
 }
 s += g + "</g>";
 });
-return s + (cad ? "" : svgBordas(lista)) + "</g>";
+return s + (cad ? "" : svgBordas(lista, e, penas)) + "</g>";
 }
 var FASE_SVG = {
 existente: { cor: "#8a8a8a", fill: "#e4e4e4", tr: "" },
@@ -152083,7 +152092,7 @@ var s = txt(x, y + 3 * k, 2.8 * k, "PROJEÇÕES", "d2-amb-leg-tit"), w = Math.ro
 (cats || []).forEach(function (c, i) {
 var es = ACIMA_PROJ_ESTILO[c]; if (!es) return;
 var yy = y + 7 * k + i * 6 * k + 2.1 * k;
-s += '<path d="M' + n4(x) + " " + n4(yy) + "L" + n4(x + 8 * k) + " " + n4(yy) + '" fill="none" stroke="' + es.cor + '" style="stroke:' + es.cor + '" stroke-width="' + w + '" ' + NS + tracoK(es.traco, k) + ' class="d2-proj-leg-l" data-d2-proj-leg="' + c + '"/>';
+s += '<path d="M' + n4(x) + " " + n4(yy) + "L" + n4(x + 8 * k) + " " + n4(yy) + '" fill="none" stroke="' + es.cor + '" style="stroke:' + ACIMA_TINTA + '" stroke-width="' + w + '" ' + NS + tracoK(es.traco, k) + ' class="d2-proj-leg-l" data-d2-proj-leg="' + c + '"/>';
 s += txt(x + 10 * k, yy + 1.2 * k, 2.4 * k, esc(es.rotulo), "d2-amb-leg-tx");
 });
 return '<g class="d2-proj-legenda">' + s + "</g>";
@@ -152266,7 +152275,7 @@ else gA[key] = (gA[key] || "") + cam;
 });
 Object.keys(gR).forEach(function (key) { if (!gB[key]) gA[key] = (gA[key] || "") + gR[key]; });
 function bordasP6(key, mm, w, cor, op, cls, solto) {
-var b = gB[key], s = "", mmD = Math.min(mm, MM_DIVISA);
+var b = gB[key], s = "", mmD = Math.min(mm, p6PenaEf(penas, PENA_FINA, e));
 if (b.int) s += '<path d="' + b.int + '" fill="none" class="d2-p6-divisa' + cls + '" data-cat="' + esc(key) + '" data-mm="' + mmD + '" stroke-width="' + p6Px(mmD, penas) + '" ' + NS + op + ' style="stroke:' + cor + solto + '"/>';
 if (b.ext) s += '<path d="' + b.ext + '" fill="none" class="d2-p6-contorno' + cls + '" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-linecap="square" stroke-width="' + w + '" ' + NS + op + ' style="stroke:' + cor + solto + '"/>';
 return s;
@@ -152403,14 +152412,14 @@ var ACIMA_TIPOS = { IFCBEAM: 1, IFCMEMBER: 1, IFCCOLUMN: 1, IFCSTAIR: 1, IFCSTAI
 var ACIMA_COMPRIDOS = { IFCPLATE: 1, IFCBUILDINGELEMENTPROXY: 1, IFCELEMENTASSEMBLY: 1, "": 1 };
 var ACIMA_MODOS = { nivel: "Até o nível de cima", altura: "Até uma altura do piso" };
 var ACIMA_ROTULOS = { fundo: "Marca · fundo", topo: "Marca · topo", ambos: "Marca · fundo e topo", nenhum: "Sem rótulo" };
-var ACIMA_TRACO_MM = [6, 1.5], ACIMA_TEXTO_MM = 2, ACIMA_COR = "#6b7480", ACIMA_PENA_RA = 3;
-var ACIMA_TRACO_PX = [10, 2.5];
+var ACIMA_TRACO_MM = [2.38, 1.59], ACIMA_TEXTO_MM = 2, ACIMA_COR = "#000000", ACIMA_TINTA = "var(--d2-tinta,#000000)", ACIMA_PENA_RA = 1;
+var ACIMA_TRACO_PX = [9, 6];
 var ACIMA_PADRAO_ALTURA = 3;
 var ACIMA_PROJ = { IFCSLAB: "laje", IFCROOF: "cobertura", IFCWINDOW: "janela" };
 var ACIMA_PROJ_ESTILO = {
-laje: { cor: "#2563a8", traco: [6, 1.5], dxf: "PROJECAO", rotulo: "Projeção da laje superior" },
-cobertura: { cor: "#b4530f", traco: [6, 2.5, 1, 2.5], dxf: "TRACO-PONTO", rotulo: "Projeção da cobertura", seta: "PROJEÇÃO DA COBERTURA" },
-janela: { cor: "#3f3f46", traco: [2, 1.2], dxf: "PROJECAO", rotulo: "Projeção da janela", texto: "PROJEÇÃO DA JANELA", retangulo: true }
+laje: { cor: "#000000", traco: [2.38, 1.59], dxf: "PROJECAO", rotulo: "Projeção da laje superior" },
+cobertura: { cor: "#000000", traco: [6, 2.5, 1, 2.5], dxf: "TRACO-PONTO", rotulo: "Projeção da cobertura", seta: "PROJEÇÃO DA COBERTURA" },
+janela: { cor: "#000000", traco: [2, 1.2], dxf: "PROJECAO", rotulo: "Projeção da janela", texto: "PROJEÇÃO DA JANELA", retangulo: true }
 };
 var ACIMA_COB_FOLGA = 0.6;
 function acimaProjCat(tipo) { return ACIMA_PROJ[String(tipo || "").toUpperCase()] || null; }
@@ -152666,8 +152675,8 @@ var o = [];
 return o;
 }
 function svgAcima(lista, e, pena, modo, p6, marcas) {
-var k = e.escala / 1000, tr = tracoK(ACIMA_TRACO_MM, k), w = Math.round(pena.vista * 1.25 * 1000) / 1000, mm = ' data-mm="' + (ACIMA_PAPEL_MM[e.pena] || 0.18) + '"';
-if (p6 && p6.penas) { var mmP = p6PenaEf(p6.penas, ACIMA_PENA_RA, e); w = Math.max(p6Px(mmP, p6.penas), w); mm = ' data-mm="' + mmP + '"'; }
+var k = e.escala / 1000, tr = tracoK(ACIMA_TRACO_MM, k), w = pena.vista, mm = ' data-mm="' + (ACIMA_PAPEL_MM[e.pena] || 0.18) + '"';
+if (p6 && p6.penas) { var mmP = p6PenaEf(p6.penas, ACIMA_PENA_RA, e); w = p6Px(mmP, p6.penas); mm = ' data-mm="' + mmP + '"'; }
 var s = "", tx = "", h = ACIMA_TEXTO_MM * k;
 (lista || []).forEach(function (it) {
 if (!it) return;
@@ -152676,8 +152685,8 @@ if (it.segs && it.segs.length) it.segs.forEach(function (q) { dd += "M" + n4(q[0
 else if (it.pts && it.pts.length >= 2) dd = caminho(it.pts, it.pts.length > 2);
 if (!dd) return;
 var es = it.cat ? ACIMA_PROJ_ESTILO[it.cat] : null, corI = es ? es.cor : (it.cor && /^#[0-9a-fA-F]{6}$/.test(it.cor) ? it.cor : null);
-s += '<path d="' + dd + '" fill="none" stroke="' + (corI || ACIMA_COR) + '" class="d2-acima-l' + (es ? " d2-acima-" + it.cat : "") + '" data-d2-acima="' + esc(it.u) + '"' + (es ? ' data-d2-proj="' + it.cat + '"' : "") + mm + ' stroke-width="' + w + '" ' + NS + (es ? tracoK(es.traco, k) : tr) + (corI ? ' style="stroke:' + corI + '"' : "") + "/>";
-if (es && es.seta && it.segs && it.lacos) { tx += setaProjecao(it, es, k, h * 1.25, es.cor, w); return; }
+s += '<path d="' + dd + '" fill="none" stroke="' + (corI || ACIMA_COR) + '" class="d2-acima-l' + (es ? " d2-acima-" + it.cat : "") + '" data-d2-acima="' + esc(it.u) + '"' + (es ? ' data-d2-proj="' + it.cat + '"' : "") + mm + ' stroke-width="' + w + '" ' + NS + (es ? tracoK(es.traco, k) : tr) + (corI ? ' style="stroke:' + (es ? ACIMA_TINTA : corI) + '"' : "") + "/>";
+if (es && es.seta && it.segs && it.lacos) { tx += setaProjecao(it, es, k, h * 1.25, ACIMA_TINTA, w); return; }
 if (es && !es.texto) return;
 var t = es ? es.texto : acimaTexto(it, modo), ex = it.eixo; if (!t || !ex) return;
 var ang = Math.atan2(ex.uy, ex.ux) * 180 / Math.PI; if (ang > 90.001) ang -= 180; if (ang <= -89.999) ang += 180;
@@ -153034,9 +153043,14 @@ try {
 (function (global) {
 "use strict";
 var PX_MM_REAL = 96 / 25.4;
-var PISO_PX = 0.5;
-var MM_FORTE = 0.35, MM_MEDIA = 0.2, PISO_FORTE = 1.5, PISO_MEDIA = 0.9, TETO_FORTE = 3, TETO_MEDIA = 1.7, TETO_FINA = 1.1;
-function pisoDe(mm) { return mm >= MM_FORTE ? PISO_FORTE : mm >= MM_MEDIA ? PISO_MEDIA : PISO_PX; }
+var PISO_PX = 1;
+var MM_FORTE = 0.35, MM_MEDIA = 0.2, PISO_FORTE = 2, PISO_MEDIA = 1.25, TETO_FORTE = 4.5, TETO_MEDIA = 3, TETO_FINA = 2;
+var LONGE = 0.25, PERTO = 0.6, FRAC_LONGE = 0.5, FRAC_FORTE = 0.65;
+function pisoDe(mm, k) {
+var cheio = mm >= MM_FORTE ? PISO_FORTE : mm >= MM_MEDIA ? PISO_MEDIA : PISO_PX, f = mm >= MM_FORTE ? FRAC_FORTE : FRAC_LONGE;
+var t = k == null ? 1 : Math.max(0, Math.min(1, (k - LONGE) / (PERTO - LONGE)));
+return cheio * (f + (1 - f) * t);
+}
 var TETO_FATOR = 2.5;
 var TETO_PX = TETO_FORTE;
 function tetoDe(mm) { return mm >= MM_FORTE ? TETO_FORTE : mm >= MM_MEDIA ? TETO_MEDIA : TETO_FINA; }
@@ -153048,11 +153062,14 @@ return s * e / 1000;
 function larguraPx(base, mm, pxMm) {
 var b = mm > 0 ? mm * PX_MM_REAL : +base;
 if (!(b > 0)) b = PISO_PX;
-b = Math.max(PISO_PX, b);
 var k = (pxMm > 0 ? pxMm : PX_MM_REAL) / PX_MM_REAL;
 var v = b * k;
-var teto = Math.max(PISO_PX, Math.min(tetoDe(b / PX_MM_REAL + 1e-9), b * TETO_FATOR));
-return Math.round(Math.max(pisoDe(mm), Math.min(teto, v)) * 1000) / 1000;
+var teto = Math.max(PISO_PX * FRAC_LONGE, Math.min(tetoDe(b / PX_MM_REAL + 1e-9), b * TETO_FATOR));
+return Math.round(Math.max(pisoDe(mm > 0 ? mm : b / PX_MM_REAL, k), Math.min(teto, v)) * 1000) / 1000;
+}
+function nitida(w, dpr) {
+var d = dpr > 0 ? dpr : 1; if (w * d < 1.5) return w * d < 0.95 ? w : 1 / d;
+return Math.max(1, Math.round(w * d)) / d;
 }
 var HACH_CHEIA = 5, HACH_TOM = 2.5;
 function hachura(passoPx) {
@@ -153063,7 +153080,7 @@ if (p <= HACH_TOM) return { linha: 0, tom: 0.22 };
 var t = (p - HACH_TOM) / (HACH_CHEIA - HACH_TOM);
 return { linha: Math.round((0.15 + 0.85 * t) * 100) / 100, tom: Math.round(0.22 * (1 - t) * 100) / 100 };
 }
-var MIN_NOME = 5, MIN_COTA = 6.5, MIN_RESTO = 8, MIN_ANOT = 3, FADE = 1.5;
+var MIN_NOME = 4, MIN_COTA = 4, MIN_RESTO = 4, MIN_ANOT = 3, FADE = 1;
 function classeTexto(cls) {
 var c = " " + String(cls || "") + " ";
 if (/ d2-amb-nome /.test(c) || / d2-proj-seta-tx /.test(c)) return "nome";
@@ -153080,7 +153097,7 @@ if (h >= min + FADE) return { visivel: true, opacidade: 1, tipo: tp };
 if (h < min) return { visivel: false, opacidade: 0, tipo: tp };
 return { visivel: true, opacidade: Math.round((0.35 + 0.65 * (h - min) / FADE) * 100) / 100, tipo: tp };
 }
-var Motor = { PX_MM_REAL: PX_MM_REAL, PISO_PX: PISO_PX, TETO_PX: TETO_PX, pxPorMmPapel: pxPorMmPapel, larguraPx: larguraPx,
+var Motor = { PX_MM_REAL: PX_MM_REAL, PISO_PX: PISO_PX, TETO_PX: TETO_PX, pxPorMmPapel: pxPorMmPapel, larguraPx: larguraPx, nitida: nitida,
 hachura: hachura, texto: texto, classeTexto: classeTexto, HACH_CHEIA: HACH_CHEIA, HACH_TOM: HACH_TOM };
 var SVGNS = "http://www.w3.org/2000/svg";
 var PULAR = /(^|\s)d2-(pick|alca|sel-l|marca-sel|elastico|snap)[a-z0-9-]*(\s|$)/;
@@ -153101,7 +153118,7 @@ var pxMm = pxPorMmPapel(scr, esc);
 if (svg._pzUlt && Math.abs(svg._pzUlt - scr) / scr < 0.004 && !opc.forcar) return false;
 svg._pzUlt = scr;
 var els = svg.querySelectorAll('[vector-effect="non-scaling-stroke"]'), i, el, b, mm, base;
-var d, w;
+var d, w, jan = svg.ownerDocument && svg.ownerDocument.defaultView, dpr = (jan && jan.devicePixelRatio) || 1;
 for (i = 0; i < els.length; i++) {
 el = els[i]; d = el._pz;
 if (d === undefined) {
@@ -153114,7 +153131,7 @@ if (b !== null) { base = parseFloat(b); mm = parseFloat(el.getAttribute("data-mm
 el._pz = d;
 }
 if (!d) continue;
-w = larguraPx(d.b, d.mm, pxMm) + "px";
+w = nitida(larguraPx(d.b, d.mm, pxMm), dpr) + "px";
 if (el._pzW !== w) { el._pzW = w; el.style.strokeWidth = w; }
 }
 var pats = svg.querySelectorAll("pattern"), p, pw, ef, ls, j, rect;
@@ -153125,7 +153142,7 @@ rect = p.querySelector("rect[data-pz-tom]");
 if (!rect) {
 rect = svg.ownerDocument.createElementNS(SVGNS, "rect");
 rect.setAttribute("data-pz-tom", "1"); rect.setAttribute("width", p.getAttribute("width")); rect.setAttribute("height", p.getAttribute("height") || p.getAttribute("width"));
-rect.setAttribute("fill", "#1a1a1a"); rect.setAttribute("fill-opacity", "0"); rect.setAttribute("stroke", "none");
+rect.style.fill = "var(--d2-tinta,#000000)"; rect.setAttribute("fill-opacity", "0"); rect.setAttribute("stroke", "none");
 p.insertBefore(rect, p.firstChild);
 }
 rect.setAttribute("fill-opacity", String(ef.tom));
@@ -153147,6 +153164,7 @@ var ds = r.visivel ? "" : "none", op = r.visivel && r.opacidade < 1 ? String(r.o
 if (t._pzD !== ds) { t._pzD = ds; t.style.display = ds; }
 if (t._pzO !== op) { t._pzO = op; t.style.opacity = op; }
 }
+var longe = 2.4 * pxMm < MIN_RESTO ? "1" : ""; if ((svg.getAttribute("data-pz-longe") || "") !== longe) { if (longe) svg.setAttribute("data-pz-longe", "1"); else svg.removeAttribute("data-pz-longe"); }
 return true;
 }
 var PenasZoom = { motor: Motor, aplicar: aplicar };
@@ -153896,7 +153914,7 @@ var L = [], LI = [], LU = [];
 res.arestas.forEach(function (ar) {
 var ifc = pt.ifc[ar.id] || "IFCPIPESEGMENT";
 L.push(ar.seg.slice()); LI.push(ifc);
-if (pt.tag) LU.push({ t: ifc, u: "edit:" + ar.id, inst: ar.papel === "louca" ? { k: "p5louca", pena: 1, cor: "#8c8c8c", padrao: "continua" } : (ar.sil ? { k: "p5silhueta", pena: 2, cor: "#1c1c1c", padrao: "continua" } : { k: "p5aresta", pena: 1, cor: "#1c1c1c", padrao: "continua" }) });
+if (pt.tag) LU.push({ t: ifc, u: "edit:" + ar.id, inst: ar.papel === "louca" ? { k: "p5louca", pena: 1, cor: "#8c8c8c", padrao: "continua" } : (ar.sil ? { k: "p5silhueta", pena: 1, cor: "#1c1c1c", padrao: "continua" } : { k: "p5aresta", pena: 1, cor: "#1c1c1c", padrao: "continua" }) });
 });
 var troca = function (v, novo) { return v.slice(0, pt.ini).concat(novo, v.slice(pt.ini + pt.n)); };
 bruto.linhas = troca(bruto.linhas, L);
@@ -157334,8 +157352,24 @@ valores: { escala: 10, nivelDetalhe: "alto" } }
 (function () { var D = VD(); if (!D) return; var m = D.modelos(); Object.keys(m).forEach(function (k) { MODELOS_RA[k] = m[k]; }); })();
 (function () { var E = EV(); if (!E) return; var m = E.modelos(); Object.keys(m).forEach(function (k) { if (!MODELOS_RA[k]) MODELOS_RA[k] = m[k]; }); })();
 var DADOS = { estilos: null, penas: null, carregando: false, erro: "" };
-var RESERVA_PENAS = { escalas: [50], tabela: { "50": [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 0.85, 1, 1.2, 1.4, 1.6, 1.8, 2, 2.4, 2.8] }, pxPorMm: 3.7795, pxMinimo: 0.5 };
-var RESERVA_ESTILOS = { categorias: {}, padroesLinha: { continua: { nome: "Contínua", mm: [] } }, preenchimentos: { vazio: { nome: "Sem preenchimento", tipo: "vazio" } }, meioTom: { cor: "#9aa0a6" } };
+var RESERVA_PENAS = { escalas: [50], tabela: { "50": [0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4, 5, 6, 7, 8, 9, 9] }, pxPorMm: 3.7795, pxMinimo: 0.5 };
+var RESERVA_ESTILOS = { categorias: {}, padroesLinha: { continua: { nome: "Contínua", mm: [] } }, preenchimentos: { vazio: { nome: "Sem preenchimento", tipo: "vazio" } }, meioTom: { cor: "#808080" } };
+var PENA_ANTIGA = [1, 1, 1, 2, 3, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 9], PENAS_V = 2;
+function penaNova(q) {
+if (!q || typeof q !== "object") return q;
+var o = assign({}, q);
+["penaProj", "penaCorte"].forEach(function (k) { var p = Math.round(num(o[k], 0)); if (p >= 1 && p <= 16) o[k] = PENA_ANTIGA[p - 1]; });
+return o;
+}
+function mapaPenaNova(m) { var o = {}; Object.keys(obj(m)).forEach(function (k) { o[k] = penaNova(m[k]); }); return o; }
+function chaveComPenaNova(alvo, x) {
+if (!x || typeof x !== "object") return x;
+if (alvo === "estilosObj") return penaNova(x);
+var o = assign({}, x), val;
+if (alvo === "vistas") { if (o.vg) o.vg = mapaPenaNova(o.vg); if (o.filtros) o.filtros = mapaPenaNova(o.filtros); }
+if (alvo === "modelos" && o.valores) { val = o.valores = assign({}, o.valores); if (val.vg) val.vg = mapaPenaNova(val.vg); if (val.filtros) val.filtros = mapaPenaNova(val.filtros); }
+return o;
+}
 var BimModeloVista = {
 CHAVE: CHAVE, TIPOS: TIPOS, NIVEIS_DETALHE: NIVEIS_DETALHE, DISCIPLINAS: DISCIPLINAS, ESTILOS_VISUAIS: ESTILOS_VISUAIS,
 ESCALAS: ESCALAS, ANOT_CATS: ANOT_CATS, CAMPOS: CAMPOS, FAIXA_PADRAO: FAIXA_PADRAO, MODELOS_RA: MODELOS_RA,
@@ -157976,7 +158010,11 @@ if (typeof cfg.elementos === "function") this._elementos = cfg.elementos;
 _chave: function () { return CHAVE + this._obra; },
 _norm: function (e) {
 e = obj(e);
-var o = { v: 1, vistas: {}, modelos: {}, estilosObj: {}, vg3d: {}, seq: obj(e.seq) }, self = this;
+if (!(num(e.v, 0) >= PENAS_V)) {
+e = assign({}, e);
+["vistas", "modelos", "estilosObj"].forEach(function (a) { var m = {}; Object.keys(obj(e[a])).forEach(function (k) { m[k] = chaveComPenaNova(a, e[a][k]); }); e[a] = m; });
+}
+var o = { v: PENAS_V, vistas: {}, modelos: {}, estilosObj: {}, vg3d: {}, seq: obj(e.seq) }, self = this;
 try { var v3 = V3(), e3 = v3 ? v3.normEntrada(obj(e.vg3d)["3d"]) : null; if (e3) o.vg3d["3d"] = e3; } catch (eV3) { }
 Object.keys(obj(e.estilosObj)).forEach(function (k) { var q = self.normEstiloObj(e.estilosObj[k]); if (q && /^[A-Za-z0-9_]+(\/[^\/]{1,60})?$/.test(k)) o.estilosObj[k] = q; });
 Object.keys(obj(e.vistas)).forEach(function (k) { o.vistas[k] = self.normVista(assign({}, e.vistas[k], { id: k })); });
@@ -159118,7 +159156,7 @@ if (ret === false) return ret;
 var muda = [];
 L.forEach(function (c, i) {
 var dep = self._snap(c.a, c.k);
-if (JSON.stringify(antes[i]) !== JSON.stringify(dep)) muda.push({ a: c.a, k: c.k, antes: antes[i], depois: dep });
+if (JSON.stringify(antes[i]) !== JSON.stringify(dep)) muda.push({ a: c.a, k: c.k, pv: PENAS_V, antes: antes[i], depois: dep });
 });
 if (!muda.length) return ret === undefined ? true : ret;
 this.gravar();
@@ -159137,6 +159175,7 @@ arr(muda).forEach(function (m) {
 if (m.a === "vg3d" && !e.vg3d) e.vg3d = {};
 var mapa = e[m.a]; if (!mapa) return;
 var val = m[sentido === "antes" ? "antes" : "depois"];
+if (val && !(num(m.pv, 0) >= PENAS_V)) val = chaveComPenaNova(m.a, val);
 if (m.a === "vistas" && VD()) VD().marcarFora(e, m.k, val == null);
 if (val == null) { delete mapa[m.k]; if (m.a === "vistas") sumiram.push(m.k); }
 else {
@@ -272079,12 +272118,12 @@ try {
 (function (global) {
 "use strict";
 var PENAS_PADRAO = {
-fina: { corte: 0.35, vista: 0.13, cota: 0.13, marca: 0.18 },
-media: { corte: 0.50, vista: 0.18, cota: 0.13, marca: 0.25 },
-grossa: { corte: 0.70, vista: 0.25, cota: 0.18, marca: 0.35 }
+fina: { corte: 0.35, vista: 0.13, cota: 0.13, marca: 0.13 },
+media: { corte: 0.50, vista: 0.18, cota: 0.18, marca: 0.18 },
+grossa: { corte: 0.70, vista: 0.25, cota: 0.25, marca: 0.25 }
 };
 function penas() { return (global.Prancha && global.Prancha.PENAS_PAPEL) || PENAS_PADRAO; }
-var COR_LW = { 13: 8, 18: 9, 25: 4, 35: 3, 50: 2, 70: 1 };
+var COR_LW = { 9: 8, 13: 8, 18: 9, 25: 4, 35: 3, 50: 2, 70: 1 };
 var LW_VALIDOS = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 function lwDe(mm) {
 var c = Math.round(mm * 100), m = LW_VALIDOS[0];
@@ -272274,8 +272313,8 @@ g(281, 0); g(65, 1); g(110, 0); g(120, 0); g(130, 0); g(111, 1); g(121, 0); g(13
 });
 var lts = [["ByBlock", hLt.BYBLOCK, []], ["ByLayer", hLt.BYLAYER, []], ["Continuous", hLt.CONTINUOUS, []],
 ["TRACEJADO", hLt.TRACEJADO, [4, -1.5]], ["TRACO-PONTO", hLt["TRACO-PONTO"], [8, -1.5, 1, -1.5]],
-["PROJECAO", hLt.PROJECAO, [6, -1.5]],
-["DEMOLIDO", hLt.DEMOLIDO, [1.5, -1]]];
+["PROJECAO", hLt.PROJECAO, [2.38125, -1.5875]],
+["DEMOLIDO", hLt.DEMOLIDO, [3.2, -1.6]]];
 if (LAY) Object.keys(doc.ltypes || {}).forEach(function (n) { lts.push([n, hLtDin[n], doc.ltypes[n], "Tracejado RA (mm de papel)"]); });
 tabela("LTYPE", lts.length, function () {
 lts.forEach(function (lt) {
@@ -327350,17 +327389,17 @@ function ehHex(c) { return /^#[0-9a-fA-F]{6}$/.test(txt(c)); }
 var CATEGORIAS = [
 { id: "pilares", nome: "Pilares", cor: "#D93A2B", dica: "Pilares de concreto, aço ou madeira, colunas e pilaretes — também os de mezanino, plataforma, rack, rampa e torre de tanque." },
 { id: "vigas", nome: "Vigas", cor: "#2478D0", dica: "Vigas de concreto, aço ou madeira, vigas de rolamento e de cobertura, banzos, longarinas e consoles de piso e de plataforma." },
-{ id: "contravent", nome: "Contraventamento e diagonais", cor: "#8E4FC8", dica: "Contraventos, diagonais, tirantes e mãos-francesas." },
+{ id: "contravent", nome: "Contraventamento e diagonais", cor: "#9659CE", dica: "Contraventos, diagonais, tirantes e mãos-francesas." },
 { id: "tercas", nome: "Terças e travessas", cor: "#E2711A", dica: "Terças, travessas de fechamento, caibros e barras sem outra função declarada." },
 { id: "lajes", nome: "Lajes e pisos de concreto", cor: "#198D76", dica: "Lajes, radier, contrapiso e pisos." },
 { id: "pisoind", nome: "Piso industrial", cor: "#B38B00", dica: "Piso em grade, chapa xadrez, chapa expandida e steel deck — de mezanino, plataforma, passarela e rampa." },
 { id: "guardacorpos", nome: "Guarda-corpos", cor: "#E0489A", dica: "Montantes, travessas, corrimãos, rodapés, cancelas e a gaiola da escada de marinheiro." },
 { id: "escadas", nome: "Escadas e rampas", cor: "#E813EC", dica: "Degraus, patamares, longarinas de escada, escada de marinheiro e rampas." },
-{ id: "tanques", nome: "Tanques", cor: "#4B719B", dica: "Costado, fundo, teto, bocais e selas de tanque (o equipamento)." },
-{ id: "fundacoes", nome: "Fundações", cor: "#9D633C", dica: "Sapatas, blocos, estacas, baldrames e radier." },
-{ id: "paredes", nome: "Paredes", cor: "#6D743E", dica: "Paredes, alvenaria, painéis e fachadas." },
+{ id: "tanques", nome: "Tanques", cor: "#4477A0", dica: "Costado, fundo, teto, bocais e selas de tanque (o equipamento)." },
+{ id: "fundacoes", nome: "Fundações", cor: "#A46942", dica: "Sapatas, blocos, estacas, baldrames e radier." },
+{ id: "paredes", nome: "Paredes", cor: "#757D43", dica: "Paredes, alvenaria, painéis e fachadas." },
 { id: "esquadrias", nome: "Esquadrias", cor: "#3FA34D", dica: "Portas e janelas." },
-{ id: "ligacoes", nome: "Ligações", cor: "#1AA0C2", dica: "Chapas de ligação, gussets, placas de base, parafusos, chumbadores e soldas." },
+{ id: "ligacoes", nome: "Ligações", cor: "#00A0B4", dica: "Chapas de ligação, gussets, placas de base, parafusos, chumbadores e soldas." },
 { id: "instalacoes", nome: "Instalações", cor: "#6FA010", dica: "Tubos, conexões, louças, eletrodutos, quadros e luminárias." },
 { id: "coberturas", nome: "Coberturas", cor: "#947EC1", dica: "Telhados, telhas e coberturas." },
 { id: "parametricos", nome: "Componentes paramétricos", cor: "#C6798E", dica: "Só o que um gerador criou e a função não foi reconhecida (hoje, nenhum gerador cai aqui)." },

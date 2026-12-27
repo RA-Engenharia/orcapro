@@ -140,8 +140,28 @@
 
   /* --------------------------------------------- dados RA (JSON) */
   var DADOS = { estilos: null, penas: null, carregando: false, erro: "" };
-  var RESERVA_PENAS = { escalas: [50], tabela: { "50": [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 0.85, 1, 1.2, 1.4, 1.6, 1.8, 2, 2.4, 2.8] }, pxPorMm: 3.7795, pxMinimo: 0.5 };
-  var RESERVA_ESTILOS = { categorias: {}, padroesLinha: { continua: { nome: "Contínua", mm: [] } }, preenchimentos: { vazio: { nome: "Sem preenchimento", tipo: "vazio" } }, meioTom: { cor: "#9aa0a6" } };
+  var RESERVA_PENAS = { escalas: [50], tabela: { "50": [0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4, 5, 6, 7, 8, 9, 9] }, pxPorMm: 3.7795, pxMinimo: 0.5 };
+  var RESERVA_ESTILOS = { categorias: {}, padroesLinha: { continua: { nome: "Contínua", mm: [] } }, preenchimentos: { vazio: { nome: "Sem preenchimento", tipo: "vazio" } }, meioTom: { cor: "#808080" } };
+  /* AS PENAS MUDARAM DE ESPESSURA na 1.2.625 (26/12/2026). Quem tinha escolhido "pena 6" (0,5 mm) à mão numa vista, num modelo de vista, num filtro ou num estilo de objeto continua com 0,5 mm:
+     aqui o NÚMERO guardado troca pelo da pena nova de mesma espessura (a lista é a `antiga` de data/penas-ra.json; tools/test-bimmodelovista.js confere uma com a outra). ⚠ A lista fica no código
+     porque o JSON chega depois, por fetch, e o estado é lido antes. `v` do estado diz se já passou: converter duas vezes afinaria a linha a cada abertura */
+  var PENA_ANTIGA = [1, 1, 1, 2, 3, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 9], PENAS_V = 2;
+  function penaNova(q) {
+    if (!q || typeof q !== "object") return q;
+    var o = assign({}, q);
+    ["penaProj", "penaCorte"].forEach(function (k) { var p = Math.round(num(o[k], 0)); if (p >= 1 && p <= 16) o[k] = PENA_ANTIGA[p - 1]; });
+    return o;
+  }
+  function mapaPenaNova(m) { var o = {}; Object.keys(obj(m)).forEach(function (k) { o[k] = penaNova(m[k]); }); return o; }
+  /* a chave de um alvo do estado ("vistas" | "modelos" | "estilosObj") com as penas renumeradas; devolve cópia, nunca mexe no que recebeu */
+  function chaveComPenaNova(alvo, x) {
+    if (!x || typeof x !== "object") return x;
+    if (alvo === "estilosObj") return penaNova(x);
+    var o = assign({}, x), val;
+    if (alvo === "vistas") { if (o.vg) o.vg = mapaPenaNova(o.vg); if (o.filtros) o.filtros = mapaPenaNova(o.filtros); }
+    if (alvo === "modelos" && o.valores) { val = o.valores = assign({}, o.valores); if (val.vg) val.vg = mapaPenaNova(val.vg); if (val.filtros) val.filtros = mapaPenaNova(val.filtros); }
+    return o;
+  }
 
   var BimModeloVista = {
     CHAVE: CHAVE, TIPOS: TIPOS, NIVEIS_DETALHE: NIVEIS_DETALHE, DISCIPLINAS: DISCIPLINAS, ESTILOS_VISUAIS: ESTILOS_VISUAIS,
@@ -907,7 +927,11 @@
        template sem mexer em quem salva. Sem o Bim2D (teste puro), chave própria. */
     _norm: function (e) {
       e = obj(e);
-      var o = { v: 1, vistas: {}, modelos: {}, estilosObj: {}, vg3d: {}, seq: obj(e.seq) }, self = this;
+      if (!(num(e.v, 0) >= PENAS_V)) {
+        e = assign({}, e);
+        ["vistas", "modelos", "estilosObj"].forEach(function (a) { var m = {}; Object.keys(obj(e[a])).forEach(function (k) { m[k] = chaveComPenaNova(a, e[a][k]); }); e[a] = m; });
+      }
+      var o = { v: PENAS_V, vistas: {}, modelos: {}, estilosObj: {}, vg3d: {}, seq: obj(e.seq) }, self = this;
       /* V/G DA VISTA 3D (js/bimvg3d.js): só a da {3D} principal ("3d") fica gravada — o id de uma aba 3D ("v1") não é estável entre sessões */
       try { var v3 = V3(), e3 = v3 ? v3.normEntrada(obj(e.vg3d)["3d"]) : null; if (e3) o.vg3d["3d"] = e3; } catch (eV3) { /* sem o motor: nada a guardar */ }
       Object.keys(obj(e.estilosObj)).forEach(function (k) { var q = self.normEstiloObj(e.estilosObj[k]); if (q && /^[A-Za-z0-9_]+(\/[^\/]{1,60})?$/.test(k)) o.estilosObj[k] = q; });
@@ -2174,7 +2198,7 @@
       var muda = [];
       L.forEach(function (c, i) {
         var dep = self._snap(c.a, c.k);
-        if (JSON.stringify(antes[i]) !== JSON.stringify(dep)) muda.push({ a: c.a, k: c.k, antes: antes[i], depois: dep });
+        if (JSON.stringify(antes[i]) !== JSON.stringify(dep)) muda.push({ a: c.a, k: c.k, pv: PENAS_V, antes: antes[i], depois: dep });   /* pv: em que numeração de penas a op foi escrita */
       });
       if (!muda.length) return ret === undefined ? true : ret;
       this.gravar();
@@ -2194,6 +2218,7 @@
         if (m.a === "vg3d" && !e.vg3d) e.vg3d = {};
         var mapa = e[m.a]; if (!mapa) return;
         var val = m[sentido === "antes" ? "antes" : "depois"];
+        if (val && !(num(m.pv, 0) >= PENAS_V)) val = chaveComPenaNova(m.a, val);   /* op gravada antes da 1.2.625, desfeita agora */
         if (m.a === "vistas" && VD()) VD().marcarFora(e, m.k, val == null);   /* desfazer/refazer a exclusão de uma planta automática */
         if (val == null) { delete mapa[m.k]; if (m.a === "vistas") sumiram.push(m.k); }
         else {

@@ -387,8 +387,8 @@ window.addEventListener('scroll', aoRolar, true);
 setBarra(barraAberta);
 var TEMAS = {
 orcapro: { nome: 'OrçaPRO', ativo: '#16a34a', bar: 'linear-gradient(180deg,rgba(15,39,64,.9),rgba(15,39,64,0))', painel: 'rgba(15,39,64,.97)', borda: '#24435f', texto: '#dbe8f5', fundo: 'radial-gradient(120% 120% at 50% 0%, #16324f 0%, #0b1a2b 70%)' },
-revit: { nome: 'Grafite', ativo: '#1858A8', bar: 'linear-gradient(180deg,rgba(59,68,75,.96),rgba(59,68,75,0))', painel: 'rgba(42,49,56,.97)', borda: '#565f66', texto: '#e8eaec', fundo: '#121417' },
-claro: { nome: 'Claro', ativo: '#0e7490', bar: 'linear-gradient(180deg,rgba(235,241,247,.95),rgba(235,241,247,0))', painel: 'rgba(248,250,252,.98)', borda: '#c4d0dc', texto: '#1a2b3c', fundo: '#eef0f2' }
+revit: { nome: 'Grafite', ativo: '#1858A8', bar: 'linear-gradient(180deg,rgba(59,68,75,.96),rgba(59,68,75,0))', painel: 'rgba(42,49,56,.97)', borda: '#565f66', texto: '#e8eaec', fundo: '#222933' },
+claro: { nome: 'Claro', ativo: '#0e7490', bar: 'linear-gradient(180deg,rgba(235,241,247,.95),rgba(235,241,247,0))', painel: 'rgba(248,250,252,.98)', borda: '#c4d0dc', texto: '#1a2b3c', fundo: '#ffffff' }
 };
 var temaId = 'orcapro';
 try { var t0 = localStorage.getItem('orcapro:bim:tema'); if (t0 && TEMAS[t0]) temaId = t0; } catch (_) {}
@@ -9967,7 +9967,7 @@ instVet.imagens = rS.imagens.map(function (im) { var hr = im.href || im._href ||
 var iniLS = linhas.length;
 rS.arestas.forEach(function (ar) {
 linhas.push(ar.seg.slice()); linhasIfc.push((elsS[ar.id] || {}).ifc || 'IFCPIPESEGMENT'); instVet.linhas++;
-if (p6Tag) linhasUd.push({ t: (elsS[ar.id] || {}).ifc || 'IFCPIPESEGMENT', u: 'edit:' + ar.id, inst: ar.papel === 'louca' ? { k: 'p5louca', pena: 1, cor: '#8c8c8c', padrao: 'continua' } : (ar.sil ? { k: 'p5silhueta', pena: 2, cor: '#1c1c1c', padrao: 'continua' } : { k: 'p5aresta', pena: 1, cor: '#1c1c1c', padrao: 'continua' }) });
+if (p6Tag) linhasUd.push({ t: (elsS[ar.id] || {}).ifc || 'IFCPIPESEGMENT', u: 'edit:' + ar.id, inst: ar.papel === 'louca' ? { k: 'p5louca', pena: 1, cor: '#8c8c8c', padrao: 'continua' } : (ar.sil ? { k: 'p5silhueta', pena: 1, cor: '#1c1c1c', padrao: 'continua' } : { k: 'p5aresta', pena: 1, cor: '#1c1c1c', padrao: 'continua' }) });
 });
 if (instVet.sombra.desenhando) { var ifcDeS = {}; ordS.forEach(function (k4) { ifcDeS[k4] = elsS[k4].ifc || ''; }); instVet.sombra._patch = { assin: assinS, ini: iniLS, n: linhas.length - iniLS, tag: !!p6Tag, ifc: ifcDeS, forro: !!p6Forro }; }
 instVet.sombra.elementos = ordS.length; instVet.sombra.imagens = instVet.imagens.length; instVet.sombra.arestas = rS.arestas.length;
@@ -9991,7 +9991,7 @@ return p6Oc ? !!p6Oc(ud) : false;
 var rI = vista2d(defI);
 instVet.cacheInst = rI && rI.info ? rI.info.cacheArq || null : null;
 if (rI && rI.ok) {
-var estS = function (u) { if (sisDe[u]) return { k: 'p4acess', pena: 2, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 2 }; };
+var estS = function (u) { if (sisDe[u]) return { k: 'p4acess', pena: 1, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 1 }; };
 var doDetalhe = function (u) { return !!(def.instDetalhe && instVet.sombra && idLoucaV[String(u || '').replace(/^edit:/, '')]); };
 var idLoucaV = {};
 if (def.instDetalhe) (edit.estado.familias || []).forEach(function (fi) { var fam = famReg.lista[fi.famId]; if (fam && NVi.classeDaCategoria(fam.categoria) === 'aparelho') idLoucaV[fi.id] = 1; });

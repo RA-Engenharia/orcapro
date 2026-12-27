@@ -13,7 +13,7 @@
  * (1:50 com 50 px/m na tela = 2,5 px por mm). A linha de tela é a que o
  * desenho já traz (pena em px a 1 mm = 96/25,4 px, o "tamanho real" do papel)
  * multiplicada por pxPorMm / (96/25,4): perto engrossa, longe afina, com
- * PISO de 0,5 px (nunca some) e TETO (não vira barra).
+ * PISO de 1 px (nunca some) e TETO (não vira barra).
  *   - data-mm (estilos de objeto P6: data/penas-ra.json, a MESMA tabela da
  *     folha, do PDF e do DXF) manda quando existe; senão vale o px do SVG
  *     (PENAS de js/desenho2d.js).
@@ -29,12 +29,21 @@
   "use strict";
 
   var PX_MM_REAL = 96 / 25.4;   /* 1 mm de papel a 100% */
-  var PISO_PX = 0.5;
+  var PISO_PX = 1;
   /* 24/12/2026 (pedido do RT da RA: "visibilidade melhor"): afastando, TODA pena caía no mesmo meio pixel e a parede sumia no meio das outras linhas; perto, o
      contorno virava uma barra de 7 px. A pena forte (contorno do que é cortado), a média (folha da porta, esquadria) e a fina têm piso e teto próprios:
      a parede é sempre a linha mais forte e nenhuma linha fica pesada, na casa inteira ou no detalhe. ⚠ é isso que deixa "Linhas finas" desligado de fábrica */
-  var MM_FORTE = 0.35, MM_MEDIA = 0.2, PISO_FORTE = 1.5, PISO_MEDIA = 0.9, TETO_FORTE = 3, TETO_MEDIA = 1.7, TETO_FINA = 1.1;
-  function pisoDe(mm) { return mm >= MM_FORTE ? PISO_FORTE : mm >= MM_MEDIA ? PISO_MEDIA : PISO_PX; }
+  /* 26/12/2026 (pedido do RT da RA: as linhas como nos programas de projeto, "com alta qualidade"): a linha fina é 1 px CHEIO (meio pixel saía cinza e borrado), a forte 2 px, e perto
+     todas engrossam na proporção do papel, com teto mais alto. No DOM a largura é ajustada ao pixel da tela (`nitida`) */
+  var MM_FORTE = 0.35, MM_MEDIA = 0.2, PISO_FORTE = 2, PISO_MEDIA = 1.25, TETO_FORTE = 4.5, TETO_MEDIA = 3, TETO_FINA = 2;
+  /* o piso cheio vale da metade do tamanho do papel para cima. ⚠ Com a casa inteira na tela (25% do papel) 1 px já é 5× a linha do papel: tudo virava preto por igual; ali a fina cai a
+     meio pixel e a forte a 1,3, e a parede continua mandando no desenho */
+  var LONGE = 0.25, PERTO = 0.6, FRAC_LONGE = 0.5, FRAC_FORTE = 0.65;
+  function pisoDe(mm, k) {
+    var cheio = mm >= MM_FORTE ? PISO_FORTE : mm >= MM_MEDIA ? PISO_MEDIA : PISO_PX, f = mm >= MM_FORTE ? FRAC_FORTE : FRAC_LONGE;
+    var t = k == null ? 1 : Math.max(0, Math.min(1, (k - LONGE) / (PERTO - LONGE)));
+    return cheio * (f + (1 - f) * t);
+  }
   var TETO_FATOR = 2.5;         /* a linha nunca passa de 2,5× a de papel a 100% … */
   var TETO_PX = TETO_FORTE;     /* … nem do teto da pena dela */
   function tetoDe(mm) { return mm >= MM_FORTE ? TETO_FORTE : mm >= MM_MEDIA ? TETO_MEDIA : TETO_FINA; }
@@ -51,11 +60,16 @@
   function larguraPx(base, mm, pxMm) {
     var b = mm > 0 ? mm * PX_MM_REAL : +base;
     if (!(b > 0)) b = PISO_PX;
-    b = Math.max(PISO_PX, b);
     var k = (pxMm > 0 ? pxMm : PX_MM_REAL) / PX_MM_REAL;
     var v = b * k;
-    var teto = Math.max(PISO_PX, Math.min(tetoDe(b / PX_MM_REAL + 1e-9), b * TETO_FATOR));
-    return Math.round(Math.max(pisoDe(mm), Math.min(teto, v)) * 1000) / 1000;
+    var teto = Math.max(PISO_PX * FRAC_LONGE, Math.min(tetoDe(b / PX_MM_REAL + 1e-9), b * TETO_FATOR));
+    return Math.round(Math.max(pisoDe(mm > 0 ? mm : b / PX_MM_REAL, k), Math.min(teto, v)) * 1000) / 1000;
+  }
+
+  /* a largura no múltiplo do pixel FÍSICO da tela (dpr): 1,3 px numa tela comum borra em 2 px cinza; 1 px sai preto e nítido */
+  function nitida(w, dpr) {
+    var d = dpr > 0 ? dpr : 1; if (w * d < 1.5) return w * d < 0.95 ? w : 1 / d;   /* abaixo de 1 px a linha clareia de propósito (vista de longe) */
+    return Math.max(1, Math.round(w * d)) / d;
   }
 
   /* hachura: passoPx = espaçamento do padrão na tela.
@@ -72,7 +86,8 @@
 
   /* texto: prioridade pela classe; alturaPx = altura da fonte na tela.
      nome do ambiente < cota < resto: o mínimo em px sobe na mesma ordem. */
-  var MIN_NOME = 5, MIN_COTA = 6.5, MIN_RESTO = 8, MIN_ANOT = 3, FADE = 1.5;
+  /* 26/12/2026: o texto acompanha o zoom como no papel e não some mais (antes a cota sumia com 6 px e a bolinha da porta ficava vazia); só sai quando já é pó, e a bolinha sai junto (data-pz-longe) */
+  var MIN_NOME = 4, MIN_COTA = 4, MIN_RESTO = 4, MIN_ANOT = 3, FADE = 1;
   function classeTexto(cls) {
     var c = " " + String(cls || "") + " ";
     if (/ d2-amb-nome /.test(c) || / d2-proj-seta-tx /.test(c)) return "nome";   /* o nome da projeção (seta) some junto com o do ambiente, não antes (18/12/2026) */
@@ -94,7 +109,7 @@
     return { visivel: true, opacidade: Math.round((0.35 + 0.65 * (h - min) / FADE) * 100) / 100, tipo: tp };
   }
 
-  var Motor = { PX_MM_REAL: PX_MM_REAL, PISO_PX: PISO_PX, TETO_PX: TETO_PX, pxPorMmPapel: pxPorMmPapel, larguraPx: larguraPx,
+  var Motor = { PX_MM_REAL: PX_MM_REAL, PISO_PX: PISO_PX, TETO_PX: TETO_PX, pxPorMmPapel: pxPorMmPapel, larguraPx: larguraPx, nitida: nitida,
     hachura: hachura, texto: texto, classeTexto: classeTexto, HACH_CHEIA: HACH_CHEIA, HACH_TOM: HACH_TOM };
 
   /* ---------------------------------------------------------------
@@ -130,7 +145,7 @@
     var els = svg.querySelectorAll('[vector-effect="non-scaling-stroke"]'), i, el, b, mm, base;
     /* 30/11/2026 (o zoom suave chama isto a cada quadro): o que o elemento traz (classe, pena) é lido UMA vez e guardado nele;
        a largura só é escrita quando muda — antes eram 3 leituras de atributo + 1 escrita de estilo por linha, por quadro. */
-    var d, w;
+    var d, w, jan = svg.ownerDocument && svg.ownerDocument.defaultView, dpr = (jan && jan.devicePixelRatio) || 1;
     for (i = 0; i < els.length; i++) {
       el = els[i]; d = el._pz;
       if (d === undefined) {
@@ -143,7 +158,7 @@
         el._pz = d;
       }
       if (!d) continue;
-      w = larguraPx(d.b, d.mm, pxMm) + "px";
+      w = nitida(larguraPx(d.b, d.mm, pxMm), dpr) + "px";
       if (el._pzW !== w) { el._pzW = w; el.style.strokeWidth = w; }
     }
 
@@ -156,7 +171,7 @@
       if (!rect) {
         rect = svg.ownerDocument.createElementNS(SVGNS, "rect");
         rect.setAttribute("data-pz-tom", "1"); rect.setAttribute("width", p.getAttribute("width")); rect.setAttribute("height", p.getAttribute("height") || p.getAttribute("width"));
-        rect.setAttribute("fill", "#1a1a1a"); rect.setAttribute("fill-opacity", "0"); rect.setAttribute("stroke", "none");
+        rect.style.fill = "var(--d2-tinta,#000000)"; rect.setAttribute("fill-opacity", "0"); rect.setAttribute("stroke", "none");
         p.insertBefore(rect, p.firstChild);
       }
       rect.setAttribute("fill-opacity", String(ef.tom));
@@ -180,6 +195,8 @@
       if (t._pzD !== ds) { t._pzD = ds; t.style.display = ds; }   /* só escreve o que mudou (o zoom chama isto a cada quadro) */
       if (t._pzO !== op) { t._pzO = op; t.style.opacity = op; }
     }
+    /* a marca da porta e da janela (2,4 mm) some inteira junto com o texto dela: bolinha vazia não diz nada */
+    var longe = 2.4 * pxMm < MIN_RESTO ? "1" : ""; if ((svg.getAttribute("data-pz-longe") || "") !== longe) { if (longe) svg.setAttribute("data-pz-longe", "1"); else svg.removeAttribute("data-pz-longe"); }
     return true;
   }
 

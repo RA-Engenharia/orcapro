@@ -70,7 +70,7 @@
   /* ------------------------------------------------------------------
    * AS CATEGORIAS E A PALETA PADRÃO RA — o ÚNICO lugar onde as cores moram.
    * Cada cor tem contraste ≥ 3:1 (gráfico, WCAG 1.4.11) com o papel branco do
-   * desenho 2D E com o papel escuro dele (#232323) — conferido no teste — e as
+   * desenho 2D E com o papel escuro dele (#222933) — conferido no teste — e as
    * 17 ficam separadas entre si (distância Lab ≥ 25, buscada por maximin: com
    * a faixa de luminosidade que serve nos dois fundos sobra pouco espaço, e foi
    * por isso que "Lajes" é verde-azulado, "Paredes" é oliva e "Escadas" é magenta).
@@ -79,17 +79,17 @@
   var CATEGORIAS = [
     { id: "pilares", nome: "Pilares", cor: "#D93A2B", dica: "Pilares de concreto, aço ou madeira, colunas e pilaretes — também os de mezanino, plataforma, rack, rampa e torre de tanque." },
     { id: "vigas", nome: "Vigas", cor: "#2478D0", dica: "Vigas de concreto, aço ou madeira, vigas de rolamento e de cobertura, banzos, longarinas e consoles de piso e de plataforma." },
-    { id: "contravent", nome: "Contraventamento e diagonais", cor: "#8E4FC8", dica: "Contraventos, diagonais, tirantes e mãos-francesas." },
+    { id: "contravent", nome: "Contraventamento e diagonais", cor: "#9659CE", dica: "Contraventos, diagonais, tirantes e mãos-francesas." },
     { id: "tercas", nome: "Terças e travessas", cor: "#E2711A", dica: "Terças, travessas de fechamento, caibros e barras sem outra função declarada." },
     { id: "lajes", nome: "Lajes e pisos de concreto", cor: "#198D76", dica: "Lajes, radier, contrapiso e pisos." },
     { id: "pisoind", nome: "Piso industrial", cor: "#B38B00", dica: "Piso em grade, chapa xadrez, chapa expandida e steel deck — de mezanino, plataforma, passarela e rampa." },
     { id: "guardacorpos", nome: "Guarda-corpos", cor: "#E0489A", dica: "Montantes, travessas, corrimãos, rodapés, cancelas e a gaiola da escada de marinheiro." },
     { id: "escadas", nome: "Escadas e rampas", cor: "#E813EC", dica: "Degraus, patamares, longarinas de escada, escada de marinheiro e rampas." },
-    { id: "tanques", nome: "Tanques", cor: "#4B719B", dica: "Costado, fundo, teto, bocais e selas de tanque (o equipamento)." },
-    { id: "fundacoes", nome: "Fundações", cor: "#9D633C", dica: "Sapatas, blocos, estacas, baldrames e radier." },
-    { id: "paredes", nome: "Paredes", cor: "#6D743E", dica: "Paredes, alvenaria, painéis e fachadas." },
+    { id: "tanques", nome: "Tanques", cor: "#4477A0", dica: "Costado, fundo, teto, bocais e selas de tanque (o equipamento)." },
+    { id: "fundacoes", nome: "Fundações", cor: "#A46942", dica: "Sapatas, blocos, estacas, baldrames e radier." },
+    { id: "paredes", nome: "Paredes", cor: "#757D43", dica: "Paredes, alvenaria, painéis e fachadas." },
     { id: "esquadrias", nome: "Esquadrias", cor: "#3FA34D", dica: "Portas e janelas." },
-    { id: "ligacoes", nome: "Ligações", cor: "#1AA0C2", dica: "Chapas de ligação, gussets, placas de base, parafusos, chumbadores e soldas." },
+    { id: "ligacoes", nome: "Ligações", cor: "#00A0B4", dica: "Chapas de ligação, gussets, placas de base, parafusos, chumbadores e soldas." },
     { id: "instalacoes", nome: "Instalações", cor: "#6FA010", dica: "Tubos, conexões, louças, eletrodutos, quadros e luminárias." },
     { id: "coberturas", nome: "Coberturas", cor: "#947EC1", dica: "Telhados, telhas e coberturas." },
     { id: "parametricos", nome: "Componentes paramétricos", cor: "#C6798E", dica: "Só o que um gerador criou e a função não foi reconhecida (hoje, nenhum gerador cai aqui)." },
