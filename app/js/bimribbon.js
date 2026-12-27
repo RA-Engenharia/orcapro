@@ -202,6 +202,9 @@
         { nome: "Conferir", comandos: [
           { id: "peso-total", rotulo: "Peso por\nnível", icone: "balanca", grande: true, requer: "modelo", dica: "Peso por parede, por nível e total." },
           { id: "rastrear", rotulo: "Rastrear no\norçamento", icone: "buscar", requer: "selecao", dica: "Do elemento 3D até a linha do orçamento — e de volta." }
+        ] },
+        { nome: "Equipamentos", comandos: [
+          { id: "equipamentos", rotulo: "Equipamentos\ne garantias", icone: "checklist", grande: true, previa: "ativos", requer: "modelo", dica: "A ficha do que foi instalado: de quem veio, até quando tem garantia e onde fica no modelo." }
         ] }
       ]
     },
@@ -622,7 +625,8 @@
       { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] }] },
     { id: "quantitativos", rotulo: "Quantitativos", paineis: [
       { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },
-      { nome: "Orçamento", ids: ["orc-modelo", "eap", "rastrear", "req-bim"] }] },
+      { nome: "Orçamento", ids: ["orc-modelo", "eap", "rastrear", "req-bim"] },
+      { nome: "Equipamentos", ids: ["equipamentos"] }] },
     { id: "icamento", rotulo: "Içamento", paineis: [
       { nome: "Peso", ids: ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio"] },
       { nome: "Plano de içamento", ids: ["icar-equipamento", "icar-posicao", "icar-pontos", "icar-vento", "icar-simular", "icar-plano"] }] },

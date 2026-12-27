@@ -1170,6 +1170,7 @@
   <!-- COMPONENTES (frente 3, 27/10/2026): catálogo único do hidrossanitário (motor) + painel e conexão manual (tela) -->
   <script src="js/biminstcomponentes.js"></script>
   <script src="js/biminstcomponentesui.js"></script>
+  <script src="js/ativosbim.js"></script>   <!-- Equipamentos no 3D: ficha da peça, cor da garantia, criar do modelo (?previa=ativos) -->
   <script src="js/bimpintarcat.js"></script>   <!-- PINTAR com mais escolhas: catálogo por grupo (tintas, cerâmicos, pedras, madeira, metais, outros) no seletor fino (27/10/2026) -->
   <script src="js/acervoui.js"></script>   <!-- NativBIM Acervo (E1, 04/12/2026): painel de peças para arrastar ao BIM; índice em data/acervo-indice.json -->
   <script src="js/bimarqtipos.js"></script>   <!-- SELETOR FINO de Porta, Janela e Componente em Propriedades, no molde das instalações (27/10/2026) -->
@@ -1788,6 +1789,14 @@
   <script src="js/docobra.js"></script>
   <script src="js/arquivosnuvem.js"></script>
   <script src="js/docobraui.js"></script>
+  <!-- Ficha do equipamento instalado (Gêmeo da Obra): no núcleo porque a obra e o sino a usam sem abrir o BIM -->
+  <script src="js/ativos.js"></script>
+  <script src="js/ativosui.js"></script>
+  <!-- Agenda de manutenção do equipamento: motor + tela, depois da ficha -->
+  <script src="js/manutencao.js"></script>
+  <script src="js/manutencaoui.js"></script>
+  <!-- Etiquetas com QR do equipamento: usa a ficha, a placa da obra e o js/qr.js -->
+  <script src="js/ativosqr.js"></script>
   <script src="js/autoupdate.js"></script>
   <script src="js/nuvem.js"></script>
   <script src="js/pacote.js"></script>

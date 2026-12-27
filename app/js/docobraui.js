@@ -174,6 +174,12 @@
       try { if (obraId && typeof ArquivosNuvem !== "undefined") ArquivosNuvem.subir(chave, { obraId: obraId, pasta: "documentos", nome: nome, tipo: tipo }, bytes); } catch (eN) {}
     });
   }
+  /* tira os arquivos deste aparelho E da nuvem. Chame com o registro JÁ fora: a nuvem só apaga o que ninguém usa. */
+  function esquecerArquivos(chaves) {
+    (chaves || []).forEach(function (k) { try { Idb.del(k); if (G._dobPresentes) delete G._dobPresentes[k]; } catch (e) {} });
+    try { if (typeof ArquivosNuvem !== "undefined") return ArquivosNuvem.apagarVarios(chaves); } catch (eN) {}
+    return Promise.resolve({ ok: true });
+  }
   function abrirBytes(bytes, tipo, nomeBaixar) {
     var url = URL.createObjectURL(new Blob([bytes], { type: tipo || "application/pdf" }));
     var w = nomeBaixar ? null : global.open(url, "_blank");
@@ -217,12 +223,15 @@
        documento. Agora: obra no lugar fixo do cabeçalho, o estado do
        assinador na linha de contexto (a frase longa virou dica), os outros
        filtros na barra e a explicação de onde fica o arquivo no `title`. */
-    var ondeArq = (typeof ArquivosNuvem !== "undefined" && ArquivosNuvem.ativo())
+    var envioParado = (typeof ArquivosNuvem !== "undefined" && ArquivosNuvem.ativo() && !ArquivosNuvem.envioLigado());
+    var ondeArq = envioParado
+      ? "O envio de arquivos está desligado neste aparelho: o que você anexar aqui fica só nele. Para ligar: menu da conta, Nuvem."
+      : (typeof ArquivosNuvem !== "undefined" && ArquivosNuvem.ativo())
       ? "A ficha e o arquivo ficam na nuvem da empresa: qualquer aparelho abre (o primeiro acesso baixa e guarda)."
       : "A ficha sincroniza entre os aparelhos; o arquivo fica no computador onde foi adicionado.";
     var html = '<div id="dob-tela">' + global.Modulo.cab({
       icone: "assinar", titulo: "Documentos da obra",
-      subHtml: '<span title="O arquivo técnico de cada obra: PDF, revisão, quem assinou e o histórico. ' + esc(ondeArq) + '">' + todos.length + " documento(s)</span> · " + faixaAssinador(),
+      subHtml: '<span title="O arquivo técnico de cada obra: PDF, revisão, quem assinou e o histórico. ' + esc(ondeArq) + '">' + todos.length + " documento(s)</span> · " + (envioParado ? '<span title="' + esc(ondeArq) + '"><b>envio de arquivos desligado neste aparelho</b></span> · ' : "") + faixaAssinador(),
       obraHtml: selObra,
       acoes: ['<button class="btn" data-gacao="dob-assinantes" title="Quem assina: certificado digital ou assinatura manuscrita autorizada">Assinantes</button>'],
       primariaHtml: '<button class="btn primary" data-gacao="dob-novo">+ Adicionar documento</button>'
@@ -422,8 +431,8 @@
           M.trocarArquivo(reg, { chave: chave, nome: fc.arquivo.name, tipo: tipoMime, tam: bytes.length, sha256: sha }, quem(), "original", agora());
           M.evento(reg, "adicionou", quem(), fc.arquivo.name + " · " + tamanho(bytes.length) + " · SHA-256 " + sha.slice(0, 16) + "…", agora());
           var errosF = M.validar(reg);
-          if (errosF.length) { erros.push(fc.arquivo.name + ": " + errosF[0]); try { Idb.del(chave); } catch (e) {} return proximo(); }
-          if (!salvarDoc(reg)) { erros.push(fc.arquivo.name); try { Idb.del(chave); } catch (e) {} return proximo(); }
+          if (errosF.length) { erros.push(fc.arquivo.name + ": " + errosF[0]); esquecerArquivos([chave]); return proximo(); }
+          if (!salvarDoc(reg)) { erros.push(fc.arquivo.name); esquecerArquivos([chave]); return proximo(); }
           feitos++;
           if (M.ehPdf(bytes)) paraVerificar.push(reg.id);
           proximo();
@@ -779,17 +788,26 @@
     if (assinado && !(typeof Auth === "undefined" || (Auth.ehAdmin && Auth.ehAdmin()))) {
       UI.toast("Documento assinado só o administrador exclui. Prefira Cancelar: ele fica guardado como prova.", "erro"); return;
     }
+    var naNuvem = (typeof ArquivosNuvem !== "undefined" && ArquivosNuvem.ativo());
     UI.modal("Excluir documento", "<p>Excluir <b>" + esc(d.titulo) + "</b>" + (d.revisao ? " (" + esc(d.revisao) + ")" : "") + "? A ficha some de todos os aparelhos e " +
-      (d.versoes || []).length + " versão(ões) do arquivo somem deste computador.</p>" +
+      (d.versoes || []).length + " versão(ões) do arquivo somem deste computador" + (naNuvem ? " <b>e da nuvem da empresa</b>" : "") + ". Não dá para desfazer.</p>" +
+      (naNuvem && ArquivosNuvem.syncDesligada() ? '<p class="muted" style="font-size:12.5px">A sincronização está desligada: a cópia da nuvem só sai quando você religar, porque os outros aparelhos ainda usam este documento.</p>' : "") +
       (assinado ? '<p style="color:#b91c1c"><b>Este documento está assinado.</b> Documento assinado é prova: o normal é <b>Cancelar</b>, que mantém tudo guardado.</p>' : ""), [
       { texto: "Voltar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
       { texto: "Excluir", classe: "primary", onClick: function () {
         var chaves = (d.versoes || []).map(function (v) { return v.chave; }).concat(d.arquivo ? [d.arquivo.chave] : []);
-        Store.excluir(eid(), ENT, d.id);
-        chaves.forEach(function (k) { try { Idb.del(k); if (G._dobPresentes) delete G._dobPresentes[k]; } catch (e) {} });
+        /* ⚠ só com a ficha FORA é que o arquivo sai: apagar os bytes de um registro que não saiu deixaria a ficha sem arquivo */
+        if (Store.excluir(eid(), ENT, d.id) === false) {
+          UI.fecharModal(); UI.toast("Não consegui excluir a ficha agora. O arquivo continua guardado.", "erro"); return;
+        }
         UI.fecharModal();
         UI.toast("Documento excluído.", "ok");
         rerender();
+        esquecerArquivos(chaves).then(function (r) {
+          if (r && r.espera === "rede") UI.toast("A cópia da nuvem ainda não saiu: sem resposta do servidor. O pedido fica guardado e segue sozinho.", "aviso");
+          else if (r && r.espera === "uso") UI.toast("A cópia da nuvem ainda não saiu: não consegui conferir se outro documento usa o mesmo arquivo. Vou tentar de novo sozinho.", "aviso");
+          else if (r && r.ok && r.total && G._telaDocumentos()) rerender();   /* o espaço usado diminuiu */
+        });
       } }
     ]);
   }

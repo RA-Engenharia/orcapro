@@ -1217,7 +1217,7 @@
     if (res.fotosPendentes) {
       h += caixaAviso("<b>" + res.fotosPendentes + " foto(s) desta visita ainda não subiram para a nuvem.</b> "
         + "Elas estão no aparelho que fotografou e só aparecem para quem estiver nele. "
-        + "Abra o tour naquele aparelho com internet para que subam.");
+        + "Abra o tour naquele aparelho com internet e com a sincronização ligada para que subam.");
     }
     if (semArquivo) {
       h += caixaAviso("<b>" + semArquivo + " ponto(s) tinham foto, mas ela não entrou neste documento.</b> "

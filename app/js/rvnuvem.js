@@ -517,7 +517,107 @@
     return { pos: [c[0] + d * k[0], c[1] + d * k[1], c[2] + d * k[2]], alvo: c, up: [0, 1, 0], fov: num(fov) ? fov : 50 };
   }
 
+  /* =====================================================================
+   * A ETIQUETA DO EQUIPAMENTO (26/12/2026) — docs/gemeo-da-obra/PLANO-QR.md
+   * O QR colado na bomba leva a /rv/p/<placa>?ativo=<id>; o servidor repassa o id ao # do visor. Aqui moram as regras puras:
+   * o id que veio, o que a tela diz da ficha e ONDE a peça está. ⚠ Nunca abre a ficha nem aponta a peça de outro equipamento.
+   * ===================================================================== */
+  var PLACA_VERSAO_ETIQUETA = 6, MAX_FICHAS = 500;
+  function ativoDoLink(hash) {
+    var m = /[#&]ativo=([^&#]*)/.exec(String(hash || "")), v = m ? m[1] : "";
+    try { v = decodeURIComponent(v); } catch (e) { /* fica como veio */ }
+    return AMB_ID.test(v) ? v : "";
+  }
+  function enderecoEtiqueta(urlPlaca, id) { return AMB_ID.test(String(id || "")) && urlPlaca ? String(urlPlaca) + "?ativo=" + id : ""; }
+  /* o código escrito embaixo do QR: a pessoa dita, e a busca das fichas acha */
+  function codigoCurto(id) { return String(id || "").replace(/[^A-Za-z0-9]/g, "").slice(-6).toUpperCase(); }
+  function dataBR(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "")); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; }
+  /* { achou, titulo, local, aviso, linhas: [[rótulo, valor]] } — `hoje` em aaaa-mm-dd, do aparelho de quem lê */
+  function fichaParaTela(f, hoje) {
+    if (!f) return { achou: false, titulo: "Equipamento", local: "", aviso: "Esta ficha não está publicada. Fale com a construtora.", linhas: [] };
+    var o = { achou: true, titulo: txt(f.nome, 160) || "Equipamento", local: "", aviso: "", linhas: [] };
+    if (f.situacao === "substituido") { o.aviso = "Este equipamento foi substituído. Peça a etiqueta nova à construtora."; return o; }
+    if (f.situacao === "retirado") { o.aviso = "Este equipamento foi retirado."; return o; }
+    o.local = [f.pavimento, f.ambiente].map(function (x) { return txt(x, 120); }).filter(Boolean).join(", ");
+    function ln(r, v) { if (v) o.linhas.push([r, v]); }
+    ln("Marca e modelo", [txt(f.marca, 120), txt(f.modelo, 120)].filter(Boolean).join(" "));
+    var ate = dataBR(f.garantiaAte);
+    ln("Garantia", !ate ? "Não informada" : String(f.garantiaAte) < String(hoje || "") ? "Encerrada em " + ate : "Até " + ate);
+    ln("Instalado em", dataBR(f.instaladoEm));
+    if (Number(f.qtd) > 1) ln("Peças iguais", String(f.qtd));
+    ln("Número de série", txt(f.serie, 120));
+    return o;
+  }
+  /* ONDE ESTÁ: primeiro a identidade (a chave traduzida para o arquivo deste aparelho). A peça modelada no OrçaPRO troca de
+     GlobalId ao virar IFC: aí vale a CAIXA que a etiqueta levou, e o que está DENTRO dela (5 mm de folga). Sem uma coisa
+     nem outra, devolve null: a ficha abre e a tela diz que não achou o lugar. */
+  function lugarDaFicha(f, mapa, elementos) {
+    if (!f || f.situacao !== "ativo") return null;
+    var quer = {}, achadas = [], F = 0.005, min = null, max = null;
+    (f.chaves || []).forEach(function (c) { quer[traduzir(c, mapa)] = 1; });
+    (elementos || []).forEach(function (e) { if (e && e.chave && e.aabb && Object.prototype.hasOwnProperty.call(quer, e.chave)) achadas.push(e); });
+    var como = achadas.length ? "peca" : "", uma = (f.chaves || []).length <= 1;   /* várias peças: a caixa junta todas, e o que está entre elas não é o equipamento */
+    if (!como && caixaValida(f.min, f.max)) {
+      como = "caixa"; min = f.min.slice(); max = f.max.slice();
+      (elementos || []).forEach(function (e) {
+        if (!uma || !e || !e.chave || !e.aabb || !e.aabb.min) return;
+        for (var i = 0; i < 3; i++) if (e.aabb.min[i] < f.min[i] - F || e.aabb.max[i] > f.max[i] + F) return;
+        achadas.push(e);
+      });
+    } else achadas.forEach(function (e) {
+      min = min ? min.map(function (v, i) { return Math.min(v, e.aabb.min[i]); }) : e.aabb.min.slice(0, 3);
+      max = max ? max.map(function (v, i) { return Math.max(v, e.aabb.max[i]); }) : e.aabb.max.slice(0, 3);
+    });
+    return como && min ? { como: como, chaves: achadas.map(function (e) { return e.chave; }), min: min, max: max } : null;
+  }
+  /* a câmera da ficha: a peça no meio da parte de CIMA da tela (a ficha ocupa a de baixo), com 1 m de casa em volta.
+     `aspecto` = largura/altura; `livre` = que fração da altura sobra para o 3D. */
+  function cameraFicha(min, max, aspecto, livre) {
+    if (!vec(min, 3) || !vec(max, 3)) return null;
+    var k = ISO_AMB, n = Math.sqrt(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]), dir = [k[0] / n, k[1] / n, k[2] / n], fov = 50, meia = Math.tan(fov * Math.PI / 360);
+    var c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], lv = livre > 0.2 && livre <= 1 ? livre : 1;
+    var raio = Math.sqrt(Math.pow(max[0] - min[0], 2) + Math.pow(max[1] - min[1], 2) + Math.pow(max[2] - min[2], 2)) / 2 + 1;
+    var d = raio / (meia * Math.min(lv, num(aspecto) && aspecto > 0 ? aspecto : 1));
+    /* "para cima" da tela, no mundo: o que sobra do eixo Y tirando a direção do olhar. Desce o alvo, sobe a peça. */
+    var up = [-dir[1] * dir[0], 1 - dir[1] * dir[1], -dir[1] * dir[2]], nu = Math.sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]), desce = d * meia * (1 - lv);
+    var a = c.map(function (v, i) { return v - up[i] / nu * desce; });
+    return { pos: a.map(function (v, i) { return v + dir[i] * d; }), alvo: a, up: [0, 1, 0], fov: fov };
+  }
+  /* o que mudou desde a última publicação: { novas, mudadas, sairam, total }. A caixa não conta: ela só existe com o modelo aberto. */
+  function mudancasFichas(publicadas, atuais) {
+    var antes = {}, r = { novas: 0, mudadas: 0, sairam: 0, total: 0 };
+    function cara(f) { return JSON.stringify(["nome", "situacao", "categoria", "qtd", "pavimento", "ambiente", "marca", "modelo", "instaladoEm", "garantiaAte", "serie"].map(function (k) { return f.situacao !== "ativo" && k !== "nome" && k !== "situacao" ? "" : String(f[k] == null ? "" : f[k]); }).concat(f.situacao === "ativo" ? (f.chaves || []) : [])); }
+    (publicadas || []).forEach(function (f) { antes[f.id] = cara(f); });
+    (atuais || []).forEach(function (f) { if (!Object.prototype.hasOwnProperty.call(antes, f.id)) r.novas++; else if (antes[f.id] !== cara(f)) r.mudadas++; delete antes[f.id]; });
+    r.sairam = Object.keys(antes).length; r.total = r.novas + r.mudadas + r.sairam;
+    return r;
+  }
+  /* a folha A4 de recortar (o molde das etiquetas da metálica): { id, nome, local, url }. QR de 31 mm, lido a 30 cm da peça */
+  function folhaEtiquetas(itens, o) {
+    o = o || {}; itens = itens || [];
+    function e(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+    var css = "@page{size:A4;margin:8mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#111;margin:0}.bar{padding:10px 14px;background:#eef2f7;font-size:14px}.bar button{padding:8px 14px;margin-right:10px;font-size:14px}" +
+      ".folha{display:grid;grid-template-columns:repeat(2,1fr);gap:4mm;padding:4mm;max-width:210mm}.et{display:flex;gap:3mm;align-items:center;border:1px dashed #667;border-radius:2mm;padding:2mm;height:37mm;break-inside:avoid;overflow:hidden}" +
+      ".qr{flex:0 0 31mm;height:31mm}.qr svg{width:31mm;height:31mm;display:block}.tx{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center}.nm{font-size:14px;font-weight:700;line-height:1.15;max-height:3.45em;overflow:hidden;overflow-wrap:anywhere}" +
+      ".lo,.ob{font-size:10.5px;line-height:1.25;margin-top:1mm;max-height:2.5em;overflow:hidden}.ob{color:#444}.cd{font-size:10.5px;margin-top:1mm}.cd b{font-size:12px;letter-spacing:.6px}@media print{.bar{display:none}}";
+    return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Etiquetas de equipamento: ' + e(o.obraNome) + "</title><style>" + css + "</style></head><body>" +
+      '<div class="bar"><button onclick="window.print()">Imprimir ou salvar em PDF</button>' + itens.length + (itens.length === 1 ? " etiqueta" : " etiquetas") + ". Imprima em tamanho real (100%), em papel adesivo. Teste a leitura antes de colar.</div>" +
+      '<div class="folha">' + itens.map(function (x) {
+        return '<div class="et"><div class="qr">' + o.svg(x.url) + '</div><div class="tx"><div class="nm">' + e(x.nome) + "</div>" + (x.local ? '<div class="lo">' + e(x.local) + "</div>" : "") + '<div class="ob">' + e(o.obraNome) + '</div><div class="cd">Código <b>' + e(codigoCurto(x.id)) + "</b></div><div class=\"ob\">Aponte a câmera do celular</div></div></div>";
+      }).join("") + "</div></body></html>";
+  }
+  /* sem o modelo aberto não há caixa para medir: vale a que já estava publicada, se a peça é a mesma */
+  function juntarCaixas(atuais, publicadas) {
+    var p = {}; (publicadas || []).forEach(function (f) { p[f.id] = f; });
+    return (atuais || []).map(function (f) {
+      var a = p[f.id]; if (f.min || !a || !a.min || JSON.stringify(a.chaves || []) !== JSON.stringify(f.chaves || [])) return f;
+      var o = copia(f); o.min = a.min; o.max = a.max; return o;
+    });
+  }
+
   var RvNuvem = {
+    PLACA_VERSAO_ETIQUETA: PLACA_VERSAO_ETIQUETA, MAX_FICHAS: MAX_FICHAS, ativoDoLink: ativoDoLink, enderecoEtiqueta: enderecoEtiqueta, codigoCurto: codigoCurto,
+    fichaParaTela: fichaParaTela, lugarDaFicha: lugarDaFicha, cameraFicha: cameraFicha, mudancasFichas: mudancasFichas, juntarCaixas: juntarCaixas, folhaEtiquetas: folhaEtiquetas,
     VALIDADES: VALIDADES, DIAS_PADRAO: DIAS_PADRAO, TIPOS_NOTA: TIPOS_NOTA, MAX_FOTO: MAX_FOTO,
     marca: marca, vistasParaLink: vistasParaLink, cronoParaLink: cronoParaLink, cronoNoCelular: cronoNoCelular,
     mapaModelos: mapaModelos, inverter: inverter, traduzir: traduzir, traduzirDados: traduzirDados,

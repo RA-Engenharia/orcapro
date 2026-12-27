@@ -412,7 +412,7 @@
             : "A visita foi dada por publicada e essas fotos só existem no aparelho que as tirou. Nenhum outro computador as vê, e um celular perdido leva o registro junto.",
           valor: 0, obraId: fotoP[0].obraId, view: "tour360",
           acaoGestao: "abrir-tour360", acaoId: fotoP[0].tourId,
-          acao: "Abra o app com internet e deixe a fila de fotos terminar — quando a última subir, a visita se republica sozinha."
+          acao: "Abra o app com internet e com a sincronização ligada e deixe a fila de fotos terminar — quando a última subir, a visita se republica sozinha."
         });
       }
 

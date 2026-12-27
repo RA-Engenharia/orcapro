@@ -59,9 +59,9 @@
       return o;
     }
     if (Math.abs(un) > 0.3) {
-      var u = -o.d / un, s = u + f.L / 2;   /* onde o plano corta o eixo da parede */
+      var u = -o.d / un, s = u + f.L / 2, PT = CD().extremos(w);   /* onde o plano corta o eixo da parede */
       /* na ponta a parede ainda tem meia espessura (o canto) */
-      if (s > -w.l / 2 - 1e-6 && s < f.L + w.l / 2 + 1e-6) { o.tipo = "corte"; o.s = s; o.xc = o.x + u * ur; return o; }
+      if (s > PT.a - 1e-6 && s < PT.b + 1e-6) { o.tipo = "corte"; o.s = s; o.xc = o.x + u * ur; return o; }
     }
     o.tipo = "fora"; return o;
   }
@@ -75,13 +75,13 @@
     function ret(k, a, b, y, z, ex) { var r = [Math.min(X(a), X(b)), Y(z), Math.max(X(a), X(b)), Y(y)]; var L2 = menos(r, tapa); L2.forEach(function (q) { var it = { k: k, r: q.map(r4) }; if (L2.length > 1 || q[0] !== r[0] || q[2] !== r[2] || q[1] !== r[1] || q[3] !== r[3]) it.parcial = true; Object.keys(ex || {}).forEach(function (n) { it[n] = ex[n]; }); out.push(it); }); }
     /* a barra: some no trecho tapado */
     function ferro(a, y, b, z, pena, cl) { var X0 = X(a), X1 = X(b), v = Math.abs(X1 - X0) < 1e-6, e = 0.0005, r = [Math.min(X0, X1) - (v ? e : 0), Math.min(Y(y), Y(z)) - (v ? 0 : e), Math.max(X0, X1) + (v ? e : 0), Math.max(Y(y), Y(z)) + (v ? 0 : e)]; menos(r, tapa).forEach(function (q) { out.push({ k: "ferro", cl: cl || "", pena: pena, a: v ? [r4(X0), r4(q[1])] : [r4(q[0]), r4(Y(y))], b: v ? [r4(X0), r4(q[3])] : [r4(q[2]), r4(Y(y))] }); }); }
-    var tl = { ini: w.entrada.ini, fim: w.entrada.fim }, vaos = arr(w.entrada.vaos);
+    var tl = { ini: w.entrada.ini, fim: w.entrada.fim }, vaos = arr(w.entrada.vaos), PT = C.extremos(w);
     pg.fiadas.forEach(function (f) {
       /* onde a outra parede entra na amarração, a fiada mostra o bloco dela em cinza */
       arr(w.entrada.interrupcoes).forEach(function (q) { if (q.paridade == null || f.k % 2 === q.paridade) ret("outra", q.x0 + J, q.x1 - J, f.y, f.y + f.a); });
       var a = 1e9, z = -1e9; pg.pecas.forEach(function (b) { if (Math.abs(b.y - f.y) < 0.02) { a = Math.min(a, b.x); z = Math.max(z, b.x + b.c); } }); if (z < a) return;
-      if (tl.ini && tl.ini.tipo && tl.ini.tipo !== "livre" && a > J + 0.03 - w.l / 2 && a < w.l) ret("outra", -w.l / 2, a - J, f.y, f.y + f.a);
-      if (tl.fim && tl.fim.tipo && tl.fim.tipo !== "livre" && z < L + w.l / 2 - J - 0.03 && z > L - w.l) ret("outra", z + J, L + w.l / 2, f.y, f.y + f.a);
+      if (tl.ini && tl.ini.tipo && tl.ini.tipo !== "livre" && a > PT.a + J + 0.03 && a < PT.a + 1.5 * PT.ti) ret("outra", PT.a, a - J, f.y, f.y + f.a);
+      if (tl.fim && tl.fim.tipo && tl.fim.tipo !== "livre" && z < PT.b - J - 0.03 && z > PT.b - 1.5 * PT.tf) ret("outra", z + J, PT.b, f.y, f.y + f.a);
     });
     pg.pecas.forEach(function (b) { ret("peca", b.x, b.x + b.c, b.y, b.y + b.a, { t: C.tipoPeca(b), c: b.c }); });
     arr(pg.vergas).forEach(function (v) {
@@ -91,7 +91,7 @@
       ferro(v.x0 + 0.02, v.y0 + 0.05, v.x1 - 0.02, v.y0 + 0.05, 0.35, "verga");
       if (rv && rv.estribo) for (var se = v.x0 + 0.05; se < v.x1 - 0.03; se += rv.estribo.s) ferro(se, v.y0 + 0.03, se, tp - 0.03, 0.18, "estribo");
     });
-    var topo = pg.pecas.filter(function (b) { return b.cinta; })[0]; if (topo) ferro(-w.l / 2 + 0.03, topo.y + 0.05, L + w.l / 2 - 0.03, topo.y + 0.05, 0.35, "cinta");
+    var topo = pg.pecas.filter(function (b) { return b.cinta; })[0]; if (topo) ferro(PT.a + 0.03, topo.y + 0.05, PT.b - 0.03, topo.y + 0.05, 0.35, "cinta");
     arr(w.pts).forEach(function (q) {
       if (vaos.some(function (v) { return q.s > v.x0 && q.s < v.x1; })) return;
       ret("graute", q.s - 0.055, q.s + 0.055, 0, H); ferro(q.s, 0.02, q.s, H - 0.05, 0.5, "vertical"); ret("visita", q.s - 0.0375, q.s + 0.0375, 0.03, 0.13);
@@ -107,13 +107,13 @@
     var ps = [0]; vaos.slice().sort(function (a, b) { return a.x0 - b.x0; }).forEach(function (v) { ps.push(v.x0, v.x1); }); ps.push(L); var me = null;
     for (var i = 0; i < ps.length; i += 2) if (!me || ps[i + 1] - ps[i] > me[1] - me[0]) me = [ps[i], ps[i + 1]];
     if (me && livre(X((me[0] + me[1]) / 2), Y(H / 2))) out.push({ k: "texto", cl: "nome", x: r4(X((me[0] + me[1]) / 2)), y: r4(Y(H / 2)), larg: me[1] - me[0], t: w.nome });
-    pg.fiadas.forEach(function (f) { var x = Math.min(X(-w.l / 2), X(L + w.l / 2)), y = Y(f.y + f.a / 2); if (livre(x, y)) out.push({ k: "fiada", x: r4(x), y: r4(y), a: f.a, n: f.k + 1 }); });
+    pg.fiadas.forEach(function (f) { var x = Math.min(X(PT.a), X(PT.b)), y = Y(f.y + f.a / 2); if (livre(x, y)) out.push({ k: "fiada", x: r4(x), y: r4(y), a: f.a, n: f.k + 1 }); });
     return out;
   }
 
   /* ------------------------------------------------------------------ PAREDE CORTADA */
   function cortada(o, d, p) {
-    var C = CD(), UN = U(), w = o.w, pg = w.pag, L = pg.L, s = Math.max(-w.l / 2 + 0.03, Math.min(L + w.l / 2 - 0.03, o.s)), out = [], esp = 1 / Math.abs(o.un), J = pg.junta || 0.01;
+    var C = CD(), UN = U(), w = o.w, pg = w.pag, L = pg.L, PT = C.extremos(w), s = Math.max(PT.a + 0.03, Math.min(PT.b - 0.03, o.s)), out = [], esp = 1 / Math.abs(o.un), J = pg.junta || 0.01;
     /* o lado z da peça (perpendicular à parede) no x da vista */
     var zx = o.q.r[0] * w.f.si + o.q.r[1] * w.f.co >= 0 ? 1 : -1;
     function ret(k, z0, z1, y0, y1, ex) { var a = o.xc + zx * z0 * esp, b = o.xc + zx * z1 * esp, it = { k: k, corte: true, r: [r4(Math.min(a, b)), r4(-(o.base + y1)), r4(Math.max(a, b)), r4(-(o.base + y0))] }; Object.keys(ex || {}).forEach(function (n) { it[n] = ex[n]; }); out.push(it); }

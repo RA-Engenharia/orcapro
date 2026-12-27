@@ -124,6 +124,8 @@
     "planta-2d", "corte-2d", "corte-tecnico", "clash", "planta", "corte", "quatro-d", "tarefas4d", "curva-s", "seis-d",
     /* Quantitativos e orçamento */
     "qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-modelo", "eap", "rastrear", "req-bim",
+    /* fichas e garantias (js/ativosbim.js): bomba, quadro, ar e elevador são de disciplinas diferentes */
+    "equipamentos",
     /* Vista: navegar, exibir, janelas, criar vistas, gráficos, render */
     "home", "orbita", "voo", "mesa", "imersivo", "ultra", "atalhos",
     "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",

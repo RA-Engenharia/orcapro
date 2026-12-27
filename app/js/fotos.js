@@ -27,6 +27,9 @@
 
   var PREF = "orcapro:foto:";          // chave no IndexedDB
   var FILA = "orcapro:fotos:fila";     // ids esperando subir (localStorage: sobrevive a fechar o app)
+  /* ⚠ eram 500, e o corte joga fora a foto MAIS NOVA. Com a sincronização desligada a fila fica meses sem andar (20 fotos por
+     diário passam de 500 num mês), e a que caísse fora nunca mais subiria ao religar. */
+  var FILA_MAX = 3000;
   var LARGURA_MAX = 1600;              // px — acima disso é peso sem ganho no diário
   var QUALIDADE = 0.72;                // JPEG
 
@@ -45,6 +48,11 @@
   function chave() {
     try { return (typeof Licenca !== "undefined" && Licenca.chave) ? Licenca.chave() : ""; } catch (e) { return ""; }
   }
+  /* "Desligar sincronização" (☁ Nuvem) vale também para as fotos: nada sobe, a foto fica no aparelho e na fila, e sobe ao religar.
+     Baixar continua. Lê a marca a cada pergunta, para valer também nas outras abas. */
+  Fotos.parada = function () {
+    try { return !!(typeof Nuvem !== "undefined" && Nuvem.desligadaPeloUsuario && Nuvem.desligadaPeloUsuario()); } catch (e) { return false; }
+  };
   function novoId() {
     /* id LOCAL, só para casar a referência com os bytes no aparelho enquanto a
        foto não subiu. O id que vale lá fora é o que o servidor devolve. */
@@ -55,7 +63,7 @@
     try { return JSON.parse(localStorage.getItem(FILA) || "[]") || []; } catch (e) { return []; }
   }
   function gravarFila(f) {
-    try { localStorage.setItem(FILA, JSON.stringify(f.slice(0, 500))); } catch (e) {}
+    try { localStorage.setItem(FILA, JSON.stringify(f.slice(0, FILA_MAX))); } catch (e) {}
   }
 
   /* ---------------------------------------------------------------
@@ -270,17 +278,20 @@
      * tipo de mentira do "☁ Sincronizado!" que acabei de tirar da nuvem. */
     if (!fila.length) { if (aoTerminar) aoTerminar(0); return; }
     if (!chave() || !srv()) { if (aoTerminar) aoTerminar(fila.length); return; }   // sem licença não sobe
+    if (Fotos.parada()) { if (aoTerminar) aoTerminar(fila.length); return; }       // sincronização desligada: espera religar
     if (global.navigator && global.navigator.onLine === false) { if (aoTerminar) aoTerminar(fila.length); return; }
 
     if (!pegarTrava()) { if (aoTerminar) aoTerminar(fila.length); return; }   // outra aba está subindo
 
     this._subindo = true;
     var id = fila[0];
+    this._subindoId = id;
     var encerrado = false;
     var relogio = null;
     var terminar = function (removerDaFila) {
       if (encerrado) return;            // o timeout e a resposta podem chegar juntos
       encerrado = true;
+      self._cortar = null;
       if (relogio) { clearTimeout(relogio); relogio = null; }
       var f = lerFila();
       if (removerDaFila) { var i = f.indexOf(id); if (i > -1) f.splice(i, 1); gravarFila(f); }
@@ -292,7 +303,8 @@
         var j = f.indexOf(id);
         if (j > -1 && f.length > 1) { f.splice(j, 1); f.push(id); gravarFila(f); }
       }
-      self._subindo = false;
+      self._subindo = false; self._subindoId = "";
+      if (self._descartar === id) self._descartar = "";
       largarTrava();
       /* ⚠ FALHA TAMBÉM REAGENDA. Só o caminho de SUCESSO chamava a próxima
        * rodada: uma falha temporária (o normal em 3G de obra) congelava a fila
@@ -309,6 +321,7 @@
     var pega = (typeof Idb !== "undefined" && Idb.disponivel()) ? Idb.get(PREF + id) : Promise.resolve(null);
     pega.then(function (dataURI) {
       if (!dataURI) { terminar(true); return; }   // sumiu do aparelho: não adianta insistir
+      if (encerrado || Fotos.parada()) { terminar(false); return; }   // desligaram enquanto lia os bytes
 
       /* ⚠ TETO DE TEMPO. Sem isto o fetch fica pendurado enquanto a pilha de
        * rede do SO aguentar — e `_subindo` só volta a false quando a promessa
@@ -323,15 +336,18 @@
       };
       var ctrl = null;
       try { if (typeof AbortController !== "undefined") { ctrl = new AbortController(); opc.signal = ctrl.signal; } } catch (e) {}
-      relogio = setTimeout(function () {
+      self._cortar = function () {
         try { if (ctrl) ctrl.abort(); } catch (e) {}
         terminar(false);                // volta para a fila e libera a trava
-      }, ENVIO_MS);
+      };
+      relogio = setTimeout(self._cortar, ENVIO_MS);
 
       return fetch(srv() + "/api/foto", opc)
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j, status: r.status }; }); })
         .then(function (r) {
           if (r.ok && r.j && r.j.id) {
+            /* excluíram a foto enquanto ela subia: chegou, então sai do servidor também */
+            if (self._descartar === id) { terminar(true); return Fotos.apagar([{ remoto: r.j.id }]); }
             /* ⚠ GUARDAR O PAR ANTES DE AVISAR. A subida começa no instante em
              * que a foto é anexada — com o formulário do diário AINDA ABERTO e
              * o registro ainda fora do Store. Quem só avisasse o `aoSubir`
@@ -355,6 +371,11 @@
     }).catch(function () { terminar(false); });
   };
 
+  /* desligaram a sincronização: corta a foto que está subindo neste instante (ela volta para a fila) */
+  Fotos.pararEnvio = function () { if (this._cortar) this._cortar(); };
+  /* religaram: o que esperava sobe, e as exclusões pedidas seguem, com a contagem de falhas zerada */
+  Fotos.religar = function () { this._falhas = 0; this._falhasDel = 0; this.andarFila(); this.andarApagar(); };
+
   /* Religa a fila quando a internet volta — é o momento em que a obra
      costuma "aparecer" de novo, ao sair do canteiro. */
   Fotos.iniciar = function () {
@@ -362,10 +383,12 @@
     this._iniciado = true;
     try {
       if (global.addEventListener) {
-        global.addEventListener("online", function () { Fotos.andarFila(); });
+        global.addEventListener("online", function () { Fotos.andarFila(); setTimeout(function () { Fotos._falhasDel = 0; Fotos.andarApagar(); }, 15000); });
       }
     } catch (e) {}
     setTimeout(function () { Fotos.andarFila(); }, 4000);   // e no boot, sem atrapalhar a abertura
+    /* as exclusões que esperavam vão mais tarde, depois de a sincronização trazer o que os outros aparelhos mudaram */
+    setTimeout(function () { Fotos.andarApagar(); }, 30000);
     /* ⚠ A MIGRAÇÃO NÃO TINHA CHAMADOR.
      * `migrarRdos` e `pesoDoRegistro` estavam escritas, exportadas e mortas —
      * e elas são justamente o que este módulo veio fazer: tirar o base64 de
@@ -383,6 +406,8 @@
    * pronto — migração é sempre melhor tarde do que errada. */
   Fotos.migrarAuto = function (aoTerminar) {
     if (this._migrou) { if (aoTerminar) aoTerminar(null); return; }
+    /* com a sincronização desligada não há o que destravar, e a foto não subiria: cada abertura guardaria outra cópia dela */
+    if (Fotos.parada()) { if (aoTerminar) aoTerminar(null); return; }
     var temStore = (typeof Store !== "undefined" && Store.listar && Store.salvar);
     var temAuth = (typeof Auth !== "undefined" && Auth.empresaId);
     if (!temStore || !temAuth) { if (aoTerminar) aoTerminar(null); return; }
@@ -521,23 +546,123 @@
     });
   };
 
+  /* ---------------------------------------------------------------
+   * APAGAR — do aparelho na hora; do servidor, por uma fila própria
+   *
+   * O pedido ao servidor era um tiro só: sem internet ele se perdia, e a foto excluída ficava lá para sempre. E com a sincronização
+   * desligada ele ia na hora, enquanto os outros aparelhos ainda mostravam o diário (que passava a abrir sem a foto).
+   * Agora espera as duas coisas voltarem.
+   * ⚠ O PEDIDO QUE ESPEROU SÓ VAI SE NENHUM REGISTRO USA A FOTO. Entre o clique e a hora de apagar, o diário pode ter voltado
+   *   (backup restaurado, ou outro aparelho com versão mais nova). O que não dá para conferir fica esperando.
+   * --------------------------------------------------------------- */
+  var FILA_DEL = "orcapro:fotos:apagar";
+  var LOTE_DEL = 200;                   // o servidor lê só os 200 primeiros de cada pedido
+  /* onde o programa guarda referência de foto: entidade nova que guardar foto entra aqui */
+  var COM_FOTO = ["rdo", "tour360", "obras", "bim_vistas", "prop_modelos"];
+  function lerDel() { try { return JSON.parse(localStorage.getItem(FILA_DEL) || "[]") || []; } catch (e) { return []; } }
+  function gravarDel(f) { try { localStorage.setItem(FILA_DEL, JSON.stringify(f.slice(-FILA_MAX))); } catch (e) {} }
+  function empresa() { try { return (typeof Auth !== "undefined" && Auth.empresaId) ? String(Auth.empresaId() || "") : ""; } catch (e) { return ""; } }
+
+  /* dos ids pedidos, quais algum registro ainda usa ({id: 1}); null = não dá para saber agora */
+  function emUso(ids, emp) {
+    var usa = {};
+    try {
+      if (typeof Store === "undefined" || !emp) return null;
+      for (var k = 0; k < COM_FOTO.length; k++) {
+        if (Store.naoCarregada && Store.naoCarregada(emp, COM_FOTO[k])) return null;
+        var l = Store.listar(emp, COM_FOTO[k]) || [];
+        /* depois de ler: é a leitura que descobre o conteúdo ilegível */
+        if (Store.ilegivel && Store.ilegivel(emp, COM_FOTO[k])) return null;
+        l.forEach(function (r) {
+          var t = JSON.stringify(r) || "";
+          ids.forEach(function (id) { if (t.indexOf('"' + id + '"') >= 0) usa[id] = 1; });
+        });
+      }
+    } catch (e) { return null; }
+    return usa;
+  }
+
   Fotos.apagar = function (refs) {
-    var lista = [].concat(refs || []);
-    var remotos = [];
-    lista.forEach(function (r) {
+    var self = this, m = lerMapa(), emp = empresa(), agora = {}, del = lerDel(), n = 0;
+    [].concat(refs || []).forEach(function (r) {
       if (!r) return;
       if (r.id) { try { if (typeof Idb !== "undefined" && Idb.disponivel()) Idb.del(PREF + r.id); } catch (e) {} }
-      if (r.remoto) remotos.push(r.remoto);
       var f = lerFila(); var i = f.indexOf(r.id); if (i > -1) { f.splice(i, 1); gravarFila(f); }
+      /* a referência pode não ter aprendido o endereço ainda: o mapa sabe; e a que está subindo agora se apaga ao chegar */
+      var remoto = r.remoto || (m[r.id] && m[r.id].remoto) || "";
+      if (!remoto) { if (r.id && self._subindoId === r.id) self._descartar = r.id; return; }
+      if (agora[remoto]) return;
+      agora[remoto] = 1; n++;
+      if (!del.some(function (x) { return x.r === remoto; })) del.push({ r: remoto, e: emp });
     });
-    if (!remotos.length || !chave() || !srv()) return Promise.resolve(0);
-    return fetch(srv() + "/api/foto/apagar", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-licenca": chave() },
-      body: JSON.stringify({ ids: remotos })
-    }).then(function (r) { return r.json(); }).then(function (j) { return (j && j.apagadas) || 0; })
-      .catch(function () { return 0; });
+    if (!n) return Promise.resolve(0);
+    gravarDel(del);
+    return Fotos.andarApagar(agora);
   };
+
+  /* Apaga só o que nenhum registro usa mais. Chamar DEPOIS de excluir ou gravar o registro que soltou a foto.
+     ⚠ "Repetir esta visita" leva a planta baixa para a visita nova apontando para a MESMA imagem: excluir uma das
+     duas (ou trocar a planta dela) apagava a planta da outra, no aparelho e no servidor, sem volta. Sem poder
+     conferir (lista ilegível ou ainda não carregada), nada sai: sobra de espaço se resolve, foto apagada não. */
+  Fotos.apagarSemDono = function (refs) {
+    var m = lerMapa(), ids = [];
+    function nomes(r) { return [r.id, r.remoto, m[r.id] && m[r.id].remoto].filter(Boolean); }
+    var l = [].concat(refs || []).filter(Boolean);
+    l.forEach(function (r) { ids = ids.concat(nomes(r)); });
+    if (!ids.length) return Promise.resolve(0);
+    var usa = emUso(ids, empresa());
+    if (!usa) return Promise.resolve(0);
+    return Fotos.apagar(l.filter(function (r) { return !nomes(r).some(function (i) { return usa[i]; }); }));
+  };
+
+  /* quantas exclusões ainda esperam para chegar ao servidor */
+  Fotos.apagarPendentes = function () { return lerDel().length; };
+
+  /* `agora` = os que acabaram de ser pedidos: quem chama já conferiu, e o registro pode ainda estar sendo gravado.
+     Uma rodada de cada vez. Devolve quantas o servidor apagou. */
+  Fotos.andarApagar = function (agora) {
+    var rodar = function () { return rodadaDel(agora || {}); };
+    this._cadeiaDel = (this._cadeiaDel || Promise.resolve()).then(rodar, rodar);
+    return this._cadeiaDel;
+  };
+  function rodadaDel(agora) {
+    var emp = empresa(), total = 0;
+    function parado() { return !chave() || !srv() || Fotos.parada() || (global.navigator && global.navigator.onLine === false); }
+    if (parado()) return Promise.resolve(0);
+    var ids = lerDel().filter(function (x) { return x && x.r && x.e === emp; }).map(function (x) { return x.r; });
+    var velhos = ids.filter(function (r) { return !agora[r]; });
+    if (velhos.length) {
+      var usa = emUso(velhos, emp);
+      if (usa) tirarDel(velhos.filter(function (r) { return usa[r]; }));      // voltou a ser usada: o pedido perdeu o sentido
+      ids = ids.filter(function (r) { return agora[r] || (usa && !usa[r]); });
+    }
+    function lote() {
+      if (!ids.length || parado()) return Promise.resolve(total);
+      var vao = ids.splice(0, LOTE_DEL), ctrl = null, relogio = null;
+      var opc = { method: "POST", headers: { "Content-Type": "application/json", "x-licenca": chave() }, body: JSON.stringify({ ids: vao }) };
+      try { if (typeof AbortController !== "undefined") { ctrl = new AbortController(); opc.signal = ctrl.signal; } } catch (e) {}
+      relogio = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} }, ENVIO_MS);
+      return fetch(srv() + "/api/foto/apagar", opc).then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok && !!(j && j.ok), j: j, status: r.status }; });
+      }).then(function (r) {
+        clearTimeout(relogio);
+        if (!r.ok) { if (r.status !== 401 && r.status !== 403) denovo(); return total; }   // licença recusada: insistir agora não resolve
+        tirarDel(vao); total += (r.j.apagadas || 0); Fotos._falhasDel = 0;
+        return lote();
+      }, function () { clearTimeout(relogio); denovo(); return total; });
+    }
+    return lote();
+  }
+  function tirarDel(ids) {
+    if (!ids.length) return;
+    var fora = {}; ids.forEach(function (r) { fora[r] = 1; });
+    gravarDel(lerDel().filter(function (x) { return !fora[x.r]; }));
+  }
+  /* o mesmo recuo da subida: seis tentativas, e depois só no "online", no boot ou ao religar */
+  function denovo() {
+    Fotos._falhasDel = (Fotos._falhasDel || 0) + 1;
+    if (Fotos._falhasDel <= 6) setTimeout(function () { Fotos.andarApagar(); }, Math.min(60000, 5000 * Fotos._falhasDel));
+  }
 
   /* ---------------------------------------------------------------
    * MIGRAÇÃO dos diários que já existem

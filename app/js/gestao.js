@@ -539,6 +539,9 @@
     /* o arquivo de documentos (contrato, ART, memorial assinado) é DAQUELA
        obra: o sub-usuário restrito não vê o contrato das obras que não acompanha */
     obra_docs: 1,
+    /* a ficha do equipamento (js/ativos.js) carrega obraId, fornecedor e nota: idem */
+    bim_ativos: 1,
+    bim_manutencoes: 1,   /* a agenda do equipamento (js/manutencao.js) segue a ficha */
     bim_clash_testes: 1, bim_clash_resultados: 1, bim_tarefas: 1,
     /* o elo modelo<->orcamento carrega obraId: sem estar aqui, o sub-usuario
        restrito a duas obras veria os elos das outras oito. */
@@ -1767,7 +1770,7 @@
     render: function (view) {
       /* a ficha da obra é um estado DA TELA DE OBRAS: saiu dela, fechou.
          Sem isto, voltar a Obras dias depois reabria a ficha da última obra. */
-      if (view !== "obras") this._ovFicha = null;
+      if (view !== "obras") { this._ovFicha = null; this._atvTela = null; }
       /* o modo TV (Painel, "Expandir") é do Painel: saiu dele, o menu e a barra voltam */
       if (view !== "dashboard" && this._pnTv && this._pnTvLigar) this._pnTvLigar(false);
       // RBAC: guarda em função (não só ocultar) — sub-usuário sem permissão vê aviso
@@ -1783,7 +1786,8 @@
       if (typeof Carregar !== "undefined" && Carregar.faltaPara && Carregar.faltaPara(view)) return Carregar.telaEsperando(view);
       switch (view) {
         case "dashboard": return this.renderPainelNovo();
-        case "obras": return this.renderObras();
+        /* "Equipamentos e garantias" (js/ativosui.js) é uma tela de dentro de Obras: mesma permissão, mesmo item de menu */
+        case "obras": return this._atvTela && this.renderAtivos && this._atvLigado() ? this.renderAtivos() : this.renderObras();
         case "tarefas": return this.renderTarefas();
         case "lastplanner": return this.renderLastPlanner();
         case "cronobra": return this.renderCronobra();
@@ -5229,6 +5233,7 @@
       var o = lista("obras").filter(function (x) { return x && x.id === f.id; })[0];
       if (!m || !o) return null;
       var ctx = { m: m, obra: o, aba: f.aba, mapa: f.mapa || "mapa", abas: this._ovAbas(),
+        ativos: !!(this._atvLigado && this._atvLigado()),
         online: !(window.navigator && window.navigator.onLine === false),
         /* a lixeira saiu do card para o rodapé da ficha: mesma regra de antes (só admin) */
         podeExcluir: !(typeof Auth !== "undefined" && Auth.ehAdmin && !Auth.ehAdmin()) };
@@ -5649,6 +5654,11 @@
          contrato, ART e memorial assinados são prova. A ficha guarda o nome da
          obra (`obraNome`) para continuar dizendo de onde veio. */
       ["obra_docs", "documento(s) do arquivo da obra"],
+      /* A GARANTIA NÃO MORRE COM A OBRA (js/ativos.js; decisão do Rogério de 26/12/2026): o equipamento segue instalado
+         na casa do cliente. A ficha guarda `obraNome` e congela a data de entrega — ver a volta em `_excluirObra`. */
+      ["bim_ativos", "ficha(s) de equipamento instalado"],
+      /* e a manutenção segue o equipamento: o que foi feito é prova (js/manutencao.js) */
+      ["bim_manutencoes", "registro(s) de manutenção"],
       ["frota", "veículo(s)"],
       /* v1.1.236 — jornada e dinheiro de PESSOA. Perdem o vínculo com a obra,
          não a existência. Estes quatro já eram imunes à cascata no merge da
@@ -5831,15 +5841,22 @@
         UI.toast("Esta obra tem linha de base CONTRATUAL: digite EXCLUIR para confirmar. Nada foi excluído.", "erro");
         return false;
       }
+      /* o arquivo IFC guardado na nuvem da obra sai com o registro do modelo: dito antes do clique */
+      var nIfcN = 0;
+      try { nIfcN = (Store.listar(e, "bim_modelos") || []).filter(function (r) { return r && r.obraId === id && r.nuvem; }).length; } catch (eIn) {}
+      var ifcHtml = nIfcN ? '<p style="margin:10px 0 0;font-size:12.5px">Com os registros sai também da nuvem o arquivo de <b>' + nIfcN + "</b> modelo(s) BIM guardado(s) nesta obra.</p>" : "";
       var corpo =
         '<div style="padding:10px 12px;border-radius:10px;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.25);margin-bottom:12px">' +
           "<b>" + Util.esc(obra.nome) + "</b><br>" +
           '<span class="muted">' + (obra.local ? Util.esc(obra.local) + " · " : "") + rot(P.obraStatus, obra.status || "planejamento") +
             (obra.valor ? " · " + Util.fmtMoeda(obra.valor) : "") + "</span>" +
         "</div>" +
-        '<p style="margin:0 0 4px">O que está ligado a esta obra:</p>' + listaHtml + cronoHtml + soltaHtml +
+        '<p style="margin:0 0 4px">O que está ligado a esta obra:</p>' + listaHtml + ifcHtml + cronoHtml + soltaHtml +
         (orc ? '<p style="margin:10px 0 0;font-size:12.5px">O orçamento <b>' + Util.esc(orc.nome) + "</b> <b>não</b> será apagado — ele vive na tela de Orçamentos.</p>" : "") +
         (obra.portalUser ? '<p style="margin:10px 0 0;color:#b45309;font-size:12.5px">' + (typeof Icones !== 'undefined' ? Icones.get('alerta', 15) : '') + ' Esta obra está publicada no <b>Portal do Cliente</b> (' + Util.esc(obra.portalUser) + "). O acesso do cliente a ela também será removido.</p>" : "") +
+        /* foto não tem cópia: quem escolhe "só a obra" também perde a capa e o álbum, e isso precisa estar escrito antes do clique */
+        '<p style="margin:10px 0 0;font-size:12.5px">A capa, o álbum e a imagem do modelo desta obra são apagados do aparelho e da nuvem nos dois casos' +
+          (nEscolha ? "; as fotos do diário, das visitas 360 e dos apontamentos, só se os registros forem junto" : "") + ".</p>" +
         '<p style="margin:12px 0 0;font-size:12.5px">Esta ação <b>não pode ser desfeita</b>' +
           (nEscolha ? " — escolha abaixo se os " + nEscolha + " registro(s) vão junto." : ".") + "</p>";
 
@@ -5895,6 +5912,11 @@
                  exatamente igual. */
               if (p.projecao && p.projecao.foto) fotosDaObra.push(p.projecao.foto);
             });
+            if (t && t.obraId === id && t.planta && t.planta.foto) fotosDaObra.push(t.planta.foto);
+          });
+          /* e a foto do apontamento de campo, que mora no ponto de vista */
+          Store.listar(e, "bim_vistas").forEach(function (w) {
+            if (w && w.obraId === id) (w.fotos || []).forEach(function (f) { if (f) fotosDaObra.push(f); });
           });
           if (fotosDaObra.length && typeof Fotos !== "undefined" && Fotos.apagar) Fotos.apagar(fotosDaObra);
         } catch (eF) {}
@@ -5909,6 +5931,9 @@
          *
          * O plano é montado sobre o MESMO disco que o diálogo leu. É a única
          * forma de a pergunta e a resposta falarem do mesmo conjunto. */
+        /* o IFC "guardado na obra" mora na nuvem de arquivos: anotado antes, apagado depois de o registro sair */
+        var ifcsDaObra = [];
+        try { ifcsDaObra = (Store.listar(e, "bim_modelos") || []).filter(function (r) { return r && r.obraId === id && r.nuvem; }); } catch (eI) {}
         var plano = [];
         this._ENT_DA_OBRA.forEach(function (par) {
           try {
@@ -5932,6 +5957,8 @@
             apagados += Store.excluirVarios(e, par[0], par[1], par[0] !== "aditivos");
           } catch (er) {}
         });
+        /* a nuvem de arquivos nunca interrompe a exclusão da obra: o que vem abaixo ainda apaga registro */
+        try { if (ifcsDaObra.length) this._bimNuvemEsquecer(ifcsDaObra); } catch (eQ) {}
         // as anotações do BIM são guardadas com o id da obra como chave (não têm obraId)
         try { Store.excluir(e, "bim_edicoes", id); } catch (er) {}
         /* ⚠ a edição que ainda esperava o ocioso (ou que o disco recusou) desta obra morre junto: senão a próxima
@@ -5987,6 +6014,10 @@
                 if (it && it.obraId === id) { it.obraId = ""; it.obraNome = ""; mudou = true; }
               });
             }
+            /* a ficha de equipamento perde o vínculo, mas continua dizendo de que obra veio e até quando vale a
+               garantia: o prazo que conta da entrega lê a data NA OBRA, que vai sumir logo abaixo */
+            if (par[0] === "bim_ativos" && r.obraId === id) { r = Ativos.congelarEntrega(r, obra); r.obraId = ""; mudou = true; }
+            if (par[0] === "bim_manutencoes" && r.obraId === id) { r = Manutencao.soltarObra(r, obra); mudou = true; }
             if (r.obraId === id) { r.obraId = ""; r.obraNome = ""; mudou = true; }
             if (mudou) Store.salvar(e, par[0], r);
           });
@@ -6000,6 +6031,11 @@
          da licenca — foi exatamente o que ja aconteceu com foto de diario. */
       if (obra.foto && typeof Fotos !== "undefined" && Fotos.apagar) {
         try { Fotos.apagar([obra.foto]); } catch (eF) {}
+      }
+      if ((obra.album || []).length && typeof Fotos !== "undefined" && Fotos.apagar) { try { Fotos.apagar(obra.album); } catch (eAl) {} }
+      /* e a imagem do modelo que foi ao Portal, pelo mesmo motivo */
+      if (obra.bimVista && obra.bimVista.ref && typeof Fotos !== "undefined" && Fotos.apagar) {
+        try { Fotos.apagar([obra.bimVista.ref]); } catch (eV) {}
       }
       Store.excluir(e, "obras", id);
       // filtros em memória apontando para a obra apagada deixariam telas vazias sem explicação
@@ -10895,6 +10931,7 @@
          com rótulos diferentes fazendo exatamente a mesma coisa. */
       reg["presets-acabamento"] = function () { self._alvPresets(); return true; };
       reg["peso-total"] = function () { self._pesoPorNivel(); return true; };
+      reg["equipamentos"] = function () { if (!self._atvPainel) return false; self._atvPainel(); return true; };   /* js/ativosbim.js */
 
       /* ---- paginação e elevação: os motores novos ---- */
       /* PAGINAÇÃO NO MODELO (js/bimpaginacaoui.js, 14/10/2026): com ambiente no modelo,
@@ -14485,6 +14522,8 @@
         '<div id="bim-inst" style="display:none"><div id="bim-inst-corpo"></div></div>' +
         /* COMPONENTES (frente 3, 27/10/2026): o catálogo único do hidrossanitário — js/biminstcomponentesui.js */
         '<div id="bim-componentes" style="display:none"><div id="bim-componentes-corpo"></div></div>' +
+        /* EQUIPAMENTOS E GARANTIAS (js/ativosbim.js, ?previa=ativos) */
+        '<div id="bim-ativos" style="display:none"><div id="bim-ativos-corpo"></div></div>' +
         /* RENDER (09/10/2026): o painel do render físico — tela e lógica em js/bimrender.js */
         '<div id="bim-render" style="display:none"><div id="bim-render-corpo"></div></div>' +
         /* MATERIAIS (09/10/2026): os materiais do projeto — tela e lógica em js/bimmateriaisui.js */
@@ -14571,7 +14610,7 @@
     _BIM_PAINEIS: { modelos: ["bim-modelos", "Modelos carregados"], "4d": ["bim-4d", "Simulação 4D"], clash: ["bim-clash", "Compatibilização"], qto: ["bim-qto", "Quantitativos"], familias: ["bim-familias", "Banco de famílias"], famop: ["bim-famop", "Famílias paramétricas"], "6d": ["bim-6d", "6D/7D · Ciclo de vida"], conjuntos: ["bim-conjuntos", "Conjuntos de seleção"], vistas: ["bim-vistas", "Pontos de vista"], tarefas4d: ["bim-tarefas", "Cronograma 4D"], disc: ["bim-disc", "Disciplinas e etapas construtivas"], estrut: ["bim-estrut", "Projeto estrutural no canteiro"],
                    peso: ["bim-peso", "Peso das peças"], icamento: ["bim-icamento", "Plano de içamento"],
                    sondagem: ["bim-sondagem", "Sondagem 3D"], pranchas: ["bim-pranchas", "Pranchas do projeto"],
-                   params: ["bim-params", "Parâmetros do elemento"], orcmod: ["bim-orcmod", "Orçamento do modelo"], inst: ["bim-inst", "Instalações"], componentes: ["bim-componentes", "Componentes"], render: ["bim-render", "Render"], materiais: ["bim-materiais", "Materiais do projeto"] },   /* RENDER; MATERIAIS */
+                   params: ["bim-params", "Parâmetros do elemento"], orcmod: ["bim-orcmod", "Orçamento do modelo"], inst: ["bim-inst", "Instalações"], componentes: ["bim-componentes", "Componentes"], ativos: ["bim-ativos", "Equipamentos e garantias"], render: ["bim-render", "Render"], materiais: ["bim-materiais", "Materiais do projeto"] },   /* RENDER; MATERIAIS */
     _bimAbrirPainel: function (chave) {
       var mapa = this._BIM_PAINEIS;
       var alvo = mapa[chave]; if (!alvo) return;
@@ -14581,6 +14620,7 @@
       var pop = this._bimPop;
       if (pop && pop.chave === chave && pop.w && !pop.w.closed) { try { pop.w.focus(); } catch (eF) {} return; }
       this._bimPillEsconder();
+      if (chave !== "ativos" && this._atvDespintar) this._atvDespintar();   /* a cor sai com a legenda dela, ANTES de o outro painel pintar */
       Object.keys(mapa).forEach(function (k) {
         if (pop && pop.chave === k) return;
         var el = document.getElementById(mapa[k][0]);
@@ -14646,6 +14686,7 @@
          da disciplina e dos painéis das outras ferramentas, sem o painel que os explica.
          Minimizar e "outra janela" continuam guardando a simulação. */
       try { if (this._bimDocaChave === "4d" && drawer && drawer.style.display !== "none" && this._b4Estado().ativo) this._b4Encerrar(); } catch (e4d) {}
+      if (this._bimDocaChave === "ativos" && this._atvDespintar) this._atvDespintar();
       if (drawer) drawer.style.display = "none";
       this._bimPillEsconder();
       try { this._b4Casca(false); } catch (e4) {}   /* a coluna Propriedades e a fita voltam */
@@ -14715,7 +14756,14 @@
           if (esc0.dono) rec.dono = String(esc0.dono);
           return !!Store.salvar(eid(), "bim_familias", rec);
         },
-        excluir: function (id) { return Store.excluir(eid(), "bim_familias", id); },
+        excluir: function (id) {
+          /* a forma 3D importada mora fora do registro: sai da nuvem junto, se nenhuma outra biblioteca (a "minha" de alguém) usar */
+          var ref = "";
+          try { ref = ((JSON.parse((Store.obter(eid(), "bim_familias", id) || {}).json || "{}").importada) || {}).ref || ""; } catch (eR) {}
+          var saiu = Store.excluir(eid(), "bim_familias", id);
+          try { if (ref && saiu !== false && typeof ArquivosNuvem !== "undefined") ArquivosNuvem.apagar(ref); } catch (eN) {}
+          return saiu;
+        },
         colocar: function (f, tipoId) {
           var b = window.BIM; if (!b || !b.editarArmar) return;
           b.familiasDefinir(FamiliaUI.biblioteca({ registro: true }), { seMudou: true });
@@ -16750,10 +16798,10 @@
         if (velhos.length && !r._revisaoDecidida) {
           UI.modal("Trocar a revisão do modelo?",
             "<p style=\"margin:0 0 8px\">O arquivo da obra traz <b>" + r._abrir.map(function (i) { return Util.esc(i.nome); }).join("</b>, <b>") + "</b>. Nesta obra já está aberto <b>" + velhos.map(Util.esc).join("</b>, <b>") + "</b> — o mesmo modelo em outra revisão.</p>" +
-            "<p style=\"margin:0\"><b>Trocar</b> tira a revisão antiga desta obra e abre a nova (vistas, fichas e carimbos casam pelo GlobalId). <b>Abrir os dois</b> deixa os dois modelos, um sobre o outro.</p>",
+            "<p style=\"margin:0\"><b>Trocar</b> tira a revisão antiga desta obra (e a cópia dela na nuvem, se houver) e abre a nova (vistas, fichas e carimbos casam pelo GlobalId). <b>Abrir os dois</b> deixa os dois modelos, um sobre o outro.</p>",
             [{ texto: "Trocar pela nova", classe: "primary", onClick: function () {
                 UI.fecharModal();
-                try { (BIM.modelos || []).forEach(function (m) { if (m && velhos.indexOf(m.nome) >= 0) { self._bimFedRemover(m.mid); BIM.removerModelo(m.mid); } }); } catch (eR) {}
+                try { (BIM.modelos || []).forEach(function (m) { if (m && velhos.indexOf(m.nome) >= 0) { self._bimFedRemover(m.mid, true); BIM.removerModelo(m.mid); } }); } catch (eR) {}
                 r._revisaoDecidida = true; self._bimObraZipAbrir(r);
               } },
              { texto: "Abrir os dois", onClick: function () { UI.fecharModal(); r._revisaoDecidida = true; self._bimObraZipAbrir(r); } },
@@ -23139,7 +23187,8 @@
         conjuntos: this._bimConjDaObra(),
         tarefas: this._bimTarDaObra(),
         vistas: this._bimVistaDaObra(),
-        conflitos: conflitos
+        conflitos: conflitos,
+        ativos: this._atvAcervo ? this._atvAcervo() : []   /* fichas de equipamento em uso (js/ativosbim.js) */
       };
     },
 
@@ -23159,7 +23208,7 @@
         return '<p class="muted" style="font-size:12px;margin:8px 0">' + f + "</p>";
       }
 
-      var LABEL = { conjunto: "Conjunto", tarefa: "Tarefa 4D", vista: "Ponto de vista", conflito: "Conflito" };
+      var LABEL = { conjunto: "Conjunto", tarefa: "Tarefa 4D", vista: "Ponto de vista", conflito: "Conflito", ativo: "Equipamento" };
       var linhas = imp.itens.slice(0, 10).map(function (i) {
         var selo = i.orfao
           ? '<span style="background:#fee2e2;color:#991b1b;border-radius:4px;padding:1px 5px;font-size:10.5px;font-weight:700">ficou sem peças</span>'
@@ -23247,11 +23296,23 @@
 
     /* tira o modelo da obra: sem isto, "remover" some da tela e volta na
        próxima abertura, porque a federação continuaria mandando abri-lo */
-    _bimFedRemover: function (mid) {
+    /* `tambemNuvem`: só de onde a pessoa CONFIRMOU a remoção lendo que a cópia sai junto. A lixeira da barra não
+       pergunta nada, e um clique sem pergunta não apaga arquivo da empresa. */
+    _bimFedRemover: function (mid, tambemNuvem) {
       var reg = this._bimRegDe(mid);
       if (!reg) return;
-      try { Store.excluir(eid(), "bim_modelos", reg.id); } catch (e2) {}
+      var saiu = false;
+      try { saiu = Store.excluir(eid(), "bim_modelos", reg.id) !== false; } catch (e2) {}
+      if (saiu && tambemNuvem) this._bimNuvemEsquecer([reg]);
       this._bimFedCarregar();
+    },
+    /* apaga da nuvem o IFC dos registros que ACABARAM de sair da obra */
+    _bimNuvemEsquecer: function (regs) {
+      try {
+        if (typeof ArquivosNuvem === "undefined") return;
+        /* ⚠ não use o BimFed aqui: ele só existe depois de abrir o BIM, e a obra se exclui sem abri-lo */
+        ArquivosNuvem.apagarVarios((regs || []).filter(function (r) { return r && r.nuvem; }).map(function (r) { return ArquivosNuvem.refBim(eid(), r.obraId, r.modeloId); }));
+      } catch (e) {}
     },
     /* o 🗑 da barra (limpar tudo) manda a lista de uma vez */
     _bimFedRemoverVarios: function (lista) {
@@ -24226,7 +24287,7 @@
         + (p.guardar.length ? '<button class="btn sm" data-bimobra="guardar" title="Sobe o IFC para a nuvem de arquivos da obra">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 13) : '') + ' Guardar na obra (' + Util.fmtNum(mb / 1048576, 1) + " MB)</button>" : "") + "</div>"
         + '<p class="muted" style="font-size:11.5px;margin:4px 0 0">'
         + (p.guardar.length ? Util.esc(p.guardar.map(function (g) { return g.nome; }).join(", ")) + ". Guardando, os outros aparelhos da empresa abrem estes modelos sozinhos com a obra. Usa o espaço de arquivos do plano. " : "")
-        + (on ? "" : "<b>Agora a nuvem de arquivos não responde</b> (precisa da licença ativa e de internet). ")
+        + (on ? (ArquivosNuvem.envioLigado() ? "" : "<b>O envio de arquivos está desligado neste aparelho</b> (menu da conta, Nuvem). ") : "<b>Agora a nuvem de arquivos não responde</b> (precisa da licença ativa e de internet). ")
         + (p.grandes.length ? Util.esc(p.grandes.map(function (g) { return g.nome + " (" + Util.fmtNum(g.bytes / 1048576, 0) + " MB)"; }).join(", ")) + ": acima de " + Math.round(BimFed.BYTES_MAX_NUVEM / 1048576) + " MB não sobe — mande o arquivo por fora." : "")
         + "</p></div>";
     },
@@ -24379,6 +24440,7 @@
       if (!obraId || !window.BimFed || !BimFed.paraGuardar || !window.BIM || !BIM.bytesModelos) return Promise.resolve(null);
       if (this._semSessao()) { UI.toast("Entre com a sua conta para guardar os arquivos na obra.", "aviso"); return Promise.resolve(null); }
       if (!this._bimNuvemAtiva()) { UI.toast("A nuvem de arquivos da obra precisa da licença ativa e de internet. Os arquivos continuam só neste aparelho.", "aviso", 9000); return Promise.resolve(null); }
+      if (!ArquivosNuvem.envioLigado()) { UI.toast(ArquivosNuvem.syncDesligada() ? "A sincronização está desligada, e por isso nada sobe deste aparelho. Religue no menu da conta, em Nuvem." : "O envio de arquivos está desligado neste aparelho. Ligue no menu da conta, em Nuvem.", "aviso", 9000); return Promise.resolve(null); }
       if (this._bimGuardandoP) return this._bimGuardandoP;
       var emp = eid(), regs = [];
       try { regs = Store.listar(emp, "bim_modelos") || []; } catch (e) {}
@@ -24489,7 +24551,7 @@
         linha.querySelector('[data-m="vis"]').onclick = function () { var novo = !(mo.visivel); BIM.setVisivel(mo.mid, novo); self._bimFedAtualizar(mo.mid, { visivel: novo }); };
         /* ⚠ remover tem de tirar da OBRA também: só tirando da cena, a próxima
            abertura restauraria o modelo que a pessoa acabou de remover. */
-        linha.querySelector('[data-m="del"]').onclick = function () { if (confirm("Remover o modelo \"" + mo.nome + "\" desta obra?")) { self._bimFedRemover(mo.mid); BIM.removerModelo(mo.mid); } };
+        linha.querySelector('[data-m="del"]').onclick = function () { var rN = self._bimRegDe(mo.mid); if (confirm("Remover o modelo \"" + mo.nome + "\" desta obra?" + (rN && rN.nuvem ? "\n\nA cópia guardada na nuvem da obra também será apagada." : ""))) { self._bimFedRemover(mo.mid, true); BIM.removerModelo(mo.mid); } };
         box.appendChild(linha);
       });
       /* federação PARCIAL: dois arquivos abertos de quatro registrados é o
@@ -26923,7 +26985,7 @@
        parede verde e conclui que aquela parede está pronta — que é
        exatamente o que a cor NÃO diz (ver B10). */
     _bimVistaLegenda: function (cores, quando) {
-      var d = String(quando || "").slice(0, 10);
+      var d = new Date(quando || Date.now()).toLocaleDateString("pt-BR");
       if (cores === "avanco") {
         return "Modelo da obra em " + d + ", colorido pelo AVANÇO MEDIDO em boletim: "
           + "cinza = nada medido · âmbar = até 50% · verde-claro = mais da metade · verde = medido por inteiro. "
@@ -26933,17 +26995,40 @@
       return "Modelo da obra em " + d + ", com as cores originais do projeto.";
     },
 
+    /* tira o branco em volta do modelo, com folga de 4%. O recorte fica entre 4:3 e 16:9: torre alta não vira uma tira que ocupa
+       três telas do cliente. Sem achar o modelo (ou sem poder ler o quadro), devolve o quadro inteiro. */
+    _bimVistaRecorte: function (cnv) {
+      var W = cnv.width, H = cnv.height, tudo = { x: 0, y: 0, w: W, h: H }, x0 = W, y0 = H, x1 = -1, y1 = -1, P = 4, x, y, i;
+      try {
+        var c = document.createElement("canvas"); c.width = W; c.height = H;
+        var g = c.getContext("2d"); g.drawImage(cnv, 0, 0);
+        var d = g.getImageData(0, 0, W, H).data;
+        for (y = 0; y < H; y += P) for (x = 0; x < W; x += P) {
+          i = (y * W + x) * 4;
+          if (d[i] < 252 || d[i + 1] < 252 || d[i + 2] < 252) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        }
+      } catch (e) { return tudo; }
+      if (x1 < x0) return tudo;
+      var folga = Math.round(W * 0.04), w = x1 - x0 + 2 * folga, h = y1 - y0 + 2 * folga;
+      if (w / h < 4 / 3) w = h * 4 / 3; else if (w / h > 16 / 9) h = w * 9 / 16;
+      w = Math.min(W, Math.round(w)); h = Math.min(H, Math.round(h));
+      return { x: Math.max(0, Math.min(W - w, Math.round((x0 + x1 - w) / 2))), y: Math.max(0, Math.min(H - h, Math.round((y0 + y1 - h) / 2))), w: w, h: h };
+    },
+
     _bimVistaCapturar: function () {
       if (!window.BIM || !BIM.desenharQuadro) return "";
       try {
         if (BIM.enquadrarAgora) BIM.enquadrarAgora();
-        var cnv = BIM.desenharQuadro("#ffffff");
-        if (!cnv || !cnv.width) return "";
+        /* na proporção de tela de TV, com o modelo ocupando o quadro, e no dobro do tamanho (a redução abaixo alisa o serrilhado).
+           O quadro da tela saía no tamanho da janela, com o modelo pequeno no meio do branco. */
         var LARG = 1600;
-        var f = Math.min(1, LARG / cnv.width);
+        var cnv = (BIM.desenharQuadroEm && BIM.desenharQuadroEm("#ffffff", LARG * 2, LARG * 2 * 9 / 16, { ajustar: true, semGrade: true })) || BIM.desenharQuadro("#ffffff");
+        if (!cnv || !cnv.width) return "";
+        var r = this._bimVistaRecorte(cnv), f = Math.min(1, LARG / r.w);
         var off = document.createElement("canvas");
-        off.width = Math.round(cnv.width * f); off.height = Math.round(cnv.height * f);
-        off.getContext("2d").drawImage(cnv, 0, 0, off.width, off.height);
+        off.width = Math.round(r.w * f); off.height = Math.round(r.h * f);
+        var cx = off.getContext("2d"); cx.imageSmoothingQuality = "high";
+        cx.drawImage(cnv, r.x, r.y, r.w, r.h, 0, 0, off.width, off.height);
         return off.toDataURL("image/png");
       } catch (e) { return ""; }
     },
@@ -26981,13 +27066,37 @@
             UI.fecharModal();
             Fotos.guardar(png, leg, { larguraMax: 1600, qualidade: 0.85 }).then(function (ref) {
               var o2 = Store.obter(eid(), "obras", self._bimSel); if (!o2) return;
+              /* `enviar` = alguém clicou em Enviar: quando a imagem terminar de subir, o Portal é reenviado sozinho (_bimVistaSubiu) */
+              var envia = self._bimVistaPodePublicar();
               o2.bimVista = { ref: ref, em: quando, cores: cores };
+              if (envia) o2.bimVista.enviar = true;
               Store.salvar(eid(), "obras", o2);
               self._bimOrcRender();
-              UI.toast("Imagem anexada. Ela aparece no Portal na próxima publicação da obra.", "ok");
+              UI.toast("Imagem anexada. " + (Fotos.parada && Fotos.parada() ? "A sincronização está desligada: ela só vai ao Portal depois que você religar." :
+                (envia ? "Ela aparece para o cliente assim que terminar de subir." : "Ela aparece para o cliente na próxima publicação, feita por quem pode publicar.")), "ok");
             })["catch"](function () { UI.toast("Não consegui guardar a imagem.", "erro"); });
           } }
         ]);
+    },
+
+    /* a mesma régua de papel do diário e da visita 360: reenviar ao Portal é publicar */
+    _bimVistaPodePublicar: function () {
+      var u = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {};
+      return typeof Tour360 !== "undefined" && !!Tour360.podePublicarPapel && Tour360.podePublicarPapel(u);
+    },
+
+    /* A IMAGEM DO MODELO TERMINOU DE SUBIR (a obra já está gravada com o endereço).
+       ⚠ Só reenvia a que tem `enviar`: a anexada antes deste conserto pode ter meses, e segue na próxima publicação da obra (a de
+       alguém, ou a que o _recuperarPortais faz uma vez a cada versão nova), sem disparar uma só por causa dela. */
+    _bimVistaSubiu: function (obra) {
+      try {
+        if (obra.bimVista.enviar && obra.portalUser && this._bimVistaPodePublicar()) {
+          delete obra.bimVista.enviar;
+          Store.salvar(eid(), "obras", obra);
+          this._reenviarObraEspacado(obra, "modelo");
+        }
+        if (String(this._bimSel || "") === String(obra.id) && document.getElementById("bim-vista-tirar")) this._bimOrcRender();
+      } catch (e) {}
     },
 
     _bimVistaTirar: function () {
@@ -27029,7 +27138,7 @@
         + " · cores " + (v.cores === "avanco" ? "do avanço medido" : "originais do projeto") + "</div>"
         /* ⚠ enquanto não subiu, ela NÃO aparece para o cliente — dizer isso é
            melhor que o engenheiro descobrir abrindo o Portal e achando vazio */
-        + (subiu ? "" : '<div class="muted" style="font-size:11px;color:#b45309;margin-top:3px">Ainda não subiu para o servidor — ela só aparece no Portal depois que a fila de fotos terminar.</div>')
+        + (subiu ? "" : '<div class="muted" style="font-size:11px;color:#b45309;margin-top:3px">Ainda não subiu para o servidor — ' + ((typeof Fotos !== "undefined" && Fotos.parada && Fotos.parada()) ? "a sincronização está desligada neste aparelho. Religue em Nuvem para ela ir ao Portal." : "ela só aparece no Portal depois que a fila de fotos terminar.") + "</div>")
         + "</div>";
     },
 
@@ -27726,6 +27835,7 @@
                   if (ov.parentNode) ov.remove();
                   UI.toast((placa.slug ? "Modelo da placa atualizado" : "Placa da obra publicada") + " — o QR é permanente." + (semValores ? " " + semValores + " valor(es) de custo/venda foram tirados do arquivo antes de sair." : ""), "ok");
                   self._rvPlacaTela(j.placa, { senhaNova: placa.senha || "" });
+                  if (placa.slug && self._atvQrAposModelo) self._atvQrAposModelo(j.placa);   /* placa em operação: as fichas dos equipamentos vão junto */
                 }, function (e2) {
                   /* o link criado não pode ficar solto ocupando a cota: revoga */
                   fetch(base + "/rv/revogar", { method: "POST", headers: { "x-licenca": chave, "Content-Type": "application/json" }, body: JSON.stringify({ token: res.j.token }) }).catch(function () {});
@@ -28004,14 +28114,16 @@
           '<div style="font-size:12px;color:#9fb2c8;margin-top:8px;word-break:break-all"><b>Endereço permanente:</b> <span data-pl="url">' + Util.esc(p.url) + '</span></div>' +
           /* o endereço que abre DIRETO na Prancha Viva (o portal das pranchas da obra, /qr-obra/, aponta para ele) */
           (window.PranchaVivaUI && extra.pranchas ? '<div style="font-size:12px;color:#9fb2c8;margin-top:4px;word-break:break-all"><b>Direto na Prancha Viva:</b> <span data-pl="url-pv">' + Util.esc(p.url + "?pv=1") + '</span> <span style="color:#6b7f94">(as folhas vão quando a placa leva as pranchas — Atualizar o modelo com a opção ligada)</span></div>' : "") +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn sm primary" data-pl="baixar-qr" style="flex:1">' + I("baixar") + ' Baixar o QR para a gráfica (SVG)</button><button class="btn sm" data-pl="copiar" style="flex:1">' + I("copiar") + ' Copiar endereço</button></div>' +
-          '<div style="border-top:1px solid #24435f;margin-top:12px;padding-top:10px;display:grid;gap:8px">' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn sm primary" data-pl="baixar-qr" style="flex:1 1 auto">' + I("baixar") + ' Baixar o QR para a gráfica (SVG)</button><button class="btn sm" data-pl="copiar" style="flex:1">' + I("copiar") + ' Copiar endereço</button></div>' +
+          '<div style="border-top:1px solid #24435f;margin-top:12px;padding-top:10px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px">' +   /* minmax: o botão de texto longo alargava a coluna e cortava tudo à direita */
           '<button class="btn sm' + (p.publicado ? '' : ' primary') + '" data-pl="publicar">' + (p.publicado ? I("proibido") + ' Despublicar (ninguém entra até publicar de novo)' : I("olho") + ' Publicar de novo') + '</button>' +
-          '<div style="display:flex;gap:6px;align-items:center"><select class="inp" data-pl="dias" style="flex:1">' + opDias(p.dias) + '</select><input class="inp" data-pl="dias-n" type="number" min="1" max="' + RvNuvem.PLACA_DIAS_MAX + '" placeholder="dias" style="width:90px;display:none"><button class="btn sm" data-pl="prazo">' + I("calendario") + ' Fica publicada (a partir de hoje)</button></div>' +
+          /* EM OPERAÇÃO o prazo é do servidor: renova sozinho enquanto a licença estiver ativa (js/ativosqr.js) */
+          (p.modo === "operacao" ? '<div data-pl-operacao style="font-size:12.5px;color:#cbd8e6;line-height:1.45">Em operação: o prazo se renova sozinho enquanto a licença estiver ativa. ' + (p.fichas ? p.fichas + (p.fichas === 1 ? ' equipamento tem' : ' equipamentos têm') + ' etiqueta publicada.' : 'Nenhuma etiqueta de equipamento publicada.') + '<br><button class="btn sm" data-pl="voltar-obra" style="margin-top:6px">Voltar para placa de obra</button></div>' :
+          '<div style="display:flex;gap:6px;align-items:center"><select class="inp" data-pl="dias" style="flex:1">' + opDias(p.dias) + '</select><input class="inp" data-pl="dias-n" type="number" min="1" max="' + RvNuvem.PLACA_DIAS_MAX + '" placeholder="dias" style="width:90px;display:none"><button class="btn sm" data-pl="prazo">' + I("calendario") + ' Fica publicada (a partir de hoje)</button></div>') +
           '<div style="display:flex;gap:6px;align-items:center"><input class="inp" data-pl="senha" maxlength="64" autocomplete="off" placeholder="Senha nova" style="flex:1"><button class="btn sm" data-pl="trocar-senha">' + I("chave") + ' Trocar a senha</button></div>' +
           '<label style="display:flex;gap:8px;font-size:12.5px;color:#cbd8e6"><input type="checkbox" data-pl="crono"' + (p.cronograma ? " checked" : "") + '> Mostrar o cronograma (sem valores)</label>' +
           '<label style="display:flex;gap:8px;font-size:12.5px;color:#cbd8e6"><input type="checkbox" data-pl="notas"' + (p.apontamentos ? " checked" : "") + '> Receber apontamentos de quem entrar</label>' +
-          '<button class="btn sm" data-pl="atualizar"' + (modelos.length ? '' : ' disabled title="Abra o .ifc pelo + IFC primeiro"') + '>' + I("ciclo") + ' Atualizar o modelo (envia o que está aberto agora; o QR continua o mesmo)</button>' +
+          '<button class="btn sm" data-pl="atualizar" style="white-space:normal;height:auto;line-height:1.3"' + (modelos.length ? '' : ' disabled title="Abra o .ifc pelo + IFC primeiro"') + '>' + I("ciclo") + ' Atualizar o modelo (envia o que está aberto agora; o QR continua o mesmo)</button>' +
           '<button class="btn sm danger" data-pl="apagar">' + I("lixeira") + ' Apagar a placa</button>' +
           '</div>' +
           (p.temModelo ? '' : '<div style="font-size:12px;color:#f0b94a;margin-top:8px">Esta placa está sem modelo (o prazo venceu ou o link foi revogado). Use "Atualizar o modelo": o QR impresso continua valendo.</div>') +
@@ -28058,6 +28170,10 @@
           return;
         }
         if (k === "publicar") return mudar({ slug: p.slug, publicado: !p.publicado }, p.publicado ? "Placa despublicada: ninguém entra até você publicar de novo." : "Placa publicada de novo.");
+        if (k === "voltar-obra") {
+          if (!confirm("Voltar para placa de obra?\n\nAs etiquetas coladas nos equipamentos param de mostrar a ficha, e a placa volta a ter prazo.")) return;
+          return mudar({ slug: p.slug, modo: "obra" }, "A placa voltou a ser de obra. Escolha por quantos dias ela fica publicada.");
+        }
         if (k === "prazo") { var dd = dias(); if (!dd) { UI.toast("Diga quantos dias (1 a " + RvNuvem.PLACA_DIAS_MAX + ").", "erro"); return; } return mudar({ slug: p.slug, dias: dd }, "A placa fica publicada por " + dd + " dias a partir de hoje."); }
         if (k === "trocar-senha") {
           var s2 = q("senha").value, e3 = RvNuvem.validarSenhaPlaca(s2);
@@ -28382,6 +28498,7 @@
                 if (!vive) self._bimSelecao = null;
               }
               self._bimReplanejar();
+              try { if (self._atvAoCarregar) self._atvAoCarregar(); } catch (eAtC) {}   /* equipamentos: modelo novo na cena */
               /* VELOCIDADE (30/11/2026): a árvore de níveis/vistas do Navegador era refeita DENTRO de cada edição (Delete, Ctrl+Z:
                  ~25 ms na Casa 487 — Bim2D.niveis, elevações, Navegador). Ela não muda com tubo nem parede: vai para o primeiro
                  momento ocioso (no máximo 600 ms depois), e várias edições seguidas refazem uma vez só. */
@@ -28397,6 +28514,7 @@
                  no orçamento" ficavam mortos para sempre, mesmo com o
                  elemento certo destacado no 3D. */
               self._bimSelecao = info || null;
+              try { if (self._atvAoEscolher) self._atvAoEscolher(info); } catch (eAt) {}   /* painel Equipamentos acompanha a seleção */
               try { self._bimCascaContexto(); } catch (e) {}
               /* Propriedades acompanha a seleção (peça → dados dela; nada →
                  a vista ativa). Antes a seleção nunca chegava lá e, com as
@@ -28442,6 +28560,7 @@
               // wiring direto (balão dinâmico — mesmo padrão dos painéis do _bimWire)
               var bP = document.getElementById("bim-props-btn"); if (bP) bP.onclick = function () { self._bimVerProps(info); };
               var bF = document.getElementById("bim-fam-salvar"); if (bF) bF.onclick = function () { self._bimSalvarFamilia(info); };
+              try { if (self._atvBalao) self._atvBalao(box, info); } catch (eAtB) {}
             },
             // ✏️ Editor: cada mutação agenda o save das ops da obra ATUAL (capturada NA HORA
             // da mutação — trocar de obra não pode gravar no registro errado); debounce leve
@@ -33149,6 +33268,17 @@
               return;
             }
           }
+          /* e a IMAGEM DO MODELO enviada ao Portal (B18). Faltava aqui: ela subia, a obra nunca sabia o endereço, e o
+             `RDO.fotoDoPortal` a descartava em toda publicação. O cliente nunca a viu. */
+          for (var w3 = 0; w3 < obs.length; w3++) {
+            var bv = obs[w3] && obs[w3].bimVista && obs[w3].bimVista.ref;
+            if (bv && bv.id === idLocal && !bv.remoto) {
+              bv.remoto = idRemoto; bv.tenant = tenant;
+              Store.salvar(eid(), "obras", obs[w3]);
+              self._bimVistaSubiu(obs[w3]);
+              return;
+            }
+          }
           /* e o ÁLBUM da obra (as fotos resgatadas do RA Gestão de Obras):
              sem este carimbo elas só existiriam no aparelho que as trouxe */
           for (var w2 = 0; w2 < obs.length; w2++) {
@@ -33212,6 +33342,8 @@
           var refs = [];
           if (o.foto && o.foto.id && !o.foto.remoto) refs.push(o.foto);
           (o.album || []).forEach(function (a) { if (a && a.id && !a.remoto) refs.push(a); });
+          var bv = o.bimVista && o.bimVista.ref;   /* e a imagem do modelo enviada ao Portal */
+          if (bv && bv.id && !bv.remoto) refs.push(bv);
           if (!refs.length) return;
           if (Fotos.carimbarRemotos && Fotos.carimbarRemotos(refs)) Store.salvar(e, "obras", o);
           refs.forEach(function (r) { if (!r.remoto) semPar.push(r.id); });
@@ -33279,9 +33411,10 @@
         self._reenvioUltimo[ob.id] = new Date().getTime();
         var quais = self._reenvioMotivo[ob.id] || {};
         self._reenvioMotivo[ob.id] = {};
-        var temT = !!quais.tour, temR = !!quais.rdo;
+        var temT = !!quais.tour, temR = !!quais.rdo, soModelo = !!quais.modelo && !temT && !temR;
         var oQue = (temT && temR) ? "do diário e da visita 360"
           : (temT ? "da visita 360" : "do diário");
+        if (quais.modelo) oQue += " e do modelo";
         /* ⚠ RELÊ A OBRA NA HORA DE ENVIAR. O objeto capturado no closure
          * envelhece nesses segundos: se o gestor EXCLUIU a obra (ou tirou o
          * Portal dela) enquanto o timer corria, o reenvio recriava o acesso
@@ -33291,14 +33424,14 @@
         try { atual = Store.obter(eid(), "obras", ob.id); } catch (eO) {}
         if (!atual || !atual.portalUser) return;
         self._republicarPortal(atual, function (res) {
-          if (res && res.ok) { try { UI.toast("Fotos " + oQue + " publicadas para o cliente.", "ok"); } catch (e) {} return; }
+          if (res && res.ok) { try { UI.toast(soModelo ? "Imagem do modelo publicada para o cliente." : "Fotos " + oQue + " publicadas para o cliente.", "ok"); } catch (e) {} return; }
           if (res && res.semPortal) return;
           /* falhar em silêncio aqui é o defeito original com outra roupa:
              quem publicou precisa saber que o cliente ainda não vê as fotos */
           try {
-            UI.toast("As fotos subiram, mas o Portal não foi atualizado"
+            UI.toast((soModelo ? "A imagem do modelo subiu" : "As fotos subiram") + ", mas o Portal não foi atualizado"
               + (res && res.erro ? " (" + res.erro + ")" : "")
-              + " — o cliente ainda não as vê. Abra Obras › Portal do cliente para reenviar.", "erro");
+              + " — o cliente ainda não " + (soModelo ? "a" : "as") + " vê. Abra Obras › Portal do cliente para reenviar.", "erro");
           } catch (e2) {}
         });
       }, esperar);
@@ -53719,6 +53852,11 @@ renderFolha: function () {
          consultado mesmo com a licença vencida). Assinar, verificar, revisar
          e o "Mais…" gravam — passam pela trava. */
       "dob-obra": 1, "dob-tipo": 1, "dob-sit": 1, "dob-abrir": 1,
+      /* equipamentos e garantias: abrir, filtrar e consultar só leem; salvar, substituir, retirar e excluir chamam `_bloqueado()` na função */
+      "atv-abrir": 1, "atv-voltar": 1, "atv-obra": 1, "atv-estado": 1, "atv-cat": 1, "atv-pav": 1, "atv-limpar": 1, "atv-tudo": 1, "atv-ficha": 1, "atv-nova": 1, "atv-entrega": 1,
+      "atv-etiquetas": 1,   /* abre a tela; publicar passa pela trava na função (js/ativosqr.js) */
+      /* agenda de manutenção: abrir e filtrar só leem; salvar, "Feito", anular e encerrar chamam `barrado()` na função (js/manutencaoui.js) */
+      "man-aba": 1, "man-estado": 1, "man-resp": 1, "man-limpar": 1, "man-tudo": 1, "man-ver": 1, "man-abrir": 1, "atv-vencendo": 1,
       /* a ficha da obra (palco de Obras) só LÊ e navega: abrir, trocar de
          aba, trocar mapa/satélite, pôr foto no fundo, ir ao módulo filtrado */
       "ov-ficha": 1, "ov-aba": 1, "ov-ficha-fechar": 1, "ov-mapa-tipo": 1, "ov-ir": 1, "ov-foto-cena": 1, "ov-rolar": 1,
@@ -55713,7 +55851,7 @@ case "nova-folha": return this.novoFolha();
         /* o que NÃO vai — dito na cara, antes de publicar. Quem publica precisa
            saber que o diário de ontem ficou de fora porque ninguém aprovou. */
         (segurados ? '<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:10px 14px;font-size:13px;color:#7c2d12;margin-top:8px"><b>' + segurados + "</b> diário(s) NÃO vão: ainda não foram aprovados e publicados. O cliente só vê diário que passou pelo gestor.</div>" : "") +
-        (fotosPendentes ? '<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:10px 14px;font-size:13px;color:#7c2d12;margin-top:8px"><b>' + fotosPendentes + "</b> foto(s) ainda estão subindo para a nuvem e não vão aparecer no Portal nesta publicação. Publique de novo com internet boa.</div>" : "") +
+        (fotosPendentes ? '<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:10px 14px;font-size:13px;color:#7c2d12;margin-top:8px"><b>' + fotosPendentes + "</b> foto(s) " + ((typeof Fotos !== "undefined" && Fotos.parada && Fotos.parada()) ? "não subiram porque a sincronização está desligada neste aparelho, e não vão aparecer no Portal. Religue em Nuvem e publique de novo." : "ainda estão subindo para a nuvem e não vão aparecer no Portal nesta publicação. Publique de novo com internet boa.") + "</div>" : "") +
         /* a posição financeira retida por boletim pago sem receita — ver `financeiroRetido` em _snapshotPortal */
         (_s.financeiroRetido ? '<div data-aviso="portal-financeiro-retido" style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:10px 14px;font-size:13px;color:#7c2d12;margin-top:8px"><b>A posição financeira NÃO vai ao Portal:</b> ' + _s.financeiroRetido.boletins + ' boletim(ns) desta obra (' + Util.esc(_s.financeiroRetido.numeros.join(", ")) + ') estão marcados como pagos e não encontrei a receita deles no Financeiro. Sem isso o cliente leria "Você já pagou" menor do que pagou. Registre a receita (Painel › “Dinheiro fechado que ninguém lançou”) e publique de novo.</div>' : "") +
         /* acidente é dado pessoal (envolvido, causa, afastamento). Quem decide

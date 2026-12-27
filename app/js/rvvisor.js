@@ -92,8 +92,10 @@
       return fetch(url).then(function (r3) { if (!r3.ok) throw new Error("modelo indisponível"); return r3.arrayBuffer(); });
     });
   }
-  /* índice do que este aparelho guardou, para apagar o que venceu */
-  function indiceCache(fn) {
+  /* índice do que este aparelho guardou, para apagar o que venceu. ⚠ um de cada vez: ler, mudar e gravar é em passos, e dois juntos perdem um */
+  var _ixVez = Promise.resolve();
+  function indiceCache(fn) { _ixVez = _ixVez.then(function () { return mudarIndice(fn); }); return _ixVez; }
+  function mudarIndice(fn) {
     return cacheAberto().then(function (c) {
       return c.match("/rv/__indice").then(function (r) { return r ? r.json() : {}; }).then(function (ix) {
         var novo = fn(ix || {}, c);
@@ -101,6 +103,7 @@
       });
     }).catch(function () {});
   }
+  function apagarFichasGuardadas(c, reg) { ((reg && reg.fichas) || []).forEach(function (ch) { c.delete(ch); }); }
   function limparVencidos() {
     return indiceCache(function (ix, c) {
       var agora = Date.now(), vivosIds = {};
@@ -114,6 +117,7 @@
            que diz quantos se perderam. (É texto da própria pessoa, no
            aparelho dela.) */
         (ix[tk].ids || []).forEach(function (id) { if (!vivosIds[id]) c.delete("/rv/f/" + id); });
+        apagarFichasGuardadas(c, ix[tk]);
         delete ix[tk];
       });
       return ix;
@@ -123,6 +127,7 @@
     return indiceCache(function (ix, c) {
       c.delete("/rv/t/" + tk); c.delete("/rv/d/" + tk); c.delete("/rv/notas/" + tk);
       (ix[tk] && ix[tk].ids || []).forEach(function (id) { c.delete("/rv/f/" + id); });
+      apagarFichasGuardadas(c, ix[tk]);
       delete ix[tk]; return ix;
     });
   }
@@ -265,6 +270,13 @@
       "#rvv-ficha{position:absolute;inset:0;z-index:2147483200;display:flex;flex-direction:column;background:rgba(5,10,16,.94)}" +
       "#rvv-ficha .topo{display:flex;align-items:center;gap:6px;padding:8px 10px;background:#0f2740;border-bottom:1px solid #24435f;flex-wrap:wrap}#rvv-ficha .topo b{flex:1;min-width:120px;font-size:13px}" +
       "#rvv-ficha .palco{position:relative;flex:1;overflow:hidden;touch-action:none}#rvv-ficha img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;background:#fff;user-select:none;-webkit-user-drag:none}" +
+      /* A ETIQUETA DO EQUIPAMENTO: a ficha embaixo, em vidro, e o 3D em cima. Fica acima da tela de carga: quem está na casa de máquinas lê antes de o modelo chegar */
+      "#rvv-ativo{position:absolute;left:10px;right:10px;bottom:" + (BASE + 10) + "px;max-height:52%;overflow:auto;box-sizing:border-box;padding:14px 16px;border:1px solid rgba(255,255,255,.16);border-radius:16px;background:rgba(12,30,50,.82);-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);box-shadow:0 14px 36px rgba(0,0,0,.45);z-index:2147483003}" +
+      "#rvv-ativo .cab{display:flex;align-items:flex-start;gap:10px}#rvv-ativo h2{flex:1;min-width:0;margin:0;font-size:18px;line-height:1.25;color:#fff;overflow-wrap:anywhere}#rvv-ativo .loc{margin:3px 0 0;font-size:13.5px;color:#b9cadb}" +
+      "#rvv-ativo dl{margin:12px 0 0;display:grid;grid-template-columns:auto 1fr;gap:7px 16px;font-size:14px}#rvv-ativo dt{color:#a9bccf}#rvv-ativo dd{margin:0;color:#fff;font-weight:600;overflow-wrap:anywhere}" +
+      "#rvv-ativo .av{margin:12px 0 0;font-size:14.5px;line-height:1.45;color:#fff}#rvv-ativo .pe{margin:12px 0 0;font-size:12px;line-height:1.45;color:#a9bccf}#rvv-ativo .rvv-bt{min-height:44px;min-width:44px;justify-content:center}#rvv-ativo .rvv-bt:focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}" +
+      /* celular deitado: a ficha vai para o lado, senão cobre o 3D inteiro */
+      "@media (orientation:landscape) and (max-height:520px){#rvv-ativo{left:auto;width:46%;max-height:calc(100% - " + (TOPO + BASE + 24) + "px)}}" +
       "#rvv-ficha .erro{position:absolute;left:12px;right:12px;top:70px;background:#3a2a0a;border:1px solid #f3c77a;color:#fde9b8;border-radius:10px;padding:12px;font-size:13px}";
     document.head.appendChild(s);
   }
@@ -394,7 +406,7 @@
 
   /* ---------------- folhas (painéis de baixo) ---------------- */
   function abrirFolha(f) {
-    st.folha = f; marcarBarra(); fecharCard(); recado("");
+    st.folha = f; marcarBarra(); fecharCard(); fecharAtivo(); recado("");
     if (B().painelXRAberto && B().painelXRAberto()) B().abrirXR();
     var el = $("rvv-folha"); el.style.display = "block";
     var html = "";
@@ -742,6 +754,7 @@
   // ---- Mais ----
   function folhaMais() {
     var h = cabecalho(I("mais", 17) + " Mais");
+    if (st.ativo) h += '<div class="rvv-lin" data-a="ativo-abrir"><span>' + I("etiqueta", 18) + '</span><div><b>Ficha do equipamento</b><small>O da etiqueta que você leu</small></div></div>';
     h += '<div class="rvv-lin" data-a="enquadrar"><span>' + I("alvo", 18) + '</span><div><b>Enquadrar o projeto</b></div></div>';
     h += '<div class="rvv-lin" data-a="reuniao"><span>' + I("pessoas", 18) + '</span><div><b>Reunião no modelo</b><small>Todos com este link se veem dentro do projeto</small></div></div>';
     var m = st.man || {};
@@ -768,7 +781,7 @@
     try { if (global.PranchaVivaUI && global.PranchaVivaUI.aberto()) return; } catch (ePv) {}
     recado("");
     if (!p) { fecharCard(); return; }
-    fecharFolha();
+    fecharFolha(); fecharAtivo();
     var el = null, els = B().elementos || [];
     for (var i = 0; i < els.length; i++) if (els[i].uid === p.uid) { el = els[i]; break; }
     var q = (el && el.qto) || p.qto || {};
@@ -899,6 +912,8 @@
         esquecerPlaca(st.placa, true); esquecerLink(st.token).then(function () { location.reload(); }); return;
       }
       if (a === "card-fechar") return fecharCard();
+      if (a === "ativo-fechar") return fecharAtivo();
+      if (a === "ativo-abrir") { fecharFolha(); pintarAtivo(); if (st.carregou) focarAtivo(); return; }
       if (a === "ficha-abrir") { var pcF = st.pecaTocada; if (pcF && pcF.vol && pcF.vol.ficha) abrirFicha(pcF.vol.ficha); return; }
       if (a === "exp-modo") {
         var rx = B().explodir ? B().explodir(b.getAttribute("data-k")) : null;
@@ -983,6 +998,57 @@
     return true;
   }
 
+  /* =====================================================================
+   * A ETIQUETA DO EQUIPAMENTO (26/12/2026) — /rv/p/<placa>?ativo=<id>
+   * Mesma senha da placa. A ficha vem antes do 3D: o modelo pode demorar, e quem está na frente da bomba quer ler agora.
+   * As regras (texto, lugar, câmera) são puras e moram em js/rvnuvem.js.
+   * ===================================================================== */
+  function hojeAqui() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function fecharAtivo() { var c = $("rvv-ativo"); if (c) c.remove(); }
+  function buscarAtivo() {
+    var tk = st.token, ch = "/rv/pa/" + st.placa + "?ativo=" + encodeURIComponent(st.ativo);
+    pintarAtivo();
+    buscarJson(u(ch), ch).then(function (j) {
+      if (!st || st.token !== tk) return;
+      st.fichaAtivo = { ficha: j.ficha || null }; pintarAtivo();
+      if (!j._offline) indiceCache(function (ix) {   /* sai deste aparelho junto com o modelo */
+        var r = ix[tk] || (ix[tk] = { expira: Date.now() + 86400000, ids: [] }); r.fichas = r.fichas || []; if (r.fichas.indexOf(ch) < 0) r.fichas.push(ch); return ix; });
+      if (st.carregou) focarAtivo();
+    }, function (e) {
+      if (!st || st.token !== tk) return;
+      /* sessão recusada ou placa fora do ar: quem trata é a carga do modelo, com a mesma resposta */
+      if (e && e.expirado) return fecharAtivo();
+      st.fichaAtivo = { erro: /offline/.test((e && e.message) || "") ? "Sem internet, e a ficha deste equipamento ainda não foi aberta neste aparelho." : "Não consegui buscar a ficha deste equipamento. Recarregue a página." };
+      pintarAtivo();
+    });
+  }
+  function pintarAtivo() {
+    var raiz = $("rvfull"), c = $("rvv-ativo"), fa = st.fichaAtivo; if (!raiz) return;
+    if (!c) { c = document.createElement("section"); c.id = "rvv-ativo"; c.setAttribute("role", "region"); c.setAttribute("aria-label", "Ficha do equipamento"); c.setAttribute("aria-live", "polite"); raiz.appendChild(c); }
+    var x = '<button type="button" class="rvv-bt" data-a="ativo-fechar" aria-label="Fechar a ficha">' + I("fechar", 16) + "</button>";
+    if (!fa) { c.innerHTML = '<div class="cab"><h2>Buscando a ficha do equipamento…</h2></div>'; return; }
+    if (fa.erro) { c.innerHTML = '<div class="cab"><h2>Equipamento</h2>' + x + '</div><p class="av">' + esc(fa.erro) + "</p>"; return; }
+    var t = RV().fichaParaTela(fa.ficha, hojeAqui());
+    c.innerHTML = '<div class="cab"><div style="flex:1;min-width:0"><h2>' + esc(t.titulo) + "</h2>" + (t.local ? '<p class="loc">' + esc(t.local) + "</p>" : "") + "</div>" + x + "</div>" +
+      (t.aviso ? '<p class="av">' + esc(t.aviso) + "</p>" : "") +
+      (t.linhas.length ? "<dl>" + t.linhas.map(function (l) { return "<dt>" + esc(l[0]) + "</dt><dd>" + esc(l[1]) + "</dd>"; }).join("") + '</dl><p class="pe">Informações registradas pela construtora. Não substitui o manual do fabricante.</p>' : "");
+  }
+  /* devolve true quando já deu (ou não deve dar) recado */
+  function focarAtivo() {
+    var f = st.fichaAtivo && st.fichaAtivo.ficha; if (!st.ativo) return false;
+    if (!f || f.situacao !== "ativo") return true;
+    var l = RV().lugarDaFicha(f, st.mapa, B().elementos), ok = false;
+    if (!l) { recado("Não achei o lugar deste equipamento no modelo publicado. A ficha dele continua aqui embaixo.", true); return true; }
+    try {
+      var W = global.innerWidth || 1, H = global.innerHeight || 1, deitado = W > H && H <= 520, cam = RV().cameraFicha(l.min, l.max, deitado ? W * 0.5 / H : W / H, deitado ? 1 : 0.42);
+      ok = B().aplicarVista({ nome: "Equipamento", camera: cam, completa: false }).ok !== false;
+      /* a casa em vidro e o equipamento cheio: ele costuma estar atrás de parede. Sem peça para destacar, recorta em volta. */
+      if (!(l.chaves.length && B().raioXChaves(l.chaves, false, true)) && B().caixaCorteEm) B().caixaCorteEm(l.min.map(function (v) { return v - 1; }), l.max.map(function (v) { return v + 1; }), null);
+    } catch (e) { ok = false; }
+    if (!ok) recado("Não consegui mostrar o lugar do equipamento neste aparelho. A ficha dele continua aqui embaixo.", true);
+    return true;
+  }
+
   /* ---------------- depois que os modelos abriram ---------------- */
   /* QR DO AMBIENTE (15/11/2026): o link das pranchas traz &amb=<id> (o servidor repassa o ?amb= para o #). A câmera enquadra o ambiente e a
      CAIXA DE CORTE do 3D recorta só ele (o mesmo "3D do ambiente" do computador); sem a caixa nos dados, diz isso — não chuta. A regra
@@ -1023,7 +1089,7 @@
     mostrarBotaoExplodir();
     /* a Prancha Viva já aberta (o link com pv=1 abre nela) recebe o 3D: o toque guardado abre agora */
     try { if (global.PranchaVivaUI && global.PranchaVivaUI.aberto()) global.PranchaVivaUI.pronto3d(); } catch (ePv) {}
-    if (!aplicarAmbienteDoLink()) recado("Toque numa peça para ver o que ela é. RA/RV mostra o projeto no seu ambiente.", false);
+    if (!focarAtivo() && !aplicarAmbienteDoLink()) recado("Toque numa peça para ver o que ela é. RA/RV mostra o projeto no seu ambiente.", false);
     carregarNotas(true).then(function () { if ((st.fila || []).some(function (x) { return !x.erro; })) enviarFila(); });
   }
 
@@ -1145,7 +1211,11 @@
       }
       if (!guardada) return entrada("");
       fetch("/rv/ps/" + slug + "?s=" + encodeURIComponent(guardada.s), { cache: "no-store" }).then(function (r) { return r.json().then(function (j) { return { s: r.status, j: j }; }); }).then(function (res) {
-        if (res.s === 200 && res.j.token) { guardarSessao(slug, { s: guardada.s, exp: guardada.exp, token: res.j.token }); return RvVisor.abrir(res.j.token, app, { sessao: guardada.s, placa: slug }); }
+        if (res.s === 200 && res.j.token) {
+          /* placa de operação renovada: o servidor manda a sessão com o prazo novo, e a pessoa não digita a senha de novo */
+          var sess = res.j.sessao || guardada.s;
+          guardarSessao(slug, { s: sess, exp: res.j.sessao ? res.j.expira : guardada.exp, token: res.j.token }); return RvVisor.abrir(res.j.token, app, { sessao: sess, placa: slug });
+        }
         if (res.s === 410) { return avisoPlaca(null, "Projeto fora do ar", res.j.erro || "Esta obra não está publicada no momento."); }
         esquecerPlaca(slug);
         entrada(res.s === 401 ? "A senha desta obra mudou ou o seu acesso venceu. Digite a senha de novo." : "");
@@ -1159,7 +1229,7 @@
       opt = opt || {};
       st = { token: token, man: null, dados: null, dadosBrutos: null, mapa: {}, inverso: {}, simCel: null, notas: [], fila: [], notaCid: "", folha: "", est4d: null,
         op4d: { futuro: "oculto" }, dia4d: 0, em4d: false, play: 0, corte: 100, apontando: false, medindo: false, guardado: false,
-        sessao: opt.sessao || "", placa: opt.placa || "" };
+        sessao: opt.sessao || "", placa: opt.placa || "", ativo: "", fichaAtivo: null };
       app = app || global.App || {};
       document.title = "Projeto 3D";
       montarTela();
@@ -1170,6 +1240,7 @@
       var sala = "nuvem-" + String(token).slice(0, 18);
       if (app._rvReuniao) app._rvReuniao(sala);
       limparVencidos();
+      if (st.placa && RV() && RV().ativoDoLink) { st.ativo = RV().ativoDoLink(location.hash); if (st.ativo) buscarAtivo(); }
       if (!global.__rvFilaOnline) {   /* um só ouvinte, mesmo que o visor reabra */
         global.__rvFilaOnline = 1;
         global.addEventListener("online", function () { _filaEspera = 15000; if (st && st.fila && st.fila.length) enviarFila(); });
@@ -1231,7 +1302,7 @@
             });
           }).then(function () {
             aposCarga();
-            indiceCache(function (ix) { ix[token] = { expira: man.expira, ids: (man.arquivos || []).map(function (a) { return a.id; }) }; return ix; }).then(function () { st.guardado = true; });
+            indiceCache(function (ix) { ix[token] = { expira: man.expira, fichas: (ix[token] && ix[token].fichas) || [], ids: (man.arquivos || []).map(function (a) { return a.id; }) }; return ix; }).then(function () { st.guardado = true; });
           });
         }).catch(function (e) {
           /* placa: sessão recusada (senha trocada, placa despublicada) ou modelo

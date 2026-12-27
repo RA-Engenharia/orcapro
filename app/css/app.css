@@ -6009,3 +6009,98 @@ button:disabled, [role="button"][aria-disabled="true"] { opacity: .45; cursor: n
   background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 .indisp-balao .indisp-ir:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 .indisp-balao .indisp-ir:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* EQUIPAMENTOS E GARANTIAS (js/ativosui.js): ficha em blocos; no celular a linha da tabela vira cartão */
+.atv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.atv-tab .muted { font-size: var(--t-micro); }
+.atv-tab .atv-ac { text-align: right; }
+.atv-bloco { border: 0; border-top: 1px solid var(--linha); margin: 0 0 14px; padding: 12px 0 0; min-width: 0; }
+.atv-bloco:first-of-type { border-top: 0; padding-top: 0; }
+.atv-bloco legend { float: left; width: 100%; margin-bottom: 8px; padding: 0; font-weight: var(--p-forte); font-size: var(--t-base); }
+.atv-bloco legend + * { clear: both; }
+.atv-rot { display: block; margin-bottom: 4px; }
+.atv-gar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 28px; }
+.atv-bts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.atv-ops { max-height: 220px; overflow: auto; margin-top: 6px; border: 1px solid var(--linha); border-radius: 8px; }
+.atv-ops > button { display: block; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--linha); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.atv-ops > button:hover, .atv-ops > button.on { background: var(--surface-2); }
+.atv-ops > button:focus-visible { outline: 2px solid var(--aco); outline-offset: -2px; }
+.atv-ops > p { margin: 0; padding: 10px 12px; }
+.atv-doc { list-style: none; margin: 0 0 8px; padding: 0; }
+.atv-doc li { display: flex; gap: 6px; align-items: center; padding: 4px 0; }
+.atv-doc li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* painel no 3D: as cores vêm da pele da casca do BIM */
+#bim-ativos .atv-p-sel { padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--rv-linha, var(--linha)); border-radius: 8px; }
+#bim-ativos .atv-p-sel p { margin: 4px 0 0; }
+#bim-ativos .atv-p-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 12px 0 6px; padding: 0; font-size: var(--t-micro); }
+#bim-ativos .atv-p-leg i { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 3px; vertical-align: -1px; }
+#bim-ativos .atv-p-lista { list-style: none; margin: 8px 0 0; padding: 0; }
+#bim-ativos .atv-p-cor { flex: none; width: 11px; height: 11px; margin-top: 4px; border-radius: 3px; }
+#bim-ativos .atv-p-lista .atv-bts { margin: 0; gap: 2px; }
+#bim-ativos .atv-p-lista .atv-bts .btn { font-weight: var(--p-medio); padding-left: 8px; padding-right: 8px; }
+#bim-ativos .atv-p-lista li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px; padding: 8px 0; border-top: 1px solid var(--rv-linha, var(--linha)); }
+#bim-ativos .atv-p-lista .atv-p-tx { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+#bim-ativos .atv-p-modo { display: flex; gap: 2px; margin-top: 12px; padding: 2px; border: 1px solid var(--rv-linha, var(--linha)); border-radius: 8px; }
+#bim-ativos .atv-p-modo button { flex: 1; min-height: 32px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+#bim-ativos .atv-p-modo button[aria-pressed="true"] { background: var(--aco); color: #fff; }
+#bim-ativos .atv-p-modo button:focus-visible { outline: 2px solid var(--aco); outline-offset: 2px; }
+/* AGENDA DE MANUTENÇÃO (js/manutencaoui.js) */
+.man-sub { display: block; }
+.man-ac { display: flex; gap: 6px; justify-content: flex-end; }
+.man-ac .btn { white-space: nowrap; }
+.man-l { list-style: none; margin: 0; padding: 0; }
+#atv-man .atv-hist { margin-top: 12px; }
+.man-l li { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--linha); }
+.man-l li:last-child { border-bottom: 0; }
+.man-l .man-tx { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.man-l .atv-bts { margin: 0; }
+.man-l .man-an .man-tx { opacity: .7; }
+.man-pre { white-space: pre-wrap; }
+#modal-bg [id^="man-"][aria-invalid="true"] { border-color: var(--vermelho); }
+.atv-av { color: var(--amarelo); font-size: var(--t-micro); }
+/* ETIQUETAS COM QR (js/ativosqr.js) */
+.aqr { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; }
+.aqr-mud { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--linha); border-radius: 8px; background: var(--surface-2); }
+.aqr-f { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
+.aqr-f .field { flex: 1 1 180px; }
+.aqr-t { display: flex; gap: 4px; padding-bottom: 14px; }
+.aqr-lista { list-style: none; margin: 0; padding: 0; max-height: 52vh; overflow: auto; border-top: 1px solid var(--linha); }
+.aqr-lista li { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-bottom: 1px solid var(--linha); }
+.aqr-lista li.on { background: var(--surface-2); }
+.aqr-lista li > label { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: flex-start; margin: 0; cursor: pointer; overflow-wrap: anywhere; }
+.aqr-lista li > label > span > span { display: block; }
+.aqr-lista input[type="checkbox"], .aqr-serie input { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+.aqr-lista small { color: var(--texto-fraco); }
+.aqr-cop { display: flex; align-items: center; gap: 6px; }
+.aqr-cop label { margin: 0; font-size: var(--t-micro); }
+.aqr-cop input { width: 64px; }
+/* a prévia repete as cores do visor (js/rvvisor.js #rvv-ativo): é a tela que o morador vai ver, no claro e no escuro */
+.aqr-cel { margin: 8px 0 14px; padding: 16px; border-radius: 16px; background: #0c1e32; color: #fff; overflow-wrap: anywhere; }
+.aqr-cel h3 { margin: 0; font-size: var(--t-tit); color: #fff; }
+.aqr-cel p { margin: 3px 0 0; color: #b9cadb; }
+.aqr-cel dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; margin: 12px 0; }
+.aqr-cel dt, .aqr-cel small { color: #a9bccf; }
+.aqr-cel dd { margin: 0; font-weight: var(--p-forte); }
+.aqr-serie { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+@media (max-width: 900px) {
+  .aqr { grid-template-columns: minmax(0, 1fr); }
+  .aqr-lista { max-height: none; }
+  .aqr-lista li { flex-wrap: wrap; }
+  .aqr .btn { min-height: 44px; }
+}
+#modal-bg [id^="atv-"][aria-invalid="true"] { border-color: var(--vermelho); }
+@media (max-width: 700px) {
+  .atv-tab thead { display: none; }
+  .atv-tab, .atv-tab tbody, .atv-tab tr, .atv-tab td { display: block; width: 100%; }
+  /* a regra geral (`.main table.tbl`) proíbe quebra de linha no celular: o nome do equipamento saía cortado */
+  table.tbl.atv-tab { white-space: normal; }
+  .atv-tab tr { padding: 12px 18px; border-bottom: 1px solid var(--linha); }
+  table.tbl.atv-tab td { display: grid; grid-template-columns: 116px 1fr; gap: 8px; padding: 3px 0; border: 0; }
+  table.tbl.atv-tab td::before { content: attr(data-r); color: var(--texto-fraco); font-size: var(--t-micro); }
+  table.tbl.atv-tab td > * { grid-column: 2; justify-self: start; }
+  table.tbl.atv-tab td:first-child, table.tbl.atv-tab td.atv-ac { display: block; }
+  table.tbl.atv-tab td:first-child::before, table.tbl.atv-tab td.atv-ac::before { content: none; }
+  .man-ac { width: 100%; }
+  #atv-tela .man-ac .btn { flex: 1; }
+  #atv-tela .atv-ac .btn { width: 100%; min-height: 44px; margin-top: 6px; }
+}

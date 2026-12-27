@@ -75,6 +75,8 @@
       if (!BimPrevia.modelador()) return false;
       try { return global.localStorage.getItem(HIDRO_OFF) !== "1"; } catch (e) { return true; }
     },
+    /* fichas de equipamento no 3D (js/ativosbim.js, `?previa=ativos`) */
+    ativos: function () { try { return !!(global.Gestao && global.Gestao._atvLigado && global.Gestao._atvLigado()); } catch (e) { return false; } },
     disciplina: function (id) {
       if (!BimPrevia._aparelho()) return false;
       if (id === "marmoraria" && global.MarmModulo) return BimPrevia._marm();

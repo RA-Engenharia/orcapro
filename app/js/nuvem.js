@@ -124,6 +124,13 @@
      * aparelho a linha diz "não está neste computador". O histórico tem teto
      * por documento (DocObra.MAX_HIST) por causa do teto de 1 MiB daqui. */
     "obra_docs",
+    /* FICHAS DE EQUIPAMENTO (js/ativos.js, "Gêmeo da Obra"): o que foi instalado, de quem veio e até quando tem
+     * garantia. É consultada anos depois, em outro aparelho: sem sincronizar, ficaria presa em quem cadastrou e
+     * fora do backup. Registro plano (só lista de texto e de objeto simples), histórico com teto (MAX_HIST). */
+    "bim_ativos",
+    /* AGENDA DE MANUTENÇÃO (js/manutencao.js): o plano e cada execução. Quem marca "Feito" está na obra, em outro
+     * aparelho; e a execução é prova de que foi feito. Um registro plano por tarefa, sem lista dentro de lista. */
+    "bim_manutencoes",
     /* quem assina (certificado ou manuscrita AUTORIZADA, com o registro da
      * autorização): é da EMPRESA, sem obraId. A imagem da manuscrita não viaja. */
     "doc_assinantes",

@@ -208,20 +208,27 @@
     var m = {}, o = []; w.pag.pecas.forEach(function (b) { var t = tipoPeca(b), r = PL().nomePeca(t, b.c).toUpperCase(); if (!m[r]) { m[r] = 0; o.push(r); } m[r]++; });
     return "PEÇAS: " + o.map(function (r) { return m[r] + " " + r; }).join("; ") + ".";
   }
+  /* AS PONTAS DE VERDADE da parede, em metros a partir da ponta desenhada: a face de fora da parede que ela encontra. ⚠ 27/12/2026: o desenho supunha a ponta no
+     EIXO da outra; com a parede puxada até a face de fora, o bloco cinza da vizinha saía 7 cm para fora do canto. `d` = quanto falta da ponta até o eixo (js/alvpaginador.js). */
+  function extremos(w) {
+    var e = w.entrada || {}, L = w.pag ? w.pag.L : e.L;
+    function um(p) { if (!p || !p.tipo || p.tipo === "livre") return { f: 0, t: w.l }; var t = p.tipo === "C" || !(p.t > 0) ? w.l : p.t; return { f: (Number(p.d) || 0) + t / 2, t: t }; }
+    var i = um(e.ini), f = um(e.fim); return { a: -i.f, b: L + f.f, ti: i.t, tf: f.t };
+  }
   function medirElev(w, k) { var L = w.pag.L + w.l, tx = AP().quebrar(resumoPecas(w), 2.5, Math.max(70, L * k)).length * 3.7, W = Math.max(70, L * k) + 12 + 16; return { w: W, h: 13 + w.pag.H * k + 24 + tx }; }
   function elevacao(D, d, p, w, x, y, k, E) {
-    var T = D.E.T, H = w.pag.H, L = w.pag.L, ox = x + 12 + w.l / 2 * k, y0 = y + 13, tl = { ini: w.entrada.ini, fim: w.entrada.fim };
+    var T = D.E.T, H = w.pag.H, L = w.pag.L, ox = x + 12 + w.l / 2 * k, y0 = y + 13, tl = { ini: w.entrada.ini, fim: w.entrada.fim }, PT = extremos(w);
     function X(s) { return ox + s * k; } function Y(v) { return y0 + (H - v) * k; }
     AP().tituloVista(D, x, y, "PAREDE " + w.nome, null); D.texto(x + AP().largTexto("PAREDE " + w.nome, T.titulo) + 4, y + T.titulo * 0.76, cm(L) + " x " + cm(H) + " CM, " + U().familia(w.familia).rotulo.toUpperCase(), 2.5);
-    D.cheio([[X(-w.l / 2), Y(0)], [X(L + w.l / 2), Y(0)], [X(L + w.l / 2), Y(0) + 1.2], [X(-w.l / 2), Y(0) + 1.2]], "#777"); /* a laje ou o baldrame */
+    D.cheio([[X(PT.a), Y(0)], [X(PT.b), Y(0)], [X(PT.b), Y(0) + 1.2], [X(PT.a), Y(0) + 1.2]], "#777"); /* a laje ou o baldrame */
     w.pag.argamassa.forEach(function (g) { if (g.y0 != null) return; });
     /* onde a outra parede entra (a fiada se interrompe) */
     var J = w.pag.junta;
     w.pag.fiadas.forEach(function (f) { arr(w.entrada.interrupcoes).forEach(function (q) { if (q.paridade != null && f.k % 2 !== q.paridade) return; caixa(D, X(q.x0 + J), Y(f.y + f.a), (q.x1 - q.x0 - 2 * J) * k, f.a * k, "#c9c9c9", 0.7, 0.18); }); });
     w.pag.fiadas.forEach(function (f) {   /* no canto, a fiada em que esta parede não passa mostra o bloco da outra */
       var ps = w.pag.pecas.filter(function (b) { return Math.abs(b.y - f.y) < 0.02; }), a = 1e9, z = -1e9; if (!ps.length) return; ps.forEach(function (b) { a = Math.min(a, b.x); z = Math.max(z, b.x + b.c); });
-      if (tl.ini && tl.ini.tipo && tl.ini.tipo !== "livre" && a > J + 0.03 - w.l / 2 && a < w.l) caixa(D, X(-w.l / 2), Y(f.y + f.a), (a - J + w.l / 2) * k, f.a * k, "#c9c9c9", 0.7, 0.18);
-      if (tl.fim && tl.fim.tipo && tl.fim.tipo !== "livre" && z < L + w.l / 2 - J - 0.03 && z > L - w.l) caixa(D, X(z + J), Y(f.y + f.a), (L + w.l / 2 - z - J) * k, f.a * k, "#c9c9c9", 0.7, 0.18);
+      if (tl.ini && tl.ini.tipo && tl.ini.tipo !== "livre" && a > PT.a + J + 0.03 && a < PT.a + 1.5 * PT.ti) caixa(D, X(PT.a), Y(f.y + f.a), (a - J - PT.a) * k, f.a * k, "#c9c9c9", 0.7, 0.18);
+      if (tl.fim && tl.fim.tipo && tl.fim.tipo !== "livre" && z < PT.b - J - 0.03 && z > PT.b - 1.5 * PT.tf) caixa(D, X(z + J), Y(f.y + f.a), (PT.b - z - J) * k, f.a * k, "#c9c9c9", 0.7, 0.18);
     });
     w.pag.pecas.forEach(function (b) { var C = cor(tipoPeca(b)), a = X(b.x), t = Y(b.y + b.a), ww = b.c * k, hh = b.a * k; caixa(D, a, t, ww, hh, C.cor, C.op, 0.18); marca(D, a, t, ww, hh, C.marca);
       if (b.papel === "canaleta-j") { var uj = U().unidade(b.u), yb = Y(b.y + (uj.aBaixo || uj.a - 0.05)); abaJ(D, a, yb, a + ww, yb); } });
@@ -234,7 +241,7 @@
       /* estribo de um ramo da verga alta: sem ele a viga de duas fiadas não atende o mínimo da norma */
       if (rv && rv.estribo) for (var se = v.x0 + 0.05; se < v.x1 - 0.03; se += rv.estribo.s) ferro(D, X(se), Y(v.y0) - 0.9, X(se), Y(Math.min(H, v.y0 + 0.2 * rv.fiadas)) + 0.9, 0.18);
     });
-    var topo = w.pag.pecas.filter(function (b) { return b.cinta; }); if (topo.length) ferro(D, X(-w.l / 2) + 0.8, Y(topo[0].y) - 1.3, X(L + w.l / 2) - 0.8, Y(topo[0].y) - 1.3, 0.35);
+    var topo = w.pag.pecas.filter(function (b) { return b.cinta; }); if (topo.length) ferro(D, X(PT.a) + 0.8, Y(topo[0].y) - 1.3, X(PT.b) - 0.8, Y(topo[0].y) - 1.3, 0.35);
     /* graute, ferro e boca de visita */
     w.pts.forEach(function (q) {
       var bx = 0.055 * k, s = X(q.s), vao = arr(w.entrada.vaos).some(function (v) { return q.s > v.x0 && q.s < v.x1; }); if (vao) return;
@@ -242,9 +249,9 @@
       ferro(D, s, Y(0) + 1, s, Y(H) - 2.5, 0.5); caixa(D, s - 0.0375 * k, Y(0.13), 0.075 * k, 0.10 * k, LAR, 0.9, 0.18);
     });
     /* tela de amarração na junta: a da própria parede no comprimento; a que chega da outra parede, na largura */
-    arr(w.telas).forEach(function (t) { t.ys.forEach(function (v, i) { ferro(D, X(t.s0), Y(v), X(t.s1), Y(v), 0.7, TD().COR); if (i) return; var s = "TELA " + t.n, lt = AP().largTexto(s, 2.1), xt = X(t.s1) + 3.2, fim = X(L + w.l / 2); if (xt + lt > fim) xt = X(t.s0) - 3.2 - lt; D.cheio([[xt - 0.6, Y(v) - 1.6], [xt + lt + 0.6, Y(v) - 1.6], [xt + lt + 0.6, Y(v) + 1.6], [xt - 0.6, Y(v) + 1.6]], "#ffffff"); D.texto(xt, Y(v), s, 2.1, { meio: true, cor: TD().COR }); }); });
+    arr(w.telas).forEach(function (t) { t.ys.forEach(function (v, i) { ferro(D, X(t.s0), Y(v), X(t.s1), Y(v), 0.7, TD().COR); if (i) return; var s = "TELA " + t.n, lt = AP().largTexto(s, 2.1), xt = X(t.s1) + 3.2, fim = X(PT.b); if (xt + lt > fim) xt = X(t.s0) - 3.2 - lt; D.cheio([[xt - 0.6, Y(v) - 1.6], [xt + lt + 0.6, Y(v) - 1.6], [xt + lt + 0.6, Y(v) + 1.6], [xt - 0.6, Y(v) + 1.6]], "#ffffff"); D.texto(xt, Y(v), s, 2.1, { meio: true, cor: TD().COR }); }); });
     /* número da fiada: cheio = ímpar, vazado = par */
-    w.pag.fiadas.forEach(function (f) { var yy = Y(f.y + f.a / 2), xx = X(-w.l / 2) - 4.4; if (f.a * k < 2.7) return; if (f.k % 2) D.circ(xx, yy, 1.65, "MET-FINA"); else D.ponto(xx, yy, 1.65, "#14233B"); D.texto(xx, yy, String(f.k + 1), 2.1, { al: "C", meio: true, cor: f.k % 2 ? "#111" : "#ffffff", semCaixa: true }); });
+    w.pag.fiadas.forEach(function (f) { var yy = Y(f.y + f.a / 2), xx = X(PT.a) - 4.4; if (f.a * k < 2.7) return; if (f.k % 2) D.circ(xx, yy, 1.65, "MET-FINA"); else D.ponto(xx, yy, 1.65, "#14233B"); D.texto(xx, yy, String(f.k + 1), 2.1, { al: "C", meio: true, cor: f.k % 2 ? "#111" : "#ffffff", semCaixa: true }); });
     /* vãos */
     var vs = arr(w.entrada.vaos).slice().sort(function (a, b) { return a.x0 - b.x0; });
     vs.forEach(function (v) {
@@ -257,7 +264,7 @@
     var a0 = -((w.entrada.ini && w.entrada.ini.t) || 0) / 2, pc = [0]; vs.forEach(function (v) { pc.push(v.x0, v.x1); }); pc.push(L); pc = pc.filter(function (v, i) { return !i || v - pc[i - 1] > 0.005; }); a0 = a0;
     D.cadeia(pc.map(function (s) { return [X(s), Y(0) + 1.2]; }), -6.5, pc.slice(1).map(function (v, i) { return cm(v - pc[i]); }));
     if (pc.length > 2) D.cota(X(0), Y(0) + 1.2, X(L), Y(0) + 1.2, -13, cm(L));
-    var pv = [0]; if (vs[0]) pv.push(vs[0].y0, vs[0].y1); pv.push(H); pv = pv.filter(function (v, i) { return !i || v - pv[i - 1] > 0.005; }); D.cadeia(pv.map(function (v) { return [X(L + w.l / 2), Y(v)]; }), -7, pv.slice(1).map(function (v, i) { return cm(v - pv[i]); }));
+    var pv = [0]; if (vs[0]) pv.push(vs[0].y0, vs[0].y1); pv.push(H); pv = pv.filter(function (v, i) { return !i || v - pv[i - 1] > 0.005; }); D.cadeia(pv.map(function (v) { return [X(PT.b), Y(v)]; }), -7, pv.slice(1).map(function (v, i) { return cm(v - pv[i]); }));
     D.textos(x + 12, Y(0) + 18, [resumoPecas(w)], 2.5, { wmax: Math.max(70, (L + w.l) * k) });
   }
   function planejarElev(c, p) {
@@ -460,7 +467,7 @@
     return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + esc(titulo || "Caderno de montagem") + '</title><style>@page{size:841mm 594mm;margin:0}body{margin:0;background:#5b6470;font-family:Arial,Helvetica,sans-serif}.f{background:#fff;margin:14px auto;width:96vw;box-shadow:0 2px 12px rgba(0,0,0,.35)}.f svg{display:block;width:100%;height:auto}.b{position:sticky;top:0;background:#0D1420;color:#fff;padding:8px 14px;display:flex;gap:12px;align-items:center;z-index:2;font-size:14px}.b button{font:inherit;padding:5px 12px;border:0;border-radius:6px;background:#1463C7;color:#fff;cursor:pointer}@media print{.b{display:none}body{background:#fff}.f{margin:0;width:841mm;height:594mm;box-shadow:none;page-break-after:always;overflow:hidden}.f svg{width:841mm;height:594mm}}</style></head><body><div class="b"><b>' +
       esc(titulo || "Caderno de montagem") + "</b><span>" + folhas.length + ' folhas A1</span><button onclick="window.print()">Imprimir ou salvar em PDF</button></div>' + folhas.map(function (f) { return '<div class="f">' + f.svg + "</div>"; }).join("") + "</body></html>";
   }
-  var AlvCaderno = { montar: montar, gerar: gerar, quantidades: quantidades, html: html, folhasDe: folhasDe, CANETA: { caixa: caixa, poli: poli, ferro: ferro, bola: bola, livreTx: livreTx }, tipoPeca: tipoPeca, vergaDe: vergaDe };
+  var AlvCaderno = { montar: montar, gerar: gerar, quantidades: quantidades, html: html, folhasDe: folhasDe, CANETA: { caixa: caixa, poli: poli, ferro: ferro, bola: bola, livreTx: livreTx }, tipoPeca: tipoPeca, vergaDe: vergaDe, extremos: extremos };
   global.AlvCaderno = AlvCaderno;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvCaderno;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

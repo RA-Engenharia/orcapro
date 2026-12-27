@@ -764,6 +764,7 @@
         (ctx.podeExcluir ? '<button type="button" class="btn ov-sec ov-perigo" data-gacao="excluir-obra" data-id="' + id + '" title="Excluir esta obra (pede confirmação)">Excluir obra</button>' : "") +
         '<span class="ov-rodape-vao"></span>' +
         (m.portal ? '<button type="button" class="btn ov-sec" data-gacao="aviso-semanal" data-id="' + id + '" title="Gera o resumo da semana pronto para mandar ao cliente">Aviso semanal</button>' : "") +
+        (ctx.ativos ? '<button type="button" class="btn ov-sec" data-gacao="atv-abrir" data-id="' + id + '" title="O que foi instalado, de quem veio e até quando tem garantia">Equipamentos e garantias</button>' : "") +
         '<button type="button" class="btn ov-sec" data-gopen="obras:' + id + '">Editar cadastro</button>' +
         '<button type="button" class="btn primary" data-gacao="portal-obra" data-id="' + id + '">Portal do cliente' + (m.portal ? " ✓" : "") + "</button>" +
       "</footer></section>";

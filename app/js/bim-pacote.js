@@ -10425,23 +10425,74 @@ if (visiveisEfetivos() === 0) S._hint('' + (typeof Icones !== 'undefined' ? Icon
 else S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('quebracabeca', 15) : '') + ' Mostrando só "' + rotuloDisciplina(si.tipo) + '". ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta o modelo.');
 }
 S._isolarTipo = isolarTipo;
-var xray = { on: false, ghosted: [] };
+var xray = { on: false, ghosted: [], peles: [], frente: [], aresta: null };
 var _ghostMat = null;
 function ghostMat() { if (!_ghostMat) _ghostMat = new THREE.MeshStandardMaterial({ color: 0x93a7bd, transparent: true, opacity: .1, depthWrite: false, metalness: 0, roughness: 1, side: THREE.DoubleSide }); return _ghostMat; }
 function raioCamadasXray(on) { if (on) ray.layers.enable(0); else if (AGREG.on) ray.layers.set(1); }
-function limparRaioX() { if (!xray.on) return; xray.ghosted.forEach(function (m) { m.material = ehAndamento4d(m) ? S.matAndamento : matBase(m); }); xray.ghosted = []; xray.on = false; raioCamadasXray(false); }
+function pelesXray() { ["p4-pinturas", "acab-pisos"].forEach(function (n) { var g = scene.getObjectByName(n); if (g && g.visible !== false) { g.visible = false; xray.peles.push(g); } }); }
+var CASCA = /^IFC(WALL|SLAB|ROOF|DOOR|WINDOW|STAIR|CURTAINWALL|RAILING)/, VIDRO_VEU = .035, VIDRO_MAX_VERT = 60000;
+var _nadaMat = null, _arestaMat = null;
+function vidroXray(alvos) {
+if (!_nadaMat) _nadaMat = new THREE.MeshBasicMaterial({ visible: false });
+if (!_arestaMat) _arestaMat = new THREE.LineBasicMaterial({ color: 0x4a5b70, transparent: true, opacity: .26, depthWrite: false });
+var pts = [], vistas = {}, v = new THREE.Vector3(), w = new THREE.Vector3(), inv;
+function casa(p) { return Math.round(p.x * 5) + ',' + Math.round(p.y * 5) + ',' + Math.round(p.z * 5); }
+modelRoot.updateMatrixWorld(true); inv = modelRoot.matrixWorld.clone().invert();
+xray.ghosted.forEach(function (m) {
+m.children.forEach(function (f) { if (f.userData && f.userData.psJuntas && f.visible) { f.visible = false; xray.peles.push(f); } });
+if (!CASCA.test(m.userData.tipo || '')) { m.material = _nadaMat; return; }
+var g = m.geometry, p = g && g.attributes && g.attributes.position; if (!p || p.count > VIDRO_MAX_VERT) return;
+var q = arestasDe(g), mw = inv.clone().multiply(m.matrixWorld);
+for (var i = 0; i + 5 < q.length; i += 6) {
+v.set(q[i], q[i + 1], q[i + 2]).applyMatrix4(mw); w.set(q[i + 3], q[i + 4], q[i + 5]).applyMatrix4(mw);
+if (v.distanceTo(w) < .4) continue;
+var a = casa(v), b = casa(w), k = a < b ? a + '|' + b : b + '|' + a; if (vistas[k]) continue; vistas[k] = 1;
+pts.push(v.x, v.y, v.z, w.x, w.y, w.z);
+}
+});
+if (pts.length) {
+var ga = new THREE.BufferGeometry(); ga.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+xray.aresta = new THREE.LineSegments(ga, _arestaMat); xray.aresta.name = 'raiox-arestas'; xray.aresta.raycast = function () {}; xray.aresta.renderOrder = 5; modelRoot.add(xray.aresta);
+}
+alvos.forEach(function (m) {
+if (!m.material || Array.isArray(m.material)) return;
+var c = m.material.clone(); c.transparent = true; c.depthWrite = true;
+xray.frente.push({ m: m, era: m.material, meu: c, ordem: m.renderOrder }); m.material = c; m.renderOrder = 10;
+});
+}
+S._enquadrarCasa = function () {
+var r = S._edificacao ? S._edificacao() : null, cx = r && r.caixa; if (!cx || !cx.min || fly.on || xr.on || planta.on || !S._voarCam) return false;
+var c = new THREE.Vector3(), d = camera.position.clone().sub(orbit.target), tv = Math.tan(camera.fov * Math.PI / 360) * .92, th = tv * (camera.aspect || 1), dist = 1;
+c.set((cx.min[0] + cx.max[0]) / 2, (cx.min[1] + cx.max[1]) / 2, (cx.min[2] + cx.max[2]) / 2);
+d.y = 0; if (!(d.lengthSq() > 1e-6)) d.set(.7, 0, .8); d.normalize(); d.y = .47; d.normalize();
+var lado = new THREE.Vector3(0, 1, 0).cross(d).normalize(), cima = d.clone().cross(lado), p = new THREE.Vector3();
+for (var i = 0; i < 8; i++) {
+p.set(i & 1 ? cx.max[0] : cx.min[0], i & 2 ? cx.max[1] : cx.min[1], i & 4 ? cx.max[2] : cx.min[2]).sub(c);
+dist = Math.max(dist, p.dot(d) + Math.max(Math.abs(p.dot(lado)) / th, Math.abs(p.dot(cima)) / tv));
+}
+dist *= .8;
+if (camera.far < dist * 3) { camera.far = dist * 3; camera.updateProjectionMatrix(); }
+S._voarCam(c.clone().add(d.multiplyScalar(dist)), c, .55); return true;
+};
+function desfazerVidro() {
+xray.frente.forEach(function (f) { f.m.renderOrder = f.ordem; if (f.m.material === f.meu) f.m.material = f.m === S.selected ? f.era : matBase(f.m); f.meu.dispose(); }); xray.frente = [];
+if (xray.aresta) { if (xray.aresta.parent) xray.aresta.parent.remove(xray.aresta); xray.aresta.geometry.dispose(); xray.aresta = null; }
+}
+function limparRaioX() { if (!xray.on) return; desfazerVidro(); xray.peles.forEach(function (g) { g.visible = true; }); xray.peles = []; xray.ghosted.forEach(function (m) { m.material = ehAndamento4d(m) ? S.matAndamento : matBase(m); }); xray.ghosted = []; xray.on = false; raioCamadasXray(false); }
 S._limparRaioX = limparRaioX;
-function aplicarRaioX(ehAlvo, msg) {
-limparRaioX();
+function aplicarRaioX(ehAlvo, msg, vidro) {
+limparRaioX(); var alvos = [], temCasca = false;
 xray.on = true; raioCamadasXray(true);
 var nAlvo = 0;
 todasMalhas(function (m) {
 if (m.userData.expressID == null) return;
 if (ehFuturo4d(m) || ehRemovidoEd(m) || !m.visible) return;
-if (ehAlvo(m)) { nAlvo++; return; }
+if (ehAlvo(m)) { nAlvo++; alvos.push(m); return; }
+if (vidro && !temCasca && CASCA.test(m.userData.tipo || '')) temCasca = true;
 m.material = ghostMat(); xray.ghosted.push(m);
 });
 if (!nAlvo) { limparRaioX(); S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('camadas', 15) : '') + ' Nada correspondeu ao alvo do raio-X.'); return 0; }
+pelesXray(); ghostMat().opacity = vidro && temCasca ? VIDRO_VEU : .1; if (vidro && temCasca) vidroXray(alvos);
 if (msg !== false) S._hint(msg);
 return nAlvo;
 }
@@ -10455,11 +10506,11 @@ var si = selInfo(); if (!si) { S._hint('' + (typeof Icones !== 'undefined' ? Ico
 aplicarRaioX(function (m) { return m.userData.tipo === si.tipo; }, '' + (typeof Icones !== 'undefined' ? Icones.get('camadas', 15) : '') + ' Raio-X de "' + rotuloDisciplina(si.tipo) + '": resto translúcido — bom pra ver onde há cano/eletroduto antes de furar. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta.');
 }
 S._raioXSelecao = raioXSelecao; S._raioXTipo = raioXTipo;
-function raioXChaves(chaves, msg) {
+function raioXChaves(chaves, msg, vidro) {
 var alvo = {};
 uidsDeChaves(chaves).forEach(function (u) { alvo[u] = 1; });
 return aplicarRaioX(function (m) { return !!alvo[m.userData.mid + ':' + m.userData.expressID]; },
-msg === false ? false : msg || ('' + (typeof Icones !== 'undefined' ? Icones.get('camadas', 15) : '') + ' Raio-X: o grupo em destaque, o resto translúcido. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta.')) || 0;
+msg === false ? false : msg || ('' + (typeof Icones !== 'undefined' ? Icones.get('camadas', 15) : '') + ' Raio-X: o grupo em destaque, o resto translúcido. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta.'), vidro) || 0;
 }
 S._raioXChaves = raioXChaves;
 S._raioXAtivo = function () { return xray.on ? xray.ghosted.length : 0; };
@@ -18632,7 +18683,8 @@ _contornoVis: function () { if (!S) return null; var v = null; S.scene.children.
 raioXSelecao: function () { if (S && S._raioXSelecao) S._raioXSelecao(); },
 raioXTipo: function () { if (S && S._raioXTipo) S._raioXTipo(); },
 limparRaioX: function () { if (S && S._limparRaioX) S._limparRaioX(); },
-raioXChaves: function (chaves, msg) { return (S && S._raioXChaves) ? S._raioXChaves(chaves, msg) : 0; },
+raioXChaves: function (chaves, msg, vidro) { return (S && S._raioXChaves) ? S._raioXChaves(chaves, msg, vidro) : 0; },
+enquadrarCasa: function () { try { return !!(S && S._enquadrarCasa && S._enquadrarCasa()); } catch (e) { return false; } },
 _ghostCount: function () { if (!S) return 0; var n = 0, gm = null; S.modelRoot.children.forEach(function (g) { (g.children || []).forEach(function (m) { if (m.material && m.material.opacity === 0.1 && m.material.transparent && m.material.depthWrite === false && m.material.color && m.material.color.getHex() === 0x93a7bd) n++; }); }); return n; },
 _amberCount: function () { if (!S) return 0; var n = 0; S.modelRoot.children.forEach(function (g) { (g.children || []).forEach(function (m) { if (m.material === S.matAndamento) n++; }); }); return n; },
 _chaoVis: function () { if (!S || !S.scene) return null; var v = null; S.scene.children.forEach(function (o) { if (o.type === 'Mesh' && o.geometry && o.geometry.type === 'PlaneGeometry' && o.material && o.material.map && o.renderOrder === -1) v = o.visible; }); return v; },

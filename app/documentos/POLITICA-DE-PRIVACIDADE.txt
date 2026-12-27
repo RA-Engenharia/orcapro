@@ -1,6 +1,27 @@
 ﻿POLÍTICA DE PRIVACIDADE — OrçaPRO IA
-Versão 1.19 — vigente a partir de 23/12/2026
+Versão 1.20 — vigente a partir de 27/12/2026
 Elaborada conforme a Lei nº 13.709/2018 (LGPD)
+
+O que mudou na 1.20: três coisas.
+1) O item 4.15 passou a descrever a PLACA EM OPERAÇÃO, para a obra entregue, e a
+ETIQUETA COM QR DO EQUIPAMENTO, que abre a ficha dele (marca, modelo, garantia e
+data de instalação) com a mesma senha da placa. Nesse modo o prazo se renova
+sozinho enquanto a licença da empresa estiver ativa, em vez de terminar em até
+365 dias. Só vale para a placa que a empresa passar para operação; nas outras
+nada muda. Os prazos estão no item 6.
+2) O item 6 passou a descrever as CÓPIAS DE SEGURANÇA do nosso servidor, que já
+existiam e faltavam aqui: o que elas guardam e por quanto tempo. As placas e as
+fichas dos equipamentos entraram nelas, e também a lista dos arquivos da obra
+na nuvem. Passa a poder existir uma segunda cópia, cifrada, fora do servidor.
+3) Entrou o item 3.5, ARQUIVOS DA OBRA NA NUVEM: os documentos que você anexa à
+obra ganham uma cópia na Cloudflare, para abrir nos outros aparelhos da empresa.
+O programa já fazia isso, e faltava aqui. O item 3.1 dizia que o arquivo do
+modelo (.ifc) nunca sai do computador: ele sai quando você usa "Guardar na
+obra", e o texto foi corrigido. Junto com isso o programa mudou: excluir o
+documento passou a apagar também a cópia da nuvem, e há um botão para desligar
+o envio dos arquivos. E o item 3.1 passou a dizer onde ficam as FOTOS das obras
+(no nosso servidor), que agora também param de subir quando você desliga a
+sincronização.
 
 O que mudou na 1.19: entraram dois itens que descrevem consultas e envios que o
 programa já fazia e que faltavam aqui.
@@ -176,8 +197,16 @@ licença. Os registros de 28 módulos são espelhados no Google Cloud Firestore
     foto que você escolher em "Meu perfil" —, para que apareçam iguais em
     todos os seus aparelhos. Como o resto desta lista, isso significa que
     eles também ficam no Firestore, nos Estados Unidos.
-  · O que NÃO vai: as bases de preços, os arquivos de modelo BIM (.ifc) e a
-    geometria convertida deles. O modelo em si nunca sai do seu computador.
+  · AS FOTOS DAS OBRAS (diário, visita 360, capa e as demais imagens que você
+    guarda no programa) sobem sozinhas, reduzidas, para o SERVIDOR DA
+    FORNECEDORA, e no Firestore fica só o endereço delas. A foto que ainda está
+    dentro do registro (diário antigo, ou navegador que não guarda arquivos) vai
+    ao Firestore junto com ele.
+  · O que NÃO vai por esta sincronização: as bases de preços, os arquivos que
+    você anexa, os modelos BIM (.ifc) e a geometria convertida deles. Os
+    arquivos anexados têm um caminho próprio, descrito no item 3.5. O arquivo
+    do modelo só sai do computador por uma ação sua: "Guardar na obra" (item
+    3.5), compartilhar o modelo (item 4.3) ou publicar a placa (item 4.15).
   · MAS VAI a LISTA de arquivos que compõem cada obra no módulo BIM: o NOME do
     arquivo (por exemplo "RESIDENCIAL-VILA-MARIA-EST-R03.ifc"), a disciplina, a
     versão e as datas. É o que permite abrir a mesma obra montada no celular e
@@ -191,9 +220,16 @@ licença. Os registros de 28 módulos são espelhados no Google Cloud Firestore
     serviço nas licenças de uso em mais de um aparelho.
   · Transferência internacional: art. 33 da LGPD.
   · COMO DESLIGAR: menu da conta → ☁ Nuvem → "Desligar sincronização". Desligada,
-    nada mais é enviado, nem nas próximas aberturas do programa, e o sistema
-    continua funcionando por completo — só deixa de espelhar entre aparelhos.
+    nenhum registro mais é espelhado, nem nas próximas aberturas do programa, e
+    o sistema continua funcionando por completo — só deixa de espelhar entre
+    aparelhos. Isso desliga também o envio das fotos e o dos arquivos
+    anexados (item 3.5): ficam no seu aparelho e sobem se você religar.
     O que já subiu permanece na nuvem; para apagá-lo, peça pelo canal do item 7.
+  · EXCLUIR UMA FOTO (ou o diário, a visita 360 ou a obra em que ela está) tira
+    a foto deste aparelho na hora e apaga também a cópia do nosso servidor. Sem
+    internet ou com a sincronização desligada, o pedido ao servidor espera no
+    aparelho e segue quando ela voltar; se nesse meio-tempo a foto voltou a ser
+    usada em algum registro, ela não é apagada.
 
 3.2 LICENÇA E USO
 Para validar a licença, impedir uso além dos aparelhos contratados e apoiar o
@@ -279,6 +315,44 @@ competência nova das bases públicas, e baixa a base quando necessário.
   · Sua base própria importada nunca é substituída por esse processo.
 
 
+3.5 ARQUIVOS DA OBRA NA NUVEM — nas instalações com licença ativa
+Serve para o arquivo anexado num computador abrir nos outros aparelhos da
+empresa. O arquivo fica primeiro no seu aparelho, e uma CÓPIA vai, pelo nosso
+servidor, para a Cloudflare, Inc. (item 8). O nosso servidor confere a licença
+e o espaço e repassa o arquivo, sem ficar com ele; fica com a lista: nome,
+obra, tipo, tamanho e data.
+
+  · O que vai SOZINHO, assim que você anexa: os documentos da obra (contrato,
+    ART, alvará, apólice e o que mais você guardar ali), os documentos do
+    processo de licitação ligado a uma obra (CPLPRO) e a geometria das famílias
+    que você importar no BIM.
+  · O que vai SÓ QUANDO VOCÊ CLICA: o modelo BIM (.ifc), em "Guardar na obra".
+  · Sem internet, o envio espera numa fila no seu aparelho e segue sozinho
+    quando a conexão volta.
+  · Quem abre: os aparelhos com a licença da sua empresa. A fornecedora tem
+    acesso técnico a essa cópia e o usa apenas para operar o serviço.
+  · EXCLUIR NO PROGRAMA APAGA A CÓPIA DA NUVEM: o documento da obra, com todas as
+    versões; a família importada; e o modelo BIM, quando você o remove na lista
+    de modelos ou exclui a obra com os registros dela. Sem internet, o pedido
+    espera no seu aparelho e segue sozinho. Com a sincronização desligada,
+    espera até você religar, porque os outros aparelhos ainda usam o arquivo.
+  · O QUE A EXCLUSÃO NÃO ALCANÇA: a cópia que outro aparelho já baixou, que
+    continua nele; os documentos de licitação, que o programa não exclui; o
+    modelo tirado pela lixeira da barra do 3D; e o que foi excluído antes de o
+    programa ter esta função. Para apagar da nuvem, peça pelo canal do item 7,
+    dizendo a obra e o nome do arquivo.
+  · COMO DESLIGAR: menu da conta → ☁ Nuvem → "Desligar envio de arquivos". Vale
+    para aquele aparelho, também nas próximas aberturas. O que você anexar
+    depois fica só nele; ao religar, você escolhe se isso sobe. O que já subiu
+    continua na nuvem. Desligar a sincronização do item 3.1 também para este
+    envio e, ao religá-la, o que ficou esperando sobe.
+  · ATENÇÃO — DADO DE TERCEIRO: contrato e documento de pessoal costumam trazer
+    dados de outras pessoas. VOCÊ é o controlador desses dados; a fornecedora
+    atua como operadora.
+  · Base legal: execução do contrato (art. 7º, V). Os servidores podem estar
+    fora do Brasil: transferência internacional, art. 33 da LGPD.
+
+
 4. O QUE SAI SÓ QUANDO VOCÊ ACIONA
 
 4.1 RECURSOS DE INTELIGÊNCIA ARTIFICIAL
@@ -342,6 +416,9 @@ fornecedora para o seu cliente acompanhar com usuário e senha.
   · O que vai: dados da obra, cronograma, curva S planejada × realizada, valor
     contratado, medido e a faturar, a lista de medições e OS DIÁRIOS DE OBRA
     COM AS FOTOS. Vai também o usuário e a senha de acesso que você definir.
+  · A IMAGEM DO MODELO 3D da obra, quando você clica em "Enviar modelo ao
+    Portal": aparece para o cliente assim que termina de subir, e vai junto em
+    cada publicação até você a tirar. Vai a imagem, não o arquivo do modelo.
   · O que NÃO vai: custo interno, composições e margem.
   · O que só vai SE VOCÊ MARCAR na tela de publicar: as compras da obra (com
     fornecedor e valor pago), a sua posição financeira com o cliente (o que
@@ -802,9 +879,9 @@ O administrador de uma conta do OrçaPRO pode publicar a "placa da obra": um
 QR que vai impresso na placa e abre o projeto 3D da obra (modelo, pontos de
 vista e, se ele quiser, o cronograma), SEM valor nenhum (item 4.3). O QR não
 muda; o administrador decide se a placa fica publicada, por quantos dias (até
-365) e a senha, e pode trocar a senha, despublicar ou apagar a placa a
-qualquer momento. A senha é guardada só como resumo criptográfico (hash com
-sal) — nem nós a lemos.
+365, ou em operação, como explicado abaixo) e a senha, e pode trocar a senha,
+despublicar ou apagar a placa a qualquer momento. A senha é guardada só como
+resumo criptográfico (hash com sal) — nem nós a lemos.
 
 Quem lê o QR, antes de entrar, digita a senha e faz um cadastro:
 
@@ -825,9 +902,36 @@ Quem lê o QR, antes de entrar, digita a senha e faz um cadastro:
     revoga o aceite.
   · O APARELHO de quem entrou guarda, no navegador, o acesso (para não pedir
     a senha toda vez) e o cadastro (para não digitar de novo) — nunca a
-    senha. "Mais → Sair deste aparelho" apaga tudo isso, e também o modelo
-    guardado para uso sem internet.
+    senha. "Mais → Sair deste aparelho" apaga tudo isso, e também o modelo e
+    as fichas de equipamento guardados para uso sem internet.
   · Retenção e exclusão: item 6; a pedido, pelo canal do item 7.
+
+PLACA EM OPERAÇÃO (a obra já entregue): o administrador pode passar a placa
+para operação, quando esse recurso estiver liberado para a conta dele. O prazo
+passa a se renovar sozinho enquanto a licença estiver ativa, para a etiqueta
+colada no equipamento não parar de abrir no meio da garantia. Terminada a
+licença, ou retirada a liberação, a renovação para e a placa sai do ar em até 60
+dias. O administrador pode voltar a placa para obra, despublicar ou apagar
+quando quiser.
+
+ETIQUETA COM QR DO EQUIPAMENTO: na placa em operação, a empresa pode publicar a
+ficha de equipamentos da obra e imprimir uma etiqueta para cada um. A etiqueta
+traz impressos o nome do equipamento, o local, o nome da obra e um código.
+
+  · O QUE A FICHA MOSTRA: nome, quantidade, local (pavimento e ambiente),
+    marca, modelo, data de instalação e até quando vai a garantia. O NÚMERO DE
+    SÉRIE só vai se a empresa ligar essa opção na obra. Do equipamento
+    substituído ou retirado ficam só o nome e a situação. Junto vai a posição
+    da peça no modelo, para o 3D mostrar onde ela está.
+  · O QUE NÃO SAI DO COMPUTADOR DA EMPRESA por este recurso: nota fiscal,
+    valor, fornecedor e observação interna.
+  · QUEM VÊ: só quem entrou com a senha da placa e o cadastro acima. A tela de
+    entrada não diz de qual equipamento é a etiqueta.
+  · NÃO REGISTRAMOS qual equipamento cada pessoa consultou. Fica só o
+    registro de entrada na placa, descrito acima.
+  · QUEM DECIDE o que vai na ficha é a empresa que publicou a placa. Não
+    escreva nome de morador nem outro dado pessoal nesses campos.
+
 
 
 4.16 LOCAL E CLIMA DO PLANO DE IÇAMENTO
@@ -1030,6 +1134,8 @@ legal é a do órgão público, que é o controlador.
   · Dados locais: enquanto você quiser — estão no seu computador.
   · Nuvem (item 3.1): enquanto a sincronização estiver ativa; ao desativar e
     solicitar, apagamos em até 30 dias.
+  · Arquivos da obra na nuvem (item 3.5): até você excluir o documento no
+    programa ou pedir a exclusão. Não saem sozinhos quando a licença termina.
   · Registros de uso e licença (item 3.2): 12 meses contados do último acesso,
     apagados automaticamente do nosso servidor depois disso.
   · Controle do teste grátis (item 3.2): enquanto o teste está em uso, e por 12
@@ -1057,7 +1163,11 @@ legal é a do órgão público, que é o controlador.
     apagados em seguida. Posição, identidade e voz da reunião não são
     gravadas. Na placa da obra (item 4.15), o modelo fica pelo prazo de
     publicação escolhido (até 365 dias) e sai do servidor ao vencer ou ao
-    apagar a placa.
+    apagar a placa. Na placa EM OPERAÇÃO, o modelo fica enquanto a licença
+    estiver ativa e por até 60 dias depois que ela terminar.
+  · Fichas de equipamento da placa em operação (item 4.15): pelo mesmo prazo
+    da placa. Saem do servidor quando ela vence, é apagada ou volta para
+    placa de obra; publicar de novo substitui as anteriores.
   · Cadastro de quem entra pela placa da obra (item 4.15): até 24 meses
     depois do último acesso, apagado em seguida; antes disso, a pedido. O
     aceite de contato comercial vale até ser revogado.
@@ -1111,6 +1221,18 @@ legal é a do órgão público, que é o controlador.
     ligados à licença só por um código; o contador da cota do mês é zerado
     na virada do mês.
 
+  · CÓPIAS DE SEGURANÇA do nosso servidor: todo dia guardamos uma cópia dos
+    pedidos e licenças, dos registros de uso e de teste, das publicações do
+    Portal do Cliente, das cotações online, das placas da obra (o endereço, a
+    senha em resumo criptográfico e as fichas de equipamento) e da lista dos
+    arquivos da obra na nuvem (item 3.5; a lista, não os arquivos). Cada cópia é
+    apagada em até 32 dias. Por isso, um dado apagado do servidor ainda pode
+    existir nessas cópias durante esse tempo. O modelo 3D, os links de
+    projeto e o cadastro de quem entra pela placa NÃO entram nelas.
+    Uma segunda cópia pode ficar FORA do nosso servidor, na Cloudflare (item 8),
+    para o caso de ele se perder. Ela sai daqui CIFRADA, a chave que abre não
+    fica no servidor nem com a Cloudflare, e o prazo é o mesmo: até 32 dias.
+
 
 7. SEUS DIREITOS
 
@@ -1125,6 +1247,9 @@ Boa parte disso você resolve sozinho e na hora, dentro do programa — exportan
 8. TERCEIROS QUE RECEBEM ALGUM TRÁFEGO
 
   · Google LLC — Firebase/Firestore: guarda a cópia sincronizada (item 3.1).
+  · Cloudflare, Inc. (EUA) — R2: guarda a cópia dos arquivos da obra (item 3.5)
+    e, quando houver, a segunda cópia de segurança do nosso servidor, já cifrada
+    (item 6).
   · Groq, Inc. — processa o conteúdo enviado aos recursos de IA (item 4.1).
   · Anthropic, PBC (EUA) — Claude: recebe, pelo nosso servidor, o texto do
     pedido, o croqui e os nomes e medidas das famílias da modelagem por

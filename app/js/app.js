@@ -172,7 +172,7 @@
       if (_rvt && /(^|[#&/])rv\b/i.test(location.hash || location.search || "")) { return this._abrirRVCloud(_rvt[1]); }
       /* PLACA DA OBRA (#placa=<código>) — o QR permanente impresso na placa:
          senha + cadastro, depois o mesmo visor do link. Também antes de todo o app. */
-      var _plc = (location.hash || "").match(/^#placa=([a-z2-9]{6,16})(?:&pv=1)?(?:&amb=[A-Za-z0-9_.:%,-]{1,400})?$/);   /* &pv=1: abre direto na Prancha Viva; &amb=<id>: enquadra o ambiente do QR da prancha (js/rvvisor.js) */
+      var _plc = (location.hash || "").match(/^#placa=([a-z2-9]{6,16})(?:&pv=1)?(?:&amb=[A-Za-z0-9_.:%,-]{1,400})?(?:&ativo=[A-Za-z0-9_.:%-]{1,200})?$/);   /* &pv=1: abre direto na Prancha Viva; &amb=<id>: enquadra o ambiente do QR da prancha; &ativo=<id>: a etiqueta do equipamento abre a ficha dele (js/rvvisor.js) */
       if (_plc) { return this._abrirPlacaObra(_plc[1]); }
 
       // USO SOLO/LOCAL: entra direto (sem a barreira de login). O login segue acessível via "Sair"
@@ -2380,6 +2380,8 @@
       this.view = view;
       this.tela = (view === "orcamentos" ? "lista" : "gestao");
       this.orcAtual = null;
+      /* clicar em "Obras" no menu volta à lista de obras, mesmo com "Equipamentos e garantias" aberta */
+      try { if (typeof Gestao !== "undefined") Gestao._atvTela = null; } catch (eAt) {}
       try { if (typeof Telemetria !== "undefined") Telemetria.contaModulo(view); } catch (eTm) {}
       this.render();
       return true;
@@ -4977,7 +4979,14 @@
     // e-mail e senha da nuvem em todos os aparelhos.
     abrirNuvem: function () {
       var self = this;
-      if (typeof Nuvem === "undefined" || !Nuvem.disponivel()) { UI.toast("Sincronização na nuvem indisponível nesta instalação.", "erro"); return; }
+      if (typeof Nuvem === "undefined" || !Nuvem.disponivel()) {
+        /* sem a sincronização, os arquivos anexados ainda sobem: o botão de desligar tem de continuar alcançável */
+        if (typeof ArquivosNuvem !== "undefined" && ArquivosNuvem.ativo()) {
+          UI.modal((typeof Icones !== "undefined" ? Icones.get("nuvem", 15) : "") + " Nuvem", '<p style="margin-top:0">A sincronização não está disponível nesta instalação.</p><div id="nv-arquivos"></div>', []);
+          this._nuvemArquivos(); return;
+        }
+        UI.toast("Sincronização na nuvem indisponível nesta instalação.", "erro"); return;
+      }
       var u = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {};
       var conectado = !!(Nuvem.auth && Nuvem.auth.currentUser);
       var emailNuvem = conectado ? (Nuvem.auth.currentUser.email || "") : "";
@@ -5029,8 +5038,10 @@
          que quer parar de enviar dependeria de a nuvem estar no ar para conseguir. */
       if (!desligada) {
         botoes.push({ texto: "Desligar sincronização", classe: "ghost", onClick: function () {
-          if (!window.confirm("Desligar a sincronização na nuvem?\n\nOs dados deste aparelho continuam aqui, e nada mais será enviado — nem quando o programa for reaberto.\n\nO que já foi enviado permanece na nuvem; para apagá-lo, peça pelo canal do titular na Política de Privacidade.")) return;
+          if (!window.confirm("Desligar a sincronização na nuvem?\n\nOs dados deste aparelho continuam aqui, e nada mais será enviado, nem as fotos e os arquivos das obras — nem quando o programa for reaberto.\n\nO que já foi enviado permanece na nuvem; para apagá-lo, peça pelo canal do titular na Política de Privacidade.")) return;
           try { Nuvem.sair(true); } catch (e) {}
+          try { if (typeof ArquivosNuvem !== "undefined") ArquivosNuvem.pararEnvios(); } catch (eA) {}
+          try { if (typeof Fotos !== "undefined" && Fotos.pararEnvio) Fotos.pararEnvio(); } catch (eF) {}
           UI.fecharModal(); self.render();
           UI.toast("Sincronização desligada. Este aparelho não envia mais nada para a nuvem.", "ok");
         } });
@@ -5065,6 +5076,9 @@
                 // a marca só cai DEPOIS de a reconexão dar certo: se falhar, o
                 // desligamento continua valendo e o boot seguinte não reconecta sozinho
                 if (Nuvem.marcarDesligada) Nuvem.marcarDesligada(false);
+                try { if (typeof Fotos !== "undefined" && Fotos.religar) Fotos.religar(); } catch (eF) {}
+                /* os arquivos que esperavam sobem, e as exclusões pedidas com a sincronização desligada seguem */
+                try { if (typeof ArquivosNuvem !== "undefined") { ArquivosNuvem.processarFila(); ArquivosNuvem.processarApagar(); } } catch (eA) {}
                 UI.fecharModal(); self.render();
                 /* ANUNCIAR SUCESSO SÓ COM SUCESSO. Este toast já saía sem uma
                    única leitura ou escrita ter dado certo: `conectado` era lido
@@ -5092,7 +5106,51 @@
                 else UI.toast("Não conectou: " + (code || (e && e.message) || "erro"), "erro");
               });
           } });
-      UI.modal("" + (typeof Icones !== "undefined" ? Icones.get("nuvem", 15) : "") + " Nuvem — sincronizar entre aparelhos", body, botoes);
+      UI.modal("" + (typeof Icones !== "undefined" ? Icones.get("nuvem", 15) : "") + " Nuvem — sincronizar entre aparelhos", body + '<div id="nv-arquivos"></div>', botoes);
+      this._nuvemArquivos();
+    },
+
+    /* ☁ Nuvem › ARQUIVOS ANEXADOS: ligar e desligar o envio só dos arquivos, neste aparelho (js/arquivosnuvem.js).
+       Redesenha só este pedaço: a janela pode ter e-mail e senha digitados. */
+    _nuvemArquivos: function () {
+      var self = this, el = UI.el("nv-arquivos"), A = (typeof ArquivosNuvem !== "undefined") ? ArquivosNuvem : null;
+      if (!el || !A || !A.ativo()) return;
+      var n = A.esperando(), nTxt = n === 1 ? "1 arquivo espera" : n + " arquivos esperam", h;
+      function bt(ac, texto, classe) { return '<button type="button" class="btn sm ' + classe + '" data-nvarq="' + ac + '">' + texto + "</button>"; }
+      if (A.envioDesligado()) {
+        h = "<b>Envio desligado neste aparelho.</b> O que você anexar às obras fica só aqui, e os outros aparelhos da empresa não abrem. O que já está na nuvem continua lá." +
+          (n ? " " + nTxt + " para subir." : "");
+        h = '<p style="margin:4px 0 8px;font-size:12.5px">' + h + '</p><div class="flex" style="gap:8px;flex-wrap:wrap">' +
+          (n ? bt("ligar", "Ligar e enviar " + (n === 1 ? "o que espera" : "os " + n + " que esperam"), "primary") + bt("ligar-novos", "Ligar só para os próximos", "ghost") : bt("ligar", "Ligar envio de arquivos", "primary")) + "</div>";
+      } else if (A.syncDesligada()) {
+        h = '<p style="margin:4px 0 0;font-size:12.5px"><b>Parado junto com a sincronização.</b> Nenhum arquivo anexado sobe deste aparelho até você religar.' + (n ? " " + nTxt + "." : "") + "</p>" +
+          '<div style="margin-top:8px">' + bt("desligar", "Manter desligado ao religar", "ghost") + "</div>";
+      } else {
+        h = '<p style="margin:4px 0 8px;font-size:12.5px"><b>Envio ligado.</b> O que você anexa às obras ganha uma cópia na nuvem, para abrir nos outros aparelhos da empresa.' + (n ? " " + nTxt + " para subir." : "") + "</p>" +
+          bt("desligar", "Desligar envio de arquivos", "ghost");
+      }
+      /* as fotos têm fila própria e obedecem à sincronização, não ao botão dos arquivos: a janela tem de dizer isso */
+      var nf = (typeof Fotos !== "undefined" && Fotos.pendentes) ? Fotos.pendentes() : 0;
+      var nd = (typeof Fotos !== "undefined" && Fotos.apagarPendentes) ? Fotos.apagarPendentes() : 0;
+      h += '<p class="muted" style="margin:10px 0 0;font-size:12px">' + (A.syncDesligada()
+        ? "As fotos das obras (diário, visita 360, capa) também estão paradas: ficam neste aparelho e sobem quando você religar a sincronização."
+        : "As fotos das obras (diário, visita 360, capa) seguem a sincronização, e não este botão.") +
+        (nf ? " " + (nf === 1 ? "1 foto espera" : nf + " fotos esperam") + " para subir." : "") +
+        (nd ? " " + (nd === 1 ? "1 foto excluída espera" : nd + " fotos excluídas esperam") + " para sair do servidor." : "") + "</p>";
+      el.innerHTML = '<div class="card" style="padding:10px 12px;margin-top:12px"><div style="font-weight:700;font-size:13px">Arquivos anexados às obras</div>' + h + "</div>";
+      el.onclick = function (ev) {
+        var b = ev.target && ev.target.closest ? ev.target.closest("[data-nvarq]") : null;
+        if (!b) return;
+        var a = b.getAttribute("data-nvarq"), ok;
+        if (a === "desligar") {
+          ok = A.desligarEnvio();
+          UI.toast(ok ? "Envio de arquivos desligado neste aparelho. O que já subiu continua na nuvem." : "Não consegui guardar a escolha (armazenamento cheio?). O envio continua ligado.", ok ? "ok" : "erro");
+        } else {
+          ok = A.ligarEnvio(a !== "ligar-novos");
+          UI.toast(ok ? "Envio de arquivos ligado neste aparelho." : "Não consegui guardar a escolha. O envio continua desligado.", ok ? "ok" : "erro");
+        }
+        self._nuvemArquivos();
+      };
     },
 
     abrirBackup: function () {
@@ -20085,7 +20143,7 @@
        do endereço vira chave arbitrária no aparelho. */
     /* `visual` = cara nova do sistema (07/10/2026): o index.html lê esta chave antes do 1º paint e põe html[data-visual="nova"].
        ⚠ o objeto fica numa LINHA só: tools/test-previa-url.js recorta esta linha para rodar o _previaDaUrl em Node. */
-    _PREVIAS: { icamento: ["orcapro:tela:icamento-recursos:v1", '{"plano":true}'], cristal: ["orcapro:tela:bim-cristal:v1", '{"cristal":true}'], visual: ["orcapro:tela:visual:v1", '{"visual":true}'], modelador: ["orcapro:tela:bim-modelador:v1", '{"modelador":true}'], madeng: ["orcapro:tela:madeng:v1", '{"madeng":true}'], orcamento: ["orcapro:tela:orcamento-guiado:v1", '{"guiado":true}'], motor: ["orcapro:tela:motor:v1", '{"motor":true}'] },
+    _PREVIAS: { ativos: ["orcapro:tela:ativos:v1", '{"ativos":true}'], icamento: ["orcapro:tela:icamento-recursos:v1", '{"plano":true}'], cristal: ["orcapro:tela:bim-cristal:v1", '{"cristal":true}'], visual: ["orcapro:tela:visual:v1", '{"visual":true}'], modelador: ["orcapro:tela:bim-modelador:v1", '{"modelador":true}'], madeng: ["orcapro:tela:madeng:v1", '{"madeng":true}'], orcamento: ["orcapro:tela:orcamento-guiado:v1", '{"guiado":true}'], motor: ["orcapro:tela:motor:v1", '{"motor":true}'] },
     /* `?previa=icamento` ou uma LISTA `?previa=icamento,cristal` (um atalho liga as duas); `-desligar` em cada nome apaga.
        Nome que não existe em _PREVIAS é ignorado — nunca grava chave inventada. */
     _previaDaUrl: function () {

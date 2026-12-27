@@ -61,6 +61,10 @@
            montar o painel de cada obra custa ~27 ms e o badge é pedido a
            cada render (ver `_crono`) */
         crono: self._cronoGrupos(eid),
+        /* garantia de equipamento instalado (js/ativosui.js, ?previa=ativos): já com o estado calculado */
+        garantias: (self._pode("obras") && typeof Gestao !== "undefined" && Gestao._atvAvisos) ? Gestao._atvAvisos() : [],
+        etiquetas: (self._pode("obras") && typeof Gestao !== "undefined" && Gestao._atvQrAvisos) ? Gestao._atvQrAvisos() : [],
+        manutencoes: (self._pode("obras") && typeof Gestao !== "undefined" && Gestao._manAvisos) ? Gestao._manAvisos() : [],
         /* catálogos de fornecedor a pedir atualização (js/catalogoforn.js).
            Fornecedor não é por obra: lê o Store direto, sem o funil da obra. */
         catalogos: (self._pode("fornecedores") && typeof CatalogoForn !== "undefined")
@@ -267,6 +271,9 @@
           return;
         }
         var it = e.target.closest("[data-aview]");
+        if (it && it.hasAttribute("data-agarantia")) { AvisosUI.fechar(); Gestao.abrirAtivos("", { estado: "vencendo" }); return; }   /* direto na lista filtrada, que mora dentro de Obras */
+        if (it && it.hasAttribute("data-aetiqueta")) { AvisosUI.fechar(); Gestao.abrirAtivos(""); return; }
+        if (it && it.hasAttribute("data-amanut")) { AvisosUI.fechar(); Gestao.abrirManutencao("", { estado: it.getAttribute("data-amanut") }); return; }
         if (it && typeof App !== "undefined") { AvisosUI.fechar(); App.irPara(it.dataset.aview); }
       });
       setTimeout(function () {
@@ -287,6 +294,7 @@
       if (!r.total) h += '<div class="avisos-zen">' + (I ? I.get("check", 15) : "") + " " + Util.esc(tx ? tx.zen : "Nenhuma pendência: medições, tarefas e restrições em dia.") + "</div>";
       r.grupos.forEach(function (g) {
         h += '<div class="avisos-grp">' + Util.esc(g.rotulo) + "</div>";
+        var gar = g.tipo === "garantia-vencendo" ? " data-agarantia" : g.tipo === "etiqueta-parando" ? " data-aetiqueta" : g.tipo.indexOf("manutencao-") === 0 ? ' data-amanut="' + g.tipo.slice(11) + '"' : "";
         g.itens.slice(0, 8).forEach(function (it) {
           if (it.crono) {
             var chs = it.chaves || [it.chave], nvs = it.niveis || [it.nivel];
@@ -303,11 +311,11 @@
               '<button type="button" class="avisos-dispensar" data-cat-pedir="' + Util.esc(it.id) + '" title="Abre a conversa do fornecedor com a mensagem pronta — você aperta Enviar">WhatsApp</button></div>';
             return;
           }
-          h += '<div class="avisos-item" data-aview="' + Util.esc(it.view) + '"><b>' + Util.esc(it.titulo) + "</b>" + (it.detalhe ? "<small>" + Util.esc(it.detalhe) + "</small>" : "") + "</div>";
+          h += '<div class="avisos-item"' + gar + ' data-aview="' + Util.esc(it.view) + '"><b>' + Util.esc(it.titulo) + "</b>" + (it.detalhe ? "<small>" + Util.esc(it.detalhe) + "</small>" : "") + "</div>";
         });
         if (g.itens.length > 8) {
           h += g.crono ? '<div class="avisos-mais">+ ' + (g.itens.length - 8) + " obra(s) — abra o módulo Cronograma da obra</div>"
-            : '<div class="avisos-mais" data-aview="' + Util.esc(g.itens[0].view) + '">+ ' + (g.itens.length - 8) + " — ver todos no módulo</div>";
+            : '<div class="avisos-mais"' + gar + ' data-aview="' + Util.esc(g.itens[0].view) + '">+ ' + (g.itens.length - 8) + " — ver todos no módulo</div>";
         }
       });
       if (tx && tx.rodape) h += '<div class="avisos-rodape">' + Util.esc(tx.rodape) + "</div>";

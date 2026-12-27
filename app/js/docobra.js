@@ -41,6 +41,8 @@
     ["rdo", "Diário de obra (RDO)"],
     ["medicao", "Boletim de medição"],
     ["nota", "Nota fiscal / recibo"],
+    ["manual", "Manual do fabricante"],
+    ["termo_garantia", "Termo de garantia"],
     ["apolice", "Apólice de seguro"],
     ["ata", "Ata de reunião"],
     ["outro", "Outro"]
@@ -111,6 +113,8 @@
     if (/(^|\W)ata(\W|$)/i.test(b)) return "ata";
     if (/ap[oó]lice|seguro/i.test(b)) return "apolice";
     if (/nota fiscal|(^|\W)NF(-?e)?(\W|$)|recibo/i.test(b)) return "nota";
+    if (/(termo|certificado).{0,4}garantia/i.test(b)) return "termo_garantia";
+    if (/(^|\W)manual(\W|$)/i.test(b)) return "manual";
     if (/relat[oó]rio/i.test(b)) return "relatorio";
     return "outro";
   }

@@ -474,6 +474,7 @@
   var ABA_QUANTITATIVOS = [
     { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },
     { nome: "Orçamento", ids: ["orc-modelo", "eap", "rastrear", "req-bim"] },
+    { nome: "Equipamentos", ids: ["equipamentos"] },
     /* rodada 8: veio da Vista — a tabela de quantidades e o levantamento de material são o levantamento do modelo */
     { nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] }
   ];

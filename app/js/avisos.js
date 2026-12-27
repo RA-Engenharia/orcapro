@@ -268,6 +268,34 @@
           view: "fornecedores", prioridade: 3, catalogo: true });
       });
 
+      /* GARANTIA VENCENDO (js/ativos.js): chega pronta em `dados.garantias` = [{ id, nome, obraNome, estado, ate, dias }].
+         ⚠ SÓ "vencendo". Pendente seria a obra nova inteira, e vencida não tem mais o que fazer: os dois virariam ruído. */
+      var itGar = [];
+      (dados.garantias || []).forEach(function (g) {
+        if (!g || g.id == null || g.estado !== "vencendo" || !isoDia(g.ate)) return;
+        itGar.push({ id: g.id, _ate: g.ate, titulo: String(g.nome || "Equipamento"),
+          detalhe: (g.obraNome ? "Obra " + g.obraNome + " · " : "") + (g.dias > 0 ? "garantia vence em " + plural(g.dias) : "garantia vence hoje"), view: "obras", prioridade: 3 });
+      });
+      itGar.sort(porChave("_ate"));
+      itGar.forEach(function (x) { delete x._ate; });
+
+      /* MANUTENÇÃO (js/manutencao.js): chega pronta em `dados.manutencoes` = [{ id, nome, titulo, obraNome, estado, dias }], já em
+         ordem. ⚠ SÓ atrasada e próxima. Pendente é cadastro por completar, e em dia não pede nada. */
+      var itManA = [], itManP = [];
+      (dados.manutencoes || []).forEach(function (m) {
+        if (!m || m.id == null || typeof m.dias !== "number") return;
+        var atr = m.estado === "atrasada"; if (!atr && m.estado !== "proxima") return;
+        (atr ? itManA : itManP).push({ id: m.id, titulo: String(m.titulo || "Manutenção") + " · " + String(m.nome || "Equipamento"),
+          detalhe: (m.obraNome ? "Obra " + m.obraNome + " · " : "") + (atr ? plural(-m.dias) + " de atraso" : m.dias > 0 ? "em " + plural(m.dias) : "é para hoje"), view: "obras", prioridade: atr ? 2 : 3 });
+      });
+
+      /* ETIQUETA QUE VAI PARAR DE ABRIR (js/ativosqr.js): `dados.etiquetas` = [{ id: obra, obraNome, dias }]. Prioridade 2: está colada na obra do cliente. */
+      var itEtq = [];
+      (dados.etiquetas || []).forEach(function (e) {
+        if (!e || e.id == null || typeof e.dias !== "number") return;
+        itEtq.push({ id: e.id, titulo: "Etiquetas da obra " + String(e.obraNome || ""), detalhe: (e.dias > 0 ? "param de abrir em " + plural(e.dias) : "pararam de abrir") + ": o servidor não está renovando. Confira a licença ou fale com a RA Engenharia", view: "obras", prioridade: 2 });
+      });
+
       // monta grupos (vazios ficam FORA), já em ordem de prioridade
       var grupos = [];
       if (itCompAtr.length) grupos.push({ tipo: "compra-atrasada", rotulo: "Compras atrasadas", prioridade: 1, itens: itCompAtr });
@@ -281,8 +309,12 @@
       if (itRes.length) grupos.push({ tipo: "restricao-aberta", rotulo: "Restrições abertas", prioridade: 2, itens: itRes });
       if (itCompForn.length) grupos.push({ tipo: "compra-sem-confirmacao", rotulo: "Pedidos sem confirmação do fornecedor", prioridade: 2, itens: itCompForn });
       cronoP2.forEach(function (g) { grupos.push(g); });
+      if (itManA.length) grupos.push({ tipo: "manutencao-atrasada", rotulo: "Manutenções atrasadas", prioridade: 2, itens: itManA, acao: { valor: "man-abrir", id: "atrasada" } });
+      if (itEtq.length) grupos.push({ tipo: "etiqueta-parando", rotulo: "Etiquetas de equipamento", prioridade: 2, itens: itEtq, acao: { valor: "atv-abrir", id: "" } });
       if (itCompPar.length) grupos.push({ tipo: "compra-parada", rotulo: "Pedidos parados", prioridade: 3, itens: itCompPar });
       if (itCon.length) grupos.push({ tipo: "contrato-vencendo", rotulo: "Contratos vencendo", prioridade: 3, itens: itCon });
+      if (itGar.length) grupos.push({ tipo: "garantia-vencendo", rotulo: "Garantias vencendo", prioridade: 3, itens: itGar, acao: { valor: "atv-vencendo", id: "" } });
+      if (itManP.length) grupos.push({ tipo: "manutencao-proxima", rotulo: "Próximas manutenções", prioridade: 3, itens: itManP, acao: { valor: "man-abrir", id: "proxima" } });
       if (itCat.length) grupos.push({ tipo: "catalogo-atualizar", rotulo: "Catálogos de fornecedor", prioridade: 3, itens: itCat });
       var total = 0;
       grupos.forEach(function (g) { total += g.itens.length; });

@@ -468,7 +468,7 @@
     var a = acervo || {};
     var vazio = {
       total: 0, itens: [], orfaos: 0, atencao: 0,
-      porTipo: { conjunto: 0, tarefa: 0, vista: 0, conflito: 0 },
+      porTipo: { conjunto: 0, tarefa: 0, vista: 0, conflito: 0, ativo: 0 },
       ignorados: { conjuntosPorBusca: 0, vistasSoOcultavam: 0 },
       reidentificacao: false, confiavel: !c || c.confiavel !== false, nSairam: 0
     };
@@ -577,6 +577,19 @@
       });
     });
 
+    /* FICHA DE EQUIPAMENTO (js/ativos.js): a garantia não muda, quem mudou foi a
+       identidade da peça. Sempre com atenção: só uma pessoa sabe qual é a nova. */
+    (a.ativos || []).forEach(function (r) {
+      if (!r) return;
+      var de = (r.chaves || []).length, perd = _perdeu(r.chaves, foi);
+      if (!perd.length) return;
+      itens.push({
+        tipo: "ativo", id: txt(r.id), nome: txt(r.nome) || "Equipamento", perdidas: perd, de: de, orfao: perd.length >= de, atencao: true,
+        nota: (perd.length === 1 ? "A peça não existe" : perd.length + " peças não existem") + " com a mesma identidade nesta versão. "
+              + "Isso NÃO quer dizer que saiu da obra. Confira e ligue de novo em Quantitativos, Equipamentos e garantias."
+      });
+    });
+
     /* ⚠ a ordem é a do prejuízo, não a do banco: primeiro o que morreu
        inteiro, depois o que alguém está esperando resposta, depois o
        tamanho da perda. Uma lista em ordem de id faz o coordenador ler as
@@ -588,7 +601,7 @@
       return txt(x.nome) < txt(y.nome) ? -1 : 1;
     });
 
-    var porTipo = { conjunto: 0, tarefa: 0, vista: 0, conflito: 0 };
+    var porTipo = { conjunto: 0, tarefa: 0, vista: 0, conflito: 0, ativo: 0 };
     itens.forEach(function (i) { porTipo[i.tipo] = (porTipo[i.tipo] || 0) + 1; });
 
     return {
@@ -622,6 +635,7 @@
     if (imp.porTipo.tarefa) p.push(imp.porTipo.tarefa + " tarefa(s) do 4D");
     if (imp.porTipo.vista) p.push(imp.porTipo.vista + " ponto(s) de vista");
     if (imp.porTipo.conflito) p.push(imp.porTipo.conflito + " conflito(s)");
+    if (imp.porTipo.ativo) p.push(imp.porTipo.ativo + " equipamento(s)");
     return p.join(" · ") + " apontam para peça que não existe mais com a mesma identidade"
       + (imp.orfaos ? " — " + imp.orfaos + " ficou(aram) sem nenhuma peça" : "")
       + ". Nada foi apagado: confira antes de mexer, porque o projetista pode ter só reexportado.";

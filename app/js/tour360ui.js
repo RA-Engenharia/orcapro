@@ -880,7 +880,7 @@
       + '<span><b>' + r.comentarios + "</b> comentário(s)</span>"
       + '<span><b>' + r.pontosDeAtencao + "</b> ponto(s) de atenção</span>"
       + '<span><b>' + r.medidas + "</b> medida(s)</span>"
-      + (r.fotosPendentes ? '<span class="muted">' + r.fotosPendentes + " foto(s) ainda subindo</span>" : "")
+      + (r.fotosPendentes ? '<span class="muted">' + r.fotosPendentes + " foto(s) " + ((typeof Fotos !== "undefined" && Fotos.parada && Fotos.parada()) ? "por subir: sincronização desligada" : "ainda subindo") + "</span>" : "")
       + "</div>"
       + (t.baseadoEm ? '<p class="muted" style="margin:10px 0 0">Esta visita nasceu de outra: as estações têm o mesmo identificador, então o comparativo funciona.</p>' : "")
       + "</div>";
@@ -1813,8 +1813,9 @@
       atual.planta = { foto: ref, nome: titulo };
       if (!salvarTour(atual)) return;
       /* a planta substituída sai do aparelho e do servidor: sem isto ela vira
-         lixo que come a cota da licença e que ninguém acha depois */
-      if (antiga) { try { if (Fotos.apagar) Fotos.apagar([antiga]); } catch (e) {} }
+         lixo que come a cota da licença e que ninguém acha depois
+         ⚠ só se nenhuma outra visita usar a mesma planta (js/fotos.js) */
+      if (antiga) { try { Fotos.apagarSemDono([antiga]); } catch (e) {} }
       _plantaRef = ""; _plantaSrc = "";
       UI.toast("Planta anexada. Agora escolha a estação e clique na planta para pôr o pino.", "ok");
       App.render();
@@ -3161,7 +3162,7 @@
            achar que ninguém fotografou. */
         + (pend ? '<div class="card" style="border-left:4px solid #dc2626;margin:8px 0"><b>'
           + pend + " foto(s) ainda não subiram</b> e não vão aparecer para o cliente. "
-          + "Espere a sincronização terminar antes de avisá-lo.</div>" : "")
+          + ((typeof Fotos !== "undefined" && Fotos.parada && Fotos.parada()) ? "A sincronização está desligada neste aparelho: religue em Nuvem e espere terminar antes de avisá-lo." : "Espere a sincronização terminar antes de avisá-lo.") + "</div>" : "")
         /* ⚠ OBRA QUE JÁ PUBLICOU TEM A LISTA DE RELATÓRIOS CONGELADA NELA.
            `_snapshotPortal` só usa o padrão da empresa quando `portalRelatorios`
            NÃO existe; se a obra foi publicada antes deste módulo existir, a
@@ -3654,7 +3655,8 @@
       G._t360Tour = ""; G._t360Pid = "";
       function apagarFotos() {
         if (!refs.length) return;
-        try { if (typeof Fotos !== "undefined" && Fotos.apagar) Fotos.apagar(refs); } catch (e) {}
+        /* ⚠ a visita repetida divide a planta com a original: só sai o que ninguém mais usa */
+        try { if (typeof Fotos !== "undefined") Fotos.apagarSemDono(refs); } catch (e) {}
       }
       if (!noAr || !G._republicarPortal) {
         apagarFotos();
@@ -4315,7 +4317,7 @@
       var antiga = atual.planta && atual.planta.foto;
       atual.planta = null;
       if (!salvarTour(atual)) return;
-      if (antiga) { try { if (typeof Fotos !== "undefined" && Fotos.apagar) Fotos.apagar([antiga]); } catch (e) {} }
+      if (antiga) { try { if (typeof Fotos !== "undefined") Fotos.apagarSemDono([antiga]); } catch (e) {} }   /* outra visita pode usar a mesma */
       _plantaRef = ""; _plantaSrc = "";
       UI.toast("Planta removida.", "ok");
       App.render();

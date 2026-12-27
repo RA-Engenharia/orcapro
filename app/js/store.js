@@ -205,7 +205,9 @@
      buraco que os dois comentários acima descrevem. */
   var FORMA_PADRAO = { orcamentos: "lista", crono_obra: "lista", crono_selo: "lista", crono_alt: "lista", centrocusto: "lista", cc_regras: "lista", cc_aprop: "lista",
     /* Documentos da obra: entram no sync no mesmo commit (regra acima) */
-    obra_docs: "lista", doc_assinantes: "lista" };
+    obra_docs: "lista", doc_assinantes: "lista",
+    /* fichas de equipamento (js/ativos.js): idem */
+    bim_ativos: "lista", bim_manutencoes: "lista" };
 
   /* =====================================================================
    * ⚠ OS DADOS MORAM NO INDEXEDDB; O localStorage FICA SÓ COM O PEQUENO
@@ -290,7 +292,7 @@
      "colaboradores", "frota", "requisicoes", "epi", "faltas", "templates", "documentos", "pesos_bloco", "epi_catalogo",
      "fiscal", "patrimonio", "estoque_mov", "prop_modelos", "producao_med", "producao_preco", "composicoes_proprias",
      "bim_niveis", "tour360", "bim_modelos", "bim_conjuntos", "bim_vistas", "bim_familias", "bim_estrut", "bim_sondagens",
-     "bim_pranchas", "bim_cenas", "obra_docs", "doc_assinantes", "bim_pesos_esp", "bim_icamento", "bim_materiais", "bim_clash_testes",
+     "bim_pranchas", "bim_cenas", "obra_docs", "bim_ativos", "bim_manutencoes", "doc_assinantes", "bim_pesos_esp", "bim_icamento", "bim_materiais", "bim_clash_testes",
      "bim_clash_resultados", "bim_orc_vinculos", "bim_tarefas", "bim_4d_aparencias", "atividades", "horas_extras", "batidas",
      "fornecedores", "familias", "centrocusto", "cc_regras", "cc_aprop", "cotacoes", "lp_tarefas", "tarefas", "bim_edicoes",
      "crono_obra", "crono_selo", "folha", "fs_lancamentos", "fs_pagamentos", "ponto", "frota_mov", "carp_param",
@@ -1629,7 +1631,7 @@
       /* as maiores listas, para a Saúde do armazenamento (10/10/2026) */
       bim_vistas: "Pontos de vista do BIM", composicoes_proprias: "Composições próprias", prop_modelos: "Modelos de proposta",
       bim_pranchas: "Pranchas do projeto", bim_cenas: "Cenas do NativBIM Cena", cotacoes: "Cotações", centrocusto: "Centros de custo", fiscal: "Notas fiscais",
-      obra_docs: "Documentos da obra", familias: "Famílias", bim_icamento: "Plano de içamento", fs_lancamentos: "Folha semanal",
+      obra_docs: "Documentos da obra", bim_ativos: "Fichas de equipamento", bim_manutencoes: "Manutenção de equipamentos", familias: "Famílias", bim_icamento: "Plano de içamento", fs_lancamentos: "Folha semanal",
       batidas: "Ponto (batidas)", estoque_mov: "Movimento do almoxarifado", templates: "Modelos", _syncmarcas: "marcas da sincronização" },
     nomeEntidade: function (entidade) {
       var e = String(entidade == null ? "" : entidade);
@@ -1924,6 +1926,7 @@
        entra numa linha de CIMA. `obra_docs` = documento do arquivo da obra
        (contrato, ART, memorial assinado). */
     _IMUNES_CASCATA: { colaboradores: 1, patrimonio: 1, frota: 1, fiscal: 1, obra_docs: 1,
+                       /* a garantia do equipamento sobrevive à obra (js/ativos.js), e a manutenção dele também */ bim_ativos: 1, bim_manutencoes: 1,
                        folha: 1, fs_lancamentos: 1, fs_pagamentos: 1, ponto: 1, frota_mov: 1,
                        pp_lanc: 1, pp_oc: 1, pp_fech: 1, cplpro_processos: 1,
                        remun_apur: 1, carp_propostas: 1, horas_extras: 1 },

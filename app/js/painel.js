@@ -1446,7 +1446,9 @@
         if (g.tipo === "medicao-aprovar") return;
         var view = (g.itens[0] && g.itens[0].view) || "dashboard";
         push({ codigo: "aviso", avisoTipo: g.tipo, gravidade: g.prioridade === 1 ? 2 : 1, unidade: "un", valor: g.itens.length, titulo: g.rotulo,
-          detalhe: g.itens.slice(0, 3).map(function (i) { return i.titulo; }).join("; ") + (g.itens.length > 3 ? "; …" : ""), acao: { tipo: "view", valor: view } });
+          detalhe: g.itens.slice(0, 3).map(function (i) { return i.titulo; }).join("; ") + (g.itens.length > 3 ? "; …" : ""),
+          /* o grupo pode dizer a tela certa (a lista filtrada que mora dentro de um módulo); sem isso, abre o módulo */
+          acao: g.acao ? { tipo: "acaoGestao", valor: g.acao.valor, id: g.acao.id } : { tipo: "view", valor: view } });
       });
       comMov.concat(semMov).forEach(function (l) {
         if (l.avisos.indexOf("status-desatualizado") > -1) push({ codigo: "status-desatualizado", gravidade: 1, unidade: "R$", valor: Math.max(l.recebido, l.custoPago), obraId: l.id, obraNome: l.nome, acao: { tipo: "view", valor: "obras" } });
