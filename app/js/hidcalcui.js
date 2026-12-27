@@ -321,7 +321,7 @@
     if (m && BI) { try { BI.rede(m.estado, m.avaliarFam).ligacoes.forEach(function (l) { [l.famInst, l.alvo].forEach(function (k) { if (k != null) (alvoParaTrechos[k] = alvoParaTrechos[k] || []).push(l.trecho); }); }); } catch (e) {} }
     function paraTrechos(id, st) { sobe(id, st); arr(alvoParaTrechos[id]).forEach(function (t) { sobe(t, st); }); }
     ["agua_fria", "esgoto"].forEach(function (s) { arr(R && R.sistemas && R.sistemas[s] && R.sistemas[s].trechos).forEach(function (t) { sobe(t.id, t.status || "pendente"); }); });
-    arr(R && R.verificacoes).forEach(function (v) { if (v.status !== "ok") paraTrechos(v.alvo, v.status); });
+    arr(R && R.verificacoes).forEach(function (v) { if (v.status !== "ok") paraTrechos(v.alvo, v.status === "recomendacao" ? "pendente" : v.status); });
     arr(R && R.avisos).forEach(function (a) { if (a.gravidade === "info") return; arr(a.elementos).forEach(function (id) { paraTrechos(id, a.gravidade === "erro" ? "reprovado" : "pendente"); }); });
     return pior;
   }
@@ -1059,7 +1059,7 @@
   }
 
   /* ------------------------------------------------------------------ HTML */
-  var ST = { ok: "atende", reprovado: "não atende", pendente: "não verificado", nao_aplicavel: "não se aplica" };
+  var ST = { ok: "atende", reprovado: "não atende", pendente: "não verificado", nao_aplicavel: "não se aplica", recomendacao: "acima do recomendado" };
   function pilula(s) {
     var tom = s === "ok" ? "ok" : (s === "reprovado" ? "erro" : "alerta");
     return global.Modulo && Modulo.pilula ? Modulo.pilula(ST[s] || s, tom) : '<span style="font-weight:600;color:' + corDoStatus(s) + '">' + esc(ST[s] || s) + "</span>";

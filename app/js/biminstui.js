@@ -3723,7 +3723,7 @@
           /* pendências finais (18/10/2026): a caixa de 0,60 m é de ALVENARIA ou de CONCRETO (a tampa de concreto ou o tampão de ferro) */
           var matCx = gp.tipoCaixa === "alvenaria" ? "alvenaria" : (gp.tipoCaixa === "premoldado" ? "concreto" : "pvc_esgoto");
           /* a caixa da TIGRE sai na cor do produto: corpo cinza-azulado e tampa preta (a foto da ficha), em qualquer modo de cor */
-          if (gp.tipoCaixa === "tigre") ms = gp.partes.map(function (pt) { var mT = self._malhaG(THREE, pt.malha, self._mat(THREE, pt.papel === "grelha" ? 0x2b2d30 : 0x5a687a)); mT.userData.corProduto = true; return mT; });
+          if (gp.tipoCaixa === "tigre" || gp.tipoCaixa === "pvc300" && gp.partes[0] && gp.partes[0].cor != null) ms = gp.partes.map(function (pt) { var mT = self._malhaG(THREE, pt.malha, self._mat(THREE, pt.cor != null ? pt.cor : pt.papel === "grelha" ? 0x2b2d30 : 0x5a687a)); mT.userData.corProduto = true; return mT; });
           else ms = gp.partes.map(function (pt) { return self._malhaG(THREE, pt.malha, self._matPeca(THREE, matCx, k.sistema, pt.papel === "puxador" ? "ferro" : (pt.papel === "grelha" || pt.papel === "ferro" || pt.papel === "tampaConcreto" ? pt.papel : "corpo"), null, true)); });
         }
         else if (P.sistemas[0] === "eletrica" && (ms = self._caixaFam(k, famAval, THREE))) { /* eletrica-v2: caixa da família */ }
@@ -3735,7 +3735,7 @@
         }
         out.push({ id: k.id, ifc: P.ifc, malhas: papel(ms, "peca"), disciplina: P.sistemas[0] === "eletrica" ? "eletrica" : "hidraulica", nome: P.nome + (k.dn && k.dn !== "-" ? " " + k.dn.replace(/x/g, "×") : "") + " (" + k.id + ")", qto: { contagem: 1 } });
         /* a caixa de inspeção do produto (js/hidcigeo.js): cada PROLONGADOR é um elemento — entra no quantitativo com o código e o corte */
-        if (gp && gp.extras && !baixo) gp.extras.forEach(function (x) { out.push({ id: k.id + "-" + x.suf, ifc: "IFCPIPEFITTING", malhas: papel([self._malhaG(THREE, x.malha, self._matPeca(THREE, "pvc_esgoto", k.sistema, "corpo", null, true))], "peca"), disciplina: "hidraulica", nome: x.nome, qto: { contagem: 1, comprimento: x.comprimento_mm / 1000 }, derivada: true }); });
+        if (gp && gp.extras && !baixo) gp.extras.forEach(function (x) { out.push({ id: k.id + "-" + x.suf, ifc: "IFCPIPEFITTING", malhas: papel([self._malhaG(THREE, x.malha, x.cor != null ? self._mat(THREE, x.cor) : self._matPeca(THREE, "pvc_esgoto", k.sistema, "corpo", null, true))], "peca"), disciplina: "hidraulica", nome: x.nome, qto: { contagem: 1, comprimento: x.comprimento_mm / 1000 }, derivada: true }); });
       });
       pontosAgua.forEach(function (pa) {
         out.push({ id: pa.id, ifc: "IFCPIPEFITTING", malhas: papel(pa.g.partes.map(function (pt) { return pt.decal ? self._malhaDecal(THREE, pt) : self._malhaG(THREE, pt.malha, self._matPeca(THREE, "pvc_soldavel", pa.sistema, pt.papel, null)); }).filter(Boolean), "pontoAgua"), disciplina: "hidraulica",

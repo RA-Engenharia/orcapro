@@ -68,6 +68,73 @@
     return { corpo: d.corpo, tampa: d.tampa, prolongadores: out, falta_mm: d1(falta), cabe: cabe };
   }
 
+  /* ⚠ A MESMA PEÇA DO CATÁLOGO (27/12/2026, print do dono: "a caixa continua indo no traçado automático"). O traçado desenhava aqui um cilindro liso com
+     prolongador branco, enquanto a biblioteca já tinha a caixa modelada pela foto e pela ficha (corpo com nervuras, bolsas com anel, porta-tampa com aletas,
+     tampa preta com ranhuras). Agora a forma vem do MESMO gerador da família (js/hidlouca.js "caixa_inspecao") com as medidas do tipo "-ficha": não existe
+     mais uma segunda caixa para ficar desatualizada. Sem o gerador ou a família (grupo não carregado), volta a forma simples de geoPvc. */
+  var REAL = { tigre: /^t-tigre-27801056.*-ficha$/, pvc300: /^t-amanco-wavin-23122.*-ficha$/ };
+  var COR = { "PVC cinza Tigre": 0x55606e, "Tampa preta Tigre": 0x1f2124, "Cinza escuro": 0x33363a, "Preto": 0x141516, "PVC bege Amanco": 0x989b7c, "Tampa bege Amanco": 0x9c8f72 };   // hid:ok as cores do material da família (js/bim.js)
+  var _real = {}, VINCO = 0.80;   // hid:ok cosseno do ângulo (~37°) em que a aresta fica viva
+  function valoresReais(tipo) {
+    if (_real["v" + tipo]) return _real["v" + tipo];
+    var HF = dep("HidFamilias", "./hidfamilias.js"), f = null; if (!HF || !HF.todas) return null;
+    HF.todas().forEach(function (x) { if (x && x.id === "hid-caixa-inspecao") f = x; });
+    var t = f && (f.tipos || []).filter(function (x) { return REAL[tipo].test(String(x.id)); })[0];
+    return (_real["v" + tipo] = t ? t.valores : null);
+  }
+  /* triângulos do gerador → malha com normal por vértice (lisa na curva, viva na quina) */
+  function comNormais(p) {
+    var v = p.v, f = p.f, nT = f.length / 3, nf = [], porP = {}, i, j, q, pos = [], nrm = [], idx = [], novo = {};
+    function chave(a) { return Math.round(v[a * 3] * 1e5) + "," + Math.round(v[a * 3 + 1] * 1e5) + "," + Math.round(v[a * 3 + 2] * 1e5); }   // hid:ok solda a 0,01 mm
+    for (i = 0; i < nT; i++) {
+      var a = f[i * 3], b = f[i * 3 + 1], c = f[i * 3 + 2], ux = v[b * 3] - v[a * 3], uy = v[b * 3 + 1] - v[a * 3 + 1], uz = v[b * 3 + 2] - v[a * 3 + 2], wx = v[c * 3] - v[a * 3], wy = v[c * 3 + 1] - v[a * 3 + 1], wz = v[c * 3 + 2] - v[a * 3 + 2];
+      var n = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx], L = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+      nf.push(L > 1e-14 ? { n: n, u: [n[0] / L, n[1] / L, n[2] / L] } : null);   // hid:ok triângulo sem área
+      if (nf[i]) for (j = 0; j < 3; j++) { q = chave(f[i * 3 + j]); (porP[q] = porP[q] || []).push(i); }
+    }
+    for (i = 0; i < nT; i++) {
+      if (!nf[i]) continue;
+      for (j = 0; j < 3; j++) {
+        var vi = f[i * 3 + j], s = [0, 0, 0], u = nf[i].u; q = chave(vi);
+        porP[q].forEach(function (g) { var w = nf[g]; if (w.u[0] * u[0] + w.u[1] * u[1] + w.u[2] * u[2] >= VINCO) { s[0] += w.n[0]; s[1] += w.n[1]; s[2] += w.n[2]; } });
+        s = nrmz(s); if (!s[0] && !s[1] && !s[2]) s = u;
+        var kn = q + "|" + Math.round(s[0] * 200) + "," + Math.round(s[1] * 200) + "," + Math.round(s[2] * 200);   // hid:ok vértices com a mesma normal viram um só
+        if (novo[kn] == null) { novo[kn] = pos.length / 3; pos.push(v[vi * 3], v[vi * 3 + 1], v[vi * 3 + 2]); nrm.push(s[0], s[1], s[2]); }
+        idx.push(novo[kn]);
+      }
+    }
+    return { pos: pos, nrm: nrm, idx: idx };
+  }
+  /* a caixa do catálogo, com o topo da tampa em y = 0 e a saída em +x; Pl = prolongador (m). { partes:[{nome, material, m}], total, boca } ou null */
+  function caixaReal(tipo, longe) {
+    var ch = tipo + (longe ? "|l" : ""); if (_real[ch] !== undefined) return _real[ch];
+    var V = valoresReais(tipo), HL = dep("HidLouca", "./hidlouca.js"); if (!V || !HL || !HL.gerar) return null;
+    var am = !!V.Estilo_amanco, P = { D: V.Corpo_diametro, H: V.Corpo_altura, Ft: V.Tampa_lado, Gt: V.Tampa_esp, Cx: V.Largura_bocais, Cz: V.Largura_bocais_z, Pr: 0, Dn: V.DN_saida, tg: V.Estilo_tigre ? 1 : 0, yb: V.Bocas_abaixo_topo || 0, Fpt: V.Porta_tampa_lado || 0, Pl: 0,
+      am: am ? 1 : 0, gd: 0, ct: 1, cc: 0, Xs: V.Bocal_saida || 0, Xe: V.Bocal_entrada || 0, Ys: V.Altura, dE: V.Desnivel_entrada || 0, De: V.DN_entrada };
+    var r = null; try { r = HL.gerar("caixa_inspecao", P, { nivel: longe ? 2 : 0 }); } catch (e) { r = null; }
+    if (!r || !r.ok) return (_real[ch] = null);
+    return (_real[ch] = { partes: r.partes.filter(function (p) { return !p.marca && p.v.length && p.f.length; }).map(function (p) { return { id: p.id, material: p.material, m: comNormais(p) }; }),
+      total: (num(V.Tampa_esp, 0) + num(V.Corpo_altura, 0)), boca: num(V.Tampa_esp, 0) + num(V.Corpo_altura, 0) - num(V.Altura, 0), entradaAcima: num(V.Desnivel_entrada, 0), topoCorpo: num(V.Tampa_esp, 0) });
+  }
+  function ehTampa(id) { return id === "tampa" || id === "porta-tampa" || id === "rasgos"; }
+  /* põe a peça no lugar: gira para a saída, a tampa fica no terreno e o corpo desce com o prolongador */
+  function porReal(cr, topo, yBase, cs, sn) {
+    var H = G(), porCor = {}, ordem = [], dyC = yBase + cr.total;   // corpo: o fundo (−total) vai para yBase
+    cr.partes.forEach(function (p) {
+      var cor = COR[p.material] != null ? COR[p.material] : COR["PVC cinza Tigre"], tp = ehTampa(p.id), kc = (tp ? "t" : "c") + cor, dy = tp ? topo[1] : dyC;
+      if (!porCor[kc]) { porCor[kc] = { papel: p.id === "tampa" || cor === COR.Preto || cor === COR["Cinza escuro"] ? "grelha" : "corpo", cor: cor, malha: new H.Malha() }; ordem.push(kc); }
+      if (p.id === "tampa") porCor[kc].papel = "grelha";
+      var M = porCor[kc].malha, i0 = M.pos.length / 3, m = p.m, i, x, z;
+      M.abrir();
+      for (i = 0; i < m.pos.length; i += 3) { x = m.pos[i]; z = m.pos[i + 2]; M.v([topo[0] + x * cs - z * sn, m.pos[i + 1] + dy, topo[2] + x * sn + z * cs], [m.nrm[i] * cs - m.nrm[i + 2] * sn, m.nrm[i + 1], m.nrm[i] * sn + m.nrm[i + 2] * cs]); }
+      for (i = 0; i < m.idx.length; i += 3) M.t(m.idx[i] + i0, m.idx[i + 1] + i0, m.idx[i + 2] + i0);
+      M.fechar();
+    });
+    return ordem.map(function (c) { return porCor[c]; });
+  }
+
+  var COS_BOCA = 0.98;    // hid:ok 11°: a folga angular da bolsa (as bocas do corpo são a 90°)
+  var FORA_BOCA = 0.03;   // hid:ok 3 cm: além disso o tubo não chega na boca do corpo (chega no prolongador)
   function geoPvc(k, ligados, o) {
     o = o || {};
     var tg = tipoDe(k) === "tigre", H = G(), d = fichaDe(tg ? "tigre" : "pvc300"); if (!H || !d || !k) return null;
@@ -75,25 +142,35 @@
     var topo = [num(k.x, 0), num(k.y, 0), num(k.z, 0)], base = [topo[0], topo[1] - prof, topo[2]];
     var C = composicao(prof, tg ? "tigre" : null), avisos = [], compra = [], portas = [];
     var mc = new H.Malha(), mt = new H.Malha(), mb = new H.Malha(), mA = new H.Malha();
+    /* a caixa do catálogo: a boca de saída encosta no eixo do tubo que sai (o corpo sobe ou desce esses milímetros, o prolongador absorve) */
+    var cr = caixaReal(tg ? "tigre" : "pvc300", o.lod === "longe"), desl = 0, cs = Math.cos(num(k.rotY, 0)), sn = -Math.sin(num(k.rotY, 0)), radiais = (ligados || []).filter(function (l) { var u = l.dir || [1, 0, 0]; return Math.sqrt(u[0] * u[0] + u[2] * u[2]) > 0.3 * Math.abs(u[1]) + EPS; });   // hid:ok tubo quase vertical não é boca
+    if (cr && radiais.length) {
+      var ls = radiais.filter(function (l) { return l.saida; })[0] || radiais[0], ehS = !!ls.saida || radiais.length < 2 && !tg, u0 = nrmz([ls.dir[0], 0, ls.dir[2]]), sg = ehS || tg ? 1 : -1;
+      cs = u0[0] * sg; sn = u0[2] * sg;
+      var hs = num((ls.ponto || {}).y, base[1] + cr.boca) - base[1] - cr.boca - (sg < 0 ? cr.entradaAcima : 0);
+      if (C && C.prolongadores.length && Math.abs(hs) <= FORA_BOCA) desl = Math.min(hs, C.prolongadores[C.prolongadores.length - 1].comprimento_mm * MM);
+      base = [base[0], base[1] + desl, base[2]];
+    }
     /* CORPO: cilindro Ø A × B, fundo chanfrado, colarinho no topo para o prolongador (Ø do corpo do prolongador) */
     var rC = d.corpo.diam / 2, hC = d.corpo.alt, rP = (d.prolongadores[0] || { diam: d.corpo.diam }).diam / 2, cf = FORMA.chanfroFundo, cl = FORMA.colarinho;
-    H.varrer(mc, H.reta(base, Y), escala([[0, 0], [0, rC - cf], [cf, rC], [hC - cl, rC], [hC - cl, rP + FORMA.parede], [hC, rP + FORMA.parede], [hC, rP - FORMA.parede], [hC - cl, rP - FORMA.parede], [hC - cl, 0]]), seg, false);
+    if (!cr) H.varrer(mc, H.reta(base, Y), escala([[0, 0], [0, rC - cf], [cf, rC], [hC - cl, rC], [hC - cl, rP + FORMA.parede], [hC, rP + FORMA.parede], [hC, rP - FORMA.parede], [hC - cl, rP - FORMA.parede], [hC - cl, 0]]), seg, false);
     compra.push({ codigo: d.corpo.codigo, descricao: d.corpo.descricao, qtd: 1 });
     /* PROLONGADORES: do topo do corpo ao fundo do porta-tampa, cada um com a bolsa (Ø B) em cima recebendo o próximo */
-    var y0 = hC, extras = [];
+    var y0 = cr ? (cr.total - cr.topoCorpo) / MM : hC, extras = [], ateTampa = (topo[1] - base[1]) / MM - (cr ? cr.topoCorpo / MM : d.tampa.alt);
     if (C && !C.cabe) avisos.push("profundidade " + (prof / MM).toFixed(0) + " mm menor que corpo + tampa (" + (hC + d.tampa.alt) + " mm): a caixa não cabe — aprofunde o tubo ou use outra caixa");
     /* cada prolongador é um ELEMENTO (entra no quantitativo com o código e o corte) */
     (C ? C.prolongadores : []).forEach(function (p, ip) {
-      var L = p.comprimento_mm, rb = p.diamBolsa / 2, lb = Math.min(L, p.total_mm - p.util_mm), rp = p.diam / 2, e = FORMA.parede, mpi = new H.Malha();
+      var L = ip === C.prolongadores.length - 1 ? Math.max(1, ateTampa - y0) : p.comprimento_mm,   // hid:ok o último vai até a tampa
+          rb = p.diamBolsa / 2, lb = Math.min(L, p.total_mm - p.util_mm), rp = p.diam / 2, e = FORMA.parede, mpi = new H.Malha();
       H.varrer(mpi, H.reta(add(base, [0, y0 * MM, 0]), Y), escala([[0, rp - e], [0, rp], [L - lb, rp], [L - lb, rb], [L, rb], [L, rp - e]]), seg, true);
       var obs = p.corte ? "cortado na obra em " + p.comprimento_mm + " mm" : null;
       compra.push({ codigo: p.codigo, descricao: p.descricao, qtd: 1, obs: obs });
-      extras.push({ suf: "pl" + (ip + 1), nome: "Prolongador " + p.descricao.replace(/^PROLONGADOR\s*/i, "") + " (" + p.codigo + ")" + (obs ? " — " + obs : ""), codigo: p.codigo, papel: "corpo", malha: mpi, comprimento_mm: p.comprimento_mm });
+      extras.push({ suf: "pl" + (ip + 1), nome: "Prolongador " + p.descricao.replace(/^PROLONGADOR\s*/i, "") + " (" + p.codigo + ")" + (obs ? " — " + obs : ""), codigo: p.codigo, papel: "corpo", malha: mpi, cor: cr ? COR[tg ? "PVC cinza Tigre" : "PVC bege Amanco"] : null, comprimento_mm: p.comprimento_mm });
       y0 += L;
     });
     /* TAMPA + PORTA-TAMPA: quadrado (base A, topo B, altura C; a tampa D em cima) com o topo no terreno */
-    var T = d.tampa, yT = prof / MM - T.alt, Rb = T.ladoBase / 2 * RAIZ2, Rt = T.ladoTopo / 2 * RAIZ2;
-    H.varrer(mt, H.reta(add(base, [0, yT * MM, 0]), Y), escala([[0, 0], [0, Rb], [T.alt - T.altTampa, Rb], [T.alt - T.altTampa, Rt], [T.alt, Rt], [T.alt, 0]]), LADOS_QUADRADO, false);
+    var T = d.tampa, yT = (topo[1] - base[1]) / MM - T.alt, Rb = T.ladoBase / 2 * RAIZ2, Rt = T.ladoTopo / 2 * RAIZ2;
+    if (!cr) H.varrer(mt, H.reta(add(base, [0, yT * MM, 0]), Y), escala([[0, 0], [0, Rb], [T.alt - T.altTampa, Rb], [T.alt - T.altTampa, Rt], [T.alt, Rt], [T.alt, 0]]), LADOS_QUADRADO, false);
     compra.push({ codigo: T.codigo, descricao: T.descricao, qtd: 1 });
     /* BOCAS: cada tubo ligado sai na direção e na altura dele; a face da bolsa fica a C1/2 do eixo (boca a boca da ficha) */
     var Lb = d.corpo.bocaABoca / 2, entradaNoProlongador = 0;
@@ -101,15 +178,16 @@
       var dir = l.dir || [1, 0, 0], dh = nrmz([dir[0], 0, dir[2]]); if (Math.abs(dir[1]) > 0.9 || (!dh[0] && !dh[2])) return;   // hid:ok tubo vertical: não é boca radial
       var c = H.cotasConexao("pvc_esgoto", "luva", num(l.dn, d.corpo.dnSaida)), pt = l.ponto || {}, h = (num(pt.y, base[1]) - base[1]) / MM;
       if (h + c.od / 2 > hC - cl + EPS) entradaNoProlongador++;
+      portas.push({ trecho: l.trecho, lado: l.lado, raio: (Lb - c.pb) * MM, centro: topo });
+      if (cr && Math.abs(h * MM - cr.boca) <= FORA_BOCA + cr.entradaAcima + EPS && Math.max(Math.abs(dh[0] * cs + dh[2] * sn), Math.abs(dh[2] * cs - dh[0] * sn)) >= COS_BOCA) return;   /* a boca do corpo já está ali */
       var C0 = add(base, [0, h * MM, 0]), cam = H.reta(C0, dh), rf = c.de / 2 + FORMA.folgaBolsa;
       H.varrer(mb, cam, escala([[0, 0], [0, c.od / 2], [Lb, c.od / 2], [Lb, rf], [Lb - c.pb, rf], [Lb - c.pb, 0]]), Math.max(12, seg - 8), false);   // hid:ok lados da boca
-      portas.push({ trecho: l.trecho, lado: l.lado, raio: (Lb - c.pb) * MM, centro: topo });
     });
     if (entradaNoProlongador) {
       avisos.push(entradaNoProlongador + " tubo(s) chegam acima do corpo da caixa: use prolongador COM entrada (o Manual Tigre p.141 prevê) ou rebaixe o tubo");
       compra.push({ codigo: null, descricao: "prolongador com entrada DN 100 (sem cota na ficha do acervo)", qtd: entradaNoProlongador, obs: "pendente: ficha" });
     }
-    var partes = [{ papel: "corpo", malha: mc }, { papel: "corpo", malha: mb }, { papel: "grelha", malha: mt }];
+    var partes = cr ? porReal(cr, topo, base[1], cs, sn).concat([{ papel: "corpo", malha: mb, cor: COR[tg ? "PVC cinza Tigre" : "PVC bege Amanco"] }]) : [{ papel: "corpo", malha: mc }, { papel: "corpo", malha: mb }, { papel: "grelha", malha: mt }];
     if (mA.idx.length) partes.push({ papel: "anel", malha: mA });
     return { partes: partes.filter(function (p) { return p.malha.idx.length; }), extras: extras, portas: portas, avisos: avisos, compra: compra, aConferir: true, tipoCaixa: tg ? "tigre" : "pvc300",
              cotas: { diam: d.corpo.diam, altCorpo: hC, tampa: [T.ladoBase, T.ladoTopo, T.alt], prof_mm: Math.round(prof / MM), prolongadores: C ? C.prolongadores.map(function (p) { return p.comprimento_mm; }) : [] },

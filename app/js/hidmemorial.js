@@ -239,9 +239,10 @@
     if (status === "reprovado") return '<span class="falha">NÃO ATENDE</span>';
     if (status === "pendente") return '<span class="pend">PENDENTE</span>';
     if (status === "nao_aplicavel") return '<span class="neutro">NÃO SE APLICA</span>';
+    if (status === "recomendacao") return '<span class="pend">ACIMA DO RECOMENDADO</span>';
     return '<span class="pend">NÃO VERIFICADO</span>';
   }
-  function clsLinha(status) { return status === "reprovado" ? "linha-falha" : (status === "pendente" || status === "sem_preco_uf" ? "linha-alerta" : ""); }
+  function clsLinha(status) { return status === "reprovado" ? "linha-falha" : (status === "pendente" || status === "recomendacao" || status === "sem_preco_uf" ? "linha-alerta" : ""); }
   /* coluna SINAPI dos itens do orçamento: o código (com a competência) ou "pendente: motivo"; composição sem preço na UF aparece como tal (nunca como ok) */
   function sinapiTxt(x, onde) {
     if (x.status === "vinculado" && x.codigoSinapi) return "<b>" + t(x.codigoSinapi, onde) + "</b> (" + t((x.ufSinapi || "") + " " + (x.competenciaSinapi || ""), onde) + ")";

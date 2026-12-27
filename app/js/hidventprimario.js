@@ -72,7 +72,7 @@
     e = e || {};
     var est = e.estado, BI = dep("BimInst", "./biminst.js"), INV = dep("HidTracoInv", "./hidtracoinv.js"), out = { ok: false, ops: [], texto: "", pendencia: null, avisos: [] };
     if (!est || !BI || !BI.cortaVolume || !INV) { out.pendencia = "ventilador primário: motores não carregados"; return out; }
-    var dn100 = regraDn100(); if (dn100 == null) { out.pendencia = "ventilador primário: a regra DN (NBR 8160 4.3.11) não foi lida no HidNormas"; return out; }
+    var dn100 = regraDn100(); if (dn100 == null) { out.pendencia = "ventilador primário: a regra do DN não foi lida no HidNormas"; return out; }
     var T = arr(est.instalacoes && est.instalacoes.trechos), TOL = BI.TOL || 0.02;   // hid:ok
     var velhos = T.filter(function (t) { return t.ventPrimario || /^vprim-/.test(String(t.id)); });
     /* os anteriores que o Traçar já tirou no começo do lote (js/hidkitui.js): só servem de lugar PREFERIDO, não há o que apagar */
@@ -238,7 +238,7 @@
     var B = BI.PECAS && BI.PECAS.terminal_ventilacao, temTerm = pecas.concat(arr(est.instalacoes && est.instalacoes.pecas)).some(function (p) { return String(p.id) === id + "-terminal"; });
     if (B && arr(B.dns).indexOf(String(dn100)) >= 0 && (mudou || !temTerm)) out.ops.push({ op: "peca", id: id + "-terminal", peca: "terminal_ventilacao", sistema: "ventilacao", dn: String(dn100), x: melhor.topo.x, y: melhor.topo.y, z: melhor.topo.z, tag: "TVP", amb: melhor.t.amb, kit: melhor.t.kit, predio: melhor.t.predio });
     out.ok = true; out.mantido = !!mantido;
-    out.texto = "TVP — tubo ventilador primário DN " + dn100 + " (NBR 8160 4.3.11): " + (mantido ? "mantido no lugar anterior, " : "") + (naCaixa ? "nasce na caixa de inspeção, na boca do subcoletor DN " + num(melhor.t.dn, dn100) + ", em (" : "nasce no subcoletor DN " + num(melhor.t.dn, dn100) + " do lado de fora em (") + f2(melhor.P.x) + "; " + f2(melhor.P.z) + "), sobe encostado à fachada até o terminal a " + f2(melhor.topo.y) + " m; " + f2(melhor.folga * 100) + " cm livres da água e das peças. " + (tv ? "Terminal a " + f2(topoTerm) + " m: " + tv.origem + "." : "Terminal na saída da ventilação; a altura acima da cobertura não foi conferida.");
+    out.texto = "TVP — tubo ventilador primário DN " + dn100 + " (NBR 8160 4.3.11; DN pela prática da RA): " + (mantido ? "mantido no lugar anterior, " : "") + (naCaixa ? "nasce na caixa de inspeção, na boca do subcoletor DN " + num(melhor.t.dn, dn100) + ", em (" : "nasce no subcoletor DN " + num(melhor.t.dn, dn100) + " do lado de fora em (") + f2(melhor.P.x) + "; " + f2(melhor.P.z) + "), sobe encostado à fachada até o terminal a " + f2(melhor.topo.y) + " m; " + f2(melhor.folga * 100) + " cm livres da água e das peças. " + (tv ? "Terminal a " + f2(topoTerm) + " m: " + tv.origem + "." : "Terminal na saída da ventilação; a altura acima da cobertura não foi conferida.");
     var pend = [];
     if (melhor.aperto) pend.push("TVP: o tê do tubo ventilador não cabe entre as conexões do subcoletor " + melhor.t.id + " em nenhum lugar livre — alongue o subcoletor ou afaste a caixa de inspeção");
     if (melhor.frente) pend.push("TVP: o tubo sobe na frente da janela ou porta " + melhor.frente + ", porque nenhum outro ponto do subcoletor serve — mude a saída do esgoto de lugar ou confirme");

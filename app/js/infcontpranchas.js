@@ -55,12 +55,11 @@
     (g.partes || []).forEach(function (p) { D.poli(p.poly.map(function (q) { return P(q[0], q[1]); }), "MET-PRINCIPAL", true); });
     /* círculo crítico */
     if (cir) {
-      var arc = [], N = 80, x, yy;
-      for (i = 0; i <= N; i++) { x = r.xa + (r.xb - r.xa) * i / N; yy = cir.yc - Math.sqrt(Math.max(0, cir.R * cir.R - (x - cir.xc) * (x - cir.xc))); arc.push(P(x, yy)); }
+      var N = 80, arc = S.Es.superficie(r, N).map(function (q) { return P(q[0], q[1]); });   /* o arco e, se houver, a trinca vertical até o terreno */
       D.poli(arc, "MET-EIXO", false);
       var cc = P(cir.xc, cir.yc), ba = arc[0], bb = arc[arc.length - 1];
       if (cc[1] > by0 + 2) { D.circ(cc[0], cc[1], 1, "MET-EIXO"); D.linha(cc[0], cc[1], arc[Math.round(N / 2)][0], arc[Math.round(N / 2)][1], "MET-FINA", ' stroke-dasharray="1.5 1"'); }
-      D.textoLivre([(ba[0] + bb[0]) / 2, Math.max.apply(null, arc.map(function (q) { return q[1]; })) + 6], "CIRCULO CRITICO - " + (metodo === "bishop" ? "BISHOP SIMPLIFICADO" : "FELLENIUS") + " - R = " + fm(cir.R, 2) + " M - FS = " + fm(r.FS, 3), T.nota * 0.85, area4, { passo: 0.6 });
+      D.textoLivre([(ba[0] + bb[0]) / 2, Math.max.apply(null, arc.map(function (q) { return q[1]; })) + 6], "CIRCULO CRITICO - " + (metodo === "bishop" ? "BISHOP SIMPLIFICADO" : "FELLENIUS") + " - R = " + fm(cir.R, 2) + " M - FS = " + fm(r.FS, 3) + (r.trinca ? " - TRINCA DE TRACAO " + fm(r.trinca.z, 2) + " M" + (o.premissas && o.premissas.trinca === "agua" ? " CHEIA D'AGUA" : "") : ""), T.nota * 0.85, area4, { passo: 0.6 });
     }
     /* quadro de FS */
     var ty = area.y + area.h - 32, cols = [{ t: "METODO", w: 70 }, { t: "FS", w: 24 }, { t: "FS MINIMO", w: 34 }, { t: "SITUACAO", w: 60 }];
@@ -136,7 +135,7 @@
     arr(c.pendencias).concat(arr(c.avisos)).forEach(function (x) { pend.push({ t: x, cor: VERMELHO }); });
     return [
       { titulo: "NOTAS GERAIS", numerar: true, itens: [
-        "Estabilidade do talude por fatias, superficie circular, metodo declarado no quadro (Fellenius ou Bishop simplificado); busca do circulo critico em grade de centros e raios com refino.",
+        "Estabilidade do talude por fatias, superficie circular, metodo declarado no quadro (Fellenius ou Bishop simplificado); busca do circulo critico em grade de centros e raios com refino. Trinca de tracao no topo do solo coesivo: " + (d && d.cont && d.cont.op && d.cont.op.premissas && d.cont.op.premissas.trinca === "nao" ? "nao considerada, por escolha do projetista." : "considerada, com profundidade por Rankine."),
         "Parametros do solo (peso especifico, coesao e angulo de atrito efetivos) informados pelo projetista; a sondagem so da profundidade e o nome da camada.",
         "FS minimos, peso especifico do muro, atrito da base e tensao admissivel sao premissas do projetista. A NBR 11682 nao esta na biblioteca da RA: fonte nao conferida.",
         "Empuxo de Rankine ou Coulomb (ativo), sem tracao; sobrecarga uniforme; nivel d'agua informado. Sem sismo e sem subpressao na base.",

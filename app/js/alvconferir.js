@@ -21,18 +21,20 @@
   function r4(v) { return Math.round(v * 10000) / 10000; }
   function nBR(s) { return Number(String(s).replace(",", ".")); }
 
-  /* de quem a frase fala: o nome da parede (P1, P2…) é único no modelo inteiro */
+  /* de quem a frase fala. ⚠ O nome da parede se repete na prumada (P1 é a mesma parede em todos os andares, js/alvestrutural.js): quem separa é o nome do pavimento, que vem na frase.
+     Vale o nome mais comprido que aparece, senão "11º pavimento" virava "1º pavimento" */
   function pecasDe(o, t) {
     var out = [], m = o.m || {}, ent = m.entrada || {}, pav = null, por = {};
     function poe(id) { id = String(id); if (out.indexOf(id) < 0) out.push(id); }
-    Object.keys(m.paredes || {}).forEach(function (id) { por[m.paredes[id].nome] = { id: id, pav: m.paredes[id].pav }; });
-    (String(t).match(/\bP\d+\b/g) || []).forEach(function (n) { if (por[n]) { poe(por[n].id); if (pav == null) pav = por[n].pav; } });
+    Object.keys(m.paredes || {}).forEach(function (id) { var w = m.paredes[id]; (por[w.nome] = por[w.nome] || []).push({ id: id, pav: w.pav }); });
+    function qual(l) { var me = l[0], c = 0; if (l.length > 1) l.forEach(function (w) { var n = String((arr(ent.pavimentos)[w.pav] || {}).nome || ""); if (n.length > c && String(t).indexOf(n) >= 0) { c = n.length; me = w; } }); return me; }
+    (String(t).match(/\bP\d+\b/g) || []).forEach(function (n) { if (por[n]) { var w = qual(por[n]); poe(w.id); if (pav == null) pav = w.pav; } });
     /* o vão citado: a porta ou a janela entra na seleção junto com a parede dela */
     var vao = /vão de (\d+,\d+) m/.exec(t);
     if (vao && out.length) arr(ent.paredes).forEach(function (w) { if (String(w.id) !== out[0]) return; var c = arr(w.vaos).filter(function (v) { return br(v.x1 - v.x0, 2) === vao[1]; }); if (c.length === 1 && c[0].id != null) poe(c[0].id); });
     var l = /^Laje (.+?): /.exec(t);
     if (l) arr(ent.lajes).forEach(function (q) { if (String(q.nome) !== l[1] && String(q.id) !== l[1]) return; pav = q.pav; if (!/^laje suposta/.test(String(q.id))) poe(q.id); });
-    arr(ent.lineares).forEach(function (q) { if (q.nome && t.indexOf(q.nome) === 0 && q.id != null) { poe(q.id); pav = q.pav; } });
+    arr(ent.lineares).forEach(function (q) { if (q.nome && t.indexOf(q.nome) === 0 && q.id != null) { poe(q.grupo || q.id); pav = q.pav; } });
     if (!out.length) arr(ent.pavimentos).forEach(function (p, i) {
       if (pav != null && pav !== i) return;
       if (pav == null && t.indexOf(p.nome + ":") !== 0 && t.indexOf("Pavimento " + p.nome + ":") !== 0 && t.indexOf("sobre a laje do " + p.nome + ":") < 0) return;

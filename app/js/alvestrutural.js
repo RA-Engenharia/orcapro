@@ -44,10 +44,11 @@
  *     pavimentos: [ do térreo para cima { id, nome, altura (da parede), espLaje, fbk (opcional: fixa o bloco) } ],
  *     paredes: [ { id, nome, pav (índice), a: {x,z}, b: {x,z}, t, revest (kN/m² de parede), vaos: [ { id, x0, x1, y0, y1 } ], amarrada (padrão sim), contraventa (padrão sim) } ],
  *     lajes: [ { id, pav, contorno: [ {x,z} ], furos: [ [ {x,z} ] ], g, q (kN/m²), tipo: "macica" | "unidirecional", dir: {x,z} } ],
- *     lineares: [ { pav (o das paredes que recebem), a, b, g (kN/m), nome } ] = parede de vedação sobre a laje; pontuais: [ { pav, x, z, g, q (kN), nome } ],
+ *     lineares: [ { pav (o das paredes que recebem), a, b, g (kN/m), nome, agua (sim = caixa d'água), grupo (a caixa) } ] = parede de vedação sobre a laje; aguaFora: [nomes] = peças com água cujo peso não entrou; pontuais: [ { pav, x, z, g, q (kN), nome } ],
  *     vento: { ativo, v0, categoria, classe, s1, s3, ca, vizinhanca: bool } , platibanda (m),
  *     opcoes: { distribuicao: "grupos" | "isoladas", argamassa: "total" | "parcial", casaTerrea: bool, bitola, lajeContinua: bool (padrão sim) }
  *   }
+ *   Na saída, trecho.Ga = a parte de G que é água de caixa (não conta onde o peso ajuda: a caixa pode estar vazia); r.agua (kN) e r.sacada { area, borda, q, parapeito } = o que entrou no prédio.
  *
  * ⚠ REVISÃO ADVERSARIAL DE 24/12/2026: a primeira versão passava em 92 conferências com 13 defeitos (carga sobre o vão toda para a esquerda, trecho de cima caindo na verga sem
  *   contar, vento sem excentricidade, vedação e graute sem peso, laje sem carga aceita...). Cada um tem hoje um caso em tools/test-alvestrutural.js, grupos [7] a [12].
@@ -78,6 +79,9 @@
   /* NBR 6120:2019, Tabela 1, p. 14: peso específico aparente dos blocos assentados (kN/m³) */
   var PESO = { concreto: 14, ceramico: 12, ceramico_macica: 14 }, PESO_GRAUTE = 24;   /* NBR 6120:2019, Tabela 1, p. 15: concreto simples 24 */
   /* NBR 6120:2019, Tabela 10: residencial 1,5 (p. 27), escritório 2,5, loja 4,0, depósito 7,5; cobertura só para manutenção 1,0 (Tabela 10, p. 25); revestimento de piso de 5 cm 1,0 (Tabela 4, p. 18); revestimento de parede 19 kN/m³ × 1,5 cm por face */
+  /* SACADA (NBR 6120:2019, Tabela 10): balcões, sacadas, varandas e terraços: residencial 2,5; comercial, corporativo e escritório 3; e 2 kN/m na borda com guarda-corpo (nota j), "além do peso próprio
+   * do guarda-corpo". Vale na laje (js/alvlaje.js) e na parede que segura o balanço. ⚠ 27/12/2026: a laje já usava, a parede ainda recebia a carga do cômodo */
+  var SACADA = { residencial: 2.5, escritorio: 3, loja: 3, deposito: 3 }, PARAPEITO = 2;
   var CARGAS = { residencial: 1.5, escritorio: 2.5, loja: 4.0, deposito: 7.5, cobertura: 1.0, revPiso: 1.0, revParede: 0.57, telhado: 0.7, concretoArmado: 25, vedacao: 14 };
   /* o PESO DO GRAUTE que sempre existe (premissa declarada no memorial): um furo cheio a cada 1,20 m de parede e a canaleta do respaldo. Trecho com todos os furos cheios: metade do volume é furo */
   var FURO_A_CADA = 1.20, VAZIO_BLOCO = 0.5;
@@ -309,9 +313,10 @@
   }
   /* a carga que cai em [s0, s1] da parede (s0 = s1: concentrada): o que está sobre trecho fica nele; o que está sobre vão vai para os dois vizinhos pela alavanca.
    * ⚠ A primeira versão mandava a carga concentrada sobre o vão TODA para o trecho da esquerda: planta simétrica dava carga torta (trecho da direita com um terço do que recebe). */
-  function cairNaParede(w, s0, s1, G, Q) {
+  /* Ag = a parte de G que é água de caixa: pode faltar, então não ajuda na tração nem no corte (k.Ga) */
+  function cairNaParede(w, s0, s1, G, Q, Ag) {
     var L = s1 - s0; if (!w.tr.length) return;
-    function por(k, f) { k.G += G * f; k.Q += Q * f; }
+    function por(k, f) { k.G += G * f; k.Q += Q * f; k.Ga = num(k.Ga, 0) + num(Ag, 0) * f; }
     function naPosicao(m, f) {
       var d = w.tr.filter(function (k) { return m >= k.s0 - 1e-9 && m <= k.s1 + 1e-9; })[0]; if (d) { por(d, f); return; }
       var v = vizinhos(w, m); if (v.length < 2) { por(v[0], f); return; }
@@ -334,6 +339,7 @@
     return c;
   }
   function areaPoli(p) { var s = 0; for (var i = 0, j = p.length - 1; i < p.length; j = i++) s += (p[j].x + p[i].x) * (p[j].z - p[i].z); return Math.abs(s) / 2; }
+  var FOLGA_BAL = 0.05;   /* até 5 cm além da face da parede é revestimento, não balanço */
   var ALCANCE = 6, BEIRAL = 0.35;   /* laje a mais de 6 m da parede não está apoiada nela; a parede pode ficar até 35 cm para fora do contorno desenhado */
   function temLaje(lajes, pav, x, z) { return lajes.some(function (l) { return l.pav === pav && arr(l.contorno).length >= 3 && dentro(l.contorno, x, z) && !arr(l.furos).some(function (f) { return dentro(f, x, z); }); }); }
   /* a laje do modelo que apoia no topo de uma parede: o fundo no topo (até 35 cm, por causa de cinta e revestimento) ou
@@ -411,7 +417,8 @@
         /* em cima da linha de divisa: metade para cada parede (senão a primeira da lista ficava com a diagonal toda) */
         if (de < bd - 1e-7) { bd = de; em = [[iw, s, 1]]; livre = d > 1 && !alem(p, -w.E.s * sg, w.E.c * sg, iw, ap, PS, lajes, l.pav, memo) ? d : 0; } else if (de <= bd + 1e-7) em.push([iw, s, 1]);
       });
-      em.forEach(function (a) { a[2] = 1 / em.length; }); if (em.length) return { l: em, balanco: false, livre: livre };
+      em.forEach(function (a) { a[2] = 1 / em.length; });
+      if (em.length) { var q0 = PS[em[0][0]], e0 = pontoEm(q0, q0.E, em[0][1]), d0 = Math.sqrt((x - e0.x) * (x - e0.x) + (z - e0.z) * (z - e0.z)), bl = emBalanco(x, z, l, em[0][0], em[0][1], d0, ap, PS, lajes, memo); return { l: bl ? alavanca(em, d0, bl.vz) : em, balanco: false, livre: livre, sacada: !!bl }; }
       if (semFuro || !arr(l.furos).length) return null;
       var c1 = destino(x, z, l, ap, PS, lajes, co, memo, true); if (c1) c1.contorna = true; return c1;
     }
@@ -434,44 +441,81 @@
       return { l: sai, balanco: false };
     }
     var so = frente || tras;
-    if (so) { var vz = segue(so, so.sg); return { l: vz ? [[so.w, so.s, 1 + so.r / vz.r], [vz.w, vz.s, -so.r / vz.r]] : [[so.w, so.s, 1]], balanco: true }; }   /* balanço: alavanca sobre o apoio, e alívio no seguinte */
+    if (so) { var vz = segue(so, so.sg); return { l: vz ? [[so.w, so.s, 1 + so.r / vz.r], [vz.w, vz.s, -so.r / vz.r]] : [[so.w, so.s, 1]], balanco: true, sacada: so.r > PS[so.w].t / 2 + FOLGA_BAL }; }   /* balanço: alavanca sobre o apoio, e alívio no seguinte */
     /* a faixa de beiral AO LADO da última nervura não tem parede na direção dela: quem segura é a parede de borda (até 1,20 m) */
     var lado = null; ap.forEach(function (iw) {
       var w = PS[iw], e = noEixo(w, w.E, { x: x, z: z }), s = Math.max(0, Math.min(w.E.L, e.s)), d = Math.sqrt(e.d * e.d + (e.s - s) * (e.s - s)); if (d > 1.2 || (lado && d >= lado.d)) return;
       if (chega(l, x, z, pontoEm(w, w.E, s), d, w.t)) lado = { d: d, w: iw, s: s };
     });
-    if (lado) return { l: [[lado.w, lado.s, 1]], balanco: true };
+    if (lado) { var pl = pontoEm(PS[lado.w], PS[lado.w].E, lado.s), vl = lado.d > PS[lado.w].t / 2 + FOLGA_BAL ? alem(pl, (pl.x - x) / lado.d, (pl.z - z) / lado.d, lado.w, ap, PS, lajes, l.pav, memo) : null; return { l: alavanca([[lado.w, lado.s, 1]], lado.d, vl), balanco: true, sacada: lado.d > PS[lado.w].t / 2 + FOLGA_BAL }; }
     if (semFuro || !arr(l.furos).length) return null;
     var c2 = destino(x, z, l, ap, PS, lajes, co, memo, true); if (c2) c2.contorna = true; return c2;
   }
+  /* A CÉLULA EM BALANÇO (sacada, beiral): saindo da parede, a laje acaba sem achar outra parede, nem à frente nem dos lados. → { vz: o apoio seguinte, para dentro (ou null) } ou null.
+   * Laje com parede também do lado não é balanço: a carga dela se divide, e quem avisa é o cargasDasLajes */
+  function emBalanco(x, z, l, iw, s, d, ap, PS, lajes, memo) {
+    var w = PS[iw], p = pontoEm(w, w.E, s); if (d <= w.t / 2 + FOLGA_BAL) return null;
+    var ux = (x - p.x) / d, uz = (z - p.z) / d; if (alem(p, ux, uz, iw, ap, PS, lajes, l.pav, memo)) return null;
+    var lx = w.E.c, lz = w.E.s; if (Math.abs(ux * lx + uz * lz) > 0.98) { lx = -uz; lz = ux; }   /* laje que passa da ponta da parede: o lado é o outro */
+    if (paredeAoLado(x, z, lx, lz, iw, ap, PS, lajes, l.pav) || paredeAoLado(x, z, -lx, -lz, iw, ap, PS, lajes, l.pav)) return null;
+    return { vz: alem(p, -ux, -uz, iw, ap, PS, lajes, l.pav, memo) };
+  }
+  function cruza(x, z, ux, uz, w) { var cr = ux * w.E.s - uz * w.E.c; if (Math.abs(cr) < 0.17) return null; var dx = w.a.x - x, dz = w.a.z - z, r = (dx * w.E.s - dz * w.E.c) / cr, s = (dx * uz - dz * ux) / cr; return r > 0 && s >= 0 && s <= w.E.L ? r : null; }
+  function paredeAoLado(x, z, ux, uz, iw, ap, PS, lajes, pav) {
+    return ap.some(function (j) { if (j === iw) return false; var r = cruza(x, z, ux, uz, PS[j]); if (r == null || r > 2 * ALCANCE) return false; for (var d = 0.05; d < r - BEIRAL; d += 0.15) if (!temLaje(lajes, pav, x + ux * d, z + uz * d)) return false; return true; });
+  }
+  /* o momento do balanço vai para a parede de apoio como alavanca (1 + r/Lv), e o apoio seguinte alivia r/Lv: a mesma regra que a nervura já usava.
+   * ⚠ 27/12/2026: na maciça a parede recebia só o peso do balanço, sem a alavanca */
+  function alavanca(l, r, vz) { if (!vz) return l; var f = r / vz.r; l.forEach(function (a) { a[2] *= 1 + f; }); l.push([vz.w, vz.s, -f]); return l; }
   function continuidade(op) { var c = !(op && op.lajeContinua === false); return { macica: c, nervura: c && !(op && op.nervuraApoiada) }; }
-  /* → { reacoes: [{ w (índice em PS), s, g, q }] (kN), area, semApoio (m²), avisos } */
-  function cargasDasLajes(lajes, PS, op) {
-    var out = { reacoes: [], area: 0, semApoio: 0, avisos: [], total: { g: 0, q: 0 } }, co = continuidade(op), memo = {}; lajes = arr(lajes);
+  /* → { reacoes: [{ w (índice em PS), s, g, q }] (kN), area, semApoio (m²), avisos, sacada }. uso = { uso, cobertura: [por pavimento] }: sem ele a sacada leva só a carga da laje */
+  function cargasDasLajes(lajes, PS, op, uso) {
+    var out = { reacoes: [], area: 0, semApoio: 0, avisos: [], total: { g: 0, q: 0 }, sacada: { area: 0, borda: 0, q: 0, parapeito: PARAPEITO } }, co = continuidade(op), memo = {}; lajes = arr(lajes);
     lajes.forEach(function (l) {
       var ct = arr(l.contorno); if (ct.length < 3) return;
       var xs = ct.map(function (p) { return p.x; }), zs = ct.map(function (p) { return p.z; }), x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), z0 = Math.min.apply(null, zs), z1 = Math.max.apply(null, zs);
       var area = areaPoli(ct) - soma(arr(l.furos), areaPoli), passo = Math.max(0.05, Math.min(0.20, Math.sqrt(area / 6000))), nx = Math.max(1, Math.round((x1 - x0) / passo)), nz = Math.max(1, Math.round((z1 - z0) / passo)), px = (x1 - x0) / nx, pz = (z1 - z0) / nz;
       var ap = []; PS.forEach(function (w, i) { if (w.pav === l.pav) ap.push(i); });
-      var cel = [], n = 0, orfa = 0, balanco = 0, livre = 0, contorna = 0;
+      var cel = [], n = 0, orfa = 0, balanco = 0, livre = 0, contorna = 0, nSac = 0, piso = !!uso && !arr(uso.cobertura)[l.pav];
       for (var i = 0; i < nx; i++) for (var j = 0; j < nz; j++) {
         var x = x0 + (i + 0.5) * px, z = z0 + (j + 0.5) * pz;
         if (!dentro(ct, x, z) || arr(l.furos).some(function (f) { return dentro(f, x, z); })) continue;
         n++; var de = destino(x, z, l, ap, PS, lajes, co, memo);
         if (!de) { orfa++; continue; }
-        if (de.balanco) balanco++; if (de.contorna) contorna++; livre = Math.max(livre, de.livre || 0); de.l.forEach(function (c) { cel.push(c); });
+        if (de.balanco) balanco++; if (de.contorna) contorna++; livre = Math.max(livre, de.livre || 0); if (de.sacada && piso) nSac++;
+        /* c[3] = fração da carga de uso. O alívio no apoio seguinte só vale para o peso próprio: a sacada pode estar vazia */
+        de.l.forEach(function (c) { c[3] = (de.balanco || de.sacada) && c[2] < 0 ? 0 : c[2]; c[4] = de.sacada && piso; cel.push(c); });
       }
       if (!n) return;
-      var da = area / n, g = num(l.g, 0), q = num(l.q, 0);
-      out.area += area; out.semApoio += orfa * da; out.total.g += area * g; out.total.q += area * q;
+      var da = area / n, g = num(l.g, 0), q = num(l.q, 0), qs = piso ? Math.max(q, num(SACADA[uso.uso], 2.5)) : q;
+      out.area += area; out.semApoio += orfa * da; out.total.g += area * g; out.total.q += area * q + nSac * da * (qs - q);
       /* l = largura da célula ao longo da parede: a reação é carga por metro, não um ponto */
-      cel.forEach(function (c) { var E = PS[c[0]].E; out.reacoes.push({ w: c[0], s: c[1], l: Math.abs(E.c) * px + Math.abs(E.s) * pz, g: g * da * c[2], q: q * da * c[2] }); });
+      cel.forEach(function (c) { var E = PS[c[0]].E; out.reacoes.push({ w: c[0], s: c[1], l: Math.abs(E.c) * px + Math.abs(E.s) * pz, g: g * da * c[2], q: (c[4] ? qs : q) * da * c[3] }); });
+      if (piso) bordaDaSacada(l, ap, PS, lajes, co, memo, out, nSac * da, qs, q);
       if (orfa) out.avisos.push("Laje " + (l.nome || l.id || "") + ": " + br(orfa * da, 2) + " m² sem parede estrutural para apoiar" + (l.tipo === "unidirecional" ? " na direção da nervura" : " (a mais próxima está a mais de " + ALCANCE + " m, ou fora da laje)") + ". Carga não distribuída: corrija antes de usar o resultado.");
       if (balanco) out.avisos.push("Laje " + (l.nome || l.id || "") + ": " + br(balanco * da, 2) + " m² com apoio de um lado só (balanço, ou nervura que para no furo). A carga foi para a parede de apoio; o momento do balanço e a viga de borda do furo não são verificados aqui.");
       if (livre > 1) out.avisos.push("Laje " + (l.nome || l.id || "") + ": balanço de " + br(livre, 1) + " m além da parede. A carga entrou na parede de apoio; a flexão do balanço, na laje e na parede, não é verificada aqui.");
       if (contorna * da > 0.05) out.avisos.push("Laje " + (l.nome || l.id || "") + ": " + br(contorna * da, 2) + " m² só chegam a uma parede dando a volta no furo. A borda do furo precisa de viga: calcular à parte.");
     });
     return out;
+  }
+  /* a BORDA da sacada leva 2 kN/m (guarda-corpo). A borda livre apoiada em duas ou mais paredes não é balanço: pode ser sacada, varanda ou o lado de uma parede de vedação. Aí o motor avisa e não decide */
+  function bordaDaSacada(l, ap, PS, lajes, co, memo, out, area, qs, q) {
+    var borda = 0, solta = 0, n = "Laje " + (l.nome || l.id || "") + ": "; function tem(x, z) { return dentro(l.contorno, x, z) && !arr(l.furos).some(function (f) { return dentro(f, x, z); }); }
+    [l.contorno].concat(arr(l.furos)).forEach(function (P, ip) {
+      P.forEach(function (a, i) {
+        var b = P[(i + 1) % P.length], L = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)), nk = Math.max(1, Math.round(L / 0.1)), ds = L / nk, ex, ez; if (!(L > 0.01)) return; ex = (b.x - a.x) / L; ez = (b.z - a.z) / L;
+        for (var k = 0; k < nk; k++) {
+          var x = a.x + ex * (k + 0.5) * ds, z = a.z + ez * (k + 0.5) * ds, sg = tem(x - ez * 0.02, z + ex * 0.02) ? 1 : -1, ix = x - ez * 0.02 * sg, iz = z + ex * 0.02 * sg; if (!tem(ix, iz) || temLaje(lajes, l.pav, x + ez * 0.12 * sg, z - ex * 0.12 * sg)) continue;
+          var de = destino(ix, iz, l, ap, PS, lajes, co, memo); if (!de) continue;
+          if (de.sacada) { borda += ds; de.l.forEach(function (c) { if (c[2] > 0) out.reacoes.push({ w: c[0], s: c[1], l: Math.abs(PS[c[0]].E.c * ex + PS[c[0]].E.s * ez) * ds, g: 0, q: PARAPEITO * ds * c[2] }); }); continue; }
+          if (!ip && !ap.some(function (j) { var w = PS[j], e = noEixo(w, w.E, { x: ix, z: iz }); return Math.abs(e.d) <= w.t / 2 + 0.12 && e.s > -0.12 && e.s < w.E.L + 0.12; }) && !ap.some(function (j) { return cruza(ix, iz, ez * sg, -ex * sg, PS[j]) != null; })) solta += ds;
+        }
+      });
+    });
+    out.total.q += PARAPEITO * borda; out.sacada.area += area; out.sacada.borda += borda; if (area > 0) out.sacada.q = Math.max(out.sacada.q, qs);
+    if (area > 0.05) out.avisos.push(n + br(area, 2) + " m² em balanço entraram como sacada: " + br(qs, 1) + " kN/m² de uso e " + br(PARAPEITO, 0) + " kN/m em " + br(borda, 1) + " m de borda (NBR 6120:2019, Tabela 10). O peso do guarda-corpo não entra: desenhe a mureta ou some na laje.");
+    if (solta > 0.5) out.avisos.push(n + br(solta, 1) + " m de borda sem parede estrutural embaixo, com a laje apoiada em duas ou mais paredes. Se ali for sacada ou varanda, a carga de uso é maior (" + br(qs, 1) + " kN/m² e " + br(PARAPEITO, 0) + " kN/m na borda com guarda-corpo; NBR 6120:2019, Tabela 10) e aqui entrou " + br(q, 1) + " kN/m²: conferir.");
   }
   function br(v, c) { return Number(v).toFixed(c == null ? 2 : c).replace(".", ","); }
 
@@ -527,15 +571,17 @@
     function erro(t) { if (R.erros.indexOf(t) < 0) R.erros.push(t); } function aviso(t) { if (R.avisos.indexOf(t) < 0) R.avisos.push(t); }
     E = E || {}; var op = { lajeContinua: (E.opcoes || {}).lajeContinua, nervuraApoiada: !!hip.apoiada }; Object.keys(E.opcoes || {}).forEach(function (k) { op[k] = E.opcoes[k]; });
     var mat = E.material === "concreto" ? "concreto" : (E.material === "ceramico_macica" ? "ceramico_macica" : (E.material === "ceramico" ? "ceramico" : null)), PV = arr(E.pavimentos), nP = PV.length, uso = E.uso || "residencial";
+    /* as paredes de cada andar têm os mesmos nomes (P1 em todos): sem o andar na frase, quem lê vai à parede errada */
+    function andar(w) { var v = PV[w.pav]; return v ? ", " + v.nome : ""; }
     if (!mat) erro("Diga o bloco: concreto ou cerâmico.");
     if (!nP) erro("Nenhum pavimento informado.");
     if (!PSI0[uso]) erro("Uso \"" + uso + "\" não está na tabela: escolha residencial, escritório, loja ou depósito e informe a carga.");
     var grupoMat = mat === "concreto" ? "concreto" : "ceramico", psi0 = PSI0[uso] || PSI0.residencial, gama = PESO[mat] || 14;
     var PS = arr(E.paredes).map(function (w) { var o = {}; Object.keys(w).forEach(function (k) { o[k] = w[k]; }); o.E = eixoDe(w); o.H = num(w.altura, num((PV[w.pav] || {}).altura, 0)); o.t = num(w.t, 0); return o; });
     PS = PS.filter(function (w) {
-      if (!(w.E.L > 0.05) || !(w.t > 0) || !(w.H > 0) || !PV[w.pav]) { erro("Parede " + nomeW(w) + ": comprimento, espessura, altura ou pavimento inválido."); return false; }
+      if (!(w.E.L > 0.05) || !(w.t > 0) || !(w.H > 0) || !PV[w.pav]) { erro("Parede " + nomeW(w) + andar(w) + ": comprimento, espessura, altura ou pavimento inválido."); return false; }
       /* medida fora do que existe em alvenaria de bloco é unidade trocada (cm no lugar de m): conta com ela dá um resultado que parece bom */
-      if (w.t < 0.09 - 1e-9 || w.t > 0.50 || w.H < 1 || w.H > 12 || w.E.L > 120) { erro("Parede " + nomeW(w) + ": espessura " + br(w.t, 3) + " m, altura " + br(w.H, 2) + " m e comprimento " + br(w.E.L, 2) + " m. Fora do que se faz em bloco: conferir a unidade (metros)."); return false; }
+      if (w.t < 0.09 - 1e-9 || w.t > 0.50 || w.H < 1 || w.H > 12 || w.E.L > 120) { erro("Parede " + nomeW(w) + andar(w) + ": espessura " + br(w.t, 3) + " m, altura " + br(w.H, 2) + " m e comprimento " + br(w.E.L, 2) + " m. Fora do que se faz em bloco: conferir a unidade (metros)."); return false; }
       return true;
     });
     if (!PS.length) erro("Nenhuma parede marcada como estrutural.");
@@ -553,7 +599,7 @@
     if (R.erros.length) return R;
 
     var enc = encontros(PS), TR = cortarTrechos(PS, enc);
-    PS.forEach(function (w) { if (!w.tr.length) erro("Parede " + nomeW(w) + ": os vãos tomam a parede inteira; não sobra trecho para apoiar a carga."); });
+    PS.forEach(function (w) { if (!w.tr.length) erro("Parede " + nomeW(w) + andar(w) + ": os vãos tomam a parede inteira; não sobra trecho para apoiar a carga."); });
     if (R.erros.length) return R;
 
     /* ---- abas e grupos */
@@ -584,12 +630,12 @@
       [[e.i, e.si, e.j], [e.j, e.sj, e.i]].forEach(function (q) { PS[q[0]].vs.forEach(function (v) { if (!e.linha && q[1] > v.x0 + 0.02 && q[1] < v.x1 - 0.02) erro("Parede " + nomeW(PS[q[0]]) + ", " + (PV[PS[q[0]].pav].nome || PS[q[0]].pav + 1) + ": o vão de " + br(v.x1 - v.x0, 2) + " m está em cima do encontro com a parede " + nomeW(PS[q[2]]) + ". Ali não há bloco para amarrar as duas: afaste o vão do encontro."); }); });
     });
     PS.forEach(function (w) {
-      w.vs.forEach(function (v, i) { var o = w.vs[i + 1]; if (o && o.x0 < v.x1 - 0.005) erro("Parede " + nomeW(w) + ": dois vãos ocupam o mesmo lugar (de " + br(o.x0, 2) + " a " + br(v.x1, 2) + " m). Trate como um vão só."); });
+      w.vs.forEach(function (v, i) { var o = w.vs[i + 1]; if (o && o.x0 < v.x1 - 0.005) erro("Parede " + nomeW(w) + andar(w) + ": dois vãos ocupam o mesmo lugar (de " + br(o.x0, 2) + " a " + br(v.x1, 2) + " m). Trate como um vão só."); });
       w.tr.forEach(function (k) { if (k.L < MIN_PAREDE - 1e-6 && !k.preso) erro("Parede " + nomeW(w) + ", " + (PV[w.pav].nome || w.pav + 1) + ": pedaço de " + br(k.L * 100, 0) + " cm solto (de " + br(k.s0, 2) + " a " + br(k.s1, 2) + " m). O mínimo é " + br(MIN_PAREDE * 100, 0) + " cm: junte os vãos, afaste-os ou amarre o pedaço numa parede transversal."); });
     });
 
     /* ---- cargas verticais, de cima para baixo */
-    var LJ = cargasDasLajes(LAJ, PS, op); LJ.avisos.forEach(aviso);
+    var LJ = cargasDasLajes(LAJ, PS, op, { uso: uso, cobertura: PV.map(function (pv) { return !!pv.cobertura; }) }); LJ.avisos.forEach(aviso);
     if (LJ.semApoio > 0.05) erro("Há " + br(LJ.semApoio, 2) + " m² de laje sem apoio em parede estrutural. Marque a parede de apoio, ou calcule essa viga à parte.");
     var linha = {};   /* carga de laje por parede, para as vergas: [{ s, g, q }] */
     /* cargas concentradas sobre a laje (reservatório, por exemplo): a parede estrutural mais próxima do mesmo pavimento recebe */
@@ -597,10 +643,10 @@
       if (!carga(num(c.g, 0)) || !carga(num(c.q, 0)) || !(num(c.g, 0) + num(c.q, 0) > 0)) { erro((c.nome || "Carga concentrada") + ": informe o peso em kN."); return; }
       var bw = -1, bd = 1e9, bs = 0; PS.forEach(function (w, i) { if (w.pav !== c.pav) return; var e = noEixo(w, w.E, c), s = Math.max(0, Math.min(w.E.L, e.s)), d = Math.sqrt(e.d * e.d + (e.s - s) * (e.s - s)); if (d < bd - 1e-9) { bd = d; bw = i; bs = s; } });
       if (bw < 0) { erro("Carga concentrada " + (c.nome || "") + ": não há parede estrutural nesse pavimento."); return; }
-      LJ.reacoes.push({ w: bw, s: bs, g: num(c.g, 0), q: num(c.q, 0), ponto: c.nome || "carga concentrada" }); aviso((c.nome || "Carga concentrada") + ": " + br(num(c.g, 0) + num(c.q, 0), 1) + " kN na parede " + nomeW(PS[bw]) + ", a " + br(bd, 2) + " m dela. A laje tem de levar essa carga até a parede: conferir.");
+      LJ.reacoes.push({ w: bw, s: bs, g: num(c.g, 0), q: num(c.q, 0), ponto: c.nome || "carga concentrada" }); aviso((c.nome || "Carga concentrada") + ": " + br(num(c.g, 0) + num(c.q, 0), 1) + " kN na parede " + nomeW(PS[bw]) + ", " + (PV[c.pav].nome || "pavimento " + (c.pav + 1)) + ", a " + br(bd, 2) + " m dela. A laje tem de levar essa carga até a parede: conferir.");
     });
     /* PAREDE DE VEDAÇÃO sobre a laje: vai para as paredes que apoiam a laje naquele ponto. ⚠ Sumia sem aviso: na casa de dois pavimentos com metade das paredes de vedação faltava o peso delas. */
-    var veda = PV.map(function () { return 0; }), memoV = {};
+    var veda = PV.map(function () { return 0; }), agua = PV.map(function () { return 0; }), memoV = {}, foraA = {};
     arr(E.lineares).forEach(function (r) {
       var L = r.a && r.b ? Math.sqrt((r.b.x - r.a.x) * (r.b.x - r.a.x) + (r.b.z - r.a.z) * (r.b.z - r.a.z)) : 0, n = Math.max(1, Math.round(L / 0.2)), solto = 0, ap = [];
       if (!PV[r.pav] || !(L > 0) || !carga(r.g)) { erro((r.nome || "Parede de vedação") + ": pavimento, comprimento ou peso inválido."); return; }
@@ -610,19 +656,23 @@
         ap.forEach(function (iw) { var w = PS[iw], e = noEixo(w, w.E, { x: x, z: z }); if (!de && Math.abs(e.d) <= w.t / 2 + 0.02 && e.s >= -0.05 && e.s <= w.E.L + 0.05) de = { l: [[iw, Math.max(0, Math.min(w.E.L, e.s)), 1]] }; });
         if (!de) LAJ.forEach(function (l) { if (!de && l.pav === r.pav && dentro(l.contorno, x, z)) de = destino(x, z, l, ap, PS, LAJ, continuidade(op), memoV); });
         if (!de) { solto += L / n; continue; }
-        veda[r.pav] += P; de.l.forEach(function (c) { LJ.reacoes.push({ w: c[0], s: c[1], g: P * c[2], q: 0 }); });
+        (r.agua ? agua : veda)[r.pav] += P; de.l.forEach(function (c) { LJ.reacoes.push({ w: c[0], s: c[1], g: P * c[2], q: 0, a: r.agua ? P * c[2] : 0 }); });
       }
+      /* a caixa vem em duas linhas: o aviso soma as duas (dizia metade), e qualquer pedaço fora conta */
+      if (r.agua) { if (solto > 0.01) { var cf = r.pav + "|" + (r.grupo || r.nome); foraA[cf] = foraA[cf] || { nome: r.nome || "Caixa d'água", P: 0 }; foraA[cf].P += solto * r.g; } return; }
       if (solto > 0.25) aviso((r.nome || "Parede de vedação") + ": " + br(solto, 2) + " m não estão sobre laje nem sobre parede estrutural. Esse peso (" + br(solto * r.g, 1) + " kN) ficou de fora: conferir onde ela apoia.");
     });
+    Object.keys(foraA).forEach(function (c) { aviso(foraA[c].nome + ": " + br(foraA[c].P, 1) + " kN de água caem fora da laje e das paredes e ficaram fora da conta. Conferir onde ela apoia."); });
+    agua.forEach(function (v, i) { if (v > 0) aviso("Caixa d'água sobre a laje do " + (PV[i].nome || "pavimento " + (i + 1)) + ": " + br(v, 1) + " kN de água, levados para as paredes que apoiam a laje ali. O peso da caixa vazia e da base não entra. Confira a armação da laje debaixo dela."); });
     veda.forEach(function (v, i) { if (v > 0) aviso("Paredes de vedação sobre a laje do " + (PV[i].nome || "pavimento " + (i + 1)) + ": " + br(v, 1) + " kN levados para as paredes estruturais que apoiam a laje. A laje tem de ser calculada com essas paredes em cima."); });
     /* junta por posição (5 cm): a verga soma carga por carga. A reação da laje guarda a FAIXA que ocupa (s0 a s1). ⚠ 26/12/2026: era um ponto no meio da célula, e a célula que cai em cima da
      * ponta do vão entrava inteira ou sumia inteira: o cortante da verga saía até 9% menor (o momento quase não mudava, porque é carga junto do apoio) */
     LJ.reacoes.forEach(function (r) {
       var l = linha[r.w] = linha[r.w] || { m: {}, l: [] }, c = r.ponto ? null : (r.l ? "f" : "p") + Math.round(r.s / 0.05), o = c == null ? null : l.m[c], Lw = PS[r.w].E.L, a0 = Math.max(0, r.s - (r.l || 0) / 2), b0 = Math.min(Lw, r.s + (r.l || 0) / 2);
-      if (o) { var P = o.g + o.q + r.g + r.q; if (o.g + o.q > 0 && r.g + r.q > 0) o.s = (o.s * (o.g + o.q) + r.s * (r.g + r.q)) / P; o.g += r.g; o.q += r.q; if (r.l) { o.s0 = Math.min(o.s0, a0); o.s1 = Math.max(o.s1, b0); } } else { o = { s: r.s, g: r.g, q: r.q, ponto: r.ponto || null }; if (r.l) { o.s0 = a0; o.s1 = b0; } if (c != null) l.m[c] = o; l.l.push(o); }
+      if (o) { var P = o.g + o.q + r.g + r.q; if (o.g + o.q > 0 && r.g + r.q > 0) o.s = (o.s * (o.g + o.q) + r.s * (r.g + r.q)) / P; o.g += r.g; o.q += r.q; o.a += num(r.a, 0); if (r.l) { o.s0 = Math.min(o.s0, a0); o.s1 = Math.max(o.s1, b0); } } else { o = { s: r.s, g: r.g, q: r.q, a: num(r.a, 0), ponto: r.ponto || null }; if (r.l) { o.s0 = a0; o.s1 = b0; } if (c != null) l.m[c] = o; l.l.push(o); }
     });
     var aplicado = { g: 0, q: 0 }, perdido = 0, pesoPav = PV.map(function () { return { P: 0, x: 0, z: 0 }; }), recebe = PS.map(function () { return []; }), sobre = PS.map(function () { return []; });
-    function lancar(w, s0, s1, G, Q) { var c = pontoEm(w, w.E, (s0 + s1) / 2), o = pesoPav[w.pav]; cairNaParede(w, s0, s1, G, Q); aplicado.g += G; aplicado.q += Q; o.P += G + Q; o.x += (G + Q) * c.x; o.z += (G + Q) * c.z; }
+    function lancar(w, s0, s1, G, Q, Ag) { var c = pontoEm(w, w.E, (s0 + s1) / 2), o = pesoPav[w.pav]; cairNaParede(w, s0, s1, G, Q, Ag); aplicado.g += G; aplicado.q += Q; o.P += G + Q; o.x += (G + Q) * c.x; o.z += (G + Q) * c.z; }
     var platib = num(E.platibanda, 0);
     if (platib > 0 && !PS.some(function (w) { return w.pav === nP - 1 && w.externa; })) aviso("Platibanda de " + br(platib, 2) + " m: nenhuma parede do último pavimento está marcada como externa, e o peso dela NÃO entrou na conta. Marque as paredes externas.");
     for (var p = nP - 1; p >= 0; p--) {
@@ -632,16 +682,18 @@
         w.tr.forEach(function (k) { var c = cheios[k.i] ? Math.max(0, PESO_GRAUTE * VAZIO_BLOCO * k.t - grauteParede(k.t)) : 0; lancar(w, k.s0, k.s1, ((gm + c) * w.H + ci) * k.L, 0); });
         w.vs.forEach(function (v) { lancar(w, v.x0, v.x1, (gm * Math.max(0, w.H - (v.y1 - v.y0)) + ci) * (v.x1 - v.x0), 0); });
         if (p === nP - 1 && platib > 0 && w.externa) { sobre[iw].push({ s0: 0, s1: w.E.L, w: gm * platib }); lancar(w, 0, w.E.L, gm * platib * w.E.L, 0); }
-        ((linha[iw] || {}).l || []).forEach(function (r) { var fx = r.s1 > r.s0 + 1e-9; lancar(w, fx ? r.s0 : r.s, fx ? r.s1 : r.s, r.g, r.q); });
+        ((linha[iw] || {}).l || []).forEach(function (r) { var fx = r.s1 > r.s0 + 1e-9; lancar(w, fx ? r.s0 : r.s, fx ? r.s1 : r.s, r.g, r.q, r.a); });
       });
       var doPav = TR.filter(function (k) { return k.pav === p; }), GR = {};
       doPav.forEach(function (k) { var g = raiz(k.i); (GR[g] = GR[g] || []).push(k); });
       Object.keys(GR).forEach(function (g) {
-        var l = GR[g], A = soma(l, function (k) { return k.t * k.L; }), G = soma(l, function (k) { return k.G; }), Q = soma(l, function (k) { return k.Q; });
+        var l = GR[g], A = soma(l, function (k) { return k.t * k.L; }), G = soma(l, function (k) { return k.G; }), Q = soma(l, function (k) { return k.Q; }), Ga = soma(l, function (k) { return num(k.Ga, 0); });
         l.forEach(function (k) {
-          k.grupo = +g; k.Giso = k.G; k.Qiso = k.Q; if (op.distribuicao !== "isoladas") { k.G = G * k.t * k.L / A; k.Q = Q * k.t * k.L / A; }
+          var gi = num(k.Ga, 0); k.Ga = gi; k.grupo = +g; k.Giso = k.G; k.Qiso = k.Q; if (op.distribuicao !== "isoladas") { k.G = G * k.t * k.L / A; k.Q = Q * k.t * k.L / A; k.Ga = Ga * k.t * k.L / A; }
           /* a carga que entrou NESTE pavimento ainda não teve altura para se espalhar pelo grupo: a compressão usa o maior entre o grupo e a própria parede, e a tração, o menor */
-          var iso = k.Giso + k.Qiso > k.G + k.Q; k.Gc = iso ? k.Giso : k.G; k.Qc = iso ? k.Qiso : k.Q; k.Gt = Math.min(k.G, k.Giso);
+          var iso = k.Giso + k.Qiso > k.G + k.Q; k.Gc = iso ? k.Giso : k.G; k.Qc = iso ? k.Qiso : k.Q;
+          /* ⚠ 27/12/2026: a água pesa quando aperta e não conta quando ajuda: a caixa esvazia para limpeza, e a parede sem ferro abria */
+          k.Gt = Math.min(k.G - k.Ga, k.Giso - gi);
         });
         R.grupos.push({ pav: p, id: +g, trechos: l.map(function (k) { return k.i; }), comprimento: soma(l, function (k) { return k.L; }), G: G, Q: Q });
       });
@@ -658,7 +710,7 @@
             if (desl > v.t / 6 + 1e-3) erro("Parede " + nomeW(w) + " do " + (PV[p].nome || p + 1) + ": está " + br(desl * 100, 1) + " cm fora do eixo da parede de baixo (" + nomeW(v) + "). Acima de 1/6 da espessura a parede de baixo abre de um lado: alinhe os eixos.");
             else if (desl > 0.015) aviso("Parede " + nomeW(w) + " do " + (PV[p].nome || p + 1) + ": " + br(desl * 100, 1) + " cm fora do eixo da de baixo. Esse desvio não entra na conta: conferir.");
             s0 = Math.max(0, s0); s1 = Math.min(v.E.L, s1); if (s1 < s0) { s0 = s1 = Math.max(0, Math.min(v.E.L, (ea.s + eb.s) / 2)); }
-            cairNaParede(v, s0, s1, k.G * f, k.Q * f); posto += f; alinhadas[k.w + "|" + iv] = [k.w, iv];
+            cairNaParede(v, s0, s1, k.G * f, k.Q * f, k.Ga * f); posto += f; alinhadas[k.w + "|" + iv] = [k.w, iv];
             recebe[iv].push({ s0: s0, s1: s1, G: Math.max(k.G, k.Giso) * f, Q: Math.max(k.Q, k.Qiso) * f, cheio0: Math.min(ea.s, eb.s), cheio1: Math.max(ea.s, eb.s), H: w.H, gm: w.gm });
           });
           if (1 - posto > 0.02) { perdido += (k.G + k.Q) * (1 - posto); erro("Parede " + nomeW(w) + " do pavimento " + (PV[p].nome || p + 1) + ": " + br((1 - posto) * k.L, 2) + " m sem parede estrutural embaixo. Isso é transição (viga ou laje que apoia parede): calcule à parte."); }
@@ -856,21 +908,25 @@
     if (maior > 24) aviso("Edificação com " + br(maior, 1) + " m em planta: prever junta de dilatação (no máximo a cada 24 m).");
     if (mat === "concreto" && PS.some(function (w) { return Math.abs(w.t - 0.14) > 0.006; })) aviso("A relação entre bloco e prisma usada aqui foi levantada para bloco de concreto de 14 cm. Nas outras larguras, confirmar o prisma com o fabricante ou por ensaio.");
     if (mat !== "concreto") aviso("O prisma do bloco cerâmico é o valor de referência da Tabela F.1 da NBR 16868-1, para bloco de 14 x 29 cm" + (mat === "ceramico" ? " de parede vazada" : " de parede maciça") + ". Há fabricante que declara menos: confirmar com o fabricante ou por ensaio antes de comprar.");
-    PS.forEach(function (w) { var lb = JUNTA[grupoMat][(w.externa ? 0 : 2) + (w.t >= 0.14 - 1e-9 ? 0 : 1)], lm = lb * (w.vs.length ? 0.85 : 1), ls = grupoMat === "concreto" ? lb * (w.vs.length ? 0.70 : 0.80) : lm; if (w.E.L > ls + 1e-6) aviso("Parede " + nomeW(w) + ": " + br(w.E.L, 2) + " m sem junta de controle; o limite aqui é " + br(lm, 1) + " m" + (w.externa ? " (externa)" : " (interna)") + (ls < lm - 1e-6 ? ", ou " + br(ls, 1) + " m se o bloco não for curado a vapor" : "") + ". Prever junta ou armadura horizontal nas juntas."); });
-    if (nP > 1) aviso("Edifício de " + nP + " pavimentos: o dano acidental e o colapso progressivo (NBR 16868-1, Anexo A) e a estabilidade global (γz) não são verificados aqui. Conferir à parte.");
+    PS.forEach(function (w) { var lb = JUNTA[grupoMat][(w.externa ? 0 : 2) + (w.t >= 0.14 - 1e-9 ? 0 : 1)], lm = lb * (w.vs.length ? 0.85 : 1), ls = grupoMat === "concreto" ? lb * (w.vs.length ? 0.70 : 0.80) : lm; if (w.E.L > ls + 1e-6) aviso("Parede " + nomeW(w) + andar(w) + ": " + br(w.E.L, 2) + " m sem junta de controle; o limite aqui é " + br(lm, 1) + " m" + (w.externa ? " (externa)" : " (interna)") + (ls < lm - 1e-6 ? ", ou " + br(ls, 1) + " m se o bloco não for curado a vapor" : "") + ". Prever junta ou armadura horizontal nas juntas."); });
+    if (nP > 1) aviso("Edifício de " + nP + " pavimentos: o dano acidental e o colapso progressivo (NBR 16868-1, Anexo A) não são verificados aqui. Conferir à parte.");
 
     /* ---- a carga na base (para a fundação) */
     naBase.forEach(function (k) { var M = 0; k.Mw.forEach(function (m, i) { M = Math.max(M, Math.abs(m) + Math.abs(k.Md[i])); }); R.base.push({ parede: PS[k.w].id, nome: nomeW(PS[k.w]), trecho: k.i, L: k.L, G: k.G / k.L, Q: k.Q / k.L, total: (k.G + k.Q) / k.L, M: M }); });
 
     R.trechos = TR.map(function (k) {
       var w = PS[k.w], a = pontoEm(w, w.E, k.s0), b = pontoEm(w, w.E, k.s1);
-      return { i: k.i, parede: w.id, nome: nomeW(w), pav: k.pav, s0: r3(k.s0), s1: r3(k.s1), L: k.L, t: k.t, H: k.H, a: a, b: b, grupo: k.grupo, G: k.G, Q: k.Q, Giso: k.Giso, Qiso: k.Qiso, Gc: k.Gc, Qc: k.Qc, Gt: k.Gt, g: k.G / k.L, q: k.Q / k.L, Nd: k.Nd, lambda: k.lambda, R: k.R, pilar: k.pilar, gm: k.gm, nota: k.nota || null,
+      return { i: k.i, parede: w.id, nome: nomeW(w), pav: k.pav, s0: r3(k.s0), s1: r3(k.s1), L: k.L, t: k.t, H: k.H, a: a, b: b, grupo: k.grupo, G: k.G, Q: k.Q, Giso: k.Giso, Qiso: k.Qiso, Gc: k.Gc, Qc: k.Qc, Gt: k.Gt, Ga: k.Ga, cv: w.contraventa !== false, g: k.G / k.L, q: k.Q / k.L, Nd: k.Nd, lambda: k.lambda, R: k.R, pilar: k.pilar, gm: k.gm, nota: k.nota || null,
         abas: k.abas, sec: k.sec, verif: k.verif, governa: k.governa, fpkReq: k.fpkReq, bloco: k.bloco, fk: k.fk, fd: k.fd, uso: k.uso, usoG: k.usoG || null, graute: k.graute, corte: k.corte, tracao: k.tracao, Vw: k.Vw, Mw: k.Mw, Vdes: k.Vd, Mdes: k.Md, ok: k.ok, motivos: k.motivos, pesoM2: w.gm };
     });
-    R.laje = { area: LJ.area, g: LJ.total.g, q: LJ.total.q, continua: op.lajeContinua !== false }; R.vedacao = soma(veda, function (v) { return v; }); R.material = mat; R.parcial = parcial < 1; R.distribuicao = op.distribuicao === "isoladas" ? "isoladas" : "grupos"; R.psi0 = psi0; R.gama = gama; R.uso = uso;
+    R.laje = { area: LJ.area, g: LJ.total.g, q: LJ.total.q, continua: op.lajeContinua !== false }; R.vedacao = soma(veda, function (v) { return v; }); R.agua = soma(agua, function (v) { return v; }); R.sacada = LJ.sacada; R.material = mat; R.parcial = parcial < 1; R.distribuicao = op.distribuicao === "isoladas" ? "isoladas" : "grupos"; R.psi0 = psi0; R.gama = gama; R.uso = uso;
     R.pesoGraute = { furoACada: FURO_A_CADA, parede: grauteParede(PS[0].t), cinta: grauteCinta(PS[0].t) };
-    R.naoVerificado = ["fundação (o relatório dá a carga por metro na base)", "as lajes, e o vão de parede que vai até a laje", "compressão localizada no apoio da verga de canaleta", "colapso progressivo", "estabilidade global (γz)", vAtivo ? "fissuração em serviço" : "deslocamento e fissuração em serviço", "flexão da parede fora do plano: vento direto na parede e momento da laje que apoia de um lado só ou em balanço", "a platibanda como peça em balanço", "escada, reservatório e cobertura leve (arrancamento do vento): entram só como carga, se informados", "incêndio"];
+    R.naoVerificado = ["fundação (o relatório dá a carga por metro na base)", "as lajes, e o vão de parede que vai até a laje", "compressão localizada no apoio da verga de canaleta", "colapso progressivo", vAtivo ? "fissuração em serviço" : "deslocamento e fissuração em serviço", "flexão da parede fora do plano: vento direto na parede e momento da laje que apoia de um lado só ou em balanço", "a platibanda como peça em balanço", "escada e cobertura leve (arrancamento do vento): entram só como carga, se informadas" + (arr(E.aguaFora).length ? "; o peso da água de " + E.aguaFora.join(", ") + ", que não tem como ser lido na ficha" : Object.keys(foraA).length ? "; a parte da caixa d'água que cai fora da laje e das paredes (ver os avisos)" : soma(agua, function (v) { return v; }) > 0 ? "" : "; caixa d'água: não há nenhuma sobre as lajes do desenho, e o peso dela não entrou"), "incêndio"];
     if (!vAtivo) R.naoVerificado.unshift("o vento");
+    /* ESTABILIDADE GLOBAL (9.1.3): a conta mora no js/alvmapa.js, junto do deslocamento de que ela sai */
+    var MPA = dep("AlvMapa", "./alvmapa.js"), EG = R.estabilidade = MPA && MPA.estabilidade ? MPA.estabilidade(R) : { ok: false };
+    if (!EG.ok) { R.naoVerificado.push("estabilidade global (γz)" + (vAtivo && EG.motivo ? ": " + EG.motivo.charAt(0).toLowerCase() + EG.motivo.slice(1).replace(/\.$/, "") : "")); if (vAtivo && EG.motivo) aviso("Estabilidade global não conferida: " + EG.motivo); }
+    else if (!EG.passa) erro("O prédio inclina demais com o vento: a carga vertical fora do lugar soma " + (isFinite(EG.gz) ? br(EG.segunda * 100, 1) : "mais de 100") + "% ao efeito do vento, e a norma aceita 10% (γz " + (isFinite(EG.gz) ? br(EG.gz, 3) + ", limite 1,10" : "fora da escala") + "; NBR 16868-1, 9.1.3). Ponha mais parede estrutural na direção do vento, paredes mais compridas ou bloco mais forte.");
     R.ok = !R.erros.length;
     return R;
   }
@@ -904,6 +960,13 @@
       p.l.push(w); p.H = Math.max(p.H, w.H);
     });
     var LJ = arr(st.caixas).filter(function (c) { return c && c.tipo === "laje"; }), pavs = [], pars = [], lajes = [];
+    /* a parede que sobe no mesmo lugar tem o MESMO nome em todos os andares (P1 no térreo, P1 no 5º): é assim que a obra lê, e é o que deixa o pavimento tipo sair numa folha só.
+       Mesmo lugar = as duas pontas a menos de 15 cm; mais curta ou deslocada ganha número novo. */
+    var nPar = 0, naPlanta = {}; function nomeDaPrumada(f, i) {
+      function d(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)); }
+      for (var k = pars.length - 1; k >= 0; k--) { var w = pars[k]; if (w.pav >= i || naPlanta[i + "|" + w.nome]) continue; if ((d(w.a, f.a) < 0.15 && d(w.b, f.b) < 0.15) || (d(w.a, f.b) < 0.15 && d(w.b, f.a) < 0.15)) { naPlanta[i + "|" + w.nome] = 1; return w.nome; } }
+      var n = "P" + (++nPar); naPlanta[i + "|" + n] = 1; return n;
+    }
     /* ⚠ A ALTURA DO PAVIMENTO É ONDE A LAJE APOIA (27/12/2026, projeto do Rogério): uma parede de 3,30 m (platibanda) no meio das de 2,80 m
        fazia o topo do pavimento valer 3,30; a laje modelada a 2,80 não era achada e o cálculo usava, no lugar dela, o retângulo suposto.
        Vale a altura das paredes que têm laje em cima (a de maior comprimento somado); sem laje nenhuma, a da mais alta, como antes. */
@@ -928,7 +991,7 @@
         if (x1 - x0 > 0.5 && z1 - z0 > 0.5) { laje([{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], num(o.espLaje, 0.10), "laje suposta " + (i + 1)); out.avisos.push(pavs[i].nome + ": não há laje modelada sobre estas paredes. Usei o retângulo que envolve as paredes (" + br((x1 - x0) * (z1 - z0), 1) + " m²), laje de " + br(num(o.espLaje, 0.10) * 100, 0) + " cm. Modele a laje para o cálculo ficar exato. Se ali não houver laje (só telhado), o topo da parede fica solto e este resultado não vale."); }
       }
       p.l.forEach(function (w) {
-        var c = w.c, f = eixoCaixa(c), fam = o.familiaDe ? o.familiaDe(c) : null, t = (fam && o.larguraDe ? o.larguraDe(fam) : 0) || num(c.espessura, 0.14), V = arr(vaos && vaos[c.id] && vaos[c.id].aceitos), nome = "P" + (pars.length + 1), escV = VC() && c.graute && c.graute.vergas ? VC().lerEscolhas(c.graute.vergas) : {};
+        var c = w.c, f = eixoCaixa(c), fam = o.familiaDe ? o.familiaDe(c) : null, t = (fam && o.larguraDe ? o.larguraDe(fam) : 0) || num(c.espessura, 0.14), V = arr(vaos && vaos[c.id] && vaos[c.id].aceitos), nome = nomeDaPrumada(f, i), escV = VC() && c.graute && c.graute.vergas ? VC().lerEscolhas(c.graute.vergas) : {};
         out.paredes[c.id] = { pav: i, nome: nome, familia: fam, t: t };
         if (!w.temLaje && w.H - p.H > 0.25 && minhas.length) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") passa " + br(w.H - p.H, 2) + " m da altura da laje: a laje apoia no meio dela, e o trecho de cima entra só como peso. Para o vento nele, informe a medida em Platibanda. Conferir a cinta na altura da laje.");
         else if (!w.temLaje && Math.abs(w.H - p.H) > 0.25) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") tem " + br(w.H, 2) + " m e o pavimento, " + br(p.H, 2) + " m: ela não chega à laje. Conferir se é estrutural.");
@@ -936,7 +999,7 @@
           vaos: V.map(function (v) { return { id: v.id, x0: r3(num(v.x0, 0) + f.L / 2), x1: r3(num(v.x1, 0) + f.L / 2), y0: r3(num(v.y0, 0)), y1: r3(num(v.y1, w.H)), concreto: v.id != null && escV[v.id] ? escV[v.id] : null }; }) });
       });
     });
-    var est = {}; L.forEach(function (c) { est[c.id] = 1; }); var lineares = [], nv = 0, vedTerreo = [];
+    var est = {}; L.forEach(function (c) { est[c.id] = 1; }); var aguaFora = [], dem = L.filter(function (c) { return c.faseDemolida && String(c.faseDemolida) !== "Nenhum"; }).length, lineares = [], nv = 0, vedTerreo = [];
     arr(st.caixas).forEach(function (c) {
       if (!c || c.tipo !== "parede" || est[c.id] || !(num(c.comprimento, 0) > 0.05) || !(num(c.altura, 0) > 0.05)) return;
       var yb = num(c.cy, 0) - num(c.altura, 0) / 2, i = -1; PV.forEach(function (p, k) { if (p.y0 + p.H <= yb + 0.35) i = k; }); if (i < 0 && Math.abs(yb - PV[0].y0) > 0.5) return;
@@ -944,6 +1007,16 @@
       /* a que nasce no chão não carrega parede nenhuma, mas pesa na fundação (js/alvfundacao.js) */
       if (i < 0) { vedTerreo.push({ id: String(c.id), a: f.a, b: f.b, g: r3(num(cg.vedacao, CARGAS.vedacao) * num(c.espessura, 0.14) * Math.max(0, area) / f.L) }); return; }
       lineares.push({ id: String(c.id), pav: i, a: f.a, b: f.b, g: r3(num(cg.vedacao, CARGAS.vedacao) * num(c.espessura, 0.14) * Math.max(0, area) / f.L), nome: "Parede de vedação " + (++nv) + " sobre a laje do " + pavs[i].nome });
+    });
+    /* CAIXA D'ÁGUA do desenho: a água pesa como carga permanente (NBR 6120:2019, 3: reservatório que fica cheio quase sempre), 10 kN/m³, espalhada na base da caixa por duas linhas
+       em cruz. Vai para a laje que está logo abaixo dela; a cisterna no chão não carrega parede. */
+    arr(o.reservatorios).forEach(function (q, k) {
+      var P = num(q.volume_L, 0) * 0.01, d = Math.max(0.5, num(q.lado, 1)), nq = q.nome || "Caixa d'água", i = -1; PV.forEach(function (p, j) { if (p.y0 + p.H <= num(q.y, -1e9) + 0.35) i = j; }); if (i < 0) return;
+      if (!(P > 0)) {
+        aguaFora.push(nq + " (" + pavs[i].nome + ")");
+        out.avisos.push(nq + " sobre a laje do " + pavs[i].nome + (num(q.junto_L, 0) > 0 ? ": " + br(q.junto_L, 0) + " L de água em caixas que a peça não diz onde apoiam. O peso (" + br(q.junto_L * 0.01, 1) + " kN) NÃO entrou: desenhe as caixas separadas." : " sem volume na ficha: o peso da água NÃO entrou. Informe o volume no tipo da peça ou use uma caixa que tenha.")); return;
+      }
+      [[d / 2, 0], [0, d / 2]].forEach(function (v, e) { lineares.push({ id: String(q.id || "caixa" + k) + "-" + e, pav: i, a: { x: r3(q.x - v[0]), z: r3(q.z - v[1]) }, b: { x: r3(q.x + v[0]), z: r3(q.z + v[1]) }, g: P / 2 / d, agua: true, grupo: String(q.id || "caixa" + k), nome: nq + " de " + br(num(q.volume_L, 0), 0) + " L sobre a laje do " + pavs[i].nome }); });
     });
     /* externa = de um dos lados não há laje, ou a laje acaba sem chegar a outra parede (beiral, sacada). ⚠ Só com a laje a 30 cm, um beiral de 40 cm deixava a casa inteira "interna": a platibanda não pesava. */
     var noPav = PV.map(function (p) { return arr(st.caixas).filter(function (c) { return c && c.tipo === "parede" && num(c.comprimento, 0) > 0.05 && Math.abs(num(c.cy, 0) - num(c.altura, 0) / 2 - p.y0) < 0.8; }).map(function (c) { var f = eixoCaixa(c); return { a: f.a, E: eixoDe(f) }; }); });
@@ -958,7 +1031,8 @@
       });
       w.externa = fora[0] > 1 || fora[1] > 1;
     });
-    out.entrada = { obra: o.obra || "", material: o.material || "concreto", uso: uso, pavimentos: pavs, paredes: pars, lajes: lajes, lineares: lineares, vedacaoTerreo: vedTerreo, pontuais: arr(o.pontuais), vento: o.vento || { ativo: false }, platibanda: num(o.platibanda, 0), opcoes: o.opcoes || {} };
+    if (dem) out.avisos.push((dem > 1 ? dem + " paredes marcadas como demolidas entraram" : "Uma parede marcada como demolida entrou") + " no cálculo como estrutura. Tire a marca de Graute e armadura " + (dem > 1 ? "delas" : "dela") + " se não vão existir na obra pronta.");
+    out.entrada = { obra: o.obra || "", material: o.material || "concreto", uso: uso, pavimentos: pavs, paredes: pars, lajes: lajes, lineares: lineares, aguaFora: aguaFora, vedacaoTerreo: vedTerreo, pontuais: arr(o.pontuais), vento: o.vento || { ativo: false }, platibanda: num(o.platibanda, 0), opcoes: o.opcoes || {} };
     return out;
   }
   function eixoCaixa(c) { var L = num(c.comprimento, 0), co = Math.cos(num(c.rotY, 0)), si = Math.sin(num(c.rotY, 0)); function p(u) { return { x: r3(num(c.cx, 0) + u * co), z: r3(num(c.cz, 0) - u * si) }; } return { a: p(-L / 2), b: p(L / 2), L: L }; }
@@ -977,7 +1051,7 @@
   }
 
   var AlvEstrutural = { calcular: calcular, doModelo: doModelo, apoiosDaLaje: apoiosDaLaje, CARGAS: CARGAS, reducaoEsbeltez: reducaoEsbeltez, viga: viga, cortanteViga: cortanteViga, fvkJunta: fvkJunta, ftkJunta: ftkJunta, secao: secao, repartirVento: repartirVento, desaprumo: desaprumo, escolherBloco: escolherBloco,
-    cargasDasLajes: function (lajes, paredes, op) { return cargasDasLajes(lajes, arr(paredes).map(function (w) { var o = {}; Object.keys(w).forEach(function (k) { o[k] = w[k]; }); o.E = eixoDe(w); return o; }), op); },
+    cargasDasLajes: function (lajes, paredes, op, uso) { return cargasDasLajes(lajes, arr(paredes).map(function (w) { var o = {}; Object.keys(w).forEach(function (k) { o[k] = w[k]; }); o.E = eixoDe(w); return o; }), op, uso); }, SACADA: SACADA, PARAPEITO: PARAPEITO,
     esforcos: esforcos, estriboMinimo: estriboMinimo, estriboPara: estriboPara, grauteParede: grauteParede, grauteCinta: grauteCinta, direcoesDe: function (paredes) { return direcoesDe(arr(paredes).map(function (w) { return { E: eixoDe(w) }; })); },
     barrasPara: barrasPara, ferroDaPonta: ferroDaPonta, barrasNoFuro: barrasNoFuro, furoDaParede: furoDaParede, ancoragemVerga: ancoragemVerga, flechaVerga: flechaVerga, coefJ: coefJ, classes: classes, FONTE: FONTE, TABELAS: { FVK: FVK, FTK: FTK, JUNTA: JUNTA, PSI0: PSI0, PESO: PESO, CONCRETO: CONCRETO, CERAMICO: CERAMICO, CERAMICO_MACICA: CERAMICO_MACICA }, FYD: FYD };
   global.AlvEstrutural = AlvEstrutural;

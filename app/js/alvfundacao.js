@@ -48,7 +48,7 @@
     arr(r && r.trechos).filter(function (t) { return t.pav === 0; }).forEach(function (t) {
       var w = por[t.parede], dx = t.b.x - t.a.x, dz = t.b.z - t.a.z, L = Math.sqrt(dx * dx + dz * dz) || 1;
       if (!w) { w = por[t.parede] = { id: t.parede, nome: t.nome, t: t.t, dir: [dx / L, dz / L], o: [t.a.x - dx / L * t.s0, t.a.z - dz / L * t.s0], L: 0, trechos: [] }; ps.push(w); }
-      w.L = Math.max(w.L, t.s1); w.trechos.push({ s0: t.s0, s1: t.s1, G: t.G, Q: t.Q, Mw: arr(t.Mw).slice(), Md: arr(t.Mdes).slice(), Vw: arr(t.Vw).slice(), Vd: arr(t.Vdes).slice() });
+      w.L = Math.max(w.L, t.s1); w.trechos.push({ s0: t.s0, s1: t.s1, G: t.G, Q: t.Q, Ga: num(t.Ga, 0), Mw: arr(t.Mw).slice(), Md: arr(t.Mdes).slice(), Vw: arr(t.Vw).slice(), Vd: arr(t.Vdes).slice() });
     });
     /* a parede vai até a ponta desenhada, mesmo com porta encostada nela */
     arr(E && E.paredes).forEach(function (p) { var w = por[p.id]; if (w && p.a && p.b) w.L = Math.max(w.L, r3(Math.sqrt(Math.pow(p.b.x - p.a.x, 2) + Math.pow(p.b.z - p.a.z, 2)))); });
@@ -77,12 +77,14 @@
     o.ok = o.rigida && o.bielaOk && o.tau <= o.tauMax;
     return o;
   }
-  /* combinações: vertical inteira; com cada vento, a vertical inteira e só a permanente (a favorável) */
+  /* combinações: vertical inteira; com cada vento, a vertical inteira e só a permanente (a favorável). ⚠ 27/12/2026: na "só G" a água da caixa (Ga) sai, porque a caixa pode estar vazia
+     justo quando venta: ela segurava a ponta da fundação que o vento levanta */
+  function vertical(t, g, q) { return (t.G - (q ? 0 : num(t.Ga, 0))) * g + t.Q * q; }
   function combinacoes(nc) { var l = [{ nome: "G + Q", g: 1, q: 1, c: -1 }], i; for (i = 0; i < nc; i++) l.push({ nome: "vento " + (i + 1), g: 1, q: 1, c: i }, { nome: "vento " + (i + 1) + ", só G", g: 1, q: 0, c: i }); return l; }
   /* a carga em degraus iguais perde 1/n² do momento (2,8% com 6): a correção devolve o valor exato */
   function degraus(n) { return n * n / (n * n - 1); }
   function cargasDaParede(w, cb) {
-    var q = [], nd = 6; w.trechos.forEach(function (t) { var l = cargaLinear(t, t.G * cb.g + t.Q * cb.q, cb.c < 0 ? 0 : num(arr(t.M)[cb.c], 0) * degraus(nd)), T = t.s1 - t.s0; for (var j = 0; j < nd; j++) q.push({ x0: t.s0 + T * j / nd, x1: t.s0 + T * (j + 1) / nd, q: l[0] + (l[1] - l[0]) * (j + 0.5) / nd }); });
+    var q = [], nd = 6; w.trechos.forEach(function (t) { var l = cargaLinear(t, vertical(t, cb.g, cb.q), cb.c < 0 ? 0 : num(arr(t.M)[cb.c], 0) * degraus(nd)), T = t.s1 - t.s0; for (var j = 0; j < nd; j++) q.push({ x0: t.s0 + T * j / nd, x1: t.s0 + T * (j + 1) / nd, q: l[0] + (l[1] - l[0]) * (j + 0.5) / nd }); });
     return q;
   }
   /* AS SAPATAS TRABALHAM JUNTAS (27/12/2026, revisão do cálculo): cada parede sozinha tombava com vento forte e a conta antiga deixava o solo PUXAR
@@ -237,7 +239,7 @@
       function monta(g, q, c, peso) {
         var F = pl.novaCarga(); pl.nos.forEach(function (n, i) { F[i] = (peso * (G_CONC * h) + q * num(op.cargaPiso, 2.5)) * n.area; });
         D.paredes.forEach(function (w) { w.trechos.forEach(function (t) {
-          var L = t.s1 - t.s0, n = Math.max(4, Math.ceil(L / 0.1)), ds = L / n, l = cargaLinear(t, t.G * g + t.Q * q, c < 0 ? 0 : num(arr(t.M)[c], 0) * degraus(n));
+          var L = t.s1 - t.s0, n = Math.max(4, Math.ceil(L / 0.1)), ds = L / n, l = cargaLinear(t, vertical(t, g, q), c < 0 ? 0 : num(arr(t.M)[c], 0) * degraus(n));
           /* a carga entra no eixo da parede, em cima da linha de nós: o momento é o do eixo, a favor da segurança */
           for (var k = 0; k < n; k++) { var x = (k + 0.5) / n, v = (l[0] + (l[1] - l[0]) * x) * ds, p = pt(w, t.s0 + L * x); if (!pl.carga(F, p[0] - m.x0, p[1] - m.z0, v)) perdeu += v; }
         }); });
@@ -429,7 +431,7 @@
     o.paredes = D.paredes.map(function (w) {
       var v = {}, k, cheio = w.trechos.reduce(function (s, x) { return s + x.s1 - x.s0; }, 0); for (k in w) v[k] = w[k];
       v.trechos = w.trechos.map(function (x) {
-        var M = [], n = Math.max(arr(x.Mw).length, arr(x.Md).length), i, y = { s0: x.s0, s1: x.s1, G: x.G, Q: x.Q, Mw: x.Mw, Md: x.Md };
+        var M = [], n = Math.max(arr(x.Mw).length, arr(x.Md).length), i, y = { s0: x.s0, s1: x.s1, G: x.G, Q: x.Q, Ga: num(x.Ga, 0), Mw: x.Mw, Md: x.Md };
         /* a parede enterrada corre por baixo das portas: o peso desse pedaço vai para os trechos */
         if (prof > 0) y.G += prof * w.t * G_CONC * (x.s1 - x.s0) * (cheio > 0 ? Math.max(1, w.L / cheio) : 1);
         for (i = 0; i < n; i++) { var mw = num(arr(x.Mw)[i], 0), m = Math.abs(mw) + Math.abs(num(arr(x.Md)[i], 0)) + (Math.abs(num(arr(x.Vw)[i], 0)) + Math.abs(num(arr(x.Vd)[i], 0))) * (prof + h); if (Math.abs(mw) > 1e-9) vento = true; M.push((mw < 0 ? -1 : (mw > 0 ? 1 : (num(arr(x.Md)[i], 0) < 0 ? -1 : 1))) * m); }

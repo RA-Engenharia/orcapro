@@ -158,7 +158,7 @@
     /* piezométrica: atrás do muro no nível d'água; na FRENTE desce até o terreno da frente (cb + D) — não existe lâmina d'água plana até a frente; sob a base, rampa linear (a mesma carga da subpressão) */
     var nAg = num(ctx.nivelAgua, null), yFrente = Math.min(nAg == null ? 0 : nAg, cb + D);
     var agua = nAg != null && ctx.gsatOk !== false ? { modo: "piezo", pts: [-Lf + X0, yFrente, X0, yFrente, B + X0, nAg, xe, nAg] } : { modo: "nenhum" };
-    return Es.modelo({ perfil: flat, camadas: ctx.camadas, agua: agua, sobrecarga: sob, blocos: blocos, fundo: fundo });
+    return Es.modelo({ perfil: flat, camadas: ctx.camadas, agua: agua, sobrecarga: sob, blocos: blocos, fundo: fundo, trinca: ctx.trinca === "nao" ? null : "auto", trincaAgua: ctx.trinca === "agua" });   /* ⚠ trinca automática também no aterro coesivo atrás do muro (ver trincaDe em js/infcont.js) */
   }
   function global_(m, ctx, opc) {
     var Es = ES(), M = modeloGlobal(m, ctx, opc); if (M.ok === false && M.pendencias && !M.P) return { ok: false, pendencias: M.pendencias };

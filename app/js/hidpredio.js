@@ -480,7 +480,7 @@
       registroColuna(G, opAF);
     });
     if (out.prumadas.some(function (p) { return p.registro; })) decide("predio.registro_coluna", "Registro de gaveta no início de cada coluna de água fria (" + out.prumadas.filter(function (p) { return p.registro; }).map(function (p) { return p.registro; }).join(", ") + "), no barrilete, acima da laje de cobertura e a montante do 1º ramal (NBR 5626:2020, 6.5.12.4 a e b): o volante para o lado livre do shaft (fora das outras prumadas e das paredes); acima dele, a espera que o barrilete recebe. O registro na saída do reservatório entra com o barrilete (pendência predio.barrilete).");
-    if (out.prumadas.some(function (p) { return p.yBaseAF != null; })) decide("predio.valvula", "Válvula de descarga: o ramal exclusivo de cada bacia sai da coluna de água fria do shaft sob a laje (NBR 5626, 6.14.5) — a coluna termina " + f2(geo(par, "tocoAF")) + " m abaixo da ligação mais baixa (tampão / registro de limpeza; critério do projetista).");
+    if (out.prumadas.some(function (p) { return p.yBaseAF != null; })) decide("predio.valvula", "Válvula de descarga: o ramal exclusivo de cada bacia sai da coluna de água fria do shaft sob a laje (NBR 5626, 6.10.4.1) — a coluna termina " + f2(geo(par, "tocoAF")) + " m abaixo da ligação mais baixa (tampão / registro de limpeza; critério do projetista).");
 
     /* FRENTE H8 (21/10/2026): com a CAIXA D'ÁGUA no modelo, o barrilete (js/hidbarrilete.js) liga a espera acima do registro de cada
        coluna — a pendência predio.barrilete fecha (sem caixa, ela fica, e o Traçar automaticamente liga quando a caixa for posta) */

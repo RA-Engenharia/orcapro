@@ -1482,7 +1482,7 @@
           var fdE = colKit ? xAF : 0;
           var pE0 = { x: r4(base.x + tg.x * tE0 + nW.x * fdE), z: r4(base.z + tg.z * tE0 + nW.z * fdE) }, tE = K._int.tetoDe(estado, { x: r4(pE0.x - nW.x * geo(par, "embutir")), z: r4(pE0.z - nW.z * geo(par, "embutir")) }, piso);
           esperaAF = { x: pE0.x, y: colKit ? r4(Math.max(colKit.p1.y, colKit.p2.y)) : yEsperaAF(pE0, r4(tE.y - geo(par, "folga"))), z: pE0.z };
-          /* a prumada exclusiva da válvula (6.14.5) termina em espera PRÓPRIA, separada da do consumo do banheiro
+          /* a prumada exclusiva da válvula (NBR 5626, 6.10.4.1) termina em espera PRÓPRIA, separada da do consumo do banheiro
              (N23, 26/10/2026: antes se juntavam num tê — ver o "-afb" mais abaixo) */
           if (colKit) juntar = { de: { x: colKit.p1.x, y: esperaAF.y, z: colKit.p1.z }, tg: tg, dn: Math.max(num(colKit.dn, 0), B.MATERIAIS.pvc_soldavel.dn) };
           tetoA = tE;
@@ -3194,11 +3194,12 @@
         else pend("amb.ventilacao.terminal", "Terminal da ventilação a " + f2(hSaida) + " m do piso (altura de saída do projeto, editável): prolongar acima da cobertura conforme NBR 8160 4.3.5/4.3.6 — " + f2(tCob) + " m acima do telhado, " + f2(tLaje) + " m acima de laje utilizada, " + f2(tJan) + " m de janelas e portas" + (tVer != null ? " (ou " + f2(tVer) + " m acima da verga)" : "") + " — o RT confere na obra", [coluna.id].concat(idTerm ? [idTerm] : []), { tipo: "parametro", campo: "alturaSaidaVentilacao" });
         var tpC = topoVentilacao(estado, piso, tetoA, NR);
         if (!tpC.pend && tpC.y > coluna.p2.y + EPS) aviso("a cobertura do modelo pede o terminal a " + f2(tpC.y) + " m (" + tpC.origem + "): a altura de saída da ventilação (" + f2(hSaida) + " m do piso) fica abaixo — aumente-a", [coluna.id], { tipo: "parametro", campo: "alturaSaidaVentilacao" });
-        /* 4.3.11 / 4.3.12: a edificação precisa de UM ventilador primário DN 100 — não é a ventilação deste banheiro */
-        var dn100 = NR.regraVent("ventilador_predio_terreo_dn", "ventilação: ventilador primário da edificação (4.3.11/4.3.12)");
+        /* 4.3.11 (térreo): pelo menos UM ventilador prolongado acima da cobertura, sem DN mínimo no texto. 4.3.12 (dispensar o prolongamento dos
+           outros tubos de queda): aí sim um ventilador primário DN 100. O DN 100 no térreo é prática da RA (conferido no texto em 27/12/2026) */
+        var dn100 = NR.regraVent("ventilador_predio_terreo_dn", "ventilação: ventilador primário da edificação (4.3.12 e prática RA)");
         var temV100 = dn100 != null && novas.concat(arr(estado.instalacoes && estado.instalacoes.trechos)).some(function (t) { return (t.op == null || t.op === "trecho") && t.sistema === "ventilacao" && num(t.dn, 0) >= dn100; });
         /* 15/11/2026 (decisão do coordenador): a ventilação É traçada (coluna + terminal acima da cobertura, DN pela Tabela 8/2 — regra do RT de 18/10) e deixa de ser pendência; o DN 100 do 4.3.11 vira AVISO informativo (nunca força o DN da tabela) */
-        if (dn100 != null && !temV100) aviso("NBR 8160 4.3.11/4.3.12: a edificação precisa de um tubo ventilador primário DN " + dn100 + " (ligado ao ramal de uma bacia, à caixa de inspeção ou ao coletor, e prolongado acima da cobertura). A coluna de ventilação deste ambiente (DN " + dnCol + ", Tabela 8/2) já sobe até o terminal acima da cobertura; confirme com o RT se ela atende como primário ou se entra um DN " + dn100 + " à parte", ids);
+        if (dn100 != null && !temV100) aviso("ventilador da edificação: a NBR 8160 (4.3.11) pede pelo menos um tubo ventilador, sem fixar o diâmetro; a prática da RA é um primário DN " + dn100 + " (ligado ao ramal de uma bacia, à caixa de inspeção ou ao coletor, e prolongado acima da cobertura). A coluna de ventilação deste ambiente (DN " + dnCol + ", Tabela 8/2) já sobe até o terminal acima da cobertura; confirme com o RT se ela atende como primário ou se entra um DN " + dn100 + " à parte", ids);
         out.ventilacao = { dn: dnV, dnRamal: dnV, dnColuna: dnCol, tabela2: tab2, comprimento: r4(Ltot), minTransbordamento: minTransb, contato: melhor.c.P, tomada: { x: melhor.c.P.x, y: melhor.c.P.y, z: melhor.c.P.z, trecho: melhor.c.trecho, s: r4(melhor.c.s), ligacao: melhor.angMenor ? "juncao45" : "te90", acliveInicialPct: r4(melhor.aclive * 100), sMin: fatorDn != null && desc[0].dn ? r4(fatorDn * desc[0].dn / 1000) : null, limite: desc[0].limite, desconector: desc[0].ref },
                            coluna: coluna.id, parede: melhor.w ? melhor.w.id : null, topo: r4(coluna.p2.y), alturaSaida: hSaida, topoOrigem: "altura de saída da ventilação (" + f2(hSaida) + " m do piso, parâmetro)", terminal: idTerm, desconectores: melhor.c.dists, ramais: [], rasgos: rasg };
       }

@@ -54,16 +54,32 @@
   function pesoRevest(c) {
     var P = global.AlvTipos && AlvTipos.PESO, s = 0; if (!P) return 0; arr(c && c.tipoParede && c.tipoParede.camadas).forEach(function (k) { if (k.face !== "dentro" && k.face !== "fora") return; var m = Number(k.pesoM2); s += isFinite(m) && m > 0 ? m / 100 : (Number(k.e) || 0) * (P[k.material] || 0) / 100; }); return Math.round(s * 100) / 100;
   }
+  /* as peças que guardam água, com o volume e o tamanho da ficha: o peso da água entra nas paredes. ⚠ 27/12/2026: cisterna, boiler e reservatório retangular em cima da laje ficavam de fora, e o memorial
+     dizia que não havia caixa nenhuma. O retangular não tem volume na ficha: o motor avisa pelo nome. Peça demolida não pesa */
+  var RESERV = { "ra-caixa-dagua": "Caixa d'água", "hid-caixa-dagua": "Caixa d'água", "hid-reservatorio-tanque": "Reservatório tipo tanque", "hid-cisterna": "Cisterna", "hid-reservatorio-retangular": "Reservatório retangular",
+    "hid-boiler-eletrico": "Boiler elétrico", "hid-boiler-gas": "Boiler a gás", "hid-conjunto-reservatorios-motobomba": "Conjunto de reservatórios com motobomba", "hid-central-agua-boiler": "Central de água com boiler" };
+  function demolida(q) { return !!(q.faseDemolida && String(q.faseDemolida) !== "Nenhum"); }
+  function reservatoriosDe(st) {
+    var b = global.BIM; return arr(st && st.familias).filter(function (q) { return q && Object.prototype.hasOwnProperty.call(RESERV, String(q.famId)) && !demolida(q); }).map(function (q) {
+      var v = {}, i = q.inst || {}; try { v = (b && b.familiaAvaliar ? b.familiaAvaliar(q.famId, q.tipoId, i) : {}).valores || {}; } catch (e) { v = {}; }
+      var vol = Number(v.Volume_L != null ? v.Volume_L : v.Capacidade_L), l = Number(v.Diametro || v.Largura || v.Comprimento), nc = Number(v.N_caixas || v.Quantidade_reservatorios), junto = null;
+      /* peça que junta várias caixas: a ficha dá o volume de cada uma, mas não onde cada uma apoia */
+      if (nc > 0) { junto = nc * (Number(v.Volume_caixa_L || v.Volume_L) || 0) + (Number(v.Volume_boiler_L) || 0); vol = NaN; }
+      return { id: q.id, nome: RESERV[String(q.famId)], junto_L: junto, x: Number(q.x) || 0, y: Number(i.y != null ? i.y : q.y) || 0, z: Number(q.z) || 0, volume_L: isFinite(vol) ? vol : null, lado: isFinite(l) && l > 0.2 ? l : null };
+    });
+  }
   function rodar(st, vaos, f, op) {
     op = op || {}; var trocadas = {}, A = global.AlvEstrutural, U = global.AlvUnidades, fDe = global.AlvAssentamento3D && AlvAssentamento3D.familiaDe;
-    var m = A.doModelo(st, vaos, { material: f.material, uso: f.uso, fbk: f.fbkLista || null, platibanda: f.platibanda, lajeTipo: f.laje, espLaje: f.espLaje, obra: op.obra || "", niveis: op.niveis || [],
+    var m = A.doModelo(st, vaos, { material: f.material, uso: f.uso, fbk: f.fbkLista || null, platibanda: f.platibanda, lajeTipo: f.laje, espLaje: f.espLaje, reservatorios: op.reservatorios || reservatoriosDe(st), obra: op.obra || "", niveis: op.niveis || [],
       cargas: { revPiso: f.revPiso, q: f.q, qCob: f.qCob, telhado: f.telhado, revParede: f.revParede, vedacao: f.vedacao }, vento: f.ventoAtivo ? { ativo: true, v0: f.v0, categoria: f.categoria, s1: f.s1, s3: f.s3, vizinhanca: f.vizinhanca === "sim" } : { ativo: false }, opcoes: { argamassa: f.argamassa, lajeContinua: f.lajeContinua !== "nao" },
       revestDe: pesoRevest, familiaDe: function (c) { var fm = familiaPara(c, f, U, fDe), pp = null; try { pp = c.alvFamilia || (fDe ? fDe(c) : null); } catch (e) {} if (pp && pp !== fm && estrutural(U.familia(pp), f.material === "ceramico" ? "concreto" : "ceramico")) trocadas[c.id] = 1; return fm; }, larguraDe: function (id) { var k = U.familia(id), un = k && U.unidade(k.pecas.inteiro); return un ? un.l : 0; }, moduloDe: function (id) { var k = U.familia(id), un = k && U.unidade(k.pecas.inteiro); return un ? Math.round((un.c + 0.01) * 500) / 1000 : null; } });
     /* ⚠ a parede de outro material era calculada em silêncio com a família da tela */
     var nt = arr(m.entrada && m.entrada.paredes).filter(function (p) { return trocadas[p.id]; }).map(function (p) { return p.nome; }); if (nt.length) m.avisos.unshift((nt.length > 1 ? "Paredes " : "Parede ") + nt.slice(0, 8).join(", ") + (nt.length > 8 ? " e mais " + (nt.length - 8) : "") + ": o desenho é de bloco " + (f.material === "ceramico" ? "de concreto" : "cerâmico") + " e o cálculo está em bloco " + (f.material === "ceramico" ? "cerâmico" : "de concreto") + ". Acerte o campo Bloco em Material ou o tipo da parede.");
     if (!m.entrada) return { ok: false, m: m, r: null, erros: m.avisos.slice() };
-    var r = A.calcular(m.entrada), MP = global.AlvMapa, ds = MP && r.vento && r.vento.ativo && arr(r.trechos).length ? MP.piorDesloc(m.entrada, r) : null;
-    if (ds && !ds.passa) r.avisos.push("Deslocamento com o vento frequente acima do limite: topo com " + fmt(ds.max * 1000, 1) + " mm (limite " + fmt(ds.limite * 1000, 1) + ") e " + fmt(ds.entre * 1000, 1) + " mm entre pavimentos (limite " + fmt(ds.hEntre / 850 * 1000, 1) + "). Aumente ou distribua as paredes na direção do vento.");
+    var r = A.calcular(m.entrada), MP = global.AlvMapa, comV = MP && r.vento && r.vento.ativo && arr(r.trechos).length, ds = comV ? MP.piorDesloc(m.entrada, r) : null;
+    /* caso de vento que não deu para calcular não pode ficar calado */
+    if (comV && (!ds || ds.incompleto)) r.avisos.push("Deslocamento com o vento não conferido em todas as direções" + (ds ? ": " + ds.incompleto : ". Faltam paredes de contraventamento."));
+    if (ds && (ds.max > ds.limite + 1e-12 || ds.usoEntre > 1 + 1e-9)) r.avisos.push("Deslocamento com o vento frequente acima do limite: topo com " + fmt(ds.max * 1000, 1) + " mm (limite " + fmt(ds.limite * 1000, 1) + ") e " + fmt(ds.entre * 1000, 1) + " mm entre pavimentos (limite " + fmt(ds.hEntre / 850 * 1000, 1) + "). Aumente ou distribua as paredes na direção do vento.");
     return { ok: !!r.ok, m: m, r: r, erros: arr(r.erros) };
   }
 

@@ -872,10 +872,15 @@
         aviso(out.avisos, "info", "terminal de ventilação " + idT + ": conferir o afastamento de 4,00 m de janelas, portas e vãos (ou 1,00 m acima da verga) — NBR 8160:1999, 4.3.5", [idT], null);
       });
       if (pavs.length === 1 && G.ordemA.length) {
-        var dn100 = vRegra("ventilador_predio_terreo_dn");
-        if (dn100 != null) { var temV = GV.ordemA.some(function (x) { return num(GV.arestas[x].dn, 0) >= dn100; });
-          verif("ventilacao", "prédio térreo: ventilador DN " + dn100 + " (4.3.11)", temV ? 1 : 0, 1, "", null, temV, [temV ? "há ventilador DN ≥ " + dn100 : "nenhum ventilador DN ≥ " + dn100 + " prolongado acima da cobertura"], Nn.fonte("es8160.ventilacao_regras"));
-          if (!temV) aviso(out.avisos, "erro", "prédio de 1 pavimento sem tubo ventilador DN " + dn100 + " (NBR 8160:1999, 4.3.11)", [], { texto: "prolongar um ventilador DN " + dn100 + " acima da cobertura, ligado à caixa de inspeção, ao coletor, ao subcoletor ou ao ramal da bacia" }); }
+        /* ⚠ A 4.3.11 pede "pelo menos um tubo ventilador" ligado ao esgoto e prolongado acima da cobertura, SEM fixar o DN (texto conferido em
+           27/12/2026). O DN 100 é da 4.3.12, que é outra situação (dispensar o prolongamento dos demais tubos de queda). Exigir DN 100 aqui
+           reprovava casa térrea certa, com ventilador DN 75. Tubo solto do esgoto não conta; sem a cota da cobertura, basta terminar
+           acima de todo o esgoto (a altura exata do terminal é a verificação 4.3.6, logo acima). */
+        var yEsg = Math.max.apply(null, G.ordemA.map(function (x) { return Math.max(num(G.nos[G.arestas[x].de].y, -Infinity), num(G.nos[G.arestas[x].para].y, -Infinity)); }));
+        var yMin = cob && num(cob.cota, null) != null ? num(cob.cota, 0) : yEsg;
+        var temV = compInfo.some(function (c) { return c.tipo !== "solta" && Math.max.apply(null, c.nos.map(function (v) { return num(GV.nos[v].y, -Infinity); })) > yMin + EPS; });
+        verif("ventilacao", "prédio térreo: tubo ventilador até acima da cobertura (4.3.11)", temV ? 1 : 0, 1, "", null, temV, [temV ? "há ventilador ligado ao esgoto que passa da cobertura" : "nenhum ventilador ligado ao esgoto passa da cobertura"], Nn.fonte("es8160.ventilacao_regras"));
+        if (!temV) aviso(out.avisos, "erro", "prédio de 1 pavimento sem tubo ventilador até acima da cobertura (NBR 8160:1999, 4.3.11)", [], { texto: "prolongar um ventilador acima da cobertura, ligado à caixa de inspeção, ao coletor, ao subcoletor ou ao ramal da bacia" });
       }
       var frc = vRegra("complementar_fracao_dn_ramal");
       if (frc != null) compInfo.filter(function (c) { return c.tipo === "ramal"; }).forEach(function (c) {

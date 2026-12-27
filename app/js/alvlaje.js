@@ -29,6 +29,8 @@
   function arr(v) { return Array.isArray(v) ? v : []; }
   function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
   function br(v, n) { return Number(v).toFixed(n == null ? 2 : n).replace(".", ","); }
+  /* carga de uso da SACADA, em kN/m² (NBR 6120:2019, Tabela 10: residencial 2,5; comercial, corporativo e escritório 3). Balanço de piso é tratado como sacada; vale a maior entre esta e a do pavimento */
+  var SACADA = { residencial: 2.5, escritorio: 3, loja: 3, deposito: 3 };
   var BARRA = 1200, JUNTA = 0.12, VAO_MAX = 1.30, BAL_MAX = 1.5, CHEIO = 0.9, VAZIO = 0.1;
   var LADOS = ["v0", "u1", "v1", "u0"], OPOSTO = { u0: "u1", u1: "u0", v0: "v1", v1: "v0" };   /* na ordem das arestas do polígono (u0,v0) (u1,v0) (u1,v1) (u0,v1) */
 
@@ -141,18 +143,18 @@
     return Math.max(mx * (e1 && e2 ? 24 : e1 ? 128 / 9 : 8), Math.max(m0, m1) * (e1 && e2 ? 12 : 8)) / (L * L);
   }
   function vedacao(p, G, lin) {
-    var L = p.x === "u" ? p.du : p.dv, W = p.x === "u" ? p.dv : p.du, n = 0, kN = 0, ao = [], tr = [], inv = p.classe === "balanco" && p.apoio.charAt(1) === "1", faixa = Math.min(p.classe === "balanco" ? L : L / 2, W);   /* ⚠ a faixa que ajuda a carregar não passa da largura da laje */
+    var L = p.x === "u" ? p.du : p.dv, W = p.x === "u" ? p.dv : p.du, n = 0, kN = 0, ag = 0, ao = [], tr = [], inv = p.classe === "balanco" && p.apoio.charAt(1) === "1", faixa = Math.min(p.classe === "balanco" ? L : L / 2, W);   /* ⚠ a faixa que ajuda a carregar não passa da largura da laje */
     lin.forEach(function (r) {
       var a = G.f(r.a), b = G.f(r.b), du = Math.abs(b.u - a.u), dv = Math.abs(b.v - a.v), Lr = Math.sqrt(du * du + dv * dv), k = Math.max(2, Math.ceil(Lr / 0.05)), pts = [], i;
       for (i = 0; i < k; i++) { var t = (i + 0.5) / k, u = a.u + (b.u - a.u) * t, v = a.v + (b.v - a.v) * t, s = p.x === "u" ? u - p.u0 : v - p.v0; if (caiEm(p, u, v, 0.1)) pts.push({ s: Math.max(0, Math.min(L, inv ? L - s : s)), w: p.x === "u" ? v : u }); }
-      var dl = Lr / k; if (pts.length * dl < 0.1) return; n++; kN += pts.length * dl * r.g;
+      var dl = Lr / k; if (pts.length * dl < 0.1) return; n++; kN += pts.length * dl * r.g; if (r.agua) ag += pts.length * dl * r.g;
       if ((p.x === "u" ? du : dv) >= Lr * 0.7) { pts.forEach(function (q) { ao.push({ P: r.g * dl / faixa, s: q.s }); }); return; }   /* ao longo do vão: o peso dela na faixa */
       var ws = pts.map(function (q) { return q.w; }), z = { P: r.g, s: pts.reduce(function (m, q) { return m + q.s; }, 0) / pts.length, w0: Math.min.apply(null, ws), w1: Math.max.apply(null, ws) };
       /* cruza o vão. Dois pedaços da mesma linha (com uma porta no meio) são uma parede só; em outra posição do vão, somam */
       var ig = tr.filter(function (q) { return Math.abs(q.s - z.s) < 0.15 && (z.w0 >= q.w1 - 0.05 || z.w1 <= q.w0 + 0.05); })[0]; if (ig) { ig.P = Math.max(ig.P, z.P); ig.w0 = Math.min(ig.w0, z.w0); ig.w1 = Math.max(ig.w1, z.w1); } else tr.push(z);
     });
     if (!n) return { g: 0, ponta: 0 };
-    if (p.classe === "duas") return { g: kN / (L * W), ponta: 0, n: n };      /* duas direções: o peso espalhado no painel */
+    if (p.classe === "duas") return { g: kN / (L * W), ponta: 0, n: n, agua: ag };      /* duas direções: o peso espalhado no painel */
     if (p.classe === "balanco") { var M = 0, V = 0; ao.forEach(function (q) { M += q.P * q.s; V += q.P; }); return { g: Math.max(2 * M / (L * L), V / L), ponta: tr.reduce(function (m, q) { return m + q.P; }, 0), n: n }; }   /* balanço: as que cruzam vão todas para a ponta */
     var M12 = nomesXY(p), Le = vaoEf(p, p.x, p.h), dx = (L - Le) / 2; return { g: equivalente(ao.concat(tr).map(function (q) { return { P: q.P, s: q.s - dx }; }), Le, !!p.eng[M12.x1], !!p.eng[M12.x2]), ponta: 0, n: n };
   }
@@ -267,6 +269,7 @@
         ps.forEach(function (p) { p.ved = vedacao(p, G, arr(E.lineares).filter(function (r) { return r.pav === i && r.a && r.b; })); p._parapeito = o.parapeito; }); P.grupos.push({ laje: l, G: G, paineis: ps, vigota: vig, h: h }); P.paineis = P.paineis.concat(ps);
       });
       P.paineis.forEach(function (p) {
+        if (p.classe === "balanco" && !p.cobertura && p.q < num(SACADA[E.uso], 2.5)) { p.q = num(SACADA[E.uso], 2.5); p.sacada = true; }
         if (p.classe === "balanco") { var z = p.viz[p.apoio].filter(function (k) { return k.q.classe !== "pendente" && k.q.classe !== "balanco"; }), Lx = p.x === "u" ? p.du : p.dv; 
           /* ⚠ o balanço não tem outro apoio: precisa de laje atrás no comprimento TODO. Os 2/3 valem para a continuidade entre lajes; com um furo atrás de 1/3 dele, as barras daquele trecho acabavam no vazio */
           var atras = z.reduce(function (s, k) { return s + k.comp; }, 0), Sp = p.S[p.apoio].L; if (atras < Sp - 0.15) { p.classe = "pendente"; p.motivo = atras > 0.3 ? "balanço de " + br(Lx) + " m com laje do outro lado da parede só em " + br(atras) + " m dos " + br(Sp) + " m dele: o trecho sem laje atrás precisa de viga" : "balanço de " + br(Lx) + " m sem laje do outro lado da parede para segurar"; }
@@ -288,6 +291,8 @@
         var k = 0; P.paineis.forEach(function (p) { arr(p.det && p.det.posicoes).forEach(function (q) { q.id = "N" + (++k); q.elemento = p.nome; }); });
       }
       P.paineis.forEach(function (p) { if (p.classe === "pendente") out.avisos.push(P.nome + ", laje " + p.nome + " (" + br(p.du) + " x " + br(p.dv) + " m): " + p.motivo + ". Ficou sem armação."); else if (p.falha) out.avisos.push(P.nome + ", laje " + p.nome + ": não passa com " + br(p.h * 100, 0) + " cm (" + p.falha + ")." + (p.hSugerido ? " Com " + p.hSugerido + " cm passa." : p.curta != null ? " Encurte o balanço ou ponha apoio na ponta dele." : " Nem com 20 cm: diminua o vão.")); if (p.r && arr(p.r.pendencias).some(function (t) { return /^Altern/.test(t); })) alt.push(p.nome); });
+      /* ⚠ 27/12/2026: a caixa ocupa 1 m² e entra como se cobrisse o painel. Não há no programa conta de placa com carga num pedaço só: avisa em vez de dar o momento por certo */
+      P.paineis.forEach(function (p) { if (p.classe !== "pendente" && p.ved && p.ved.agua > 0) out.avisos.push(P.nome + ", laje " + p.nome + ": tem caixa d'água de " + br(p.ved.agua, 1) + " kN em cima. O peso entrou espalhado no painel inteiro, e debaixo da caixa o momento é maior que o desta conta. Apoie a caixa em vigas que descarregam nas paredes ou confira a armação ali à parte."); });
       if (alt.length) out.avisos.push(P.nome + ", laje " + alt.join(", ") + ": a sobrecarga passa de 5 kN/m² ou da metade da carga total. A conta usa a laje toda carregada; carregar um vão e outro não (NBR 6118, 14.7.1) fica para conferir à parte.");
       out.pavs.push(P);
     });

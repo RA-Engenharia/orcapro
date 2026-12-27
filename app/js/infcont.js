@@ -46,7 +46,7 @@
     var cp = num(def.comprimento, NaN); if (fin(cp) && cp > 0) o.comprimento = r3(Math.min(cp, 5000));
     if (def.premissas && typeof def.premissas === "object") { var pr = def.premissas, p = {};
       ["fsTalude", "fsTomb", "fsDesliz", "fsGlobal", "gammaConcreto", "gammaGabiao", "deltaBase", "adesaoBase", "sigAdm", "delta", "circuloMin"].forEach(function (k) { var v = num(pr[k], NaN); if (fin(v)) p[k] = r4(v); });
-      if (txt(pr.fonteFS)) p.fonteFS = txt(pr.fonteFS).slice(0, 200); if (pr.teoria === "coulomb") p.teoria = "coulomb"; o.premissas = p; }
+      if (txt(pr.fonteFS)) p.fonteFS = txt(pr.fonteFS).slice(0, 200); if (pr.teoria === "coulomb") p.teoria = "coulomb"; if (pr.trinca === "nao" || pr.trinca === "agua") p.trinca = pr.trinca; o.premissas = p; }
     if (def.muro && typeof def.muro === "object") { var mu = def.muro, m = { tipo: ["gravidade", "flexao", "gabiao"].indexOf(mu.tipo) >= 0 ? mu.tipo : "gravidade" };
       ["xPe", "cotaBase", "H", "B", "tc", "ar", "bp", "tb", "ts", "tsb", "D", "beta", "q", "passivoFator"].forEach(function (k) { var v = num(mu[k], NaN); if (fin(v)) m[k] = r3(v); });
       m.sentido = num(mu.sentido, 1) < 0 ? -1 : 1; if (mu.passivo === true) m.passivo = true; if (mu.passivoNoTombamento === true) m.passivoNoTombamento = true; if (mu.desprezarCoesao === true) m.desprezarCoesao = true; if (mu.alinhar === "frente") m.alinhar = "frente";
@@ -123,9 +123,12 @@
     var mid = sg > 0 ? ct : ct.slice().reverse();
     L.concat(mid, Rr).forEach(function (q) { out.push(q[0], q[1]); }); return out;
   }
+  /* trinca de tração no topo: AUTOMÁTICA, salvo quando o projetista a desliga. ⚠ sem ela, um corte vertical em solo coesivo dava FS até uns 30% MAIOR que o real, e nada
+     avisava (27/12/2026). Por isso seção salva antes desta escolha existir (sem a chave) também passa a ter a trinca. */
+  function trincaDe(p) { return p && p.trinca === "nao" ? null : "auto"; }
   function modeloDe(op, perfilFlat) {
     var Es = ES(), bl = blocosDe(op), pf = perfilFlat || perfilAnalise(op); if (bl.length) pf = perfilComMuro(op, pf);
-    return Es.modelo({ perfil: pf, camadas: op.camadas, agua: op.agua, sobrecarga: op.sobrecarga, fundo: op.fundo, blocos: bl, tamanhoMinCirculo: op.premissas && op.premissas.circuloMin });
+    return Es.modelo({ perfil: pf, camadas: op.camadas, agua: op.agua, sobrecarga: op.sobrecarga, fundo: op.fundo, blocos: bl, tamanhoMinCirculo: op.premissas && op.premissas.circuloMin, trinca: trincaDe(op.premissas), trincaAgua: !!(op.premissas && op.premissas.trinca === "agua") });
   }
   /* análise completa da seção (os dois métodos); o método de DESTAQUE é o da op. fsMin = premissa do projetista (op.premissas.fsTalude) */
   function analisar(op, opts) {
@@ -138,6 +141,13 @@
     out.FS = r.FS; var prm = op.premissas || {}; out.fsMin = op.muro && fin(prm.fsGlobal) ? prm.fsGlobal : (fin(prm.fsTalude) ? prm.fsTalude : null); out.criterio = op.muro && fin(prm.fsGlobal) ? "global (com muro)" : "talude";
     out.status = out.fsMin == null ? "pendente" : (r.FS >= out.fsMin ? "atende" : "abaixo");
     if (out.fsMin == null) out.pendencias.push("pendente: FS mínimo exigido (premissa do projetista, com a fonte; a NBR 11682 não está na biblioteca).");
+    /* o efeito da trinca é dito com número: o FS com ela e sem ela (só na análise completa; a busca rápida das sugestões não precisa) */
+    out.trinca = r.trinca || null;
+    if (prm.trinca === "nao") out.avisos.push("Trinca de tração DESLIGADA pelo projetista: em solo coesivo e corte íngreme o FS sai maior que o real.");
+    else if (r.trinca && !opts.busca) {
+      var M0 = modeloDe(op, opts.perfil); M0.trinca = 0; var r0 = Es.buscar(M0, out.metodo); out.fsSemTrinca = r0.ok ? r0.FS : null;
+      out.avisos.push("Trinca de tração de " + r.trinca.z.toFixed(2).replace(".", ",") + " m no topo" + (prm.trinca === "agua" ? ", cheia d'água" : ", seca") + ": FS " + r.FS.toFixed(3).replace(".", ",") + (r0.ok ? " (sem a trinca seria " + r0.FS.toFixed(3).replace(".", ",") + ")" : "") + "." + (prm.trinca === "agua" ? "" : " Se a trinca puder encher na chuva, analise também com ela cheia d'água."));
+    }
     ["bishop", "fellenius"].forEach(function (k) { if (out[k] && out[k].ok) out.avisos = out.avisos.concat(out[k].avisos.map(function (a) { return k + ": " + a; })); });
     return out;
   }
@@ -168,7 +178,7 @@
 
   /* ---------- a peça resolvida (o que o replay entrega ao estado) ---------- */
   function contexto(op) {
-    var p = op.premissas || {}, m = op.muro || {}, ctx = { cotaBase: m.cotaBase, camadas: op.camadas, beta: m.beta || 0, q: m.q || 0, nivelAgua: op.agua && op.agua.modo === "piezo" ? yPiezoEm(op, m) : null, X0: m.xPe || 0, fundoGlobal: op.fundo };
+    var p = op.premissas || {}, m = op.muro || {}, ctx = { cotaBase: m.cotaBase, camadas: op.camadas, beta: m.beta || 0, q: m.q || 0, nivelAgua: op.agua && op.agua.modo === "piezo" ? yPiezoEm(op, m) : null, X0: m.xPe || 0, fundoGlobal: op.fundo, trinca: p.trinca };
     return ctx;
   }
   function yPiezoEm(op, m) { var Es = ES(), P = Es.perfilDe(op.agua.pts); return P.n ? Es.yEm(P, num(m.xPe, 0), true) : null; }
@@ -224,7 +234,7 @@
   registrar();
 
   var InfCont = { VERSAO: 1, OPS: OPS, ehCont: ehCont, opContencao: opContencao, opApagar: opApagar, valida: valida, ultimas: ultimas, secaoDe: secaoDe, perfilDoTerreno: perfilDoTerreno, areasEntre: areasEntre, perfilAnalise: perfilAnalise, perfilComMuro: perfilComMuro, janelaVista: janelaVista, recorte: recorte,
-    modeloDe: modeloDe, analisar: analisar, contexto: contexto, muroEfetivo: muroEfetivo, resolver: resolver, resolverTodas: resolverTodas, linhas: linhas, registrar: registrar, LIMITE: LIMITE };
+    modeloDe: modeloDe, trincaDe: trincaDe, analisar: analisar, contexto: contexto, muroEfetivo: muroEfetivo, resolver: resolver, resolverTodas: resolverTodas, linhas: linhas, registrar: registrar, LIMITE: LIMITE };
   global.InfCont = InfCont;
   if (typeof module !== "undefined" && module.exports) module.exports = InfCont;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -39,6 +39,7 @@
     }
     h.push("<p>Materiais: concreto " + f(q.concreto, 2) + " m³; lastro " + f(q.lastro, 2) + " m³; fôrma " + f(q.forma, 1) + " m²; aço " + (kg ? f(kg * 1.1, 0) + " kg, o da lista de ferros com 10% de perda" : f(q.aco, 0) + " kg, com 10% de emendas e dobras") + (q.estacas ? "; " + q.estacas + " estacas (" + (R.estaca && R.estaca.ferro ? "concreto" : "concreto e ferro") + " da estaca fora desta conta)" : "") + ".</p>");
     if (arr(R.avisos).length) h.push('<div class="av"><ul>' + R.avisos.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></div>");
+    if (arr(R.paredes).some(function (w) { return arr(w.trechos).some(function (t) { return t.Ga > 0 && arr(t.M).length; }); })) h.push("<p>A água da caixa pesa na combinação com toda a carga. Na de vento só com a carga permanente ela não entra, porque a caixa pode estar vazia.</p>");
     h.push("<p>Não verificado: recalque por camadas e recalque diferencial; deslizamento da base e flexão da estaca pela força horizontal do vento (NBR 6122, 7.6.3); resistência do concreto da estaca pré-moldada, que é do fabricante. Referências da fundação: ABNT NBR 6118; ABNT NBR 6122:2022; BASTOS, P. S. S., Sapatas de fundação e Blocos de fundação, UNESP" + (R.solo && R.solo.kv && global.SolosProntos ? "; correlações do solo: " + esc(global.SolosProntos.FONTE) : "") + ".</p>");
     return h.join("");
   }

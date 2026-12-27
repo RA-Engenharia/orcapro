@@ -65,7 +65,7 @@
      norma (tabela af.aparelhos; a edição mora na fonte, não no js) nem vazão no catálogo Docol (31 duchas com vazao_L_min null). Sem vazão/peso o ponto
      derrubava o somatório a montante: no sobrado de referência 22 de 23 pontos ficavam com pressão PENDENTE por uma só
      ducha. A RA adota a vazão e o peso da linha do CHUVEIRO (0,20 L/s; 0,4 — o Manual Tigre 2025, p.67, já dá peso 0,4
-     à ducha). O ponto continua se chamando ducha_higienica (NÃO vira "chuveiro": senão entraria na verificação 6.14.5
+     à ducha). O ponto continua se chamando ducha_higienica (NÃO vira "chuveiro": senão entraria na verificação de conforto
      de queda da ducha de banho). Entra no memorial como critério do projetista. Prevalecem, nesta ordem:
      entrada.aparelhos[famInst] e entrada.pontosExtraAF (ficha do fabricante declarada pelo RT). */
   var ADOTADO_RA = { ducha_higienica: { tabela: "chuveiro", texto: "ducha higiênica: adotadas a vazão e o peso da linha do chuveiro da tabela de aparelhos da norma (a fonte vai junto, no ponto) — a tabela não tem a ducha e o fabricante não informa a vazão; decisão RA de 19/12/2026, substituir pela ficha do fabricante quando houver (entrada.pontosExtraAF)" } };
@@ -774,14 +774,16 @@
        Sem esta guarda o laço engordava o barrilete até o maior DN à toa
        (visto no primeiro teste: DN 110 num barrilete de 1,3 m colado na caixa). */
     ordem.forEach(function (nid) { var l = limiteNo(nid); if (nid !== src && l != null && cargaMinKpa(nid) < l) { impossivel[nid] = 1; semSaida.push({ no: nid, deficit: l - cargaMinKpa(nid), estatica: true }); } });
-    /* --- NBR 5626:2020, 6.14.5: queda de pressão na ducha ao abrir outro ponto (usada no laço e na verificação) */
+    /* --- CONFORTO: queda de pressão na ducha ao abrir outro ponto (usada no laço e na verificação).
+       ⚠ É critério da RA, não da norma: a NBR 5626:2020 não tem o item "6.14.5" que se citava aqui (a 6.14 acaba na 6.14.4;
+       conferido no texto em 27/12/2026). Por isso passar do limite é RECOMENDAÇÃO, nunca reprovação do projeto. */
     function hfAresta(eid, q) {
       var r = E[eid];
       /* bomba no caminho da ducha: a queda de pressão ao abrir outro ponto segue a CURVA (mais vazão → menos altura) */
       if (r && r.e.tipo === "bomba") { var eq0 = r.e.equipamento || {}; if (eq0.papel !== "bomba" || r.e.de !== eq0.entrada) return 0; var g0 = HPZ ? HPZ.ganho(eq0.famId, q) : null; return g0 && g0.H != null ? -g0.H : null; }
       if (!r || r.di == null) return null;
       if (!(q > 0)) return 0;
-      var e0 = r.e, ds = PD.distribuida(q, r.di, e0.tipo === "tubo" ? e0.comprimento : 0, e0.material, "ducha 6.14.5"); if (!ds) return null;
+      var e0 = r.e, ds = PD.distribuida(q, r.di, e0.tipo === "tubo" ? e0.comprimento : 0, e0.material, "ducha, conforto"); if (!ds) return null;
       var loc = arr(r.conexoes).reduce(function (s0, c) { return s0 + (c.leq_m != null ? c.leq_m * ds.J : (c.k != null ? H.perdaK(c.k, ds.v) : 0)); }, 0);
       return (e0.tipo === "tubo" ? ds.hf : 0) + loc;
     }
@@ -819,7 +821,7 @@
       var pior = null, dpPior = 0;
       ordem.forEach(function (nid) { if (nid === src || pendNo[nid] || impossivel[nid]) return; var dp = deficit(nid); if (dp > dpPior) { dpPior = dp; pior = nid; } });
       if (!pior) {
-        /* pressão atendida em todo ponto: a regra da ducha (6.14.5) também aumenta DN — no trecho COMUM à
+        /* pressão atendida em todo ponto: a regra da ducha (conforto) também aumenta DN — no trecho COMUM à
            ducha e ao ponto que mais derruba, o de maior perda (é o que o projetista faria) */
         var dv = duchaViolada(); if (!dv) break;
         var candD = dv.dq.pior.comum.filter(function (eid) { var r = E[eid]; return r && r.e.tipo === "tubo" && !r.travado && r.dnsPossiveis && r.dnsPossiveis.indexOf(r.dn) < r.dnsPossiveis.length - 1; });
@@ -828,7 +830,7 @@
         var camDv = caminho(dv.pd.no);
         candD = candD.filter(function (eid) { var k3 = camDv.indexOf(eid), teto = Infinity; for (var j = 0; j < k3; j++) if (E[camDv[j]].travado && opc.dnNaoAumentaAJusante !== false) teto = Math.min(teto, E[camDv[j]].dn); return E[eid].dnsPossiveis[E[eid].dnsPossiveis.indexOf(E[eid].dn) + 1] <= teto; });
         var guardaDi = {};
-        candD.forEach(function (eid) { var r = E[eid], dMax = r.dnsPossiveis[r.dnsPossiveis.length - 1]; guardaDi[eid] = r.di; r.di = di(r.e.material, dMax, "ducha 6.14.5") || r.di; });
+        candD.forEach(function (eid) { var r = E[eid], dMax = r.dnsPossiveis[r.dnsPossiveis.length - 1]; guardaDi[eid] = r.di; r.di = di(r.e.material, dMax, "ducha, conforto") || r.di; });
         /* ⚠ N23 (24/10/2026): o limite otimista é do PAR (ducha, o ponto que mais derruba) — só o trecho comum aos dois muda o quanto
            ESSE ponto derruba. Antes ele perguntava pelo pior de TODOS os pontos com o comum no máximo: o pior passava a ser outro (o
            lavatório do mesmo banheiro, com o ramal fora do comum) e a regra era abandonada ("sem saída"); a queda informada ficava
@@ -1120,16 +1122,16 @@
         if (!okG) aviso(out.avisos, SIS, "erro", "golpe de aríete no fechamento de " + pt.famInst + ": " + f2(dp) + " kPa > " + f2(lim) + " kPa" + (tcIn == null ? " (fechamento instantâneo, pior caso)" : ""), [pt.famInst],
                         { texto: "fechamento mais lento com o tempo informado pelo fabricante (opcoes.golpe." + pt.aparelho + ".tempoFechamento_s), reduzir a velocidade/aumentar o DN do ramal, ou dispositivo amortecedor (6.17.2)" });
       });
-      /* --- 6.14.5: com a ducha na vazão de projeto, abrir outro ponto não reduz a pressão nela > X % */
+      /* --- conforto (critério RA): com a ducha na vazão de projeto, abrir outro ponto não reduz a pressão nela > X % */
       out.pontos.filter(ehDucha).forEach(function (pd) {
         if (pd.vazao_ls == null || pd.status === "pendente") return;
-        if (!limDucha.ok) { ctx.consulta("af.ducha.queda_max_pct", null, "valor", "ducha " + pd.famInst); verif(pd.famInst, "queda de pressão na ducha ao abrir outro ponto (6.14.5)", null, null, "%", null, null, ["pendente: " + limDucha.motivo], null); return; }
+        if (!limDucha.ok) { ctx.consulta("af.ducha.queda_max_pct", null, "valor", "ducha " + pd.famInst); verif(pd.famInst, "queda de pressão na ducha ao abrir outro ponto (conforto, critério RA)", null, null, "%", null, null, ["pendente: " + limDucha.motivo], null); return; }
         var limD = num(ctx.consulta("af.ducha.queda_max_pct", null, "valor", "ducha " + pd.famInst).valor, 0), dq = duchaQueda(pd);
         if (!dq) return;
         var pior = dq.pior, okD = pior.q <= limD;
-        verif(pd.famInst, "queda de pressão na ducha ao abrir outro ponto (6.14.5)", pior.q, limD, "%", pior.q / limD, okD,
-              ["ducha " + pd.famInst + " sozinha na vazão de projeto: " + f2(dq.p1) + " kPa; com " + pior.pj.famInst + " aberto (o que mais derruba): " + f2(pior.p2) + " kPa → queda " + f2(pior.q) + " % ≤ " + f2(limD) + " % (NBR 5626:2020, 6.14.5)"], limDucha.fonte);
-        if (!okD) aviso(out.avisos, SIS, "erro", "ducha " + pd.famInst + ": abrir " + pior.pj.famInst + " derruba a pressão em " + f2(pior.q) + " % (máximo " + f2(limD) + " %)", [pd.famInst, pior.pj.famInst],
+        verif(pd.famInst, "queda de pressão na ducha ao abrir outro ponto (conforto, critério RA)", pior.q, limD, "%", pior.q / limD, okD ? true : null,
+              ["ducha " + pd.famInst + " sozinha na vazão de projeto: " + f2(dq.p1) + " kPa; com " + pior.pj.famInst + " aberto (o que mais derruba): " + f2(pior.p2) + " kPa → queda " + f2(pior.q) + " % ≤ " + f2(limD) + " % (critério de conforto da RA; a NBR 5626:2020 não fixa este limite)"], limDucha.fonte, okD ? "ok" : "recomendacao");
+        if (!okD) aviso(out.avisos, SIS, "aviso", "ducha " + pd.famInst + ": abrir " + pior.pj.famInst + " derruba a pressão em " + f2(pior.q) + " % (recomendado até " + f2(limD) + " %, conforto)", [pd.famInst, pior.pj.famInst],
                         { texto: "aumentar o DN do trecho comum (" + pior.comum.map(function (eid) { return E[eid] && E[eid].e.trecho; }).filter(function (v, i, a0) { return v != null && a0.indexOf(v) === i; }).join(", ") + ") ou dar à ducha um ramal próprio" });
       });
       /* --- 6.5.12.4: registros de setorização (barrilete e coluna) */

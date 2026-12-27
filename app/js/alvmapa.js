@@ -9,6 +9,7 @@
  *   AlvMapa.cena(m, cam)                            → { polis, setas, linhas } já no papel, do fundo para a frente    (cam = { w, h, giro, incl, zoom })
  *   AlvMapa.svg(m, cam)                             → figura para o memorial
  *   AlvMapa.deslocamentos(E, r, caso)               → { niveis, max, limite … }
+ *   AlvMapa.estabilidade(r)                         → { ok, gz, passa, casos … } estabilidade global (γz)
  *
  * COMO CADA NÚMERO VARIA
  *   · Carga: na base do trecho vale G + Q do cálculo; subindo, sai o peso da própria parede.
@@ -79,7 +80,8 @@
     var u = [0, 0, 0], g = [0, 0, 0], cs = V.casos[caso];   /* u = (x, z, giro) da laje; g = a inclinação dela, que continua no pavimento de cima */
     out.niveis.push({ z: 0, u: [0, 0, 0] }); out.pav = [];
     for (var p = 0; p < r.pavimentos.length; p++) {
-      var ks = r.trechos.filter(function (k) { return k.pav === p && Math.abs(k.Vw[caso]) + Math.abs(k.Mw[caso]) > 1e-9; }), el = elasticidade(r.material, r.pavimentos[p].bloco), h = V.niveis[p].z - base(r, p), K = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], fM = [0, 0, 0], fV = [0, 0, 0], F = 0, corte = 0;
+      /* ⚠ 27/12/2026: entram TODAS as paredes de contraventamento. Filtradas pela força, a única parede da outra direção (força zero, no eixo) sumia, a conta não fechava e o caso era pulado */
+      var ks = r.trechos.filter(function (k) { return k.pav === p && k.cv !== false; }), el = elasticidade(r.material, r.pavimentos[p].bloco), h = V.niveis[p].z - base(r, p), K = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], fM = [0, 0, 0], fV = [0, 0, 0], F = 0, corte = 0;
       ks.forEach(function (k) {
         var c = (k.b.x - k.a.x) / k.L, s = (k.b.z - k.a.z) / k.L, B = [c, s, ((k.a.x + k.b.x) / 2 - O.x) * s - ((k.a.z + k.b.z) / 2 - O.z) * c];
         for (var a = 0; a < 3; a++) { for (var b = 0; b < 3; b++) K[a][b] += k.sec.I * B[a] * B[b]; fM[a] += B[a] * k.Mw[caso]; fV[a] += B[a] * k.Vw[caso]; }
@@ -87,7 +89,8 @@
       });
       V.niveis.forEach(function (nv) { if (nv.pav >= p) F += nv.dir[cs.dir].F; });
       var EI = el.E * 1000, k0 = resolver(K, fM), kV = resolver(K, fV); if (!k0 || !kV || !(F > 0)) { out.motivo = "Faltam paredes de contraventamento para calcular o deslocamento."; return out; }
-      var dc = 1.2 * corte / (el.G * 1000) / F * fr, d0 = [dc * cs.u.x, dc * cs.u.z, 0], u0 = u.slice(), g0 = g.slice(); k0 = k0.map(function (v) { return v / EI * fr; }); kV = kV.map(function (v) { return v / EI * fr; });
+      /* corte: 1,2·V·h/(G·A). ⚠ 27/12/2026: faltava o h, e o andar saía até metade do que anda */
+      var dc = 1.2 * corte * h / (el.G * 1000) / F * fr, d0 = [dc * cs.u.x, dc * cs.u.z, 0], u0 = u.slice(), g0 = g.slice(); k0 = k0.map(function (v) { return v / EI * fr; }); kV = kV.map(function (v) { return v / EI * fr; });
       out.pav.push({ u0: u0, g0: g0, k0: k0, kV: kV, d0: d0, h: h, E: el.E, coef: el.coef });
       u = u0.map(function (v, i) { return v + g0[i] * h + k0[i] * h * h / 2 - kV[i] * h * h * h / 6 + d0[i]; }); g = g0.map(function (v, i) { return v + k0[i] * h - kV[i] * h * h / 2; });
       out.niveis.push({ z: V.niveis[p].z, u: u.slice() });
@@ -98,8 +101,38 @@
     r.trechos.forEach(function (k) { [k.a, k.b].forEach(function (q) { var h2 = out.pav[k.pav].h, a = out.em(k.pav, 0, q.x, q.z), b = out.em(k.pav, h2, q.x, q.z), m = Math.sqrt(b.x * b.x + b.z * b.z), e = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)); out.max = Math.max(out.max, m); if (e / (h2 / 850) > out.usoEntre) { out.usoEntre = e / (h2 / 850); out.entre = e; out.hEntre = h2; } }); });
     out.H = V.niveis[V.niveis.length - 1].z; out.limite = out.H / 1700; out.passa = out.max <= out.limite + 1e-12 && out.usoEntre <= 1 + 1e-9; out.ok = true; return out;
   }
-  /* o caso de vento que mais desloca */
-  function piorDesloc(E, r) { var m = null; arr(r.vento && r.vento.casos).forEach(function (c, i) { var d = deslocamentos(E, r, i); if (d.ok && (!m || d.max > m.max)) m = d; }); return m; }
+  /* o caso de vento que mais desloca. Um caso que não deu para calcular nunca vira "passa": fica `incompleto`, com o motivo */
+  function piorDesloc(E, r) {
+    var m = null, falta = null; arr(r.vento && r.vento.casos).forEach(function (c, i) { var d = deslocamentos(E, r, i); if (!d.ok) { falta = falta || d.motivo; return; } if (!m || d.max > m.max) m = d; });
+    if (m && falta) { m.passa = false; m.incompleto = falta; } return m;
+  }
+
+  /* ================================================================ ESTABILIDADE GLOBAL (NBR 16868-1:2020, 9.1.3, p. 25; γz da NBR 6118:2023, 15.5.3)
+   * O prédio inclina com o vento, a carga vertical sai do lugar e cria um momento a mais (ΔM). A norma aceita efeito de 2ª ordem de até 10% do de 1ª. γz = 1/(1 − ΔM/M)
+   * e o efeito de 2ª ordem é γz − 1, então o critério é γz ≤ 1,1, que dá ΔM/M ≤ 0,0909. ⚠ 27/12/2026: comparava ΔM/M com 0,10 e deixava passar γz de 1,111.
+   * · rigidez de 0,8·E·I nas paredes (9.1.4 b), aplicada também ao corte: a favor da segurança;
+   * · ΔM/M não depende da força do vento (as duas partes crescem juntas), então governa a combinação com mais carga: permanente e uso inteiros, majorados com os γ da combinação (r.gamas);
+   * · o peso de cada pavimento, com as paredes dele, entra na laje de cima dele, que é a que mais anda: a favor da segurança;
+   * · caso de vento que não deu para calcular = estabilidade não conferida, nunca "passa". */
+  var RIG_GLOBAL = 0.8, GZ_LIM = 1.1;
+  function estabilidade(r) {
+    var V = r.vento, gm = r.gamas || {}, GG = num(gm.g, 1.4), GQ = num(gm.q, 1.4), nP = r.pavimentos.length, out = { ok: false, casos: [], limite: 1 - 1 / GZ_LIM, gzLimite: GZ_LIM, rigidez: RIG_GLOBAL, gamas: { g: GG, q: GQ }, pavimentos: nP };
+    if (!V || !V.ativo) { out.motivo = "Vento desligado: ligue o vento para conferir a estabilidade global."; return out; }
+    var N = [], i, falta = null; for (i = 0; i <= nP; i++) N.push(0); r.trechos.forEach(function (k) { N[k.pav] += GG * k.G + GQ * k.Q; });
+    out.P = r.pavimentos.map(function (p, j) { return N[j] - N[j + 1]; });
+    V.casos.forEach(function (cs, c) {
+      var d = deslocamentos(null, r, c, 1); if (!d.ok) { falta = falta || d.motivo; return; }
+      /* Mp = o da platibanda, que as paredes também recebem: sem ele o memorial mostrava dois momentos do vento */
+      var M = 0, dM = 0; V.niveis.forEach(function (nv) { M += nv.dir[cs.dir].F * nv.z + num(nv.dir[cs.dir].Mp, 0); }); M *= GQ;
+      for (var p = 0; p < nP; p++) {
+        var s = 0, u = 0; r.trechos.forEach(function (k) { if (k.pav !== p) return; var q = d.em(p, d.pav[p].h, (k.a.x + k.b.x) / 2, (k.a.z + k.b.z) / 2), g = k.G + k.Q; u += g * Math.abs(q.x * cs.u.x + q.z * cs.u.z); s += g; });
+        dM += out.P[p] * (s > 0 ? u / s : 0) * GQ / RIG_GLOBAL;
+      }
+      var x = M > 0 ? dM / M : 0; out.casos.push({ caso: c, dir: cs.dir, M: M, dM: dM, rel: x, gz: x < 1 ? 1 / (1 - x) : Infinity });
+    });
+    if (falta || !out.casos.length) { out.motivo = falta || "Nenhuma direção de vento para conferir."; return out; }
+    out.pior = out.casos.reduce(function (a, b) { return b.rel > a.rel ? b : a; }); out.gz = out.pior.gz; out.rel = out.pior.rel; out.segunda = out.gz - 1; out.passa = out.gz <= GZ_LIM + 1e-9; out.ok = true; return out;
+  }
 
   /* ================================================================ O MAPA */
   function mapa(E, r, o) {
@@ -147,7 +180,9 @@
     if (out.maior && vmax > 0) N.push("Maior: " + br(vmax, out.casas) + " " + out.un + (out.maior.nome ? ", " + (laje ? "laje " : "parede ") + out.maior.nome + ", " + pn : "") + ".");
     if (M.id === "tracao" && !(vmax > 0)) N.push("Nenhuma parede fica tracionada neste caso.");
     if (M.id === "tracao" && vmax > 0) { var fer = r.trechos.filter(function (k) { return k.tracao && k.tracao.As > 0; }).length; N.push(fer ? fer + (fer > 1 ? " trechos precisam" : " trecho precisa") + " de ferro na ponta: a bitola está na tabela de paredes." : "A junta aguenta essa tração: não precisa de ferro."); }
-    if (D) { N.push("Topo: " + mm(D.max) + "; limite H/1700 = " + mm(D.limite) + ". Entre pavimentos: " + mm(D.entre) + "; limite Hi/850 = " + mm(D.hEntre / 850) + ". " + (D.passa ? "Passa." : "Não passa.")); N.push("Vento frequente, 30% do vento de projeto; limites da NBR 6118:2014, Tabela 13.3. Desenho deformado ampliado " + br(amp, 0) + " vezes. Parede sem fissura, E = " + D.pav[0].coef + " fpk."); }
+    if (D) { N.push("Topo: " + mm(D.max) + "; limite H/1700 = " + mm(D.limite) + ". Entre pavimentos: " + mm(D.entre) + "; limite Hi/850 = " + mm(D.hEntre / 850) + ". " + (D.passa ? "Passa." : "Não passa.")); N.push("Vento frequente, 30% do vento de projeto; limites da NBR 16868-1:2020, 10.3.3. Desenho deformado ampliado " + br(amp, 0) + " vezes. Parede sem fissura, E = " + D.pav[0].coef + " fpk.");
+      var EG = r.estabilidade; if (EG && EG.ok) N.push("Estabilidade global: γz " + (isFinite(EG.gz) ? "= " + br(EG.gz, 3) : "sem valor, a estrutura tomba") + ", limite 1,10. A carga vertical fora do lugar soma " + (isFinite(EG.gz) ? br(EG.segunda * 100, 1) : "mais de 100") + "% ao efeito do vento; a norma aceita 10%. " + (EG.passa ? "Passa." : "Não passa.") + (EG.pavimentos < 4 ? " Com menos de quatro pavimentos o γz é só um indicador." : ""));
+      else if (EG) N.push("Estabilidade global não conferida: " + (EG.motivo || "faltam dados")); }
     if (M.id === "vento") N.push("Pressão dinâmica vezes o coeficiente de arrasto " + br(r.vento.ca, 2) + ". A seta é a força que entra em cada laje. O vento age também pelo lado oposto, com a mesma força.");
     if (M.id === "compressao") N.push("Valor de cálculo, antes da redução por esbeltez.");
     out.ok = true; return out;
@@ -180,7 +215,7 @@
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + " " + H + '" width="100%" font-family="Arial,Helvetica,sans-serif" data-alvmapa="' + m.modo + '">' + s.join("") + "</svg>";
   }
 
-  var AlvMapa = { MODOS: MODOS, modo: modo, opcoes: opcoes, mapa: mapa, cena: cena, svg: svg, cor: cor, marcas: marcas, noPonto: noPonto, deslocamentos: deslocamentos, piorDesloc: piorDesloc, elasticidade: elasticidade, carga: carga, momento: momento, cortante: cortante, tensoes: tensoes, PSI1V: PSI1V };
+  var AlvMapa = { MODOS: MODOS, modo: modo, opcoes: opcoes, mapa: mapa, cena: cena, svg: svg, cor: cor, marcas: marcas, noPonto: noPonto, deslocamentos: deslocamentos, estabilidade: estabilidade, piorDesloc: piorDesloc, elasticidade: elasticidade, carga: carga, momento: momento, cortante: cortante, tensoes: tensoes, PSI1V: PSI1V };
   global.AlvMapa = AlvMapa;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvMapa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

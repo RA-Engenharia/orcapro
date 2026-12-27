@@ -44,8 +44,15 @@
   /* ================================================================ DADOS */
   function frame(c) { return { cx: num(c.cx, 0), cz: num(c.cz, 0), co: Math.cos(num(c.rotY, 0)), si: Math.sin(num(c.rotY, 0)), L: num(c.comprimento, 0), H: num(c.altura, 0), t: num(c.espessura, 0), y0: num(c.cy, 0) - num(c.altura, 0) / 2 }; }
   function mundo(f, u, w) { return [f.cx + u * f.co + w * f.si, f.cz - u * f.si + w * f.co]; }
+  /* a força do ferro de um furo. No bloco cerâmico a barra grossa rende menos: acima de 10 mm vale 0,75 e de 16 em diante 0,5: o mesmo fator de barrasPara em js/alvestrutural.js */
+  function forcaFerro(q, cer) { var fi = num(q && q.fi, 0); return num(q && q.n, 0) * fi * fi * (cer ? (fi >= 16 ? 0.5 : (fi > 10 ? 0.75 : 1)) : 1); }
+  /* o ferro que o furo já tem: o do cálculo, ou o escolhido em Graute e armadura da parede dele */
+  function ferroDoPonto(ws, pt) { if (pt.semFerro) return null; if (pt.n) return { n: pt.n, fi: pt.fi, rotulo: pt.rotulo }; if (pt.tipo === "cálculo") return null; var w = arr(ws).filter(function (k) { return k.id === pt.parede; })[0], c = w && w.g && w.g.cfg; return c ? { n: num(c.barras, 1), fi: num(c.bitola, 10), rotulo: num(c.barras, 1) + "φ" + String(num(c.bitola, 10)).replace(".", ",") } : null; }
+  /* põe no furo o ferro que o cálculo pede (ex). ⚠ 27/12/2026: o do cálculo entrava por cima do escolhido, e um Ø16 virava Ø10. Fica o mais forte; exige guarda o que o cálculo pediu, que é o que desce */
+  function porFerro(ws, pt, ex, cer) { var t = ferroDoPonto(ws, pt), f = t && forcaFerro(t, cer) >= forcaFerro(ex, cer) - 1e-6 ? t : ex; if (!pt.exige || forcaFerro(ex, cer) > forcaFerro(pt.exige, cer)) pt.exige = { n: ex.n, fi: ex.fi, rotulo: ex.rotulo }; pt.calculo = true; pt.n = f.n; pt.fi = f.fi; pt.rotulo = f.rotulo; delete pt.semFerro; }
+  function noVao(ws, x, z) { return arr(ws).some(function (w) { var dx = x - w.f.cx, dz = z - w.f.cz, s = dx * w.f.co - dz * w.f.si + w.f.L / 2, t = dx * w.f.si + dz * w.f.co; return Math.abs(t) < w.l / 2 && arr(w.entrada.vaos).some(function (v) { return s > v.x0 && s < v.x1; }); }); }
   function montar(st, vaos, o) {
-    o = o || {}; var A = dep("AlvAssentamento", "./alvassentamento.js"), A3 = dep("AlvAssentamento3D", "./alvassentamento3d.js"), BG = dep("BimGraute", "./bimgraute.js"), P = PL(), m = o.modelo, out = { ok: false, pavs: [], avisos: [], entrada: m && m.entrada, resultado: o.resultado || null };
+    o = o || {}; var A = dep("AlvAssentamento", "./alvassentamento.js"), A3 = dep("AlvAssentamento3D", "./alvassentamento3d.js"), BG = dep("BimGraute", "./bimgraute.js"), P = PL(), m = o.modelo, out = { ok: false, pavs: [], avisos: [], entrada: m && m.entrada, resultado: o.resultado || null, ceramico: /^ceramico/.test(String((o.resultado && o.resultado.material) || (m && m.entrada && m.entrada.material) || "")) };
     if (!A || !A3 || !BG || !P || !U()) { out.avisos.push("Os motores de assentamento não carregaram."); return out; }
     if (!m || !m.entrada) { out.avisos.push("Nenhuma parede marcada como alvenaria estrutural."); return out; }
     var nomeDe = m.paredes;
@@ -75,7 +82,7 @@
             var x = q[0].x + dx / d * (0.1 + nf * mo), z = q[0].z + dz / d * (0.1 + nf * mo), livres = pts.filter(function (pt) { return usados.indexOf(pt) < 0; }), me = perto(livres, x, z, nf ? mo * 0.55 : 0.25), ce, r;
             for (r = 0; !me && r < 3; r++) { ce = P.celulaDe(ws, x + dx / d * mo * 0.5 * r, z + dz / d * mo * 0.5 * r, nf ? mo * 0.6 : 0.25); if (!ce || perto(usados, ce.x, ce.z, 0.05)) continue; me = perto(pts, ce.x, ce.z, 0.05); if (!me) { me = { parede: k.parede, x: ce.x, z: ce.z, pts: ce.pts, tipo: "cálculo", rotulo: "" }; pts.push(me); } }
             if (!me) { falta++; continue; }
-            usados.push(me); me.rotulo = B.textoFuro || B.texto; me.calculo = true; me.n = B.porFuro || B.n; me.fi = B.fi;
+            usados.push(me); porFerro(ws, me, { n: B.porFuro || B.n, fi: B.fi, rotulo: B.textoFuro || B.texto }, out.ceramico);
           }
           if (falta) out.avisos.push("Parede " + k.nome + ", " + p.nome + ": não achei furo para " + (falta < num(B.furos, 1) ? "parte do" : "o") + " ferro da ponta (" + B.texto + ").");
         });
@@ -93,12 +100,33 @@
         }); });
         if (!nv) out.avisos.push("Parede " + v.nome + ", " + p.nome + ": o apoio da viga de concreto pede furos grauteados e não achei furo ali.");
       });
-      ws.forEach(function (w) { w.pts = pts.map(function (q) { var dx = q.x - w.f.cx, dz = q.z - w.f.cz, s = dx * w.f.co - dz * w.f.si, t = dx * w.f.si + dz * w.f.co; return Math.abs(t) < w.l / 2 && Math.abs(s) < w.f.L / 2 + w.l / 2 ? { s: s + w.f.L / 2, q: q } : null; }).filter(Boolean).sort(function (a, b) { return a.s - b.s; }); });
       return { i: i, nome: p.nome, H: p.altura, espLaje: p.espLaje, paredes: ws, telas: telas, pontos: pts, bloco: o.resultado && o.resultado.pavimentos[i] ? o.resultado.pavimentos[i].bloco : null };
     });
+    continuidade(out);
+    out.pavs.forEach(function (p) { var pts = p.pontos; p.paredes.forEach(function (w) { w.pts = pts.map(function (q) { var dx = q.x - w.f.cx, dz = q.z - w.f.cz, s = dx * w.f.co - dz * w.f.si, t = dx * w.f.si + dz * w.f.co; return Math.abs(t) < w.l / 2 && Math.abs(s) < w.f.L / 2 + w.l / 2 ? { s: s + w.f.L / 2, q: q } : null; }).filter(Boolean).sort(function (a, b) { return a.s - b.s; }); }); });
     out.ok = out.pavs.some(function (p) { return p.paredes.length > 0; });
     if (!out.ok) out.avisos.push("Nenhuma parede pôde ser paginada.");
     return out;
+  }
+  /* O FERRO DO CÁLCULO ATRAVESSA A LAJE (27/12/2026): a barra que segura a tração do vento num andar só trabalha se continuar no mesmo furo até a fundação. De cima para baixo: o furo de
+     baixo que não tinha ferro, ou tinha menos, recebe o do andar de cima; onde não há furo no mesmo lugar (vão, parede que não desce), o caderno avisa em vez de desenhar um ferro solto. Furo do peitoril ou da soleira não serve: a janela corta a barra. */
+  var TOL_PRUMO = 0.06;
+  function continuidade(d) {
+    var P = PL(), i, cer = d.ceramico;
+    for (i = d.pavs.length - 1; i > 0; i--) {
+      var a = d.pavs[i], b = d.pavs[i - 1], solto = {};
+      a.pontos.forEach(function (q) {
+        if (!q.calculo) return; var me = null, md = TOL_PRUMO, ce;
+        function acha(x, z, tol) { md = tol; b.pontos.forEach(function (k) { var e = Math.sqrt((k.x - x) * (k.x - x) + (k.z - z) * (k.z - z)); if (e < md && !noVao(b.paredes, k.x, k.z)) { md = e; me = k; } }); }
+        acha(q.x, q.z, TOL_PRUMO); if (!me && (ce = P.celulaDe(b.paredes, q.x, q.z, TOL_PRUMO)) && noVao(b.paredes, ce.x, ce.z)) ce = null;
+        /* o mesmo furo pode já ter ferro com o centro a mais de 6 cm da barra de cima: criar outro ponto contava o furo duas vezes */
+        if (!me && ce) acha(ce.x, ce.z, 0.05);
+        if (!me && ce) { me = { parede: ce.parede || q.parede, x: ce.x, z: ce.z, pts: ce.pts, tipo: "cálculo", rotulo: "" }; b.pontos.push(me); }
+        if (!me) { var w = a.paredes.filter(function (k) { return k.id === q.parede; })[0], n = w ? w.nome : "?"; solto[n] = (solto[n] || 0) + 1; return; }
+        porFerro(b.paredes, me, q.exige || q, cer); me.desce = true;
+      });
+      Object.keys(solto).forEach(function (n) { d.avisos.push("Parede " + n + ", " + a.nome + ": " + (solto[n] > 1 ? solto[n] + " furos com ferro do cálculo não têm" : "um furo com ferro do cálculo não tem") + " furo no mesmo lugar no " + b.nome + ". O ferro tem de continuar até a fundação: alinhe as paredes e os vãos dos dois andares ou ancore a barra na viga de baixo."); });
+    }
   }
   function tipoPeca(p) { if (p.papel !== "meio-cortado" && !p.serrada && p.corte && /comprimento/.test(p.corte)) return "cortado"; if (p.papel === "meio-cortado") return "meio"; if (p.papel === "canaleta-j") return "canaleta-j"; if (/canaleta/.test(p.papel)) return "canaleta"; return p.papel; }
   function cor(t) { var C = PL().CORES[t]; return C || PL().CORES.inteiro; }
@@ -467,13 +495,35 @@
     return l;
   }
 
+  /* ================================================================ PAVIMENTO TIPO (27/12/2026, estudo do edifício de alvenaria: oito andares iguais davam oito jogos de folhas)
+     Dois andares dividem a folha quando TUDO o que ela mostra é igual: nome e lugar das paredes, blocos, vãos, graute, ferro, vergas, telas, altura e a resistência do bloco.
+     ⚠ A assinatura leva o ferro que sai no desenho, não a carga: a carga muda em todo andar e não aparece na folha. Mudou um ferro, o andar sai do grupo e ganha folha própria. */
+  function assinaPav(d, p) {
+    var nome = {}, t = function (o) { return JSON.stringify(o, function (k, v) { if (k === "id" || k === "vaoId" || k === "c") return typeof v === "number" ? Math.round(v * 1000) / 1000 : undefined; if (typeof v === "number") return Math.round(v * 1000) / 1000; return typeof v === "string" && nome[v] ? nome[v] : v; }); };
+    p.paredes.forEach(function (w) { nome[w.id] = w.nome; }); var b = p.bloco || {};
+    return t([p.H, p.espLaje, b.fbk, b.fa, b.fgk, b.fpk, p.telas, p.pontos.length]) + p.paredes.slice().sort(function (a, z) { return natural(a.nome, z.nome); }).map(function (w) {
+      return t([w.nome, w.familia, w.l, w.f.cx, w.f.cz, w.f.co, w.f.si, w.f.L, w.f.H, w.entrada, w.pag, w.g && w.g.cfg, w.telas, w.pts, w.pag.vergas.map(function (v) { var r = v.tipo === "verga" ? vergaDe(d, p, w, v) : null; return r ? [r.ok, r.tipo, r.fiadas, r.h, r.apoio, r.barras, r.pele, r.estribo, r.ancoragem && r.ancoragem.dobra, r.viga && [r.viga.ap, r.viga.contato, arr(r.viga.posicoes).map(function (q) { return [q.phi, q.qtd, q.comprimentoCm, q.s]; })]] : 0; })]);
+    }).join("|");
+  }
+  function nomeTipo(l) {
+    var n = l.length, o = l.map(function (p) { var m = /^(\d+)º pavimento$/i.exec(p.nome); return m ? Number(m[1]) : null; }); if (n === 1) return l[0].nome;
+    if (o.every(function (x, i) { return x != null && (!i || x === o[i - 1] + 1); })) return "pavimento tipo (" + o[0] + "º " + (n > 2 ? "ao" : "e") + " " + o[n - 1] + "º)";
+    var s = l.slice(0, -1).map(function (p) { return p.nome; }).join(", ") + " e " + l[n - 1].nome; return "pavimento tipo (" + (s.length > 44 ? n + " iguais, de " + l[0].nome + " a " + l[n - 1].nome : s) + ")";
+  }
+  /* → um por folha: o andar que serve de modelo, com o nome do grupo e `iguais` = os andares que ele representa */
+  function pavsTipo(d, ps) {
+    var g = {}, o = []; ps.forEach(function (p) { var k = assinaPav(d, p); if (g[k]) g[k].push(p); else { g[k] = [p]; o.push(g[k]); } });
+    return o.map(function (l) { var c = {}; Object.keys(l[0]).forEach(function (k) { c[k] = l[0][k]; }); c.nome = nomeTipo(l); c.iguais = l; return c; });
+  }
+
   /* ================================================================ O CADERNO */
   function gerar(d, op) {
     op = op || {}; var A = AP(), P = PR(), avisos = arr(d && d.avisos).slice(); if (!d || !d.ok) return { ok: false, folhas: [], avisos: avisos.length ? avisos : ["Sem parede para desenhar."] };
     if (!A || !P) return { ok: false, folhas: [], avisos: ["O motor de pranchas não carregou."] };
     var E = A.estilo(op.padrao), geo = P.geometria(fmtDe(op), "paisagem", "RA"), ps = d.pavs.filter(function (p) { return p.paredes.length; }), q = quantidades(d), defs = [], c0 = { d: d, q: q, geo: geo, avisos: avisos, fam: ps[0].paredes[0].familia, parcial: !!(d.entrada.opcoes && d.entrada.opcoes.argamassa === "parcial") };
     var vgs = []; try { vgs = AR() ? AR().vergas(d) : []; } catch (e) { avisos.push("O detalhamento das vergas não saiu: " + (e && e.message)); }
-    ps.forEach(function (p) {
+    /* op.porPavimento: um jogo por andar mesmo que iguais (o teste compara os dois) */
+    (op.porPavimento ? ps : pavsTipo(d, ps)).forEach(function (p) {
       defs.push({ id: "f1-" + p.i, titulo: "1ª FIADA - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, 1); } }); defs.push({ id: "f2-" + p.i, titulo: "2ª FIADA - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, 2); } });
       /* a fiada de respaldo só ganha folha quando há canaleta J: sem ela, o respaldo é a mesma canaleta U em toda parede */
       if (p.paredes.some(function (w) { return w.pag.canaletaJ; })) defs.push({ id: "fr-" + p.i, titulo: "FIADA DE RESPALDO - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, "respaldo"); } });
@@ -533,7 +583,7 @@
     return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + esc(titulo || "Caderno de montagem") + '</title><style>' + cs + 'body{margin:0;background:#5b6470;font-family:Arial,Helvetica,sans-serif}.f{background:#fff;margin:14px auto;width:96vw;box-shadow:0 2px 12px rgba(0,0,0,.35)}.f svg{display:block;width:100%;height:auto}.b{position:sticky;top:0;background:#0D1420;color:#fff;padding:8px 14px;display:flex;gap:12px;align-items:center;z-index:2;font-size:14px}.b button{font:inherit;padding:5px 12px;border:0;border-radius:6px;background:#1463C7;color:#fff;cursor:pointer}@media print{.b{display:none}body{background:#fff}.f{margin:0;box-shadow:none;page-break-after:always;overflow:hidden}' + pr1 + '}</style></head><body><div class="b"><b>' +
       esc(titulo || "Caderno de montagem") + "</b><span>" + folhas.length + (folhas.length > 1 ? " folhas " : " folha ") + Object.keys(us).sort().join(" e ") + '</span><button onclick="window.print()">Imprimir ou salvar em PDF</button></div>' + folhas.map(function (f) { return '<div class="f ' + (f.formato || "A1") + '">' + f.svg + "</div>"; }).join("") + "</body></html>";
   }
-  var AlvCaderno = { montar: montar, gerar: gerar, quantidades: quantidades, html: html, folhasDe: folhasDe, CANETA: { caixa: caixa, poli: poli, ferro: ferro, bola: bola, livreTx: livreTx }, tipoPeca: tipoPeca, vergaDe: vergaDe, extremos: extremos, detalheFund: detalheFund };
+  var AlvCaderno = { montar: montar, gerar: gerar, pavsTipo: pavsTipo, nomeTipo: nomeTipo, quantidades: quantidades, html: html, folhasDe: folhasDe, CANETA: { caixa: caixa, poli: poli, ferro: ferro, bola: bola, livreTx: livreTx }, tipoPeca: tipoPeca, vergaDe: vergaDe, extremos: extremos, detalheFund: detalheFund };
   global.AlvCaderno = AlvCaderno;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvCaderno;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

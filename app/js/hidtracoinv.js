@@ -121,7 +121,9 @@
         }
       }
     }
-    /* I6 — TODA edificação com bacia: existe um ventilador primário DN >= a regra (es8160 ventilador_predio_terreo_dn = 100, NBR 8160 4.3.11)
+    /* I6 — TODA edificação com bacia: existe um ventilador primário DN >= a regra (es8160 ventilador_predio_terreo_dn = 100)
+       É GARANTIA DO TRAÇADO AUTOMÁTICO (prática da RA): a 4.3.11 pede o ventilador, mas não fixa o DN; quem desenha à mão com DN 75 atende.
+      
        LIGADO ao esgoto — o TVP de fora (tomada no subcoletor) ou o tubo de queda prolongado (pé no topo do TQ). ⚠ revisão 21/12: antes bastava
        "algum trecho de ventilação DN 100" em qualquer lugar (um DN 100 solto passava) e só em térrea, decidida pela diferença de cota entre as
        bacias (o sobrado com bacia só em cima passava como térreo e o sobrado com bacias nos dois andares ficava sem exigência) */
@@ -129,9 +131,9 @@
     if (bacias.length) {
       var NN = dep("HidNormas", "./hidnormas.js"), dn100 = null;
       try { var cq = NN && NN.consulta ? NN.consulta("es8160.ventilacao_regras", { parametro: "ventilador_predio_terreo_dn" }, "valor") : null; dn100 = cq && cq.ok ? +cq.valor : null; } catch (eN) { dn100 = null; }
-      if (dn100 == null || !isFinite(dn100)) falha("inv.ventilador_primario", "não consegui ler a regra do ventilador primário (NBR 8160 4.3.11) no HidNormas", []);
+      if (dn100 == null || !isFinite(dn100)) falha("inv.ventilador_primario", "não consegui ler a regra do ventilador primário no HidNormas", []);
       else if (!trechos.some(function (t) { return t.sistema === "ventilacao" && +t.dn >= dn100 && ligadoAoEsgoto(est, t); }))
-        falha("inv.ventilador_primario", "edificação com bacia sem ventilador primário DN " + dn100 + " ligado ao coletor ou ao tubo de queda (NBR 8160 4.3.11)" + (trechos.some(function (t) { return t.sistema === "ventilacao" && +t.dn >= dn100; }) ? " — há ventilação DN " + dn100 + ", mas solta do esgoto" : ""), bacias.map(function (f) { return f.id; }));
+        falha("inv.ventilador_primario", "edificação com bacia sem ventilador primário DN " + dn100 + " ligado ao coletor ou ao tubo de queda (NBR 8160 4.3.11 pede o ventilador; o DN é o padrão do traçado automático)" + (trechos.some(function (t) { return t.sistema === "ventilacao" && +t.dn >= dn100; }) ? " — há ventilação DN " + dn100 + ", mas solta do esgoto" : ""), bacias.map(function (f) { return f.id; }));
     }
     /* I7 — nenhum tubo do traçado atravessa outro. ⚠ O exemplo completo saiu com o barrilete DN 50 dentro do ladrão DN 75 da área técnica e um tubo dentro da
        ventilação, e nada acusava antes do auditor: o critério de projetista só dizia "tubos colados, 0 cm". */

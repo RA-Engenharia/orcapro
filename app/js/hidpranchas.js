@@ -3463,9 +3463,9 @@
       if (!mesmoEixo(v, t)) return false;   /* dois pedaços da mesma coluna, com o registro no meio */
       var de = Math.min(hi(v), hi(t)), ate = Math.max(lo(v), lo(t)); return ate - de <= KT.vaoM && naFaixa((de + ate) / 2);
     }
-    function noComodoOuParede(t) {
+    function noComodoOuParede(t, ponto) {
       if (!pol || !G) return true;
-      var q = [t.p1.x, t.p1.z], d = Infinity; if (G.pontoEmPol(q, pol)) return true;
+      var pq = ponto || t.p1, q = [pq.x, pq.z], d = Infinity; if (G.pontoEmPol(q, pol)) return true;
       pol.forEach(function (a, i) { var e = pol[(i + 1) % pol.length], dx = e[0] - a[0], dz = e[1] - a[1], L2 = dx * dx + dz * dz, u = L2 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / L2)) : 0; d = Math.min(d, Math.hypot(q[0] - a[0] - dx * u, q[1] - a[1] - dz * u)); });
       if (d > KT.paredeM) return false;
       if (La === undefined) { try { La = listasArq(c, pv); } catch (eLa) { La = null; } }
@@ -3477,6 +3477,23 @@
       t.p1 = corta(e.t.p1); t.p2 = corta(e.t.p2); t.inteiro = e.t; t.cortaBaixo = lo(e.t) < e.y0; t.cortaCima = hi(e.t) > e.y1; if (passante) t.passante = true; if (e.externo) t.externo = true;
       return t;
     }
+    /* ⚠ O TUBO DEITADO QUE CHEGA NO CÔMODO (27/12/2026, Casa 487, cozinha): a regra do meio deixava de fora o ramal comprido que nasce no vizinho e termina
+       no ponto deste cômodo, e a peça ficava na folha sem o tubo que a alimenta. Entra só o pedaço de dentro do recorte, e só quando uma PONTA do tubo
+       é daqui (no cômodo ou na parede dele): o que apenas passa perto continua sendo do outro. */
+    function deitadoQueChega(t) {
+      if (!pol || !G) return null;   /* sem o cômodo desenhado não há como dizer de quem é a ponta */
+      if (![t.p1, t.p2].some(function (p) { return naFaixa(p.y) && p.x >= b.x0 - f && p.x <= b.x1 + f && p.z >= b.z0 - f && p.z <= b.z1 + f && noComodoOuParede(t, p); })) return null;
+      var u0 = 0, u1 = 1, dx = t.p2.x - t.p1.x, dz = t.p2.z - t.p1.z, serve = true;
+      [[t.p1.x, dx, b.x0 - f, b.x1 + f], [t.p1.z, dz, b.z0 - f, b.z1 + f]].forEach(function (e) {
+        if (Math.abs(e[1]) < 1e-9) { if (e[0] < e[2] || e[0] > e[3]) serve = false; return; }   // hid:ok zero numérico
+        var a = (e[2] - e[0]) / e[1], c1 = (e[3] - e[0]) / e[1]; u0 = Math.max(u0, Math.min(a, c1)); u1 = Math.min(u1, Math.max(a, c1));
+      });
+      if (!serve || u1 - u0 <= 0 || dist3d(t.p1, t.p2) * (u1 - u0) < KT.sobraM) return null;
+      function em(u) { return { x: t.p1.x + dx * u, y: t.p1.y + (t.p2.y - t.p1.y) * u, z: t.p1.z + dz * u }; }
+      var n = {}, k, A = em(u0), B = em(u1), ym = (A.y + B.y) / 2; if (ym < b0 - tol || ym >= Math.min(b1, teto)) return null;
+      for (k in t) if (Object.prototype.hasOwnProperty.call(t, k)) n[k] = t[k];
+      n.p1 = A; n.p2 = B; n.inteiro = t; return n;
+    }
     function puxa(fila, passante) {
       while (fila.length && espera.length) {
         var t0 = fila.shift();
@@ -3485,6 +3502,7 @@
     }
     arr(rede && rede.trechos).forEach(function (t) {
       var mx = (t.p1.x + t.p2.x) / 2, mz = (t.p1.z + t.p2.z) / 2, longe = Math.max(b.x0 - mx, mx - b.x1, b.z0 - mz, mz - b.z1), y0 = lo(t), y1 = hi(t), pe = emPe(t), cruza = pe && (y0 < b0 - KT.sobraM || y1 > b1 + KT.sobraM);
+      if (t.sistema !== "incendio" && !pe && longe > f) { var dc = deitadoQueChega(t); if (dc) { dele[t.id] = dc; aceitos.push(t); } return; }
       if (t.sistema === "incendio" || longe > (pe ? ate : f)) return;
       if (longe <= f && !cruza) { if ((y0 + y1) / 2 >= b0 - tol && (y0 + y1) / 2 < Math.min(b1, teto)) { dele[t.id] = t; aceitos.push(t); } return; }
       y0 = Math.max(y0, b0); y1 = Math.min(y1, b1);
