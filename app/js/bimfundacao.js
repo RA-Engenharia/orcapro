@@ -32,8 +32,8 @@
  *   engenheiro: padrão 0 (escava a peça no prumo, terreno no nível).
  *
  * A OP (validada no BimEdit.sanear — gancho "P3" em js/bimedit.js):
- *   {op:"fundacao", id, tipoFundacao:"sapata"|"bloco"|"estaca"|"baldrame"|"radier",
- *    x?, z?, giro?:graus, x1?, z1? (baldrame), contorno?:[{x,z}…] (radier),
+ *   {op:"fundacao", id, tipoFundacao:"sapata"|"bloco"|"estaca"|"baldrame"|"corrida"|"radier",
+ *    x?, z?, giro?:graus, x1?, z1? (baldrame e corrida), contorno?:[{x,z}…] (radier),
  *    largura?, comprimento?, altura?, alturaBase?, larguraTopo?, comprimentoTopo?,
  *    nEstacas?, diametro?, comprimentoEstaca?, espacamento?,
  *    nivelId?, base?, deslocTopo?, taxaAco?, taxaAcoEstaca?, lastro?, folga?, terreno?}
@@ -68,6 +68,8 @@
     bloco: { rotulo: "Bloco sobre estacas", ifc: "IFCFOOTING", pre: "PILE_CAP" },
     estaca: { rotulo: "Estaca", ifc: "IFCPILE", pre: "BORED" },
     baldrame: { rotulo: "Baldrame (viga de fundação)", ifc: "IFCFOOTING", pre: "FOOTING_BEAM" },
+    /* SAPATA CORRIDA (27/12/2026): a faixa de concreto sob a parede; geometria e conta iguais às do baldrame, nome e classe próprios */
+    corrida: { rotulo: "Sapata corrida", ifc: "IFCFOOTING", pre: "STRIP_FOOTING" },
     radier: { rotulo: "Radier", ifc: "IFCSLAB", pre: "BASESLAB" }
   };
   /* LASTRO_PADRAO: ABNT NBR 6122 (fundação rasa sobre lastro de concreto
@@ -124,6 +126,7 @@
   }
 
   /* ============================================================ CALCULAR */
+  function linear(T) { return T === "baldrame" || T === "corrida"; }
   function calcular(fonte, niveis) {
     var f = clone(fonte), avisos = [], T = TIPOS[f.tipoFundacao] ? f.tipoFundacao : null;
     f.tipo = "fundacao";
@@ -185,11 +188,11 @@
       yFundo = yTopo - c2; vol = Math.PI * d2 * d2 / 4 * c2; areaBase = Math.PI * d2 * d2 / 4; per = Math.PI * d2; comp = c2;
       f.diametroEf = d2; f.comprimentoEstacaEf = c2; f.comprimentoEstacas = c2; f.volumeEstacas = vol; f.nEstacasEf = 1;
       planta = null;
-    } else if (T === "baldrame") {
-      var p0 = [cx, cz], p1 = [num(f.x1, NaN), num(f.z1, NaN)];
-      if (!fin(p1[0]) || !fin(p1[1])) { avisos.push("Baldrame: informe o ponto final."); return fim(f, avisos); }
+    } else if (linear(T)) {
+      var nT = T === "corrida" ? "Sapata corrida" : "Baldrame", p0 = [cx, cz], p1 = [num(f.x1, NaN), num(f.z1, NaN)];
+      if (!fin(p1[0]) || !fin(p1[1])) { avisos.push(nT + ": informe o ponto final."); return fim(f, avisos); }
       var dx = p1[0] - p0[0], dz = p1[1] - p0[1], Lb = Math.sqrt(dx * dx + dz * dz);
-      if (!(Lb >= 0.1 && B > 0 && H > 0)) { avisos.push("Baldrame: comprimento mínimo de 10 cm, largura e altura."); return fim(f, avisos); }
+      if (!(Lb >= 0.1 && B > 0 && H > 0)) { avisos.push(nT + ": comprimento mínimo de 10 cm, largura e altura."); return fim(f, avisos); }
       var ux = dx / Lb, uz = dz / Lb, nx = -uz * B / 2, nz = ux * B / 2;
       yFundo = yTopo - H; vol = B * H * Lb; areaBase = B * Lb; per = 2 * (B + Lb); forma = 2 * H * Lb; comp = Lb;
       volAbaixo = B * Lb * sobreposicao(yFundo, yTopo, -Infinity, yTer);
@@ -216,7 +219,7 @@
     var prof = T === "estaca" ? 0 : Math.max(0, yTer - yL), aEsc = 0;
     if (T !== "estaca" && planta) {
       if (T === "radier") { var Q = deslocar(planta, folga); aEsc = Q ? Math.abs(areaSinal(Q)) : areaBase + per * folga; }
-      else if (T === "baldrame") aEsc = (B + 2 * folga) * (comp + 2 * folga);
+      else if (linear(T)) aEsc = (B + 2 * folga) * (comp + 2 * folga);
       else aEsc = (B + 2 * folga) * (L + 2 * folga);
     }
     f.profundidadeEscavacao = prof; f.areaEscavacao = aEsc;
@@ -276,7 +279,7 @@
 
   var BimFundacao = {
     TIPOS: TIPOS, LIM: LIM, LASTRO_PADRAO: LASTRO_PADRAO, CAMPOS: CAMPOS,
-    arranjo: arranjo, volumeTronco: volumeTronco,
+    linear: linear, arranjo: arranjo, volumeTronco: volumeTronco,
     calcular: calcular,
     opValida: opValida,
 
@@ -317,7 +320,7 @@
           if (!(fin(Number(o.cx)) && fin(Number(o.cz)))) return false;
           var ref;
           if (a.tipoFundacao === "radier") { var xs = arr(a.contorno).map(function (q) { return Number(q.x); }), zs = arr(a.contorno).map(function (q) { return Number(q.z); }); ref = [(Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2, (Math.min.apply(null, zs) + Math.max.apply(null, zs)) / 2]; }
-          else if (a.tipoFundacao === "baldrame") ref = [(num(a.x, 0) + num(a.x1, 0)) / 2, (num(a.z, 0) + num(a.z1, 0)) / 2];
+          else if (linear(a.tipoFundacao)) ref = [(num(a.x, 0) + num(a.x1, 0)) / 2, (num(a.z, 0) + num(a.z1, 0)) / 2];
           else ref = [num(a.x, 0), num(a.z, 0)];
           dx = Number(o.cx) - ref[0]; dz = Number(o.cz) - ref[1];
         }

@@ -1803,7 +1803,7 @@
     var t = c.tipoFundacao;
     if (t === "estaca") return "Ø " + cm(num(c.diametro, 0)) + " cm × " + String(r4(num(c.comprimentoEstaca, 0))).replace(".", ",") + " m";
     if (t === "radier") return "e = " + cm(num(c.altura, 0)) + " cm";
-    if (t === "baldrame") return cm(num(c.largura, 0)) + " × " + cm(num(c.altura, 0)) + " cm";
+    if (t === "baldrame" || t === "corrida") return cm(num(c.largura, 0)) + " × " + cm(num(c.altura, 0)) + " cm";
     var s = cm(num(c.largura, 0)) + " × " + cm(num(c.comprimento, 0)) + " × " + cm(num(c.altura, 0)) + " cm";
     if (t === "bloco") s += ", " + Math.round(num(c.nEstacas, 1)) + " estaca(s) Ø " + cm(num(c.diametro, 0));
     return s;

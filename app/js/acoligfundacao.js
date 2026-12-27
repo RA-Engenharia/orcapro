@@ -123,7 +123,7 @@
     if (arr(f.planta).length >= 3) return f.planta.map(function (q) { return [num(q.x, 0), num(q.z, 0)]; });
     return null;
   }
-  var ROT = { sapata: "Sapata isolada", bloco: "Bloco sobre estacas", radier: "Radier", baldrame: "Baldrame", estaca: "Estaca" };
+  var ROT = { sapata: "Sapata isolada", bloco: "Bloco sobre estacas", radier: "Radier", baldrame: "Baldrame", corrida: "Sapata corrida", estaca: "Estaca" };
   function fundacaoSob(P, fundacoes, op) {
     op = op || {};
     var y = num(P && P[1], 0), achou = null, perto = null;

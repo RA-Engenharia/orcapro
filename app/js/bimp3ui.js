@@ -51,7 +51,7 @@
                 nEstacas: 2, diametro: 0.3, comprimentoEstaca: 6, espacamento: 0.9, deslocTopo: 0, taxaAco: null, fck: null, lastro: 0.05, folga: 0, terreno: 0, radierModo: "retangulo" },
     borda: { tipoBorda: "calha" }
   };
-  var ROT_FUND = { sapata: "Sapata isolada", bloco: "Bloco sobre estacas", estaca: "Estaca", baldrame: "Baldrame (viga de fundação)", radier: "Radier" };
+  var ROT_FUND = { sapata: "Sapata isolada", bloco: "Bloco sobre estacas", estaca: "Estaca", baldrame: "Baldrame (viga de fundação)", corrida: "Sapata corrida", radier: "Radier" };
 
   /* a fita: com a prévia, Cobertura e Fundação deixam o "em breve" (o
      reorganizar da Gestao lê isto; por isso é na CARGA do arquivo) */
@@ -59,7 +59,7 @@
     var R = global.BimRibbon; if (!R) return;
     R.SOBRE_MODELADOR = R.SOBRE_MODELADOR || {};
     R.SOBRE_MODELADOR.cobertura = { emBreve: false, tipo: "alterna", rotulo: "Telhado", dica: "Telhado: na barra da ferramenta, o TIPO (1 água, 2 águas, várias águas) e o DESENHO — retângulo (dois cantos), LINHA (início e fim do beiral ou da cumeeira e o lado do caimento) ou POR CORTE (a linha do perfil e onde começa e termina); no de 1 água, \"Seguir inclinação de…\" uma peça. Também por PERÍMETRO (contorno qualquer — L, T, U), inclinação POR ARESTA (a aresta que não define vira oitão), beiral; ou por EXTRUSÃO. Espigão, rincão e cumeeira saem sozinhos; área inclinada, projeção e as linhas no quantitativo. As paredes com \"anexar topo\" sobem até ele." };
-    R.SOBRE_MODELADOR.fundacao = { emBreve: false, tipo: "alterna", dica: "Fundação: sapata (reta ou chanfrada), bloco sobre 1 a 6 estacas, estaca, baldrame e radier. Volume, fôrma, lastro, escavação, reaterro e o aço pela taxa (kg/m³) no quantitativo e no Orçamento do modelo." };
+    R.SOBRE_MODELADOR.fundacao = { emBreve: false, tipo: "alterna", dica: "Fundação: sapata (reta ou chanfrada), bloco sobre 1 a 6 estacas, estaca, baldrame, sapata corrida e radier. Volume, fôrma, lastro, escavação, reaterro e o aço pela taxa (kg/m³) no quantitativo e no Orçamento do modelo." };
   })();
 
   /* =====================================================================
@@ -323,7 +323,7 @@
         function nm(k, rot, un, passo) { ps.push({ id: "b2f:fu:" + k, rotulo: rot, unidade: un || "m", tipo: "numero", passo: passo || "0.05", valor: f[k] == null ? "" : f[k] }); }
         if (tf === "sapata" || tf === "bloco") { nm("largura", "Largura (B)"); nm("comprimento", "Comprimento (L)"); nm("altura", "Altura"); }
         if (tf === "sapata") { nm("alturaBase", "Altura do rodapé (vazio = reta)"); nm("larguraTopo", "Largura do topo (chanfrada)"); nm("comprimentoTopo", "Comprimento do topo (chanfrada)"); }
-        if (tf === "baldrame") { nm("largura", "Largura (b)"); nm("altura", "Altura (h)"); }
+        if (tf === "baldrame" || tf === "corrida") { nm("largura", "Largura (b)"); nm("altura", "Altura (h)"); }
         if (tf === "radier") { nm("altura", "Espessura"); ps.push({ id: "b2f:fu:radierModo", rotulo: "Desenho", tipo: "lista", valor: f.radierModo, opcoes: [{ id: "retangulo", rotulo: "Retângulo — dois cantos" }, { id: "contorno", rotulo: "Contorno — clique os cantos" }] }); }
         if (tf === "bloco") { nm("nEstacas", "Número de estacas (1 a 6)", "", "1"); nm("espacamento", "Espaçamento entre estacas"); }
         if (tf === "bloco" || tf === "estaca") { nm("diametro", "Diâmetro da estaca"); nm("comprimentoEstaca", "Comprimento da estaca"); }
@@ -653,10 +653,10 @@
       if (tf !== "bloco") { delete d.nEstacas; delete d.espacamento; }
       if (tf !== "bloco" && tf !== "estaca") { delete d.diametro; delete d.comprimentoEstaca; }
       if (tf === "estaca") { delete d.largura; delete d.comprimento; delete d.altura; delete d.lastro; delete d.folga; }
-      if (tf === "baldrame" || tf === "radier") delete d.comprimento;
+      if (tf === "baldrame" || tf === "corrida" || tf === "radier") delete d.comprimento;
       if (tf === "radier") delete d.largura;
       if (nivel && nivel.id != null) { d.nivelId = String(nivel.id); d.base = +nivel.elevacao || 0; } else d.base = +base || 0;
-      if (tf === "baldrame") { if (!dados.p1 || !dados.p2) return { ok: false, motivo: "Baldrame: clique o início e o fim." }; d.x = dados.p1.x; d.z = dados.p1.z; d.x1 = dados.p2.x; d.z1 = dados.p2.z; }
+      if (tf === "baldrame" || tf === "corrida") { if (!dados.p1 || !dados.p2) return { ok: false, motivo: (tf === "corrida" ? "Sapata corrida" : "Baldrame") + ": clique o início e o fim." }; d.x = dados.p1.x; d.z = dados.p1.z; d.x1 = dados.p2.x; d.z1 = dados.p2.z; }
       else if (tf === "radier") {
         if (dados.contorno) d.contorno = dados.contorno;
         else if (dados.p1 && dados.p2) { var x0 = Math.min(dados.p1.x, dados.p2.x), x1 = Math.max(dados.p1.x, dados.p2.x), z0 = Math.min(dados.p1.z, dados.p2.z), z1 = Math.max(dados.p1.z, dados.p2.z); d.contorno = [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }]; }
@@ -745,7 +745,7 @@
       }
       function modoPts(sub) {
         if (sub === "telhado") return cfg.telhado.modo;
-        if (sub === "fundacao") { var t = cfg.fundacao.tipoFundacao; return t === "baldrame" ? "dois" : (t === "radier" ? cfg.fundacao.radierModo : "um"); }
+        if (sub === "fundacao") { var t = cfg.fundacao.tipoFundacao; return t === "baldrame" || t === "corrida" ? "dois" : (t === "radier" ? cfg.fundacao.radierModo : "um"); }
         return "um";
       }
       /* PRECISÃO ÚNICA (14/10/2026, barra de baixo — js/bimbarrasnaps.js): o próximo ponto do contorno
@@ -927,7 +927,7 @@
         dica: function (sub) {
           if (sub === "telhado" && (telNovo() || segPick)) return dicaTelhado();
           if (sub === "telhado") { var m = cfg.telhado.modo; return m === "contorno" ? "Telhado por perímetro: clique os cantos (pela linha da parede); feche no primeiro ponto ou com Enter. O beiral sai para fora." : (m === "extrusao" ? "Telhado por extrusão: clique o início e o fim da base e depois até onde ele vai." : "Telhado: clique dois cantos OPOSTOS (pela linha da parede, sem o beiral)."); }
-          if (sub === "fundacao") { var tf = cfg.fundacao.tipoFundacao; return tf === "baldrame" ? "Baldrame: clique o início e o fim." : (tf === "radier" ? (cfg.fundacao.radierModo === "contorno" ? "Radier: clique os cantos; feche no primeiro ponto ou com Enter." : "Radier: clique dois cantos opostos.") : ROT_FUND[tf] + ": clique o centro."); }
+          if (sub === "fundacao") { var tf = cfg.fundacao.tipoFundacao; return tf === "baldrame" ? "Baldrame: clique o início e o fim." : tf === "corrida" ? "Sapata corrida: clique o início e o fim." : (tf === "radier" ? (cfg.fundacao.radierModo === "contorno" ? "Radier: clique os cantos; feche no primeiro ponto ou com Enter." : "Radier: clique dois cantos opostos.") : ROT_FUND[tf] + ": clique o centro."); }
           if (sub === "telhado-borda") return TM().BORDAS[cfg.borda.tipoBorda].rotulo + ": clique perto da aresta do telhado (a borda do beiral).";
           if (sub === "telhado-unir") return unirA ? "Agora clique o telhado em que o " + unirA + " encosta." : "Unir telhado: clique o telhado que ENTRA no outro.";
           return "";

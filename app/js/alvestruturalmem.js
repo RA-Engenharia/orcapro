@@ -104,10 +104,12 @@
     h.push("<p>Valores característicos, sem coeficiente de ponderação. Somar o peso do baldrame e da sapata no projeto de fundações.</p>");
     var q = R.equilibrio; h.push(eq("Conferência: entrou G + Q = " + f(q.aplicadoG + q.aplicadoQ, 1) + " kN; chegou à base " + f(q.baseG + q.baseQ, 1) + " kN; diferença " + f(Math.abs(q.dif), 3) + " kN"));
 
+    var FU = o.fundacao && o.fundacao.quant ? o.fundacao : null; if (FU) { var FX = global.AlvFundacaoMem || (typeof require === "function" ? require("./alvfundacaomem.js") : null); if (FX) h.push(FX.html(FU, { tab: tab, eq: eq, f: f, esc: esc })); if (!FU.ok) pend.push("A fundação não passa."); }
+
     /* 8 limites */
     h.push("<h2>8. O que conferir e o que este cálculo não verifica</h2>");
     if (R.avisos.length || arr(o.avisosModelo).length) h.push('<div class="av"><ul>' + arr(o.avisosModelo).concat(R.avisos).map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></div>");
-    h.push("<p>Não verificado aqui: " + R.naoVerificado.map(esc).join("; ") + ".</p>");
+    h.push("<p>Não verificado aqui: " + R.naoVerificado.filter(function (t) { return !FU || !/^fundação/.test(t); }).map(esc).join("; ") + ".</p>");
     h.push("<ul><li>Não abrir canaleta nem rasgo horizontal em parede estrutural. Tubo de água e esgoto passa em parede de vedação ou shaft; eletroduto passa na vertical, pelos furos.</li><li>Ferro da alvenaria: diâmetro máximo de 25 mm e no máximo 8% da área do furo, contando a emenda. Cobrimento de graute de pelo menos 15 mm.</li><li>Controle: ensaio de bloco, argamassa, graute e prisma antes e durante a obra.</li></ul>");
     /* 9 os mesmos números em cores (js/alvmapa.js); a do deslocamento traz a conta e o limite */
     var MP = global.AlvMapa || (typeof require === "function" ? (function () { try { return require("./alvmapa.js"); } catch (e) { return null; } })() : null), nr = 9;

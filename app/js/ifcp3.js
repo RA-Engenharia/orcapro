@@ -283,7 +283,7 @@
       });
 
       /* ================= FUNDAÇÃO ================= */
-      var MAPA_F = { sapata: "sapata", bloco: "bloco", estaca: "estaca", baldrame: "baldrame", radier: "radier" };
+      var MAPA_F = { sapata: "sapata", corrida: "corrida", bloco: "bloco", estaca: "estaca", baldrame: "baldrame", radier: "radier" };
       arr(st.fundacoes).forEach(function (f) {
         if (!f || f.id == null) return;
         if (!f.ok) { A.avisos.push("fundação " + f.id + ": " + (arr(f.avisos)[0] || "medidas inválidas") + " — ficou de fora do IFC"); return; }
@@ -318,7 +318,7 @@
         A.ligarMaterial(el, mat);
         if (ent === "IFCPILE") A.qto(el, "Qto_PileBaseQuantities", [["Length", "L", H], ["CrossSectionArea", "A", f.areaBase], ["NetVolume", "V", f.volume]]);
         else if (ent === "IFCSLAB") A.qto(el, "Qto_SlabBaseQuantities", [["Width", "L", H], ["NetArea", "A", f.areaBase], ["Perimeter", "L", f.perimetro], ["NetVolume", "V", f.volume]]);
-        else A.qto(el, "Qto_FootingBaseQuantities", [["Length", "L", T === "baldrame" ? f.comprimentoPeca : num(f.comprimento, 0)], ["Width", "L", num(f.largura, 0)], ["Height", "L", H], ["NetVolume", "V", f.volume], ["GrossVolume", "V", f.volume]]);
+        else A.qto(el, "Qto_FootingBaseQuantities", [["Length", "L", T === "baldrame" || T === "corrida" ? f.comprimentoPeca : num(f.comprimento, 0)], ["Width", "L", num(f.largura, 0)], ["Height", "L", H], ["NetVolume", "V", f.volume], ["GrossVolume", "V", f.volume]]);
         A.pset(el, ent === "IFCPILE" ? "Pset_PileCommon" : (ent === "IFCSLAB" ? "Pset_SlabCommon" : "Pset_FootingCommon"), [["Reference", "IFCIDENTIFIER", tipoRef], ["LoadBearing", "IFCBOOLEAN", true]]);
         A.ligarCodigos(el, arr(f.servicos).map(function (s) { return s.codigo; })); A.origemPset(el, [["Modelador", "IFCLABEL", "P3"]]);
         el.volume = r6(f.volume); out.fundacoes++;

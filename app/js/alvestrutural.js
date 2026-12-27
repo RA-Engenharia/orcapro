@@ -792,7 +792,7 @@
    * doModelo(estado, vaos, o) → { entrada, avisos, paredes: { id → {pav, nome, familia} } }
    *   estado = o do editor (caixas); vaos = BimEdit.vaosDasParedes; o = { ids (quais paredes são estruturais; padrão: as marcadas em Graute e armadura), familiaDe(c), larguraDe(familia),
    *   material, uso, niveis: [{ nome, cota }], cargas: { revPiso, q, qCob, telhado, revParede, vedacao (kN/m³) }, lajeTipo: "macica" | "unidirecional", espLaje, lajeAuto (padrão sim), vento, platibanda, opcoes, fbk: { indice → MPa } }
-   * A parede NÃO marcada que está em cima de uma laje é vedação: não trabalha, mas PESA, e vai em `lineares` para as paredes que apoiam aquela laje. A que nasce no chão não entra.
+   * A parede NÃO marcada que está em cima de uma laje é vedação: não trabalha, mas PESA, e vai em `lineares` para as paredes que apoiam aquela laje. A que nasce no chão só pesa na fundação (`vedacaoTerreo`).
    * As paredes são separadas em pavimentos pela cota da base; a laje que apoia é a que tem o fundo no topo da parede (até 35 cm, por causa de cinta e revestimento). */
   function doModelo(st, vaos, o) {
     o = o || {}; var out = { entrada: null, avisos: [], paredes: {} }, cg = o.cargas || {}, ids = o.ids || null, uso = o.uso || "residencial";
@@ -837,11 +837,13 @@
           vaos: V.map(function (v) { return { id: v.id, x0: r3(num(v.x0, 0) + f.L / 2), x1: r3(num(v.x1, 0) + f.L / 2), y0: r3(num(v.y0, 0)), y1: r3(num(v.y1, w.H)) }; }) });
       });
     });
-    var est = {}; L.forEach(function (c) { est[c.id] = 1; }); var lineares = [], nv = 0;
+    var est = {}; L.forEach(function (c) { est[c.id] = 1; }); var lineares = [], nv = 0, vedTerreo = [];
     arr(st.caixas).forEach(function (c) {
       if (!c || c.tipo !== "parede" || est[c.id] || !(num(c.comprimento, 0) > 0.05) || !(num(c.altura, 0) > 0.05)) return;
-      var yb = num(c.cy, 0) - num(c.altura, 0) / 2, i = -1; PV.forEach(function (p, k) { if (p.y0 + p.H <= yb + 0.35) i = k; }); if (i < 0) return;
+      var yb = num(c.cy, 0) - num(c.altura, 0) / 2, i = -1; PV.forEach(function (p, k) { if (p.y0 + p.H <= yb + 0.35) i = k; }); if (i < 0 && Math.abs(yb - PV[0].y0) > 0.5) return;
       var f = eixoCaixa(c), area = f.L * num(c.altura, 0); arr(vaos && vaos[c.id] && vaos[c.id].aceitos).forEach(function (v) { area -= Math.max(0, num(v.x1, 0) - num(v.x0, 0)) * Math.max(0, num(v.y1, 0) - num(v.y0, 0)); });
+      /* a que nasce no chão não carrega parede nenhuma, mas pesa na fundação (js/alvfundacao.js) */
+      if (i < 0) { vedTerreo.push({ id: String(c.id), a: f.a, b: f.b, g: r3(num(cg.vedacao, CARGAS.vedacao) * num(c.espessura, 0.14) * Math.max(0, area) / f.L) }); return; }
       lineares.push({ id: String(c.id), pav: i, a: f.a, b: f.b, g: r3(num(cg.vedacao, CARGAS.vedacao) * num(c.espessura, 0.14) * Math.max(0, area) / f.L), nome: "Parede de vedação " + (++nv) + " sobre a laje do " + pavs[i].nome });
     });
     /* externa = de um dos lados não há laje, ou a laje acaba sem chegar a outra parede (beiral, sacada). ⚠ Só com a laje a 30 cm, um beiral de 40 cm deixava a casa inteira "interna": a platibanda não pesava. */
@@ -857,7 +859,7 @@
       });
       w.externa = fora[0] > 1 || fora[1] > 1;
     });
-    out.entrada = { obra: o.obra || "", material: o.material || "concreto", uso: uso, pavimentos: pavs, paredes: pars, lajes: lajes, lineares: lineares, pontuais: arr(o.pontuais), vento: o.vento || { ativo: false }, platibanda: num(o.platibanda, 0), opcoes: o.opcoes || {} };
+    out.entrada = { obra: o.obra || "", material: o.material || "concreto", uso: uso, pavimentos: pavs, paredes: pars, lajes: lajes, lineares: lineares, vedacaoTerreo: vedTerreo, pontuais: arr(o.pontuais), vento: o.vento || { ativo: false }, platibanda: num(o.platibanda, 0), opcoes: o.opcoes || {} };
     return out;
   }
   function eixoCaixa(c) { var L = num(c.comprimento, 0), co = Math.cos(num(c.rotY, 0)), si = Math.sin(num(c.rotY, 0)); function p(u) { return { x: r3(num(c.cx, 0) + u * co), z: r3(num(c.cz, 0) - u * si) }; } return { a: p(-L / 2), b: p(L / 2), L: L }; }
