@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.628",
+versao: "1.2.629",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -19413,6 +19413,8 @@ bg.id = "modal-bg-min"; bg.classList.remove("modal-bg"); bg.classList.add("modal
 }
 function modalMostrar(j) {
 var bg = j.el; if (doc.getElementById("modal-bg") && doc.getElementById("modal-bg") !== bg) return false;
+var min1 = doc.querySelector(".modal-bg-min");
+if (min1 && min1 !== bg && min1.parentNode === bg.parentNode) { var cR = bg.querySelector(".body"), tR = cR ? cR.scrollTop : 0; bg.parentNode.insertBefore(bg, min1); if (cR) cR.scrollTop = tR; }
 bg.id = "modal-bg"; bg.classList.remove("modal-bg-min"); bg.classList.remove("jn-min"); bg.classList.add("modal-bg");
 var f = j.focoAntes && bg.contains(j.focoAntes) ? j.focoAntes : bg.querySelector(".body input,.body select,.body textarea,footer button,[data-fechar]");
 try { if (f && f.focus) f.focus(); } catch (eF) {}
@@ -19758,7 +19760,8 @@ bg.innerHTML =
 '<span style="flex:1"></span><button class="btn ghost sm" data-fechar>' + (typeof Icones !== 'undefined' ? Icones.get('fechar', 15) : '') + '</button></header>' +
 '<div class="body">' + corpoHTML + '</div>' +
 '<footer id="modal-footer"></footer></div>';
-this._docAlvo().body.appendChild(bg);
+var corpoDoc = this._docAlvo().body, minz = corpoDoc.querySelector ? corpoDoc.querySelector(".modal-bg-min") : null;
+if (minz && minz.parentNode === corpoDoc) corpoDoc.insertBefore(bg, minz); else corpoDoc.appendChild(bg);
 try { var twM = this._docAlvo().getElementById("toasts"); if (twM && twM.classList) twM.classList.add("sobre-modal"); } catch (eTw) {}
 var footer = bg.querySelector("#modal-footer");
 (rodapeBotoes || []).forEach(function (b) {

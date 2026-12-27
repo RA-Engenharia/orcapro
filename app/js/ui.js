@@ -258,7 +258,11 @@
         '<span style="flex:1"></span><button class="btn ghost sm" data-fechar>' + (typeof Icones !== 'undefined' ? Icones.get('fechar', 15) : '') + '</button></header>' +
         '<div class="body">' + corpoHTML + '</div>' +
         '<footer id="modal-footer"></footer></div>';
-      this._docAlvo().body.appendChild(bg);
+      /* ⚠ ANTES das janelas minimizadas (27/12/2026, Rogério): a minimizada continua na página, e a tela que se preenche procurando a própria
+         raiz (querySelector/getElementById) acha a PRIMEIRA. Com a "Alvenaria estrutural" na pílula, abri-la de novo enchia a escondida e
+         a nova ficava em branco. A que está à vista fica sempre na frente. */
+      var corpoDoc = this._docAlvo().body, minz = corpoDoc.querySelector ? corpoDoc.querySelector(".modal-bg-min") : null;
+      if (minz && minz.parentNode === corpoDoc) corpoDoc.insertBefore(bg, minz); else corpoDoc.appendChild(bg);
       /* o recado que JÁ estava na tela sobe para o topo e larga o clique (css/app.css .toasts.sobre-modal): senão o balão nascido antes do quadro tampava o rodapé dele */
       try { var twM = this._docAlvo().getElementById("toasts"); if (twM && twM.classList) twM.classList.add("sobre-modal"); } catch (eTw) {}
       var footer = bg.querySelector("#modal-footer");

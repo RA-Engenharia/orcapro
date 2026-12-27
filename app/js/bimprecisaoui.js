@@ -193,7 +193,7 @@
       function VUI() { return global.BimVinculosUI || null; }
       /* grava a op com os vínculos e fala o resultado (barra de estado + balão) → o resultado do motor (ou null) */
       function gravarOp(op, msg, ev, extra, avisos) {
-        var V = VUI(), g = (V && op) ? V.gravar(estado(), op, { evento: ev, novoId: nid }) : { op: op, res: null };
+        var V = VUI(), g = (V && op) ? V.gravar(estado(), op, { evento: ev, novoId: nid, semInst: !!(extra && extra.length) }) : { op: op, res: null };
         api.op(extra && extra.length ? Pr().juntarOps(g.op, extra) : g.op);   /* F2: as ops dos tubos entram no MESMO lote (um Ctrl+Z) */
         if (V && op) V.falar(g.res, (msg || "") + (g.sozinho ? " (Alt: só esta peça)" : ""), hint); else if (msg) hint(msg + " (Ctrl+Z desfaz).");
         if (avisos && avisos.length) hint((msg || "") + " · " + avisos.join(" ") + " (Ctrl+Z desfaz tudo).");

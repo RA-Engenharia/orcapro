@@ -288,6 +288,8 @@
      embutida, com o topo dela no topo da parede. A MESMA regra vale para o cálculo e para a canaleta J. */
   function lajeNoTopo(c, topo) { var f = num(c.cy, 0) - num(c.altura, 0) / 2; return Math.abs(f - topo) <= 0.35 || Math.abs(f + num(c.altura, 0) - topo) <= 0.05; }
   function contornoDaLaje(c) { return c.contorno && c.contorno.length >= 3 ? c.contorno.map(function (q) { return { x: num(q.x, 0), z: num(q.z, 0) }; }) : cantos(c); }
+  /* o furo da laje do modelador vem como {pts:[...]}; o do motor, como lista de pontos */
+  function furosDaLaje(c) { return arr(c.furos).map(function (f) { return Array.isArray(f) ? f : arr(f && f.pts); }).filter(function (f) { return f.length >= 3; }); }
   /* CANALETA J (26/12/2026, pedido do Rogério): de que lado da parede a laje chega no TOPO dela, trecho a trecho.
      lado +1 = só do lado z+ da parede (referencial da caixa: mundo = (cx + u·cos + w·sen, cz − u·sen + w·cos)), −1 = só do
      lado z−. Laje dos dois lados ou de nenhum NÃO vira trecho: ali a cinta fica em canaleta U.
@@ -298,8 +300,7 @@
     var L = num(w && w.comprimento, 0), H = num(w && w.altura, 0), y0 = num(w && w.cy, 0) - H / 2, out = [];
     if (!(L > 0.05) || !(H > 0.05) || w.arco) return out;
     var lj = arr(st && st.caixas).filter(function (c) { return c && c.tipo === "laje" && lajeNoTopo(c, y0 + H); }).map(function (c) {
-      /* o furo da laje do modelador vem como {pts:[...]} */
-      var furos = arr(c.furos).map(function (f) { return Array.isArray(f) ? f : arr(f && f.pts); }).filter(function (f) { return f.length >= 3; });
+      var furos = furosDaLaje(c);
       var f0 = num(c.cy, 0) - num(c.altura, 0) / 2 - y0;
       return { pav: 0, contorno: contornoDaLaje(c), furos: furos, base: r3(f0), topo: r3(f0 + num(c.altura, 0)) };
     });
@@ -802,15 +803,23 @@
       p.l.push(w); p.H = Math.max(p.H, w.H);
     });
     var LJ = arr(st.caixas).filter(function (c) { return c && c.tipo === "laje"; }), pavs = [], pars = [], lajes = [];
+    /* ⚠ A ALTURA DO PAVIMENTO É ONDE A LAJE APOIA (27/12/2026, projeto do Rogério): uma parede de 3,30 m (platibanda) no meio das de 2,80 m
+       fazia o topo do pavimento valer 3,30; a laje modelada a 2,80 não era achada e o cálculo usava, no lugar dela, o retângulo suposto.
+       Vale a altura das paredes que têm laje em cima (a de maior comprimento somado); sem laje nenhuma, a da mais alta, como antes. */
+    PV.forEach(function (p) {
+      var alt = []; p.lj = LJ.filter(function (c) { var ap = false; p.l.forEach(function (w) { if (!lajeNoTopo(c, w.y0 + w.H)) return; ap = true; w.temLaje = true; }); return ap; });
+      p.l.forEach(function (w) { if (!w.temLaje) return; var a = alt.filter(function (k) { return Math.abs(k.H - w.H) <= 0.05; })[0]; if (!a) alt.push(a = { H: w.H, L: 0 }); a.H = Math.max(a.H, w.H); a.L += num(w.c.comprimento, 0); });
+      alt.sort(function (a, b) { return b.L - a.L || b.H - a.H; }); if (alt.length) p.H = alt[0].H;
+    });
     PV.forEach(function (p, i) {
       var topo = p.y0 + p.H, cob = i === PV.length - 1, prox = PV[i + 1], esp = prox ? prox.y0 - topo : 0, nv = arr(o.niveis).filter(function (n) { return Math.abs(num(n.cota, 1e9) - p.y0) < 0.4; })[0];
-      var minhas = LJ.filter(function (c) { return lajeNoTopo(c, topo); }), eLaje = maxDe(minhas, function (c) { return num(c.altura, 0); }) || num(o.espLaje, 0.10);
+      var minhas = p.lj, eLaje = maxDe(minhas, function (c) { return num(c.altura, 0); }) || num(o.espLaje, 0.10);
       if (!(esp > 0.02)) esp = eLaje;
       pavs.push({ id: "pav" + i, nome: (nv && nv.nome) || (i ? i + "º pavimento" : "Térreo"), altura: r3(p.H), espLaje: r3(esp), fbk: o.fbk ? o.fbk[i] : null, y0: p.y0, cobertura: cob });
       var qd = cob ? num(cg.qCob, CARGAS.cobertura) : num(cg.q, CARGAS[uso] || 1.5), extra = cob ? num(cg.telhado, CARGAS.telhado) : num(cg.revPiso, CARGAS.revPiso);
       function laje(ct, e, id, furos) { var xs = ct.map(function (q) { return q.x; }), zs = ct.map(function (q) { return q.z; }), dx = Math.max.apply(null, xs) - Math.min.apply(null, xs), dz = Math.max.apply(null, zs) - Math.min.apply(null, zs); lajes.push({ id: id, nome: String(id), pav: i, contorno: ct, furos: furos || [], esp: e, g: r3((num(cg.gLaje, 0) || e * CARGAS.concretoArmado) + extra), q: qd, tipo: o.lajeTipo === "unidirecional" ? "unidirecional" : "macica", dir: dx <= dz ? { x: 1, z: 0 } : { x: 0, z: 1 } }); }
       minhas.forEach(function (c) {
-        var ct = contornoDaLaje(c); laje(ct, num(c.altura, 0.1), c.id, arr(c.furos).filter(function (f) { return Array.isArray(f) && f.length >= 3; }));
+        var ct = contornoDaLaje(c); laje(ct, num(c.altura, 0.1), c.id, furosDaLaje(c));
       });
       if (!minhas.length && o.lajeAuto !== false) {
         var pt = []; p.l.forEach(function (w) { var f = eixoCaixa(w.c); pt.push(f.a, f.b); });
@@ -820,7 +829,8 @@
       p.l.forEach(function (w) {
         var c = w.c, f = eixoCaixa(c), fam = o.familiaDe ? o.familiaDe(c) : null, t = (fam && o.larguraDe ? o.larguraDe(fam) : 0) || num(c.espessura, 0.14), V = arr(vaos && vaos[c.id] && vaos[c.id].aceitos), nome = "P" + (pars.length + 1);
         out.paredes[c.id] = { pav: i, nome: nome, familia: fam, t: t };
-        if (Math.abs(w.H - p.H) > 0.25) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") tem " + br(w.H, 2) + " m e o pavimento, " + br(p.H, 2) + " m: ela não chega à laje. Conferir se é estrutural.");
+        if (!w.temLaje && w.H - p.H > 0.25 && minhas.length) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") passa " + br(w.H - p.H, 2) + " m da altura da laje: a laje apoia no meio dela, e o trecho de cima entra só como peso. Para o vento nele, informe a medida em Platibanda. Conferir a cinta na altura da laje.");
+        else if (!w.temLaje && Math.abs(w.H - p.H) > 0.25) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") tem " + br(w.H, 2) + " m e o pavimento, " + br(p.H, 2) + " m: ela não chega à laje. Conferir se é estrutural.");
         pars.push({ id: String(c.id), nome: nome, pav: i, a: f.a, b: f.b, t: t, altura: r3(w.H), revest: num(cg.revParede, CARGAS.revParede), externa: false,
           vaos: V.map(function (v) { return { id: v.id, x0: r3(num(v.x0, 0) + f.L / 2), x1: r3(num(v.x1, 0) + f.L / 2), y0: r3(num(v.y0, 0)), y1: r3(num(v.y1, w.H)) }; }) });
       });

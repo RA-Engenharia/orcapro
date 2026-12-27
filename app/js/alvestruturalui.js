@@ -75,13 +75,20 @@
     _niveis: function () { try { if (global.BimArqUI && BimArqUI.niveis) return arr(BimArqUI.niveis()).map(function (n) { return { nome: n.nome, cota: n.elevacao }; }); } catch (e) {} return []; },
     abrir: function () {
       if (!global.UI || !global.AlvEstrutural || !global.AlvUnidades) { toast("O cálculo da alvenaria não carregou. Recarregue a página.", "erro"); return false; }
-      css(); this._b = this._carregar(); this._x = null; var self = this;
+      css(); var self = this, JF = global.JanelasFlut, mini = document.querySelector('.modal-bg-min [data-alvest="raiz"]');
+      /* já está minimizada: volta ela, com os dados e o resultado, em vez de abrir outra por cima */
+      if (mini && JF && JF.restaurar) { UI.fecharModal(); if (JF.restaurar(mini.closest(".modal-bg-min"))) { this._conferir(); this.resultado(); return true; } }
+      this._b = this._carregar(); this._x = null;
       UI.modal("Alvenaria estrutural", '<div class="alvest" data-alvest="raiz" data-modal-largo="1"><div data-alvest="form"></div><div data-alvest="res"></div></div>', [{ texto: "Fechar", classe: "primary", onClick: function () { UI.fecharModal(); } }]);
       var z = document.querySelector('[data-alvest="raiz"]'); if (!z) return false;
       z.addEventListener("click", function (ev) { var a = ev.target && ev.target.closest ? ev.target.closest("[data-alvest-ac]") : null; if (a) self.acao(a.getAttribute("data-alvest-ac")); });
       z.addEventListener("change", function (ev) { if (ev.target && ev.target.getAttribute && ev.target.getAttribute("data-alvest-c")) { var c = ev.target.getAttribute("data-alvest-c"); self.colher(); if (c === "material") { self._b.familia = (familiasDe(AlvUnidades, self._b.material)[0] || {}).id; } if (c === "material" || c === "ventoAtivo") self.form(); self._velho(); } });
+      z.addEventListener("pointerenter", function () { self._conferir(); });   /* minimizou, mexeu no desenho e voltou */
       this.form(); this.resultado(); return true;
     },
+    /* o que o cálculo lê do desenho: mudou (laje nova, parede movida) → o resultado na tela é do desenho antigo */
+    _assina: function () { var s = estado(); return JSON.stringify([arr(s.caixas).filter(function (c) { return c && (c.tipo === "parede" || c.tipo === "laje"); }), s.familias || null, s.niveis || null]); },
+    _conferir: function () { var x = this._x; if (x && x.r && !x.velho && x.assin != null && x.assin !== this._assina()) { x.velho = true; this.resultado(); return true; } return false; },
     _velho: function () { if (this._x) { this._x.velho = true; this.resultado(); } },
     colher: function () { var b = this._b || {}; document.querySelectorAll("[data-alvest-c]").forEach(function (e) { b[e.getAttribute("data-alvest-c")] = e.type === "checkbox" ? !!e.checked : e.value; }); this._b = b; this._gravar(); return b; },
     form: function () {
@@ -121,10 +128,10 @@
       if (a === "calcular") {
         var l = ler(this.colher()); if (!l.ok) { this._x = { falta: l.erros }; this.resultado(); return; }
         var st = estado(), va = vaosDe(st), ob = obraApp();
-        try { this._x = rodar(st, va, l.f, { obra: ob.nome || "", niveis: this._niveis() }); this._x.st = st; this._x.va = va; this._x.f = l.f; } catch (e) { this._x = { falta: ["O cálculo parou: " + (e && e.message) + "."] }; }
+        try { this._x = rodar(st, va, l.f, { obra: ob.nome || "", niveis: this._niveis() }); this._x.st = st; this._x.va = va; this._x.f = l.f; this._x.assin = this._assina(); } catch (e) { this._x = { falta: ["O cálculo parou: " + (e && e.message) + "."] }; }
         this.resultado(); return;
       }
-      var x = this._x; if (!x || !x.r || x.velho) { toast("Calcule primeiro.", "aviso"); return; }
+      this._conferir(); var x = this._x; if (!x || !x.r || x.velho) { toast(x && x.velho ? "O desenho ou os dados mudaram: clique em Calcular de novo." : "Calcule primeiro.", "aviso"); return; }
       if (a === "memorial") { if (!lic("gerar o memorial")) return; var em = empresaApp(), ob2 = obraApp(), g = global.AlvEstruturalMem.gerar(x.m.entrada, x.r, { obra: { nome: ob2.nome || "", local: ob2.endereco || ob2.local || "", proprietario: ob2.clienteNome || ob2.cliente || "" }, responsavel: { nome: em.d.responsavel || "", registro: em.d.crea || "", titulo: em.d.titulo || "" }, avisosModelo: x.m.avisos }); if (!g || !g.ok) { toast("O memorial não saiu: " + ((g && arr(g.pendencias)[0]) || "sem resultado") + ".", "erro", 9000); return; } this._abrir(g.html, "memorial-alvenaria-estrutural"); return; }
       if (a === "caderno" || a === "dxf") {
         if (!lic(a === "dxf" ? "exportar o caderno em DXF" : "gerar o caderno de montagem")) return;

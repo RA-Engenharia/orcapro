@@ -63,7 +63,7 @@
     vertice: "O vértice da malha do modelo importado (3D).", aresta: "A aresta da malha do modelo importado (3D).", face: "O ponto na face do modelo importado (3D)."
   };
   var DICA_SNAP = "Snap: clique para escolher os tipos (extremidade, meio, centro, quadrante, interseção, perpendicular, paralelo, tangente, rastreamento…). Vale para tudo o que você cria (2D e 3D). F3 liga e desliga.";
-  var DICA_VINC = "Vínculos: ao mover ou esticar uma parede ou uma barra, o que está amarrado nela acompanha — as paredes do canto esticam, a viga segue o pilar, a sapata vem junto. Segure Alt durante o arraste para mover só a peça. Clique para ligar ou desligar.";
+  var DICA_VINC = "Vínculos: ao mover ou esticar uma parede ou uma barra, o que está amarrado nela acompanha — as paredes do canto esticam, a viga segue o pilar, a sapata vem junto, e a parede leva as louças e os tubos dela. Segure Alt durante o arraste para mover só a peça. Clique para ligar ou desligar.";
   var DICA_ORTO = "Orto: o traço anda só na horizontal/vertical e nos ângulos marcados (45°, 90°…). Vale para parede, viga, peça metálica, linha, cota, contorno de laje/telhado/fundação, guarda-corpo… F8 liga e desliga; Shift inverte enquanto está apertado (com o Orto apagado, é o orto temporário).";
 
   /* O ATALHO DE CADA TIPO (23/10/2026): Alt + letra liga e desliga o tipo (o F3 liga e desliga o Snap inteiro). ⚠ As letras fogem do
@@ -132,7 +132,8 @@
       h += liga("snap", "Snap", p.snap, DICA_SNAP, "ima", (mudou ? '<span class="bbs-n">' + nOn + "/" + T.length + "</span>" : "") + '<span class="bbs-v">▾</span>').replace('class="rv-vb bbs-bt"', 'class="rv-vb bbs-bt" aria-haspopup="true" aria-expanded="' + (this._menu === "snapMenu" ? "true" : "false") + '"') +
            liga("orto", "Orto", p.orto, DICA_ORTO, "regua") +
            seta.call(this, "incMenu", "Incrementos de ângulo do Orto", B.textoInc(p.inc)) +
-           liga("vinculos", "Vínculos", p.vinculos !== false, DICA_VINC, "link");
+           liga("vinculos", "Vínculos", p.vinculos !== false, DICA_VINC, "link") +
+           seta.call(this, "vincMenu", "O que acompanha a parede puxada", "");
       g.innerHTML = h;
       g.setAttribute("data-bbs-snap", p.snap ? "1" : "0"); g.setAttribute("data-bbs-orto", p.orto ? "1" : "0"); g.setAttribute("data-bbs-vinculos", p.vinculos !== false ? "1" : "0");
       if (this._menu) this._abrir(this._menu, true);
@@ -170,6 +171,11 @@
           '<label class="bbs-pop-item"><input type="checkbox" data-bbs-nome="1"' + (BimBarraSnaps.mostrarNome() ? " checked" : "") + '> Mostrar nome do encaixe</label>' +
           '<label class="bbs-pop-item bbs-pop-passo">Passo da grade <input data-bbs-passo="1" inputmode="decimal" autocomplete="off" value="' + esc(fmt(p.passo)) + '"> m</label>' +
           '<div class="bbs-pop-nota">Quando dois concorrem: ponto (extremidade, interseção, meio, centro, quadrante, centro geométrico, inserção, nó) &gt; ponto construído (perpendicular, tangente, interseção aparente, cruzamento de guias) &gt; linha de construção (prolongamento, rastreamento, paralelo) &gt; sobre a peça &gt; grade. Rastreamento e paralelo: pare o cursor ~0,5 s num ponto ou numa linha para adquirir.</div>';
+      } else if (qual === "vincMenu") {
+        pop.innerHTML = '<div class="bbs-pop-tit">Vínculos' + FECHAR + '</div>' +
+          '<label class="bbs-pop-item bbs-pop-geral"><input type="checkbox" data-bbs-vinc="vinculos"' + (p.vinculos !== false ? " checked" : "") + '> Vínculos ligados</label>' +
+          '<label class="bbs-pop-item"><input type="checkbox" data-bbs-vinc="vincInst"' + (p.vincInst !== false ? " checked" : "") + (p.vinculos === false ? " disabled" : "") + '> Levar as peças e os tubos da parede</label>' +
+          '<div class="bbs-pop-nota">Ao puxar a parede, as louças, os registros e os tubos presos nela vão junto. Os tubos de fora esticam ou encurtam e o esgoto mantém a inclinação. Segure Alt para mover só a parede.</div>';
       } else {
         pop.innerHTML = '<div class="bbs-pop-tit">Incrementos do Orto <span class="bbs-tecla">F8</span>' + FECHAR + '</div>' +
           '<label class="bbs-pop-item bbs-pop-geral"><input type="checkbox" data-bbs-orto="1"' + (p.orto ? " checked" : "") + "> Orto ligado</label>" +
@@ -204,6 +210,12 @@
         var t = e.target, B = BO(); if (!t || !B) return;
         if (t.hasAttribute("data-bbs-geral")) { B.precisaoMudar({ snap: !!t.checked }); self._avisar("snap"); return; }
         if (t.hasAttribute("data-bbs-nome")) { self.mostrarNome(!!t.checked); status(t.checked ? "O nome do encaixe aparece numa dica ao lado do cursor (parado ~0,4 s)." : "Nome do encaixe desligado: só o símbolo no ponto."); return; }
+        var vc = t.getAttribute("data-bbs-vinc");
+        if (vc) {
+          var ov = {}; ov[vc] = !!t.checked; B.precisaoMudar(ov);
+          if (vc === "vinculos") self._avisar("vinculos"); else status(t.checked ? "A parede puxada leva as peças e os tubos presos nela." : "A parede puxada anda sem as peças e os tubos (eles ficam onde estão).");
+          return;
+        }
         if (t.hasAttribute("data-bbs-orto")) { B.precisaoMudar({ orto: !!t.checked }); self._avisar("orto"); return; }
         var tp = t.getAttribute("data-bbs-tipo");
         if (tp) { var o = { tipos: {} }; o.tipos[tp] = !!t.checked; if (tp === "grade") o.grade = !!t.checked; B.precisaoMudar(o); status((ROT[tp] || tp) + (t.checked ? ": ligado." : ": desligado — não agarra mais.")); return; }
@@ -334,7 +346,7 @@
         var k = b.getAttribute("data-bbs");
         if (k === "orto" || k === "vinculos") { self.alternar(k); return; }
         if (k === "snap" || k === "snapMenu") { self._abrir("snapMenu", false); return; }
-        if (k === "incMenu") { self._abrir(k, false); }
+        if (k === "incMenu" || k === "vincMenu") { self._abrir(k, false); }
       });
       /* Esc com o foco na barra fecha o menu aberto */
       g.addEventListener("keydown", function (e) { if (e.key === "Escape" && self._menu) { e.preventDefault(); self._fechar(); } });

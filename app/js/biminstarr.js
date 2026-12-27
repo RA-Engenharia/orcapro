@@ -138,7 +138,7 @@
         else if (arr(ins.acessorios).some(function (x) { return x.id === a; })) avisos.push("o registro " + a + " anda com o tubo dele (arraste o tubo)");
       }
     });
-    if (!Object.keys(M).length && !Object.keys(MP).length && !Object.keys(MF).length && !nos.length) return falha("Nada para arrastar: selecione um tubo, uma conexão ou uma caixa.");
+    if (!Object.keys(M).length && !Object.keys(MP).length && !Object.keys(MF).length && !nos.length && !opts.seguir) return falha("Nada para arrastar: selecione um tubo, uma conexão ou uma caixa.");
     /* --- o que é FIXO na ponta de um trecho (pela rede de antes) */
     function ligEm(tid, P) { return R0.ligacoes.filter(function (l) { return l.trecho === tid && dist(l, P) <= TOL + I.TOL_CONECTOR; })[0] || null; }
     function fixoPonta(t, k) {
@@ -426,6 +426,16 @@
       pontes.push({ id: idPonte(q.base.id), base: q.base, p1: sobe ? q.P0 : q.P1, p2: sobe ? q.P1 : q.P0, nova: true });
       avisos.push("nasceu um trecho vertical de " + fmt(Math.abs(q.P1.y - q.P0.y) * 100, 1) + " cm na ponta de " + q.base.id + " (o vizinho não inclina)");
     });
+    /* A PAREDE PUXADA (27/12/2026, js/hidseguirparede.js): quem resolve a planta e as cotas é ele; daqui para baixo valem as mesmas ops e as mesmas
+       conferências do arraste (tubo mínimo, ligação desfeita, ângulo sem conexão, tubo curto) */
+    if (opts.seguir) {
+      var sg = opts.seguir({ I: I, TS: TS, PS: PS, R0: R0, TOL: TOL, interior: interior });
+      if (!sg || sg.erro) return falha((sg && sg.erro) || "Não deu para ajustar os tubos.");
+      Object.keys(sg.trechos).forEach(function (id) { var gs = G[id]; if (!gs) return; gs.p1 = sg.trechos[id].p1; gs.p2 = sg.trechos[id].p2; gs.mudou = true; gs.transl = true; });
+      sg.novas.forEach(function (q) { pontes.push({ id: idPonte(q.base.id), base: q.base, p1: q.p1, p2: q.p2, nova: true, pronta: true }); });
+      Object.keys(sg.pecas).forEach(function (id) { var pg = porP[id]; if (pg) PCH[id] = { x: pg.x + d.x, y: pg.y, z: pg.z + d.z }; });
+      arr(estado && estado.familias).forEach(function (f) { if (f && sg.familias[String(f.id)]) { MF[String(f.id)] = f; FCH[String(f.id)] = { x: num(f.x, 0) + d.x, y: num(f.y, 0), z: num(f.z, 0) + d.z }; } });
+    }
     if (erros.length) return falha(erros[0] + ".");
     /* --- ESGOTO/PLUVIAL: inclinação de cada trecho que mudou de forma; a jusante desce */
     var conflitos = [], baixou = {}, desceuP = {};
@@ -556,7 +566,7 @@
       return ok;
     }
     var CH = Object.keys(G).filter(function (id) { return G[id].mudou && !G[id].transl; });
-    pontes.forEach(function (p) { CH.push(p); });
+    pontes.forEach(function (p) { if (!p.pronta) CH.push(p); });
     CH.sort(function (a, b) { var ga = typeof a === "string" ? G[a] : a, gb = typeof b === "string" ? G[b] : b; return Math.max(gb.p1.y, gb.p2.y) - Math.max(ga.p1.y, ga.p2.y); });
     CH.forEach(function (it) {
       var g = typeof it === "string" ? G[it] : it, t = typeof it === "string" ? g.t : it.base, sis = t.sistema;

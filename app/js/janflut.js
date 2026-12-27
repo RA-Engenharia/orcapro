@@ -271,6 +271,9 @@
   }
   function modalMostrar(j) {
     var bg = j.el; if (doc.getElementById("modal-bg") && doc.getElementById("modal-bg") !== bg) return false;
+    /* ⚠ a restaurada vai para a frente das outras minimizadas (js/ui.js, UI.modal): duas janelas da mesma tela, a que está à vista responde */
+    var min1 = doc.querySelector(".modal-bg-min");
+    if (min1 && min1 !== bg && min1.parentNode === bg.parentNode) { var cR = bg.querySelector(".body"), tR = cR ? cR.scrollTop : 0; bg.parentNode.insertBefore(bg, min1); if (cR) cR.scrollTop = tR; }
     bg.id = "modal-bg"; bg.classList.remove("modal-bg-min"); bg.classList.remove("jn-min"); bg.classList.add("modal-bg");
     var f = j.focoAntes && bg.contains(j.focoAntes) ? j.focoAntes : bg.querySelector(".body input,.body select,.body textarea,footer button,[data-fechar]");
     try { if (f && f.focus) f.focus(); } catch (eF) {}
