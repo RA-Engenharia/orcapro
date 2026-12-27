@@ -919,6 +919,17 @@
       });
     });
 
+    /* ---- PAREDE RESISTENTE AO FOGO (27/12/2026, pedido do Rogério): as mesmas paredes estruturais que foram ensaiadas com carga (js/alvfogo.js, ENSAIOS).
+       ⚠ a espessura do revestimento é escrita no tipo: é ela que foi ensaiada, e o padrão de espessura da obra não pode afinar */
+    [["fogo120", ["bloco_concreto_est_14", "bloco_concreto_est_19"], "resistente ao fogo 120 min · gesso 0,5 cm nas duas faces", ["gesso_liso", "pintura_latex"], ["gesso_liso", "pintura_latex"], { gesso_liso: 5 }, true],
+     ["fogo90", ["bloco_concreto_est_14", "bloco_concreto_est_19"], "resistente ao fogo 90 min · argamassa 2 cm nas duas faces", INT, ["chapisco", "massa_unica", "massa_acrilica", "pintura_acril"], { massa_unica: 20 }, false],
+     ["fogo120", ["cer_est_14"], "resistente ao fogo 120 min · gesso 1 cm nas duas faces", ["gesso_liso", "pintura_latex"], ["gesso_liso", "pintura_latex"], { gesso_liso: 10 }, true],
+     ["fogo120arg", ["cer_est_14"], "resistente ao fogo 120 min · argamassa 2,5 cm nas duas faces", INT, ["chapisco", "massa_unica", "massa_acrilica", "pintura_acril"], { massa_unica: 25 }, false],
+     ["fogo120", ["alv_ce_19_29"], "resistente ao fogo 120 min · argamassa 2,5 cm nas duas faces", INT, ["chapisco", "massa_unica", "massa_acrilica", "pintura_acril"], { massa_unica: 25 }, false]].forEach(function (q) {
+      q[1].forEach(function (k) { if (!N[k]) return; var nm = ROT[k] ? ROT[k][0] : N[k].rotulo; T["alv-" + k + "-" + q[0]] = { rotulo: nm + " · " + q[2], funcao: "estrutural", nucleo: k, dentro: q[3], fora: q[4], espessuras: q[5], matriz: true, grupoLista: nm, interna: q[6],
+        nota: "Tempo de ensaio com carga de 100 kN/m (10 t/m). Confira a carga da parede em Alvenaria estrutural, aba Fogo." }; });
+    });
+
     /* ---- parede de concreto moldada in loco (NBR 16055): o acabamento vai direto no concreto (estucamento), sem chapisco nem emboço ---- */
     ["concreto_10", "concreto_12", "concreto_armado_15"].forEach(function (k) {
       var nome = N[k].rotulo, cm = N[k].e / 10;

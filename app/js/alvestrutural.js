@@ -791,7 +791,7 @@
   /* ================================================================ DO MODELO PARA O CÁLCULO
    * doModelo(estado, vaos, o) → { entrada, avisos, paredes: { id → {pav, nome, familia} } }
    *   estado = o do editor (caixas); vaos = BimEdit.vaosDasParedes; o = { ids (quais paredes são estruturais; padrão: as marcadas em Graute e armadura), familiaDe(c), larguraDe(familia),
-   *   material, uso, niveis: [{ nome, cota }], cargas: { revPiso, q, qCob, telhado, revParede, vedacao (kN/m³) }, lajeTipo: "macica" | "unidirecional", espLaje, lajeAuto (padrão sim), vento, platibanda, opcoes, fbk: { indice → MPa } }
+   *   material, uso, niveis: [{ nome, cota }], cargas: { revPiso, q, qCob, telhado, revParede, vedacao (kN/m³) }, revestDe(c) → kN/m² das camadas da parede, usado quando revParede está vazio (nunca menos que o padrão), lajeTipo: "macica" | "unidirecional", espLaje, lajeAuto (padrão sim), vento, platibanda, opcoes, fbk: { indice → MPa } }
    * A parede NÃO marcada que está em cima de uma laje é vedação: não trabalha, mas PESA, e vai em `lineares` para as paredes que apoiam aquela laje. A que nasce no chão só pesa na fundação (`vedacaoTerreo`).
    * As paredes são separadas em pavimentos pela cota da base; a laje que apoia é a que tem o fundo no topo da parede (até 35 cm, por causa de cinta e revestimento). */
   function doModelo(st, vaos, o) {
@@ -833,7 +833,7 @@
         out.paredes[c.id] = { pav: i, nome: nome, familia: fam, t: t };
         if (!w.temLaje && w.H - p.H > 0.25 && minhas.length) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") passa " + br(w.H - p.H, 2) + " m da altura da laje: a laje apoia no meio dela, e o trecho de cima entra só como peso. Para o vento nele, informe a medida em Platibanda. Conferir a cinta na altura da laje.");
         else if (!w.temLaje && Math.abs(w.H - p.H) > 0.25) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") tem " + br(w.H, 2) + " m e o pavimento, " + br(p.H, 2) + " m: ela não chega à laje. Conferir se é estrutural.");
-        pars.push({ id: String(c.id), nome: nome, pav: i, a: f.a, b: f.b, t: t, altura: r3(w.H), revest: num(cg.revParede, CARGAS.revParede), externa: false, soltoA: !!(c.vinculoSolto && c.vinculoSolto.a), soltoB: !!(c.vinculoSolto && c.vinculoSolto.b),
+        pars.push({ id: String(c.id), nome: nome, pav: i, a: f.a, b: f.b, t: t, altura: r3(w.H), revest: num(cg.revParede, Math.max(CARGAS.revParede, num(o.revestDe && o.revestDe(c), 0))), externa: false, soltoA: !!(c.vinculoSolto && c.vinculoSolto.a), soltoB: !!(c.vinculoSolto && c.vinculoSolto.b),
           vaos: V.map(function (v) { return { id: v.id, x0: r3(num(v.x0, 0) + f.L / 2), x1: r3(num(v.x1, 0) + f.L / 2), y0: r3(num(v.y0, 0)), y1: r3(num(v.y1, w.H)) }; }) });
       });
     });
