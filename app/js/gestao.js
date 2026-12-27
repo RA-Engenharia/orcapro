@@ -11112,6 +11112,7 @@
       try { if (window.BimEmBreveUI) BimEmBreveUI.registrar(reg, self); } catch (eEmb) {}
       /* ALVENARIA ESTRUTURAL (24/12/2026): Alvenaria › Paginação › Calcular alvenaria — cálculo, memorial e caderno de montagem (js/alvestruturalui.js) */
       try { if (window.AlvEstruturalUI) AlvEstruturalUI.registrar(reg, self); } catch (eAlvE) {}
+      try { if (window.AlvArrimoUI) AlvArrimoUI.registrar(reg); } catch (eAlvR) {}   /* contenção e reservatório em bloco estrutural */
       try { if (window.AlvModulo) AlvModulo.registrar(reg, self); } catch (eAlvM) {}   /* Alvenaria › Alvenaria estrutural */
       /* RENDER (09/10/2026): Vista › Apresentação › Render — render físico (path tracing) a partir do modelo; js/bimrender.js (sem a prévia do modelador, sai na hora) */
       try { if (window.BimRender) BimRender.registrar(reg, self); } catch (eRender) {}

@@ -111,6 +111,7 @@
           { id: "alv-vergas", rotulo: "Vergas e\ncontravergas", icone: "grade", requer: "modelo", dica: "Mostra a verga e a contraverga de cada vão das paredes de bloco estrutural: comprimento, apoio de cada lado, canaleta grauteada e graute." },
           { id: "alv-cinta", rotulo: "Cinta e\ncanaleta J", icone: "bloco", requer: "modelo", dica: "Mostra a cinta de respaldo de cada parede: canaleta J onde a laje chega de um lado só, canaleta U nas demais, com metros e o que conferir." },
           { id: "alv-estrutural", rotulo: "Calcular\nalvenaria", icone: "graute", requer: "modelo", dica: "Alvenaria estrutural: cargas das lajes e do vento em cada parede, bloco de cada pavimento, graute, ferro e vergas, com o memorial de cálculo e o caderno de montagem (1ª e 2ª fiadas, elevações, detalhes e quadros)." },
+          { id: "alv-arrimo", rotulo: "Contenção e\nreservatório", icone: "estrutura", /* sem `requer`: a conta de um muro não precisa de modelo aberto */ dica: "Parede de bloco estrutural que segura terra, ou reservatório de água: empuxo pelo solo escolhido ou pela sondagem, ferro, base, esforços em cores, memorial e prancha." },
           { id: "alv-caderno", rotulo: "Caderno de\nmontagem", icone: "prancha", requer: "modelo", dica: "Calcula com os dados guardados desta obra e gera o caderno de montagem: fiadas, fiada de respaldo, elevações, detalhes e quadros de peças." }
         ] },
         { nome: "Conferência", comandos: [
@@ -598,7 +599,7 @@
       { nome: "Por comando", ids: ["modelar-ia"] }] },
     { id: "alvenaria", rotulo: "Alvenaria", paineis: [
       { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "alvenaria-assentada", "blocok"] },
-      { nome: "Alvenaria estrutural", ids: ["alv-pecas", "graute", "alv-vergas", "alv-cinta", "alv-estrutural", "alv-caderno"] },
+      { nome: "Alvenaria estrutural", ids: ["alv-pecas", "graute", "alv-vergas", "alv-cinta", "alv-estrutural", "alv-arrimo", "alv-caderno"] },
       { nome: "Conferência", ids: ["conferir-modulacao"] }] },
     { id: "acabamentos", rotulo: "Acabamentos", paineis: [
       { nome: "Parede", ids: ["parede-cebola", "presets-acabamento", "aplicar-ambiente"] },

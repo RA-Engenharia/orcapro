@@ -69,7 +69,7 @@
     document.head.appendChild(s);
   }
   var UIA = {
-    PADRAO: PADRAO, ler: ler, rodar: rodar, familiasDe: familiasDe, familiaPara: familiaPara,
+    css: css, empresaApp: empresaApp, obraApp: obraApp, PADRAO: PADRAO, ler: ler, rodar: rodar, familiasDe: familiasDe, familiaPara: familiaPara,
     _b: null, _x: null, _G: null,
     registrar: function (reg, G) { var self = this; this._G = G || null; reg["alv-estrutural"] = function () { self.abrir(); return true; }; },
     _chave: function () { var g = global.Gestao; return "raerp:alvestrutural:" + ((g && g._bimSel) || "avulso"); },

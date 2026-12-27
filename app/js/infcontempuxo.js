@@ -39,7 +39,7 @@
     var cs = arr(d.camadas).map(function (c) { return { nome: String(c && c.nome || ""), topo: num(c && c.topo, null), gamma: num(c && c.gamma, null), gsat: num(c && c.gsat, null), c: num(c && c.c, null), phi: num(c && c.phi, null) }; });
     cs.sort(function (a, b) { return (b.topo == null ? Infinity : b.topo) - (a.topo == null ? Infinity : a.topo); }); if (cs.length) cs[0].topo = Infinity;
     if (!cs.length) return { ok: false, pendencias: ["pendente: camadas do retroaterro (γ, c', φ')."], avisos: [] };
-    var H = cT - cB, nA = num(d.nivelAgua, null), hw = nA != null && nA > cB ? Math.min(nA, cT) - cB : 0, zW = nA != null && nA < cT ? cT - Math.max(nA, cB) : null, anyC = false;
+    var H = cT - cB, nA = num(d.nivelAgua, null), hw = nA != null && nA > cB ? Math.min(nA, cT) - cB : 0, zW = nA != null ? cT - Math.max(Math.min(nA, cT), cB) : null   /* ⚠ água no topo do aterro (ou acima) é profundidade 0, e não "sem água": com nA < cT o diagrama saía seco e o muro passava com menos da metade do momento (27/12/2026) */, anyC = false;
     cs.forEach(function (c, k) { var r = c.nome || ("camada " + (k + 1)); if (c.gamma == null) pend.push("pendente: γ da camada \"" + r + "\"."); if (c.phi == null) pend.push("pendente: φ' da camada \"" + r + "\"."); if (c.c == null && teoria === "rankine" && !beta) pend.push("pendente: c' da camada \"" + r + "\"."); if (c.c > 0) anyC = true; if (zW != null && c.gsat == null) pend.push("pendente: γ saturado da camada \"" + r + "\" (há nível d'água)."); });
     if (teoria === "coulomb" && !fin(delta)) pend.push("pendente: atrito solo–muro δ (Coulomb).");
     if (pend.length) return { ok: false, pendencias: pend, avisos: av };

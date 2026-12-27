@@ -127,7 +127,7 @@
     var titulo = "Memorial de cálculo, alvenaria estrutural" + (ob.nome || E.obra ? ", " + (ob.nome || E.obra) : "");
     return { ok: true, titulo: titulo, pendencias: pend.concat(R.erros), html: '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + esc(titulo) + "</title><style>" + CSS + "</style></head><body>" + h.join("\n") + "</body></html>" };
   }
-  var AlvEstruturalMem = { gerar: gerar };
+  var AlvEstruturalMem = { gerar: gerar, T: { CSS: CSS, f: f, eq: eq, tab: tab, esc: esc, ph: ph, hoje: hoje } };   /* T: o papel do memorial, o mesmo na contenção (js/alvarrimomem.js) */
   global.AlvEstruturalMem = AlvEstruturalMem;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvEstruturalMem;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
