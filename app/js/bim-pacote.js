@@ -14921,6 +14921,7 @@ return false;
 };
 var pmPrevia3d = null;
 S._planta2d = {
+caixaParede: function (a, b) { return editCaixaParede(a, b); },
 traco: function () {
 return { on: !!edit.on, sub: edit.sub || null, base: edit.base, alt: edit.alt, esp: edit.esp,
 p1: edit.p1 ? { x: edit.p1.x, z: edit.p1.z } : null,

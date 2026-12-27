@@ -164,6 +164,8 @@
   }
 
   var BimModeloVista = {
+    /* a linha solta da vista de desenho guarda o número da pena de antes da 1.2.625: a renumeração acontece só ao desenhar, então não há o que converter (nem converter duas vezes) no arquivo */
+    penaDaLinha: function (p) { p = Math.round(num(p, 3)); return p >= 1 && p <= 16 ? PENA_ANTIGA[p - 1] : 1; },
     CHAVE: CHAVE, TIPOS: TIPOS, NIVEIS_DETALHE: NIVEIS_DETALHE, DISCIPLINAS: DISCIPLINAS, ESTILOS_VISUAIS: ESTILOS_VISUAIS,
     ESCALAS: ESCALAS, ANOT_CATS: ANOT_CATS, CAMPOS: CAMPOS, FAIXA_PADRAO: FAIXA_PADRAO, MODELOS_RA: MODELOS_RA,
 

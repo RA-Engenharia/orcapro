@@ -1,4 +1,428 @@
 /* OrcaPRO-pacote:nucleo-2 — gerado por tools/construir-pacotes-js.js a partir do index.html. NÃO EDITE: o fonte é cada arquivo de js/ (veja o mapa de origem). */
+/* ==== js/pdfvetor.js ==== */
+try {
+(function (global) {
+"use strict";
+function num(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
+function r3(n) { return Math.round(num(n) * 1000) / 1000; }
+function mult(m1, m2) {
+return [
+m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1],
+m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3],
+m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5]
+];
+}
+function apl(m, x, y) { return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+function escalaDe(m) {
+var sx = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
+var sy = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
+return (sx + sy) / 2;
+}
+var PdfVetor = {
+PEDACOS_CURVA: 8,
+segmentos: function (opList, OPS, opts) {
+opts = opts || {};
+if (!opList || !opList.fnArray || !opList.argsArray) {
+return { ok: false, motivo: "Lista de operadores inválida." };
+}
+if (!OPS || OPS.constructPath == null) {
+return { ok: false, motivo: "Mapa de operadores do pdf.js não recebido." };
+}
+var fn = opList.fnArray, ar = opList.argsArray;
+var compMin = opts.compMin != null ? num(opts.compMin) : 3;
+var maxSeg = opts.maxSeg != null ? num(opts.maxSeg) : 120000;
+var ctm = opts.base ? opts.base.slice() : [1, 0, 0, 1, 0, 0];
+var pilha = [], segs = [], larg = 1;
+var nPath = 0, nCurva = 0, nRet = 0, nForm = 0, estourou = false;
+function bota(x1, y1, x2, y2, esc, curva) {
+if (segs.length >= maxSeg) { estourou = true; return; }
+var dx = x2 - x1, dy = y2 - y1;
+if (dx * dx + dy * dy < compMin * compMin) return;
+var sg = { x1: r3(x1), y1: r3(y1), x2: r3(x2), y2: r3(y2),
+layer: "pdf", largura: r3(larg * esc) };
+if (curva) sg.curva = true;
+segs.push(sg);
+}
+for (var i = 0; i < fn.length && !estourou; i++) {
+var op = fn[i], a = ar[i];
+if (op === OPS.save) { pilha.push(ctm.slice()); continue; }
+if (op === OPS.restore) { if (pilha.length) ctm = pilha.pop(); continue; }
+if (op === OPS.transform) { ctm = mult(ctm, a); continue; }
+if (op === OPS.setLineWidth) { larg = num(a[0]); continue; }
+if (OPS.paintFormXObjectBegin != null && op === OPS.paintFormXObjectBegin) {
+pilha.push(ctm.slice());
+if (a && a[0] && a[0].length === 6) ctm = mult(ctm, a[0]);
+nForm++; continue;
+}
+if (OPS.paintFormXObjectEnd != null && op === OPS.paintFormXObjectEnd) {
+if (pilha.length) ctm = pilha.pop();
+continue;
+}
+if (OPS.beginGroup != null && op === OPS.beginGroup) {
+pilha.push(ctm.slice());
+if (a && a[0] && a[0].matrix && a[0].matrix.length === 6) ctm = mult(ctm, a[0].matrix);
+continue;
+}
+if (OPS.endGroup != null && op === OPS.endGroup) {
+if (pilha.length) ctm = pilha.pop();
+continue;
+}
+if (op !== OPS.constructPath) continue;
+nPath++;
+var subs = a[0], args = a[1] || [], p = 0;
+var esc = escalaDe(ctm);
+var cx = 0, cy = 0, ix = 0, iy = 0, temAtual = false;
+for (var k = 0; k < subs.length; k++) {
+var s = subs[k];
+if (s === OPS.moveTo) {
+var m1 = apl(ctm, num(args[p]), num(args[p + 1])); p += 2;
+cx = m1[0]; cy = m1[1]; ix = cx; iy = cy; temAtual = true;
+} else if (s === OPS.lineTo) {
+var l1 = apl(ctm, num(args[p]), num(args[p + 1])); p += 2;
+if (temAtual) bota(cx, cy, l1[0], l1[1], esc);
+cx = l1[0]; cy = l1[1]; temAtual = true;
+} else if (s === OPS.curveTo || s === OPS.curveTo2 || s === OPS.curveTo3) {
+var q0x = cx, q0y = cy, c1, c2, fim2;
+if (s === OPS.curveTo) {
+c1 = apl(ctm, num(args[p]), num(args[p + 1]));
+c2 = apl(ctm, num(args[p + 2]), num(args[p + 3]));
+fim2 = apl(ctm, num(args[p + 4]), num(args[p + 5])); p += 6;
+} else if (s === OPS.curveTo2) {
+c1 = [q0x, q0y];
+c2 = apl(ctm, num(args[p]), num(args[p + 1]));
+fim2 = apl(ctm, num(args[p + 2]), num(args[p + 3])); p += 4;
+} else {
+c1 = apl(ctm, num(args[p]), num(args[p + 1]));
+fim2 = apl(ctm, num(args[p + 2]), num(args[p + 3])); p += 4;
+c2 = [fim2[0], fim2[1]];
+}
+nCurva++;
+var px = q0x, py = q0y;
+for (var t = 1; t <= this.PEDACOS_CURVA; t++) {
+var u = t / this.PEDACOS_CURVA, v = 1 - u;
+var bx = v * v * v * q0x + 3 * v * v * u * c1[0] + 3 * v * u * u * c2[0] + u * u * u * fim2[0];
+var by = v * v * v * q0y + 3 * v * v * u * c1[1] + 3 * v * u * u * c2[1] + u * u * u * fim2[1];
+bota(px, py, bx, by, esc, true);
+px = bx; py = by;
+}
+cx = fim2[0]; cy = fim2[1]; temAtual = true;
+} else if (s === OPS.closePath) {
+if (temAtual) bota(cx, cy, ix, iy, esc);
+cx = ix; cy = iy;
+} else if (s === OPS.rectangle) {
+var rx = num(args[p]), ry = num(args[p + 1]), rw = num(args[p + 2]), rh = num(args[p + 3]); p += 4;
+var A = apl(ctm, rx, ry), B = apl(ctm, rx + rw, ry),
+C = apl(ctm, rx + rw, ry + rh), D = apl(ctm, rx, ry + rh);
+bota(A[0], A[1], B[0], B[1], esc); bota(B[0], B[1], C[0], C[1], esc);
+bota(C[0], C[1], D[0], D[1], esc); bota(D[0], D[1], A[0], A[1], esc);
+cx = A[0]; cy = A[1]; ix = cx; iy = cy; temAtual = true;
+nRet++;
+} else {
+break;
+}
+}
+}
+if (!segs.length) {
+return { ok: false, semVetor: true,
+motivo: "Esta página não tem traço vetorial — é imagem (PDF escaneado ou foto colada). " +
+"Use o caminho de imagem: rasterize a página e processe como foto." };
+}
+return {
+ok: true, segmentos: segs,
+unidade: "ponto de PDF (1/72 pol)",
+stats: { caminhos: nPath, segmentos: segs.length, curvas: nCurva, retangulos: nRet,
+formsXObject: nForm, estourou: estourou },
+escopo: "a ESCALA do desenho (1:50, 1:100) não está no arquivo — sem calibrar dois pontos " +
+"com uma medida real, não há metro."
+};
+},
+tirarMoldura: function (segs, opts) {
+opts = opts || {};
+if (!segs || !segs.length) return { segmentos: [], removidos: 0 };
+var x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18;
+segs.forEach(function (s) {
+x0 = Math.min(x0, s.x1, s.x2); x1 = Math.max(x1, s.x1, s.x2);
+y0 = Math.min(y0, s.y1, s.y2); y1 = Math.max(y1, s.y1, s.y2);
+});
+var L = x1 - x0, C = y1 - y0;
+var margem = opts.margem != null ? num(opts.margem) : 0.02;
+var mx = L * margem, my = C * margem;
+var longo = opts.fracaoLonga != null ? num(opts.fracaoLonga) : 0.85;
+var n = 0;
+var out = segs.filter(function (s) {
+var comp = Math.sqrt((s.x2 - s.x1) * (s.x2 - s.x1) + (s.y2 - s.y1) * (s.y2 - s.y1));
+var naBorda =
+(s.x1 < x0 + mx && s.x2 < x0 + mx) || (s.x1 > x1 - mx && s.x2 > x1 - mx) ||
+(s.y1 < y0 + my && s.y2 < y0 + my) || (s.y1 > y1 - my && s.y2 > y1 - my);
+var horiz = Math.abs(s.x2 - s.x1) >= Math.abs(s.y2 - s.y1);
+var atravessa = comp > longo * (horiz ? L : C);
+if (naBorda && atravessa) { n++; return false; }
+return true;
+});
+var suspeito = true;
+if (out.length) {
+var sx0 = 1e18, sx1 = -1e18, sy0 = 1e18, sy1 = -1e18;
+out.forEach(function (s) {
+sx0 = Math.min(sx0, s.x1, s.x2); sx1 = Math.max(sx1, s.x1, s.x2);
+sy0 = Math.min(sy0, s.y1, s.y2); sy1 = Math.max(sy1, s.y1, s.y2);
+});
+var fx = L > 0 ? (sx1 - sx0) / L : 1, fy = C > 0 ? (sy1 - sy0) / C : 1;
+suspeito = (fx > 0.7 && fy > 0.7);
+}
+return {
+segmentos: suspeito ? segs : out,
+removidos: suspeito ? 0 : n,
+candidatos: n, suspeito: suspeito,
+folha: { x0: r3(x0), y0: r3(y0), largura: r3(L), altura: r3(C) },
+nota: suspeito
+? "Não tirei nada: " + n + " de " + segs.length + " traços pareceram moldura, o que quer dizer " +
+"que o desenho ocupa a folha toda. Geometria não distingue quadro de prancha da parede " +
+"externa da planta — recorte a região da planta em vez de confiar num palpite."
+: (n ? n + " traço(s) descartado(s) como moldura ou carimbo da prancha." : "")
+};
+},
+paraMetros: function (segs, ptPorMetro, opts) {
+opts = opts || {};
+var k = num(ptPorMetro);
+if (!(k > 0)) return { ok: false, motivo: "Calibre a escala antes." };
+var H = num(opts.alturaPagina);
+function fy(y) { return H > 0 ? (H - y) / k : y / k; }
+return {
+ok: true, ptPorMetro: r3(k), invertido: H > 0,
+segmentos: segs.map(function (s) {
+var o = {}; for (var kk in s) o[kk] = s[kk];
+o.x1 = r3(s.x1 / k); o.y1 = r3(fy(s.y1));
+o.x2 = r3(s.x2 / k); o.y2 = r3(fy(s.y2));
+return o;
+})
+};
+},
+calibrar: function (p1, p2, metrosReais, opts) {
+var dx = num(p2.x) - num(p1.x), dy = num(p2.y) - num(p1.y);
+var d = Math.sqrt(dx * dx + dy * dy), m = num(metrosReais);
+if (!(m > 0)) return { ok: false, motivo: "Informe a medida real, em metros." };
+var min = opts && opts.distMin != null ? num(opts.distMin) : 60;
+if (d < min) {
+return { ok: false, motivo: "Os dois pontos estão a " + Math.round(d) + " pontos do desenho — " +
+"praticamente juntos. Use uma medida maior." };
+}
+var tela = opts && opts.distTelaPx != null ? num(opts.distTelaPx) : 0;
+if (tela > 0 && tela < 300) {
+return { ok: false, motivo: "Os dois cliques ficaram a " + Math.round(tela) + " pixels de tela. " +
+"Use uma medida MAIOR (pelo menos 300 px na tela): assim perto, 2 px de erro no clique já mudam " +
+"a escala em " + (Math.round(2 * Math.SQRT2 / tela * 1000) / 10) + " %." };
+}
+var k = d / m;
+var comuns = [{ e: 20, r: "1:20" }, { e: 25, r: "1:25" }, { e: 50, r: "1:50" },
+{ e: 75, r: "1:75" }, { e: 100, r: "1:100" }, { e: 125, r: "1:125" },
+{ e: 200, r: "1:200" }, { e: 250, r: "1:250" }];
+var achou = null;
+comuns.forEach(function (c) {
+var esperado = (1000 / c.e) / 25.4 * 72;
+if (Math.abs(k - esperado) / esperado < 0.02) achou = c.r;
+});
+return { ok: true, ptPorMetro: r3(k), distanciaPt: r3(d), metros: m,
+escalaProvavel: achou,
+erroEstimadoPct: tela > 0 ? Math.round(2 * Math.SQRT2 / tela * 1000) / 10 : null,
+nota: achou ? "Bate com a escala " + achou + " — o desenho está em escala padrão."
+: "Escala fora dos valores padrão. Confira a medida que você usou." };
+},
+_int: { mult: mult, apl: apl, escalaDe: escalaDe }
+};
+global.PdfVetor = PdfVetor;
+if (typeof module !== "undefined" && module.exports) module.exports = PdfVetor;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/projclass-dados.js ==== */
+try {
+(function (global) {
+"use strict";
+var R = [
+{ re: /\b(vaso|bacia|sanitario|sanitaro|vso|wc)\b|vaso ?pne|bacia ?pne/, alvo: "bloco", classe: "louca", sub: "bacia", regra: "nome do bloco indica bacia sanitária" },
+{ re: /mictorio|mict\b|urinol/, alvo: "bloco", classe: "louca", sub: "mictorio", regra: "nome do bloco indica mictório" },
+{ re: /lavatorio|lavat\b|lav\b|cuba ?san|cuba ?(de ?)?(sobrepor|apoio|embutir) ?lav|lavabo/, alvo: "bloco", classe: "louca", sub: "lavatorio", regra: "nome do bloco indica lavatório/cuba sanitária" },
+{ re: /chuveiro|ducha|chu\d/, alvo: "bloco", classe: "louca", sub: "chuveiro", regra: "nome do bloco indica chuveiro" },
+{ re: /tanque/, alvo: "bloco", classe: "louca", sub: "tanque", regra: "nome do bloco indica tanque" },
+{ re: /\bpia\b|cuba ?(inox|coz)|cozn?.*cuba|cuba\b/, alvo: "bloco", classe: "louca", sub: "pia", regra: "nome do bloco indica pia/cuba de cozinha" },
+{ re: /bebedouro|bebedor/, alvo: "bloco", classe: "louca", sub: "bebedouro", regra: "nome do bloco indica bebedouro" },
+{ re: /bide/, alvo: "bloco", classe: "louca", sub: "bide", regra: "nome do bloco indica bidê" },
+{ re: /torneira|misturador|\btorn\b/, alvo: "bloco", classe: "metal", sub: "torneira", regra: "nome do bloco indica torneira (metal)" },
+{ re: /barras?( ?de)?( ?apoio)?\b|barra ?\d/, alvo: "bloco", classe: "metal", sub: "barra-apoio", regra: "nome do bloco indica barra de apoio (acessibilidade)" },
+{ re: /registro|reg ?(gaveta|pressao)/, alvo: "bloco", classe: "hidraulica", sub: "registro", regra: "nome do bloco indica registro" },
+{ re: /\bralo\b|caixa ?sifonada|cx ?sif/, alvo: "bloco", classe: "hidraulica", sub: "ralo", regra: "nome do bloco indica ralo/caixa sifonada" },
+{ re: /porta|\bprt|door|\bp\d{1,2}\b/, alvo: "bloco", classe: "porta", regra: "nome do bloco indica porta" },
+{ re: /janela|\bjan\b|\bjan\d|window|\bj\d{1,2}\b|basculante|maxim.?ar/, alvo: "bloco", classe: "janela", regra: "nome do bloco indica janela" },
+{ re: /tomada|\btug\b|\btue\b|outlet/, alvo: "bloco", classe: "eletrica", sub: "tomada", regra: "nome do bloco indica tomada" },
+{ re: /interrup|switch/, alvo: "bloco", classe: "eletrica", sub: "interruptor", regra: "nome do bloco indica interruptor" },
+{ re: /lumin|lampada|plafon|spot|arandela/, alvo: "bloco", classe: "eletrica", sub: "luminaria", regra: "nome do bloco indica luminária" },
+{ re: /quadro|\bqd\b|\bqgbt\b|\bqdc\b/, alvo: "bloco", classe: "eletrica", sub: "quadro", regra: "nome do bloco indica quadro elétrico" },
+{ re: /\bar ?cond|split|\bbtu|evapor|condensad/, alvo: "bloco", classe: "eletrica", sub: "ar-condicionado", regra: "nome do bloco indica ar-condicionado" },
+{ re: /giro|area ?de ?(giro|manobra)|\bmr\b|modulo ?de ?referencia/, alvo: "bloco", classe: "anotacao", regra: "área de giro/módulo de referência (acessibilidade) — só desenho" },
+{ re: /arv|arbol|arvore|planta ?orn|vegeta|grama|palmeira|arbusto/, alvo: "bloco", classe: "vegetacao", regra: "vegetação" },
+{ re: /\bnorte|\bnort\d|seta|corte ?\d|rotl|nivl|nivel|titl|titulo|carimbo|selo/, alvo: "bloco", classe: "anotacao", regra: "símbolo de desenho (norte, corte, nível, título)" },
+{ re: /cadeira|mesa|sofa|cama|armario|estante|poltrona|banco|carro|moto|veiculo|pessoa|figura|geladeira|fogao|microondas|maquina/, alvo: "bloco", classe: "mobiliario", regra: "mobiliário/equipamento solto (não é obra)" },
+{ re: /^(vs?|t|v|p|l)[-_ ]?\d+(?:[.,]\d+)?$/, alvo: "camada", classe: "", regra: "camada por pena: a geometria decide" },
+{ re: /^a-alvn|alvenaria|\balv\b|\bparede|\bwall|a-wall|^par\b|^paredes?$/, alvo: "camada", classe: "parede", regra: "nome da camada indica alvenaria/parede" },
+{ re: /^es-|esquadri|\bporta|\bprts?\b|door|a-door/, alvo: "camada", classe: "porta", regra: "nome da camada indica porta/esquadria" },
+{ re: /janela|\bjan\b|window|a-glaz/, alvo: "camada", classe: "janela", regra: "nome da camada indica janela" },
+{ re: /^tx-ambt|ambiente|\bamb\b|room|a-area-iden|nome.?amb/, alvo: "camada", classe: "ambiente-rotulo", regra: "nome da camada indica rótulo de ambiente" },
+{ re: /^ly-banh|banh|louca|sanit|a-flor-fixt|plumb.?fixt/, alvo: "camada", classe: "louca", regra: "nome da camada indica louças/metais" },
+{ re: /^el-|eletr|tomada|interrup|lumin|ilumin|e-lite|e-powr|\bele\b/, alvo: "camada", classe: "eletrica", regra: "nome da camada indica elétrica" },
+{ re: /^hid|^hc-?af|agua ?fria|\baf\b|\baq\b|agua ?quente|esgot|\besg\b|pluvi|\bplu\b|p-sanr|p-domw/, alvo: "camada", classe: "hidraulica", regra: "nome da camada indica hidráulica" },
+{ re: /^hc-|hach|^ps-hach|hatch|a-patt/, alvo: "camada", classe: "hachura", regra: "nome da camada indica hachura" },
+{ re: /mobl|mobil|furn|a-furn|^ly-cozn|^ly-mobl/, alvo: "camada", classe: "mobiliario", regra: "nome da camada indica mobiliário (fora do orçamento)" },
+{ re: /cota|dims?\b|^tx-dims|dimen|a-anno-dims/, alvo: "camada", classe: "cota", regra: "nome da camada indica cotas" },
+{ re: /vegt|arvr|vegeta|paisag|jardim/, alvo: "camada", classe: "vegetacao", regra: "nome da camada indica vegetação/paisagismo" },
+{ re: /layout|prancha|carimbo|selo|moldura|viewport|vport|defpoints|titl|^x-/, alvo: "camada", classe: "carimbo", regra: "nome da camada indica moldura/carimbo/layout" },
+{ re: /^tx-|texto|^t-cort|^text/, alvo: "camada", classe: "anotacao", regra: "nome da camada indica texto/anotação" },
+{ re: /pilar|\bviga|estrut|^s-col|^s-beam/, alvo: "camada", classe: "estrutura", regra: "nome da camada indica estrutura" }
+];
+var ATRIB = [
+{ re: /^ambiente$|^nome( ?do)? ?ambiente$|^room/, classe: "ambiente-rotulo", regra: "bloco com atributo AMBIENTE (rótulo de ambiente)" },
+{ re: /^titulo$|^title$/, classe: "titulo", regra: "bloco com atributo TÍTULO (título de vista)" },
+{ re: /^btu/, classe: "eletrica", sub: "ar-condicionado", regra: "bloco com atributo BTU (ar-condicionado)" },
+{ re: /^elevacao$|^osso$|^acabado$|^nivel$/, classe: "nivel", regra: "bloco com atributo de NÍVEL" },
+{ re: /^porta|textidnt$/, classe: "anotacao", regra: "etiqueta de esquadria (identificação, não a peça)" }
+];
+var TAMANHO_LOUCA = [
+{ sub: "bacia", min: [0.33, 0.50], max: [0.50, 0.80] }
+];
+var ORCAVEL = { parede: 1, porta: 1, janela: 1, louca: 1, metal: 1, eletrica: 1, hidraulica: 1, "ambiente-rotulo": 1 };
+var D = { regras: R, atributos: ATRIB, tamanhoLouca: TAMANHO_LOUCA, orcavel: ORCAVEL, versao: 1 };
+global.ProjClassDados = D;
+if (typeof module !== "undefined" && module.exports) module.exports = D;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/projclass.js ==== */
+try {
+(function (global) {
+"use strict";
+function mod(g, c) { if (global[g]) return global[g]; if (typeof require === "function") { try { return require(c); } catch (e) { return null; } } return null; }
+var D = mod("ProjClassDados", "./projclass-dados.js");
+function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t.toLowerCase().replace(/[_]+/g, " ").trim(); }
+function tem(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+function chaveMem(tipo, nome) { return tipo + "|" + sa(nome); }
+function daMemoria(mem, tipo, nome) {
+var m = mem && mem.camadas; if (!m) return null;
+var it = m[chaveMem(tipo, nome)];
+return it && it.classe ? it : null;
+}
+function aprender(mem, tipo, nome, classe, sub, opts) {
+if (!mem || (tipo !== "camada" && tipo !== "bloco") || !sa(nome) || !classe) return { ok: false, motivo: "tipo, nome ou classe ausente" };
+mem.camadas = mem.camadas || {};
+var k = chaveMem(tipo, nome), at = mem.camadas[k], agora = (opts && opts.agora) || new Date().toISOString();
+if (at && at.classe === classe && (at.sub || "") === (sub || "")) { at.usos = (at.usos || 1) + 1; at.ultima = agora; return { ok: true, acao: "reforcado" }; }
+mem.camadas[k] = { tipo: tipo, nome: String(nome), classe: String(classe), sub: String(sub || ""), usos: 1, corrigido: true, ultima: agora };
+return { ok: true, acao: at ? "trocado" : "novo" };
+}
+function porNome(nome, alvo) {
+var t = sa(nome); if (!t || !D) return null;
+for (var i = 0; i < D.regras.length; i++) {
+var r = D.regras[i];
+if (r.alvo !== alvo && r.alvo !== "ambos") continue;
+if (r.re.test(t)) return { classe: r.classe, sub: r.sub || "", fonte: "nome", regra: r.regra + " («" + nome + "»)", confianca: "alta" };
+}
+return null;
+}
+function porAtributos(atribs) {
+if (!atribs || !D) return null;
+var ks = Object.keys(atribs);
+for (var i = 0; i < D.atributos.length; i++) {
+var r = D.atributos[i];
+for (var j = 0; j < ks.length; j++) if (r.re.test(sa(ks[j]))) return { classe: r.classe, sub: r.sub || "", fonte: "atributo", regra: r.regra + " (atributo «" + ks[j] + "»)", confianca: "alta" };
+}
+return null;
+}
+function porTamanho(w, h) {
+if (!(w > 0 && h > 0) || !D) return "";
+var a = Math.min(w, h), b = Math.max(w, h);
+for (var i = 0; i < D.tamanhoLouca.length; i++) {
+var f = D.tamanhoLouca[i];
+if (a >= f.min[0] && b >= f.min[1] && a <= f.max[0] && b <= f.max[1]) return f.sub;
+}
+return "";
+}
+function classificarCamada(nome, mem) {
+var m = daMemoria(mem, "camada", nome);
+if (m) return { classe: m.classe, sub: m.sub || "", fonte: "memoria", regra: "você ensinou: a camada «" + nome + "» é " + m.classe + (m.sub ? " (" + m.sub + ")" : ""), confianca: "alta" };
+var r = porNome(nome, "camada");
+return r && r.classe ? r : { classe: "", sub: "", fonte: "", regra: r ? r.regra : "", confianca: "" };
+}
+function classificarBloco(ins, camadas, mem) {
+var nome = ins.nome || "", anonimo = /^\*/.test(nome);
+var m = daMemoria(mem, "bloco", nome);
+if (m && !anonimo) return { classe: m.classe, sub: m.sub || "", fonte: "memoria", regra: "você ensinou: o bloco «" + nome + "» é " + m.classe + (m.sub ? " (" + m.sub + ")" : ""), confianca: "alta" };
+var r = anonimo ? null : porNome(nome, "bloco");
+if (r && r.classe === "porta" && ins.atribs && Object.keys(ins.atribs).some(function (k) { return /textidnt|^tag$|^id$|^codigo$/.test(sa(k)); })) {
+r.sub = "etiqueta"; r.regra += "; é a ETIQUETA da porta (atributo de identificação), conta 1 porta";
+}
+var ra = porAtributos(ins.atribs);
+if (r && ra && (r.classe === "anotacao" || r.classe === "titulo") && ra.classe !== "anotacao") return ra;
+if (r) return r;
+r = ra;
+if (r) return r;
+var cl = camadas[ins.layer] || classificarCamada(ins.layer, mem);
+if (cl && cl.classe) {
+if (cl.classe === "louca") {
+var sub = porTamanho(ins.w, ins.h);
+return { classe: "louca", sub: sub, fonte: sub ? "camada+tamanho" : "camada", regra: "bloco «" + nome + "» na camada de louças «" + ins.layer + "»" + (sub ? "; tamanho " + (ins.w || 0).toFixed(2) + "×" + (ins.h || 0).toFixed(2) + " m de " + sub : "; o TIPO não sai do nome nem do tamanho"), confianca: sub ? "media" : "baixa" };
+}
+return { classe: cl.classe, sub: cl.sub || "", fonte: "camada", regra: "bloco «" + nome + "» herda a camada «" + ins.layer + "» (" + cl.classe + ")", confianca: "media" };
+}
+return { classe: "", sub: "", fonte: "", regra: "", confianca: "" };
+}
+function paredePorGeometria(segs, P3) {
+if (!P3 || !P3.detectarParedes) return null;
+var retos = segs.filter(function (s) { if (s.curva) return false; var dx = s.x2 - s.x1, dy = s.y2 - s.y1; return dx * dx + dy * dy >= 0.09; });
+if (retos.length < 10) return null;
+var amostra = retos.length > 1500 ? retos.slice(0, 1500) : retos;
+var r = P3.detectarParedes(amostra, { espMin: 0.09, espMax: 0.40 });
+var frac = r.stats.segmentosAnalisados ? r.stats.segmentosUsados / r.stats.segmentosAnalisados : 0;
+var nLig = r.paredes.filter(function (p) { return p.ligada !== false; }).length;
+if (nLig >= 3 && frac >= 0.35) return { frac: frac, n: nLig };
+return null;
+}
+function classificar(dx, opts) {
+opts = opts || {};
+var mem = opts.mem || null, P3 = opts.planta3d || mod("Planta3D", "./planta3d.js");
+var camadas = {}, blocos = {}, naoCam = [], naoBl = {};
+var porCamada = {};
+(dx.segmentos || []).forEach(function (s) { (porCamada[s.layer] = porCamada[s.layer] || []).push(s); });
+var nomes = {}; Object.keys(dx.layers || {}).forEach(function (k) { nomes[k] = 1; });
+(dx.textos || []).forEach(function (t) { nomes[t.layer] = 1; });
+(dx.inserts || []).forEach(function (i) { nomes[i.layer] = 1; });
+Object.keys(nomes).sort().forEach(function (L) {
+var c = classificarCamada(L, mem);
+c.n = (dx.layers && dx.layers[L]) || 0;
+if (!c.classe && opts.geometria !== false && porCamada[L]) {
+var g = paredePorGeometria(porCamada[L], P3);
+if (g) { c.classe = "parede"; c.fonte = "geometria"; c.confianca = "media"; c.regra = "a camada «" + L + "» não diz o que é pelo nome, mas " + Math.round(g.frac * 100) + "% dos traços retos formam pares paralelos na espessura de parede (9–40 cm): parede DEDUZIDA"; }
+}
+camadas[L] = c;
+if (!c.classe && c.n > 0) naoCam.push({ nome: L, n: c.n });
+});
+(dx.inserts || []).forEach(function (ins, ix) {
+var c = classificarBloco(ins, camadas, mem);
+var k = ins.nome + "@" + ins.layer;
+if (!blocos[k]) blocos[k] = { nome: ins.nome, layer: ins.layer, classe: c.classe, sub: c.sub, fonte: c.fonte, regra: c.regra, confianca: c.confianca, n: 0, idx: [] };
+blocos[k].n++; blocos[k].idx.push(ix);
+if (!c.classe || (c.classe === "louca" && !c.sub)) naoBl[k] = blocos[k];
+});
+var resumo = { camadas: Object.keys(camadas).length, camadasNao: naoCam.length, blocosTipos: Object.keys(blocos).length, insercoesNao: 0, porClasse: {} };
+Object.keys(blocos).forEach(function (k) { var b = blocos[k]; resumo.porClasse[b.classe || "nao-reconhecido"] = (resumo.porClasse[b.classe || "nao-reconhecido"] || 0) + b.n; });
+Object.keys(naoBl).forEach(function (k) { resumo.insercoesNao += naoBl[k].n; });
+return {
+camadas: camadas, blocos: blocos,
+naoReconhecidos: { camadas: naoCam.sort(function (a, b) { return b.n - a.n; }), blocos: Object.keys(naoBl).map(function (k) { var b = naoBl[k]; return { nome: b.nome, layer: b.layer, n: b.n, classe: b.classe, motivo: b.classe === "louca" ? "louça sem tipo (nome e tamanho não dizem)" : "nenhuma regra de nome, atributo ou camada" }; }).sort(function (a, b) { return b.n - a.n; }) },
+resumo: resumo
+};
+}
+function deInsert(res, ins) { var b = res.blocos[ins.nome + "@" + ins.layer]; return b || { classe: "", sub: "" }; }
+var ProjClass = { classificar: classificar, classificarCamada: classificarCamada, classificarBloco: classificarBloco, aprender: aprender, deInsert: deInsert, chaveMem: chaveMem, _sa: sa };
+global.ProjClass = ProjClass;
+if (typeof module !== "undefined" && module.exports) module.exports = ProjClass;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/projler.js ==== */
 try {
 (function (global) {
@@ -92208,5 +92632,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=f73b6d1030"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=1faad5cdfe","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=4cd24330e5"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=8866c26a04"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=b73adaa9d0","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=4cd24330e5"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

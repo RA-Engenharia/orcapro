@@ -102,8 +102,8 @@
     '.pv-vp .d2-tit-tx,.pv-vp .d2-marca-tx,.pv-vp .d2-amb-nome{font-weight:bold}.pv-vp .d2-cota-pt,.pv-vp .d2-marca-seta,.pv-vp .d2-nivel-tri{fill:#111}' +
     '.pv-vp .d2-marca-circ{fill:#fff;stroke:#111}.pv-vp pattern line{stroke:#111}.pv-vp .d2-cad-l{stroke:#9aa3ad;fill:none}.pv-vp .d2-cad-tx{fill:#9aa3ad}' +
     '.pv-vp .d2-amb-alvo{fill:none;stroke:none}.pv-vp .d2-amb-sep{stroke:#2b2b2b}.pv-vp .d2-amb-cor{stroke:none}.pv-vp .d2-amb-leg-cor{stroke:#111}.pv-vp .d2-amb-sel-l{display:none}' +
-    /* ACIMA DO CORTE (js/desenho2d.js Acima): projeção tracejada em cinza escuro no papel (sai legível em P&B) */
-    '.pv-vp .d2-acima-l{stroke:#4a4f57;fill:none}.pv-vp .d2-acima-tx{fill:#4a4f57;font-family:Arial,Helvetica,sans-serif}' +
+    /* ACIMA DO CORTE (js/desenho2d.js Acima): projeção tracejada em preto, como o resto do desenho; quem separa é o traço */
+    '.pv-vp .d2-acima-l{stroke:#111;fill:none}.pv-vp .d2-acima-tx{fill:#111;font-family:Arial,Helvetica,sans-serif}' +
     /* TARJA PRETA NO PDF (15/11/2026). Roteiro do defeito: o PDF em lote abre numa JANELA NOVA que só tem este <style>; as classes que o app pinta com o css/ da tela
        (paginação de piso: recorte e bolha; o aviso "REPAGINAR") ficavam SEM regra e o <path> sem fill sai PRETO no SVG — um bloco preto cobrindo o texto. Cada classe de
        forma sem fill do js/desenho2d.js precisa de regra aqui (tools/test-folha-sem-tarja.js confere), e o que escapar das classes d2-pag-* vira SEM preenchimento, nunca preto (a regra geral por tag foi tirada: apagava o preenchimento das setas e marcas de corte). */

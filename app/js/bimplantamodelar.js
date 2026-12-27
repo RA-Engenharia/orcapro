@@ -745,6 +745,14 @@
             caminho([linhaW(t.p1, nu[0]), linhaW(r.p, nu[0]), linhaW(r.p, nu[1]), linhaW(t.p1, nu[1])], "pm-nucleo", true);
             caminho([t.p1, r.p], "pm-puxa");
           }
+          /* BLOCO ESTRUTURAL: a 1ª fiada dentro da faixa, com o 34 e o 54 onde a parede encontra as outras (js/alvprevia.js) */
+          var pv = this._previaBlocos(t, r.p);
+          if (pv) pv.blocos.forEach(function (b) {
+            var C = global.AlvPlanta.CORES[b.tipo] || global.AlvPlanta.CORES.inteiro;
+            function p2(l) { return l.map(function (q) { return P(q[0], q[1]); }); }
+            var e1 = caminho(p2(b.pts), "pm-bloco", true); if (e1) { e1.style.fill = C.cor; e1.style.fillOpacity = C.op; e1.style.stroke = "currentColor"; e1.style.strokeWidth = "1"; }
+            b.alveolos.forEach(function (f) { var e2 = caminho(p2(f.pts), "pm-bloco-furo", true); if (e2) { e2.style.fill = "none"; e2.style.stroke = "currentColor"; e2.style.strokeWidth = "0.6"; } });
+          });
         }
         /* H1 (19/12/2026, o Rogério: "aparecer o TUBO e não linha"): com a prévia real do tubo desenhada, a linha elástica fina sai —
            ela ficava por cima da faixa do tubo e era o que se via. Sem prévia de tubo (outra ferramenta, comprimento zero), volta a linha. */
@@ -1020,13 +1028,23 @@
       el.textContent = fmt(r.dist) + " m · " + (BB() ? BB().fmtAng(r.graus) : fmt(r.graus, 1) + "°") + (r.travado ? "" : " (livre)") + this._rotuloParede();
       var rc = c.tela.getBoundingClientRect(), e = st.ultEv;
       el.style.display = "";
-      if (e) { el.style.left = (e.x - rc.left + 16) + "px"; el.style.top = (e.y - rc.top + 14) + "px"; }
+      /* perto da borda direita o recado do módulo saía cortado: aí ele passa para a esquerda do cursor */
+      if (e) { var xr = e.x - rc.left + 16, lr = el.offsetWidth; el.style.left = (xr + lr > rc.width - 4 ? Math.max(4, xr - 32 - lr) : xr) + "px"; el.style.top = (e.y - rc.top + 14) + "px"; }
+    },
+    /* os blocos da parede que o clique vai criar; null quando ela não é de bloco estrutural */
+    _previaBlocos: function (t, p) {
+      var a = this.api(), V = global.AlvPrevia, BA = global.BimArq, b = global.BIM; if (!a || !a.caixaParede || !V || !BA || !global.AlvPlanta) return null;
+      try {
+        var ee = b && b.editarEstado ? b.editarEstado() : null;
+        return V.calcular(a.caixaParede(t.p1, p), ee && ee.estado ? ee.estado.caixas : [], { encadeado: t.chain, frameDe: BA.frameDe, aMundo: BA.aMundo });
+      } catch (e) { return null; }
     },
     /* por onde a parede está sendo puxada, ao lado do comprimento ("· pela face interna do núcleo") */
     _rotuloParede: function () {
       var a = this.api(), t = a ? a.traco() : null, A = global.BimArq, Bo = BB();
       if (this.ferramenta() !== "parede" || !t || !t.b2 || !A || !A.linhaLocCurto || !Bo) return "";
-      return " · " + A.linhaLocCurto(Bo.cfg("parede").linhaLoc);
+      var pv = t.p1 && st.cur ? this._previaBlocos(t, st.cur.p) : null;
+      return " · " + A.linhaLocCurto(Bo.cfg("parede").linhaLoc) + (pv ? " · " + pv.texto : "");
     },
     _abrirDig: function (ch) {
       var id = st.id, P2 = D2(), c = id && P2 && P2._cache ? P2._cache[id] : null; if (!c || !c.tela) return false;

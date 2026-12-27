@@ -37,7 +37,6 @@
   function AU() { return global.AlvUnidades || null; }
   function AS() { return global.AlvAssentamento || null; }
   function AT() { return global.AlvTipos || null; }
-  function AG() { return global.AlvGeo || null; }
 
   var CORES = {
     ceramico_vedacao: 0xb4613d, ceramico_vedacao_v: 0xb4613d, ceramico_estrutural: 0xa8593a, tijolo_macico: 0xb5683f,
@@ -117,41 +116,41 @@
                               /* onde a laje chega de um lado só no topo: ali a cinta vai em canaleta J (só na estrutural) */
                               apoios: F.funcao === "estrutural" ? apoiosDaLaje(st, c) : [] } });
     });
-    /* ENCONTROS (js/alvgeo.js): L = canto, T = ponta no meio da outra, X = cruzamento */
-    var G = AG(), J = U.JUNTA;
-    if (G && G.encontros && lista.length > 1) {
-      var porId = {}; lista.forEach(function (w) { porId[w.id] = w; });
-      var ens = G.encontros(lista.map(function (w) { return { id: w.id, p1: w.p1, p2: w.p2 }; }), { tolerancia: 0.05 });
-      ens.forEach(function (e) {
-        var A = porId[e.a], B = porId[e.b]; if (!A || !B) return;
-        function sDe(w, P) { var dx = w.p2.x - w.p1.x, dy = w.p2.y - w.p1.y, L = Math.sqrt(dx * dx + dy * dy) || 1; return ((P.x - w.p1.x) * dx + (P.y - w.p1.y) * dy) / L; }
-        if (e.tipo === "L") {
-          /* a de id menor atravessa nas fiadas pares, a outra nas ímpares */
-          var aPassa = String(A.id) < String(B.id) ? "par" : "impar", bPassa = aPassa === "par" ? "impar" : "par";
-          A.entrada[e.pontaA === "p1" ? "ini" : "fim"] = { tipo: "L", passa: aPassa, t: B.l };
-          B.entrada[e.pontaB === "p1" ? "ini" : "fim"] = { tipo: "L", passa: bPassa, t: A.l };
-        } else if (e.tipo === "T") {
-          var ponta = e.pontaA ? A : B, corpo = e.pontaA ? B : A, qual = e.pontaA || e.pontaB;
-          ponta.entrada[qual === "p1" ? "ini" : "fim"] = { tipo: "T", passa: "par", t: corpo.l };
-          var s = sDe(corpo, e.ponto);
-          corpo.entrada.interrupcoes.push({ x0: s - ponta.l / 2 - J, x1: s + ponta.l / 2 + J, paridade: 0 });
-          corpo.entrada.fixas.push({ x: s, paridade: 1, papel: "amarracao-t" });
-        } else if (e.tipo === "X") {
-          var sa = sDe(A, e.ponto), sb = sDe(B, e.ponto);
-          A.entrada.interrupcoes.push({ x0: sa - B.l / 2 - J, x1: sa + B.l / 2 + J, paridade: 0 });
-          B.entrada.interrupcoes.push({ x0: sb - A.l / 2 - J, x1: sb + A.l / 2 + J, paridade: 1 });
-        }
-      });
-    }
+    encontrar(lista);
     return lista;
   }
 
+  /* ENCONTROS (js/alvpaginador.js): canto, T, cruzamento e parede partida em duas, com a ponta no eixo OU na face da outra parede.
+     Na estrutural, quem atravessa em cada fiada sai do menor custo da paginação; na vedação, a de id menor atravessa nas ímpares (1ª, 3ª…).
+     A escolha fica guardada: a planta, o 3D e o caderno chamam isto a cada desenho e o custo só muda quando a parede muda. */
+  var _par = { chaves: [], v: {} };
+  function encontrar(lista) {
+    var P = global.AlvPaginador || (typeof require === "function" ? require("./alvpaginador.js") : null), U = AU(), A = AS();
+    if (!P || lista.length < 2) return;
+    var porId = {}, algumaEstr = false;
+    var ps = lista.map(function (w) {
+      var F = U.familia(w.fam), T = U.unidade(F.pecas["amarracao-t"] || F.pecas.inteiro); porId[w.id] = w; if (F.funcao === "estrutural") algumaEstr = true;
+      return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA };
+    });
+    var ns = P.nos(ps); if (!ns.length) return;
+    ns.forEach(function (n) {
+      var a = n.linhas[0], b = n.linhas[1];
+      n.v = n.tipo === "T" ? 1 : (n.tipo === "L" && String(a.a.w.id) > String(b.a.w.id) ? 1 : 0);
+    });
+    if (!algumaEstr || !A || !A.custo) { P.aplicar(ns, porId); return; }
+    var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
+    if (_par.v[ch]) { ns.forEach(function (n, i) { n.v = _par.v[ch][i]; }); P.aplicar(ns, porId); return; }
+    P.acertarParidades(ns, porId, function (e) { return A.custo(e, { junta: porId[e.id].junta }); });
+    _par.v[ch] = ns.map(function (n) { return n.v; }); _par.chaves.push(ch);
+    if (_par.chaves.length > 12) delete _par.v[_par.chaves.shift()];
+  }
+
   /* --------------------------------------------- geometria de uma peça (cache por tipo) */
-  function geoDaPeca(T, cache, uid, c, a, simples) {
-    var k = uid + "|" + Math.round(c * 1000) + "|" + Math.round(a * 1000) + (simples ? "|s" : "");
+  function geoDaPeca(T, cache, uid, c, a, simples, inv) {
+    var k = uid + "|" + Math.round(c * 1000) + "|" + Math.round(a * 1000) + (simples ? "|s" : "") + (inv ? "|i" : "");
     if (cache[k]) return cache[k];
     var U = AU(), u = U.unidade(uid);
-    var g = U.geometria(u, { c: c, a: a, simples: simples });
+    var g = U.geometria(u, { c: c, a: a, simples: simples, inv: inv });
     var pos = [], nor = [];
     function face(p0, p1, p2, p3, n) {
       [p0, p1, p2, p0, p2, p3].forEach(function (p) { pos.push(p[0], p[1], p[2]); nor.push(n[0], n[1], n[2]); });
@@ -274,7 +273,7 @@
       var grupo = new T.Group(); grupo.name = "alv-assentada-" + w.id; grupo.userData = { alvParede: w.id };
       var porGeo = {};
       r.pecas.forEach(function (p) {
-        var geo = geoDaPeca(T, estado.cache, p.u, p.c, p.a, simples);
+        var geo = geoDaPeca(T, estado.cache, p.u, p.c, p.a, simples, p.inv);
         var k = geo.uuid;
         /* a J nasce com a aba baixa em z+ (a face de dentro). Laje do lado z−: gira meia volta em pé, em torno da própria peça */
         var m = p.lado === -1 ? new T.Matrix4().makeRotationY(Math.PI).setPosition(p.x + p.c - f.L / 2, p.y, w.wN || 0) : new T.Matrix4().makeTranslation(p.x - f.L / 2, p.y, w.wN || 0);
@@ -303,6 +302,7 @@
       caixas(pre.argamassa, M.argamassa, lA);
       caixas(pre.juntas, M.argamassa);
       caixas(r.vergas.filter(function (v) { return v.modo !== "canaleta"; }), M.verga, r.espessura);
+      caixas(r.enchimentos || [], M.verga, r.espessura);   /* o que sobra entre o vão e a fiada inteira da verga ou da contraverga */
       /* o graute dentro da canaleta (verga, contraverga, respaldo) */
       caixas(pre.graute, M.graute);
       root.add(grupo);

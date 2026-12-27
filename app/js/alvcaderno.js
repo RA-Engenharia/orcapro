@@ -73,7 +73,7 @@
     if (!out.ok) out.avisos.push("Nenhuma parede pôde ser paginada.");
     return out;
   }
-  function tipoPeca(p) { if (p.papel !== "meio-cortado" && p.corte && /comprimento/.test(p.corte)) return "cortado"; if (p.papel === "meio-cortado") return "meio"; if (p.papel === "canaleta-j") return "canaleta-j"; if (/canaleta/.test(p.papel)) return "canaleta"; return p.papel; }
+  function tipoPeca(p) { if (p.papel !== "meio-cortado" && !p.serrada && p.corte && /comprimento/.test(p.corte)) return "cortado"; if (p.papel === "meio-cortado") return "meio"; if (p.papel === "canaleta-j") return "canaleta-j"; if (/canaleta/.test(p.papel)) return "canaleta"; return p.papel; }
   function cor(t) { var C = PL().CORES[t]; return C || PL().CORES.inteiro; }
 
   /* ================================================================ QUANTIDADES (a conta das folhas) */

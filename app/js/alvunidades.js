@@ -193,6 +193,7 @@
     U({ id: "ce-14x19x19", grupo: "ceramico_estrutural", nome: "Meio bloco cerâmico estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, furos: { eixo: "y", nz: 1, nx: 1 }, parede: "ceramico_estrutural", sinapi: "34781", papel: "meio", familia: "ce-39" }),
     U({ id: "ce-14x19x34", grupo: "ceramico_estrutural", nome: "Bloco cerâmico estrutural de amarração 14×19×34", l: 0.14, a: 0.19, c: 0.34, furos: { eixo: "y", nz: 1, nx: 2 }, parede: "ceramico_estrutural", sinapi: "38603", papel: "amarracao-l", familia: "ce-39" }),
     U({ id: "ce-can-14x19x39", grupo: "ceramico_estrutural", nome: "Canaleta cerâmica estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, furos: null, canaleta: "U", parede: "ceramico_estrutural", sinapi: "34655", papel: "canaleta-u", familia: "ce-39" }),
+    U({ id: "ce-can-14x19x34", grupo: "ceramico_estrutural", nome: "Canaleta cerâmica estrutural 14×19×34", l: 0.14, a: 0.19, c: 0.34, furos: null, canaleta: "U", parede: "ceramico_estrutural", sinapi: null, papel: "canaleta-34", familia: "ce-39", conferir: ["peça indicada pelo responsável técnico: sem ficha de fabricante nem insumo SINAPI no catálogo — conferir com o fornecedor; sem ela, corta-se da canaleta de 39"] }),
     U({ id: "ce-can-14x19x19", grupo: "ceramico_estrutural", nome: "Meia canaleta cerâmica estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, furos: null, canaleta: "U", parede: "ceramico_estrutural", sinapi: "38548", papel: "meia-canaleta", familia: "ce-39" }),
 
     /* ---- TIJOLO MACIÇO / TIJOLINHO APARENTE (assentado deitado) ---- */
@@ -221,6 +222,7 @@
     U({ id: "bc-14x19x54", grupo: "concreto", nome: "Bloco de amarração T 14×19×54", l: 0.14, a: 0.19, c: 0.54, alveolos: 3, parede: "concreto_AB", sinapi: null, papel: "amarracao-t", familia: "bc-M15-39", blocos: "39-amarr-t",
         conferir: ["sem insumo SINAPI do 54: a composição 89470 conta o 34 e o meio bloco; o 54 é peça de fabricante (peso em js/blocos.js)"], fontes: [{ doc: "Tatu — FT-ENG-05", item: "54: 3 alvéolos", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }, { doc: "JB Blocos — família 14 classe A", item: "14×19×54 = 17 kg", url: "https://www.aecweb.com.br/produto/bloco-de-concreto-estrutural-familia-14-classe-a/47166" }] }),
     U({ id: "bc-can-14x19x39", grupo: "concreto", nome: "Canaleta U estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, canaleta: "U", parede: "concreto_AB", sinapi: "38597", papel: "canaleta-u", familia: "bc-M15-39", blocos: "39-can-u", fontes: [{ doc: "Bloco Morumbi — blocos 14", item: "canaleta 10,3 kg; meia 5,5 kg", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
+    U({ id: "bc-can-14x19x34", grupo: "concreto", nome: "Canaleta U estrutural 14×19×34", l: 0.14, a: 0.19, c: 0.34, canaleta: "U", parede: "concreto_AB", sinapi: null, papel: "canaleta-34", familia: "bc-M15-39", conferir: ["peça indicada pelo responsável técnico: sem ficha de fabricante nem insumo SINAPI no catálogo — conferir com o fornecedor; sem ela, corta-se da canaleta de 39"] }),
     U({ id: "bc-can-14x19x19", grupo: "concreto", nome: "Meia canaleta U estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_AB", sinapi: "38595", papel: "meia-canaleta", familia: "bc-M15-39", blocos: "39-can-u-meia" }),
     U({ id: "bc-canj-14x19x39", grupo: "concreto", nome: "Canaleta J 14×19×39 (borda de laje)", l: 0.14, a: 0.19, c: 0.39, canaleta: "J", parede: "concreto_AB", sinapi: null, papel: "canaleta-j", familia: "bc-M15-39", blocos: "39-can-j",
         conferir: ["sem insumo SINAPI da canaleta J — peça de fabricante (peso em js/blocos.js)"] }),
@@ -396,7 +398,7 @@
     "cv-4f-9":   { rotulo: "Cerâmico 4 furos 9×9×19 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-4f-9x9x19" }, comp: "103350", espCm: 10 },
     "cvv-14":    { rotulo: "Cerâmico de vedação 14×19×29 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-14x19x29" }, comp: "103346", espCm: 15 },
     "ce-29":     { rotulo: "Cerâmico estrutural 14×19×29 (família 29)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x29", meio: "ce-14x19x14", "amarracao-t": "ce-14x19x44", "canaleta-u": "ce-can-14x19x29", comp9: "ce-14x19x09", comp4: "ce-14x19x04", "canaleta-j": "ce-canj-14x19x29", "canaleta-comp": "ce-canc-14x10x29", eletrico: "ce-ele-14x19x29", hidraulico: "ce-hid-14x19x29", "canto-45": "ce-45-14x19x21" }, comp: "89290", espCm: 15 },
-    "ce-39":     { rotulo: "Cerâmico estrutural 14×19×39 (família 39)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x39", meio: "ce-14x19x19", "amarracao-l": "ce-14x19x34", "canaleta-u": "ce-can-14x19x39", "meia-canaleta": "ce-can-14x19x19", "amarracao-t": "ce-14x19x54", comp9: "ce-14x19x09-se", comp4: "ce-14x19x04-gr", "canaleta-j": "ce-canj-14x19x39", "canaleta-comp": "ce-canc-14x09x39" }, comp: "89282", espCm: 15 },
+    "ce-39":     { rotulo: "Cerâmico estrutural 14×19×39 (família 39)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x39", meio: "ce-14x19x19", "amarracao-l": "ce-14x19x34", "canaleta-u": "ce-can-14x19x39", "canaleta-34": "ce-can-14x19x34", "meia-canaleta": "ce-can-14x19x19", "amarracao-t": "ce-14x19x54", comp9: "ce-14x19x09-se", comp4: "ce-14x19x04-gr", "canaleta-j": "ce-canj-14x19x39", "canaleta-comp": "ce-canc-14x09x39" }, comp: "89282", espCm: 15 },
     "bc-M125-39": { rotulo: "Bloco de concreto estrutural 11,5×19×39 (M12,5, família 39)", funcao: "estrutural", grupo: "concreto", pecas: { inteiro: "bc-115x19x39", meio: "bc-115x19x19", "canaleta-u": "bc-can-115x19x39", "meia-canaleta": "bc-can-115x19x19", comp9: "bc-115x19x09", comp4: "bc-115x19x04" }, comp: null, espCm: 10,
       conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria estrutural para esta peça: o preço fica pendente (composição própria)"] },
     "bc-M125-24": { rotulo: "Bloco de concreto estrutural 11,5×19×24 (M12,5, modulação 12,5)", funcao: "estrutural", grupo: "concreto", pecas: { inteiro: "bc-115x19x24", meio: "bc-115x19x115", "amarracao-t": "bc-115x19x365", "canaleta-u": "bc-can-115x19x24" }, comp: null, espCm: 10,
@@ -419,7 +421,7 @@
     "bc-M15-ved": { rotulo: "Bloco de concreto 14×19×39 vedação (M15, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-14x19x39", meio: "bc-ved-14x19x19", "meia-canaleta": "bc-ved-can-14x19x19" }, comp: "103318", espCm: 15 },
     "bc-M20-ved": { rotulo: "Bloco de concreto 19×19×39 vedação (M20, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-19x19x39", meio: "bc-ved-19x19x19", "meia-canaleta": "bc-ved-can-19x19x19" }, comp: "103320", espCm: 20 },
     "bc-M15-39": { rotulo: "Bloco de concreto estrutural 14×19×39 (M15, família 39)", funcao: "estrutural", grupo: "concreto", blocos: "39-14",
-                   pecas: { inteiro: "bc-14x19x39", meio: "bc-14x19x19", "amarracao-l": "bc-14x19x34", "amarracao-t": "bc-14x19x54", "canaleta-u": "bc-can-14x19x39", "meia-canaleta": "bc-can-14x19x19", comp9: "bc-14x19x09", comp4: "bc-14x19x04", "canaleta-j": "bc-canj-14x19x39", "canaleta-comp": "bc-canc-14x11x19" },
+                   pecas: { inteiro: "bc-14x19x39", meio: "bc-14x19x19", "amarracao-l": "bc-14x19x34", "amarracao-t": "bc-14x19x54", "canaleta-u": "bc-can-14x19x39", "canaleta-34": "bc-can-14x19x34", "meia-canaleta": "bc-can-14x19x19", comp9: "bc-14x19x09", comp4: "bc-14x19x04", "canaleta-j": "bc-canj-14x19x39", "canaleta-comp": "bc-canc-14x11x19" },
                    comp: "89453", compPorClasse: { "4.5": "89453", "8": "104441", "14": "89455" }, espCm: 15 },
     "bc-M15-29": { rotulo: "Bloco de concreto estrutural 14×19×29 (M15, família 29)", funcao: "estrutural", grupo: "concreto", blocos: "29",
                    pecas: { inteiro: "bc-14x19x29", meio: "bc-14x19x14", "amarracao-t": "bc-14x19x44", "canaleta-u": "bc-can-14x19x29", "meia-canaleta": "bc-can-14x19x14", "canaleta-j": "bc-canj-14x19x14" },
@@ -479,6 +481,8 @@
 
   var POR_ID = {};
   UNIDADES.forEach(function (u) { POR_ID[u.id] = u; });
+  /* o comprimento do bloco inteiro nas peças de amarração: é dele que sai a largura do furo grande (ver geometria) */
+  UNIDADES.forEach(function (u) { var f = /^amarracao/.test(u.papel || "") && u.familia && FAMILIAS[u.familia], i = f && POR_ID[f.pecas.inteiro]; if (i) u.amarra = i.c; });
 
   function paredeDe(u) {
     if (!u || !u.parede) return null;
@@ -570,12 +574,19 @@
     if (!(nx > 0)) { caixa(0, 0, -l / 2, c, a, l); return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, macico: true }; }
     caixa(0, 0, -l / 2, c, a, exv);                  /* casca longitudinal de fora (a FACE) */
     caixa(0, 0, l / 2 - exv, c, a, exv);             /* casca longitudinal de dentro */
-    var vaoX = (c - (nx + 1) * sv) / nx;
-    for (var w = 0; w <= nx; w++) caixa(w * (vaoX + sv), 0, -l / 2 + exv, sv, a, l - 2 * exv);   /* septos transversais (inclusive as pontas) */
+    var vaoX = (c - (nx + 1) * sv) / nx, W = [], X0 = [];
+    for (var w0 = 0; w0 < nx; w0++) W.push(vaoX);
+    /* BLOCO DE AMARRAÇÃO (26/12/2026): o 34 e o 54 não têm furos iguais. O furo grande é do tamanho do furo do bloco inteiro da família (u.amarra), para bater com o da fiada de
+       cima; o que sobra é o furo menor, que fica no eixo do encontro (na ponta do 34, no meio do 54). A peça nasce com o menor em x = 0; `inv` vira a peça. */
+    if (u.amarra && Math.abs(c - u.c) < 0.002 && (nx === 2 || nx === 3)) {
+      var gr = (u.amarra - 3 * sv) / 2, me = c - (nx + 1) * sv - (nx - 1) * gr;
+      if (me > 0.03) W = nx === 3 ? [gr, me, gr] : (opts.inv ? [gr, me] : [me, gr]);
+    }
+    for (var w = 0, xw = 0; w <= nx; w++) { caixa(xw, 0, -l / 2 + exv, sv, a, l - 2 * exv); X0.push(xw + sv); xw += sv + (W[w] || 0); }   /* septos transversais (inclusive as pontas) */
     var vaoZ = (l - 2 * exv - (nzv - 1) * sv) / nzv;
     for (var z2 = 1; z2 < nzv; z2++) caixa(0, 0, -l / 2 + exv + z2 * vaoZ + (z2 - 1) * sv, c, a, sv);   /* septo longitudinal interno */
     for (var a1 = 0; a1 < nx; a1++) for (var a2 = 0; a2 < nzv; a2++)
-      furos.push({ eixo: "y", x: r4(sv + a1 * (vaoX + sv)), y: 0, z: r4(-l / 2 + exv + a2 * (vaoZ + sv)), w: r4(vaoX), h: a, d: r4(vaoZ) });
+      furos.push({ eixo: "y", x: r4(X0[a1]), y: 0, z: r4(-l / 2 + exv + a2 * (vaoZ + sv)), w: r4(W[a1]), h: a, d: r4(vaoZ) });
     return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, alveolo: { w: r4(vaoX), d: r4(vaoZ) } };
   }
 

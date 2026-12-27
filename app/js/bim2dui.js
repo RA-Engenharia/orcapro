@@ -1977,7 +1977,7 @@
         Object.keys(v.linhas2d || {}).forEach(function (k) {
           var q = v.linhas2d[k], ch = "OST_Lines|p" + q.pena;
           L.push([q.x1, q.y1, q.x2, q.y2]); K.push(ch);
-          if (!est[ch]) { est[ch] = M.estiloCategoria("OST_Lines", M.vistaPadrao("desenho"), M.dados().estilos, null); est[ch].proj = q.pena; }
+          if (!est[ch]) { est[ch] = M.estiloCategoria("OST_Lines", M.vistaPadrao("desenho"), M.dados().estilos, null); est[ch].proj = M.penaDaLinha ? M.penaDaLinha(q.pena) : q.pena; }
         });
         return { ok: true, tipo: "desenho", cortes: [], linhas: L, linhasK: K, p6Estilos: est, info: { ms: 0 } };
       }

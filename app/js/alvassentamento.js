@@ -66,6 +66,8 @@
   var RECUO_JUNTA = 0.005;    /* a argamassa fica 5 mm para dentro da face: a junta aparece */
   var JUNTA_GROSSA = 0.025;   /* sobra até isto vira junta mais grossa (enchimento), não peça */
 
+  var AJ_JUNTA = 0.003;       /* quanto cada junta vertical abre ou fecha: 1 cm ± 3 mm */
+
   /* ------------------------------------------------------------- vãos → obstáculos */
   function apoios(fam, vao) {
     var Av = AV(), estr = fam.funcao === "estrutural";
@@ -155,6 +157,153 @@
       avisos.push("Pé-direito fora da modulação vertical: sobram " + Math.round(sobra * 100) + " cm acima da última fiada (use " + (topo).toFixed(2) + " m ou bloco de meia altura).");
     }
 
+    /* ESTRUTURAL (26/12/2026): as fiadas são escolhidas aos pares pelo js/alvpaginador.js — canto com 34, T com 54, sem junta a prumo.
+       O preenchimento abaixo, fiada a fiada, fica para a vedação e para família fora da malha. */
+    var PG = estr ? dep("AlvPaginador", "./alvpaginador.js") : null, cat = PG ? PG.catalogo(fam, U, j * 1000) : null, custo = 0, juntasFora = [], juntasPrumo = [], enchimentos = [];
+    var foraModulacao = [];
+    if (cat) paginarEstrutural(); else preencherTudo();
+    if (opts.soCusto) return { ok: true, custo: custo };
+
+    /* ---------------------------------------------- PAGINAÇÃO DA ESTRUTURAL */
+    function paginarEstrutural() {
+      if (opts.soCusto) fiadas = fiadas.slice(0, 2);
+      var ultK = !opts.soCusto && fiadas.length ? fiadas[fiadas.length - 1].k : -1, vs = [];
+      function mm(v) { return v * 1000; }
+      arr(parede.vaos).forEach(function (v, iv) {
+        var x0 = num(v.x0, 0), x1 = num(v.x1, 0), y0 = num(v.y0, 0), y1 = num(v.y1, 0);
+        if (!(x1 > x0) || !(y1 > y0)) return;
+        var o = { x0: x0, x1: x1, y0: y0, y1: Math.min(y1, H), verga: null, contra: null, ap: apoios(fam, { x0: x0, x1: x1 }) };
+        vs.push(o);
+        if (opts.soCusto) return;
+        function enche(a0, b0) { if (b0 - a0 > 0.015) { enchimentos.push({ vao: iv, x0: r4(x0), x1: r4(x1), y0: r4(a0), y1: r4(b0) }); return Math.round((b0 - a0) * 100); } return 0; }
+        /* a VERGA é a 1ª fiada INTEIRA acima do vão: canaleta serrada na altura não tem onde pôr o ferro. O que sobra até ela é enchimento, e o aviso diz a altura que fecha. */
+        if (y1 < H - 0.02) {
+          fiadas.forEach(function (f) { if (!o.verga && f.y >= y1 - 0.015) o.verga = f; });
+          if (o.verga) {
+            var e1 = enche(y1, o.verga.y - j);
+            if (e1 > 1) avisos.push("Vão " + (iv + 1) + ": o topo a " + y1.toFixed(2).replace(".", ",") + " m cai no meio da fiada. A verga vai na fiada de cima e sobram " + e1 + " cm de enchimento. Com o topo a " + (o.verga.y - j).toFixed(2).replace(".", ",") + " m fecha certo.");
+          } else { enche(y1, H); avisos.push("Vão " + (iv + 1) + ": não cabe uma fiada inteira para a verga entre o topo do vão e a laje. Baixe o vão ou use viga."); }
+          if ((x1 - x0) > 2.40) avisos.push("Vão " + (iv + 1) + " passa de 2,40 m: não é verga, é viga — calcule.");
+        }
+        if (!(v.tipo === "porta" || y0 < 0.05)) {
+          fiadas.forEach(function (f) { if (f.y + f.a <= y0 + 0.015) o.contra = f; });
+          if (o.contra) {
+            var e2 = enche(o.contra.y + o.contra.a, y0);
+            if (e2 > 1) avisos.push("Vão " + (iv + 1) + ": o peitoril de " + y0.toFixed(2).replace(".", ",") + " m não cai na junta de uma fiada. Sobram " + e2 + " cm de enchimento. Com peitoril de " + (o.contra.y + o.contra.a).toFixed(2).replace(".", ",") + " m fecha certo.");
+          }
+        }
+      });
+      function ponta(p, par, fim) {
+        var L0 = fim ? L : 0, s = fim ? 1 : -1, e, tipo, pc = null;
+        if (p && p.fiadas) { e = p.fiadas[par].e; tipo = p.fiadas[par].tipo; pc = p.fiadas[par].peca; }
+        else if (!p || !p.tipo || p.tipo === "livre") return { x: mm(L0), tipo: "livre", peca: null };
+        else { var pas = pontaPassa(p, par); e = pas ? num(p.t, l) / 2 : -num(p.t, l) / 2; tipo = pas ? "face" : "junta"; pc = pas ? "amarracao-l" : null; }
+        return { x: mm(L0 + s * (e - (tipo === "junta" ? j : 0))), tipo: tipo, peca: pc };
+      }
+      var linhas = fiadas.map(function (f) {
+        var par = f.k % 2, yb = f.y, yt = f.y + f.a, sig = [], cortes = [], proib = [], ultima = f.k === ultK, fx = [];
+        var A = ponta(parede.ini, par, false), B = ponta(parede.fim, par, true);
+        vs.forEach(function (o, i) {
+          if (Math.min(yt, o.y1) - Math.max(yb, o.y0) > 0.015) { cortes.push([mm(o.x0), mm(o.x1), "vao"]); proib.push([mm(o.x0), mm(o.x1)]); sig.push("v" + i); }
+          if (o.verga === f || o.contra === f) { var ap = o.verga === f ? o.ap.verga : o.ap.contraverga; proib.push([mm(o.x0 - ap), mm(o.x1 + ap)]); sig.push("g" + i); }
+        });
+        arr(parede.interrupcoes).forEach(function (it) { if (it.paridade == null || it.paridade === par) cortes.push([mm(num(it.x0)), mm(num(it.x1)), "junta"]); });
+        cortes.sort(function (p, q) { return p[0] - q[0]; });
+        arr(parede.fixas).forEach(function (q) { if (q.paridade == null || q.paridade === par) fx.push(mm(num(q.x))); });
+        if (ultima) sig.push("cinta");
+        var its = PG.itensDe(A, B, cortes, ultima ? [] : fx, proib, cat);
+        if (ultima) its.cobrir = fx;   /* no respaldo a canaleta passa por cima do T: o 54 cortaria a cinta */
+        return { par: par, sig: sig.join("+"), itens: its.itens, cobrir: its.cobrir };
+      });
+      var R = PG.resolver(linhas, cat); custo = R.custo;
+      if (opts.soCusto) return;
+      var trechoFora = {};
+      R.fiadas.forEach(function (rf, i) {
+        var f = fiadas[i], ultima = f.k === ultK, i0 = pecas.length;
+        rf.pecas.forEach(function (p) {
+          var cc = p.c / 1000, corta = p.papel === "cortado", u = corta ? uI : U.unidade(cat.ids[p.papel + "|" + p.c]);
+          emitir(u, p.papel, p.x / 1000, f.y, cc, f.a, f, corta ? "comprimento" : null, corta && cc <= (c - j) / 2 + TOL ? 0.5 : 1);
+          var q = pecas[pecas.length - 1];
+          if (corta) foraModulacao.push({ fiada: f.k + 1, x: q.x, comprimento: q.c });
+          if (/^amarracao-l$/.test(p.papel)) q.inv = p.ponta === "ini" ? false : (p.ponta === "fim" ? true : null);
+        });
+        /* o 34 no meio do pano: o lado do furo grande é o que mais coincide com os furos da fiada de baixo */
+        for (var n = i0; n < pecas.length; n++) if (pecas[n].inv === null) { pecas[n].inv = viradaDo34(pecas[n], f.k - 1); pecas[n].pano = true; }
+        if (ultima) for (n = i0; n < pecas.length; n++) emCanaleta(pecas[n], "cinta");
+        rf.fora.forEach(function (t) {
+          juntasFora.push({ fiada: f.k + 1, x0: r4(t.x0 / 1000), x1: r4(t.x1 / 1000), junta: Math.round(t.junta * 10) / 10, sobra: Math.round(t.sobra * 10) / 10 });
+          var ch = Math.round(t.x0) + "|" + Math.round(t.x1), o = trechoFora[ch] = trechoFora[ch] || { n: 0, t: t }; o.n++;
+        });
+        /* a argamassa corre de vão a vão e de parede a parede */
+        var span = null;
+        linhas[i].itens.forEach(function (it) {
+          if (span && it.colado) { span.x1 = r4(it.x1 / 1000); return; }
+          span = { x0: r4(it.x0 / 1000), x1: r4(it.x1 / 1000), y0: r4(f.y - j), y1: r4(f.y + f.a), k: f.k }; argamassa.push(span);
+        });
+      });
+      Object.keys(trechoFora).forEach(function (k2) {
+        var t = trechoFora[k2].t, w = (t.x1 - t.x0) / 10;
+        avisos.push("Trecho de " + w.toFixed(1).replace(".", ",") + " cm a " + (t.x0 / 1000).toFixed(2).replace(".", ",") + " m do início: as juntas ficam com " + t.junta.toFixed(1).replace(".", ",") + " mm (o certo é 10 ± 3). Com " + (w - t.sobra / 10).toFixed(1).replace(".", ",") + " cm fecha.");
+      });
+      /* conferência do resultado: junta em cima de junta. Só sobra em família sem compensador com medida quebrada; quem monta precisa saber onde */
+      var jv = {}, ant = null;
+      pecas.slice().sort(function (a, b) { return a.k - b.k || a.x - b.x; }).forEach(function (p) {
+        if (ant && ant.k === p.k && p.x - ant.x - ant.c < 0.03) (jv[p.k] = jv[p.k] || []).push((p.x + ant.x + ant.c) / 2);
+        ant = p;
+      });
+      Object.keys(jv).forEach(function (k3) { jv[k3].forEach(function (x) { if ((jv[k3 - 1] || []).some(function (z) { return Math.abs(z - x) < 0.02; })) juntasPrumo.push({ fiada: +k3 + 1, x: r4(x) }); }); });
+      if (juntasPrumo.length) avisos.push("Junta em cima de junta: " + juntasPrumo.slice(0, 4).map(function (q) { return "fiada " + q.fiada + " a " + q.x.toFixed(2).replace(".", ",") + " m"; }).join("; ") + (juntasPrumo.length > 4 ? " e mais " + (juntasPrumo.length - 4) : "") + ". Acerte a medida da parede ou do vão.");
+      /* vergas e contravergas: os blocos da própria fiada viram canaleta, na mesma amarração, até passar do apoio dos dois lados */
+      vs.forEach(function (o, iv) {
+        [["verga", o.verga, o.ap.verga, o.ap.fonteVerga], ["contraverga", o.contra, o.ap.contraverga, o.ap.fonteContra]].forEach(function (g) {
+          var f = g[1]; if (!f) return;
+          var a0 = o.x0 - g[2], b0 = o.x1 + g[2], x0 = 1e9, x1 = -1e9;
+          pecas.forEach(function (p) {
+            if (p.k !== f.k || p.x + p.c <= a0 + 0.012 || p.x >= b0 - 0.012) return;
+            emCanaleta(p, g[0]); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x + p.c);
+          });
+          if (x1 < x0) return;
+          if (x0 > a0 + 0.012 || x1 < b0 - 0.012) avisos.push("Vão " + (iv + 1) + ": a " + g[0] + " não tem os " + Math.round(g[2] * 100) + " cm de apoio de um dos lados (encosta na ponta da parede) — grauteie o encontro ou use pilarete.");
+          var vg = { tipo: g[0], vao: iv, x0: r4(x0), x1: r4(x1), y0: r4(f.y), y1: r4(f.y + f.a), modo: "canaleta", apoio: g[2], fonte: g[3], comprimento: r4(x1 - x0) };
+          if (g[0] === "verga" && o.x1 - o.x0 > 2.40) vg.viga = true;
+          vergas.push(vg);
+        });
+      });
+    }
+    /* o bloco vira a canaleta do mesmo comprimento; sem ela na família, sai da canaleta de 39 serrada (peça prevista, não é "fora de modulação") */
+    function emCanaleta(p, oque) {
+      if (oque === "cinta") p.cinta = true; else { p.verga = oque; p.cinta = false; }
+      p.graute = true; if (/canaleta/.test(p.papel)) return;
+      var u34 = pc("canaleta-34"), u = null;
+      [uCan, u34, uMCan].forEach(function (q) { if (q && !u && Math.abs(q.c - p.c) < 0.001) u = q; });
+      if (!u && uCan) { u = uCan; if (!p.corte) p.serrada = true; p.corte = p.corte || "comprimento"; }
+      if (!u) return;
+      p.u = u.id; p.papel = u === uMCan ? "meia-canaleta" : "canaleta-u"; delete p.inv;
+    }
+    function furosDe(p, inv) { return U.geometria(p.u, { c: p.c, a: p.a, inv: inv }).furos.map(function (h) { return [p.x + h.x, p.x + h.x + h.w]; }); }
+    function viradaDo34(p, k0) {
+      var baixo = []; pecas.forEach(function (q) { if (q.k === k0 && q.x < p.x + p.c && q.x + q.c > p.x && !q.graute) baixo = baixo.concat(furosDe(q, q.inv)); });
+      function bate(inv) { var s = 0; furosDe(p, inv).forEach(function (h) { baixo.forEach(function (b) { s += Math.max(0, Math.min(h[1], b[1]) - Math.max(h[0], b[0])); }); }); return s; }
+      return bate(true) > bate(false) + 1e-6;
+    }
+
+    /* ---------------------------------------------- pontas */
+    function pontaExt(p, par) {
+      if (!p || !p.tipo || p.tipo === "livre") return 0;
+      var t = num(p.t, l);
+      var passa = (p.passa === "par" && par === 0) || (p.passa === "impar" && par === 1) || p.passa === "sempre";
+      return (passa ? t / 2 : -t / 2) + num(p.d, 0);   /* d: quanto falta da ponta desenhada até o eixo da outra parede */
+    }
+    function pontaPassa(p, par) {
+      if (!p || !p.tipo || p.tipo === "livre") return false;
+      return (p.passa === "par" && par === 0) || (p.passa === "impar" && par === 1) || p.passa === "sempre";
+    }
+    function emitir(u, papel, x, y, cc, aa, fiada, corte, consumo) {
+      pecas.push({ u: u.id, papel: papel, x: r4(x), y: r4(y), c: r4(cc), a: r4(aa), l: u.l, k: fiada.k, corte: corte || null, consumo: consumo == null ? 1 : consumo });
+      if (corte) cortes++;
+    }
+
+    function preencherTudo() {
     /* ---------------------------------------------- obstáculos: vãos, vergas, contravergas */
     var obst = [];
     arr(parede.vaos).forEach(function (v, iv) {
@@ -187,23 +336,7 @@
       }
     });
 
-    /* ---------------------------------------------- pontas */
-    function pontaExt(p, par) {
-      if (!p || !p.tipo || p.tipo === "livre") return 0;
-      var t = num(p.t, l);
-      var passa = (p.passa === "par" && par === 0) || (p.passa === "impar" && par === 1) || p.passa === "sempre";
-      return passa ? t / 2 : -t / 2;
-    }
-    function pontaPassa(p, par) {
-      if (!p || !p.tipo || p.tipo === "livre") return false;
-      return (p.passa === "par" && par === 0) || (p.passa === "impar" && par === 1) || p.passa === "sempre";
-    }
-
     /* ---------------------------------------------- a fiada */
-    function emitir(u, papel, x, y, cc, aa, fiada, corte, consumo) {
-      pecas.push({ u: u.id, papel: papel, x: r4(x), y: r4(y), c: r4(cc), a: r4(aa), l: u.l, k: fiada.k, corte: corte || null, consumo: consumo == null ? 1 : consumo });
-      if (corte) cortes++;
-    }
     function canalOuNao(papel, ultima) {
       if (!ultima) return null;
       if (papel === "inteiro" && uCan && uCan.c === c) return uCan;
@@ -213,7 +346,6 @@
     /* AJUSTE NA JUNTA (o que o pedreiro faz no olho — o mesmo critério do Blocos.modularFiada):
        cada junta vertical da fiada abre ou fecha até 3 mm (1 cm ± 3 mm). Uma parede de 3,00 m com
        15 blocos de 19 + 14 juntas (2,99 m) fecha abrindo 0,7 mm por junta — sem cortar bloco. */
-    var AJ_JUNTA = 0.003;
     function preencher(x0, x1, fiada, comeco, altura, ultima) {
       var i0 = pecas.length;
       preencher0(x0, x1, fiada, comeco, altura, ultima);
@@ -287,7 +419,6 @@
       poe(uI, "cortado", r, "comprimento", consumo);
       foraModulacao.push({ fiada: fiada.k + 1, x: r4(x1 - r), comprimento: r4(r) });
     }
-    var foraModulacao = [];
 
     var ultimaK = fiadas.length ? fiadas[fiadas.length - 1].k : -1;
     fiadas.forEach(function (fiada) {
@@ -357,6 +488,7 @@
         argamassa.push({ x0: r4(vg.x0), x1: r4(vg.x1), y0: r4(yb - j), y1: r4(yt), k: fiada.k });
       });
     });
+    }   /* fim de preencherTudo */
     /* CANALETA J (26/12/2026, pedido do Rogério): na parede de borda (laje de um lado só) a cinta vai em J, com a aba alta
        por fora e a baixa do lado da laje. Laje dos dois lados ou sem laje fica em canaleta U, como já saiu acima. */
     var canaletaJ = null;
@@ -375,7 +507,17 @@
         corridas.forEach(function (cr) {
           var uj = escolherJ(lista, cr.y, ap);
           if (!uj) { falhou[Math.round((ap.topo - ap.base) * 1000) / 10] = 1; return; }
-          cr.pecas.forEach(function (p) { if (p.corte) cortes--; pecas.splice(pecas.indexOf(p), 1); });
+          /* paginada (26/12/2026): cada canaleta da cinta vira a J do MESMO comprimento, para não perder a amarração com a fiada de baixo */
+          if (cat && cr.pecas.every(function (p) { return p.c <= uj.c + 0.001; })) {
+            cr.pecas.forEach(function (p) {
+              p.u = uj.id; p.papel = "canaleta-j"; p.lado = ap.lado; p.a = r4(uj.a);
+              if (p.c < uj.c - 0.001) { if (!p.corte) p.serrada = true; p.corte = p.corte || "comprimento"; } else { delete p.serrada; p.corte = null; }
+            });
+            canaletaJ = canaletaJ || { unidade: uj.id, nome: uj.nome, propria: uj.familia === fam.id, m: 0 };
+            canaletaJ.m = r4(canaletaJ.m + (cr.x1 - cr.x0));
+            return;
+          }
+          cr.pecas.forEach(function (p) { if (p.corte && !p.serrada) cortes--; pecas.splice(pecas.indexOf(p), 1); });
           var x = cr.x0, i0 = pecas.length, fiada = { k: cr.k };
           function poeJ(cc, corte) { emitir(uj, "canaleta-j", x, cr.y, cc, uj.a, fiada, corte, 1); var p = pecas[pecas.length - 1]; p.graute = true; p.cinta = true; p.lado = ap.lado; x += cc + j; }
           while (x + uj.c <= cr.x1 + TOL) poeJ(uj.c, null);
@@ -435,7 +577,7 @@
       areaBruta: r4(areaBruta), areaVaos: r4(areaVaos), areaLiquida: r4(areaBruta - areaVaos),
       argamassaM3: r4(argM3), grauteM3: r4(graute),
       grauteM3Por: { verga: r4(grautePor.verga), contraverga: r4(grautePor.contraverga), cinta: r4(grautePor.cinta) },
-      canaletaJ: canaletaJ, triangulos: tri, avisos: avisos
+      canaletaJ: canaletaJ, triangulos: tri, avisos: avisos, custo: custo, juntasFora: juntasFora, juntasPrumo: juntasPrumo, enchimentos: enchimentos
     };
   }
 
@@ -522,7 +664,17 @@
    * matriz por peça; os triângulos contam para a placa de vídeo. */
   var TETO = { triangulosParede: 400000, triangulosCena: 2500000, distanciaDetalhe: 18, pecasCena: 60000 };
 
-  var AlvAssentamento = { paginar: paginar, orcamento: orcamento, canaletasJ: canaletasJ, TETO: TETO, TOL: TOL, ENCUNHAMENTO: ENCUNHAMENTO, RECUO_JUNTA: RECUO_JUNTA };
+  /* o custo da paginação de uma parede (js/alvpaginador.js): compara as escolhas de quem atravessa cada encontro. Os vãos contam do piso ao
+     teto, porque é na altura deles que a parede tem menos folga. */
+  function custoDe(entrada, opts) {
+    var e = {}; Object.keys(entrada).forEach(function (k) { e[k] = entrada[k]; });
+    e.H = Math.max(0.41, Math.min(num(entrada.H, 0), 0.41)); e.apoios = [];
+    e.vaos = arr(entrada.vaos).map(function (v) { return { tipo: "porta", x0: v.x0, x1: v.x1, y0: 0, y1: 1 }; });
+    var r = paginar(e, { junta: opts && opts.junta, soCusto: true });
+    return r && r.ok ? Math.min(1e6, r.custo) : 0;
+  }
+
+  var AlvAssentamento = { paginar: paginar, custo: custoDe, orcamento: orcamento, canaletasJ: canaletasJ, TETO: TETO, TOL: TOL, ENCUNHAMENTO: ENCUNHAMENTO, RECUO_JUNTA: RECUO_JUNTA };
   global.AlvAssentamento = AlvAssentamento;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvAssentamento;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

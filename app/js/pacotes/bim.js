@@ -14410,7 +14410,7 @@ var ESTILO_PAPEL = '.pv-vp .d2-papel{fill:#fff}.pv-vp .d2-corte{stroke:#111;stro
 '.pv-vp .d2-tit-tx,.pv-vp .d2-marca-tx,.pv-vp .d2-amb-nome{font-weight:bold}.pv-vp .d2-cota-pt,.pv-vp .d2-marca-seta,.pv-vp .d2-nivel-tri{fill:#111}' +
 '.pv-vp .d2-marca-circ{fill:#fff;stroke:#111}.pv-vp pattern line{stroke:#111}.pv-vp .d2-cad-l{stroke:#9aa3ad;fill:none}.pv-vp .d2-cad-tx{fill:#9aa3ad}' +
 '.pv-vp .d2-amb-alvo{fill:none;stroke:none}.pv-vp .d2-amb-sep{stroke:#2b2b2b}.pv-vp .d2-amb-cor{stroke:none}.pv-vp .d2-amb-leg-cor{stroke:#111}.pv-vp .d2-amb-sel-l{display:none}' +
-'.pv-vp .d2-acima-l{stroke:#4a4f57;fill:none}.pv-vp .d2-acima-tx{fill:#4a4f57;font-family:Arial,Helvetica,sans-serif}' +
+'.pv-vp .d2-acima-l{stroke:#111;fill:none}.pv-vp .d2-acima-tx{fill:#111;font-family:Arial,Helvetica,sans-serif}' +
 '.pv-vp .d2-pag-rec{fill:none;stroke:none}.pv-vp .d2-pag-bol{fill:none;stroke:none}.pv-vp .d2-pag-pc{stroke:#6b7682;stroke-linejoin:miter;fill:none}.pv-vp .d2-pag-rev{stroke:#1a6cb5;fill:none}' +
 '.pv-vp .d2-pag-velha .d2-pag-pc,.pv-vp .d2-pag-velha .d2-pag-rev{stroke:#b42318}.pv-vp .d2-pag-aviso{fill:#b42318;font-family:Arial,Helvetica,sans-serif;font-weight:600}' +
 ':where(.pv-vp [class*="d2-pag-"]:not([fill])){fill:none}' +
@@ -25788,7 +25788,7 @@ out.ok = out.pavs.some(function (p) { return p.paredes.length > 0; });
 if (!out.ok) out.avisos.push("Nenhuma parede pôde ser paginada.");
 return out;
 }
-function tipoPeca(p) { if (p.papel !== "meio-cortado" && p.corte && /comprimento/.test(p.corte)) return "cortado"; if (p.papel === "meio-cortado") return "meio"; if (p.papel === "canaleta-j") return "canaleta-j"; if (/canaleta/.test(p.papel)) return "canaleta"; return p.papel; }
+function tipoPeca(p) { if (p.papel !== "meio-cortado" && !p.serrada && p.corte && /comprimento/.test(p.corte)) return "cortado"; if (p.papel === "meio-cortado") return "meio"; if (p.papel === "canaleta-j") return "canaleta-j"; if (/canaleta/.test(p.papel)) return "canaleta"; return p.papel; }
 function cor(t) { var C = PL().CORES[t]; return C || PL().CORES.inteiro; }
 function quantidades(d) {
 var out = { pavs: [], total: { pecas: {}, area: 0, argamassa: 0, grauteV: 0, grauteH: 0, aco: {}, pontos: 0 } }, BG = dep("BimGraute", "./bimgraute.js"), UN = U();
@@ -154763,7 +154763,7 @@ var v = M.estado().vistas[d.id] || {}, L = [], K = [], est = {};
 Object.keys(v.linhas2d || {}).forEach(function (k) {
 var q = v.linhas2d[k], ch = "OST_Lines|p" + q.pena;
 L.push([q.x1, q.y1, q.x2, q.y2]); K.push(ch);
-if (!est[ch]) { est[ch] = M.estiloCategoria("OST_Lines", M.vistaPadrao("desenho"), M.dados().estilos, null); est[ch].proj = q.pena; }
+if (!est[ch]) { est[ch] = M.estiloCategoria("OST_Lines", M.vistaPadrao("desenho"), M.dados().estilos, null); est[ch].proj = M.penaDaLinha ? M.penaDaLinha(q.pena) : q.pena; }
 });
 return { ok: true, tipo: "desenho", cortes: [], linhas: L, linhasK: K, p6Estilos: est, info: { ms: 0 } };
 }
@@ -157371,6 +157371,7 @@ if (alvo === "modelos" && o.valores) { val = o.valores = assign({}, o.valores); 
 return o;
 }
 var BimModeloVista = {
+penaDaLinha: function (p) { p = Math.round(num(p, 3)); return p >= 1 && p <= 16 ? PENA_ANTIGA[p - 1] : 1; },
 CHAVE: CHAVE, TIPOS: TIPOS, NIVEIS_DETALHE: NIVEIS_DETALHE, DISCIPLINAS: DISCIPLINAS, ESTILOS_VISUAIS: ESTILOS_VISUAIS,
 ESCALAS: ESCALAS, ANOT_CATS: ANOT_CATS, CAMPOS: CAMPOS, FAIXA_PADRAO: FAIXA_PADRAO, MODELOS_RA: MODELOS_RA,
 usarDados: function (estilos, penas) {
@@ -260628,6 +260629,13 @@ var linhaW = function (q, wn) { return P(q.x + (wn - w) * Math.sin(ro), q.z + (w
 caminho([linhaW(t.p1, nu[0]), linhaW(r.p, nu[0]), linhaW(r.p, nu[1]), linhaW(t.p1, nu[1])], "pm-nucleo", true);
 caminho([t.p1, r.p], "pm-puxa");
 }
+var pv = this._previaBlocos(t, r.p);
+if (pv) pv.blocos.forEach(function (b) {
+var C = global.AlvPlanta.CORES[b.tipo] || global.AlvPlanta.CORES.inteiro;
+function p2(l) { return l.map(function (q) { return P(q[0], q[1]); }); }
+var e1 = caminho(p2(b.pts), "pm-bloco", true); if (e1) { e1.style.fill = C.cor; e1.style.fillOpacity = C.op; e1.style.stroke = "currentColor"; e1.style.strokeWidth = "1"; }
+b.alveolos.forEach(function (f) { var e2 = caminho(p2(f.pts), "pm-bloco-furo", true); if (e2) { e2.style.fill = "none"; e2.style.stroke = "currentColor"; e2.style.strokeWidth = "0.6"; } });
+});
 }
 var comTubo = sub === "inst" ? this._tuboPlanta(id, c, g, t.p1, r.p) : false;
 if (!comTubo) caminho([t.p1, r.p], "pm-elastico");
@@ -260869,12 +260877,20 @@ if (!r || !r.base || !(r.dist > 1e-6) || st.dig) { el.style.display = "none"; re
 el.textContent = fmt(r.dist) + " m · " + (BB() ? BB().fmtAng(r.graus) : fmt(r.graus, 1) + "°") + (r.travado ? "" : " (livre)") + this._rotuloParede();
 var rc = c.tela.getBoundingClientRect(), e = st.ultEv;
 el.style.display = "";
-if (e) { el.style.left = (e.x - rc.left + 16) + "px"; el.style.top = (e.y - rc.top + 14) + "px"; }
+if (e) { var xr = e.x - rc.left + 16, lr = el.offsetWidth; el.style.left = (xr + lr > rc.width - 4 ? Math.max(4, xr - 32 - lr) : xr) + "px"; el.style.top = (e.y - rc.top + 14) + "px"; }
+},
+_previaBlocos: function (t, p) {
+var a = this.api(), V = global.AlvPrevia, BA = global.BimArq, b = global.BIM; if (!a || !a.caixaParede || !V || !BA || !global.AlvPlanta) return null;
+try {
+var ee = b && b.editarEstado ? b.editarEstado() : null;
+return V.calcular(a.caixaParede(t.p1, p), ee && ee.estado ? ee.estado.caixas : [], { encadeado: t.chain, frameDe: BA.frameDe, aMundo: BA.aMundo });
+} catch (e) { return null; }
 },
 _rotuloParede: function () {
 var a = this.api(), t = a ? a.traco() : null, A = global.BimArq, Bo = BB();
 if (this.ferramenta() !== "parede" || !t || !t.b2 || !A || !A.linhaLocCurto || !Bo) return "";
-return " · " + A.linhaLocCurto(Bo.cfg("parede").linhaLoc);
+var pv = t.p1 && st.cur ? this._previaBlocos(t, st.cur.p) : null;
+return " · " + A.linhaLocCurto(Bo.cfg("parede").linhaLoc) + (pv ? " · " + pv.texto : "");
 },
 _abrirDig: function (ch) {
 var id = st.id, P2 = D2(), c = id && P2 && P2._cache ? P2._cache[id] : null; if (!c || !c.tela) return false;

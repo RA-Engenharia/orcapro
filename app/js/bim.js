@@ -19334,6 +19334,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
    * ====================================================================== */
   var pmPrevia3d = null;
   S._planta2d = {
+    /* a parede que o clique criaria (tipo, camadas, linha de localização), para a planta mostrar os blocos dela */
+    caixaParede: function (a, b) { return editCaixaParede(a, b); },
     /* o traço em andamento, para a planta desenhar o elástico */
     traco: function () {
       return { on: !!edit.on, sub: edit.sub || null, base: edit.base, alt: edit.alt, esp: edit.esp,

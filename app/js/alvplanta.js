@@ -42,7 +42,7 @@
 
   function tipoDe(p) {
     /* o meio bloco SERRADO do cerâmico sem meio bloco é a amarração normal, não "fora de modulação" */
-    if (p.papel !== "meio-cortado" && p.corte && /comprimento/.test(p.corte)) return "cortado";
+    if (p.papel !== "meio-cortado" && !p.serrada && p.corte && /comprimento/.test(p.corte)) return "cortado";   /* serrada: a canaleta curta da verga e da cinta, prevista na paginação */
     if (p.papel === "meio-cortado") return "meio";
     if (p.papel === "canaleta-j") return "canaleta-j";   /* a J não se mistura com a U: é outra peça no quadro e no desenho */
     if (/canaleta/.test(p.papel)) return "canaleta";
@@ -78,7 +78,7 @@
     (paginacao.pecas || []).forEach(function (p) {
       if (p.k !== k) return;
       var u = U.unidade(p.u); if (!u) return;
-      var g = U.geometria(u, { c: p.c, a: p.a }), vistos = {}, alv = [];
+      var g = U.geometria(u, { c: p.c, a: p.a, inv: p.inv }), vistos = {}, alv = [];
       ((g && g.furos) || []).forEach(function (h) {
         /* furo que corre ao longo da parede aparece empilhado na altura: na planta é um só */
         var x0 = Math.max(0, h.x), x1 = Math.min(p.c, h.x + h.w), z0 = h.z, z1 = h.z + h.d;
@@ -190,14 +190,19 @@
   function sugestao(entrada, opts) {
     opts = opts || {};
     var A = dep("AlvAssentamento", "./alvassentamento.js"); if (!A || !entrada) return null;
-    var jj = opts.junta ? { junta: opts.junta } : null, base = A.paginar(entrada, jj);
+    var jj = opts.junta ? { junta: opts.junta } : null;
+    /* a estrutural repete o mesmo par de fiadas: três bastam para julgar (e a conta é refeita dezenas de vezes) */
+    var fE = dep("AlvUnidades", "./alvunidades.js"); fE = fE && fE.familia(entrada.familia);
+    if (fE && fE.funcao === "estrutural") { var eC = {}; Object.keys(entrada).forEach(function (q) { eC[q] = entrada[q]; }); eC.H = Math.min(num(entrada.H, 0.61), 0.61); entrada = eC; }
+    var base = A.paginar(entrada, jj);
     if (!base || !base.ok) return null;
-    var cortes = cortesDe(base); if (!cortes.length) return null;
-    var pior = cortes[0];
-    var out = { peca: Math.round(pior.c * 100), x: pior.x + pior.c / 2, n: cortes.length, ajuste: null, texto: "" };
+    /* 26/12/2026: na estrutural a peça não é cortada; o que sobra aparece como junta fora de 10 ± 3 mm, e pede o mesmo recado */
+    var cortes = cortesDe(base), fora = (base.juntasFora || []).filter(function (t) { return t.fiada <= 2; }); if (!cortes.length && !fora.length) return null;
+    var pior = cortes[0] || { c: 0, x: (fora[0].x0 + fora[0].x1) / 2 };
+    var out = { peca: Math.round(pior.c * 100), x: pior.x + pior.c / 2, n: cortes.length || fora.length, ajuste: null, texto: "" };
     var vaos = entrada.vaos || [], L = num(entrada.L, 0), max = opts.max || 20;
     function copia(o, k, v) { var n = {}; Object.keys(o).forEach(function (q) { n[q] = o[q]; }); n[k] = v; return n; }
-    function fecha(ent) { var r = A.paginar(ent, jj); return !!(r && r.ok && !cortesDe(r).length); }
+    function fecha(ent) { var r = A.paginar(ent, jj); return !!(r && r.ok && !cortesDe(r).length && !(r.juntasFora || []).length); }
     function comVao(i, x0, x1) {
       if (x0 < -1e-6 || x1 > L + 1e-6 || x1 - x0 < 0.4) return null;
       return copia(entrada, "vaos", vaos.map(function (v, j) { return j === i ? copia(copia(v, "x0", x0), "x1", x1) : v; }));
@@ -220,7 +225,7 @@
     for (d = 1; d <= max && !out.ajuste; d++) for (s = 1; s >= -1 && !out.ajuste; s -= 2) {
       if (fecha(copia(entrada, "L", L + s * d / 100))) out.ajuste = { acao: "parede", cm: s * d, comprimento: Math.round(L * 100) + s * d };
     }
-    var a = out.ajuste, t = "Peça cortada de " + out.peca + " cm: ";
+    var a = out.ajuste, t = cortes.length ? "Peça cortada de " + out.peca + " cm: " : "Junta de " + Math.round(fora[0].junta) + " mm: ";
     if (!a) t += "não fecha com ajuste de até " + max + " cm";
     else if (a.acao === "mover") t += "mover o vão " + Math.abs(a.cm) + " cm " + (a.cm > 0 ? "no sentido do fim" : "no sentido do início") + " da parede fecha";
     else if (a.acao === "largura") t += "vão com " + a.largura + " cm de largura fecha";
