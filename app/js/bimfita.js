@@ -93,8 +93,8 @@
   /* ⚠ 12/12/2026 (rodada 7 do especialista de interface, pedido do Rogério): Arquitetura, Anotar e Vista DIVIDIDAS DE PROPÓSITO em
      duas abas cada — a aba nova vem logo depois da mãe (Arquitetura › Cobertura, Anotar › Detalhar, Vista › Folhas). */
   /* ⚠ 12/12/2026 (rodada 8, pedido do Rogério: "o nome do botão é importante; só-ícone é o ÚLTIMO recurso, não o normal a 1440"):
-     a Vista ganhou a irmã EXIBIR (navegar, exibir, estilo — o que o Revit põe na barra de controle da vista, não na fita) e a Vista
-     ficou como a aba Vista do Revit (Gráficos, Apresentação, Criar). Medido com tools/bim-fita-varredura-mais.js. */
+     a Vista ganhou a irmã EXIBIR (navegar, exibir, estilo — o que a referência põe na barra de controle da vista, não na fita) e a Vista
+     ficou como a aba Vista da referência (Gráficos, Apresentação, Criar). Medido com tools/bim-fita-varredura-mais.js. */
   var ORDEM = ["arquivo", "modificar", "arquitetura", "cobertura", "alvenaria", "estrutura", "metalica", "icamento", "marcenaria", "instalacoes", "eletrica", "acabamentos",
     "volume", "massa-terreno", "infraestrutura", "anotar", "detalhar", "vista", "exibir", "folhas", "analisar", "quantitativos", "gerenciar"];
 
@@ -237,7 +237,7 @@
     { nome: "Similar e grupos", grande: true, ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] }
   ];
   /* ⚠ Explodida é o PRIMEIRO painel da Vista (03/11/2026): a faixa tem ~4.400 px e o painel, no meio, ficava fora da tela, rolado. */
-  /* ⚠ RODADA 8 (12/12/2026): a VISTA É A ABA VISTA DO REVIT — Gráficos · Apresentação · Criar (plantas, cortes, elevações). Navegar,
+  /* ⚠ RODADA 8 (12/12/2026): a VISTA É A ABA VISTA DE REFERÊNCIA — Gráficos · Apresentação · Criar (plantas, cortes, elevações). Navegar,
      Exibir, Estilo e a Explodida foram para a aba EXIBIR (logo depois); Tabelas e legenda para Quantitativos (é levantamento).
      A 1440 px a Vista tinha 5 painéis só com o ícone em todas as 8 disciplinas (2.704 px de faixa num lugar de 1.440). */
   var ABA_EXIBIR = [
@@ -257,7 +257,7 @@
   /* ⚠ 12/12/2026 — a Vista DIVIDIDA DE PROPÓSITO (pedido do Rogério: "cada aba cabe a 1440 px sem Mais painéis"). Eram 14 painéis e
      ~5.000 px de faixa: a 1440 px onze iam para o "Mais painéis". Fica na Vista o que se faz NA vista (navegar, exibir, gráficos, criar
      vistas e tabelas — o View › Create do Revit); vai para FOLHAS o que monta e entrega o desenho (folhas, desenho na folha, exportar,
-     apresentação) e as janelas, como o fim da aba View do Revit (Sheet Composition · Windows). Nenhum id, ação ou atalho mudou. */
+     apresentação) e as janelas, como o fim da aba View da referência (Sheet Composition · Windows). Nenhum id, ação ou atalho mudou. */
   /* rodada 8: ficam a composição da folha, o Exportar e as Janelas (Revit: Sheet Composition · Windows); o Desenho na folha foi para
      Detalhar (é desenho 2D, junto da linha de detalhe e da nuvem), a Apresentação para a Vista e o Wood Frame para a Alvenaria */
   var ABA_FOLHAS = [
@@ -442,7 +442,7 @@
   ];
   /* ⚠ 12/12/2026 — o Anotar DIVIDIDO DE PROPÓSITO (pedido do Rogério): a 1440 px o Detalhe 2D, as Revisões e o Documentar iam para o
      "Mais painéis". Anotar = medir, cotar, escrever e identificar; DETALHAR = o desenho 2D de detalhe, as revisões e a documentação
-     (o Detail do Revit). Nenhum id, ação ou atalho mudou. */
+     (o Detail da referência). Nenhum id, ação ou atalho mudou. */
   var ABA_DETALHAR = [
     { nome: "Detalhe 2D", ids: ["detalhe-area", "p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
     /* B3 (01/12): o desenho na folha tem painel próprio — sem estar aqui ia para "Mais" e ninguém achava. Rodada 8: veio da Folhas para
@@ -484,7 +484,7 @@
   var ABA_GERENCIAR = [
     { nome: "Biblioteca", ids: ["familias-param", "editor-familia", "familia-ia", "familias", "templates", "materiais-proj"] },
     /* rodada 6 (11/12/2026): os modelos abertos (federação) e a colaboração (reunião no modelo, link) num painel só — como o
-       Colaborar do Revit, que cuida dos modelos vinculados. Eram dois painéis de 2 botões grandes (~340 px) e, a 1440 px, o
+       Colaborar da referência, que cuida dos modelos vinculados. Eram dois painéis de 2 botões grandes (~340 px) e, a 1440 px, o
        Colaborar e o Metálica iam para o "Mais painéis" com 131 px vazios. */
     { nome: "Modelos e colaboração", ids: ["modelos", "remover-modelos", "compartilhar", "reuniao"] },
     { nome: "Fases e opções", ids: ["fases", "filtro-fase", "opcoes-projeto"] },
@@ -771,7 +771,7 @@
       m.paineis = m.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return (posMod(a.p) - posMod(b.p)) || (a.i - b.i); }).map(function (o) { return o.p; });
       if (cat) {
         /* ⚠ 11/12/2026 (rodada 6 do especialista de interface, decisão do Rogério): os painéis da categoria entram LOGO DEPOIS do
-           painel Modificar, como no Revit ("Modificar | Paredes": Propriedades · Área de transferência · Geometria · Modificar ·
+           painel Modificar, como na referência ("Modificar | Paredes": Propriedades · Área de transferência · Geometria · Modificar ·
            <os da parede>). No fim da aba (o lugar de antes) eles eram os primeiros a ir para o "Mais painéis": com uma parede, um
            tubo ou uma porta selecionados, o que a pessoa selecionou para usar ficava escondido atrás de um clique a mais.
            Ocultar e isolar, Similar e grupos e Caixa de seleção (que valem com ou sem seleção) vão para depois deles. */

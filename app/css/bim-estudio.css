@@ -186,14 +186,14 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv
 }
 
 /* =====================================================================
- * RODADA 5 (11/12/2026) — aba contextual com cor própria (como o verde do
- * Revit) e a fita da Estrutura sem "Mais" (js/bimfita.js, ABA_ESTRUTURA).
+ * RODADA 5 (11/12/2026) — aba contextual com cor própria (como o verde da
+ * referência) e a fita da Estrutura sem "Mais" (js/bimfita.js, ABA_ESTRUTURA).
  * ===================================================================== */
 
 /* ---- 1. "Modificar | <categoria>": verde sóbrio, só quando há seleção
    ⚠ O js/bimfita.js (_css) já pedia um fio verde embaixo da aba, mas o bim-fino zera o box-shadow da .rv-aba com 4
      `.bim-revit` e o fio nunca apareceu: com uma parede selecionada a aba era igual às outras (fio azul da marca).
-   Verde é a cor da aba CONTEXTUAL no Revit; nenhuma disciplina usa verde (js/bimdisciplinas.js), então não briga com
+   Verde é a cor da aba CONTEXTUAL na referência; nenhuma disciplina usa verde (js/bimdisciplinas.js), então não briga com
    --rv-disc. Texto: #166534 sobre a aba tingida (#dfeee4) 5,9:1; escuro #7fd6a2 sobre #1f2a24 8,9:1.
    Os painéis da categoria ganham o filete na mesma cor (e o nome dele), no lugar do fundo tingido de 9 %. */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) { --rv-ctx: #2e8b57; --rv-ctx-tx: #166534; --rv-ctx-bg: color-mix(in srgb, #2e8b57 14%, var(--rv-abas-bg)); }

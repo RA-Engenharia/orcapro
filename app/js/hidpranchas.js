@@ -77,7 +77,7 @@
     caixaIns: [80, 110], caixaGord: [90, 120], reserv: [150, 110],
     chamadaRota: { enc: 0.15, fracoes: [0.5, 0.25, 0.75], desvios: [2, 4, 8] }, catMax: 4, erroX: 10, erroY: 20, vazioY: 30, parEx: 5, parAviso: 3,
     pena: { AF: 0.35, AQ: 0.35, ES: 0.5, VE: 0.25, AP: 0.35, IN: 0.35, IND: 0.35, GAS: 0.35, simbolo: 0.25, cota: 0.13, fina: 0.18, tabela: 0.25, titulo: 0.35, moldura: 0.35, contexto: 0.13, eixo: 0.13 },
-    /* ⚠ 16/12/2026: cores da legenda "Cores × Tipos de sistema" da prancha de referência aprovada pelo Rogério ("é o jeito que a gente vai parametrizar o nosso") — as mesmas em biminst.js, biminstnivel.js, bimcad.js e hidpranchas.js K2. Substitui a decisão de 29/10 (R01) de não usar as cores do padrão Revit. */
+    /* ⚠ 16/12/2026: cores da legenda "Cores × Tipos de sistema" da prancha de referência aprovada pelo Rogério ("é o jeito que a gente vai parametrizar o nosso") — as mesmas em biminst.js, biminstnivel.js, bimcad.js e hidpranchas.js K2. Substitui a decisão de 29/10 (R01) de não usar as cores do padrão da referência. */
     corConexao: "#c9ccd0",   /* folha-modelo de 23/12/2026: a conexão sai em cinza com contorno; a cor do sistema fica no tubo */
     cor: { AF: "#0080FF", AQ: "#FF0000", ES: "#008000", VE: "#808080", AP: "#8080C0", IN: "#C62828", IND: "#6D4C41", GAS: "#E9E050" },
     corPeca: "#ff0000",
@@ -238,15 +238,15 @@
   var SIGLA = { agua_fria: "AF", agua_quente: "AQ", esgoto: "ES", pluvial: "AP", incendio: "IN", industrial: "IND", gas: "GAS" };
   /* a camada de tubo de cada sistema do padrão (a ventilação vai no desenho do esgoto) */
   var CAMADA_SIS = { agua_fria: "AF", agua_quente: "AQ", esgoto: "ES", ventilacao: "VE", pluvial: "AP", incendio: "IN", industrial: "IND", gas: "GAS" };
-  /* ⚠ PADRÃO REVIT (15/12/2026, Rogério: "quero que o usuário ache que foi feito dentro do Revit"): a folha hidro usa Arial, a fonte das famílias de anotação
-     dos templates de Revit MEP do mercado. A RomanS/ISOCPEUR (cara de AutoCAD/TQS) continua só no estrutural (js/acopranchas.js). */
+  /* ⚠ PADRÃO DE ESCRITÓRIO (15/12/2026): a folha hidro usa Arial, a fonte das famílias de anotação
+     dos modelos de projeto do mercado. A RomanS/ISOCPEUR (cara de desenho de CAD) continua só no estrutural (js/acopranchas.js). */
   var FONTE = "Arial, Helvetica, sans-serif";
 
   /* ------------------------------------------------------------ ESTILO (camadas HID-* sobre o estilo da casa) */
-  /* ⚠ TÍTULO DE VISTA DO REVIT (15/12/2026): bolinha com o número da vista na folha, o nome em maiúsculas SOBRE uma linha grossa que se estende e a
-     escala embaixo — o sinal nº 1 de "foi feito no Revit" (relatório do especialista, padrões de escritório BR). Antes: só o texto, cara de desenho de CAD.
+  /* ⚠ TÍTULO DE VISTA DE REFERÊNCIA (15/12/2026): bolinha com o número da vista na folha, o nome em maiúsculas SOBRE uma linha grossa que se estende e a
+     escala embaixo (padrões de escritório BR). Antes: só o texto, cara de desenho de CAD.
      tituloVistaRv(D, x, y, titulo, sub, numero): sub = a linha da escala, como veio (os testes e o conferidor da folha leem o "ESC 1:n").
-     numero: omitido = o próximo da folha; false = sem bolinha (título de TABELA, que no Revit é o cabeçalho do schedule, não um viewport).
+     numero: omitido = o próximo da folha; false = sem bolinha (título de TABELA, que na referência é o cabeçalho do schedule, não um viewport).
      Devolve a altura ocupada, como o tituloVista da casa. */
   function escalaRv(sub) { var m = /ESC\s*1\s*:\s*(\d+)/.exec(txt(sub)); return m ? "1 : " + m[1] : txt(sub); }   /* "ESC 1:50 - nível ALTO" → "1 : 50", como a referência; sem escala, o texto como veio */   /* o texto da escala/subtítulo fica como o gerador escreveu ("ESC 1:50 - ...", a fonte da norma): só o desenho do título mudou */
   /* ⚠ 17/12/2026: a LARGURA que o título da vista ocupa de verdade (círculo + nome a 8,5 mm). Os blocos eram medidos com a letra de título antiga
@@ -330,7 +330,7 @@
     cam("HID-VE-TUBO", P.VE, K2.cor.VE, K2.tracoVE);
     cam("HID-AF-ABAST-TUBO", P.AF, corDaFuncao("Água fria - Abastecimento")); cam("HID-AF-EXTR-TUBO", P.AF, corDaFuncao("Água fria - Extravasor"));   /* a planta do reservatório pinta cada ligação pela função, como o quadro de cores diz */ cam("HID-AP-TUBO", P.AP, K2.cor.AP); cam("HID-IN-TUBO", P.IN, K2.cor.IN); cam("HID-IND-TUBO", P.IND, K2.cor.IND); cam("HID-GAS-TUBO", P.GAS, K2.cor.GAS); cam("HID-IN-COBERTURA", P.fina, K2.cor.IN, K2.tracoCobertura);
     /* ⚠ SUPERADO em 16/12/2026 — as cores agora são as da prancha de referência (K2.cor). Histórico: R01 (29/10/2026): a COR, a pena e o traço de cada sistema eram os do PADRÃO RA de hidráulica v1.0 (K2.cor / K2.pena acima: ES marrom, VE marrom claro,
-       AP verde…). O template de Revit (js/biminstpadraodados.js: ES verde, VE cinza, AP lilás) pintava as pranchas da R00 com as cores trocadas e não manda mais aqui. */
+       AP verde…). O modelo de projeto padrão (js/biminstpadraodados.js: ES verde, VE cinza, AP lilás) pintava as pranchas da R00 com as cores trocadas e não manda mais aqui. */
     cam("HID-SIMBOLO", P.simbolo); cam("HID-COTA", P.cota); cam("HID-TEXTO", P.fina); cam("HID-EIXO", P.eixo, "#000", K2.tracoEixo);
     cam("HID-CONTEXTO", P.contexto, "#7f7f7f"); cam("HID-TABELA", P.tabela); cam("HID-TITULO", P.titulo); cam("HID-TITULO-FINO", K2.tituloVista.linhaMm); cam("HID-MOLDURA", P.moldura);
     cam("HID-PEND", P.simbolo, K2.vermelho, "3 1.5");
@@ -777,7 +777,7 @@
   function solidoSoEsgoto(s) { var p = arr(s && s.partes); return p.length > 0 && p.every(function (x) { return PARTES_ESGOTO[x]; }); }
   /* ⚠ LOUÇA SIMBÓLICA NA PLANTA (16/12/2026, o Rogério sobre o WC do sobrado: "essas bacias, o mictório, a pia... a visibilidade não tá boa,
      tem que estar com mais qualidade"). A planta projetava a MALHA 3D inteira: cada vinco do assento, da tampa, da caixa e da bolsa virava
-     linha e a louça saía com três ou quatro contornos sobrepostos. O padrão das famílias de louça do Revit é outro: em planta a família mostra
+     linha e a louça saía com três ou quatro contornos sobrepostos. O padrão das famílias de louça da referência é outro: em planta a família mostra
      LINHAS SIMBÓLICAS (contorno externo, a cuba, o ralo, a caixa da bacia), a malha só aparece no 3D. Aqui o símbolo é desenhado no
      referencial da peça (x lateral, z da parede para a frente, a parede no z menor, como o js/hidlouca.js gera) e na envolvente REAL da
      louça (os sólidos que não são acessório: torneira, sifão e engate não esticam o desenho), na rotação da instância.
@@ -1201,7 +1201,7 @@
         /* 26/12/2026 (HID-03 de obra real): a cadeia desce quando o número cai num rótulo e cortava o título; ele vai abaixo do que a cadeia ocupou de verdade (como na folha do ambiente) */
         var yTit = oy + d.yFundo + K2.folgaCorte / 2 + K2.elev.folgaTit * 2; if (cd && isFinite(cd.yMax)) yTit = Math.max(yTit, cd.yMax + K2.elev.folgaTit / 2);
         /* o título vai EMBAIXO da elevação: o número da parede no círculo e a escala (padrão das outras vistas) */
-        D._tituloK = K2.elev.tituloK; D._tituloMaxW = wEl; tituloVistaRv(D, x + K2.folgaVista, yTit, tit, "ESC 1:" + ph.escala); D._tituloMaxW = null; D._tituloK = null; referenciaElev(D, ph);   /* ⚠ 17/12/2026: o número é o da VISTA NA FOLHA (sequência do Revit, como as plantas); o nº da parede (ph.n) repetia o "1" da planta na mesma folha e nada na planta remete a ele */
+        D._tituloK = K2.elev.tituloK; D._tituloMaxW = wEl; tituloVistaRv(D, x + K2.folgaVista, yTit, tit, "ESC 1:" + ph.escala); D._tituloMaxW = null; D._tituloK = null; referenciaElev(D, ph);   /* ⚠ 17/12/2026: o número é o da VISTA NA FOLHA (sequência da referência, como as plantas); o nº da parede (ph.n) repetia o "1" da planta na mesma folha e nada na planta remete a ele */
         arr(d.avisos).forEach(function (m) { c.avisos.push(m); });
         c.prims.push(d);
       } };
@@ -5298,7 +5298,7 @@
     return filtraLeg(extra.concat([["linhaAF", "Água fria (AF)"], ["linhaES", "Esgoto (ES) - seta = sentido do escoamento"], ["linhaVE", "Ventilação (VE)"], ["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"], ["hm", "Hidrômetro (H)"],
             ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (m)"]]));
   }
-  /* ⚠ LEGENDA EM QUADRO (16/12/2026, o Rogério: "essa legenda está muito amadora, tem que ser padrão do Revit, padrão hidrossanitário").
+  /* ⚠ LEGENDA EM QUADRO (16/12/2026: a legenda segue o padrão hidrossanitário de escritório).
      Antes: lista solta de símbolo + texto. Agora o quadro de legenda dos templates de instalações: moldura, cabeçalho
      SÍMBOLO | DESCRIÇÃO | SIGLA, faixas de grupo (TUBULAÇÕES, REGISTROS E VÁLVULAS, CONEXÕES, DEMAIS SÍMBOLOS) e linha fina entre itens.
      A sigla sai do parêntese do texto (a MESMA dos rótulos da folha). medirLegenda e desenharLegenda usam as MESMAS linhas (legLinhas):
@@ -5343,7 +5343,7 @@
       if (r.s) D.texto(xG + LG.colSigla / 2, y + r.alt / 2 + h * 0.36, r.s, h, { al: "C", peso: 0.2 });
       y += r.alt; D.linha(x0, y, x0 + w, y, "HID-COTA");
     });
-    /* moldura cheia + divisores de coluna interrompidos na faixa do grupo (a faixa atravessa o quadro inteiro, como no Revit) */
+    /* moldura cheia + divisores de coluna interrompidos na faixa do grupo (a faixa atravessa o quadro inteiro, como na referência) */
     D.linha(x0, yIni, x0 + w, yIni, "HID-TABELA"); D.linha(x0, y, x0 + w, y, "HID-TABELA"); D.linha(x0, yIni, x0, y, "HID-TABELA"); D.linha(x0 + w, yIni, x0 + w, y, "HID-TABELA");
     [xS, xG].forEach(function (xd) { var a = yIni; cortes.forEach(function (c) { if (c[0] > a) D.linha(xd, a, xd, c[0], "HID-TABELA"); a = c[1]; }); if (y > a) D.linha(xd, a, xd, y, "HID-TABELA"); });
     return y;
@@ -5547,7 +5547,7 @@
   }
   /* ⚠ COLUNA ENXUTA (15/12/2026, o Rogério: "a prancha repete tudo, menos é mais; quero cara de programa que está no mercado há muito tempo").
      O sobrado de prova saiu com 26 folhas e TODAS traziam a mesma coluna (legenda, pontos hidráulicos, convenções, notas, normas): ~25 % do papel
-     repetido. Padrão de escritório (Revit/QiBuilder): o texto geral sai UMA vez (1ª folha ou folha de notas) e as outras remetem a ela.
+     repetido. Padrão de escritório: o texto geral sai UMA vez (1ª folha ou folha de notas) e as outras remetem a ela.
      Da 2ª folha em diante ficam a LEGENDA de símbolos e os ITENS A CONFIRMAR da própria folha; a tabela de pontos só nas folhas de desenho
      (planta, corte, isométrico), nunca em quadro, detalhes, esquema ou notas. A folha de referência é a de NOTAS se existir, senão a 1ª. */
   var COLUNA_SO_PRIMEIRA = ["NORMAS USADAS NO CÁLCULO", "NOTAS GERAIS", "CONVENÇÕES"];

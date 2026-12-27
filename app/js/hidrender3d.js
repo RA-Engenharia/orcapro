@@ -1,6 +1,6 @@
 /* =====================================================================
  * hidrender3d.js — HIDRO-3D: o ISOMÉTRICO por ambiente como RENDER do modelo 3D (tubos sólidos, conexões 3D reais, arquitetura
- * transparente com aresta fina), como o detalhe do Revit / a folha da Tânia.
+ * transparente com aresta fina), como o detalhe da folha de referência.
  *
  *   HidRender3D.cena(c, pz, opcoes) → cena (JSON puro, Node-testável, SEM THREE): as MALHAS da rede modelada (as MESMAS que o 3D do BIM
  *       desenha: HidGeo.no / HidGeo.tubo / HidGeo.peca / HidGeo.registro de js/biminstgeo.js), a arquitetura em prismas, as linhas das

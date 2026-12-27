@@ -13,7 +13,7 @@
  *     opts.ponta = "p1"|"p2" (um trecho só): arrastar a PONTA estica/encurta só aquele trecho (no eixo dele);
  *     opts.inclinacao = "manter" (padrão) | "aceitar" (só a mínima do DN) | "mudarSaida" (a saída fixa desce junto);
  *     opts.confirmar = true aplica mesmo com tubo curto ou ligação desfeita (a tela pergunta antes);
- *     opts.manterAngulos = true (o arraste da TELA, 19/12/2026): a regra do Revit — ver "MANTER OS ÂNGULOS" abaixo.
+ *     opts.manterAngulos = true (o arraste da TELA, 19/12/2026): a regra da referência — ver "MANTER OS ÂNGULOS" abaixo.
  *   Regras (o padrão dos programas BIM de mercado):
  *     · o trecho arrastado anda PARALELO a si mesmo; a ponta presa (louça, caixa não selecionada, espera que continua
  *       fora do modelo) fica — o trecho gira em torno dela; a ponta no MEIO de outro tubo DESLIZA nele;
@@ -177,8 +177,8 @@
     var G = {}; TS.forEach(function (t) { G[t.id] = { t: t, p1: cp(t.p1), p2: cp(t.p2), mudou: false, transl: false }; });
     var MOV = [], pontes = [], PCH = {}, erros = [], rotacoes = [];
     function movEm(P, sis) { for (var i = 0; i < MOV.length; i++) if (MOV[i].sis === sis && dist(MOV[i].P0, P) <= TOL) return MOV[i]; return null; }
-    /* ⚠ MANTER OS ÂNGULOS — A REGRA DO REVIT (19/12/2026, o Rogério: "quando eu selecionar um tubo e arrastar para cima ou para os lados, SOMENTE
-       esse tubo vai estar paramétrico movendo, como é no Revit, onde ele vai diminuir ou aumentar de tamanho mas NUNCA vai tirar a outra tubulação
+    /* ⚠ MANTER OS ÂNGULOS — A REGRA DOS ÂNGULOS (19/12/2026, o Rogério: "quando eu selecionar um tubo e arrastar para cima ou para os lados, SOMENTE
+       esse tubo vai estar paramétrico movendo, como é na referência, onde ele vai diminuir ou aumentar de tamanho mas NUNCA vai tirar a outra tubulação
        de angulação"). Antes, o vizinho de lado GIRAVA em torno da outra ponta (90° → 63,4°, um aviso de "conexão trocada"). Agora, com
        opts.manterAngulos (o arraste da tela; um tubo só):
          · cada ponta do tubo arrastado anda até o ponto que está, ao mesmo tempo, na RETA NOVA dele e na RETA DO VIZINHO
@@ -1270,7 +1270,7 @@
           var a = self._a; if (!a) return;
           if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); self.cancelar(); return; }
           if (e.key === "Tab" && a.giravel) { e.preventDefault(); e.stopPropagation(); a.modo = a.modo === "girar" ? "deslocar" : "girar"; a.dig = ""; self._calcular(); return; }
-          /* ⚠ A PORTA DA REGRA DO REVIT (19/12/2026): manter os ângulos é o padrão; Tab alterna para o modo antigo (o vizinho de lado GIRA em torno da
+          /* ⚠ A PORTA DA REGRA DOS ÂNGULOS (19/12/2026): manter os ângulos é o padrão; Tab alterna para o modo antigo (o vizinho de lado GIRA em torno da
              outra ponta, com aviso de conexão trocada) — quando a recusa ("vizinho alinhado", "ponta presa") não serve, a pessoa tem a saída */
           if (e.key === "Tab" && !a.giravel && !a.ponta) { e.preventDefault(); e.stopPropagation(); a.livre = !a.livre; self._calcular(); return; }
           if (a.modo === "girar" && e.key !== "Enter") return;
@@ -1438,7 +1438,7 @@
             return { ok: false, erro: "o trecho tem registro: responda à pergunta na tela (mover junto, deixar no lugar ou cancelar)." };
           }
           r = arrastarComRegistro(E, this._aval(), alvos, dd, { ponta: null, registro: v, manterAngulos: true });
-        } else r = arrastar(E, this._aval(), alvos, dd, { ponta: null, manterAngulos: true });   /* as setas também mantêm os ângulos (a regra do Revit) */
+        } else r = arrastar(E, this._aval(), alvos, dd, { ponta: null, manterAngulos: true });   /* as setas também mantêm os ângulos (a regra da referência) */
         if (!r.ok) return { ok: false, erro: (r.conflitos && r.conflitos.length) || r.confirmar ? "O tubo pede decisão (conflito ou ligação): use o arraste." : (r.erro || "Não deu para mover o tubo.") };
         if (!r.ops || !r.ops.length) return { ok: false, erro: "Nada mudou." };
         var ok = b.editarLote({ op: "lote", id: "hid-seta-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5), origem: "hidarrastar", ops: JSON.parse(JSON.stringify(r.ops)) });

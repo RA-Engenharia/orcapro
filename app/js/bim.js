@@ -8581,7 +8581,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      Antes (#56, 16/10/2026) o alvo da órbita ia DIRETO para o ponto sob o cursor no 1º movimento, e o OrbitControls — que sempre
      olha o alvo — virava a câmera de uma vez para centralizar a peça: um pulo no começo de TODO giro. Agora, passado o limiar, o
      giro é nosso: câmera E alvo giram juntos em torno do ponto (guinada no eixo vertical, arfagem no eixo direito da câmera), a
-     peça fica PARADA na tela e a vista não pula (como no Revit). O OrbitControls fica com enableRotate=false só durante esse
+     peça fica PARADA na tela e a vista não pula (como na referência). O OrbitControls fica com enableRotate=false só durante esse
      arrasto (ele confere isso a cada pointermove). Ao soltar, o giro desacelera aos poucos (inércia, como o amortecimento dele).
      Mesma escala do OrbitControls: 2π por altura da tela × rotateSpeed. Vazio sob o cursor = o giro dele, no alvo de antes. */
   var _giroP = null, _giroInercia = 0, _vY = new THREE.Vector3(0, 1, 0);
@@ -8628,7 +8628,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      Antes era o pan do OrbitControls: (1) com amortecimento, cada quadro aplicava só 8% do que o mouse andou — a vista vinha
      ATRÁS do cursor e terminava sozinha depois de soltar; (2) a escala era a distância da câmera ao ALVO da órbita, e desde o
      giro sem tranco (16/12) o alvo não vai mais ao ponto clicado: com o alvo perto da câmera, arrastar a tela inteira movia uns
-     centímetros. Agora o ponto da peça sob o cursor no apertar fica PRESO ao cursor (como no Revit): a vista anda exatamente o
+     centímetros. Agora o ponto da peça sob o cursor no apertar fica PRESO ao cursor (como na referência): a vista anda exatamente o
      que a mão andou, no mesmo quadro, em qualquer zoom. No vazio, o ponto é tirado do raio na distância do alvo (com piso pelo
      tamanho do modelo, para não voltar a ser lento). O OrbitControls fica com enablePan=false só durante este arrasto. */
   var _panP = null, _vPan = new THREE.Vector3(), _plPan = new THREE.Plane(), _rayPan = new THREE.Raycaster(), _mPan = new THREE.Vector2();
@@ -12585,7 +12585,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       W0.Desenho2D && W0.Desenho2D.Acima, W0.Desenho2D && W0.Desenho2D.Acima && W0.Desenho2D.Acima.tipoPode, W0.BimEdit && W0.BimEdit.vaosDasParedes,
       W0.BimModeloVista && W0.BimModeloVista.materialDe, W0.AlvAssentamento3D && W0.AlvAssentamento3D.paraDesenho, W0.BimMateriaisUI && W0.BimMateriaisUI.emLote].map(arqIdObj).join(',');
     var quadro = [arqJson(def), mods, q.W, q.H, q.ppm, q.l, q.rr, q.tp, q.bt, q.near, q.far, v3s(q.cam), v3s(q.dir), v3s(q.upv), v3s(q.O), q.pc,
-      v3s(q.box.min), v3s(q.box.max), q.instVet ? 'iv' : '-', q.p6Tag ? 'tg' : '-', S.modelID].join('|');
+      v3s(q.box.min), v3s(q.box.max), q.instVet ? 'iv' : '-', q.p6Tag ? 'tg' : '-', S.modelID,
+      q.soloNivel == null ? '-' : q.soloNivel, (q.malhasSolo || []).map(function (o) { return geoDigital(o.geometry) + arqMatrizTxt(o); }).join(',')].join('|');   /* o solo da elevação: o terreno fora da edificação não entra na lista de malhas abaixo */
     /* as malhas: as mesmas regras de visibilidade do passe de profundidade e do laço (cadeia visível, V/G, edificação, água da piscina) */
     var p6Oc = q.p6Oc, edEx = q.edEx, partes = [];
     try { modelRoot.updateMatrixWorld(); } catch (eMW) {}
@@ -12793,8 +12794,64 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        inteira na placa de vídeo. A chave é a mesma da arquitetura: as malhas que passam pelo filtro do passe (p6Ocultar: o que é
        instalação sólida, o sistema escondido, a sombra do Alto) entram na assinatura uma a uma, então trocar o filtro muda a chave.
        Fila própria (CACHE_ARQ.ordemInst): o passe pequeno não tira vaga da arquitetura. */
-    var arqCh = def.semCache ? null : cacheArqChave(def, { W: W, H: H, ppm: ppm, l: l, rr: rr, tp: tp, bt: bt, near: near, far: far, cam: camPos, dir: dir, upv: upv, O: O, pc: plano.constant, box: box, edEx: edEx, p6Oc: p6Oc, instVet: !!instVet, p6Tag: p6Tag });
+    /* ⚠ O ENTERRADO NA ELEVAÇÃO (27/12/2026, Casa 487): o terreno do modelador é uma FOLHA, não um sólido; a elevação corta essa folha e
+       enxergava por baixo dela — caixa de gordura, esgoto, piscina e fundação apareciam pendurados sob a linha do terreno. Aqui o solo vale
+       como sólido: some o que está abaixo do terreno que há entre o plano da vista e a peça. Sem terreno no projeto, o chão é o pavimento
+       mais baixo e só a instalação e a fundação (IFCFOOTING/IFCPILE) somem — parede e laje nunca, porque aí a cota do solo é suposta.
+       Ficam inteiras: a elevação de instalação, a interior (o terreno sem platô passaria por cima do cômodo do subsolo), o detalhe e o Aramado. */
+    var comSolo = !!(def.elevacao && !def.elevInterior && !planta && !p6Forro && !def._soInst && !def.instDetalhe && def.p6Aramado !== true && !/^(hidraulica|eletrica|mecanica|incendio)$/.test(String(def.disciplina || '')));
+    var solo = null, soloNivel = null, malhasSolo = [];
+    if (comSolo) {
+      modelRoot.traverse(function (o) {
+        var uS = o.userData || {}; if (!o.isMesh || !o.geometry || !(uS.tipo === 'IFCSITE' || (uS.tipo === 'IFCGEOGRAPHICELEMENT' && uS.mid === 'edit'))) return;
+        if (cadeiaVisivel(o) && !(p6Oc && p6Oc(uS))) malhasSolo.push(o);   /* terreno escondido na vista = quem desenha quer ver o que está embaixo */
+      });
+      if (!malhasSolo.length) try {
+        var pvS = window.BIM.pavimentos2d(), nvS = (pvS.pav && pvS.pav.length ? pvS.pav : pvS.cotas || []).filter(function (n) { return n && isFinite(+n.y) && !/funda|baldrame|sapata|estaca/i.test(String(n.nome || '')); });
+        if (nvS.length && !temTerreno()) soloNivel = Math.min.apply(null, nvS.map(function (n) { return +n.y; }));
+      } catch (eNs) { soloNivel = null; }
+    }
+    function temTerreno() { var tem = false; modelRoot.traverse(function (o) { var u = o.userData || {}; if (o.isMesh && (u.tipo === 'IFCSITE' || (u.tipo === 'IFCGEOGRAPHICELEMENT' && u.mid === 'edit'))) tem = true; }); return tem; }
+    /* a cota do solo mais alta entre o plano da vista e a distância d, em cada faixa da largura do desenho */
+    function montarSolo() {
+      var nC = Math.min(1024, Math.ceil(W / 2)), nS = Math.max(8, Math.min(400, Math.ceil((far - 0.5) / 0.05))), dC = Wm / nC, dS = (far - 0.5) / nS, G = new Float32Array(nC * nS).fill(-Infinity);
+      malhasSolo.forEach(function (o) {
+        var pS = o.geometry.attributes && o.geometry.attributes.position; if (!pS) return;
+        var ix = o.geometry.index, eS = o.matrixWorld.elements, nI = ix ? ix.count : pS.count, V = new Float32Array(pS.count * 3);
+        for (var v = 0; v < pS.count; v++) {
+          var x = pS.getX(v), y = pS.getY(v), z = pS.getZ(v), wx = eS[0] * x + eS[4] * y + eS[8] * z + eS[12], wy = eS[1] * x + eS[5] * y + eS[9] * z + eS[13], wz = eS[2] * x + eS[6] * y + eS[10] * z + eS[14];
+          V[v * 3] = (telaX(wx, wy, wz) - offX - l) / dC - 0.5; V[v * 3 + 1] = (prof3(wx, wy, wz) - 0.5) / dS - 0.5; V[v * 3 + 2] = -telaY(wx, wy, wz);   /* em células, pelo centro */
+        }
+        for (var t = 0; t + 2 < nI; t += 3) {
+          var a = (ix ? ix.getX(t) : t) * 3, b = (ix ? ix.getX(t + 1) : t + 1) * 3, c = (ix ? ix.getX(t + 2) : t + 2) * 3;
+          var den = (V[b + 1] - V[c + 1]) * (V[a] - V[c]) + (V[c] - V[b]) * (V[a + 1] - V[c + 1]); if (Math.abs(den) < 1e-9) continue;   /* face vertical: não tem topo */
+          var c0 = Math.max(0, Math.ceil(Math.min(V[a], V[b], V[c]))), c1 = Math.min(nC - 1, Math.floor(Math.max(V[a], V[b], V[c]))), s0 = Math.max(0, Math.ceil(Math.min(V[a + 1], V[b + 1], V[c + 1]))), s1 = Math.min(nS - 1, Math.floor(Math.max(V[a + 1], V[b + 1], V[c + 1])));
+          for (var cq = c0; cq <= c1; cq++) for (var sq = s0; sq <= s1; sq++) {
+            var w0 = ((V[b + 1] - V[c + 1]) * (cq - V[c]) + (V[c] - V[b]) * (sq - V[c + 1])) / den, w1 = ((V[c + 1] - V[a + 1]) * (cq - V[c]) + (V[a] - V[c]) * (sq - V[c + 1])) / den, w2 = 1 - w0 - w1;
+            if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+            var yS = w0 * V[a + 2] + w1 * V[b + 2] + w2 * V[c + 2]; if (yS > G[cq * nS + sq]) G[cq * nS + sq] = yS;
+          }
+        }
+      });
+      for (var cg = 0; cg < nC; cg++) for (var sg = 1; sg < nS; sg++) if (G[cg * nS + sg - 1] > G[cg * nS + sg]) G[cg * nS + sg] = G[cg * nS + sg - 1];
+      return { G: G, nC: nC, nS: nS, dC: dC, dS: dS };
+    }
+    function cotaSolo(X, d) {   /* -Infinity = nenhum solo na frente */
+      if (soloNivel != null) return soloNivel;
+      if (!solo) return -Infinity;
+      var c = Math.max(0, Math.min(solo.nC - 1, Math.floor((X - offX - l) / solo.dC))), s = Math.min(solo.nS - 1, Math.floor((d - 0.5) / solo.dS));
+      return s < 0 ? -Infinity : solo.G[c * solo.nS + s];
+    }
+    function enterrado(X, Y, d) { return -Y < cotaSolo(X, d) - 0.03; }
+    var arqCh = def.semCache ? null : cacheArqChave(def, { W: W, H: H, ppm: ppm, l: l, rr: rr, tp: tp, bt: bt, near: near, far: far, cam: camPos, dir: dir, upv: upv, O: O, pc: plano.constant, box: box, edEx: edEx, p6Oc: p6Oc, instVet: !!instVet, p6Tag: p6Tag, malhasSolo: malhasSolo, soloNivel: soloNivel });
     var arqHit = arqCh ? cacheArqLer(arqCh) : null;
+    /* ⚠ ELEVAÇÃO (27/12/2026): o passe das instalações é desenhado por cima, sem a parede tampando (na planta e no corte é o que se quer: o
+       tubo embutido aparece). Na FACHADA isso punha o vaso, a condensadora e o esgoto de dentro da casa por cima da parede. Só na elevação
+       (def.elevacao: js/bim2dui.js) que não é de disciplina de instalação, o que a arquitetura esconde não é desenhado. profArq = a distância
+       da 1ª superfície em cada ponto (metade da resolução, a mais funda do quadradinho), guardada no cache com o desenho dela. */
+    var tampaInst = !!(instVet && def.elevacao && !planta && !p6Forro && !def.instDetalhe && def.p6Aramado !== true && !/^(hidraulica|eletrica|mecanica|incendio)$/.test(String(def.disciplina || '')));
+    if (malhasSolo.length) solo = (arqHit && arqHit.solo) || montarSolo();
+    var profArq = arqHit ? arqHit.profArq || null : null, Wq = Math.ceil(W / 2), Hq = Math.ceil(H / 2);
     var cortes, linhas, linhasIfc, linhasFase, portas, acima, uniaoInfo, nMalhas = 0, nTri = 0, nAr = 0, amostras = 0;
     if (arqHit) {
       cortes = arqHit.cortes; linhas = arqHit.linhas; linhasIfc = arqHit.linhasIfc; linhasUd = arqHit.linhasUd || []; linhasFase = arqHit.linhasFase || {};
@@ -12837,6 +12894,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     for (var pi = 0; pi < W * H; pi++) {
       var o4 = pi * 4, d01 = (buf[o4] / 255) * U0 + (buf[o4 + 1] / 255) * U1 + (buf[o4 + 2] / 255) * U2 + (buf[o4 + 3] / 255) * U3;
       dist[pi] = d01 >= 0.9999 ? Infinity : near + d01 * (far - near);   /* fundo branco = nada */
+    }
+    if (tampaInst) {
+      profArq = new Float32Array(Wq * Hq).fill(-Infinity);
+      for (var qy = 0; qy < H; qy++) for (var qx = 0; qx < W; qx++) { var qi = ((H - 1 - qy) >> 1) * Wq + (qx >> 1), qv = dist[qy * W + qx]; if (qv > profArq[qi]) profArq[qi] = qv; }   /* linha 0 = em CIMA */
     }
     /* distância no buffer em volta de um ponto da tela (a MAIS FUNDA da vizinhança 3×3:
        a aresta mora na borda entre duas faces, e meio pixel decide o lado) */
@@ -12992,6 +13053,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* as arestas de uma malha (no espaço dela) que se veem nesta vista: recortadas no plano e testadas contra o passe de profundidade */
     function arestas2d(m, arr, udT, minimo) {   /* minimo: quantas amostras seguidas à vista fazem uma linha (a ripa de trás vazava 1 pixel no topo da parede da frente) */
         var e = m.matrixWorld.elements, l0p10 = linhas.length;   /* P10 */
+        /* O ENTERRADO: na estrutural a fundação é o assunto da vista e fica */
+        var soloM = comSolo && def.disciplina !== 'estrutural' && (solo || (soloNivel != null && /^IFC(FOOTING|PILE)/.test(String(m.userData.tipo || ''))));
         for (var ei = 0; ei < arr.length; ei += 6) {
           nAr++;
           var ax = arr[ei], ay = arr[ei + 1], az = arr[ei + 2], bx = arr[ei + 3], by = arr[ei + 4], bz = arr[ei + 5];
@@ -13014,7 +13077,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           var ini = -1, ult = -1;
           for (var si = 0; si < n; si++) {
             var f = si / (n - 1), X = sx1 + (sx2 - sx1) * f, Y = sy1 + (sy2 - sy1) * f, dd = da + (db - da) * f;
-            var vis = dd <= far && (def.p6Aramado === true || dd <= bufDist(X, Y) + tol);   /* P6: estilo visual Aramado = sem oclusão */
+            var vis = dd <= far && (def.p6Aramado === true || dd <= bufDist(X, Y) + tol) && !(soloM && enterrado(X, Y, dd));   /* P6: estilo visual Aramado = sem oclusão */
             if (vis) { if (ini < 0) ini = si; ult = si; }
             if ((!vis || si === n - 1) && ini >= 0) {
               var fa = ini / (n - 1), fb = ult / (n - 1);
@@ -13098,7 +13161,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     }
     cortes.forEach(function (c) { delete c._pid; });
     /* ⚡ CACHE DA ARQUITETURA: guarda uma CÓPIA (o passe das instalações abaixo, o forro e o Bim2D mexem nestes arrays) */
-    if (arqCh) cacheArqGravar(arqCh, { cortes: cortes, linhas: linhas, linhasIfc: linhasIfc, linhasUd: p6Tag ? linhasUd : null, linhasFase: linhasFase, portas: portas, acima: acima, uniaoInfo: uniaoInfo, n: [nMalhas, nTri, nAr, amostras] });
+    if (arqCh) cacheArqGravar(arqCh, { cortes: cortes, linhas: linhas, linhasIfc: linhasIfc, linhasUd: p6Tag ? linhasUd : null, linhasFase: linhasFase, portas: portas, acima: acima, uniaoInfo: uniaoInfo, profArq: tampaInst ? profArq : null, solo: solo, n: [nMalhas, nTri, nAr, amostras] });
     }   /* fim do passe da arquitetura (sem acerto no cache) */
     /* NÍVEL DE DETALHE: os segmentos unifilares das instalações (tubo, símbolo, contorno) em vetor — ⚠ DEPOIS da união
        de paredes: ela apaga as arestas que caem dentro do corte da parede, e o tubo EMBUTIDO mora justamente lá. Planta: do fundo
@@ -13172,23 +13235,68 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         var loI = planta ? (+def.yCorte - topoI) : (def.instDetalhe ? -(Math.max(0, +def.instFrente) || 0) : 0), hiI = far - 0.5 + (planta ? 0.8 : 0);
         instVet.faixa = planta ? [Math.round((+def.yCorte - hiI) * 1000) / 1000, Math.round(topoI * 1000) / 1000] : [Math.round(Math.min(0, loI) * 1000) / 1000, Math.round(hiI * 1000) / 1000];
         var fI = function (p) { return sFn(p[0], p[1], p[2]); };
+        /* ELEVAÇÃO: quem a arquitetura tampa. A peça vale pela distância do ponto mais PRÓXIMO dela (a frente da louça não se esconde
+           no próprio fundo); o tubo, pela do eixo em cada ponto, porque ele pode correr na direção de quem olha. `fr` = quanto dela aparece. */
+        var tampaDe = null;
+        if (tampaInst && profArq) {
+          tampaDe = {};
+          var aVista = function (X, Y, d) {
+            if (enterrado(X, Y, d)) return false;
+            var xq = Math.floor((X - offX - l) / Wm * W / 2), yq = Math.floor((tp - (-Y - offY)) / Hm * H / 2);
+            return xq < 0 || yq < 0 || xq >= Wq || yq >= Hq || d <= profArq[yq * Wq + xq] + 0.03;
+          };
+          modelRoot.traverse(function (m) {
+            var ud = m.userData || {}; if (!m.isMesh || !m.geometry || ud.expressID == null || !(ud.instPapel || ud.instFam) || ud.instUnif) return;
+            var pT = m.geometry.attributes && m.geometry.attributes.position; if (!pT) return;
+            var g = tampaDe[ud.expressID] || (tampaDe[ud.expressID] = { d: Infinity, am: [] }), eT = m.matrixWorld.elements, passo = Math.max(1, Math.floor(pT.count / 60));
+            for (var vT = 0; vT < pT.count; vT++) {
+              var xT = pT.getX(vT), yT = pT.getY(vT), zT = pT.getZ(vT), wX = eT[0] * xT + eT[4] * yT + eT[8] * zT + eT[12], wY = eT[1] * xT + eT[5] * yT + eT[9] * zT + eT[13], wZ = eT[2] * xT + eT[6] * yT + eT[10] * zT + eT[14];
+              var dT = prof3(wX, wY, wZ); if (dT < g.d) g.d = dT;
+              if (vT % passo === 0) g.am.push([telaX(wX, wY, wZ), telaY(wX, wY, wZ)]);
+            }
+          });
+          Object.keys(tampaDe).forEach(function (kT) { var g = tampaDe[kT], n = 0; g.am.forEach(function (q) { if (aVista(q[0], q[1], g.d)) n++; }); g.fr = g.am.length ? n / g.am.length : 1; g.am = null; });
+          (Rr.trechos || []).forEach(function (tT) {
+            if (!tT || !tT.p1 || !tT.p2) return;
+            var rT = (+tT.diametro || (+tT.dn || 0) / 1000) / 2, n = 0, A3 = [tT.p1.x, tT.p1.y, tT.p1.z], B3 = [tT.p2.x, tT.p2.y, tT.p2.z];
+            for (var iT = 0; iT <= 20; iT++) { var fT = iT / 20, qT = [A3[0] + (B3[0] - A3[0]) * fT, A3[1] + (B3[1] - A3[1]) * fT, A3[2] + (B3[2] - A3[2]) * fT]; if (aVista(telaX(qT[0], qT[1], qT[2]), telaY(qT[0], qT[1], qT[2]), prof3(qT[0], qT[1], qT[2]) - rT)) n++; }
+            tampaDe[tT.id] = { fr: n / 21, d: null };
+          });
+          instVet.tampadas = Object.keys(tampaDe).filter(function (kT) { return tampaDe[kT].fr < 0.02; }).length;
+        }
+        var tampada = function (id, minimo) { var g = tampaDe && tampaDe[id]; return !!g && g.fr < (minimo || 0.02); };
+        /* os pedaços à vista de um traço da peça (dA e dB = a distância nas pontas) */
+        var pedacos = function (l4, dA, dB) {
+          var nP = Math.max(2, Math.min(200, Math.ceil(Math.sqrt((l4[2] - l4[0]) * (l4[2] - l4[0]) + (l4[3] - l4[1]) * (l4[3] - l4[1])) / 0.03) + 1)), out = [], de = -1;
+          var pt = function (f) { return [l4[0] + (l4[2] - l4[0]) * f, l4[1] + (l4[3] - l4[1]) * f]; };
+          for (var iP = 0; iP < nP; iP++) {
+            var fP = iP / (nP - 1), qP = pt(fP), v = aVista(qP[0], qP[1], dA + (dB - dA) * fP);
+            if (v && de < 0) de = iP;
+            if ((!v || iP === nP - 1) && de >= 0) { var ate = v ? iP : iP - 1; if (ate > de) { var a5 = pt(de / (nP - 1)), b5 = pt(ate / (nP - 1)); out.push([a5[0], a5[1], b5[0], b5[1]]); } de = -1; }
+          }
+          return out;
+        };
         /* ISOLAR/OCULTAR na TELA (rodada 3 do Hidro, planta 2D): o desenho vetorial sai da REDE, que ignora o BimSelInst; sem isto o Isolar sistema deixava os tubos dos outros sistemas na planta. Folha/PDF (semTemporario) e o Revelar ocultos continuam com tudo. */
         var ocTela = null; try { var SIv = window.BimSelInst, MVv = window.BimModeloVista; if (SIv && SIv.ocultosMapa && !(SIv.revelando && SIv.revelando()) && !(MVv && MVv._semTemp > 0) && Object.keys(SIv.ocultosMapa()).length) ocTela = S._foraDoCliqueTemp(true); /* o que SEGUE escondido, não a lista: Isolar tipo/pavimento do painel depois do Isolar mostra de novo (revisão 2, N2) */ } catch (eOt) { ocTela = null; }
         if (ocTela && !Object.keys(ocTela).length) ocTela = null;
         segsI.forEach(function (q) {
           if (ocTela && ocTela['edit:' + q.id]) return;
           if (p6Oc && (p6Oc({ tipo: q.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: q.id }) || ocultoSis(q.sistema))) return;   /* V/G da vista vale para o vetor também */
+          if (tampada(q.id)) return;
           var rc = NVi.recortar(q.a, q.b, fI, loI, hiI); if (!rc) return;
           var x1 = telaX(rc[0][0], rc[0][1], rc[0][2]), y1 = telaY(rc[0][0], rc[0][1], rc[0][2]), x2 = telaX(rc[1][0], rc[1][1], rc[1][2]), y2 = telaY(rc[1][0], rc[1][1], rc[1][2]);
           if (Math.abs(x2 - x1) + Math.abs(y2 - y1) < 1e-6) return;   /* o tubo vertical na planta: vale a marca da prumada */
-          linhas.push([x1, y1, x2, y2]); linhasIfc.push(q.ifc || 'IFCPIPESEGMENT'); instVet.linhas++;
+          (tampaDe ? pedacos([x1, y1, x2, y2], prof3(rc[0][0], rc[0][1], rc[0][2]) - 0.05, prof3(rc[1][0], rc[1][1], rc[1][2]) - 0.05) : [[x1, y1, x2, y2]]).forEach(function (l4) {
+          linhas.push(l4); linhasIfc.push(q.ifc || 'IFCPIPESEGMENT'); instVet.linhas++;
           if (p6Tag) { var es = NVi.estiloSeg(q); linhasUd.push({ t: q.ifc || 'IFCPIPESEGMENT', u: 'edit:' + q.id, inst: { k: es.k, pena: es.pena, cor: es.cor, padrao: es.padrao } }); }
+          });
         });
         /* os polígonos preenchidos (tubo, conexão, caixa, prumada): dentro da faixa pelo CENTRO; o preenchimento sólido
            na cor da apresentação e o contorno preto fino (pena 2) */
         polysI.forEach(function (pg) {
           if (ocTela && ocTela['edit:' + pg.id]) return;
           if (p6Oc && (p6Oc({ tipo: pg.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: pg.id }) || ocultoSis(pg.sistema))) return;
+          if (tampada(pg.id, 0.5)) return;
           var cxp = [0, 0, 0]; pg.pts.forEach(function (q) { cxp[0] += q[0] / pg.pts.length; cxp[1] += q[1] / pg.pts.length; cxp[2] += q[2] / pg.pts.length; });
           var fc = fI(cxp); if (fc < loI - 1e-6 || fc > hiI + 1e-6) return;
           /* DETALHE: o tubo vem inteiro da sombra, que sabe o que está atrás da louça; o disco da "prumada" (tubo visto de
@@ -13199,6 +13307,19 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
                         tubo sombreado sem contorno (o traço na cor da própria faixa) */
                      inst: soAlvo ? { k: 'p0alvo', pena: 1, cor: '#000000', padrao: 'continua', oculto: true }
                        : { k: pg.k, pena: pg.semContorno ? 1 : 4, cor: pg.semContorno ? pg.preenchCor : '#000000', padrao: 'continua', preench: 'solido', corPreench: pg.preenchCor } };
+          /* a coluna que sai do chão: a mancha dela para na linha do solo */
+          if (tampaDe && comSolo) {
+            var limS = cotaSolo(telaX(cxp[0], cxp[1], cxp[2]), prof3(cxp[0], cxp[1], cxp[2])), ptS = [];
+            if (c2.pts.some(function (q) { return -q[1] < limS - 0.03; })) {
+              c2.pts.forEach(function (q, iS) {
+                var p = c2.pts[(iS + c2.pts.length - 1) % c2.pts.length], dq = -q[1] >= limS, dp = -p[1] >= limS;
+                if (dq !== dp) { var fS = (-limS - p[1]) / (q[1] - p[1]); ptS.push([p[0] + (q[0] - p[0]) * fS, -limS]); }
+                if (dq) ptS.push(q);
+              });
+              if (ptS.length < 3) return;
+              c2.pts = ptS;
+            }
+          }
           if (p6Tag) { c2.t = pg.ifc || 'IFCPIPESEGMENT'; c2.u = 'edit:' + pg.id; }
           cortes.push(c2); instVet.solidos++;
         });
@@ -13229,6 +13350,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
               if (m.userData && (m.userData.decal || m.userData.semIfc)) return; if (m.material && (m.material.name === 'inst:marca' || m.material.name === 'inst:marcacao')) return;   /* a faixa da MARCAÇÃO do fabricante (textura 0,3 mm acima da peça) não entra na vista 2D: as bordas dela virariam aresta */
               var sisM = sisDe['edit:' + ud.expressID];
               if (p6Oc && (p6Oc(ud) || ocultoSis(sisM))) return;
+              if (tampada(ud.expressID, 0.5)) return;
               var geo = m.geometry, pa = geo.attributes.position; if (!pa) return;
               var e16 = m.matrixWorld.elements;
               var mc = m.material && m.material.color ? [m.material.color.r, m.material.color.g, m.material.color.b] : null;
@@ -13315,6 +13437,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             if (instVet.sombra && ud.instPapel === 'acessorio') return true;   /* PARIDADE: no Alto o registro vem da vista da cena (HidSombra) */
             if (ud.instPapel === 'acessorio' && ocultoSis(sisDe['edit:' + ud.expressID])) return true;   /* o registro some com o sistema escondido */
             void usadoI;
+            if (tampada(ud.expressID)) return true;
             return p6Oc ? !!p6Oc(ud) : false;
           };
           var rI = vista2d(defI);
@@ -13333,6 +13456,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
                Por peça, viram poucas linhas (BimFluidez.simplificarTracos, 3 mm). O registro (contorno preto) fica como
                veio. instVet.loucaTracos guarda antes/depois para a medição. */
             var porPeca = {}, ordPeca = [], simpl = (typeof window !== 'undefined' && window.BimFluidez) && window.BimFluidez.simplificarTracos;
+            /* a peça vista em parte (a condensadora atrás da platibanda): cada traço só até onde a arquitetura deixa ver */
+            if (tampaDe) {
+              var lT = [], uT = [], fT2 = [];
+              (rI.linhas || []).forEach(function (l0, i0) {
+                var u0 = (rI.linhasUd || [])[i0] || {}, gT = tampaDe[String(u0.u || '').replace(/^edit:/, '')];
+                (gT && gT.fr < 1 && gT.d != null ? pedacos(l0, gT.d, gT.d) : [l0]).forEach(function (l1) { lT.push(l1); uT.push(u0); fT2.push((rI.linhasIfc || [])[i0]); });
+              });
+              rI.linhas = lT; rI.linhasUd = uT; rI.linhasIfc = fT2;
+            }
             (rI.linhas || []).forEach(function (l, il) {
               var ud2 = (rI.linhasUd || [])[il] || {}, es3 = estS(ud2.u);
               if (doDetalhe(ud2.u)) return;

@@ -364,7 +364,7 @@ html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bf-aviso { m
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-tipo-sel > div,
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-tipo-linha > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; word-break: break-word; }
 /* ===== FRENTE C (01/12/2026): a barra de baixo sensível à vista e o modo temporário (js/bimvistasui.js) ===== */
-/* token do modo temporário (ocultar/isolar): a borda ciano da vista e do aviso, como no Revit — claro e escuro */
+/* token do modo temporário (ocultar/isolar): a borda ciano da vista e do aviso, como na referência — claro e escuro */
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) { --rv-temp: #0b8a8f; --rv-temp-tx: #ffffff; --rv-revelado: #c2185b; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] { --rv-temp: #2fc4c9; --rv-temp-tx: #06292b; --rv-revelado: #ff6fa5; }
 /* 2D: o que é do 3D (sombras, planos de corte da cena, raio-X, foto, enquadrar, estilo, instalações, quadro WF) some; fica o que serve à planta, corte e elevação */

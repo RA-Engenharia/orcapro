@@ -329,7 +329,7 @@
       /* p6Tag: cada contorno/aresta leva o uid da peça — é por ele que o clique na vista SELECIONA (js/bimselecao.js) */
       if (d.tipo === "planta") return b.vista2d({ tipo: "planta", yCorte: d.nivel.y + d.altura, yFundo: d.nivel.y - d.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(d, d.nivel.y + d.altura), acimaTopoCob: this.acimaTopoCob(d, d.nivel.y + d.altura) });   /* ACIMA DO CORTE */
       var c = d.corte;
-      return b.vista2d({ tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null, p6Tag: true, instAssinc: !!this._assinc });
+      return b.vista2d({ tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null, elevacao: !!d.elev, p6Tag: true, instAssinc: !!this._assinc });
     },
     /* BLOCOS NA PLANTA (js/alvplanta.js): a 1ª e a 2ª fiada das paredes de bloco/tijolo. A vista escolhe ("" | "1" | "2" | "12") e a parede pode
        forçar ("sim": mostra mesmo com a vista desligada, na 1ª fiada) ou sair ("nao"). Só entram as paredes CORTADAS nesta planta.
@@ -1997,6 +1997,7 @@
       var vDt = M.estado().vistas[d.id]; if (vDt && vDt.detalhe) { def.instDetalhe = true; def.instFrente = vDt.detFrente || 0; }   /* DETALHE por retângulo (js/bim.js) */
       /* DETALHE ISOMÉTRICO: a imagem é a foto da cena (a mesma do isométrico das pranchas do hidro); as chamadas são anotações */
       if (vDt && vDt.iso) { var fDt = this._fotoDetalheIso(vDt); return M.posExtracao(d.id, fDt, vDt.iso.param ? fDt.area : null); }   /* o livre: o quadro é o do plano de agora */
+      if (vDt && vDt.tipo === "elevacao") { def.elevacao = true; if (vDt.interior) def.elevInterior = true; }   /* na elevação de arquitetura a parede tampa a instalação de dentro (js/bim.js tampaInst) */
       if (this._assinc) def.instAssinc = true;   /* C3: a planta Alto das instalações no Worker (ver _extrairTela) */
       var bruto = b.vista2d(def), pos = M.posExtracao(d.id, bruto, d.p6 === "chamada" ? d.ret : null);
       /* C3: desenhando no Worker — o bruto fica junto até a sombra chegar (_aplicarSombra refaz só o pós-extração) */

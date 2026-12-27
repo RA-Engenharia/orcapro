@@ -280,7 +280,7 @@
       return true;
     },
     /* B4: MOVER para cima/baixo no conjunto. A ordem é a do Navegador, do PDF em lote e do DXF/CAD (todos leem a ordem das folhas); o número (automático ou digitado) acompanha a posição,
-       como o Revit ordena folha por número: quem sobe leva o número de quem desce. Desfazível (Ctrl+Z). */
+       como a referência ordena folha por número: quem sobe leva o número de quem desce. Desfazível (Ctrl+Z). */
     moverFolha: function (id, dir) {
       var a = this.achar(id); if (!a) return false;
       var mv = PR().moverFolhaNoConjunto(a.reg, a.ix, dir);
@@ -1210,7 +1210,7 @@
       this.gravarFolha(a, f); this.pintar(s0.id); return true;
     },
     /* COPIAR/COLAR de textos, tabelas e desenhos da folha (a vista não: ela entra pelo Navegador, com a regra própria de escala e recorte). Cola NA MESMA POSIÇÃO de outra folha
-       (como o "colar alinhado" do Revit); na mesma folha desloca 5 mm para não ficar por cima do original. */
+       (como o "colar alinhado" da referência); na mesma folha desloca 5 mm para não ficar por cima do original. */
     _clip: null,
     copiarSelecao: function () {
       var s0 = this._sel; if (!s0) { status("Nada selecionado para copiar."); return false; }

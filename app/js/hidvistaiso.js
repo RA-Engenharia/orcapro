@@ -1,5 +1,5 @@
 /* =====================================================================
- * hidvistaiso.js — HIDRO-3D: a VISTA "Isométrico do ambiente" SALVA NO SISTEMA (como a vista do Revit) — motor PURO (ES5, Node-testável).
+ * hidvistaiso.js — HIDRO-3D: a VISTA "Isométrico do ambiente" SALVA NO SISTEMA (como a vista da referência) — motor PURO (ES5, Node-testável).
  *
  * O conceito (pedido do Rogério, 29/10/2026): a PRANCHA NÃO DESENHA o isométrico — ela coloca a VISTA do sistema (viewport). A vista é um registro do
  * modelo (`bim_vistas`, campo `hidIso`), que o usuário abre, ajusta e reaproveita:

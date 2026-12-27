@@ -272,7 +272,7 @@
   }
 
   /* B2: TROCA O PAPEL DE UMA FOLHA (formato e/ou orientação). O carimbo acompanha (a geometria é recalculada pelo papel novo); cada bloco que cabe na área útil
-     nova FICA onde está (em mm, como o Revit) e o que passa da borda é puxado para dentro; o bloco MAIOR que a área útil fica preso no canto superior esquerdo e vai em `fora`.
+     nova FICA onde está (em mm, como a referência) e o que passa da borda é puxado para dentro; o bloco MAIOR que a área útil fica preso no canto superior esquerdo e vai em `fora`.
      o = { formato?, orientacao? } → { ok, folha (nova), mudou, fora: [{ ix, titulo, tipo }], area, de, para } — a folha recebida não é alterada. */
   function trocarPapelFolha(pr, folha, o) {
     pr = normalizar(pr); o = o || {};
@@ -654,7 +654,7 @@
   }
   function juntar(lista, sep) { return lista.map(function (x) { return txt(x).trim(); }).filter(function (x) { return !!x; }).join(sep); }
   /* -------------------------------------------- AUTOTEXTO: o #campo livre (Fase 3, 17/12/2026)
-   * O "Autotexto" do Archicad / o parâmetro de projeto do Revit: o conjunto de folhas guarda campos do usuário
+   * O campo de texto automático do projeto: o conjunto de folhas guarda campos do usuário
    * (carimbo.campos = [{ nome: "ART", valor: "1234" }], até 20) e QUALQUER texto do carimbo pode citar #ART, #Lote…
    * Também valem os do próprio carimbo: #obra, #local, #proprietario, #contratante, #codigo, #data, #escala, #folha,
    * #conteudo, #empresa, #responsavel, #registro. Maiúscula e acento não importam (#Proprietário = #proprietario).

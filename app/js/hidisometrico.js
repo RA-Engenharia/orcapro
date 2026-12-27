@@ -535,7 +535,7 @@
     }
   });
   /* ⚠ A CHAMADA PASSA POR TRÁS DO TEXTO (17/12/2026, caderno em A3): quando não há lugar limpo, a chamada do "PONTO MAIS DESFAVORÁVEL" ainda cruzava o
-     "Pm 16,16 mca / Pju 16,76 mca" e o "VD +1,14" — o traço riscava as letras. Como o texto de fundo opaco do Revit, a linha é interrompida onde passa
+     "Pm 16,16 mca / Pju 16,76 mca" e o "VD +1,14" — o traço riscava as letras. Como o texto de fundo opaco da referência, a linha é interrompida onde passa
      por baixo de um texto (com K.mascara mm de folga); o pedaço que sobra continua ligando o ponto ao rótulo. */
   for (var iL = L.length - 1; iL >= 0; iL--) {
     var lc = L[iL]; if (!lc || lc.tipo !== "chamada" || !lc._dono) continue;

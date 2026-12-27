@@ -920,7 +920,7 @@ html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-
 
 /* ---- FITA DO BIM: duas cores + letra de software de projeto (23/11/2026) ----
    Pedido: "ícones e letras no padrão de software de projeto e modelagem".
-   Revit/ArchiCAD/Tekla desenham o contexto em cinza e o ELEMENTO que a
+   Os programas de projeto desenham o contexto em cinza e o ELEMENTO que a
    ferramenta cria em cor (azul), com preenchimento leve; a letra é Segoe UI
    a 11 px, caixa normal. A camada de acento vem de js/icones.js (ACENTO):
    fora do BIM ela fica escondida, então Painel, menus e módulos não mudam. */

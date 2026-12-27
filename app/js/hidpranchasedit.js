@@ -24,7 +24,7 @@
  *           30 mm adiante mostrava só 50 mm e sumia o lado esquerdo). Forma antiga (x0,y0,x1,y1 absolutos, nunca publicada) é descartada sem erro: a vista volta ao automático.
  *           O vp (dx,dy,k) é aplicado em cima: a moldura anda e escala junto com o desenho, então "moldura + vp" compõem em qualquer ordem de edição.
  *           A moldura RECORTA o conteúdo (clipPath) e encolhe a área de seleção; transform, escala, fontes e penas não mudam. Nunca maior que o bloco original nem menor que K.moldMin.
- *           O TÍTULO da vista fica FORA do recorte, PRESO ao canto da moldura (como no Revit) — ver "TÍTULO PRESO À MOLDURA" abaixo; sem desvio automático nem aviso.
+ *           O TÍTULO da vista fica FORA do recorte, PRESO ao canto da moldura (como na referência) — ver "TÍTULO PRESO À MOLDURA" abaixo; sem desvio automático nem aviso.
  *   titulos { "<nome>#<n>": { dx, dy } }  o arrasto manual do título, relativo à âncora (mm do desenho do bloco, como rot).
  *           DXF/DWG saem do desenho do gerador, não deste SVG ajustado: ignoram a moldura (como já ignoram o vp).
  *
@@ -285,7 +285,7 @@
   }
   /* ---- TÍTULO PRESO À MOLDURA (decisão do Rogério depois de 6 voltas de revisão, 18/12/2026) ----
      O título da vista (linha HID-SIMBOLO, círculo + número, nome, linha HID-TITULO-FINO e "1 : N"/"SEM ESCALA") anda como UM grupo, sempre FORA do clip, na mesma escala e fonte, e fica preso
-     ao canto da moldura como no Revit — NÃO há mais "procurar lugar livre": se encostar em algo, o usuário o arrasta (parte `titulos`).
+     ao canto da moldura como na referência — NÃO há mais "procurar lugar livre": se encostar em algo, o usuário o arrasta (parte `titulos`).
        bloco de UMA vista: título na metade de BAIXO do bloco → mantém o deslocamento em relação ao canto inferior-esquerdo (b.x, b.y+b.h), agora do canto (mo.x0, mo.y1);
                            na metade de CIMA (isométricos) → idem pelo canto superior-esquerdo (b.x, b.y) → (mo.x0, mo.y0). Moldura = bloco inteiro → deslocamento zero.
        mosaico (vários títulos): a mesma regra, cada título em relação à SUA célula recortada pela moldura (célula ∩ moldura). Título cuja célula não tem DESENHO dentro da moldura (menos de
@@ -363,9 +363,9 @@
      medida no mesmo corpo que é desenhado — 7ª volta, T-2). */
   function corpoDoVp(corpo, k) {
     corpo = corpo.replace(/(<text\b[^>]*>)((?:ESC|ESCALA)\s+)1:(\d+)(<\/text>)/g, function (m0, a, p, n0, f) { return a + p + "1:" + Math.max(1, Math.round(+n0 / k)) + f; });
-    /* ⚠ 17/12/2026: o título da vista passou a "1 : 50" (com espaços, padrão Revit) e a troca acima não o pegava — a vista a 200 % seguia escrita 1:50 */
+    /* ⚠ 17/12/2026: o título da vista passou a "1 : 50" (com espaços, padrão da referência) e a troca acima não o pegava — a vista a 200 % seguia escrita 1:50 */
     corpo = corpo.replace(/(<text\b[^>]*data-esc-titulo="[^"]*"[^>]*>)1 : (\d+)(<\/text>)/g, function (m0, a, n0, f) { return a.replace(/ESC 1:\d+/, "ESC 1:" + Math.max(1, Math.round(+n0 / k))) + "1 : " + Math.max(1, Math.round(+n0 / k)) + f; });
-    /* ANOTAÇÃO NO TAMANHO DO PAPEL (17/12/2026, pedido do Rogério: escolher a escala da vista): como no Revit, mudar a escala muda o DESENHO, não o texto nem a pena —
+    /* ANOTAÇÃO NO TAMANHO DO PAPEL (17/12/2026, pedido do Rogério: escolher a escala da vista): como na referência, mudar a escala muda o DESENHO, não o texto nem a pena —
        a fonte, a espessura do traço e o balão do título voltam ao tamanho de papel (divididos pelo fator). Sem isto 1:50 → 1:25 dobrava o texto e engrossava todas as penas. */
     corpo = corpo.replace(/ font-size="([\d.]+)"/g, function (m0, v0) { return " font-size=\"" + arred(+v0 / k, 3) + "\""; })
       .replace(/ stroke-width="([\d.]+)"/g, function (m0, v0) { return " stroke-width=\"" + arred(+v0 / k, 4) + "\""; })

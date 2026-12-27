@@ -153423,7 +153423,7 @@ _extrairModelo0: function (d, b) {
 if (this._p6() && !/^d2e-/.test(String(d.id))) { var r6 = this._p6Extrair(d, b); if (r6) return r6; }
 if (d.tipo === "planta") return b.vista2d({ tipo: "planta", yCorte: d.nivel.y + d.altura, yFundo: d.nivel.y - d.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(d, d.nivel.y + d.altura), acimaTopoCob: this.acimaTopoCob(d, d.nivel.y + d.altura) });
 var c = d.corte;
-return b.vista2d({ tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null, p6Tag: true, instAssinc: !!this._assinc });
+return b.vista2d({ tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null, elevacao: !!d.elev, p6Tag: true, instAssinc: !!this._assinc });
 },
 _blocosPlanta: function (d, dados) {
 var AP = global.AlvPlanta, A3 = global.AlvAssentamento3D, AS = global.AlvAssentamento, BA = global.BimArq, b = B();
@@ -154783,6 +154783,7 @@ Object.keys(ext).forEach(function (k) { def[k] = ext[k]; });
 try { var vD = M.estado().vistas[d.id], eD = vD ? M.efetivo(vD, M.estado()) : null; if (eD && eD.disciplina) def.disciplina = eD.disciplina; } catch (eDi) {}
 var vDt = M.estado().vistas[d.id]; if (vDt && vDt.detalhe) { def.instDetalhe = true; def.instFrente = vDt.detFrente || 0; }
 if (vDt && vDt.iso) { var fDt = this._fotoDetalheIso(vDt); return M.posExtracao(d.id, fDt, vDt.iso.param ? fDt.area : null); }
+if (vDt && vDt.tipo === "elevacao") { def.elevacao = true; if (vDt.interior) def.elevInterior = true; }
 if (this._assinc) def.instAssinc = true;
 var bruto = b.vista2d(def), pos = M.posExtracao(d.id, bruto, d.p6 === "chamada" ? d.ret : null);
 if (pos && pos !== bruto && this._desenhandoDe(bruto)) pos._bruto = bruto;
