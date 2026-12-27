@@ -81,6 +81,12 @@
   function pontaPerto(mb, alvo) {
     var ps = pontas(mb);
     var d = ps.map(function (p) { return alvo.X ? distReta(p.P, alvo.Pref, alvo.X) : V().len(V().sub(p.P, alvo)); });
+    /* ⚠ 27/12/2026: peças em LINHA (emenda) têm as duas pontas à mesma distância da RETA da outra — escolhia sempre o início, e a
+       chapa de topo saía na ponta errada com todos os furos sobrepostos. No empate, vale a distância ao TRECHO da outra peça */
+    if (alvo.X && Math.abs(d[0] - d[1]) < 1e-4) {
+      var x0 = num(alvo.xOff, 0), ini = V().add(alvo.Pref, V().mul(alvo.X, x0));
+      d = ps.map(function (p) { var t = Math.max(0, Math.min(alvo.L, V().dot(V().sub(p.P, ini), alvo.X))); return V().len(V().sub(p.P, V().add(ini, V().mul(alvo.X, t)))); });
+    }
     return d[0] <= d[1] ? ps[0] : ps[1];
   }
 
@@ -360,6 +366,9 @@
       /* a outra viga leva a chapa espelhada, encostada nesta */
       var pt2 = pontaPerto(ma, E), th2 = num(ma.cortes[pt2.qual === "fim" ? "almaFim" : "almaIni"], 0) * Math.PI / 180, Bl2 = V().unit(V().add(ma.B, V().mul(ma.X, Math.tan(th2))));
       var n2 = V().mul(nrm, -1), E2 = V().add(E, V().mul(nrm, 2 * t));
+      /* em linha: as duas chapas precisam de 2·t entre as pontas. O modelo não é encurtado (a linha do cálculo é a do nó): a fabricação é avisada */
+      var sobra = V().dot(V().sub(pt2.P, E), nrm) - 2 * t;
+      if (Math.abs(V().dot(mb.X, ma.X)) > 0.9999 && sobra < -0.0005) res.avisos.push("As duas chapas de topo ocupam " + r1(2 * t * 1000) + " mm entre as pontas: na fabricação, encurte " + r1(-sobra * 1000 / 2) + " mm em cada peça");
       var ex2, ey2; if (V().dot(V().cross(ma.A, Bl2), n2) > 0) { ex2 = ma.A; ey2 = Bl2; } else { ex2 = Bl2; ey2 = ma.A; }
       var W2 = W, H2 = (ma.s.alt + 2 * ext) / Math.cos(th2), dX2 = ex2 === ma.A ? W2 : H2, dY2 = ex2 === ma.A ? H2 : W2;
       var O2 = V().sub(V().sub(E2, V().mul(ex2, dX2 / 2)), V().mul(ey2, dY2 / 2));
@@ -454,7 +463,7 @@
     if (gap > 0.05) res.avisos.push("As pontas estão a " + r1(gap * 1000) + " mm uma da outra — confira a folga da emenda");
     var p = ma.perfil, s = ma.s, d = s.alt, bf = s.larg, tw = num(p.tw, 0.006), tf = num(p.tf, 0.01), r = num(p.r, 0);
     var tA = num(par.tAlma, 0.008), tM = num(par.tMesa, 0.0125), nc = Math.max(1, Math.round(num(par.colunas, 2))), ncA = Math.max(1, Math.round(num(par.colunasAlma, nc)));   /* METÁLICA › L: colunasAlma (padrão = colunas) */
-    var x1 = gap / 2 + c.eS, comp = 2 * (x1 + (nc - 1) * c.passo + c.eP);
+    var x1 = gap / 2 + c.eS, comp = 2 * (x1 + (nc - 1) * c.passo + c.eP), compA = 2 * (x1 + (ncA - 1) * c.passo + c.eP);   /* 27/12/2026: a tala da alma acompanha as colunas DELA (saía do tamanho da de mesa, com a borda longe dos furos) */
     var Hw = baixo5((d - 2 * (tf + r) - 0.01) * 1000) / 1000;
     var nr = Math.round(num(par.linhasAlma, 0)); if (!(nr >= 1)) nr = Math.max(1, Math.min(6, Math.floor((Hw - 2 * c.eP) / c.passo + 1e-9) + 1));
     var bs = []; for (var i = 0; i < nr; i++) bs.push((nr - 1) / 2 * c.passo - i * c.passo);
@@ -465,12 +474,12 @@
     var A = ma.A, B = ma.B, aW = p.forma === "U" ? -bf / 2 + tw / 2 : 0;
     var bolts = [], placas = [];
     /* alma: duas talas (lado +A e −A) */
-    var O1 = V().add(V().add(V().add(J, V().mul(dir, -comp / 2)), V().mul(B, -Hw / 2)), V().mul(A, aW + tw / 2));
-    var O2 = V().add(V().add(V().add(J, V().mul(dir, -comp / 2)), V().mul(B, -Hw / 2)), V().mul(A, aW - tw / 2));
+    var O1 = V().add(V().add(V().add(J, V().mul(dir, -compA / 2)), V().mul(B, -Hw / 2)), V().mul(A, aW + tw / 2));
+    var O2 = V().add(V().add(V().add(J, V().mul(dir, -compA / 2)), V().mul(B, -Hw / 2)), V().mul(A, aW - tw / 2));
     var nA = V().cross(dir, B);   /* deveria ser ±A */
     var ladoP = V().dot(nA, A) > 0;
-    var pl1 = { O: O1, ex: ladoP ? dir : B, ey: ladoP ? B : dir, dx: ladoP ? comp : Hw, dy: ladoP ? Hw : comp };
-    var pl2 = { O: V().add(O2, V().mul(A, 0)), ex: ladoP ? B : dir, ey: ladoP ? dir : B, dx: ladoP ? Hw : comp, dy: ladoP ? comp : Hw };
+    var pl1 = { O: O1, ex: ladoP ? dir : B, ey: ladoP ? B : dir, dx: ladoP ? compA : Hw, dy: ladoP ? Hw : compA };
+    var pl2 = { O: V().add(O2, V().mul(A, 0)), ex: ladoP ? B : dir, ey: ladoP ? dir : B, dx: ladoP ? Hw : compA, dy: ladoP ? compA : Hw };
     xsA.forEach(function (x) { bs.forEach(function (b) { bolts.push({ P: V().add(V().add(V().add(J, V().mul(dir, x)), V().mul(B, b)), V().mul(A, aW + tw / 2 + tA)), D: V().mul(A, -1), aperto: 2 * tA + tw, grupo: "alma" }); }); });
     /* mesas: talas por FORA (em cima e embaixo) */
     var nT = V().cross(A, dir), cimaP = V().dot(nT, B) > 0;
@@ -505,7 +514,7 @@
       /* o parafuso da tala de −A/baixo nasce na face externa da tala */
       return b;
     }), c, res.lig);
-    res.resumo = "Emenda por cobrejunta: talas da alma " + Math.round(comp * 1000) + " × " + Math.round(Hw * 1000) + " × " + r1(tA * 1000) + " mm (2), talas das mesas " + Math.round(comp * 1000) + " × " + Math.round(bf * 1000) + " × " + r1(tM * 1000) + " mm (2), " + bolts.length + " parafusos " + c.id;
+    res.resumo = "Emenda por cobrejunta: talas da alma " + Math.round(compA * 1000) + " × " + Math.round(Hw * 1000) + " × " + r1(tA * 1000) + " mm (2), talas das mesas " + Math.round(comp * 1000) + " × " + Math.round(bf * 1000) + " × " + r1(tM * 1000) + " mm (2), " + bolts.length + " parafusos " + c.id;
     return fechar(res, c);
   }
 

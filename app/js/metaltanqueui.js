@@ -354,9 +354,14 @@
         "<h4>Cargas na fundação (características)</h4><p class=\"mtq-res\">" + (fu.G && fu.G.linha != null ? "Peso próprio " + br(fu.G.linha, 2) + " kN/m no anel; " : "") + (fu.L && fu.L.pressao != null ? "líquido " + br(fu.L.pressao, 1) + " kPa; teste " + br(fu.T.pressao, 1) + " kPa; " : "") + (fu.W ? "vento M = " + br(fu.W.M, 1) + " kN·m, V = " + br(fu.W.V, 1) + " kN" : "") + (fu.porPilar ? "; por pilar: " + br(fu.porPilar.compressao, 1) + " kN de compressão, " + br(fu.porPilar.tracao, 1) + " kN de tração" : "") + (fu.porSela ? "; por sela: " + br(fu.porSela.vertical, 1) + " kN" : "") + ".</p>" +
         "<h4>Quantitativo</h4><p class=\"mtq-res\">" + br(q.volumeUtil, 1) + " m³ úteis · " + br(q.pesos.total, 0) + " kg de aço · solda " + br(q.soldaTotal, 0) + " m · pintura interna " + br(q.pinturaInterna, 0) + " m² e externa " + br(q.pinturaExterna, 0) + " m²</p>" +
         "<h4>Não verificado</h4><ul class=\"mtq-lst\" style=\"max-height:none\">" + r.naoVerificado.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>";
-      var bgR = UI.modal("Cálculo do tanque", h, [{ texto: "Abrir memorial", classe: "primary", onClick: function () { self.memorial(r); } }, { texto: "Folha do tanque (PDF)", onClick: function () { self.folhaPdf(r); } }, { texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }]);
+      var bgR = UI.modal("Cálculo do tanque", h, [{ texto: "Abrir memorial", classe: "primary", onClick: function () { self.memorial(r); } }, { texto: "Folha do tanque (PDF)", onClick: function () { self.folhaPdf(r); } }, { texto: "Verificações NativBIM", onClick: function () { UI.fecharModal(); self.verificacoesNativ(r); } }, { texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }]);
       ligarProblemas(bgR, r.problemas, t, par, self);
       return r;
+    },
+    /* a janela única NATIV (js/metalnativui.js) */
+    verificacoesNativ: function (r) {
+      var self = this; r = r || this.ultimoResultado; if (!global.MetalNativUI || !r || !r.ok) return null;
+      return global.MetalNativUI.abrir("tanque", { resultado: function () { return r; }, completo: function () { self.memorial(r); } });
     },
     /* a FOLHA do tanque no Padrão RA (js/metaltanque.js folha → js/metalfabdes.js) em PDF */
     folhaPdf: function (r) {

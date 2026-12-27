@@ -370,6 +370,9 @@
   function entradaCalc(ctx, extra) {
     var pp = {}; arr(ctx.pecas).forEach(function (p) { pp[p.id] = p; });
     var A = pp[ctx.A] || {}, B = pp[ctx.B] || {}, e = { viga: A.perfil, apoio: B.perfil || A.perfil, face: /^(cumeeira|emenda)/.test(ctx.relacao) ? "nenhuma" : ctx.face, acoViga: A.aco, acoApoio: B.aco || A.aco, esforcos: ctx.esforcos, estimativa: ctx.estimativa, topoPilar: !!ctx.topoPilar };
+    /* 27/12/2026: o que só a ligação SEM modelo sabe (js/ligavulsa.js: a força axial entra na conta; quantas vigas chegam ao nó).
+       A Ligação inteligente não manda nada disto */
+    if (ctx.entradaExtra) Object.keys(ctx.entradaExtra).forEach(function (k) { e[k] = ctx.entradaExtra[k]; });
     if (ctx.pilarN != null) { e.pilarN = ctx.pilarN; e.pilarM = ctx.pilarM; }   /* M2: a força do pilar do cálculo */
     /* F4 (15/10/2026): o vão da viga e a altura do pilar (mm) — classificação da ligação pela rigidez (EN 1993-1-8, 5.2.2.5) */
     /* β (Tabela 5.4): o número de vigas que chegam ao pilar NAQUELE nó não vem do modelo aqui (ctx.pecas é a seleção, sempre 1 viga) —

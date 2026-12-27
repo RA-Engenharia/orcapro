@@ -213,6 +213,7 @@
      rodada 8 da interface (12/12/2026) foi para a Alvenaria (é sistema de vedação) e a aba Alvenaria passou a aparecer na Hidráulica
      e na Elétrica. A parede de madeira é da arquitetura, da estrutura e da carpintaria. */
   def(["civil", "estrutura", "marcenaria"], ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"]);
+  def(["civil", "estrutura"], ["sf-parede"]);
   /* PORTAS E JANELAS AUTOMÁTICAS (js/esqautoui.js, 20/10/2026): arquitetura */
   def("civil", ["esq-auto", "esq-auto-sel", "esq-auto-todos", "esq-auto-acess", "esq-auditar", "esq-criterios"]);
   /* MOBILIAR AMBIENTE (js/mobautoui.js, 21/10/2026) */

@@ -345,12 +345,12 @@ html:has(body.bim-app) #modal-bg td > a[data-mv-ir] { display: inline-block; min
  * lista-folhas, modelos-vista, fases): texto 15:1, texto fraco 7,6:1, borda de
  * campo 3,4:1 sobre #23272c.
  * ===================================================================== */
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) {
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) {
   --rv-painel-bg: #ffffff; --rv-painel-tx: #0a1d39; --rv-linha: #d9e2ec; --rv-linha-forte: #c3d0df; --rv-campo: #7889a3;
   --rv-tela: #ffffff; --rv-tela-2: #f5f8fb; --rv-hover: #eaf1f9; --rv-ativo: #dce9f9; --rv-tx-fraco: #2f3f57; --rv-tx-off: #56667f;
   --rv-foco: #1463c6; --rv-sombra: rgba(10, 29, 57, .16);
 }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) {
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) {
   color-scheme: dark;
   /* ⚠ a cor do texto: o <body> já calculou a dele (escura) e a janela herda o VALOR, não o token — sem esta linha o texto ficava
      #15181d sobre o fundo escuro (1,2:1, medido no 1º ensaio) */
@@ -371,19 +371,19 @@ html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :i
   --seta-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23aeb8c3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 /* o que o token não alcança */
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) select:not(.cell) { background-image: var(--seta-select); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), select, textarea):not(.cell) { border-color: #69727d; }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(input, select, textarea):not(.cell):focus-visible { border-color: var(--rv-foco); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--rv-foco); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) table.tbl tbody tr:hover td { background: var(--rv-hover); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) select:not(.cell) { background-image: var(--seta-select); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), select, textarea):not(.cell) { border-color: #69727d; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(input, select, textarea):not(.cell):focus-visible { border-color: var(--rv-foco); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--rv-foco); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) table.tbl tbody tr:hover td { background: var(--rv-hover); }
 /* link sem cor própria: o azul do navegador no escuro (#9e9eff) ficava em 4,4:1 na linha selecionada (Modelos de vista) */
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) a:not(.btn) { color: #8cc4ee; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) a:not(.btn) { color: #8cc4ee; }
 /* o botão principal: liso (o gradiente da cara nova é grafite sobre o branco; no escuro sumia) — o azul da marca, texto branco 5,3:1 */
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary) { background: #2f6fa8; border-color: #2f6fa8; color: #ffffff; box-shadow: none; }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary):hover { background: #2a6396; border-color: #2a6396; color: #ffffff; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(.btn.primary, .btn.ghost.primary) { background: #2f6fa8; border-color: #2f6fa8; color: #ffffff; box-shadow: none; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(.btn.primary, .btn.ghost.primary):hover { background: #2a6396; border-color: #2a6396; color: #ffffff; }
 /* os botões comuns: o fundo da janela, borda que se vê (3:1) */
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) .btn:not(.primary):not(.success):not(.danger):not(.ghost) { background: var(--surface-3); border-color: #69727d; color: var(--texto); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) .btn:not(.primary):not(.success):not(.danger):hover { background: var(--rv-hover); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .btn:not(.primary):not(.success):not(.danger):not(.ghost) { background: var(--surface-3); border-color: #69727d; color: var(--texto); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .btn:not(.primary):not(.success):not(.danger):hover { background: var(--rv-hover); }
 /* ---- o PAINEL DA DIREITA (#bim-drawer: biblioteca de famílias, análises…) no BIM escuro (24/12/2026)
    Ele é pintado pelos tokens do APP. Com o app claro e o BIM escuro ficava branco, e dentro dele a biblioteca (cartões pelos tokens da casca) saía com o
    NOME da família escuro sobre cartão escuro: ninguém lia. O mesmo remédio das janelas acima, na paleta navy da casca (é um painel dela, não uma janela). */
@@ -412,10 +412,10 @@ html[data-tema="dark"] .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro
 }
 
 /* no BIM claro o botão principal também fica liso (o mesmo grafite; o medidor e o leitor de contraste não leem gradiente) */
-html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary) { background: #20252c; border-color: #20252c; color: #ffffff; }
+html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(.btn.primary, .btn.ghost.primary) { background: #20252c; border-color: #20252c; color: #ffffff; }
 /* link das janelas no BIM claro: o azul RA (ação), não o azul-padrão do navegador (#0000ee); 5,7:1 até na linha selecionada (#e1ecf6) */
-html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) a:not(.btn) { color: #1d5f96; }
-html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary):hover { background: #1d4a72; border-color: #1d4a72; }
+html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) a:not(.btn) { color: #1d5f96; }
+html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(.btn.primary, .btn.ghost.primary):hover { background: #1d4a72; border-color: #1d4a72; }
 
 /* ------------------------------------------------- planta e corte no tema ESCURO (rodada 8, 12/12/2026)
    As marcas das esquadrias (o círculo com P1/J1 e as medidas, js/desenho2d.js svgMarcasEsquadrias), a linha de chamada do rótulo
@@ -454,18 +454,18 @@ html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):no
    Minimizar/Maximizar/Fechar das janelas do app (js/janflut.js) são caracteres ("–", "□", "❐", "✕"): no Windows o "□" sai da
    fonte de símbolos, menor e fora do eixo dos outros dois (medido no print "estilos" do medidor). No BIM, o desenho passa a ser
    de traço único em CSS, na cor do texto, do mesmo tamanho nos três — o caractere continua lá para leitor de tela e e2e. */
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao] { position: relative; overflow: hidden; white-space: nowrap; text-indent: 200px; }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao]::before,
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao]::after { content: ""; position: absolute; left: 50%; top: 50%; box-sizing: border-box; pointer-events: none; }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="minimizar"]::before { width: 10px; height: 0; border-top: 1.5px solid currentColor; transform: translate(-50%, 2px); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="maximizar"]::before { width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 1px; transform: translate(-50%, -50%); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="maximizar"][title="Restaurar"]::before { width: 8px; height: 8px; transform: translate(-65%, -35%); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="maximizar"][title="Restaurar"]::after { width: 8px; height: 8px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: translate(-35%, -65%); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="fechar"]::before,
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="fechar"]::after { width: 12px; height: 0; border-top: 1.5px solid currentColor; transform: translate(-50%, -50%) rotate(45deg); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="fechar"]::after { transform: translate(-50%, -50%) rotate(-45deg); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="destacar"]::before { width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 1px; transform: translate(-35%, -65%); }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="destacar"]::after { width: 9px; height: 9px; border-left: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translate(-65%, -35%); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao] { position: relative; overflow: hidden; white-space: nowrap; text-indent: 200px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao]::before,
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao]::after { content: ""; position: absolute; left: 50%; top: 50%; box-sizing: border-box; pointer-events: none; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao="minimizar"]::before { width: 10px; height: 0; border-top: 1.5px solid currentColor; transform: translate(-50%, 2px); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao="maximizar"]::before { width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 1px; transform: translate(-50%, -50%); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao="maximizar"][title="Restaurar"]::before { width: 8px; height: 8px; transform: translate(-65%, -35%); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao="maximizar"][title="Restaurar"]::after { width: 8px; height: 8px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: translate(-35%, -65%); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao="fechar"]::before,
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao="fechar"]::after { width: 12px; height: 0; border-top: 1.5px solid currentColor; transform: translate(-50%, -50%) rotate(45deg); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao="fechar"]::after { transform: translate(-50%, -50%) rotate(-45deg); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao="destacar"]::before { width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 1px; transform: translate(-35%, -65%); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .jn-bt[data-jn-acao="destacar"]::after { width: 9px; height: 9px; border-left: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translate(-65%, -35%); }
 
 /* ------------------------------------------------- janelas no BIM: a escala de letra e os cantos da casca (rodada 9, 12/12/2026)
    Medido (sonda nas 5 janelas, claro e escuro): as janelas traziam a escala do app (título 20, corpo 15, cabeçalho de tabela
@@ -474,13 +474,13 @@ html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, bod
    na janela e 4 em botão e campo (os da fita). Só tamanho e canto: cor, ordem, ids e data-* não mudam. O app fora do BIM
    (sem body.bim-app) e a pele clássica não são tocados. Celular estreito fica como está (botões de toque). */
 @media (min-width: 761px) {
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) :is(.modal, .jn-janela) { border-radius: 6px; }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) :is(h1, h2, h3, h4, .jn-titulo) { font-size: 14px; }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) :is(p, b, strong, td, th, label, summary, li, span:not(.muted), a, .btn, button:not(.jn-bt), input, select, textarea):not(.muted) { font-size: 12px; }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .muted { font-size: 11px; }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) p[style*="font-size"]:not(.muted) { font-size: 12px !important; }   /* 12,5 escrito no style da janela Fases */
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .muted[style*="font-size"] { font-size: 11px !important; }
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) :is(.btn, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) { border-radius: 4px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(.modal, .jn-janela) { border-radius: 6px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(h1, h2, h3, h4, .jn-titulo) { font-size: 14px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(p, b, strong, td, th, label, summary, li, span:not(.muted), a, .btn, button:not(.jn-bt), input, select, textarea):not(.muted) { font-size: 12px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .muted { font-size: 11px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) p[style*="font-size"]:not(.muted) { font-size: 12px !important; }   /* 12,5 escrito no style da janela Fases */
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) .muted[style*="font-size"] { font-size: 11px !important; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(.btn, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) { border-radius: 4px; }
 }
 
 /* ------------------------------------------------- setas de topo/base da parede no 3D (rodada 9, 12/12/2026)
@@ -531,13 +531,13 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit :is(button, input, selec
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit :is(.rv-aba, .rv-titulo, .rv-doca-cab, .rv-params, .rv-status, .bim-flut, .bim-dica) {
   font-family: var(--bim-letra); letter-spacing: 0; }
 /* o que vive no body enquanto o BIM está aberto (menus de botão direito, janelas, dicas flutuantes) fala a mesma letra */
-html body.bim-app :is(.fx-menu, .bsi-menu, .rv-menu-doc, .bim-flut, .bim-dica, body > .modal-bg, body > .jn-janela) {
+html body.bim-app :is(.fx-menu, .bsi-menu, .rv-menu-doc, .bim-flut, .bim-dica, body > .modal-bg, body > .jn-janela, body > .nc-veu) {
   font-family: "Inter BIM", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 /* números de medida: TABULARES (a coluna não dança ao digitar) — Propriedades, campos, barra de opções, barra da vista,
    barra de status e tabelas. ⚠ Só o tnum: o subset do Google Fonts tira as variantes cv05/cv08 (I e l distintos) —
    medido em 16/12/2026 renderizando "Il1" com e sem elas a 40 px: iguais. */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit :is(input, select, .rv-params, .rv-status, .rv-status *, .rv-vistabar, .bbo, table),
-html body.bim-app :is(body > .modal-bg, body > .jn-janela) :is(input, table) {
+html body.bim-app :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(input, table) {
   font-variant-numeric: tabular-nums; }
 /* a escala: rótulo de painel e barra de status 11 · abas, campos, Navegador e Propriedades 12 · cabeçalho de doca 13 ·
    título de janela 15. A Inter tem x-altura maior que a Segoe: o rótulo da fita fica em 11 (mesma altura visual dos
@@ -552,7 +552,7 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bbo { font-size: var(--bim-f-12); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-params th { font-weight: 500; }
 @media (min-width: 761px) {
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) :is(h1, h2, h3, .jn-titulo) { font-size: 15px; font-weight: 600; letter-spacing: -.005em; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) :is(h1, h2, h3, .jn-titulo) { font-size: 15px; font-weight: 600; letter-spacing: -.005em; }
 }
 /* fecha a escala (medido 16/12/2026, medidor depois da letra nova): ainda sobravam o 11,5 da cara fina (barra da vista, barra de
    status, abas de documento, menus da barra da vista, popover de seleção, painel de foco) e dois 14 (o "x" de fechar do título e
@@ -561,7 +561,7 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) :is
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) :is(.rv-cmd, .rv-fita-mais > .rv-painel-rec) { font-size: var(--bim-f-11); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo .bp-tbt[data-bp-tit="fechar"] { font-size: var(--bim-f-13); }
 @media (min-width: 761px) {
-html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) h4 { font-size: 13px; font-weight: 600; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) h4 { font-size: 13px; font-weight: 600; }
 }
 /* alvos: a cota temporária da planta media 23 px de altura com a Inter (a Segoe dava 24) — volta aos 24 de alvo mínimo.
    Os atalhos da barra de status ("Caixa no tubo", "Alinhar cota"...) tinham 21 px e, no ESCURO, fundo branco do fallback

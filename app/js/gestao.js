@@ -11137,6 +11137,12 @@
       try { if (window.FundUI) FundUI.registrar(reg, self); } catch (eFund) {}
       /* ARMADURA (27/12/2026): Estrutura › Ver no 3D › Armadura — liga/desliga as barras dimensionadas (js/bimarmadura3d.js) */
       try { if (window.BimArmadura3D) BimArmadura3D.registrar(reg); } catch (eArm) {}
+      /* METÁLICA NATIV (27/12/2026): Metálica & Mecânica › Calcular › Outros cálculos — viga mista (js/mistoui.js) e torre (js/torreui.js) */
+      try { if (window.MistoUI) MistoUI.registrar(reg, self); } catch (eMisto) {}
+      try { if (window.TorreUI) TorreUI.registrar(reg, self); } catch (eTorre) {}
+      try { if (window.SteelFrameUI) SteelFrameUI.registrar(reg, self); } catch (eSf) {}
+      try { if (window.IncendioUI) IncendioUI.registrar(reg, self); } catch (eFogo) {}
+      try { if (window.LigAvulsaUI) LigAvulsaUI.registrar(reg, self); } catch (eLig) {}
       /* CIRCUITOS E QUADRO (frente E2, 21/10/2026): Instalações › Circuitos e quadro — dividir, quadro, eletrodutos, dimensionar, auditar, pranchas (js/elecircuitosui.js) */
       try { if (window.EleCircuitosUI) EleCircuitosUI.registrar(reg, self); } catch (eElc) {}
       /* GERAR DOCUMENTOS ELÉTRICOS (eletrica-v2 L5): Instalações › Circuitos e quadro › memorial + planilha + pranchas + LEIA-ME num clique (js/eledocumentosui.js) */

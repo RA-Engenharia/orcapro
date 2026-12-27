@@ -3,9 +3,11 @@
  * motor puro (sólidos, barras, pressão, cargas em CENTÍMETROS; y para cima). Nada aqui calcula nem muda o modelo.
  *
  *   window.Nativ3D.montar(elemento, cena) → { opcao(nome, ligado), montagem(), foto(), destruir() }
+ *   Barra com `cor` (estrutura metálica): um material por cor; grupos "aco" e "deformada"; `etapa` (0, 1, 2…) com
+ *   cena.etapas = quantas há → "Ver a execução" monta a estrutura nessa ordem (pilares, vigas, contraventamento).
  *   cena = { solidos:[{tipo:"prisma"|"cilindro"|"perfil" (pontos [x,y], z0, z1), base, topo, y0, y1, grupo:"concreto"|"lastro"|"pilar"}], barras:[{pontos, phi, grupo}],
  *            solo:{x,z (meia largura em cm), y (cota do topo), prof}, pressao:{p:{A,B (m), a,b,c (kPa)}, sigmaRef, y (cm, face de baixo do lastro)},
- *            cargas:[{x,y,z,texto,sobe}], rotulos:[{x,y,z,texto}] }; sólido com cor = camada de solo (ou água, com opacidade)
+ *            cargas:[{x,y,z,texto,sobe,dir}], rotulos:[{x,y,z,texto}] }; sólido com cor = camada de solo (ou água, com opacidade)
  * opções: concreto (transparente), armadura, solo, pressao.
  * ===================================================================== */
 import * as THREE from 'three';
@@ -32,7 +34,19 @@ function perfil(s) {
   g.translate(0, 0, s.z0 * M);
   return g;
 }
+/* "malha3": sólido das peças de aço do BIM (js/metalpeca.js solidos): contorno com furos entre z0 e z1, levado ao mundo
+   pela função `ponto` (metros), deslocado por `off` — as ligações aparecem com furos, porcas e arruelas de verdade */
+function malha3(s) {
+  const cont = s.poli.map(p => new THREE.Vector2(p[0], p[1])), furos = (s.furos || []).map(f => f.map(p => new THREE.Vector2(p[0], p[1])));
+  const tri = THREE.ShapeUtils.triangulateShape(cont, furos), todos = [cont].concat(furos), pts = [].concat(...todos), off = s.off || [0, 0, 0], pos = [];
+  const V3 = (p, z) => { const w = s.ponto(p.x, p.y, z); return [w[0] - off[0], w[1] - off[1], w[2] - off[2]]; };
+  for (const t of tri) { pos.push(...V3(pts[t[0]], s.z0), ...V3(pts[t[2]], s.z0), ...V3(pts[t[1]], s.z0)); pos.push(...V3(pts[t[0]], s.z1), ...V3(pts[t[1]], s.z1), ...V3(pts[t[2]], s.z1)); }
+  for (const l of todos) for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; pos.push(...V3(a, s.z0), ...V3(b, s.z0), ...V3(b, s.z1), ...V3(a, s.z0), ...V3(b, s.z1), ...V3(a, s.z1)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+  return g;
+}
 function solidoGeo(s) {
+  if (s.tipo === 'malha3') return malha3(s);
   if (s.tipo === 'perfil') return perfil(s);
   if (s.tipo === 'cilindro') { const g = new THREE.CylinderGeometry(s.r * M, s.r * M, (s.y1 - s.y0) * M, 40); g.translate(s.cx * M, (s.y0 + s.y1) / 2 * M, s.cz * M); return g; }
   return prisma(s);
@@ -129,7 +143,7 @@ function montar(el, cena) {
   const cam = new THREE.PerspectiveCamera(38, W() / H(), 0.05, 200);
   const sol = new THREE.DirectionalLight(0xffffff, 0.65); sol.position.set(3, 6, 4); sol.castShadow = true; sol.shadow.mapSize.set(1024, 1024);
   scene.add(sol); scene.add(new THREE.HemisphereLight(0xffffff, 0x8d7b68, 0.2));
-  const g = { concreto: new THREE.Group(), armadura: new THREE.Group(), solo: new THREE.Group(), pressao: new THREE.Group(), lastro: new THREE.Group(), pilar: new THREE.Group(), cargas: new THREE.Group() };
+  const g = { concreto: new THREE.Group(), armadura: new THREE.Group(), solo: new THREE.Group(), pressao: new THREE.Group(), lastro: new THREE.Group(), pilar: new THREE.Group(), cargas: new THREE.Group(), aco: new THREE.Group(), deformada: new THREE.Group() };
   Object.values(g).forEach(x => scene.add(x));
   const concMat = new THREE.MeshStandardMaterial({ color: 0x9ea3a8, roughness: 0.92, metalness: 0, envMapIntensity: 0.45, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
   const lastroMat = new THREE.MeshStandardMaterial({ color: 0xb8a988, roughness: 1, envMapIntensity: 0.4, transparent: true, opacity: cena.pressao ? 0.6 : 1 });
@@ -141,11 +155,18 @@ function montar(el, cena) {
     mesh.receiveShadow = true; grupo.add(mesh);
     grupo.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: 0x4a5158, transparent: true, opacity: 0.55 })));
   }
-  const b1 = (cena.barras || []).filter(b => b.grupo !== 'pilar'), b2 = (cena.barras || []).filter(b => b.grupo === 'pilar');
+  const porCor = {};
+  for (const b of cena.barras || []) if (b.cor) { const k = (b.grupo === 'deformada' ? 'deformada' : 'aco') + '|' + b.cor + '|' + (b.etapa || 0); (porCor[k] = porCor[k] || []).push(b); }
+  for (const k of Object.keys(porCor)) {
+    const [grupo, cor, etapa] = k.split('|');
+    const m = barras(porCor[k], new THREE.MeshStandardMaterial({ color: new THREE.Color(cor), roughness: 0.5, metalness: 0.35, envMapIntensity: 0.55 }));
+    m.userData.etapa = +etapa; g[grupo].add(m);
+  }
+  const b1 = (cena.barras || []).filter(b => !b.cor && b.grupo !== 'pilar'), b2 = (cena.barras || []).filter(b => !b.cor && b.grupo === 'pilar');
   if (b1.length) g.armadura.add(barras(b1, acoMat));
   if (b2.length) g.armadura.add(barras(b2, aco2Mat));
   const caixa = new THREE.Box3();
-  for (const s of cena.solidos || []) { if (s.tipo === 'cilindro') { caixa.expandByPoint(new THREE.Vector3((s.cx - s.r) * M, s.y0 * M, (s.cz - s.r) * M)); caixa.expandByPoint(new THREE.Vector3((s.cx + s.r) * M, s.y1 * M, (s.cz + s.r) * M)); } else if (s.tipo === 'perfil') { for (const p of s.pontos) { caixa.expandByPoint(new THREE.Vector3(p[0] * M, p[1] * M, s.z0 * M)); caixa.expandByPoint(new THREE.Vector3(p[0] * M, p[1] * M, s.z1 * M)); } } else for (const p of s.base) { caixa.expandByPoint(new THREE.Vector3(p[0] * M, s.y0 * M, p[1] * M)); caixa.expandByPoint(new THREE.Vector3(p[0] * M, s.y1 * M, p[1] * M)); } }
+  for (const s of cena.solidos || []) { if (s.tipo === 'cilindro') { caixa.expandByPoint(new THREE.Vector3((s.cx - s.r) * M, s.y0 * M, (s.cz - s.r) * M)); caixa.expandByPoint(new THREE.Vector3((s.cx + s.r) * M, s.y1 * M, (s.cz + s.r) * M)); } else if (s.tipo === 'malha3') { const b = new THREE.Box3().setFromBufferAttribute(malha3(s).getAttribute('position')); caixa.union(b); } else if (s.tipo === 'perfil') { for (const p of s.pontos) { caixa.expandByPoint(new THREE.Vector3(p[0] * M, p[1] * M, s.z0 * M)); caixa.expandByPoint(new THREE.Vector3(p[0] * M, p[1] * M, s.z1 * M)); } } else for (const p of s.base) { caixa.expandByPoint(new THREE.Vector3(p[0] * M, s.y0 * M, p[1] * M)); caixa.expandByPoint(new THREE.Vector3(p[0] * M, s.y1 * M, p[1] * M)); } }
   for (const b of cena.barras || []) for (const p of b.pontos) caixa.expandByPoint(new THREE.Vector3(p[0] * M, p[1] * M, p[2] * M));
   const S = cena.solo;
   if (S) {
@@ -161,15 +182,24 @@ function montar(el, cena) {
   const seta = Math.max(0.25, Math.min(0.7, caixa.getSize(new THREE.Vector3()).length() * 0.25)), k = Math.max(0.55, seta / 0.7, caixa.getSize(new THREE.Vector3()).y / 8, caixa.getSize(new THREE.Vector3()).x / 9);
   for (const c of cena.cargas || []) {
     /* sobe: true = reação (de baixo para cima, rótulo embaixo): é a carga que chega em cada estaca */
+    /* dir: seta numa direção qualquer (vento na torre), com a PONTA em (x,y,z); sem dir, a carga vertical de sempre */
+    if (c.dir) {
+      const v = new THREE.Vector3(c.dir[0], c.dir[1], c.dir[2]).normalize(), l2 = Math.max(seta, k) * 0.7, ini = new THREE.Vector3(c.x * M, c.y * M, c.z * M).addScaledVector(v, -l2);
+      g.cargas.add(new THREE.ArrowHelper(v, ini, l2, 0xd93025, l2 * 0.26, l2 * 0.17));
+      if (c.texto) { const rd = rotulo(c.texto, '#a3201a'); rd.scale.multiplyScalar(k * 1.3); rd.position.copy(ini).addScaledVector(v, -0.6 * k); g.cargas.add(rd); caixa.expandByPoint(rd.position); }
+      caixa.expandByPoint(ini); continue;
+    }
     const sg = c.sobe ? -1 : 1, l = c.sobe ? seta * 0.7 : seta, de = new THREE.Vector3(c.x * M, c.y * M + sg * l, c.z * M);
     g.cargas.add(new THREE.ArrowHelper(new THREE.Vector3(0, -sg, 0), de, l, c.sobe ? 0x1b4f8a : 0xd93025, l * 0.26, l * 0.17));
-    const r = rotulo(c.texto, c.sobe ? '#12365c' : '#a3201a'); r.scale.multiplyScalar(c.sobe ? k * 0.75 : k); r.position.set(de.x, de.y + sg * 0.16 * k, de.z); g.cargas.add(r);
+    /* seta sem texto não ganha etiqueta: em 27/12/2026 saía uma caixinha branca vazia em cada uma */
+    if (c.texto) { const r = rotulo(c.texto, c.sobe ? '#12365c' : '#a3201a'); r.scale.multiplyScalar(c.sobe ? k * 0.75 : k); r.position.set(de.x, de.y + sg * 0.16 * k, de.z); g.cargas.add(r); }
     caixa.expandByPoint(new THREE.Vector3(de.x, de.y + sg * 0.25 * k, de.z));
   }
   /* peça alta (estaca de 10 m) ou comprida (baldrame): o rótulo de 1,2 m fica ilegível, então cresce com a peça */
   const kr = Math.max(0.8, caixa.getSize(new THREE.Vector3()).y / 6, caixa.getSize(new THREE.Vector3()).x / 8);
   for (const t of cena.rotulos || []) {
-    const r = rotulo(t.texto, '#1d2733'); r.scale.multiplyScalar(kr); r.position.set(t.x * M, t.y * M, t.z * M); g.solo.add(r);
+    /* t.grupo: o rótulo some junto com a camada dele (o da deformada não fica solto com ela desligada) */
+    const r = rotulo(t.texto, '#1d2733'); r.scale.multiplyScalar(kr * (t.escala || 1)); r.position.set(t.x * M, t.y * M, t.z * M); (g[t.grupo] || g.solo).add(r);
     caixa.expandByPoint(r.position.clone().add(new THREE.Vector3(0.6 * kr, 0, 0)));
   }
   const orbit = new OrbitControls(cam, renderer.domElement); orbit.enableDamping = false;
@@ -194,6 +224,15 @@ function montar(el, cena) {
     /* sequência de execução: lastro → armadura da base → esperas → concretagem subindo → carga */
     montagem() {
       const t0 = performance.now(), dur = 5000, alt = (cena.alturaPeca || 100) * M;
+      if (cena.etapas) {   /* estrutura metálica: as etapas entram uma a uma */
+        anim = () => {
+          const f = Math.min(1, (performance.now() - t0) / dur);
+          g.aco.children.forEach(m => { m.visible = f >= (m.userData.etapa + 0.15) / cena.etapas; });
+          if (f >= 1) { g.aco.children.forEach(m => { m.visible = true; }); return false; }
+          return true;
+        };
+        pedir(); return;
+      }
       const plano = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
       renderer.localClippingEnabled = true; concMat.clippingPlanes = [plano]; concMat.needsUpdate = true;
       anim = () => {

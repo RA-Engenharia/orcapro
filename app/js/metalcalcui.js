@@ -1434,7 +1434,7 @@
     r.decisoesTela = c ? c.decisoesTela : [];
     r.tempoTela = ms || (c ? Date.now() - c.t0 : 0); r.modoCalculo = c ? c.modo : null;
     if (UIC.alt && UIC.alt.worker) { try { UIC.alt.worker.terminate(); } catch (eA) {} }
-    UIC.r = r; UIC.rTempo = Date.now(); UIC.rPar = c ? c.par : null; UIC.alt = null;
+    UIC.r = r; UIC.rTempo = Date.now(); UIC.rPar = c ? c.par : null; UIC.alt = null; UIC.rAss = assinatura();
     salvar(true);
     UIC.modo = "resultado"; render();
     /* o mesmo número do card "Aço total" (pórticos + terças + travessas); a taxa é a dos pórticos */
@@ -1548,7 +1548,7 @@
     var dt = decisoesTela(e); dt.push({ tema: "Base dos pilares", decisao: A.base + " — escolhida na comparação feita pelo sistema", motivo: A.res.texto || "as duas condições de base calculadas" });
     r2.decisoesTela = dt; r2.tempoTela = A.ms; r2.modoCalculo = UIC.r && UIC.r.modoCalculo;
     UIC.rPar = JSON.parse(JSON.stringify(UIC.rPar || parametros(e))); UIC.rPar.geometria.base = A.base;
-    UIC.r = r2; UIC.alt = null; salvar(true); render();
+    UIC.r = r2; UIC.alt = null; UIC.rAss = assinatura(); salvar(true); render();
     toast("Resultado trocado pelo da base " + A.base + ".", "ok", 5000);
   }
 
@@ -1723,6 +1723,14 @@
     var mais = L.length > 8;
     return '<section class="mc-card"><h4>Avisos <span class="mc-chip aviso">' + L.length + '</span></h4><ul class="mc-avisos">' + L.slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>" + (mais ? '<details><summary class="mc-exp" style="cursor:pointer">Mais ' + (L.length - 8) + ' avisos</summary><ul class="mc-avisos">' + L.slice(8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul></details>" : "") + "</section>";
   }
+  /* a janela única NATIV (js/metalnativui.js): avisa "desatualizado" quando os dados do assistente mudam depois do cálculo */
+  function assinatura() { try { var N = global.NativCalc; return N && UIC.est ? N.assinatura(parametros(UIC.est)) : null; } catch (e) { return null; } }
+  function abrirNativ() {
+    if (!global.MetalNativUI || !UIC.r) return null;
+    var r = UIC.r;
+    return global.MetalNativUI.abrir("galpao", { resultado: function () { return r; }, velho: function () { var a = assinatura(); return UIC.r !== r || (!!UIC.rAss && a !== UIC.rAss); },
+      podeMemorial: function () { return lic("gerar o memorial"); }, completo: function () { memorial(); } });
+  }
   function umaAgua(r) { var g = r && r.parametros && r.parametros.geometria; return !!((g && num(g.aguas, 2) === 1) || (r && r.modelo && r.modelo.layout && r.modelo.layout.aguas === 1)); }
   function rodapeResultado() {
     var r = UIC.r, ok = r && r.ok, um = umaAgua(r);
@@ -1731,6 +1739,7 @@
       '<button class="mc-bt ghost" data-mc-acao="voltar-assistente" style="margin-right:auto">' + ico("editar", 15) + " Editar os dados</button>" +
       bt("vista3d", "Ver em 3D", "olho", ok && !!global.MetalCalcVista, global.MetalCalcVista ? "Deformada, esforços e flambagem no 3D" : "A vista 3D dos resultados está em preparação (js/metalcalcvista.js)") +
       bt("memorial", "Memorial", "relatorio", ok && !!(global.AcoMemorial && AcoMemorial.gerar), global.AcoMemorial ? "Memorial de cálculo para imprimir ou salvar em PDF" : "O memorial está em preparação (js/acomemorial.js)") +
+      bt("nativ", "Verificações NativBIM", "grafico", ok && !!global.MetalNativUI, "Cada verificação do cálculo, o 3D por aproveitamento e o memorial no padrão NativBIM") +
       bt("pranchas", "Pranchas", "prancha", ok && !!(global.AcoPranchas && AcoPranchas.gerar), global.AcoPranchas ? "Pranchas no padrão da casa, na tela e em Navegador › Folhas" : "As pranchas estão em preparação (js/acopranchas.js)") +
       /* 20/11/2026: CYPE fora da interface do cálculo de aço (o exportador fica no código, desligado) */
       "" +   /* botão do CYPE removido da interface (20/11/2026) */
@@ -2132,6 +2141,7 @@
     var e = UIC.est;
     switch (a) {
       case "fechar": fechar(); return;
+      case "nativ": abrirNativ(); return;
       case "livre": fechar(); if (global.MetalCalcLivreUI) global.MetalCalcLivreUI.abrir(); return;
       case "passo": case "passo-assistente": UIC.passo = clamp(+val || 1, 1, PASSOS.length); UIC.modo = "assistente"; render(); return;
       case "proximo": UIC.passo = Math.min(PASSOS.length, UIC.passo + 1); render(); return;
@@ -2240,6 +2250,7 @@
     /* para o teste e para outras telas */
     estado: function () { conferirObra(); if (!UIC.est) { var s = ler(); UIC.est = s ? mesclar(copia(PADRAO), s.estado) : estadoNovo(); } return UIC.est; },
     resultado: function () { return UIC.r; },
+    verificacoesNativ: function () { conferirObra(); return !!abrirNativ(); },
     ultimas: function () { return { memorial: UIC.ultimoMemorial || null, cype: UIC.ultimoCype || null, pranchas: UIC.pranchas ? UIC.pranchas.folhas.length : 0 }; },
     modoCalculo: function () { return UIC.modo_calc; },
     calculando: function () { return !!(UIC.calc && UIC.calc.rodando); },

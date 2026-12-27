@@ -24,11 +24,14 @@
   function novo(motor) {
     var R = [], P = [], PM = [], AV = [], NM = [];
     var B = {
-      /* opc: { norma, item, fonte, obs, ressalva (passa, mas pede atenção), soAviso (não passar vira laranja, não vermelho) } */
+      /* opc: { norma, item, fonte, obs, sit, razao, ressalva (passa, mas pede atenção), soAviso (não passar vira laranja, não vermelho) } */
       ver: function (nome, solicitante, resistente, unidade, opc) {
         opc = opc || {};
         var v = { nome: nome, solicitante: solicitante, resistente: resistente, unidade: unidade || "", norma: opc.norma || "", item: opc.item || "", fonte: opc.fonte || "", obs: opc.obs || "" };
-        if (!ehNum(solicitante) || !ehNum(resistente) || (resistente <= 0 && solicitante > 0)) {
+        /* opc.sit: a situação já vem decidida por outro motor (js/metalnativ.js traduz os cálculos de aço), com a razão dele —
+           os números podem nem existir (reprovação por campo de validade), e isso não é "pendente" */
+        if (opc.sit) { v.sit = opc.sit; v.razao = ehNum(opc.razao) ? opc.razao : null; }
+        else if (!ehNum(solicitante) || !ehNum(resistente) || (resistente <= 0 && solicitante > 0)) {
           v.razao = null;
           /* ⚠ solicitação INFINITA é instabilidade (ex.: γz com ΔM ≥ M1), não falta de dado: reprova. Em 27/12/2026 ela saía
              como pendência, e uma estrutura instável aparecia em laranja. NaN continua sendo pendência */

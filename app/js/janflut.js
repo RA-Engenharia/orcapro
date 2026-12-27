@@ -187,8 +187,11 @@
 
   /* arrastar pela barra (pointer events; o botão da barra não arrasta) */
   function ligarArrasto(j, barra, mover) {
+    /* ⚠ QUALQUER controle do cabeçalho fica de fora do arrasto, não só os botões da janela (.jn-bt). A captura do ponteiro entregava o clique ao
+       cabeçalho, e o "Abrir em outra janela" da Configuração das ligações não fazia nada (27/12/2026). */
+    function noControle(e) { return !!(e.target && e.target.closest && e.target.closest(".jn-bt,button,a,input,select,textarea,label,[role=button],[role=tab]")); }
     barra.addEventListener("pointerdown", function (e) {
-      if (e.button !== 0 || (e.target && e.target.closest && e.target.closest(".jn-bt"))) return;
+      if (e.button !== 0 || noControle(e)) return;
       if (j.estado === "max") return;
       var r = mover.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, andou = false;
       frente(j);
@@ -203,7 +206,7 @@
       barra.addEventListener("pointermove", mv); barra.addEventListener("pointerup", up); barra.addEventListener("pointercancel", up);
       e.preventDefault();
     });
-    barra.addEventListener("dblclick", function (e) { if (e.target && e.target.closest && e.target.closest(".jn-bt")) return; maximizar(j); });
+    barra.addEventListener("dblclick", function (e) { if (noControle(e)) return; maximizar(j); });
   }
   function botoes(destacar) {
     return '<span class="jn-botoes">' +

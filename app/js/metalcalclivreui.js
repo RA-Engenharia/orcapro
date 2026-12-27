@@ -535,11 +535,18 @@
   function rodapeResultado() {
     var r = U.r, ok = r && r.ok;
     return '<footer class="ml-rod"><span class="ml-msg">' + (ok ? "Memorial, pranchas (DXF/DWG) e vista 3D saem deste resultado." : "Resolva o problema e calcule de novo.") + '</span><button class="ml-bt" data-ml-acao="passo" data-ml-v="1">Dados</button>' +
-      (ok ? '<button class="ml-bt" data-ml-acao="ver3d">Ver em 3D</button><button class="ml-bt" data-ml-acao="memorial">Memorial</button><button class="ml-bt" data-ml-acao="memorial-docx">Memorial em Word (.docx)</button>' + (PL() ? '<button class="ml-bt" data-ml-acao="pranchas">Pranchas</button>' : "") + '' : "") +
+      (ok ? '<button class="ml-bt" data-ml-acao="ver3d">Ver em 3D</button><button class="ml-bt" data-ml-acao="memorial">Memorial</button><button class="ml-bt" data-ml-acao="memorial-docx">Memorial em Word (.docx)</button>' + (global.MetalNativUI ? '<button class="ml-bt" data-ml-acao="nativ" title="Cada verificação do cálculo, o 3D por aproveitamento e o memorial no padrão NativBIM">Verificações NativBIM</button>' : "") + (PL() ? '<button class="ml-bt" data-ml-acao="pranchas">Pranchas</button>' : "") + '' : "") +
       '<button class="ml-bt pri" data-ml-acao="calcular">Calcular de novo</button></footer>';
   }
 
   /* ============================================================ AÇÕES */
+  /* a janela única NATIV (js/metalnativui.js) */
+  function abrirNativ() {
+    if (!global.MetalNativUI || !U.r) return null;
+    var r = U.r;
+    return global.MetalNativUI.abrir("livre", { resultado: function () { return r; }, velho: function () { return U.r !== r || velho(); },
+      podeMemorial: function () { return lic("gerar o memorial"); }, completo: function () { memorial(); } });
+  }
   function campo(el) {
     var e = estado(), c = el.getAttribute("data-ml-campo"), k = +el.getAttribute("data-ml-k"), v = el.type === "checkbox" ? el.checked : (global.UnidadesUI ? UnidadesUI.texto(el) : el.value), rer = false;
     if (c === "soSelecao") { e.soSelecao = v; rer = true; }
@@ -636,6 +643,7 @@
     if (a === "ver3d") return verEm3D();
     if (a === "memorial") return memorial();
     if (a === "memorial-docx") return memorialDocx();
+    if (a === "nativ") return abrirNativ();
     if (a === "cype") return cype();
   }
   /* ============================================================ FRENTE S5: as SOLUÇÕES com botão (nada de botão que não faz nada) */

@@ -303,7 +303,9 @@
     { nome: "Blocok", ids: ["blocok", "blocok-exec", "blocok-pecas", "blocok-docs"] },
     /* rodada 8 (12/12/2026): o Wood Frame (js/woodframeui.js) é sistema de VEDAÇÃO, como a alvenaria e o Blocok — saiu da Folhas, que
        a 1440 px tinha 5 painéis só com o ícone */
-    { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] }
+    { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] },
+    /* 27/12/2026: parede de perfis leves (js/steelframeui.js) */
+    { nome: "Steel Frame", ids: ["sf-parede"] }
   ];
   /* ⚠ RODADA 5 DO ESPECIALISTA DE INTERFACE (11/12/2026): 12 comandos do concreto (js/concui.js, js/concvisual.js) chegavam
      depois da organização e caíam no painel "Mais" — que ia inteiro para o "Mais painéis" com ~540 px vazios na faixa.
@@ -383,7 +385,10 @@
       { grupo: "gm-met-acessos", rotulo: "Acessos", icone: "escada", disc: "metalica", dica: "Escadas, marinheiro, helicoidal, rampa, plataforma, passarela, guarda-corpo, corrimão, piso e a verificação dos acessos (NR-12).",
         itens: ["met-ac-escolher", "met-ac-galeria", "met-ac-escada", "met-ac-escada-linha", "met-ac-marinheiro", "met-ac-helicoidal", "met-ac-rampa",
                 "met-ac-plataforma", "met-ac-anelar", "met-ac-passarela", "met-ac-guarda", "met-ac-corrimao", "met-ac-piso", "met-ac-verificar"] }] },
-    { nome: "Calcular", grande: true, ids: ["met-calc-calcular", "met-calc-resultados", "met-dados-obra", "met-calc-normas"] },
+    { nome: "Calcular", grande: true, ids: ["met-calc-calcular", "met-calc-resultados", "met-dados-obra", "met-calc-normas",
+      /* 27/12/2026: os cálculos NativBIM que não são o galpão moram num submenu só, para o painel não crescer */
+      { grupo: "gm-met-outros", rotulo: "Outros\ncálculos", icone: "calculadora", disc: "metalica", dica: "Viga mista, torre treliçada e os demais cálculos de aço na janela única.",
+        itens: ["met-lig-avulsa", "met-misto", "met-torre", "met-incendio"] }] },
     { nome: "Documentar", ids: [
       { grupo: "gm-met-pranchas", rotulo: "Pranchas", icone: "prancha", disc: "metalica", dica: "As pranchas do cálculo, as pranchas executivas do pórtico e a vista isolada de um pórtico.",
         itens: ["met-calc-pranchas", "met-executivo", "met-vista-portico"] },

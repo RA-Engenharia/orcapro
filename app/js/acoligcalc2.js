@@ -320,6 +320,7 @@
     var PF = PFs();
     op = op || {};
     var e = ent(p), g = gamas(), v = e.viga, V = e.V, a = num(p.a, 75), melhor = null, ultimo = null, ultDuct = null;
+    if (!op.axial && p && p.comAxial && Math.max(e.Nt, e.Nc) > 0) { var opA = {}; Object.keys(op).forEach(function (k) { opA[k] = op[k]; }); opA.axial = { Nt: e.Nt, Nc: e.Nc }; op = opA; }   /* 27/12/2026: ver AXIAL_VIGA */
     var Lmax = v.d - (op.recorte ? num(op.recorte.topo, 0) : num(v.tf, 0) + num(v.r, 0)) - num(v.tf, 0) - num(v.r, 0) - 15;
     var PFc = pfLista(PF, e), TCc = tFixo(e) ? [tFixo(e)] : CHAPAS.slice(0, 6), nFx = e.forcar && num(e.forcar.linhas, 0) > 0 ? num(e.forcar.linhas, 0) : 0;
     for (var ip = 0; ip < PFc.length && !melhor; ip++) for (var it = 0; it < TCc.length && !melhor; it++) for (var n = 2; n <= 9 && !melhor; n++) {
@@ -1627,6 +1628,33 @@
     /* M2 (1.2.145) */
     chapaExt8: chapaExt8, chapaExt4ES: chapaExt4ES, cantTopoAssento: cantTopoAssento, chapaSimplesTubo: chapaSimplesTubo, chapaPassante: chapaPassante, vigaContinuaCabeca: vigaContinuaCabeca, chapaSimplesMesasRec: chapaSimplesMesasRec
   };
+  /* ⚠ 27/12/2026 — FORÇA AXIAL DA VIGA. As tipologias de viga dimensionam V (e M); com N na viga a maioria NÃO o considerava e passava
+     calada (chapa simples com V = 80 e N = 300 kN dava o mesmo resultado de N = 0). Três grupos:
+       "chapa"   → a conta com N existe (op.axial da chapa simples); liga com `comAxial`;
+       "momento" → a tração já entra na força da mesa (M/d + N/2); a compressão entra com `comAxial`, como M' = M + Nc·d/2;
+       "nada"    → não há conta com N.
+     Sem `comAxial` (Ligação inteligente do modelo) os NÚMEROS não mudam: só passa a sair escrito em .naoVerificado. */
+  var AXIAL_VIGA = { chapaSimples: "chapa", chapaDupla: "chapa", chapaSimplesMesasRec: "chapa",
+    chapaExtendida: "momento", chapaAjustada: "momento", talasMesa: "momento", soldadaDireta: "momento", misula: "momento", chapaExt8: "momento", chapaExt4ES: "momento", emendaVigaTalas: "momento", chapaCumeeira: "momento",
+    cantoneiraDupla: "nada", cantoneiraSimples: "nada", chapaTopoCurta: "nada", cantoneiraAssento: "nada", vigaRecortada: "nada" };
+  function comCompressao(entrada) {
+    var d = num(entrada.viga && entrada.viga.d, 0), tem = false, o = {};
+    var esf = arr(entrada.esforcos).map(function (s) {
+      var n = num(s.N, 0); if (!(n < 0) || !(d > 0)) return s;
+      tem = true; var q = {}; Object.keys(s).forEach(function (k) { q[k] = s[k]; }); q.M = Math.abs(num(s.M, 0)) - n * d / 2000; return q;
+    });
+    if (!tem) return entrada;
+    Object.keys(entrada).forEach(function (k) { o[k] = entrada[k]; }); o.esforcos = esf; return o;
+  }
+  function anotarAxial(r, grupo, entrada) {
+    var e = ent(entrada), com = !!entrada.comAxial, N = Math.max(e.Nt, e.Nc); if (!grupo || !(N > 0)) return;
+    if (com && grupo === "momento" && e.Nc > 0) r.notas.push("Compressão da viga (" + br(e.Nc, 1) + " kN): somada à força da mesa como momento equivalente M' = M + Nc·d/2 (a favor da segurança).");
+    var falta = grupo === "nada" ? N : (com ? 0 : (grupo === "chapa" ? N : e.Nc));
+    r.axialIgnorada = falta;
+    /* até 5 % do cortante (ou 1 kN) é resíduo da análise: não vira aviso */
+    if (falta > Math.max(1, 0.05 * e.V)) r.naoVerificado.push("Força axial da viga, N = " + br(falta, 1) + " kN" + (grupo === "momento" ? " de compressão" : "") + ": não considerada nesta tipologia. Confira à parte" + (grupo === "nada" ? " ou use uma ligação que a considere (chapa simples ou de momento, na ligação sem modelo)." : " (a ligação sem modelo, no módulo Ligações metálicas, faz a conta com ela)."));
+  }
+
   /* dimensiona uma tipologia do catálogo: o resultado leva a tipologia, a edição e a marca de estimativa */
   function verificar(tipId, entrada) {
     var T = Tip(), t = T && T.obter(tipId); if (!t) return { ok: false, motivo: "Tipologia desconhecida: " + tipId + "." };
@@ -1639,7 +1667,7 @@
       DISP = Array.isArray(cfg.diametros) && cfg.diametros.length ? cfg.diametros.map(String) : null; DISP_FALTOU = false;
     }
     var lcAnt = cfg && LC() && LC()._config ? LC()._config(cfg) : null;   /* as tipologias que o js/acoligcalc.js dimensiona (chapa de extremidade, placa de base…) */
-    try { r = f(entrada || {}, t.calcPar || {}); faltou = DISP_FALTOU; }
+    try { r = f(entrada && entrada.comAxial && AXIAL_VIGA[t.calc] === "momento" ? comCompressao(entrada) : (entrada || {}), t.calcPar || {}); faltou = DISP_FALTOU; }
     catch (ex) { return { ok: false, motivo: "Erro na verificação de " + t.nome + ": " + (ex && ex.message ? ex.message : ex), tipologia: tipId }; }
     finally { FOLGA = salvo[0]; ESPF = salvo[1]; BACR = salvo[2]; DISP = salvo[3]; DISP_FALTOU = salvo[4]; if (lcAnt) LC()._config(lcAnt); }
     if (!r) return { ok: false, motivo: "Sem resultado.", tipologia: tipId };
@@ -1680,6 +1708,8 @@
     if (r.bloqueante.length) { r.okVerificacoes = r.ok; r.ok = false; r.governante = "não verificado: " + r.bloqueante[0]; r.razao = Math.max(num(r.razao, 0), 1.0001); }
     if (entrada && entrada.estimativa) { r.estimativa = true; r.notas.unshift("ESTIMATIVA: esforços estimados (sem cálculo da estrutura) — refazer com os esforços do cálculo."); }
     anexarRigidez(r, entrada || {});   /* F4 (15/10/2026): rigidez e momento resistente pelo método dos componentes (4E e soldada) */
+    /* depois da rigidez de propósito: ela já tem a sua regra para N (5 % de Npl,Rd) e a lista de lacunas a invalidaria */
+    anotarAxial(r, AXIAL_VIGA[t.calc], entrada || {});
     return r;
   }
   /* ================================================================ RIGIDEZ ROTACIONAL E MOMENTO RESISTENTE (F4, 15/10/2026)

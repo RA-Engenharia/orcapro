@@ -14545,6 +14545,11 @@ try { if (window.IncAcsUI) IncAcsUI.registrar(reg, self); } catch (eInc) {}
 try { if (window.ConcUI) ConcUI.registrar(reg, self); } catch (eConc) {}
 try { if (window.FundUI) FundUI.registrar(reg, self); } catch (eFund) {}
 try { if (window.BimArmadura3D) BimArmadura3D.registrar(reg); } catch (eArm) {}
+try { if (window.MistoUI) MistoUI.registrar(reg, self); } catch (eMisto) {}
+try { if (window.TorreUI) TorreUI.registrar(reg, self); } catch (eTorre) {}
+try { if (window.SteelFrameUI) SteelFrameUI.registrar(reg, self); } catch (eSf) {}
+try { if (window.IncendioUI) IncendioUI.registrar(reg, self); } catch (eFogo) {}
+try { if (window.LigAvulsaUI) LigAvulsaUI.registrar(reg, self); } catch (eLig) {}
 try { if (window.EleCircuitosUI) EleCircuitosUI.registrar(reg, self); } catch (eElc) {}
 try { if (window.EleDocumentosUI) EleDocumentosUI.registrar(reg, self); } catch (eEld) {}
 try { if (window.EleProjetoUI) EleProjetoUI.registrar(reg, self); } catch (eElp) {}
@@ -93517,5 +93522,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=3834d6c6c4"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=9adf85addf","modulo":true},{"src":"js/bim-pacote.js?v=2ac17105cc","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=93f4dbedae"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=a78c73ecd9"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=51da08433e","modulo":true},{"src":"js/bim-pacote.js?v=2ac17105cc","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=93f4dbedae"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

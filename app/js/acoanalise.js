@@ -549,6 +549,10 @@
       (porPainel[chave] = porPainel[chave] || []).push(B);
     });
     Object.keys(porPainel).forEach(function (k) { var g = porPainel[k]; if (g.length === 2 && g[0].i !== g[1].i && g[0].j !== g[1].j && g[0].i !== g[1].j && g[0].j !== g[1].i) { g[0].par = g[1]; g[1].par = g[0]; } });
+    /* par declarado (dados.par = id da outra diagonal, 27/12/2026): no painel trapezoidal de uma torre afilada o retângulo envolvente
+       das duas não coincide, as duas saíam juntas e a torre virava mecanismo */
+    var porIdPar = {}; barras.forEach(function (B) { porIdPar[B.id] = B; });
+    barras.forEach(function (B) { var o = B.tracao && B.dados.par != null ? porIdPar[String(B.dados.par)] : null; if (o && o !== B && o.tracao) { B.par = o; o.par = B; } });
     /* vizinhança e numeração */
     var viz = nos.map(function () { return []; });
     elems.forEach(function (e) { if (viz[e.a].indexOf(e.b) < 0) viz[e.a].push(e.b); if (viz[e.b].indexOf(e.a) < 0) viz[e.b].push(e.a); });

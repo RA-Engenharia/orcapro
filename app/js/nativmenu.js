@@ -99,7 +99,8 @@
           ["wf-quadro", "Quadro de madeira", "Montantes e travessas da parede", "wf-quadro"],
           ["wf-memorial", "Memorial wood frame", "Verificação das paredes", "wf-memorial"],
           ["wf-pranchas", "Pranchas wood frame", "Montagem e detalhes", "wf-pranchas"]]]),
-      m("steel-frame", "Steel frame", "Paredes de perfis leves de aço."),
+      m("steel-frame", "Steel frame", "Calcula paredes de perfis leves, com 3D, desenho e memorial.", [["Dimensionar",
+          ["parede-sf", "Parede de steel frame", "Montantes e fita em X (NBR 14762), com quantidades", "sf-parede"]]]),
       m("parede-concreto", "Paredes de concreto", "Paredes moldadas no local (NBR 16055).")
     ]),
     d("concreto", "Concreto armado", "Lançamento, cálculo, simulação e entrega", "#9AA7B5", "estrutura", [
@@ -176,6 +177,7 @@
           ["memorial", "Memorial de cálculo", "Memorial da metálica", "met-calc-memorial"]]]),
       m("ligacoes", "Ligações metálicas", "Dimensiona e detalha ligações parafusadas e soldadas e placas de base.", [
         ["Dimensionar",
+          ["lig-avulsa", "Ligação parafusada", "Sem modelo: perfis e esforços, com 3D, chapas cotadas e memorial", "met-lig-avulsa"],
           ["ligacao", "Ligação inteligente", "Ligações das peças selecionadas", "met-lig-inteligente"],
           ["lig-lote", "Ligações em lote", "Várias ligações de uma vez", "met-lig-lote"],
           ["lig-memorial", "Memorial das ligações", "O cálculo de cada ligação", "met-lig-memorial"]],
@@ -200,9 +202,14 @@
           ["peso", "Peso das peças", "Peso de cada peça", "peso-pecas"],
           ["simular-icamento", "Simular içamento", "Guindaste, vento e alcance no 3D", "icar-simular"],
           ["rigging", "Plano de rigging", "Documento do içamento", "icar-plano"]]]),
-      m("torres", "Torres e mastros", "Estruturas treliçadas altas."),
-      m("mista", "Estrutura mista", "Vigas e elementos de aço e concreto."),
-      m("incendio", "Aço em incêndio", "Tempo de resistência ao fogo das peças de aço.")
+      m("torres", "Torres e mastros", "Torres treliçadas autoportantes: vento, barras, reações e memorial.", [
+        ["Dimensionar",
+          ["torre", "Torre treliçada", "Vento NBR 6123 e barras NBR 8800, seção quadrada ou triangular", "met-torre"]]]),
+      m("mista", "Estrutura mista", "Dimensiona vigas mistas de aço e concreto, com 3D e memorial.", [
+        ["Dimensionar",
+          ["viga-mista", "Viga mista", "Viga de aço com laje e conectores (NBR 8800)", "met-misto"]]]),
+      m("incendio", "Aço em incêndio", "Temperatura, resistência ao fogo e revestimento de peças de aço, com 3D e memorial.", [["Dimensionar",
+          ["aco-incendio", "Aço em incêndio", "Viga, pilar ou tirante no TRRF (NBR 14323)", "met-incendio"]]])
     ]),
     d("madeira", "Madeira e marcenaria", "Estrutura, telhados e móveis", "#D4A373", "marcenaria", [
       m("estrutura", "Estrutura de madeira", "Calcula e modela telhados, tesouras, deck e pergolado (NBR 7190).", [

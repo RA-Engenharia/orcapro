@@ -7,6 +7,9 @@
  *     entrada(vals) → e, calcular(e) → resultado (NativCalc), resumo(res) → html, detalhe(res) → html,
  *     cena(res) → cena do Nativ3D, figuras(res) → [{titulo, svg}], memorial(res) → opções do NativMemorial,
  *     aplicar(res, vals) → {ok, msg} }
+ *   Opcionais: chave (prefixo do que fica salvo) · opcoes3d [[grupo, rótulo, ligado]] · legenda3d(res)
+ *   MODO RESULTADO (o cálculo é de outra tela, ex.: assistente do galpão): resultado() → res pronto; velho() → mudou?;
+ *     abas [chaves que aparecem]; extras [{rotulo, fn}] na aba Documentos. Sem o botão Calcular.
  *   campo = { k, rotulo, tipo:"num"|"sel"|"check"|"txt", un, padrao, opcoes:[[valor, rótulo]], ajuda, grupo, se(vals) → mostra? }
  *
  * ⚠ O resultado guarda a assinatura da entrada: mudou um dado, a janela avisa "desatualizado" até recalcular.
@@ -22,8 +25,8 @@
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.toast) global.UI.toast(t); } catch (e) { /* sem barra de status */ } }
   function fmt(v, n) { if (v == null || !isFinite(v)) return "-"; return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
 
-  function lerSalvo(id) { try { return JSON.parse(global.localStorage.getItem(CHAVE + id) || "{}") || {}; } catch (e) { return {}; } }
-  function salvar(id, vals) { try { global.localStorage.setItem(CHAVE + id, JSON.stringify(vals)); } catch (e) { /* armazenamento cheio: a tela segue */ } }
+  function lerSalvo(f) { try { return JSON.parse(global.localStorage.getItem((f.chave || CHAVE) + f.id) || "{}") || {}; } catch (e) { return {}; } }
+  function salvar(f, vals) { try { global.localStorage.setItem((f.chave || CHAVE) + f.id, JSON.stringify(vals)); } catch (e) { /* armazenamento cheio: a tela segue */ } }
   function campos(f) { return (f.dados || []).concat(f.cargas || []); }
   function padroes(f) { var v = {}; campos(f).forEach(function (c) { v[c.k] = c.padrao != null ? c.padrao : (c.tipo === "check" ? false : ""); }); return v; }
 
@@ -54,9 +57,11 @@
     if (typeof document === "undefined") return null;
     if (ABERTAS[f.id]) fechar3d(ABERTAS[f.id]);
     var J = { f: f, vals: null, res: null, aba: "dados", visor: null, el: null };
-    var salvo = lerSalvo(f.id); J.vals = padroes(f); Object.keys(salvo).forEach(function (k) { if (k in J.vals) J.vals[k] = salvo[k]; });
-    var html = '<div class="nc" data-nc="' + esc(f.id) + '"><div class="nc-topo"><nav class="nc-abas">' + ABAS.map(function (a) { return '<button type="button" data-nc-aba="' + a[0] + '">' + a[1] + "</button>"; }).join("") + "</nav>" +
-      '<button type="button" class="btn primary sm" data-nc-calcular>Calcular</button></div><div class="nc-situacao" data-nc-sit></div><div class="nc-corpo" data-nc-pag></div></div>';
+    var salvo = lerSalvo(f); J.vals = padroes(f); Object.keys(salvo).forEach(function (k) { if (k in J.vals) J.vals[k] = salvo[k]; });
+    var abas = f.abas ? ABAS.filter(function (a) { return f.abas.indexOf(a[0]) >= 0; }) : ABAS;
+    if (f.resultado) J.res = f.resultado();
+    var html = '<div class="nc" data-nc="' + esc(f.id) + '"><div class="nc-topo"><nav class="nc-abas">' + abas.map(function (a) { return '<button type="button" data-nc-aba="' + a[0] + '">' + a[1] + "</button>"; }).join("") + "</nav>" +
+      (f.resultado ? "" : '<button type="button" class="btn primary sm" data-nc-calcular>Calcular</button>') + '</div><div class="nc-situacao" data-nc-sit></div><div class="nc-corpo" data-nc-pag></div></div>';
     var JF = global.JanelasFlut, el = null;
     if (JF && JF.abrir) el = JF.abrir({ tipo: "nativcalc-" + f.id, id: "nativcalc-" + f.id, titulo: f.titulo, html: html, attrCorpo: "data-nc-caixa", attrFechar: "data-nc-fechar", largura: 760, aoFechar: function () { fechar3d(J); delete ABERTAS[f.id]; } });
     if (!el) {
@@ -71,7 +76,7 @@
     raiz.addEventListener("click", function (e) { clique(J, e); });
     raiz.addEventListener("input", function (e) { mudou(J, e.target); });
     raiz.addEventListener("change", function (e) { mudou(J, e.target); });
-    mostrar(J, "dados");
+    mostrar(J, f.resultado ? "resultados" : "dados");
     return J;
   }
   function q(J, sel) { return J.el.querySelector(sel); }
@@ -83,11 +88,11 @@
   function mudou(J, t) {
     if (!t || !t.getAttribute) return;
     var k = t.getAttribute("data-nc-k");
-    if (k) { J.vals[k] = t.type === "checkbox" ? !!t.checked : t.value; salvar(J.f.id, J.vals); situacao(J); if (t.tagName === "SELECT" && campos(J.f).some(function (c) { return c.se; })) mostrar(J, J.aba); return; }
+    if (k) { J.vals[k] = t.type === "checkbox" ? !!t.checked : t.value; salvar(J.f, J.vals); situacao(J); if (t.tagName === "SELECT" && campos(J.f).some(function (c) { return c.se; })) mostrar(J, J.aba); return; }
     var o = t.getAttribute("data-nc-3d"); if (o && J.visor) J.visor.opcao(o, !!t.checked);
   }
   function entradaAtual(J) { try { return J.f.entrada(J.vals); } catch (e) { return null; } }
-  function velho(J) { var NC = global.NativCalc; return !!(J.res && NC && NC.desatualizado(J.res, entradaAtual(J))); }
+  function velho(J) { if (J.f.velho) return !!(J.res && J.f.velho()); var NC = global.NativCalc; return !!(J.res && NC && NC.desatualizado(J.res, entradaAtual(J))); }
   function situacao(J) {
     var el = q(J, "[data-nc-sit]"); if (!el) return;
     var r = J.res;
@@ -108,17 +113,20 @@
     J.aba = aba; fechar3d(J);
     var f = J.f, pag = q(J, "[data-nc-pag]"), r = J.res, ok = r && r.ok, h = "";
     [].forEach.call(J.el.querySelectorAll("[data-nc-aba]"), function (b) { b.className = b.getAttribute("data-nc-aba") === aba ? "ativa" : ""; });
-    var semCalc = '<p class="nc-vazio">Preencha os <b>Dados</b> e as <b>Cargas</b> e clique em <b>Calcular</b>.</p>';
+    var semCalc = '<p class="nc-vazio">' + (f.resultado ? esc((r && r.motivo) || "Rode o cálculo da ferramenta e abra esta janela de novo.") : "Preencha os <b>Dados</b> e as <b>Cargas</b> e clique em <b>Calcular</b>.") + "</p>";
     if (aba === "dados") h = htmlAcoes(f.acoesDados, "dados") + htmlGrupos(f.dados, J.vals) + (r && !r.ok ? '<p class="nc-erro">' + esc(r.motivo) + "</p>" : "");
     else if (aba === "cargas") h = htmlAcoes(f.acoesCargas, "cargas") + htmlGrupos(f.cargas, J.vals);
     else if (aba === "resultados") h = ok ? (f.resumo ? f.resumo(r) : "") + tabelaVerificacoes(r) + listaHtml("Pendências", r.pendencias) + listaHtml("Avisos", r.avisos) + listaHtml("Premissas", r.premissas.map(function (p) { return p.nome + ": " + p.valor; })) : semCalc;
-    else if (aba === "simulacao") h = ok ? '<div class="nc-3dbar">' + [["concreto", "Transparente", true], ["armadura", "Armadura", true], ["solo", "Solo", true], ["pressao", "Pressão", true], ["cargas", "Cargas", true]].map(function (o) { return '<label><input type="checkbox" data-nc-3d="' + o[0] + '"' + (o[2] ? " checked" : "") + "> " + o[1] + "</label>"; }).join("") + '<button type="button" class="btn ghost sm" data-nc-montar>Ver a execução</button></div><div class="nc-3d" data-nc-visor></div>' + (f.legenda3d ? f.legenda3d(r) : "") : semCalc;
+    else if (aba === "simulacao") h = ok ? '<div class="nc-3dbar">' + opcoes3d(f).map(function (o) { return '<label><input type="checkbox" data-nc-3d="' + o[0] + '"' + (o[2] ? " checked" : "") + "> " + o[1] + "</label>"; }).join("") + '<button type="button" class="btn ghost sm" data-nc-montar>Ver a execução</button></div><div class="nc-3d" data-nc-visor></div>' + (f.legenda3d ? f.legenda3d(r) : "") : semCalc;
     else if (aba === "detalhe") h = ok ? (f.figuras ? f.figuras(r).map(function (x) { return '<figure class="nc-fig">' + x.svg + "<figcaption>" + esc(x.titulo) + "</figcaption></figure>"; }).join("") : "") + (f.detalhe ? f.detalhe(r) : "") : semCalc;
-    else if (aba === "docs") h = ok ? '<p>Memorial com premissas, verificações (com norma e fonte), desenhos e tabela de aço.</p><p><label>Obra <input type="text" data-nc-obra></label> <label>Responsável <input type="text" data-nc-rt></label> <label>CREA <input type="text" data-nc-crea></label></p><p><button type="button" class="btn primary sm" data-nc-memorial>Abrir o memorial (imprimir / PDF)</button>' + (f.aplicar ? ' <button type="button" class="btn ghost sm" data-nc-aplicar>' + esc(f.aplicarRotulo || "Levar para o modelo 3D") + "</button>" : "") + "</p>" : semCalc;
+    else if (aba === "docs") h = ok ? '<p>' + esc(f.docsTexto || "Memorial com premissas, verificações (com norma e fonte), desenhos e tabela de aço.") + '</p><p><label>Obra <input type="text" data-nc-obra></label> <label>Responsável <input type="text" data-nc-rt></label> <label>CREA <input type="text" data-nc-crea></label></p><p><button type="button" class="btn primary sm" data-nc-memorial>Abrir o memorial (imprimir / PDF)</button>' + (f.aplicar ? ' <button type="button" class="btn ghost sm" data-nc-aplicar>' + esc(f.aplicarRotulo || "Levar para o modelo 3D") + "</button>" : "") + (f.extras || []).map(function (x, i) { return ' <button type="button" class="btn ghost sm" data-nc-extra="' + i + '">' + esc(x.rotulo) + "</button>"; }).join("") + "</p>" : semCalc;
     pag.innerHTML = h;
     situacao(J);
     if (aba === "simulacao" && ok) abrir3d(J);
   }
+
+  var OPC3D = [["concreto", "Transparente", true], ["armadura", "Armadura", true], ["solo", "Solo", true], ["pressao", "Pressão", true], ["cargas", "Cargas", true]];
+  function opcoes3d(f) { return f.opcoes3d || OPC3D; }
 
   function abrir3d(J) {
     var host = q(J, "[data-nc-visor]"); if (!host) return;
@@ -136,7 +144,7 @@
       medir(true);
       if (corpo && global.ResizeObserver) { J.olho = new global.ResizeObserver(function () { medir(false); }); J.olho.observe(corpo); }
       J.visor = global.Nativ3D.montar(host, J.f.cena(J.res));
-      if (J.visor) { var tem = J.visor.info().grupos; [].forEach.call(J.el.querySelectorAll("[data-nc-3d]"), function (c) { var n = c.getAttribute("data-nc-3d"); if (n !== "concreto" && tem.indexOf(n) < 0) c.parentNode.style.display = "none"; }); }
+      if (J.visor) { var tem = J.visor.info().grupos; [].forEach.call(J.el.querySelectorAll("[data-nc-3d]"), function (c) { var n = c.getAttribute("data-nc-3d"); if (!c.checked && n !== "concreto") J.visor.opcao(n, false); if (n !== "concreto" && tem.indexOf(n) < 0) c.parentNode.style.display = "none"; }); }
     }
     if (global.Nativ3D) { montar(); return; }
     host.textContent = "Carregando o 3D…";
@@ -159,17 +167,20 @@
       var p = ac.split(":"), lista = p[0] === "dados" ? J.f.acoesDados : J.f.acoesCargas, a = lista[+p[1]], out = a.fn(J.vals) || {};
       if (out.erro) { status(out.erro); var pag = q(J, "[data-nc-pag]"); var m = document.createElement("p"); m.className = "nc-erro"; m.textContent = out.erro; pag.insertBefore(m, pag.firstChild); return; }
       Object.keys(out.valores || {}).forEach(function (k) { J.vals[k] = out.valores[k]; });
-      salvar(J.f.id, J.vals); mostrar(J, J.aba);
+      salvar(J.f, J.vals); mostrar(J, J.aba);
       if (out.msg) { var p2 = q(J, "[data-nc-pag]"), ok = document.createElement("p"); ok.className = "nc-nota"; ok.textContent = out.msg; p2.insertBefore(ok, p2.firstChild); }
       return;
     }
     if (t.hasAttribute("data-nc-memorial")) {
       if (velho(J)) { status("Os dados mudaram: calcule de novo antes do memorial."); return; }
+      if (J.f.podeMemorial && !J.f.podeMemorial()) return;   /* trava de licença da ferramenta que calculou */
       var M = global.NativMemorial, o = J.f.memorial(J.res), v = function (s) { var x = q(J, s); return x ? x.value : ""; };
       o.resultado = J.res; o.obra = { nome: v("[data-nc-obra]") }; o.responsavel = { nome: v("[data-nc-rt]"), crea: v("[data-nc-crea]") }; o.data = new Date().toLocaleDateString("pt-BR");
       var g = M.gerar(o); if (!g.ok) { status(g.motivo); return; }
       abrirDoc(g.html, "memorial-" + J.f.id + ".html"); return;
     }
+    var ex = t.getAttribute("data-nc-extra");
+    if (ex != null) { if (velho(J)) { status("Os dados mudaram: calcule de novo antes."); return; } J.f.extras[+ex].fn(); return; }
     if (t.hasAttribute("data-nc-aplicar")) {
       if (velho(J)) { status("Os dados mudaram: calcule de novo antes de levar para o modelo."); return; }
       var r = J.f.aplicar(J.res, J.vals); status(r.msg);

@@ -48,7 +48,8 @@
       .concat(arr(o.secoes))
       .concat([{ titulo: "Verificações", html: tabVerif(res) }])
       .concat(arr(o.figuras).length ? [{ titulo: "Desenhos", html: o.figuras.map(function (f) { return '<figure class="fig">' + f.svg + "<figcaption>" + esc(f.titulo) + "</figcaption></figure>"; }).join("") }] : [])
-      .concat([{ titulo: "Aço e quantitativos", html: tabAco(o.tabela) + (arr(o.quantitativos).length ? '<table class="t ficha"><tbody>' + o.quantitativos.map(function (q) { return "<tr><td>" + esc(q[0]) + "</td><td>" + esc(q[1]) + "</td></tr>"; }).join("") + "</tbody></table>" : "") },
+      /* o.tituloQuantidades: quem não é concreto (estrutura metálica) não tem tabela de armadura para mostrar */
+      .concat([{ titulo: o.tituloQuantidades || "Aço e quantitativos", html: (o.tituloQuantidades ? "" : tabAco(o.tabela)) + (arr(o.quantitativos).length ? '<table class="t ficha"><tbody>' + o.quantitativos.map(function (q) { return "<tr><td>" + esc(q[0]) + "</td><td>" + esc(q[1]) + "</td></tr>"; }).join("") + "</tbody></table>" : "") },
         { titulo: "Pendências, avisos e normas", html: "<h3>Pendências</h3>" + lista(res.pendencias, "Nenhuma.") + "<h3>Avisos</h3>" + lista(res.avisos, "Nenhum.") + "<h3>Normas</h3>" + lista(res.normas, "-") + "<h3>Fontes</h3>" + lista(o.fontes, "-") }]);
     var capa = '<section class="capa"><div class="capa-tit"><div class="sobre">MEMORIAL DE CÁLCULO</div><h1>' + esc(o.titulo || "") + "</h1></div>" +
       '<div class="capa-arte"></div><table class="capa-ficha"><tbody><tr><td>Obra</td><td>' + ph(ob.nome, "OBRA") + "</td></tr><tr><td>Endereço</td><td>" + ph(ob.endereco, "ENDEREÇO") + "</td></tr><tr><td>Responsável técnico</td><td>" + ph(rp.nome, "NOME") + " — CREA " + ph(rp.crea, "Nº") + "</td></tr><tr><td>Data</td><td>" + ph(data, "DATA") + "</td></tr><tr><td>Situação do cálculo</td><td>" + esc(res.situacao) + "</td></tr></tbody></table>" +

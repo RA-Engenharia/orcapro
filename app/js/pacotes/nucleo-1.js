@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.639",
+versao: "1.2.640",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -19349,8 +19349,9 @@ if (ultima === j) ultima = null;
 return true;
 }
 function ligarArrasto(j, barra, mover) {
+function noControle(e) { return !!(e.target && e.target.closest && e.target.closest(".jn-bt,button,a,input,select,textarea,label,[role=button],[role=tab]")); }
 barra.addEventListener("pointerdown", function (e) {
-if (e.button !== 0 || (e.target && e.target.closest && e.target.closest(".jn-bt"))) return;
+if (e.button !== 0 || noControle(e)) return;
 if (j.estado === "max") return;
 var r = mover.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, andou = false;
 frente(j);
@@ -19365,7 +19366,7 @@ function up() { barra.removeEventListener("pointermove", mv); barra.removeEventL
 barra.addEventListener("pointermove", mv); barra.addEventListener("pointerup", up); barra.addEventListener("pointercancel", up);
 e.preventDefault();
 });
-barra.addEventListener("dblclick", function (e) { if (e.target && e.target.closest && e.target.closest(".jn-bt")) return; maximizar(j); });
+barra.addEventListener("dblclick", function (e) { if (noControle(e)) return; maximizar(j); });
 }
 function botoes(destacar) {
 return '<span class="jn-botoes">' +
