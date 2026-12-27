@@ -44,7 +44,7 @@
     var A = global.AlvFundacao, val = valores(f), v = val.v, op, R, s, i, B; if (!f || !f.tipo || !A) return null; if (val.erros.length) return { ok: false, erros: val.erros, avisos: [], pecas: [], tipo: f.tipo };
     var D = A.doCalculo(E, r); op = { tipo: f.tipo, fck: v.fck, cob: v.cob, prof: v.prof, hBase: v.hBase, larguraMin: v.larguraMin, borda: v.borda, cargaPiso: v.cargaPiso, vaoMax: v.vaoMax, vigaB: v.vigaB, vigaH: v.vigaH };
     function falha(m, av) { return { ok: false, falta: true, tipo: f.tipo, erros: [m], avisos: av || [], pecas: [] }; }
-    if (f.tipo === "baldrame") { s = estaca(f, v); if (!s.ok) return falha(s.motivo); op.estaca = { d: v.estD, carga: s.carga, L: s.L, cargaMax: s.max || null }; R = A.calcular(D, op); R.origemEstaca = s.origem; }
+    if (f.tipo === "baldrame") { s = estaca(f, v); if (!s.ok) return falha(s.motivo); op.estaca = { d: v.estD, tipo: f.estDe === "spt" && f.estTipo !== "cravada" ? "escavada" : f.estTipo || "escavada", carga: s.carga, L: s.L, cargaMax: s.max || null }; R = A.calcular(D, op); R.origemEstaca = s.origem; }
     else {
       /* o solo pelo SPT muda com a largura da base, e a largura muda com o solo: repete até a largura parar */
       B = 0.6; if (f.tipo === "radier") { var g = { x: [], z: [] }; D.paredes.forEach(function (w) { g.x.push(w.o[0], w.o[0] + w.dir[0] * w.L); g.z.push(w.o[1], w.o[1] + w.dir[1] * w.L); }); B = Math.min(Math.max.apply(null, g.x) - Math.min.apply(null, g.x), Math.max.apply(null, g.z) - Math.min.apply(null, g.z)); }
@@ -72,7 +72,7 @@
           h += f.tipo === "corrida" ? n("prof") + n("larguraMin") + n("hBase", "o programa escolhe") : n("borda") + n("cargaPiso") + n("hBase", "o programa escolhe");
         } else {
           h += s("estDe", "Carga da estaca", [["valor", "Digitar"], ["spt", "Calcular pela sondagem (SPT)"]], "valor");
-          if (f.estDe === "spt") h += (fs.length ? s("furo", "Furo", fs.map(function (q) { return [q.id, q.nome]; }), fs[0].id) : "") + s("estTipo", "Estaca", [["escavada", "Escavada (trado)"], ["cravada", "Pré-moldada cravada"]], "escavada"); else h += n("estCarga");
+          if (f.estDe === "spt") h += (fs.length ? s("furo", "Furo", fs.map(function (q) { return [q.id, q.nome]; }), fs[0].id) : "") + s("estTipo", "Estaca", [["escavada", "Escavada (trado)"], ["cravada", "Pré-moldada cravada"]], "escavada"); else h += n("estCarga") + s("estTipo", "Estaca", [["escavada", "Escavada (trado) ou Strauss"], ["helice", "Hélice contínua"], ["cravada", "Pré-moldada cravada"]], "escavada");
           h += n("estD") + n("estL") + n("vaoMax") + n("prof") + n("vigaB", "o programa escolhe") + n("vigaH", "o programa escolhe");
         }
         h += n("fck") + n("cob") + "</div>" + '<div data-fund-res="1"></div>';
@@ -85,7 +85,7 @@
     pintar: function () {
       var o = this._o, z = this._z && this._z.querySelector("[data-fund-res]"), self = this, X = global.AlvFundacaoDes, f = o.f, R; if (!z) return;
       try { R = this._R = calcular(o.E, o.r, f); } catch (e) { R = this._R = { ok: false, erros: ["O cálculo da fundação parou: " + (e && e.message) + "."], avisos: [], pecas: [] }; }
-      var h = "", q = R.quant, lim = R.op ? R.op.sigAdm : 0; if (R.solo && R.solo.sigAdm) h += '<p class="muted" data-fund-solo="1">Solo: tensão admissível ' + br(R.solo.sigAdm, 0) + " kPa, " + esc(R.origemSolo) + ".</p>"; if (R.origemEstaca) h += '<p class="muted">Estaca Ø ' + br(R.op.estaca.d * 100, 0) + " cm: carga admissível " + br(R.op.estaca.carga, 0) + " kN, " + esc(R.origemEstaca) + ".</p>";
+      var h = "", q = R.quant, lim = R.op ? R.op.sigAdm : 0; if (R.solo && R.solo.sigAdm) h += '<p class="muted" data-fund-solo="1">Solo: tensão admissível ' + br(R.solo.sigAdm, 0) + " kPa, " + esc(R.origemSolo) + ".</p>"; if (R.origemEstaca) h += '<p class="muted">Estaca Ø ' + br(R.op.estaca.d * 100, 0) + " cm: carga admissível " + br(R.op.estaca.carga, 0) + " kN, " + esc(R.origemEstaca) + "." + (R.estaca && R.estaca.ferro && R.estaca.ferro.ok ? " Ferro da estaca: " + esc(R.estaca.ferro.texto) + "." : "") + "</p>";
       h += '<div class="st' + (R.ok ? "" : R.falta ? " av" : " ruim") + '" data-fund-sit="1">' + (R.ok ? "<b>" + esc(resumo(R)) + "</b>" : "<b>" + (R.falta ? "Falta um dado" : "A fundação não passa") + '</b><ul data-fund-erros="1">' + R.erros.slice(0, 8).map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>") + "</div>";
       if (q && X) {
         var ms = X.modos(R), md = ms.some(function (m) { return m.id === self._modo; }) ? this._modo : ms[0].id, m = X.planta(R, { modo: md, sel: this._sel });

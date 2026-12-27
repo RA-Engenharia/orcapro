@@ -75,6 +75,7 @@
   <!-- BIM com linhas finas: DEPOIS da cara nova (css/visual.css), que ela refina -->
   <link rel="stylesheet" href="css/bim-fino.css">
   <link rel="stylesheet" href="css/biminicio.css">
+  <link rel="stylesheet" href="css/nativmenu.css">
   <!-- camada do especialista de interface do BIM (medida por tools/auditar-visual-bim.js): a ÚLTIMA do BIM -->
   <link rel="stylesheet" href="css/bim-estudio.css">
   <!-- a árvore do Navegador de projeto (linhas, [+]/[−], cores da situação): depois da pele, que define as cores de base -->
@@ -473,10 +474,14 @@
   <!-- EMBREVE (09/10/2026): plano de trabalho e graute/armadura da alvenaria estrutural (motores puros; o graute é extensão do replay do js/bimedit.js) e a tela dos três comandos que saíram do "em breve" -->
   <script src="js/bimplano.js"></script>
   <script src="js/bimgraute.js"></script>
+  <!-- ARMADURA DIMENSIONADA: o formato e a op (motor puro) e as barras no 3D -->
+  <script src="js/bimarmadura.js"></script>
+  <script src="js/bimarmadura3d.js"></script>
   <script src="js/bimembreveui.js"></script>
   <!-- ALVENARIA ESTRUTURAL (24/12/2026): cálculo, memorial, caderno de montagem e a tela -->
   <script src="js/alvestrutural.js"></script>
   <script src="js/alvestruturalmem.js"></script>
+  <script src="js/alvvergaconc.js"></script>   <!-- a verga que a canaleta não vence vira viga de concreto -->
   <script src="js/alvdetlaje.js"></script>
   <script src="js/alvteladet.js"></script>
   <script src="js/alvcaderno.js"></script>
@@ -488,7 +493,9 @@
   <script src="js/solosprontos.js"></script>
   <script src="js/alvfundacao.js"></script>
   <script src="js/alvfundacaodes.js"></script>
+  <script src="js/alvfundacaodet.js"></script>   <!-- a fundação barra a barra: folha, lista de ferros e 3D -->
   <script src="js/alvfundacaomem.js"></script>
+  <script src="js/alvarmacao.js"></script>   <!-- os desenhos de armação da fundação e das vergas -->
   <script src="js/alvfundacaoui.js"></script>
   <script src="js/alvfogo.js"></script>
   <script src="js/alvfogoui.js"></script>
@@ -871,6 +878,9 @@
   <script src="js/hidcatalogo.js"></script>
   <script src="js/hidlouca.js"></script>   <!-- QUALIDADE VISUAL 3: geometria real das louças, metais e equipamentos (antes das famílias) -->
   <script src="js/hidcatalogosn.js"></script>   <!-- cotas da ficha Tigre Esgoto Série Normal (luva DN 40 soldável etc.) -->
+  <script src="js/hidcatalogotg.js"></script>   <!-- cotas das páginas de produto Tigre (bucha longa, luva de correr, adaptadores de caixa d'água) -->
+  <script src="js/hidcatalogoam.js"></script>   <!-- cotas dos acessórios DN 300 da caixa Amanco (tampa, prolongador, cesto, sifonagem) -->
+  <script src="js/hidfichadesenho.js"></script>   <!-- cotas do desenho do próprio código (torneiras, misturadores, louças); antes das famílias -->
   <script src="js/hidfamilias.js"></script>
   <!-- TRATAMENTO e FLUIDOS INDUSTRIAIS (17/10/2026, docs/hidro/CONTRATO-TRATAMENTO.md e CONTRATO-INDUSTRIAL.md) -->
   <script src="js/hidtrat.js"></script>
@@ -1599,6 +1609,7 @@
   <script src="js/concpilar.js"></script>
   <!-- MOTOR DE CÁLCULO DE CONCRETO, fase C5 (16/11/2026): DETALHAMENTO das armaduras (barras N1…, cobertura do diagrama, ancoragem, emendas, estribos, grampos, tabela de aço); só o motor, sem desenho (pranchas = C8) -->
   <script src="js/concdetalhe.js"></script>
+  <script src="js/concarm3d.js"></script>   <!-- o detalhamento do Calcular vira a armadura de cada peça no 3D -->
   <!-- MOTOR DE CÁLCULO DE CONCRETO, fase C6 (16/11/2026): MEMORIAL DE CÁLCULO (C1–C5) no documento técnico padrão RA e tabela de aço em .xlsx; botão "Memorial de cálculo" na fita Estrutura (concui.js) -->
   <script src="js/concmemorial.js"></script>
   <script src="js/concpranchas.js"></script>   <!-- … o PROJETO EXECUTIVO da superestrutura: pranchas de fôrma, vigas, lajes e pilares saídas do cálculo (C8) -->
@@ -1708,6 +1719,8 @@
   <script src="js/bimmundo.js"></script>   <!-- O GLOBO da tela inicial -->
   <script src="js/bimradar.js"></script>   <!-- notícias e eventos que chegam sozinhos, e o leitor na mesma tela -->
   <script src="js/biminicio.js"></script>   <!-- TELA INICIAL DO NATIVBIM (26/12/2026): fases do BIM, datas do decreto, notícias e o palco do cubo; quem abre projeto é o bimprojetosui.js -->
+  <script src="js/nativmenu.js"></script>   <!-- NATIV MENU (27/12/2026): catálogo de todas as disciplinas e ferramentas, com o id de licença de cada uma -->
+  <script src="js/nativmenuui.js"></script>   <!-- a tela do NATIV Menu, na tela inicial do BIM -->
   <script src="js/bimcubologo.js"></script>   <!-- CUBO DE VISTAS COM O LOGO DO NATIVBIM (24/12/2026): o motor do desenho (pilar de vidro, viga colorida, pilar branco; FRENTE/DIREITA/FUNDOS/ESQUERDA/TOPO/BASE); as zonas de clique e o giro ficam no criarViewCube do js/bim.js -->
   <script src="js/bimmesa.js"></script>
   </template>

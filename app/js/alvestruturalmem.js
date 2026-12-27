@@ -15,7 +15,7 @@
   function ph(v, rot) { var s = v == null ? "" : String(v).trim(); return s ? esc(s) : '<span class="ph">[' + esc(rot) + "]</span>"; }
   function dois(n) { return ("0" + n).slice(-2); }
   function hoje() { var d = new Date(); return dois(d.getDate()) + "/" + dois(d.getMonth() + 1) + "/" + d.getFullYear(); }
-  var CSS = "@page{size:A4;margin:16mm 14mm}body{font:11px/1.5 Arial,Helvetica,sans-serif;color:#0D1420;margin:0 auto;padding:22px 26px;max-width:960px}h1{font-size:20px;margin:0}h2{font-size:14.5px;margin:22px 0 6px;padding-bottom:3px;border-bottom:1.5px solid #14233B}h3{font-size:12px;margin:14px 0 4px}" +
+  var CSS = "@page{size:A4;margin:16mm 14mm 18mm;@bottom-left{content:\"Memorial de cálculo: alvenaria estrutural\";font:8pt Arial;color:#4C5C72}@bottom-right{content:\"Página \" counter(page) \" de \" counter(pages);font:8pt Arial;color:#4C5C72}}body{font:11px/1.5 Arial,Helvetica,sans-serif;color:#0D1420;margin:0 auto;padding:22px 26px;max-width:960px}h1{font-size:20px;margin:0}h2{font-size:14.5px;margin:22px 0 6px;padding-bottom:3px;border-bottom:1.5px solid #14233B}h3{font-size:12px;margin:14px 0 4px}h2,h3{break-after:avoid;page-break-after:avoid}" +
     "table{border-collapse:collapse;width:100%;margin:5px 0 10px;page-break-inside:auto}tr{page-break-inside:avoid}th,td{border:1px solid #C9D3DF;padding:3px 6px;text-align:left;vertical-align:top}th{background:#EDF2F8;font-weight:bold}td.n,th.n{text-align:right;white-space:nowrap}" +
     ".cab{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #14233B;padding-bottom:8px;margin-bottom:10px}.muda{color:#4C5C72}.ph{color:#b3261e;font-weight:bold}.eq{font-family:Cambria,Georgia,serif;font-size:12.5px;background:#F6F8FB;padding:5px 9px;margin:3px 0;border-left:2px solid #1463C7}" +
     ".av{border:1px solid #D9B36A;background:#FFF9EC;padding:7px 11px;margin:8px 0}.er{border:1px solid #D98A84;background:#FDF1F0;padding:7px 11px;margin:8px 0}ul{margin:4px 0 8px 18px;padding:0}li{margin:2px 0}.bar{margin:0 0 12px}@media print{.bar{display:none}body{padding:0;max-width:none}}.sig{margin-top:46px;width:320px;border-top:1px solid #0D1420;padding-top:4px}";
@@ -27,6 +27,23 @@
   }
   function eq(t) { return '<div class="eq">' + t + "</div>"; }
   var MAT = { concreto: "bloco vazado de concreto", ceramico: "bloco cerâmico estrutural de paredes vazadas", ceramico_macica: "bloco cerâmico estrutural de paredes maciças" };
+
+  function dep(n, a) { if (global[n]) return global[n]; if (typeof require === "function") { try { return require(a); } catch (e) {} } return null; }
+  /* os desenhos saem no tamanho da escala escrita neles, lado a lado enquanto cabem na folha */
+  function figuras(l) { return '<div style="font-size:0;margin:4px 0 10px">' + l.map(function (q) { return '<figure style="display:inline-block;vertical-align:top;max-width:100%;margin:0 4mm 2mm 0;font-size:11px;break-inside:avoid;page-break-inside:avoid">' + (q.t ? "<figcaption><b>" + esc(q.t) + "</b></figcaption>" : "") + q.s + "</figure>"; }).join("") + "</div>"; }
+  /* a viga de concreto que entrou no lugar da canaleta: a conta por extenso, e por que a canaleta não serve */
+  function vigaConc(v, pav, np) {
+    var g = v.viga, T = g.tramo, P = T.trechos.positivo, z = T.cisalhamento.esq, F = T.els && T.els.flecha, W = T.els && T.els.fissuracao, K = g.contato, c = v.canaleta || {};
+    return "<h3>Viga de concreto sobre o vão de " + f(v.vao, 2) + " m, parede " + esc(v.nome) + (np > 1 ? ", " + pav : "") + "</h3><p>" +
+      (c.MdLimite && c.Md > c.MdLimite ? "Verga de canaleta não serve aqui: o momento de cálculo é " + f(c.Md, 1) + " kN·m e o graute com o bloco chega a " + f(c.MdLimite, 1) + " kN·m antes de esmagar. Mais ferro não muda esse limite, só altura; e a altura que falta não cabe entre o vão e a laje. " : c.ok === false && c.motivo ? "Verga de canaleta não serve aqui: " + esc(c.motivo) + ". " : "") +
+      "Viga de " + f(g.t * 100, 0) + " x " + f(g.h * 100, 0) + " cm, concreto fck " + f(g.fck, 0) + " MPa, cobrimento " + f(g.v.cob, 1) + " cm, com " + f(g.ap * 100, 0) + " cm apoiados em cada lado do vão (" + f(g.comprimento, 2) + " m de ponta a ponta).</p>" +
+      eq("Vão de cálculo, com a reação no meio do contato: ℓ<sub>ef</sub> = ℓ<sub>0</sub> + c = " + f(g.a, 2) + " + " + f(K.comprimento, 2) + " = " + f(g.Lef, 2) + " m") +
+      eq("M<sub>d</sub> = " + f(g.Md, 1) + " kN·m; V<sub>d</sub> = " + f(g.Vd, 1) + " kN; linha neutra x = " + f(P.flexao.x, 1) + " cm, x/d = " + f(P.flexao.xd, 2) + " ≤ 0,45") +
+      eq("A<sub>s</sub> = " + f(P.AsCalc, 2) + " cm²; mínimo " + f(P.AsMin, 2) + " cm²; adotado " + esc(g.barras.texto) + " = " + f(P.barras.AsEf, 2) + " cm²; M<sub>Rd</sub> = " + f(P.Mrd / 100, 1) + " kN·m") +
+      eq("Cortante: V<sub>Sd</sub> = " + f(z.Vsd, 1) + " kN ≤ V<sub>Rd2</sub> = " + f(z.VRd2, 1) + " kN; V<sub>c</sub> = " + f(z.Vc, 1) + " kN; A<sub>sw</sub>/s pedido " + f(z.AswS, 2) + " cm²/m; adotado " + esc(g.estribo.texto)) +
+      (F ? eq("Flecha total: " + f(F.at * 10, 1) + " mm ≤ " + f(F.limite * 10, 1) + " mm") : "") + (W && W.wk != null ? eq("Abertura de fissura: " + f(W.wk, 2) + " mm ≤ " + f(W.limite, 1) + " mm") : "") +
+      eq("Apoio na parede: σ = V<sub>d</sub>/(t·c) + N<sub>d</sub>/(t·apoio) = " + f(K.reacao, 1) + " / (" + f(g.t, 2) + " × " + f(K.comprimento, 2) + ") + " + f(K.sobre, 1) + " / (" + f(g.t, 2) + " × " + f(g.ap, 2) + ") = " + f(K.sigma, 2) + " MPa ≤ " + f(K.fd, 2) + " MPa" + (K.graute ? ", com os furos do apoio grauteados do chão até a viga" : ", bloco sem graute") + ". N<sub>d</sub> é o que desce sobre o apoio: a viga, a parede, a laje e o que o arco tira do vão") ;
+  }
 
   function gerar(E, R, o) {
     o = o || {}; if (!E || !R || !arr(R.trechos).length) return { ok: false, motivo: "Calcule a alvenaria antes de gerar o memorial.", pendencias: [] };
@@ -96,22 +113,26 @@
     /* 6 vergas */
     h.push("<h2>6. Vergas</h2>");
     if (R.vergas.length) h.push("<p>Viga de canaletas grauteadas, biapoiada; vão efetivo = vão + a altura da verga, até 30 cm. A carga entra na posição real: laje, parede de cima e carga concentrada. A parede de cima só conta pelo triângulo de 45° quando é cheia sobre o vão inteiro e passa 30 cm de cada lado; trecho que termina dentro do vão entra com tudo o que traz. x de M<sub>d</sub> = 0,8·b·x·f<sub>d</sub>·(d − 0,4x) ≤ 0,45d; A<sub>s</sub> = M<sub>d</sub>/(f<sub>yd</sub>·z), mínimo 0,15% de b·h (viga-parede: braço de 2/3 da altura e mínimo 0,10% de b·d, com a compressão conferida pelo mesmo limite de x). Com duas fiadas ou mais, estribo mínimo de 0,07% a 0,14% de b·s, conforme o graute.</p>" +
-      tab(["Parede", "Pavimento", "Vão (m)", "Carga média (kN/m)", "Fiadas de canaleta", "M<sub>d</sub> (kN·m)", "A<sub>s</sub> (cm²)", "Ferro", "V<sub>d</sub> (kN)", "Estribo de um ramo", "Apoio (cm)", "Resultado"], R.vergas.map(function (v) {
-        return [esc(v.nome), nomePav(v.pav), f(v.vao, 2), f(v.g + v.q, 1), v.fiadas, f(v.Md, 2), v.As == null ? "" : f(v.As, 2), v.barras ? v.barras.texto : "", f(v.Vd, 1), v.estribo ? v.estribo.texto + " cm" : "dispensado", f(v.apoio * 100, 0), v.ok ? "passa" + (v.vigaParede ? " (viga-parede)" : "") + (v.cargaLocal ? "; tem carga concentrada" : "") : '<span class="ph">' + esc(v.motivo || "não passa") + "</span>"]; }), [2, 3, 4, 5, 6, 8, 10]));
+      tab(["Parede", "Pavimento", "Vão (m)", "Carga média (kN/m)", "Fiadas de canaleta", "M<sub>d</sub> (kN·m)", "A<sub>s</sub> (cm²)", "Ferro", "V<sub>d</sub> (kN)", "Estribo", "Apoio (cm)", "Resultado"], R.vergas.map(function (v) {
+        return [esc(v.nome), nomePav(v.pav), f(v.vao, 2), f(v.g + v.q, 1), v.tipo === "concreto" ? "viga de concreto " + f(v.viga.t * 100, 0) + " x " + f(v.h * 100, 0) : v.fiadas, f(v.Md, 2), v.tipo === "concreto" ? f(v.viga.tramo.trechos.positivo.AsReq, 2) : v.As == null ? "" : f(v.As, 2), v.barras ? v.barras.texto : "", f(v.Vd, 1), v.estribo ? v.estribo.texto + " cm" : "dispensado", f(v.apoio * 100, 0), v.ok ? "passa" + (v.vigaParede ? " (viga-parede)" : "") + (v.cargaLocal ? "; tem carga concentrada" : "") : '<span class="ph">' + esc(v.motivo || "não passa") + "</span>"]; }), [2, 3, 4, 5, 6, 8, 10]));
     else h.push("<p>Não há vão com verga.</p>");
+    var AX = dep("AlvArmacao", "./alvarmacao.js"), CX = dep("AlvCaderno", "./alvcaderno.js"), MT = o.montagem && o.montagem.ok ? o.montagem : null, VX = [], H2 = { tab: tab, eq: eq, f: f, esc: esc };
+    try { VX = AX && MT ? AX.vergas(MT) : []; } catch (e) { VX = []; }
+    R.vergas.filter(function (v) { return v.tipo === "concreto" && v.viga && v.viga.ok; }).forEach(function (v) { h.push(vigaConc(v, nomePav(v.pav), PV.length)); });
+    if (VX.length) h.push("<h3>Armação das vergas</h3><p>Uma peça de cada tipo, em centímetros. VC é viga de concreto, VG é verga de canaleta e CV é contraverga. O caderno de montagem traz as mesmas marcas nas elevações.</p>" + figuras(VX.map(function (q) { return { t: q.nome + ", " + q.titulo.toLowerCase() + ": " + q.vezes + (q.vezes > 1 ? " peças, " : " peça, ") + q.onde.join(", "), s: AX.svg(q) }; })) + AX.tabela(AX.elemVergas(VX), H2));
 
     /* 7 base */
     h.push("<h2>7. Carga na base, para a fundação</h2>" + tab(["Parede", "L (m)", "Permanente (kN/m)", "Variável (kN/m)", "Total (kN/m)", "Momento do vento e do desaprumo (kN·m)"], R.base.map(function (b) { return [esc(b.nome), f(b.L, 2), f(b.G, 1), f(b.Q, 1), "<b>" + f(b.total, 1) + "</b>", f(b.M, 1)]; }), [1, 2, 3, 4, 5]));
-    h.push("<p>Valores característicos, sem coeficiente de ponderação. Somar o peso do baldrame e da sapata no projeto de fundações.</p>");
+    h.push("<p>Valores característicos, sem coeficiente de ponderação." + (o.fundacao && o.fundacao.quant ? " O peso da fundação entra no item 7.1." : " Somar o peso do baldrame e da sapata no projeto de fundações.") + "</p>");
     var q = R.equilibrio; h.push(eq("Conferência: entrou G + Q = " + f(q.aplicadoG + q.aplicadoQ, 1) + " kN; chegou à base " + f(q.baseG + q.baseQ, 1) + " kN; diferença " + f(Math.abs(q.dif), 3) + " kN"));
 
-    var FU = o.fundacao && o.fundacao.quant ? o.fundacao : null; if (FU) { var FX = global.AlvFundacaoMem || (typeof require === "function" ? require("./alvfundacaomem.js") : null); if (FX) h.push(FX.html(FU, { tab: tab, eq: eq, f: f, esc: esc })); if (!FU.ok) pend.push("A fundação não passa."); }
+    var FU = o.fundacao && o.fundacao.quant ? o.fundacao : null; if (FU) { var FX = global.AlvFundacaoMem || (typeof require === "function" ? require("./alvfundacaomem.js") : null); if (FX) { var DT = null; if (AX && CX && CX.detalheFund) { try { DT = CX.detalheFund(MT || { pavs: [] }, FU, []); } catch (e) { DT = null; } } h.push(FX.html(FU, { tab: tab, eq: eq, f: f, esc: esc, det: DT && DT.ok ? DT : null, arm: AX, figuras: figuras })); } if (!FU.ok) pend.push("A fundação não passa."); }
 
     if (o.fogo && o.fogo.linhas) { var FG = global.AlvFogo || (typeof require === "function" ? require("./alvfogo.js") : null); if (FG) h.push(FG.html(o.fogo, { tab: tab, esc: esc })); if (!o.fogo.ok) pend.push("A resistência ao fogo tem parede a resolver."); }
     /* 8 limites */
     h.push("<h2>8. O que conferir e o que este cálculo não verifica</h2>");
     if (R.avisos.length || arr(o.avisosModelo).length) h.push('<div class="av"><ul>' + arr(o.avisosModelo).concat(R.avisos).map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></div>");
-    h.push("<p>Não verificado aqui: " + R.naoVerificado.filter(function (t) { return !FU || !/^fundação/.test(t); }).map(esc).join("; ") + ".</p>");
+    h.push("<p>Não verificado aqui: " + R.naoVerificado.filter(function (t) { return (!FU || !/^fundação/.test(t)) && (!(o.fogo && o.fogo.linhas) || !/^incêndio/.test(t)); }).map(esc).join("; ") + ".</p>");
     h.push("<ul><li>Não abrir canaleta nem rasgo horizontal em parede estrutural. Tubo de água e esgoto passa em parede de vedação ou shaft; eletroduto passa na vertical, pelos furos.</li><li>Ferro da alvenaria: diâmetro máximo de 25 mm e no máximo 8% da área do furo, contando a emenda. Cobrimento de graute de pelo menos 15 mm.</li><li>Controle: ensaio de bloco, argamassa, graute e prisma antes e durante a obra.</li></ul>");
     /* 9 os mesmos números em cores (js/alvmapa.js); a do deslocamento traz a conta e o limite */
     var MP = global.AlvMapa || (typeof require === "function" ? (function () { try { return require("./alvmapa.js"); } catch (e) { return null; } })() : null), nr = 9;

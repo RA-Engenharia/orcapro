@@ -35,7 +35,8 @@
   function rBolsa(dn) { return ((dn > 0 ? dn : 100) + 16) / 2000; }   // hid:ok meia DN + 8 mm (mm → m)
   function tipoLegado(famId, tipoId) {
     var H = dep("HidFamilias", "./hidfamilias.js"), f = H && H.porId ? H.porId(famId) : null;
-    return !!(f && arr(f.tipos).some(function (t) { return t.id === tipoId && t.legado; }));
+    /* ⚠ "-ficha" substituído por outro "-ficha" fica escondido, mas as bocas dele continuam vindo dos parâmetros: o conserto vale */
+    return !!(f && !/-ficha$/.test(String(tipoId)) && arr(f.tipos).some(function (t) { return t.id === tipoId && t.legado; }));
   }
   /* "vai de A a B m", ou "só A m" quando a faixa é um ponto só */
   function faixa(a, b) { return Math.abs(b - a) < 0.0005 ? "só " + m3(a) + " m" : "vai de " + m3(a) + " a " + m3(b) + " m"; }   // hid:ok 0,5 mm = metade da casa de 1 mm do texto (formatação)

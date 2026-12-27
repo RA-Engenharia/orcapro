@@ -347,12 +347,14 @@
     /* vigas */
     res.vigas.forEach(function (v) {
       var w = v.w, p, b = v.b * 100, h, d, f1, f2, cis, estr, tenta, fl, inf, sup, bom; if (v.erro) { R.erros.push("Parede " + w.nome + ": " + v.erro); return; }
-      var hIni = v.h; for (tenta = 0; tenta < 14; tenta++) {
-        h = v.h * 100; d = h - cob - 1.3; f1 = flex(b, h, d, GAMA * v.Mi * 100, mat); f2 = flex(b, h, d, GAMA * v.Ms * 100, mat); cis = CV().cisalhamento({ bw: b, h: h, d: d }, GAMA * v.V, mat, {});
+      var hIni = v.h, cgi = 1.3, phiE = 6.3; for (tenta = 0; tenta < 30; tenta++) {
+        h = v.h * 100; d = h - cob - cgi; f1 = flex(b, h, d, GAMA * v.Mi * 100, mat); f2 = flex(b, h, d, GAMA * v.Ms * 100, mat); cis = CV().cisalhamento({ bw: b, h: h, d: d }, GAMA * v.V, mat, {});
         var mn = CV().asMin({ bw: b, h: h, d: d, dl: 4 }, mat, { mesaComprimida: false }).As; bom = f1.ok && f2.ok && cis.ok;
-        if (bom) { inf = CV().escolherBarras(Math.max(f1.As, mn), b, cob, 6.3, 19, { phiMin: 8, phiMax: 20 }); sup = CV().escolherBarras(Math.max(f2.As, mn), b, cob, 6.3, 19, { phiMin: 8, phiMax: 20 }); estr = CV().escolherEstribo(cis.AswS, b, cis.smax, { aco: "CA60" }); bom = inf.ok && sup.ok && estr.ok && inf.nCamadas < 3; }
+        if (bom) { inf = CV().escolherBarras(Math.max(f1.As, mn), b, cob, phiE, 19, { phiMin: 8, phiMax: 20 }); sup = CV().escolherBarras(Math.max(f2.As, mn), b, cob, phiE, 19, { phiMin: 8, phiMax: 20 }); estr = CV().escolherEstribo(cis.AswS, b, cis.smax, { aco: "CA60" }); bom = inf.ok && sup.ok && estr.ok && inf.nCamadas < 3;
+          /* o ferro em duas camadas (ou o estribo mais grosso) sobe o centro das barras: refaz a conta com a altura útil de verdade (revisão de 27/12/2026: passava até 5%) */
+          if (bom) { var cgR = Math.max(inf.acg, sup.acg) - cob; if (cgR > cgi + 0.02 || estr.phi > phiE + 0.01) { cgi = Math.max(cgi, cgR); phiE = Math.max(phiE, estr.phi); bom = false; continue; } } }
         if (bom && v.vao > 0) { fl = CV().flecha({ bw: b, h: h, d: d, dl: 4 }, inf.AsEf, sup.AsEf, Math.max(v.MiS, 0.01) * 100, mat, { aElastica: v.fl * 100, L: v.vao * 100, limite: "alvenaria" }); bom = fl.ok && fl.razao <= 1.0001; }
-        if (bom || num(op.vigaH, 0)) break; v.fl *= Math.pow(v.h / (v.h + 0.05), 3); v.h = r3(v.h + 0.05);
+        if (bom || num(op.vigaH, 0)) break; v.fl *= Math.pow(v.h / (v.h + 0.05), 3); v.h = r3(v.h + 0.05); cgi = 1.3; phiE = 6.3; bom = false;
       }
       p = { id: w.id, nome: w.nome, tipo: "baldrame", t: w.t, L: w.L, b: v.b, h: v.h, d: d / 100, vao: r2(v.vao), Mi: r2(v.Mi), Ms: r2(v.Ms), V: r2(v.V), inf: inf && inf.ok ? { ok: true, n: inf.n, phi: inf.phi, As: inf.AsEf, texto: inf.n + " Ø " + br(inf.phi, inf.phi % 1 ? 1 : 0) } : null, sup: sup && sup.ok ? { ok: true, n: sup.n, phi: sup.phi, As: sup.AsEf, texto: sup.n + " Ø " + br(sup.phi, sup.phi % 1 ? 1 : 0) } : null, estribo: estr && estr.ok ? { phi: estr.phi, s: estr.s, texto: "Ø " + br(estr.phi, estr.phi % 1 ? 1 : 0) + " a cada " + br(estr.s, estr.s % 1 ? 1 : 0) + " cm" } : null, flecha: fl && fl.ok ? r2(fl.at * 10) : null, flechaLim: fl && fl.ok ? r2(fl.limite * 10) : null, a: pt(w, 0), b1: pt(w, w.L), apoios: v.aps.map(function (a) { return r3(a.x); }) };
       p.hIni = hIni; hs[w.id] = v.h; p.uso = fl && fl.ok ? fl.razao : (bom ? 0 : 1); if (!bom) R.erros.push("Viga da parede " + w.nome + ": " + br(v.b * 100, 0) + " x " + br(v.h * 100, 0) + " cm não passa no vão de " + br(v.vao, 2) + " m. Diminua a distância entre blocos ou aumente a viga."); R.pecas.push(p);
@@ -362,18 +364,41 @@
     res.nos.forEach(function (n, i) {
       var k = n.precisa, B, bl;
       if (k > 2) { R.erros.push("O bloco em " + n.ws.map(function (q) { return q.w.nome; }).join(" e ") + " recebe " + br(n.R, 0) + " kN: passa de duas estacas de " + br(Pest, 0) + " kN mesmo com os blocos mais próximos. Use estaca de maior carga."); k = 2; }
-      B = blocoGeo(k, dE, est, bvig); var N = Math.max(n.R, n.RwMax) + G_CONC * B.A * B.B * B.h; bl = blocoFerro(k, N, B, dE, bvig, mat); bl.n = i + 1; bl.nome = "B" + (i + 1); bl.p = n.p; bl.estacas = k; bl.R = r2(n.R); bl.Rvento = nc ? r2(n.RwMax) : null; bl.porEstaca = r2((n.R + G_CONC * B.A * B.B * B.h) / k); bl.uso = Math.max(bl.porEstaca / Pest, nc ? (n.RwMax + G_CONC * B.A * B.B * B.h) / k / PestW : 0); bl.dir = n.ws[0].w.dir; bl.paredes = n.ws.map(function (q) { return q.w.nome; });
+      B = blocoGeo(k, dE, est, bvig); var N = Math.max(n.R, n.RwMax) + G_CONC * B.A * B.B * B.h; bl = blocoFerro(k, N, B, dE, bvig, mat); bl.n = i + 1; bl.nome = "B" + (i + 1); bl.p = n.p; bl.estacas = k; bl.R = r2(n.R); bl.Rvento = nc ? r2(n.RwMax) : null; bl.porEstaca = r2((n.R + G_CONC * B.A * B.B * B.h) / k); bl.uso = Math.max(bl.porEstaca / Pest, nc ? (n.RwMax + G_CONC * B.A * B.B * B.h) / k / PestW : 0); bl.nMax = r2((Math.max(n.R, nc ? n.RwMax : 0) + G_CONC * B.A * B.B * B.h) / k); bl.dir = n.ws[0].w.dir; bl.paredes = n.ws.map(function (q) { return q.w.nome; });
       if (bl.uso > 1.0005 && n.precisa <= 2) R.erros.push("Bloco " + bl.nome + ": a estaca recebe " + br(bl.uso * 100, 0) + "% do que pode. Aproxime os blocos ou use estaca de maior carga.");
       if (!bl.ok) R.erros.push("Bloco " + bl.nome + ": " + bl.motivo); if (bl.esmaga) R.esmaga = true;
       if (n.Rmenor < 0) R.erros.push("Bloco " + bl.nome + " (" + bl.paredes.join(" e ") + "): com vento ele é puxado para cima com " + br(-n.Rmenor, 0) + " kN. A estaca precisa ser calculada para arrancamento, o que este cálculo não faz.");
       R.blocos.push(bl);
     });
-    R.nEstacas = R.blocos.reduce(function (s, b) { return s + b.estacas; }, 0); R.estaca = { d: dE, carga: Pest }; R.carga = r2(res.nos.reduce(function (s, n) { return s + n.R; }, 0)); R.uso = Math.max.apply(null, R.blocos.map(function (b) { return b.uso; }).concat([0]));
+    R.nEstacas = R.blocos.reduce(function (s, b) { return s + b.estacas; }, 0); R.estaca = { d: dE, carga: Pest };
+    R.estaca.ferro = estacaFerro(est, dE, Math.max.apply(null, R.blocos.map(function (b) { return b.nMax; }).concat([0])));
+    if (R.estaca.ferro && !R.estaca.ferro.ok) R.erros.push(R.estaca.ferro.motivo);
+    if (R.estaca.ferro && R.estaca.ferro.curta) R.avisos.push("A estaca tem menos de " + br(R.estaca.ferro.Lmin, 1) + " m, o comprimento mínimo do ferro na NBR 6122, Tabela 4: o arranque sai do tamanho dela."); R.carga = r2(res.nos.reduce(function (s, n) { return s + n.R; }, 0)); R.uso = Math.max.apply(null, R.blocos.map(function (b) { return b.uso; }).concat([0]));
     var bv = {}; R.pecas.forEach(function (p) { bv[br(p.b * 100, 0) + " x " + br(p.h * 100, 0)] = 1; }); if (Object.keys(bv).length > 2) R.avisos.push("As vigas saíram com " + Object.keys(bv).length + " seções diferentes. Para facilitar a fôrma, fixe a altura da viga.");
     var dv = R.blocos.filter(function (b, i) { return res.nos[i].desv > 0.1; }); if (dv.length) R.avisos.push("No bloco " + dv.map(function (b) { return b.nome; }).join(", ") + " chegam vigas com eixos afastados até 30 cm: conferir a excentricidade no detalhamento do bloco.");
     if (R.blocos.some(function (b) { return b.estacas === 1; })) R.avisos.push("Bloco de uma estaca só tem travamento pelas vigas: manter vigas nas duas direções em todo bloco, ou prever estaca com armadura para o desvio de execução (NBR 6122, 8.5.6).");
     R.hs = hs; R.ok = !R.erros.length; return R;
   }
+  /* O FERRO DA ESTACA (NBR 6122:2022, 8.6.3 e Tabela 4; anexos G e I). Só comprimida e abaixo da tensão da tabela, a estaca moldada no local leva o
+     arranque: 0,4% da seção, em 2 m (escavada, Strauss) ou 4 m (hélice), contando o trecho dentro do bloco, sem estribo. Acima da tensão ela é armada
+     inteira, como pilar sem excentricidade, com o γc da tabela (concreto C25 ou C30, agressividade I e II). A pré-moldada vem armada do fabricante. */
+  function estacaFerro(est, dE, N) {
+    var t = String((est && est.tipo) || "escavada"); if (t === "cravada" || !(dE > 0)) return null;
+    var he = t === "helice", o = { ok: true, tipo: he ? "helice" : "escavada", Lmin: he ? 4 : 2, sigLim: he ? 6 : 5, fck: he ? 30 : 25, gc: he ? 2.7 : 3.1, cob: 5, N: r2(N) }, Ac = Math.PI * dE * dE / 4 * 1e4, L = num(est && est.L, 0);
+    o.sig = r2(N / Ac * 10); o.inteira = N / Ac * 10 > o.sigLim + 1e-9; o.AsMin = r2(0.004 * Ac); o.As = 0.004 * Ac;
+    if (o.inteira) { var s = 0.85 * o.fck / 10 / o.gc; o.As = Math.max(o.As, (GAMA * N - s * Ac) / (42 - s)); }   /* 42 kN/cm²: aço no encurtamento de 0,2% */
+    var m = null; [10, 12.5, 16, 20].forEach(function (p) {
+      var n = Math.max(o.inteira ? 6 : 4, Math.ceil(o.As / areaB(p) - 1e-9)), rr = dE * 50 - o.cob - (o.inteira ? 0.63 : 0) - p / 20; if (!(rr > 0) || 2 * rr * Math.sin(Math.PI / n) < p / 10 + Math.max(2, p / 10)) return;
+      if (!m || n * areaB(p) < m.As - 1e-9) m = { n: n, phi: p, As: n * areaB(p), raio: rr };
+    });
+    if (!m || o.As > 0.04 * Ac) { o.ok = false; o.motivo = "A estaca de Ø " + br(dE * 100, 0) + " cm recebe " + br(N, 0) + " kN (" + br(o.sig, 1) + " MPa) e o ferro necessário não cabe nela. Use estaca de diâmetro maior ou aproxime os blocos."; return o; }
+    o.n = m.n; o.phi = m.phi; o.AsEf = r2(m.As); o.raio = m.raio; o.As = r2(o.As);
+    if (o.inteira) o.estribo = { phi: 6.3, s: Math.floor(Math.min(20, dE * 100, 1.2 * m.phi)) };
+    o.L = o.inteira ? (L > 0 ? L : null) : o.Lmin; if (!o.inteira && L > 0 && L < o.Lmin) o.curta = true;
+    o.texto = m.n + " Ø " + br(m.phi, m.phi % 1 ? 1 : 0) + (o.inteira ? " na estaca inteira, estribo Ø 6,3 a cada " + o.estribo.s + " cm" : ", arranque de " + br(o.Lmin, 2) + " m"); return o;
+  }
+  /* quilos de ferro de uma estaca; H = trecho dentro do bloco (m) */
+  function estacaKg(f, L, H, dE) { if (!f || !f.ok) return 0; var c = f.inteira ? num(L, 0) - 0.1 + H : Math.min(f.Lmin, L > 0 ? L - 0.1 + H : f.Lmin); return 0.785 * (f.n * areaB(f.phi) * Math.max(0, c) + (f.estribo && L > 0 ? areaB(6.3) * (Math.PI * (dE - 0.1) + 0.15) * (Math.floor((L - 0.1) * 100 / f.estribo.s) + 1) : 0)); }
   /* medidas do bloco: 1 ou 2 estacas (de 3 em diante só estima o peso para a conta) */
   function blocoGeo(k, dE, est, bv) {
     var f = num(est && est.folga, 0.1), e = k > 1 ? sobe(Math.max(num(est && est.espacamento, 0), 3 * dE), 0.05) : 0, B = sobe(Math.max(dE + 2 * f, bv + 0.05), 0.05), ae = Math.sqrt(Math.PI) / 2 * dE, dl = Math.max(0.05, ae / 5), d, h;
@@ -478,7 +503,7 @@
   }
   /* o eixo da peça já com as pontas acertadas */
   function eixo(p) { var b = p.b1 || p.b, a = p.a, L = Math.sqrt(Math.pow(b[0] - a[0], 2) + Math.pow(b[1] - a[1], 2)) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; return { a: [r3(a[0] - u[0] * p.e0), r3(a[1] - u[1] * p.e0)], b: [r3(b[0] + u[0] * p.e1), r3(b[1] + u[1] * p.e1)], L: L + p.e0 + p.e1 }; }
-  /* concreto, lastro, fôrma e aço (comprimento de projeto mais 10% de emendas e dobras; a armadura da estaca não entra) */
+  /* concreto, lastro, fôrma e aço (comprimento de projeto mais 10% de emendas e dobras; com o ferro da estaca moldada no local) */
   function quantidades(R, op) {
     var q = { concreto: 0, lastro: 0, forma: 0, estacas: 0, aco: 0 }, L = 0.05, KG = 0.785, cob = num(op.cob, 4) / 100;
     function kg(cm2) { return cm2 * KG * 1.1; }   /* cm² corridos por 1 m */
@@ -488,26 +513,32 @@
       R.pecas.forEach(function (p) { var C = eixo(p).L; q.concreto += p.b * p.h * C; q.lastro += p.b * L * C; q.forma += 2 * p.h * C; p.aco = kg((p.inf ? p.inf.As : 0) + (p.sup ? p.sup.As : 0)) * C + (p.estribo ? kg(areaB(p.estribo.phi)) * 2 * (p.b + p.h - 4 * cob + 0.1) * C / (p.estribo.s / 100) : 0); q.aco += p.aco; p.taxaAco = p.aco / (p.b * p.h * C); });
       arr(R.blocos).forEach(function (b) { var V = b.A * b.B * b.h; q.concreto += V; q.lastro += b.A * b.B * L; q.forma += 2 * (b.A + b.B) * b.h; q.estacas += b.estacas;
         /* 1 estaca: estribos deitados e em pé nas duas direções; 2 estacas: tirante, ferro de cima, pele e estribos em pé */
-        b.aco = b.estacas === 1 ? kg(areaB(6.3)) * (b.nEst * 2 * (b.A + b.B - 4 * cob) + 2 * Math.ceil(b.A / 0.15) * 2 * (b.B + b.h - 4 * cob)) : kg((b.principal ? b.principal.As : 0) + (b.superior && b.superior.ok ? b.superior.As : 0)) * (b.A + 2 * b.h) + (b.pele ? kg(areaB(b.pele.phi)) * (Math.ceil(b.h * 100 / b.pele.s) * 2 * (b.A + b.B - 4 * cob) + Math.ceil(b.A * 100 / b.pele.s) * 2 * (b.B + b.h - 4 * cob)) : 0);
-        q.aco += b.aco; b.taxaAco = b.aco / V; });
+        b.aco = b.estacas === 1 ? kg(areaB(6.3)) * (b.nEst * 2 * (b.A + b.B - 4 * cob) + 2 * (Math.ceil((b.A - 2 * cob) / 0.15 - 1e-9) + 1) * 2 * (b.B + b.h - 4 * cob)) : kg((b.principal ? b.principal.As : 0) + (b.superior && b.superior.ok ? b.superior.As : 0)) * (b.A + 2 * b.h) + (b.pele ? kg(areaB(b.pele.phi)) * (Math.ceil(b.h * 100 / b.pele.s) * 2 * (b.A + b.B - 4 * cob) + Math.ceil(b.A * 100 / b.pele.s) * 2 * (b.B + b.h - 4 * cob)) : 0);
+        q.aco += b.aco; b.taxaAco = b.aco / V; var ke = 1.1 * estacaKg(R.estaca.ferro, num((op.estaca || {}).L, 0), b.h - cob - 0.03, R.estaca.d); q.aco += ke * b.estacas; R.estaca.kg = r2(ke); });
     }
     Object.keys(q).forEach(function (k) { q[k] = r2(q[k]); }); R.quant = q;
   }
   /* A FUNDAÇÃO NO MODELO: as mesmas peças do comando Fundação (js/bimfundacao.js), com nome fixo por posição, para refazer por cima da anterior.
      ctx = { y0: cota do pé da parede, nivelId, elev: cota desse nível, antigas: [ids "alvfu-…" que já estão no desenho] } */
   function ops(R, ctx) {
-    ctx = ctx || {}; if (!R || !R.quant) return { ok: false, motivo: "Calcule a fundação primeiro.", ops: [] }; var o = [], usadas = {}, base = ctx.nivelId != null ? {} : null, y0 = num(ctx.y0, 0), e0 = ctx.nivelId != null ? num(ctx.elev, y0) : y0;
+    ctx = ctx || {}; if (!R || !R.quant) return { ok: false, motivo: "Calcule a fundação primeiro.", ops: [] }; var o = [], usadas = {}, det = ctx.det && ctx.det.ok ? ctx.det : null, armas = [], base = ctx.nivelId != null ? {} : null, y0 = num(ctx.y0, 0), e0 = ctx.nivelId != null ? num(ctx.elev, y0) : y0;
     var est = (R.op || {}).estaca || {}, hv = 0; if (R.tipo === "baldrame" && !(num(est.L, 0) >= 0.3)) return { ok: false, motivo: "Informe o comprimento da estaca para desenhar.", ops: [] };
-    function poe(id, c) { var k, x = { op: "fundacao", id: "alvfu-" + id, x: null, z: null, x1: null, z1: null, giro: null, contorno: null, largura: null, comprimento: null, altura: null, alturaBase: null, larguraTopo: null, comprimentoTopo: null, nEstacas: null, diametro: null, comprimentoEstaca: null, espacamento: null, taxaAcoEstaca: null, lastro: 0.05, fck: num((R.op || {}).fck, 25) }; if (base) x.nivelId = String(ctx.nivelId); else { x.nivelId = null; x.base = r3(y0); } for (k in c) x[k] = c[k]; x.deslocTopo = r3(num(c.deslocTopo, 0) + y0 - e0); if (x.taxaAco != null) x.taxaAco = Math.round(x.taxaAco * 10) / 10; usadas[x.id] = 1; o.push(x); }
-    if (R.tipo === "radier") poe("r1", { tipoFundacao: "radier", contorno: R.contorno.map(function (p) { return { x: p[0], z: p[1] }; }), altura: R.h, taxaAco: R.taxaAco });
-    else R.pecas.forEach(function (p, i) { var x = eixo(p); if (x.L < 0.1) return; hv = Math.max(hv, p.h); poe("p" + (i + 1), { tipoFundacao: R.tipo, x: x.a[0], z: x.a[1], x1: x.b[0], z1: x.b[1], largura: p.A || p.b, altura: p.h, deslocTopo: -R.prof, taxaAco: p.taxaAco }); });
+    function poe(id, c, k0) { var k, x = { op: "fundacao", id: "alvfu-" + id, x: null, z: null, x1: null, z1: null, giro: null, contorno: null, largura: null, comprimento: null, altura: null, alturaBase: null, larguraTopo: null, comprimentoTopo: null, nEstacas: null, diametro: null, comprimentoEstaca: null, espacamento: null, taxaAcoEstaca: null, lastro: 0.05, fck: num((R.op || {}).fck, 25) }; if (base) x.nivelId = String(ctx.nivelId); else { x.nivelId = null; x.base = r3(y0); } for (k in c) x[k] = c[k]; x.deslocTopo = r3(num(c.deslocTopo, 0) + y0 - e0); if (x.taxaAco != null) x.taxaAco = Math.round(x.taxaAco * 10) / 10; usadas[x.id] = 1; o.push(x); arma(x, k0); }
+    /* A ARMADURA vai junto (27/12/2026): o mesmo ferro da folha, guardado na peça para aparecer no 3D. Texto fora do limite do editor não entra: um item recusado derrubaria o desenho inteiro */
+    function arma(x, d) {
+      var A = global.BimArmadura || (typeof require === "function" ? require("./bimarmadura.js") : null), q, m = {}, k; if (!A) return;
+      if (d && d.arm) { for (k in x) m[k] = x[k]; m.tipo = "fundacao"; q = A.op(x.id, d.arm, A.medidas(m)); if (A.validaOp(q) === true) { armas.push(q); return; } }
+      if (arr(ctx.antigas).indexOf(x.id) >= 0) armas.push(A.op(x.id, null));
+    }
+    if (R.tipo === "radier") poe("r1", { tipoFundacao: "radier", contorno: R.contorno.map(function (p) { return { x: p[0], z: p[1] }; }), altura: R.h, taxaAco: R.taxaAco }, det && det.radier);
+    else R.pecas.forEach(function (p, i) { var x = eixo(p); if (x.L < 0.1) return; hv = Math.max(hv, p.h); poe("p" + (i + 1), { tipoFundacao: R.tipo, x: x.a[0], z: x.a[1], x1: x.b[0], z1: x.b[1], largura: p.A || p.b, altura: p.h, deslocTopo: -R.prof, taxaAco: p.taxaAco }, det && det.porPeca[i]); });
     /* o bloco fica com o fundo pelo menos 10 cm abaixo do fundo da viga, para a viga entrar nele */
-    arr(R.blocos).forEach(function (b, i) { poe("b" + (i + 1), { tipoFundacao: "bloco", x: b.p[0], z: b.p[1], giro: Math.round(Math.atan2(b.dir[1], b.dir[0]) * 18000 / Math.PI) / 100, largura: b.A, comprimento: b.B, altura: b.h, nEstacas: b.estacas, diametro: R.estaca.d, comprimentoEstaca: num(est.L, 0), espacamento: b.e || null, deslocTopo: -R.prof - Math.max(0, r3(hv + 0.1 - b.h)), taxaAco: b.taxaAco }); });
+    arr(R.blocos).forEach(function (b, i) { poe("b" + (i + 1), { tipoFundacao: "bloco", x: b.p[0], z: b.p[1], giro: Math.round(Math.atan2(b.dir[1], b.dir[0]) * 18000 / Math.PI) / 100, largura: b.A, comprimento: b.B, altura: b.h, nEstacas: b.estacas, diametro: R.estaca.d, comprimentoEstaca: num(est.L, 0), taxaAcoEstaca: R.estaca.kg ? Math.round(R.estaca.kg / (Math.PI * R.estaca.d * R.estaca.d / 4 * num(est.L, 1)) * 10) / 10 : null, espacamento: b.e || null, deslocTopo: -R.prof - Math.max(0, r3(hv + 0.1 - b.h)), taxaAco: b.taxaAco }, det && det.porBloco[i]); });
     var ap = arr(ctx.antigas).filter(function (id) { return /^alvfu-/.test(String(id)) && !usadas[id]; }).map(function (id) { return { op: "apagar", id: id }; });
-    return { ok: true, ops: ap.concat(o), novas: o.length, apagadas: ap.length };
+    return { ok: true, ops: ap.concat(o, armas), armadas: armas.filter(function (q) { return q.arm; }).length, novas: o.length, apagadas: ap.length };
   }
 
-  var AlvFundacao = { doCalculo: doCalculo, calcular: calcular, preparar: preparar, secaoCorrida: secaoCorrida, blocoGeo: blocoGeo, blocoFerro: blocoFerro, ops: ops, eixo: eixo, nosDe: nosDe, FONTE: FONTE, K_VENTO: K_VENTO };
+  var AlvFundacao = { doCalculo: doCalculo, calcular: calcular, preparar: preparar, secaoCorrida: secaoCorrida, blocoGeo: blocoGeo, blocoFerro: blocoFerro, estacaFerro: estacaFerro, ops: ops, eixo: eixo, nosDe: nosDe, FONTE: FONTE, K_VENTO: K_VENTO };
   global.AlvFundacao = AlvFundacao;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvFundacao;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

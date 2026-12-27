@@ -398,7 +398,10 @@
      origem = eixo do esgoto no piso; parede em z = −Esgoto_parede. */
   function geoBacia(P, q, comCaixa) {
     var L = P.L, A = P.C, Hb = P.Hb, zW = -P.Ep, N = q.N, partes = [], lo = parte("louca", "Bacia", LOUCA), an = [], o;
-    function S(h, hw, dF, dB, oo) { return sec(Hb * h, L * hw, dF, dB, oo, N); }
+    /* formato RETO (26/12/2026, Celite 54361/54359/66353 — foto do catálogo): as mesmas cotas, com os cantos da bacia e do
+       assento quase em esquadro. Só muda o expoente da superelipse; largura, comprimento e altura seguem os do desenho. */
+    function RQ(oo) { if (!(P.reto > 0.5)) return oo; var c = {}, k; for (k in oo) c[k] = oo[k]; c.pF = (c.pF || 2) * 1.9; c.pB = (c.pB || c.pF) * 1.6; if (c.af) c.af = c.af * 0.35; return c; }
+    function S(h, hw, dF, dB, oo) { return sec(Hb * h, L * hw, dF, dB, RQ(oo), N); }
     var O, I, rimTopo;
     if (comCaixa) {
       /* Azálea 91353: E = A + 15 mm (a caixa fica a 15 mm da parede); perfil lateral e frontal medidos no desenho */
@@ -461,7 +464,7 @@
     [-1, 1].forEach(function (s) { torno(lo.m, [[0.011, 0], [0.011, 0.004], [0.008, 0.011], [0, 0.013]], Math.max(6, q.n - 6), { c: [s * L * 0.26, Hb * 0.04, comCaixa ? zW + (A + 0.015) * 0.3 : zW + A * 0.4], eixo: [s, 0.4, 0] }); });
     partes.push(lo);
     /* assento: contorno = borda O recuada 3 mm; na caixa acoplada ele começa na frente da caixa */
-    var Os = comCaixa ? sec(Hb, L * 0.49, A + 0.012, P.Pc + 0.04, { zW: zW, pF: 2.35, pB: 3.2, af: 0.16 }, N) : reduz(rimTopo, 0.995);
+    var Os = comCaixa ? sec(Hb, L * 0.49, A + 0.012, P.Pc + 0.04, RQ({ zW: zW, pF: 2.35, pB: 3.2, af: 0.16 }), N) : reduz(rimTopo, 0.995);
     Os = Os.map(function (p) { return [p[0], Hb, p[2]]; });
     var Is = I.map(function (p) { return [p[0], Hb, p[2]]; }), zD = comCaixa ? zW + P.Pc + 0.05 : zW + A * 0.2 + 0.03;
     assentoTampa(partes, Os, Is, P.aberta > 0.5, q, [Hb, zD]);
@@ -473,11 +476,20 @@
         anelRR(Ht - hT - 0.01, 0, z0 + Pc / 2, L * 0.49, Pc / 2, 0.035, kk), Q(anelRR(Ht - hT, 0, z0 + Pc / 2, L * 0.488, Pc / 2 - 0.002, 0.034, kk), true)]);
       caixaR(cx.m, { x0: -L * 0.52, x1: L * 0.52, y0: Ht - hT, y1: Ht, z0: z0 - 0.003, z1: z0 + Pc + 0.027, r: Math.min(0.016, hT * 0.4), rad: 0.04 }, { k: Math.max(1, q.k - 1), kv: Math.max(1, q.kv - 1) });
       partes.push(cx);
-      var bt = parte("botao", "Acionamento duplo", CROMO), zb = z0 + (Pc + 0.027) / 2;
-      torno(bt.m, [[0.021, 0], [0.021, 0.003], [0.019, 0.005], [0, 0.005]], q.n + 4, { c: [0, Ht - 0.001, zb] });
-      caixaR(bt.m, { x0: -0.017, x1: -0.0015, y0: Ht + 0.003, y1: Ht + 0.0065, z0: zb - 0.014, z1: zb + 0.014, r: 0.0012, rad: 0.009 }, { k: 2, kv: 1 });
-      caixaR(bt.m, { x0: 0.0015, x1: 0.017, y0: Ht + 0.003, y1: Ht + 0.0065, z0: zb - 0.014, z1: zb + 0.014, r: 0.0012, rad: 0.009 }, { k: 2, kv: 1 });
-      partes.push(bt);
+      var zb = z0 + (Pc + 0.027) / 2;
+      if (P.alavanca > 0.5) {
+        /* alavanca de descarga na frente da caixa, à esquerda de quem olha (foto da Celite 54361/54359) */
+        var al = parte("botao", "Alavanca de descarga", CROMO), xa = -L * 0.34, ya = Ht - hT - 0.055, za = z0 + Pc;
+        canopla(al.m, [xa, ya, za - 0.002], [0, 0, 1], 0.019, 0.01, q.n);
+        tubo(al.m, [[xa, ya, za], [xa, ya, za + 0.022], [xa + 0.062, ya - 0.004, za + 0.022]], 0.0065, 5, { rc: 0.008, arco: 2 });
+        partes.push(al);
+      } else {
+        var bt = parte("botao", "Acionamento duplo", CROMO);
+        torno(bt.m, [[0.021, 0], [0.021, 0.003], [0.019, 0.005], [0, 0.005]], q.n + 4, { c: [0, Ht - 0.001, zb] });
+        caixaR(bt.m, { x0: -0.017, x1: -0.0015, y0: Ht + 0.003, y1: Ht + 0.0065, z0: zb - 0.014, z1: zb + 0.014, r: 0.0012, rad: 0.009 }, { k: 2, kv: 1 });
+        caixaR(bt.m, { x0: 0.0015, x1: 0.017, y0: Ht + 0.003, y1: Ht + 0.0065, z0: zb - 0.014, z1: zb + 0.014, r: 0.0012, rad: 0.009 }, { k: 2, kv: 1 });
+        partes.push(bt);
+      }
     }
     if (P.metais > 0.5) {
       var mt = parte("ligacao", comCaixa ? "Registro e engate flexível" : "Tubo de ligação", CROMO, true), ax = P.Al, ay = P.Aa;
@@ -527,7 +539,7 @@
     return { yFundo: Hb - Hc + 0.022, zValv: zW + A * 0.37, y0: Hb - Hc };
   }
   /* coluna Azálea 91201: estreita no meio, alarga no pé e no topo; fundo a 0,245·A da parede */
-  function colunaLav(m, A, zW, yTopo, Rc, suspensa, q) {
+  function colunaLav(m, A, zW, yTopo, Rc, suspensa, q, reta) {
     var N = q.N, o = { zW: zW, pF: 2.4, pB: 6 };
     function C(h, kw, dF) { return sec(h, Rc * kw, dF, A * 0.245, o, N); }
     if (suspensa) {
@@ -535,27 +547,43 @@
       loft(m, [C(y0, 1.4, A * 0.5), C(y0 + 0.008, 1.55, A * 0.53), C(y0 + 0.06, 1.68, A * 0.56), C(yTopo - 0.12, 1.95, A * 0.6), C(yTopo, 2.3, A * 0.65)]);
       return;
     }
+    /* coluna RETA (Celite 12201, foto e desenho do catálogo, pág. 22): meia cana sem cintura nem pé aberto, só o canto de baixo arredondado */
+    if (reta) { loft(m, [Q(C(0, 1.27, A * 0.56), true), C(0.012, 1.36, A * 0.58), C(yTopo * 0.82, 1.36, A * 0.58), C(yTopo, 1.55, A * 0.65)]); return; }
     loft(m, [Q(C(0, 1.52, A * 0.59), true), C(0.02, 1.52, A * 0.59), C(0.06, 1.25, A * 0.57), C(yTopo * 0.35, 0.975, A * 0.56), C(yTopo * 0.8, 1.15, A * 0.6), C(yTopo, 1.45, A * 0.65)]);
+  }
+  /* torneira de PAREDE: canopla, cano saindo da parede com a ponta para baixo sobre a cuba e a manopla junto à parede */
+  function torneiraParede(m, x, y, zW, zPonta, q) {
+    /* sai do PONTO DE ÁGUA (x) e a bica vai até o eixo da louça: desenhada no eixo, o toco do engate sobrava solto ao lado */
+    canopla(m, [x, y, zW], [0, 0, 1], 0.028, 0.008, q.n);
+    tubo(m, [[x, y, zW], [x, y, zW + 0.035], [0, y, zPonta], [0, y - 0.035, zPonta + 0.004]], 0.011, Math.max(8, q.n - 4), { rc: 0.022, arco: q.arco });
+    torno(m, [[0.012, 0], [0.012, 0.022], [0.008, 0.026], [0, 0.027]], q.n, { c: [x, y, zW + 0.025], eixo: [0, 1, 0] });
+    return m;
   }
   function geoLavatorio(P, q) {
     var W = P.W, A = P.P, Hb = P.Hb, Hc = P.Hc, zW = -A / 2, partes = [], lo = parte("louca", "Lavatório", LOUCA);
     var b = baciaLav(lo.m, W, A, Hb, Hc, zW, q);
+    /* costas altas (Celite 04038, lavatório oratório): painel na parede, do pé da bacia para cima, com o topo arredondado */
+    if (P.costas > 0.01) caixaRz(lo.m, { x0: -W * 0.45, x1: W * 0.45, y0: Hb - Hc, y1: Hb - Hc + P.costas, z0: zW + 0.001, z1: zW + 0.03, r: 0.01, rad: W * 0.4 }, q);
     partes.push(lo);
     /* semColuna (04/12/2026): o lavatório suspenso SEM coluna (a ra-lavatorio antiga: cuba na parede e sifão aparente embaixo).
        As famílias hid- não passam a chave e continuam com a coluna */
     if (!(P.semColuna > 0.5)) {
       var col = parte("coluna", P.suspenso > 0.5 ? "Coluna suspensa" : "Coluna", LOUCA);
-      colunaLav(col.m, A, zW, b.y0 + 0.012, P.Rc, P.suspenso > 0.5, q);
+      colunaLav(col.m, A, zW, b.y0 + 0.012, P.Rc, P.suspenso > 0.5, q, P.reta > 0.5);
       partes.push(col);
     }
     if (!(P.metais > 0.5)) furosLouca(partes, [[0, b.yFundo + 0.0005, b.zValv, 0.022], [0, Hb - 0.0004, zW + A * 0.13, 0.0175]], q);
     if (P.metais > 0.5) {
-      var mt = parte("metais", "Misturador, válvula, sifão e engates", CROMO, true), zT = zW + A * 0.13;
-      torneiraMesa(mt.m, [0, Hb, zT], 0.15, Math.max(0.09, b.zValv - zT + 0.03), q, true);
+      /* ⚠ ponto de água ACIMA da borda = torneira de parede no desenho do fabricante (Celite 32036 a 1,10 m; 04038 a 1,075 m):
+         com a torneira de mesa os engates subiam soltos por cima da louça */
+      var naParede = P.Aa > Hb + 0.05;
+      var mt = parte("metais", naParede ? "Torneira de parede, válvula e sifão" : "Misturador, válvula, sifão e engates", CROMO, true), zT = zW + A * 0.13;
+      if (naParede) torneiraParede(mt.m, P.Af / 2, P.Aa, zW, b.zValv, q);
+      else torneiraMesa(mt.m, [0, Hb, zT], 0.15, Math.max(0.09, b.zValv - zT + 0.03), q, true);
       valvulaEscoamento(mt.m, [0, b.yFundo + 0.004, b.zValv], 0.021, b.y0 - 0.02, q);
       raloValvula(partes, [0, b.yFundo + 0.004, b.zValv], 0.021, q);
       sifaoCopo(mt.m, [0, b.y0 - 0.02, b.zValv], [0, P.Ea, zW], q);
-      [-1, 1].forEach(function (s) {
+      if (!naParede) [-1, 1].forEach(function (s) {
         var px = s * P.Af / 2;
         registroAngulo(mt.m, [px, P.Aa, zW], q);
         engate(mt.m, [[px, P.Aa + 0.012, zW + 0.022], [px, P.Aa + 0.06, zW + 0.03], [s * 0.012, Hb - Hc * 0.6, zT], [s * 0.012, Hb - 0.02, zT]], q);
@@ -570,7 +598,8 @@
      arredondada, deck da torneira no fundo (furo a E = 80 mm da borda), abertura deslocada para a frente. */
   function geoCuba(P, q) {
     var W = P.W, Pp = P.P, Hc = P.Hc, Ea = Math.max(P.Ea, 0.1), partes = [], lo = parte("louca", "Cuba", LOUCA), mod = Math.round(P.modelo || 0), N = q.N;
-    var pp = P.ret > 0.5 ? 4.5 : 2.15, zB = -Pp / 2, yb, yTopo, zv = 0, yF;
+    /* retangular de apoio/semi-encaixe é de canto quase vivo (foto Celite 73073, 61068, 61077); a de embutir segue como era */
+    var pp = P.ret > 0.5 ? (mod === 1 ? 4.5 : 9) : 2.15, zB = -Pp / 2, yb, yTopo, zv = 0, yF;
     function R(y, hw, dF, dB, p2) { return sec(y, hw, dF, dB, { zW: zB, pF: p2 || pp, pB: p2 || pp }, N); }
     if (mod === 1) {
       /* de embutir/sobrepor: aba fina sobre o tampo e a bacia abaixo dele (desenho sem cota de perfil: proporção) */
@@ -582,10 +611,14 @@
     } else {
       var dy = mod === 2 ? -Hc * 0.55 : 0;
       yTopo = Hc + dy; yb = dy;
-      var Iv = R(yTopo, W * 0.41, Pp - 0.032, 0.11, 2.1);
+      var reta = P.ret > 0.5, Iv = R(yTopo, reta ? W / 2 - 0.022 : W * 0.41, Pp - (reta ? 0.022 : 0.032), 0.11, reta ? 8 : 2.1);
       var topo = R(yTopo, W / 2 - 0.008, Pp - 0.008, 0.008);
       topo = R(yTopo, W / 2 - 0.014, Pp - 0.014, 0.014);
-      loft(lo.m, [Q(R(yb, W * 0.405, Pp * 0.91, Pp * 0.09), true), R(yb + 0.004, W * 0.432, Pp * 0.93, Pp * 0.07), R(yb + 0.018, W * 0.466, Pp * 0.965, Pp * 0.035), R(yb + Hc * 0.42, W * 0.497, Pp * 0.997, Pp * 0.003),
+      /* retangular (foto Celite 73073/61068/61077): paredes quase a prumo, borda fina e fundo interno reto — o perfil
+         arredondado das ovais deixava a cuba quadrada com cara de bacia */
+      if (reta) loft(lo.m, [Q(R(yb, W * 0.465, Pp * 0.965, Pp * 0.035), true), R(yb + 0.006, W * 0.478, Pp * 0.977, Pp * 0.023), R(yTopo - 0.006, W / 2, Pp, 0), R(yTopo - 0.002, W / 2 - 0.0015, Pp - 0.0015, 0.0015), topo,
+        mistura(Iv, topo, -0.08, 0), mistura(reduz(Iv, 0.985), Iv, 0, -0.008), mistura(reduz(Iv, 0.95), Iv, 0, -(Hc - 0.02) * 0.6), mistura(reduz(Iv, 0.8), Iv, 0, -(Hc - 0.02) * 0.95), mistura(reduz(Iv, 0.22), Iv, 0, -(Hc - 0.018))]);
+      else loft(lo.m, [Q(R(yb, W * 0.405, Pp * 0.91, Pp * 0.09), true), R(yb + 0.004, W * 0.432, Pp * 0.93, Pp * 0.07), R(yb + 0.018, W * 0.466, Pp * 0.965, Pp * 0.035), R(yb + Hc * 0.42, W * 0.497, Pp * 0.997, Pp * 0.003),
         R(yTopo - 0.03, W / 2, Pp, 0), R(yTopo - 0.012, W / 2 - 0.0015, Pp - 0.0015, 0.0015), R(yTopo - 0.004, W / 2 - 0.006, Pp - 0.006, 0.006), topo,
         mistura(Iv, topo, -0.08, 0), mistura(reduz(Iv, 0.98), Iv, 0, -0.01), mistura(reduz(Iv, 0.9), Iv, 0, -(Hc - 0.02) * 0.5), mistura(reduz(Iv, 0.55), Iv, 0, -(Hc - 0.02) * 0.92), mistura(reduz(Iv, 0.22), Iv, 0, -(Hc - 0.018))]);
       zv = centro(Iv)[2]; yF = yb + 0.018;
@@ -600,7 +633,14 @@
       /* LOTE 3-5 (13/11/2026, cuba de apoio 2.800 → menos triângulos): a válvula fica no fundo da cuba e o corpo dela sob o tampo — o giro com
          menos faces (12 em vez de N) não muda a silhueta nas 3 vistas; a torneira (a peça que aparece) segue no nível de detalhe cheio */
       var qVal = { N: Math.min(q.N, 16), n: Math.min(q.n, 8), arco: Math.min(q.arco, 2), k: q.k, kv: q.kv }, qTor = { N: q.N, n: Math.min(q.n, 12), arco: Math.min(q.arco, 3), k: q.k, kv: q.kv, R: q.R };
-      torneiraMesa(mt.m, [0, yT, zT], alt, Math.max(0.1, zv - zT + 0.02), qTor, true);
+      /* Torneira_de_parede (26/12/2026): a torneira desenhada sai da parede no ponto de água; antes ficava a de mesa mesmo assim */
+      if (P.parede > 0.5) {
+        var xF = num(P.Af, 0.2) / 2, yP = num(P.Aw, 0.22), zP = Math.min(zB - 0.02, -num(P.Dp, 0.275));
+        torneiraParede(mt.m, xF, yP, zP, zv, qTor);
+        /* misturador de parede: a água quente entra pelo outro ponto e encontra a mesma bica */
+        if (P.quente > 0.5) { canopla(mt.m, [-xF, yP, zP], [0, 0, 1], 0.028, 0.008, qTor.n); tubo(mt.m, [[-xF, yP, zP], [-xF, yP, zP + 0.035], [0, yP, zv]], 0.011, Math.max(8, qTor.n - 4), { rc: 0.022, arco: qTor.arco }); }
+      }
+      else torneiraMesa(mt.m, [0, yT, zT], alt, Math.max(0.1, zv - zT + 0.02), qTor, true);
       valvulaEscoamento(mt.m, [0, yF + 0.003, zv], 0.021, yb - 0.03, qVal);
       raloValvula(partes, [0, yF + 0.003, zv], 0.021, q);
       /* sifão de copo: a saída termina no CONECTOR de esgoto — N23 EMBUTIDO (26/10/2026): com a parede atrás (Distancia_parede além do
@@ -750,7 +790,136 @@
   }
 
   /* ---------- chuveiro / ducha (braço de parede; elétrico opcional) ---------- */
+  /* ---------- chuveiros Docol pelo desenho cotado (catálogo geral págs. 166 e 181 a 194), lote 39 ----------
+     Origem = ponto de água (na parede, ou no forro quando é de teto). y = 0 é o eixo do braço; o crivo fica em y = -queda.
+     Parede: z = 0 na parede e a borda do crivo no alcance. Teto: a peça é centrada no ponto e desce. */
+  function chuvBicos(bk, y, z, meiaX, meiaZ, n, redondo) {
+    var i, j, x, dz, p = 2 * Math.max(meiaX, meiaZ) / n;
+    for (i = 0; i < n; i++) for (j = 0; j < n; j++) {
+      x = -meiaX + meiaX * 2 * (i + 0.5) / n; dz = -meiaZ + meiaZ * 2 * (j + 0.5) / n;
+      if (redondo && x * x / (meiaX * meiaX) + dz * dz / (meiaZ * meiaZ) > 0.9) continue;
+      torno(bk, [[Math.min(0.0032, p * 0.18), 0], [0.001, 0.0035]], 5, { c: [x, y, z + dz], eixo: [0, -1, 0] });
+    }
+  }
+  function chuvBraco(mt, yc, zc, r, q) { tubo(mt, [[0, 0, 0.004], [0, 0, zc], [0, yc, zc]], r, q.n + 2, { rc: 0.045, arco: q.arco + 2, up: [1, 0, 0] }); }
+  function chuvDocol(P, q) {
+    var partes7 = null, n = Math.round(P.des), L = P.L, H = P.H, A = P.P, N = q.R, fino = q.N > 20, k;
+    var cor = n === 12 ? "Polietileno azul" : (n === 13 ? "Pintura automotiva vermelha" : (n === 14 ? "Equipamento preto" : (n === 15 ? "Equipamento verde" : CROMO)));
+    var mt = parte("metais", "Braço e ducha", cor), fg = parte("canopla", "Flange de apoio", cor, true), cr = parte("crivo", "Face do crivo", PRETO), bk = parte("bicos", "Bicos do crivo", ESCURO);
+    var R = L / 2, zc = A - R, yf = -H;
+    /* cabeça quadrada de cantos retos (Square) ou redondos (Fiji): espessura e, centro em z */
+    function placa(z, e, canto) {
+      var t = Malha(), i0 = mt.m.v.length / 3, f0 = mt.m.f.length, i;
+      loft(t, [anelRR(yf, 0, z, R - 0.003, R - 0.003, canto, 3), anelRR(yf + 0.003, 0, z, R, R, canto + 0.003, 3), anelRR(yf + e, 0, z, R, R, canto + 0.003, 3)]);
+      for (i = 0; i < t.v.length; i++) mt.m.v.push(t.v[i]);
+      for (i = 0; i < t.f.length; i++) mt.m.f.push(t.f[i] + i0);
+      orientar(mt.m, f0);
+      if (fino) chuvBicos(bk.m, yf - 0.0005, z, R * 0.86, R * 0.86, 9, false); else bloco(cr.m, -R * 0.86, R * 0.86, yf - 0.001, yf, z - R * 0.86, z + R * 0.86, null, 0);
+    }
+    function pescoco(z, y0, y1, r) { torno(mt.m, [[r, 0, 1], [r, (y1 - y0) * 0.45, 1], [r * 1.45, (y1 - y0) * 0.5, 1], [r * 1.45, (y1 - y0) * 0.8, 1], [r * 0.9, y1 - y0]], N, { c: [0, y1, z], eixo: [0, -1, 0] }); }
+    /* cabeça de revolução inclinada: perfil [raio, distância da face para trás] */
+    function cabeca(F, ang, perfil, rFace) {
+      var a = [0, -Math.cos(ang), Math.sin(ang)], w = nrm(vx(a, [1, 0, 0])), h = perfil[0][1], p = sub(F, esc(a, h));
+      torno(mt.m, perfil.map(function (s) { return [s[0], h - s[1]]; }), N, { c: p, eixo: a });
+      torno(cr.m, [[rFace, -0.001], [rFace, 0.0012, 1], [0, 0.0026]], N, { c: F, eixo: a });
+      if (fino) [[rFace * 0.3, 5], [rFace * 0.56, 10], [rFace * 0.82, 14]].forEach(function (an) {
+        var j, t, c;
+        for (j = 0; j < an[1]; j++) { t = TAU * j / an[1]; c = soma(F, soma(esc([1, 0, 0], an[0] * Math.cos(t)), esc(w, an[0] * Math.sin(t)))); torno(bk.m, [[0.0022, 0.0012], [0.001, 0.0042]], 5, { c: c, eixo: a }); }
+      });
+      return p;
+    }
+    function canoplaParede(r) { flange(fg.m, [0, 0, 0], [0, 0, 1], r, 0.014, N); }
+    function canoplaTeto(r) { torno(fg.m, [[r, 0, 1], [r, 0.004, 1], [r * 0.6, 0.014]], N, { c: [0, 0, 0], eixo: [0, -1, 0] }); }
+    if (n === 1) {   /* Square de parede: braço de seção quadrada 27,8 até 405, placa 210 */
+      bloco(fg.m, -0.0535, 0.0535, -0.0535, 0.0535, 0, 0.008, null, 0.002);
+      bloco(mt.m, -0.0139, 0.0139, -0.0139, 0.0139, 0.006, zc + 0.016, null, 0.002);
+      pescoco(zc, yf + 0.012, -0.0139, 0.012); placa(zc, 0.012, 0.002);
+    } else if (n === 2) {   /* Square de teto */
+      bloco(fg.m, -0.0296, 0.0296, -0.016, 0, -0.0296, 0.0296, null, 0.002);
+      pescoco(0, yf + 0.012, -0.015, 0.012); placa(0, 0.012, 0.002);
+    } else if (n === 3 || n === 4) {   /* Bilbao: cúpula baixa Ø 220 com os bicos em cone */
+      var z3 = n === 3 ? zc : 0, topo = yf + 0.040;
+      if (n === 3) { canoplaParede(0.026); chuvBraco(mt.m, topo + 0.030, z3, 0.0105, q); } else { canoplaTeto(0.026); haste(mt.m, [0, -0.010, 0], [0, topo + 0.028, 0], 0.0105, q.n + 2); }
+      torno(mt.m, [[0.011, 0, 1], [0.019, 0.002, 1], [0.019, 0.016, 1], [R * 0.45, 0.019], [R * 0.78, 0.026], [R, 0.036, 1], [R, 0.040, 1], [R * 0.94, 0.0405]], N, { c: [0, topo + 0.040 - 0.008, z3], eixo: [0, -1, 0] });
+      torno(cr.m, [[R * 0.9, 0], [R * 0.9, 0.001, 1], [0, 0.002]], N, { c: [0, yf + 0.009, z3], eixo: [0, -1, 0] });
+      for (k = 0; k < (fino ? 34 : 8); k++) { var rr = k < 6 ? R * 0.22 : (k < 18 ? R * 0.5 : R * 0.76), t = TAU * k / (k < 6 ? 6 : (k < 18 ? 12 : 16)); torno(bk.m, [[0.0045, 0], [0.001, 0.008]], 5, { c: [rr * Math.cos(t), yf + 0.008, z3 + rr * Math.sin(t)], eixo: [0, -1, 0] }); }
+    } else if (n === 5 || n === 6) {   /* Fiji: placa 220 de cantos redondos, 15 de espessura */
+      var z5 = n === 5 ? zc : 0;
+      if (n === 5) { bloco(fg.m, -0.0295, 0.0295, -0.0295, 0.0295, 0, 0.014, null, 0.012); chuvBraco(mt.m, yf + 0.040, z5, 0.0105, q); } else { canoplaTeto(0.026); haste(mt.m, [0, -0.010, 0], [0, yf + 0.030, 0], 0.0105, q.n + 2); }
+      pescoco(z5, yf + 0.015, yf + 0.042, 0.011); placa(z5, 0.015, 0.035);
+    } else if (n === 7) {   /* Technoshower: tambor Ø 122,8 na ponta do braço Ø 23,8, face preta */
+      canoplaParede(0.025);
+      haste(mt.m, [0, 0, 0.006], [0, 0, zc - R + 0.010], 0.0119, q.n + 4);
+      var bo = parte("junta", "Junta", PRETO, false);
+      torno(bo.m, [[0.0155, 0, 1], [0.0175, 0.008], [0.0155, 0.016, 1]], N, { c: [0, 0, zc - R - 0.008], eixo: [0, 0, 1] });
+      torno(mt.m, [[R * 0.84, 0, 1], [R * 0.98, 0.006], [R, 0.018, 1], [R * 0.96, 0.019, 1], [R * 0.96, 0.021, 1], [R, 0.022, 1], [R * 0.96, 0.038], [R * 0.72, 0.0475], [R * 0.3, H - 0.001]], N, { c: [0, yf, zc], eixo: [0, 1, 0] });
+      torno(cr.m, [[R * 0.8, -0.0008], [R * 0.8, 0.001, 1], [0, 0.002]], N, { c: [0, yf, zc], eixo: [0, -1, 0] });
+      torno(mt.m, [[0.017, 0, 1], [0.017, 0.0015, 1], [0, 0.003]], N, { c: [0, yf - 0.0015, zc], eixo: [0, -1, 0] });
+      if (fino) for (k = 0; k < 30; k++) torno(bk.m, [[0.0018, 0], [0.0008, 0.0028]], 5, { c: [R * 0.66 * Math.cos(TAU * k / 30), yf - 0.0015, zc + R * 0.66 * Math.sin(TAU * k / 30)], eixo: [0, -1, 0] });
+      partes7 = bo;
+    } else if (n === 8) {   /* Barcelona de parede: cabeça abaulada Ø 94,5 inclinada */
+      canoplaParede(0.026);
+      var p8 = cabeca([0, yf, zc], 0.34, [[R * 0.9, 0.040], [0.012, 0.040], [0.016, 0.034], [R * 0.55, 0.028], [R * 0.9, 0.019], [R, 0.010], [R * 0.93, 0.001]].reverse(), R * 0.72);
+      chuvBraco(mt.m, p8[1] + 0.012, p8[2] - 0.004, 0.0105, q);
+      torno(mt.m, [[0.0105, 0], [0.0145, 0.004, 1], [0.0145, 0.016, 1], [0.0105, 0.018]], N, { c: [0, p8[1] + 0.012, p8[2] - 0.004], eixo: [0, -Math.cos(0.34), Math.sin(0.34)] });
+    } else if (n === 9 || n === 10 || n === 17) {   /* de teto: Barcelona (abaulada), Clássico (sino) e BonnaDucha (copo) */
+      canoplaTeto(0.02615);
+      var perf = n === 9 ? [[R * 0.3, 0], [R * 0.72, 0.007], [R, 0.020], [R * 0.96, 0.028], [R * 0.6, 0.038], [0.014, 0.043]] :
+        (n === 10 ? [[R * 0.9, 0], [R, 0.003], [R, 0.008], [R * 0.6, 0.014], [R * 0.36, 0.024], [0.0215, 0.038], [0.016, 0.044]] :
+          [[R * 0.92, 0], [R, 0.004], [R, 0.020], [R * 0.72, 0.026], [R * 0.6, 0.040], [0.016, 0.046]]);
+      var alt = perf[perf.length - 1][1];
+      haste(mt.m, [0, -0.010, 0], [0, yf + alt - 0.001, 0], 0.0105, q.n + 2);
+      torno(mt.m, [[0.0105, 0], [0.0155, 0.001, 1], [0.0155, 0.016, 1], [0.0105, 0.017]], N, { c: [0, yf + alt + 0.020, 0], eixo: [0, -1, 0] });
+      cabeca([0, yf, 0], 0, perf, R * 0.82);
+    } else if (n === 11 || n === 12 || n === 13 || n === 14 || n === 15) {   /* Lumina: peça única que abre em pá (126), de pescoço fino, e sobe na ponta */
+      var t = Malha(), i0 = mt.m.v.length / 3, f0 = mt.m.f.length, est = [[0.003, 0.031, 0, 0.031], [0.014, 0.017, 0, 0.017], [0.045, 0.009, -0.002, 0.008], [0.125, 0.010, -0.008, 0.007], [0.195, 0.019, -0.006, 0.007], [0.252, 0.038, 0.004, 0.009], [0.302, 0.054, 0.016, 0.012], [0.331, R, 0.024, 0.017], [0.338, R * 0.96, 0.026, 0.014]];
+      loft(t, est.map(function (s) { var an = [], j, u, c, sn; for (j = 0; j < 16; j++) { u = TAU * j / 16; c = Math.cos(u); sn = Math.sin(u); an.push([s[1] * (c < 0 ? -1 : 1) * Math.pow(Math.abs(c), 0.7), s[2] + s[3] * (sn < 0 ? -1 : 1) * Math.pow(Math.abs(sn), 0.7), s[0]]); } return an; }));
+      for (k = 0; k < t.v.length; k++) mt.m.v.push(t.v[k]);
+      for (k = 0; k < t.f.length; k++) mt.m.f.push(t.f[k] + i0);
+      orientar(mt.m, f0);
+      var mold = parte("moldura", "Moldura do crivo", CROMO, false);
+      /* ⚠ a face do crivo acompanha a subida da pá: placa reta aqui virava um tijolo pendurado */
+      var yb = function (z) { return -0.007 + (z - 0.232) * 0.14; };
+      var lamina = function (m, meiaX, z0, z1, cima, baixo) {
+        var g = Malha(), v0 = m.v.length / 3, g0 = m.f.length, q2;
+        loft(g, [z0, z1].map(function (z) { return [[meiaX, yb(z) + baixo, z], [meiaX, yb(z) + cima, z], [-meiaX, yb(z) + cima, z], [-meiaX, yb(z) + baixo, z]]; }));
+        for (q2 = 0; q2 < g.v.length; q2++) m.v.push(g.v[q2]);
+        for (q2 = 0; q2 < g.f.length; q2++) m.f.push(g.f[q2] + v0);
+        orientar(m, g0);
+      };
+      lamina(mold.m, 0.043, 0.232, 0.320, 0.001, -0.005);
+      lamina(cr.m, 0.037, 0.238, 0.314, -0.004, -0.007);
+      if (fino) for (k = 0; k < 49; k++) { var bz = 0.245 + 0.062 * (k % 7) / 6; torno(bk.m, [[0.0024, 0], [0.001, 0.0025]], 5, { c: [-0.031 + 0.062 * Math.floor(k / 7) / 6, yb(bz) - 0.007, bz], eixo: [0, -1, 0] }); }
+      partes7 = mold;
+    } else if (n === 16) {   /* Tradicional de teto: anel recartilhado e o sino Ø 54 */
+      canoplaTeto(0.026);
+      haste(mt.m, [0, -0.010, 0], [0, yf + 0.058, 0], 0.0103, q.n + 2);
+      torno(mt.m, [[0.0103, 0], [0.0165, 0.001, 1], [0.0165, 0.012, 1], [0.0120, 0.013]], N, { c: [0, yf + 0.070, 0], eixo: [0, -1, 0] });
+      cabeca([0, yf, 0], 0, [[R * 0.82, 0], [R, 0.004], [R * 0.96, 0.018], [R * 0.66, 0.042], [0.014, 0.060]], R * 0.7);
+    } else if (n === 18) {   /* Éden de parede: disco Ø 100 inclinado */
+      canoplaParede(0.0263);
+      var p18 = cabeca([0, yf, zc], 0.34, [[R * 0.9, 0], [R, 0.004], [R, 0.014], [R * 0.6, 0.019], [0.014, 0.025]], R * 0.84);
+      chuvBraco(mt.m, p18[1] + 0.022, p18[2] - 0.008, 0.0103, q);
+      torno(mt.m, [[0.0103, 0], [0.0142, 0.004, 1], [0.0142, 0.022, 1], [0.0103, 0.024]], N, { c: [0, p18[1] + 0.022, p18[2] - 0.008], eixo: [0, -Math.cos(0.34), Math.sin(0.34)] });
+    } else if (n === 19) {   /* BonnaDucha de parede: braço reto de Ø 21 com o joelho na ponta e o copo Ø 65 a 30° */
+      canoplaParede(0.0265);
+      var p19 = cabeca([0, yf, zc], 0.52, [[R * 0.92, 0], [R, 0.004], [R, 0.018], [R * 0.72, 0.024], [R * 0.6, 0.038], [0.016, 0.044]], R * 0.82);
+      tubo(mt.m, [[0, 0, 0.004], [0, 0, p19[2] - 0.022], [0, p19[1], p19[2]]], 0.0105, q.n + 2, { rc: 0.012, arco: q.arco + 1, up: [1, 0, 0] });
+    } else {   /* 20: Alta Segurança, passante 200 a 300 mm: tubo G 1/2 com as porcas e o capuz Ø 56 na face de fora */
+      var zf = A - 0.043;
+      haste(mt.m, [0, 0, 0], [0, 0, zf], 0.0105, q.n + 4);
+      [0.012, 0.020, zf - 0.205, zf - 0.197].forEach(function (z) { torno(mt.m, [[0.0105, 0], [0.020, 0.001, 1], [0.020, 0.005, 1], [0.0105, 0.006]], N, { c: [0, 0, z], eixo: [0, 0, 1] }); });
+      bica(mt.m, [[0, 0, zf - 0.004], [0, -0.001, zf + 0.012], [0, -0.008, zf + 0.028], [0, -0.019, zf + 0.039], [0, -0.028, zf + 0.043]],
+        [[R, R * 0.86], [R, R * 0.8], [R, R * 0.66], [R * 0.96, R * 0.45], [R * 0.82, R * 0.2]], 18, 2.4);
+      cabeca([0, -0.031, zf + 0.024], -0.95, [[0.018, 0], [0.021, 0.004], [0.018, 0.008]], 0.016);
+    }
+    var partes = [mt, fg, cr, bk];
+    if (partes7) partes.push(partes7);
+    partes = partes.filter(function (p) { return p.m.f.length; });
+    return ajustar(partes, L, H, A);
+  }
   function geoChuveiro(P, q) {
+    if (Math.round(num(P.des, 0)) > 0 && !(P.eletrico > 0.5)) return chuvDocol(P, q);
     var L = P.L, H = P.H, Pp = P.P, partes = [], mt = parte("metais", "Braço e ducha", CROMO);
     canopla(mt.m, [0, 0, 0], [0, 0, 1], 0.03, 0.01, q.n);
     /* braço de parede: sai do ponto de água subindo em ângulo e termina na vertical sobre o crivo */
@@ -821,8 +990,134 @@
     }
     return out;
   }
+  /* ---------- duchas higiênicas Docol pelo desenho cotado (catálogo geral págs. 19 a 44, 197 e 263 a 265), lote 40 ----------
+     Conjunto: registro (canopla + corpo + o volante da linha) em x = 0, suporte com o gatilho em x = 125 mm (posição relativa de
+     desenho: o catálogo não cota a distância entre os dois, ela é de instalação) e o flexível. A projeção do registro é a profundidade
+     do tipo (P.P). g: gatilho "m" (metálico, linhas Arte e Luxo) ou "a" (ABS); gh: altura do gatilho; c: canopla quadrada ou redonda;
+     cs: lado ou Ø; k: volante da linha; der: com derivação (saída extra em cima do registro). */
+  var DUCHAS = [null,
+    { g: "m", gh: 0.138, c: "q", cs: 0.0594, k: "sq", der: 1 }, { g: "m", gh: 0.1403, c: "q", cs: 0.059, k: "edge", der: 1 },
+    { g: "m", gh: 0.1403, c: "q", cs: 0.0592, k: "cross", der: 1 }, { g: "m", gh: 0.1383, c: "q", cs: 0.0467, ch: 0.0592, k: "epic", der: 1 },
+    { g: "m", gh: 0.1383, c: "q", cs: 0.0466, ch: 0.0592, k: "kira", der: 1 }, { g: "m", gh: 0.14, c: "q", cs: 0.06, k: "priori", der: 1 },
+    { g: "m", gh: 0.167, c: "r", cs: 0.052, k: "prov", der: 1 }, { g: "m", gh: 0.154, c: "r", cs: 0.06, k: "astor", der: 1 },
+    { g: "m", gh: 0.1669, c: "q", cs: 0.0592, k: "match", der: 1 }, { g: "m", gh: 0.1403, c: "r", cs: 0.059, k: "adhara", der: 1 },
+    { g: "m", gh: 0.14, c: "q", cs: 0.0592, k: "stillo", der: 1 }, { g: "m", gh: 0.1669, c: "q", cs: 0.0592, k: "next", der: 1 },
+    { g: "m", gh: 0.1403, c: "q", cs: 0.0592, k: "city", der: 1 }, { g: "m", gh: 0.138, c: "r", cs: 0.06, k: "loggica", der: 1 },
+    { g: "m", gh: 0.138, c: "r", cs: 0.0595, k: "street", der: 1 }, { g: "m", gh: 0.138, c: "r", cs: 0.06, k: "triplus", der: 1 },
+    /* 17 e 18: Itapema Bella (com derivação e só com registro) */
+    { g: "a", gh: 0.1193, c: "r", cs: 0.0595, k: "itapema", der: 1 }, { g: "a", gh: 0.1043, c: "r", cs: 0.0526, k: "itapema", der: 0 },
+    /* 19 e 20: Delicatta */
+    { g: "a", gh: 0.1193, c: "r", cs: 0.0595, k: "delicatta", der: 1 }, { g: "a", gh: 0.1193, c: "r", cs: 0.052, k: "delicatta", der: 0 },
+    /* 21 e 22: Riva; 23 e 24: Docolinova; 25 e 26: Trio (só registro / derivação) */
+    { g: "a", gh: 0.1586, c: "r", cs: 0.0595, k: "riva", der: 1 }, { g: "a", gh: 0.1586, c: "r", cs: 0.052, k: "riva", der: 0 },
+    { g: "a", gh: 0.1065, c: "r", cs: 0.0595, k: "inova", der: 1 }, { g: "a", gh: 0.1065, c: "r", cs: 0.0526, k: "inova", der: 0 },
+    { g: "a", gh: 0.1513, c: "r", cs: 0.052, k: "trio", der: 0 }, { g: "a", gh: 0.1348, c: "r", cs: 0.0595, k: "trio", der: 1 },
+    /* 27 e 28: Luxo com gatilho (cromada e dourada): sem registro, só a saída de parede Ø 52 */
+    { g: "m", gh: 0.1383, c: "r", cs: 0.052, k: "" }, { g: "m", gh: 0.1383, c: "r", cs: 0.052, k: "", ouro: 1 },
+    /* 29 a 31: DocolBrilho, Pertutti e Fiesta */
+    { g: "a", gh: 0.158, c: "r", cs: 0.052, k: "brilho", der: 0 }, { g: "a", gh: 0.1586, c: "r", cs: 0.0587, k: "pertutti", der: 0 },
+    { g: "a", gh: 0.158, c: "r", cs: 0.0526, k: "fiesta", der: 0 }];
+  /* volante da linha na ponta do registro (z = zk, para a frente); devolve nada: a projeção de cada um está em DUCHA_VOL */
+  var DUCHA_VOL = { sq: 0.018, edge: 0.021, cross: 0.013, epic: 0.021, kira: 0.019, priori: 0.016, prov: 0.018, astor: 0.030, match: 0.028,
+    adhara: 0.0125, stillo: 0.017, next: 0.018, city: 0.0125, loggica: 0.038, street: 0.042, triplus: 0.053, itapema: 0.0434, delicatta: 0.028,
+    riva: 0.0495, inova: 0.038, trio: 0.045, brilho: 0.061, pertutti: 0.049, fiesta: 0.0595 };
+  function duchaVolante(m, k, zk, q) {
+    var c = [0, 0, zk], f = [0, 0, 1];
+    function cubo(r, h) { torno(m, [[r, 0, 1], [r, h - 0.002, 1], [r * 0.8, h]], 16, { c: c, eixo: f }); }
+    /* alavanca chata descendo a partir do cubo */
+    function chata(meia, desce, z0, z1, raio) { bloco(m, -meia, meia, -desce, 0.010, zk + z0, zk + z1, null, raio); }
+    if (k === "sq") { bloco(m, -0.012, 0.012, -0.012, 0.012, zk - 0.001, zk + 0.012, null, 0.001); chata(0.009, 0.069, 0.010, 0.018, 0.001); }
+    else if (k === "edge") { cubo(0.0125, 0.012); tubo(m, [[0, 0, zk + 0.004], [0, 0, zk + 0.012], [0, -0.070, zk + 0.012]], 0.0085, q.n, { rc: 0.010, arco: q.arco, up: [1, 0, 0] }); }
+    else if (k === "cross") cruzQuatro(m, c, f, 0.034);
+    else if (k === "epic") { cubo(0.015, 0.012); bica(m, [[0, 0.006, zk + 0.010], [0, -0.012, zk + 0.015], [0, -0.038, zk + 0.015], [0, -0.060, zk + 0.011]], [[0.012, 0.006], [0.0115, 0.0055], [0.010, 0.005], [0.007, 0.004]], 10, 3); }
+    else if (k === "kira") { bloco(m, -0.012, 0.012, -0.012, 0.012, zk - 0.001, zk + 0.010, null, 0.004); chata(0.010, 0.060, 0.008, 0.019, 0.002); }
+    else if (k === "priori") { cubo(0.015, 0.008); chata(0.014, 0.055, 0.004, 0.016, 0.008); }
+    else if (k === "prov") { cubo(0.0125, 0.018); provAlavanca(m, [0, 0, zk + 0.009], [1, 0, 0], 0.048); }
+    else if (k === "astor") astorDisco(m, c, f, 0.027, 0.030);
+    else if (k === "match") { cubo(0.011, 0.020); matchVolante(m, c, f); }
+    else if (k === "adhara") adharaCruz(m, c, f);
+    else if (k === "stillo") { cubo(0.012, 0.010); chata(0.008, 0.056, 0.008, 0.017, 0.001); }
+    else if (k === "next") { bloco(m, -0.012, 0.012, -0.012, 0.012, zk - 0.001, zk + 0.008, null, 0.0015); chata(0.020, 0.045, 0.006, 0.018, 0.002); }
+    else if (k === "city") cityVolante(m, c, f);
+    else if (k === "loggica") { cubo(0.0165, 0.032); haste(m, [0, 0, zk + 0.022], [0, -0.040, zk + 0.038], 0.0042, 8); }
+    else if (k === "street") streetVolante(m, c, f);
+    else if (k === "triplus") triplusVolante(m, c, f);
+    else if (k === "itapema") itapemaVolante(m, c, f);
+    else if (k === "delicatta") delicattaVolante(m, c, f);
+    else if (k === "riva") rivaVolante(m, c, f);
+    else if (k === "inova") inovaVolante(m, c, f);
+    else if (k === "trio") trioVolante(m, c, f);
+    else if (k === "brilho") brilhoVolante(m, c, f);
+    else if (k === "pertutti") pertuttiVolanteLeve(m, c, f);
+    else if (k === "fiesta") fiestaVolante(m, c, f);
+  }
+  function duchaDocol(P, q) {
+    var t = DUCHAS[Math.round(P.des)], N = q.R, gx = 0.125, gz = 0.036, k;
+    var cor = t.ouro ? LATAO : CROMO;
+    var mt = parte("metais", "Registro, suporte e gatilho", cor), fl = parte("flexivel", "Flexível", cor, true), cv = parte("crivo", "Crivo do gatilho", ESCURO), ga = parte("gatilho", t.g === "a" ? "Gatilho (ABS)" : "Gatilho", t.g === "a" ? BRANCO : cor);
+    var ys = -0.068, zo = 0.036, yo = -0.052;
+    if (t.k) {
+      var zk = Math.max(0.030, P.P - DUCHA_VOL[t.k]);
+      zo = Math.min(0.036, zk - 0.012);
+      if (t.c === "q") bloco(mt.m, -t.cs / 2, t.cs / 2, -(t.ch || t.cs) / 2, (t.ch || t.cs) / 2, 0, 0.012, null, t.ch ? 0.010 : 0.002);
+      else flange(mt.m, [0, 0, 0], [0, 0, 1], t.cs / 2, 0.014, N);
+      haste(mt.m, [0, 0, 0.010], [0, 0, zk + 0.002], 0.0132, q.n + 4);
+      if (t.der) torno(mt.m, [[0.0095, 0], [0.0095, 0.016, 1], [0.0115, 0.017, 1], [0.0115, 0.027, 1], [0.008, 0.028]], q.n + 2, { c: [0, 0.006, zo], eixo: [0, 1, 0] });
+      torno(mt.m, [[0.0105, 0], [0.0095, 0.022], [0.0095, 0.030, 1], [0.0112, 0.032, 1], [0.0112, 0.044, 1], [0.0085, 0.046]], q.n + 2, { c: [0, -0.008, zo], eixo: [0, -1, 0] });
+      duchaVolante(mt.m, t.k, zk, q);
+    } else {
+      /* Luxo: só a saída de parede (avança 42,3 mm) com o cotovelo para baixo */
+      zo = 0.030; yo = -0.040;
+      flange(mt.m, [0, 0, 0], [0, 0, 1], t.cs / 2, 0.012, N);
+      tubo(mt.m, [[0, 0, 0.008], [0, 0, zo], [0, yo, zo]], 0.011, q.n + 2, { rc: 0.012, arco: q.arco + 1, up: [1, 0, 0] });
+      torno(mt.m, [[0.0112, 0], [0.0112, 0.012, 1], [0.0085, 0.014]], q.n + 2, { c: [0, yo, zo], eixo: [0, -1, 0] });
+    }
+    /* suporte de parede */
+    torno(mt.m, [[0.0155, 0, 1], [0.0168, 0.0015], [0.0168, 0.005, 1], [0.009, 0.010], [0.0085, gz - 0.012]], q.n + 6, { c: [gx, -0.018, 0], eixo: [0, 0, 1] });
+    torno(mt.m, [[0.0135, 0, 1], [0.0172, 0.002, 1], [0.0172, 0.020, 1], [0.0135, 0.022, 1]], q.n + 6, { c: [gx, -0.029, gz] });
+    var d, c, face, w, p, ig = ga.m.v.length, ic = cv.m.v.length, im;
+    if (t.g === "m") {
+      /* gatilho metálico: cabo, pescoço e a cabeça com o crivo voltado para a frente (desenhado na altura de 138 e esticado para gh) */
+      var s = t.gh / 0.138;
+      torno(ga.m, [[0.0072, 0, 1], [0.0092, 0.003, 1], [0.0092, 0.014, 1], [0.0122, 0.018], [0.0118, 0.058], [0.0112, 0.096], [0.0122, 0.118], [0.0118, 0.126]], q.n + 6, { c: [gx, ys, gz] });
+      d = nrm([0, 0.28, 1]); c = [gx, 0.064, gz - 0.008];
+      torno(ga.m, [[0.0075, 0], [0.0128, 0.004], [0.0142, 0.014], [0.0158, 0.030], [0.0172, 0.040, 1], [0.0172, 0.045, 1], [0.0142, 0.046, 1], [0.0135, 0.0448]], q.n + 6, { c: c, eixo: d });
+      face = soma(c, esc(d, 0.0448)); w = nrm(vx(d, [1, 0, 0]));
+      torno(cv.m, [[0.0135, 0], [0.0135, 0.0008, 1], [0, 0.0016]], q.n + 6, { c: face, eixo: d });
+      bica(ga.m, [[gx, 0.060, gz + 0.020], [gx, 0.052, gz + 0.029], [gx, 0.034, gz + 0.0305], [gx, 0.012, gz + 0.027], [gx, 0.000, gz + 0.0215]],
+        [[0.0062, 0.004], [0.0058, 0.0034], [0.0052, 0.0028], [0.0048, 0.0026], [0.0028, 0.0016]], q.N > 20 ? 10 : 6, 2.6);
+      for (k = ig + 1; k < ga.m.v.length; k += 3) ga.m.v[k] = ys + (ga.m.v[k] - ys) * s;
+      for (k = ic + 1; k < cv.m.v.length; k += 3) cv.m.v[k] = ys + (cv.m.v[k] - ys) * s;
+    } else {
+      /* gatilho de ABS: cabo reto Ø 24, cabeça cilíndrica de 73,6 no topo e o gatilho curto por baixo dela */
+      var yc = ys + t.gh - 0.0145;
+      torno(mt.m, [[0.0085, 0, 1], [0.0112, 0.002, 1], [0.0112, 0.010, 1], [0.0095, 0.011]], q.n + 4, { c: [gx, ys - 0.004, gz] });
+      torno(ga.m, [[0.0105, 0.006, 1], [0.012, 0.012], [0.012, t.gh - 0.030], [0.0128, t.gh - 0.018]], q.n + 6, { c: [gx, ys, gz] });
+      d = nrm([0, 0.12, 1]); c = [gx, yc - 0.002, gz - 0.020];
+      torno(ga.m, [[0.009, 0], [0.0135, 0.006, 1], [0.0128, 0.026], [0.0142, 0.040], [0.0142, 0.058, 1], [0.012, 0.059, 1], [0.0115, 0.0575]], q.n + 6, { c: c, eixo: d });
+      face = soma(c, esc(d, 0.0578));
+      torno(cv.m, [[0.0114, 0], [0.0114, 0.0008, 1], [0, 0.0016]], q.n + 6, { c: face, eixo: d });
+      bica(ga.m, [[gx, yc - 0.010, gz + 0.012], [gx, yc - 0.022, gz + 0.022], [gx, yc - 0.040, gz + 0.022], [gx, yc - 0.050, gz + 0.015]],
+        [[0.0058, 0.0034], [0.0052, 0.003], [0.0048, 0.0026], [0.0028, 0.0016]], q.N > 20 ? 10 : 6, 2.6);
+      w = nrm(vx(d, [1, 0, 0]));
+    }
+    if (q.N > 20) for (k = 0; k < 13; k++) {
+      var rr = k === 0 ? 0 : (k < 5 ? 0.0042 : 0.0082), a = k < 5 ? TAU * k / 4 : TAU * (k - 4) / 9;
+      p = soma(face, soma([rr * Math.cos(a), 0, 0], esc(w, rr * Math.sin(a))));
+      if (t.g === "m") p[1] = ys + (p[1] - ys) * (t.gh / 0.138);
+      torno(mt.m, [[0.0014, 0.0006], [0.0006, 0.0028]], 5, { c: p, eixo: d });
+    }
+    /* flexível corrugado: do registro (ou da saída) ao pé do cabo, em laço */
+    var cam = curva([[0, yo, zo], [-0.006, -0.16, 0.040], [-0.012, -0.30, 0.046], [0.035, -0.405, 0.050], [0.115, -0.40, 0.050], [0.168, -0.30, 0.046], [0.160, -0.17, 0.040], [gx, ys, gz]],
+      q.N > 20 ? 0.0105 : (q.N > 12 ? 0.022 : 0.045));
+    tubo(fl.m, cam, 0.0068, 6, { rc: 0, up: [0, 0, 1], raio: function (i) { return q.N > 20 && i % 2 ? 0.0050 : 0.0074; } });
+    torno(fl.m, [[0.0085, 0], [0.0085, 0.016, 1], [0.0068, 0.018]], q.n, { c: [0, yo, zo], eixo: [0, -1, 0] });
+    var partes = [mt, ga, fl]; if (cv.m.f.length) partes.splice(1, 0, cv);
+    return ajustar(partes, P.W, P.H, P.P);
+  }
   function geoDucha(P, q) {
     var mt = parte("metais", "Registro, suporte e gatilho", CROMO), fl = parte("flexivel", "Flexível", CROMO, true), cv = parte("crivo", "Crivo do gatilho", ESCURO), ga = parte("gatilho", "Gatilho (ABS)", BRANCO);
+    if (Math.round(num(P.des, 0)) > 0) return duchaDocol(P, q);
     var gx = 0.125, gz = 0.036, N = q.R;
     /* registro */
     flange(mt.m, [0, 0, 0], [0, 0, 1], 0.026, 0.012, N);
@@ -944,8 +1239,8 @@
     torno(mt, [[0.0108, 0], [0.0142, 0.008], [0.0144, 0.016], [0.0115, 0.028]], q.N > 20 ? 20 : q.n + 2, { c: [0, 0, 0.087], eixo: [0, 0, 1] });
     castelo(mt, [0, 0, 0.101], 0.062, q);
     cruzeta(mt, [0, 0.0645, 0.101], [0, 1, 0], 0.0285, q, Math.PI / 2);
-    tubo(mt, [[0, 0, 0.110], [0, 0, 0.127], [0, -0.003, 0.1395], [0, -0.0224, 0.1405]], 0.0105, q.n + 2, { rc: 0.017, arco: q.arco + 1, up: [1, 0, 0] });
-    torno(mt, [[0.0105, 0, 1], [0.0114, 0.001, 1], [0.0114, 0.004, 1], [0.008, 0.0042]], q.n + 2, { c: [0, -0.0196, 0.1405], eixo: [0, -1, 0] });
+    bica(mt, [[0, 0, 0.108], [0, -0.0004, 0.120], [0, -0.0026, 0.1305], [0, -0.0072, 0.1385], [0, -0.0138, 0.1428], [0, -0.0224, 0.1432]],
+      [[0.0108, 0.0108], [0.0106, 0.0106], [0.0101, 0.0101], [0.0093, 0.0093], [0.0085, 0.0085], [0.0082, 0.0082]], q.N > 20 ? 16 : (q.N > 12 ? 10 : 8));
   }
   /* ---------- torneira de lavatório de mesa, bica baixa (Trio 00500906: base Ø47,3, H 83, alcance 115) ---------- */
   function torneiraTrio(mt, q) {
@@ -1011,10 +1306,2031 @@
     todas.forEach(function (p) { for (i = 0; i < p.m.v.length; i++) p.m.v[i] *= s[i % 3]; });
     return todas;
   }
-  /* uso: 0 jardim/tanque · 1 lavatório de mesa · 2 mesa bica alta · 3 cozinha de mesa · 4 cozinha de parede · 5 parede longa · 6 fechamento automático;
-     -1 = pelo modelo (parede ou mesa) */
+  /* torneira de fechamento automático INCLINADA (Docol PressMatic Inox 00108316, desenho cotado pág. 135): base Ø 57, corpo a 45° para a frente,
+     botão na ponta de cima (topo a 118), bico com o arejador a 116 do eixo, a 47 do tampo e inclinado 20°; alcance total 135 do eixo */
+  function pressaoInclinada(mt, q) {
+    var d = nrm([0, 1, 1]), i, t, n = q.N > 20 ? 20 : (q.N > 12 ? 14 : 10);
+    function eixo(s) { return [0, d[1] * s, d[2] * s]; }
+    /* corpo: a seção da base é o corte horizontal do cilindro a 45° (elipse 46 × 57) e afina até o colar do botão */
+    var est = [[0, 0.023, 0.0285, -0.0025], [0.012, 0.0222, 0.0252, 0.0095], [0.03, 0.0212, 0.0216, 0.029], [0.055, 0.0205, 0.0196, 0.055], [0.078, 0.0196, 0.0186, 0.079]], an = [];
+    for (i = 0; i < est.length; i++) {
+      var e = est[i], inc = i === 0 ? 0 : (i === 1 ? 0.6 : 1), anel = [], j;   /* a seção gira de deitada (base) para perpendicular ao eixo */
+      for (j = 0; j < n; j++) {
+        t = TAU * j / n;
+        var a = TAU / 8 * inc;
+        anel.push([e[1] * Math.cos(t), e[0] - e[2] * Math.sin(t) * Math.sin(a), e[3] + e[2] * Math.sin(t) * Math.cos(a)]);
+      }
+      an.push(anel);
+    }
+    loft(mt, an);
+    torno(mt, [[0.019, 0, 1], [0.019, 0.007, 1], [0.0132, 0.008, 1], [0.0132, 0.016, 1], [0.018, 0.017, 1], [0.018, 0.027], [0.0155, 0.029], [0, 0.0295]], q.R, { c: eixo(0.109), eixo: d });
+    /* bico: sai do corpo para a frente, achatado, com o arejador por baixo */
+    bica(mt, [[0, 0.062, 0.062], [0, 0.066, 0.085], [0, 0.064, 0.108], [0, 0.0605, 0.125], [0, 0.0585, 0.135]],
+      [[0.015, 0.0135], [0.0142, 0.0118], [0.0135, 0.0095], [0.012, 0.0072], [0.008, 0.0045]], q.N > 20 ? 14 : 8, 2.3);
+    torno(mt, [[0.0078, 0, 1], [0.0078, 0.0085, 1], [0.0055, 0.0095]], q.n + 4, { c: [0, 0.0555, 0.1125], eixo: [0, -1, 0.36] });
+  }
+  /* ---------- LOTE 13: formas da linha que o desenho cotado mostra (Desenho_metal 1…7; 0 = forma pelo uso). Antes estes
+     códigos saíam com a torneira de referência do mesmo uso, que não se parece com a foto. As cotas de fora vêm da família
+     (ajustar); o que está aqui dentro é proporção da figura. Origem: ponto de água na parede, ou o centro da base no tampo. ---------- */
+  function bloco(m, x0, x1, y0, y1, z0, z1, q, rad) { return caixaR(m, { x0: x0, x1: x1, y0: y0, y1: y1, z0: z0, z1: z1, r: 0.0012, rad: rad != null ? rad : 0.002 }, { k: 2, kv: 1 }); }
+  /* lâmina reta (bica "fita"): seção retangular de w × esp ao longo de um caminho no plano YZ */
+  function fita(m, cam, w, esp) { return bica(m, cam, cam.map(function () { return [w / 2, esp / 2]; }), 12, 9); }
+  /* bica descendo em arco: reta até zr, quarto de curva até a ponta (zf, yf) */
+  function bicaParede(m, z0, zr, zf, yf, w, esp) {
+    var cam = [[0, 0, z0], [0, 0, (z0 + zr) / 2], [0, 0, zr]], i, a;
+    for (i = 1; i <= 7; i++) { a = (Math.PI / 2 - 0.21) * i / 7; cam.push([0, yf * (1 - Math.cos(a)) / (1 - Math.cos(Math.PI / 2 - 0.21)), zr + (zf - zr) * Math.sin(a) / Math.sin(Math.PI / 2 - 0.21)]); }
+    return fita(m, cam, w, esp);
+  }
+  /* monta a peça no plano YZ (para a frente) e a deita para o lado: x = cx + s·z, z = cz + x (punho que aponta para fora) */
+  function paraOLado(m, s, cx, cz, fn) {
+    var t = Malha(), i0 = m.v.length / 3, f0 = m.f.length, k;
+    fn(t);
+    for (k = 0; k < t.v.length; k += 3) m.v.push(cx + s * t.v[k + 2], t.v[k + 1], cz + t.v[k]);
+    for (k = 0; k < t.f.length; k++) m.f.push(t.f[k] + i0);
+    orientar(m, f0);
+  }
+  /* 1: Docol Square, torneira de parede — canopla 72 × 50, corpo quadrado, bica em lâmina e alavanca chata do lado */
+  function squareParede(mt) {
+    bloco(mt, -0.036, 0.036, -0.025, 0.025, 0, 0.014, null);
+    bloco(mt, -0.0275, 0.0275, -0.016, 0.018, 0.012, 0.070, null);
+    bloco(mt, -0.022, 0.022, -0.008, 0.009, 0.068, 0.084, null);
+    bicaParede(mt, 0.082, 0.140, 0.2395, -0.076, 0.035, 0.010);
+    bloco(mt, 0.026, 0.050, -0.009, 0.009, 0.024, 0.044, null);
+    bloco(mt, 0.046, 0.055, -0.011, 0.011, 0.022, 0.105, null);
+  }
+  /* 2: Docol Square, misturador de parede — três canoplas quadradas de 59 e alavancas chatas apontando para fora */
+  function squareMisturador(mt) {
+    [-1, 0, 1].forEach(function (s) { bloco(mt, s * 0.1 - 0.0295, s * 0.1 + 0.0295, -0.0295, 0.0295, 0, 0.014, null); });
+    bloco(mt, -0.020, 0.020, -0.012, 0.012, 0.012, 0.046, null);
+    bicaParede(mt, 0.044, 0.130, 0.2455, -0.079, 0.035, 0.010);
+    [-1, 1].forEach(function (s) {
+      bloco(mt, s * 0.1 - 0.012, s * 0.1 + 0.012, -0.012, 0.012, 0.012, 0.080, null);
+      bloco(mt, Math.min(s * 0.088, s * 0.166), Math.max(s * 0.088, s * 0.166), -0.012, 0.012, 0.078, 0.090, null);
+    });
+  }
+  /* base Epic: pedestal quadrado de cantos redondos, mais largo embaixo (51 × 55 × 14 mm) */
+  function peEpic(m, x) {
+    bloco(m, x - 0.0255, x + 0.0255, 0, 0.010, -0.0275, 0.0275, null, 0.012);
+    bloco(m, x - 0.0215, x + 0.0215, 0.008, 0.015, -0.0225, 0.0225, null, 0.010);
+  }
+  /* bica Epic: sobe fina, curva para a frente e termina numa cabeça achatada. topo = alto da cabeça; zp = ponta */
+  function bicaEpic(m, topo, zp) {
+    var y = function (f) { return topo * f; };
+    bica(m, [[0, 0.012, 0], [0, y(0.25), -0.001], [0, y(0.48), 0.001], [0, y(0.68), 0.009], [0, y(0.82), 0.029], [0, y(0.895), 0.057], [0, y(0.925), zp * 0.68], [0, y(0.915), zp * 0.86], [0, y(0.895), zp - 0.004]],
+      [[0.018, 0.019], [0.0155, 0.0165], [0.0148, 0.0152], [0.015, 0.0145], [0.0155, 0.013], [0.0165, 0.012], [0.018, 0.0125], [0.019, 0.0135], [0.0165, 0.0115]], 14, 3.2);
+    torno(m, [[0.0085, 0], [0.0085, 0.008], [0.006, 0.0085]], 12, { c: [0, y(0.875), zp - 0.0157], eixo: [0, -1, 0.17] });
+  }
+  /* 3: Docol Epic, misturador de mesa — bica curva no centro e dois punhos que sobem e dobram para fora */
+  function epicTrio(mt) {
+    [-1, 1].forEach(function (s) {
+      peEpic(mt, s * 0.1);
+      paraOLado(mt, s, s * 0.1, 0, function (t) {
+        bica(t, [[0, 0.012, 0], [0, 0.034, 0], [0, 0.052, 0.004], [0, 0.064, 0.018], [0, 0.072, 0.040], [0, 0.078, 0.060], [0, 0.079, 0.06475]],
+          [[0.014, 0.015], [0.0115, 0.012], [0.0115, 0.0115], [0.013, 0.0095], [0.0125, 0.0075], [0.0105, 0.0065], [0.007, 0.004]], 10, 3);
+      });
+    });
+    peEpic(mt, 0); bicaEpic(mt, 0.210, 0.1414);
+  }
+  /* 4: Docol Epic monocomando — corpo que já é a bica e a alavanca em cima, subindo para a frente */
+  function epicMono(mt) {
+    peEpic(mt, 0); bicaEpic(mt, 0.191, 0.1405);
+    /* a haste entra no corpo: começando em 168 a alavanca ficava solta no ar acima da bica */
+    torno(mt, [[0.0145, 0, 1], [0.0135, 0.064, 1], [0.010, 0.070]], 16, { c: [0, 0.120, -0.006], eixo: [0, 1, 0.09] });
+    bica(mt, [[0, 0.190, -0.018], [0, 0.194, 0.002], [0, 0.197, 0.030], [0, 0.202, 0.058], [0, 0.210, 0.084], [0, 0.2165, 0.104]],
+      [[0.010, 0.0035], [0.015, 0.0065], [0.0105, 0.0048], [0.0115, 0.0042], [0.0165, 0.0042], [0.0185, 0.0034]], 10, 3);
+  }
+  /* 5: Docol Mangiare, monocomando de cozinha com ducha que puxa — corpo cônico, alavanca em haste do lado e ganso alto */
+  function mangiare(mt, partes) {
+    var cam = [[0, 0.095, 0], [0, 0.200, 0]], i, a, R = 0.104;
+    torno(mt, [[0.0275, 0, 1], [0.028, 0.004], [0.0245, 0.045], [0.022, 0.080], [0.0195, 0.100, 1], [0.015, 0.110]], 20, { c: [0, 0, 0] });
+    haste(mt, [0.010, 0.062, 0], [0.052, 0.062, 0], 0.0185, 16);
+    torno(mt, [[0.0085, 0, 1], [0.0065, 0.030], [0.008, 0.100], [0.0105, 0.128, 1], [0.008, 0.133]], 12, { c: [0.058, 0.060, 0], eixo: [0.12, 1, 0] });
+    for (i = 0; i <= 10; i++) { a = Math.PI - (Math.PI - 0.16) * i / 10; cam.push([0, 0.343 + R * Math.sin(a), R + R * Math.cos(a)]); }
+    cam.push([0, 0.320, 2 * R + 0.006]);
+    tubo(mt, cam, 0.0142, 14, { rc: 0, up: [1, 0, 0] });
+    torno(mt, [[0.0142, 0, 1], [0.0165, 0.006], [0.0175, 0.050], [0.0235, 0.072, 1], [0.0235, 0.083, 1], [0.018, 0.086]], 18, { c: [0, 0.320, 2 * R + 0.006], eixo: [0, -1, 0.17] });
+    var bt = parte("botao", "Botão do jato", "Preto"); bloco(bt.m, -0.007, 0.007, 0.262, 0.296, 2 * R + 0.0245, 2 * R + 0.032, null, 0.005); partes.push(bt);
+  }
+  /* 6: Docol City, misturador de cozinha de parede — ponte entre duas canoplas, bica em arco e cruzetas de três braços */
+  function cityParede(mt) {
+    var cam = [[0, 0.004, 0.078], [0, 0.154, 0.078]], i, a, R = 0.0815;
+    [-1, 1].forEach(function (s) {
+      torno(mt, [[0.026, 0, 1], [0.026, 0.039, 1], [0.022, 0.041]], 20, { c: [s * 0.1, 0, 0], eixo: [0, 0, 1] });
+      haste(mt, [s * 0.1, 0, 0.038], [s * 0.1, 0, 0.092], 0.015, 14);
+      haste(mt, [s * 0.1, 0, 0.090], [s * 0.1, 0, 0.122], 0.007, 10);
+      haste(mt, [s * 0.1, 0, 0.120], [s * 0.1, 0, 0.136], 0.010, 12);
+      for (i = 0; i < 3; i++) { a = Math.PI / 2 + TAU * i / 3 * 1; haste(mt, [s * 0.1, 0, 0.130], [s * 0.1 + 0.026 * Math.cos(a), 0.026 * Math.sin(a), 0.130], 0.0048, 8); }
+    });
+    haste(mt, [-0.1, 0, 0.076], [0.1, 0, 0.076], 0.0125, 16);
+    for (i = 0; i <= 10; i++) { a = Math.PI - Math.PI * i / 10; cam.push([0, 0.154 + R * Math.sin(a), 0.078 + R + R * Math.cos(a)]); }
+    cam.push([0, 0.122, 0.241]);
+    bica(mt, cam, cam.map(function () { return [0.011, 0.0085]; }), 12, 5);
+    bloco(mt, -0.011, 0.011, 0.098, 0.121, 0.230, 0.251, null, 0.008);
+  }
+  /* 7: DocolBrilho 1158, torneira longa de parede — canopla Ø52,5, tubo reto, bico curvo e volante em bloco */
+  function brilhoLonga(mt) {
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.02625, 0.012, 28);
+    haste(mt, [0, 0, 0.010], [0, 0, 0.090], 0.0108, 16);
+    bica(mt, [[0, 0, 0.088], [0, 0, 0.110], [0, -0.001, 0.128], [0, -0.006, 0.142], [0, -0.014, 0.1495], [0, -0.0224, 0.150]],
+      [[0.0128, 0.0128], [0.0132, 0.0132], [0.012, 0.012], [0.0105, 0.0105], [0.0088, 0.0088], [0.008, 0.008]], 14);
+    torno(mt, [[0.0115, 0, 1], [0.010, 0.012, 1], [0.0072, 0.014, 1], [0.0072, 0.022]], 16, { c: [0, 0.009, 0.105] });
+    torno(mt, [[0.0122, 0, 1], [0.0135, 0.008], [0.01625, 0.034, 1], [0.0145, 0.0368]], 4 * 6, { c: [0, 0.03065, 0.105], ex: 1, ez: 1 });
+  }
+  /* 8 a 12: DocolBrilho (catálogo geral pág. 263, desenho cotado): o "volante em bloco" (quadrado de cantos redondos, mais largo em cima)
+     é o mesmo nas cinco. Mede 60,7 mm da raiz ao topo; o bloco, 32,5 mm de lado. */
+  function brilhoVolante(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a), t = Malha(), i0 = m.v.length / 3, f0 = m.f.length, k;
+    torno(m, [[0.0115, 0, 1], [0.010, 0.012, 1], [0.0072, 0.014, 1], [0.0072, 0.023]], 10, { c: c, eixo: a });
+    i0 = m.v.length / 3; f0 = m.f.length;
+    loft(t, [[0.0215, 0.0112, 0.0045], [0.030, 0.0122, 0.0045], [0.052, 0.0158, 0.0045], [0.0575, 0.01625, 0.005], [0.059, 0.0135, 0.006]].map(function (s) { return anelRR(s[0], 0, 0, s[1], s[1], s[2], 2); }));
+    for (k = 0; k < t.v.length; k += 3) m.v.push(c[0] + a[0] * t.v[k + 1] + b[0][0] * t.v[k] + b[1][0] * t.v[k + 2], c[1] + a[1] * t.v[k + 1] + b[0][1] * t.v[k] + b[1][1] * t.v[k + 2], c[2] + a[2] * t.v[k + 1] + b[0][2] * t.v[k] + b[1][2] * t.v[k + 2]);
+    for (k = 0; k < t.f.length; k++) m.f.push(t.f[k] + i0);
+    orientar(m, f0);
+    torno(m, [[0.006, 0], [0.006, 0.0017]], 10, { c: [c[0] + a[0] * 0.059, c[1] + a[1] * 0.059, c[2] + a[2] * 0.059], eixo: a });
+  }
+  /* bico de mangueira: porca de 29 mm e espiga com dois ressaltos (33 mm ao todo) */
+  function brilhoEspiga(m, c, eixo) {
+    torno(m, [[0.0145, 0, 1], [0.0145, 0.012, 1], [0.0062, 0.0121, 1], [0.0074, 0.018, 1], [0.0056, 0.0185], [0.0072, 0.026, 1], [0.0054, 0.027], [0.0054, 0.033]], 10, { c: c, eixo: nrm(eixo) });
+  }
+  function brilhoPe(m, x, r) { torno(m, [[r, 0, 1], [r, 0.009, 1], [r * 0.9, 0.012], [r * 0.66, 0.0135], [r * 0.62, 0.019]], 20, { c: [x, 0, 0] }); }
+  /* 8: DocolBrilho 00542606, lavatório de mesa: volante em cima e bica baixa que desce até o arejador (saída a 35 mm) */
+  function brilhoMesa(mt, vol, pe, fino) {
+    (pe || brilhoPe)(mt, 0, 0.0225);
+    haste(mt, [0, 0.016, 0], [0, 0.046, 0], 0.0138, 14);
+    (vol || brilhoVolante)(mt, [0, 0.0293, 0], [0, 1, 0]);
+    bica(mt, [[0, 0.028, 0.006], [0, 0.043, 0.030], [0, 0.049, 0.060], [0, 0.047, 0.084], [0, 0.0425, 0.101], [0, 0.036, 0.1085]],
+      [[0.0145, 0.015], [0.0135, 0.012], [0.0125, 0.0095], [0.0112, 0.0088], [0.0098, 0.0088], [0.007, 0.006]].map(function (s, i) { var k = i ? fino || 1 : 1; return [s[0] * k, s[1] * k]; }), 12, 2.6);
+    torno(mt, [[0.0092, 0, 1], [0.0092, 0.008, 1], [0.0062, 0.009]], 14, { c: [0, 0.0415, 0.1015], eixo: nrm([0, -1, 0.47]) });
+  }
+  /* 9: DocolBrilho 00549106, bica alta: pescoço de ganso (218 mm de alto, saída a 145) e volante do lado, a 60° do prumo */
+  function brilhoAlta(mt, vol, pe) {
+    var R = 0.0695, yc = 0.1425, cam = [[0, 0.040, 0], [0, 0.092, 0], [0, yc, 0]], i, a;
+    (pe || brilhoPe)(mt, 0, 0.0225);
+    haste(mt, [0, 0.016, 0], [0, 0.050, 0], 0.0136, 14);
+    for (i = 1; i <= 12; i++) { a = Math.PI - (Math.PI - 0.05) * i / 12; cam.push([0, yc + R * Math.sin(a), R + R * Math.cos(a)]); }
+    tubo(mt, cam, 0.0078, 10, { rc: 0, up: [1, 0, 0] });
+    torno(mt, [[0.0078, 0, 1], [0.0095, 0.004, 1], [0.0095, 0.013, 1], [0.0065, 0.014]], 12, { c: cam[cam.length - 1], eixo: nrm([0, -1, -0.29]) });
+    (vol || brilhoVolante)(mt, [0.004, 0.031, 0], [0.866, 0.5, 0]);
+  }
+  /* 10: DocolBrilho 00548106, misturador de mesa: dois volantes a 210 mm um do outro e a bica baixa no meio */
+  function brilhoMisturador(mt, vol) {
+    vol = vol || brilhoVolante;
+    [-1, 1].forEach(function (s) {
+      brilhoPe(mt, s * 0.105, 0.025);
+      vol(mt, [s * 0.105, -0.0064, 0], [0, 1, 0]);
+    });
+    brilhoPe(mt, 0, 0.0225);
+    torno(mt, [[0.0155, 0.015, 1], [0.0148, 0.048], [0.012, 0.060], [0.006, 0.064]], 18, { c: [0, 0, 0] });
+    bica(mt, [[0, 0.030, 0.006], [0, 0.046, 0.030], [0, 0.052, 0.060], [0, 0.049, 0.086], [0, 0.043, 0.104], [0, 0.036, 0.1105]],
+      [[0.0155, 0.015], [0.014, 0.012], [0.0128, 0.0095], [0.0115, 0.009], [0.01, 0.009], [0.0072, 0.0062]], 12, 2.6);
+    torno(mt, [[0.0094, 0, 1], [0.0094, 0.008, 1], [0.0064, 0.009]], 14, { c: [0, 0.042, 0.103], eixo: nrm([0, -1, 0.47]) });
+  }
+  /* 11: DocolBrilho 1134 (00548706), tanque e máquina: duas saídas para mangueira, um volante em cima (na ponta) e outro do lado */
+  function brilhoTanque(mt, vol) {
+    vol = vol || brilhoVolante;
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.0263, 0.012, 24);
+    haste(mt, [0, 0, 0.010], [0, 0, 0.110], 0.0108, 14);
+    bloco(mt, -0.0145, 0.0145, -0.0145, 0.0145, 0.043, 0.071, null, 0.007);
+    vol(mt, [0.007, 0, 0.057], [1, 0, 0]);
+    haste(mt, [0, -0.006, 0.057], [0, -0.033, 0.057], 0.0105, 12);
+    brilhoEspiga(mt, [0, -0.032, 0.057], [0, -1, 0]);
+    bloco(mt, -0.013, 0.013, -0.013, 0.013, 0.095, 0.119, null, 0.008);
+    vol(mt, [0, 0, 0.107], [0, 1, 0]);
+    bica(mt, [[0, 0, 0.110], [0, -0.006, 0.120], [0, -0.018, 0.1245], [0, -0.032, 0.125]], [[0.0115, 0.0115], [0.011, 0.011], [0.0105, 0.0105], [0.0105, 0.0105]], 12);
+    brilhoEspiga(mt, [0, -0.031, 0.125], [0, -1, 0.176]);
+  }
+  /* 12: DocolBrilho 1130 (00548606), jardim: canopla na parede, volante em cima e bico de mangueira inclinado 20° */
+  function brilhoJardim(mt, vol) {
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.026, 0.012, 24);
+    haste(mt, [0, 0, 0.010], [0, 0, 0.056], 0.0112, 14);
+    bloco(mt, -0.0135, 0.0135, -0.0135, 0.0135, 0.037, 0.064, null, 0.008);
+    (vol || brilhoVolante)(mt, [0, 0.006, 0.050], [0, 1, 0]);
+    bica(mt, [[0, 0, 0.058], [0, -0.005, 0.068], [0, -0.016, 0.0735], [0, -0.029, 0.074]], [[0.0125, 0.0125], [0.0115, 0.0115], [0.0108, 0.0108], [0.0108, 0.0108]], 12);
+    brilhoEspiga(mt, [0, -0.028, 0.074], [0, -1, 0.364]);
+  }
+  /* 13 a 18: Docol Pertutti (pág. 264): os mesmos corpos da Brilho com "volante em cruzeta" (Ø 59) e canopla em sino */
+  function pertuttiVolante(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a), h = [c[0] + a[0] * 0.041, c[1] + a[1] * 0.041, c[2] + a[2] * 0.041];
+    torno(m, [[0.0115, 0, 1], [0.009, 0.013], [0.0062, 0.018], [0.0062, 0.033, 1], [0.009, 0.0335], [0.009, 0.0465, 1], [0.005, 0.047], [0.004, 0.049]], 12, { c: c, eixo: a });
+    [b[0], [-b[0][0], -b[0][1], -b[0][2]], b[1], [-b[1][0], -b[1][1], -b[1][2]]].forEach(function (d) {
+      torno(m, [[0.0036, 0.004], [0.0044, 0.014], [0.0064, 0.027, 1], [0.0064, 0.029, 1], [0.0035, 0.0295]], 6, { c: h, eixo: d });
+    });
+  }
+  function pertuttiPe(m, x) { torno(m, [[0.0262, 0, 1], [0.0262, 0.005, 1], [0.021, 0.009], [0.015, 0.018], [0.0128, 0.030]], 20, { c: [x, 0, 0] }); }
+  /* 13: Pertutti 1158, longa de parede: a mesma bica da Brilho, com a cruzeta a 105 mm da parede */
+  function pertuttiLonga(mt) {
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.0263, 0.012, 24);
+    haste(mt, [0, 0, 0.010], [0, 0, 0.090], 0.0108, 14);
+    bica(mt, [[0, 0, 0.088], [0, 0, 0.110], [0, -0.001, 0.128], [0, -0.006, 0.142], [0, -0.014, 0.1495], [0, -0.0224, 0.150]],
+      [[0.0128, 0.0128], [0.0132, 0.0132], [0.012, 0.012], [0.0105, 0.0105], [0.0088, 0.0088], [0.008, 0.008]], 14);
+    pertuttiVolante(mt, [0, 0.005, 0.105], [0, 1, 0]);
+  }
+  /* 14: Pertutti misturador bica alta: três canoplas em sino, ganso no meio e uma cruzeta de cada lado */
+  function pertuttiMisturador(mt) {
+    var R = 0.0705, yc = 0.130, cam = [[0, 0.028, 0], [0, 0.080, 0], [0, yc, 0]], i, a;
+    [-1, 1].forEach(function (s) { pertuttiPe(mt, s * 0.105); pertuttiVolante(mt, [s * 0.105, 0.018, 0], [0, 1, 0]); });
+    pertuttiPe(mt, 0);
+    for (i = 1; i <= 12; i++) { a = Math.PI - (Math.PI - 0.05) * i / 12; cam.push([0, yc + R * Math.sin(a), R + R * Math.cos(a)]); }
+    tubo(mt, cam, 0.0095, 10, { rc: 0, up: [1, 0, 0] });
+    torno(mt, [[0.0095, 0, 1], [0.0108, 0.004, 1], [0.0108, 0.014, 1], [0.0075, 0.015]], 12, { c: cam[cam.length - 1], eixo: nrm([0, -1, -0.29]) });
+  }
+  /* 19 a 26: cozinha Brilho (pág. 269) e Pertutti (pág. 270). A bica é a mesma nas oito: sobe reta, segue inclinada e vira para baixo;
+     muda o apoio (mesa ou parede, uma torneira ou ponte com dois volantes). (y0, z0) = onde o cano nasce; (topo, zs, ys) = cotas. */
+  function bicaCozinha(mt, y0, z0, topo, zs, ys) {
+    var R = 0.033, cz = zs - R, cy = topo - R, cam = [[0, y0, z0], [0, y0 + 0.048, z0], [0, y0 + 0.07, z0 + 0.012]], i, a;
+    for (i = 0; i <= 8; i++) { a = (Math.PI * 0.75) * (1 - i / 8); cam.push([0, cy + R * Math.sin(a), cz + R * Math.cos(a)]); }
+    cam.push([0, ys + 0.012, zs]);
+    tubo(mt, cam, 0.008, 8, { rc: 0.012, up: [1, 0, 0] });
+    torno(mt, [[0.008, 0, 1], [0.0105, 0.001, 1], [0.0105, 0.012, 1], [0.007, 0.013]], 10, { c: [0, ys + 0.012, zs], eixo: nrm([0, -1, 0.09]) });
+    torno(mt, [[0.0105, -0.004, 1], [0.0105, 0.008, 1], [0.008, 0.0085]], 10, { c: [0, y0, z0], eixo: [0, 1, 0] });
+  }
+  function cozinhaTorneiraMesa(mt, vol, pe) {
+    pe(mt, 0, 0.0223);
+    haste(mt, [0, 0.016, 0], [0, 0.058, 0], 0.0145, 12);
+    vol(mt, [0.006, 0.040, 0], [0.866, 0.5, 0]);
+    bicaCozinha(mt, 0.058, 0, 0.236, 0.167, 0.189);
+  }
+  function cozinhaTorneiraParede(mt, vol) {
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.0263, 0.012, 24);
+    haste(mt, [0, 0, 0.010], [0, 0, 0.052], 0.0115, 12);
+    bloco(mt, -0.0135, 0.0135, -0.0135, 0.0135, 0.028, 0.054, null, 0.008);
+    vol(mt, [0.008, 0, 0.048], [0.707, 0, 0.707]);
+    bicaCozinha(mt, 0.016, 0.0405, 0.199, 0.2065, 0.153);
+  }
+  function cozinhaPonteMesa(mt, vol, pe, yv) {
+    [-1, 1].forEach(function (s) {
+      pe(mt, s * 0.1, 0.022);
+      haste(mt, [s * 0.1, 0.016, 0], [s * 0.1, 0.060, 0], 0.0145, 10);
+      vol(mt, [s * 0.1, yv, 0], [0, 1, 0]);
+    });
+    haste(mt, [-0.1, 0.045, 0], [0.1, 0.045, 0], 0.0097, 10);
+    bicaCozinha(mt, 0.052, 0, 0.232, 0.166, 0.185);
+  }
+  function cozinhaPonteParede(mt, vol) {
+    [-1, 1].forEach(function (s) {
+      torno(mt, [[0.026, 0, 1], [0.026, 0.041, 1], [0.0175, 0.066], [0.0145, 0.070]], 18, { c: [s * 0.1, 0, 0], eixo: [0, 0, 1] });
+      haste(mt, [s * 0.1, 0, 0.066], [s * 0.1, 0, 0.084], 0.0135, 10);
+      vol(mt, [s * 0.1, 0, 0.076], [0, 0, 1]);
+    });
+    haste(mt, [-0.1, 0, 0.070], [0.1, 0, 0.070], 0.0097, 10);
+    bicaCozinha(mt, 0.008, 0.070, 0.198, 0.237, 0.151);
+  }
+  /* 27 a 43: linhas Itapema Bella (pág. 40), Delicatta (41), Riva (42) e Docolinova (43). Cada linha tem o seu pé e o seu volante; as peças
+     (torneira baixa, bica alta, misturador de três furos e bidê) se montam com eles. Volante: c = onde nasce, eixo = para onde aponta. */
+  function itapemaPe(m, x, z) { torno(m, [[0.025, 0, 1], [0.025, 0.006, 1], [0.022, 0.0095], [0.017, 0.0105, 1], [0.017, 0.016]], 20, { c: [x, 0, z || 0] }); }
+  function itapemaVolante(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a), n = 24;
+    torno(m, [[0.015, 0, 1], [0.0135, 0.009, 1], [0.0165, 0.010]], 12, { c: c, eixo: a });
+    /* corpo frisado: o anel alterna o raio (os frisos verticais da foto) e a tampa lisa fecha em cima */
+    loft(m, [0.010, 0.038].map(function (h) {
+      var an = [], j;
+      for (j = 0; j < n; j++) { var t = TAU * j / n, r = j % 2 ? 0.0191 : 0.02075; an.push(soma(soma(soma(c, esc(a, h)), esc(b[0], r * Math.cos(t))), esc(b[1], r * Math.sin(t)))); }
+      return an;
+    }));
+    torno(m, [[0.02075, 0.038, 1], [0.02075, 0.041], [0.0185, 0.0432, 1], [0.0145, 0.0434], [0.0138, 0.0422], [0, 0.0425]], 24, { c: c, eixo: a });
+  }
+  function delicattaPe(m, x, z) { torno(m, [[0.029, 0, 1], [0.029, 0.006, 1], [0.0245, 0.0085], [0.0235, 0.013, 1], [0.019, 0.016], [0.013, 0.030], [0.0105, 0.040, 1], [0.0115, 0.043]], 20, { c: [x, 0, z || 0] }); }
+  /* cruzeta de quatro braços com bolinha nas pontas (Delicatta) */
+  function delicattaVolante(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a), h = soma(c, esc(a, 0.017));
+    torno(m, [[0.0105, 0, 1], [0.0105, 0.010, 1], [0.0075, 0.0115], [0.009, 0.0135], [0.009, 0.021], [0.005, 0.0235], [0.0055, 0.027], [0, 0.028]], 12, { c: c, eixo: a });
+    [b[0], esc(b[0], -1), b[1], esc(b[1], -1)].forEach(function (d) {
+      torno(m, [[0.0042, 0.005], [0.0036, 0.019, 1], [0.0056, 0.0215], [0.0056, 0.0255], [0.0028, 0.028]], 6, { c: h, eixo: d });
+    });
+  }
+  function rivaPe(m, x, z) { torno(m, [[0.026, 0, 1], [0.026, 0.0095, 1], [0.025, 0.010, 1], [0.0195, 0.0102]], 24, { c: [x, 0, z || 0] }); }
+  function rivaVolante(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a);
+    torno(m, [[0.019, 0, 1], [0.019, 0.022, 1], [0.0222, 0.023, 1], [0.0222, 0.047, 1], [0.0212, 0.049, 1], [0, 0.0492]], 24, { c: c, eixo: a });
+    [b[0], esc(b[0], -1)].forEach(function (d) { haste(m, soma(soma(c, esc(a, 0.030)), esc(d, 0.0215)), soma(soma(c, esc(a, 0.0495)), esc(d, 0.0215)), 0.0032, 6); });
+  }
+  function inovaPe(m, x, z) { torno(m, [[0.026, 0, 1], [0.026, 0.008, 1], [0.0235, 0.0115], [0.017, 0.012, 1], [0.017, 0.015]], 24, { c: [x, 0, z || 0] }); }
+  /* volante maciço com a tampa mais larga, de cantos redondos (Docolinova) */
+  function inovaVolante(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a), t = Malha(), i0, f0, k;
+    torno(m, [[0.0165, 0, 1], [0.0155, 0.022, 1], [0.017, 0.024]], 20, { c: c, eixo: a });
+    loft(t, [[0.023, 0.0172, 0.0150, 0.014], [0.028, 0.0215, 0.0185, 0.012], [0.035, 0.0222, 0.0195, 0.012], [0.038, 0.0185, 0.0160, 0.012]].map(function (s) { return anelRR(s[0], 0, 0, s[1], s[2], s[3], 3); }));
+    i0 = m.v.length / 3; f0 = m.f.length;
+    for (k = 0; k < t.v.length; k += 3) m.v.push(c[0] + a[0] * t.v[k + 1] + b[0][0] * t.v[k] + b[1][0] * t.v[k + 2], c[1] + a[1] * t.v[k + 1] + b[0][1] * t.v[k] + b[1][1] * t.v[k + 2], c[2] + a[2] * t.v[k + 1] + b[0][2] * t.v[k] + b[1][2] * t.v[k + 2]);
+    for (k = 0; k < t.f.length; k++) m.f.push(t.f[k] + i0);
+    orientar(m, f0);
+  }
+  /* pescoço de ganso de mesa: sobe de y0, arco de raio R até a frente e desce ao arejador (inclinado 15°) */
+  function gansoMesa(mt, y0, topo, R, r, yBoca, z0) {
+    var z = z0 || 0, yc = topo - R - r, cam = [[0, y0, z], [0, (y0 + yc) / 2, z], [0, yc, z]], i, a;
+    for (i = 1; i <= 12; i++) { a = Math.PI - (Math.PI - 0.06) * i / 12; cam.push([0, yc + R * Math.sin(a), z + R + R * Math.cos(a)]); }
+    cam.push([0, yBoca + 0.011, z + 2 * R]);
+    tubo(mt, cam, r, 10, { rc: 0, up: [1, 0, 0] });
+    torno(mt, [[r, 0, 1], [r * 1.16, 0.001, 1], [r * 1.16, 0.012, 1], [r * 0.7, 0.013]], 12, { c: [0, yBoca + 0.011, z + 2 * R], eixo: nrm([0, -1, 0.27]) });
+  }
+  /* bica baixa em cunha, da base para a frente (Itapema e Docolinova): larga atrás, fina na boca. ys = a altura do eixo em seis pontos (na
+     Itapema ela desce do corpo até a boca; na Docolinova ela sobe um pouco) */
+  function cunha(mt, ys, z1, meia) {
+    bica(mt, [[0, ys[0], -0.012], [0, ys[1], 0.012], [0, ys[2], z1 * 0.42], [0, ys[3], z1 * 0.72], [0, ys[4], z1 - 0.012], [0, ys[5], z1]],
+      [[meia * 0.8, 0.013], [meia, 0.017], [meia * 0.82, 0.0125], [meia * 0.66, 0.0095], [meia * 0.6, 0.0082], [meia * 0.4, 0.0055]], 14, 2.8);
+    torno(mt, [[0.0092, 0, 1], [0.0092, 0.008, 1], [0.0064, 0.009]], 14, { c: [0, ys[5], z1 - 0.010], eixo: nrm([0, -1, 0.34]) });
+  }
+  function baixaItapema(mt, comVolante) {
+    itapemaPe(mt, 0, 0);
+    torno(mt, [[0.0215, 0.009, 1], [0.0205, 0.024], [0.018, 0.031]], 20, { c: [0, 0, 0] });
+    cunha(mt, [0.032, 0.033, 0.030, 0.026, 0.021, 0.019], 0.118, 0.019);
+    if (comVolante) itapemaVolante(mt, [0, 0.029, 0], [0, 1, 0]);
+  }
+  function baixaInova(mt) {
+    inovaPe(mt, 0, 0);
+    torno(mt, [[0.0222, 0.010, 1], [0.0205, 0.036], [0.0178, 0.046]], 20, { c: [0, 0, 0] });
+    cunha(mt, [0.028, 0.032, 0.043, 0.048, 0.048, 0.046], 0.122, 0.018);
+    inovaVolante(mt, [0, 0.044, 0], [0, 1, 0]);
+  }
+  /* bica baixa tubular da Riva: coluna Ø 38,1 e cano Ø 22,5 reto para a frente, com o arejador a 15° */
+  function baixaRiva(mt, comVolante) {
+    var topo = comVolante ? 0.100 : 0.116, y = 0.089;
+    rivaPe(mt, 0, 0);
+    torno(mt, [[0.01905, 0.009, 1], [0.01905, topo - 0.0015, 1], [0.0176, topo, 1], [0, topo + 0.0002]], 24, { c: [0, 0, 0] });
+    haste(mt, [0, y, 0.014], [0, y, 0.1237], 0.01125, 14);
+    torno(mt, [[0.0082, 0, 1], [0.0082, 0.006, 1], [0.0058, 0.007]], 12, { c: [0, y - 0.008, 0.113], eixo: nrm([0, -1, 0.27]) });
+    if (comVolante) rivaVolante(mt, [0, topo - 0.001, 0], [0, 1, 0]);
+  }
+  /* torneira de bica alta com o volante de lado */
+  function altaLado(mt, pe, vol, topo, yv, saida) {
+    pe(mt, 0, 0);
+    haste(mt, [0, 0.010, 0], [0, yv + 0.022, 0], 0.0136, 14);
+    gansoMesa(mt, yv + 0.020, topo, 0.064, 0.0095, saida);
+    vol(mt, [0.008, yv, 0], [1, 0, 0]);
+  }
+  /* Delicatta de um furo: corpo em sino Ø 57, ganso e a cruzeta a 45° */
+  function altaDelicatta(mt) {
+    torno(mt, [[0.0285, 0, 1], [0.0285, 0.007, 1], [0.026, 0.012], [0.0215, 0.030], [0.0165, 0.052], [0.0118, 0.070, 1], [0.0128, 0.074]], 24, { c: [0, 0, 0] });
+    gansoMesa(mt, 0.070, 0.2001, 0.069, 0.0095, 0.122);
+    delicattaVolante(mt, [0.012, 0.040, 0], [0.707, 0.707, 0]);
+  }
+  function mistAlta(mt, pe, vol, yv, topo, R, saida, bico) {
+    [-1, 1].forEach(function (s) { pe(mt, s * 0.105, 0); vol(mt, [s * 0.105, yv, 0], [0, 1, 0]); });
+    (bico || pe)(mt, 0, 0);
+    gansoMesa(mt, 0.012, topo, R, 0.0095, saida);
+  }
+  function mistBaixa(mt, pe, vol, yv, bico) {
+    [-1, 1].forEach(function (s) { pe(mt, s * 0.105, 0); vol(mt, [s * 0.105, yv, 0], [0, 1, 0]); });
+    bico(mt);
+  }
+  /* bidê: três comandos, o do meio recuado 28 mm (planta do desenho) */
+  function bideTres(mt, pe, vol, yv) {
+    [-0.0925, 0, 0.0925].forEach(function (x) { var z = x ? 0 : -0.028; pe(mt, x, z); vol(mt, [x, yv, z], [0, 1, 0]); });
+  }
+  /* 44 a 57: linhas Lóggica (pág. 35), Street (36) e Triplus (37) */
+  function streetPe(m, x, z) { torno(m, [[0.025, 0, 1], [0.0252, 0.004], [0.0225, 0.0095], [0.018, 0.012, 1], [0.0165, 0.018]], 24, { c: [x, 0, z || 0] }); }
+  /* volante maciço que abre para cima, com a tampa de cantos redondos (Street) */
+  function streetVolante(m, c, eixo) {
+    torno(m, [[0.0135, 0, 1], [0.0145, 0.008, 1], [0.0185, 0.034], [0.019, 0.037, 1], [0.0165, 0.040], [0.010, 0.0415], [0, 0.042]], 16, { c: c, eixo: nrm(eixo) });
+  }
+  /* corpo em trompa com a bica chata para a frente (Street de mesa) */
+  function baixaStreet(mt, comVolante) {
+    var y = comVolante ? 0.066 : 0.060;
+    torno(mt, [[0.0257, 0, 1], [0.024, 0.006], [0.0188, 0.022], [0.0182, 0.050], [0.019, y + 0.006, 1], [0.0155, y + 0.010, 1], [0, y + 0.0105]], 24, { c: [0, 0, 0] });
+    bica(mt, [[0, y - 0.008, 0], [0, y - 0.003, 0.030], [0, y - 0.001, 0.070], [0, y + 0.001, 0.108], [0, y + 0.002, 0.128]],
+      [[0.017, 0.011], [0.0165, 0.0085], [0.017, 0.0062], [0.0177, 0.0058], [0.017, 0.005]], 16, 5);
+    torno(mt, [[0.0085, 0, 1], [0.0085, 0.005]], 12, { c: [0, y - 0.0035, 0.112], eixo: nrm([0, -1, 0.14]) });
+    if (comVolante) streetVolante(mt, [0, y + 0.006, 0], [0, 1, 0]);
+  }
+  /* Triplus: corpo liso com volante de três braços finos */
+  function triplusPe(m, x, z) { torno(m, [[0.026, 0, 1], [0.026, 0.009, 1], [0.025, 0.010, 1], [0.0165, 0.0102, 1], [0.0165, 0.014]], 24, { c: [x, 0, z || 0] }); }
+  function triplusVolante(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a), h = soma(c, esc(a, 0.047)), k;
+    torno(m, [[0.0165, 0, 1], [0.0165, 0.028, 1], [0.0095, 0.029, 1], [0.0095, 0.040, 1], [0.007, 0.041, 1], [0.007, 0.052], [0, 0.053]], 16, { c: c, eixo: a });
+    for (k = 0; k < 3; k++) {
+      var t = TAU * k / 3 + Math.PI / 2, d = soma(esc(b[0], Math.cos(t)), esc(b[1], Math.sin(t)));
+      haste(m, h, soma(h, esc(d, 0.030)), 0.0045, 8);
+    }
+  }
+  /* misturador de parede Triplus: dois comandos a 200 mm e a bica curva no meio */
+  function paredeTriplus(mt) {
+    [-1, 1].forEach(function (s) {
+      flange(mt, [s * 0.1, 0, 0], [0, 0, 1], 0.029, 0.010, 24);
+      torno(mt, [[0.020, 0.008, 1], [0.020, 0.072, 1], [0.0095, 0.073, 1], [0.0095, 0.086, 1], [0.007, 0.087], [0.007, 0.100], [0, 0.101]], 16, { c: [s * 0.1, 0, 0], eixo: [0, 0, 1] });
+      var k, h = [s * 0.1, 0, 0.094];
+      for (k = 0; k < 3; k++) { var t = TAU * k / 3 + Math.PI / 2; haste(mt, h, [h[0] + 0.030 * Math.cos(t), 0.030 * Math.sin(t), h[2]], 0.0045, 8); }
+    });
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.026, 0.010, 24);
+    tubo(mt, [[0, 0, 0.008], [0, 0, 0.190], [0, -0.004, 0.213], [0, -0.022, 0.232], [0, -0.048, 0.240]], 0.010, 12, { rc: 0.02, up: [1, 0, 0] });
+  }
+  /* Lóggica: tubo fino, cabeça inclinada com a alavanca em pino. p = a saída da água; d = para onde ela sai */
+  function loggicaPe(m) { torno(m, [[0.025, 0, 1], [0.025, 0.009, 1], [0.0235, 0.011, 1], [0.0105, 0.0115]], 24, { c: [0, 0, 0] }); }
+  function loggicaCabeca(mt, p, d, alav) {
+    var u = nrm(d), alto = soma(p, esc(u, -0.085));
+    torno(mt, [[0.0118, 0, 1], [0.0165, 0.001, 1], [0.0165, 0.040, 1], [0.0142, 0.041, 1], [0.0142, 0.045, 1], [0.0165, 0.046, 1], [0.0165, 0.083, 1], [0.014, 0.085], [0, 0.0855]], 20, { c: p, eixo: esc(u, -1) });
+    haste(mt, alto, soma(alto, esc(nrm(alav), 0.042)), 0.0042, 8);
+    return alto;
+  }
+  function loggicaMesa(mt, yb, z, y, comJoelho) {
+    /* sobe reto, dobra a 53° e chega por trás da cabeça */
+    var d = nrm([0, -Math.cos(0.436), Math.sin(0.436)]), p = [0, y, z], meio = soma(p, esc(d, -0.040)), dz = meio[2], y1 = meio[1] - dz * Math.tan(0.925);
+    loggicaPe(mt);
+    tubo(mt, [[0, 0.008, 0], [0, Math.max(yb, y1), 0], meio], 0.01025, 12, { rc: 0.030, up: [1, 0, 0] });
+    loggicaCabeca(mt, p, d, [0, 0.85, 0.53]);
+  }
+  function loggica90(mt) {
+    var y = 0.362, z = 0.1885, p = [0, 0.2972, z];
+    loggicaPe(mt);
+    tubo(mt, [[0, 0.008, 0], [0, y, 0], [0, y, z - 0.012]], 0.01025, 12, { rc: 0.030, up: [1, 0, 0] });
+    loggicaCabeca(mt, p, [0, -1, 0], [0, 0.30, 0.95]);
+  }
+  function loggicaParede(mt, z, y, jardim) {
+    var d = nrm([0, -Math.cos(0.16), Math.sin(0.16)]), p = [0, y, z], meio = soma(p, esc(d, -0.035)), zc = meio[2] - meio[1] / Math.tan(0.646);
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.025, 0.012, 24);
+    tubo(mt, [[0, 0, 0.008], [0, 0, Math.max(0.03, zc)], meio], 0.0105, 12, { rc: 0.030, up: [1, 0, 0] });
+    loggicaCabeca(mt, p, d, [0, 0.75, 0.66]);
+    if (jardim) brilhoEspiga(mt, p, d);
+  }
+  /* ---------- Next (pág. 32) e City (págs. 33 e 34): base quadrada no tampo ou na parede e bica de seção retangular ---------- */
+  /* caminho em quarto ou meio de volta no plano YZ, do ângulo a0 ao a1, em torno de (yc, zc) */
+  function arcoYZ(cam, yc, zc, R, a0, a1, n) {
+    for (var i = 0; i <= n; i++) { var a = a0 + (a1 - a0) * i / n; cam.push([0, yc + R * Math.sin(a), zc - R * Math.cos(a)]); }
+    return cam;
+  }
+  /* Next: bica em fita que sobe, dobra duas vezes e termina apontada 20° para a frente */
+  function fitaNext(mt, y0, topo, zf, yf) {
+    var cam = [[0, y0, 0]];
+    arcoYZ(cam, topo - 0.028, 0.028, 0.028, 0, Math.PI / 2, 4);
+    arcoYZ(cam, topo - 0.030, zf - 0.036, 0.030, Math.PI / 2, Math.PI - 0.20, 4);
+    cam.push([0, yf, zf]);
+    fita(mt, cam, 0.032, 0.0085);
+  }
+  function nextPe(m, x, z) { bloco(m, x - 0.0256, x + 0.0256, 0, 0.012, (z || 0) - 0.0256, (z || 0) + 0.0256, null, 0.0015); }
+  /* comando do misturador Next: placa em pé, larga e fina */
+  function nextPaleta(m, c) { bloco(m, c[0] - 0.020, c[0] + 0.020, 0.012, 0.0575, c[2] - 0.009, c[2] + 0.009, null, 0.002); }
+  function nextMesa(mt) {
+    nextPe(mt, 0, 0);
+    bloco(mt, -0.017, 0.017, 0.012, 0.088, -0.017, 0.017, null, 0.0015);
+    fitaNext(mt, 0.086, 0.237, 0.112, 0.201);
+    bloco(mt, 0.017, 0.040, 0.052, 0.076, -0.012, 0.012, null, 0.0015);
+    bloco(mt, 0.040, 0.062, 0.045, 0.083, -0.019, 0.019, null, 0.002);
+  }
+  function nextMisturador(mt) {
+    [-1, 1].forEach(function (s) { nextPe(mt, s * 0.100, 0); nextPaleta(mt, [s * 0.100, 0, 0]); });
+    nextPe(mt, 0, 0);
+    fitaNext(mt, 0.012, 0.220, 0.114, 0.1825);
+  }
+  function nextParede(mt) {
+    var cam = [[0, 0, 0.078], [0, 0, 0.150]];
+    bloco(mt, -0.0295, 0.0295, -0.0295, 0.0295, 0, 0.016, null, 0.0015);
+    bloco(mt, -0.016, 0.016, -0.016, 0.016, 0.014, 0.080, null, 0.0015);
+    arcoYZ(cam, -0.030, 0.180, 0.030, Math.PI / 2, Math.PI - 0.27, 5);
+    cam.push([0, -0.045, 0.212]);
+    fita(mt, cam, 0.032, 0.0085);
+    bloco(mt, 0.016, 0.040, -0.012, 0.012, 0.052, 0.074, null, 0.0015);
+    bloco(mt, 0.040, 0.062, -0.019, 0.019, 0.044, 0.082, null, 0.002);
+  }
+  /* City: cruzeta de três braços chatos e retos */
+  function cityVolante(m, c, eixo, giro) {
+    var a = nrm(eixo), b = baseDe(a), h = soma(c, esc(a, 0.0055)), k;
+    torno(m, [[0.0105, 0, 1], [0.0105, 0.011, 1], [0, 0.0112]], 12, { c: c, eixo: a });
+    for (k = 0; k < 3; k++) {
+      var t = TAU * k / 3 + (giro != null ? giro : Math.PI / 2), d = soma(esc(b[0], Math.cos(t)), esc(b[1], Math.sin(t))), lat = vx(a, d), an = [], r = [0.006, 0.030], i;
+      for (i = 0; i < 2; i++) {
+        var q = soma(h, esc(d, r[i]));
+        an.push([soma(soma(q, esc(lat, 0.0048)), esc(a, 0.0035)), soma(soma(q, esc(lat, -0.0048)), esc(a, 0.0035)), soma(soma(q, esc(lat, -0.0048)), esc(a, -0.0035)), soma(soma(q, esc(lat, 0.0048)), esc(a, -0.0035))]);
+      }
+      var i0 = m.f.length; loft(m, an); orientar(m, i0);
+    }
+  }
+  /* base quadrada de 50 com o castelo cilíndrico do comando */
+  function cityPe(m, x, z) {
+    bloco(m, x - 0.025, x + 0.025, 0, 0.012, (z || 0) - 0.025, (z || 0) + 0.025, null, 0.0025);
+    torno(m, [[0.0155, 0, 1], [0.0155, 0.036, 1], [0.0125, 0.037, 1], [0.007, 0.038, 1], [0.007, 0.052]], 14, { c: [x, 0.012, z || 0] });
+  }
+  function cityBicaMesa(m, yb, yc) {
+    var cam = [[0, yb, 0], [0, (yb + yc) / 2, 0]];
+    arcoYZ(cam, yc, 0.070, 0.070, 0, Math.PI - 0.13, 14);
+    fita(m, cam, 0.022, 0.0125);
+  }
+  /* cor = material da pintura (City Colors); sem cor, tudo cromado. O anel cromado fica na haste do comando, como na foto */
+  function cityPintada(mt, partes, cor) {
+    var p;
+    if (!cor) return mt;
+    p = parte("pintura", "Corpo pintado", cor); partes.push(p); return p.m;
+  }
+  function cityMesa(mt, partes, cor) {
+    var m = cityPintada(mt, partes, cor);
+    bloco(m, -0.025, 0.025, 0, 0.012, -0.025, 0.025, null, 0.0025);
+    torno(m, [[0.0175, 0, 1], [0.0165, 0.012, 1], [0.0165, 0.070, 1], [0.0125, 0.078]], 18, { c: [0, 0.011, 0] });
+    cityBicaMesa(m, 0.084, 0.151);
+    haste(m, [0.014, 0.0605, 0], [0.042, 0.0605, 0], 0.0125, 14);
+    haste(mt, [0.042, 0.0605, 0], [0.047, 0.0605, 0], 0.0132, 14);
+    haste(m, [0.046, 0.0605, 0], [0.058, 0.0605, 0], 0.0072, 10);
+    cityVolante(m, [0.0567, 0.0605, 0], [1, 0, 0], Math.PI / 2);
+  }
+  function cityMisturador(mt) {
+    [-1, 1].forEach(function (s) { cityPe(mt, s * 0.105, 0); cityVolante(mt, [s * 0.105, 0.062, 0], [0, 1, 0]); });
+    bloco(mt, -0.025, 0.025, 0, 0.012, -0.025, 0.025, null, 0.0025);
+    torno(mt, [[0.017, 0, 1], [0.015, 0.018, 1], [0.0125, 0.026]], 16, { c: [0, 0.011, 0] });
+    cityBicaMesa(mt, 0.032, 0.121);
+  }
+  /* bica de parede: reta e depois em curva até a saída (z, y) */
+  function cityBicaParede(m, z0, zf, yf, fim) {
+    var R = -yf / (1 - Math.cos(fim)), zr = zf - R * Math.sin(fim), cam = [[0, 0, z0], [0, 0, (z0 + zr) / 2]];
+    arcoYZ(cam, -R, zr, R, Math.PI / 2, Math.PI / 2 + fim, 10);
+    fita(m, cam, 0.022, 0.0135);
+  }
+  function cityParedeTorneira(mt, partes, cor) {
+    var m = cityPintada(mt, partes, cor);
+    bloco(m, -0.0296, 0.0296, -0.0296, 0.0296, 0, 0.016, null, 0.0015);
+    haste(m, [0, 0, 0.014], [0, 0, 0.066], 0.0165, 18);
+    cityBicaParede(m, 0.064, 0.2011, -0.051, 1.20);
+    haste(m, [0.014, 0, 0.0485], [0.042, 0, 0.0485], 0.0125, 14);
+    haste(mt, [0.042, 0, 0.0485], [0.047, 0, 0.0485], 0.0132, 14);
+    haste(m, [0.046, 0, 0.0485], [0.058, 0, 0.0485], 0.0072, 10);
+    cityVolante(m, [0.0567, 0, 0.0485], [1, 0, 0], Math.PI / 2);
+  }
+  function cityParedeMisturador(mt) {
+    [-1, 0, 1].forEach(function (s) { bloco(mt, s * 0.100 - 0.0296, s * 0.100 + 0.0296, -0.0296, 0.0296, 0, 0.016, null, 0.0015); });
+    [-1, 1].forEach(function (s) {
+      torno(mt, [[0.0165, 0, 1], [0.0165, 0.048, 1], [0.0125, 0.049, 1], [0.007, 0.050, 1], [0.007, 0.070]], 14, { c: [s * 0.100, 0, 0.015], eixo: [0, 0, 1] });
+      cityVolante(mt, [s * 0.100, 0, 0.084], [0, 0, 1]);
+    });
+    cityBicaParede(mt, 0.014, 0.2307, -0.052, 1.08);
+  }
+  /* ---------- Square, Square Edge e Square Cross (págs. 19 a 21): a mesma bica em lâmina e a mesma base quadrada; muda o comando.
+     est: "sq" = alavanca chata · "edge" = alavanca curva · "cross" = cruzeta de quatro braços ---------- */
+  function cruzQuatro(m, c, eixo, R) {
+    var a = nrm(eixo), b = baseDe(a), h = soma(c, esc(a, 0.0075)), k;
+    torno(m, [[0.0095, 0, 1], [0.0095, 0.012, 1], [0, 0.0125]], 12, { c: c, eixo: a });
+    for (k = 0; k < 4; k++) {
+      var t = TAU * k / 4 + Math.PI / 2, d = soma(esc(b[0], Math.cos(t)), esc(b[1], Math.sin(t))), lat = vx(a, d), an = [], r = [0.006, R], lg = [0.0062, 0.0038], i;
+      for (i = 0; i < 2; i++) {
+        var q = soma(h, esc(d, r[i]));
+        an.push([soma(soma(q, esc(lat, lg[i])), esc(a, 0.003)), soma(soma(q, esc(lat, -lg[i])), esc(a, 0.003)), soma(soma(q, esc(lat, -lg[i])), esc(a, -0.003)), soma(soma(q, esc(lat, lg[i])), esc(a, -0.003))]);
+      }
+      var i0 = m.f.length; loft(m, an); orientar(m, i0);
+    }
+  }
+  function sqBase(m, x, z, w, d) { bloco(m, x - w / 2, x + w / 2, 0, 0.013, z - d / 2, z + d / 2, null, 0.0015); }
+  /* bica alta em lâmina: sobe, faz meia volta e desce reta até a saída */
+  function sqGanso(m, y0, topo, alcance, yf) {
+    var R = alcance / 2, yc = topo - 0.0045 - R, cam = [[0, y0, 0], [0, (y0 + yc) / 2, 0]];
+    arcoYZ(cam, yc, R, R, 0, Math.PI, 16);
+    cam.push([0, yf, alcance]);
+    fita(m, cam, 0.035, 0.009);
+  }
+  /* alavanca curva do Edge: sobe, dobra e segue deitada até `ate` (no plano de fora, s = lado) */
+  function sqCotovelo(m, s, x, z, y0, topo, ate) {
+    paraOLado(m, s, x, z, function (t) {
+      var cam = [[0, y0, 0], [0, topo - 0.026, 0]];
+      arcoYZ(cam, topo - 0.026, 0.020, 0.020, 0, Math.PI / 2, 6);
+      cam.push([0, topo - 0.006, ate]);
+      bica(t, cam, cam.map(function () { return [0.012, 0.0055]; }), 10, 3);
+    });
+  }
+  /* comando de mesa: base quadrada, haste e o comando de cada linha. s = lado (−1, +1; 0 = o do meio do bidê) */
+  function sqComando(m, x, z, s, est, alt) {
+    sqBase(m, x, z, 0.050, 0.050);
+    if (est === "edge" && s) { sqCotovelo(m, s, x, z, 0.012, alt, 0.070); return; }
+    haste(m, [x, 0.012, z], [x, alt - 0.008, z], 0.0105, 12);
+    if (est === "cross") { haste(m, [x, 0.012, z], [x, 0.032, z], 0.0145, 14); cruzQuatro(m, [x, alt - 0.012, z], [0, 1, 0], 0.034); }
+    else if (est === "edge") bloco(m, x - 0.022, x + 0.022, alt - 0.012, alt, z - 0.009, z + 0.009, null, 0.003);
+    else bloco(m, x - (s < 0 ? 0.068 : (s > 0 ? 0.012 : 0.030)), x + (s > 0 ? 0.068 : (s < 0 ? 0.012 : 0.030)), alt - 0.007, alt, z - 0.008, z + 0.008, null, 0.001);
+  }
+  /* comando do lado do corpo da torneira (para +x), na altura y */
+  function sqLado(m, x, y, z, est, ponta) {
+    if (est === "cross") { haste(m, [x, y, z], [x + 0.026, y, z], 0.0085, 10); cruzQuatro(m, [x + 0.022, y, z], [1, 0, 0], 0.036); return; }
+    if (est === "edge") {
+      paraOLado(m, 1, x, z, function (t) {
+        /* sai do corpo, dobra e vai até `ponta`: para cima na torneira de mesa, para baixo na de parede */
+        var lado = ponta > y ? 1 : -1, cam = [[0, y, -0.004]], i;
+        for (i = 0; i <= 5; i++) { var a = i / 5 * Math.PI / 2; cam.push([0, y + lado * 0.018 * (1 - Math.cos(a)), 0.012 + 0.018 * Math.sin(a)]); }
+        cam.push([0, ponta, 0.030]);
+        bica(t, cam, cam.map(function () { return [0.0075, 0.006]; }), 10, 3);
+      });
+      return;
+    }
+    bloco(m, x, x + 0.022, y - 0.008, y + 0.008, z - 0.008, z + 0.008, null, 0.001);
+    bloco(m, x + 0.022, x + 0.029, y - 0.010, ponta, z - 0.009, z + 0.009, null, 0.001);
+  }
+  function sqTorneiraMesa(mt, est, topo, alcance, yf) {
+    sqBase(mt, 0, 0, 0.063, 0.041);
+    bloco(mt, -0.028, 0.028, 0.012, 0.085, -0.018, 0.018, null, 0.001);
+    bloco(mt, -0.024, 0.024, 0.085, 0.096, -0.016, 0.016, null, 0.001);
+    sqGanso(mt, 0.094, topo, alcance, yf);
+    if (est === "sq") sqLado(mt, 0.027, 0.045, 0, est, 0.112);
+    else if (est === "edge") sqLado(mt, 0.027, 0.048, 0, est, 0.112);
+    else sqLado(mt, 0.027, 0.046, 0, est);
+  }
+  function sqMisturadorMesa(mt, est, altCmd, alcance, yf) {
+    [-1, 1].forEach(function (s) { sqComando(mt, s * 0.105, 0, s, est, altCmd); });
+    sqBase(mt, 0, 0, 0.057, 0.057);
+    sqGanso(mt, 0.012, 0.263, alcance, yf);
+  }
+  function sqBide(mt, est, altCmd) {
+    [-1, 0, 1].forEach(function (s) { sqComando(mt, s * 0.0925, s ? 0 : -0.028, s, est, altCmd); });
+  }
+  function sqParedeTorneira(mt, est) {
+    bloco(mt, -0.036, 0.036, -0.025, 0.025, 0, 0.014, null, 0.0015);
+    bloco(mt, -0.0275, 0.0275, -0.016, 0.018, 0.012, 0.070, null, 0.001);
+    bloco(mt, -0.022, 0.022, -0.008, 0.009, 0.068, 0.084, null, 0.001);
+    bicaParede(mt, 0.082, 0.140, 0.2395, -0.076, 0.035, 0.010);
+    if (est === "edge") sqLado(mt, 0.026, 0, 0.040, est, -0.040);
+    else { haste(mt, [0.026, 0, 0.040], [0.048, 0, 0.040], 0.0085, 10); cruzQuatro(mt, [0.044, 0, 0.040], [1, 0, 0], 0.035); }
+  }
+  function sqParedeMisturador(mt, est) {
+    [-1, 0, 1].forEach(function (s) { bloco(mt, s * 0.1 - 0.0295, s * 0.1 + 0.0295, -0.0295, 0.0295, 0, 0.014, null, 0.0015); });
+    bloco(mt, -0.020, 0.020, -0.012, 0.012, 0.012, 0.046, null, 0.001);
+    bicaParede(mt, 0.044, 0.130, 0.2455, -0.079, 0.035, 0.010);
+    [-1, 1].forEach(function (s) {
+      var x = s * 0.1;
+      if (est === "edge") {
+        /* a alavanca sai para a frente, dobra e segue para fora */
+        haste(mt, [x, 0, 0.012], [x, 0, 0.074], 0.010, 12);
+        var an = [], i;
+        for (i = 0; i <= 6; i++) { var a = Math.PI / 2 * i / 6; an.push([x + s * 0.020 * (1 - Math.cos(a)), 0, 0.072 + 0.020 * Math.sin(a)]); }
+        an.push([x + s * 0.067, 0, 0.092]);
+        tubo(mt, an, 0.008, 10, { rc: 0, up: [0, 1, 0] });
+      } else { haste(mt, [x, 0, 0.012], [x, 0, 0.078], 0.0105, 12); cruzQuatro(mt, [x, 0, 0.074], [0, 0, 1], 0.034); }
+    });
+  }
+  /* ---------- Epic de parede e bidê (pág. 22), Kira (23) e Priori (24) ---------- */
+  /* barra de seção retangular por um caminho no plano YZ, com a seção de cada ponto [meia largura, meia espessura] */
+  function secao(m, pts, secs, p) { return bica(m, pts, secs, 12, p || 6); }
+  function epicParede(mt) {
+    bloco(mt, -0.03025, 0.03025, -0.03025, 0.03025, 0, 0.014, null, 0.003);
+    secao(mt, [[0, 0.004, 0.012], [0, 0.005, 0.120], [0, 0.006, 0.180], [0, 0.001, 0.208], [0, -0.012, 0.226], [0, -0.027, 0.2335]],
+      [[0.019, 0.017], [0.018, 0.0135], [0.019, 0.0115], [0.0195, 0.0105], [0.019, 0.0095], [0.018, 0.0085]], 3.5);
+    haste(mt, [0.015, 0.002, 0.0813], [0.052, 0.002, 0.0813], 0.0095, 12);
+    paraOLado(mt, 1, 0.0555, 0.066, function (t) { secao(t, [[0, 0.004, 0], [0, 0.003, 0.028], [0, 0.000, 0.058], [0, -0.004, 0.090]], [[0.008, 0.014], [0.0075, 0.011], [0.0065, 0.008], [0.005, 0.006]], 3); });
+  }
+  /* comando do Epic: a mesma alavanca dobrada para fora do misturador de mesa */
+  function epicComando(mt, s, x, z) {
+    bloco(mt, x - 0.0255, x + 0.0255, 0, 0.010, z - 0.0275, z + 0.0275, null, 0.012);
+    bloco(mt, x - 0.0215, x + 0.0215, 0.008, 0.015, z - 0.0225, z + 0.0225, null, 0.010);
+    paraOLado(mt, s, x, z, function (t) {
+      bica(t, [[0, 0.012, 0], [0, 0.034, 0], [0, 0.052, 0.004], [0, 0.064, 0.018], [0, 0.072, 0.040], [0, 0.078, 0.060], [0, 0.079, 0.06475]],
+        [[0.014, 0.015], [0.0115, 0.012], [0.0115, 0.0115], [0.013, 0.0095], [0.0125, 0.0075], [0.0105, 0.0065], [0.007, 0.004]], 10, 3);
+    });
+  }
+  function epicBide(mt) {
+    epicComando(mt, -1, -0.0925, 0); epicComando(mt, 1, 0.0925, 0);
+    bloco(mt, -0.0255, 0.0255, 0, 0.012, -0.0555, -0.0005, null, 0.010);
+    bloco(mt, -0.013, 0.013, 0.010, 0.062, -0.041, -0.015, null, 0.005);
+  }
+  /* Kira: corpo quadrado de 34, bica em barra reta e a alavanca chata deitada em cima. topo = alto da alavanca */
+  function kiraTorneira(mt, topo) {
+    var yb = topo - 0.0278;
+    bloco(mt, -0.02515, 0.02515, 0, 0.011, -0.02515, 0.02515, null, 0.008);
+    bloco(mt, -0.017, 0.017, 0.010, yb + 0.010, -0.017, 0.017, null, 0.004);
+    bloco(mt, -0.017, 0.017, yb - 0.022, yb, 0.012, 0.1512, null, 0.004);
+    bloco(mt, -0.011, 0.011, yb + 0.008, topo - 0.009, -0.014, 0.010, null, 0.003);
+    bloco(mt, -0.016, 0.016, topo - 0.010, topo, -0.017, 0.066, null, 0.003);
+  }
+  function kiraComando(mt, s, x, z) {
+    bloco(mt, x - 0.02525, x + 0.02525, 0, 0.0125, z - 0.02525, z + 0.02525, null, 0.006);
+    bloco(mt, x - 0.012, x + 0.012, 0.011, 0.056, z - 0.012, z + 0.012, null, 0.004);
+    bloco(mt, x - (s < 0 ? 0.067 : 0.012), x + (s > 0 ? 0.067 : 0.012), 0.052, 0.0632, z - 0.012, z + 0.012, null, 0.003);
+  }
+  function kiraMisturador(mt) {
+    [-1, 1].forEach(function (s) { kiraComando(mt, s, s * 0.100, 0); });
+    bloco(mt, -0.02525, 0.02525, 0, 0.011, -0.02525, 0.02525, null, 0.008);
+    bloco(mt, -0.017, 0.017, 0.010, 0.1195, -0.017, 0.017, null, 0.004);
+    bloco(mt, -0.017, 0.017, 0.0975, 0.1195, 0.012, 0.1512, null, 0.004);
+  }
+  function kiraBide(mt) {
+    kiraComando(mt, -1, -0.0925, 0); kiraComando(mt, 1, 0.0925, 0);
+    bloco(mt, -0.02525, 0.02525, 0, 0.0125, -0.05325, -0.00275, null, 0.006);
+    bloco(mt, -0.012, 0.012, 0.011, 0.060, -0.040, -0.016, null, 0.004);
+  }
+  function kiraParede(mt) {
+    bloco(mt, -0.03025, 0.03025, -0.03025, 0.03025, 0, 0.0145, null, 0.004);
+    bloco(mt, -0.018, 0.018, -0.018, 0.018, 0.012, 0.100, null, 0.004);
+    bloco(mt, -0.017, 0.017, -0.010, 0.012, 0.095, 0.2387, null, 0.004);
+    bloco(mt, 0.015, 0.042, -0.012, 0.012, 0.070, 0.092, null, 0.003);
+    bloco(mt, 0.039, 0.053, -0.016, -0.004, 0.072, 0.172, null, 0.003);
+  }
+  function kiraParedeMisturador(mt) {
+    [-1, 0, 1].forEach(function (s) { bloco(mt, s * 0.097 - 0.03025, s * 0.097 + 0.03025, -0.03025, 0.03025, 0, 0.0145, null, 0.004); });
+    bloco(mt, -0.017, 0.017, -0.011, 0.011, 0.012, 0.2393, null, 0.004);
+    [-1, 1].forEach(function (s) {
+      bloco(mt, s * 0.097 - 0.013, s * 0.097 + 0.013, -0.013, 0.013, 0.012, 0.074, null, 0.004);
+      bloco(mt, Math.min(s * 0.085, s * 0.180), Math.max(s * 0.085, s * 0.180), -0.011, 0.011, 0.066, 0.078, null, 0.003);
+    });
+  }
+  /* Priori: corpo inclinado para a frente, de seção arredondada, com a alavanca chata deitada no alto */
+  function prioriPe(m, x, z, w, d) { bloco(m, x - w / 2, x + w / 2, 0, 0.012, z - d / 2, z + d / 2, null, 0.011); }
+  function prioriCorpo(mt, comAlavanca) {
+    prioriPe(mt, 0, 0, 0.064, 0.050);
+    secao(mt, [[0, 0.008, -0.002], [0, 0.060, 0.022], [0, 0.112, 0.052], [0, 0.140, 0.072]], [[0.0245, 0.019], [0.0215, 0.0165], [0.0215, 0.016], [0.0215, 0.016]], 4);
+    secao(mt, [[0, 0.142, 0.060], [0, 0.128, 0.090], [0, 0.112, 0.130], [0, 0.104, 0.148]], [[0.0215, 0.017], [0.0215, 0.014], [0.020, 0.010], [0.019, 0.008]], 4);
+    if (comAlavanca) secao(mt, [[0, 0.155, 0.044], [0, 0.172, 0.052], [0, 0.160, 0.080], [0, 0.141, 0.112]], [[0.012, 0.0055], [0.0145, 0.0055], [0.0145, 0.0048], [0.014, 0.0042]], 4);
+  }
+  function prioriComando(mt, x, z) {
+    prioriPe(mt, x, z, 0.052, 0.052);
+    bloco(mt, x - 0.016, x + 0.016, 0.010, 0.072, z - 0.017, z + 0.017, null, 0.008);
+    secao(mt, [[x, 0.070, z - 0.006], [x, 0.090, z - 0.004], [x, 0.083, z + 0.022], [x, 0.068, z + 0.046]].map(function (q) { return [q[0], q[1], q[2]]; }), [[0.013, 0.007], [0.0145, 0.0055], [0.0145, 0.0045], [0.0135, 0.004]], 4);
+  }
+  function prioriMisturador(mt) {
+    [-1, 1].forEach(function (s) { prioriComando(mt, s * 0.105, 0); });
+    prioriCorpo(mt, false);
+  }
+  function prioriBide(mt) {
+    prioriComando(mt, -0.0925, 0); prioriComando(mt, 0.0925, 0);
+    prioriPe(mt, 0, -0.029, 0.052, 0.052);
+    bloco(mt, -0.014, 0.014, 0.010, 0.074, -0.043, -0.015, null, 0.007);
+    bloco(mt, -0.0305, 0.0305, 0.072, 0.084, -0.038, -0.020, null, 0.004);
+  }
+  function prioriBicaParede(mt) {
+    secao(mt, [[0, 0.000, 0.012], [0, 0.002, 0.090], [0, -0.001, 0.150], [0, -0.014, 0.195], [0, -0.038, 0.222], [0, -0.052, 0.232]],
+      [[0.0155, 0.018], [0.0145, 0.012], [0.0145, 0.011], [0.015, 0.010], [0.016, 0.0085], [0.016, 0.007]], 4);
+  }
+  function prioriCanopla(m, x) { bloco(m, x - 0.030, x + 0.030, -0.030, 0.030, 0, 0.014, null, 0.014); }
+  function prioriParede(mt) {
+    prioriCanopla(mt, 0); prioriBicaParede(mt);
+    secao(mt, [[0, 0.000, 0.199], [0, -0.012, 0.220], [0, -0.028, 0.234], [0, -0.048, 0.2405]], [[0.012, 0.0045], [0.0145, 0.0045], [0.015, 0.004], [0.015, 0.0035]], 4);
+  }
+  function prioriParedeMisturador(mt) {
+    prioriCanopla(mt, 0); prioriBicaParede(mt);
+    [-1, 1].forEach(function (s) {
+      var x = s * 0.097;
+      prioriCanopla(mt, x);
+      haste(mt, [x, 0, 0.012], [x, 0, 0.082], 0.0155, 16);
+      bloco(mt, x - 0.0135, x + 0.0135, -0.070, 0.008, 0.081, 0.091, null, 0.004);
+    });
+  }
+  /* ---------- Provence (pág. 25), Astor (26) e Match (27) ---------- */
+  /* Provence: coluna torneada com anéis (o ar clássico da linha) e alavanca fina com bolinha na ponta */
+  function provColuna(m, x, z, h) {
+    torno(m, [[0.0265, 0, 1], [0.0262, 0.006], [0.021, 0.012], [0.0145, 0.020], [0.0135, 0.032, 1], [0.017, 0.034, 1], [0.017, 0.040, 1], [0.0128, 0.042], [0.0142, h - 0.040], [0.017, h - 0.022, 1], [0.017, h - 0.016, 1], [0.011, h - 0.012], [0.008, h, 1], [0, h]], 18, { c: [x, 0, z] });
+  }
+  function provAlavanca(m, p, d, L) {
+    var u = nrm(d), q = soma(p, esc(u, L - 0.007));
+    haste(m, p, soma(p, esc(u, 0.018)), 0.0065, 10);
+    haste(m, soma(p, esc(u, 0.016)), q, 0.0042, 8);
+    torno(m, [[0, 0], [0.0062, 0.0025], [0.0075, 0.007], [0.0062, 0.0115], [0, 0.014]], 10, { c: soma(q, esc(u, -0.004)), eixo: u });
+  }
+  function provBocal(m, p, d) { torno(m, [[0.0095, 0, 1], [0.0128, 0.002, 1], [0.0128, 0.014, 1], [0.0095, 0.016], [0, 0.016]], 14, { c: p, eixo: nrm(d) }); }
+  function provTorneira(mt) {
+    provColuna(mt, 0, 0, 0.176);
+    tubo(mt, [[0, 0.108, 0.006], [0, 0.130, 0.040], [0, 0.133, 0.090], [0, 0.118, 0.118], [0, 0.096, 0.130]], 0.0105, 12, { rc: 0.022, up: [1, 0, 0] });
+    provBocal(mt, [0, 0.098, 0.129], [0, -0.94, 0.34]);
+    provAlavanca(mt, [0, 0.187, -0.008], [0, 0.10, 1], 0.090);
+    haste(mt, [0, 0.170, 0], [0, 0.199, 0], 0.008, 10);
+  }
+  function provComandoMesa(m, x, z, s) {
+    provColuna(m, x, z, 0.110);
+    haste(m, [x, 0.105, z], [x, 0.123, z], 0.008, 10);
+    if (s) provAlavanca(m, [x, 0.115, z], [s, 0.05, 0], 0.071);
+    else { provAlavanca(m, [x, 0.115, z], [1, 0, 0], 0.040); provAlavanca(m, [x, 0.115, z], [-1, 0, 0], 0.040); }
+  }
+  function provMisturador(mt) {
+    var cam = [[0, 0.150, 0]];
+    [-1, 1].forEach(function (s) { provComandoMesa(mt, s * 0.105, 0, s); });
+    provColuna(mt, 0, 0, 0.165);
+    cam.push([0, 0.209, 0]);
+    arcoYZ(cam, 0.209, 0.0745, 0.0745, 0, Math.PI - 0.14, 12);
+    tubo(mt, cam, 0.0105, 12, { rc: 0, up: [1, 0, 0] });
+    provBocal(mt, cam[cam.length - 1], [0, -0.99, -0.14]);
+  }
+  function provBide(mt) { provComandoMesa(mt, -0.0925, 0, -1); provComandoMesa(mt, 0.0925, 0, 1); provComandoMesa(mt, 0, -0.028, 0); }
+  function provCanopla(m, x) { torno(m, [[0.030, 0, 1], [0.030, 0.006], [0.024, 0.012], [0.019, 0.016, 1], [0.019, 0.022]], 20, { c: [x, 0, 0], eixo: [0, 0, 1] }); }
+  function provParedeMisturador(mt) {
+    var cam = [[0, 0, 0.090]];
+    [-1, 1].forEach(function (s) {
+      provCanopla(mt, s * 0.097);
+      torno(mt, [[0.0145, 0, 1], [0.0175, 0.004, 1], [0.0175, 0.060, 1], [0.012, 0.064], [0.012, 0.090, 1], [0.017, 0.092, 1], [0.017, 0.100, 1], [0.009, 0.102], [0.009, 0.112]], 16, { c: [s * 0.097, 0, 0.020], eixo: [0, 0, 1] });
+      provAlavanca(mt, [s * 0.097, 0, 0.127], [s, 0, 0], 0.071);
+    });
+    provCanopla(mt, 0);
+    torno(mt, [[0.0145, 0, 1], [0.0175, 0.004, 1], [0.0175, 0.060, 1], [0.0105, 0.064]], 16, { c: [0, 0, 0.020], eixo: [0, 0, 1] });
+    cam.push([0, 0, 0.195]);
+    arcoYZ(cam, -0.043, 0.195, 0.043, Math.PI / 2, Math.PI / 2 + 1.33, 8);
+    tubo(mt, [[0, 0, 0.076]].concat(cam), 0.0105, 12, { rc: 0, up: [1, 0, 0] });
+    provBocal(mt, cam[cam.length - 1], [0, -0.97, 0.24]);
+  }
+  function provParede(mt) {
+    var cam = [[0, 0, 0.012], [0, 0, 0.110], [0, 0, 0.190]];
+    provCanopla(mt, 0);
+    arcoYZ(cam, -0.045, 0.190, 0.045, Math.PI / 2, Math.PI / 2 + 1.31, 8);
+    tubo(mt, cam, 0.0108, 12, { rc: 0, up: [1, 0, 0] });
+    provBocal(mt, cam[cam.length - 1], [0, -0.97, 0.26]);
+    torno(mt, [[0.0165, 0, 1], [0.0165, 0.030, 1], [0.0135, 0.032]], 16, { c: [0, 0, 0.035], eixo: [0, 0, 1] });
+    haste(mt, [0, 0.008, 0.050], [0, 0.066, 0.050], 0.010, 12);
+    torno(mt, [[0.014, 0, 1], [0.014, 0.006, 1], [0.0085, 0.008]], 14, { c: [0, 0.030, 0.050] });
+    provAlavanca(mt, [0, 0.070, 0.050], [0, 0.08, 1], 0.071);
+  }
+  /* Astor: coluna e bica de seção retangular e o comando em disco com um friso em pé */
+  function astorDisco(m, c, eixo, r, h) {
+    var a = nrm(eixo), b = baseDe(a), u = Math.abs(a[0]) > 0.5 ? [0, 1, 0] : [1, 0, 0], v = vx(a, u), top = soma(c, esc(a, h)), an = [], i, e = [-r * 0.92, r * 0.92];
+    torno(m, [[r, 0, 1], [r, h * 0.62, 1], [r * 0.93, h * 0.66], [r * 0.93, h * 0.70, 1], [0, h * 0.70]], 22, { c: c, eixo: a });
+    for (i = 0; i < 2; i++) {
+      var q = soma(c, esc(u, e[i]));
+      an.push([soma(soma(q, esc(v, 0.0075)), esc(a, h)), soma(soma(q, esc(v, -0.0075)), esc(a, h)), soma(soma(q, esc(v, -0.0075)), esc(a, h * 0.66)), soma(soma(q, esc(v, 0.0075)), esc(a, h * 0.66))]);
+    }
+    var i0 = m.f.length; loft(m, an); orientar(m, i0);
+  }
+  function astorBase(m, x, z) { torno(m, [[0.030, 0, 1], [0.030, 0.011, 1], [0.028, 0.012], [0, 0.012]], 24, { c: [x, 0, z] }); }
+  function astorTorneira(mt, yb) {
+    /* yb = alto da bica; o disco vai por cima do corpo */
+    astorBase(mt, 0, 0);
+    bloco(mt, -0.021, 0.021, 0.010, yb, -0.017, 0.015, null, 0.006);
+    bloco(mt, -0.021, 0.021, yb - 0.020, yb, 0.008, 0.151, null, 0.005);
+    astorDisco(mt, [0, yb - 0.001, -0.001], [0, 1, 0], 0.0255, 0.036);
+  }
+  function astorMisturador(mt) {
+    [-1, 1].forEach(function (s) { astorDisco(mt, [s * 0.100, 0, 0], [0, 1, 0], 0.029, 0.035); });
+    astorBase(mt, 0, 0);
+    bloco(mt, -0.021, 0.021, 0.010, 0.069, -0.016, 0.016, null, 0.006);
+    bloco(mt, -0.021, 0.021, 0.049, 0.069, 0.008, 0.138, null, 0.005);
+  }
+  function astorBide(mt) { [-1, 0, 1].forEach(function (s) { astorDisco(mt, [s * 0.0925, 0, s ? 0 : -0.028], [0, 1, 0], 0.0275, 0.035); }); }
+  function astorParede(mt) {
+    torno(mt, [[0.030, 0, 1], [0.030, 0.013, 1], [0.027, 0.015], [0, 0.015]], 24, { c: [0, 0, 0], eixo: [0, 0, 1] });
+    bloco(mt, -0.020, 0.020, -0.018, 0.014, 0.013, 0.105, null, 0.007);
+    bloco(mt, -0.022, 0.022, -0.012, 0.012, 0.095, 0.240, null, 0.004);
+    haste(mt, [0.018, 0, 0.084], [0.040, 0, 0.084], 0.012, 14);
+    astorDisco(mt, [0.038, 0, 0.084], [1, 0, 0], 0.0235, 0.024);
+  }
+  /* Match: volante em bloco em cruz (quatro braços grossos) */
+  function matchVolante(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a), u = Math.abs(a[0]) > 0.5 ? [0, 1, 0] : [1, 0, 0], v = vx(a, u), k;
+    for (k = 0; k < 4; k++) {
+      var d = k === 0 ? u : (k === 1 ? v : (k === 2 ? esc(u, -1) : esc(v, -1))), lat = vx(a, d), an = [], r = [0.002, 0.0255], i;
+      for (i = 0; i < 2; i++) {
+        var q = soma(c, esc(d, r[i]));
+        an.push([soma(soma(q, esc(lat, 0.0085)), esc(a, 0.028)), soma(soma(q, esc(lat, -0.0085)), esc(a, 0.028)), soma(q, esc(lat, -0.0085)), soma(q, esc(lat, 0.0085))]);
+      }
+      var i0 = m.f.length; loft(m, an); orientar(m, i0);
+    }
+  }
+  function matchBase(m, x, z) { bloco(m, x - 0.0255, x + 0.0255, 0, 0.012, z - 0.0255, z + 0.0255, null, 0.0015); }
+  function matchComando(m, x, z) {
+    matchBase(m, x, z);
+    haste(m, [x, 0.010, z], [x, 0.022, z], 0.016, 14);
+    matchVolante(m, [x, 0.020, z], [0, 1, 0]);
+  }
+  function matchBica(m, yb) {
+    var cam = [[0, yb, 0], [0, (yb + 0.175) / 2, 0]];
+    arcoYZ(cam, 0.175, 0.070, 0.070, 0, Math.PI - 0.14, 14);
+    fita(m, cam, 0.020, 0.0125);
+  }
+  function matchTorneira(mt) {
+    matchBase(mt, 0, 0);
+    bloco(mt, -0.010, 0.010, 0.010, 0.090, -0.0065, 0.0065, null, 0.001);
+    matchBica(mt, 0.088);
+    haste(mt, [0.008, 0.075, 0], [0.050, 0.075, 0], 0.0115, 14);
+    matchVolante(mt, [0.046, 0.075, 0], [1, 0, 0]);
+  }
+  function matchMisturador(mt) {
+    [-1, 1].forEach(function (s) { matchComando(mt, s * 0.100, 0); });
+    matchBase(mt, 0, 0);
+    matchBica(mt, 0.010);
+  }
+  function matchBide(mt) { matchComando(mt, -0.0925, 0); matchComando(mt, 0.0925, 0); matchComando(mt, 0, -0.028); }
+  function matchParede(mt) {
+    bloco(mt, -0.0295, 0.0295, -0.0295, 0.0295, 0, 0.016, null, 0.0015);
+    haste(mt, [0, 0, 0.014], [0, 0, 0.096], 0.0125, 16);
+    cityBicaParede(mt, 0.094, 0.232, -0.051, 1.30);
+    haste(mt, [0.010, 0, 0.079], [0.050, 0, 0.079], 0.0115, 14);
+    matchVolante(mt, [0.046, 0, 0.079], [1, 0, 0]);
+  }
+  /* ---------- Adhara (pág. 28) e Stillo / Stillo Colors (29 e 30) ---------- */
+  function adharaCruz(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a), h = soma(c, esc(a, 0.006)), k;
+    torno(m, [[0.0095, 0, 1], [0.0095, 0.012, 1], [0, 0.0125]], 12, { c: c, eixo: a });
+    for (k = 0; k < 4; k++) {
+      var t = TAU * k / 4 + Math.PI / 2, d = soma(esc(b[0], Math.cos(t)), esc(b[1], Math.sin(t)));
+      haste(m, h, soma(h, esc(d, 0.033)), 0.0044, 8);
+    }
+  }
+  function adharaComando(m, x, z, alto) {
+    torno(m, [[0.0275, 0, 1], [0.0275, 0.010, 1], [0.0165, 0.012, 1], [0.0165, alto - 0.032, 1], [0.0085, alto - 0.030, 1], [0.0085, alto - 0.012]], 20, { c: [x, 0, z] });
+    adharaCruz(m, [x, alto - 0.012, z], [0, 1, 0]);
+  }
+  function adharaBica(m, topo, alcance, yf) {
+    var R = 0.0685, yc = topo - 0.0125 - R, cam = [[0, 0.008, 0], [0, yc / 2, 0]];
+    arcoYZ(cam, yc, R, R, 0, Math.PI - 0.14, 14);
+    cam.push([0, yf, alcance]);
+    tubo(m, cam, 0.0125, 14, { rc: 0, up: [1, 0, 0] });
+  }
+  function adharaTorneira(mt) {
+    bloco(mt, -0.026, 0.131, 0, 0.012, -0.026, 0.026, null, 0.025);
+    adharaBica(mt, 0.271, 0.145, 0.180);
+    adharaComando(mt, 0.105, 0, 0.091);
+  }
+  function adharaMisturador(mt) {
+    [-1, 1].forEach(function (s) { adharaComando(mt, s * 0.105, 0, 0.090); });
+    torno(mt, [[0.026, 0, 1], [0.026, 0.010, 1], [0.0125, 0.012]], 20, { c: [0, 0, 0] });
+    adharaBica(mt, 0.279, 0.145, 0.188);
+  }
+  function adharaBide(mt) { adharaComando(mt, -0.0925, 0, 0.0895); adharaComando(mt, 0.0925, 0, 0.0895); adharaComando(mt, 0, -0.028, 0.0895); }
+  function adharaCanopla(m, x, r) { torno(m, [[r, 0, 1], [r, 0.014, 1], [r * 0.85, 0.016], [0, 0.016]], 22, { c: [x, 0, 0], eixo: [0, 0, 1] }); }
+  function adharaBicaParede(m, z1) {
+    var cam = [[0, 0, 0.012], [0, 0, 0.100]];
+    arcoYZ(cam, -0.038, z1 - 0.058, 0.038, Math.PI / 2, Math.PI / 2 + 1.31, 8);
+    cam.push([0, -0.076, z1 - 0.010]);
+    tubo(m, cam, 0.0125, 14, { rc: 0, up: [1, 0, 0] });
+  }
+  function adharaComandoParede(m, x, z) {
+    torno(m, [[0.0175, 0, 1], [0.0175, z - 0.040, 1], [0.0085, z - 0.038, 1], [0.0085, z - 0.012]], 16, { c: [x, 0, 0.012], eixo: [0, 0, 1] });
+    adharaCruz(m, [x, 0, z - 0.002], [0, 0, 1]);
+  }
+  function adharaParede(mt) {
+    adharaCanopla(mt, 0, 0.026); adharaCanopla(mt, 0.105, 0.026);
+    adharaBicaParede(mt, 0.258);
+    adharaComandoParede(mt, 0.105, 0.093);
+  }
+  function adharaParedeMisturador(mt) {
+    adharaCanopla(mt, 0, 0.027); adharaBicaParede(mt, 0.245);
+    [-1, 1].forEach(function (s) { adharaCanopla(mt, s * 0.095, 0.027); adharaComandoParede(mt, s * 0.095, 0.081); });
+  }
+  /* Stillo: fuste quadrado inclinado, cabeça com o pino redondo do lado e a alavanca chata deitada para a frente */
+  function stilloCabeca(m, anel, y, z) {
+    haste(m, [0.012, y, z], [0.040, y, z], 0.014, 16);
+    haste(anel, [0.039, y, z], [0.043, y, z], 0.0145, 16);
+    haste(m, [0.042, y, z], [0.049, y, z], 0.011, 14);
+    bloco(m, 0.047, 0.055, y - 0.006, y + 0.006, z - 0.004, z + 0.048, null, 0.001);
+  }
+  function stilloTorneira(mt, partes, alta, cor) {
+    var m = cityPintada(mt, partes, cor), yt = alta ? 0.310 : 0.186;
+    bloco(m, -0.025, 0.025, 0, 0.0125, -0.025, 0.025, null, 0.0015);
+    fita(m, alta ? [[0, 0.010, 0], [0, 0.136, 0], [0, yt - 0.006, 0.108]] : [[0, 0.010, 0], [0, yt - 0.006, 0.108]], 0.030, 0.022);
+    bloco(m, -0.013, 0.013, yt - 0.009, yt + 0.013, 0.094, 0.130, null, 0.003);
+    fita(m, [[0, yt + 0.004, 0.126], [0, yt - 0.004, 0.152]], 0.024, 0.012);
+    stilloCabeca(m, mt, yt, 0.108);
+  }
+  function stilloParede(mt, partes, cor) {
+    var m = cityPintada(mt, partes, cor);
+    bloco(m, -0.0295, 0.0295, -0.0295, 0.0295, 0, 0.016, null, 0.0015);
+    bloco(m, -0.012, 0.012, -0.010, 0.010, 0.014, 0.172, null, 0.002);
+    haste(m, [-0.013, 0, 0.172], [0.013, 0, 0.172], 0.017, 16);
+    fita(m, [[0, -0.002, 0.180], [0, -0.048, 0.210]], 0.024, 0.014);
+    haste(m, [0.012, 0, 0.172], [0.040, 0, 0.172], 0.014, 16);
+    haste(mt, [0.039, 0, 0.172], [0.043, 0, 0.172], 0.0145, 16);
+    haste(m, [0.042, 0, 0.172], [0.049, 0, 0.172], 0.011, 14);
+    paraOLado(m, 1, 0.051, 0.172, function (t) { bica(t, [[0, 0.002, -0.005], [0, -0.020, -0.001], [0, -0.052, 0.006]], [[0.004, 0.009], [0.004, 0.0075], [0.004, 0.006]], 10, 4); });
+  }
+  function stilloComandoMesa(m, x, z, s, alto) {
+    bloco(m, x - 0.025, x + 0.025, 0, 0.012, z - 0.025, z + 0.025, null, 0.0015);
+    torno(m, [[0.0175, 0, 1], [0.0165, 0.030, 1], [0.0105, 0.032, 1], [0.0085, alto - 0.022]], 16, { c: [x, 0.012, z] });
+    bloco(m, x - (s < 0 ? 0.060 : (s > 0 ? 0.012 : 0.028)), x + (s > 0 ? 0.060 : (s < 0 ? 0.012 : 0.028)), alto - 0.012, alto, z - 0.008, z + 0.008, null, 0.001);
+  }
+  function stilloMisturador(mt) {
+    var cam = [[0, 0.010, 0], [0, 0.066, 0]];
+    [-1, 1].forEach(function (s) { stilloComandoMesa(mt, s * 0.105, 0, s, 0.067); });
+    bloco(mt, -0.025, 0.025, 0, 0.012, -0.025, 0.025, null, 0.0015);
+    arcoYZ(cam, 0.1205, 0.070, 0.070, 0, Math.PI - 0.14, 14);
+    fita(mt, cam, 0.020, 0.0125);
+  }
+  function stilloBide(mt) { stilloComandoMesa(mt, -0.0925, 0, -1, 0.0717); stilloComandoMesa(mt, 0.0925, 0, 1, 0.0717); stilloComandoMesa(mt, 0, -0.028, 0, 0.0717); }
+  function stilloParedeMisturador(mt) {
+    [-1, 0, 1].forEach(function (s) { bloco(mt, s * 0.097 - 0.030, s * 0.097 + 0.030, -0.030, 0.030, 0, 0.016, null, 0.0015); });
+    cityBicaParede(mt, 0.014, 0.236, -0.051, 1.15);
+    [-1, 1].forEach(function (s) {
+      var x = s * 0.097;
+      torno(mt, [[0.0175, 0, 1], [0.0165, 0.050, 1], [0.0105, 0.052, 1], [0.0085, 0.078]], 16, { c: [x, 0, 0.014], eixo: [0, 0, 1] });
+      bloco(mt, x - (s < 0 ? 0.058 : 0.012), x + (s > 0 ? 0.058 : 0.012), -0.008, 0.008, 0.088, 0.097, null, 0.001);
+    });
+  }
+  /* ---------- Uno monobloco (pág. 38): um furo só, os dois comandos em cruz no corpo, com alavancas de pino, e o ganso ---------- */
+  function unoMonobloco(mt) {
+    var R = 0.0715, yc = 0.283 - 0.0105 - R, cam = [[0, 0.085, 0], [0, yc, 0]];
+    torno(mt, [[0.0275, 0, 1], [0.0275, 0.012, 1], [0.019, 0.0125, 1], [0.019, 0.022, 1], [0.0215, 0.024], [0.0215, 0.082, 1], [0.016, 0.086, 1], [0.0125, 0.096], [0.0105, 0.100]], 22, { c: [0, 0, 0] });
+    [-1, 1].forEach(function (s) {
+      haste(mt, [s * 0.015, 0.051, 0], [s * 0.0685, 0.051, 0], 0.0165, 18);
+      haste(mt, [s * 0.058, 0.060, 0], [s * 0.058, 0.109, 0], 0.0048, 10);
+    });
+    arcoYZ(cam, yc, R, R, 0, Math.PI - 0.39, 14);
+    tubo(mt, cam, 0.0105, 14, { rc: 0, up: [1, 0, 0] });
+    var f = cam[cam.length - 1];
+    torno(mt, [[0.0105, 0, 1], [0.0135, 0.001, 1], [0.0135, 0.020, 1], [0.0105, 0.022], [0, 0.022]], 16, { c: f, eixo: [0, -0.92, 0.39] });
+  }
+  /* ---------- 130 a 143: cozinha Itapema Bella (pág. 100), Delicatta (101) e Riva (102) ----------
+     As três linhas têm o mesmo corpo; muda o pé e o volante. Nas de parede o eixo da água é y = 0 e a parede z = 0; z0 = eixo do cano que sobe. */
+  function cozAncora(mt, x, canopla) {
+    torno(mt, [[canopla, 0, 1], [canopla, 0.010, 1], [canopla * 0.72, 0.030], [0.0145, 0.034]], 20, { c: [x, 0, 0], eixo: [0, 0, 1] });
+  }
+  /* bica baixa em U: sobe do corpo, vai reta à frente e desce no arejador articulado */
+  function cozBicaU(mt, z0, alto, alcance) {
+    var y = alto - 0.0095;
+    tubo(mt, [[0, 0, z0], [0, y, z0], [0, y, z0 + alcance], [0, 0.040, z0 + alcance]], 0.0095, 10, { rc: 0.024, up: [1, 0, 0] });
+    torno(mt, [[0.0135, 0, 1], [0.0135, 0.008, 1], [0.0095, 0.012]], 12, { c: [0, 0.008, z0], eixo: [0, 1, 0] });
+    torno(mt, [[0.0118, 0, 1], [0.0118, 0.024, 1], [0.0095, 0.026]], 12, { c: [0, 0.019, z0 + alcance], eixo: [0, 1, 0] });
+  }
+  function cozTorneiraBancada(mt, pe, vol) {
+    pe(mt, 0, 0);
+    haste(mt, [0, 0.010, 0], [0, 0.090, 0], 0.0136, 14);
+    gansoMesa(mt, 0.088, 0.284, 0.0735, 0.0095, 0.207);
+    vol(mt, [0.010, 0.055, 0], [1, 0, 0]);
+  }
+  function cozTorneiraMural(mt, vol) {
+    cozAncora(mt, 0, 0.0265);
+    haste(mt, [0, 0, 0.030], [0, 0, 0.050], 0.0135, 12);
+    haste(mt, [0, -0.014, 0.050], [0, 0.024, 0.050], 0.0136, 14);
+    gansoMesa(mt, 0.022, 0.229, 0.0735, 0.0095, 0.152, 0.050);
+    vol(mt, [0.008, 0, 0.056], [0.707, 0, 0.707]);
+  }
+  function cozMisturadorBancada(mt, pe, vol, yv, fuso) {
+    [-1, 1].forEach(function (s) {
+      pe(mt, s * 0.1, 0);
+      haste(mt, [s * 0.1, 0.010, 0], [s * 0.1, yv + 0.004, 0], 0.0145, 10);
+      /* Delicatta: corpo em fuso debaixo da cruzeta, que fica alta (desenho: cruzeta a ~90 mm da bancada) */
+      if (fuso) torno(mt, [[0.0145, 0.030], [0.0190, 0.052], [0.0125, 0.072, 1], [0.0105, 0.076]], 16, { c: [s * 0.1, 0, 0] });
+      vol(mt, [s * 0.1, yv, 0], [0, 1, 0]);
+    });
+    haste(mt, [-0.1, 0.040, 0], [0.1, 0.040, 0], 0.0097, 10);
+    haste(mt, [0, 0.028, 0], [0, 0.066, 0], 0.0130, 14);
+    gansoMesa(mt, 0.064, 0.268, 0.0735, 0.0095, 0.191);
+  }
+  function cozPonteMural(mt, vol, z0) {
+    [-1, 1].forEach(function (s) {
+      cozAncora(mt, s * 0.1, 0.026);
+      haste(mt, [s * 0.1, 0, 0.030], [s * 0.1, 0, 0.066], 0.0135, 10);
+      vol(mt, [s * 0.1, 0, 0.060], [0, 0, 1]);
+    });
+    haste(mt, [-0.1, 0, 0.048], [0.1, 0, 0.048], 0.0097, 10);
+    haste(mt, [0, 0, 0.048], [0, 0, z0], 0.0120, 12);
+    haste(mt, [0, -0.012, z0], [0, 0.022, z0], 0.0130, 14);
+  }
+  function trioPe(m, x, z) { torno(m, [[0.025, 0, 1], [0.025, 0.012, 1], [0.017, 0.0125, 1], [0.0155, 0.018]], 24, { c: [x, 0, z || 0] }); }
+  function trioVolante(m, c, eixo) {
+    var a = nrm(eixo);
+    torno(m, [[0.0155, 0, 1], [0.012, 0.024, 1], [0.006, 0.026]], 16, { c: c, eixo: a });
+    cruzeta(m, soma(c, esc(a, 0.033)), a, 0.030, { N: 16 }, -Math.PI / 6);
+  }
+  /* DocolVitta: alavanca chata e comprida (a ponta mais larga é a pega) */
+  function vittaAlavanca(m, de, ate) {
+    var meio = [de[0] + (ate[0] - de[0]) * 0.55, de[1] + (ate[1] - de[1]) * 0.55, de[2] + (ate[2] - de[2]) * 0.55];
+    haste(m, de, meio, 0.0042, 8);
+    haste(m, meio, ate, 0.0075, 8);
+  }
+  function cozVitta(mt, k) {
+    var disco = function (x) { torno(mt, [[0.026, 0, 1], [0.026, 0.010, 1], [0.0145, 0.0105]], 24, { c: [x, 0, 0] }); };
+    if (k === 0) {
+      disco(0);
+      haste(mt, [0, 0.008, 0], [0, 0.090, 0], 0.0136, 14);
+      gansoMesa(mt, 0.088, 0.282, 0.0765, 0.0095, 0.189);
+      haste(mt, [0, 0.052, 0], [0.054, 0.052, 0], 0.0150, 14);
+      vittaAlavanca(mt, [0.042, 0.060, 0], [0.0875, 0.146, 0]);
+    } else if (k === 1) {
+      cozAncora(mt, 0, 0.026);
+      haste(mt, [0, 0, 0.030], [0, 0, 0.050], 0.0135, 12);
+      haste(mt, [0, -0.014, 0.050], [0, 0.024, 0.050], 0.0136, 14);
+      gansoMesa(mt, 0.022, 0.229, 0.0765, 0.0095, 0.136, 0.050);
+      haste(mt, [0, 0, 0.050], [0.036, 0, 0.086], 0.0150, 14);
+      vittaAlavanca(mt, [0.031, 0.008, 0.081], [0.038, 0.098, 0.088]);
+    } else if (k === 2) {
+      [-1, 1].forEach(function (s) {
+        disco(s * 0.1);
+        haste(mt, [s * 0.1, 0.008, 0], [s * 0.1, 0.090, 0], 0.0150, 14);
+        vittaAlavanca(mt, [s * 0.1, 0.086, 0], [s * 0.145, 0.114, 0]);
+      });
+      haste(mt, [-0.1, 0.040, 0], [0.1, 0.040, 0], 0.0097, 10);
+      haste(mt, [0, 0.028, 0], [0, 0.066, 0], 0.0130, 14);
+      gansoMesa(mt, 0.064, 0.261, 0.0765, 0.0095, 0.169);
+    } else {
+      [-1, 1].forEach(function (s) {
+        cozAncora(mt, s * 0.1, 0.026);
+        haste(mt, [s * 0.1, 0, 0.030], [s * 0.1, 0, 0.102], 0.0145, 14);
+        vittaAlavanca(mt, [s * 0.1, 0.008, 0.088], [s * 0.1, 0.098, 0.096]);
+      });
+      haste(mt, [-0.1, 0, 0.048], [0.1, 0, 0.048], 0.0097, 10);
+      haste(mt, [0, 0, 0.048], [0, 0, 0.082], 0.0120, 12);
+      haste(mt, [0, -0.012, 0.082], [0, 0.022, 0.082], 0.0130, 14);
+      gansoMesa(mt, 0.020, 0.229, 0.0785, 0.0095, 0.136, 0.082);
+    }
+  }
+  /* Uno: corpo liso com pino fino de comando (nas de um volante ele fica de pé; no misturador de mesa aponta para a frente) */
+  function cozUno(mt, k) {
+    var disco = function (x) { torno(mt, [[0.026, 0, 1], [0.026, 0.009, 1], [0.0145, 0.0095]], 24, { c: [x, 0, 0] }); };
+    var pino = function (de, ate) { haste(mt, de, ate, 0.0042, 8); };
+    if (k === 0) {
+      disco(0);
+      haste(mt, [0, 0.008, 0], [0, 0.090, 0], 0.0136, 14);
+      gansoMesa(mt, 0.088, 0.282, 0.0765, 0.0095, 0.190);
+      haste(mt, [0, 0.052, 0], [0.052, 0.052, 0], 0.0155, 16);
+      pino([0.040, 0.060, 0], [0.040, 0.111, 0]);
+    } else if (k === 1) {
+      cozAncora(mt, 0, 0.026);
+      haste(mt, [0, 0, 0.030], [0, 0, 0.051], 0.0135, 12);
+      haste(mt, [0, -0.014, 0.051], [0, 0.024, 0.051], 0.0136, 14);
+      gansoMesa(mt, 0.022, 0.229, 0.0765, 0.0095, 0.137, 0.051);
+      haste(mt, [0, 0, 0.051], [0.032, 0, 0.083], 0.0155, 16);
+      pino([0.026, 0.008, 0.077], [0.026, 0.059, 0.077]);
+    } else if (k === 2) {
+      [-1, 1].forEach(function (s) {
+        disco(s * 0.1);
+        haste(mt, [s * 0.1, 0.008, 0], [s * 0.1, 0.090, 0], 0.0155, 16);
+        pino([s * 0.1, 0.076, 0.010], [s * 0.112, 0.076, 0.058]);
+      });
+      haste(mt, [-0.1, 0.040, 0], [0.1, 0.040, 0], 0.0097, 10);
+      haste(mt, [0, 0.028, 0], [0, 0.066, 0], 0.0130, 14);
+      gansoMesa(mt, 0.064, 0.263, 0.0765, 0.0095, 0.171);
+    } else {
+      [-1, 1].forEach(function (s) {
+        cozAncora(mt, s * 0.1, 0.026);
+        haste(mt, [s * 0.1, 0, 0.030], [s * 0.1, 0, 0.098], 0.0155, 16);
+        pino([s * 0.1, 0.008, 0.088], [s * 0.1, 0.059, 0.088]);
+      });
+      haste(mt, [-0.1, 0, 0.048], [0.1, 0, 0.048], 0.0097, 10);
+      haste(mt, [0, 0, 0.048], [0, 0, 0.082], 0.0120, 12);
+      haste(mt, [0, -0.012, 0.082], [0, 0.022, 0.082], 0.0130, 14);
+      gansoMesa(mt, 0.020, 0.2285, 0.0765, 0.0095, 0.137, 0.082);
+    }
+  }
+  /* bica em arco de tubo redondo, num plano x = cx: sobe de y0, vira à frente (z0 + alcance) e desce no arejador */
+  function cozGanso(m, cx, z0, y0, topo, alcance, r, saida) {
+    var R = alcance / 2, yc = topo - R - r, cam = [[cx, y0, z0], [cx, (y0 + yc) / 2, z0], [cx, yc, z0]], i, a;
+    for (i = 1; i <= 12; i++) { a = Math.PI - (Math.PI - 0.06) * i / 12; cam.push([cx, yc + R * Math.sin(a), z0 + R + R * Math.cos(a)]); }
+    cam.push([cx, saida + 0.011, z0 + alcance]);
+    tubo(m, cam, r, 10, { rc: 0, up: [1, 0, 0] });
+    torno(m, [[r, 0, 1], [r * 1.2, 0.001, 1], [r * 1.2, 0.016, 1], [r * 0.7, 0.017]], 12, { c: [cx, saida + 0.011, z0 + alcance], eixo: nrm([0, -1, 0.30]) });
+  }
+  /* DocolCity: a mesma bica, de seção retangular */
+  function cozGansoChato(m, cx, z0, y0, topo, alcance, saida) {
+    var R = alcance / 2, yc = topo - R - 0.0085, cam = [[cx, y0, z0], [cx, yc, z0]], i, a;
+    for (i = 0; i <= 10; i++) { a = Math.PI - Math.PI * i / 10; cam.push([cx, yc + R * Math.sin(a), z0 + R + R * Math.cos(a)]); }
+    cam.push([cx, saida + 0.022, z0 + alcance]);
+    bica(m, cam, cam.map(function () { return [0.012, 0.0085]; }), 12, 5);
+    bloco(m, cx - 0.011, cx + 0.011, saida, saida + 0.022, z0 + alcance - 0.011, z0 + alcance + 0.011, null, 0.006);
+  }
+  function cozCity(mt, k) {
+    if (k === 0) {
+      cityPe(mt, 0.028, 0);
+      cityVolante(mt, [0.028, 0.064, 0], [0, 1, 0]);
+      haste(mt, [0.028, 0.040, 0], [-0.028, 0.040, 0], 0.0125, 14);
+      cozGansoChato(mt, -0.028, 0, 0.030, 0.289, 0.166, 0.171);
+    } else if (k === 1) {
+      torno(mt, [[0.030, 0, 1], [0.030, 0.012, 1], [0.022, 0.014]], 24, { c: [0.020, 0, 0], eixo: [0, 0, 1] });
+      haste(mt, [0.020, 0, 0.010], [0.020, 0, 0.080], 0.0150, 14);
+      cityVolante(mt, [0.020, 0, 0.080], [0, 0, 1]);
+      haste(mt, [0.020, 0, 0.055], [-0.021, 0, 0.055], 0.0125, 14);
+      cozGansoChato(mt, -0.021, 0.055, -0.012, 0.246, 0.166, 0.127);
+    } else {
+      [-1, 1].forEach(function (s) { cityPe(mt, s * 0.101, 0); cityVolante(mt, [s * 0.101, 0.064, 0], [0, 1, 0]); });
+      haste(mt, [-0.101, 0.040, 0], [0.101, 0.040, 0], 0.0110, 12);
+      cozGansoChato(mt, 0, 0, 0.030, 0.289, 0.166, 0.170);
+    }
+  }
+  /* Degusto: coluna cilíndrica com a cruzeta em cima e a bica grande saindo de um braço ao lado */
+  function degustoColuna(mt, x, alto) {
+    torno(mt, [[0.0275, 0, 1], [0.0275, 0.010, 1], [0.0165, 0.0102, 1], [0.0165, alto, 1], [0.0125, alto + 0.001]], 20, { c: [x, 0, 0] });
+    triplusVolante(mt, [x, alto, 0], [0, 1, 0]);
+  }
+  function degustoCastelo(mt, x, y) {
+    torno(mt, [[0.030, 0, 1], [0.030, 0.014, 1], [0.022, 0.016]], 24, { c: [x, y, 0], eixo: [0, 0, 1] });
+    haste(mt, [x, y, 0.012], [x, y, 0.070], 0.0165, 16);
+    triplusVolante(mt, [x, y, 0.070], [0, 0, 1]);
+  }
+  function cozDegusto(mt, k) {
+    if (k === 0) {
+      degustoColuna(mt, 0.028, 0.088);
+      haste(mt, [0.028, 0.048, 0], [-0.029, 0.048, 0], 0.0120, 14);
+      cozGanso(mt, -0.029, 0, 0.040, 0.343, 0.213, 0.0105, 0.213);
+    } else if (k === 1) {
+      degustoCastelo(mt, 0.022, 0);
+      haste(mt, [0.022, 0, 0.049], [-0.022, 0, 0.049], 0.0120, 14);
+      cozGanso(mt, -0.022, 0.049, -0.010, 0.294, 0.213, 0.0105, 0.165);
+    } else if (k === 2) {
+      [-1, 1].forEach(function (s) { degustoColuna(mt, s * 0.1, 0.090); });
+      haste(mt, [-0.1, 0.050, 0], [0.1, 0.050, 0], 0.0125, 14);
+      cozGanso(mt, 0, 0, 0.050, 0.346, 0.213, 0.0105, 0.216);
+    } else {
+      degustoCastelo(mt, -0.1, 0); degustoCastelo(mt, 0.1, 0);
+      haste(mt, [-0.1, 0, 0.050], [0.1, 0, 0.050], 0.0125, 14);
+      haste(mt, [0, 0, 0.050], [0, 0, 0.078], 0.0120, 12);
+      cozGanso(mt, 0, 0.078, -0.012, 0.294, 0.213, 0.0105, 0.165);
+    }
+  }
+  /* Áttica: corpo arredondado com a alavanca a 45° descendo para a frente */
+  function atticaComando(mt, c) {
+    var x = c[0], y = c[1], z = c[2];
+    torno(mt, [[0.012, -0.012, 1], [0.020, -0.002], [0.0235, 0.012], [0.018, 0.026], [0.008, 0.032], [0, 0.033]], 18, { c: c, eixo: [0, 1, 0] });
+    haste(mt, [x, y + 0.014, z + 0.012], [x, y - 0.006, z + 0.034], 0.0100, 10);
+    haste(mt, [x, y - 0.006, z + 0.034], [x, y - 0.024, z + 0.054], 0.0062, 8);
+  }
+  function atticaPe(mt, x) { torno(mt, [[0.029, 0, 1], [0.029, 0.005, 1], [0.022, 0.012], [0.014, 0.020], [0.012, 0.034]], 24, { c: [x, 0, 0] }); }
+  function atticaParede(mt, x) { torno(mt, [[0.029, 0, 1], [0.029, 0.008, 1], [0.022, 0.018], [0.015, 0.030]], 24, { c: [x, 0, 0], eixo: [0, 0, 1] }); }
+  function cozAttica(mt, k) {
+    if (k === 0) {
+      atticaPe(mt, 0.022); atticaComando(mt, [0.022, 0.050, 0]);
+      haste(mt, [0.022, 0.028, 0], [-0.028, 0.028, 0], 0.0125, 14);
+      cozGanso(mt, -0.028, 0, 0.022, 0.266, 0.153, 0.0100, 0.178);
+    } else if (k === 1) {
+      atticaParede(mt, 0.022); haste(mt, [0.022, 0, 0.028], [0.022, 0, 0.040], 0.0140, 12); atticaComando(mt, [0.022, 0.006, 0.040]);
+      haste(mt, [0.022, -0.006, 0.037], [-0.028, -0.006, 0.037], 0.0125, 14);
+      cozGanso(mt, -0.028, 0.037, -0.012, 0.239, 0.162, 0.0100, 0.147);
+    } else if (k === 2) {
+      [-1, 1].forEach(function (s) { atticaPe(mt, s * 0.1); atticaComando(mt, [s * 0.1, 0.048, 0]); });
+      haste(mt, [-0.1, 0.034, 0], [0.1, 0.034, 0], 0.0115, 12);
+      cozGanso(mt, 0, 0, 0.030, 0.272, 0.162, 0.0100, 0.180);
+    } else {
+      [-1, 1].forEach(function (s) { atticaParede(mt, s * 0.1); haste(mt, [s * 0.1, 0, 0.028], [s * 0.1, 0, 0.066], 0.0140, 12); atticaComando(mt, [s * 0.1, 0.006, 0.066]); });
+      haste(mt, [-0.1, 0, 0.065], [0.1, 0, 0.065], 0.0115, 12);
+      cozGanso(mt, 0, 0.065, -0.012, 0.235, 0.162, 0.0100, 0.143);
+    }
+  }
+  /* Lóggica de cozinha: cano em L com o comando na ponta, o arejador embaixo dele e a alavanca de pino em cima */
+  function cozLoggica(mt, parede) {
+    var z0 = parede ? 0.052 : 0, z1 = parede ? 0.249 : 0.178, y = parede ? 0.235 : 0.265, y0 = parede ? 0.006 : 0.008;
+    if (parede) {
+      torno(mt, [[0.02975, 0, 1], [0.02975, 0.012, 1], [0.022, 0.014]], 24, { c: [0, 0, 0], eixo: [0, 0, 1] });
+      haste(mt, [0, 0, 0.010], [0, 0.006, z0], 0.0165, 16);
+      haste(mt, [0, 0.006, z0], [0, 0.050, z0], 0.0165, 16);
+    } else torno(mt, [[0.025, 0, 1], [0.025, 0.010, 1], [0.0125, 0.0105]], 24, { c: [0, 0, 0] });
+    tubo(mt, [[0, y0, z0], [0, y, z0], [0, y, z1 - 0.012]], 0.0105, 12, { rc: 0.040, up: [1, 0, 0] });
+    torno(mt, [[0.017, 0, 1], [0.017, 0.070, 1], [0.0155, 0.072, 1], [0.0155, 0.084, 1], [0, 0.0845]], 18, { c: [0, y - 0.030, z1] });
+    torno(mt, [[0.012, 0, 1], [0.012, 0.022, 1], [0.008, 0.023]], 12, { c: [0, y - 0.030, z1], eixo: [0, -1, 0] });
+    haste(mt, [0, y + 0.050, z1 + 0.006], [0, y + 0.070, z1 + 0.044], 0.0050, 8);
+  }
+  /* Monet: corpo cilíndrico com o cartucho de lado e a alavanca de pino, e a bica alta de 373 mm */
+  function cozMonet(mt) {
+    torno(mt, [[0.030, 0, 1], [0.030, 0.012, 1], [0.022, 0.0125, 1], [0.022, 0.090, 1], [0.012, 0.092]], 24, { c: [0, 0, 0] });
+    haste(mt, [0, 0.047, 0], [0.075, 0.047, 0], 0.022, 18);
+    haste(mt, [0.065, 0.060, 0], [0.065, 0.123, 0], 0.0045, 8);
+    cozGanso(mt, 0, 0, 0.088, 0.373, 0.195, 0.0110, 0.243);
+  }
+  function cozinhaDocol(n, mt) {
+    if (n >= 144 && n <= 147) { cozVitta(mt, n - 144); return; }
+    if (n >= 168) {
+      if (n <= 170) cozCity(mt, n - 168); else if (n <= 174) cozDegusto(mt, n - 171); else if (n <= 178) cozAttica(mt, n - 175);
+      else if (n <= 180) cozLoggica(mt, n === 180); else cozMonet(mt);
+      return;
+    }
+    if (n >= 164) { cozUno(mt, n - 164); return; }
+    if (n >= 156) {
+      var p2 = n < 160 ? streetPe : triplusPe, v2 = n < 160 ? streetVolante : triplusVolante, k2 = (n - 156) % 4;
+      if (k2 === 0) cozTorneiraBancada(mt, p2, v2);
+      else if (k2 === 1) cozTorneiraMural(mt, v2);
+      else if (k2 === 2) cozMisturadorBancada(mt, p2, v2, 0.056, false);
+      else { cozPonteMural(mt, v2, 0.090); gansoMesa(mt, 0.020, 0.229, 0.0765, 0.0095, 0.137, 0.090); }
+      return;
+    }
+    var linha = n < 136 ? [itapemaPe, itapemaVolante, n - 130] : n < 140 ? [delicattaPe, delicattaVolante, n - 136]
+      : n < 144 ? [rivaPe, rivaVolante, n - 140] : n < 152 ? [inovaPe, inovaVolante, n - 148] : [trioPe, trioVolante, n - 152];
+    var pe = linha[0], vol = linha[1], k = linha[2];
+    if (k === 0) cozTorneiraBancada(mt, pe, vol);
+    else if (k === 1) cozTorneiraMural(mt, vol);
+    else if (k === 2) cozMisturadorBancada(mt, pe, vol, n < 136 ? 0.060 : n < 140 ? 0.072 : n < 152 ? 0.050 : 0.052, n >= 136 && n < 140);
+    else if (k === 3) { cozPonteMural(mt, vol, 0.090); gansoMesa(mt, 0.020, 0.229, 0.0735, 0.0095, 0.152, 0.090); }
+    else if (k === 4) { cozPonteMural(mt, vol, 0.092); cozBicaU(mt, 0.092, 0.102, 0.205); }
+    else {
+      cozAncora(mt, 0, 0.026);
+      haste(mt, [0, 0, 0.030], [0, 0, 0.050], 0.0135, 12);
+      haste(mt, [0, -0.014, 0.050], [0, 0.020, 0.050], 0.0136, 14);
+      cozBicaU(mt, 0.050, 0.104, 0.205);
+      vol(mt, [0.008, 0, 0.056], [0.707, 0, 0.707]);
+    }
+  }
+  /* ---------- 182 a 195: monocomandos de lavatório e bidê (catálogo geral págs. 71 a 79) ---------- */
+  function monoEpicAlta(mt) {
+    peEpic(mt, 0); bicaEpic(mt, 0.259, 0.1405);
+    torno(mt, [[0.0160, 0, 1], [0.0145, 0.102, 1], [0.010, 0.108]], 16, { c: [0, 0.150, -0.004], eixo: [0, 1, 0.03] });
+    bica(mt, [[0, 0.258, -0.018], [0, 0.262, 0.002], [0, 0.265, 0.030], [0, 0.270, 0.058], [0, 0.278, 0.084], [0, 0.2845, 0.104]],
+      [[0.010, 0.0035], [0.015, 0.0065], [0.0105, 0.0048], [0.0115, 0.0042], [0.0165, 0.0042], [0.0185, 0.0034]], 10, 3);
+  }
+  function monoPrioriAlta(mt) {
+    prioriPe(mt, 0, 0, 0.064, 0.050);
+    secao(mt, [[0, 0.008, -0.002], [0, 0.140, 0.004], [0, 0.215, 0.030], [0, 0.270, 0.066]], [[0.0245, 0.019], [0.0200, 0.0155], [0.0215, 0.016], [0.0215, 0.016]], 4);
+    secao(mt, [[0, 0.272, 0.052], [0, 0.258, 0.082], [0, 0.243, 0.122], [0, 0.235, 0.140]], [[0.0215, 0.017], [0.0215, 0.014], [0.020, 0.010], [0.019, 0.008]], 4);
+    secao(mt, [[0, 0.285, 0.036], [0, 0.306, 0.046], [0, 0.291, 0.076], [0, 0.272, 0.110]], [[0.012, 0.0055], [0.0145, 0.0055], [0.0145, 0.0048], [0.014, 0.0042]], 4);
+  }
+  function monoPrioriBide(mt) {
+    torno(mt, [[0.02785, 0, 1], [0.02785, 0.006, 1], [0.024, 0.010], [0.019, 0.080], [0.020, 0.096, 1], [0, 0.097]], 24, { c: [0, 0, 0] });
+    secao(mt, [[0, 0.103, -0.026], [0, 0.108, 0.010], [0, 0.106, 0.052], [0, 0.099, 0.084]], [[0.019, 0.006], [0.0225, 0.0058], [0.022, 0.0048], [0.021, 0.0045]], 4);
+    haste(mt, [-0.032, 0.022, 0], [0.032, 0.022, 0], 0.0055, 10);
+  }
+  /* Monet de bica curta: coluna Ø 44 sobre base Ø 60, bica reta inclinada e o pino em cima */
+  function monoMonet(mt) {
+    torno(mt, [[0.030, 0, 1], [0.030, 0.012, 1], [0.022, 0.0125, 1], [0.022, 0.118, 1], [0.0205, 0.119, 1], [0.022, 0.121, 1], [0.022, 0.148, 1], [0, 0.1485]], 24, { c: [0, 0, 0] });
+    haste(mt, [0, 0.096, 0.016], [0, 0.074, 0.116], 0.0125, 14);
+    torno(mt, [[0.0138, 0, 1], [0.0138, 0.018, 1], [0.010, 0.019]], 14, { c: [0, 0.077, 0.112], eixo: nrm([0, -0.97, 0.26]) });
+    haste(mt, [0, 0.136, 0.018], [0, 0.140, 0.100], 0.0048, 8);
+  }
+  function monoMonetAlta(mt) {
+    torno(mt, [[0.030, 0, 1], [0.030, 0.012, 1], [0.022, 0.0125, 1], [0.022, 0.090, 1], [0.012, 0.092]], 24, { c: [0, 0, 0] });
+    haste(mt, [0, 0.047, 0], [0.075, 0.047, 0], 0.022, 18);
+    haste(mt, [0.065, 0.060, 0], [0.065, 0.122, 0], 0.0045, 8);
+    cozGanso(mt, 0, 0, 0.088, 0.2686, 0.128, 0.0105, 0.191);
+  }
+  /* Lóggica monocomando: cano fino que sai a 45° e termina num corpo inclinado, ou em L (a 90°) */
+  function monoLoggica(mt, k) {
+    torno(mt, [[0.030, 0, 1], [0.030, 0.012, 1], [0.0127, 0.0125]], 24, { c: [0, 0, 0] });
+    if (k === 2) {
+      tubo(mt, [[0, 0.008, 0], [0, 0.345, 0], [0, 0.345, 0.172]], 0.0127, 12, { rc: 0.042, up: [1, 0, 0] });
+      torno(mt, [[0.0227, 0, 1], [0.0227, 0.082, 1], [0.020, 0.084, 1], [0.0227, 0.086, 1], [0.0227, 0.106, 1], [0, 0.1065]], 20, { c: [0, 0.2976, 0.1876] });
+      haste(mt, [0, 0.394, 0.196], [0, 0.424, 0.262], 0.0050, 8);
+      return;
+    }
+    var z = k ? 0.169 : 0.121, y = k ? 0.303 : 0.185, a = [0, 0.906, -0.423], h = 0.086;
+    tubo(mt, [[0, 0.008, 0], [0, 0.062, 0], [0, y + 0.020, z - 0.012]], 0.0127, 12, { rc: 0.030, up: [1, 0, 0] });
+    torno(mt, [[0.0227, 0, 1], [0.0227, h - 0.024, 1], [0.020, h - 0.022, 1], [0.0227, h - 0.020, 1], [0.0227, h, 1], [0, h + 0.0005]], 20, { c: [0, y, z], eixo: nrm(a) });
+    haste(mt, [0, y + 0.084, z - 0.030], [0, y + 0.127, z + 0.002], 0.0050, 8);
+  }
+  function monoNexus(mt, bide) {
+    if (bide) {
+      torno(mt, [[0.0277, 0, 1], [0.0277, 0.004, 1], [0.0245, 0.010], [0.020, 0.090], [0.0218, 0.094, 1], [0.0218, 0.112, 1], [0, 0.114]], 24, { c: [0, 0, 0] });
+      secao(mt, [[0, 0.114, -0.012], [0, 0.122, 0.014], [0, 0.128, 0.044], [0, 0.131, 0.070]], [[0.014, 0.008], [0.012, 0.006], [0.009, 0.0048], [0.0075, 0.0042]], 3);
+      haste(mt, [0.015, 0.030, 0], [0.032, 0.030, 0], 0.0065, 10);
+      return;
+    }
+    torno(mt, [[0.0245, 0, 1], [0.0245, 0.010], [0.0225, 0.085], [0.0238, 0.089, 1], [0.0238, 0.105, 1], [0, 0.107]], 24, { c: [0, 0, 0] });
+    secao(mt, [[0, 0.056, 0.008], [0, 0.066, 0.052], [0, 0.078, 0.098], [0, 0.082, 0.122]], [[0.018, 0.015], [0.0165, 0.0125], [0.0175, 0.0100], [0.0165, 0.0085]], 3);
+    torno(mt, [[0.0085, 0, 1], [0.0085, 0.008]], 12, { c: [0, 0.072, 0.108], eixo: nrm([0, -0.96, 0.29]) });
+    secao(mt, [[0, 0.108, -0.014], [0, 0.116, 0.014], [0, 0.123, 0.044], [0, 0.128, 0.070]], [[0.014, 0.008], [0.012, 0.0062], [0.009, 0.0048], [0.0078, 0.0044]], 3);
+  }
+  function monoPrinz(mt, bide) {
+    if (bide) {
+      torno(mt, [[0.028, 0, 1], [0.027, 0.012], [0.021, 0.060], [0.0235, 0.088, 1], [0.0235, 0.102], [0.015, 0.110], [0, 0.111]], 24, { c: [0, 0, 0] });
+      secao(mt, [[0, 0.104, -0.020], [0, 0.114, 0.006], [0, 0.124, 0.036], [0, 0.133, 0.066]], [[0.016, 0.008], [0.019, 0.0075], [0.016, 0.0055], [0.010, 0.004]], 2.6);
+      haste(mt, [0, 0.030, 0.022], [0, 0.030, 0.032], 0.0075, 12);
+      return;
+    }
+    torno(mt, [[0.026, 0, 1], [0.025, 0.012], [0.0235, 0.062, 1], [0.0245, 0.072], [0.0235, 0.082], [0.014, 0.090], [0, 0.091]], 24, { c: [0, 0, 0] });
+    secao(mt, [[0, 0.036, 0.008], [0, 0.052, 0.048], [0, 0.058, 0.082], [0, 0.055, 0.108]], [[0.019, 0.017], [0.015, 0.012], [0.0145, 0.0095], [0.0140, 0.0085]], 2.8);
+    torno(mt, [[0.0095, 0, 1], [0.0095, 0.008]], 12, { c: [0, 0.052, 0.100], eixo: nrm([0, -0.95, 0.31]) });
+    secao(mt, [[0, 0.086, -0.022], [0, 0.096, 0.006], [0, 0.104, 0.040], [0, 0.113, 0.076]], [[0.018, 0.008], [0.021, 0.0078], [0.018, 0.0058], [0.011, 0.0042]], 2.6);
+  }
+  function monoDocol(n, mt) {
+    if (n === 182) monoEpicAlta(mt); else if (n === 183) monoPrioriAlta(mt); else if (n === 184) monoPrioriBide(mt);
+    else if (n === 185) kiraTorneira(mt, 0.1543); else if (n === 186) kiraTorneira(mt, 0.2872);
+    else if (n === 187) monoMonet(mt); else if (n === 188) monoMonetAlta(mt);
+    else if (n <= 191) monoLoggica(mt, n - 189); else if (n <= 193) monoNexus(mt, n === 193); else monoPrinz(mt, n === 195);
+  }
+  /* 196: Docolmassima — corpo em vírgula que abre para o cartucho (eixo de frente), alavanca chata e bica Ø 31 com ducha que puxa. O tubo
+     fica à esquerda do cartucho: 23 mm da borda ao eixo dele e 59 do eixo ao cartucho (desenho).
+     ⚠ A alavanca vai inclinada (dentro do giro de 55° do desenho): é a ponta dela que fecha a largura de 147; em pé, a caixa esticava o tubo */
+  function monoMassima(mt) {
+    var x = -0.0505, cx = 0.0085;
+    torno(mt, [[0.026, 0, 1], [0.027, 0.006], [0.0265, 0.012]], 20, { c: [x + 0.004, 0, 0] });
+    /* ⚠ tubo, e não bica(): bica só serve para caminho no plano Y-Z; atravessando em X a seção achata e a malha abre */
+    tubo(mt, [[x + 0.004, 0.008, 0], [x + 0.004, 0.050, 0], [cx, 0.085, 0]], 0.0255, 16, { rc: 0.028, up: [0, 0, 1] });
+    haste(mt, [cx, 0.085, -0.024], [cx, 0.085, 0.032], 0.028, 18);
+    secao(mt, [[cx + 0.006, 0.092, 0.034], [cx + 0.034, 0.125, 0.040], [cx + 0.062, 0.160, 0.044]], [[0.008, 0.005], [0.0075, 0.004], [0.010, 0.0038]], 4);
+    tubo(mt, [[x, 0.040, 0], [x, 0.311, 0], [x, 0.311, 0.123]], 0.0145, 12, { rc: 0.062, up: [1, 0, 0] });
+    haste(mt, [x, 0.311, 0.121], [x, 0.311, 0.256], 0.0158, 14);
+    torno(mt, [[0.012, 0, 1], [0.012, 0.012, 1], [0.008, 0.013]], 12, { c: [x, 0.299, 0.231], eixo: [0, -1, 0] });
+  }
+  /* 197/198: Bistrô — peças separadas na bancada: a bica inclinada de seção retangular, o comando de alavanca chata e, no 198, a ducha.
+     Os eixos ficam a 110 um do outro (desenho da versão com ducha) */
+  function monoBistro(mt, ducha, partes) {
+    var xs = ducha ? 0 : -0.055, xh = ducha ? 0.110 : 0.055;
+    bloco(mt, xs - 0.025, xs + 0.025, 0, 0.008, -0.025, 0.025, null, 0.002);
+    bica(mt, [[xs, 0.006, 0], [xs, 0.140, 0.014], [xs, 0.252, 0.026], [xs, 0.270, 0.040], [xs, 0.2737, 0.075], [xs, 0.2745, 0.160], [xs, 0.2745, 0.2553]],
+      [[0.0123, 0.016], [0.0125, 0.013], [0.0155, 0.011], [0.019, 0.0088], [0.0225, 0.0086], [0.0235, 0.0082], [0.0235, 0.0075]], 14, 6);
+    torno(mt, [[0.0112, 0, 1], [0.0112, 0.030, 1], [0.008, 0.031]], 16, { c: [xs, 0.2665, 0.2364], eixo: [0, -1, 0] });
+    bloco(mt, xh - 0.0252, xh + 0.0252, 0, 0.008, -0.025, 0.025, null, 0.002);
+    torno(mt, [[0.0193, 0, 1], [0.0193, 0.067, 1], [0.0175, 0.069, 1], [0.0193, 0.071, 1], [0.0193, 0.089, 1], [0.010, 0.090]], 20, { c: [xh, 0.007, 0] });
+    secao(mt, [[xh, 0.0905, -0.017], [xh, 0.092, 0.020], [xh, 0.092, 0.095]], [[0.014, 0.0055], [0.0155, 0.0048], [0.019, 0.0042]], 5);
+    if (!ducha) return;
+    bloco(mt, -0.135, -0.085, 0, 0.008, -0.025, 0.025, null, 0.002);
+    torno(mt, [[0.014, 0, 1], [0.014, 0.080, 1], [0.012, 0.082]], 16, { c: [-0.110, 0.007, 0] });
+    torno(mt, [[0.012, 0, 1], [0.017, 0.012], [0.017, 0.044, 1], [0.015, 0.046]], 18, { c: [-0.110, 0.105, -0.020], eixo: [0, 0, 1] });
+    var f = parte("face", "Face da ducha", "Preto"); torno(f.m, [[0.011, 0, 1], [0.011, 0.003]], 14, { c: [-0.110, 0.105, 0.0255], eixo: [0, 0, 1] }); partes.push(f);
+  }
+  /* 199: Lóggica de cozinha — base Ø 66, haste Ø 25,4 que sobe e vira para a frente, e o corpo Ø 45 do comando na ponta, com o arejador
+     embaixo e a alavanca de pino em cima (187,5 do eixo da haste ao eixo do corpo) */
+  function monoLoggicaCozinha(mt) {
+    var z = 0.1875;
+    torno(mt, [[0.033, 0, 1], [0.033, 0.019, 1], [0.031, 0.021], [0.0127, 0.022]], 28, { c: [0, 0, 0] });
+    tubo(mt, [[0, 0.015, 0], [0, 0.318, 0], [0, 0.318, z - 0.018]], 0.0127, 14, { rc: 0.070, up: [1, 0, 0] });
+    torno(mt, [[0.0205, 0, 1], [0.0225, 0.003, 1], [0.0225, 0.078, 1], [0.020, 0.080, 1], [0.0225, 0.083, 1], [0.0225, 0.116, 1], [0, 0.117]], 24, { c: [0, 0.292, z] });
+    torno(mt, [[0.0165, 0, 1], [0.0165, 0.033, 1], [0.012, 0.035]], 18, { c: [0, 0.292, z], eixo: [0, -1, 0] });
+    haste(mt, [0, 0.398, z + 0.014], [0, 0.4155, z + 0.0655], 0.0055, 10);
+  }
+  /* 200: Prinz de cozinha — corpo cilíndrico, alavanca em cunha para a frente e a ducha que puxa saindo inclinada do corpo, com a cabeça em bulbo */
+  function monoPrinzCozinha(mt, partes) {
+    torno(mt, [[0.029, 0, 1], [0.029, 0.005, 1], [0.0255, 0.007], [0.0245, 0.062, 1], [0.0232, 0.063, 1], [0.0245, 0.065, 1], [0.0245, 0.104, 1], [0.020, 0.108, 1], [0.020, 0.114], [0, 0.115]], 24, { c: [0, 0, 0] });
+    secao(mt, [[0, 0.119, -0.022], [0, 0.124, 0.008], [0, 0.129, 0.046], [0, 0.135, 0.090]], [[0.019, 0.008], [0.020, 0.0085], [0.014, 0.0055], [0.009, 0.0032]], 2.6);
+    haste(mt, [0, 0.030, 0.006], [0, 0.100, 0.086], 0.0175, 16);
+    bica(mt, [[0, 0.096, 0.080], [0, 0.126, 0.114], [0, 0.150, 0.138], [0, 0.162, 0.158], [0, 0.156, 0.178]],
+      [[0.0175, 0.0175], [0.0165, 0.0165], [0.019, 0.019], [0.022, 0.020], [0.021, 0.0165]], 14, 2.2);
+    var f = parte("face", "Face do arejador", "Preto"); torno(f.m, [[0.015, 0, 1], [0.015, 0.012]], 16, { c: [0, 0.146, 0.176], eixo: nrm([0, -0.86, 0.52]) }); partes.push(f);
+  }
+  /* Novità: alavanca de pino em pé, numa ponteira no fim do corpo horizontal (x = a face da ponteira, s = o lado) */
+  function novitaPino(m, x, y, z, s) {
+    haste(m, [x - s * 0.018, y, z], [x, y, z], 0.0165, 14);
+    haste(m, [x - s * 0.007, y, z], [x - s * 0.007, y + 0.070, z], 0.0062, 10);
+    haste(m, [x - s * 0.007, y + 0.069, z], [x - s * 0.007, y + 0.075, z], 0.0072, 10);
+  }
+  /* 201/202: Novità de mesa — bica em arco de 207 de alcance; o misturador tem as bases a 200 entre si */
+  function novitaMesa(mt, mist) {
+    var y = 0.052;
+    if (mist) {
+      [-1, 1].forEach(function (s) {
+        torno(mt, [[0.026, 0, 1], [0.026, 0.013, 1], [0.020, 0.0135], [0.016, 0.030, 1], [0.0155, 0.052]], 20, { c: [s * 0.1, 0, 0] });
+        novitaPino(mt, s * 0.161, y, 0, s);
+      });
+      haste(mt, [-0.145, y, 0], [0.145, y, 0], 0.0155, 16);
+    } else {
+      torno(mt, [[0.0275, 0, 1], [0.0275, 0.030, 1], [0.020, 0.032], [0.0165, 0.052]], 22, { c: [0, 0, 0] });
+      haste(mt, [-0.018, y, 0], [0.060, y, 0], 0.0155, 16);
+      novitaPino(mt, 0.0715, y, 0, 1);
+    }
+    cozGanso(mt, 0, 0, y, 0.347, 0.207, 0.0115, 0.216);
+  }
+  /* 203/204: Novità de parede — a água entra pela canopla e a bica sobe 294 do eixo da entrada */
+  function novitaParede(mt, mist) {
+    var z = mist ? 0.052 : 0.040;
+    if (mist) {
+      [-1, 1].forEach(function (s) {
+        cozAncora(mt, s * 0.1, 0.026);
+        haste(mt, [s * 0.1, 0, 0.026], [s * 0.1, 0, z], 0.0150, 14);
+        novitaPino(mt, s * 0.1605, 0, z, s);
+      });
+      haste(mt, [-0.145, 0, z], [0.145, 0, z], 0.0155, 16);
+    } else {
+      cozAncora(mt, 0, 0.030);
+      haste(mt, [0, 0, 0.008], [0, 0, z], 0.0165, 14);
+      haste(mt, [-0.018, 0, z], [0.058, 0, z], 0.0155, 16);
+      novitaPino(mt, 0.069, 0, z, 1);
+    }
+    cozGanso(mt, 0, z, 0, 0.294, 0.207, 0.0115, 0.164);
+  }
+  function cozinhaFecho(n, mt, partes) {
+    if (n === 196) monoMassima(mt); else if (n <= 198) monoBistro(mt, n === 198, partes); else if (n === 199) monoLoggicaCozinha(mt);
+    else if (n === 200) monoPrinzCozinha(mt, partes); else if (n <= 202) novitaMesa(mt, n === 201); else novitaParede(mt, n === 203);
+  }
+  /* lote 36: Trio de lavatório e de bidê, Torneiras Trio e a linha ResidencialFlex (desenhos cotados das págs. 44, 45 e 53 a 55) */
+  /* volante em cruzeta da Trio de parede: haste fina e a cruzeta de Ø 57 lá em cima */
+  function trioCruz(m, c, eixo) {
+    var a = nrm(eixo);
+    torno(m, [[0.0115, 0, 1], [0.009, 0.012, 1], [0.0062, 0.014], [0.0062, 0.040, 1], [0.0095, 0.041, 1], [0.0095, 0.047]], 12, { c: c, eixo: a });
+    cruzeta(m, soma(c, esc(a, 0.051)), a, 0.0285, { N: 16 }, -Math.PI / 6);
+  }
+  /* 205: Trio de mesa baixa — corpo em sino Ø 47,3, bica em cunha descendo até a boca e a cruzeta no alto */
+  function trioBaixa(mt) {
+    torno(mt, [[0.02365, 0, 1], [0.02365, 0.008, 1], [0.017, 0.030], [0.013, 0.052, 1], [0.009, 0.056]], 24, { c: [0, 0, 0] });
+    bica(mt, [[0, 0.042, 0.004], [0, 0.048, 0.035], [0, 0.050, 0.070], [0, 0.050, 0.105], [0, 0.049, 0.122]],
+      [[0.011, 0.013], [0.0135, 0.010], [0.0135, 0.0078], [0.014, 0.0066], [0.011, 0.005]], 12, 3);
+    torno(mt, [[0.009, 0, 1], [0.009, 0.007, 1], [0.006, 0.008]], 12, { c: [0, 0.0505, 0.115], eixo: nrm([0, -1, 0.14]) });
+    trioCruz(mt, [0, 0.026, 0], [0, 1, 0]);
+  }
+  /* 206: Trio de bica alta — corpo em sino, pescoço de ganso (141 de alcance) e a cruzeta numa haste a 45° */
+  function trioAlta(mt) {
+    torno(mt, [[0.025, 0, 1], [0.025, 0.012, 1], [0.018, 0.035], [0.014, 0.055, 1], [0.0105, 0.058]], 24, { c: [0, 0, 0] });
+    cozGanso(mt, 0, 0, 0.055, 0.2097, 0.1406, 0.0100, 0.131);
+    trioVolante(mt, [0.004, 0.034, 0], [0.707, 0.707, 0]);
+  }
+  /* 207: Trio misturador de lavatório — três peças na bancada: a bica alta no meio e um sino com cruzeta de cada lado */
+  function trioMist(mt) {
+    [-1, 1].forEach(function (s) { trioPe(mt, s * 0.1015, 0); trioVolante(mt, [s * 0.1015, 0.016, 0], [0, 1, 0]); });
+    torno(mt, [[0.025, 0, 1], [0.025, 0.012, 1], [0.014, 0.034, 1], [0.0105, 0.037]], 24, { c: [0, 0, 0] });
+    cozGanso(mt, 0, 0, 0.034, 0.2101, 0.141, 0.0100, 0.128);
+  }
+  /* 208: Trio de bidê — três sinos com cruzeta, os de fora a 185 um do outro */
+  function trioBide(mt) {
+    [-0.0862, 0, 0.0862].forEach(function (x) {
+      torno(mt, [[0.0145, 0, 1], [0.025, 0.006, 1], [0.025, 0.010, 1], [0.011, 0.026]], 24, { c: [x, 0, 0] });
+      torno(mt, [[0.009, 0, 1], [0.0085, 0.010]], 12, { c: [x, 0.025, 0] });
+      cruzeta(mt, [x, 0.0435, 0], [0, 1, 0], 0.0285, { N: 16 }, -Math.PI / 6);
+    });
+    haste(mt, [-0.0862, 0.006, 0], [0.0862, 0.006, 0], 0.005, 8);
+  }
+  /* 209: Torneira Lavatório 1193 — base larga, bica curva que desce na ponta e a cruzeta no alto */
+  function trio1193(mt) {
+    torno(mt, [[0.0265, 0, 1], [0.0265, 0.006, 1], [0.017, 0.016], [0.0125, 0.045, 1], [0.010, 0.050]], 24, { c: [0, 0, 0] });
+    tubo(mt, [[0, 0.024, 0.004], [0, 0.046, 0.040], [0, 0.0535, 0.068], [0, 0.0495, 0.086], [0, 0.040, 0.090]], 0.0095, 12, { rc: 0.016, up: [1, 0, 0] });
+    trioCruz(mt, [0, 0.030, 0], [0, 1, 0]);
+  }
+  /* 212: Torneira Longa 1158 — canopla Ø 52, tubo até a boca curva (150,5 da parede) e a cruzeta a ~106 da parede */
+  function trioLonga(mt) {
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.026, 0.013, 28);
+    tubo(mt, [[0, 0, 0.010], [0, 0, 0.128], [0, -0.004, 0.146], [0, -0.022, 0.1505]], 0.0108, 14, { rc: 0.016, up: [1, 0, 0] });
+    bloco(mt, -0.0135, 0.0135, -0.0135, 0.0135, 0.092, 0.120, null, 0.008);
+    trioCruz(mt, [0, 0.006, 0.106], [0, 1, 0]);
+  }
+  /* alavanca lateral de temperatura das Flex: toco que sai do lado e pino fino para cima */
+  function flexPino(m, x, y) {
+    haste(m, [x - 0.008, y, 0], [x + 0.010, y, 0], 0.0075, 12);
+    haste(m, [x + 0.005, y, 0], [x + 0.005, y + 0.034, 0], 0.0030, 8);
+  }
+  /* 213 a 215: Genius Flex — corpo quadrado que afina para cima, bico chato de baixo em curva e o botão quadrado de 37. topo = alto do corpo */
+  function genius(mt, topo, alto, misturador) {
+    var yb = topo - 0.012;
+    torno(mt, [[0.025, 0, 1], [0.025, 0.009, 1], [0.021, 0.010]], 28, { c: [0, 0, 0] });
+    loftQ(mt, [[0.008, 0.0195], [topo * 0.55, 0.0165], [topo, 0.0185]]);
+    bica(mt, [[0, yb - 0.006, 0], [0, yb, 0.028], [0, yb + 0.002, 0.060], [0, yb - 0.004, 0.095], [0, yb - 0.009, 0.116]],
+      [[0.016, 0.017], [0.0165, 0.012], [0.017, 0.0085], [0.0175, 0.0065], [0.0175, 0.005]], 12, 6);
+    torno(mt, [[0.009, 0, 1], [0.009, 0.006, 1], [0.006, 0.007]], 12, { c: [0, yb - 0.012, 0.108], eixo: nrm([0, -1, 0.36]) });
+    haste(mt, [0, topo, 0], [0, topo + 0.010, 0], 0.012, 14);
+    loftQ(mt, [[topo + 0.009, 0.0165], [alto, 0.0185]]);
+    if (misturador) flexPino(mt, 0.024, 0.028);
+  }
+  /* prisma de seção quadrada de cantos redondos entre alturas: [[y, meio-lado], ...] */
+  function loftQ(m, seg) {
+    var t = Malha(), i0 = m.v.length / 3, f0 = m.f.length, k;
+    loft(t, seg.map(function (s) { return anelRR(s[0], 0, 0, s[1], s[1], 0.005, 2); }));
+    for (k = 0; k < t.v.length; k++) m.v.push(t.v[k]);
+    for (k = 0; k < t.f.length; k++) m.f.push(t.f[k] + i0);
+    orientar(m, f0);
+  }
+  /* 216 a 219: Oásis Flex — corpo redondo Ø 35, bico reto e inclinado e o botão de topo chanfrado; o prolongador sobe 158 e leva o anel no meio */
+  function oasis(mt, sobe, misturador) {
+    var y = sobe;
+    torno(mt, [[0.0275, 0, 1], [0.0275, 0.012, 1], [0.019, 0.013]], 28, { c: [0, 0, 0] });
+    if (sobe) { haste(mt, [0, 0.010, 0], [0, sobe + 0.012, 0], 0.0178, 24); torno(mt, [[0.019, 0, 1], [0.019, 0.010, 1], [0.0178, 0.011]], 24, { c: [0, sobe - 0.002, 0] }); }
+    haste(mt, [0, y + 0.012, 0], [0, y + 0.122, 0], 0.0175, 24);
+    haste(mt, [0, y + 0.082, 0.010], [0, y + 0.103, 0.104], 0.0115, 16);
+    torno(mt, [[0.0125, 0, 1], [0.0125, 0.014, 1], [0.008, 0.015]], 14, { c: [0, y + 0.101, 0.098], eixo: nrm([0, -1, 0.18]) });
+    haste(mt, [0, y + 0.122, 0], [0, y + 0.130, 0], 0.012, 16);
+    torno(mt, [[0.017, 0, 1], [0.0175, 0.030, 1], [0.0175, 0.033, 1], [0, 0.0355]], 24, { c: [0, y + 0.129, 0] });
+    if (misturador) flexPino(mt, 0.0205, y + 0.030);
+  }
+  /* 220/221: Comfort Flex — corpo em sino que abre na base (Ø 53), bica curva e o botão sextavado Ø 43. O misturador é 30 mais alto */
+  function comfort(mt, sobe, misturador) {
+    torno(mt, [[0.0265, 0, 1], [0.0265, 0.004, 1], [0.0205, 0.028], [0.016, 0.052], [0.0175, 0.066 + sobe, 1], [0.012, 0.070 + sobe]], 28, { c: [0, 0, 0] });
+    tubo(mt, [[0, 0.030 + sobe, 0.002], [0, 0.060 + sobe, 0.040], [0, 0.080 + sobe, 0.080], [0, 0.080 + sobe, 0.112], [0, 0.060 + sobe, 0.122]], 0.0112, 14, { rc: 0.018, up: [1, 0, 0] });
+    torno(mt, [[0.0122, 0, 1], [0.0122, 0.008, 1], [0.008, 0.009]], 14, { c: [0, 0.064 + sobe, 0.1205], eixo: nrm([0, -1, 0.14]) });
+    haste(mt, [0, 0.068 + sobe, 0], [0, 0.078 + sobe, 0], 0.0125, 14);
+    torno(mt, [[0.0165, 0, 1], [0.0158, 0.010], [0.0215, 0.028, 1], [0.0205, 0.033, 1], [0, 0.035]], 6 * 3, { c: [0, 0.077 + sobe, 0] });
+    if (misturador) flexPino(mt, 0.022, 0.018);
+  }
+  function linhasTrioFlex(n, mt) {
+    if (n === 205) trioBaixa(mt); else if (n === 206) trioAlta(mt); else if (n === 207) trioMist(mt); else if (n === 208) trioBide(mt);
+    else if (n === 209) trio1193(mt); else if (n === 210) brilhoTanque(mt, trioCruz); else if (n === 211) brilhoJardim(mt, trioCruz); else if (n === 212) trioLonga(mt);
+    else if (n === 213) genius(mt, 0.096, 0.142, false); else if (n === 214) genius(mt, 0.108, 0.157, true); else if (n === 215) genius(mt, 0.250, 0.296, false);
+    else if (n <= 217) oasis(mt, 0, n === 217); else if (n <= 219) oasis(mt, 0.158, n === 219);
+    else comfort(mt, n === 221 ? 0.030 : 0, n === 221);
+  }
+  /* lote 37: torneiras de sensor (DocolSensor) e PressMatic (desenhos cotados das págs. 122 a 171) */
+  function olhos(partes, pts) {   /* janelas do sensor */
+    var f = parte("sensor", "Janela do sensor", "Preto");
+    pts.forEach(function (p) { torno(f.m, [[0.0055, 0, 1], [0.0055, 0.0025]], 12, { c: p, eixo: [0, 0, 1] }); });
+    partes.push(f);
+  }
+  function anelLed(partes, x, y) { var a = parte("anel", "Anel luminoso", "Preto"); torno(a.m, [[0.0245, 0, 1], [0.0245, 0.004]], 28, { c: [x, y, 0] }); partes.push(a); }
+  /* 222: Galaxi — coluna chata sobre a base Ø 50 e a bica reta saindo do topo */
+  function galaxi(mt, partes) {
+    torno(mt, [[0.025, 0, 1], [0.025, 0.004, 1], [0.0235, 0.006]], 28, { c: [0, 0, 0] });
+    torno(mt, [[0.025, 0, 1], [0.025, 0.006, 1], [0.018, 0.0065]], 28, { c: [0, 0.008, 0] });
+    anelLed(partes, 0, 0.004);
+    bica(mt, [[0, 0.012, 0], [0, 0.122, 0], [0, 0.141, 0.006], [0, 0.1475, 0.022], [0, 0.1465, 0.070], [0, 0.1470, 0.134]],
+      [[0.0175, 0.0145], [0.0175, 0.0135], [0.0175, 0.0110], [0.0175, 0.0080], [0.0175, 0.0062], [0.0175, 0.0042]], 14, 6);
+  }
+  /* 223: Blink — tubo fino Ø 20,5 em arco sobre a base com anel */
+  function blink(mt, partes) {
+    torno(mt, [[0.025, 0, 1], [0.025, 0.004]], 28, { c: [0, 0, 0] });
+    anelLed(partes, 0, 0.004);
+    torno(mt, [[0.025, 0, 1], [0.024, 0.008, 1], [0.012, 0.012]], 28, { c: [0, 0.008, 0] });
+    cozGanso(mt, 0, 0, 0.016, 0.218, 0.142, 0.01025, 0.133);
+  }
+  /* 224: Formatta — coluna Ø 59 com a cabeça que avança como bica */
+  function formatta(mt, partes) {
+    torno(mt, [[0.0295, 0, 1], [0.0295, 0.098, 1], [0.027, 0.0995, 1], [0.029, 0.101, 1], [0.029, 0.132, 1], [0.012, 0.136]], 28, { c: [0, 0, 0] });
+    secao(mt, [[0, 0.142, -0.026], [0, 0.147, 0.010], [0, 0.150, 0.070], [0, 0.149, 0.128]], [[0.022, 0.011], [0.029, 0.0130], [0.022, 0.0100], [0.015, 0.0055]], 3);
+    olhos(partes, [[0, 0.046, 0.028], [0, 0.064, 0.028]]);
+  }
+  /* 225: Zenit de mesa — corpo que sobe e vira bica numa curva só */
+  function zenitMesa(mt, partes) {
+    bica(mt, [[0, 0.002, 0], [0, 0.062, 0], [0, 0.098, 0.008], [0, 0.120, 0.035], [0, 0.129, 0.074], [0, 0.126, 0.134]],
+      [[0.028, 0.019], [0.026, 0.019], [0.0245, 0.018], [0.022, 0.0130], [0.020, 0.0100], [0.016, 0.0065]], 16, 2.6);
+    torno(mt, [[0.009, 0, 1], [0.009, 0.006, 1], [0.006, 0.007]], 12, { c: [0, 0.121, 0.128], eixo: nrm([0, -1, 0.17]) });
+    olhos(partes, [[0, 0.038, 0.0180], [0, 0.056, 0.0180]]);
+  }
+  /* 226/227: DocolEletric e On/Off — coluna do sensor sobre a base Ø 65 e o pescoço de ganso fino */
+  function sensorGanso(mt, partes, alto, raio, topo, alcance, saida) {
+    torno(mt, [[0.0325, 0, 1], [0.0325, 0.009, 1], [raio, 0.0105, 1], [raio, alto, 1], [0.012, alto + 0.002]], 28, { c: [0, 0, 0] });
+    cozGanso(mt, 0, 0, alto, topo, alcance, 0.01025, saida);
+    olhos(partes, [[0, 0.034, raio - 0.001], [0, 0.052, raio - 0.001]]);
+  }
+  /* 228/229: Zenit de parede — caixa 92 x 152 x 70 e a bica móvel que sai por baixo (220) */
+  function zenitParede(mt, partes, branca) {
+    var cx = mt;
+    if (branca) { var c = parte("caixa", "Caixa do sensor", "Branco"); cx = c.m; partes.push(c); }
+    bloco(cx, -0.046, 0.046, 0.012, 0.152, 0, 0.070, null, 0.018);
+    olhos(partes, [[0, 0.094, 0.069]]);
+    haste(mt, [0, 0.014, 0.034], [0, -0.002, 0.036], 0.0110, 14);
+    tubo(mt, [[0, 0.000, 0.034], [0, 0.000, 0.070], [0, 0.016, 0.212]], 0.0090, 12, { rc: 0.020, up: [1, 0, 0] });
+    torno(mt, [[0.0105, 0, 1], [0.0105, 0.012]], 14, { c: [0, 0.018, 0.2095], eixo: [0, -1, 0] });
+  }
+  /* 230: torneira embutida — placa de inox 147 x 164 e a bica Ø 20,5 que sai embaixo dela (228,2 da parede) */
+  function embutida(mt, partes) {
+    var pl = parte("placa", "Placa de inox", "Inox");
+    bloco(pl.m, -0.0735, 0.0735, 0.091, 0.255, 0, 0.0141, null, 0.008); partes.push(pl);
+    olhos(partes, [[0, 0.188, 0.0135], [0, 0.206, 0.0135]]);
+    [-1, 1].forEach(function (s) { [0.104, 0.242].forEach(function (y) { torno(mt, [[0.005, 0, 1], [0.005, 0.0022]], 10, { c: [s * 0.060, y, 0.0138], eixo: [0, 0, 1] }); }); });
+    flange(mt, [0, 0.087, 0], [0, 0, 1], 0.0275, 0.009, 28);
+    tubo(mt, [[0, 0.087, 0.006], [0, 0.087, 0.200], [0, 0.066, 0.2225], [0, 0.004, 0.2226]], 0.01025, 12, { rc: 0.030, up: [1, 0, 0] });
+  }
+  /* 231: misturador PressMatic 110 — base Ø 60, corpo que afina para trás, botão a 30° e a alavanca de temperatura do lado */
+  function pmMist(mt) {
+    torno(mt, [[0.030, 0, 1], [0.030, 0.006, 1], [0.028, 0.007]], 28, { c: [0, 0, 0] });
+    bica(mt, [[0, 0.006, 0], [0, 0.040, -0.002], [0, 0.066, -0.006], [0, 0.086, -0.012]], [[0.027, 0.028], [0.022, 0.024], [0.019, 0.021], [0.0172, 0.0180]], 16, 2.4);
+    torno(mt, [[0.0172, 0, 1], [0.0172, 0.006, 1], [0.0145, 0.0065, 1], [0.0145, 0.010, 1], [0.0172, 0.0105, 1], [0.0172, 0.020], [0.010, 0.022]], 20, { c: [0, 0.086, -0.012], eixo: nrm([0, 0.866, -0.5]) });
+    bica(mt, [[0, 0.052, 0.006], [0, 0.066, 0.052], [0, 0.072, 0.095], [0, 0.063, 0.121]], [[0.016, 0.014], [0.014, 0.011], [0.0135, 0.0095], [0.012, 0.007]], 14, 2.4);
+    torno(mt, [[0.0085, 0, 1], [0.0085, 0.006]], 12, { c: [0, 0.060, 0.110], eixo: nrm([0, -0.94, 0.34]) });
+    flexPino(mt, 0.029, 0.018);
+  }
+  /* 232: misturador de parede PressMatic — canopla Ø 70 e volante Ø 41 estriado; o corpo de 3/4" fica embutido */
+  function pmParedeMist(mt, partes) {
+    torno(mt, [[0.035, 0, 1], [0.035, 0.004, 1], [0.0225, 0.012], [0.019, 0.022]], 32, { c: [0, 0, 0], eixo: [0, 0, 1] });
+    torno(mt, [[0.0205, 0, 1], [0.0205, 0.040, 1], [0.017, 0.048], [0.006, 0.050]], 24, { c: [0, 0, 0.020], eixo: [0, 0, 1] });
+    haste(mt, [0, 0, 0.002], [0, 0, -0.029], 0.016, 16);
+    haste(mt, [-0.035, 0, -0.015], [0.035, 0, -0.015], 0.0135, 14);
+    var v = parte("quente", "Marca da água quente", "Vermelho"), a = parte("fria", "Marca da água fria", "Azul");
+    torno(v.m, [[0.0028, 0, 1], [0.0028, 0.0015]], 10, { c: [-0.007, 0.006, 0.069], eixo: [0, 0, 1] });
+    torno(a.m, [[0.0028, 0, 1], [0.0028, 0.0015]], 10, { c: [0.007, 0.006, 0.069], eixo: [0, 0, 1] });
+    partes.push(v); partes.push(a);
+    var e = parte("entradas", "Entradas embutidas", CROMO, true);
+    [-1, 1].forEach(function (s) { haste(e.m, [s * 0.030, 0, -0.015], [s * 0.042, 0, -0.015], 0.012, 10); });
+    partes.push(e);
+  }
+  /* 233: PressMatic bica alta — a bica e o botão em duas bases Ø 45 afastadas 52, ligadas por baixo */
+  function pmBicaAlta(mt) {
+    [-0.026, 0.026].forEach(function (x) { torno(mt, [[0.0225, 0, 1], [0.0225, 0.006, 1], [0.012, 0.008]], 24, { c: [x, 0, 0] }); });
+    haste(mt, [-0.026, 0.006, 0], [-0.026, 0.040, 0], 0.012, 16);
+    haste(mt, [-0.026, 0.028, 0], [0.026, 0.028, 0], 0.011, 14);
+    torno(mt, [[0.016, 0, 1], [0.016, 0.046, 1], [0.0135, 0.047, 1], [0.0135, 0.052, 1], [0.0165, 0.053, 1], [0.0165, 0.067], [0.009, 0.069]], 20, { c: [0.026, 0.006, 0] });
+    cozGanso(mt, -0.026, 0, 0.038, 0.261, 0.147, 0.0095, 0.185);
+  }
+  function pmBotao(mt, c, eixo) {
+    torno(mt, [[0.0172, 0, 1], [0.0172, 0.004, 1], [0.0145, 0.0045, 1], [0.0145, 0.009, 1], [0.0172, 0.0095, 1], [0.0172, 0.019], [0.010, 0.021]], 20, { c: c, eixo: nrm(eixo || [0, 1, 0]) });
+  }
+  /* 234/235: PressMatic Alfa (93) e Compact (75) — flange Ø 44, corpo Ø 34,5 com o botão em cima e a bica para a frente */
+  function pmMesa(mt, alto, tip, yb, ys) {
+    torno(mt, [[0.022, 0, 1], [0.022, 0.004, 1], [0.0172, 0.006, 1], [0.0172, alto - 0.021, 1], [0.012, alto - 0.020]], 28, { c: [0, 0, 0] });
+    pmBotao(mt, [0, alto - 0.021, 0]);
+    bica(mt, [[0, yb, 0.006], [0, ys - 0.006, tip * 0.55], [0, ys - 0.003, tip - 0.022], [0, ys - 0.010, tip - 0.006]], [[0.0135, 0.012], [0.0125, 0.0095], [0.0135, 0.0095], [0.011, 0.0065]], 14, 2.4);
+    torno(mt, [[0.0085, 0, 1], [0.0085, 0.006]], 12, { c: [0, ys - 0.013, tip - 0.011], eixo: nrm([0, -0.9, 0.43]) });
+  }
+  /* 236: PressMatic 110 — o corpo inclinado a 30° para a frente, com o botão no alto dele */
+  function pm110(mt) {
+    var a = [0, 0.866, 0.5];
+    torno(mt, [[0.022, 0, 1], [0.022, 0.004, 1], [0.0185, 0.006]], 28, { c: [0, 0, 0] });
+    haste(mt, [0, 0.002, 0], [0, 0.082, 0.046], 0.0172, 24);
+    pmBotao(mt, [0, 0.080, 0.045], a);
+    bica(mt, [[0, 0.046, 0.030], [0, 0.066, 0.066], [0, 0.070, 0.100], [0, 0.062, 0.118]], [[0.0135, 0.012], [0.0125, 0.0100], [0.0135, 0.0095], [0.011, 0.0065]], 14, 2.4);
+    torno(mt, [[0.0085, 0, 1], [0.0085, 0.006]], 12, { c: [0, 0.058, 0.110], eixo: nrm([0, -0.94, 0.34]) });
+  }
+  /* 237: PressMatic 120 de parede — canopla Ø 50, corpo Ø 34,5 deitado, botão na ponta e a saída embaixo (115) */
+  function pm120(mt) {
+    torno(mt, [[0.025, 0, 1], [0.025, 0.003, 1], [0.019, 0.010]], 28, { c: [0, 0, 0], eixo: [0, 0, 1] });
+    haste(mt, [0, 0, 0.008], [0, 0, 0.129], 0.01725, 24);
+    pmBotao(mt, [0, 0, 0.128], [0, 0, 1]);
+    bica(mt, [[0, -0.008, 0.092], [0, -0.022, 0.108], [0, -0.035, 0.115]], [[0.0135, 0.0135], [0.013, 0.012], [0.0125, 0.0105]], 14, 2.2);
+  }
+  /* 238: Lóggicamatic — tubo Ø 25,4 que sai do prumo e inclina para a frente, com o corpo Ø 42 e o botão na ponta */
+  function loggicamatic(mt) {
+    var a = nrm([0, 0.80, 0.60]), h = [0, 0.166, 0.076];
+    torno(mt, [[0.030, 0, 1], [0.030, 0.010, 1], [0.028, 0.012], [0.0127, 0.0125]], 28, { c: [0, 0, 0] });
+    tubo(mt, [[0, 0.008, 0], [0, 0.066, 0], [h[0], h[1], h[2]]], 0.0127, 14, { rc: 0.040, up: [1, 0, 0] });
+    torno(mt, [[0.0127, 0, 1], [0.021, 0.008, 1], [0.021, 0.046, 1], [0.018, 0.047, 1], [0.018, 0.051, 1], [0.021, 0.052, 1], [0.021, 0.066], [0.012, 0.068]], 24, { c: [h[0], h[1] - a[1] * 0.010, h[2] - a[2] * 0.010], eixo: a });
+    torno(mt, [[0.0105, 0, 1], [0.0105, 0.012]], 12, { c: [0, 0.166, 0.100], eixo: nrm([0, -0.80, 0.60]) });
+  }
+  /* 239/240: PressMatic antivandalismo — o botão na canopla Ø 70 e a bica Ø 23,4 saindo da parede 75,5 abaixo */
+  function pmVandal(mt, p) {
+    flange(mt, [0, 0.0872, 0], [0, 0, 1], 0.035, 0.010, 36);
+    torno(mt, [[0.021, 0, 1], [0.021, 0.010, 1], [0.015, 0.011, 1], [0.015, 0.020], [0.008, 0.022]], 28, { c: [0, 0.0872, 0.008], eixo: [0, 0, 1] });
+    flange(mt, [0, 0.0117, 0], [0, 0, 1], 0.0160, 0.006, 24);
+    haste(mt, [0, 0.0117, 0.004], [0, 0.0117, p - 0.012], 0.0117, 20);
+    torno(mt, [[0.0117, 0, 1], [0.0117, 0.006, 1], [0.0085, 0.012], [0.002, 0.013]], 20, { c: [0, 0.0117, p - 0.013], eixo: [0, 0, 1] });
+    torno(mt, [[0.0085, 0, 1], [0.0085, 0.004]], 12, { c: [0, 0.003, p - 0.014], eixo: nrm([0, -0.94, 0.34]) });
+  }
+  /* 241: PressMatic Benefit — a alavanca de acionamento em L por cima, com a barra na ponta */
+  function pmBenefit(mt) {
+    torno(mt, [[0.0225, 0, 1], [0.0225, 0.004, 1], [0.019, 0.006, 1], [0.019, 0.090, 1], [0.014, 0.092, 1], [0.012, 0.104], [0.006, 0.106]], 28, { c: [0, 0, 0] });
+    tubo(mt, [[0, 0.104, 0], [0, 0.146, 0.004], [0, 0.146, 0.106]], 0.0050, 10, { rc: 0.012, up: [1, 0, 0] });
+    haste(mt, [-0.022, 0.146, 0.106], [0.022, 0.146, 0.106], 0.0055, 10);
+    bica(mt, [[0, 0.052, 0.008], [0, 0.066, 0.050], [0, 0.072, 0.086], [0, 0.064, 0.101]], [[0.0135, 0.012], [0.0125, 0.0095], [0.0135, 0.0095], [0.011, 0.0065]], 14, 2.4);
+    torno(mt, [[0.0085, 0, 1], [0.0085, 0.006]], 12, { c: [0, 0.062, 0.095], eixo: nrm([0, -0.9, 0.43]) });
+  }
+  function linhasMatic(n, mt, partes) {
+    if (n === 222) galaxi(mt, partes); else if (n === 223) blink(mt, partes); else if (n === 224) formatta(mt, partes); else if (n === 225) zenitMesa(mt, partes);
+    else if (n === 226) sensorGanso(mt, partes, 0.085, 0.024, 0.220, 0.1419, 0.1344); else if (n === 227) sensorGanso(mt, partes, 0.075, 0.0254, 0.360, 0.201, 0.257);
+    else if (n <= 229) zenitParede(mt, partes, n === 229); else if (n === 230) embutida(mt, partes); else if (n === 231) pmMist(mt); else if (n === 232) pmParedeMist(mt, partes);
+    else if (n === 233) pmBicaAlta(mt); else if (n === 234) pmMesa(mt, 0.093, 0.107, 0.046, 0.0805); else if (n === 235) pmMesa(mt, 0.075, 0.093, 0.032, 0.054);
+    else if (n === 236) pm110(mt); else if (n === 237) pm120(mt); else if (n === 238) loggicamatic(mt); else if (n <= 240) pmVandal(mt, n === 239 ? 0.085 : 0.135);
+    else pmBenefit(mt);
+  }
+  /* lote 38: as últimas torneiras e misturadores Docol (Fiesta págs. 265 e 271, saídas para filtro 269 a 271, Way 267 e 268,
+     boia 253, termostáticos 198 e 199, bases DBC 202 e baseTec PPR 234) */
+  /* Fiesta: "volante em bloco arredondado" — facetado, um pouco mais largo em cima, com a tampinha redonda */
+  function fiestaVolante(m, c, eixo) {
+    var a = nrm(eixo);
+    torno(m, [[0.0112, 0, 1], [0.0098, 0.012, 1], [0.0076, 0.014, 1], [0.0076, 0.023]], 10, { c: c, eixo: a });
+    torno(m, [[0.0130, 0.022, 1], [0.0158, 0.026, 1], [0.0170, 0.052, 1], [0.0140, 0.0565, 1], [0.006, 0.057]], 8, { c: c, eixo: a });
+    torno(m, [[0.0075, 0.0562, 1], [0.0075, 0.059, 1], [0.0045, 0.0595]], 10, { c: c, eixo: a });
+  }
+  function fiestaJardim(mt) {
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.026, 0.012, 24);
+    haste(mt, [0, 0, 0.010], [0, 0, 0.070], 0.0112, 14);
+    bloco(mt, -0.0135, 0.0135, -0.0135, 0.0135, 0.050, 0.077, null, 0.008);
+    fiestaVolante(mt, [0, 0.006, 0.063], [0, 1, 0]);
+    bica(mt, [[0, 0, 0.071], [0, -0.005, 0.081], [0, -0.016, 0.0865], [0, -0.029, 0.087]], [[0.0125, 0.0125], [0.0115, 0.0115], [0.0108, 0.0108], [0.0108, 0.0108]], 12);
+    brilhoEspiga(mt, [0, -0.028, 0.087], [0, -1, 0.364]);
+  }
+  /* 1158: volante a 121,6 da parede, topo 67,2 acima do eixo, a bica segue reta e vira para baixo na ponta (174,6) */
+  function fiestaLonga(mt) {
+    flange(mt, [0, 0, 0], [0, 0, 1], 0.0263, 0.012, 24);
+    haste(mt, [0, 0, 0.010], [0, 0, 0.110], 0.0108, 14);
+    bica(mt, [[0, 0, 0.108], [0, 0, 0.132], [0, -0.001, 0.150], [0, -0.006, 0.164], [0, -0.015, 0.1725], [0, -0.025, 0.173]],
+      [[0.0128, 0.0128], [0.0132, 0.0132], [0.012, 0.012], [0.0105, 0.0105], [0.0088, 0.0088], [0.008, 0.008]], 14);
+    fiestaVolante(mt, [0, 0.008, 0.1216], [0, 1, 0]);
+  }
+  /* a mesma cruzeta da Pertutti com menos faces: com duas delas, o segundo corpo e o ganso, a inteira passava de 2000 triângulos */
+  function pertuttiVolanteLeve(m, c, eixo) {
+    var a = nrm(eixo), b = baseDe(a), h = [c[0] + a[0] * 0.041, c[1] + a[1] * 0.041, c[2] + a[2] * 0.041];
+    torno(m, [[0.0115, 0, 1], [0.0062, 0.018], [0.0062, 0.033, 1], [0.009, 0.0335], [0.009, 0.0465, 1], [0.004, 0.049]], 8, { c: c, eixo: a });
+    [b[0], [-b[0][0], -b[0][1], -b[0][2]], b[1], [-b[1][0], -b[1][1], -b[1][2]]].forEach(function (d) {
+      torno(m, [[0.0036, 0.004], [0.0064, 0.027, 1], [0.0035, 0.0295]], 5, { c: h, eixo: d });
+    });
+  }
+  /* torneira de cozinha com saída para filtro: o segundo corpo leva o bico de 1/4" para cima, e a bica sai 58 mm à frente (na mesa)
+     ou a 118 mm da parede. Os dois volantes ficam do mesmo lado: um reto e o da bica a 45° */
+  function cozFiltro(mt, vol, parede) {
+    var y = parede ? 0 : 0.0715, zf = parede ? 0.060 : 0, zb = parede ? 0.118 : 0.058;
+    if (parede) {
+      flange(mt, [0, 0, 0], [0, 0, 1], 0.0263, 0.012, 14);
+      haste(mt, [0, 0, 0.010], [0, 0, zb], 0.0112, 12);
+    } else {
+      torno(mt, [[0.022, 0, 1], [0.022, 0.006, 1], [0.014, 0.018], [0.0112, 0.034], [0.0135, 0.064, 1], [0.0135, 0.070]], 12, { c: [0, 0, 0] });
+      haste(mt, [0, y, 0], [0, y, zb], 0.0112, 12);
+    }
+    haste(mt, [0, y, zf - 0.014], [0, y, zf + 0.014], 0.0142, 8);   /* cubos de 8 lados: o bloco arredondado estourava o teto de 2000 triângulos da torneira */
+    torno(mt, [[0.0092, 0, 1], [0.0092, 0.018, 1], [0.0062, 0.020, 1], [0.0062, 0.034, 1], [0.004, 0.038]], 8, { c: [0, y + 0.012, zf] });
+    vol(mt, [0.008, y, zf], [1, 0, 0]);
+    haste(mt, [0, y, zb - 0.013], [0, y, zb + 0.013], 0.0138, 8);
+    vol(mt, [0.006, y, zb + 0.004], [0.707, 0, 0.707]);
+    if (parede) bicaCozinha(mt, 0.014, zb, 0.209, 0.285, 0.155);
+    else bicaCozinha(mt, y + 0.012, zb, 0.282, 0.225, 0.228);
+  }
+  /* Way: corpo que afina da base para o colar, a tampa que avança e a alavanca chata por cima; as bolinhas vermelha e azul na frente */
+  function wayCorpo(mt, partes, alto, rBase, tampa) {
+    torno(mt, [[rBase, 0, 1], [rBase, 0.006, 1], [rBase * 0.92, alto * 0.45], [rBase * 0.86, alto - 0.030, 1], [rBase * 0.90, alto - 0.028], [rBase * 0.90, alto - 0.012, 1], [rBase * 0.62, alto], [0.004, alto + 0.002]], 18, { c: [0, 0, 0] });
+    if (tampa) [["Vermelho", -0.005], ["Azul", 0.005]].forEach(function (k) {
+      var p = parte("ind" + k[0], "Indicador " + k[0].toLowerCase(), k[0], false);
+      torno(p.m, [[0.0036, 0, 1], [0.0036, 0.0025, 1], [0.002, 0.003]], 8, { c: [k[1], alto - 0.020, rBase * 0.86], eixo: [0, 0, 1] });
+      partes.push(p);
+    });
+  }
+  function wayAlavanca(mt, y0, y1, comp) {
+    /* a alavanca da Way é larga, quase um capuz sobre o corpo */
+    bica(mt, [[0, y0 - 0.008, -0.006], [0, y0 + 0.002, 0.006], [0, y1 - 0.004, comp * 0.55], [0, y1 - 0.005, comp]],
+      [[0.017, 0.010], [0.0182, 0.0075], [0.012, 0.0045], [0.012, 0.0042]], 12, 2.6);
+  }
+  function wayLav(mt, partes) {
+    wayCorpo(mt, partes, 0.082, 0.0198, true);
+    wayAlavanca(mt, 0.088, 0.103, 0.080);
+    bica(mt, [[0, 0.036, 0.008], [0, 0.048, 0.040], [0, 0.056, 0.070], [0, 0.056, 0.092], [0, 0.052, 0.105]],
+      [[0.019, 0.019], [0.0182, 0.0145], [0.0165, 0.0115], [0.0145, 0.010], [0.010, 0.0075]], 14, 2.6);
+    torno(mt, [[0.0098, 0, 1], [0.0098, 0.009, 1], [0.007, 0.010]], 14, { c: [0, 0.050, 0.098], eixo: nrm([0, -1, 0.33]) });
+  }
+  function wayBide(mt, partes) {
+    wayCorpo(mt, partes, 0.112, 0.0198, true);
+    wayAlavanca(mt, 0.119, 0.136, 0.072);
+    torno(mt, [[0.0055, 0, 1], [0.0055, 0.006, 1], [0.003, 0.008]], 10, { c: [0, 0.018, 0.018], eixo: [0, 0, 1] });
+  }
+  /* 00618306: bica giratória comprida subindo do pé do corpo até a cabeça do arejador, a 226 do eixo; topo 136, alavanca a 125 */
+  function wayCozinha(mt, partes) {
+    wayCorpo(mt, partes, 0.104, 0.0198, false);
+    wayAlavanca(mt, 0.110, 0.126, 0.095);
+    bica(mt, [[0, 0.022, 0.012], [0, 0.048, 0.060], [0, 0.086, 0.125], [0, 0.114, 0.170], [0, 0.126, 0.200], [0, 0.124, 0.232]],
+      [[0.013, 0.013], [0.0115, 0.0115], [0.0108, 0.0108], [0.0112, 0.0112], [0.0125, 0.0115], [0.0105, 0.0085]], 14);
+    torno(mt, [[0.0122, 0, 1], [0.0122, 0.010, 1], [0.0105, 0.011, 1], [0.0122, 0.013, 1], [0.0122, 0.022, 1], [0.008, 0.023]], 14, { c: [0, 0.118, 0.226], eixo: nrm([0, -1, 0.19]) });
+  }
+  /* boia de alta vazão: entrada com porca de união a 106 mm do corpo, mecanismo em cima, flutuador no tubo que desce 250 */
+  function boiaAlta(mt, partes) {
+    var azul = parte("regulagem", "Regulagem", "Azul", false);
+    partes[0].material = BRANCO; partes[0].nome = "Torneira de boia";   /* a peça é de plástico, não de metal cromado */
+    haste(mt, [0, 0, 0], [0, 0, 0.020], 0.0105, 12);
+    torno(mt, [[0.019, 0, 1], [0.019, 0.016, 1], [0.012, 0.018]], 16, { c: [0, 0, 0.022], eixo: [0, 0, 1] });
+    haste(mt, [0, 0, 0.036], [0, 0, 0.125], 0.012, 12);
+    torno(mt, [[0.020, -0.040, 1], [0.020, -0.012, 1], [0.014, -0.008], [0.014, 0.018, 1], [0.010, 0.022]], 16, { c: [0, 0, 0.106] });
+    bloco(mt, -0.011, 0.011, 0.012, 0.033, 0.094, 0.152, null, 0.006);
+    torno(azul.m, [[0.019, 0, 1], [0.019, 0.0145, 1], [0.012, 0.0155]], 16, { c: [0, 0.004, 0.151], eixo: [0, 0, 1] });
+    haste(mt, [0, -0.012, 0.106], [0, -0.062, 0.106], 0.022, 16);
+    torno(mt, [[0.026, 0, 1], [0.036, 0.004, 1], [0.036, 0.086, 1], [0.026, 0.090]], 24, { c: [0.003, -0.152, 0.106] });
+    haste(mt, [0, -0.146, 0.106], [0, -0.215, 0.106], 0.0185, 14);
+    loft(mt, [[-0.213, 0], [-0.235, 0], [-0.250, 0.014]].map(function (s) {
+      var an = [], j, t, z;
+      for (j = 0; j < 14; j++) { t = TAU * j / 14; z = 0.0165 * Math.sin(t); an.push([0.0165 * Math.cos(t), s[1] ? s[0] + (z + 0.0165) * 0.5 : s[0], 0.106 + z]); }
+      return an;
+    }));
+    partes.push(azul);
+  }
+  /* termostático: corpo de latão atrás, canopla Ø 160 a 62 do eixo do cano e o volante cromado com a trava vermelha até 134 */
+  function termostatico(mt, partes, registro) {
+    var latao = parte("base", "Base de latão", LATAO, false), trava = parte("trava", "Trava de segurança", "Vermelho", false), l = latao.m;
+    var anel = parte("anel", "Anel do volante", "Preto", false);
+    haste(l, [-0.066, 0, 0.022], [0.066, 0, 0.022], 0.019, 14);
+    haste(l, [0, -0.040, 0.022], [0, 0.040, 0.022], 0.020, 14);
+    haste(l, [0, 0, 0.022], [0, 0, 0.064], 0.026, 16);
+    torno(mt, [[0.080, 0, 1], [0.080, 0.006, 1], [0.074, 0.012, 1], [0.034, 0.014]], 36, { c: [0, 0, 0.062], eixo: [0, 0, 1] });
+    [-1, 1].forEach(function (s) { torno(mt, [[0.0055, 0, 1], [0.0055, 0.003, 1], [0.002, 0.004]], 10, { c: [s * 0.056, 0, 0.075], eixo: [0, 0, 1] }); });
+    torno(mt, [[0.030, 0, 1], [0.030, 0.008, 1], [0.026, 0.010], [0.026, 0.052, 1], [0.022, 0.058, 1], [0.008, 0.0585]], 24, { c: [0, 0, 0.0755], eixo: [0, 0, 1] });
+    bloco(trava.m, -0.006, 0.006, 0.022, 0.033, 0.090, 0.112, null, 0.003);
+    torno(anel.m, [[0.0315, 0, 1], [0.0315, 0.009, 1], [0.0262, 0.0095]], 24, { c: [0, 0, 0.076], eixo: [0, 0, 1] });
+    if (registro) {
+      haste(l, [0, 0.038, 0.022], [0, 0.135, 0.022], 0.014, 14);
+      torno(l, [[0.019, 0, 1], [0.019, 0.012, 1], [0.016, 0.014], [0.016, 0.052, 1], [0.011, 0.054, 1], [0.0132, 0.056, 1], [0.0132, 0.072]], 6, { c: [0, 0.134, 0.022] });
+      haste(l, [0, 0.162, 0.022], [0, 0.162, 0.066], 0.017, 12);
+      torno(l, [[0.022, 0, 1], [0.022, 0.012, 1], [0.012, 0.013], [0.012, 0.030, 1], [0.007, 0.032], [0.007, 0.046]], 12, { c: [0, 0.162, 0.064], eixo: [0, 0, 1] });
+    }
+    partes.push(latao, trava, anel);
+  }
+  /* registro de base embutida: castelo para a frente (+z), do corpo (z = 0) até a ponta da estria em `fim` */
+  function fusoBase(m, x, fim) {
+    torno(m, [[0.019, 0, 1], [0.019, 0.030, 1], [0.0155, 0.031], [0.0155, 0.045, 1], [0.010, 0.046], [0.010, fim - 0.030, 1], [0.0062, fim - 0.029], [0.0062, fim - 0.015]], 8, { c: [x, 0, 0.014], eixo: [0, 0, 1] });
+  }
+  /* DBC para banheira ou ducha higiênica (desenho da pág. 202, vista de cima): A entre os registros, B de ponta a ponta, C do fundo à ponta da
+     estria, I do fundo à boca do meio. ⚠ I é PROFUNDIDADE, não altura: a altura não é cotada e sai de 2 x (I - E), o diâmetro das pontas */
+  function baseDBC(mt, partes, A, B, C, I, H) {
+    var l = mt, m2 = A / 2;
+    partes[0].material = LATAO; partes[0].nome = "Base de latão";
+    var R = H / 2;
+    haste(l, [-m2 + 0.012, 0, 0.017], [m2 - 0.012, 0, 0.017], R * 0.72, 12);
+    [-1, 1].forEach(function (s) {
+      bloco(l, s * m2 - 0.018, s * m2 + 0.018, -R, R, 0, 0.036, null, 0.006);
+      haste(l, [s * m2, 0, 0.018], [s * B / 2, 0, 0.018], R, 6);
+      haste(l, [s * 0.045, 0, 0.017], [s * 0.056, 0, 0.017], R * 0.95, 12);
+      fusoBase(l, s * m2, C);
+    });
+    bloco(l, -0.016, 0.016, -R, R, 0.002, 0.033, null, 0.006);
+    haste(l, [0, 0, 0.020], [0, 0, I], R * 0.82, 14);
+  }
+  /* baseTec PPR: corpo verde com o anel vermelho e o castelo de latão; `sobe` = chuveiro (cano até 999 mm), senão ducha higiênica (100 abaixo) */
+  function baseTecPPR(mt, partes, sobe, r, H) {
+    var aneis = parte("aneis", "Anéis", "Vermelho", false), latao = parte("castelos", "Castelos", LATAO, false), v = mt;
+    partes[0].material = "Polietileno verde"; partes[0].nome = "Base PPR";
+    haste(v, [-0.076, 0, 0.022], [0.076, 0, 0.022], r + 0.003, 12);
+    [-1, 1].forEach(function (s) {
+      haste(v, [s * 0.095, 0, 0.004], [s * 0.095, 0, 0.044], 0.0235, 14);
+      haste(v, [s * 0.090, 0, 0.022], [s * 0.133, 0, 0.022], r + 0.006, 12);
+      torno(aneis.m, [[0.0255, 0, 1], [0.0255, 0.010, 1], [0.020, 0.012], [0.017, 0.030, 1], [0.011, 0.031]], 16, { c: [s * 0.095, 0, 0.042], eixo: [0, 0, 1] });
+      torno(latao.m, [[0.011, 0, 1], [0.011, 0.022, 1], [0.0075, 0.023], [0.0075, 0.043]], 8, { c: [s * 0.095, 0, 0.0705], eixo: [0, 0, 1] });
+    });
+    if (sobe) {
+      haste(v, [0, 0, 0.022], [0, H - 0.045, 0.022], r, 10);
+      bloco(v, -0.019, 0.019, H - 0.064, H - 0.026, 0.001, 0.043, null, 0.012);
+      haste(v, [0, H - 0.045, 0.022], [0, H - 0.045, 0.053], 0.019, 14);
+      haste(latao.m, [0, H - 0.045, 0.050], [0, H - 0.045, 0.055], 0.0125, 12);
+    } else {
+      haste(v, [0, 0, 0.022], [0, -0.100, 0.022], r, 10);
+      bloco(v, -0.017, 0.017, -0.117, -0.083, 0.004, 0.040, null, 0.012);
+      haste(v, [0, -0.100, 0.022], [0, -0.100, 0.062], 0.0185, 14);
+      haste(latao.m, [0, -0.100, 0.060], [0, -0.100, 0.064], 0.0125, 12);
+    }
+    partes.push(aneis, latao);
+  }
+  function linhasBasicas(n, mt, partes) {
+    if (n === 242) brilhoMesa(mt, fiestaVolante);
+    else if (n === 243) brilhoAlta(mt, fiestaVolante);
+    else if (n === 244) brilhoMisturador(mt, fiestaVolante);
+    else if (n === 245) brilhoTanque(mt, fiestaVolante);
+    else if (n === 246) fiestaJardim(mt);
+    else if (n === 247) fiestaLonga(mt);
+    else if (n === 248) cozinhaTorneiraMesa(mt, fiestaVolante, brilhoPe);
+    else if (n === 249) cozinhaTorneiraParede(mt, fiestaVolante);
+    else if (n === 250) cozinhaPonteMesa(mt, fiestaVolante, brilhoPe, 0.042);
+    else if (n === 251) cozinhaPonteParede(mt, fiestaVolante);
+    else if (n <= 253) cozFiltro(mt, fiestaVolante, n === 253);
+    else if (n <= 255) cozFiltro(mt, brilhoVolante, n === 255);
+    else if (n <= 257) cozFiltro(mt, pertuttiVolanteLeve, n === 257);
+    else if (n === 258) wayLav(mt, partes);
+    else if (n === 259) wayBide(mt, partes);
+    else if (n === 260) wayCozinha(mt, partes);
+    else if (n === 261) boiaAlta(mt, partes);
+    else if (n <= 263) termostatico(mt, partes, n === 263);
+    else if (n === 264) baseDBC(mt, partes, 0.194, 0.252, 0.1058, 0.0555, 0.039);
+    else if (n === 265) baseDBC(mt, partes, 0.190, 0.248, 0.1036, 0.0495, 0.025);
+    else if (n === 266) baseTecPPR(mt, partes, false, 0.010, 0.1424);
+    else if (n === 267) baseTecPPR(mt, partes, false, 0.0125, 0.1456);
+    else baseTecPPR(mt, partes, true, 0.010, 1.0414);
+  }
+  function linhasLuxo(n, mt, partes) {
+    if (n === 44) baixaStreet(mt, true);
+    else if (n === 45) altaLado(mt, streetPe, streetVolante, 0.2077, 0.050, 0.1304);
+    else if (n === 46) mistBaixa(mt, streetPe, streetVolante, 0.012, function (m) { baixaStreet(m, false); });
+    else if (n === 47) mistAlta(mt, streetPe, streetVolante, 0.012, 0.1733, 0.064, 0.096);
+    else if (n === 48) bideTres(mt, streetPe, streetVolante, 0.012);
+    else if (n === 49) altaLado(mt, triplusPe, triplusVolante, 0.2003, 0.048, 0.1212);
+    else if (n === 50) mistAlta(mt, triplusPe, triplusVolante, 0.012, 0.1828, 0.064, 0.105);
+    else if (n === 51) paredeTriplus(mt);
+    else if (n === 52) bideTres(mt, triplusPe, triplusVolante, 0.012);
+    else if (n === 53) loggicaMesa(mt, 0.040, 0.107, 0.137);
+    else if (n === 54) loggicaMesa(mt, 0.060, 0.1656, 0.308);
+    else if (n === 55) loggica90(mt);
+    else if (n === 56) loggicaParede(mt, 0.201, -0.010, false);
+    else if (n === 57) loggicaParede(mt, 0.112, -0.030, true);
+    else if (n === 58) nextMesa(mt);
+    else if (n === 59) nextMisturador(mt);
+    else if (n === 60) nextParede(mt);
+    else if (n === 61) bideTres(mt, nextPe, function (m, c) { nextPaleta(m, c); }, 0.012);
+    else if (n === 62) cityMesa(mt, partes, "");
+    else if (n === 63) cityMisturador(mt);
+    else if (n === 64) cityParedeTorneira(mt, partes, "");
+    else if (n === 65) cityParedeMisturador(mt);
+    else if (n === 66) bideTres(mt, cityPe, function (m, c, e) { cityVolante(m, c, e); }, 0.062);
+    else if (n === 67 || n === 68) cityMesa(mt, partes, n === 67 ? "metal preto" : BRANCO);
+    else if (n === 69 || n === 70) cityParedeTorneira(mt, partes, n === 69 ? "metal preto" : BRANCO);
+    else if (n === 71) sqTorneiraMesa(mt, "sq", 0.283, 0.153, 0.213);
+    else if (n === 72) sqMisturadorMesa(mt, "sq", 0.0697, 0.143, 0.170);
+    else if (n === 73) sqBide(mt, "sq", 0.068);
+    else if (n === 74) sqTorneiraMesa(mt, "edge", 0.263, 0.143, 0.178);
+    else if (n === 75) sqParedeMisturador(mt, "edge");
+    else if (n === 76) sqMisturadorMesa(mt, "edge", 0.0834, 0.143, 0.170);
+    else if (n === 77) sqBide(mt, "edge", 0.0951);
+    else if (n === 78) sqParedeTorneira(mt, "edge");
+    else if (n === 79) sqTorneiraMesa(mt, "cross", 0.282, 0.153, 0.211);
+    else if (n === 80) sqParedeMisturador(mt, "cross");
+    else if (n === 81) sqMisturadorMesa(mt, "cross", 0.088, 0.1532, 0.192);
+    else if (n === 82) sqBide(mt, "cross", 0.0872);
+    else if (n === 83) sqParedeTorneira(mt, "cross");
+    else if (n === 84) epicMono(mt);
+    else if (n === 85) epicParede(mt);
+    else if (n === 86) epicBide(mt);
+    else if (n === 87) kiraTorneira(mt, 0.2793);
+    else if (n === 88) kiraTorneira(mt, 0.1473);
+    else if (n === 89) kiraMisturador(mt);
+    else if (n === 90) kiraBide(mt);
+    else if (n === 91) kiraParedeMisturador(mt);
+    else if (n === 92) kiraParede(mt);
+    else if (n === 93) prioriCorpo(mt, true);
+    else if (n === 94) prioriMisturador(mt);
+    else if (n === 95) prioriParede(mt);
+    else if (n === 96) prioriParedeMisturador(mt);
+    else if (n === 97) prioriBide(mt);
+    else if (n === 98) provTorneira(mt);
+    else if (n === 99) provMisturador(mt);
+    else if (n === 100) provParedeMisturador(mt);
+    else if (n === 101) provParede(mt);
+    else if (n === 102) provBide(mt);
+    else if (n === 103) astorParede(mt);
+    else if (n === 104) astorTorneira(mt, 0.232);
+    else if (n === 105) astorTorneira(mt, 0.081);
+    else if (n === 106) astorMisturador(mt);
+    else if (n === 107) astorBide(mt);
+    else if (n === 108) matchTorneira(mt);
+    else if (n === 109) matchMisturador(mt);
+    else if (n === 110) matchParede(mt);
+    else if (n === 111) matchBide(mt);
+    else if (n === 112) adharaTorneira(mt);
+    else if (n === 113) adharaMisturador(mt);
+    else if (n === 114) adharaParede(mt);
+    else if (n === 115) adharaParedeMisturador(mt);
+    else if (n === 116) adharaBide(mt);
+    else if (n === 117) stilloTorneira(mt, partes, true, "");
+    else if (n === 118) stilloTorneira(mt, partes, false, "");
+    else if (n === 119) stilloParede(mt, partes, "");
+    else if (n === 120) stilloParedeMisturador(mt);
+    else if (n === 121) stilloMisturador(mt);
+    else if (n === 122) stilloBide(mt);
+    else if (n === 123) stilloTorneira(mt, partes, true, BRANCO);
+    else if (n === 124) stilloTorneira(mt, partes, true, "metal preto");
+    else if (n === 125) stilloTorneira(mt, partes, false, BRANCO);
+    else if (n === 126) stilloTorneira(mt, partes, false, "metal preto");
+    else if (n === 127) stilloParede(mt, partes, BRANCO);
+    else if (n === 128) stilloParede(mt, partes, "metal preto");
+    else if (n === 129) unoMonobloco(mt);
+    else if (n >= 130 && n <= 181) cozinhaDocol(n, mt);
+    else if (n >= 182 && n <= 195) { engatesMono(partes); monoDocol(n, mt); }
+    else if (n >= 196 && n <= 204) { if (n === 199 || n === 200) engatesMono(partes); cozinhaFecho(n, mt, partes); }
+    else if (n >= 205 && n <= 221) { if (n === 214 || n === 217 || n === 219 || n === 221) engatesMono(partes); linhasTrioFlex(n, mt); }
+    else if (n >= 222 && n <= 241) { if (n === 231) engatesMono(partes); linhasMatic(n, mt, partes); }
+    else if (n >= 242 && n <= 268) { if (n >= 258 && n <= 260) engatesMono(partes); linhasBasicas(n, mt, partes); }
+    else return false;
+    return true;
+  }
+  function linhasEspecial(n, mt, partes) {
+    if (n === 27) baixaItapema(mt, true);
+    else if (n === 28) altaLado(mt, itapemaPe, itapemaVolante, 0.206, 0.045, 0.1285);
+    else if (n === 29) mistBaixa(mt, itapemaPe, itapemaVolante, 0.010, function (m) { baixaItapema(m, false); });
+    else if (n === 30) mistAlta(mt, itapemaPe, itapemaVolante, 0.010, 0.180, 0.064, 0.103);
+    else if (n === 31) bideTres(mt, itapemaPe, itapemaVolante, 0.010);
+    else if (n === 32) altaDelicatta(mt);
+    else if (n === 33) mistAlta(mt, delicattaPe, delicattaVolante, 0.041, 0.1759, 0.070, 0.0996);
+    else if (n === 34) bideTres(mt, delicattaPe, delicattaVolante, 0.041);
+    else if (n === 35) baixaRiva(mt, true);
+    else if (n === 36) altaLado(mt, rivaPe, rivaVolante, 0.2045, 0.045, 0.127);
+    else if (n === 37) mistBaixa(mt, rivaPe, rivaVolante, 0.009, function (m) { baixaRiva(m, false); });
+    else if (n === 38) mistAlta(mt, rivaPe, rivaVolante, 0.009, 0.200, 0.064, 0.107);
+    else if (n === 39) bideTres(mt, rivaPe, rivaVolante, 0.009);
+    else if (n === 40) baixaInova(mt);
+    else if (n === 41) altaLado(mt, inovaPe, inovaVolante, 0.2045, 0.045, 0.127);
+    else if (n === 42) mistAlta(mt, inovaPe, inovaVolante, 0.013, 0.181, 0.064, 0.103);
+    else if (n === 43) bideTres(mt, inovaPe, inovaVolante, 0.013);
+    else return linhasLuxo(n, mt, partes);
+    return true;
+  }
+  /* monocomando de mesa: os dois engates descem de baixo da base, abrindo até os pontos da família (±40 mm, a conferir) */
+  function engatesMono(partes) {
+    var e = parte("engates", "Engates flexíveis", CROMO, true);
+    [-1, 1].forEach(function (s) { tubo(e.m, [[s * 0.008, 0.004, 0], [s * 0.010, -0.028, 0], [s * 0.040, -0.062, 0]], 0.0058, 8, { rc: 0.016, arco: 3 }); });
+    partes.push(e);
+  }
+  function geoLinha(n, mt, partes) {
+    if (n === 4 || n === 5) engatesMono(partes);
+    if (n === 1) squareParede(mt); else if (n === 2) squareMisturador(mt); else if (n === 3) epicTrio(mt);
+    else if (n === 4) epicMono(mt); else if (n === 5) mangiare(mt, partes); else if (n === 6) cityParede(mt);
+    else if (n === 7) brilhoLonga(mt); else if (n === 8) brilhoMesa(mt); else if (n === 9) brilhoAlta(mt);
+    else if (n === 10) brilhoMisturador(mt); else if (n === 11) brilhoTanque(mt); else if (n === 12) brilhoJardim(mt); else if (n === 13) pertuttiLonga(mt); else if (n === 14) pertuttiMisturador(mt);
+    else if (n === 15) brilhoAlta(mt, pertuttiVolante, pertuttiPe); else if (n === 16) brilhoTanque(mt, pertuttiVolante);
+    else if (n === 17) brilhoJardim(mt, pertuttiVolante); else if (n === 18) brilhoMesa(mt, pertuttiVolante, pertuttiPe, 0.72);
+    else if (n === 19) cozinhaTorneiraMesa(mt, brilhoVolante, brilhoPe); else if (n === 20) cozinhaTorneiraParede(mt, brilhoVolante);
+    else if (n === 21) cozinhaPonteMesa(mt, brilhoVolante, brilhoPe, 0.042); else if (n === 22) cozinhaPonteParede(mt, brilhoVolante);
+    else if (n === 23) cozinhaTorneiraMesa(mt, pertuttiVolante, pertuttiPe); else if (n === 24) cozinhaTorneiraParede(mt, pertuttiVolante);
+    else if (n === 25) cozinhaPonteMesa(mt, pertuttiVolante, pertuttiPe, 0.039); else if (n === 26) cozinhaPonteParede(mt, pertuttiVolante); else return linhasEspecial(n, mt, partes);
+    return true;
+  }
+  /* uso: 0 jardim/tanque · 1 lavatório de mesa · 2 mesa bica alta · 3 cozinha de mesa · 4 cozinha de parede · 5 parede longa · 6 fechamento automático
+     · 7 fechamento automático inclinado; -1 = pelo modelo (parede ou mesa) */
   function geoTorneira(P, q) {
     var partes = [parte("metais", "Torneira", CROMO)], mt = partes[0].m, u = Math.round(num(P.uso, -1));
+    if (geoLinha(Math.round(num(P.des, 0)), mt, partes)) return ajustar(partes, P.W, P.H, P.P);
     if (u < 0) u = Math.round(P.modelo) === 1 ? 1 : 0;
     if (u === 0) torneiraJardim(partes, q);
     else if (u === 1) torneiraTrio(mt, q);
@@ -1022,6 +3338,7 @@
     else if (u === 3) cozinhaMesa(mt, q);
     else if (u === 4) cozinhaParede(mt, q);
     else if (u === 5) torneiraLonga(mt, q);
+    else if (u === 7) pressaoInclinada(mt, q);
     else pressao(mt, q);
     return ajustar(partes, P.W, P.H, P.P);
   }
@@ -1034,6 +3351,7 @@
   }
   function geoMisturador(P, q) {
     var partes = [parte("metais", "Misturador", CROMO)], mt = partes[0].m, u = Math.round(num(P.uso, -1));
+    if (geoLinha(Math.round(num(P.des, 0)), mt, partes)) return ajustar(partes, P.W, P.H, P.P);
     if (u < 0) u = Math.round(P.modelo) === 1 ? 0 : 1;
     if (u === 0) {
       [-1, 1].forEach(function (s) { baseCruzeta(mt, s * 0.105, q); });
@@ -1068,8 +3386,105 @@
     }
     return ajustar(partes, P.W, P.H, P.P);
   }
+  /* ------------------------------------------------------------ REGISTROS PELA FICHA (27/12/2026)
+     Cada registro com o desenho cotado do próprio código ganha a forma da foto do fabricante (cotas em js/hidfichadesenho.js, REGISTROS):
+     1 = Tigre VS (soldável/roscável: porca de união num lado, borboleta laranja em V), 2 = Tigre VS duas porcas (volante chato),
+     3 = Tigre VS compacto, 4 = Tigre com borboleta (ponta de rosca, borboleta marrom), 5 = gaveta Docol de acionamento restrito (latão).
+     Origem no eixo do tubo, tubo em X, alavanca para cima: o corpo vai até -P/2 e a alavanca fecha em H - P/2. `al` = largura da alavanca (cota C).
+     ⚠ o que a ficha não cota (frisos, porca, diâmetro do cubo) é proporção do desenho, nunca medida: fica dentro da caixa do tipo. */
+  function registroFicha(P, q) {
+    var des = Math.round(num(P.des, 0)), C = P.C, H = P.H, Pp = P.P, al = num(P.al, 0), R = Pp / 2, topo = des === 5 ? H : H - R;   /* gaveta: a Altura é medida do eixo (a mesma convenção da caixa antiga) */
+    var nn = 4 * Math.ceil(Math.max(8, q.n || 12) / 4), partes = [], i, a;
+    function corpo(nome, mat) { var c = parte("corpo", nome, mat); partes.push(c); return c.m; }
+    function acab(nome, mat) { var c = parte("acabamento", nome, mat, true); partes.push(c); return c.m; }
+    function ao(m, perfil, lados) { torno(m, perfil, lados || nn, { c: [-C / 2, 0, 0], eixo: [1, 0, 0] }); }
+    function emPe(m, perfil, lados) { torno(m, perfil, lados || nn, { c: [0, 0, 0], eixo: [0, 1, 0] }); }
+    /* frisos de porca/bolsa: réguas ao longo do tubo, com a face de fora no raio r */
+    function frisos(m, x0, x1, r, n) {
+      var e = r * 0.055, k, t;
+      for (k = 0; k < n; k++) { t = TAU * k / n; haste(m, [x0, (r - e) * Math.cos(t), (r - e) * Math.sin(t)], [x1, (r - e) * Math.cos(t), (r - e) * Math.sin(t)], e, 4); }
+    }
+    /* estação retangular de cantos redondos no plano YZ (asa de borboleta e volante chato) */
+    function est(x, y0, y1, w) { return trocar(anelRR(x, 0, (y0 + y1) / 2, w / 2, (y1 - y0) / 2, Math.min(w, y1 - y0) * 0.22, 1), "x"); }
+    if (des === 5) {
+      var m = corpo("Corpo do registro", LATAO);
+      ao(m, [[R * 0.62, 0, 1], [R * 0.99, C * 0.04], [R * 0.99, C * 0.24, 1], [R * 0.72, C * 0.27], [R * 0.72, C * 0.73, 1], [R * 0.99, C * 0.76], [R * 0.99, C * 0.96, 1], [R * 0.62, C]], 8);
+      var y1 = topo * 0.55;
+      emPe(m, [[R * 0.8, 0, 1], [R * 0.8, y1 * 0.82, 1], [R * 0.66, y1 * 0.86], [R * 0.66, y1, 1], [R * 0.36, y1 + topo * 0.02]]);
+      var h = acab("Castelo e haste de acionamento restrito", LATAO);
+      torno(h, [[R * 0.52, 0, 1], [R * 0.52, topo * 0.13, 1], [R * 0.3, topo * 0.14]], 6, { c: [0, y1, 0] });
+      torno(h, [[R * 0.3, 0, 1], [R * 0.3, topo - y1 - topo * 0.13]], nn, { c: [0, y1 + topo * 0.13, 0] });
+      caixaR(h, { x0: -R * 0.34, x1: R * 0.34, y0: topo * 0.82, y1: topo, z0: -R * 0.34, z1: R * 0.34, r: 0.0008, rad: 0.0015 }, q);
+    } else if (des === 2) {
+      var m2 = corpo("Corpo e porcas de união", "PVC marrom"), rs = R * 0.66, ro = R * 0.72;
+      ao(m2, [[rs * 0.78, C * 0.17, 1], [rs * 0.78, 0, 1], [rs * 0.97, 0, 1], [rs, C * 0.02], [rs, C * 0.11, 1], [ro, C * 0.12], [ro, C * 0.155, 1],
+        [R * 0.95, C * 0.156], [R * 0.95, C * 0.356, 1], [ro, C * 0.357], [ro, C * 0.622, 1], [R * 0.95, C * 0.623], [R * 0.95, C * 0.83, 1],
+        [ro, C * 0.845], [ro, C * 0.88, 1], [rs, C * 0.89], [rs, C * 0.98], [rs * 0.97, C, 1], [rs * 0.78, C, 1], [rs * 0.78, C * 0.83]]);
+      frisos(m2, -C / 2 + C * 0.165, -C / 2 + C * 0.35, R, 16); frisos(m2, -C / 2 + C * 0.63, -C / 2 + C * 0.825, R, 16);
+      frisos(m2, -C / 2 + C * 0.015, -C / 2 + C * 0.105, rs * 1.05, 10); frisos(m2, C / 2 - C * 0.105, C / 2 - C * 0.015, rs * 1.05, 10);
+      var W = al > 0 ? al : C * 0.7, esp = topo * 0.22, yv = topo - esp;
+      var cubo = acab("Cubo da alavanca", "Laranja");
+      emPe(cubo, [[R * 0.3, R * 0.5], [R * 0.3, yv - topo * 0.07, 1], [R * 0.4, yv - topo * 0.06], [R * 0.4, yv + esp * 0.2]]);
+      var v = acab("Alavanca (volante chato)", "Laranja");
+      loft(v, [est(-W / 2, yv + esp * 0.16, topo - esp * 0.2, W * 0.21), est(-W * 0.44, yv, topo - esp * 0.1, W * 0.26), est(W * 0.44, yv, topo - esp * 0.1, W * 0.26), est(W / 2, yv + esp * 0.16, topo - esp * 0.2, W * 0.21)]);
+      var fr = acab("Friso da alavanca", "PVC marrom");
+      caixaR(fr, { x0: -W * 0.4, x1: W * 0.4, y0: topo - esp * 0.14, y1: topo, z0: -W * 0.055, z1: W * 0.055, r: 0.0005, rad: 0.001 }, q);   /* um pouco acima da alavanca (senão as faces coincidem e o friso some) */
+    } else {
+      var borb = des === 4, comp = des === 3, m3 = corpo(borb ? "Corpo do registro (pontas de rosca)" : (comp ? "Corpo compacto do registro" : "Corpo e porca de união"), "PVC marrom");
+      if (des === 1) {
+        var rb = R * 0.68, rc = R * 0.84;
+        ao(m3, [[rb * 0.76, C * 0.2, 1], [rb * 0.76, 0, 1], [rb * 0.97, 0, 1], [rb, C * 0.03], [rb, C * 0.2, 1], [rc * 0.9, C * 0.24], [rc, C * 0.34], [rc, C * 0.56, 1],
+          [rc * 0.88, C * 0.58], [R * 0.95, C * 0.585], [R * 0.95, C * 0.78, 1], [rb * 1.1, C * 0.79], [rb * 1.1, C * 0.82, 1], [rb, C * 0.83], [rb, C * 0.98], [rb * 0.97, C, 1], [rb * 0.76, C, 1], [rb * 0.76, C * 0.8]]);
+        frisos(m3, -C / 2 + C * 0.595, -C / 2 + C * 0.775, R, 16); frisos(m3, -C / 2 + C * 0.02, -C / 2 + C * 0.17, rb * 1.06, 8); frisos(m3, C / 2 - C * 0.14, C / 2 - C * 0.015, rb * 1.06, 8);
+      } else if (comp) {
+        var rs3 = R * 0.83;
+        ao(m3, [[rs3 * 0.76, C * 0.2, 1], [rs3 * 0.76, 0, 1], [rs3 * 0.97, 0, 1], [rs3, C * 0.03], [rs3, C * 0.22, 1], [rs3 * 0.86, C * 0.25], [R * 0.93, C * 0.36], [R, C * 0.5], [R * 0.93, C * 0.64],
+          [rs3 * 0.86, C * 0.75], [rs3, C * 0.78], [rs3, C * 0.97], [rs3 * 0.97, C, 1], [rs3 * 0.76, C, 1], [rs3 * 0.76, C * 0.8]]);
+        frisos(m3, -C / 2 + C * 0.02, -C / 2 + C * 0.19, rs3 * 1.06, 6); frisos(m3, C / 2 - C * 0.19, C / 2 - C * 0.02, rs3 * 1.06, 6);
+      } else {
+        var rr = R * 0.6, p4 = [[rr * 0.7, C * 0.2, 1], [rr * 0.7, 0, 1], [rr * 0.88, 0]], k, x;
+        for (k = 0; k < 6; k++) { x = C * (0.012 + k * 0.034); p4.push([rr, x + C * 0.008]); p4.push([rr * 0.88, x + C * 0.03]); }
+        p4.push([rr * 1.08, C * 0.23], [rr * 1.08, C * 0.27, 1], [R * 0.86, C * 0.34], [R, C * 0.5], [R * 0.86, C * 0.66], [rr * 1.08, C * 0.73], [rr * 1.08, C * 0.77, 1]);
+        for (k = 0; k < 6; k++) { x = C * (0.788 + k * 0.034); p4.push([rr * 0.88, x]); p4.push([rr, x + C * 0.022]); }
+        p4.push([rr * 0.88, C, 1], [rr * 0.7, C, 1], [rr * 0.7, C * 0.8]);
+        ao(m3, p4);
+      }
+      var mat = borb ? "PVC marrom" : "Laranja", yb = R * 0.9;
+      var cb = acab("Cubo da borboleta", mat);
+      if (borb) {
+        /* borboleta marrom: cubo cônico alto no meio e uma pá em pé de cada lado, frisada */
+        var W4 = al > 0 ? al : C * 0.9, y0 = topo * 0.4;
+        emPe(cb, [[R * 0.34, R * 0.6], [R * 0.34, y0, 1], [R * 0.6, y0 + topo * 0.02], [R * 0.42, topo * 0.95], [R * 0.3, topo]]);
+        var pa = acab("Pás da borboleta", mat);
+        [-1, 1].forEach(function (s) {
+          loft(pa, [est(s * R * 0.34, y0 + topo * 0.02, topo * 0.92, Pp * 0.17), est(s * W4 * 0.36, y0 + topo * 0.02, topo * 0.9, Pp * 0.15), est(s * W4 / 2, y0 + topo * 0.02, y0 + topo * 0.12, Pp * 0.13)]);
+          for (i = 0; i < 3; i++) { var xf = s * W4 * (0.24 + i * 0.05); haste(pa, [xf, y0 + topo * 0.16, Pp * 0.08], [xf, topo * 0.72, Pp * 0.08], Pp * 0.012, 4); haste(pa, [xf, y0 + topo * 0.16, -Pp * 0.08], [xf, topo * 0.72, -Pp * 0.08], Pp * 0.012, 4); }
+        });
+      } else {
+        /* borboleta laranja: duas asas que saem do cubo e sobem até a ponta (o topo da ponta é a cota B / h) */
+        var W1 = al > 0 ? al : C, alto = topo - yb, yc = yb + alto * (comp ? 0.5 : 0.36), e = alto * (comp ? 0.3 : 0.22);
+        emPe(cb, [[R * 0.26, R * 0.6], [R * 0.26, yb + alto * 0.04, 1], [R * 0.4, yb + alto * 0.08], [R * 0.4, yc - e * 0.4, 1], [R * 0.46, yc], [R * 0.4, yc + e * 0.9], [R * 0.22, yc + e * 1.1]]);
+        var asa = acab("Asas da borboleta", "Laranja");
+        /* compacto: a borboleta é uma pá larga e chata (foto), que engorda para a ponta; a ponta fecha na altura h */
+        if (comp) [-1, 1].forEach(function (s) {
+          loft(asa, [est(s * R * 0.2, yc - e * 0.5, yc + e * 0.75, W1 * 0.26), est(s * W1 * 0.24, topo - alto * 0.36, topo - alto * 0.1, W1 * 0.26),
+            est(s * W1 * 0.42, topo - alto * 0.22, topo, W1 * 0.34), est(s * W1 / 2, topo - alto * 0.22, topo - alto * 0.05, W1 * 0.3)]);
+        });
+        else [-1, 1].forEach(function (s) {
+          loft(asa, [est(s * R * 0.2, yc - e * 0.6, yc + e * 0.8, W1 * 0.2), est(s * W1 * 0.2, yc - e * 0.2, yc + e, W1 * 0.15),
+            est(s * W1 * 0.36, topo - e * 1.15, topo, W1 * 0.14), est(s * W1 / 2, topo - e * 1.05, topo - alto * 0.02, W1 * 0.15)]);
+        });
+      }
+    }
+    if (P.parede > 0.5) partes.forEach(function (p) {
+      var v3 = p.m.v, k2, t2; for (k2 = 0; k2 + 2 < v3.length; k2 += 3) { t2 = v3[k2 + 1]; v3[k2 + 1] = v3[k2 + 2]; v3[k2 + 2] = t2; }
+      var f = p.m.f; for (k2 = 0; k2 + 2 < f.length; k2 += 3) { t2 = f[k2 + 1]; f[k2 + 1] = f[k2 + 2]; f[k2 + 2] = t2; }
+    });
+    return partes;
+  }
   /* ---------- registro (corpo em linha ao longo de X; castelo para fora da parede ou para cima) ---------- */
   function geoRegistro(P, q) {
+    if (Math.round(num(P.des, 0)) > 0) return registroFicha(P, q);
     var C = P.C, H = P.H, Pp = P.P, tipo = Math.round(P.tipo || 0), parede = P.parede > 0.5, partes = [];
     var ax = parede ? [0, 0, 1] : [0, 1, 0], corpo = parte("corpo", "Corpo do registro", LATAO), rb = Math.min(Pp * 0.32, 0.022), lc = H - Pp / 2 - 0.035;
     if (tipo === 2 && P.dn > 0) {
@@ -1183,10 +3598,19 @@
     var base = [cp, rosca, pn, orelhas[0], orelhas[1], cs, hs, ml, pq2, pf];
     var A0 = acabHydra(P.cod), yc = A0 && A0.alav ? 0.028 : 0;   /* botão na ORIGEM = altura do acionamento da tabela; no Conforto a alavanca (173 mm) pende abaixo do botão: sobe a placa para ela caber na envolvente */
     if (A0) {
+      /* ⚠ no acabamento fino (Slim 16 mm, Plus 18 mm) com a base pouco embutida, o mecanismo (haste, mola, plaqueta e parafuso) varava a placa e
+         aparecia como um segundo botão com um ponto dourado, o que a foto não tem: nesse caso ele fica escondido atrás do acabamento */
+      if (zr + 0.122 > A0.P) base = [cp, rosca, pn, orelhas[0], orelhas[1], cs];
       acabamentoHydra(partes, ac, A0, yc, q); partes = base.concat(partes);
       partes.forEach(function (pt) { if (pt.material === CROMO) pt.material = "Metal cromado acetinado"; });   /* FAMÍLIAS R2: a placa plana saía preta com o cromado polido (js/bim.js FAM_PBR) */
-      /* FAMÍLIAS R2: a marca "Deca" gravada no pé da placa (foto do Catálogo Válvulas Hydra, p.437); a Retrô (espelho redondo) não leva */
-      if (!A0.D) partes.push(decal("logo", "Deca", "#6F747B", [0, yc - A0.A * 0.4, (A0.placa || A0.P * 0.62) + 0.0002], [0, 0, 1], [1, 0, 0], A0.L * 0.2, A0.L * 0.05));
+      /* a marca onde a foto do Catálogo Válvulas Hydra a mostra: "Deca" no pé da Slim, "Hydra" no pé das placas, na alavanca da Conforto, no
+         botão da Retrô e na lateral da tecla (Max, Clean e Max Pro) */
+      var marca = A0.marca || "Hydra", tinta = A0.tinta || "#6F747B", pl0 = A0.placa || (A0.P * 0.62), em, lw;
+      if (A0.D) { em = [0, yc, A0.P - 0.0005]; lw = A0.D * 0.2; }
+      else if (A0.bt === "alavanca") { em = [0, yc + A0.A / 2 - A0.alav + 0.016, A0.P - 0.0005]; lw = 0.018; }
+      else if (A0.bt === "tecla") { em = [A0.L * 0.2, yc, pl0 + (A0.P - pl0) * 0.775 + 0.0007]; lw = A0.L * 0.2; }
+      else { em = [0, yc - A0.A * 0.39, pl0 + 0.0002]; lw = A0.L * 0.2; }
+      partes.push(decal("logo", marca, tinta, em, [0, 0, 1], [1, 0, 0], lw, lw * 0.28));
       return partes;
     }
     /* sem o modelo do catálogo: acabamento de parede GENÉRICO, parâmetro Formato_acabamento (0 = placa cromada redonda, 1 = quadrada), botão no centro; na face da
@@ -1206,17 +3630,17 @@
      não é cotado: sai em escala do próprio desenho (fração da placa, medida na figura). Antes: a mesma placa genérica
      100 × 120 com botão redondo para os 20 tipos. */
   var HYDRA = {
-    "2553": { m: "Slim", L: 0.130, A: 0.130, P: 0.016, placa: 0.010, bt: "quadrado", kb: 0.23, pag: 437 },
+    "2553": { m: "Slim", L: 0.130, A: 0.130, P: 0.016, placa: 0.010, bt: "quadrado", kb: 0.23, marca: "Deca", tinta: "#B89B47", pag: 437 },
     "2545": { m: "Duo", L: 0.110, A: 0.090, P: 0.034, bt: "duplo", kb: 0.58, pag: 438 },
     "2545PRO": { m: "Duo Pro", L: 0.112, A: 0.091, P: 0.032, bt: "meia", kb: 0.62, pag: 439 },
-    "2545KD": { m: "Duo Kids", L: 0.110, A: 0.090, P: 0.034, bt: "duplo", kb: 0.58, pag: 440 },
+    "2545KD": { m: "Duo Kids", L: 0.110, A: 0.090, P: 0.034, bt: "duplo", kb: 0.58, placaCor: "Vermelho", botaoCor: "Azul marinho", tinta: "#F2F2F2", pag: 440 },
     "2565": { m: "Eco", L: 0.110, A: 0.090, P: 0.034, bt: "redondo", kb: 0.6, pag: 441 },
     "2565PRO": { m: "Eco Pro", L: 0.112, A: 0.090, P: 0.030, bt: "redondo", kb: 0.66, pag: 442 },
     "2565CONF": { m: "Eco Conforto", L: 0.112, A: 0.091, P: 0.035, bt: "alavanca", kb: 0.5, alav: 0.173, pag: 443 },
     "2525": { m: "Retrô", D: 0.100, P: 0.0395, bt: "retro", pag: 444 },
     "2555": { m: "Plus", L: 0.111, A: 0.111, P: 0.018, placa: 0.012, bt: "redondo", kb: 0.3, pag: 445 },
-    "2550": { m: "Max", L: 0.107, A: 0.096, P: 0.048, bt: "tecla", pag: 446 },
-    "2590": { m: "Clean", L: 0.110, A: 0.112, P: 0.054, bt: "tecla", pag: 447 },
+    "2550": { m: "Max", L: 0.107, A: 0.096, P: 0.048, bt: "tecla", tinta: "#B89B47", pag: 446 },
+    "2590": { m: "Clean", L: 0.110, A: 0.112, P: 0.054, bt: "tecla", tinta: "#B89B47", pag: 447 },
     "2551": { m: "Max Pro", L: 0.111, A: 0.113, P: 0.054, bt: "tecla", pag: 448 }
   };
   function acabHydra(cod) {
@@ -1224,12 +3648,30 @@
     var k = mm[1] + (/\.PRO$/.test(c) ? "PRO" : (/\.CONF$/.test(c) ? "CONF" : (/\.KD$/.test(c) ? "KD" : "")));
     return HYDRA[k] || HYDRA[mm[1]] || null;
   }
+  /* risco escuro que acompanha a face abaulada do botão (Duo e Duo Pro: a divisão das duas descargas é uma CURVA na foto do catálogo; a
+     barra reta que havia atravessava o botão e aparecia de lado). pts = [x, y] a partir do centro; zf(x, y) = altura da face ali */
+  function riscoNoBotao(m, pts, larg, yc, zf) {
+    var i, n = pts.length, f0 = m.f.length, v0 = m.v.length / 3, c, k;
+    for (c = 0; c < 2; c++) for (i = 0; i < n; i++) {
+      var a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L * larg / 2, ny = dx / L * larg / 2;
+      for (k = 1; k >= -1; k -= 2) { var x = pts[i][0] + k * nx, y = pts[i][1] + k * ny; m.v.push(x, yc + y, zf(x, y) + (c ? 0 : 0.0007)); }
+    }
+    var B = 2 * n;
+    for (i = 0; i < n - 1; i++) {
+      var t = v0 + 2 * i, u = t + B;
+      m.f.push(t, t + 1, t + 2, t + 1, t + 3, t + 2, u, u + 2, u + 1, u + 1, u + 2, u + 3, t, t + 2, u, t + 2, u + 2, u, t + 1, u + 1, t + 3, t + 3, u + 1, u + 3);
+    }
+    var z = v0 + 2 * (n - 1);
+    m.f.push(v0, v0 + B, v0 + 1, v0 + 1, v0 + B, v0 + B + 1, z, z + 1, z + B, z + 1, z + B + 1, z + B);
+    orientar(m, f0);
+  }
   function acabamentoHydra(partes, ac, A0, yc, q) {
-    var bt = parte("botao", "Botão / tecla de acionamento", CROMO), P = A0.P;
+    var bt = parte("botao", "Botão / tecla de acionamento", A0.botaoCor || CROMO), P = A0.P;
+    if (A0.placaCor) ac.material = A0.placaCor;
     if (A0.D) {   /* Retrô: espelho redondo abaulado Ø D e o botão central com o anel de borda */
       var R = A0.D / 2;
       torno(ac.m, [[R, 0], [R, 0.004], [R * 0.96, 0.012], [R * 0.8, 0.022], [R * 0.5, 0.028], [R * 0.3, 0.029], [0, 0.029]], q.N, { c: [0, yc, 0], eixo: [0, 0, 1] });
-      torno(bt.m, [[R * 0.32, 0], [R * 0.32, P - 0.029 - 0.003], [R * 0.28, P - 0.029], [0, P - 0.029]], q.N, { c: [0, yc, 0.029], eixo: [0, 0, 1] });
+      torno(bt.m, [[R * 0.32, 0], [R * 0.32, P - 0.029 - 0.003], [R * 0.28, P - 0.029 - 0.0006], [0, P - 0.029 - 0.0006]], q.N, { c: [0, yc, 0.029], eixo: [0, 0, 1] });
       partes.push(ac, bt); return;
     }
     var L = A0.L, A = A0.A, pl = A0.placa || P * 0.62, rad = Math.min(L, A) * (A0.placa ? 0.04 : 0.16);
@@ -1239,17 +3681,29 @@
     if (A0.bt === "quadrado") { var gq = parte("folga", "Folga do botão", PRETO); partes.push(gq); caixaRz(gq.m, { x0: -d / 2 - 0.0012, x1: d / 2 + 0.0012, y0: yc - d / 2 - 0.0012, y1: yc + d / 2 + 0.0012, z0: pl - 0.0008, z1: pl + 0.0004, r: 0, rad: 0 }, q); }
     else if (A0.bt === "redondo" || A0.bt === "meia" || A0.bt === "duplo") { var gr0 = parte("folga", "Folga do botão", PRETO); partes.push(gr0); torno(gr0.m, [[d / 2 + 0.0012, 0], [d / 2 + 0.0012, 0.0012], [0, 0.0012]], q.n, { c: [0, yc, pl - 0.0008], eixo: [0, 0, 1] }); }
     if (A0.bt === "quadrado") caixaRz(bt.m, { x0: -d / 2, x1: d / 2, y0: yc - d / 2, y1: yc + d / 2, z0: pl - 0.001, z1: P, r: 0.0015, rad: 0.002 }, q);
-    else if (A0.bt === "redondo" || A0.bt === "meia") torno(bt.m, [[d / 2, 0], [d / 2, hb * 0.6], [d * 0.46, hb * 0.9], [d * 0.3, hb], [0, hb]], q.N, { c: [0, yc, pl - 0.001], eixo: [0, 0, 1] });
-    else if (A0.bt === "duplo") {   /* Duo: o botão redondo partido em dois (descarga menor e maior) */
-      torno(bt.m, [[d / 2, 0], [d / 2, hb * 0.6], [d * 0.46, hb * 0.9], [d * 0.3, hb], [0, hb]], q.N, { c: [0, yc, pl - 0.001], eixo: [0, 0, 1] });
+    else if (A0.bt === "redondo") torno(bt.m, [[d / 2, 0], [d / 2, hb * 0.6], [d * 0.46, hb * 0.9], [d * 0.3, hb], [0, hb]], q.N, { c: [0, yc, pl - 0.001], eixo: [0, 0, 1] });
+    else if (A0.bt === "duplo" || A0.bt === "meia") {
+      /* o risco fica 0,7 mm acima da face e o topo dele é o topo que o tipo já tinha: a profundidade do volume não muda */
+      var topo = A0.bt === "duplo" ? P + 0.0004 : P - 0.001, h0 = topo - 0.0007 - (pl - 0.001), pts = [], j, u;
+      torno(bt.m, [[d / 2, 0], [d / 2, h0 * 0.6], [d * 0.46, h0 * 0.9], [d * 0.3, h0], [0, h0]], q.N, { c: [0, yc, pl - 0.001], eixo: [0, 0, 1] });
+      var face = function (x, y) {
+        var r = Math.hypot(x, y) / d;
+        return pl - 0.001 + h0 * (r <= 0.3 ? 1 : (r <= 0.46 ? 1 - 0.1 * (r - 0.3) / 0.16 : 0.9 - 0.3 * Math.min(1, (r - 0.46) / 0.04)));
+      };
+      for (j = 0; j <= 10; j++) {
+        u = j / 5 - 1;
+        /* Duo: a meia-lua "1" fica à direita; Duo Pro: a meia-lua da descarga menor fica em cima */
+        pts.push(A0.bt === "duplo" ? [d * (0.1 + 0.17 * u * u), d * 0.38 * u] : [d * 0.45 * u, d * (0.1 + 0.03 * u * u)]);
+      }
       var fd = parte("fenda", "Divisão do botão duplo", PRETO); partes.push(fd);
-      caixaRz(fd.m, { x0: -0.0009, x1: 0.0009, y0: yc - d * 0.47, y1: yc + d * 0.47, z0: pl, z1: P + 0.0004, r: 0, rad: 0 }, q);
+      riscoNoBotao(fd.m, pts, 0.0014, yc, face);
     } else if (A0.bt === "alavanca") {   /* Conforto: o botão e a alavanca que desce até 173 mm do topo da placa */
       torno(bt.m, [[d / 2, 0], [d / 2, hb * 0.5], [0, hb * 0.6]], q.N, { c: [0, yc, pl - 0.001], eixo: [0, 0, 1] });
       var yT = yc + A / 2, yB = yT - A0.alav;
-      caixaRz(bt.m, { x0: -0.012, x1: 0.012, y0: yB, y1: yc, z0: pl + hb * 0.3, z1: P, r: 0.003, rad: 0.006 }, q);
+      caixaRz(bt.m, { x0: -0.012, x1: 0.012, y0: yB, y1: yc, z0: pl + hb * 0.3, z1: P - 0.0006, r: 0.003, rad: 0.012 }, q);
     } else {   /* tecla (Max, Clean, Max Pro): a tecla larga que se projeta mais embaixo (vista lateral do desenho) */
-      var mg = Math.min(L, A) * 0.12;
+      var mg = Math.min(L, A) * 0.12, gt = parte("folga", "Folga da tecla", PRETO); partes.push(gt);
+      caixaRz(gt.m, { x0: -L / 2 + mg - 0.0025, x1: L / 2 - mg + 0.0025, y0: yc - A / 2 + mg - 0.0025, y1: yc + A / 2 - mg + 0.0025, z0: pl - 0.0008, z1: pl + 0.0004, r: 0, rad: rad * 0.8 }, q);
       caixaRz(bt.m, { x0: -L / 2 + mg, x1: L / 2 - mg, y0: yc - A / 2 + mg, y1: yc + A / 2 - mg, z0: pl - 0.001, z1: P, r: 0.004, rad: rad * 0.8 }, q);
       /* a face inclinada: a parte de cima da tecla recua (a tecla sai mais funda embaixo) */
       var vT = bt.m.v;
@@ -1412,6 +3866,51 @@
       }
     }
     partes.push(co, bc, dentro, pg, gr, fe);
+    return partes;
+  }
+  /* ------------------------------------------------------------ RALO LINEAR TIGRE PELA FICHA (27/12/2026)
+     Cotas: Ficha Técnica "Ralo Linear e Ralo Invisível" (A 72 com a aba, canal B 41 ou 50,5, total C 50 ou 52, saída D 40, L 508,8/708,8/908,8)
+     e grelha (ABS 48 × 11,5; inox 43,5 × 6). des: 1 branca, 2 cinza, 3 cromada (grelhas ABS de fendas em onda), 4 inox lisa, 5 invisível (bandeja que
+     recebe o piso). Origem = piso acabado, centro do canal. ⚠ o que a ficha não cota (caimento desenhado, passo das fendas, abas) é proporção do desenho. */
+  function geoRaloLinear(P, q) {
+    var L = P.L, W = P.W, H = P.H, Hs = P.Hs, des = Math.round(num(P.des, 1)), partes = [], k, i;
+    var corCorpo = des === 1 || des === 5 ? BRANCO : (des === 2 ? "PVC cinza tigre" : "Cinza claro"), canal = des === 5 ? 0.0505 : 0.041, xs = P.sp > 0.5 ? L / 2 - 0.05 : 0;
+    function peca(id, nome, mat) { var c = parte(id, nome, mat); partes.push(c); return c.m; }
+    function sec(x, y0, y1, w) { return trocar(anelRR(x, 0, (y0 + y1) / 2, w / 2, (y1 - y0) / 2, 0.003, 1), "x"); }
+    var corpo = peca("corpo", "Canal com caimento", corCorpo), aba = peca("aba", "Aba do canal", corCorpo);
+    var y0 = -H + 0.01 * Math.max(Math.abs(-L / 2 - xs), Math.abs(L / 2 - xs));   /* caimento de 1 % até a saída (a ficha) */
+    loft(corpo, [sec(-L / 2 + 0.006, y0, -0.0084, canal), sec(xs, -H, -0.0084, canal), sec(L / 2 - 0.006, y0, -0.0084, canal)]);
+    /* a aba fica 8,4 mm abaixo do piso (o revestimento a cobre) e a borda do canal sobe dela até o piso (desenho da ficha) */
+    var ya = -0.0084, rw = des === 5 ? 0.0545 : 0.052, bw = (W - rw) / 2;
+    [-1, 1].forEach(function (s) {
+      caixaR(aba, { x0: -L / 2, x1: L / 2, y0: ya - 0.0022, y1: ya, z0: s > 0 ? rw / 2 - 0.0015 : -W / 2, z1: s > 0 ? W / 2 : -rw / 2 + 0.0015, r: 0, rad: 0.001 }, q);
+      caixaR(aba, { x0: s > 0 ? L / 2 - 0.008 : -L / 2, x1: s > 0 ? L / 2 : -L / 2 + 0.008, y0: ya - 0.0023, y1: ya + 0.0001, z0: -W / 2 + 0.001, z1: W / 2 - 0.001, r: 0, rad: 0.001 }, q);
+      caixaR(aba, { x0: -L / 2 + 0.006, x1: L / 2 - 0.006, y0: ya - 0.001, y1: -0.0002, z0: s * rw / 2 - (s > 0 ? 0.002 : 0), z1: s * rw / 2 + (s > 0 ? 0 : 0.002), r: 0, rad: 0.0005 }, q);
+      caixaR(aba, { x0: s * (L / 2 - 0.006) - (s > 0 ? 0.002 : 0), x1: s * (L / 2 - 0.006) + (s > 0 ? 0 : 0.002), y0: ya - 0.001, y1: -0.0002, z0: -rw / 2, z1: rw / 2, r: 0, rad: 0.0005 }, q);
+    });
+    var sai = peca("saida", "Saída DN 40 (bolsa)", corCorpo);
+    torno(sai, [[0.0185, 0, 1], [0.022, 0, 1], [0.022, Hs, 1], [0.0185, Hs, 1], [0.0185, 0.002]], q.N, { c: [xs, -H - Hs, 0] });
+    torno(sai, [[0.028, 0, 1], [0.028, 0.004, 1], [0.019, 0.006]], q.N, { c: [xs, -H - 0.003, 0] });
+    if (des === 5) {
+      var band = peca("grelha", "Bandeja que recebe o piso", BRANCO), lg = L - 0.016, wg = canal;
+      caixaR(band, { x0: -lg / 2, x1: lg / 2, y0: -0.012, y1: -0.0095, z0: -wg / 2, z1: wg / 2, r: 0.0005, rad: 0.001 }, q);
+      [-1, 1].forEach(function (s) {
+        caixaR(band, { x0: -lg / 2, x1: lg / 2, y0: -0.012, y1: 0, z0: s * wg / 2 - 0.0015, z1: s * wg / 2 + 0.0015, r: 0, rad: 0.0005 }, q);
+        caixaR(band, { x0: s * lg / 2 - 0.0015, x1: s * lg / 2 + 0.0015, y0: -0.012, y1: 0, z0: -wg / 2, z1: wg / 2, r: 0, rad: 0.0005 }, q);
+      });
+    } else if (des === 4) {
+      var inox = peca("grelha", "Grelha lisa de inox", "Inox");
+      caixaR(inox, { x0: -L / 2 + 0.008, x1: L / 2 - 0.008, y0: -0.006, y1: 0, z0: -0.02175, z1: 0.02175, r: 0.001, rad: 0.0015 }, q);
+    } else {
+      var gr = peca("grelha", "Grelha de fendas em onda", des === 1 ? BRANCO : (des === 2 ? "PVC cinza tigre" : "Metal cromado"));
+      caixaR(gr, { x0: -L / 2 + 0.008, x1: L / 2 - 0.008, y0: -0.0115, y1: -0.0006, z0: -0.024, z1: 0.024, r: 0.0008, rad: 0.002 }, q);   /* grelha ABS 48 x 11,5 da ficha */
+      var fe = peca("fendas", "Fendas da grelha", des === 1 ? "Cinza escuro" : PRETO), n = Math.max(8, Math.round((L - 0.04) / 0.016)), passo = (L - 0.04) / n;   /* passo de desenho: cabe no teto de triângulos no 90 cm */
+      for (k = 0; k < n; k++) {
+        var x = -L / 2 + 0.02 + passo * (k + 0.5), onda = [];
+        for (i = 0; i <= 3; i++) onda.push([x + (i % 2 ? 0.0028 : -0.0028), -0.0012, -0.018 + 0.012 * i]);
+        tubo(fe, onda, 0.0012, 4, { rc: 0, arco: 1 });   /* um tubo por fenda (o mesmo S com um terço dos triângulos) */
+      }
+    }
     return partes;
   }
   function geoRalo(P, q) {
@@ -2206,7 +4705,47 @@
     });
     return partes;
   }
+  /* RESERVATÓRIO TÉRMICO SOLAR DE INOX (26/12/2026, lote 17): a foto e a ficha do fabricante — corpo de inox com grupos de frisos, tampas
+     vermelhas de ABS (uma com a caixa da resistência), e, no deitado, cintas e pés vermelhos. Mesmas medidas e mesmas ligações do boiler:
+     só a aparência muda. ⚠ No produto as ligações saem pelas tampas; a ficha não as cota, então ficam embaixo, onde o app já as liga. */
+  function geoReservInox(P, q) {
+    var R = P.D / 2, H = P.H, Lh = P.Lh > 0 ? P.Lh : P.D, hz = P.hz > 0.5, zc = R + 0.004, tp = Math.min(R * 0.22, 0.075), partes = [];
+    var N = Math.min(q.N, 24), M = Math.min(q.n, 8);   /* orçamento de triângulos do boiler (2 600): menos lados que a louça */
+    var co = parte("corpo", "Corpo de inox", "Inox polido"), ta = parte("tampas", "Tampas de ABS", "Vermelho"), cn = parte("ligacoes", "Ligações", INOX, true);
+    var L = hz ? Lh : H, c0 = hz ? -L / 2 : 0, cc = hz ? { c: [0, R, zc], eixo: [1, 0, 0] } : { c: [0, 0, zc] }, a = c0 + tp, b = c0 + L - tp, meio = (a + b) / 2;
+    /* os frisos saem no próprio perfil do casco (três pares de sulcos; três anéis por sulco, para caber no orçamento de triângulos) */
+    var perfil = [[R * 0.9, a], [R * 0.982, a]];
+    [a + 0.04, a + 0.075, meio - 0.02, meio + 0.015, b - 0.075, b - 0.04].forEach(function (y) { perfil.push([R * 0.982, y - 0.01], [R * 0.95, y], [R * 0.982, y + 0.01]); });
+    perfil.push([R * 0.982, b], [R * 0.9, b]);
+    torno(co.m, perfil, N, cc);
+    /* tampas: aro um pouco maior que o corpo e a face bombeada */
+    torno(ta.m, [[R * 0.9, a], [R, a - tp * 0.2], [R * 0.9, c0 + tp * 0.22], [R * 0.55, c0 + tp * 0.05], [0, c0]], N, cc);
+    torno(ta.m, [[0, c0 + L], [R * 0.55, c0 + L - tp * 0.05], [R * 0.9, c0 + L - tp * 0.22], [R, b + tp * 0.2], [R * 0.9, b]], N, cc);
+    if (hz) {
+      var reto = function (x0, x1, y0, y1, z0, z1) { caixaR(ta.m, { x0: x0, x1: x1, y0: y0, y1: y1, z0: z0, z1: z1, r: 0, rad: 0.004 }, { kv: 0, k: 1 }); };
+      /* caixa da resistência na tampa da direita */
+      reto(L / 2 - tp * 0.25, L / 2 + 0.012, R * 0.82, R * 1.22, zc - R * 0.42, zc + R * 0.42);
+      /* cintas e pés (do chão até o casco, dos dois lados, e a travessa) */
+      [-L * 0.34, L * 0.34].forEach(function (x) {
+        torno(ta.m, [[R * 0.98, x - 0.016], [R * 1.004, x - 0.012], [R * 1.004, x + 0.012], [R * 0.98, x + 0.016]], N, cc);
+        [-1, 1].forEach(function (s) { reto(x - 0.012, x + 0.012, 0, R * 0.36, zc + s * R * 0.74 - 0.012, zc + s * R * 0.74 + 0.012); });
+        reto(x - 0.012, x + 0.012, 0, 0.012, zc - R * 0.74, zc + R * 0.74);
+      });
+    }
+    var xa = P.xa;
+    [xa, -xa].forEach(function (x) { torno(cn.m, [[0.013, 0], [0.013, 0.03], [0.017, 0.032], [0.017, 0.045]], M, { c: [x, 0, zc], eixo: [0, -1, 0] }); });
+    if (P.vs > 0.5 && P.vh > 0) {
+      var vs = parte("valvula-seguranca", "Válvula de segurança (entrada de água fria)", LATAO, true), vh = P.vh;
+      torno(vs.m, [[0.016, 0], [0.016, vh * 0.3], [0.024, vh * 0.35], [0.024, vh * 0.75], [0.016, vh * 0.8], [0.016, vh]], M, { c: [xa, -vh, zc], eixo: [0, 1, 0] });
+      torno(vs.m, [[0.01, 0], [0.01, 0.04]], M, { c: [xa, -vh * 0.55, zc], eixo: [0, 0, 1] });
+      partes.push(vs);
+    }
+    partes.unshift(co, ta); partes.push(cn);
+    return partes;
+  }
+
   function geoBoiler(P, q) {
+    if (P.ix > 0.5) return geoReservInox(P, q);
     var D = P.D, R = D / 2, H = P.H, Lh = P.Lh > 0 ? P.Lh : D, hz = P.hz > 0.5, partes = [], N = q.N + 8;
     var co = parte("corpo", hz ? "Corpo do boiler (horizontal)" : "Corpo do boiler", BRANCO), ci = parte("cintas", "Cintas e tampos", CLARO), cn = parte("ligacoes", "Ligações", LATAO, true);
     var zc = R + 0.004, k = Math.min(R * 0.18, 0.06);
@@ -2712,7 +5251,7 @@
     bacia_valvula: function (P, q) { return geoBacia(P, q, false); },
     lavatorio: geoLavatorio, cuba: geoCuba, pia: geoPia, tanque: geoTanque, mictorio: geoMictorio,
     chuveiro: geoChuveiro, ducha_higienica: geoDucha, torneira: geoTorneira, misturador: geoMisturador, registro: geoRegistro,
-    valvula_descarga: geoValvula, caixa_descarga_embutida: geoCaixaEmbutida, caixa_sifonada: geoCaixaSifonada, ralo: geoRalo, caixa_cil: geoCaixaCil,
+    valvula_descarga: geoValvula, caixa_descarga_embutida: geoCaixaEmbutida, caixa_sifonada: geoCaixaSifonada, ralo: geoRalo, ralo_linear: geoRaloLinear, caixa_cil: geoCaixaCil,
     caixa_gordura: geoCaixaGordura, caixa_inspecao: geoCaixaInspecao, registro_tubo: geoRegistroTubo,
     reservatorio: geoReservatorio, bomba: geoBomba, aquecedor: geoAquecedor, boiler: geoBoiler, base_caixa: geoBaseCaixa,
     hiwall: geoHiwall, condensadora: geoCondensadora, cassete: geoCassete, pisoteto: geoPisoteto,
@@ -2723,7 +5262,7 @@
   var ORCAMENTO = {
     bacia_caixa: 4000, bacia_valvula: 3300, lavatorio: 7000, cuba: 4400, pia: 7000, tanque: 4000, mictorio: 1800,
     chuveiro: 3200, ducha_higienica: 3800, torneira: 2000, misturador: 3200,   /* 24/12/2026 (metais remodelados pelo catálogo: canopla e base com 32 lados, cruzeta de três braços, bica curva) */ registro: 7500,   /* 16/11/2026: a esfera usa a forma do acessório no tubo (porcas ranhuradas, borboleta: ~7000 triângulos no DN 60) */ valvula_descarga: 5600, caixa_descarga_embutida: 1400,   /* 15/11/2026: a base da ficha (orelhas com furo, mola espiral, porca recartilhada, sextavado, castelo) — antes 1250 com o cilindro e a placa */
-    caixa_sifonada: 4200, ralo: 2200, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 5000, reservatorio: 20500,   /* 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 20228 com as ligações (o registro remodelado pela ficha somou 2.448) e a metade depois do Traçar; é uma peça por casa */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
+    caixa_sifonada: 4200, ralo: 2200, ralo_linear: 7500, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 5000, reservatorio: 20500,   /* 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 20228 com as ligações (o registro remodelado pela ficha somou 2.448) e a metade depois do Traçar; é uma peça por casa */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
     hiwall: 1400, condensadora: 4200, cassete: 2150, pisoteto: 1100,
     sumidouro_aneis: 3000, camara_cil: 900, camara_ret: 1500, reservatorio_ret: 400, pressurizador: 600, ducha_zagonel: 6000, boia: 2600,
     porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 56000, central_agua: 98000   /* 24/12/2026: as caixas com as conexões do catálogo e os registros de corpo fundido (medido 54728 e 95360; o registro sozinho 4560); o nível de longe cai a um terço */

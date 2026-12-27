@@ -11133,6 +11133,8 @@
 
       /* PRÉ-LANÇAR ESTRUTURA (21/10/2026): Estrutura › Pré-lançamento — lançar, auditar, quantitativo, IFC e critérios (js/concui.js) */
       try { if (window.ConcUI) ConcUI.registrar(reg, self); } catch (eConc) {}
+      /* ARMADURA (27/12/2026): Estrutura › Ver no 3D › Armadura — liga/desliga as barras dimensionadas (js/bimarmadura3d.js) */
+      try { if (window.BimArmadura3D) BimArmadura3D.registrar(reg); } catch (eArm) {}
       /* CIRCUITOS E QUADRO (frente E2, 21/10/2026): Instalações › Circuitos e quadro — dividir, quadro, eletrodutos, dimensionar, auditar, pranchas (js/elecircuitosui.js) */
       try { if (window.EleCircuitosUI) EleCircuitosUI.registrar(reg, self); } catch (eElc) {}
       /* GERAR DOCUMENTOS ELÉTRICOS (eletrica-v2 L5): Instalações › Circuitos e quadro › memorial + planilha + pranchas + LEIA-ME num clique (js/eledocumentosui.js) */

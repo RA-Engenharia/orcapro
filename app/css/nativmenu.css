@@ -1,0 +1,85 @@
+/* =====================================================================
+ * nativmenu.css — o NATIV Menu (js/nativmenuui.js). Marinho como a tela
+ * inicial (css/biminicio.css), nos dois temas. Tudo pendurado nos ids
+ * #nativ-menu e #nativ-faixa: o id vence o css/visual.css e o
+ * css/bim-fino.css sem repetir classe.
+ * ===================================================================== */
+
+/* ---- a faixa na tela inicial ---- */
+#nativ-faixa.nm-faixa { padding: 18px 20px; border-radius: 10px; background: #0e2140; border: 1px solid #2f4e78; color: #eaf1fa; }
+#nativ-faixa .nm-faixa-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 14px; }
+#nativ-faixa h3 { margin: 0; font-size: 20px; font-weight: 700; color: #fff; }
+#nativ-faixa p { margin: 3px 0 0; font-size: 13.5px; color: #b6c8df; }
+#nativ-faixa .nm-abrir { appearance: none; font: inherit; font-size: 14px; font-weight: 650; min-height: 40px; padding: 8px 18px; color: #071426; background: #ffd528; border: 0; border-radius: 7px; cursor: pointer; }
+#nativ-faixa .nm-abrir:hover { background: #ffe26b; }
+#nativ-faixa .nm-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 8px; }
+#nativ-faixa .nm-chip { appearance: none; font: inherit; display: grid; grid-template-columns: 10px minmax(0, 1fr); align-items: center; column-gap: 9px; text-align: left; min-height: 50px; padding: 7px 11px; color: #f3f7fc; background: #11284b; border: 1px solid #2f4e78; border-radius: 8px; cursor: pointer; }
+#nativ-faixa .nm-chip:hover { background: #1b3b69; border-color: var(--nm-cor); }
+#nativ-faixa .nm-chip i { grid-row: span 2; width: 10px; height: 10px; border-radius: 50%; background: var(--nm-cor); }
+#nativ-faixa .nm-chip b { font-size: 13.5px; font-weight: 600; line-height: 1.2; }
+#nativ-faixa .nm-chip span { font-size: 12px; color: #a9bdd8; }
+#nativ-faixa button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ---- a janela ---- */
+#nativ-menu { position: fixed; inset: 0; z-index: 40; display: flex; align-items: stretch; justify-content: center; padding: 22px; box-sizing: border-box; background: rgba(2, 8, 18, .74); color: #eaf1fa; color-scheme: dark; text-align: left; }
+#nativ-menu * { box-sizing: border-box; }
+#nativ-menu .nm-janela { display: flex; flex-direction: column; width: 100%; max-width: 1320px; min-height: 0; overflow: hidden; background: #071426; border: 1px solid #2f4e78; border-radius: 12px; box-shadow: 0 24px 70px rgba(0, 0, 0, .55); }
+#nativ-menu .nm-cab { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid #1c3557; }
+#nativ-menu .nm-tit { flex: 1 1 auto; min-width: 0; }
+#nativ-menu .nm-tit h2 { margin: 0; font-size: 21px; font-weight: 700; color: #fff; line-height: 1.15; }
+#nativ-menu .nm-tit p { margin: 0; font-size: 12.5px; font-weight: 650; color: #ffd528; }
+#nativ-menu .nm-busca { width: min(300px, 34vw); height: 36px; padding: 0 12px; font: inherit; font-size: 14px; color: #fff; background: #0e2140; border: 1px solid #6e8bb3; border-radius: 7px; }
+#nativ-menu .nm-busca::placeholder { color: #a9bdd8; }
+#nativ-menu .nm-x { appearance: none; font: inherit; font-size: 13.5px; min-height: 36px; padding: 6px 14px; color: #dbe7f5; background: transparent; border: 1px solid #2f4e78; border-radius: 7px; cursor: pointer; }
+#nativ-menu .nm-x:hover { background: #17335c; color: #fff; }
+#nativ-menu .nm-corpo { flex: 1 1 auto; display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 0; }
+#nativ-menu .nm-lado { overflow: auto; padding: 10px; border-right: 1px solid #1c3557; background: #0a1b35; scrollbar-color: #35527a transparent; }
+#nativ-menu .nm-lado button { appearance: none; font: inherit; display: grid; grid-template-columns: 10px minmax(0, 1fr); align-items: center; column-gap: 9px; width: 100%; text-align: left; min-height: 44px; padding: 6px 9px; margin: 0 0 2px; color: #dbe7f5; background: transparent; border: 1px solid transparent; border-radius: 7px; cursor: pointer; }
+#nativ-menu .nm-lado button:hover { background: #142c52; }
+#nativ-menu .nm-lado button[aria-current="true"] { background: #17335c; border-color: var(--nm-cor); color: #fff; }
+#nativ-menu .nm-lado i { grid-row: span 2; width: 10px; height: 10px; border-radius: 50%; background: var(--nm-cor); }
+#nativ-menu .nm-lado b { font-size: 13.5px; font-weight: 600; line-height: 1.2; }
+#nativ-menu .nm-lado span { font-size: 11.5px; color: #a9bdd8; }
+#nativ-menu .nm-conteudo { overflow: auto; padding: 16px 20px 24px; scrollbar-color: #35527a transparent; }
+#nativ-menu .nm-disc-cab { padding-bottom: 10px; margin-bottom: 4px; border-bottom: 2px solid var(--nm-cor); }
+#nativ-menu .nm-disc-cab h3 { margin: 0; font-size: 20px; font-weight: 700; color: #fff; }
+#nativ-menu .nm-disc-cab p { margin: 2px 0 0; font-size: 13.5px; color: #b6c8df; }
+#nativ-menu .nm-grupo h4 { margin: 18px 0 8px; font-size: 13px; font-weight: 700; color: var(--nm-cor); }
+#nativ-menu .nm-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+#nativ-menu .nm-card { appearance: none; font: inherit; display: grid; grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: auto auto; align-content: start; column-gap: 10px; row-gap: 6px; text-align: left; min-height: 84px; margin: 0; padding: 10px 11px; color: #f3f7fc; background: #11284b; border: 1px solid #2f4e78; border-radius: 9px; }
+#nativ-menu button.nm-card { cursor: pointer; }
+#nativ-menu button.nm-card:hover { background: #1b3b69; border-color: var(--nm-cor); }
+#nativ-menu .nm-ic { display: flex; align-items: flex-start; justify-content: center; width: 34px; height: 34px; color: var(--nm-cor); }
+#nativ-menu .nm-txt { display: block; min-width: 0; }
+#nativ-menu .nm-txt b { display: block; font-size: 13.5px; font-weight: 650; line-height: 1.25; }
+#nativ-menu .nm-txt span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.35; color: #b6c8df; }
+#nativ-menu .nm-sel { grid-column: 2; justify-self: start; align-self: end; font-style: normal; font-size: 11px; font-weight: 700; line-height: 1; padding: 4px 8px; border-radius: 10px; }
+#nativ-menu .nm-s-pronta { color: #06210f; background: #6fdc98; }
+#nativ-menu .nm-s-trancada { color: #071426; background: #ffd528; }
+#nativ-menu .nm-s-breve, #nativ-menu .nm-s-ausente, #nativ-menu .nm-s-indisponivel { color: #c6d6ea; background: transparent; border: 1px solid #6e8bb3; padding: 3px 7px; }
+#nativ-menu .nm-c-breve, #nativ-menu .nm-c-ausente, #nativ-menu .nm-c-indisponivel { background: transparent; border-style: dashed; }
+#nativ-menu .nm-c-breve .nm-ic, #nativ-menu .nm-c-ausente .nm-ic, #nativ-menu .nm-c-indisponivel .nm-ic { opacity: .4; filter: grayscale(1); }
+#nativ-menu .nm-vazio { color: #b6c8df; }
+#nativ-menu .nm-pe { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; padding: 9px 18px; border-top: 1px solid #1c3557; }
+#nativ-menu .nm-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: #ffd528; }
+#nativ-menu .nm-aviso:empty { display: none; }
+#nativ-menu .nm-aviso button { appearance: none; font: inherit; font-size: 13px; font-weight: 600; min-height: 32px; padding: 4px 12px; color: #071426; background: #ffd528; border: 0; border-radius: 6px; cursor: pointer; }
+#nativ-menu .nm-legenda { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 0 auto; font-size: 12px; color: #a9bdd8; }
+#nativ-menu .nm-legenda i { display: inline-block; margin-right: 4px; }
+#nativ-menu button:focus-visible, #nativ-menu input:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+@media (max-width: 720px) {
+  #nativ-menu { padding: 0; }
+  #nativ-menu .nm-janela { border: 0; border-radius: 0; }
+  #nativ-menu .nm-cab { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  #nativ-menu .nm-busca { order: 3; width: 100%; }
+  #nativ-menu .nm-corpo { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  #nativ-menu .nm-lado { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid #1c3557; }
+  #nativ-menu .nm-lado button { flex: 0 0 auto; width: auto; min-width: 150px; margin: 0; }
+  #nativ-menu .nm-conteudo { padding: 12px; }
+  #nativ-menu .nm-grade { grid-template-columns: minmax(0, 1fr); }
+  #nativ-menu .nm-legenda { display: none; }
+  #nativ-faixa.nm-faixa { padding: 14px 12px; }
+  #nativ-faixa .nm-abrir { width: 100%; }
+  #nativ-faixa .nm-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

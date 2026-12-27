@@ -317,7 +317,7 @@
           var r = R.paredes[c.id]; if (!r) return;
           var y0 = (+c.cy || 0) - (+c.altura || 0) / 2, H = +c.altura || 0, t = (r.modulo || 0.2) * 0.35, co = Math.cos(+c.rotY || 0), si = Math.sin(+c.rotY || 0);
           r.pontos.forEach(function (p) {
-            if (!p.compartilhado) pb.push(p.x, y0, p.z, p.x, y0 + H + (r.transpasseM || 0), p.z);
+            if (!p.compartilhado) pb.push(p.x, y0, p.z, p.x, y0 + H + (BG.continua(st.caixas, p.x, p.z, y0 + H) ? r.transpasseM || 0 : -0.02), p.z);
             /* o graute: o contorno do furo no pé e no topo */
             [y0 + 0.02, y0 + H - 0.02].forEach(function (y) {
               var q = [[-t, -t], [t, -t], [t, t], [-t, t]].map(function (k) { return [p.x + k[0] * co + k[1] * si, p.z - k[0] * si + k[1] * co]; });

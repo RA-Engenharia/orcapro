@@ -466,7 +466,7 @@
     vd: "check terreno arvore subregiao plataforma divisa curvas entorno familiaNova janelaNova unir auditar conferirModulacao furoConferir excel planilha dinheiro checklist apresentar olho exportar enviar pontosLevantamento novaFolha similar",
     pe: "janela pia pluvial calha nuvem ciclo link importar baixar legendaTubulacao acessorioTubo buscar vento ifcFabricacao modelosAbertos camera vr voo pessoa pessoas template reciclar",
     rx: "nota etiqueta texto tiposTexto cotaLinear cotaContinua cotaSelecao cotasAuto cotaRadial cotaDiametro cotaNivel cotaOculta cotarIguais angulo simbolo numerar tabela lista paleta filtro ia renderIa materiais livro relatorio mascara assinar calendario localizarSubstituir perfilCoord arredondar criterios",
-    ma: "telhado telhadoAuto telhadoAmbientes telhadoParam telhadoBorda tesoura terca telha platibanda madeira pergolado deck chapasFitas inserirModulo rodape paredecebola bloco planoCorte listaCorte forroEstrutura noTrelica mesa cebola sanca sondagem insumo estoque graute"
+    ma: "telhado telhadoAuto telhadoAmbientes telhadoParam telhadoBorda tesoura terca telha platibanda madeira pergolado deck chapasFitas inserirModulo rodape paredecebola bloco planoCorte listaCorte forroEstrutura noTrelica mesa cebola sanca sondagem insumo estoque graute armadura"
   };
   var COR = {}; (function () { for (var k in COR_NOMES) { var l = COR_NOMES[k].split(" "); for (var i = 0; i < l.length; i++) COR[l[i]] = k; } })();
 

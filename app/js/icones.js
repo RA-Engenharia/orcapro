@@ -278,6 +278,7 @@
     sondagem: "n:M1.5 4.5h13 M2.5 7.5l2-2 M12.5 7.5l2-2|k:M8.5 1.5v11 M6.5 10.5l2 3 2-3",
     colarAlinhado: "n:M3.5 2.5h9v12h-9z|k:M5.5 6.5h5 M5.5 9.5h5 M5.5 12.5h5|s:M6 1h4v3h-4z",
     viga: "n:M1.5 14.5v-7 M14.5 14.5v-7|k:M1.5 4.5h13v3h-13z|kf:M1.5 4.5h13v3h-13z",
+    armadura: "n:M1.5 1.5h13v13h-13z|k:M4.5 4.5h7v7h-7z|ks:M5 5h2v2h-2z M9 5h2v2h-2z M5 9h2v2h-2z M9 9h2v2h-2z",
     graute: "n:M1.5 4.5h13v7h-13z M5.5 4.5v7 M10.5 4.5v7|kf:M5.5 4.5h5v7h-5z|k:M5.5 4.5h5v7h-5z",
     projetoEstrutural: "n:M1.5 1.5h13v13h-13z|k:M4.5 4.5h7v7h-7z|s:M3 3h3v3h-3z M10 3h3v3h-3z M3 10h3v3h-3z M10 10h3v3h-3z",
     forroEstrutura: "n:M1.5 2.5h13 M3.5 2.5v5 M8.5 2.5v5 M13.5 2.5v5 M1.5 12.5h13|k:M2.5 7.5h2v3h-2z M7.5 7.5h2v3h-2z M12.5 7.5h2v3h-2z|kf:M2.5 7.5h2v3h-2z M7.5 7.5h2v3h-2z M12.5 7.5h2v3h-2z",

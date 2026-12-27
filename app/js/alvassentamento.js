@@ -176,8 +176,12 @@
         vs.push(o);
         if (opts.soCusto) return;
         function enche(a0, b0) { if (b0 - a0 > 0.015) { enchimentos.push({ vao: iv, x0: r4(x0), x1: r4(x1), y0: r4(a0), y1: r4(b0) }); return Math.round((b0 - a0) * 100); } return 0; }
+        /* VIGA DE CONCRETO no lugar da canaleta (js/alvvergaconc.js, escolhida no quadro Conferir): os blocos param no apoio dela; não há enchimento nem canaleta */
+        if (v.concreto && num(v.concreto.h, 0) > 0 && y1 < H - 0.05) {
+          o.conc = { x0: r4(Math.max(x0 - num(v.concreto.ap, 0), faceDe(parede.ini, false))), x1: r4(Math.min(x1 + num(v.concreto.ap, 0), faceDe(parede.fim, true))), y0: r4(y1), y1: r4(Math.min(H, y1 + num(v.concreto.h, 0))) };
+        }
         /* a VERGA é a 1ª fiada INTEIRA acima do vão: canaleta serrada na altura não tem onde pôr o ferro. O que sobra até ela é enchimento, e o aviso diz a altura que fecha. */
-        if (y1 < H - 0.02) {
+        if (y1 < H - 0.02 && !o.conc) {
           fiadas.forEach(function (f) { if (!o.verga && f.y >= y1 - 0.015) o.verga = f; });
           if (o.verga) {
             var e1 = enche(y1, o.verga.y - j);
@@ -193,6 +197,8 @@
           }
         }
       });
+      /* até onde a viga pode ir na ponta: a face da parede que cruza (na ponta livre, o fim da parede) */
+      function faceDe(p, fim) { var s = p && p.tipo && p.tipo !== "livre" ? num(p.t, l) / 2 : 0; return fim ? L - s + num(p && p.d, 0) * (s ? 1 : 0) : s - num(p && p.d, 0) * (s ? 1 : 0); }
       function ponta(p, par, fim) {
         var L0 = fim ? L : 0, s = fim ? 1 : -1, e, tipo, pc = null;
         if (p && p.fiadas) { e = p.fiadas[par].e; tipo = p.fiadas[par].tipo; pc = p.fiadas[par].peca; }
@@ -205,6 +211,7 @@
         var A = ponta(parede.ini, par, false), B = ponta(parede.fim, par, true);
         vs.forEach(function (o, i) {
           if (Math.min(yt, o.y1) - Math.max(yb, o.y0) > 0.015) { cortes.push([mm(o.x0), mm(o.x1), "vao"]); proib.push([mm(o.x0), mm(o.x1)]); sig.push("v" + i); }
+          if (o.conc && Math.min(yt, o.conc.y1) - Math.max(yb, o.conc.y0) > 0.015) { cortes.push([mm(o.conc.x0), mm(o.conc.x1), "vao"]); proib.push([mm(o.conc.x0), mm(o.conc.x1)]); sig.push("k" + i); }
           if (o.verga === f || o.contra === f) { var ap = o.verga === f ? o.ap.verga : o.ap.contraverga; proib.push([mm(o.x0 - ap), mm(o.x1 + ap)]); sig.push("g" + i); }
         });
         arr(parede.interrupcoes).forEach(function (it) { if (it.paridade == null || it.paridade === par) cortes.push([mm(num(it.x0)), mm(num(it.x1)), "junta"]); });
@@ -268,6 +275,7 @@
           if (g[0] === "verga" && o.x1 - o.x0 > 2.40) vg.viga = true;
           vergas.push(vg);
         });
+        if (o.conc) vergas.push({ tipo: "verga", vao: iv, x0: o.conc.x0, x1: o.conc.x1, y0: o.conc.y0, y1: o.conc.y1, modo: "concreto", viga: true, apoio: r4(Math.min(o.x0 - o.conc.x0, o.conc.x1 - o.x1)), fonte: "cálculo da viga de concreto", comprimento: r4(o.conc.x1 - o.conc.x0) });
       });
     }
     /* o bloco vira a canaleta do mesmo comprimento; sem ela na família, sai da canaleta de 39 serrada (peça prevista, não é "fora de modulação") */
@@ -314,7 +322,12 @@
       var ap = apoios(fam, { x0: x0, x1: x1 });
       var modo = (fam.grupo === "concreto" || fam.grupo === "ceramico_estrutural") ? "canaleta" : ((x1 - x0) <= 1.5 ? "premoldada" : "moldada");
       /* verga: do topo do vão até a 1ª linha de fiada acima de y1 + 10 cm */
-      if (y1 < H - 0.02) {
+      var vcH = v.concreto ? num(v.concreto.h, 0) : 0;
+      if (vcH > 0 && y1 < H - 0.05) {   /* viga de concreto escolhida no quadro Conferir (família fora da malha: mesma regra da estrutural) */
+        var vcA = num(v.concreto.ap, 0), vcI = parede.ini && parede.ini.tipo && parede.ini.tipo !== "livre" ? num(parede.ini.t, l) / 2 : 0, vcF = parede.fim && parede.fim.tipo && parede.fim.tipo !== "livre" ? num(parede.fim.t, l) / 2 : 0;
+        var vk = { tipo: "verga", vao: iv, x0: r4(Math.max(x0 - vcA, vcI)), x1: r4(Math.min(x1 + vcA, L - vcF)), y0: r4(y1), y1: r4(Math.min(H, y1 + vcH)), modo: "concreto", viga: true, fonte: "cálculo da viga de concreto" };
+        vk.apoio = r4(Math.min(x0 - vk.x0, vk.x1 - x1)); vk.comprimento = r4(vk.x1 - vk.x0); vergas.push(vk); obst.push({ x0: vk.x0, x1: vk.x1, y0: vk.y0, y1: vk.y1, tipo: "verga" });
+      } else if (y1 < H - 0.02) {
         var yv1 = null;
         for (var q = 0; q < fiadas.length; q++) { var ft = fiadas[q].y + fiadas[q].a; if (ft >= y1 + (modo === "canaleta" ? Math.min(H_VERGA_MIN, a) : H_VERGA_MIN) - 1e-6) { yv1 = ft; break; } }
         if (yv1 == null) yv1 = Math.min(H, y1 + H_VERGA_MIN);
@@ -611,7 +624,9 @@
     var esp = fam.espCm <= 10 ? 10 : (fam.espCm <= 15 ? 15 : 20);
     var VS = U.VERGA_SINAPI;
     var mVerga = 0, mContra = 0, porModo = {};
+    var viga = 0;
     res.vergas.forEach(function (v) {
+      if (v.modo === "concreto") { viga += v.comprimento; return; }   /* viga de concreto armado: não é verga por metro */
       var modo = v.modo === "canaleta" ? "canaleta" : (v.tipo === "verga" ? (v.vaoLargo ? "moldada" : v.modo) : "premoldada");
       var cod = (VS[modo] || VS.premoldada)[v.tipo][esp];
       var k = v.tipo + "|" + cod;
@@ -638,6 +653,7 @@
       if (g.tipo === "contraverga" && temContra) return;
       linha(g.cod, g.m, g.tipo + " (m)");
     });
+    if (viga > 0) avisos.push("Viga de concreto sobre vão (" + viga.toFixed(2).replace(".", ",") + " m): concreto, fôrma e aço estão no caderno de montagem.");
     if (temVerga && mVerga) avisos.push("A parede já tem verga no orçamento: a do assentamento não entra de novo.");
     if (temContra && mContra) avisos.push("A parede já tem contraverga no orçamento: a do assentamento não entra de novo.");
     if (res.encunhamento && fam.funcao === "vedacao" && !temEnc) linha(U.ENCUNHAMENTO_SINAPI, res.encunhamento.comprimento, "encunhamento (m)");

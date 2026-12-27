@@ -47,7 +47,9 @@
     (av.solidos || []).forEach(function (s) {
       por([s.forma, s.material, s.cor || "", s.transparencia || 0, r4(s.x), r4(s.y), r4(s.z), r4(s.rot), r4(s.dx), r4(s.dy), r4(s.dz), r4(s.raio), r4(s.altura), s.eixo || "", s.plano || ""].join(","));
       if (s.contorno) por(JSON.stringify(s.contorno));
-      if (s.v) { var n = s.v.length, p = Math.max(1, Math.floor(n / 96)), k = []; for (var i = 0; i < n; i += p) k.push(r4(s.v[i])); por(n + "/" + (s.f ? s.f.length : 0) + "/" + k.join(",")); }
+      /* ⚠ o passo da amostra nunca é múltiplo de 3: com passo 21 só o X era lido, e duas torneiras de mesma largura e alturas diferentes (Docol
+         Lóggica baixa e alta) saíam com a MESMA foto */
+      if (s.v) { var n = s.v.length, p = Math.max(1, Math.floor(n / 96)), k = []; if (p % 3 === 0) p++; for (var i = 0; i < n; i += p) k.push(r4(s.v[i])); por(n + "/" + (s.f ? s.f.length : 0) + "/" + k.join(",")); }
       if (s.marca) por(JSON.stringify(s.marca));
     });
     return (av.solidos || []).length + ":" + (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);

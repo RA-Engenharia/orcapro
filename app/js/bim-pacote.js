@@ -1968,7 +1968,10 @@ var L = SB.vetor(ord.map(function (k) { return els[k]; }), { O: [T.x, T.y, T.z],
 return L.map(function (q) { return { seg: [q.seg[0] * sR + o.uT, q.seg[1] * sU + o.vT, q.seg[2] * sR + o.uT, q.seg[3] * sU + o.vT], ifc: q.ifc, papel: q.papel, veu: q.veu, cor: cor[q.id] || null }; });
 }
 S._detFocoMutante = false;
-S._fotoIso = function (o) { return o && o.detalhe && !S._detFocoMutante ? focoSem(function () { return fotoIso0(o); }) : fotoIso0(o); };
+S._fotoIso = function (o) {
+var foto = function () { return o && o.detalhe && !S._detFocoMutante ? focoSem(function () { return fotoIso0(o); }) : fotoIso0(o); };
+return S._arm3d ? S._arm3d.paraDesenho(foto) : foto();
+};
 var fotoIso0 = function (o) {
 var W = Math.max(400, Math.min(4096, Math.round(+o.largura || 2200))), du = o.u1 - o.u0, dv = o.v1 - o.v0;
 if (!(du > 0 && dv > 0)) return { ok: false, erro: 'recorte vazio' };
@@ -5124,6 +5127,7 @@ sig = (sig * 33 + (m.visible === false ? 1 : 2)) | 0;
 sig = (sig * 33 + (m.material ? m.material.id : 0)) | 0;
 if (m.userData._solta) sig = (sig * 33 + 7) | 0;
 if (m.visible === false || misto) continue;
+if (m.userData._arm3d) continue;
 var base = m.userData.matOrig ? m.userData.matOrig.id : 0;
 var op = (m.material && m.material.transparent) ? m.material.opacity : 1;
 if (porMat[base] === undefined) porMat[base] = op;
@@ -5159,7 +5163,7 @@ _reaplicarAparencia(ag);
 function _ehRealce(mat) {
 return !!(mat && mat.emissive && (mat.emissive.r > 0.002 || mat.emissive.g > 0.002 || mat.emissive.b > 0.002));
 }
-function _desenhaPorSi(m) { return !!(m && (_ehRealce(m.material) || (m.userData && (m.userData._solta || m.userData.famPremium)))); }
+function _desenhaPorSi(m) { return !!(m && (_ehRealce(m.material) || (m.userData && (m.userData._solta || m.userData.famPremium || m.userData._arm3d)))); }
 function _comTextura(ref) {
 var mt = ref.material;
 return !!(mt && (mt === ref.userData.matOrig || (mt.userData && mt.userData.tex)));
@@ -9361,7 +9365,8 @@ return acima;
 function vista2d(def) {
 var BMU = window.BimMateriaisUI, A3 = window.AlvAssentamento3D;
 var corpo = function () { return vista2dCorpo(def); };
-var semBlocos = (A3 && typeof A3.paraDesenho === 'function') ? function () { return A3.paraDesenho(corpo); } : corpo;
+var semFerro = S._arm3d ? function () { return S._arm3d.paraDesenho(corpo); } : corpo;
+var semBlocos = (A3 && typeof A3.paraDesenho === 'function') ? function () { return A3.paraDesenho(semFerro); } : semFerro;
 if (BMU && typeof BMU.emLote === 'function') return BMU.emLote(semBlocos);
 return semBlocos();
 }
@@ -11800,10 +11805,10 @@ var FAM_PBR = {
 'lanterna vermelha': { cor: 0xa0161a, rug: 0.15, met: 0, cc: 1, ccr: 0.03 }, 'plástico preto': { cor: 0x232427, rug: 0.6, met: 0 }, 'vidro automotivo': { cor: 0x1c242c, rug: 0.04, met: 0.3, op: 0.86, cc: 1, ccr: 0.02 }, 'placa branca': { cor: 0xf2f2ee, rug: 0.5, met: 0 },
 'pvc cinza tigre': { cor: 0x55606e, rug: 0.5, met: 0, cc: 0.15, ccr: 0.4 }, 'pvc cinza amanco': { cor: 0x8a8e92, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'pvc bege amanco': { cor: 0x989b7c, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'tampa bege amanco': { cor: 0x9c8f72, rug: 0.55, met: 0 }, 'tampa preta tigre': { cor: 0x1f2124, rug: 0.62, met: 0 },
 'metal cromado acetinado': { cor: 0xf2f4f6, rug: 0.3, met: 0.85 },
-'vermelho': { cor: 0xb3201f, rug: 0.45, met: 0.1, cc: 0.3, ccr: 0.25 }, 'polietileno verde': { cor: 0x2f7d34, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 },
+'vermelho': { cor: 0xb3201f, rug: 0.45, met: 0.1, cc: 0.3, ccr: 0.25 }, 'azul marinho': { cor: 0x14205a, rug: 0.4, met: 0.05, cc: 0.3, ccr: 0.25 }, 'polietileno verde': { cor: 0x2f7d34, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 },
 'polietileno amarelo': { cor: 0xe0b114, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 }, 'metal preto': { cor: 0x1f2124, rug: 0.4, met: 0.3, cc: 0.3, ccr: 0.3 },
 'alumínio fundido': { cor: 0xc3c7cc, rug: 0.38, met: 0.9 }, 'preto': { cor: 0x222428, rug: 0.5, met: 0 }, 'inox': { cor: 0xc6cacf, rug: 0.38, met: 1 }, 'aço inox': { cor: 0xc6cacf, rug: 0.38, met: 1 },
-'latão': { cor: 0xc9a24a, rug: 0.28, met: 1 }, 'plástico': { cor: 0xd6d8da, rug: 0.45, met: 0 }, 'pvc': { cor: 0xece9e1, rug: 0.5, met: 0 }, 'pvc marrom': { cor: 0x6a5442, rug: 0.5, met: 0 }, 'laranja': { cor: 0xe8891c, rug: 0.5, met: 0 },
+'latão': { cor: 0xc9a24a, rug: 0.28, met: 1 }, 'plástico': { cor: 0xd6d8da, rug: 0.45, met: 0 }, 'pvc': { cor: 0xece9e1, rug: 0.5, met: 0 }, 'pvc marrom': { cor: 0x6a5442, rug: 0.5, met: 0 }, 'pvc série reforçada': { cor: 0x9da39c, rug: 0.42, met: 0 }, 'pvc bege claro amanco': { cor: 0xb9b4a5, rug: 0.45, met: 0 }, 'inox polido': { cor: 0x969a9f, rug: 0.24, met: 1 }, 'pvc cinza claro amanco': { cor: 0xbcbeba, rug: 0.45, met: 0 }, 'laranja': { cor: 0xe8891c, rug: 0.5, met: 0 },
 'polietileno azul': { cor: 0x1d5fae, rug: 0.42, met: 0, cc: 0.25, ccr: 0.3 }, 'ferro fundido': { cor: 0x3a3d42, rug: 0.55, met: 0.5 },
 'água': { cor: 0xc9dbe2, rug: 0.04, met: 0, cc: 1, ccr: 0.02 },
 'fibra azul': { cor: 0x2f86c4, rug: 0.3, met: 0, cc: 0.6, ccr: 0.12 }, 'borda da piscina': { cor: 0xf1f0ea, rug: 0.4, met: 0, cc: 0.3, ccr: 0.2 },
@@ -11905,7 +11910,7 @@ return m;
 var FAM_CORES = { madeira: 0xb88a5a, 'alumínio': 0xc9ced6, aluminio: 0xc9ced6, vidro: 0x9fd3f0, concreto: 0xa9b0b8, granito: 0x4a4a4a,
 inox: 0xd0d4d8, 'louça branca': 0xf4f4f2, 'mdf branco': 0xf1f1ef, 'polietileno azul': 0x2c6fbf, metal: 0x8a8f96, 'aço': 0x8a8f96,
 'metal cromado': 0xcfd3d8, 'aço inox': 0xd0d4d8, pvc: 0xe6e3d6, polietileno: 0x2c6fbf, 'ferro fundido': 0x3b3f45, branco: 0xf1f1ee, 'plástico': 0xdfe1e3,
-vermelho: 0xc62828, azul: 0x2c6fbf, preto: 0x24262a, 'cinza escuro': 0x5a5f66, 'cinza claro': 0xc9ccd0, latao: 0xb89b47, 'latão': 0xb89b47, brita: 0x9a9a96,
+vermelho: 0xc62828, azul: 0x2c6fbf, 'azul marinho': 0x14205a, preto: 0x24262a, 'cinza escuro': 0x5a5f66, 'cinza claro': 0xc9ccd0, latao: 0xb89b47, 'latão': 0xb89b47, brita: 0x9a9a96,
 'alumínio branco': 0xf2f2ef, 'alumínio preto': 0x2a2c2f, 'alumínio bronze': 0x6e5a48 };
 function famMat(nome) {
 var k = String(nome || '').toLowerCase().trim();
@@ -12902,6 +12907,7 @@ if (S._p11) S._p11.aposRebuild(st);
 if (S._emb) S._emb.aposRebuild(st);
 if (S._bkx) S._bkx.aposRebuild(st);
 if (S._alv) S._alv.aposRebuild(st);
+if (S._arm3d) { try { S._arm3d.aposRebuild(st); } catch (eArm) { try { console.warn('[armadura 3D]', eArm); } catch (_c) {} } }
 if (S._metc) S._metc.aposRebuild(st);
 if (S._cot) S._cot.aposRebuild(st);
 if (window.BimInstUI && BimInstUI.aoMudarModelo) BimInstUI.aoMudarModelo();
@@ -14301,6 +14307,9 @@ S._andaime3d = (window.Andaime3D && Andaime3D.montar3d) ? Andaime3D.montar3d({ T
 nivel: function (fam) { var fn = famNivelDe(fam); return fn ? fn.nivel : 'alto'; },
 planta: function (sim) { return window.FamiliasMob && FamiliasMob.linhasPlanta ? FamiliasMob.linhasPlanta(sim) : []; },
 uv: function (nome) { return window.FamiliasAndaimeM && String(nome).toLowerCase() === FamiliasAndaimeM.MATERIAL_PERFURADO ? FamiliasAndaimeM.uvPerfurado : null; } }) : null;
+S._arm3d = (window.BimArmadura3D && BimArmadura3D.montar3d) ? BimArmadura3D.montar3d({
+THREE: THREE, S: S, edit: edit, vaos: function (st) { return BimEdit.vaosDasParedes(st, famAval); }
+}) : null;
 S._alv = (window.AlvAssentamento3D && AlvAssentamento3D.montar3d) ? AlvAssentamento3D.montar3d({
 THREE: THREE, S: S, edit: edit, scene: scene, vaos: function (st) { return BimEdit.vaosDasParedes(st, famAval); }
 }) : null;
@@ -18417,7 +18426,7 @@ if (S && S._editOpExterna && o && ['tabela', 'tabelaApagar', 'identificar', 'des
 if (o && window.BimGrupos && BimGrupos.redirecionar && S && S.edit && S.edit.estado) o = BimGrupos.redirecionar(o, S.edit.estado);
 if (!S || !S._editOpExterna || !o || ['ajustar', 'renomear', 'apagar', 'mover', 'eixo', 'ajustarTipo', 'marcar', 'forro', 'ambiente', 'ajustarAmbiente', 'separador', 'delimitar', 'ambienteRegra', 'fases', 'grupo', 'opcoes',
 'topossolido', 'subregiao', 'plataforma', 'divisa', 'implantacao', 'compTerreno', 'rotuloCurvas',
-'telhado', 'borda', 'fundacao', 'graute', 'rodape'].indexOf(o.op) < 0 && !(window.BimAnotP7 && BimAnotP7.ehOp(o.op)) && !(window.BimCotas && BimCotas.ehOp(o.op)) && !(window.BimModeloVista && BimModeloVista.ehOp && BimModeloVista.ehOp(o.op))) return false;
+'telhado', 'borda', 'fundacao', 'graute', 'rodape', 'armadura'].indexOf(o.op) < 0 && !(window.BimAnotP7 && BimAnotP7.ehOp(o.op)) && !(window.BimCotas && BimCotas.ehOp(o.op)) && !(window.BimModeloVista && BimModeloVista.ehOp && BimModeloVista.ehOp(o.op))) return false;
 if (!BimEdit.sanear([o]).length) return false;
 S._editOpExterna(o); return true;
 },

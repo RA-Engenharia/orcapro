@@ -159,6 +159,13 @@
     });
     return { M: M, V: Math.max(R1, R2), R1: R1, R2: R2 };
   }
+  /* VIGA DE CONCRETO no lugar da canaleta (js/alvvergaconc.js). As alturas param no topo de uma fiada (20 cm); a última vai até a laje quando sobra menos de 10 cm */
+  function VC() { return dep("AlvVergaConc", "./alvvergaconc.js"); }
+  function alturasDaViga(y1, H) {
+    var k0 = Math.ceil((y1 - 0.025) / 0.20 - 1e-9), l = [], i, top; for (i = 1; i <= 5; i++) { top = 0.20 * (k0 + i); if (top > H + 0.006) break; if (H - top < 0.10) top = H; if (top - y1 >= 0.19 && l.indexOf(r3(top - y1)) < 0) l.push(r3(top - y1)); if (top === H) break; } return l;
+  }
+  /* o apoio de cada lado: múltiplo do meio bloco a partir de 30 cm; sem lugar para isso, o que houver, nunca menos de 20 cm */
+  function apoiosDaViga(disp, mod) { var l = [], i; for (i = 1; i <= 8; i++) { var a = r3(mod * i); if (a >= 0.30 - 1e-6 && a <= 0.80 + 1e-6 && a <= disp + 0.005) l.push(a); } if (!l.length && disp >= 0.20 - 1e-6) l.push(Math.floor(disp * 100 + 1e-6) / 100); return l; }
   /* ESTRIBO MÍNIMO da viga de duas fiadas ou mais ([B] 9.3, p. 66: 0,07% de b·s com graute de 15 MPa a 0,14% com 40, interpolando; uma fiada dispensa, p. 91). cm²/m */
   function estriboMinimo(b, fgk) { var f = Math.max(15, Math.min(40, fgk)); return (0.0007 + 0.0007 * (f - 15) / 25) * b * 1e4; }
   /* bitola e passo do estribo de um ramo: passo até d/2 e menor que 40 cm ([B] p. 95) */
@@ -245,7 +252,7 @@
           var m = PS[e[q[4]]].t / 2; if (e[q[1]] < w.E.L / 2) ini = Math.max(ini, m); else fim = Math.min(fim, w.E.L - m);
         });
       });
-      var vs = arr(w.vaos).map(function (v) { return { id: v.id, x0: Math.max(0, num(v.x0, 0)), x1: Math.min(w.E.L, num(v.x1, 0)), y0: num(v.y0, 0), y1: num(v.y1, w.H) }; })
+      var vs = arr(w.vaos).map(function (v) { return { id: v.id, x0: Math.max(0, num(v.x0, 0)), x1: Math.min(w.E.L, num(v.x1, 0)), y0: num(v.y0, 0), y1: num(v.y1, w.H), concreto: v.concreto || null }; })
         .filter(function (v) { return v.x1 - v.x0 > 0.01; }).sort(function (a, b) { return a.x0 - b.x0; });
       w.vs = vs; w.tr = [];
       var s = ini;
@@ -717,13 +724,14 @@
         var a = v.x1 - v.x0, acima = w.H - v.y1, c = R.pavimentos[w.pav].bloco, ant = w.vs[iv - 1], seg = w.vs[iv + 1], quem = "Parede " + nomeW(w) + ", " + pvn + ", vão de " + br(a, 2) + " m";
         /* as cargas dentro do vão, cada uma no seu lugar (s ao longo da parede) */
         var dist = [], conc = [], gT = 0, qT = 0, cheiaEmCima = false, pesada = false;
+        function temArco(r) { return r.cheio0 <= v.x0 - 0.30 + 1e-6 && r.cheio1 >= v.x1 + 0.30 - 1e-6 && r.H >= a / 2; }   /* parede inteira em cima, com 30 cm de apoio de cada lado e altura para o arco */
         function faixa(s0, s1, g, q, local) { s0 = Math.max(v.x0, s0); s1 = Math.min(v.x1, s1); if (s1 - s0 < 1e-6) return; dist.push({ a: s0, b: s1, g: g, q: q, local: !!local }); gT += g * (s1 - s0); qT += q * (s1 - s0); }
         faixa(v.x0, v.x1, w.gm * Math.max(0, acima) + grauteCinta(w.t), 0);
         ((linha[iw] || {}).l || []).forEach(function (r) { if (r.s1 > r.s0 + 1e-9) { faixa(r.s0, r.s1, r.g / (r.s1 - r.s0), r.q / (r.s1 - r.s0)); return; } if (r.s > v.x0 && r.s < v.x1) { conc.push(r); gT += r.g; qT += r.q; if (r.ponto) pesada = true; } });
         sobre[iw].forEach(function (r) { faixa(r.s0, r.s1, r.w, 0); });
         recebe[iw].forEach(function (r) {
           if (Math.min(r.s1, v.x1) - Math.max(r.s0, v.x0) < 1e-6) return;
-          if (r.cheio0 <= v.x0 - 0.30 + 1e-6 && r.cheio1 >= v.x1 + 0.30 - 1e-6 && r.H >= a / 2) { cheiaEmCima = true; for (var i = 0; i < 10; i++) { var u = (i + 0.5) / 10; faixa(v.x0 + a * i / 10, v.x0 + a * (i + 1) / 10, r.gm * a * Math.min(u, 1 - u), 0); } }   /* o arco leva o resto para os lados: fica o triângulo de 45° */
+          if (temArco(r)) { cheiaEmCima = true; for (var i = 0; i < 10; i++) { var u = (i + 0.5) / 10; faixa(v.x0 + a * i / 10, v.x0 + a * (i + 1) / 10, r.gm * a * Math.min(u, 1 - u), 0); } }   /* o arco leva o resto para os lados: fica o triângulo de 45° */
           else { pesada = true; faixa(r.s0, r.s1, r.G / (r.s1 - r.s0), r.Q / (r.s1 - r.s0), true); }
         });
         if (acima < 0.19 - 0.006) {
@@ -749,8 +757,34 @@
           melhor = { ok: vg.ok && !!bar && ct.ok && (nf > 1 ? !!est : !ct.asw), motivo: vg.motivo || (!bar ? "armadura não cabe em duas barras" : (!ct.ok ? "o cortante passa do limite da alvenaria" : (ct.asw && nf === 1 ? "precisa de estribo" : (nf > 1 && !est ? "o estribo não cabe" : null)))), fiadas: nf, h: h, d: dd, L: L, Md: Md, Vd: Vd, x: vg.x, z: vg.z, AsCalc: vg.As, AsMin: vg.AsMin, As: As, barras: bar, corte: ct, estribo: est, aswMin: aswMin, vigaParede: vp };
           if (!melhor.ok && nf === n && vg.ok && bar && ct.ok && est) { melhor.ok = true; melhor.motivo = null; }   /* esgotou a altura: fica com estribo */
         }
-        melhor.parede = w.id; melhor.nome = nomeW(w); melhor.pav = w.pav; melhor.vao = a; melhor.x0 = v.x0; melhor.x1 = v.x1; melhor.y1 = v.y1; melhor.janela = v.y0 > 0.05; melhor.g = gT / a; melhor.q = qT / a; melhor.apoio = precisa; melhor.apoioDisponivel = menor; melhor.arco = cheiaEmCima; melhor.cargaLocal = pesada;
-        R.vergas.push(melhor); if (!melhor.ok) erro("Verga do vão de " + br(a, 2) + " m da parede " + melhor.nome + " (" + pvn + "): " + (melhor.motivo || "não passa") + ". Suba a verga, reduza o vão ou use viga de concreto." + (melhor.cargaLocal ? " Se a parede de cima foi desenhada em pedaços que se encontram sobre este vão, desenhe como uma parede só: a carga dela passa a ir para os lados." : ""));
+        /* o que já desce em cima do apoio da viga (kN de cálculo): a parede, a laje e o andar de cima naquele pedaço, mais a metade do que o arco tira do vão.
+           Para onde o arco joga essa sobra não há regra: conta toda dentro do apoio, a favor da segurança */
+        function noApoio(s0, s1) {
+          var N = gg * (w.gm * Math.max(0, acima) + grauteCinta(w.t)) * (s1 - s0); function em(r) { return Math.max(0, Math.min(r.s1, s1) - Math.max(r.s0, s0)); }
+          ((linha[iw] || {}).l || []).forEach(function (r) { var d = gg * r.g + gq * r.q; if (r.s1 > r.s0 + 1e-9) N += d * em(r) / (r.s1 - r.s0); else if (r.s >= s0 - 1e-6 && r.s <= s1 + 1e-6 && !(r.s > v.x0 && r.s < v.x1)) N += d; });
+          sobre[iw].forEach(function (r) { N += gg * r.w * em(r); });
+          recebe[iw].forEach(function (r) {
+            var d = (gg * r.G + gq * r.Q) / (r.s1 - r.s0); N += d * em(r);
+            if (Math.min(r.s1, v.x1) - Math.max(r.s0, v.x0) > 1e-6 && temArco(r)) N += Math.max(0, d * (Math.min(r.s1, v.x1) - Math.max(r.s0, v.x0)) - gg * r.gm * a * a / 4) / 2;
+          });
+          return N;
+        }
+        /* a viga de concreto: a escolhida no desenho é conferida com as medidas dela; na canaleta que não passa, fica a proposta para o botão Corrigir */
+        melhor.canaleta = { ok: melhor.ok, motivo: melhor.motivo, Md: melhor.Md };
+        if (!melhor.ok) { var hC = 0.20 * n - 0.01, dC = hC - (n === 1 ? 0.045 : 0.06); melhor.canaleta.MdLimite = VC() ? VC().limiteCanaleta(w.t, dC, 0.7 * c.fpkG / GAMA_M) : null; }
+        if (VC() && (v.concreto || !melhor.ok)) {
+          var livre = Math.min(ant ? (v.x0 - ant.x1) / 2 : v.x0 - presoNa(0), seg ? (seg.x0 - v.x1) / 2 : w.E.L - v.x1 - presoNa(w.E.L)), base = { a: a, t: w.t, gm: w.gm, gg: gg, gq: gq, uso: uso, fck: num(op.fckViga, 25), caa: num(op.caaViga, 2), sobAlvenaria: recebe[iw].some(function (r) { return Math.min(r.s1, v.x1) - Math.max(r.s0, v.x0) > 0.01; }), fd: 0.7 * parcial * c.fpk / GAMA_M, fdG: 0.7 * parcial * c.fpkG / GAMA_M, revest: num(w.revest, 0), esforcos: esforcos, sobreApoio: function (ap) { return Math.max(noApoio(v.x0 - ap, v.x0), noApoio(v.x1, v.x1 + ap)); }, nome: "VC",
+            dist: dist.map(function (r) { return { a: r.a - v.x0, b: r.b - v.x0, g: r.g, q: r.q, local: r.local }; }), conc: conc.map(function (r) { return { x: r.s - v.x0, g: r.g, q: r.q, ponto: r.ponto }; }) };
+          if (!v.concreto) melhor.proposta = resumoViga(VC().propor(base, alturasDaViga(v.y1, w.H), apoiosDaViga(livre, num(w.modulo, 0.20))));
+          else {
+            var vc = v.concreto.h > acima + 0.006 ? { ok: false, motivo: "a viga de concreto não cabe mais entre o vão e a laje" } : (v.concreto.ap > livre + 0.012 ? { ok: false, motivo: "o apoio da viga de concreto não cabe mais na parede" } : VC().propor(base, [v.concreto.h], [v.concreto.ap])), can = melhor.canaleta;
+            melhor = { tipo: "concreto", ok: vc.ok, motivo: vc.motivo, fiadas: Math.max(1, Math.round(v.concreto.h / 0.20)), h: v.concreto.h, d: vc.d, L: vc.Lef || a, Md: vc.Md || 0, Vd: vc.Vd || 0, barras: vc.barras || null, estribo: vc.estribo || null, viga: vc.ok ? vc : null, canaleta: can, apoioViga: v.concreto.ap };
+            if (!vc.ok) melhor.proposta = resumoViga(VC().propor(base, alturasDaViga(v.y1, w.H), apoiosDaViga(livre, num(w.modulo, 0.20)))); else if (vc.contato.graute) aviso(quem + ": o apoio da viga de concreto pede os furos de baixo grauteados até o chão, " + br(v.concreto.ap * 100, 0) + " cm de cada lado.");
+            if (vc.ok && can.ok) aviso(quem + ": a canaleta também passa aqui. A viga de concreto pode voltar a ser canaleta.");
+          }
+        }
+        melhor.vaoId = v.id == null ? null : v.id; melhor.parede = w.id; melhor.nome = nomeW(w); melhor.pav = w.pav; melhor.vao = a; melhor.x0 = v.x0; melhor.x1 = v.x1; melhor.y1 = v.y1; melhor.janela = v.y0 > 0.05; melhor.g = gT / a; melhor.q = qT / a; melhor.apoio = melhor.tipo === "concreto" ? melhor.apoioViga : precisa; melhor.apoioDisponivel = menor; melhor.arco = cheiaEmCima; melhor.cargaLocal = pesada;
+        R.vergas.push(melhor); if (!melhor.ok) erro("Verga do vão de " + br(a, 2) + " m da parede " + melhor.nome + " (" + pvn + "): " + (melhor.motivo || "não passa") + (melhor.tipo === "concreto" ? ". Refaça a viga, reduza o vão ou afaste o vão da ponta." : ". Suba a verga, reduza o vão ou use viga de concreto.") + (melhor.cargaLocal ? " Se a parede de cima foi desenhada em pedaços que se encontram sobre este vão, desenhe como uma parede só: a carga dela passa a ir para os lados." : ""));
       });
     });
 
@@ -772,7 +806,7 @@
     });
     R.laje = { area: LJ.area, g: LJ.total.g, q: LJ.total.q, continua: op.lajeContinua !== false }; R.vedacao = soma(veda, function (v) { return v; }); R.material = mat; R.parcial = parcial < 1; R.distribuicao = op.distribuicao === "isoladas" ? "isoladas" : "grupos"; R.psi0 = psi0; R.gama = gama; R.uso = uso;
     R.pesoGraute = { furoACada: FURO_A_CADA, parede: grauteParede(PS[0].t), cinta: grauteCinta(PS[0].t) };
-    R.naoVerificado = ["fundação (o relatório dá a carga por metro na base)", "as lajes, e o vão de parede que vai até a laje", "compressão localizada no apoio de verga e de viga", "colapso progressivo", "estabilidade global (γz)", vAtivo ? "fissuração em serviço" : "deslocamento e fissuração em serviço", "flexão da parede fora do plano: vento direto na parede e momento da laje que apoia de um lado só ou em balanço", "a platibanda como peça em balanço", "escada, reservatório e cobertura leve (arrancamento do vento): entram só como carga, se informados", "incêndio"];
+    R.naoVerificado = ["fundação (o relatório dá a carga por metro na base)", "as lajes, e o vão de parede que vai até a laje", "compressão localizada no apoio da verga de canaleta", "colapso progressivo", "estabilidade global (γz)", vAtivo ? "fissuração em serviço" : "deslocamento e fissuração em serviço", "flexão da parede fora do plano: vento direto na parede e momento da laje que apoia de um lado só ou em balanço", "a platibanda como peça em balanço", "escada, reservatório e cobertura leve (arrancamento do vento): entram só como carga, se informados", "incêndio"];
     if (!vAtivo) R.naoVerificado.unshift("o vento");
     R.ok = !R.erros.length;
     return R;
@@ -786,6 +820,8 @@
     var F2 = 0; if (k.lambda > 16) { var M2 = Nd * k.H * k.H / (3600 * k.t); F2 = M2 * coefJ(Nd / (k.A * k.fk * 1000)) / Math.max(0.1, 0.8 * k.L) * (k.L / k.t); Ft += F2; }
     return { As: Ft / (0.5 * FYD * 1000) * 1e4, Ft: Ft, Ft2: F2, xt: xt };
   }
+  /* o que o botão Corrigir precisa (o cálculo inteiro sai quando a viga entra no desenho) */
+  function resumoViga(r) { return r.ok ? { ok: true, h: r.h, ap: r.ap, w: r3(r.a), arm: r.arm, barras: r.barras, estribo: r.estribo, fck: r.fck, Md: r.Md, aproveitamento: r.aproveitamento } : { ok: false, motivo: r.motivo }; }
   function nomeW(w) { return String(w.nome || w.id); }
 
   /* ================================================================ DO MODELO PARA O CÁLCULO
@@ -829,12 +865,12 @@
         if (x1 - x0 > 0.5 && z1 - z0 > 0.5) { laje([{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], num(o.espLaje, 0.10), "laje suposta " + (i + 1)); out.avisos.push(pavs[i].nome + ": não há laje modelada sobre estas paredes. Usei o retângulo que envolve as paredes (" + br((x1 - x0) * (z1 - z0), 1) + " m²), laje de " + br(num(o.espLaje, 0.10) * 100, 0) + " cm. Modele a laje para o cálculo ficar exato. Se ali não houver laje (só telhado), o topo da parede fica solto e este resultado não vale."); }
       }
       p.l.forEach(function (w) {
-        var c = w.c, f = eixoCaixa(c), fam = o.familiaDe ? o.familiaDe(c) : null, t = (fam && o.larguraDe ? o.larguraDe(fam) : 0) || num(c.espessura, 0.14), V = arr(vaos && vaos[c.id] && vaos[c.id].aceitos), nome = "P" + (pars.length + 1);
+        var c = w.c, f = eixoCaixa(c), fam = o.familiaDe ? o.familiaDe(c) : null, t = (fam && o.larguraDe ? o.larguraDe(fam) : 0) || num(c.espessura, 0.14), V = arr(vaos && vaos[c.id] && vaos[c.id].aceitos), nome = "P" + (pars.length + 1), escV = VC() && c.graute && c.graute.vergas ? VC().lerEscolhas(c.graute.vergas) : {};
         out.paredes[c.id] = { pav: i, nome: nome, familia: fam, t: t };
         if (!w.temLaje && w.H - p.H > 0.25 && minhas.length) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") passa " + br(w.H - p.H, 2) + " m da altura da laje: a laje apoia no meio dela, e o trecho de cima entra só como peso. Para o vento nele, informe a medida em Platibanda. Conferir a cinta na altura da laje.");
         else if (!w.temLaje && Math.abs(w.H - p.H) > 0.25) out.avisos.push("Parede " + nome + " (" + pavs[i].nome + ") tem " + br(w.H, 2) + " m e o pavimento, " + br(p.H, 2) + " m: ela não chega à laje. Conferir se é estrutural.");
-        pars.push({ id: String(c.id), nome: nome, pav: i, a: f.a, b: f.b, t: t, altura: r3(w.H), revest: num(cg.revParede, Math.max(CARGAS.revParede, num(o.revestDe && o.revestDe(c), 0))), externa: false, soltoA: !!(c.vinculoSolto && c.vinculoSolto.a), soltoB: !!(c.vinculoSolto && c.vinculoSolto.b),
-          vaos: V.map(function (v) { return { id: v.id, x0: r3(num(v.x0, 0) + f.L / 2), x1: r3(num(v.x1, 0) + f.L / 2), y0: r3(num(v.y0, 0)), y1: r3(num(v.y1, w.H)) }; }) });
+        pars.push({ id: String(c.id), nome: nome, pav: i, a: f.a, b: f.b, t: t, altura: r3(w.H), modulo: fam && o.moduloDe ? o.moduloDe(fam) : null, revest: num(cg.revParede, Math.max(CARGAS.revParede, num(o.revestDe && o.revestDe(c), 0))), externa: false, soltoA: !!(c.vinculoSolto && c.vinculoSolto.a), soltoB: !!(c.vinculoSolto && c.vinculoSolto.b),
+          vaos: V.map(function (v) { return { id: v.id, x0: r3(num(v.x0, 0) + f.L / 2), x1: r3(num(v.x1, 0) + f.L / 2), y0: r3(num(v.y0, 0)), y1: r3(num(v.y1, w.H)), concreto: v.id != null && escV[v.id] ? escV[v.id] : null }; }) });
       });
     });
     var est = {}; L.forEach(function (c) { est[c.id] = 1; }); var lineares = [], nv = 0, vedTerreo = [];

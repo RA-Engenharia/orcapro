@@ -103,7 +103,11 @@
       H.livreTx(D, hor ? [m[0], m[1] + (m[1] >= cy ? of : -of)] : [m[0] + (m[0] >= cx && m[0] < ox + w * k - 12 ? 1 : -1) * (lg / 2 * k + A.largTexto(s, 3) / 2 + 2), m[1]], s, 3, ar4, { passo: 1, cor: "#0F4FA3" });
     });
     arr(R.blocos).forEach(function (b) { var p = P(b.p), dx = p[0] >= cx ? 1 : -1, dy = p[1] >= cy ? 1 : -1; H.livreTx(D, [p[0] + dx * (b.A / 2 * k + 6), p[1] + dy * (b.B / 2 * k + 3.5)], b.nome, 3, ar4, { passo: 1 }); });
-    D.cota(ox, oy + h * k, ox + w * k, oy + h * k, -16, cm(w)); D.cota(ox + w * k, oy, ox + w * k, oy + h * k, 18, cm(h));
+    /* a cadeia de eixos dos blocos, para locar as estacas; quando os eixos ficam perto demais para o número caber, a cadeia sai da folha e fica o quadro */
+    var LX = locacao(R), cx1 = LX ? eixos(LX.est, 0) : [], cz1 = LX ? eixos(LX.est, 1) : [], temX = cabe(cx1, k), temZ = cabe(cz1, k);
+    if (temX) cx1.forEach(function (v, i) { if (i) D.cota(ox + (cx1[i - 1] - l.x0) * k, oy + h * k, ox + (v - l.x0) * k, oy + h * k, -12, cm(v - cx1[i - 1])); });
+    if (temZ) cz1.forEach(function (v, i) { if (i) D.cota(ox + w * k, oy + (cz1[i - 1] - l.z0) * k, ox + w * k, oy + (v - l.z0) * k, 14, cm(v - cz1[i - 1])); });
+    D.cota(ox, oy + h * k, ox + w * k, oy + h * k, temX ? -19 : -16, cm(w)); D.cota(ox + w * k, oy, ox + w * k, oy + h * k, temZ ? 21 : 18, cm(h));
 
     /* à direita: os cortes e os quadros */
     A.tituloVista(D, xq, y, "ARMAÇÃO", "MEDIDAS EM CENTÍMETROS"); y += 16;
@@ -124,19 +128,38 @@
     if (R.tipo === "baldrame") {
       tab("VIGAS BALDRAMES", [{ t: "PAREDE", w: 24 }, { t: "SEÇÃO", w: 30 }, { t: "EMBAIXO", w: 38 }, { t: "EM CIMA", w: 38 }, { t: "ESTRIBO", w: 40 }, { t: "VÃO MAIOR", w: 30 }], R.pecas.map(function (p) { return [p.nome, cm(p.b) + " x " + cm(p.h), ds(p.inf), ds(p.sup), ds(p.estribo), cm(p.vao)]; }));
       var g = {}, o = []; R.blocos.forEach(function (b) { var ch = [b.A, b.B, b.h, b.estacas, b.ferro].join("|"); if (!g[ch]) { g[ch] = { b: b, n: [], r: 0 }; o.push(g[ch]); } g[ch].n.push(b.nome); g[ch].r = Math.max(g[ch].r, b.porEstaca); });
-      tab("BLOCOS", [{ t: "BLOCOS", w: 60 }, { t: "MEDIDAS", w: 40 }, { t: "ESTACAS", w: 40 }, { t: "CARGA POR ESTACA (kN)", w: 54 }], o.map(function (q) { return [q.n.length > 6 ? q.n.slice(0, 5).join(", ") + " +" + (q.n.length - 5) : q.n.join(", "), cm(q.b.A) + " x " + cm(q.b.B) + " x " + cm(q.b.h), q.b.estacas + " Ø" + cm(R.estaca.d) + (q.b.e ? " a cada " + cm(q.b.e) : ""), br(q.r, 0)]; }));
-      o.forEach(function (q) { y += D.textos(xq, y, [q.n.slice(0, 5).join(", ") + (q.n.length > 5 ? " e outros" : "") + ": " + q.b.ferro + "."], 2.5, { wmax: wQ - 4 }) + 1; }); y += 4;
+      tab("BLOCOS", [{ t: "BLOCOS", w: 60 }, { t: "MEDIDAS", w: 40 }, { t: "ESTACAS", w: 40 }, { t: "CARGA POR ESTACA (kN)", w: 54 }], o.map(function (q) { return [q.n.length > 5 ? q.n.length + " iguais ao " + q.n[0] : q.n.join(", "), cm(q.b.A) + " x " + cm(q.b.B) + " x " + cm(q.b.h), q.b.estacas + " Ø" + cm(R.estaca.d) + (q.b.e ? " a cada " + cm(q.b.e) : ""), br(q.r, 0)]; }));
+      o.forEach(function (q) { y += D.textos(xq, y, [q.n.join(", ") + ": " + q.b.ferro + "."], 2.5, { wmax: wQ - 4 }) + 1; }); y += 4;
     }
     if (R.tipo === "radier") tab("RADIER", [{ t: "CAMADA", w: 70 }, { t: "FERRO", w: 50 }, { t: "MOMENTO (kN·m/m)", w: 46 }], ["ix", "iz", "sx", "sz"].map(function (q) { var f = R.ferro[q]; return f ? [f.nome.toUpperCase(), ds(f), br(f.M, 1)] : ["-", "-", "-"]; }));
-    var Q = R.quant; tab("MATERIAIS DA FUNDAÇÃO", [{ t: "ITEM", w: 90 }, { t: "UN", w: 16 }, { t: "QUANTIDADE", w: 34 }], [["CONCRETO fck " + br(R.op.fck || 25, 0) + " MPa", "m³", br(Q.concreto, 2)], ["LASTRO DE CONCRETO MAGRO", "m³", br(Q.lastro, 2)], ["FÔRMA", "m²", br(Q.forma, 1)], ["AÇO CA-50 (COM 10% DE EMENDAS)", "kg", br(Q.aco, 0)]].concat(Q.estacas ? [["ESTACAS Ø" + cm(R.estaca.d), "UN", String(Q.estacas)]] : []));
-    D.textos(xq, y, notas(R), 2.5, { wmax: wQ - 4 });
+    var Q = R.quant; tab("MATERIAIS DA FUNDAÇÃO", [{ t: "ITEM", w: 90 }, { t: "UN", w: 16 }, { t: "QUANTIDADE", w: 34 }], [["CONCRETO fck " + br(R.op.fck || 25, 0) + " MPa", "m³", br(Q.concreto, 2)], ["LASTRO DE CONCRETO MAGRO", "m³", br(Q.lastro, 2)], ["FÔRMA", "m²", br(Q.forma, 1)], c.acoLista ? ["AÇO DA LISTA DE FERROS, COM 10% DE PERDA", "kg", br(c.acoLista * 1.1, 0)] : ["AÇO CA-50 (COM 10% DE EMENDAS)", "kg", br(Q.aco, 0)]].concat(Q.estacas ? [["ESTACAS Ø" + cm(R.estaca.d), "UN", String(Q.estacas)]] : []));
+    y += D.textos(xq, y, notas(R), 2.5, { wmax: wQ - 4 }) + 8;
+    /* LOCAÇÃO DAS ESTACAS: medida do eixo de cada estaca até a origem, em colunas lado a lado quando são muitas */
+    if (LX) {
+      var o0 = [ox + (LX.o[0] - l.x0) * k, oy + (LX.o[1] - l.z0) * k], linhas = LX.est.map(function (e) { return [e.nome, cm(e.x), cm(e.y)]; }), cols = [{ t: "ESTACA", w: 24 }, { t: "X", w: 22 }, { t: "Y", w: 22 }], altL = 4.6, livre = Math.max(6, Math.floor((ar.y + ar.h - y - 22) / altL)), nc = Math.max(1, Math.min(3, Math.floor((wQ + 4) / 72))), porC = Math.max(Math.min(livre, 14), Math.ceil(linhas.length / nc)), i0;
+      if (linhas.length <= livre * nc) {
+        D.linha(o0[0] - 7, o0[1], o0[0] + 7, o0[1], "MET-FINA"); D.linha(o0[0], o0[1] - 7, o0[0], o0[1] + 7, "MET-FINA");
+        D.texto(xq, y + 3, "LOCAÇÃO DAS ESTACAS", T.marca, { peso: 0.2 }); D.textos(xq, y + 6, ["Eixo da estaca, em centímetros. X para a direita e Y para baixo na folha, a partir do eixo da estaca " + LX.nomeO + "."], 2.5, { wmax: wQ - 4 });
+        for (i0 = 0; i0 * porC < linhas.length; i0++) D.tabela(xq + i0 * 72, y + 13, cols, linhas.slice(i0 * porC, (i0 + 1) * porC));
+      } else D.textos(xq, y, ["Locação das estacas: " + linhas.length + " eixos, pelas cotas da planta."], 2.5, { wmax: wQ - 4 });
+    }
     return { escala: "1:" + es };
   }
+  /* os eixos das estacas medidos a partir da estaca do canto de cima à esquerda (a mais perto dele) */
+  function locacao(R) {
+    if (!arr(R.blocos).length) return null; var es = [], m = 1e9, o = null;
+    R.blocos.forEach(function (b) { estacas(b).forEach(function (q, i) { es.push({ nome: b.estacas > 1 ? b.nome + (i ? "b" : "a") : b.nome, p: q, x: 0, y: 0 }); }); });
+    var l = limites(R); es.forEach(function (e) { var d = e.p[0] - l.x0 + e.p[1] - l.z0; if (d < m - 1e-6) { m = d; o = e; } });
+    es.forEach(function (e) { e.x = Math.round((e.p[0] - o.p[0]) * 1000) / 1000 + 0; e.y = Math.round((e.p[1] - o.p[1]) * 1000) / 1000 + 0; });
+    return { o: o.p, nomeO: o.nome, est: es };
+  }
+  function eixos(es, c) { var v = es.map(function (e) { return e.p[c]; }).sort(function (a, b) { return a - b; }), r = []; v.forEach(function (x) { if (!r.length || x - r[r.length - 1] > 0.02) r.push(x); }); return r; }
+  function cabe(v, k) { return v.length > 2 && v.every(function (x, i) { return !i || (x - v[i - 1]) * k >= 8; }); }
   function notas(R) {
     var o = R.op || {}, l = []; if (R.tipo !== "baldrame") l.push("Tensão admissível do solo: " + br(o.sigAdm, 0) + " kPa" + (R.origemSolo ? " (" + R.origemSolo + ")" : "") + ". O engenheiro confere o solo no fundo da vala antes de concretar."); else l.push("Carga admissível da estaca: " + br(o.estaca.carga, 0) + " kN" + (R.origemEstaca ? " (" + R.origemEstaca + ")" : "") + "." + (o.estaca.L ? " Comprimento previsto: " + br(o.estaca.L, 2) + " m." : ""));
     if (R.tipo === "corrida") l.push("Nos cantos, encontros e emendas de parede, dobrar ou emendar o ferro corrido 45 diâmetros para dentro da outra sapata: elas trabalham juntas."); l.push("Cobrimento de " + br(o.cob == null ? 4 : o.cob, 0) + " cm. Emenda dos ferros corridos fora dos vãos de porta."); l.push("Deixar as esperas dos furos com graute no lugar marcado na 1ª fiada."); return l;
   }
-  var X = { modos: modos, planta: planta, corte: corte, dadosCorte: dadosCorte, folha: folha, notas: notas, faixa: faixa, limites: limites };
+  var X = { modos: modos, planta: planta, corte: corte, dadosCorte: dadosCorte, folha: folha, notas: notas, faixa: faixa, limites: limites, locacao: locacao };
   global.AlvFundacaoDes = X;
   if (typeof module !== "undefined" && module.exports) module.exports = X;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

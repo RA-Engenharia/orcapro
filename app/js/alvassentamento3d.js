@@ -36,11 +36,12 @@
   function arr(v) { return Array.isArray(v) ? v : []; }
   function AU() { return global.AlvUnidades || null; }
   function AS() { return global.AlvAssentamento || null; }
+  function dep(n, a) { if (global[n]) return global[n]; if (typeof require === "function") { try { return require(a); } catch (e) {} } return null; }
   function AT() { return global.AlvTipos || null; }
 
   var CORES = {
     ceramico_vedacao: 0xb4613d, ceramico_vedacao_v: 0xb4613d, ceramico_estrutural: 0xa8593a, tijolo_macico: 0xb5683f,
-    tela: 0xb0127b, concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d,
+    tela: 0xb0127b, concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d, viga: 0xa7a49d,
     /* 30/11/2026: as unidades novas do catálogo (concreto celular, gesso, solo-cimento, vidro, cobogó) — mesmas cores do PC_MATS do bim.js */
     concreto_celular: 0xe7e4dc, gesso: 0xf2f0ea, solo_cimento: 0xb9845a, vidro: 0xcfe3e6, cobogo_ceramico: 0xb4613d, cobogo_concreto: 0x9c9a95
   };
@@ -108,11 +109,11 @@
       var F = U.familia(fam); if (!F) return;
       var f = frameDe(c), p1 = aMundo(f, -f.L / 2, 0), p2 = aMundo(f, f.L / 2, 0);
       var vr = vaosMap[c.id] || {}, ac = vr.aceitos || [];
-      var uI = U.unidade(F.pecas.inteiro);
+      var uI = U.unidade(F.pecas.inteiro), VC = dep("AlvVergaConc", "./alvvergaconc.js"), esc = VC && c.graute && c.graute.vergas ? VC.lerEscolhas(c.graute.vergas) : {};
       var alvJ = c.tipoParede && c.tipoParede.alv && Number(c.tipoParede.alv.junta) > 0 ? Number(c.tipoParede.alv.junta) / 1000 : null;
       lista.push({ c: c, f: f, fam: fam, l: uI.l, id: String(c.id), p1: { x: p1[0], y: p1[1] }, p2: { x: p2[0], y: p2[1] }, wN: nuC ? nuC.wN : 0, soNucleo: nuC ? nuC.mat3d : null, junta: alvJ,
                    entrada: { id: String(c.id), L: f.L, H: f.H, familia: fam, ini: { tipo: "livre" }, fim: { tipo: "livre" }, interrupcoes: [], fixas: [],
-                              vaos: ac.map(function (v) { return { tipo: num(v.y0, 0) < 0.05 ? "porta" : "janela", x0: num(v.x0, 0) + f.L / 2, x1: num(v.x1, 0) + f.L / 2, y0: num(v.y0, 0), y1: num(v.y1, 0) }; }),
+                              vaos: ac.map(function (v) { return { tipo: num(v.y0, 0) < 0.05 ? "porta" : "janela", x0: num(v.x0, 0) + f.L / 2, x1: num(v.x1, 0) + f.L / 2, y0: num(v.y0, 0), y1: num(v.y1, 0), concreto: v.id != null && esc[v.id] ? esc[v.id] : null }; }),
                               /* onde a laje chega de um lado só no topo: ali a cinta vai em canaleta J (só na estrutural) */
                               apoios: F.funcao === "estrutural" ? apoiosDaLaje(st, c) : [] } });
     });
@@ -185,6 +186,7 @@
       m[k] = new T.MeshStandardMaterial({ color: CORES[k], roughness: k === "graute" ? 0.95 : (k === "vidro" ? 0.15 : 0.88), metalness: 0, transparent: k === "vidro", opacity: k === "vidro" ? 0.55 : 1 });
     });
     estado.mats = m;
+    if (estado.opViga < 1) { m.viga.opacity = estado.opViga; m.viga.transparent = true; m.viga.depthWrite = false; }
     return m;
   }
 
@@ -228,6 +230,10 @@
     });
     /* a caixa de argamassa da fiada: onde há canaleta por cima dela, ela termina no pé da canaleta (a junta deitada fica) */
     arr(argamassa).forEach(function (a) {
+      /* ⚠ a ponta da faixa que cai na ponta de um bloco entra 5 mm, como na face: no mesmo plano as duas brigavam e o canto da casa e o
+         lado do vão tremiam em bege (27/12/2026). Onde a faixa encosta em outra parede ela continua até o fim */
+      var naPonta0 = false, naPonta1 = false; arr(pecas).forEach(function (p) { if (!(p.y > a.y0 - 1e-4 && p.y < a.y1 - 0.02)) return; if (Math.abs(p.x - a.x0) < 1e-3) naPonta0 = true; if (Math.abs(p.x + p.c - a.x1) < 1e-3) naPonta1 = true; });
+      if (a.x1 - a.x0 > 0.03) a = { x0: a.x0 + (naPonta0 ? 0.005 : 0), x1: a.x1 - (naPonta1 ? 0.005 : 0), y0: a.y0, y1: a.y1 };
       var seg = [];
       cans.forEach(function (c) {
         var p = c.p; if (!(p.y > a.y0 - 1e-4 && p.y < a.y1 - 0.02) || p.x + p.c < a.x0 + 1e-4 || p.x > a.x1 - 1e-4) return;
@@ -335,7 +341,9 @@
       var pre = preenchimento(r.pecas, r.argamassa, U);
       caixas(pre.argamassa, M.argamassa, lA);
       caixas(pre.juntas, M.argamassa);
-      caixas(r.vergas.filter(function (v) { return v.modo !== "canaleta"; }), M.verga, r.espessura);
+      caixas(r.vergas.filter(function (v) { return v.modo !== "canaleta" && v.modo !== "concreto"; }), M.verga, r.espessura);
+      /* viga de concreto do cálculo: material só dela, para o comando Armadura deixá-la translúcida (opaca, ela escondia o ferro do vão) */
+      caixas(r.vergas.filter(function (v) { return v.modo === "concreto"; }), M.viga, r.espessura);
       caixas(r.enchimentos || [], M.verga, r.espessura);   /* o que sobra entre o vão e a fiada inteira da verga ou da contraverga */
       /* o graute dentro da canaleta (verga, contraverga, respaldo) */
       caixas(pre.graute, M.graute);
@@ -467,6 +475,12 @@
       estado.grupos.forEach(function (g) { if (g.grupo && g.grupo.visible !== false) { trocas.push([g.grupo, g.grupo.visible]); g.grupo.visible = false; } });
       estado.escondidas.forEach(function (m) { if (m && m.visible === false && m.userData && m.userData._alvOculta === true && !m.userData._p10oculta) { trocas.push([m, false]); m.visible = true; } });
       try { return fn(); } finally { for (var i = trocas.length - 1; i >= 0; i--) trocas[i][0].visible = trocas[i][1]; }
+    },
+    /* comando Armadura (js/bimarmadura3d.js): op = opacidade da viga de concreto; null devolve a opaca */
+    verFerro: function (op) {
+      estado.opViga = op == null ? 1 : op; if (!estado.mats) return;
+      var v = estado.mats.viga, t = estado.opViga < 1; if (v.opacity === estado.opViga && v.transparent === t) return;
+      v.opacity = estado.opViga; v.transparent = t; v.depthWrite = !t; v.needsUpdate = true;
     },
     /* para o e2e: força o detalhe (ou o longe) sem mexer na câmera */
     forcarDetalhe: function (perto) { estado.grupos.forEach(function (g) { g.grupo.visible = !!perto; mostrarOriginal(g.id, !perto, g.soNucleo); }); }

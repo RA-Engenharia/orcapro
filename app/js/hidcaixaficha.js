@@ -29,7 +29,8 @@
     var f = HF() && HF().porId(fi.famId), base = String(fi.tipoId || "");
     function tem(id) { return !!f && f.tipos.some(function (t) { return t.id === id; }); }
     /* "-tg-ficha" = a medida oficial da Tigre que corrigiu a do nome (26/12/2026): é a que a caixa antiga passa a receber */
-    return tem(base + "-tg" + SUF) ? base + "-tg" + SUF : (tem(base + SUF) ? base + SUF : null);
+    /* "-tgc-ficha" (lote 14): o mesmo, com o Ø e a saída do desenho Tigre do corpo — vem primeiro */
+    return tem(base + "-tgc" + SUF) ? base + "-tgc" + SUF : (tem(base + "-tg" + SUF) ? base + "-tg" + SUF : (tem(base + SUF) ? base + SUF : null));
   }
   function famDe(estado, id) { return arr(estado && estado.familias).filter(function (f) { return f.id === id; })[0] || null; }
   function bocasDe(estado, avaliarFam, id) { return arr(BI().conectoresDoEstado(estado, avaliarFam)).filter(function (k) { return k.famInst === id; }); }

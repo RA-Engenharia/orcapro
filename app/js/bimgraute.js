@@ -128,7 +128,8 @@
     ativo: "bool", cantos: "bool", encontros: "bool", bordasVao: "bool", bordasLivres: "bool",
     familia: "familia", espacamento: "num", furosPorPonto: "int", barras: "int", bitola: "bitola", fgk: "fgk",
     transpasse: "num", emendas: "int", areaFuro: "num", codGraute: "cod", codAco: "cod",
-    extras: "lista", retirados: "lista"
+    extras: "lista", retirados: "lista",
+    vergas: "vergas"   /* VIGA DE CONCRETO no lugar da canaleta, por vão (js/alvvergaconc.js), em texto: a nuvem recusa lista dentro de lista */
   };
   var FAIXA = { espacamento: [0.15, 6], furosPorPonto: [1, 4], barras: [0, 4], transpasse: [0, 100], emendas: [0, 4], areaFuro: [0.001, 0.1] };
 
@@ -144,6 +145,7 @@
     var t = CAMPOS[campo]; if (!t) return undefined;
     if (v === null || v === "") return null;
     if (t === "lista") { if (typeof v !== "string" || !/^[0-9.;]+$/.test(v)) return undefined; return gravarLista(lerLista(v)) || null; }
+    if (t === "vergas") { var ok = null; if (typeof v !== "string" || v.length > 60000) return undefined; try { ok = JSON.parse(v); } catch (e) { return undefined; } return ok && typeof ok === "object" && !Array.isArray(ok) && Object.keys(ok).length && Object.keys(ok).every(function (k) { return ok[k] && fin(ok[k].h) && ok[k].h > 0 && ok[k].h <= 3 && fin(ok[k].ap) && ok[k].ap > 0 && ok[k].ap <= 3; }) ? v : undefined; }
     if (t === "bool") return v === true || v === "true" || v === "Sim" || v === 1;
     if (t === "familia") { var f = txt(v).trim(); return FAMILIAS.indexOf(f) >= 0 ? f : undefined; }
     if (t === "cod") { var c = txt(v).trim(); return /^\d{1,8}$/.test(c) ? c : (c ? undefined : null); }
@@ -443,6 +445,15 @@
     return { id: c.id, ativo: true, planta: { parede: cantos, furos: furosPl }, elevacao: elev, resumo: r };
   }
 
+  /* ⚠ a barra só passa do topo (a emenda) quando existe parede em cima naquele ponto. Sem isto a prévia do 3D mostrava ferro atravessando
+   * a laje de cobertura da casa térrea. É só o desenho: a quantidade segue com uma emenda por barra, que no térreo é a espera da fundação. */
+  function continua(caixas, x, z, topo) {
+    return arr(caixas).some(function (c) {
+      if (!c || c.tipo !== "parede") return false; var b = num(c.cy, 0) - num(c.altura, 0) / 2; if (b < topo - 0.05 || b > topo + 0.6) return false;
+      var f = frame(c), dx = x - f.cx, dz = z - f.cz, u = dx * f.co - dz * f.si, v = dx * f.si + dz * f.co; return Math.abs(u) <= f.L / 2 + (f.t || 0.14) / 2 + 0.02 && Math.abs(v) <= (f.t || 0.14) / 2 + 0.02;
+    });
+  }
+
   /* ------------------------------------------------- texto */
   function resumoTexto(r) {
     if (!r) return "";
@@ -454,7 +465,7 @@
     PADRAO: PADRAO, FAMILIAS: FAMILIAS, BITOLAS: BITOLAS, FGKS: FGKS, NORMA: NORMA, SINAPI: SINAPI, CAMPOS: CAMPOS,
     alternar: alternar, lerLista: lerLista, normalizar: normalizar, validaOp: validaOp, aplicarOp: aplicarOp, registrar: registrar,
     config: config, modulo: modulo, furos: furos, calcular: calcular, composicao: composicao, servicosOrc: servicosOrc,
-    desenho: desenho, resumoTexto: resumoTexto
+    desenho: desenho, continua: continua, resumoTexto: resumoTexto
   };
   var BEg = global.BimEdit || null;
   if (!BEg && typeof require === "function") { try { BEg = require("./bimedit.js"); } catch (eB) {} }

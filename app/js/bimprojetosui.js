@@ -1756,7 +1756,7 @@
         /* (174) a tela desce em capítulos: o palco com o mural atrás, os projetos, e embaixo o que a pessoa vai passando */
         el.innerHTML = '<div class="bp-cartao bi-cartao"><div class="bi-topo"><div class="bp-cab" data-bi-vao="cab"></div><nav class="bi-nav" data-bi-vao="nav" aria-label="Partes desta tela"></nav></div>' +
           '<div class="bi-hero"><div class="bi-mural" aria-hidden="true"></div><div class="bi-palco" data-bi-palco></div><aside class="bi-prazo" data-bi-vao="prazo"></aside></div>' +
-          '<div class="bi-miolo"><div data-bi-vao="acoes" data-bi-parte="projetos"></div><div class="bi-esq" data-bi-vao="esq"></div><div data-bi-vao="tpls"></div><div data-bi-vao="destaque"></div>' +
+          '<div class="bi-miolo"><div data-bi-vao="acoes" data-bi-parte="projetos"></div><div data-bi-vao="nativ"></div><div class="bi-esq" data-bi-vao="esq"></div><div data-bi-vao="tpls"></div><div data-bi-vao="destaque"></div>' +
           '<section class="bi-mundo-s" data-bi-parte="mundo"><header><h3>O BIM no mundo e no Brasil</h3><p>Gire o globo e escolha um país, um estado ou uma cidade para ver o que ele exige e desde quando.</p></header><div class="bm" data-bi-vao="mundo"></div></section>' +
           '<div data-bi-vao="brasil" data-bi-parte="brasil"></div><div data-bi-vao="leituras" data-bi-parte="leituras"></div>' +
           '<div class="bi-par"><div data-bi-vao="eventos" data-bi-parte="eventos"></div><div data-bi-vao="novo"></div></div><div data-bi-vao="casa" data-bi-parte="casa"></div><div data-bi-vao="pe"></div></div></div>';
@@ -1807,6 +1807,8 @@
           }).join("") + '</div><p class="bp-sub" style="margin:8px 0 0">Níveis, vistas, penas e prancha do padrão RA já prontos.</p></section>' : "");
       poe("pe", '<section class="bp-sec" data-bp-modelos><h3>Modelos IFC salvos na obra</h3>' + this._htmlModelos() + "</section>" +
         '<p class="bp-rodape">Arraste para cá um projeto .opbim (abre o projeto) ou um modelo .ifc (abre sem projeto).</p>');
+      /* NATIV Menu (js/nativmenuui.js): todas as disciplinas e ferramentas. Sem o arquivo, o espaço fica vazio e some */
+      if (global.NativMenuUI) global.NativMenuUI.faixa(bi.vaos.nativ);
       if (bi.palco) bi.palco.tocar();
       this._porFotos(rec);
     },

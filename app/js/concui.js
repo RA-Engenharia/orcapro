@@ -292,18 +292,42 @@
     setTimeout(andar, 0);
     return null;
   }
+  /* A ARMADURA DIMENSIONADA VAI PARA O MODELO (27/12/2026, js/concarm3d.js): um lote só, Ctrl+Z desfaz; nada é gravado se nada mudou.
+     ⚠ só com o modelo ainda igual ao calculado — o cálculo roda em pedaços e a pessoa pode ter mexido numa peça no meio */
+  function armarCalculo(r) {
+    var A = global.ConcArm3D, K = global.ConcCalcular, st = estado();
+    if (!A || !st || !r.motor) return null;
+    if (r.assinaturaModelo && K && K.assinaturaDe && K.assinaturaDe(st) !== r.assinaturaModelo) return { mudou: true };
+    var out = null;
+    try { out = A.doCalculo(st, r); } catch (e) { return { erro: String((e && e.message) || e) }; }
+    if (!out || !out.ok) return null;
+    if (out.ops.length && !aplicar({ op: "lote", id: "conc-arm-" + String(r.assinaturaModelo || "").slice(-12), origem: "conc-armadura", pedido: "Armadura dimensionada no Calcular", ops: out.ops })) out.naoGravou = true;
+    return out;
+  }
+  function textoDoFerro(f) {
+    if (!f) return "";
+    if (f.mudou) return "O modelo mudou durante o cálculo: a armadura não foi gravada. Calcule de novo.";
+    if (f.erro) return "A armadura não pôde ser montada no 3D: " + f.erro;
+    if (f.naoGravou) return "A armadura não foi gravada no modelo.";
+    var s = f.resumo, t = s.pecas ? "Armadura no 3D em " + s.pecas + " peça(s): " + s.barras + " barras e estribos, " + String(s.kg).replace(".", ",") + " kg (Estrutura › Ver no 3D › Armadura)." : "Nenhuma peça recebeu armadura.";
+    if (s.barrasSemLugar) t += " " + s.barrasSemLugar + " barra(s) do detalhamento ficaram fora do 3D: conferir na prancha.";
+    if (s.esperaFora) t += " " + s.esperaFora + " barra(s) de espera caem fora da seção do pilar de cima e param no topo: conferir a emenda.";
+    if (s.grandes) t += " " + s.grandes + " peça(s) com ferro demais para guardar no modelo ficaram sem desenho.";
+    return t;
+  }
   function mostrarCalculo(r, T) {
     var B = global.BIM, K = global.ConcCalcular;
     if (!r.ok) { janela(T, faixa() + "<p>" + esc(r.motivo) + "</p>" + lista("Avisos", r.avisos)); status(r.motivo); return r; }
     ULTIMO_CALC = r;
     if (global.Gestao && global.Gestao._bimFitaAdiar) global.Gestao._bimFitaAdiar();   /* memorial, pranchas e simulação acendem */
+    var ferro = textoDoFerro(armarCalculo(r));   /* antes de pintar: gravar o ferro refaz a cena */
     var pintou = B && B.pintarUids ? B.pintarUids(r.pintura, "conc-calcular") : 0, R = r.resumo, probs = problemasDoCalculo(r), PC = global.ProblemaCard;
     function selo(cor, t) { return '<span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:' + cor + ';margin-right:4px;vertical-align:-1px"></span>' + t; }
     var sem = arr(r.pecas).filter(function (p) { return p.estado === "sem-calculo"; });
     var html = faixa() + "<p><b>" + R.total + "</b> peça(s) calculadas pelo C1–C4 (C" + r.fck + ", CAA " + r.caa + "): " + selo(K.COR.ok, "<b>" + R.ok + "</b> atendem") + " · " + selo(K.COR.falha, "<b>" + R.falha + "</b> reprovadas") + " · " +
       selo(K.COR["fora-norma"], "<b>" + R.foraNorma + "</b> fora da norma (pilar 12–14 cm)") + (R.semCalculo ? " · " + R.semCalculo + " sem cálculo" : "") + ". " + (pintou ? "As cores já estão no 3D." : "") +
       ' <button type="button" class="btn ghost sm" data-conc-limpar>Tirar as cores</button> <button type="button" class="btn ghost sm" data-conc-ocultar>' + (arquiteturaOculta() ? "Mostrar" : "Ocultar") + " arquitetura</button></p>" +
-      (probs.length ? "" : "<p><b>Nenhuma peça reprovada.</b></p>");
+      (probs.length ? "" : "<p><b>Nenhuma peça reprovada.</b></p>") + (ferro ? "<p data-conc-ferro>" + esc(ferro) + "</p>" : "");
     var erros = probs.filter(function (p) { return p.gravidade === "erro"; }), avs = probs.filter(function (p) { return p.gravidade !== "erro"; });
     function bloco(L, tit, grav) { if (!L.length) return ""; var o = { titulo: tit, gravidade: grav, prefixoIndice: grav === "aviso" ? "a" : "e", acoes: function (s) { return s && arr(s.ops).length ? (s.texto || true) : false; } }; return PC ? PC.lista(L, o) : lista(tit, L.map(function (p) { return p.titulo + " — " + p.texto; })); }
     html += bloco(erros, "Reprovadas (" + erros.length + ") — a seção sugerida se aplica com 1 clique", "erro") + bloco(avs, "Fora da NBR 6118:2023 (" + avs.length + ")", "aviso") +

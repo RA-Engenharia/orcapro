@@ -62,7 +62,7 @@
     var linhas = [];
     d.paredes.forEach(function (p) {
       p.vergas.forEach(function (v) {
-        linhas.push("<tr><td>" + esc(p.nome) + "</td><td>" + esc(v.vao) + " de " + fmt(v.largura) + " m</td><td>" + (v.tipo === "verga" ? "Verga" : "Contraverga") + '</td><td class="n">' + fmt(v.comprimento) + '</td><td class="n">' + fmt(v.apoio * 100, 0) + "</td><td>" + (v.viga ? "Vão grande: é viga, calcule" : v.modo === "canaleta" ? "Canaleta grauteada" : "Pré-moldada") + "</td></tr>");
+        linhas.push("<tr><td>" + esc(p.nome) + "</td><td>" + esc(v.vao) + " de " + fmt(v.largura) + " m</td><td>" + (v.tipo === "verga" ? "Verga" : "Contraverga") + '</td><td class="n">' + fmt(v.comprimento) + '</td><td class="n">' + fmt(v.apoio * 100, 0) + "</td><td>" + (v.modo === "concreto" ? "Viga de concreto, escolhida no cálculo" : v.viga ? "Vão grande: é viga, calcule" : v.modo === "canaleta" ? "Canaleta grauteada" : "Pré-moldada") + "</td></tr>");
       });
     });
     if (!linhas.length) return h + '<p data-alvmod="sem-vaos">Essas paredes não têm porta nem janela: não há verga nem contraverga.</p>';

@@ -8,6 +8,8 @@
  *     ops  = operações do editor (entram num lote só: um Ctrl+Z desfaz);  form = campos do formulário;  acao = comando da janela
  * ⚠ Calcular e gerar documento nunca mudam o desenho; só o clique em Corrigir muda. Onde o conserto é decisão de projeto (viga de
  *   transição, balanço, apoio de verga), não há botão Corrigir: só Ver. Botão que "corrige" sem resolver é pior que nenhum.
+ * VERGA QUE NÃO PASSA (27/12/2026, pedido do Rogério com a porta de 3,00 m): o cálculo já tentou a canaleta com todas as fiadas até a laje;
+ *   o botão troca por VIGA DE CONCRETO, já dimensionada e com apoio dos dois lados (js/alvvergaconc.js). Só aparece quando a viga passa.
  * Teste: node tools/test-alvconferir.js
  * ===================================================================== */
 (function (global) {
@@ -41,8 +43,23 @@
   function caixa(o, id) { return arr(o.estado && o.estado.caixas).filter(function (c) { return c && String(c.id) === String(id); })[0] || null; }
   function pavDe(o, i) { return arr(o.m && o.m.entrada && o.m.entrada.pavimentos)[i] || null; }
 
+  function dimCm(v) { var n = Math.round(v * 1000) / 10; return String(n).replace(".", ","); }
+  /* a verga de que a frase fala: a parede, o vão e o pavimento */
+  function vergaDaFrase(o, t) {
+    var m = /[Vv](?:erga do v)?ão de (\d+,\d+) m da parede (P\d+) \((.+?)\): /.exec(t), a = m ? { vao: m[1], nome: m[2], pav: m[3] } : null, k;
+    if (!a) { k = /^Parede (P\d+), (.+?), vão de (\d+,\d+) m: /.exec(t); if (!k) return null; a = { vao: k[3], nome: k[1], pav: k[2] }; }
+    var pv = arr(o.r && o.r.pavimentos), l = arr(o.r && o.r.vergas).filter(function (v) { return v.nome === a.nome && br(v.vao, 2) === a.vao && pv[v.pav] && pv[v.pav].nome === a.pav; });
+    /* duas portas iguais na mesma parede: a frase é uma só para as duas; vale a que ainda não passa */
+    return l.filter(function (v) { return !v.ok; })[0] || l[0] || null;
+  }
   function correcoes(o, t, ps) {
     var c = [], q, H, P;
+    if (/^Verga do vão de/.test(t) && (q = vergaDaFrase(o, t)) && q.vaoId != null && q.proposta && q.proposta.ok) {
+      P = q.proposta; H = q.canaleta || {};
+      c.push({ id: "vigaconcreto", rotulo: q.tipo === "concreto" ? "Refazer a viga de concreto" : "Trocar por viga de concreto",
+        dica: (H.MdLimite && H.Md > H.MdLimite ? "Na canaleta, mais ferro não resolve: o bloco esmaga com " + br(H.MdLimite, 1) + " kN·m e o vão pede " + br(H.Md, 1) + ". " : "") + "Viga de " + dimCm(arrLarg(o, q)) + " x " + dimCm(P.h) + " cm, concreto " + br(P.fck, 0) + " MPa, " + P.barras.texto.replace("φ", "Ø") + " embaixo, com " + dimCm(P.ap) + " cm de apoio de cada lado." });
+    }
+    if (/a canaleta também passa aqui/.test(t) && (q = vergaDaFrase(o, t)) && q.vaoId != null) c.push({ id: "canaleta", rotulo: "Voltar para canaleta", dica: "Tira a viga de concreto deste vão." });
     if (/não há laje modelada|não há laje\. Sem ela/.test(t)) c.push({ id: "laje", rotulo: "Modelar a laje", dica: "Cria a laje no contorno das paredes deste pavimento, em cima delas." });
     if ((q = /tem (\d+,\d+) m e o pavimento, (\d+,\d+) m: ela não chega à laje/.exec(t))) {
       H = nBR(q[1]); P = nBR(q[2]);
@@ -58,6 +75,7 @@
     if (/trecho de .* a .* m: |fora da tabela/.test(t) && arr(o.f && o.f.fbkLista).length) c.push({ id: "fbk", rotulo: "Deixar o programa escolher o bloco", dica: "Limpa o fbk digitado; o cálculo escolhe o menor bloco que passa." });
     return c;
   }
+  function arrLarg(o, v) { var w = arr(o.m && o.m.entrada && o.m.entrada.paredes).filter(function (p) { return String(p.id) === String(v.parede); })[0]; return w ? w.t : 0.14; }
   function itens(o) {
     function um(t, erro) { var p = pecasDe(o, t), v = pavDe(o, p.pav); return { texto: t, erro: !!erro, pecas: p.ids, pav: p.pav, y0: v ? v.y0 : null, corr: correcoes(o, t, p) }; }
     return arr(o.r && o.r.erros).map(function (t) { return um(t, true); }).concat(arr(o.m && o.m.avisos).concat(arr(o.r && o.r.avisos)).map(function (t) { return um(t, false); }));
@@ -126,6 +144,13 @@
         if (!nv) return rec("A parede " + nome + " não está em nenhum nível. Escolha o nível dela nas Propriedades e tente de novo."); rs.nivelBase = String(nv.id); rs.deslocBase = r4(base - num(nv.elevacao, 0));
       }
       return { ok: true, ops: [{ op: "ajustar", id: c.id, campos: { restricoes: rs } }], texto: "Parede " + nome + " com " + br(H, 2) + " m, até a laje.", confere: { H: H, base: base } };
+    }
+    if (corr === "vigaconcreto" || corr === "canaleta") {
+      var vg = it.verga || vergaDaFrase(o, it.texto), VC = dep("AlvVergaConc", "./alvvergaconc.js"), mp; if (!vg || vg.vaoId == null || !VC) return rec("Não achei o vão no cálculo. Clique em Calcular.");
+      mp = VC.lerEscolhas(c.graute && c.graute.vergas);
+      if (corr === "canaleta") delete mp[vg.vaoId];
+      else { if (!vg.proposta || !vg.proposta.ok) return rec("Não achei uma viga de concreto que passe neste vão."); mp[vg.vaoId] = { h: vg.proposta.h, ap: vg.proposta.ap, w: vg.proposta.w, arm: vg.proposta.arm }; }
+      return { ok: true, ops: [{ op: "graute", id: c.id, campos: { vergas: VC.gravarEscolhas(mp) } }], texto: corr === "canaleta" ? "O vão da parede " + nome + " voltou para verga em canaleta." : "Viga de concreto de " + dimCm(arrLarg(o, vg)) + " x " + dimCm(vg.proposta.h) + " cm no vão da parede " + nome + ", com " + dimCm(vg.proposta.ap) + " cm de apoio de cada lado." };
     }
     if (corr === "desmarcar") return { ok: true, ops: [{ op: "graute", id: c.id, campos: { ativo: false } }], texto: "Parede " + nome + " fora do cálculo: agora é vedação." };
     if (corr === "alinhar") {

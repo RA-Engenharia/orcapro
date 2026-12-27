@@ -748,7 +748,7 @@
   /* SÓ O SISTEMA DA FOLHA (27/11/2026 — o Rogério, no caderno HID-R00: o isométrico de ÁGUA mostrava em cinza a curva DN 100, joelhos, ralo
      e caixa sifonada do esgoto, e o de esgoto mostrava os registros de água). O contorno cinza é o CONTEXTO do ambiente (louça, móvel); a
      instalação sai da rede, em cor, já filtrada pelo grupo. Por isso, numa folha de um grupo de sistema:
-       - tubo e conexão genéricos (hid-tubo-*, hid-conexao-*, hid-sn-*) nunca entram no contorno (a rede já desenha os do grupo, em cor);
+       - tubo e conexão genéricos (hid-tubo-*, hid-conexao-*, hid-sn-*, hid-tg-*) nunca entram no contorno (a rede já desenha os do grupo, em cor);
        - família de instalação de OUTRO sistema (curva/ralo/caixa sifonada de esgoto na folha de água, registro e caixa d'água na de esgoto) fica fora;
        - louça e metal (APARELHO_RE) e móvel continuam: são a referência do ambiente nas duas folhas.
      Sem grupo (perspectiva geral do ambiente) nada muda. */
@@ -756,7 +756,7 @@
     if (!grupo || !grupo.sis) return false;
     var id = txt(famId);
     if (APARELHO_RE.test(id)) return false;
-    if (/^hid-(tubo|conexao|sn-)/.test(id)) return true;
+    if (/^hid-(tubo|conexao|sn-|tg-)/.test(id)) return true;
     var ok = {}; arr(grupo.sis).forEach(function (s) { ok[s] = 1; });
     var HF = dep("HidFamilias", "./hidfamilias.js"), F = null; try { F = HF && HF.porId ? HF.porId(id) : null; } catch (e) { F = null; }
     if (F) {

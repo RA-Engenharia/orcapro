@@ -317,7 +317,7 @@
     /* os critérios do pré-lançamento e as opções (pilar de 12–14 cm) vão junto do Calcular: com 6 botões o Pré-lançamento abria
        uma 2ª pilha só para eles (~180 px) e o Projeto estrutural não cabia (o BimShell._tamanhos deixa 2 grandes por painel) */
     { nome: "Cálculo e critérios", ids: ["conc-calcular", "conc-memorial", "conc-criterios", "conc-opc"] },
-    { nome: "Ver no 3D", ids: ["conc-ocultar", "conc-sim-def", "conc-sim-diag", "conc-sim-util", "conc-sim-laje", "conc-sim-limpar"] },
+    { nome: "Ver no 3D", ids: ["ver-armadura", "conc-ocultar", "conc-sim-def", "conc-sim-diag", "conc-sim-util", "conc-sim-laje", "conc-sim-limpar"] },
     { nome: "Projeto estrutural", ids: ["estrutural", "conc-vista", "conc-pranchas", "detalhe-peca"] }
   ];
   var GRANDES_ESTRUTURA = { "pilar": 1, "viga": 1, "conc-sugerir": 1, "conc-prelancar": 1, "conc-calcular": 1, "estrutural": 1 };

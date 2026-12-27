@@ -1063,7 +1063,7 @@
   }
   /* CRIAR SIMILAR: quantos pontos a peça pede e a op que cria a nova */
   var SEM_SIMILAR = ["id", "marca", "comentarios", "fixo", "geoUnioes", "uniaoGeo", "cortesFace", "avisosUniao", "pinturas", "revests", "divFaces", "pinturasCalc", "uniao", "topo", "juntas", "vinculoSolto",
-                     "faces", "medidasCamadas", "recuoIni", "recuoFim", "alturaEfetiva", "avisoNivel", "v1Migrado", "unioes", "comprimentoLiq"];
+                     "faces", "medidasCamadas", "recuoIni", "recuoFim", "alturaEfetiva", "avisoNivel", "v1Migrado", "unioes", "comprimentoLiq", "armadura"];
   function pontosSimilar(el) {
     if (!el) return 0;
     if (el.famId) return el.host ? 0 : 1;

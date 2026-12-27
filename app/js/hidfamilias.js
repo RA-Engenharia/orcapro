@@ -343,10 +343,12 @@
      registro de pressão (RP), ao lado do eixo do braço. O chuveiro ELÉTRICO (Eletrico = sim) aquece a água: só a água fria.
      Desnível = CH − RP da tabela da Tigre (Manual Técnico 2025, p.40: CH 2,20 m, RP 1,10 m — dados-fonte/hidro/kits/alturas-pontos.json);
      o afastamento lateral entre os registros não tem cota no catálogo (a conferir, aviso da família). */
-  var CON_CHUVEIRO = [CON_AF[0], { id: "aq", nome: "Água quente (misturador de parede, na altura do RP)", sistema: "agua_quente", dn: "DN_agua", x: "-Misturador_afastamento", y: "-Misturador_desnivel", z: "0", visivel: "1 - Eletrico", papel: "entrada", dir: dv("parede"), origemPos: "interpretado", aConferir: "afastamento lateral entre os registros sem cota no catálogo (desnível CH − RP da Tigre p.40)" }];
+  /* lote 39: chuveiro de teto recebe a água por cima (forro); o de parede continua como era */
+  function chuvAf(c) { var o = {}, k; for (k in c) o[k] = c[k]; o.dirf = { x: "0", y: "se(No_teto; 1; 0)", z: "se(No_teto; 0; -1)" }; return o; }
+  var CON_CHUVEIRO = [chuvAf(CON_AF[0]), { id: "aq", nome: "Água quente (misturador de parede, na altura do RP)", sistema: "agua_quente", dn: "DN_agua", x: "-Misturador_afastamento", y: "-Misturador_desnivel", z: "0", visivel: "1 - Eletrico", papel: "entrada", dir: dv("parede"), origemPos: "interpretado", aConferir: "afastamento lateral entre os registros sem cota no catálogo (desnível CH − RP da Tigre p.40)" }];
   ESPECS.push(metal("hid-chuveiro", "Chuveiro / ducha", ["chuveiro"], ["agua_fria", "agua_quente"], CON_CHUVEIRO, "Chuveiro e ducha de parede ou de teto (Docol). A ducha recebe água fria e água quente pelo misturador de parede (dois registros); o chuveiro elétrico, só água fria.",
     ["Afastamento lateral entre o registro de água fria e o de água quente do misturador sem cota no catálogo: conferir."]));
-  ESPECS[ESPECS.length - 1].avisos.push("Chuveiro de parede: forma do Docol Clássico (catálogo geral pág. 186); conferir o modelo — só o Clássico tem desenho cotado aqui. O chuveiro ELÉTRICO mantém o desenho de chuveiro elétrico.");
+  ESPECS[ESPECS.length - 1].avisos.push("Chuveiros Docol com desenho cotado no catálogo geral (págs. 181 a 194): forma e medidas do próprio modelo. Os sem desenho usam o do Docol Clássico (pág. 186): conferir o modelo. O chuveiro ELÉTRICO mantém o desenho de chuveiro elétrico.");
   ESPECS[ESPECS.length - 1].geo.push(
     X("Eletrico", "simnao", false, "Instalação", "Chuveiro elétrico (corpo com resistência) no lugar da ducha metálica — só água fria (sem o ponto de água quente)"),
     I("Misturador_desnivel", 1.1, null, "Desnível do braço (ponto CH) ao ponto de água quente do misturador (registro na altura RP): CH − RP da Tigre p.40 (2,20 − 1,10)"),   /* hid:ok geometria: CH − RP da tabela da Tigre p.40 */
@@ -483,11 +485,12 @@
     geo: [
       G("Comprimento", 0.7, [0.3, 1.5], function (it) { var m = /Linear[^0-9]*(\d+)\s*(?:cm)?\s*(?:Flat|\b|$)/i.exec(String(it.descricao || "")); return m ? { v: mm(parseInt(m[1], 10) * 10), origem: "catalogo" } : null; }, "Comprimento do canal (a grelha)"),   /* hid:ok geometria */
       G("Largura", 0.07, [0.04, 0.15], null, "Largura da grelha"),                                                      /* hid:ok geometria */
-      G("Altura", 0.06, [0.03, 0.15], null, "Altura do canal (do piso acabado ao fundo do canal)"),                    /* hid:ok geometria */
-      G("Altura_saida", 0.04, [0.02, 0.12], null, "Corpo de saída abaixo do canal (até o eixo da saída no fundo)"),    /* hid:ok geometria */
+      G("Altura", 0.06, [0.02, 0.15], null, "Altura do canal (do piso acabado ao fundo do canal)"),                    /* hid:ok geometria */
+      G("Altura_saida", 0.04, [0.01, 0.12], null, "Corpo de saída abaixo do canal (até o eixo da saída no fundo)"),    /* hid:ok geometria */
       DN_LINEAR,
       XI("Saida_pos", "inteiro", 0, "Instalação", "Posição da saída: 0 = centro do canal; 1 = ponta (a 5 cm da extremidade)"),
-      XI("Grelha_lisa", "simnao", false, "Forma 3D", "Grelha: não = com fendas transversais; sim = tampa lisa rebaixada que recebe a peça de porcelanato (ralo oculto)")
+      XI("Grelha_lisa", "simnao", false, "Forma 3D", "Grelha: não = com fendas transversais; sim = tampa lisa rebaixada que recebe a peça de porcelanato (ralo oculto)"),
+      XI("Desenho_ralo", "inteiro", 0, "Forma 3D", "Forma da ficha do fabricante: 0 = a genérica; 1 grelha branca, 2 cinza, 3 cromada, 4 inox lisa, 5 invisível")
     ],
     solidos: [],
     conectores: [{ id: "saida", nome: "Saída", sistema: "esgoto", dn: "DN_saida", x: "se(Saida_pos > 0.5; Comprimento/2 - 0.05; 0)", y: "-Altura - Altura_saida", z: "0", papel: "saida", dir: dv("piso"), origemPos: "extremidade", aConferir: "saída pelo fundo do corpo de saída; posição (centro ou ponta) escolhida na instância" }], material: "Inox",
@@ -927,6 +930,11 @@
       cil("corpo-saida", "Corpo de saída", "y", "se(Saida_pos > 0.5; Comprimento/2 - 0.05; 0)", "-Altura - Altura_saida", "0", "max(0.02; se(DN_saida > 0; DN_saida; 40)/2000 + 0.008)", "Altura_saida + 0.002", "PVC")];
     var i, n = 14;
     for (i = 0; i < n; i++) s.push(cxs("fenda-" + (i + 1), "Fenda " + (i + 1), "-(Comprimento - 0.03)/2 + (Comprimento - 0.03)*" + (i + 0.5) / n, "-0.0024", "0", "(Comprimento - 0.03)/" + (n * 2.4), "0.0026", "Largura - 0.03", "Preto", "1 - Grelha_lisa"));
+    /* 27/12/2026: os tipos "-ficha" (Desenho_ralo) trocam estas formas pela peça da foto do fabricante (js/hidlouca.js geoRaloLinear) */
+    s.forEach(function (x) { x.visivel = x.visivel ? "Desenho_ralo < 1 e (" + x.visivel + ")" : "Desenho_ralo < 1"; });
+    s.push({ id: "ficha", nome: "Ralo linear (forma da ficha)", forma: "gerada", gerador: "ralo_linear", x: "0", y: "0", z: "0", visivel: "Desenho_ralo > 0",
+      p: { L: "Comprimento", W: "Largura", H: "Altura", Hs: "Altura_saida", des: "Desenho_ralo", sp: "se(Saida_pos > 0.5; 1; 0)" }, material: "Material",
+      env: { x: "0", y: "-Altura - Altura_saida", z: "0", dx: "Comprimento", dy: "Altura + Altura_saida", dz: "Largura" } });
     return s;
   };
   function geoCaixaCil() {
@@ -1062,40 +1070,47 @@
     X("Bocal_saida", "comprimento", 0, "Dimensões", "Do eixo da caixa à ponta da bolsa de saída (desenho da ficha)"), X("Bocal_entrada", "comprimento", 0, "Dimensões", "Do eixo da caixa à ponta das bolsas de entrada (desenho da ficha)"),   // hid:ok texto/padrão neutro da ficha
     X("Desnivel_entrada", "comprimento", 0, "Dimensões", "Eixo da entrada acima do eixo da saída (desenho da ficha)")];   // hid:ok texto/padrão neutro da ficha
   var GERADA = {
-    "hid-bacia-caixa-acoplada": { g: "bacia_caixa", p: { L: "Largura", C: "Comprimento", Hb: "Altura_borda", Ht: "Altura_total", Pc: "Prof_caixa", Ep: "Esgoto_parede", Aa: "Agua_altura", Al: "Agua_lateral", aberta: "Tampa_aberta", metais: "Com_metais" },
-      env: ["0", "0", "-Esgoto_parede + Comprimento/2", "Largura", "Altura_total", "Comprimento"], x: [METAIS, TAMPA] },
+    "hid-bacia-caixa-acoplada": { g: "bacia_caixa", p: { L: "Largura", C: "Comprimento", Hb: "Altura_borda", Ht: "Altura_total", Pc: "Prof_caixa", Ep: "Esgoto_parede", Aa: "Agua_altura", Al: "Agua_lateral", aberta: "Tampa_aberta", metais: "Com_metais", reto: "Formato_reto", alavanca: "Alavanca_lateral" },
+      env: ["0", "0", "-Esgoto_parede + Comprimento/2", "Largura", "Altura_total", "Comprimento"], x: [METAIS, TAMPA, X("Formato_reto", "simnao", false, "Forma 3D", "Bacia e assento de cantos retos (Celite 54361/54359/66353); não = arredondada"),
+        X("Alavanca_lateral", "simnao", false, "Forma 3D", "Descarga por alavanca na frente da caixa (Celite 54361/54359); não = botão duplo na tampa")] },
     "hid-bacia-convencional": { g: "bacia_valvula", p: { L: "Largura", C: "Comprimento", Hb: "Altura_borda", Ep: "Esgoto_parede", Aa: "Agua_altura", Al: "Agua_lateral", aberta: "Tampa_aberta", metais: "Com_metais" },
       env: ["0", "0", "-Esgoto_parede + Comprimento/2", "Largura", "Altura_borda", "Comprimento"], x: [METAIS, TAMPA] },
-    "hid-lavatorio-coluna": { g: "lavatorio", p: { W: "Largura", P: "Profundidade", Hb: "Altura_borda", Hc: "Altura_cuba", Rc: "Raio_coluna", Aa: "Agua_altura", Ea: "Esgoto_altura", Af: "Agua_afastamento", suspenso: "0", metais: "Com_metais" },
-      env: ["0", "0", "0", "Largura", "Altura_borda", "Profundidade"], x: [METAIS] },
+    "hid-lavatorio-coluna": { g: "lavatorio", p: { W: "Largura", P: "Profundidade", Hb: "Altura_borda", Hc: "Altura_cuba", Rc: "Raio_coluna", Aa: "Agua_altura", Ea: "Esgoto_altura", Af: "Agua_afastamento", suspenso: "0", reta: "Coluna_reta", metais: "Com_metais", semColuna: "Sem_coluna", costas: "Costas_altura" },
+      env: ["0", "se(Sem_coluna; Altura_borda - Altura_cuba; 0)", "0", "Largura", "se(Costas_altura > 0; Costas_altura; se(Sem_coluna; Altura_cuba; Altura_borda))", "Profundidade"], x: [METAIS, X("Coluna_reta", "simnao", false, "Forma 3D", "Coluna lisa e reta (Celite 12201); não = coluna com cintura e pé aberto"),
+        X("Sem_coluna", "simnao", false, "Forma 3D", "Lavatório preso só na parede ou apoiado em bancada, com o sifão aparente (Celite 91038, 32036, 04013, 10165)"),
+        X("Costas_altura", "comprimento", 0, "Forma 3D", "Altura do painel de louça na parede, a partir do pé da bacia (Celite 04038, cota E); 0 = não tem")] },
     "hid-lavatorio-suspenso": { g: "lavatorio", p: { W: "Largura", P: "Profundidade", Hb: "Altura_borda", Hc: "Altura_cuba", Rc: "0.055", Aa: "Agua_altura", Ea: "Esgoto_altura", Af: "Agua_afastamento", suspenso: "1", metais: "Com_metais" },
       env: ["0", "Altura_borda - Altura_cuba", "0", "Largura", "Altura_cuba", "Profundidade"], x: [METAIS] },
-    "hid-cuba-apoio": { g: "cuba", p: { W: "Largura", P: "Profundidade", Hc: "Altura_cuba", Ea: "Esgoto_abaixo_tampo", Dp: "Distancia_parede", modelo: "Modelo_cuba", ret: "Retangular", metais: "Com_metais" },
+    "hid-cuba-apoio": { g: "cuba", p: { W: "Largura", P: "Profundidade", Hc: "Altura_cuba", Ea: "Esgoto_abaixo_tampo", Dp: "Distancia_parede", modelo: "Modelo_cuba", ret: "Retangular", metais: "Com_metais", parede: "Torneira_de_parede", Aw: "Agua_acima_tampo", Af: "Agua_afastamento", quente: "Agua_quente" },
       env: ["0", "0", "0", "Largura", "Altura_cuba", "Profundidade"],
       x: [METAIS, X("Modelo_cuba", "inteiro", 0, "Forma 3D", "0 = de apoio (sobre o tampo), 1 = de embutir/sobrepor (a cuba que não diz \"de apoio\" nem \"semi-encaixe\" é de embutir), 2 = de semi-encaixe — lido da descrição do catálogo", function (it) { var d = txt(it.descricao); return { v: /APOIO/i.test(d) ? 0 : (/SEMI/i.test(d) ? 2 : 1), origem: "catalogo" }; }),
         X("Retangular", "simnao", false, "Forma 3D", "Cuba retangular/quadrada (lido da descrição do catálogo); não = oval/redonda", DESC(/RETANG|QUADRAD|QR?\s*\d/i, 1, 0))] },
     "hid-pia-cozinha": { g: "pia", p: { L: "Largura", P: "Profundidade", Hc: "Altura_cuba", metais: "Com_metais" }, env: ["0", "-Altura_cuba", "0", "Largura", "Altura_cuba", "Profundidade"], x: [METAIS] },
     "hid-tanque-lavar": { g: "tanque", p: { W: "Largura", P: "Profundidade", H: "Altura", metais: "Com_metais" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS] },
     "hid-mictorio": { g: "mictorio", p: { W: "Largura", P: "Profundidade", H: "Altura", Ya: "Agua_altura", Ye: "Esgoto_altura", metais: "Com_metais" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS] },
-    "hid-chuveiro": { g: "chuveiro", p: { L: "se(Eletrico; Largura; Cl_diametro)", H: "se(Eletrico; Altura; Cl_queda)", P: "se(Eletrico; Profundidade; Cl_alcance)", eletrico: "Eletrico", est: "1" },
-      env: ["0", "se(Eletrico; 0; -Cl_queda)", "se(Eletrico; Profundidade; Cl_alcance)/2", "se(Eletrico; Largura; Cl_diametro)", "se(Eletrico; Altura; Cl_queda)", "se(Eletrico; Profundidade; Cl_alcance)"],
+    "hid-chuveiro": { g: "chuveiro", p: { L: "se(Eletrico; Largura; Cl_diametro)", H: "se(Eletrico; Altura; Cl_queda)", P: "se(Eletrico; Profundidade; Cl_alcance)", eletrico: "Eletrico", est: "1", des: "Desenho_chuveiro" },
+      env: ["0", "se(Eletrico; 0; -Cl_queda)", "se(No_teto; 0; se(Eletrico; Profundidade; Cl_alcance)/2)", "se(Eletrico; Largura; Cl_diametro)", "se(Eletrico; Altura; Cl_queda)", "se(Eletrico; Profundidade; Cl_alcance)"],
       x: [X("Eletrico", "simnao", false, "Instalação", "Chuveiro elétrico (corpo com resistência) no lugar da ducha metálica — mantém o desenho de chuveiro elétrico"),
+        X("No_teto", "simnao", false, "Forma 3D", "Chuveiro de teto: a peça desce do ponto, centrada nele"),
+        X("Desenho_chuveiro", "inteiro", 0, "Forma 3D", "Forma própria do desenho cotado Docol: 0 = Clássico; 1 e 2 Square, 3 e 4 Bilbao, 5 e 6 Fiji, 7 Technoshower, 8 e 9 Barcelona, 10 Clássico de teto, 11 a 15 Lumina (cromado e cores), 16 Tradicional de teto, 17 BonnaDucha de teto, 18 Éden, 19 BonnaDucha, 20 Alta Segurança"),
         X("Cl_diametro", "comprimento", 0.0958, "Dimensões", "Ø do crivo do Docol Clássico (catálogo geral pág. 186: 95,8 mm) — chuveiro de parede NÃO elétrico"),   /* hid:ok Docol pág. 186 */
         X("Cl_queda", "comprimento", 0.1137, "Dimensões", "Do eixo do braço à face do crivo (pág. 186: 113,7 mm)"),   /* hid:ok Docol pág. 186 */
         X("Cl_alcance", "comprimento", 0.2237, "Dimensões", "Da parede à borda do crivo (pág. 186: 223,7 mm)")] },   /* hid:ok Docol pág. 186 */
-    "hid-ducha-higienica": { g: "ducha_higienica", p: { W: "Largura", H: "Altura", P: "Profundidade" }, env: ["0", "-Altura*0.8", "Profundidade/2", "Largura", "Altura", "Profundidade"], x: [] },
-    "hid-torneira": { g: "torneira", p: { W: "Largura", H: "Altura", P: "Profundidade", modelo: "Modelo_torneira", uso: "Uso_metal" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"],
-      x: [X("Modelo_torneira", "inteiro", 0, "Forma 3D", "0 = de parede (origem no ponto de água da parede), 1 = de mesa (origem na base, sobre o tampo) — lido da descrição do catálogo", DESC(/MESA/i, 1, 0)),
-        X("Uso_metal", "inteiro", -1, "Forma 3D", "Forma da torneira: 0 jardim/tanque, 1 lavatório de mesa, 2 mesa bica alta, 3 cozinha de mesa, 4 cozinha de parede, 5 parede longa, 6 fechamento automático (-1 = pelo modelo) — lido da descrição do catálogo", function (it) { return { v: usoTorneira(txt(it.descricao)), origem: "catalogo" }; })] },
-    "hid-misturador": { g: "misturador", p: { W: "Largura", H: "Altura", P: "Profundidade", modelo: "Modelo_torneira", uso: "Uso_metal" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"],
-      x: [X("Modelo_torneira", "inteiro", 0, "Forma 3D", "0 = de parede, 1 = de mesa — lido da descrição do catálogo", DESC(/MESA/i, 1, 0)),
+    "hid-ducha-higienica": { g: "ducha_higienica", p: { W: "Largura", H: "Altura", P: "Profundidade", des: "Desenho_ducha" }, env: ["0", "-Altura*0.8", "Profundidade/2", "Largura", "Altura", "Profundidade"], x: [X("Desenho_ducha", "inteiro", 0, "Forma 3D", "Forma própria do desenho cotado Docol (volante da linha, canopla e gatilho); 0 = a ducha genérica da família")] },
+    "hid-torneira": { g: "torneira", p: { W: "Largura", H: "Altura", P: "Profundidade", modelo: "Modelo_torneira", uso: "Uso_metal", des: "Desenho_metal" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"],
+      x: [X("Desenho_metal", "inteiro", 0, "Forma 3D", "Forma própria da linha, do desenho cotado: 0 = a forma do uso; 1 e 2 Square de parede, 3 e 4 Epic de mesa, 5 Mangiare, 6 City de parede, 7 longa 1158, 8 a 12 Brilho (mesa, bica alta, misturador, tanque 1134, jardim 1130), 13 a 18 Pertutti, 19 a 26 cozinha Brilho e Pertutti, 27 a 31 Itapema Bella, 32 a 34 Delicatta, 35 a 39 Riva, 40 a 43 Docolinova, 44 a 48 Street, 49 a 52 Triplus, 53 a 57 Lóggica, 58 a 61 Next, 62 a 66 City, 67 a 70 City preta e branca, 71 a 83 Square, Square Edge e Square Cross, 84 a 86 Epic, 87 a 92 Kira, 93 a 97 Priori, 98 a 102 Provence, 103 a 107 Astor, 108 a 111 Match, 112 a 116 Adhara, 117 a 128 Stillo, 129 Uno monobloco, 130 a 143 cozinha Itapema Bella, Delicatta e Riva, 144 a 155 cozinha Vitta, Inova e Trio, 156 a 167 cozinha Street, Triplus e Uno, 168 a 181 cozinha City, Degusto, Áttica, Lóggica e Monet, 182 a 195 monocomandos Epic, Priori, Kira, Monet, Lóggica, Nexus e Prinz, 196 a 204 cozinha Massima, Bistrô, Lóggica, Prinz e Novità, 205 a 212 Trio, 213 a 221 ResidencialFlex, 222 a 241 sensor e PressMatic, 242 a 251 Fiesta, 252 a 257 cozinha com saída para filtro, 258 a 260 Way, 261 boia, 262 a 268 termostáticos e bases embutidas"),
+        X("Modelo_torneira", "inteiro", 0, "Forma 3D", "0 = de parede (origem no ponto de água da parede), 1 = de mesa (origem na base, sobre o tampo) — lido da descrição do catálogo", DESC(/MESA/i, 1, 0)),
+        X("Uso_metal", "inteiro", -1, "Forma 3D", "Forma da torneira: 0 jardim/tanque, 1 lavatório de mesa, 2 mesa bica alta, 3 cozinha de mesa, 4 cozinha de parede, 5 parede longa, 6 fechamento automático, 7 fechamento automático inclinado (-1 = pelo modelo) — lido da descrição do catálogo", function (it) { return { v: usoTorneira(txt(it.descricao)), origem: "catalogo" }; })] },
+    "hid-misturador": { g: "misturador", p: { W: "Largura", H: "Altura", P: "Profundidade", modelo: "Modelo_torneira", uso: "Uso_metal", des: "Desenho_metal" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"],
+      x: [X("Desenho_metal", "inteiro", 0, "Forma 3D", "Forma própria da linha, do desenho cotado: 0 = a forma do uso; 1 e 2 Square de parede, 3 e 4 Epic de mesa, 5 Mangiare, 6 City de parede, 7 longa 1158, 8 a 12 Brilho (mesa, bica alta, misturador, tanque 1134, jardim 1130), 13 a 18 Pertutti, 19 a 26 cozinha Brilho e Pertutti, 27 a 31 Itapema Bella, 32 a 34 Delicatta, 35 a 39 Riva, 40 a 43 Docolinova, 44 a 48 Street, 49 a 52 Triplus, 53 a 57 Lóggica, 58 a 61 Next, 62 a 66 City, 67 a 70 City preta e branca, 71 a 83 Square, Square Edge e Square Cross, 84 a 86 Epic, 87 a 92 Kira, 93 a 97 Priori, 98 a 102 Provence, 103 a 107 Astor, 108 a 111 Match, 112 a 116 Adhara, 117 a 128 Stillo, 129 Uno monobloco, 130 a 143 cozinha Itapema Bella, Delicatta e Riva, 144 a 155 cozinha Vitta, Inova e Trio, 156 a 167 cozinha Street, Triplus e Uno, 168 a 181 cozinha City, Degusto, Áttica, Lóggica e Monet, 182 a 195 monocomandos Epic, Priori, Kira, Monet, Lóggica, Nexus e Prinz, 196 a 204 cozinha Massima, Bistrô, Lóggica, Prinz e Novità, 205 a 212 Trio, 213 a 221 ResidencialFlex, 222 a 241 sensor e PressMatic, 242 a 251 Fiesta, 252 a 257 cozinha com saída para filtro, 258 a 260 Way, 261 boia, 262 a 268 termostáticos e bases embutidas"),
+        X("Modelo_torneira", "inteiro", 0, "Forma 3D", "0 = de parede, 1 = de mesa — lido da descrição do catálogo", DESC(/MESA/i, 1, 0)),
         X("Uso_metal", "inteiro", -1, "Forma 3D", "Forma do misturador: 0 lavatório de mesa, 1 lavatório de parede, 2 cozinha de mesa, 3 cozinha de parede, 4 bidê (-1 = pelo modelo) — lido da descrição do catálogo", function (it) { return { v: usoMisturador(txt(it.descricao)), origem: "catalogo" }; })] },
-    "hid-registro-gaveta": { g: "registro", p: { C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "0", parede: "Na_parede" }, env: ["0", "-Profundidade/2", "Altura/2", "Comprimento", "Profundidade", "Altura"],
-      x: [X("Na_parede", "simnao", true, "Instalação", "Embutido na parede: castelo, canopla e volante para fora da parede (+Z); não = volante para cima (barrilete)")] },
+    "hid-registro-gaveta": { g: "registro", p: { des: "Desenho_registro", al: "Alavanca_largura", C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "0", parede: "Na_parede" }, env: ["0", "-Profundidade/2", "Altura/2", "Comprimento", "Profundidade", "Altura"],
+      x: [X("Desenho_registro", "inteiro", 0, "Forma 3D", "Forma própria da ficha do fabricante: 0 = a forma genérica; 1 VS, 2 duas porcas, 3 compacto, 4 borboleta, 5 gaveta de acionamento restrito"), X("Alavanca_largura", "comprimento", 0, "Dimensões", "Largura da alavanca (cota C da ficha); 0 = pela proporção do desenho"), X("Na_parede", "simnao", true, "Instalação", "Embutido na parede: castelo, canopla e volante para fora da parede (+Z); não = volante para cima (barrilete)")] },
     "hid-registro-pressao": { g: "registro", p: { C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "1", parede: "Na_parede" }, env: ["0", "-Profundidade/2", "Altura/2", "Comprimento", "Profundidade", "Altura"],
       x: [X("Na_parede", "simnao", true, "Instalação", "Embutido na parede: castelo, canopla e volante para fora da parede (+Z); não = volante para cima")] },
-    "hid-registro-esfera": { g: "registro", p: { C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "2", parede: "Na_parede", dn: "DN_agua" }, env: ["0", "-Profundidade/2", "0", "Comprimento", "Altura", "Profundidade"],
-      x: [X("Na_parede", "simnao", false, "Instalação", "Alavanca para fora da parede (+Z); não = alavanca para cima")] },
+    "hid-registro-esfera": { g: "registro", p: { des: "Desenho_registro", al: "Alavanca_largura", C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "2", parede: "Na_parede", dn: "DN_agua" }, env: ["0", "-Profundidade/2", "0", "Comprimento", "Altura", "Profundidade"],
+      x: [X("Desenho_registro", "inteiro", 0, "Forma 3D", "Forma própria da ficha do fabricante: 0 = a forma genérica; 1 VS, 2 duas porcas, 3 compacto, 4 borboleta, 5 gaveta de acionamento restrito"), X("Alavanca_largura", "comprimento", 0, "Dimensões", "Largura da alavanca (cota C da ficha); 0 = pela proporção do desenho"), X("Na_parede", "simnao", false, "Instalação", "Alavanca para fora da parede (+Z); não = alavanca para cima")] },
     "hid-valvula-descarga": { g: "valvula_descarga", p: { W: "Largura", H: "Altura_base", P: "Profundidade", emb: "Embutir", acab: "Formato_acabamento", cod: "@Codigo" },   /* @: o texto do parâmetro (o modelo do acabamento, catálogo Hydra) */ env: ["0", "0", "-Embutir+0.016", "Largura", "Altura", "Profundidade"], x: [] },   /* a base desce até a saída (conector descarga, D-02) */
     "hid-caixa-descarga-embutida": { g: "caixa_descarga_embutida", p: { W: "Largura", H: "Altura", E: "Espessura" }, env: ["0", "0", "-Espessura/2", "Largura", "Altura", "Espessura"], x: [] },
     "hid-caixa-sifonada": { g: "caixa_sifonada", p: { W: "Largura", P: "Profundidade", H: "Altura", pf: "se(Peca_ficha; 1; 0)", dn: "se(DN_saida > 0; DN_saida; 50)", Pl: "Prolongador" }, env: ["0", "-Altura - Prolongador", "0", "Largura", "Altura + Prolongador", "Profundidade"],
@@ -1135,7 +1150,7 @@
     "hid-aquecedor-gas": { g: "aquecedor", p: { W: "Largura", H: "Altura", P: "Profundidade", ch: "1" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"], x: [] },
     /* FRENTE H6: o elétrico de passagem (mesmo corpo, sem gás nem chaminé) e os de ACUMULAÇÃO (boiler elétrico de parede e a gás de piso) */
     "hid-aquecedor-eletrico-passagem": { g: "aquecedor", p: { W: "Largura", H: "Altura", P: "Profundidade", ch: "0" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"], x: [] },
-    "hid-boiler-eletrico": { g: "boiler", p: { D: "Diametro", H: "se(Horizontal; Diametro; Altura)", Lh: "se(Horizontal; Comprimento; 0)", hz: "se(Horizontal; 1; 0)", gas: "0", vs: "se(Valvula_seguranca; 1; 0)", vh: "Valvula_altura", xa: "se(Horizontal; Comprimento/4; Diametro/4)" },
+    "hid-boiler-eletrico": { g: "boiler", p: { D: "Diametro", H: "se(Horizontal; Diametro; Altura)", Lh: "se(Horizontal; Comprimento; 0)", hz: "se(Horizontal; 1; 0)", gas: "0", ix: "se(Desenho_reservatorio; 1; 0)", vs: "se(Valvula_seguranca; 1; 0)", vh: "Valvula_altura", xa: "se(Horizontal; Comprimento/4; Diametro/4)" },
       env: ["0", "se(Valvula_seguranca; -Valvula_altura; 0)", "Diametro/2", "se(Horizontal; Comprimento; Diametro)", "se(Horizontal; Diametro; Altura) + se(Valvula_seguranca; Valvula_altura; 0)", "Diametro"], x: [] },
     "hid-boiler-gas": { g: "boiler", p: { D: "Diametro", H: "Altura", Lh: "0", hz: "0", gas: "1", vs: "0", vh: "0", xa: "Diametro/4" }, env: ["0", "0", "Diametro/2", "Diametro", "Altura + 0.22", "Diametro"], x: [] }
   };
@@ -1249,6 +1264,7 @@
       SC(G("Comprimento", 0.94, [0.3, 3], N("largura_mm"), "Comprimento do horizontal (catálogo; no vertical não é usado)")),
       DN("DN_agua", null, "DN das ligações de água"),
       X("Horizontal", "simnao", false, GRUPO, "Boiler horizontal (lido do modelo do catálogo)", function (it) { return { v: !!it.horizontal || /horizontal/i.test(txt(it.codigo)) || (it.tipo === "reservatorio_termico" && !/VERT/i.test(txt(it.codigo))), origem: "catalogo" }; }),   /* Heliotek: MK/MKP sem "VERT" é o deitado (LxAxP 680x680x900) */
+      X("Desenho_reservatorio", "simnao", false, GRUPO, "Reservatório térmico solar de inox (desenho pela foto e ficha do fabricante)", function (it) { return { v: it.tipo === "reservatorio_termico", origem: "catalogo" }; }),
       XC("Potencia_W", "numero", 0, GRUPO, "Potência da resistência (W) da ficha; 0 = a ficha não dá", DADONUM("potencia_W")),
       X("Tensao_V", "texto", "", GRUPO, "Tensão (ficha)", DADOTXT("tensao_V")),
       X("Valvula_seguranca", "simnao", true, "Instalação", "Válvula de segurança de pressão na entrada de água fria (manual do fabricante: entre o registro e o aquecedor)"),
@@ -1858,6 +1874,255 @@
     };
   })();
 
+  /* CONEXÕES TIGRE QUE NÃO TINHAM PEÇA (26/12/2026, lote 15 do catálogo). Fonte única das cotas: js/hidcatalogotg.js (página de cada produto
+     no site do fabricante). O traçado NÃO as usa (conexão de traçado é por material e DN, não por marca): são peças para COLOCAR pela
+     biblioteca, com as portas nas pontas. O sentido das letras, e o que a página não cota (parede, frisos, porca), vai no "Conferir". */
+  var CTG = carregar("HidCatalogoTG", "hidcatalogotg.js");
+  if (CTG && CTG.DADOS) (function () {
+    var D = CTG.DADOS;
+    var AV_TG = "Forma 3D desenhada pela RA a partir das cotas da página do produto e da foto; o que a página não cota é proporção de desenho (ver Conferir).";
+    function Z(x) { return "(" + x + ")"; }
+    function tipoTG(fid, grupo, cod, v, cotasTxt, conferir, rot) {
+      var url = D.base + grupo.pagina;
+      v.Fabricante = "Tigre"; v.Codigo = cod; v.Origem_cotas = "catalogo"; v.Fonte_cotas = D.fonte + " " + grupo.pagina; v.Link_ficha = url;
+      v.Edicao_ficha = "Página do produto lida em " + D.lidoEm; v.Cotas_ficha = cotasTxt + " (mm)"; v.Descricao_ficha = rot;
+      return fichaQ("t-tg-" + cod, rot + " (" + cod + ")", v, D.fonte + " " + grupo.pagina, conferir);
+    }
+    function params(extra) {
+      return [X("Origem_cotas", "texto", "", "Dimensões", "Origem das cotas do tipo"), X("Fonte_cotas", "texto", "", "Dimensões", "Página das cotas")].concat(extra);   /* Fabricante, Codigo, Link_ficha... o motor de família já declara */
+    }
+    function porta(id, nome, sistema, dn, x, dirNome, papel) { return { id: id, nome: nome, sistema: sistema, dn: dn, x: x, y: "0", z: "0", papel: papel, dir: dv(dirNome), bidirecional: true, origemPos: "extremidade", conferir: "posição = extremidade da peça" }; }
+    function dnP(nome, desc) { return DN(nome, null, desc); }
+    function familia(id, nome, sistemas, tipos, descricao, geo, conectores, material) {
+      ESPECS.push({ id: id, nome: nome, categoria: "conexao_tubo", sistemas: sistemas, tipos: [], generico: false, tiposFicha: tipos, descricao: descricao, avisos: [AV_TG], geo: geo, solidos: [], material: material, conectores: conectores });
+    }
+    var chaves = function (o) { return Object.keys(o.itens); };
+
+    /* 1) BUCHA DE REDUÇÃO LONGA série reforçada: ponta (De) que entra na bolsa do tubo grande, cone e a bolsa menor (D, profundidade B) */
+    var Gb = D.buchaLongaSR;
+    familia("hid-tg-bucha-longa", "Bucha de redução longa série reforçada", ["esgoto"], chaves(Gb).map(function (c) {
+      var t = Gb.itens[c];
+      return tipoTG("hid-tg-bucha-longa", Gb, c, { Comprimento_total: mm(t.A), Prof_bolsa: mm(t.B), DE_ponta: mm(t.De), D_bolsa: mm(t.D), DN_esgoto: t.dn, DN_menor: t.dn2 }, "A=" + t.A + "; B=" + t.B + "; De=" + t.De + "; D=" + t.D,
+        ["Sentido das letras (leitura nossa do desenho): A = comprimento total, B = profundidade da bolsa menor, De = externo da ponta, D = interno da bolsa", "Parede, cone e colar da bolsa: proporção de desenho"], "Bucha de redução longa SR " + t.dn + " x " + t.dn2);
+    }), "Bucha de redução longa de esgoto série reforçada: entra na bolsa do tubo maior e recebe o tubo menor. Origem = centro da peça; a ponta fica no −X.",
+      params([G("Comprimento_total", 0.0878, null, null, "A: comprimento total"), G("Prof_bolsa", 0.037, null, null, "B: profundidade da bolsa"), G("DE_ponta", 0.0507, null, null, "De: externo da ponta"), G("D_bolsa", 0.04, null, null, "D: interno da bolsa"),
+        dnP("DN_esgoto", "DN maior"), dnP("DN_menor", "DN menor")]),
+      [porta("maior", "Ponta (tubo maior)", "esgoto", "DN_esgoto", "-Comprimento_total/2", "esq", "entrada"), porta("menor", "Bolsa (tubo menor)", "esgoto", "DN_menor", "Comprimento_total/2", "dir", "saida")], "PVC série reforçada");
+    GEO_FAM["hid-tg-bucha-longa"] = function () {
+      var x0 = "(-Comprimento_total/2)", x1 = "(Comprimento_total/2)", P = "(DE_ponta*0.055)", re = "(DE_ponta/2)", ri = "(D_bolsa/2)", rso = Z(ri + " + " + P), xb = Z(x1 + " - Prof_bolsa"), xs = Z(xb + " - (" + re + " - " + rso + ")");   /* hid:ok parede de desenho */
+      var c0 = Z(x1 + " - Comprimento_total*0.11"), c1 = Z(x1 + " - Comprimento_total*0.025"), rc = Z(rso + " + " + P + "*0.8"), rf = Z(ri + " - " + P + "*0.8");   /* hid:ok colar da bolsa (desenho) */
+      var perfil = [[Z(re + " - " + P), x0], [Z(re + " - " + P + "*0.4"), x0], [re, Z(x0 + " + " + P)], [re, xs], [rso, xb], [rso, c0], [rc, Z(c0 + " + " + P + "*0.5")], [rc, Z(c1 + " - " + P + "*0.5")], [rso, c1], [rso, x1],
+        [ri, x1], [ri, xb], [rf, Z(xb + " - 0.0003")], [rf, Z(xs + " - " + P)], [Z(re + " - " + P), Z(xs + " - (" + re + " - " + P + " - " + rf + ") - " + P)]];
+      return [rev("corpo", "Bucha (ponta, cone e bolsa)", "0", "0", "0", perfil, { eixo: "x", mat: "PVC série reforçada", fechar: "perfil" })];
+    };
+
+    /* 2) LUVA DE CORRER série reforçada: tubo com os dois anéis de vedação perto das bocas */
+    var Gl = D.luvaCorrerSR;
+    familia("hid-tg-luva-correr", "Luva de correr série reforçada", ["esgoto"], chaves(Gl).map(function (c) {
+      var t = Gl.itens[c];
+      return tipoTG("hid-tg-luva-correr", Gl, c, { Comprimento_total: mm(t.A), Diametro_interno: mm(t.D), DN_esgoto: t.dn }, "A=" + t.A + "; D=" + t.D,
+        ["Sentido das letras (leitura nossa do desenho): A = comprimento, D = diâmetro interno", "Parede e posição dos anéis: proporção do desenho (o desenho não está em escala)"], "Luva de correr SR DN " + t.dn);
+    }), "Luva de correr de esgoto série reforçada: desliza sobre o tubo para emendar ou consertar; um anel de vedação em cada boca. Origem = centro.",
+      params([G("Comprimento_total", 0.0825, null, null, "A: comprimento"), G("Diametro_interno", 0.0507, null, null, "D: diâmetro interno"), dnP("DN_esgoto", "DN do esgoto")]),
+      [porta("a", "Boca A", "esgoto", "DN_esgoto", "-Comprimento_total/2", "esq", "entrada"), porta("b", "Boca B", "esgoto", "DN_esgoto", "Comprimento_total/2", "dir", "saida")], "PVC série reforçada");
+    GEO_FAM["hid-tg-luva-correr"] = function () {
+      var L = "Comprimento_total", x0 = "(-Comprimento_total/2)", x1 = "(Comprimento_total/2)", ri = "(Diametro_interno/2)", P = "(Diametro_interno*0.035)", re = Z(ri + " + " + P), rb = Z(ri + " + " + P + "*2.6"), rg = Z(ri + " + " + P + "*1.6");   /* hid:ok parede e ressalto do anel (desenho) */
+      function de0(f) { return Z(x0 + " + " + L + "*" + f); } function de1(f) { return Z(x1 + " - " + L + "*" + f); }
+      var perfil = [[ri, x0], [re, x0], [re, de0("0.075")], [rb, de0("0.09")], [rb, de0("0.23")], [re, de0("0.245")], [re, de1("0.245")], [rb, de1("0.23")], [rb, de1("0.09")], [re, de1("0.075")], [re, x1], [ri, x1],
+        [ri, de1("0.115")], [rg, de1("0.115")], [rg, de1("0.2")], [ri, de1("0.2")], [ri, de0("0.2")], [rg, de0("0.2")], [rg, de0("0.115")], [ri, de0("0.115")]];
+      function anel(id, a, b) { return rev(id, "Anel de vedação", "0", "0", "0", [[Z(ri + " + 0.0001"), a], [Z(rg + " - 0.0001"), a], [Z(rg + " - 0.0001"), b], [Z(ri + " + 0.0001"), b]], { eixo: "x", mat: "Preto", fechar: "perfil" }); }
+      return [rev("corpo", "Luva de correr", "0", "0", "0", perfil, { eixo: "x", mat: "PVC série reforçada", fechar: "perfil" }), anel("anel-a", de0("0.12"), de0("0.195")), anel("anel-b", de1("0.195"), de1("0.12"))];
+    };
+
+    /* rosca desenhada: dentes em dente de serra entre xa e xb no raio r (o passo é de desenho) */
+    function dentes(xa, xb, r, n) { var out = [], k, p = "(" + xb + " - " + xa + ")/" + n; for (k = 0; k < n; k++) out.push([Z(r + "*0.965"), Z(xa + " + " + p + "*" + k)], [r, Z(xa + " + " + p + "*" + (k + 0.5))]); out.push([Z(r + "*0.965"), xb]); return out; }   /* hid:ok altura do dente (desenho) */
+    function flange(id, nome, xa, esp, R, mat) { return rev(id, nome, "0", "0", "0", [["0.001", xa], [R, xa], [R, Z(xa + " + " + esp)], ["0.001", Z(xa + " + " + esp)]], { eixo: "x", mat: mat, fechar: "perfil" }); }
+    function porca(id, xa, esp, R) { return rev(id, "Porca", "0", "0", "0", [["0.001", xa], [R, xa], [R, Z(xa + " + " + esp)], ["0.001", Z(xa + " + " + esp)]], { eixo: "x", mat: "PVC marrom", fechar: "perfil", segmentos: 8 }); }
+    var ROSCA_MM = { "1/2": 21, "3/4": 26.5, "1": 33, "1 1/4": 42, "1 1/2": 48, "2": 60, "2 1/2": 75, "3": 88, "4": 113 };   /* diâmetro DE DESENHO da rosca pela polegada (não é cota da página) */
+
+    /* 3) ADAPTADOR PARA CAIXA D'ÁGUA COM REGISTRO: ponta roscada, duas flanges com a junta, corpo do registro de esfera, alavanca e bolsa */
+    var Gr = D.adaptadorRegistro;
+    familia("hid-tg-adaptador-registro", "Adaptador para caixa d’água com registro", ["agua_fria"], chaves(Gr).map(function (c) {
+      var t = Gr.itens[c], conf = ["Sentido das letras (leitura nossa; a página não tem desenho cotado): A = comprimento total, B = da flange à boca da bolsa, D = Ø da flange, A1 = altura da alavanca",
+        "Rosca " + t.rosca + "\" desenhada com diâmetro aproximado (D_rosca); espessura das flanges, corpo do registro e alavanca: proporção da foto"];
+      if (t.fora) conf.push("A página marca este código como descontinuado");
+      return tipoTG("hid-tg-adaptador-registro", Gr, c, { Comprimento_total: mm(t.A), Comprimento_flange_bolsa: mm(t.B), D_flange: mm(t.D), D_rosca: mm(ROSCA_MM[t.rosca]), Altura_alavanca: mm(t.A1), DN_agua: t.dn },
+        "A=" + t.A + "; B=" + t.B + "; C=" + t.dn + "; D=" + t.D + "; rosca " + t.rosca + "\"; A1=" + t.A1, conf, "Adaptador para caixa d’água com registro " + t.dn + " x " + t.rosca + "\"");
+    }), "Adaptador de saída de caixa d'água com registro de esfera embutido: a ponta roscada atravessa a parede da caixa e as flanges com junta vedam. Origem = centro; a rosca fica no −X.",
+      params([G("Comprimento_total", 0.124, null, null, "A: comprimento total"), G("Comprimento_flange_bolsa", 0.075, null, null, "B: da flange à boca da bolsa"), G("D_flange", 0.0703, null, null, "D: diâmetro da flange"),
+        G("D_rosca", 0.0265, null, null, "Diâmetro de desenho da rosca"), G("Altura_alavanca", 0.043, null, null, "A1: altura da alavanca"), dnP("DN_agua", "Bitola da bolsa")]),
+      [porta("caixa", "Lado da caixa (rosca)", "agua_fria", "DN_agua", "-Comprimento_total/2", "esq", "entrada"), porta("rede", "Bolsa (rede)", "agua_fria", "DN_agua", "Comprimento_total/2", "dir", "saida")], "PVC marrom");
+    GEO_FAM["hid-tg-adaptador-registro"] = function () {
+      var x0 = "(-Comprimento_total/2)", x1 = "(Comprimento_total/2)", DN = "(DN_agua/1000)", rb = Z(DN + "/2"), rso = Z(DN + "*0.62"), rf = "(D_flange/2)", tf = "(D_flange*0.085)", tj = "(D_flange*0.06)";   /* hid:ok proporção da foto */
+      var xF = Z(x1 + " - Comprimento_flange_bolsa"), xf1 = Z(xF + " - " + tf), xj = Z(xf1 + " - " + tj), xT = Z(xj + " - " + tf), rt = "(D_rosca/2)", ri = Z(rt + "*0.72"), Rc = Z("max(" + rso + "*1.08; D_rosca*0.6)"), B = "Comprimento_flange_bolsa";   /* hid:ok proporção da foto */
+      var rosca = [[ri, x0]].concat(dentes(x0, xT, rt, 9)).concat([[rt, xF], [ri, xF]]);
+      var xv = Z(xF + " + " + B + "*0.3"), bj = Z(Rc + "*1.22");   /* hid:ok bojo da esfera do registro (foto) */
+      var corpo = [[ri, xF], [Rc, xF], [Rc, Z(xv + " - " + B + "*0.2")], [bj, Z(xv + " - " + B + "*0.08")], [bj, Z(xv + " + " + B + "*0.08")], [Rc, Z(xv + " + " + B + "*0.2")], [Rc, Z(x1 + " - " + B + "*0.42")], [rso, Z(x1 + " - " + B + "*0.34")], [rso, x1], [rb, x1], [rb, Z(x1 + " - " + B + "*0.3")], [ri, Z(x1 + " - " + B + "*0.34")]];   /* hid:ok bolsa e corpo (desenho) */
+      var yh = "(Altura_alavanca)", eh = "(Altura_alavanca*0.2)", L = "Comprimento_total", wa = "(D_flange*0.17)", wb = "(D_flange*0.1)";   /* hid:ok haste e alavanca (foto) */
+      var xa = Z(xv + " - " + L + "*0.08"), xb = Z(xv + " + " + L + "*0.6");   /* hid:ok vão da alavanca (foto) */
+      return [rev("rosca", "Ponta roscada", "0", "0", "0", rosca, { eixo: "x", mat: "PVC marrom", fechar: "perfil" }),
+        flange("flange-caixa", "Flange (lado da caixa)", xT, tf, rf, "PVC marrom"), flange("junta", "Junta de vedação", xj, tj, Z(rf + "*0.94"), "Preto"), flange("flange", "Flange", xf1, tf, rf, "PVC marrom"),
+        rev("corpo", "Corpo do registro e bolsa", "0", "0", "0", corpo, { eixo: "x", mat: "PVC marrom", fechar: "perfil" }),
+        cil("haste", "Haste do registro", "y", xv, "0", "0", Z(Rc + "*0.55"), Z(yh + " - " + eh), "PVC marrom"),
+        cil("cubo", "Cubo da alavanca", "y", xv, Z(yh + " - " + eh + "*2"), "0", Z(Rc + "*0.72"), Z(eh + "*2"), "laranja"),
+        { id: "alavanca", nome: "Alavanca", forma: "extrusao", plano: "planta", x: "0", y: Z(yh + " - " + eh), z: "0", altura: eh, material: "laranja",
+          contorno: [[xa, wa], [Z(xv + " + " + L + "*0.12"), wa], [Z(xb + " - " + wb), wb], [xb, Z(wb + "*0.5")], [xb, "-" + Z(wb + "*0.5")], [Z(xb + " - " + wb), "-" + wb], [Z(xv + " + " + L + "*0.12"), "-" + wa], [xa, "-" + wa]] }];   /* hid:ok alavanca afinando (foto) */
+    };
+
+    /* 4) ADAPTADOR SOLDÁVEL COM FLANGES LIVRES (curto e longo): tubo roscado com as duas flanges soltas e a bolsa numa ponta */
+    [["hid-tg-flanges-curto", "Adaptador com flanges livres para caixa d’água", D.flangesCurto, 0.44, 0.7, "curto"], ["hid-tg-flanges-longo", "Adaptador longo com flanges livres para caixa d’água", D.flangesLongo, 0.57, 0.75, "longo"]].forEach(function (q) {
+      var fid = q[0], G0 = q[2];
+      familia(fid, q[1], ["agua_fria"], chaves(G0).map(function (c) {
+        var t = G0.itens[c];
+        return tipoTG(fid, G0, c, { Comprimento_total: mm(t.A), D_flange: mm(t.Dn), D_rosca: mm(ROSCA_MM[t.rosca]), Flange_1: mm(Math.round(t.A * q[3])), Flange_2: mm(Math.round(t.A * q[4])), DN_agua: t.dn },
+          "A=" + t.A + "; D=" + t.rosca + "\"; Dn=" + t.Dn, ["Sentido das letras (leitura nossa; a página não tem desenho cotado): A = comprimento, D = rosca, Dn = Ø da flange",
+            "Flanges soltas: a posição no tubo é a da foto (Flange_1 e Flange_2, editáveis); rosca (D_rosca), bolsa e porcas: proporção de desenho"], "Adaptador com flanges livres " + q[5] + " " + t.dn + " x " + t.rosca + "\"");
+      }), "Adaptador de caixa d'água de tubo roscado com duas flanges soltas, para parede grossa; bolsa soldável numa ponta. Origem = centro; a bolsa fica no +X.",
+        params([G("Comprimento_total", mm(q[5] === "curto" ? 250 : 290), null, null, "A: comprimento"), G("D_flange", 0.175, null, null, "Dn: diâmetro da flange"), G("D_rosca", 0.075, null, null, "Diâmetro de desenho da rosca"),
+          G("Flange_1", 0.11, null, null, "Posição da 1ª flange a partir da ponta roscada"), G("Flange_2", 0.175, null, null, "Posição da 2ª flange a partir da ponta roscada"), dnP("DN_agua", "Bitola da bolsa")]),
+        [porta("caixa", "Lado da caixa (ponta roscada)", "agua_fria", "DN_agua", "-Comprimento_total/2", "esq", "entrada"), porta("rede", "Bolsa (rede)", "agua_fria", "DN_agua", "Comprimento_total/2", "dir", "saida")], "PVC marrom");
+      GEO_FAM[fid] = function () {
+        var x0 = "(-Comprimento_total/2)", x1 = "(Comprimento_total/2)", DN = "(DN_agua/1000)", rb = Z(DN + "/2"), rso = Z(DN + "*0.6"), rt = "(D_rosca/2)", ri = Z(rt + "*0.82"), rf = "(D_flange/2)", tf = "(D_flange*0.05)", tp = "(D_flange*0.09)";   /* hid:ok proporção da foto */
+        var xs = Z(x1 + " - Comprimento_total*0.12"), a = Z(x0 + " + Flange_1"), b = Z(x0 + " + Flange_2");   /* hid:ok bolsa = 12 % do comprimento (foto) */
+        var tubo = [[ri, x0]].concat(dentes(x0, xs, rt, 30)).concat([[rso, xs], [rso, x1], [rb, x1], [rb, Z(xs + " + 0.004")], [ri, Z(xs + " + 0.002")]]);
+        return [rev("tubo", "Tubo roscado e bolsa", "0", "0", "0", tubo, { eixo: "x", mat: "PVC marrom", fechar: "perfil" }),
+          porca("porca-1", Z(a + " - " + tp), tp, Z(rt + "*1.28")), flange("flange-1", "Flange 1", a, tf, rf, "PVC marrom"),   /* hid:ok porca sextavada (desenho) */
+          flange("flange-2", "Flange 2", b, tf, rf, "PVC marrom"), porca("porca-2", Z(b + " + " + tf), tp, Z(rt + "*1.28"))];   /* hid:ok porca (desenho) */
+      };
+    });
+  })();
+
+  /* ACESSÓRIOS DN 300 DA CAIXA AMANCO QUE NÃO TINHAM PEÇA (26/12/2026, lote 16). Cotas só de js/hidcatalogoam.js (ficha com desenho cotado).
+     São peças de REPOSIÇÃO/complemento, para colocar pela biblioteca; as caixas que já existem não mudam. */
+  var CAM = carregar("HidCatalogoAM", "hidcatalogoam.js");
+  if (CAM && CAM.DADOS) (function () {
+    var D = CAM.DADOS;
+    var AV_AM = "Forma 3D desenhada pela RA a partir das cotas e do desenho da ficha; o que a ficha não cota é proporção de desenho (ver Conferir).";
+    function Z(x) { return "(" + x + ")"; }
+    function tipoAM(grupo, cod, v, cotasTxt, conferir, rot) {
+      v.Fabricante = "Amanco Wavin"; v.Codigo = cod; v.Origem_cotas = "catalogo"; v.Fonte_cotas = D.fonte + ", p." + grupo.pag; v.Link_ficha = D.link; v.Pagina_ficha = grupo.pag;
+      v.Edicao_ficha = "Revisão agosto/2024, lida em " + D.lidoEm; v.Cotas_ficha = cotasTxt + " (mm)"; v.Descricao_ficha = rot;
+      return fichaQ("t-am-" + cod, rot + " (" + cod + ")", v, D.fonte + ", p." + grupo.pag, conferir);
+    }
+    function familia(id, nome, grupo, mk, descricao, geo, conectores, material, sistemas) {
+      ESPECS.push({ id: id, nome: nome, categoria: "equipamento", sistemas: sistemas || ["esgoto"], tipos: [], generico: false,
+        tiposFicha: Object.keys(grupo.itens).map(function (c) { return mk(c, grupo.itens[c]); }), descricao: descricao, avisos: [AV_AM],
+        geo: [X("Origem_cotas", "texto", "", "Dimensões", "Origem das cotas do tipo"), X("Fonte_cotas", "texto", "", "Dimensões", "Página das cotas")].concat(geo), solidos: [], material: material, conectores: conectores || [] });
+    }
+    function bx(id, nome, x, y, z, dx, dy, dz, mat) { return { id: id, nome: nome, forma: "caixa", x: x, y: y, z: z, dx: dx, dy: dy, dz: dz, material: mat }; }
+
+    /* 1) TAMPA COM PORTA-TAMPA: aba, saia abaixo da aba, corpo quadrado, escoras e a tampa redonda em relevo com os quatro rasgos */
+    var Gt = D.tampa;
+    familia("hid-am-tampa-dn300", "Tampa e porta-tampa da caixa DN 300", Gt, function (c, t) {
+      return tipoAM(Gt, c, { Largura_aba: mm(t.A), Largura_corpo: mm(t.B), Altura_total: mm(t.C), Altura_sobre_aba: mm(t.D) }, "A=" + t.A + "; B=" + t.B + "; C=" + t.C + "; D=" + t.D,
+        ["Sentido das letras (leitura nossa do desenho): A = largura na aba, B = largura do corpo, C = altura total, D = altura acima da aba", "Relevos, rasgos, escoras e diâmetro da tampa redonda: proporção da foto"], "Tampa e porta-tampa DN 300");
+    }, "Tampa redonda com porta-tampa quadrado para as caixas de gordura e de inspeção DN 300. Origem = centro da base.",
+      [G("Largura_aba", 0.361, null, null, "A: largura na aba"), G("Largura_corpo", 0.321, null, null, "B: largura do corpo"), G("Altura_total", 0.064, null, null, "C: altura total"), G("Altura_sobre_aba", 0.047, null, null, "D: altura acima da aba")], [], "PVC bege claro Amanco");
+    GEO_FAM["hid-am-tampa-dn300"] = function () {
+      var A = "Largura_aba", B = "Largura_corpo", H = "Altura_total", ya = "(Altura_total - Altura_sobre_aba)", ea = "0.004", M = "PVC bege claro Amanco", R = Z(B + "*0.43");   /* hid:ok proporção da foto */
+      var out = [bx("saia", "Saia de encaixe", "0", "0", "0", Z(B + "*0.94"), ya, Z(B + "*0.94"), M), bx("aba", "Aba", "0", ya, "0", A, ea, A, M),
+        bx("corpo", "Porta-tampa", "0", Z(ya + " + " + ea), "0", B, Z("Altura_sobre_aba - " + ea + " - 0.002"), B, M),
+        cil("tampa", "Tampa redonda", "y", "0", Z(H + " - 0.002"), "0", R, "0.0012", M),
+        cil("miolo", "Miolo da tampa", "y", "0", Z(H + " - 0.0008"), "0", Z(R + "*0.2"), "0.0008", M)];
+      /* relevo em blocos da tampa (foto): três coroas de gomos */
+      [[0.42, 8], [0.66, 14], [0.88, 18]].forEach(function (q, k) {
+        for (var n = 0; n < q[1]; n++) {
+          var ang = 360 * (n + 0.5) / q[1], rad = ang * Math.PI / 180;
+          if (k === 2 && Math.abs(((ang % 90) - 45)) < 14) continue;   /* os rasgos ocupam as diagonais */
+          var cx = Z(R + "*" + Z((q[0] * Math.cos(rad)).toFixed(4))), cz = Z(R + "*" + Z((-q[0] * Math.sin(rad)).toFixed(4)));
+          var g = bx("gomo-" + k + "-" + n, "Relevo da tampa", cx, Z(H + " - 0.0008"), cz, Z(R + "*0.16"), "0.0008", Z(R + "*" + (2 * Math.PI * q[0] / q[1] * 0.68).toFixed(4)), M); g.rot = String(ang.toFixed(1)); out.push(g);
+        }
+      });
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (s, i) {
+        var px = Z((s[0] < 0 ? "-" : "") + B + "*0.21"), pz = Z((s[1] < 0 ? "-" : "") + B + "*0.21");   /* hid:ok posição dos rasgos (foto) */
+        out.push(bx("rasgo-" + (i + 1), "Rasgo da tampa", px, Z(H + " - 0.0008"), pz, Z(B + "*0.075"), "0.0008", Z(B + "*0.05"), "Preto"));
+      });
+      [-1, 1].forEach(function (s, i) {
+        [-0.36, -0.12, 0.12, 0.36].forEach(function (f, j) {
+          var d = Z((s < 0 ? "-" : "") + Z(Z(B + " + " + Z(A + " - " + B) + "*0.45") + "/2")), t = Z(B + "*" + Z(String(f)));
+          out.push(bx("escora-x" + i + j, "Escora", d, Z(ya + " + " + ea), t, Z(Z(A + " - " + B) + "*0.45"), Z("Altura_sobre_aba*0.6"), "0.003", M));
+          out.push(bx("escora-z" + i + j, "Escora", t, Z(ya + " + " + ea), d, "0.003", Z("Altura_sobre_aba*0.6"), Z(Z(A + " - " + B) + "*0.45"), M));
+        });
+      });
+      return out;
+    };
+
+    /* 2) PROLONGADOR: tubo Ø 300 com a bolsa em cima */
+    var Gp = D.prolongador;
+    familia("hid-am-prolongador-dn300", "Prolongador da caixa DN 300", Gp, function (c, t) {
+      return tipoAM(Gp, c, { Comprimento_total: mm(t.A), DE_bolsa: mm(t.B), Comprimento_tubo: mm(t.C), DE_tubo: mm(t.D) }, "A=" + t.A + "; B=" + t.B + "; C=" + t.C + "; D=" + t.D,
+        ["Sentido das letras (leitura nossa do desenho): A = comprimento total, B = Ø da bolsa, C = comprimento abaixo da bolsa, D = Ø do tubo", "Parede 3,5 mm (a do tubo leve DN 300 da mesma ficha) e bolsa para cima: nossa leitura"], "Prolongador DN 300 x " + t.A);
+    }, "Prolongador das caixas DN 300: a ponta entra na caixa e a bolsa recebe o porta-tampa. Origem = centro da base.",
+      [G("Comprimento_total", 0.2, null, null, "A: comprimento total"), G("DE_bolsa", 0.307, null, null, "B: Ø da bolsa"), G("Comprimento_tubo", 0.17, null, null, "C: abaixo da bolsa"), G("DE_tubo", 0.3, null, null, "D: Ø do tubo")], [], "PVC bege claro Amanco");
+    GEO_FAM["hid-am-prolongador-dn300"] = function () {
+      var re = "(DE_tubo/2)", rb = "(DE_bolsa/2)", e = "0.0035", C = "Comprimento_tubo", A = "Comprimento_total", ri = Z(re + " - " + e), yb = Z(C + " + 0.006");   /* hid:ok parede do tubo leve DN 300 da ficha */
+      var perfil = [[ri, "0"], [re, "0"], [re, C], [rb, yb], [rb, A], [Z(rb + " - " + e), A], [Z(rb + " - " + e), yb], [ri, C]];
+      return [rev("tubo", "Prolongador com bolsa", "0", "0", "0", perfil, { eixo: "y", mat: "PVC bege claro Amanco", fechar: "perfil" })];
+    };
+
+    /* 3) CESTO DE LIMPEZA: balde cônico com os rasgos nos lados e a alça em arco */
+    var Gc = D.cesto;
+    familia("hid-am-cesto-dn300", "Cesto de limpeza da caixa de gordura DN 300", Gc, function (c, t) {
+      return tipoAM(Gc, c, { Largura: mm(t.A), Altura_total: mm(t.B), Altura_cesto: mm(t.C) }, "A=" + t.A + "; B=" + t.B + "; C=" + t.C,
+        ["Sentido das letras (leitura nossa do desenho): A = largura, B = altura com a alça, C = altura sem a alça", "Conicidade, rasgos, presilhas e alça: proporção do desenho"], "Cesto de limpeza DN 300");
+    }, "Cesto removível da caixa de gordura DN 300: retém o sólido e sai pela alça. Origem = centro da base.",
+      [G("Largura", 0.324, null, null, "A: largura"), G("Altura_total", 0.493, null, null, "B: altura com a alça"), G("Altura_cesto", 0.363, null, null, "C: altura sem a alça")], [], "PVC bege claro Amanco");
+    GEO_FAM["hid-am-cesto-dn300"] = function () {
+      var A = "Largura", H = "Altura_cesto", M = "PVC bege claro Amanco", r0 = Z(A + "*0.36"), r1 = Z(A + "*0.46"), rm = Z(A + "/2"), e = "0.003";   /* hid:ok conicidade (desenho) */
+      var perfil = [["0.001", "0.012"], [Z(r0 + " - 0.012"), "0.012"], [Z(r0 + " - 0.012"), "0"], [r0, "0"], [r1, Z(H + "*0.87")], [rm, Z(H + "*0.89")], [rm, H], [Z(rm + " - " + e), H],
+        [Z(rm + " - " + e), Z(H + "*0.9")], [Z(r1 + " - " + e), Z(H + "*0.87")], [Z(r0 + " - " + e), "0.015"], ["0.001", "0.015"]];
+      var out = [rev("balde", "Corpo do cesto", "0", "0", "0", perfil, { eixo: "y", mat: M, fechar: "perfil" })];
+      [-1, 1].forEach(function (s, i) {
+        [0.14, 0.24, 0.34, 0.44].forEach(function (f, j) {
+          var y = Z(H + "*" + f), r = Z(r0 + " + (" + r1 + " - " + r0 + ")*" + Z(f + "/0.87")), x = Z((s < 0 ? "-" : "") + Z(r + " - 0.0015"));   /* hid:ok rasgos (desenho) */
+          out.push(bx("rasgo-" + i + j, "Rasgo de drenagem", x, y, "0", "0.006", "0.012", Z(A + "*0.22"), "Preto"));
+        });
+      });
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (s, i) {
+        var d = Z(rm + " - 0.004"), px = s[0] ? Z((s[0] < 0 ? "-" : "") + d) : "0", pz = s[1] ? Z((s[1] < 0 ? "-" : "") + d) : "0";
+        out.push(bx("presilha-" + (i + 1), "Presilha", px, Z(H + "*0.93"), pz, s[0] ? "0.008" : Z(A + "*0.14"), Z(H + "*0.07"), s[1] ? "0.008" : Z(A + "*0.14"), M));   /* hid:ok presilhas (foto) */
+      });
+      /* alça: arco do topo do cesto até a altura B (contorno no plano da frente) */
+      var ha = Z("Altura_total - " + H), w = Z(A + "*0.34"), t = "0.009", ang = [0, 20, 40, 60, 80, 90, 100, 120, 140, 160, 180], fora = [], dentro = [];   /* hid:ok largura da alça (desenho) */
+      ang.forEach(function (g) {
+        var c = Math.cos(g * Math.PI / 180).toFixed(4), sn = Math.sin(g * Math.PI / 180).toFixed(4);
+        fora.push([Z(w + "*" + Z(c)), Z(H + " + " + ha + "*" + sn)]); dentro.unshift([Z(Z(w + " - " + t) + "*" + Z(c)), Z(H + " + " + Z(ha + " - " + t) + "*" + sn)]);
+      });
+      out.push({ id: "alca", nome: "Alça", forma: "extrusao", plano: "frente", x: "0", y: "0", z: "-0.006", altura: "0.012", material: M, contorno: fora.concat(dentro) });
+      return out;
+    };
+
+    /* 4) SIFONAGEM DN 100 (reposição): tubo em pé com a ponta chanfrada, curva no alto e a saída horizontal */
+    var Gs = D.sifonagem;
+    familia("hid-am-sifonagem-dn300", "Sifonagem da caixa de gordura DN 300", Gs, function (c, t) {
+      return tipoAM(Gs, c, { Largura_total: mm(t.A), Altura_total: mm(t.B), Altura_direita: mm(t.C), DE_tubo: mm(t.D), Altura_esquerda: mm(t.E), Avanco_saida: mm(t.F), DE_saida: mm(t.G), DN_esgoto: t.dn },
+        "A=" + t.A + "; B=" + t.B + "; C=" + t.C + "; D=" + t.D + "; E=" + t.E + "; F=" + t.F + "; G=" + t.G,
+        ["Sentido das letras (leitura nossa do desenho): A = largura total, B = altura, C e E = lados direito e esquerdo, D = Ø do tubo, F = avanço da saída, G = Ø da saída", "Raio da curva, argola e ponta chanfrada: proporção do desenho"], "Sifonagem DN 100 x 200 (reposição)");
+    }, "Sifão interno de reposição da caixa de gordura DN 300: liga a água de baixo do tubo à saída DN 100. Origem = eixo do tubo, na ponta de baixo.",
+      [G("Largura_total", 0.1213, null, null, "A: largura"), G("Altura_total", 0.3463, null, null, "B: altura"), G("Altura_direita", 0.2492, null, null, "C"), G("DE_tubo", 0.094, null, null, "D: Ø do tubo"), G("Altura_esquerda", 0.1997, null, null, "E"),
+        G("Avanco_saida", 0.0242, null, null, "F: avanço da saída"), G("DE_saida", 0.0936, null, null, "G: Ø da saída"), DN("DN_esgoto", null, "DN da saída")],
+      [{ id: "saida", nome: "Saída (parede da caixa)", sistema: "esgoto", dn: "DN_esgoto", x: "DE_tubo/2 - Largura_total", y: "Altura_total - DE_saida/2", z: "0", papel: "saida", dir: dv("esq"), bidirecional: false, origemPos: "extremidade", conferir: "posição = face da saída" }], "PVC cinza claro Amanco");
+    GEO_FAM["hid-am-sifonagem-dn300"] = function () {
+      var r = "(DE_tubo/2)", rg = "(DE_saida/2)", B = "Altura_total", M = "PVC cinza claro Amanco", e = "0.0025", yb = Z("Altura_total - Altura_esquerda - DE_saida"), ya = Z(B + " - " + rg), xs = Z("DE_tubo/2 - Largura_total");
+      var tubo = [[Z(r + " - " + e), Z(yb + " - 0.001")], [r, Z(yb + " - 0.001")], [r, ya], [Z(r + " - " + e), ya]];
+      var out = [rev("tubo", "Tubo", "0", "0", "0", tubo, { eixo: "y", mat: M, fechar: "perfil" })];
+      /* ponta chanfrada: fatias em z para a boca ficar redonda (de −x, mais alta, a +x, no chão) */
+      [-7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7].forEach(function (k, i) {   /* 15 fatias */
+        var f = k / 7.5;
+        var h = Math.sqrt(1 - f * f), hx = Z(r + "*" + h.toFixed(4)), y0 = Z(yb + "*" + ((1 + h) / 2).toFixed(4)), y1 = Z(yb + "*" + ((1 - h) / 2).toFixed(4));
+        out.push({ id: "ponta-" + (i + 1), nome: "Ponta chanfrada", forma: "extrusao", plano: "frente", x: "0", y: "0", z: Z(r + "*" + Z((f - 1 / 15).toFixed(4))), altura: Z(r + "*" + (2 / 15).toFixed(4)), material: M, contorno: [["-" + hx, y0], [hx, y1], [hx, yb], ["-" + hx, yb]] });
+      });
+      [0.3, 0.42, 0.54].forEach(function (f, i) { out.push(rev("friso-" + (i + 1), "Friso", "0", Z(yb + " + Altura_esquerda*" + f), "0", [[Z(r + " - 0.0004"), "0"], [Z(r + " + 0.0005"), "0.0015"], [Z(r + " - 0.0004"), "0.003"]], { eixo: "y", mat: M, fechar: "perfil" })); });   /* hid:ok frisos (foto) */
+      /* curva: a calota no encontro do tubo vertical com a saída, e a saída com o colar na boca */
+      var cal = [["0.001", "0"]], k; for (k = 0; k <= 6; k++) cal.push([Z(rg + "*" + Math.max(0.02, Math.cos(k * Math.PI / 12)).toFixed(4)), Z(rg + "*" + Math.sin(k * Math.PI / 12).toFixed(4))]);
+      out.push(rev("curva", "Curva", "0", ya, "0", cal, { eixo: "y", mat: M, fechar: "perfil" }));
+      var lx = Z("-" + xs), perfil = [[Z(rg + " - " + e), "0"], [rg, "0"], [rg, "0.012"], [Z(rg + " - 0.0012"), "0.014"], [Z(rg + " - 0.0012"), lx], [Z(rg + " - " + e), lx]];
+      out.push(rev("saida", "Saída", xs, ya, "0", perfil, { eixo: "x", mat: M, fechar: "perfil" }));
+      out.push(rev("argola", "Argola", Z(r + "*0.6"), Z(B + " - 0.016"), "-0.004", [["0.008", "0"], ["0.016", "0"], ["0.016", "0.008"], ["0.008", "0.008"]], { eixo: "z", mat: M, fechar: "perfil" }));   /* hid:ok argola (desenho) */
+      return out;
+    };
+  })();
+
   /* o conjunto é montado por INSTÂNCIA (cada casa de reservatórios tem o seu N, volume, vão e DN): todos os parâmetros dele são da instância; na motobomba, o ponto de operação (vazão e altura) é do projeto */
   ESPECS.forEach(function (e) {
     if (e.id === "hid-conjunto-reservatorios-motobomba") e.geo.forEach(function (g) { g.instancia = true; });
@@ -2231,6 +2496,25 @@
       v.Link_ficha = "https://www.tigre.com.br/produto/corpo-caixa-sifonada";
       fam.tipos.splice(fam.tipos.indexOf(base), 0, t);
     });
+    /* COTAS DO CORPO PELO DESENHO DA TIGRE (26/12/2026, lote 14): a página "Corpo Caixa Sifonada" do fabricante cota o Ø do corpo (D)
+       e a altura do eixo da saída acima do fundo (B); até aqui valiam os da ficha Amanco da mesma bitola (250 x 230 x 75: saída a
+       126 mm, o desenho Tigre dá 169). ⚠ Os tipos anteriores NÃO mudam (projeto salvo aponta para eles e a saída é onde o tubo está
+       ligado): entra "-tgc-ficha", que passa a ser o oferecido. A posição das entradas continua sem cota. */
+    var CORPO_TG = { "100x100x50": [101.6, 56], "100x150x50": [101.6, 105], "150x150x50": [150, 105], "150x185x75": [150, 121], "250x172x50": [250, 111], "250x230x75": [250, 169] };   /* hid:ok cotas D e B do desenho do fabricante, em mm */
+    Object.keys(CORPO_TG).forEach(function (chave) {
+      var rep = reps[chave]; if (!rep) return;
+      var base = fam.tipos.filter(function (t) { return t.id.indexOf(rep.id + "-") === 0 && !t.legado; })[0]; if (!base) return;
+      var t = JSON.parse(JSON.stringify(base)), v = t.valores, c = CORPO_TG[chave];
+      t.id = rep.id + "-tgc-ficha"; base.legado = true;
+      v.Diametro_corpo = c[0] / 1000; v.Saida_altura = c[1] / 1000;
+      v.Cotas_ficha = v.Cotas_ficha + "; desenho Tigre do corpo da mesma bitola (substitui o Ø e a saída da tabela): Ø " + String(c[0]).replace(".", ",") + " e saída a " + c[1] + " mm do fundo";
+      var conf = ["Diametro_corpo e Saida_altura: desenho cotado da Tigre para o corpo da mesma bitola (página Corpo Caixa Sifonada, lida em 26/12/2026)",
+        "Entrada_prof e posição das entradas: a Tigre não cota", "Largura, Profundidade e Altura: C x A do nome do produto (o sentido de C não é definido pela Tigre)"];
+      v.Conferir = conf.join("; "); v.A_conferir = true; t.conferir = conf;
+      v.Link_ficha = "https://www.tigre.com.br/produto/corpo-caixa-sifonada";
+      t.avisos = (t.avisos || []).filter(function (a) { return !/a ficha Tigre não cota o desenho/.test(a); }).concat(["Ø do corpo e altura da saída pelo desenho Tigre; grelha, fecho e entradas pela tabela da mesma bitola — a conferir com a peça."]);
+      fam.tipos.splice(fam.tipos.indexOf(base), 0, t);
+    });
     fam.tipos.forEach(function (t) {
       var v = t.valores, d = String(v.Descricao_ficha || "");
       if (t.oculta || t.legado || /-ficha$/.test(t.id)) return;
@@ -2427,6 +2711,7 @@
     raloGenericos(fam);
     cotasTigreRegistro(fam);
     ocultarCaixasSemCota(fam);
+    var HFD = carregar("HidFichaDesenho", "hidfichadesenho.js"); if (HFD) HFD.aplicar(fam);   /* torneiras, misturadores e louças com desenho cotado do próprio código */
     /* a miniatura do cartão da família é o tipo que o Colocar insere por padrão (o 1º não legado): o que se vê é o que entra */
     if (/^hid-(caixa-sifonada|ralo|caixa-areia)$/.test(fam.id)) { var t0 = fam.tipos.filter(function (t) { return !t.legado; })[0]; if (t0) fam.tipoIcone = t0.id; }
     hidraulica(fam);

@@ -239,6 +239,7 @@
 
   /* ESTRUTURA (concreto, fundação, armação, fôrma) */
   def("estrutura", ["fundacao", "estrutural", "sondagem"]);
+  def(["civil", "estrutura"], ["ver-armadura"]);   /* o ferro no 3D: do pórtico, da fundação e das vergas da alvenaria */
   /* PRÉ-LANÇAR ESTRUTURA DE CONCRETO (js/concui.js, 21/10/2026) */
   def("estrutura", ["conc-prelancar", "conc-pre-auto", "conc-pre-macica", "conc-pre-trelicada", "conc-pre-refazer", "conc-auditar", "conc-quant", "conc-ifc", "conc-criterios"]);
   /* pilar e viga: concreto, aço ou madeira — a seção diz o material */

@@ -321,8 +321,10 @@
 
   /* assinatura (hash FNV-1a de 32 bits + tamanho) do MODELO que entrou no cálculo: peças (caixas) com tudo o que elas carregam. O memorial compara com a do modelo de agora e RECUSA o memorial de
    * um cálculo antigo. Funções e campos transitórios não entram. */
+  /* ⚠ o ferro gravado nas peças (el.armadura = {arm, de}) é RESULTADO deste cálculo: se entrasse na assinatura, o memorial e as pranchas
+     diriam "o modelo mudou depois do Calcular" logo depois de o próprio Calcular pôr o ferro */
   function assinaturaDe(estado) {
-    var txt = ""; try { txt = JSON.stringify(arr(estado && estado.caixas), function (k, v) { return typeof v === "function" ? undefined : v; }); } catch (e) { txt = String(arr(estado && estado.caixas).length); }
+    var txt = ""; try { txt = JSON.stringify(arr(estado && estado.caixas), function (k, v) { return typeof v === "function" || (k === "armadura" && v && typeof v.arm === "string") ? undefined : v; }); } catch (e) { txt = String(arr(estado && estado.caixas).length); }
     var h = 0x811c9dc5, i; for (i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0; }
     return "m" + arr(estado && estado.caixas).length + "-" + txt.length + "-" + h.toString(16);
   }

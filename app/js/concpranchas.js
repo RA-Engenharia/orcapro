@@ -222,7 +222,7 @@
   }
 
   /* ================================================================ VIGA: elevação 1:50, cortes 1:25, estribo aberto 1:10 */
-  var TOPO = { negativa: 1, "negativa-meia-barra": 1, "porta-estribo": 1, "armadura-comprimida": 1 };
+  var TOPO = { negativa: 1, "negativa-meia-barra": 1, "porta-estribo": 1, "armadura-comprimida": 1, superior: 1 };
   function ehEstribo(p) { return p.tipo === "estribo" || p.tipo === "suspensao"; }
   /* empacota intervalos [a,b] em linhas (a primeira que couber) → índice da linha de cada intervalo */
   function linhasLivres(itens) {
@@ -241,11 +241,18 @@
   }
   function larguraRotulo(E, s, h) { return II().caixaTexto(0, 0, s, h, { al: "E" }).reduce(function (m, q) { return Math.max(m, q[0]); }, 0); }
 
+  /* A viga da FUNDAÇÃO e a VERGA da alvenaria (js/alvarmacao.js, 27/12/2026) saem no mesmo desenho, com campos a mais em v (sem eles, nada muda):
+   *   contorno { x0, x1 } o concreto (cm); apoiosMeio [{ x, larg, nome }] os blocos embaixo dela; cotas [x] a cadeia de cotas (sem ela, os eixos dos apoios); cortes [["A", x]]; arranques [x] e arranqueAlt (esperas);
+   *   forma "umRamo" (canaleta grauteada, estribo de um ramo) ou "u" (sapata: ferro atravessado com as pontas para cima); compacto = cortes embaixo (memorial); esc = escala da elevação */
   function blocoViga(D, c, v, x0, y0) {
-    var E = D.E, Ts = E.T, Ib = II(), k = 10 / ESC.viga, kc = 10 / ESC.corte, L = v.L, bw = v.b, h = v.h, cob = v.cob, ps = v.posicoes, rh = 10, hT = Ts.barra, hD = Ts.estriboTrecho;
+    var E = D.E, Ts = E.T, Ib = II(), k = 10 / (v.esc || ESC.viga), kc = 10 / ESC.corte, L = v.L, bw = v.b, h = v.h, cob = v.cob, ps = v.posicoes, rh = 10, hT = Ts.barra, hD = Ts.estriboTrecho;
     var xe0 = x0 + 13, lE = v.larg.esq, lD = v.larg.dir, XA = xe0 + lE / 2 * k, XB = XA + L * k, XF0 = XA + lE / 2 * k, XF1 = XB - lD / 2 * k, XR = XB + lD / 2 * k;
+    if (v.contorno) {
+      var xm = v.contorno.x0, xM = v.contorno.x1; ps.forEach(function (p) { if (p.trecho) { xm = Math.min(xm, p.trecho[0]); xM = Math.max(xM, p.trecho[1]); } }); arr(v.apoiosMeio).forEach(function (a) { xm = Math.min(xm, a.x - a.larg / 2); xM = Math.max(xM, a.x + a.larg / 2); });
+      XA = x0 + 13 - xm * k; xe0 = x0 + 13; XR = XA + xM * k; XB = XR; XF0 = XA + v.contorno.x0 * k; XF1 = XA + v.contorno.x1 * k;
+    }
     function X(cm) { return XA + cm * k; }
-    var barras = ps.filter(function (p) { return !ehEstribo(p) && p.tipo !== "grampo"; }), est = ps.filter(ehEstribo);
+    var barras = ps.filter(function (p) { return !ehEstribo(p) && p.tipo !== "grampo" && p.tipo !== "arranque"; }), est = ps.filter(ehEstribo), gA = arr(v.arranques).length ? num(v.arranqueAlt, 45) * k + 2 : 0;
     /* linhas: barras do alto (negativas, porta-estribo) e de baixo (positivas, pele) */
     var topo = [], baixo = [];
     barras.forEach(function (p) {
@@ -254,7 +261,7 @@
     });
     topo.sort(function (p, q) { return p.xa - q.xa; }); baixo.sort(function (p, q) { return (q.xb - q.xa) - (p.xb - p.xa); });
     var nT = linhasLivres(topo), nB = linhasLivres(baixo);
-    var yTitulo = y0 + Ts.nome * 0.76, yE = y0 + 12 + nT * rh + 3, hE = Math.max(h * k, 6), yEb = yE + hE;
+    var yTitulo = y0 + Ts.nome * 0.76, yE = y0 + 12 + nT * rh + 3 + gA, hE = Math.max(h * k, 6), yEb = yE + hE;
     /* zonas de estribo (trechos): níveis para não encavalar os textos */
     var zs = [];
     est.forEach(function (p) {
@@ -262,21 +269,26 @@
       zl.forEach(function (z) { var t1 = fmtG(z.n) + " Ø " + fmtG(p.phi) + " C/" + fmtG(p.s), t2 = "N" + posNum(p) + " (" + Math.round(z.len) + ")", w = Math.max(larguraRotulo(E, t1, hD), larguraRotulo(E, t2, hD)), a = X(z.x0), b = X(z.x0 + z.len), cx = (a + b) / 2; zs.push({ p: p, z: z, t1: t1, t2: t2, a: Math.min(a, cx - w / 2), b: Math.max(b, cx + w / 2), xa: a, xb: b, cx: cx }); });
     });
     zs.sort(function (p, q) { return p.xa - q.xa; });
-    var nZ = zs.length ? linhasLivres(zs) : 0, yZ = yEb + 12.5, yB0 = yZ + 11 + Math.max(0, nZ - 1) * 6.5;
+    var nZ = zs.length ? linhasLivres(zs) : 0, yZ = yEb + 12.5 + (arr(v.apoiosMeio).length ? 10 : 0), yB0 = yZ + 11 + Math.max(0, nZ - 1) * 6.5;
     var larguraEl = XR - xe0, yFim = yB0 + (nB ? (nB - 1) * rh + 8 : 2);
     /* ---- título: nome grande + seção ao lado ---- */
     var wNome = T(D, x0, yTitulo, v.nome, Ts.nome, { peso: 0.18, cor: v.reprovada ? VERMELHO : null, attr: ' data-viga="' + Ib.esc(v.nome) + '"' });
     T(D, x0 + wNome + 2, yTitulo, secStr(bw, h), Ts.secaoNome, { attr: ' data-secao="' + Ib.esc(v.nome) + '"' });
     if (v.reprovada) T(D, x0 + wNome + 22, yTitulo, "PEÇA NÃO LIBERADA", Ts.secaoNome, { cor: VERMELHO });
-    T(D, x0 + wNome + 2, yTitulo + Ts.secaoNome * 1.4, "ESC 1:" + ESC.viga + " · cortes 1:" + ESC.corte, Ts.estriboTrecho);
-    D.abreBloco(v.nome + "-ELEV", ESC.viga, xe0, y0 + 12, larguraEl, yFim - y0 - 12);
+    T(D, x0 + wNome + 2, yTitulo + Ts.secaoNome * 1.4, "ESC 1:" + (v.esc || ESC.viga) + " · cortes 1:" + ESC.corte, Ts.estriboTrecho);
+    if (v.legenda) T(D, x0 + wNome + 2 + larguraRotulo(E, secStr(bw, h), Ts.secaoNome) + 4, yTitulo, v.legenda, Ts.barra);
+    D.abreBloco(v.nome + "-ELEV", v.esc || ESC.viga, xe0, y0 + 12, larguraEl, yFim - y0 - 12);
     /* ---- elevação ---- */
     D.ret(XF0, yE, XF1 - XF0, hE, "EST-ARM-CONTORNO");
-    [[xe0, lE], [XB - lD / 2 * k, lD]].forEach(function (ap, i) {
+    if (v.contorno) {
+      arr(v.apoiosMeio).forEach(function (a) { var ww = a.larg * k, xx = X(a.x) - ww / 2; D.ret(xx, yEb, ww, 4, "EST-ARM-CONTORNO"); D.hachura(xx, yEb, ww, 4, 1.2, "EST-HACHURA"); if (a.nome) T(D, X(a.x), yEb + 7.4, a.nome, Ts.barra, { al: "C" }); });
+      var cts = v.cotas || arr(v.apoiosMeio).map(function (a) { return a.x; }); if (cts.length > 1) D.cadeia(cts.map(function (a) { return [X(a), yEb + 9.5]; }), -4, cts.slice(1).map(function (a, i) { return String(Math.round(a - cts[i])); }));
+      arr(v.arranques).forEach(function (a) { D.linha(X(a), yEb - 1.2, X(a), yE - gA + 2, "EST-ARM-LONG-ELEV"); });
+    } else [[xe0, lE], [XB - lD / 2 * k, lD]].forEach(function (ap, i) {
       var xx = i === 0 ? XA - lE / 2 * k : XB - lD / 2 * k, ww = (i === 0 ? lE : lD) * k;
       D.ret(xx, yE - 3, ww, hE + 6, "EST-ARM-CONTORNO"); D.hachura(xx, yE - 3, ww, hE + 6, 1.2, "EST-HACHURA");
     });
-    var pilEsq = pilarDoApoio(c, v, "A"), pilDir = pilarDoApoio(c, v, "B");
+    var pilEsq = v.contorno ? "" : pilarDoApoio(c, v, "A"), pilDir = v.contorno ? "" : pilarDoApoio(c, v, "B");
     T(D, xe0 - 1.4, yE + hE / 2 + 1.2, pilEsq || "", Ts.pilar, { al: "D" }); T(D, XR + 1.4, yE + hE / 2 + 1.2, pilDir || "", Ts.pilar, { al: "E" });
     /* barras dentro da elevação (traço médio) */
     var iT = 0, iB = 0;
@@ -285,7 +297,7 @@
       D.linha(Math.max(X(t[0]), xe0), yy, Math.min(X(t[1]), XR), yy, p.tipo === "pele" ? "EST-ARM-PELE" : "EST-ARM-LONG-ELEV");
     });
     /* marcas dos cortes */
-    var cuts = [["A", lE / 2 + 6], ["B", L / 2], ["C", L - lD / 2 - 6]];
+    var cuts = v.cortes || [["A", lE / 2 + 6], ["B", L / 2], ["C", L - lD / 2 - 6]];
     cuts.forEach(function (q) { var xx = X(q[1]); D.linha(xx, yE - 1.5, xx, yEb + 3.5, "EST-CORTE-IND"); T(D, xx, yEb + 7.2, q[0], Ts.corte, { al: "C", cam: "EST-CORTE-IND" }); });
     /* estribos por trecho: limites verticais + cota do trecho com a notação em duas linhas */
     zs.forEach(function (q) {
@@ -311,17 +323,26 @@
       T(D, cx, cima ? y + 4.1 : y - 1.3, it.rot, hT, { al: "C", attr: ' data-pos="' + Ib.esc(p.id) + '" data-elem="' + Ib.esc(p.elemento) + '" data-qtd="' + p.qtd + '" data-phi="' + fmtG(p.phi) + '" data-c="' + Math.round(p.comprimentoCm) + '"' });
       T(D, cx, cima ? y - 1.3 : y + 3.3, partes.join(" | "), hD, { al: "C", cam: "EST-COTA", attr: ' data-dims-pos="' + Ib.esc(p.id) + '" data-elem="' + Ib.esc(p.elemento) + '" data-c="' + Math.round(p.comprimentoCm) + '"' });
     }
-    topo.forEach(function (it) { desenhaBarra(it, yE - 4 - it.linha * rh, false); });
+    topo.forEach(function (it) { desenhaBarra(it, yE - gA - 4 - it.linha * rh, false); });
     baixo.forEach(function (it) { desenhaBarra(it, yB0 + it.linha * rh, true); });
     D.fechaBloco();
     /* ---- cortes 1:25 ---- */
-    var wc = Math.max(bw * kc + 4, 25), xc0 = XR + 8, yc = y0 + 24, hc = h * kc, wCuts = 3 * wc;
-    D.abreBloco(v.nome + "-CORTES", ESC.corte, xc0 - 1, y0 + 12, wCuts + 2, hc + 36);
+    var wc = Math.max(bw * kc + 4, 25), xc0 = XR + 8, yc = y0 + 24, hc = h * kc, wCuts = cuts.length * wc, yTc = y0 + 12;
+    if (v.compacto) { xc0 = x0 + 13; yTc = yFim + 2; yc = yFim + 14; }
+    D.abreBloco(v.nome + "-CORTES", ESC.corte, xc0 - 1, yTc, wCuts + 2, hc + 36);
     cuts.forEach(function (q, i) { corteViga(D, c, v, xc0 + i * wc + (wc - bw * kc) / 2, yc, q[1], q[0], kc); });
     D.fechaBloco();
     /* ---- estribo aberto 1:10 ---- */
-    var xs = xc0 + wCuts + 12, wEst = estriboAberto(D, c, v, xs, y0 + 22, est);
-    return { w: Math.max(xs + wEst + 4 - x0, XR - x0 + 8 + wCuts), h: Math.max(yFim - y0, hc + 48, (h - 2 * cob) * (10 / ESC.estribo) + 50) + 3 };
+    var xs = xc0 + wCuts + 12, wEst = estriboAberto(D, c, v, xs, v.compacto ? yFim + 12 : y0 + 22, est), hd = (v.forma === "u" ? 10 : h - 2 * cob) * (10 / ESC.estribo) + 50, pA = ps.filter(function (p) { return p.tipo === "arranque"; });
+    /* a ESPERA do graute: a barra em L que sobe da viga para dentro do furo */
+    pA.forEach(function (p) {
+      var g = (arr(p.ganchos)[0] || { pontaCm: 10 }).pontaCm, xa = xs + Math.max(wEst, 14) + 10, ya = v.compacto ? yFim + 12 : y0 + 22, H = Math.min(34, (p.comprimentoCm - g) * 0.35), rt = barraTxt(E, p), wr = larguraRotulo(E, rt, Ts.barra);
+      D.linha(xa + wr / 2, ya, xa + wr / 2, ya + H, "EST-ARM-LONG"); D.linha(xa + wr / 2, ya + H, xa + wr / 2 + 4, ya + H, "EST-ARM-LONG"); T(D, xa + wr / 2 + 1.4, ya + H / 2, String(Math.round(p.comprimentoCm - g)), hD, { al: "E", cam: "EST-COTA" }); T(D, xa + wr / 2 + 2, ya + H + 3.2, String(Math.round(g)), hD, { al: "C", cam: "EST-COTA" });
+      T(D, xa + wr / 2, ya + H + 7.6, rt, hT, { al: "C", attr: ' data-pos="' + Ib.esc(p.id) + '" data-elem="' + Ib.esc(p.elemento) + '" data-qtd="' + p.qtd + '" data-phi="' + fmtG(p.phi) + '" data-c="' + Math.round(p.comprimentoCm) + '"' }); T(D, xa + wr / 2, ya + H + 11, "espera do graute", hD, { al: "C" });
+      wEst = xa + wr - xs; hd = Math.max(hd, H + 44);
+    });
+    if (v.compacto) return { w: Math.max(xs + wEst + 4, XR + 6) - x0, h: yFim - y0 + Math.max(hc + 38, hd - 18) };
+    return { w: Math.max(xs + wEst + 4 - x0, XR - x0 + 8 + wCuts), h: Math.max(yFim - y0, hc + 48, hd) + 3 };
   }
   function pilarDoApoio(c, v, ponta) {
     var P = ponta === "A" ? v.A : v.B, best = null, bd = 0.6;
@@ -332,7 +353,7 @@
   function barrasNoCorte(v, x) {
     var cima = [], baixo = [];
     v.posicoes.forEach(function (p) {
-      if (ehEstribo(p) || p.tipo === "grampo" || !p.trecho) return;
+      if (ehEstribo(p) || p.tipo === "grampo" || p.tipo === "arranque" || !p.trecho) return;
       if (x >= p.trecho[0] - 1e-6 && x <= p.trecho[1] + 1e-6) (TOPO[p.tipo] ? cima : baixo).push(p);
     });
     return { cima: cima, baixo: baixo };
@@ -341,7 +362,11 @@
     var Ts = D.E.T, bw = v.b, h = v.h, cob = v.cob, W = bw * kc, H = h * kc, phiT = num(v.entrada.phiEstribo, 6.3), sel = barrasNoCorte(v, xcm), Ib = II();
     D.ret(x, y, W, H, "EST-ARM-CONTORNO");
     var ce = (cob + phiT / 10) * kc;
-    D.ret(x + cob * kc, y + cob * kc, W - 2 * cob * kc, H - 2 * cob * kc, "EST-ARM-ESTRIBO");
+    if (v.forma === "umRamo") {   /* canaletas grauteadas: a casca do bloco de cada lado, o fundo da canaleta e o estribo de um ramo no meio */
+      var cs = num(v.casca, 2.5) * kc; [x + cs, x + W - cs].forEach(function (q) { D.linha(q, y, q, y + H - num(v.fundo, 3) * kc, "EST-LINHA-FINA"); }); D.linha(x + cs, y + H - num(v.fundo, 3) * kc, x + W - cs, y + H - num(v.fundo, 3) * kc, "EST-LINHA-FINA"); for (var fd = 20; fd < h; fd += 20) D.linha(x, y + H - fd * kc, x + W, y + H - fd * kc, "EST-LINHA-FINA");
+      if (arr(v.posicoes).some(ehEstribo)) D.poli([[x + W / 2 - 1.2, y + ce], [x + W / 2, y + ce], [x + W / 2, y + H - ce], [x + W / 2 + 1.2, y + H - ce]], "EST-ARM-ESTRIBO", false);
+    } else if (v.forma === "u") { var pu = Math.min(10, h - 2 * cob) * kc, yu = y + H - cob * kc; D.poli([[x + cob * kc, yu - pu], [x + cob * kc, yu], [x + W - cob * kc, yu], [x + W - cob * kc, yu - pu]], "EST-ARM-ESTRIBO", false); }
+    else D.ret(x + cob * kc, y + cob * kc, W - 2 * cob * kc, H - 2 * cob * kc, "EST-ARM-ESTRIBO");
     function camada(lista, ycen, sgn, textoY, cima) {
       var tot = lista.reduce(function (s, p) { return s + p.qtd; }, 0); if (!tot) return;
       var maxPhi = Math.max.apply(null, lista.map(function (p) { return p.phi; })), cap = Math.max(2, Math.floor((bw - 2 * (cob + phiT / 10)) / (maxPhi / 10 + 2)) + 1), pos = [], k = 0;
@@ -368,6 +393,13 @@
   function estriboAberto(D, c, v, x, y, est) {
     var Ts = D.E.T, kE = 10 / ESC.estribo, bw = v.b, h = v.h, cob = v.cob, p0 = est[0]; if (!p0) return 0;
     var w = (bw - 2 * cob) * kE, hh = (h - 2 * cob) * kE, g = arr(p0.ganchos)[0] || { pontaCm: 5 }, pg = Math.min(g.pontaCm * kE, 6), xr = x + 2;
+    if (v.forma === "umRamo" || v.forma === "u") {
+      var kk = v.forma === "u" ? 10 / 25 : kE, yy = y + (v.forma === "u" ? 6 : hh); w = v.forma === "u" ? (bw - 2 * cob) * kk : 0; hh = v.forma === "u" ? 6 : hh; D.abreDetalhe(v.nome + "-ESTRIBO", v.forma === "u" ? 25 : ESC.estribo, x, y, w + 22, hh + 20);
+      if (v.forma === "u") { D.poli([[xr, yy - g.pontaCm * kk], [xr, yy], [xr + w, yy], [xr + w, yy - g.pontaCm * kk]], "EST-ARM-ESTRIBO", false); T(D, xr + w / 2, yy - 1, fmtG(bw - 2 * cob), Ts.estriboTrecho, { al: "C", cam: "EST-COTA" }); T(D, xr + w + 1.5, yy - 1, fmtG(g.pontaCm), Ts.estriboTrecho, { al: "E", cam: "EST-COTA" }); }
+      else { var pr = (p0.comprimentoCm - 2 * g.pontaCm) * kE; hh = pr; D.poli([[xr - 4, y], [xr, y], [xr, y + pr], [xr + 4, y + pr]], "EST-ARM-ESTRIBO", false); T(D, xr + 1.5, y + pr / 2, fmtG(Math.round(p0.comprimentoCm - 2 * g.pontaCm)), Ts.estriboTrecho, { al: "E", cam: "EST-COTA" }); T(D, xr + 5, y + pr + 0.7, fmtG(g.pontaCm), Ts.estriboTrecho, { al: "E", cam: "EST-COTA" }); }
+      var yq = y + hh + 5; est.forEach(function (p) { T(D, xr + w / 2, yq, estriboTxt(D.E, p), Ts.barra, { al: v.forma === "u" ? "C" : "E", attr: ' data-pos="' + II().esc(p.id) + '" data-elem="' + II().esc(p.elemento) + '" data-qtd="' + p.qtd + '" data-phi="' + fmtG(p.phi) + '" data-c="' + Math.round(p.comprimentoCm) + '"' }); yq += 3.4; });
+      D.fechaBloco(); return Math.max(w + 12, larguraRotulo(D.E, estriboTxt(D.E, p0), Ts.barra) + 6);
+    }
     D.abreDetalhe(v.nome + "-ESTRIBO", ESC.estribo, x, y, w + 22, hh + 28);
     D.poli([[xr + pg * 0.7, y + pg * 0.7 + 0.0], [xr, y], [xr + w, y], [xr + w, y + hh], [xr, y + hh], [xr, y + 0.0]], "EST-ARM-ESTRIBO", false);
     D.linha(xr, y, xr + pg * 0.7, y + pg * 0.7, "EST-ARM-ESTRIBO");
@@ -906,7 +938,7 @@
   function pacoteDe(res) { var M = MEM(); return M && M.pacoteDe ? M.pacoteDe(res) : null; }
 
   var ConcPranchas = { VERSAO: 1, ESC: ESC, FAIXA: FAIXA, gerar: gerar, pecaSvg: pecaSvg, pecasDisponiveis: pecasDisponiveis, pdf: pdf, paraCad: paraCad, zip: zip, xlsx: xlsx, conferirSobreposicao: conferirSobreposicao, pacoteDe: pacoteDe, perfil: perfilEst,
-    _i: { modelo: modelo, estilo: estilo, novoD: novoD, tabelaDe: tabelaDe, barraTxt: barraTxt, estriboTxt: estriboTxt, barraEspTxt: barraEspTxt, rotuloGenerico: rotuloGenerico, lajeGeom: lajeGeom, gruposDePilares: gruposDePilares, blocoViga: blocoViga, nomeNivel: nomeNivel } };
+    _i: { modelo: modelo, estilo: estilo, novoD: novoD, tabelaDe: tabelaDe, barraTxt: barraTxt, estriboTxt: estriboTxt, barraEspTxt: barraEspTxt, rotuloGenerico: rotuloGenerico, lajeGeom: lajeGeom, gruposDePilares: gruposDePilares, blocoViga: blocoViga, distribuir: distribuir, larguraRotulo: larguraRotulo, fmtG: fmtG, nomeNivel: nomeNivel } };
   global.ConcPranchas = ConcPranchas;
   if (typeof module !== "undefined" && module.exports) module.exports = ConcPranchas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
