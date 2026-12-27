@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.637",
+versao: "1.2.638",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -20330,7 +20330,7 @@ html += '<div class="card"><b style="color:#b45309">Reconecte à internet</b><br
 } else if (st.outroDispositivo) {
 html += '<div class="card"><b style="color:#b91c1c">Licença de outro computador</b><br>Esta licença foi ativada em outro aparelho. Fale com a RA Engenharia para liberar este.</div>';
 } else {
-html += '<div class="card"><b style="color:var(--verde,#16a34a)">' + (typeof Icones !== 'undefined' ? Icones.get('check', 15) : '') + ' Licenciado</b><br>' + Util.esc(st.email || "") + (st.expira ? ' · válida até ' + new Date(st.expira).toLocaleDateString("pt-BR") : ' · permanente') + '</div>';
+html += '<div class="card"><b style="color:var(--verde,#16a34a)">' + (typeof Icones !== 'undefined' ? Icones.get('check', 15) : '') + ' Licenciado</b><br>' + Util.esc(st.email || "") + (st.expira && st.expira < Date.UTC(2999, 0, 1) ? ' · válida até ' + new Date(st.expira).toLocaleDateString("pt-BR") : ' · permanente') + '</div>';
 if (String(st.tier || "").toLowerCase() === "modela") html += '<div class="card" style="margin-top:8px" data-licenca-modela="1"><b>NativBIM</b>: esta licença abre o <b>BIM com o modelador</b>, nas disciplinas contratadas. Orçamento, cronograma, compras e gestão fazem parte dos planos do OrçaPRO.</div>';
 try { if (typeof TesteModuloUI !== "undefined" && TesteModuloUI.cartaoLicenca) html += TesteModuloUI.cartaoLicenca(); } catch (eTm) {}
 var mxU = Number(st.usuariosMax) || 0;
@@ -97843,6 +97843,9 @@ estado.mats = m;
 if (estado.opViga < 1) { m.viga.opacity = estado.opViga; m.viga.transparent = true; m.viga.depthWrite = false; }
 return m;
 }
+function varrerCache(usadas) {
+Object.keys(estado.cache).forEach(function (k) { var g = estado.cache[k]; if (usadas[g.uuid]) return; try { g.dispose(); } catch (e) {} delete estado.cache[k]; });
+}
 function limpar() {
 estado.grupos.forEach(function (g) {
 if (g.grupo.parent) g.grupo.parent.remove(g.grupo);
@@ -97929,14 +97932,14 @@ var vaosMap = {};
 try { vaosMap = api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
 var corte = !!(S && S._cxMain && S._cxMain.on); estado.corte = corte;
 var lista = paredesDoEstado(st, vaosMap, estado.ligado, BimArq.frameDe, BimArq.aMundo, corte);
-if (!lista.length) { estado.resumo = { paredes: 0, pecas: 0, triangulos: 0 }; return estado.resumo; }
+if (!lista.length) { varrerCache({}); estado.resumo = { paredes: 0, pecas: 0, triangulos: 0 }; return estado.resumo; }
 var M = materiais(T), unit = estado.unit || (estado.unit = new T.BoxGeometry(1, 1, 1));
 var res = lista.map(function (w) { return A.paginar(w.entrada, w.junta ? { junta: w.junta } : null); });
 var triTot = 0, pecTot = 0;
 res.forEach(function (r) { if (r && r.ok) { triTot += r.triangulos; pecTot += r.pecas.length; } });
 var simples = triTot > A.TETO.triangulosCena || pecTot > A.TETO.pecasCena;
 var root = (S && S.modelRoot) || api.scene || (S && S.scene);
-var triReal = 0, avisos = [];
+var triReal = 0, avisos = [], usadas = {};
 lista.forEach(function (w, iw) {
 var r = res[iw]; if (!r || !r.ok) { if (r && r.motivo) avisos.push(w.id + ": " + r.motivo); return; }
 var f = w.f, F = U.familia(w.fam);
@@ -97946,7 +97949,7 @@ var grupo = new T.Group(); grupo.name = "alv-assentada-" + w.id; grupo.userData 
 var porGeo = {};
 r.pecas.forEach(function (p) {
 var geo = geoDaPeca(T, estado.cache, p.u, p.c, p.a, simples, p.inv);
-var k = geo.uuid;
+var k = geo.uuid; usadas[k] = 1;
 var m = p.lado === -1 ? new T.Matrix4().makeRotationY(Math.PI).setPosition(p.x + p.c - f.L / 2, p.y, w.wN || 0) : new T.Matrix4().makeTranslation(p.x - f.L / 2, p.y, w.wN || 0);
 (porGeo[k] = porGeo[k] || { geo: geo, grupoCor: U.unidade(p.u).grupo, ms: [] }).ms.push(m.premultiply(mw));
 });
@@ -97979,6 +97982,7 @@ if ((r.telas || []).length) { M.tela.depthTest = !estado.ligado; M.tela.transpar
 root.add(grupo);
 estado.grupos.push({ id: w.id, grupo: grupo, centro: new T.Vector3(f.cx, f.y0 + f.H / 2, f.cz), raio: Math.max(f.L, f.H) / 2, res: r, soNucleo: w.soNucleo });
 });
+varrerCache(usadas);
 estado.resumo = { paredes: estado.grupos.length, pecas: pecTot, triangulos: triReal, simples: simples, avisos: avisos,
 porParede: estado.grupos.map(function (g) { return { id: g.id, familia: g.res.familia, pecas: g.res.pecas.length, porPapel: g.res.porPapel, avisos: g.res.avisos, triangulos: g.res.triangulos }; }) };
 if (simples) avisos.push("Cena grande: as peças saem em caixa simples (teto de " + A.TETO.triangulosCena + " triângulos).");

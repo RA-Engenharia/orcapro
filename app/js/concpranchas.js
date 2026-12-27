@@ -74,11 +74,17 @@
     E.padrao = base;
     return E;
   }
+  /* COR POR BITOLA (27/12/2026, pedido do Rogério): D.bit(phi) liga a cor da bitola nas barras até D.bit(). Só o ferro muda: contorno, cota e texto
+     seguem pretos. No DWG/DXF nada muda, porque lá a cor e a pena são do layer. D.usadas = as bitolas da folha, para a legenda. */
+  function FC() { return dep("FerroCores", "./ferrocores.js"); }
+  var DE_FERRO = /^EST-ARM-(LONG|LONG-ELEV|NEG|ESTRIBO|PELE)$/;
   function novoD(E, caixas) {
-    var Ib = II(), D = new Ib.Desenho(E, caixas || null), t0 = D.texto;
+    var Ib = II(), D = new Ib.Desenho(E, caixas || null), t0 = D.texto, p0 = D.ponto, fi = null;
+    D.usadas = {}; D.bit = function (phi) { fi = Number(phi) > 0 && FC() ? Number(phi) : null; if (fi) D.usadas[fi] = 1; };
+    D.ponto = function (x, y, r, cor) { return p0.call(D, x, y, r, fi ? FC().cor(fi) : cor); };
     D.estilo = function (cam, extra) {
       var c = E.camadas[cam] || E.camadas["MAD-FINA"], lay = LAYER_DE[cam] || cam;
-      return ' data-cam="' + lay + '" stroke="' + (c.cor || PRETO) + '" stroke-width="' + Ib.n(c.mm) + '"' + (c.dash ? ' stroke-dasharray="' + c.dash + '"' : "") + ' stroke-linecap="round" stroke-linejoin="round"' + (extra || "");
+      return ' data-cam="' + lay + '" stroke="' + (fi && DE_FERRO.test(lay) ? FC().cor(fi) : c.cor || PRETO) + '" stroke-width="' + Ib.n(c.mm) + '"' + (c.dash ? ' stroke-dasharray="' + c.dash + '"' : "") + ' stroke-linecap="round" stroke-linejoin="round"' + (extra || "");
     };
     D.texto = function (x, y, s, h, o) {
       o = o || {};
@@ -94,6 +100,13 @@
     return D;
   }
   function T(D, x, y, s, h, o) { return D.texto(x, y, s, h, o); }
+  /* a legenda: um traço da cor e a bitola, em linha. Devolve a altura usada (0 sem ferro) */
+  function legendaBitolas(D, x, y, wMax, phis) {
+    var F = FC(), h = 2.1, xx = x, yy = y; if (!F) return 0; var l = F.ordenar(phis || Object.keys(D.usadas || {})); if (!l.length) return 0;
+    var tt = "BITOLAS", w0 = larguraRotulo(D.E, tt, h) + 3; D.texto(x, y, tt, h, { peso: 0.14 }); xx += w0;
+    l.forEach(function (p) { var s = "Ø " + fmtG(p), w = 7 + larguraRotulo(D.E, s, h) + 4; if (xx + w > x + wMax && xx > x + w0) { xx = x + w0; yy += 3.6; } D.add('<line data-cam="EST-LINHA-FINA" data-bitola="' + fmtG(p) + '" x1="' + xx.toFixed(2) + '" y1="' + (yy - 0.8).toFixed(2) + '" x2="' + (xx + 5.5).toFixed(2) + '" y2="' + (yy - 0.8).toFixed(2) + '" stroke="' + F.cor(p) + '" stroke-width="0.9"/>'); D.texto(xx + 7, yy, s, h, {}); xx += w; });
+    return yy - y + 3.6;
+  }
 
   /* ------------------------------------------------------------ o MODELO para o desenho (tudo do pacote do cálculo) */
   function porNome(l) { return l.slice().sort(function (a, b) { return natural(a.nome, b.nome); }); }
@@ -283,7 +296,7 @@
     if (v.contorno) {
       arr(v.apoiosMeio).forEach(function (a) { var ww = a.larg * k, xx = X(a.x) - ww / 2; D.ret(xx, yEb, ww, 4, "EST-ARM-CONTORNO"); D.hachura(xx, yEb, ww, 4, 1.2, "EST-HACHURA"); if (a.nome) T(D, X(a.x), yEb + 7.4, a.nome, Ts.barra, { al: "C" }); });
       var cts = v.cotas || arr(v.apoiosMeio).map(function (a) { return a.x; }); if (cts.length > 1) D.cadeia(cts.map(function (a) { return [X(a), yEb + 9.5]; }), -4, cts.slice(1).map(function (a, i) { return String(Math.round(a - cts[i])); }));
-      arr(v.arranques).forEach(function (a) { D.linha(X(a), yEb - 1.2, X(a), yE - gA + 2, "EST-ARM-LONG-ELEV"); });
+      var pArr = ps.filter(function (p) { return p.tipo === "arranque"; })[0]; D.bit(pArr && pArr.phi); arr(v.arranques).forEach(function (a) { D.linha(X(a), yEb - 1.2, X(a), yE - gA + 2, "EST-ARM-LONG-ELEV"); }); D.bit();
     } else [[xe0, lE], [XB - lD / 2 * k, lD]].forEach(function (ap, i) {
       var xx = i === 0 ? XA - lE / 2 * k : XB - lD / 2 * k, ww = (i === 0 ? lE : lD) * k;
       D.ret(xx, yE - 3, ww, hE + 6, "EST-ARM-CONTORNO"); D.hachura(xx, yE - 3, ww, hE + 6, 1.2, "EST-HACHURA");
@@ -294,7 +307,7 @@
     var iT = 0, iB = 0;
     barras.forEach(function (p) {
       var t = p.trecho; if (!t) return; var topoB = !!TOPO[p.tipo], yy = topoB ? yE + 1.2 + (iT++ % 4) * 0.9 : yEb - 1.2 - (iB++ % 4) * 0.9;
-      D.linha(Math.max(X(t[0]), xe0), yy, Math.min(X(t[1]), XR), yy, p.tipo === "pele" ? "EST-ARM-PELE" : "EST-ARM-LONG-ELEV");
+      D.bit(p.phi); D.linha(Math.max(X(t[0]), xe0), yy, Math.min(X(t[1]), XR), yy, p.tipo === "pele" ? "EST-ARM-PELE" : "EST-ARM-LONG-ELEV"); D.bit();
     });
     /* marcas dos cortes */
     var cuts = v.cortes || [["A", lE / 2 + 6], ["B", L / 2], ["C", L - lD / 2 - 6]];
@@ -302,7 +315,7 @@
     /* estribos por trecho: limites verticais + cota do trecho com a notação em duas linhas */
     zs.forEach(function (q) {
       var ya = yZ + (q.linha * 6.5);
-      D.linha(q.xa, yE, q.xa, yEb, "EST-ARM-ESTRIBO"); D.linha(q.xb, yE, q.xb, yEb, "EST-ARM-ESTRIBO");
+      D.bit(q.p && q.p.phi); D.linha(q.xa, yE, q.xa, yEb, "EST-ARM-ESTRIBO"); D.linha(q.xb, yE, q.xb, yEb, "EST-ARM-ESTRIBO"); D.bit();
       D.linha(q.xa, yZ - 1.6 + 0, q.xa, yZ + 1.6, "EST-COTA"); D.linha(q.xb, yZ - 1.6, q.xb, yZ + 1.6, "EST-COTA"); D.linha(q.xa, yZ, q.xb, yZ, "EST-COTA");
       var yb1 = q.linha ? yZ + 3.2 + q.linha * 6.5 : yZ - 1.2;
       T(D, q.cx, yb1, q.t1, hD, { al: "C", attr: ' data-trecho="N' + posNum(q.p) + '"' });
@@ -312,10 +325,10 @@
     /* barras desdobradas: reto e dobras cotados, rótulo "q N# Ø bit C=comp" */
     function desenhaBarra(it, y, cima) {
       var p = it.p, g = arr(p.ganchos), isPele = p.tipo === "pele", cam = isPele ? "EST-ARM-PELE" : "EST-ARM-LONG", a = it.xa, b = it.xb;
-      D.linha(a, y, b, y, cam);
+      D.bit(p.phi); D.linha(a, y, b, y, cam);
       var gE = g.filter(function (q) { return q.lado === "esq"; })[0] || (g.length === 1 && !g[0].lado && p.lado !== "dir" ? g[0] : null), gD = g.filter(function (q) { return q.lado === "dir"; })[0] || (g.length === 2 && !g[0].lado ? g[1] : null);
       if (g.length === 1 && !g[0].lado && p.lado === "dir") { gE = null; gD = g[0]; }
-      if (gE) gancho(D, a, y, "esq", gE.pontaCm, k, cima, cam); if (gD) gancho(D, b, y, "dir", gD.pontaCm, k, cima, cam);
+      if (gE) gancho(D, a, y, "esq", gE.pontaCm, k, cima, cam); if (gD) gancho(D, b, y, "dir", gD.pontaCm, k, cima, cam); D.bit();
       /* as partes SOMAM o C do rótulo: a diferença do arredondamento (C é arredondado para cima a 5 cm no C5) vai no trecho reto */
       var hE = gE ? Math.round(gE.pontaCm) : 0, hD2 = gD ? Math.round(gD.pontaCm) : 0, reto = Math.round(p.comprimentoCm) - hE - hD2, partes = [];
       if (gE) partes.push(String(hE)); partes.push(String(reto)); if (gD) partes.push(String(hD2));
@@ -337,7 +350,7 @@
     /* a ESPERA do graute: a barra em L que sobe da viga para dentro do furo */
     pA.forEach(function (p) {
       var g = (arr(p.ganchos)[0] || { pontaCm: 10 }).pontaCm, xa = xs + Math.max(wEst, 14) + 10, ya = v.compacto ? yFim + 12 : y0 + 22, H = Math.min(34, (p.comprimentoCm - g) * 0.35), rt = barraTxt(E, p), wr = larguraRotulo(E, rt, Ts.barra);
-      D.linha(xa + wr / 2, ya, xa + wr / 2, ya + H, "EST-ARM-LONG"); D.linha(xa + wr / 2, ya + H, xa + wr / 2 + 4, ya + H, "EST-ARM-LONG"); T(D, xa + wr / 2 + 1.4, ya + H / 2, String(Math.round(p.comprimentoCm - g)), hD, { al: "E", cam: "EST-COTA" }); T(D, xa + wr / 2 + 2, ya + H + 3.2, String(Math.round(g)), hD, { al: "C", cam: "EST-COTA" });
+      D.bit(p.phi); D.linha(xa + wr / 2, ya, xa + wr / 2, ya + H, "EST-ARM-LONG"); D.linha(xa + wr / 2, ya + H, xa + wr / 2 + 4, ya + H, "EST-ARM-LONG"); D.bit(); T(D, xa + wr / 2 + 1.4, ya + H / 2, String(Math.round(p.comprimentoCm - g)), hD, { al: "E", cam: "EST-COTA" }); T(D, xa + wr / 2 + 2, ya + H + 3.2, String(Math.round(g)), hD, { al: "C", cam: "EST-COTA" });
       T(D, xa + wr / 2, ya + H + 7.6, rt, hT, { al: "C", attr: ' data-pos="' + Ib.esc(p.id) + '" data-elem="' + Ib.esc(p.elemento) + '" data-qtd="' + p.qtd + '" data-phi="' + fmtG(p.phi) + '" data-c="' + Math.round(p.comprimentoCm) + '"' }); T(D, xa + wr / 2, ya + H + 11, "espera do graute", hD, { al: "C" });
       wEst = xa + wr - xs; hd = Math.max(hd, H + 44);
     });
@@ -361,12 +374,13 @@
   function corteViga(D, c, v, x, y, xcm, letra, kc) {
     var Ts = D.E.T, bw = v.b, h = v.h, cob = v.cob, W = bw * kc, H = h * kc, phiT = num(v.entrada.phiEstribo, 6.3), sel = barrasNoCorte(v, xcm), Ib = II();
     D.ret(x, y, W, H, "EST-ARM-CONTORNO");
-    var ce = (cob + phiT / 10) * kc;
+    var ce = (cob + phiT / 10) * kc; D.bit((arr(v.posicoes).filter(ehEstribo)[0] || { phi: phiT }).phi);
     if (v.forma === "umRamo") {   /* canaletas grauteadas: a casca do bloco de cada lado, o fundo da canaleta e o estribo de um ramo no meio */
       var cs = num(v.casca, 2.5) * kc; [x + cs, x + W - cs].forEach(function (q) { D.linha(q, y, q, y + H - num(v.fundo, 3) * kc, "EST-LINHA-FINA"); }); D.linha(x + cs, y + H - num(v.fundo, 3) * kc, x + W - cs, y + H - num(v.fundo, 3) * kc, "EST-LINHA-FINA"); for (var fd = 20; fd < h; fd += 20) D.linha(x, y + H - fd * kc, x + W, y + H - fd * kc, "EST-LINHA-FINA");
       if (arr(v.posicoes).some(ehEstribo)) D.poli([[x + W / 2 - 1.2, y + ce], [x + W / 2, y + ce], [x + W / 2, y + H - ce], [x + W / 2 + 1.2, y + H - ce]], "EST-ARM-ESTRIBO", false);
     } else if (v.forma === "u") { var pu = Math.min(10, h - 2 * cob) * kc, yu = y + H - cob * kc; D.poli([[x + cob * kc, yu - pu], [x + cob * kc, yu], [x + W - cob * kc, yu], [x + W - cob * kc, yu - pu]], "EST-ARM-ESTRIBO", false); }
     else D.ret(x + cob * kc, y + cob * kc, W - 2 * cob * kc, H - 2 * cob * kc, "EST-ARM-ESTRIBO");
+    D.bit();
     function camada(lista, ycen, sgn, textoY, cima) {
       var tot = lista.reduce(function (s, p) { return s + p.qtd; }, 0); if (!tot) return;
       var maxPhi = Math.max.apply(null, lista.map(function (p) { return p.phi; })), cap = Math.max(2, Math.floor((bw - 2 * (cob + phiT / 10)) / (maxPhi / 10 + 2)) + 1), pos = [], k = 0;
@@ -374,7 +388,7 @@
       var porCam = {}; pos.forEach(function (q) { (porCam[q.cam] = porCam[q.cam] || []).push(q); });
       Object.keys(porCam).forEach(function (cm) {
         var l = porCam[cm], n = l.length, x1 = x + ce + 0.3, x2 = x + W - ce - 0.3;
-        l.forEach(function (q, i) { var xx = n === 1 ? (x1 + x2) / 2 : x1 + (x2 - x1) * i / (n - 1), yy = ycen + sgn * (+cm) * ((maxPhi / 10 + 2) * kc * 0.9); D.ponto(xx, yy, Math.max(0.42, q.p.phi / 20 * kc * 1.6), PRETO); });
+        l.forEach(function (q, i) { var xx = n === 1 ? (x1 + x2) / 2 : x1 + (x2 - x1) * i / (n - 1), yy = ycen + sgn * (+cm) * ((maxPhi / 10 + 2) * kc * 0.9); D.bit(q.p.phi); D.ponto(xx, yy, Math.max(0.42, q.p.phi / 20 * kc * 1.6), PRETO); D.bit(); });
       });
       /* chamadas: "q Ø bit" por posição, com a linha até a barra do corte */
       var yl = textoY, xt = x + W / 2;
@@ -395,14 +409,14 @@
     var w = (bw - 2 * cob) * kE, hh = (h - 2 * cob) * kE, g = arr(p0.ganchos)[0] || { pontaCm: 5 }, pg = Math.min(g.pontaCm * kE, 6), xr = x + 2;
     if (v.forma === "umRamo" || v.forma === "u") {
       var kk = v.forma === "u" ? 10 / 25 : kE, yy = y + (v.forma === "u" ? 6 : hh); w = v.forma === "u" ? (bw - 2 * cob) * kk : 0; hh = v.forma === "u" ? 6 : hh; D.abreDetalhe(v.nome + "-ESTRIBO", v.forma === "u" ? 25 : ESC.estribo, x, y, w + 22, hh + 20);
-      if (v.forma === "u") { D.poli([[xr, yy - g.pontaCm * kk], [xr, yy], [xr + w, yy], [xr + w, yy - g.pontaCm * kk]], "EST-ARM-ESTRIBO", false); T(D, xr + w / 2, yy - 1, fmtG(bw - 2 * cob), Ts.estriboTrecho, { al: "C", cam: "EST-COTA" }); T(D, xr + w + 1.5, yy - 1, fmtG(g.pontaCm), Ts.estriboTrecho, { al: "E", cam: "EST-COTA" }); }
+      D.bit(p0.phi); if (v.forma === "u") { D.poli([[xr, yy - g.pontaCm * kk], [xr, yy], [xr + w, yy], [xr + w, yy - g.pontaCm * kk]], "EST-ARM-ESTRIBO", false); T(D, xr + w / 2, yy - 1, fmtG(bw - 2 * cob), Ts.estriboTrecho, { al: "C", cam: "EST-COTA" }); T(D, xr + w + 1.5, yy - 1, fmtG(g.pontaCm), Ts.estriboTrecho, { al: "E", cam: "EST-COTA" }); }
       else { var pr = (p0.comprimentoCm - 2 * g.pontaCm) * kE; hh = pr; D.poli([[xr - 4, y], [xr, y], [xr, y + pr], [xr + 4, y + pr]], "EST-ARM-ESTRIBO", false); T(D, xr + 1.5, y + pr / 2, fmtG(Math.round(p0.comprimentoCm - 2 * g.pontaCm)), Ts.estriboTrecho, { al: "E", cam: "EST-COTA" }); T(D, xr + 5, y + pr + 0.7, fmtG(g.pontaCm), Ts.estriboTrecho, { al: "E", cam: "EST-COTA" }); }
-      var yq = y + hh + 5; est.forEach(function (p) { T(D, xr + w / 2, yq, estriboTxt(D.E, p), Ts.barra, { al: v.forma === "u" ? "C" : "E", attr: ' data-pos="' + II().esc(p.id) + '" data-elem="' + II().esc(p.elemento) + '" data-qtd="' + p.qtd + '" data-phi="' + fmtG(p.phi) + '" data-c="' + Math.round(p.comprimentoCm) + '"' }); yq += 3.4; });
+      D.bit(); var yq = y + hh + 5; est.forEach(function (p) { T(D, xr + w / 2, yq, estriboTxt(D.E, p), Ts.barra, { al: v.forma === "u" ? "C" : "E", attr: ' data-pos="' + II().esc(p.id) + '" data-elem="' + II().esc(p.elemento) + '" data-qtd="' + p.qtd + '" data-phi="' + fmtG(p.phi) + '" data-c="' + Math.round(p.comprimentoCm) + '"' }); yq += 3.4; });
       D.fechaBloco(); return Math.max(w + 12, larguraRotulo(D.E, estriboTxt(D.E, p0), Ts.barra) + 6);
     }
     D.abreDetalhe(v.nome + "-ESTRIBO", ESC.estribo, x, y, w + 22, hh + 28);
-    D.poli([[xr + pg * 0.7, y + pg * 0.7 + 0.0], [xr, y], [xr + w, y], [xr + w, y + hh], [xr, y + hh], [xr, y + 0.0]], "EST-ARM-ESTRIBO", false);
-    D.linha(xr, y, xr + pg * 0.7, y + pg * 0.7, "EST-ARM-ESTRIBO");
+    D.bit(p0.phi); D.poli([[xr + pg * 0.7, y + pg * 0.7 + 0.0], [xr, y], [xr + w, y], [xr + w, y + hh], [xr, y + hh], [xr, y + 0.0]], "EST-ARM-ESTRIBO", false);
+    D.linha(xr, y, xr + pg * 0.7, y + pg * 0.7, "EST-ARM-ESTRIBO"); D.bit();
     D.cota(xr, y, xr + w, y, 3.5, fmtG(bw - 2 * cob), { semExt: false, attrs: [' data-cam="EST-COTA"'] });
     D.cota(xr + w, y, xr + w, y + hh, 4, fmtG(h - 2 * cob), { semExt: false, attrs: [' data-cam="EST-COTA"'] });
     var yt = y + hh + 5;
@@ -437,9 +451,9 @@
       D.ret(xe, yt, W, Lm, "EST-ARM-CONTORNO");
       var off = (li % 2) * 0.9, xa = xe + cobP * kP + off, xb = xe + W - cobP * kP - off, l0 = num(pl.entrada.l0c, 0) * kP, ultimo = li === lan.length - 1 && !pl.posicoes.some(function (p) { return /espera/i.test(p.nome || ""); });
       var yTopoBar = yt - (lc && /espera/i.test(lc.nome || "") ? l0 : 0);
-      D.linha(xa, yb, xa, yTopoBar, "EST-ARM-LONG-ELEV"); D.linha(xb, yb, xb, yTopoBar, "EST-ARM-LONG-ELEV");
+      D.bit(lc && lc.phi); D.linha(xa, yb, xa, yTopoBar, "EST-ARM-LONG-ELEV"); D.linha(xb, yb, xb, yTopoBar, "EST-ARM-LONG-ELEV"); D.bit();
       if (yTopoBar < yt - 0.1) D.cota(xe + W, yt, xe + W, yTopoBar, 0 - 5, "l0c " + Math.round(num(pl.entrada.l0c, 0)), { semExt: false, attrs: [' data-cam="EST-COTA"'] });
-      if (es && es.s) { var nT = Math.ceil(L / es.s - 1e-9); for (var j = 0; j < nT; j++) { var yy = yb - (j + 0.5) * es.s * kP; D.linha(xe + 0.6, yy, xe + W - 0.6, yy, "EST-ARM-ESTRIBO"); } }
+      if (es && es.s) { var nT = Math.ceil(L / es.s - 1e-9); D.bit(es.phi); for (var j = 0; j < nT; j++) { var yy = yb - (j + 0.5) * es.s * kP; D.linha(xe + 0.6, yy, xe + W - 0.6, yy, "EST-ARM-ESTRIBO"); } D.bit(); }
       /* níveis (m) e cota do lance */
       T(D, xe - 1.4, yb - 0.9, nivTxt(pl.base), Ts.estriboTrecho, { al: "D", cam: "EST-NIVEL" }); if (li === lan.length - 1) T(D, xe - 1.4, yt - 0.9, nivTxt(pl.top), Ts.estriboTrecho, { al: "D", cam: "EST-NIVEL" });
       D.cota(xe, yb, xe, yt, 17, fmtG(L), { semExt: false, attrs: [' data-cam="EST-COTA"'] });
@@ -479,10 +493,10 @@
     D.abreDetalhe(pl.nome + "-L" + li + "-SECAO", ESC.pilarSecao, xc - wB / 2 - 4, yc - hB / 2 - 8, wB + 26, hB + 26);
     D.poli([P(-hx / 2, -hy / 2), P(hx / 2, -hy / 2), P(hx / 2, hy / 2), P(-hx / 2, hy / 2)], "EST-ARM-CONTORNO", true, ' data-sec="' + Ib.esc(pl.id) + '" data-ua="' + dA[0].toFixed(4) + "," + dA[1].toFixed(4) + '" data-dims="' + fmtG(hx) + "," + fmtG(hy) + '"');
     var ax = hx / 2 - cob, ay = hy / 2 - cob;
-    D.poli([P(-ax, -ay), P(ax, -ay), P(ax, ay), P(-ax, ay)], "EST-ARM-ESTRIBO", true);
+    D.bit(es && es.phi); D.poli([P(-ax, -ay), P(ax, -ay), P(ax, ay), P(-ax, ay)], "EST-ARM-ESTRIBO", true);
     ptsGrampo(pl).forEach(function (g) { if (g.v) { var q1 = P(g.x, -ay), q2 = P(g.x, ay); D.linha(q1[0], q1[1], q2[0], q2[1], "EST-ARM-ESTRIBO"); } else { var q3 = P(-ax, g.y), q4 = P(ax, g.y); D.linha(q3[0], q3[1], q4[0], q4[1], "EST-ARM-ESTRIBO"); } });
     var r = Math.max(0.7, (lc ? lc.phi : 12.5) * 0.06);
-    arr(pl.q.armadura && pl.q.armadura.barras).forEach(function (b) { var q5 = P(b.x, b.y); D.ponto(q5[0], q5[1], r, PRETO); });
+    D.bit(lc && lc.phi); arr(pl.q.armadura && pl.q.armadura.barras).forEach(function (b) { var q5 = P(b.x, b.y); D.ponto(q5[0], q5[1], r, PRETO); }); D.bit();
     /* cotas dos dois lados, para fora da seção */
     function cotaFora(c1, c2, val) { var mx = (c1[0] + c2[0]) / 2 - xc, my = (c1[1] + c2[1]) / 2 - yc, ex = c2[0] - c1[0], ey = c2[1] - c1[1], d = Math.sqrt(ex * ex + ey * ey) || 1, nx = ey / d, ny = -ex / d, off = (mx * nx + my * ny) >= 0 ? 4.5 : -4.5; D.cota(c1[0], c1[1], c2[0], c2[1], off, val, { semExt: false, attrs: [' data-cam="EST-COTA"'] }); }
     cotaFora(P(-hx / 2, -hy / 2), P(hx / 2, -hy / 2), fmtG(hx)); cotaFora(P(hx / 2, -hy / 2), P(hx / 2, hy / 2), fmtG(hy));
@@ -495,7 +509,7 @@
   /* ================================================================ LAJES: geometria da laje (bordas x1,x2,y1,y2 do C5) e a barra representativa de cada posição */
   function lajeGeom(l) {
     var p = l.lm.poli, ed = arr(l.lm.ed); if (p.length !== 4 || ed.length !== 4) return null;
-    var Ls = ed.map(function (e) { return e.L; }), curtas = Ls[0] <= Ls[1] ? [0, 2] : [1, 3], longas = Ls[0] <= Ls[1] ? [1, 3] : [0, 2], map = { x1: longas[0], x2: longas[1], y1: curtas[0], y2: curtas[1] }, E = {}, cen = [0, 0];
+    var Ls = ed.map(function (e) { return e.L; }), curtas = Ls[0] <= Ls[1] ? [0, 2] : [1, 3], longas = Ls[0] <= Ls[1] ? [1, 3] : [0, 2], map = l.lm.map || { x1: longas[0], x2: longas[1], y1: curtas[0], y2: curtas[1] }, E = {}, cen = [0, 0];
     p.forEach(function (q) { cen[0] += q.x / 4; cen[1] += q.z / 4; });
     Object.keys(map).forEach(function (k) { var i = map[k], a = p[i], b = p[(i + 1) % 4]; E[k] = { a: [a.x, a.z], b: [b.x, b.z], m: [(a.x + b.x) / 2, (a.z + b.z) / 2] }; });
     function un(a, b) { var dx = b[0] - a[0], dz = b[1] - a[1], d = Math.sqrt(dx * dx + dz * dz) || 1; return [dx / d, dz / d, d]; }
@@ -505,11 +519,14 @@
   /* coloca o texto (centro cx,cy; ang em graus; normal unitária nx,ny) no 1º lugar livre: afasta pela normal (dos dois lados) e desliza ao longo do traço (opc.len = comprimento do traço, mm) */
   function colocarTexto(D, cx, cy, s, h, ang, nx, ny, opc) {
     opc = opc || {};
-    var Ib = II(), dN = h * 1.3 + 1.0, w = larguraRotulo(D.E, s, h), len = Math.max(opc.len || 0, w), ux = -ny, uy = nx, ks = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 8, -8], ts = [0, 0.12, -0.12, 0.24, -0.24, 0.36, -0.36, 0.45, -0.45], i, j;
-    for (i = 0; i < ks.length; i++) for (j = 0; j < ts.length; j++) {
+    var Ib = II(), dN = h * 1.3 + 1.0, w = larguraRotulo(D.E, s, h), len = Math.max(opc.len || 0, w), ux = -ny, uy = nx, ks = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 8, -8], ts = opc.ts || [0, 0.12, -0.12, 0.24, -0.24, 0.36, -0.36, 0.45, -0.45], i, j;
+    /* opc.area [x0, y0, x1, y1]: o texto não sai do ambiente dele; sem lugar limpo, fica onde cruza menos traços, nunca em cima de outro texto */
+    function fora(q) { var a = opc.area; return !!a && q.some(function (c) { return c[0] < a[0] || c[0] > a[2] || c[1] < a[1] || c[1] > a[3]; }); }
+    var melhor = null; for (i = 0; i < ks.length; i++) for (j = 0; j < ts.length; j++) {
       var px = cx + nx * dN * ks[i] + ux * ts[j] * len, py = cy + ny * dN * ks[i] + uy * ts[j] * len, q = Ib.caixaTexto(px, py, s, h, { al: "C", meio: true, rot: ang });
-      if (D.livreQ(q, 0.3)) { D.texto(px, py, s, h, { al: "C", meio: true, rot: ang, attr: opc.attr, cam: opc.cam, cor: opc.cor }); return true; }
+      if (fora(q)) continue; var cz = D.cruzaQ(q, 0.3, !opc.area); if (opc.area && cz && cz < 99 && (!melhor || cz < melhor.n)) melhor = { n: cz, x: px, y: py }; if (!cz) { D.texto(px, py, s, h, { al: "C", meio: true, rot: ang, attr: opc.attr, cam: opc.cam, cor: opc.cor }); return true; }
     }
+    if (melhor) { cx = melhor.x - nx * dN; cy = melhor.y - ny * dN; }
     D.texto(cx + nx * dN, cy + ny * dN, s, h, { al: "C", meio: true, rot: ang, attr: opc.attr, cam: opc.cam, cor: opc.cor });
     return false;
   }
@@ -519,7 +536,7 @@
   }
   /* barra representativa de UMA posição da laje; f(x,z) → mm de papel; esc = escala do desenho */
   function barraLaje(D, c, l, G, p, f, esc, k) {
-    var Ts = D.E.T, hT = Ts.barra, Ib = II(), rot = barraEspTxt(D.E, p), attr = ' data-pos="' + Ib.esc(p.id) + '" data-elem="' + Ib.esc(p.elemento) + '" data-qtd="' + p.qtd + '" data-phi="' + fmtG(p.phi) + '" data-c="' + Math.round(p.comprimentoCm) + '"';
+    var Ts = D.E.T, hT = Ts.barra, Ib = II(), rot = barraEspTxt(D.E, p) + (p.nota ? " " + p.nota : ""), attr = ' data-pos="' + Ib.esc(p.id) + '" data-elem="' + Ib.esc(p.elemento) + '" data-qtd="' + p.qtd + '" data-phi="' + fmtG(p.phi) + '" data-c="' + Math.round(p.comprimentoCm) + '"';
     function P(pt) { return f(pt[0], pt[1]); }
     function add(a, v, d) { return [a[0] + v[0] * d, a[1] + v[1] * d]; }
     var a, b, perp, strip = null, g = arr(p.ganchos), cam = /negativ/.test(p.tipo) ? "EST-ARM-NEG" : "EST-ARM-LONG";
@@ -533,26 +550,26 @@
       var ref = p.borda || "x1", e = G.E[ref] || G.E.x1, inw = [G.cen[0] - e.m[0], G.cen[1] - e.m[1]], d0 = Math.sqrt(inw[0] * inw[0] + inw[1] * inw[1]) || 1, nIn = [inw[0] / d0, inw[1] / d0], hk = g.reduce(function (s, q) { return s + num(q.pontaCm, 0); }, 0), reto = Math.max(p.comprimentoCm - hk, 20) / 100;
       var tg = ref.charAt(0) === "x" ? G.uy : G.ux;
       if (p.tipo === "negativa-borda") { a = add(e.m, nIn, -0.04); b = add(e.m, nIn, reto - 0.04); }
-      else if (p.tipo === "negativa-balanco") { a = add(e.m, nIn, reto - Math.max(reto * 0.2, 0.15) + 0.0); a = add(e.m, nIn, (l.h > 0 ? Math.min(reto * 0.75, (G.lx) * 0.9) : reto * 0.75)); b = add(a, nIn, -reto); }
+      else if (p.tipo === "negativa-balanco") { a = add(e.m, nIn, l.h > 0 ? Math.min(reto, G.lx - 0.03) : reto * 0.75); b = add(a, nIn, -reto); }
       else { a = add(e.m, nIn, -reto / 3); b = add(e.m, nIn, 2 * reto / 3); }
       perp = tg;
       var shift = ref.charAt(0) === "x" ? 0.12 * G.ly : 0.12 * G.lx, tgv = [e.b[0] - e.a[0], e.b[1] - e.a[1]], Le = Math.sqrt(tgv[0] * tgv[0] + tgv[1] * tgv[1]) || 1, tgu = [tgv[0] / Le, tgv[1] / Le], iniM = num(p.iniBordaCm, 0) / 100, sMn = num(p.s, 15) / 100;
       if (p.iniBordaCm != null) { var cotaG = arr(p.trechosBorda).reduce(function (q0, q1) { return q0 + q1.cotaCm; }, 0) / 100; shift = iniM + cotaG / 2 - Le / 2; a = add(a, tgu, shift); b = add(b, tgu, shift); } else { a = add(a, tg, shift); b = add(b, tg, shift); }
-      var s0n = add(add(e.a, tgu, iniM + sMn / 2), nIn, 0.2 * reto * 2 / 3);
+      var s0n = add(add(e.a, tgu, iniM + sMn / 2), nIn, p.faixaEm != null ? p.faixaEm : 0.2 * reto * 2 / 3);
       strip = [s0n, add(s0n, tgu, Math.min(Math.max(p.qtd - 1, 0) * sMn, Math.max(Le - iniM - sMn, 0)))];
     }
     var A = P(a), B = P(b), dx = B[0] - A[0], dy = B[1] - A[1], dL = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / dL, uy = dy / dL;
-    D.linha(A[0], A[1], B[0], B[1], cam);
+    D.bit(p.phi); D.linha(A[0], A[1], B[0], B[1], cam);
     var sinal = /negativ/.test(p.tipo) ? 1 : -1;   /* ganchos: negativa p/ baixo (convenção do desenho), positiva p/ cima */
-    g.forEach(function (q, i) { var P0 = i === 0 ? A : B, nxh = -uy * sinal, nyh = ux * sinal, lh = Math.min(Math.max(num(q.pontaCm, 5) * k, 1.2), 3); D.linha(P0[0], P0[1], P0[0] + nxh * lh, P0[1] + nyh * lh, cam); });
-    var ang = Math.atan2(dy, dx) * 180 / Math.PI; if (ang > 90.01) ang -= 180; if (ang < -89.99) ang += 180;
+    g.forEach(function (q, i) { var P0 = i === 0 ? A : B, nxh = -uy * sinal, nyh = ux * sinal, lh = Math.min(Math.max(num(q.pontaCm, 5) * k, 1.2), 3); D.linha(P0[0], P0[1], P0[0] + nxh * lh, P0[1] + nyh * lh, cam); }); D.bit();
+    var ang = Math.atan2(dy, dx) * 180 / Math.PI; if (ang > 89.99) ang -= 180; if (ang < -90.01) ang += 180;   /* o texto em pé se lê pela direita da folha, como as cotas */
     var ra = ang * Math.PI / 180, cx = (A[0] + B[0]) / 2, cy = (A[1] + B[1]) / 2, nxx = -Math.sin(ra), nyy = Math.cos(ra);
     /* faixa: seta dupla da 1ª à última barra (n × s), dentro da laje; os pontos em metros do plano vão no atributo (o teste confere a geometria) */
     if (strip) {
       var SA = P(strip[0]), SB = P(strip[1]);
       if (Math.sqrt(Math.pow(SB[0] - SA[0], 2) + Math.pow(SB[1] - SA[1], 2)) > 6) seta2(D, SA, SB, ' data-faixa="' + Ib.esc(p.id) + '" data-lj="' + Ib.esc(l.nome) + '" data-s="' + fmtG(num(p.s, 0)) + '" data-n="' + p.qtd + '" data-m="' + strip[0][0].toFixed(4) + "," + strip[0][1].toFixed(4) + "," + strip[1][0].toFixed(4) + "," + strip[1][1].toFixed(4) + '"');
     }
-    colocarTexto(D, cx, cy, rot, hT, ang, nxx, nyy, { attr: attr, len: dL });
+    colocarTexto(D, cx, cy, rot, hT, ang, nxx, nyy, { attr: attr, len: dL, ts: p.tsTexto, area: p.areaTexto });
     return { A: A, B: B };
   }
 
@@ -736,11 +753,12 @@
     ["50A", "60B"].forEach(function (k) { if (tab.pesoPor[k] != null) { Fd.texto(x, y3 + T2.tabela * 0.76, "Peso Total " + k + " = " + Math.round(tab.pesoPor[k]) + " kg", T2.tabela); y3 += T2.tabela * 1.6; } });
     if (tab.volM3 > 0) { Fd.texto(x, y3 + T2.tabela * 0.76, "Volume de Concreto = " + brn(tab.volM3, 2) + " m3", T2.tabela); y3 += T2.tabela * 1.6; }
     void yMax; void Ib;
+    y3 += legendaBitolas(Fd, x, y3 + 3.2, col.w - 8, tab.posicoes.map(function (p) { return p.phi; }));
     return y3;
   }
   function alturaTabela(E, tab) {
     var Dm = novoD(E, null), T2 = E.T, t = Dm.tabela(0, 0, tab.cols, tab.linhas, {}), r = Dm.tabela(0, 0, tab.resumoCols, tab.resumoLinhas, {});
-    return t.h + 5 + T2.tabelaCab * 1.5 + r.h + 3.6 + T2.tabela * 1.6 * (2 + 1) + 2;
+    return t.h + 5 + T2.tabelaCab * 1.5 + r.h + 3.6 + T2.tabela * 1.6 * (2 + 1) + 2 + legendaBitolas(Dm, 0, 0, PR().geometria("A1", "paisagem", "RA").coluna.w - 8, tab.posicoes.map(function (p) { return p.phi; }));
   }
   function elemsVigas(vs) { return vs.map(function (v) { return { titulo: v.nome + " " + secStr(v.b, v.h), posicoes: v.posicoes, vol: v.b * v.h * v.L / 1e6, ref: v.nome }; }); }
   function elemsPilares(gs) { var o = []; gs.forEach(function (g) { g.lances.forEach(function (l, i) { o.push({ titulo: l.nome + " Lance " + (i + 1) + " (" + nivTxt(l.base) + " a " + nivTxt(l.top) + ")", posicoes: l.posicoes, vol: l.hx * l.hy * num(l.entrada.LCm, 0) / 1e6, ref: l.nome }); }); }); return o; }
@@ -938,7 +956,7 @@
   function pacoteDe(res) { var M = MEM(); return M && M.pacoteDe ? M.pacoteDe(res) : null; }
 
   var ConcPranchas = { VERSAO: 1, ESC: ESC, FAIXA: FAIXA, gerar: gerar, pecaSvg: pecaSvg, pecasDisponiveis: pecasDisponiveis, pdf: pdf, paraCad: paraCad, zip: zip, xlsx: xlsx, conferirSobreposicao: conferirSobreposicao, pacoteDe: pacoteDe, perfil: perfilEst,
-    _i: { modelo: modelo, estilo: estilo, novoD: novoD, tabelaDe: tabelaDe, barraTxt: barraTxt, estriboTxt: estriboTxt, barraEspTxt: barraEspTxt, rotuloGenerico: rotuloGenerico, lajeGeom: lajeGeom, gruposDePilares: gruposDePilares, blocoViga: blocoViga, distribuir: distribuir, larguraRotulo: larguraRotulo, fmtG: fmtG, nomeNivel: nomeNivel } };
+    _i: { modelo: modelo, estilo: estilo, novoD: novoD, tabelaDe: tabelaDe, barraTxt: barraTxt, estriboTxt: estriboTxt, barraEspTxt: barraEspTxt, rotuloGenerico: rotuloGenerico, lajeGeom: lajeGeom, barraLaje: barraLaje, colocarTexto: colocarTexto, gruposDePilares: gruposDePilares, blocoViga: blocoViga, distribuir: distribuir, larguraRotulo: larguraRotulo, legendaBitolas: legendaBitolas, fmtG: fmtG, nomeNivel: nomeNivel } };
   global.ConcPranchas = ConcPranchas;
   if (typeof module !== "undefined" && module.exports) module.exports = ConcPranchas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -52,14 +52,21 @@
   function dnTxt(dn, dn2) { return txt(dn).replace(/x/g, " × ") + (dn2 ? " × " + dn2 : ""); }
   function fotoDe(a, av) {
     var F = HF(), o = a.obj; if (!F) return null;
-    if (a.classe === "conexao") return F.daPeca({ material: o.material, tipo: o.tipo, dn: o.dn, dn2: o.dn2 });
-    if (a.classe === "acessorio") return F.daPeca({ tipo: o.acessorio, variante: o.variante, dn: o.dn });
-    if (a.classe === "tubo") return F.daPeca({ material: o.material, tipo: "tubo", dn: o.dn });
+    if (a.classe === "conexao") return F.daPeca({ material: o.material, tipo: o.tipo, dn: o.dn, dn2: o.dn2 }) || daFam({ material: o.material, tipo: o.tipo });
+    if (a.classe === "acessorio") return F.daPeca({ tipo: o.acessorio, variante: o.variante, dn: o.dn }) || daFam({ tipo: o.acessorio, variante: o.variante });
+    if (a.classe === "tubo") return F.daPeca({ material: o.material, tipo: "tubo", dn: o.dn }) || daFam({ material: o.material, tipo: "tubo" });
     if (a.classe === "peca") return F.daPeca({ tipo: o.peca === "caixa_inspecao" ? "caixa_inspecao" : o.peca, dn: o.dn });
     /* família: só a foto do PRÓPRIO fabricante (a regra do js/hidgaleria.js) */
     var v = (av && av.valores) || {}, G = HG(), g = G ? G.foto({ famId: o.famId, fabricante: v.Fabricante, codigo: v.Codigo }) : null;
-    return g ? F.daPeca({ familia: o.famId, dn: v.DN, codigo: v.Codigo, fabricante: v.Fabricante }) : null;
+    if (g && !g.famFoto) return F.daPeca({ familia: o.famId, dn: v.DN, codigo: v.Codigo, fabricante: v.Fabricante });
+    var FF = dep("FamFotos", "./famfotos.js");
+    return comoFicha(FF ? FF.naTela(o.famId, o.tipoId) || null : null);
   }
+  /* a foto das famílias (js/famfotos.js) no formato da ficha: só a imagem e a origem — sem medidas nem códigos, que a foto não traz */
+  function comoFicha(r) {
+    return r ? { foto: r.foto, desenho: null, titulo: r.produto, cab: [], todas: {}, codigos: {}, dados: [], codigo: null, fabricante: r.fabricante, documento: r.doc, url: r.url, pagina: r.pag } : null;
+  }
+  function daFam(q) { var FF = dep("FamFotos", "./famfotos.js"); return comoFicha(FF ? FF.daPeca(q) : null); }
   function fichaDe(a) {
     var P = HP(), o = a.obj; if (!P) return null;
     if (a.classe === "conexao") return P.conexao(o.tipo, o.material, o.dn);

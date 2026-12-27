@@ -935,6 +935,12 @@ function mesmoCodigo(cod, tab) {
 var c = txt(cod).replace(/\D/g, "").replace(/^0+/, ""), ks = Object.keys(tab || {}); if (!c || !ks.length) return true;
 return ks.some(function (k) { return txt(tab[k]).split("/").some(function (x) { return x.replace(/\D/g, "").replace(/^0+/, "") === c; }); });
 }
+function daFamilia(q) {
+var F = dep("FamFotos", "./famfotos.js"); if (!F) return null;
+var r = q.famId ? F.de(q.famId, { nome: q.tipoNome, valores: { Fabricante: q.fabricante } }) : F.daPeca({ tipo: q.tipo, material: q.material, variante: q.variante });
+if (!r) return null;
+return { src: r.foto, figura: null, foto: r.foto, desenho: null, codigos: null, titulo: r.produto, fabricante: r.fabricante, origem: F.origem(r), famFoto: r };
+}
 function foto(q) {
 var F = dep("HidFotos", "./hidfotos.js"); if (!F || !q) return null;
 var p = null;
@@ -942,7 +948,7 @@ if (q.peca) { var pc = PECA[q.peca]; p = pc ? F.daPeca(pc) : null; }
 else if (q.variante) p = F.daPeca({ tipo: txt(q.tipo), variante: q.variante });
 else if (q.famId) { p = F.daPeca({ familia: q.famId, codigo: q.codigo }); if (p && !p.exato && (!mesmaMarca(q.fabricante, p.fabricante) || !mesmoCodigo(q.codigo, p.codigos))) p = null; }
 else if (q.tipo && q.material) p = F.daPeca({ material: q.material, tipo: q.tipo });
-if (!p || !p.figura) return null;
+if (!p || !p.figura) return q.peca ? null : daFamilia(q);
 return { src: PASTA + p.figura + "-" + LADO + ".png", figura: p.figura, foto: p.foto, desenho: p.desenho, codigos: p.codigos, titulo: p.titulo, fabricante: p.fabricante, origem: F.origem(p) };
 }
 var MATERIAIS = [["pvc_soldavel", "Água fria, PVC soldável marrom"], ["pvc_descarga", "Descarga, PVC branco"], ["pvc_roscavel", "Água fria, PVC roscável"], ["cpvc", "Água quente, CPVC"], ["ppr", "Água quente, PPR"], ["cobre", "Água quente, cobre"],
@@ -66353,13 +66359,19 @@ return o && HP() && HP().familia(o.famId) ? { classe: "familia", id: id, obj: o 
 function dnTxt(dn, dn2) { return txt(dn).replace(/x/g, " × ") + (dn2 ? " × " + dn2 : ""); }
 function fotoDe(a, av) {
 var F = HF(), o = a.obj; if (!F) return null;
-if (a.classe === "conexao") return F.daPeca({ material: o.material, tipo: o.tipo, dn: o.dn, dn2: o.dn2 });
-if (a.classe === "acessorio") return F.daPeca({ tipo: o.acessorio, variante: o.variante, dn: o.dn });
-if (a.classe === "tubo") return F.daPeca({ material: o.material, tipo: "tubo", dn: o.dn });
+if (a.classe === "conexao") return F.daPeca({ material: o.material, tipo: o.tipo, dn: o.dn, dn2: o.dn2 }) || daFam({ material: o.material, tipo: o.tipo });
+if (a.classe === "acessorio") return F.daPeca({ tipo: o.acessorio, variante: o.variante, dn: o.dn }) || daFam({ tipo: o.acessorio, variante: o.variante });
+if (a.classe === "tubo") return F.daPeca({ material: o.material, tipo: "tubo", dn: o.dn }) || daFam({ material: o.material, tipo: "tubo" });
 if (a.classe === "peca") return F.daPeca({ tipo: o.peca === "caixa_inspecao" ? "caixa_inspecao" : o.peca, dn: o.dn });
 var v = (av && av.valores) || {}, G = HG(), g = G ? G.foto({ famId: o.famId, fabricante: v.Fabricante, codigo: v.Codigo }) : null;
-return g ? F.daPeca({ familia: o.famId, dn: v.DN, codigo: v.Codigo, fabricante: v.Fabricante }) : null;
+if (g && !g.famFoto) return F.daPeca({ familia: o.famId, dn: v.DN, codigo: v.Codigo, fabricante: v.Fabricante });
+var FF = dep("FamFotos", "./famfotos.js");
+return comoFicha(FF ? FF.naTela(o.famId, o.tipoId) || null : null);
 }
+function comoFicha(r) {
+return r ? { foto: r.foto, desenho: null, titulo: r.produto, cab: [], todas: {}, codigos: {}, dados: [], codigo: null, fabricante: r.fabricante, documento: r.doc, url: r.url, pagina: r.pag } : null;
+}
+function daFam(q) { var FF = dep("FamFotos", "./famfotos.js"); return comoFicha(FF ? FF.daPeca(q) : null); }
 function fichaDe(a) {
 var P = HP(), o = a.obj; if (!P) return null;
 if (a.classe === "conexao") return P.conexao(o.tipo, o.material, o.dn);

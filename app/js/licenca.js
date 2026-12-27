@@ -333,6 +333,13 @@
         return l.modulosServidor.slice();
       } catch (e) { return []; }
     },
+    /* O TIER QUE O SERVIDOR CONCEDE A ESTE APARELHO. Só sobe (_maiorTier), com UMA exceção: a licença em que o BIM
+       vale para um computador só (server/pacote-srv.js manda `tierPorAparelho: 1`). ⚠ Nela o tier tem de poder DESCER:
+       a RA passou o BIM para o computador novo, e o antigo, que guarda "bim", continuaria modelando — seriam dois. */
+    _aplicarTier: function (l, d) {
+      if (!d || !d.tier) return;
+      l.tierServidor = Number(d.tierPorAparelho) === 1 ? String(d.tier) : this._maiorTier(l.tierServidor, d.tier);
+    },
     _ativarLocal: function (chave, v, verificado) {
       var l = this._ler() || {}, nova = String(chave).trim();
       /* chave NOVA: o que o servidor disse sobre a anterior (tipo de licença,
@@ -341,7 +348,7 @@
       l.chave = nova; l.email = v.email; l.expira = v.expira;
       /* o que o SERVIDOR disse — guardado para o status() poder subir o tier
          da chave. Nunca desce: ver _maiorTier. */
-      if (v.tier) l.tierServidor = this._maiorTier(l.tierServidor, v.tier);
+      this._aplicarTier(l, v);
       l.ativadoEm = agora(); l.deviceId = this.deviceId();
       l.verificado = !!verificado; if (verificado) l.validadoEm = agora();
       this._aplicarEquipe(l, v);
@@ -375,7 +382,7 @@
             l.validadoEm = agora(); l.email = d.email; l.expira = d.expira;
             // a revalidação é o caminho por onde uma concessão nova CHEGA a
             // quem já estava ativado — sem reativar, sem chave nova
-            if (d.tier) l.tierServidor = self._maiorTier(l.tierServidor, d.tier);
+            self._aplicarTier(l, d);
             // e é também por aqui que a licença independente chega, e que o upgrade a libera
             var mudou = self._aplicarEquipe(l, d);
             var mudouRen = self._aplicarRenovacao(l, d);   // a renovação chega por aqui, na mesma chave

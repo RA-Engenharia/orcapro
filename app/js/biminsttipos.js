@@ -176,7 +176,7 @@
   }
   function famTipos(f, cat, origem) {
     return arr(f.tipos).map(function (t) {
-      return marcar({ id: cat + ":" + f.id + ":" + t.id, cat: cat, nome: prefFam(f.id, cat) + f.nome + " : " + (t.nome || t.id), familia: f.nome, famId: f.id, tipoId: t.id, origem: origem, icone: fotoTipo({ famId: f.id, fabricante: txt(t.valores && t.valores.Fabricante) || "(sem marca)", codigo: txt(t.valores && t.valores.Codigo) }, icone(iconeFam(f.id))) }, f, t.id);
+      return marcar({ id: cat + ":" + f.id + ":" + t.id, cat: cat, nome: prefFam(f.id, cat) + f.nome + " : " + (t.nome || t.id), familia: f.nome, famId: f.id, tipoId: t.id, origem: origem, icone: fotoTipo({ famId: f.id, tipoNome: txt(t.nome), fabricante: txt(t.valores && t.valores.Fabricante) || "(sem marca)", codigo: txt(t.valores && t.valores.Codigo) }, icone(iconeFam(f.id))) }, f, t.id);
     });
   }
   /* as famílias do escritório (importadas do Revit) na lista da categoria do seletor. Não entram no cache do catálogo (a pessoa importa a

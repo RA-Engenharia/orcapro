@@ -197,6 +197,12 @@
     return m;
   }
 
+  /* a peça cortada numa medida que o desenho não usa mais sai da memória. ⚠ Sem isto, cada centímetro arrastado de uma parede deixava uma geometria para sempre na
+     placa de vídeo (tools/test-alvassentamento3d-memoria.mjs). Só roda DEPOIS de montar a cena nova: antes, jogaria fora e refaria os blocos de sempre. */
+  function varrerCache(usadas) {
+    Object.keys(estado.cache).forEach(function (k) { var g = estado.cache[k]; if (usadas[g.uuid]) return; try { g.dispose(); } catch (e) {} delete estado.cache[k]; });
+  }
+
   function limpar() {
     /* dispose() de CADA InstancedMesh: no three r150 é o evento "dispose" dele que libera o buffer da
        instanceMatrix na placa (WebGLObjects). Sem isso cada reconstrução deixava os buffers da anterior
@@ -301,7 +307,7 @@
     try { vaosMap = api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
     var corte = !!(S && S._cxMain && S._cxMain.on); estado.corte = corte;
     var lista = paredesDoEstado(st, vaosMap, estado.ligado, BimArq.frameDe, BimArq.aMundo, corte);
-    if (!lista.length) { estado.resumo = { paredes: 0, pecas: 0, triangulos: 0 }; return estado.resumo; }
+    if (!lista.length) { varrerCache({}); estado.resumo = { paredes: 0, pecas: 0, triangulos: 0 }; return estado.resumo; }
     var M = materiais(T), unit = estado.unit || (estado.unit = new T.BoxGeometry(1, 1, 1));
     /* 1ª passada: paginar e somar triângulos para decidir o detalhe */
     var res = lista.map(function (w) { return A.paginar(w.entrada, w.junta ? { junta: w.junta } : null); });
@@ -310,7 +316,7 @@
     var simples = triTot > A.TETO.triangulosCena || pecTot > A.TETO.pecasCena;
     /* dentro do modelRoot: as peças herdam a mesma transformação do modelo do editor (as coordenadas são as dele) */
     var root = (S && S.modelRoot) || api.scene || (S && S.scene);
-    var triReal = 0, avisos = [];
+    var triReal = 0, avisos = [], usadas = {};
     lista.forEach(function (w, iw) {
       var r = res[iw]; if (!r || !r.ok) { if (r && r.motivo) avisos.push(w.id + ": " + r.motivo); return; }
       var f = w.f, F = U.familia(w.fam);
@@ -321,7 +327,7 @@
       var porGeo = {};
       r.pecas.forEach(function (p) {
         var geo = geoDaPeca(T, estado.cache, p.u, p.c, p.a, simples, p.inv);
-        var k = geo.uuid;
+        var k = geo.uuid; usadas[k] = 1;
         /* a J nasce com a aba baixa em z+ (a face de dentro). Laje do lado z−: gira meia volta em pé, em torno da própria peça */
         var m = p.lado === -1 ? new T.Matrix4().makeRotationY(Math.PI).setPosition(p.x + p.c - f.L / 2, p.y, w.wN || 0) : new T.Matrix4().makeTranslation(p.x - f.L / 2, p.y, w.wN || 0);
         (porGeo[k] = porGeo[k] || { geo: geo, grupoCor: U.unidade(p.u).grupo, ms: [] }).ms.push(m.premultiply(mw));
@@ -359,6 +365,7 @@
       root.add(grupo);
       estado.grupos.push({ id: w.id, grupo: grupo, centro: new T.Vector3(f.cx, f.y0 + f.H / 2, f.cz), raio: Math.max(f.L, f.H) / 2, res: r, soNucleo: w.soNucleo });
     });
+    varrerCache(usadas);
     estado.resumo = { paredes: estado.grupos.length, pecas: pecTot, triangulos: triReal, simples: simples, avisos: avisos,
                       porParede: estado.grupos.map(function (g) { return { id: g.id, familia: g.res.familia, pecas: g.res.pecas.length, porPapel: g.res.porPapel, avisos: g.res.avisos, triangulos: g.res.triangulos }; }) };
     if (simples) avisos.push("Cena grande: as peças saem em caixa simples (teto de " + A.TETO.triangulosCena + " triângulos).");

@@ -273,6 +273,7 @@
     var caa = num(e.caa, num(opc.caaPadrao, 2)), cPos = cobrimentoLaje(caa), cNeg = e.faceSuperiorRevestida ? cv("lajeCobrimentoFaceSupRevestidaMm", 15) / 10 : cPos;
     var phiEst = num(e.phiMm, 10) / 10, dPos = hCm - cPos - phiEst / 2, dNeg = hCm - cNeg - phiEst / 2, dPosY = opc.dDuasCamadas === false ? dPos : dPos - phiEst;
     out.entrada = { lx: lx, ly: ly, h: hCm, fck: e.fck, caa: caa, cobrimentoPos: cPos, cobrimentoNeg: cNeg, dPos: dPos, dNeg: dNeg, phiEst: phiEst * 10 };
+    if (balanco) out.balanco = true;   /* ⚠ o js/concdetalhe.js escolhe a negativa pelo resultado: sem esta marca, a do balanço saía como negativa de borda comum, uns 40 cm mais curta */
     passo(R, "ln.d", "Alturas úteis (φ estimado " + fmt(phiEst * 10, 1) + " mm)", dPos, "cm", "d+ = h − c − φ/2 = " + fmt(hCm, 1) + " − " + fmt(cPos, 1) + " − " + fmt(phiEst / 2, 2) + "; d− = " + fmt(dNeg, 2) + (opc.dDuasCamadas === false ? "" : "; d+(y) = d+ − φ = " + fmt(dPosY, 2)), "NBR 6118 Tabela 7.2 e " + BASTOS + " Eq. 18");
 
     var tipo = null, esf = { }, edges = [], reac = [], casoU = null, M = {}, Mrara = {}, Mfreq = {}, alfa = null, aElX = 0, PgP = num(e.PgPonta, 0), PqP = num(e.PqPonta, 0);

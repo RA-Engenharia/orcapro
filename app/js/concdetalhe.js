@@ -478,11 +478,15 @@
         var ref = id.slice(2);
         if (/^[xy]$/.test(ref)) { var ri2 = ["x1", "x2", "y1", "y2"].filter(function (r) { return r.charAt(0) === ref && bd[r] && bd[r].tipo === "interna"; }); if (ri2.length === 1) ref = ri2[0]; }   /* uma direção: a negativa fica na borda engastada */
         var b = bordaDe(ref), ehX = ref.charAt(0) === "x", Lc = ehX ? ly : lx, cotaN = b.cota != null ? b.cota : Lc - bwP;
-        if (bd[ref] && bd[ref].cedida) { avisos.push("Negativa da borda " + ref + ": a barra da borda comum é detalhada na laje vizinha " + (bd[ref].vizId || "") + " (a de maior armadura), sem contar duas vezes."); return; }
+        /* ⚠ 27/12/2026: `cedida` olha só o 1º vizinho. Borda com dois vizinhos em que só o 1º ficou com a barra saía inteira, e o outro encontro ficava SEM negativa em laje nenhuma
+           (9 % das plantas sorteadas). Com trechos, quem decide é cada trecho, logo abaixo. */
+        if (!a.construtiva && bd[ref] && bd[ref].cedida && arr(bd[ref].trechos).every(function (q) { return !q.vizId || q.cedida; })) { avisos.push("Negativa da borda " + ref + ": a barra da borda comum é detalhada na laje vizinha " + (bd[ref].vizId || "") + " (a de maior armadura), sem contar duas vezes."); return; }
         if (a.construtiva) {
           var ext1 = (a.extensao != null ? a.extensao : 0.15 * en.lx) * 100, cc = ext1 + b.bw - cNeg + gancho;
-          criarPos(pos, { elemento: el, tipo: "negativa-borda", nome: "Negativa de borda sem continuidade (" + ref + ")", phi: phi, qtd: conta(cotaN, s, opc), comprimentoCm: acima(cc, p), s: s, borda: ref, criterios: ["lajeBordaNegativaExtensaoFracaoVaoMenor"],
+          criarPos(pos, { elemento: el, tipo: "negativa-borda", nome: "Negativa de borda sem continuidade (" + ref + ")", phi: phi, qtd: conta(a.cotaCm != null ? a.cotaCm : cotaN, s, opc), comprimentoCm: acima(cc, p), s: s, borda: ref, criterios: ["lajeBordaNegativaExtensaoFracaoVaoMenor"],
             obs: "0,15·ℓx a partir da face + a largura da viga − c + gancho h − 2c (19.3.3.2); quantidade ⌈cota/s⌉, 1ª barra a s/2 da face" });
+          /* o pedaço da borda engastada que não tem vizinha do outro lado (js/alvlaje.js) */
+          if (a.cotaCm != null) { pos[pos.length - 1].iniBordaCm = num(a.iniCm, 0); pos[pos.length - 1].trechosBorda = [{ vizId: null, cotaCm: a.cotaCm }]; }
           return;
         }
         var trsB = arr(bd[ref] && bd[ref].trechos).filter(function (q) { return !!q.vizId; });

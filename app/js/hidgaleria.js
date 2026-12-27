@@ -37,6 +37,13 @@
     var c = txt(cod).replace(/\D/g, "").replace(/^0+/, ""), ks = Object.keys(tab || {}); if (!c || !ks.length) return true;
     return ks.some(function (k) { return txt(tab[k]).split("/").some(function (x) { return x.replace(/\D/g, "").replace(/^0+/, "") === c; }); });
   }
+  /* FOTO DE CATÁLOGO DAS FAMÍLIAS (27/12/2026, js/famfotos.js): só onde o catálogo do hidro não tem foto própria */
+  function daFamilia(q) {
+    var F = dep("FamFotos", "./famfotos.js"); if (!F) return null;
+    var r = q.famId ? F.de(q.famId, { nome: q.tipoNome, valores: { Fabricante: q.fabricante } }) : F.daPeca({ tipo: q.tipo, material: q.material, variante: q.variante });
+    if (!r) return null;
+    return { src: r.foto, figura: null, foto: r.foto, desenho: null, codigos: null, titulo: r.produto, fabricante: r.fabricante, origem: F.origem(r), famFoto: r };
+  }
   function foto(q) {
     var F = dep("HidFotos", "./hidfotos.js"); if (!F || !q) return null;
     var p = null;
@@ -44,7 +51,7 @@
     else if (q.variante) p = F.daPeca({ tipo: txt(q.tipo), variante: q.variante });
     else if (q.famId) { p = F.daPeca({ familia: q.famId, codigo: q.codigo }); if (p && !p.exato && (!mesmaMarca(q.fabricante, p.fabricante) || !mesmoCodigo(q.codigo, p.codigos))) p = null; }
     else if (q.tipo && q.material) p = F.daPeca({ material: q.material, tipo: q.tipo });
-    if (!p || !p.figura) return null;
+    if (!p || !p.figura) return q.peca ? null : daFamilia(q);
     return { src: PASTA + p.figura + "-" + LADO + ".png", figura: p.figura, foto: p.foto, desenho: p.desenho, codigos: p.codigos, titulo: p.titulo, fabricante: p.fabricante, origem: F.origem(p) };
   }
 

@@ -6104,3 +6104,13 @@ button:disabled, [role="button"][aria-disabled="true"] { opacity: .45; cursor: n
   #atv-tela .man-ac .btn { flex: 1; }
   #atv-tela .atv-ac .btn { width: 100%; min-height: 44px; margin-top: 6px; }
 }
+
+/* FOTO DE CATÁLOGO DAS FAMÍLIAS (27/12/2026, js/famfotos.js). ⚠ Os quadros do retrato (.rv-foto, .rv-tcard-foto) cortam com object-fit:cover e os
+   cartões ampliam 1,18×: numa foto de produto isso come a borda da peça. Aqui ela aparece inteira, sobre fundo branco também no tema escuro. */
+img[src*="img/fam-fotos/"] { object-fit: contain !important; background: #fff !important; transform: none !important; }
+.rv-foto img[src*="img/fam-fotos/"] { padding: 4px; box-sizing: border-box; opacity: 1; }
+.rv-foto-cat { background: #fff; }
+.rv-foto-origem { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 6px; font-size: 10.5px; line-height: 1.3; color: #333; background: rgba(255,255,255,.88); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fam-foto-ficha { float: right; width: 200px; max-width: 45%; margin: 0 0 8px 12px; }
+.fam-foto-ficha img { display: block; width: 100%; height: 160px; border-radius: 6px; border: 1px solid var(--linha, #c9d6e4); }
+.fam-foto-ficha figcaption { font-size: 11px; line-height: 1.35; opacity: .75; margin-top: 3px; }

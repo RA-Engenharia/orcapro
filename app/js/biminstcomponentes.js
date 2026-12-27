@@ -268,7 +268,7 @@
     return comFoto(mk({ conferirCotas: cotasConf, tipos: vis.map(resumoTipo), tipoId: tipo0, tipoPadrao: padrao, famId: f.id, id: "familia:" + f.id, nome: txt(f.nome), grupo: grupo, sistemas: arr(f.sistemas), material: "", dns: ordenaDns(unicos(dns)), fabricante: fab, fonte: fonte,
       portas: portas, selos: selos, comCota: comCota, icone: PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "").replace(/^ra-/, "") + "-256.png",
       origem: origem, descricao: txt(f.descricao), sinonimos: [],
-      acao: { tipo: "colocarFamilia", famId: f.id, tipoId: tipo0 } }), { cat: /boia/.test(norm(f.nome)) ? "acessorio" : CAT_GAL[grupo] || "", famId: f.id, fabricante: fab, codigo: tSel && tSel.valores ? txt(tSel.valores.Codigo) : "" });
+      acao: { tipo: "colocarFamilia", famId: f.id, tipoId: tipo0 } }), { cat: /boia/.test(norm(f.nome)) ? "acessorio" : CAT_GAL[grupo] || "", famId: f.id, tipoNome: tSel ? txt(tSel.nome) : "", fabricante: fab, codigo: tSel && tSel.valores ? txt(tSel.valores.Codigo) : "" });
   }
   /* CAIXAS E RALOS TIGRE NA LISTA (15/11/2026, o Rogério: "testei e não consegui ver as caixas da Tigre... clicou, colocou, tem de ir o MESMO modelo"):
      cada tipo Tigre da caixa sifonada, da caixa de gordura, da caixa de inspeção e do ralo seco que está na biblioteca (não legado, não oculto) ganha o
@@ -285,7 +285,7 @@
       it.nome = (m ? CAIXAS_TIGRE[f.id] + " Tigre " + m[1] : txt(v.Descricao_ficha) + " Tigre") + (/Inox/i.test(txt(v.Descricao_ficha)) ? ", grelha inox" : "") + " (cód. " + txt(v.Codigo) + ")";
       it.portas = it.portas.filter(function (p) { var e = /^entrada(\d+)$/.exec(p.id); return !e || +e[1] <= (+v.Entradas || 1); });   /* a lista de portas é a da família (7 bocas): o tipo mostra só as que tem */
       it.icone = it.iconeModelo = PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "") + "--" + txt(t.id).replace(/^t-/, "") + "-256.png";
-      comFoto(it, { cat: "aparelho", famId: f.id, fabricante: it.fabricante, codigo: txt(v.Codigo), nome: it.nome });
+      comFoto(it, { cat: "aparelho", famId: f.id, tipoNome: txt(t.nome), fabricante: it.fabricante, codigo: txt(v.Codigo), nome: it.nome });
       it.sinonimos = unicos(arr(it.sinonimos).concat(["tigre", txt(v.Codigo), CAIXAS_TIGRE[f.id]]));
       it.acao = { tipo: "colocarFamilia", famId: f.id, tipoId: t.id };
       out.push(it);

@@ -918,7 +918,7 @@
       if (!(esp > 0.02)) esp = eLaje;
       pavs.push({ id: "pav" + i, nome: (nv && nv.nome) || (i ? i + "º pavimento" : "Térreo"), altura: r3(p.H), espLaje: r3(esp), fbk: o.fbk ? o.fbk[i] : null, y0: p.y0, cobertura: cob });
       var qd = cob ? num(cg.qCob, CARGAS.cobertura) : num(cg.q, CARGAS[uso] || 1.5), extra = cob ? num(cg.telhado, CARGAS.telhado) : num(cg.revPiso, CARGAS.revPiso);
-      function laje(ct, e, id, furos) { var xs = ct.map(function (q) { return q.x; }), zs = ct.map(function (q) { return q.z; }), dx = Math.max.apply(null, xs) - Math.min.apply(null, xs), dz = Math.max.apply(null, zs) - Math.min.apply(null, zs); lajes.push({ id: id, nome: /^laje suposta/.test(String(id)) ? String(id) : "L" + (++nLaje), pav: i, contorno: ct, furos: furos || [], esp: e, g: r3((num(cg.gLaje, 0) || e * CARGAS.concretoArmado) + extra), q: qd, tipo: o.lajeTipo === "unidirecional" ? "unidirecional" : "macica", dir: dx <= dz ? { x: 1, z: 0 } : { x: 0, z: 1 } }); }
+      function laje(ct, e, id, furos) { var xs = ct.map(function (q) { return q.x; }), zs = ct.map(function (q) { return q.z; }), dx = Math.max.apply(null, xs) - Math.min.apply(null, xs), dz = Math.max.apply(null, zs) - Math.min.apply(null, zs); lajes.push({ id: id, nome: /^laje suposta/.test(String(id)) ? String(id) : "L" + (++nLaje), pav: i, contorno: ct, furos: furos || [], esp: e, g: r3((num(cg.gLaje, 0) || e * CARGAS.concretoArmado) + extra), extra: r3(extra), q: qd, tipo: o.lajeTipo === "unidirecional" ? "unidirecional" : "macica", dir: dx <= dz ? { x: 1, z: 0 } : { x: 0, z: 1 } }); }
       minhas.forEach(function (c) {
         var ct = contornoDaLaje(c); laje(ct, num(c.altura, 0.1), c.id, furosDaLaje(c));
       });

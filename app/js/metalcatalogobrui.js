@@ -99,6 +99,9 @@
   function detalhe(it) {
     var h = '<div class="cbr-det-tab">', K = C();
     var f = it.fonte || {};
+    /* foto de catálogo (js/famfotos.js): só do fabricante dela — o perfil da outra usina segue só com o desenho */
+    var FF = global.FamFotos, ff = FF && it.tipo === "perfil" ? FF.daPeca({ aco: it.familia, fabricante: it.fabricante || "(sem marca)" }) : null;
+    if (ff) h += '<figure class="fam-foto-ficha" data-cbr="foto"><img src="' + esc(ff.foto) + '" alt="' + esc(ff.produto) + '" title="' + esc(FF.dica(ff)) + '" loading="lazy"><figcaption>' + esc(FF.dica(ff)) + "</figcaption></figure>";
     h += "<p><b>Fonte:</b> " + esc(limpar(f.titulo || f.texto || "")) + (f.edicao ? " — " + esc(limpar(f.edicao)) : "") + (f.pagina ? " — " + esc(limpar(/^p/i.test(String(f.pagina)) ? f.pagina : "p. " + f.pagina)) : "") + (f.acesso ? " — acesso em " + esc(dataBR(f.acesso)) : "") +
          (seguro(f.url) ? ' — <a href="' + esc(seguro(f.url)) + '" target="_blank" rel="noopener noreferrer">abrir</a>' : "") + "</p>";
     if (it.norma) h += "<p><b>Norma citada pela fonte:</b> " + esc(it.norma) + "</p>";

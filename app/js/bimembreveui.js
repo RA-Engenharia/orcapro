@@ -77,9 +77,10 @@
     h += '<rect x="' + X(0) + '" y="' + Y(e.H) + '" width="' + (e.L * k).toFixed(1) + '" height="' + (e.H * k).toFixed(1) + '" fill="none" stroke="currentColor" stroke-width="1.6"/>';
     e.faixas.forEach(function (f) { h += '<rect x="' + X(f.s0) + '" y="' + Y(e.H) + '" width="' + ((f.s1 - f.s0) * k).toFixed(1) + '" height="' + (e.H * k).toFixed(1) + '" fill="url(#emb-hach)" stroke="currentColor" stroke-width="0.6"' + (f.compartilhado ? ' opacity="0.45"' : "") + "/>"; });
     e.vaos.forEach(function (v) { h += '<rect x="' + X(v.s0) + '" y="' + Y(v.y1) + '" width="' + ((v.s1 - v.s0) * k).toFixed(1) + '" height="' + ((v.y1 - v.y0) * k).toFixed(1) + '" fill="var(--card,#fff)" stroke="currentColor" stroke-width="1.2"/>'; });
+    var phi = d.resumo && d.resumo.cfg && d.resumo.cfg.bitola, cFe = global.FerroCores && phi ? global.FerroCores.cor(phi) : "var(--vermelho,#c0392b)";
     e.barras.forEach(function (b) {
-      h += '<line x1="' + X(b.s) + '" y1="' + Y(0) + '" x2="' + X(b.s) + '" y2="' + Y(e.H) + '" stroke="var(--vermelho,#c0392b)" stroke-width="1.8"/>';
-      if (b.y1 > e.H + 1e-6) h += '<line x1="' + X(b.s) + '" y1="' + Y(e.H) + '" x2="' + X(b.s) + '" y2="' + Y(b.y1) + '" stroke="var(--vermelho,#c0392b)" stroke-width="1.4" stroke-dasharray="4 3"/>';
+      h += '<line x1="' + X(b.s) + '" y1="' + Y(0) + '" x2="' + X(b.s) + '" y2="' + Y(e.H) + '" stroke="' + cFe + '" stroke-width="1.8"/>';
+      if (b.y1 > e.H + 1e-6) h += '<line x1="' + X(b.s) + '" y1="' + Y(e.H) + '" x2="' + X(b.s) + '" y2="' + Y(b.y1) + '" stroke="' + cFe + '" stroke-width="1.4" stroke-dasharray="4 3"/>';
     });
     h += '<text x="' + X(0) + '" y="' + (Hh - 4).toFixed(0) + '" font-size="11" fill="currentColor">0</text><text x="' + X(e.L) + '" y="' + (Hh - 4).toFixed(0) + '" font-size="11" text-anchor="end" fill="currentColor">' + fmt(e.L) + ' m</text>';
     return h + "</svg>";
@@ -254,7 +255,7 @@
             "; aço " + (ca.codigo ? esc(ca.codigo) + (ca.descricao ? " — " + esc(ca.descricao) : "") : '<b style="color:var(--vermelho,#c0392b)">pendente</b> (' + esc(ca.motivo) + ")") + ".</p>" +
             (r.avisos.length ? '<p style="color:var(--amarelo,#d99a1e);margin:0 0 6px">' + esc(r.avisos.join(" · ")) + "</p>" : "");
           var d = BG.desenho(st, vaos, cSel.id);
-          h += '<div style="display:grid;gap:10px"><div><b>Planta</b> (furos grauteados hachurados)' + svgPlanta(d) + "</div><div><b>Elevação</b> (graute hachurado, barras em vermelho, transpasse tracejado)" + svgElevacao(d) + "</div></div>";
+          h += '<div style="display:grid;gap:10px"><div><b>Planta</b> (furos grauteados hachurados)' + svgPlanta(d) + "</div><div><b>Elevação</b> (graute hachurado, barras na cor da bitola, transpasse tracejado)" + svgElevacao(d) + "</div></div>";
         } else h += '<p class="muted">Parede ' + esc(cSel.id) + " não está marcada como alvenaria estrutural.</p>";
       }
       raiz.innerHTML = h;
@@ -285,7 +286,9 @@
       if (!api || !api.THREE || !api.scene) return null;
       var THREE = api.THREE, edit = api.edit, grade = null, barras = new THREE.Group(), linhaA = null;
       barras.name = "graute-barras"; barras.renderOrder = 996; api.scene.add(barras);
-      var matBarra = new THREE.LineBasicMaterial({ color: 0xc0392b, depthTest: false, transparent: true, opacity: 0.95 });
+      /* a cor é a da bitola (js/ferrocores.js), a mesma da viga, do bloco e da prancha; ferro = o que a legenda do comando Armadura soma */
+      var matBarra = {}, ferro = {};
+      function materialBarra(phi) { return matBarra[phi] || (matBarra[phi] = new THREE.LineBasicMaterial({ color: global.FerroCores ? global.FerroCores.num(phi) : 0xc0392b, depthTest: false, transparent: true, opacity: 0.95 })); }
       var matGraute = new THREE.LineBasicMaterial({ color: 0x7f8c8d, depthTest: false, transparent: true, opacity: 0.8 });
       function hint(t) { if (api.hint) api.hint(t); }
       function tirarGrade() { if (grade) { api.scene.remove(grade); if (grade.geometry) grade.geometry.dispose(); if (grade.material) grade.material.dispose(); grade = null; } }
@@ -310,14 +313,17 @@
       });
       function desenharBarras(st) {
         barras.children.slice().forEach(function (o) { barras.remove(o); if (o.geometry) o.geometry.dispose(); });
+        ferro = {};
         var BG = Gr(); if (!BG || !previa()) return;
         if (!(st.caixas || []).some(function (c) { return c.graute && c.graute.ativo; })) return;
-        var R = BG.calcular(st, api.vaos ? api.vaos(st) : {}), pb = [], pg = [];
+        var R = BG.calcular(st, api.vaos ? api.vaos(st) : {}), pb = {}, pg = [];
         (st.caixas || []).forEach(function (c) {
           var r = R.paredes[c.id]; if (!r) return;
           var y0 = (+c.cy || 0) - (+c.altura || 0) / 2, H = +c.altura || 0, t = (r.modulo || 0.2) * 0.35, co = Math.cos(+c.rotY || 0), si = Math.sin(+c.rotY || 0);
+          var phi = Number(r.cfg && r.cfg.bitola) || 10, lin = pb[phi] || (pb[phi] = []), fe = ferro[phi] || (ferro[phi] = { barras: 0, kg: 0 });
+          fe.barras += r.barras || 0; fe.kg += r.acoKgExato || 0;
           r.pontos.forEach(function (p) {
-            if (!p.compartilhado) pb.push(p.x, y0, p.z, p.x, y0 + H + (BG.continua(st.caixas, p.x, p.z, y0 + H) ? r.transpasseM || 0 : -0.02), p.z);
+            if (!p.compartilhado) lin.push(p.x, y0, p.z, p.x, y0 + H + (BG.continua(st.caixas, p.x, p.z, y0 + H) ? r.transpasseM || 0 : -0.02), p.z);
             /* o graute: o contorno do furo no pé e no topo */
             [y0 + 0.02, y0 + H - 0.02].forEach(function (y) {
               var q = [[-t, -t], [t, -t], [t, t], [-t, t]].map(function (k) { return [p.x + k[0] * co + k[1] * si, p.z - k[0] * si + k[1] * co]; });
@@ -325,8 +331,9 @@
             });
           });
         });
-        function seg(arr, mat) { if (!arr.length) return; var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3)); var l = new THREE.LineSegments(g, mat); l.renderOrder = 996; l.raycast = function () {}; barras.add(l); }
-        seg(pb, matBarra); seg(pg, matGraute);
+        function seg(arr, mat) { if (!arr.length) return; var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3)); var l = new THREE.LineSegments(g, mat); l.renderOrder = 996; l.raycast = function () {}; barras.add(l); return l; }
+        Object.keys(pb).forEach(function (phi) { var l = seg(pb[phi], materialBarra(phi)); if (l) l.userData.phi = Number(phi); });
+        seg(pg, matGraute);
       }
       return {
         clique: function (sub, e, hit, p) {
@@ -372,6 +379,9 @@
         },
         aposRebuild: function (st) { try { desenharBarras(st || { caixas: [] }); } catch (e) {} },
         grade: desenharGrade,
+        /* o ferro vertical das paredes por bitola, para a legenda (js/bimarmadura3d.js), e mostrar/esconder uma bitola */
+        ferro: function () { return ferro; },
+        verBitola: function (phi, ver) { barras.children.forEach(function (l) { if (l.userData.phi === Number(phi)) l.visible = !!ver; }); },
         _estado: function () { return { grade: !!grade, barras: barras.children.length, linhaA: linhaA }; }
       };
     }

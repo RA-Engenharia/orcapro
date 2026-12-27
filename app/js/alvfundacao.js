@@ -373,6 +373,8 @@
     R.nEstacas = R.blocos.reduce(function (s, b) { return s + b.estacas; }, 0); R.estaca = { d: dE, carga: Pest };
     R.estaca.ferro = estacaFerro(est, dE, Math.max.apply(null, R.blocos.map(function (b) { return b.nMax; }).concat([0])));
     if (R.estaca.ferro && !R.estaca.ferro.ok) R.erros.push(R.estaca.ferro.motivo);
+    if (R.estaca.ferro && R.estaca.ferro.passoMax) R.avisos.push("O passo do estribo da estaca ficou em " + R.estaca.ferro.passoMax + " cm, o máximo permitido para ela.");
+    if (R.estaca.ferro && R.estaca.ferro.ok && !(num(est.L, 0) > 0) && (R.estaca.ferro.inteira || String(est.armar) === "inteira")) R.avisos.push("Informe o comprimento da estaca: sem ele o ferro da estaca inteira não entra no desenho nem na lista.");
     if (R.estaca.ferro && R.estaca.ferro.curta) R.avisos.push("A estaca tem menos de " + br(R.estaca.ferro.Lmin, 1) + " m, o comprimento mínimo do ferro na NBR 6122, Tabela 4: o arranque sai do tamanho dela."); R.carga = r2(res.nos.reduce(function (s, n) { return s + n.R; }, 0)); R.uso = Math.max.apply(null, R.blocos.map(function (b) { return b.uso; }).concat([0]));
     var bv = {}; R.pecas.forEach(function (p) { bv[br(p.b * 100, 0) + " x " + br(p.h * 100, 0)] = 1; }); if (Object.keys(bv).length > 2) R.avisos.push("As vigas saíram com " + Object.keys(bv).length + " seções diferentes. Para facilitar a fôrma, fixe a altura da viga.");
     var dv = R.blocos.filter(function (b, i) { return res.nos[i].desv > 0.1; }); if (dv.length) R.avisos.push("No bloco " + dv.map(function (b) { return b.nome; }).join(", ") + " chegam vigas com eixos afastados até 30 cm: conferir a excentricidade no detalhamento do bloco.");
@@ -380,25 +382,26 @@
     R.hs = hs; R.ok = !R.erros.length; return R;
   }
   /* O FERRO DA ESTACA (NBR 6122:2022, 8.6.3 e Tabela 4; anexos G e I). Só comprimida e abaixo da tensão da tabela, a estaca moldada no local leva o
-     arranque: 0,4% da seção, em 2 m (escavada, Strauss) ou 4 m (hélice), contando o trecho dentro do bloco, sem estribo. Acima da tensão ela é armada
-     inteira, como pilar sem excentricidade, com o γc da tabela (concreto C25 ou C30, agressividade I e II). A pré-moldada vem armada do fabricante. */
+     arranque: 0,4% da seção, em 2 m (escavada, Strauss) ou 4 m (hélice), contando o trecho dentro do bloco. Acima da tensão ela é armada
+     inteira (o.exige), como pilar sem excentricidade, com o γc da tabela (concreto C25 ou C30, agressividade I e II). A pré-moldada vem armada do fabricante.
+     A gaiola (est.gaiola, js/estacagaiola.js) e a estaca inteira por opção (est.armar) são escolha do usuário. */
   function estacaFerro(est, dE, N) {
     var t = String((est && est.tipo) || "escavada"); if (t === "cravada" || !(dE > 0)) return null;
-    var he = t === "helice", o = { ok: true, tipo: he ? "helice" : "escavada", Lmin: he ? 4 : 2, sigLim: he ? 6 : 5, fck: he ? 30 : 25, gc: he ? 2.7 : 3.1, cob: 5, N: r2(N) }, Ac = Math.PI * dE * dE / 4 * 1e4, L = num(est && est.L, 0);
-    o.sig = r2(N / Ac * 10); o.inteira = N / Ac * 10 > o.sigLim + 1e-9; o.AsMin = r2(0.004 * Ac); o.As = 0.004 * Ac;
-    if (o.inteira) { var s = 0.85 * o.fck / 10 / o.gc; o.As = Math.max(o.As, (GAMA * N - s * Ac) / (42 - s)); }   /* 42 kN/cm²: aço no encurtamento de 0,2% */
-    var m = null; [10, 12.5, 16, 20].forEach(function (p) {
-      var n = Math.max(o.inteira ? 6 : 4, Math.ceil(o.As / areaB(p) - 1e-9)), rr = dE * 50 - o.cob - (o.inteira ? 0.63 : 0) - p / 20; if (!(rr > 0) || 2 * rr * Math.sin(Math.PI / n) < p / 10 + Math.max(2, p / 10)) return;
+    var he = t === "helice", o = { ok: true, tipo: he ? "helice" : "escavada", Lmin: he ? 4 : 2, sigLim: he ? 6 : 5, fck: he ? 30 : 25, gc: he ? 2.7 : 3.1, cob: 5, N: r2(N) }, EG = dep("EstacaGaiola", "./estacagaiola.js"), ga = EG.tipo(est && est.gaiola), pd = num(est && est.passo, 0), Ac = Math.PI * dE * dE / 4 * 1e4, L = num(est && est.L, 0);
+    o.sig = r2(N / Ac * 10); o.exige = N / Ac * 10 > o.sigLim + 1e-9; o.inteira = o.exige || (String(est && est.armar) === "inteira" && L > 0); if (o.inteira && ga === "soltas") ga = "aneis"; o.gaiola = ga; o.AsMin = r2(0.004 * Ac); o.As = 0.004 * Ac;
+    if (o.exige) { var s = 0.85 * o.fck / 10 / o.gc; o.As = Math.max(o.As, (GAMA * N - s * Ac) / (42 - s)); }   /* 42 kN/cm²: aço no encurtamento de 0,2% */
+    var m = null, hx = ga === "hexagonal"; (hx ? [10, 12.5, 16, 20, 25] : [10, 12.5, 16, 20]).forEach(function (p) {
+      var n = Math.max(o.inteira || hx ? 6 : 4, Math.ceil(o.As / areaB(p) - 1e-9)), rr = EG.raioBarra(ga, dE * 100, o.cob, 6.3, p); if ((hx && n > 6) || !(rr > 0) || 2 * rr * Math.sin(Math.PI / n) < p / 10 + Math.max(2, p / 10)) return;
       if (!m || n * areaB(p) < m.As - 1e-9) m = { n: n, phi: p, As: n * areaB(p), raio: rr };
     });
-    if (!m || o.As > 0.04 * Ac) { o.ok = false; o.motivo = "A estaca de Ø " + br(dE * 100, 0) + " cm recebe " + br(N, 0) + " kN (" + br(o.sig, 1) + " MPa) e o ferro necessário não cabe nela. Use estaca de diâmetro maior ou aproxime os blocos."; return o; }
+    if (!m || o.As > 0.04 * Ac) { o.ok = false; o.motivo = hx && o.As <= 0.04 * Ac ? "A gaiola hexagonal tem 6 barras e elas não bastam na estaca de Ø " + br(dE * 100, 0) + " cm. Use a gaiola em espiral ou de estribos circulares, ou uma estaca de diâmetro maior." : "A estaca de Ø " + br(dE * 100, 0) + " cm recebe " + br(N, 0) + " kN (" + br(o.sig, 1) + " MPa) e o ferro necessário não cabe nela. Use estaca de diâmetro maior ou aproxime os blocos."; return o; }
     o.n = m.n; o.phi = m.phi; o.AsEf = r2(m.As); o.raio = m.raio; o.As = r2(o.As);
-    if (o.inteira) o.estribo = { phi: 6.3, s: Math.floor(Math.min(20, dE * 100, 1.2 * m.phi)) };
+    var sm = Math.floor(o.exige ? Math.min(20, dE * 100, 1.2 * m.phi) : 30); if (ga !== "soltas") { o.estribo = { phi: 6.3, s: pd > 0 ? Math.max(5, Math.min(sm, pd)) : Math.min(sm, 20, Math.floor(dE * 100)) }; if (pd > sm) o.passoMax = sm; }
     o.L = o.inteira ? (L > 0 ? L : null) : o.Lmin; if (!o.inteira && L > 0 && L < o.Lmin) o.curta = true;
-    o.texto = m.n + " Ø " + br(m.phi, m.phi % 1 ? 1 : 0) + (o.inteira ? " na estaca inteira, estribo Ø 6,3 a cada " + o.estribo.s + " cm" : ", arranque de " + br(o.Lmin, 2) + " m"); return o;
+    o.texto = m.n + " Ø " + br(m.phi, m.phi % 1 ? 1 : 0) + (o.inteira ? " na estaca inteira" : ", arranque de " + br(o.Lmin, 2) + " m") + (o.estribo ? ", " + EG.NOMES[ga] + " Ø 6,3 " + (ga === "espiral" ? "com passo de " : "a cada ") + br(o.estribo.s, o.estribo.s % 1 ? 1 : 0) + " cm" : ""); return o;
   }
   /* quilos de ferro de uma estaca; H = trecho dentro do bloco (m) */
-  function estacaKg(f, L, H, dE) { if (!f || !f.ok) return 0; var c = f.inteira ? num(L, 0) - 0.1 + H : Math.min(f.Lmin, L > 0 ? L - 0.1 + H : f.Lmin); return 0.785 * (f.n * areaB(f.phi) * Math.max(0, c) + (f.estribo && L > 0 ? areaB(6.3) * (Math.PI * (dE - 0.1) + 0.15) * (Math.floor((L - 0.1) * 100 / f.estribo.s) + 1) : 0)); }
+  function estacaKg(f, L, H, dE) { if (!f || !f.ok) return 0; var EG = dep("EstacaGaiola", "./estacagaiola.js"), D = dep("ConcDetalhe", "./concdetalhe.js"), c = f.inteira ? num(L, 0) - 0.1 + H : Math.min(f.Lmin, L > 0 ? L - 0.1 + H : f.Lmin), m = f.estribo && c > H ? EG.medida(f.gaiola, dE * 100, f.cob, f.estribo.phi, f.estribo.s, (c - H) * 100, D ? D.ganchoEstribo(f.estribo.phi, 135) : 8) : null; return 0.785 * (f.n * areaB(f.phi) * Math.max(0, c) + (m ? areaB(f.estribo.phi) * m.qtd * m.C / 100 : 0)); }
   /* medidas do bloco: 1 ou 2 estacas (de 3 em diante só estima o peso para a conta) */
   function blocoGeo(k, dE, est, bv) {
     var f = num(est && est.folga, 0.1), e = k > 1 ? sobe(Math.max(num(est && est.espacamento, 0), 3 * dE), 0.05) : 0, B = sobe(Math.max(dE + 2 * f, bv + 0.05), 0.05), ae = Math.sqrt(Math.PI) / 2 * dE, dl = Math.max(0.05, ae / 5), d, h;

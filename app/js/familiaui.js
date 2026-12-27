@@ -171,8 +171,12 @@
           var mob = !imp && f.geometria === "mob", ft = null;
           /* 24/12/2026: com o 3D aberto, TODA família mostra a peça: a foto do catálogo do fabricante, quando a peça é do hidro e ele a tem, ou o retrato (js/retratopeca.js) */
           try { ft = HGf && HGf.foto ? HGf.foto({ famId: f.id }) : null; } catch (eF) { ft = null; }
-          var foto = !(imp && f.miniatura) && (comFoto || mob);
-          h += '<div class="fe-card' + (imp || foto ? " fe-card-imp" : "") + (comFoto ? " fe-card-foto" : "") + '" data-fam="' + esc(f.id) + '">' + (foto ? '<div class="fe-mini' + (ft ? " fe-mini-cat" : "") + '"><img alt="" data-fe="mini" ' + (ft ? 'src="' + esc(ft.src) + '"' : 'data-mini="' + esc(f.id) + '"') + "></div>" : imp ? '<div class="fe-mini">' + (f.miniatura ? '<img alt="" data-fe="mini" src="' + esc(f.miniatura) + '">' : '<span aria-hidden="true">' + esc((imp.categoriaNome || "").slice(0, 1)) + "</span>") + "</div>" : "") +
+          /* FOTO DE CATÁLOGO DAS FAMÍLIAS (27/12/2026, js/famfotos.js): vale com ou sem o 3D. Sem tipo escolhido no cartão é a foto da FAMÍLIA;
+             escolhido um tipo que é outro produto, o cartão volta à figura do modelo */
+          if (ft && ft.famFoto) ft = null;
+          var ff = ft || imp ? null : self._fotoCat(f);
+          var foto = !(imp && f.miniatura) && (comFoto || mob || !!ff);
+          h += '<div class="fe-card' + (imp || foto ? " fe-card-imp" : "") + (comFoto ? " fe-card-foto" : "") + '" data-fam="' + esc(f.id) + '">' + (foto ? '<div class="fe-mini' + (ft || ff ? " fe-mini-cat" : "") + '">' + (ff ? self._imgCat(ff) : '<img alt="" data-fe="mini" ' + (ft ? 'src="' + esc(ft.src) + '"' : 'data-mini="' + esc(f.id) + '"') + ">") + "</div>" : imp ? '<div class="fe-mini">' + (f.miniatura ? '<img alt="" data-fe="mini" src="' + esc(f.miniatura) + '">' : '<span aria-hidden="true">' + esc((imp.categoriaNome || "").slice(0, 1)) + "</span>") + "</div>" : "") +
             '<div class="fe-card-l1"><b>' + esc(f.nome) + '</b><span class="fe-badge fe-b-' + esc(f._origem || "minha") + '">' + orig + "</span>" + (HBf ? HBf.htmlSelos(infoF[f.id]) : "") + (pend ? '<span class="fe-badge fe-b-pendente" title="Veio do .rfa: tipos e parâmetros, sem a forma 3D">Geometria pendente</span>' : "") + "</div>" +
             (imp ? '<div class="fe-card-d">' + esc(imp.categoriaNome || "") + " · " + (f.tipos || []).length + " tipo(s) · " + (f.parametros || []).length + " parâmetro(s)" + (imp.triangulos ? " · " + imp.triangulos + " triângulos" : "") + "</div>" : "") +
             (f.descricao ? '<div class="fe-card-d">' + esc(f.descricao) + "</div>" : "") +
@@ -191,6 +195,27 @@
       this._el.innerHTML = '<div class="fe">' + h + "</div>";
       this._ligarBiblioteca();
       this._miniaturas();
+    },
+    _fotoCat: function (f) {
+      var F = global.FamFotos; if (!F) return null;
+      var tp = this._tiposSel[f.id], t = null;
+      if (tp) (f.tipos || []).forEach(function (x) { if (x.id === tp) t = x; });
+      return F.de(f.id, t);
+    },
+    _imgCat: function (ff) {
+      return '<img alt="' + esc(ff.produto) + '" data-fe="mini" data-famfoto="1" loading="lazy" src="' + esc(ff.foto) + '" title="' + esc(global.FamFotos.dica(ff)) + '">';
+    },
+    /* trocou o tipo num cartão com foto de catálogo: a foto fica se o tipo é o produto dela; senão volta a figura do modelo (e vice-versa) */
+    _trocarFotoCat: function (card) {
+      var F = global.FamFotos, id = card.getAttribute("data-fam"), box = card.querySelector(".fe-mini"), f = this.obter(id);
+      if (!F || !box || !f || !F.de(id)) return false;
+      var ff = this._fotoCat(f);
+      box.className = "fe-mini" + (ff ? " fe-mini-cat" : "");
+      box.innerHTML = ff ? this._imgCat(ff) : '<img alt="" data-fe="mini" data-mini="' + esc(id) + '">';
+      if (!ff) { var im = box.querySelector("img"), self = this, RP = global.RetratoPeca;
+        if (RP && RP.disponivel && RP.disponivel()) { var s = self._fotoDe(im, function (x) { self._porFoto(im, x); }); if (s) im.src = s; }
+        else this._porFoto(im, ""); }
+      return true;
     },
     /* desenha, aos poucos (3 por vez, para não travar a tela), a miniatura das famílias de mobiliário/paisagismo; o tipo é o escolhido no cartão */
     _miniaturas: function () {
@@ -246,6 +271,7 @@
         if (t.hasAttribute && t.hasAttribute("data-fil-calc") && global.HidBiblioteca) { var HBc = global.HidBiblioteca; HBc.gravarFiltro(null, { soCalculo: !!t.checked }, HBc.memorialDoProjeto()); self.render(); return; }
         if (k === "tipo") { var card = t.closest(".fe-card"); if (card) {
           self._tiposSel[card.getAttribute("data-fam")] = t.value;
+          if (self._trocarFotoCat(card)) return;
           var imT = card.querySelector("img[data-mini]"), RPt = global.RetratoPeca;   /* trocou o tipo: a foto é a do tipo escolhido */
           if (imT && RPt && RPt.disponivel && RPt.disponivel()) { var sT = self._fotoDe(imT, function (s) { if (s) imT.src = s; }); if (sT) imT.src = sT; }
         } }

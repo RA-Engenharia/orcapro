@@ -162,19 +162,22 @@
         deitado(L.phi, nd, (cob + 3) * 10, (h - cob - 3) * 10); emPeX(L.phi, np);
       }
     }
-    /* o ferro da estaca moldada no local (js/alvfundacao.js, estacaFerro): sobe até perto do topo do bloco e desce dentro da estaca */
-    var F = R.estaca.ferro, LE = num(((R.op || {}).estaca || {}).L, 0) * 100, fe = null;
+    /* o ferro da estaca moldada no local (js/alvfundacao.js, estacaFerro): sobe até perto do topo do bloco e desce dentro da estaca. Ele é uma peça
+       à parte na folha e na lista (o.estacas), com a gaiola que o usuário escolheu (js/estacagaiola.js); no 3D ele vai com o bloco. */
+    var F = R.estaca.ferro, LE = num(((R.op || {}).estaca || {}).L, 0) * 100, fe = null, EG = dep("EstacaGaiola", "./estacagaiola.js"), pe = null;
     if (F && F.ok && !(F.inteira && !(LE > 0))) {
-      var H1 = h - cob - 3, desce = F.inteira ? LE - 10 : Math.min(F.Lmin * 100 - H1, LE > 0 ? LE - 10 : 1e9), CE = Math.round(H1 + desce), xs = q.estacas > 1 ? [-q.e * 500, q.e * 500] : [0], de = R.estaca.d * 100 - 2 * F.cob;
-      fe = { n: F.n, raio: F.raio, desce: CE - H1, sobe: H1, inteira: F.inteira };
-      pos.push({ tipo: "estaca", nome: F.inteira ? "Ferro da estaca" : "Arranque da estaca", phi: F.phi, aco: aco(F.phi), qtd: F.n * q.estacas, comprimentoCm: CE, reto: CE, ganchos: [] });
-      if (F.estribo) { g = D.ganchoEstribo(F.estribo.phi, 135); fe.ne = Math.floor(desce / F.estribo.s) + 1; pos.push({ tipo: "estacaE", nome: "Estribo da estaca", phi: F.estribo.phi, aco: "CA-50", qtd: fe.ne * q.estacas, comprimentoCm: Math.round(Math.PI * de + 2 * g), s: F.estribo.s, diam: de, ganchos: [{ angulo: 135, pontaCm: g }, { angulo: 135, pontaCm: g }] }); }
+      var H1 = h - cob - 3, desce = F.inteira ? LE - 10 : Math.min(F.Lmin * 100 - H1, LE > 0 ? LE - 10 : 1e9), CE = Math.round(H1 + desce), xs = q.estacas > 1 ? [-q.e * 500, q.e * 500] : [0], Dc = R.estaca.d * 100, pp = [], m = null;
+      fe = { n: F.n, phi: F.phi, raio: F.raio, desce: CE - H1, sobe: H1, inteira: F.inteira, gaiola: F.gaiola };
+      pp.push({ tipo: "estaca", nome: F.inteira ? "Ferro da estaca" : "Arranque da estaca", phi: F.phi, aco: aco(F.phi), qtd: F.n, comprimentoCm: CE, reto: CE, ganchos: [] });
+      if (F.estribo) { g = D.ganchoEstribo(F.estribo.phi, 135); m = EG.medida(F.gaiola, Dc, F.cob, F.estribo.phi, F.estribo.s, CE - H1, g); }
+      if (m) { fe.diam = m.diam; fe.phiE = m.phi; fe.s = m.s; pp.push({ tipo: "estacaE", nome: F.gaiola === "espiral" ? "Espiral da estaca, fio único" : F.gaiola === "hexagonal" ? "Estribo hexagonal da estaca" : "Estribo da estaca", phi: F.estribo.phi, aco: "CA-50", qtd: m.qtd, comprimentoCm: Math.round(m.C), s: F.estribo.s, diam: m.diam, ganchos: F.gaiola === "espiral" ? [] : [{ angulo: 135, pontaCm: g }, { angulo: 135, pontaCm: g }] }); }
+      pe = { nome: "ESTACA", tipoPeca: "estaca", dE: Dc, cob: F.cob, sobe: H1, desce: CE - H1, n: F.n, phi: F.phi, raio: F.raio, gaiola: F.gaiola, medida: m, posicoes: pp, porBloco: q.estacas };
       if (A0) xs.forEach(function (x0) {
-        for (var i = 0; i < F.n; i++) { var an = Math.PI / 4 + 2 * Math.PI * i / F.n, bx = x0 + Math.cos(an) * F.raio * 10, bz = Math.sin(an) * F.raio * 10; it.push(A0.item(F.phi, "A", [[bx, -(CE - H1) * 10, bz], [bx, H1 * 10, bz]], [])); }
-        if (F.estribo) { var pt = [], ra = de * 5 - F.estribo.phi / 2; for (i = 0; i <= 12; i++) pt.push([x0 + Math.cos(i * Math.PI / 6) * ra, -30, Math.sin(i * Math.PI / 6) * ra]); it.push(A0.item(F.estribo.phi, "E", pt, [[fe.ne, 0, -F.estribo.s * 10, 0]])); }
+        for (var i = 0; i < F.n; i++) { var an = EG.ini(F.n) + 2 * Math.PI * i / F.n, bx = x0 + Math.cos(an) * F.raio * 10, bz = Math.sin(an) * F.raio * 10; it.push(A0.item(F.phi, "A", [[bx, -(CE - H1) * 10, bz], [bx, H1 * 10, bz]], [])); }
+        it = it.concat(EG.itens(A0, m, x0, 0, CE - H1));
       });
     }
-    return { nome: q.nome, nomes: [q.nome], ferroEstaca: fe, A: A, B: B, h: h, d: q.d * 100, cob: cob, estacas: q.estacas, e: q.e * 100, dE: R.estaca.d * 100, posicoes: pos, arm: A0 ? A0.juntar(it) : "", tipoPeca: "bloco" };
+    return { nome: q.nome, nomes: [q.nome], ferroEstaca: fe, estaca: pe, A: A, B: B, h: h, d: q.d * 100, cob: cob, estacas: q.estacas, e: q.e * 100, dE: R.estaca.d * 100, posicoes: pos, arm: A0 ? A0.juntar(it) : "", tipoPeca: "bloco" };
   }
 
   /* ---------------------------------------------------------------- RADIER: a malha barra a barra, cortada pelo contorno */
@@ -217,7 +220,7 @@
   /* ---------------------------------------------------------------- tudo */
   function chave(b) { return [b.A, b.B, b.h, b.estacas, b.posicoes.map(function (p) { return [p.tipo, p.qtd, p.phi, p.comprimentoCm].join("x"); }).join()].join("|"); }
   function detalhar(R, ctx) {
-    ctx = ctx || {}; var o = { ok: false, tipo: R && R.tipo, vigas: [], sapatas: [], blocos: [], porBloco: {}, porPeca: {}, radier: null, avisos: [] }; if (!R || !CD() || !CV() || !AF()) { o.avisos.push("O detalhamento não carregou."); return o; }
+    ctx = ctx || {}; var o = { ok: false, tipo: R && R.tipo, vigas: [], sapatas: [], blocos: [], estacas: [], porBloco: {}, porPeca: {}, radier: null, avisos: [] }; if (!R || !CD() || !CV() || !AF()) { o.avisos.push("O detalhamento não carregou."); return o; }
     var mat = CV().material(num((R.op || {}).fck, 25), 500, {}); if (!mat || !mat.ok) { o.avisos.push("Concreto fora da faixa do detalhamento."); return o; }
     ctx = { esperas: repartir(R, ctx.esperas) };
     if (R.tipo === "radier") { if (R.contorno && R.ferro) o.radier = radier(R, ctx, mat); }
@@ -225,6 +228,9 @@
       arr(R.pecas).forEach(function (p, i) { if (p.L + p.e0 + p.e1 < 0.1) return; var v = R.tipo === "corrida" ? sapata(R, p, ctx, mat) : viga(R, p, ctx, mat, o.avisos); if (!v) { o.avisos.push("Parede " + p.nome + ": sem ferro que passe, fica fora do detalhamento."); return; } o.porPeca[i] = v; (R.tipo === "corrida" ? o.sapatas : o.vigas).push(v); });
       var g = {}; arr(R.blocos).forEach(function (q, i) { if (!q.ok) return; var b = bloco(R, q), k = chave(b); o.porBloco[i] = b; if (g[k]) g[k].nomes.push(q.nome); else { g[k] = {}; Object.keys(b).forEach(function (n) { g[k][n] = b[n]; }); g[k].nomes = [q.nome]; o.blocos.push(g[k]); } });
       o.blocos.forEach(function (b) { b.nome = b.nomes[0]; numera(b.posicoes, "bloco " + b.nome); });
+      /* estacas iguais numa peça só: o ferro muda quando muda a altura do bloco */
+      var ge = {}; o.blocos.forEach(function (b) { var p = b.estaca, k; if (!p) return; k = p.posicoes.map(function (q) { return [q.qtd, q.phi, q.comprimentoCm].join("x"); }).join() + "|" + Math.round(p.sobe); if (!ge[k]) { ge[k] = p; p.nomes = []; p.qtd = 0; o.estacas.push(p); } ge[k].nomes = ge[k].nomes.concat(b.nomes); ge[k].qtd += b.nomes.length * b.estacas; });
+      o.estacas.forEach(function (p, i) { p.nome = "ESTACA" + (o.estacas.length > 1 ? "-" + (i + 1) : ""); numera(p.posicoes, p.nome.toLowerCase()); });
     }
     var na = 0; o.vigas.concat(o.sapatas, o.radier ? [o.radier] : []).forEach(function (p) { p.posicoes.forEach(function (q) { if (q.tipo === "arranque") na += q.qtd; }); }); o.esperas = na;
     if (na !== ctx.esperas._total) o.avisos.push("Esperas do graute: " + na + " no desenho para " + ctx.esperas._total + " nos furos. Conferir na planta da 1ª fiada.");
@@ -234,6 +240,7 @@
   function elementos(o) {
     return o.vigas.concat(o.sapatas).map(function (v) { return { titulo: v.nome + " " + Math.round(v.b) + "/" + Math.round(v.h), posicoes: v.posicoes, vol: v.b * v.h * v.L / 1e6, ref: v.nome }; })
       .concat(o.blocos.map(function (b) { var n = b.nomes.length; return { titulo: "BLOCOS " + b.nomes.join(", ") + " (" + n + "x)", posicoes: b.posicoes.map(function (p) { return vezes(p, n); }), vol: b.A * b.B * b.h / 1e6 * n, ref: b.nome }; }))
+      .concat(arr(o.estacas).map(function (e) { return { titulo: "ESTACAS " + e.nomes.join(", ") + " (" + e.qtd + "x)", posicoes: e.posicoes.map(function (p) { return vezes(p, e.qtd); }), vol: 0, ref: e.nome }; }))
       .concat(o.radier ? [{ titulo: "RADIER h=" + br(o.radier.h, 0), posicoes: o.radier.posicoes, vol: num(o.radier.area, 0) * o.radier.h / 100, ref: "RADIER" }] : []);
   }
   /* o aço da lista, em kg (sem perda) */

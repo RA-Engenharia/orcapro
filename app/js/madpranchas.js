@@ -236,24 +236,26 @@
     return true;
   }
   /* caixa orientada q livre: nenhum traço a atravessa e nenhum texto a cobre (folga g) */
-  DP.livreQ = function (q, g) {
-    g = g == null ? 0.4 : g;
+  DP.livreQ = function (q, g) { return this.cruzaQ(q, g, true) === 0; };
+  /* quantos traços atravessam a caixa; 99 quando ela cobre um texto. primeiro = parar no primeiro que achar */
+  DP.cruzaQ = function (q, g, primeiro) {
+    g = g == null ? 0.4 : g; var n = 0;
     var bb = bboxQ(q), ab = [bb[0] - g, bb[1] - g, bb[2] + g, bb[3] + g], self = this;
     var p0 = q[0], ux = q[1][0] - p0[0], uy = q[1][1] - p0[1], vx = q[3][0] - p0[0], vy = q[3][1] - p0[1], lu = hip(ux, uy), lv = hip(vx, vy);
-    if (lu < 1e-9 || lv < 1e-9) return true;
+    if (lu < 1e-9 || lv < 1e-9) return 0;
     var bx = [-g, -g, lu + g, lv + g];
     function loc(x, y) { var dx = x - p0[0], dy = y - p0[1]; return [(dx * ux + dy * uy) / lu, (dx * vx + dy * vy) / lv]; }
     var ts = this._cands(this.gT, ab, this.mT);
     var qg = [[-g, -g], [lu + g, -g], [lu + g, lv + g], [-g, lv + g]].map(function (p) { return [p0[0] + p[0] * ux / lu + p[1] * vx / lv, p0[1] + p[0] * uy / lu + p[1] * vy / lv]; });
-    for (var i = 0; i < ts.length; i++) if (sobrepoeQ(qg, self.tb[ts[i]], 0)) return false;
+    for (var i = 0; i < ts.length; i++) if (sobrepoeQ(qg, self.tb[ts[i]], 0)) return 99;
     var ss = this._cands(this.gS, ab, this.mS);
     for (var j = 0; j < ss.length; j++) {
       var sg = this.sg[ss[j]];
       if (Math.max(sg[0], sg[2]) < ab[0] || Math.min(sg[0], sg[2]) > ab[2] || Math.max(sg[1], sg[3]) < ab[1] || Math.min(sg[1], sg[3]) > ab[3]) continue;
       var A = loc(sg[0], sg[1]), B = loc(sg[2], sg[3]);
-      if (dentroCaixa([A[0], A[1], B[0], B[1]], bx)) return false;
+      if (dentroCaixa([A[0], A[1], B[0], B[1]], bx)) { n++; if (primeiro) return n; }
     }
-    return true;
+    return n;
   };
   DP.livre = function (bx, g) { return this.livreQ([[bx[0], bx[1]], [bx[2], bx[1]], [bx[2], bx[3]], [bx[0], bx[3]]], g); };
   DP.cortaTexto = function (x1, y1, x2, y2) {

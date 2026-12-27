@@ -10,7 +10,7 @@
   function ler(s) { var t = String(s == null ? "" : s).trim().replace(/\s/g, ""); if (!t) return null; if (t.indexOf(",") >= 0) t = t.replace(/\./g, "").replace(",", "."); var n = Number(t); return isFinite(n) ? n : NaN; }
   /* campo: padrão (null = vazio, o programa decide ou pede), mínimo, máximo, rótulo */
   var NUM = { sigAdm: [null, 20, 1000, "Tensão admissível (kPa)"], prof: [0, 0, 3, "Topo abaixo do pé da parede (m)"], fck: [25, 20, 50, "fck do concreto (MPa)"], cob: [4, 2.5, 7, "Cobrimento (cm)"], larguraMin: [0.4, 0.3, 3, "Largura mínima (m)"], hBase: [null, 0.1, 2, "Altura, se quiser fixar (m)"], borda: [0.3, 0, 2, "Borda além da parede (m)"], cargaPiso: [2.5, 0, 20, "Carga do piso térreo (kN/m²)"],
-    estD: [0.25, 0.15, 1.2, "Diâmetro da estaca (m)"], estL: [null, 1, 40, "Comprimento da estaca (m)"], estCarga: [null, 10, 5000, "Carga admissível da estaca (kN)"], vaoMax: [3, 1.2, 8, "Distância máxima entre blocos (m)"], vigaB: [null, 0.12, 1, "Largura da viga, se quiser fixar (m)"], vigaH: [null, 0.2, 2, "Altura da viga, se quiser fixar (m)"], soloProf: [1, 0.3, 20, "Cota de apoio no furo (m)"] };
+    estPasso: [null, 5, 30, "Passo do estribo, se quiser fixar (cm)"], estD: [0.25, 0.15, 1.2, "Diâmetro da estaca (m)"], estL: [null, 1, 40, "Comprimento da estaca (m)"], estCarga: [null, 10, 5000, "Carga admissível da estaca (kN)"], vaoMax: [3, 1.2, 8, "Distância máxima entre blocos (m)"], vigaB: [null, 0.12, 1, "Largura da viga, se quiser fixar (m)"], vigaH: [null, 0.2, 2, "Altura da viga, se quiser fixar (m)"], soloProf: [1, 0.3, 20, "Cota de apoio no furo (m)"] };
   var TIPOS = [["corrida", "Sapata corrida", "Faixa de concreto sob cada parede. Solo firme perto da superfície."], ["radier", "Radier", "Uma laje só, apoiada no chão. Casa pequena ou solo mais fraco e uniforme."], ["baldrame", "Baldrame com blocos e estacas", "Viga sob a parede, blocos e estacas. Solo ruim em cima e firme embaixo."]];
 
   function furos() { var l = []; try { arr(global.Gestao && Gestao._sdRegs ? Gestao._sdRegs() : []).forEach(function (r) { arr(r.furos).forEach(function (f) { l.push({ id: r.id + "|" + f.id, nome: (r.nome || "Sondagem") + ", " + (f.nome || f.id), furo: f }); }); }); } catch (e) {} return l; }
@@ -44,7 +44,7 @@
     var A = global.AlvFundacao, val = valores(f), v = val.v, op, R, s, i, B; if (!f || !f.tipo || !A) return null; if (val.erros.length) return { ok: false, erros: val.erros, avisos: [], pecas: [], tipo: f.tipo };
     var D = A.doCalculo(E, r); op = { tipo: f.tipo, fck: v.fck, cob: v.cob, prof: v.prof, hBase: v.hBase, larguraMin: v.larguraMin, borda: v.borda, cargaPiso: v.cargaPiso, vaoMax: v.vaoMax, vigaB: v.vigaB, vigaH: v.vigaH };
     function falha(m, av) { return { ok: false, falta: true, tipo: f.tipo, erros: [m], avisos: av || [], pecas: [] }; }
-    if (f.tipo === "baldrame") { s = estaca(f, v); if (!s.ok) return falha(s.motivo); op.estaca = { d: v.estD, tipo: f.estDe === "spt" && f.estTipo !== "cravada" ? "escavada" : f.estTipo || "escavada", carga: s.carga, L: s.L, cargaMax: s.max || null }; R = A.calcular(D, op); R.origemEstaca = s.origem; }
+    if (f.tipo === "baldrame") { s = estaca(f, v); if (!s.ok) return falha(s.motivo); op.estaca = { d: v.estD, tipo: f.estDe === "spt" && f.estTipo !== "cravada" ? "escavada" : f.estTipo || "escavada", carga: s.carga, L: s.L, cargaMax: s.max || null, gaiola: f.estGaiola || "espiral", armar: f.estArmar || "arranque", passo: v.estPasso || null }; R = A.calcular(D, op); R.origemEstaca = s.origem; }
     else {
       /* o solo pelo SPT muda com a largura da base, e a largura muda com o solo: repete até a largura parar */
       B = 0.6; if (f.tipo === "radier") { var g = { x: [], z: [] }; D.paredes.forEach(function (w) { g.x.push(w.o[0], w.o[0] + w.dir[0] * w.L); g.z.push(w.o[1], w.o[1] + w.dir[1] * w.L); }); B = Math.min(Math.max.apply(null, g.x) - Math.min.apply(null, g.x), Math.max.apply(null, g.z) - Math.min.apply(null, g.z)); }
@@ -73,6 +73,7 @@
         } else {
           h += s("estDe", "Carga da estaca", [["valor", "Digitar"], ["spt", "Calcular pela sondagem (SPT)"]], "valor");
           if (f.estDe === "spt") h += (fs.length ? s("furo", "Furo", fs.map(function (q) { return [q.id, q.nome]; }), fs[0].id) : "") + s("estTipo", "Estaca", [["escavada", "Escavada (trado)"], ["cravada", "Pré-moldada cravada"]], "escavada"); else h += n("estCarga") + s("estTipo", "Estaca", [["escavada", "Escavada (trado) ou Strauss"], ["helice", "Hélice contínua"], ["cravada", "Pré-moldada cravada"]], "escavada");
+          if (f.estTipo !== "cravada" && global.EstacaGaiola) h += s("estGaiola", "Gaiola da estaca", global.EstacaGaiola.TIPOS, "espiral") + s("estArmar", "Ferro da estaca", [["arranque", "Só o necessário"], ["inteira", "Até a ponta"]], "arranque") + (f.estGaiola === "soltas" ? "" : n("estPasso", "automático"));
           h += n("estD") + n("estL") + n("vaoMax") + n("prof") + n("vigaB", "o programa escolhe") + n("vigaH", "o programa escolhe");
         }
         h += n("fck") + n("cob") + "</div>" + '<div data-fund-res="1"></div>';

@@ -326,20 +326,29 @@
   function disponivel() { var b = global.BIM; return !!(b && typeof b.retrato === "function"); }
   /* devolve a foto se já existe; senão "" e chama cb uma vez, com a foto ou com "" (sem 3D, família que não abriu) */
   function pedir(famId, tipoId, o, cb) {
+    /* FOTO DE CATÁLOGO (27/12/2026, js/famfotos.js): tem foto do produto deste tipo → é ela a figura, com ou sem o 3D; sem foto, o retrato de sempre */
+    var fc = fotoCat(famId, tipoId); if (fc) return fc.foto;
     if (disponivel()) return global.BIM.retrato(famId, tipoId, o, cb) || "";
     if (cb) setTimeout(function () { cb(""); }, 0);
     return "";
   }
+  function fotoCat(famId, tipoId) { var F = global.FamFotos; try { return F && F.naTela ? F.naTela(famId, tipoId) : null; } catch (e) { return null; } }
   /* o quadro do topo de Propriedades. o = { famId, tipoId, inst, categoria, reserva (o ícone), alt, semFoto(quadro) }. Enquanto a foto não sai fica a última da mesma
      família: mudar a largura da porta apagava o quadro a cada número digitado. Sem foto, o ícone */
   var ULTIMA = {};
   function quadro(doc, o) {
     var m = medida("topo", o.categoria), cx = doc.createElement("div"), im = doc.createElement("img"), src;
+    var fc = fotoCat(o.famId, o.tipoId), leg;
     function por(s) {
-      if (s) { im.src = s; ULTIMA[o.famId] = s; } else if (!im.src && o.reserva) { im.src = o.reserva; cx.className += " rv-foto-icone"; } else if (!im.src && o.semFoto) o.semFoto(cx);
+      /* ⚠ a foto de catálogo não entra na ULTIMA: ela é do produto deste tipo, e o tipo vizinho (outra cor, outra marca) a mostraria enquanto espera o retrato */
+      if (s) { im.src = s; if (!fc) ULTIMA[o.famId] = s; } else if (!im.src && o.reserva) { im.src = o.reserva; cx.className += " rv-foto-icone"; } else if (!im.src && o.semFoto) o.semFoto(cx);
       cx.className = cx.className.replace(" rv-foto-espera", "");
     }
     cx.className = "rv-foto rv-foto-espera"; cx.style.aspectRatio = m.w + " / " + m.h; im.alt = o.alt || ""; im.draggable = false; cx.appendChild(im);
+    if (fc) {
+      cx.className += " rv-foto-cat"; cx.title = global.FamFotos.dica(fc); im.setAttribute("loading", "lazy");
+      leg = doc.createElement("span"); leg.className = "rv-foto-origem"; leg.textContent = "Foto: " + fc.fabricante; cx.appendChild(leg);
+    }
     src = pedir(o.famId, o.tipoId, { w: m.w, h: m.h, inst: o.inst || {} }, por);
     if (src) por(src); else if (ULTIMA[o.famId]) im.src = ULTIMA[o.famId];
     return cx;
@@ -349,7 +358,10 @@
      o = { itens, foto(el, cb) → a foto já pronta ou "", por(el, foto ou "") } → { parar() } */
   function vitrine(raiz, o) {
     var els = Array.prototype.slice.call(o.itens), fila = [], indo = null, fim = false, obs = null;
-    function por(el, src) { if (obs) obs.unobserve(el); var i = els.indexOf(el); if (i >= 0) els.splice(i, 1); o.por(el, src || ""); }
+    function por(el, src) {
+      if (obs) obs.unobserve(el); var i = els.indexOf(el); if (i >= 0) els.splice(i, 1); o.por(el, src || "");
+      var F = global.FamFotos, r = F && src ? F.porSrc(src) : null; if (r && el) el.title = F.dica(r);   /* a origem da foto na dica */
+    }
     function anda() {
       while (!fim && !indo && fila.length) {
         var el = indo = fila.shift(), s = o.foto(el, (function (x) { return function (src) { if (fim || indo !== x) return; indo = null; por(x, src); anda(); }; })(el));

@@ -1241,7 +1241,9 @@
       });
       /* FLUIDEZ (17/10/2026): a vista marcada "suja" enquanto escondida (js/bimambienteui.js) se refaz quando aparece */
       /* FLUIDEZ (25/10/2026): refeita em segundo plano (escondida) → ao aparecer, só a camada de seleção/alças (camadaPend) */
-      try { if (global.ResizeObserver) new global.ResizeObserver(function (ents) { var c0 = self._cache[id]; if (!c0) return; if (ents && ents.length) { var cr = ents[ents.length - 1].contentRect; c0._sz = { w: cr.width, h: cr.height }; }   /* RODADA 11: o tamanho da vista, para escalaTela (sem layout forçado) */
+      try { if (global.ResizeObserver) new global.ResizeObserver(function (ents) { var c0 = self._cache[id]; if (!c0) return; if (ents && ents.length) { var cr = ents[ents.length - 1].contentRect, nova = !(c0._sz && c0._sz.w > 0) && cr.width > 0; c0._sz = { w: cr.width, h: cr.height };
+        /* ⚠ 27/12/2026: vista desenhada antes de aparecer dá escala 1 px/m, e a alça da peça selecionada saía cem vezes maior: uma faixa azul no pé da elevação */
+        if (nova && self.visivel(id)) try { if (global.BimSelecao) global.BimSelecao.desenhar(id); } catch (eAl) {} }   /* RODADA 11: o tamanho da vista, para escalaTela (sem layout forçado) */
         if (!self.visivel(id)) return; if (c0.sujo) { c0.sujo = false; self._fundo = true; try { self.atualizar(id); } finally { self._fundo = false; } } else if (c0.camadaPend) { c0.camadaPend = false; self._camadas(id); } self._penasZoom(id); }).observe(v); } catch (eRO) {}
       v.addEventListener("wheel", function (ev) {
         var c = self._cache[id]; if (!c || !c.vb) return;

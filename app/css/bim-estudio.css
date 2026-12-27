@@ -399,6 +399,18 @@ html .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] #bim-drawer {
 html .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] #bim-drawer select:not(.cell) { background-image: var(--seta-select); }
 html .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] #bim-drawer a:not(.btn) { color: #8cc4ee; }
 
+/* o contrário: APP escuro com o BIM claro (27/12/2026). A casca é clara, mas o que nela usa os tokens do app (a biblioteca de famílias, os campos da barra de
+   baixo, as caixinhas) seguia o escuro: nome da família branco em cartão branco, seletor preto na barra clara. Dentro da casca clara valem os tokens claros. */
+html[data-tema="dark"] .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"]) {
+  color-scheme: light; color: #0a1d39;
+  --bg: #f5f8fb; --surface: #ffffff; --surface-2: #f1f5f9; --surface-3: #e6edf5; --card-bg: #ffffff; --faixa-sub: #f6f9fc;
+  --linha: #d4dfea; --linha-forte: #7889a3; --texto: #0a1d39; --texto-fraco: #44546a; --aco: #1463c6; --aco-claro: #3a88ff;
+  --tinta-ok: rgba(0,117,58,.11); --tinta-aviso: rgba(125,91,0,.12); --tinta-alerta: rgba(179,38,30,.10); --tinta-aco: rgba(20,99,198,.09);
+  --sombra-sm: 0 1px 1px rgba(10,29,57,.04), 0 1px 2px rgba(10,29,57,.06); --sombra: 0 1px 2px rgba(10,29,57,.04), 0 3px 8px rgba(10,29,57,.05), 0 10px 24px rgba(10,29,57,.06);
+  --realce: inset 0 1px 0 rgba(255,255,255,.65); --anel: 0 0 0 3px rgba(20,99,198,.22);
+  --seta-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23a9bbd0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
 /* no BIM claro o botão principal também fica liso (o mesmo grafite; o medidor e o leitor de contraste não leem gradiente) */
 html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary) { background: #20252c; border-color: #20252c; color: #ffffff; }
 /* link das janelas no BIM claro: o azul RA (ação), não o azul-padrão do navegador (#0000ee); 5,7:1 até na linha selecionada (#e1ecf6) */

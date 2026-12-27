@@ -128,6 +128,7 @@
 
     var FU = o.fundacao && o.fundacao.quant ? o.fundacao : null; if (FU) { var FX = global.AlvFundacaoMem || (typeof require === "function" ? require("./alvfundacaomem.js") : null); if (FX) { var DT = null; if (AX && CX && CX.detalheFund) { try { DT = CX.detalheFund(MT || { pavs: [] }, FU, []); } catch (e) { DT = null; } } h.push(FX.html(FU, { tab: tab, eq: eq, f: f, esc: esc, det: DT && DT.ok ? DT : null, arm: AX, figuras: figuras })); } if (!FU.ok) pend.push("A fundação não passa."); }
 
+    if (o.laje && o.laje.ok) { var LM = global.AlvLajeMem || (typeof require === "function" ? require("./alvlajemem.js") : null); if (LM) h.push(LM.html(o.laje, { tab: tab, eq: eq, f: f, esc: esc })); if (!o.laje.passa) pend.push("A laje tem painel a resolver."); }
     if (o.fogo && o.fogo.linhas) { var FG = global.AlvFogo || (typeof require === "function" ? require("./alvfogo.js") : null); if (FG) h.push(FG.html(o.fogo, { tab: tab, esc: esc })); if (!o.fogo.ok) pend.push("A resistência ao fogo tem parede a resolver."); }
     /* 8 limites */
     h.push("<h2>8. O que conferir e o que este cálculo não verifica</h2>");

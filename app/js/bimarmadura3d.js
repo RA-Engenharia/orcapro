@@ -10,8 +10,10 @@
  * enquanto o comando "Armadura" está ligado.
  *
  * DECISÕES
- *   · 4 malhas instanciadas na cena inteira (barra e quina, longitudinal e
- *     estribo): 20 mil barras continuam sendo 4 chamadas de desenho.
+ *   · 2 malhas instanciadas por bitola na cena inteira (barra e quina): 20
+ *     mil barras continuam sendo uma dúzia de chamadas de desenho.
+ *   · Cada bitola tem a sua cor (js/ferrocores.js, a mesma das folhas) e a
+ *     legenda fica no canto da vista: clicar numa bitola esconde ou mostra.
  *   · As barras moram na CENA, na camada 2, e não no modelo: a planta, o
  *     corte, a foto de prancha e o enquadrar leem o modelo com câmeras sem a
  *     camada 2 — o ferro não aparece neles nem muda a caixa do modelo.
@@ -33,7 +35,6 @@
   var TETO_SEGMENTOS = 150000;   /* acima disto a placa de vídeo do notebook de obra engasga: desenha até aqui e avisa */
   var OPACIDADE = 0.25;
   var CAMADA = 2;
-  var COR_BARRA = 0x5a3a2c, COR_ESTRIBO = 0x9a7560;
 
   /* --------------------------------------------- PARTE PURA: onde cada peça põe o ferro */
   /* referencial da peça (o mesmo do cabeçalho do js/bimarmadura.js): origem em metros, X e Z no plano, Y sempre para cima */
@@ -131,7 +132,7 @@
   /* --------------------------------------------- O 3D */
   function novoEstado() {
     return { api: null, ult: null, ligado: false, escolheu: false, opsAntes: [], grupo: null, malhas: [], faixas: [], alvos: {}, tocadas: [], cache: {},
-             quadros: 0, avisouAntigas: 0, resumo: { pecas: 0, barras: 0, kg: 0, antigas: 0, chamadas: 0 } };
+             quadros: 0, avisouAntigas: 0, ocultas: {}, bitolas: [], leg: null, legFechada: false, resumo: { pecas: 0, barras: 0, kg: 0, antigas: 0, chamadas: 0 } };
   }
   var E = novoEstado();
 
@@ -167,16 +168,19 @@
     D.pecas.forEach(function (p) { E.alvos[p.id] = 1; });
     if (!D.pecas.length || !M) return;
 
-    /* 1ª volta: quantas instâncias de cada malha (0 barra longitudinal, 1 estribo, 2 quina longitudinal, 3 quina de estribo) */
-    var lidas = [], tot = [0, 0, 0, 0], seg = 0, cortou = false;
+    /* 1ª volta: quantas instâncias de cada malha. Bitola i: malha 2i = barra, 2i + 1 = quina */
+    var lidas = [], tot = [], ind = {}, seg = 0, cortou = false, FC = dep("FerroCores", "./ferrocores.js");
+    E.bitolas = [];
     D.pecas.forEach(function (p) {
       var itens = [];
       M.ler(p.arm).forEach(function (it) {
         var s = it.n * (it.pts.length - 1);
         if (seg + s > TETO_SEGMENTOS) { cortou = true; return; }
         seg += s;
-        var k = it.tipo === "E" ? 1 : 0;
-        tot[k] += s; tot[k + 2] += it.n * (it.pts.length - 2);
+        var k = ind[it.phi];
+        if (k == null) { k = ind[it.phi] = tot.length; tot.push(0, 0); E.bitolas.push({ phi: it.phi, i: k, barras: 0, kg: 0 }); }
+        tot[k] += s; tot[k + 1] += it.n * (it.pts.length - 2);
+        E.bitolas[k / 2].barras += it.n; E.bitolas[k / 2].kg += M.comprimento(it) * it.n * 0.006165 * it.phi * it.phi;
         itens.push(it);
       });
       lidas.push({ p: p, itens: itens });
@@ -184,10 +188,12 @@
 
     var grupo = new T.Group(); grupo.name = "arm3d";
     var geoBarra = new T.CylinderGeometry(1, 1, 1, 7, 1, false);
-    var mats = [COR_BARRA, COR_ESTRIBO].map(function (cor) { return new T.MeshStandardMaterial({ color: cor, metalness: 0.45, roughness: 0.5 }); });
+    /* metal quase zero: com mais, a cor escurece para o céu refletido e o verde e o azul ficam iguais */
+    var mats = E.bitolas.map(function (b) { return new T.MeshStandardMaterial({ color: new T.Color(FC.cor(b.phi)), metalness: 0.1, roughness: 0.55 }); });
     E.malhas = tot.map(function (n, i) {
       if (!n) return null;
-      var im = new T.InstancedMesh(i < 2 ? geoBarra.clone() : geoQuina(T), mats[i % 2].clone(), n);
+      var im = new T.InstancedMesh(i % 2 ? geoQuina(T) : geoBarra.clone(), mats[(i - i % 2) / 2].clone(), n);
+      im.visible = !E.ocultas[E.bitolas[(i - i % 2) / 2].phi];
       im.frustumCulled = false; im.raycast = function () {}; im.layers.set(CAMADA); im.userData.armadura3d = true;
       grupo.add(im);
       return { im: im, n: 0 };
@@ -205,7 +211,7 @@
       var faixa = { id: l.p.id, partes: [], visivel: true };
       var ini = E.malhas.map(function (m) { return m ? m.n : 0; });
       l.itens.forEach(function (it) {
-        var k = it.tipo === "E" ? 1 : 0, r = it.phi / 2000, reps = M.copias(it), i, c, o;
+        var k = ind[it.phi], r = it.phi / 2000, reps = M.copias(it), i, c, o;
         function gravar(malha) {
           var alvo = malha.im.instanceMatrix.array, e = mundo.elements, j, ox, oy, oz, pos;
           for (c = 0; c < reps.length; c++) {
@@ -227,7 +233,7 @@
           gravar(E.malhas[k]);
           if (i < it.pts.length - 1) {   /* a quina: fecha a fresta entre os dois trechos */
             esc.set(r, r, r); local.compose(b, um, esc); mundo.multiplyMatrices(base, local);
-            gravar(E.malhas[k + 2]);
+            gravar(E.malhas[k + 1]);
           }
         }
       });
@@ -238,6 +244,53 @@
     if (cortou) aviso("Armadura demais para desenhar de uma vez: o 3D mostra os primeiros " + TETO_SEGMENTOS + " trechos de barra.");
     S.scene.add(grupo);
     E.grupo = grupo;
+  }
+
+  /* A LEGENDA DAS BITOLAS, no canto da vista 3D */
+  function br(v, c) { return Number(v).toFixed(c).replace(".", ","); }
+  function htmlLegenda(bits, ocultas, fechada) {
+    var FC = dep("FerroCores", "./ferrocores.js"), l = arr(bits).slice().sort(function (a, b) { return a.phi - b.phi; }), kg = l.reduce(function (s, b) { return s + b.kg; }, 0);
+    var h = '<div class="ar-cab"><b>Bitolas da armadura</b><button type="button" class="ar-bt" data-ar="recolher" aria-expanded="' + (fechada ? "false" : "true") + '" title="' + (fechada ? "Abrir a legenda" : "Recolher a legenda") + '">' + (fechada ? "+" : "\u2212") + "</button></div>";
+    if (fechada) return h;
+    l.forEach(function (b) {
+      var oc = !!(ocultas && ocultas[b.phi]);
+      h += '<button type="button" class="ar-it" data-ar-phi="' + b.phi + '" aria-pressed="' + (oc ? "false" : "true") + '" title="' + (oc ? "Mostrar" : "Esconder") + " o ferro de " + FC.nome(b.phi).replace("Ø ", "") + ' mm"><i style="background:' + FC.cor(b.phi) + '"></i><span>' + FC.nome(b.phi) + "</span><em>" + FC.aco(b.phi) + "</em><b>" + br(b.kg, b.kg < 100 ? 1 : 0) + " kg</b></button>";
+    });
+    return h + '<div class="ar-tot"><span>Total</span><b>' + br(kg, kg < 100 ? 1 : 0) + " kg</b></div>";
+  }
+  /* o ferro vertical das paredes de bloco é desenhado pelo Graute e armadura (js/bimembreveui.js): soma na mesma legenda, senão ela diria menos aço do
+     que o 3D mostra */
+  function doGraute() { var S = E.api && E.api.S, e = S && S._emb; return e && e.ferro ? e : null; }
+  function somar(bits, por) {
+    var o = {}, l = [];
+    function pega(phi) { return o[phi] || (l.push(o[phi] = { phi: phi, barras: 0, kg: 0 }), o[phi]); }
+    arr(bits).forEach(function (b) { var x = pega(b.phi); x.barras += b.barras; x.kg += b.kg; });
+    Object.keys(por || {}).forEach(function (p) { if (!(por[p].barras > 0)) return; var x = pega(Number(p)); x.barras += por[p].barras; x.kg += por[p].kg; });
+    return l;
+  }
+  function daLegenda() { var e = doGraute(); return somar(E.bitolas, e ? e.ferro() : null); }
+  /* desligado o comando não há legenda para reabrir a bitola: as barras da parede voltam todas */
+  function verDaParede() { var e = doGraute(); if (e) Object.keys(e.ferro()).forEach(function (p) { e.verBitola(p, !E.ligado || !E.ocultas[p]); }); }
+  function soltarLegenda() { if (E.leg && E.leg.parentNode) E.leg.parentNode.removeChild(E.leg); E.leg = null; }
+  function pintarLegenda() {
+    if (typeof document === "undefined") return;
+    var S = E.api && E.api.S, cv = S && S.renderer && S.renderer.domElement, pai = cv && cv.parentNode;
+    var tudo = E.ligado ? daLegenda() : [];
+    verDaParede();
+    if (!tudo.length || !pai || emDesenho()) { soltarLegenda(); return; }
+    if (!E.leg) {
+      var d = document.createElement("div"); d.className = "ar-leg"; d.setAttribute("role", "group"); d.setAttribute("aria-label", "Legenda das bitolas da armadura");
+      ["pointerdown", "mousedown", "wheel", "dblclick"].forEach(function (ev) { d.addEventListener(ev, function (e) { e.stopPropagation(); }); });   /* clicar na legenda não gira nem seleciona o que está atrás */
+      d.addEventListener("click", function (e) {
+        e.stopPropagation(); var b = e.target.closest ? e.target.closest("button") : null; if (!b) return;
+        if (b.getAttribute("data-ar") === "recolher") E.legFechada = !E.legFechada;
+        else { var p = Number(b.getAttribute("data-ar-phi")); if (E.ocultas[p]) delete E.ocultas[p]; else E.ocultas[p] = 1; E.bitolas.forEach(function (q) { [0, 1].forEach(function (j) { var m = E.malhas[q.i + j]; if (m) m.im.visible = !E.ocultas[q.phi]; }); }); verDaParede(); S._cenaMudouEm = global.performance ? global.performance.now() : 0; }
+        E.leg.innerHTML = htmlLegenda(daLegenda(), E.ocultas, E.legFechada);
+      });
+      E.leg = d;
+    }
+    E.leg.innerHTML = htmlLegenda(tudo, E.ocultas, E.legFechada);
+    if (E.leg.parentNode !== pai) pai.appendChild(E.leg);
   }
 
   /* as malhas do modelo das peças armadas: refeito quando o modelo as troca */
@@ -325,7 +378,7 @@
   function tick() {
     if (!E.ligado) return;   /* desligado não custa nada */
     seguirModelo();
-    if (++E.quadros % 6 === 0) atualizarPecas();
+    if (++E.quadros % 6 === 0) { atualizarPecas(); if (!!E.leg === emDesenho()) pintarLegenda(); }   /* a planta e o corte não levam a legenda do 3D */
   }
 
   function pintarBotao() {
@@ -340,8 +393,8 @@
     E.ligado = !!on;
     if (!sozinho) E.escolheu = true;
     if (E.api) {
-      if (E.ligado) { E.api.S.camera.layers.enable(CAMADA); construir(); seguirModelo(); atualizarPecas(); }
-      else { soltarGrupo(); restaurar(); soltarCache(); E.avisouAntigas = 0; }
+      if (E.ligado) { E.api.S.camera.layers.enable(CAMADA); construir(); seguirModelo(); atualizarPecas(); pintarLegenda(); }
+      else { soltarGrupo(); restaurar(); soltarCache(); soltarLegenda(); verDaParede(); E.avisouAntigas = 0; }
       E.api.S._cenaMudouEm = global.performance ? global.performance.now() : 0;
     }
     /* a parede em blocos desenha a viga do vão com material próprio, fora das malhas que ficam translúcidas aqui */
@@ -355,7 +408,7 @@
     var ops = arr(E.api && E.api.edit && E.api.edit.ops), novo = ferroNovo(E.opsAntes, ops);
     E.opsAntes = ops.slice();
     if (!E.ligado) { if (novo && !E.escolheu) ligar(true, true); return; }
-    construir(); seguirModelo(); atualizarPecas();
+    construir(); seguirModelo(); atualizarPecas(); pintarLegenda();
   }
 
   /* a vista 2D e a foto de prancha leem o modelo como ele é: sem o translúcido; devolve tudo depois */
@@ -367,10 +420,10 @@
   }
 
   var BimArmadura3D = {
-    quadro: quadro, vergasDe: vergasDe, dados: dados, contar: contar, ferroNovo: ferroNovo, TETO_SEGMENTOS: TETO_SEGMENTOS, OPACIDADE: OPACIDADE,
+    quadro: quadro, vergasDe: vergasDe, dados: dados, contar: contar, ferroNovo: ferroNovo, htmlLegenda: htmlLegenda, somar: somar, TETO_SEGMENTOS: TETO_SEGMENTOS, OPACIDADE: OPACIDADE,
     montar3d: function (api) {
       if (!api || !api.THREE || !api.S) return null;
-      var antes = E;
+      var antes = E; soltarLegenda();
       E = novoEstado(); E.api = api;
       if (antes.api && antes.api !== api) { /* o visualizador anterior morreu com as malhas dele */ antes.tocadas = []; antes.malhas = []; }
       api.S._tickExtra.push(tick);
@@ -381,7 +434,7 @@
       var R = global.BimRibbon; if (!R || !reg) return false;
       R.acrescentar("estrutura", "Estrutura", "Ver no 3D", [
         { id: "ver-armadura", rotulo: "Armadura", icone: "armadura", grande: true, tipo: "alterna", persistente: true, requer: "modelo",
-          dica: "Mostra no 3D as barras e os estribos dimensionados dentro do concreto, na bitola e na posição do cálculo. A peça armada fica translúcida; a planta e os cortes não mudam." }
+          dica: "Mostra no 3D as barras e os estribos dimensionados dentro do concreto, na posição do cálculo, com uma cor para cada bitola e a legenda. A peça armada fica translúcida; a planta e os cortes não mudam." }
       ]);
       reg["ver-armadura"] = function (c) { ligar(c && c.ligado != null ? c.ligado : !E.ligado); return true; };
       return true;
@@ -389,6 +442,7 @@
     ligar: ligar, ligado: function () { return E.ligado; }, paraDesenho: paraDesenho,
     /* gancho de teste: o que está desenhado de cada peça */
     _faixas: function () { return E.faixas.map(function (f) { return { id: f.id, visivel: f.visivel, segmentos: f.partes.reduce(function (t, p) { return t + p.fim - p.ini; }, 0) }; }); },
+    bitolas: function () { return daLegenda().map(function (b) { return { phi: b.phi, barras: b.barras, kg: Math.round(b.kg * 10) / 10, oculta: !!E.ocultas[b.phi] }; }); },
     resumo: function () {
       if (E.ligado) return { pecas: E.resumo.pecas, barras: E.resumo.barras, kg: E.resumo.kg, antigas: E.resumo.antigas, chamadas: E.resumo.chamadas };
       var vm = {}; try { vm = E.api && E.api.vaos && E.ult ? E.api.vaos(E.ult) : {}; } catch (e) {}

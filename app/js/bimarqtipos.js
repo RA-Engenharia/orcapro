@@ -159,7 +159,7 @@
       var def = CATS[cat]; if (!def) return [];
       var agora = Date.now(), c = this._cache[cat];
       if (c && agora - c.t < 2000) return c.lista;
-      var self = this, FM = global.FamiliasMob, out = [];
+      var self = this, FM = global.FamiliasMob, FF = dep("FamFotos", "./famfotos.js"), out = [];
       arr(this.fontes()).forEach(function (f) {
         if (!f || !f.id || def.familias.indexOf(f.categoria) < 0) return;
         var gk = self.grupoDe(f); if (!ROT_GRUPO[gk]) gk = "generico";
@@ -170,7 +170,10 @@
           var it = { id: cat + ":" + f.id + ":" + txt(t.id), cat: cat, nome: txt(f.nome) + " : " + txt(t.nome || t.id), familia: txt(f.nome), famId: f.id, tipoId: txt(t.id),
                      origem: "familia", grupo: grupo, ordemGrupo: ordemG, daRA: /^ra-/.test(f.id) ? 0 : 1, icone: ICONES[cat], foto: f.categoria };
           /* a miniatura desenhada da própria peça (mobiliário do catálogo, js/familiasmob.js): fica no lugar do retrato onde o 3D não abre; aos poucos */
-          if (FM && FM.miniatura && f.geometria === "mob" && global.document) it.miniatura = function () { return FM.miniatura(f.id, txt(t.id)); };
+          /* a foto de catálogo do produto deste tipo (js/famfotos.js) ganha do ícone e da miniatura desenhada */
+          var ff = FF ? FF.de(f.id, t) : null;
+          if (ff) it.icone = ff.foto;
+          else if (FM && FM.miniatura && f.geometria === "mob" && global.document) it.miniatura = function () { return FM.miniatura(f.id, txt(t.id)); };
           out.push(it);
         });
       });
