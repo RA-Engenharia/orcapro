@@ -101,6 +101,17 @@
     return { pecas: pecas, antigas: antigas };
   }
 
+  /* PAREDE ARMADA DESENHADA EM BLOCOS (js/alvassentamento3d.js): perto da câmera a malha da parede some e entram os blocos, num grupo à parte marcado
+     com a parede. Opacos, eles escondiam todo o ferro em pé e deitado do arrimo e do tanque. Devolve as malhas de bloco das paredes pedidas */
+  function malhasDosBlocos(root, paredes) {
+    var l = [];
+    arr(root && root.children).forEach(function (g) {
+      var id = g.userData && g.userData.alvParede; if (id == null || !paredes || !paredes[String(id)]) return;
+      arr(g.children).forEach(function (m) { if (m.isInstancedMesh) l.push(m); });
+    });
+    return l;
+  }
+
   /* barras, quilos e trechos retos (o que vira instância) */
   function contar(pecas) {
     var M = dep("BimArmadura", "./bimarmadura.js"), barras = 0, kg = 0, segmentos = 0, ids = {};
@@ -131,7 +142,7 @@
 
   /* --------------------------------------------- O 3D */
   function novoEstado() {
-    return { api: null, ult: null, ligado: false, escolheu: false, opsAntes: [], grupo: null, malhas: [], faixas: [], alvos: {}, tocadas: [], cache: {},
+    return { api: null, ult: null, ligado: false, escolheu: false, opsAntes: [], grupo: null, malhas: [], faixas: [], alvos: {}, blocos: {}, tocadas: [], cache: {},
              quadros: 0, avisouAntigas: 0, ocultas: {}, bitolas: [], leg: null, legFechada: false, resumo: { pecas: 0, barras: 0, kg: 0, antigas: 0, chamadas: 0 } };
   }
   var E = novoEstado();
@@ -158,14 +169,14 @@
   function construir() {
     var api = E.api; if (!api) return;
     var T = api.THREE, S = api.S, M = dep("BimArmadura", "./bimarmadura.js");
-    soltarGrupo(); restaurar(); E.alvos = {};
+    soltarGrupo(); restaurar(); E.alvos = {}; E.blocos = {};
     var vaosMap = {};
     try { vaosMap = api.vaos && E.ult ? api.vaos(E.ult) : {}; } catch (e) { vaosMap = {}; }
     var D = dados(E.ult, vaosMap), C = contar(D.pecas);
     E.resumo = { pecas: C.pecas, barras: C.barras, kg: Math.round(C.kg * 10) / 10, antigas: D.antigas, chamadas: 0 };
     if (D.antigas && D.antigas !== E.avisouAntigas) aviso("A armadura de " + D.antigas + " peça(s) é da medida antiga. Dimensione de novo.");
     E.avisouAntigas = D.antigas;
-    D.pecas.forEach(function (p) { E.alvos[p.id] = 1; });
+    D.pecas.forEach(function (p) { E.alvos[p.id] = 1; if (p.verga == null) E.blocos[p.id] = 1; });
     if (!D.pecas.length || !M) return;
 
     /* 1ª volta: quantas instâncias de cada malha. Bitola i: malha 2i = barra, 2i + 1 = quina */
@@ -367,6 +378,7 @@
     });
     if (!E.ligado || desenho) { if (E.tocadas.length) restaurar(); return; }
     Object.keys(por).forEach(function (id) { por[id].forEach(function (m) { if (!deFundo(m)) transluzir(m); }); });
+    malhasDosBlocos(S.modelRoot, E.blocos).forEach(transluzir);
   }
 
   function seguirModelo() {
@@ -420,7 +432,7 @@
   }
 
   var BimArmadura3D = {
-    quadro: quadro, vergasDe: vergasDe, dados: dados, contar: contar, ferroNovo: ferroNovo, htmlLegenda: htmlLegenda, somar: somar, TETO_SEGMENTOS: TETO_SEGMENTOS, OPACIDADE: OPACIDADE,
+    quadro: quadro, vergasDe: vergasDe, malhasDosBlocos: malhasDosBlocos, dados: dados, contar: contar, ferroNovo: ferroNovo, htmlLegenda: htmlLegenda, somar: somar, TETO_SEGMENTOS: TETO_SEGMENTOS, OPACIDADE: OPACIDADE,
     montar3d: function (api) {
       if (!api || !api.THREE || !api.S) return null;
       var antes = E; soltarLegenda();
@@ -440,6 +452,12 @@
       return true;
     },
     ligar: ligar, ligado: function () { return E.ligado; }, paraDesenho: paraDesenho,
+    /* a RA nativa é um arquivo: os ferros ligados vão nele (as bitolas apagadas não), com o mesmo esconde-esconde das peças */
+    paraArquivo: function () {
+      if (!E.ligado || !E.grupo || emDesenho()) return [];
+      atualizarPecas();
+      return E.malhas.filter(function (m) { return m && m.im.visible; }).map(function (m) { return m.im; });
+    },
     /* gancho de teste: o que está desenhado de cada peça */
     _faixas: function () { return E.faixas.map(function (f) { return { id: f.id, visivel: f.visivel, segmentos: f.partes.reduce(function (t, p) { return t + p.fim - p.ini; }, 0) }; }); },
     bitolas: function () { return daLegenda().map(function (b) { return { phi: b.phi, barras: b.barras, kg: Math.round(b.kg * 10) / 10, oculta: !!E.ocultas[b.phi] }; }); },

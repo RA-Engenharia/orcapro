@@ -384,10 +384,26 @@
     estado.grupos.forEach(function (g) {
       _v.copy(g.centro); if (S.modelRoot) { S.modelRoot.updateMatrixWorld(); _v.applyMatrix4(S.modelRoot.matrixWorld); }
       var perto = !desenho && (_v.distanceTo(cam.position) - g.raio) < D;
-      if (g.grupo.visible !== perto || forcar) {
-        g.grupo.visible = perto;
-        mostrarOriginal(g.id, !perto, g.soNucleo);
+      var fora = !!(estado.modos && estado.modos[g.id] === "oculta"), ver = perto && !fora;
+      if (g.grupo.visible !== ver || forcar) {
+        g.grupo.visible = ver;
+        mostrarOriginal(g.id, !perto && !fora, g.soNucleo);
       }
+    });
+    reocultar();
+  }
+  /* ⚠ aplicar um ponto de vista (ou "restaurar") escreve a visibilidade peça por peça, e uma reconstrução troca as malhas:
+     a parede lisa volta a acender POR CIMA dos blocos e a tela fica chuviscada. Visto no link do celular em 27/12/2026; o
+     nível de detalhe só agia quando o grupo mudava. Uma passada só pelo modelo. */
+  function reocultar() {
+    var api = estado.api, S = api && api.S; if (!S || !S.modelRoot) return;
+    var cobre = {}, tem = false;
+    estado.grupos.forEach(function (g) { if (g.grupo.visible) { cobre[String(g.id)] = g; tem = true; } });
+    if (!tem) return;
+    S.modelRoot.traverse(function (m) {
+      if (!m.isMesh || !m.visible) return; var ud = m.userData || {}, g = ud.mid === "edit" ? cobre[String(ud.expressID)] : null;
+      if (!g || (g.soNucleo && ud.pcCamada !== g.soNucleo)) return;
+      m.visible = false; m.userData._alvOculta = true; if (estado.escondidas.indexOf(m) < 0) estado.escondidas.push(m);
     });
   }
   function mostrarOriginal(id, mostra, soNucleo) {
@@ -496,6 +512,32 @@
       var v = estado.mats.viga, t = estado.opViga < 1; if (v.opacity === estado.opViga && v.transparent === t) return;
       v.opacity = estado.opViga; v.transparent = t; v.depthWrite = !t; v.needsUpdate = true;
     },
+    /* "Ver como" do link (js/bim.js _aparencia3d): por parede, "oculta" | "transparente" | "fantasma"; {} devolve os blocos opacos */
+    modos: function (mapa) {
+      estado.modos = mapa || {};
+      estado.grupos.forEach(function (g) {
+        var md = estado.modos[g.id], op = md === "transparente" ? 0.22 : md === "fantasma" ? 0.1 : 0;
+        g.grupo.traverse(function (o) {
+          if (!o.isMesh) return;
+          if (o.userData._matCheio) { if (o.material !== o.userData._matCheio && o.material.dispose) o.material.dispose(); o.material = o.userData._matCheio; delete o.userData._matCheio; }
+          if (!op || Array.isArray(o.material)) return;
+          var c = o.material.clone(); c.transparent = true; c.depthWrite = false; c.opacity = op;
+          o.userData._matCheio = o.material; o.material = c;
+        });
+      });
+      lod(true);
+    },
+    /* a RA nativa (arquivo) leva os blocos de TODAS as paredes que não estão ocultas, perto ou longe da câmera; depois o nível de detalhe volta */
+    paraArquivo: function (fn) {
+      if (!estado.grupos.length) return fn();
+      estado.grupos.forEach(function (g) {
+        if (estado.modos && estado.modos[g.id] === "oculta") return;
+        g.grupo.visible = true; mostrarOriginal(g.id, false, g.soNucleo);
+      });
+      try { return fn(); } finally { lod(true); }
+    },
+    reocultar: reocultar,
+    gruposVisiveis: function () { return estado.grupos.filter(function (g) { return g.grupo.visible; }).length; },   /* e2e do link: os blocos não são malhas do modelRoot */
     /* para o e2e: força o detalhe (ou o longe) sem mexer na câmera */
     forcarDetalhe: function (perto) { estado.grupos.forEach(function (g) { g.grupo.visible = !!perto; mostrarOriginal(g.id, !perto, g.soNucleo); }); }
   };

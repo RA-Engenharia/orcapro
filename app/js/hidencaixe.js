@@ -254,7 +254,7 @@
             if ((F.x - E.x) * (E.x - Kp.x) + (F.z - E.z) * (E.z - Kp.z) <= 0) return;   /* o tubo tem de sair PARA FORA do centro */
             var g = null; try { g = HGb.peca(Kp, [{ trecho: String(T.id), lado: lado === "p1" ? 0 : 1, dn: T.dn, ponto: E, dir: [F.x - E.x, F.y - E.y, F.z - E.z], saida: false }], {}); } catch (eG) { g = null; }
             var pt = g && (g.portas || []).filter(function (q) { return String(q.trecho) === String(T.id) && q.raio != null; })[0]; if (!pt) return;
-            var gap = rE - pt.raio; if (!(gap > 0.002 && gap < 0.05)) return;   // hid:ok mais de 2 mm de vão e menos de 5 cm (além disso é outro caso: o tubo não entra por aí)
+            var gap = rE - pt.raio; if (!(gap > 0.002 && gap < 0.08)) return;   // hid:ok mais de 2 mm de vão e menos de 8 cm (a ponta já está dentro do raio de captura; na diagonal, o corpo de 10 cm deixa 5,2 cm)
             var k = gap / dh;
             T[lado] = { x: r4(E.x - (F.x - E.x) * k), y: r4(E.y - (F.y - E.y) * k), z: r4(E.z - (F.z - E.z) * k) };
             ajustes.push({ trecho: String(T.id), peca: String(K.id), boca: r4(gap) });
@@ -312,7 +312,8 @@
       b.p1 = { x: a.p1.x, y: a.p1.y, z: a.p1.z };
       if (c1 && c2) b.continua = "ambos"; else if (c1) b.continua = "p1"; else if (c2) b.continua = "p2"; else delete b.continua;
       if (a.ap != null && b.ap == null) b.ap = a.ap;
-      var i = A.lista.indexOf(a); if (i >= 0) A.lista.splice(i, 1);
+      /* ⚠ a espera do kit do chuveiro que o traçado mudou de lugar (kitVirado) já existe no modelo: tirar só a mudança do plano deixava a espera VELHA solta ao lado da subida (27/12/2026) */
+      var i = A.lista.indexOf(a); if (i >= 0) { if (a.kitVirado) A.lista.splice(i, 1, { op: "apagar", id: a.id }); else A.lista.splice(i, 1); }
       donos = donos.filter(function (d) { return d.op !== a; });
       feitos.push({ fica: String(b.id), saiu: String(a.id), x: N.x, y: N.y, z: N.z });
     });
@@ -449,6 +450,21 @@
     try { return BI.rede({ caixas: [], familias: ctx.familias || [], instalacoes: BI.fechar(e) }, ctx.avaliarFam); } catch (eR) { return null; }
   }
   function passantes(trs, ctx) { var R = redeDe(trs, ctx); return R ? passantesDeRede(R, ctx.BimInst || global.BimInst, ctx.HidGeo || global.HidGeo) : null; }
+  function distSeg(p1, q1, p2, q2) {
+    function sb(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; } function dt(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+    var d1 = sb(q1, p1), d2 = sb(q2, p2), r = sb(p1, p2), a = dt(d1, d1), e = dt(d2, d2), f = dt(d2, r), sc, tc;
+    if (a < 1e-12 && e < 1e-12) return Math.sqrt(dt(r, r));   // hid:ok tolerância numérica / de geometria
+    if (a < 1e-12) { sc = 0; tc = Math.max(0, Math.min(1, f / e)); }   // hid:ok tolerância numérica / de geometria
+    else { var c = dt(d1, r); if (e < 1e-12) { tc = 0; sc = Math.max(0, Math.min(1, -c / a)); } else { var b = dt(d1, d2), den = a * e - b * b; sc = den > 1e-12 ? Math.max(0, Math.min(1, (b * f - c * e) / den)) : 0; tc = (b * sc + f) / e; if (tc < 0) { tc = 0; sc = Math.max(0, Math.min(1, -c / a)); } else if (tc > 1) { tc = 1; sc = Math.max(0, Math.min(1, (b - c) / a)); } } }   // hid:ok tolerância numérica / de geometria
+    var w = { x: p1.x + d1.x * sc - p2.x - d2.x * tc, y: p1.y + d1.y * sc - p2.y - d2.y * tc, z: p1.z + d1.z * sc - p2.z - d2.z * tc };
+    return Math.sqrt(dt(w, w));
+  }
+  /* a menor folga livre entre os tubos do bloco e a água do modelo. A água conta no mínimo como DN 50: o barrilete entra depois, no prumo da subida que já existe */
+  function folgaDaAgua(bloco, trs) {
+    var m = Infinity;
+    bloco.forEach(function (U) { trs.forEach(function (W) { if (!/^agua/.test(String(W.sistema || "")) || !W.p1 || !W.p2) return; m = Math.min(m, distSeg(U.p1, U.p2, W.p1, W.p2) - num(U.dn, 0) / 2000 - Math.max(num(W.dn, 0), 50) / 2000); }); });   // hid:ok DN em mm → raio em m
+    return m;
+  }
   function afastarTomadas(trs, ctx, editavel) {
     var feitos = [], ed = editavel || function () { return true; };
     function cop(p) { return { x: p.x, y: p.y, z: p.z }; }
@@ -481,6 +497,13 @@
       if (espera && Math.hypot(fim.x + (outro.x - fim.x) * s - N.x, fim.z + (outro.z - fim.z) * s - N.z) > DESLOC_ESPERA) break;   /* mais que isso a espera sai do prumo da coluna: fica, e o auditor avisa */
       var Q = { x: g4(fim.x + (outro.x - fim.x) * s), y: g4(fim.y + (outro.y - fim.y) * s), z: g4(fim.z + (outro.z - fim.z) * s) }, dx = Q.x - N.x, dz = Q.z - N.z;
       var velhos = bloco.map(function (U) { return { U: U, p1: cop(U.p1), p2: cop(U.p2) }; });
+      /* ⚠ O TERMINAL ANDA COM O TUBO (27/12/2026, banheiro do pedido 210): só os trechos andavam; o terminal ficava no ar a 3,5 cm da boca do tubo (peça sem tubo e ventilação sem terminal).
+         ctx.moveis = as peças que ainda são ops do plano (a mesma peça existe também em ctx.pecas, já aplicada: as duas andam) */
+      var pecasV = [], vistas = [];
+      (ctx.pecas || []).concat(ctx.moveis || []).forEach(function (k) {
+        if (!k || k.sistema !== "ventilacao" || vistas.indexOf(k) >= 0) return; vistas.push(k);
+        if (bloco.some(function (U) { return [U.p1, U.p2].some(function (E) { return !(U === V && E === U.p1) && mesmo(E, k); }); })) pecasV.push({ k: k, x: k.x, z: k.z });
+      });
       /* ⚠ O BLOCO LIGADO NO MEIO DE UM TUBO DE FORA (23/12/2026): a ventilação do lavatório entra no meio da coluna do ambiente. O bloco andava inteiro e a ponta parava a 8,8 cm da
          coluna (PONTA_SOLTA, ventilação sem terminal). Ali só andam o pé e a ponta de cá do trecho deitado que corre na direção do deslocamento; sem esse trecho, nada anda. */
       var noMeio = bloco.some(function (U) { return [U.p1, U.p2].some(function (E) { if (U === V && E === U.p1) return false; return trs.some(function (W) { return W !== T && bloco.indexOf(W) < 0 && W.sistema === "ventilacao" && noInterior(E, W); }); }); });
@@ -494,12 +517,32 @@
         /* o aclive do trecho fica o de antes: a ponta de cá sobe ou desce com o comprimento novo */
         var np = { x: g4(perto.x + dx), y: g4(longe.y - (longe.y - perto.y) * Ln / Lh), z: g4(perto.z + dz) };
         V.p1 = cop(Q); V.p2 = cop(np); if (inv) Hz.p2 = cop(np); else Hz.p1 = cop(np);
+        pecasV = [];   /* aqui a ponta de lá do bloco não sai do lugar */
       } else bloco.forEach(function (U) {
         if (U === V) { U.p1 = cop(Q); U.p2 = { x: g4(U.p2.x + dx), y: U.p2.y, z: g4(U.p2.z + dz) }; }
         else { U.p1 = { x: g4(U.p1.x + dx), y: U.p1.y, z: g4(U.p1.z + dz) }; U.p2 = { x: g4(U.p2.x + dx), y: U.p2.y, z: g4(U.p2.z + dz) }; }
       });
+      /* ⚠ A SUBIDA NÃO SE APROXIMA DA ÁGUA (28/12/2026, casa com a prumada ao lado do banheiro): o bloco andava 3,4 cm em diagonal com o tê e a subida, escolhida a 12 cm da água, parava
+         a 7,8 cm dela. Quando isso acontece, só o pé anda na direção do trecho deitado (ele encurta ou alonga) e a subida anda apenas de lado, o que o trecho pedir */
+      var AF_AGUA = 0.10, subidas = bloco.filter(function (U) { return Math.hypot(U.p2.x - U.p1.x, U.p2.z - U.p1.z) <= 0.01 && U !== V; }), dxS = dx, dzS = dz;   // hid:ok 10 cm: o afastamento do projeto (js/hidcriterios.js); 1 cm em planta: vertical
+      if (!noMeio && subidas.length) {
+        var fDep = folgaDaAgua(subidas, trs);
+        if (fDep < AF_AGUA) {
+          var antesV = subidas.map(function (U) { return velhos.filter(function (o) { return o.U === U; })[0]; }).map(function (o) { return { dn: o.U.dn, p1: o.p1, p2: o.p2 }; });
+          var D1 = bloco.filter(function (U) { return U !== V && (mesmo(U.p1, V.p2) || mesmo(U.p2, V.p2)); }), Dt = D1.length === 1 && subidas.indexOf(D1[0]) < 0 ? D1[0] : null;
+          if (Dt && folgaDaAgua(antesV, trs) > fDep) {
+            var dInv = !mesmo(Dt.p1, V.p2), ca = dInv ? Dt.p2 : Dt.p1, la = dInv ? Dt.p1 : Dt.p2, ux = la.x - ca.x, uz = la.z - ca.z, Lu = Math.hypot(ux, uz), kU = (dx * ux + dz * uz) / Lu;
+            if (Lu - kU >= 0.2) {   // hid:ok 20 cm: as duas conexões do trecho deitado
+              dxS = dx - kU * ux / Lu; dzS = dz - kU * uz / Lu;
+              var yCa = g4(la.y - (la.y - ca.y) * (Lu - kU) / Lu), volta = function (E) { return { x: g4(E.x - kU * ux / Lu), y: E.y, z: g4(E.z - kU * uz / Lu) }; };
+              bloco.forEach(function (U) { if (U === V) { U.p2 = { x: U.p2.x, y: yCa, z: U.p2.z }; return; } if (U !== Dt) { U.p1 = volta(U.p1); U.p2 = volta(U.p2); return; } var l2 = volta(la), c2 = { x: ca.x, y: yCa, z: ca.z }; U.p1 = dInv ? l2 : c2; U.p2 = dInv ? c2 : l2; });
+            }
+          }
+        }
+      }
+      pecasV.forEach(function (o) { o.k.x = g4(o.x + dxS); o.k.z = g4(o.z + dzS); });
       var P2 = passantes(trs, ctx), bom = !!P2 && P2.every(function (p) { return p.folga >= -1e-6 || p.trecho !== ruim.trecho; });   // hid:ok tolerância numérica
-      if (!bom) { velhos.forEach(function (o) { o.U.p1 = o.p1; o.U.p2 = o.p2; }); break; }
+      if (!bom) { velhos.forEach(function (o) { o.U.p1 = o.p1; o.U.p2 = o.p2; }); pecasV.forEach(function (o) { o.k.x = o.x; o.k.z = o.z; }); break; }
       feitos.push({ trecho: ruim.trecho, tomada: String(V.id), de: Math.round(ruim.L * 1000) / 1000, para: Math.round(ruim.preciso * 1000) / 1000 });
     }
     return feitos;
@@ -511,6 +554,7 @@
     var res = { ajustes: [], apagar: [] };
     if (!BI || !HG || !HG.no || !BI.rede) return res;
     var ctx = { BimInst: BI, HidGeo: HG, pecas: o.pecas || [], familias: o.familias || [], avaliarFam: o.avaliarFam };
+    ctx.moveis = plano.filter(function (x) { return x && x.op === "peca"; });
     var plan = ultimos(plano);
     var fixosT = (o.fixos || []).filter(function (x) { return x && x.op === "trecho" && x.p1 && x.p2; });
     var fixosP = (o.pontos || []).filter(function (q) { return q && isFinite(num(q.x, NaN)); }).map(function (q) { return { x: num(q.x, 0), y: num(q.y, 0), z: num(q.z, 0) }; });
@@ -618,15 +662,6 @@
       });
     }
     /* a FOLGA entre tubos que não se ligam (3 cm entre geratrizes, a mesma do auditor): o que a tentativa mexeu não pode encostar mais do que antes */
-    function distSeg(p1, q1, p2, q2) {
-      function sb(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; } function dt(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-      var d1 = sb(q1, p1), d2 = sb(q2, p2), r = sb(p1, p2), a = dt(d1, d1), e = dt(d2, d2), f = dt(d2, r), sc, tc;
-      if (a < 1e-12 && e < 1e-12) return Math.sqrt(dt(r, r));   // hid:ok tolerância numérica / de geometria
-      if (a < 1e-12) { sc = 0; tc = Math.max(0, Math.min(1, f / e)); }   // hid:ok tolerância numérica / de geometria
-      else { var c = dt(d1, r); if (e < 1e-12) { tc = 0; sc = Math.max(0, Math.min(1, -c / a)); } else { var b = dt(d1, d2), den = a * e - b * b; sc = den > 1e-12 ? Math.max(0, Math.min(1, (b * f - c * e) / den)) : 0; tc = (b * sc + f) / e; if (tc < 0) { tc = 0; sc = Math.max(0, Math.min(1, -c / a)); } else if (tc > 1) { tc = 1; sc = Math.max(0, Math.min(1, (b - c) / a)); } } }   // hid:ok tolerância numérica / de geometria
-      var w = { x: p1.x + d1.x * sc - p2.x - d2.x * tc, y: p1.y + d1.y * sc - p2.y - d2.y * tc, z: p1.z + d1.z * sc - p2.z - d2.z * tc };
-      return Math.sqrt(dt(w, w));
-    }
     function colado(t, u, A, B) { if ([t.p1, t.p2].some(function (q) { return no3(q, u.p1) || no3(q, u.p2); })) return Infinity; return distSeg(A, B, u.p1, u.p2) - (num(t.dn, 0) + num(u.dn, 0)) / 2000; }   // hid:ok DN mm → raio m
     /* tocam-se: ponta com ponta, ou a ponta de um no meio do outro (a derivação) */
     function tocam(a, b) {

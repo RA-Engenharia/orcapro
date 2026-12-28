@@ -81,7 +81,16 @@
     /* ⚠ (revisão 21/12, item E) só conta como "já existe" o DN >= 100 LIGADO ao esgoto (o TQ prolongado, outro TVP do usuário): um DN 100 solto não ventila nada */
     if (Tsem.some(function (t) { return t.sistema === "ventilacao" && num(t.dn, 0) >= dn100 && INV.ligadoAoEsgoto(est, t); })) {
       velhos.forEach(function (t) { apagarVelho(t); });
-      out.ok = true; out.jaExiste = true; return out;
+      out.ok = true; out.jaExiste = true; return out; /* DN 100 do usuário ou o tubo de queda prolongado */
+    }
+    /* ⚠ 27/12/2026: a ventilação do banheiro (qualquer DN) ligada ao esgoto e acima da cobertura JÁ É o tubo ventilador da 4.3.11: nada de um segundo tubo na fachada */
+    var semVelhos = {}; Object.keys(est).forEach(function (k) { semVelhos[k] = est[k]; }); semVelhos.instalacoes = { trechos: Tsem, pecas: arr(est.instalacoes && est.instalacoes.pecas) };
+    var ja = INV.ventiladorTerreo ? INV.ventiladorTerreo(semVelhos) : null;
+    if (ja) {
+      velhos.forEach(function (t) { apagarVelho(t); });
+      out.ok = true; out.jaExiste = true; out.trecho = ja.id;
+      out.texto = "Ventilação da casa: o tubo DN " + ja.dn + " que sobe até " + f2(ja.topo) + " m já está ligado ao esgoto e passa da cobertura. A NBR 8160 (4.3.11) pede pelo menos um, então não foi posto outro tubo na fachada.";
+      return out;
     }
     function apagarVelho(t) { out.ops.push({ op: "apagar", id: t.id }); arr(est.instalacoes && est.instalacoes.pecas).forEach(function (p) { if (String(p.id) === String(t.id) + "-terminal") out.ops.push({ op: "apagar", id: p.id }); }); }
 

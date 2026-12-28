@@ -358,6 +358,10 @@
   <script src="js/bimusdz.js"></script>
   <!-- o link da RA/RV no celular: regras (rvnuvem) e o visor do visitante (rvvisor) -->
   <script src="js/rvnuvem.js"></script>
+  <script src="js/rvrevisao.js"></script>   <!-- pedidos de revisão do cliente: o que "Aceitar" faz e o relatório -->
+  <script src="js/rvnativo.js"></script>   <!-- o modelo nativo do link, por lista branca (o visor desenha com o mesmo motor) -->
+  <script src="js/rvver.js"></script>   <!-- o "Ver como" do link: a aparência de cada peça -->
+  <script src="js/rvisometrico.js"></script>   <!-- o isométrico detalhado do link: etiquetas e cotas (motor puro) -->
   <script src="js/rvvisor.js"></script>
   <script src="js/bimagreg.js"></script>
   <script src="js/bimexplodir.js"></script>   <!-- VISTA EXPLODIDA (03/11/2026): carimbos, deslocamento, animação (motor puro) -->
@@ -628,6 +632,7 @@
   <script src="js/metalligauto.js"></script>
   <script src="js/partesmoveis.js"></script>   <!-- porta, folha e gaveta que abrem: o movimento da parte móvel da família (motor puro) -->
   <script src="js/bimgrupomovel.js"></script>   <!-- grupo móvel: o portão feito de volumes soltos abre como porta (op movel; extensão do replay do js/bimedit.js) -->
+  <script src="js/famautoria.js"></script>   <!-- quem criou a família: a de fábrica sai "Criada no NativBIM. Criador: Rogério Souza" (cartão, editor, Dados de identidade, IFC e .opfam) -->
   <script src="js/familia.js"></script>
   <script src="js/famhidmigradados.js"></script>   <!-- MIGRAÇÃO DE FAMÍLIAS DO HIDRO: tabela id antigo -> canônico (GERADO por tools/gerar-fam-hidro-migracao.js) -->
   <script src="js/famhidmigra.js"></script>   <!-- ... e o motor: reescreve as ops do projeto antigo ao abrir (idempotente, com log) -->
@@ -820,6 +825,9 @@
   <script src="js/biminsttransp.js"></script>   <!-- 06/11/2026: a CURVA DE TRANSPOSIÇÃO soldável — a regra de "cabe" (motor puro; o A* do traçado e a inserção à mão) -->
   <script src="js/biminstprodutodados.js"></script>   <!-- PARIDADE (18/10/2026): a medida do PRODUTO das conexões de esgoto (GERADO por tools/gerar-hid-produto.js) -->
   <script src="js/biminstgeoreal.js"></script>   <!-- ESGOTO REAL (06/11/2026): marcação do fabricante e utilitários comuns da peça de loja -->
+  <script src="js/hidpecafoto.js"></script>   <!-- PEÇA COMO NA FOTO (27/12/2026): núcleo de malha soldada com vinco e o registro de esfera monobloco (motor puro) -->
+  <script src="js/hidacabamento.js"></script>   <!-- a pele do plástico (granulado, brilho, sombra) gerada por código -->
+  <script src="js/hidpecamotor.js"></script>   <!-- MOTOR DAS PEÇAS (27/12/2026): perfil + bocas + filetes + acabamento das conexões e dos registros (motor puro; antes do biminstgeo, que o usa) -->
   <script src="js/biminstgeo.js"></script>
   <script src="js/biminstgeoreal-agua.js"></script>   <!-- ÁGUA FRIA REAL (06/11/2026): conexões de PVC soldável e azuis com a volumetria do produto -->
   <script src="js/biminstgeoreal-quente.js"></script>   <!-- ÁGUA QUENTE (26/12/2026): bucha, transição rosca fêmea, tê de transição e luva de correr com a forma da ficha -->
@@ -891,6 +899,7 @@
   <script src="js/hiddimensionar.js"></script>
   <script src="js/hiddncoerente.js"></script>   <!-- #87: desenho = cálculo (o Traçar sai dimensionado; a trava do memorial) -->
   <script src="js/hidcatalogo.js"></script>
+  <script src="js/hidcaixafoto.js"></script>   <!-- caixas de gordura e de inspeção como na foto do catálogo (motor puro; antes da louça, que o usa) -->
   <script src="js/hidlouca.js"></script>   <!-- QUALIDADE VISUAL 3: geometria real das louças, metais e equipamentos (antes das famílias) -->
   <script src="js/hidcatalogosn.js"></script>   <!-- cotas da ficha Tigre Esgoto Série Normal (luva DN 40 soldável etc.) -->
   <script src="js/hidcatalogotg.js"></script>   <!-- cotas das páginas de produto Tigre (bucha longa, luva de correr, adaptadores de caixa d'água) -->
@@ -922,6 +931,8 @@
   <script src="js/hidpranchasedit.js"></script>   <!-- ETAPA 3: o ajuste manual por vista das pranchas do hidro (motor puro): regerar não o apaga -->
   <script src="js/hidpranchasanalista.js"></script>   <!-- V10 (P13): nós críticos, UHC por TQ, quadro de pressões e rede externa das pranchas do hidro (motor puro) -->
   <script src="js/hidquadro.js"></script>   <!-- o QUADRO DE MATERIAIS das pranchas em cartões: foto do catálogo + bitolas (motor puro) -->
+  <script src="js/hidpecareal.js"></script>   <!-- a projeção da malha real da peça (vista e corte, linhas ocultas removidas) para os detalhes das pranchas -->
+  <script src="js/hiddetreal.js"></script>   <!-- os detalhes feitos com a peça do modelo: reservatório, caixa de inspeção -->
   <script src="js/hidpranchas.js"></script>
   <script src="js/hidpranchaseditui.js"></script>   <!-- ETAPA 3: a camada de edição por cima da folha hidro (viewport, rótulos, câmera, crop, o que se esconde) -->
   <script src="js/hidpranchasui.js"></script>   <!-- GERAR PRANCHAS: a tela de configuração (um clique, memorizada por obra) -->

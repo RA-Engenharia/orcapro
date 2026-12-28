@@ -46,6 +46,35 @@
     { id: "duvida", rotulo: "Dúvida" }
   ];
 
+  /* PEDIDO DE REVISÃO: o que a pessoa do link quer mudar na peça, e em que pé está. ⚠ Espelho de server/vps/bim-rv.js */
+  var ACOES_REVISAO = [
+    { id: "mudar", rotulo: "Mudar de posição" },
+    { id: "trocar", rotulo: "Trocar" },
+    { id: "remover", rotulo: "Remover" },
+    { id: "outra", rotulo: "Outra observação" }
+  ];
+  var SITUACOES_REVISAO = [
+    { id: "pendente", rotulo: "Pendente" }, { id: "aceita", rotulo: "Aceita" }, { id: "recusada", rotulo: "Recusada" }, { id: "feita", rotulo: "Feita" }
+  ];
+  function rotuloDe(lista, id, padrao) { for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i].rotulo; return padrao; }
+  function rotuloAcao(id) { return rotuloDe(ACOES_REVISAO, id, "Outra observação"); }
+  function rotuloSituacao(id) { return rotuloDe(SITUACOES_REVISAO, id, "Pendente"); }
+  function metros(v) { return Math.abs(v).toFixed(2).replace(".", ",") + " m"; }
+  /* "0,60 m" (no chão) e "sobe 0,20 m": sem "esquerda/direita", que dependem de onde cada um olha */
+  function textoDeslocamento(d) {
+    if (!vec(d, 3)) return "";
+    var h = Math.sqrt(d[0] * d[0] + d[2] * d[2]), r = [];
+    if (h >= 0.005) r.push(metros(h) + " no chão");
+    if (Math.abs(d[1]) >= 0.005) r.push((d[1] > 0 ? "sobe " : "desce ") + metros(d[1]));
+    return r.join(" e ");
+  }
+  /* a frase do pedido quando a pessoa não escreveu nada */
+  function textoRevisao(rev) {
+    if (!rev) return "";
+    var d = rev.acao === "mudar" ? textoDeslocamento(rev.desloc) : "";
+    return rotuloAcao(rev.acao) + (d ? ": " + d : "");
+  }
+
   function txt(v, max) { var s = String(v == null ? "" : v).replace(/\s+/g, " ").trim(); return max ? s.slice(0, max) : s; }
   function num(v) { return typeof v === "number" && isFinite(v); }
   function copia(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
@@ -210,6 +239,11 @@
     if (txt(n.texto).length > 1000) return "O texto passa de 1000 letras.";
     if (txt(n.autor).length < 2) return "Diga seu nome.";
     if (!vec(n.ponto, 3)) return "Toque num ponto do modelo.";
+    if (n.tipo === "revisao") {
+      var rv = n.revisao;
+      if (!rv || !rotuloDe(ACOES_REVISAO, rv.acao, "")) return "Escolha o que fazer com a peça.";
+      if (rv.acao === "mudar" && !(vec(rv.desloc, 3) && Math.abs(rv.desloc[0]) + Math.abs(rv.desloc[1]) + Math.abs(rv.desloc[2]) >= 0.005)) return "Toque no lugar novo da peça.";
+    }
     if (n.foto) {
       var m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(String(n.foto));
       if (!m) return "Foto em formato inválido (use JPEG ou PNG).";
@@ -218,6 +252,7 @@
     return null;
   }
   function rotuloTipo(id) {
+    if (id === "revisao") return "Pedido de revisão";
     for (var i = 0; i < TIPOS_NOTA.length; i++) if (TIPOS_NOTA[i].id === id) return TIPOS_NOTA[i].rotulo;
     return "Observação";
   }
@@ -233,7 +268,8 @@
     ctx = ctx || {};
     var p = vec(nota.ponto, 3) || [0, 0, 0];
     var quando = num(nota.criado) ? new Date(nota.criado).toISOString() : "";
-    return {
+    var rev = nota.tipo === "revisao" && nota.revisao ? { acao: txt(nota.revisao.acao, 10), desloc: vec(nota.revisao.desloc, 3), situacao: nota.situacao || "pendente" } : null;
+    var rec = {
       obraId: ctx.obraId || "",
       nome: rotuloTipo(nota.tipo) + ": " + txt(nota.texto, 60),
       origem: "campo",
@@ -247,6 +283,11 @@
         token: String(ctx.token || ""), notaId: String(nota.id || ""), temFoto: !!nota.foto, link: txt(ctx.nomeLink, 120)
       }
     };
+    if (rev) {
+      rec.campo.revisao = rev;
+      rec.nome = "Revisão: " + rotuloAcao(rev.acao) + (nota.elemento ? " · " + txt(nota.elemento, 50) : "");
+    }
+    return rec;
   }
   /* as que ainda não entraram na obra */
   function notasNovas(notas, vistasDaObra, token) {
@@ -621,6 +662,7 @@
     VALIDADES: VALIDADES, DIAS_PADRAO: DIAS_PADRAO, TIPOS_NOTA: TIPOS_NOTA, MAX_FOTO: MAX_FOTO,
     marca: marca, vistasParaLink: vistasParaLink, cronoParaLink: cronoParaLink, cronoNoCelular: cronoNoCelular,
     mapaModelos: mapaModelos, inverter: inverter, traduzir: traduzir, traduzirDados: traduzirDados,
+    ACOES_REVISAO: ACOES_REVISAO, SITUACOES_REVISAO: SITUACOES_REVISAO, rotuloAcao: rotuloAcao, rotuloSituacao: rotuloSituacao, textoDeslocamento: textoDeslocamento, textoRevisao: textoRevisao,
     validarNota: validarNota, rotuloTipo: rotuloTipo, cameraPara: cameraPara, notaParaVista: notaParaVista, notasNovas: notasNovas,
     resumoLink: resumoLink, tempoRelativo: tempoRelativo, hashCurto: hashCurto,
     PLACA_DIAS: PLACA_DIAS, PLACA_DIAS_PADRAO: PLACA_DIAS_PADRAO, PLACA_DIAS_MAX: PLACA_DIAS_MAX, SENHA_MIN: SENHA_MIN, SENHA_MAX: SENHA_MAX,

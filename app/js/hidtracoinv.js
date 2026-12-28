@@ -132,7 +132,7 @@
       var NN = dep("HidNormas", "./hidnormas.js"), dn100 = null;
       try { var cq = NN && NN.consulta ? NN.consulta("es8160.ventilacao_regras", { parametro: "ventilador_predio_terreo_dn" }, "valor") : null; dn100 = cq && cq.ok ? +cq.valor : null; } catch (eN) { dn100 = null; }
       if (dn100 == null || !isFinite(dn100)) falha("inv.ventilador_primario", "não consegui ler a regra do ventilador primário no HidNormas", []);
-      else if (!trechos.some(function (t) { return t.sistema === "ventilacao" && +t.dn >= dn100 && ligadoAoEsgoto(est, t); }))
+      else if (!trechos.some(function (t) { return t.sistema === "ventilacao" && +t.dn >= dn100 && ligadoAoEsgoto(est, t); }) && !(pisos(est).length <= 1 && HidTracoInv.ventiladorTerreo(est)))
         falha("inv.ventilador_primario", "edificação com bacia sem ventilador primário DN " + dn100 + " ligado ao coletor ou ao tubo de queda (NBR 8160 4.3.11 pede o ventilador; o DN é o padrão do traçado automático)" + (trechos.some(function (t) { return t.sistema === "ventilacao" && +t.dn >= dn100; }) ? " — há ventilação DN " + dn100 + ", mas solta do esgoto" : ""), bacias.map(function (f) { return f.id; }));
     }
     /* I7 — nenhum tubo do traçado atravessa outro. ⚠ O exemplo completo saiu com o barrilete DN 50 dentro do ladrão DN 75 da área técnica e um tubo dentro da
@@ -156,6 +156,31 @@
     }
     var es = arr(est && est.instalacoes && est.instalacoes.trechos).filter(function (o) { return o && o.sistema === "esgoto" && o.p1 && o.p2; });
     return !!t && !!t.p1 && !!t.p2 && [t.p1, t.p2].some(function (q) { return es.some(function (o) { return dps(q, o.p1, o.p2) <= tol; }); });
+  }
+
+  /* ⚠ A CASA TÉRREA JÁ TEM O VENTILADOR? (27/12/2026, prancha do Rogério: "já tinha saído um tubo de ventilação normal, realmente precisa desse outro?"). A NBR 8160 4.3.11 pede
+     PELO MENOS UM tubo ventilador ligado ao esgoto e prolongado acima da cobertura, sem fixar o DN; o DN 100 é da 4.3.12 (dispensar o prolongamento dos outros tubos de queda). A
+     ventilação DN 50 do banheiro que nasce no esgoto e passa da cobertura é esse tubo: o segundo, DN 100, na fachada, era tubo à toa. Devolve { id, dn, topo, minimo } da que
+     atende, ou null (nenhuma ligada, ou todas terminam abaixo da cobertura). Segue a ventilação de nó em nó desde a tomada no esgoto até a ponta mais alta. */
+  function ventiladorTerreo(est) {
+    var BI = dep("BimInst", "./biminst.js"), tol = (BI && BI.TOL) || 0.02, V = arr(est && est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && t.sistema === "ventilacao" && t.p1 && t.p2; });   // hid:ok tolerância de nó do biminst
+    if (!V.length) return null;
+    var HA = dep("HidAmbiente", "./hidambiente.js"), HN = dep("HidNormas", "./hidnormas.js"), tv = null;
+    try { tv = HA && HA._int && HA._int.topoVentilacao ? HA._int.topoVentilacao(est, 0, { y: 0, origem: "" }, { terminal: function (p, uso) { var c = HN && HN.consulta ? HN.consulta("es8160.terminal_ventilacao", { parametro: p }, "valor", uso) : null; return c && c.ok ? +c.valor : null; } }) : null; } catch (e) { tv = null; }
+    if (!tv || !isFinite(tv.y)) return null;
+    function junto(a, b) { return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol && Math.abs(a.z - b.z) <= tol; }
+    function encosta(a, b) { return junto(a.p1, b.p1) || junto(a.p1, b.p2) || junto(a.p2, b.p1) || junto(a.p2, b.p2); }
+    var melhor = null, visto = {};
+    V.forEach(function (t, i) {
+      if (visto[i] || !ligadoAoEsgoto(est, t)) return;
+      var fila = [i], topo = t; visto[i] = 1;
+      while (fila.length) {
+        var a = V[fila.shift()]; if (Math.max(a.p1.y, a.p2.y) > Math.max(topo.p1.y, topo.p2.y)) topo = a;
+        V.forEach(function (b, j) { if (!visto[j] && encosta(a, b)) { visto[j] = 1; fila.push(j); } });
+      }
+      var y = Math.max(topo.p1.y, topo.p2.y); if (y >= tv.y - tol && (!melhor || y > melhor.topo)) melhor = { id: topo.id, dn: +topo.dn || 0, topo: y, minimo: tv.y };
+    });
+    return melhor;
   }
 
   /* os PAVIMENTOS da edificação. ⚠ revisão 21/12 (volta 3): contar a base de TODA parede fazia da platibanda, da mureta da caixa d'água e do
@@ -182,7 +207,7 @@
     return B.every(function (f) { var y = +f.y || 0; return y >= p0 - UM_PAVIMENTO / 2 && y < p0 + UM_PAVIMENTO; });   // hid:ok meio pavimento abaixo (piso rebaixado)
   }
 
-  var HidTracoInv = { validar: validar, terreoComBacia: terreoComBacia, ligadoAoEsgoto: ligadoAoEsgoto, pisos: pisos };
+  var HidTracoInv = { validar: validar, terreoComBacia: terreoComBacia, ligadoAoEsgoto: ligadoAoEsgoto, ventiladorTerreo: ventiladorTerreo, pisos: pisos };
   global.HidTracoInv = HidTracoInv;
   if (typeof module !== "undefined" && module.exports) module.exports = HidTracoInv;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

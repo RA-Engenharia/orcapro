@@ -130,7 +130,9 @@
         var n = { x: -u.z * s, z: u.x * s };
         var t = (p.x - w.p1.x) * u.x + (p.z - w.p1.z) * u.z, tMin = raio + geo(par, "pontaParede"), tMax = Lw - tMin;
         if (tMax < tMin) return;
-        var tc = Math.max(tMin, Math.min(tMax, t)), pe = { x: w.p1.x + u.x * tc, z: w.p1.z + u.z * tc };
+        /* ⚠ 27/12/2026: o tubo de queda a 2,5 cm da folga do canto fazia a caixa sair 2,5 cm para o lado: o pé dele corria torto até ela. Até 10 cm, a caixa fica no prumo do ponto */
+        var tc = Math.max(tMin, Math.min(tMax, t)); if (Math.abs(t - tc) < 0.10 && t > 0 && t < Lw) tc = t;   // hid:ok 10 cm: menos que um desvio de 45° com as duas curvas
+        var pe = { x: w.p1.x + u.x * tc, z: w.p1.z + u.z * tc };
         var sonda = { x: pe.x + n.x * (w.esp / 2 + sd), z: pe.z + n.z * (w.esp / 2 + sd) };
         if (dentro(estado, sonda, { paredes: ws, parametros: par }).dentro) return;   /* a face que olha para DENTRO não serve */
         var a = Math.max(afast, raio + fp), origem = "padrão: " + afast.toFixed(2).replace(".", ",") + " m da face externa";
@@ -156,6 +158,9 @@
            fresta de 13 cm entre a parede e o muro da divisa (Casa 487) não é área externa utilizável */
         if (L && distBordaPoli(c, L.contorno) < Math.max(raio, fp) - EPS) return;
         var custo = d2(p, pe) + Math.abs(t - tc) + a * 0.1;   // hid:ok desempate: a parede mais perto, sem correr ao longo dela
+        /* ⚠ 27/12/2026: a parede da edícula tem área externa dos DOIS lados e as duas faces empatavam: valia a primeira da lista, que dependia do sentido em que a parede foi
+           desenhada. O tanque ganhava caixa do outro lado da parede e a rede dava a volta na casa. No empate vale a face do lado do aparelho. */
+        if ((p.x - pe.x) * n.x + (p.z - pe.z) * n.z < -EPS) custo += 0.001;   // hid:ok 1 mm: só desempata
         var cand = { x: c.x, z: c.z, parede: w.id, normal: { x: r4(n.x), z: r4(n.z) }, pe: { x: r4(pe.x), z: r4(pe.z) }, afast: r4(a), origem: origem, custo: custo, motivo: "junto à parede externa " + w.id + " (" + origem + ")" };
         todos.push(cand);
         if (!best || custo < best.custo - EPS) best = cand;

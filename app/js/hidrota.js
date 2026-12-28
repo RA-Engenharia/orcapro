@@ -184,7 +184,17 @@
     forro:  { nome: "Pelo forro", af: "forro", es: "forroInferior",
               texto: "água fria no forro do ambiente, descendo a cada ponto; esgoto sob a laje, no forro do pavimento de baixo" }
   };
+  /* ⚠ ESGOTO NO FORRO NÃO LEVA A ÁGUA JUNTO (27/12/2026, sobrado). No andar sem rebaixo o esgoto só cabe sob a laje, e a única estratégia que faz isso corria também a água no forro
+     do próprio banheiro: nos dois banheiros de cima ela saiu por FORA da fachada, com um toco de 25 cm e uma descida em cada louça. A água continua na parede, como no térreo. */
+  var FORRO_PAREDE = { nome: "Esgoto pelo forro de baixo, água na parede", af: "parede", es: "forroInferior",
+                       texto: "água fria embutida na parede na altura do ramal; esgoto sob a laje, no forro do pavimento de baixo" };
+  function estDe(chave, P) { return chave === "forro" && P && P.aguaNaParede ? FORRO_PAREDE : ESTRATEGIAS[chave]; }
   var ORDEM = ["parede", "piso", "forro"];
+  var DEGRAU_RETO = 0.05;   // hid:ok até 5 cm de desencontro entre as duas peças o tubo vai reto
+  var DIRETO_MAX = 1.0;   // hid:ok até 1 m de afastamento a caixa vai numa diagonal só até o ramal; mais longe a diagonal atravessa o cômodo e tranca a passagem dos outros
+  var VOLTA = { fator: 1.5, sobra: 0.40 }, MAX_ORDENS = 6, MAX_MEMO = 40, memoOrdem = {}, memoOrdemN = 0;   // hid:ok ramal que dá volta: 1,5 × a distância em L + 40 cm; até 6 ordens refeitas
+  var BATIDA = 0.002, CUSTO_BATIDA = 20;   // hid:ok 2 mm: encostar não é bater; 20 m equivalentes por batida no tubo que já está no modelo
+  var RAMAL_BAIXO = { min: 0.35, max: 1.25, usual: 0.60, degrau: 0.09 };   // hid:ok altura do ramal baixo (m do piso): a do ponto das louças; sem nenhuma na faixa, a do lavatório; degrau: a menor diferença de altura entre o ramal e a torneira em que cabem o tê e o joelho
 
   /* quem vai para onde no esgoto (regra qualitativa — NBR 8160, sem número) */
   var BACIA = { bacia_caixa_acoplada: 1, bacia_valvula: 1 };
@@ -223,6 +233,11 @@
   function segSeg2(a, b, c, d) {
     if (cruza2(a, b, c, d)) return 0;
     return Math.min(ptSeg2(a, c, d).d, ptSeg2(b, c, d).d, ptSeg2(c, a, b).d, ptSeg2(d, a, b).d);
+  }
+  /* segSeg2(a,b,c,d) < lim, com a recusa barata pela caixa dos dois segmentos (a busca pergunta isto centenas de milhares de vezes) */
+  function segPerto2(a, b, c, d, lim) {
+    if (Math.min(a.x, b.x) - Math.max(c.x, d.x) >= lim || Math.min(c.x, d.x) - Math.max(a.x, b.x) >= lim || Math.min(a.z, b.z) - Math.max(c.z, d.z) >= lim || Math.min(c.z, d.z) - Math.max(a.z, b.z) >= lim) return false;
+    return segSeg2(a, b, c, d) < lim;
   }
   /* distância 3D entre segmentos (pontos mais próximos, forma fechada) */
   function segSeg3(p1, q1, p2, q2) {
@@ -365,10 +380,11 @@
         /* (prof < 0 = a instalação APARENTE escolhida pelo usuário: o eixo à FRENTE da face, o tubo sobreposto à parede) */
         if (n && n.prof != null && isFinite(num(n.prof, NaN)) && num(n.prof, 0) !== 0) e = num(n.prof, 0);
         else if (c.sistema === "agua_fria") e += P.embutirExtraAF;   /* v3-água: a camada funda da água fria (ver hidambiente reservaAQ) */
+        if (L > EPS) o.nPar = { x: nx / L, z: nz / L };   /* a normal que entra na parede */
         if (P.embutir > 0 && L > EPS) { o.ponta = { x: p.x, y: p.y, z: p.z }; o.x = r4(p.x + nx / L * e); o.z = r4(p.z + nz / L * e); }
         return o;
       }).filter(Boolean);
-      out.aparelhos.push({ id: String(a.id), aparelho: txt(a.aparelho), aparelhoEs: a.aparelhoEs ? txt(a.aparelhoEs) : null, saidaEsgoto: saidaEsgoto(a.saidaEsgoto), grupo: a.grupo != null ? String(a.grupo) : null, direto: !!a.direto, conectores: cs });
+      out.aparelhos.push({ id: String(a.id), aparelho: txt(a.aparelho), aparelhoEs: a.aparelhoEs ? txt(a.aparelhoEs) : null, saidaEsgoto: saidaEsgoto(a.saidaEsgoto), grupo: a.grupo != null ? String(a.grupo) : null, direto: !!a.direto, naCaixa: !!a.naCaixa, conectores: cs });
     });
     arr(e.pecas).forEach(function (k) {
       if (!k || k.id == null || !B.PECAS[k.peca]) return;
@@ -536,6 +552,9 @@
     return out;
   }
   var EMPATE = 1e-3;      // hid:ok custos da busca a menos de 1 mm empatam
+  /* CRUZAR NÃO É CORRER JUNTO (27/12/2026, pia e banheiro na mesma parede): o ramal deitado que cruza a descida de água do outro lado da parede fica com 2,75 cm livres (cada um a 5 cm da
+     sua face, na parede de 15). Por 2,5 mm a rota saía da linha e voltava (joelho, 7 cm de tubo, joelho). No cruzamento não há bolsa nem luva entre os dois: bastam 2,5 cm. */
+  var FOLGA_CRUZA = 0.025; // hid:ok cruzamento a 90° de dois tubos de água embutidos
   var FOLGA_LIMITE = 1e-3; // hid:ok 1 mm de sobra nas folgas (acima dos 0,1 mm do arredondamento das cotas)
   var EPS_DENTRO = 1e-4;   // hid:ok "estritamente dentro" (0,1 mm além da face)
   var CASAS_MIN = 1e-3;   // hid:ok duas linhas da grade a menos de 1 mm são a mesma
@@ -546,7 +565,8 @@
   }
   function Grade(xs, zs) { this.xs = xs; this.zs = zs; this.nx = xs.length; this.nz = zs.length; }
   Grade.prototype.idx = function (x, z) { var i = achar(this.xs, x), j = achar(this.zs, z); return i < 0 || j < 0 ? -1 : i + j * this.nx; };
-  Grade.prototype.pt = function (k) { return { x: this.xs[k % this.nx], z: this.zs[Math.floor(k / this.nx)] }; };
+  /* ⚠ o ponto do nó é guardado: a busca pede os mesmos nós milhares de vezes. Quem recebe não altera (só lê x e z) */
+  Grade.prototype.pt = function (k) { var c = this.cache || (this.cache = []); return c[k] || (c[k] = { x: this.xs[k % this.nx], z: this.zs[Math.floor(k / this.nx)] }); };
   var DI = [1, 0, -1, 0], DJ = [0, 1, 0, -1];
   // constantes do ALGORITMO (não são norma): as direções da grade ortogonal, o estado "sem direção"
   // do ponto de partida, as tentativas de encolher um desvio, os pontos mínimos para haver canto e
@@ -581,7 +601,9 @@
   function aEstrela(G, ini, ctx) {
     var ND = NDIR + 1, alvosK = Object.keys(ctx.alvos).map(Number), apts = alvosK.map(function (k) { return G.pt(k); });
     if (!alvosK.length || ini < 0) return null;
-    function h(k) { var p = G.pt(k), m = INF; for (var i = 0; i < apts.length; i++) { var v = Math.abs(p.x - apts[i].x) + Math.abs(p.z - apts[i].z); if (v < m) m = v; } return m; }
+    var hc = {};
+    function h(k) { var q = hc[k]; return q != null ? q : (hc[k] = h1(k)); }
+    function h1(k) { var p = G.pt(k), m = INF; for (var i = 0; i < apts.length; i++) { var v = Math.abs(p.x - apts[i].x) + Math.abs(p.z - apts[i].z); if (v < m) m = v; } return m; }
     var g = {}, ant = {}, fechado = {}, F = new Fila(), s0 = ini * ND + SEM_DIR, n = 0, rn = {};
     g[s0] = 0; rn[s0] = 0; F.por(h(ini), s0);
     function manh(a, b) { var pa = G.pt(a), pb = G.pt(b); return Math.abs(pa.x - pb.x) + Math.abs(pa.z - pb.z); }
@@ -767,6 +789,7 @@
       for (var t = 0; t < tubos.length; t++) {
         var T = tubos[t]; if (T === semTubo) continue;   /* a transposição pergunta "está bloqueado SÓ por este tubo?" */
         var pr = ptSeg2(p, T.a, T.b), c = corredor ? 0 : (T.sistema === o.sistema ? P.folga : P.afastamento);   // rota:colisaoCorredor
+        if (!corredor && o.sistema === "agua_fria" && T.sistema === "agua_fria" && o.modo === "parede" && d2(T.a, T.b) < EPS) c = Math.min(c, FOLGA_CRUZA);
         /* ⚠ no corredor, a outra ENTRADA no mesmo TQ/coluna (o banheiro espelhado) termina no mesmo eixo: a
            separação dela é a cota (espaçamento das entradas, decidido depois), não a planta */
         if (corredor && o.raiz && (d2(T.a, o.raiz) < EPS || d2(T.b, o.raiz) < EPS)) continue;
@@ -774,6 +797,9 @@
         /* tubo vertical: em planta é um ponto — vale a faixa inteira de cotas dele */
         var vert = d2(T.a, T.b) < EPS, yLo = vert ? Math.min(T.a.y, T.b.y) : T.a.y + (T.b.y - T.a.y) * pr.t, yHi = vert ? Math.max(T.a.y, T.b.y) : yLo;
         var gap = yHi < o.b0 ? o.b0 - yHi : (yLo > o.b1 ? yLo - o.b1 : 0);
+        /* a água que passa POR CIMA do topo da descida de esgoto da própria louça (o ramal baixo, a 0,60 m, sobre o joelho do lavatório a 0,50 m): a distância entre os dois
+           pontos é do catálogo da louça. Aqui vale a folga física; os 10 cm continuam para tubo ao lado, por baixo ou cruzando */
+        if (o.sistema === "agua_fria" && T.sistema === "esgoto" && yHi < o.b0 && P.eixoRamalAF && o.modo === "parede") c = P.folga;
         if (gap - r - T.r < c - FOLGA_LIMITE) return false;
       }
       /* ⚠ FRENTE B (19/10/2026, D-03): no corredor a rota passava POR CIMA da própria árvore — na suíte da CASA o ramal do
@@ -863,15 +889,8 @@
       }
       return { v: v, c: c + (subida ? Math.min(o.curva, CUSTO_TRANSP) : o.curva), sa: cr.sa, need: need, x: r4(cr.x), z: r4(cr.z), ux: ux, uz: uz, ref: T1.ref, grupo: T1.grupo, dnCruzado: Math.round(T1.r * 2 * 1000), regra: av.regra, vertical: subida, lado: ladoArco };
     }
-    var ctxObj = {
-      livre: function (k) { if (cacheN[k] == null) cacheN[k] = livrePt(G.pt(k), k === o.ini, (o.corredor && o.corredor[k]) || null) ? 1 : 0; return cacheN[k] === 1; },
-      livrePt: livrePt,
-      salto: function (k, d) {
-        if (!HT || (o.semSalto && o.semSalto[k * NDIR + d])) return null;
-        var kk = k * NDIR + d; if (cacheS[kk] === undefined) cacheS[kk] = saltoCalc(k, d);
-        return cacheS[kk];
-      },
-      aresta: function (a, b) {
+    var cacheA = {};
+    function arestaCalc(a, b) {
         var A = G.pt(a), Bp = G.pt(b), c = d2(A, Bp), cruz = null, ids = null;
         for (var i = 0; i < obst.length; i++) {
           var ob = obst[i];
@@ -895,18 +914,31 @@
         }
         for (var s = 0; s < segsArv.length; s++) {
           var S = segsArv[s]; if (Math.abs(S.a.x - S.b.x) < EPS || Math.abs(S.a.z - S.b.z) < EPS) continue;   /* só as diagonais: as retas passam por nós */
-          if (segSeg2(A, Bp, S.a, S.b) < r + o.rArv + P.folga && !o.alvos[b] && !(o.corredor && o.corredor[b])) return null;
+          if (segPerto2(A, Bp, S.a, S.b, r + o.rArv + P.folga) && !o.alvos[b] && !(o.corredor && o.corredor[b])) return null;
         }
         /* proximidade (custo, não bloqueio) de tubos de outro sistema na faixa */
         if (o.sistema === "agua_fria") for (var t = 0; t < tubos.length; t++) { if (tubos[t].sistema !== o.sistema && ptSeg2(Bp, tubos[t].a, tubos[t].b).d < r + tubos[t].r + P.afastamento * 2) c += P.pesos.proximidade * d2(A, Bp); }
         return { c: c, cruz: cruz, ids: ids };
+    }
+    var ctxObj = {
+      livre: function (k) { if (cacheN[k] == null) cacheN[k] = livrePt(G.pt(k), k === o.ini, (o.corredor && o.corredor[k]) || null) ? 1 : 0; return cacheN[k] === 1; },
+      livrePt: livrePt,
+      salto: function (k, d) {
+        if (!HT || (o.semSalto && o.semSalto[k * NDIR + d])) return null;
+        var kk = k * NDIR + d; if (cacheS[kk] === undefined) cacheS[kk] = saltoCalc(k, d);
+        return cacheS[kk];
+      },
+      /* ⚠ guardado por aresta: a busca recomeça até MAX_VOLTAS vezes com os mesmos obstáculos; só os alvos mudam entre uma volta e outra (saem da lista), por isso o alvo entra na chave */
+      aresta: function (a, b) {
+        var ka = (a * NDIR + (b === a + 1 ? 0 : b === a - 1 ? 2 : b > a ? 1 : 3)) * 2 + (o.alvos[b] ? 1 : 0), ja = cacheA[ka];   // hid:ok 0 a 3 = a direção da grade; × 2 = com ou sem alvo
+        return ja !== undefined ? ja : (cacheA[ka] = arestaCalc(a, b));
       },
       /* o segmento p-q (desvio de 45°, junção) está livre? */
       segLivre: function (p, q, excluirAresta) {
         for (var i = 0; i < obst.length; i++) { var ob = obst[i]; if (!o.ignorar[ob.id] && proib(ob) && corta(ob, p, q, r + P.folga)) return false; }
         if (o.modo === "parede" && !(naParede(p.x, p.z) && naParede(q.x, q.z))) return false;
         for (var j = 0; j < verts.length; j++) if (ptSeg2(verts[j], p, q).d < r + verts[j].r + folgaVert(verts[j])) return false;
-        for (var s = 0; s < segsArv.length; s++) { if (segsArv[s].aresta.id === excluirAresta) continue; if (segSeg2(p, q, segsArv[s].a, segsArv[s].b) < r + o.rArv + P.folga) return false; }
+        for (var s = 0; s < segsArv.length; s++) { if (segsArv[s].aresta.id === excluirAresta) continue; if (segPerto2(p, q, segsArv[s].a, segsArv[s].b, r + o.rArv + P.folga)) return false; }
         return true;
       }
     };
@@ -1032,9 +1064,37 @@
     }
     return pts;
   }
+  /* ⚠ DESVIO QUE NÃO SE MONTA (27/12/2026, ramal da bacia ao lado do ralo do box): a grade anda de 5 em 5 cm, e o ramal DN 100 saía da linha só 5 cm para passar pelo ralo e
+     voltava depois. Nos 7 cm de diagonal não cabem os dois joelhos de 45° (as peças ficavam uma dentro da outra). O desvio que vai e volta abre até caber as duas peças; se não há
+     espaço, fica o de antes e a conferência de encaixe avisa. */
+  function abrirDesvio(pts, P, segLivre, r, rIni, rFim) {
+    if (!(r > 0)) return pts;
+    var need = r4(Math.ceil(encaixeEs(r, "joelho45", P) / Math.SQRT2 / P.passo - EPS) * P.passo);
+    if (!(need > 0)) return pts;
+    for (var i = 0; i + PONTOS_DEGRAU - 1 < pts.length; i++) {
+      /* ⚠ a perna que CHEGA numa caixa/ralo é a boca da peça: aberta, o tubo parava ao lado da caixa, a 10 cm do centro */
+      if (i + PONTOS_DEGRAU === pts.length && rFim > 0) continue;
+      /* ⚠ na SAÍDA da caixa a perna aberta só serve se o desvio de 45° a comer inteira (o tubo nasce no centro, em diagonal: a boca é radial). Sobrando um pedaço, a curva fica dentro da boca */
+      if (i === 0 && rIni > 0 && (r > 0.025 + EPS || d2(pts[1], pts[2]) / 2 - P.margemNo / 2 < need - EPS || need > 2 * P.chanfro)) continue;   // hid:ok raio do DN 50: a saída DN 75 da caixa grande, aberta, tomava o lugar do ramal que chega nela
+      var a = pts[i], b = pts[i + 1], c = pts[i + 2], d = pts[i + 3], m1 = d2(a, b), m2 = d2(c, d), v1 = un2(a, b), v2 = un2(c, d), w = un2(b, c);
+      if (Math.abs(v1.x * w.x + v1.z * w.z) > EPS || Math.abs(v1.x * v2.x + v1.z * v2.z + 1) > EPS || Math.min(m1, m2) >= need - EPS || Math.min(m1, m2) < EPS) continue;
+      var s = r4(need - Math.min(m1, m2)), b2 = { x: r4(b.x + v1.x * s), z: r4(b.z + v1.z * s) }, c2 = { x: r4(c.x + v1.x * s), z: r4(c.z + v1.z * s) };
+      if (d2(b2, c2) < need * 2 || !segLivre(a, b2) || !segLivre(b2, c2) || !segLivre(c2, d)) continue;
+      pts[i + 1] = b2; pts[i + 2] = c2;
+    }
+    return pts;
+  }
+  var SOBRA_MIN = 0.02;   // hid:ok 2 cm: menos que isso não é tubo
   function chanfrar(pts, P, segLivre, avisos, falhos, uFim, r, rIni, rFim) {
     if (pts.length < PONTOS_CANTO) return pts;
-    pts = degrausCurtos(pts.slice(), P, segLivre);
+    /* ⚠ RALO E CAIXA QUASE NA MESMA LINHA (27/12/2026): 2 cm fora, o ramal fazia um degrau de 2 cm no meio do caminho (e a rede o lia como anel e apagava o tubo). As duas bocas são
+       radiais: um tubo reto só, de centro a centro */
+    if (rIni > 0 && rFim > 0 && pts.length === PONTOS_DEGRAU && d2(pts[1], pts[2]) <= DEGRAU_RETO + EPS) {
+      /* junto da caixa os outros ramais também chegam: ali vale a boca dela, não a folga entre tubos */
+      var fR = pts[pts.length - 1], uR = un2(pts[0], fR), sR = d2(pts[0], fR) - rFim - 2 * r - P.folga;   // hid:ok os dois meios-tubos
+      if (sR > EPS && segLivre(pts[0], { x: r4(pts[0].x + uR.x * sR), z: r4(pts[0].z + uR.z * sR) })) return [pts[0], fR];
+    }
+    pts = degrausCurtos(abrirDesvio(pts.slice(), P, segLivre, r, rIni, rFim), P, segLivre);
     var out = [pts[0]];
     for (var i = 1; i < pts.length - 1; i++) {
       var a = out[out.length - 1], c = pts[i], b = pts[i + 1], u1 = un2(a, c), u2 = un2(c, b);
@@ -1047,6 +1107,9 @@
       if (fim && uFim && ((c.x + u2.x * d2(c, b)) - (c.x - u1.x * Math.min(P.chanfro, d2(c, b)))) * uFim.x + ((c.z + u2.z * d2(c, b)) - (c.z - u1.z * Math.min(P.chanfro, d2(c, b)))) * uFim.z < -EPS) fim = false;
       var L1 = ini ? d2(a, c) : d2(a, c) - P.margemNo, L2 = fim ? d2(c, b) : d2(c, b) / 2 - P.margemNo / 2;
       var d = r4(Math.min(P.chanfro, L1, L2)), feito = false;   // rota:chanfro
+      /* ⚠ SOBRA DE MILÍMETROS (27/12/2026, lavatório direto ao tubo de queda): a perna de 7,0 cm com o desvio de 6,75 cm deixava um tubo de 2,5 mm na ponta, que o modelador recusa, e a
+         solução inteira era descartada. A sobra menor que 2 cm entra no desvio */
+      [ini ? d2(a, c) : 0, fim ? d2(c, b) : 0].forEach(function (Lp) { if (Lp - d > EPS && Lp - d < SOBRA_MIN && (ini || d2(a, c) - Lp >= P.margemNo / 2) && (fim || d2(c, b) - Lp >= P.margemNo / 2)) d = r4(Lp); });
       /* TOCO RETO NA PORTA (16/11/2026, BOCA_DESALINHADA da caixa sifonada do modo rápido): o desvio de 15 cm deixava um toco de 10 cm entre o centro da caixa e o 1º joelho — a curva na zona da
          boca e a diagonal fora do eixo (o tubo termina 39 mm antes do fundo da bolsa). Quem sai (ou chega) de uma peça começa (termina) com o toco RETO no eixo da porta: a boca + o joelho de 45° (retoDeSaida). Sobra do trecho maior que o desvio mas menor que o toco: o desvio come o trecho inteiro e nasce NO CENTRO da peça (a boca da caixa/ralo é radial: o tubo
          coaxial sai em qualquer direção, sem curva dentro dela); sobra de toco inteiro: fica o toco e o desvio de sempre */
@@ -1069,6 +1132,13 @@
     return out;
   }
 
+  /* a junção da diagonal única da caixa/ralo F0 no ramal A→B (a favor do fluxo), ou null se ela não comporta as peças */
+  function diagonalDaCaixa(F0, A, B, o, P) {
+    var rPc = num(o.de && o.de.peca && o.de.peca.hub && o.de.peca.hub.r, 0); if (!(rPc > 0) || !(d2(A, B) > EPS)) return null;
+    var u = un2(A, B), dJ = encaixeEs(o.r, "juncao", P) / Math.SQRT2, sF = (F0.x - A.x) * u.x + (F0.z - A.z) * u.z, hF = Math.abs((F0.x - A.x) * u.z - (F0.z - A.z) * u.x);
+    if (hF < Math.max(dJ, rPc + P.margemNo) - EPS || hF > DIRETO_MAX || sF + hF < P.margemNo + dJ || d2(A, B) - sF - hF < Math.max(RESTO_LINHA, P.margemNo) - EPS || hF * Math.SQRT2 < 0.85 * minDiagonalTe(o.r) - EPS) return null;   // hid:ok 85 %: uma das pontas é a boca da caixa, mais curta que um joelho
+    return { x: r4(A.x + u.x * (sF + hF)), z: r4(A.z + u.z * (sF + hF)) };
+  }
   /* --------------------------------------------- uma rota até a árvore */
   function rotear(W, G, arv, o) {
     var P = W.P, ini = G.idx(o.de.x, o.de.z);
@@ -1168,6 +1238,18 @@
         var a = arv.arestas[alvo.aresta], A = arv.nos[a.de], B = arv.nos[a.para], J = pts[pts.length - 1];
         juncao = { aresta: a.id, x: J.x, z: J.z };
         var tentarJ = o.juncao45 && pts.length >= 2;   // rota:tentaJuncao
+        /* ⚠ A DIAGONAL DA CAIXA VALE PARA QUALQUER RAMAL AO LADO DELA (27/12/2026, lavabo da casa completa): a busca escolhia o ramal cujo canto ficava mais perto na grade, a 13 cm da boca,
+           e o tubo fazia quatro curvas; o ramal da bacia, do outro lado, recebia a caixa numa diagonal só. Não anda mais que o caminho achado + 10 cm */
+        if (tentarJ && volta === 0 && pts.length >= PONTOS_CANTO) {
+          var LpC = 0, melD = null; for (var qC = 1; qC < pts.length; qC++) LpC += d2(pts[qC - 1], pts[qC]);
+          arv.arestas.forEach(function (aD) {
+            if (!aD.vivo || aD.paraCaixa) return;
+            var JD = diagonalDaCaixa(pts[0], arv.nos[aD.de], arv.nos[aD.para], o, P); if (!JD) return;
+            var LD = d2(pts[0], JD); if (LD > LpC + 0.1 || (melD && LD >= melD.L - EPS) || !ctxR.segLivre(pts[0], JD, aD.id)) return;   // hid:ok 10 cm a mais por três curvas a menos
+            melD = { L: LD, J: JD, id: aD.id };
+          });
+          if (melD) { pts = [pts[0], melD.J]; juncao = { aresta: melD.id, x: melD.J.x, z: melD.J.z }; tentarJ = false; }
+        }
         if (tentarJ) {
           /* a junção entra a 45° NO SENTIDO DO ESCOAMENTO — o último trecho chega
              perpendicular em J; vira P → J' (J' = J + d·u a jusante) */
@@ -1179,6 +1261,14 @@
           var d = r4(Math.min(Math.max(P.chanfro, dJ), lim, d2(J, B) - P.margemNo)), ok = false;   // rota:juncao45
           /* a diagonal que comporta o tê da ventilação (reserva): toma o último trecho reto inteiro; sem espaço/folga cai na de sempre */
           var dTe = o.reservaTe ? minDiagonalTe(o.r) : 0;
+          /* ⚠ DA CAIXA DIRETO AO RAMAL (27/12/2026): a caixa ao lado do ramal saía por um canto e o canto da junção vinha 20 cm depois: duas curvas de 45° e um toco para andar 40 cm.
+             A boca é radial: uma diagonal só, do centro da peça à junção a favor do fluxo, faz o mesmo caminho sem nenhum joelho. Ela comporta o tê da ventilação: 85 % da medida entre
+             dois joelhos, porque uma das pontas é a boca da caixa, mais curta que um joelho */
+          if (pts.length >= PONTOS_CANTO && pts.length <= PONTOS_DEGRAU && !av.length) {
+            var F0 = pts[0], LpF = 0, JF = diagonalDaCaixa(F0, A, B, o, P);
+            for (var qF = 1; qF < pts.length; qF++) LpF += d2(pts[qF - 1], pts[qF]);
+            if (JF && d2(F0, JF) <= LpF + EPS && ctxR.segLivre(F0, JF, a.id)) { pts = [F0, JF]; juncao.x = JF.x; juncao.z = JF.z; ok = true; }
+          }
           /* 1º o desvio de sempre com o trecho reto do meio comportando o tê: o canto da peça anda para a frente (o toco reto da boca + o desvio de 45°) levando junto o trecho seguinte, e a
              junção desliza a jusante o mesmo tanto (o 2º trecho, reto, não encolhe) */
           if (dTe > 0 && pts.length === PONTOS_CANTO && !ok) {
@@ -1191,7 +1281,7 @@
               }
             }
           }
-          if (dTe > 0 && d * Math.SQRT2 < dTe - EPS && Lseg * Math.SQRT2 >= dTe - EPS && pts.length >= PONTOS_CANTO) {
+          if (!ok && dTe > 0 && d * Math.SQRT2 < dTe - EPS && Lseg * Math.SQRT2 >= dTe - EPS && pts.length >= PONTOS_CANTO) {
             /* a diagonal parte do trecho de ANTES do canto (que corre no sentido do fluxo): o canto some e a junção desliza a jusante só o que falta dos 45° (Lseg − e) */
             var aIn = pts[pts.length - 3], wIn = un2(aIn, prev), lenIn = d2(aIn, prev);
             if (wIn.x * u.x + wIn.z * u.z >= 1 - EPS) {
@@ -1201,6 +1291,15 @@
                 var Sf = { x: r4(prev.x - wIn.x * eR), z: r4(prev.z - wIn.z * eR) }, Jf = { x: r4(J.x + u.x * shR), z: r4(J.z + u.z * shR) };
                 if (ctxR.segLivre(Sf, Jf, a.id) && (eR < EPS || ctxR.segLivre(aIn, Sf, a.id))) { pts[pts.length - 2] = Sf; pts[pts.length - 1] = Jf; juncao.x = Jf.x; juncao.z = Jf.z; ok = true; }   // rota:reservaTe
               }
+            }
+          }
+          /* ⚠ RALO/CAIXA AO LADO DO RAMAL (27/12/2026): do centro da peça ao joelho de 45° sobravam 12 cm e a curva ficava dentro da boca. A boca é radial: o tubo já sai do centro na
+             diagonal, direto para a junção, com um joelho a menos (a mesma regra do toco reto na porta, em chanfrar) */
+          if (!ok && pts.length === 2) {
+            var rPd = num(o.de && o.de.peca && o.de.peca.hub && o.de.peca.hub.r, 0);
+            if (rPd > 0 && Lseg - d > EPS && Lseg - d < retoDeSaida(o.r, rPd, P) - EPS && Lseg <= 2 * P.chanfro + EPS && Lseg >= dJ - EPS && d2(J, B) - Lseg >= RESTO_LINHA - EPS) {
+              var Jd = { x: r4(J.x + u.x * Lseg), z: r4(J.z + u.z * Lseg) };
+              if (ctxR.segLivre(prev, Jd, a.id)) { pts[1] = Jd; juncao.x = Jd.x; juncao.z = Jd.z; ok = true; }
             }
           }
           /* o ramal da caixa que entra no do aparelho direto (trecho curto): a diagonal comporta as peças, ou a curva de chegada vai mais cedo */
@@ -1397,7 +1496,7 @@
     g.aparelhos.forEach(function (a) {
       if (g.semEsgoto && g.semEsgoto[a.id]) return;   // rota:gordura
       a.conectores.filter(function (c) { return c.sistema === "esgoto"; }).forEach(function (c) {
-        folhas.push({ tipo: "aparelho", ref: a.id + ":" + c.id, ap: a, saida: saidaEsgoto(a.saidaEsgoto), aparelho: a.aparelho, aparelhoEs: a.aparelhoEs || null, direto: !!a.direto, x: c.x, y: c.y, z: c.z, dnCon: c.dn, ponta: c.ponta || null });
+        folhas.push({ tipo: "aparelho", ref: a.id + ":" + c.id, ap: a, saida: saidaEsgoto(a.saidaEsgoto), aparelho: a.aparelho, aparelhoEs: a.aparelhoEs || null, direto: !!a.direto, naCaixa: !!a.naCaixa, x: c.x, y: c.y, z: c.z, dnCon: c.dn, ponta: c.ponta || null });
       });
     });
     /* a saída da peça é a do CATÁLOGO do biminst (PECAS.dn "100x40" → 40; caixa
@@ -1428,7 +1527,7 @@
        caixa sifonada dava a volta: HidAmbiente.ligar) vale como o tanque — vai ao ramal, sem passar pela caixa — e entra DEPOIS dos outros: o ramal dos outros já existe
        e ele deriva ali (juncaoDoPe). O par de cubas do MESMO aparelho vira uma saída só, unida sob a bancada (uniaoCubas) */
     folhas = uniaoCubas(W, folhas, raizD, g.piso, mat, NRM);
-    function paraCx(f) { return PARA_CAIXA[f.aparelho] && !(f.direto && SIFAO_PROPRIO[f.aparelho]); }
+    function paraCx(f) { return (PARA_CAIXA[f.aparelho] || f.naCaixa) && !(f.direto && SIFAO_PROPRIO[f.aparelho]); }
     var receptores = folhas.filter(function (f) { return RECEPTOR[f.aparelho]; });
     var paraCaixa = folhas.filter(paraCx);
     var bacias = folhas.filter(function (f) { return BACIA[f.aparelho]; });
@@ -1486,7 +1585,72 @@
       if (!falha0) falha0 = fEr;
     }
     if (falha0) return falha0;
-    function tracarFila(fila) {
+    /* ⚠ A ORDEM EM QUE OS APARELHOS ENTRAM MUDA O DESENHO (27/12/2026, prancha do Rogério). Fechar não basta: o 1º lavatório ia à caixa com dois cantos e tirava o lugar da
+       junção do 2º, que saía pela parede, andava 5 m por fora da casa e entrava na caixa pelo outro lado. Quando algum ramal dá volta (bem mais comprido que o caminho direto),
+       o traçado refaz com outras ordens e fica o de menor custo: tubo + cantos + junções. Sem volta, nada muda (nem o tempo). */
+    /* a área de serviço entra sempre na comparação: a caixa da máquina na frente deixava o tanque andar para trás até achar a junção (giro de 180° em quatro das sete plantas de prova) */
+    if (!P.ordemFixa && (voltas(arv).length || (outros.length && receptores.length))) {
+      var melhorE = { arv: arv, avisos: avisos, usadaRaiz: usadaRaiz, caixaAlvo: caixaAlvo, cruz: copia(W.cruz), ids: copia(W.idsCruz), custo: custoArv(arv) }, tentE = 0;
+      var kMem = chaveOrdem(), jaOrd = memoOrdem[kMem], vence = -1;
+      ordensAlternativas(filas[Math.min(iF, filas.length - 1)] || filas[0]).forEach(function (fl) {
+        if (tentE >= MAX_ORDENS) return; tentE++;
+        if (jaOrd !== undefined && jaOrd !== tentE) return;   /* o mesmo mundo já foi resolvido (o ramal de água alto e o baixo pedem o mesmo esgoto): só a ordem que venceu */
+        arv = new Arvore("esgoto", g.id); avisos = []; usadaRaiz = false; caixaAlvo = {}; W.cruz = copia(cruz0); W.idsCruz = copia(idsCruz0);
+        var nVe = W.verticais.length; if (fl.porFora) fecharFrente(outros);
+        var naoFecha = tracarFila(fl, melhorE.custo); W.verticais.length = nVe;
+        if (naoFecha) return;
+        var cA = custoArv(arv); if (cA < melhorE.custo - EPS) vence = tentE; if (cA < melhorE.custo - EPS) melhorE = { arv: arv, avisos: avisos, usadaRaiz: usadaRaiz, caixaAlvo: caixaAlvo, cruz: copia(W.cruz), ids: copia(W.idsCruz), custo: cA };
+      });
+      if (jaOrd === undefined) { if (++memoOrdemN > MAX_MEMO) { memoOrdem = {}; memoOrdemN = 1; } memoOrdem[kMem] = vence; }
+      arv = melhorE.arv; avisos = melhorE.avisos; usadaRaiz = melhorE.usadaRaiz; caixaAlvo = melhorE.caixaAlvo; W.cruz = melhorE.cruz; W.idsCruz = melhorE.ids;
+    }
+    /* a tentativa "por fora": o ramal da caixa não passa na frente do tanque (pelo lado do cômodo). Ele sai pela parede e corre do lado de fora; o tanque atravessa a parede e entra
+       nele a 45°, a favor do fluxo. Pela frente tem o mesmo comprimento, mas aí o tanque volta 180° para achar a junção */
+    function fecharFrente(l) {
+      l.forEach(function (f) {
+        var c = arr(f.ap && f.ap.conectores).filter(function (q) { return q.sistema === "esgoto" && q.nPar; })[0]; if (!c) return;
+        for (var s = 1; s <= 20; s++) W.verticais.push({ x: r4(f.x - c.nPar.x * 0.05 * s), z: r4(f.z - c.nPar.z * 0.05 * s), y0: -INF, y1: INF, r: 0.025, ref: f.ref, sistema: "esgoto" });   // hid:ok 1 m à frente da louça, de 5 em 5 cm
+      });
+    }
+    /* tudo de que o traçado do esgoto depende; a altura do ramal de ÁGUA fica de fora */
+    function chaveOrdem() {
+      var Pk = copia(P); delete Pk.alturaRamalAF; delete Pk.eixoRamalAF; delete Pk.alturaRG;
+      function tb(t) { return [t.sistema, t.r, t.a, t.b, t.ref, t.grupo]; }
+      return JSON.stringify([folhas.map(function (f) { return [f.ref, f.x, f.y, f.z, f.dn, f.direto, grupoCx(f)]; }), [raizD.id, raizD.x, raizD.z, raizD.dir], F.b0, F.b1, W.tubos.map(tb), W.verticais, W.O, Pk]);
+    }
+    /* os ramais que dão volta: o caminho da folha até o destino dela muito maior que a distância em L */
+    function voltas(av) {
+      return folhas.filter(function (f) {
+        var n = av.porRef[f.ref]; if (n == null) return false;
+        var fim = caixaAlvo[f.ref] != null ? av.porRef[caixaAlvo[f.ref]] : av.raiz, L = 0, q = n, guarda = 0;
+        while (q !== fim && av.nos[q].sai != null && guarda++ < av.arestas.length + 1) { var a = av.arestas[av.nos[q].sai]; L += d2(av.nos[a.de], av.nos[a.para]); q = a.para; }
+        var A = av.nos[n], B2 = av.nos[fim]; if (!A || !B2) return false;
+        return L > (Math.abs(A.x - B2.x) + Math.abs(A.z - B2.z)) * VOLTA.fator + VOLTA.sobra;
+      });
+    }
+    function custoArv(av) {
+      var c = 0;
+      av.arestas.forEach(function (a) { if (a.vivo) c += d2(av.nos[a.de], av.nos[a.para]); });
+      av.nos.forEach(function (n) {
+        if (n.sai == null || (n.folha && RECEPTOR[n.folha.aparelho])) return;   /* dentro da caixa sifonada/ralo não há conexão: entra por qualquer lado */
+        var s = av.arestas[n.sai], us = un2(n, av.nos[s.para]);
+        n.entram.forEach(function (aid) { var u = un2(av.nos[av.arestas[aid].de], n), cs = u.x * us.x + u.z * us.z; if (cs < 1 - EPS) c += P.pesos.conexao * (cs < 0.5 ? 2 : 1); });   // hid:ok cos 60°: canto de 90° são duas curvas de 45°
+        if (n.entram.length > 1) c += P.pesos.conexao;
+      });
+      return c;
+    }
+    /* outras ordens só entre os que vão à caixa e entre os "outros"; bacia e caixa ficam na frente, como sempre */
+    function ordensAlternativas(fl) {
+      var movel = fl.filter(function (f) { return paraCaixa.indexOf(f) >= 0; }), out = [];
+      function perm(rest, cur) { if (!rest.length) { out.push(cur); return; } rest.forEach(function (f, k) { perm(rest.slice(0, k).concat(rest.slice(k + 1)), cur.concat([f])); }); }
+      if (movel.length > 1 && movel.length <= 3) perm(movel, []);   // hid:ok até 3 aparelhos: 6 ordens
+      else if (movel.length > 3) movel.forEach(function (f) { out.push([f].concat(movel.filter(function (q) { return q !== f; }))); });   // hid:ok
+      var trocadas = outros.length && receptores.length ? [ord(bacias).concat(ord(outros), ord(receptores), ord(diretos), ordIguais(paraCaixa)), ord(bacias).concat(ord(outros).reverse(), ord(receptores), ord(diretos), ordIguais(paraCaixa))].slice(0, outros.length > 1 ? 2 : 1) : [];
+      if (trocadas.length) { var pf = fl.slice(); pf.porFora = true; trocadas.unshift(pf); }
+      return trocadas.concat(out.map(function (o) { var k = 0; return fl.map(function (f) { return movel.indexOf(f) >= 0 ? o[k++] : f; }); })).filter(function (o) { return o.porFora || o.some(function (f, i) { return f !== fl[i]; }); });
+    }
+    /* teto = o custo da melhor ordem até aqui: quem já passou dele no meio do caminho não termina (o custo só cresce) */
+    function tracarFila(fila, teto) {
       for (var i = 0; i < fila.length; i++) {
         var f = fila[i], ign = {};
         ign[f.ref] = 1; if (f.peca) ign[f.peca.id] = 1;
@@ -1519,6 +1683,7 @@
         rota.avisos.forEach(function (a) { avisos.push(a); });
         var noF = enxertar(arv, rota, { tipo: f.tipo, ref: f.ref, no: arv.porRef[f.ref] }, { paraCaixa: !!vaiCaixa, igual: o.igual || null, r: o.r });
         arv.nos[noF].folha = f;
+        if (teto != null && custoArv(arv) >= teto) return true;
         if (rota.porCima) { arv.nos[noF].porCima = true; arv.arestas[arv.nos[noF].sai].iFixa = 100; }   // hid:ok 45° = 100 %: a derivação por cima
       }
       return null;
@@ -1560,7 +1725,10 @@
         /* 06/11/2026 (Rogério): trocar para joelho NÃO desce o ramal — a cota do ramal é a que sairia com a curva longa (descida mínima genérica) e
            só o TUBO VERTICAL cresce (a perna do joelho é menor que a da curva, então a vertical fica mais comprida). Antes a descida mínima passava a
            ser a perna do joelho e o ramal baixava uns mm/cm ao trocar de peça. */
-        lim(n.id, f.y - P.quedaMin, -INF, "ponto de " + f.ref + " (descida mínima)", "");
+        /* ⚠ PONTO RENTE AO PISO NO TÉRREO (27/12/2026, tanque de coluna): a descida de 16 cm tem joelho em cima e curva embaixo, e o tubo entre as duas não chega a duas bolsas. No térreo o
+           chão deixa descer mais 3 cm; no andar a laje manda e a descida fica como era */
+        var rente = P.terreo && num(f.dn, 0) > 0 && f.dn <= 50 && f.y <= g.piso + 0.02 && f.y > g.piso - 0.02;   // hid:ok DN 40 e 50; 2 cm = rente ao piso
+        lim(n.id, f.y - (rente ? Math.max(P.quedaMin, 0.19) : P.quedaMin), -INF, "ponto de " + f.ref + " (descida mínima)", "");   // hid:ok 19 cm = recuo das duas peças + duas bolsas do DN 40
       }
       /* ⚠ peça que RECEBE (caixa sifonada) tem de ficar dentro da captura dela:
          os ramais que chegam e o que sai se ligam ali. Ralo seco pode sair por
@@ -1785,7 +1953,7 @@
     /* CURVA DE TRANSPOSIÇÃO (06/11/2026): só no PVC soldável do DN que a peça tem (20) — todos os sub-ramais do ambiente nesse DN (o DN do tronco = o maior a jusante) */
     var HTr = P.transposicao ? dep("HidTransp", "./biminsttransp.js") : null, dnMaxF = Math.max.apply(null, folhas.map(function (f) { return f.dn; }));
     var transp = HTr && mat === HTr.MATERIAL && HTr.regra(dnMaxF) ? { dn: dnMaxF, material: mat, regra: HTr.regra(dnMaxF) } : null;
-    var cota = r4(C.cota + (C.desce ? -rMax : rMax));
+    var cota = r4(C.cota + (C.desce ? -rMax : P.eixoRamalAF && C.modo === "parede" ? 0 : rMax));   /* ramal baixo: a altura é a do ponto da louça (o eixo) */
     /* A ÁGUA CONTINUA DO QUE FICOU (26/12/2026): o ramal novo corre na cota do ramal mantido de onde ele sai (sem degrau na derivação) */
     if (raizD.doRamal && !raizD.vertical && isFinite(num(raizD.y, NaN)) && Math.abs(raizD.y - cota) < P.alturaEnchimento) cota = r4(raizD.y);
     /* ⚠ TRILHO/SOLEIRA NO CONTRAPISO (15/11/2026, projeto do Rogério: o banheiro do fundo saía com "ÁGUA FRIA NÃO TRAÇADA" — a espera presa entre a bacia e o
@@ -1846,7 +2014,7 @@
        não tem rota; o pé da descida da entrada é o nó dele (o tê com a descida como passagem). Vai por último, quando o pé já existe. */
     /* e o ponto no prumo do nó do ramal MANTIDO (raizD.doRamal, na cota do ramal): a descida dele sai do próprio nó, que vira tê */
     var naRaiz = regDesc ? fila.filter(function (ff) { return d2(ff, raizD) < EPS && Math.abs(ff.y - cota) > EPS && (ff.y - cota) * (raizD.y - cota) < 0; })[0]
-      : raizD.doRamal && Math.abs(raizD.y - cota) < EPS ? fila.filter(function (ff) { return d2(ff, raizD) < EPS && Math.abs(ff.y - cota) > EPS; })[0] || null : null;
+      : raizD.doRamal && Math.abs(raizD.y - cota) < EPS ? fila.filter(function (ff) { return d2(ff, raizD) < EPS; })[0] || null : null;   /* na mesma altura também (ramal baixo): o toco sai do próprio nó */
     if (naRaiz) { fila = fila.filter(function (ff) { return ff !== naRaiz; }); fila.push(naRaiz); }
     for (var i = 0; i < fila.length; i++) {
       var f = fila[i], ign = {}; ign[f.ref] = 1; ign[raizD.id || "destino-af"] = 1;
@@ -2083,8 +2251,23 @@
     }
     return comprimentoDentro(v, t.p1, t.p2, casca - r) <= STUB_PROPRIO;
   }
+  /* ⚠ A LIGAÇÃO DE UMA LOUÇA ATRÁS DA OUTRA (27/12/2026, banheiro do Rogério): a ducha higiênica fica a 13 cm da ligação da bacia, e a mangueira dela pende na frente do
+     tubinho que sai da parede. Isso recusava o CÔMODO INTEIRO ("tubo atravessando louça") e todos os aparelhos saíam sem esgoto e sem ventilação. O lugar daquele tubinho
+     é o do ponto da louça: nenhuma rota o muda. Vale só para o toco curto que termina no ponto do SEU aparelho; vira recado, não recusa. Tubo de passagem continua travessia. */
+  function tocoNoPontoFixo(t, v, pts) {
+    var Bi = BI(), tol = (Bi && Bi.TOL_CONECTOR != null ? Bi.TOL_CONECTOR : 0.03);   // hid:ok o mesmo ponto de ligação do biminst
+    if (!t || !t.p1 || !t.p2 || d3(t.p1, t.p2) > STUB_PROPRIO + tol) return false;
+    if (/caixa-dagua|reservatorio/.test(String(v && v.famId))) return false;
+    return arr(pts).some(function (k) { return k && [t.p1, t.p2].some(function (q) { return d3(k, q) <= tol; }); });
+  }
+  /* a água `w` (deitada) corre acima do topo do esgoto `e`, que é a descida (ou o toco) de uma louça */
+  function sobreADescida(w, e) {
+    if (w.sistema !== "agua_fria" || e.sistema !== "esgoto" || e.ap == null || Math.abs(w.p1.y - w.p2.y) > EPS) return false;
+    if (!(d2(e.p1, e.p2) <= STUB_PROPRIO)) return false;
+    return w.p1.y - raio(w.dn) > Math.max(e.p1.y, e.p2.y);
+  }
   function estrategia(chave, entrada, EN, P, O, NRM) {
-    var E = ESTRATEGIAS[chave], W = new Mundo(E, P, O, NRM), B = BI();
+    var E = estDe(chave, P), W = new Mundo(E, P, O, NRM), B = BI();
     var saida = { pendencias: [], avisos: [], justificativa: [], ops: [], trechos: [], colisoes: [], interferencias: 0, familias: [] }, novoId = Ids(P, chave);
     /* verticais conhecidas de início: as colunas/TQ e os pontos dos aparelhos */
     EN.grupos.forEach(function (g, gi) {
@@ -2385,7 +2568,7 @@
           /* B3 (R-C9 + R-C4): o registro na descida da entrada, na altura do RG (alturaRamalAF) quando ela cabe na descida; senão o mais
              perto do ramal (logo acima/abaixo do tê do pé), com a folga de nó (margemNo) entre o corpo dele e as conexões */
           var yLo = Math.min(dA.y, cota) + B.ACESSORIO_PADRAO / 2 + P.margemNo, yHi = Math.max(dA.y, cota) - B.ACESSORIO_PADRAO / 2 - P.margemNo;
-          var yR = r4(Math.max(yLo, Math.min(yHi, g.piso + P.alturaRamalAF)));
+          var yR = r4(Math.max(yLo, Math.min(yHi, g.piso + num(P.alturaRG, P.alturaRamalAF))));
           regT = descEnt; regT.registro = { x: dA.x, y: yR, z: dA.z, comprimento: B.ACESSORIO_PADRAO, frente: frenteRegistro(W, g, dA, yR) };
         }
         else if (!dA.semRegistro) saida.avisos.push(prob("registro de gaveta do ambiente " + g.id + " não coube no tronco do ramal: ponha à mão", [pt3(dA.x, cota, dA.z)], { tipo: "parametro", campo: "distanciaRegistro", sugerido: r4(B.ACESSORIO_PADRAO / 2 + P.margemNo) }));
@@ -2431,10 +2614,21 @@
          onde a louça manda: o afastamento entre elas não é escolha do traçado — só a colisão física conta (QUALIDADE VISUAL 2) */
       var mesmoAp = a.ap != null && a.ap === b.ap;
       var lim = !mesmoAp && (a.sistema === "agua_fria" || b.sistema === "agua_fria") ? P.afastamento : 0, dd = segSeg3(a.p1, a.p2, b.p1, b.p2) - raio(a.dn) - raio(b.dn);
+      /* o ramal baixo que passa por cima do joelho/descida de esgoto do lavatório: a altura dos dois pontos é da louça, como no mesmo aparelho */
+      if (lim > 0 && (sobreADescida(a, b) || sobreADescida(b, a))) lim = P.folga;
       if (dd <= EPS) { saida.colisoes.push({ a: a.id, b: b.id }); continue; }   // rota:colisao3d
       if (dd < lim - EPS) saida.interferencias = (saida.interferencias || 0) + 1;
       if (dd < lim - EPS) saida.avisos.push(prob("interferência: " + a.id + " × " + b.id + " a " + fcm(Math.max(0, dd)) + " cm (mínimo " + fcm(lim) + " cm) — confira", [a.id, b.id], { tipo: "ajustar", ids: [a.id, b.id] }));
     }
+    /* ⚠ ÁGUA NOVA × ESGOTO QUE FICOU (27/12/2026, lavabo com o esgoto mantido e o ramal na altura do lavatório): o ramal era conferido só contra os tubos desta mesma proposta e passava por
+       dentro do tubo de queda da louça que já estava no modelo. Cada batida pesa no custo: a altura (ou a estratégia) sem batida ganha; sem nenhuma limpa, a conferência do fim acusa */
+    saida.batidas = 0;
+    (function rec(L) { arr(L).forEach(function (op) {
+      if (!op) return; if (op.op === "lote") { rec(op.ops); return; }
+      if (op.op !== "trecho" || !/^(esgoto|ventilacao|pluvial)$/.test(String(op.sistema)) || !ponto3(op.p1) || !ponto3(op.p2)) return;
+      var ma = ponto3(op.p1), mb = ponto3(op.p2), mr = raio(num(op.dn, 0));
+      trechos.forEach(function (t) { if (t.sistema === "agua_fria" && segSeg3(t.p1, t.p2, ma, mb) - raio(t.dn) - mr < -BATIDA) saida.batidas++; });
+    }); })(entrada.opsModelo);
     /* -------- nenhum tubo DENTRO de uma louça/equipamento (conferência 3D pelo eixo; 2 mm de casca:
        o toco que ENCOSTA no ponto da face não é travessia). Achou → a estratégia não serve. */
     var CASCA = 0.002;   // hid:ok 2 mm de tolerância de encosto na face
@@ -2448,7 +2642,10 @@
            e desce/sobe na vertical do ponto, ou sai do volume por um toco curto, é a ligação dele; um tubo do aparelho que
            ATRAVESSA o corpo na horizontal, ou o tubo de OUTRO aparelho, continua travessia. */
         if (t.ap != null && String(t.ap) === String(v.id) && ligacaoDoProprioAparelho(v, t, pts, raio(t.dn), CASCA)) return;
-        if (B.tuboEmVolume(v, t.p1, t.p2, raio(t.dn), pts, CASCA)) saida.colisoes.push({ a: t.id, b: v.id, familia: true });   // rota:conferenciaFamilia
+        if (!B.tuboEmVolume(v, t.p1, t.p2, raio(t.dn), pts, CASCA)) return;
+        var ptsAp = []; if (t.ap != null && String(t.ap) !== String(v.id)) EN.aparelhos.forEach(function (a) { if (String(a.id) === String(t.ap)) a.conectores.forEach(function (c) { ptsAp.push(c.ponta || c); }); });
+        if (tocoNoPontoFixo(t, v, ptsAp)) { saida.avisos.push(prob("a ligação de " + t.ap + " fica atrás de " + v.id + ": confira se dá para apertar o engate, ou afaste as duas peças", [t.ap, v.id], { tipo: "ajustar", ids: [t.ap, v.id] })); return; }
+        saida.colisoes.push({ a: t.id, b: v.id, familia: true });   // rota:conferenciaFamilia
       });
     });
     /* -------- CRITÉRIO DE PROJETISTA (js/hidcriterios.js): a estratégia inteira em 3D — vão de porta/janela, verga, pilar, viga,
@@ -2688,16 +2885,61 @@
     try { return moverResultado(proporLocal(moverEntrada(entrada, -O0.x, -O0.z)), O0.x, O0.z); } finally { ORIG = { x: 0, z: 0 }; }
   }
   function proporLocal(entrada) {
-    var pend = [], P = parametros(entrada), ctx = NN().contexto(), NRM = Normas(ctx, pend);
+    var pend = [], P0 = parametros(entrada), P = P0, ctx = NN().contexto(), NRM = Normas(ctx, pend);
     var EN = normEntrada(entrada, P, pend), opcoes = [], descartadas = [];
     if (P.gorduraRecusada.length) pend.push(pend0("rota.gordura_recusada", "paraCaixaGordura pediu " + P.gorduraRecusada.join(", ") + ": o tanque e a máquina de lavar roupa nunca deságuam na caixa de gordura nem a montante dela (regra de projeto) — seguem pelo ramal do esgoto e caem na caixa de inspeção depois da caixa de gordura", [], null));
     var base = validar(entrada, []), textosBase = {};
     base.verificacao.itens.forEach(function (i) { textosBase[i.texto] = (textosBase[i.texto] || 0) + 1; });
     var nConBase = base.verificacao.rede.conexoes.length;
     function descarte(chave, r) {
-      return { estrategia: chave, nome: ESTRATEGIAS[chave].nome, motivo: r.erro, texto: r.erro, elementos: arr(r.elementos), acao: r.acao || null };
+      return { estrategia: chave, nome: estDe(chave, P).nome, motivo: r.erro, texto: r.erro, elementos: arr(r.elementos), acao: r.acao || null };
+    }
+    /* ⚠ RAMAL BAIXO (27/12/2026, prancha do banheiro do Rogério: "monte de joelho"). O ramal embutido só existia na altura do registro (1,80 m): o chuveiro, com o registro de
+       pressão a 1,30 m, tinha de descer do ramal e subir de novo (o U com 3 joelhos), e cada louça ganhava uma descida longa. Quem instala corre o ramal na altura do lavatório:
+       o lavatório e a máquina ligam direto, a bacia desce um palmo e o chuveiro sobe reto pelo registro. A estratégia "parede" passa a testar as DUAS alturas e fica a de menor
+       custo (tubo + conexões); a alta continua valendo onde a baixa não passa (porta, armário, janela até o chão). */
+    var degrauNaAlta = false;
+    function alturaBaixa() {
+      if (entrada.parametros && entrada.parametros.ramalBaixo === false) return null;
+      var c = {}, tem = [], todas = [];
+      EN.aparelhos.forEach(function (a) { a.conectores.forEach(function (k) { if (k.sistema !== "agua_fria") return; var g = EN.grupos.filter(function (q) { return String(q.id) === String(a.grupo); })[0], h = r4(k.y - num(g && g.piso, 0)); todas.push(h); if (h < RAMAL_BAIXO.min - EPS || h > RAMAL_BAIXO.max + EPS) return; if (!c[h]) { c[h] = 0; tem.push(h); } c[h]++; }); });
+      tem.sort(function (a, b) { return c[b] - c[a] || Math.abs(a - RAMAL_BAIXO.usual) - Math.abs(b - RAMAL_BAIXO.usual); });
+      var h0 = tem.length ? tem[0] : RAMAL_BAIXO.usual;
+      /* ⚠ O DEGRAU QUE NÃO CABE (27/12/2026, área gourmet: pia a 1,10 m e torneira do tanque a 1,15 m). Com o ramal na altura de uma, a outra ficava num toco de 5 cm, menor que as
+         duas bolsas. O ramal desce até a primeira altura em que toda torneira fica nele ou longe o bastante para as duas conexões. */
+      function cabe(h) { return todas.every(function (q) { var d = Math.abs(q - h); return d < EPS * 10 || d > RAMAL_BAIXO.degrau - EPS; }); }   // hid:ok mesma altura
+      degrauNaAlta = !cabe(P0.alturaRamalAF);
+      if (!cabe(h0)) for (var kH = 1, hN; (hN = r4(h0 - 0.05 * kH)) >= RAMAL_BAIXO.min - EPS; kH++) if (cabe(hN)) { h0 = hN; break; }   // hid:ok passo de 5 cm
+      return h0 < P0.alturaRamalAF - P0.margemNo * 2 ? h0 : null;
     }
     function tentar(chave) {
+      if (chave !== "forro" || P0.parcial || (entrada.parametros && entrada.parametros.aguaNaParede === false)) return tentarAlturas(chave);
+      /* o esgoto no forro de baixo com a água na parede; a água no forro só se por ali ela não passar */
+      var nF = opcoes.length, nDf = descartadas.length;
+      P0.aguaNaParede = true; try { tentarAlturas(chave); } finally { delete P0.aguaNaParede; P = P0; }
+      if (opcoes.length > nF) return;
+      descartadas.length = nDf; tentarAlturas(chave);
+    }
+    function tentarAlturas(chave) {
+      var hb = (chave === "parede" || P0.aguaNaParede) && !P0.parcial ? alturaBaixa() : null, nO = opcoes.length, nD = descartadas.length;
+      P0.alturaRG = P0.alturaRamalAF; P = P0; tentarUma(chave);
+      /* ⚠ A ÁGUA NÃO ACHOU CAMINHO (27/12/2026, test-hid-rota A3 e test-hid-rota-parcial): pelo contrapiso a água e o esgoto dividem a mesma faixa, e a ordem de menor custo do esgoto podia
+         fechar a passagem do chuveiro; a estratégia inteira sumia da lista. Refaz com a ordem de sempre dos aparelhos */
+      if (opcoes.length === nO && descartadas.slice(nD).some(function (q) { return /^água fria/.test(String(q.motivo || "")); })) {
+        var antesD = descartadas.slice(nD); descartadas.length = nD; P = copia(P0); P.ordemFixa = true;
+        try { tentarUma(chave); } finally { P = P0; }
+        if (opcoes.length === nO) { descartadas.length = nD; antesD.forEach(function (q) { descartadas.push(q); }); }
+      }
+      if (hb == null) return;
+      var alta = opcoes.slice(nO)[0], quedas = descartadas.slice(nD); opcoes.length = nO; descartadas.length = nD;
+      P = copia(P0); P.alturaRamalAF = hb; P.eixoRamalAF = true;
+      try { tentarUma(chave); } finally { P = P0; }
+      var baixa = opcoes.slice(nO)[0]; opcoes.length = nO; if (baixa) descartadas.length = nD;
+      if (baixa && (!alta || degrauNaAlta || baixa.custo < alta.custo - EPS)) { if (alta) baixa.justificativa.push("ramal baixo, a " + f2(hb) + " m do piso: " + baixa.conexoes + " conexões contra " + alta.conexoes + " com o ramal a " + f2(P0.alturaRamalAF) + " m"); opcoes.push(baixa); }
+      else if (alta) { descartadas.length = nD; opcoes.push(alta); }
+      else { descartadas.length = nD; quedas.forEach(function (q) { descartadas.push(q); }); }
+    }
+    function tentarUma(chave) {
       var O = normObstaculos(entrada.obstaculos, P);
       var EN2 = { aparelhos: copia(EN.aparelhos), pecas: copia(EN.pecas), grupos: copia(EN.grupos), caixasGordura: copia(EN.caixasGordura) };
       var r = estrategia(chave, entrada, EN2, P, O, NRM);
@@ -2758,17 +3000,17 @@
         avisos.push(prob("[" + it.rotuloTipo + "] " + it.texto, arr(it.ids).concat(onde), arr(it.ids).length ? { tipo: "ajustar", ids: arr(it.ids).slice() } : null));
       });
       var nCon = V.verificacao.rede.conexoes.length - nConBase;
-      var pz = P.pesos, cCrit = r.criterios ? r.criterios.custoMotor : 0, custo = r.comprimento + pz.conexao * nCon + pz.parede * r.cruz.parede + pz.laje * r.furosLaje + pz.viga * r.cruz.viga + pz.interferencia * r.interferencias + pz.criterio * cCrit;
-      var just = [ESTRATEGIAS[chave].nome + ": " + ESTRATEGIAS[chave].texto + "."].concat(r.justificativa);
+      var pz = P.pesos, cCrit = r.criterios ? r.criterios.custoMotor : 0, custo = r.comprimento + pz.conexao * nCon + pz.parede * r.cruz.parede + pz.laje * r.furosLaje + pz.viga * r.cruz.viga + pz.interferencia * r.interferencias + pz.criterio * cCrit + CUSTO_BATIDA * num(r.batidas, 0);
+      var just = [estDe(chave, P).nome + ": " + estDe(chave, P).texto + "."].concat(r.justificativa);
       just.push("custo " + f2(custo) + " m equivalentes = " + f2(r.comprimento) + " m de tubo + " + nCon + " conexões × " + f2(pz.conexao) +
                 (r.cruz.parede ? " + " + r.cruz.parede + " travessias de parede × " + f2(pz.parede) : "") + (r.furosLaje ? " + " + r.furosLaje + " furos de laje × " + f2(pz.laje) : "") +
-                (r.cruz.viga ? " + " + r.cruz.viga + " furos de viga × " + f2(pz.viga) : "") + (r.interferencias ? " + " + r.interferencias + " interferências × " + f2(pz.interferencia) : "") +
+                (r.cruz.viga ? " + " + r.cruz.viga + " furos de viga × " + f2(pz.viga) : "") + (r.interferencias ? " + " + r.interferencias + " interferências × " + f2(pz.interferencia) : "") + (r.batidas ? " + " + r.batidas + " cruzamentos com tubo que já está no modelo × " + f2(CUSTO_BATIDA) : "") +
                 (cCrit ? " + " + f2(cCrit) + " m de critério de projetista × " + f2(pz.criterio) : ""));
       if (r.criterios) just.push(HC().resumo(r.criterios) + (r.criterios.apontamentos.length ? " " + uniq(r.criterios.apontamentos.map(function (a) { return a.titulo; })).join("; ") + "." : ""));
       if (P.assumidos.length) just.push("assumido (informe o do projeto): " + P.assumidos.filter(function (k) { return ROTULO_GEO[k]; }).map(function (k) { return ROTULO_GEO[k] + " " + f2(P[k]) + (k === "maxEstados" ? "" : " m"); }).join("; "));
       /* avisos = os TEXTOS (a tela de hoje lê strings); problemas = os mesmos, na mesma ordem,
          com elementos e ação — a tela passa a ler estes quando ligar o "Corrigir" */
-      opcoes.push({ estrategia: chave, nome: ESTRATEGIAS[chave].nome, ops: r.ops, comprimento: r.comprimento, conexoes: nCon,
+      opcoes.push({ estrategia: chave, nome: estDe(chave, P).nome, ops: r.ops, comprimento: r.comprimento, conexoes: nCon,
                     travessias: { parede: r.cruz.parede, laje: r.furosLaje, viga: r.cruz.viga }, elementosTravessia: copia(r.idsCruz || {}),
                     custo: r4(custo), justificativa: just, avisos: avisos.map(function (a) { return a.texto; }), problemas: avisos, pendencias: r.pendencias,
                     criterios: r.criterios ? { nota: r.criterios.nota, conceito: r.criterios.conceito, contagem: r.criterios.contagem, custo: r.criterios.custoMotor, apontamentos: r.criterios.apontamentos } : null });
@@ -2964,8 +3206,8 @@
     propor: propor, validar: validar, obstaculosDoBim: obstaculosDoBim, demolida: demolida, entradaDoModelo: entradaDoModelo,
     NUNCA_NA_GORDURA: NUNCA_NA_GORDURA, ehCinta: ehCinta, cintaPassa: cintaPassa, shaftNoCanto: shaftNoCanto, shaftsDaCinta: shaftsDaCinta, LIMITE_DN_CINTA_MM: LIMITE_DN_CINTA_MM,   /* cinta não é bloqueio: o tubo até o DN-limite embute */
     telhadoAbaixoDe: telhadoAbaixoDe, tuboSobreTelhado: tuboSobreTelhado,   /* 27/10/2026: o telhado como obstáculo (nada de tubo horizontal sobre a telha) */
-    ligacaoDoProprioAparelho: ligacaoDoProprioAparelho,   /* a mesma regra no auditor (js/hidcriterios.js): motor e auditor não discordam */
-    _int: { frenteRegistro: frenteRegistro, juncaoDoPe: juncaoDoPe, uniaoCubas: uniaoCubas, saidaDaCaixa: saidaDaCaixa, Arvore: Arvore, Mundo: Mundo, LAJE_MIN: LAJE_MIN, contextoRota: contextoRota, aEstrela: aEstrela, Grade: Grade, eixo: eixo, corta: corta, retSeg: retSeg, retCentro: retCentro, segSeg3: segSeg3, chanfrar: chanfrar, normObstaculos: normObstaculos, parametros: parametros }
+    tocoNoPontoFixo: tocoNoPontoFixo, ligacaoDoProprioAparelho: ligacaoDoProprioAparelho,   /* a mesma regra no auditor (js/hidcriterios.js): motor e auditor não discordam */
+    _int: { frenteRegistro: frenteRegistro, juncaoDoPe: juncaoDoPe, uniaoCubas: uniaoCubas, saidaDaCaixa: saidaDaCaixa, Arvore: Arvore, Mundo: Mundo, LAJE_MIN: LAJE_MIN, FOLGA_CRUZA: FOLGA_CRUZA, contextoRota: contextoRota, aEstrela: aEstrela, Grade: Grade, eixo: eixo, corta: corta, retSeg: retSeg, retCentro: retCentro, segSeg3: segSeg3, chanfrar: chanfrar, normObstaculos: normObstaculos, parametros: parametros }
   };
   global.HidRota = HidRota;
   if (typeof module !== "undefined" && module.exports) module.exports = HidRota;

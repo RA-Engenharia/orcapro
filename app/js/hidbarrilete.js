@@ -152,6 +152,12 @@
   /* a 2ª saída (coluna exclusiva da válvula de descarga): a espera com DN a partir deste é a da válvula (a de lavatório, pia, chuveiro e
      caixa acoplada é 20/25); os ângulos tentados a partir da saída principal, na ordem (o lado oposto é o da entrada da boia) */
   var ANG_SAIDA2 = [-Math.PI / 2, Math.PI / 2, -Math.PI / 3, Math.PI / 3, -2 * Math.PI / 3, 2 * Math.PI / 3];   // hid:ok 90°, 60° e 120° para cada lado
+  /* ⚠ O LUGAR DAS COLUNAS DO CONSUMO (27/12/2026, casa de prova de dois banheiros): a rede da válvula é traçada primeiro e corria por cima da espera do outro banheiro. A coluna dele
+     subia dentro do tubo dela, as duas redes viravam uma só num anel e a água entrava ao contrário. As colunas que ainda vão nascer entram como obstáculo */
+  function colunasDe(lista, cx) {
+    return lista.map(function (q) { return { a: P3(q.x, q.y, q.z), b: P3(q.x, Math.max(q.y, Math.min(cx.S.y - 0.10, q.y + 0.60)), q.z), r: raio(q.dnCol || q.dn), sistema: "agua_fria", id: "coluna · " + q.trecho, alheio: true }; });   // hid:ok 60 cm: a altura do registro e do nó da coluna até o tronco; 10 cm abaixo da saída da caixa
+  }
+  var SOBE_LIGAR = 0.25, SOBE_LIGAR_MAX = 1;   // hid:ok passo e teto (m) da caixa proposta procurando a altura em que o barrilete cabe
   /* a caixa com a saída girada de `ang` em torno do centro (mesma cota e DN do conector): o furo da 2ª saída */
   function saidaGirada(cx, ang) {
     var o = {}; Object.keys(cx).forEach(function (k) { o[k] = cx[k]; });
@@ -162,6 +168,19 @@
     return o;
   }
   /* a descida em v (diferença num eixo) deixa toco até a coluna: mais que 2 mm (não está no prumo) e menos que o toco mínimo mais um passo da grade */
+  /* ⚠ A DESCIDA QUE NÃO SE MONTA (27/12/2026, quatro plantas de prova com a caixa baixa): a tomada descia 9 a 11 cm entre o tê da ventilação e o joelho do barrilete. As duas bolsas não
+     cabem: na obra uma peça fica dentro da outra. Menor que as duas peças juntas, o barrilete segue reto na cota da saída (dois joelhos a menos) e a conferência da pressão diz quanto subir */
+  var _descida = {};
+  function descidaMontavel(dn) {
+    var k = String(dn); if (_descida[k] !== undefined) return _descida[k];
+    var v = GEO_BAR.descidaMin, HG = null;
+    try {
+      HG = global.HidGeo || (typeof require === "function" ? require("./biminstgeo.js") : null);
+      var zT = num(HG.cotasConexao("pvc_soldavel", "te", dn).zr, 0) / 1000;   // hid:ok mm → m: do eixo do tê até a ponta da bolsa (ficha do fabricante); o joelho é igual, com 2 mm de folga
+      if (zT > 0) v = Math.max(v, r4(2 * zT + 0.002));   // hid:ok as duas peças
+    } catch (e) { v = GEO_BAR.descidaMin; }
+    return (_descida[k] = v);
+  }
   function tocoCurto() { var H = HR(); return GEO_BAR.tocoMin + num(H && H.GEO && H.GEO.passo, 0); }
   function daToco(v) { v = Math.abs(v); return v > 0.002 && v < tocoCurto() - EPS ? 1 : 0; }   // hid:ok 2 mm: alinhado
   /* SINAPI (MG 06/2026 — data/sinapi-MG-2026-06.json): os itens da CAIXA que o modelo não desenha. tools/test-hid-barrilete.js
@@ -517,10 +536,11 @@
         /* ⚠ (26/12/2026) entre os dois quartos de volta livres vale o de barrilete melhor (a nota do planejarCom: toco, água perto do esgoto). Antes valia sempre o primeiro: a
            descida da válvula a 12 cm da coluna dela pedia dois joelhos com um toco que não se monta, com o outro lado da caixa livre */
         for (var ia = 0; ia < ANG_SAIDA2.length && !(limpa && (limpa.nota < EPS || ia > 1)); ia++) {   // hid:ok os dois primeiros são os quartos de volta
-          var Rv = montarCaixa(e, saidaGirada(cx, ANG_SAIDA2[ia]), lV, opsAch, { secundaria: true, nOp0: 500, furoMin: furoPar });   // hid:ok ids da 2ª saída a partir de 500
+          var Rv = montarCaixa(e, saidaGirada(cx, ANG_SAIDA2[ia]), lV, opsAch, { secundaria: true, nOp0: 500, furoMin: furoPar, obst: colunasDe(lC, cx) });   // hid:ok ids da 2ª saída a partir de 500
+          if (!(Rv.ok && Rv.ligadas === lV.length)) Rv = montarCaixa(e, saidaGirada(cx, ANG_SAIDA2[ia]), lV, opsAch, { secundaria: true, nOp0: 500, furoMin: furoPar });   // hid:ok sem caminho desviando das colunas: o de antes
           if (!(Rv.ok && Rv.ligadas === lV.length)) continue;
           if (coladaS(Rv)) continue;   /* ⚠ a 2ª saída que não desce até a laje nunca vale (16/12/2026: -6,79 kPa no topo dela, ver coladaS) */
-          var Rp = mc(e, cx, lC, opsAch, { obst: Rv.novos.map(function (o) { return { a: o.a, b: o.b, r: o.r, sistema: o.sistema, id: "2ª saída · " + o.id }; }), saida2: { dn: Rv.dnSaida, ang: ANG_SAIDA2[ia] }, furoMin: furoPar });
+          var Rp = mc(e, cx, lC, opsAch, { obst: Rv.novos.map(function (o) { return { a: o.a, b: o.b, r: o.r, sistema: o.sistema, id: "2ª saída · " + o.id, alheio: true }; }), saida2: { dn: Rv.dnSaida, ang: ANG_SAIDA2[ia] }, furoMin: furoPar });
           if (!furoPar && Rp.dnSaida && Math.abs(cotaFuro(Rv.dnSaida) - cotaFuro(Rp.dnSaida)) > EPS) { furoPar = Math.max(cotaFuro(Rv.dnSaida), cotaFuro(Rp.dnSaida)); ia--; continue; }
           if (!Rp.ok || Rp.semTomada) continue;
           var notaP = num(Rp.notaPlano, 0) + num(Rv.notaPlano, 0);
@@ -680,13 +700,15 @@
         /* ligado pela ponta (joelho, tê): não é interferência — salvo voltando por cima do outro (mesma direção a partir do nó = tubo
            dentro de tubo; o mesmo cuidado do js/hidaqtraco.js) */
         var qC = d3(a, Tq.a) <= TOL ? [a, b, Tq.b] : d3(a, Tq.b) <= TOL ? [a, b, Tq.a] : d3(b, Tq.a) <= TOL ? [b, a, Tq.b] : d3(b, Tq.b) <= TOL ? [b, a, Tq.a] : null;
-        if (qC) {
+        if (qC && !Tq.alheio) {
           var uC = { x: qC[1].x - qC[0].x, y: qC[1].y - qC[0].y, z: qC[1].z - qC[0].z }, vC = { x: qC[2].x - qC[0].x, y: qC[2].y - qC[0].y, z: qC[2].z - qC[0].z };
           var Lu = Math.sqrt(uC.x * uC.x + uC.y * uC.y + uC.z * uC.z), Lv = Math.sqrt(vC.x * vC.x + vC.y * vC.y + vC.z * vC.z);
           if (Lu > EPS && Lv > EPS && (uC.x * vC.x + uC.y * vC.y + uC.z * vC.z) / (Lu * Lv) > Math.SQRT1_2) return { com: Tq.id, sistema: Tq.sistema };
           continue;
         }
-        if (segSeg(a, a, Tq.a, Tq.b) <= TOL || segSeg(b, b, Tq.a, Tq.b) <= TOL || segSeg(Tq.a, Tq.a, a, b) <= TOL || segSeg(Tq.b, Tq.b, a, b) <= TOL) {
+        /* ⚠ (27/12/2026) `alheio` = tubo da OUTRA saída da caixa (consumo × válvula de descarga): são duas redes, e encostar na ponta de um tubo dela não é tê.
+           O barrilete do consumo passava por dentro do joelho da coluna da válvula: as duas redes viravam uma, em anel, com uma cruzeta que ninguém pediu */
+        if (!Tq.alheio && (segSeg(a, a, Tq.a, Tq.b) <= TOL || segSeg(b, b, Tq.a, Tq.b) <= TOL || segSeg(Tq.a, Tq.a, a, b) <= TOL || segSeg(Tq.b, Tq.b, a, b) <= TOL)) {
           /* ⚠ 24/12/2026 — o ramal que nasce no MEIO de um tubo e corre AO LONGO dele também é tubo dentro de tubo (a casa de teste: o tronco ia até
              z 8,00, o ramal saía dele em 7,85 e voltava por dentro até 7,65 — um ciclo na água fria, e o fluxo de tudo saía ao contrário). A guarda de
              cima só via a volta que parte da PONTA. */
@@ -743,7 +765,21 @@
     teto = cx.S.y;
     /* ---------- 1) SAÍDA: o toco radial, o registro, o tê da ventilação (A) */
     var u = unit2(cx.S.x - cx.c.x, cx.S.z - cx.c.z) || { x: Math.cos(cx.rot), z: -Math.sin(cx.rot) };
-    var S0 = P3(cx.S.x, cx.S.y, cx.S.z), A = P3(S0.x + u.x * GEO_BAR.tocoSaida, S0.y, S0.z + u.z * GEO_BAR.tocoSaida);
+    var S0 = P3(cx.S.x, cx.S.y, cx.S.z), tocoS = GEO_BAR.tocoSaida;
+    /* ⚠ A DESCIDA NO PRUMO DA COLUNA (27/12/2026, prancha do banheiro do Rogério: joelhos à toa logo abaixo da caixa). O toco da saída tinha 30 cm fixos: a tomada descia 2 cm ao lado da
+       linha da coluna e o barrilete recuava 30 cm, corria e voltava 32 cm para acertar a espera (4 joelhos). Alongando o toco até a linha da coluna, a tomada desce alinhada e o
+       barrilete vai reto até ela. Só alonga (o registro precisa dos 30 cm) e só o que deixaria um toco curto. */
+    (function () {
+      var melhorT = null;
+      if (!opc.satelite) lista.forEach(function (q) {
+        if (q.fonte) return; var sq = (q.x - S0.x) * u.x + (q.z - S0.z) * u.z, ex = r4(sq - GEO_BAR.tocoSaida); if (!(ex > 0) || !(ex < tocoCurto() - EPS)) return;
+        if (conflito(S0, P3(S0.x + u.x * sq, S0.y, S0.z + u.z * sq), rS, ignCaixa)) return;
+        var n = lista.filter(function (o) { return !o.fonte && Math.abs((o.x - S0.x) * u.x + (o.z - S0.z) * u.z - sq) < TOL / 10; }).length;   // hid:ok 2 mm: a mesma linha
+        if (!melhorT || n > melhorT.n || (n === melhorT.n && ex < melhorT.ex)) melhorT = { n: n, ex: ex, s: sq };
+      });
+      if (melhorT) tocoS = melhorT.s;
+    })();
+    var A = P3(S0.x + u.x * tocoS, S0.y, S0.z + u.z * tocoS);
     var cS = conflito(S0, A, rS, ignCaixa);
     if (cS) { pend("bar.saida", nome + ": a saída da caixa esbarra em " + cS.com + " logo ao sair (toco de " + f2(GEO_BAR.tocoSaida) + " m) — gire a caixa (a saída para o lado livre) e monte de novo", [cx.id, cS.com]); return res; }
     var yVent = r4(cx.yt + GEO_BAR.ventAcima), pV = P3(A.x, yVent, A.z);
@@ -1199,7 +1235,19 @@
         var curtas = 0, perto = 0; modoAfasta = true;
         arr(Pv.cadeias).forEach(function (cd) { if (d3(cd.p1, cd.p2) < GEO_BAR.tocoMin - EPS) curtas++; var cA = conflito(cd.p1, cd.p2, rS, null); if (cA && (cA.sistema === "esgoto" || cA.sistema === "ventilacao")) perto++; });
         modoAfasta = false;
-        return { P: Pv, nota: pc.length * 1000 + arr(Pv.semCaminho).length * 1000 + (Pv.baixa ? 1e6 : 0) + (Pv.faltaMax > 1 / CASAS ? 1e5 : 0) + curtas + Math.min(perto, 99) / 1000 };   // hid:ok pesos de ordenação da nota (lexicográfico: baixa > falta > nº de peças), não são cálculo de engenharia
+        /* ⚠ O BARRILETE QUE PASSA POR CIMA DE SI MESMO (27/12/2026, sobrado de prova girado): o tronco saía da 1ª coluna, dava a volta e passava 1 cm ao lado do pé da descida da caixa.
+           As pontas a menos de 2 cm viram um nó só: a rede fechava em anel, com uma cruzeta que ninguém pediu. Cada cruzamento desses pesa mais que qualquer perna curta */
+        var sobre = 0, cds = arr(Pv.cadeias), peT = temTomada ? base.filter(function (q) { return q.id === "tomada"; })[0].b : null;
+        function noMeio(p, a, b) { return d2(p, a) > TOL && d2(p, b) > TOL && segSeg(P3(p.x, 0, p.z), P3(p.x, 0, p.z), P3(a.x, 0, a.z), P3(b.x, 0, b.z)) < 2 * rS; }
+        cds.forEach(function (cd, i) {
+          if (d2(cd.p1, cd.p2) <= TOL) return;
+          if (peT && noMeio(peT, cd.p1, cd.p2) && !(segSeg(P3(peT.x, 0, peT.z), P3(peT.x, 0, peT.z), P3(cd.p1.x, 0, cd.p1.z), P3(cd.p2.x, 0, cd.p2.z)) < EPS)) sobre++;
+          cds.forEach(function (ce, j) {
+            if (j <= i || d2(ce.p1, ce.p2) <= TOL || [cd.p1, cd.p2].some(function (p) { return d2(p, ce.p1) <= TOL || d2(p, ce.p2) <= TOL; })) return;
+            if (segSeg(P3(cd.p1.x, 0, cd.p1.z), P3(cd.p2.x, 0, cd.p2.z), P3(ce.p1.x, 0, ce.p1.z), P3(ce.p2.x, 0, ce.p2.z)) < 2 * rS) sobre++;
+          });
+        });
+        return { P: Pv, nota: pc.length * 1000 + arr(Pv.semCaminho).length * 1000 + (Pv.baixa ? 1e6 : 0) + (Pv.faltaMax > 1 / CASAS ? 1e5 : 0) + sobre * 50 + curtas + Math.min(perto, 99) / 1000 };   // hid:ok pesos de ordenação da nota (lexicográfico: baixa > falta > nº de peças), não são cálculo de engenharia
       }
       var ultimaV = null, nV = [];
       for (var tv = 0; tv < variantes.length; tv++) {
@@ -1244,8 +1292,8 @@
       });
       if (yAlvoEst != null) yAlvoEst = r4(Math.ceil(yAlvoEst / GEO_BAR.passoSubir - EPS) * GEO_BAR.passoSubir);   /* múltiplo de 5 cm, para cima */
     }
-    var daPlanoR = PlR && !PlR.baixa && !PlR.colunaFalha && soCol(PlR.folhas) === soCol(Pl.folhas) && PlR.faltaMax < -GEO_BAR.descidaMin;
-    if (daPlanoR || (yAlvoEst != null && yAlvoEst < cx.S.y - GEO_BAR.descidaMin)) {
+    var daPlanoR = PlR && !PlR.baixa && !PlR.colunaFalha && soCol(PlR.folhas) === soCol(Pl.folhas) && PlR.faltaMax < -descidaMontavel(dnSaida);
+    if (daPlanoR || (yAlvoEst != null && yAlvoEst < cx.S.y - descidaMontavel(dnSaida))) {
       var yAlvo = daPlanoR ? r4(PlR.y0 + PlR.faltaMax) : yAlvoEst, At = P3(A.x, cx.S.y, A.z), Ab = P3(A.x, yAlvo, A.z);
       var cT = conflito(At, Ab, rS, function (Tq) { return Tq.volume && Tq.id === cx.id; });
       if (!cT) {
@@ -1276,7 +1324,7 @@
         function serve(Px) { return Px && !Px.baixa && !Px.colunaFalha && soCol(Px.folhas) >= Math.max(nF, daPlanoR ? 0 : 1) && Px.semCaminho.length <= nSC && Px.colunasFora.length <= nCF && !(Px.faltaMax > 1 / CASAS); }
         for (var iV = 0; iV < 2 && !plOk; iV++) {   // hid:ok contornando o esgoto; sem contorno, o plano de antes
         if (iV) { if (!usouSob) break; contorna = false; yTent = yAlvo; novos = baseTopo.slice(); }
-        for (var iT = 0; iT < MAX_TENT && yTent < cx.S.y - GEO_BAR.descidaMin + EPS; iT++) {
+        for (var iT = 0; iT < MAX_TENT && yTent < cx.S.y - descidaMontavel(dnSaida) + EPS; iT++) {
           Ab2 = P3(A.x, yTent, A.z);
           if (iT > 0) novos = baseTopo.slice();   /* sem a árvore da tentativa anterior (ela mesma barrava a nova descida) */
           if (iT > 0 && conflito(At, Ab2, rS, function (Tq) { return Tq.volume && Tq.id === cx.id; })) break;
@@ -1307,13 +1355,13 @@
         var minX = A.x, maxX = A.x, minZ = A.z, maxZ = A.z;
         lista.forEach(function (q) { minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minZ = Math.min(minZ, q.z); maxZ = Math.max(maxZ, q.z); });
         var yLaje = -Infinity;
-        Ap.lajes.forEach(function (L) { if (L.topo < cx.S.y - GEO_BAR.descidaMin && L.x1 >= minX && L.x0 <= maxX && L.z1 >= minZ && L.z0 <= maxZ) yLaje = Math.max(yLaje, L.topo); });
+        Ap.lajes.forEach(function (L) { if (L.topo < cx.S.y - descidaMontavel(dnSaida) && L.x1 >= minX && L.x0 <= maxX && L.z1 >= minZ && L.z0 <= maxZ) yLaje = Math.max(yLaje, L.topo); });
         if (yLaje > -Infinity) {
           var melhorD = null, At3 = P3(A.x, cx.S.y, A.z);
           /* B2b (06/11/2026, Casa 487): os planos SOBRE as vigas que sobem acima da laje (a VT, a VK: o barrilete passa por cima, nunca as fura) —
              tentados depois dos planos rentes à laje, do mais baixo para o mais alto, abaixo da caixa */
           var planosF5 = GEO_BAR.entreforroSobe.map(function (fa) { return { y: r4(yLaje + rS + APOIO + fa), fa: fa }; });
-          arr(obst.vigas).forEach(function (v) { var tv = num(v.topo, 0), yv = r4(tv + rS + APOIO + FOLGA_LIMITE * 2); if (tv > yLaje + EPS && yv < cx.S.y - GEO_BAR.descidaMin && Math.max(v.p1.x, v.p2.x) >= minX - 1 && Math.min(v.p1.x, v.p2.x) <= maxX + 1 && Math.max(v.p1.z, v.p2.z) >= minZ - 1 && Math.min(v.p1.z, v.p2.z) <= maxZ + 1 && !planosF5.some(function (q) { return Math.abs(q.y - yv) < 0.01; })) planosF5.push({ y: yv, fa: r4(yv - yLaje - rS - APOIO), sobreViga: v.id }); });   // hid:ok 1 m de margem da caixa das esperas; 1 cm = o mesmo plano
+          arr(obst.vigas).forEach(function (v) { var tv = num(v.topo, 0), yv = r4(tv + rS + APOIO + FOLGA_LIMITE * 2); if (tv > yLaje + EPS && yv < cx.S.y - descidaMontavel(dnSaida) && Math.max(v.p1.x, v.p2.x) >= minX - 1 && Math.min(v.p1.x, v.p2.x) <= maxX + 1 && Math.max(v.p1.z, v.p2.z) >= minZ - 1 && Math.min(v.p1.z, v.p2.z) <= maxZ + 1 && !planosF5.some(function (q) { return Math.abs(q.y - yv) < 0.01; })) planosF5.push({ y: yv, fa: r4(yv - yLaje - rS - APOIO), sobreViga: v.id }); });   // hid:ok 1 m de margem da caixa das esperas; 1 cm = o mesmo plano
           planosF5.sort(function (p, q) { return (p.sobreViga ? 1 : 0) - (q.sobreViga ? 1 : 0) || (p.sobreViga ? p.y - q.y : 0); });
           planosF5.forEach(function (pl) {
             if (melhorD && melhorD.todas) return;
@@ -1345,7 +1393,7 @@
       if (nNFd && nCon0 < nNFd) {
         var yTopE = Math.max.apply(null, lista.filter(function (q) { return !q.fonte; }).map(function (q) { return q.y; })) + mNo + folga;
         var melhorP = null, Atd = P3(A.x, cx.S.y, A.z);
-        for (var yP = r4(cx.S.y - 0.1); yP >= yTopE - EPS && (!melhorP || melhorP.n < nNFd); yP = r4(yP - 0.1)) {   // hid:ok passo de 10 cm entre os planos tentados (critério RA)
+        for (var yP = r4(cx.S.y - Math.max(0.1, descidaMontavel(dnSaida))); yP >= yTopE - EPS && (!melhorP || melhorP.n < nNFd); yP = r4(yP - 0.1)) {   // hid:ok passo de 10 cm entre os planos tentados (critério RA)
           var Abd = P3(A.x, yP, A.z);
           if (conflito(Atd, Abd, rS, function (Tq) { return Tq.volume && Tq.id === cx.id; })) break;   /* a descida esbarra: nada mais abaixo serve */
           var Pd = planejarCom(yP, baseTopo.concat([{ a: Atd, b: Abd, r: rS, sistema: "agua_fria", id: "tomada" }]), true);
@@ -1724,6 +1772,21 @@
           }
         });
       }
+      }
+      if (!TEL.length && !escolha) {
+        /* ⚠ SEM CAMINHO RETO ATÉ A FACHADA (27/12/2026, casa popular): uma ventilação a 7 cm da linha tirava o único caminho da limpeza, e a caixa d'água ficava sem dreno. Sai pelo lado
+           livre da caixa e vira uma vez, para a fachada mais perto */
+        dirsT.forEach(function (d3v) {
+          var RfL = Rface + r, PcL = P3(cx.c.x + d3v.x * RfL, y0s, cx.c.z + d3v.z * RfL);
+          [0.35, GEO_BAR.afastaL, 1.2].forEach(function (af) {   // hid:ok três afastamentos da caixa antes da curva (o joelho e o registro cabem no menor)
+            var ML = P3(PcL.x + d3v.x * af, y0s - decl1 * af, PcL.z + d3v.z * af);
+            [{ x: -d3v.z, z: d3v.x }, { x: d3v.z, z: -d3v.x }].forEach(function (dL) {
+              var LhL = Math.max(GEO_BAR.saidaLivre, distFace(dL) + GEO_BAR.saidaLivre), F1 = P3(ML.x + dL.x * LhL, ML.y - decl1 * LhL, ML.z + dL.z * LhL), F2 = P3(F1.x, F1.y - GEO_BAR.quedaLivre, F1.z);
+              if ((escolha && af + LhL >= escolha.L - EPS) || conflitoLivre(PcL, ML, r, ignCaixa) || conflitoLivre(ML, F1, r, null) || conflito(F1, F2, r, null, true)) return;
+              escolha = { d: d3v, dF: dL, Pc: PcL, M: ML, P1: F1, P2: F2, tel: null, L: af + LhL };
+            });
+          });
+        });
       }
       if (TEL.length && !escolha) {
         /* nenhum telhado abaixo em nenhuma direção: a saída livre de sempre (a face mais perto) e a pendência diz */
@@ -2306,9 +2369,21 @@
     while (arr(estado.familias).some(function (f) { return String(f.id) === id; })) { nId++; id = "caixa" + nId; }
     opF = { op: "familia", id: id, famId: "hid-caixa-dagua", tipoId: esc.t.id, x: r4(pos.x), y: yb, z: r4(pos.z), rotY: r4(rot), inst: {} };
     subiu = 0;
+    /* ⚠ A CAIXA COLADA NAS ESPERAS (27/12/2026, banheiro sem o cômodo desenhado): apoiada rente ao forro, a saída ficava a 8 cm das esperas, o nó e o registro da coluna não cabiam, nada ligava e, sem
+       ligação, a conta da pressão não pedia altura: a caixa era só "proposta" e o banheiro ficava sem água. Sobe de 25 em 25 cm até ligar; se não ligar em 1 m, a altura não é o problema: fica embaixo */
+    function subirAteLigar() {
+      var y0 = opF.y;
+      for (var h = SOBE_LIGAR; h <= SOBE_LIGAR_MAX + EPS; h += SOBE_LIGAR) {
+        opF.y = r4(y0 + h);
+        var tL = arr(e.ops).concat([{ op: "lote", id: "previa-oferta", ops: [opF] }]);
+        if (montar({ estado: BE.aplicar(tL), avaliarFam: avaliarFam, ops: tL, parametros: e.parametros, caixa: id, pressao: false, oferta: false }).ligadas) { subiu = r4(h); return true; }
+      }
+      opF.y = y0; return false;
+    }
     for (var it = 0; it < GEO_BAR.iteracoesOferta; it++) {
       var todos = arr(e.ops).concat([{ op: "lote", id: "previa-oferta", ops: [opF] }]), est1 = BE.aplicar(todos);
       var R = montar({ estado: est1, avaliarFam: avaliarFam, ops: todos, parametros: e.parametros, caixa: id, pressao: true, oferta: false });
+      if (!it && !R.ligadas && subirAteLigar()) continue;
       var cxR = R.caixas.filter(function (c) { return c.id === id; })[0], d = 0;
       if (cxR && cxR.subir) d = cxR.subir;
       else if (R.pressao.length && R.pressao[0].subir) d = R.pressao[0].subir;

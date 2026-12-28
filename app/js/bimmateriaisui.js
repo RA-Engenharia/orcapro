@@ -72,7 +72,10 @@
     obraKey: function () { try { return String((global.Gestao && global.Gestao._bimSel) || (B() && B().obraAtual && B().obraAtual()) || "geral"); } catch (e) { return "geral"; } },
     _eid: function () { try { return global.Auth && global.Auth.empresaId ? global.Auth.empresaId() : null; } catch (e) { return null; } },
     _store: function () { return global.Store && this._eid() ? global.Store : null; },
+    /* o visor do link não tem a obra: usa os materiais que viajaram com o modelo (js/rvnativo.js) */
+    _doLink: null,
     lista: function () {
+      if (this._doLink) return this._doLink.map(function (r) { var o = M().normalizar(r); o.id = r.id; return o; });
       var ob = this.obraKey();
       if (this._cache && this._cache.k === ob) return this._cache.l;
       var S = this._store(), l = null, Mm = M();

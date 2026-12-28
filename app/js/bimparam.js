@@ -1973,6 +1973,12 @@
       escrita: d.formula ? null : (d.lado === "tipo" ? "ajustarTipo.valores.param:" + d.id : "marcar.params." + d.id), revit: null, formula: d.formula
     });
   }
+  /* quem criou a família (js/famautoria.js), em Dados de identidade: a de fábrica sai "NativBIM / Rogério Souza"; vai ao IFC. Só leitura: a autoria é da família, não da peça */
+  function defAutoria(id, nome, campo, prop) {
+    return congelar({ id: id, nome: nome, grupo: "Dados de identidade", lado: "tipo", dado: "texto", un: "", leitura: true, fonte: "autoria", campo: campo, calc: null, faixa: null, padrao: null, opcoes: null,
+      casas: null, ifc: { pset: "OrcaPRO_Identidade", prop: prop }, orc: null, tabela: true, filtro: false, identificador: false, escrita: null, revit: null });
+  }
+  var DEFS_AUTORIA = [defAutoria("ORCAPRO_FAMILIA_CRIADA_NO", "Criada no", "app", "CriadaNo"), defAutoria("ORCAPRO_FAMILIA_CRIADOR", "Criador", "criador", "Criador")];
   /* os parâmetros PRÓPRIOS da família (o que ela declara), no grupo dela */
   function defsDaFamilia(fam) {
     return arr(fam && fam.parametros).filter(function (p) { return p && nomeValido(p.nome) && !FAM_MAPEADOS[String(p.nome).toLowerCase()]; }).map(function (p) {
@@ -2043,6 +2049,7 @@
       } else if (def.lado === "tipo") { var tv2 = x.tipo && x.tipo.valores; v = tv2 && temChave(tv2, "param:" + def.campo) ? tv2["param:" + def.campo] : def.padrao; }
       else { var pr = x.el && x.el.params; v = pr && temChave(pr, def.campo) ? pr[def.campo] : def.padrao; }
     } else if (def.fonte === "familia") v = x.av && x.av.valores && temChave(x.av.valores, def.campo) ? x.av.valores[def.campo] : null;
+    else if (def.fonte === "autoria") v = x.autoria && x.autoria[def.campo] ? x.autoria[def.campo] : null;
     return v === undefined ? null : v;
   }
   /* P1-D: o valor veio do que o USUÁRIO gravou (na op, no tipo, no projeto,
@@ -2181,7 +2188,10 @@
         }
         if (p.categoria === "patamar" && p.sub && A) x.subArea = Math.abs(A.areaSinal(arr(p.sub.pts).map(function (q) { return [q.x, q.z]; })));
         var extra = (defsProj[p.categoria] || []).slice();
-        if (p.origem === "familia" && typeof deps.familia === "function") extra = extra.concat(defsDaFamilia(deps.familia(c.famId)));
+        if (p.origem === "familia" && typeof deps.familia === "function") {
+          var famDef = deps.familia(c.famId), FAu = famDef ? dep("FamAutoria", "./famautoria.js") : null;
+          extra = extra.concat(defsDaFamilia(famDef)); if (FAu) { x.autoria = FAu.de(famDef); extra = extra.concat(DEFS_AUTORIA); }
+        }
         /* P1-acab: a mesma conta com a RÉGUA DO ORÇAMENTO (BimEdit.medidasDe de 4 casas e
            o arredondamento de sempre nos derivados) — só nas definições com `orc` */
         var xOrc = null;

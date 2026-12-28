@@ -789,6 +789,15 @@
            até o pé; o pé fica no nível do piso (peça "espera_maquina") e dele o Ligar ambiente traça o ramal até a caixa sifonada. A boca (ponta aberta) está no plano da face. */
         /* a perna lateral sai do CRITÉRIO de afastamento (água × esgoto, livre): metade dos dois DN + o afastamento — o esgoto DN 50 ao lado do tubo de água da torneira sem se cruzarem */
         var trAFm = K.ops.filter(function (o) { return o.op === "trecho" && o.sistema === "agua_fria"; })[0], dnAFm = num(trAFm && trAFm.dn, 0) || num((porSis(cs, "agua_fria") || {}).dn, 0), lat = r4((num(dnM.dn, 50) + dnAFm) / 2000 + geo(par, "afastamento"));
+        /* ⚠ O LADO DA ESPERA (27/12/2026, "por que aquele tubo está descendo ali?"): sempre à esquerda da torneira, a descida ficava ENTRE a máquina e o tanque e o ramal de água que
+           passa pelos dois a atravessava (quatro das sete plantas de prova). A espera fica do lado oposto ao aparelho de água mais perto na mesma parede; sem vizinho, à esquerda, como antes */
+        var viz = null; arr(estado.familias).forEach(function (o) {
+          if (!o || String(o.id) === String(fi.id) || Math.abs(num(o.y, 0) - num(fi.y, 0)) > 1.5 || !tipoDaFamilia(o.famId, o.tipoId)) return;   // hid:ok 1,50 m: o mesmo pavimento
+          var ox = num(o.x, 0) - num(fi.x, 0), oz = num(o.z, 0) - num(fi.z, 0), tg = mundo(fi, 1, 0, 0), ld = ox * (tg.x - num(fi.x, 0)) + oz * (tg.z - num(fi.z, 0)), pr = Math.sqrt(Math.max(0, ox * ox + oz * oz - ld * ld));
+          if (pr > 0.6 || Math.abs(ld) < 0.2 || Math.abs(ld) > 3) return;   // hid:ok na mesma parede (0,60 m) e a até 3 m ao longo dela
+          if (!viz || Math.abs(ld) < Math.abs(viz)) viz = ld;
+        });
+        if (viz != null && viz < 0) lat = -lat;
         var nM = n, d0M = refPt ? faceReal(refPt, refPt.parede) : 0, o0 = mundo(fi, -lat, 0, 0);
         var pF = { x: r4(o0.x + nM.x * d0M), y: 0, z: r4(o0.z + nM.z * d0M) };
         var HNm = dep("HidNivel", "./hidnivel.js"), yPe = piso; if (HNm) yPe = HNm.em(estado, pF, piso, par).y;

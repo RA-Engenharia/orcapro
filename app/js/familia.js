@@ -537,6 +537,7 @@
           var x = p.v[q], z = p.v[q + 2];
           g.v.push(rot ? Math.round((x * c + z * sn) * 1e6) / 1e6 : x, p.v[q + 1], rot ? Math.round((-x * sn + z * c) * 1e6) / 1e6 : z);
         }
+        if (p.esc) { if (!g.esc) { g.esc = []; for (q = 0; q < i0; q++) g.esc.push(0); } g.esc.push.apply(g.esc, p.esc); } else if (g.esc) for (q = 0; q < p.v.length / 3; q++) g.esc.push(0);   /* sombra de contato por vértice (js/hidlouca.js), quando a forma tem */
         for (q = 0; q < p.f.length; q++) g.f.push(p.f[q] + i0);
         g.volume += p.volume; g.partes.push(p.id);
         return g;
@@ -551,7 +552,8 @@
       /* PEÇA INTERNA (15/12/2026: sifão e cesto da caixa de gordura Tigre): existe no 3D, mas a planta não a desenha — a tampa cobre */
       if (g.interno) o.interno = true;
       if (g.marca) { o.marca = g.marca; o.uv = g.uv; }
-      o.lod = gl.map(function (x) { var h = x.gs[k]; return h ? { v: h.v, f: h.f } : { v: [], f: [] }; });
+      if (g.esc) o.esc = g.esc;
+      o.lod = gl.map(function (x) { var h = x.gs[k]; return h ? (h.esc ? { v: h.v, f: h.f, esc: h.esc } : { v: h.v, f: h.f }) : { v: [], f: [] }; });
       return o;
     });
   }

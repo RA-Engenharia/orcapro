@@ -57,6 +57,7 @@
     cobrimentoParede: 0.015,   // hid:ok argamassa sobre o tubo embutido, de cada lado
     afastamento: 0.10,         // hid:ok água × esgoto/ventilação/elétrica, livre entre geratrizes (o mesmo do HidRota)
     folgaCruzamento: 0.03,     // hid:ok água quente que CRUZA a ventilação: só a folga física (a mesma do traçado: HidRota GEO.folga, usada em js/hidaqtraco.js:157)
+    tocoLouca: 0.10,           // hid:ok descida ou toco do esgoto de uma louça: até 10 cm em planta (o STUB_PROPRIO do HidRota)
     distParede: 0.60,          // hid:ok tubo "no meio do cômodo": mais longe que isto de qualquer parede
     compMinLeitura: 1.0,       // hid:ok trecho curto (≤ 1 m) não conta como "atravessa o cômodo"
     desvioMax: 0.60,           // hid:ok um "dente" (sai e volta) de até 60 cm é desvio a conferir
@@ -76,6 +77,7 @@
     barra: 6.0                 // hid:ok barra comercial (m): emenda em reta mais longa que isto é a luva da barra
   };
   /* a nota: quanto cada gravidade tira de 100; com qualquer DURA a nota não passa do teto */
+  var RAIO_CORPO = 0.16;   // hid:ok o tubo que termina no corpo da caixa sifonada ou do ralo (o corpo maior tem 15 cm)
   var TOL_FOLGA = 0.002;   // hid:ok 2 mm de arredondamento nas folgas (o motor aceita o limite com 1 mm de sobra)
   var GEO_DN_RUIDO = 75;   // hid:ok DN a partir do qual o esgoto embutido é ramal de bacia/tubo de queda (ruído forte)
   var NOTA = { dura: 20, alerta: 5, sugestao: 2, tetoComDura: 40 };   // hid:ok pesos da nota (não é norma)
@@ -587,6 +589,8 @@
       T.forEach(function (t) {
         /* a LIGAÇÃO DO PRÓPRIO APARELHO (a descida atrás da coluna do lavatório, o toco curto): a regra do motor (HidRota) */
         if (Hr && Hr.ligacaoDoProprioAparelho && proprios.length) { var lig = false; try { lig = Hr.ligacaoDoProprioAparelho(v, t, proprios, t.r, G.tolNo / 5); } catch (eL) {} if (lig) return; }   // hid:ok casca de 2 mm
+        /* a ligação de outra louça que sai da parede atrás desta (a bacia ao lado da ducha): a mesma regra do motor */
+        if (Hr && Hr.tocoNoPontoFixo && Hr.tocoNoPontoFixo(t, v, todosPts.filter(function (q) { return proprios.indexOf(q) < 0; }))) return;
         if (linha && sisV[t.sistema] && (pontoNoVolume(v, t.p1, G.tolNo) || pontoNoVolume(v, t.p2, G.tolNo))) return;
         /* 24/12/2026: a saída, o extravasor e a limpeza da PRÓPRIA caixa d'água nascem na flange dela e correm para FORA: o volume da caixa é o retângulo em volta do corpo
            redondo, com a boia e os adaptadores, e a boca fica dentro dele. O tubo que volta para dentro (a ponta final mais perto do centro que a inicial) continua reprovado. */
@@ -654,10 +658,12 @@
       /* v3-aq (06/11/2026): os 10 cm são critério de projeto (sem norma) de tubos em PARALELO. No CRUZAMENTO da água quente com a ventilação (o ar
          não pinga) vale a folga física que o traçado já usa — js/hidaqtraco.js:157 (`paralelos`, 45°): abaixo dela continua acusando */
       var minAf = G.afastamento;
-      if (w.sistema === "agua_quente" && e.sistema === "ventilacao") {
+      if (e.sistema === "ventilacao") {   /* 27/12/2026: a água FRIA também (o ramal que leva a ventilação de uma cuba até a outra subida cruza a prumada de água) */
         var uw = { x: w.p2.x - w.p1.x, y: w.p2.y - w.p1.y, z: w.p2.z - w.p1.z }, ue = { x: e.p2.x - e.p1.x, y: e.p2.y - e.p1.y, z: e.p2.z - e.p1.z }, Lw = Math.sqrt(uw.x * uw.x + uw.y * uw.y + uw.z * uw.z), Le = Math.sqrt(ue.x * ue.x + ue.y * ue.y + ue.z * ue.z);
         if (Lw > EPS && Le > EPS && Math.abs(uw.x * ue.x + uw.y * ue.y + uw.z * ue.z) / (Lw * Le) < Math.SQRT1_2) minAf = G.folgaCruzamento;
       }
+      /* a água deitada que passa POR CIMA do topo da descida (ou do toco) do esgoto de uma louça: ramal baixo, a mesma regra do motor (HidRota sobreADescida) */
+      if (w.sistema === "agua_fria" && e.sistema === "esgoto" && w.horiz && d2(e.p1, e.p2) <= G.tocoLouca && Math.min(w.p1.y, w.p2.y) - w.r > Math.max(e.p1.y, e.p2.y)) minAf = G.folgaCruzamento;
       if (dd < minAf - TOL_FOLGA) add("interferencia.afastamento", [w.id, e.id], ptEm(w.p1, w.p2, 1 / 2), "A " + quem(w) + " está a " + fcmFalta(Math.max(0, dd), minAf) + " cm " + (e.sistema === "ventilacao" ? "da " : "do ") + quem(e) + " (mínimo livre " + fcm(minAf) + " cm).");
     }
 
@@ -1044,6 +1050,14 @@
         return k.x >= Math.min(l.x0, l.x1) - EPS && k.x <= Math.max(l.x0, l.x1) + EPS && k.z >= Math.min(l.z0, l.z1) - EPS && k.z <= Math.max(l.z0, l.z1) + EPS && tp <= num(k.y, 0) + EPS && tp - e < num(k.y, 0);
       }).sort(function (a, b) { return num(b.topo, 0) - num(a.topo, 0); })[0];
       if (!sob || !(num(sob.topo, 0) - base > TOL_FOLGA)) return;
+      /* ⚠ ESGOTO NO FORRO DE BAIXO (27/12/2026): quando todo tubo ligado no corpo corre abaixo do fundo da laje, a peça ATRAVESSA a laje por um furo previsto (caixa sifonada de andar, com
+         o ramal no forro). Não é rebaixo raso: é a execução normal, e o que o projeto deve dizer é o furo. Tubo dentro da espessura da laje continua proibido */
+      var fundoL = num(sob.topo, 0) - num(sob.espessura, 0), noCorpo = [];
+      T.forEach(function (t) { if (!/^(esgoto|pluvial)/.test(txt(t.sistema))) return; [t.p1, t.p2].forEach(function (p) { if (d2(p, k) <= RAIO_CORPO && p.y <= num(k.y, 0) + EPS && p.y >= base - RAIO_CORPO) noCorpo.push(p.y + num(t.r, 0)); }); });
+      if (noCorpo.length && Math.max.apply(null, noCorpo) <= fundoL + EPS) {
+        add("estrutura.laje", [k.id], { x: k.x, y: num(sob.topo, 0), z: k.z }, "O corpo da " + (k.peca === "caixa_sifonada" ? "caixa sifonada" : "ralo") + " " + k.id + " atravessa a laje " + sob.id + " em (" + f2(k.x) + "; " + f2(k.z) + "), com o ramal no forro de baixo: preveja o furo na fôrma.", { obstaculo: sob.id, corrigir: { tipo: "rt", ids: [k.id], texto: R["estrutura.laje"].corrigir } });
+        return;
+      }
       k.troca = arr(k.alternativas).filter(function (a) { return num(a.base, -INF) >= num(sob.topo, 0) + TOL_FOLGA; })[0] || null;
       var fundo = num(sob.topo, 0) - base, nome = k.peca === "caixa_sifonada" ? "caixa sifonada" : "ralo";
       add("caixa.laje", [k.id], { x: k.x, y: base, z: k.z }, "O corpo da " + nome + " " + k.id + " desce até a cota da tubulação (fundo a " + f2(base) + " m) e entra " + fcm(fundo) + " cm na laje " + sob.id + " (topo a " + f2(num(sob.topo, 0)) + " m): o rebaixo é raso para esta peça" + (k.troca ? "; a " + k.troca.rotulo + " (saída mais baixa no corpo) cabe" : "") + ".",
@@ -1322,7 +1336,7 @@
   function ctxEncaixe(ctx) {
     var B = BI(), HE = dep("HidEncaixe", "./hidencaixe.js"), HG = dep("HidGeo", "./biminstgeo.js"); if (!B || !HE || !HG || !HE.passantes) return null;
     var trs = arr(ctx.estado && ctx.estado.instalacoes && ctx.estado.instalacoes.trechos).map(function (t) { var o = B.opDoTrecho(t); if (t.tomada != null) o.tomada = t.tomada; return o; });
-    return { HE: HE, trs: trs, c: { BimInst: B, HidGeo: HG, avaliarFam: ctx.avaliarFam, familias: arr(ctx.estado && ctx.estado.familias), pecas: arr(ctx.estado && ctx.estado.instalacoes && ctx.estado.instalacoes.pecas) } };
+    return { HE: HE, trs: trs, c: { BimInst: B, HidGeo: HG, avaliarFam: ctx.avaliarFam, familias: arr(ctx.estado && ctx.estado.familias), pecas: arr(ctx.estado && ctx.estado.instalacoes && ctx.estado.instalacoes.pecas).map(function (k) { var o = {}; Object.keys(k).forEach(function (q) { o[q] = k[q]; }); return o; }) } };
   }
   function passantesDoEstado(ctx) { var X = ctxEncaixe(ctx); return X ? X.HE.passantes(X.trs, X.c) : []; }
   function corrigirTomada(ctx, a) {

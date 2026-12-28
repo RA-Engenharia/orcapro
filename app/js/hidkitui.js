@@ -1280,11 +1280,40 @@
          passoSeed e o fechamento virou concluir(). O planejar() de sempre roda tudo de uma vez; com opcoes._passos devolve os passos e o
          planejarPassos chama UM aparelho por vez, devolvendo a tela entre eles. Cada passo usa o est2/todos deixados pelo anterior (a ordem
          é a mesma do laço), então o resultado é o MESMO do planejar de uma vez (tools/test-hid-ta-passos.js). */
+      /* ⚠ O CÔMODO DESVIA DO VIZINHO NA HORA (27/12/2026, casa com a pia e o tanque um de cada lado da mesma parede): o ramal do tanque atravessava a descida da pia e só a conferência do
+         fim acusava; aí o plano INTEIRO era refeito, quando dava tempo. Aqui só este cômodo é refeito, com os tubos cruzados como volume proibido (parâmetro desviarTubos, o mesmo das
+         tentativas). Fica o refeito se cruza menos tubos e não ganha pendência; senão, o de antes. */
+      function choquesDe(R) {
+        var HCf = dep("HidConflito"); if (!HCf && typeof require === "function") { try { HCf = require("./hidconflito.js"); } catch (eHc) { HCf = null; } }   /* Node (testes): o motor pelo require */
+        if (!HCf || !HCf.entreTubos || !R || !R.ok || !arr(R.ops).length) return [];
+        var meus = {}; (function ach(L) { arr(L).forEach(function (o) { if (!o) return; if (o.op === "lote") ach(o.ops); else if (o.op === "trecho") meus[String(o.id)] = 1; }); })(R.ops);
+        var L = null; try { L = HCf.entreTubos(BE.aplicar(todos.concat([{ op: "lote", id: "previa-desvio", ops: R.ops }])), { novos: meus, avaliarFam: c.avaliarFam }); } catch (eCd) { L = null; }
+        return arr(L).filter(function (x) { return !(meus[String(x.a.id)] && meus[String(x.b.id)]); }).map(function (x) { return String(meus[String(x.a.id)] ? x.b.id : x.a.id); });
+      }
+      function desviarDosVizinhos(R, seed) {
+        var ch = choquesDe(R); if (!ch.length) return R;
+        /* duas saídas, a mais barata fica: passar POR BAIXO (o ramal do piso desce mais 10 cm, sem peça a mais) ou CONTORNAR (os tubos cruzados viram volume proibido).
+           ⚠ Só o contorno dava 26 tubos onde bastavam 18: a nota conta cruzamento, pendência e número de tubos. */
+        var nT = function (X) { return arr(X.ops).filter(function (o) { return o && o.op === "trecho"; }).length; }, nPend0 = arr(R.pendencias).length, melhor = R, nCh = ch.length, nota = ch.length * 10 + nT(R);   // hid:ok pesos da escolha
+        var esg = {}; arr(est2.instalacoes && est2.instalacoes.trechos).forEach(function (t) { if (t.sistema === "esgoto") esg[String(t.id)] = 1; });
+        var tent = [{ desviarTubos: arr(par.desviarTubos).concat(ch) }];
+        if (ch.some(function (id) { return esg[id]; })) tent = [0.1, 0.15, 0.2].map(function (h) { return { cobrimento: num0(par.cobrimento || 0.02) + h }; }).concat(tent);   // hid:ok 2 cm do roteador + 10 cm (dois tubos de esgoto e a folga); com a tomada já funda, 10 cm não mudavam nada: 15 e 20 cm
+        tent.forEach(function (T) {
+          if (!nCh) return;
+          var pD = {}; Object.keys(par).forEach(function (k) { pD[k] = par[k]; }); Object.keys(T).forEach(function (k) { pD[k] = T[k]; });
+          var R2 = null; try { R2 = A.ligar({ estado: est2, avaliarFam: c.avaliarFam, ops: todos, famInst: seed, parametros: pD }); } catch (eDv) { R2 = null; }
+          if (!R2 || !R2.ok || arr(R2.pendencias).length > nPend0) return;
+          var n2 = choquesDe(R2).length, nota2 = n2 * 10 + nT(R2); if (n2 >= ch.length || nota2 >= nota) return;   // hid:ok os mesmos pesos
+          melhor = R2; nCh = n2; nota = nota2;
+        });
+        return melhor;
+      }
       function passoSeed(seed) {
         var M = A.membros(est2, c.avaliarFam, todos, seed, null); if (!M || feitos[M.id]) return; feitos[M.id] = 1;
         /* a pergunta da edição à mão já foi feita no (a0), uma vez por cômodo: "manter" deixa o cômodo como está */
         if (LA.mantidos[M.id] || arr(M.fams).some(function (f) { return LA.mantidosAp[String(f.id)]; })) return;
         var R = A.ligar({ estado: est2, avaliarFam: c.avaliarFam, ops: todos, famInst: seed, parametros: par });
+        R = desviarDosVizinhos(R, seed);
         R._seed = seed;
         ambs.push(R);
         if (R.rota) { nOp = Math.max(nOp, R.rota.opcoes || 1); iOp = Math.max(iOp, R.rota.indice || 0); }
@@ -1319,7 +1348,11 @@
         var ops2 = ops.slice(), novosR = [];
         for (var iA = 0; iA < alvo.length; iA++) {
           var R0 = alvo[iA].R, idsR0 = idsDe(R0.ops);
-          if (ops2.some(function (o) { return R0.ops.indexOf(o) < 0 && cita(o, idsR0); })) return;   /* outra op cita o cômodo: trocá-lo quebraria a referência */
+          /* ⚠ o traçado reescreve a subida do chuveiro com o MESMO nome da do kit (28/12/2026): o registro do kit cita esse nome e o desvio era recusado em todo banheiro com chuveiro. A
+             subida do kit continua no lote sem o cômodo, então a referência não quebra: só conta o nome que nasce no cômodo */
+          var deFora = idsDe(ops2.filter(function (o) { return R0.ops.indexOf(o) < 0; })), soDele = {};
+          Object.keys(idsR0).forEach(function (k) { if (!deFora[k]) soDele[k] = 1; });
+          if (ops2.some(function (o) { return R0.ops.indexOf(o) < 0 && cita(o, soDele); })) return;   /* outra op cita o cômodo: trocá-lo quebraria a referência */
           var pos = ops2.indexOf(R0.ops[0]), semR = ops2.filter(function (o) { return R0.ops.indexOf(o) < 0; });
           var parD = {}; Object.keys(par).forEach(function (k) { parD[k] = par[k]; }); parD.reservasBarrilete = rv;
           var todosD = c.ops.concat([{ op: "lote", id: "previa", ops: semR }]), R2 = null;
@@ -1636,7 +1669,8 @@
         var parVp = U.parametros() || {};
         if (HVP && umPav && parVp.ventiladorPrimario !== false) {
           var rVp = HVP.propor({ estado: BE.aplicar(c.ops.concat([{ op: "lote", id: "previa-vp", ops: ops }])), avaliarFam: c.avaliarFam, parametros: parVp, anteriores: vpAnteriores, esperas: (function () { var m = {}; K.achatar(c.ops.concat(ops)).forEach(function (o) { if (o && o.op === "trecho" && o.id != null) { if (o.esperaOriginal) m[String(o.id)] = o.esperaOriginal; else delete m[String(o.id)]; } }); return m; })() });
-          if (rVp.ok && rVp.ops.length) {
+          if (rVp.ok && rVp.jaExiste) { rVp.ops.forEach(function (o) { ops.push(o); }); if (rVp.texto) avisos.push({ texto: rVp.texto, elementos: rVp.trecho ? [rVp.trecho] : [], acao: null }); }
+          else if (rVp.ok && rVp.ops.length) {
             /* ⚠ a MARCA do cômodo (amb) do subcoletor vem das OPS — o estado não guarda o amb do trecho. Sem ela, o Alinhar/Religar do cômodo
                refazia o subcoletor e deixava o TVP com o pé fora dele (ponta solta; test-bim-alinhar-inst [3], 21/12) */
             var opTom = {}; K.achatar(c.ops.concat(ops)).forEach(function (o) { if (o && o.op === "trecho" && o.id != null) opTom[String(o.id)] = o; });

@@ -52,11 +52,14 @@
     /* ⚠ 17/12/2026 (PDF 13 do Rogério, o 3º seguido SEM PLANTA): "Plantas" desmarcado ficou gravado na memória da obra e o aviso da 1.2.563 passou
        batido. A planta é a folha principal do projeto (a referência começa por ela): a escolha antiga não vale mais — só a gravada com vConj = 3. */
     if (v && v.conjuntos && v.conjuntos.plantas === false && v.vConj !== 3) delete v.conjuntos.plantas;
+    /* ⚠ 27/12/2026: o cálculo no isométrico nascia MARCADO, e toda obra já gerada tem mostrarCalculo = true gravado sem ninguém ter escolhido: mudar só o
+       padrão deixaria a prancha velha igual. Vale o true gravado DEPOIS da mudança (marca vCalc = 1). */
+    if (v && v.mostrarCalculo === true && v.vCalc !== 1) delete v.mostrarCalculo;
     return HP().normalizarConfig(v || {});
   }
   function gravarMemoria(obraKey, cfg, ls) {
     var L = ls || (global.localStorage || null);
-    try { if (L) { var n = HP().normalizarConfig(cfg); n.vChamada = 2; n.vConj = 3; L.setItem(chave(obraKey), JSON.stringify(n)); } return true; } catch (e) { return false; }
+    try { if (L) { var n = HP().normalizarConfig(cfg); n.vChamada = 2; n.vConj = 3; n.vCalc = 1; L.setItem(chave(obraKey), JSON.stringify(n)); } return true; } catch (e) { return false; }
   }
   /* os sistemas que o cálculo trouxe (a tela só oferece o que existe) */
   function sistemasDoResultado(r) {
@@ -217,7 +220,7 @@
       '<label>Escala da planta <select data-hpr="escala">' + ESCALAS.map(function (e) { return '<option value="' + e + '"' + (String(cfg.escala) === e ? " selected" : "") + ">" + (e === "auto" ? "Automática (a maior que cabe)" : "1:" + e) + "</option>"; }).join("") + "</select></label><br>" +
       '<label>Planta <select data-hpr="nivel"><option value="medio"' + (cfg.nivelPlanta !== "baixo" ? " selected" : "") + '>Médio (tubo cheio, conexão branca)</option><option value="baixo"' + (cfg.nivelPlanta === "baixo" ? " selected" : "") + ">Baixo (linha única)</option></select></label><br>" +
       '<label><input type="checkbox" data-hpr="arq"' + marcado(cfg.arquitetura) + "> Arquitetura em meio-tom</label><br>" +
-      '<label><input type="checkbox" data-hpr="calc"' + marcado(cfg.mostrarCalculo !== false) + "> Mostrar o cálculo no isométrico (pressões, UHC)</label><br>" +
+      '<label><input type="checkbox" data-hpr="calc"' + marcado(cfg.mostrarCalculo === true) + "> Vista de cálculo: escrever pressões e UHC no isométrico (na de montagem o cálculo fica na tabela)</label><br>" +
       '<label><input type="checkbox" data-hpr="cf"' + marcado(cfg.cotaFundo !== false) + "> Cota de fundo (CF) nas caixas e pontas do esgoto, relativa ao piso acabado</label><br>" +
       '<label><input type="checkbox" data-hpr="etqtela"' + marcado(cfg.etiquetasTela !== false) + "> Usar na planta as etiquetas de tubo postas na planta da tela (texto e lugar)</label><br>" +
       '<label><input type="checkbox" data-hpr="produto"' + marcado(cfg.chamadaProduto === true) + "> Chamada com o nome do produto nos registros (fabricante e descrição do catálogo)</label></fieldset>";

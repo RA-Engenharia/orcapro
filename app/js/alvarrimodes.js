@@ -6,6 +6,7 @@
  *   AlvArrimoDes.modos(R) / mapa(R, op)  → mapas em cores   op = { modo, parede, caso, w, h }
  *   AlvArrimoDes.ferros(R)               → [{ n, texto }] a lista N1, N2… usada no corte, na folha e no memorial
  *   AlvArrimoDes.prancha(R, op)          → { ok, folhas, avisos } no mesmo formato do caderno (js/alvcaderno.js), pronta para PDF e DXF
+ *   AlvArrimoDes.armadura(R, planta)     → { paredes: [texto], base: texto } o mesmo ferro, barra a barra, no formato do js/bimarmadura.js (o que se vê em 3D)
  * Teste: node tools/test-alvarrimoui.js
  * ===================================================================== */
 (function (global) {
@@ -21,6 +22,13 @@
   function MP() { return dep("AlvMapa", "./alvmapa.js"); }
   var FERRO = "#c0392b", FERRO2 = "#1463C7", CONC = "#cfd4da", BLOCO = "#e6dfd0", CAN = "#9fd3d0", TERRA = "#dcc7a2", AGUA = "#8fc3ea", TRACO = "#14233B";
   function furado(b) { return b && b.ok; }
+  /* medidas do desenho que o 3D repete (m): a espera encosta ao lado da barra da parede e o gancho dela deita acima do cobrimento do fundo */
+  var Y_ESP = 0.016, FOLGA_ESP = 0.004, PE_V = 0.01, TOPO_V = 0.04, PONTA_H = 0.03, PRIM_V = 0.1, PRIM_DIST = 0.03;
+  /* o gancho da espera: para o lado maior da sapata (ou para dentro do tanque). Um lugar só: o detalhe do pé e o modelo não podem discordar */
+  function ganchoEspera(R) {
+    var g = R.base.g, tq = R.e.tanque, lado = tq ? 1 : (g.bt >= g.bp ? 1 : -1);
+    return { lado: lado, comp: Math.min(0.3, lado > 0 ? (tq ? 0.55 : Math.min(g.bt, 0.55)) - 0.08 : (tq ? g.aba : Math.min(g.bp, 0.3)) - 0.05) };
+  }
 
   /* ---------------------------------------------------------------- a lista dos ferros. "fora" = lado de onde vem o empuxo da terra; no reservatório, o lado de fora */
   function ferros(R) {
@@ -106,7 +114,7 @@
     L.push({ t: "ret", x: -0.03, y: -hB - 0.05, w: B + 0.06, h: 0.05, f: "#efeadd", p: 0.13 }); L.push({ t: "ret", x: 0, y: -hB, w: B, h: hB, f: CONC, p: 0.5 });
     for (k = 0; k < topo / 0.2 - 0.01; k++) { L.push({ t: "ret", x: bp, y: k * 0.2 + 0.01, w: t, h: 0.19, f: BLOCO, p: 0.25 }); L.push({ t: "ret", x: bp + 0.028, y: k * 0.2, w: t - 0.056, h: 0.2, f: "#d3d7dc", p: 0.13 }); }
     [["cima", -cob, 1], ["baixo", -hB + cob, -1]].forEach(function (q) { var a = R.base.ferro[q[0]]; if (!a) return; ln(tq ? cob : cob, q[1], B, q[1], q[2] > 0 ? FERRO : FERRO2, 0.5); ln(cob, q[1], cob, q[1] - q[2] * Math.min(0.18, hB - 2 * cob), q[2] > 0 ? FERRO : FERRO2, 0.5); for (var x = cob + 0.05; x < B - 0.02; x += ((tq ? a : a.dist || a).s) / 100) L.push({ t: "bola", x: x, y: q[1] - q[2] * 0.012, r: 0.0045, cor: q[2] > 0 ? FERRO : FERRO2 }); L.push({ t: "marca", x: B - Math.min(0.2, bt * 0.4 + 0.05), y: q[1], dx: Math.min(0.2, bt * 0.4 + 0.05) + 0.07, dy: q[2] > 0 ? 0.04 : -0.01, s: nm[q[0]], cor: q[2] > 0 ? FERRO : FERRO2 }); });
-    var gd = tq ? 1 : (g.bt >= g.bp ? 1 : -1), pg = Math.min(0.3, gd > 0 ? bt - 0.08 : bp - 0.05), xe = xb - dir * (fi + 0.004); if (pg > 0.05) ln(xe, y0 + 0.016, xe + gd * pg, y0 + 0.016, "#8e44ad", 0.6); ln(xe, y0 + 0.016, xe, lap, "#8e44ad", 0.6); ln(xb, 0.01, xb, topo, f === "fora" ? FERRO : FERRO2, 0.6);
+    var G = ganchoEspera(R), gd = G.lado, pg = G.comp, xe = xb - dir * (fi + FOLGA_ESP); if (pg > 0.05) ln(xe, y0 + Y_ESP, xe + gd * pg, y0 + Y_ESP, "#8e44ad", 0.6); ln(xe, y0 + Y_ESP, xe, lap, "#8e44ad", 0.6); ln(xb, 0.01, xb, topo, f === "fora" ? FERRO : FERRO2, 0.6);
     L.push({ t: "marca", x: xb, y: topo - 0.07, dx: dir * (t * 0.5 + 0.1), dy: 0.02, s: nm["0v" + f], cor: f === "fora" ? FERRO : FERRO2 }); L.push({ t: "tx", x: xt + 0.13, y: lap * 0.42, s: "Espera " + b.texto, al: "E", forte: 1 }); L.push({ t: "lin", a: [xe, lap * 0.42 + 0.01], b: [xt + 0.12, lap * 0.42 + 0.01], cor: TRACO, p: 0.13 });
     L.push({ t: "cota", a: [0, 0], b: [0, lap], off: -1, s: cm(lap) }); L.push({ t: "cota", a: [0, -hB], b: [0, 0], off: -1, s: cm(hB) }); L.push({ t: "cota", a: dir > 0 ? [bp, topo] : [xb, topo], b: dir > 0 ? [xb, topo] : [xt, topo], off: -1, s: cm(b.d) }); if (!tq || t) L.push({ t: "cota", a: [bp, -hB - 0.05], b: [xt, -hB - 0.05], off: 1, s: cm(t) });
     return { L: L, x0: -0.05, x1: B + 0.35, y0: -hB - 0.05, y1: topo + 0.1, titulo: "Pé da parede e espera" };
@@ -200,10 +208,12 @@
     var Q = R.quant; tab("MATERIAIS" + (tq || num(o.comprimento, 0) > 0 ? "" : " POR METRO DE MURO"), [{ t: "ITEM", w: 122 }, { t: "UN", w: 24 }, { t: "QUANTIDADE", w: 44 }], [["BLOCO DE " + cm(o.t) + " CM, fbk " + br(R.classe.fbk, 0) + " MPa (COM 5% DE PERDA)", "un", String(Q.blocos)], ["GRAUTE", "m³", br(Q.graute)], ["CONCRETO fck " + br(num(o.fck, 25), 0) + " MPa", "m³", br(Q.concreto)], ["LASTRO", "m³", br(Q.lastro)], ["FÔRMA", "m²", br(Q.forma, 1)], ["AÇO CA-50", "kg", br(Q.aco, 0)]]);
     return { escala: "INDICADA" };
   }
-  /* [item, calculado, limite, passa] — a mesma lista na tela, na folha e no memorial */
+  /* [item, calculado, limite, passa] — a mesma lista na tela, na folha e no memorial.
+   * ⚠ O deslocamento é o de w.desloc (o final, com a fluência: 2 × o inicial) com o limite da norma. A linha mostrava w.wmax, o inicial, sem limite e
+   *   sempre "passando": a folha dizia metade do que o aviso da mesma conta dizia. Parede em que o ferro não coube não tem deslocamento calculado. */
   function conferencia(R) {
     var l = [], b = R.base, o = R.e, e = b && b.est;
-    R.paredes.forEach(function (w) { var n = R.paredes.length > 1 ? " das paredes " + w.nome : " da parede", v = w.v && w.v[w.face]; if (furado(v)) l.push(["Momento em pé" + n, br(1.4 * w.M[w.face].v, 1) + " kN·m/m", br(v.MRd, 1) + " kN·m/m", 1.4 * w.M[w.face].v <= v.MRd + 1e-6]); v = w.h && w.h[w.face]; if (furado(v) && o.lados === "presos") l.push(["Momento deitado" + n, br(1.4 * w.M[w.face].h, 1) + " kN·m/m", br(v.MRd, 1) + " kN·m/m", 1.4 * w.M[w.face].h <= v.MRd + 1e-6]); if (w.cis) l.push(["Cortante no pé" + n, br(w.cis.tau) + " MPa", br(w.cis.fvd) + " MPa", w.cis.uso <= 1.0005]); if (w.cisLado) l.push(["Cortante no encontro" + n, br(w.cisLado.tau) + " MPa", br(w.cisLado.fvd) + " MPa", w.cisLado.uso <= 1.0005]); if (w.wmax != null) l.push(["Deslocamento" + n, br(w.wmax * 1000, 1) + " mm", "-", true]); });
+    R.paredes.forEach(function (w) { var n = R.paredes.length > 1 ? " das paredes " + w.nome : " da parede", v = w.v && w.v[w.face]; if (furado(v)) l.push(["Momento em pé" + n, br(1.4 * w.M[w.face].v, 1) + " kN·m/m", br(v.MRd, 1) + " kN·m/m", 1.4 * w.M[w.face].v <= v.MRd + 1e-6]); v = w.h && w.h[w.face]; if (furado(v) && o.lados === "presos") l.push(["Momento deitado" + n, br(1.4 * w.M[w.face].h, 1) + " kN·m/m", br(v.MRd, 1) + " kN·m/m", 1.4 * w.M[w.face].h <= v.MRd + 1e-6]); if (w.cis) l.push(["Cortante no pé" + n, br(w.cis.tau) + " MPa", br(w.cis.fvd) + " MPa", w.cis.uso <= 1.0005]); if (w.cisLado) l.push(["Cortante no encontro" + n, br(w.cisLado.tau) + " MPa", br(w.cisLado.fvd) + " MPa", w.cisLado.uso <= 1.0005]); if (w.desloc) l.push(["Deslocamento final" + n, br(w.desloc.w * 1000, 1) + " mm", "máx. " + br(w.desloc.lim * 1000, 1) + " mm", w.desloc.ok]); });
     if (e) { l.push(["Tombamento, fator de segurança", e.fsT >= 99 ? "-" : br(e.fsT), "mín. " + br(o.fsTomb, 1), e.passaT]); l.push(["Deslizamento, fator de segurança", e.fsD >= 99 ? "-" : br(e.fsD), "mín. " + br(o.fsDesliz, 1), e.passaD]); l.push(["Pressão no solo", br(e.sMax, 0) + " kPa", br(o.sigAdm, 0) + " kPa", e.passaS]); }
     else if (b) { l.push(["Pressão no solo, cheio", br(b.sig, 0) + " kPa", br(o.sigAdm, 0) + " kPa", b.sig <= o.sigAdm + 1e-6]); if (b.U > 0) l.push(["Flutuação, vazio", br(b.fsF), "mín. 1,1", b.fsF >= 1.1 - 1e-9]); }
     return l;
@@ -218,7 +228,85 @@
     var tit = R.uso === "reservatorio" ? "RESERVATÓRIO EM BLOCO ESTRUTURAL" : "CONTENÇÃO EM BLOCO ESTRUTURAL", o = {}, k; for (k in op) o[k] = op[k]; o.codigo = op.codigo || "EST-CON";
     return C.folhasDe([{ id: "arrimo", titulo: tit, fn: function (c) { c.arrimo = R; return folha(c, C.CANETA); } }], { avisos: [] }, o, { id: "alvarrimo", nome: tit, notas: function () { return [{ titulo: "NOTAS", numerar: true, itens: ["Medidas em centímetros. Conferir na obra."].concat(notas(R)) }, { titulo: "MATERIAIS", itens: [(R.e.material === "concreto" ? "Bloco de concreto" : "Bloco cerâmico estrutural") + " de " + cm(R.e.t) + " cm, fbk " + br(R.classe.fbk, 0) + " MPa. Prisma oco fpk " + br(R.classe.fpk, 1) + " MPa.", "Argamassa de " + br(R.classe.fa, 0) + " MPa. Graute fgk " + br(R.classe.fgk, 0) + " MPa.", "Concreto fck " + br(num(R.e.fck, 25), 0) + " MPa. Aço CA-50."] }]; } });
   }
-  var X = { corte: corte, elevacao: elevacao, planta: planta, modos: modos, mapa: mapa, ferros: ferros, detalhe: function (R, op) { return pronto(R) ? svg(pecaPe(R), op) : ""; }, conferencia: conferencia, notas: notas, prancha: prancha, pronto: pronto };
+  /* ---------------------------------------------------------------- O FERRO NO LUGAR (27/12/2026: "tudo que tem concreto armado é para colocar a armadura já, como foi
+   * dimensionado, para a gente ver em 3D"). Bitola, passo, posição na seção, comprimento e gancho são os do corte, da elevação e do detalhe do pé: nada é
+   * calculado aqui. planta = o que o editor vai desenhar, em x/z do mundo:
+   *   paredes: [{ p0, p1 (pontas do eixo), esp, k (parede do cálculo), fora: ±1 (de que lado do eixo local está a face "fora"), ini (quanto a elevação
+   *              começa antes de p0), canto (o furo do canto é da parede vizinha) }]
+   *   base: { tipo: "corrida", p0, p1, fora } ou { tipo: "radier", centro, u (direção da medida A) }
+   * ⚠ O ferro da espera vai na BASE (é concretado com ela) e sobe dentro dos furos da parede.
+   * ⚠ NÃO ENTRA o que o cálculo não dimensiona: contraforte, laje de cima, cinta, emenda de barra com mais de 12 m. */
+  function BA() { return dep("BimArmadura", "./bimarmadura.js"); }
+  function emPe(C, s) { var l = [], x; for (x = PRIM_V; x < C - 0.02; x += s) l.push(x); return l; }
+  function iguais(a, b, s) { var l = [], n = Math.max(2, Math.ceil((b - a) / s - 1e-6) + 1), i; for (i = 0; i < n; i++) l.push(a + (b - a) * i / (n - 1)); return l; }
+  /* posições em grupos de passo igual → [{ x, n, p }] */
+  function grupos(l) { var o = [], i = 0; while (i < l.length) { var p = i + 1 < l.length ? l[i + 1] - l[i] : 0, n = 1; while (i + n < l.length && Math.abs(l[i + n] - l[i + n - 1] - p) < 1e-6) n++; o.push({ x: l[i], n: n, p: n > 1 ? p : 0 }); i += n; } return o; }
+  function quadroDe(p0, p1) { var dx = p1[0] - p0[0], dz = p1[1] - p0[1], L = Math.sqrt(dx * dx + dz * dz) || 1, X = [dx / L, dz / L]; return { o: [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2], X: X, Z: [-X[1], X[0]], L: L }; }
+  function mais(a, d, k) { return [a[0] + d[0] * k, a[1] + d[1] * k]; }
+  /* barra em coordenadas do mundo (pts: [[x, y, z]] em m, y a partir do fundo da peça; passo: [x, y, z]) para o referencial da peça F, em mm */
+  function barra(F, fi, tipo, pts, n, passo) {
+    function gira(x, z) { return [x * F.X[0] + z * F.X[1], x * F.Z[0] + z * F.Z[1]]; }
+    var P = pts.map(function (q) { var r = gira(q[0] - F.o[0], q[2] - F.o[1]); return [r[0] * 1000, q[1] * 1000, r[1] * 1000]; }), v = passo ? gira(passo[0], passo[2]) : null;
+    return BA().item(fi, tipo, P, v && n > 1 ? [[n, v[0] * 1000, passo[1] * 1000, v[1] * 1000]] : []);
+  }
+  function armadura(R, planta) {
+    var out = { paredes: [], base: "" }, A = BA(); if (!A || !pronto(R) || !planta) return out;
+    var o = R.e, H = o.H, g = R.base.g, tq = o.tanque, cob = num(o.cob, 4) / 100, hb = g.h, nf = Math.ceil(H / 0.2 - 1e-6), G = ganchoEspera(R), base = [], FB, bq = planta.base;
+    FB = bq.tipo === "radier" ? { o: bq.centro, X: [1, 0], Z: [0, 1] } : quadroDe(bq.p0, bq.p1);
+    arr(planta.paredes).forEach(function (q) {
+      var F = quadroDe(q.p0, q.p1), C = F.L + 2 * num(q.ini, 0), w = R.paredes[q.k || 0], T = num(q.esp, o.t), it = [], X3 = [F.X[0], F.X[1]];
+      function no(lx, y, lz) { var p = mais(mais(F.o, F.X, lx), F.Z, lz); return [p[0], y, p[1]]; }
+      ["fora", "dentro"].forEach(function (f) {
+        var lado = q.fora * (f === "fora" ? 1 : -1), b = w.v[f], h = w.h[f], z, xs, hz, ze, lap, k, passo, linhas;
+        if (furado(b)) {
+          z = lado * (T / 2 - (o.t - b.d)); xs = emPe(C, b.s); if (q.canto) xs = xs.filter(function (x) { return x > o.t && x < C - o.t; });
+          ze = z - lado * (b.fi / 1000 + FOLGA_ESP); lap = num(b.emenda, b.fi * 0.045); hz = tq ? -q.fora : G.lado * q.fora;   /* no muro o +x do detalhe é o lado da terra; no tanque, para dentro */
+          grupos(xs).forEach(function (s) {
+            var lx = s.x - C / 2, dv = [X3[0] * s.p, 0, X3[1] * s.p], pts = [no(lx, hb + lap, ze), no(lx, cob + Y_ESP, ze)];
+            it.push(barra(F, b.fi, "L", [no(lx, PE_V, z), no(lx, H - TOPO_V, z)], s.n, dv));
+            if (G.comp > 0.05) pts.push(no(lx, cob + Y_ESP, ze + hz * G.comp));
+            base.push(barra(FB, b.fi, "A", pts, s.n, dv));
+          });
+        }
+        if (furado(h)) {   /* deitado: no meio da canaleta, nas fiadas que o desenho marca */
+          z = lado * (T / 2 - (o.t - h.d)); passo = Math.max(1, Math.round(h.s / 0.2)); linhas = 0; for (k = 0; k < nf; k += passo) linhas++;
+          it.push(barra(F, h.fi, "P", [no(PONTA_H - C / 2, 0.1, z), no(C / 2 - PONTA_H, 0.1, z)], linhas, [0, passo * 0.2, 0]));
+        }
+      });
+      out.paredes.push(A.juntar(it));
+    });
+    /* a base: duas malhas com gancho nas pontas, a principal por fora */
+    function malha(P, Q, SP, SQ, fi, y, hk, pos, tipo) {   /* barra ao longo de P (comprimento SP), repetida em Q nas posições pos (a partir da borda) */
+      grupos(pos).forEach(function (s) {
+        function no(a, yy, c) { var p = mais(mais(FB.o, P, a), Q, c); return [p[0], yy, p[1]]; }
+        var a = cob + fi / 2000 - SP / 2, c = s.x - SQ / 2, pts = [no(a, y, c), no(-a, y, c)];
+        if (hk > 0.02) { pts.unshift(no(a, y + (tipo === "S" ? -hk : hk), c)); pts.push(no(-a, y + (tipo === "S" ? -hk : hk), c)); }
+        base.push(barra(FB, fi, tipo, pts, s.n, [Q[0] * s.p, 0, Q[1] * s.p]));
+      });
+    }
+    function gancho(y, fi, cima) { return Math.min(0.18, hb - 2 * cob - fi / 1000, cima ? y - cob - fi / 2000 : hb - cob - fi / 2000 - y); }
+    function desenho(S, s, fi) { var l = [], x; for (x = cob + PRIM_DIST; x < S - cob; x += Math.max(0.05, s / 100)) l.push(Math.min(x, S - cob - fi / 2000)); return l; }   /* as bolinhas do corte */
+    var BF = R.base.ferro || {}, u, v, minA = tq && o.A <= o.B;
+    if (tq) { u = bq.u; v = [-u[1], u[0]]; }
+    [["cima", "S", 1], ["baixo", "L", -1]].forEach(function (k) {
+      var a = BF[k[0]]; if (!a) return; var fi = a.fi, y = k[2] > 0 ? hb - cob - fi / 2000 : cob + fi / 2000, hk = gancho(y, fi, k[2] > 0), s = a.s / 100, P, Q, SP, SQ, y2;
+      if (tq) {   /* nos dois sentidos: por fora as barras paralelas ao menor vão (a linha do corte); por dentro as outras (as bolinhas) */
+        P = minA ? u : v; Q = minA ? v : u; SP = minA ? g.A : g.B; SQ = minA ? g.B : g.A; y2 = y - k[2] * fi / 1000;
+        malha(P, Q, SP, SQ, fi, y, hk, iguais(cob + fi / 2000, SQ - cob - fi / 2000, s), k[1]);
+        malha(Q, P, SQ, SP, fi, y2, gancho(y2, fi, k[2] > 0), desenho(SP, a.s, fi), k[1]);
+        return;
+      }
+      var C = FB.L, B = R.base.est.B, Z = [FB.Z[0] * bq.fora, FB.Z[1] * bq.fora], d = a.dist;   /* Z: do pé para o lado da terra, o x do corte */
+      malha(Z, FB.X, B, C, fi, y, hk, iguais(cob + fi / 2000, C - cob - fi / 2000, s), k[1]);
+      if (!d) return; y2 = y - k[2] * (fi + d.fi) / 2000;
+      grupos(desenho(B, d.s, d.fi)).forEach(function (q) {
+        function no(lx, c) { var p = mais(mais(FB.o, FB.X, lx), Z, c); return [p[0], y2, p[1]]; }
+        base.push(barra(FB, d.fi, k[1], [no(cob + d.fi / 2000 - C / 2, q.x - B / 2), no(C / 2 - cob - d.fi / 2000, q.x - B / 2)], q.n, [Z[0] * q.p, 0, Z[1] * q.p]));
+      });
+    });
+    out.base = A.juntar(base); return out;
+  }
+  var X = { armadura: armadura, _pecas: { corte: pecaCorte, elevacao: pecaElev, pe: pecaPe }, corte: corte, elevacao: elevacao, planta: planta, modos: modos, mapa: mapa, ferros: ferros, detalhe: function (R, op) { return pronto(R) ? svg(pecaPe(R), op) : ""; }, conferencia: conferencia, notas: notas, prancha: prancha, pronto: pronto };
   global.AlvArrimoDes = X;
   if (typeof module !== "undefined" && module.exports) module.exports = X;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

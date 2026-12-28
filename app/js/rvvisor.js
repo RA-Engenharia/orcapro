@@ -44,6 +44,19 @@
   function RV() { return global.RvNuvem; }
   function B() { return global.BIM; }
 
+  /* ---------------- na RA com âncora ----------------
+     Só o que está na camada da RA aparece: o cartão da peça, o pedido de revisão e o recado vão para lá e voltam ao sair. */
+  function emRA() { return !!(B() && B().naRA && B().naRA()); }
+  var NA_RA = ["rvv-card", "rvv-folha", "rvv-recado"];
+  function levarParaRA() {
+    var c = emRA() && B().camadaRA ? B().camadaRA() : null; if (!c) return;
+    NA_RA.forEach(function (id) { var el = $(id); if (el && el.parentNode !== c) { c.appendChild(el); el.style.pointerEvents = id === "rvv-recado" ? "none" : "auto"; } });
+  }
+  function voltarDaRA() {
+    var raiz = $("rvfull"); if (!raiz) return;
+    NA_RA.forEach(function (id) { var el = $(id); if (el && el.parentNode !== raiz) { raiz.appendChild(el); el.style.pointerEvents = ""; } });
+  }
+
   /* ---------------- recado curto no topo ---------------- */
   var _recT = 0;
   function recado(t, erro) {
@@ -250,6 +263,10 @@
       /* selo do Apontar: quantos esperam sinal neste aparelho */
       "#rvv-barra button{position:relative}#rvv-barra button[data-n]::after{content:attr(data-n);position:absolute;top:3px;left:calc(50% + 6px);min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#f59e0b;color:#111;font-size:10px;font-weight:700;line-height:16px;text-align:center}" +
       ".rvv-fila{font-size:12px;color:#fcd34d;margin:8px 0;line-height:1.45}" +
+      /* as legendas do 3D (bitolas, sistemas) nascem encostadas no rodapé do computador: aqui sobem para cima da barra,
+         e o que é de quem projeta (trocar cor, desligar) sai, porque no link isso é o "Ver como" */
+      "#rvfull .ar-leg,#rvfull .sis-leg{bottom:" + (BASE + 8) + "px!important;max-height:34%!important;overflow:auto}" +
+      "#rvfull .sis-leg{width:200px!important;padding:8px 10px!important}#rvfull .sis-leg [data-sx],#rvfull .sis-leg [data-pnl-fechar],#rvfull .sis-leg .sis-nota{display:none!important}" +
       "#rvv-folha{position:absolute;left:0;right:0;bottom:" + BASE + "px;max-height:62%;overflow:auto;background:#0f2740;border-top:1px solid #24435f;border-radius:16px 16px 0 0;padding:14px 14px 16px;box-sizing:border-box;z-index:2147482990;display:none;box-shadow:0 -10px 30px rgba(0,0,0,.45)}" +
       "#rvv-folha h3{margin:0 0 10px;font-size:15px;display:flex;justify-content:space-between;align-items:center}" +
       ".rvv-lin{display:flex;align-items:center;gap:8px;padding:10px 8px;border-bottom:1px solid #1d3550;cursor:pointer}.rvv-lin:last-child{border-bottom:0}.rvv-lin small{color:#8fa3b8;display:block}" +
@@ -281,7 +298,15 @@
     document.head.appendChild(s);
   }
 
+  /* ⚠ OS BLOCOS DE CARGA SOB DEMANDA SOBREVIVEM À TELA DO VISOR (27/12/2026): o visor troca o corpo inteiro da página, e os
+     <template data-grupo="..."> iam junto — o Carregar.grupo("hidro") achava que não havia nada a carregar e o modelo nativo abria
+     sem as famílias hidráulicas. */
+  function guardarGrupos() {
+    var t = document.querySelectorAll ? document.querySelectorAll("body template[data-grupo]") : [];
+    for (var i = 0; i < t.length; i++) document.head.appendChild(t[i]);
+  }
   function montarTela() {
+    guardarGrupos();
     estilo();
     document.body.innerHTML =
       '<div id="rvfull">' +
@@ -303,7 +328,7 @@
       '<div id="rvv-folha"></div>' +
       '<nav id="rvv-barra">' +
       '<button data-f="vistas">' + I("camera", 20) + 'Vistas</button>' +
-      '<button data-f="camadas">' + I("camadas", 20) + 'Camadas</button>' +
+      '<button data-f="camadas">' + I("camadas", 20) + 'Ver como</button>' +
       /* VISTA EXPLODIDA (03/11/2026): escondido até o modelo dizer que traz o que explodir (explodirInfo().modos) */
       '<button data-f="explodir" hidden>' + I("camadas", 20) + 'Explodir</button>' +
       /* PRANCHA VIVA: as folhas ligadas ao modelo que vieram no link (dados.pranchas) — escondido até chegarem */
@@ -407,6 +432,7 @@
   /* ---------------- folhas (painéis de baixo) ---------------- */
   function abrirFolha(f) {
     st.folha = f; marcarBarra(); fecharCard(); fecharAtivo(); recado("");
+    fecharRevisao();   /* outra folha: o fantasma do pedido sai da tela */
     if (B().painelXRAberto && B().painelXRAberto()) B().abrirXR();
     var el = $("rvv-folha"); el.style.display = "block";
     var html = "";
@@ -424,7 +450,7 @@
     if (f === "notas") { listarNotas(st._notasOffline); carregarNotas(false); }
   }
   function fecharFolha() {
-    st.folha = ""; marcarBarra();
+    st.folha = ""; marcarBarra(); fecharRevisao();
     var el = $("rvv-folha"); if (el) { el.style.display = "none"; el.innerHTML = ""; }
     if (st.apontando) cancelarApontar();
   }
@@ -453,9 +479,87 @@
     recado(esc(v.nome) + (nl ? " — " + nl + " peça(s) desta vista não estão neste modelo." : ""), false);
   }
 
-  // ---- Camadas ----
+  /* ---- "Ver como" (js/rvver.js): aparência, paredes, ferros, fundação, sistema, categoria e a peça tocada ---- */
+  var SIS_NOMES = { agua_fria: "Água fria", agua_quente: "Água quente", esgoto: "Esgoto", pluvial: "Águas pluviais", gas: "Gás", incendio: "Incêndio", ventilacao: "Ventilação", outros: "Outros" };
+  function podeVer() { return !!(global.RvVer && B().aparencia3d); }
+  /* ⚠ na peça do editor `familia` é um OBJETO ({famId, tipoId}); o nome legível é o `nome` (no IFC, `familia` é texto) */
+  function nomeFamilia(el) { return el && typeof el.familia === "string" ? el.familia : ""; }
+  function nomePeca(el, p) { return nomeFamilia(el) || (el && el.nome) || (p && p.nome) || "Peça"; }
+  function dadosPecaVer(el) {
+    var cat = B().categoriaDaPeca ? (B().categoriaDaPeca(el.uid, el.tipo) || "outros") : "outros", tipo = String(el.tipo || "").toUpperCase();
+    var inst = cat === "instalacoes" || /^IFC(PIPE|FLOW|SANITARY|VALVE|DUCT|CABLE|WASTE|DISTRIBUTION|TANK)/.test(tipo);
+    var sis = inst ? (el.sistema || (B().sistemaClassificar ? B().sistemaClassificar((el.nome || "") + " " + nomeFamilia(el)) : "") || "outros") : "";
+    return { cat: cat, sis: sis, inst: inst, parede: cat === "paredes" || /^IFCWALL/.test(tipo) };
+  }
+  function temFerro() {
+    if (!global.BimArmadura3D || !B().editarEstado) return false;
+    var e = null; try { e = B().editarEstado().estado; } catch (er) { return false; }
+    if (!e) return false;
+    return [].concat(e.fundacoes || [], e.caixas || []).some(function (x) { return !!(x && x.armadura); }) ||
+      (e.caixas || []).some(function (x) { return !!(x && x.tipoParede); });
+  }
+  /* aplica o estado inteiro, sempre a partir do zero: cor por sistema, ferro e só então a aparência por peça */
+  function aplicarVer() {
+    if (!podeVer()) return;
+    var v = st.ver, corSis = v.apar === "sistema" || v.tags;
+    B().aparencia3d({});
+    if (B().sistema && !!(B().sistemaOn && B().sistemaOn()) !== corSis) B().sistema(corSis);
+    if (global.BimArmadura3D && !!global.BimArmadura3D.ligado() !== !!v.ferro) global.BimArmadura3D.ligar(!!v.ferro);
+    B().aparencia3d(global.RvVer.mapa(v, B().elementos || [], dadosPecaVer));
+    if (B().isoMarcas) B().isoMarcas(v.tags ? isometrico() : null);
+  }
+  /* o isométrico detalhado: o que vai escrito é do motor (js/rvisometrico.js); aqui só o estado do modelo e os pavimentos */
+  function isometrico() {
+    if (!global.RvIsometrico || !B().editarEstado) return null;
+    var e = null; try { e = B().editarEstado().estado; } catch (er) { return null; }
+    if (!e) return null;
+    var niv = (st.niveis || []).map(function (n) { return { nome: n.nome, cota: n.elevacao }; });
+    return global.RvIsometrico.montar(e, { niveis: niv, sisFora: st.ver.sisFora, avaliarFam: B().avaliarFam });
+  }
+  function temRede() {
+    var e = null; try { e = B().editarEstado().estado; } catch (er) { return false; }
+    return !!(e && e.instalacoes && e.instalacoes.trechos && e.instalacoes.trechos.length);
+  }
+  /* a câmera do isométrico: os três eixos com o mesmo peso, olhando a rede inteira */
+  function cameraIso() {
+    var e = null; try { e = B().editarEstado().estado; } catch (er) { return; }
+    var mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9], n = 0;
+    ((e.instalacoes && e.instalacoes.trechos) || []).forEach(function (t) {
+      [t.p1, t.p2].forEach(function (p) { if (!p) return; n++; [p.x, p.y, p.z].forEach(function (v, i) { if (v < mn[i]) mn[i] = v; if (v > mx[i]) mx[i] = v; }); });
+    });
+    if (!n || !B().aplicarVista) return;
+    var c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+    var r = Math.max(0.8, Math.sqrt(Math.pow(mx[0] - mn[0], 2) + Math.pow(mx[1] - mn[1], 2) + Math.pow(mx[2] - mn[2], 2)) / 2);
+    var fov = 18, asp = Math.min(1, (global.innerWidth || 1) / (global.innerHeight || 1)), d = r / Math.sin(fov * Math.PI / 360) / Math.max(0.4, asp) * 0.92, k = d / Math.sqrt(3);
+    if (asp < 1) c = [c[0], c[1] - r * 0.3, c[2]];   /* celular em pé: o desenho sobe para a legenda não cobrir as cotas de baixo */
+    B().aplicarVista({ camera: { pos: [c[0] + k, c[1] + k, c[2] + k], alvo: c, up: [0, 1, 0], fov: fov } });
+  }
+  function chipVer(acao, k, rot, on) { return '<button class="rvv-chip' + (on ? ' on' : '') + '" data-a="' + acao + '" data-k="' + esc(k) + '">' + esc(rot) + '</button>'; }
+  function linhaVer(rot, chips) { return chips ? '<div class="rvv-rot">' + rot + '</div><div class="rvv-chips">' + chips + '</div>' : ''; }
+  function blocosVer() {
+    if (!podeVer()) return "";
+    var v = st.ver, sis = {}, cats = {}, parede = false;
+    (B().elementos || []).forEach(function (el) { var d = dadosPecaVer(el); cats[d.cat] = 1; if (d.inst && d.sis) sis[d.sis] = 1; if (d.parede) parede = true; });
+    var h = linhaVer("Aparência", chipVer("ver-apar", "real", "Material real", v.apar === "real") +
+      (Object.keys(sis).length ? chipVer("ver-apar", "sistema", "Cor por sistema", v.apar === "sistema") : "") + chipVer("ver-apar", "raiox", "Raio-X", v.apar === "raiox"));
+    if (temRede() && B().isoMarcas && global.RvIsometrico) h += linhaVer("Detalhamento", chipVer("ver-tags", "1", "Isométrico com etiquetas e cotas", v.tags));
+    if (parede) h += linhaVer("Paredes", chipVer("ver-parede", "normal", "Como são", v.paredes === "normal") + chipVer("ver-parede", "transparente", "Transparentes", v.paredes === "transparente") + chipVer("ver-parede", "oculta", "Ocultas", v.paredes === "oculta"));
+    var fe = temFerro() ? chipVer("ver-ferro", "1", "Ferros por bitola", v.ferro) : "";
+    if (cats.fundacoes) fe += chipVer("ver-fund", "so", "Só a fundação", v.fund === "so") + chipVer("ver-fund", "oculta", "Sem a fundação", v.fund === "oculta");
+    h += linhaVer("Ferro e fundação", fe);
+    var ks = Object.keys(sis);
+    if (ks.length > 1) h += linhaVer("Sistemas (toque para ligar/desligar)", ks.map(function (k) { return chipVer("ver-sis", k, SIS_NOMES[k] || k, !v.sisFora[k]); }).join(""));
+    var lista = (global.BimCoresCat && global.BimCoresCat.CATEGORIAS) || [];
+    var cl = lista.filter(function (c) { return cats[c.id]; });
+    if (cl.length > 1) h += linhaVer("Categorias (toque para ligar/desligar)", cl.map(function (c) { return chipVer("ver-cat", c.id, c.nome, !v.catFora[c.id]); }).join(""));
+    return h;
+  }
+
+  // ---- Ver como ----
   function folhaCamadas() {
-    var h = cabecalho(I("camadas", 17) + " Camadas");
+    var h = cabecalho(I("camadas", 17) + " Ver como") +
+      /* no alto: no celular o fim da folha fica fora da tela, e quem se perdeu precisa achar a volta na hora */
+      (podeVer() && global.RvVer.ligado(st.ver) ? '<div style="margin-bottom:6px"><button class="rvv-bt pri" data-a="tudo">' + I("olho", 15) + ' Voltar tudo</button></div>' : '') + blocosVer();
     var ds = B().disciplinas ? B().disciplinas() : [];
     if (ds.length > 1) {
       h += '<div class="rvv-rot">Disciplinas (toque para ligar/desligar)</div><div class="rvv-chips">';
@@ -472,7 +576,7 @@
     var cf = st.corte == null ? 100 : st.corte;
     h += '<div class="rvv-rot">Cortar a altura (ver por dentro): <b data-a="corte-v">' + (cf >= 100 ? "inteiro" : cf + "%") + '</b></div>' +
       '<input type="range" min="0" max="100" value="' + cf + '" data-a="corte" style="width:100%;accent-color:#22c55e">';
-    h += '<div style="margin-top:12px"><button class="rvv-bt" data-a="tudo">' + I("olho", 15) + ' Mostrar tudo</button></div>';
+    h += '<div style="margin-top:12px"><button class="rvv-bt" data-a="tudo">' + I("olho", 15) + ' Voltar tudo</button></div>';
     return h;
   }
 
@@ -611,7 +715,7 @@
     });
   }
   function desenharPinos() {
-    var tipos = { problema: 0xdc2626, duvida: 0x2563eb, obs: 0xf59e0b };
+    var tipos = { problema: 0xdc2626, duvida: 0x2563eb, obs: 0xf59e0b, revisao: 0x7c3aed };
     B().pinos((st.notas || []).map(function (n, i) {
       return { id: n.id, p: n.ponto, rotulo: String(i + 1), cor: tipos[n.tipo] || 0xf59e0b };
     }).concat((st.fila || []).map(function (it) {
@@ -638,7 +742,8 @@
       h += '<div class="rvv-lin" data-a="nota-ir" data-i="' + i + '">' +
         (n.foto ? '<img class="rvv-nota-foto" alt="" src="' + esc(u("/rv/nf/" + st.token + "/" + n.id)) + '">' : '<b style="width:28px;text-align:center">' + (i + 1) + '</b>') +
         '<div style="min-width:0"><b>' + (i + 1) + '. ' + esc(RV().rotuloTipo(n.tipo)) + '</b> — ' + esc(n.texto) +
-        '<small>' + esc(n.autor) + ' · ' + esc(RV().tempoRelativo(n.criado)) + (n.elemento ? ' · ' + esc(n.elemento) : '') + '</small></div></div>';
+        '<small>' + esc(n.autor) + ' · ' + esc(RV().tempoRelativo(n.criado)) + (n.elemento ? ' · ' + esc(n.elemento) : '') + '</small>' +
+        (n.tipo === "revisao" ? '<small style="color:' + (n.situacao === "recusada" ? '#fca5a5' : n.situacao === "pendente" || !n.situacao ? '#fcd34d' : '#86efac') + '">Situação: <b>' + esc(RV().rotuloSituacao(n.situacao)) + '</b>' + (n.resposta ? ' — ' + esc(n.resposta) : '') + '</small>' : '') + '</div></div>';
     });
     box.innerHTML = h;
   }
@@ -677,6 +782,102 @@
     st.notaPt = pt; st.notaTipo = "obs"; st.notaCid = "";
     B().pinos((st.notas || []).map(function (n, i) { return { id: n.id, p: n.ponto, rotulo: String(i + 1) }; }).concat([{ id: "novo", p: pt.p, rotulo: "novo", cor: 0x22c55e }]));
   }
+  /* ---------------- pedir revisão da peça tocada ----------------
+     Mesmo caminho do apontamento (fila sem sinal, cid, sem duplicar). "Mudar de posição": toque no lugar novo e ajuste com
+     as setas; a peça fantasma e a distância aparecem na hora. ⚠ O lugar é marcado no chão (x e z); a altura só muda pelas
+     setas de subir/descer — o toque numa parede alta não pode "jogar" a bacia para cima. */
+  var PASSO_AJUSTE = 0.05;
+  function formRevisao() {
+    var pc = st.pecaTocada; if (!pc || !pc.p || !pc.p.uid) return;
+    var cx = B().apoiarCaixa([pc.p.uid]); if (!cx) return recado("Não achei a peça na tela. Toque nela de novo.", true);
+    fecharCard(); fecharFolha(); levarParaRA();
+    /* o ponto do pedido é o meio da peça: o cartão não traz o ponto do toque */
+    var nome = nomePeca(pc.el, pc.p);
+    st.rev = { pt: { p: [(cx.min[0] + cx.max[0]) / 2, (cx.min[1] + cx.max[1]) / 2, (cx.min[2] + cx.max[2]) / 2], chave: (pc.el && pc.el.chave) || "", nome: nome },
+      uid: pc.p.uid, nome: nome, acao: "mudar", desloc: null, texto: "", autor: "" };
+    st.notaCid = "";
+    pintarRevisao();
+  }
+  function fantasmaRevisao() {
+    var r = st.rev; if (!B().revisaoFantasma) return null;
+    if (!r) return B().revisaoFantasma(null);
+    if (r.acao === "outra") return B().revisaoFantasma(null);
+    return B().revisaoFantasma({ uids: [r.uid], acao: r.acao, desloc: r.desloc, rotulo: r.acao === "mudar" ? (r.desloc ? RV().textoDeslocamento(r.desloc) || "mesmo lugar" : "") : RV().rotuloAcao(r.acao) });
+  }
+  function guardarCamposRevisao() {
+    var f = $("rvv-folha"), t = f && f.querySelector('[data-a="nota-texto"]'), a = f && f.querySelector('[data-a="nota-autor"]');
+    if (st.rev && t) st.rev.texto = t.value; if (st.rev && a) st.rev.autor = a.value;
+  }
+  /* Em dois passos: no 1º a folha é baixa (o que fazer e o lugar novo), para a peça fantasma ficar à vista enquanto se
+     ajusta; no 2º, explicação, foto e nome. */
+  function pintarRevisao() {
+    var r = st.rev; if (!r) return;
+    var g = guest(), f = $("rvv-folha"); f.style.display = "block"; st.folha = "notas"; marcarBarra();
+    var cab = cabecalho(I("ciclo", 17) + " Pedir revisão") +
+      '<div style="font-size:12.5px;color:#9fb2c8;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Em: <b>' + esc(r.nome) + '</b></div>';
+    function seta(k, rot) { return '<button class="rvv-bt" data-a="rev-seta" data-k="' + k + '" style="justify-content:center">' + rot + '</button>'; }
+    if (!r.passo2) {
+      var chips = RV().ACOES_REVISAO.map(function (a) { return '<button class="rvv-chip' + (a.id === r.acao ? ' on' : '') + '" data-a="rev-acao" data-k="' + a.id + '">' + esc(a.rotulo) + '</button>'; }).join("");
+      var mudar = r.acao !== "mudar" ? "" : '<div style="margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="rvv-bt' + (r.desloc ? '' : ' pri') + '" data-a="rev-tocar">' + I("alvo", 14) + (r.desloc ? ' Outro lugar' : ' Tocar no lugar novo') + '</button>' +
+        (r.desloc ? '<span style="font-size:12.5px;color:#cbd8e6">Lugar novo: <b>' + esc(RV().textoDeslocamento(r.desloc) || "mesmo lugar") + '</b></span>' : '') + '</div>' +
+        (r.desloc ? '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">' + seta("esq", "◀ esquerda") + seta("longe", "▲ longe") + seta("dir", "direita ▶") + seta("desce", "descer") + seta("perto", "▼ perto") + seta("sobe", "subir") + '</div>' : '');
+      f.innerHTML = cab + '<div class="rvv-chips">' + chips + '</div>' + mudar +
+        '<div style="display:flex;gap:8px;margin-top:10px"><button class="rvv-bt pri" data-a="rev-continuar" style="flex:1;justify-content:center;padding:11px">Continuar ' + I("avancar", 15) + '</button><button class="rvv-bt" data-a="rev-cancelar">Cancelar</button></div>';
+    } else {
+      f.innerHTML = cab +
+        '<div style="font-size:13px;margin-bottom:6px"><b>' + esc(RV().textoRevisao({ acao: r.acao, desloc: r.desloc })) + '</b></div>' +
+        '<textarea class="rvv-inp" data-a="nota-texto" rows="2" maxlength="1000" placeholder="Explique o que você quer (opcional)">' + esc(r.texto) + '</textarea>' +
+        /* na RA a câmera já está em uso pela própria RA: abrir outra para a foto encerraria a sessão */
+        (emRA() ? '<div style="font-size:11.5px;color:#8fa3b8;margin-top:8px">Para anexar foto, saia da realidade aumentada e toque na peça.</div>' :
+        '<div class="rvv-rot">Foto (opcional)</div>' +
+        '<label class="rvv-bt" style="justify-content:center;padding:10px 14px">' + I("camera", 16) + ' <span data-a="nota-foto-rot">Tirar ou escolher foto</span>' +
+        '<input type="file" accept="image/*" capture="environment" data-a="nota-foto" style="display:none"></label>' +
+        '<img data-a="nota-foto-prev" alt="" style="display:none;max-height:90px;border-radius:8px;margin-top:8px">') +
+        '<div class="rvv-rot">Seu nome</div><input class="rvv-inp" data-a="nota-autor" maxlength="60" value="' + esc(r.autor || g.nome || "") + '" placeholder="Como quem enviou vai te identificar">' +
+        '<div style="font-size:11px;color:#8fa3b8;margin-top:8px;line-height:1.4">O pedido, a foto e o seu nome vão para quem enviou o link. Nada muda no projeto sem a aprovação de quem projeta. <a href="documentos/POLITICA-DE-PRIVACIDADE.txt" target="_blank" rel="noopener" style="color:#7dd3fc">Política de privacidade</a></div>' +
+        '<div style="display:flex;gap:8px;margin-top:12px"><button class="rvv-bt pri" data-a="rev-enviar" style="flex:1;justify-content:center;padding:11px">' + I("enviar", 16) + ' Enviar pedido</button><button class="rvv-bt" data-a="rev-voltar">Voltar</button></div>';
+    }
+    fantasmaRevisao();
+  }
+  function tocarDestino() {
+    guardarCamposRevisao();
+    var f = $("rvv-folha"); if (f) f.style.display = "none";
+    st.apontando = true;
+    recado("Toque no lugar onde a peça deve ficar.", false);
+    B().aoTocar(function (pt) {
+      if (!st.apontando || !st.rev) return;
+      st.apontando = false;
+      if (!pt) { recado("Toque em cima do chão, de uma parede ou de uma peça.", true); return tocarDestino(); }
+      var c = B().apoiarCaixa([st.rev.uid]); if (!c) return;
+      var d = [pt.p[0] - (c.min[0] + c.max[0]) / 2, 0, pt.p[2] - (c.min[2] + c.max[2]) / 2];
+      st.rev.desloc = d.map(function (v) { return Math.round(v * 100) / 100; });
+      recado(""); pintarRevisao(); enquadrarRevisao(c, st.rev.desloc);
+    });
+  }
+  /* de cima, com a peça e o lugar novo na metade de cima da tela (a folha cobre a de baixo) */
+  function enquadrarRevisao(c, d) {
+    if (emRA()) return;   /* quem move a câmera na RA é a pessoa */
+    var m = [(c.min[0] + c.max[0]) / 2 + d[0] / 2, (c.min[1] + c.max[1]) / 2, (c.min[2] + c.max[2]) / 2 + d[2] / 2];
+    var t = Math.max(1.4, Math.abs(d[0]), Math.abs(d[2]));
+    B().aplicarVista({ camera: { pos: [m[0], m[1] + t * 3.4, m[2] + t * 2.6], alvo: [m[0], m[1], m[2] + t * 0.75], up: [0, 1, 0], fov: 50, orto: false } });
+  }
+  /* as setas andam no eixo do modelo mais parecido com o "lado" de quem olha */
+  function ajustarRevisao(k) {
+    var r = st.rev; if (!r || !r.desloc) return;
+    guardarCamposRevisao();
+    var cam = null; try { cam = B().estadoVista && B().estadoVista().camera; } catch (e) {}
+    var fx = cam ? cam.alvo[0] - cam.pos[0] : 0, fz = cam ? cam.alvo[2] - cam.pos[2] : -1;
+    var f = Math.abs(fx) > Math.abs(fz) ? [fx > 0 ? 1 : -1, 0, 0] : [0, 0, fz > 0 ? 1 : -1], dd = [-f[2], 0, f[0]];
+    var v = k === "longe" ? f : k === "perto" ? [-f[0], 0, -f[2]] : k === "dir" ? dd : k === "esq" ? [-dd[0], 0, -dd[2]] : k === "sobe" ? [0, 1, 0] : [0, -1, 0];
+    r.desloc = r.desloc.map(function (x, i) { return Math.round((x + v[i] * PASSO_AJUSTE) * 100) / 100; });
+    pintarRevisao();
+  }
+  function fecharRevisao() {
+    if (st.rev && st.apontando) { st.apontando = false; if (B().aoTocar) B().aoTocar(null); }
+    st.rev = null;
+    if (B().revisaoFantasma) B().revisaoFantasma(null);
+  }
+
   /* foto do celular vira JPEG ≤ 1280 px e ≤ 700 KB antes de sair do aparelho */
   function comprimirFoto(arq) {
     return new Promise(function (ok, falha) {
@@ -702,15 +903,21 @@
   }
   function enviarNota() {
     var f = $("rvv-folha"), q = function (a) { return f.querySelector('[data-a="' + a + '"]'); };
-    var texto = q("nota-texto").value, autor = q("nota-autor").value, arq = q("nota-foto").files && q("nota-foto").files[0];
-    var bt = q("nota-enviar"); bt.disabled = true; bt.textContent = "Enviando…";
+    var rv = st.rev;
+    var campoFoto = q("nota-foto");   /* na RA o campo não existe: abrir a câmera encerraria a sessão */
+    var texto = q("nota-texto").value, autor = q("nota-autor").value, arq = campoFoto && campoFoto.files && campoFoto.files[0];
+    var bt = q(rv ? "rev-enviar" : "nota-enviar"); bt.disabled = true; bt.textContent = "Enviando…";
     var tk = st.token, nota = null;
     comprimirFoto(arq).then(function (foto) {
-      var pt = st.notaPt;
+      var pt = rv ? rv.pt : st.notaPt;
       if (!st.notaCid) st.notaCid = novoCid();
       nota = { texto: texto, autor: autor, tipo: st.notaTipo, ponto: pt.p, elemento: pt.nome || "",
         /* a chave vai no formato do COMPUTADOR — é lá que o apontamento vira ponto de vista */
         chave: pt.chave ? RV().traduzir(pt.chave, st.inverso) : "", foto: foto, cid: st.notaCid };
+      if (rv) {
+        nota.tipo = "revisao"; nota.revisao = { acao: rv.acao, desloc: rv.acao === "mudar" ? rv.desloc : null };
+        if (String(nota.texto).trim().length < 2) nota.texto = RV().textoRevisao(nota.revisao);
+      }
       var erro = RV().validarNota(nota);
       if (erro) throw new Error(erro);
       guest({ nome: String(autor).trim() });
@@ -721,14 +928,16 @@
          a pessoa nunca via a confirmação */
       if (r.ok) {
         st.notaCid = "";
+        if (rv) fecharRevisao();
         abrirFolha("notas");
-        recado("Apontamento enviado. Quem compartilhou o projeto vai ver na obra.", false);
+        recado(rv ? "Pedido de revisão enviado. A resposta aparece aqui, em Apontar." : "Apontamento enviado. Quem compartilhou o projeto vai ver na obra.", false);
         return;
       }
       if (!r.temporario) throw new Error(r.erro);
       var item = { nota: nota, guardado: Date.now() };
       return filaGravar(tk, item).then(function () {
         st.notaCid = "";
+        if (rv) fecharRevisao();
         /* na memória JÁ, não quando a lista do servidor voltar: sem sinal essa
            volta demora (cai no cache), e até lá o selo e a lista diziam 0 */
         st.fila = (st.fila || []).filter(function (x) { return x.nota.cid !== nota.cid; }).concat([item]);
@@ -782,14 +991,16 @@
     recado("");
     if (!p) { fecharCard(); return; }
     fecharFolha(); fecharAtivo();
+    levarParaRA();
     var el = null, els = B().elementos || [];
     for (var i = 0; i < els.length; i++) if (els[i].uid === p.uid) { el = els[i]; break; }
     var q = (el && el.qto) || p.qto || {};
     var linhas = [];
     function ln(r, v) { if (v != null && v !== "") linhas.push('<tr><td>' + r + '</td><td>' + esc(v) + '</td></tr>'); }
     ln("Tipo", (el && el.nome) || p.tipo);
-    var titulo = (el && (el.familia || el.nome)) || p.nome || "";
-    if (((el && el.familia) || p.familia) !== titulo) ln("Família", (el && el.familia) || p.familia);
+    var titulo = nomeFamilia(el) || (el && el.nome) || p.nome || "";
+    var fm = nomeFamilia(el) || (typeof p.familia === "string" ? p.familia : "");
+    if (fm && fm !== titulo) ln("Família", fm);
     ln("Disciplina", el && el.disciplina ? el.disciplina.charAt(0).toUpperCase() + el.disciplina.slice(1) : "");
     ln("Pavimento", el && el.pavimento);
     ln("Etapa", (el && el.etapa) || p.etapa);
@@ -811,11 +1022,15 @@
     }
     st.pecaTocada = { p: p, el: el, vol: vol };
     var c = $("rvv-card");
-    c.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:6px"><b style="font-size:14px">' + esc((el && (el.familia || el.nome)) || p.nome || "Peça") + '</b>' +
+    c.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:6px"><b style="font-size:14px">' + esc(nomePeca(el, p)) + '</b>' +
       '<button class="rvv-bt" data-a="card-fechar">' + I("fechar", 14) + '</button></div>' +
       '<table>' + linhas.join("") + '</table>' +
-      (vol && vol.ficha ? '<div style="margin-top:8px"><button class="rvv-bt pri" data-a="ficha-abrir" title="' + esc(vol.ficha.rotulo) + '">' + I("prancha", 14) + ' Abrir a ficha</button></div>' : '') +
-      (st.man && st.man.aceitaNotas ? '<div style="margin-top:8px"><button class="rvv-bt pri" data-a="card-apontar">' + I("nota", 14) + ' Apontar nesta peça</button></div>' : '');
+      /* a ficha abre por cima da página, que na RA não aparece */
+      (vol && vol.ficha && !emRA() ? '<div style="margin-top:8px"><button class="rvv-bt pri" data-a="ficha-abrir" title="' + esc(vol.ficha.rotulo) + '">' + I("prancha", 14) + ' Abrir a ficha</button></div>' : '') +
+      (podeVer() ? '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="rvv-bt' + (st.ver.iso === p.uid ? ' on' : '') + '" data-a="ver-iso">' + I("olho", 14) + ' Só esta</button>' +
+        '<button class="rvv-bt" data-a="ver-oculta">Ocultar</button><button class="rvv-bt' + (st.ver.pecas[p.uid] === "transparente" ? ' on' : '') + '" data-a="ver-transp">Transparente</button></div>' : '') +
+      (st.man && st.man.aceitaNotas ? '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="rvv-bt pri" data-a="card-revisar">' + I("ciclo", 14) + ' Pedir revisão</button>' +
+        '<button class="rvv-bt" data-a="card-apontar">' + I("nota", 14) + ' Apontar nesta peça</button></div>' : '');
     c.style.display = "block";
   }
 
@@ -833,7 +1048,7 @@
       var r = B().arquivoRA("glb", modo);
       if (!r || !r.ok) {
         if (btn) { btn.disabled = false; btn.innerHTML = rot; }
-        recado(r && r.erro === "grande" ? "Este modelo tem " + Math.round(r.tri / 1000) + " mil triângulos visíveis; a RA aguenta até " + Math.round(r.limite / 1000) + " mil. Desligue disciplinas e tente de novo." : "Não consegui montar o modelo para a RA: " + (r && r.erro), true);
+        recado(r && r.erro === "grande" ? global.BimUsdz.mensagemGrande(r) : "Não consegui montar o modelo para a RA: " + (r && r.erro), true);
         return;
       }
       var b = r.bytes, amostra = [b.length, modo];
@@ -863,12 +1078,32 @@
       if (a === "trava") { if (B().travar) B().travar(); pintarTrava(); recado(B().travado && B().travado() ? "Câmera travada: encostar a mão não gira nem dá zoom. Toque no cadeado para destravar." : "Câmera livre.", false); return; }
       if (a === "vista-inicio") { if (B().home) B().home(); return fecharFolha(); }
       if (a === "vista") return irVista(+b.getAttribute("data-i"));
-      if (a === "disc") { var k = b.getAttribute("data-k"), liga = !b.classList.contains("on"); B().disciplinaVisivel(k, liga); b.classList.toggle("on", liga); return; }
-      if (a === "pav") { var nm = b.getAttribute("data-k"); if (nm) B().isolarPavimento(nm); else B().restaurarVisibilidade(); return abrirFolha("camadas"); }
+      /* disciplina e pavimento mexem na visibilidade: o "Ver como" sai antes e volta depois, senão um desfaria o outro */
+      if (a === "disc") { var k = b.getAttribute("data-k"), liga = !b.classList.contains("on"); if (podeVer()) B().aparencia3d({}); B().disciplinaVisivel(k, liga); b.classList.toggle("on", liga); aplicarVer(); return; }
+      if (a === "pav") { var nm = b.getAttribute("data-k"); if (podeVer()) B().aparencia3d({}); if (nm) B().isolarPavimento(nm); else B().restaurarVisibilidade(); aplicarVer(); return abrirFolha("camadas"); }
+      if (a.indexOf("ver-") === 0) {
+        var vk = b.getAttribute("data-k"), v = st.ver;
+        if (a === "ver-apar") v.apar = vk;
+        else if (a === "ver-parede") v.paredes = vk;
+        else if (a === "ver-ferro") v.ferro = !v.ferro;
+        else if (a === "ver-tags") { v.tags = !v.tags; if (v.tags) cameraIso(); }
+        else if (a === "ver-fund") v.fund = v.fund === vk ? "normal" : vk;
+        else if (a === "ver-sis") v.sisFora[vk] = !v.sisFora[vk];
+        else if (a === "ver-cat") v.catFora[vk] = !v.catFora[vk];
+        else {   /* a peça tocada */
+          var pv = st.pecaTocada, uid = pv && pv.p && pv.p.uid; fecharCard(); if (!uid) return;
+          if (a === "ver-iso") v.iso = v.iso === uid ? "" : uid; else global.RvVer.alternarPeca(v, uid, a === "ver-oculta" ? "oculta" : "transparente");
+          aplicarVer();
+          return recado(a === "ver-oculta" ? "Peça oculta. Toque em Ver como › Voltar tudo para ela reaparecer." : (v.iso ? "Só a peça tocada. Ver como › Voltar tudo mostra o resto." : ""), false);
+        }
+        aplicarVer(); return abrirFolha("camadas");
+      }
       if (a === "tudo") {
+        if (podeVer()) { st.ver = global.RvVer.novo(); B().aparencia3d({}); }
         (B().disciplinas() || []).forEach(function (d) { B().disciplinaVisivel(d.chave, true); });
         B().restaurarVisibilidade(); B().tetoVisitante(null); st.corte = 100; if (st.em4d) sair4D();
         try { if (B().caixaCorteAtiva && B().caixaCorteAtiva() && B().caixaCorte) B().caixaCorte(false); } catch (eCx) { /* sem caixa de corte */ }   /* o 3D recortado no ambiente do QR volta inteiro */
+        aplicarVer();   /* ⚠ por último: restaurarVisibilidade acende também a parede lisa que fica escondida atrás dos blocos */
         return abrirFolha("camadas");
       }
       if (a === "4d-play") {
@@ -887,7 +1122,17 @@
       if (a === "4d-fantasma") { st.op4d.futuro = st.op4d.futuro === "fantasma" ? "oculto" : "fantasma"; b.classList.toggle("on", st.op4d.futuro === "fantasma"); return aplicar4D(); }
       if (a === "4d-sair") { sair4D(); return fecharFolha(); }
       if (a === "nota-nova") return comecarApontar();
-      if (a === "nota-ir") { var n = st.notas[+b.getAttribute("data-i")]; if (n) { fecharFolha(); B().olharPara(n.ponto, 5); recado((+b.getAttribute("data-i") + 1) + ". " + n.texto, false); } return; }
+      if (a === "card-revisar") return formRevisao();
+      if (a === "rev-acao") { guardarCamposRevisao(); st.rev.acao = b.getAttribute("data-k"); return pintarRevisao(); }
+      if (a === "rev-tocar") return tocarDestino();
+      if (a === "rev-seta") return ajustarRevisao(b.getAttribute("data-k"));
+      if (a === "rev-enviar") return enviarNota();
+      if (a === "rev-continuar") { if (st.rev.acao === "mudar" && !st.rev.desloc) return recado("Toque no lugar novo da peça antes de continuar.", true); st.rev.passo2 = true; return pintarRevisao(); }
+      if (a === "rev-voltar") { guardarCamposRevisao(); st.rev.passo2 = false; return pintarRevisao(); }
+      if (a === "rev-cancelar") { fecharRevisao(); return fecharFolha(); }
+      if (a === "nota-ir") { var n = st.notas[+b.getAttribute("data-i")]; if (n) { fecharFolha(); B().olharPara(n.ponto, 5); recado((+b.getAttribute("data-i") + 1) + ". " + n.texto, false);
+        if (n.tipo === "revisao" && n.revisao && n.chave && B().revisaoFantasma) B().revisaoFantasma({ uids: B().uidsDeChaves([RV().traduzir(n.chave, st.mapa || {})]), acao: n.revisao.acao, desloc: n.revisao.desloc, rotulo: n.revisao.acao === "mudar" ? RV().textoDeslocamento(n.revisao.desloc) : RV().rotuloAcao(n.revisao.acao) });
+      } return; }
       if (a === "nota-tipo") { st.notaTipo = b.getAttribute("data-k"); var cs = b.parentNode.querySelectorAll(".rvv-chip"); for (var i = 0; i < cs.length; i++) cs[i].classList.toggle("on", cs[i] === b); return; }
       if (a === "nota-enviar") return enviarNota();
       if (a === "fila-enviar") {
@@ -926,7 +1171,7 @@
       if (a === "card-apontar") {
         var pc = st.pecaTocada; fecharCard(); if (!pc || !pc.el || !pc.el.aabb) return comecarApontar();
         var mn = pc.el.aabb.min, mx = pc.el.aabb.max;
-        return formNota({ p: [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2], chave: pc.el.chave || "", nome: pc.el.familia || pc.el.nome || "" });
+        return formNota({ p: [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2], chave: pc.el.chave || "", nome: nomePeca(pc.el, pc.p) });
       }
     });
     document.getElementById("rvfull").addEventListener("change", function (e) {
@@ -952,10 +1197,10 @@
     setInterval(function () {
       var on = !!(B() && B().imersivoAtivo && B().imersivoAtivo());
       var br = $("rvv-barra"), tp = $("rvv-topo");
+      if (on !== st._imersivo) { st._imersivo = on; if (on) { if (st.folha) fecharFolha(); } else voltarDaRA(); }
       if (br) br.style.display = on ? "none" : "flex";
       if (tp) tp.style.display = on ? "none" : "flex";
       if (on && st.medindo) ligarMedir(false);
-      if (on && st.folha) fecharFolha();
     }, 500);
   }
 
@@ -1066,6 +1311,38 @@
     recado(nomes + " em foco (3D recortado no ambiente). Em Camadas, “Mostrar tudo” volta ao projeto inteiro." + falta, !!falta);
     return true;
   }
+  /* =====================================================================
+   * O MODELO NATIVO (js/rvnativo.js): o visor repete as operações do computador e desenha com o mesmo motor — bloco,
+   * textura, escrita no tubo, peça da biblioteca e ferro. O IFC do "modelado no sistema" fica de reserva: navegador que
+   * não abre o pacote, ou qualquer falha, baixa o IFC como antes.
+   * ===================================================================== */
+  function prepararNativo(d) {
+    return new Promise(function (ok) {
+      if (!d || !d.nativo) return ok(null);
+      var N = global.RvNativo;
+      if (!N || !global.BIM.editarAplicar || !global.BimEdit) { st.erroNativo = "o motor do modelo completo não carregou"; return ok(null); }
+      N.abrir(d.nativo, function (p, motivo) { if (!p) st.erroNativo = motivo; ok(p); });
+    });
+  }
+  function montarNativo(p) {
+    var grupo = global.Carregar && global.Carregar.temGrupo && global.Carregar.temGrupo("hidro") ? global.Carregar.grupo("hidro") : Promise.resolve();
+    return grupo.then(function () {
+      var copia = function (x) { return JSON.parse(JSON.stringify(x)); };
+      global.BimEdit.fonteNiveis(function () { return copia(p.niv); });
+      st.niveis = p.niv;   /* o piso de cada pavimento: a altura das pontas no isométrico */
+      if (global.BimMateriaisUI && p.mat && p.mat.length) { global.BimMateriaisUI._doLink = p.mat; global.BimMateriaisUI._cache = null; }
+      if (global.BIM._sisCores) global.BIM._sisCores(p.cores);
+      if (global.FamiliaUI) {
+        /* as famílias da empresa que o modelo usa entram pela mesma porta das guardadas; as da biblioteca são as do visor */
+        global.FamiliaUI.configurar({ listar: function () { return copia(p.fam || []); } });
+        global.BIM.familiasDefinir(global.FamiliaUI.biblioteca({ registro: true }));
+      }
+      var antes = (global.BIM.elementos || []).length;
+      global.BIM.editarAplicar(copia(p.ops));
+      return (global.BIM.elementos || []).length > antes;
+    });
+  }
+
   function aposCarga() {
     var l = $("rv-load"); if (l) l.remove();
     aplicarEstiloModo();
@@ -1106,6 +1383,7 @@
   }
   function telaPlaca(conteudo) {
     estilo();
+    guardarGrupos();
     document.body.innerHTML = '<div id="rvfull" style="overflow:auto"><div id="rvv-portao" style="max-width:440px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 18px) 16px 28px;box-sizing:border-box">' + conteudo + '</div></div>';
     return $("rvv-portao");
   }
@@ -1229,7 +1507,7 @@
       opt = opt || {};
       st = { token: token, man: null, dados: null, dadosBrutos: null, mapa: {}, inverso: {}, simCel: null, notas: [], fila: [], notaCid: "", folha: "", est4d: null,
         op4d: { futuro: "oculto" }, dia4d: 0, em4d: false, play: 0, corte: 100, apontando: false, medindo: false, guardado: false,
-        sessao: opt.sessao || "", placa: opt.placa || "", ativo: "", fichaAtivo: null };
+        sessao: opt.sessao || "", placa: opt.placa || "", ativo: "", fichaAtivo: null, nativo: false, erroNativo: "", ver: global.RvVer ? global.RvVer.novo() : null };
       app = app || global.App || {};
       document.title = "Projeto 3D";
       montarTela();
@@ -1282,8 +1560,8 @@
             aplicarMarca((d && d.marca) || { obra: man.nome });
             /* PRANCHA VIVA: o botão aparece já, e o link com pv=1 (o QR que leva as pranchas) abre direto nela */
             if (mostrarBotaoPranchas() && /[#&?]pv=1\b/.test(location.hash || "")) { try { abrirPranchas(); } catch (ePv) {} }
-            var arqs = man.arquivos || [], i = 0;
-            return new Promise(function (fim, falha) {
+            var arqs = man.arquivos || [], i = 0, pacNativo = null, reserva = null;
+            function baixar() { return new Promise(function (fim, falha) {
               (function prox() {
                 if (i >= arqs.length) return fim();
                 var a = arqs[i], antes = (global.BIM.modelos || []).length;
@@ -1299,6 +1577,23 @@
                   }, 250);
                 }).catch(falha);
               })();
+            }); }
+            return prepararNativo(d).then(function (p) {
+              pacNativo = p;
+              /* com o modelo nativo na mão, o IFC gerado por ele não precisa descer agora */
+              if (p && d.nativo.arqId) arqs = arqs.filter(function (a) { if (a.id === d.nativo.arqId) { reserva = a; return false; } return true; });
+              return baixar();
+            }).then(function () {
+              if (!pacNativo) return null;
+              txtCarga("Montando o modelo completo…");
+              return montarNativo(pacNativo).then(function (ok) { if (!ok) throw new Error("não montou nenhuma peça"); st.nativo = true; });
+            }).catch(function (eN) {
+              /* só o nativo cai na reserva; falha de download (sem internet, link vencido) sobe como antes */
+              if (!pacNativo || (eN && (eN.expirado || eN.sessao || /offline/.test(eN.message || "")))) throw eN;
+              st.erroNativo = String((eN && eN.message) || eN); st.nativo = false;
+              try { if (global.console) global.console.warn("[rvvisor] modelo nativo:", st.erroNativo); } catch (e) {}
+              if (!reserva) return null;
+              arqs = [reserva]; i = 0; return baixar();
             });
           }).then(function () {
             aposCarga();

@@ -1929,12 +1929,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return false;
   }
   function primeiroHit(hits) {
+    var vazado = null;
     for (var i = 0; i < hits.length; i++) {
       if (!visivelParaRaio(hits[i].object)) continue;
       if (foraDoClip(hits[i].point)) continue; // clipado é só GPU; o raycast CPU ainda o acerta
+      /* "Ver como" do link: o que foi posto transparente só é tocado se não houver peça opaca atrás */
+      if (hits[i].object.userData && hits[i].object.userData._rvTr) { if (!vazado) vazado = hits[i]; continue; }
       return hits[i];
     }
-    return null;
+    return vazado;
   }
   canvasEl.addEventListener('dblclick', function (e) {
     if (!S || !S.alive) return;
@@ -1963,7 +1966,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     mouse.x = ((cx - r.left) / r.width) * 2 - 1; mouse.y = -((cy - r.top) / r.height) * 2 + 1;
     ray.setFromCamera(mouse, camera);
     /* ⚠ o raio sai ANTES de limpar o raio-X (03/11/2026, revisão): limpar volta a máscara do raio à camada 1, e com o mesclado suspenso (módulo que divide cor com outro) as malhas estão só na camada 0 até o próximo quadro — o toque não achava nada e fechava o cartão */
-    var hit = primeiroHit(ray.intersectObjects(modelRoot.children, true));
+    selecionarAcerto(primeiroHit(ray.intersectObjects(modelRoot.children, true)));
+  }
+  function selecionarAcerto(hit) {
     if (S._limparRaioX) S._limparRaioX(); // nova seleção reseta o raio-X (senão o ghostMat vaza pro prevMat)
     if (S.selected) { S.selected.material = S.prevMat; S.selected = null; }
     if (hit && hit.object.userData && hit.object.userData.expressID != null) {
@@ -4618,6 +4623,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     }
     /* VISTA INSTALAÇÕES (QUALIDADE VISUAL 2): parede, piso e laje são FUNDO translúcido — o clique pega o tubo que se vê
        através deles (antes o 1º clique pegava o piso por cima do esgoto e parecia preciso clicar de novo) */
+    /* o mesmo no "Ver como" do link: parede posta transparente não pode roubar o toque do tubo que se vê através dela */
+    if (_ultimosHits.length > 1 && _ultimosHits[0].object.userData._rvTr) {
+      var atras = _ultimosHits.filter(function (h) { return !h.object.userData._rvTr; });
+      if (atras.length) _ultimosHits = atras.concat(_ultimosHits.filter(function (h) { return h.object.userData._rvTr; }));
+    }
     if (S._vistaInstOn && S._vistaInstOn() && S._vistaInstFundo && _ultimosHits.length > 1) {
       var frente = _ultimosHits.filter(function (h) { return !S._vistaInstFundo(h.object); });
       if (frente.length) _ultimosHits = frente.concat(_ultimosHits.filter(function (h) { return S._vistaInstFundo(h.object); }));
@@ -4634,12 +4644,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
    * ===================================================================== */
   function pontoNaTela(cx, cy) {
     var h = raycastEm(cx, cy); if (!h) return null;
+    return pontoDoModelo(h.point, h.object.userData);
+  }
+  function pontoDoModelo(ponto, udAcerto) {
     modelRoot.updateMatrixWorld(true);
-    var pl = h.point.clone().applyMatrix4(new THREE.Matrix4().copy(modelRoot.matrixWorld).invert());
-    var ud = h.object.userData || {}, uid = ud.expressID != null ? ((ud.mid != null ? ud.mid : S.modelID) + ':' + ud.expressID) : '';
+    var pl = ponto.clone().applyMatrix4(new THREE.Matrix4().copy(modelRoot.matrixWorld).invert());
+    var ud = udAcerto || {}, uid = ud.expressID != null ? ((ud.mid != null ? ud.mid : S.modelID) + ':' + ud.expressID) : '';
     var el = null, els = S.elementos || [];
     for (var i = 0; uid && i < els.length; i++) if (els[i].uid === uid) { el = els[i]; break; }
-    return { p: [pl.x, pl.y, pl.z], uid: uid, chave: el ? (el.chave || '') : '', nome: el ? (el.familia || el.nome || el.tipo || '') : '', tipo: ud.tipo || '' };
+    return { p: [pl.x, pl.y, pl.z], uid: uid, chave: el ? (el.chave || '') : '', nome: el ? ((typeof el.familia === 'string' && el.familia) || el.nome || el.tipo || '') : '', tipo: ud.tipo || '' };   /* na peça do editor `familia` é objeto */
   }
   S._pontoNaTela = pontoNaTela;
 
@@ -4743,6 +4756,178 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     apoGrp.visible = true;
     var mw = modelRoot.matrixWorld, a = new THREE.Vector3(0, 0, 0).applyMatrix4(mw), b = new THREE.Vector3(0, v, 0).applyMatrix4(mw);
     apoGrp.position.copy(b.sub(a)); apoGrp.updateMatrix(); apoGrp.updateMatrixWorld(true);
+  };
+  /* PEDIDO DE REVISÃO (js/rvvisor.js no celular, js/gestao.js no computador): a peça fantasma no lugar pedido, com a seta e a
+     distância; "trocar"/"remover" contornam a peça onde ela está. ⚠ Grupo próprio na cena (fora do modelRoot): não se clica,
+     não entra em exportação e nada no projeto muda — quem move é a pessoa, com o comando de sempre. o = null apaga. */
+  var revGrp = new THREE.Group(); revGrp.userData.marcador = true; scene.add(revGrp);
+  /* desenhado no referencial de quando foi criado; se o projeto andar (RA, maquete), ele anda junto */
+  var revBase = new THREE.Matrix4();
+  S._tickExtra.push(function () {
+    if (!revGrp.children.length) return;
+    modelRoot.updateMatrixWorld(); revGrp.matrixAutoUpdate = false; revGrp.matrix.multiplyMatrices(modelRoot.matrixWorld, revBase); revGrp.matrixWorldNeedsUpdate = true;
+  });
+  S._revisaoFantasma = function (o) {
+    revGrp.matrix.identity(); revGrp.matrixWorldNeedsUpdate = true;
+    for (var i = revGrp.children.length - 1; i >= 0; i--) {
+      var v = revGrp.children[i]; revGrp.remove(v);
+      v.traverse(function (x) { if (x.userData && x.userData.proprio) { if (x.geometry) x.geometry.dispose(); if (x.material) { if (x.material.map) x.material.map.dispose(); x.material.dispose(); } } });
+    }
+    S._cenaMudouEm = performance.now();
+    if (!o || !S.alive || !modelRoot) return null;
+    var cx = S._apoiarCaixa(o.uids || []); if (!cx) return null;
+    modelRoot.updateMatrixWorld(true);
+    revBase.copy(modelRoot.matrixWorld).invert();
+    var d = o.acao === 'mudar' && o.desloc ? o.desloc : [0, 0, 0], mw = modelRoot.matrixWorld;
+    var c0 = new THREE.Vector3((cx.min[0] + cx.max[0]) / 2, (cx.min[1] + cx.max[1]) / 2, (cx.min[2] + cx.max[2]) / 2);
+    var a = c0.clone().applyMatrix4(mw), b = c0.clone().add(new THREE.Vector3(d[0], d[1], d[2])).applyMatrix4(mw), passo = b.clone().sub(a);
+    var cor = o.acao === 'remover' ? 0xef4444 : o.acao === 'mudar' ? 0xff8a00 : 0x7c3aed;
+    function proprio(x) { x.userData.proprio = true; x.userData.marcador = true; x.raycast = function () {}; x.frustumCulled = false; return x; }
+    var mat = new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: 0.5, depthWrite: false, depthTest: false });
+    var set = {}; (o.uids || []).forEach(function (u) { set[u] = 1; });
+    var ms = apoMalhas(function (m) { return set[uidDeMalha(m)]; }).slice(0, 300);
+    ms.forEach(function (m) {
+      m.updateWorldMatrix(true, false);
+      var g = new THREE.Mesh(m.geometry, mat); g.matrixAutoUpdate = false; g.matrix.copy(m.matrixWorld); g.matrix.elements[12] += passo.x; g.matrix.elements[13] += passo.y; g.matrix.elements[14] += passo.z;
+      g.renderOrder = 997; g.raycast = function () {}; g.userData.marcador = true; g.frustumCulled = false; revGrp.add(g);
+    });
+    var tam = new THREE.Vector3(cx.max[0] - cx.min[0], cx.max[1] - cx.min[1], cx.max[2] - cx.min[2]);
+    var cubo = new THREE.BoxGeometry(tam.x + 0.02, tam.y + 0.02, tam.z + 0.02), arestas = new THREE.EdgesGeometry(cubo); cubo.dispose();
+    var cont = proprio(new THREE.LineSegments(arestas, new THREE.LineBasicMaterial({ color: cor, depthTest: false, transparent: true })));
+    cont.position.copy(b); cont.renderOrder = 999; revGrp.add(cont);
+    var dist = passo.length();
+    if (dist > 0.005) {
+      var dir = passo.clone().normalize(), ponta = Math.min(0.18, dist * 0.35);
+      var seta = new THREE.ArrowHelper(dir, a, dist, cor, ponta, ponta * 0.6);
+      [seta.line, seta.cone].forEach(function (x) { x.material.depthTest = false; x.material.transparent = true; x.renderOrder = 999; proprio(x); });
+      revGrp.add(seta);
+      /* a haste é uma linha de 1 px: um tubo fino por dentro dela para se ver no sol da obra */
+      var haste = proprio(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, Math.max(0.01, dist - ponta), 8), new THREE.MeshBasicMaterial({ color: cor, depthTest: false, transparent: true })));
+      haste.position.copy(a).addScaledVector(dir, (dist - ponta) / 2); haste.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); haste.renderOrder = 999; revGrp.add(haste);
+    }
+    if (o.rotulo) {
+      var cv = document.createElement('canvas'), g2 = cv.getContext('2d'); g2.font = '600 44px Inter, Arial, sans-serif';
+      cv.width = Math.ceil(g2.measureText(o.rotulo).width) + 40; cv.height = 68; g2 = cv.getContext('2d'); g2.font = '600 44px Inter, Arial, sans-serif';
+      g2.fillStyle = '#ffffff'; g2.fillRect(0, 0, cv.width, cv.height); g2.strokeStyle = '#' + ('00000' + cor.toString(16)).slice(-6); g2.lineWidth = 6; g2.strokeRect(3, 3, cv.width - 6, cv.height - 6);
+      g2.fillStyle = '#111827'; g2.textBaseline = 'middle'; g2.fillText(o.rotulo, 20, cv.height / 2 + 2);
+      var tx = new THREE.CanvasTexture(cv), sp = proprio(new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })));
+      var alt = 0.13; sp.scale.set(alt * cv.width / cv.height, alt, 1);
+      sp.position.copy(a).add(b).multiplyScalar(0.5); sp.position.y = Math.max(a.y, b.y) + tam.y / 2 + 0.16; sp.renderOrder = 1000; revGrp.add(sp);
+    }
+    return { centro: [c0.x, c0.y, c0.z], destino: [c0.x + d[0], c0.y + d[1], c0.z + d[2]], min: cx.min, max: cx.max, malhas: ms.length };
+  };
+  /* ISOMÉTRICO DETALHADO (js/rvisometrico.js, só o link usa): etiquetas viradas para quem olha e as linhas de cota, nas
+     medidas do modelo (andam junto na RA e na maquete). ⚠ São marcadores: não se tocam e não mexem no projeto. */
+  var isoGrp = new THREE.Group(); isoGrp.userData.marcador = true; isoGrp.matrixAutoUpdate = false; scene.add(isoGrp);
+  var isoEt = { d: null, sp: [], quadro: 0, itens: [] };
+  function isoCor(sis) {
+    var c = (S._sisCores ? S._sisCores() : {})[sis] || (window.BimInst && BimInst.SISTEMAS && BimInst.SISTEMAS[sis] && BimInst.SISTEMAS[sis].cor);
+    return /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#334155';
+  }
+  function isoCanvas(it) {
+    var F = '600 40px Inter, Arial, sans-serif', cv = document.createElement('canvas'), g = cv.getContext('2d'); g.font = F;
+    cv.width = Math.ceil(g.measureText(it.txt).width) + 30; cv.height = 56; g = cv.getContext('2d'); g.font = F;
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, cv.width, cv.height);
+    if (!it.cota) { g.fillStyle = it.cor; g.fillRect(0, 0, 9, cv.height); g.strokeStyle = it.cor; g.lineWidth = 4; g.strokeRect(2, 2, cv.width - 4, cv.height - 4); }
+    /* o número da cota na cor do sistema, escurecida: o cinza da ventilação e o verde claro sumiam no branco */
+    var tinta = it.cota ? '#' + new THREE.Color(it.cor).multiplyScalar(0.45).getHexString() : '#0f172a';
+    g.fillStyle = tinta; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(it.txt, cv.width / 2 + (it.cota ? 0 : 4), cv.height / 2 + 2);
+    return cv;
+  }
+  /* as linhas de cada cota: a própria cota, as chamadas até os pontos medidos e o traço das pontas */
+  function isoSegmentos(c) {
+    var seg = [[c.a, c.b]];
+    if (c.txt) seg.push([c.de, c.a], [c.ate, c.b]);
+    [c.a, c.b].forEach(function (e) { seg.push([[e[0] - 0.025, e[1] - 0.025, e[2]], [e[0] + 0.025, e[1] + 0.025, e[2]]]); });
+    return seg;
+  }
+  S._isoMarcas = function (d) {
+    for (var i = isoGrp.children.length - 1; i >= 0; i--) {
+      var x = isoGrp.children[i]; isoGrp.remove(x);
+      if (x.isLineSegments) x.geometry.dispose();
+      if (x.material) { if (x.material.map) x.material.map.dispose(); x.material.dispose(); }
+    }
+    isoEt.d = d || null; isoEt.sp = []; isoEt.itens = []; isoEt.quadro = 0;
+    S._cenaMudouEm = performance.now();
+    if (!d) return 0;
+    var porCor = {};
+    (d.cotas || []).forEach(function (c) {
+      var k = isoCor(c.sis), a = porCor[k] || (porCor[k] = []);
+      isoSegmentos(c).forEach(function (s2) { a.push(s2[0][0], s2[0][1], s2[0][2], s2[1][0], s2[1][1], s2[1][2]); });
+    });
+    Object.keys(porCor).forEach(function (k) {
+      var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(porCor[k], 3));
+      var ln = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: new THREE.Color(k), depthTest: false, transparent: true }));
+      ln.renderOrder = 996; ln.raycast = function () {}; ln.frustumCulled = false; ln.userData.marcador = true; isoGrp.add(ln);
+    });
+    var itens = (d.tags || []).map(function (t) { return { p: t.p, txt: t.txt, cor: isoCor(t.sis), cota: false, prio: t.prio || 1 }; })
+      .concat((d.cotas || []).filter(function (c) { return c.txt; }).map(function (c) { return { p: c.p, txt: c.txt, cor: isoCor(c.sis), cota: true, prio: 2.8 }; }));
+    itens.sort(function (a, b) { return b.prio - a.prio; });
+    isoEt.itens = itens.slice(0, 400);
+    isoEt.itens.forEach(function (it) {
+      var cv = isoCanvas(it), tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+      var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true, sizeAttenuation: false, toneMapped: false }));
+      sp.position.set(it.p[0], it.p[1], it.p[2]); sp.userData.asp = cv.width / cv.height; sp.userData.txt = it.txt; sp.userData.marcador = true;
+      sp.renderOrder = 1001; sp.raycast = function () {}; sp.frustumCulled = false; isoGrp.add(sp); isoEt.sp.push(sp);
+    });
+    return isoEt.sp.length;
+  };
+  /* arruma na TELA: a etiqueta mais importante fica no lugar; a que ia cair por cima sobe ou desce, e sem lugar some
+     (aproximando, ela volta) */
+  S._tickExtra.push(function () {
+    if (!isoEt.d) return;
+    modelRoot.updateMatrixWorld(); isoGrp.matrix.copy(modelRoot.matrixWorld); isoGrp.matrixWorldNeedsUpdate = true;
+    if (isoEt.quadro++ % 3) return;
+    isoGrp.updateMatrixWorld(true);
+    var cam = (renderer.xr && renderer.xr.isPresenting) ? renderer.xr.getCamera() : camera;
+    var W = canvasEl.clientWidth || 1, H = canvasEl.clientHeight || 1, P5 = cam.projectionMatrix.elements[5] || 1;
+    var altPx = Math.min(W, H) < 700 ? 17 : 21, sy = altPx * 2 / (H * P5), postos = [], v = new THREE.Vector3(), sobe = [0, 1.15, -1.15, 2.3, -2.3];
+    isoEt.sp.forEach(function (sp) {
+      sp.scale.set(sy * sp.userData.asp, sy, 1);
+      v.copy(sp.position).applyMatrix4(isoGrp.matrixWorld).project(cam);
+      if (v.z > 1 || v.x < -1 || v.x > 1 || v.y < -1 || v.y > 1) { sp.visible = false; return; }
+      var x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H, w = altPx * sp.userData.asp;
+      for (var i = 0; i < sobe.length; i++) {
+        var cy = y - sobe[i] * altPx, b = [x - w / 2, cy - altPx / 2, x + w / 2, cy + altPx / 2], livre = true;
+        for (var j = 0; j < postos.length && livre; j++) { var q = postos[j]; if (b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) livre = false; }
+        if (livre) { postos.push(b); sp.center.set(0.5, 0.5 - sobe[i]); sp.userData.caixa = b; sp.visible = true; return; }
+      }
+      sp.visible = false;
+    });
+  });
+  /* no arquivo da RA (.glb/.usdz) não existe "virar para a pessoa": cada etiqueta vira uma plaquinha em pé, legível dos dois
+     lados, e as cotas viram varetas finas */
+  S._isoPecas = function (out) {
+    if (!isoEt.d) return;
+    var I = new THREE.Matrix4().elements.slice(), ALT = 0.05, postos = [];
+    isoEt.itens.forEach(function (it) {
+      var cv = isoCanvas(it), bin = atob(cv.toDataURL('image/png').split(',')[1]), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      /* ⚠ a plaquinha sai da frente do tubo (no eixo ele a atravessava) e, se outra já está ali, sobe */
+      var meia = ALT * cv.width / cv.height / 2, p = [it.p[0], it.p[1] + (it.cota ? 0 : ALT * 0.9), it.p[2] + (it.cota ? 0.01 : 0.07)];
+      for (var k = 0; k < 6 && postos.some(function (q) { return Math.abs(q[0] - p[0]) < q[3] + meia && Math.abs(q[1] - p[1]) < ALT * 1.05 && Math.abs(q[2] - p[2]) < 0.15; }); k++) p[1] += ALT * 1.1;
+      postos.push([p[0], p[1], p[2], meia]);
+      var tex = { chave: 'iso|' + it.cota + '|' + it.cor + '|' + it.txt, bytes: bytes, mime: 'image/png', alfa: false };
+      [1, -1].forEach(function (f) {
+        var x0 = p[0] - meia * f, x1 = p[0] + meia * f, y0 = p[1] - ALT / 2, y1 = p[1] + ALT / 2, z = p[2] + 0.001 * f;
+        out.push({ pos: new Float32Array([x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z]), nor: new Float32Array([0, 0, f, 0, 0, f, 0, 0, f, 0, 0, f]),
+          uv: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), idx: new Uint32Array([0, 1, 2, 0, 2, 3]), tex: tex, cor: [1, 1, 1, 1], matriz: I, umaFace: true, rotulo: 'resto' });
+      });
+    });
+    var caixa = new THREE.BoxGeometry(1, 1, 1), eixo = new THREE.Vector3(1, 0, 0), m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    (isoEt.d.cotas || []).forEach(function (c) {
+      var cor = new THREE.Color(isoCor(c.sis)).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+      isoSegmentos(c).forEach(function (s2) {
+        var a = new THREE.Vector3().fromArray(s2[0]), b = new THREE.Vector3().fromArray(s2[1]), dir = b.clone().sub(a), L = dir.length();
+        if (L < 1e-4) return;
+        m.compose(a.add(b).multiplyScalar(0.5), q.setFromUnitVectors(eixo, dir.normalize()), new THREE.Vector3(L, 0.004, 0.004));
+        out.push({ pos: caixa.attributes.position.array, nor: caixa.attributes.normal.array, idx: caixa.index.array, matriz: m.elements.slice(), cor: [cor.r, cor.g, cor.b, 1], rotulo: 'resto' });
+      });
+    });
+  };
+  S._isoEstado = function () {
+    var vis = isoEt.sp.filter(function (s2) { return s2.visible; });
+    return { total: isoEt.sp.length, visiveis: vis.length, textos: isoEt.sp.map(function (s2) { return s2.userData.txt; }), caixas: vis.map(function (s2) { return s2.userData.caixa; }) };
   };
   /* COLETOR DE CLIQUES — "vou clicando nas peças e o sistema vai juntando"
    * (relatório de peso, e depois o içamento). Diferente do `_aoTocar`, que é
@@ -7087,11 +7272,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (!mt || Array.isArray(mt) || !pa || !na || !g.index) continue;
       var uv = !!(g.attributes.uv && g.attributes.uv.count === pa.count), k = mt.uuid + (uv ? '|uv' : '') + '|' + (m.renderOrder || 0);
       var G = grupos[k]; if (!G) { G = grupos[k] = { mat: mt, uv: uv, ro: m.renderOrder || 0, membros: [], nV: 0, nI: 0 }; ordem.push(k); }
+      if (g.attributes.hidEsc) G.esc = true;
       G.membros.push(m); G.nV += pa.count; G.nI += g.index.count;
     }
     var nm = new THREE.Matrix3(), v = new THREE.Vector3();
     ordem.forEach(function (k) {
-      var G = grupos[k], pos = new Float32Array(G.nV * 3), nor = new Float32Array(G.nV * 3), uvs = G.uv ? new Float32Array(G.nV * 2) : null, idx = new Uint32Array(G.nI), faixas = [], bv = 0, bi = 0;
+      var G = grupos[k], pos = new Float32Array(G.nV * 3), nor = new Float32Array(G.nV * 3), uvs = G.uv ? new Float32Array(G.nV * 2) : null, escs = G.esc ? new Float32Array(G.nV) : null, idx = new Uint32Array(G.nI), faixas = [], bv = 0, bi = 0;
       G.membros.forEach(function (m) {
         /* ⚠ a matriz FECHADA (a mesma regra do mesclado por cor): com a explodida ligada ou a porta aberta na hora de remesclar,
            a pose deslocada ficaria gravada no buffer (revisão de 07/11/2026) */
@@ -7104,6 +7290,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           nor[(bv + j) * 3] = v.x; nor[(bv + j) * 3 + 1] = v.y; nor[(bv + j) * 3 + 2] = v.z;
         }
         if (uvs) { var ua = g.attributes.uv; for (j = 0; j < pa.count; j++) { uvs[(bv + j) * 2] = ua.getX(j); uvs[(bv + j) * 2 + 1] = ua.getY(j); } }
+        if (escs && g.attributes.hidEsc) escs.set(g.attributes.hidEsc.array, bv);   /* sem isto a peça da foto perdia a sombra de contato ao entrar no mesclado */
         for (j = 0; j < ia.count; j++) idx[bi + j] = ia.getX(j) + bv;
         faixas.push({ e: m.userData.expressID, iniTri: bi / 3, nTri: ia.count / 3, iniVert: bv, nVert: pa.count, ref: m });
         bv += pa.count; bi += ia.count;
@@ -7112,6 +7299,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       bg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       bg.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       if (uvs) bg.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      if (escs) bg.setAttribute('hidEsc', new THREE.BufferAttribute(escs, 1));
       bg.setIndex(new THREE.BufferAttribute(idx, 1));
       var malha = new THREE.Mesh(bg, G.mat);
       malha.position.set(origem[0], origem[1], origem[2]);
@@ -8579,6 +8767,39 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     });
     pav.manual = true;   /* remover/carregar modelo e "Restaurar tudo" restauram */
     return n;
+  };
+  /* "VER COMO" DO LINK (js/rvver.js): por peça, {uid: 'oculta' | 'transparente' | 'fantasma'}; {} devolve tudo como estava.
+     Os blocos das paredes assentadas (js/alvassentamento3d.js) seguem o mesmo mapa. ⚠ `_solta` tira a peça translúcida do
+     desenho mesclado, que só tem cor por vértice e não sabe mostrar uma peça vazada no meio das opacas. */
+  var _apTocadas = [];
+  S._aparencia3d = function (mapa) {
+    mapa = mapa || {};
+    /* o realce da peça tocada sai antes: senão o clone transparente levaria a cor de seleção */
+    if (S.selected) { S.selected.material = S.prevMat; S.selected = null; S.prevMat = null; contornoSelecao(null); }
+    _apTocadas.forEach(function (t) {
+      var m = t.m;
+      if (t.oculta) m.visible = true;
+      else { if (m.material === t.meu) m.material = t.era; t.meu.dispose(); if (t.solta) m.userData._solta = t.solta; else delete m.userData._solta; delete m.userData._rvTr; }
+    });
+    _apTocadas = [];
+    var porParede = {};
+    Object.keys(mapa).forEach(function (u) { if (u.indexOf('edit:') === 0) porParede[u.slice(5)] = mapa[u]; });
+    if (window.AlvAssentamento3D && AlvAssentamento3D.modos) AlvAssentamento3D.modos(porParede);
+    todasMalhas(function (m) {
+      var modo = mapa[uidDeMalha(m)]; if (!modo) return;
+      if (modo === 'oculta') {
+        if (m.userData._alvOculta) return;   /* já escondida pelos blocos: quem a mostraria é o conjunto de blocos, que segue o mapa */
+        if (m.visible !== false) { m.visible = false; _apTocadas.push({ m: m, oculta: true }); }
+        return;
+      }
+      if (!m.material || Array.isArray(m.material)) return;
+      var c = m.material.clone(); c.transparent = true; c.depthWrite = false;
+      c.opacity = (m.material.transparent ? m.material.opacity : 1) * (modo === 'fantasma' ? 0.1 : 0.22);
+      _apTocadas.push({ m: m, era: m.material, meu: c, solta: m.userData._solta });
+      m.material = c; m.userData._solta = m.userData._solta || 1; m.userData._rvTr = true;
+    });
+    S._cenaMudouEm = performance.now();
+    return _apTocadas.length;
   };
   S._algoOculto = function () { var r = false; todasMalhas(function (m) { if (!r && m.userData.expressID != null && m.visible === false && !m.userData._focoOc && !m.userData._p10oculta /* o filtro de fase não é "oculto": Mostrar todos não a traz */ && !ehFuturo4d(m) && !ehRemovidoEd(m)) r = true; }); return r; };
   /* M5 (14/10/2026, js/metalcomponenteui.js): a peça de uma PEÇA PRONTA é um COMPONENTE — o clique pega todas as peças dela (o Tab entra na peça) */
@@ -10228,7 +10449,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
 
   var sisPanel = document.createElement('div');
   sisPanel.style.cssText = 'position:absolute;left:10px;bottom:14px;z-index:4;display:none;flex-direction:column;gap:6px;background:var(--card-bg,#fff);border:1px solid var(--linha,#d3dce6);border-radius:var(--raio,12px);padding:11px 13px;color:var(--texto,#1a2b3c);font-size:12px;width:238px;max-height:72%;overflow:auto';
-  sisPanel.classList.add('bim-flut', 'bim-flut-baixo');   /* painel flutuante do visualizador: tokens do sistema (css/bim-revit.css) */
+  sisPanel.classList.add('bim-flut', 'bim-flut-baixo', 'sis-leg');   /* painel flutuante do visualizador: tokens do sistema (css/bim-revit.css) */
   host.appendChild(sisPanel);
   S.sisPanel = sisPanel;
   function pintarSisPanel() {
@@ -10244,7 +10465,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       '<button class="btn sm" data-sx="fechar" style="padding:2px 8px" title="Desligar as cores por sistema">Desligar cores</button></div>' +
       (linhas || '<div style="color:var(--texto-fraco,#5b6b7c);line-height:1.4">Nenhum sistema hidráulico reconhecido pelos nomes dos elementos. As cores aparecem quando o IFC tiver tubulação nomeada (água fria, esgoto, pluvial, gás, incêndio…).</div>') +
       '<div style="display:flex;gap:6px;margin-top:2px"><button class="btn sm" data-sx="padrao" style="flex:1" title="Voltar às cores padrão">' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Cores padrão</button></div>' +
-      '<div style="font-size:11px;color:var(--texto-fraco,#5b6b7c);line-height:1.4">Estas cores também valem na <b>Planta baixa</b> e no <b>RA/RV</b>. Clique numa cor pra trocar.</div>';
+      '<div class="sis-nota" style="font-size:11px;color:var(--texto-fraco,#5b6b7c);line-height:1.4">Estas cores também valem na <b>Planta baixa</b> e no <b>RA/RV</b>. Clique numa cor pra trocar.</div>';
   }
   // legenda compacta (chips) para o overlay do imersivo — pintada dentro do xrHud
   function montarLegendaChips() {
@@ -10274,6 +10495,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._hint) S._hint(on ? '' + (typeof Icones !== 'undefined' ? Icones.get('paleta', 15) : '') + ' Colorido por sistema hidrossanitário. Toque nas cores da legenda pra personalizar.' : 'Cores originais do modelo restauradas.');
   }
   S._setSistema = setSisColor;
+  /* as cores de sistema que o dono escolheu viajam no link (js/rvnativo.js): aplica sem gravar nas preferências do aparelho */
+  S._sisCores = function (mapa) {
+    if (mapa) { SIS_ORDEM.forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test(mapa[k] || '')) sisCores[k] = mapa[k]; }); limparSisMatCache(); if (sisColor.on) repintarSisBase(); }
+    var o = {}; SIS_ORDEM.forEach(function (k) { o[k] = sisCores[k]; }); return o;
+  };
   S._sisColorOn = function () { return !!sisColor.on; };
   S._sisClassificar = function (texto) { return classificaSistemaTxt(texto); };
   // modelo que ENTRAR/mudar com o modo já ligado (IFC federado, edição) pega a cor por sistema —
@@ -13763,9 +13989,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (CTX3.on) S._meioTom3d(null);   /* e o meio-tom do isolar com contexto */
     if (S._limparRaioX) S._limparRaioX(); // ↺ também tira o raio-X (materiais fantasma → originais)
     todasMalhas(function (m) { escreverVis(m, !ehFuturo4d(m) && !ehRemovidoEd(m)); }); // restaurar NÃO ressuscita futuros do 4D nem removidos da edição
+    reocultarBlocos();
     pavRender();
   }
   S._restaurarVis = restaurarVisibilidade;
+  /* a parede lisa que os blocos cobrem não volta junto (js/alvassentamento3d.js reocultar) */
+  function reocultarBlocos() { try { if (window.AlvAssentamento3D && AlvAssentamento3D.reocultar) AlvAssentamento3D.reocultar(); } catch (_) {} }
   function isolarPavimento(nome) {
     var lst = pavLista(), alvo = null;
     for (var i = 0; i < lst.length; i++) if (lst[i].nome === nome) { alvo = lst[i]; break; }
@@ -14429,6 +14658,16 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   } catch (eMo) {}
   host.appendChild(xrHud);
   S.xrHud = xrHud;
+  /* 27/12/2026 — na RA com âncora SÓ o que está dentro do xrHud aparece. O link (js/rvvisor.js) põe aqui o cartão da peça e o
+     pedido de revisão; o nó é reanexado a cada repintura da barra (innerHTML solta, mas não destrói o que está dentro dele). */
+  var xrExtra = document.createElement('div');
+  xrExtra.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:7';
+  xrHud.appendChild(xrExtra);
+  S._camadaRA = function () { return xrExtra; };
+  /* ⚠ o toque num botão ou no cartão não pode virar também toque no modelo atrás dele */
+  xrHud.addEventListener('beforexrselect', function (e) {
+    var t = e.target; if (t && t !== xrHud && t !== xrExtra && t.closest && t.closest('button,input,textarea,label,select,[data-h="joy"],#rvv-card,#rvv-folha')) e.preventDefault();
+  });
 
   function xrSupport(modo) { return !!(navigator.xr && navigator.xr.isSessionSupported) ? navigator.xr.isSessionSupported(modo).catch(function () { return false; }) : Promise.resolve(false); }
 
@@ -14551,45 +14790,139 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* O que vai para o iPhone é O QUE ESTÁ NA TELA: disciplina desligada,
      pavimento isolado e peça escondida ficam de fora (traverseVisible).
      A matriz é relativa ao modelRoot — no imersivo ele anda e escala, e o
-     arquivo tem de sair no tamanho do projeto, não no da miniatura. */
-  function pecasVisiveis() { return focoSem(pecasVisiveis0); }
+     arquivo tem de sair no tamanho do projeto, não no da miniatura.
+     ⚠ 27/12/2026 (pedido do dono: "toda a qualidade igual tem no computador"): o arquivo saía SEM as paredes em blocos (são
+     instanciadas, e de perto a parede lisa fica apagada: sobrava um buraco), SEM os ferros (grupo próprio, fora do modelRoot)
+     e SEM textura (tijolo, piso e a escrita do fabricante no tubo). Os três entram agora. */
+  function pecasVisiveis() {
+    var A = window.AlvAssentamento3D, r;
+    function ir() { return focoSem(pecasVisiveis0); }
+    /* o arquivo é um só para andar em volta: os blocos entram por inteiro, sem o "de longe vira parede lisa" */
+    if (A && A.paraArquivo) A.paraArquivo(function () { r = ir(); }); else r = ir();
+    return r;
+  }
+  var _raTex = {}, _raBaixa = null;
+  function zeroInstancia(e) { return !e[0] && !e[1] && !e[2] && !e[4] && !e[5] && !e[6] && !e[8] && !e[9] && !e[10]; }
+  /* a textura como a tela a mostra: multiplicada pela tinta do material, em JPEG (PNG quando tem transparência) */
+  function raTextura(mat) {
+    var map = mat.map, img = map && map.image; if (!img) return null;
+    var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height; if (!w || !h) return null;
+    var t = [mat.color.r, mat.color.g, mat.color.b];   // linear, como o three multiplica
+    var chave = map.uuid + '-' + (map.version || 0) + '-' + Math.round(t[0] * 100) + '-' + Math.round(t[1] * 100) + '-' + Math.round(t[2] * 100);
+    if (_raTex[chave] !== undefined) return _raTex[chave];
+    var out = null;
+    try {
+      var k = Math.min(1, 512 / Math.max(w, h)), cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+      var g = cv.getContext('2d'); g.drawImage(img, 0, 0, cv.width, cv.height);
+      var d = g.getImageData(0, 0, cv.width, cv.height), px = d.data, lut = [], alfa = false, i, c, v;
+      for (c = 0; c < 3; c++) {
+        lut.push(new Uint8Array(256));
+        for (i = 0; i < 256; i++) {
+          v = i / 255; v = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+          v = Math.max(0, Math.min(1, v * t[c]));
+          lut[c][i] = Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+        }
+      }
+      for (i = 0; i < px.length; i += 4) { px[i] = lut[0][px[i]]; px[i + 1] = lut[1][px[i + 1]]; px[i + 2] = lut[2][px[i + 2]]; if (px[i + 3] < 250) alfa = true; }
+      g.putImageData(d, 0, 0);
+      var mime = alfa ? 'image/png' : 'image/jpeg', b64 = cv.toDataURL(mime, 0.88).split(',')[1], bin = atob(b64), bytes = new Uint8Array(bin.length);
+      for (i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      out = { chave: chave, bytes: bytes, mime: mime, alfa: alfa };
+    } catch (_) { out = null; }   /* imagem que o navegador não deixa ler: vai a cor de base */
+    _raTex[chave] = out;
+    return out;
+  }
+  /* coordenadas da textura já com a repetição e o giro dela, com a origem embaixo à esquerda */
+  function raUv(uv, map) {
+    if (map.matrixAutoUpdate) map.updateMatrix();
+    var m = map.matrix.elements, out = new Float32Array(uv.count * 2);
+    for (var i = 0; i < uv.count; i++) {
+      var u = uv.getX(i), v = uv.getY(i), a = m[0] * u + m[3] * v + m[6], b = m[1] * u + m[4] * v + m[7];
+      out[i * 2] = a; out[i * 2 + 1] = map.flipY === false ? 1 - b : b;
+    }
+    return out;
+  }
+  /* uma malha (ou uma instância dela) vira uma ou mais peças do arquivo: uma por material */
+  function raPeca(o, geo, matriz, rotulo, out) {
+    var pa = geo.attributes.position, na = geo.attributes.normal;
+    if (!pa || pa.isInterleavedBufferAttribute || pa.count < 3) return;
+    var varios = Array.isArray(o.material) && geo.groups && geo.groups.length;
+    var grupos = varios ? geo.groups : [null];
+    var idxTodo = geo.index ? geo.index.array : null;
+    if (!idxTodo) { idxTodo = new Uint32Array(pa.count); for (var i = 0; i < pa.count; i++) idxTodo[i] = i; }
+    for (var gi = 0; gi < grupos.length; gi++) {
+      var gr = grupos[gi];
+      var mat = Array.isArray(o.material) ? o.material[gr ? gr.materialIndex : 0] : o.material;
+      /* o FOCO é um jeito de VER: o arquivo sai com a aparência-base, sem o cinza do fundo, o destaque de cor do sistema nem a transparência por categoria */
+      /* V/G do 3D: a mesma regra — o arquivo sai com a aparência-base, sem a cor, o meio-tom nem a transparência da sobreposição da vista */
+      if (((FOCO && FOCO.on) || VG3.on || CTX3.on) && o.userData && o.userData.expressID != null && o.material !== selMat) { try { var mBase = matBaseSemFoco(o); if (mBase) mat = Array.isArray(mBase) ? mBase[0] : mBase; } catch (_) {} }
+      if (!mat || mat.visible === false || mat.colorWrite === false) continue;
+      var cor = (o.userData && o.userData.matOrig && o.userData.matOrig.color && o.material === selMat) ? o.userData.matOrig : mat; // peça SELECIONADA vai com a cor dela, não o verde da seleção
+      var op = mat.transparent ? (mat.opacity == null ? 1 : mat.opacity) : 1;
+      if (op < 0.05) continue;
+      var idx = gr ? idxTodo.slice(gr.start, gr.start + Math.min(gr.count, idxTodo.length - gr.start)) : idxTodo;
+      var peca = { pos: pa.array, nor: (na && !na.isInterleavedBufferAttribute) ? na.array : null, idx: idx, matriz: matriz, rotulo: rotulo };
+      var tex = cor.map && geo.attributes.uv && !geo.attributes.uv.isInterleavedBufferAttribute ? raTextura(cor) : null;
+      if (tex) { peca.tex = tex; peca.uv = raUv(geo.attributes.uv, cor.map); peca.cor = [1, 1, 1, op]; }
+      else {
+        /* ⚠ o BimUsdz recebe a cor em sRGB e converte ele mesmo (regra 3 dele);
+           a cor do material, com o ColorManagement ligado, é LINEAR */
+        /* com a textura vestida o `color` é a TINTA dela (perto de branco): o
+           arquivo leva a cor de base, que é a do IFC */
+        var cBase = (cor.map && cor.userData && cor.userData.corLin) ? cor.userData.corLin : cor.color;
+        var cS = cBase ? cBase.getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace) : { r: 0.8, g: 0.8, b: 0.8 };
+        peca.cor = [cS.r, cS.g, cS.b, op];
+      }
+      out.push(peca);
+    }
+  }
+  function raInstancias(o, base, geo, rotulo, out) {
+    var mi = new THREE.Matrix4(), tot = new THREE.Matrix4();
+    for (var i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, mi);
+      if (zeroInstancia(mi.elements)) continue;   /* a instância escondida tem matriz zerada */
+      tot.multiplyMatrices(base, mi);
+      raPeca(o, geo, tot.elements.slice(), rotulo, out);
+    }
+  }
   function pecasVisiveis0() {
     modelRoot.updateMatrixWorld(true);
     var inv = new THREE.Matrix4().copy(modelRoot.matrixWorld).invert(), rel = new THREE.Matrix4(), out = [];
     modelRoot.traverseVisible(function (o) {
-      if (!o.isMesh || o.isInstancedMesh || !o.geometry || !o.geometry.attributes) return;
-      var pa = o.geometry.attributes.position, na = o.geometry.attributes.normal;
-      if (!pa || pa.isInterleavedBufferAttribute || pa.count < 3) return;
-      var mat = Array.isArray(o.material) ? o.material[0] : o.material;
-      /* o FOCO é um jeito de VER: o arquivo sai com a aparência-base, sem o cinza do fundo, o destaque de cor do sistema nem a transparência por categoria */
-      /* V/G do 3D: a mesma regra — o arquivo sai com a aparência-base, sem a cor, o meio-tom nem a transparência da sobreposição da vista */
-      if (((FOCO && FOCO.on) || VG3.on || CTX3.on) && o.userData && o.userData.expressID != null && o.material !== selMat) { try { var mBase = matBaseSemFoco(o); if (mBase) mat = mBase; } catch (_) {} }
-      if (!mat || mat.visible === false || mat.colorWrite === false) return;
-      var cor = (o.userData && o.userData.matOrig && o.userData.matOrig.color && o.material === selMat) ? o.userData.matOrig : mat; // peça SELECIONADA vai com a cor dela, não o verde da seleção
-      var op = mat.transparent ? (mat.opacity == null ? 1 : mat.opacity) : 1;
-      if (op < 0.05) return;
-      var idx = o.geometry.index ? o.geometry.index.array : null;
-      if (!idx) { idx = new Uint32Array(pa.count); for (var i = 0; i < pa.count; i++) idx[i] = i; }
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes) return;
       rel.multiplyMatrices(inv, o.matrixWorld);
-      /* ⚠ o BimUsdz recebe a cor em sRGB e converte ele mesmo (regra 3 dele);
-         a cor do material, com o ColorManagement ligado, é LINEAR */
-      /* com a textura vestida o `color` é a TINTA dela (perto de branco): o
-         arquivo leva a cor de base, que é a do IFC */
-      var cBase = (cor.map && cor.userData && cor.userData.corLin) ? cor.userData.corLin : cor.color;
-      var cS = cBase ? cBase.getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace) : { r: 0.8, g: 0.8, b: 0.8 };
-      out.push({ cor: [cS.r, cS.g, cS.b, op],
-        pos: pa.array, nor: (na && !na.isInterleavedBufferAttribute) ? na.array : null, idx: idx, matriz: rel.elements.slice() });
+      if (o.isInstancedMesh) raInstancias(o, rel.clone(), o.geometry, 'blocos', out);
+      else raPeca(o, o.geometry, rel.elements.slice(), 'resto', out);
     });
+    /* OS FERROS: grupo próprio na cena, que acompanha o modelRoot — as matrizes dele já são as do modelo.
+       ⚠ A barra da tela tem 28 triângulos e a quina 20: no arquivo vão 12 e 8 (no celular, a 1:1, não se nota; sem isto a
+       armadura sozinha estourava o teto). A peça continua a mesma: só menos lados no mesmo cilindro. */
+    var arm = window.BimArmadura3D && BimArmadura3D.paraArquivo ? BimArmadura3D.paraArquivo() : [];
+    if (arm.length && !_raBaixa) _raBaixa = { barra: new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), quina: new THREE.OctahedronGeometry(1, 0) };
+    var um = new THREE.Matrix4();
+    arm.forEach(function (im) { raInstancias(im, um, im.geometry.type === 'IcosahedronGeometry' ? _raBaixa.quina : _raBaixa.barra, 'ferros', out); });
+    if (S._isoPecas) S._isoPecas(out);   /* o isométrico ligado vai junto */
     return out;
   }
   function somaBytes(b) { var h = 2166136261; for (var i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619) >>> 0; } return h; }   // o teste compara os bytes do arquivo da RA
+  function assinaturaRA(pecas) {
+    var h = 2166136261;
+    pecas.forEach(function (p) {
+      var t = p.cor.join(',') + (p.tex ? p.tex.chave : '') + p.idx.length + ',' + Math.round(p.matriz[12] * 1000) + ',' + Math.round(p.matriz[13] * 1000) + ',' + Math.round(p.matriz[14] * 1000);
+      for (var i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619) >>> 0;
+    });
+    return h;
+  }
   var _ql = null; // { chave, url } — o mesmo arquivo serve ao segundo toque
   function abrirQuickLook(modo, btn) {
     var pecas = pecasVisiveis(), tri = 0;
     pecas.forEach(function (p) { tri += Math.floor(p.idx.length / 3); });
     /* ⚠ a chave leva a EXPLODIDA (modo, quanto abriu) e as cotas (03/11/2026, revisão): explodir não muda a contagem de peças nem de
        triângulos, e o segundo toque reentregava o arquivo MONTADO e sem cotas */
-    var chave = modo + '|' + pecas.length + '|' + tri + '|' + (S._explodirUI ? S._explodirUI.chaveRA() : '');
+    /* ⚠ a chave leva também a COR e a TEXTURA de cada peça: ligar "Cor por sistema" não muda peça nem triângulo, e o segundo toque
+       reentregava o arquivo com o material de antes */
+    var chave = modo + '|' + pecas.length + '|' + tri + '|' + assinaturaRA(pecas) + '|' + (S._explodirUI ? S._explodirUI.chaveRA() : '');
     if (_ql && _ql.chave === chave) { dispararQuickLook(_ql.url); return; }
     var rot = btn ? btn.innerHTML : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Montando o arquivo da RA…'; }
@@ -14600,8 +14933,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (btn) { btn.disabled = false; btn.innerHTML = rot; }
       S._qlUltimo = { chave: chave, soma: r.ok ? somaBytes(r.bytes) : 0, ok: r.ok, erro: r.erro || '', tri: r.tri || 0, malhas: r.malhas || 0, bytes: r.ok ? r.bytes.length : 0, modo: modo };
       if (!r.ok) {
-        S._hint(r.erro === 'grande'
-          ? 'Este modelo tem ' + Math.round(r.tri / 1000) + ' mil triângulos visíveis; a RA do iPhone aguenta até ' + Math.round(r.limite / 1000) + ' mil. Desligue disciplinas (ex.: deixe só a Arquitetura) e toque de novo — ou use Caminhar.'
+        S._hint(r.erro === 'grande' ? BimUsdz.mensagemGrande(r)
           : r.erro === 'vazio' ? 'Nada visível para mostrar. Ligue ao menos uma disciplina.'
           : 'Não consegui montar o arquivo da RA: ' + r.erro);
         return;
@@ -14640,12 +14972,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
 
   /* o arquivo da RA nativa a partir do que está NA TELA — .usdz (iPhone) ou
      .glb (app do Google no Android). Motor em js/bimusdz.js. */
+  function raNiveis() { try { return (window.BimEdit && BimEdit.niveisAtuais && BimEdit.niveisAtuais()) || []; } catch (_) { return []; } }
+  /* o piso do pavimento mais baixo à vista (js/bimusdz.js pisoReal): em 1:1 é ele que coincide com o chão da pessoa */
+  function raPiso(b) { return window.BimUsdz && BimUsdz.pisoReal ? BimUsdz.pisoReal(b.min.y, b.max.y, raNiveis()) : b.min.y; }
   function arquivoRA(formato, modo) {
     if (!window.BimUsdz) return { ok: false, erro: 'motor da RA não carregou' };
     var pecas = pecasVisiveis();
-    /* COTAS NA RA (03/11/2026): com as cotas vivas ligadas, o número de cada módulo vai em GEOMETRIA (traço grosso, fundo claro, 4 quadros de uma face em cruz) — a RA nativa não tem textura nem texto */
+    /* COTAS NA RA (03/11/2026): com as cotas vivas ligadas, o número de cada módulo vai em GEOMETRIA (traço grosso, fundo claro, 4 quadros de uma face em cruz) — a RA nativa não tem texto solto */
     try { if (S._explodirUI && S._explodirUI.cotasLigadas()) pecas = pecas.concat(S._explodirUI.pecasDeCotas()); } catch (_) {}
-    try { return formato === 'glb' ? BimUsdz.gerarGlb(pecas, { modo: modo }) : BimUsdz.gerar(pecas, { modo: modo }); }
+    try { var opR = { modo: modo, niveis: raNiveis() }; return formato === 'glb' ? BimUsdz.gerarGlb(pecas, opR) : BimUsdz.gerar(pecas, opR); }
     catch (e) { return { ok: false, erro: String(e && e.message || e) }; }
   }
   S._arquivoRA = arquivoRA; S._pecasVisiveis = pecasVisiveis;
@@ -14709,8 +15044,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (xr.escala >= 0.999) { // 1:1 real: modelo nas coords locais, câmera no piso do centro (andar DENTRO)
       modelRoot.position.set(0, 0, 0);
       xr.boxLocal.getCenter(_imC);
-      camera.position.set(_imC.x, xr.boxLocal.min.y + EYE, _imC.z);
-      xr._pisoY = xr.boxLocal.min.y;
+      xr._pisoY = raPiso(xr.boxLocal);
+      camera.position.set(_imC.x, xr._pisoY + EYE, _imC.z);
       xrDica('Escala real 1:1 — você está DENTRO do projeto. Vire o celular; ande com o joystick.');
     } else { // miniatura à frente (na sua sala)
       posicionarNaFrente(2.0);
@@ -14723,7 +15058,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (xr.mode === 'ar') { if (!xr.travado) { xr.placed = false; xrDica('Aponte pro chão e toque pra fixar de novo.'); } else S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('cadeado', 15) : '') + ' Destrave pra reposicionar.'); return; }
     if (!xr.on || !xr.boxLocal) return; // simétrico com aplicarEscalaImersivo: fora do imersivo câmera/caminhar não faz nada
     if (xr.travado) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('cadeado', 15) : '') + ' Destrave pra reposicionar.'); return; }
-    if (xr.escala >= 0.999) { xr.boxLocal.getCenter(_imC); camera.position.set(_imC.x, xr.boxLocal.min.y + EYE, _imC.z); xr._pisoY = xr.boxLocal.min.y; }
+    if (xr.escala >= 0.999) { xr.boxLocal.getCenter(_imC); xr._pisoY = raPiso(xr.boxLocal); camera.position.set(_imC.x, xr._pisoY + EYE, _imC.z); }
     else posicionarNaFrente(2.0);
     S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('alvo', 15) : '') + ' Projeto recolocado à sua frente.');
   }
@@ -14789,6 +15124,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       barra +
       (S._montarLegendaChips ? S._montarLegendaChips() : '') + // legenda de cores por sistema (só quando o modo está ligado)
       '<div style="position:absolute;left:0;right:0;top:0;display:flex;justify-content:center;pointer-events:none"><div data-h="dica" style="margin-top:8px;background:rgba(11,26,43,.82);color:var(--texto,#1a2b3c);font-size:12px;padding:5px 12px;border-radius:20px;max-width:88%;text-align:center"></div></div>';
+    xrHud.appendChild(xrExtra);
     xrHud.style.display = 'block';
     if (!comReticulo) ligarJoystick();
   }
@@ -15016,8 +15352,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var c = box.getCenter(new THREE.Vector3());
     camera.near = 0.02; camera.far = 5000;
     camera.quaternion.identity(); // olhar pra frente (-Z) até o giroscópio assumir
-    if (modo === 'camera') { camera.position.set(0, box.min.y + EYE, 0); xr._pisoY = box.min.y; }
-    else { camera.position.set(c.x, box.min.y + EYE, c.z); xr._pisoY = box.min.y; } // caminhar: dentro, 1:1
+    xr._pisoY = raPiso(box);
+    if (modo === 'camera') camera.position.set(0, xr._pisoY + EYE, 0);
+    else camera.position.set(c.x, xr._pisoY + EYE, c.z); // caminhar: dentro, 1:1
     camera.updateProjectionMatrix();
     xr.look.yaw = 0; xr.look.pitch = 0; xr.joy.x = 0; xr.joy.z = 0; // zera o joystick (senão anda sozinho na reentrada)
     S._xrWalk = xrWalkStep;
@@ -15080,7 +15417,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       S._xrWalk = xrWalkStep; // locomoção (analógico → xrVRLoco) roda no xrLoop
       ligarSombras(true);
       var c = box.getCenter(new THREE.Vector3());
-      xrRig.position.set(c.x, box.min.y, c.z); xrRig.rotation.set(0, 0, 0);
+      xrRig.position.set(c.x, raPiso(box), c.z); xrRig.rotation.set(0, 0, 0);
       renderer.xr.setReferenceSpaceType('local-floor');
       xrRig.add(camera); // câmera XR dentro do rig → mover o rig te leva pelo modelo
       renderer.xr.setSession(session).then(function () {
@@ -15127,12 +15464,45 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         renderer.setAnimationLoop(xrLoop);
       }).catch(function (e) { sairImersivo(); S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + ' Falha ao iniciar a sessão RA: ' + (e && e.message || e)); });
       // toque no AR: mede (se a régua estiver ligada) ou fixa o projeto
-      session.addEventListener('select', function () { if (xr.medir.on && xr.placed) medirTocar({}); else arColocar(); });
+      session.addEventListener('select', function (ev) { arSelecionar(raioDoToque(ev)); });
       session.addEventListener('end', sairImersivo);
       xrDica('Aponte a câmera pro chão e toque na tela pra fixar o projeto.');
       marcarBtnXR(true); pintarXRPanel(); xrPanel.style.display = 'none'; // no imersivo o painel grande some (tampava a vista no celular); ⚙️ Ajustes reabre
     }).catch(function (e) { xrHud.style.display = 'none'; S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + ' RA indisponível neste aparelho: ' + (e && e.message || e)); });
   }
+  /* o raio do dedo na RA (o WebXR dá a direção do toque na tela; a tela não recebe o clique) */
+  function raioDoToque(ev) {
+    try {
+      var pose = ev.frame.getPose(ev.inputSource.targetRaySpace, renderer.xr.getReferenceSpace()); if (!pose) return null;
+      var p = pose.transform.position, q = pose.transform.orientation;
+      return { o: new THREE.Vector3(p.x, p.y, p.z), d: new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)) };
+    } catch (_) { return null; }
+  }
+  function acertoDoRaio(r) {
+    modelRoot.updateMatrixWorld(true); ray.set(r.o, r.d); ray.camera = camera;
+    return primeiroHit(ray.intersectObjects(modelRoot.children, true));
+  }
+  /* Na RA o toque faz uma coisa por vez: o lugar novo que alguém está marcando; a medida; a peça (ver dados, pedir revisão);
+     ou fixar o projeto no chão. */
+  function arSelecionar(r) {
+    if (S._aoTocar && r && xr.placed) {
+      var fn = S._aoTocar; S._aoTocar = null;
+      var h = acertoDoRaio(r), pt = h ? h.point.clone() : null;
+      /* tocou fora do projeto: vale o chão do térreo (o pedido usa só a posição em planta) */
+      if (!pt && Math.abs(r.d.y) > 1e-4) { var y0 = modelRoot.localToWorld(new THREE.Vector3()).y, t = (y0 - r.o.y) / r.d.y; if (t > 0) pt = r.o.clone().addScaledVector(r.d, t); }
+      try { fn(pt ? pontoDoModelo(pt, h ? h.object.userData : null) : null); } catch (_) {}
+      return;
+    }
+    if (xr.medir.on && xr.placed) medirTocar({});
+    else if (xr.placed && r) selecionarAcerto(acertoDoRaio(r));
+    else arColocar();
+  }
+  S._arSelecionar = arSelecionar;
+  /* prova sem aparelho (e2e do link): põe a tela no estado "projeto fixado na RA" sem sessão WebXR */
+  S._raProva = function (on) {
+    xr.on = !!on; xr.mode = on ? 'ar' : null; xr.placed = !!on;
+    if (on) montarHud(true); else xrHud.style.display = 'none';
+  };
   function arColocar() {
     if (xr.travado || !xr.reticle || !xr.reticle.visible) return;
     xr._anchorMat = xr.reticle.matrix.clone();
@@ -15140,21 +15510,21 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     posicionarModeloAR();
     /* travada por padrão: o pedido é "só se tiver destravado" */
     xr.travado = raTrava; pintarTravaHud();
-    xrDica(raTrava ? 'Projeto fixado e TRAVADO: encostar a mão não tira ele do lugar. Toque em "Travado" para mover.' : 'Projeto fixado. Ande em volta! Toque em "Livre" para travar no lugar.');
+    xrDica(visitante ? 'Projeto fixado. Ande em volta e toque numa peça para ver os dados ou pedir revisão.' : raTrava ? 'Projeto fixado e TRAVADO: encostar a mão não tira ele do lugar. Toque em "Travado" para mover.' : 'Projeto fixado. Ande em volta! Toque em "Livre" para travar no lugar.');
     pintarXRPanel();
   }
   function posicionarModeloAR() {
     if (!xr._anchorMat) return;
-    var box = new THREE.Box3().setFromObject(modelRoot); // em coords atuais
     var p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
     xr._anchorMat.decompose(p, q, s);
     modelRoot.scale.setScalar(xr.escala || 1);
-    // apoia a BASE do modelo no ponto do chão
-    var box0 = new THREE.Box3().setFromObject(modelRoot);
-    modelRoot.position.set(0, 0, 0);
-    var min = box0.min.clone();
-    modelRoot.position.set(p.x - (box0.getCenter(new THREE.Vector3()).x), p.y - min.y, p.z - (box0.getCenter(new THREE.Vector3()).z));
-    modelRoot.quaternion.copy(q);
+    /* ⚠ a caixa é medida com o modelo na origem e sem giro: medida onde ele estava, "Ajustar" uma segunda vez jogava o projeto
+       para longe do ponto tocado. Em 1:1 o PISO encosta no chão real (a fundação fica abaixo); em miniatura, a base. */
+    modelRoot.position.set(0, 0, 0); modelRoot.quaternion.set(0, 0, 0, 1); modelRoot.scale.setScalar(1); modelRoot.updateMatrixWorld(true);
+    var box0 = new THREE.Box3().setFromObject(modelRoot), k = xr.escala || 1;
+    var a0 = box0.getCenter(new THREE.Vector3()); a0.y = k >= 0.999 ? raPiso(box0) : box0.min.y;
+    modelRoot.scale.setScalar(k); modelRoot.quaternion.copy(q);
+    modelRoot.position.copy(p).sub(a0.multiplyScalar(k).applyQuaternion(q)); modelRoot.updateMatrixWorld(true);
   }
 
   // ---- loop XR (VR/AR): dt + locomoção + hit-test + render ----
@@ -15644,13 +16014,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'pneu': { cor: 0x1b1c1e, rug: 0.85, met: 0 }, 'roda de liga': { cor: 0xb8bcc1, rug: 0.3, met: 0.9 }, 'farol': { cor: 0xdfe6ec, rug: 0.08, met: 0.3, cc: 1, ccr: 0.02 },
     'lanterna vermelha': { cor: 0xa0161a, rug: 0.15, met: 0, cc: 1, ccr: 0.03 }, 'plástico preto': { cor: 0x232427, rug: 0.6, met: 0 }, 'vidro automotivo': { cor: 0x1c242c, rug: 0.04, met: 0.3, op: 0.86, cc: 1, ccr: 0.02 }, 'placa branca': { cor: 0xf2f2ee, rug: 0.5, met: 0 },
     /* FAMÍLIAS CAIXAS: as caixas múltiplas Tigre (foto do produto: corpo de PVC cinza-azulado escuro, tampa reforçada preta de ABS) */
-    'pvc cinza tigre': { cor: 0x55606e, rug: 0.5, met: 0, cc: 0.15, ccr: 0.4 }, 'pvc cinza amanco': { cor: 0x8a8e92, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'pvc bege amanco': { cor: 0x989b7c, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'tampa bege amanco': { cor: 0x9c8f72, rug: 0.55, met: 0 }, 'tampa preta tigre': { cor: 0x1f2124, rug: 0.62, met: 0 },
+    'pvc cinza tigre': { cor: 0x4d5869, rug: 0.46, met: 0, cc: 0.3, ccr: 0.42, acab: 'acetinado' }, 'sombra da peça': { cor: 0x16191e, rug: 1, met: 0, acab: 'liso' }, 'pvc cinza amanco': { cor: 0x8a8e92, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'pvc bege amanco': { cor: 0x989b7c, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'tampa bege amanco': { cor: 0x9c8f72, rug: 0.55, met: 0 }, 'tampa preta tigre': { cor: 0x47484a, rug: 0.85, met: 0, acab: 'liso' },
     /* FAMÍLIAS R2 (revisão 14/11, decisão da coordenação): o cromado polido acima fica como está para todas as famílias; a placa GRANDE e
        plana da válvula de descarga (que espelhava o chão escuro e saía PRETA no print) usa este, o mesmo tratamento do cromado dos registros
        no tubo (js/biminstgeo.js PAPEL.cromado) — só js/hidlouca.js geoValvula o pede */
     'metal cromado acetinado': { cor: 0xf2f4f6, rug: 0.3, met: 0.85 },
     /* FAMÍLIAS R2: cores das famílias do lote em sRGB de verdade (pela tabela antiga, luzNum, o vermelho do abrigo saía rosado e o
        verde do BombUp, claro). Só estes nomes: a iluminação e as demais famílias não mudam */
+    /* registro de esfera monobloco posto como família: o mesmo corpo e a mesma alavanca do registro no tubo (js/hidacabamento.js MATERIAIS; js/biminstgeo.js PAPEL) */
+    'pvc marrom polido': { cor: 0x7e6456, rug: 0.34, met: 0, cc: 0.55, ccr: 0.42, env: 0.55, acab: 'plastico' }, 'alavanca laranja': { cor: 0xe0482a, rug: 0.42, met: 0, cc: 0.35, ccr: 0.42, env: 0.7, acab: 'plastico' },
     'vermelho': { cor: 0xb3201f, rug: 0.45, met: 0.1, cc: 0.3, ccr: 0.25 }, 'azul marinho': { cor: 0x14205a, rug: 0.4, met: 0.05, cc: 0.3, ccr: 0.25 }, 'polietileno verde': { cor: 0x2f7d34, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 },
     'polietileno amarelo': { cor: 0xe0b114, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 }, 'metal preto': { cor: 0x1f2124, rug: 0.4, met: 0.3, cc: 0.3, ccr: 0.3 },
     'alumínio fundido': { cor: 0xc3c7cc, rug: 0.38, met: 0.9 }, 'preto': { cor: 0x222428, rug: 0.5, met: 0 }, 'inox': { cor: 0xc6cacf, rug: 0.38, met: 1 }, 'aço inox': { cor: 0xc6cacf, rug: 0.38, met: 1 },
@@ -15781,6 +16153,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var m = d.cc ? new THREE.MeshPhysicalMaterial(Object.assign(o, { clearcoat: d.cc, clearcoatRoughness: d.ccr })) : new THREE.MeshStandardMaterial(o);
     m.userData.famPBR = true;
     if (FAM_LISO.test(k)) m.userData.semTex = true;
+    if (d.acab && window.HidAcabamento) { m.userData.semTex = true; HidAcabamento.aplicar(m, d.acab); }   /* a pele do plástico e a sombra de contato (js/hidacabamento.js) */
     estMarcarMat(m, String(nome || '').trim() || k);
     return m;
   }
@@ -15847,6 +16220,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     g.setAttribute('position', new THREE.BufferAttribute(e.pos, 3));
     if (e.nrm) g.setAttribute('normal', new THREE.BufferAttribute(e.nrm, 3));
     if (e.uv) g.setAttribute('uv', new THREE.BufferAttribute(e.uv, 2));
+    if (e.esc) g.setAttribute('hidEsc', new THREE.BufferAttribute(e.esc, 1));
     if (e.idx) g.setIndex(new THREE.BufferAttribute(e.idx, 1));
     if (famGeoEnt) famGeoEnt.set(g, e);
     return g;
@@ -15854,7 +16228,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function famGeoGuardar(v, f, uv, naoIdx, g) {
     if (!famGeoCache || !v || typeof v !== 'object' || !g || !g.attributes.position) return;
     var e = { f: f, uvIn: uv, naoIdx: naoIdx, pos: g.attributes.position.array, nrm: g.attributes.normal ? g.attributes.normal.array : null,
-              uv: g.attributes.uv ? g.attributes.uv.array : null, idx: g.index ? g.index.array : null, dig: null, digVer: null };
+              uv: g.attributes.uv ? g.attributes.uv.array : null, esc: g.attributes.hidEsc ? g.attributes.hidEsc.array : null, idx: g.index ? g.index.array : null, dig: null, digVer: null };
     var l = famGeoCache.get(v); if (!l) { l = []; famGeoCache.set(v, l); }
     if (l.length > 6) l.shift();
     l.push(e); if (famGeoEnt) famGeoEnt.set(g, e);
@@ -15878,6 +16252,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           /* FAMÍLIAS R2: gravação do fabricante. Os níveis de detalhe (famLodRegistrar) trocam só posição e faces, sem a uv: de longe a placa
              lê o canto transparente da textura e o logo SOME — intencional (letra de 1 cm a 10 m é ruído) */
           if (comUv) g.setAttribute('uv', new THREE.Float32BufferAttribute(s.uv, 2));
+          if (s.esc && s.esc.length === s.v.length / 3) g.setAttribute('hidEsc', new THREE.Float32BufferAttribute(s.esc, 1));   /* a sombra de contato da peça feita da foto (js/hidpecafoto.js oclusao) */
           if (naoIdx) g = g.toNonIndexed();   /* revolução (js/familia.js): malha indexada, giro liso */
           g.computeVertexNormals(); famGeoGuardar(s.v, s.f, comUv ? s.uv : null, naoIdx, g);
           }
@@ -16075,7 +16450,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     (s.lod || []).forEach(function (l) {
       if (!l || !l.f || !l.f.length) { geos.push(m.geometry); return; }
       var g = famGeoDoCache(l.v, l.f, null, false);
-      if (!g) { g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l.v, 3)); g.setIndex(l.f); g.computeVertexNormals(); famGeoGuardar(l.v, l.f, null, false, g); }
+      if (!g) { g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l.v, 3)); g.setIndex(l.f); if (l.esc && l.esc.length === l.v.length / 3) g.setAttribute('hidEsc', new THREE.Float32BufferAttribute(l.esc, 1)); g.computeVertexNormals(); famGeoGuardar(l.v, l.f, null, false, g); }
       geos.push(g);
     });
     m.userData.famPremium = true; m.userData.famLod = geos; m.userData.famLodNivel = 0;
@@ -21314,6 +21689,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       }
       /* 11) as marcações da vista (o rabisco) por cima do 3D, nesta câmera */
       mostrarMarcas(v.marcacoes || [], c && c.pos ? c : null);
+      reocultarBlocos();
       S._hint('');
     } catch (e) { return { ok: false, erro: String(e && e.message || e) }; }
     return res;
@@ -23694,6 +24070,10 @@ window.BIM = {
   painelXRAberto: function () { return !!(S && S.xrPanel && S.xrPanel.style.display === 'flex'); },
   /* ---- API do visitante (js/rvvisor.js) ---- */
   pontoNaTela: function (x, y) { return S && S._pontoNaTela ? S._pontoNaTela(x, y) : null; },
+  naRA: function () { return !!(S && S.xr && S.xr.on && S.xr.mode === 'ar'); },
+  camadaRA: function () { return S && S._camadaRA ? S._camadaRA() : null; },
+  _arToque: function (o, d) { if (S && S._arSelecionar) S._arSelecionar({ o: new THREE.Vector3(o[0], o[1], o[2]), d: new THREE.Vector3(d[0], d[1], d[2]).normalize() }); },
+  _raProva: function (on) { if (S && S._raProva) S._raProva(on); },
   /* ---- APOIAR EM… (js/bimapoiarui.js): a cena para o motor (js/bimapoiar.js) ---- */
   apoiarCaixa: function (uids) { return S && S._apoiarCaixa ? S._apoiarCaixa(uids) : null; },
   apoiarRaios: function (pts, o) { return S && S._apoiarRaios ? S._apoiarRaios(pts, o) : []; },
@@ -23806,6 +24186,12 @@ window.BIM = {
   uidsNaVista3d: function () { return (S && S._uidsNaVista3d) ? S._uidsNaVista3d() : []; },
   pisoIfcEm: function (x, z, yTopo) { return (S && S.alive && S._pisoIfcEm) ? S._pisoIfcEm(x, z, yTopo) : null; },   /* NÍVEL AUTOMÁTICO (js/hidnivel.js) */
   ocultarUids: function (uids) { return (S && S._ocultarUids) ? S._ocultarUids(uids || []) : 0; },
+  aparencia3d: function (mapa) { return (S && S._aparencia3d) ? S._aparencia3d(mapa) : 0; },
+  avaliarFam: function (famId, tipoId, inst) { return (S && S._famAval) ? S._famAval(famId, tipoId, inst) : null; },
+  isoMarcas: function (d) { return (S && S._isoMarcas) ? S._isoMarcas(d) : 0; },
+  isoEstado: function () { return (S && S._isoEstado) ? S._isoEstado() : { total: 0, visiveis: 0, textos: [], caixas: [] }; },
+  revisaoFantasma: function (o) { return (S && S._revisaoFantasma) ? S._revisaoFantasma(o) : null; },
+  _sisCores: function (mapa) { return (S && S._sisCores) ? S._sisCores(mapa) : null; },   /* as cores de sistema do projeto: vão no link */
   /* o ocultar/isolar temporário NÃO entra na folha, no PDF nem no DXF (js/bimmodelovista.js semTemporario chama): acende as peças que só ele escondeu e devolve a função que as esconde de novo */
   semTemporario3d: function (fn) { return (S && S._semTemporario3d) ? S._semTemporario3d(fn) : fn(); },
   foraDoCliqueTemp: function () { return (S && S._foraDoCliqueTemp) ? S._foraDoCliqueTemp() : {}; },   /* o filtro do clique/Tab/janela do Isolar (js/bimselecao.js _semFundoTemp) */
@@ -24180,6 +24566,7 @@ window.BIM = {
      (BimCmd.aoCancelar) chama planta(false) sempre, e o ramo de desligar ENQUADRA o
      modelo inteiro — cada Esc no meio do desenho jogava a câmera para longe. Os
      chamadores internos já conferiam `planta.on`; faltava a porta pública. */
+  plantaLigada: function () { return !!(S && S.planta && S.planta.on); },
   planta: function (on) { if (S && S._setPlanta) { var q = on == null ? !(S.planta && S.planta.on) : !!on; if (!q && !(S.planta && S.planta.on)) return; S._setPlanta(q); } },
   corte: function (on) { if (S && S._setCorteL) S._setCorteL(on == null ? !(S.corteL && S.corteL.on) : !!on); },
   corteConfig: function (cfg) { // {az?, inc?, pos0a1?, inv?} — programático/testes

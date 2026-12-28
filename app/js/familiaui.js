@@ -180,6 +180,7 @@
             '<div class="fe-card-l1"><b>' + esc(f.nome) + '</b><span class="fe-badge fe-b-' + esc(f._origem || "minha") + '">' + orig + "</span>" + (HBf ? HBf.htmlSelos(infoF[f.id]) : "") + (pend ? '<span class="fe-badge fe-b-pendente" title="Veio do .rfa: tipos e parâmetros, sem a forma 3D">Geometria pendente</span>' : "") + "</div>" +
             (imp ? '<div class="fe-card-d">' + esc(imp.categoriaNome || "") + " · " + (f.tipos || []).length + " tipo(s) · " + (f.parametros || []).length + " parâmetro(s)" + (imp.triangulos ? " · " + imp.triangulos + " triângulos" : "") + "</div>" : "") +
             (f.descricao ? '<div class="fe-card-d">' + esc(f.descricao) + "</div>" : "") +
+            (global.FamAutoria ? '<div class="fe-card-d fe-card-autor">' + esc(FamAutoria.texto(FamAutoria.de(f))) + "</div>" : "") +
             self._htmlEscritorio(f) +
             '<div class="fe-card-l2"><select data-fe="tipo" aria-label="Tipo">' + (f.tipos || []).map(function (t) { return '<option value="' + esc(t.id) + '"' + (t.id === tSel ? " selected" : "") + ">" + esc(t.nome) + "</option>"; }).join("") + "</select>" +
             '<button class="btn sm primary" data-fe="colocar">Colocar</button><button class="btn sm" data-fe="editar">' + (f._origem === "ra" ? "Ver / duplicar" : "Editar") + "</button>" +
@@ -322,13 +323,15 @@
     },
     exportar: function (f) {
       var limpa = JSON.parse(JSON.stringify(global.FamiliaMalha ? FamiliaMalha.embutir(f) : f)); delete limpa._origem; delete limpa._escopo;   /* FAMIMPORT: a malha importada viaja junto */
-      var txt = OpFormato.familiaParaArquivo(limpa, { app: this._ctx && this._ctx.app ? this._ctx.app : "OrçaPRO", autor: this._ctx && this._ctx.autor ? this._ctx.autor : "" });
+      var quem = this._ctx && this._ctx.autor ? this._ctx.autor : "", autor = global.FamAutoria ? FamAutoria.paraArquivo(limpa, f, quem) : quem;   /* a de fábrica sai com o criador dela, não com o de quem exportou */
+      var txt = OpFormato.familiaParaArquivo(limpa, { app: (global.FamAutoria ? FamAutoria.APP + " · " : "") + (this._ctx && this._ctx.app ? this._ctx.app : "OrçaPRO"), autor: autor });
       if (baixar(OpFormato.nomeSeguro(f.nome) + OpFormato.EXT.familia, txt)) toast("\"" + f.nome + "\" exportada como " + OpFormato.EXT.familia + ". Quem receber importa em Famílias › Importar .opfam.", "ok");
     },
     /* a fonte JSON do Revit: materiais + primitivas em mm (contrato do bombup230.json) + parâmetros e tipos; sem preço */
     exportarRevit: function (f) {
       var r = global.FamiliaRevit ? FamiliaRevit.paraFonteRevit(f, { Familia: F(), sha256: OpFormato.sha256, app: this._ctx && this._ctx.app ? this._ctx.app : "OrçaPRO" }) : { ok: false, erros: ["o conversor não carregou"] };
       if (!r.ok) { toast("Não exportei para o Revit: " + r.erros[0], "erro"); return false; }
+      if (global.FamAutoria) { var au = FamAutoria.de(f); r.fonte.origem.criadaNo = au.app; r.fonte.origem.criador = au.criador; }
       if (baixar(OpFormato.nomeSeguro(f.nome) + ".revit.json", JSON.stringify(r.fonte, null, 1)))
         toast("\"" + f.nome + "\" exportada na fonte do Revit (" + r.fonte.primitivas.length + " sólido(s), " + r.fonte.tipos.length + " tipo(s))" + (r.avisos.length ? ". " + r.avisos[0] : "") + ". O construtor RA gera o .rfa a partir dela.", "ok");
       return true;
@@ -373,6 +376,7 @@
       var c = JSON.parse(JSON.stringify(f));
       if (!editavel) { c.id = "fam-" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); c.nome = f.nome + " (cópia)"; c._origem = "minha"; }
       if (!c._origem) c._origem = "minha";
+      if (global.FamAutoria) { var quem = this._ctx && this._ctx.autor; if (!editavel) FamAutoria.aoDuplicar(c, f, quem); else if (!this.obter(c.id)) FamAutoria.carimbarNova(c, quem); }
       this._edit = { fam: c, tipoPrev: ((c.tipos || [])[0] || {}).id || "", novo: !editavel || !this.obter(c.id) };
       this._modo = "editor";
       this.render();
@@ -390,7 +394,8 @@
         '<label>Nome<input data-fv="nome" value="' + esc(f.nome) + '"></label>' +
         '<label>Categoria<select data-fv="categoria">' + opt(Fm.CATEGORIAS, f.categoria) + "</select></label>" +
         '<label>Hospedagem<select data-fv="hospedagem"><option value="livre"' + (f.hospedagem !== "parede" ? " selected" : "") + '>Livre (colocar no piso)</option><option value="parede"' + (f.hospedagem === "parede" ? " selected" : "") + ">Em parede (abre vão)</option></select></label>" +
-        '<label class="fe-larga">Descrição<input data-fv="descricao" value="' + esc(f.descricao || "") + '"></label></div></details>';
+        '<label class="fe-larga">Descrição<input data-fv="descricao" value="' + esc(f.descricao || "") + '"></label></div>' +
+        (global.FamAutoria ? '<p class="fe-ajuda" data-fe="autoria">' + esc(FamAutoria.texto(FamAutoria.de(f))) + "</p>" : "") + "</details>";
       /* parâmetros */
       h += '<details open class="fe-sec"><summary>Parâmetros <small>' + (f.parametros || []).length + '</small></summary><div class="fe-tab-env"><table class="fe-tab"><thead><tr><th>Nome</th><th>Tipo de dado</th><th>Escopo</th><th>Valor</th><th>Fórmula</th><th>Grupo</th><th></th></tr></thead><tbody>';
       (f.parametros || []).forEach(function (p, i) {

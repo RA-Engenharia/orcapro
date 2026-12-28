@@ -26,6 +26,7 @@
   function HP() { return dep("HidPecas", "./hidpecas.js"); }
   function HF() { return dep("HidFotos", "./hidfotos.js"); }
   function HG() { return dep("HidGaleria", "./hidgaleria.js"); }
+  function FA() { return dep("FamAutoria", "./famautoria.js"); }
   function RA() { return dep("HidGeoRealAgua", "./biminstgeoreal-agua.js"); }
   function arr(a) { return Array.isArray(a) ? a : []; }
   function txt(v) { return v == null ? "" : String(v); }
@@ -169,6 +170,8 @@
       var esgoto = /^(esgoto|ventilacao|pluvial)$/.test(txt(o.sistema));
       P.coeficientes(fc).forEach(function (c) { if (esgoto && /^(Leq|K |perda|premissa)/.test(c.rotulo)) return; f.coef.push({ rotulo: rotuloCoef(c.rotulo), texto: textoCoef(c), fonte: fonteTxt(c.fonte), pendente: !!c.pendente }); });
     }
+    /* quem fez o MODELO (não é o fabricante do produto): conexão, registro e peça da rede são sempre de fábrica; a família colocada diz pela origem dela */
+    if (FA() && a.classe !== "tubo") id1("Família", FA().texto(a.classe === "familia" ? FA().de({ id: o.famId }) : FA().FABRICA));
     if (/^(esgoto|ventilacao|pluvial)$/.test(txt(o.sistema)) && a.classe === "conexao") f.avisos.push("Esgoto, ventilação e pluvial escoam por gravidade: a conexão não entra com perda de carga. O que manda é a declividade e o diâmetro.");
     f.projeto = noProjeto(a, calc);
     if (velho && f.projeto.length) { f.projeto = []; f.avisos.push("O modelo mudou depois do cálculo: dimensione de novo para ver a perda, a vazão e a pressão desta peça."); }

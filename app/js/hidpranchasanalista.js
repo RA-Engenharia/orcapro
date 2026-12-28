@@ -30,7 +30,7 @@
   var K = {
     casas: { pressao_kpa: 1, vazao_ls: 2, perda_m: 2, cota_m: 2, comp_m: 2, decl_pct: 2, uhc: 1 },
     letra: 2.5, linhaF: 1.9, padF: 1.4, corCab: "#ffffff", corZebra: "#ffffff",   /* ⚠ 17/12/2026 (PDF 11 do Rogério): a rede externa e as pressões ainda saíam com barra escura e zebra; a prancha de referência e o quadro de materiais têm só linha fina */
-    corGrupo: "#e3e9f0", vermelho: "#c00000",
+    corGrupo: "#e3e9f0", vermelho: "#c00000", nota: { k: 0.9, linha: 1.35, folga: 1.4 },
     plano: { fracAlt: 0.46, fracPerfil: 0.28, margem: 8, ci: 2.2, kMax: 60, exagero: 10, setaTam: 1.6, tolVertice: 0.08, niveis: 4, folgaRot: 0.8, maxRotuloLongo: 8 },
     tit: { pontos: "QUADRO DE PRESSÕES NOS PONTOS DE UTILIZAÇÃO", rede: "REDE EXTERNA DE ESGOTO - PLANTA E PERFIL LONGITUDINAL" }
   };
@@ -354,12 +354,15 @@
     var P = K.plano, h = K.letra, yTop = a.y + tit, hTot = a.h - tit, hPlano = hTot * P.fracAlt, hPerfil = hTot * P.fracPerfil, mg = P.margem, wA = a.w - 2 * mg;
     var kH = (wA * 0.7) / Math.max(R.comprimento_m, 1e-6), yP1 = yTop + hPlano + hPerfil - mg, yTx = yP1 + h * 0.2;
     var nv = niveisNomes(R, kH, a.x + mg, api.larg), nMax = 0; nv.forEach(function (q) { if (q.nivel > nMax) nMax = q.nivel; });
-    var yQ = Math.max(yTop + hPlano + hPerfil + h * 0.4, yTx + nMax * h * 1.3 + h * 1.8), rowH = h * K.linhaF, yFim = a.y + a.h - h * 2.4;
+    var nota = linhasNota(R, a, api), hNota = nota.length * h * K.nota.k * K.nota.linha + h * K.nota.folga;
+    var yQ = Math.max(yTop + hPlano + hPerfil + h * 0.4, yTx + nMax * h * 1.3 + h * 1.8), rowH = h * K.linhaF, yFim = a.y + a.h - hNota;
     var wC = largurasColunas(CAB_CAIXAS, linhasCaixas(R, nv.numerado), api).reduce(function (x, y) { return x + y; }, 0), wT = largurasColunas(CAB_TRECHOS, linhasTrechos(R), api).reduce(function (x, y) { return x + y; }, 0);
     var empilha = wC + wT + h * 3 > a.w - 8;
-    var cap1 = empilha ? 0 : Math.max(0, Math.floor((yFim - yQ) / rowH) - 1);
-    var capC = Math.max(1, Math.floor((a.h - tit - h * 2.4 - h * 1.2) / rowH) - (empilha ? 3 : 1));
-    return { P: P, h: h, yTop: yTop, hPlano: hPlano, hPerfil: hPerfil, mg: mg, wA: wA, kH: kH, yP1: yP1, yTx: yTx, niveis: nv, numerado: !!nv.numerado, yQ: yQ, rowH: rowH, empilha: empilha, cap1: cap1, capC: empilha ? Math.max(1, Math.floor(capC / 2)) : capC, wC: wC, wT: wT };
+    /* ⚠ 27/12/2026 (A3 de um banheiro: a folha 1 com a planta, o perfil e metade em branco, e a folha 2 só com duas tabelas de três linhas): os quadros que não cabem lado a lado saem UM EMBAIXO DO OUTRO
+       já nesta folha; só as linhas que passam da área seguem na continuação */
+    var cap1 = empilha ? Math.max(0, Math.floor((yFim - yQ - h * 1.2) / (2 * rowH)) - 1) : Math.max(0, Math.floor((yFim - yQ) / rowH) - 1);
+    var capC = Math.max(1, Math.floor((a.h - tit - hNota - h * 1.2) / rowH) - (empilha ? 3 : 1));
+    return { nota: nota, yNota: yFim + h * K.nota.folga, P: P, h: h, yTop: yTop, hPlano: hPlano, hPerfil: hPerfil, mg: mg, wA: wA, kH: kH, yP1: yP1, yTx: yTx, niveis: nv, numerado: !!nv.numerado, yQ: yQ, rowH: rowH, empilha: empilha, cap1: cap1, capC: empilha ? Math.max(1, Math.floor(capC / 2)) : capC, wC: wC, wT: wT };
   }
   /* as páginas da rede externa: a 1ª leva planta, perfil e as primeiras linhas dos quadros; as seguintes só os quadros. Cada página: { k, n, ini, fim } */
   function paginarRede(R, a, tit, api) {
@@ -369,6 +372,11 @@
     pg.forEach(function (q) { q.n = pg.length; });
     return pg;
   }
+  /* a premissa da ligação e o recobrimento em linhas que cabem na folha. ⚠ 27/12/2026: era UMA linha de 600 mm, que atravessava o carimbo e saía da moldura */
+  function linhasNota(R, a, api) {
+    return [notaLigacao(R), NOTA_RECOBRIMENTO].reduce(function (o, t) { return o.concat(api.quebrar ? api.quebrar(t, K.letra * K.nota.k, a.w - 8) : [t]); }, []);
+  }
+  function escreverNota(D, a, L) { L.nota.forEach(function (ln, i) { D.texto(a.x + 4, L.yNota + (i + 1) * K.letra * K.nota.k * K.nota.linha - K.letra * K.nota.k * (K.nota.linha - 1), ln, K.letra * K.nota.k, { cor: K.vermelho, attr: ' data-analista="nota"' }); }); }
   function quadrosRede(D, c, api, L, x, y, pg, a) {
     var h = K.letra, lC = linhasCaixas(c.redeExt, L.numerado).slice(pg.ini, pg.fim), lT = linhasTrechos(c.redeExt).slice(pg.ini, pg.fim), ap = { larg: api.larg, h: h };
     var tC = lC.length ? tabela(D, x, y, CAB_CAIXAS, lC, ap, { dir: function (i) { return i > 0; } }) : { y: y, w: 0 };
@@ -396,14 +404,13 @@
   /* c.redeExt: a linha da rede (redeExterna()); c.redePag: { k, n, ini, fim } */
   function folhaRedeExterna(c, api) {
     var D = c.D, a = c.geo.area, R = c.redeExt, h = K.letra, pg = c.redePag || { k: 0, n: 1, ini: 0, fim: 1e9 }, L = layoutRede(R, a, api.titulo, api), P = L.P;
-    var nota = notaLigacao(R) + " " + NOTA_RECOBRIMENTO;
     if (pg.k > 0) {
       c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "Continuação dos quadros da rede externa - cotas em m");
       quadrosRede(D, c, api, L, a.x + 4, L.yTop + h * 1.2, pg, a);
-      D.texto(a.x + 4, a.y + a.h - h * 0.8, nota, h * 0.9, { cor: K.vermelho, attr: ' data-analista="nota"' });
+      escreverNota(D, a, L);
       return { escala: "SEM ESCALA" };
     }
-    c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "SEM ESCALA - cotas em m; i = declividade do resultado do Dimensionar");
+    c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "SEM ESCALA - cotas em m; i = declividade do dimensionamento");
     var xs = [], zs = [];
     R.vertices.forEach(function (v) { xs.push(v.x); zs.push(v.z); });
     var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), z0 = Math.min.apply(null, zs), z1 = Math.max.apply(null, zs);
@@ -437,7 +444,7 @@
     });
     var lg = R.ligacao, XL = PX(lg.x), YL = PZ(lg.z);
     prim.simbolos.push({ tipo: "obst", x: XL, y: YL, r: 0, camada: "HID-SIMBOLO", box: [XL - 1, YL - 1, XL + 1, YL + 1], id: "lig-" + R.id, desenhado: true });
-    pend.push({ s: "LIGAÇÃO NA REDE DA CONCESSIONÁRIA (cota e ponto a confirmar)", h: h, tipo: "dn", camada: "HID-TEXTO", trecho: "lig-" + R.id, anchors: [[XL, YL]], prio: 1, d0: 2.4 });
+    pend.push({ s: "LIGAÇÃO NA REDE DA CONCESSIONÁRIA", h: h,   /* "a confirmar" está na nota em vermelho da folha; com 100 mm o rótulo não achava lugar perto do ponto */ tipo: "dn", camada: "HID-TEXTO", trecho: "lig-" + R.id, anchors: [[XL, YL]], prio: 1, d0: 2.4 });
     api.afastar(pend, prim.simbolos, prim.linhas, prim.textos, seg, c.avisos);
     api.desenhar(D, prim, 0, 0, c.chk);
     /* ---- PERFIL LONGITUDINAL: distância acumulada × cota. Eixo do tubo (degrau em cada caixa), tampa (terreno) e fundo de cada caixa */
@@ -458,9 +465,9 @@
     var lgX = QX(R.ligacao.s);
     D.texto(Math.min(lgX + 3, a.x + a.w - mg), QY(R.ligacao.y) - h * 0.6, "→ ligação na rede pública", h, { attr: ' data-analista="perfil"' });
     /* ---- QUADROS: caixas e trechos, em grade; o que não cabe segue nas folhas de continuação */
-    if (L.empilha) D.texto(a.x + 4, L.yQ + h, "Quadros de caixas e trechos nas folhas seguintes (não cabem lado a lado nesta).", h, { attr: ' data-analista="nota"' });
+    if (pg.fim <= pg.ini) D.texto(a.x + 4, L.yQ + h, "Quadros de caixas e trechos nas folhas seguintes.", h, { attr: ' data-analista="nota"' });
     else quadrosRede(D, c, api, L, a.x + 4, L.yQ, pg, a);
-    D.texto(a.x + 4, a.y + a.h - h * 0.8, nota, h * 0.9, { cor: K.vermelho, attr: ' data-analista="nota"' });
+    escreverNota(D, a, L);
     return { escala: "SEM ESCALA" };
   }
   /* hid:geometria-fim */

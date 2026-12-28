@@ -1012,6 +1012,12 @@
     return (q.x < a.x - F && q.x < b.x - F) || (q.x > a.x + F && q.x > b.x + F) || (q.z < a.z - F && q.z < b.z - F) || (q.z > a.z + F && q.z > b.z + F) ||
            (q.y < a.y - F && q.y < b.y - F) || (q.y > a.y + F && q.y > b.y + F);
   }
+  /* ⚠ A ÁGUA QUE PASSA EMBAIXO DO RALO (28/12/2026, prédio com água quente): a captura da peça desce 60 cm abaixo do piso, para achar o ramal de esgoto na cota em que ele correr. O tubo de
+     ÁGUA que corre no forro de baixo, a 40 cm do fundo da caixa, caía nela e saía como "água quente terminando em caixa sifonada". Para a água vale o corpo da peça + 5 cm */
+  function abaixoDoCorpo(P, q, s) {
+    if (s !== "agua_fria" && s !== "agua_quente") return false;
+    var h = num((PECAS[q.peca] || {}).h, 0); return h > 0 && P.y < q.y - h - num(q.rebaixo, 0) - 0.05;   // hid:ok 5 cm de folga
+  }
   function dentroHub(q, h) {
     var dx = q.x - h.x, dz = q.z - h.z;
     return Math.sqrt(dx * dx + dz * dz) <= h.r + 1e-9 && q.y <= h.yTop + 1e-9 && q.y >= h.yBot - 1e-9;
@@ -1635,7 +1641,7 @@
         nosRamos.push(ramos.map(function (r) { return r.trecho; }));   /* P12: quem está ligado a quem (nome/numeração de sistema) */
         /* peça (ralo, caixa) com o nó dentro do cilindro de captura: ligado, sem conexão */
         var pc = null; pecas.forEach(function (q) { if (!pc && q.sistema === s && dentroHub(P, q.hub)) pc = q; });
-        if (!pc) pecas.forEach(function (q) { if (!pc && dentroHub(P, q.hub) && q.sistema !== s) av.push("tubo de " + SISTEMAS[s].nome.toLowerCase() + " terminando em " + PECAS[q.peca].nome.toLowerCase() + " de " + SISTEMAS[q.sistema].nome.toLowerCase()); });
+        if (!pc) pecas.forEach(function (q) { if (!pc && dentroHub(P, q.hub) && q.sistema !== s && !abaixoDoCorpo(P, q, s)) av.push("tubo de " + SISTEMAS[s].nome.toLowerCase() + " terminando em " + PECAS[q.peca].nome.toLowerCase() + " de " + SISTEMAS[q.sistema].nome.toLowerCase()); });
         if (pc) {
           ramos.forEach(function (r) { ligacoes.push({ trecho: r.trecho, alvo: pc.id, tipo: "peca", x: r4(P.x), y: r4(P.y), z: r4(P.z) }); });
           ligPeca[pc.id] = (ligPeca[pc.id] || 0) + ramos.length;

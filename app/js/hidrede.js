@@ -49,6 +49,7 @@
     folgaBaldrame: 0.05,     // hid:ok folga livre entre o topo do tubo e o fundo da viga baldrame (critério do projetista)
     baldrameAcima: 0.20,     // hid:ok viga com o topo até 0,20 m ACIMA do piso térreo…
     baldrameAbaixo: 1.50,    // hid:ok …e até 1,50 m abaixo dele = viga baldrame
+    esticaLinha: 1.50,       // hid:ok quanto a linha proposta pode passar da ponta para chegar no pé de uma espera (m)
     juntarCaixas: 0.60,      // hid:ok duas caixas a menos disto ao longo da linha viram uma só (o diâmetro da caixa)
     fundoCaixa: 0.10,        // hid:ok do tubo mais baixo ao fundo da caixa (calha/assentamento)
     esperaSaida: 0.60,       // hid:ok o toco de espera da saída predial depois da última caixa (o ramal até a rede pública continua dali)
@@ -225,7 +226,15 @@
     if (!rumoCerto(Math.atan2(c.z - A.z, c.x - A.x))) return null;
     /* nada encosta no MEIO do trecho da espera (a geometria dele muda alguns mm na vertical) */
     var meio = trs.some(function (u) { return u.id !== t.id && [u.p1, u.p2].some(function (q) { var s = ((q.x - A.x) * ux + (q.z - A.z) * uz); return s > 0.01 && s < La - 0.01 && Math.abs((q.x - A.x) * uz - (q.z - A.z) * ux) < 0.01 && Math.abs(num(q.y, 0) - (A.y + (W.y - A.y) * s / La)) < 0.02; }); });   // hid:ok 1 cm em planta (tolerância de nó); 2 cm na vertical (TOL do biminst): o que passa por cima, em outra cota (o deitado da ventilação), não encosta — fundia menos e sobrava a luva entre a espera e o ramal
-    if (meio) return null;
+    /* ⚠ 27/12/2026: com a ventilação saindo do MEIO da espera nada emendava e sobrava uma luva a 45 cm da caixa. Se a caixa está na mesma reta, o tubo segue na MESMA declividade: o ponto
+       da ventilação não muda nem um milímetro e a chegada fica até 10 cm mais funda */
+    var yMeio = null;
+    if (meio) {
+      if (Math.abs(ux * vz - uz * vx) * Lb > 0.005) return null;   // hid:ok 5 mm fora da reta
+      yMeio = chao4(num(A.y, 0) + (num(W.y, 0) - num(A.y, 0)) * (La + Lb) / La);
+      if (yMeio > yFim + 1e-4 || yFim - yMeio > 0.10) return null;   // hid:ok nunca mais rasa que a entrada pedida; até 10 cm mais funda
+      yFim = yMeio;
+    }
     var i = BI().declMinDn("esgoto", dn) / 100, Lt = La + Lb;
     /* 15/11/2026: a junção na linha agora fica na declividade do DN até a caixa (js/hidrota.js, rota:juncaoNaLinha) e as cotas arredondam em 0,1 mm: a reta
        inteira da junção até a caixa pode sair 1 passo da grade (0,1 mm ao todo) abaixo da mínima — arredondamento, não falta de declividade */
@@ -357,6 +366,26 @@
     if (!esperas.length) pend("rede.esperas", "nenhuma espera de esgoto chegou à linha (ligue os ambientes antes: \"Ligar ambiente\")", [redeId], { tipo: "ligarAmbiente" });
     var dnMin = num(ctx.consulta("es8160.coletor_dn_min", null, "valor", "rede: DN mínimo do coletor predial").valor, null);
     if (dnMin == null) pend("es8160.coletor_dn_min", "DN mínimo do coletor sem tabela: usado o maior DN que chega", [redeId]);
+    var HIm = dep("HidImplantacao", "./hidimplantacao.js");
+    /* ⚠ A LINHA PROPOSTA ALCANÇA O PÉ DE TODA ESPERA (27/12/2026, área gourmet: tanque 45 cm além da ponta). A linha nasce antes dos cômodos; a espera que saía um pouco depois da
+       ponta dela era puxada para a ponta, e o ramal corria torto por 2,70 m até a caixa. A ponta anda até o pé da perpendicular. ⚠ Só a linha automática: a que a pessoa desenhou
+       acaba onde ela mandou. */
+    if (HIm && HIm.assinaturaLinha && L0.autoSig != null && L0.autoSig === HIm.assinaturaLinha(L0.pontos) && !L0.lateral) (function () {
+      var P = Lh.P.map(function (q) { return { x: q.x, z: q.z }; }), Lt = HIm && HIm.lote ? HIm.lote(estado0) : null, mudou = false;
+      [[P.length - 2, P.length - 1], [1, 0]].forEach(function (k) {
+        var A = P[k[0]], B0 = P[k[1]], dl = d2(A, B0); if (!(dl > EPS)) return;
+        var ux = (B0.x - A.x) / dl, uz = (B0.z - A.z) / dl, mais = 0;
+        esperas.forEach(function (w) {
+          var q = projetar(Lh, w); if (Math.abs(q.x - B0.x) > EPS || Math.abs(q.z - B0.z) > EPS) return;
+          var t = (w.x - B0.x) * ux + (w.z - B0.z) * uz; if (t > mais && t <= geo(par, "esticaLinha")) mais = t;
+        });
+        if (!(mais > EPS)) return;
+        var N = { x: r4(B0.x + ux * mais), z: r4(B0.z + uz * mais) };
+        if (HIm && (HIm._int.cruzaDentro(estado0, B0, N, {}) || (Lt && !HIm._int.dentroPoli(N, Lt.contorno)))) return;
+        P[k[1]] = N; mudou = true;
+      });
+      if (mudou) Lh = linha(P);
+    })();
     var nos = [];
     function no(s, tipo) { var p = noPonto(Lh, s); var n = { s: s, x: p.x, z: p.z, tipo: tipo, esperas: [] }; nos.push(n); return n; }
     for (var i = 1; i < Lh.P.length - 1; i++) no(Lh.s[i], "mudanca");
@@ -365,7 +394,7 @@
        perto que não atravessa a edificação (a perpendicular do corredor entre blocos cruzava um cômodo) */
     /* B2b (06/11/2026): a linha da PASSAGEM LATERAL (L0.lateral) corre sob o piso da casa que ocupa o lote — a espera já está NELA (js/hidambiente.js
        esperaFora): o pé é o mais perto, sem a preferência pela área externa (que puxava o ramal para um pé longe, fora da espera) */
-    var HIm = dep("HidImplantacao", "./hidimplantacao.js"), aceitaExt = HIm && !L0.lateral ? function (p, q) { return !HIm._int.cruzaDentro(estado0, p, q, {}); } : null;
+    var aceitaExt = HIm && !L0.lateral ? function (p, q) { return !HIm._int.cruzaDentro(estado0, p, q, {}); } : null;
     esperas.forEach(function (w) { var q = projetar(Lh, w, aceitaExt); w.proj = q; var n = no(q.s, "juncao"); n.esperas.push(w); });
     /* junta caixas muito perto (prioridade: saída > mudança de direção > junção) */
     var PRI = { saida: 0, mudanca: 1, juncao: 2, intermediaria: 3 };   // hid:ok ordem de prioridade das caixas
@@ -373,7 +402,14 @@
     var jun = [];
     nos.forEach(function (n) {
       var u = jun[jun.length - 1];
-      if (u && n.s - u.s < geo(par, "juntarCaixas")) { if (PRI[n.tipo] < PRI[u.tipo]) { u.tipo = n.tipo; u.s = n.s; u.x = n.x; u.z = n.z; } u.esperas = u.esperas.concat(n.esperas); return; }
+      if (u && n.s - (u.s0 != null ? u.s0 : u.s) < geo(par, "juntarCaixas")) {
+        /* ⚠ A ÚLTIMA CAIXA FICA NO PÉ DO RAMAL (27/12/2026, planta do lavabo). Juntando a da saída com a do último banheiro, ela ia para a ponta da linha, 35 cm depois do ramal,
+           e ele, que chegava reto, virava dois joelhos de 45° sem espaço entre eles. No mesmo trecho reto a caixa fica onde o ramal chega; a saída só começa antes. */
+        if (n.tipo === "saida" && u.tipo === "juncao" && !Lh.s.some(function (sv, iv) { return iv > 0 && iv < Lh.P.length - 1 && sv > u.s + EPS && sv < n.s - EPS; })) { u.tipo = "saida"; u.esperas = u.esperas.concat(n.esperas); return; }
+        /* ⚠ DUAS CHEGADAS NA MESMA CAIXA: ELA FICA NO PÉ DA ÚLTIMA (27/12/2026, casa popular: pia e tanque a 60 cm). Com a caixa no pé da primeira, o ramal do tanque voltava contra o fluxo e
+           entrava pelo lado por onde o coletor sai, um tubo dentro do outro. Quem está antes segue a favor até ela */
+        if (n.tipo === "juncao" && u.tipo === "juncao" && u.esperas.length && n.esperas.length && !Lh.s.some(function (sv) { return sv > u.s + EPS && sv < n.s - EPS; })) { if (u.s0 == null) u.s0 = u.s; u.s = n.s; u.x = n.x; u.z = n.z; }
+        if (PRI[n.tipo] < PRI[u.tipo]) { u.tipo = n.tipo; u.s = n.s; u.x = n.x; u.z = n.z; } u.esperas = u.esperas.concat(n.esperas); return; }
       jun.push(n);
     });
     /* só a partir da 1ª junção (o trecho a montante dela não leva nada) */
@@ -462,7 +498,7 @@
           if (desce < qMin - EPS) tv.aplicacao = "ramal";
           novas.push(tv);
         }
-        if (emenda) { idR = emenda.id; novas.push(emenda); }
+        if (emenda) { idR = emenda.id; yFim = emenda.p2.y; novas.push(emenda); }
         else if (chf) { chf.forEach(function (o) { novas.push(o); }); if (chf.yFim != null) yFim = chf.yFim; }
         else novas.push({ op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: yIni, z: w.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" });
         if (modo === "atravessar") cr.forEach(function (q) { interf(q, idR, dn); });
@@ -504,7 +540,7 @@
        ramal até a rede pública/fossa — a caixa da saída tem entrada(s) a montante e a saída a jusante (impl-07) */
     var nU = cx.length - 1, cU = cx[nU], ySa = nU >= 0 ? cotaCaixa[nU].saida : null;
     if (cU && ySa != null && Lh.P.length >= 2) {
-      var PA = Lh.P[Lh.P.length - 2], PB = Lh.P[Lh.P.length - 1], dU = d2(PA, PB) || 1, uU = { x: (PB.x - PA.x) / dU, z: (PB.z - PA.z) / dU }, Ls = geo(par, "esperaSaida");
+      var PA = Lh.P[Lh.P.length - 2], PB = Lh.P[Lh.P.length - 1], dU = d2(PA, PB) || 1, uU = { x: (PB.x - PA.x) / dU, z: (PB.z - PA.z) / dU }, Ls = geo(par, "esperaSaida") + Math.max(0, Lh.L - num(cU.s, Lh.L));   /* a ponta da saída não muda de lugar com a caixa no pé do último ramal */
       novas.push({ op: "trecho", id: redeId + "-saida", sistema: "esgoto", material: "pvc_esgoto", dn: dnCol, p1: { x: cU.x, y: ySa, z: cU.z }, p2: { x: r4(cU.x + uU.x * Ls), y: chao4(ySa - iC * Ls), z: r4(cU.z + uU.z * Ls) }, continua: "p2", rede: redeId, redeParte: "saida" });
     }
     /* 4) as caixas: tampa no terreno, fundo abaixo do tubo mais baixo */

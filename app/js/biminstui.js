@@ -325,7 +325,7 @@
             var V0 = I.ACESSORIOS[a.acessorio].variantes[a.variante] || {}, rg = global.HidGeo.registro({ centro: a.centro, dir: a.dir, comprimento: a.comprimento, dn: a.dn, material: a.material, variante: a.variante, acessorio: a.acessorio, varMaterial: V0.material, base: a.base }, { lod: self._lod, frente: global.BimInstColocar ? global.BimInstColocar.frenteAcessorio(a) : null });   /* COLOCAÇÃO: o giro do volante (Espaço) */
             ms = rg.partes.map(function (pt) {
               if (pt.papel === "marca") { var mmA = self.modoCor === "sistema" ? null : self._matMarca(THREE, pt); if (!mmA) return null; var mgA = self._malhaG(THREE, pt.malha, mmA); mgA.userData.semIfc = true; return mgA; }   /* FAMÍLIAS R2: a gravação da marca no registro */
-              return self._malhaG(THREE, pt.malha, self._matRegistro(THREE, a.material, a.sistema, pt.papel));
+              return self._malhaG(THREE, pt.malha, self._matRegistro(THREE, a.material, a.sistema, pt.acab || pt.papel));
             }).filter(Boolean);
           } catch (eRg) { ms = []; }
         }
@@ -3416,6 +3416,7 @@
       var M = THREE.MeshPhysicalMaterial && ap.verniz ? new THREE.MeshPhysicalMaterial(o) : new THREE.MeshStandardMaterial(o);
       if (ap.verniz && M.isMeshPhysicalMaterial) { M.clearcoat = ap.verniz; M.clearcoatRoughness = 0.42; }
       if (ap.env != null) M.envMapIntensity = ap.env;   /* PVC é plástico: reflexo do ambiente reduzido (sem ele o marrom virava cobre polido) */
+      if (ap.acabamento && !corSobre && global.HidAcabamento) global.HidAcabamento.aplicar(M, ap.acabamento);   /* a pele do plástico (js/hidacabamento.js) */
       M.name = "inst:" + ap.chave + (corSobre ? ":" + corSobre : "");
       this._mats[k] = M;
       return M;
@@ -3432,6 +3433,12 @@
     },
     /* REGISTRO / ACESSÓRIO DE TUBO (16/11/2026, print do Rogério: no modo "cor por sistema" o corpo do registro de esfera saía AZUL e a borboleta bege/chapada): peça com papel
        próprio mantém a cor do PRODUTO em qualquer modo — corpo marrom do PVC, borboleta vermelha, latão do registro de metal; o sistema aparece no tubo e na etiqueta, não no registro */
+    /* a peça feita da foto do catálogo (caixa Tigre) leva o material com o nome dela (js/hidacabamento.js MATERIAIS); as outras, a cor */
+    _matProduto: function (THREE, nome, cor) {
+      var k = "prod|" + String(nome || "").toLowerCase(); if (this._mats[k]) return this._mats[k];
+      var m = nome && global.HidAcabamento ? global.HidAcabamento.material(THREE, nome) : null;
+      return m ? (this._mats[k] = m) : this._mat(THREE, cor);
+    },
     _matRegistro: function (THREE, material, sistema, papel) { return this._matPeca(THREE, material, sistema, papel, null, true); },
     alternarModoCor: function (modo) {
       this.modoCor = modo === "sistema" ? "sistema" : "material";
@@ -3493,7 +3500,7 @@
       for (i = 0; i < n; i++) { x = a[i] * 1000; v = (x >= 0 ? x + 0.5 : x - 0.5) | 0; h1 = Math.imul(h1 ^ v, 16777619); h2 = Math.imul(h2 + v, -2048144789) ^ (h2 >>> 13); }
       a = ml.idx; n = a.length;
       for (i = 0; i < n; i++) { v = a[i] | 0; h1 = Math.imul(h1 ^ v, 16777619); h2 = Math.imul(h2 + v, -2048144789) ^ (h2 >>> 13); }
-      return ml.pos.length + ":" + ml.idx.length + ":" + (h1 >>> 0).toString(36) + ":" + (h2 >>> 0).toString(36);
+      return ml.pos.length + (ml.esc ? "e" : ":") + ml.idx.length + ":" + (h1 >>> 0).toString(36) + ":" + (h2 >>> 0).toString(36);
     },
     /* a GRAVAÇÃO do fabricante (faixa com uv + textura de canvas em cache por texto; js/biminstgeoreal-agua.js) */
     _malhaDecal: function (THREE, pt) { var RA = global.HidGeoRealAgua; return RA && RA.malhaDecal ? RA.malhaDecal(THREE, pt) : null; },
@@ -3508,7 +3515,7 @@
         if (e) {
           e.ger = C.ger; C.reusos++;
           var m0 = new THREE.Mesh(e.g, mat); m0.position.set(c[0], c[1], c[2]);   /* a geometria é a da forma; o lugar é desta peça */
-          if (mat && (mat.metalness > 0.5 || mat.map)) m0.userData.instPorMat = true;   /* PEÇA COMPLETA: ver abaixo (a do cache também — antes a marcação reaproveitada perdia a marca e caía no mesclado por cor) */
+          if (mat && (mat.metalness > 0.5 || mat.map || mat.userData.hidAcabamento)) m0.userData.instPorMat = true;   /* PEÇA COMPLETA: ver abaixo (a do cache também — antes a marcação reaproveitada perdia a marca e caía no mesclado por cor) */
           return m0;
         }
       }
@@ -3518,6 +3525,7 @@
       g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
       g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(ml.nrm), 3));
       if (ml.uv && ml.uv.length === n * 2) g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(ml.uv), 2));   /* a faixa da marcação do fabricante (js/biminstgeoreal.js) */
+      if (ml.esc && ml.esc.length === n) g.setAttribute("hidEsc", new THREE.BufferAttribute(new Float32Array(ml.esc), 1));   /* a sombra de contato da peça feita da foto */
       g.setIndex(ml.idx);
       g.computeBoundingBox(); g.computeBoundingSphere();
       if (chave) { g.userData.instGeoCache = true; C.m.set(chave, { g: g, c: c, ger: C.ger }); C.novas++; }
@@ -3527,7 +3535,7 @@
          por peça (no prédio de 12 pavimentos, milhares). Agora instPorMat: o js/bim.js (agregarModelo) as junta numa malha por
          MATERIAL (a mesma textura/reflexo, uma chamada para todas) e a peça sozinha só volta a se desenhar quando o material
          dela muda (realce, raio-X) ou ela some. */
-      if (mat && (mat.metalness > 0.5 || mat.map)) m.userData.instPorMat = true;
+      if (mat && (mat.metalness > 0.5 || mat.map || mat.userData.hidAcabamento)) m.userData.instPorMat = true;
       return m;
     },
     /* MARCAÇÃO DO FABRICANTE (06/11/2026): a textura das letras em relevo (js/biminstgeoreal.js canvasMarca) sobre a faixa fina
@@ -3723,8 +3731,8 @@
           /* pendências finais (18/10/2026): a caixa de 0,60 m é de ALVENARIA ou de CONCRETO (a tampa de concreto ou o tampão de ferro) */
           var matCx = gp.tipoCaixa === "alvenaria" ? "alvenaria" : (gp.tipoCaixa === "premoldado" ? "concreto" : "pvc_esgoto");
           /* a caixa da TIGRE sai na cor do produto: corpo cinza-azulado e tampa preta (a foto da ficha), em qualquer modo de cor */
-          if (gp.tipoCaixa === "tigre" || gp.tipoCaixa === "pvc300" && gp.partes[0] && gp.partes[0].cor != null) ms = gp.partes.map(function (pt) { var mT = self._malhaG(THREE, pt.malha, self._mat(THREE, pt.cor != null ? pt.cor : pt.papel === "grelha" ? 0x2b2d30 : 0x5a687a)); mT.userData.corProduto = true; return mT; });
-          else ms = gp.partes.map(function (pt) { return self._malhaG(THREE, pt.malha, self._matPeca(THREE, matCx, k.sistema, pt.papel === "puxador" ? "ferro" : (pt.papel === "grelha" || pt.papel === "ferro" || pt.papel === "tampaConcreto" ? pt.papel : "corpo"), null, true)); });
+          if (gp.tipoCaixa === "tigre" || gp.tipoCaixa === "pvc300" && gp.partes[0] && gp.partes[0].cor != null) ms = gp.partes.map(function (pt) { var mT = self._malhaG(THREE, pt.malha, self._matProduto(THREE, pt.mat, pt.cor != null ? pt.cor : pt.papel === "grelha" ? 0x2b2d30 : 0x5a687a)); mT.userData.corProduto = true; return mT; });
+          else ms = gp.partes.map(function (pt) { var mC = self._malhaG(THREE, pt.malha, self._matPeca(THREE, matCx, k.sistema, pt.papel === "puxador" ? "ferro" : (pt.papel === "grelha" || pt.papel === "ferro" || pt.papel === "tampaConcreto" || pt.papel === "tijolo" ? pt.papel : "corpo"), null, true)); if (/^(tijolo|tampaConcreto|ferro|puxador)$/.test(pt.papel)) mC.userData.corProduto = true; if (pt.semArestas) mC.userData.semArestas = 1; return mC; });
         }
         else if (P.sistemas[0] === "eletrica" && (ms = self._caixaFam(k, famAval, THREE))) { /* eletrica-v2: caixa da família */ }
         else {
@@ -3735,7 +3743,7 @@
         }
         out.push({ id: k.id, ifc: P.ifc, malhas: papel(ms, "peca"), disciplina: P.sistemas[0] === "eletrica" ? "eletrica" : "hidraulica", nome: P.nome + (k.dn && k.dn !== "-" ? " " + k.dn.replace(/x/g, "×") : "") + " (" + k.id + ")", qto: { contagem: 1 } });
         /* a caixa de inspeção do produto (js/hidcigeo.js): cada PROLONGADOR é um elemento — entra no quantitativo com o código e o corte */
-        if (gp && gp.extras && !baixo) gp.extras.forEach(function (x) { out.push({ id: k.id + "-" + x.suf, ifc: "IFCPIPEFITTING", malhas: papel([self._malhaG(THREE, x.malha, x.cor != null ? self._mat(THREE, x.cor) : self._matPeca(THREE, "pvc_esgoto", k.sistema, "corpo", null, true))], "peca"), disciplina: "hidraulica", nome: x.nome, qto: { contagem: 1, comprimento: x.comprimento_mm / 1000 }, derivada: true }); });
+        if (gp && gp.extras && !baixo) gp.extras.forEach(function (x) { out.push({ id: k.id + "-" + x.suf, ifc: "IFCPIPEFITTING", malhas: papel([self._malhaG(THREE, x.malha, x.cor != null ? self._matProduto(THREE, x.mat, x.cor) : self._matPeca(THREE, "pvc_esgoto", k.sistema, "corpo", null, true))], "peca"), disciplina: "hidraulica", nome: x.nome, qto: { contagem: 1, comprimento: x.comprimento_mm / 1000 }, derivada: true }); });
       });
       pontosAgua.forEach(function (pa) {
         out.push({ id: pa.id, ifc: "IFCPIPEFITTING", malhas: papel(pa.g.partes.map(function (pt) { return pt.decal ? self._malhaDecal(THREE, pt) : self._malhaG(THREE, pt.malha, self._matPeca(THREE, "pvc_soldavel", pa.sistema, pt.papel, null)); }).filter(Boolean), "pontoAgua"), disciplina: "hidraulica",

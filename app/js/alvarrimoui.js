@@ -3,7 +3,8 @@
  * bloco de concreto estrutural, com o empuxo conforme o solo escolhido pelo nome ou reconhecido na sondagem; no reservatório a água empurra de dentro para fora.
  * Só fiação: conta em js/alvarrimo.js, solo em js/solosprontos.js, desenho em js/alvarrimodes.js, memorial em js/alvarrimomem.js.
  *   AlvArrimoUI.resolver(f, furos) → { ok, R, origemSolo, origemBase, avisos }   puro, testável: f = os campos guardados
- *   AlvArrimoUI.ops(R, ctx)        → as peças do editor (parede e base)          ctx = { y0, x, z, dir, id, parede }
+ *   AlvArrimoUI.ops(R, ctx)        → as peças do editor (parede e base) com a armadura   ctx = { y0, x, z, ang, id, parede, comp, lado, peca (a parede
+ *                                    que já existe), vaos (quantos vãos ela tem) }
  * ⚠ O programa nunca desenha sozinho: só o botão "Desenhar no projeto", num passo do desfazer.
  * Teste: node tools/test-alvarrimoui.js · e2e: tools/e2e-alvarrimo.js
  * ===================================================================== */
@@ -66,16 +67,41 @@
     if (!X || !X.pronto(R) || !R.ok) return { ok: false, motivo: "Só dá para desenhar o que passa no cálculo.", ops: [] }; g = R.base.g;
     nome = o.material === "ceramico" ? (o.t < 0.16 ? "alv-cer_est_14-crua" : null) : (o.t < 0.16 ? "alv-bloco_concreto_est_14-crua" : "alv-bloco_concreto_est_19-crua"); if (!nome) return { ok: false, motivo: "Não há parede de bloco cerâmico estrutural de 19 cm no catálogo. Use bloco de concreto.", ops: [] };
     function pt(a, b) { return { x: r3(ctx.x + a * dx - b * dz), z: r3(ctx.z + a * dz + b * dx) }; }
-    function parede(n, p, q) { var t = AT && AT.tipo(nome); T = T || (t && t.ok !== false && BA ? BA.tipoParede(t) : null); L.push({ op: "criar", id: id + n, caixa: BE.parede(p, q, o.t, o.H, y0) }); if (T) L.push({ op: "ajustar", id: id + n, campos: { tipoParede: T } }); }
-    function base(c) { var x = { op: "fundacao", id: id + "b", x: null, z: null, x1: null, z1: null, giro: null, contorno: null, largura: null, comprimento: null, altura: g.h, lastro: 0.05, fck: Number(o.fck) || 25, nivelId: null, base: r3(y0), deslocTopo: 0, taxaAco: Math.round(R.quant.acoBase / R.quant.concreto * 10) / 10 }, k; for (k in c) x[k] = c[k]; L.push(x); }
+    var planta = { paredes: [], base: null }, pecas = [], sem = "", baseOp = null;
+    function eixo(p, q, mais) { var e = { p0: [p.x, p.z], p1: [q.x, q.z] }, k; for (k in mais) e[k] = mais[k]; return e; }
+    function parede(n, p, q, mais) { var t = AT && AT.tipo(nome), cx; T = T || (t && t.ok !== false && BA ? BA.tipoParede(t) : null); cx = BE.parede(p, q, o.t, o.H, y0); L.push({ op: "criar", id: id + n, caixa: cx }); if (T) L.push({ op: "ajustar", id: id + n, campos: { tipoParede: T } }); mais.esp = o.t; planta.paredes.push(eixo(p, q, mais)); pecas.push({ id: id + n, el: cx }); }
+    function base(c) { var x = { op: "fundacao", id: id + "b", x: null, z: null, x1: null, z1: null, giro: null, contorno: null, largura: null, comprimento: null, altura: g.h, lastro: 0.05, fck: Number(o.fck) || 25, nivelId: null, base: r3(y0), deslocTopo: 0, taxaAco: Math.round(R.quant.acoBase / R.quant.concreto * 10) / 10 }, k; for (k in c) x[k] = c[k]; L.push(x); baseOp = x; }
     if (o.tanque) {
-      var a = o.A + o.t, b = o.B + o.t, p = [pt(0, 0), pt(a, 0), pt(a, b), pt(0, b)], ab = g.aba + o.t / 2; [0, 1, 2, 3].forEach(function (i) { parede("p" + (i + 1), p[i], p[(i + 1) % 4]); });
+      var a = o.A + o.t, b = o.B + o.t, p = [pt(0, 0), pt(a, 0), pt(a, b), pt(0, b)], ab = g.aba + o.t / 2, meio = pt(a / 2, b / 2); [0, 1, 2, 3].forEach(function (i) {
+        /* a face "fora" é a que olha para longe do centro; o furo do canto é das paredes da medida A, para o ferro não dobrar ali */
+        var q = p[(i + 1) % 4], ux = q.x - p[i].x, uz = q.z - p[i].z, fora = -uz * ((p[i].x + q.x) / 2 - meio.x) + ux * ((p[i].z + q.z) / 2 - meio.z) > 0 ? 1 : -1;
+        parede("p" + (i + 1), p[i], q, { k: R.paredes.length > 1 && i % 2 ? 1 : 0, fora: fora, ini: o.t / 2, canto: i % 2 === 1 }); });
       base({ tipoFundacao: "radier", contorno: [pt(-ab, -ab), pt(a + ab, -ab), pt(a + ab, b + ab), pt(-ab, b + ab)] });
+      planta.base = { tipo: "radier", centro: [meio.x, meio.z], u: [dx, dz] };
     } else {
       /* a sapata é a faixa toda, com o eixo deslocado da parede para o lado da terra */
-      var C = ctx.parede ? ctx.comp : (Number(o.comprimento) || 5), s = ctx.lado === -1 ? -1 : 1, d = s * (g.bt - g.bp) / 2; if (!ctx.parede) parede("p1", pt(0, 0), pt(C, 0)); var i0 = pt(0, d), i1 = pt(C, d); base({ tipoFundacao: "corrida", x: i0.x, z: i0.z, x1: i1.x, z1: i1.z, largura: R.base.est.B });
+      var C = ctx.parede ? ctx.comp : (Number(o.comprimento) || 5), s = ctx.lado === -1 ? -1 : 1, d = s * (g.bt - g.bp) / 2; if (!ctx.parede) parede("p1", pt(0, 0), pt(C, 0), { fora: s }); var i0 = pt(0, d), i1 = pt(C, d); base({ tipoFundacao: "corrida", x: i0.x, z: i0.z, x1: i1.x, z1: i1.z, largura: R.base.est.B });
+      planta.base = { tipo: "corrida", p0: [i0.x, i0.z], p1: [i1.x, i1.z], fora: s };
+      /* a parede que já existe só leva o ferro se for a parede da conta: mesma altura e sem vão. Senão o ferro apareceria furando o concreto ou a porta */
+      if (ctx.parede) {
+        var w = ctx.peca; if (w && Math.abs(Number(w.altura) - o.H) > 0.05) sem = "A parede selecionada tem " + br(Number(w.altura)) + " m e o cálculo é para " + br(o.H) + " m"; else if (w && ctx.vaos > 0) sem = "A parede selecionada tem porta ou janela, e o cálculo é de parede cheia";
+        if (w && !sem) { planta.paredes.push(eixo(pt(0, 0), pt(C, 0), { esp: Number(w.espessura) || o.t, fora: s })); pecas.push({ id: ctx.parede, el: w }); }
+      }
     }
-    return { ok: true, ops: L, novas: L.filter(function (q) { return q.op !== "ajustar"; }).length, paredes: L.filter(function (q) { return q.op === "criar"; }).map(function (q) { return q.id; }), base: id + "b" };
+    var arm = armar(R, planta, pecas, baseOp), armas = arm.ops;
+    /* o ferro de um cálculo anterior não pode ficar na parede que deixou de receber o deste */
+    if (sem && ctx.peca && ctx.peca.armadura && global.BimArmadura) armas.push(global.BimArmadura.op(ctx.parede, null));
+    return { ok: true, ops: L.concat(armas), novas: L.filter(function (q) { return q.op !== "ajustar"; }).length, armadas: arm.n, semArmadura: sem ? sem + ": ela ficou sem a armadura desenhada." : "", paredes: L.filter(function (q) { return q.op === "criar"; }).map(function (q) { return q.id; }), base: id + "b" };
+  }
+  /* A ARMADURA VAI JUNTO, no mesmo passo do desfazer (mesmo padrão da fundação, js/alvfundacao.js). Texto que o editor recusa não entra: um item
+     recusado derrubaria o desenho inteiro */
+  function armar(R, planta, pecas, baseOp) {
+    var A = global.BimArmadura, X = global.AlvArrimoDes, out = { ops: [], n: 0 }; if (!A || !X || !X.armadura) return out;
+    var t = X.armadura(R, planta), m = {}, k; for (k in baseOp) m[k] = baseOp[k]; m.tipo = "fundacao";
+    function poe(id, arm, el) { if (!arm) return; var q = A.op(id, arm, A.medidas(el)); if (A.validaOp(q) === true) { out.ops.push(q); out.n++; } }
+    pecas.forEach(function (p, i) { poe(p.id, t.paredes[i], p.el); });
+    poe(baseOp.id, t.base, m);
+    return out;
   }
 
   var CSS = ".arr-u{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}.arr-u button{font:inherit;font-weight:600;color:inherit;background:none;border:1px solid var(--borda,#ccd);border-radius:8px;padding:9px 8px;cursor:pointer;display:flex;gap:8px;align-items:center;justify-content:center;text-align:left}.arr-u svg{width:34px;height:34px;flex:none}.arr-u button:hover{border-color:currentColor}.arr-u button[aria-checked=true]{box-shadow:inset 0 0 0 2px #1463C7;border-color:#1463C7}.arr-u button:focus-visible{outline:2px solid #1463C7;outline-offset:2px}.arr-d{background:#fff;border:1px solid var(--borda,#ccd);border-radius:8px;padding:6px;margin:0 0 8px}.arr-d svg{display:block;max-width:760px;margin:0 auto}.arr-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}.alvest details{margin:0 0 10px}.alvest details summary{cursor:pointer;font-weight:600;padding:4px 2px}";
@@ -146,7 +172,7 @@
       var o = R.e, st = estado(), l = o.tanque ? [] : this._sel(), c, ctx = { id: "alvar-" + Date.now().toString(36) + "-", ang: 0 };   /* a base de uma parede tem id fixo: desenhar de novo troca a anterior */
       if (l.length > 1) return { ok: false, motivo: "Selecione uma parede só." }; if (l.length) {
         c = l[0]; if (Math.abs(Number(c.espessura) - o.t) > 0.015) return { ok: false, motivo: "A parede selecionada tem " + br(c.espessura * 100, 0) + " cm e o cálculo é para bloco de " + br(o.t * 100, 0) + " cm. Troque o tipo da parede, ou solte a seleção para o programa criar uma nova." }; if (Number(c.altura) > o.H + 0.05) return { ok: false, motivo: "A parede selecionada tem " + br(c.altura) + " m de altura e o cálculo é para " + br(o.H) + " m. Corrija a altura e calcule de novo." };
-        var r = Number(c.rotY) || 0, L = Number(c.comprimento), co = Math.cos(r), si = -Math.sin(r); ctx.parede = c.id; ctx.id = "alvar-" + c.id + "-"; ctx.comp = L; ctx.ang = Math.atan2(si, co); ctx.x = c.cx - co * L / 2; ctx.z = c.cz - si * L / 2; ctx.y0 = Number(c.cy) - Number(c.altura) / 2; return { ok: true, ctx: ctx };
+        var r = Number(c.rotY) || 0, L = Number(c.comprimento), co = Math.cos(r), si = -Math.sin(r); ctx.peca = c; ctx.vaos = vaosDe(st, c.id); ctx.parede = c.id; ctx.id = "alvar-" + c.id + "-"; ctx.comp = L; ctx.ang = Math.atan2(si, co); ctx.x = c.cx - co * L / 2; ctx.z = c.cz - si * L / 2; ctx.y0 = Number(c.cy) - Number(c.altura) / 2; return { ok: true, ctx: ctx };
       }
       var x1 = -1e9, z0 = 1e9, y0 = 1e9; arr(st.caixas).forEach(function (q) { if (!q || q.tipo !== "parede") return; var a = Number(q.rotY) || 0, m = Math.abs(Math.cos(a)) * q.comprimento / 2 + 0.2, n = Math.abs(Math.sin(a)) * q.comprimento / 2 + 0.2; x1 = Math.max(x1, q.cx + m); z0 = Math.min(z0, q.cz - n); y0 = Math.min(y0, q.cy - q.altura / 2); }); if (x1 < -1e8) { x1 = -3; z0 = 0; y0 = 0; }
       ctx.x = r3(x1 + 3); ctx.z = r3(z0); ctx.y0 = r3(y0); return { ok: true, ctx: ctx, novo: true };
@@ -157,12 +183,14 @@
         l.ctx.lado = lado; o = ops(R, l.ctx); if (!o.ok) { toast(o.motivo, "aviso", 8000); return false; }
         if (!b.editarLote({ op: "lote", id: l.ctx.id + "l" + Date.now().toString(36), origem: "alvarrimo", pedido: R.uso === "reservatorio" ? "Reservatório em bloco estrutural" : "Contenção em bloco estrutural", ops: o.ops })) { toast("O editor não aceitou o desenho.", "erro"); return false; }
         var E = UE(), ids = o.paredes.length ? o.paredes : [l.ctx.parede]; if (E && E.verPecas && document.querySelector('[data-arr="raiz"]')) { self._minimizar(); try { if (global.Gestao && Gestao._bimVxAtivar) Gestao._bimVxAtivar("3d"); } catch (e1) {} setTimeout(function () { try { b.selecionar(ids.map(function (i) { return "edit:" + i; }), "trocar"); b.enquadrarUids(ids.map(function (i) { return "edit:" + i; })); } catch (e2) {} }, 250); }
-        toast((l.novo ? "Desenhado ao lado do projeto: arraste para o lugar, com a base junto." : "Base desenhada embaixo da parede.") + " Ctrl+Z desfaz.", "ok", 9000); return true;
+        toast((l.novo ? "Desenhado ao lado do projeto: arraste para o lugar, com a base junto." : "Base desenhada embaixo da parede.") + (o.armadas ? " A armadura do cálculo vai junto: veja no 3D, comando Armadura." : "") + " Ctrl+Z desfaz.", "ok", 9000); if (o.semArmadura) toast(o.semArmadura, "aviso", 12000); return true;
       }
       return vai(Number(campos(this._f).v.lado));
     },
     _minimizar: function () { var z = document.querySelector('#modal-bg [data-arr="raiz"]'), m = z && z.closest("#modal-bg"), b = m && m.querySelector('[data-jn-acao="minimizar"]'); if (b) b.click(); return !!b; }
   };
+  /* quantos vãos a parede selecionada tem (porta, janela): parede furada não recebe o ferro da parede cheia */
+  function vaosDe(st, id) { var b = global.BIM, BE = global.BimEdit; try { if (!BE || !BE.vaosDasParedes || !b || !b.familiaAvaliar) return 0; var v = BE.vaosDasParedes(st, function (f, t, i) { return b.familiaAvaliar(f, t, i); })[id]; return arr(v && v.aceitos).length; } catch (e) { return 0; } }
   /* de que lado da parede selecionada está a terra: pelo que se vê na planta (z cresce para baixo) */
   function ladoSel(c, v) { var r = Number(c.rotY) || 0, nx = Math.sin(r), nz = Math.cos(r), hor = Math.abs(nx) > Math.abs(nz), a = hor ? (nx > 0 ? "à direita" : "à esquerda") : (nz > 0 ? "embaixo" : "em cima"), b = hor ? (nx > 0 ? "à esquerda" : "à direita") : (nz > 0 ? "em cima" : "embaixo"); return '<label class="mp-s"><span>Terra, vista na planta</span><select class="inp" data-arr-c="lado"><option value="1"' + (String(v) !== "-1" ? " selected" : "") + ">" + a + '</option><option value="-1"' + (String(v) === "-1" ? " selected" : "") + ">" + b + "</option></select></label>"; }
   function sel(k, rot, l, v) { return '<label class="mp-s"><span>' + rot + '</span><select class="inp" data-arr-v="' + k + '">' + l.map(function (q, i) { return '<option value="' + i + '"' + (i === v ? " selected" : "") + ">" + esc(q) + "</option>"; }).join("") + "</select></label>"; }
