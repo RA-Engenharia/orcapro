@@ -175,6 +175,7 @@
     }
     m.fechar();
   }
+  function nervura(m, C, d, rad, tg, o) { var PMt = PELE ? dep("HidPecaMotor", "./hidpecamotor.js") : null; if (PMt) PMt.nervura(m, C, d, rad, tg, o); return !!PMt; }   /* só com o acabamento ligado: na conta de colisão e de longe a peça é lisa */
   /* fecha o perfil da peça pelo lado de dentro. ini/fim = { prof, rTubo, parede } quando aquela ponta é BOLSA; null = ponta ou furo direto. Sem o acabamento (PELE 0) sai o furo liso de antes.
      aloj[0|1] = onde o anel de borracha mora, medido da face */
   function comMiolo(ext, L, furo, ini, fim, lod) {
@@ -638,7 +639,9 @@
        face dele coincide com outra — aparece como uma faixa escura limpa no fundo da folga */
     var w = anelW(c), a = s0 + sg * 2.5, b = s0 + sg * (2.5 + w), lo = Math.min(a, b), hi = Math.max(a, b);
     var bmA = bocaDaLuva(c), rO = Math.min(rIn(c.de, "anel") - 0.35, c.rMaxAnel || (bmA ? bmA.rLabio - 1 : Infinity)); if (!(rO > c.de / 2 + 0.6)) rO = c.de / 2 + 0.6;
-    varrer(mA, cam, escala([[lo, c.de / 2 + 0.45], [lo, rO], [hi, rO], [hi, c.de / 2 + 0.45]]), bmA ? Math.min(segs, 24) : segs, true);
+    /* ⚠ na bolsa medida o anel mora DENTRO da parede (boca()): com menos lados que ela, o meio de cada face dele furava a parede e a boca da redução reforçada saía com uma volta de tracinhos pretos */
+    var nA = bmA ? Math.min(segs, 24) : segs, rA = bmA ? (c.de / 2 + 0.3) / Math.cos(Math.PI / nA) + 0.1 : c.de / 2 + 0.45; if (rO < rA + 0.4) rO = rA + 0.4;
+    varrer(mA, cam, escala([[lo, rA], [lo, rO], [hi, rO], [hi, rA]]), nA, true);
   }
 
   /* perfil de uma peça reta/curva com bolsa nas DUAS pontas (s = 0 … L, mm) */
@@ -1334,6 +1337,8 @@
       var et = eixos[0], pt = pernas[0], extT = pernaPts(pt); if (extT.length < 2) return null;
       var O = add(P, mul(et.dir, -pt.conector * MM)), s0T = pt.fundo != null ? pt.fundo : extT[0][0], rInT = cotasTubo(c.material, et.dn || c.dn).de / 2 + 0.3;
       var loopT = [[s0T, 0]].concat(extT.filter(function (q) { return q[0] > s0T; })).concat([[pt.face, rInT], [pt.conector, rInT], [pt.conector, 0]]);
+      /* com o acabamento ligado, a boca do cap é a bolsa de sempre por dentro (rebaixo do anel, batente e fundo): o cilindro liso deixava a peça parecendo um copo. O loop fecha no eixo, no fundo */
+      if (PELE) loopT = comMiolo([[s0T, 0]].concat(extT.filter(function (q) { return q[0] > s0T; })), pt.face, 0, null, bolsaDe(pt, et.dn || c.dn), lod).loop;
       varrer(m, reta(O, et.dir), escala(loopT), segs, true);
       marcaInfo = { pts: extT, C: O, d: et.dir, ref: perp(et.dir) };
     } else if (pp.tipo === "reta" && c.material !== "pvc_esgoto") {
@@ -1672,7 +1677,16 @@
         pfr.push([Lx - Lp - 1.5, rGb + frG], [Lx - Lp, rGb + frG], [Lx - Lp + 0.6, rT], [Lx - chP * 3.7, rT], [Lx, rT - chP], [Lx, riP], [Lx - Math.min(Lp * 0.8, 0.5 * cgX.de), 0]);
         var camX = reta(add(P, mul(pX.dir, zqX * MM)), dirP);
         camX.desloc = function (sm) { var sx = sm / MM, f = sx <= s1 ? 1 : (sx >= s2 ? 0 : (s2 - sx) / (s2 - s1)); return mul(baixo, dz * f * MM); };   /* s do perfil já em metros */
-        varrer(m, camX, escala(pfr), segsDe(lod, cgX.de), false);
+        if (PELE) {
+          /* COMO NO CORTE DA FICHA (Amanco FTC000021 p. 23): o tubo da bolsa menor desce RETO até a borda do corpo maior, encostado na geratriz alinhada; do outro lado sai um cone raso
+             de inclinação constante. O encontro dos dois é a meia-lua que a foto mostra. O cone único de círculo a círculo (acima, que segue valendo sem o acabamento) dava um funil.
+             O cone cai uns 32° nas duas fotos (sn-reducao e sr-reducao): na 100 x 75 ele acaba antes da bolsa e o tubo menor aparece liso entre os dois.
+             C/A da ficha: 0,44 a 0,45 na série normal, 0,36 a 0,38 na reforçada. O comprimento, as portas e o desnível são os mesmos. */
+          var sB = Lx * (1 - (mat === "pvc_serie_r" ? 0.375 : 0.445)), rN = cpX.de / 2, rc0 = Math.min(rT * 0.8, Math.abs(2 * rN - rT)), sT = Math.min(Math.max(s1 + 0.4, sB - 0.63 * (rT - rc0)), sB - 2), pfn = [], pfg = [[sT, 0]];
+          boca(pfn, 0, +1, cpqX); pfn.push([s1, rN], [sB + 1.5, rN], [sB + 1.5, 0]);
+          if (rc0 > 0.5) pfg.push([sT, rc0]); pfg.push([sB, rT], [Lx - chP * 3.7, rT], [Lx, rT - chP], [Lx, riP], [Lx - Math.min(Lp * 0.8, 0.5 * cgX.de), 0]);
+          varrer(m, reta(add(add(P, mul(pX.dir, zqX * MM)), mul(baixo, dz * MM)), dirP), escala(pfn), segsDe(lod, cgX.de), false); varrer(m, reta(add(P, mul(pX.dir, zqX * MM)), dirP), escala(pfg), segsDe(lod, cgX.de), false);
+        } else varrer(m, camX, escala(pfr), segsDe(lod, cgX.de), false);
         var camA = reta(add(add(P, mul(pX.dir, zqX * MM)), mul(baixo, dz * MM)), dirP); anelBorracha(mA, camA, 0, +1, cpqX, segsDe(lod, cgX.de));
         portaPonta(gX, zgX, Lp);
         porta(pX, zqX, cpqX.pb);
@@ -2833,7 +2847,19 @@
   /* ====================================== PEÇAS SÓ DE API (traçado e louças usam)
    * cap, adaptador soldável curto, joelho 90 com bucha de latão (ponto de água azul), luva de correr,
    * TIL. Recebem o ponto da face e a direção para DENTRO da peça. */
+  /* a peça de ponto (cap, adaptador, luva de correr, joelho e luva com bucha) com o MESMO acabamento da conexão: canto redondo, nervura e boca escura. ⚠ Até 28/12/2026 ela não passava por
+     aqui e saía com todas as quinas vivas, do lado de um joelho arredondado */
   function pecaSimples(tipo, material, dn, F, dir, o) {
+    var lod = o && o.lod, ant = PELE, g; PELE = SO_MEDIDA || lod === "longe" || (o && o.semPele) ? 0 : (lod === "icone" || (o && o.fino) ? 2 : 1);
+    try { g = pecaSimplesBruta(tipo, material, dn, F, dir, o); } finally { var p = PELE; PELE = ant; }
+    var cs = g && g.cotas, L = cs && Number(cs.L), pb = cs && Number(cs.pb);
+    if (p && g && g.partes && L > 0 && pb > 0 && tipo !== "joelho_bucha" && tipo !== "adaptador_caixa") {
+      var PMt = dep("HidPecaMotor", "./hidpecamotor.js"), d = nrmz(pv(dir)), z = L / 2 * MM, bocaS = { dir: mul(d, -1), z: z, pb: pb * MM, dn: dn, rBoca: cs.od / 2 };
+      if (PMt) PMt.interior(g.partes, tipo === "cap" ? [bocaS] : [bocaS, { dir: d, z: z, pb: Math.min(pb, L - pb) * MM, dn: dn, rBoca: cs.od / 2 }], add(pv(F), mul(d, z)), 0);
+    }
+    return g;
+  }
+  function pecaSimplesBruta(tipo, material, dn, F, dir, o) {
     o = o || {};
     /* ÁGUA FRIA REAL (06/11/2026): cap, adaptador, luva de correr, joelho/luva azuis e adaptador de caixa com a volumetria do produto (js/biminstgeoreal-agua.js) */
     var RAs = material === "pvc_soldavel" && !o.semReal ? dep("HidGeoRealAgua", "./biminstgeoreal-agua.js") : null;
@@ -2879,7 +2905,7 @@
           varrer(mk, reta(FA, mul(upA, -1)), escala([[recA - 5, rBA], [recA - 5, riA - 0.12], [recA - 0.3, riA - 0.12], [recA - 0.3, rBA]]), seg, true);
           parts.push({ papel: "azul", malha: gA.partes[0].malha }); parts.push(cascaSaida(mk, "latao"));
           cot.aConferir = false; cot.origem.od = "produto (perfil medido)"; cot.perfilMedido = ppA.familia;
-        } else return pecaSimples(tipo, material, dn, F, dir, Object.assign({}, o, { semPerfil: true }));
+        } else return pecaSimplesBruta(tipo, material, dn, F, dir, Object.assign({}, o, { semPerfil: true }));
       } else {   /* joelho azul: a MESMA silhueta do joelho soldável (as duas bocas iguais, curva curta) e a BUCHA DE LATÃO no
                     FUNDO da boca de rosca (rodada 3 da bancada, 18/10/2026: antes um anel dourado grande no topo e a boca
                     afinada mudavam a forma da peça) */
@@ -2919,7 +2945,7 @@
     get garantiaPeca() { return GARANTIA.ligada; }, set garantiaPeca(v) { GARANTIA.ligada = !!v; zerarCache(); },
     get perfisNovos() { return PERFIS_NOVOS.ligado; }, set perfisNovos(v) { PERFIS_NOVOS.ligado = !!v; zerarCache(); },
     VERSAO: 1, PROP: PROP, JUNTA: JUNTA, APAR: APAR, PAPEL: PAPEL, FORMA_REG: FORMA_REG, FOLGA: FOLGA,
-    Malha: Malha, varrer: varrer, filete: filete, _varrerLento: varrerLento, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,   /* caixaM: a caixa de inspeção de alvenaria (js/hidcigeo.js) */
+    Malha: Malha, varrer: varrer, filete: filete, nervura: nervura, _boca: { daLuva: bocaDaLuva, comMiolo: comMiolo, anel: anelBorracha }, _varrerLento: varrerLento, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,   /* caixaM: a caixa de inspeção de alvenaria (js/hidcigeo.js) */
     cotasTubo: cotasTubo, cotasConexao: cotasConexao, aparencia: aparencia,
     conexaoBruta: conexaoBruta, tipoBaseGeo: tipoBaseGeo, dados: dados,   /* js/biminstgeoreal-agua.js */
     tubo: tubo, eixosDoNo: eixosDoNo, conexao: conexao, conexaoProduto: conexaoProduto, perfilProduto: perfilProduto, luvaProduto: luvaProduto, bucha: bucha, no: no, noMemo: noMemo, medirNo: medirNo, luvaNaPonta: luvaNaPonta, temPonta: temPonta, peca: peca, corpoPeca: corpoPeca, cotasPeca: cotasPeca, alcanceDerivacao: alcanceDerivacao, faceProduto: faceProduto, facesNo: facesNo, registro: registro, pecaSimples: pecaSimples, marcador: marcador, perfilRamal: perfilRamal,

@@ -31,6 +31,7 @@
     casas: { pressao_kpa: 1, vazao_ls: 2, perda_m: 2, cota_m: 2, comp_m: 2, decl_pct: 2, uhc: 1 },
     letra: 2.5, linhaF: 1.9, padF: 1.4, corCab: "#ffffff", corZebra: "#ffffff",   /* ⚠ 17/12/2026 (PDF 11 do Rogério): a rede externa e as pressões ainda saíam com barra escura e zebra; a prancha de referência e o quadro de materiais têm só linha fina */
     corGrupo: "#e3e9f0", vermelho: "#c00000", nota: { k: 0.9, linha: 1.35, folga: 1.4 },
+    redeEntre: [7.5],   // hid:ok escala a mais só da rede externa, para encher a folha quando 1:10 sobra e 1:5 não cabe
     plano: { fracAlt: 0.46, fracPerfil: 0.28, margem: 8, ci: 2.2, kMax: 60, exagero: 10, setaTam: 1.6, tolVertice: 0.08, niveis: 4, folgaRot: 0.8, maxRotuloLongo: 8 },
     tit: { pontos: "QUADRO DE PRESSÕES NOS PONTOS DE UTILIZAÇÃO", rede: "REDE EXTERNA DE ESGOTO - PLANTA E PERFIL LONGITUDINAL" }
   };
@@ -66,8 +67,10 @@
       var ve = verifEstatica(S[par[0]]);
       arr(S[par[0]] && S[par[0]].pontos).forEach(function (p) {
         var id = p.famInst != null ? p.famInst : p.no, nome = typeof o.nomeAp === "function" && p.famInst != null ? txt(o.nomeAp(p.famInst)) : "";
+        /* 28/12/2026: a mínima e a máxima que valem são as do PRODUTO quando mais exigentes (js/hidpressaocores.js, o mesmo juiz das cores do 3D); o ponto que ele reprova não sai "SIM" aqui */
+        var lm = o.limites && o.limites.pontos[par[0] + "|" + p.famInst], at = atendeDe(p, ve); if (lm && lm.cor === "vermelho") at = "NÃO";
         out.push({ sistema: par[0], sigla: par[1], id: txt(id), nome: nome || nomeLegivel(p), aparelho: txt(p.aparelho), cota_m: p.cota, vazao_ls: p.vazao_ls,
-                   pDin_kpa: p.pressaoDinamica_kpa, pEst_kpa: p.pressaoEstatica_kpa, pMin_kpa: p.pressaoMinima_kpa, atende: atendeDe(p, ve), estMax_kpa: ve ? ve.limite : null, status: txt(p.status) });
+                   pDin_kpa: p.pressaoDinamica_kpa, pEst_kpa: p.pressaoEstatica_kpa, pMin_kpa: lm && fin(lm.pmin) ? lm.pmin : p.pressaoMinima_kpa, atende: at, cor: lm ? lm.cor : null, estMax_kpa: lm && fin(lm.pmax) ? lm.pmax : ve ? ve.limite : null, status: txt(p.status) });
       });
     });
     return out;
@@ -84,8 +87,10 @@
   }
   /* a linha de um ponto para o bloco de notas da obra pequena (a tabela inteira iria numa folha só dela): os mesmos números da tabela */
   function textoPonto(r) {
-    return r.nome + (r.aparelho ? " (" + r.aparelho.replace(/_/g, " ") + ")" : "") + " " + r.sigla + ": P din. " + br(r.pDin_kpa, K.casas.pressao_kpa) + " / est. " + br(r.pEst_kpa, K.casas.pressao_kpa) + " / mín. " + (fin(r.pMin_kpa) ? br(r.pMin_kpa, K.casas.pressao_kpa) : "não verif.") + " kPa - " + r.atende;
+    return r.nome + (r.aparelho ? " (" + r.aparelho.replace(/_/g, " ") + ")" : "") + " " + r.sigla + ": P din. " + br(r.pDin_kpa, K.casas.pressao_kpa) + " / est. " + br(r.pEst_kpa, K.casas.pressao_kpa) + " / mín. " + (fin(r.pMin_kpa) ? br(r.pMin_kpa, K.casas.pressao_kpa) : "não verif.") + (fin(r.estMax_kpa) ? " / máx. " + br(r.estMax_kpa, K.casas.pressao_kpa) : "") + " kPa - " + r.atende;
   }
+  /* a cor do texto que diz se a pressão atende: mais escura que a do 3D, para ler no papel branco */
+  var COR_SIT = { verde: "#1f7d45", amarelo: "#b27b00", vermelho: "#c00000" };
   var CAB_PONTOS = ["PONTO", "APARELHO", "SIST.", "COTA (m)", "Q (L/s)", "P DINÂMICA (kPa)", "P ESTÁTICA (kPa)", "P MÍNIMA (kPa)", "ATENDE"];
 
   /* ------------------------------------------------------------ 1. nós críticos da água fria */
@@ -299,7 +304,7 @@
      em uma coluna ou em duas lado a lado; não cabendo, segue na folha dele (nunca encolhe a letra nem corta ponto). */
   /* em duas colunas os títulos das pressões abreviam (a unidade já está no subtítulo): por extenso, as duas tabelas passavam 1 cm da folha */
   function cabPontos(nc) { return nc > 1 ? CAB_PONTOS.map(function (t) { return t.replace("P DINÂMICA (kPa)", "P DIN.").replace("P ESTÁTICA (kPa)", "P EST.").replace("P MÍNIMA (kPa)", "P MÍN."); }) : CAB_PONTOS; }
-  function altPontos(n) { return (n + 1) * K.letra * K.linhaF + K.letra * 2.6; }
+  function altPontos(n) { return (n + 1) * K.letra * K.linhaF + K.letra * 4; }   // hid:ok nota de até duas linhas
   function encaixePontos(linhas, w, h, titulo, api) {
     var rows = arr(linhas).map(celulasPonto), nc;
     for (nc = 1; nc <= 2; nc++) {
@@ -319,7 +324,9 @@
       x += t.w + K.letra * 4; yFim = Math.max(yFim, t.y);
     }
     var ve = c.estaticaMax, lim = ve && fin(ve.limite) ? "; P estática ≤ " + br(ve.limite, K.casas.pressao_kpa) + " kPa" + (ve.item ? " (" + ve.norma + ", " + ve.item + ")" : "") : "";
-    D.texto(a.x + 4, yFim + K.letra * 1.6, "ATENDE = P dinâmica ≥ P mínima da peça" + lim + ", como no resultado do Dimensionar; PENDENTE = não verificado, nunca aprovado.", K.letra * 0.9, { attr: ' data-analista="nota"' });
+    /* a nota quebra na largura do quadro: numa linha só ela passava da tabela e impedia a folha de ampliar a letra */
+    var nota = "ATENDE = P dinâmica ≥ P mínima da peça" + lim + ", como no resultado do Dimensionar; PENDENTE = não verificado, nunca aprovado.", hN = K.letra * 0.9, wN = Math.max(x - K.letra * 4 - a.x - 4, a.w / 2);
+    arr(api.quebrar ? api.quebrar(nota, hN, wN) : [nota]).forEach(function (ln, iN) { D.texto(a.x + 4, yFim + K.letra * 1.6 + iN * hN * 1.5, ln, hN, { attr: ' data-analista="nota"' }); });
     return { escala: "SEM ESCALA" };
   }
 
@@ -420,29 +427,32 @@
     for (i = 0; i < X.perfil.length && !eV; i++) if ((R.manual || X.perfil[i] <= X.redePerfil) && (R.comprimento_m + 1.1) * 1000 / X.perfil[i] <= a.w - 34) eV = X.perfil[i];   // hid:ok beira do terreno e coluna dos níveis
     if (!eV) return null;
     var hQ = L.yNota - h * K.nota.folga - L.yQ, nQ = (Math.max(R.caixas.length, R.trechos.length) + 1) * L.rowH, sobra = hQ - nQ * (L.empilha ? 2 : 1) - 6;
-    function arranjo(ev, listaP) {   /* o perfil na escala ev e a maior planta que cabe em cima dele; null = a planta não cabe */
-      var kv = 1000 / ev, hPf = 14 + 13 + (fundo + 0.25) * kv + 30, yQ = L.yQ, yPf = yQ - hPf, hPl = yPf - (a.y + 15), j;   // hid:ok título, cotas de cima, terreno e cotas de baixo
-      if (sobra > 0) { yQ += sobra; yPf += sobra; hPl += sobra; }   /* os quadros descem para o pé da folha e o desenho ganha a altura */
-      for (j = 0; j < listaP.length; j++) if ((R.manual || listaP[j] <= X.redePlanta) && (x1 - x0) * 1000 / listaP[j] + 2 * mR + 20 <= a.w && (z1 - z0) * 1000 / listaP[j] + 2 * mR <= hPl) return { eV: ev, eP: listaP[j], kv: kv, yQ: yQ, yPf: yPf, hPl: hPl };
+    var wLado = Math.max(R.caixas.length ? L.wC : 0, L.wT), yFim = L.yNota - h * K.nota.folga;   /* quadros um embaixo do outro, ao lado da planta */
+    function arranjo(ev, listaP, lado) {   /* o perfil na escala ev e a maior planta que cabe em cima dele; null = a planta não cabe */
+      var kv = 1000 / ev, hPf = 14 + 13 + (fundo + 0.25) * kv + 30, yQ = lado ? a.y + 15 : L.yQ, yPf = (lado ? yFim : yQ) - hPf, hPl = yPf - (a.y + 15), livre = a.w - 2 * mR - 20 - (lado ? wLado + h * 3 : 0), j;   // hid:ok título, cotas de cima, terreno e cotas de baixo
+      if (!lado && sobra > 0) { yQ += sobra; yPf += sobra; hPl += sobra; }   /* os quadros descem para o pé da folha e o desenho ganha a altura */
+      for (j = 0; j < listaP.length; j++) if ((R.manual || listaP[j] <= X.redePlanta) && (x1 - x0) * 1000 / listaP[j] <= livre && (z1 - z0) * 1000 / listaP[j] + 2 * mR <= hPl) return { eV: ev, eP: listaP[j], kv: kv, yQ: yQ, yPf: yPf, hPl: hPl, lado: !!lado };
       return null;
     }
     var g = arranjo(eV, X.escalas); if (!g) return null;
     /* folha com sobra (um banheiro só em A0): o par planta + perfil sobe para as escalas normais maiores, nunca abaixo do que já cabia */
     if (api.enche) {
-      var lista = api.enche.escalas.filter(function (e) { return e < X.escalas[0]; }).sort(function (p, q) { return p - q; });
+      /* a rede de um banheiro só em A0: entre 1:10 (metade da folha em branco) e 1:5 (não cabe) entra o 1:7,5 */
+      var lista = api.enche.escalas.concat(K.redeEntre).filter(function (e) { return e < X.escalas[0]; }).sort(function (p, q) { return p - q; });
       var listaP = lista.concat(X.escalas), listaV = lista.filter(function (e) { return e < X.perfil[0]; }).concat(X.perfil);
       var area = function (q) { return (x1 - x0) * (z1 - z0) / (q.eP * q.eP) + R.comprimento_m * (fundo + 0.25) / (q.eV * q.eV); };   // hid:ok terreno acima da caixa
       listaV.forEach(function (ev) {
         if (ev > g.eV || (R.comprimento_m + 1.1) * 1000 / ev > a.w - 34) return;   // hid:ok beira do terreno e coluna dos níveis
-        var n = arranjo(ev, listaP); if (n && n.eP <= g.eP && area(n) > area(g)) g = n;
+        [false, true].forEach(function (lado) { var n = arranjo(ev, listaP, lado); if (n && n.eP <= g.eP && area(n) > area(g)) g = n; });   /* com os quadros ao lado, o desenho ganha a altura deles */
       });
     }
     eV = g.eV; eP = g.eP;
     var kv = g.kv, yQ = g.yQ, yPf = g.yPf, hPl = g.hPl, kp = 1000 / eP;
     try { pl = DR.plantaRede(c, R, H, kp, ctx); pf = DR.perfilRede(c, R, H, kv); } catch (e) { pl = pf = null; } if (!pl || !pf) return null;
     /* ---- planta */
-    c.AP.tituloVista(D, a.x + 4, a.y + 2, R.manual ? "PLANTA DO CAMINHO - " + txt(R.nome).toUpperCase() : "PLANTA DA REDE EXTERNA DE ESGOTO", "1 : " + eP);
-    var oX = a.x + (a.w - (x1 - x0) * kp) / 2 - x0 * kp, oY = a.y + 15 + (hPl - (z1 - z0) * kp) / 2 - z0 * kp; pl.desenhar(D, oX, oY);
+    var escTxt = function (e) { return String(e).replace(".", ","); };
+    c.AP.tituloVista(D, a.x + 4, a.y + 2, R.manual ? "PLANTA DO CAMINHO - " + txt(R.nome).toUpperCase() : "PLANTA DA REDE EXTERNA DE ESGOTO", "1 : " + escTxt(eP));
+    var oX = a.x + (api.enche ? mR : (a.w - (x1 - x0) * kp) / 2) - x0 * kp, xQ = g.lado ? oX + x1 * kp + mR + h * 3 : a.x + 4, oY = a.y + 15 + (hPl - (z1 - z0) * kp) / 2 - z0 * kp; pl.desenhar(D, oX, oY);
     var its = [], vx = oX + pl.J.u0 * kp, vy = oY + pl.J.v0 * kp;
     R.trechos.forEach(function (t) {
       var A = [oX + t.p1.x * kp, oY + t.p1.z * kp], B = [oX + t.p2.x * kp, oY + t.p2.z * kp], dx = B[0] - A[0], dy = B[1] - A[1], Lg = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -453,11 +463,11 @@
     });
     R.caixas.forEach(function (q) { its.push({ p: [oX + q.x * kp, oY + q.z * kp], linhas: [q.nome, "tampa " + br(q.tampa, K.casas.cota_m), "fundo " + br(q.fundo, K.casas.cota_m)], rMin: 7 }); });
     if (!R.manual) its.push({ p: [oX + R.ligacao.x * kp, oY + R.ligacao.z * kp], linhas: ["LIGAÇÃO NA REDE DA", "CONCESSIONÁRIA"], rMin: 6 });
-    var falta = DR.rotula(D, its, { h: h, larg: api.larg, v: pl.v, x: vx, y: vy, area: [a.x + 3, a.y + 15, a.x + a.w - 3, a.y + 15 + hPl], obst: ctx.paredes.map(function (w) { var X1 = w.pts.map(function (p) { return oX + p[0] * kp; }), Z1 = w.pts.map(function (p) { return oY + p[1] * kp; }); return [Math.min.apply(null, X1), Math.min.apply(null, Z1), Math.max.apply(null, X1), Math.max.apply(null, Z1)]; }), rMax: 44, pDuas: 0 });
+    var falta = DR.rotula(D, its, { h: h, larg: api.larg, v: pl.v, x: vx, y: vy, area: [a.x + 3, a.y + 15, g.lado ? xQ - 3 : a.x + a.w - 3, a.y + 15 + hPl], obst: ctx.paredes.map(function (w) { var X1 = w.pts.map(function (p) { return oX + p[0] * kp; }), Z1 = w.pts.map(function (p) { return oY + p[1] * kp; }); return [Math.min.apply(null, X1), Math.min.apply(null, Z1), Math.max.apply(null, X1), Math.max.apply(null, Z1)]; }), rMax: 44, pDuas: 0 });
     if (falta.length) c.avisos.push("Planta da rede externa: sem lugar para " + falta.map(function (f) { return f.linhas[0]; }).join(", ") + ".");
     /* ---- perfil */
-    c.AP.tituloVista(D, a.x + 4, yPf, "PERFIL LONGITUDINAL" + (R.proposta ? " - PROPOSTA" : ""), "1 : " + eV + " (horizontal e vertical)");
-    var xP = a.x + Math.max(4, (a.w - 34 - pf.w) / 2), yT = yPf + 14 + 13, xm = function (s) { return xP + (s - pf.u0) * kv; }, ym = function (y) { return yT + (pf.yT - y) * kv; }, yB = yT + pf.h;   // hid:ok mm de papel
+    c.AP.tituloVista(D, a.x + 4, yPf, "PERFIL LONGITUDINAL" + (R.proposta ? " - PROPOSTA" : ""), "1 : " + escTxt(eV) + " (horizontal e vertical)");
+    var xP = a.x + (api.enche ? 4 : Math.max(4, (a.w - 34 - pf.w) / 2)), yT = yPf + 14 + 13, xm = function (s) { return xP + (s - pf.u0) * kv; }, ym = function (y) { return yT + (pf.yT - y) * kv; }, yB = yT + pf.h;   // hid:ok mm de papel
     pf.desenhar(D, xP, yT);
     R.caixas.forEach(function (q) { D.texto(xm(q.s), ym(q.tampa) - 2.4 - h * 1.35, q.nome, h * 1.1, { al: "C", peso: 0.2, attr: ' data-analista="perfil"' }); D.texto(xm(q.s), ym(q.tampa) - 2, "prof. " + br(q.tampa - q.fundo, K.casas.cota_m) + " m", h, { al: "C", attr: ' data-analista="perfil"' }); });
     R.trechos.forEach(function (t) {
@@ -469,8 +479,9 @@
     /* cotas: distância entre os eixos das caixas */
     var ss = R.caixas.map(function (q) { return q.s; }); if (R.manual) ss = estacasDoPerfil(R); else if (R.ligacao.s - ss[ss.length - 1] > 0.05) ss.push(R.ligacao.s);   // hid:ok m
     var ts = []; for (i = 1; i < ss.length; i++) ts.push(br(ss[i] - ss[i - 1], K.casas.comp_m)); if (ts.length) DR.cotasH(D, ss.map(xm), yB + 6, ts, h, yB + 0.8);
-    quadrosRede(D, c, api, L, a.x + 4, yQ, pg, a); escreverNota(D, a, L);
-    return { escala: "1:" + eP + (eP === eV ? "" : " / 1:" + eV) };
+    var Lq = L; if (g.lado) { Lq = {}; for (var kl in L) Lq[kl] = L[kl]; Lq.empilha = true; }
+    quadrosRede(D, c, api, Lq, xQ, yQ, pg, a); escreverNota(D, a, L);
+    return { escala: "1:" + escTxt(eP) + (eP === eV ? "" : " / 1:" + escTxt(eV)) };
   }
   /* c.redeExt: a linha da rede (redeExterna()); c.redePag: { k, n, ini, fim } */
   function folhaRedeExterna(c, api) {
@@ -547,7 +558,7 @@
 
   var HidPranchasAnalista = {
     VERSAO: 1, K: K, TITULO: K.tit,
-    pontosUtilizacao: pontosUtilizacao, nadaVerificado: nadaVerificado, textoPonto: textoPonto, notaEstatica: notaEstatica, paginarRede: paginarRede, celulasPonto: celulasPonto, CAB_PONTOS: CAB_PONTOS, paginarPontos: paginarPontos,
+    pontosUtilizacao: pontosUtilizacao, nadaVerificado: nadaVerificado, textoPonto: textoPonto, notaEstatica: notaEstatica, paginarRede: paginarRede, celulasPonto: celulasPonto, COR_SIT: COR_SIT, CAB_PONTOS: CAB_PONTOS, paginarPontos: paginarPontos,
     nosCriticos: nosCriticos, textoNo: textoNo, rotulosDosNos: rotulosDosNos,
     tubosQueda: tubosQueda, uhcPorParte: uhcPorParte, textoTQ: textoTQ, textoUhc: textoUhc,
     numeracaoConexoes: numeracaoConexoes,

@@ -288,6 +288,9 @@
     posicionar: function () {
       if (!this._el) return;
       var pr = this._projetor(), self = this, els = [].slice.call(this._el.children), pos = [], sig = "";
+      /* ⚠ (28/12/2026) as marcas são presas à página, não ao desenho: com a peça fora da vista, o "−" e o "+" apareciam em cima do painel ao lado e tapavam o texto. Fora da vista
+         ativa a marca some. Uma leitura só, junto das outras e antes de qualquer escrita (ver FLUIDEZ acima) */
+      var tl = document.querySelector('.bim-tela[data-ativa="1"]'), rt = tl && tl.getBoundingClientRect ? tl.getBoundingClientRect() : null; if (rt && !(rt.width > 0 && rt.height > 0)) rt = null;
       els.forEach(function (el) {
         var m = self._marcas[+el.getAttribute("data-inst-con")], q = m && pr ? pr(m) : null, ang = null;
         if (q && m.dir && el.querySelector && el.querySelector("[data-seta]")) {
@@ -296,6 +299,7 @@
         }
         /* revisão 14/11: o "+" da BOCA sai um pouco para fora, na direção da boca (12 px), para não ficar em cima da peça */
         if (q && m.boca && m.dir) { var q3 = pr({ x: m.x + m.dir.x * 0.2, y: m.y + m.dir.y * 0.2, z: m.z + m.dir.z * 0.2 }); if (q3) { var L3 = Math.hypot(q3.x - q.x, q3.y - q.y) || 1; q = { x: q.x + (q3.x - q.x) / L3 * 12, y: q.y + (q3.y - q.y) / L3 * 12 }; } }
+        if (q && rt && (q.x < rt.left || q.x > rt.right || q.y < rt.top || q.y > rt.bottom)) q = null;
         pos.push({ q: q, ang: ang, boca: !!m.boca });
         sig += q ? (Math.round(q.x * 2) + "," + Math.round(q.y * 2) + "," + (ang == null ? "" : Math.round(ang)) + ";") : "-;";
       });

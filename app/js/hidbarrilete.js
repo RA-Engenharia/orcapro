@@ -433,7 +433,20 @@
     est.instalacoes = I; e2.estado = est; e2.dnDaEspera = dnDe; e2.ops = arr(e.ops).concat([{ op: "lote", id: "bar-tocos", origem: "hidkit", ops: opsDosTocos(L) }]);
     return e2;
   }
+  /* ⚠ O CANTO DA CAIXA REDONDA (28/12/2026): valendo como círculo, a caixa abre o caminho rente a ela e o barrilete costuma sair mais curto (bancada de 2 cubas); mas o caminho novo às
+     vezes gasta uma perna curta que o caixote não gastava (casa com água quente: três pedaços de 12 cm). Com perna curta, monta de novo com a caixa valendo como caixote e fica o
+     que tiver menos: liga mais esperas primeiro, depois menos pernas curtas; empate = o da caixa redonda */
   function montar(e) {
+    var R = montarCom(e), n = pernasCurtas(R); if (!n || !e || e.caixote || e.pressao === false) return R;
+    if (!arr(e.estado && e.estado.familias).some(function (f) { return /caixa-dagua|reservatorio/.test(txt(f && f.famId)); })) return R;
+    var e2 = {}; Object.keys(e).forEach(function (k) { e2[k] = e[k]; }); e2.caixote = true;
+    var Q = montarCom(e2); return Q && num(Q.ligadas, 0) >= num(R.ligadas, 0) && pernasCurtas(Q) < n ? Q : R;
+  }
+  function pernasCurtas(R) {
+    var T = arr(R && R.ops).filter(function (o) { return o && o.op === "trecho" && /-(barrilete|tomada|coluna)-\d+b?$/.test(txt(o.id)); }), ids = {}; T.forEach(function (o) { ids[o.id] = 1; });
+    return T.filter(function (o) { return !/b$/.test(o.id) && !ids[o.id + "b"] && d3(o.p1, o.p2) < GEO_BAR.tocoMin - 0.005; }).length;   // hid:ok 5 mm: arredondamento do caimento; o par "b" é a coluna partida pelo registro
+  }
+  function montarCom(e) {
     e = e || {};
     var T = e.recolherTocos === false || !BI() || !caixas(e.estado || {}, e.avaliarFam).length ? [] : tocosDeEspera(e), R = null;
     while (T.length) {
@@ -672,7 +685,7 @@
        gaveta de latão bruto, que é o do embutido */
     var RG_FAM = "ra-registro-esfera", tipoRg = B.varianteAuto ? B.varianteAuto("registro_esfera", { sistema: "agua_fria", material: matAF, aplicacao: "reservacao" }) : "soldavel";
     var Ap = apoios(estado), teto = cx.S.y;
-    var obst = H.obstaculosDoBim(estado, avaliarFam), vols = arr(obst.familias), TEL = arr(obst.telhados);
+    var obst = H.obstaculosDoBim(estado, avaliarFam), vols = arr(obst.familias).map(function (v) { if (!e.caixote || !(v.raio > 0)) return v; var q = {}; Object.keys(v).forEach(function (k) { q[k] = v[k]; }); q.raio = 0; return q; }), TEL = arr(obst.telhados);
     /* B2b: vigas e pilares (ver o fim do conflito): eixo da viga na meia altura; pilar no eixo vertical. `r` = a cápsula, que só descarta depressa o que está longe; quem decide é a
        caixa da peça (`cx`), a mesma do auditor */
     var HCr = dep("HidCriterios", "./hidcriterios.js"), KCr = HCr && HCr._int && HCr._int.recorte && HCr._int.caixaCentro ? HCr._int : null;
@@ -716,6 +729,9 @@
         }
         /* ⚠ (27/12/2026) `alheio` = tubo da OUTRA saída da caixa (consumo × válvula de descarga): são duas redes, e encostar na ponta de um tubo dela não é tê.
            O barrilete do consumo passava por dentro do joelho da coluna da válvula: as duas redes viravam uma, em anel, com uma cruzeta que ninguém pediu */
+        /* ⚠ A BOCA DA CAIXA NÃO É TÊ (28/12/2026, banheiro com a caixa redonda): sem o canto do caixote, o barrilete corria rente à parede da caixa e passava pela boca da saída, na
+           ponta do toco. A regra de baixo lia "ponta no meio do tubo = tê": a saída ficava sem ligação e nenhum ponto recebia água */
+        if (!Tq.volume && cx.S && segSeg(cx.S, cx.S, a, b) < r + Tq.r && Math.min(d3(cx.S, Tq.a), d3(cx.S, Tq.b)) <= TOL) return { com: Tq.id, sistema: Tq.sistema };
         if (!Tq.alheio && (segSeg(a, a, Tq.a, Tq.b) <= TOL || segSeg(b, b, Tq.a, Tq.b) <= TOL || segSeg(Tq.a, Tq.a, a, b) <= TOL || segSeg(Tq.b, Tq.b, a, b) <= TOL)) {
           /* ⚠ 24/12/2026 — o ramal que nasce no MEIO de um tubo e corre AO LONGO dele também é tubo dentro de tubo (a casa de teste: o tronco ia até
              z 8,00, o ramal saía dele em 7,85 e voltava por dentro até 7,65 — um ciclo na água fria, e o fluxo de tudo saía ao contrário). A guarda de
@@ -769,6 +785,14 @@
       if (!q.S || !q.av || !q.av.valores || q.av.valores.Y_saida === undefined) return;
       var S1 = {}, kS; for (kS in q.S) S1[kS] = q.S[kS];
       S1.y = r4(q.yb + Math.max(cotaFuro(dnSaida), num(opc.furoMin, 0))); q.S = S1;
+    });
+    /* 28/12/2026 — A ENTRADA JUNTO À TAMPA (HidLouca.cotaEntrada: o porquê está lá): sobe o conector e grava Y_entrada; o extravasor e o nível máximo sobem junto, porque saem dele.
+       ⚠ Com tubo que a PESSOA ligou nessa boca, a altura é a dela: subir a entrada soltaria o tubo. */
+    [cx].forEach(function (q) {
+      var vE = q.E && q.av && q.av.valores, HL = dep("HidLouca", "./hidlouca.js"); if (!vE || vE.Y_entrada === undefined || !HL || !HL.cotaEntrada) return;
+      var tanque = q.famId === "hid-reservatorio-tanque", altE = num(tanque ? vE.Altura : vE.Altura_corpo, 0), dnEn = comercial(num(q.E.dn, 0) > 0 ? num(q.E.dn, 0) : dnPad); if (!(altE > 0)) return;
+      if (existentes.some(function (t) { return !/^bar-/.test(txt(t.id)) && [t.a, t.b].some(function (p) { return p && d3(p, q.E) < 0.03; }); })) return;   // hid:ok 3 cm: a ponta está na boca
+      var E1n = {}, kE; for (kE in q.E) E1n[kE] = q.E[kE]; E1n.y = r4(q.yb + (tanque ? HL.cotaEntradaTanque : HL.cotaEntrada)(altE, dnEn)); q.E = E1n;
     });
     teto = cx.S.y;
     /* ---------- 1) SAÍDA: o toco radial, o registro, o tê da ventilação (A) */
@@ -1744,7 +1768,12 @@
       }
       return false;
     }
-    function conflitoLivre(a, b, r, ign) { return conflito(a, b, r, ign, true) || cruzaPonta(a, b, r, ign); }
+    /* ⚠ A SAÍDA LIVRE NÃO TERMINA EM CIMA DE OUTRO TUBO (28/12/2026, bancada de 2 cubas): a ponta do dreno da limpeza caiu a 1 cm do barrilete de consumo, o conflito() leu
+       "ligado" (ponta em tubo = tê) e a água de lavar a caixa ficava ligada na água limpa, numa cruzeta. Ponta de saída livre em cima de tubo é sempre conflito */
+    function pontaEmTubo(b, r, ign) {
+      return existentes.concat(novos).some(function (Tq) { return !Tq.volume && !(ign && ign(Tq)) && segSeg(b, b, Tq.a, Tq.b) < r + num(Tq.r, 0); });
+    }
+    function conflitoLivre(a, b, r, ign) { return conflito(a, b, r, ign, true) || cruzaPonta(a, b, r, ign) || pontaEmTubo(b, r, ign); }
     function saidaLivre(parte, y0s, r, dn, rotulo, decl1, minLh) {
       var escolha = null;
       var dirsT = TEL.length ? dirs0() : cand;
@@ -1758,10 +1787,16 @@
         /* o tubo inteiro (com o raio) fora do volume: o critério de projetista (interferencia.louca) mede o tubo, não o eixo */
         var d = dirsT[ic], Rf = Rface + r, Pc = P3(cx.c.x + d.x * Rf, y0s, cx.c.z + d.z * Rf), Lh0 = Math.max(GEO_BAR.saidaLivre, distFace(d) - Rf + GEO_BAR.saidaLivre);
         if (!TEL.length) {
-          var P1 = P3(Pc.x + d.x * Lh0, y0s - decl1 * Lh0, Pc.z + d.z * Lh0), P2 = P3(P1.x, P1.y - GEO_BAR.quedaLivre, P1.z);
-          if (conflitoLivre(Pc, P1, r, ignCaixa) || conflito(P1, P2, r, null, true)) continue;
-          escolha = { d: d, Pc: Pc, P1: P1, P2: P2, tel: null };
-          break;
+          /* 28/12/2026: com a fachada a poucos centímetros a linha da limpeza ficava curta demais para o tê do extravasor, e ele saía sozinho por outro lado (na bancada de prova,
+             pingando em cima do barrilete). Primeiro o comprimento em que o tê cabe (minLh); só se esbarrar, o de sempre */
+          [Math.max(Lh0, num(minLh, 0)), Lh0].forEach(function (LhR) {
+            if (escolha) return;
+            var P1 = P3(Pc.x + d.x * LhR, y0s - decl1 * LhR, Pc.z + d.z * LhR), P2 = P3(P1.x, P1.y - GEO_BAR.quedaLivre, P1.z);
+            if (conflitoLivre(Pc, P1, r, ignCaixa) || conflito(P1, P2, r, null, true)) return;
+            escolha = { d: d, Pc: Pc, P1: P1, P2: P2, tel: null };
+          });
+          if (escolha) break;
+          continue;
         }
         /* com telhado: de perto para longe, a 1ª ponta que pousa sobre um telhado — em linha reta pela direção `d` ou, se a reta esbarra na saída
            do barrilete/ventilação, em "L": um trecho curto para o lado (afasta do tubo) e depois a direção `d2` perpendicular */
@@ -1970,7 +2005,7 @@
     /* N23: os ADAPTADORES COM FLANGE desenhados no DN real (js/hidlouca.js geoReservatorio; antes Ø 52 mm fixo): a instância da caixa
        guarda DN, ângulo (a partir da saída, no eixo da família) e cota de cada furo. Traçar de novo regrava tudo (o que sumiu volta a 0). */
     function angLocal(d) { if (!d) return 0; var a = Math.atan2(-d.z, d.x) - cx.rot; while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; return r4(a); }
-    ops.push({ op: "instancia", id: cx.id, inst: { Ad_entrada: cx.E ? dnE : 0, Ad_saida: dnSaida, Y_saida: r4(cx.S.y - cx.yb), Ad_saida2: opc.saida2 ? opc.saida2.dn : 0, Ang_saida2: opc.saida2 ? r4(opc.saida2.ang) : 0,
+    ops.push({ op: "instancia", id: cx.id, inst: { Ad_entrada: cx.E ? dnE : 0, Y_entrada: cx.E ? r4(cx.E.y - cx.yb) : 0, Ad_saida: dnSaida, Y_saida: r4(cx.S.y - cx.yb), Ad_saida2: opc.saida2 ? opc.saida2.dn : 0, Ang_saida2: opc.saida2 ? r4(opc.saida2.ang) : 0,
       Ad_extravasor: X ? dnX : 0, Ang_extravasor: X ? angLocal(X.d) : 0, Y_extravasor: X ? r4(X.t1.p1.y - cx.yb) : 0,
       Ad_limpeza: Lp ? dnL : 0, Ang_limpeza: Lp ? angLocal(Lp.d) : 0, Y_limpeza: Lp ? r4(Lp.t1.p1.y - cx.yb) : 0 }, bar: cx.id, barParte: "adaptadores" });
     orc.pendencias.forEach(function (p) { pend(p.chave, p.texto, [cx.id]); });

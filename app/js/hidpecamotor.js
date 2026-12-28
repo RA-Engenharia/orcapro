@@ -148,6 +148,31 @@
     pele.v1 = m.pos.length / 3; pele.i1 = m.idx.length; m.fechar(); return true;
   }
 
+  /* A NERVURA DE APERTO da peça injetada (adaptador, luva com rosca, união, cap): uma tira baixa deitada sobre o corpo, com a borda redonda; a ponta solta é um meio círculo. Acompanha a volta
+     do corpo, e por isso a base fica rente em qualquer largura. C = centro da peça, d = eixo, rad = para onde a nervura aponta, tg = d × rad; medidas em mm:
+     o = { u0, u1 (no eixo, a partir de C), r (raio do corpo), alt, larg, redondo0, redondo1, fino } */
+  function nervura(m, C, d, rad, tg, o) {
+    var MIL = 0.001, w = o.larg / 2, h = o.alt, nq = o.fino ? 8 : 3, L = [], i, k, n, a, base = m.pos.length / 3;
+    function meia(uc, s, dir) { for (var q = 0; q <= nq; q++) { a = Math.PI * (q / nq - 0.5); L.push([uc + dir * w * Math.cos(a), dir * s * w * Math.sin(a), dir * Math.cos(a), dir * s * Math.sin(a)]); } }
+    if (o.redondo1) meia(o.u1 - w, 1, 1); else L.push([o.u1, -w, 0, -1], [o.u1, w, 0, 1]);
+    if (o.redondo0) meia(o.u0 + w, 1, -1); else L.push([o.u0, w, 0, 1], [o.u0, -w, 0, -1]);
+    n = L.length;
+    var f = Math.min(0.5 * w, 1.1 * h), niv = o.fino ? [[0.75 * f, -0.06 * h, 0.35], [0.22 * f, 0.22 * h, 0.72], [-0.2 * f, 0.78 * h, 0.66], [-f, h, 0]] : [[0.5 * f, -0.08 * h, 0.6], [-0.1 * f, 0.72 * h, 0.66], [-f, h, 0]];   /* [para fora do contorno, altura, quanto a normal olha para o lado] */
+    function v(p, z) {
+      var t = p[1] + p[3] * z[0], g = t / o.r, co = Math.cos(g), se = Math.sin(g), rr = (o.r + z[1]) * MIL, u = (p[0] + p[2] * z[0]) * MIL, up = Math.sqrt(1 - z[2] * z[2]), X = [], N = [], c;
+      for (c = 0; c < 3; c++) { var er = rad[c] * co + tg[c] * se, et = tg[c] * co - rad[c] * se; X.push(C[c] + d[c] * u + er * rr); N.push(er * up + (d[c] * p[2] + et * p[3]) * z[2]); }
+      return m.v(X, N);
+    }
+    m.abrir(); var ids = niv.map(function (z) { return L.map(function (p) { return v(p, z); }); });
+    function tri(x, y, z) { m.t(x, y, z); }
+    for (i = 0; i + 1 < ids.length; i++) for (k = 0; k < n; k++) { var k2 = (k + 1) % n; tri(ids[i][k], ids[i][k2], ids[i + 1][k2]); tri(ids[i][k], ids[i + 1][k2], ids[i + 1][k]); }
+    var T = ids[ids.length - 1], B = ids[0]; for (k = 1; k + 1 < n; k++) { tri(T[0], T[k], T[k + 1]); tri(B[0], B[k + 1], B[k]); }   /* a de baixo mora dentro do corpo: só fecha o sólido */
+    /* a volta do contorno tem de olhar para fora; se o par (rad, tg) vier trocado, desvira tudo de uma vez */
+    var p0 = m.pos.slice(T[0] * 3, T[0] * 3 + 3), p1 = m.pos.slice(T[1] * 3, T[1] * 3 + 3), p2 = m.pos.slice(T[n >> 1] * 3, T[n >> 1] * 3 + 3), e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+    if ((e1[1] * e2[2] - e1[2] * e2[1]) * rad[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * rad[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * rad[2] < 0) for (i = 0; i < m.idx.length; i += 3) if (m.idx[i] >= base) { k = m.idx[i + 1]; m.idx[i + 1] = m.idx[i + 2]; m.idx[i + 2] = k; }
+    m.fechar();
+  }
+
   /* O CORPO FUNDIDO (registro de latão, válvula): a peça sai do molde num bloco só — pescoço, torre e ventre se juntam por curvas largas, sem linha viva. Revolução encostada em revolução
      nunca dá isso (era o "cilindro com dois canos" que o mapa quente acusava). Aqui a forma é uma CONTA (distância até a superfície) e a malha sai dela.
      sdf(x, y, z) → mm até a superfície (negativo por dentro); cx = [x0, y0, z0, x1, y1, z1] em mm; passo = tamanho da malha; o.esconde(x, y, z) = ponto coberto por outra parte (não gasta
@@ -230,11 +255,15 @@
   function interior(partes, portas, P, R) {
     var X = P ? (P.length === 3 ? P : [Number(P.x) || 0, Number(P.y) || 0, Number(P.z) || 0]) : [0, 0, 0], qs = (portas || []).filter(function (q) { return q && q.dir && q.z > 0; }); if (!qs.length) return partes;
     var A = arcoDe(qs, R), T = A ? A.T : -0.002;
-    qs = qs.map(function (q) { var rt = (Number(q.dn) || 0) / 2000; return { d: q.dir, z: q.z, zb: q.z - (Number(q.pb) || 0), rt: rt > 0 ? rt * 1.03 + 5e-4 : 1e9, rb: q.rBoca > 0 ? q.rBoca * 1.25e-3 : rt > 0 ? rt * 1.45 : 1e9 }; });
+    qs = qs.map(function (q) { var rt = (Number(q.dn) || 0) / 2000; return { d: q.dir, z: q.z, zb: q.z - (Number(q.pb) || 0), rt: rt > 0 ? rt * 1.03 + 5e-4 : 1e9, rb: q.rBoca > 0 ? q.rBoca * 1.13e-3 : rt > 0 ? rt * 1.45 : 1e9 }; });
+    /* ⚠ rb = até onde vai o rasgo do anel (o mais fundo, DN 50, tem 1,11 do lábio). Com 1,25 a face de FORA da bolsa da linha, do lado da virilha da junção, contava como dentro da boca do ramal e
+       acendia num retângulo claro */
     partes.forEach(function (pt) {
       var ml = pt.malha; if (!ml || ml.esc || pt.decal || pt.papel === "marca" || pt.papel === "marcacao" || !ml.nrm) return;
-      var n = ml.pos.length / 3, e = new Array(n), tem = false, i, j;
+      var n = ml.pos.length / 3, e = new Array(n), tem = false, i, j, pele = ml.pele || [], k;
+      for (k = 0; k < pele.length; k++) for (i = pele[k].v; i < pele[k].v1; i++) e[i] = 0;   /* a pele do filete é sempre lado de fora: na virilha ela encosta no raio do ramal e acendia */
       for (i = 0; i < n; i++) {
+        if (e[i] === 0) continue;
         var x = ml.pos[i * 3] - X[0], y = ml.pos[i * 3 + 1] - X[1], z = ml.pos[i * 3 + 2] - X[2], a = ml.nrm[i * 3], b = ml.nrm[i * 3 + 1], c = ml.nrm[i * 3 + 2], v = -1, w;
         for (j = 0; j < qs.length; j++) {
           var q = qs[j], d = q.d, t = x * d[0] + y * d[1] + z * d[2]; if (t < T) continue; var rx = x - t * d[0], ry = y - t * d[1], rz = z - t * d[2], r = Math.sqrt(rx * rx + ry * ry + rz * rz); if (r < 1e-5 || r > (t > q.zb ? q.rb : q.rt)) continue;
@@ -264,6 +293,10 @@
     } };
   }
 
+  /* A virilha e o degrau do lado de FORA não escurecem no estúdio como a conta do céu tapado diz: a luz vem de todo lado. Medido em 37 fotos de ficha (28/12/2026), ponto com 25 a 70 % do céu
+     tapado perde de 1 a 14 % no PVC branco e de 14 a 30 % no marrom; a conta dava até 30 e 50 %, e a virilha da junção saía cinza. De 85 % em diante (fresta de verdade) a foto escurece e vale
+     a conta. Dentro da boca nada muda. */
+  function porFora(e, dentro) { return e.map(function (v, i) { if (v <= 0.25 || v >= 0.85 || (dentro && dentro[i] > 0)) return v; return v < 0.7 ? 0.25 + 0.35 * (v - 0.25) : 0.4075 + 2.95 * (v - 0.7); }); }
   /* a sombra de contato completa. [{ papel, malha, … }] → cópia com malha.esc (o que vier junto na parte continua) */
   function realcar(partes, o) {
     var PF = dep("HidPecaFoto", "./hidpecafoto.js"); if (!PF) return partes; var L = partes.filter(function (p) { return p.malha && p.malha.idx && p.malha.idx.length && !p.decal; });
@@ -274,7 +307,7 @@
     L.forEach(function (p, k) { (p.malha.pele || []).forEach(function (q) { peles.push({ k: k, q: q, j: itens.length }); itens.push({ v: p.malha.pos.slice(q.v * 3, q.v1 * 3), f: p.malha.idx.slice(q.i, q.i1).map(function (v) { return v - q.v; }), r: refl(p), tapa: false }); }); });
     var E = PF.oclusao(itens, { alcance: (o && o.alcance) || tam * 1.2, raios: (o && o.raios) || 64, rebote: itens.map(function (t) { return t.r; }) });
     E = E.map(function (e) { return Array.prototype.slice.call(e); }); peles.forEach(function (t) { for (i = t.q.v; i < t.q.v1; i++) E[t.k][i] = E[t.j][i - t.q.v]; });
-    return partes.map(function (p) { var k = L.indexOf(p); if (k < 0) return p; var q = {}, m = {}, e = suaviza(p.malha, E[k]), e0 = p.malha.escFixa ? p.malha.esc : null; if (e0 && e0.length === e.length) e = e.map(function (v, j) { return Math.max(v, e0[j]); }); Object.keys(p).forEach(function (c) { q[c] = p[c]; }); Object.keys(p.malha).forEach(function (c) { m[c] = p.malha[c]; }); if (p.malha.esc && !p.malha.escFixa) m.dentro = p.malha.esc;   /* > 0 só no lado de dentro das bocas: a luz medida ali é outra (tools/escaner) */ m.esc = e; q.malha = m; q.esc = e; return q; });
+    return partes.map(function (p) { var k = L.indexOf(p); if (k < 0) return p; var q = {}, m = {}, e = suaviza(p.malha, E[k]), e0 = p.malha.escFixa ? p.malha.esc : null; if (e0 && e0.length === e.length) e = e.map(function (v, j) { return Math.max(v, e0[j]); }); Object.keys(p).forEach(function (c) { q[c] = p[c]; }); Object.keys(p.malha).forEach(function (c) { m[c] = p.malha[c]; }); if (p.malha.esc && !p.malha.escFixa) m.dentro = p.malha.esc;   /* > 0 só no lado de dentro das bocas: a luz medida ali é outra (tools/escaner) */ if (o && o.plastico) e = porFora(e, m.dentro); m.esc = e; q.malha = m; q.esc = e; return q; });
   }
   /* vértice repetido (um por faixa do perfil) fica com a média dos irmãos de mesma normal; e uma volta de média com os vizinhos tira o chuvisco dos raios */
   function suaviza(ml, e) {
@@ -300,7 +333,7 @@
   /* luz que chega no ponto tapado: o que ele vê do céu mais o que as paredes da própria peça devolvem (série geométrica dos rebotes). cor = refletância 0–1 */
   function rebote(esc, cor) { var a = 1 - Math.max(0, Math.min(1, esc)); return a / (1 - Math.max(0, Math.min(0.97, cor)) * (1 - a)); }
 
-  var HidPecaMotor = { VERSAO: 1, CONVEXO: CONVEXO, CONCAVO: CONCAVO, SUAVE: SUAVE, limpa: limpa, arredondar: arredondar, semChanfro: semChanfro, ve: ve, interior: interior, bolsa: bolsa, filete: filete, fundido: fundido, junta: junta, caixaArr: caixaArr, cilindro: cilindro, palavra: palavra, bitola: bitola, relevo: relevo, realcar: realcar, rebote: rebote };
+  var HidPecaMotor = { VERSAO: 1, CONVEXO: CONVEXO, CONCAVO: CONCAVO, SUAVE: SUAVE, limpa: limpa, arredondar: arredondar, semChanfro: semChanfro, ve: ve, interior: interior, bolsa: bolsa, filete: filete, nervura: nervura, fundido: fundido, junta: junta, caixaArr: caixaArr, cilindro: cilindro, palavra: palavra, bitola: bitola, relevo: relevo, realcar: realcar, rebote: rebote };
   /* hid:geometria-fim */
   global.HidPecaMotor = HidPecaMotor;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPecaMotor;

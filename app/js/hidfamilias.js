@@ -589,7 +589,7 @@
          extravasor +Z, limpeza −Z, sucção da cisterna a 45°. O sistema das portas de serviço (extravasor, limpeza) é agua_fria só para o
          motor tratá-las como linha de água; a destinação (visível/pluvial, NBR 5626) é do traçado — a conferir. */
       e.conectores = [
-        { id: "entrada", nome: "Entrada (alimentação, no corpo)", sistema: "agua_fria", dn: "DN_entrada", x: "-(" + r.R + "*" + r.kE + " + 0.056)", y: "(" + r.B + ")*0.86", z: "0",   /* hid:ok adaptador desenhado */
+        { id: "entrada", nome: "Entrada (alimentação, no corpo)", sistema: "agua_fria", dn: "DN_entrada", x: "-(" + r.R + "*" + r.kE + " + 0.056)", y: e.id === "hid-cisterna" ? "(" + r.B + ")*0.86" : "se(Y_entrada > 0; Y_entrada; (" + r.B + ")*0.86)", z: "0",   /* hid:ok adaptador desenhado; Y_entrada = a altura que o Traçar grava (junto à tampa) */
           porta: "alimentacao", papel: "entrada", dir: dv("esq"), origemPos: "desenho", aConferir: "furo feito na obra (a ficha Fortlev não cota): altura = proporção do desenho, com a boia" },
         { id: "saida", nome: "Saída (consumo, na base)", sistema: "agua_fria", dn: "DN_saida", x: r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026"), y: e.id === "hid-cisterna" ? "0.03" : Y_FURO, z: "0",   /* hid:ok adaptador desenhado */
           porta: "distribuicao", papel: "saida", dir: dv("dir"), origemPos: "desenho", aConferir: "furo feito na obra: 3 cm acima do fundo (não puxa sedimento); a ficha não cota" },
@@ -1041,7 +1041,7 @@
      (js/hidbarrilete.js); 0 = DN 25 na entrada/saída e a peça não desenhada no extravasor, na limpeza e na 2ª saída. Ângulo em
      radianos a partir da saída (o eixo +X da família); cota em m acima da base. */
   var GA = "Adaptadores (Traçar)";
-  var ADAPT_X = [X("Ad_entrada", "numero", 0, GA, "DN do adaptador da entrada (boia), mm"), X("Ad_saida", "numero", 0, GA, "DN do adaptador da saída, mm"), X("Y_saida", "numero", 0, GA, "Cota do eixo da saída acima da base (m); 0 = 3 cm"),
+  var ADAPT_X = [X("Ad_entrada", "numero", 0, GA, "DN do adaptador da entrada (boia), mm"), X("Y_entrada", "numero", 0, GA, "Cota do eixo da entrada (boia) acima da base (m); 0 = 86 % do corpo"), X("Ad_saida", "numero", 0, GA, "DN do adaptador da saída, mm"), X("Y_saida", "numero", 0, GA, "Cota do eixo da saída acima da base (m); 0 = 3 cm"),
     X("Ad_saida2", "numero", 0, GA, "DN da 2ª saída (coluna exclusiva da válvula de descarga), mm; 0 = sem"), X("Ang_saida2", "numero", 0, GA, "Ângulo da 2ª saída (rad, a partir da 1ª)"),
     X("Ad_extravasor", "numero", 0, GA, "DN do adaptador do extravasor (ladrão), mm; 0 = sem"), X("Ang_extravasor", "numero", 0, GA, "Ângulo do extravasor (rad, a partir da saída)"), X("Y_extravasor", "numero", 0, GA, "Cota do eixo do extravasor acima da base (m)"),
     X("Ad_limpeza", "numero", 0, GA, "DN do adaptador da limpeza, mm; 0 = sem"), X("Ang_limpeza", "numero", 0, GA, "Ângulo da limpeza (rad, a partir da saída)"), X("Y_limpeza", "numero", 0, GA, "Cota do eixo da limpeza acima da base (m)")];
@@ -1137,12 +1137,12 @@
     "hid-caixa-areia": { g: "caixa_inspecao", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais_z", Pr: "max(0; Altura + Bolsao - Tampa_esp - Corpo_altura)", Dn: "se(DN_saida > 0; DN_saida; 100)" },   /* hid:ok DN100 dos bocais quando o tipo não traz */
       env: ["0", "-max(Altura + Bolsao; Tampa_esp + Corpo_altura)", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura + Bolsao; Tampa_esp + Corpo_altura)", "max(Largura_bocais_z; Tampa_lado)"],
       x: CX_INSPECAO.concat([X("Bolsao", "comprimento", 0.15, "Dimensões", "Bolsão de areia abaixo do tubo de saída (NBR 10844: ≥ 0,15 m): o tambor da inspeção sobre um prolongador DN300 cortado até a profundidade da saída + o bolsão (Amanco FT p.10, prolongador 300 × 200 ou 300 × 420)")]) },   /* hid:ok 0,15 m: mínimo da NBR 10844 */
-    "hid-caixa-dagua": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "Altura_corpo", Dc: "Diametro_corpo", Db: "Diametro_base", Dt: "0", tipo: "0", mc: "1", aS: "Ad_saida", yS: "Y_saida", aE: "Ad_entrada", a2: "Ad_saida2", g2: "Ang_saida2", aX: "Ad_extravasor", gX: "Ang_extravasor", yX: "Y_extravasor", aL: "Ad_limpeza", gL: "Ang_limpeza", yL: "Y_limpeza", lg: "se(Com_ligacoes; se(Ad_saida > 0; 0; 1); 0)", dE: "DN_entrada", dS: "DN_saida", dX: "DN_extravasor", dL: "DN_limpeza" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
+    "hid-caixa-dagua": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "Altura_corpo", Dc: "Diametro_corpo", Db: "Diametro_base", Dt: "0", tipo: "0", mc: "1", aS: "Ad_saida", yS: "Y_saida", aE: "Ad_entrada", yE: "Y_entrada", a2: "Ad_saida2", g2: "Ang_saida2", aX: "Ad_extravasor", gX: "Ang_extravasor", yX: "Y_extravasor", aL: "Ad_limpeza", gL: "Ang_limpeza", yL: "Y_limpeza", lg: "se(Com_ligacoes; se(Ad_saida > 0; 0; 1); 0)", dE: "DN_entrada", dS: "DN_saida", dX: "DN_extravasor", dL: "DN_limpeza" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
       x: ADAPT_X.concat([LIGACOES, G("Altura_corpo", 0, [0.2, 4], N("altura_sem_tampa_mm"), "Altura sem a tampa (B da ficha); 0 = proporção do 1000 L"), G("Diametro_corpo", 0, [0.3, 4], N("diametro_sem_tampa_mm"), "Diâmetro sem a tampa (D da ficha); 0 = proporção"),
         G("Diametro_base", 0, [0.3, 4], N("diametro_base_mm"), "Diâmetro da base (E da ficha); 0 = proporção")]) },
     "hid-cisterna": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "Altura_corpo", Dc: "0", Db: "0", Dt: "Diametro_tampa", tipo: "1" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
       x: [G("Altura_corpo", 0, [0.2, 4], N("altura_corpo_mm"), "Altura do corpo sem a tampa; 0 = proporção"), G("Diametro_tampa", 0, [0.1, 2], N("diametro_tampa_mm"), "Diâmetro da tampa de inspeção; 0 = proporção")] },
-    "hid-reservatorio-tanque": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "0", Dc: "0", Db: "0", Dt: "Diametro_tampa", tipo: "2", mc: "1", aS: "Ad_saida", yS: "Y_saida", aE: "Ad_entrada", a2: "Ad_saida2", g2: "Ang_saida2", aX: "Ad_extravasor", gX: "Ang_extravasor", yX: "Y_extravasor", aL: "Ad_limpeza", gL: "Ang_limpeza", yL: "Y_limpeza" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
+    "hid-reservatorio-tanque": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "0", Dc: "0", Db: "0", Dt: "Diametro_tampa", tipo: "2", mc: "1", aS: "Ad_saida", yS: "Y_saida", aE: "Ad_entrada", yE: "Y_entrada", a2: "Ad_saida2", g2: "Ang_saida2", aX: "Ad_extravasor", gX: "Ang_extravasor", yX: "Y_extravasor", aL: "Ad_limpeza", gL: "Ang_limpeza", yL: "Y_limpeza" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
       x: ADAPT_X.concat([G("Diametro_tampa", 0, [0.1, 2], N("diametro_tampa_inspecao_mm"), "Diâmetro da tampa de inspeção; 0 = proporção")]) },
     "hid-bomba": { g: "bomba", p: { C: "Comprimento", W: "Largura", H: "Altura", yc: "Eixo_succao", xr: "Recuo_recalque" }, env: ["0", "0", "0", "Comprimento", "Altura", "Largura"], x: [] },
     "hid-base-caixa": { g: "base_caixa", p: { L: "Lado", H: "Altura", sp: "Secao_pilar", bv: "Base_viga", hv: "Altura_viga", bb: "Base_barrote", hb: "Altura_barrote", nb: "N_barrotes", et: "Espessura_tablado", met: "se(Metalica; 1; 0)" },
@@ -1493,21 +1493,35 @@
 
   /* 9) TORNEIRA DE BOIA — FAMÍLIAS R2 (14/11/2026): Docol Alta Vazão 1/2" 00032100 pelo desenho cotado (Catálogo Geral Docol, p.253).
      Família solta (a peça da entrada da caixa); a caixa d'água e o barrilete NÃO mudam (o motor continua lançando a entrada pela porta
-     "alimentacao" do reservatório). Origem = a ponta da rosca; o tubo chega por −X. */
-  ESPECS.push({ id: "hid-torneira-boia", nome: "Torneira de boia (Docol Alta Vazão)", categoria: "acessorio_tubo", sistemas: ["agua_fria"], tipos: [], generico: true,
+     "alimentacao" do reservatório). Origem = a ponta da rosca; o tubo chega por −X.
+     28/12/2026 (pedido 231): entram as duas da FORTLEV (Mini Catálogo Rev. Out-25, p. 13), a marca da caixa d'água. Altura_nivel é a cota A da ficha, do eixo da entrada ao nível da água com a torneira
+     fechada: quem desenha o corte da caixa lê o nível daqui. No tipo Docol ela fica 0 (a ficha dela não cota o nível). */
+  ESPECS.push({ id: "hid-torneira-boia", nome: "Torneira de boia", categoria: "acessorio_tubo", sistemas: ["agua_fria"], tipos: [], generico: true,
     descricao: "Torneira de boia de entrada de reservatório. Origem = a ponta da rosca G 1/2\" (passa pela parede da caixa); a boia fica dentro da caixa, em +X.",
-    avisos: ["Tipo da ficha: cotas do desenho Docol p.253. Cabeça, porca e degraus da boia: proporção do desenho."],
-    geo: [G("Comprimento", 0.1665, [0.1, 0.4], null, "Da ponta da rosca ao fim do regulador (ficha)"), G("Altura", 0.25, [0.12, 0.5], null, "Do topo da cabeça ao fim do tubo de baixo (ficha)"),
-      G("Largura", 0.072, [0.04, 0.2], null, "Largura em planta (33 + 39 da ficha)"), DN("DN_entrada", null, "DN da entrada")],
+    avisos: ["Docol: cotas do desenho da p.253; cabeça, porca e degraus da boia pela proporção do desenho. Fortlev: as três cotas da p.13; o resto pela proporção do desenho e pela foto da mesma página."],
+    geo: [G("Comprimento", 0.1665, [0.1, 0.5], null, "Da ponta da rosca ao fim do regulador (Docol) ou ao fim do flutuador, instalada (Fortlev) — ficha"), G("Altura", 0.25, [0.12, 0.5], null, "Altura total da peça (ficha Docol; na Fortlev, a cota do nível mais o raio da flange)"),
+      G("Largura", 0.072, [0.04, 0.2], null, "Largura em planta (Docol: 33 + 39 da ficha; Fortlev: flutuador pela foto)"),
+      G("Altura_nivel", 0, [0, 0.5], null, "Altura entre o eixo da entrada e o nível da água com a torneira fechada (ficha). 0 = a ficha não informa"), G("Comprimento_haste", 0, [0, 0.5], null, "Comprimento da haste (ficha). 0 = a ficha não informa"),
+      X("Modelo_boia", "inteiro", 0, "Dimensões", "Forma: 0 = boia vertical; 1 = haste de alumínio com flutuador; 2 = haste de ABS com catraca de regulagem de nível"), DN("DN_entrada", null, "DN da entrada")],
     solidos: [], material: "Branco",
-    conectores: [{ id: "entrada", nome: "Entrada (rosca G 1/2\")", sistema: "agua_fria", dn: "DN_entrada", x: "0", y: "0", z: "0", papel: "entrada", dir: dv("esq"), origemPos: "catalogo", aConferir: "ponta da rosca do desenho da ficha" }],
+    conectores: [{ id: "entrada", nome: "Entrada (rosca)", sistema: "agua_fria", dn: "DN_entrada", x: "0", y: "0", z: "0", papel: "entrada", dir: dv("esq"), origemPos: "catalogo", aConferir: "ponta da rosca do desenho da ficha" }],
     tiposFicha: [fichaQ("t-docol-00032100", "Docol Torneira de Boia Alta Vazão 1/2\" — 00032100",
       { Fabricante: "Docol", Linha: "Docol Básicos — Torneira de boia", Codigo: "00032100", Descricao_ficha: "Torneira de Boia Alta Vazão 1/2\" (peneira, regulagem de nível, porca de conexão tipo união)",
         Link_ficha: "http://api.aecweb.com.br/cls/catalogos/docol/catalogo_geral_docol.pdf", Arquivo_ficha: "Docol - Catalogo Geral de Produtos.pdf", Edicao_ficha: "Catálogo Geral Docol (AECweb)", Pagina_ficha: 253, Pagina_cotas: 253,
         Cotas_ficha: "166,5; 106; 33 (eixo ao topo); 250 (altura); G 1/2\"; planta 33 + 39", Vazao_L_min: 40, Pressao_texto: "1.200 L em 30 min com pressão dinâmica de 3 kgf/cm² (gráfico da ficha)",
-        Comprimento: 0.1665, Altura: 0.25, Largura: 0.072, DN_entrada: 20 },
-      "Docol, Catálogo Geral, p.253 (desenho cotado da Torneira de Boia Alta Vazão)", ["Largura (planta 33 + 39 = 72 mm: soma de duas cotas do desenho)", "DN_entrada (rosca G 1/2\" = DN 20 soldável: regra de ligação)", "Vazao_L_min: 1.200 L / 30 min do gráfico a 300 kPa (não é vazão nominal)"])] });
-  NOVAS["hid-torneira-boia"] = { g: "boia", p: { L: "Comprimento", H: "Altura", W: "Largura" }, env: ["Comprimento/2", "0.033*Altura/0.25 - Altura", "0", "Comprimento", "Altura", "Largura"], x: [] };
+        Comprimento: 0.1665, Altura: 0.25, Largura: 0.072, Altura_nivel: 0, Comprimento_haste: 0, DN_entrada: 20 },
+      "Docol, Catálogo Geral, p.253 (desenho cotado da Torneira de Boia Alta Vazão)", ["Largura (planta 33 + 39 = 72 mm: soma de duas cotas do desenho)", "DN_entrada (rosca G 1/2\" = DN 20 soldável: regra de ligação)", "Vazao_L_min: 1.200 L / 30 min do gráfico a 300 kPa (não é vazão nominal)", "Altura_nivel e Comprimento_haste: a ficha não informa (0)"])].concat([["1.669.013.1", "haste de alumínio", 1], ["1.670.013.1", "haste de ABS com catraca de regulagem de nível", 2]].map(function (b) {
+      return fichaQ("t-fortlev-" + b[0].replace(/\./g, "-"), "Fortlev Torneira de boia, " + b[1] + " — " + b[0],
+        { Fabricante: "Fortlev", Linha: "Torneira de boia Fortlev", Codigo: b[0], Descricao_ficha: "Torneira de boia Fortlev, " + b[1] + ", bitolas de 1/2\" e 3/4\" na mesma peça",
+          Link_ficha: "https://www.fortlev.com.br/wp-content/uploads/2025/12/Mini_Catalogo_PT_Fortlev_Rev.Out-25.pdf", Arquivo_ficha: "Fortlev - Mini Catalogo Rev Out-25.pdf", Edicao_ficha: "Catálogo de Produtos (Mini Catálogo) Rev. Out-25", Pagina_ficha: 13, Pagina_cotas: 13,
+          Cotas_ficha: "A = 0,15 m (altura entre a entrada e o nível da água); B = 0,41 m (comprimento da torneira instalada); C = 0,17 m (comprimento da haste)",
+          Pressao_max_kPa: 735.5, Pressao_texto: "Pressão de serviço: 7,5 kgf/cm². Atende à NBR 14534:2000 (ficha, p. 13)",
+          Comprimento: 0.41, Altura: 0.1653, Largura: 0.078, Altura_nivel: 0.15, Comprimento_haste: 0.17, Modelo_boia: b[2], DN_entrada: 20 },
+        "Fortlev, Mini Catálogo Rev. Out-25, p.13 (torneira de boia: desenho cotado, tabela e foto)",
+        ["Largura (o flutuador não tem cota: proporção da foto)", "Altura (a cota do nível mais o raio da flange, medido no desenho)", "DN_entrada (a peça tem rosca de 1/2\" e de 3/4\": 1/2\" = DN 20 e 3/4\" = DN 25 soldável, regra de ligação; a composição SINAPI é a 94795 na de 1/2\" e a 94796 na de 3/4\")"]);
+    })) });
+  NOVAS["hid-torneira-boia"] = { g: "boia", p: { L: "Comprimento", H: "Altura", W: "Largura", na: "Altura_nivel", ch: "Comprimento_haste", fv: "Modelo_boia" },
+    env: ["Comprimento/2", "se(Modelo_boia > 0.5; -Altura_nivel; 0.033*Altura/0.25 - Altura)", "0", "Comprimento", "Altura", "Largura"], x: [] };
 
   /* 7) TELA NA PONTA DO TUBO — saída do extravasor e da limpeza (nota do projeto: "telas ou malhas de material resistente") */
   ESPECS.push({ id: "hid-tela-ponta", nome: "Tela de proteção na ponta do tubo (extravasor / limpeza)", categoria: "equipamento", sistemas: ["pluvial"], tipos: [], generico: true,

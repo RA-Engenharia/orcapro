@@ -149,7 +149,7 @@
     for (i = 0; i < xa.length; i++) if (Math.abs(xa[i][1] - a.r) < 0.3) sa = peA.face - xa[i][0]; for (i = 0; i < xb.length; i++) if (Math.abs(xb[i][1] - b.r) < 0.3) sb = peB.face - xb[i][0];
     /* as duas bolsas se cruzam a r·cos(t)/tan(g/2) do canto; a pele alcança até 1,5 × o filete além disso. Antes o leque só valia onde uma bolsa JÁ entrava na outra e, nas medidas (a bolsa
        acaba a 0,5 mm do cruzamento), ele nunca saía: o canto ficava vivo. */
-    var g = Math.acos(Math.max(-1, Math.min(1, dot(e1.dir, e2.dir)))), s = Math.max(sa, sb) + 0.3, kT = 0.07, c = (s - 1.5 * kT * 2 * a.r) * Math.tan(g / 2) / a.r; if (!(c < 0.985)) return;
+    var g = Math.acos(Math.max(-1, Math.min(1, dot(e1.dir, e2.dir)))), s = Math.max(sa, sb) + 0.3, kT = 0.07, c = (s - 1.5 * kT * 2 * a.r) * Math.tan(g / 2) / a.r; if (!(c < 0.93)) return;   /* nos joelhos soldáveis c fica entre 0,74 e 0,84; com 0,98 (joelho com bucha DN 32) as bolsas já estão afastadas e a pele virava uma aba solta no vão */
     G.filete(m, P, e1.dir, e2.dir, a.r, b.r, b.ate, a.ate, 1e3, sg, kT, null, 0, { ang: Math.min(0.9, Math.acos(Math.max(-1, c))), desde: s, rFim: Math.min(peA.b.rC, peB.b.rC) - 0.5 });
   }
   function corpoAte(pe, lod) { var q = pernaExt(pe, lod), i, u = pe.face; for (i = q.length - 1; i >= 0 && Math.abs(q[i][1] - pe.b.rC) < 0.3; i--) u = q[i][0]; return Math.max(1, pe.face - u); }
@@ -345,12 +345,18 @@
   }
   function parLinha(eixos) { var par = null, best = 1e9; for (var i = 0; i < eixos.length; i++) for (var j = i + 1; j < eixos.length; j++) { var dv = desvio(eixos[i].dir, eixos[j].dir); if (dv < best) { best = dv; par = [i, j]; } } return par; }
   function varrerTeto(G, lim, segs, lod, fn) { var partes; do { partes = fn(segs); segs -= 4; } while (tri(partes) > lim && segs >= 12 && lod !== "icone"); return { partes: partes, segs: segs + 4 }; }
+  function temCordao(p) { var x = p.ext, n = x.length, r = x[n - 1][1]; return x.some(function (q, i) { return i > 0 && q[0] > p.conector + 1 && r - q[1] > 0.6; }); }   /* a boca mais alta que a bolsa */
+  function comExt(p, de) { var q = {}, s = p.face - de.face; Object.keys(p).forEach(function (k) { q[k] = p[k]; }); q.ext = de.ext.map(function (x) { return [x[0] + s, x[1]]; }); return q; }
   function cotoveloTigre(G, c, eixos, o, base, t, semPortas) {
     var e1 = eixos[0], e2 = eixos[1], del = desvio(e1.dir, e2.dir), lod = o.lod, P = pv(c), tipo = c.tipo;
     if (Math.abs(del - Math.PI / 2) > 0.03) return null;   /* a medida é a de 90° */
     if (o.pernaRosca === 0 && (tipo === "joelho_rosca" || tipo === "joelho_bucha")) { var tq = e1; e1 = e2; e2 = tq; }   /* a boca de rosca no 1º eixo */
     var ps = t.pernas.slice(), pa, pb, rs = null, papelB = "sold";
-    if (tipo === "joelho_rosca" || tipo === "joelho_bucha") { pb = ps.filter(function (x) { return x.id === 2; })[0]; pa = ps.filter(function (x) { return x !== pb; })[0]; rs = roscaDaDescricao(t, c.dn); papelB = tipo === "joelho_rosca" ? "roscaF" : "latao"; }
+    if (tipo === "joelho_rosca" || tipo === "joelho_bucha") { pb = ps.filter(function (x) { return x.id === 2; })[0]; pa = ps.filter(function (x) { return x !== pb; })[0]; rs = roscaDaDescricao(t, c.dn); papelB = tipo === "joelho_rosca" ? "roscaF" : "latao";
+      /* A família do escritório troca as pernas em parte dos DN: o CORDÃO saía na boca da rosca e a bolsa soldável vinha lisa. Na foto (Tigre folha 8, Amanco p. 20) é sempre o contrário.
+         Troca só o desenho por fora; a face, o conector e o DN de cada boca seguem os da medida. */
+      if (temCordao(pb) && !temCordao(pa)) { var xa = pa, xb = pb; pa = comExt(xa, xb); pb = comExt(xb, xa); }
+    }
     else if (t.dn2) { pa = ps.filter(function (x) { return x.dn === (e1.dn || c.dn); })[0]; pb = ps.filter(function (x) { return x !== pa; })[0]; }
     else { pa = ps[0]; pb = ps[1]; }
     if (!pa || !pb) return null;
@@ -364,22 +370,38 @@
     var L = cam.L / MM, Rb = cam.Rb / MM, tl = Rb * Math.tan(del / 2), sMid = peA.face - tl + Rb * del / 2;
     var lp = escala(laco(juntar2(pernaExt(peA, lod), pernaExt(peB, lod), L, sMid), juntar2(pernaInt(peA, lod), pernaInt(peB, lod), L, sMid)));
     var papel = tipo === "joelho_bucha" ? "azul" : "corpo";
-    var v = varrerTeto(G, teto(G, de), segsDe(lod, de, 2), lod, function (sg) { var m = new G.Malha(); G.varrer(m, cam, lp, sg, true); if (peA.tipo === "sold" && peB.tipo === "sold") cantoJoelho(G, m, P, e1, e2, peA, peB, lod, sg); return [{ papel: papel, malha: m }]; });
+    var v = varrerTeto(G, teto(G, de), segsDe(lod, de, 2), lod, function (sg) { var m = new G.Malha(); G.varrer(m, cam, lp, sg, true); cantoJoelho(G, m, P, e1, e2, peA, peB, lod, sg); return [{ papel: papel, malha: m }]; });
     if (peB.tipo === "latao") v.partes.push(lataoParte(G, add(P, mul(e2.dir, peB.face * MM)), mul(e2.dir, -1), peB, lod, v.segs));
     var portas = semPortas ? [] : [portaT(base, e1, pa.face, pa.conector, peA.rBoca), portaT(base, e2, pb.face, pb.conector, peB.rBoca)].filter(Boolean);
     return { partes: v.partes, portas: portas, marca: faixa(G, add(P, mul(e1.dir, peA.face * MM)), mul(e1.dir, -1), Math.min(4, peA.pb * 0.2), Math.max(6, Math.min(peA.pb - 1, peA.face - tl - 1)), peA.b.rB, 1.6, marcaTigre(t, c.dn)),
              cotas: { rosca: rs ? rs.nome : undefined, z: pa.face, zp: pa.face, pb: pa.face - pa.conector, od: 2 * peA.rBoca, R: curva ? rc : undefined, rCentral: rc, chaveTigre: chaveT(tipo, t.dn, t.dn2), codigoTigre: t.codigo, fonteReal: "Tigre — " + (t.descricao || t.fam) + " (medidas da família da Biblioteca do escritório)", origemFace: "produto Tigre" } };
+  }
+  /* O PESCOÇO da boca com rosca: a medida do produto só vai até o ombro da boca, e dali ao eixo o ramal seguia no Ø do ombro (ou num Ø que o filete não conhecia) e deixava um vão escuro
+     embaixo da boca. Na foto (Tigre folha 8, tê com bucha) ele nasce da largura do corpo da linha, com o ombro por cima. Só o desenho por fora: face, bolsa e boca seguem as medidas. */
+  function pescocoDaRosca(pe, la) {
+    var b = {}, q = pe.extP, x = q && q[q.length - 1], rL = la.b.rC, s0 = Math.min(la.b.furo, rL) * 0.9, sob; if (pe.tipo === "sold" || !x || x[1] < rL - 0.3) return pe;
+    Object.keys(pe.b).forEach(function (k) { b[k] = pe.b[k]; }); b.rC = Math.min(rL, x[1]); pe.b = b; sob = pe.face - x[0] - s0 - 0.5;
+    if (x[1] > b.rC + 0.3 && sob > 0.8) pe.extP = q.concat([[x[0] + Math.min(sob, 1.2 * (x[1] - b.rC)), b.rC]]); return pe;
+  }
+  /* A medida da linha do tê, perto do meio, passa pela virilha do ramal e volta com degraus que a peça não tem (a perna de um lado acabava em 11,5 e a do outro em 12,4 mm: um risco em volta
+     do corpo). Depois da bolsa vale o primeiro trecho liso de 3 mm, até o meio. */
+  function meioLimpo(pe) {
+    var q = pe.extP, i, k = -1, j = -1; if (!q || q.length < 4) return pe;
+    for (i = 0; i + 1 < q.length; i++) if (Math.abs(q[i][1] - q[i + 1][1]) < 0.15 && q[i + 1][0] - q[i][0] > 6) k = i + 1;   /* o fim da bolsa */
+    if (k < 0 || k > q.length - 3) return pe;
+    for (i = k + 1; i + 1 < q.length && j < 0; i++) if (Math.abs(q[i][1] - q[i + 1][1]) < 0.1 && q[i + 1][0] - q[i][0] >= 3) j = i;
+    if (j > 0 && q[j][1] < q[k][1]) pe.extP = q.slice(0, k + 1).concat([q[j], [q[q.length - 1][0], q[j][1]]]); return pe;
   }
   function derivacaoTigre(G, c, eixos, o, base, t, par, rams) {
     var tipo = c.tipo, lod = o.lod, P = pv(c), ea = eixos[par[0]], eb = eixos[par[1]];
     var linha = t.pernas.filter(function (x) { return x.linha; }), ramT = t.pernas.filter(function (x) { return !x.linha; });
     if (linha.length < 2 || ramT.length < rams.length) return null;
     var rs = (tipo === "te_rosca" || tipo === "te_bucha") ? roscaDaDescricao(t, c.dn) : null, papelR = tipo === "te_rosca" ? "roscaF" : (tipo === "te_bucha" ? "latao" : "sold");
-    var la = pernaT(G, linha[0], "sold", null, t.furo), lb = pernaT(G, linha[1], "sold", null, t.furo), de = G.cotasTubo("pvc_soldavel", c.dn).de;
+    var la = meioLimpo(pernaT(G, linha[0], "sold", null, t.furo)), lb = meioLimpo(pernaT(G, linha[1], "sold", null, t.furo)), de = G.cotasTubo("pvc_soldavel", c.dn).de;
     var L = la.face + lb.face, camL = G.reta(add(P, mul(ea.dir, la.face * MM)), mul(ea.dir, -1));
     var lpL = escala(laco(juntar2(pernaExt(la, lod), pernaExt(lb, lod), L, la.face), juntar2(pernaInt(la, lod), pernaInt(lb, lod), L, la.face)));
     var pr = rams.map(function (er, k) {
-      var pt = ramT[k], pe = pernaT(G, pt, papelR, rs, t.furo), s0 = Math.max(0.5, Math.min(la.b.furo, pe.b.rC) * 0.9), uS = pe.face - s0;
+      var pt = ramT[k], pe = pescocoDaRosca(pernaT(G, pt, papelR, rs, t.furo), la), s0 = Math.max(0.5, Math.min(la.b.furo, pe.b.rC) * 0.9), uS = pe.face - s0;
       var pc = pescoco(pe, lod, la.b.rC), ex = ate(pc.ext, uS).map(function (x) { return [pe.face - x[0], x[1]].concat(x.slice(2)); }).reverse(); ex[0] = [ex[0][0], ex[0][1], 0, 1]; if (lod === "icone") ex.splice(1, 0, [ex[0][0] + 0.6, ex[0][1], 0, 1]);
       var it = ate(pernaInt(pe, lod), uS).map(function (x) { return [pe.face - x[0], Math.min(x[1], pe.b.rC - 0.4)]; }).reverse();
       return { e: er, pt: pt, pe: pe, cam: G.reta(P, er.dir), lp: escala(laco(ex, it)), ate: pc.ate, ext: pc.ext, nasce: s0 };
@@ -425,6 +447,12 @@
     if (z) { var zz = z.map(function (q) { return [L - q[0], q[1]]; }).reverse(); int.push([zz[0][0], furo]); int = int.concat(zz); } else int.push([L, furo]);
     return { int: int, bocas: bocas };
   }
+  /* A PORCA DA UNIÃO (foto Amanco, ficha FTC000001 p. 30): o corpo baixo com as nervuras, o ARO mais alto na boca, e por dentro dele a folga escura até o colar da ponta que ela aperta.
+     Tudo dentro do comprimento e do raio medidos: só o relevo muda. */
+  function porcaDaUniao(ext, uA, uB, rM) {
+    var W = uB - uA, aro = 0.2 * W, rP = rEm(ext, uB + 0.6), fol = 0.13 * W, rCol = rP + 0.3 * (rM - rP), antes = ext.filter(function (q) { return q[0] < uA - 0.01 && q[1] < rM - 0.3; }), dep = ext.filter(function (q) { return q[0] > uB + 0.01 && q[1] < rM - 0.3; });
+    return antes.concat([[uA, rM - 2.2], [uA + 1.4, rM - 0.8], [uB - aro, rM - 0.8], [uB - aro + 0.7, rM], [uB, rM], [uB, rM - 0.42 * (rM - rCol)], [uB - fol, rM - 0.46 * (rM - rCol)], [uB - fol, rCol], [uB - 0.4, rCol]], dep);
+  }
   function retaTigre(G, c, eixos, o, base, t) {
     var tipo = c.tipo, lod = o.lod, P = pv(c), e1 = eixos[0], e2 = eixos[1], rs = (tipo === "luva_rosca" || tipo === "luva_bucha") ? roscaDaDescricao(t, c.dn) : null;
     /* qual eixo recebe a boca de sinal +1: a de rosca vai para o 2º eixo; na redução, o DN de cada boca */
@@ -442,7 +470,7 @@
     var nerv = null;
     if (tipo === "uniao" && lod !== "longe") {
       var rMx = Math.max.apply(null, ext.map(function (q) { return q[1]; })), zona = ext.filter(function (q) { return q[1] >= rMx - 0.3; });
-      if (zona.length >= 2) { var uA = zona[0][0], uB = zona[zona.length - 1][0]; ext = ext.map(function (q) { return q[1] >= rMx - 0.3 ? [q[0], q[1] - 1] : q; }); nerv = { uA: uA, uB: uB, r: rMx }; }
+      if (zona.length >= 2) { var uA = zona[0][0], uB = zona[zona.length - 1][0]; ext = porcaDaUniao(ext, uA, uB, rMx); nerv = { uA: uA + 0.03 * L, uB: uB - 0.085 * L, r: rMx }; }
     }
     /* LUVA COM ROSCA / BUCHA (a foto é a verdade, 26/12/2026): o produto tem 4 nervuras de aperto no lado da rosca. Como na
        união, o corpo ali desce 0,8 mm e a nervura sobe até o raio medido: a silhueta e o tamanho ficam os mesmos */
@@ -450,7 +478,7 @@
     if ((tipo === "luva_rosca" || tipo === "luva_bucha") && bRosca && lod !== "longe") {
       var comp = Math.min(bRosca.prof * 0.9, L * 0.45), z0 = bRosca.inicio ? 0 : L - comp, z1 = bRosca.inicio ? comp : L, rR = 0;
       ext.forEach(function (q) { if (q[0] >= z0 - 0.01 && q[0] <= z1 + 0.01) rR = Math.max(rR, q[1]); });
-      if (rR > 0) { ext = ext.map(function (q) { return q[0] >= z0 && q[0] <= z1 && q[1] >= rR - 0.3 ? [q[0], q[1] - 0.8] : q; }); nerv = { uA: z0 + 0.4, uB: z1 - 0.4, r: rR, n: 4 }; }
+      if (rR > 0) { ext = ext.map(function (q) { return q[0] >= z0 && q[0] <= z1 && q[1] >= rR - 0.3 ? [q[0], q[1] - 0.8] : q; }); nerv = { uA: z0 + (bRosca.inicio ? 0.09 * L : 0.4), uB: z1 - (bRosca.inicio ? 0.4 : 0.09 * L), r: rR }; }
     }
     var lp = escala(laco(ext, I.int)), papel = tipo === "luva_bucha" ? "azul" : "corpo";
     var v = varrerTeto(G, teto(G, de), segsDe(lod, de, 2), lod, function (sg) { var m = new G.Malha(); G.varrer(m, cam, lp, sg, true); return [{ papel: papel, malha: m }]; });
@@ -458,6 +486,8 @@
       var mN = v.partes[0].malha, uu = perpDe(d), ww = cross(d, uu), Cn = cam.em((nerv.uA + nerv.uB) / 2 * MM).p, nN = nerv.n || 8;
       for (var kN = 0; kN < nN; kN++) {
         var aN = 2 * Math.PI * (kN + 0.5) / nN, rad = add(mul(uu, Math.cos(aN)), mul(ww, Math.sin(aN))), tg = cross(rad, d);   /* eixos com cross(ax1, ax2) = ax0: faces para fora */
+        /* 28/12/2026: na foto a nervura é um FIO de pontas redondas saído do molde; a caixa de cantos vivos parecia colada na porca. Sem o acabamento (colisão), a caixa serve */
+        if (G.nervura && G.nervura(mN, cam.em(0).p, d, rad, cross(d, rad), { u0: nerv.uA, u1: nerv.uB, r: nerv.r - 0.8, alt: 0.8, larg: Math.max(1.2, 0.075 * nerv.r), redondo0: true, redondo1: true, fino: lod === "icone" })) continue;
         G.caixaM(mN, add(Cn, mul(rad, (nerv.r - 0.75) * MM)), [rad, d, tg], [0.75 * MM, ((nerv.uB - nerv.uA) / 2 - 0.6) * MM, Math.max(1, 0.09 * nerv.r) * MM]);
       }
     }
@@ -524,7 +554,10 @@
     if (ext[ext.length - 1][0] < L - 1e-6) ext.push([L, ext[ext.length - 1][1]]);
     var rs = tipo === "luva_bucha" ? roscaDaDescricao(t, dn) : (tipo === "adaptador" ? (rosca((o.rosca) || ROSCA_DN[dn]) || rosca("1/2")) : null);
     var I = internoReta(G, t, tipo, lod, rs, inv), int = I.int;
-    if (tipo === "cap") { var fundo = I.bocas[0].prof; int = int.filter(function (q) { return q[0] <= fundo + 1e-6; }); int.push([fundo + 0.0001, 0]); ext.push([L, 0]); }
+    if (tipo === "cap") { var fundo = I.bocas[0].prof; int = int.filter(function (q) { return q[0] <= fundo + 1e-6; }); int.push([fundo + 0.0001, 0]);
+      /* a marca do ponto de injeção no centro do fundo abaulado (foto Tigre, folha 7): um ressalto baixo, dentro do comprimento medido */
+      if (lod !== "longe" && !o.semPele) { var rB = 0.16 * rEm(ext, L * 0.7), hB = Math.min(0.6, 0.02 * L + 0.1); ext = ext.filter(function (q) { return q[0] < L - hB - 0.05 && q[1] > rB * 1.4; }).concat([[L - hB, rB * 1.15], [L - 0.12, rB], [L, rB * 0.85]]); }
+      ext.push([L, 0]); }
     if (tipo === "adaptador" && rs && lod !== "longe") {
       /* a ROSCA MACHO aparente: filetes BSP no trecho final, a partir do fim da bolsa + colar */
       /* o trecho da rosca = o último degrau de raio constante do perfil medido; a crista no raio medido */
@@ -532,9 +565,10 @@
       for (var kq = ext.length - 1; kq >= 0 && Math.abs(ext[kq][1] - rM) < 0.25; kq--) uR = ext[kq][0];
       uR = Math.max(uR + 0.3, I.bocas[0].prof + 1);
       ext = ext.filter(function (q) { return q[0] < uR; }).concat([[uR, rM]]).concat(zigue(uR + 0.6, L - 0.4, rM - rs.h * 0.85, rM, rs.p)).concat([[L, rM - rs.h]]);
+      var pA = peleAdaptador(L, 2 * rEm(ext, 1), de, rs, lod); ext = pA.ext;
     }
     var cam = G.reta(F, d), lp = escala(laco(ext, int)), papel = tipo === "luva_bucha" ? "azul" : "corpo";
-    var v = varrerTeto(G, teto(G, de), segsDe(lod, de, 2), lod, function (sg) { var m = new G.Malha(); G.varrer(m, cam, lp, sg, true); return [{ papel: papel, malha: m }]; });
+    var v = varrerTeto(G, teto(G, de), segsDe(lod, de, 2), lod, function (sg) { var m = new G.Malha(); G.varrer(m, cam, lp, sg, true); if (pA) nervurasAdaptador(G, m, F, d, pA, 2 * rEm(ext, 1), lod); return [{ papel: papel, malha: m }]; });
     I.bocas.forEach(function (bx) {
       var Fb = bx.inicio ? F : add(F, mul(d, L * MM)), db = bx.inicio ? d : mul(d, -1);
       if (bx.tipo === "latao" && rs) v.partes.push(lataoParte(G, Fb, db, { rosca: rs, Lr: bx.prof, rL: bx.rL }, lod, v.segs));
@@ -555,11 +589,14 @@
   function comPerfil(pe, perna, rArco) {
     if (!pe || !perna || !(perna.ext || []).length) return pe;
     var f = perna.face, q = perna.ext.map(function (x) { return [Math.max(0, f - x[0]), x[1]]; }).sort(function (a, b) { return a[0] - b[0]; });
+    if (rArco > 0 && q.length > 2 && Math.abs(q[q.length - 1][1] - rArco) < Math.max(0.45, 0.025 * rArco)) q[q.length - 1][1] = rArco;   /* a medida do colo oscila 0,2 mm em relação ao arco: virava um risco em volta da curva 90 (28/12/2026) */
     if (rArco > 0) q.push([q[q.length - 1][0] + 0.4, rArco]);   /* o corpo do ARCO medido (rArco) */
     if (q[0][0] > 1e-6) q.unshift([0, q[0][1]]);
     var ch = Math.min(0.5, q[0][1] * 0.03); q[0] = [0, q[0][1] - ch]; q.splice(1, 0, [ch, q[0][1] + ch]); while (q.length > 3 && q[2][0] < ch + 0.05) q.splice(2, 1);   /* ⚠ o ponto medido a 0,05 mm da face ficava DEPOIS do chanfro: o perfil voltava sobre si e a borda saía com um fio preto */
     pe.extP = q; return pe;
   }
+  /* a CURVA 45 tem a bolsa LISA (fotos Tigre folha 7 e Amanco p. 16: o tubo alargado, sem cordão). A face, a bolsa e o Ø da boca que a porta usa não mudam */
+  function semCordao(pe) { var q = pernaExt(pe, "icone"), rB = bolsaAte(q, pe.face).r; if (!(rB > 0)) return; pe.extP = q.map(function (x) { return x[1] > rB ? [x[0], rB] : x; }).filter(function (x, i, l) { return i === 0 || i === l.length - 1 || Math.abs(x[1] - l[i - 1][1]) > 1e-6 || Math.abs(x[1] - l[i + 1][1]) > 1e-6; }); pe.extP[0] = [0, rB - 0.35]; if (pe.extP[1][0] > 0.4) pe.extP.splice(1, 0, [0.35, rB]); }
   function pernasDoPerfil(pp) {   /* linha (as duas opostas) e as outras */
     var ps = (pp && pp.pernas) || [], linha = ps.filter(function (x) { return ps.some(function (y) { return y !== x && dot(x.d, y.d) < -0.99; }); });
     return { linha: linha, ramal: ps.filter(function (x) { return linha.indexOf(x) < 0; }) };
@@ -601,6 +638,7 @@
       if (ppC && ppC.tipo === "cotovelo" && dnA === dnB) { comPerfil(pern[0], ppC.pernas[0], ppC.rArco); comPerfil(pern[1], ppC.pernas[1] || ppC.pernas[0], ppC.rArco); real.rcPerfil = ppC.rcArco || ppC.rCentral; }
       real.fontes.push(cot.perfilMedido ? "face, bolsa e Ø da boca: perfil medido do produto (" + cot.perfilMedido + ")" : "face, bolsa e Ø da boca: " + (cot.fontes || []).join("; "));
     }
+    if (tipo === "curva45") pern.forEach(semCordao);
     real.fontes.push(FONTE_FAB + ": anel, corpo, chanfros, raio central, furo");
     var curva = /^curva/.test(tipo), rcA = curva ? (cot.R || cot.rCentral || fab(c.dn).rc * 3) : (real.rcPerfil || Math.max(pern[0].b.rC, pern[1].b.rC) * (fab(c.dn).rc / fab(c.dn).rC));
     var z1 = pern[0].face, z2 = pern[1].face, de = G.cotasTubo("pvc_soldavel", c.dn).de;
@@ -796,6 +834,23 @@
     return [{ papel: "corpo", malha: m }];
   }
 
+  /* O ADAPTADOR CURTO (bolsa e rosca) pela foto da ficha (img/hid-fotos/af-adaptador.jpg, 28/12/2026): o anel da boca, o corpo liso com SEIS nervuras de aperto por fora, o ombro redondo que
+     desce em cone e a rosca de filete largo com o fundo estreito. Antes o corpo ia da boca à rosca num degrau só e a rosca era um risco. O comprimento, o Ø da boca, a bolsa e o furo continuam os de
+     quem chama (ficha ou medida do fabricante); aqui muda só a pele de fora. Proporções medidas na foto. */
+  function rosteada(u0, u1, rM, h, p, lod) {   /* filete BSP como se vê na foto: flanco inclinado, crista redonda e o fundo em V, que é o que escurece */
+    if (lod === "longe" || u1 - u0 < p) return [[u0, rM - h * 0.4], [u1, rM - h * 0.4]];
+    var n = Math.max(1, Math.round((u1 - u0) / p)), q = (u1 - u0) / n, o = [], k; for (k = 0; k < n; k++) { var a = u0 + k * q; o.push([a + 0.1 * q, rM - h, -0.85, 0.53], [a + 0.3 * q, rM - 0.22 * h, -0.7, 0.71], [a + 0.44 * q, rM, 0, 1], [a + 0.56 * q, rM, 0, 1], [a + 0.7 * q, rM - 0.22 * h, 0.7, 0.71], [a + 0.9 * q, rM - h, 0.85, 0.53]); }
+    return o;
+  }
+  function peleAdaptador(L, B, de, rs, lod) {
+    var rA = B / 2, rC = Math.max(de / 2 + 1.2, 0.885 * rA), rT = Math.min(rs.D / 2, rC - 0.6), a = 0.093 * L, h = rs.h, u = 0.6 * L;
+    return { rC: rC, anel: a, ate: 0.49 * L, ext: [[0, rA - 0.4], [0.4, rA], [a - 0.6, rA], [a, rA - 0.6], [a + 0.4, rC], [0.535 * L, rC], [0.55 * L, rC - 0.12 * (rC - rT)], [u, rT - 0.25 * h]].concat(rosteada(u + 0.4, 0.965 * L, rT, h, rs.p, lod)).concat([[0.97 * L, rT - h], [L - 0.5, rT - h], [L, rT - h - 0.5]]) };
+  }
+  function nervurasAdaptador(G, m, F, d, q, B, lod) {
+    if (!G.nervura || lod === "longe") return; var u = perpDe(d), w = cross(d, u), k;
+    for (k = 0; k < 6; k++) { var a = Math.PI / 3 * k, rad = add(mul(u, Math.cos(a)), mul(w, Math.sin(a))); G.nervura(m, F, d, rad, cross(d, rad), { u0: q.anel - 0.3, u1: q.ate, r: q.rC, alt: 0.03 * B, larg: 0.095 * B, redondo1: true, fino: lod === "icone" }); }
+  }
+
   /* ================================================ PEÇAS DE PONTO (pecaSimples): cap, adaptador curto, luva de correr, joelho e luva
      azuis com bucha de latão, adaptador de caixa d'água. F = a face da boca soldável, dir = para DENTRO da peça. */
   function simples(G, tipo, material, dn, F, dir, o) {
@@ -804,7 +859,7 @@
     /* FASE 2 (07/11/2026): a medida TIGRE quando há (a peça de ponto se posiciona por pontoAgua) */
     var tgS = null; try { tgS = simplesTigre(G, tipo, dn, pv(F), nrmz(pv(dir)), o); } catch (eS) { tgS = null; }
     if (tgS) { if (o.marcacao && tgS.marca) tgS.partes.push(tgS.marca); var cS = tgS.cotas; cS.tipo = tipo; cS.dn = dn; cS.real = { fonte: "Tigre", fontes: [cS.fonteReal], pendente: [] }; return { partes: tgS.partes, cotas: cS, aConferir: false, real: true, fonte: "Tigre" }; }
-    var oo = {}; Object.keys(o).forEach(function (k) { oo[k] = o[k]; }); oo.semReal = true;
+    var oo = {}; Object.keys(o).forEach(function (k) { oo[k] = o[k]; }); oo.semReal = true; oo.semPele = true;
     var base = null; if (tipo !== "adaptador_caixa") { try { base = G.pecaSimples(tipo, material, dn, F, dir, oo); } catch (e) { base = null; } if (!base) return null; }
     var d = nrmz(pv(dir)), Fv = pv(F), lod = o.lod, de = G.cotasTubo("pvc_soldavel", dn).de, segs = segsDe(lod, de, 2), real = { fontes: [], pendente: [] }, partes = [];
     var cot = base ? base.cotas : { de: de, pb: pbTubo(G, dn), origem: {}, fontes: [] }, pbS = pbTubo(G, dn);
@@ -833,16 +888,11 @@
       var rsA = rosca(rg ? rg.rosca : ROSCA_DN[dn]), La = rg ? rg.L : (base.cotas.L || 2 * pbS), ba = bocaDe(G, dn, cot.od);
       if (!rsA) return null;
       if (rg) { var og = {}; Object.keys(cot.origem || {}).forEach(function (k) { og[k] = cot.origem[k]; }); og.L = "catalogo"; cot.origem = og; cot.L = rg.L; }   /* o comprimento é o da ficha: sem declarar, a peça conta como estimada */
-      var col = Math.max(2, 0.08 * de), Lr = Math.max(6, La - pbS - col - 1.5);
-      var ps = { tipo: "sold", pb: pbS, b: ba }, pr = { tipo: "roscaM", Lr: Lr, rosca: rsA, furo: Math.min(ba.furo, rsA.D / 2 - rsA.h - 1.6) };
-      /* bolsa → corpo até o ombro → rosca macho até a ponta */
-      var extA = pernaExt(ps, lod).filter(function (q) { return q[0] < pbS - 0.3; });
-      var sCol = pbS + 0.6; extA.push([sCol, ba.rB], [sCol + col, ba.rB], [sCol + col + 0.6, Math.max(rsA.D / 2, ba.rC * 0.92)]);   /* na foto o corpo passa liso para a rosca: sem anel saliente */
-      pernaExt(pr, lod).slice().reverse().forEach(function (q) { extA.push([La - q[0], q[1]]); });
-      extA = extA.filter(function (q, i, l) { return i === 0 || q[0] >= l[i - 1][0] - 1e-9; });
+      var pr = { furo: Math.min(ba.furo, rsA.D / 2 - rsA.h - 1.6) };
+      var pC = peleAdaptador(La, 2 * ba.rA, de, rsA, lod), extA = pC.ext;
       var intA = [[0, ba.rIn + 0.5], [0.5, ba.rIn], [pbS, ba.rIn], [pbS, pr.furo], [La, pr.furo]];
-      var m3 = new G.Malha(); G.varrer(m3, G.reta(Fv, d), escala(laco(extA, intA)), segs, true); partes.push({ papel: "corpo", malha: m3 });
-      real.fontes.push(FONTE_FICHA + ", pág. 10: L e Ø da bolsa", "rosca macho " + rsA.nome + "\" BSP (NBR 8133)", FONTE_FAB, "ombro entre a bolsa e a rosca: forma de desenho");
+      var m3 = new G.Malha(); G.varrer(m3, G.reta(Fv, d), escala(laco(extA, intA)), segs, true); nervurasAdaptador(G, m3, Fv, d, pC, 2 * ba.rA, lod); partes.push({ papel: "corpo", malha: m3 });
+      real.fontes.push(FONTE_FICHA + ", pág. 10: L e Ø da bolsa", "rosca macho " + rsA.nome + "\" BSP (NBR 8133)", FONTE_FAB, "anel, nervuras e ombro: proporções da foto da ficha");
       real.marca = faixa(G, Fv, d, ba.wA + 1.5, Math.max(ba.wA + 4, pbS - 1), ba.rB, 1.4, textoMarca("ficha", dn, rsA.nome));
     } else if (tipo === "luva_bucha") {
       var rsL = rosca(chaveRosca({ dn: dn, rosca: o.rosca || (dn === 32 ? "1" : "1/2") })), fiL = cotaFicha("luva_bucha", dn, rsL ? rsL.nome : "");

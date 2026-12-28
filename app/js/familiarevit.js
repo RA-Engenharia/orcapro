@@ -75,7 +75,7 @@
   var UNID = { comprimento: "m", area: "m2", volume: "m3", angulo: "graus" };
   /* cor por nome de material — a mesma tabela que o 3D do OrçaPRO usa (js/bim.js FAM_CORES), para o .rfa nascer com a cor da tela */
   var CORES = { madeira: [184, 138, 90], "alumínio": [201, 206, 214], aluminio: [201, 206, 214], vidro: [159, 211, 240], concreto: [169, 176, 184],
-    granito: [74, 74, 74], inox: [208, 212, 216], "louça branca": [244, 244, 242], "mdf branco": [241, 241, 239], "polietileno azul": [44, 111, 191],
+    granito: [74, 74, 74], inox: [208, 212, 216], "louça branca": [244, 244, 242], "mdf branco": [241, 241, 239], "polietileno azul": [37, 60, 108],
     metal: [138, 143, 150], "aço": [138, 143, 150] };
   var PRIMITIVAS = ["prisma", "cilindro", "anel", "revolucao", "curva"];
 

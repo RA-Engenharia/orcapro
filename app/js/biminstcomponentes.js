@@ -222,6 +222,7 @@
      de gordura e da caixa de inspeção é o Tigre "-ficha" (decisão do Rogério: "gosto dessas, acho muito prático"). Só a TELA muda: a ordem dos
      tipos na família (o 1º = o padrão do motor/traçado automático) e os projetos salvos ficam como estão. */
   var PADRAO_TELA = { "hid-caixa-gordura": /^t-tigre-100019323.*-ficha$/, "hid-caixa-inspecao": /^t-tigre-27801056.*-ficha$/ };
+  var MINIATURA_DO_TIPO = { "hid-torneira-boia": /^t-fortlev-/ };   /* os tipos com a figura própria em img/hid-pecas */
   function tiposVisiveis(f) { return arr(f.tipos).filter(function (t) { return t && t.id && !t.legado && !t.oculta; }); }
   function tipoPadraoTela(f) {
     var vis = tiposVisiveis(f), re = PADRAO_TELA[f.id], i;
@@ -265,10 +266,13 @@
       var nome = x.replace(/_/g, " ").trim(); if (nome && cotasConf.indexOf(nome) < 0) cotasConf.push(nome);
     });
     var tipo0 = tSel ? tSel.id : "";
-    return comFoto(mk({ conferirCotas: cotasConf, tipos: vis.map(resumoTipo), tipoId: tipo0, tipoPadrao: padrao, famId: f.id, id: "familia:" + f.id, nome: txt(f.nome), grupo: grupo, sistemas: arr(f.sistemas), material: "", dns: ordenaDns(unicos(dns)), fabricante: fab, fonte: fonte,
+    var itF = comFoto(mk({ conferirCotas: cotasConf, tipos: vis.map(resumoTipo), tipoId: tipo0, tipoPadrao: padrao, famId: f.id, id: "familia:" + f.id, nome: txt(f.nome), grupo: grupo, sistemas: arr(f.sistemas), material: "", dns: ordenaDns(unicos(dns)), fabricante: fab, fonte: fonte,
       portas: portas, selos: selos, comCota: comCota, icone: PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "").replace(/^ra-/, "") + "-256.png",
       origem: origem, descricao: txt(f.descricao), sinonimos: [],
       acao: { tipo: "colocarFamilia", famId: f.id, tipoId: tipo0 } }), { cat: /boia/.test(norm(f.nome)) ? "acessorio" : CAT_GAL[grupo] || "", famId: f.id, tipoNome: tSel ? txt(tSel.nome) : "", fabricante: fab, codigo: tSel && tSel.valores ? txt(tSel.valores.Codigo) : "" });
+    /* 28/12/2026: a torneira de boia Fortlev tem forma própria; sem foto dela no programa, a figura da família mostrava a da Docol */
+    if (!itF.foto && tSel && MINIATURA_DO_TIPO[f.id] && MINIATURA_DO_TIPO[f.id].test(tSel.id)) itF.icone = itF.iconeModelo = PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "") + "--" + txt(tSel.id).replace(/^t-/, "") + "-256.png";
+    return itF;
   }
   /* CAIXAS E RALOS TIGRE NA LISTA (15/11/2026, o Rogério: "testei e não consegui ver as caixas da Tigre... clicou, colocou, tem de ir o MESMO modelo"):
      cada tipo Tigre da caixa sifonada, da caixa de gordura, da caixa de inspeção e do ralo seco que está na biblioteca (não legado, não oculto) ganha o

@@ -818,13 +818,18 @@
     if (Object.prototype.hasOwnProperty.call(AVM.m, k)) return AVM.m[k];
     return (AVM.m[k] = avaliarFam(fi.famId, fi.tipoId, fi.inst));
   }
+  var REDONDAS = { "ra-caixa-dagua": 1, "hid-caixa-dagua": 1, "hid-reservatorio-tanque": 1 };   /* corpo redondo em planta */
   function volumesFamilias(estado, avaliarFam) {
     var out = [];
     arr(estado && estado.familias).forEach(function (fi) {
       var av = typeof avaliarFam === "function" ? avalMemo(avaliarFam, fi) : null, b = av && (av.caixaObstaculo || av.caixa);   /* revisão H5: sem as peças rentes à parede */
       if (!b || ![b.x0, b.x1, b.y0, b.y1, b.z0, b.z1].every(isFinite) || b.y1 <= TOL) return;   /* tudo abaixo da origem (só a tampa/grelha no piso) = enterrada */
       var rot = num(fi.rotY, 0), c = Math.cos(rot), s = Math.sin(rot), mx = (b.x0 + b.x1) / 2, mz = (b.z0 + b.z1) / 2;
-      out.push({ id: fi.id, famId: fi.famId, cx: r4(num(fi.x, 0) + mx * c + mz * s), cz: r4(num(fi.z, 0) - mx * s + mz * c), ux: c, uz: -s,
+      /* ⚠ A CAIXA D'ÁGUA É REDONDA (28/12/2026, bancada de 2 cubas): valendo como caixote, o CANTO que não existe barrava o ramal reto do barrilete, e ele descia 12 cm e voltava
+         na horizontal, com dois joelhos a mais. `raio` = o círculo do corpo (com a tampa) mais 2 cm, no centro da caixa (ru, rw = o centro no referencial do
+         caixote): os adaptadores mudam quando o Traçar grava os DN e não entram, senão o tubo que passava livre no planejamento reprovava depois */
+      var vlR = (av && av.valores) || {}, DR = REDONDAS[fi.famId] ? Math.max(num(vlR.Diametro, 0), num(vlR.Diametro_corpo, 0)) : 0;
+      out.push({ raio: DR > 0 ? r4(DR / 2 + 0.02) : 0, ru: r4(-mx), rw: r4(-mz), id: fi.id, famId: fi.famId, cx: r4(num(fi.x, 0) + mx * c + mz * s), cz: r4(num(fi.z, 0) - mx * s + mz * c), ux: c, uz: -s,
                  hl: r4((b.x1 - b.x0) / 2), hw: r4((b.z1 - b.z0) / 2), y0: r4(num(fi.y, 0) + b.y0), y1: r4(num(fi.y, 0) + b.y1) });
     });
     return out;
@@ -841,6 +846,11 @@
       if (Math.abs(d) < 1e-12) { if (a <= lo || a >= hi) return false; continue; }
       var ta = (lo - a) / d, tb = (hi - a) / d; if (ta > tb) { var tt = ta; ta = tb; tb = tt; }
       if (ta > t0) t0 = ta; if (tb < t1) t1 = tb; if (t0 >= t1) return false;
+    }
+    if (v.raio > 0) {   /* corpo redondo: o pedaço que ficou dentro do caixote ainda tem de passar perto do eixo */
+      var au = A.u + (Bq.u - A.u) * t0 - num(v.ru, 0), aw = A.w + (Bq.w - A.w) * t0 - num(v.rw, 0), du = (Bq.u - A.u) * (t1 - t0), dw = (Bq.w - A.w) * (t1 - t0), q2 = du * du + dw * dw;
+      var k = q2 > 1e-12 ? Math.max(0, Math.min(1, -(au * du + aw * dw) / q2)) : 0, pu = au + du * k, pw = aw + dw * k;
+      return Math.sqrt(pu * pu + pw * pw) < v.raio - e;
     }
     return true;
   }

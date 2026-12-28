@@ -369,6 +369,37 @@
     }
     return r;
   }
+  /* ⚠ O TUBO DE QUEDA QUE FAZ O ESGOTO DAR MEIA-VOLTA (28/12/2026, sobrado de prova girado): o TQ automático ficava no 1º lugar do shaft que ligava, e com o ralo do box entre a
+     caixa sifonada e ele a saída da caixa saía para trás, contornava o ralo e voltava: 180° de curvas em 80 cm, com o joelho colado na boca. Com a volta passando de um canto
+     (90°), tenta os outros lugares do shaft e fica com o de menos curvas, se ele não traz pendência, ciclo nem rede muito mais comprida; nenhum melhora → o de antes */
+  function curvasDaCaixa(r) {
+    var c = r && r.caixaSifonada, ts = arr(r && r.ops).filter(function (o) { return o.op === "trecho" && o.sistema === "esgoto" && d2(o.p1, o.p2) > 0.02; }), tq = r && r.tqAuto, L = 0, giro = 0;   // hid:ok 2 cm: trecho em pé não conta curva em planta
+    ts.forEach(function (o) { L += d2(o.p1, o.p2); });
+    if (!c || c.x == null || !tq || tq.x == null) return { giro: -1, L: L };   /* -1 = não deu para medir */
+    var p = { x: c.x, z: c.z }, dir = null, vistos = {}, dnC = 0;   /* hid:ok no 1º passo a saída (DN 50 ou mais) pode nascer na BORDA da caixa, a até 12 cm do centro (corpo de 150 mais a boca) */
+    for (var n = 0; n < ts.length && d2(p, tq) > 0.03; n++) {   // hid:ok 3 cm: chegou no tubo de queda
+      var sai = ts.filter(function (o) { return !vistos[o.id] && num(o.dn, 0) >= dnC && d2(o.p2, p) > 0.02 && ((!n && num(o.dn, 0) >= 50 && d2(o.p1, p) < 0.12 && d2(o.p2, p) > d2(o.p1, p)) || d2(o.p1, p) + d2(p, o.p2) - d2(o.p1, o.p2) < 0.002); }).sort(function (a, b) { return num(b.dn, 0) - num(a.dn, 0); })[0]; if (!sai) return { giro: -1, L: L };   // hid:ok 2 cm: o nó de saída; 2 mm: a junção no meio de um tubo que segue inteiro
+      vistos[sai.id] = 1; dnC = num(sai.dn, 0); var h = d2(sai.p1, sai.p2), u = { x: (sai.p2.x - sai.p1.x) / h, z: (sai.p2.z - sai.p1.z) / h };
+      if (dir) giro += Math.acos(Math.max(-1, Math.min(1, dir.x * u.x + dir.z * u.z))) * 180 / Math.PI;   // hid:ok graus
+      dir = u; p = { x: sai.p2.x, z: sai.p2.z };
+    }
+    return { giro: giro, L: L };
+  }
+  function tqSemVolta(r, e) {
+    var par = (e && e.parametros) || {}, VOLTA = 100, TENTA = 6;   // hid:ok um canto (90°) mais a folga da conta; seis lugares: o tempo de refazer o cômodo
+    if (!r || !r.ok || par.rapido || par._semVoltaTq || !r.tqAuto || !(r.tqAuto.lugares > 1)) return r;
+    var a = curvasDaCaixa(r), mel = r, m = a; if (!(a.giro > VOLTA)) return r;
+    for (var i = 0, k = 0; i < r.tqAuto.lugares && k < TENTA; i++) {
+      if (i === num(r.tqAuto.lugar, 0)) continue; k++;
+      var pT = {}; Object.keys(par).forEach(function (q) { pT[q] = par[q]; }); pT._tqLugar = i; pT._semVoltaTq = true;
+      var eT = {}; Object.keys(e).forEach(function (q) { eT[q] = e[q]; }); eT.parametros = pT;
+      var x = null; try { x = ligarBase(eT); } catch (eX) { x = null; }
+      if (!x || !x.ok || arr(x.pendencias).length > arr(r.pendencias).length) continue;
+      var b = curvasDaCaixa(x); if (b.giro >= 0 && b.giro < m.giro - 1 && b.L < a.L * 1.25 + 0.3) { mel = x; m = b; }   // hid:ok 1°: conta; até um quarto a mais de tubo (e 30 cm) por menos curvas
+    }
+    if (mel !== r) (mel.decisoes = mel.decisoes || []).push({ id: "amb.tq_sem_volta", texto: "Tubo de queda noutro lugar do shaft: no primeiro, o esgoto da caixa sifonada dava " + Math.round(a.giro) + "° de curvas até ele; aqui dá " + Math.round(m.giro) + "°." });
+    return mel;
+  }
   function ligar1(e) {
     var r = ligarBase(e), par = (e && e.parametros) || {};
     /* o TQ AUTOMÁTICO no 1º lugar do shaft pode não deixar o ramal chegar (a caixa sifonada sem caminho livre até ele): como a sonda do
@@ -397,6 +428,7 @@
       if (rC && rC.ok && defeitosArvore(rC) > defeitosArvore(r)) rC = null;
       if (rC && rC.ok && !arr(rC.pendencias).some(function (p) { return p.chave === "amb.ventilacao"; })) { (rC.decisoes = rC.decisoes || []).push({ id: "amb.caixa_perto_tq", texto: "Caixa sifonada puxada para o tubo de queda " + (rC.tqAuto ? "do shaft" : "") + ": perto da bacia a ventilação dela não tinha parede livre para subir (as paredes levam a água fria); perto do shaft ela sobe no lugar da coluna, ao lado do TQ." }); r = rC; }
     }
+    r = tqSemVolta(r, e);
     r = caixaComVentilacao(r, e);
     r = esperaMaisPerto(r, e);
     var m = r && r.ok ? r.medidaLavatorio : null;

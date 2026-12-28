@@ -404,6 +404,35 @@
             else cf2 = cf2 || cf3;
           }
         }
+        /* ⚠ NENHUMA CAMADA LIVRE NO PRUMO DO PONTO (28/12/2026): com a ventilação ou o ramal de água fria atrás do ponto a parede não dava folga em camada nenhuma e o ponto ficava
+           SEM TUBO ("trace à mão"). A descida anda para o lado, na MESMA parede (o mais perto que couber, até 50 cm, fora de porta e janela), e entra no ponto por um trecho deitado
+           na cota dele: um joelho a mais no lugar de um ponto sem água quente */
+        if (!achou) {
+          var tgL = { x: -n.z, z: n.x }, PASSO_LADO = 0.05, LADO_MAX = 0.5, noVao = function (q) {   // hid:ok passo e alcance da busca ao lado do ponto (m)
+            return arr(obst.aberturas).some(function (ab) {
+              if (!(ab.y1 > c.y - folga) || (ab.y0 != null && ab.y0 > yD)) return false;
+              var ax = ab.p2.x - ab.p1.x, az = ab.p2.z - ab.p1.z, La = Math.sqrt(ax * ax + az * az); if (!(La > EPS)) return false; ax /= La; az /= La;
+              var ua = (q.x - ab.p1.x) * ax + (q.z - ab.p1.z) * az, va = Math.abs(-(q.x - ab.p1.x) * az + (q.z - ab.p1.z) * ax);
+              return va <= esp && ua > -r - folga && ua < La + r + folga;
+            });
+          };
+          for (var kl = 2; kl * PASSO_LADO <= LADO_MAX + EPS && !achou; kl++) for (var sl = 1; sl >= -1 && !achou; sl -= 2) for (var iq = 0; iq < camadas.length && !achou; iq++) {
+            var of = sl * kl * PASSO_LADO, pL = dF + camadas[iq];
+            if (Math.abs(of) < 2 * mNo - EPS) continue;   /* os dois joelhos do trecho deitado têm de caber */
+            var Wd = { x: r4(c.x + n.x * pL + tgL.x * of), z: r4(c.z + n.z * pL + tgL.z * of) }, Wp = { x: r4(c.x + n.x * pL), z: r4(c.z + n.z * pL) }, Ld = { x: r4(Wd.x - n.x * (camadas[iq] + dL)), z: r4(Wd.z - n.z * (camadas[iq] + dL)) };
+            var wd = K._int.paredeDe(estado, { x: Wd.x + tgL.x * sl * (r + cobr), z: Wd.z + tgL.z * sl * (r + cobr) }, c.y); if (!wd || wd.id !== w.id || noVao(Wd)) continue;
+            var sgL = [
+              { p1: P3(Ld.x, yD, Ld.z), p2: P3(Wd.x, yD, Wd.z), parte: "descida" },
+              { p1: P3(Wd.x, yD, Wd.z), p2: P3(Wd.x, c.y, Wd.z), parte: "descida" },
+              { p1: P3(Wd.x, c.y, Wd.z), p2: P3(Wp.x, c.y, Wp.z), parte: "descida" },
+              { p1: P3(Wp.x, c.y, Wp.z), p2: P3(c.x, c.y, c.z), parte: "descida" }
+            ];
+            if (!sgL.some(function (sg4) { return conflito(sg4.p1, sg4.p2, r, mesmoAp); })) {
+              achou = { segs: sgL, L: Ld, W: Wd, prof: camadas[iq], lado: Math.abs(of) };
+              out.decisoes.push({ id: "aq.descida_ao_lado_" + p.k.famInst, texto: "Água quente do ponto " + p.k.famInst + ":" + p.k.id + ": no prumo dele a parede " + w.id + " já está ocupada (" + (cf2 ? cf2.com : "outro tubo") + "); a descida corre " + f2(Math.abs(of)) + " m ao lado, embutida na mesma parede, e entra no ponto na cota dele." });
+            }
+          }
+        }
         if (!achou) { pendG.push(["a descida do ponto " + p.k.famInst + ":" + p.k.id + " não cabe na parede " + w.id + " sem esbarrar em " + (cf2 ? cf2.com : "?") + " (nenhuma camada da parede dá a folga, nem trocando de camada) — trace à mão", [p.k.famInst].concat(cf2 ? [cf2.com] : [])]); return; }
         achou.segs.forEach(function (sg) { novos.push({ a: sg.p1, b: sg.p2, r: r, sistema: "agua_quente", id: "desc-" + p.k.famInst }); });
         lig.push({ p: p, L: achou.L, segs: achou.segs, r: r, yRg: yRgP, n: n, prof: achou.prof, parede: w.id, dn: p.dn });

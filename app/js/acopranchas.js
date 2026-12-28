@@ -371,20 +371,24 @@
       if (achou) pl = achou;
     }
     var Q = pl.Q, sg = pl.of >= 0 ? 1 : -1, gIni = this.s.length;
-    if (!o.semExt) P.forEach(function (p, i) {
-      if (o.desde && o.desde[i] === false) return;
-      var g0 = o.desde && o.desde[i] != null ? o.desde[i] : 1.0;
-      if (Math.abs(pl.of) - g0 < 0.6) return;
+    /* ⚠ O DELIMITADOR DA COTA (28/12/2026, pedido 234 do Rogério: "tem 2 estilos de cota aí; quero o da planta"): a cadeia posta direto na linha de cota (off 0) saía só com o traço
+       inclinado, sem o risco que mostra onde a medida começa e termina. E.delimCota = { dentro, fora } (mm; o hidro liga): todo ponto ganha o risco, `dentro` para o lado do desenho.
+       Com off 0 o lado de fora é o dos o.offs. A folga pode sair negativa: é o mesmo número que o DXF usa para desenhar a linha de chamada */
+    var DC = this.E && this.E.delimCota, ofG = pl.of; if (DC && !pl.of && o.offs && o.offs[0] < 0) sg = -1;
+    if (DC && !pl.of) ofG = 0.001 * sg;   /* o DXF tira o lado do sinal do afastamento */
+    function folgaDe(i) {
+      var g0 = o.desde && typeof o.desde[i] === "number" ? o.desde[i] : 1.0, sem = o.semExt || (o.desde && o.desde[i] === false) || Math.abs(pl.of) - g0 < 0.6;
+      if (DC) return sem ? Math.abs(pl.of) - DC.dentro : Math.min(g0, Math.abs(pl.of) - DC.dentro);
+      return sem ? null : g0;
+    }
+    P.forEach(function (p, i) {
+      var g0 = folgaDe(i); if (g0 == null) return;
       self.linha(p[0] + nx * g0 * sg, p[1] + ny * g0 * sg, Q[i][0] + nx * 1.5 * sg, Q[i][1] + ny * 1.5 * sg, "MET-COTA");
     });
     this.linha(Q[0][0] - ux * pl.ext0, Q[0][1] - uy * pl.ext0, Q[nseg][0] + ux * pl.ext1, Q[nseg][1] + uy * pl.ext1, "MET-COTA");
     Q.forEach(function (q) { self.tique(q[0], q[1], ux, uy); });
     pl.txs.forEach(function (t) { self.texto(t[0], t[1], t[2], h, { al: "C", rot: ang, attr: t[3] }); });
-    this.grupoCota("cadeia", P, pl.of, pl.txs.map(function (t) { return t[4]; }), gIni, P.map(function (p, i) {
-      if (o.semExt || (o.desde && o.desde[i] === false)) return "x";
-      var g0 = o.desde && o.desde[i] != null ? o.desde[i] : 1.0;
-      return Math.abs(pl.of) - g0 < 0.6 ? "x" : n(g0);
-    }), pl.ext0, pl.ext1);
+    this.grupoCota("cadeia", P, ofG, pl.txs.map(function (t) { return t[4]; }), gIni, P.map(function (p, i) { var g0 = folgaDe(i); return g0 == null ? "x" : n(g0); }), pl.ext0, pl.ext1);
     return pl.of;   /* o afastamento usado (o pedido ou um dos o.offs): quem põe outra cota por fora precisa dele */
   };
   /* A COTA COMO GRUPO: o SVG é o mesmo (o <g> não desenha nada); o DXF lê o grupo e grava DIMENSION de verdade

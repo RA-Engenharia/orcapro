@@ -1932,7 +1932,7 @@ if (r && iso) { var c = b.getCenter(_V3(0, 0, 0)), d = b.getSize(_V3(0, 0, 0)).l
 return r;
 };
 var EDGES_FOTO = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-var ESTILO_VOL = { parede: [0xfdfaf5, 0.35, 0xe6c9a3], borda: [0xfaeddc, 0.32, 0xe6c9a3], piso: [0xfdfaf5, 0.2, 0xefdfc8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.26, 0x9aa0a6], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
+var ESTILO_VOL = { parede: [0xf6f7f8, 0.35, 0xb7bdc3], borda: [0xe9ebed, 0.32, 0xb7bdc3], piso: [0xfafafb, 0.2, 0xe3e5e8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.26, 0x9aa0a6], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
 function desenharVolumes(vols, cam, W) {
 var px = (cam.right - cam.left) / (W || 2200), eR = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(px), eU = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(px);
 var sc = new THREE.Scene(), lixo = [], ac = renderer.autoClear, pl = renderer.clippingPlanes;
@@ -2164,6 +2164,7 @@ window.__focoDiag.nForaVista = 0;
 todasMalhas(function (m) {
 if (!m.isMesh) return; var k = sisFoto(m);
 if (m.userData.revest && (o.soLinhas || o.semArquitetura)) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; return; }
+if (o.soLoucas && ficaForaDoIso(m, o.soLoucas)) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; window.__focoDiag.nForaIso = (window.__focoDiag.nForaIso || 0) + 1; return; }
 if (k !== 'outros' && ehPecaVista(m.userData) && foraVista[m.userData.mid + ':' + m.userData.expressID]) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; window.__focoDiag.nForaVista++; return; }
 if (k === 'outros' && (m.userData.instPapel === 'conexao' || m.userData.instPapel === 'pontoAgua')) { var ko = orfaDe(m); if (ko) { k = ko; window.__focoDiag.orfas++; } }
 if (k === 'outros' && (m.userData.instPapel === 'acessorio' || m.userData.instPapel === 'peca')) { var ko2 = orfaDe(m); if (ko2) { k = ko2; window.__focoDiag.orfas++; } }
@@ -2183,7 +2184,7 @@ if (o.soLinhas) { soLinha(m); return; }
 if (!MAT.reserv) MAT.reserv = new THREE.MeshBasicMaterial({ color: 0xbcd6f2, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
 bk.trocas.push([m, m.material]); m.material = MAT.reserv; return;
 }
-if (o.semArquitetura && instVista.on && instVistaFundo(m)) { bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; return; }
+if (o.semArquitetura && instVista.on && instVistaFundo(m)) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; return; }
 if (!agua && !esg && PAPEL_INST[m.userData.instPapel]) { bk.trocas.push([m, m.material]); m.material = pecaMat(m.material); contorno(m); window.__focoDiag.nInstOpaca = (window.__focoDiag.nInstOpaca || 0) + 1; return; }
 if (!agua && !esg) {
 if (o.soLinhas) { if (eMovel(m)) { bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; } else soLinha(m); return; }
@@ -12174,7 +12175,8 @@ var FAM_PBR = {
 'polietileno amarelo': { cor: 0xe0b114, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 }, 'metal preto': { cor: 0x1f2124, rug: 0.4, met: 0.3, cc: 0.3, ccr: 0.3 },
 'alumínio fundido': { cor: 0xc3c7cc, rug: 0.38, met: 0.9 }, 'preto': { cor: 0x222428, rug: 0.5, met: 0 }, 'inox': { cor: 0xc6cacf, rug: 0.38, met: 1 }, 'aço inox': { cor: 0xc6cacf, rug: 0.38, met: 1 },
 'latão': { cor: 0xc9a24a, rug: 0.28, met: 1 }, 'plástico': { cor: 0xd6d8da, rug: 0.45, met: 0 }, 'pvc': { cor: 0xece9e1, rug: 0.5, met: 0 }, 'pvc marrom': { cor: 0x6a5442, rug: 0.5, met: 0 }, 'pvc série reforçada': { cor: 0x9da39c, rug: 0.42, met: 0 }, 'pvc bege claro amanco': { cor: 0xb9b4a5, rug: 0.45, met: 0 }, 'inox polido': { cor: 0x969a9f, rug: 0.24, met: 1 }, 'pvc cinza claro amanco': { cor: 0xbcbeba, rug: 0.45, met: 0 }, 'laranja': { cor: 0xe8891c, rug: 0.5, met: 0 },
-'polietileno azul': { cor: 0x1d5fae, rug: 0.42, met: 0, cc: 0.25, ccr: 0.3 }, 'ferro fundido': { cor: 0x3a3d42, rug: 0.55, met: 0.5 },
+'polietileno azul': { cor: 0x253c6c, rug: 0.44, met: 0, cc: 0.35, ccr: 0.38, env: 0.6, acab: 'polietileno' }, 'plástico azul': { cor: 0x1d5fae, rug: 0.42, met: 0, cc: 0.25, ccr: 0.3 },
+'abs branco': { cor: 0xf0f0ee, rug: 0.32, met: 0, cc: 0.4, ccr: 0.18 }, 'abs azul': { cor: 0x2d76ae, rug: 0.42, met: 0, cc: 0.25, ccr: 0.35, env: 0.6 }, 'polipropileno azul': { cor: 0x1c3765, rug: 0.42, met: 0, cc: 0.35, ccr: 0.38, env: 0.6, acab: 'polietileno' }, 'ferro fundido': { cor: 0x3a3d42, rug: 0.55, met: 0.5 },
 'água': { cor: 0xc9dbe2, rug: 0.04, met: 0, cc: 1, ccr: 0.02 },
 'fibra azul': { cor: 0x2f86c4, rug: 0.3, met: 0, cc: 0.6, ccr: 0.12 }, 'borda da piscina': { cor: 0xf1f0ea, rug: 0.4, met: 0, cc: 0.3, ccr: 0.2 },
 'vidro temperado': { cor: 0x8fcfdc, rug: 0.04, met: 0, op: 0.42 },
@@ -12274,7 +12276,7 @@ estMarcarMat(m, String(nome || '').trim() || k);
 return m;
 }
 var FAM_CORES = { madeira: 0xb88a5a, 'alumínio': 0xc9ced6, aluminio: 0xc9ced6, vidro: 0x9fd3f0, concreto: 0xa9b0b8, granito: 0x4a4a4a,
-inox: 0xd0d4d8, 'louça branca': 0xf4f4f2, 'mdf branco': 0xf1f1ef, 'polietileno azul': 0x2c6fbf, metal: 0x8a8f96, 'aço': 0x8a8f96,
+inox: 0xd0d4d8, 'louça branca': 0xf4f4f2, 'mdf branco': 0xf1f1ef, 'polietileno azul': 0x253c6c, 'plástico azul': 0x2c6fbf, 'abs branco': 0xf1f1ee, 'abs azul': 0x3488c7, 'polipropileno azul': 0x1c3765, metal: 0x8a8f96, 'aço': 0x8a8f96,
 'metal cromado': 0xcfd3d8, 'aço inox': 0xd0d4d8, pvc: 0xe6e3d6, polietileno: 0x2c6fbf, 'ferro fundido': 0x3b3f45, branco: 0xf1f1ee, 'plástico': 0xdfe1e3,
 vermelho: 0xc62828, azul: 0x2c6fbf, 'azul marinho': 0x14205a, preto: 0x24262a, 'cinza escuro': 0x5a5f66, 'cinza claro': 0xc9ccd0, latao: 0xb89b47, 'latão': 0xb89b47, brita: 0x9a9a96,
 'alumínio branco': 0xf2f2ef, 'alumínio preto': 0x2a2c2f, 'alumínio bronze': 0x6e5a48 };
@@ -16789,6 +16791,14 @@ var CTX3 = { on: false, uids: null, mats: {} };
 var instVista = { on: false, mats: {} };
 var INST_FUNDO = /^IFC(WALL|SLAB|COVERING|ROOF|BEAM|COLUMN|FOOTING|PILE|STAIR|RAMP|RAILING|DOOR|WINDOW|MEMBER|PLATE|CURTAINWALL|FURNISHINGELEMENT|BUILDINGELEMENTPART|GEOGRAPHICELEMENT)/;
 var DISC_INST = /^(hidraulica|eletrica|mecanica)$/;
+var ISO_FORA = /^IFC(WALL|SLAB|COVERING|ROOF|BEAM|COLUMN|FOOTING|PILE|STAIR|RAMP|RAILING|DOOR|WINDOW|MEMBER|PLATE|CURTAINWALL)/, ISO_FICA = /^IFC(SANITARYTERMINAL|WASTETERMINAL|FLOWSTORAGEDEVICE|FURNISHINGELEMENT)/;
+function ficaForaDoIso(m, loucas) {
+var ud = m && m.userData; if (!ud || ud.instPapel) return false;
+var t = String(ud.tipo || '').toUpperCase(); if (ud.instFam && t === 'IFCFLOWSTORAGEDEVICE') return false;
+if (ud.mid === 'edit' && ud.expressID != null && (loucas.indexOf(String(ud.expressID)) >= 0 || famComPontoHidro()[String(ud.expressID)])) return false;
+if (ISO_FICA.test(t)) return false;
+return ISO_FORA.test(t) || ud.mid !== 'edit';
+}
 function instVistaFundo(m) {
 var ud = m && m.userData; if (!ud) return false;
 if (ud.mid === 'edit' && ud.expressID != null && famComPontoHidro()[String(ud.expressID)]) return false;

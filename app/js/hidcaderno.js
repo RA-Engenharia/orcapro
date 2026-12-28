@@ -837,6 +837,7 @@
     var fm = { polys: polys, segs: segs };
     D.add('<g clip-path="url(#' + clipId + ')">');   /* HIDRO-3D: o tubo que sai do recorte é cortado na caixa do ambiente */
     if (!fotoP) II.formasPlanta(D, cc, d.trs, s, ox, oy, fm);
+    II.marcarVistos(D, d.trs);
     D.add("</g>");
     /* a conferência vê só o que o recorte deixa aparecer: o tubo que sai da caixa do ambiente é cortado no desenho, e as cotas de locação ficam logo fora dela */
     var pBox = { x0: box.x0 * s + ox, x1: box.x1 * s + ox, z0: box.z0 * s + oy, z1: box.z1 * s + oy };

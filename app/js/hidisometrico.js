@@ -53,6 +53,7 @@
     fatoresGeral: [200, 160, 130, 100, 80, 60, 50, 40, 30, 25, 20, 18, 16, 14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3],   /* o isométrico GERAL (a rede inteira num desenho) desce mais: num lote de 30 m a casa toda não cabe a 10 mm/m */
     geral: { folga: 0.12, tol: 0.05, rNo: 0.55, rPonto: 0.8, rColuna: 5.2, hColuna: 2.4, tocoMin_m: 0.3, curtoMin_m: 0.8, compNome_m: 0.8, setaMin_m: 1.2, passos: 36 },   /* folga/tol: a mesma caixa do caderno (js/hidcaderno.js dadosAmbiente); tocoMin_m: pedaço menor que isto só leva rótulo quando muda o DN; passos: lados do círculo da caixa d'água */
     ancoras: [0.5, 0.35, 0.65, 0.2, 0.8],                 /* posições (fração do trecho) onde o rótulo tenta ficar, em ordem de preferência */
+    contAmb_m: 1,                                         /* até onde o tubo que sai da caixa do cômodo ainda é o isométrico DELE (critério de apresentação RA, não é norma) */
     ancorasCurtas: [0.5, 0.3, 0.7], meio: 0.5, arrPos: 0.4,
     h: 2.5, hPeq: 2.1,                                    /* altura de letra: rótulos e anotações menores (padrão RA: cota/nota 2,5) */
     larg: 0.72,                                           /* largura de letra por altura, reserva se o medidor da casa não carregar */
@@ -67,7 +68,7 @@
     coladoPonto: 3,                                       /* hid:ok texto a menos disto (mm) do ponto conta como "colado" nele (a chamada do ponto pode passar junto) */
     chamadaMin: 4,                                        /* a partir desta distância o rótulo ganha chamada */
     margem: 8,
-    cotaOff: 4.2, cotaExt: 1.2, cotaTique: 1.1, cotaMin: 0.15,   /* linha de cota: afastamento, prolongamento, traço oblíquo, trecho mínimo (m) */
+    cotaOff: 4.2, cotaExt: 1.2, cotaTique: 1.1, cotaMin: 0.15, cotaJunta: 2.5, cotaPasso: 3.5, cotaParalela: 0.1,   /* linha de cota: afastamento, prolongamento, traço oblíquo, trecho mínimo (m); duas linhas de cota a menos de cotaJunta (mm) se confundem e a nova se afasta cotaPasso */
     arrComp: 2.6, arrLarg: 0.9,                           /* seta de sentido */
     arrMinM: 0.5, arrEspaco: 25,                          /* 15/11/2026 (Rogério: setas coladas, poluindo): UMA seta por trecho, só em trecho de ao menos 0,5 m, e no mínimo 25 mm de papel entre duas setas */
     rJoelho: 0.7, rTe: 1.0, rPonto: 1.1, rBalaoMin: 3.2,
@@ -180,7 +181,7 @@
     /* fase 2 e F3: água quente (como a fria), pluvial (como o esgoto: declividade) e incêndio (trechos da rede de hidrantes) */
     arr(S.agua_quente && S.agua_quente.trechos).forEach(function (t) {
       var o = ix.agua_quente[t.id];
-      if (!o) ix.agua_quente[t.id] = { dn: t.dn, dnModelo: t.dnModelo, vazao_ls: t.vazao_ls, status: t.status, pDe: t.pDe };
+      if (!o) ix.agua_quente[t.id] = { dn: t.dn, dnModelo: t.dnModelo, vazao_ls: t.vazao_ls, status: t.status, pressaoMontante_kpa: t.pressaoMontante_kpa, pressaoJusante_kpa: t.pressaoJusante_kpa, pDe: t.pDe };
       else if (t.dn > o.dn) o.dn = t.dn;
     });
     arr(S.pluvial && S.pluvial.trechos).forEach(function (t) {
@@ -417,11 +418,26 @@
         var mx = (t.p1.x + t.p2.x) / 2, mz = (t.p1.z + t.p2.z) / 2, a = null, pT = pvsI.length ? pavDoTrecho(t) : null;
         amb.forEach(function (q) { if (!a && mx >= q.x0 - K.eps && mx <= q.x1 + K.eps && mz >= q.z0 - K.eps && mz <= q.z1 + K.eps && (q.pavCota == null || pT == null || Math.abs(num(q.pavCota, 0) - pT) < 0.01)) a = q; });
         if (!a) { sem.push(t); return; }
-        if (!porAmb[a.id]) { porAmb[a.id] = { nome: a.nome || a.id, trechos: [] }; ordem.push(a.id); }
+        if (!porAmb[a.id]) { porAmb[a.id] = { nome: a.nome || a.id, trechos: [], amb: a }; ordem.push(a.id); }
         porAmb[a.id].trechos.push(t);
       });
+      /* ⚠ 28/12/2026 (casa de referência, HID-03: o quadro "ESGOTO - FORA DOS AMBIENTES" era quatro pedaços de 30 cm soltos): o que acaba de sair pela parede é CONTINUAÇÃO do cômodo. O
+         trecho sem cômodo que encosta num cômodo (direto ou por outro que já foi para ele) e não se afasta mais que K.contAmb_m da caixa dele vai para o isométrico dele. */
+      var levou = sem.length > 0, ganhou = {};
+      function junto(a, b) { return dist3(a.p1, b.p1) <= K.tolNo_m || dist3(a.p1, b.p2) <= K.tolNo_m || dist3(a.p2, b.p1) <= K.tolNo_m || dist3(a.p2, b.p2) <= K.tolNo_m; }
+      function perto(t, q) { return [t.p1, t.p2].every(function (p) { return p.x >= q.x0 - K.contAmb_m && p.x <= q.x1 + K.contAmb_m && p.z >= q.z0 - K.contAmb_m && p.z <= q.z1 + K.contAmb_m; }); }
+      function levar(t) {
+        var dest = null;
+        ordem.forEach(function (id) { var g = porAmb[id]; if (!dest && perto(t, g.amb) && g.trechos.some(function (u) { return junto(t, u); })) dest = id; });
+        if (dest == null) return true;
+        porAmb[dest].trechos.push(t); ganhou[dest] = 1; levou = true; return false;
+      }
+      while (levou) { levou = false; sem = sem.filter(levar); }
+      Object.keys(ganhou).forEach(function (id) { porAmb[id].trechos.sort(function (a, b) { return trs.indexOf(a) - trs.indexOf(b); }); });   /* a ordem da rede: numeração e rótulos não mudam de lugar */
       var out = ordem.map(function (id) { return porAmb[id]; });
-      if (sem.length && !opcoes.semFora) out.push({ nome: "Fora dos ambientes", trechos: sem });   /* semFora: quem pede já desenha o resto no isométrico geral */
+      /* o que sobrou fora e é curto demais para se ler não vira quadro — só quando quem pede garante que a planta mostra esse tubo (opcoes.foraMin_m) */
+      var mFora = sem.reduce(function (m, t) { return m + dist3(t.p1, t.p2); }, 0);
+      if (sem.length && !opcoes.semFora && !(mFora < num(opcoes.foraMin_m, 0))) out.push({ nome: "Fora dos ambientes", trechos: sem });   /* semFora: quem pede já desenha o resto no isométrico geral */
       return out;
     }
     var idx = {}; trs.forEach(function (t, i) { idx[t.id] = i; });
@@ -879,6 +895,18 @@
           }
           var sd = contaLado(1) <= contaLado(-1) ? 1 : -1, off = K.cotaOff * sd;
           var a2 = [pr.a[0] + nx * off, pr.a[1] + ny * off], b2 = [pr.b[0] + nx * off, pr.b[1] + ny * off];
+          /* ⚠ 28/12/2026 (A3, esgoto de um banheiro): o tubo de ventilação corre junto do de esgoto e as duas cotas saíam uma por cima da outra ("40" e "43" numa linha dupla). A nova vai um passo para fora. */
+          var vezes = 0;
+          function sobreOutra() {
+            return L.some(function (q) {
+              if (q.tipo !== "cota") return false;
+              var dqx = q.x2 - q.x1, dqy = q.y2 - q.y1, lq = Math.sqrt(dqx * dqx + dqy * dqy) || 1, vx = dqx / lq, vy = dqy / lq;
+              if (Math.abs(vx * uy - vy * ux) > K.cotaParalela) return false;
+              var mx = (a2[0] + b2[0]) * K.meio - q.x1, my = (a2[1] + b2[1]) * K.meio - q.y1, ao = mx * vx + my * vy;
+              return Math.abs(mx * vy - my * vx) < K.cotaJunta && ao > -Ld * K.meio && ao < lq + Ld * K.meio;
+            });
+          }
+          while (vezes++ < 2 && sobreOutra()) { off += K.cotaPasso * sd; a2 = [pr.a[0] + nx * off, pr.a[1] + ny * off]; b2 = [pr.b[0] + nx * off, pr.b[1] + ny * off]; }   // hid:ok dois passos bastam: ventilação e esgoto
           L.push({ x1: a2[0], y1: a2[1], x2: b2[0], y2: b2[1], camada: "HID-COTA", tipo: "cota", trecho: t.id, pena: K.penas.cota });
           [[pr.a, a2], [pr.b, b2]].forEach(function (e) {
             var ex = e[1][0] - e[0][0], ey = e[1][1] - e[0][1], el = Math.sqrt(ex * ex + ey * ey) || 1;

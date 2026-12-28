@@ -804,7 +804,7 @@
   function chuvBraco(mt, yc, zc, r, q) { tubo(mt, [[0, 0, 0.004], [0, 0, zc], [0, yc, zc]], r, q.n + 2, { rc: 0.045, arco: q.arco + 2, up: [1, 0, 0] }); }
   function chuvDocol(P, q) {
     var partes7 = null, n = Math.round(P.des), L = P.L, H = P.H, A = P.P, N = q.R, fino = q.N > 20, k;
-    var cor = n === 12 ? "Polietileno azul" : (n === 13 ? "Pintura automotiva vermelha" : (n === 14 ? "Equipamento preto" : (n === 15 ? "Equipamento verde" : CROMO)));
+    var cor = n === 12 ? "Plástico azul" : (n === 13 ? "Pintura automotiva vermelha" : (n === 14 ? "Equipamento preto" : (n === 15 ? "Equipamento verde" : CROMO)));
     var mt = parte("metais", "Braço e ducha", cor), fg = parte("canopla", "Flange de apoio", cor, true), cr = parte("crivo", "Face do crivo", PRETO), bk = parte("bicos", "Bicos do crivo", ESCURO);
     var R = L / 2, zc = A - R, yf = -H;
     /* cabeça quadrada de cantos retos (Square) ou redondos (Fiji): espessura e, centro em z */
@@ -4234,6 +4234,11 @@
   /* a cota do furo (m acima do fundo da caixa) em que a flange do adaptador CABE: raio da flange + folga, de 5 em 5 mm, nunca menos que os 3 cm de sempre.
      O Traçar (js/hidbarrilete.js) grava essa cota em Y_saida; com o furo a 3 cm a flange do DN 50 (Ø 97) atravessaria a laje. */
   function cotaFuro(dn) { return Math.max(0.03, Math.ceil((cotasAdaptador(dn).B / 2 + 6) / 5) * 5 / 1000); }
+  /* a cota da ENTRADA (28/12/2026, o Rogério: "o nível da caixa d'água está ficando muito baixo"): o manual técnico da caixa Fortlev desenha a entrada encostada na tampa, com a boia
+     15 cm abaixo dela. O furo a 86 % do corpo roubava 5 cm de água na caixa de 1000 L. Agora: a borda do corpo menos o que a flange precisa, nunca menos de 5 cm. */
+  function cotaEntrada(corpo, dn) { return Math.max(corpo * 0.86, corpo - Math.max(0.05, cotaFuro(dn))); }   // hid:ok m; 0,86 = a proporção antiga, que fica nas caixas em que ela já é mais alta
+  /* no TANQUE a parede reta acaba a 78 % da altura e a entrada é furada na ALÇA, no alto da cúpula: 86 % da altura total, medido na figura 7 do Manual Técnico Tanque Fortlev (pág. 7) */
+  function cotaEntradaTanque(altura, dn) { return Math.max(altura * 0.93 * 0.86, Math.min(altura * 0.857, altura - cotaFuro(dn))); }   // hid:ok proporção da figura; 0,93 × 0,86 = a altura antiga
   function estrela(m, c, ax, s0, s1, r, n, fundo) {   /* corpo com nervuras (porca): raio alternado entre r e r·fundo */
     var b = baseDe(ax), u = b[0], w = b[1], an = [s0, s1].map(function (h) {
       var pts = [], j, nn = n * 4;
@@ -4347,40 +4352,167 @@
     return corpo.slice(0, pf.length);
   }
 
+  /* ---------- MARCA FORTLEV em letra de verdade (28/12/2026) — o contorno vetorial do logotipo no próprio Mini Catálogo Fortlev Rev. Out-25 (rodapé), em milésimos da largura.
+     ⚠ É MALHA, não textura: com a letra genérica na placa a marca saía em Arial, sumia na folha vetorial e virava borrão de perto. A letra é fatiada em tiras verticais
+     (par-ímpar resolve o miolo do O e do R) e cada tira assenta na parede curva. raio(y) = raio da parede; o texto olha para +Z */
+  var LOGO_FORTLEV = [[[0, 5], [0, 165], [107, 165], [107, 123], [58, 123], [58, 104], [101, 104], [101, 63], [57, 63], [57, 5]],
+    [[201, 55], [211, 57], [219, 63], [224, 69], [227, 84], [223, 100], [219, 106], [211, 112], [201, 114], [190, 112], [182, 106], [178, 100], [175, 84], [178, 69], [182, 63], [190, 57]],
+    [[286, 84], [283, 62], [274, 42], [261, 25], [243, 11], [223, 3], [201, 0], [179, 3], [158, 11], [133, 33], [122, 52], [116, 73], [116, 96], [122, 117], [133, 136], [149, 152], [158, 158], [179, 166], [201, 169], [223, 166], [243, 158], [261, 144], [274, 127], [283, 107]],
+    [[302, 5], [302, 165], [372, 165], [395, 163], [416, 154], [432, 137], [438, 115], [434, 94], [423, 78], [407, 69], [447, 5], [383, 5], [356, 56], [356, 5]], [[356, 92], [372, 93], [382, 101], [383, 107], [382, 115], [372, 123], [356, 124]],
+    [[479, 5], [536, 5], [536, 114], [569, 114], [569, 165], [447, 165], [447, 114], [479, 114]], [[556, 5], [599, 165], [642, 165], [607, 35], [674, 35], [666, 5]],
+    [[683, 5], [726, 165], [842, 165], [834, 136], [761, 136], [752, 101], [818, 101], [811, 70], [744, 70], [734, 34], [807, 34], [799, 5]], [[868, 5], [850, 165], [889, 165], [903, 45], [959, 165], [1000, 165], [918, 5]]];
+  function logoFortlev(partes, raio, y, L, q, giro, mapa) {   /* mapa(a, h, fundo) → ponto: a letra numa face que não é a parede redonda (a tampa do flutuador) */
+    var p = parte("logo", "Marca Fortlev", BRANCO), m = p.m,   /* sem "acessório": assim ela não se junta à torneira de boia, que também é branca, e quem desenha pode separá-la (partes: ["logo"]) */
+      xs = {}, s = L / 1000, longe = q.N <= 14, passo = q.N > 20 ? 40 : 100, i, k, x0, x1, tiras = [], lados = {};
+    var lt = longe ? LOGO_FORTLEV.map(function (c) { return c.length > 14 ? c.filter(function (v, j) { return !(j % 3); }) : c; }) : LOGO_FORTLEV;
+    lt.forEach(function (c) { c.forEach(function (v) { xs[v[0]] = 1; }); }); for (i = 0; i <= 1000; i += passo) xs[i] = 1;
+    xs = Object.keys(xs).map(Number).sort(function (a, b) { return a - b; });
+    function P3(x, h, fundo) { if (mapa) return mapa((x - 500) * s, (h - 84.5) * s, fundo); var yy = y + (h - 84.5) * s, r = raio(yy) + (fundo ? -0.001 : 0.0016), t = (x - 500) * s / r + (giro || 0); return [Math.sin(t) * r, yy, Math.cos(t) * r]; }
+    for (i = 1; i < xs.length; i++) {
+      x0 = xs[i - 1]; x1 = xs[i]; var cs = [];
+      lt.forEach(function (c) { for (k = 0; k < c.length; k++) { var a = c[k], b = c[(k + 1) % c.length]; if (Math.min(a[0], b[0]) <= x0 && Math.max(a[0], b[0]) >= x1) { var g = (b[1] - a[1]) / (b[0] - a[0]); cs.push([a[1] + (x0 - a[0]) * g, a[1] + (x1 - a[0]) * g]); } } });
+      cs.sort(function (a, b) { return a[0] + a[1] - b[0] - b[1]; });
+      for (k = 0; k + 1 < cs.length; k += 2) { var q4 = [x0, cs[k], x1, cs[k + 1]]; tiras.push(q4); [[x0, 0], [x1, 1]].forEach(function (e) { var ch = e[0] + "|" + q4[1][e[1]].toFixed(3) + "|" + q4[3][e[1]].toFixed(3); lados[ch] = (lados[ch] || 0) + 1; }); }
+    }
+    tiras.forEach(function (t) {   /* cada tira é uma placa de 2,6 mm com o fundo dentro da parede; o lado que encosta na tira vizinha não é desenhado: a letra é um sólido fechado só */
+      var b0 = m.v.length / 3; [0, 1].forEach(function (z) { [P3(t[0], t[1][0], z), P3(t[2], t[1][1], z), P3(t[2], t[3][1], z), P3(t[0], t[3][0], z)].forEach(function (v) { m.v.push(v[0], v[1], v[2]); }); });
+      m.f.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3, b0 + 4, b0 + 6, b0 + 5, b0 + 4, b0 + 7, b0 + 6);
+      for (var j = 0; j < 4; j++) { var n = (j + 1) % 4, e = j === 1 ? 1 : 0; if ((j === 1 || j === 3) && lados[t[e * 2] + "|" + t[1][e].toFixed(3) + "|" + t[3][e].toFixed(3)] > 1) continue; m.f.push(b0 + j, b0 + 4 + j, b0 + 4 + n, b0 + j, b0 + 4 + n, b0 + n); }
+    });
+    partes.push(p); return p;
+  }
+  /* a malha de torno/loft (lista corrida, em metros) com o vinco e a sombra de contato das peças feitas da foto. Os anéis repetidos da aresta viva são soldados: quem decide a quina é o ângulo */
+  function vincarParte(p, graus) {
+    var m = p.m, v = [], f = [], ch = {}, de = [], i, k;
+    for (i = 0; i < m.v.length; i += 3) { k = Math.round(m.v[i] * 1e5) + "," + Math.round(m.v[i + 1] * 1e5) + "," + Math.round(m.v[i + 2] * 1e5); if (ch[k] == null) { ch[k] = v.length; v.push([m.v[i] * 1000, m.v[i + 1] * 1000, m.v[i + 2] * 1000]); } de.push(ch[k]); }
+    for (i = 0; i < m.f.length; i += 3) { var a = de[m.f[i]], b = de[m.f[i + 1]], c = de[m.f[i + 2]]; if (a !== b && b !== c && a !== c) f.push([a, b, c]); }
+    k = PF().vincar({ v: v, f: f }, graus); p.m = { v: k.pos, f: k.idx }; p.foto = true;
+  }
+  /* ---------- CAIXA D'ÁGUA de polietileno Fortlev (28/12/2026, pedido 231: "está ficando feia demais, o que dá para fazer mais realista?") ----------
+     COTAS da ficha (Mini Catálogo Rev. Out-25, p. 5): A altura com tampa, B sem tampa, C Ø com tampa, D Ø sem tampa, E Ø da base.
+     FORMA: o desenho vetorial da mesma página (raios e nervuras, em fração de C/2), a foto dela e a da capa do manual técnico (alturas das três faixas), e a figura 8 do manual
+     (a aba da tampa por fora da borda, com a trava).
+     ⚠ D é o Ø da BORDA do corpo, que fica escondida debaixo da aba da tampa; a PAREDE é mais estreita (0,92 de C no desenho e nas duas fotos). Com a parede em D a caixa saía sem o
+     beiral da tampa e com 8 a 11 % de água a mais. Medido nos 14 tamanhos (tools/test-hid-caixa-foto.js): até a borda cabem de 97 a 121 % do volume nominal; com a parede em D eram de 107 a 131 %.
+     Devolve o perfil da parede de fora: os furos e a marca assentam nele. */
+  var CXF = {
+    parede: 0.92, y1: 0.25, y2: 0.785, r1a: 0.11, r1b: 0.29, r2a: 0.65, r2b: 0.85, h: 0.018, desce: 0.0395,   /* corpo: raio da parede, altura dos dois degraus (de B), raios antes e depois deles */
+    aba: 0.052, abaTopo: 0.062, anel: 0.076,   /* tampa: a faixa a prumo da aba, a quina dela e o anel, acima da borda de baixo da aba (de C/2) */
+    larg: 0.0365, miolo: 0.182, degrau: 0.175, nerv: 0.886, nervH: 0.3, pe: 0.947, calha: 0.3, saida: 7   /* nervura: meia largura; miolo plano; rebaixo do pano (da altura da tampa); fim do topo e altura ali; fim do corte; quanto o pano sobe para a nervura; saída do molde (graus) */
+  };
+  /* a TAMPA pelas superfícies de verdade, como a foto da capa do manual e o desenho da p. 5 mostram: o miolo e o topo das dez nervuras são planos e de quina viva; entre duas nervuras o pano é uma calha
+     rasa, mais baixa; a ponta da nervura é cortada por um cone (a parte clara da foto) que morre no anel, e o encontro do cone com a calha é o arco que se abre no pé. Assim a quina sai igual na foto e no
+     vetor da prancha, com menos triângulos que o torno com nervuras por cima, que ainda deixava a nervura arredondada. No setor, x anda do centro para fora no meio do pano e t é a distância desse meio. */
+  function tampaFortlev(m, g, perto, medio) {
+    var Rc = g.Rc, A = g.A, ya = g.ya, hd = A - ya, X = CXF, NS = perto ? 8 : 4, N = NS * 10, GA = Math.PI / 10, nc = perto ? 4 : medio ? 2 : 1, nr = perto ? 4 : medio ? 2 : 1, i, j, k, z;   /* 36° por setor: o torno tem NS lados em cada um, e a última fileira do cone cai nos vértices dele */
+    function pt(x, y, w0) { m.v.push(x, y, w0); return m.v.length / 3 - 1; }
+    function tri(a, b, c) { m.f.push(a, b, c); }
+    function tira(p, q) { for (var n = 0; n + 1 < p.length; n++) { tri(p[n], p[n + 1], q[n + 1]); tri(p[n], q[n + 1], q[n]); } }
+    var w = X.larg * Rc, cg = Math.cos(GA), sg = Math.sin(GA), hN = X.nervH * hd, rN = X.nerv * Rc, rP = X.pe * Rc, xM = X.miolo * Rc, tM = xM * sg / cg - w / cg;
+    /* do fundo (escondido no corpo) até o anel: fundo, trava, aba, anel */
+    var an = g.perfil.concat([[rP, ya]]).map(function (r) { var l = []; for (j = 0; j < N; j++) { var t = Math.PI / 2 + TAU * j / N; l.push(pt(r[0] * Math.cos(t), r[1], r[0] * Math.sin(t))); } return l; }), c0 = pt(0, g.perfil[0][1], 0), fora = an[an.length - 1];
+    for (j = 0; j < N; j++) { k = (j + 1) % N; tri(c0, an[0][j], an[0][k]); for (i = 1; i < an.length; i++) { tri(an[i - 1][j], an[i][k], an[i - 1][k]); tri(an[i - 1][j], an[i][j], an[i][k]); } }
+    function cone(r) { return ya + hN * (rP - r) / (rP - rN); }
+    function pano(x, t) { var y0 = A - X.degrau * hd; return y0 - (y0 - ya) * (x - xM) / (rP - xM) + X.calha * (hd / (0.2136 * Rc)) * t * t / Rc; }
+    function beira(s) { return [cg * s + sg * w, sg * s - cg * w]; }   /* a beira da nervura, à distância s do centro */
+    function meia(fn, a0, b0) { for (var n = 0; n < 40; n++) { var c = (a0 + b0) / 2; if (fn(c) > 0) a0 = c; else b0 = c; } return (a0 + b0) / 2; }
+    /* onde o cone encontra a calha: no pé da nervura (sP) e no arco, do pé ao meio do pano */
+    var s0 = (xM - sg * w) / cg, s1 = Math.sqrt(rN * rN - w * w), sP = meia(function (s) { var p = beira(s); return cone(Math.sqrt(s * s + w * w)) - pano(p[0], p[1]); }, s1, Math.sqrt(rP * rP - w * w)), pP = beira(sP), fP = Math.atan2(pP[1], pP[0]), arco = [];
+    for (j = 0; j <= nc; j++) (function (fi) { var r = j === 0 ? rP : j === nc ? Math.sqrt(sP * sP + w * w) : meia(function (r0) { return cone(r0) - pano(r0 * Math.cos(fi), r0 * Math.sin(fi)); }, rN, rP); arco.push([r * Math.cos(fi), r * Math.sin(fi), j === 0 ? ya : cone(r)]); })(fP * j / nc);
+    var ro = nc > 1 ? Math.min(0.016 * Rc, tM * 0.8) : 0, tg = Math.tan(X.saida * Math.PI / 180), ch = perto ? 0.0032 * Rc : 0, col = [], setor = [];   /* de perto a quina tem um quebra-canto de 2,5 mm: é a linha clara da foto */
+    for (j = -nc; j <= nc; j++) col.push({ v: (j < 0 ? -1 : 1) * arco[Math.abs(j)][1] / pP[1], x: arco[Math.abs(j)][0], y: arco[Math.abs(j)][2] });
+    var n2 = col.length, s0r = s0 + ro / cg;
+    function faz(k) {
+      var be = Math.PI / 2 + GA * (2 * k + 1), cb = Math.cos(be), sb = Math.sin(be), S = { mi: [], ld: [[], []], fim: [] }, M2 = [], q1 = [], g0 = [], i, j;
+      function P(x, t, y) { return pt(cb * x - sb * t, y, sb * x + cb * t); }
+      /* a parede do miolo: em cima, no quebra-canto e embaixo (1ª fileira do pano) */
+      col.forEach(function (c, z) {
+        var t = c.v * tM, d = Math.max(0, Math.abs(t) - (tM - ro)), x = xM + (ro ? ro - Math.sqrt(Math.max(0, ro * ro - d * d)) : 0), nx = ro ? Math.sqrt(Math.max(0, ro * ro - d * d)) / ro : 1, nt = ro ? -(t < 0 ? -1 : 1) * d / ro : 0; if (z === 0 || z === n2 - 1) { nx = 0.7; nt = z ? -0.7 : 0.7; }
+        var af = (A - ch - pano(x, t)) * tg, xb = x + nx * af, tb = t + nt * af;
+        S.mi.push(P(x - nx * ch, t - nt * ch, A)); if (ch) q1.push(P(x, t, A - ch)); g0.push([xb, tb]);
+      });
+      /* as beiras das duas nervuras, em nr trechos, e o pano entre elas */
+      var fila = [g0.map(function (p) { return P(p[0], p[1], pano(p[0], p[1])); })], qb = [[], []];
+      for (i = 1; i <= nr; i++) {
+        var l = [], sI = s0r + (sP - s0r) * i / nr, pI = beira(sI), yT = Math.min(A - (A - ya - hN) * (sI - s0r) / (s1 - s0r), cone(Math.sqrt(sI * sI + w * w))), hI = pano(pI[0], pI[1]), af = i < nr ? Math.max(0, yT - ch - hI) * tg : 0, pb = [pI[0] + sg * af, pI[1] - cg * af];
+        for (j = 0; j < n2; j++) { var c = col[j]; if (i === nr) l.push(P(c.x, c.v * pP[1], c.y)); else { var t2 = c.v * pb[1], x2 = pb[0] + (c.x - pP[0]) * i / nr; l.push(P(x2, t2, pano(x2, t2))); } }
+        if (i < nr) [1, -1].forEach(function (sn, L) { S.ld[L].push(P(pI[0] - sg * ch, sn * (pI[1] + cg * ch), yT)); if (ch) qb[L].push(P(pI[0], sn * pI[1], yT - ch)); });
+        fila.push(l);
+      }
+      for (i = 1; i <= nr; i++) for (j = 0; j + 1 < n2; j++) { tri(fila[i - 1][j], fila[i - 1][j + 1], fila[i][j + 1]); tri(fila[i - 1][j], fila[i][j + 1], fila[i][j]); }
+      /* o fim do topo da nervura (onde o cone começa) e o pé */
+      [1, -1].forEach(function (sn, L) {
+        var p1 = beira(s1), pe = L ? 0 : n2 - 1; S.ld[L].push(P(p1[0] - sg * ch, sn * (p1[1] + cg * ch), ya + hN)); var qf = ch ? P(p1[0], sn * p1[1], ya + hN - ch) : null, pePt = fila[nr][pe];
+        var cima = [S.mi[pe]].concat(S.ld[L], [pePt]), quina = ch ? [q1[pe]].concat(qb[L], [qf, pePt]) : null, baixo = []; for (i = 0; i <= nr; i++) baixo.push(fila[i][pe]);
+        function liga(p, q) { /* fileiras de cima para baixo, com um ponto a mais em cima (o fim do topo) */ var a = p, b = q; if (a.length > b.length) b = b.slice(0, -1).concat([b[b.length - 1], b[b.length - 1]]); for (var n = 0; n + 1 < a.length; n++) { var t1 = [a[n], a[n + 1], b[n + 1]], t2 = [a[n], b[n + 1], b[n]]; [t1, t2].forEach(function (t) { if (t[0] !== t[1] && t[1] !== t[2] && t[0] !== t[2]) { if (L) tri(t[0], t[2], t[1]); else tri(t[0], t[1], t[2]); } }); } }
+        if (ch) { liga(cima, quina); liga(quina, baixo); } else liga(cima, baixo);
+        S.topo = S.topo || []; S.topo[L] = cima.slice(0, -1);
+      });
+      if (ch) { for (j = 0; j + 1 < n2; j++) { tri(S.mi[j], S.mi[j + 1], q1[j + 1]); tri(S.mi[j], q1[j + 1], q1[j]); tri(q1[j], q1[j + 1], fila[0][j + 1]); tri(q1[j], fila[0][j + 1], fila[0][j]); } } else for (j = 0; j + 1 < n2; j++) { tri(S.mi[j], S.mi[j + 1], fila[0][j + 1]); tri(S.mi[j], fila[0][j + 1], fila[0][j]); }
+      S.fim = fila[nr]; setor.push(S);
+    }
+    for (k = 0; k < 10; k++) faz(k);
+    /* por cima: o miolo, o topo das nervuras e o cone da ponta, que termina nos vértices do anel */
+    var cM = pt(0, A, 0), roda = []; setor.forEach(function (c) { roda = roda.concat(c.mi); });
+    for (i = 0; i < roda.length; i++) tri(cM, roda[(i + 1) % roda.length], roda[i]);
+    function nervura(k) {
+      var a = setor[k], b = setor[(k + 1) % 10], an0 = Math.PI / 2 + GA * 2 * (k + 1), ta = a.topo[0], tb = b.topo[1], i, z, n = ta.length - 1;
+      function ang(v) { var t = Math.atan2(m.v[v * 3 + 2], m.v[v * 3]) - an0; while (t < -Math.PI) t += TAU; while (t > Math.PI) t -= TAU; return t; }
+      for (i = 0; i + 1 < n; i++) { tri(ta[i], tb[i], tb[i + 1]); tri(ta[i], tb[i + 1], ta[i + 1]); }
+      var ant = null, lados = [[ta[n], tb[n]]]; for (j = nc; j >= 1; j--) lados.push([a.fim[nc + j], b.fim[nc - j]]);
+      lados.forEach(function (d, h) {
+        var l = [d[0]], p = d[0] * 3, q = d[1] * 3, r = Math.sqrt(m.v[p] * m.v[p] + m.v[p + 2] * m.v[p + 2]), t0 = ang(d[0]);
+        for (z = 1; z < NS; z++) { var t = z / NS; if (!h) l.push(pt(m.v[p] * (1 - t) + m.v[q] * t, m.v[p + 1], m.v[p + 2] * (1 - t) + m.v[q + 2] * t)); else l.push(pt(Math.cos(an0 + t0 * (1 - 2 * t)) * r, m.v[p + 1], Math.sin(an0 + t0 * (1 - 2 * t)) * r)); }
+        l.push(d[1]);
+        if (!h) { for (z = 0; z < NS; z++) tri(ta[n - 1], l[z + 1], l[z]); tri(ta[n - 1], tb[n - 1], d[1]); } else tira(ant, l);
+        ant = l;
+      });
+      var ult = []; for (z = 0; z <= NS; z++) ult.push(fora[(NS * (k + 0.5) + z) % N]); tira(ant, ult);
+    }
+    for (k = 0; k < 10; k++) nervura(k);
+  }
+  function caixaFortlev(co, ta, d, q) {
+    var perto = q.N > 20, medio = q.N > 14, A = d.A, B = d.B, Rc = d.C / 2, Rl = Math.min(d.D / 2, Rc - 0.004), Rb = d.E / 2, u = Rc / 0.76, NC = perto ? 72 : medio ? 48 : 28, i, k;
+    var rk = Math.max(Rc * CXF.parede, Rb * 1.04), dt = rk - Rb, rf = 0.026 * u, ys = B - CXF.desce * Rc;
+    function R(f) { return Rb + dt * f; }
+    /* as três faixas, cada uma saindo da de baixo por um degrau: a face de baixo do degrau é quase plana (é ela que faz a linha escura da foto) e a quina é arredondada */
+    var pf = [[Rb - rf, 0]], na = perto ? 4 : medio ? 2 : 1;
+    for (i = 1; i <= na; i++) { var a = Math.PI / 2 * i / na; pf.push([Rb - rf + rf * Math.sin(a), rf * (1 - Math.cos(a))]); }
+    function degrau(y, fa, fb) {
+      var r0 = R(fa), r1 = R(fb), h = CXF.h * u; pf.push([r0, y - h * 0.5]);
+      if (perto) pf.push([r0 + (r1 - r0) * 0.7, y - h * 0.3], [r0 + (r1 - r0) * 0.93, y - h * 0.02], [r1, y + h * 0.5]); else if (medio) pf.push([r0 + (r1 - r0) * 0.8, y - h * 0.25], [r1, y + h * 0.4]); else pf.push([r1, y + h * 0.5]);
+    }
+    degrau(B * CXF.y1, CXF.r1a, CXF.r1b); degrau(B * CXF.y2, CXF.r2a, CXF.r2b); var parede = pf.concat([[rk, B]]);
+    /* a borda: a parede vira para fora e desce num gancho curto, debaixo da aba da tampa (figura 8) */
+    if (medio) pf.push([rk, B - 0.022 * u], [rk + 0.012 * u, B - 0.007], [Rl - 0.006, B - 0.007], [Rl - 0.005, ys + 0.008 * u], [Rl, ys + 0.008 * u], [Rl, B - 0.005], [Rl - 0.005, B], [0, B]); else pf.push([rk, B], [0, B]);
+    torno(co, pf, NC, { c: [0, 0, 0] });
+    /* a TAMPA: a aba desce por fora da borda, com a trava por dentro (o degrau que passa por baixo do gancho); depois o anel e, por cima, a tampaFortlev */
+    var ya = ys + CXF.anel * Rc, yt = ys + CXF.abaTopo * Rc, yv = ys + CXF.aba * Rc, e = Math.min(0.004, (Rc - Rl) * 0.8), ri = Rc - e;
+    var tp = medio ? [[Rl - 0.035 * u, B - 0.004], [Rl - 0.035 * u, ya - 0.012 * Rc - e], [Rc * 0.945, yt - e], [Rc * 0.97, yv + (yt - yv) * 0.6 - e], [ri, yv - 0.003], [ri, ys + 0.006 * u], [Math.min(ri, Rl - 0.003), ys + 0.004 * u], [ri, ys]] : [[Rl - 0.035 * u, B - 0.004], [Rc * 0.98, ys]];
+    tp = tp.concat(perto ? [[Rc - 0.0015, ys], [Rc, ys + 0.003], [Rc * 0.998, yv], [Rc * 0.9955, yv + (yt - yv) * 0.7], [Rc * 0.988, yt]] : [[Rc, ys], [Rc * 0.998, yv], [Rc * 0.988, yt]]);
+    tampaFortlev(ta, { perfil: tp, ya: ya, A: A, Rc: Rc }, perto, medio);
+    return parede;
+  }
+
   /* ---------- reservatório de polietileno — Fortlev caixa d'água 1000 L (Manual Técnico 2020, pág. 3) ----------
-     Cotas da ficha: A altura com tampa, B sem tampa, C Ø com tampa, D Ø sem tampa, E Ø da base (1000 L: 0,97 /
-     0,76 / 1,52 / 1,51 / 1,16 m). Perfil medido no desenho: faixa de base até 0,24·B com degrau, corpo cônico
-     com degrau a 0,5·B, colarinho de 0,11·B no alto, aba da tampa de 42 mm em C e tampa cônica com 8 nervuras e
-     tampão central. Sem as cotas B/D/E no tipo, valem as proporções do 1000 L (a conferir). */
+     Cotas da ficha: A altura com tampa, B sem tampa, C Ø com tampa, D Ø sem tampa, E Ø da base (1000 L: 0,97 / 0,76 / 1,52 / 1,51 / 1,16 m). A forma do corpo e da
+     tampa é a caixaFortlev, acima. Sem as cotas B/D/E no tipo, valem as proporções do 1000 L (a conferir). */
   function geoReservatorio(P, q) {
     var C = P.D, A = P.H, B = P.Hc > 0 ? P.Hc : A * 0.784, D = P.Dc > 0 ? P.Dc : C * 0.993, E = P.Db > 0 ? P.Db : C * 0.763;
-    var R = D / 2, Rb = E / 2, tipo = Math.round(P.tipo || 0), N = q.N + 8, partes = [], co = parte("corpo", "Reservatório", POLI), tp = parte("tampa", "Tampa", POLI);
-    function lr(h0, r0, h1, r1, h) { return r0 + (r1 - r0) * (h - h0) / (h1 - h0); }
-    var r27 = Rb * 1.07, r50 = R * 0.914, pf;
+    var R = D / 2, Rb = E / 2, tipo = Math.round(P.tipo || 0), N = q.N + 8, partes = [], co = parte("corpo", "Reservatório", POLI), tp = parte("tampa", "Tampa", POLI), qc = P.cj > 0 && q.N > 20 ? NIVEIS[1] : q;   /* no conjunto com motobomba (P.cj) o corpo e a tampa usam a malha média: a forma é a mesma, sem o quebra-canto de 2,5 mm */
+    var pf;
     if (tipo === 1 || tipo === 2) {
       B = P.Hc > 0 ? P.Hc : A * 0.93; R = C / 2;
       pf = tanqueFortlev(partes, co, P, q, R, A, N);
     } else {
-      pf = [[Rb, 0], [Rb + 0.005, 0.006], [Rb * 1.035, B * 0.235], [Rb * 1.06, B * 0.24, 1], [Rb * 1.06, B * 0.265], [r27, B * 0.27],
-        [lr(B * 0.27, r27, B * 0.5, r50, B * 0.495), B * 0.495], [R * 0.935, B * 0.505, 1], [R * 0.971, B * 0.885],
-        [R * 0.985, B * 0.89], [R, B * 0.905], [R, B - 0.004], [R * 0.95, B], [0, B]];
-      torno(co.m, pf, N, { c: [0, 0, 0] });
-      var hs = B + Math.min(0.042, (A - B) * 0.2), Rc = C / 2;
-      torno(tp.m, [[Rc - 0.004, B - 0.006], [Rc, B - 0.002], [Rc, hs - 0.003], [Rc - 0.004, hs], [R * 0.95, hs + 0.004], [R * 0.6, hs + (A - hs) * 0.42], [R * 0.12, A - (A - B) * 0.12], [R * 0.09, A - (A - B) * 0.12], [R * 0.085, A - 0.004], [R * 0.08, A], [0, A]], N, { c: [0, 0, 0] });
-      /* nervuras radiais da tampa */
-      for (var j = 0; j < 8; j++) {
-        var a = TAU * (j + 0.5) / 8, c = Math.cos(a), s = Math.sin(a), r0 = R * 0.14, r1 = R * 0.88;
-        var h0 = A - (A - B) * 0.14, h1 = hs + (A - hs) * 0.08;
-        tubo(tp.m, [[c * r0, h0, s * r0], [c * r1, h1, s * r1]], 0.012, 6, { rc: 0 });
-      }
-
+      pf = caixaFortlev(co.m, tp.m, { A: A, B: B, C: C, D: D, E: E }, qc);
     }
     if (tipo === 1 || tipo === 2) partes.unshift(co); else partes.unshift(co, tp);
     var pfC = pf;   /* o perfil da parede: paredeEm() lê daqui, e a marca precisa dele antes dos furos */
     /* CAIXA PARAMÉTRICA (14/11/2026): a marca do FABRICANTE no corpo, como nas outras famílias da R2 (decal) — só na caixa d'água de
        polietileno (tipo 0; todos os tipos da família são da ficha Fortlev, Mini Catálogo Rev. Out-25 p.5) e quando a família pede (P.mc). */
-    if (tipo === 0 && P.mc > 0) partes.push(decalCurvo("logo", "FORTLEV", "#FFFFFF", paredeEm, B * 0.7, R * 0.55, R * 0.55 * 0.17));   // hid:ok posição/tamanho do desenho
-    if (tipo === 2 && P.mc > 0) partes.push(decalCurvo("logo", "FORTLEV", "#FFFFFF", paredeEm, A * 0.5, R * 0.95, Math.min(R * 0.95 * 0.17, A * 0.2)));   // hid:ok na foto do Tanque Fortlev a marca ocupa metade do Ø, a meia altura
+    if (tipo === 0 && P.mc > 0) logoFortlev(partes, paredeEm, B * 0.557, C * 0.505, qc, P.lg > 0 ? Math.PI / 4 : 0);   // hid:ok posição e tamanho lidos na foto da p. 5
+    if (tipo === 2 && P.mc > 0) logoFortlev(partes, paredeEm, A * 0.5, R * 0.95, q);   // hid:ok na foto do Tanque Fortlev a marca ocupa metade do Ø, a meia altura
     /* conexões: adaptador com flange na saída (embaixo, lado +X) e na entrada (em cima, lado −X) */
     /* N23 (26/10/2026, referências Fortlev/Tigre do Rogério: "o nosso está saindo com 50 ou 60 mm"): o adaptador era desenhado com
        Ø 52 mm fixo em qualquer caixa. Agora o corpo e a flange seguem o DN que o Traçar automaticamente (js/hidbarrilete.js) grava na
@@ -4392,7 +4524,7 @@
        conector). A parede do corpo é cônica e curva: o RESSALTO PLANO do furo (as caixas de polietileno têm a face plana moldada) dá o assento
        da flange — sem ele, meia flange entraria na parede. */
     function adapt(dn, ang, y, r0, r1) {
-      var c = Math.cos(ang), s = -Math.sin(ang), k = cotasAdaptador(dn), rA = Math.max(k.od / 2000 * 1.08, Math.min(k.B / 2000, y)) + 0.004, rp = paredeEm(y), alto = Math.max(rp, paredeEm(y + rA * 0.8), paredeEm(Math.max(0.006, y - rA * 0.8)));
+      var c = Math.cos(ang), s = -Math.sin(ang), k = cotasAdaptador(dn), rA = Math.max(k.od / 2000 * 1.08, Math.min(k.B / 2000, y)) + 0.004, rp = Math.max(paredeEm(y), tipo === 2 && ang === Math.PI && y > A * 0.83 ? R * 0.926 : 0), alto = Math.max(rp, paredeEm(y + rA * 0.8), paredeEm(Math.max(0.006, y - rA * 0.8)));
       r0 = rp;
       var fl = Math.min(0.02, alto - r0) + 0.0015, rt0 = Math.min(rA, y);   // hid:ok o ressalto cobre a inclinação da parede atrás da flange, no máximo 2 cm (desenho)
       var fundo = 0.01 + rA * rA / (2 * r0); if (cil) fundo = Math.max(fundo, r0 - paredeEm(y + rA) + 0.01);   /* no ombro do tanque a parede foge para dentro: o ressalto vai buscá-la */
@@ -4410,7 +4542,8 @@
        modeladas o adaptador parava em R + 0,03 e sobrava um VÃO de 16 cm entre a caixa e o barrilete */
     var rSc = tipo === 0 && !lgs ? R + 0.192 : R + 0.03, yS = P.yS > 0 ? P.yS : 0.03;   // hid:ok 0,03 = a cota do conector "saida" (js/hidfamilias.js) sem o Traçar; P.yS = a que ele grava
     adapt(dS, 0, yS, rS, rSc);
-    adapt(dE, Math.PI, B * 0.86, rE, rE + 0.06);
+    var yEnt = P.yE > 0 ? P.yE : B * 0.86;   /* hid:ok a cota do conector "entrada" (js/hidfamilias.js); P.yE = a que o Traçar grava */
+    adapt(dE, Math.PI, yEnt, rE, rE + 0.06);
     if (P.a2 > 0) adapt(P.a2, P.g2 || 0, yS, rS, rSc);   // hid:ok a 2ª saída na cota da 1ª
     /* ⚠ com as LIGAÇÕES MODELADAS (P.lg) o extravasor e a limpeza saem do bloco abaixo (adaptador + tubo + registro), não daqui — senão o adaptador sairia em dobro */
     if (!(tipo === 0 && P.lg > 0)) {
@@ -4450,7 +4583,7 @@
       /* ENTRADA — a torneira de boia por dentro: corpo horizontal saindo da parede para o centro, haste que desce e a boia esférica (a que
          flutua e fecha a água). A boia fica DENTRO da caixa (como na foto): o alcance cabe no raio da caixa (min com 0,35·R). */
       var pb = parte("lig-boia", "Torneira de boia (corpo e balão)", BRANCO, true), ph = parte("lig-boia-haste", "Torneira de boia (haste)", LATAO, true);
-      var aE = Math.PI, yE = B * 0.86, lin = Math.min(0.26, R * 0.45), kE = cotasAdaptador(dE2), fE = kE.B * kE.B / 8e6 / rE + 0.02, rBo = rE - fE - kE.A / 1000 * 0.6;   // hid:ok alcance interno máx. 26 cm; o bico entra na ponta roscada do adaptador
+      var aE = Math.PI, yE = yEnt, lin = Math.min(0.26, R * 0.45), kE = cotasAdaptador(dE2), rPe = paredeEm(yE), fE = kE.B * kE.B / 8e6 / rPe + 0.02, rBo = rPe - fE - kE.A / 1000 * 0.6;   // hid:ok alcance interno máx. 26 cm; o bico entra na ponta roscada do adaptador
       torneiraBoia(pb, ph, pb, { c: pL(aE, rBo, yE), eixo: [-cr(aE), 0, -sr(aE)], dn: dE2, alc: lin }, q);
       /* SAÍDA — do adaptador (já desenhado acima) sai o toco de tubo e, logo depois, o registro de gaveta; depois mais um toco (onde o tubo do barrilete pega) */
       var ps = parte("lig-saida", "Saída: toco de tubo (consumo)", MARROM, true), aS2 = 0, r0S = R + 0.03, ySa = yS;   // hid:ok o adaptador da saída termina em R + 3 cm, na cota do conector
@@ -4469,6 +4602,7 @@
       partes.push(pb, ph, ps, px);
       Object.keys(rg).forEach(function (k) { partes.push(rg[k]); });
     }
+    if (tipo === 0 && PF()) { partes.forEach(function (p) { p.semSombra = p !== co && p !== tp; }); vincarParte(co, 30); vincarParte(tp, 30); }   /* no fim: os ressaltos dos furos entram na malha do corpo. A sombra de contato é só do corpo e da tampa: com os registros a conta ia de décimos a 5 s */
     return partes;
   }
 
@@ -4599,7 +4733,71 @@
      Cotas da ficha (mm): 166,5 da ponta da rosca ao fim do regulador; 106 da ponta ao eixo vertical da boia; 33 do eixo ao topo da cabeça;
      250 do topo da cabeça ao fim do tubo de baixo; em planta 33 + 39 do eixo às laterais. Detalhe sem cota (porca, cabeça, degraus da boia):
      proporção do desenho. P.L = 166,5; P.H = 250; P.W = 72 (em m). ---------- */
+  /* TORNEIRA DE BOIA FORTLEV (28/12/2026, pedido 231): Mini Catálogo Rev. Out-25, p. 13. COTAS: A = altura entre a entrada e o nível da água (P.na = 0,15), B = comprimento instalada (P.L = 0,41),
+     C = comprimento da haste (P.ch = 0,17). FORMA: o desenho vetorial da página (medidas tiradas em fração de B) e a foto dela. P.fv = 1: corpo branco e haste de alumínio; 2: toda em ABS azul, com a
+     catraca de regulagem entre o corpo e a haste.
+     ⚠ No desenho da ficha a linha do nível (fim da cota A) TANGENCIA o fundo do flutuador: é assim que a peça é posta aqui, e por isso o ponto mais baixo dela fica exatamente a P.na do eixo da entrada.
+     O ângulo da haste e o tamanho do que vem depois dela não têm cota: saem das três cotas ao mesmo tempo (o fundo em A, a ponta em B, a haste com C). Origem = a ponta da rosca, no eixo; a boia vai para +X. */
+  function geoBoiaFortlev(P, q) {
+    var B = P.L, A = P.na, C = P.ch, k = B / 1044, abs = P.fv > 1.5, perto = q.N > 20, medio = q.N > 14, n = perto ? 28 : medio ? 16 : 8, partes = [], i, j;
+    var CORPO = abs ? "ABS azul" : "ABS branco", co = parte("corpo", "Corpo da torneira", CORPO), ha = parte("haste", abs ? "Haste e catraca de regulagem" : "Haste", abs ? "ABS azul" : "Alumínio"), fl = parte("flutuador", "Flutuador", "Polipropileno azul"), te = parte("terminal", "Terminal da haste", CORPO);
+    /* o corpo: rosca de 1/2", rosca de 3/4", flange, câmara e tampa, tudo no eixo da entrada */
+    function rosca(x0, x1, r, passo) { var l = [[r * 0.93, x0], [r, x0 + 0.0012]], x; if (!perto) return l.concat([[r, x1]]); for (x = x0 + 0.0015; x + passo <= x1; x += passo) l.push([r, x + passo * 0.2], [r - 0.0009, x + passo * 0.7]); l.push([r, x1]); return l; }
+    var pf = [[0.0072, 0.012], [0.0072, 0]].concat(rosca(0, 0.0165, 0.0102, 0.00181), [[0.0128, 0.0167]], rosca(0.0167, 0.033, 0.0132, 0.00181), [[0.0151, 0.0332], [0.0153, 0.0336], [0.0153, 0.0374], [0.0151, 0.0378], [0.0113, 0.038], [0.0113, 0.0575], [0.0098, 0.0585], [0.0098, 0.0775], [0.0108, 0.078], [0.0109, 0.0785], [0.0109, 0.0832], [0.0105, 0.0837], [0, 0.0837]]);
+    torno(co.m, pf, n, { c: [0, 0, 0], eixo: [1, 0, 0] });   /* a boca é aberta: o furo entra 12 mm */
+    torno(co.m, [[0.0065, 0], [0.0065, 0.0235], [0.0062, 0.024], [0.0046, 0.024], [0.0046, 0.015]], perto ? 20 : 10, { c: [0.047, 0, 0], eixo: [0, -1, 0] });   /* a saída, para baixo */
+    var px = 0.0664, py = -0.0169;   /* o pino em que a haste gira, no pé da câmara */
+    [-1, 1].forEach(function (s) { caixaR(co.m, { x0: px - 0.0068, x1: px + 0.0112, y0: py - 0.0058, y1: -0.006, z0: s * 0.0056 - 0.0014, z1: s * 0.0056 + 0.0014, r: 0.0006, rad: 0.0013 }, q); });
+    torno(co.m, [[0.0021, -0.0078], [0.0021, 0.0078]], perto ? 12 : 6, { c: [px, py, 0], eixo: [0, 0, 1] });
+    /* a haste: no ABS ela começa na catraca, um disco 34 mm abaixo do pino (foto) */
+    var hx = px, hy = py, u0 = 0.019; if (abs) { hx = px + 0.0195; hy = py - 0.0278; u0 = 0.002; }
+    /* contorno do flutuador no plano da haste (u ao longo dela, v para cima), do fundo ao topo: [v, meio comprimento, recuo da aba] */
+    var W2 = P.W / 2, bp = perto ? 5 : medio ? 3 : 1, an = [], U = abs ? 0.0846 : 0.1021, L2 = 0.0673;   /* U = do fim da haste ao meio do flutuador; L2 = meia aba */
+    function anel(v, hl) { an.push([v, hl, L2 - hl]); }
+    for (i = 0; i <= bp; i++) { var a = Math.PI / 2 * i / bp; anel(-0.0541 + 0.0135 * (1 - Math.cos(a)), 0.0577 - 0.0135 * (1 - Math.sin(a))); }
+    anel(-0.0018, 0.0622); if (medio) { anel(-0.0018, 0.0666); anel(-0.0011, 0.0673); anel(0.0042, 0.0673); anel(0.0049, 0.0666); } else { anel(-0.0018, 0.0673); anel(0.0049, 0.0673); }
+    /* entre a aba e a tampa há um sulco fundo (o risco preto da foto) */
+    if (medio) { anel(0.0049, 0.0634); anel(0.0018, 0.0628); anel(0.0018, 0.0608); }
+    anel(0.0049, 0.0605); anel(0.0107, 0.0598); for (i = 1; i <= bp; i++) { a = Math.PI / 2 * i / bp; anel(0.0107 + 0.0155 * Math.sin(a), 0.0598 - 0.0155 * (1 - Math.cos(a))); }
+    function extremos(t, e) { var c = Math.cos(t), s = Math.sin(t), y = 9, x = 0; an.forEach(function (r) { [-1, 1].forEach(function (z) { var u = u0 + C + (U + z * r[1]) * e, v = r[0] * e; y = Math.min(y, hy - s * u + c * v); x = Math.max(x, hx + c * u + s * v); }); }); return [x, y]; }
+    var e = 1, t = 0.2; for (j = 0; j < 30; j++) { var t0 = -0.3, t1 = 0.9; for (i = 0; i < 40; i++) { t = (t0 + t1) / 2; if (extremos(t, e)[1] > -A) t0 = t; else t1 = t; } e = cl(e * (1 + (B - extremos(t, e)[0]) / 0.2), 0.5, 1.6); }
+    var ct = Math.cos(t), st = Math.sin(t), uF = u0 + C; function M(u, v, w) { return [hx + ct * u + st * v, hy - st * u + ct * v, w]; } var d = [ct, -st, 0];
+    var ns = perto ? 10 : medio ? 6 : 3, aneis = an.map(function (r) { var wf = W2 - r[2] * e; return anelRR(0, 0, 0, r[1] * e, wf, wf * 0.92, ns).map(function (p) { return M(uF + U * e + p[0], r[0] * e, p[2]); }); });
+    loft(fl.m, aneis);
+    if (perto) {   /* a marca em relevo, sobre a pastilha oval do alto da tampa (foto). Lê-se do fundo do flutuador para a haste */
+      var ov = [[0.0259, 0], [0.02645, 0], [0.0266, -0.0004]].map(function (g) { var r = 0.0128 + g[1], l = 0.0272, p = [], z, h, b; for (z = -1; z < 2; z += 2) for (h = 0; h <= 8; h++) { b = Math.PI * h / 8 * z; p.push(M(uF + (U + z * (l + r * Math.sin(Math.PI * h / 8))) * e, g[0] * e, -r * Math.cos(b) * z * e)); } return p; });
+      loft(fl.m, ov);
+      logoFortlev(partes, null, 0, 0.064 * e, { N: 20 }, 0, function (a0, h, fundo) { return M(uF + U * e - a0, (0.0266 + (fundo ? -0.0004 : 0.0005)) * e, h); });
+      partes[partes.length - 1].id = "relevo"; partes[partes.length - 1].nome = "Marca em relevo no flutuador"; partes[partes.length - 1].material = "Polipropileno azul";
+    }
+    /* o pescoço do flutuador, com o pino quadrado que prende a haste */
+    function bloco(m, ua, ub, ha0, wa) { loft(m, [ua, ub].map(function (u) { return anelRR(0, 0, 0, ha0, wa, Math.min(ha0, wa) * 0.35, q.k).map(function (p) { return M(u, p[0], p[2]); }); })); }
+    var uN = uF + (abs ? -0.004 : 0.0195 * e), uP = uF + (abs ? 0.0062 : 0.0278) * e; bloco(fl.m, uN, uF + (U - 0.058) * e, 0.0076 * e, 0.0062 * e); bloco(te.m, uP, uP + 0.0054 * e, 0.0028 * e, 0.0068 * e);
+    if (!abs) {
+      torno(ha.m, [[0.0032, -0.008], [0.0032, C + 0.006]], perto ? 16 : 8, { c: M(u0, 0, 0), eixo: d });
+      torno(te.m, [[0.0066, 0], [0.0068, 0.0004], [0.0068, 0.0078 * e], [0.0082, 0.0086 * e], [0.0082, 0.0205 * e]], perto ? 20 : 10, { c: M(uF, 0, 0), eixo: d });
+      torno(ha.m, [[0.0046, -0.0025], [0.0046, 0.0125]], perto ? 14 : 8, { c: M(0.0035, 0, 0), eixo: d });   /* o olhal da haste, dentro do garfo */
+    } else {
+      /* da frente (foto): o braço é um leque que nasce no pino e abraça a catraca, com a beira em relevo; atrás dele, o disco dentado da haste; no meio, o parafuso de fenda que solta a regulagem */
+      var dl = Math.sqrt((hx - px) * (hx - px) + (hy - py) * (hy - py)), al = [(hx - px) / dl, (hy - py) / dl, 0], nl = [-al[1], al[0], 0], r1 = 0.0034, r2 = 0.0094, fi = Math.acos((r1 - r2) / dl);
+      function leque(z, rec) {
+        var l = [], g, h, k1 = perto ? 14 : medio ? 8 : 4, k0 = perto ? 8 : medio ? 4 : 2;
+        for (h = 0; h <= k1; h++) { g = -fi + 2 * fi * h / k1; l.push([hx + (al[0] * Math.cos(g) + nl[0] * Math.sin(g)) * (r2 - rec), hy + (al[1] * Math.cos(g) + nl[1] * Math.sin(g)) * (r2 - rec), z]); }
+        for (h = 0; h <= k0; h++) { g = fi + 2 * (Math.PI - fi) * h / k0; l.push([px + (al[0] * Math.cos(g) + nl[0] * Math.sin(g)) * (r1 - rec), py + (al[1] * Math.cos(g) + nl[1] * Math.sin(g)) * (r1 - rec), z]); }
+        return l;
+      }
+      loft(ha.m, perto ? [leque(0.0004, 0), leque(-0.0066, 0), leque(-0.0066, 0.0011), leque(-0.0052, 0.0011)] : [leque(0.0004, 0), leque(-0.0066, 0)]);
+      var dt = perto ? 20 : medio ? 12 : 9, disco = [0.0002, 0.0066].map(function (z) { var l = [], r; for (var h = 0; h < dt * 2; h++) { r = perto ? (h % 4 < 2 ? 0.0104 : 0.0097) : 0.0100; l.push([hx + Math.cos(TAU * h / dt / 2) * r, hy + Math.sin(TAU * h / dt / 2) * r, z]); } return l; }); loft(ha.m, disco);
+      if (perto) [-1, 1].forEach(function (s) { loft(ha.m, [-0.0074, 0.0074].map(function (z) { var l = []; for (var h = 0; h <= 8; h++) { var g = -1.44 + 2.88 * h / 8, c = Math.cos(g) * 0.0064 * s, w = Math.sin(g) * 0.0064; l.push([hx + c * 0.80 - w * 0.60, hy + c * 0.60 + w * 0.80, z]); } return l; })); });
+      else torno(ha.m, [[0.0064, -0.0074], [0.0064, 0.0074]], medio ? 10 : 6, { c: [hx, hy, 0], eixo: [0, 0, 1] });
+      var cs = [[-0.0046, -0.0038], [-0.0030, -0.0038], [-0.0024, -0.0021], [0.0024, -0.0021], [0.0030, -0.0038], [0.0046, -0.0038], [0.0046, 0.0038], [0.0030, 0.0038], [0.0024, 0.0021], [-0.0024, 0.0021], [-0.0030, 0.0038], [-0.0046, 0.0038]];   /* seção em I deitado: duas abas e a alma */
+      loft(ha.m, [0.004, uF - 0.002].map(function (u) { return cs.map(function (p) { return M(u, p[0], p[1]); }); }));
+    }
+    partes.push(co, ha, te, fl); if (PF()) partes.forEach(function (p) { if (p.id !== "relevo") vincarParte(p, 34); else p.semSombra = true; });
+    return partes;
+  }
   function geoBoia(P, q) {
+    if (P.fv > 0.5) return geoBoiaFortlev(P, q);
     var L = P.L, H = P.H, W = P.W, k = L / 0.1665, xa = 0.106 * k, yT = 0.033 * H / 0.25, yB = yT - H, rB = W / 2 * 0.9, N = q.N, n = q.n, partes = [];
     var co = parte("corpo", "Corpo e boia", BRANCO), pr = parte("porca", "Porca de união e regulador", PRETO), rg = parte("regulador", "Regulagem de nível", AZUL);
     torno(co.m, [[0.0105, 0], [0.0105, 0.016 * k], [0.0085, 0.017 * k], [0, 0.0172 * k]], n, { c: [0, 0, 0], eixo: [1, 0, 0] });   /* rosca G 1/2" */
@@ -4981,7 +5179,7 @@
     for (i = 0; i < n - m; i++) xc.push(P.vao / 2 + RC + i * (2 * RC + P.gt));
     xc.sort(function (a, b) { return a - b; });
     /* 1) as caixas: a geoReservatorio (com as ligações) girada +90° e posta no lugar. rs = 1: saída com registro de esfera */
-    var cx = geoReservatorio({ D: C, H: A, Hc: B, Dc: Dc, Db: E, Dt: 0, tipo: 0, mc: 1, aS: 0, aE: P.dA, a2: 0, g2: 0, aX: 0, gX: 0, yX: 0, aL: 0, gL: 0, yL: 0, lg: P.lg > 0 ? 1 : 0, dE: P.dA, dS: P.dS, dX: P.dX, dL: P.dX, rs: 1, yS: cotaFuro(P.dS) }, q);
+    var cx = geoReservatorio({ D: C, H: A, Hc: B, Dc: Dc, Db: E, Dt: 0, tipo: 0, mc: 1, aS: 0, aE: P.dA, a2: 0, g2: 0, aX: 0, gX: 0, yX: 0, aL: 0, gL: 0, yL: 0, lg: P.lg > 0 ? 1 : 0, dE: P.dA, dS: P.dS, dX: P.dX, dL: P.dX, rs: 1, yS: cotaFuro(P.dS), cj: 1 }, q);
     xc.forEach(function (x0, idx) {
       cx.forEach(function (p) {
         var c = parte("cx" + (idx + 1) + "-" + p.id, p.nome + " (caixa " + (idx + 1) + ")", p.material, p.acessorio), v = p.m.v, ii;
@@ -5098,7 +5296,7 @@
     var xB = P.xb, yAx = hs + Rb, xBl = xB - Lb / 2, xBr = xB + Lb / 2, xAQ0 = xB + 0.3 * Lb, xAQ1 = xAQ0 + (nAQ - 1) * P.pa, zAQ = P.eb;
     var hAF = P.haf, hAQ = P.haq, sa = P.sa, xrec = Math.max(xAQ1 + 0.2, xBr + 0.3), xAF1 = 0.15 + (nAF - 1) * P.pa;
     /* 1) caixas: a geoReservatorio girada (x, y, z) → (−z + x0, y + hb, x + zcx): a SAÍDA aponta para +Z (frente), a ENTRADA (boia) para −Z, o descendente do extravasor para −X */
-    var cx = geoReservatorio({ D: C, H: A, Hc: B, Dc: Dc, Db: E, Dt: 0, tipo: 0, mc: 1, aS: 0, aE: P.dA, a2: 0, g2: 0, aX: 0, gX: 0, yX: 0, aL: 0, gL: 0, yL: 0, lg: P.lg > 0 ? 1 : 0, dE: P.dA, dS: P.dS, dX: P.dX, dL: P.dX, rs: 1, yS: cotaFuro(P.dS) }, q);
+    var cx = geoReservatorio({ D: C, H: A, Hc: B, Dc: Dc, Db: E, Dt: 0, tipo: 0, mc: 1, aS: 0, aE: P.dA, a2: 0, g2: 0, aX: 0, gX: 0, yX: 0, aL: 0, gL: 0, yL: 0, lg: P.lg > 0 ? 1 : 0, dE: P.dA, dS: P.dS, dX: P.dX, dL: P.dX, rs: 1, yS: cotaFuro(P.dS), cj: 1 }, q);
     x0.forEach(function (xc, idx) {
       cx.forEach(function (p) {
         var c = parte("cx" + (idx + 1) + "-" + p.id, p.nome + " (caixa " + (idx + 1) + ")", p.material, p.acessorio), v = p.m.v, ii;
@@ -5217,10 +5415,10 @@
   var ORCAMENTO = {
     bacia_caixa: 4000, bacia_valvula: 3300, lavatorio: 7000, cuba: 4400, pia: 7000, tanque: 4000, mictorio: 1800,
     chuveiro: 3200, ducha_higienica: 3800, torneira: 2000, misturador: 3200,   /* 24/12/2026 (metais remodelados pelo catálogo: canopla e base com 32 lados, cruzeta de três braços, bica curva) */ registro: 7500,   /* 16/11/2026: a esfera usa a forma do acessório no tubo (porcas ranhuradas, borboleta: ~7000 triângulos no DN 60) */ valvula_descarga: 5600, caixa_descarga_embutida: 1400,   /* 15/11/2026: a base da ficha (orelhas com furo, mola espiral, porca recartilhada, sextavado, castelo) — antes 1250 com o cilindro e a placa */
-    caixa_sifonada: 4200, ralo: 2200, ralo_linear: 7500, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 5000, reservatorio: 20500,   /* 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 20228 com as ligações (o registro remodelado pela ficha somou 2.448) e a metade depois do Traçar; é uma peça por casa */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
+    caixa_sifonada: 4200, ralo: 2200, ralo_linear: 7500, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 5000, reservatorio: 26500,   /* 28/12/2026 (pedido 231): 26.388 de perto com as ligações, eram 19.988: tampa de quina viva +3.500, degraus e gancho da borda +1.840, marca em malha +970; de longe, 7.562 (eram 6.770). 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 20228 com as ligações (o registro remodelado pela ficha somou 2.448) e a metade depois do Traçar; é uma peça por casa */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
     hiwall: 1400, condensadora: 4200, cassete: 2150, pisoteto: 1100,
-    sumidouro_aneis: 3000, camara_cil: 900, camara_ret: 1500, reservatorio_ret: 400, pressurizador: 600, ducha_zagonel: 6000, boia: 2600,
-    porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 56000, central_agua: 98000   /* 24/12/2026: as caixas com as conexões do catálogo e os registros de corpo fundido (medido 54728 e 95360; o registro sozinho 4560); o nível de longe cai a um terço */
+    sumidouro_aneis: 3000, camara_cil: 900, camara_ret: 1500, reservatorio_ret: 400, pressurizador: 600, ducha_zagonel: 6000, boia: 7600,   /* 28/12/2026: a torneira de boia Fortlev de perto (roscas, marca em relevo, flutuador); de médio 2 500 e de longe 1 100. A Docol segue com 1 300 */
+    porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 60000, central_agua: 102000   /* 28/12/2026 (pedido 231): a caixa com a tampa, os degraus e a marca da foto Fortlev, em malha média no conjunto (medido 59020 e 100844; eram 54728 e 95360) */ /* 24/12/2026: as caixas com as conexões do catálogo e os registros de corpo fundido (medido 54728 e 95360; o registro sozinho 4560); o nível de longe cai a um terço */
   };
   /* chaves de cota de tamanho (têm de ser > 0); OPCIONAIS: 0 = "use a proporção do desenho de referência" */
   var POSITIVAS = ["L", "C", "Hb", "Ht", "Pc", "W", "P", "Hc", "H", "D", "E", "Rc", "Ft", "Gt", "Cx", "Cz", "Dn", "DN",
@@ -5250,10 +5448,10 @@
     var H = PF(); if (!H || !H.oclusao) return;
     var k = nome + "|" + nivel + (CF() && CF().emDetalhe() ? "d|" : "|") + Object.keys(P).sort().map(function (c) { return c === "cod" ? "" : c + P[c]; }).join(","), e = memoEsc[k];
     if (!e || e.length !== partes.length) {
-      e = memoEsc[k] = H.oclusao(partes.map(function (p) { return { v: p.v, f: p.f, tapa: p.id !== "sulcos" && p.id !== "logo", recebe: p.material !== SOMBRA && p.id !== "logo" }; }), nivel ? { raios: 32 } : null);
+      e = memoEsc[k] = H.oclusao(partes.map(function (p) { return { v: p.v, f: p.f, tapa: !p.semSombra && p.id !== "sulcos" && p.id !== "logo", recebe: !p.semSombra && p.material !== SOMBRA && p.id !== "logo" }; }), nivel ? { raios: 32 } : null);
       ordemEsc.push(k); if (ordemEsc.length > 36) delete memoEsc[ordemEsc.shift()];
     }
-    partes.forEach(function (p, i) { if (e[i].length === p.v.length / 3) p.esc = p.luz ? e[i].map(function (x, j) { return Math.round((1 - (1 - x) * (1 + (p.luz[j] || 0))) * 1000) / 1000; }) : e[i]; });
+    partes.forEach(function (p, i) { if (p.semSombra) { delete p.semSombra; return; } if (e[i].length === p.v.length / 3) p.esc = p.luz ? e[i].map(function (x, j) { return Math.round((1 - (1 - x) * (1 + (p.luz[j] || 0))) * 1000) / 1000; }) : e[i]; });
   }
   /* gera as partes do aparelho. P = {chave: número}; o.nivel 0|1|2. → { ok, erros, partes:[{id,nome,material,acessorio,v,f,volume}] } */
   function gerar(nome, P, o) {
@@ -5272,7 +5470,7 @@
       if (!p.m.f.length) return;
       var vol = limpar(p.m), bad = p.m.v.some(function (x) { return !isFinite(x); });
       if (bad) { erros.push("parte " + p.id + ": vértice não finito (cota fora do esperado?)"); return; }
-      var o2 = { id: p.id, nome: p.nome, material: p.material, acessorio: p.acessorio, v: p.m.v, f: p.m.f, volume: vol }; if (p.luz) o2.luz = p.luz;
+      var o2 = { id: p.id, nome: p.nome, material: p.material, acessorio: p.acessorio, v: p.m.v, f: p.m.f, volume: vol }; if (p.luz) o2.luz = p.luz; if (p.semSombra) o2.semSombra = true;
       if (p.marca && p.m.uv && p.m.uv.length === p.m.v.length / 3 * 2) { o2.marca = p.marca; o2.uv = p.m.uv; }   /* FAMÍLIAS R2: a gravação do fabricante (decal) */
       out.push(o2);
     });
@@ -5283,9 +5481,9 @@
   function nomes() { return Object.keys(GERADORES); }
 
   /* hid:geometria-fim */
-  var HidLouca = { gerar: gerar, cotaFuro: cotaFuro, cotasAdaptador: cotasAdaptador, existe: existe, nomes: nomes, ORCAMENTO: ORCAMENTO, acabHydra: acabHydra, HYDRA: HYDRA, NIVEIS: NIVEIS.length,
+  var HidLouca = { gerar: gerar, cotaFuro: cotaFuro, cotaEntrada: cotaEntrada, cotaEntradaTanque: cotaEntradaTanque, cotasAdaptador: cotasAdaptador, existe: existe, nomes: nomes, ORCAMENTO: ORCAMENTO, acabHydra: acabHydra, HYDRA: HYDRA, NIVEIS: NIVEIS.length,
     /* ferramentas expostas para teste e para outras famílias */
-    _f: { loft: loft, torno: torno, tubo: tubo, caixaR: caixaR, chaikin: chaikin, anelSup: anelSup, anelRR: anelRR, Malha: Malha, volume: function (m) { return volumeFaces(m, 0); } } };
+    _f: { CXF: CXF, caixaFortlev: caixaFortlev, loft: loft, torno: torno, tubo: tubo, caixaR: caixaR, chaikin: chaikin, anelSup: anelSup, anelRR: anelRR, Malha: Malha, volume: function (m) { return volumeFaces(m, 0); } } };
   global.HidLouca = HidLouca;
   if (typeof module !== "undefined" && module.exports) module.exports = HidLouca;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

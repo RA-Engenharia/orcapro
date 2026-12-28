@@ -2837,8 +2837,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* OS VOLUMES DO ISOMÉTRICO (23/12/2026, folha-modelo aprovada): parede creme translúcida com aresta fina, louça em cinza translúcido, caixa e reservatório quase cheios.
      A folha manda a geometria pronta (o.volumes = [{ tipo, pos, idx, linhas }], metros, mundo) e eles são desenhados ANTES da instalação:
      tubo e conexão ficam sempre por cima, na cor cheia (com a mesma profundidade a parede lavava a cor do tubo embutido). Nada disso entra na cena do modelo. */
-  /* parede (DET - LAVABO da folha-modelo): face quase branca, ESPESSURA (topo e pontas) em creme claro e todas as arestas em linha creme, inclusive as de trás */
-  var ESTILO_VOL = { parede: [0xfdfaf5, 0.35, 0xe6c9a3], borda: [0xfaeddc, 0.32, 0xe6c9a3], piso: [0xfdfaf5, 0.2, 0xefdfc8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.26, 0x9aa0a6], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
+  /* parede: face quase branca, ESPESSURA (topo e pontas) e arestas em cinza claro, inclusive as de trás (28/12/2026, o Rogério: no tom das paredes da planta, sem o bege/laranja no topo) */
+  var ESTILO_VOL = { parede: [0xf6f7f8, 0.35, 0xb7bdc3], borda: [0xe9ebed, 0.32, 0xb7bdc3], piso: [0xfafafb, 0.2, 0xe3e5e8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.26, 0x9aa0a6], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
   function desenharVolumes(vols, cam, W) {
     var px = (cam.right - cam.left) / (W || 2200), eR = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(px), eU = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(px);
     var sc = new THREE.Scene(), lixo = [], ac = renderer.autoClear, pl = renderer.clippingPlanes;
@@ -3133,6 +3133,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           if (!m.isMesh) return; var k = sisFoto(m);
           /* REVESTIMENTO COM VOLUME (js/bimrevest3d.js): na folha em linhas ou sem a arquitetura vale o contorno da parede; pedra por pedra cobriria o tubo (e são dezenas de milhares de arestas) */
           if (m.userData.revest && (o.soLinhas || o.semArquitetura)) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; return; }
+          /* ISOMÉTRICO DO CÔMODO (o.soLoucas = ids das louças/aparelhos dele; 28/12/2026, o Rogério: "a parede da janela e a da frente poluem; ocultar completamente o que tampa equipamento"):
+             ficam a instalação, o reservatório e a louça. Parede, pilar, viga, baldrame, laje, esquadria e modelo de referência somem por inteiro, sem contorno nem véu. */
+          if (o.soLoucas && ficaForaDoIso(m, o.soLoucas)) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; window.__focoDiag.nForaIso = (window.__focoDiag.nForaIso || 0) + 1; return; }
           if (k !== 'outros' && ehPecaVista(m.userData) && foraVista[m.userData.mid + ':' + m.userData.expressID]) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; window.__focoDiag.nForaVista++; return; }
           if (k === 'outros' && (m.userData.instPapel === 'conexao' || m.userData.instPapel === 'pontoAgua')) { var ko = orfaDe(m); if (ko) { k = ko; window.__focoDiag.orfas++; } }   /* a conexão sem sistema no nome: o sistema vem da rede (instSis) */   /* 'outros' (louça, arquitetura) também passa: a louça translúcida e a arquitetura escondida dependem disso */
           if (k === 'outros' && (m.userData.instPapel === 'acessorio' || m.userData.instPapel === 'peca')) { var ko2 = orfaDe(m); if (ko2) { k = ko2; window.__focoDiag.orfas++; } }   /* registro/válvula/caixa sem sistema: o do tubo em que encosta */
@@ -3172,7 +3175,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           }
           /* ISOMÉTRICO NA LINHA DA REFERÊNCIA (14/11/2026 — o Rogério mandou a vista: tubos do modelo em cor forte, a parede só como CONTORNO
              cinza no piso, sem volume): o.semArquitetura esconde a arquitetura (o fundo da vista Instalações) só durante a foto */
-          if (o.semArquitetura && instVista.on && instVistaFundo(m)) { bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; return; }
+          if (o.semArquitetura && instVista.on && instVistaFundo(m)) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; return; }   /* o material vazio também: o mesclado desenha pela cor do material, não só pelo visible (28/12/2026) */
           /* peça de instalação que não achou sistema (registro/válvula/conexão órfã) NUNCA vira louça translúcida: fica com o material próprio, opaco */
           if (!agua && !esg && PAPEL_INST[m.userData.instPapel]) { bk.trocas.push([m, m.material]); m.material = pecaMat(m.material); contorno(m); window.__focoDiag.nInstOpaca = (window.__focoDiag.nInstOpaca || 0) + 1; return; }
           if (!agua && !esg) {
@@ -16039,7 +16042,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'polietileno amarelo': { cor: 0xe0b114, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 }, 'metal preto': { cor: 0x1f2124, rug: 0.4, met: 0.3, cc: 0.3, ccr: 0.3 },
     'alumínio fundido': { cor: 0xc3c7cc, rug: 0.38, met: 0.9 }, 'preto': { cor: 0x222428, rug: 0.5, met: 0 }, 'inox': { cor: 0xc6cacf, rug: 0.38, met: 1 }, 'aço inox': { cor: 0xc6cacf, rug: 0.38, met: 1 },
     'latão': { cor: 0xc9a24a, rug: 0.28, met: 1 }, 'plástico': { cor: 0xd6d8da, rug: 0.45, met: 0 }, 'pvc': { cor: 0xece9e1, rug: 0.5, met: 0 }, 'pvc marrom': { cor: 0x6a5442, rug: 0.5, met: 0 }, 'pvc série reforçada': { cor: 0x9da39c, rug: 0.42, met: 0 }, 'pvc bege claro amanco': { cor: 0xb9b4a5, rug: 0.45, met: 0 }, 'inox polido': { cor: 0x969a9f, rug: 0.24, met: 1 }, 'pvc cinza claro amanco': { cor: 0xbcbeba, rug: 0.45, met: 0 }, 'laranja': { cor: 0xe8891c, rug: 0.5, met: 0 },
-    'polietileno azul': { cor: 0x1d5fae, rug: 0.42, met: 0, cc: 0.25, ccr: 0.3 }, 'ferro fundido': { cor: 0x3a3d42, rug: 0.55, met: 0.5 },
+    /* 28/12/2026 (pedido 231): o azul-escuro da caixa Fortlev, medido na foto do catálogo (meio do corpo rgb 26,50,103 na foto do manual e 39,66,109 na da p. 5) e conferido no 3D; a ducha azul da Docol, que
+       usava o mesmo nome, ficou com o azul dela */
+    'polietileno azul': { cor: 0x253c6c, rug: 0.44, met: 0, cc: 0.35, ccr: 0.38, env: 0.6, acab: 'polietileno' }, 'plástico azul': { cor: 0x1d5fae, rug: 0.42, met: 0, cc: 0.25, ccr: 0.3 },
+    /* a torneira de boia Fortlev (p. 13 do mesmo catálogo): corpo de ABS e flutuador de PP, medianas da foto */
+    'abs branco': { cor: 0xf0f0ee, rug: 0.32, met: 0, cc: 0.4, ccr: 0.18 }, 'abs azul': { cor: 0x2d76ae, rug: 0.42, met: 0, cc: 0.25, ccr: 0.35, env: 0.6 }, 'polipropileno azul': { cor: 0x1c3765, rug: 0.42, met: 0, cc: 0.35, ccr: 0.38, env: 0.6, acab: 'polietileno' }, 'ferro fundido': { cor: 0x3a3d42, rug: 0.55, met: 0.5 },
     'água': { cor: 0xc9dbe2, rug: 0.04, met: 0, cc: 1, ccr: 0.02 },
     /* PISCINA DE FIBRA (js/familiaspiscina.js, 19/10/2026): casco azul de fibra, bordinha branca, água translúcida sobre o casco */
     'fibra azul': { cor: 0x2f86c4, rug: 0.3, met: 0, cc: 0.6, ccr: 0.12 }, 'borda da piscina': { cor: 0xf1f0ea, rug: 0.4, met: 0, cc: 0.3, ccr: 0.2 },
@@ -16170,7 +16177,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return m;
   }
   var FAM_CORES = { madeira: 0xb88a5a, 'alumínio': 0xc9ced6, aluminio: 0xc9ced6, vidro: 0x9fd3f0, concreto: 0xa9b0b8, granito: 0x4a4a4a,
-                    inox: 0xd0d4d8, 'louça branca': 0xf4f4f2, 'mdf branco': 0xf1f1ef, 'polietileno azul': 0x2c6fbf, metal: 0x8a8f96, 'aço': 0x8a8f96,
+                    inox: 0xd0d4d8, 'louça branca': 0xf4f4f2, 'mdf branco': 0xf1f1ef, 'polietileno azul': 0x253c6c, 'plástico azul': 0x2c6fbf, 'abs branco': 0xf1f1ee, 'abs azul': 0x3488c7, 'polipropileno azul': 0x1c3765, metal: 0x8a8f96, 'aço': 0x8a8f96,
                     /* HIDRO/CLIMA (geometria fiel das famílias): metais, PVC, polietileno, ferro fundido, equipamento */
                     'metal cromado': 0xcfd3d8, 'aço inox': 0xd0d4d8, pvc: 0xe6e3d6, polietileno: 0x2c6fbf, 'ferro fundido': 0x3b3f45, branco: 0xf1f1ee, 'plástico': 0xdfe1e3,
                     vermelho: 0xc62828, azul: 0x2c6fbf, 'azul marinho': 0x14205a, preto: 0x24262a, 'cinza escuro': 0x5a5f66, 'cinza claro': 0xc9ccd0, latao: 0xb89b47, 'latão': 0xb89b47, brita: 0x9a9a96,
@@ -21827,6 +21834,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      no mesmo espaço), geladeira, caixa d'água… O IFC de instalações (disciplina hidráulica, elétrica, mecânica) segue a regra por
      classe: os tubos dele ficam à vista. */
   var DISC_INST = /^(hidraulica|eletrica|mecanica)$/;
+  var ISO_FORA = /^IFC(WALL|SLAB|COVERING|ROOF|BEAM|COLUMN|FOOTING|PILE|STAIR|RAMP|RAILING|DOOR|WINDOW|MEMBER|PLATE|CURTAINWALL)/, ISO_FICA = /^IFC(SANITARYTERMINAL|WASTETERMINAL|FLOWSTORAGEDEVICE|FURNISHINGELEMENT)/;
+  /* a malha que NÃO entra no isométrico do cômodo: o que não é instalação nem louça e é estrutura, esquadria ou modelo de referência */
+  function ficaForaDoIso(m, loucas) {
+    var ud = m && m.userData; if (!ud || ud.instPapel) return false;
+    var t = String(ud.tipo || '').toUpperCase(); if (ud.instFam && t === 'IFCFLOWSTORAGEDEVICE') return false;
+    if (ud.mid === 'edit' && ud.expressID != null && (loucas.indexOf(String(ud.expressID)) >= 0 || famComPontoHidro()[String(ud.expressID)])) return false;
+    if (ISO_FICA.test(t)) return false;
+    return ISO_FORA.test(t) || ud.mid !== 'edit';
+  }
   function instVistaFundo(m) {
     var ud = m && m.userData; if (!ud) return false;
     if (ud.mid === 'edit' && ud.expressID != null && famComPontoHidro()[String(ud.expressID)]) return false;   /* 30/11/2026: a pia/cuba/equipamento com ponto hidráulico fica à vista e clicável */
