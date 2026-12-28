@@ -990,6 +990,16 @@
     }
     return out;
   }
+  /* o laço do flexível desce no máximo 0,42 m abaixo do ponto (28/12/2026): a escala da família também esticava a mangueira, e com o ponto a 0,50 do piso
+     ela saía 8 cm ENTERRADA no corte e na elevação. O laço encurta só abaixo da porca; o conjunto cotado do catálogo não muda. */
+  var LACO_MAX = 0.42, LACO_TOPO = 0.10;
+  function lacoCurto(partes, fl) {
+    var v = fl.m.v, mn = 0, i; for (i = 1; i < v.length; i += 3) if (v[i] < mn) mn = v[i];
+    if (mn >= -LACO_MAX) return partes;
+    var s = (LACO_MAX - LACO_TOPO) / (-mn - LACO_TOPO);
+    for (i = 1; i < v.length; i += 3) if (v[i] < -LACO_TOPO) v[i] = -LACO_TOPO + (v[i] + LACO_TOPO) * s;
+    return partes;
+  }
   /* ---------- duchas higiênicas Docol pelo desenho cotado (catálogo geral págs. 19 a 44, 197 e 263 a 265), lote 40 ----------
      Conjunto: registro (canopla + corpo + o volante da linha) em x = 0, suporte com o gatilho em x = 125 mm (posição relativa de
      desenho: o catálogo não cota a distância entre os dois, ela é de instalação) e o flexível. A projeção do registro é a profundidade
@@ -1113,7 +1123,7 @@
     tubo(fl.m, cam, 0.0068, 6, { rc: 0, up: [0, 0, 1], raio: function (i) { return q.N > 20 && i % 2 ? 0.0050 : 0.0074; } });
     torno(fl.m, [[0.0085, 0], [0.0085, 0.016, 1], [0.0068, 0.018]], q.n, { c: [0, yo, zo], eixo: [0, -1, 0] });
     var partes = [mt, ga, fl]; if (cv.m.f.length) partes.splice(1, 0, cv);
-    return ajustar(partes, P.W, P.H, P.P);
+    return lacoCurto(ajustar(partes, P.W, P.H, P.P), fl);
   }
   function geoDucha(P, q) {
     var mt = parte("metais", "Registro, suporte e gatilho", CROMO), fl = parte("flexivel", "Flexível", CROMO, true), cv = parte("crivo", "Crivo do gatilho", ESCURO), ga = parte("gatilho", "Gatilho (ABS)", BRANCO);
@@ -1148,7 +1158,7 @@
     tubo(fl.m, cam, 0.0068, 6, { rc: 0, up: [0, 0, 1], raio: function (i) { return q.N > 20 && i % 2 ? 0.0050 : 0.0074; } });
     torno(fl.m, [[0.0085, 0], [0.0085, 0.016, 1], [0.0068, 0.018]], q.n, { c: [0, -0.052, 0.036], eixo: [0, -1, 0] });
     var partes = [mt, ga, fl]; if (cv.m.f.length) partes.splice(1, 0, cv);
-    return ajustar(partes, P.W, P.H, P.P);
+    return lacoCurto(ajustar(partes, P.W, P.H, P.P), fl);
   }
 
   /* cilindro com as duas arestas chanfradas, do ponto a ao ponto b */
@@ -3393,7 +3403,7 @@
      Origem no eixo do tubo, tubo em X, alavanca para cima: o corpo vai até -P/2 e a alavanca fecha em H - P/2. `al` = largura da alavanca (cota C).
      ⚠ o que a ficha não cota (frisos, porca, diâmetro do cubo) é proporção do desenho, nunca medida: fica dentro da caixa do tipo. */
   function registroFicha(P, q) {
-    var des = Math.round(num(P.des, 0)), C = P.C, H = P.H, Pp = P.P, al = num(P.al, 0), R = Pp / 2, topo = des === 5 ? H : H - R;   /* gaveta: a Altura é medida do eixo (a mesma convenção da caixa antiga) */
+    var des = Math.round(num(P.des, 0)), C = P.C, H = P.H, Pp = P.P, al = num(P.al, 0), R = Pp / 2, topo = des === 5 || des === 6 ? H : H - R;   /* gaveta e chuveiro: a Altura é medida do eixo (a mesma convenção da caixa antiga) */
     var nn = 4 * Math.ceil(Math.max(8, q.n || 12) / 4), partes = [], i, a;
     function corpo(nome, mat) { var c = parte("corpo", nome, mat); partes.push(c); return c.m; }
     function acab(nome, mat) { var c = parte("acabamento", nome, mat, true); partes.push(c); return c.m; }
@@ -3415,6 +3425,23 @@
       torno(h, [[R * 0.52, 0, 1], [R * 0.52, topo * 0.13, 1], [R * 0.3, topo * 0.14]], 6, { c: [0, y1, 0] });
       torno(h, [[R * 0.3, 0, 1], [R * 0.3, topo - y1 - topo * 0.13]], nn, { c: [0, y1 + topo * 0.13, 0] });
       caixaR(h, { x0: -R * 0.34, x1: R * 0.34, y0: topo * 0.82, y1: topo, z0: -R * 0.34, z1: R * 0.34, r: 0.0008, rad: 0.0015 }, q);
+    } else if (des === 6) {
+      /* REGISTRO CROMADO DE PVC (28/12/2026): "Registro de Gaveta Cromado" 27940510 e "Registro de Chuveiro Cromado" 27940102, Tigre, Catálogo Predial, pág. 21. A família desenhava
+         uma base de latão com um cone; o produto é um corpo de PVC claro com as bolsas soldáveis, a canopla em prato e o volante em copo, com a tampa em duas águas. Comprimento,
+         Ø da canopla e altura são a caixa do fabricante; o resto é a proporção da foto. Bolsa = o tubo que entra nela + 3,5 mm de parede. */
+      var de6 = (num(P.dn, 25) || 25) / 1000, ri6 = de6 / 2 + 0.0002, rb6 = de6 / 2 + 0.0035, pb6 = C * 0.29, rp6 = Math.min(rb6 * 1.16, C * 0.24), yc6 = topo * 0.306, m6 = corpo("Corpo de PVC com as bolsas soldáveis", PVC);
+      ao(m6, [[0, pb6], [ri6, pb6, 1], [ri6, 0.0012], [ri6 + 0.001, 0, 1], [rb6 - 0.0008, 0], [rb6, 0.0012], [rb6, pb6, 1], [rb6 * 0.93, pb6 + 0.0015], [rb6 * 0.93, C - pb6 - 0.0015], [rb6, C - pb6, 1], [rb6, C - 0.0012], [rb6 - 0.0008, C, 1], [ri6 + 0.001, C], [ri6, C - 0.0012], [ri6, C - pb6, 1], [0, C - pb6]]);
+      frisos(m6, -C / 2 + pb6 * 0.66, -C / 2 + pb6 * 1.2, rb6 * 1.035, 6); frisos(m6, C / 2 - pb6 * 1.2, C / 2 - pb6 * 0.66, rb6 * 1.035, 6);
+      emPe(m6, [[0, -rb6 * 0.96], [rp6 * 0.5, -rb6 * 0.95], [rp6 * 0.86, -rb6 * 0.72], [rp6, -rb6 * 0.3], [rp6, yc6 + 0.001, 1], [0, yc6 + 0.001]]);
+      var c6 = acab("Canopla em prato", CROMO), v6 = acab("Volante em copo", CROMO), rv = R * 0.728, yv0 = yc6 + topo * 0.085, yo = topo * 0.905, N6 = 4 * Math.ceil(Math.max(12, q.N || 20) / 4);
+      emPe(c6, [[R * 0.6, yc6 + 0.0025], [R - 0.0012, yc6, 1], [R, yc6 + 0.0008], [R * 0.985, yc6 + topo * 0.012], [R * 0.9, yc6 + topo * 0.036], [R * 0.76, yc6 + topo * 0.062], [R * 0.64, yc6 + topo * 0.08], [R * 0.6, yc6 + topo * 0.095, 1], [R * 0.5, yc6 + topo * 0.095], [R * 0.5, yc6 + 0.0025, 1], [R * 0.6, yc6 + 0.0025]], N6);
+      /* o copo e a tampa são uma casca só: anéis de baixo para cima, e a tampa em duas águas que descem do vinco até a borda, que é plana */
+      var rs6 = rv * 0.985, an6 = [];
+      function ra6(r, y, quebra) { var o = [], t; for (t = 0; t < N6; t++) { var g = TAU * t / N6, x = Math.cos(g), z = Math.sin(g); o.push([x * r, typeof y === "function" ? y(x) : y, z * r]); } an6.push(quebra ? Q(o, true) : o); }
+      [[0.5, -0.002, 1], [0.79, -0.002, 1], [0.8, 0], [0.8, 0.045], [0.86, 0.068], [0.97, 0.09], [1, 0.115]].forEach(function (p) { ra6(rv * p[0], yv0 + (p[1] < 0 ? p[1] : topo * p[1]), p[2]); });
+      ra6(rv, yo - 0.0008); ra6(rs6, yo, 1);
+      [0.86, 0.66, 0.42, 0.2, 0.04].forEach(function (k) { ra6(rs6 * k, function (x) { return yo + (topo - yo) * (1 - k * k) * (1 - 0.5 * Math.sqrt(k) * Math.abs(x)); }); });
+      loft(v6, an6, { ini: true, fim: true });
     } else if (des === 2) {
       var m2 = corpo("Corpo e porcas de união", "PVC marrom"), rs = R * 0.66, ro = R * 0.72;
       ao(m2, [[rs * 0.78, C * 0.17, 1], [rs * 0.78, 0, 1], [rs * 0.97, 0, 1], [rs, C * 0.02], [rs, C * 0.11, 1], [ro, C * 0.12], [ro, C * 0.155, 1],
@@ -3921,6 +3948,99 @@
     grelha(partes, D, !(P.quadrado > 0.5), 0, q, P.oculto > 0.5);
     return partes;
   }
+  /* ------------------------------------------------------------ RALOS, GRELHAS E ACESSÓRIOS TIGRE PELO CATÁLOGO (28/12/2026)
+     Cotas: "Catálogo técnico esgoto com cotas" 2016 (desenho cotado); cada tipo diz a página. A FORMA vem de js/hidralofoto.js, no padrão das caixas: fenda é furo
+     de verdade, com as travessas embaixo, e os corpos seguem o corte em escala da ficha. Aqui ficam só as cotas do tipo e as posições das bocas (o conector manda).
+     Parte "@" segue o parâmetro Material da peça (branca, cromada, inox…); o resto usa nomes que a biblioteca do render ao vivo reconhece. Origem = piso acabado. */
+  /* ⚠ nome próprio: um segundo "var PLAST" neste arquivo sobrescrevia o "Plástico" do topo e a caixa de descarga embutida de projeto salvo saía preta */
+  var PLAST_PT = "Plástico preto";
+  function RF() { if (global.HidRaloFoto) return global.HidRaloFoto; if (typeof require === "function") { try { return require("./hidralofoto.js"); } catch (e) {} } return null; }
+  function nivelTG(q) { return q && q.N <= 12 ? 2 : q && q.N <= 20 ? 1 : 0; }   /* NIVEIS: N 32 / 20 / 12 */
+  function mmTG(P, ks) { var o = {}; Object.keys(ks).forEach(function (k) { o[k] = num(P[ks[k]], 0) * 1000; }); return o; }
+  function matGrelha(g) { return g === 3 ? "Inox" : "Polietileno branco Tigre"; }   /* a grelha branca é de polietileno e o corpo, de PVC (ficha de caixas e ralos 2019, p. 1 e 2) */
+  /* grelha posta numa boca: lado e C/e em mm; des 1 ecológica, 3 inox */
+  function grelhaEm(pt, lado, ct, esp, red, des, mat, nv, giro, kf, kt, quina) { var r = RF().grelha({ lado: lado, ct: ct, esp: esp, red: red, des: des, y: 0, nivel: nv, giro: giro, kf: kf, kt: kt, quina: quina }); parteFoto(pt, "grelha", "Grelha", mat, r.placa); parteFoto(pt, "logo", "Marca em relevo", mat, r.logo); }
+  function geoGrelhaTG(P, q) {
+    var pt = [], des = Math.round(num(P.des, 1)), o = mmTG(P, { lado: "lado", ct: "ct", esp: "esp", enc: "enc" }), r; o.red = P.red > 0.5; o.des = des; o.nivel = nivelTG(q);
+    r = RF().grelha(o); parteFoto(pt, "grelha", des === 0 ? "Tampa cega" : "Grelha", "@", r.placa); parteFoto(pt, "logo", "Marca em relevo", "@", r.logo); return pt;
+  }
+  /* porta-grelha: tipo 1 redondo, 2 quadrado com boca redonda, 3 quadrado com encaixe quadrado; a = aba, b = boca/encaixe, c = altura, e = espessura da aba */
+  function geoPortaGrelhaTG(P, q) {
+    var pt = [], o = mmTG(P, { aba: "aba", boca: "boca", ct: "ct", esp: "esp" }); o.tipo = Math.round(num(P.tipo, 1)); o.nivel = nivelTG(q);
+    parteFoto(pt, "porta-grelha", "Porta-grelha", "@", RF().portaGrelha(o)); return pt;
+  }
+  /* ralos: forma 1 cônico, 2 cilíndrico (só corpo), 3 quadrado com saída lateral, 4 saída articulada; g = grelha (0 sem, 1 branca, 3 inox).
+     A grelha de 100 redonda é a do catálogo (96,9 x 9 x 4), que entra na boca de 97,5; a do ralo quadrado preenche o encaixe (proporção da foto) */
+  var BOCAL_CONICO = 0.26, RASGO_MONTADO = [1.15, 1.3];   /* proporções da foto dos ralos montados: comprimento do bocal ÷ diâmetro da aba; lábio do rasgo da grelha [largura, fundo] em mm */
+  function geoRaloTG(P, q) {
+    var pt = [], f = Math.round(num(P.forma, 1)), g = Math.round(num(P.g, 0)), nv = nivelTG(q), o = mmTG(P, { alt: "alt", boca: "boca", ext: "ext", colar: "colar", bolsa: "bolsa", d: "d", borda: "borda", saliencia: "saliencia", corpo: "corpo" }), r, dg = g === 3 ? 3 : 1; o.nivel = nv;
+    if (f === 1 || f === 2) {
+      if (f === 1) { o.bocal = o.ext * BOCAL_CONICO; o.posta = g > 0; }
+      r = f === 1 ? RF().raloConico(o) : RF().raloCilindrico(o);
+      parteFoto(pt, "corpo", "Corpo do ralo", "@", r.corpo); parteFoto(pt, "sino", "Sino do sifão", "@", r.sino);
+      if (r.bocal) { parteFoto(pt, "bocal", "Bocal de saída", "@", r.bocal); pt[pt.length - 1].acessorio = true; }   /* fora da conta da altura: a cota A da ficha é a do corpo */
+      if (g) grelhaEm(pt, o.boca - 0.6, 9, 4, true, dg, matGrelha(g), nv, 0, 0, 0, f === 1 ? RASGO_MONTADO : null);
+    } else if (f === 3) {
+      o.ys = -o.alt + o.d / 2 + 4; r = RF().raloQuadrado(o);   /* o mesmo eixo do conector da família */
+      parteFoto(pt, "corpo", "Corpo do ralo", "@", r.corpo); parteFoto(pt, "saida", "Saída lateral", "@", r.saida);
+      if (g) grelhaEm(pt, o.boca - 0.4, 8.5, 3.5, false, dg, matGrelha(g), nv, 1, 0.93, 0.5);   /* na foto as fendas ocupam menos da chapa e as travessas são mais finas que na grelha avulsa */
+    } else {
+      var m = null; if (g) { m = RF().portaGrelha({ tipo: 1, aba: 107, boca: 97.5, ct: 21.5, esp: 6.5, posta: true, nivel: nv }); }   /* o conjunto do corte leva o porta-grelha redondo de 100 (p. 47) */
+      o.x = -o.boca * 0.38; o.aba = 6.5; r = RF().raloArticulado(o);
+      parteFoto(pt, "corpo", "Corpo do ralo", "@", r.corpo); parteFoto(pt, "curva", "Saída articulada", "@", r.curva); parteFoto(pt, "porta-grelha", "Porta-grelha", "@", m);
+      if (g) grelhaEm(pt, 96.9, 9, 4, true, dg, matGrelha(g), nv, 0, 0, 0, RASGO_MONTADO);
+    }
+    return pt;
+  }
+  /* caixa sifonada Girafácil: a saída no −X e as cinco entradas DN 40 no corpo de cima (giratório), nas pontas que a família dá aos conectores */
+  var GIRA_ANG = [-90, -45, 0, 45, 90];
+  function geoGirafacilTG(P, q) {
+    var pt = [], nv = nivelTG(q), g = Math.round(num(P.g, 0)), o = mmTG(P, { diam: "diam", alt: "alt", d1: "d1", d2: "d2" }), red = P.red > 0.5, r; o.nivel = nv;
+    o.topo = g ? P.pesp * 1000 : 0;   /* com o porta-grelha, o corpo começa embaixo da aba dele */
+    o.saida = { r: o.diam / 2 + 36, y: -o.alt + P.hs * 1000, eixo: [-1, 0, 0] };
+    o.entradas = GIRA_ANG.map(function (gr) { var a = gr * Math.PI / 180; return { r: o.diam / 2 + 22, y: -o.alt + P.he * 1000, eixo: [Math.cos(a), 0, Math.sin(a)] }; });
+    r = RF().girafacil(o);
+    parteFoto(pt, "corpo", "Corpo da caixa", "@", r.corpo); parteFoto(pt, "saida", "Bolsa de saída", "@", r.saida); parteFoto(pt, "entradas", "Entradas DN 40", "@", r.entradas); parteFoto(pt, "sifao", "Sifão removível (interno)", "Polipropileno branco", r.sifao);
+    if (g) {
+      parteFoto(pt, "porta-grelha", "Porta-grelha", "@", RF().portaGrelha({ tipo: red ? 1 : 3, aba: P.paba * 1000, boca: P.pboca * 1000, ct: P.pct * 1000, esp: P.pesp * 1000, nivel: nv }));
+      grelhaEm(pt, P.lado * 1000, P.ct * 1000, P.esp * 1000, red, g === 3 ? 3 : 1, matGrelha(g), nv);
+    }
+    return pt;
+  }
+  /* antiespuma: o disco que vai dentro da caixa, com o bico que desce */
+  function geoAntiespumaTG(P, q) {
+    var pt = [], o = mmTG(P, { diam: "diam", larg: "larg", alt: "alt" }), r; o.nivel = nivelTG(q); r = RF().antiespuma(o);
+    parteFoto(pt, "aro", "Aro", "@", r.aro); parteFoto(pt, "placa", "Placa com grelha", "Polipropileno cinza claro", r.placa); parteFoto(pt, "bico", "Bico sifonado", "@", r.bico); return pt;
+  }
+  /* anti-infiltração: aba larga embutida na impermeabilização, bolsa para cima (o prolongamento entra) e ponta para baixo */
+  function geoAntiInfiltracaoTG(P, q) {
+    var pt = [], o = mmTG(P, { aba: "aba", bolsa: "bolsa", ext: "ext", ct: "ct", acima: "acima" }), r; o.nivel = nivelTG(q); r = RF().antiInfiltracao(o);
+    parteFoto(pt, "corpo", "Aba com bolsa e ponta", "@", r.corpo); parteFoto(pt, "cruz", "Travas internas", PLAST_PT, r.cruz); return pt;
+  }
+  /* luva simples com fixadores: tubo com o batente interno e quatro olhais na base para prender na laje/fôrma. h2 é medido do plano das orelhas até o batente (desenho cotado) */
+  function geoLuvaFixTG(P, q) {
+    var pt = [], o = mmTG(P, { diam: "diam", alt: "alt", h2: "h2" }), r; o.nivel = nivelTG(q); r = RF().luvaFixadores(o);
+    parteFoto(pt, "corpo", "Luva", "@", r.corpo); parteFoto(pt, "orelhas", "Fixadores", "@", r.orelhas); return pt;
+  }
+  function geoProlongamentoTG(P, q) { var pt = [], o = mmTG(P, { ext: "ext", parede: "parede", alt: "alt" }); o.nivel = nivelTG(q); parteFoto(pt, "corpo", "Prolongamento", "@", RF().prolongamento(o).corpo); return pt; }
+  /* adaptador do ralo linear para caixa sifonada: tampa que encaixa na caixa, com a bolsa DN 40 em cima */
+  function geoAdaptadorLinearTG(P, q) { var pt = [], o = mmTG(P, { diam: "diam", d1: "d1", alt: "alt", h1: "h1" }); o.nivel = nivelTG(q); parteFoto(pt, "corpo", "Adaptador", "@", RF().adaptadorLinear(o).corpo); return pt; }
+  /* alavanca do registro do adaptador de caixa d'água (desenho cotado do catálogo de água fria): pá chata afinando até a ponta, com o dente embaixo, e o cubo.
+     xa..xb = vão em x, y = base, e = espessura, wa/wb = meia largura no cubo e na ponta, xv/rh = eixo e raio do cubo. Peça gerada porque a cor laranja só
+     vale em malha (o material é "PVC", que o NativRender conhece; a cor vem do sólido) */
+  function geoAlavancaRegistro(P, q) {
+    var pl = parte("alavanca", "Alavanca e cubo", "@"), e = P.e, n = Math.max(8, Math.round(q.N / 8) * 4);   /* 16, 12 e 8: múltiplo de 4, o topo cai exato em y + e */
+    function secao(x, cy, hy, hz) {
+      var pts = [], j, t, c, s;
+      for (j = 0; j < n; j++) { t = TAU * j / n; c = Math.cos(t); s = Math.sin(t); pts.push([x, cy + hy * (s < 0 ? -1 : 1) * Math.pow(Math.abs(s), 0.5), hz * (c < 0 ? -1 : 1) * Math.pow(Math.abs(c), 0.5)]); }
+      return Q(pts, true);
+    }
+    var cy = P.y + e / 2;
+    loft(pl.m, [secao(P.xa, cy, e / 2, P.wa), secao(P.xm, cy, e / 2, P.wa), secao(P.xb - e * 1.2, cy, e / 2, P.wb), secao(P.xb - e, P.y, e, P.wb), secao(P.xb, P.y, e, P.wb * 0.6)]);
+    torno(pl.m, [[P.rh, P.y - e, 1], [P.rh, P.y + e * 0.8, 1], [P.rh * 0.8, P.y + e]], n + 4, { c: [P.xv, 0, 0] });
+    return [pl];
+  }
+
   function geoCaixaCil(P, q) {
     var D = P.D, H = P.H, R = D / 2, partes = [], co = parte("corpo", "Corpo", PVC), tp = parte("tampa", "Tampa", CLARO), N = q.N;
     var pf = [[R * 0.97, -H], [R, -H + 0.01]];
@@ -3944,7 +4064,7 @@
     [["soldavel", "pvc_soldavel"], ["roscavel", "pvc_roscavel"], ["borboleta", "pvc_roscavel"]],
     [["soldavel", "pvc_soldavel"], ["roscavel", "pvc_roscavel"], ["bruto", "latao"], ["acabamento", "latao"]],
     [["bronze", "bronze"], ["pe_crivo", "bronze"], ["pvc", "pvc_soldavel"]]];
-  var REG_MAT = { latao: LATAO, latao_fundido: LATAO, volantePreto: "Preto", corpo: PVC, cromado: "Metal cromado", volante: "Vermelho", volanteAmarelo: "Amarelo", adaptador: MARROM, corpoRegistro: "PVC marrom polido", alavanca: "Alavanca laranja" };
+  var REG_MAT = { vedacaoVermelha: "Vermelho", corpoBranco: BRANCO, cromadoAcetinado: "Metal cromado acetinado", fenda: ESCURO, latao: LATAO, latao_fundido: LATAO, volantePreto: "Preto", corpo: PVC, cromado: "Metal cromado", volante: "Vermelho", volanteAmarelo: "Amarelo", adaptador: MARROM, corpoRegistro: "PVC marrom polido", alavanca: "Alavanca laranja" };
   function geoRegistroTubo(P, q) {
     var nivel = q && q.N <= 12 ? 2 : (q && q.N <= 20 ? 1 : 0);   /* NIVEIS: N 32 / 20 / 12 */
     var G = global.HidGeo || (typeof require === "function" ? (function () { try { return require("./biminstgeo.js"); } catch (e) { return null; } })() : null);
@@ -5409,7 +5529,9 @@
     reservatorio: geoReservatorio, bomba: geoBomba, aquecedor: geoAquecedor, boiler: geoBoiler, base_caixa: geoBaseCaixa,
     hiwall: geoHiwall, condensadora: geoCondensadora, cassete: geoCassete, pisoteto: geoPisoteto,
     sumidouro_aneis: geoSumidouroAneis, camara_cil: geoCamaraCil, camara_ret: geoCamaraRet, reservatorio_ret: geoReservatorioRet, pressurizador: geoPressurizador, ducha_zagonel: geoDuchaZagonel, boia: geoBoia,
-    porca_sextavada: geoPorcaSext, motobomba_bc: geoMotobombaBC, casa_reservatorios: geoCasaReservatorios, central_agua: geoCentralAgua
+    porca_sextavada: geoPorcaSext, motobomba_bc: geoMotobombaBC, casa_reservatorios: geoCasaReservatorios, central_agua: geoCentralAgua,
+    grelha_tg: geoGrelhaTG, porta_grelha_tg: geoPortaGrelhaTG, ralo_tg: geoRaloTG, girafacil_tg: geoGirafacilTG, antiespuma_tg: geoAntiespumaTG,
+    anti_infiltracao_tg: geoAntiInfiltracaoTG, luva_fix_tg: geoLuvaFixTG, prolongamento_tg: geoProlongamentoTG, adaptador_linear_tg: geoAdaptadorLinearTG, alavanca_registro: geoAlavancaRegistro
   };
   /* ORÇAMENTO de triângulos do nível 0 (perto), por gerador — tools/test-hid-louca.js mede e reprova acima */
   var ORCAMENTO = {
@@ -5418,7 +5540,8 @@
     caixa_sifonada: 4200, ralo: 2200, ralo_linear: 7500, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 5000, reservatorio: 26500,   /* 28/12/2026 (pedido 231): 26.388 de perto com as ligações, eram 19.988: tampa de quina viva +3.500, degraus e gancho da borda +1.840, marca em malha +970; de longe, 7.562 (eram 6.770). 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 20228 com as ligações (o registro remodelado pela ficha somou 2.448) e a metade depois do Traçar; é uma peça por casa */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
     hiwall: 1400, condensadora: 4200, cassete: 2150, pisoteto: 1100,
     sumidouro_aneis: 3000, camara_cil: 900, camara_ret: 1500, reservatorio_ret: 400, pressurizador: 600, ducha_zagonel: 6000, boia: 7600,   /* 28/12/2026: a torneira de boia Fortlev de perto (roscas, marca em relevo, flutuador); de médio 2 500 e de longe 1 100. A Docol segue com 1 300 */
-    porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 60000, central_agua: 102000   /* 28/12/2026 (pedido 231): a caixa com a tampa, os degraus e a marca da foto Fortlev, em malha média no conjunto (medido 59020 e 100844; eram 54728 e 95360) */ /* 24/12/2026: as caixas com as conexões do catálogo e os registros de corpo fundido (medido 54728 e 95360; o registro sozinho 4560); o nível de longe cai a um terço */
+    porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 60000, central_agua: 102000,   /* 28/12/2026 (pedido 231): a caixa com a tampa, os degraus e a marca da foto Fortlev, em malha média no conjunto (medido 59020 e 100844; eram 54728 e 95360) */ /* 24/12/2026: as caixas com as conexões do catálogo e os registros de corpo fundido (medido 54728 e 95360; o registro sozinho 4560); o nível de longe cai a um terço */
+    grelha_tg: 5000, porta_grelha_tg: 1800, ralo_tg: 7800, girafacil_tg: 12000, antiespuma_tg: 5000, anti_infiltracao_tg: 5000, luva_fix_tg: 2500, prolongamento_tg: 1300, adaptador_linear_tg: 2900, alavanca_registro: 700
   };
   /* chaves de cota de tamanho (têm de ser > 0); OPCIONAIS: 0 = "use a proporção do desenho de referência" */
   var POSITIVAS = ["L", "C", "Hb", "Ht", "Pc", "W", "P", "Hc", "H", "D", "E", "Rc", "Ft", "Gt", "Cx", "Cz", "Dn", "DN",
@@ -5426,6 +5549,8 @@
     "Ha", "Hr", "eg", "Di", "Li", "Wi", "Lb", "Wb", "Lt", "Wt", "Pp"];
   var MINIMOS = { eg: 0.005 };   // passo mínimo entre barras da grade (m)
   var OPCIONAIS = { reservatorio: ["Hc"] };
+  /* ⚠ só dos geradores de grelha/ralo (*_tg): em outros geradores "ct" é a chave liga/desliga "tem tampa" e vale 0 (caixas Amanco) */
+  var POSITIVAS_TG = ["lado", "ct", "esp", "aba", "boca", "ext", "alt", "diam", "larg", "disco"];
 
   /* ------------------------------------------------------------- SAÍDA */
   function limpar(m) {
@@ -5441,18 +5566,8 @@
     vol = volumeFaces(m, 0);
     return vol;
   }
-  /* SOMBRA DE CONTATO das peças feitas da foto (js/hidpecafoto.js oclusao): `esc` por vértice, 0 = livre … 1 = fechado. Conta cara (dezenas de ms por peça): fica
-     guardada por forma + cotas + nível. A fita do sulco e a gravação não fazem sombra (estão 0,35 mm acima da tampa e a escureceriam inteira) */
-  var memoEsc = {}, ordemEsc = [];
-  function sombraDeContato(nome, P, nivel, partes) {
-    var H = PF(); if (!H || !H.oclusao) return;
-    var k = nome + "|" + nivel + (CF() && CF().emDetalhe() ? "d|" : "|") + Object.keys(P).sort().map(function (c) { return c === "cod" ? "" : c + P[c]; }).join(","), e = memoEsc[k];
-    if (!e || e.length !== partes.length) {
-      e = memoEsc[k] = H.oclusao(partes.map(function (p) { return { v: p.v, f: p.f, tapa: !p.semSombra && p.id !== "sulcos" && p.id !== "logo", recebe: !p.semSombra && p.material !== SOMBRA && p.id !== "logo" }; }), nivel ? { raios: 32 } : null);
-      ordemEsc.push(k); if (ordemEsc.length > 36) delete memoEsc[ordemEsc.shift()];
-    }
-    partes.forEach(function (p, i) { if (p.semSombra) { delete p.semSombra; return; } if (e[i].length === p.v.length / 3) p.esc = p.luz ? e[i].map(function (x, j) { return Math.round((1 - (1 - x) * (1 + (p.luz[j] || 0))) * 1000) / 1000; }) : e[i]; });
-  }
+  /* SOMBRA DE CONTATO das peças feitas da foto: a conta e a memória dela moram em js/hidpecafoto.js (`sombrear`), para a peça elétrica usar a mesma */
+  function sombraDeContato(nivel, partes) { var H = PF(); if (H && H.oclusao) H.sombrear(nivel, partes, SOMBRA); }
   /* gera as partes do aparelho. P = {chave: número}; o.nivel 0|1|2. → { ok, erros, partes:[{id,nome,material,acessorio,v,f,volume}] } */
   function gerar(nome, P, o) {
     var g = GERADORES[nome];
@@ -5460,7 +5575,7 @@
     var nv = NIVEIS[Math.max(0, Math.min(NIVEIS.length - 1, (o && o.nivel) || 0))], erros = [];
     Object.keys(P || {}).forEach(function (k) { if (k !== "cod" && (typeof P[k] !== "number" || !isFinite(P[k]))) erros.push("parâmetro " + k + " não é número"); });
     /* cota de tamanho tem de ser > 0 (a forma sairia do avesso ou sumiria calada) */
-    Object.keys(P || {}).forEach(function (k) { if (POSITIVAS.indexOf(k) >= 0 && (OPCIONAIS[nome] || []).indexOf(k) < 0 && !(P[k] > 0)) erros.push("cota " + k + " ≤ 0 (" + P[k] + ")"); });
+    Object.keys(P || {}).forEach(function (k) { if ((POSITIVAS.indexOf(k) >= 0 || (/_tg$/.test(nome) && POSITIVAS_TG.indexOf(k) >= 0)) && (OPCIONAIS[nome] || []).indexOf(k) < 0 && !(P[k] > 0)) erros.push("cota " + k + " ≤ 0 (" + P[k] + ")"); });
     Object.keys(MINIMOS).forEach(function (k) { if (P && typeof P[k] === "number" && P[k] < MINIMOS[k]) erros.push("cota " + k + " < " + MINIMOS[k] + " (" + P[k] + ")"); });
     if (erros.length) return { ok: false, erros: erros, partes: [] };
     var partes;
@@ -5474,7 +5589,7 @@
       if (p.marca && p.m.uv && p.m.uv.length === p.m.v.length / 3 * 2) { o2.marca = p.marca; o2.uv = p.m.uv; }   /* FAMÍLIAS R2: a gravação do fabricante (decal) */
       out.push(o2);
     });
-    if (!erros.length && partes.some(function (p) { return p.foto; })) sombraDeContato(nome, P, (o && o.nivel) || 0, out);
+    if (!erros.length && partes.some(function (p) { return p.foto; })) sombraDeContato((o && o.nivel) || 0, out);
     return { ok: !erros.length, erros: erros, partes: out };
   }
   function existe(nome) { return !!GERADORES[nome]; }

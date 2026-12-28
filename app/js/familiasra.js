@@ -816,76 +816,53 @@
     function tipo(f, id) { for (var i = 0; i < f.tipos.length; i++) if (f.tipos[i].id === id) return f.tipos[i]; return null; }
     function somar(f, id, v) { var t = tipo(f, id); Object.keys(v).forEach(function (k) { t.valores[k] = v[k]; }); }
 
-    /* ---------------- POSTOS DA PLACA (tomada e interruptor): 1 posto = placa 4×2 em pé; 2–3 postos = 4×2 deitada; 4–6 = 4×4 (2 linhas) ---------------- */
-    var PASSO = 0.0305, RLIN = 0.0228, COLS = "piso((Modulos + 1)/2)";
-    function linha(k) { return "piso(" + k + "/" + COLS + ")"; }
-    function postoX(k) { return "se(Modulos <= 3; (" + k + " - (Modulos - 1)/2)*" + PASSO + "; (" + k + " - " + COLS + "*" + linha(k) + " - (min(" + COLS + "; Modulos - " + COLS + "*" + linha(k) + ") - 1)/2)*" + PASSO + ")"; }
-    function postoY(k) { return "se(Modulos <= 3; 0; " + RLIN + "*(1 - 2*" + linha(k) + "))"; }
+    /* ---------------- PLACA DA TOMADA E DO INTERRUPTOR: 1 módulo = 4×2 em pé; 2–3 módulos = 4×2 deitada; 4–6 = 4×4 (duas janelas de até três) ---------------- */
     var PLACA_PARAMS = [
       F("Placa_L", "comprimento", "se(Modulos <= 1; 0.073; se(Modulos <= 3; 0.115; 0.124))", "Dimensões", "Largura da placa: 4×2 em pé 73 mm, 4×2 deitada 115 mm, 4×4 124 mm"),
       F("Placa_A", "comprimento", "se(Modulos <= 1; 0.115; se(Modulos <= 3; 0.073; 0.118))", "Dimensões", "Altura da placa: 4×2 em pé 115 mm, deitada 73 mm, 4×4 118 mm"),
       F("Caixa_L", "comprimento", "se(Modulos <= 1; 0.0508; 0.1016)", "Dimensões", "Caixa de embutir 4″×2″ (50,8 × 101,6 mm) ou 4″×4″ (101,6 × 101,6 mm)"),
       F("Caixa_A", "comprimento", "se(Modulos <= 1; 0.1016; se(Modulos <= 3; 0.0508; 0.1016))", "Dimensões"),
-      P("Fonte_cota", "texto", "tipo", "Placa 4×2 115×73 mm (medida informada pelo Rogério em 28/10/2026 para Tramontina Liz e Pial Plus; o varejo publica 120×83: conferir na ficha do modelo comprado). Caixa 4″×2″ = 101,6×50,8 mm e 4″×4″ = 101,6×101,6 mm (nominal em polegadas). Placa 4×4 124×118 mm (Pial Plus, varejo Telhanorte 632392). Módulo e tecla: prática de modelagem (C), sem ficha.", "Fonte", "De onde vem a cota deste tipo; o que é prática de modelagem está dito"),
+      P("Fonte_cota", "texto", "tipo", "Placa 4×2 115×73 mm (medida informada pelo Rogério em 28/10/2026 para Tramontina Liz e Pial Plus; o varejo publica 120×83: conferir na ficha do modelo comprado). Caixa 4″×2″ = 101,6×50,8 mm e 4″×4″ = 101,6×101,6 mm (nominal em polegadas). Placa 4×4 124×118 mm (Pial Plus, varejo Telhanorte 632392). Módulo e tecla 42×22×35 mm, furo e rebaixo: fichas DT-065 e DT-019 da Tramontina; suporte e perfil da placa: ficha DT-003. A profundidade do rebaixo da tomada não tem cota na ficha: proporção da foto, a conferir.", "Fonte", "De onde vem a cota deste tipo; o que é prática de modelagem está dito"),
       P("Nivel_fonte", "texto", "tipo", "B", "Fonte", "A ficha lida · B varejo/medida informada · C prática de modelagem, a conferir")
     ];
-    function parafusosPlaca() {
-      var out = [];
-      [1, -1].forEach(function (sg, i) {
-        out.push(cl("pf" + i, "Parafuso da placa " + (i + 1), "z", "se(Modulos >= 2 e Modulos <= 3; " + sg + "*(Placa_L/2 - 0.011); 0)", "Altura_montagem + se(Modulos >= 2 e Modulos <= 3; 0; " + sg + "*(Placa_A/2 - 0.011))", 0.008, 0.0035, 0.0012, "Metal cromado"));
-      });
-      return out;
-    }
-    function corpoPlaca(MAT) {
-      return [
-        cx("cx", "Caixa de embutir 4×2 / 4×4", 0, "Altura_montagem - Caixa_A/2", -0.0225, "Caixa_L", "Caixa_A", 0.045, "Plástico"),
-        cx("sup", "Suporte (garras)", 0, "Altura_montagem - (Placa_A - 0.012)/2", -0.001, "Placa_L - 0.012", "Placa_A - 0.012", 0.002, "Metal"),
-        cx("placa", "Espelho (placa)", 0, "Altura_montagem - Placa_A/2", 0.004, "Placa_L", "Placa_A", 0.008, MAT)
-      ];
+    /* A FORMA (28/12/2026) vem do js/elefoto.js, pelas fichas do fabricante. ⚠ Eram caixas e cilindros: a tomada saía com a face REDONDA, três quadradinhos pretos e o
+       terra a 11 mm dos outros furos — lia como tomada europeia na folha de detalhes da elétrica. `env` é a placa, para quando o gerador não carregou */
+    function pontoGerado(t, furo, esq) {
+      return [{ id: "ponto", nome: t ? "Interruptor com suporte, placa e caixa" : "Tomada 2P+T com suporte, placa e caixa", forma: "gerada", gerador: "ele_ponto", x: "0", y: "Altura_montagem", z: "0", material: "Material",
+        p: { n: "Modulos", t: S(t), furo: S(furo), esq: S(esq), pl: "Placa_L", pa: "Placa_A", cl: "Caixa_L", ca: "Caixa_A", prof: "0.045" },
+        env: { x: "0", y: "0 - Placa_A/2", z: "0.00475", dx: "Placa_L", dy: "Placa_A", dz: "0.0095" } }];
     }
 
+    /* propriedades do módulo, todas lidas na ficha do fabricante (DT-065 tomada, DT-019 interruptor). O peso não está em nenhuma das duas: fica 0 e o quadro de cargas diz que falta */
+    function propsDoModulo(ficha, norma, cond) {
+      return [P("Tensao_nominal", "texto", "tipo", "250 V~", "Propriedades físicas", "Ficha " + ficha + " da Tramontina"), P("Condutor_maximo", "texto", "tipo", cond, "Propriedades físicas", "Seção que o borne aceita, ficha " + ficha), P("Grau_protecao", "texto", "tipo", "IP20", "Propriedades físicas", "Ficha " + ficha + ": uso abrigado, sem proteção contra água"),
+        P("Temperatura_trabalho", "texto", "tipo", "habitual 25 °C, máxima 35 °C", "Propriedades físicas", "Ficha " + ficha), P("Material_descricao", "texto", "tipo", "Termoplástico (suporte e placa)", "Propriedades físicas", "Ficha DT-003"), P("Norma", "texto", "tipo", norma, "Propriedades físicas"),
+        P("Peso_kg", "numero", "tipo", 0, "Propriedades físicas", "0 = as fichas lidas não trazem o peso do conjunto")];
+    }
     /* ---------------- TOMADA 2P+T ---------------- */
     (function () {
       var f = achar("ra-tomada");
-      f.parametros = f.parametros.concat(PLACA_PARAMS, [P("Pino_mm", "numero", "tipo", 4.0, "Elétrica", "Diâmetro do pino do plugue: 4,0 mm (10 A) ou 4,8 mm (20 A) — NBR 14136, valor a conferir na norma (cópia sem licença)")]);
+      f.parametros = f.parametros.concat(PLACA_PARAMS, [P("Pino_mm", "numero", "tipo", 4.0, "Elétrica", "Diâmetro do pino do plugue: 4,0 mm (10 A) ou 4,8 mm (20 A) — NBR 14136, valor a conferir na norma (cópia sem licença)")], propsDoModulo("DT-065", "ABNT NBR NM 60884-1 e ABNT NBR 14136", "4 mm²"));
       f.tipos.push({ id: "t20x2", nome: "2P+T 20 A, 2 módulos", valores: { Corrente_A: 20, Modulos: 2 } },
         { id: "t10x3", nome: "2P+T 10 A, 3 módulos", valores: { Modulos: 3 } },
         { id: "t10x4", nome: "2P+T 10 A, 4 módulos (placa 4×4)", valores: { Modulos: 4 } },
         { id: "t20x6", nome: "2P+T 20 A, 6 módulos (placa 4×4)", valores: { Corrente_A: 20, Modulos: 6 } });
       f.tipos.forEach(function (t) { t.valores.Pino_mm = (t.valores.Corrente_A === 20) ? 4.8 : 4.0; });
-      var s = corpoPlaca("Material");
-      for (var k = 0; k < 6; k++) {
-        var v = k === 0 ? null : "Modulos > " + k, px = postoX(k), py = "Altura_montagem + " + postoY(k);
-        s.push(cx("mod" + k, "Módulo da tomada " + (k + 1), px, py + " - 0.0127", 0.0092, 0.0254, 0.0254, 0.0024, "Material", v));
-        s.push(cl("aro" + k, "Aro da tomada " + (k + 1), "z", px, py, 0.0104, 0.0105, 0.0014, "Plástico branco", v));
-        s.push(cx("fn" + k, "Furo fase/neutro 1 (posto " + (k + 1) + ")", px + " - 0.0095", py + " + 0.0035 - Pino_mm/2000", 0.0121, "Pino_mm/1000", "Pino_mm/1000", 0.0006, "Borracha preta", v));
-        s.push(cx("fm" + k, "Furo fase/neutro 2 (posto " + (k + 1) + ")", px + " + 0.0095", py + " + 0.0035 - Pino_mm/2000", 0.0121, "Pino_mm/1000", "Pino_mm/1000", 0.0006, "Borracha preta", v));
-        s.push(cx("ft" + k, "Furo terra (posto " + (k + 1) + ")", px, py + " - 0.0075 - Pino_mm/2000", 0.0121, "Pino_mm/1000", "Pino_mm/1000", 0.0006, "Borracha preta", v));
-      }
-      f.solidos = s.concat(parafusosPlaca());
-      f.descricao += " Peças: caixa de embutir 4″×2″/4″×4″, suporte, espelho, parafusos, módulo e furos 2P+T (Ø do pino 4,0 mm a 10 A e 4,8 mm a 20 A).";
+      f.parametros.push(F("Furo_mm", "numero", "se(Pino_mm > 4.4; 5; 4.3)", "Elétrica", "Diâmetro do furo da tomada: 4,30 mm na de 10 A e 5,00 mm na de 20 A (ficha DT-065 da Tramontina)"));
+      f.solidos = pontoGerado(0, "Furo_mm", 1);
+      f.descricao += " Peças: caixa de embutir 4″×2″/4″×4″, suporte, espelho, parafusos e módulo com o rebaixo hexagonal e os três furos (Ø 4,3 mm a 10 A e 5,0 mm a 20 A).";
     })();
 
     /* ---------------- INTERRUPTOR ---------------- */
     (function () {
       var f = achar("ra-interruptor");
-      f.parametros = f.parametros.concat(PLACA_PARAMS, [P("Esquema", "numero", "tipo", 1, "Elétrica", "Código do esquema para o desenho da tecla: 1 simples · 2 paralelo (1 marca) · 3 intermediário (2 marcas) · 4 misto · 5 bipolar (barra)")]);
+      f.parametros = f.parametros.concat(PLACA_PARAMS, [P("Esquema", "numero", "tipo", 1, "Elétrica", "Código do esquema para o desenho da tecla: 1 simples (um traço) · 2 paralelo e 3 intermediário (dois traços) · 4 misto (o primeiro em paralelo) · 5 bipolar (I e 0)")], propsDoModulo("DT-019", "ABNT NBR NM 60669-1", "2,5 mm² (módulo de 10 A)"));
       var cod = { simples: 1, paralelo: 2, intermediario: 3, misto: 4, bipolar: 5 };
       f.tipos.forEach(function (t) { t.valores.Esquema = cod[t.valores.Tipo_interruptor || "simples"]; });
       f.tipos.push({ id: "s4", nome: "Simples, 4 módulos (placa 4×4)", valores: { Modulos: 4, Esquema: 1 } },
         { id: "p4", nome: "Paralelo (three-way), 4 módulos (placa 4×4)", valores: { Tipo_interruptor: "paralelo", Modulos: 4, Esquema: 2 } });
-      var s = corpoPlaca("Material");
-      for (var k = 0; k < 6; k++) {
-        var v = k === 0 ? null : "Modulos > " + k, px = postoX(k), py = "Altura_montagem + " + postoY(k);
-        s.push(cx("mol" + k, "Moldura do posto " + (k + 1), px, py + " - 0.0232", 0.0088, 0.0254, 0.0465, 0.0015, "Material", v));
-        s.push(cx("tec" + k, "Tecla " + (k + 1), px, py + " - 0.0207", 0.012, 0.0215, 0.0415, 0.005, "Material", v));
-        s.push(cx("ra" + k, "Ranhura da tecla " + (k + 1), px, py + " - 0.0005", 0.0148, 0.0215, 0.0008, 0.0006, "Cinza escuro", v));
-        s.push(cx("ia" + k, "Marca do esquema 1 (posto " + (k + 1) + ")", px, py + " + 0.0085", 0.0148, 0.004, 0.004, 0.0006, "Borracha preta", (k === 0 ? "Esquema = 2 ou Esquema = 3" : "(Esquema = 2 ou Esquema = 3) e Modulos > " + k)));
-        s.push(cx("ib" + k, "Marca do esquema 2 (posto " + (k + 1) + ")", px, py + " - 0.0125", 0.0148, 0.004, 0.004, 0.0006, "Borracha preta", "Esquema = 3" + (k === 0 ? "" : " e Modulos > " + k)));
-        s.push(cx("bp" + k, "Barra do bipolar (posto " + (k + 1) + ")", px, py + " - 0.0005", 0.0148, 0.0215, 0.002, 0.0006, "Borracha preta", "Esquema = 5" + (k === 0 ? "" : " e Modulos > " + k)));
-      }
-      f.solidos = s.concat(parafusosPlaca());
-      f.descricao += " Peças: caixa de embutir, suporte, espelho, parafusos, moldura e tecla de cada posto, com a marca do esquema (paralelo 1, intermediário 2, bipolar barra).";
+      f.solidos = pontoGerado(1, 0, "Esquema");
+      f.descricao += " Peças: caixa de embutir, suporte, espelho, parafusos e a tecla de cada módulo, com o relevo do esquema (simples um traço, paralelo e intermediário dois, bipolar I e 0).";
     })();
 
     /* ---------------- LUMINÁRIA DE TETO ---------------- */

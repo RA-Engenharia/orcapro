@@ -31,7 +31,12 @@
      (ralo_sifonado / ralo_seco / caixa_sifonada): o nó é uma peça, os conectores da família se unem nele, e o esgoto os trata
      como desconector com UHC = soma do que chega. Ralo sem "SIF" no nome do tipo = ralo seco (o lado seguro: exige passar por
      um desconector). Caixa SECA não é desconector: segue como aparelho sem UHC (pendência). */
+  /* PEÇAS TIGRE DO CATÁLOGO DE ESGOTO (28/12/2026): a família inteira é uma peça só da norma, não depende do nome do tipo. A Girafácil é caixa SIFONADA (fecho hídrico de 50 mm na ficha de
+     caixas e ralos 2019 e no catálogo de esgoto, p. 62). Os quatro ralos são SECOS: o catálogo (p. 61) diz que não têm sifão. ⚠ Ralo seco nunca vale como desconector nem no lugar da caixa
+     sifonada; a ficha de 2019 chama o corpo cilíndrico de "sifonado" e a foto mostra um sino por dentro: enquanto não houver fecho hídrico cotado, fica no lado seguro. */
+  var PECA_DA_FAMILIA = { "hid-tg-girafacil": "caixa_sifonada", "hid-tg-ralo-conico": "ralo_seco", "hid-tg-ralo-cilindrico": "ralo_seco", "hid-tg-ralo-quadrado": "ralo_seco", "hid-tg-ralo-articulado": "ralo_seco" };
   function pecaDaFamilia(famId, tipoId) {
+    if (Object.prototype.hasOwnProperty.call(PECA_DA_FAMILIA, famId)) return PECA_DA_FAMILIA[famId];
     /* BIBLIOTECA DO ESCRITÓRIO (js/biminstbiblioteca.js, 17/10/2026): a família Tigre/DarivaBIM importada entra no grafo pelo
        tipo equivalente do motor — conexão = passagem (os conectores se unem num nó), caixa sifonada/CI/CG = a peça da norma */
     var HB = dep("HidBiblioteca", "./biminstbiblioteca.js");
@@ -64,6 +69,8 @@
     try { f = F && F.porId ? F.porId(famId) : null; } catch (e) { f = null; }
     if (f) arr(f.tipos).forEach(function (x) { if (x.id === tipoId) t = x; });
     var v = (t && t.valores) || {}, L = Number(v.Largura), S = Number(v.DN_saida), Dm = Number(v.Diametro), Vr = Number(v.Volume_retencao_L);
+    /* a Girafácil se compara com a tabela da caixa sifonada pelo DN do corpo (100 ou 150); a cota do catálogo é o diâmetro real (101,6 e 150,3) e a Largura é a do porta-grelha no piso */
+    if (famId === "hid-tg-girafacil") return { corpo: isFinite(Dm) && Dm > 0 ? Math.round(Dm * 1000 / 25) * 25 : null, saida: isFinite(S) && S > 0 ? S : null, diametro_m: isFinite(Dm) && Dm > 0 ? Dm : null, retencao_L: null };   // hid:ok DN comercial mais perto (degraus de 25 mm)
     return { corpo: isFinite(L) && L > 0 ? Math.round(L * 1000) : (isFinite(Dm) && Dm > 0 ? Math.round(Dm * 1000) : null), saida: isFinite(S) && S > 0 ? S : null,
              diametro_m: isFinite(Dm) && Dm > 0 ? Dm : null, retencao_L: isFinite(Vr) && Vr > 0 ? Vr : null };
   }
@@ -218,7 +225,7 @@
   /* direção da aresta SAINDO do nó */
   function dirSaindo(e, noId0) { return e.a === noId0 ? e.dir : { x: -e.dir.x, y: -e.dir.y, z: -e.dir.z }; }
 
-  var HidGrafo = { VERSAO: 1, montar: montar, desvio: desvio, dirSaindo: dirSaindo };
+  var HidGrafo = { VERSAO: 1, montar: montar, desvio: desvio, dirSaindo: dirSaindo, PECA_DA_FAMILIA: PECA_DA_FAMILIA, pecaDaFamilia: pecaDaFamilia, dimDaFamilia: dimDaFamilia };
   global.HidGrafo = HidGrafo;
   if (typeof module !== "undefined" && module.exports) module.exports = HidGrafo;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

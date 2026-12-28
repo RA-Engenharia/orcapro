@@ -93,7 +93,8 @@
   var CONF_DISMED = ["H (altura com tampa aberta) vem em coluna única (124 mm): aplicada a DN 15 e DN 20", "Letras A a I seguem o desenho da ficha: I = do eixo ao topo da relojoaria (conferido no desenho da LAO, mesmo formato de ficha)"];
   var CONF_LAO = ["DN_agua: correspondência rosca → DN soldável (1\" = 32 mm, 1 1/2\" = 50 mm, 2\" = 60 mm)"];
   var FAE_FONTE = "FAE Tecnologia, catálogo Hidrômetro multijato delta mtf (08/2005), p. 3, Características Físicas: L 165/190, L1 243/284, H 77, H1 127,5, h 31, B 85 mm; rosca e tubete conforme NBR 8194";
-  var CONF_FAE = ["Catálogo de 08/2005: conferir se o modelo comprado mantém as cotas", "Comprimento do joelho do cavalete: reserva (o catálogo não traz)"];
+  var CONF_FAE = ["Catálogo de 08/2005: conferir se o modelo comprado mantém as cotas", "Comprimento do joelho do cavalete: reserva (o catálogo não traz)",
+    "Link_ficha: o catálogo não tem endereço público localizado (procurado em 28/12/2026) — pedir o arquivo ao fabricante"];
   function fae(id, dn, qn) {
     var g = dn === 20;
     return { id: id, nome: "FAE delta mtf multijato DN " + dn + " (" + (g ? "3/4" : "1/2") + "\") Qn " + String(qn).replace(".", ",") + " m³/h (Qmáx " + String(qn * 2).replace(".", ",") + ") — " + (g ? 190 : 165) + " mm, com cavalete", dn: dn, dnAgua: g ? 25 : 20, qn: qn, qmax: qn * 2, principio: "multijato",

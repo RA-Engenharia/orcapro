@@ -58,7 +58,46 @@
       montagem: [Pend("Montagem dos registros e das válvulas de metal e troca do reparo.", "o catálogo do fabricante traz medidas e pressões, sem instrução de montagem; seguir a folha que vem com a peça")], uso: [] },
     { id: "retencao_pvc", re: /^(ac\.valvula_retencao\.pvc|fam\.hid-sn-valvula-retencao)/, sis: "esgoto", nome: "Válvula de retenção de PVC",
       montagem: [Pend("Montagem e limpeza da válvula de retenção de PVC.", "a ficha do fabricante traz só as medidas; seguir a folha que vem com a peça")], uso: [] },
-    { id: "caixa_sifonada", re: /^(pc\.(caixa_sifonada|ralo_)|fam\.hid-(caixa-sifonada|ralo$|tg-girafacil|tg-ralo))/, sis: "esgoto", nome: "Caixa sifonada e ralo",
+    /* ficha de caixas e ralos 2019: cada peça tem o seu passo a passo; a Girafácil vem antes da caixa sifonada comum porque já sai de fábrica com as entradas abertas */
+    { id: "caixa_girafacil", re: /^fam\.hid-tg-girafacil/, sis: "esgoto", nome: "Caixa sifonada Girafácil",
+      montagem: [
+        Item("Deixar o lugar sem ponta de ferro, resto de concreto nem pedra. As cinco entradas DN 40 já vêm prontas: girar o corpo até apontar para os tubos.", F("tgcr", "1, 3")),
+        Item("Acertar o furo com lima meia-cana e soldar os tubos de entrada com adesivo para PVC. Nunca abrir furo com martelo nem com fogo.", F("tgcr", "3")),
+        Item("A saída pode ser soldada ou com anel de vedação. Entradas e saída já têm 2% de caimento.", F("tgcr", "1, 3")),
+        Item("Para subir até o piso, prolongar com tubo de esgoto do mesmo DN da caixa (100 ou 150).", F("tgcr", "3"))
+      ],
+      uso: [
+        Item("Limpar tirando a cesta pela lingueta; se precisar, o sifão também sai, pela alça. Devolver os dois no lugar: sem o sifão a caixa perde o fecho hídrico e o cheiro do esgoto volta.", F("tgcr", "1, 4")),
+        Item("Se entupir: tirar a grelha, a cesta e o sifão antes de passar o desentupidor próprio para tubo de PVC.", F("tgcr", "4")),
+        Item("Água de até 40 °C em uso contínuo.", F("tgcr", "1"))
+      ],
+      comum: { uso: [C.sifonada] } },
+    { id: "antiespuma", re: /^fam\.hid-tg-antiespuma/, sis: "esgoto", nome: "Antiespuma",
+      montagem: [
+        Item("Tirar a grelha e soltar um pouco a porca do antiespuma. Encaixar na caixa com o ressalto sobre o sifão e pressionar até sobrar lugar para a grelha.", F("tgcr", "3")),
+        Item("Apertar a porca e pôr a grelha nivelada com o piso. Se não nivelar, repetir.", F("tgcr", "3"))
+      ],
+      uso: [Item("Limpar: tirar a grelha, afrouxar a porca, lavar o antiespuma num balde com água, pôr de volta e recolocar a grelha.", F("tgcr", "4"))] },
+    { id: "anti_infiltracao", re: /^fam\.hid-tg-anti-infiltracao/, sis: "esgoto", nome: "Anti-infiltração",
+      montagem: [
+        Item("Com a laje curada, soldar o prolongamento na caixa sifonada. Fazer o contrapiso e, com a massa ainda verde, encaixar o anti-infiltração no prolongamento.", F("tgcr", "3")),
+        Item("Levar a manta ou a argamassa polimérica até a aba da peça, como manda o fabricante da impermeabilização.", F("tgcr", "3")),
+        Item("Soldar o porta-grelha no anti-infiltração com adesivo para PVC e pôr a grelha.", F("tgcr", "3"))
+      ],
+      uso: [Item("Bem instalado, não pede manutenção.", F("tgcr", "4"))] },
+    { id: "luva_fixadores", re: /^fam\.hid-tg-luva-fixadores/, sis: "esgoto", nome: "Luva simples com fixadores",
+      montagem: [
+        Item("Antes da concretagem: pregar a luva na fôrma pelos quatro olhais, no ponto do projeto, soldar um pedaço de tubo prolongador e concretar. Depois da desforma, soldar o tubo da caixa.", F("tgcr", "4")),
+        Item("Depois da concretagem: prender a luva numa tábua, posicionar no furo, encher a folga com argamassa ou graute e, curada a argamassa, pôr o anel de vedação e o tubo.", F("tgcr", "4"))
+      ],
+      uso: [] },
+    { id: "grelha", re: /^fam\.hid-tg-(grelha|porta-grelha|tampa-cega)/, sis: "esgoto", nome: "Grelha, porta-grelha e tampa",
+      montagem: [Item("Tirar da embalagem e encaixar no porta-grelha da caixa ou do ralo.", F("tgcr", "3, 4"))],
+      uso: [Item("Limpar com pano, água e detergente. Nada de palha de aço, esponja abrasiva nem saponáceo em pó. Se usar água sanitária no piso, enxaguar bem a grelha.", F("tgcr", "4"))] },
+    { id: "prolongamento", re: /^fam\.hid-tg-(prolongamento-cs|adaptador-linear)/, sis: "esgoto", nome: "Prolongamento da caixa e do ralo",
+      montagem: [Item("Caixa sifonada DN 100 ou DN 150: usar o prolongamento. Girafácil: usar tubo de esgoto do mesmo DN. Ralo articulado: usar tubo DN 100.", F("tgcr", "3"))],
+      uso: [] },
+    { id: "caixa_sifonada", re: /^(pc\.(caixa_sifonada|ralo_)|fam\.hid-(caixa-sifonada|ralo$|tg-ralo))/, sis: "esgoto", nome: "Caixa sifonada e ralo",
       montagem: [
         Item("Abrir as entradas com serra-copo do diâmetro da caixa, com a sifonagem fora dela. Nunca abrir a entrada com martelo nem com fogo.", F("amcs", "4", "tgcat", CX)),
         Item("Soldar os tubos de entrada com adesivo para PVC. A saída pode ser soldada ou com anel de vedação na virola da bolsa.", F("amcs", "4", "tgcat", CX)),

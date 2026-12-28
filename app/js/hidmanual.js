@@ -58,6 +58,7 @@
     pprm:   { doc: "Amanco — Manual Técnico PPR", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/5d7238c1922f7082/original/Manual-Tecnico-PPR.pdf" },
     mono:   { doc: "Amanco Wavin — Ficha Técnica Registro Monobloco", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/6a01c77492bd8384/original/FT-Registro-monobloco.pdf" },
     amcg:   { doc: "Amanco Wavin — Ficha Técnica Caixa de Gordura e Inspeção, FTC000003 (ago/2024)", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/39134152730601d7/original/FT-Caixa-de-gordura-e-inspecao.pdf" },
+    tgcr:   { doc: "Tigre — Ficha Técnica Caixas e Ralos (março/2019)", arq: SITE, tipo: "fabricante", url: "https://tigresite.s3.amazonaws.com/fichastecnica/default/files/produtos/ficha-tecnica/FT_Caixas%20e%20Ralos.pdf" },
     amcs:   { doc: "Amanco Wavin — Ficha Técnica Caixas Sifonadas, Ralos e Grelhas", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/36ff7bd81a3767d4/original/FT-Caixas-sifonadas-ralos-prolongador-grelhas-e-porta-grelhas.pdf" },
     fxcat:  { doc: "Fortlev — Catálogo Técnico Caixa d'Água de Polietileno", arq: SITE, tipo: "fabricante", url: "https://api.aecweb.com.br/cls/catalogos/16555/25684/cat_caixa_agua_poliet.pdf" },
     fxtq:   { doc: "Fortlev — Catálogo Técnico Tanque de Polietileno", arq: SITE, tipo: "fabricante", url: "https://api.aecweb.com.br/cls/catalogos/fortlev/cat_fortplus.pdf" },

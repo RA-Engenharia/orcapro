@@ -42,7 +42,9 @@
 
   /* AS PEÇAS DA REGRA: as do motor (biminst) e as famílias que o grafo trata como elas (js/hidgrafo.js pecaDaFamilia) */
   var PECAS_NIVEL = { ralo_seco: 1, ralo_sifonado: 1, caixa_sifonada: 1, caixa_inspecao: 1, caixa_gordura: 1, caixa_areia: 1, caixa_passagem: 1, grelha: 1, ralo_linear: 1 };
-  var FAMILIAS_NIVEL = { "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-sifonada": 1, "hid-caixa-inspecao": 1, "hid-caixa-gordura": 1, "hid-caixa-areia": 1 };
+  var FAMILIAS_NIVEL = { "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-sifonada": 1, "hid-caixa-inspecao": 1, "hid-caixa-gordura": 1, "hid-caixa-areia": 1,
+    /* Tigre (28/12/2026): a origem também é a face de cima, no piso acabado */
+    "hid-tg-girafacil": 1, "hid-tg-ralo-conico": 1, "hid-tg-ralo-cilindrico": 1, "hid-tg-ralo-quadrado": 1, "hid-tg-ralo-articulado": 1 };
   function familiaNoNivel(f) {
     if (!f) return false;
     if (FAMILIAS_NIVEL[f.famId]) return true;

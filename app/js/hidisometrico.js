@@ -51,7 +51,7 @@
     fatores: [200, 160, 130, 100, 80, 60, 50, 40, 30, 25, 20, 15, 12, 10],   /* mm de papel por metro do modelo (sem escala; maior primeiro). 13/11/2026: 200/160/130 — o banheiro de 3 m parava em 100 mm/m e ocupava 1/3 da A1 (desenho no canto); o maior que couber enche a folha */
     fatorPadrao: 30,
     fatoresGeral: [200, 160, 130, 100, 80, 60, 50, 40, 30, 25, 20, 18, 16, 14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3],   /* o isométrico GERAL (a rede inteira num desenho) desce mais: num lote de 30 m a casa toda não cabe a 10 mm/m */
-    geral: { folga: 0.12, tol: 0.05, rNo: 0.55, rPonto: 0.8, rColuna: 5.2, hColuna: 2.4, tocoMin_m: 0.3, curtoMin_m: 0.8, compNome_m: 0.8, setaMin_m: 1.2, passos: 36 },   /* folga/tol: a mesma caixa do caderno (js/hidcaderno.js dadosAmbiente); tocoMin_m: pedaço menor que isto só leva rótulo quando muda o DN; passos: lados do círculo da caixa d'água */
+    geral: { folga: 0.12, tol: 0.05, rNo: 0.55, rPonto: 0.8, rColuna: 5.2, hColuna: 2.4, tocoMin_m: 0.3, curtoMin_m: 0.8, compNome_m: 0.8, setaMin_m: 1.2, passos: 36, comodosRotulados: 2 },   /* folga/tol: a mesma caixa do caderno (js/hidcaderno.js dadosAmbiente); tocoMin_m: pedaço menor que isto só leva rótulo quando muda o DN; passos: lados do círculo da caixa d'água */
     ancoras: [0.5, 0.35, 0.65, 0.2, 0.8],                 /* posições (fração do trecho) onde o rótulo tenta ficar, em ordem de preferência */
     contAmb_m: 1,                                         /* até onde o tubo que sai da caixa do cômodo ainda é o isométrico DELE (critério de apresentação RA, não é norma) */
     ancorasCurtas: [0.5, 0.3, 0.7], meio: 0.5, arrPos: 0.4,
@@ -138,6 +138,7 @@
     }
     return t1 > t0 ? [t0, t1] : null;
   }
+  function naCaixaP(p, b) { return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]; }
   function segNaCaixa(s, b) {
     if (Math.max(s[0], s[2]) < b[0] || Math.min(s[0], s[2]) > b[2] || Math.max(s[1], s[3]) < b[1] || Math.min(s[1], s[3]) > b[3]) return false;
     var dx = s[2] - s[0], dy = s[3] - s[1], t0 = 0, t1 = 1, p = [-dx, dx, -dy, dy], q = [s[0] - b[0], b[2] - s[0], s[1] - b[1], b[3] - s[1]];
@@ -309,6 +310,9 @@
       var nome = String(q.nome || "").toUpperCase(), ver = "VER FOLHA ~0";
       pend.push({ s: nome, linhas: [nome, ver], folhaDe: id, h: K.hPeq, tipo: "chamadaFolha", camada: "HID-TEXTO", trecho: "piso-" + id, anchors: [[cx, cy]].concat(pp), prio: 2, evitaTexto: true });
     });
+    /* ⚠ COM POUCOS CÔMODOS O ISOMÉTRICO GERAL TAMBÉM NOMEIA (28/12/2026, o Rogério no HID-03 de um banheiro: "DN nos ramais e nomes das louças e dos registros"). Numa casa com vários
+       cômodos fica como estava: o detalhe é da folha do cômodo, e aqui viraria um amontoado. */
+    var detalha = Object.keys(usados).length <= KG.comodosRotulados;
     /* 2) a caixa d'água: o cilindro no lugar e no tamanho dela (topo inteiro, fundo só a metade da frente) */
     if (def.sistemas.indexOf("agua_fria") >= 0) arr(opcoes.reservatorios).forEach(function (q) {
       if (![q.x, q.y, q.z].every(function (v) { return isFinite(v) && v != null; })) return;
@@ -339,7 +343,7 @@
     arr(rede.acessorios).forEach(function (a) {
       var t = porId[a.trecho] || porId[a.novoId]; if (!t || !a.centro) return;
       var c = gravata(a, k, L, S);
-      if (cob[t.id] || dentro(a.centro.x, a.centro.y, a.centro.z)) return;
+      if (!detalha && (cob[t.id] || dentro(a.centro.x, a.centro.y, a.centro.z))) return;
       pend.push({ s: (SIGLA_ACESSORIO[a.acessorio] || "RG") + " DN " + a.dn, h: K.hPeq, tipo: "registro", camada: "HID-TEXTO", trecho: a.id, anchors: [c], prio: 1 });
       [a.trecho, a.novoId].forEach(function (id) { if (id != null) comRegistro[id] = a.dn; });
     });
@@ -351,10 +355,11 @@
       S.push({ tipo: cx ? "caixa" : "ponto", x: p[0], y: p[1], r: r, camada: "HID-SIMBOLO", box: [p[0] - r, p[1] - r, p[0] + r, p[1] + r], id: l.alvo });
       /* 27/12/2026: o terminal da ventilação sai rotulado mesmo quando a coluna é de um cômodo com folha própria: lá ela sai INTERROMPIDA e a altura do topo não aparecia em folha nenhuma */
       var term = /terminal/i.test(String(l.alvo || ""));
-      if (!term && (cob[t.id] || dentro(l.x, l.y, l.z))) return;
+      var daFolha = !term && !!(cob[t.id] || dentro(l.x, l.y, l.z));
+      if (daFolha && !detalha) return;
       try { nm = cx ? (typeof opcoes.nomePeca === "function" ? opcoes.nomePeca(l.alvo) : null) : (typeof opcoes.nomeAparelho === "function" ? opcoes.nomeAparelho(l.famInst) : null); } catch (e) { nm = null; }
       if (term) nm = nm || (ix.prum && ix.prum[t.id]) || "TV";
-      if (nm) pend.push({ s: nm + "  " + sinal(alturaPiso(l.y, pavs), 2) + " m", h: K.hPeq, tipo: "altura", camada: "HID-TEXTO", trecho: l.trecho, anchors: [p], prio: 0 });   /* sem nome do padrão: só o ponto (nunca o id interno do modelo) */
+      if (nm) pend.push({ s: daFolha ? nm : nm + "  " + sinal(alturaPiso(l.y, pavs), 2) + " m", h: K.hPeq, tipo: "altura", camada: "HID-TEXTO", trecho: l.trecho, anchors: [p], prio: 0 });   /* sem nome do padrão: só o ponto (nunca o id interno do modelo) */
     });
     /* 6) sentido do escoamento do esgoto */
     trs.forEach(function (t) {
@@ -380,7 +385,7 @@
     /* 8) um rótulo por corrida; o toco entre duas peças só leva rótulo quando o DN dele não aparece ao lado */
     var fora = trs.filter(function (t) { return !cob[t.id]; });
     function chave(t) { return [t.sistema, dnDoTrecho(t, ix), t.vertical ? "v" : "h", incDoTrecho(t, ix), NOME_PARTE[parte(t)] || "", t.vertical ? nomeDoTubo[t.id] || "" : ""].join("|"); }
-    var cs = corridas(fora, chave);
+    var cs = corridas(detalha ? trs : fora, chave);
     function vizinhaComDn(c, min) { return cs.some(function (o) { return o !== c && o.L >= min && o.maior.sistema === c.maior.sistema && dnDoTrecho(o.maior, ix) === dnDoTrecho(c.maior, ix) && o.trechos.some(function (a) { return c.trechos.some(function (b) { return dist3(a.p1, b.p1) <= K.tolNo_m || dist3(a.p1, b.p2) <= K.tolNo_m || dist3(a.p2, b.p1) <= K.tolNo_m || dist3(a.p2, b.p2) <= K.tolNo_m; }); }); }); }
     cs.forEach(function (c) {
       var t = c.maior, dn = dnDoTrecho(t, ix), inf = ix[t.sistema] ? ix[t.sistema][t.id] : null, nomeC = nomeDoTubo[t.id], np = NOME_PARTE[parte(t)];
@@ -485,10 +490,18 @@
     if (d > (it.chamadaMin != null ? it.chamadaMin : K.chamadaMin) || it.balao) {
       var ex = Math.max(box[0], Math.min(an[0], box[2])), ey = Math.max(box[1], Math.min(an[1], box[3])), sg = [an[0], an[1], ex, ey];
       for (j = 0; j < ocupados.length; j++) if (!colado(ocupados[j], an) && segNaCaixa(sg, ocupados[j])) n++;
+      for (j = 0; j < cotasA.length; j++) if (!naCaixaP(an, cotasA[j]) && segNaCaixa(sg, cotasA[j])) n++;
     }
     return n;
   }
   var obstaculos = S.map(function (s) { return s.box; });
+  var cotasA = S.filter(function (q) { return q.cota && q.box; }).map(function (q) { return q.box; });
+  /* ⚠ O RESPIRO ENTRE TEXTOS DO MESMO PONTO É PREFERÊNCIA, NÃO PROIBIÇÃO (28/12/2026, js de teste f5 "denso"): proibindo, 60 rótulos no mesmo ponto ficavam sem lugar
+     e a busca varria todos os anéis (192 mil leituras viravam 2 milhões). Só encarece o candidato colado, e só num ponto com poucos textos (DIST.respiroAte): num nó
+     abarrotado espalhar rouba o lugar de quem vem depois. A colisão de verdade continua sendo a folga comum. */
+  function noPonto(a, b) { return Math.abs(a[0] - b[0]) <= DIST.mesmoNo && Math.abs(a[1] - b[1]) <= DIST.mesmoNo; }
+  function poucosNoPonto(an) { var n = 0; for (var k = 0; k < pendentes.length; k++) if (pendentes[k].anchors.some(function (q) { return noPonto(q, an); })) n++; return n <= DIST.respiroAte; }
+  function semRespiro(box, an) { for (var k = 0; k < ocupados.length; k++) { var b = ocupados[k]; if (b.an && noPonto(b.an, an) && cruza(box, b, DIST.folgaPonto)) return true; } return false; }
   var semLugar = [], perdidos = [];   /* os avisos saem UM por folha (agregados), não um por rótulo */
   /* o candidato com MENOS sobreposição (a contagem inteira de choques): só roda quando nenhum lugar livre existe */
   function menosSobreposto(it, hw, hh, dIni) {
@@ -520,7 +533,7 @@
     for (var ring = 0; ring < K.aneis && !(melhor && melhor.livre && ring > melhor.ring + 1); ring++) {
       var d = dIni + ring * K.dPasso;
       for (var ai = 0; ai < it.anchors.length; ai++) {
-        var an = it.anchors[ai];
+        var an = it.anchors[ai], respira = poucosNoPonto(an);
         for (var di = 0; di < dirs.length; di++) {
           var u = dirs[di], cx = an[0] + u[0] * (hw + d), cy = an[1] + u[1] * (hh + d), box = [cx - hw, cy - hh, cx + hw, cy + hh];
           /* a colisão PARA NO 1º CHOQUE (revisão de 01/12/2026: contar todas as colisões de cada candidato deixou as pranchas lentas; a contagem só importa quando nenhum lugar é livre) */
@@ -534,7 +547,7 @@
           var crCh = it.evitaTexto === false ? 0 : chamadaSuja(it, an, box, d);
           /* GERAR PRANCHAS (18/10/2026): rótulo sobre TUBO ou sobre COTA só se não houver lugar limpo em nenhum anel —
              antes o custo de cruzar (pCruz) empatava com 2 anéis de afastamento e o texto ficava em cima da linha de cota */
-          var custo = ring * K.pAnel + cr * K.pCruz * K.pCruzSujo + crCh * K.pCruz * K.pChamadaTexto + Math.sqrt((cx - an[0]) * (cx - an[0]) + (cy - an[1]) * (cy - an[1])) * K.pDist + ai * 0.5;
+          var custo = ring * K.pAnel + cr * K.pCruz * K.pCruzSujo + crCh * K.pCruz * K.pChamadaTexto + Math.sqrt((cx - an[0]) * (cx - an[0]) + (cy - an[1]) * (cy - an[1])) * K.pDist + ai * 0.5 + (respira && semRespiro(box, an) ? K.pAnel * DIST.aneisRespiro : 0);
           if (!melhor || custo < melhor.custo) melhor = { custo: custo, box: box, cx: cx, cy: cy, an: an, ring: ring, livre: cr === 0 && crCh === 0, d: d };
         }
       }
@@ -542,7 +555,7 @@
     /* F5 (01/12/2026): sem lugar livre em nenhum anel o rótulo NÃO some: fica no candidato com MENOS sobreposição (depois o mais perto do tubo). Só aqui se conta. */
     if (!melhor) { melhor = menosSobreposto(it, hw, hh, dIni); if (melhor) semLugar.push("\"" + it.s + "\" (" + it.trecho + ")"); }
     if (!melhor) { perdidos.push("\"" + it.s + "\" (" + it.trecho + ")"); return; }
-    ocupados.push(melhor.box); obstaculos.push(melhor.box);
+    melhor.box.an = melhor.an; ocupados.push(melhor.box); obstaculos.push(melhor.box);
     var tx = melhor.cx, tyb = melhor.box[1] + (it.balao ? (melhor.box[3] - melhor.box[1]) / 2 - it.h * K.caixaAlt / 2 : it.padY || 0) + it.h * K.base;
     if (it.rBox > 0 && !it.balao) tyb = melhor.cy + 0.37 * it.h;   /* texto centrado no círculo (o desenho do círculo usa y - 0,37 h) */
     if (it.balao) {
@@ -592,7 +605,7 @@
      o = { lim: {x0,y0,x1,y1}, louca: [[x1,y1,x2,y2]…] linhas de contexto que o texto só cobre em último caso }.
      Balões de peças no MESMO nó (tê + bucha + bucha encaixados: o ponto é um só) saem em fila, com UMA chamada: três chamadas para o mesmo ponto só se atropelavam.
      Recebe e preenche as MESMAS listas do afastar(); devolve os pendentes que não couberam (quem chama os entrega ao afastar(), que nunca deixa rótulo sumir). */
-  var DIST = { dirs: 24, rPasso: 1.5, rMax: 46, folga: 0.7, ordens: 24, cel: 0.8, pTubo: 60, pLouca: 16, pChTubo: 2.2, pChPeca: 5, pDiag: 1.5, pAnc: 0.6, pPilha: 3, semLugar: 900, max: 90, maxCand: 360, mesmoNo: 1.4,
+  var DIST = { dirs: 24, rPasso: 1.5, rMax: 46, folga: 0.7, ordens: 24, cel: 0.8, pTubo: 60, pLouca: 16, pChTubo: 2.2, pChPeca: 5, pDiag: 1.5, pAnc: 0.6, pPilha: 3, semLugar: 900, max: 90, maxCand: 360, mesmoNo: 1.4, folgaPonto: 1.8, aneisRespiro: 3, respiroAte: 4, pChCota: 14,
     recuo: 0.5 };   /* recuo: entre a ponta da chamada e a letra. ⚠ entra na caixa medida: fora dela, o texto alinhado passava 0,5 mm e "ES ø50" encostava no tubo (folha A0 dos isométricos) */
   function distribuir(pendentes, S, L, T, seg, o) {
     var lim = o && o.lim, grade = {}, C = DIST.cel, obst = S.map(function (q) { return q.box; }).filter(Boolean), i0;
@@ -612,15 +625,18 @@
       var an = it.anchors[0], f = filas.filter(function (g) { var a0 = g[0].anchors[0]; return g.length < 5 && Math.sqrt((a0[0] - an[0]) * (a0[0] - an[0]) + (a0[1] - an[1]) * (a0[1] - an[1])) <= DIST.mesmoNo; })[0];
       if (f) f.push(it); else { f = [it]; filas.push(f); blocos.push(f); }
     });
-    filas.forEach(function (g) { g.sort(function (p, q) { return num(String(p.s).replace(/\D+/g, ""), 0) - num(String(q.s).replace(/\D+/g, ""), 0); }); });
+    function numBalao(s0) { var m0 = String(s0).match(/\d+/); return m0 ? +m0[0] : 0; }   /* "E3 x2" é o item 3, não o 32 */
+    filas.forEach(function (g) { g.sort(function (p, q) { return numBalao(p.s) - numBalao(q.s); }); });
     var duros = S.filter(function (q) { return q.tipo === "tag-coluna" && q.box; }).map(function (q) { return q.box; });   /* a chamada não passa por cima do balão da coluna */
+    var cotasB = S.filter(function (q) { return q.cota && q.box; }).map(function (q) { return q.box; });
     var its = blocos.map(function (g) {
-      var it = g[0], w = (it.linhas ? Math.max.apply(null, it.linhas.map(function (l0) { return largTexto(l0, it.h); })) : largTexto(it.s, it.h)) + 2 * DIST.recuo, hb = it.h * K.caixaAlt + (it.linhas ? (it.linhas.length - 1) * it.h * K.entreLinhas : 0), R = it.rBox > 0 ? Math.max.apply(null, g.map(function (q) { return q.rBox; })) : 0, cands = [], d0 = it.d0 != null ? it.d0 : K.d0, cMin = it.chamadaMin != null ? it.chamadaMin : K.chamadaMin;
+      var it = g[0], w = (it.linhas ? Math.max.apply(null, it.linhas.map(function (l0) { return largTexto(l0, it.h); })) : largTexto(it.s, it.h)) + 2 * DIST.recuo, hb = it.h * K.caixaAlt + (it.linhas ? (it.linhas.length - 1) * it.h * K.entreLinhas : 0), R = it.rBox > 0 ? Math.max.apply(null, g.map(function (q) { return q.rBox; })) : 0, SR = it.rBox > 0 ? g.reduce(function (s0, q) { return s0 + q.rBox; }, 0) : 0, cands = [], d0 = it.d0 != null ? it.d0 : K.d0, cMin = it.chamadaMin != null ? it.chamadaMin : K.chamadaMin;
       for (var r = d0; r <= DIST.rMax && cands.length < DIST.maxCand; r += DIST.rPasso) (g.length > 1 ? [0, 1] : [0]).forEach(function (pilha) { it.anchors.forEach(function (an, ai) {   // eslint-disable-line no-loop-func
-        var hw = R ? (pilha ? R : R * g.length) : w / 2, hh = R ? (pilha ? R * g.length : R) : hb / 2;
+        /* ⚠ A FILA DE BALÕES ENCOSTA PELO RAIO DE CADA UM (28/12/2026): com o raio do maior para todos, o balão menor ("E9" ao lado de "E3 x2") ficava solto no ar, como se não tivesse chamada */
+        var hw = R ? (pilha ? R : SR) : w / 2, hh = R ? (pilha ? SR : R) : hb / 2;
         for (var k = 0; k < DIST.dirs; k++) {
           var ang = k / DIST.dirs * 2 * Math.PI, dx = Math.cos(ang), dy = Math.sin(ang), cx, cy, px = an[0] + dx * r, py = an[1] + dy * r;
-          if (R) { cx = px + dx * R + (pilha ? 0 : (dx < -0.01 ? -1 : 1) * R * (g.length - 1)); cy = py + dy * R + (pilha ? (dy < -0.01 ? -1 : 1) * R * (g.length - 1) : 0); }   /* a chamada chega ao primeiro balão da fila */
+          if (R) { var sx0 = dx < -0.01 ? -1 : 1, sy0 = dy < -0.01 ? -1 : 1, rE = g[(pilha ? sy0 : sx0) < 0 ? g.length - 1 : 0].rBox; cx = px + dx * rE + (pilha ? 0 : sx0 * (SR - rE)); cy = py + dy * rE + (pilha ? sy0 * (SR - rE) : 0); }   /* a chamada chega ao balão da ponta */
           else { cx = px + (Math.abs(dx) < 0.3 ? 0 : (dx > 0 ? hw : -hw)); cy = py + (Math.abs(dx) < 0.3 ? (dy > 0 ? hh : -hh) : 0); }   /* a chamada chega pela ponta do texto (ou pelo meio dele, quando vem de cima ou de baixo) */
           var b = [cx - hw, cy - hh, cx + hw, cy + hh];
           if (lim && (b[0] < lim.x0 || b[1] < lim.y0 || b[2] > lim.x1 || b[3] > lim.y1)) continue;
@@ -636,21 +652,25 @@
             if (ruim) continue;
             for (j = 0; j < seg.length; j++) if (cruzam(ch, seg[j])) custo += DIST.pChTubo;
             for (j = 0; j < obst.length; j++) if (!(an[0] > obst[j][0] - 0.3 && an[0] < obst[j][2] + 0.3 && an[1] > obst[j][1] - 0.3 && an[1] < obst[j][3] + 0.3) && segNaCaixa(ch, obst[j])) custo += DIST.pChPeca;
+            for (j = 0; j < cotasB.length; j++) if (!naCaixaP(an, cotasB[j]) && segNaCaixa(ch, cotasB[j])) custo += DIST.pChCota;   /* a chamada não risca a cota de altura */
           }
           cands.push({ c: custo, b: b, ch: ch, an: an, cx: cx, cy: cy, r: r, lado: R || Math.abs(dx) < 0.3 ? 0 : dx > 0 ? 1 : -1, pilha: pilha });
         }
       }); });
       cands.sort(function (p, q) { return p.c - q.c; }); cands = cands.slice(0, DIST.maxCand);
       cands.forEach(function (q) { var f = naLouca(q.b); if (f > 0) q.c += DIST.pLouca * (0.4 + f); }); cands.sort(function (p, q) { return p.c - q.c; });   /* a louça só é medida nos melhores: a grade custa mais que o resto */
-      return { g: g, R: R, cands: cands };
+      return { g: g, SR: SR, cands: cands };
     });
-    function briga(p, q) {   /* dois rótulos não convivem: caixa sobre caixa, chamada sobre caixa, chamada cruzando chamada */
-      if (cruza(p.b, q.b, DIST.folga)) return true;
+    function mesmoPonto(a0, b0) { return Math.abs(a0[0] - b0[0]) <= DIST.mesmoNo && Math.abs(a0[1] - b0[1]) <= DIST.mesmoNo; }
+    function briga(p, q, respiro) {   /* dois rótulos não convivem: caixa sobre caixa, chamada sobre caixa, chamada cruzando chamada */
+      /* os textos do MESMO ponto (altura, pressão, nó crítico do chuveiro) precisam de respiro: com a folga comum saíam colados, lendo como um só */
+      if (cruza(p.b, q.b, respiro && mesmoPonto(p.an, q.an) ? DIST.folgaPonto : DIST.folga)) return true;
       if (p.ch && segNaCaixa(p.ch, infla(q.b, 0.4))) return true;
       if (q.ch && segNaCaixa(q.ch, infla(p.b, 0.4))) return true;
       return !!(p.ch && q.ch && cruzam(p.ch, q.ch));
     }
-    function escolhe(i, pos) { var cs = its[i].cands; for (var j = 0; j < cs.length; j++) { var ok = true; for (var k = 0; k < pos.length && ok; k++) if (k !== i && pos[k] && briga(cs[j], pos[k])) ok = false; if (ok) return cs[j]; } return null; }
+    function procura(i, pos, respiro) { var cs = its[i].cands; for (var j = 0; j < cs.length; j++) { var ok = true; for (var k = 0; k < pos.length && ok; k++) if (k !== i && pos[k] && briga(cs[j], pos[k], respiro)) ok = false; if (ok) return cs[j]; } return null; }
+    function escolhe(i, pos) { return procura(i, pos, true) || procura(i, pos, false); }   /* o respiro primeiro; sem lugar com ele, a folga comum */
     function soma(pos) { return pos.reduce(function (s, q, i) { return s + (q ? q.c : DIST.semLugar); }, 0); }
     var sem = 7; function ale(n) { sem = (sem * 16807) % 2147483647; return sem % n; }   /* sorteio com semente fixa: a mesma folha sai sempre igual */
     function tenta(ordem) {
@@ -675,8 +695,10 @@
     var sobra = [];
     its.forEach(function (q, i) {
       var m = melhor.pos[i], n = q.g.length; if (!m) { sobra = sobra.concat(q.g); return; }
+      var ac = -q.SR;
       q.g.forEach(function (it, j) {   /* na fila, o número cresce da esquerda para a direita e de cima para baixo */
-        var x = m.cx + (m.pilha || n < 2 ? 0 : (2 * j - (n - 1)) * q.R), y = m.cy + (m.pilha ? (2 * j - (n - 1)) * q.R : 0), bx = n < 2 ? m.b : [x - q.R, y - q.R, x + q.R, y + q.R];
+        var rj = it.rBox || 0, off = n < 2 ? 0 : ac + rj, x = m.cx + (m.pilha ? 0 : off), y = m.cy + (m.pilha ? off : 0), bx = n < 2 ? m.b : [x - rj, y - rj, x + rj, y + rj]; ac += 2 * rj;
+        if (!(it.rBox > 0)) bx.an = m.an;
         S.push({ tipo: "obst", x: x, y: y, r: 0, camada: "HID-SIMBOLO", box: bx, id: "rot-" + it.trecho + "-" + i, desenhado: true });
         T.push({ s: it.s, x: m.lado ? (m.lado > 0 ? bx[0] + DIST.recuo : bx[2] - DIST.recuo) : x, y: it.rBox > 0 ? y + 0.37 * it.h : bx[1] + it.h * K.base, h: it.h, al: m.lado > 0 ? "E" : m.lado < 0 ? "D" : "C", camada: it.camada, tipo: it.tipo, trecho: it.trecho, pts: it.pts, box: bx, sub: it.sub, rBox: it.rBox, an: it.rBox > 0 ? m.an : undefined, alvo: m.an, linhas: it.linhas, folhaDe: it.folhaDe, fixo: true });   /* fixo: o lugar já é o do conjunto resolvido; movido depois, a chamada dele ficava para trás */
       });

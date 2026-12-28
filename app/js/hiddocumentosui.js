@@ -6,6 +6,7 @@
  *   · Memorial descritivo (especificação por desempenho, peças com ícone);
  *   · Manual de execução e uso (links internos e externos, checklists, uso e manutenção, garantia);
  *   · Planilhas (.xlsx) e as Pranchas (PDF) — o manual aponta para as folhas do PDF que vai junto;
+ *   · Orçamento detalhado (.xlsx) dos serviços de hidrossanitário, gás e climatização, pelo mesmo cálculo do "Orçamento do modelo";
  * em HTML e Word (.docx, js/docx.js com links e marcadores). PDF: o botão "PDF" de cada documento abre a impressão do
  * navegador ("Salvar como PDF" mantém os links ativos) — o app não tem gerador de PDF de HTML, e fingir um seria pior.
  * A lógica é do js/hiddocumentos.js (motor puro); aqui só se junta a entrada, se baixa e se mostra o resumo.
@@ -93,7 +94,10 @@
       if (PC) ent.en.icones = PC.iconesEmCache(PC.TAMANHOS[0]);
       /* pranchas: o manual aponta para as folhas do PDF que vai junto */
       var HP = dep("HidPranchas");
-      if (cfg.pranchas !== false && HP && HP.gerar) {
+      if (cfg.pranchasProntas) {   /* "Gerar pranchas" com o ZIP marcado: as folhas acabaram de sair, não se gera de novo */
+        ent.en.pranchas = arr(cfg.pranchasProntas.folhas).map(function (f) { return { id: f.id, numero: f.numero, titulo: f.titulo }; });
+        arquivos = arquivos.concat(arr(cfg.pranchasProntas.arquivos));
+      } else if (cfg.pranchas !== false && HP && HP.gerar) {
         try {
           var m = C.modeloAtual ? C.modeloAtual() : null, em = ent.em, HPU = dep("HidPranchasUI"), pr = null;
           /* UMA fonte só (15/11/2026): as mesmas opções do botão de pranchas do BIM (foto do modelo, ícones, configuração da obra) */
@@ -132,7 +136,7 @@
           /* o modelo (ou uma entrada do cálculo) mudou enquanto a planilha carregava: refaz TUDO, para os arquivos saírem da mesma versão */
           if (C.chaveCalculo && C.chaveCalculo() !== versao) {
             if (tentativa >= 2) { U.ultimo = null; falha(new Error("o modelo está mudando durante a geração: nada foi baixado. Gere de novo")); return; }
-            var c2 = {}; Object.keys(cfg).forEach(function (k) { c2[k] = cfg[k]; }); c2._tentativa = tentativa + 1; refeito = true; ok(gerar(c2)); return;
+            var c2 = {}; Object.keys(cfg).forEach(function (k) { c2[k] = cfg[k]; }); c2._tentativa = tentativa + 1; delete c2.pranchasProntas;   /* as folhas eram do modelo de antes */ refeito = true; ok(gerar(c2)); return;
           }
           var m = C.modeloAtual ? C.modeloAtual() : null, BI = dep("BimInst"), qto = null;
           try { qto = m && BI ? BI.qto(m.estado, m.avaliarFam) : null; } catch (e3) { qto = null; }
@@ -142,10 +146,33 @@
         });
       });
     }).then(function (u) {
+      if (refeito || cfg.orcamento === false) return u;
+      return orcamentoXlsx(ent).then(function (o) {
+        /* o orçamento lê o modelo na hora dele: se o desenho mudou depois do memorial, não vai junto (dois números diferentes no mesmo pacote) */
+        if (C.chaveCalculo && C.chaveCalculo() !== versao) { avisos.push("orçamento: o modelo mudou durante a geração, gere de novo para levar o orçamento"); return u; }
+        arquivos.push(o.arquivo); if (o.semPreco) avisos.push("orçamento: " + o.semPreco + " item(ns) sem preço, o total está parcial"); if (o.fora) avisos.push("orçamento: " + o.fora + " serviço(s) sem composição ficaram de fora (ver Orçamento do modelo)");
+        return u;
+      }, function (e) { avisos.push("orçamento: " + (e && e.message ? e.message : e)); return u; });
+    }).then(function (u) {
       if (!refeito) gravarHist({ revisoes: ent.revs, portal: cfg.portal || "" }, chaveHist);   /* refeito: quem grava é a geração que emitiu */
       return u;
     });
   }
+
+  /* o ORÇAMENTO do que estes documentos descrevem: as linhas são as do "Orçamento do modelo" (js/orcmodelo.js), só com as disciplinas daqui */
+  function orcamentoXlsx(ent) {
+    var O = dep("OrcModeloUI"); if (!O || !O.planilhaXlsx) return Promise.reject(new Error("o orçamento do modelo não carregou"));
+    return O.planilhaXlsx(["Hidrossanitário", "Gás", "Piscina"].concat(ent.en.clima ? ["Climatização"] : [])).then(function (r) {
+      return { semPreco: r.semPreco, fora: r.fora, arquivo: { nome: "orcamento-hidrossanitario.xlsx", dados: r.bytes, mime: MIME.xlsx, tipo: "orcamento", formato: "xlsx" } };
+    });
+  }
+  /* baixa tudo num .zip só */
+  function baixarZip(u) {
+    var X = dep("Docx"); if (!X || !X.zip || !u || !u.arquivos.length) return "";
+    var n = nomeZip(u); return baixar(n, X.zip(u.arquivos.map(function (a) { return { nome: a.nome, dados: a.dados }; })), MIME.zip) ? n : "";
+  }
+  /* o ZIP pedido na tela "Gerar pranchas" (28/12/2026): as folhas prontas + memoriais, manual, planilhas e orçamento */
+  function pacote(cfg) { var c = { rev: "R00", data: hoje(), descricao: "", portal: "" }; Object.keys(cfg || {}).forEach(function (k) { if (cfg[k] != null) c[k] = cfg[k]; }); return gerar(c).then(function (u) { u.zip = baixarZip(u); return u; }); }
 
   /* --------------------------------------------------------------- a tela */
   function corpoHtml() {
@@ -159,7 +186,7 @@
       (!E || !E.resultado ? '<p class="muted" data-hid-docs="sem-resultado">Dimensione o hidrossanitário primeiro: os documentos saem do modelo e do cálculo atual.</p>' : "") +
       '<p style="margin:0 0 8px">Os documentos saem do modelo e do dimensionamento atual' + (temClima ? " (com a climatização)" : "") + ". Tudo num arquivo .zip; o botão <b>PDF</b> de cada documento abre a impressão (Salvar como PDF mantém os links).</p>" +
       '<fieldset style="border:1px solid rgba(127,127,127,.3);border-radius:8px;padding:6px 10px;margin:0 0 8px"><legend>Documentos</legend>' +
-      ['memorial|Memorial de cálculo único (todos os sistemas)', 'descritivo|Memorial descritivo (especificação por desempenho, peças com ícone)', 'manual|Manual de execução e uso (com links, checklists e manutenção)', 'planilhas|Planilhas (.xlsx)', 'pranchas|Pranchas (PDF) — o manual aponta para as folhas'].map(function (x) { var p = x.split("|"); return '<label style="display:block"><input type="checkbox" data-hid-docs-doc="' + p[0] + '" checked> ' + esc(p[1]) + "</label>"; }).join("") + "</fieldset>" +
+      ['memorial|Memorial de cálculo único (todos os sistemas)', 'descritivo|Memorial descritivo (especificação por desempenho, peças com ícone)', 'manual|Manual de execução e uso (com links, checklists e manutenção)', 'planilhas|Planilhas (.xlsx)', 'orcamento|Orçamento detalhado por sistema (.xlsx, base SINAPI do estado)', 'pranchas|Pranchas (PDF) — o manual aponta para as folhas'].map(function (x) { var p = x.split("|"); return '<label style="display:block"><input type="checkbox" data-hid-docs-doc="' + p[0] + '" checked> ' + esc(p[1]) + "</label>"; }).join("") + "</fieldset>" +
       '<fieldset style="border:1px solid rgba(127,127,127,.3);border-radius:8px;padding:6px 10px;margin:0 0 8px"><legend>Formatos</legend><label><input type="checkbox" data-hid-docs-fmt="word" checked> Word (.docx)</label> &nbsp; <label><input type="checkbox" data-hid-docs-fmt="html" checked> HTML (abre e imprime em PDF)</label></fieldset>' +
       '<div style="display:grid;grid-template-columns:90px 1fr;gap:6px 10px;align-items:center">' +
       '<label>Nº do doc.</label><input class="input" data-hid-docs-campo="numero" placeholder="ex.: HID-001">' +
@@ -176,7 +203,7 @@
     var portal = v("portal");
     return { numero: v("numero"), rev: v("rev") || "R00", data: v("data") || hoje(), descricao: v("descricao"), portal: /^https:\/\/\S+$/i.test(portal) ? portal : "",
              documentos: { memorial: c('[data-hid-docs-doc="memorial"]'), descritivo: c('[data-hid-docs-doc="descritivo"]'), manual: c('[data-hid-docs-doc="manual"]') },
-             planilhas: c('[data-hid-docs-doc="planilhas"]'), pranchas: c('[data-hid-docs-doc="pranchas"]'), word: c('[data-hid-docs-fmt="word"]'), html: c('[data-hid-docs-fmt="html"]'), portalInvalido: !!portal && !/^https:\/\/\S+$/i.test(portal) };
+             planilhas: c('[data-hid-docs-doc="planilhas"]'), orcamento: c('[data-hid-docs-doc="orcamento"]'), pranchas: c('[data-hid-docs-doc="pranchas"]'), word: c('[data-hid-docs-fmt="word"]'), html: c('[data-hid-docs-fmt="html"]'), portalInvalido: !!portal && !/^https:\/\/\S+$/i.test(portal) };
   }
   function resumoHtml(u) {
     var R = u.resultado, linhas = [];
@@ -216,8 +243,7 @@
     U.ocupado = true; alvo.innerHTML = '<p class="muted" data-hid-docs="gerando">Gerando os documentos…</p>';
     return gerar(cfg).then(function (u) {
       U.ocupado = false;
-      var X = dep("Docx");
-      if (X && X.zip && u.arquivos.length) baixar(nomeZip(u), X.zip(u.arquivos.map(function (a) { return { nome: a.nome, dados: a.dados }; })), MIME.zip);
+      baixarZip(u);
       alvo.innerHTML = resumoHtml(u);
       try { alvo.scrollIntoView({ block: "nearest" }); } catch (eS) {}
       toast("Documentos gerados: " + u.arquivos.length + " arquivo(s) no .zip.", u.avisos.length ? "aviso" : "ok");
@@ -229,7 +255,7 @@
     });
   }
 
-  U.abrir = abrir; U.gerar = gerar; U.acaoGerar = acaoGerar; U.abrirPdf = abrirPdf; U.montarEntrada = montarEntrada;
+  U.abrir = abrir; U.gerar = gerar; U.pacote = pacote; U.acaoGerar = acaoGerar; U.abrirPdf = abrirPdf; U.montarEntrada = montarEntrada;
   global.HidDocumentosUI = U;
   if (typeof module !== "undefined" && module.exports) module.exports = U;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

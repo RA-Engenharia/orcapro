@@ -82,6 +82,13 @@
       if (global.ExcelJS) m.op.ExcelJS = global.ExcelJS;
       return D.gerar(m.A, m.op);
     }).then(function (R) {
+      /* o ORÇAMENTO da elétrica (28/12/2026): as linhas do "Orçamento do modelo" só desta disciplina, com preço da base do estado */
+      var O = global.OrcModeloUI; if (!R.ok || !O || !O.planilhaXlsx || (cfg.documentos && cfg.documentos.orcamento === false)) return R;
+      return O.planilhaXlsx(["Elétrica"]).then(function (r) {
+        R.arquivos.push({ nome: "orcamento-eletrico.xlsx", dados: r.bytes, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", tipo: "orcamento" });
+        R.resumo.push("Orçamento: " + r.itens + " serviço(s)" + (r.semPreco ? ", " + r.semPreco + " sem preço (total parcial)" : "") + (r.fora ? ", " + r.fora + " sem composição ficaram de fora" : "")); return R;
+      }, function (e) { R.naoGerados.push("orçamento: " + (e && e.message ? e.message : e)); return R; });
+    }).then(function (R) {
       if (R.ok) gravarHist(m.c, { rev: cfg.rev || "R00", data: cfg.data || hoje() });
       U.ultimo = { resultado: R, cfg: cfg, ctx: m.c };
       return U.ultimo;
@@ -91,7 +98,7 @@
   /* --------------------------------------------------------------- a tela */
   function corpoHtml() {
     var m = montar({}), c = m.c || carimbo(), h = lerHist(c), prox = h.rev ? proxRev(h.rev) : "R00";
-    var linhas = [["memorial", "Memorial descritivo e de cálculo (14 seções, com as contas)"], ["planilha", "Planilhas (.xlsx): quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais, pendências"], ["pranchas", "Pranchas (PDF e DXF): quadro de cargas, unifilar e planta de pontos e eletrodutos"]];
+    var linhas = [["memorial", "Memorial descritivo e de cálculo (14 seções, com as contas)"], ["planilha", "Planilhas (.xlsx): quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais, pendências"], ["orcamento", "Orçamento detalhado da elétrica (.xlsx, base SINAPI do estado)"], ["pranchas", "Pranchas (PDF e DXF): quadro de cargas, unifilar e planta de pontos e eletrodutos"]];
     return '<div data-ele-docs="tela" style="font-size:13px">' +
       (m.erro ? '<p class="muted" data-ele-docs="sem-analise" style="color:#a3352b">' + esc(m.erro) + "</p>" : (m.A.projetoGravado ? "" : '<p class="muted" data-ele-docs="sem-projeto" style="color:#9a5b12">O projeto dos circuitos ainda não está gravado no quadro: rode <b>Circuitos e quadro</b> antes — sem isso as pranchas não saem (memorial e planilha saem).</p>')) +
       '<p style="margin:0 0 8px;padding:6px 8px;border-radius:6px;background:rgba(30,90,122,.10);font-size:12px"><b>NBR 5410:2004</b> lida numa cópia <b>não licenciada</b> à RA, edição original <b>sem a Errata 1/2008</b>: o pacote sai com a ressalva e a lista do que ficou pendente (vermelho = sem fonte lida ou a decidir pelo RT).</p>' +
@@ -108,7 +115,7 @@
     function v(k) { var e = raiz.querySelector('[data-ele-docs-campo="' + k + '"]'); return e ? String(e.value || "").trim() : ""; }
     function ck(sel) { var e = raiz.querySelector(sel); return !!(e && e.checked); }
     return { numero: v("numero"), rev: v("rev") || "R00", data: v("data") || hoje(),
-      documentos: { memorial: ck('[data-ele-docs-doc="memorial"]'), planilha: ck('[data-ele-docs-doc="planilha"]'), pranchas: ck('[data-ele-docs-doc="pranchas"]') },
+      documentos: { memorial: ck('[data-ele-docs-doc="memorial"]'), planilha: ck('[data-ele-docs-doc="planilha"]'), orcamento: ck('[data-ele-docs-doc="orcamento"]'), pranchas: ck('[data-ele-docs-doc="pranchas"]') },
       formatos: { word: ck('[data-ele-docs-fmt="word"]'), html: ck('[data-ele-docs-fmt="html"]'), dxf: ck('[data-ele-docs-fmt="dxf"]') } };
   }
   function resumoHtml(u) {

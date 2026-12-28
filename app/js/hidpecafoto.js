@@ -310,7 +310,121 @@
       proporcao: ["Ø do bojo", "aba e ressalto da bolsa", "colo e cubo da haste", "largura da alavanca"] } });
   }
 
-  var HidPecaFoto = { VERSAO: 1, Bruta: Bruta, torno: torno, loft: loft, arco: arco, vincar: vincar, por: por, anel: anel, liga: liga, tampa: tampa, abrir: abrir, fechar: fechar, tri: tri, oclusao: oclusao,
+  /* ------------------------------------------------------------------ CHAPA FURADA E CONTORNOS EM PLANTA ([x, z], área positiva)
+   * Nasceu em js/hidralofoto.js (grelhas); em 28/12/2026 veio para cá porque a tomada e o interruptor usam a mesma construção e este arquivo é do grupo do modelador, que sempre carrega. */
+  var chapa = (function () {
+    function F() { return HidPecaFoto; }
+    function circulo(R, n, fase) { var p = [], i, a; for (i = 0; i < n; i++) { a = TAU * i / n + (fase || 0); p.push([R * Math.cos(a), R * Math.sin(a)]); } return p; }
+    function area(p) { var s = 0, i, q; for (i = 0; i < p.length; i++) { q = p[(i + 1) % p.length]; s += p[i][0] * q[1] - q[0] * p[i][1]; } return s / 2; }
+    function virado(p) { return area(p) < 0 ? p.slice().reverse() : p; }
+
+    /* ------------------------------------------------------------------ TRIANGULAÇÃO de contorno com furos: ponte até cada furo e corte de orelhas, a de menor corda primeiro
+       (as lascas compridas pegam mal a luz). pts = todos os pontos; fora = índices; furos = [índices]. Devolve triângulos no sentido de área positiva */
+    function triangular(pts, fora, furos) {
+      function cr(a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
+      var P = fora.slice(), H = furos.map(function (f) { return f.slice().reverse(); }), i, j;
+      H.forEach(function (h) { var k = 0; for (i = 1; i < h.length; i++) if (pts[h[i]][0] > pts[h[k]][0]) k = i; h.k = k; });
+      H.sort(function (a, b) { return pts[b[b.k]][0] - pts[a[a.k]][0]; });
+      H.forEach(function (h) {
+        var M = pts[h[h.k]], melhor = 1e18, onde = -1;
+        /* vértice visível mais perto: nenhuma aresta do contorno nem do próprio furo pode cruzar a ponte */
+        var ord = P.map(function (v, n) { var q = pts[v]; return [(q[0] - M[0]) * (q[0] - M[0]) + (q[1] - M[1]) * (q[1] - M[1]), n]; }).sort(function (a, b) { return a[0] - b[0]; });
+        function cruza(a, b, L) { for (var u = 0; u < L.length; u++) { var c = pts[L[u]], d = pts[L[(u + 1) % L.length]]; if (c === a || c === b || d === a || d === b) continue; if (igual(c, a) || igual(c, b) || igual(d, a) || igual(d, b)) continue; if (sobre(a, b, c) || (cr(a, b, c) * cr(a, b, d) < 0 && cr(c, d, a) * cr(c, d, b) < 0)) return true; } return false; }
+        function sobre(a, b, c) { var x = b[0] - a[0], z = b[1] - a[1], L = x * x + z * z, t = ((c[0] - a[0]) * x + (c[1] - a[1]) * z) / L; return t > 0 && t < 1 && Math.abs(cr(a, b, c)) < 1e-6 * L; }   /* vértice em cima da ponte (furos alinhados em grade) */
+        for (i = 0; i < ord.length && onde < 0; i++) {
+          var n = ord[i][1], q = pts[P[n]], an = pts[P[(n + P.length - 1) % P.length]], pr = pts[P[(n + 1) % P.length]];
+          /* a ponte tem de sair para o lado de dentro do contorno naquele vértice (vértice repetido por outra ponte tem dois lados) */
+          var dentro = cr(an, q, pr) >= 0 ? cr(an, q, M) > 0 && cr(q, pr, M) > 0 : !(cr(an, q, M) < 0 && cr(q, pr, M) < 0);
+          if (!dentro || cruza(M, q, P) || cruza(M, q, h)) continue;
+          if (H.some(function (g) { return g !== h && !g.posto && cruza(M, q, g); })) continue;
+          onde = n; melhor = ord[i][0];
+        }
+        if (onde < 0) throw new Error("chapa furada: furo sem ponte");
+        h.posto = true;
+        P = P.slice(0, onde + 1).concat(h.slice(h.k), h.slice(0, h.k + 1), P.slice(onde));
+      });
+      function igual(a, b) { return Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9; }
+      var T = [];
+      while (P.length > 3) {
+        var N = P.length, L = [], refl = [];
+        for (i = 0; i < N; i++) {
+          var a = pts[P[(i + N - 1) % N]], b = pts[P[i]], c = pts[P[(i + 1) % N]], z = cr(a, b, c);
+          if (z > 1e-12) L.push([(a[0] - c[0]) * (a[0] - c[0]) + (a[1] - c[1]) * (a[1] - c[1]), i]); else refl.push(b);
+        }
+        L.sort(function (x, y) { return x[0] - y[0]; });
+        var achou = -1;
+        for (j = 0; j < L.length && achou < 0; j++) {
+          i = L[j][1]; a = pts[P[(i + N - 1) % N]]; b = pts[P[i]]; c = pts[P[(i + 1) % N]];
+          var livre = true;
+          for (var u = 0; u < refl.length; u++) { var w = refl[u]; if (igual(w, a) || igual(w, b) || igual(w, c)) continue; if (cr(a, b, w) >= -1e-12 && cr(b, c, w) >= -1e-12 && cr(c, a, w) >= -1e-12) { livre = false; break; } }
+          if (livre) achou = i;
+        }
+        if (achou < 0) { if (!L.length) { P.splice(0, 1); continue; } achou = L[0][1]; }
+        T.push([P[(achou + N - 1) % N], P[achou], P[(achou + 1) % N]]); P.splice(achou, 1);
+      }
+      T.push([P[0], P[1], P[2]]); return T;
+    }
+    var memoT = {};   /* a triangulação só depende da forma em planta: a mesma grelha em outra bitola reaproveita (a conta leva dezenas de ms) */
+
+    /* ------------------------------------------------------------------ CONSTRUTOR: anéis em planta com altura, faixas entre eles e regiões planas ou abauladas */
+    function Obra(m, vinco) {
+      var H = F();
+      var o = {
+        anel: function (p, y, l) { var i0 = m.v.length, i; p = virado(p); for (i = 0; i < p.length; i++) m.v.push([p[i][0], typeof y === "function" ? y(p[i][0], p[i][1]) : y, p[i][1], l || 0]); return { i: i0, n: p.length }; },
+        /* de cima para baixo por fora (furo = falso) ou por dentro de um furo (furo = verdadeiro) */
+        faixa: function (A, B, furo) { var j, k, n = A.n; for (j = 0; j < n; j++) { k = (j + 1) % n; if (furo) { H.tri(m, A.i + j, B.i + j, A.i + k); H.tri(m, A.i + k, B.i + j, B.i + k); } else { H.tri(m, A.i + j, A.i + k, B.i + j); H.tri(m, A.i + k, B.i + k, B.i + j); } } },
+        volta: function (L, furo) { for (var i = 1; i < L.length; i++) o.faixa(L[i - 1], L[i], furo); return L[L.length - 1]; },
+        regiao: function (A, furos, cima, chave) {
+          var id = [], pts = [], fo = [], fs = [], i;
+          function poe(R, L) { for (i = 0; i < R.n; i++) { L.push(id.length); id.push(R.i + i); pts.push([m.v[R.i + i][0], m.v[R.i + i][2]]); } }
+          poe(A, fo); furos.forEach(function (R) { var l = []; poe(R, l); fs.push(l); });
+          var T = chave ? memoT[chave + "|" + id.length] : null; if (!T) { T = triangular(pts, fo, fs); if (chave) memoT[chave + "|" + id.length] = T; }
+          T.forEach(function (t) { if (cima) H.tri(m, id[t[0]], id[t[2]], id[t[1]]); else H.tri(m, id[t[0]], id[t[1]], id[t[2]]); });
+        },
+        tampo: function (A, y, cima) {   /* leque até o centro */
+          var c = [0, 0], j, k; for (j = 0; j < A.n; j++) { c[0] += m.v[A.i + j][0] / A.n; c[1] += m.v[A.i + j][2] / A.n; } m.v.push([c[0], y, c[1], 0]); k = m.v.length - 1;
+          for (j = 0; j < A.n; j++) { if (cima) H.tri(m, A.i + j, k, A.i + (j + 1) % A.n); else H.tri(m, A.i + j, A.i + (j + 1) % A.n, k); }
+        }
+      };
+      m.luz = true; return o;
+    }
+    /* torno em volta de Y: seção fechada [[raio, y, luz]…] */
+    function torno(m, sec, n, c) { var H = F(), v0 = m.v.length, i, j; m.luz = true; H.torno(m, sec.map(function (q) { return [q[1], q[0]]; }), n, { volta: true, eixo: [0, 1, 0], c: c || [0, 0, 0] }); for (i = 0; i < sec.length; i++) for (j = 0; j < n; j++) m.v[v0 + i * n + j][3] = sec[i][2] || 0; }
+    function tornoEixo(m, sec, n, c, eixo) { var H = F(), v0 = m.v.length, i, j; m.luz = true; H.torno(m, sec.map(function (q) { return [q[1], q[0]]; }), n, { volta: true, eixo: eixo, c: c }); for (i = 0; i < sec.length; i++) for (j = 0; j < n; j++) m.v[v0 + i * n + j][3] = sec[i][2] || 0; }
+    function prisma(m, planta, y0, y1, recuo) {   /* contorno convexo com topo levemente recuado */
+      var H = F(), p = virado(planta), c = [0, 0]; p.forEach(function (q) { c[0] += q[0] / p.length; c[1] += q[1] / p.length; });
+      function em(y, d) { return p.map(function (q) { var x = q[0] - c[0], z = q[1] - c[1], L = Math.sqrt(x * x + z * z) || 1, k = Math.max(0.2, 1 - (d || 0) / L); return [c[0] + x * k, y, c[1] + z * k]; }); }
+      H.loft(m, recuo ? [em(y0), em(y1 - recuo * 0.7), em(y1, recuo)] : [em(y0), em(y1)]);
+    }
+    function caixinha(m, q, y0, y1) { F().loft(m, [q.map(function (p) { return [p[0], y0, p[1]]; }), q.map(function (p) { return [p[0], y1, p[1]]; })]); }
+    return { circulo: circulo, area: area, virado: virado, triangular: triangular, Obra: Obra, torno: torno, tornoEixo: tornoEixo, prisma: prisma, caixinha: caixinha };
+  })();
+
+  /* SOMBRA DE CONTATO das peças feitas da foto (oclusao, acima): `esc` por vértice, 0 = livre … 1 = fechado. Conta cara (dezenas de ms por peça): fica
+     guardada pela GEOMETRIA (assinatura dos vértices e das faces). A fita do sulco e a gravação não fazem sombra (estão 0,35 mm acima da tampa e a escureceriam inteira).
+     ⚠ 28/12/2026: a chave era forma + cotas e a fila guardava 36 contas. Cada tipo pede 3 (uma por nível de detalhe): as 22 grelhas pediam 66 em roda e a fila NUNCA acertava — abrir a
+     lista de tipos refazia tudo, 200 ms por tipo. Pela geometria, a mesma peça em outra cor aproveita a conta; o teto é em vértices guardados (memória), não em número de peças */
+  var memoEsc = {}, ordemEsc = [], guardados = 0, TETO_ESC = 900000;
+  function assinatura(partes, nivel, SOMBRA) {
+    var a = 17, b = 5381, n = 0, i, p, k, x;
+    for (k = 0; k < partes.length; k++) {
+      p = partes[k]; x = (p.semSombra ? 1 : 0) + (p.id === "sulcos" ? 2 : 0) + (p.id === "logo" ? 4 : 0) + (p.material === SOMBRA ? 8 : 0) + p.v.length * 16; a = (a * 31 + x) | 0; b = (b * 131 + x) | 0; n += p.v.length;
+      for (i = 0; i < p.v.length; i++) { x = Math.round(p.v[i] * 1e6); a = (a * 31 + x) | 0; b = (b * 131 + x) | 0; }
+      for (i = 0; i < p.f.length; i++) { a = (a * 31 + p.f[i]) | 0; b = (b * 131 + p.f[i]) | 0; }
+    }
+    return (nivel ? "r32|" : "r48|") + n + "|" + a + "|" + b;
+  }
+  function sombrear(nivel, partes, SOMBRA) {
+    var H = HidPecaFoto, k = assinatura(partes, nivel, SOMBRA), e = memoEsc[k];
+    if (!e) {
+      e = memoEsc[k] = H.oclusao(partes.map(function (p) { return { v: p.v, f: p.f, tapa: !p.semSombra && p.id !== "sulcos" && p.id !== "logo", recebe: !p.semSombra && p.material !== SOMBRA && p.id !== "logo" }; }), nivel ? { raios: 32 } : null);
+      ordemEsc.push(k); e.forEach(function (l) { guardados += l.length; });
+      while (guardados > TETO_ESC && ordemEsc.length > 1) { var velha = ordemEsc.shift(); memoEsc[velha].forEach(function (l) { guardados -= l.length; }); delete memoEsc[velha]; }
+    }
+    partes.forEach(function (p, i) { if (p.semSombra) { delete p.semSombra; return; } if (e[i].length === p.v.length / 3) p.esc = p.luz ? e[i].map(function (x, j) { return Math.round((1 - (1 - x) * (1 + (p.luz[j] || 0))) * 1000) / 1000; }) : e[i]; });
+  }
+
+  var HidPecaFoto = { VERSAO: 1, chapa: chapa, sombrear: sombrear, Bruta: Bruta, torno: torno, loft: loft, arco: arco, vincar: vincar, por: por, anel: anel, liga: liga, tampa: tampa, abrir: abrir, fechar: fechar, tri: tri, oclusao: oclusao,
     monobloco: monobloco, cotasMonobloco: cotasMonobloco, formaMonobloco: formaMonobloco, limparMemo: function () { memoMono = {}; cotMemo = {}; } };
   /* hid:geometria-fim */
   global.HidPecaFoto = HidPecaFoto;

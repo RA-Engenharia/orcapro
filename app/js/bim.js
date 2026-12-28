@@ -2894,7 +2894,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      entrava na foto e a parede branca saía cinza depois de qualquer redesenho. Como a planta e o corte, o detalhe é fotografado dentro do focoSem (e volta no fim) */
   S._detFocoMutante = false;   /* CONTROLE NEGATIVO da e2e (tools/e2e-detalhe-iso.js): true desliga o conserto */
   S._fotoIso = function (o) {
-    var foto = function () { return o && o.detalhe && !S._detFocoMutante ? focoSem(function () { return fotoIso0(o); }) : fotoIso0(o); };
+    /* ⚠ TODA FOTO DE FOLHA SAI SEM O FOCO DA DISCIPLINA DA TELA (28/12/2026, PDF do Rogério: porta, janela, peitoril e a fundação no isométrico do banheiro, só no app).
+       Com o foco em Hidrossanitário ligado, o fundo (arquitetura, fundação) é desenhado pela malha única do foco, que não é peça do modelo: a foto escondia as peças
+       uma a uma e a malha única continuava lá, por cima dos tubos (a cor saía lavada). O detalhe já suspendia o foco; agora a planta e o isométrico também. */
+    var daFolha = !!(o && (o.detalhe || o.semArquitetura || o.soLinhas || (o.foco && o.foco.length)));
+    var foto = function () { return daFolha && !S._detFocoMutante ? focoSem(function () { return fotoIso0(o); }) : fotoIso0(o); };
     return S._arm3d ? S._arm3d.paraDesenho(foto) : foto();   /* ARMADURA: a prancha não leva o concreto translúcido */
   };
   var fotoIso0 = function (o) {
@@ -3064,12 +3068,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* 17/12/2026 (o Rogério no HID-R00 (9): "a coluna de ventilação não está saindo na cor da legenda"): o tubo sai na cor da LEGENDA da prancha
            (o.cores = K2.cor do hidpranchas: AF #0080FF, AQ #FF0000, ES #008000, VE #808080); sem o.cores, as mesmas por padrão. Eram tons escuros próprios (AF azul-marinho, VE roxo). */
         var corLeg = function (sig, pad) { var v = o.cores && o.cores[sig]; return (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ? parseInt(v.slice(1), 16) : pad; };
-        var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), ap: mF(corLeg('AP', 0x8080c0), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };   /* tons FORTES: a luz de cima clareava ("muito apagado", 14/11) */   /* 15/11/2026 (HID-R00 59): "já está muito transparente" — meio-tom e louça 0,6 (antes 0,3/0,28) */
-        /* CONEXÃO EM CINZA COM CONTORNO (folha-modelo de 23/12/2026): a cor diz o sistema no TUBO; a conexão é cinza e cheia em todos eles */
-        if (o.corConexao) { var cC = parseInt(String(o.corConexao).slice(1), 16); ['cx', 'cxE', 'cxV', 'cxQ'].forEach(function (k0) { MAT[k0].dispose(); MAT[k0] = mF(cC, 1, true, true); }); }
+        var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xc9ccd0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), ap: mF(corLeg('AP', 0x8080c0), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };   /* tons FORTES: a luz de cima clareava ("muito apagado", 14/11) */   /* 15/11/2026 (HID-R00 59): "já está muito transparente" — meio-tom e louça 0,6 (antes 0,3/0,28) */
+        /* CONEXÃO NA COR DO SISTEMA, UM TOM MAIS ESCURA QUE O TUBO (28/12/2026, PDF do Rogério: em cinza-claro a peça não se lia). A cor vem pronta da prancha
+           (o.coresConexao), cheia e opaca; o registro e a válvula continuam com a cor própria. */
+        if (o.coresConexao) [['cx', 'AF'], ['cxQ', 'AQ'], ['cxE', 'ES'], ['cxV', 'VE'], ['cxP', 'AP']].forEach(function (p) { var v = o.coresConexao[p[1]]; if (!/^#[0-9a-f]{6}$/i.test(v)) return; if (MAT[p[0]]) MAT[p[0]].dispose(); MAT[p[0]] = mF(parseInt(v.slice(1), 16), 1, true); });
         /* CAIXA TRANSPARENTE (23/12/2026: "não como está em verde aí; deixa uma transparência, porque como ela é grande está chamando muito destaque"): caixa de inspeção, de gordura, sifonada e ralo não
            saem na cor do sistema. São um véu cinza com contorno claro, sem escrever profundidade: o tubo que entra nelas continua verde e aparece por dentro. A de inspeção, que é a maior, é a mais leve. */
-        MAT.cxGrande = mF(0xc3c8cd, 0.22); MAT.cxPequena = mF(0xc3c8cd, 0.45); MAT.ctrCx = new THREE.LineBasicMaterial({ color: 0x9aa0a6, transparent: false, opacity: 1 });
+        /* 28/12/2026 (PDF 16): a conexão branca e a caixa clara sumiam no papel branco. A conexão usa o cinza da folha-modelo (o mesmo do isométrico) e a caixa segue transparente, com o contorno mais escuro */
+        MAT.cxGrande = mF(0xc3c8cd, 0.26); MAT.cxPequena = mF(0xb4bac0, 0.62); MAT.ctrCx = new THREE.LineBasicMaterial({ color: 0x5f666d, transparent: false, opacity: 1 });
         /* 17/11/2026 (o Rogério, print do ES - Banho Social e da Caixa d'água: "nada de preenchimento cinza translúcido; o piso esconde tubo e conexão"): com o.soLinhas a arquitetura e o
            contexto (parede, piso, laje, louça, outro sistema) NÃO têm preenchimento nem escrevem profundidade — só as ARESTAS, em cinza bem claro, desenhadas ANTES e sem teste de
            profundidade: tubo, conexão e registro (do sistema da folha) ficam sempre por cima. Móvel que não é aparelho hidráulico fica fora. */
@@ -3202,6 +3208,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           if (agua && focA && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cx; contorno(m); window.__focoDiag.nCx++; window.__focoAcum.nCx++; return; }
           /* ESGOTO/VENTILAÇÃO: a conexão (joelho, junção, luva, TE...) sai BRANCA (PVC esgoto série normal), o tubo segue verde */
           if (esg && focE && k === 'ventilacao' && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxV; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
+          if (esg && focE && k === 'pluvial' && MAT.cxP && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxP; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
           if (esg && focE && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxE; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
           if (esg && focE && pp === 'peca') { bk.trocas.push([m, m.material]); m.material = m.userData.instPeca === 'caixa_inspecao' ? MAT.cxGrande : MAT.cxPequena; contorno(m, MAT.ctrCx); window.__focoDiag.nCaixaTransl = (window.__focoDiag.nCaixaTransl || 0) + 1; return; }
           /* PLANTA DE ÁGUA FRIA (15/11/2026, auditoria do PDF real: "o esgoto fantasma cinza pesado confunde"): no modo AF (foco só água) o esgoto/ventilação sai em cinza
@@ -13502,7 +13509,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (instVet.usado === 'baixo') (edit.estado.familias || []).forEach(function (fi) {
           var fam = famReg.lista[fi.famId], cls = fam ? NVi.classeDaCategoria(fam.categoria) : null; if (!cls || cls === 'andaime') return;   /* andaime: o símbolo de planta da família (js/andaime3d.js) */
           var av = famAval(fi.famId, fi.tipoId, fi.inst); if (!av || !av.caixa) return;
-          NVi.contornoFamilia(av.caixa, fi, { id: fi.id, louca: cls === 'aparelho', ifc: FAM_IFC[fam.categoria] || 'IFCFLOWTERMINAL' }).forEach(function (q) { segsI.push(q); });
+          NVi.contornoFamilia(av.caixa, fi, { id: fi.id, louca: cls === 'aparelho', ifc: fam.ifc || FAM_IFC[fam.categoria] || 'IFCFLOWTERMINAL' }).forEach(function (q) { segsI.push(q); });
         });
         /* ⚠ +0,8 m abaixo do fundo da vista na planta: o esgoto e o pluvial correm sob o piso (no enchimento da laje
            rebaixada) e SÃO da planta do pavimento — a mesma faixa da camada de instalações do js/bim2dui.js */
@@ -16036,6 +16043,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'metal cromado acetinado': { cor: 0xf2f4f6, rug: 0.3, met: 0.85 },
     /* FAMÍLIAS R2: cores das famílias do lote em sRGB de verdade (pela tabela antiga, luzNum, o vermelho do abrigo saía rosado e o
        verde do BombUp, claro). Só estes nomes: a iluminação e as demais famílias não mudam */
+    /* 28/12/2026: o branco neutro e o cinza-titânio das grelhas, ralos e acessórios Tigre, medidos nas fotos da ficha (branco ~212,214,215; titânio ~105). O 'pvc' de sempre é creme e as peças destoavam da foto */
+    'pvc branco tigre': { cor: 0xeaebeb, rug: 0.4, met: 0, cc: 0.2, ccr: 0.35 }, 'polietileno branco tigre': { cor: 0xeaebeb, rug: 0.42, met: 0, cc: 0.15, ccr: 0.38 }, 'polipropileno branco': { cor: 0xeaebeb, rug: 0.42, met: 0, cc: 0.15, ccr: 0.38 },
+    'plástico pbt cinza titânio tigre': { cor: 0x626366, rug: 0.36, met: 0.25, cc: 0.45, ccr: 0.25 }, 'abs cromado': { cor: 0xfafbfc, rug: 0.16, met: 0.85, cc: 1, ccr: 0.08 }, 'polipropileno preto': { cor: 0x26272a, rug: 0.5, met: 0, cc: 0.2, ccr: 0.35 }, 'polipropileno cinza claro': { cor: 0xc4c7c6, rug: 0.45, met: 0, cc: 0.15, ccr: 0.38 },
     /* registro de esfera monobloco posto como família: o mesmo corpo e a mesma alavanca do registro no tubo (js/hidacabamento.js MATERIAIS; js/biminstgeo.js PAPEL) */
     'pvc marrom polido': { cor: 0x7e6456, rug: 0.34, met: 0, cc: 0.55, ccr: 0.42, env: 0.55, acab: 'plastico' }, 'alavanca laranja': { cor: 0xe0482a, rug: 0.42, met: 0, cc: 0.35, ccr: 0.42, env: 0.7, acab: 'plastico' },
     'vermelho': { cor: 0xb3201f, rug: 0.45, met: 0.1, cc: 0.3, ccr: 0.25 }, 'azul marinho': { cor: 0x14205a, rug: 0.4, met: 0.05, cc: 0.3, ccr: 0.25 }, 'polietileno verde': { cor: 0x2f7d34, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 },
@@ -16113,6 +16123,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'aço galvanizado estampado': { cor: 0xb9bec4, rug: 0.48, met: 0.85 }, 'plástico cinza din': { cor: 0xdcdcd7, rug: 0.4, met: 0, cc: 0.25, ccr: 0.3 },
     'manípulo preto': { cor: 0x141414, rug: 0.45, met: 0 }, 'manípulo vermelho': { cor: 0xc8201e, rug: 0.4, met: 0 }, 'botão de teste amarelo': { cor: 0xf2c400, rug: 0.4, met: 0 }, 'amarelo': { cor: 0xf0b90b, rug: 0.4, met: 0, cc: 0.3, ccr: 0.25 },   /* o volante do registro de gaveta bruto (catálogo Docol, p. 237) */
     'indicador dps verde': { cor: 0x2fb344, rug: 0.35, met: 0 },
+    /* ELÉTRICA NO CHÃO (js/elefotochao.js, 28/12/2026): caixa de passagem enterrada, caixa de PVC para piso, haste, grampo e caixa do aterramento. Com `acab` a peça usa a pele gerada
+       por código: a foto de alvenaria por cima do tijolo modelado um a um desenhava uma parede dentro de cada tijolo */
+    'concreto da peça': { cor: 0x96948d, rug: 0.92, met: 0, acab: 'concreto' }, 'argamassa da peça': { cor: 0x9a978f, rug: 0.95, met: 0, acab: 'concreto' }, 'tijolo maciço da peça': { cor: 0x9b5b43, rug: 0.93, met: 0, acab: 'barro' },
+    'bloco de concreto da peça': { cor: 0x85857f, rug: 0.95, met: 0, acab: 'concreto' }, 'brita da peça': { cor: 0x8a8b8c, rug: 0.95, met: 0, acab: 'brita' },
+    'pvc azulado da caixa de piso': { cor: 0x6c7a88, rug: 0.46, met: 0, cc: 0.3, ccr: 0.42, acab: 'acetinado' }, 'borracha da peça': { cor: 0x23221e, rug: 0.7, met: 0, acab: 'liso' }, 'polipropileno preto da caixa': { cor: 0x222326, rug: 0.5, met: 0, cc: 0.2, ccr: 0.35, acab: 'acetinado' },
+    'haste cobreada': { cor: 0xb8693f, rug: 0.32, met: 1, acab: 'liso' }, 'bronze do conector': { cor: 0xc89a5e, rug: 0.3, met: 1, acab: 'liso' },
     'cobre': { cor: 0xb87333, rug: 0.3, met: 1 }, 'latão borne': { cor: 0xc8a05a, rug: 0.3, met: 1 },
     'isolação azul': { cor: 0x1f5fb4, rug: 0.45, met: 0 }, 'isolação verde-amarela': { cor: 0x4fa02a, rug: 0.45, met: 0 }, 'isolação verde': { cor: 0x2e9e3e, rug: 0.45, met: 0 }, 'isolação preta': { cor: 0x1c1c1e, rug: 0.45, met: 0 },
     'isolação vermelha': { cor: 0xc0282d, rug: 0.45, met: 0 }, 'isolação branca': { cor: 0xeeeeea, rug: 0.45, met: 0 }, 'isolação cinza': { cor: 0x8a8d90, rug: 0.45, met: 0 },
@@ -17246,7 +17262,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (S._andaime3d) S._andaime3d.ini();
       st.familias.forEach(function (fi) {
         var av = famAval(fi.famId, fi.tipoId, fi.inst), fam = famReg.lista[fi.famId];
-        var ifc = fam ? (FAM_IFC[fam.categoria] || 'IFCBUILDINGELEMENTPROXY') : 'IFCBUILDINGELEMENTPROXY';
+        var ifc = fam ? (fam.ifc || FAM_IFC[fam.categoria] || 'IFCBUILDINGELEMENTPROXY') : 'IFCBUILDINGELEMENTPROXY';   /* `ifc` da família vence a categoria: a caixa de passagem é "dispositivo elétrico" na biblioteca e não pode sair como tomada */
         /* ANDAIME (E7): a peça do andaime não ganha malha própria — vai para o InstancedMesh do tipo dela (js/andaime3d.js, abaixo do laço) */
         var viaInst = !!(fam && fam.categoria === 'andaime' && S._andaime3d && av && av.solidos && av.solidos.length && S._andaime3d.coletar(fi, av, fam));
         var malhas = viaInst ? [] : (av && av.solidos && av.solidos.length ? famMalhasNivel(av, fi, fam) : []);   /* NÍVEL DE DETALHE: louça/equipamento em contorno no Baixo */
@@ -17490,7 +17506,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var fam = famReg.lista[fi.famId]; if (!famNivelDe(fam)) return;
       var av = famAval(fi.famId, fi.tipoId, fi.inst); if (!(av && av.solidos && av.solidos.length)) return;
       if (fam.categoria === 'andaime' && S._andaime3d && S._andaime3d.coletar(fi, av, fam)) return;   /* ANDAIME: o InstancedMesh do tipo, montado abaixo */
-      var ifc = FAM_IFC[fam.categoria] || 'IFCBUILDINGELEMENTPROXY';
+      var ifc = fam.ifc || FAM_IFC[fam.categoria] || 'IFCBUILDINGELEMENTPROXY';
       famMalhasNivel(av, fi, fam).forEach(function (mf) { addI(mf, fi.id, ifc); });
     });
     if (S._andaime3d) { try { S._andaime3d.fim(mo); } catch (eAnd2) { try { console.warn('[andaime3d]', eAnd2); } catch (_) {} } }

@@ -26,7 +26,8 @@
   function dist(a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2) + Math.pow(a.z - b.z, 2)); }
   function un(v) { var L = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1; return { x: v.x / L, y: v.y / L, z: v.z / L }; }
   /* caixa/ralo do hidro (a mesma lista de js/hidfambocas.js FAMILIAS; sem o módulo carregado, a lista aqui) */
-  var CAIXA_RALO = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-gordura": 1, "hid-caixa-inspecao": 1, "hid-caixa-areia": 1 };
+  var CAIXA_RALO = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-gordura": 1, "hid-caixa-inspecao": 1, "hid-caixa-areia": 1,
+    "hid-tg-girafacil": 1, "hid-tg-ralo-conico": 1, "hid-tg-ralo-cilindrico": 1, "hid-tg-ralo-quadrado": 1, "hid-tg-ralo-articulado": 1 };
   function ehCaixaRalo(famId) { var H = global.HidFamBocas; return !!((H && H.FAMILIAS ? H.FAMILIAS : CAIXA_RALO)[famId]); }
   var TOL = 0.03;   /* o mesmo do ponto de aparelho do biminst (TOL_CONECTOR) */
 

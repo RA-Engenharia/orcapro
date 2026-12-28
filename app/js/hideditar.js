@@ -447,7 +447,8 @@
     return (perde.length ? "a rede perderia " + perde.join(" e ") : "") + (perde.length && ganha.length ? " e " : "") + (ganha.length ? "ganharia " + ganha.join(" e ") : "");
   }
   /* as famílias que são CAIXA/RALO (descem por prolongador). ⚠ lista explícita: por nome (/caixa|ralo/) a bacia com caixa acoplada, a caixa d'água e a caixa de descarga embutida caíam como caixa */
-  var FAMILIAS_CAIXA = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-gordura": 1, "hid-caixa-inspecao": 1, "hid-caixa-areia": 1 };
+  var FAMILIAS_CAIXA = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-gordura": 1, "hid-caixa-inspecao": 1, "hid-caixa-areia": 1,
+    "hid-tg-girafacil": 1, "hid-tg-ralo-conico": 1, "hid-tg-ralo-cilindrico": 1, "hid-tg-ralo-quadrado": 1, "hid-tg-ralo-articulado": 1 };
   var REDE_GRAV = { esgoto: 1, pluvial: 1, ventilacao: 1 };   /* os sistemas que se tocam nos nós da caixa de esgoto/pluvial */
 
   /* A cascata da opção A: quem se move quando os pontos da caixa vão dy (m; < 0 desce). → { ok, mov:{id:novoTrecho}, segue, ...} | { erro } */

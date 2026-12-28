@@ -25,7 +25,7 @@
     "00534606": { pag: 45, forma: { Desenho_metal: 212 }, cotas: "alto 93,8, da parede à saída 150,5, largura 57 (mm)", v: { Largura: 0.057, Altura: 0.0938, Profundidade: 0.1505 }, falta: { Largura: "o desenho não cota a largura; vale a cruzeta Ø 57 do registro da linha" } },
     "00406806": { pag: 91, forma: { Desenho_metal: 202 }, cotas: "largura 99, alto 347, alcance 207, base Ø 55, profundidade 234,5 (207 + 55 / 2) (mm)", v: { Largura: 0.099, Altura: 0.347, Profundidade: 0.2345 }, falta: { Profundidade: "o desenho cota o alcance de 207 mm até a saída, não o total; soma metade da base de 55" } },
     "00406706": { pag: 91, forma: { Desenho_metal: 204 }, cotas: "largura 99, alto 324 (294 + 60 / 2), profundidade 257 (mm)", v: { Largura: 0.099, Altura: 0.324, Profundidade: 0.257 }, nota: "altura = 294 (eixo da água ao topo) + metade da canopla Ø 60" },
-    "00108316": { pag: 135, v: { Largura: 0.046, Altura: 0.118, Profundidade: 0.1635 }, uso: 7, nota: "profundidade = 135 (eixo de fixação à ponta) + metade da base de 57" },
+    "00108316": { pag: 135, cotas: "largura 46, alto 118, profundidade 163,5 (135 do eixo de fixação à ponta + 57 / 2), do eixo à saída 116, saída a 47 (mm)", v: { Largura: 0.046, Altura: 0.118, Profundidade: 0.1635 }, uso: 7, nota: "profundidade = 135 (eixo de fixação à ponta) + metade da base de 57" },
     /* o polido é o MESMO modelo na mesma página, mas o desenho impresso é o do escovado: leva a forma e as cotas, sem virar "conferido" */
     "00108304": { pag: 135, v: { Largura: 0.046, Altura: 0.118, Profundidade: 0.1635 }, uso: 7, falta: { Largura: "cota do desenho do 00108316, mesmo modelo em outro acabamento", Altura: "cota do desenho do 00108316", Profundidade: "cota do desenho do 00108316" } },
     "00501806": { pag: 44, forma: { Desenho_metal: 207 }, cotas: "largura 260, alto 210,1, total 175,4 (mm)", v: { Largura: 0.26, Altura: 0.2101, Profundidade: 0.1754 } },
@@ -33,13 +33,13 @@
     "00406606": { pag: 91, forma: { Desenho_metal: 201 }, cotas: "largura 322, alto 347, alcance 207, base Ø 52, profundidade 233 (207 + 52 / 2) (mm)", v: { Largura: 0.322, Altura: 0.347, Profundidade: 0.233 }, nota: "profundidade = 207 (alcance) + metade da base Ø 52" },
     "00406406": { pag: 91, forma: { Desenho_metal: 203 }, cotas: "largura 321, alto 320 (294 + 52 / 2), profundidade 257 (mm)", v: { Largura: 0.321, Altura: 0.32, Profundidade: 0.257 }, falta: { Profundidade: "o desenho não cota o total; vale o 257 da torneira de parede da linha" }, nota: "altura = 294 (eixo da água ao topo) + metade da canopla Ø 52" },
     /* lote 13 (26/12/2026): catálogo geral Docol; `forma` = o desenho 3D próprio da linha (Desenho_metal) */
-    "00428606": { pag: 19, forma: { Desenho_metal: 1 }, v: { Largura: 0.091, Altura: 0.101, Profundidade: 0.243 }, nota: "largura = 55 (eixo à alavanca) + metade da canopla de 72; altura = 76 (eixo à saída) + metade da canopla de 50" },
-    "00436406": { pag: 19, forma: { Desenho_metal: 2 }, v: { Largura: 0.332, Altura: 0.1085, Profundidade: 0.249 }, nota: "altura = 79 (eixo à saída) + metade da canopla quadrada de 59" },
-    "00611706": { pag: 22, forma: { Desenho_metal: 3 }, v: { Largura: 0.3295, Profundidade: 0.1689 }, falta: { Altura: "o desenho cota a saída a 185 mm do tampo, não o alto da bica" }, nota: "profundidade = 141,4 (eixo à ponta) + metade da base de 55" },
-    "00634306": { pag: 71, forma: { Desenho_metal: 4 }, v: { Largura: 0.051, Altura: 0.22, Profundidade: 0.168 } },
-    "00506306": { pag: 86, forma: { Desenho_metal: 5 }, v: { Largura: 0.109, Altura: 0.462, Profundidade: 0.26 } },
-    "00567006": { pag: 94, forma: { Desenho_metal: 6 }, v: { Largura: 0.252, Altura: 0.271, Profundidade: 0.241 }, nota: "largura = 200 (entre entradas) + canopla Ø 52; altura = 245 + metade da canopla; profundidade = da parede ao eixo da saída" },
-    "00548806": { pag: 263, forma: { Desenho_metal: 7 }, v: { Largura: 0.0525, Altura: 0.0937, Profundidade: 0.158 } },
+    "00428606": { pag: 19, forma: { Desenho_metal: 1 }, cotas: "largura 91 (55 do eixo à alavanca + 72 / 2), alto 101 (76 do eixo à saída + 50 / 2), da parede à ponta 243, canopla 72 x 50 (mm)", v: { Largura: 0.091, Altura: 0.101, Profundidade: 0.243 }, nota: "largura = 55 (eixo à alavanca) + metade da canopla de 72; altura = 76 (eixo à saída) + metade da canopla de 50" },
+    "00436406": { pag: 19, forma: { Desenho_metal: 2 }, cotas: "largura 332, alto 108,5 (79 do eixo à saída + 59 / 2), da parede à ponta 249, entre centros 200, canopla quadrada 59 (mm)", v: { Largura: 0.332, Altura: 0.1085, Profundidade: 0.249 }, nota: "altura = 79 (eixo à saída) + metade da canopla quadrada de 59" },
+    "00611706": { pag: 22, forma: { Desenho_metal: 3 }, cotas: "largura 329,5, profundidade 168,9 (141,4 do eixo à ponta + 55 / 2), saída a 185, entre centros 200, base 51 x 55 (mm)", v: { Largura: 0.3295, Profundidade: 0.1689 }, falta: { Altura: "o desenho cota a saída a 185 mm do tampo, não o alto da bica" }, nota: "profundidade = 141,4 (eixo à ponta) + metade da base de 55" },
+    "00634306": { pag: 71, forma: { Desenho_metal: 4 }, cotas: "largura 51, alto 220, total 168, do eixo à saída 120, base 51 x 55 (mm)", v: { Largura: 0.051, Altura: 0.22, Profundidade: 0.168 } },
+    "00506306": { pag: 86, forma: { Desenho_metal: 5 }, cotas: "largura 109, alto 462, profundidade 260, do eixo à saída 217, saída a 232 (mm)", v: { Largura: 0.109, Altura: 0.462, Profundidade: 0.26 } },
+    "00567006": { pag: 94, forma: { Desenho_metal: 6 }, cotas: "largura 252 (200 entre centros + canopla Ø 52), alto 271 (245 do eixo da água ao topo + 52 / 2), da parede ao eixo da saída 241, saída a 127 (mm)", v: { Largura: 0.252, Altura: 0.271, Profundidade: 0.241 }, nota: "largura = 200 (entre entradas) + canopla Ø 52; altura = 245 + metade da canopla; profundidade = da parede ao eixo da saída" },
+    "00548806": { pag: 263, forma: { Desenho_metal: 7 }, cotas: "canopla Ø 52,5, alto 93,7, da parede à ponta 158, até a saída 150, saída 22,4 abaixo do eixo (mm)", v: { Largura: 0.0525, Altura: 0.0937, Profundidade: 0.158 } },
     /* lote 18 (26/12/2026): as demais DocolBrilho da mesma página. Continuam fora da lista curta (um modelo por uso); a busca acha */
     "00542606": { pag: 263, forma: { Desenho_metal: 8 }, cotas: "base Ø 45, alto 90 acima do tampo, do fundo da base à ponta da bica 134, saída a 35 (mm)", v: { Largura: 0.045, Altura: 0.09, Profundidade: 0.134 }, nota: "altura acima do tampo; profundidade = do fundo da base à ponta da bica" },
     "00549106": { pag: 263, forma: { Desenho_metal: 9 }, cotas: "largura 93, alto 218, alcance total 170, saída a 145 (mm)", v: { Largura: 0.093, Altura: 0.218, Profundidade: 0.17 }, nota: "altura acima do tampo" },
@@ -490,7 +490,7 @@
     "73073": junta(cuba(40, 0.41, 0.44, 0.14), { forma: { Retangular: true } }),
     "73027": junta(cuba(40, 0.41, 0.44, 0.14), { forma: { Retangular: true } }),
     "73076": junta(cuba(40, 0.41, 0.44, 0.14), { forma: { Retangular: true } }),
-    "73028": junta(cuba(40, 0.41, 0.44, 0.14), { forma: { Retangular: true } }),
+    "73028": junta(cuba(40, 0.41, 0.44, 0.14), { forma: { Retangular: true }, cotas: "A=440; B=410; C=140" }),   /* a extração do catálogo deu a este código a tabela da cuba redonda 73098 (370, 150, 800), logo abaixo na pág. 40 */
     "61099": essencial(0.39, 0.39),
     "61068": junta(essencial(0.4, 0.4), { forma: { Retangular: true } }),
     "61077": junta(essencial(0.5, 0.38), { forma: { Retangular: true } }),
@@ -596,8 +596,14 @@
         Object.keys(v).forEach(function (p) { n.valores[p] = v[p]; });
         Object.keys(d.forma || {}).forEach(function (p) { n.valores[p] = d.forma[p]; });   /* desenho da peça, não cota */
         t.legado = true; novos.push([t, n]);
-      } else n = t;
+      } else {
+        n = t;
+        /* cota do desenho igual ao padrão da família: fica escrita no tipo (a medida é a mesma). Sem isto o tipo dizia "conferido" sem dizer quanto,
+           e mudar o padrão da família mudaria a peça sem aviso */
+        Object.keys(v).forEach(function (p) { if (n.valores[p] == null) n.valores[p] = v[p]; });
+      }
       n.valores.Pagina_cotas = d.pag;
+      if (d.cotas) n.valores.Cotas_ficha = d.cotas;
       conferir(n, Object.keys(v), d.falta, "Conferido em " + fonte("Celite", d.pag) + ": " + Object.keys(v).join(", ").toLowerCase().replace(/_/g, " ") + ".");
     });
     novos.forEach(function (x) { fam.tipos.splice(fam.tipos.indexOf(x[0]), 0, x[1]); });
@@ -672,6 +678,8 @@
     "27950353": { pag: 6, forma: { Desenho_registro: 3, Alavanca_largura: 0.142 }, cotas: "C 142 (entre as pontas e largura da borboleta), h 121 (altura total); largura 86 da caixa do fabricante (mm)", v: { Comprimento: 0.142, Altura: 0.121, Profundidade: 0.086 } },
     "100002625": { pag: 7, forma: { Desenho_registro: 4 }, cotas: "A 65 (entre as pontas), B 45 (do eixo ao topo da borboleta); corpo 36 e altura total 63 pela proporção do desenho (mm)", v: { Comprimento: 0.065, Altura: 0.063, Profundidade: 0.036 }, falta: { Altura: "B é cotado; o total soma metade do corpo, que a ficha não cota", Profundidade: "a ficha não cota o diâmetro do corpo; vale a proporção do desenho" } },
     "100002626": { pag: 7, forma: { Desenho_registro: 4 }, cotas: "A 75 (entre as pontas), B 47,5 (do eixo ao topo da borboleta); corpo 40 e altura total 67,5 pela proporção do desenho (mm)", v: { Comprimento: 0.075, Altura: 0.0675, Profundidade: 0.04 }, falta: { Altura: "B é cotado; o total soma metade do corpo, que a ficha não cota", Profundidade: "a ficha não cota o diâmetro do corpo; vale a proporção do desenho" } },
+    "27940510": { pag: 21, fonte: "Tigre, Catálogo Predial", forma: { Desenho_registro: 6 }, cotas: "comprimento 67,6, canopla Ø 65,7, altura total 129,7 da caixa do fabricante; do eixo ao topo 113,7 = total − meia bolsa de 32 (mm)", v: { Comprimento: 0.0676, Altura: 0.1137, Profundidade: 0.0657 }, falta: { Altura: "a caixa cota o total; a meia bolsa (16 mm) é o tubo de 25 com 3,5 mm de parede" } },
+    "27940102": { pag: 21, fonte: "Tigre, Catálogo Predial", forma: { Desenho_registro: 6 }, cotas: "comprimento 66, canopla Ø 65,7, altura total 136,9 da caixa do fabricante; do eixo ao topo 123,4 = total − meia bolsa de 27 (mm)", v: { Comprimento: 0.066, Altura: 0.1234, Profundidade: 0.0657 }, falta: { Altura: "a caixa cota o total; a meia bolsa (13,5 mm) é o tubo de 20 com 3,5 mm de parede" } },
     "00080900": { pag: 164, forma: { Desenho_registro: 5 }, cotas: "comprimento 40, do eixo ao topo da haste 64; sextavado 36 pela proporção do desenho (mm)", v: { Comprimento: 0.04, Altura: 0.064, Profundidade: 0.036 }, falta: { Profundidade: "o desenho não cota o sextavado; vale a proporção" } },
     "00080800": { pag: 164, forma: { Desenho_registro: 5 }, cotas: "comprimento 40, do eixo ao topo da haste 64; sextavado 36 pela proporção do desenho (mm)", v: { Comprimento: 0.04, Altura: 0.064, Profundidade: 0.036 }, falta: { Profundidade: "o desenho não cota o sextavado; vale a proporção" } }
   };
@@ -686,14 +694,14 @@
       Object.keys(d.v).forEach(function (p) { n.valores[p] = d.v[p]; });
       Object.keys(d.forma).forEach(function (p) { n.valores[p] = d.forma[p]; });
       n.valores.Pagina_cotas = d.pag; n.valores.Cotas_ficha = d.cotas;
-      if (tg) {
+      if (tg && !d.fonte) {   /* o cromado está no Catálogo Predial, que o tipo já cita */
         n.valores.Link_ficha = TG_FT_REGISTROS; n.valores.Arquivo_ficha = "Tigre - Ficha Tecnica Registros de Esfera 2026.pdf";
         n.valores.Edicao_ficha = "Ficha Técnica Registros de Esfera, fevereiro/2026 (consultada em 27/12/2026)";
       }
       /* o aviso da caixa antiga não vale para este tipo */
       n.avisos = (n.avisos || []).filter(function (a) { return !/^Comprimento, largura e altura: a caixa do registro/.test(a); });
       ok = Object.keys(d.v).filter(function (p) { return !(d.falta || {})[p]; });
-      conferir(n, ok, d.falta, "Conferido em " + (tg ? "Tigre, Ficha Técnica Registros de Esfera (fev/2026), pág. " : "Docol, catálogo geral, pág. ") + d.pag + " (desenho cotado deste código): " + ok.join(", ").toLowerCase() + ".");
+      conferir(n, ok, d.falta, "Conferido em " + (d.fonte ? d.fonte + ", pág. " : tg ? "Tigre, Ficha Técnica Registros de Esfera (fev/2026), pág. " : "Docol, catálogo geral, pág. ") + d.pag + (d.fonte ? " (foto) e caixa do fabricante deste código: " : " (desenho cotado deste código): ") + ok.join(", ").toLowerCase() + ".");
       t.legado = true; novos.push([t, n]);
     });
     novos.forEach(function (x) { fam.tipos.splice(fam.tipos.indexOf(x[0]), 0, x[1]); });
@@ -740,7 +748,7 @@
   }
   function aplicar(fam) {
     if (!fam || !fam.tipos) return fam;
-    if (fam.id === "hid-registro-esfera" || fam.id === "hid-registro-gaveta") registros(fam);
+    if (/^hid-registro-(esfera|gaveta|pressao)$/.test(fam.id)) registros(fam);
     if (fam.id === "hid-valvula-descarga") valvulas(fam);
     if (fam.id === "hid-ralo-linear") ralos(fam);
     if (fam.id === "hid-chuveiro") chuveiros(fam);

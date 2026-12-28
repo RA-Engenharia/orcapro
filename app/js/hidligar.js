@@ -238,9 +238,10 @@
      para o lado dele (nunca joelho de 90° na planta), como na peça. → { ops:[trechos], fim:{x,y,z} } ou null (não é ralo de saída lateral) */
   function tocoLateral(estado, avaliarFam, famInst, B, prefixo) {
     var f = arr(estado && estado.familias).filter(function (x) { return String(x.id) === String(famInst); })[0];
-    if (!f || f.famId !== "hid-ralo" || typeof avaliarFam !== "function") return null;
+    var sempre = f && f.famId === "hid-tg-ralo-quadrado";   /* o ralo quadrado Tigre só existe com saída lateral (+X); no hid-ralo quem diz é o tipo */
+    if (!f || (f.famId !== "hid-ralo" && !sempre) || typeof avaliarFam !== "function") return null;
     var av = null; try { av = avaliarFam(f.famId, f.tipoId, f.inst || {}); } catch (e) { av = null; }
-    if (!av || !av.valores || !av.valores.Saida_lateral) return null;
+    if (!av || !av.valores || !(sempre || av.valores.Saida_lateral)) return null;
     var I = BI(), c = arr(I.conectoresDoEstado(estado, avaliarFam)).filter(function (k) { return String(k.famInst) === String(famInst) && k.sistema === "esgoto"; })[0];
     if (!c) return null;
     var rot = num(f.rotY, 0), dx = Math.cos(rot), dz = -Math.sin(rot), dn = num(c.dn, 40) || 40, iS = num(I.inclinacaoMinima ? I.inclinacaoMinima("esgoto", dn) : null, 2) / 100;   // hid:ok DN de reserva (a declividade vem da norma)

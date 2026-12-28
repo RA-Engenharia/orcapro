@@ -647,6 +647,95 @@
    * tipoId, inst) = o mesmo do bim.js. Soma por COMPOSIÇÃO (código +
    * unidade): é o que vira linha de orçamento.
    * ------------------------------------------------------------------ */
+  /* A SOMA POR COMPOSIÇÃO (a mesma regra no total do modelo e em cada disciplina: um agregador só, para os dois nunca divergirem) */
+  function agregador(opcoes) {
+    var porCod = {}, ordem = [];
+    function soma(elId, l) {
+      /* orçada: soma por composição; problema: agrupa pelo MESMO problema
+         (as 12 paredes sem código viram uma linha "12 elementos") */
+      var k = l.status === "ok" ? l.codigo + "|" + unidadeChave(l.unidade) : "~" + l.status + "|" + l.codigo + "|" + l.descricao + "|" + unidadeChave(l.unidadeQto);
+      if (l.bloco) k = l.bloco + "#" + k;   /* P10: a demolição não soma com a construção (mesmo código, outro bloco) */
+      /* ESTIMATIVA (pré-lançamento de estrutura, js/conclanc.js — revisão 21/10/2026): a linha cuja quantidade é
+         PRÉ-DIMENSIONAMENTO (rótulo "ESTIMATIVA") não soma com a mesma composição orçada pelo projeto e leva a marca até
+         o orçamento — antes chegava lá como um "CONCRETAGEM DE PILARES" qualquer, sem dizer que é estimativa */
+      var est = /ESTIMATIVA/.test(txt(l.rotulo)) ? txt(l.rotulo).replace(/^.*?ESTIMATIVA/, "ESTIMATIVA") : "";
+      if (est) k = "est#" + k;
+      var g = porCod[k];
+      if (!g) {
+        g = porCod[k] = { chave: k, codigo: l.codigo, descricao: l.descricao, unidade: l.unidade || l.unidadeQto, status: l.status, quantidade: 0, bloco: l.bloco || null,
+                          custo: { mo: 0, mat: 0, eq: 0, total: 0 }, unitario: l.unitario, horasAcc: {}, elementos: [], avisos: [] };
+        ordem.push(k);
+      }
+      if (l.provisorio) g.provisorio = l.provisorio;   /* revisão A1: o preço provisório (mobiliário sob consulta) viaja até o orçamento */
+      if (l.semPrecoBase) g.semPrecoBase = true;
+      if (est) g.estimativa = est;
+      g.quantidade += num(l.quantidade);
+      if (g.elementos.indexOf(elId) < 0) g.elementos.push(elId);
+      l.avisos.forEach(function (a) { if (g.avisos.indexOf(a) < 0) g.avisos.push(a); });
+      if (l.status === "ok") {
+        g.custo.mo += l.custo.mo; g.custo.mat += l.custo.mat; g.custo.eq += l.custo.eq; g.custo.total += l.custo.total;
+        l.horas.forEach(function (h) { var a = g.horasAcc[h.chave] || (g.horasAcc[h.chave] = { funcao: h.funcao, h: 0, direta: 0, via: {} }); a.h += h.h; a.direta += h.direta; h.via.forEach(function (v) { a.via[v] = 1; }); });
+      }
+    }
+    function fechar() {
+      var porComposicao = ordem.map(function (k) {
+        var g = porCod[k], fh = fecharHoras(g.horasAcc, opcoes);
+        return { codigo: g.codigo, descricao: g.descricao, unidade: g.unidade, status: g.status, quantidade: r4(g.quantidade),
+                 custo: g.status === "ok" ? { mo: r2(g.custo.mo), mat: r2(g.custo.mat), eq: r2(g.custo.eq), total: r2(g.custo.total) } : null,
+                 unitario: g.unitario, horas: fh.horas, horasTotal: fh.horasTotal, duracaoDias: fh.duracaoDias, funcaoCritica: fh.funcaoCritica,
+                 elementos: g.elementos, avisos: g.avisos, bloco: g.bloco || undefined, provisorio: g.provisorio || undefined, estimativa: g.estimativa || undefined,
+                 semPrecoBase: g.semPrecoBase || undefined };
+      });
+      porComposicao.forEach(function (g) { if (!g.semPrecoBase) delete g.semPrecoBase; });
+      porComposicao.forEach(function (g) { if (!g.provisorio) delete g.provisorio; if (!g.estimativa) delete g.estimativa; });
+      porComposicao.forEach(function (g) { if (!g.bloco) delete g.bloco; });   /* P10: só a demolição leva bloco (o resto fica como antes) */
+      return porComposicao;
+    }
+    return { soma: soma, fechar: fechar };
+  }
+  /* --------------------------------------------------------------------
+   * O ORÇAMENTO POR DISCIPLINA (28/12/2026, pedido do Rogério: "preciso que já sai daqui mesmo o orçamento detalhado por disciplina").
+   * Cada peça sabe de que bloco do modelo veio (sistema da rede, tipo da peça, categoria da família); a etapa sai daí.
+   * Só a peça SEM tipo reconhecido (família de obra com a composição escolhida à mão) é separada pelo começo do nome do serviço
+   * (etapaServico): na casa de exemplo, forro, piso, viga e impermeabilização dela somavam 19 % da obra em "Outros".
+   * O valor não muda, só o grupo. O que nem assim se reconhece vai para "Outros serviços": nenhuma linha some e a soma das etapas é o total do modelo.
+   * ------------------------------------------------------------------ */
+  var ETAPAS = [["infra", "Terreno e infraestrutura", "Infraestrutura"], ["fundacao", "Fundação", "Estrutura"], ["estrutura", "Estrutura", "Estrutura"], ["paredes", "Paredes", "Arquitetura"], ["cobertura", "Cobertura", "Arquitetura"],
+    ["esquadrias", "Esquadrias e guarda-corpos", "Arquitetura"], ["acabamento", "Revestimentos, pisos, forros, impermeabilização e pintura", "Arquitetura"],
+    ["hid_af", "Hidrossanitário: água fria", "Hidrossanitário"], ["hid_aq", "Hidrossanitário: água quente", "Hidrossanitário"], ["hid_es", "Hidrossanitário: esgoto e ventilação", "Hidrossanitário"], ["hid_ap", "Hidrossanitário: águas pluviais", "Hidrossanitário"],
+    ["hid_loucas", "Hidrossanitário: louças, metais e equipamentos", "Hidrossanitário"], ["gas", "Gás combustível", "Gás"], ["incendio", "Proteção contra incêndio", "Incêndio"],
+    ["ele_infra", "Elétrica: eletrodutos e caixas", "Elétrica"], ["ele_pontos", "Elétrica: pontos, quadros e luminárias", "Elétrica"], ["ele_fiacao", "Elétrica: cabos e proteção", "Elétrica"], ["clima", "Climatização", "Climatização"],
+    ["industrial", "Fluidos industriais", "Industrial"], ["piscina", "Piscina", "Piscina"], ["mobiliario", "Mobiliário e equipamentos", "Mobiliário"], ["outros", "Outros serviços", "Outros"], ["demolicao", "Demolição (reforma)", "Demolição"]];
+  var ET_SIS = { agua_fria: "hid_af", agua_quente: "hid_aq", esgoto: "hid_es", ventilacao: "hid_es", pluvial: "hid_ap", gas: "gas", incendio: "incendio", industrial: "industrial", piscina: "piscina", ar: "clima", frigorigeno: "clima", dreno: "clima", bandeja: "ele_infra" };
+  var ET_TIPO = { parede: "paredes", laje: "estrutura", pilar: "estrutura", viga: "estrutura", escada: "estrutura", rampa: "estrutura", guarda: "esquadrias", forro: "acabamento", fundacao: "fundacao", telhado: "cobertura", borda: "cobertura", cobertura: "cobertura", platibanda: "cobertura" };
+  function etapaCaixa(c) { return c && c.cob ? "cobertura" : ET_TIPO[c && c.tipo] || "outros"; }
+  function etapaInst(s) {
+    if (s.pecaOrc === "cabo") return "ele_fiacao"; var e = ET_SIS[s.sistema]; if (e) return e;
+    if (s.sistema === "eletrica") return !s.pecaOrc || /^(caixa|passante|rasgo|condulete|conexao)/.test(s.pecaOrc) ? "ele_infra" : "ele_pontos";
+    return "outros";
+  }
+  function etapaFamilia(famId, cat) {
+    var id = txt(famId), c = txt(cat);
+    if (/^(porta|janela|guarda_corpo)$/.test(c)) return "esquadrias"; if (/piscina|dry-pump/.test(id)) return "piscina"; if (/^ra-telhado/.test(id)) return "cobertura"; if (/^(ra-caixa-dagua|ra-bomb|acs-)/.test(id)) return "hid_loucas"; if (/^ele-eq-/.test(id)) return "mobiliario"; if (/^(ra-)?gas-/.test(id)) return "gas"; if (/^(ra-)?inc-/.test(id)) return "incendio"; if (/^(ra-)?clim-/.test(id)) return "clima";
+    if (/^ele-/.test(id) || /^(luminaria|dispositivo_eletrico|equipamento_eletrico)$/.test(c)) return "ele_pontos"; if (/^hid-/.test(id) || /^(loucas|aparelho|acessorio_tubo|conexao_tubo)$/.test(c)) return "hid_loucas";
+    if (/^(pilar|viga|laje|escada)$/.test(c)) return "estrutura"; if (c === "alvenaria") return "paredes"; if (c === "piso") return "acabamento"; if (ET_TIPO[c]) return ET_TIPO[c]; if (/^(mobiliario|planejado|cozinha|banho|lazer|equipamento)$/.test(c)) return "mobiliario"; return "outros";
+  }
+  var ET_SERV = [["infra", /^(PLANTIO|EXECUCAO DE (PASSEIO|PAVIMENTO|ESCORAS)|ASSENTAMENTO DE GUIA|ESCAVACAO|REATERRO|ATERRO)/], ["cobertura", /^(TELHAMENTO|TRAMA DE|RUFO|CALHA|CUMEEIRA|SUBCOBERTURA|FABRICACAO E INSTALACAO DE (TESOURA|ESTRUTURA PONTALETADA))/],
+    ["esquadrias", /^(JANELA|PORTA|KIT DE PORTA|GUARDA-CORPO|CORRIMAO|PORTAO|GRADIL)/], ["paredes", /^(ALVENARIA|PAREDE )/],
+    ["acabamento", /^(REVESTIMENTO|ACABAMENTO|FORRO|PISO|CONTRAPISO|CHAPISCO|EMBOCO|MASSA UNICA|REBOCO|PINTURA|APLICACAO (MANUAL|MECANICA) DE (FUNDO|PINTURA|MASSA)|FUNDO SELADOR|TEXTURA|IMPERMEABILIZACAO|PROTECAO MECANICA|RODAPE|SOLEIRA|PEITORIL|CHAPIM)/],
+    ["estrutura", /^(CONCRETAGEM|ARMACAO|MONTAGEM E DESMONTAGEM DE FORMA|FABRICACAO DE FORMA|LASTRO|(VIGA|PILAR|LAJE|ESCADA) )/]];
+  function etapaServico(desc) {
+    var t = txt(desc).toUpperCase(); if (t.normalize) t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (var i = 0; i < ET_SERV.length; i++) if (ET_SERV[i][1].test(t)) return ET_SERV[i][0]; return "outros";
+  }
+  /* as etapas com serviço, na ordem de execução: [{ id, nome, disciplina, porComposicao, custo }] */
+  function porDisciplina(modelo, opcoes) {
+    var g = {}; arr(modelo && modelo.elementos).forEach(function (el) { arr(el.linhas).forEach(function (l) { var e = l.bloco === "demolicao" ? "demolicao" : el.etapa || "outros"; if (e === "outros") e = etapaServico(l.descricao); (g[e] = g[e] || agregador(opcoes)).soma(el.id, l); }); });
+    return ETAPAS.filter(function (e) { return g[e[0]]; }).map(function (e) {
+      var L = g[e[0]].fechar(), c = { mo: 0, mat: 0, eq: 0, total: 0 }; L.forEach(function (x) { if (x.status === "ok") Object.keys(c).forEach(function (k) { c[k] = r2(c[k] + x.custo[k]); }); });
+      return { id: e[0], nome: e[1], disciplina: e[2], porComposicao: L, custo: c };
+    });
+  }
   function doModelo(estado, avaliarFam, base, opcoes) {
     var BE = dep("BimEdit", "./bimedit.js");
     /* P10 — OPÇÕES DE PROJETO (js/bimopcoes.js): o orçamento é o do modelo principal +
@@ -674,7 +763,7 @@
     var BP = dep("BimParam", "./bimparam.js"), reg = null;
     if (BP && BP.resolver) reg = BP.resolver(estMed, { avaliarFam: typeof avaliarFam === "function" ? avaliarFam : null, categoriaFam: opcoes && opcoes.categoriaFam, niveis: opcoes && opcoes.niveis });
     function pecaDe(id) { return reg && reg.porId ? reg.porId[String(id)] || null : null; }
-    var elementos = [], todas = [], porCod = {}, ordem = [], pesoKg = 0, comPeso = 0, semPeso = 0;
+    var elementos = [], todas = [], geral = agregador(opcoes), pesoKg = 0, comPeso = 0, semPeso = 0, ETP = "outros";   /* ETP: a etapa (disciplina) do bloco que está somando; ver ETAPAS */
     function somar(elId, rotulo, r) {
       /* fora do escopo: na peça com uma linha "fora-escopo" sai SÓ o marcador genérico "sem código" (o da família/peça sem composição — o motivo
          do escopo já está dito). ⚠ 04/12/2026 (revisão do Codex, alto): antes TODAS as linhas eram trocadas pela fora-escopo — um serviço de uma
@@ -684,36 +773,11 @@
         var fic = r.linhas.filter(function (l) { return l.status !== "sem-codigo"; }), valida = fic.some(function (l) { return l.status === "ok"; });
         r = { linhas: fic, resumo: valida ? resumir(fic, opcoes) : null, peso: valida ? r.peso : false };
       }
-      elementos.push({ id: elId, rotulo: rotulo, linhas: r.linhas, resumo: r.resumo, peso: r.peso });
+      elementos.push({ id: elId, etapa: ETP, rotulo: rotulo, linhas: r.linhas, resumo: r.resumo, peso: r.peso });
       /* peso === false: a peça não entra na conta de peso (tubo, conexão — B5) */
       if (r.peso && r.peso.ok) { pesoKg += r.peso.kg; comPeso++; } else if (r.peso !== false) semPeso++;
       r.linhas.forEach(function (l) {
-        todas.push(l);
-        /* orçada: soma por composição; problema: agrupa pelo MESMO problema
-           (as 12 paredes sem código viram uma linha "12 elementos") */
-        var k = l.status === "ok" ? l.codigo + "|" + unidadeChave(l.unidade) : "~" + l.status + "|" + l.codigo + "|" + l.descricao + "|" + unidadeChave(l.unidadeQto);
-        if (l.bloco) k = l.bloco + "#" + k;   /* P10: a demolição não soma com a construção (mesmo código, outro bloco) */
-        /* ESTIMATIVA (pré-lançamento de estrutura, js/conclanc.js — revisão 21/10/2026): a linha cuja quantidade é
-           PRÉ-DIMENSIONAMENTO (rótulo "ESTIMATIVA") não soma com a mesma composição orçada pelo projeto e leva a marca até
-           o orçamento — antes chegava lá como um "CONCRETAGEM DE PILARES" qualquer, sem dizer que é estimativa */
-        var est = /ESTIMATIVA/.test(txt(l.rotulo)) ? txt(l.rotulo).replace(/^.*?ESTIMATIVA/, "ESTIMATIVA") : "";
-        if (est) k = "est#" + k;
-        var g = porCod[k];
-        if (!g) {
-          g = porCod[k] = { chave: k, codigo: l.codigo, descricao: l.descricao, unidade: l.unidade || l.unidadeQto, status: l.status, quantidade: 0, bloco: l.bloco || null,
-                            custo: { mo: 0, mat: 0, eq: 0, total: 0 }, unitario: l.unitario, horasAcc: {}, elementos: [], avisos: [] };
-          ordem.push(k);
-        }
-        if (l.provisorio) g.provisorio = l.provisorio;   /* revisão A1: o preço provisório (mobiliário sob consulta) viaja até o orçamento */
-        if (l.semPrecoBase) g.semPrecoBase = true;
-        if (est) g.estimativa = est;
-        g.quantidade += num(l.quantidade);
-        if (g.elementos.indexOf(elId) < 0) g.elementos.push(elId);
-        l.avisos.forEach(function (a) { if (g.avisos.indexOf(a) < 0) g.avisos.push(a); });
-        if (l.status === "ok") {
-          g.custo.mo += l.custo.mo; g.custo.mat += l.custo.mat; g.custo.eq += l.custo.eq; g.custo.total += l.custo.total;
-          l.horas.forEach(function (h) { var a = g.horasAcc[h.chave] || (g.horasAcc[h.chave] = { funcao: h.funcao, h: 0, direta: 0, via: {} }); a.h += h.h; a.direta += h.direta; h.via.forEach(function (v) { a.via[v] = 1; }); });
-        }
+        todas.push(l); geral.soma(elId, l);
       });
     }
     /* peça do editor SEM serviço entra como "sem código" — some do total, mas
@@ -731,9 +795,11 @@
     var telOrc = {}; arr(estado && estado.telhados).forEach(function (t) { if (t && t.id != null && arr(t.servicos).length) telOrc[String(t.id)] = 1; });
     arr(estado && estado.caixas).forEach(function (c) {
       if (!arr(c.servicos).length && c.cob && c.cob.telhado != null && telOrc[String(c.cob.telhado)]) return;
+      ETP = etapaCaixa(c);
       if (!arr(c.servicos).length) { somar(c.id, (c.tipo || "elemento") + " " + c.id, semServico(c, c.tipo)); return; }
       somar(c.id, (c.tipo || "elemento") + " " + c.id, daElemento(c, vaos[c.id] ? vaos[c.id].areaVaos : 0, base, opcoes, pecaDe(c.id)));
     });
+    ETP = "acabamento";
     /* P4 — PINTAR FACE (js/bimpintar.js): cada região pintada (material por face,
        faixa do barrado) é uma linha em m² pela ÁREA DELA — líquida dos vãos, dos
        encostos e do que a peça unida tirou. Sem composição: "sem composição"
@@ -777,6 +843,7 @@
        altura) e o aço vertical (kg, com o transpasse). Código: o da parede ou a
        tabela SINAPI do motor pelo fgk/bitola; sem composição = PENDENTE com a
        quantidade (nunca a parecida). Mesmas três regras. */
+    ETP = "paredes";
     var BGr = dep("BimGraute", "./bimgraute.js");
     if (BGr && BGr.servicosOrc) BGr.servicosOrc(estado, vaos).forEach(function (s) {
       var l;
@@ -785,10 +852,12 @@
       l.medida = s.medida;
       somar(s.id, s.rotulo, { linhas: [l], resumo: null, peso: false });
     });
+    ETP = "cobertura";
     arr(estado && estado.coberturas).forEach(function (c) {
       if (!arr(c.servicos).length) { somar(c.id, "cobertura " + c.id, semServico(c, "cobertura")); return; }
       somar(c.id, "cobertura " + c.id, daElemento(c, 0, base, opcoes, pecaDe(c.id)));
     });
+    ETP = "acabamento";
     /* P2 integração — FORRO (js/bimforro.js): uma peça como as outras; a
        quantidade sai do REGISTRO (Área = placa, Área bruta, Perímetro =
        tabica/negativo, Volume). Forro sem contorno (ok:false) com serviço =
@@ -807,6 +876,7 @@
       var rF = daElemento(f, 0, base, opcoes, pecaDe(f.id)); rF.peso = false;   /* forro não entra na conta de peso da estrutura */
       somar(f.id, rot, rF);
     });
+    ETP = "infra";
     /* P11 — TERRENO (js/bimterreno.js). A PLATAFORMA orça o CORTE e o ATERRO
        (Corte e Preenchimento do registro, m³ — o método está no js/bimterreno.js).
        Plataforma SEM composição: as duas linhas saem PENDENTES com a
@@ -935,6 +1005,7 @@
     [["telhados", "telhado"], ["bordas", "borda"], ["fundacoes", "fundacao"]].forEach(function (par) {
       arr(estado && estado[par[0]]).forEach(function (e3) {
         if (!e3 || e3.id == null) return;
+        ETP = ET_TIPO[par[1]];
         var rot = NOME_EL[par[1]].toLowerCase() + " " + e3.id;
         if (!arr(e3.servicos).length) {
           var s3 = semServico(e3, par[1]); if (par[1] !== "fundacao") s3.peso = false;
@@ -964,7 +1035,7 @@
     /* VOLUME LIVRE (B4): orça como a peça do editor — as medidas vêm da malha
        (BimEdit.medidasDe lê `medidas`); sem serviço, "sem composição" na lista */
     arr(estado && estado.volumes).forEach(function (v) {
-      var rot = "volume " + (v.categoria || "") + " " + v.id;
+      var rot = "volume " + (v.categoria || "") + " " + v.id; ETP = ET_TIPO[v.categoria] || "outros";
       if (!arr(v.servicos).length) { var s0 = semServico(v, "volume"); s0.linhas[0].descricao = "Volume (" + (v.categoria || "genérico") + ") sem composição"; somar(v.id, rot, s0); return; }
       somar(v.id, rot, daElemento(v, 0, base, opcoes));
     });
@@ -974,6 +1045,7 @@
       /* P12: dispositivo MEP (tomada, interruptor, luminária, quadro — família com `mep`) sem serviço
          próprio é orçado pelo js/biminst.js com o código do MAPA (bloco INSTALAÇÕES abaixo): não conta duas vezes */
       if (av && BIp12 && BIp12.familiaMep && BIp12.familiaMep(av, f)) return;
+      ETP = etapaFamilia(f.famId, (av && av.categoria) || (opcoes && (opcoes.categoriaFam || opcoes.categoriaFamFases) ? (opcoes.categoriaFam || opcoes.categoriaFamFases)(f.famId) : ""));
       if (!av) {
         somar(f.id, "família " + f.famId, { linhas: [{ codigo: "", descricao: "família \"" + f.famId + "\" não está na biblioteca deste aparelho", unidade: "", unidadeQto: "", quantidade: 0, status: "sem-codigo", avisos: ["família não carregada"], horas: [], servico: "principal" }], resumo: null, peso: { ok: false, kg: null, motivo: "família não carregada" } });
         return;
@@ -986,6 +1058,7 @@
        rodapé, revestimento/pintura de parede e teto, pelas quantidades da
        fronteira do ambiente. Ambiente sem acabamento escolhido não entra
        (ambiente não é peça que precise de composição). */
+    ETP = "acabamento";
     var BA = dep("BimAcabamento", "./bimacabamento.js"), ambs = arr(estado && estado.ambientes);
     if (BA && ambs.length) {
       /* P10: o acabamento do ambiente mede as paredes de TODAS as fases (pintar a parede existente é serviço de reforma) */
@@ -1001,7 +1074,7 @@
        tabela nunca vira "a parecida"). A quantidade é a da geometria. */
     var BI = dep("BimInst", "./biminst.js");
     if (BI && BI.servicosOrc && estado && estado.instalacoes) BI.servicosOrc(estado, avaliarFam).forEach(function (s) {
-      var l;
+      var l; ETP = etapaInst(s);
       var linhasS = null;
       if (s.codigo) { l = arredLinha(orcar({ id: s.id, codigo: s.codigo, unidade: s.unidade, quantidade: s.quantidade, descricao: s.descricao, rotulo: s.rotulo, semPrecoPendente: !!s.mercadoSemPrecoId }, base, opcoes)); l.codigoOrigem = "mapa";
         /* FRENTE 1g: insumo SINAPI (só material) + a MO da composição análoga — o aviso diz as duas coisas; sem análoga, a pendência fica NA linha */
@@ -1045,6 +1118,7 @@
     /* CIRCUITOS ELÉTRICOS (frente E2, js/elecircuitos.js): o que só o projeto dos circuitos sabe — cabo por seção (a cor vai no
        rótulo), disjuntores, DR e DPS. Eletroduto, caixa de passagem e quadro já vêm acima (instalações); dispositivo e caixa do ponto
        também — nada é cobrado duas vezes. Sem o projeto gravado no quadro, nada entra (o auditor dos circuitos acusa). */
+    ETP = "ele_fiacao";
     var ECi = dep("EleCircuitos", "./elecircuitos.js");
     if (ECi && ECi.servicosOrc && estado) { var linhasEle = []; try { linhasEle = ECi.servicosOrc(estado, avaliarFam); } catch (eEle) { linhasEle = []; }
       linhasEle.forEach(function (s) {
@@ -1088,17 +1162,7 @@
         somar(s.id, s.rotulo, { linhas: [lp], resumo: resumir([lp], opcoes), peso: false });
       });
     }
-    var porComposicao = ordem.map(function (k) {
-      var g = porCod[k], fh = fecharHoras(g.horasAcc, opcoes);
-      return { codigo: g.codigo, descricao: g.descricao, unidade: g.unidade, status: g.status, quantidade: r4(g.quantidade),
-               custo: g.status === "ok" ? { mo: r2(g.custo.mo), mat: r2(g.custo.mat), eq: r2(g.custo.eq), total: r2(g.custo.total) } : null,
-               unitario: g.unitario, horas: fh.horas, horasTotal: fh.horasTotal, duracaoDias: fh.duracaoDias, funcaoCritica: fh.funcaoCritica,
-               elementos: g.elementos, avisos: g.avisos, bloco: g.bloco || undefined, provisorio: g.provisorio || undefined, estimativa: g.estimativa || undefined,
-               semPrecoBase: g.semPrecoBase || undefined };
-    });
-    porComposicao.forEach(function (g) { if (!g.semPrecoBase) delete g.semPrecoBase; });
-    porComposicao.forEach(function (g) { if (!g.provisorio) delete g.provisorio; if (!g.estimativa) delete g.estimativa; });
-    porComposicao.forEach(function (g) { if (!g.bloco) delete g.bloco; });   /* P10: só a demolição leva bloco (o resto fica como antes) */
+    var porComposicao = geral.fechar();
     var ok = porComposicao.filter(function (g) { return g.status === "ok"; });
     var res = resumir(ok.map(function (g) { return { status: "ok", custo: g.custo, duracaoDias: g.duracaoDias, horas: g.horas }; }), opcoes);
     var saida = {
@@ -1181,6 +1245,17 @@
    * ------------------------------------------------------------------ */
   function paraOrcamento(modelo, opts) {
     opts = opts || {};
+    /* por disciplina: a MESMA conversão, etapa por etapa; cada item leva o nome da etapa dele */
+    if (opts.porDisciplina) {
+      var tudo = { nome: opts.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: [], fora: [], foraEscopo: [], etapas: [] };
+      porDisciplina(modelo, opts.opcoes).forEach(function (e) {
+        if (opts.disciplinas && opts.disciplinas.indexOf(e.disciplina) < 0) return;
+        var p = paraOrcamento({ porComposicao: e.porComposicao }, {}); p.itens.forEach(function (it) { it.etapa = e.nome; });
+        if (p.itens.length) tudo.etapas.push({ id: e.id, nome: e.nome, disciplina: e.disciplina, custo: e.custo, itens: p.itens.length });
+        tudo.itens = tudo.itens.concat(p.itens); tudo.fora = tudo.fora.concat(p.fora); tudo.foraEscopo = tudo.foraEscopo.concat(p.foraEscopo);
+      });
+      return tudo;
+    }
     var itens = [], fora = [], foraEscopo = [];
     arr(modelo && modelo.porComposicao).forEach(function (g) {
       if (g.status === "ok" && g.quantidade > 0) {
@@ -1214,7 +1289,7 @@
     orcar: orcar, linhaMoAnaloga: linhaMoAnaloga, daFamilia: daFamilia, daMarmoraria: daMarmoraria, daElemento: daElemento, daAmbiente: daAmbiente, doModelo: doModelo, resumir: resumir,
     medidasDaCategoria: medidasDaCategoria, pecaRegistro: pecaRegistro,
     volumeSolido: volumeSolido, pesoSolidos: pesoSolidos, pesoPorDescricao: pesoPorDescricao,
-    baseComPreco: baseComPreco, paraOrcamento: paraOrcamento
+    baseComPreco: baseComPreco, paraOrcamento: paraOrcamento, porDisciplina: porDisciplina, etapaFamilia: etapaFamilia, etapaInst: etapaInst, etapaServico: etapaServico
   };
   global.OrcModelo = OrcModelo;
   if (typeof module !== "undefined" && module.exports) module.exports = OrcModelo;

@@ -149,7 +149,7 @@
 
   function de(q) {
     q = q || {}; if (!D()) return null;
-    var m = materiaisDe(q), grupos = [], faltam = [], Dd = D(), prod = q.classe === "acessorio" ? Dd.produtos[txt((q.obj || {}).acessorio) + "." + txt((q.obj || {}).variante)] : Dd.produtos[txt((q.valores || {}).Fabricante) + " " + txt((q.valores || {}).Codigo)] || null;   /* a família: o dado do código escolhido */
+    var m = materiaisDe(q), grupos = [], faltam = [], Dd = D(), prod = q.classe === "acessorio" ? Dd.produtos[txt((q.obj || {}).acessorio) + "." + txt((q.obj || {}).variante)] : Dd.produtos[txt((q.valores || {}).Fabricante) + " " + txt((q.valores || {}).Codigo)] || Dd.produtos[(Dd.produtoDe || {})[txt((q.valores || {}).Fabricante) + " " + txt((q.valores || {}).Codigo)]] || null;   /* a família: o dado do código escolhido */
     function grupo(id, nome) { var g = grupos.filter(function (x) { return x.id === id; })[0]; if (!g) { g = { id: id, nome: nome, itens: [] }; grupos.push(g); } return g; }
     var pc = grupo("pc", "Peso e custo");
     [["Peso", pesoItens(q)], ["Custo", custoItens(q)]].forEach(function (x) { if (x[1].itens) pc.itens = pc.itens.concat(x[1].itens); else faltam.push({ rotulo: x[0], motivo: x[1].motivo }); });

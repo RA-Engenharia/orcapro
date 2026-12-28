@@ -27,7 +27,8 @@
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
   function r4(v) { return Math.round(v * 10000) / 10000; }   // hid:ok arredondamento a 0,1 mm (formatação)
   /* as famílias de caixa/ralo — a mesma lista de FAMILIAS_CAIXA do js/hideditar.js (aquela não é exportada) */
-  var FAMILIAS = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-gordura": 1, "hid-caixa-inspecao": 1, "hid-caixa-areia": 1 };
+  var FAMILIAS = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-gordura": 1, "hid-caixa-inspecao": 1, "hid-caixa-areia": 1,
+    "hid-tg-girafacil": 1, "hid-tg-ralo-conico": 1, "hid-tg-ralo-cilindrico": 1, "hid-tg-ralo-quadrado": 1, "hid-tg-ralo-articulado": 1 };
   var TOL_LIGADO = 0.02;   // hid:ok tolerância de ligação (geometria, 2 cm)
   /* o raio da bolsa de uma boca: meia DN + 8 mm (a luva da ficha, js/biminstgeo.js cotasConexao od) — o MESMO número do conector.cabe (js/hidfamilias.js cabeDa). DN 0 = o dimensionamento define: 100 */
   /* o TOPO da entrada: o tubo (meia DN) fica 5 mm abaixo do topo — a convenção da ficha (Entrada_prof padrão = meia DN + 5 mm = 0,025 m no DN 40); mudar isso moveria os conectores dos clientes */

@@ -315,7 +315,7 @@
         if (!ls) return; var w = Math.max.apply(null, ls.map(function (t) { return o.larg(t.t || t, h); })), al = ls.length * h * K.entre - h * 0.35;
         for (var r = it.rMin || 4; r <= (o.rMax || 48); r += 2) for (var k = 0; k < 24; k++) {
           var an = k / 24 * 2 * Math.PI, dx = Math.cos(an), dy = Math.sin(an), px = it.p[0] + dx * r, py = it.p[1] + dy * r, s = it.centro ? 0 : dx >= -0.01 ? 1 : -1, x0 = s > 0 ? px + 1 : s < 0 ? px - 1 - w : px - w / 2, bx = s ? [x0, py - al / 2, x0 + w, py + al / 2] : [x0, dy > 0 ? py + 0.6 : py - 0.6 - al, x0 + w, dy > 0 ? py + 0.6 + al : py - 0.6];
-          if (it.centro && Math.abs(dx) > 0.01) continue;   /* centro: o texto fica embaixo (ou em cima) da peça, com a chamada na vertical */
+          if (it.baixo && dy < 0.5) continue; if (it.centro && Math.abs(dx) > 0.01) continue;   /* centro: o texto fica embaixo (ou em cima) da peça, com a chamada na vertical */
           if (bx[0] < a[0] || bx[2] > a[2] || bx[1] < a[1] || bx[3] > a[3]) continue;
           if (o.v.ocupado(bx[0] - o.x - 0.7, bx[1] - o.y - 0.7, bx[2] - o.x + 0.7, bx[3] - o.y + 0.7)) continue;
           if (arr(o.obst).concat(pts).some(function (q) { return toca(bx, q, 0.7); })) continue;
@@ -464,17 +464,18 @@
       if (ez && r.boia) { var fl = r.boia.filter(function (m) { return m.material === "Polipropileno azul"; }), bb = P.janelaDe(fl.length ? fl : r.boia, ax, 0); nomes.push({ p: fl.length ? [X((bb.u0 + bb.u1) / 2), Y((bb.v0 + bb.v1) / 2)] : [X((bb.u0 + bb.u1) / 2 + 0.03), Y(bb.v0 + 0.04)], t: "Torneira de boia", L: 0 });   /* o nome aponta para o flutuador, não para o vão embaixo da haste */ }
       if (ez) nomes.push({ p: [X((bT.u0 + bT.u1) / 2 + 0.2), Y(borda(r.tanque, 0, 1, (bT.u0 + bT.u1) / 2 + 0.2, r.b.y1) - 0.012)], t: "Tampa" + (num(r.av.valores && r.av.valores.Diametro_tampa, 0) ? " Ø " + br(r.av.valores.Diametro_tampa, 2) + " m" : ""), L: 0 });
       /* sem laje, base ou parede sob a caixa no modelo: nada é inventado; a falta vai para os avisos da tela e a folha remete ao projeto estrutural */
-      if (ez && !ap) nomes.push({ p: [X((bT.u0 + bT.u1) / 2 - 0.15), Y(r.b.y0) + 0.4], t: "Apoio: ver projeto estrutural", L: 0, centro: true, rMin: 14 });
+      if (ez && !ap) nomes.push({ p: [X(bT.u0 + (bT.u1 - bT.u0) * 0.3), Y(r.b.y0) + 0.4], t: "Apoio: ver projeto estrutural", alt: [["Apoio: ver", "projeto estrutural"]], L: 0, baixo: true });   /* 28/12/2026: presa no meio do fundo, a chamada não cabia embaixo (a descida passa ali) e subia por dentro da caixa até a tampa */
       /* a ligação da caixa que ficou sem tubo é dita em vermelho, na boca dela */
       Object.keys(LIG_NOME).forEach(function (g) {
         if (!r.lig || !r.lig[g] || r.lig[g].tubo || (/alim|cons/.test(g) !== ez)) return; var kc = r.cons.filter(function (k0) { return LIG_RE[g].test(txt(k0.id)); })[0]; if (!kc) return;
         var pc0 = uv(r.mundo(kc)); if (dentroJ(pc0)) nomes.push({ p: pc0, linhas: [LIG_NOME[g] + ":", "sem tubo no modelo"], cor: "#c00000", L: 0 });
       });
       /* a ponta livre do extravasor e da limpeza, onde o modelo termina a tubulação */
-      if (!ez) {
+      {
         var ponta = null, exl = r.bar.tubos.filter(function (t) { return /extravasor|limpeza/.test(t.parte); });
         exl.forEach(function (t) { [t.p1, t.p2].forEach(function (p, ip) { var preso = exl.some(function (z) { return z !== t && [z.p1, z.p2].some(function (g) { return Math.abs(g.x - p.x) + Math.abs(g.y - p.y) + Math.abs(g.z - p.z) < 0.06; }); }), o2 = ip ? t.p1 : t.p2; if (!preso && o2.y - p.y > 0.05 && (!ponta || p.y < ponta.y)) ponta = p; }); });
-        if (ponta && dentroJ(uv(ponta))) nomes.push({ p: uv(ponta), linhas: ["Saída livre do extravasor", "e da limpeza"], L: 0 });
+        /* o nome sai no corte em que o tubo é visto (28/12/2026): no outro, a descida fica do lado que foi cortado fora e a chamada apontava para o vazio */
+        var pV = ponta ? uv({ x: ponta.x, y: ponta.y + 0.03, z: ponta.z }) : null; if (ponta && dentroJ(pV) && visivel(pV)) nomes.push({ p: pV, linhas: ["Saída livre do extravasor", "e da limpeza"], L: 0 });
       }
       nomes.sort(function (a, b) { return (b.centro ? 1 : 0) - (a.centro ? 1 : 0) || a.p[1] - b.p[1]; });
       var fora = nomes;
@@ -485,6 +486,8 @@
   }
   function apoioDe(mc, r, ez) { if (r.b.y0 <= 0.05) return true; if (!mc) return false; var a = ez ? r.b.x0 : r.b.z0, b = ez ? r.b.x1 : r.b.z1, y = r.b.y0; function sob(u0, u1, t) { return Math.abs(t - y) <= 0.08 && u1 > a && u0 < b; } return mc.paredes.some(function (w) { return sob(w.u0, w.u1, w.yt); }) || mc.lajes.some(function (l) { return sob(l.u0, l.u1, l.y1); }) || arr(mc.pecas).some(function (p) { return !p.poli && !p.caixaDagua && sob(p.u0, p.u1, p.y1); }); }
   /* A PLANTA da caixa: a peça, o barrilete e os registros vistos de cima, a parede de baixo em cinza claro e as marcas dos dois cortes */
+  /* luminância da cor de fundo: o nome da caixa era azul-escuro sobre a tampa azul-escura e não se lia (28/12/2026) */
+  function escura(cor) { var q = /^#(..)(..)(..)$/.exec(txt(cor)); return !!q && 0.299 * parseInt(q[1], 16) + 0.587 * parseInt(q[2], 16) + 0.114 * parseInt(q[3], 16) < 140; }
   function plantaCaixaDagua(c, r, cts, H, o) {
     var P = PR(), h = o.h, k = o.k, larg = H.larg, br = H.br, mx = r.mx, mg = 0.12, partes = {}; r.bar.tubos.forEach(function (t) { partes[t.id] = t; });
     var x0 = mx.x0 - mg, x1 = mx.x1 + mg, z0 = mx.z0 - mg, z1 = mx.z1 + mg; cts.forEach(function (ct) { if (!ct) return; if (ct.eixo === "x") { x0 = Math.min(x0, ct.u0); x1 = Math.max(x1, ct.u1); } else { z0 = Math.min(z0, ct.u0); z1 = Math.max(z1, ct.u1); } });
@@ -509,7 +512,7 @@
       if (xs.length > 1) cotasH(D, xs.map(X), Y(z1) + 6, xs.slice(1).map(function (t, i) { return br(t - xs[i], 2); }), h, Y(z1) + 1); if (zs.length > 1) cotasV(D, zs.map(Y), X0 - 5, zs.slice(1).map(function (t, i) { return br(t - zs[i], 2); }), h, X0 - 1, larg);
       /* as linhas dos cortes */
       if (cx) [[X0 - 1, 1], [X(x1) + 1, -1]].forEach(function (g) { marcaCorte(D, g[0], Y(cx.coord), 0, g[1], cx.letra, h); }); if (cz) [[Y0 - 1, 1], [Y(z1) + 1, -1]].forEach(function (g) { marcaCorte(D, X(cz.coord), g[0], 1, g[1], cz.letra, h); obst.push([X(cz.coord) - 4, g[0] - 4, X(cz.coord) + 4, g[0] + 4]); });
-      var cC = r.q.volume != null ? br(r.q.volume, 0) + " L" : "", xc = X(r.f.x), yc = Y(r.f.z), corN = r.tanque.some(function (m) { return m.material === "Plástico preto" && hip((P.caixaDe([m]).x0 + P.caixaDe([m]).x1) / 2 - r.f.x, (P.caixaDe([m]).z0 + P.caixaDe([m]).z1) / 2 - r.f.z) < 0.1; }) ? "#ffffff" : "#1c3d57";   /* nome por cima da tampa preta: branco */
+      var cC = r.q.volume != null ? br(r.q.volume, 0) + " L" : "", xc = X(r.f.x), yc = Y(r.f.z), cxT = r.tanque.map(function (m) { var q = P.caixaDe([m]); return { m: m, q: q, a: (q.x1 - q.x0) * (q.z1 - q.z0) }; }).filter(function (g) { return g.q.x0 < r.f.x && g.q.x1 > r.f.x && g.q.z0 < r.f.z && g.q.z1 > r.f.z; }), aM = Math.max.apply(null, cxT.map(function (g) { return g.a; }).concat(0)), topo = cxT.filter(function (g) { return g.a > aM * 0.2; }).sort(function (p, q) { return q.q.y1 - p.q.y1; })[0], corN = topo && escura(topo.m.cor) ? "#ffffff" : "#1c3d57";   /* nome por cima da tampa preta: branco */
       D.texto(xc, yc - 0.6, txt(r.q.nome), h * 1.25, { al: "C", cor: corN }); if (cC) D.texto(xc, yc + h * 1.4, cC, h, { al: "C", cor: corN });
       var falta = rotula(D, nomes, { h: h, larg: larg, v: v, x: X0, y: Y0, obst: obst, area: [X0 + 0.5, Y0 + 0.5, X(x1) + num(o.wDir, 0), Y(z1) - 0.5] }); if (falta.length && o.avisos) o.avisos.push("Reservatório " + r.q.nome + ", planta: sem lugar para " + falta.map(function (f) { return f.t; }).join(", ") + ".");
     }
@@ -568,7 +571,7 @@
     function resvTubo(t) { return /^bar-/.test(txt(t.id)); }
     function malhasDe(f) { var av = null; try { av = aval(f.famId, f.tipoId, f.inst || {}); } catch (e0) { av = null; } return P.daFamilia(av, f, { cores: COR_FAM }).filter(function (m) { return m.pos.length && !/^gravação/.test(txt(m.material)); }); }
     var ax = { eixo: LD.base }, louca = [], lc = {}; fams.forEach(function (f) { var ms = malhasDe(f); if (!ms.length) return; lc[f.id] = { f: f, b: P.janelaDe(ms, ax, 0) }; ms.forEach(function (m) { m.id = f.id; m.inteiro = true; louca.push(m); }); });
-    var cxm = resv ? malhasDe(resv) : [], bR = cxm.length ? P.janelaDe(cxm, ax, 0) : null; cxm.forEach(function (m) { m.id = "caixa-dagua"; m.inteiro = true; });
+    var cxm = resv ? malhasDe(resv) : [], bR = cxm.length ? P.janelaDe(cxm, ax, 0) : null; cxm.forEach(function (m) { m.id = "caixa-dagua"; m.inteiro = true; if (/^PVC marrom/.test(txt(m.material))) m.cor = clareia(H.corSis("agua_fria"), -0.22); });   /* o adaptador da caixa no tom das conexões deste corte: marrom, a saída ficava metade marrom e metade azul (28/12/2026) */
     /* ⚠ o tubo por FORA da parede do fundo (a ventilação que sobe na fachada) não é o tubo embutido: sai em tom claro e o nome diz "(externo)" — com a cor cheia parecia correr dentro do sanitário */
     var foraP = longe ? dLo : dHi; function externo(t) { if (!t.p1 || !t.p2) return false; var d = (prof(t.p1) + prof(t.p2)) / 2, y = (t.p1.y + t.p2.y) / 2; return y > cota + 0.05 && (longe ? d < foraP - 0.05 : d > foraP + 0.05); }   // hid:ok m
     var rede = malhasRede(c, bx, function (t) { var cr = H.corSis(t.sistema); return !resvTubo(t) && externo(t) ? clareia(cr, 0.45) : cr; }, function (t) { return !(o.semCaixa && /^bar-/.test(txt(t.id))); }, function () { return true; });
@@ -612,6 +615,7 @@
       /* MÍNIMO E MÁXIMO DO EQUIPAMENTO E O DE PROJETO (28/12/2026, pedido do Rogério): o de projeto em verde (atende), amarelo (no limite) ou vermelho (não atende), julgado pelo js/hidpressaocores.js.
          Duas formas: [0] em duas linhas compridas, [1] em quatro curtas, para o vão estreito */
       function formas(pm, pj, lim) {
+        if (HH && HH.kpaParaM && pm != null && HH.kpaParaM(pm) < 0.005) return [];   /* mca: escreveria "0,00". Na saída da caixa, com a água no nível mínimo, não há pressão a comparar */
         var P0 = pressoes(pm, pj); if (!P0.length) return []; var cor = (lim && COR_SIT[lim.cor]) || null, mn = lim && lim.pmin > 0 ? "Mín. " + pMca(lim.pmin) : null, mx = lim && lim.pmax > 0 ? "Máx. " + pMca(lim.pmax) : null, L = [mn, mx].filter(Boolean);
         function un(l) { return l.join(" / ").replace(" mca /", " /"); } function pj1(t) { return { t: "Projeto: " + t, cor: cor }; }
         return [(L.length ? [un(L)] : []).concat([pj1(un(P0))]), L.concat(P0.map(function (t) { return { t: "Proj. " + t, cor: cor }; }))];

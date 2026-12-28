@@ -1980,7 +1980,8 @@ return L.map(function (q) { return { seg: [q.seg[0] * sR + o.uT, q.seg[1] * sU +
 }
 S._detFocoMutante = false;
 S._fotoIso = function (o) {
-var foto = function () { return o && o.detalhe && !S._detFocoMutante ? focoSem(function () { return fotoIso0(o); }) : fotoIso0(o); };
+var daFolha = !!(o && (o.detalhe || o.semArquitetura || o.soLinhas || (o.foco && o.foco.length)));
+var foto = function () { return daFolha && !S._detFocoMutante ? focoSem(function () { return fotoIso0(o); }) : fotoIso0(o); };
 return S._arm3d ? S._arm3d.paraDesenho(foto) : foto();
 };
 var fotoIso0 = function (o) {
@@ -2111,9 +2112,9 @@ var focA = o.foco.indexOf('agua') >= 0, focE = o.foco.indexOf('esgoto') >= 0;
 var mF = function (c, op, solida, semBrilho) { return new THREE.MeshStandardMaterial({ color: c, emissive: ((op < 1 && !solida) || semBrilho) ? 0x000000 : c, emissiveIntensity: o.volumes ? 0.16 : 0.45, roughness: 0.85, metalness: 0, envMapIntensity: 0.15, transparent: op < 1, opacity: op, depthWrite: (op >= 1 || !!solida), side: THREE.DoubleSide }); };
 var PECA_OP = (o.pecaOp != null && +o.pecaOp >= 0.5 && +o.pecaOp <= 1) ? +o.pecaOp : 0.8;
 var corLeg = function (sig, pad) { var v = o.cores && o.cores[sig]; return (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ? parseInt(v.slice(1), 16) : pad; };
-var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), ap: mF(corLeg('AP', 0x8080c0), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };
-if (o.corConexao) { var cC = parseInt(String(o.corConexao).slice(1), 16); ['cx', 'cxE', 'cxV', 'cxQ'].forEach(function (k0) { MAT[k0].dispose(); MAT[k0] = mF(cC, 1, true, true); }); }
-MAT.cxGrande = mF(0xc3c8cd, 0.22); MAT.cxPequena = mF(0xc3c8cd, 0.45); MAT.ctrCx = new THREE.LineBasicMaterial({ color: 0x9aa0a6, transparent: false, opacity: 1 });
+var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xc9ccd0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), ap: mF(corLeg('AP', 0x8080c0), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };
+if (o.coresConexao) [['cx', 'AF'], ['cxQ', 'AQ'], ['cxE', 'ES'], ['cxV', 'VE'], ['cxP', 'AP']].forEach(function (p) { var v = o.coresConexao[p[1]]; if (!/^#[0-9a-f]{6}$/i.test(v)) return; if (MAT[p[0]]) MAT[p[0]].dispose(); MAT[p[0]] = mF(parseInt(v.slice(1), 16), 1, true); });
+MAT.cxGrande = mF(0xc3c8cd, 0.26); MAT.cxPequena = mF(0xb4bac0, 0.62); MAT.ctrCx = new THREE.LineBasicMaterial({ color: 0x5f666d, transparent: false, opacity: 1 });
 MAT.vazio = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
 MAT.linha = new THREE.LineBasicMaterial({ color: 0xc8ccd1, depthTest: false, depthWrite: false });
 var soLinha = function (m) {
@@ -2202,6 +2203,7 @@ if (pp === 'acessorio' && ((agua && focA) || (esg && focE))) { bk.trocas.push([m
 if (agua && focA && k === 'agua_quente' && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxQ; contorno(m); window.__focoDiag.nCx++; window.__focoAcum.nCx++; return; }
 if (agua && focA && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cx; contorno(m); window.__focoDiag.nCx++; window.__focoAcum.nCx++; return; }
 if (esg && focE && k === 'ventilacao' && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxV; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
+if (esg && focE && k === 'pluvial' && MAT.cxP && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxP; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
 if (esg && focE && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxE; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
 if (esg && focE && pp === 'peca') { bk.trocas.push([m, m.material]); m.material = m.userData.instPeca === 'caixa_inspecao' ? MAT.cxGrande : MAT.cxPequena; contorno(m, MAT.ctrCx); window.__focoDiag.nCaixaTransl = (window.__focoDiag.nCaixaTransl || 0) + 1; return; }
 if (esg && focA && !focE && o.soLinhas) { soLinha(m); return; }
@@ -10174,7 +10176,7 @@ return sisOculto[sis];
 if (instVet.usado === 'baixo') (edit.estado.familias || []).forEach(function (fi) {
 var fam = famReg.lista[fi.famId], cls = fam ? NVi.classeDaCategoria(fam.categoria) : null; if (!cls || cls === 'andaime') return;
 var av = famAval(fi.famId, fi.tipoId, fi.inst); if (!av || !av.caixa) return;
-NVi.contornoFamilia(av.caixa, fi, { id: fi.id, louca: cls === 'aparelho', ifc: FAM_IFC[fam.categoria] || 'IFCFLOWTERMINAL' }).forEach(function (q) { segsI.push(q); });
+NVi.contornoFamilia(av.caixa, fi, { id: fi.id, louca: cls === 'aparelho', ifc: fam.ifc || FAM_IFC[fam.categoria] || 'IFCFLOWTERMINAL' }).forEach(function (q) { segsI.push(q); });
 });
 var topoI = (acimaTopo != null && acimaTopo >= +def.yCorte + 1.5) ? acimaTopo : +def.yCorte + 3.0;
 var loI = planta ? (+def.yCorte - topoI) : (def.instDetalhe ? -(Math.max(0, +def.instFrente) || 0) : 0), hiI = far - 0.5 + (planta ? 0.8 : 0);
@@ -12170,6 +12172,8 @@ var FAM_PBR = {
 'lanterna vermelha': { cor: 0xa0161a, rug: 0.15, met: 0, cc: 1, ccr: 0.03 }, 'plástico preto': { cor: 0x232427, rug: 0.6, met: 0 }, 'vidro automotivo': { cor: 0x1c242c, rug: 0.04, met: 0.3, op: 0.86, cc: 1, ccr: 0.02 }, 'placa branca': { cor: 0xf2f2ee, rug: 0.5, met: 0 },
 'pvc cinza tigre': { cor: 0x4d5869, rug: 0.46, met: 0, cc: 0.3, ccr: 0.42, acab: 'acetinado' }, 'sombra da peça': { cor: 0x16191e, rug: 1, met: 0, acab: 'liso' }, 'pvc cinza amanco': { cor: 0x8a8e92, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'pvc bege amanco': { cor: 0x989b7c, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35 }, 'tampa bege amanco': { cor: 0x9c8f72, rug: 0.55, met: 0 }, 'tampa preta tigre': { cor: 0x47484a, rug: 0.85, met: 0, acab: 'liso' },
 'metal cromado acetinado': { cor: 0xf2f4f6, rug: 0.3, met: 0.85 },
+'pvc branco tigre': { cor: 0xeaebeb, rug: 0.4, met: 0, cc: 0.2, ccr: 0.35 }, 'polietileno branco tigre': { cor: 0xeaebeb, rug: 0.42, met: 0, cc: 0.15, ccr: 0.38 }, 'polipropileno branco': { cor: 0xeaebeb, rug: 0.42, met: 0, cc: 0.15, ccr: 0.38 },
+'plástico pbt cinza titânio tigre': { cor: 0x626366, rug: 0.36, met: 0.25, cc: 0.45, ccr: 0.25 }, 'abs cromado': { cor: 0xfafbfc, rug: 0.16, met: 0.85, cc: 1, ccr: 0.08 }, 'polipropileno preto': { cor: 0x26272a, rug: 0.5, met: 0, cc: 0.2, ccr: 0.35 }, 'polipropileno cinza claro': { cor: 0xc4c7c6, rug: 0.45, met: 0, cc: 0.15, ccr: 0.38 },
 'pvc marrom polido': { cor: 0x7e6456, rug: 0.34, met: 0, cc: 0.55, ccr: 0.42, env: 0.55, acab: 'plastico' }, 'alavanca laranja': { cor: 0xe0482a, rug: 0.42, met: 0, cc: 0.35, ccr: 0.42, env: 0.7, acab: 'plastico' },
 'vermelho': { cor: 0xb3201f, rug: 0.45, met: 0.1, cc: 0.3, ccr: 0.25 }, 'azul marinho': { cor: 0x14205a, rug: 0.4, met: 0.05, cc: 0.3, ccr: 0.25 }, 'polietileno verde': { cor: 0x2f7d34, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 },
 'polietileno amarelo': { cor: 0xe0b114, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 }, 'metal preto': { cor: 0x1f2124, rug: 0.4, met: 0.3, cc: 0.3, ccr: 0.3 },
@@ -12227,6 +12231,10 @@ var FAM_PBR = {
 'aço galvanizado estampado': { cor: 0xb9bec4, rug: 0.48, met: 0.85 }, 'plástico cinza din': { cor: 0xdcdcd7, rug: 0.4, met: 0, cc: 0.25, ccr: 0.3 },
 'manípulo preto': { cor: 0x141414, rug: 0.45, met: 0 }, 'manípulo vermelho': { cor: 0xc8201e, rug: 0.4, met: 0 }, 'botão de teste amarelo': { cor: 0xf2c400, rug: 0.4, met: 0 }, 'amarelo': { cor: 0xf0b90b, rug: 0.4, met: 0, cc: 0.3, ccr: 0.25 },
 'indicador dps verde': { cor: 0x2fb344, rug: 0.35, met: 0 },
+'concreto da peça': { cor: 0x96948d, rug: 0.92, met: 0, acab: 'concreto' }, 'argamassa da peça': { cor: 0x9a978f, rug: 0.95, met: 0, acab: 'concreto' }, 'tijolo maciço da peça': { cor: 0x9b5b43, rug: 0.93, met: 0, acab: 'barro' },
+'bloco de concreto da peça': { cor: 0x85857f, rug: 0.95, met: 0, acab: 'concreto' }, 'brita da peça': { cor: 0x8a8b8c, rug: 0.95, met: 0, acab: 'brita' },
+'pvc azulado da caixa de piso': { cor: 0x6c7a88, rug: 0.46, met: 0, cc: 0.3, ccr: 0.42, acab: 'acetinado' }, 'borracha da peça': { cor: 0x23221e, rug: 0.7, met: 0, acab: 'liso' }, 'polipropileno preto da caixa': { cor: 0x222326, rug: 0.5, met: 0, cc: 0.2, ccr: 0.35, acab: 'acetinado' },
+'haste cobreada': { cor: 0xb8693f, rug: 0.32, met: 1, acab: 'liso' }, 'bronze do conector': { cor: 0xc89a5e, rug: 0.3, met: 1, acab: 'liso' },
 'cobre': { cor: 0xb87333, rug: 0.3, met: 1 }, 'latão borne': { cor: 0xc8a05a, rug: 0.3, met: 1 },
 'isolação azul': { cor: 0x1f5fb4, rug: 0.45, met: 0 }, 'isolação verde-amarela': { cor: 0x4fa02a, rug: 0.45, met: 0 }, 'isolação verde': { cor: 0x2e9e3e, rug: 0.45, met: 0 }, 'isolação preta': { cor: 0x1c1c1e, rug: 0.45, met: 0 },
 'isolação vermelha': { cor: 0xc0282d, rug: 0.45, met: 0 }, 'isolação branca': { cor: 0xeeeeea, rug: 0.45, met: 0 }, 'isolação cinza': { cor: 0x8a8d90, rug: 0.45, met: 0 },
@@ -13187,7 +13195,7 @@ if (nP3) S._p3.malhas(st, mo, addMesh);
 if (S._andaime3d) S._andaime3d.ini();
 st.familias.forEach(function (fi) {
 var av = famAval(fi.famId, fi.tipoId, fi.inst), fam = famReg.lista[fi.famId];
-var ifc = fam ? (FAM_IFC[fam.categoria] || 'IFCBUILDINGELEMENTPROXY') : 'IFCBUILDINGELEMENTPROXY';
+var ifc = fam ? (fam.ifc || FAM_IFC[fam.categoria] || 'IFCBUILDINGELEMENTPROXY') : 'IFCBUILDINGELEMENTPROXY';
 var viaInst = !!(fam && fam.categoria === 'andaime' && S._andaime3d && av && av.solidos && av.solidos.length && S._andaime3d.coletar(fi, av, fam));
 var malhas = viaInst ? [] : (av && av.solidos && av.solidos.length ? famMalhasNivel(av, fi, fam) : []);
 if (!malhas.length && !viaInst) {
@@ -13406,7 +13414,7 @@ if (S._andaime3d) S._andaime3d.ini();
 var fam = famReg.lista[fi.famId]; if (!famNivelDe(fam)) return;
 var av = famAval(fi.famId, fi.tipoId, fi.inst); if (!(av && av.solidos && av.solidos.length)) return;
 if (fam.categoria === 'andaime' && S._andaime3d && S._andaime3d.coletar(fi, av, fam)) return;
-var ifc = FAM_IFC[fam.categoria] || 'IFCBUILDINGELEMENTPROXY';
+var ifc = fam.ifc || FAM_IFC[fam.categoria] || 'IFCBUILDINGELEMENTPROXY';
 famMalhasNivel(av, fi, fam).forEach(function (mf) { addI(mf, fi.id, ifc); });
 });
 if (S._andaime3d) { try { S._andaime3d.fim(mo); } catch (eAnd2) { try { console.warn('[andaime3d]', eAnd2); } catch (_) {} } }

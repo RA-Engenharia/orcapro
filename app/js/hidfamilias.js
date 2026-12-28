@@ -497,7 +497,7 @@
     tiposFicha: [["t-generico-linear-70", "Ralo linear 70 cm (genérico)", 0.7, false], ["t-generico-linear-50", "Ralo linear 50 cm (genérico)", 0.5, false], ["t-generico-linear-90", "Ralo linear 90 cm (genérico)", 0.9, false],
       ["t-generico-linear-120", "Ralo linear 120 cm (genérico)", 1.2, false], ["t-generico-linear-oculto-70", "Ralo linear oculto (porcelanato) 70 cm (genérico)", 0.7, true]].map(function (m) {
       return fichaQ(m[0], m[1], { Fabricante: "(genérico, sem marca)", Descricao_ficha: m[1], Comprimento: m[2], Largura: 0.07, Altura: 0.06, Altura_saida: 0.04, DN_saida: 40, Grelha_lisa: m[3] },   /* hid:ok medidas de reserva */
-        "Tipo genérico RA (sem fabricante): comprimento nominal; demais medidas de reserva", ["Largura, Altura, Altura_saida e DN_saida: medida de reserva (sem fabricante) — conferir com o produto comprado"]);
+        "Tipo genérico RA (sem fabricante): comprimento nominal; demais medidas de reserva", ["Largura, Altura, Altura_saida e DN_saida: medida de reserva (sem fabricante) — conferir com o produto comprado", "Comprimento: medida nominal do tipo genérico (sem fabricante)"]);
     })
   });
   function caixaCil(id, nome, tipo, altLetra, descr, sistema) {
@@ -1105,12 +1105,12 @@
       x: [X("Desenho_metal", "inteiro", 0, "Forma 3D", "Forma própria da linha, do desenho cotado: 0 = a forma do uso; 1 e 2 Square de parede, 3 e 4 Epic de mesa, 5 Mangiare, 6 City de parede, 7 longa 1158, 8 a 12 Brilho (mesa, bica alta, misturador, tanque 1134, jardim 1130), 13 a 18 Pertutti, 19 a 26 cozinha Brilho e Pertutti, 27 a 31 Itapema Bella, 32 a 34 Delicatta, 35 a 39 Riva, 40 a 43 Docolinova, 44 a 48 Street, 49 a 52 Triplus, 53 a 57 Lóggica, 58 a 61 Next, 62 a 66 City, 67 a 70 City preta e branca, 71 a 83 Square, Square Edge e Square Cross, 84 a 86 Epic, 87 a 92 Kira, 93 a 97 Priori, 98 a 102 Provence, 103 a 107 Astor, 108 a 111 Match, 112 a 116 Adhara, 117 a 128 Stillo, 129 Uno monobloco, 130 a 143 cozinha Itapema Bella, Delicatta e Riva, 144 a 155 cozinha Vitta, Inova e Trio, 156 a 167 cozinha Street, Triplus e Uno, 168 a 181 cozinha City, Degusto, Áttica, Lóggica e Monet, 182 a 195 monocomandos Epic, Priori, Kira, Monet, Lóggica, Nexus e Prinz, 196 a 204 cozinha Massima, Bistrô, Lóggica, Prinz e Novità, 205 a 212 Trio, 213 a 221 ResidencialFlex, 222 a 241 sensor e PressMatic, 242 a 251 Fiesta, 252 a 257 cozinha com saída para filtro, 258 a 260 Way, 261 boia, 262 a 268 termostáticos e bases embutidas"),
         X("Modelo_torneira", "inteiro", 0, "Forma 3D", "0 = de parede, 1 = de mesa — lido da descrição do catálogo", DESC(/MESA/i, 1, 0)),
         X("Uso_metal", "inteiro", -1, "Forma 3D", "Forma do misturador: 0 lavatório de mesa, 1 lavatório de parede, 2 cozinha de mesa, 3 cozinha de parede, 4 bidê (-1 = pelo modelo) — lido da descrição do catálogo", function (it) { return { v: usoMisturador(txt(it.descricao)), origem: "catalogo" }; })] },
-    "hid-registro-gaveta": { g: "registro", p: { des: "Desenho_registro", al: "Alavanca_largura", C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "0", parede: "Na_parede" }, env: ["0", "-Profundidade/2", "Altura/2", "Comprimento", "Profundidade", "Altura"],
-      x: [X("Desenho_registro", "inteiro", 0, "Forma 3D", "Forma própria da ficha do fabricante: 0 = a forma genérica; 1 VS, 2 duas porcas, 3 compacto, 4 borboleta, 5 gaveta de acionamento restrito"), X("Alavanca_largura", "comprimento", 0, "Dimensões", "Largura da alavanca (cota C da ficha); 0 = pela proporção do desenho"), X("Na_parede", "simnao", true, "Instalação", "Embutido na parede: castelo, canopla e volante para fora da parede (+Z); não = volante para cima (barrilete)")] },
-    "hid-registro-pressao": { g: "registro", p: { C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "1", parede: "Na_parede" }, env: ["0", "-Profundidade/2", "Altura/2", "Comprimento", "Profundidade", "Altura"],
-      x: [X("Na_parede", "simnao", true, "Instalação", "Embutido na parede: castelo, canopla e volante para fora da parede (+Z); não = volante para cima")] },
+    "hid-registro-gaveta": { g: "registro", p: { des: "Desenho_registro", al: "Alavanca_largura", C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "0", parede: "Na_parede", dn: "DN_agua" }, env: ["0", "-Profundidade/2", "Altura/2", "Comprimento", "Profundidade", "Altura"],
+      x: [X("Desenho_registro", "inteiro", 0, "Forma 3D", "Forma própria da ficha do fabricante: 0 = a forma genérica; 1 VS, 2 duas porcas, 3 compacto, 4 borboleta, 5 gaveta de acionamento restrito, 6 registro cromado de PVC"), X("Alavanca_largura", "comprimento", 0, "Dimensões", "Largura da alavanca (cota C da ficha); 0 = pela proporção do desenho"), X("Na_parede", "simnao", true, "Instalação", "Embutido na parede: castelo, canopla e volante para fora da parede (+Z); não = volante para cima (barrilete)")] },
+    "hid-registro-pressao": { g: "registro", p: { des: "Desenho_registro", C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "1", parede: "Na_parede", dn: "DN_agua" }, env: ["0", "-Profundidade/2", "Altura/2", "Comprimento", "Profundidade", "Altura"],
+      x: [X("Desenho_registro", "inteiro", 0, "Forma 3D", "Forma própria da ficha do fabricante: 0 = a forma genérica; 6 = registro cromado de PVC (chuveiro)"), X("Na_parede", "simnao", true, "Instalação", "Embutido na parede: castelo, canopla e volante para fora da parede (+Z); não = volante para cima")] },
     "hid-registro-esfera": { g: "registro", p: { des: "Desenho_registro", al: "Alavanca_largura", C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "2", parede: "Na_parede", dn: "DN_agua" }, env: ["0", "-Profundidade/2", "0", "Comprimento", "Altura", "Profundidade"],
-      x: [X("Desenho_registro", "inteiro", 0, "Forma 3D", "Forma própria da ficha do fabricante: 0 = a forma genérica; 1 VS, 2 duas porcas, 3 compacto, 4 borboleta, 5 gaveta de acionamento restrito"), X("Alavanca_largura", "comprimento", 0, "Dimensões", "Largura da alavanca (cota C da ficha); 0 = pela proporção do desenho"), X("Na_parede", "simnao", false, "Instalação", "Alavanca para fora da parede (+Z); não = alavanca para cima")] },
+      x: [X("Desenho_registro", "inteiro", 0, "Forma 3D", "Forma própria da ficha do fabricante: 0 = a forma genérica; 1 VS, 2 duas porcas, 3 compacto, 4 borboleta, 5 gaveta de acionamento restrito, 6 registro cromado de PVC"), X("Alavanca_largura", "comprimento", 0, "Dimensões", "Largura da alavanca (cota C da ficha); 0 = pela proporção do desenho"), X("Na_parede", "simnao", false, "Instalação", "Alavanca para fora da parede (+Z); não = alavanca para cima")] },
     "hid-valvula-descarga": { g: "valvula_descarga", p: { W: "Largura", H: "Altura_base", P: "Profundidade", emb: "Embutir", acab: "Formato_acabamento", cod: "@Codigo" },   /* @: o texto do parâmetro (o modelo do acabamento, catálogo Hydra) */ env: ["0", "0", "-Embutir+0.016", "Largura", "Altura", "Profundidade"], x: [] },   /* a base desce até a saída (conector descarga, D-02) */
     "hid-caixa-descarga-embutida": { g: "caixa_descarga_embutida", p: { W: "Largura", H: "Altura", E: "Espessura" }, env: ["0", "0", "-Espessura/2", "Largura", "Altura", "Espessura"], x: [] },
     "hid-caixa-sifonada": { g: "caixa_sifonada", p: { W: "Largura", P: "Profundidade", H: "Altura", pf: "se(Peca_ficha; 1; 0)", dn: "se(DN_saida > 0; DN_saida; 50)", Pl: "Prolongador" }, env: ["0", "-Altura - Prolongador", "0", "Largura", "Altura + Prolongador", "Profundidade"],
@@ -1954,18 +1954,30 @@
     function porca(id, xa, esp, R) { return rev(id, "Porca", "0", "0", "0", [["0.001", xa], [R, xa], [R, Z(xa + " + " + esp)], ["0.001", Z(xa + " + " + esp)]], { eixo: "x", mat: "PVC marrom", fechar: "perfil", segmentos: 8 }); }
     var ROSCA_MM = { "1/2": 21, "3/4": 26.5, "1": 33, "1 1/4": 42, "1 1/2": 48, "2": 60, "2 1/2": 75, "3": 88, "4": 113 };   /* diâmetro DE DESENHO da rosca pela polegada (não é cota da página) */
 
-    /* 3) ADAPTADOR PARA CAIXA D'ÁGUA COM REGISTRO: ponta roscada, duas flanges com a junta, corpo do registro de esfera, alavanca e bolsa */
-    var Gr = D.adaptadorRegistro;
-    familia("hid-tg-adaptador-registro", "Adaptador para caixa d’água com registro", ["agua_fria"], chaves(Gr).map(function (c) {
-      var t = Gr.itens[c], conf = ["Sentido das letras (leitura nossa; a página não tem desenho cotado): A = comprimento total, B = da flange à boca da bolsa, D = Ø da flange, A1 = altura da alavanca",
-        "Rosca " + t.rosca + "\" desenhada com diâmetro aproximado (D_rosca); espessura das flanges, corpo do registro e alavanca: proporção da foto"];
-      if (t.fora) conf.push("A página marca este código como descontinuado");
-      return tipoTG("hid-tg-adaptador-registro", Gr, c, { Comprimento_total: mm(t.A), Comprimento_flange_bolsa: mm(t.B), D_flange: mm(t.D), D_rosca: mm(ROSCA_MM[t.rosca]), Altura_alavanca: mm(t.A1), DN_agua: t.dn },
-        "A=" + t.A + "; B=" + t.B + "; C=" + t.dn + "; D=" + t.D + "; rosca " + t.rosca + "\"; A1=" + t.A1, conf, "Adaptador para caixa d’água com registro " + t.dn + " x " + t.rosca + "\"");
-    }), "Adaptador de saída de caixa d'água com registro de esfera embutido: a ponta roscada atravessa a parede da caixa e as flanges com junta vedam. Origem = centro; a rosca fica no −X.",
-      params([G("Comprimento_total", 0.124, null, null, "A: comprimento total"), G("Comprimento_flange_bolsa", 0.075, null, null, "B: da flange à boca da bolsa"), G("D_flange", 0.0703, null, null, "D: diâmetro da flange"),
-        G("D_rosca", 0.0265, null, null, "Diâmetro de desenho da rosca"), G("Altura_alavanca", 0.043, null, null, "A1: altura da alavanca"), dnP("DN_agua", "Bitola da bolsa")]),
-      [porta("caixa", "Lado da caixa (rosca)", "agua_fria", "DN_agua", "-Comprimento_total/2", "esq", "entrada"), porta("rede", "Bolsa (rede)", "agua_fria", "DN_agua", "Comprimento_total/2", "dir", "saida")], "PVC marrom");
+    /* 3) ADAPTADOR PARA CAIXA D'ÁGUA COM REGISTRO: ponta roscada, duas flanges com a junta, corpo do registro de esfera, alavanca e bolsa.
+       ⚠ Até 27/12/2026 as letras da página do produto foram lidas sem desenho (B = flange até a bolsa, A1 = altura da alavanca) e a peça saía errada. O
+       Catálogo de água fria 2024 (p.90) tem o desenho cotado: A vai da ponta da ALAVANCA à ponta da rosca, A1 da face da flange à ponta da rosca e B é a
+       altura total. O tipo antigo fica igual e legado (projeto salvo não muda); o "-ficha", antes dele, é o que se coloca. */
+    var Gr = D.adaptadorRegistro, FONTE_AF = "Tigre, Catálogo de água fria 2024 (inglês)", LINK_AF = "https://tigresite.s3.amazonaws.com/2024/06/TG-457-23-CATALOGO-AGUA-FRIA-2024_ingles_BAIXA-1.pdf", tiposReg = [];
+    chaves(Gr).forEach(function (c) {
+      var t = Gr.itens[c], rot = "Adaptador para caixa d’água com registro " + t.dn + " x " + t.rosca + "\"", cotas = "A=" + t.A + "; A1=" + t.A1 + "; B=" + t.B + "; C=" + t.dn + "; D=" + t.D + "; rosca " + t.rosca + "\"";
+      var passa = Math.round(t.A * 1.3) / 10;   /* hid:ok quanto a alavanca passa da bolsa = 13 % de A, medido no desenho (não é cotado) */
+      var velho = tipoTG("hid-tg-adaptador-registro", Gr, c, { Comprimento_total: mm(t.A), Comprimento_flange_bolsa: mm(t.B), D_flange: mm(t.D), D_rosca: mm(ROSCA_MM[t.rosca]), Altura_alavanca: mm(t.A1), DN_agua: t.dn }, cotas,
+        ["Tipo antigo, mantido para o projeto salvo: a leitura nossa anterior das letras (B = da flange à bolsa, A1 = altura da alavanca) estava errada; use o tipo com o desenho cotado", "D_rosca é um diâmetro de desenho aproximado", "Prof_rosca e Alavanca_passa não existem neste desenho antigo"].concat(t.fora ? ["A página marca este código como descontinuado"] : []), rot);
+      var v = { Fabricante: "Tigre", Codigo: c, Origem_cotas: "catalogo", Fonte_cotas: FONTE_AF + ", p.90", Link_ficha: LINK_AF, Edicao_ficha: "Catálogo de 2024", Pagina_ficha: "90", Cotas_ficha: cotas + " (mm)", Descricao_ficha: rot,
+        Desenho_reg: 1, Comprimento_total: mm(t.A), Prof_rosca: mm(t.A1), Comprimento_flange_bolsa: mm(t.A - t.A1 - passa), D_flange: mm(t.D), D_rosca: mm(ROSCA_MM[t.rosca]), Altura_alavanca: mm(t.B - t.D / 2), Alavanca_passa: mm(passa), DN_agua: t.dn };
+      var novo = fichaQ("t-tg-" + c + "-ficha", rot + " (" + c + ") — medidas da ficha", v, FONTE_AF + ", p.90", [
+        "Desenho cotado (p.90), leitura nossa das letras: A = da ponta da alavanca à ponta da rosca, A1 = da face da flange à ponta da rosca, B = altura total, C = bitola, D = Ø da flange",
+        "Quanto a alavanca passa da bolsa (Alavanca_passa), porca, junta, nervuras e corpo do registro: proporção do desenho, não são cotados",
+        "Comprimento_flange_bolsa e Altura_alavanca são derivados das cotas (A − A1 − Alavanca_passa; B − D/2)",
+        "Rosca " + t.rosca + "\" desenhada com diâmetro aproximado (D_rosca)"].concat(t.fora ? ["A página do produto marca este código como descontinuado"] : []));
+      velho.legado = true; tiposReg.push(novo, velho);
+    });
+    familia("hid-tg-adaptador-registro", "Adaptador para caixa d’água com registro", ["agua_fria"], tiposReg, "Adaptador de saída de caixa d'água com registro de esfera embutido: a ponta roscada atravessa a parede da caixa e as flanges com junta vedam. Origem = centro; a rosca fica no −X.",
+      params([G("Comprimento_total", 0.124, null, null, "A: comprimento total"), G("Comprimento_flange_bolsa", 0.075, null, null, "Da flange à boca da bolsa"), G("D_flange", 0.0703, null, null, "D: diâmetro da flange"),
+        G("D_rosca", 0.0265, null, null, "Diâmetro de desenho da rosca"), G("Altura_alavanca", 0.043, null, null, "Topo da alavanca acima do eixo"), dnP("DN_agua", "Bitola da bolsa"),
+        XI("Desenho_reg", "inteiro", 0, "Forma 3D", "0 = a forma antiga; 1 = a do desenho cotado"), G("Prof_rosca", 0.043, null, null, "A1: da face da flange à ponta da rosca"), G("Alavanca_passa", 0, null, null, "Quanto a alavanca passa da boca da bolsa")]),
+      [porta("caixa", "Lado da caixa (rosca)", "agua_fria", "DN_agua", "-Comprimento_total/2", "esq", "entrada"), porta("rede", "Bolsa (rede)", "agua_fria", "DN_agua", "Comprimento_total/2 - Alavanca_passa", "dir", "saida")], "PVC marrom");
     GEO_FAM["hid-tg-adaptador-registro"] = function () {
       var x0 = "(-Comprimento_total/2)", x1 = "(Comprimento_total/2)", DN = "(DN_agua/1000)", rb = Z(DN + "/2"), rso = Z(DN + "*0.62"), rf = "(D_flange/2)", tf = "(D_flange*0.085)", tj = "(D_flange*0.06)";   /* hid:ok proporção da foto */
       var xF = Z(x1 + " - Comprimento_flange_bolsa"), xf1 = Z(xF + " - " + tf), xj = Z(xf1 + " - " + tj), xT = Z(xj + " - " + tf), rt = "(D_rosca/2)", ri = Z(rt + "*0.72"), Rc = Z("max(" + rso + "*1.08; D_rosca*0.6)"), B = "Comprimento_flange_bolsa";   /* hid:ok proporção da foto */
@@ -1974,13 +1986,31 @@
       var corpo = [[ri, xF], [Rc, xF], [Rc, Z(xv + " - " + B + "*0.2")], [bj, Z(xv + " - " + B + "*0.08")], [bj, Z(xv + " + " + B + "*0.08")], [Rc, Z(xv + " + " + B + "*0.2")], [Rc, Z(x1 + " - " + B + "*0.42")], [rso, Z(x1 + " - " + B + "*0.34")], [rso, x1], [rb, x1], [rb, Z(x1 + " - " + B + "*0.3")], [ri, Z(x1 + " - " + B + "*0.34")]];   /* hid:ok bolsa e corpo (desenho) */
       var yh = "(Altura_alavanca)", eh = "(Altura_alavanca*0.2)", L = "Comprimento_total", wa = "(D_flange*0.17)", wb = "(D_flange*0.1)";   /* hid:ok haste e alavanca (foto) */
       var xa = Z(xv + " - " + L + "*0.08"), xb = Z(xv + " + " + L + "*0.6");   /* hid:ok vão da alavanca (foto) */
-      return [rev("rosca", "Ponta roscada", "0", "0", "0", rosca, { eixo: "x", mat: "PVC marrom", fechar: "perfil" }),
+      var velhos = [rev("rosca", "Ponta roscada", "0", "0", "0", rosca, { eixo: "x", mat: "PVC marrom", fechar: "perfil" }),
         flange("flange-caixa", "Flange (lado da caixa)", xT, tf, rf, "PVC marrom"), flange("junta", "Junta de vedação", xj, tj, Z(rf + "*0.94"), "Preto"), flange("flange", "Flange", xf1, tf, rf, "PVC marrom"),
         rev("corpo", "Corpo do registro e bolsa", "0", "0", "0", corpo, { eixo: "x", mat: "PVC marrom", fechar: "perfil" }),
         cil("haste", "Haste do registro", "y", xv, "0", "0", Z(Rc + "*0.55"), Z(yh + " - " + eh), "PVC marrom"),
         cil("cubo", "Cubo da alavanca", "y", xv, Z(yh + " - " + eh + "*2"), "0", Z(Rc + "*0.72"), Z(eh + "*2"), "laranja"),
         { id: "alavanca", nome: "Alavanca", forma: "extrusao", plano: "planta", x: "0", y: Z(yh + " - " + eh), z: "0", altura: eh, material: "laranja",
           contorno: [[xa, wa], [Z(xv + " + " + L + "*0.12"), wa], [Z(xb + " - " + wb), wb], [xb, Z(wb + "*0.5")], [xb, "-" + Z(wb + "*0.5")], [Z(xb + " - " + wb), "-" + wb], [Z(xv + " + " + L + "*0.12"), "-" + wa], [xa, "-" + wa]] }];   /* hid:ok alavanca afinando (foto) */
+      velhos.forEach(function (q) { q.visivel = "Desenho_reg < 1"; });
+      /* a forma do desenho cotado: rosca e A1 no −X, face da flange em x0 + A1, bolsa em x1 − Alavanca_passa e a alavanca até x1 */
+      var f0 = Z(x0 + " + Prof_rosca"), pr = "Prof_rosca", bo = Z(x1 + " - Alavanca_passa"), c0 = Z(x0 + " + " + L + "*0.55"), tb = "(Prof_rosca*0.28)", rn = "(D_flange*0.24)", bn = "(D_flange*0.29)", rc = Z(DN + "*0.68"), lc = "(Comprimento_flange_bolsa)";   /* hid:ok proporções medidas no desenho cotado (flange, bojo e haste) */
+      var roscaN = [[ri, x0]].concat(dentes(x0, f0, rt, 9)).concat([[ri, f0]]);
+      var corpoN = [[ri, f0], [rn, f0], [rn, Z(c0 + " - " + lc + "*0.22")], [bn, Z(c0 + " - " + lc + "*0.1")], [bn, Z(c0 + " + " + lc + "*0.12")], [rso, Z(c0 + " + " + lc + "*0.26")], [rso, Z(bo + " - " + lc + "*0.14")], [rc, Z(bo + " - " + lc + "*0.14")], [rc, bo], [rb, bo], [rb, Z(bo + " - " + lc + "*0.24")], [ri, Z(bo + " - " + lc + "*0.28")]];   /* hid:ok corpo, colar e fundo da bolsa (desenho) */
+      var hs = Z(yh + " - " + eh), ha = Z(x0 + " + " + L + "*0.45"), hb = x1, hm = Z(c0 + " + " + L + "*0.06"), na = "(D_flange*0.14)", nb = "(D_flange*0.075)", ner = "(D_flange*0.05)", xn = Z(f0 + " + " + tb), lr = Z(rf + " - " + bn + "*0.9"), zm = Z("(" + rf + " + " + bn + "*0.9)/2");   /* hid:ok haste, alavanca e nervuras (desenho) */
+      function nervura(id, y, z, dy, dz) { return { id: id, nome: "Nervura da flange", forma: "caixa", x: Z(xn + " + " + ner + "/2"), y: y, z: z, dx: ner, dy: dy, dz: dz, material: "PVC marrom" }; }
+      var novos = [rev("rosca-c", "Ponta roscada", "0", "0", "0", roscaN, { eixo: "x", mat: "PVC marrom", fechar: "perfil" }),
+        flange("porca-c", "Porca-flange (lado de fora da parede)", Z(f0 + " - " + pr + "*0.57"), Z(pr + "*0.33"), Z(rf + "*0.92"), "PVC marrom"),   /* hid:ok porca do desenho */
+        flange("junta-c", "Junta de vedação", Z(f0 + " - " + pr + "*0.06"), Z(pr + "*0.06"), Z(rf + "*0.9"), "Borracha preta"),   /* hid:ok junta (desenho) */
+        flange("flange-c", "Flange", f0, tb, rf, "PVC marrom"),
+        rev("corpo-c", "Corpo do registro e bolsa", "0", "0", "0", corpoN, { eixo: "x", mat: "PVC marrom", fechar: "perfil" }),
+        nervura("nervura-baixo", "-" + rf, "0", lr, ner), nervura("nervura-frente", "-" + ner + "/2", zm, ner, lr), nervura("nervura-fundo", "-" + ner + "/2", "-" + zm, ner, lr),
+        cil("haste-c", "Haste do registro", "y", c0, "0", "0", Z(bn + "*0.45"), hs, "PVC marrom"),   /* hid:ok haste (desenho) */
+        { id: "alavanca-c", nome: "Alavanca", forma: "gerada", gerador: "alavanca_registro", x: "0", y: "0", z: "0", material: "PVC", cor: "#ce4003",   /* hid:ok o laranja #e8891c da foto escrito em LINEAR: a tela lê a cor do sólido como linear (luzNum), e em sRGB ela saía amarelada */
+          p: { xa: ha, xm: hm, xb: hb, y: hs, e: eh, wa: na, wb: nb, xv: c0, rh: Z(bn + "*0.62") }, env: { x: ha, y: Z(hs + " - " + eh), z: "-" + na, dx: Z(hb + " - " + ha), dy: Z(eh + "*2"), dz: Z(na + "*2") } }];   /* hid:ok cubo (desenho) */
+      novos.forEach(function (q) { q.visivel = "Desenho_reg > 0"; });
+      return velhos.concat(novos);
     };
 
     /* 4) ADAPTADOR SOLDÁVEL COM FLANGES LIVRES (curto e longo): tubo roscado com as duas flanges soltas e a bolsa numa ponta */
@@ -1989,7 +2019,7 @@
       familia(fid, q[1], ["agua_fria"], chaves(G0).map(function (c) {
         var t = G0.itens[c];
         return tipoTG(fid, G0, c, { Comprimento_total: mm(t.A), D_flange: mm(t.Dn), D_rosca: mm(ROSCA_MM[t.rosca]), Flange_1: mm(Math.round(t.A * q[3])), Flange_2: mm(Math.round(t.A * q[4])), DN_agua: t.dn },
-          "A=" + t.A + "; D=" + t.rosca + "\"; Dn=" + t.Dn, ["Sentido das letras (leitura nossa; a página não tem desenho cotado): A = comprimento, D = rosca, Dn = Ø da flange",
+          "A=" + t.A + "; D=" + t.rosca + "\"; Dn=" + t.Dn, ["Comprimento, rosca e Ø da flange conferidos no desenho cotado (Tigre, Catálogo de água fria 2024 em inglês, p.91); leitura nossa das letras",
             "Flanges soltas: a posição no tubo é a da foto (Flange_1 e Flange_2, editáveis); rosca (D_rosca), bolsa e porcas: proporção de desenho"], "Adaptador com flanges livres " + q[5] + " " + t.dn + " x " + t.rosca + "\"");
       }), "Adaptador de caixa d'água de tubo roscado com duas flanges soltas, para parede grossa; bolsa soldável numa ponta. Origem = centro; a bolsa fica no +X.",
         params([G("Comprimento_total", mm(q[5] === "curto" ? 250 : 290), null, null, "A: comprimento"), G("D_flange", 0.175, null, null, "Dn: diâmetro da flange"), G("D_rosca", 0.075, null, null, "Diâmetro de desenho da rosca"),
@@ -2135,6 +2165,179 @@
       out.push(rev("argola", "Argola", Z(r + "*0.6"), Z(B + " - 0.016"), "-0.004", [["0.008", "0"], ["0.016", "0"], ["0.016", "0.008"], ["0.008", "0.008"]], { eixo: "z", mat: M, fechar: "perfil" }));   /* hid:ok argola (desenho) */
       return out;
     };
+  })();
+
+  /* RALOS, GRELHAS, PORTA-GRELHAS E ACESSÓRIOS DE CAIXA TIGRE (28/12/2026). Cotas só de js/hidcatalogotg.js (catálogo de esgoto 2016, com desenho
+     cotado); o que o catálogo não cota vai no "Conferir". Peças para COLOCAR pela biblioteca: as caixas e ralos de antes não mudam. */
+  if (CTG && CTG.DADOS && CTG.DADOS.grelhas) (function () {
+    var D = CTG.DADOS;
+    var AV = "Forma 3D desenhada pela RA com as cotas do catálogo; fendas, relevos, paredes e o que o catálogo não cota saem em proporção da foto e do desenho (ver Conferir).";
+    var FENDA = "Fendas, ondulado e logotipo: contorno lido da foto do produto, em proporção (o catálogo não cota)";
+    /* material com a cor do produto, não o PVC creme de sempre. A ficha de caixas e ralos 2019 (p. 2) diz de que a GRELHA é feita: branca de polietileno, cromada de ABS, titânio de PBT.
+       Corpo, porta-grelha e acessório são de PVC; do porta-grelha cromado e do prata a ficha só dá a cor */
+    var BR = "PVC branco Tigre", COR = { branca: BR, cromada: "Metal cromado", prata: "Alumínio" }, CORG = { branca: "Polietileno branco Tigre", cromada: "ABS cromado", inox: "Inox", titanio: "Plástico PBT cinza titânio Tigre" };
+    /* o cálculo do esgoto reconhece estas peças (js/hidgrafo.js PECA_DA_FAMILIA): a Girafácil é caixa sifonada; os quatro ralos são secos, e a pessoa precisa saber disso antes de ligar tubo */
+    var EMBUTIDA = /^hid-tg-(girafacil|ralo-)/, AV_SECO = "Ralo seco: não tem fecho hídrico. No cálculo do esgoto ele não vale como desconector; o que ele recebe precisa passar por uma caixa sifonada ou por um ralo sifonado.";
+    var NOME_COR = { branca: "branca", cromada: "cromada", inox: "inox", titanio: "titânio", prata: "prata" };
+    function tipo(fid, G0, c, t, v, cotasTxt, conferir, rot) {
+      v.Fabricante = "Tigre"; v.Codigo = c; v.Origem_cotas = "catalogo"; v.Fonte_cotas = G0.fonte.fonte + ", p." + t.pag; v.Link_ficha = G0.fonte.link; v.Pagina_ficha = t.pag;
+      v.Edicao_ficha = G0.fonte.edicao; v.Cotas_ficha = cotasTxt + " (mm)"; v.Descricao_ficha = rot;
+      return fichaQ("t-tg-" + c, rot + " (" + c + ")", v, G0.fonte.fonte + ", p." + t.pag, conferir);
+    }
+    function X0(nome, def, desc) { return X(nome, "numero", def, "Forma 3D", desc); }
+    /* o PRIMEIRO tipo é o que entra ao colocar a peça: a branca de 100 mais comum (os códigos, sozinhos, sairiam em ordem numérica) */
+    var PRIMEIRO = ["27505333", "27671004", "27621007", "27038107", "27289207"];
+    function ordem(itens) { var ks = Object.keys(itens), p = ks.filter(function (k) { return PRIMEIRO.indexOf(k) >= 0; }); return p.concat(ks.filter(function (k) { return PRIMEIRO.indexOf(k) < 0; })); }
+    /* peça embutida: a Largura é a do que aparece no piso (borda ou porta-grelha) e é por ela que a laje, o contrapiso e o porcelanato são recortados (js/bimedit.js furosDosRalos). Sem ela o recorte
+       saía pela envolvente, com as bocas laterais juntas, e sobrava um vão de até 5 cm em volta da grelha */
+    var LARG = G("Largura", 0.107, null, null, "Largura no piso acabado (o recorte do piso segue esta medida)");
+    function familia(id, nome, G0, mk, descricao, geo, conectores, material, gerador, p, env) {
+      ESPECS.push({ id: id, nome: nome, categoria: "equipamento", sistemas: ["esgoto"], tipos: [], generico: false,
+        tiposFicha: ordem(G0.itens).map(function (c) { return mk(c, G0.itens[c]); }), descricao: descricao, avisos: /^hid-tg-ralo-/.test(id) ? [AV, AV_SECO] : [AV], cortaPiso: EMBUTIDA.test(id),
+        geo: [X("Origem_cotas", "texto", "", "Dimensões", "Origem das cotas do tipo"), X("Fonte_cotas", "texto", "", "Dimensões", "Página das cotas")].concat(EMBUTIDA.test(id) ? [LARG] : [], geo), solidos: [], material: material, conectores: conectores || [] });
+      GEO_FAM[id] = function () {
+        return [{ id: "forma", nome: nome, forma: "gerada", gerador: gerador, x: "0", y: "0", z: "0", p: JSON.parse(JSON.stringify(p)), material: "Material",
+          env: { x: env[0], y: env[1], z: env[2], dx: env[3], dy: env[4], dz: env[5] } }];
+      };
+    }
+    function porta(id, nome, dn, x, y, z, dir) { return { id: id, nome: nome, sistema: "esgoto", dn: dn, x: x, y: y, z: z, papel: id === "saida" ? "saida" : "entrada", dir: dir, bidirecional: false, origemPos: "extremidade", conferir: "posição = extremidade da bolsa (altura e ângulo: ver o Conferir do tipo)" }; }
+    var DQ = function (dn) { return { nome: dn, tipoDado: "numero", def: 0, faixa: null, le: null, desc: "DN (mm). 0 = o dimensionamento define", grupo: GRUPO, ehDN: true }; };
+
+    /* 1) GRELHAS (ecológica, cromada, inox e abre e fecha) */
+    familia("hid-tg-grelha", "Grelha para caixa sifonada e ralo", D.grelhas, function (c, t) {
+      var conf = [FENDA, "Letras: DE/L = lado ou Ø, C = altura total (a barriga de baixo), e = espessura da borda"];
+      if (t.eSemCota) conf.push("O catálogo não imprime o e desta medida: usado o da mesma grelha em outra cor");
+      if (t.d === 4) conf.push("No desenho cotado a altura aparece como h; o número é o C da tabela");
+      if (t.d === 4) conf.push("A ficha de 2019 imprime para a redonda os números da quadrada; valem os do catálogo de 2016");
+      var nomeD = ["", "ecológica", "", "inox", "abre e fecha"][t.d], rot = "Grelha " + (nomeD && t.d !== 3 ? nomeD + " " : "") + (t.r ? "redonda " : "quadrada ") + NOME_COR[t.cor] + " " + t.bit;
+      return tipo("hid-tg-grelha", D.grelhas, c, t, { Lado: mm(t.l), Altura: mm(t.C), Espessura: mm(t.e), Redonda: t.r, Desenho: t.d, Material: CORG[t.cor] },
+        (t.r ? "DE=" : "L=") + t.l + "; C=" + t.C + "; e=" + t.e, conf, rot);
+    }, "Grelha de piso para caixa sifonada, ralo e porta-grelha. Origem = face de cima (piso acabado), centro.",
+      [G("Lado", 0.0969, null, null, "DE/L: lado ou diâmetro"), G("Altura", 0.009, null, null, "C: altura total"), G("Espessura", 0.004, null, null, "e: espessura da borda"),
+        X0("Redonda", 1, "1 = redonda, 0 = quadrada"), X0("Desenho", 1, "1 ecológica, 2 cromada, 3 inox em onda, 4 abre e fecha")], [], CORG.branca,
+      "grelha_tg", { lado: "Lado", ct: "Altura", esp: "Espessura", red: "Redonda", des: "Desenho" }, ["-Lado/2", "-Altura", "-Lado/2", "Lado", "Altura + 0.0015", "Lado"]);
+
+    /* 2) TAMPAS CEGAS */
+    familia("hid-tg-tampa-cega", "Tampa cega para caixa", D.tampas, function (c, t) {
+      var conf = ["Letras: D/A = Ø ou lado, d/B = encaixe de baixo, C = altura total, e = espessura"];
+      if (!t.C) conf.push("O catálogo não cota a altura C desta medida: Altura desenhada com 8,5 mm (a da 150)");
+      conf.push("O material da tampa não vem na ficha: mostrado como PVC branco");
+      return tipo("hid-tg-tampa-cega", D.tampas, c, t, { Lado: mm(t.l), Encaixe: mm(t.d), Altura: mm(t.C || 8.5), Espessura: mm(t.e), Redonda: t.r, Desenho: 0 },
+        (t.r ? "D=" + t.l + "; d=" + t.d : "A=" + t.l + "; B=" + t.d) + (t.C ? "; C=" + t.C : "") + "; e=" + t.e, conf, "Tampa cega " + (t.r ? "redonda" : "quadrada") + " branca " + t.bit);
+    }, "Tampa cega branca para caixa sifonada. Origem = face de cima, centro.",
+      [G("Lado", 0.2505, null, null, "D/A: diâmetro ou lado"), G("Encaixe", 0.237, null, null, "d/B: encaixe de baixo"), G("Altura", 0.013, null, null, "C: altura total"), G("Espessura", 0.003, null, null, "e: espessura"),
+        X0("Redonda", 1, "1 = redonda, 0 = quadrada"), X0("Desenho", 0, "0 = tampa cega")], [], BR,
+      "grelha_tg", { lado: "Lado", ct: "Altura", esp: "Espessura", red: "Redonda", des: "Desenho", enc: "Encaixe" }, ["-Lado/2", "-Altura", "-Lado/2", "Lado", "Altura", "Lado"]);
+
+    /* 3) PORTA-GRELHAS */
+    familia("hid-tg-porta-grelha", "Porta-grelha", D.portaGrelhas, function (c, t) {
+      var conf = [t.t === 1 ? "Letras: DE = aba, d = boca, C = altura, e = aba" : "Letras: A = lado, B = " + (t.t === 2 ? "boca redonda" : "encaixe da grelha") + ", C = altura", "Paredes, rebaixo e saia: proporção do desenho e da foto"];
+      if (t.outroCodigo) conf.push("O catálogo de 2016 numera esta peça como " + t.outroCodigo);
+      if (t.t === 3) conf.push("Aba: a espessura não é cotada, desenhada com 4 mm");
+      var rot = "Porta-grelha " + (t.t === 1 ? "redondo " : t.t === 2 ? "quadrado para grelha redonda " : "quadrado para grelha quadrada ") + NOME_COR[t.cor].replace("branca", "branco") + " " + t.bit;
+      return tipo("hid-tg-porta-grelha", D.portaGrelhas, c, t, { Lado_aba: mm(t.A), Boca: mm(t.B), Altura: mm(t.C), Aba: mm(t.e || 4), Modelo: t.t, Material: COR[t.cor] },
+        (t.t === 1 ? "DE=" + t.A + "; d=" + t.B : "A=" + t.A + "; B=" + t.B) + "; C=" + t.C + (t.e ? "; e=" + t.e : ""), conf, rot);
+    }, "Porta-grelha: encaixa na caixa sifonada ou no ralo e recebe a grelha. Origem = face de cima, centro.",
+      [G("Lado_aba", 0.107, null, null, "DE/A: aba"), G("Boca", 0.0975, null, null, "d/B: boca"), G("Altura", 0.0215, null, null, "C: altura"), G("Aba", 0.0065, null, null, "e: espessura da aba"),
+        X0("Modelo", 1, "1 redondo, 2 quadrado com boca redonda, 3 quadrado com encaixe quadrado")], [], BR,
+      "porta_grelha_tg", { tipo: "Modelo", aba: "Lado_aba", boca: "Boca", ct: "Altura", esp: "Aba" }, ["-Lado_aba/2", "-Altura", "-Lado_aba/2", "Lado_aba", "Altura", "Lado_aba"]);
+
+    /* 4) RALO CÔNICO E CORPO DE RALO CILÍNDRICO (bolsa de saída embaixo) */
+    var geoR = [G("Boca", 0.0975, null, null, "D: diâmetro da boca"), G("Borda", 0.103, null, null, "DE: diâmetro externo da borda"), G("Altura", 0.037, null, null, "A: altura"),
+      G("Prof_bolsa", 0.018, null, null, "F: profundidade da bolsa de saída"), G("D_saida", 0.04, null, null, "d: saída"), X0("Grelha_ralo", 1, "0 sem grelha, 1 branca, 3 inox"), DQ("DN_saida")];
+    var saidaBaixo = [porta("saida", "Saída (embaixo)", "DN_saida", "0", "-Altura", "0", dv("piso"))];
+    familia("hid-tg-ralo-conico", "Ralo cônico 100 x 40 com grelha", D.raloConico, function (c, t) {
+      return tipo("hid-tg-ralo-conico", D.raloConico, c, t, { Largura: mm(t.DE), Boca: mm(t.D), Borda: mm(t.DE), Altura: mm(t.A), Prof_bolsa: mm(t.F), D_saida: mm(t.d), Grelha_ralo: 1, DN_saida: t.d },
+        "DE=" + t.DE + "; D=" + t.D + "; A=" + t.A + "; F=" + t.F + "; d=" + t.d, ["Ø da base do cone, degraus, nervuras e fendas da grelha: proporção do desenho e da foto", "A foto mostra um pedaço de tubo encaixado na saída; o desenho cotado não tem: seguimos o desenho", "A ficha de 2019 chama a peça de corpo de ralo sifonado; o catálogo de 2016 (p. 61) diz que ralo seco não tem sifão: conferir na peça"], "Ralo cônico 100 x 40 com grelha branca");
+    }, "Ralo cônico de piso com saída DN 40 embaixo. Origem = face de cima (piso acabado), centro.", geoR, saidaBaixo, BR,
+      "ralo_tg", { forma: "1", boca: "Boca", ext: "Borda", alt: "Altura", bolsa: "Prof_bolsa", d: "D_saida", g: "Grelha_ralo" }, ["-Borda/2", "-Altura", "-Borda/2", "Borda", "Altura + 0.001", "Borda"]);
+    familia("hid-tg-ralo-cilindrico", "Corpo de ralo cilíndrico 100 x 40", D.raloCilindrico, function (c, t) {
+      return tipo("hid-tg-ralo-cilindrico", D.raloCilindrico, c, t, { Largura: mm(t.colar), Boca: mm(t.D), Borda: mm(t.DE), Colar: mm(t.colar), Altura: mm(t.A), Prof_bolsa: mm(t.F), D_saida: mm(t.d), Grelha_ralo: 0, DN_saida: t.d },
+        "A=" + t.A + "; D=" + t.D + "; d=" + t.d + "; DE=" + t.DE + "; F=" + t.F, ["Colar (Ø externo da boca, 107) não está no desenho cotado: vem da família do fabricante", "Parede e altura do colar: proporção do desenho", "O sino por dentro aparece na foto e não é cotado: desenhado em proporção. O catálogo trata a peça como ralo seco: conferir na peça se ele forma fecho hídrico"], "Corpo de ralo cilíndrico 100 x 40");
+    }, "Corpo de ralo cilíndrico com saída DN 40 embaixo (sem grelha). Origem = face de cima, centro.", JSON.parse(JSON.stringify(geoR)).concat([G("Colar", 0.107, null, null, "Ø externo do colar da boca")]), saidaBaixo, BR,
+      "ralo_tg", { forma: "2", boca: "Boca", ext: "Borda", colar: "Colar", alt: "Altura", bolsa: "Prof_bolsa", d: "D_saida", g: "Grelha_ralo" }, ["-Colar/2", "-Altura", "-Colar/2", "Colar", "Altura", "Colar"]);
+
+    /* 5) RALO QUADRADO com saída lateral */
+    var YQ = "-Altura + D_saida/2 + 0.004";   /* o mesmo eixo que o gerador desenha */
+    familia("hid-tg-ralo-quadrado", "Ralo quadrado 100 x 53 x 40", D.raloQuadrado, function (c, t) {
+      return tipo("hid-tg-ralo-quadrado", D.raloQuadrado, c, t, { Largura: mm(t.L1), Borda: mm(t.L1), Boca: mm(t.L2), Lado_corpo: mm(t.L), Altura: mm(t.A), Saliencia: mm(t.F), D_saida: mm(t.d), Grelha_ralo: t.grelha, DN_saida: 40 },
+        "L1=" + t.L1 + "; L2=" + t.L2 + "; L=" + t.L + "; A=" + t.A + "; F=" + t.F + "; d=" + t.d, ["Na tabela do catálogo as letras vêm trocadas entre si: os números valem pela posição no desenho", "L1 (borda por fora, 103,8) vem da ficha de caixas e ralos 2019, corpo do ralo quadrado", "Altura do eixo da saída lateral não cotada: proporção do desenho", "No desenho a cota F parece medida a partir da borda L2; a ponta da saída segue contada a partir do corpo (L), como antes"],
+        "Ralo quadrado 100 x 53 x 40 " + (t.grelha === 1 ? "com grelha branca" : t.grelha === 3 ? "com grelha inox" : "(só o corpo)"));
+    }, "Ralo de piso quadrado com saída lateral (+X). Origem = face de cima (piso acabado), centro.",
+      [G("Boca", 0.0995, null, null, "L2: boca"), G("Lado_corpo", 0.0948, null, null, "L: lado do corpo"), G("Altura", 0.053, null, null, "A: altura"), G("Saliencia", 0.025, null, null, "F: ponta de saída além do corpo"),
+        G("D_saida", 0.037, null, null, "d: saída"), X0("Grelha_ralo", 1, "0 sem grelha, 1 branca, 3 inox"), DQ("DN_saida"), G("Borda", 0.1038, null, null, "L1: borda por fora")],
+      [porta("saida", "Saída lateral", "DN_saida", "Lado_corpo/2 + Saliencia", YQ, "0", dv("dir"))], BR,
+      "ralo_tg", { forma: "3", boca: "Boca", borda: "Borda", ext: "Lado_corpo", alt: "Altura", saliencia: "Saliencia", d: "D_saida", g: "Grelha_ralo" }, ["-Borda/2", "-Altura", "-Borda/2", "Borda/2 + Lado_corpo/2 + Saliencia", "Altura + 0.001", "Borda"]);
+
+    /* 6) RALO COM SAÍDA ARTICULADA */
+    familia("hid-tg-ralo-articulado", "Ralo com saída articulada 100 x 40", D.raloArticulado, function (c, t) {
+      return tipo("hid-tg-ralo-articulado", D.raloArticulado, c, t, { Largura: 0.107, Boca: mm(t.D), Colar: mm(t.colar), Topo: mm(t.B), Altura: mm(t.H), Altura_corpo: mm(t.h), Prof_bolsa: mm(t.b), D_saida: mm(t.d), Grelha_ralo: 1, DN_saida: t.d },
+        "B=" + t.B + "; D=" + t.D + "; d=" + t.d + "; H=" + t.H + "; b=" + t.b + "; h=" + t.h, ["B é a profundidade do encaixe por dentro; o Colar (altura por fora, 24 mm) não está no desenho cotado: vem da família do fabricante", "A saída gira (articulada): desenhada na vertical, como no desenho do catálogo; posição lateral da saída por proporção",
+          "No catálogo de 2016 este código é o conjunto sem grelha; a lista atual descreve com grelha redonda branca (seguida)", "D = 101,6 é o encaixe por dentro; por fora a borda mede 107, a mesma do ralo cilíndrico (proporção da foto)", "Cesto de limpeza interno não desenhado"], "Ralo com saída articulada 100 x 40 redondo branco");
+    }, "Ralo com saída articulada DN 40. Origem = face de cima (piso acabado), centro.",
+      [G("Boca", 0.1016, null, null, "D: diâmetro"), G("Topo", 0.0157, null, null, "B: profundidade do encaixe"), G("Colar", 0.0242, null, null, "Altura do colar da boca"), G("Altura", 0.0845, null, null, "H: altura total"), G("Altura_corpo", 0.073, null, null, "h: altura do corpo"),
+        G("Prof_bolsa", 0.018, null, null, "b: profundidade da bolsa"), G("D_saida", 0.04, null, null, "d: saída"), X0("Grelha_ralo", 1, "0 sem grelha, 1 branca, 3 inox"), DQ("DN_saida")],
+      [porta("saida", "Saída articulada", "DN_saida", "-Boca*0.38", "-Altura", "0", dv("piso"))], BR,
+      "ralo_tg", { forma: "4", boca: "Boca", colar: "Colar", topo: "Topo", alt: "Altura", corpo: "Altura_corpo", bolsa: "Prof_bolsa", d: "D_saida", g: "Grelha_ralo" }, ["-Boca/2 - 0.0105", "-Altura", "-Boca/2 - 0.0027", "Boca + 0.0132", "Altura + 0.001", "Boca + 0.0054"]);
+
+    /* 7) CAIXA SIFONADA GIRAFÁCIL: cinco entradas DN 40 (catálogo); os ângulos e as alturas das bocas não são cotados */
+    var PG = { 100: { sq: [100, 95, 22, 4], rd: [107, 97.5, 21.5, 6.5], gsq: [94.2, 8.5, 3.5], grd: [96.9, 9, 4] }, 150: { sq: [155.5, 150.8, 22, 4], rd: [156.5, 151.6, 22, 7], gsq: [149.8, 9.6, 3.8], grd: [151, 9, 3.5] } };
+    var conG = [porta("saida", "Saída", "DN_saida", "-(Diametro/2 + 0.036)", "-Altura + Altura_saida", "0", dv("esq"))];
+    [-90, -45, 0, 45, 90].forEach(function (a, i) {
+      var rad = a * Math.PI / 180, cx = Math.cos(rad).toFixed(4), cz = Math.sin(rad).toFixed(4);
+      conG.push(porta("e" + (i + 1), "Entrada " + (i + 1) + " (" + a + "°)", "DN_entrada", "(Diametro/2 + 0.022)*(" + cx + ")", "-Altura + Altura_entrada", "(Diametro/2 + 0.022)*(" + cz + ")", { x: Math.abs(Math.cos(rad)) < 1e-9 ? 0 : Math.cos(rad), y: 0, z: Math.sin(rad) }));   /* ⚠ direção sem arredondar: a auditoria de portas exige vetor unitário */
+    });
+    familia("hid-tg-girafacil", "Caixa sifonada Girafácil", D.girafacil, function (c, t) {
+      var p = PG[t.bit], s = t.r ? p.rd : p.sq, gr = t.r ? p.grd : p.gsq, inox = t.g === 3;
+      var conf = ["5 entradas DN 40 (catálogo); os ângulos (−90°, −45°, 0°, 45°, 90°) não são cotados: proporção do desenho", "Altura_saida e Altura_entrada não são cotadas: medidas em escala no desenho (saída a 0,22 da altura, sem passar do fundo; entradas 35 mm abaixo do topo)",
+        "F = 50,5 lido como o fecho hídrico (o catálogo e a ficha de 2019 dizem 50 mm)", "Sifão, divisória e faixa da trava: proporção da foto; a cesta de limpeza não é desenhada"];
+      if (!t.g) conf.push("Sem grelha nesta peça: PG_aba, PG_boca, PG_altura, PG_esp, Grelha_lado, Grelha_altura e Grelha_esp não se aplicam");
+      if (inox && c.charAt(6) === "5" || c === "27038358" || c === "27038564") conf.push("No catálogo de 2016 este código é a grelha redonda inox; a lista atual descreve quadrada inox (seguida)");
+      var rot = "Girafácil " + (t.bit === 100 ? "100 x 140 x 50" : "150 x 170 x 75") + (t.g ? " com grelha " + (t.r ? "redonda " : "quadrada ") + (inox ? "inox" : "branca") : " (só o corpo)");
+      return tipo("hid-tg-girafacil", D.girafacil, c, t, { Largura: t.g ? mm(s[0]) : mm(t.D + 6), Diametro: mm(t.D), Altura: mm(t.H), Fecho: mm(t.F), D_saida: mm(t.d1), D_entrada: mm(t.d2),
+        Altura_saida: mm(Math.round(Math.max(t.H * 0.22, t.d1 / 2 + 5))), Altura_entrada: mm(Math.round(t.H - 35)), Com_grelha: t.g, Grelha_redonda: t.r,
+        PG_aba: mm(s[0]), PG_boca: mm(s[1]), PG_altura: mm(s[2]), PG_esp: mm(s[3]), Grelha_lado: mm(gr[0]), Grelha_altura: mm(gr[1]), Grelha_esp: mm(gr[2]), DN_saida: t.bit === 100 ? 50 : 75, DN_entrada: 40 },
+        "D=" + t.D + "; F=" + t.F + "; H=" + t.H + "; d1=" + t.d1 + "; d2=" + t.d2 + (t.g ? "; porta-grelha (p.47) " + s[0] + " x " + s[1] + " x " + s[2] + ", aba " + s[3] + "; grelha (p.42-44) " + gr[0] + " x " + gr[1] + " x " + gr[2] : ""), conf, rot);
+    }, "Caixa sifonada com corpo giratório: 5 entradas DN 40 e saída no −X. Origem = piso acabado, centro.",
+      [G("Diametro", 0.1016, null, null, "D: diâmetro do corpo"), G("Altura", 0.1415, null, null, "H: altura total"), G("Fecho", 0.0505, null, null, "F: fecho hídrico"), G("D_saida", 0.0507, null, null, "d1: saída"), G("D_entrada", 0.04, null, null, "d2: entradas"),
+        G("Altura_saida", 0.031, null, null, "Eixo da saída acima do fundo (proporção)"), G("Altura_entrada", 0.107, null, null, "Eixo das entradas acima do fundo (proporção)"),
+        X0("Com_grelha", 1, "0 sem grelha, 1 branca, 3 inox"), X0("Grelha_redonda", 0, "1 = redonda"), G("PG_aba", 0.1, null, null, "Porta-grelha: aba"), G("PG_boca", 0.095, null, null, "Porta-grelha: boca"),
+        G("PG_altura", 0.022, null, null, "Porta-grelha: altura"), G("PG_esp", 0.004, null, null, "Porta-grelha: aba"), G("Grelha_lado", 0.0942, null, null, "Grelha: lado ou Ø"), G("Grelha_altura", 0.0085, null, null, "Grelha: altura"), G("Grelha_esp", 0.0035, null, null, "Grelha: espessura"),
+        DQ("DN_saida"), DQ("DN_entrada")], conG, BR,
+      "girafacil_tg", { diam: "Diametro", alt: "Altura", d1: "D_saida", d2: "D_entrada", hs: "Altura_saida", he: "Altura_entrada", g: "Com_grelha", red: "Grelha_redonda", paba: "PG_aba", pboca: "PG_boca", pct: "PG_altura", pesp: "PG_esp", lado: "Grelha_lado", ct: "Grelha_altura", esp: "Grelha_esp" },
+      ["-(Diametro/2 + 0.036)", "-Altura", "-(Diametro/2 + 0.022)", "Diametro + 0.058", "Altura + 0.001", "Diametro + 0.044"]);
+
+    /* 8) ANTIESPUMA, ANTI-INFILTRAÇÃO, LUVA COM FIXADORES, PROLONGAMENTO E ADAPTADOR DO RALO LINEAR */
+    familia("hid-tg-antiespuma", "Antiespuma para caixa sifonada", D.antiespuma, function (c, t) {
+      return tipo("hid-tg-antiespuma", D.antiespuma, c, t, { Diametro: mm(t.D), Disco: mm(t.B), Largura_bico: mm(t.L), Altura: mm(t.H) }, "B=" + t.B + "; D=" + t.D + "; L=" + t.L + "; H=" + t.H,
+        ["Largura_bico (L) e Altura (H) vêm da ficha de caixas e ralos 2019", "Disco (B = 6,3) é o número impresso nos dois catálogos; no desenho em escala e na foto o aro tem perto de 15,6 mm: a peça é desenhada com a altura da foto, conferir na peça", "Lobos, grade, dentes e bico: contorno lido da foto, em proporção", "Letras em relevo (soltar, apertar) não desenhadas"], "Antiespuma " + t.bit);
+    }, "Dispositivo antiespuma que vai dentro da caixa sifonada. Origem = face de cima, centro.",
+      [G("Diametro", 0.091, null, null, "D: diâmetro"), G("Disco", 0.0063, null, null, "B: espessura do disco"), G("Largura_bico", 0.05, null, null, "L: largura do bico"), G("Altura", 0.0773, null, null, "H: altura")], [], "Polipropileno preto",
+      "antiespuma_tg", { diam: "Diametro", disco: "Disco", larg: "Largura_bico", alt: "Altura" }, ["-Diametro/2", "-Altura", "-Diametro/2", "Diametro", "Altura + 0.001", "Diametro"]);
+    familia("hid-tg-anti-infiltracao", "Anti-infiltração para caixa sifonada", D.antiInfiltracao, function (c, t) {
+      return tipo("hid-tg-anti-infiltracao", D.antiInfiltracao, c, t, { Aba_externa: mm(t.D1), Bolsa: mm(t.D), Ponta: mm(t.DE), Profundidade: mm(t.C), Acima_da_aba: mm(t.E) }, "C=" + t.C + "; D=" + t.D + "; DE=" + t.DE + "; D1=" + t.D1 + "; E=" + t.E,
+        ["Sentido das letras: leitura nossa do desenho (E = parte acima da aba)", "Espessura e inclinação da aba e travas internas: proporção do desenho e da foto; a tela da aba não é desenhada"], "Anti-infiltração " + t.bit);
+    }, "Anel com aba para a impermeabilização em volta da caixa sifonada. Origem = plano da aba, centro.",
+      [G("Aba_externa", 0.2181, null, null, "D1: diâmetro da aba"), G("Bolsa", 0.1016, null, null, "D: bolsa"), G("Ponta", 0.0978, null, null, "DE: ponta"), G("Profundidade", 0.04, null, null, "C: altura total"), G("Acima_da_aba", 0.024, null, null, "E: acima da aba")], [], BR,
+      "anti_infiltracao_tg", { aba: "Aba_externa", bolsa: "Bolsa", ext: "Ponta", ct: "Profundidade", acima: "Acima_da_aba" }, ["-Aba_externa/2", "-(Profundidade - Acima_da_aba)", "-Aba_externa/2", "Aba_externa", "Profundidade", "Aba_externa"]);
+    familia("hid-tg-luva-fixadores", "Luva simples com fixadores para caixa sifonada", D.luvaFixadores, function (c, t) {
+      return tipo("hid-tg-luva-fixadores", D.luvaFixadores, c, t, { Diametro: mm(t.D), Altura: mm(t.H), Altura_batente: mm(t.h2), DN_esgoto: t.bit }, "D=" + t.D + "; H=" + t.H + "; h2=" + t.h2,
+        ["h2 é medido do plano dos olhais até o batente (leitura nossa do desenho)", "Parede, batente, friso e olhais: proporção do desenho e da foto (quatro olhais, pela ficha de 2019); o olhal parece ter 19 mm na foto e 27,7 no desenho: desenhado com 22"], "Luva simples com fixadores " + t.bit);
+    }, "Luva para passagem na laje com quatro olhais de fixação. Origem = centro da base.",
+      [G("Diametro", 0.1016, null, null, "D: diâmetro"), G("Altura", 0.0677, null, null, "H: altura"), G("Altura_batente", 0.0405, null, null, "h2: batente acima dos olhais"), DQ("DN_esgoto")], [], BR,
+      "luva_fix_tg", { diam: "Diametro", alt: "Altura", h2: "Altura_batente" }, ["-(Diametro/2 + 0.022)", "0", "-(Diametro/2 + 0.022)", "Diametro + 0.044", "Altura", "Diametro + 0.044"]);
+    familia("hid-tg-prolongamento-cs", "Prolongamento para caixa sifonada", D.prolongamento, function (c, t) {
+      return tipo("hid-tg-prolongamento-cs", D.prolongamento, c, t, { DE_tubo: mm(t.DE), Parede: mm(t.e), Altura: mm(t.A) }, "A=" + t.A + "; e=" + t.e + "; DE=" + t.DE, ["Corte reto nas pontas (o catálogo mostra o tubo cortado na obra)"], "Prolongamento " + t.bit + " x " + t.A);
+    }, "Prolongamento (tubo) para subir a caixa sifonada até o piso. Origem = centro da base.",
+      [G("DE_tubo", 0.1016, null, null, "DE: diâmetro externo"), G("Parede", 0.0018, null, null, "e: parede"), G("Altura", 0.2, null, null, "A: comprimento")], [], BR,
+      "prolongamento_tg", { ext: "DE_tubo", parede: "Parede", alt: "Altura" }, ["-DE_tubo/2", "0", "-DE_tubo/2", "DE_tubo", "Altura", "DE_tubo"]);
+    familia("hid-tg-adaptador-linear", "Adaptador do ralo linear para caixa sifonada", D.adaptadorLinear, function (c, t) {
+      return tipo("hid-tg-adaptador-linear", D.adaptadorLinear, c, t, { Diametro: mm(t.D2), D_bolsa: mm(t.D1), Altura: mm(t.H), Prof_bolsa: mm(t.H1), DN_entrada: t.D1 }, "D1=" + t.D1 + "; D2=" + t.D2 + "; H=" + t.H + "; H1=" + t.H1,
+        ["Paredes: proporção do desenho"], "Adaptador ralo linear " + t.bit);
+    }, "Adaptador que liga o ralo linear (DN 40) à boca da caixa sifonada. Origem = centro da base.",
+      [G("Diametro", 0.1016, null, null, "D2: diâmetro"), G("D_bolsa", 0.04, null, null, "D1: bolsa de cima"), G("Altura", 0.032, null, null, "H: altura"), G("Prof_bolsa", 0.016, null, null, "H1: profundidade da bolsa"), DQ("DN_entrada")],
+      [porta("ralo", "Entrada do ralo linear", "DN_entrada", "0", "Altura", "0", dv("cima"))], BR,
+      "adaptador_linear_tg", { diam: "Diametro", d1: "D_bolsa", alt: "Altura", h1: "Prof_bolsa" }, ["-Diametro/2", "0", "-Diametro/2", "Diametro", "Altura", "Diametro"]);
   })();
 
   /* o conjunto é montado por INSTÂNCIA (cada casa de reservatórios tem o seu N, volume, vão e DN): todos os parâmetros dele são da instância; na motobomba, o ponto de operação (vazão e altura) é do projeto */
@@ -2674,7 +2877,9 @@
   function tigreLinear(fam, e) {
     Cat.porTipo("ralo").forEach(function (it) {
       if (it.fabricante !== "Tigre" || !/Linear/i.test(txt(it.descricao))) return;
-      var t = montarTipo(e, it);
+      var t = montarTipo(e, it), cm = /(\d+)\s*cm/i.exec(txt(it.descricao));
+      /* a pág. do catálogo geral não cota a peça: o comprimento é o do nome do produto ("50cm"), e a origem fica escrita */
+      if (cm && t.valores.Comprimento * 100 === Number(cm[1])) t.valores.Cotas_ficha = (t.valores.Cotas_ficha ? t.valores.Cotas_ficha + "; " : "") + "comprimento " + cm[1] + " cm (nome do produto)";   // hid:ok metro para centímetro, só no texto
       if (/Invis/i.test(txt(it.descricao))) { t.valores.Grelha_lisa = true; }
       fam.tipos.push(t);
     });
@@ -2686,7 +2891,7 @@
     [["t-generico-quadrado-10", "Ralo quadrado 10 × 10 cm (genérico)", 0.1, true, false], ["t-generico-quadrado-15", "Ralo quadrado 15 × 15 cm (genérico)", 0.15, true, false],
       ["t-generico-redondo-100", "Ralo redondo Ø 100 mm (genérico)", 0.1, false, false], ["t-generico-oculto-100", "Ralo oculto 10 × 10 cm — tampa lisa para porcelanato (genérico)", 0.1, true, true]].forEach(function (m) {
       var t = fichaQ(m[0], m[1], { Fabricante: "(genérico, sem marca)", Descricao_ficha: m[1], Largura: m[2], Profundidade: m[2], Altura: 0.06, DN_saida: 40, Grelha_quadrada: m[3], Grelha_oculta: m[4] },   /* hid:ok medidas de reserva */
-        "Tipo genérico RA (sem fabricante): lado/diâmetro nominal; demais medidas de reserva", ["Altura e DN_saida: medida de reserva (sem fabricante) — conferir com o produto comprado"]);
+        "Tipo genérico RA (sem fabricante): lado/diâmetro nominal; demais medidas de reserva", ["Altura e DN_saida: medida de reserva (sem fabricante) — conferir com o produto comprado", "Largura e Profundidade: medida nominal do tipo genérico (sem fabricante)"]);
       t.avisos = fam.avisos.slice(); fam.tipos.push(t);
     });
   }
@@ -2702,7 +2907,7 @@
     if (e.servicos) { fam.servicos = JSON.parse(JSON.stringify(e.servicos)); fam.quantitativo.porServicos = true; }   /* N23: os serviços medidos (a base da caixa d'água) — o orçamento é por eles (js/orcmodelo.js) */
     /* LOTE 1b (28/10/2026): tipos de FICHA escritos à mão (peça sem catálogo em dados-fonte/hidro/catalogos): vêm ANTES do genérico, que continua existindo
        (projeto antigo grava "t-generico"). Cada um leva fabricante, documento, página e a cota lida. */
-    arr(e.tiposFicha).forEach(function (tf) { fam.tipos.push({ id: tf.id, nome: tf.nome, valores: JSON.parse(JSON.stringify(tf.valores)), fonte: tf.fonte, avisos: arr(tf.avisos).slice(), conferir: arr(tf.conferir).slice() }); });
+    arr(e.tiposFicha).forEach(function (tf) { var novo = { id: tf.id, nome: tf.nome, valores: JSON.parse(JSON.stringify(tf.valores)), fonte: tf.fonte, avisos: arr(tf.avisos).slice(), conferir: arr(tf.conferir).slice() }; if (tf.legado) novo.legado = true; fam.tipos.push(novo); });
     if (e.generico) fam.tipos.push(montarGenerico(e));
     else {
       var its = [];
@@ -2727,7 +2932,7 @@
     ocultarCaixasSemCota(fam);
     var HFD = carregar("HidFichaDesenho", "hidfichadesenho.js"); if (HFD) HFD.aplicar(fam);   /* torneiras, misturadores e louças com desenho cotado do próprio código */
     /* a miniatura do cartão da família é o tipo que o Colocar insere por padrão (o 1º não legado): o que se vê é o que entra */
-    if (/^hid-(caixa-sifonada|ralo|caixa-areia)$/.test(fam.id)) { var t0 = fam.tipos.filter(function (t) { return !t.legado; })[0]; if (t0) fam.tipoIcone = t0.id; }
+    if (/^hid-(caixa-sifonada|ralo|caixa-areia)$/.test(fam.id) || /^hid-tg-(grelha|tampa-cega|porta-grelha|ralo-|girafacil|adaptador-registro)/.test(fam.id)) { var t0 = fam.tipos.filter(function (t) { return !t.legado; })[0]; if (t0) fam.tipoIcone = t0.id; }
     hidraulica(fam);
     return fam;
   }

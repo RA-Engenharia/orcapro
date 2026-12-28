@@ -191,6 +191,14 @@
       var ok = tem(x.L, x.re); pecasIn.push({ linha: x.linha, peca: x.peca, naLista: ok });
       if (!ok) aviso("aviso", "linha de " + x.linha + " sem " + x.peca + " na lista de peças: a perda dele não entra na AMT e a instalação fica sem ele", x.L.trechos, { texto: "incluir \"" + x.cx + "\" nas conexões da " + x.linha });
     });
+    /* ⚠ A VÁLVULA DE RETENÇÃO TEM LIMITE DE PRESSÃO E ELE MUDA COM O MODELO (Docol, catálogo, págs. 247 a 249): a horizontal, de portinhola, vai a 14 kgf/cm²; a vertical, de mola, só a 4 kgf/cm²
+       (cerca de 40 m de coluna). Recalque de prédio passa disso e o cálculo não dizia nada. É aviso: o modelo comprado pode ter outra ficha */
+    var RET = { kgf: 98.0665, vertical: 4, horizontal: 14 }, pRet = out.AMT_m != null && tem(Lr, /retencao/) ? H.mParaKpa(out.AMT_m, fluido.rho) : null;   // hid:ok kPa por kgf/cm²; limites da ficha
+    if (pRet != null && pRet > RET.vertical * RET.kgf) {
+      var retH = pRet <= RET.horizontal * RET.kgf; dimz.retencaoPressao = { p_kpa: pRet, vertical_kpa: RET.vertical * RET.kgf, horizontal_kpa: RET.horizontal * RET.kgf };
+      aviso("aviso", "a retenção do recalque recebe " + f2(pRet) + " kPa: passa dos " + f2((retH ? RET.vertical : RET.horizontal) * RET.kgf) + " kPa que a válvula de retenção " + (retH ? "vertical" : "horizontal") + " de latão aguenta (catálogo Docol, págs. 247 e 248)", Lr.trechos,
+        { texto: retH ? "usar a válvula de retenção horizontal (até " + f2(RET.horizontal * RET.kgf) + " kPa) ou outro modelo com pressão de serviço maior na ficha" : "escolher no catálogo do fabricante uma válvula de retenção com pressão de serviço maior" });
+    }
     dimz.pecas = pecasIn; dimz.velocidadeRecalque_ms = pr.v; dimz.velocidadeSuccao_ms = ps.v; dimz.AMT_m = out.AMT_m; dimz.NPSHd_m = out.NPSHd_m;
     /* golpe no recalque (parada da bomba): Joukowsky, pior caso (fechamento instantâneo da retenção) — VERIFICAÇÃO INFORMATIVA, não reprova */
     (function () {

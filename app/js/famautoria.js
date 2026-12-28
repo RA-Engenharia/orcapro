@@ -25,7 +25,7 @@
 
   /* a lista de fábrica é marcada "ra" pela biblioteca (js/familiaui.js); lida direto do catálogo ela vem sem marca, e aí vale o prefixo do id do produto —
      família do cliente nasce com id "fam-…", e a guardada ou importada traz a marca dela */
-  function deFabrica(f) { return !!f && (f._origem === "ra" || (!f._origem && !f.importada && /^(hid|ra|clim|marc|orc)-/.test(txt(f.id)))); }
+  function deFabrica(f) { return !!f && (f._origem === "ra" || (!f._origem && !f.importada && /^(hid|ra|clim|marc|orc|ele|inc|acs)-/.test(txt(f.id)))); }
   function de(f) {
     var a, g = f && f.autoria;
     if (deFabrica(f)) return { app: FABRICA.app, criador: FABRICA.criador, original: null };   /* a de fábrica não se renomeia: o que vier gravado nela não vale */

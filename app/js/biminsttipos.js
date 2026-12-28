@@ -213,7 +213,7 @@
     return out;
   }
   var PECAS_APARELHO = { ralo_sifonado: "pc-ralo-sifonado", ralo_seco: "pc-ralo-seco", caixa_sifonada: "pc-caixa-sifonada" };
-  var FAM_APARELHO = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1 };
+  var FAM_APARELHO = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1, "hid-tg-girafacil": 1, "hid-tg-ralo-conico": 1, "hid-tg-ralo-cilindrico": 1, "hid-tg-ralo-quadrado": 1, "hid-tg-ralo-articulado": 1 };
   function catAparelhos() {
     var I = BI(), out = [];
     Object.keys(PECAS_APARELHO).forEach(function (k) {

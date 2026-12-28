@@ -117,7 +117,9 @@
      FAMÍLIA do OrçaPRO (hid-caixa-sifonada, hid-ralo, hid-caixa-gordura, hid-caixa-inspecao, colocadas pelo "Aparelho") ou como
      família da BIBLIOTECA DO ESCRITÓRIO (Tigre/Amanco, reconhecida pelo js/biminstbiblioteca.js). ⚠ Antes só a peça contava:
      a caixa posta como família era ignorada e o "ligar" punha OUTRA por cima. */
-  var FAM_DISP = { "hid-caixa-sifonada": "caixa_sifonada", "hid-ralo": "ralo_seco", "hid-ralo-linear": "ralo_seco", "hid-caixa-gordura": "caixa_gordura", "hid-caixa-inspecao": "caixa_inspecao" };
+  var FAM_DISP = { "hid-caixa-sifonada": "caixa_sifonada", "hid-ralo": "ralo_seco", "hid-ralo-linear": "ralo_seco", "hid-caixa-gordura": "caixa_gordura", "hid-caixa-inspecao": "caixa_inspecao",
+    /* Tigre do catálogo de esgoto (28/12/2026): o mesmo mapa de js/hidgrafo.js PECA_DA_FAMILIA. Os quatro ralos são SECOS e nunca valem como desconector */
+    "hid-tg-girafacil": "caixa_sifonada", "hid-tg-ralo-conico": "ralo_seco", "hid-tg-ralo-cilindrico": "ralo_seco", "hid-tg-ralo-quadrado": "ralo_seco", "hid-tg-ralo-articulado": "ralo_seco" };
   var DISP_OK = { caixa_sifonada: 1, ralo_sifonado: 1, ralo_seco: 1, caixa_gordura: 1, caixa_inspecao: 1 };
   function tipoDisp(f) {
     if (!f) return null;
@@ -1002,7 +1004,7 @@
       /* ⚠ só o ralo SECO. O SIFONADO lateral segue a regra de sempre (vira a peça do traçado) — decisão da coordenação, 26/12/2026: ligado direto no ramal ele pede ventilação própria, e passando
          pela caixa sifonada o esgoto faz fecho hídrico duplo. A ligação à mão (js/hidligar.js) sai pelo bocal de lado. */
       var LGl = dep("HidLigar", "./hidligar.js");
-      if (q.tipo === "ralo_seco" && f.famId === "hid-ralo" && LGl && LGl.tocoLateral && LGl.tocoLateral(estado0, avaliarFam, q.id, null, "x")) {
+      if (q.tipo === "ralo_seco" && (f.famId === "hid-ralo" || f.famId === "hid-tg-ralo-quadrado") && LGl && LGl.tocoLateral && LGl.tocoLateral(estado0, avaliarFam, q.id, null, "x")) {
         if (!jaPc[q.id] && !jaAp[q.id]) lateraisRalo.push({ id: String(q.id), f: f });
         return;
       }

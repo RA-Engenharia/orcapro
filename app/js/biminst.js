@@ -2408,7 +2408,7 @@
   function servicosOrc(estado, avaliarFam) {
     var R = rede(estado, avaliarFam), out = [];
     function linha(id, it, q, un, sp) {
-      var o = { id: id, rotulo: sp.rotulo || rotuloItem(it), unidade: un, quantidade: q };
+      var o = { id: id, rotulo: sp.rotulo || rotuloItem(it), unidade: un, quantidade: q, sistema: it.sistema || "", pecaOrc: it.peca || "" };   /* sistema e peça: a etapa (disciplina) no orçamento do modelo */
       if (sp.status === "ok") { o.codigo = sp.codigo; o.descricao = sp.descricao; o.alternativas = sp.alternativas; if (sp.observacao) o.observacao = sp.observacao;
         if (sp.moDe) o.moDe = sp.moDe; if (sp.moFalta) o.moFalta = sp.observacao;
         /* a composição que a CAIXA publica SEM PREÇO na UF (a fita 105547 e o driver 105549): a referência de mercado do material vai junto */

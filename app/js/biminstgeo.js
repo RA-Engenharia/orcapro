@@ -525,12 +525,15 @@
     volantePreto: { cor: "#1B1C1E", rug: 0.32, met: 0, verniz: 0.5, env: 0.7, nome: "volante preto do registro de pressão (Docol)" },
     porca: { cor: "#3B3632", rug: 0.6, met: 0.3, verniz: 0, nome: "porca do castelo (escura)" },
     cromado: { cor: "#F2F4F6", rug: 0.3, met: 0.85, verniz: 0, nome: "cromado" },   /* LOTE 3-5: rug 0,1 / met 1 espelhava o chão escuro do ambiente e o cromado saía PRETO no print; rug 0,3 / met 0,85 = cromado polido com o reflexo difuso */
+    cromadoAcetinado: { cor: "#DADBDA", rug: 0.46, met: 0.7, verniz: 0, nome: "cromado acetinado (volante do acabamento DocolBase)" },   /* na foto da pág. 44 o volante é fosco e a canopla espelha: com um material só a estrela sumia contra a canopla */
     /* ⚠ VERMELHO-ALARANJADA, a cor da foto do catálogo (Rogério, 27/12/2026: "tem que colocar igual tá no catálogo"; em 16/11 ela era vermelho puro). O tom é o mesmo do material
        'alavanca laranja' das famílias (js/bim.js, js/hidacabamento.js): o registro posto no tubo e o posto como família têm de sair iguais. */
     alavanca: { cor: "#E0482A", rug: 0.42, met: 0, verniz: 0.35, env: 0.7, acabamento: "plastico", nome: "alavanca vermelho-alaranjada do registro de esfera (PVC)" },
     corpoRegistro: { cor: "#7E6456", rug: 0.34, met: 0, verniz: 0.55, env: 0.55, acabamento: "plastico", nome: "PVC marrom polido (corpo do registro monobloco)" },
     esferaPvc: { cor: "#D9D6CF", rug: 0.3, met: 0, verniz: 0.4, env: 0.7, nome: "esfera de PVC do registro" },
     vedacao: { cor: "#F2F0EA", rug: 0.5, met: 0, verniz: 0, env: 0.5, nome: "anel de vedação do registro" },
+    vedacaoVermelha: { cor: "#6E1F1A", rug: 0.7, met: 0, verniz: 0, env: 0.4, nome: "junta de vedação vermelha da válvula de retenção (Docol)" },
+    corpoBranco: { cor: "#EDEEEC", rug: 0.36, met: 0, verniz: 0.2, env: 0.6, acabamento: "plastico", nome: "PVC branco do registro soldável (Docol BaseTec)" },
     volanteAmarelo: { cor: "#F0B90B", rug: 0.38, met: 0, verniz: 0.3, env: 0.6, nome: "volante de alumínio pintado de amarelo (Docol)" },
     adaptador: { cor: "#81705F", rug: 0.5, met: 0, verniz: 0, env: 0.5, nome: "adaptador curto soldável × rosca (PVC marrom)" },
     volante: { cor: "#8E2B2B", rug: 0.5, met: 0.2, verniz: 0, env: 0.6, nome: "volante pintado" },
@@ -2244,7 +2247,7 @@
       if (f0.altura && Math.abs(f0.altura - cot.altura) >= 0.5) dv.push("altura " + cot.altura + " (família) × " + f0.altura + " mm (ficha)");
       if (dv.length) cot.divergencia = dv.join("; ");
     }
-    return { partes: partes, frente: fr, aConferir: false, comprimento: Lc * MM, cotas: cot };
+    return { partes: partes, frente: fr, aConferir: false, comprimento: Lc * MM, cotas: cot, medida: true };
   }
   /* o MONOBLOCO no lugar: a malha da ficha girada para o tubo. ⚠ o face a face da REDE (a.comprimento) manda onde o tubo termina e não muda aqui: quando ele é maior que a peça
      (tubo cortado antes da bolsa), dois tocos de tubo fecham o vão, senão o registro ficava solto no ar */
@@ -2282,6 +2285,7 @@
       return registroDocol(a.acessorio === "registro_gaveta" ? "gaveta_base" : (a.base ? "pressao_base" : "pressao_volante"), a, o, C, d, fr);
     var baseDocol = (a.acessorio === "registro_gaveta" || a.acessorio === "registro_pressao") && a.variante === "acabamento" && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || "");
     var rP = o.semProduto ? null : registroProduto(a, o, C, d, fr); if (rP) return baseDocol ? comBaseDocol(rP, a, o, C, d, fr) : rP;
+    if (a.acessorio === "valvula_retencao" && a.variante !== "pvc" && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || "")) return retencaoDocol(a, o, C, d, fr);
     var latao = /latao|bronze/.test(a.varMaterial || "") || a.variante === "bruto" || a.variante === "acabamento" || a.acessorio === "registro_gaveta" || a.acessorio === "valvula_retencao";
     /* RODADA 3 da bancada (18/10/2026): no tubo PLÁSTICO (PVC soldável, CPVC, PPR) o registro é o de PVC soldável da
        referência: corpo plástico com as bolsas soldáveis nas pontas, porcas sextavadas, castelo de PVC e a haste com a
@@ -2293,6 +2297,7 @@
     var matTubo = a.material || "pvc_soldavel", vm = a.varMaterial || ({ bruto: "latao", acabamento: "latao", bronze: "bronze", pe_crivo: "bronze" })[a.variante] || "pvc_soldavel";
     var pvcR = /^pvc/.test(vm) && !/^(aco|inox|cobre)/.test(matTubo);
     if (/^pvc/.test(vm) && /^(aco|inox|cobre)/.test(matTubo)) latao = true;   /* PVC no tubo de metal não casa (pendente no orçamento): o desenho fica o de metal */
+    if (pvcR && !o.semProduto && matTubo === "pvc_soldavel" && (a.acessorio === "registro_pressao" && a.variante === "soldavel" || a.acessorio === "registro_gaveta" && a.variante === "pvc")) return registroBasetec(a, o, C, d, fr);
     if (pvcR) return registroPvc(a, o, C, d, de, matTubo);
     var seg = o.lod === "longe" ? 8 : 16, mc = new Malha(), mv = new Malha(), mk = new Malha();
     /* REGISTRO GRANDE (15/11/2026, print do Rogério: "blocos amorfos colados no tubo"): sem ficha cotada (só há DN 20 e 25), o bojo saía com
@@ -2331,15 +2336,11 @@
     varrer(mc, reta(C, fr), escala([[0, 0], [0, rc], [hc * 0.55, rc], [hc * 0.55, rc * 1.18], [hc * 0.75, rc * 1.18], [hc * 0.75, rc * 0.62], [hc, rc * 0.62], [hc, 0]]), seg, false);
     var acab = a.variante === "acabamento";
     if (acab) {
-      /* ACABAMENTO DocolBase (Docol, catálogo geral pág. 44 — a mesma ficha do js/hidlouca.js): canopla CÔNICA Ø 58 com 40 de
-         altura sobre a face da parede e o VOLANTE Ø 57 por cima. A parede fica na altura da base (castelo) — o acabamento
-         cobre o que sai dela. Perfil da saia do volante: forma de desenho. */
-      var ksA = rc0 ? 1 : Math.max(1, Math.min(1.5, de / 36));   /* Docol pág. 44 é o DN 25: DN maior escala o acabamento até 1,5x (a conferir) */
-      var DB = { canoplaD: 58 * ksA, canoplaH: 40 * ksA, volanteD: 57 * ksA, volanteH: 25 * ksA };   /* Docol, catálogo geral pág. 44 (DN 25) */
-      var hCan = Math.max(hc * 0.55, hc - DB.canoplaH + 8), rCan = DB.canoplaD / 2;
-      varrer(mk, reta(add(C, mul(fr, hCan * MM)), fr), escala([[0, 0], [0, rCan * 0.9], [3 * ksA, rCan], [8 * ksA, rCan * 0.97], [DB.canoplaH, rCan * 0.62], [DB.canoplaH + 2 * ksA, rCan * 0.55], [DB.canoplaH + 2 * ksA, 0]]), seg + 8, false);
-      var rV = DB.volanteD / 2 * 0.98, Cv0 = add(C, mul(fr, (hCan + DB.canoplaH) * MM));
-      varrer(mk, reta(Cv0, fr), escala([[0, 0], [0, rV * 0.5], [4 * ksA, rV * 0.92], [10 * ksA, rV], [16 * ksA, rV], [21 * ksA, rV * 0.9], [24.5 * ksA, rV * 0.35], [DB.volanteH, 0]]), seg + 8, false);
+      /* ACABAMENTO DocolBase: a peça da ficha (acabamentoDocol). A canopla fica onde sempre ficou nos DN com ficha da base; ela só recua quando a haste da base (cota H)
+         não caberia dentro do volante — no DN 32 a 50 a canopla nascia DENTRO do corpo de latão. */
+      var hCan = Math.max(hc * 0.55, hc - 32), DCb = DOCOL_REG[a.acessorio === "registro_gaveta" ? "gaveta_base" : "pressao_base"], kD = Object.keys(DCb).filter(function (q) { return +q >= a.dn - 0.5; })[0], Ab = acabamentoDe(a.dn);
+      if (o.canopla > 0) hCan = o.canopla; else if (kD) hCan = Math.max(hCan, DCb[kD].H - (Ab.T - FORMA_ACAB.sobraHaste));
+      acab = acabamentoDocol(C, d, fr, hCan, a.dn, o.lod);
     } else {   /* volante de roda */
       var Rv = de * 0.75 + 16, Cv = add(C, mul(fr, (hc + 4) * MM));
       toro(mv, Cv, fr, Rv * MM, 2.6 * MM, o.lod === "longe" ? 12 : 24, 8);
@@ -2359,8 +2360,9 @@
       partes.push({ papel: "marca", malha: mG, texto: txG, aspecto: angG * rBojo / hAg, cor: (APAR.latao || {}).cor || "#C9A44C" });
     }
     if (mv.idx.length) partes.push(cascaSaida(mv, latao ? "volante" : "corpo"));
-    if (mk.idx.length) partes.push(cascaSaida(mk, "cromado"));
-    var rA = { partes: partes, frente: fr, aConferir: true, cotas: rc0 ? { corpo: rc0.corpo, altura: rc0.altura, origem: "catalogo", fonte: fonte(rc0.f, rc0.pag), aConferir: "canopla, volante e degraus do castelo (não cotados na ficha da base)" } : null };
+    if (acab) partes = partes.concat(acab);
+    var rA = { partes: partes, frente: fr, aConferir: true, cotas: rc0 ? { corpo: rc0.corpo, altura: rc0.altura, origem: "catalogo", fonte: fonte(rc0.f, rc0.pag), aConferir: "degraus do castelo (não cotados na ficha da base) e a distância da canopla ao eixo do tubo (depende da parede)" } : null };
+    if (acab) rA.cotas = cotaAcabamento(rA.cotas || {}, a.dn, hCan);
     return baseDocol ? comBaseDocol(rA, a, o, C, d, fr) : rA;
   }
 
@@ -2522,6 +2524,8 @@
     }
     m.fechar();
   }
+  /* a fase que põe o MEIO DE UMA FACE do polígono de n lados virado para a direção v (o prisma nasce com uma quina no perp do eixo) */
+  function faseFace(eixo, v, n) { var u = perp(eixo), w = cross(eixo, u); return Math.atan2(dot(v, w), dot(v, u)) + Math.PI / n; }
   function passoG(rI) { return rI < 13.5 ? 1.814 : 2.309; }   // hid:ok passo da rosca de tubo (mm): 14 fios por polegada até 3/4", 11 daí para cima (NBR NM ISO 7-1)
   function filetes(pf, z0, z1, r, prof, passo) {   /* a rosca à vista: dentes no perfil, de z0 a z1 (z1 < z0 = rosca de dentro) */
     var n = Math.max(1, Math.round(Math.abs(z1 - z0) / passo)), dz = (z1 - z0) / n;
@@ -2529,14 +2533,20 @@
     pf.push([z1, r]);
   }
   /* a ponta de rosca FÊMEA: aro de 8 faces da peça fundida, aberto, com os filetes à vista. F = centro da face, dIn = para dentro da peça */
-  function bolsaRoscada(mf, ml, F, dIn, rE, L, rI, segs, longe, lados, furo, fino) {   /* furo = fundo da rosca, quando vai além do aro (gaveta à vista: a ficha não cota; vale o da base do mesmo DN) */
+  function bolsaRoscada(mf, ml, F, dIn, rE, L, rI, segs, longe, lados, furo, fino, fase, corte, cara) {   /* furo = fundo da rosca, quando vai além do aro (gaveta à vista: a ficha não cota; vale o da base do mesmo DN) */
     if (!fino) furo = 0;   /* no 3D da obra o furo para no aro: mais fundo ele só existe com a ponta do pescoço aberta (miniatura), e a malha da obra é fechada */
-    var ri = Math.min(rI, rE * 0.84), dp = (furo || L) * 0.97, pf = [], b = FORMA_REG.ponta, rb = rE * b.quina, La = L * b.aro, anel = dp > La;
-    facetado(mf, F, dIn, (anel ? [[La, ri * 1.09]] : [[dp, 0], [dp, ri * 1.09]]).concat([[0, ri * 1.09]], fino || longe ? [[0, rb * 0.93], [La * 0.08, rb * 0.985], [La * 0.16, rb], [La * 0.86, rb], [La * 0.95, rb * 0.985], [La, rb * 0.93]] : [[0, rb * 0.95], [La * 0.12, rb], [La * 0.9, rb], [La, rb * 0.95]], [ [La, anel ? ri * 1.09 : 0]]), lados || 8, Math.PI / (lados || 8), longe ? 0 : b.corte, fino);
+    var ri = Math.min(rI, rE * 0.84), dp = (furo || L) * 0.97, pf = [], b = FORMA_REG.ponta, rb = rE * b.quina, La = L * b.aro, anel = dp > La, nl = lados || 8, kd = Math.max(1.09, 1.01 / Math.cos(Math.PI / nl));   /* kd: com 6 lados o meio da face de dentro cortava a rosca */
+    facetado(mf, F, dIn, (anel ? [[La, ri * kd]] : [[dp, 0], [dp, ri * kd]]).concat([[0, ri * kd]], fino || longe ? [[0, rb * 0.93], [La * 0.08, rb * 0.985], [La * 0.16, rb], [La * 0.86, rb], [La * 0.95, rb * 0.985], [La, rb * 0.93]] : [[0, rb * 0.95], [La * 0.12, rb], [La * 0.9, rb], [La, rb * 0.95]], [ [La, anel ? ri * kd : 0]]), nl, fase == null ? Math.PI / nl : fase, longe ? 0 : corte == null ? b.corte : corte, fino);
+    /* cara = a face da boca usinada (clara na foto da válvula): um anel fino de latão por cima da fundição */
+    if (cara && !longe) facetado(ml, F, dIn, [[0.5, ri * kd * 1.01], [-0.04, ri * kd * 1.01], [-0.04, rb * 0.9], [0.5, rb * 0.915], [0.5, ri * kd * 1.01]], nl, fase == null ? Math.PI / nl : fase, corte == null ? b.corte : corte, fino);
     pf.push([dp - 0.15, 0]); if (longe) pf.push([dp - 0.15, ri], [0.25, ri]); else filetes(pf, dp - 0.15, 0.25, ri, -0.6 * Math.max(1, ri / 12), fino ? passoG(rI) : Math.max(2, dp / 5));
-    var rF = furo ? ri + 0.6 * Math.max(1, ri / 12) + 0.35 : ri * 1.1; pf.push([0.25, rF], [dp - 0.05, rF], [dp - 0.05, 0]);   /* ⚠ além do aro a parede de fora da rosca tem de caber no pescoço: com 1,1 × o furo ela aparecia por fora */
+    var rF = furo ? ri + 0.6 * Math.max(1, ri / 12) + 0.35 : ri * 1.1; pf.push([0.25, rF], [dp - 0.05, rF], [dp - 0.05, 0]); var iv = ml.pos.length / 3, nv;   /* ⚠ além do aro a parede de fora da rosca tem de caber no pescoço: com 1,1 × o furo ela aparecia por fora */
     varrer(ml, reta(F, dIn), escala(pf), segs, false);
+    if (cara && fino) for (nv = ml.pos.length / 3; iv < nv; iv++) { var qx = sub([ml.pos[iv * 3], ml.pos[iv * 3 + 1], ml.pos[iv * 3 + 2]], F), qh = dot(qx, dIn) / MM; if (dot([ml.nrm[iv * 3], ml.nrm[iv * 3 + 1], ml.nrm[iv * 3 + 2]], dIn) < -0.8 && qh > dp - 0.4) sombreia(ml, iv, 0.93); }   /* o fundo do furo: quase preto na foto */
   }
+  /* sombra de contato de um vértice (0 aberto a 1 tapado), guardada na malha até a peça ficar pronta; fechaSombra a põe na malha */
+  function sombreia(m, i, v) { (m.sombra = m.sombra || {})[i] = v; }
+  function fechaSombra(m) { if (!m.sombra) return; var n = m.pos.length / 3, i; m.esc = []; for (i = 0; i < n; i++) m.esc.push(m.sombra[i] || 0); m.escFixa = true; delete m.sombra; }
   /* o corpo do registro de PRESSÃO (globo): ventre redondo, torre do castelo com a raiz abaulada. rosca macho na saída (sg = -1) na base de embutir */
   function corpoPressao(mf, ml, C, d, fr, K, B, torre, macho, segs, longe, lod) {
     var Rb = K.C - K.H, h = B / 2, rN = Rb * 0.8, z, k, apP = FORMA_REG.ponta.aro;
@@ -2604,7 +2614,7 @@
   var BITOLA = { 20: "1/2", 25: "3/4", 32: "1", 40: "1 1/4", 50: "1 1/2", 60: "2" };   // hid:ok nome da rosca de cada DN (NBR ISO 7-1), escrito na peça
   function gravaFundido(mf, fund, itens, C, d, fr) {
     var PMt = dep("HidPecaMotor", "./hidpecamotor.js"), zz = cross(d, fr), L = [], hm = 0;
-    itens.forEach(function (q) { var l = q.t ? PMt.palavra(q.t, q.h) : q.b ? PMt.bitola(q.b, q.h) : [[[-q.seta / 2, 0], [q.seta / 2, 0]], [[q.seta / 2 - q.h * 0.75, q.h * 0.3], [q.seta / 2, 0], [q.seta / 2 - q.h * 0.75, -q.h * 0.3], [q.seta / 2 - q.h * 0.75, q.h * 0.3]]]; hm = Math.max(hm, q.h); l.forEach(function (s) { L.push(s.map(function (p) { return [p[0] + q.u, p[1] + q.v]; })); }); });
+    itens.forEach(function (q) { var l = q.linhas ? q.linhas : q.t ? PMt.palavra(q.t, q.h) : q.b ? PMt.bitola(q.b, q.h) : [[[-q.seta / 2, 0], [q.seta / 2, 0]], [[q.seta / 2 - q.h * 0.75, q.h * 0.3], [q.seta / 2, 0], [q.seta / 2 - q.h * 0.75, -q.h * 0.3], [q.seta / 2 - q.h * 0.75, q.h * 0.3]]]; hm = Math.max(hm, q.h); l.forEach(function (s) { L.push(s.map(function (p) { return [p[0] + q.u, p[1] + q.v]; })); }); });
     var g = PMt.relevo(function (x, y, z) { return fund.conta(-x, y, -z); }, L, fund.zMax, { larg: hm * 0.2, alt: hm * 0.11, passo: hm * 0.45 }); if (g.idx.length) poeFundido(mf, g, C, mul(d, -1), fr, mul(zz, -1));
   }
   /* o colar do corpo: dois aros com o friso entre eles, a borda de cima chanfrada (foto da ficha) */
@@ -2664,13 +2674,76 @@
       varrer(ma, reta(F, mul(d, sg)), escala([[0, 0], [0, rF], [n8, rF], [n8 + 0.6, rA * 0.97], [folga + Lb - 3.4, rA * 0.97], [folga + Lb - 2.8, rA], [folga + Lb - 0.6, rA], [folga + Lb, rA * 0.97], [folga + Lb, 0]]), segs, false);
     });
   }
+  /* ---------- ACABAMENTO DocolBase: canopla, pino e volante em estrela (28/12/2026) ----------
+     Saía um CONE com um DISCO por cima. A peça é a da pág. 44 do Catálogo Geral Docol ("Acabamento para registro DocolBase"), com duas fichas: 00501906 (1/2", 3/4" e 1") e
+     00502106 (1 1/4" e 1 1/2"). Cotado: Ø da canopla, 40 de altura, projeção total T e Ø 57 do volante. O resto é lido no desenho (vetor da página, em mm): a aba reta, a saia
+     CÔNCAVA, o rebaixo do topo, o pino, a emenda e o parafuso dele, e a estrela de três pontas de 10 de espessura. DN fora da ficha: a peça maior, a conferir. */
+  var ACAB_DOCOL = [   // hid:ok cotas da ficha Docol (mm) — produto, não norma
+    { dns: [20, 25, 32], cod: "00501906", D: 58, H: 40, T: 64.9, V: 57, saia: [[4.7, 28.5], [8, 26.1], [11.5, 23.8], [18.2, 19.9], [26.6, 15.7], [33, 12.9], [38.6, 10.6]], emenda: 46.3, parafuso: 49.3 },
+    { dns: [40, 50], cod: "00502106", D: 68, H: 40, T: 67.6, V: 57, saia: [[4.6, 33.5], [8, 30.6], [11.8, 27.9], [18.4, 23.6], [26.7, 18.4], [33, 14.4], [38.7, 10.9]], emenda: 49.1, parafuso: 52.1 }];
+  var FORMA_ACAB = { aba: 3.4, pino: 6.65, espVolante: 10, pontaMeia: 3.65, ventre: 8.4, quina: 1.5, furo: 8.6, rebaixo: 5, sobraHaste: 16.3, giro: 0.36 };   /* mm (giro em rad): lidos no desenho; `ventre` (o meio do arco entre duas pontas), pela foto */
+  function acabamentoDe(dn) { var i; for (i = 0; i < ACAB_DOCOL.length; i++) if (ACAB_DOCOL[i].dns.indexOf(+dn) >= 0) return ACAB_DOCOL[i]; return ACAB_DOCOL[+dn > 32 ? 1 : 0]; }
+  function cotaAcabamento(cot, dn, h) {
+    var A = acabamentoDe(dn), fora = A.dns.indexOf(+dn) < 0;
+    cot.acabamento = { codigo: A.cod, canopla: A.D, alturaCanopla: A.H, projecao: A.T, volante: A.V, fonte: "Docol, Catálogo Geral, pág. 44 — Acabamento para registro DocolBase" }; if (fora) cot.acabamento.aConferir = "o acabamento da ficha vai até 1 1/2\"";
+    cot.canopla = h; cot.topoHaste = Math.round((h + A.T) * 10) / 10; if (cot.corpo) cot.altura = Math.round((h + A.T + cot.corpo / 2) * 10) / 10; if (cot.divergencia) delete cot.divergencia;
+    return cot;
+  }
+  /* o contorno do volante (mm, no plano da parede): três pontas chatas ligadas por arcos côncavos. n = passos de cada arco */
+  function contornoEstrela(R, w, ventre, n) {
+    var am = Math.PI / 3 - Math.atan2(w, R), rc = Math.sqrt(R * R + w * w), fx = rc * Math.cos(am), fy = rc * Math.sin(am), s = fx - ventre, ra = (fy * fy + s * s) / (2 * s), cx = ventre + ra, ab = Math.asin(Math.min(1, fy / ra)), P = [], k, i;
+    for (k = 0; k < 3; k++) { var b = Math.PI / 3 + k * 2 * Math.PI / 3, cb = Math.cos(b), sb = Math.sin(b); for (i = 0; i <= n; i++) { var t = -ab + 2 * ab * i / n, x = cx - ra * Math.cos(t), y = ra * Math.sin(t); P.push([x * cb - y * sb, x * sb + y * cb]); } }
+    return P;
+  }
+  /* placa de contorno estrelado com as quinas boleadas: anéis recuados para dentro (quarto de volta de raio r). O arco sai liso e a ponta chata, viva */
+  function placaBoleada(m, O, u, w, eixo, P, e, r, passos, vivo) {
+    var n = P.length, N = [], i, j, k, niv = [];
+    function un(x, y) { var L = Math.sqrt(x * x + y * y) || 1; return [x / L, y / L]; }
+    var F = P.map(function (p, q) { var s = P[(q + 1) % n]; return un(s[1] - p[1], p[0] - s[0]); });
+    for (i = 0; i < n; i++) { var f0 = F[(i + n - 1) % n], f1 = F[i], b = un(f0[0] + f1[0], f0[1] + f1[1]), c = Math.max(0.5, b[0] * f0[0] + b[1] * f0[1]); N.push({ d: [b[0] / c, b[1] / c], a: f0, b: f1, v: f0[0] * f1[0] + f0[1] * f1[1] < vivo, m: b }); }
+    for (k = 0; k <= passos; k++) { var a = Math.PI / 2 * k / passos; niv.push([r * (1 - Math.cos(a)), r * (1 - Math.sin(a)), -Math.cos(a), Math.sin(a)]); }
+    for (k = passos; k >= 0; k--) niv.push([e - niv[k][0], niv[k][1], -niv[k][2], niv[k][3]]);
+    function pt(p, z) { return add(O, add(mul(eixo, z * MM), add(mul(u, p[0] * MM), mul(w, p[1] * MM)))); }
+    function dir(q, s, c) { return add(mul(eixo, s), mul(add(mul(u, q[0]), mul(w, q[1])), c)); }
+    m.abrir();
+    var A = niv.map(function (v) { return N.map(function (q, i) { var p = pt([P[i][0] - q.d[0] * v[1], P[i][1] - q.d[1] * v[1]], v[0]); return q.v ? [m.v(p, dir(q.a, v[2], v[3])), m.v(p, dir(q.b, v[2], v[3]))] : (p = m.v(p, dir(q.m, v[2], v[3])), [p, p]); }); });
+    for (k = 0; k + 1 < A.length; k++) for (i = 0; i < n; i++) { j = (i + 1) % n; m.t(A[k][i][1], A[k][j][0], A[k + 1][j][0]); m.t(A[k][i][1], A[k + 1][j][0], A[k + 1][i][1]); }
+    var c0 = m.v(O, mul(eixo, -1)), c1 = m.v(add(O, mul(eixo, e * MM)), eixo), z = A.length - 1;
+    for (i = 0; i < n; i++) { j = (i + 1) % n; m.t(c0, A[0][j][0], A[0][i][1]); m.t(c1, A[z][i][1], A[z][j][0]); }
+    m.fechar();
+  }
+  function acabamentoDocol(C, d, fr, h, dn, lod) {
+    var A = acabamentoDe(dn), F = FORMA_ACAB, longe = lod === "longe", medio = lod === "medio", fino = lod === "icone", mc = new Malha(), mv = new Malha(), ms = new Malha(), sg = longe ? 14 : medio ? 20 : fino ? 64 : 28, sp = longe ? 8 : fino ? 32 : 18;
+    var O = add(C, mul(fr, h * MM)), R0 = A.D / 2, S = fino ? A.saia : A.saia.filter(function (q, i) { return i % 2 === 0; }), L = A.T - F.espVolante, zz = nrmz(cross(d, fr)), top = S[S.length - 1], rP = F.pino;
+    function eixoFr(z) { return add(O, mul(fr, z * MM)); }
+    /* canopla: chapa cromada OCA (a boca encosta na parede), com o rebaixo por onde o pino entra */
+    var lado = [[0, R0 - 1.3], [0, R0], [F.aba, R0], [F.aba + 0.55, R0 - 0.14]].concat(S, [[A.H - 0.5, top[1] - 0.75], [A.H, top[1] - 1.7], [A.H, F.furo], [A.H - F.rebaixo, F.furo]]);
+    lado = lado.map(function (q, i) {   /* a saia côncava sai lisa: a normal de cada ponto de dentro dela é a média dos dois trechos */
+      if (i < 5 || i > 2 + S.length) return q;
+      var a = lado[i - 1], b = lado[i + 1], x1 = -(q[1] - a[1]), y1 = q[0] - a[0], l1 = Math.sqrt(x1 * x1 + y1 * y1), x2 = -(b[1] - q[1]), y2 = b[0] - q[0], l2 = Math.sqrt(x2 * x2 + y2 * y2), nx = x1 / l1 + x2 / l2, ny = y1 / l1 + y2 / l2, ln = Math.sqrt(nx * nx + ny * ny);
+      return [q[0], q[1], nx / ln, ny / ln];
+    });
+    varrer(mc, reta(O, fr), escala(lado.concat([[A.H - F.rebaixo, rP * 0.7], [A.H - F.rebaixo - 1.2, rP * 0.7], [F.aba + 1, R0 - 2.2]])), sg, true);
+    /* pino: a luva da canopla e o cubo do volante, com a emenda entre os dois. Acetinado como o volante (na foto ele é claro; no espelho da canopla saía preto) */
+    var z0 = A.H - F.rebaixo + 0.1; varrer(mv, reta(eixoFr(z0), fr), escala([[0, 0], [0, rP], [A.emenda - z0 - 0.35, rP], [A.emenda - z0, rP - 0.35], [A.emenda - z0 + 0.35, rP], [L - z0 + 0.3, rP * 1.015], [L - z0 + 0.3, 0]]), sp, false);
+    if (!longe) varrer(ms, reta(add(eixoFr(A.parafuso), mul(zz, -(rP - 0.7) * MM)), mul(zz, -1)), escala([[0, 0], [0, 2.1], [0.75, 2.1], [0.75, 0]]), 12, false);   /* o parafuso allen que prende o volante no cubo */
+    var Re = Math.sqrt(A.V * A.V / 4 - F.pontaMeia * F.pontaMeia), P = contornoEstrela(Re, F.pontaMeia, F.ventre, longe ? 5 : medio ? 8 : fino ? 20 : 12), cg = Math.cos(F.giro), sn = Math.sin(F.giro);
+    var u = add(mul(d, cg), mul(zz, sn)), w = cross(fr, u); placaBoleada(mv, eixoFr(L), u, w, fr, P, F.espVolante, F.quina, longe ? 1 : fino ? 4 : 2, 0.8);
+    /* por dentro da canopla é escuro; no rebaixo do topo, a sombra leve da foto; e a emenda do pino, um risco */
+    if (!longe) [mc, mv].forEach(function (m, qual) { for (var i = 0; i < m.pos.length / 3; i++) { var p = sub([m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]], O), z = dot(p, fr) / MM, r = Math.sqrt(Math.max(0, dot(p, p) / MM / MM - z * z)), nm = [m.nrm[i * 3], m.nrm[i * 3 + 1], m.nrm[i * 3 + 2]], nr = dot(nm, p) - dot(nm, fr) * z * MM;
+      if (qual) sombreia(m, i, z < z0 + 0.2 ? 0.5 : Math.abs(z - A.emenda) < 0.1 && r < rP - 0.2 ? 0.7 : 0);
+      else sombreia(m, i, z > 1 && z < A.H - F.rebaixo - 0.5 ? (nr < -1e-9 ? 1 : 0) : z > 1 && z < A.H - F.rebaixo + 0.2 && r < F.furo + 0.1 ? 0.6 : 0); } });
+    fechaSombra(mv);
+    fechaSombra(mc);
+    var out = [cascaSaida(mc, "cromado"), cascaSaida(mv, "cromadoAcetinado")]; if (ms.idx.length) out.push(cascaSaida(ms, "fenda")); return out;
+  }
   /* o registro COM ACABAMENTO: o corpo é a base de embutir da ficha (latão fundido, sextavado, anel roscado); a canopla e o volante cromados ficam os de quem chama */
   function comBaseDocol(r, a, o, C, d, fr) {
     var b = registroDocol(a.acessorio === "registro_gaveta" ? "gaveta_base" : "pressao_base", a, { lod: o.lod, coberto: true }, C, d, fr);
-    /* o castelo da base fica no MEIO da peça: a família medida trazia a canopla 7 mm fora do centro e ela saía do lado do anel roscado */
-    var mn = Infinity, mx = -Infinity, cromo = r.partes.filter(function (p) { return p.papel !== "latao" && p.papel !== "marca"; }), i, v;
-    cromo.forEach(function (p) { if (p.papel === "cromado") for (i = 0; i < p.malha.pos.length; i += 3) { v = (p.malha.pos[i] - C[0]) * d[0] + (p.malha.pos[i + 1] - C[1]) * d[1] + (p.malha.pos[i + 2] - C[2]) * d[2]; if (v < mn) mn = v; if (v > mx) mx = v; } });
-    if (mx > mn && Math.abs(mx + mn) > 1e-5) cromo.forEach(function (p) { for (i = 0; i < p.malha.pos.length; i++) p.malha.pos[i] -= d[i % 3] * (mx + mn) / 2; });
+    /* ⚠ o acabamento é o da FICHA (pág. 44, "Acabamento para registro DocolBase": serve à base de gaveta e à de pressão), no lugar da canopla medida em outra família e da cruzeta
+       desenhada de memória; e fica no MEIO da peça: a família medida trazia a canopla 7 mm fora do centro e ela saía do lado do anel roscado */
+    var cromo = r.partes.filter(function (p) { return p.papel !== "latao" && p.papel !== "marca"; });
+    if (r.medida) { var tb = (((dados().pecas || {}).registro || {})[a.acessorio] || {})[String(a.dn)], hT = tb ? tb.altura - tb.corpo / 2 : b.cotas.topoHaste, hc = o.canopla > 0 ? o.canopla : Math.max(hT * 0.55, hT - 32); cromo = acabamentoDocol(C, d, fr, hc, a.dn, o.lod); r.cotas = cotaAcabamento(r.cotas || {}, a.dn, hc); }
     r.partes = b.partes.concat(cromo);
     if (r.cotas) { r.cotas.corpo = b.cotas.corpo; r.cotas.fonteCorpo = b.cotas.fonte; }
     return r;
@@ -2734,6 +2807,138 @@
                       aConferir: e !== 1 ? "DN fora da ficha: proporção do DN " + k : "degraus do castelo, filetes e gomos em proporção da foto (a ficha cota face a face, alturas e volante)" } };
   }
 
+  /* ---------- VÁLVULAS DE RETENÇÃO DE BRONZE: horizontal, vertical e de pé com crivo (28/12/2026) ----------
+     O traçado punha um cilindro com tampa sextavada na horizontal, a MESMA peça deitada na vertical e um registro de gaveta com volante no lugar da de pé com crivo. Agora
+     é a peça do Catálogo Geral Docol: pág. 247 (horizontal), 248 (vertical) e 249 (sucção, de pé com crivo); fotos img/hid-fotos/docol-valvula-retencao-*.jpg. Cotas da ficha (mm):
+       horizontal  A entre faces do sextavado · B comprimento · C altura total · D Ø dos discos da tampa
+       vertical    A Ø do bojo · B comprimento · C entre faces do oitavado
+       de pé       A Ø do bojo · B comprimento (com o crivo) · C entre faces do oitavado
+     O resto (onde o bojo começa e acaba, discos, parafuso do eixo, janelas do crivo) é lido no DESENHO da ficha, em fração da cota: FORMA_RET.
+     ⚠ a retenção só passa num sentido: `dir` do tubo vai da entrada para a saída, a seta gravada aponta para ele, e o crivo fica na ENTRADA. */
+  var RETENCAO_DOCOL = {   // hid:ok cotas da ficha Docol (mm) — produto, não norma
+    horizontal: { 20: { A: 27, B: 64, C: 57, D: 33 }, 25: { A: 32, B: 68, C: 63, D: 39 }, 32: { A: 41, B: 87, C: 79, D: 44 }, 40: { A: 51, B: 97, C: 94, D: 52 }, 50: { A: 60, B: 110, C: 109, D: 58 },
+      60: { A: 70, B: 130, C: 125, D: 79 }, 75: { A: 86, B: 155, C: 154, D: 100 }, 85: { A: 100, B: 176, C: 169, D: 118 }, 110: { A: 128, B: 210, C: 198, D: 139 }, pag: 247, nome: "Válvula de Retenção Horizontal" },
+    vertical: { 25: { A: 34, B: 54, C: 30 }, 32: { A: 43, B: 67, C: 38 }, 40: { A: 56, B: 74, C: 48 }, 50: { A: 65, B: 80, C: 54 }, 60: { A: 80, B: 110, C: 68 }, 75: { A: 102, B: 106, C: 86 },
+      85: { A: 122, B: 118, C: 98 }, 110: { A: 156, B: 154, C: 122 }, pag: 248, nome: "Válvula de Retenção Vertical" },
+    pe_crivo: { 25: { A: 34, B: 66, C: 30 }, 32: { A: 43, B: 86, C: 38 }, 40: { A: 56, B: 96, C: 48 }, 50: { A: 65, B: 107, C: 54 }, 60: { A: 80, B: 125, C: 68 }, 75: { A: 102, B: 142, C: 86 },
+      85: { A: 122, B: 174, C: 98 }, 110: { A: 156, B: 220, C: 122 }, pag: 249, nome: "Válvula de Sucção (de pé com crivo)" }
+  };
+  /* frações lidas no desenho. horizontal: ponta × B · ventre (o fundo do corpo) × C · pescoço × meia face · alturas do eixo ao topo da tampa (0 a 1) · torre, sextavado × D/2 · parafuso do eixo × B e altura.
+     vertical e de pé: alturas ao longo do comprimento (0 = saída, em cima; 1 = entrada) · raios × meia cota */
+  var FORMA_RET = {
+    horizontal: { ponta: 0.2, ventre: 0.271, pescoco: 0.86, torre: 0.93, raiz: 0.29, disco0: 0.535, disco1: 0.645, disco2: 0.665, disco3: 0.772, sext0: 0.795, sext: 0.829, eixoX: 0.2254, eixoY: 0.385, eixoR: 0.08, eixoPino: 0.064 },
+    vertical: { oit: 0.2, bojo0: 0.29, bojo1: 0.46, cinta0: 0.575, cinta1: 0.672, junta: 0.694, oit2: 0.724, cinta: 0.98 },
+    pe_crivo: { oit: 0.155, bojo0: 0.24, bojo1: 0.353, cinta0: 0.443, cinta1: 0.511, junta: 0.527, aba: 0.555, abaR: 0.93, cesto0: 0.58, cestoR: 0.767, cinta: 0.99, linhas: 5, colunas: 5, janela0: 0.629, passo: 0.074, janelaH: 0.044, janelaA: 31 }   /* altura e largura da janela pela FOTO (a linha do desenho, fina, dava 0,037 e 29,4°) */
+  };
+  /* O CRIVO: cano de parede e, fechado no fundo, com linhas × colunas de janelas. Tudo numa casca só (a parede das janelas incluída): volume e corte saem certos. z0 = começo do cesto; alturas ao longo de `eixo` (mm) */
+  function crivo(m, O, eixo, ref, R, e, z0, z1, J, nA) {
+    var i0 = m.pos.length / 3, u = nrmz(sub(ref, mul(eixo, dot(ref, eixo)))), w = cross(eixo, u), Z = [z0], i, j, k, meia = J.meia * Math.PI / 180, A = [], cheio = [], pa = 2 * Math.PI / J.colunas, nv = Math.max(1, Math.round(nA / J.colunas / 2)), ri = R - e, zf = z1 - e;
+    for (i = 0; i < J.linhas; i++) Z.push(J.z[i] - J.h / 2, J.z[i] + J.h / 2); Z.push(zf);
+    var dq = J.h * 0.42 / R;   /* a ponta da janela é redonda (fresa): a última fatia fecha para o meio dela */
+    for (j = 0; j < J.colunas; j++) { var cj = (j + 0.5) * pa; A.push([cj - meia, true, 0.3]); for (k = 0; k < nv; k++) A.push([cj - meia + dq + 2 * (meia - dq) * k / Math.max(1, nv - 1), true, 1]); A.push([cj + meia, false, 0.3]); A.push([cj + pa / 2, false, 1]); }
+    var n = A.length, nz = Z.length;
+    function zt(ia, iz) { var f = A[(ia + n) % n][2], z = Z[iz]; if (f === 1 || iz < 1 || iz > nz - 2) return z; var c = J.z[(iz - 1) >> 1]; return c + (z - c) * f; }
+    function pt(a, r, z) { return add(O, add(mul(eixo, z * MM), add(mul(u, Math.cos(a) * r * MM), mul(w, Math.sin(a) * r * MM)))); }
+    function nr(a, s) { return add(mul(u, Math.cos(a) * s), mul(w, Math.sin(a) * s)); }
+    function q4(p0, p1, p2, p3, n0, n1, n2, n3) { var a = m.v(p0, n0), b = m.v(p1, n1), c = m.v(p2, n2), d0 = m.v(p3, n3); m.t(a, b, c); m.t(a, c, d0); }
+    function vazio(ia, iz) { return iz > 0 && iz < nz - 2 && iz % 2 === 1 && A[(ia + n) % n][1]; }
+    m.abrir();
+    for (j = 0; j < n; j++) {
+      var a0 = A[j][0], a1 = j + 1 < n ? A[j + 1][0] : A[0][0] + 2 * Math.PI, o0 = nr(a0, 1), o1 = nr(a1, 1), d0 = nr(a0, -1), d1 = nr(a1, -1), nm = nr((a0 + a1) / 2, 1);
+      for (i = 0; i < nz - 1; i++) {
+        var za0 = zt(j, i), zb0 = zt(j, i + 1), za1 = zt(j + 1, i), zb1 = zt(j + 1, i + 1); if (vazio(j, i)) {
+          /* as paredes da janela: as duas pontas, só na divisa com o cheio, e as de cima e de baixo */
+          if (!vazio(j - 1, i)) { var t0 = nr(a0 + Math.PI / 2, 1); q4(pt(a0, R, za0), pt(a0, ri, za0), pt(a0, ri, zb0), pt(a0, R, zb0), t0, t0, t0, t0); }
+          if (!vazio(j + 1, i)) { var t1 = nr(a1 - Math.PI / 2, 1); q4(pt(a1, ri, za1), pt(a1, R, za1), pt(a1, R, zb1), pt(a1, ri, zb1), t1, t1, t1, t1); }
+          var ne = mul(eixo, -1); q4(pt(a0, ri, za0), pt(a0, R, za0), pt(a1, R, za1), pt(a1, ri, za1), eixo, eixo, eixo, eixo); q4(pt(a0, R, zb0), pt(a0, ri, zb0), pt(a1, ri, zb1), pt(a1, R, zb1), ne, ne, ne, ne);
+          continue;
+        }
+        q4(pt(a0, R, za0), pt(a1, R, za1), pt(a1, R, zb1), pt(a0, R, zb0), o0, o1, o1, o0); q4(pt(a1, ri, za1), pt(a0, ri, za0), pt(a0, ri, zb0), pt(a1, ri, zb1), d1, d0, d0, d1);
+      }
+      /* fundo: a quina arredondada, o lado de fora e o de dentro; e a borda de cima, que entra na aba */
+      var zq = z1 - e * 0.45, rq = R - e * 0.45, nq = nrmz(add(nm, eixo)); q4(pt(a0, R, zf), pt(a1, R, zf), pt(a1, R, zq), pt(a0, R, zq), o0, o1, o1, o0); q4(pt(a0, R, zq), pt(a1, R, zq), pt(a1, rq, z1), pt(a0, rq, z1), nq, nq, nq, nq);
+      var c0 = m.v(pt(0, 0, z1), eixo); m.t(c0, m.v(pt(a0, rq, z1), eixo), m.v(pt(a1, rq, z1), eixo)); var me = mul(eixo, -1), c1 = m.v(pt(0, 0, zf), me); m.t(c1, m.v(pt(a1, ri, zf), me), m.v(pt(a0, ri, zf), me));
+      q4(pt(a0, ri, z0), pt(a1, ri, z0), pt(a1, R, z0), pt(a0, R, z0), me, me, me, me);
+    }
+    m.fechar();
+    /* por dentro o cesto é um copo quase fechado: escuro na foto. Devolve os vértices de dentro para a sombra de contato */
+    var dentro = [], nTot = m.pos.length / 3; for (i = i0; i < nTot; i++) { var x = [m.pos[i * 3] - O[0], m.pos[i * 3 + 1] - O[1], m.pos[i * 3 + 2] - O[2]], h = dot(x, eixo), rd = sub(x, mul(eixo, h)), nn = [m.nrm[i * 3], m.nrm[i * 3 + 1], m.nrm[i * 3 + 2]]; if (dot(rd, nn) < -1e-6 || (dot(nn, eixo) < -0.9 && dot(rd, rd) < ri * ri * MM * MM * 1.001 && h > (z1 - e * 1.5) * MM)) dentro.push([i, 1]);
+      else if (h > (z0 + 1) * MM && h < (zf - 0.5) * MM && dot(rd, nn) < 0.3 * Math.sqrt(dot(rd, rd))) dentro.push([i, 0.88]); }   /* as paredes das janelas: na foto só a face de fora do cesto pega luz */
+    return dentro;
+  }
+  /* a cota da ficha no DN pedido; fora da ficha, a do DN mais perto na escala do tubo (a conferir) */
+  function daFicha(T, dn) {
+    var ks = Object.keys(T).filter(function (q) { return +q > 0; }).map(Number).sort(function (a, b) { return a - b; }), k = ks.filter(function (q) { return q >= dn - 0.5; })[0] || ks[ks.length - 1], e = T[dn] ? 1 : dn / k, K = {}, x;
+    for (x in T[k]) K[x] = T[k][x] * e; return { K: K, e: e, k: k };
+  }
+  function retencaoDocol(a, o, C, d, fr) {
+    var dn = +a.dn || 25, tipo = a.variante === "pe_crivo" ? "pe_crivo" : Math.abs(d[1]) > 0.9 ? "vertical" : "horizontal", T = RETENCAO_DOCOL[tipo], fi = daFicha(T, dn), K = fi.K, V = FORMA_RET[tipo], PMt = dep("HidPecaMotor", "./hidpecamotor.js");
+    var longe = o.lod === "longe" || !PMt, ico = o.lod === "icone", segs = longe ? 10 : ico ? 48 : o.lod === "medio" ? 18 : 24, mf = new Malha(), mu = new Malha(), mj = new Malha(), ma = new Malha(), ct = longe ? 0 : 0.5;
+    var Lff = num(a.comprimento, 0) > 0 ? num(a.comprimento, 0) / MM : K.B, B = K.B, h = B / 2, partes, rI, topo, i, escuro = null;
+    function em(p, z, e2) { return add(p, mul(e2, z * MM)); }
+    if (tipo === "horizontal") {
+      if (Math.abs(d[1]) < 0.9) fr = nrmz(sub([0, 1, 0], mul(d, d[1])));   /* a tampa fica PARA CIMA: a portinhola fecha com o peso dela */
+      var zz = cross(d, fr), rA = K.A / 2, rN = rA * V.pescoco, rb = Math.max(K.C * V.ventre, rN * 1.03), S = K.C - Math.max(rb, rA), rT = K.D / 2 * V.torre, Lp = B * V.ponta, xE = -B * V.eixoX, yE = S * V.eixoY, rP = B * V.eixoR, e0 = h - Lp + 0.8; topo = S; rI = Math.min(ROSCA_INT[dn] || rA * 0.84, rA * 0.86);
+      /* S = do eixo ao topo: a altura C da ficha conta do ponto mais baixo, que nas de 3" e 4" é o sextavado da ponta e não o ventre */
+      var rk = rA * V.raiz, zB = K.D / 2 * 1.0, R2 = (e0 * e0 + (rb - rN) * (rb - rN)) / (2 * (rb - rN));   /* R2 = raio do arco do ventre no comprimento */
+      var conta = function (x, y, z) {
+        var r = Math.sqrt(y * y + z * z), ax = Math.min(Math.abs(x), e0), rx = rb - R2 + Math.sqrt(Math.max(0, R2 * R2 - ax * ax)), c = Math.max(r - rx, Math.abs(x) - e0), t = PMt.cilindro(y - S * V.disco0 / 2 - 0.4, Math.sqrt(x * x + z * z), S * V.disco0 / 2 + 0.4, rT, 0.4);
+        var s = PMt.junta(c, t, rk), px = x - xE, py = y - yE; return PMt.junta(s, PMt.cilindro(z + zB / 2, Math.sqrt(px * px + py * py), zB / 2, rP, 0.6), rk * 0.5);
+      };
+      if (!longe) {
+        var ps = rA * (ico ? 0.075 : o.lod === "medio" ? PASSO_EMBUTIDO : PASSO_FUNDIDO), fo = Math.max(3, ps * 0.8), R = Math.max(rb, rT, zB) + fo, g = PMt.fundido(conta, [-e0 - fo, -rb - fo, -R, e0 + fo, S * V.disco0 + fo, R], ps, pontas(ico ? "icone" : "", e0, e0, rA)); poeFundido(mf, g, C, d, fr, zz);
+      } else { varrer(mf, reta(em(C, -e0, d), d), escala([[0, 0], [0, rN], [e0, rb], [2 * e0, rN], [2 * e0, 0]]), segs, false); varrer(mf, reta(C, fr), escala([[0, 0], [0, rT], [S * V.disco0, rT], [S * V.disco0, 0]]), segs, false); }
+      [1, -1].forEach(function (sg) { bolsaRoscada(mf, mu, em(C, sg * h, d), mul(d, -sg), rA / Math.cos(Math.PI / 6) / FORMA_REG.ponta.quina, Lp / FORMA_REG.ponta.aro, rI, segs, longe, 6, ico ? Lp * 1.7 : 0, ico, faseFace(mul(d, -sg), fr, 6), 0.16, true); });
+      /* os dois discos usinados com a fresta da junta, o cone e o sextavado da tampa */
+      var y0 = S * V.disco0, y1 = S * V.disco1, y2 = S * V.disco2, y3 = S * V.disco3, y4 = S * V.sext0, rD = K.D / 2;
+      varrer(mu, reta(em(C, y0 - 0.3, fr), fr), escala([[0, 0], [0, rD * 0.985], [0.5, rD], [y1 - y0 + 0.1, rD], [y1 - y0 + 0.3, rD * 0.99], [y1 - y0 + 0.3, 0]]), segs, false);
+      varrer(mj, reta(em(C, y1 - 0.1, fr), fr), escala([[0, 0], [0, rD * 0.93], [y2 - y1 + 0.2, rD * 0.93], [y2 - y1 + 0.2, 0]]), segs, false);
+      varrer(mu, reta(em(C, y2, fr), fr), escala([[0, 0], [0, rD], [(y3 - y2) * 0.45, rD], [(y3 - y2) * 0.45, 0]]), segs, false);   /* a cinta usinada do disco de cima; daí para cima é fundição áspera */
+      varrer(mf, reta(em(C, y2 + (y3 - y2) * 0.43, fr), fr), escala([[0, 0], [0, rD * 0.998], [(y3 - y2) * 0.32, rD * 0.99], [(y3 - y2) * 0.52, rD * 0.94], [(y3 - y2) * 0.6, rD * 0.86], [y4 - y2 - (y3 - y2) * 0.4, rD * V.sext * 0.92], [y4 - y2 - (y3 - y2) * 0.4, 0]]), segs, false);
+      facetado(mf, em(C, y3 + (y4 - y3) * 0.3, fr), fr, [[0, 0], [0, rD * V.sext], [(S - y4) * 0.94, rD * V.sext * 0.97], [S - y3 - (y4 - y3) * 0.3, rD * V.sext * 0.88], [S - y3 - (y4 - y3) * 0.3, 0]], 6, faseFace(fr, d, 6), ct * 0.35, ico);
+      /* o parafuso do eixo da portinhola: a face usinada do ressalto e a cabeça sextavada, no lado da entrada */
+      var Pe = add(add(em(C, xE, d), mul(fr, yE * MM)), mul(zz, -zB * MM)), nz = mul(zz, -1); varrer(mu, reta(em(Pe, -0.6, nz), nz), escala([[0, 0], [0, rP * 0.98], [1.1, rP * 0.98], [1.4, rP * 0.9], [1.4, 0]]), longe ? 8 : segs, false);
+      facetado(mu, em(Pe, 0.8, nz), nz, [[0, 0], [0, B * V.eixoPino], [B * 0.05, B * V.eixoPino], [B * 0.062, B * V.eixoPino * 0.86], [B * 0.062, 0]], 6, faseFace(nz, fr, 6), ct, ico);
+      if (!longe && (ico || o.lod === "perto") && fi.e === 1) {
+        var hL = rA * 0.44, it = [{ linhas: setaVazada(rA * 1.15, rA * 0.4), h: hL, u: 0, v: rA * 0.12 }]; if (BITOLA[dn]) it.push({ b: BITOLA[dn], h: rA * 0.72, u: 0, v: Math.min(yE, S * 0.36) }); gravaFundido(mf, { conta: conta, zMax: R }, it, C, d, fr);
+      }
+    } else {
+      /* ⚠ o furo da rosca da saída vai além do oitavado (na foto é fundo e escuro): o corpo começa em anel (rf), não em disco, senão ele tampava a rosca no meio */
+      /* vertical e de pé: peça de revolução no eixo do tubo, oitavado na saída. A malha é lançada da SAÍDA (0) para a ENTRADA (B). ⚠ a de pé prende na ponta do tubo: a face roscada fica onde o tubo da saída termina */
+      var ex = mul(d, -1), O = tipo === "pe_crivo" ? em(C, Lff / 2, d) : em(C, h, d), rM = K.A / 2, rO = K.C / 2, rq = rO / Math.cos(Math.PI / 8), Lo = B * V.oit; topo = rM; rI = Math.min(ROSCA_INT[dn] || rO * 0.86, rO * 0.88);
+      var fu = longe ? 0 : Lo * 1.5, rf = rI + 0.6 * Math.max(1, rI / 12) + 0.45, pf = longe ? [[Lo * 0.7, 0], [Lo * 0.7, rO * 0.9], [Lo * 0.92, rO]] : [[fu + 0.3, 0], [fu + 0.3, rf], [Lo * 0.7, rf], [Lo * 0.7, Math.max(rf + 0.2, rO * 0.96)], [Lo * 0.92, rO]], nb = longe ? 2 : ico ? 8 : 4, zb0 = B * V.bojo0, zb1 = B * V.bojo1, zc0 = B * V.cinta0, zc1 = B * V.cinta1, rC = rO * V.cinta, t;
+      for (i = 1; i <= nb; i++) { t = i / nb; pf.push([Lo * 0.92 + (zb0 - Lo * 0.92) * (1 - Math.cos(t * Math.PI / 2)) * 0.6 + (zb0 - Lo * 0.92) * 0.4 * t, rO + (rM - rO) * Math.sin(t * Math.PI / 2)]); }
+      for (i = 0; i <= nb; i++) { t = i / nb; pf.push([zb1 + (zc0 - zb1) * (0.75 * t + 0.25 * t * t), rM - (rM - rC) * (1 - Math.cos(t * Math.PI / 2))]); }
+      pf.push([zc1, rC], [zc1, 0]);
+      varrer(mf, reta(O, ex), escala(pf), segs + 6, false);
+      bolsaRoscada(mf, mu, O, ex, rq / FORMA_REG.ponta.quina, Lo / FORMA_REG.ponta.aro, rI, segs, longe, 8, fu, ico, faseFace(ex, fr, 8) + Math.PI / 8, 0.2, true);
+      var rJ = tipo === "vertical" ? rC * 1.03 : (rC + rM * V.abaR) / 2; varrer(mj, reta(em(O, zc1 - 0.1, ex), ex), escala([[0, 0], [0, rJ], [B * V.junta - zc1 + 0.2, rJ], [B * V.junta - zc1 + 0.2, 0]]), segs, false);   /* a junta vermelha entre as duas metades */
+      if (tipo === "vertical") {
+        var z5 = B * V.junta, z6 = B * V.oit2; varrer(mf, reta(em(O, z5, ex), ex), escala([[0, 0], [0, rC * 0.985], [(z6 - z5) * 0.5, rC * 0.97], [z6 - z5 + 0.4, rO * 0.985], [z6 - z5 + 0.4, 0]]), segs, false);
+        bolsaRoscada(mf, mu, em(O, B, ex), d, rq / FORMA_REG.ponta.quina, (B - z6) / FORMA_REG.ponta.aro, rI, segs, longe, 8, 0, ico, faseFace(d, fr, 8) + Math.PI / 8, 0.2, true);
+      } else {
+        var rAb = rM * V.abaR, rCe = rM * V.cestoR, za0 = B * V.junta, za1 = B * V.aba, zc = B * V.cesto0, zs = []; varrer(mf, reta(em(O, za0, ex), ex), escala([[0, 0], [0, rAb * 0.985], [0.4, rAb], [za1 - za0, rAb], [zc - za0 + 0.5, rCe * 1.02], [zc - za0 + 0.5, 0]]), segs, false);
+        for (i = 0; i < V.linhas; i++) zs.push(B * (V.janela0 + V.passo * i));
+        if (longe) varrer(mf, reta(em(O, zc, ex), ex), escala([[0, 0], [0, rCe], [B - zc, rCe], [B - zc, 0]]), segs, false); else escuro = crivo(mf, O, ex, fr, rCe, Math.max(1.6, rCe * 0.13), zc + 0.2, B, { linhas: V.linhas, colunas: V.colunas, z: zs, h: B * V.janelaH, meia: V.janelaA }, ico ? 60 : o.lod === "medio" ? 20 : 30);
+      }
+      if (!longe && (ico || o.lod === "perto") && fi.e === 1) {
+        /* DOCOL em volta do bojo, lido de pé, com a saída para cima */
+        var zM = B * (V.bojo0 + V.bojo1) / 2 - B * 0.004, ladoV = cross(d, fr), hD = rM * 0.29;
+        var g2 = PMt.relevo(function (x, y, z) { return Math.sqrt(x * x + z * z) - rBojo(pf, zM - y); }, PMt.palavra("DOCOL", hD), rM + 4, { larg: hD * 0.2, alt: hD * 0.11, passo: hD * 0.45 });
+        if (g2.idx.length) poeFundido(mf, g2, em(O, zM, ex), ladoV, d, fr);
+      }
+    }
+    if (tipo !== "pe_crivo") { if (a.material === "pvc_soldavel" && !a.base) adaptadoresDoRegistro(ma, C, d, a.dn, h, Lff / 2, (tipo === "horizontal" ? K.A : K.C) / 2, segs); else if (!a.base) niplesDoRegistro(mu, C, d, h, Lff / 2, rI, segs); }
+    if (escuro) escuro.forEach(function (q) { sombreia(mf, q[0], q[1]); }); fechaSombra(mf); fechaSombra(mu);
+    partes = [cascaSaida(mf, "latao_fundido"), cascaSaida(mu, "latao")]; if (mj.idx.length) partes.push(cascaSaida(mj, tipo === "horizontal" ? "anel" : "vedacaoVermelha")); if (ma.idx.length) partes.push(cascaSaida(ma, "adaptador"));
+    return { partes: partes, frente: fr, aConferir: fi.e !== 1, comprimento: Lff * MM,
+             cotas: { origem: "catalogo", fonte: "Docol, Catálogo Geral, pág. " + T.pag + " — " + T.nome, faceAFace: K.B, corpo: tipo === "horizontal" ? K.A : K.A, altura: tipo === "horizontal" ? K.C : K.A, topoHaste: topo, sextavado: tipo === "horizontal" ? K.A : K.C,
+                      aConferir: fi.e !== 1 ? "DN " + dn + " fora da ficha: proporção do DN " + fi.k : "discos, bojo, parafuso do eixo e janelas do crivo lidos no desenho da ficha (ela cota comprimento, altura, bojo e faces)" } };
+  }
+  function rBojo(pf, z) { for (var i = 1; i < pf.length; i++) if (pf[i][0] >= z && pf[i][0] > pf[i - 1][0]) { var t = (z - pf[i - 1][0]) / (pf[i][0] - pf[i - 1][0]); return pf[i - 1][1] + (pf[i][1] - pf[i - 1][1]) * Math.max(0, t); } return 0; }
+  /* a seta do sentido do fluxo como a fundição grava: só o contorno. Aponta para −u do plano da gravação, que é o sentido do tubo (gravaFundido escreve com u ao contrário de d) */
+  function setaVazada(L, h) { var a = -L / 2, b = L / 2, c = a + h * 0.95, t = h * 0.2; return [[[a, 0], [c, h / 2], [c, t], [b, t], [b, -t], [c, -t], [c, -h / 2], [a, 0]]]; }
+
   /* o REGISTRO DE PVC SOLDÁVEL (rodada 3): bolsas soldáveis da ficha do soldável nas pontas, porcas sextavadas, bojo; o
      castelo (base sextavada, colar, coluna, degrau) e a haste com a CHAVE chata; a altura e o bojo da ficha da base
      (registros-base-cotas) quando há; o resto em proporção declarada (aConferir). Com acabamento, a canopla e a cruzeta
@@ -2773,6 +2978,75 @@
     });
     return { partes: [cascaSaida(mc, "corpo"), cascaSaida(ml, "alavanca"), cascaSaida(mw, "alavanca")], frente: fr, aConferir: true, comprimento: Lff * MM,
              cotas: { corpo: rB * 2, altura: Q0 + hH + hC + rise + tk, bolsa: cs.pb, origem: "proporcao", fonte: null, aConferir: "registro de esfera sem família medida neste DN: corpo, porcas e borboleta em proporção do desenho do produto; confira no catálogo" } };
+  }
+  /* ---------- BaseTec: os registros de PVC SOLDÁVEL de 25 (28/12/2026) ----------
+     O de pressão saía com o castelo da base de latão espetado num corpo de PVC, e o "tipo gaveta", com uma porca sextavada e uma chave chata. As peças são as do Catálogo Geral
+     Docol: pág. 232 (00494700, cerâmico 1/2 volta) e pág. 235 (00536100, tipo gaveta 1/4 de volta), brancas, com a haste de latão. Cotados: comprimento B, bolsa de 18,5 no tubo
+     de 25, altura da haste J (e o fim do liso, S), Ø do pescoço e o assento da canopla. O resto é lido no desenho da ficha, em mm:
+       corpo   anéis ovais [altura, meio eixo ao longo do tubo, meio eixo de través] · torno: [altura, raio] do pescoço para cima.
+     ⚠ a peça é mais comprida que o vão da rede (25 + 1,4 DE): o tubo entra na bolsa, como na obra, e o vão continua mandando em onde ele termina. */
+  var BASETEC = {   // hid:ok cotas da ficha Docol (mm) — produto, não norma
+    registro_pressao: { B: 88, S: 85, J: 95, rb: 16, pag: 232, cod: "00494700", nome: "Registro BaseTec PVC cerâmico 1/2 volta", haste: 4.8, ponta: 3.9, z0: 69, rosca: [53.6, 68.6, 11.7],
+      meio: 14.3,
+      corpo: [[-14.6, 9, 6], [-14.2, 13, 9], [-12.6, 16.4, 12], [-9.6, 19.2, 14.8], [-5.6, 21.3, 16.8], [-1, 22.6, 17.9], [3, 23.4, 18.3], [10, 24.6, 18.4], [15.5, 24.2, 18.5], [18, 22.6, 18.6], [21, 20.9, 18.8], [25, 19.8, 19.1], [29, 19.4, 19.3], [31, 19.4, 19.4]],
+      torno: [[30.5, 19.4], [31.5, 19.5], [42, 19.5], [42.8, 19.2], [43, 18.7], [43, 18.2], [45.4, 18.2], [46, 17.6], [46, 0]], sext: [45.8, 53.8, 14], marca: [22, 19.2, 0.9] },
+    registro_gaveta: { B: 84, S: 86.5, J: 99, rb: 17.6, pag: 235, cod: "00536100", nome: "Registro tipo gaveta BaseTec PVC 1/4 de volta", haste: 4.9, ponta: 4, z0: 74.5, rosca: null,
+      corpo: [[-23.6, 20, 19.5], [-23.5, 21.5, 21], [-22.6, 22.6, 22.2], [-20, 23.2, 22.9], [-17, 24.3, 23.2], [-14, 25.6, 23.4], [-8, 26.4, 23.6], [0, 26.6, 23.7], [8, 26.4, 23.8], [14, 25.7, 23.9], [18, 24.9, 24], [23, 24.5, 24.2], [28, 24.6, 24.6]],
+      torno: [[27.5, 24.6], [29.4, 24.9], [30.4, 24.6], [30.6, 24], [51.6, 24], [53, 23.4], [53.8, 22], [54, 20], [54, 13.4], [54.4, 12.9], [58, 12.4], [73, 12.2], [74.3, 11.6], [74.8, 10.4], [74.8, 0]], sext: null, marca: [21, 24.4, 0.75] }
+  };
+  /* anéis ovais empilhados em `fr`, com a normal pela inclinação dos dois trechos vizinhos (o corpo de PVC é todo adoçado) */
+  function aneisOvais(m, C, d, fr, L, segs) {
+    var w = cross(fr, d), n = L.length, ant = -1, k, j, t;
+    function un(q) { var l = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) || 1; return [q[0] / l, q[1] / l, q[2] / l]; }
+    var T = L.map(function (q, i) { var a = i ? un([q[0] - L[i - 1][0], q[1] - L[i - 1][1], q[2] - L[i - 1][2]]) : null, b = i < n - 1 ? un([L[i + 1][0] - q[0], L[i + 1][1] - q[1], L[i + 1][2] - q[2]]) : a; a = a || b; return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; });
+    m.abrir();
+    var c0 = m.v(add(C, mul(fr, L[0][0] * MM)), mul(fr, -1));
+    for (k = 0; k < n; k++) {
+      var q = L[k], v0 = m.pos.length / 3;
+      for (j = 0; j < segs; j++) { t = 2 * Math.PI * j / segs; var co = Math.cos(t), se = Math.sin(t); m.v(add(C, add(mul(fr, q[0] * MM), add(mul(d, q[1] * co * MM), mul(w, q[2] * se * MM)))), nrmz(add(add(mul(d, q[2] * co * T[k][0]), mul(w, q[1] * se * T[k][0])), mul(fr, -(T[k][1] * q[2] * co * co + T[k][2] * q[1] * se * se))))); }
+      for (j = 0; j < segs; j++) { var j2 = (j + 1) % segs; if (!k) m.t(c0, v0 + j2, v0 + j); else { m.t(ant + j, ant + j2, v0 + j2); m.t(ant + j, v0 + j2, v0 + j); } }
+      ant = v0;
+    }
+    var c1 = m.v(add(C, mul(fr, L[n - 1][0] * MM)), fr); for (j = 0; j < segs; j++) m.t(c1, ant + j, ant + (j + 1) % segs);
+    m.fechar();
+  }
+  function registroBasetec(a, o, C, d, fr) {
+    var T = BASETEC[a.acessorio], e = num(a.dn, 25) / 25, longe = o.lod === "longe", fino = o.lod === "icone", sg = longe ? 12 : fino ? 48 : o.lod === "medio" ? 20 : 28, mc = new Malha(), mh = new Malha(), h = T.B / 2, i, P2 = [], base = [];
+    var Lff = num(a.comprimento, 0) > 0 ? num(a.comprimento, 0) / MM : T.B * e, zz = cross(d, fr);
+    function E(p) { return p.map(function (q) { return q.map(function (x) { return x * e; }); }); }
+    function eixoFr(z) { return add(C, mul(fr, z * e * MM)); }
+    aneisOvais(mc, C, d, fr, E(longe ? T.corpo.filter(function (q, k) { return k % 2 === 0 || k === T.corpo.length - 1; }) : T.corpo), sg);
+    /* as duas bolsas soldáveis: 18,5 de fundo no Ø do tubo, com a boca quebrada */
+    var L0 = h - 20, n0 = mc.pos.length / 3;
+    [1, -1].forEach(function (s) {
+      varrer(mc, reta(add(C, mul(d, s * L0 * e * MM)), mul(d, s)), escala(E([[0, 0], [0, T.rb - 0.5], [19.2, T.rb - 0.1], [19.8, T.rb - 0.4], [20, T.rb - 0.9], [20, 13.3], [19.4, 12.6], [1.5, 12.5], [1.5, 0]])), sg, false);
+    });
+    if (T.meio) varrer(mc, reta(add(C, mul(d, -(L0 + 0.5) * e * MM)), d), escala(E([[0, 0], [0, T.meio], [2 * L0 + 1, T.meio], [2 * L0 + 1, 0]])), sg, false);   /* o cano corrido entre as bolsas, um degrau abaixo delas */
+    if (!longe) for (i = n0; i < mc.pos.length / 3; i++) { var q = sub([mc.pos[i * 3], mc.pos[i * 3 + 1], mc.pos[i * 3 + 2]], C), x = Math.abs(dot(q, d)) / MM / e, y = add(q, mul(d, -dot(q, d))), r = Math.sqrt(dot(y, y)) / MM / e; if (r < 12.7 && x < h - 0.3) sombreia(mc, i, x < h - 17 ? 0.45 : 0.22); }
+    varrer(mc, reta(C, fr), escala([[T.torno[0][0] * e, 0]].concat(E(T.torno))), sg, false);
+    if (T.sext) facetado(mc, eixoFr(T.sext[0]), fr, E([[0, 0], [0, T.sext[2]], [T.sext[1] - T.sext[0] - 0.8, T.sext[2]], [T.sext[1] - T.sext[0], T.sext[2] * 0.93], [T.sext[1] - T.sext[0], 0]]), 6, 0, longe ? 0 : 0.5, fino);
+    if (T.rosca) {   /* a rosca de plástico do castelo, onde a canopla aperta */
+      var Rr = T.rosca, pf = [[0, 0], [0, Rr[2] * 0.92]]; if (longe) pf.push([0.4, Rr[2]], [Rr[1] - Rr[0], Rr[2]]); else filetes(pf, 0.4, Rr[1] - Rr[0], Rr[2], 0.8, 1.6);
+      pf.push([Rr[1] - Rr[0] + 0.5, Rr[2] * 0.9], [Rr[1] - Rr[0] + 1, Rr[2] * 0.86], [Rr[1] - Rr[0] + 1, 0]); varrer(mc, reta(eixoFr(Rr[0]), fr), escala(E(pf)), sg, false);
+    }
+    /* a haste de latão: o liso e a ponta estriada com o furo do parafuso */
+    varrer(mh, reta(eixoFr(T.z0), fr), escala(E([[0, 0], [0, T.haste], [T.S - T.z0 - 0.5, T.haste], [T.S - T.z0, T.haste * 0.9], [T.S - T.z0 + 1.2, T.ponta * 0.84], [T.S - T.z0 + 1.2, 0]])), longe ? 8 : 24, false);
+    if (longe) varrer(mh, reta(eixoFr(T.S + 1), fr), escala(E([[0, 0], [0, T.ponta], [T.J - T.S - 1, T.ponta], [T.J - T.S - 1, 0]])), 8, false);
+    else {
+      var u = perp(fr), w = cross(fr, u); for (i = 0; i < 32; i++) { var an = Math.PI * i / 16, rr = T.ponta * e * (i % 2 ? 0.86 : 1); P2.push([Math.cos(an) * rr, Math.sin(an) * rr]); base.push(add(eixoFr(T.S + 1), add(mul(u, P2[i][0] * MM), mul(w, P2[i][1] * MM)))); }
+      prismaPoligono(mh, base, mul(fr, (T.J - T.S - 1) * e * MM), P2);
+    }
+    fechaSombra(mc);
+    var partes = [cascaSaida(mc, "corpoBranco"), cascaSaida(mh, "latao")], RL = real();
+    if (RL && !longe && o.lod !== "medio") {   /* "DOCOL" em relevo, da cor do corpo: na foto só a sombra da letra aparece */
+      var hM = 4.4 * e, lM = hM * 3.1, rm = T.marca[1] * e, fx = RL.faixa(eixoFr(T.marca[0]), fr, zz, (rm + 0.25) * MM, -hM / 2 * MM, hM / 2 * MM, lM / rm, 12, 1, null, true), mG = new Malha();
+      mG.pos = fx.pos; mG.nrm = fx.nrm; mG.idx = fx.idx; mG.uv = fx.uv; mG.cascas = []; partes.push({ papel: "marca", malha: mG, texto: "DOCOL", aspecto: lM / hM, cor: "#CFD1CF" });
+    }
+    if (!a.base && Lff > T.B * e + 0.5) {   /* a peça mais curta que o vão (DN 20): os tocos do tubo fecham, senão o registro ficava solto no ar */
+      var mt = new Malha(); [1, -1].forEach(function (s) { varrer(mt, reta(add(C, mul(d, s * (h - 17) * e * MM)), mul(d, s)), [[0, 0], [0, 12.45 * e * MM], [(Lff / 2 - (h - 17) * e) * MM, 12.45 * e * MM], [(Lff / 2 - (h - 17) * e) * MM, 0]], longe ? 8 : 20, false); }); partes.push(cascaSaida(mt));
+    }
+    return { partes: partes, frente: fr, aConferir: e !== 1, comprimento: Lff * MM,
+             cotas: { corpo: 2 * T.rb * e, altura: (T.rb + T.J) * e, topoHaste: T.J * e, bolsa: 18.5 * e, faceAFace: T.B * e, origem: "catalogo", fonte: "Docol, Catálogo Geral, pág. " + T.pag + " — " + T.nome + " (" + T.cod + ")", aConferir: e !== 1 ? "a ficha só tem o de 25 mm: proporção do DE" : "curvas do corpo lidas no desenho da ficha" } };
   }
   function registroPvc(a, o, C, d, de, matTubo) {
     var fr = o.frente ? nrmz(pv(o.frente)) : null;
@@ -2944,7 +3218,7 @@
              get tamanho() { return CACHE.m.size; }, get bytes() { return CACHE.bytes; }, get teto() { return CACHE.teto; }, set teto(v) { CACHE.teto = v > 0 ? +v : tetoCache(); }, get despejos() { return CACHE.despejos; }, limpar: function () { zerarCache(); CACHE.acertos = 0; CACHE.faltas = 0; CACHE.despejos = 0; } },
     get garantiaPeca() { return GARANTIA.ligada; }, set garantiaPeca(v) { GARANTIA.ligada = !!v; zerarCache(); },
     get perfisNovos() { return PERFIS_NOVOS.ligado; }, set perfisNovos(v) { PERFIS_NOVOS.ligado = !!v; zerarCache(); },
-    VERSAO: 1, PROP: PROP, JUNTA: JUNTA, APAR: APAR, PAPEL: PAPEL, FORMA_REG: FORMA_REG, FOLGA: FOLGA,
+    VERSAO: 1, PROP: PROP, JUNTA: JUNTA, APAR: APAR, PAPEL: PAPEL, FORMA_REG: FORMA_REG, FORMA_RET: FORMA_RET, RETENCAO_DOCOL: RETENCAO_DOCOL, FOLGA: FOLGA,
     Malha: Malha, varrer: varrer, filete: filete, nervura: nervura, _boca: { daLuva: bocaDaLuva, comMiolo: comMiolo, anel: anelBorracha }, _varrerLento: varrerLento, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,   /* caixaM: a caixa de inspeção de alvenaria (js/hidcigeo.js) */
     cotasTubo: cotasTubo, cotasConexao: cotasConexao, aparencia: aparencia,
     conexaoBruta: conexaoBruta, tipoBaseGeo: tipoBaseGeo, dados: dados,   /* js/biminstgeoreal-agua.js */

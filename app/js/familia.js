@@ -256,7 +256,7 @@
         /* GERADA (js/hidlouca.js): o gerador de malha pelo nome + os parâmetros dele em FÓRMULA */
         var rotG = "sólido \"" + (s.nome || i + 1) + "\"";
         if (!txt(s.gerador)) erros.push(rotG + ": falta o nome do gerador da forma");
-        else { var GL = geradorLouca(); if (GL && !GL.existe(s.gerador)) erros.push(rotG + ": gerador \"" + s.gerador + "\" desconhecido"); }
+        else { var GL = geradorLouca(s.gerador); if (GL && !GL.existe(s.gerador)) erros.push(rotG + ": gerador \"" + s.gerador + "\" desconhecido"); }
         Object.keys(s.p || {}).forEach(function (kp) {
           if (typeof s.p[kp] === "string" && s.p[kp].charAt(0) === "@") { if (!nomes[chave(s.p[kp].slice(1))]) erros.push(rotG + ", " + kp + ": usa \"" + s.p[kp].slice(1) + "\", que não existe"); return; }   /* "@Param": texto do parâmetro */
           try { Object.keys(refs(analisar(String(s.p[kp])))).forEach(function (r) { if (!nomes[r]) erros.push(rotG + ", " + kp + ": usa \"" + r + "\", que não existe"); }); }
@@ -505,18 +505,20 @@
    * detalhe (lod: [nível 1, nível 2]) que o 3D troca pela distância. Parte "acessório" (metais, sifão) vai
    * em malha própria, marcada, para a conferência da envolvente olhar só o corpo. Sem o gerador carregado
    * (o grupo do hidro não baixou), a forma vira a CAIXA da envolvente `s.env` — nunca some calada. */
-  function geradorLouca() {
+  function geradorLouca(nome) {
     if (Familia.geradorForcado !== undefined) return Familia.geradorForcado;   /* gancho de teste: null = "o grupo do hidro não carregou" */
+    /* a peça ELÉTRICA (js/elefoto.js, 28/12/2026) tem a mesma interface e mora no grupo do BIM: o prefixo do gerador diz quem gera */
+    if (/^ele_/.test(String(nome || ""))) { if (global.EleFoto) return global.EleFoto; if (typeof require === "function") { try { return require("./elefoto.js"); } catch (e2) { return null; } } return null; }
     if (global.HidLouca) return global.HidLouca;
     if (typeof require === "function") { try { return require("./hidlouca.js"); } catch (e) { return null; } }
     return null;
   }
   function malhasGeradas(s, f, mat, erros) {
-    var rotulo = "sólido \"" + (s.nome || s.id) + "\"", G = geradorLouca(), P = {}, base = { x: f(s.x, 0), y: f(s.y, 0), z: f(s.z, 0) };
+    var rotulo = "sólido \"" + (s.nome || s.id) + "\"", G = geradorLouca(s.gerador), P = {}, base = { x: f(s.x, 0), y: f(s.y, 0), z: f(s.z, 0) };
     Object.keys(s.p || {}).forEach(function (k) { var e = s.p[k]; P[k] = typeof e === "string" && e.charAt(0) === "@" ? mat(e.slice(1)) : f(e, 0); });   /* "@Param": o TEXTO do parâmetro (ex.: o código do modelo) */
     if (!G) {
       var e = s.env || null;
-      if (!e) { erros.push(rotulo + ": o gerador de forma (js/hidlouca.js) não carregou"); return []; }
+      if (!e) { erros.push(rotulo + ": o gerador de forma (" + (/^ele_/.test(s.gerador) ? "js/elefoto.js" : "js/hidlouca.js") + ") não carregou"); return []; }
       return [{ id: s.id, nome: s.nome || "", forma: "caixa", x: base.x + f(e.x, 0), y: base.y + f(e.y, 0), z: base.z + f(e.z, 0), rot: 0, dx: f(e.dx, 0.1), dy: f(e.dy, 0.1), dz: f(e.dz, 0.1), material: mat(s.material), cor: "" }];
     }
     var niveis = [], n;
@@ -547,7 +549,7 @@
     var g0 = grupos(niveis[0]), gl = niveis.slice(1).map(grupos);
     return g0.ordem.map(function (k) {
       var g = g0.gs[k], o = { id: s.id + ":" + k, nome: (s.nome || "") + (g.acessorio ? " — acessórios" : ""), forma: "malha", origemForma: "gerada", gerador: s.gerador, suave: true,
-        x: base.x, y: base.y, z: base.z, rot: 0, v: g.v, f: g.f, volume: g.volume, material: g.material, cor: "", partes: g.partes };
+        x: base.x, y: base.y, z: base.z, rot: 0, v: g.v, f: g.f, volume: g.volume, material: g.material, cor: s.cor || "", partes: g.partes };   /* cor própria do sólido gerado (alavanca laranja com material "PVC") */
       if (g.acessorio) o.acessorio = true;
       /* PEÇA INTERNA (15/12/2026: sifão e cesto da caixa de gordura Tigre): existe no 3D, mas a planta não a desenha — a tampa cobre */
       if (g.interno) o.interno = true;

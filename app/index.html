@@ -826,6 +826,8 @@
   <script src="js/biminstprodutodados.js"></script>   <!-- PARIDADE (18/10/2026): a medida do PRODUTO das conexões de esgoto (GERADO por tools/gerar-hid-produto.js) -->
   <script src="js/biminstgeoreal.js"></script>   <!-- ESGOTO REAL (06/11/2026): marcação do fabricante e utilitários comuns da peça de loja -->
   <script src="js/hidpecafoto.js"></script>   <!-- PEÇA COMO NA FOTO (27/12/2026): núcleo de malha soldada com vinco e o registro de esfera monobloco (motor puro) -->
+  <script src="js/elefoto.js"></script>   <!-- PEÇA ELÉTRICA COMO NA FOTO (28/12/2026): tomada 2P+T e interruptor pelas fichas do fabricante (motor puro; usa o hidpecafoto) -->
+  <script src="js/elefotochao.js"></script>   <!-- A ELÉTRICA NO CHÃO (28/12/2026): caixa enterrada, caixa de PVC para piso, haste e caixa do aterramento (motor puro; o elefoto.js chama) -->
   <script src="js/hidacabamento.js"></script>   <!-- a pele do plástico (granulado, brilho, sombra) gerada por código -->
   <script src="js/hidpecamotor.js"></script>   <!-- MOTOR DAS PEÇAS (27/12/2026): perfil + bocas + filetes + acabamento das conexões e dos registros (motor puro; antes do biminstgeo, que o usa) -->
   <script src="js/biminstgeo.js"></script>
@@ -900,6 +902,7 @@
   <script src="js/hiddimensionar.js"></script>
   <script src="js/hiddncoerente.js"></script>   <!-- #87: desenho = cálculo (o Traçar sai dimensionado; a trava do memorial) -->
   <script src="js/hidcatalogo.js"></script>
+  <script src="js/hidralofoto.js"></script>   <!-- ralos, grelhas e acessórios de caixa como na foto do catálogo (motor puro; antes da louça, que o usa) -->
   <script src="js/hidcaixafoto.js"></script>   <!-- caixas de gordura e de inspeção como na foto do catálogo (motor puro; antes da louça, que o usa) -->
   <script src="js/hidlouca.js"></script>   <!-- QUALIDADE VISUAL 3: geometria real das louças, metais e equipamentos (antes das famílias) -->
   <script src="js/hidcatalogosn.js"></script>   <!-- cotas da ficha Tigre Esgoto Série Normal (luva DN 40 soldável etc.) -->
@@ -1750,6 +1753,7 @@
   <script src="js/elefamilias.js"></script>   <!-- eletrica-v2 L2a: as famílias ele-* (cotas do catálogo L1) e o quadro montado pelo projeto -->
   <script src="js/elefamilias2geo.js"></script>   <!-- eletrica-v2 L2b: a geometria das luminárias (painel, tubular, refletor, balizador, tartaruga, bocal, trilho…) e dos eletrodomésticos com ponto elétrico -->
   <script src="js/elefamilias2.js"></script>   <!-- eletrica-v2 L2b: as famílias ele-lum-* e ele-eq-* (cotas do catálogo L1; o aparelho pede o próprio ponto pelo aparelhos.json) -->
+  <script src="js/elefamilias3.js"></script>   <!-- as famílias da elétrica no chão: medidas, bocas, propriedades e código SINAPI por tamanho -->
   <script src="js/elegeo.js"></script>   <!-- eletrica-v2 L4: eletroduto real (corrugado ondulado com curva contínua, rígido com luva, flexível metálico em espiral); o HidGeo.tubo delega a ele -->
   <script src="js/elefiacao3d.js"></script>   <!-- eletrica-v2 L4: fios 3D com bitola e cor dentro do eletroduto (chave "Mostrar fiação", padrão desligada) -->
   <script src="js/eletracado.js"></script>

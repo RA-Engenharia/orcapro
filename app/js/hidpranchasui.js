@@ -217,8 +217,8 @@
       sis.map(function (s) { return '<label style="display:block"><input type="checkbox" data-hpr-sis="' + s + '"' + marcado(!cfg.sistemas.length || cfg.sistemas.indexOf(s) >= 0) + "> " + esc(NOME_SIS[s] || s) + "</label>"; }).join("") + "</fieldset>";
     h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Folha e escala</b></legend>' +
       '<label>Folha <select data-hpr="formato">' + P.FORMATOS.map(function (f) { return '<option value="' + f + '"' + (cfg.formato === f ? " selected" : "") + ">" + (f === "AUTO" ? "Automática (a menor que cabe)" : f) + "</option>"; }).join("") + "</select></label><br>" +
-      '<label>Escala da planta <select data-hpr="escala">' + ESCALAS.map(function (e) { return '<option value="' + e + '"' + (String(cfg.escala) === e ? " selected" : "") + ">" + (e === "auto" ? "Automática (a maior que cabe)" : "1:" + e) + "</option>"; }).join("") + "</select></label><br>" +
-      '<label>Planta <select data-hpr="nivel"><option value="medio"' + (cfg.nivelPlanta !== "baixo" ? " selected" : "") + '>Médio (tubo cheio, conexão branca)</option><option value="baixo"' + (cfg.nivelPlanta === "baixo" ? " selected" : "") + ">Baixo (linha única)</option></select></label><br>" +
+      '<label>Escala da planta <select data-hpr="escala">' + ESCALAS.map(function (e) { return '<option value="' + e + '"' + (String(cfg.escala) === e ? " selected" : "") + ">" + (e === "auto" ? "Automática (a maior que cabe)" : "1:" + e) + "</option>"; }).join("") + '</select></label> <span data-hpr="escdica" class="muted" style="font-size:11px"></span><br>' +
+      '<label>Planta <select data-hpr="nivel"><option value="medio"' + (cfg.nivelPlanta !== "baixo" ? " selected" : "") + '>Médio (tubo cheio, conexão cinza)</option><option value="baixo"' + (cfg.nivelPlanta === "baixo" ? " selected" : "") + ">Baixo (linha única)</option></select></label><br>" +
       '<label><input type="checkbox" data-hpr="arq"' + marcado(cfg.arquitetura) + "> Arquitetura em meio-tom</label><br>" +
       '<label><input type="checkbox" data-hpr="calc"' + marcado(cfg.mostrarCalculo === true) + "> Vista de cálculo: escrever pressões e UHC no isométrico (na de montagem o cálculo fica na tabela)</label><br>" +
       '<label><input type="checkbox" data-hpr="cf"' + marcado(cfg.cotaFundo !== false) + "> Cota de fundo (CF) nas caixas e pontas do esgoto, relativa ao piso acabado</label><br>" +
@@ -243,6 +243,7 @@
       '<label>QR do portal da obra (link) <input data-hpr="qr" value="' + esc(cfg.qr) + '" style="width:100%" placeholder="vazio = sem QR"></label>' +
       '<label style="display:block"><input type="checkbox" data-hpr-out="pdf" checked> PDF vetorial</label><label style="display:block"><input type="checkbox" data-hpr-out="dxf" checked> DXF com carimbo (abre no CAD e salva em DWG)</label>' +
       '<label style="display:block"><input type="checkbox" data-hpr-out="abas" checked> Abrir nas abas de folha do BIM</label>' +
+      '<label style="display:block"><input type="checkbox" data-hpr-out="zip"> <b>Pasta .zip com o projeto completo</b><br><span class="muted" style="font-size:11.5px">pranchas, memorial de cálculo, memorial descritivo, manual, planilhas e orçamento</span></label>' +
       /* 16/11/2026: o CAD único (DXF) e o DWG com uma viewport por vista na escala (data-bloco/data-escala das folhas) — js/bimcadui.js só fornece o HTML, a sonda e a geração */
       (global.BimCadUI && global.BimCadUI.opcoesHtml ? global.BimCadUI.opcoesHtml("bcad") : "") + '</fieldset>';
     return h + '</div><div data-hpr="msg" class="muted" style="margin-top:8px;font-size:12.5px"></div>';
@@ -323,14 +324,20 @@
     r.arquivos = [];
     /* 17/11/2026: o auditor da folha é gate. Não liberado (folha reprovada ou erro de cálculo pendente) = pergunta antes de entregar o PDF/DXF "para obra" */
     var audR = r.auditoria || {}, nRep = audR.reprovadas || 0;
-    if (r.liberado === false && (saida.pdf || saida.dxf)) {
+    if (r.liberado === false && (saida.pdf || saida.dxf || saida.zip)) {
       var errNL = arr(r.avisos).filter(function (a) { return /^Erro de cálculo: /.test(a); }), txNL = "Conferir antes de emitir:" + (errNL.length ? "\n- " + errNL.length + " erro(s) de cálculo pendente(s)" : "") + (nRep ? "\n- " + nRep + " folha(s) com pendência no auditor" : "") + "\n\nIsso não sai escrito nas pranchas. Exportar o PDF/DXF?";
       /* 17/12/2026: o PDF 11 saiu sem planta porque "Plantas" estava desmarcado na memória da obra, e nada avisou */
       var avP = arr(r.avisos).filter(function (a0) { return /Plantas desmarcadas/.test(a0); })[0]; if (avP) txNL += "\n\nAtenção: " + avP;
       var okExp = true; try { okExp = typeof global.confirm === "function" ? !!global.confirm(txNL) : true; } catch (eC) { okExp = true; }
       if (!okExp) { saida = { pdf: false, dxf: false, abas: saida.abas, registro: saida.registro }; r.exportacaoRecusada = true; }
     }
-    var rm = (saida.pdf || saida.dxf) ? comDesenho(r, ctx, saida.registro) : r;
+    var rm = (saida.pdf || saida.dxf || saida.zip) ? comDesenho(r, ctx, saida.registro) : r;
+    /* ZIP marcado: o PDF (sempre, o manual aponta para ele) e o DXF vão DENTRO do pacote, em vez de baixar soltos; quem fecha o pacote é o js/hiddocumentosui.js */
+    if (saida.zip) {
+      r.paraZip = []; var pz = P.exportar(rm, "pdf"); if (pz) r.paraZip.push({ nome: "projeto-hidrossanitario.pdf", dados: pz, mime: "application/pdf", tipo: "pranchas" });
+      if (saida.dxf) { var dz = P.exportar(rm, "dxf"); if (dz) r.paraZip.push({ nome: "projeto-hidrossanitario.dxf", dados: dz, mime: "application/dxf", tipo: "pranchas" }); }
+      saida = { pdf: false, dxf: false, abas: saida.abas, registro: saida.registro };
+    }
     if (saida.pdf) { var pdf = P.exportar(rm, "pdf"); if (pdf && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
     if (saida.dxf) { var dxf = P.exportar(rm, "dxf"); if (dxf && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
     if (saida.abas) r.abas = abrirNasAbas(r, ctx, saida.registro);
@@ -512,7 +519,35 @@
       { id: "hid-vista-planta", rotulo: "Vista", tipo: "botao", rotuloBotao: "Planta do ambiente", fn: function () { if (global.HidVistaIsoUI) global.HidVistaIsoUI.planta(a, ctxAtual()); } }] }];
   }
 
+  /* fecha o .zip com os documentos; se algum documento não puder sair, as pranchas não se perdem: baixam soltas, com o motivo na tela */
+  function pacoteZip(r, c) {
+    var D = global.HidDocumentosUI, soltas = function (m) { arr(r.paraZip).forEach(function (a) { baixar(a.nome, a.dados, a.mime); }); toast("O .zip não saiu: " + m + ". As pranchas foram baixadas sem ele.", "aviso"); return null; };
+    if (!D || !D.pacote) return Promise.resolve(soltas("a tela de documentos não carregou"));
+    return D.pacote({ rev: c.revisao || "R00", descricao: c.descricaoRevisao || "", portal: /^https:\/\/\S+$/i.test(txt(c.qr)) ? c.qr : "", pranchasProntas: { folhas: r.folhas, arquivos: r.paraZip } }).then(function (u) {
+      if (!u.zip) return soltas("o navegador não deixou baixar");
+      r.arquivos.push(u.zip); r.zip = u; toast("Pasta .zip pronta com " + u.arquivos.length + " arquivos" + (u.avisos.length ? ". Atenção: " + u.avisos.slice(0, 2).join("; ") : "") + ".", u.avisos.length ? "aviso" : "ok"); return u;   // hid:ok os dois primeiros avisos cabem no recado
+    }, function (e) { return soltas(e && e.message ? e.message : String(e)); });
+  }
   var EM_CURSO = false;   /* uma geração de pranchas por vez (gerarComBarra) */
+  /* ⚠ 28/12/2026 (projeto real: a escala em 1:20, guardada de outra vez, e a folha saindo com metade vazia): escala fixa deixando a planta menor do que o Automático daria
+     é dito ao lado do campo, com a troca em um clique. Pura: devolve o HTML da linha, "" quando não há o que avisar */
+  function dicaEscala(fixa, auto) {
+    var f = Number(fixa), a = Number(auto); if (!(f > 0) || !(a > 0) || !(a < f)) return "";
+    return "Automática sairia 1:" + a + ' e ocuparia a folha. <a href="#" data-hpr="escauto">Usar Automática</a>';
+  }
+  var VEZ_ESC = 0;
+  /* roda o preparo do motor (alguns segundos): só com escala fixa escolhida, depois de a tela aparecer, e nunca durante uma geração (o estado do motor é um só) */
+  function conferirEscala(el, ctx, cfg) {
+    var sel = el.querySelector('[data-hpr="escala"]'), dica = el.querySelector('[data-hpr="escdica"]'); if (!sel || !dica) return;
+    var P = HP(), vez = ++VEZ_ESC; dica.innerHTML = "";
+    if (sel.value === "auto" || !P || !P.escalaAutomatica || !ctx || !ctx.resultado) return;
+    dica.textContent = "Conferindo a escala automática…";
+    setTimeout(function () {
+      if (vez !== VEZ_ESC || EM_CURSO || !el.parentNode) return;
+      var auto = null; try { auto = P.escalaAutomatica(ctx.resultado, ctx.modelo, opcoesDe(ctx, configDaTela(el.parentNode, cfg))); } catch (e) { auto = null; }
+      dica.innerHTML = dicaEscala(sel.value, auto);
+    }, 60);
+  }
   function abrir(ctx) {
     try { precarregarIcones(); } catch (eI) { /* sem ícone: vetorial */ }
     var U = global.UI; if (!U || !U.modal) return false;
@@ -520,7 +555,10 @@
     U.modal("Gerar pranchas — hidrossanitário", html(ctx, cfg), [
       { texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); } },
       { texto: "Padrão", onClick: function () { gravarMemoria(ctx.obraKey, HP().configPadrao()); U.fecharModal(); abrir(ctx); } },
-      { texto: "Gerar pranchas", classe: "primary", onClick: function () {
+      { texto: "Gerar com pasta .zip", onClick: function () { var z = global.document.querySelector('[data-hpr-out="zip"]'); if (z) z.checked = true; return gerarDaTela(); } },   /* a caixa do .zip fica no fim da tela, fora da vista: o botão é o atalho dela */
+      { texto: "Gerar pranchas", classe: "primary", onClick: function () { return gerarDaTela(); } }
+    ]);
+    function gerarDaTela() {
         var raiz = global.document.querySelector('[data-hpr="tela"]').parentNode, c = configDaTela(raiz, cfg), msg = raiz.querySelector('[data-hpr="msg"]');
         var sa = {}; Array.prototype.forEach.call(raiz.querySelectorAll("[data-hpr-out]"), function (e) { sa[e.getAttribute("data-hpr-out")] = !!e.checked; });
         var BCU = global.BimCadUI, qCad = BCU && BCU.lerQ ? BCU.lerQ(raiz) : null, r0 = ULTIMO ? ULTIMO.r : null;   /* opções do CAD/DWG lidas ANTES + a geração anterior (nunca reaproveitada) */
@@ -529,12 +567,17 @@
         var CU = global.HidCalcUI, tvG = CU && CU.travaDn ? CU.travaDn() : null;
         if (tvG && tvG.bloqueia) { U.fecharModal(); if (!(CU.porta && CU.porta(function () { var cxP = ctxFresco(ctx); if (cxP) abrir(cxP); }, "gerar as pranchas"))) toast(tvG.texto, "aviso"); return; }
         var ctxG = ctxFresco(ctx);
+        VEZ_ESC++;   /* a conferência da escala que estiver na fila não roda */
         if (EM_CURSO) return;   /* o clique duplo não começa uma segunda geração por cima da primeira (o estado do motor é um só) */
         EM_CURSO = true;
         var bar = null; try { if (U.progresso && msg) bar = U.progresso(msg, { titulo: "Gerando as pranchas", etapas: [{ id: "g", peso: 1, rotulo: "Pranchas" }] }); } catch (eB) { bar = null; }
         var pr = function (f, t) { if (bar) bar.etapa("g", f, t); else if (msg) msg.textContent = t + " · " + Math.round(f * 100) + "%"; };
         var fimErro = function (e) { EM_CURSO = false; var t = "Não gerou: " + (e && e.message ? e.message : String(e)); if (bar) bar.erro(t); else if (msg) msg.textContent = t; };
-        return gerarComBarra(ctxG, c, sa, pr).then(function (r) { EM_CURSO = false; if (bar) bar.fim(); depois(r); }, fimErro);
+        return gerarComBarra(ctxG, c, sa, pr).then(function (r) {
+          if (!sa.zip || !r || !r.ok || !r.paraZip) return r;
+          pr(1, "Montando o .zip: memoriais, planilhas e orçamento");
+          return pacoteZip(r, c).then(function () { return r; });
+        }).then(function (r) { EM_CURSO = false; if (bar) bar.fim(); depois(r); }, fimErro);
         function depois(r) {
         if (qCad && (qCad.cad || qCad.dwg)) { try { BCU.aposGerarHidro(qCad, r0, HidPranchasUI); } catch (eCad) { toast("O CAD não saiu: " + (eCad && eCad.message || eCad), "aviso"); } }
         if (!r || !r.ok) { if (msg) msg.textContent = "Não gerou: " + arr(r && r.avisos).join(" "); return; }
@@ -542,11 +585,14 @@
         var v = r.verificacao || {};
         toast(r.folhas.length + " folha(s) geradas · sobreposição: texto×texto " + v.sobreposicoes + ", rótulo×tubo " + v.rotuloTubo + ", rótulo×cota " + v.rotuloCota + (arr(r.avisos).length ? " · " + r.avisos.length + " aviso(s)" : "") + (arr(r.confirmar).length ? " · " + r.confirmar.length + " item(ns) a confirmar (ver Gerar pranchas ou o memorial)" : "") + ((r.auditoria && r.auditoria.reprovadas) ? " · " + r.auditoria.reprovadas + " folha(s) reprovada(s) pelo auditor" : "") + (r.liberado === false ? " · conferir antes de emitir" : ""), (v.sobreposicoes || v.rotuloTubo || v.rotuloCota || r.liberado === false) ? "aviso" : "ok");
         }
-      } }
-    ]);
+    }
     var el = global.document.querySelector('[data-hpr="tela"]');
     try { if (el && global.BimCadUI && global.BimCadUI.ligar) { var xd = el.parentNode.querySelector('[data-hpr-out="dxf"]'); if (xd) xd.checked = false; global.BimCadUI.ligar(el.parentNode, "bcad"); } } catch (eLg) { /* sem a sonda do DWG: as opções ficam como vieram */ }
+    if (el) el.addEventListener("change", function (e) { var c = e.target, n0 = c && c.getAttribute ? c.getAttribute("data-hpr") : ""; if (n0 === "escala" || n0 === "formato" || (c && c.getAttribute && c.getAttribute("data-hpr-cj"))) conferirEscala(el, ctx, cfg); });
+    if (el) conferirEscala(el, ctx, cfg);
     if (el) el.onclick = function (e) {
+      var au = e.target.closest ? e.target.closest('[data-hpr="escauto"]') : null;
+      if (au) { e.preventDefault(); el.querySelector('[data-hpr="escala"]').value = "auto"; conferirEscala(el, ctx, cfg); return; }
       var b = e.target.closest ? e.target.closest("[data-hpr-3d]") : null; if (!b) return;
       var id = b.getAttribute("data-hpr-3d"), a = ambientesDoCtx(ctx).filter(function (x) { return x.id === id; })[0];
       if (a) abrir3dAmbiente(a, ctx);
@@ -556,7 +602,7 @@
   }
 
   var HidPranchasUI = { perfilNaFolha: perfilNaFolha, perfilDesenho: perfilDesenho, carregarFiguras: carregarFiguras, precarregarIcones: precarregarIcones, abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, comDesenho: comDesenho, errosCalculoHtml: errosCalculoHtml, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
-    _int: { cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, chamadasDoModelo: chamadasDoModelo, ambientesDoCtx: ambientesDoCtx, opcoesDe: opcoesDe, sisChamada: sisChamada, gravarSisChamada: gravarSisChamada, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
+    _int: { dicaEscala: dicaEscala, cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, chamadasDoModelo: chamadasDoModelo, ambientesDoCtx: ambientesDoCtx, opcoesDe: opcoesDe, sisChamada: sisChamada, gravarSisChamada: gravarSisChamada, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
   global.HidPranchasUI = HidPranchasUI;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
