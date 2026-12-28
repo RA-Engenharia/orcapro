@@ -233,9 +233,9 @@
     var C1 = R && R.criterios ? R.criterios() : {};
     Object.keys(C1).forEach(function (k) { var q = C1[k]; if (q && q.nivel === "X") add("vermelho", "Sem fonte lida: " + q.rotulo + " — " + q.fonte + ".", "4"); });
     /* critérios RA em uso, a validar com o RT */
-    var cra = []; Object.keys(A.criterios).forEach(function (k) { if (A.criterios[k].nivel === "C") cra.push(A.criterios[k].rotulo); });
+    var cra = []; Object.keys(A.criterios).forEach(function (k) { if (A.criterios[k].nivel === "C" && k !== "spda") cra.push(A.criterios[k].rotulo); });   /* o SPDA é dado da obra, não critério RA */
     if (cra.length) add("amarelo", cra.length + " critério(s) RA em uso (decisão de projeto, não é norma): " + cra.join("; ") + ". Validar com o RT.", "2");
-    if (A.criterios.dpsAQ2 && A.criterios.dpsAQ2.valor >= 1) add("amarelo", "DPS adotado por região AQ2 (critério RA conservador): o índice de trovoadas do local não foi lido — conferir se o DPS é obrigatório ou opcional.", "7");
+    if (A.criterios.dpsAQ2 && A.criterios.dpsAQ2.valor >= 1 && !(A.dps && A.dps.classe === "I")) add("amarelo", "DPS adotado por região AQ2 (critério RA conservador): o índice de trovoadas do local não foi lido — conferir se o DPS é obrigatório ou opcional.", "7");
     add("amarelo", "Temperatura de referência " + A.criterios.tempAmbiente.valor + " °C (Tabela 40): no entreforro sob telhado sem ventilação a temperatura pode passar disso — conferir e, se passar, ajustar nos critérios.", "7");
     add("amarelo", "Caixa de medição, poste e afastamentos: capítulo 7 e desenhos da ND-5.1 não transcritos — conferir com a CEMIG.", "3");
     add("amarelo", "Simbologia: a NBR 5444:1989 está cancelada sem norma substituta; os símbolos das pranchas são os de uso corrente e todos levam texto.", "2");
@@ -444,7 +444,7 @@
       c: "Restrições de acesso: quadro de distribuição" + (q && q.ambNome ? " em " + q.ambNome : "") + ", centro a " + br(q && q.hm, 2) + " m do piso, de fácil acesso; restrição a pessoas qualificadas e sinalização de impedimento de reenergização: a definir pelo RT.",
       d: "Influências externas: temperatura ambiente de referência " + A.criterios.tempAmbiente.valor + " °C; banheiros, cozinha, área de serviço e externa tratados como locais molhados (DR); classificação das influências (água, corpos sólidos, corrosão) do local: a definir pelo RT.",
       e: "Princípio funcional: disjuntor termomagnético (sobrecarga e curto-circuito), DR de " + sens(A) + " (corrente diferencial-residual), DPS classe " + A.dps.classe + " (sobretensão transitória) e disjuntor geral seccionando a instalação.",
-      f: "Compatibilidade: IB ≤ In ≤ Iz em todos os circuitos (" + (A.circuitos.every(function (c) { return c.dim.ok; }) ? "atendido" : "NÃO atendido em " + A.circuitos.filter(function (c) { return !c.dim.ok; }).map(function (c) { return c.id; }).join(", ")) + "); DR com In ≥ soma dos disjuntores a jusante, limitada ao geral; DPS com Uc " + A.dps.uc_V + " V e In " + A.dps.in_kA + " kA."
+      f: "Compatibilidade: IB ≤ In ≤ Iz em todos os circuitos (" + (A.circuitos.every(function (c) { return c.dim.ok; }) ? "atendido" : "NÃO atendido em " + A.circuitos.filter(function (c) { return !c.dim.ok; }).map(function (c) { return c.id; }).join(", ")) + "); DR com In ≥ soma dos disjuntores a jusante, limitada ao geral; DPS com Uc " + A.dps.uc_V + " V e " + (A.dps.classe === "I" ? "Iimp ≥ " + br(A.dps.iimp_kA, 1) + " kA." : "In " + A.dps.in_kA + " kA.")
     };
     NR10.forEach(function (n) { s.li("NR-10 " + n[2] + " — " + n[1] + ": " + conteudo[n[0]]); });
     s.p("Demais itens aplicáveis ao projeto (NR-10 2026, vigência 01/06/2027): 10.4.1 dispositivos de desligamento com impedimento de reenergização e sinalização; 10.4.2 seccionamento de ação simultânea; 10.4.4 esquema de aterramento definido; 10.4.8 projeto sob responsabilidade de profissional legalmente habilitado; 10.4.13 projeto atualizado como executado.");

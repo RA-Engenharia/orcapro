@@ -318627,7 +318627,9 @@ seq.push(dispositivo("geral", "ele-disjuntor", tipoIdDisj(pg, Ig2), pg, Ig2, dim
 }
 if (pj.dps && num(pj.dps.quantidade, 0) > 0) {
 var kA = num(pj.dps.in_kA, 20) >= 40 ? 40 : 20;
-for (var q = 0; q < Math.round(pj.dps.quantidade); q++) seq.push(dispositivo("dps", "ele-dps", "1p-" + kA + "ka", 1, kA, dimDps(), "II", "DPS", null, null));
+var cl = pj.dps.classe === "I" ? "I" : "II";
+if (cl === "I") avisos.push("DPS classe I desenhado com o corpo do DPS do catálogo (classe II): escolha o produto classe I e confira a largura.");
+for (var q = 0; q < Math.round(pj.dps.quantidade); q++) seq.push(dispositivo("dps", "ele-dps", "1p-" + kA + "ka", 1, kA, dimDps(), cl, "DPS", null, null));
 }
 arr(pj.drs).forEach(function (g) {
 var pd = num(g.polos, 2) >= 4 ? 4 : 2, Id = num(g.In, 0), Id2 = [25, 40, 63].filter(function (x) { return x >= Id; })[0] || 63;
@@ -320973,11 +320975,32 @@ sobraPonto: { valor: 0.30, nivel: "C", rotulo: "Cabo: sobra em cada caixa de pon
 sobraQuadro: { valor: 0.50, nivel: "C", rotulo: "Cabo: sobra no quadro, por condutor (m)", fonte: "critério RA (pentear e ligar no disjuntor/barramento)" },
 drCircuitosMax: { valor: 4, nivel: "C", rotulo: "DR: circuitos no máximo por dispositivo", fonte: "critério RA (pesquisa 20/10/2026: evita desligar a casa toda)" },
 dpsAQ2: { valor: 1, nivel: "C", rotulo: "Considerar AQ2 (> 25 dias de trovoada/ano) com linha aérea: DPS obrigatório (1 = sim)", fonte: "critério RA conservador para MG: a ND-5.1 é de rede aérea; o índice de trovoadas do local não foi lido — conferir (5.4.2.1.1 a)" },
+spda: { valor: -1, nivel: "C", rotulo: "Edificação com SPDA (para-raios): define o DPS classe I", fonte: "dado da obra (NBR 5419-4:2026, C.1.7); sem resposta o DPS fica classe II, com pendência" },
 circuitosPorEletroduto: { valor: 3, nivel: "C", rotulo: "Eletroduto: circuitos no máximo (o aparelho pesado ocupa o eletroduto sozinho)", fonte: "critério RA (pesquisa 20/10/2026: \"preferir um eletroduto por trecho com ≤ 3 circuitos\" — o agrupamento da Tabela 42 cai a 0,70 e o DN 32 comporta 9 condutores de 2,5 mm² pelo fabricante)" },
 pesoLuz: { valor: 1.5, nivel: "C", rotulo: "Circuito de iluminação: peso no eletroduto (conta o retorno)", fonte: "critério RA (F, N, PE e o retorno: 4 condutores ≈ 1,5 circuito de tomada)" },
 pesadoIb: { valor: 20, nivel: "C", rotulo: "Circuito acima desta corrente de projeto vai em eletroduto exclusivo (A)", fonte: "critério RA (chuveiro, forno: evita o fator de agrupamento no circuito mais carregado)" },
 quedaAlimentadorMax: { valor: 1, nivel: "C", rotulo: "Alimentador: parcela da queda de tensão reservada (%)", fonte: "critério RA (5 % do ponto de entrega − 4 % do terminal)" }
 };
+var SPDA_OPCOES = [[-1, "não informado"], [0, "não tem SPDA (e a análise de risco não pede DPS classe I)"], [1, "tem SPDA nível I"], [2, "tem SPDA nível II"],
+[3, "tem SPDA nível III ou IV"], [5, "tem SPDA, nível não sabido (adota o nível I)"], [6, "sem SPDA, mas a análise de risco pede DPS classe I"]];
+var SPDA_IMAX = { 1: 200, 2: 150, 3: 100, 5: 200 };
+function spdaValido(v) { var n = numCrit(v); return n != null && SPDA_OPCOES.some(function (o) { return o[0] === n; }) ? n : -1; }
+var SPDA_GRAVIDADE = { "0": 0, "6": 1, "3": 2, "2": 3, "5": 4, "1": 4 };
+function spdaNome(v) { var o = SPDA_OPCOES.filter(function (x) { return x[0] === v; })[0]; return o ? o[1] : SPDA_OPCOES[0][1]; }
+function obraDaTela() { try { return String((global.Gestao && global.Gestao._bimSel) || ""); } catch (e) { return ""; } }
+function spdaEfetivo(criterios, guardado) {
+var loc = criterios && criterios.spda != null ? criterios : (obraDaTela() ? criteriosGravados(obraDaTela()) : {});
+var lv = loc.spda != null ? spdaValido(loc.spda) : -1, le = numCrit(loc.spdaEm) || 0;
+var g = guardado && guardado.spda, gv = g ? spdaValido(g.v) : -1, ge = g ? numCrit(g.em) || 0 : 0;
+var r = { v: lv, em: le, gravado: gv, local: lv };
+if (lv < 0) { r.v = gv; r.em = ge; }
+else if (gv >= 0) {
+if (lv === gv) r.em = Math.max(le, ge);
+else if (ge > le || (ge === le && SPDA_GRAVIDADE[gv] > SPDA_GRAVIDADE[lv])) { r.v = gv; r.em = ge; }
+}
+return r;
+}
+function iimpDps(spda, nCondutores) { var imax = SPDA_IMAX[spda]; return Math.ceil(Math.max(12.5, imax ? 0.5 * imax / Math.max(2, nCondutores) : 0) * 10 - 1e-9) / 10; }
 function numCrit(v) {
 if (typeof v === "number") return isFinite(v) ? v : null;
 if (typeof v === "string") { var s = v.trim().replace(",", "."); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; }
@@ -320989,13 +321012,19 @@ function lsGravar(o) { try { if (global.localStorage) global.localStorage.setIte
 function chaveObra(id) { return id == null || id === "" ? "_" : String(id); }
 function criteriosGravados(obraId) {
 var raw = lsLer(), o = {}, m = raw.alimentadorPorObra, v;
-Object.keys(raw).forEach(function (k) { if (k !== "alimentadorPorObra" && k !== "alimentadorComprimentoInformado") o[k] = raw[k]; });
+Object.keys(raw).forEach(function (k) { if (k !== "alimentadorPorObra" && k !== "alimentadorComprimentoInformado" && k !== "spdaPorObra" && k !== "spda") o[k] = raw[k]; });
+var ms = raw.spdaPorObra, e = ms && typeof ms === "object" && obraId ? ms[chaveObra(obraId)] : null; if (e && spdaValido(e.v) >= 0) { o.spda = spdaValido(e.v); o.spdaEm = numCrit(e.em) || 0; }
 v = m && typeof m === "object" ? numCrit(m[chaveObra(obraId)]) : null;
 if (v != null && v > 0) { o.alimentadorComprimento = v; o.alimentadorComprimentoInformado = true; }
 return o;
 }
 function gravarCriteriosMesclando(obraId, novos, alim) {
-var raw = lsLer(); Object.keys(novos || {}).forEach(function (k) { if (k !== "alimentadorComprimento" && k !== "alimentadorComprimentoInformado" && k !== "alimentadorPorObra" && isFinite(novos[k])) raw[k] = novos[k]; });
+var raw = lsLer(); Object.keys(novos || {}).forEach(function (k) { if (k !== "alimentadorComprimento" && k !== "alimentadorComprimentoInformado" && k !== "alimentadorPorObra" && k !== "spda" && k !== "spdaEm" && k !== "spdaPorObra" && isFinite(novos[k])) raw[k] = novos[k]; });
+if (obraId && novos && novos.spda != null) {
+var ms = raw.spdaPorObra && typeof raw.spdaPorObra === "object" ? raw.spdaPorObra : {}, s = spdaValido(novos.spda), ant = ms[chaveObra(obraId)];
+if (s < 0) delete ms[chaveObra(obraId)]; else if (!ant || ant.v !== s || numCrit(novos.spdaEm)) ms[chaveObra(obraId)] = { v: s, em: numCrit(novos.spdaEm) || Date.now() };
+raw.spdaPorObra = ms;
+}
 if (alim !== undefined) {
 var m = raw.alimentadorPorObra && typeof raw.alimentadorPorObra === "object" ? raw.alimentadorPorObra : {};
 delete raw.alimentadorComprimento; delete raw.alimentadorComprimentoInformado;
@@ -321004,7 +321033,7 @@ raw.alimentadorPorObra = m;
 }
 lsGravar(raw); return raw;
 }
-function criteriosPadrao(obraId) { var raw = lsLer(), m = raw.alimentadorPorObra && typeof raw.alimentadorPorObra === "object" ? raw.alimentadorPorObra : {}, o = {}; delete m[chaveObra(obraId)]; if (Object.keys(m).length) o.alimentadorPorObra = m; lsGravar(o); return o; }
+function criteriosPadrao(obraId) { var raw = lsLer(), m = raw.alimentadorPorObra && typeof raw.alimentadorPorObra === "object" ? raw.alimentadorPorObra : {}, ms = raw.spdaPorObra && typeof raw.spdaPorObra === "object" ? raw.spdaPorObra : {}, o = {}; delete m[chaveObra(obraId)]; delete ms[chaveObra(obraId)]; if (Object.keys(m).length) o.alimentadorPorObra = m; if (Object.keys(ms).length) o.spdaPorObra = ms; lsGravar(o); return o; }
 function criterios(sobre) {
 var out = copia(CRITERIOS);
 Object.keys(sobre || {}).forEach(function (k) {
@@ -321523,8 +321552,22 @@ if (alim.provisorio) avisos.push("Alimentador medidor → quadro com " + f2(alim
 dimTodos(alim.dv != null ? alim.dv : C.quedaAlimentadorMax.valor);
 var drs = agruparDR(circs, C, geral.In);
 drs.forEach(function (g) { if (g.In == null) pend.push({ texto: g.id + ": a soma das correntes passa do maior DR bipolar da SINAPI (63 A) — divida o grupo." }); });
-var dps = { exigido: C.dpsAQ2.valor >= 1, quantidade: nF + 1, uc_V: 175, uo: C.tensaoFN.valor, ucMin_V: r2(T.DPS.ucTNS.fasePE * C.tensaoFN.valor), in_kA: 20, classe: "II",
-regra: "linha da CEMIG aérea (ND-5.1) + região AQ2 adotada (" + C.dpsAQ2.fonte + "): DPS no quadro, um por fase (F-PE) e um neutro-PE (critério RA para o esquema TN-S); Uc ≥ 1,1 Uo = " + f2(T.DPS.ucTNS.fasePE * C.tensaoFN.valor) + " V → 175 V (Tabela 49); In 20 kA ≥ 5 kA por modo e ≥ " + (nF === 3 ? "20" : "10") + " kA no N-PE (6.3.5.2.4 d)" };
+var se = spdaEfetivo(o.criterios, guardado), spda = se.v;
+C.spda.valor = spda;
+if (se.gravado >= 0 && se.gravado !== spda) avisos.push("SPDA: o quadro gravado diz \"" + spdaNome(se.gravado) + "\" e a resposta atual é \"" + spdaNome(spda) + "\". Refaça Circuitos e quadro para atualizar o DPS do quadro.");
+if (se.local >= 0 && se.local !== spda) avisos.push("SPDA: neste aparelho a resposta era \"" + spdaNome(se.local) + "\", mas vale a gravada no quadro (\"" + spdaNome(spda) + "\"), mais recente ou mais severa. Para mudar, responda de novo em Circuitos e quadro.");
+var classeI = spda > 0, nLin = nF + 1, iimp = classeI ? iimpDps(spda, nLin) : null, ucTxt = "Uc ≥ 1,1 Uo = " + f2(T.DPS.ucTNS.fasePE * C.tensaoFN.valor) + " V → 175 V (Tabela 49)";
+var aq2 = "linha da CEMIG aérea (ND-5.1) + região AQ2 adotada (" + C.dpsAQ2.fonte + "): DPS no quadro, um por fase (F-PE) e um neutro-PE (critério RA para o esquema TN-S); " + ucTxt + "; In 20 kA ≥ 5 kA por modo e ≥ " + (nF === 3 ? "20" : "10") + " kA no N-PE (6.3.5.2.4 d)";
+var porque = spda === 6 ? "a análise de risco pede DPS classe I (informado)" : "a edificação tem SPDA" + (spda === 5 ? " de nível não sabido (adotado o nível I)" : (spda === 3 ? " de nível III ou IV" : " de nível " + (spda === 1 ? "I" : "II"))) + " (informado)";
+var dps = { exigido: classeI || C.dpsAQ2.valor >= 1, quantidade: nF + 1, uc_V: 175, uo: C.tensaoFN.valor, ucMin_V: r2(T.DPS.ucTNS.fasePE * C.tensaoFN.valor), in_kA: classeI ? null : 20, iimp_kA: iimp, classe: classeI ? "I" : "II", spda: spda, spdaGravado: se.gravado,
+regra: classeI ? porque + ": DPS classe I na entrada da linha de energia (NBR 5419-4:2026, C.1.7), um por condutor (F-PE e N-PE); " + ucTxt + "; Iimp ≥ " + f2(iimp) + " kA (10/350) em cada um" + (spda === 6 ? " (mínimo; confirme o valor na análise de risco)" : " (NBR 5419-1:2026, E.2: metade da corrente do raio nos " + nLin + " condutores da linha, sem contar outras entradas metálicas; mínimo 12,5 kA)") + "; condutores de ligação do DPS em cobre ≥ 16 mm² (NBR 5419-4:2026, Tabela 1), o mais curtos possível (de preferência até 0,5 m no total)"
+: aq2 + (spda === 0 ? ". Informado: sem SPDA" : ". SPDA não informado: com para-raios o DPS da entrada tem de ser classe I") };
+dps.nome = "DPS classe " + dps.classe + " " + (classeI ? "Iimp ≥ " + f2(iimp) + " kA" : "20 kA") + " 175 V";
+if (spda < 0) pend.push({ texto: "DPS: informe se a edificação tem SPDA (para-raios), na janela Circuitos e quadro. " + (dps.exigido ? "O quadro está com DPS classe II" : "O quadro está sem DPS") + "; com SPDA o DPS classe I na entrada é obrigatório (NBR 5419-4:2026, C.1.7)." });
+if (classeI) {
+avisos.push("DPS classe I: confirme no produto escolhido a largura (módulos no quadro) e a proteção a montante que o fabricante pede. A SINAPI não tem composição de DPS classe I: cote.");
+if (alim.comprimento > 10) avisos.push("O quadro fica a " + f2(alim.comprimento) + " m do medidor" + (alim.provisorio ? " (PROVISÓRIO)" : "") + ": o DPS classe I vai no ponto de entrada da linha, junto ao barramento de equipotencialização; no quadro, avalie um DPS classe II coordenado (não orçado).");
+}
 var nCirc = circs.length, res = T.reserva(nCirc), mod = circs.reduce(function (s, c) { return s + c.polos; }, 0) + drs.length * 2 + (dps.exigido ? dps.quantidade : 0) + nF + res;
 var modelo = null; T.SINAPI.quadro.forEach(function (q) { if (!modelo && q[0] >= mod) modelo = { espacos: q[0], material: q[1], instalacao: q[2], corrente: q[3], codigo: q[4] }; });
 if (!modelo && !(qd && qd.existente && num(qd.espacos, 0) >= mod)) pend.push({ texto: "O quadro precisaria de " + mod + " espaços: acima do maior da SINAPI (48) — divida em dois quadros." });
@@ -321538,8 +321581,9 @@ eletrodutos[t] = { circuitos: cs.slice(), condutores: n, secaoMaior: smax, dnMin
 var projeto = { versao: 1, norma: T.NORMA.citar, tipoFornecimento: dem.tipo, faixa: dem.entrada ? dem.entrada.faixa : null,
 circuitos: circs.map(function (c) { return { id: c.id, nome: c.nome, tipo: c.tipo, chave: c.chave, tensao: c.tensao, fases: c.fases, pontos: c.pontos.slice(), secao: c.dim.secao, disjuntor: c.dim.In, polos: c.polos, dr: c.drId || null }; }),
 drs: drs.map(function (g) { return { id: g.id, In: g.In, polos: g.polos, fases: g.fases, circuitos: g.circuitos.slice() }; }),
-dps: dps.exigido ? { quantidade: dps.quantidade, uc_V: dps.uc_V, in_kA: dps.in_kA } : null,
+dps: !dps.exigido ? null : (classeI ? { quantidade: dps.quantidade, uc_V: dps.uc_V, iimp_kA: iimp, classe: "I" } : { quantidade: dps.quantidade, uc_V: dps.uc_V, in_kA: dps.in_kA }),
 geral: { In: geral.In, polos: geral.polos }, alimentador: { secao: alim.secao, comprimento: alim.comprimento, informado: !alim.provisorio }, eletrodutos: atrib };
+if (spda >= 0) projeto.spda = { v: spda, em: se.em };
 circs.forEach(function (c) { if (c.dim.estimado) avisos.push(c.id + " (" + c.nome + "): " + c.semRota.length + " ponto(s) sem eletroduto até o quadro — comprimento e agrupamento ESTIMADOS (trace os eletrodutos)."); });
 var res0 = { ok: true, leitura: L, pontos: pontos, existe: existe, circuitos: circs, quadro: qd, fornecimento: dem, demanda: dem, fases: fs, geral: geral, alimentador: alim, drs: drs, dps: dps,
 quadroModelo: modelo, modulos: mod, reserva: res, eletrodutos: eletrodutos, atribuicao: atrib, porTrecho: porTrecho, pavTrecho: pavTrecho, rotas: rotas, grafo: G, projeto: projeto, projetoGravado: guardado, pendencias: pend, avisos: avisos, criterios: C };
@@ -321711,7 +321755,8 @@ A.circuitos.forEach(function (c) { if (c.guardado && !c.dim.mantido && (Number(c
 var lote = todas.length ? { op: "lote", id: "elc-" + (o.loteId || Date.now().toString(36)), origem: "circuitos-eletricos", pedido: "Circuitos, quadro e eletrodutos", ops: todas } : null;
 var resumo = { circuitos: A.circuitos.length, luz: A.circuitos.filter(function (c) { return c.tipo === "luz"; }).length, tug: A.circuitos.filter(function (c) { return c.tipo === "tug"; }).length,
 tue: A.circuitos.filter(function (c) { return c.tipo === "tue"; }).length, drs: A.drs.length, eletrodutos: tr.trechos.length, caixasPassagem: tr.caixas.length, quadroNovo: !!qd.novo };
-return { ok: true, lote: lote, ops: todas, analise: A, resumo: resumo, avisos: avisos.concat(tr.avisos).concat(A.avisos), pendencias: pend.concat(A.pendencias), caixasPassagem: tr.caixas };
+var avA = mudou ? A.avisos.filter(function (t) { return !/^SPDA: o quadro gravado diz/.test(t); }) : A.avisos;
+return { ok: true, lote: lote, ops: todas, analise: A, resumo: resumo, avisos: avisos.concat(tr.avisos).concat(avA), pendencias: pend.concat(A.pendencias), caixasPassagem: tr.caixas };
 }
 function baseMaisOps(est, ops) {
 var e = copia(est);
@@ -321810,7 +321855,9 @@ Object.keys(porR).forEach(function (k) {
 var p = +k.split("|")[0], In = +k.split("|")[1], cod = (T.SINAPI.dr[p] || {})[In];
 linha("ele-dr-" + p + "p-" + In, "Dispositivo DR " + p + "P " + (In || "?") + " A, 30 mA (" + porR[k].join(", ") + ")", "un", porR[k].length, cod, "DR sem composição SINAPI MG 06/2026 nesta corrente", null, RES_DR);
 });
-if (A.dps.exigido) linha("ele-dps", "DPS classe II 20 kA 175 V (" + A.dps.quantidade + " = fases + neutro)", "un", A.dps.quantidade, T.SINAPI.dps, "");
+if (A.dps.exigido) linha("ele-dps", A.dps.nome + " (" + A.dps.quantidade + " = fases + neutro)", "un", A.dps.quantidade, A.dps.classe === "I" ? "" : T.SINAPI.dps,
+A.dps.classe === "I" ? "DPS classe I sem composição SINAPI MG 06/2026 (as de DPS são classe II): cotar com o fornecedor" : "",
+A.dps.spda < 0 ? "confirme se a edificação tem SPDA: com para-raios o DPS da entrada é classe I" : (A.dps.spdaGravado >= 0 && A.dps.spdaGravado !== A.dps.spda ? "a resposta sobre o SPDA difere da gravada no quadro: refaça Circuitos e quadro" : null));
 return out;
 }
 function cuidaDoCabo(estado, avaliarFam) { try { var q = quadroDe(estado, avaliarFam); return !!(q && q.projeto); } catch (e) { return false; } }
@@ -321866,7 +321913,7 @@ return out;
 var EleCircuitos = {
 _correnteDaFase: correnteDaFase, _disjuntorGeral: disjuntorGeral,
 doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
-CRITERIOS: CRITERIOS, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, criteriosGravados: criteriosGravados, gravarCriteriosMesclando: gravarCriteriosMesclando, criteriosPadrao: criteriosPadrao, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
+CRITERIOS: CRITERIOS, SPDA_OPCOES: SPDA_OPCOES, iimpDps: iimpDps, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, criteriosGravados: criteriosGravados, gravarCriteriosMesclando: gravarCriteriosMesclando, criteriosPadrao: criteriosPadrao, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
 dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,
 condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, pavDoTrecho: pavDoTrecho, pavimentosComEletrica: pavimentosComEletrica, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps
 };
@@ -321974,7 +322021,10 @@ if (Number(g.In) + 1e-9 < req) p("ELE_CIRC_DR_SOBRECARGA", "erro", "C", g.id + "
 [qd.id].concat(arr(g.circuitos).reduce(function (acc, id) { var c0 = A.circuitos.filter(function (x) { return x.id === id; })[0]; return acc.concat(c0 ? c0.pontos : []); }, [])), [solRelancar("Refazer o quadro: DR de " + (TB_drAcima(req) || "?") + " A ou dividir o grupo")]);
 });
 function TB_drAcima(r0) { var Ls = T.DR_A; for (var i = 0; i < Ls.length; i++) if (Ls[i] >= r0 - 1e-9) return Ls[i]; return null; }
-if (A.dps.exigido && !G.dps) p("ELE_CIRC_DPS_FALTA", "erro", "N", "Quadro sem DPS", "Com a linha da distribuidora aérea em região AQ2 a proteção contra sobretensões é obrigatória — " + T.n5410(T.DPS.item) + " (" + C.dpsAQ2.fonte + ").", [qd.id], [solRelancar("Pôr os DPS no quadro")]);
+if (A.dps.exigido && !G.dps) p("ELE_CIRC_DPS_FALTA", "erro", "N", "Quadro sem DPS", (A.dps.classe === "I" ? "A edificação pede DPS classe I na entrada (NBR 5419-4:2026, C.1.7)." : "Com a linha da distribuidora aérea em região AQ2 a proteção contra sobretensões é obrigatória — " + T.n5410(T.DPS.item) + " (" + C.dpsAQ2.fonte + ")."), [qd.id], [solRelancar("Pôr os DPS no quadro")]);
+if (G.dps && A.dps.classe === "I" && (G.dps.classe !== "I" || !(Number(G.dps.iimp_kA) + 1e-9 >= A.dps.iimp_kA))) p("ELE_CIRC_DPS_CLASSE", "erro", "N", "DPS do quadro não serve para a edificação com SPDA", "O quadro gravado tem DPS " + (G.dps.classe === "I" ? "classe I de " + String(G.dps.iimp_kA).replace(".", ",") + " kA" : "classe II") + "; é preciso " + A.dps.nome + " (NBR 5419-4:2026, C.1.7).", [qd.id], [solRelancar("Trocar os DPS do quadro")]);
+if (A.dps.spdaGravado >= 0 && A.dps.spdaGravado !== A.dps.spda) p("ELE_CIRC_DPS_SPDA_MUDOU", "aviso", "N", "A resposta sobre o SPDA mudou depois do quadro", "O quadro foi feito com outra resposta sobre o SPDA (para-raios). Confira qual vale e refaça Circuitos e quadro.", [qd.id], [solRelancar("Refazer o quadro com a resposta atual")]);
+if (A.dps.spda < 0) p("ELE_CIRC_DPS_SPDA", "aviso", "N", "Confirme se a edificação tem SPDA", (G.dps ? "O quadro tem DPS classe II." : "O quadro está sem DPS.") + " Com para-raios (SPDA) o DPS classe I na entrada é obrigatório (NBR 5419-4:2026, C.1.7): responda na janela Circuitos e quadro.", [qd.id], []);
 var ent = A.demanda && A.demanda.entrada, gIn = A.geral && A.geral.In, alS = A.alimentador && A.alimentador.secao;
 var gTxt = [];
 if (gIn == null) gTxt.push("disjuntor geral sem corrente nominal (" + f2(A.geral.ib) + " A por fase passa de 250 A)");
@@ -322154,7 +322204,7 @@ var dir = [
 "DISJUNTOR GERAL: " + (Z.geral.In ? Z.geral.In + " A, " + Z.geral.polos + "P" : "não verificado") + " (IB de demanda " + br(Z.geral.ib, 1) + " A na fase mais carregada)",
 "ALIMENTADOR: " + (Z.alimentador.secao ? (Z.fases.fases.length + " fase(s) + N " + sec(Z.alimentador.secao) + " mm² + PE " + sec(Z.alimentador.pe) + " mm², " + br(Z.alimentador.comprimento, 1) + " m" + (Z.alimentador.provisorio ? " (PROVISÓRIO)" : "") + ", queda " + br(Z.alimentador.dv, 2) + " %") : "não verificado"),
 "DR 30 mA: " + (Z.drs.length ? Z.drs.map(function (g) { return g.id + " " + (g.In || "?") + " A " + g.polos + "P (" + g.circuitos.join(", ") + ")"; }).join(" · ") : "nenhum circuito exige"),
-"DPS: " + (Z.dps.exigido ? Z.dps.quantidade + " × classe II, Uc 175 V, In 20 kA (fases + neutro)" : "não exigido pelo critério adotado"),
+"DPS: " + (Z.dps.exigido ? Z.dps.quantidade + " × classe " + Z.dps.classe + ", Uc " + Z.dps.uc_V + " V, " + (Z.dps.classe === "I" ? "Iimp " + br(Z.dps.iimp_kA, 1) : "In " + Z.dps.in_kA) + " kA (fases + neutro)" : "não exigido pelo critério adotado"),
 "QUADRO: " + (Z.quadroModelo ? Z.quadroModelo.espacos + " espaços (" + (Z.quadroModelo.material === "aco" ? "chapa de aço, barramento " + Z.quadroModelo.corrente : "PVC") + ", de embutir) para " + Z.modulos + " módulos com a reserva de " + Z.reserva + " (" + Tb.T59.item + ")" :
 Z.quadro && Z.quadro.existente && isFinite(Z.quadro.espacos) && Z.quadro.espacos >= Z.modulos ? "quadro do modelo com " + Z.quadro.espacos + " espaços (comporta " + Z.modulos + " módulos com a reserva de " + Z.reserva + ")" :
 isFinite(Z.modulos) && Z.modulos > 0 ? Z.modulos + " módulos com a reserva de " + Z.reserva + " — nenhum quadro da SINAPI comporta " + Z.modulos + " espaços: dividir em dois quadros" : "não verificado")
@@ -322209,7 +322259,7 @@ L(D, xG + 18, yA, xB, yA, "ELE-CIRC");
 if (Z.dps.exigido) {
 var xD = xG + 26; L(D, xD, yA, xD, yA + 8, "ELE-CIRC"); R(D, xD - 6, yA + 8, 12, 6, "ELE-SIMBOLO"); T(D, xD, yA + 11.8, "DPS", h, { al: "C" });
 L(D, xD, yA + 14, xD, yA + 18, "ELE-PE"); L(D, xD - 3, yA + 18, xD + 3, yA + 18, "ELE-PE");
-T(D, xD - 7, yA + 12.4, Z.dps.quantidade + "x CL.II 175V 20kA", h, { al: "D" });
+T(D, xD - 7, yA + 12.4, Z.dps.quantidade + "x CL." + Z.dps.classe + " 175V " + (Z.dps.classe === "I" ? br(Z.dps.iimp_kA, 1) : Z.dps.in_kA) + "kA", h, { al: "D" });
 }
 var yTop = y0 + 6, yBot = yTop + (circs.length + Z.drs.length) * U.linha + 6;
 L(D, xB, Math.min(yTop, yA), xB, yBot, "ELE-BARRA");
@@ -322472,7 +322522,7 @@ function conta(k, desc, n) { var o = cont[k] || (cont[k] = { d: desc, n: 0 }); o
 Z.circuitos.forEach(function (ci) { conta("c|" + ci.polos + "|" + ci.dim.In, "Disjuntor termomagnético " + ci.polos + "P " + (ci.dim.In || "?") + " A (circuito)", 1); });
 if (Z.geral && Z.geral.In) conta("g|" + Z.geral.polos + "|" + Z.geral.In, "Disjuntor geral " + Z.geral.polos + "P " + Z.geral.In + " A", 1);
 arr(Z.drs).forEach(function (g) { conta("d|" + g.polos + "|" + g.In, "IDR Interruptor Diferencial Residual " + (g.polos === 2 ? "Bipolar" : g.polos + "P") + " In=" + (g.In || "?") + "A, 30mA", 1); });
-if (Z.dps && Z.dps.exigido) conta("p", "DPS - Dispositivo de proteção contra surtos, classe " + Z.dps.classe + ", Uc " + Z.dps.uc_V + " V, In " + Z.dps.in_kA + " kA", Z.dps.quantidade);
+if (Z.dps && Z.dps.exigido) conta("p", "DPS - Dispositivo de proteção contra surtos, classe " + Z.dps.classe + ", Uc " + Z.dps.uc_V + " V, " + (Z.dps.classe === "I" ? "Iimp " + br(Z.dps.iimp_kA, 1) : "In " + Z.dps.in_kA) + " kA", Z.dps.quantidade);
 Object.keys(cont).sort().forEach(function (k) { gr[1].push({ d: cont[k].d, n: cont[k].n }); });
 if (q) {
 arr(q.pecas).filter(function (g) { return g.sistema === "eletrica"; }).concat(arr(q.dispositivos)).forEach(function (g) {
@@ -323957,7 +324007,7 @@ T(D, x0 + 0.055 * W, yF - 5.0, "In " + (Z.geral.In ? Z.geral.In : "?") + " A", 1
 if (Z.dps && Z.dps.exigido) {
 L(D, xj, yF, xj, yF + 14, "ELE-CIRC"); for (var q = 0; q < (Z.fases.fases.length); q++) marcaCond(D, xj, yF + 3 + q * 2.0, 1, 0, "F", 2.2); marcaCond(D, xj, yF + 3 + Z.fases.fases.length * 2.0, 1, 0, "N", 2.2);
 simDPS(D, xj, yF + 14);
-T(D, xj - 6, yF + 20, Z.dps.uc_V + " V", 1.9, { al: "D" }); T(D, xj - 6, yF + 24, Z.dps.in_kA + " kA", 1.9, { al: "D" });
+T(D, xj - 6, yF + 20, Z.dps.uc_V + " V", 1.9, { al: "D" }); T(D, xj - 6, yF + 24, (Z.dps.classe === "I" ? br(Z.dps.iimp_kA, 1) : Z.dps.in_kA) + " kA", 1.9, { al: "D" });
 }
 return Math.max(yBot, yF + 36) + 6;
 }
@@ -324405,9 +324455,9 @@ if (T.RESISTENCIA.alfa.nivel === "X") add("vermelho", "Sem fonte lida: " + T.RES
 Object.keys(A.criterios).forEach(function (k) { var q = A.criterios[k]; if (q.nivel === "X") add("vermelho", "Sem fonte lida: " + q.rotulo + " — " + q.fonte + ".", "13"); });
 var C1 = R && R.criterios ? R.criterios() : {};
 Object.keys(C1).forEach(function (k) { var q = C1[k]; if (q && q.nivel === "X") add("vermelho", "Sem fonte lida: " + q.rotulo + " — " + q.fonte + ".", "4"); });
-var cra = []; Object.keys(A.criterios).forEach(function (k) { if (A.criterios[k].nivel === "C") cra.push(A.criterios[k].rotulo); });
+var cra = []; Object.keys(A.criterios).forEach(function (k) { if (A.criterios[k].nivel === "C" && k !== "spda") cra.push(A.criterios[k].rotulo); });
 if (cra.length) add("amarelo", cra.length + " critério(s) RA em uso (decisão de projeto, não é norma): " + cra.join("; ") + ". Validar com o RT.", "2");
-if (A.criterios.dpsAQ2 && A.criterios.dpsAQ2.valor >= 1) add("amarelo", "DPS adotado por região AQ2 (critério RA conservador): o índice de trovoadas do local não foi lido — conferir se o DPS é obrigatório ou opcional.", "7");
+if (A.criterios.dpsAQ2 && A.criterios.dpsAQ2.valor >= 1 && !(A.dps && A.dps.classe === "I")) add("amarelo", "DPS adotado por região AQ2 (critério RA conservador): o índice de trovoadas do local não foi lido — conferir se o DPS é obrigatório ou opcional.", "7");
 add("amarelo", "Temperatura de referência " + A.criterios.tempAmbiente.valor + " °C (Tabela 40): no entreforro sob telhado sem ventilação a temperatura pode passar disso — conferir e, se passar, ajustar nos critérios.", "7");
 add("amarelo", "Caixa de medição, poste e afastamentos: capítulo 7 e desenhos da ND-5.1 não transcritos — conferir com a CEMIG.", "3");
 add("amarelo", "Simbologia: a NBR 5444:1989 está cancelada sem norma substituta; os símbolos das pranchas são os de uso corrente e todos levam texto.", "2");
@@ -324602,7 +324652,7 @@ b: "Identificação: circuitos " + A.circuitos.map(function (c) { return c.id; }
 c: "Restrições de acesso: quadro de distribuição" + (q && q.ambNome ? " em " + q.ambNome : "") + ", centro a " + br(q && q.hm, 2) + " m do piso, de fácil acesso; restrição a pessoas qualificadas e sinalização de impedimento de reenergização: a definir pelo RT.",
 d: "Influências externas: temperatura ambiente de referência " + A.criterios.tempAmbiente.valor + " °C; banheiros, cozinha, área de serviço e externa tratados como locais molhados (DR); classificação das influências (água, corpos sólidos, corrosão) do local: a definir pelo RT.",
 e: "Princípio funcional: disjuntor termomagnético (sobrecarga e curto-circuito), DR de " + sens(A) + " (corrente diferencial-residual), DPS classe " + A.dps.classe + " (sobretensão transitória) e disjuntor geral seccionando a instalação.",
-f: "Compatibilidade: IB ≤ In ≤ Iz em todos os circuitos (" + (A.circuitos.every(function (c) { return c.dim.ok; }) ? "atendido" : "NÃO atendido em " + A.circuitos.filter(function (c) { return !c.dim.ok; }).map(function (c) { return c.id; }).join(", ")) + "); DR com In ≥ soma dos disjuntores a jusante, limitada ao geral; DPS com Uc " + A.dps.uc_V + " V e In " + A.dps.in_kA + " kA."
+f: "Compatibilidade: IB ≤ In ≤ Iz em todos os circuitos (" + (A.circuitos.every(function (c) { return c.dim.ok; }) ? "atendido" : "NÃO atendido em " + A.circuitos.filter(function (c) { return !c.dim.ok; }).map(function (c) { return c.id; }).join(", ")) + "); DR com In ≥ soma dos disjuntores a jusante, limitada ao geral; DPS com Uc " + A.dps.uc_V + " V e " + (A.dps.classe === "I" ? "Iimp ≥ " + br(A.dps.iimp_kA, 1) + " kA." : "In " + A.dps.in_kA + " kA.")
 };
 NR10.forEach(function (n) { s.li("NR-10 " + n[2] + " — " + n[1] + ": " + conteudo[n[0]]); });
 s.p("Demais itens aplicáveis ao projeto (NR-10 2026, vigência 01/06/2027): 10.4.1 dispositivos de desligamento com impedimento de reenergização e sinalização; 10.4.2 seccionamento de ação simultânea; 10.4.4 esquema de aterramento definido; 10.4.8 projeto sob responsabilidade de profissional legalmente habilitado; 10.4.13 projeto atualizado como executado.");
@@ -325020,7 +325070,7 @@ if (A.geral.In) { var kg = A.geral.polos + "|" + A.geral.In; pd[kg] = (pd[kg] ||
 Object.keys(pd).forEach(function (k) { var p = +k.split("|")[0], In = +k.split("|")[1], dc = T.disjuntorCodigo(p, In); add("Disjuntor " + p + "P " + In + " A", "un", pd[k], dc ? dc.codigo : "", dc ? (dc.provisorio ? "provisório" : "ok") : "pendente", "projeto de circuitos (resumo do cálculo)", dc && dc.provisorio ? dc.motivo : "", dc ? "" : "disjuntor sem composição SINAPI"); });
 var pr = {}; A.drs.forEach(function (g) { var k = g.polos + "|" + g.In; pr[k] = (pr[k] || 0) + 1; });
 Object.keys(pr).forEach(function (k) { var p = +k.split("|")[0], In = +k.split("|")[1], cod = (T.SINAPI.dr[p] || {})[In] || ""; add("Dispositivo DR " + p + "P " + In + " A, 30 mA", "un", pr[k], cod, cod ? "ok" : "pendente", "projeto de circuitos (resumo do cálculo)", "", cod ? "" : "DR sem composição SINAPI nesta corrente"); });
-if (A.dps && A.dps.exigido) add("DPS classe II 20 kA 175 V", "un", A.dps.quantidade, T.SINAPI.dps, "ok", "projeto de circuitos (resumo do cálculo)", "", "");
+if (A.dps && A.dps.exigido) add(A.dps.nome, "un", A.dps.quantidade, A.dps.classe === "I" ? null : T.SINAPI.dps, A.dps.classe === "I" ? "pendente" : "ok", "projeto de circuitos (resumo do cálculo)", "", A.dps.classe === "I" ? "sem composição SINAPI de DPS classe I: cotar" : "");
 }
 var qto = opc.qto;
 if (!qto && opc.estado) { var BI = dep("BimInst", "./biminst.js"); if (BI && BI.qto) { try { qto = BI.qto(opc.estado, opc.avaliarFam); } catch (e3) { qto = null; } } }
@@ -325072,7 +325122,7 @@ titSub(ws, l++, N, "Resumo do quadro");
 var dm = A.demanda;
 [["Carga instalada (kW)", dm.cargaInstalada_kW, NUM], ["Demanda provável (kVA) — CEMIG ND-5.1", dm.demanda_kVA, NUM], ["Tipo de fornecimento / faixa", (dm.tipo || "?") + (dm.entrada ? " / " + dm.entrada.faixa : ""), null],
 ["Disjuntor geral (A) / polos", A.geral.In ? A.geral.In + " A / " + A.geral.polos + "P" : "não verificado", null], ["Alimentador (mm²) / comprimento (m)", A.alimentador.secao ? A.alimentador.secao + " mm² + PE " + A.alimentador.pe + " mm² / " + A.alimentador.comprimento + " m" + (A.alimentador.provisorio ? " (PROVISÓRIO)" : "") : "não verificado", null],
-["DR (30 mA)", A.drs.map(function (g) { return g.id + " " + g.In + " A (" + g.circuitos.join("+") + ")"; }).join("; "), null], ["DPS", A.dps.exigido ? A.dps.quantidade + " × classe " + A.dps.classe + " " + A.dps.in_kA + " kA " + A.dps.uc_V + " V" : "não adotado", null],
+["DR (30 mA)", A.drs.map(function (g) { return g.id + " " + g.In + " A (" + g.circuitos.join("+") + ")"; }).join("; "), null], ["DPS", A.dps.exigido ? A.dps.quantidade + " × " + A.dps.nome.replace(/^DPS /, "") + (A.dps.spda < 0 ? " (confirme se há SPDA)" : "") : "não adotado", null],
 ["Quadro", A.quadroModelo ? A.quadroModelo.espacos + " espaços (" + A.modulos + " módulos com reserva de " + A.reserva + ")" :
 A.quadro && A.quadro.existente && isFinite(A.quadro.espacos) && A.quadro.espacos >= A.modulos ? "quadro do modelo com " + A.quadro.espacos + " espaços (comporta " + A.modulos + " módulos com reserva de " + A.reserva + ")" :
 (isFinite(A.modulos) && A.modulos > 0 ? A.modulos + " módulos com reserva de " + A.reserva + " — nenhum quadro da SINAPI comporta " + A.modulos + " espaços: dividir em dois quadros" : "não verificado"), null]].forEach(function (r) {
@@ -325466,19 +325516,37 @@ function resumoTexto(A) {
 var dm = A.demanda, en = dm.entrada;
 return "<p><b>Instalada</b> " + f2(dm.cargaInstalada_kW) + " kW · <b>demanda</b> " + f2(dm.demanda_kVA) + " kVA (ND-5.1 8.2.3) · <b>fornecimento</b> " + esc(dm.tipo ? "tipo " + dm.tipo : "não verificado") + (en ? " — faixa " + esc(en.faixa) + ", disjuntor " + en.disjuntor_A + " A, cobre " + en.condutor_mm2 + " mm²" : "") +
 " · <b>geral</b> " + (A.geral.In ? A.geral.In + " A " + A.geral.polos + "P" : "—") + " · <b>alimentador</b> " + (A.alimentador.secao ? String(A.alimentador.secao).replace(".", ",") + " mm² × " + f2(A.alimentador.comprimento) + " m" + (A.alimentador.provisorio ? " <b style=\"color:#a00\">(provisório)</b>" : "") : "—") +
-" · <b>DR</b> " + A.drs.length + " · <b>DPS</b> " + (A.dps.exigido ? A.dps.quantidade : 0) + " · <b>quadro</b> " + (A.quadroModelo ? A.quadroModelo.espacos + " espaços (" + A.modulos + " módulos)" : "—") + "</p>";
+" · <b>DR</b> " + A.drs.length + " · <b>DPS</b> " + (A.dps.exigido ? A.dps.quantidade + " classe " + A.dps.classe + (A.dps.spda < 0 ? " <b style=\"color:#a00\">(há SPDA?)</b>" : "") : 0) + " · <b>quadro</b> " + (A.quadroModelo ? A.quadroModelo.espacos + " espaços (" + A.modulos + " módulos)" : "—") + "</p>";
 }
-function lancar() {
+function selectSpda(valor, attr) {
+var EC = global.EleCircuitos;
+return "<select " + attr + ' style="max-width:100%">' + EC.SPDA_OPCOES.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === valor ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>";
+}
+function perguntaSpda(A) {
+if (!A || !A.dps) return "";
+var falta = A.dps.spda < 0;
+return '<div data-elc-spda-caixa style="margin:8px 0;padding:8px 10px;border-radius:6px;background:' + (falta ? "rgba(200,120,0,.14)" : "rgba(30,90,122,.10)") + '"><b>A edificação tem SPDA (para-raios)?</b> ' + (falta ? "Sem a resposta o DPS fica classe II; com para-raios ele tem de ser classe I." : "Resposta em uso no DPS do quadro.") + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">' +
+selectSpda(A.dps.spda, "data-elc-spda") + '<button type="button" class="btn ' + (falta ? "primary" : "ghost") + ' sm" data-elc-spda-aplicar>Aplicar ao quadro</button></div></div>';
+}
+function lancar(resposta) {
 if (trancou("Circuitos e quadro")) return;
 var st = estado(), EC = global.EleCircuitos; if (!st || !EC) { status("O editor 3D não está aberto."); return; }
-var res = EC.lancar({ estado: st, avaliarFam: avaliar(), criterios: lerCriterios() });
+var crit = lerCriterios();
+if (resposta && resposta.spda >= 0) { crit.spda = resposta.spda; crit.spdaEm = resposta.spdaEm; }
+var res = EC.lancar({ estado: st, avaliarFam: avaliar(), criterios: crit });
 if (!res.ok) { janela("Circuitos e quadro", avisoNorma() + "<p>" + esc(res.motivo) + "</p>"); status(res.motivo); return res; }
 var aplicado = res.lote ? aplicar(res.lote) : false, z = res.resumo, A = res.analise;
 var html = avisoNorma() + "<p><b>" + z.circuitos + "</b> circuito(s): " + z.luz + " de iluminação, " + z.tug + " de tomadas, " + z.tue + " de uso específico · " + z.drs + " DR · " + z.eletrodutos + " eletroduto(s) novo(s) e " + z.caixasPassagem + " caixa(s) de passagem" + (z.quadroNovo ? " · quadro novo" : "") +
-(aplicado ? " — aplicado num lote (Ctrl+Z desfaz)." : (res.lote ? " — <b>não aplicado</b>." : ": nada a mudar (o projeto gravado já atende).")) + "</p>" + resumoTexto(A) + tabelaCargas(A) +
+(aplicado ? " — aplicado num lote (Ctrl+Z desfaz)." : (res.lote ? " — <b>não aplicado</b>." : ": nada a mudar (o projeto gravado já atende).")) + "</p>" + resumoTexto(A) + perguntaSpda(A) + tabelaCargas(A) +
 '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn primary sm" data-elc-pranchas>Pranchas (PDF)</button><button type="button" class="btn sm" data-elc-dxf>Pranchas (DXF)</button><button type="button" class="btn sm" data-elc-memorial>Memorial</button><button type="button" class="btn ghost sm" data-elc-auditar>Auditar circuitos</button></div>' +
 lista("Pendências", res.pendencias.map(function (p) { return p.texto; }), "#a00") + lista("Avisos", res.avisos);
 var ov = janela("Circuitos e quadro", html); ligarBotoes(ov);
+if (ov) ov.addEventListener("click", function (e) {
+var t = e.target; if (!t || !t.hasAttribute || !t.hasAttribute("data-elc-spda-aplicar")) return;
+var s = ov.querySelector("[data-elc-spda]"), v = s ? parseFloat(s.value) : -1; if (!(v >= 0)) { status("Escolha uma resposta sobre o SPDA."); return; }
+if (A.dps && A.dps.spda === v) { lancar(); return; }
+var em = Date.now(); EC.gravarCriteriosMesclando(obraAtual(), { spda: v, spdaEm: em }); lancar({ spda: v, spdaEm: em });
+});
 status("Circuitos: " + z.circuitos + " · DR " + z.drs + " · eletrodutos novos " + z.eletrodutos + (res.pendencias.length ? " · " + res.pendencias.length + " pendência(s)" : "") + ".");
 return res;
 }
@@ -325529,7 +325597,7 @@ try { var bl = new Blob([dados], { type: mime }), u = URL.createObjectURL(bl), a
 function analiseAtual() { var st = estado(), EC = global.EleCircuitos; if (!st || !EC) return null; return EC.analisar({ estado: st, avaliarFam: avaliar(), criterios: lerCriterios() }); }
 function prancha(A) {
 var ED = global.EleDocumentos; if (!ED || !ED.pranchas) return { ok: false, folhas: [], avisos: ["o gerador dos documentos elétricos (js/eledocumentos.js) não carregou"] };
-var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar();
+var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); c.criterios = lerCriterios();
 return ED.pranchas(A, c);
 }
 function pranchas(formato) {
@@ -325831,7 +325899,7 @@ function primitivasPendurada() { return primAg.pendente || ""; }
 function memorial() {
 if (trancou("Memorial elétrico")) return;
 var A = analiseAtual(), ED = global.EleDocumentos; if (!A || !ED || !A.ok) { status(A && A.motivo ? A.motivo : (ED ? "O editor 3D não está aberto." : "O gerador dos documentos elétricos não carregou.")); return; }
-var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar();
+var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); c.criterios = lerCriterios();
 var m = ED.memorial(A, c); if (!m || !m.ok) { status("Memorial não gerado: " + (m && m.motivo ? m.motivo : "sem retorno")); return m; }
 var ok = baixar("Memorial elétrico " + (c.obra || "projeto") + ".html", m.html, "text/html");
 status(ok ? "Memorial elétrico gerado (" + m.secoes.length + " seções, com as citações e a ressalva da norma)." : "Não consegui gerar o memorial.");
@@ -325839,9 +325907,11 @@ return m;
 }
 function criteriosTela() {
 var EC = global.EleCircuitos, R = global.EleRegras; if (!EC) return;
-var C = EC.criterios(lerCriterios());
+var C = EC.criterios(lerCriterios()), spdaTela = C.spda.valor, obraTela = obraAtual();
+var stT = estado(); if (stT) { try { var aT = EC.analisar({ estado: stT, avaliarFam: avaliar(), criterios: lerCriterios() }); if (aT && aT.ok) spdaTela = aT.dps.spda; } catch (eT) {} }
 var linhas = Object.keys(C).map(function (k) {
 var c = C[k], ed = c.nivel === "C" || c.nivel === "X";
+if (k === "spda") return "<tr><td>" + esc(c.nivel) + "</td><td>" + esc(c.rotulo) + "</td><td>" + (obraTela ? selectSpda(spdaTela, 'data-elc-crit="spda"') : "responda na janela Circuitos e quadro (modelo sem obra)") + '</td><td style="font-size:12px">' + esc(c.fonte) + "</td></tr>";
 return "<tr><td>" + esc(c.nivel) + "</td><td>" + esc(c.rotulo) + '</td><td>' + (ed ? '<input data-elc-crit="' + esc(k) + '" type="number" step="0.01" value="' + (k === "alimentadorComprimento" && !(c.alterado || c.informado) ? "" : (Math.round(c.valor * 10000) / 10000)) + '"' + (k === "alimentadorComprimento" ? ' placeholder="vazio = medida do quadro" title="Informe a distância real do medidor ao quadro. Vazio: vale a medida do quadro no modelo; sem ela, 15 m provisórios"' : "") + ' style="width:80px">' : esc(String(c.valor).replace(".", ","))) + '</td><td style="font-size:12px">' + esc(c.fonte) + "</td></tr>";
 }).join("");
 var ov = janela("Critérios dos circuitos", avisoNorma() + (R ? '<p style="font-size:12px">' + ["N", "A", "C", "X"].map(function (k) { return "<b>" + k + "</b> " + esc(R.NIVEIS[k]); }).join(" · ") + "</p>" : "") +
@@ -325850,7 +325920,7 @@ var ov = janela("Critérios dos circuitos", avisoNorma() + (R ? '<p style="font-
 if (!ov) return;
 ov.addEventListener("click", function (e) {
 var t = e.target; if (!t || !t.hasAttribute) return;
-if (t.hasAttribute("data-elc-salvar")) { var o = {}, alim = null; arr(ov.querySelectorAll("[data-elc-crit]")).forEach(function (i) { var v = parseFloat(String(i.value).replace(",", ".")), k = i.getAttribute("data-elc-crit"); if (k === "alimentadorComprimento") { alim = isFinite(v) && v > 0 ? v : null; return; } if (isFinite(v)) o[k] = v; }); global.EleCircuitos.gravarCriteriosMesclando(obraAtual(), o, alim); status("Critérios dos circuitos gravados neste aparelho."); criteriosTela(); }
+if (t.hasAttribute("data-elc-salvar")) { var o = {}, alim = null; arr(ov.querySelectorAll("[data-elc-crit]")).forEach(function (i) { var v = parseFloat(String(i.value).replace(",", ".")), k = i.getAttribute("data-elc-crit"); if (k === "alimentadorComprimento") { alim = isFinite(v) && v > 0 ? v : null; return; } if (isFinite(v)) o[k] = v; }); var mudouSpda = o.spda != null && o.spda !== spdaTela; if (mudouSpda) o.spdaEm = Date.now(); else delete o.spda; global.EleCircuitos.gravarCriteriosMesclando(obraAtual(), o, alim); status("Critérios dos circuitos gravados neste aparelho." + (mudouSpda ? " Refaça Circuitos e quadro para atualizar o DPS do quadro." : "")); criteriosTela(); }
 if (t.hasAttribute("data-elc-padrao")) { global.EleCircuitos.criteriosPadrao(obraAtual()); status("Critérios dos circuitos: padrão."); criteriosTela(); }
 });
 }
@@ -326275,7 +326345,7 @@ var dm = A.demanda || {}, en = dm.entrada || null;
 R = { ok: true, pontosPorTipo: porTipo, porAmbiente: Object.keys(porAmb).map(function (k) { return porAmb[k]; }), totalPontos: arr(A.pontos).length,
 circuitos: { total: A.circuitos.length, luz: A.circuitos.filter(function (c) { return c.tipo === "luz"; }).length, tug: A.circuitos.filter(function (c) { return c.tipo === "tug"; }).length, tue: A.circuitos.filter(function (c) { return c.tipo === "tue"; }).length, dr: arr(A.drs).length },
 quadro: qd ? { id: qd.id, espacos: qd.espacos || (A.quadroModelo && A.quadroModelo.espacos) || null, modulos: A.modulos, modelo: A.quadroModelo || null, montado: mq } : null,
-dps: A.dps ? { exigido: !!A.dps.exigido, quantidade: A.dps.quantidade || 0 } : null,
+dps: A.dps ? { exigido: !!A.dps.exigido, quantidade: A.dps.quantidade || 0, classe: A.dps.classe } : null,
 demanda: { instalada_kW: dm.cargaInstalada_kW, demanda_kVA: dm.demanda_kVA, tipo: dm.tipo || null },
 entrada: en ? { faixa: en.faixa, disjuntor_A: en.disjuntor_A } : null,
 geral: A.geral ? { In: A.geral.In, polos: A.geral.polos } : null, alimentador: A.alimentador ? { secao: A.alimentador.secao, comprimento: A.alimentador.comprimento, provisorio: !!A.alimentador.provisorio } : null,
@@ -326516,7 +326586,7 @@ return '<div data-ele-proj="relatorio">' +
 '<table class="tbl" style="width:100%;border-collapse:collapse;font-size:12px" data-ele-proj="pontos"><thead><tr><th>Ambiente</th><th>Luz</th><th>Interruptor</th><th>TUG</th><th>TUE / ligação direta</th></tr></thead><tbody>' + linhasAmb +
 '<tr><td><b>Total</b></td><td><b>' + (t.luz || 0) + "</b></td><td><b>" + (t.interruptor || 0) + "</b></td><td><b>" + (t.tug || 0) + "</b></td><td><b>" + ((t.tue || 0) + (t.ld || 0)) + "</b></td></tr></tbody></table>" +
 "<p><b>Circuitos:</b> " + (ci.total || 0) + " (" + (ci.luz || 0) + " de iluminação, " + (ci.tug || 0) + " de tomadas, " + (ci.tue || 0) + " de uso específico) · <b>DR</b> " + (ci.dr || 0) + " · <b>eletrodutos</b> " + f1(r.eletrodutosMetros) + " m</p>" +
-"<p><b>Quadro:</b> " + (q ? esc(q.id) + " — " + (q.modelo ? q.modelo.espacos + " módulos, " + esc(q.modelo.material) + " de " + esc(q.modelo.instalacao) : "") + (mq ? " · montado com " + mq.disjuntores + " disjuntor(es), " + mq.dr + " DR, " + mq.dps + " DPS e o geral" : "") : "sem quadro") + "</p>" +
+"<p><b>Quadro:</b> " + (q ? esc(q.id) + " — " + (q.modelo ? q.modelo.espacos + " módulos, " + esc(q.modelo.material) + " de " + esc(q.modelo.instalacao) : "") + (mq ? " · montado com " + mq.disjuntores + " disjuntor(es), " + mq.dr + " DR, " + mq.dps + " DPS" + (r.dps && r.dps.classe && mq.dps ? " classe " + esc(r.dps.classe) : "") + " e o geral" : "") : "sem quadro") + "</p>" +
 "<p><b>Demanda</b> " + f1(d.demanda_kVA) + " kVA (carga instalada " + f1(d.instalada_kW) + " kW) · <b>padrão de entrada</b> " + (r.entrada ? "faixa " + esc(r.entrada.faixa) + ", disjuntor " + r.entrada.disjuntor_A + " A" : "não verificado") + (d.tipo ? " (fornecimento tipo " + esc(d.tipo) + ", CEMIG ND-5.1)" : "") + "</p>" +
 "<p><b>Auditoria:</b> pontos " + (au.pontos ? au.pontos.erros + " erro(s), " + au.pontos.avisos + " aviso(s)" : "—") + " · circuitos " + (au.circuitos ? au.circuitos.erros + " erro(s), " + au.circuitos.avisos + " aviso(s)" : "—") + "</p>" +
 (pend.length ? '<h4 style="margin:8px 0 4px;color:#a00">Pendências (' + pend.length + ')</h4><ul style="margin:0 0 0 18px;padding:0" data-ele-proj="pendencias">' + pend.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul>" : "") +
@@ -327620,7 +327690,7 @@ dvParcial: fin(d.dv) ? d.dv : null, dr: drDe[ci.id] || null, cabo: "Unipolar - P
 var dm = Z.demanda || {}, ent = dm.entrada || {}, fs = (Z.fases && Z.fases.fases) || ["A", "B", "C"];
 var Q = { nome: "QGBT", ambiente: Z.quadro && Z.quadro.ambNome || "", fases: fs, circuitos: circs,
 geral: { In: Z.geral && Z.geral.In, polos: Z.geral && Z.geral.polos || fs.length, icc: null },
-dps: Z.dps && Z.dps.exigido ? { qtd: Z.dps.quantidade, uc: Z.dps.uc_V, in: Z.dps.in_kA, classe: Z.dps.classe } : null,
+dps: Z.dps && Z.dps.exigido ? { qtd: Z.dps.quantidade, uc: Z.dps.uc_V, in: Z.dps.in_kA, iimp: Z.dps.iimp_kA, classe: Z.dps.classe } : null,
 drs: arr(Z.drs).map(function (g) { return { id: g.id, In: g.In, mA: g.sensibilidade_mA || 30, polos: g.polos, circuitos: arr(g.circuitos).map(function (c) { return txt(c).replace(/^C/, ""); }) }; }),
 medicao: { disjuntor: ent.disjuntor_A, condutor: ent.condutor_mm2, fios: ent.fios, eletroduto: ent.eletrodutoPVC_mm, pe: ent.pe_mm2, aterramento: ent.aterramento_mm2, hastes: ent.hastes, faixa: ent.faixa, fonte: ent.tabela ? "CEMIG ND-5.1, " + ent.tabela : "" },
 modulos: fin(Z.modulos) ? Z.modulos : null, reserva: fin(Z.reserva) ? Z.reserva : null, espacos: Z.quadroModelo && fin(Z.quadroModelo.espacos) ? Z.quadroModelo.espacos : null,
@@ -328115,7 +328185,7 @@ function legendaUnifilar(D, A0, xl, y0, wq, Q, medir) {
 var yL = y0, g = Q.geral || {}, me2 = Q.medicao || {};
 var bl = [[1, "REDE DE BAIXA TENSÃO DA CONCESSIONÁRIA"], [2, "CONDUTOR DE ATERRAMENTO " + (me2.aterramento ? me2.aterramento + " mm²" : "(conferir na norma da concessionária)")],
 [3, "HASTE DE ATERRAMENTO" + (me2.hastes ? " (" + me2.hastes + " un.)" : "") + " - " + (me2.fonte || "padrão da concessionária")], [4, "DISJUNTOR GERAL " + (g.In || "?") + " A " + (g.polos === 3 ? "TRIPOLAR" : (g.polos === 2 ? "BIPOLAR" : ""))],
-[5, Q.dps ? "DPS CLASSE " + (Q.dps.classe || "II") + ", Uc " + (Q.dps.uc || "?") + " V, In " + (Q.dps.in || "?") + " kA" + (Q.dps.qtd ? " (" + Q.dps.qtd + " un.)" : "") : "DPS - conferir"],
+[5, Q.dps ? "DPS CLASSE " + (Q.dps.classe || "II") + ", Uc " + (Q.dps.uc || "?") + " V, " + (Q.dps.classe === "I" ? "Iimp " + String(Q.dps.iimp).replace(".", ",") : "In " + (Q.dps.in || "?")) + " kA" + (Q.dps.qtd ? " (" + Q.dps.qtd + " un.)" : "") : "DPS - conferir"],
 [6, "DR 30 mA (NBR 5410 5.1.3.2.2) - corrente nominal no diagrama"]];
 if (medir) { yL += 4 + 5 + 5 + 6; bl.forEach(function (b) { yL += 5.4 + (A0.quebrar(b[1], TMIN, wq).length - 1) * 2.4; }); return yL - y0; }
 T(D, xl, yL, "DIAGRAMA UNIFILAR - SEM ESCALA", 2.0); yL += 4;

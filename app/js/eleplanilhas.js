@@ -114,7 +114,7 @@
       Object.keys(pd).forEach(function (k) { var p = +k.split("|")[0], In = +k.split("|")[1], dc = T.disjuntorCodigo(p, In); add("Disjuntor " + p + "P " + In + " A", "un", pd[k], dc ? dc.codigo : "", dc ? (dc.provisorio ? "provisório" : "ok") : "pendente", "projeto de circuitos (resumo do cálculo)", dc && dc.provisorio ? dc.motivo : "", dc ? "" : "disjuntor sem composição SINAPI"); });
       var pr = {}; A.drs.forEach(function (g) { var k = g.polos + "|" + g.In; pr[k] = (pr[k] || 0) + 1; });
       Object.keys(pr).forEach(function (k) { var p = +k.split("|")[0], In = +k.split("|")[1], cod = (T.SINAPI.dr[p] || {})[In] || ""; add("Dispositivo DR " + p + "P " + In + " A, 30 mA", "un", pr[k], cod, cod ? "ok" : "pendente", "projeto de circuitos (resumo do cálculo)", "", cod ? "" : "DR sem composição SINAPI nesta corrente"); });
-      if (A.dps && A.dps.exigido) add("DPS classe II 20 kA 175 V", "un", A.dps.quantidade, T.SINAPI.dps, "ok", "projeto de circuitos (resumo do cálculo)", "", "");
+      if (A.dps && A.dps.exigido) add(A.dps.nome, "un", A.dps.quantidade, A.dps.classe === "I" ? null : T.SINAPI.dps, A.dps.classe === "I" ? "pendente" : "ok", "projeto de circuitos (resumo do cálculo)", "", A.dps.classe === "I" ? "sem composição SINAPI de DPS classe I: cotar" : "");
     }
     /* 2) o que o modelo 3D orça (BimInst.qto): eletrodutos, caixas e dispositivos — incluindo o quadro */
     var qto = opc.qto;
@@ -169,7 +169,7 @@
     var dm = A.demanda;
     [["Carga instalada (kW)", dm.cargaInstalada_kW, NUM], ["Demanda provável (kVA) — CEMIG ND-5.1", dm.demanda_kVA, NUM], ["Tipo de fornecimento / faixa", (dm.tipo || "?") + (dm.entrada ? " / " + dm.entrada.faixa : ""), null],
       ["Disjuntor geral (A) / polos", A.geral.In ? A.geral.In + " A / " + A.geral.polos + "P" : "não verificado", null], ["Alimentador (mm²) / comprimento (m)", A.alimentador.secao ? A.alimentador.secao + " mm² + PE " + A.alimentador.pe + " mm² / " + A.alimentador.comprimento + " m" + (A.alimentador.provisorio ? " (PROVISÓRIO)" : "") : "não verificado", null],
-      ["DR (30 mA)", A.drs.map(function (g) { return g.id + " " + g.In + " A (" + g.circuitos.join("+") + ")"; }).join("; "), null], ["DPS", A.dps.exigido ? A.dps.quantidade + " × classe " + A.dps.classe + " " + A.dps.in_kA + " kA " + A.dps.uc_V + " V" : "não adotado", null],
+      ["DR (30 mA)", A.drs.map(function (g) { return g.id + " " + g.In + " A (" + g.circuitos.join("+") + ")"; }).join("; "), null], ["DPS", A.dps.exigido ? A.dps.quantidade + " × " + A.dps.nome.replace(/^DPS /, "") + (A.dps.spda < 0 ? " (confirme se há SPDA)" : "") : "não adotado", null],
       /* ⚠ sem quadro da tabela que comporte, a linha dizia só "não verificado" e a planilha ficava sem os módulos que a prancha, o memorial e o
          LEIA-ME escrevem (18/12/2026, pente fino). Os módulos são do cálculo; o que falta é o quadro — a mesma frase do memorial */
       ["Quadro", A.quadroModelo ? A.quadroModelo.espacos + " espaços (" + A.modulos + " módulos com reserva de " + A.reserva + ")" :

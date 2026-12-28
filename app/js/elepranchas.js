@@ -112,7 +112,7 @@
       "DISJUNTOR GERAL: " + (Z.geral.In ? Z.geral.In + " A, " + Z.geral.polos + "P" : "não verificado") + " (IB de demanda " + br(Z.geral.ib, 1) + " A na fase mais carregada)",
       "ALIMENTADOR: " + (Z.alimentador.secao ? (Z.fases.fases.length + " fase(s) + N " + sec(Z.alimentador.secao) + " mm² + PE " + sec(Z.alimentador.pe) + " mm², " + br(Z.alimentador.comprimento, 1) + " m" + (Z.alimentador.provisorio ? " (PROVISÓRIO)" : "") + ", queda " + br(Z.alimentador.dv, 2) + " %") : "não verificado"),
       "DR 30 mA: " + (Z.drs.length ? Z.drs.map(function (g) { return g.id + " " + (g.In || "?") + " A " + g.polos + "P (" + g.circuitos.join(", ") + ")"; }).join(" · ") : "nenhum circuito exige"),
-      "DPS: " + (Z.dps.exigido ? Z.dps.quantidade + " × classe II, Uc 175 V, In 20 kA (fases + neutro)" : "não exigido pelo critério adotado"),
+      "DPS: " + (Z.dps.exigido ? Z.dps.quantidade + " × classe " + Z.dps.classe + ", Uc " + Z.dps.uc_V + " V, " + (Z.dps.classe === "I" ? "Iimp " + br(Z.dps.iimp_kA, 1) : "In " + Z.dps.in_kA) + " kA (fases + neutro)" : "não exigido pelo critério adotado"),
       /* ⚠ sem quadro da SINAPI que comporte: o quadro do modelo, se comporta; senão, dividir — a mesma frase da planilha e do memorial (revisão de
          18/12/2026: a planilha e o memorial mandavam dividir um quadro de 70 espaços já posto, e aqui saía "não verificado") */
       "QUADRO: " + (Z.quadroModelo ? Z.quadroModelo.espacos + " espaços (" + (Z.quadroModelo.material === "aco" ? "chapa de aço, barramento " + Z.quadroModelo.corrente : "PVC") + ", de embutir) para " + Z.modulos + " módulos com a reserva de " + Z.reserva + " (" + Tb.T59.item + ")" :
@@ -176,7 +176,7 @@
     if (Z.dps.exigido) {
       var xD = xG + 26; L(D, xD, yA, xD, yA + 8, "ELE-CIRC"); R(D, xD - 6, yA + 8, 12, 6, "ELE-SIMBOLO"); T(D, xD, yA + 11.8, "DPS", h, { al: "C" });
       L(D, xD, yA + 14, xD, yA + 18, "ELE-PE"); L(D, xD - 3, yA + 18, xD + 3, yA + 18, "ELE-PE");
-      T(D, xD - 7, yA + 12.4, Z.dps.quantidade + "x CL.II 175V 20kA", h, { al: "D" });
+      T(D, xD - 7, yA + 12.4, Z.dps.quantidade + "x CL." + Z.dps.classe + " 175V " + (Z.dps.classe === "I" ? br(Z.dps.iimp_kA, 1) : Z.dps.in_kA) + "kA", h, { al: "D" });
     }
     /* barramento vertical */
     var yTop = y0 + 6, yBot = yTop + (circs.length + Z.drs.length) * U.linha + 6;
@@ -489,7 +489,7 @@
     Z.circuitos.forEach(function (ci) { conta("c|" + ci.polos + "|" + ci.dim.In, "Disjuntor termomagnético " + ci.polos + "P " + (ci.dim.In || "?") + " A (circuito)", 1); });
     if (Z.geral && Z.geral.In) conta("g|" + Z.geral.polos + "|" + Z.geral.In, "Disjuntor geral " + Z.geral.polos + "P " + Z.geral.In + " A", 1);
     arr(Z.drs).forEach(function (g) { conta("d|" + g.polos + "|" + g.In, "IDR Interruptor Diferencial Residual " + (g.polos === 2 ? "Bipolar" : g.polos + "P") + " In=" + (g.In || "?") + "A, 30mA", 1); });
-    if (Z.dps && Z.dps.exigido) conta("p", "DPS - Dispositivo de proteção contra surtos, classe " + Z.dps.classe + ", Uc " + Z.dps.uc_V + " V, In " + Z.dps.in_kA + " kA", Z.dps.quantidade);
+    if (Z.dps && Z.dps.exigido) conta("p", "DPS - Dispositivo de proteção contra surtos, classe " + Z.dps.classe + ", Uc " + Z.dps.uc_V + " V, " + (Z.dps.classe === "I" ? "Iimp " + br(Z.dps.iimp_kA, 1) : "In " + Z.dps.in_kA) + " kA", Z.dps.quantidade);
     Object.keys(cont).sort().forEach(function (k) { gr[1].push({ d: cont[k].d, n: cont[k].n }); });
     if (q) {
       arr(q.pecas).filter(function (g) { return g.sistema === "eletrica"; }).concat(arr(q.dispositivos)).forEach(function (g) {
@@ -2218,7 +2218,7 @@
     if (Z.dps && Z.dps.exigido) {
       L(D, xj, yF, xj, yF + 14, "ELE-CIRC"); for (var q = 0; q < (Z.fases.fases.length); q++) marcaCond(D, xj, yF + 3 + q * 2.0, 1, 0, "F", 2.2); marcaCond(D, xj, yF + 3 + Z.fases.fases.length * 2.0, 1, 0, "N", 2.2);
       simDPS(D, xj, yF + 14);
-      T(D, xj - 6, yF + 20, Z.dps.uc_V + " V", 1.9, { al: "D" }); T(D, xj - 6, yF + 24, Z.dps.in_kA + " kA", 1.9, { al: "D" });
+      T(D, xj - 6, yF + 20, Z.dps.uc_V + " V", 1.9, { al: "D" }); T(D, xj - 6, yF + 24, (Z.dps.classe === "I" ? br(Z.dps.iimp_kA, 1) : Z.dps.in_kA) + " kA", 1.9, { al: "D" });
     }
     return Math.max(yBot, yF + 36) + 6;
   }

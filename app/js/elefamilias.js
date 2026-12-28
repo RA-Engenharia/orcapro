@@ -536,7 +536,9 @@
       }
       if (pj.dps && num(pj.dps.quantidade, 0) > 0) {
         var kA = num(pj.dps.in_kA, 20) >= 40 ? 40 : 20;
-        for (var q = 0; q < Math.round(pj.dps.quantidade); q++) seq.push(dispositivo("dps", "ele-dps", "1p-" + kA + "ka", 1, kA, dimDps(), "II", "DPS", null, null));
+        var cl = pj.dps.classe === "I" ? "I" : "II";
+        if (cl === "I") avisos.push("DPS classe I desenhado com o corpo do DPS do catálogo (classe II): escolha o produto classe I e confira a largura.");
+        for (var q = 0; q < Math.round(pj.dps.quantidade); q++) seq.push(dispositivo("dps", "ele-dps", "1p-" + kA + "ka", 1, kA, dimDps(), cl, "DPS", null, null));
       }
       arr(pj.drs).forEach(function (g) {
         var pd = num(g.polos, 2) >= 4 ? 4 : 2, Id = num(g.In, 0), Id2 = [25, 40, 63].filter(function (x) { return x >= Id; })[0] || 63;

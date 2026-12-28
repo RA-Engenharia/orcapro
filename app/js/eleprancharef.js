@@ -214,7 +214,7 @@
     var dm = Z.demanda || {}, ent = dm.entrada || {}, fs = (Z.fases && Z.fases.fases) || ["A", "B", "C"];
     var Q = { nome: "QGBT", ambiente: Z.quadro && Z.quadro.ambNome || "", fases: fs, circuitos: circs,
       geral: { In: Z.geral && Z.geral.In, polos: Z.geral && Z.geral.polos || fs.length, icc: null },
-      dps: Z.dps && Z.dps.exigido ? { qtd: Z.dps.quantidade, uc: Z.dps.uc_V, in: Z.dps.in_kA, classe: Z.dps.classe } : null,
+      dps: Z.dps && Z.dps.exigido ? { qtd: Z.dps.quantidade, uc: Z.dps.uc_V, in: Z.dps.in_kA, iimp: Z.dps.iimp_kA, classe: Z.dps.classe } : null,
       drs: arr(Z.drs).map(function (g) { return { id: g.id, In: g.In, mA: g.sensibilidade_mA || 30, polos: g.polos, circuitos: arr(g.circuitos).map(function (c) { return txt(c).replace(/^C/, ""); }) }; }),
       medicao: { disjuntor: ent.disjuntor_A, condutor: ent.condutor_mm2, fios: ent.fios, eletroduto: ent.eletrodutoPVC_mm, pe: ent.pe_mm2, aterramento: ent.aterramento_mm2, hastes: ent.hastes, faixa: ent.faixa, fonte: ent.tabela ? "CEMIG ND-5.1, " + ent.tabela : "" },
       modulos: fin(Z.modulos) ? Z.modulos : null, reserva: fin(Z.reserva) ? Z.reserva : null, espacos: Z.quadroModelo && fin(Z.quadroModelo.espacos) ? Z.quadroModelo.espacos : null,
@@ -781,7 +781,7 @@
     var yL = y0, g = Q.geral || {}, me2 = Q.medicao || {};
     var bl = [[1, "REDE DE BAIXA TENSÃO DA CONCESSIONÁRIA"], [2, "CONDUTOR DE ATERRAMENTO " + (me2.aterramento ? me2.aterramento + " mm²" : "(conferir na norma da concessionária)")],
       [3, "HASTE DE ATERRAMENTO" + (me2.hastes ? " (" + me2.hastes + " un.)" : "") + " - " + (me2.fonte || "padrão da concessionária")], [4, "DISJUNTOR GERAL " + (g.In || "?") + " A " + (g.polos === 3 ? "TRIPOLAR" : (g.polos === 2 ? "BIPOLAR" : ""))],
-      [5, Q.dps ? "DPS CLASSE " + (Q.dps.classe || "II") + ", Uc " + (Q.dps.uc || "?") + " V, In " + (Q.dps.in || "?") + " kA" + (Q.dps.qtd ? " (" + Q.dps.qtd + " un.)" : "") : "DPS - conferir"],
+      [5, Q.dps ? "DPS CLASSE " + (Q.dps.classe || "II") + ", Uc " + (Q.dps.uc || "?") + " V, " + (Q.dps.classe === "I" ? "Iimp " + String(Q.dps.iimp).replace(".", ",") : "In " + (Q.dps.in || "?")) + " kA" + (Q.dps.qtd ? " (" + Q.dps.qtd + " un.)" : "") : "DPS - conferir"],
       [6, "DR 30 mA (NBR 5410 5.1.3.2.2) - corrente nominal no diagrama"]];
     if (medir) { yL += 4 + 5 + 5 + 6; bl.forEach(function (b) { yL += 5.4 + (A0.quebrar(b[1], TMIN, wq).length - 1) * 2.4; }); return yL - y0; }
     T(D, xl, yL, "DIAGRAMA UNIFILAR - SEM ESCALA", 2.0); yL += 4;

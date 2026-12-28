@@ -93,7 +93,7 @@
     R = { ok: true, pontosPorTipo: porTipo, porAmbiente: Object.keys(porAmb).map(function (k) { return porAmb[k]; }), totalPontos: arr(A.pontos).length,
       circuitos: { total: A.circuitos.length, luz: A.circuitos.filter(function (c) { return c.tipo === "luz"; }).length, tug: A.circuitos.filter(function (c) { return c.tipo === "tug"; }).length, tue: A.circuitos.filter(function (c) { return c.tipo === "tue"; }).length, dr: arr(A.drs).length },
       quadro: qd ? { id: qd.id, espacos: qd.espacos || (A.quadroModelo && A.quadroModelo.espacos) || null, modulos: A.modulos, modelo: A.quadroModelo || null, montado: mq } : null,
-      dps: A.dps ? { exigido: !!A.dps.exigido, quantidade: A.dps.quantidade || 0 } : null,
+      dps: A.dps ? { exigido: !!A.dps.exigido, quantidade: A.dps.quantidade || 0, classe: A.dps.classe } : null,
       demanda: { instalada_kW: dm.cargaInstalada_kW, demanda_kVA: dm.demanda_kVA, tipo: dm.tipo || null },
       entrada: en ? { faixa: en.faixa, disjuntor_A: en.disjuntor_A } : null,
       geral: A.geral ? { In: A.geral.In, polos: A.geral.polos } : null, alimentador: A.alimentador ? { secao: A.alimentador.secao, comprimento: A.alimentador.comprimento, provisorio: !!A.alimentador.provisorio } : null,

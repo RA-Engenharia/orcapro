@@ -74,20 +74,39 @@
     var dm = A.demanda, en = dm.entrada;
     return "<p><b>Instalada</b> " + f2(dm.cargaInstalada_kW) + " kW · <b>demanda</b> " + f2(dm.demanda_kVA) + " kVA (ND-5.1 8.2.3) · <b>fornecimento</b> " + esc(dm.tipo ? "tipo " + dm.tipo : "não verificado") + (en ? " — faixa " + esc(en.faixa) + ", disjuntor " + en.disjuntor_A + " A, cobre " + en.condutor_mm2 + " mm²" : "") +
       " · <b>geral</b> " + (A.geral.In ? A.geral.In + " A " + A.geral.polos + "P" : "—") + " · <b>alimentador</b> " + (A.alimentador.secao ? String(A.alimentador.secao).replace(".", ",") + " mm² × " + f2(A.alimentador.comprimento) + " m" + (A.alimentador.provisorio ? " <b style=\"color:#a00\">(provisório)</b>" : "") : "—") +
-      " · <b>DR</b> " + A.drs.length + " · <b>DPS</b> " + (A.dps.exigido ? A.dps.quantidade : 0) + " · <b>quadro</b> " + (A.quadroModelo ? A.quadroModelo.espacos + " espaços (" + A.modulos + " módulos)" : "—") + "</p>";
+      " · <b>DR</b> " + A.drs.length + " · <b>DPS</b> " + (A.dps.exigido ? A.dps.quantidade + " classe " + A.dps.classe + (A.dps.spda < 0 ? " <b style=\"color:#a00\">(há SPDA?)</b>" : "") : 0) + " · <b>quadro</b> " + (A.quadroModelo ? A.quadroModelo.espacos + " espaços (" + A.modulos + " módulos)" : "—") + "</p>";
   }
 
-  function lancar() {
+  /* ⚠ a pergunta aparece na própria janela do quadro: escondida só nos Critérios, ninguém responde e a obra com para-raios sai com DPS classe II */
+  function selectSpda(valor, attr) {
+    var EC = global.EleCircuitos;
+    return "<select " + attr + ' style="max-width:100%">' + EC.SPDA_OPCOES.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === valor ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>";
+  }
+  function perguntaSpda(A) {
+    if (!A || !A.dps) return "";
+    var falta = A.dps.spda < 0;
+    return '<div data-elc-spda-caixa style="margin:8px 0;padding:8px 10px;border-radius:6px;background:' + (falta ? "rgba(200,120,0,.14)" : "rgba(30,90,122,.10)") + '"><b>A edificação tem SPDA (para-raios)?</b> ' + (falta ? "Sem a resposta o DPS fica classe II; com para-raios ele tem de ser classe I." : "Resposta em uso no DPS do quadro.") + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">' +
+      selectSpda(A.dps.spda, "data-elc-spda") + '<button type="button" class="btn ' + (falta ? "primary" : "ghost") + ' sm" data-elc-spda-aplicar>Aplicar ao quadro</button></div></div>';
+  }
+  function lancar(resposta) {
     if (trancou("Circuitos e quadro")) return;
     var st = estado(), EC = global.EleCircuitos; if (!st || !EC) { status("O editor 3D não está aberto."); return; }
-    var res = EC.lancar({ estado: st, avaliarFam: avaliar(), criterios: lerCriterios() });
+    var crit = lerCriterios();
+    if (resposta && resposta.spda >= 0) { crit.spda = resposta.spda; crit.spdaEm = resposta.spdaEm; }   /* a resposta dada agora vale mesmo sem obra */
+    var res = EC.lancar({ estado: st, avaliarFam: avaliar(), criterios: crit });
     if (!res.ok) { janela("Circuitos e quadro", avisoNorma() + "<p>" + esc(res.motivo) + "</p>"); status(res.motivo); return res; }
     var aplicado = res.lote ? aplicar(res.lote) : false, z = res.resumo, A = res.analise;
     var html = avisoNorma() + "<p><b>" + z.circuitos + "</b> circuito(s): " + z.luz + " de iluminação, " + z.tug + " de tomadas, " + z.tue + " de uso específico · " + z.drs + " DR · " + z.eletrodutos + " eletroduto(s) novo(s) e " + z.caixasPassagem + " caixa(s) de passagem" + (z.quadroNovo ? " · quadro novo" : "") +
-      (aplicado ? " — aplicado num lote (Ctrl+Z desfaz)." : (res.lote ? " — <b>não aplicado</b>." : ": nada a mudar (o projeto gravado já atende).")) + "</p>" + resumoTexto(A) + tabelaCargas(A) +
+      (aplicado ? " — aplicado num lote (Ctrl+Z desfaz)." : (res.lote ? " — <b>não aplicado</b>." : ": nada a mudar (o projeto gravado já atende).")) + "</p>" + resumoTexto(A) + perguntaSpda(A) + tabelaCargas(A) +
       '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn primary sm" data-elc-pranchas>Pranchas (PDF)</button><button type="button" class="btn sm" data-elc-dxf>Pranchas (DXF)</button><button type="button" class="btn sm" data-elc-memorial>Memorial</button><button type="button" class="btn ghost sm" data-elc-auditar>Auditar circuitos</button></div>' +
       lista("Pendências", res.pendencias.map(function (p) { return p.texto; }), "#a00") + lista("Avisos", res.avisos);
     var ov = janela("Circuitos e quadro", html); ligarBotoes(ov);
+    if (ov) ov.addEventListener("click", function (e) {
+      var t = e.target; if (!t || !t.hasAttribute || !t.hasAttribute("data-elc-spda-aplicar")) return;
+      var s = ov.querySelector("[data-elc-spda]"), v = s ? parseFloat(s.value) : -1; if (!(v >= 0)) { status("Escolha uma resposta sobre o SPDA."); return; }
+      if (A.dps && A.dps.spda === v) { lancar(); return; }   /* mesma resposta: não muda a data nem cria operação */
+      var em = Date.now(); EC.gravarCriteriosMesclando(obraAtual(), { spda: v, spdaEm: em }); lancar({ spda: v, spdaEm: em });
+    });
     status("Circuitos: " + z.circuitos + " · DR " + z.drs + " · eletrodutos novos " + z.eletrodutos + (res.pendencias.length ? " · " + res.pendencias.length + " pendência(s)" : "") + ".");
     return res;
   }
@@ -140,7 +159,7 @@
      "Gerar documentos elétricos" (antes: ElePranchas.gerar/memorial, outra planta e outro quadro) */
   function prancha(A) {
     var ED = global.EleDocumentos; if (!ED || !ED.pranchas) return { ok: false, folhas: [], avisos: ["o gerador dos documentos elétricos (js/eledocumentos.js) não carregou"] };
-    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar();
+    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); c.criterios = lerCriterios();
     return ED.pranchas(A, c);
   }
   function pranchas(formato) {
@@ -504,7 +523,7 @@
   function memorial() {
     if (trancou("Memorial elétrico")) return;
     var A = analiseAtual(), ED = global.EleDocumentos; if (!A || !ED || !A.ok) { status(A && A.motivo ? A.motivo : (ED ? "O editor 3D não está aberto." : "O gerador dos documentos elétricos não carregou.")); return; }
-    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar();
+    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); c.criterios = lerCriterios();
     var m = ED.memorial(A, c); if (!m || !m.ok) { status("Memorial não gerado: " + (m && m.motivo ? m.motivo : "sem retorno")); return m; }
     var ok = baixar("Memorial elétrico " + (c.obra || "projeto") + ".html", m.html, "text/html");
     status(ok ? "Memorial elétrico gerado (" + m.secoes.length + " seções, com as citações e a ressalva da norma)." : "Não consegui gerar o memorial.");
@@ -512,9 +531,12 @@
   }
   function criteriosTela() {
     var EC = global.EleCircuitos, R = global.EleRegras; if (!EC) return;
-    var C = EC.criterios(lerCriterios());
+    var C = EC.criterios(lerCriterios()), spdaTela = C.spda.valor, obraTela = obraAtual();
+    /* o que vale de verdade, contando a resposta gravada no quadro */
+    var stT = estado(); if (stT) { try { var aT = EC.analisar({ estado: stT, avaliarFam: avaliar(), criterios: lerCriterios() }); if (aT && aT.ok) spdaTela = aT.dps.spda; } catch (eT) {} }
     var linhas = Object.keys(C).map(function (k) {
       var c = C[k], ed = c.nivel === "C" || c.nivel === "X";
+      if (k === "spda") return "<tr><td>" + esc(c.nivel) + "</td><td>" + esc(c.rotulo) + "</td><td>" + (obraTela ? selectSpda(spdaTela, 'data-elc-crit="spda"') : "responda na janela Circuitos e quadro (modelo sem obra)") + '</td><td style="font-size:12px">' + esc(c.fonte) + "</td></tr>";
       return "<tr><td>" + esc(c.nivel) + "</td><td>" + esc(c.rotulo) + '</td><td>' + (ed ? '<input data-elc-crit="' + esc(k) + '" type="number" step="0.01" value="' + (k === "alimentadorComprimento" && !(c.alterado || c.informado) ? "" : (Math.round(c.valor * 10000) / 10000)) + '"' + (k === "alimentadorComprimento" ? ' placeholder="vazio = medida do quadro" title="Informe a distância real do medidor ao quadro. Vazio: vale a medida do quadro no modelo; sem ela, 15 m provisórios"' : "") + ' style="width:80px">' : esc(String(c.valor).replace(".", ","))) + '</td><td style="font-size:12px">' + esc(c.fonte) + "</td></tr>";
     }).join("");
     var ov = janela("Critérios dos circuitos", avisoNorma() + (R ? '<p style="font-size:12px">' + ["N", "A", "C", "X"].map(function (k) { return "<b>" + k + "</b> " + esc(R.NIVEIS[k]); }).join(" · ") + "</p>" : "") +
@@ -523,7 +545,7 @@
     if (!ov) return;
     ov.addEventListener("click", function (e) {
       var t = e.target; if (!t || !t.hasAttribute) return;
-      if (t.hasAttribute("data-elc-salvar")) { var o = {}, alim = null; arr(ov.querySelectorAll("[data-elc-crit]")).forEach(function (i) { var v = parseFloat(String(i.value).replace(",", ".")), k = i.getAttribute("data-elc-crit"); if (k === "alimentadorComprimento") { alim = isFinite(v) && v > 0 ? v : null; return; } if (isFinite(v)) o[k] = v; }); global.EleCircuitos.gravarCriteriosMesclando(obraAtual(), o, alim); status("Critérios dos circuitos gravados neste aparelho."); criteriosTela(); }
+      if (t.hasAttribute("data-elc-salvar")) { var o = {}, alim = null; arr(ov.querySelectorAll("[data-elc-crit]")).forEach(function (i) { var v = parseFloat(String(i.value).replace(",", ".")), k = i.getAttribute("data-elc-crit"); if (k === "alimentadorComprimento") { alim = isFinite(v) && v > 0 ? v : null; return; } if (isFinite(v)) o[k] = v; }); var mudouSpda = o.spda != null && o.spda !== spdaTela; if (mudouSpda) o.spdaEm = Date.now(); else delete o.spda; global.EleCircuitos.gravarCriteriosMesclando(obraAtual(), o, alim); status("Critérios dos circuitos gravados neste aparelho." + (mudouSpda ? " Refaça Circuitos e quadro para atualizar o DPS do quadro." : "")); criteriosTela(); }
       if (t.hasAttribute("data-elc-padrao")) { global.EleCircuitos.criteriosPadrao(obraAtual()); status("Critérios dos circuitos: padrão."); criteriosTela(); }
     });
   }

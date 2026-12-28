@@ -22,6 +22,9 @@
  *   ELE_CIRC_DR_FALTA      erro  · N  circuito que a 5.1.3.2.2 manda proteger por DR 30 mA sem DR
  *   ELE_CIRC_DR_SOBRECARGA erro  · C  DR gravado menor que a soma dos disjuntores a jusante (limitada ao geral) — 6.3.6.2.2 (integração n23)
  *   ELE_CIRC_DPS_FALTA     erro  · N  sem DPS no quadro com linha aérea em AQ2 (5.4.2.1.1 a — AQ2 é critério RA, conferir)
+ *   ELE_CIRC_DPS_CLASSE    erro  · N  DPS classe II (ou Iimp menor) com SPDA informado (NBR 5419-4:2026, C.1.7)
+ *   ELE_CIRC_DPS_SPDA      aviso · N  ninguém informou se há SPDA
+ *   ELE_CIRC_DPS_SPDA_MUDOU aviso · N  a resposta atual sobre o SPDA difere da gravada no quadro
  *   ELE_CIRC_220_1F        erro  · A  aparelho em 220 V num fornecimento de uma fase (CEMIG ND-5.1 4.5.1.1)
  *   ELE_CIRC_GERAL         erro  · N  disjuntor geral sem corrente/acima do da entrada, ou alimentador sem seção (5.3.4.1, 6.2.7)
  *   ELE_ELETRODUTO_LOTADO  erro  · A  condutores demais para o DN do eletroduto (6.2.11.1.6 a, pelo fabricante)
@@ -141,7 +144,11 @@
     });
     function TB_drAcima(r0) { var Ls = T.DR_A; for (var i = 0; i < Ls.length; i++) if (Ls[i] >= r0 - 1e-9) return Ls[i]; return null; }
     /* ---------- DPS */
-    if (A.dps.exigido && !G.dps) p("ELE_CIRC_DPS_FALTA", "erro", "N", "Quadro sem DPS", "Com a linha da distribuidora aérea em região AQ2 a proteção contra sobretensões é obrigatória — " + T.n5410(T.DPS.item) + " (" + C.dpsAQ2.fonte + ").", [qd.id], [solRelancar("Pôr os DPS no quadro")]);
+    if (A.dps.exigido && !G.dps) p("ELE_CIRC_DPS_FALTA", "erro", "N", "Quadro sem DPS", (A.dps.classe === "I" ? "A edificação pede DPS classe I na entrada (NBR 5419-4:2026, C.1.7)." : "Com a linha da distribuidora aérea em região AQ2 a proteção contra sobretensões é obrigatória — " + T.n5410(T.DPS.item) + " (" + C.dpsAQ2.fonte + ")."), [qd.id], [solRelancar("Pôr os DPS no quadro")]);
+    /* ⚠ quadro gravado antes da pergunta do SPDA (ou com nível mais brando) não muda sozinho: o auditor acusa e oferece refazer */
+    if (G.dps && A.dps.classe === "I" && (G.dps.classe !== "I" || !(Number(G.dps.iimp_kA) + 1e-9 >= A.dps.iimp_kA))) p("ELE_CIRC_DPS_CLASSE", "erro", "N", "DPS do quadro não serve para a edificação com SPDA", "O quadro gravado tem DPS " + (G.dps.classe === "I" ? "classe I de " + String(G.dps.iimp_kA).replace(".", ",") + " kA" : "classe II") + "; é preciso " + A.dps.nome + " (NBR 5419-4:2026, C.1.7).", [qd.id], [solRelancar("Trocar os DPS do quadro")]);
+    if (A.dps.spdaGravado >= 0 && A.dps.spdaGravado !== A.dps.spda) p("ELE_CIRC_DPS_SPDA_MUDOU", "aviso", "N", "A resposta sobre o SPDA mudou depois do quadro", "O quadro foi feito com outra resposta sobre o SPDA (para-raios). Confira qual vale e refaça Circuitos e quadro.", [qd.id], [solRelancar("Refazer o quadro com a resposta atual")]);
+    if (A.dps.spda < 0) p("ELE_CIRC_DPS_SPDA", "aviso", "N", "Confirme se a edificação tem SPDA", (G.dps ? "O quadro tem DPS classe II." : "O quadro está sem DPS.") + " Com para-raios (SPDA) o DPS classe I na entrada é obrigatório (NBR 5419-4:2026, C.1.7): responda na janela Circuitos e quadro.", [qd.id], []);
     /* ---------- geral e alimentador (revisão 21/10/2026: antes o geral > 63 A e o alimentador > 16 mm² saíam sem disjuntor e sem
        cabo, e o auditor ficava em silêncio) */
     var ent = A.demanda && A.demanda.entrada, gIn = A.geral && A.geral.In, alS = A.alimentador && A.alimentador.secao;
