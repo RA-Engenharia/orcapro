@@ -1728,7 +1728,7 @@
         /* ⚠ PONTO RENTE AO PISO NO TÉRREO (27/12/2026, tanque de coluna): a descida de 16 cm tem joelho em cima e curva embaixo, e o tubo entre as duas não chega a duas bolsas. No térreo o
            chão deixa descer mais 3 cm; no andar a laje manda e a descida fica como era */
         var rente = P.terreo && num(f.dn, 0) > 0 && f.dn <= 50 && f.y <= g.piso + 0.02 && f.y > g.piso - 0.02;   // hid:ok DN 40 e 50; 2 cm = rente ao piso
-        lim(n.id, f.y - (rente ? Math.max(P.quedaMin, 0.19) : P.quedaMin), -INF, "ponto de " + f.ref + " (descida mínima)", "");   // hid:ok 19 cm = recuo das duas peças + duas bolsas do DN 40
+        lim(n.id, f.y - (rente ? Math.max(P.quedaMin, 0.20) : P.quedaMin), -INF, "ponto de " + f.ref + " (descida mínima)", "");   // hid:ok 20 cm = o joelho em cima (3,9 cm) + a curva longa no pé (15,9 cm), DN 40: com 19 cm as duas se sobrepunham 9 mm
       }
       /* ⚠ peça que RECEBE (caixa sifonada) tem de ficar dentro da captura dela:
          os ramais que chegam e o que sai se ligam ali. Ralo seco pode sair por

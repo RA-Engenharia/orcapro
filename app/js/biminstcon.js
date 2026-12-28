@@ -192,6 +192,8 @@
       /* SELEÇÃO (14/11/2026): as setas de girar/inverter da peça e o inverter do ramal do tê/junção (js/hidselecaoui.js) */
       if (this._uid && e && e.estado && global.HidSelecaoUI && global.HidSelecaoUI.alcas) { try { this._marcas = this._marcas.concat(global.HidSelecaoUI.alcas(e.estado, this._uid)); } catch (eA) {} }
       if (tS && global.BimInstArr) this._marcas.push({ alca: "mover", x: (tS.p1.x + tS.p2.x) / 2, y: (tS.p1.y + tS.p2.y) / 2, z: (tS.p1.z + tS.p2.z) / 2, sistema: tS.sistema, nome: "Arrastar o tubo (a rede acompanha)", livre: false });
+      /* LOUÇA PRESA (28/12/2026): ao lado dos pontos, o botão que solta a peça inteira */
+      if (this._uid && this._marcas.length && global.HidLoucaPresa && global.HidLoucaPresa.presa(this._uid)) { var mS = this._marcas.reduce(function (a, q) { return q.y > a.y ? q : a; }); this._marcas.push({ solta: true, x: mS.x, y: mS.y, z: mS.z, nome: "A peça está presa: o clique pega só os pontos de ligação. Soltar para mover, girar ou apagar" }); }
       this.desenhar();
       var self = this;
       if (this._marcas.length && !this._laco && typeof requestAnimationFrame === "function") {
@@ -218,6 +220,13 @@
       this._el.innerHTML = ""; this._sigPos = null;
       this._marcas.forEach(function (m, i) {
         var cor = I && I.SISTEMAS[m.sistema] ? I.SISTEMAS[m.sistema].cor : "#2d6a9c", bt = document.createElement(m.livre || m.alca ? "button" : "span");
+        if (m.solta) {
+          bt = document.createElement("button"); bt.type = "button"; bt.setAttribute("data-inst-con", String(i)); bt.setAttribute("data-louca-soltar", "1"); bt.title = m.nome; bt.textContent = "Soltar peça";
+          bt.style.cssText = "position:absolute;pointer-events:auto;margin:-32px 0 0 14px;height:22px;width:max-content;border-radius:4px;border:1px solid #8a8f98;background:#fff;color:#1b1f24;font:600 11px/18px sans-serif;padding:0 7px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.25)";
+          bt.onmousedown = function (ev) { ev.preventDefault(); ev.stopPropagation(); };
+          bt.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); global.HidLoucaPresa.soltar(self._uid); };
+          self._el.appendChild(bt); return;
+        }
         if (m.lado) {   /* ABRIR E FECHAR SAÍDA (24/12/2026): "+", "−" e a medida em volta da conexão (js/hidlados.js; quem executa é o js/hidselecaoui.js) */
           bt = document.createElement("span"); bt.setAttribute("data-inst-con", String(i)); bt.style.cssText = "position:absolute;display:flex;flex-flow:row nowrap;align-items:center;gap:3px;margin:-9px 0 0 -9px;height:18px;width:max-content;pointer-events:none";
           var b1 = document.createElement("button"), corL = m.lado === "mais" ? "#1e7a45" : (m.lado === "menos" ? "#b3261e" : "#8a8f98");

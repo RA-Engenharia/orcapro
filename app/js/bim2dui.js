@@ -1411,7 +1411,7 @@
         /* PAGINAÇÃO desenhada na planta (piso/revestimento): duplo clique abre o modal para alterar */
         try { var BPUd = global.BimPaginacaoUI, cd = self._cache[id]; if (BPUd && BPUd.duploDoDesenho && cd && cd.svg && BPUd.duploDoDesenho(cd.svg, ev, self._ptSvg(id, ev))) { ev.preventDefault(); return; } } catch (ePg) {}
         /* M5 (14/10/2026): duplo clique numa peça de PEÇA PRONTA abre o diálogo dela (js/metalcomponenteui.js) */
-        try { var SLd = global.BimSelecao, Cd = global.MetalComponenteUI, ud = SLd && SLd.pecaEm && ev ? SLd.pecaEm(id, self._ptSvg(id, ev)) : null; if (ud && Cd && Cd.duplo && Cd.duplo(ud)) return; if (ud && global.MetalElementoUI && global.MetalElementoUI.duplo(ud)) return; } catch (eD) {}
+        try { var SLd = global.BimSelecao, Cd = global.MetalComponenteUI, ud = SLd && SLd.pecaEm && ev ? SLd.pecaEm(id, self._ptSvg(id, ev)) : null; if (ud && global.HidPerfilUI && global.HidPerfilUI.duplo(ud)) { ev.preventDefault(); return; } /* a linha do perfil longitudinal: abre a vista dele */ if (ud && Cd && Cd.duplo && Cd.duplo(ud)) return; if (ud && global.MetalElementoUI && global.MetalElementoUI.duplo(ud)) return; } catch (eD) {}
         self.ajustar(id);
       });
     },

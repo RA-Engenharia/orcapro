@@ -1950,6 +1950,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._aoClicarPeca && !S._aoClicarPeca._grupo) return; // coletando peças (peso/içamento): o clique simples já juntou — ver `cliqueColetor`. (O gancho da vista explodida, `_grupo`, não rouba o duplo clique)
     if (S._aoMarcarPonto) return; // marcando a posição do equipamento: o clique simples é o ponto
     /* M5 (14/10/2026): duplo clique numa peça de PEÇA PRONTA (componente) abre o diálogo dela para editar no lugar (js/metalcomponenteui.js) */
+    try { if (window.HidPerfilUI && window.BimInstUI && BimInstUI.pickRefTela) { var uP = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uP && HidPerfilUI.duplo(uP)) return; } } catch (_) {}   /* 28/12: a linha do perfil longitudinal abre a vista dele */
     try { if (window.MetalComponenteUI && MetalComponenteUI.duplo && S._uidEm) { var uD = S._uidEm(e.clientX, e.clientY); if (uD && /^edit:/.test(uD) && MetalComponenteUI.duplo(uD)) return; } } catch (_) {}
     try { if (window.MetalElementoUI && MetalElementoUI.duplo && S._uidEm) { var uE = S._uidEm(e.clientX, e.clientY); if (uE && /^edit:/.test(uE) && MetalElementoUI.duplo(uE)) return; } } catch (_) {}   /* 21/11: duplo clique entra na peça do elemento do pórtico */
     /* DUPLO CLIQUE NO VAZIO enquadra tudo (16/10/2026, #56); numa peça segue selecionando, como sempre */
@@ -8703,6 +8704,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     } catch (_) {}
   }
   /* a seleção única: uids ('edit:e3', '0:1234'); modo 'trocar' | 'somar' | 'alternar' */
+  function ehLoucaPresa() { return window.HidLoucaPresa || null; }   /* LOUÇAS E METAIS PRESOS (28/12/2026, js/hidloucapresa.js) */
   function selAplicar(uids, modo) {
     var SL = SLx(), novo = SL ? SL.combinar(selAtual(), uids || [], modo || 'trocar') : (uids || []).slice();
     /* FOCO (A2, 14/11/2026): peça de OUTRA disciplina (fundo do foco) não entra na seleção por NENHUM caminho — navegador, caixa, "semelhantes",
@@ -8732,12 +8734,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try { if (window.MetalComponenteUI && MetalComponenteUI.aoSelecionar) MetalComponenteUI.aoSelecionar(novo); } catch (_) {}   /* M5: as alças do componente */
     try { if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.aoSelecionar) BimTelhadoPecaUI.aoSelecionar(novo); } catch (_) {}   /* T5: a peça do telhado sai junto com a seleção */
     try { if (window.BimVaoArr && BimVaoArr.aoSelecionar) BimVaoArr.aoSelecionar(novo); } catch (_) {}   /* PORTAS E JANELAS (js/bimvaoarr.js): as cotas temporárias da abertura selecionada */
+    try { if (ehLoucaPresa()) HidLoucaPresa._selecaoMudou(); } catch (_) {}
     try { if (window.BimInstCon && BimInstCon.aoSelecionar) BimInstCon.aoSelecionar(novo); } catch (_) {}   /* CONECTORES À VISTA (js/biminstcon.js): o "+" de cada ponto livre da peça de instalação */
     try { if (window.HidVistaCalcUI && HidVistaCalcUI.ligada) HidVistaCalcUI.aoSelecionar(novo); } catch (_) {}   /* VISTA DE CÁLCULO: o quadro mostra o tubo selecionado */
     try { if (S._ctr && S._ctr.aoSelecionar) S._ctr.aoSelecionar(novo); } catch (_) {}   /* TELHADO SEGUE AS PAREDES (js/bimcontornoui.js): clicou no telhado por perímetro = alças do contorno já na tela */
     return novo;
   }
-  S._selAplicar = selAplicar; S._selAtual = selAtual;
+  S._selAplicar = selAplicar; S._selAtual = selAtual; S._propsDe = propsDe;
   /* SELECIONAR TODAS AS INSTÂNCIAS (14/10/2026, js/bimselinst.js): a peça sob o cursor (o menu do clique
      direito), o que está visível NESTA vista (malha visível dentro do campo da câmera) e o ocultar
      temporário (a mesma visibilidade do painel Visibilidade: "Restaurar tudo"/"Mostrar todos" traz de volta) */
@@ -8824,7 +8827,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (u && !ctrl && window.BimTelhadoPecaUI && BimTelhadoPecaUI.clique) { try { BimTelhadoPecaUI.clique(u, _ultimosHits.slice(), selAtual()); } catch (_) {} }
     /* REVESTIMENTOS (24/12/2026, js/bimrevestui.js): com a aba das bolas aberta, o clique na face já revestida abre a delimitação dela em vez de selecionar */
     if (u && !ctrl && window.BimRevestUI && BimRevestUI.cliqueEm) { try { if (BimRevestUI.cliqueEm(e.clientX, e.clientY)) return; } catch (_) {} }
+    /* LOUÇA PRESA: o clique pega o tubo atrás dela ou, sem tubo, só mostra os pontos de ligação (js/hidloucapresa.js) */
+    var lp = null; if (u && ehLoucaPresa()) { try { lp = cliqueNaLouca(u, e.clientX, e.clientY, ctrl); u = lp.u; } catch (_) { lp = null; } }
     if (u) selAplicar(compExp(u), ctrl ? 'alternar' : 'trocar'); else if (!ctrl) selAplicar([], 'trocar');
+    if (lp && lp.presa) HidLoucaPresa.mostrar(lp.presa);
+  }
+  function cliqueNaLouca(u, cx, cy, ctrl) {
+    var outras = _ultimosHits.map(function (h) { return uidDeMalha(h.object); });
+    if (window.BimInstUI && BimInstUI.pickTela) { var ut = BimInstUI.pickTela(cx, cy); if (ut) outras.push(ut); }
+    return HidLoucaPresa.clique(u, outras, { ctrl: ctrl, sel: selAtual(), ehInst: ehInstUid });
   }
   S._sel3Clique = function (e) { if (!S || !S.alive || visitante) return false; sel3Clique(e); return true; };
   /* os botões da órbita: decididos na CAPTURA do pointerdown (no alvo ela roda antes do OrbitControls) */
@@ -9011,6 +9022,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._abrirUI && S._abrirUI.gate(e)) return;   /* PARTES MÓVEIS: o clique é de uma porta/gaveta (modo Abrir portas, Alt ou passeio): não começa seleção (js/bimabrirui.js) */
     var SL = SLx(); if (!SL || SL.mao() || !semFerramenta3d()) return;
     var hit = raycastEm(e.clientX, e.clientY), u = uidDeMalha(hit && hit.object), mod = modeladorOn() && !!S._prec;
+    if (u && ehLoucaPresa()) { try { u = cliqueNaLouca(u, e.clientX, e.clientY, !!(e.ctrlKey || e.metaKey)).u; } catch (_) {} }   /* a louça presa também não se arrasta: passar o mouse por ela abre a janela de seleção */
     var a = SL.acao({ botao: 0, vista: '3d', alvo: u ? 'peca' : 'vazio', editavel: !!(u && /^edit:/.test(u)), modelador: mod, ctrl: !!(e.ctrlKey || e.metaKey), shift: e.shiftKey });
     sel3 = { x: e.clientX, y: e.clientY, u: u, acao: a, ctrl: !!(e.ctrlKey || e.metaKey), modo: null, id: e.pointerId, tipo: e.pointerType, hp: hit && hit.point ? { x: hit.point.x, y: hit.point.y, z: hit.point.z } : null, hits: _ultimosHits.slice() };
   });
@@ -9118,10 +9130,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (s.modo === 'vao') { if (window.BimVaoArr) BimVaoArr.soltar(e); marcarFechamento(); return true; }
     if (s.modo === 'telpeca') { if (window.BimTelhadoPecaArr) BimTelhadoPecaArr.soltar(e); marcarFechamento(); return true; }
     if (s.modo === 'janela') {
-      var ids = janela3d(s, e);
+      var ids = janela3d(s, e); if (ehLoucaPresa()) ids = HidLoucaPresa.janela(ids);
       selAplicar(ids, s.ctrl ? 'somar' : 'trocar');
       try { if (window.BimInstJanela && BimInstJanela.aposJanela) BimInstJanela.aposJanela(ids, '3d'); } catch (eJ) {}   /* item 8: a oferta do 3D do ambiente (prévia hidro, js/biminstjanela.js) */
-      S._hint(ids.length ? ids.length + ' peça(s) selecionada(s) pela janela (' + (SLx().modoJanela(s.x, e.clientX) === 'dentro' ? 'só o que está inteiro dentro' : 'o que a janela toca') + ').' : 'A janela não pegou nenhuma peça do modelo.');
+      S._hint((ids.length ? ids.length + ' peça(s) selecionada(s) pela janela (' + (SLx().modoJanela(s.x, e.clientX) === 'dentro' ? 'só o que está inteiro dentro' : 'o que a janela toca') + ').' : 'A janela não pegou nenhuma peça do modelo.') + (ehLoucaPresa() ? HidLoucaPresa.textoJanela() : ''));
     }
     return true;
   };
@@ -24438,6 +24450,17 @@ window.BIM = {
   desfazer: function () { return !!(S && S._editDesfazer && S._editDesfazer()); },
   refazer: function () { return !!(S && S._editRefazer && S._editRefazer()); },
   /* estado da edição já avaliado + quantitativo (paredes líquidas de vão, famílias por tipo) */
+  /* a família posta (o op dela), sem recalcular nada: quem pergunta é o clique e a janela (js/hidloucapresa.js) */
+  famDaPeca: function (id) {
+    var st = S && S.edit && S.edit.estado; if (!st || !st.familias) return null;
+    if (S._famMapa !== st.familias || S._famMapaN !== st.familias.length) { S._famMapa = st.familias; S._famMapaN = st.familias.length; S._famPor = {}; st.familias.forEach(function (f) { S._famPor[String(f.id)] = f; }); }
+    return S._famPor[String(id)] || null;
+  },
+  /* a ficha da peça em Propriedades, sem selecionar */
+  mostrarFicha: function (uid) {
+    var m = S && S.meshPorUid && S.meshPorUid[uid], o = S && S.opts; if (!m || !o || !o.onPick || !S._propsDe) return false;
+    o.onPick(S._propsDe(m.userData.mid != null ? m.userData.mid : S.modelID, m.userData.expressID, m.userData.tipo)); return true;
+  },
   editarEstado: function () {
     if (!S || !S.edit) return null;
     var st = S.edit.estado || BimEdit.aplicar(S.edit.ops || []);

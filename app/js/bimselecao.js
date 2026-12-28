@@ -435,6 +435,11 @@
       if (t && t.id === id && p && Math.abs(p[0] - t.p[0]) + Math.abs(p[1] - t.p[1]) <= 3 / this._escala(id)) return t.lista[t.i] || null;
       var l = this.candidatosEm(id, p); return l.length ? l[0] : null;
     },
+    /* LOUÇA PRESA (28/12/2026, js/hidloucapresa.js): o clique pega o tubo que está embaixo dela ou só mostra os pontos. A escolhida com Tab é escolha de propósito: vale. */
+    _louca: function (id, p, u, ctrl) {
+      var L = global.HidLoucaPresa, self = this; if (!L || !u || (st.tab && st.tab.lista[st.tab.i] === u)) return { u: u, presa: null };
+      return L.clique(u, self.candidatosEm(id, p), { ctrl: ctrl, sel: self.uids(), ehInst: function (x) { return !!(global.BimInstUI && global.BimInstUI.ehInst && global.BimInstUI.ehInst(x)); } });
+    },
     /* TAB: a próxima candidata sob o cursor (realce e barra de status); o clique pega a que está realçada */
     alternar: function () {
       var u0 = st.ult; if (!u0 || st.mao || this.ferramenta2d() || !this._hidro()) return false;
@@ -468,14 +473,14 @@
       if (!ev || ev.button !== 0 || ev.pointerType === "touch" || st.mao || !p) return false;
       var c = this._cache(id); if (!c || !c.dados || !c.el) return false;
       var alcaEl = ev.target && ev.target.closest ? ev.target.closest("[data-sl-alca]") : null;
-      var u = alcaEl ? null : this.pecaEm(id, p), mod = modelador(), planta = this._ehPlanta(id);
+      var u = alcaEl ? null : this.pecaEm(id, p), mod = modelador(), planta = this._ehPlanta(id), LPd = this._louca(id, p, u, !!(ev.ctrlKey || ev.metaKey)); u = LPd.u;
       /* ARRASTAR O TUBO (js/biminstarr.js): tubo/conexão/caixa das instalações se arrasta na planta E no corte */
       var inst = !!(u && global.BimInstArr && global.BimInstArr.pode && global.BimInstArr.pode(u));
       /* PORTAS E JANELAS (js/bimvaoarr.js): a abertura hospedada se arrasta na planta E no corte/elevação */
       var vao = !inst && !!(u && global.BimVaoArr && global.BimVaoArr.pode && global.BimVaoArr.pode(u));
       var editavel = inst || vao || !!(u && /^edit:/.test(u) && planta && mod && this._precisao());
       var a = acao({ botao: 0, vista: "2d", alvo: alcaEl ? "alca" : (u ? "peca" : "vazio"), editavel: editavel, modelador: mod || inst, ctrl: !!(ev.ctrlKey || ev.metaKey), shift: !!ev.shiftKey });
-      st.d = { id: id, x: ev.clientX, y: ev.clientY, p0: p, u: u, acao: a, ctrl: !!(ev.ctrlKey || ev.metaKey), planta: planta, modo: null,
+      st.d = { id: id, x: ev.clientX, y: ev.clientY, p0: p, u: u, presa: LPd.presa, acao: a, ctrl: !!(ev.ctrlKey || ev.metaKey), planta: planta, modo: null,
                alca: alcaEl ? { k: alcaEl.getAttribute("data-sl-alca"), id: alcaEl.getAttribute("data-sl-id") } : null };
       if (st.d.alca && /^[0-9]+$/.test(st.d.alca.k)) st.d.alca.k = +st.d.alca.k;
       try { c.el.setPointerCapture(ev.pointerId); } catch (e) {}
@@ -581,12 +586,13 @@
         }
         if (d.u) this.selecionar(this._comp(d.u), d.ctrl ? "alternar" : "trocar");   /* M5: a peça de uma peça pronta é um componente (js/metalcomponenteui.js) */
         else if (!d.ctrl) this.selecionar([], "trocar");
+        if (d.presa && !d.u) global.HidLoucaPresa.mostrar(d.presa);
         this.desenhar(id);
         return true;
       }
       if (d.modo === "janela" && d.j) {
         var ids = pegaJanela(d.j, pecasDoDesenho(c && c.dados, function (u) { return /^edit:/.test(u) && (!global.BimFocoUI || !global.BimFocoUI.selecionavelNaVista || global.BimFocoUI.selecionavelNaVista(id, u)); }));
-        ids = this._semFundoTemp(ids);   /* rodada 3 do Hidro: a peça em meio-tom do Isolar com contexto (ou escondida) não entra na janela */
+        ids = this._semFundoTemp(ids); if (global.HidLoucaPresa) ids = global.HidLoucaPresa.janela(ids);   /* louças e metais presos: a janela passa por eles */   /* rodada 3 do Hidro: a peça em meio-tom do Isolar com contexto (ou escondida) não entra na janela */
         /* ANOTAÇÃO (A2, 30/11/2026): a janela também pega o texto, a cota, a etiqueta… (dentro × cruzando, a mesma regra). Quando pega anotação, a seleção
            é só de anotação — peça e anotação juntas fariam o Delete apagar a peça do modelo sem o usuário ter pedido. */
         var ak = []; try { var UA = global.BimAnot2DUI; if (UA && UA.pegarJanela) ak = UA.pegarJanela(id, d.j); } catch (eAk) { ak = []; }
@@ -599,7 +605,7 @@
         }
         this.selecionar(ids, d.ctrl ? "somar" : "trocar");
         try { if (global.BimInstJanela && global.BimInstJanela.aposJanela) global.BimInstJanela.aposJanela(ids, "2d"); } catch (eJ) {}   /* item 8: a oferta do 3D do ambiente (prévia hidro, js/biminstjanela.js) */
-        status(ids.length ? ids.length + " peça(s) selecionada(s) pela janela (" + (d.j.modo === "dentro" ? "só o que está inteiro dentro" : "o que a janela toca") + ")." : "A janela não pegou nenhuma peça.");
+        status((ids.length ? ids.length + " peça(s) selecionada(s) pela janela (" + (d.j.modo === "dentro" ? "só o que está inteiro dentro" : "o que a janela toca") + ")." : "A janela não pegou nenhuma peça.") + (global.HidLoucaPresa ? global.HidLoucaPresa.textoJanela() : ""));
       } else if (d.modo === "mover" && prc && d.dest && d.base) {
         var dx = r4(d.dest.x - d.base.x), dz = r4(d.dest.z - d.base.z);
         /* VÁRIAS CÓPIAS: Ctrl+Alt no soltar (ou já presas ao cursor) = cópia, e a próxima fica presa ao cursor até o Esc */
@@ -625,8 +631,8 @@
     /* o toque simples (o dedo continua movendo a vista; tocar e soltar no lugar seleciona) */
     clique2d: function (id, ev, p) {
       if (!p) return false;
-      var u = this.pecaEm(id, p);
-      this.selecionar(u ? this._comp(u) : [], "trocar");
+      var LPc = this._louca(id, p, this.pecaEm(id, p), false), u = LPc.u;
+      this.selecionar(u ? this._comp(u) : [], "trocar"); if (LPc.presa) global.HidLoucaPresa.mostrar(LPc.presa);
       this.desenhar(id);
       return true;
     },

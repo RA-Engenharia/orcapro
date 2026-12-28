@@ -151467,7 +151467,7 @@ def("hidraulica", ["tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref",
 "cota", "cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar",
 "gm-cota-rede",
 "hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf",
-"hid-ligar-selecao", "hid-apagar-caminho", "hid-religar"]);
+"hid-ligar-selecao", "hid-apagar-caminho", "hid-religar", "hid-apagar-tracado", "loucas-presas", "tracar-zero"]);
 def(["hidraulica", "eletrica"], ["verificar-sistemas", "desconexoes", "tabela-mep"]);
 def("hidraulica", ["vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"]);
 def("eletrica", ["eletroduto", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "eletrocalha"]);
@@ -151660,7 +151660,7 @@ var REGRAS_VISTA = [
 ["3PCED", "met-chapa met-perfil met-enrijecedor met-vigas-pilares met-mecanica met-dobrada met-plano met-grade-eixos met-cotas-eixos met-niveis-3d met-parafusos-ver"],
 ["3PCED", "met-lig-inteligente met-lig-lote met-placa-base met-chapa-ext met-cant-dupla met-emenda met-clip met-contravento met-no met-apagar-lig met-galpao-portico"],
 ["3PCED", "icar-equipamento icar-posicao icar-pontos icar-simular peso-pecas peso-tipo marc-inserir marc-pergolado marc-deck marc-tesoura"],
-["3PCED", "conexao hid-parede hid-cad-tubo tracar-auto tracar-ambiente tracar-projeto montar-barrilete hid-equipar-sel hid-equipar-todos cota cota-iguais cota-todas cota-numerar cota-limpar desconexoes"],
+["3PCED", "conexao hid-parede hid-cad-tubo tracar-auto tracar-ambiente tracar-projeto tracar-zero hid-apagar-tracado loucas-presas montar-barrilete hid-equipar-sel hid-equipar-todos cota cota-iguais cota-todas cota-numerar cota-limpar desconexoes"],
 ["3PCED", "ele-m-caixa ele-m-aparelhos ele-projeto ele-auto-sel ele-auto-todos ele-ilum ele-circ ele-fiacao mob-auto-sel mob-auto-todos mob-auto-refazer mob-auto-acess"],
 ["3PCED", "marm-ambiente marm-banho marm-cozinha p11-dxf p11-csv p11-entorno p11-cerca-divisa p11-cercas cotar-selecao cota-furacao"],
 ["PCED", "fx-sobrepor fx-filtros fx-linhas-finas duplicar-vista"],
@@ -162383,7 +162383,7 @@ var rD = ev.target && ev.target.closest ? ev.target.closest("[data-d2-rotulo]") 
 if (rD && self.rotuloRedefinir(id, rD.getAttribute("data-d2-rotulo"))) { self.redesenhar(id, false); status("Rótulo na posição automática."); return; }
 if (global.BimPlantaModelar && global.BimPlantaModelar.ocupado && global.BimPlantaModelar.ocupado()) return;
 try { var BPUd = global.BimPaginacaoUI, cd = self._cache[id]; if (BPUd && BPUd.duploDoDesenho && cd && cd.svg && BPUd.duploDoDesenho(cd.svg, ev, self._ptSvg(id, ev))) { ev.preventDefault(); return; } } catch (ePg) {}
-try { var SLd = global.BimSelecao, Cd = global.MetalComponenteUI, ud = SLd && SLd.pecaEm && ev ? SLd.pecaEm(id, self._ptSvg(id, ev)) : null; if (ud && Cd && Cd.duplo && Cd.duplo(ud)) return; if (ud && global.MetalElementoUI && global.MetalElementoUI.duplo(ud)) return; } catch (eD) {}
+try { var SLd = global.BimSelecao, Cd = global.MetalComponenteUI, ud = SLd && SLd.pecaEm && ev ? SLd.pecaEm(id, self._ptSvg(id, ev)) : null; if (ud && global.HidPerfilUI && global.HidPerfilUI.duplo(ud)) { ev.preventDefault(); return; } if (ud && Cd && Cd.duplo && Cd.duplo(ud)) return; if (ud && global.MetalElementoUI && global.MetalElementoUI.duplo(ud)) return; } catch (eD) {}
 self.ajustar(id);
 });
 },
@@ -176130,6 +176130,7 @@ this._marcas = this._uid && e && e.estado ? pontos(e.estado, function (f, t, i) 
 var idT = this._uid ? this._uid.slice(5) : null, tS = idT && e && e.estado && e.estado.instalacoes ? (e.estado.instalacoes.trechos || []).filter(function (t) { return t.id === idT; })[0] : null;
 if (this._uid && e && e.estado && global.HidSelecaoUI && global.HidSelecaoUI.alcas) { try { this._marcas = this._marcas.concat(global.HidSelecaoUI.alcas(e.estado, this._uid)); } catch (eA) {} }
 if (tS && global.BimInstArr) this._marcas.push({ alca: "mover", x: (tS.p1.x + tS.p2.x) / 2, y: (tS.p1.y + tS.p2.y) / 2, z: (tS.p1.z + tS.p2.z) / 2, sistema: tS.sistema, nome: "Arrastar o tubo (a rede acompanha)", livre: false });
+if (this._uid && this._marcas.length && global.HidLoucaPresa && global.HidLoucaPresa.presa(this._uid)) { var mS = this._marcas.reduce(function (a, q) { return q.y > a.y ? q : a; }); this._marcas.push({ solta: true, x: mS.x, y: mS.y, z: mS.z, nome: "A peça está presa: o clique pega só os pontos de ligação. Soltar para mover, girar ou apagar" }); }
 this.desenhar();
 var self = this;
 if (this._marcas.length && !this._laco && typeof requestAnimationFrame === "function") {
@@ -176155,6 +176156,13 @@ var self = this, I = BI();
 this._el.innerHTML = ""; this._sigPos = null;
 this._marcas.forEach(function (m, i) {
 var cor = I && I.SISTEMAS[m.sistema] ? I.SISTEMAS[m.sistema].cor : "#2d6a9c", bt = document.createElement(m.livre || m.alca ? "button" : "span");
+if (m.solta) {
+bt = document.createElement("button"); bt.type = "button"; bt.setAttribute("data-inst-con", String(i)); bt.setAttribute("data-louca-soltar", "1"); bt.title = m.nome; bt.textContent = "Soltar peça";
+bt.style.cssText = "position:absolute;pointer-events:auto;margin:-32px 0 0 14px;height:22px;width:max-content;border-radius:4px;border:1px solid #8a8f98;background:#fff;color:#1b1f24;font:600 11px/18px sans-serif;padding:0 7px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.25)";
+bt.onmousedown = function (ev) { ev.preventDefault(); ev.stopPropagation(); };
+bt.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); global.HidLoucaPresa.soltar(self._uid); };
+self._el.appendChild(bt); return;
+}
 if (m.lado) {
 bt = document.createElement("span"); bt.setAttribute("data-inst-con", String(i)); bt.style.cssText = "position:absolute;display:flex;flex-flow:row nowrap;align-items:center;gap:3px;margin:-9px 0 0 -9px;height:18px;width:max-content;pointer-events:none";
 var b1 = document.createElement("button"), corL = m.lado === "mais" ? "#1e7a45" : (m.lado === "menos" ? "#b3261e" : "#8a8f98");
@@ -271833,6 +271841,10 @@ var t = st.tab;
 if (t && t.id === id && p && Math.abs(p[0] - t.p[0]) + Math.abs(p[1] - t.p[1]) <= 3 / this._escala(id)) return t.lista[t.i] || null;
 var l = this.candidatosEm(id, p); return l.length ? l[0] : null;
 },
+_louca: function (id, p, u, ctrl) {
+var L = global.HidLoucaPresa, self = this; if (!L || !u || (st.tab && st.tab.lista[st.tab.i] === u)) return { u: u, presa: null };
+return L.clique(u, self.candidatosEm(id, p), { ctrl: ctrl, sel: self.uids(), ehInst: function (x) { return !!(global.BimInstUI && global.BimInstUI.ehInst && global.BimInstUI.ehInst(x)); } });
+},
 alternar: function () {
 var u0 = st.ult; if (!u0 || st.mao || this.ferramenta2d() || !this._hidro()) return false;
 var t = st.tab && st.tab.id === u0.id && Math.abs(u0.p[0] - st.tab.p[0]) + Math.abs(u0.p[1] - st.tab.p[1]) <= 3 / this._escala(u0.id) ? st.tab : null;
@@ -271862,12 +271874,12 @@ st.d.clicou = true; return true;
 if (!ev || ev.button !== 0 || ev.pointerType === "touch" || st.mao || !p) return false;
 var c = this._cache(id); if (!c || !c.dados || !c.el) return false;
 var alcaEl = ev.target && ev.target.closest ? ev.target.closest("[data-sl-alca]") : null;
-var u = alcaEl ? null : this.pecaEm(id, p), mod = modelador(), planta = this._ehPlanta(id);
+var u = alcaEl ? null : this.pecaEm(id, p), mod = modelador(), planta = this._ehPlanta(id), LPd = this._louca(id, p, u, !!(ev.ctrlKey || ev.metaKey)); u = LPd.u;
 var inst = !!(u && global.BimInstArr && global.BimInstArr.pode && global.BimInstArr.pode(u));
 var vao = !inst && !!(u && global.BimVaoArr && global.BimVaoArr.pode && global.BimVaoArr.pode(u));
 var editavel = inst || vao || !!(u && /^edit:/.test(u) && planta && mod && this._precisao());
 var a = acao({ botao: 0, vista: "2d", alvo: alcaEl ? "alca" : (u ? "peca" : "vazio"), editavel: editavel, modelador: mod || inst, ctrl: !!(ev.ctrlKey || ev.metaKey), shift: !!ev.shiftKey });
-st.d = { id: id, x: ev.clientX, y: ev.clientY, p0: p, u: u, acao: a, ctrl: !!(ev.ctrlKey || ev.metaKey), planta: planta, modo: null,
+st.d = { id: id, x: ev.clientX, y: ev.clientY, p0: p, u: u, presa: LPd.presa, acao: a, ctrl: !!(ev.ctrlKey || ev.metaKey), planta: planta, modo: null,
 alca: alcaEl ? { k: alcaEl.getAttribute("data-sl-alca"), id: alcaEl.getAttribute("data-sl-id") } : null };
 if (st.d.alca && /^[0-9]+$/.test(st.d.alca.k)) st.d.alca.k = +st.d.alca.k;
 try { c.el.setPointerCapture(ev.pointerId); } catch (e) {}
@@ -271965,12 +271977,13 @@ return true;
 }
 if (d.u) this.selecionar(this._comp(d.u), d.ctrl ? "alternar" : "trocar");
 else if (!d.ctrl) this.selecionar([], "trocar");
+if (d.presa && !d.u) global.HidLoucaPresa.mostrar(d.presa);
 this.desenhar(id);
 return true;
 }
 if (d.modo === "janela" && d.j) {
 var ids = pegaJanela(d.j, pecasDoDesenho(c && c.dados, function (u) { return /^edit:/.test(u) && (!global.BimFocoUI || !global.BimFocoUI.selecionavelNaVista || global.BimFocoUI.selecionavelNaVista(id, u)); }));
-ids = this._semFundoTemp(ids);
+ids = this._semFundoTemp(ids); if (global.HidLoucaPresa) ids = global.HidLoucaPresa.janela(ids);
 var ak = []; try { var UA = global.BimAnot2DUI; if (UA && UA.pegarJanela) ak = UA.pegarJanela(id, d.j); } catch (eAk) { ak = []; }
 if (ak.length && !ids.length) {
 global.BimAnot2DUI.selecionarVarios(ak, id, !!d.ctrl);
@@ -271979,7 +271992,7 @@ this.desenhar(id); return true;
 }
 this.selecionar(ids, d.ctrl ? "somar" : "trocar");
 try { if (global.BimInstJanela && global.BimInstJanela.aposJanela) global.BimInstJanela.aposJanela(ids, "2d"); } catch (eJ) {}
-status(ids.length ? ids.length + " peça(s) selecionada(s) pela janela (" + (d.j.modo === "dentro" ? "só o que está inteiro dentro" : "o que a janela toca") + ")." : "A janela não pegou nenhuma peça.");
+status((ids.length ? ids.length + " peça(s) selecionada(s) pela janela (" + (d.j.modo === "dentro" ? "só o que está inteiro dentro" : "o que a janela toca") + ")." : "A janela não pegou nenhuma peça.") + (global.HidLoucaPresa ? global.HidLoucaPresa.textoJanela() : ""));
 } else if (d.modo === "mover" && prc && d.dest && d.base) {
 var dx = r4(d.dest.x - d.base.x), dz = r4(d.dest.z - d.base.z);
 var multi = !!(d.flutuante || (ev && (ev.ctrlKey || ev.metaKey) && ev.altKey));
@@ -272003,8 +272016,8 @@ return true;
 },
 clique2d: function (id, ev, p) {
 if (!p) return false;
-var u = this.pecaEm(id, p);
-this.selecionar(u ? this._comp(u) : [], "trocar");
+var LPc = this._louca(id, p, this.pecaEm(id, p), false), u = LPc.u;
+this.selecionar(u ? this._comp(u) : [], "trocar"); if (LPc.presa) global.HidLoucaPresa.mostrar(LPc.presa);
 this.desenhar(id);
 return true;
 },
@@ -274378,8 +274391,8 @@ var ABA_ACABAMENTOS = [
 { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] }
 ];
 var ABA_INSTALACOES = [
-{ nome: "Hidrossanitário", ids: ["componentes", "tubo", "hid-parede", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-perfil", "hid-cad-tubo", "ifc-instalacoes-hid", "hid-desvio45", "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar"] },
-{ nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-vista-calculo", "hid-equipar"] },
+{ nome: "Hidrossanitário", ids: ["componentes", "tubo", "hid-parede", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-perfil", "hid-cad-tubo", "ifc-instalacoes-hid", "hid-desvio45", "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar", "loucas-presas", "hid-apagar-tracado"] },
+{ nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "tracar-zero", "montar-barrilete", "hid-vista-calculo", "hid-equipar"] },
 { nome: "Rede de tubos", ids: ["cota", { grupo: "gm-cota-rede", rotulo: "Cotar a\nrede", icone: "regua", disc: "hidraulica", grande: true,
 dica: "Cota e numera a rede de uma vez: os trechos iguais ao último tocado, a rede inteira à vista, a numeração R01-T001…, a planilha por ramal e a limpeza das cotas.",
 itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] },

@@ -214,6 +214,11 @@
     return out;
   }
 
+  /* onde a descida da tomada de cada caixa d'água cai em planta: a coluna de um cômodo que nasce a poucos centímetros dessa linha se alinha a ela (js/hidambiente.js) */
+  function tomadas(estado, avaliarFam) {
+    return caixas(estado, avaliarFam).filter(function (cx) { return cx.S; }).map(function (cx) { return { id: cx.id, x: r4(cx.S.x + Math.cos(cx.rot) * GEO_BAR.tocoSaida), z: r4(cx.S.z - Math.sin(cx.rot) * GEO_BAR.tocoSaida) }; });
+  }
+
   /* CAIXAS INTERLIGADAS (27/10/2026, pedido do Rogério — Casa 487, duas Fortlev de 500 L): dois ou mais reservatórios elevados "do mesmo nível"
      (base a até GEO_BAR.nivelGrupo uma da outra, a até GEO_BAR.raioGrupo m em planta) formam UM barrilete: cada caixa com SUA saída e o
      registro dela (isolar uma para manutenção), as saídas se unem num coletor que alimenta TODAS as colunas. Agrupamento por proximidade
@@ -2410,7 +2415,7 @@
     return m[1] === "coluna" ? GEO_BAR.dnMinColuna : GEO_BAR.dnMinBarrilete;
   }
 
-  var HidBarrilete = { VERSAO: 1, comBase: false, dnMinimoDe: dnMinimoDe, GEO_BAR: GEO_BAR, SINAPI_CAIXA: SINAPI_CAIXA, RESERVATORIOS: RESERVATORIOS, PREFIXO_ORC: PREFIXO_ORC,
+  var HidBarrilete = { VERSAO: 1, comBase: false, dnMinimoDe: dnMinimoDe, GEO_BAR: GEO_BAR, tomadas: tomadas, tocoCurto: tocoCurto, SINAPI_CAIXA: SINAPI_CAIXA, RESERVATORIOS: RESERVATORIOS, PREFIXO_ORC: PREFIXO_ORC,
     montar: montar, volumeExagerado: volumeExagerado, reservacaoDe: reservacaoDe, caixas: caixas, esperas: esperas, anteriores: anteriores, ofertar: ofertar, conferirPressao: conferirPressao, orcamentoCaixa: orcamentoCaixa,
     _int: { esperas: esperas, tocosDeEspera: tocosDeEspera, lugarDaCaixa: lugarDaCaixa, CHAVE_COTA_MAX: CHAVE_COTA_MAX, suporte: suporte, apoios: apoios, respiroDoCatalogo: respiroDoCatalogo, respiroReserva: respiroReserva, naRebaixo: naRebaixo, pisoDoRebaixo: pisoDoRebaixo } };
   global.HidBarrilete = HidBarrilete;

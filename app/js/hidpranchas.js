@@ -6743,7 +6743,7 @@
       if (cf.chamadaTexto.length) avisos.push("Folha " + numero + ": " + cf.chamadaTexto.length + " linha(s) de chamada cruzando texto (ex.: " + cf.chamadaTexto.slice(0, K2.parAviso).map(function (q) { return q[0]; }).join("; ") + ").");
       if (cf.rotuloCota.length) avisos.push("Folha " + numero + ": " + cf.rotuloCota.length + " rótulo(s) sobre cota (ex.: " + cf.rotuloCota.slice(0, K2.parAviso).map(function (q) { return q[0]; }).join("; ") + ").");
       return { id: f.def.id, rotulo: f.rotulo, numero: numero, titulo: f.def.titulo, ambIds: arr(f.def.ambientes).map(function (a) { return a && a.id; }).concat(f.def.ambiente ? [f.def.ambiente] : []),
-               ambGrupos: arr(f.def.ambientes).map(function (a, k) { return a && arr(f.def.grupos)[k] ? txt(a.id) + "|" + f.def.grupos[k] : null; }).filter(Boolean), tipo: f.def.tipo, grupo: f.def.grupo, formato: f.def.geo ? cfg.isoFormato : formato, escala: f.escala, svg: svg, caixasTexto: cx,
+               ambGrupos: arr(f.def.ambientes).map(function (a, k) { return a && arr(f.def.grupos)[k] ? txt(a.id) + "|" + f.def.grupos[k] : null; }).filter(Boolean), tipo: f.def.tipo, grupo: f.def.grupo, formato: f.def.geo ? cfg.isoFormato : formato, escala: f.escala, svg: svg, areaDes: f.geo.area, caixasTexto: cx,
                naoLiberado: motivoNL, qr: qrF || "", qrAmbientes: ambF ? ambF.ids : [], vistas: arr(f.def.vistas).map(function (it) { return it.titulo; }), ocupacao: f.def.ocupacao == null ? null : Math.round(f.def.ocupacao * 100) / 100,
                svgBase: svgBase, editaveis: EDX ? EDX.blocosDoSvg(corpoBase) : [], ajustada: svg !== svgBase };
     });

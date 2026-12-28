@@ -45,6 +45,7 @@
         return out;
       }
       var fi = arr(st.familias).filter(function (f) { return String(f.id) === id; })[0];
+      if (fi && global.HidLoucaPresa && global.HidLoucaPresa.presa("edit:" + id)) return out;   /* louça presa: só os pontos de ligação, sem a alça de girar (28/12/2026) */
       if (fi && !fi.host && global.BimInstColocar) { out.push({ alca: "girar", icone: "↻", x: fi.x + 0.3, y: fi.y + 0.1, z: fi.z, nome: "Girar 90° (os tubos dos pontos vão junto)", livre: false }); return out; }
       var no = noDe(id);
       if (no && /^(te|juncao)/.test(String(no.tipo))) out.push({ alca: "inverter-ramal", icone: "⇋", x: no.x, y: no.y + 0.15, z: no.z, nome: "Inverter o lado do ramal (" + no.nome + ")", livre: false });

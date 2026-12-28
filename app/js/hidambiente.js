@@ -97,6 +97,7 @@
     folgaTampaCaixa: 0.10,   // hid:ok o tubo entra na caixa de inspeção com o topo da bolsa a isto abaixo da laje da tampa (o mesmo do js/hidrede.js)
     afastQuedaCaixa: 0.30,   // hid:ok a descida do ramal que chega alto fica a isto fora da parede da caixa (nunca em cima dela)
     degrauMinimoCaixa: 0.02, // hid:ok menor degrau que se faz antes da caixa: o ramal já nasce na cota de controle (js/hidrota.js, topoEntrada); sobra menor que isto (a peça rasa da rede manda) não vira joelho
+    folgaCosta: 0.03,        // hid:ok folga de montagem entre os dois tubos de aparelhos costa com costa na mesma parede (a do auditor)
     paredeAtrasMax: 0.60,    // hid:ok procura da parede atrás de um ponto de parede (raio pela normal do conector), a partir da face da louça
     corredorDesconector: 0.60, // hid:ok N23 (23/10/2026): até esta distância em planta do ponto de esgoto de OUTRO desconector do ambiente, o deitado/desvio de uma ventilação passa por cima de onde ele vai subir (a 2ª pia)
     margemVent: 0.10,        // hid:ok o ponto da ventilação fica a esta folga ANTES da distância máxima (m)
@@ -1112,6 +1113,19 @@
       try { q = cx ? (c.sistema === "esgoto" ? cx.consulta("es.aparelhos", { aparelho: tipo }, "dn_min", "embutido: " + tipo) : cx.consulta("af.aparelhos.dn_min", { aparelho: tipo }, "dn_min", "embutido: " + tipo)) : null; } catch (eN) { q = null; }
       return q && q.ok ? num(q.valor, 0) : 0;
     }
+    /* ⚠ COSTA COM COSTA (28/12/2026): dois lavatórios, um de cada lado da mesma parede de 15 cm, desciam com o eixo a 5 cm da face: 1 cm entre os dois tubos DN 40, sem lugar para a bolsa do joelho.
+       Com aparelho de esgoto do outro lado, no mesmo prumo, cada tubo chega mais perto da sua face, até o cobrimento, para sobrar a folga de montagem entre eles. */
+    function profCosta(c, f, P, de, prof) {
+      var folga = geo(par, "folgaCosta"), cob = HEm.encaixe(P.esp, de).cobrimento, u = { x: -P.n.z, z: P.n.x }, tem = arr(estado && estado.familias).some(function (g) {
+        if (!g || String(g.id) === String(f.id) || Math.abs(num(g.x, 0) - c.x) > 2 || Math.abs(num(g.z, 0) - c.z) > 2) return false;   // hid:ok 2 m: só para não avaliar a casa inteira
+        var ks = []; try { ks = K._int.conectores(avaliarFam, g) || []; } catch (eK) { ks = []; }
+        return ks.some(function (k) {
+          if (k.sistema !== "esgoto" || !esgotoDeParede(g, K.tipoDaFamilia(g.famId, g.tipoId))) return false; var dx = k.x - c.x, dz = k.z - c.z, av = dx * P.n.x + dz * P.n.z;
+          return av > P.face + P.esp - 1e-3 && av < P.face + P.esp + geo(par, "paredeAtrasMax") && Math.abs(dx * u.x + dz * u.z) < de + folga && Math.abs(k.y - c.y) < 1.5;   // hid:ok 1 mm; 1,5 m: o mesmo pavimento
+        });
+      });
+      return tem && P.esp - 2 * prof - de < folga - 1e-6 ? Math.max(Math.min(prof, (P.esp - de - folga) / 2), cob + de / 2) : prof;   // hid:ok arredondamento
+    }
     var enchFeitos = {};
     function encaixar(c, parC, f, tipo) {
       if (!HEm || !parC) return parC;
@@ -1119,6 +1133,7 @@
       var GBi = dep("HidGeo", "./biminstgeo.js"), cot = null; try { cot = GBi && GBi.cotasTubo ? GBi.cotasTubo(c.sistema === "esgoto" ? "pvc_esgoto" : "pvc_soldavel", dnDoPonto(c, tipo)) : null; } catch (eG) { cot = null; }
       var de = cot && cot.de > 0 ? cot.de / 1000 : dnDoPonto(c, tipo) / 1000, E = HEm.encaixe(P.esp, de), emb = geo(par, "embutir");
       var o = { x: parC.x, z: parC.z, d: parC.d };
+      if (E.cabe && c.sistema === "esgoto") { var pC = profCosta(c, f, P, de, E.profundidade); if (pC < E.profundidade) E = { cabe: true, profundidade: pC, precisa: E.precisa, cobrimento: E.cobrimento }; }
       if (Math.abs(E.profundidade - emb) > EPS_AMB * 10) o.prof = r4(P.face + E.profundidade);   /* o eixo onde cabe (parede de 15 cm: o de sempre) */   // hid:ok 10 × a tolerância numérica
       if (!E.cabe && !enchFeitos[f.id + "|" + P.w.id]) {
         enchFeitos[f.id + "|" + P.w.id] = 1;
@@ -1623,6 +1638,24 @@
               if (tG >= mgG && tG <= Lg - mgG) tAlt = gq;
             }
             if (!naPonta) aviso("a espera de água do ambiente não coube na ponta da fileira de pontos: ficou ao lado da referência — confira o traçado", ids, { tipo: "destino", sistema: "agua_fria" });
+          }
+          /* ⚠ NA LINHA DA CAIXA D'ÁGUA (28/12/2026, suíte): a descida do cômodo caía a 9 cm da linha da tomada da caixa, e o barrilete terminava em joelho, 9 cm de tubo e joelho: as duas
+             conexões DN 50 nem cabem. A descida corre dentro da parede e pode andar: vai para a linha da tomada ou, sem lugar nela, para longe o bastante para a perna se montar.
+             ⚠ Só de poucos centímetros e com as mesmas regras de sempre: a 31 cm de cada ponto, fora do vão, na mesma parede e longe da descida do vizinho */
+          if (!colKit && tE0 !== 0) {
+            var HBt = dep("HidBarrilete", "./hidbarrilete.js"), curtoB = HBt && HBt.tocoCurto ? HBt.tocoCurto() : 0, tE1 = tE0;
+            var pertoT = (HBt && HBt.tomadas ? HBt.tomadas(estado, avaliarFam) : []).map(function (q) { return (q.x - base.x) * tg.x + (q.z - base.z) * tg.z; }).filter(function (t) { return Math.abs(t - tE0) > 0.002 && Math.abs(t - tE0) < curtoB - EPS; })[0];   // hid:ok 2 mm: já está na linha
+            if (pertoT != null) {
+              var tsG = []; aparelhos.forEach(function (a) { a.conectores.forEach(function (c) { if (c.sistema === "agua_fria") tsG.push((c.x - base.x) * tg.x + (c.z - base.z) * tg.z); }); });
+              var alvoT = [pertoT, pertoT + curtoB, pertoT - curtoB].filter(function (t) {
+                var ax = { x: base.x + tg.x * t, z: base.z + tg.z * t }, w = K._int.paredeDe(estado, { x: ax.x - nW.x * geo(par, "embutir"), z: ax.z - nW.z * geo(par, "embutir") }, null); if (!w || noVao(ax) || juntoDeViz(t)) return false;
+                if (tsG.some(function (p) { return Math.abs(p - t) < 0.31 - EPS || (p - tE0) * (p - t) < 0; })) return false;   // hid:ok 31 cm: acima do limite de 30 cm do toco entre conexões
+                var wu = { x: w.p2.x - w.p1.x, z: w.p2.z - w.p1.z }, Lw = Math.sqrt(wu.x * wu.x + wu.z * wu.z), tw = ((ax.x - w.p1.x) * wu.x + (ax.z - w.p1.z) * wu.z) / Lw, mg = geo(par, "afastParede") + w.esp / 2;
+                return Math.abs(wu.x * tg.x + wu.z * tg.z) / Lw > 0.99 && tw >= mg && tw <= Lw - mg;   // hid:ok a parede da fileira (cosseno ~ 1)
+              }).sort(function (a, b) { return (a === pertoT ? 0 : 1) - (b === pertoT ? 0 : 1) || Math.abs(a - tE0) - Math.abs(b - tE0); })[0];
+              if (alvoT != null) tE1 = r4(alvoT);
+            }
+            if (tE1 !== tE0) { decide("amb.agua.linha_caixa", "A descida de água do cômodo andou " + fcmAmb(Math.abs(tE1 - tE0)) + " cm na parede para ficar " + (tE1 === r4(pertoT) ? "na linha" : "afastada") + " da saída da caixa d'água, sem trecho curto entre conexões."); tE0 = tE1; }
           }
           /* ⚠ 26/12/2026 (TOCO_ENTRE_CONEXOES de 5 cm no auditor, BAN-COZINHA-AQ e CASA-AQ): com aquecedor o ramal corre um passo mais fundo na parede (xAF), mas a espera
              ao lado da prumada da válvula ficava no plano dela: a descida chegava 5 cm à frente do ramal e fazia joelho, 5 cm, joelho. A espera nasce no plano do ramal */

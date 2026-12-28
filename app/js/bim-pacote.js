@@ -1206,6 +1206,7 @@ if (area.on) { if (area.pts.length >= 3) fecharArea(); return; }
 if (ang.on) return;
 if (S._aoClicarPeca && !S._aoClicarPeca._grupo) return;
 if (S._aoMarcarPonto) return;
+try { if (window.HidPerfilUI && window.BimInstUI && BimInstUI.pickRefTela) { var uP = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uP && HidPerfilUI.duplo(uP)) return; } } catch (_) {}
 try { if (window.MetalComponenteUI && MetalComponenteUI.duplo && S._uidEm) { var uD = S._uidEm(e.clientX, e.clientY); if (uD && /^edit:/.test(uD) && MetalComponenteUI.duplo(uD)) return; } } catch (_) {}
 try { if (window.MetalElementoUI && MetalElementoUI.duplo && S._uidEm) { var uE = S._uidEm(e.clientX, e.clientY); if (uE && /^edit:/.test(uE) && MetalElementoUI.duplo(uE)) return; } } catch (_) {}
 var vazioD = false; try { vazioD = !visitante && !raycastEm(e.clientX, e.clientY); } catch (_) {}
@@ -6509,6 +6510,7 @@ S._wfSelSig = sig; S._wfSel = mapa;
 if (window.WoodFrameModo !== 'quadro') setTimeout(function () { try { if (S && S.alive && edit.ops.length) editRebuild(); } catch (_) {} }, 0);
 } catch (_) {}
 }
+function ehLoucaPresa() { return window.HidLoucaPresa || null; }
 function selAplicar(uids, modo) {
 var SL = SLx(), novo = SL ? SL.combinar(selAtual(), uids || [], modo || 'trocar') : (uids || []).slice();
 novo = novo.filter(function (u) { var m = S.meshPorUid && S.meshPorUid[u]; return !!m && !(m.userData && (m.userData._focoNaoSel === true || m.userData._ctxNaoSel === true)); });
@@ -6533,12 +6535,13 @@ try { if (SL && SL.mudou) SL.mudou(); } catch (_) {}
 try { if (window.MetalComponenteUI && MetalComponenteUI.aoSelecionar) MetalComponenteUI.aoSelecionar(novo); } catch (_) {}
 try { if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.aoSelecionar) BimTelhadoPecaUI.aoSelecionar(novo); } catch (_) {}
 try { if (window.BimVaoArr && BimVaoArr.aoSelecionar) BimVaoArr.aoSelecionar(novo); } catch (_) {}
+try { if (ehLoucaPresa()) HidLoucaPresa._selecaoMudou(); } catch (_) {}
 try { if (window.BimInstCon && BimInstCon.aoSelecionar) BimInstCon.aoSelecionar(novo); } catch (_) {}
 try { if (window.HidVistaCalcUI && HidVistaCalcUI.ligada) HidVistaCalcUI.aoSelecionar(novo); } catch (_) {}
 try { if (S._ctr && S._ctr.aoSelecionar) S._ctr.aoSelecionar(novo); } catch (_) {}
 return novo;
 }
-S._selAplicar = selAplicar; S._selAtual = selAtual;
+S._selAplicar = selAplicar; S._selAtual = selAtual; S._propsDe = propsDe;
 S._uidEm = function (cx, cy) { var hit = raycastEm(cx, cy); return uidDeMalha(hit && hit.object); };
 S._semFerramenta3d = semFerramenta3d;
 S._caixaDeUids = function (uids) { var fica = {}, bx = new THREE.Box3(), bm = new THREE.Box3(); (uids || []).forEach(function (u) { fica[u] = 1; }); todasMalhas(function (m) { var u = uidDeMalha(m); if (!u || !fica[u] || !m.geometry) return; if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); if (m.geometry.boundingBox) { bm.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld); bx.union(bm); } }); return bx; };
@@ -6607,7 +6610,14 @@ if (!u && window.BimInstUI && BimInstUI.pickTela) { try { u = BimInstUI.pickTela
 if (u && window.BimInstUI && BimInstUI.pickRefTela && !ehInstUid(u)) { try { var uRf = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uRf && S.meshPorUid && S.meshPorUid[uRf]) u = uRf; } catch (_) {} }
 if (u && !ctrl && window.BimTelhadoPecaUI && BimTelhadoPecaUI.clique) { try { BimTelhadoPecaUI.clique(u, _ultimosHits.slice(), selAtual()); } catch (_) {} }
 if (u && !ctrl && window.BimRevestUI && BimRevestUI.cliqueEm) { try { if (BimRevestUI.cliqueEm(e.clientX, e.clientY)) return; } catch (_) {} }
+var lp = null; if (u && ehLoucaPresa()) { try { lp = cliqueNaLouca(u, e.clientX, e.clientY, ctrl); u = lp.u; } catch (_) { lp = null; } }
 if (u) selAplicar(compExp(u), ctrl ? 'alternar' : 'trocar'); else if (!ctrl) selAplicar([], 'trocar');
+if (lp && lp.presa) HidLoucaPresa.mostrar(lp.presa);
+}
+function cliqueNaLouca(u, cx, cy, ctrl) {
+var outras = _ultimosHits.map(function (h) { return uidDeMalha(h.object); });
+if (window.BimInstUI && BimInstUI.pickTela) { var ut = BimInstUI.pickTela(cx, cy); if (ut) outras.push(ut); }
+return HidLoucaPresa.clique(u, outras, { ctrl: ctrl, sel: selAtual(), ehInst: ehInstUid });
 }
 S._sel3Clique = function (e) { if (!S || !S.alive || visitante) return false; sel3Clique(e); return true; };
 function navBotoes(orb, e) {
@@ -6762,6 +6772,7 @@ if (!S || !S.alive || e.button !== 0 || e.pointerType === 'touch' || visitante) 
 if (S._abrirUI && S._abrirUI.gate(e)) return;
 var SL = SLx(); if (!SL || SL.mao() || !semFerramenta3d()) return;
 var hit = raycastEm(e.clientX, e.clientY), u = uidDeMalha(hit && hit.object), mod = modeladorOn() && !!S._prec;
+if (u && ehLoucaPresa()) { try { u = cliqueNaLouca(u, e.clientX, e.clientY, !!(e.ctrlKey || e.metaKey)).u; } catch (_) {} }
 var a = SL.acao({ botao: 0, vista: '3d', alvo: u ? 'peca' : 'vazio', editavel: !!(u && /^edit:/.test(u)), modelador: mod, ctrl: !!(e.ctrlKey || e.metaKey), shift: e.shiftKey });
 sel3 = { x: e.clientX, y: e.clientY, u: u, acao: a, ctrl: !!(e.ctrlKey || e.metaKey), modo: null, id: e.pointerId, tipo: e.pointerType, hp: hit && hit.point ? { x: hit.point.x, y: hit.point.y, z: hit.point.z } : null, hits: _ultimosHits.slice() };
 });
@@ -6857,10 +6868,10 @@ if (s.modo === 'inst') { if (window.BimInstArr) BimInstArr.soltar(e); marcarFech
 if (s.modo === 'vao') { if (window.BimVaoArr) BimVaoArr.soltar(e); marcarFechamento(); return true; }
 if (s.modo === 'telpeca') { if (window.BimTelhadoPecaArr) BimTelhadoPecaArr.soltar(e); marcarFechamento(); return true; }
 if (s.modo === 'janela') {
-var ids = janela3d(s, e);
+var ids = janela3d(s, e); if (ehLoucaPresa()) ids = HidLoucaPresa.janela(ids);
 selAplicar(ids, s.ctrl ? 'somar' : 'trocar');
 try { if (window.BimInstJanela && BimInstJanela.aposJanela) BimInstJanela.aposJanela(ids, '3d'); } catch (eJ) {}
-S._hint(ids.length ? ids.length + ' peça(s) selecionada(s) pela janela (' + (SLx().modoJanela(s.x, e.clientX) === 'dentro' ? 'só o que está inteiro dentro' : 'o que a janela toca') + ').' : 'A janela não pegou nenhuma peça do modelo.');
+S._hint((ids.length ? ids.length + ' peça(s) selecionada(s) pela janela (' + (SLx().modoJanela(s.x, e.clientX) === 'dentro' ? 'só o que está inteiro dentro' : 'o que a janela toca') + ').' : 'A janela não pegou nenhuma peça do modelo.') + (ehLoucaPresa() ? HidLoucaPresa.textoJanela() : ''));
 }
 return true;
 };
@@ -18810,6 +18821,15 @@ S._editOpExterna(o); return true;
 },
 desfazer: function () { return !!(S && S._editDesfazer && S._editDesfazer()); },
 refazer: function () { return !!(S && S._editRefazer && S._editRefazer()); },
+famDaPeca: function (id) {
+var st = S && S.edit && S.edit.estado; if (!st || !st.familias) return null;
+if (S._famMapa !== st.familias || S._famMapaN !== st.familias.length) { S._famMapa = st.familias; S._famMapaN = st.familias.length; S._famPor = {}; st.familias.forEach(function (f) { S._famPor[String(f.id)] = f; }); }
+return S._famPor[String(id)] || null;
+},
+mostrarFicha: function (uid) {
+var m = S && S.meshPorUid && S.meshPorUid[uid], o = S && S.opts; if (!m || !o || !o.onPick || !S._propsDe) return false;
+o.onPick(S._propsDe(m.userData.mid != null ? m.userData.mid : S.modelID, m.userData.expressID, m.userData.tipo)); return true;
+},
 editarEstado: function () {
 if (!S || !S.edit) return null;
 var st = S.edit.estado || BimEdit.aplicar(S.edit.ops || []);

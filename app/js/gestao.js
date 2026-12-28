@@ -11806,6 +11806,7 @@
         try { if (window.BimInstUI && BimInstUI.itensMenu) itNiv = itNiv.concat(BimInstUI.itensMenu({ uid: sob || uid })); } catch (eIj) {}
         /* TRAÇAR AUTOMATICAMENTE (18/10/2026, js/hidkitui.js): no ambiente (ou no aparelho) sob o cursor */
         try { if (window.HidKitUI && HidKitUI.itensMenu && window.BimPrevia && BimPrevia.hidro && BimPrevia.hidro()) itNiv = itNiv.concat(HidKitUI.itensMenu({ ev: ev, ponto: extra.pontoPlanta || null, uid: sob || uid })); } catch (eTa) {}
+        try { if (window.HidLoucaPresa) itNiv = itNiv.concat(HidLoucaPresa.itensMenu({ uid: sob || uid })); } catch (eLp2) {}
         /* SUBIR/DESCER TRECHO (06/11/2026, js/hidsubirtuboui.js): no tubo horizontal do hidro — "Subir trecho…" / "Descer trecho…" */
         try { if (window.HidSubirTuboUI && HidSubirTuboUI.itensMenu) itNiv = itNiv.concat(HidSubirTuboUI.itensMenu({ uid: sob || uid })); } catch (eSt) {}
         /* DETALHAMENTO DA PEÇA (24/12/2026, js/hidfichapecaui.js): o primeiro item na conexão, no registro, no tubo, na caixa e na louça */
