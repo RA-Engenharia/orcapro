@@ -211,6 +211,15 @@
     var v = {}; ["N1", "N2", "M1", "M2", "Mt1", "Mt2", "H1", "H2", "Ht1", "Ht2"].forEach(function (k) { v[k] = Math.abs(q[k] || 0) >= 0.005 ? txtNum(q[k]) : ""; });
     return { valores: v, msg: q.avisos.join(" ") };
   }
+  /* ⚠ a peça do modelo não guarda a carga: a tela não sabe se ela reprova, só que a forma dela permite o erro. Diz isso e o
+     que fazer; levar de novo ao modelo carimba a peça e tira o aviso */
+  function avisoAssociadas() {
+    var st = estado(), l = st ? dep("FundPonte", "./fundponte.js").associadasARever(st) : [];
+    if (!l.length) return "";
+    return "<b>" + (l.length === 1 ? "Recalcule esta sapata associada:" : "Recalcule estas " + l.length + " sapatas associadas:") + "</b> " +
+      l.map(function (s) { return "pilares " + esc(s.p1) + " e " + esc(s.p2) + " (" + s.A + " × " + s.B + " × " + s.h + " cm)"; }).join("; ") +
+      ". O cálculo antigo podia aprovar por engano a punção (o pilar furar a sapata) quando ele fica perto da ponta. Selecione os dois pilares no 3D, use a seleção, informe as cargas, calcule e leve de novo ao modelo: o aviso sai.";
+  }
   function aplicarCorrida(r, vals) {
     var B = global.BIM, st = estado(), P = dep("FundPonte", "./fundponte.js"), fck = num(vals && vals.fck, 25);
     if (!liberada()) return { ok: false, msg: "A disciplina Estrutura não está liberada nesta licença." };
@@ -288,6 +297,7 @@
     ],
     acoesDados: [{ rotulo: "Usar a seleção do 3D", fn: usarCorrida }, { rotulo: "Inverter P1 e P2", fn: inverterPar }],
     acoesCargas: [{ rotulo: "Puxar do cálculo da estrutura", fn: cargasCorrida }],
+    avisoDados: avisoAssociadas,
     aplicar: aplicarCorrida,
     entrada: function (v) {
       var solo = { sigmaAdm: num(v.sigma, 0) }, cob = v.cob === "" || v.cob == null ? null : num(v.cob, null), mat = { fck: num(v.fck, 25) }, opc = { recalqueConferido: !!v.recalque };

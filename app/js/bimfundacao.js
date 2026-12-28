@@ -256,7 +256,9 @@
     deslocTopo: LIM.desloc, taxaAco: LIM.taxa, taxaAcoEstaca: LIM.taxa, lastro: LIM.lastro, folga: LIM.folga, terreno: LIM.terreno,
     /* SIMULAÇÃO S1 (14/10/2026): o fck do concreto (MPa) — a placa de base da Metálica é ancorada nesta fundação
        (js/acoligfundacao.js); sem ele a ancoragem usa 25 MPa com aviso */
-    fck: [10, 100]
+    fck: [10, 100],
+    /* carimbo da conta que dimensionou a peça (FundCorrida.CONFERENCIA): sem ele, a associada pode ter punção a rever */
+    conferencia: [1, 99]
   };
   function opValida(o) {
     if (!o || o.op !== "fundacao" || !idOk(o.id)) return false;

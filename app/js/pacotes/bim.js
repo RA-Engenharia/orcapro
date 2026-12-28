@@ -112744,7 +112744,8 @@ x: [-1e5, 1e5], z: [-1e5, 1e5], x1: [-1e5, 1e5], z1: [-1e5, 1e5], giro: [-3600, 
 largura: LIM.dim, comprimento: LIM.dim, altura: LIM.altura, alturaBase: LIM.altura, larguraTopo: LIM.dim, comprimentoTopo: LIM.dim,
 nEstacas: LIM.nEstacas, diametro: LIM.diametro, comprimentoEstaca: LIM.estaca, espacamento: [0.1, 20],
 deslocTopo: LIM.desloc, taxaAco: LIM.taxa, taxaAcoEstaca: LIM.taxa, lastro: LIM.lastro, folga: LIM.folga, terreno: LIM.terreno,
-fck: [10, 100]
+fck: [10, 100],
+conferencia: [1, 99]
 };
 function opValida(o) {
 if (!o || o.op !== "fundacao" || !idOk(o.id)) return false;
@@ -307545,6 +307546,19 @@ var conc = [
 if (q.s2 && q.s2.ok) q.s2.detalhe.concreto.slice(0, 2).forEach(function (s) { var c = {}, k; for (k in s) c[k] = s[k]; c.base = s.base.map(function (v) { return [v[0] + q.z, v[1]]; }); if (s.topo) c.topo = s.topo.map(function (v) { return [v[0] + q.z, v[1]]; }); conc.push(c); });
 return { posicoes: pos, tabela: C ? C.tabelaAco(pos) : null, concreto: conc, lastro: lastro, xS1: xS1, xDiv: xDiv, s2A: s2A, h2: h2 };
 }
+function folgaPonta(x, ap, A) { return Math.max(0, Math.min(x - ap / 2, A - x - ap / 2)); }
+function pertoDaPonta(x, ap, A, a) { return folgaPonta(x, ap, A) < a - 1e-9; }
+function puncaoNaPonta(CPx, q, a, d, c, Fd, sigD, Md) {
+var gb = { forma: "ret", posicao: "borda", c1: q.ap, c2: q.bp }, ub = CPx.contorno(gb, a, d).u, u = ub + 2 * c;
+var area = q.ap * q.bp + 2 * a * q.ap + a * q.bp + Math.PI * a * a / 2 + c * (2 * a + q.bp), F = Math.max(0, Fd - sigD * area);
+return { tau: CPx.tensao(gb, a, d, F, Md, 0).tau - F / (ub * d) + F / (u * d), u: u, F: F };
+}
+function associadaARever(q) {
+var c1 = q.x1 - q.ap1 / 2, c2 = q.A - q.x2 - q.ap2 / 2, cL = Math.max(c1, c2), cT = (q.B - Math.min(q.bp1, q.bp2)) / 2, d = q.h - num(q.cob, 4) - 1;
+if (!(d > 0) || (q.h >= 2 * cL / 3 - 0.1 && q.h >= 2 * cT / 3 - 0.1)) return false;
+return pertoDaPonta(q.x1, q.ap1, q.A, Math.min(2 * d, (q.B - q.bp1) / 2)) || pertoDaPonta(q.x2, q.ap2, q.A, Math.min(2 * d, (q.B - q.bp2) / 2));
+}
+var CONFERENCIA = 2;
 function associada(e) {
 var N = NC(), p1 = e.p1 || {}, p2 = e.p2 || {}, solo = e.solo || {}, mat = e.mat || {}, geo = e.geo || {}, opc = e.opc || {};
 var ap1 = num(p1.ap, 0), bp1 = num(p1.bp, 0), N1 = num(p1.N, 0), ap2 = num(p2.ap, 0), bp2 = num(p2.bp, 0), N2 = num(p2.N, 0);
@@ -307624,9 +307638,14 @@ var a = Math.min(2 * d, (B - q.bp) / 2), u, FSd, area;
 if (!(a > 0)) return;
 if (q.borda != null) { u = CPx.contorno(g, a, d).u; FSd = gf * q.N; }
 else { u = 2 * (q.ap + q.bp) + 2 * Math.PI * a; area = q.ap * q.bp + 2 * (q.ap + q.bp) * a + Math.PI * a * a; FSd = Math.max(0, gf * q.N - R / (A * B) * Math.min(area, A * B)); }
-var tau = CPx.tensao(g, a, d, FSd, Md, 0).tau, ke = Math.min(2, 1 + Math.sqrt(20 / d)), tRd = Math.min(0.13 * ke * Math.pow(100 * q.rho * fck, 1 / 3) / 10 * (2 * d / a), fcd2);
+var tau = CPx.tensao(g, a, d, FSd, Md, 0).tau, naPonta = false;
+if (q.borda == null && pertoDaPonta(q.n === "P1" ? x1 : x2, q.ap, A, a)) {
+var pt = puncaoNaPonta(CPx, q, a, d, folgaPonta(q.n === "P1" ? x1 : x2, q.ap, A), gf * q.N, R / (A * B), Md);
+if (pt.tau > tau) { tau = pt.tau; u = pt.u; naPonta = true; }
+}
+var ke = Math.min(2, 1 + Math.sqrt(20 / d)), tRd = Math.min(0.13 * ke * Math.pow(100 * q.rho * fck, 1 / 3) / 10 * (2 * d / a), fcd2);
 q.a = a; q.u = u; q.tau = tau * 10; q.tauRd1 = tRd * 10;
-res.ver("Punção no " + q.n + " (contorno C', a* = " + fmt(a, 1) + " cm)", tau * 10, tRd * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.2", obs: "sem armadura de punção: se reprovar, aumentar h" });
+res.ver("Punção no " + q.n + " (contorno C', a* = " + fmt(a, 1) + " cm)", tau * 10, tRd * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.2", obs: (naPonta ? "o contorno passa da ponta da sapata: contado só o que cabe nela; " : "") + "sem armadura de punção: se reprovar, aumentar h" });
 });
 res.pendencia("Cortes e traspasses das barras longitudinais pelo diagrama de momentos: conferir no projeto executivo.");
 if (!opc.hMom && (num(p1.H, 0) || num(p1.Ht, 0) || num(p2.H, 0) || num(p2.Ht, 0)) && Math.abs(h - hm) > 0.5) { var o2 = {}, kk; for (kk in opc) o2[kk] = opc[kk]; o2.hMom = h; var e2 = {}; for (kk in e) e2[kk] = e[kk]; e2.opc = o2; e2._orig = e; return associada(e2); }
@@ -307672,7 +307691,7 @@ if (e.tipo === "divisa") return divisa(e);
 if (e.tipo === "associada") return associada(e);
 return corrida(e);
 }
-var FundCorrida = { calcular: calcular, porMetro: porMetro, estribos: estribos };
+var FundCorrida = { calcular: calcular, associadaARever: associadaARever, CONFERENCIA: CONFERENCIA, porMetro: porMetro, estribos: estribos };
 global.FundCorrida = FundCorrida;
 if (typeof module !== "undefined" && module.exports) module.exports = FundCorrida;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -310015,11 +310034,28 @@ var velhas = ["veq-" + p1.id + "-" + p2.id, "veq-" + p2.id + "-" + p1.id, "sap-a
 var ops = apagar(estado, velhas);
 ops.push(opFund(id, { tipoFundacao: "sapata", x: r4(p1.cx + u[0] * cm / 100), z: r4(p1.cz + u[1] * cm / 100), giro: giroDe(u), base: p1.base, largura: m3(d.A / 100), comprimento: m3(d.B / 100),
 altura: m3(d.h / 100), alturaBase: m3(d.h / 100), larguraTopo: m3(d.A / 100), comprimentoTopo: m3(d.B / 100), lastro: 0.05, taxaAco: taxa(res), fck: fck }));
+var FC = dep("FundCorrida", "./fundcorrida.js");
+if (res.status !== "vermelho") ops.forEach(function (o) { if (o && o.op === "fundacao" && o.id === id && FC) o.conferencia = FC.CONFERENCIA; });
 return fim(ops);
+}
+function associadasARever(estado) {
+var FC = dep("FundCorrida", "./fundcorrida.js"), ps = pilaresDoModelo(estado), out = [];
+arr(estado && estado.fundacoes).forEach(function (f) {
+var id = String(f.id); if (id.indexOf("sap-a-") !== 0 || num(f.conferencia, 0) >= FC.CONFERENCIA || arr(f.contorno).length) return;
+var A = num(f.largura, 0) * 100, B = num(f.comprimento, 0) * 100, h = num(f.altura, 0) * 100, par = null;
+ps.forEach(function (a) { ps.forEach(function (b) { if (a !== b && id === "sap-a-" + a.id + "-" + b.id) par = [a, b]; }); });
+if (!par || !(A > 0 && B > 0 && h > 0)) return;
+var r = doisPilaresDoModelo(estado, [par[0].id, par[1].id]); if (!r.ok) return;
+if (r.p1.id !== par[0].id) r = { p1: r.p2, p2: r.p1, d: [-r.d[0], -r.d[1]] };
+function pos(p) { return A / 2 + ((p.cx - num(f.x, 0)) * r.d[0] + (p.cz - num(f.z, 0)) * r.d[1]) * 100; }
+if (FC.associadaARever({ A: A, B: B, h: h, x1: pos(r.p1), x2: pos(r.p2), ap1: r.p1.aoLongo, bp1: r.p1.transversal, ap2: r.p2.aoLongo, bp2: r.p2.transversal }))
+out.push({ id: id, p1: r.p1.marca, p2: r.p2.marca, A: Math.round(A), B: Math.round(B), h: Math.round(h) });
+});
+return out;
 }
 function r4(v) { return Math.round(v * 10000) / 10000; }
 var FundPonte = { radierDoModelo: radierDoModelo, vaosDoModelo: vaosDoModelo, pilaresDoModelo: pilaresDoModelo, pilarSob: pilarSob, cargasDoCalculo: cargasDoCalculo, opSapata: opSapata, opBloco: opBloco,
-doisPilaresDoModelo: doisPilaresDoModelo, cargasDoisPilares: cargasDoisPilares, paredeDoModelo: paredeDoModelo, cargaDaParede: cargaDaParede, opsCorrida: opsCorrida, opsDivisa: opsDivisa, opsAssociada: opsAssociada };
+doisPilaresDoModelo: doisPilaresDoModelo, cargasDoisPilares: cargasDoisPilares, paredeDoModelo: paredeDoModelo, cargaDaParede: cargaDaParede, opsCorrida: opsCorrida, opsDivisa: opsDivisa, opsAssociada: opsAssociada, associadasARever: associadasARever };
 global.FundPonte = FundPonte;
 if (typeof module !== "undefined" && module.exports) module.exports = FundPonte;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -310167,12 +310203,13 @@ fechar3d(J);
 mostrar(J, J.res.ok ? "resultados" : "dados");
 if (!J.res.ok) status(J.res.motivo);
 }
+function avisoDados(f) { var t = ""; try { t = f.avisoDados ? f.avisoDados() : ""; } catch (e) { t = ""; } return t ? '<p class="nc-erro" data-nc-aviso>' + t + "</p>" : ""; }
 function mostrar(J, aba) {
 J.aba = aba; fechar3d(J);
 var f = J.f, pag = q(J, "[data-nc-pag]"), r = J.res, ok = r && r.ok, h = "";
 [].forEach.call(J.el.querySelectorAll("[data-nc-aba]"), function (b) { b.className = b.getAttribute("data-nc-aba") === aba ? "ativa" : ""; });
 var semCalc = '<p class="nc-vazio">' + (f.resultado ? esc((r && r.motivo) || "Rode o cálculo da ferramenta e abra esta janela de novo.") : "Preencha os <b>Dados</b> e as <b>Cargas</b> e clique em <b>Calcular</b>.") + "</p>";
-if (aba === "dados") h = htmlAcoes(f.acoesDados, "dados") + htmlGrupos(f.dados, J.vals) + (r && !r.ok ? '<p class="nc-erro">' + esc(r.motivo) + "</p>" : "");
+if (aba === "dados") h = avisoDados(f) + htmlAcoes(f.acoesDados, "dados") + htmlGrupos(f.dados, J.vals) + (r && !r.ok ? '<p class="nc-erro">' + esc(r.motivo) + "</p>" : "");
 else if (aba === "cargas") h = htmlAcoes(f.acoesCargas, "cargas") + htmlGrupos(f.cargas, J.vals);
 else if (aba === "resultados") h = ok ? (f.resumo ? f.resumo(r) : "") + tabelaVerificacoes(r) + listaHtml("Pendências", r.pendencias) + listaHtml("Avisos", r.avisos) + listaHtml("Premissas", r.premissas.map(function (p) { return p.nome + ": " + p.valor; })) : semCalc;
 else if (aba === "simulacao") h = ok ? '<div class="nc-3dbar">' + opcoes3d(f).map(function (o) { return '<label><input type="checkbox" data-nc-3d="' + o[0] + '"' + (o[2] ? " checked" : "") + "> " + o[1] + "</label>"; }).join("") + '<button type="button" class="btn ghost sm" data-nc-montar>Ver a execução</button></div><div class="nc-3d" data-nc-visor></div>' + (f.legenda3d ? f.legenda3d(r) : "") : semCalc;
@@ -310438,6 +310475,13 @@ var q = P.cargasDoisPilares(r && r.motor ? r.motor.an : null, CTX.par, global.Ac
 var v = {}; ["N1", "N2", "M1", "M2", "Mt1", "Mt2", "H1", "H2", "Ht1", "Ht2"].forEach(function (k) { v[k] = Math.abs(q[k] || 0) >= 0.005 ? txtNum(q[k]) : ""; });
 return { valores: v, msg: q.avisos.join(" ") };
 }
+function avisoAssociadas() {
+var st = estado(), l = st ? dep("FundPonte", "./fundponte.js").associadasARever(st) : [];
+if (!l.length) return "";
+return "<b>" + (l.length === 1 ? "Recalcule esta sapata associada:" : "Recalcule estas " + l.length + " sapatas associadas:") + "</b> " +
+l.map(function (s) { return "pilares " + esc(s.p1) + " e " + esc(s.p2) + " (" + s.A + " × " + s.B + " × " + s.h + " cm)"; }).join("; ") +
+". O cálculo antigo podia aprovar por engano a punção (o pilar furar a sapata) quando ele fica perto da ponta. Selecione os dois pilares no 3D, use a seleção, informe as cargas, calcule e leve de novo ao modelo: o aviso sai.";
+}
 function aplicarCorrida(r, vals) {
 var B = global.BIM, st = estado(), P = dep("FundPonte", "./fundponte.js"), fck = num(vals && vals.fck, 25);
 if (!liberada()) return { ok: false, msg: "A disciplina Estrutura não está liberada nesta licença." };
@@ -310514,6 +310558,7 @@ cargas: [
 ],
 acoesDados: [{ rotulo: "Usar a seleção do 3D", fn: usarCorrida }, { rotulo: "Inverter P1 e P2", fn: inverterPar }],
 acoesCargas: [{ rotulo: "Puxar do cálculo da estrutura", fn: cargasCorrida }],
+avisoDados: avisoAssociadas,
 aplicar: aplicarCorrida,
 entrada: function (v) {
 var solo = { sigmaAdm: num(v.sigma, 0) }, cob = v.cob === "" || v.cob == null ? null : num(v.cob, null), mat = { fck: num(v.fck, 25) }, opc = { recalqueConferido: !!v.recalque };

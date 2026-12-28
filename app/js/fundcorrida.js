@@ -369,6 +369,29 @@
   }
 
   /* ================================================================ ASSOCIADA */
+  /* x = eixo do pilar a partir da ponta da sapata; a = distância até o contorno C' (cm) */
+  function folgaPonta(x, ap, A) { return Math.max(0, Math.min(x - ap / 2, A - x - ap / 2)); }
+  function pertoDaPonta(x, ap, A, a) { return folgaPonta(x, ap, A) < a - 1e-9; }
+  /* contorno C' aberto na ponta: o reduzido do pilar de borda (19.5.2.3) mais os dois trechos retos na folga c até a ponta.
+     Com c = 0 é o próprio pilar de borda. O solo dentro do contorno que cabe na sapata alivia a força, como no pilar interno.
+     ⚠ a norma só dá o pilar encostado na borda; os trechos retos na folga são extensão nossa (a mesma ideia do contorno
+     aberto do Eurocode 2, 6.4.2) */
+  function puncaoNaPonta(CPx, q, a, d, c, Fd, sigD, Md) {
+    var gb = { forma: "ret", posicao: "borda", c1: q.ap, c2: q.bp }, ub = CPx.contorno(gb, a, d).u, u = ub + 2 * c;
+    var area = q.ap * q.bp + 2 * a * q.ap + a * q.bp + Math.PI * a * a / 2 + c * (2 * a + q.bp), F = Math.max(0, Fd - sigD * area);
+    return { tau: CPx.tensao(gb, a, d, F, Md, 0).tau - F / (ub * d) + F / (u * d), u: u, F: F };
+  }
+
+  /* A forma permite o erro de punção que existiu da 1.2.637 à 1.2.652? Só pela geometria (cm), para achar no modelo as
+     peças calculadas antes: sapata flexível com pilar perto da ponta. Não diz que reprova: a carga não fica no modelo.
+     q = { A, B, h, x1, x2, ap1, bp1, ap2, bp2, cob } */
+  function associadaARever(q) {
+    var c1 = q.x1 - q.ap1 / 2, c2 = q.A - q.x2 - q.ap2 / 2, cL = Math.max(c1, c2), cT = (q.B - Math.min(q.bp1, q.bp2)) / 2, d = q.h - num(q.cob, 4) - 1;
+    if (!(d > 0) || (q.h >= 2 * cL / 3 - 0.1 && q.h >= 2 * cT / 3 - 0.1)) return false;
+    return pertoDaPonta(q.x1, q.ap1, q.A, Math.min(2 * d, (q.B - q.bp1) / 2)) || pertoDaPonta(q.x2, q.ap2, q.A, Math.min(2 * d, (q.B - q.bp2) / 2));
+  }
+  var CONFERENCIA = 2;   /* carimbo da peça levada ao modelo: mudou a conta da associada para mais exigente → sobe */
+
   function associada(e) {
     var N = NC(), p1 = e.p1 || {}, p2 = e.p2 || {}, solo = e.solo || {}, mat = e.mat || {}, geo = e.geo || {}, opc = e.opc || {};
     var ap1 = num(p1.ap, 0), bp1 = num(p1.bp, 0), N1 = num(p1.N, 0), ap2 = num(p2.ap, 0), bp2 = num(p2.bp, 0), N2 = num(p2.N, 0);
@@ -460,9 +483,16 @@
       if (!(a > 0)) return;
       if (q.borda != null) { u = CPx.contorno(g, a, d).u; FSd = gf * q.N; }
       else { u = 2 * (q.ap + q.bp) + 2 * Math.PI * a; area = q.ap * q.bp + 2 * (q.ap + q.bp) * a + Math.PI * a * a; FSd = Math.max(0, gf * q.N - R / (A * B) * Math.min(area, A * B)); }
-      var tau = CPx.tensao(g, a, d, FSd, Md, 0).tau, ke = Math.min(2, 1 + Math.sqrt(20 / d)), tRd = Math.min(0.13 * ke * Math.pow(100 * q.rho * fck, 1 / 3) / 10 * (2 * d / a), fcd2);
+      var tau = CPx.tensao(g, a, d, FSd, Md, 0).tau, naPonta = false;
+      /* ⚠ pilar perto da ponta: o contorno C' sai da sapata e o perímetro cheio não existe — até a 1.2.652 ele era contado
+         inteiro e a punção passava sem poder */
+      if (q.borda == null && pertoDaPonta(q.n === "P1" ? x1 : x2, q.ap, A, a)) {
+        var pt = puncaoNaPonta(CPx, q, a, d, folgaPonta(q.n === "P1" ? x1 : x2, q.ap, A), gf * q.N, R / (A * B), Md);
+        if (pt.tau > tau) { tau = pt.tau; u = pt.u; naPonta = true; }
+      }
+      var ke = Math.min(2, 1 + Math.sqrt(20 / d)), tRd = Math.min(0.13 * ke * Math.pow(100 * q.rho * fck, 1 / 3) / 10 * (2 * d / a), fcd2);
       q.a = a; q.u = u; q.tau = tau * 10; q.tauRd1 = tRd * 10;
-      res.ver("Punção no " + q.n + " (contorno C', a* = " + fmt(a, 1) + " cm)", tau * 10, tRd * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.2", obs: "sem armadura de punção: se reprovar, aumentar h" });
+      res.ver("Punção no " + q.n + " (contorno C', a* = " + fmt(a, 1) + " cm)", tau * 10, tRd * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.2", obs: (naPonta ? "o contorno passa da ponta da sapata: contado só o que cabe nela; " : "") + "sem armadura de punção: se reprovar, aumentar h" });
     });
     res.pendencia("Cortes e traspasses das barras longitudinais pelo diagrama de momentos: conferir no projeto executivo.");
     if (!opc.hMom && (num(p1.H, 0) || num(p1.Ht, 0) || num(p2.H, 0) || num(p2.Ht, 0)) && Math.abs(h - hm) > 0.5) { var o2 = {}, kk; for (kk in opc) o2[kk] = opc[kk]; o2.hMom = h; var e2 = {}; for (kk in e) e2[kk] = e[kk]; e2.opc = o2; e2._orig = e; return associada(e2); }
@@ -512,7 +542,7 @@
     return corrida(e);
   }
 
-  var FundCorrida = { calcular: calcular, porMetro: porMetro, estribos: estribos };
+  var FundCorrida = { calcular: calcular, associadaARever: associadaARever, CONFERENCIA: CONFERENCIA, porMetro: porMetro, estribos: estribos };
   global.FundCorrida = FundCorrida;
   if (typeof module !== "undefined" && module.exports) module.exports = FundCorrida;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

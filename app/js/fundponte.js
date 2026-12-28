@@ -249,12 +249,31 @@
     var ops = apagar(estado, velhas);
     ops.push(opFund(id, { tipoFundacao: "sapata", x: r4(p1.cx + u[0] * cm / 100), z: r4(p1.cz + u[1] * cm / 100), giro: giroDe(u), base: p1.base, largura: m3(d.A / 100), comprimento: m3(d.B / 100),
       altura: m3(d.h / 100), alturaBase: m3(d.h / 100), larguraTopo: m3(d.A / 100), comprimentoTopo: m3(d.B / 100), lastro: 0.05, taxaAco: taxa(res), fck: fck }));
+    var FC = dep("FundCorrida", "./fundcorrida.js");
+    /* carimbo só em quem passou: peça reprovada levada assim mesmo continua no aviso */
+    if (res.status !== "vermelho") ops.forEach(function (o) { if (o && o.op === "fundacao" && o.id === id && FC) o.conferencia = FC.CONFERENCIA; });
     return fim(ops);
+  }
+  /* sapatas associadas já no modelo que podem ter passado na punção sem poder (calculadas da 1.2.637 à 1.2.652) */
+  function associadasARever(estado) {
+    var FC = dep("FundCorrida", "./fundcorrida.js"), ps = pilaresDoModelo(estado), out = [];
+    arr(estado && estado.fundacoes).forEach(function (f) {
+      var id = String(f.id); if (id.indexOf("sap-a-") !== 0 || num(f.conferencia, 0) >= FC.CONFERENCIA || arr(f.contorno).length) return;
+      var A = num(f.largura, 0) * 100, B = num(f.comprimento, 0) * 100, h = num(f.altura, 0) * 100, par = null;
+      ps.forEach(function (a) { ps.forEach(function (b) { if (a !== b && id === "sap-a-" + a.id + "-" + b.id) par = [a, b]; }); });
+      if (!par || !(A > 0 && B > 0 && h > 0)) return;
+      var r = doisPilaresDoModelo(estado, [par[0].id, par[1].id]); if (!r.ok) return;
+      if (r.p1.id !== par[0].id) r = { p1: r.p2, p2: r.p1, d: [-r.d[0], -r.d[1]] };
+      function pos(p) { return A / 2 + ((p.cx - num(f.x, 0)) * r.d[0] + (p.cz - num(f.z, 0)) * r.d[1]) * 100; }
+      if (FC.associadaARever({ A: A, B: B, h: h, x1: pos(r.p1), x2: pos(r.p2), ap1: r.p1.aoLongo, bp1: r.p1.transversal, ap2: r.p2.aoLongo, bp2: r.p2.transversal }))
+        out.push({ id: id, p1: r.p1.marca, p2: r.p2.marca, A: Math.round(A), B: Math.round(B), h: Math.round(h) });
+    });
+    return out;
   }
   function r4(v) { return Math.round(v * 10000) / 10000; }
 
   var FundPonte = { radierDoModelo: radierDoModelo, vaosDoModelo: vaosDoModelo, pilaresDoModelo: pilaresDoModelo, pilarSob: pilarSob, cargasDoCalculo: cargasDoCalculo, opSapata: opSapata, opBloco: opBloco,
-    doisPilaresDoModelo: doisPilaresDoModelo, cargasDoisPilares: cargasDoisPilares, paredeDoModelo: paredeDoModelo, cargaDaParede: cargaDaParede, opsCorrida: opsCorrida, opsDivisa: opsDivisa, opsAssociada: opsAssociada };
+    doisPilaresDoModelo: doisPilaresDoModelo, cargasDoisPilares: cargasDoisPilares, paredeDoModelo: paredeDoModelo, cargaDaParede: cargaDaParede, opsCorrida: opsCorrida, opsDivisa: opsDivisa, opsAssociada: opsAssociada, associadasARever: associadasARever };
   global.FundPonte = FundPonte;
   if (typeof module !== "undefined" && module.exports) module.exports = FundPonte;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
