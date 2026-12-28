@@ -141,6 +141,7 @@
    *   INFORMATIVO / PREMISSA ADOTADA: nota de norma, rigidez da base calculada pela ligação, rosca soberba pela ETA, M4/M13 como premissas — declarado, não reprova nada.
    *  Cada linha: cod (rótulo curto), re (casa o INÍCIO do texto), porque (o motivo de ser só premissa). Casa só avisos (tipo "aviso"): achado, ligação, grupo e recusa são sempre bloqueantes. */
   var PREMISSAS = [
+    { cod: "S3-1988", re: /^S3 = [\d,]+ é do grupo \d da NBR 6123:1988/, porque: "obra salva com o fator S3 da edição de 1988: o valor foi mantido e o aviso diz o que muda na de 2023; para atualizar, escolher o grupo novo e calcular de novo" },
     { cod: "7.1.9", re: /^7\.1\.9/, porque: "rosca soberba d ≥ 9,5 mm: o WT-T-8,2 (d = 8,2 mm, abaixo de 9,5 mm) foi ADOTADO pela ETA do fabricante — A CONFIRMAR PELO RT (não confirmado: a transcrição da norma não esclarece o autoatarraxante de rosca total; terça TS-6 e caibro CP-2 dependem só dele)" },
     { cod: "M2", re: /^M2:/, porque: "Kθ da base calculado pela ligação (pinos em série com os chumbadores), sem a fundação: declarado, a fundação do projeto informa o Kθ real" },
     { cod: "N6", re: /^N6: rigidez da base (= \d+ .*CALCULADA|\d+ kN.*convergida)/, porque: "rigidez da base CALCULADA pela ligação dimensionada e convergida (não é premissa informada nem diagnóstico com base rígida)" },

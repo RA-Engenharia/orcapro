@@ -58,6 +58,7 @@
       h += d.tab("Vento passo a passo (NBR 6123)", [I.thn("#"), "Passo", "Fórmula", "Valores", "Resultado"], arr(V.memoria).map(function (m, i) {
         return trw([td(String(i + 1), "n"), td(esc(m.passo)), td('<span class="eq">' + esc(m.formula) + "</span>"), td(esc(m.valores)), td(m.resultado != null ? esc(typeof m.resultado === "number" ? br(m.resultado, 3) : JSON.stringify(m.resultado)) + " " + esc(m.unidade || "") : "")]);
       }), { classe: "compacta" });
+      if (V.edicoes) h += "<p>" + esc(V.edicoes) + "</p>";
       h += d.tab("Casos de vento considerados", [I.thn("Caso"), "Direção (°)", "cpi", "q (kN/m²)"], arr(V.casos).map(function (k) { return trw([td(esc(k.nome || k.id)), td(String(k.direcao), "n"), td(esc(k.cpi == null ? "" : (typeof k.cpi === "number" ? br(k.cpi, 2) : JSON.stringify(k.cpi))), "n"), td(br(k.q, 3), "n")]); }), { classe: "compacta" });
       arr(V.memoria).forEach(function (m) { if (m.referencia) anexo.push("Vento — " + m.passo + ": " + m.referencia); });
     } else h += I.caixa("<b>Não abrangido nesta emissão.</b> O resultado não traz a memória do vento.", "neutra"), d.naoAbrangido("memória do vento");

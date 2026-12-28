@@ -90,9 +90,14 @@
     h += "<p>Situação: " + (r.ok ? sit("ok") : sit("pendente")) + " — " + (r.ok ? "cálculo completo." : "há pendências ou erros; o que não foi verificado está listado na seção de pendências e NÃO deve ser lido como atendido.") + "</p>";
     return h;
   }
+  /* ⚠ a RE 9/2003 foi revogada pela RDC 886/2024: se ela é fonte de algum número deste memorial, a seção de normas diz */
+  function avisoRevogada(ns) {
+    return ns.some(function (n) { n = obj(n); return /\bRE\s*(-\s*)?(n[ºo.]*\s*)?9(\/2003|,)/i.test([n.titulo, n.norma, n.doc].join(" ")) || /Resolução-RE nº 9\b/i.test(String(n.doc || "")); })
+      ? "<p><b>Atenção:</b> a Resolução-RE nº 9/2003 da Anvisa foi revogada pela RDC 886/2024. Os valores dela aparecem neste memorial como critério de projeto, não como exigência em vigor.</p>" : "";
+  }
   function secNormas(c, d) {
     var ns = arr(c.r.normas);
-    return d.tab("Tabelas de norma, catálogo e literatura usados", ["Fonte", "Edição", "Documento", "Tipo"],
+    return avisoRevogada(ns) + d.tab("Tabelas de norma, catálogo e literatura usados", ["Fonte", "Edição", "Documento", "Tipo"],
       ns.map(function (n) { n = obj(n); return row([t(n.titulo || n.norma || n.chave, "normas"), t(n.edicao || "—", "normas"), t(n.doc || "—", "normas"), n.tipo === "primaria" ? "primária" : (n.tipo === "secundaria" ? "<b>SECUNDÁRIA</b>" : "não informado")]); }),
       "Nenhuma tabela de norma carregada no cálculo (<b>não verificado</b>).");
   }

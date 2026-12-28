@@ -285,7 +285,8 @@
       completa: d.completa === true,
       /* "bcf" = veio de fora: traz câmera e visibilidade, e nunca teve o resto */
       origem: txt(d.origem),
-      camera: camera(d.camera),
+      /* null = não há câmera (apontamento de fora sem ponto de vista): inventar uma levava a tela para a origem do modelo */
+      camera: d.camera === null ? null : camera(d.camera),
       cortes: {
         /* `frac` é a altura do corte na faixa do modelo (0 = base, 1 = topo),
            que é o que o slider guarda. `y` fica pelo registro antigo e pelo

@@ -121,7 +121,7 @@
     "p7-cota-elevacao", "p7-cota-inclinacao", "p7-tipos", "p7-texto", "p7-simbolo", "p7-nota-chave",
     "p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-legenda", "p7-nuvem", "p7-revisoes",
     /* Analisar (desenho, compatibilização, tempo e custo) */
-    "planta-2d", "corte-2d", "corte-tecnico", "clash", "planta", "corte", "quatro-d", "tarefas4d", "curva-s", "seis-d",
+    "planta-2d", "corte-2d", "corte-tecnico", "clash", "conferir-ids", "planta", "corte", "quatro-d", "tarefas4d", "curva-s", "seis-d",
     /* Quantitativos e orçamento */
     "qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-modelo", "eap", "rastrear", "req-bim",
     /* fichas e garantias (js/ativosbim.js): bomba, quadro, ar e elevador são de disciplinas diferentes */
@@ -130,7 +130,7 @@
     "home", "orbita", "voo", "mesa", "imersivo", "ultra", "atalhos",
     "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",
     "nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit",
-    "render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "apresentar-reforma",
+    "render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "unreal", "apresentar-reforma",
     "elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "detalhe-area", "vista-desenho", "duplicar-vista",
     "modelos-vista", "vg-vista", "estilos-objeto", "cores-categoria", "cores-categoria-paleta", "navegador-org", "tabela-quantidades", "levantamento-material",
     /* Folhas e exportação técnica */
@@ -262,6 +262,8 @@
     "hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf",
     "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar"]);
   def(["hidraulica", "eletrica"], ["verificar-sistemas", "desconexoes", "tabela-mep"]);
+  /* CLIMATIZAÇÃO NATIV (27/12/2026, js/ventui.js): segue a licença de hidráulica, como o painel Climatização */
+  def("hidraulica", ["vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"]);
 
   /* ELÉTRICA & DADOS */
   def("eletrica", ["eletroduto", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "eletrocalha"]);
@@ -271,6 +273,8 @@
   def("eletrica", ["ele-circ", "ele-circ-auditar", "ele-circ-pranchas", "ele-circ-pdf", "ele-circ-dxf", "ele-circ-memorial", "ele-circ-criterios"]);
   /* ELÉTRICA v2 (L6): documentos, projeto completo, biblioteca filtrada, ligação da iluminação, chaves */
   def("eletrica", ["ele-docs", "ele-projeto", "ele-m-caixa", "ele-m-aparelhos", "ele-ilum", "ele-aparelho-ponto", "ele-fiacao"]);
+  /* ELÉTRICA NATIV (27/12/2026): força, média tensão e aterramento (js/elealimui.js, js/elesubui.js, js/eleaterrui.js) */
+  def("eletrica", ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"]);
   /* INCÊNDIO E ACESSIBILIDADE (js/incacsui.js, 21/10/2026): o incêndio é de arquitetura, da hidráulica (extintor, hidrante) e da elétrica
      (luminária de emergência); a acessibilidade é de arquitetura */
   def(["civil", "hidraulica", "eletrica"], ["inc-dados", "inc-lancar", "inc-auditar"]);

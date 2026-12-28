@@ -120,6 +120,10 @@
    *   horário e a radiação, e para a cidade que a norma não lista (declarado). local.fonte = "tmyx" força.
    * percentil: 5.1.1.1 — 1 % para residencial/comercial, 0,4 % OBRIGATÓRIO em projeto crítico.
    * interna: entrada, senão o CENTRO das faixas de verão da RE 9/2003 */
+  /* ⚠ 27/12/2026: a Resolução-RE nº 9/2003 da Anvisa consta como REVOGADA pela RDC 886, de 10/07/2024 (art. 3º, XI —
+     anvisalegis.datalegis.net). Os números dela (23 a 26 °C, 40 a 65 %, 27 m³/h por pessoa) continuam como critério de
+     projeto, mas todo texto que os cita tem de dizer isso: memorial que apresenta norma revogada como vigente mente. */
+  var REVOGADA_RE9 = ", revogada pela RDC 886/2024";
   var PERCENTIS = { "04": ["tbs_04pct", "tbu_coinc_04pct"], "1": ["tbs_1pct", "tbu_coinc_1pct"], "2": ["tbs_2pct", "tbu_coinc_2pct"] };
   var PERCENTIS_16401 = { "04": ["tbs_04pct", "tbuc_04pct"], "1": ["tbs_1pct", "tbuc_1pct"], "2": ["tbs_2pct", "tbuc_2pct"] };
   /* nome sem acento e sem caixa, para casar "Uberlandia" (TMYx) com "Uberlândia" (norma) */
@@ -181,8 +185,8 @@
       var lT = linhaPorRotulo(ctx, "cl.ar_exterior_re9_2003", null, "parametro", /bulbo seco - verão/i, "condição interna (TBS)");
       var lU = linhaPorRotulo(ctx, "cl.ar_exterior_re9_2003", null, "parametro", /Umidade relativa - verão/i, "condição interna (UR)");
       var nT = lT ? numeros(lT.valor) : [], nU = lU ? numeros(lU.valor) : [];
-      if (ti == null && nT.length >= 2) { ti = (nT[0] + nT[1]) / 2; prem.push({ item: "TBS interna", valor: fmt(ti) + " °C = centro da faixa de verão " + nT[0] + " a " + nT[1] + " °C (RE 9/2003 " + lT.item + ")", origem: "norma" }); }
-      if (ur == null && nU.length >= 2) { ur = (nU[0] + nU[1]) / 2; prem.push({ item: "UR interna", valor: fmt(ur) + " % = centro da faixa de verão " + nU[0] + " a " + nU[1] + " % (RE 9/2003 " + lU.item + ")", origem: "norma" }); }
+      if (ti == null && nT.length >= 2) { ti = (nT[0] + nT[1]) / 2; prem.push({ item: "TBS interna", valor: fmt(ti) + " °C = centro da faixa de verão " + nT[0] + " a " + nT[1] + " °C (critério da RE 9/2003 " + lT.item + REVOGADA_RE9 + ")", origem: "norma" }); }
+      if (ur == null && nU.length >= 2) { ur = (nU[0] + nU[1]) / 2; prem.push({ item: "UR interna", valor: fmt(ur) + " % = centro da faixa de verão " + nU[0] + " a " + nU[1] + " % (critério da RE 9/2003 " + lU.item + REVOGADA_RE9 + ")", origem: "norma" }); }
       origem = "norma";
     }
     if (ti == null || ur == null) { res.ok = false; if (ti == null) ctx.pendencia("interno.tbs_C", "TBS interna sem entrada e sem faixa legível na fonte", "condição interna"); if (ur == null) ctx.pendencia("interno.ur_pct", "UR interna sem entrada e sem faixa legível na fonte", "condição interna"); }
@@ -401,7 +405,7 @@
       var lr = linhaPorRotulo(ctx, "cl.ar_exterior_re9_2003", null, "parametro", /renovação de ar adequada/i, rotulo), taxa = lr ? numeros(lr.valor)[0] : null;
       if (taxa == null) falta(ca, "cl.ar_exterior_re9_2003");
       else if (nP == null) falta(ca, "pessoas");
-      else { Q = nP * taxa; ca.fonte = fonteDe(ctx, "cl.ar_exterior_re9_2003"); ca.passos.push("V = " + nP + " pessoas × " + fmt(taxa) + " m³/h (RE 9/2003 " + lr.item + ") = " + fmt(Q) + " m³/h"); }
+      else { Q = nP * taxa; ca.fonte = fonteDe(ctx, "cl.ar_exterior_re9_2003"); ca.passos.push("V = " + nP + " pessoas × " + fmt(taxa) + " m³/h (critério da RE 9/2003 " + lr.item + REVOGADA_RE9 + ") = " + fmt(Q) + " m³/h"); }
     } else {
       ca = comp("infiltracao", amb.id);
       var fi = ROTULOS["cl.infiltracao"].porEdificacao[ehResidencial(amb, opcoes.edificacao) ? "residencial" : "comercial"];
@@ -600,9 +604,13 @@
     else {
       if (qInf == null || qInf < qmin) { ci2.passos.push((qInf == null ? "renovação não informada" : "renovação informada " + fmt(qInf, 2) + " < mínimo") + ": " + fmt(qmin, 2) + " m³/h·m² (4.5.1)"); qInf = qmin; }
       var Qae = qInf * amb.area_m2, mae = Qae / 3600 / e.v, qt = mae * (e.h - ia.h) * 1000, ql = mae * hlv * (e.W - ia.W) * 1000;
-      if (ql < 0) { ci2.passos.push("ar externo mais seco que o interno (ΔW < 0): latente 0, sem abater o sensível"); ql = 0; qt = Math.max(qt, 0); }
-      ci2.latente_W = ql; ci2.sensivel_W = qt - ql;
-      ci2.passos.push("Qae = " + fmt(qInf, 2) + " × " + fmt(amb.area_m2, 2) + " = " + fmt(Qae) + " m³/h; mae = Qae/3 600/" + fmt(e.v, 3) + " = " + fmt(mae, 5) + " kg/s; qt = mae·(" + fmt(e.h, 2) + " − " + fmt(ia.h, 2) + ") = " + fmt(qt) + " W; ql = mae·" + hlv + "·(" + fmt(e.W, 4) + " − " + fmt(ia.W, 4) + ") = " + fmt(ql) + " W");   /* clim:ok casas na formatação */
+      /* ⚠ revisão 27/12/2026: o sensível sai ANTES de zerar o latente. Com ΔW < 0 (Brasília, Uberlândia, Uberaba, Goiânia) o qt já
+         vem abatido pelo latente negativo; zerar só o ql deixava qs = qt, isto é, abatia do sensível o que o recado diz não abater
+         (3 a 8 % a menos na carga de um quarto) */
+      var qsAe = qt - ql, qlEq = ql;
+      if (ql < 0) { ci2.passos.push("ar externo mais seco que o interno (ΔW < 0): latente 0, sem abater o sensível (qs = qt − ql = " + fmt(Math.max(qsAe, 0)) + " W)"); ql = 0; qsAe = Math.max(qsAe, 0); }
+      ci2.latente_W = ql; ci2.sensivel_W = qsAe;
+      ci2.passos.push("Qae = " + fmt(qInf, 2) + " × " + fmt(amb.area_m2, 2) + " = " + fmt(Qae) + " m³/h; mae = Qae/3 600/" + fmt(e.v, 3) + " = " + fmt(mae, 5) + " kg/s; qt = mae·(" + fmt(e.h, 2) + " − " + fmt(ia.h, 2) + ") = " + fmt(qt) + " W; ql = mae·" + hlv + "·(" + fmt(e.W, 4) + " − " + fmt(ia.W, 4) + ") = " + fmt(qlEq) + " W");   /* clim:ok casas na formatação */
     }
     /* 9) pessoas (Eq. 9 e 10) */
     var cp = comp("pessoas", amb.id), nP = num(amb.pessoas);

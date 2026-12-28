@@ -119,7 +119,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = BimId;
 try {
 (function (global) {
 "use strict";
-var V = 3;
+var V = 4;
 var PREFIXO = "bimcache:";
 var MARCA_INDICE = "_indice";
 function txt(s) { return String(s == null ? "" : s).trim(); }
@@ -5289,7 +5289,7 @@ atualizadoEm: txt(d.atualizadoEm),
 autor: txt(d.autor),
 completa: d.completa === true,
 origem: txt(d.origem),
-camera: camera(d.camera),
+camera: d.camera === null ? null : camera(d.camera),
 cortes: {
 planta: { on: !!cp.on, y: num(cp.y), frac: (cp.frac == null || cp.frac === "" || !isFinite(+cp.frac)) ? null : clamp01(cp.frac) },
 livre: { on: !!cl.on,
@@ -6771,13 +6771,17 @@ saida[e.nome] = (r instanceof Uint8Array) ? r : new Uint8Array(r);
 return seq.then(function () { return saida; });
 }
 function esc(s) {
-return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+return txt(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
+var ENT = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
 function desesc(s) {
-return txt(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
-.replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (_, d) { return String.fromCharCode(+d); })
-.replace(/&amp;/g, "&");
+return txt(s).replace(/&(#x[0-9a-fA-F]+|#\d+|lt|gt|quot|apos|amp);/g, function (t, e) {
+if (ENT[e]) return ENT[e];
+var c = e.charAt(1) === "x" ? parseInt(e.slice(2), 16) : +e.slice(1);
+if (!(c > 0 && c <= 0x10FFFF)) return t;
+return c < 0x10000 ? String.fromCharCode(c) : String.fromCharCode(0xD800 + ((c - 0x10000) >> 10), 0xDC00 + ((c - 0x10000) & 1023));
+});
 }
 function tag(nome, attrs, dentro) {
 var a = "";
@@ -6803,7 +6807,12 @@ if (pilha.length) pilha[pilha.length - 1].texto += s.slice(lt + 9, f);
 i = f + 3; continue;
 }
 if (s.charAt(lt + 1) === "?" || s.charAt(lt + 1) === "!") { i = s.indexOf(">", lt); if (i < 0) break; i++; continue; }
-var gt = s.indexOf(">", lt); if (gt < 0) break;
+var gt = lt + 1, aspa = "";
+for (; gt < s.length; gt++) {
+var ch = s.charAt(gt);
+if (aspa) { if (ch === aspa) aspa = ""; } else if (ch === '"' || ch === "'") aspa = ch; else if (ch === ">") break;
+}
+if (gt >= s.length) break;
 var corpo = s.slice(lt + 1, gt).trim();
 if (corpo.charAt(0) === "/") {
 pilha.pop(); i = gt + 1; continue;
@@ -6862,39 +6871,57 @@ function guidDaChave(chave) {
 var s = txt(chave), i = s.indexOf("::");
 return i < 0 ? s : s.slice(i + 2);
 }
+function componente(chave) {
+var g = guidDaChave(chave);
+if (/^[0-9A-Za-z_$]{22}$/.test(g)) return tag("Component", { IfcGuid: g }, null);
+return tag("Component", null, tag("OriginatingSystem", null, "OrçaPRO") + tag("AuthoringToolId", null, esc(g)));
+}
 function bcfvDe(v) {
 var cam = v.camera;
-var pos = global.BimVista ? global.BimVista.cenaParaIfc(cam.pos) : cam.pos;
-var dir = global.BimVista ? global.BimVista.cenaParaIfc(global.BimVista.direcaoDe(cam)) : [0, 0, -1];
-var up = global.BimVista ? global.BimVista.cenaParaIfc(cam.up) : [0, 0, 1];
+var pos = cam && (global.BimVista ? global.BimVista.cenaParaIfc(cam.pos) : cam.pos);
+var dir = cam && (global.BimVista ? global.BimVista.cenaParaIfc(global.BimVista.direcaoDe(cam)) : [0, 0, -1]);
+var up = cam && (global.BimVista ? global.BimVista.cenaParaIfc(cam.up) : [0, 0, 1]);
 function pt(nome, a) { return tag(nome, null, tag("X", null, a[0]) + tag("Y", null, a[1]) + tag("Z", null, a[2])); }
-var sel = (v.visibilidade.isolados || []).map(function (k) { return tag("Component", { IfcGuid: guidDaChave(k) }, null); }).join("");
-var exc = (v.visibilidade.ocultos || []).map(function (k) { return tag("Component", { IfcGuid: guidDaChave(k) }, null); }).join("");
+var vis = v.visibilidade || {}, iso = vis.isolados || [], oc = vis.ocultos || [];
+var isolar = !!(cam && iso.length);
+var sel = iso.map(function (k) { return componente(k); }).join("");
+var exc = (isolar ? iso : oc).map(function (k) { return componente(k); }).join("");
 var comps = tag("Components", null,
 (sel ? tag("Selection", null, sel) : "") +
-tag("Visibility", { DefaultVisibility: "true" }, exc ? tag("Exceptions", null, exc) : "") +
+tag("Visibility", { DefaultVisibility: isolar ? "false" : "true" }, exc ? tag("Exceptions", null, exc) : "") +
 ((v.aparencias || []).length ? tag("Coloring", null, (v.aparencias || []).map(function (a) {
-function h(x) { var t = Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16); return t.length < 2 ? "0" + t : t; }
-return tag("Color", { Color: h(a.cor[0]) + h(a.cor[1]) + h(a.cor[2]) }, tag("Component", { IfcGuid: guidDaChave(a.chave) }, null));
+function h(x) { var t = Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16); return (t.length < 2 ? "0" + t : t).toUpperCase(); }
+return tag("Color", { Color: h(a.cor[0]) + h(a.cor[1]) + h(a.cor[2]) }, componente(a.chave));
 }).join("")) : ""));
-var camXml = cam.orto
-? tag("OrthogonalCamera", null, pt("CameraViewPoint", pos) + pt("CameraDirection", dir) + pt("CameraUpVector", up) + tag("ViewToWorldScale", null, num(cam.fov) || 10))
-: tag("PerspectiveCamera", null, pt("CameraViewPoint", pos) + pt("CameraDirection", dir) + pt("CameraUpVector", up) + tag("FieldOfView", null, num(cam.fov) || 60));
+var camXml = "";
+if (cam) {
+var fov = num(cam.fov) || 60, meio = Math.PI / 360;
+var dist = cam.alvo && global.BimVista ? global.BimVista.distanciaDe(cam) : 10;
+var altura = 2 * dist * Math.tan(fov * meio);
+if (cam.orto || fov < 5) {
+camXml = tag("OrthogonalCamera", null, pt("CameraViewPoint", pos) + pt("CameraDirection", dir) + pt("CameraUpVector", up) + tag("ViewToWorldScale", null, +altura.toPrecision(12)));
+} else {
+var f2 = Math.max(45, Math.min(60, fov)), anda = f2 === fov ? 0 : dist - altura / 2 / Math.tan(f2 * meio);
+if (anda) pos = [0, 1, 2].map(function (k) { return pos[k] + dir[k] * anda; });
+camXml = tag("PerspectiveCamera", null, pt("CameraViewPoint", pos) + pt("CameraDirection", dir) + pt("CameraUpVector", up) + tag("FieldOfView", null, f2));
+}
+}
 return '<?xml version="1.0" encoding="UTF-8"?>\n' +
 tag("VisualizationInfo", { Guid: guidDe("vp:" + v.id + ":" + v.nome) }, comps + camXml);
 }
 function markupDe(v) {
 var g = guidDe("topico:" + v.id + ":" + v.nome);
+var criado = v.criadoEm || new Date().toISOString();
 var coms = (v.comentarios || []).map(function (c, i) {
 return tag("Comment", { Guid: guidDe("com:" + g + ":" + i) },
-tag("Date", null, c.em || v.criadoEm) + tag("Author", null, c.autor || v.autor) +
-tag("Comment", null, c.texto) +
+tag("Date", null, esc(c.em || criado)) + tag("Author", null, esc(c.autor || v.autor)) +
+tag("Comment", null, esc(c.texto)) +
 tag("Viewpoint", { Guid: guidDe("vp:" + v.id + ":" + v.nome) }, null));
 }).join("");
 var topico = tag("Topic", { Guid: g, TopicType: "Issue", TopicStatus: (v.comentarios && v.comentarios[0] && v.comentarios[0].status === "resolvido") ? "Closed" : "Open" },
-tag("Title", null, v.nome) +
-tag("CreationDate", null, v.criadoEm) +
-tag("CreationAuthor", null, v.autor));
+tag("Title", null, esc(v.nome)) +
+tag("CreationDate", null, esc(criado)) +
+tag("CreationAuthor", null, esc(v.autor)));
 var vps = tag("Viewpoints", { Guid: guidDe("vp:" + v.id + ":" + v.nome) },
 tag("Viewpoint", null, "viewpoint.bcfv") + (v.miniatura ? tag("Snapshot", null, "snapshot.png") : ""));
 return '<?xml version="1.0" encoding="UTF-8"?>\n' + tag("Markup", null, topico + coms + vps);
@@ -6916,6 +6943,7 @@ n++;
 if (!n) return { ok: false, erro: "não há ponto de vista para exportar" };
 return { ok: true, arquivos: arq, bytes: zipEscrever(arq), topicos: n };
 }
+var COR_MARCADA = "FF8C00";
 function importar(arquivos, opts) {
 opts = opts || {};
 var byModel = {};
@@ -6937,55 +6965,98 @@ var raiz = xmlLer(typeof mk === "string" ? mk : deBytes(mk));
 if (!raiz) { erros.push("não consegui ler o markup do tópico " + pasta); return; }
 var t = acha(raiz, "Topic");
 var nome = txtDe(t, "Title") || pasta;
-var coms = todos(raiz, "Comment").filter(function (c) { return c.filhos.length || c.texto; })
+var coms = todos(raiz, "Comment").filter(function (c) { return c.filhos.length; })
 .map(function (c) {
-var interno = acha(c, "Comment");
+var interno = acha(c, "Comment"), noVp = acha(c, "Viewpoint");
 return {
 autor: txtDe(c, "Author"), em: txtDe(c, "Date"),
-texto: interno ? txt(interno.texto).trim() : txt(c.texto).trim(),
-status: /closed|resolv/i.test(txt(t && t.attrs && t.attrs.TopicStatus)) ? "resolvido" : "aberto"
+texto: interno ? txt(interno.texto).trim() : "",
+status: /closed|resolv/i.test(txt(t && t.attrs && t.attrs.TopicStatus)) ? "resolvido" : "aberto",
+vista: noVp ? txt(noVp.attrs.Guid) : ""
 };
 }).filter(function (c) { return !!c.texto; });
-var vp = f["viewpoint.bcfv"];
-var cam = null, isolados = [], ocultos = [], naoLocalizados = [];
-if (vp) {
-var rv = xmlLer(typeof vp === "string" ? vp : deBytes(vp));
-if (rv) {
-var per = acha(rv, "PerspectiveCamera"), ort = acha(rv, "OrthogonalCamera");
-var c3 = per || ort;
-if (c3) {
-var pos = xyz(acha(c3, "CameraViewPoint"));
-var dir = xyz(acha(c3, "CameraDirection"));
-var up = xyz(acha(c3, "CameraUpVector"));
-var V = global.BimVista;
-cam = V ? V.camera({
-pos: V.ifcParaCena(pos), dir: V.ifcParaCena(dir), up: V.ifcParaCena(up),
-fov: per ? num(txtDe(per, "FieldOfView")) : num(txtDe(ort, "ViewToWorldScale")),
-orto: !!ort
-}) : null;
-}
-var selNo = acha(rv, "Selection"), excNo = acha(rv, "Exceptions");
-function colhe(no, destino) {
-todos(no || { filhos: [] }, "Component").forEach(function (comp) {
-var g = txt(comp.attrs.IfcGuid || comp.attrs.ifcGuid);
-if (!g) return;
-if (byModel[g]) destino.push(byModel[g]);
-else naoLocalizados.push(g);
-});
-}
-colhe(selNo, isolados);
-colhe(excNo, ocultos);
-} else erros.push("não consegui ler o ponto de vista do tópico " + nome);
-}
+var pontos = vistasDoMarkup(raiz, f);
+pontos.forEach(function (pv, k) {
+var r = lerVista(pv.arq, nome);
 topicos.push({
-pasta: pasta, nome: nome,
+pasta: pasta, nome: nome + (pontos.length > 1 ? " (vista " + (k + 1) + " de " + pontos.length + ")" : ""),
 autor: txtDe(t, "CreationAuthor"), criadoEm: txtDe(t, "CreationDate"),
-camera: cam, semVista: !vp,
-isolados: isolados, ocultos: ocultos, naoLocalizados: naoLocalizados,
-comentarios: coms,
-snapshot: f["snapshot.png"] || null
+camera: r.camera, semVista: !pv.arq,
+isolados: r.isolados, ocultos: r.ocultos, aparencias: r.aparencias, naoLocalizados: r.naoLocalizados,
+comentarios: coms.filter(function (c) {
+var dono = 0;
+pontos.forEach(function (o, i) { if (c.vista && o.guid === c.vista) dono = i; });
+return dono === k;
+}).map(function (c) { return { autor: c.autor, em: c.em, texto: c.texto, status: c.status }; }),
+snapshot: pv.foto || null
 });
 });
+});
+function vistasDoMarkup(raiz, f) {
+var out = [];
+(function anda(x) {
+x.filhos.forEach(function (c) {
+var a = filhoTxt(c, "Viewpoint"), s2 = filhoTxt(c, "Snapshot");
+if (a || s2) out.push({ guid: txt(c.attrs.Guid), arq: f[a.toLowerCase()], foto: f[s2.toLowerCase()], ordem: filhoTxt(c, "Index") });
+else anda(c);
+});
+})(raiz);
+out = out.filter(function (x) { return x.arq || x.foto; });
+if (out.some(function (x) { return x.ordem !== ""; })) out = out.map(function (x, i) { return { x: x, o: x.ordem === "" ? 1e9 : +x.ordem, i: i }; }).sort(function (a, b) { return a.o - b.o || a.i - b.i; }).map(function (y) { return y.x; });
+return out.length ? out : [{ guid: "", arq: f["viewpoint.bcfv"], foto: f["snapshot.png"] }];
+}
+function filhoTxt(no, nome) {
+var c = no.filhos.filter(function (x) { return x.nome.replace(/^.*:/, "") === nome; })[0];
+return c ? txt(c.texto).trim() : "";
+}
+function lerVista(vp, nome) {
+var r = { camera: null, isolados: [], ocultos: [], aparencias: [], naoLocalizados: [] }, faltou = {};
+if (!vp) return r;
+var rv = xmlLer(typeof vp === "string" ? vp : deBytes(vp));
+if (!rv) { erros.push("não consegui ler o ponto de vista do tópico " + nome); return r; }
+var per = acha(rv, "PerspectiveCamera"), ort = acha(rv, "OrthogonalCamera"), c3 = per || ort, V = global.BimVista;
+if (c3 && V) {
+var c = {
+pos: V.ifcParaCena(xyz(acha(c3, "CameraViewPoint"))), dir: V.ifcParaCena(xyz(acha(c3, "CameraDirection"))),
+up: V.ifcParaCena(xyz(acha(c3, "CameraUpVector"))), fov: per ? num(txtDe(per, "FieldOfView")) : 60, orto: !per
+};
+if (!per) c.dist = num(txtDe(ort, "ViewToWorldScale")) / 2 / Math.tan(Math.PI / 6);
+r.camera = V.camera(c);
+}
+function chaveDe(comp) {
+var g = txt(comp.attrs.IfcGuid || comp.attrs.ifcGuid) || txtDe(comp, "AuthoringToolId");
+if (!g) return "";
+if (!byModel[g] && !faltou[g]) { faltou[g] = 1; r.naoLocalizados.push(g); }
+return byModel[g] || "";
+}
+function colhe(comps) { return comps.map(chaveDe).filter(function (k, i, L) { return k && L.indexOf(k) === i; }); }
+function sim(v) { return /^(true|1)$/i.test(txt(v)); }
+function pinta(comps, cor) {
+var m = /^([0-9a-f]{2})?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(txt(cor)); if (!m) return;
+colhe(comps).forEach(function (k) {
+if (r.aparencias.some(function (a) { return a.chave === k; })) return;
+r.aparencias.push({ chave: k, cor: [parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255, parseInt(m[4], 16) / 255], alpha: m[1] ? parseInt(m[1], 16) / 255 : 1 });
+});
+}
+var grupo = acha(rv, "Components"); if (!grupo) return r;
+var selNo = acha(grupo, "Selection"), visNo = acha(grupo, "Visibility"), corNo = acha(grupo, "Coloring");
+var marcadas = selNo ? todos(selNo, "Component") : [];
+if (corNo) corNo.filhos.forEach(function (c2) { pinta(todos(c2, "Component"), c2.attrs.Color); });
+var soltas = grupo.filhos.filter(function (c2) { return c2.nome.replace(/^.*:/, "") === "Component"; });
+if (soltas.length) {
+var esconde = soltas.filter(function (c2) { return c2.attrs.Visible !== undefined && !sim(c2.attrs.Visible) && !sim(c2.attrs.Selected); });
+var mostra = soltas.filter(function (c2) { return sim(c2.attrs.Visible); });
+soltas.forEach(function (c2) { if (c2.attrs.Color) pinta([c2], c2.attrs.Color); });
+marcadas = marcadas.concat(soltas.filter(function (c2) { return sim(c2.attrs.Selected); }));
+if (esconde.length) r.ocultos = colhe(esconde);
+else if (mostra.length) r.isolados = colhe(mostra.concat(marcadas));
+} else if (visNo) {
+var exc = todos(acha(visNo, "Exceptions"), "Component");
+if (sim(visNo.attrs.DefaultVisibility)) r.ocultos = colhe(exc); else r.isolados = colhe(exc);
+}
+if (!r.isolados.length) pinta(marcadas, COR_MARCADA);
+return r;
+}
 return { ok: topicos.length > 0, temVersao: temVersao, topicos: topicos, erros: erros };
 }
 var BimBcf = {
@@ -31195,6 +31266,1351 @@ global.AlvModulo = M;
 if (typeof module !== "undefined" && module.exports) module.exports = M;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ifclinear.js ==== */
+try {
+(function (global) {
+"use strict";
+function temEixo(b) {
+var alvos = ["IFCLINEARPLACEMENT", "IFCSECTIONEDSOLIDHORIZONTAL", "IFCCURVESEGMENT"], i = b.indexOf(73), t, k;
+while (i >= 0) {
+if (b[i + 1] === 70 && b[i + 2] === 67 && (b[i + 3] === 76 || b[i + 3] === 83 || b[i + 3] === 67)) {
+for (t = 0; t < 3; t++) {
+for (k = 3; k < alvos[t].length && b[i + k] === alvos[t].charCodeAt(k); k++) {}
+if (k === alvos[t].length) return true;
+}
+}
+i = b.indexOf(73, i + 1);
+}
+return false;
+}
+function indexar(b) {
+var mapa = new Map(), i = 0, n = b.length, max = 0, fimDados = -1;
+while (i < n) {
+var c = b[i];
+if (c === 32 || c === 10 || c === 13 || c === 9) { i++; continue; }
+if (c === 47 && b[i + 1] === 42) { i += 2; while (i < n && !(b[i] === 42 && b[i + 1] === 47)) i++; i += 2; continue; }
+var ini = i, asp = false;
+while (i < n) {
+var d = b[i];
+if (d === 39) asp = !asp;
+else if (!asp && d === 59) { i++; break; }
+else if (!asp && d === 47 && b[i + 1] === 42) { i += 2; while (i < n && !(b[i] === 42 && b[i + 1] === 47)) i++; i++; }
+i++;
+}
+if (b[ini] === 35) {
+var j = ini + 1, id = 0;
+while (b[j] >= 48 && b[j] <= 57) { id = id * 10 + (b[j] - 48); j++; }
+if (id) { mapa.set(id, { a: ini, z: i }); if (id > max) max = id; }
+} else if (b[ini] === 69 && b[ini + 1] === 78 && b[ini + 2] === 68 && b[ini + 3] === 83) {
+if (mapa.size) fimDados = ini;
+}
+}
+return { mapa: mapa, max: max, fimDados: fimDados };
+}
+function textoDe(b, a, z) {
+var s = "", i;
+for (i = a; i < z; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, Math.min(z, i + 8192)));
+return s;
+}
+function lerArgs(s) {
+var i = 0;
+function branco() { while (i < s.length && " \r\n\t".indexOf(s.charAt(i)) >= 0) i++; }
+function valor() {
+branco();
+var c = s.charAt(i), r, ini;
+if (c === "(") {
+i++; r = []; branco();
+if (s.charAt(i) === ")") { i++; return r; }
+while (i < s.length) { r.push(valor()); branco(); if (s.charAt(i++) !== ",") break; }
+return r;
+}
+if (c === "'") {
+i++; r = "";
+while (i < s.length) {
+if (s.charAt(i) === "'") { if (s.charAt(i + 1) === "'") { r += "'"; i += 2; continue; } i++; break; }
+r += s.charAt(i++);
+}
+return r;
+}
+if (c === "#") { ini = ++i; while (/[0-9]/.test(s.charAt(i))) i++; return { r: +s.slice(ini, i) }; }
+if (c === "$" || c === "*") { i++; return null; }
+if (c === ".") { ini = i; i = s.indexOf(".", i + 1) + 1; return s.slice(ini, i); }
+if (/[A-Za-z]/.test(c)) { ini = i; while (/[A-Za-z0-9_]/.test(s.charAt(i))) i++; var t = s.slice(ini, i).toUpperCase(); var v = valor(); return { t: t, v: v.length === 1 ? v[0] : v }; }
+ini = i; while (i < s.length && "+-.eE0123456789".indexOf(s.charAt(i)) >= 0) i++;
+if (i === ini) { i++; return null; }
+return parseFloat(s.slice(ini, i));
+}
+return valor();
+}
+function leitor(b, idx) {
+var cache = new Map();
+function ent(ref) {
+var id = ref && typeof ref === "object" ? ref.r : ref;
+if (!id) return null;
+if (cache.has(id)) return cache.get(id);
+var l = idx.mapa.get(id), e = null;
+if (l) {
+var s = textoDe(b, l.a, l.z), ig = s.indexOf("="), p = s.indexOf("(", ig);
+if (ig > 0 && p > 0) e = { id: id, tipo: s.slice(ig + 1, p).trim().toUpperCase(), a: lerArgs(s.slice(p)) };
+}
+cache.set(id, e);
+return e;
+}
+return ent;
+}
+function num(v, pad) { if (v && typeof v === "object") v = v.v; return typeof v === "number" && isFinite(v) ? v : (pad === undefined ? NaN : pad); }
+function soma(a, b, k) { return [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]; }
+function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function esc(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function unit(a) { var m = Math.sqrt(esc(a, a)); return m > 1e-12 ? [a[0] / m, a[1] / m, a[2] / m] : null; }
+var GX = [-0.9602898564975363, -0.7966664774136267, -0.525532409916329, -0.1834346424956498, 0.1834346424956498, 0.525532409916329, 0.7966664774136267, 0.9602898564975363];
+var GW = [0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362, 0.362683783378362, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763];
+function integrar(f, a, b, partes) {
+var s = 0, h = (b - a) / partes, i, k;
+for (i = 0; i < partes; i++) {
+var m = a + h * (i + 0.5), r = h / 2;
+for (k = 0; k < 8; k++) s += GW[k] * r * f(m + r * GX[k]);
+}
+return s;
+}
+function ponto(ent, ref) { var e = ent(ref); if (!e || e.tipo !== "IFCCARTESIANPOINT") return null; var c = e.a[0]; return [num(c[0], 0), num(c[1], 0), num(c[2], 0)]; }
+function direcao(ent, ref) { var e = ent(ref); if (!e || e.tipo !== "IFCDIRECTION") return null; var c = e.a[0]; return unit([num(c[0], 0), num(c[1], 0), num(c[2], 0)]); }
+function eixo2D(ent, ref) {
+var e = ent(ref); if (!e) return null;
+var o = ponto(ent, e.a[0]); if (!o) return null;
+var x = direcao(ent, e.tipo === "IFCAXIS2PLACEMENT3D" ? e.a[2] : e.a[1]) || [1, 0, 0];
+return { x: o[0], y: o[1], ang: Math.atan2(x[1], x[0]) };
+}
+function curvaMae(ent, ref, anguloEmRad) {
+var e = ent(ref); if (!e) return null;
+if (e.tipo === "IFCLINE") {
+var p = ponto(ent, e.a[0]), v = ent(e.a[1]), d = v && direcao(ent, v.a[0]);
+if (!p || !d) return null;
+var rumo = Math.atan2(d[1], d[0]), mag = num(v.a[1], 1);
+return { porParametro: function (u) { return u * mag; }, em: function (s) { return [p[0] + d[0] * s, p[1] + d[1] * s, rumo]; } };
+}
+if (e.tipo === "IFCCIRCLE") {
+var c = eixo2D(ent, e.a[0]), R = num(e.a[1]);
+if (!c || !(R > 0)) return null;
+return { porParametro: function (u) { return u * anguloEmRad * R; }, em: function (s) { var f = c.ang + s / R; return [c.x + R * Math.cos(f), c.y + R * Math.sin(f), f + Math.PI / 2]; } };
+}
+if (e.tipo === "IFCCLOTHOID") {
+var o = eixo2D(ent, e.a[0]), A = num(e.a[1]);
+if (!o || !A) return null;
+var k = 1 / (A * Math.abs(A)), th = function (t) { return k * t * t / 2; };
+return {
+porParametro: null,
+em: function (s) {
+var partes = 1 + Math.floor(Math.abs(th(s)) / 0.5) + Math.floor(Math.abs(s / A));
+var px = integrar(function (t) { return Math.cos(th(t)); }, 0, s, partes), py = integrar(function (t) { return Math.sin(th(t)); }, 0, s, partes);
+var ca = Math.cos(o.ang), sa = Math.sin(o.ang);
+return [o.x + px * ca - py * sa, o.y + px * sa + py * ca, o.ang + th(s)];
+}
+};
+}
+if (e.tipo === "IFCPOLYNOMIALCURVE") {
+var q = eixo2D(ent, e.a[0]) || { x: 0, y: 0, ang: 0 }, cx = e.a[1] || [0], cy = e.a[2] || [0];
+var pol = function (cf, t) { var s = 0, i; for (i = cf.length - 1; i >= 0; i--) s = s * t + num(cf[i], 0); return s; };
+var der = function (cf, t) { var s = 0, i; for (i = cf.length - 1; i >= 1; i--) s = s * t + i * num(cf[i], 0); return s; };
+var vel = function (t) { var a = der(cx, t), b = der(cy, t); return Math.sqrt(a * a + b * b); };
+return {
+porParametro: null,
+em: function (s) {
+var t = s / (vel(0) || 1), i;
+for (i = 0; i < 30; i++) {
+var erro = integrar(vel, 0, t, 4) - s;
+if (Math.abs(erro) < 1e-9 * (1 + Math.abs(s))) break;
+t -= erro / (vel(t) || 1);
+}
+var x = pol(cx, t), y = pol(cy, t), ca = Math.cos(q.ang), sa = Math.sin(q.ang);
+return [q.x + x * ca - y * sa, q.y + x * sa + y * ca, q.ang + Math.atan2(der(cy, t), der(cx, t))];
+}
+};
+}
+return null;
+}
+function trecho(ent, seg, anguloEmRad) {
+var e = ent(seg); if (!e || e.tipo !== "IFCCURVESEGMENT") return null;
+var pl = eixo2D(ent, e.a[1]), mae = curvaMae(ent, e.a[4], anguloEmRad);
+if (!pl || !mae) return null;
+function medida(v) {
+if (v && v.t === "IFCPARAMETERVALUE") return mae.porParametro ? mae.porParametro(num(v)) : NaN;
+return num(v);
+}
+var s0 = medida(e.a[2]), L = medida(e.a[3]);
+if (!isFinite(s0) || !isFinite(L)) return null;
+var sentido = L < 0 ? -1 : 1, base = mae.em(s0), giro = pl.ang - (base[2] + (sentido < 0 ? Math.PI : 0));
+var ca = Math.cos(giro), sa = Math.sin(giro);
+return {
+comp: Math.abs(L), x0: pl.x,
+em: function (u) {
+var p = mae.em(s0 + sentido * u), dx = p[0] - base[0], dy = p[1] - base[1];
+return [pl.x + dx * ca - dy * sa, pl.y + dx * sa + dy * ca, p[2] + (sentido < 0 ? Math.PI : 0) + giro];
+}
+};
+}
+function planta(ent, ref, angRad) {
+var e = ent(ref); if (!e || (e.tipo !== "IFCCOMPOSITECURVE" && e.tipo !== "IFCGRADIENTCURVE")) return null;
+var segs = [], acum = 0, i, lista = e.a[0] || [];
+for (i = 0; i < lista.length; i++) {
+var t = trecho(ent, lista[i], angRad); if (!t) return null;
+if (t.comp > 1e-9) { t.ini = acum; acum += t.comp; segs.push(t); }
+}
+if (!segs.length) return null;
+em.comp = acum;
+return em;
+function em(s) {
+var k = 0; while (k < segs.length - 1 && s > segs[k].ini + segs[k].comp) k++;
+var p = segs[k].em(s - segs[k].ini);
+return { x: p[0], y: p[1], z: 0, rumo: p[2], rampa: 0 };
+}
+}
+function perfil(ent, e, angRad) {
+var segs = [], i, lista = e.a[0] || [];
+for (i = 0; i < lista.length; i++) {
+var t = trecho(ent, lista[i], angRad); if (!t) return null;
+if (t.comp > 1e-9) segs.push(t);
+}
+if (!segs.length) return null;
+segs.sort(function (a, b) { return a.x0 - b.x0; });
+return function (d) {
+var k = 0; while (k < segs.length - 1 && d >= segs[k + 1].x0) k++;
+var sg = segs[k], lo = 0, hi = sg.comp, i, p;
+for (i = 0; i < 60; i++) { var m = (lo + hi) / 2; if (sg.em(m)[0] < d) lo = m; else hi = m; }
+p = sg.em((lo + hi) / 2);
+var rampa = Math.tan(p[2]);
+return { z: p[1] + rampa * (d - p[0]), rampa: rampa };
+};
+}
+function poligonal(pts) {
+var acum = [0], i;
+for (i = 1; i < pts.length; i++) { var v = soma(pts[i], pts[i - 1], -1); acum.push(acum[i - 1] + Math.sqrt(esc(v, v))); }
+return function (s) {
+var k = 1; while (k < pts.length - 1 && s > acum[k]) k++;
+var a = pts[k - 1], v = soma(pts[k], a, -1), c = acum[k] - acum[k - 1], t = c > 0 ? (s - acum[k - 1]) / c : 0;
+var h = Math.sqrt(v[0] * v[0] + v[1] * v[1]);
+return { x: a[0] + v[0] * t, y: a[1] + v[1] * t, z: a[2] + v[2] * t, rumo: Math.atan2(v[1], v[0]), rampa: h > 0 ? v[2] / h : 0 };
+};
+}
+function curvaDoEixo(ent, ref, angRad, avisos) {
+var e = ent(ref); if (!e) return null;
+if (e.tipo === "IFCSEGMENTEDREFERENCECURVE") {
+avisos.cant = true;
+return curvaDoEixo(ent, e.a[2], angRad, avisos);
+}
+if (e.tipo === "IFCGRADIENTCURVE") {
+var h = planta(ent, e.a[2], angRad), v = perfil(ent, e, angRad);
+if (!h || !v) return null;
+var em = function (s) { var p = h(s), z = v(s); p.z = z.z; p.rampa = z.rampa; return p; };
+em.comp = h.comp;
+return em;
+}
+if (e.tipo === "IFCCOMPOSITECURVE") return planta(ent, ref, angRad);
+if (e.tipo === "IFCPOLYLINE") {
+var pts = (e.a[0] || []).map(function (r) { return ponto(ent, r); });
+return pts.length > 1 && pts.every(Boolean) ? poligonal(pts) : null;
+}
+if (e.tipo === "IFCINDEXEDPOLYCURVE") {
+if (e.a[1] && JSON.stringify(e.a[1]).indexOf("IFCARCINDEX") >= 0) return null;
+var l = ent(e.a[0]), cs = l && l.a[0];
+return cs && cs.length > 1 ? poligonal(cs.map(function (c) { return [num(c[0], 0), num(c[1], 0), num(c[2], 0)]; })) : null;
+}
+return null;
+}
+function quadro(curva, s, lat, vert, lon) {
+var p = curva(s), c = Math.cos(p.rumo), sn = Math.sin(p.rumo);
+var x = unit([c, sn, p.rampa]), y = [-sn, c, 0], z = unit(cruz(x, y));
+var o = [p.x, p.y, p.z];
+o = soma(o, y, lat || 0); o = soma(o, z, vert || 0); o = soma(o, x, lon || 0);
+return { o: o, x: x, y: y, z: z };
+}
+function posicaoLinear(ctx, ref) {
+var ent = ctx.ent, a2 = ent(ref); if (!a2 || a2.tipo !== "IFCAXIS2PLACEMENTLINEAR") return null;
+var pde = ent(a2.a[0]); if (!pde || pde.tipo !== "IFCPOINTBYDISTANCEEXPRESSION") return null;
+var s = num(pde.a[0]);
+if (!isFinite(s) || (pde.a[0] && pde.a[0].t === "IFCPARAMETERVALUE")) return null;
+var curva = daCurva(ctx, pde.a[4]); if (!curva) return null;
+var q = quadro(curva, s, num(pde.a[1], 0), num(pde.a[2], 0), num(pde.a[3], 0));
+var eixoZ = direcao(ent, a2.a[1]), refX = direcao(ent, a2.a[2]);
+if (eixoZ || refX) {
+q.z = eixoZ || q.z;
+var x = refX || q.x;
+q.x = unit(soma(x, q.z, -esc(x, q.z))) || q.x;
+q.y = cruz(q.z, q.x);
+}
+q.s = s;
+return q;
+}
+function contorno(ent, ref) {
+var e = ent(ref); if (!e) return null;
+if (e.tipo === "IFCRECTANGLEPROFILEDEF") {
+var p = e.a[2] ? eixo2D(ent, e.a[2]) : null, hx = num(e.a[3]) / 2, hy = num(e.a[4]) / 2;
+p = p || { x: 0, y: 0, ang: 0 };
+var c = Math.cos(p.ang), s = Math.sin(p.ang);
+return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(function (q) { return [p.x + q[0] * c - q[1] * s, p.y + q[0] * s + q[1] * c]; });
+}
+if (e.tipo === "IFCDERIVEDPROFILEDEF") {
+var mae = contorno(ent, e.a[2]), op = ent(e.a[3]);
+if (!mae || !op || op.tipo !== "IFCCARTESIANTRANSFORMATIONOPERATOR2D") return null;
+var o = ponto(ent, op.a[2]), a1 = op.a[0] ? direcao(ent, op.a[0]) : null, a2 = op.a[1] ? direcao(ent, op.a[1]) : null, esc2 = num(op.a[3], 1);
+a1 = a1 || (a2 ? [a2[1], -a2[0]] : [1, 0]);
+var sinal = a2 && a1[0] * a2[1] - a1[1] * a2[0] < 0 ? -1 : 1;
+return o && mae.map(function (q) { return [o[0] + esc2 * (a1[0] * q[0] - sinal * a1[1] * q[1]), o[1] + esc2 * (a1[1] * q[0] + sinal * a1[0] * q[1])]; });
+}
+if (e.tipo !== "IFCARBITRARYCLOSEDPROFILEDEF") return null;
+var cur = ent(e.a[2]), pts = null;
+if (cur && cur.tipo === "IFCPOLYLINE") pts = (cur.a[0] || []).map(function (r) { var q = ponto(ent, r); return q && [q[0], q[1]]; });
+if (cur && cur.tipo === "IFCINDEXEDPOLYCURVE" && !(cur.a[1] && JSON.stringify(cur.a[1]).indexOf("IFCARCINDEX") >= 0)) {
+var l = ent(cur.a[0]);
+pts = l && (l.a[0] || []).map(function (q) { return [num(q[0], 0), num(q[1], 0)]; });
+}
+if (!pts || !pts.every(Boolean)) return null;
+var u = pts[pts.length - 1];
+if (pts.length > 1 && Math.abs(pts[0][0] - u[0]) < 1e-9 && Math.abs(pts[0][1] - u[1]) < 1e-9) pts.pop();
+return pts.length > 2 ? pts : null;
+}
+function varrido(ctx, e) {
+var ent = ctx.ent, perfis = (e.a[1] || []).map(function (r) { return contorno(ent, r); });
+var pos = (e.a[2] || []).map(function (r) {
+var a2 = ent(r), pde = a2 && ent(a2.a[0]);
+return pde && pde.tipo === "IFCPOINTBYDISTANCEEXPRESSION" ? { s: num(pde.a[0]), lat: num(pde.a[1], 0), vert: num(pde.a[2], 0) } : null;
+});
+return varrer(ctx, e.a[0], perfis, pos);
+}
+function varridoFixo(ctx, e) {
+var ent = ctx.ent, c = contorno(ent, e.a[0]), ref = direcao(ent, e.a[5]), pos = e.a[1] && ent(e.a[1]);
+if (!c || !ref || Math.abs(ref[2] - 1) > 1e-9) return null;
+if (pos) {
+var o = ponto(ent, pos.a[0]), z = pos.a[1] ? direcao(ent, pos.a[1]) : [0, 0, 1], x = pos.a[2] ? direcao(ent, pos.a[2]) : [1, 0, 0];
+if (!o || !z || !x || Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) > 1e-9 || Math.abs(z[2] - 1) > 1e-9 || Math.abs(x[0] - 1) > 1e-9) return null;
+}
+var curva = daCurva(ctx, e.a[2]); if (!curva) return null;
+function param(v, padrao) { return v === null || v === undefined ? padrao : (v.t === "IFCPARAMETERVALUE" ? NaN : num(v)); }
+var s0 = param(e.a[3], 0), s1 = param(e.a[4], curva.comp);
+if (!isFinite(s0) || !isFinite(s1)) return null;
+var p = c.map(function (q) { return [-q[1], q[0]]; });
+return varrer(ctx, e.a[2], [p, p], [{ s: s0, lat: 0, vert: 0 }, { s: s1, lat: 0, vert: 0 }]);
+}
+function daCurva(ctx, ref) {
+var id = ref && ref.r;
+if (!ctx.curvas.has(id)) ctx.curvas.set(id, curvaDoEixo(ctx.ent, ref, ctx.angRad, ctx.avisos));
+return ctx.curvas.get(id);
+}
+function varrer(ctx, refCurva, perfis, pos) {
+if (perfis.length < 2 || perfis.length !== pos.length || !perfis.every(Boolean) || !pos.every(Boolean)) return null;
+var n = perfis[0].length;
+if (!perfis.every(function (p) { return p.length === n; })) return null;
+var curva = daCurva(ctx, refCurva); if (!curva) return null;
+var aneis = [], i, k, j;
+for (i = 0; i < pos.length - 1; i++) {
+var a = pos[i], b = pos[i + 1];
+if (!(b.s > a.s)) return null;
+var giro = 0, antes = curva(a.s).rumo;
+for (k = 1; k <= 8; k++) { var agora = curva(a.s + (b.s - a.s) * k / 8).rumo, dif = Math.atan2(Math.sin(agora - antes), Math.cos(agora - antes)); giro += Math.abs(dif); antes = agora; }
+var passos = Math.min(400, Math.max(25, Math.ceil(giro / (Math.PI / 60))));
+for (k = i ? 1 : 0; k <= passos; k++) {
+var t = k / passos, q = quadro(curva, a.s + (b.s - a.s) * t, a.lat + (b.lat - a.lat) * t, a.vert + (b.vert - a.vert) * t, 0);
+var anel = [];
+for (j = 0; j < n; j++) {
+var px = perfis[i][j][0] + (perfis[i + 1][j][0] - perfis[i][j][0]) * t, py = perfis[i][j][1] + (perfis[i + 1][j][1] - perfis[i][j][1]) * t;
+anel.push(soma(soma(q.o, q.y, px), q.z, py));
+}
+aneis.push(anel);
+}
+}
+var area = 0;
+for (j = 0; j < n; j++) { var p1 = perfis[0][j], p2 = perfis[0][(j + 1) % n]; area += p1[0] * p2[1] - p2[0] * p1[1]; }
+return { aneis: aneis, horario: area < 0 };
+}
+function real(x) {
+if (Math.abs(x) < 1e-12) return "0.";
+var s = String(+x.toPrecision(15)), e = "";
+var k = s.indexOf("e");
+if (k >= 0) { e = "E" + s.slice(k + 1); s = s.slice(0, k); }
+return (s.indexOf(".") < 0 ? s + "." : s) + e;
+}
+var VARRIDOS = { IFCFIXEDREFERENCESWEPTAREASOLID: 2, IFCDIRECTRIXDERIVEDREFERENCESWEPTAREASOLID: 2, IFCSURFACECURVESWEPTAREASOLID: 2,
+IFCSWEPTDISKSOLID: 0, IFCSWEPTDISKSOLIDPOLYGONAL: 0, IFCSECTIONEDSURFACE: 0 };
+function resolver(dados) {
+var saida = { dados: dados, posicoes: 0, solidos: 0, pendentes: 0, cant: false };
+var b = dados instanceof Uint8Array ? dados : new Uint8Array(dados);
+if (!temEixo(b)) return saida;
+var idx = indexar(b), ent = leitor(b, idx), prox = idx.max, novas = [], trocas = [], trocados = {};
+if (idx.fimDados < 0) return saida;
+var alvos = [], varridos = [], representacoes = [], unidades = [];
+idx.mapa.forEach(function (l, id) {
+var cab = textoDe(b, l.a, Math.min(l.z, l.a + 80)).toUpperCase(), t = /=\s*([A-Z0-9_]+)\s*\(/.exec(cab);
+if (!t) return;
+if (t[1] === "IFCLINEARPLACEMENT" || t[1] === "IFCSECTIONEDSOLIDHORIZONTAL") alvos.push(id);
+else if (VARRIDOS[t[1]] !== undefined) varridos.push(id);
+else if (t[1] === "IFCSHAPEREPRESENTATION") representacoes.push(id);
+else if (t[1] === "IFCCONVERSIONBASEDUNIT") unidades.push(id);
+});
+varridos.forEach(function (id) {
+var e = ent(id), c = e && e.a[VARRIDOS[e.tipo]] && ent(e.a[VARRIDOS[e.tipo]]);
+if (c && (/^IFC(GRADIENT|SEGMENTEDREFERENCE)CURVE$/.test(c.tipo) || (c.tipo === "IFCCOMPOSITECURVE" && c.a[0] && c.a[0][0] && (ent(c.a[0][0]) || {}).tipo === "IFCCURVESEGMENT"))) alvos.push(id);
+});
+var angRad = 1;
+unidades.forEach(function (id) { var u = ent(id); if (u && u.a[1] === ".PLANEANGLEUNIT.") angRad = Math.PI / 180; });
+var ctx = { ent: ent, curvas: new Map(), angRad: angRad, avisos: saida };
+function nova(txt) { var id = ++prox; novas.push("#" + id + "=" + txt + ";\n"); return "#" + id; }
+function pt(p) { return nova("IFCCARTESIANPOINT((" + real(p[0]) + "," + real(p[1]) + "," + real(p[2]) + "))"); }
+function dir(d) { return nova("IFCDIRECTION((" + real(d[0]) + "," + real(d[1]) + "," + real(d[2]) + "))"); }
+function trocar(id, txt) { var l = idx.mapa.get(id); trocas.push({ a: l.a, z: l.z, txt: "#" + id + "=" + txt + ";" }); trocados[id] = true; }
+alvos.forEach(function (id) {
+var e = ent(id); if (!e) return;
+try {
+if (e.tipo === "IFCLINEARPLACEMENT") {
+var rel = e.a[0] && e.a[0].r ? "#" + e.a[0].r : "$", eixo;
+if (e.a[2] && e.a[2].r && ent(e.a[2])) eixo = "#" + e.a[2].r;
+else {
+var q = posicaoLinear(ctx, e.a[1]);
+if (!q) { saida.pendentes++; return; }
+eixo = nova("IFCAXIS2PLACEMENT3D(" + pt(q.o) + "," + dir(q.z) + "," + dir(q.x) + ")");
+}
+trocar(id, "IFCLOCALPLACEMENT(" + rel + "," + eixo + ")");
+saida.posicoes++;
+} else {
+var v = e.tipo === "IFCSECTIONEDSOLIDHORIZONTAL" ? varrido(ctx, e) : (e.tipo === "IFCFIXEDREFERENCESWEPTAREASOLID" ? varridoFixo(ctx, e) : null);
+if (!v) { saida.pendentes++; return; }
+var ids = v.aneis.map(function (anel) { return anel.map(pt); }), faces = [], i, j, n = ids[0].length;
+var face = function (laco) {
+if (v.horario) laco = laco.slice().reverse();
+faces.push(nova("IFCFACE((" + nova("IFCFACEOUTERBOUND(" + nova("IFCPOLYLOOP((" + laco.join(",") + "))") + ",.T.)") + "))"));
+};
+face(ids[0].slice().reverse());
+face(ids[ids.length - 1]);
+for (i = 0; i < ids.length - 1; i++) {
+for (j = 0; j < n; j++) {
+var k = (j + 1) % n;
+face([ids[i][j], ids[i][k], ids[i + 1][k]]);
+face([ids[i][j], ids[i + 1][k], ids[i + 1][j]]);
+}
+}
+trocar(id, "IFCFACETEDBREP(" + nova("IFCCLOSEDSHELL((" + faces.join(",") + "))") + ")");
+saida.solidos++;
+}
+} catch (erro) { saida.pendentes++; }
+});
+if (!trocas.length) return saida;
+representacoes.forEach(function (id) {
+var r = ent(id); if (!r) return;
+var itens = r.a[3] || [];
+if (!itens.length || !itens.every(function (i) { var x = i && ent(i); return x && trocados[x.id]; })) return;
+var l = idx.mapa.get(id), s = textoDe(b, l.a, l.z);
+trocas.push({ a: l.a, z: l.z, txt: s.replace(/'AdvancedSweptSolid'|'SweptSolid'|'SolidModel'/, "'Brep'") });
+});
+trocas.push({ a: idx.fimDados, z: idx.fimDados, txt: novas.join("") });
+trocas.sort(function (x, y) { return x.a - y.a; });
+var pedacos = [], tam = 0, ant = 0;
+trocas.forEach(function (t) {
+var bytes = new Uint8Array(t.txt.length), i;
+for (i = 0; i < t.txt.length; i++) bytes[i] = t.txt.charCodeAt(i) & 255;
+var antes = b.subarray(ant, t.a);
+pedacos.push(antes, bytes); tam += antes.length + bytes.length; ant = t.z;
+});
+var resto = b.subarray(ant); pedacos.push(resto); tam += resto.length;
+var novo = new Uint8Array(tam), pos = 0;
+pedacos.forEach(function (p) { novo.set(p, pos); pos += p.length; });
+saida.dados = novo;
+return saida;
+}
+function aviso(r) {
+if (!r) return "";
+var partes = [];
+if (r.pendentes) partes.push("Este IFC 4.3 tem " + r.pendentes + (r.pendentes > 1 ? " itens posicionados" : " item posicionado") +
+" ao longo do eixo da via que o visualizador não sabe calcular: " + (r.pendentes > 1 ? "eles podem" : "ele pode") +
+" aparecer fora do lugar ou com a forma errada. Não meça nem confira interferência " + (r.pendentes > 1 ? "neles." : "nele."));
+if (r.cant) partes.push("A superelevação da ferrovia não é aplicada: a inclinação lateral e até alguns centímetros de altura das peças do eixo ficam diferentes do projeto.");
+return partes.join(" ");
+}
+var IfcLinear = { resolver: resolver, aviso: aviso, curvaDoEixo: curvaDoEixo, indexar: indexar, leitor: leitor };
+global.IfcLinear = IfcLinear;
+if (typeof module !== "undefined" && module.exports) module.exports = IfcLinear;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/idsesquema.js ==== */
+try {
+(function (g) {
+var E = {"DADOS":{"IFCABSORBEDDOSEMEASURE":"d","IFCACCELERATIONMEASURE":"d","IFCAMOUNTOFSUBSTANCEMEASURE":"d","IFCANGULARVELOCITYMEASURE":"d","IFCAREADENSITYMEASURE":"d","IFCAREAMEASURE":"d","IFCBOOLEAN":"b","IFCCARDINALPOINTREFERENCE":"i","IFCCONTEXTDEPENDENTMEASURE":"d","IFCCOUNTMEASURE":"i","IFCCURVATUREMEASURE":"d","IFCDAYINMONTHNUMBER":"i","IFCDAYINWEEKNUMBER":"i","IFCDAYLIGHTSAVINGHOUR":"i","IFCDIMENSIONCOUNT":"i","IFCDOSEEQUIVALENTMEASURE":"d","IFCDYNAMICVISCOSITYMEASURE":"d","IFCELECTRICCAPACITANCEMEASURE":"d","IFCELECTRICCHARGEMEASURE":"d","IFCELECTRICCONDUCTANCEMEASURE":"d","IFCELECTRICCURRENTMEASURE":"d","IFCELECTRICRESISTANCEMEASURE":"d","IFCELECTRICVOLTAGEMEASURE":"d","IFCENERGYMEASURE":"d","IFCFORCEMEASURE":"d","IFCFREQUENCYMEASURE":"d","IFCHEATFLUXDENSITYMEASURE":"d","IFCHEATINGVALUEMEASURE":"d","IFCHOURINDAY":"i","IFCILLUMINANCEMEASURE":"d","IFCINDUCTANCEMEASURE":"d","IFCINTEGER":"i","IFCINTEGERCOUNTRATEMEASURE":"i","IFCIONCONCENTRATIONMEASURE":"d","IFCISOTHERMALMOISTURECAPACITYMEASURE":"d","IFCKINEMATICVISCOSITYMEASURE":"d","IFCLENGTHMEASURE":"d","IFCLINEARFORCEMEASURE":"d","IFCLINEARMOMENTMEASURE":"d","IFCLINEARSTIFFNESSMEASURE":"d","IFCLINEARVELOCITYMEASURE":"d","IFCLOGICAL":"l","IFCLUMINOUSFLUXMEASURE":"d","IFCLUMINOUSINTENSITYDISTRIBUTIONMEASURE":"d","IFCLUMINOUSINTENSITYMEASURE":"d","IFCMAGNETICFLUXDENSITYMEASURE":"d","IFCMAGNETICFLUXMEASURE":"d","IFCMASSDENSITYMEASURE":"d","IFCMASSFLOWRATEMEASURE":"d","IFCMASSMEASURE":"d","IFCMASSPERLENGTHMEASURE":"d","IFCMINUTEINHOUR":"i","IFCMODULUSOFELASTICITYMEASURE":"d","IFCMODULUSOFLINEARSUBGRADEREACTIONMEASURE":"d","IFCMODULUSOFROTATIONALSUBGRADEREACTIONMEASURE":"d","IFCMODULUSOFSUBGRADEREACTIONMEASURE":"d","IFCMOISTUREDIFFUSIVITYMEASURE":"d","IFCMOLECULARWEIGHTMEASURE":"d","IFCMOMENTOFINERTIAMEASURE":"d","IFCMONETARYMEASURE":"d","IFCMONTHINYEARNUMBER":"i","IFCNONNEGATIVELENGTHMEASURE":"d","IFCNORMALISEDRATIOMEASURE":"d","IFCNUMERICMEASURE":"d","IFCPARAMETERVALUE":"d","IFCPHMEASURE":"d","IFCPLANARFORCEMEASURE":"d","IFCPLANEANGLEMEASURE":"d","IFCPOSITIVEINTEGER":"i","IFCPOSITIVELENGTHMEASURE":"d","IFCPOSITIVEPLANEANGLEMEASURE":"d","IFCPOSITIVERATIOMEASURE":"d","IFCPOWERMEASURE":"d","IFCPRESSUREMEASURE":"d","IFCRADIOACTIVITYMEASURE":"d","IFCRATIOMEASURE":"d","IFCREAL":"d","IFCROTATIONALFREQUENCYMEASURE":"d","IFCROTATIONALMASSMEASURE":"d","IFCROTATIONALSTIFFNESSMEASURE":"d","IFCSECONDINMINUTE":"d","IFCSECTIONALAREAINTEGRALMEASURE":"d","IFCSECTIONMODULUSMEASURE":"d","IFCSHEARMODULUSMEASURE":"d","IFCSOLIDANGLEMEASURE":"d","IFCSOUNDPOWERLEVELMEASURE":"d","IFCSOUNDPOWERMEASURE":"d","IFCSOUNDPRESSURELEVELMEASURE":"d","IFCSOUNDPRESSUREMEASURE":"d","IFCSPECIFICHEATCAPACITYMEASURE":"d","IFCSPECULAREXPONENT":"d","IFCSPECULARROUGHNESS":"d","IFCSTRIPPEDOPTIONAL":"b","IFCTEMPERATUREGRADIENTMEASURE":"d","IFCTEMPERATURERATEOFCHANGEMEASURE":"d","IFCTHERMALADMITTANCEMEASURE":"d","IFCTHERMALCONDUCTIVITYMEASURE":"d","IFCTHERMALEXPANSIONCOEFFICIENTMEASURE":"d","IFCTHERMALRESISTANCEMEASURE":"d","IFCTHERMALTRANSMITTANCEMEASURE":"d","IFCTHERMODYNAMICTEMPERATUREMEASURE":"d","IFCTIMEMEASURE":"d","IFCTIMESTAMP":"i","IFCTORQUEMEASURE":"d","IFCVAPORPERMEABILITYMEASURE":"d","IFCVOLUMEMEASURE":"d","IFCVOLUMETRICFLOWRATEMEASURE":"d","IFCWARPINGCONSTANTMEASURE":"d","IFCWARPINGMOMENTMEASURE":"d","IFCYEARNUMBER":"i"},"IFC2X3":{"IFC2DCOMPOSITECURVE":["IFCCOMPOSITECURVE",""],"IFCACTIONREQUEST":["IFCCONTROL","RequestID"],"IFCACTOR":["IFCOBJECT","TheActor:x"],"IFCACTORROLE":["","Role:e UserDefinedRole Description"],"IFCACTUATORTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCADDRESS":["","Purpose:e Description UserDefinedPurpose",1],"IFCAIRTERMINALBOXTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCAIRTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCAIRTOAIRHEATRECOVERYTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCALARMTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCANGULARDIMENSION":["IFCDIMENSIONCURVEDIRECTEDCALLOUT",""],"IFCANNOTATION":["IFCPRODUCT",""],"IFCANNOTATIONCURVEOCCURRENCE":["IFCANNOTATIONOCCURRENCE",""],"IFCANNOTATIONFILLAREA":["IFCGEOMETRICREPRESENTATIONITEM","OuterBoundary:x InnerBoundaries:x"],"IFCANNOTATIONFILLAREAOCCURRENCE":["IFCANNOTATIONOCCURRENCE","FillStyleTarget:x GlobalOrLocal:e"],"IFCANNOTATIONOCCURRENCE":["IFCSTYLEDITEM","",1],"IFCANNOTATIONSURFACE":["IFCGEOMETRICREPRESENTATIONITEM","Item:x TextureCoordinates:x"],"IFCANNOTATIONSURFACEOCCURRENCE":["IFCANNOTATIONOCCURRENCE",""],"IFCANNOTATIONSYMBOLOCCURRENCE":["IFCANNOTATIONOCCURRENCE",""],"IFCANNOTATIONTEXTOCCURRENCE":["IFCANNOTATIONOCCURRENCE",""],"IFCAPPLICATION":["","ApplicationDeveloper:x Version ApplicationFullName ApplicationIdentifier"],"IFCAPPLIEDVALUE":["","Name Description AppliedValue:x UnitBasis:x ApplicableDate:x FixedUntilDate:x",1],"IFCAPPLIEDVALUERELATIONSHIP":["","ComponentOfTotal:x Components:x ArithmeticOperator:e Name Description"],"IFCAPPROVAL":["","Description ApprovalDateTime:x ApprovalStatus ApprovalLevel ApprovalQualifier Name Identifier"],"IFCAPPROVALACTORRELATIONSHIP":["","Actor:x Approval:x Role:x"],"IFCAPPROVALPROPERTYRELATIONSHIP":["","ApprovedProperties:x Approval:x"],"IFCAPPROVALRELATIONSHIP":["","RelatedApproval:x RelatingApproval:x Description Name"],"IFCARBITRARYCLOSEDPROFILEDEF":["IFCPROFILEDEF","OuterCurve:x"],"IFCARBITRARYOPENPROFILEDEF":["IFCPROFILEDEF","Curve:x"],"IFCARBITRARYPROFILEDEFWITHVOIDS":["IFCARBITRARYCLOSEDPROFILEDEF","InnerCurves:x"],"IFCASSET":["IFCGROUP","AssetID OriginalValue:x CurrentValue:x TotalReplacementCost:x Owner:x User:x ResponsiblePerson:x IncorporationDate:x DepreciatedValue:x"],"IFCASYMMETRICISHAPEPROFILEDEF":["IFCISHAPEPROFILEDEF","TopFlangeWidth:LENGTH TopFlangeThickness:LENGTH TopFlangeFilletRadius:LENGTH CentreOfGravityInY:LENGTH"],"IFCAXIS1PLACEMENT":["IFCPLACEMENT","Axis:x"],"IFCAXIS2PLACEMENT2D":["IFCPLACEMENT","RefDirection:x"],"IFCAXIS2PLACEMENT3D":["IFCPLACEMENT","Axis:x RefDirection:x"],"IFCBEAM":["IFCBUILDINGELEMENT",""],"IFCBEAMTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCBEZIERCURVE":["IFCBSPLINECURVE",""],"IFCBLOBTEXTURE":["IFCSURFACETEXTURE","RasterFormat RasterCode:b"],"IFCBLOCK":["IFCCSGPRIMITIVE3D","XLength:LENGTH YLength:LENGTH ZLength:LENGTH"],"IFCBOILERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCBOOLEANCLIPPINGRESULT":["IFCBOOLEANRESULT",""],"IFCBOOLEANRESULT":["IFCGEOMETRICREPRESENTATIONITEM","Operator:e FirstOperand:x SecondOperand:x"],"IFCBOUNDARYCONDITION":["","Name",1],"IFCBOUNDARYEDGECONDITION":["IFCBOUNDARYCONDITION","LinearStiffnessByLengthX:MODULUSOFLINEARSUBGRADEREACTION LinearStiffnessByLengthY:MODULUSOFLINEARSUBGRADEREACTION LinearStiffnessByLengthZ:MODULUSOFLINEARSUBGRADEREACTION RotationalStiffnessByLengthX:MODULUSOFROTATIONALSUBGRADEREACTION RotationalStiffnessByLengthY:MODULUSOFROTATIONALSUBGRADEREACTION RotationalStiffnessByLengthZ:MODULUSOFROTATIONALSUBGRADEREACTION"],"IFCBOUNDARYFACECONDITION":["IFCBOUNDARYCONDITION","LinearStiffnessByAreaX:MODULUSOFSUBGRADEREACTION LinearStiffnessByAreaY:MODULUSOFSUBGRADEREACTION LinearStiffnessByAreaZ:MODULUSOFSUBGRADEREACTION"],"IFCBOUNDARYNODECONDITION":["IFCBOUNDARYCONDITION","LinearStiffnessX:LINEARSTIFFNESS LinearStiffnessY:LINEARSTIFFNESS LinearStiffnessZ:LINEARSTIFFNESS RotationalStiffnessX:ROTATIONALSTIFFNESS RotationalStiffnessY:ROTATIONALSTIFFNESS RotationalStiffnessZ:ROTATIONALSTIFFNESS"],"IFCBOUNDARYNODECONDITIONWARPING":["IFCBOUNDARYNODECONDITION","WarpingStiffness:WARPINGMOMENT"],"IFCBOUNDEDCURVE":["IFCCURVE","",1],"IFCBOUNDEDSURFACE":["IFCSURFACE",""],"IFCBOUNDINGBOX":["IFCGEOMETRICREPRESENTATIONITEM","Corner:x XDim:LENGTH YDim:LENGTH ZDim:LENGTH"],"IFCBOXEDHALFSPACE":["IFCHALFSPACESOLID","Enclosure:x"],"IFCBSPLINECURVE":["IFCBOUNDEDCURVE","Degree:i ControlPointsList:x CurveForm:e ClosedCurve:l SelfIntersect:l",1],"IFCBUILDING":["IFCSPATIALSTRUCTUREELEMENT","ElevationOfRefHeight:LENGTH ElevationOfTerrain:LENGTH BuildingAddress:x"],"IFCBUILDINGELEMENT":["IFCELEMENT","",1],"IFCBUILDINGELEMENTCOMPONENT":["IFCBUILDINGELEMENT","",1],"IFCBUILDINGELEMENTPART":["IFCBUILDINGELEMENTCOMPONENT",""],"IFCBUILDINGELEMENTPROXY":["IFCBUILDINGELEMENT","CompositionType:e"],"IFCBUILDINGELEMENTPROXYTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCBUILDINGELEMENTTYPE":["IFCELEMENTTYPE","",1],"IFCBUILDINGSTOREY":["IFCSPATIALSTRUCTUREELEMENT","Elevation:LENGTH"],"IFCCABLECARRIERFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCCABLECARRIERSEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCCABLESEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCCALENDARDATE":["","DayComponent:i MonthComponent:i YearComponent:i"],"IFCCARTESIANPOINT":["IFCPOINT","Coordinates:x"],"IFCCARTESIANTRANSFORMATIONOPERATOR":["IFCGEOMETRICREPRESENTATIONITEM","Axis1:x Axis2:x LocalOrigin:x Scale:d",1],"IFCCARTESIANTRANSFORMATIONOPERATOR2D":["IFCCARTESIANTRANSFORMATIONOPERATOR",""],"IFCCARTESIANTRANSFORMATIONOPERATOR2DNONUNIFORM":["IFCCARTESIANTRANSFORMATIONOPERATOR2D","Scale2:d"],"IFCCARTESIANTRANSFORMATIONOPERATOR3D":["IFCCARTESIANTRANSFORMATIONOPERATOR","Axis3:x"],"IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM":["IFCCARTESIANTRANSFORMATIONOPERATOR3D","Scale2:d Scale3:d"],"IFCCENTERLINEPROFILEDEF":["IFCARBITRARYOPENPROFILEDEF","Thickness:LENGTH"],"IFCCHAMFEREDGEFEATURE":["IFCEDGEFEATURE","Width:LENGTH Height:LENGTH"],"IFCCHILLERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCIRCLE":["IFCCONIC","Radius:LENGTH"],"IFCCIRCLEHOLLOWPROFILEDEF":["IFCCIRCLEPROFILEDEF","WallThickness:LENGTH"],"IFCCIRCLEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Radius:LENGTH"],"IFCCLASSIFICATION":["","Source Edition EditionDate:x Name"],"IFCCLASSIFICATIONITEM":["","Notation:x ItemOf:x Title"],"IFCCLASSIFICATIONITEMRELATIONSHIP":["","RelatingItem:x RelatedItems:x"],"IFCCLASSIFICATIONNOTATION":["","NotationFacets:x"],"IFCCLASSIFICATIONNOTATIONFACET":["","NotationValue"],"IFCCLASSIFICATIONREFERENCE":["IFCEXTERNALREFERENCE","ReferencedSource:x"],"IFCCLOSEDSHELL":["IFCCONNECTEDFACESET",""],"IFCCOILTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCOLOURRGB":["IFCCOLOURSPECIFICATION","Red:d Green:d Blue:d"],"IFCCOLOURSPECIFICATION":["","Name",1],"IFCCOLUMN":["IFCBUILDINGELEMENT",""],"IFCCOLUMNTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCCOMPLEXPROPERTY":["IFCPROPERTY","UsageName HasProperties:x"],"IFCCOMPOSITECURVE":["IFCBOUNDEDCURVE","Segments:x SelfIntersect:l"],"IFCCOMPOSITECURVESEGMENT":["IFCGEOMETRICREPRESENTATIONITEM","Transition:e SameSense:b ParentCurve:x"],"IFCCOMPOSITEPROFILEDEF":["IFCPROFILEDEF","Profiles:x Label"],"IFCCOMPRESSORTYPE":["IFCFLOWMOVINGDEVICETYPE","PredefinedType:e"],"IFCCONDENSERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCONDITION":["IFCGROUP",""],"IFCCONDITIONCRITERION":["IFCCONTROL","Criterion:x CriterionDateTime:x"],"IFCCONIC":["IFCCURVE","Position:x",1],"IFCCONNECTEDFACESET":["IFCTOPOLOGICALREPRESENTATIONITEM","CfsFaces:x"],"IFCCONNECTIONCURVEGEOMETRY":["IFCCONNECTIONGEOMETRY","CurveOnRelatingElement:x CurveOnRelatedElement:x"],"IFCCONNECTIONGEOMETRY":["","",1],"IFCCONNECTIONPOINTECCENTRICITY":["IFCCONNECTIONPOINTGEOMETRY","EccentricityInX:LENGTH EccentricityInY:LENGTH EccentricityInZ:LENGTH"],"IFCCONNECTIONPOINTGEOMETRY":["IFCCONNECTIONGEOMETRY","PointOnRelatingElement:x PointOnRelatedElement:x"],"IFCCONNECTIONPORTGEOMETRY":["IFCCONNECTIONGEOMETRY","LocationAtRelatingElement:x LocationAtRelatedElement:x ProfileOfPort:x"],"IFCCONNECTIONSURFACEGEOMETRY":["IFCCONNECTIONGEOMETRY","SurfaceOnRelatingElement:x SurfaceOnRelatedElement:x"],"IFCCONSTRAINT":["","Name Description ConstraintGrade:e ConstraintSource CreatingActor:x CreationTime:x UserDefinedGrade",1],"IFCCONSTRAINTAGGREGATIONRELATIONSHIP":["","Name Description RelatingConstraint:x RelatedConstraints:x LogicalAggregator:e"],"IFCCONSTRAINTCLASSIFICATIONRELATIONSHIP":["","ClassifiedConstraint:x RelatedClassifications:x"],"IFCCONSTRAINTRELATIONSHIP":["","Name Description RelatingConstraint:x RelatedConstraints:x"],"IFCCONSTRUCTIONEQUIPMENTRESOURCE":["IFCCONSTRUCTIONRESOURCE",""],"IFCCONSTRUCTIONMATERIALRESOURCE":["IFCCONSTRUCTIONRESOURCE","Suppliers:x UsageRatio:d"],"IFCCONSTRUCTIONPRODUCTRESOURCE":["IFCCONSTRUCTIONRESOURCE",""],"IFCCONSTRUCTIONRESOURCE":["IFCRESOURCE","ResourceIdentifier ResourceGroup ResourceConsumption:e BaseQuantity:x",1],"IFCCONTEXTDEPENDENTUNIT":["IFCNAMEDUNIT","Name"],"IFCCONTROL":["IFCOBJECT","",1],"IFCCONTROLLERTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCCONVERSIONBASEDUNIT":["IFCNAMEDUNIT","Name ConversionFactor:x"],"IFCCOOLEDBEAMTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCOOLINGTOWERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCOORDINATEDUNIVERSALTIMEOFFSET":["","HourOffset:i MinuteOffset:i Sense:e"],"IFCCOSTITEM":["IFCCONTROL",""],"IFCCOSTSCHEDULE":["IFCCONTROL","SubmittedBy:x PreparedBy:x SubmittedOn:x Status TargetUsers:x UpdateDate:x ID PredefinedType:e"],"IFCCOSTVALUE":["IFCAPPLIEDVALUE","CostType Condition"],"IFCCOVERING":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCCOVERINGTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCCRANERAILASHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","OverallHeight:LENGTH BaseWidth2:LENGTH Radius:LENGTH HeadWidth:LENGTH HeadDepth2:LENGTH HeadDepth3:LENGTH WebThickness:LENGTH BaseWidth4:LENGTH BaseDepth1:LENGTH BaseDepth2:LENGTH BaseDepth3:LENGTH CentreOfGravityInY:LENGTH"],"IFCCRANERAILFSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","OverallHeight:LENGTH HeadWidth:LENGTH Radius:LENGTH HeadDepth2:LENGTH HeadDepth3:LENGTH WebThickness:LENGTH BaseDepth1:LENGTH BaseDepth2:LENGTH CentreOfGravityInY:LENGTH"],"IFCCREWRESOURCE":["IFCCONSTRUCTIONRESOURCE",""],"IFCCSGPRIMITIVE3D":["IFCGEOMETRICREPRESENTATIONITEM","Position:x",1],"IFCCSGSOLID":["IFCSOLIDMODEL","TreeRootExpression:x"],"IFCCSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH Width:LENGTH WallThickness:LENGTH Girth:LENGTH InternalFilletRadius:LENGTH CentreOfGravityInX:LENGTH"],"IFCCURRENCYRELATIONSHIP":["","RelatingMonetaryUnit:x RelatedMonetaryUnit:x ExchangeRate:d RateDateTime:x RateSource:x"],"IFCCURTAINWALL":["IFCBUILDINGELEMENT",""],"IFCCURTAINWALLTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCCURVE":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCCURVEBOUNDEDPLANE":["IFCBOUNDEDSURFACE","BasisSurface:x OuterBoundary:x InnerBoundaries:x"],"IFCCURVESTYLE":["IFCPRESENTATIONSTYLE","CurveFont:x CurveWidth:x CurveColour:x"],"IFCCURVESTYLEFONT":["","Name PatternList:x"],"IFCCURVESTYLEFONTANDSCALING":["","Name CurveFont:x CurveFontScaling:d"],"IFCCURVESTYLEFONTPATTERN":["","VisibleSegmentLength:LENGTH InvisibleSegmentLength:LENGTH"],"IFCDAMPERTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCDATEANDTIME":["","DateComponent:x TimeComponent:x"],"IFCDEFINEDSYMBOL":["IFCGEOMETRICREPRESENTATIONITEM","Definition:x Target:x"],"IFCDERIVEDPROFILEDEF":["IFCPROFILEDEF","ParentProfile:x Operator:x Label"],"IFCDERIVEDUNIT":["","Elements:x UnitType:e UserDefinedType"],"IFCDERIVEDUNITELEMENT":["","Unit:x Exponent:i"],"IFCDIAMETERDIMENSION":["IFCDIMENSIONCURVEDIRECTEDCALLOUT",""],"IFCDIMENSIONALEXPONENTS":["","LengthExponent:i MassExponent:i TimeExponent:i ElectricCurrentExponent:i ThermodynamicTemperatureExponent:i AmountOfSubstanceExponent:i LuminousIntensityExponent:i"],"IFCDIMENSIONCALLOUTRELATIONSHIP":["IFCDRAUGHTINGCALLOUTRELATIONSHIP",""],"IFCDIMENSIONCURVE":["IFCANNOTATIONCURVEOCCURRENCE",""],"IFCDIMENSIONCURVEDIRECTEDCALLOUT":["IFCDRAUGHTINGCALLOUT",""],"IFCDIMENSIONCURVETERMINATOR":["IFCTERMINATORSYMBOL","Role:e"],"IFCDIMENSIONPAIR":["IFCDRAUGHTINGCALLOUTRELATIONSHIP",""],"IFCDIRECTION":["IFCGEOMETRICREPRESENTATIONITEM","DirectionRatios:x"],"IFCDISCRETEACCESSORY":["IFCELEMENTCOMPONENT",""],"IFCDISCRETEACCESSORYTYPE":["IFCELEMENTCOMPONENTTYPE",""],"IFCDISTRIBUTIONCHAMBERELEMENT":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCDISTRIBUTIONCHAMBERELEMENTTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","PredefinedType:e"],"IFCDISTRIBUTIONCONTROLELEMENT":["IFCDISTRIBUTIONELEMENT","ControlElementId"],"IFCDISTRIBUTIONCONTROLELEMENTTYPE":["IFCDISTRIBUTIONELEMENTTYPE","",1],"IFCDISTRIBUTIONELEMENT":["IFCELEMENT",""],"IFCDISTRIBUTIONELEMENTTYPE":["IFCELEMENTTYPE",""],"IFCDISTRIBUTIONFLOWELEMENT":["IFCDISTRIBUTIONELEMENT",""],"IFCDISTRIBUTIONFLOWELEMENTTYPE":["IFCDISTRIBUTIONELEMENTTYPE","",1],"IFCDISTRIBUTIONPORT":["IFCPORT","FlowDirection:e"],"IFCDOCUMENTELECTRONICFORMAT":["","FileExtension MimeContentType MimeSubtype"],"IFCDOCUMENTINFORMATION":["","DocumentId Name Description DocumentReferences:x Purpose IntendedUse Scope Revision DocumentOwner:x Editors:x CreationTime:x LastRevisionTime:x ElectronicFormat:x ValidFrom:x ValidUntil:x Confidentiality:e Status:e"],"IFCDOCUMENTINFORMATIONRELATIONSHIP":["","RelatingDocument:x RelatedDocuments:x RelationshipType"],"IFCDOCUMENTREFERENCE":["IFCEXTERNALREFERENCE",""],"IFCDOOR":["IFCBUILDINGELEMENT","OverallHeight:LENGTH OverallWidth:LENGTH"],"IFCDOORLININGPROPERTIES":["IFCPROPERTYSETDEFINITION","LiningDepth:=IFCPOSITIVELENGTHMEASURE LiningThickness:=IFCPOSITIVELENGTHMEASURE ThresholdDepth:=IFCPOSITIVELENGTHMEASURE ThresholdThickness:=IFCPOSITIVELENGTHMEASURE TransomThickness:=IFCPOSITIVELENGTHMEASURE TransomOffset:=IFCLENGTHMEASURE LiningOffset:=IFCLENGTHMEASURE ThresholdOffset:=IFCLENGTHMEASURE CasingThickness:=IFCPOSITIVELENGTHMEASURE CasingDepth:=IFCPOSITIVELENGTHMEASURE ShapeAspectStyle:x"],"IFCDOORPANELPROPERTIES":["IFCPROPERTYSETDEFINITION","PanelDepth:=IFCPOSITIVELENGTHMEASURE PanelOperation:=IFCDOORPANELOPERATIONENUM PanelWidth:=IFCNORMALISEDRATIOMEASURE PanelPosition:=IFCDOORPANELPOSITIONENUM ShapeAspectStyle:x"],"IFCDOORSTYLE":["IFCTYPEPRODUCT","OperationType:e ConstructionType:e ParameterTakesPrecedence:b Sizeable:b"],"IFCDRAUGHTINGCALLOUT":["IFCGEOMETRICREPRESENTATIONITEM","Contents:x"],"IFCDRAUGHTINGCALLOUTRELATIONSHIP":["","Name Description RelatingDraughtingCallout:x RelatedDraughtingCallout:x"],"IFCDRAUGHTINGPREDEFINEDCOLOUR":["IFCPREDEFINEDCOLOUR",""],"IFCDRAUGHTINGPREDEFINEDCURVEFONT":["IFCPREDEFINEDCURVEFONT",""],"IFCDRAUGHTINGPREDEFINEDTEXTFONT":["IFCPREDEFINEDTEXTFONT",""],"IFCDUCTFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCDUCTSEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCDUCTSILENCERTYPE":["IFCFLOWTREATMENTDEVICETYPE","PredefinedType:e"],"IFCEDGE":["IFCTOPOLOGICALREPRESENTATIONITEM","EdgeStart:x EdgeEnd:x"],"IFCEDGECURVE":["IFCEDGE","EdgeGeometry:x SameSense:b"],"IFCEDGEFEATURE":["IFCFEATUREELEMENTSUBTRACTION","FeatureLength:LENGTH",1],"IFCEDGELOOP":["IFCLOOP","EdgeList:x"],"IFCELECTRICALBASEPROPERTIES":["IFCENERGYPROPERTIES","ElectricCurrentType:=IFCELECTRICCURRENTENUM InputVoltage:=IFCELECTRICVOLTAGEMEASURE InputFrequency:=IFCFREQUENCYMEASURE FullLoadCurrent:=IFCELECTRICCURRENTMEASURE MinimumCircuitCurrent:=IFCELECTRICCURRENTMEASURE MaximumPowerInput:=IFCPOWERMEASURE RatedPowerInput:=IFCPOWERMEASURE InputPhase:i"],"IFCELECTRICALCIRCUIT":["IFCSYSTEM",""],"IFCELECTRICALELEMENT":["IFCELEMENT",""],"IFCELECTRICAPPLIANCETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCELECTRICDISTRIBUTIONPOINT":["IFCFLOWCONTROLLER","DistributionPointFunction:e UserDefinedFunction"],"IFCELECTRICFLOWSTORAGEDEVICETYPE":["IFCFLOWSTORAGEDEVICETYPE","PredefinedType:e"],"IFCELECTRICGENERATORTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCELECTRICHEATERTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCELECTRICMOTORTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCELECTRICTIMECONTROLTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCELEMENT":["IFCPRODUCT","Tag",1],"IFCELEMENTARYSURFACE":["IFCSURFACE","Position:x",1],"IFCELEMENTASSEMBLY":["IFCELEMENT","AssemblyPlace:e PredefinedType:e"],"IFCELEMENTCOMPONENT":["IFCELEMENT","",1],"IFCELEMENTCOMPONENTTYPE":["IFCELEMENTTYPE","",1],"IFCELEMENTQUANTITY":["IFCPROPERTYSETDEFINITION","MethodOfMeasurement:=IFCLABEL Quantities:x"],"IFCELEMENTTYPE":["IFCTYPEPRODUCT","ElementType",1],"IFCELLIPSE":["IFCCONIC","SemiAxis1:LENGTH SemiAxis2:LENGTH"],"IFCELLIPSEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","SemiAxis1:LENGTH SemiAxis2:LENGTH"],"IFCENERGYCONVERSIONDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCENERGYCONVERSIONDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCENERGYPROPERTIES":["IFCPROPERTYSETDEFINITION","EnergySequence:=IFCENERGYSEQUENCEENUM UserDefinedEnergySequence:=IFCLABEL"],"IFCENVIRONMENTALIMPACTVALUE":["IFCAPPLIEDVALUE","ImpactType Category:e UserDefinedCategory"],"IFCEQUIPMENTELEMENT":["IFCELEMENT",""],"IFCEQUIPMENTSTANDARD":["IFCCONTROL",""],"IFCEVAPORATIVECOOLERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCEVAPORATORTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCEXTENDEDMATERIALPROPERTIES":["IFCMATERIALPROPERTIES","ExtendedProperties:x Description Name"],"IFCEXTERNALLYDEFINEDHATCHSTYLE":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALLYDEFINEDSURFACESTYLE":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALLYDEFINEDSYMBOL":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALLYDEFINEDTEXTFONT":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALREFERENCE":["","Location ItemReference Name",1],"IFCEXTRUDEDAREASOLID":["IFCSWEPTAREASOLID","ExtrudedDirection:x Depth:LENGTH"],"IFCFACE":["IFCTOPOLOGICALREPRESENTATIONITEM","Bounds:x"],"IFCFACEBASEDSURFACEMODEL":["IFCGEOMETRICREPRESENTATIONITEM","FbsmFaces:x"],"IFCFACEBOUND":["IFCTOPOLOGICALREPRESENTATIONITEM","Bound:x Orientation:b"],"IFCFACEOUTERBOUND":["IFCFACEBOUND",""],"IFCFACESURFACE":["IFCFACE","FaceSurface:x SameSense:b"],"IFCFACETEDBREP":["IFCMANIFOLDSOLIDBREP",""],"IFCFACETEDBREPWITHVOIDS":["IFCMANIFOLDSOLIDBREP","Voids:x"],"IFCFAILURECONNECTIONCONDITION":["IFCSTRUCTURALCONNECTIONCONDITION","TensionFailureX:FORCE TensionFailureY:FORCE TensionFailureZ:FORCE CompressionFailureX:FORCE CompressionFailureY:FORCE CompressionFailureZ:FORCE"],"IFCFANTYPE":["IFCFLOWMOVINGDEVICETYPE","PredefinedType:e"],"IFCFASTENER":["IFCELEMENTCOMPONENT",""],"IFCFASTENERTYPE":["IFCELEMENTCOMPONENTTYPE",""],"IFCFEATUREELEMENT":["IFCELEMENT","",1],"IFCFEATUREELEMENTADDITION":["IFCFEATUREELEMENT","",1],"IFCFEATUREELEMENTSUBTRACTION":["IFCFEATUREELEMENT","",1],"IFCFILLAREASTYLE":["IFCPRESENTATIONSTYLE","FillStyles:x"],"IFCFILLAREASTYLEHATCHING":["IFCGEOMETRICREPRESENTATIONITEM","HatchLineAppearance:x StartOfNextHatchLine:x PointOfReferenceHatchLine:x PatternStart:x HatchLineAngle:PLANEANGLE"],"IFCFILLAREASTYLETILES":["IFCGEOMETRICREPRESENTATIONITEM","TilingPattern:x Tiles:x TilingScale:d"],"IFCFILLAREASTYLETILESYMBOLWITHSTYLE":["IFCGEOMETRICREPRESENTATIONITEM","Symbol:x"],"IFCFILTERTYPE":["IFCFLOWTREATMENTDEVICETYPE","PredefinedType:e"],"IFCFIRESUPPRESSIONTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCFLOWCONTROLLER":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWCONTROLLERTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWFITTING":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWFITTINGTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWINSTRUMENTTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCFLOWMETERTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCFLOWMOVINGDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWMOVINGDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWSEGMENT":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWSEGMENTTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWSTORAGEDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWSTORAGEDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWTERMINAL":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWTERMINALTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWTREATMENTDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWTREATMENTDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLUIDFLOWPROPERTIES":["IFCPROPERTYSETDEFINITION","PropertySource:=IFCPROPERTYSOURCEENUM FlowConditionTimeSeries:x VelocityTimeSeries:x FlowrateTimeSeries:x Fluid:x PressureTimeSeries:x UserDefinedPropertySource:=IFCLABEL TemperatureSingleValue:=IFCTHERMODYNAMICTEMPERATUREMEASURE WetBulbTemperatureSingleValue:=IFCTHERMODYNAMICTEMPERATUREMEASURE WetBulbTemperatureTimeSeries:x TemperatureTimeSeries:x FlowrateSingleValue:x FlowConditionSingleValue:=IFCPOSITIVERATIOMEASURE VelocitySingleValue:=IFCLINEARVELOCITYMEASURE PressureSingleValue:=IFCPRESSUREMEASURE"],"IFCFOOTING":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCFUELPROPERTIES":["IFCMATERIALPROPERTIES","CombustionTemperature:THERMODYNAMICTEMPERATURE CarbonContent:d LowerHeatingValue:HEATINGVALUE HigherHeatingValue:HEATINGVALUE"],"IFCFURNISHINGELEMENT":["IFCELEMENT",""],"IFCFURNISHINGELEMENTTYPE":["IFCELEMENTTYPE",""],"IFCFURNITURESTANDARD":["IFCCONTROL",""],"IFCFURNITURETYPE":["IFCFURNISHINGELEMENTTYPE","AssemblyPlace:e"],"IFCGASTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCGENERALMATERIALPROPERTIES":["IFCMATERIALPROPERTIES","MolecularWeight:MOLECULARWEIGHT Porosity:d MassDensity:MASSDENSITY"],"IFCGENERALPROFILEPROPERTIES":["IFCPROFILEPROPERTIES","PhysicalWeight:MASSPERLENGTH Perimeter:LENGTH MinimumPlateThickness:LENGTH MaximumPlateThickness:LENGTH CrossSectionArea:AREA"],"IFCGEOMETRICCURVESET":["IFCGEOMETRICSET",""],"IFCGEOMETRICREPRESENTATIONCONTEXT":["IFCREPRESENTATIONCONTEXT","CoordinateSpaceDimension:i Precision:d WorldCoordinateSystem:x TrueNorth:x"],"IFCGEOMETRICREPRESENTATIONITEM":["IFCREPRESENTATIONITEM","",1],"IFCGEOMETRICREPRESENTATIONSUBCONTEXT":["IFCGEOMETRICREPRESENTATIONCONTEXT","ParentContext:x TargetScale:d TargetView:e UserDefinedTargetView"],"IFCGEOMETRICSET":["IFCGEOMETRICREPRESENTATIONITEM","Elements:x"],"IFCGRID":["IFCPRODUCT","UAxes:x VAxes:x WAxes:x"],"IFCGRIDAXIS":["","AxisTag AxisCurve:x SameSense:b"],"IFCGRIDPLACEMENT":["IFCOBJECTPLACEMENT","PlacementLocation:x PlacementRefDirection:x"],"IFCGROUP":["IFCOBJECT",""],"IFCHALFSPACESOLID":["IFCGEOMETRICREPRESENTATIONITEM","BaseSurface:x AgreementFlag:b"],"IFCHEATEXCHANGERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCHUMIDIFIERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCHYGROSCOPICMATERIALPROPERTIES":["IFCMATERIALPROPERTIES","UpperVaporResistanceFactor:d LowerVaporResistanceFactor:d IsothermalMoistureCapacity:ISOTHERMALMOISTURECAPACITY VaporPermeability:VAPORPERMEABILITY MoistureDiffusivity:MOISTUREDIFFUSIVITY"],"IFCIMAGETEXTURE":["IFCSURFACETEXTURE","UrlReference"],"IFCINVENTORY":["IFCGROUP","InventoryType:e Jurisdiction:x ResponsiblePersons:x LastUpdateDate:x CurrentValue:x OriginalValue:x"],"IFCIRREGULARTIMESERIES":["IFCTIMESERIES","Values:x"],"IFCIRREGULARTIMESERIESVALUE":["","TimeStamp:x ListValues:x"],"IFCISHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","OverallWidth:LENGTH OverallDepth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH"],"IFCJUNCTIONBOXTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCLABORRESOURCE":["IFCCONSTRUCTIONRESOURCE","SkillSet"],"IFCLAMPTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCLIBRARYINFORMATION":["","Name Version Publisher:x VersionDate:x LibraryReference:x"],"IFCLIBRARYREFERENCE":["IFCEXTERNALREFERENCE",""],"IFCLIGHTDISTRIBUTIONDATA":["","MainPlaneAngle:PLANEANGLE SecondaryPlaneAngle:x LuminousIntensity:x"],"IFCLIGHTFIXTURETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCLIGHTINTENSITYDISTRIBUTION":["","LightDistributionCurve:e DistributionData:x"],"IFCLIGHTSOURCE":["IFCGEOMETRICREPRESENTATIONITEM","Name LightColour:x AmbientIntensity:d Intensity:d",1],"IFCLIGHTSOURCEAMBIENT":["IFCLIGHTSOURCE",""],"IFCLIGHTSOURCEDIRECTIONAL":["IFCLIGHTSOURCE","Orientation:x"],"IFCLIGHTSOURCEGONIOMETRIC":["IFCLIGHTSOURCE","Position:x ColourAppearance:x ColourTemperature:THERMODYNAMICTEMPERATURE LuminousFlux:LUMINOUSFLUX LightEmissionSource:e LightDistributionDataSource:x"],"IFCLIGHTSOURCEPOSITIONAL":["IFCLIGHTSOURCE","Position:x Radius:LENGTH ConstantAttenuation:d DistanceAttenuation:d QuadricAttenuation:d"],"IFCLIGHTSOURCESPOT":["IFCLIGHTSOURCEPOSITIONAL","Orientation:x ConcentrationExponent:d SpreadAngle:PLANEANGLE BeamWidthAngle:PLANEANGLE"],"IFCLINE":["IFCCURVE","Pnt:x Dir:x"],"IFCLINEARDIMENSION":["IFCDIMENSIONCURVEDIRECTEDCALLOUT",""],"IFCLOCALPLACEMENT":["IFCOBJECTPLACEMENT","PlacementRelTo:x RelativePlacement:x"],"IFCLOCALTIME":["","HourComponent:i MinuteComponent:i SecondComponent:d Zone:x DaylightSavingOffset:i"],"IFCLOOP":["IFCTOPOLOGICALREPRESENTATIONITEM",""],"IFCLSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH Width:LENGTH Thickness:LENGTH FilletRadius:LENGTH EdgeRadius:LENGTH LegSlope:PLANEANGLE CentreOfGravityInX:LENGTH CentreOfGravityInY:LENGTH"],"IFCMANIFOLDSOLIDBREP":["IFCSOLIDMODEL","Outer:x",1],"IFCMAPPEDITEM":["IFCREPRESENTATIONITEM","MappingSource:x MappingTarget:x"],"IFCMATERIAL":["","Name"],"IFCMATERIALCLASSIFICATIONRELATIONSHIP":["","MaterialClassifications:x ClassifiedMaterial:x"],"IFCMATERIALDEFINITIONREPRESENTATION":["IFCPRODUCTREPRESENTATION","RepresentedMaterial:x"],"IFCMATERIALLAYER":["","Material:x LayerThickness:LENGTH IsVentilated:l"],"IFCMATERIALLAYERSET":["","MaterialLayers:x LayerSetName"],"IFCMATERIALLAYERSETUSAGE":["","ForLayerSet:x LayerSetDirection:e DirectionSense:e OffsetFromReferenceLine:LENGTH"],"IFCMATERIALLIST":["","Materials:x"],"IFCMATERIALPROPERTIES":["","Material:x",1],"IFCMEASUREWITHUNIT":["","ValueComponent:x UnitComponent:x"],"IFCMECHANICALCONCRETEMATERIALPROPERTIES":["IFCMECHANICALMATERIALPROPERTIES","CompressiveStrength:PRESSURE MaxAggregateSize:LENGTH AdmixturesDescription Workability ProtectivePoreRatio:d WaterImpermeability"],"IFCMECHANICALFASTENER":["IFCFASTENER","NominalDiameter:LENGTH NominalLength:LENGTH"],"IFCMECHANICALFASTENERTYPE":["IFCFASTENERTYPE",""],"IFCMECHANICALMATERIALPROPERTIES":["IFCMATERIALPROPERTIES","DynamicViscosity:DYNAMICVISCOSITY YoungModulus:MODULUSOFELASTICITY ShearModulus:MODULUSOFELASTICITY PoissonRatio:d ThermalExpansionCoefficient:THERMALEXPANSIONCOEFFICIENT"],"IFCMECHANICALSTEELMATERIALPROPERTIES":["IFCMECHANICALMATERIALPROPERTIES","YieldStress:PRESSURE UltimateStress:PRESSURE UltimateStrain:d HardeningModule:MODULUSOFELASTICITY ProportionalStress:PRESSURE PlasticStrain:d Relaxations:x"],"IFCMEMBER":["IFCBUILDINGELEMENT",""],"IFCMEMBERTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCMETRIC":["IFCCONSTRAINT","Benchmark:e ValueSource DataValue:x"],"IFCMONETARYUNIT":["","Currency:e"],"IFCMOTORCONNECTIONTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCMOVE":["IFCTASK","MoveFrom:x MoveTo:x PunchList:x"],"IFCNAMEDUNIT":["","Dimensions:x UnitType:e",1],"IFCOBJECT":["IFCOBJECTDEFINITION","ObjectType",1],"IFCOBJECTDEFINITION":["IFCROOT","",1],"IFCOBJECTIVE":["IFCCONSTRAINT","BenchmarkValues:x ResultValues:x ObjectiveQualifier:e UserDefinedQualifier"],"IFCOBJECTPLACEMENT":["","",1],"IFCOCCUPANT":["IFCACTOR","PredefinedType:e"],"IFCOFFSETCURVE2D":["IFCCURVE","BasisCurve:x Distance:LENGTH SelfIntersect:l"],"IFCOFFSETCURVE3D":["IFCCURVE","BasisCurve:x Distance:LENGTH SelfIntersect:l RefDirection:x"],"IFCONEDIRECTIONREPEATFACTOR":["IFCGEOMETRICREPRESENTATIONITEM","RepeatFactor:x"],"IFCOPENINGELEMENT":["IFCFEATUREELEMENTSUBTRACTION",""],"IFCOPENSHELL":["IFCCONNECTEDFACESET",""],"IFCOPTICALMATERIALPROPERTIES":["IFCMATERIALPROPERTIES","VisibleTransmittance:d SolarTransmittance:d ThermalIrTransmittance:d ThermalIrEmissivityBack:d ThermalIrEmissivityFront:d VisibleReflectanceBack:d VisibleReflectanceFront:d SolarReflectanceFront:d SolarReflectanceBack:d"],"IFCORDERACTION":["IFCTASK","ActionID"],"IFCORGANIZATION":["","Id Name Description Roles:x Addresses:x"],"IFCORGANIZATIONRELATIONSHIP":["","Name Description RelatingOrganization:x RelatedOrganizations:x"],"IFCORIENTEDEDGE":["IFCEDGE","EdgeElement:x Orientation:b"],"IFCOUTLETTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCOWNERHISTORY":["","OwningUser:x OwningApplication:x State:e ChangeAction:e LastModifiedDate:i LastModifyingUser:x LastModifyingApplication:x CreationDate:i"],"IFCPARAMETERIZEDPROFILEDEF":["IFCPROFILEDEF","Position:x",1],"IFCPATH":["IFCTOPOLOGICALREPRESENTATIONITEM","EdgeList:x"],"IFCPERFORMANCEHISTORY":["IFCCONTROL","LifeCyclePhase"],"IFCPERMEABLECOVERINGPROPERTIES":["IFCPROPERTYSETDEFINITION","OperationType:=IFCPERMEABLECOVERINGOPERATIONENUM PanelPosition:=IFCWINDOWPANELPOSITIONENUM FrameDepth:=IFCPOSITIVELENGTHMEASURE FrameThickness:=IFCPOSITIVELENGTHMEASURE ShapeAspectStyle:x"],"IFCPERMIT":["IFCCONTROL","PermitID"],"IFCPERSON":["","Id FamilyName GivenName MiddleNames:x PrefixTitles:x SuffixTitles:x Roles:x Addresses:x"],"IFCPERSONANDORGANIZATION":["","ThePerson:x TheOrganization:x Roles:x"],"IFCPHYSICALCOMPLEXQUANTITY":["IFCPHYSICALQUANTITY","HasQuantities:x Discrimination Quality Usage"],"IFCPHYSICALQUANTITY":["","Name Description",1],"IFCPHYSICALSIMPLEQUANTITY":["IFCPHYSICALQUANTITY","Unit:x",1],"IFCPILE":["IFCBUILDINGELEMENT","PredefinedType:e ConstructionType:e"],"IFCPIPEFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCPIPESEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCPIXELTEXTURE":["IFCSURFACETEXTURE","Width:i Height:i ColourComponents:i Pixel:x"],"IFCPLACEMENT":["IFCGEOMETRICREPRESENTATIONITEM","Location:x",1],"IFCPLANARBOX":["IFCPLANAREXTENT","Placement:x"],"IFCPLANAREXTENT":["IFCGEOMETRICREPRESENTATIONITEM","SizeInX:LENGTH SizeInY:LENGTH"],"IFCPLANE":["IFCELEMENTARYSURFACE",""],"IFCPLATE":["IFCBUILDINGELEMENT",""],"IFCPLATETYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCPOINT":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCPOINTONCURVE":["IFCPOINT","BasisCurve:x PointParameter:d"],"IFCPOINTONSURFACE":["IFCPOINT","BasisSurface:x PointParameterU:d PointParameterV:d"],"IFCPOLYGONALBOUNDEDHALFSPACE":["IFCHALFSPACESOLID","Position:x PolygonalBoundary:x"],"IFCPOLYLINE":["IFCBOUNDEDCURVE","Points:x"],"IFCPOLYLOOP":["IFCLOOP","Polygon:x"],"IFCPORT":["IFCPRODUCT","",1],"IFCPOSTALADDRESS":["IFCADDRESS","InternalLocation AddressLines:x PostalBox Town Region PostalCode Country"],"IFCPREDEFINEDCOLOUR":["IFCPREDEFINEDITEM","",1],"IFCPREDEFINEDCURVEFONT":["IFCPREDEFINEDITEM","",1],"IFCPREDEFINEDDIMENSIONSYMBOL":["IFCPREDEFINEDSYMBOL",""],"IFCPREDEFINEDITEM":["","Name",1],"IFCPREDEFINEDPOINTMARKERSYMBOL":["IFCPREDEFINEDSYMBOL",""],"IFCPREDEFINEDSYMBOL":["IFCPREDEFINEDITEM","",1],"IFCPREDEFINEDTERMINATORSYMBOL":["IFCPREDEFINEDSYMBOL",""],"IFCPREDEFINEDTEXTFONT":["IFCPREDEFINEDITEM","",1],"IFCPRESENTATIONLAYERASSIGNMENT":["","Name Description AssignedItems:x Identifier"],"IFCPRESENTATIONLAYERWITHSTYLE":["IFCPRESENTATIONLAYERASSIGNMENT","LayerOn:l LayerFrozen:l LayerBlocked:l LayerStyles:x"],"IFCPRESENTATIONSTYLE":["","Name",1],"IFCPRESENTATIONSTYLEASSIGNMENT":["","Styles:x"],"IFCPROCEDURE":["IFCPROCESS","ProcedureID ProcedureType:e UserDefinedProcedureType"],"IFCPROCESS":["IFCOBJECT","",1],"IFCPRODUCT":["IFCOBJECT","ObjectPlacement:x Representation:x",1],"IFCPRODUCTDEFINITIONSHAPE":["IFCPRODUCTREPRESENTATION",""],"IFCPRODUCTREPRESENTATION":["","Name Description Representations:x"],"IFCPRODUCTSOFCOMBUSTIONPROPERTIES":["IFCMATERIALPROPERTIES","SpecificHeatCapacity:SPECIFICHEATCAPACITY N20Content:d COContent:d CO2Content:d"],"IFCPROFILEDEF":["","ProfileType:e ProfileName",1],"IFCPROFILEPROPERTIES":["","ProfileName ProfileDefinition:x",1],"IFCPROJECT":["IFCOBJECT","LongName Phase RepresentationContexts:x UnitsInContext:x"],"IFCPROJECTIONCURVE":["IFCANNOTATIONCURVEOCCURRENCE",""],"IFCPROJECTIONELEMENT":["IFCFEATUREELEMENTADDITION",""],"IFCPROJECTORDER":["IFCCONTROL","ID PredefinedType:e Status"],"IFCPROJECTORDERRECORD":["IFCCONTROL","Records:x PredefinedType:e"],"IFCPROPERTY":["","Name Description",1],"IFCPROPERTYBOUNDEDVALUE":["IFCSIMPLEPROPERTY","UpperBoundValue:x LowerBoundValue:x Unit:x"],"IFCPROPERTYCONSTRAINTRELATIONSHIP":["","RelatingConstraint:x RelatedProperties:x Name Description"],"IFCPROPERTYDEFINITION":["IFCROOT","",1],"IFCPROPERTYDEPENDENCYRELATIONSHIP":["","DependingProperty:x DependantProperty:x Name Description Expression"],"IFCPROPERTYENUMERATEDVALUE":["IFCSIMPLEPROPERTY","EnumerationValues:x EnumerationReference:x"],"IFCPROPERTYENUMERATION":["","Name EnumerationValues:x Unit:x"],"IFCPROPERTYLISTVALUE":["IFCSIMPLEPROPERTY","ListValues:x Unit:x"],"IFCPROPERTYREFERENCEVALUE":["IFCSIMPLEPROPERTY","UsageName PropertyReference:x"],"IFCPROPERTYSET":["IFCPROPERTYSETDEFINITION","HasProperties:x"],"IFCPROPERTYSETDEFINITION":["IFCPROPERTYDEFINITION","",1],"IFCPROPERTYSINGLEVALUE":["IFCSIMPLEPROPERTY","NominalValue:x Unit:x"],"IFCPROPERTYTABLEVALUE":["IFCSIMPLEPROPERTY","DefiningValues:x DefinedValues:x Expression DefiningUnit:x DefinedUnit:x"],"IFCPROTECTIVEDEVICETYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCPROXY":["IFCPRODUCT","ProxyType:e Tag"],"IFCPUMPTYPE":["IFCFLOWMOVINGDEVICETYPE","PredefinedType:e"],"IFCQUANTITYAREA":["IFCPHYSICALSIMPLEQUANTITY","AreaValue:AREA"],"IFCQUANTITYCOUNT":["IFCPHYSICALSIMPLEQUANTITY","CountValue:d"],"IFCQUANTITYLENGTH":["IFCPHYSICALSIMPLEQUANTITY","LengthValue:LENGTH"],"IFCQUANTITYTIME":["IFCPHYSICALSIMPLEQUANTITY","TimeValue:TIME"],"IFCQUANTITYVOLUME":["IFCPHYSICALSIMPLEQUANTITY","VolumeValue:VOLUME"],"IFCQUANTITYWEIGHT":["IFCPHYSICALSIMPLEQUANTITY","WeightValue:MASS"],"IFCRADIUSDIMENSION":["IFCDIMENSIONCURVEDIRECTEDCALLOUT",""],"IFCRAILING":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCRAILINGTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCRAMP":["IFCBUILDINGELEMENT","ShapeType:e"],"IFCRAMPFLIGHT":["IFCBUILDINGELEMENT",""],"IFCRAMPFLIGHTTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCRATIONALBEZIERCURVE":["IFCBEZIERCURVE","WeightsData:x"],"IFCRECTANGLEHOLLOWPROFILEDEF":["IFCRECTANGLEPROFILEDEF","WallThickness:LENGTH InnerFilletRadius:LENGTH OuterFilletRadius:LENGTH"],"IFCRECTANGLEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","XDim:LENGTH YDim:LENGTH"],"IFCRECTANGULARPYRAMID":["IFCCSGPRIMITIVE3D","XLength:LENGTH YLength:LENGTH Height:LENGTH"],"IFCRECTANGULARTRIMMEDSURFACE":["IFCBOUNDEDSURFACE","BasisSurface:x U1:d V1:d U2:d V2:d Usense:b Vsense:b"],"IFCREFERENCESVALUEDOCUMENT":["","ReferencedDocument:x ReferencingValues:x Name Description"],"IFCREGULARTIMESERIES":["IFCTIMESERIES","TimeStep:TIME Values:x"],"IFCREINFORCEMENTBARPROPERTIES":["","TotalCrossSectionArea:AREA SteelGrade BarSurface:e EffectiveDepth:LENGTH NominalBarDiameter:LENGTH BarCount:d"],"IFCREINFORCEMENTDEFINITIONPROPERTIES":["IFCPROPERTYSETDEFINITION","DefinitionType:=IFCLABEL ReinforcementSectionDefinitions:x"],"IFCREINFORCINGBAR":["IFCREINFORCINGELEMENT","NominalDiameter:LENGTH CrossSectionArea:AREA BarLength:LENGTH BarRole:e BarSurface:e"],"IFCREINFORCINGELEMENT":["IFCBUILDINGELEMENTCOMPONENT","SteelGrade",1],"IFCREINFORCINGMESH":["IFCREINFORCINGELEMENT","MeshLength:LENGTH MeshWidth:LENGTH LongitudinalBarNominalDiameter:LENGTH TransverseBarNominalDiameter:LENGTH LongitudinalBarCrossSectionArea:AREA TransverseBarCrossSectionArea:AREA LongitudinalBarSpacing:LENGTH TransverseBarSpacing:LENGTH"],"IFCRELAGGREGATES":["IFCRELDECOMPOSES",""],"IFCRELASSIGNS":["IFCRELATIONSHIP","RelatedObjects:x RelatedObjectsType:e",1],"IFCRELASSIGNSTASKS":["IFCRELASSIGNSTOCONTROL","TimeForTask:x"],"IFCRELASSIGNSTOACTOR":["IFCRELASSIGNS","RelatingActor:x ActingRole:x"],"IFCRELASSIGNSTOCONTROL":["IFCRELASSIGNS","RelatingControl:x"],"IFCRELASSIGNSTOGROUP":["IFCRELASSIGNS","RelatingGroup:x"],"IFCRELASSIGNSTOPROCESS":["IFCRELASSIGNS","RelatingProcess:x QuantityInProcess:x"],"IFCRELASSIGNSTOPRODUCT":["IFCRELASSIGNS","RelatingProduct:x"],"IFCRELASSIGNSTOPROJECTORDER":["IFCRELASSIGNSTOCONTROL",""],"IFCRELASSIGNSTORESOURCE":["IFCRELASSIGNS","RelatingResource:x"],"IFCRELASSOCIATES":["IFCRELATIONSHIP","RelatedObjects:x"],"IFCRELASSOCIATESAPPLIEDVALUE":["IFCRELASSOCIATES","RelatingAppliedValue:x"],"IFCRELASSOCIATESAPPROVAL":["IFCRELASSOCIATES","RelatingApproval:x"],"IFCRELASSOCIATESCLASSIFICATION":["IFCRELASSOCIATES","RelatingClassification:x"],"IFCRELASSOCIATESCONSTRAINT":["IFCRELASSOCIATES","Intent RelatingConstraint:x"],"IFCRELASSOCIATESDOCUMENT":["IFCRELASSOCIATES","RelatingDocument:x"],"IFCRELASSOCIATESLIBRARY":["IFCRELASSOCIATES","RelatingLibrary:x"],"IFCRELASSOCIATESMATERIAL":["IFCRELASSOCIATES","RelatingMaterial:x"],"IFCRELASSOCIATESPROFILEPROPERTIES":["IFCRELASSOCIATES","RelatingProfileProperties:x ProfileSectionLocation:x ProfileOrientation:x"],"IFCRELATIONSHIP":["IFCROOT","",1],"IFCRELAXATION":["","RelaxationValue:d InitialStress:d"],"IFCRELCONNECTS":["IFCRELATIONSHIP","",1],"IFCRELCONNECTSELEMENTS":["IFCRELCONNECTS","ConnectionGeometry:x RelatingElement:x RelatedElement:x"],"IFCRELCONNECTSPATHELEMENTS":["IFCRELCONNECTSELEMENTS","RelatingPriorities:x RelatedPriorities:x RelatedConnectionType:e RelatingConnectionType:e"],"IFCRELCONNECTSPORTS":["IFCRELCONNECTS","RelatingPort:x RelatedPort:x RealizingElement:x"],"IFCRELCONNECTSPORTTOELEMENT":["IFCRELCONNECTS","RelatingPort:x RelatedElement:x"],"IFCRELCONNECTSSTRUCTURALACTIVITY":["IFCRELCONNECTS","RelatingElement:x RelatedStructuralActivity:x"],"IFCRELCONNECTSSTRUCTURALELEMENT":["IFCRELCONNECTS","RelatingElement:x RelatedStructuralMember:x"],"IFCRELCONNECTSSTRUCTURALMEMBER":["IFCRELCONNECTS","RelatingStructuralMember:x RelatedStructuralConnection:x AppliedCondition:x AdditionalConditions:x SupportedLength:LENGTH ConditionCoordinateSystem:x"],"IFCRELCONNECTSWITHECCENTRICITY":["IFCRELCONNECTSSTRUCTURALMEMBER","ConnectionConstraint:x"],"IFCRELCONNECTSWITHREALIZINGELEMENTS":["IFCRELCONNECTSELEMENTS","RealizingElements:x ConnectionType"],"IFCRELCONTAINEDINSPATIALSTRUCTURE":["IFCRELCONNECTS","RelatedElements:x RelatingStructure:x"],"IFCRELCOVERSBLDGELEMENTS":["IFCRELCONNECTS","RelatingBuildingElement:x RelatedCoverings:x"],"IFCRELCOVERSSPACES":["IFCRELCONNECTS","RelatedSpace:x RelatedCoverings:x"],"IFCRELDECOMPOSES":["IFCRELATIONSHIP","RelatingObject:x RelatedObjects:x",1],"IFCRELDEFINES":["IFCRELATIONSHIP","RelatedObjects:x",1],"IFCRELDEFINESBYPROPERTIES":["IFCRELDEFINES","RelatingPropertyDefinition:x"],"IFCRELDEFINESBYTYPE":["IFCRELDEFINES","RelatingType:x"],"IFCRELFILLSELEMENT":["IFCRELCONNECTS","RelatingOpeningElement:x RelatedBuildingElement:x"],"IFCRELFLOWCONTROLELEMENTS":["IFCRELCONNECTS","RelatedControlElements:x RelatingFlowElement:x"],"IFCRELINTERACTIONREQUIREMENTS":["IFCRELCONNECTS","DailyInteraction:d ImportanceRating:d LocationOfInteraction:x RelatedSpaceProgram:x RelatingSpaceProgram:x"],"IFCRELNESTS":["IFCRELDECOMPOSES",""],"IFCRELOCCUPIESSPACES":["IFCRELASSIGNSTOACTOR",""],"IFCRELOVERRIDESPROPERTIES":["IFCRELDEFINESBYPROPERTIES","OverridingProperties:x"],"IFCRELPROJECTSELEMENT":["IFCRELCONNECTS","RelatingElement:x RelatedFeatureElement:x"],"IFCRELREFERENCEDINSPATIALSTRUCTURE":["IFCRELCONNECTS","RelatedElements:x RelatingStructure:x"],"IFCRELSCHEDULESCOSTITEMS":["IFCRELASSIGNSTOCONTROL",""],"IFCRELSEQUENCE":["IFCRELCONNECTS","RelatingProcess:x RelatedProcess:x TimeLag:TIME SequenceType:e"],"IFCRELSERVICESBUILDINGS":["IFCRELCONNECTS","RelatingSystem:x RelatedBuildings:x"],"IFCRELSPACEBOUNDARY":["IFCRELCONNECTS","RelatingSpace:x RelatedBuildingElement:x ConnectionGeometry:x PhysicalOrVirtualBoundary:e InternalOrExternalBoundary:e"],"IFCRELVOIDSELEMENT":["IFCRELCONNECTS","RelatingBuildingElement:x RelatedOpeningElement:x"],"IFCREPRESENTATION":["","ContextOfItems:x RepresentationIdentifier RepresentationType Items:x"],"IFCREPRESENTATIONCONTEXT":["","ContextIdentifier ContextType"],"IFCREPRESENTATIONITEM":["","",1],"IFCREPRESENTATIONMAP":["","MappingOrigin:x MappedRepresentation:x"],"IFCRESOURCE":["IFCOBJECT","",1],"IFCREVOLVEDAREASOLID":["IFCSWEPTAREASOLID","Axis:x Angle:PLANEANGLE"],"IFCRIBPLATEPROFILEPROPERTIES":["IFCPROFILEPROPERTIES","Thickness:LENGTH RibHeight:LENGTH RibWidth:LENGTH RibSpacing:LENGTH Direction:e"],"IFCRIGHTCIRCULARCONE":["IFCCSGPRIMITIVE3D","Height:LENGTH BottomRadius:LENGTH"],"IFCRIGHTCIRCULARCYLINDER":["IFCCSGPRIMITIVE3D","Height:LENGTH Radius:LENGTH"],"IFCROOF":["IFCBUILDINGELEMENT","ShapeType:e"],"IFCROOT":["","GlobalId OwnerHistory:x Name Description",1],"IFCROUNDEDEDGEFEATURE":["IFCEDGEFEATURE","Radius:LENGTH"],"IFCROUNDEDRECTANGLEPROFILEDEF":["IFCRECTANGLEPROFILEDEF","RoundingRadius:LENGTH"],"IFCSANITARYTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCSCHEDULETIMECONTROL":["IFCCONTROL","ActualStart:x EarlyStart:x LateStart:x ScheduleStart:x ActualFinish:x EarlyFinish:x LateFinish:x ScheduleFinish:x ScheduleDuration:TIME ActualDuration:TIME RemainingTime:TIME FreeFloat:TIME TotalFloat:TIME IsCritical:b StatusTime:x StartFloat:TIME FinishFloat:TIME Completion:d"],"IFCSECTIONEDSPINE":["IFCGEOMETRICREPRESENTATIONITEM","SpineCurve:x CrossSections:x CrossSectionPositions:x"],"IFCSECTIONPROPERTIES":["","SectionType:e StartProfile:x EndProfile:x"],"IFCSECTIONREINFORCEMENTPROPERTIES":["","LongitudinalStartPosition:LENGTH LongitudinalEndPosition:LENGTH TransversePosition:LENGTH ReinforcementRole:e SectionDefinition:x CrossSectionReinforcementDefinitions:x"],"IFCSENSORTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCSERVICELIFE":["IFCCONTROL","ServiceLifeType:e ServiceLifeDuration:TIME"],"IFCSERVICELIFEFACTOR":["IFCPROPERTYSETDEFINITION","PredefinedType:=IFCSERVICELIFEFACTORTYPEENUM UpperValue:x MostUsedValue:x LowerValue:x"],"IFCSHAPEASPECT":["","ShapeRepresentations:x Name Description ProductDefinitional:l PartOfProductDefinitionShape:x"],"IFCSHAPEMODEL":["IFCREPRESENTATION","",1],"IFCSHAPEREPRESENTATION":["IFCSHAPEMODEL",""],"IFCSHELLBASEDSURFACEMODEL":["IFCGEOMETRICREPRESENTATIONITEM","SbsmBoundary:x"],"IFCSIMPLEPROPERTY":["IFCPROPERTY","",1],"IFCSITE":["IFCSPATIALSTRUCTUREELEMENT","RefLatitude:x RefLongitude:x RefElevation:LENGTH LandTitleNumber SiteAddress:x"],"IFCSIUNIT":["IFCNAMEDUNIT","Prefix:e Name:e"],"IFCSLAB":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCSLABTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCSLIPPAGECONNECTIONCONDITION":["IFCSTRUCTURALCONNECTIONCONDITION","SlippageX:LENGTH SlippageY:LENGTH SlippageZ:LENGTH"],"IFCSOLIDMODEL":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCSOUNDPROPERTIES":["IFCPROPERTYSETDEFINITION","IsAttenuating:=IFCBOOLEAN SoundScale:=IFCSOUNDSCALEENUM SoundValues:x"],"IFCSOUNDVALUE":["IFCPROPERTYSETDEFINITION","SoundLevelTimeSeries:x Frequency:=IFCFREQUENCYMEASURE SoundLevelSingleValue:x"],"IFCSPACE":["IFCSPATIALSTRUCTUREELEMENT","InteriorOrExteriorSpace:e ElevationWithFlooring:LENGTH"],"IFCSPACEHEATERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCSPACEPROGRAM":["IFCCONTROL","SpaceProgramIdentifier MaxRequiredArea:AREA MinRequiredArea:AREA RequestedLocation:x StandardRequiredArea:AREA"],"IFCSPACETHERMALLOADPROPERTIES":["IFCPROPERTYSETDEFINITION","ApplicableValueRatio:=IFCPOSITIVERATIOMEASURE ThermalLoadSource:=IFCTHERMALLOADSOURCEENUM PropertySource:=IFCPROPERTYSOURCEENUM SourceDescription:=IFCTEXT MaximumValue:=IFCPOWERMEASURE MinimumValue:=IFCPOWERMEASURE ThermalLoadTimeSeriesValues:x UserDefinedThermalLoadSource:=IFCLABEL UserDefinedPropertySource:=IFCLABEL ThermalLoadType:=IFCTHERMALLOADTYPEENUM"],"IFCSPACETYPE":["IFCSPATIALSTRUCTUREELEMENTTYPE","PredefinedType:e"],"IFCSPATIALSTRUCTUREELEMENT":["IFCPRODUCT","LongName CompositionType:e",1],"IFCSPATIALSTRUCTUREELEMENTTYPE":["IFCELEMENTTYPE","",1],"IFCSPHERE":["IFCCSGPRIMITIVE3D","Radius:LENGTH"],"IFCSTACKTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCSTAIR":["IFCBUILDINGELEMENT","ShapeType:e"],"IFCSTAIRFLIGHT":["IFCBUILDINGELEMENT","NumberOfRiser:i NumberOfTreads:i RiserHeight:LENGTH TreadLength:LENGTH"],"IFCSTAIRFLIGHTTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCSTRUCTURALACTION":["IFCSTRUCTURALACTIVITY","DestabilizingLoad:b CausedBy:x",1],"IFCSTRUCTURALACTIVITY":["IFCPRODUCT","AppliedLoad:x GlobalOrLocal:e",1],"IFCSTRUCTURALANALYSISMODEL":["IFCSYSTEM","PredefinedType:e OrientationOf2DPlane:x LoadedBy:x HasResults:x"],"IFCSTRUCTURALCONNECTION":["IFCSTRUCTURALITEM","AppliedCondition:x",1],"IFCSTRUCTURALCONNECTIONCONDITION":["","Name",1],"IFCSTRUCTURALCURVECONNECTION":["IFCSTRUCTURALCONNECTION",""],"IFCSTRUCTURALCURVEMEMBER":["IFCSTRUCTURALMEMBER","PredefinedType:e"],"IFCSTRUCTURALCURVEMEMBERVARYING":["IFCSTRUCTURALCURVEMEMBER",""],"IFCSTRUCTURALITEM":["IFCPRODUCT","",1],"IFCSTRUCTURALLINEARACTION":["IFCSTRUCTURALACTION","ProjectedOrTrue:e"],"IFCSTRUCTURALLINEARACTIONVARYING":["IFCSTRUCTURALLINEARACTION","VaryingAppliedLoadLocation:x SubsequentAppliedLoads:x"],"IFCSTRUCTURALLOAD":["","Name",1],"IFCSTRUCTURALLOADGROUP":["IFCGROUP","PredefinedType:e ActionType:e ActionSource:e Coefficient:d Purpose"],"IFCSTRUCTURALLOADLINEARFORCE":["IFCSTRUCTURALLOADSTATIC","LinearForceX:LINEARFORCE LinearForceY:LINEARFORCE LinearForceZ:LINEARFORCE LinearMomentX:LINEARMOMENT LinearMomentY:LINEARMOMENT LinearMomentZ:LINEARMOMENT"],"IFCSTRUCTURALLOADPLANARFORCE":["IFCSTRUCTURALLOADSTATIC","PlanarForceX:PLANARFORCE PlanarForceY:PLANARFORCE PlanarForceZ:PLANARFORCE"],"IFCSTRUCTURALLOADSINGLEDISPLACEMENT":["IFCSTRUCTURALLOADSTATIC","DisplacementX:LENGTH DisplacementY:LENGTH DisplacementZ:LENGTH RotationalDisplacementRX:PLANEANGLE RotationalDisplacementRY:PLANEANGLE RotationalDisplacementRZ:PLANEANGLE"],"IFCSTRUCTURALLOADSINGLEDISPLACEMENTDISTORTION":["IFCSTRUCTURALLOADSINGLEDISPLACEMENT","Distortion:CURVATURE"],"IFCSTRUCTURALLOADSINGLEFORCE":["IFCSTRUCTURALLOADSTATIC","ForceX:FORCE ForceY:FORCE ForceZ:FORCE MomentX:TORQUE MomentY:TORQUE MomentZ:TORQUE"],"IFCSTRUCTURALLOADSINGLEFORCEWARPING":["IFCSTRUCTURALLOADSINGLEFORCE","WarpingMoment:WARPINGMOMENT"],"IFCSTRUCTURALLOADSTATIC":["IFCSTRUCTURALLOAD","",1],"IFCSTRUCTURALLOADTEMPERATURE":["IFCSTRUCTURALLOADSTATIC","DeltaT_Constant:THERMODYNAMICTEMPERATURE DeltaT_Y:THERMODYNAMICTEMPERATURE DeltaT_Z:THERMODYNAMICTEMPERATURE"],"IFCSTRUCTURALMEMBER":["IFCSTRUCTURALITEM","",1],"IFCSTRUCTURALPLANARACTION":["IFCSTRUCTURALACTION","ProjectedOrTrue:e"],"IFCSTRUCTURALPLANARACTIONVARYING":["IFCSTRUCTURALPLANARACTION","VaryingAppliedLoadLocation:x SubsequentAppliedLoads:x"],"IFCSTRUCTURALPOINTACTION":["IFCSTRUCTURALACTION",""],"IFCSTRUCTURALPOINTCONNECTION":["IFCSTRUCTURALCONNECTION",""],"IFCSTRUCTURALPOINTREACTION":["IFCSTRUCTURALREACTION",""],"IFCSTRUCTURALPROFILEPROPERTIES":["IFCGENERALPROFILEPROPERTIES","TorsionalConstantX:MOMENTOFINERTIA MomentOfInertiaYZ:MOMENTOFINERTIA MomentOfInertiaY:MOMENTOFINERTIA MomentOfInertiaZ:MOMENTOFINERTIA WarpingConstant:WARPINGCONSTANT ShearCentreZ:LENGTH ShearCentreY:LENGTH ShearDeformationAreaZ:AREA ShearDeformationAreaY:AREA MaximumSectionModulusY:SECTIONMODULUS MinimumSectionModulusY:SECTIONMODULUS MaximumSectionModulusZ:SECTIONMODULUS MinimumSectionModulusZ:SECTIONMODULUS TorsionalSectionModulus:SECTIONMODULUS CentreOfGravityInX:LENGTH CentreOfGravityInY:LENGTH"],"IFCSTRUCTURALREACTION":["IFCSTRUCTURALACTIVITY","",1],"IFCSTRUCTURALRESULTGROUP":["IFCGROUP","TheoryType:e ResultForLoadGroup:x IsLinear:b"],"IFCSTRUCTURALSTEELPROFILEPROPERTIES":["IFCSTRUCTURALPROFILEPROPERTIES","ShearAreaZ:AREA ShearAreaY:AREA PlasticShapeFactorY:d PlasticShapeFactorZ:d"],"IFCSTRUCTURALSURFACECONNECTION":["IFCSTRUCTURALCONNECTION",""],"IFCSTRUCTURALSURFACEMEMBER":["IFCSTRUCTURALMEMBER","PredefinedType:e Thickness:LENGTH"],"IFCSTRUCTURALSURFACEMEMBERVARYING":["IFCSTRUCTURALSURFACEMEMBER","SubsequentThickness:x VaryingThicknessLocation:x"],"IFCSTRUCTUREDDIMENSIONCALLOUT":["IFCDRAUGHTINGCALLOUT",""],"IFCSTYLEDITEM":["IFCREPRESENTATIONITEM","Item:x Styles:x Name"],"IFCSTYLEDREPRESENTATION":["IFCSTYLEMODEL",""],"IFCSTYLEMODEL":["IFCREPRESENTATION","",1],"IFCSUBCONTRACTRESOURCE":["IFCCONSTRUCTIONRESOURCE","SubContractor:x JobDescription"],"IFCSUBEDGE":["IFCEDGE","ParentEdge:x"],"IFCSURFACE":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCSURFACECURVESWEPTAREASOLID":["IFCSWEPTAREASOLID","Directrix:x StartParam:d EndParam:d ReferenceSurface:x"],"IFCSURFACEOFLINEAREXTRUSION":["IFCSWEPTSURFACE","ExtrudedDirection:x Depth:LENGTH"],"IFCSURFACEOFREVOLUTION":["IFCSWEPTSURFACE","AxisPosition:x"],"IFCSURFACESTYLE":["IFCPRESENTATIONSTYLE","Side:e Styles:x"],"IFCSURFACESTYLELIGHTING":["","DiffuseTransmissionColour:x DiffuseReflectionColour:x TransmissionColour:x ReflectanceColour:x"],"IFCSURFACESTYLEREFRACTION":["","RefractionIndex:d DispersionFactor:d"],"IFCSURFACESTYLERENDERING":["IFCSURFACESTYLESHADING","Transparency:d DiffuseColour:x TransmissionColour:x DiffuseTransmissionColour:x ReflectionColour:x SpecularColour:x SpecularHighlight:x ReflectanceMethod:e"],"IFCSURFACESTYLESHADING":["","SurfaceColour:x"],"IFCSURFACESTYLEWITHTEXTURES":["","Textures:x"],"IFCSURFACETEXTURE":["","RepeatS:b RepeatT:b TextureType:e TextureTransform:x",1],"IFCSWEPTAREASOLID":["IFCSOLIDMODEL","SweptArea:x Position:x",1],"IFCSWEPTDISKSOLID":["IFCSOLIDMODEL","Directrix:x Radius:LENGTH InnerRadius:LENGTH StartParam:d EndParam:d"],"IFCSWEPTSURFACE":["IFCSURFACE","SweptCurve:x Position:x",1],"IFCSWITCHINGDEVICETYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCSYMBOLSTYLE":["IFCPRESENTATIONSTYLE","StyleOfSymbol:x"],"IFCSYSTEM":["IFCGROUP",""],"IFCSYSTEMFURNITUREELEMENTTYPE":["IFCFURNISHINGELEMENTTYPE",""],"IFCTABLE":["","Name Rows:x"],"IFCTABLEROW":["","RowCells:x IsHeading:b"],"IFCTANKTYPE":["IFCFLOWSTORAGEDEVICETYPE","PredefinedType:e"],"IFCTASK":["IFCPROCESS","TaskId Status WorkMethod IsMilestone:b Priority:i"],"IFCTELECOMADDRESS":["IFCADDRESS","TelephoneNumbers:x FacsimileNumbers:x PagerNumber ElectronicMailAddresses:x WWWHomePageURL"],"IFCTENDON":["IFCREINFORCINGELEMENT","PredefinedType:e NominalDiameter:LENGTH CrossSectionArea:AREA TensionForce:FORCE PreStress:PRESSURE FrictionCoefficient:d AnchorageSlip:LENGTH MinCurvatureRadius:LENGTH"],"IFCTENDONANCHOR":["IFCREINFORCINGELEMENT",""],"IFCTERMINATORSYMBOL":["IFCANNOTATIONSYMBOLOCCURRENCE","AnnotatedCurve:x"],"IFCTEXTLITERAL":["IFCGEOMETRICREPRESENTATIONITEM","Literal Placement:x Path:e"],"IFCTEXTLITERALWITHEXTENT":["IFCTEXTLITERAL","Extent:x BoxAlignment"],"IFCTEXTSTYLE":["IFCPRESENTATIONSTYLE","TextCharacterAppearance:x TextStyle:x TextFontStyle:x"],"IFCTEXTSTYLEFONTMODEL":["IFCPREDEFINEDTEXTFONT","FontFamily:x FontStyle FontVariant FontWeight FontSize:x"],"IFCTEXTSTYLEFORDEFINEDFONT":["","Colour:x BackgroundColour:x"],"IFCTEXTSTYLETEXTMODEL":["","TextIndent:x TextAlign TextDecoration LetterSpacing:x WordSpacing:x TextTransform LineHeight:x"],"IFCTEXTSTYLEWITHBOXCHARACTERISTICS":["","BoxHeight:LENGTH BoxWidth:LENGTH BoxSlantAngle:PLANEANGLE BoxRotateAngle:PLANEANGLE CharacterSpacing:x"],"IFCTEXTURECOORDINATE":["","",1],"IFCTEXTURECOORDINATEGENERATOR":["IFCTEXTURECOORDINATE","Mode Parameter:x"],"IFCTEXTUREMAP":["IFCTEXTURECOORDINATE","TextureMaps:x"],"IFCTEXTUREVERTEX":["","Coordinates:x"],"IFCTHERMALMATERIALPROPERTIES":["IFCMATERIALPROPERTIES","SpecificHeatCapacity:SPECIFICHEATCAPACITY BoilingPoint:THERMODYNAMICTEMPERATURE FreezingPoint:THERMODYNAMICTEMPERATURE ThermalConductivity:THERMALCONDUCTIVITY"],"IFCTIMESERIES":["","Name Description StartTime:x EndTime:x TimeSeriesDataType:e DataOrigin:e UserDefinedDataOrigin Unit:x",1],"IFCTIMESERIESREFERENCERELATIONSHIP":["","ReferencedTimeSeries:x TimeSeriesReferences:x"],"IFCTIMESERIESSCHEDULE":["IFCCONTROL","ApplicableDates:x TimeSeriesScheduleType:e TimeSeries:x"],"IFCTIMESERIESVALUE":["","ListValues:x"],"IFCTOPOLOGICALREPRESENTATIONITEM":["IFCREPRESENTATIONITEM","",1],"IFCTOPOLOGYREPRESENTATION":["IFCSHAPEMODEL",""],"IFCTRANSFORMERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCTRANSPORTELEMENT":["IFCELEMENT","OperationType:e CapacityByWeight:MASS CapacityByNumber:d"],"IFCTRANSPORTELEMENTTYPE":["IFCELEMENTTYPE","PredefinedType:e"],"IFCTRAPEZIUMPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","BottomXDim:LENGTH TopXDim:LENGTH YDim:LENGTH TopXOffset:LENGTH"],"IFCTRIMMEDCURVE":["IFCBOUNDEDCURVE","BasisCurve:x Trim1:x Trim2:x SenseAgreement:b MasterRepresentation:e"],"IFCTSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH FlangeWidth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH FlangeEdgeRadius:LENGTH WebEdgeRadius:LENGTH WebSlope:PLANEANGLE FlangeSlope:PLANEANGLE CentreOfGravityInY:LENGTH"],"IFCTUBEBUNDLETYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCTWODIRECTIONREPEATFACTOR":["IFCONEDIRECTIONREPEATFACTOR","SecondRepeatFactor:x"],"IFCTYPEOBJECT":["IFCOBJECTDEFINITION","ApplicableOccurrence HasPropertySets:x"],"IFCTYPEPRODUCT":["IFCTYPEOBJECT","RepresentationMaps:x Tag"],"IFCUNITARYEQUIPMENTTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCUNITASSIGNMENT":["","Units:x"],"IFCUSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH FlangeWidth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH EdgeRadius:LENGTH FlangeSlope:PLANEANGLE CentreOfGravityInX:LENGTH"],"IFCVALVETYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCVECTOR":["IFCGEOMETRICREPRESENTATIONITEM","Orientation:x Magnitude:LENGTH"],"IFCVERTEX":["IFCTOPOLOGICALREPRESENTATIONITEM",""],"IFCVERTEXBASEDTEXTUREMAP":["","TextureVertices:x TexturePoints:x"],"IFCVERTEXLOOP":["IFCLOOP","LoopVertex:x"],"IFCVERTEXPOINT":["IFCVERTEX","VertexGeometry:x"],"IFCVIBRATIONISOLATORTYPE":["IFCDISCRETEACCESSORYTYPE","PredefinedType:e"],"IFCVIRTUALELEMENT":["IFCELEMENT",""],"IFCVIRTUALGRIDINTERSECTION":["","IntersectingAxes:x OffsetDistances:x"],"IFCWALL":["IFCBUILDINGELEMENT",""],"IFCWALLSTANDARDCASE":["IFCWALL",""],"IFCWALLTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCWASTETERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCWATERPROPERTIES":["IFCMATERIALPROPERTIES","IsPotable:b Hardness:d AlkalinityConcentration:d AcidityConcentration:d ImpuritiesContent:d PHLevel:PH DissolvedSolidsContent:d"],"IFCWINDOW":["IFCBUILDINGELEMENT","OverallHeight:LENGTH OverallWidth:LENGTH"],"IFCWINDOWLININGPROPERTIES":["IFCPROPERTYSETDEFINITION","LiningDepth:=IFCPOSITIVELENGTHMEASURE LiningThickness:=IFCPOSITIVELENGTHMEASURE TransomThickness:=IFCPOSITIVELENGTHMEASURE MullionThickness:=IFCPOSITIVELENGTHMEASURE FirstTransomOffset:=IFCNORMALISEDRATIOMEASURE SecondTransomOffset:=IFCNORMALISEDRATIOMEASURE FirstMullionOffset:=IFCNORMALISEDRATIOMEASURE SecondMullionOffset:=IFCNORMALISEDRATIOMEASURE ShapeAspectStyle:x"],"IFCWINDOWPANELPROPERTIES":["IFCPROPERTYSETDEFINITION","OperationType:=IFCWINDOWPANELOPERATIONENUM PanelPosition:=IFCWINDOWPANELPOSITIONENUM FrameDepth:=IFCPOSITIVELENGTHMEASURE FrameThickness:=IFCPOSITIVELENGTHMEASURE ShapeAspectStyle:x"],"IFCWINDOWSTYLE":["IFCTYPEPRODUCT","ConstructionType:e OperationType:e ParameterTakesPrecedence:b Sizeable:b"],"IFCWORKCONTROL":["IFCCONTROL","Identifier CreationDate:x Creators:x Purpose Duration:TIME TotalFloat:TIME StartTime:x FinishTime:x WorkControlType:e UserDefinedControlType",1],"IFCWORKPLAN":["IFCWORKCONTROL",""],"IFCWORKSCHEDULE":["IFCWORKCONTROL",""],"IFCZONE":["IFCGROUP",""],"IFCZSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH FlangeWidth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH EdgeRadius:LENGTH"]},"IFC4":{"IFCACTIONREQUEST":["IFCCONTROL","PredefinedType:e Status LongDescription"],"IFCACTOR":["IFCOBJECT","TheActor:x"],"IFCACTORROLE":["","Role:e UserDefinedRole Description"],"IFCACTUATOR":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCACTUATORTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCADDRESS":["","Purpose:e Description UserDefinedPurpose",1],"IFCADVANCEDBREP":["IFCMANIFOLDSOLIDBREP",""],"IFCADVANCEDBREPWITHVOIDS":["IFCADVANCEDBREP","Voids:x"],"IFCADVANCEDFACE":["IFCFACESURFACE",""],"IFCAIRTERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCAIRTERMINALBOX":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCAIRTERMINALBOXTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCAIRTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCAIRTOAIRHEATRECOVERY":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCAIRTOAIRHEATRECOVERYTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCALARM":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCALARMTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCANNOTATION":["IFCPRODUCT",""],"IFCANNOTATIONFILLAREA":["IFCGEOMETRICREPRESENTATIONITEM","OuterBoundary:x InnerBoundaries:x"],"IFCAPPLICATION":["","ApplicationDeveloper:x Version ApplicationFullName ApplicationIdentifier"],"IFCAPPLIEDVALUE":["","Name Description AppliedValue:x UnitBasis:x ApplicableDate FixedUntilDate Category Condition ArithmeticOperator:e Components:x"],"IFCAPPROVAL":["","Identifier Name Description TimeOfApproval Status Level Qualifier RequestingApproval:x GivingApproval:x"],"IFCAPPROVALRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingApproval:x RelatedApprovals:x"],"IFCARBITRARYCLOSEDPROFILEDEF":["IFCPROFILEDEF","OuterCurve:x"],"IFCARBITRARYOPENPROFILEDEF":["IFCPROFILEDEF","Curve:x"],"IFCARBITRARYPROFILEDEFWITHVOIDS":["IFCARBITRARYCLOSEDPROFILEDEF","InnerCurves:x"],"IFCASSET":["IFCGROUP","Identification OriginalValue:x CurrentValue:x TotalReplacementCost:x Owner:x User:x ResponsiblePerson:x IncorporationDate DepreciatedValue:x"],"IFCASYMMETRICISHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","BottomFlangeWidth:LENGTH OverallDepth:LENGTH WebThickness:LENGTH BottomFlangeThickness:LENGTH BottomFlangeFilletRadius:LENGTH TopFlangeWidth:LENGTH TopFlangeThickness:LENGTH TopFlangeFilletRadius:LENGTH BottomFlangeEdgeRadius:LENGTH BottomFlangeSlope:PLANEANGLE TopFlangeEdgeRadius:LENGTH TopFlangeSlope:PLANEANGLE"],"IFCAUDIOVISUALAPPLIANCE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCAUDIOVISUALAPPLIANCETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCAXIS1PLACEMENT":["IFCPLACEMENT","Axis:x"],"IFCAXIS2PLACEMENT2D":["IFCPLACEMENT","RefDirection:x"],"IFCAXIS2PLACEMENT3D":["IFCPLACEMENT","Axis:x RefDirection:x"],"IFCBEAM":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCBEAMSTANDARDCASE":["IFCBEAM",""],"IFCBEAMTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCBLOBTEXTURE":["IFCSURFACETEXTURE","RasterFormat RasterCode:x"],"IFCBLOCK":["IFCCSGPRIMITIVE3D","XLength:LENGTH YLength:LENGTH ZLength:LENGTH"],"IFCBOILER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCBOILERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCBOOLEANCLIPPINGRESULT":["IFCBOOLEANRESULT",""],"IFCBOOLEANRESULT":["IFCGEOMETRICREPRESENTATIONITEM","Operator:e FirstOperand:x SecondOperand:x"],"IFCBOUNDARYCONDITION":["","Name",1],"IFCBOUNDARYCURVE":["IFCCOMPOSITECURVEONSURFACE",""],"IFCBOUNDARYEDGECONDITION":["IFCBOUNDARYCONDITION","TranslationalStiffnessByLengthX:x TranslationalStiffnessByLengthY:x TranslationalStiffnessByLengthZ:x RotationalStiffnessByLengthX:x RotationalStiffnessByLengthY:x RotationalStiffnessByLengthZ:x"],"IFCBOUNDARYFACECONDITION":["IFCBOUNDARYCONDITION","TranslationalStiffnessByAreaX:x TranslationalStiffnessByAreaY:x TranslationalStiffnessByAreaZ:x"],"IFCBOUNDARYNODECONDITION":["IFCBOUNDARYCONDITION","TranslationalStiffnessX:x TranslationalStiffnessY:x TranslationalStiffnessZ:x RotationalStiffnessX:x RotationalStiffnessY:x RotationalStiffnessZ:x"],"IFCBOUNDARYNODECONDITIONWARPING":["IFCBOUNDARYNODECONDITION","WarpingStiffness:x"],"IFCBOUNDEDCURVE":["IFCCURVE","",1],"IFCBOUNDEDSURFACE":["IFCSURFACE","",1],"IFCBOUNDINGBOX":["IFCGEOMETRICREPRESENTATIONITEM","Corner:x XDim:LENGTH YDim:LENGTH ZDim:LENGTH"],"IFCBOXEDHALFSPACE":["IFCHALFSPACESOLID","Enclosure:x"],"IFCBSPLINECURVE":["IFCBOUNDEDCURVE","Degree:i ControlPointsList:x CurveForm:e ClosedCurve:l SelfIntersect:l",1],"IFCBSPLINECURVEWITHKNOTS":["IFCBSPLINECURVE","KnotMultiplicities:x Knots:x KnotSpec:e"],"IFCBSPLINESURFACE":["IFCBOUNDEDSURFACE","UDegree:i VDegree:i ControlPointsList:x SurfaceForm:e UClosed:l VClosed:l SelfIntersect:l",1],"IFCBSPLINESURFACEWITHKNOTS":["IFCBSPLINESURFACE","UMultiplicities:x VMultiplicities:x UKnots:x VKnots:x KnotSpec:e"],"IFCBUILDING":["IFCSPATIALSTRUCTUREELEMENT","ElevationOfRefHeight:LENGTH ElevationOfTerrain:LENGTH BuildingAddress:x"],"IFCBUILDINGELEMENT":["IFCELEMENT","",1],"IFCBUILDINGELEMENTPART":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCBUILDINGELEMENTPARTTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCBUILDINGELEMENTPROXY":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCBUILDINGELEMENTPROXYTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCBUILDINGELEMENTTYPE":["IFCELEMENTTYPE","",1],"IFCBUILDINGSTOREY":["IFCSPATIALSTRUCTUREELEMENT","Elevation:LENGTH"],"IFCBUILDINGSYSTEM":["IFCSYSTEM","PredefinedType:e LongName"],"IFCBURNER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCBURNERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCABLECARRIERFITTING":["IFCFLOWFITTING","PredefinedType:e"],"IFCCABLECARRIERFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCCABLECARRIERSEGMENT":["IFCFLOWSEGMENT","PredefinedType:e"],"IFCCABLECARRIERSEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCCABLEFITTING":["IFCFLOWFITTING","PredefinedType:e"],"IFCCABLEFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCCABLESEGMENT":["IFCFLOWSEGMENT","PredefinedType:e"],"IFCCABLESEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCCARTESIANPOINT":["IFCPOINT","Coordinates:x"],"IFCCARTESIANPOINTLIST":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCCARTESIANPOINTLIST2D":["IFCCARTESIANPOINTLIST","CoordList:x"],"IFCCARTESIANPOINTLIST3D":["IFCCARTESIANPOINTLIST","CoordList:x"],"IFCCARTESIANTRANSFORMATIONOPERATOR":["IFCGEOMETRICREPRESENTATIONITEM","Axis1:x Axis2:x LocalOrigin:x Scale:d",1],"IFCCARTESIANTRANSFORMATIONOPERATOR2D":["IFCCARTESIANTRANSFORMATIONOPERATOR",""],"IFCCARTESIANTRANSFORMATIONOPERATOR2DNONUNIFORM":["IFCCARTESIANTRANSFORMATIONOPERATOR2D","Scale2:d"],"IFCCARTESIANTRANSFORMATIONOPERATOR3D":["IFCCARTESIANTRANSFORMATIONOPERATOR","Axis3:x"],"IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM":["IFCCARTESIANTRANSFORMATIONOPERATOR3D","Scale2:d Scale3:d"],"IFCCENTERLINEPROFILEDEF":["IFCARBITRARYOPENPROFILEDEF","Thickness:LENGTH"],"IFCCHILLER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCHILLERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCHIMNEY":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCCHIMNEYTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCCIRCLE":["IFCCONIC","Radius:LENGTH"],"IFCCIRCLEHOLLOWPROFILEDEF":["IFCCIRCLEPROFILEDEF","WallThickness:LENGTH"],"IFCCIRCLEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Radius:LENGTH"],"IFCCIVILELEMENT":["IFCELEMENT",""],"IFCCIVILELEMENTTYPE":["IFCELEMENTTYPE",""],"IFCCLASSIFICATION":["IFCEXTERNALINFORMATION","Source Edition EditionDate Name Description Location ReferenceTokens:x"],"IFCCLASSIFICATIONREFERENCE":["IFCEXTERNALREFERENCE","ReferencedSource:x Description Sort"],"IFCCLOSEDSHELL":["IFCCONNECTEDFACESET",""],"IFCCOIL":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCOILTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCOLOURRGB":["IFCCOLOURSPECIFICATION","Red:d Green:d Blue:d"],"IFCCOLOURRGBLIST":["IFCPRESENTATIONITEM","ColourList:x"],"IFCCOLOURSPECIFICATION":["IFCPRESENTATIONITEM","Name",1],"IFCCOLUMN":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCCOLUMNSTANDARDCASE":["IFCCOLUMN",""],"IFCCOLUMNTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCCOMMUNICATIONSAPPLIANCE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCCOMMUNICATIONSAPPLIANCETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCCOMPLEXPROPERTY":["IFCPROPERTY","UsageName HasProperties:x"],"IFCCOMPLEXPROPERTYTEMPLATE":["IFCPROPERTYTEMPLATE","UsageName TemplateType:e HasPropertyTemplates:x"],"IFCCOMPOSITECURVE":["IFCBOUNDEDCURVE","Segments:x SelfIntersect:l"],"IFCCOMPOSITECURVEONSURFACE":["IFCCOMPOSITECURVE",""],"IFCCOMPOSITECURVESEGMENT":["IFCGEOMETRICREPRESENTATIONITEM","Transition:e SameSense:b ParentCurve:x"],"IFCCOMPOSITEPROFILEDEF":["IFCPROFILEDEF","Profiles:x Label"],"IFCCOMPRESSOR":["IFCFLOWMOVINGDEVICE","PredefinedType:e"],"IFCCOMPRESSORTYPE":["IFCFLOWMOVINGDEVICETYPE","PredefinedType:e"],"IFCCONDENSER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCONDENSERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCONIC":["IFCCURVE","Position:x",1],"IFCCONNECTEDFACESET":["IFCTOPOLOGICALREPRESENTATIONITEM","CfsFaces:x"],"IFCCONNECTIONCURVEGEOMETRY":["IFCCONNECTIONGEOMETRY","CurveOnRelatingElement:x CurveOnRelatedElement:x"],"IFCCONNECTIONGEOMETRY":["","",1],"IFCCONNECTIONPOINTECCENTRICITY":["IFCCONNECTIONPOINTGEOMETRY","EccentricityInX:LENGTH EccentricityInY:LENGTH EccentricityInZ:LENGTH"],"IFCCONNECTIONPOINTGEOMETRY":["IFCCONNECTIONGEOMETRY","PointOnRelatingElement:x PointOnRelatedElement:x"],"IFCCONNECTIONSURFACEGEOMETRY":["IFCCONNECTIONGEOMETRY","SurfaceOnRelatingElement:x SurfaceOnRelatedElement:x"],"IFCCONNECTIONVOLUMEGEOMETRY":["IFCCONNECTIONGEOMETRY","VolumeOnRelatingElement:x VolumeOnRelatedElement:x"],"IFCCONSTRAINT":["","Name Description ConstraintGrade:e ConstraintSource CreatingActor:x CreationTime UserDefinedGrade",1],"IFCCONSTRUCTIONEQUIPMENTRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCCONSTRUCTIONEQUIPMENTRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCCONSTRUCTIONMATERIALRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCCONSTRUCTIONMATERIALRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCCONSTRUCTIONPRODUCTRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCCONSTRUCTIONPRODUCTRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCCONSTRUCTIONRESOURCE":["IFCRESOURCE","Usage:x BaseCosts:x BaseQuantity:x",1],"IFCCONSTRUCTIONRESOURCETYPE":["IFCTYPERESOURCE","BaseCosts:x BaseQuantity:x",1],"IFCCONTEXT":["IFCOBJECTDEFINITION","ObjectType LongName Phase RepresentationContexts:x UnitsInContext:x",1],"IFCCONTEXTDEPENDENTUNIT":["IFCNAMEDUNIT","Name"],"IFCCONTROL":["IFCOBJECT","Identification",1],"IFCCONTROLLER":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCCONTROLLERTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCCONVERSIONBASEDUNIT":["IFCNAMEDUNIT","Name ConversionFactor:x"],"IFCCONVERSIONBASEDUNITWITHOFFSET":["IFCCONVERSIONBASEDUNIT","ConversionOffset:d"],"IFCCOOLEDBEAM":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCOOLEDBEAMTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCOOLINGTOWER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCOOLINGTOWERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCOORDINATEOPERATION":["","SourceCRS:x TargetCRS:x",1],"IFCCOORDINATEREFERENCESYSTEM":["","Name Description GeodeticDatum VerticalDatum",1],"IFCCOSTITEM":["IFCCONTROL","PredefinedType:e CostValues:x CostQuantities:x"],"IFCCOSTSCHEDULE":["IFCCONTROL","PredefinedType:e Status SubmittedOn UpdateDate"],"IFCCOSTVALUE":["IFCAPPLIEDVALUE",""],"IFCCOVERING":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCCOVERINGTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCCREWRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCCREWRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCCSGPRIMITIVE3D":["IFCGEOMETRICREPRESENTATIONITEM","Position:x",1],"IFCCSGSOLID":["IFCSOLIDMODEL","TreeRootExpression:x"],"IFCCSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH Width:LENGTH WallThickness:LENGTH Girth:LENGTH InternalFilletRadius:LENGTH"],"IFCCURRENCYRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingMonetaryUnit:x RelatedMonetaryUnit:x ExchangeRate:d RateDateTime RateSource:x"],"IFCCURTAINWALL":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCCURTAINWALLTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCCURVE":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCCURVEBOUNDEDPLANE":["IFCBOUNDEDSURFACE","BasisSurface:x OuterBoundary:x InnerBoundaries:x"],"IFCCURVEBOUNDEDSURFACE":["IFCBOUNDEDSURFACE","BasisSurface:x Boundaries:x ImplicitOuter:b"],"IFCCURVESTYLE":["IFCPRESENTATIONSTYLE","CurveFont:x CurveWidth:x CurveColour:x ModelOrDraughting:b"],"IFCCURVESTYLEFONT":["IFCPRESENTATIONITEM","Name PatternList:x"],"IFCCURVESTYLEFONTANDSCALING":["IFCPRESENTATIONITEM","Name CurveFont:x CurveFontScaling:d"],"IFCCURVESTYLEFONTPATTERN":["IFCPRESENTATIONITEM","VisibleSegmentLength:LENGTH InvisibleSegmentLength:LENGTH"],"IFCCYLINDRICALSURFACE":["IFCELEMENTARYSURFACE","Radius:LENGTH"],"IFCDAMPER":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCDAMPERTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCDERIVEDPROFILEDEF":["IFCPROFILEDEF","ParentProfile:x Operator:x Label"],"IFCDERIVEDUNIT":["","Elements:x UnitType:e UserDefinedType"],"IFCDERIVEDUNITELEMENT":["","Unit:x Exponent:i"],"IFCDIMENSIONALEXPONENTS":["","LengthExponent:i MassExponent:i TimeExponent:i ElectricCurrentExponent:i ThermodynamicTemperatureExponent:i AmountOfSubstanceExponent:i LuminousIntensityExponent:i"],"IFCDIRECTION":["IFCGEOMETRICREPRESENTATIONITEM","DirectionRatios:x"],"IFCDISCRETEACCESSORY":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCDISCRETEACCESSORYTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCDISTRIBUTIONCHAMBERELEMENT":["IFCDISTRIBUTIONFLOWELEMENT","PredefinedType:e"],"IFCDISTRIBUTIONCHAMBERELEMENTTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","PredefinedType:e"],"IFCDISTRIBUTIONCIRCUIT":["IFCDISTRIBUTIONSYSTEM",""],"IFCDISTRIBUTIONCONTROLELEMENT":["IFCDISTRIBUTIONELEMENT",""],"IFCDISTRIBUTIONCONTROLELEMENTTYPE":["IFCDISTRIBUTIONELEMENTTYPE","",1],"IFCDISTRIBUTIONELEMENT":["IFCELEMENT",""],"IFCDISTRIBUTIONELEMENTTYPE":["IFCELEMENTTYPE",""],"IFCDISTRIBUTIONFLOWELEMENT":["IFCDISTRIBUTIONELEMENT",""],"IFCDISTRIBUTIONFLOWELEMENTTYPE":["IFCDISTRIBUTIONELEMENTTYPE","",1],"IFCDISTRIBUTIONPORT":["IFCPORT","FlowDirection:e PredefinedType:e SystemType:e"],"IFCDISTRIBUTIONSYSTEM":["IFCSYSTEM","LongName PredefinedType:e"],"IFCDOCUMENTINFORMATION":["IFCEXTERNALINFORMATION","Identification Name Description Location Purpose IntendedUse Scope Revision DocumentOwner:x Editors:x CreationTime LastRevisionTime ElectronicFormat ValidFrom ValidUntil Confidentiality:e Status:e"],"IFCDOCUMENTINFORMATIONRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingDocument:x RelatedDocuments:x RelationshipType"],"IFCDOCUMENTREFERENCE":["IFCEXTERNALREFERENCE","Description ReferencedDocument:x"],"IFCDOOR":["IFCBUILDINGELEMENT","OverallHeight:LENGTH OverallWidth:LENGTH PredefinedType:e OperationType:e UserDefinedOperationType"],"IFCDOORLININGPROPERTIES":["IFCPREDEFINEDPROPERTYSET","LiningDepth:=IFCPOSITIVELENGTHMEASURE LiningThickness:=IFCNONNEGATIVELENGTHMEASURE ThresholdDepth:=IFCPOSITIVELENGTHMEASURE ThresholdThickness:=IFCNONNEGATIVELENGTHMEASURE TransomThickness:=IFCNONNEGATIVELENGTHMEASURE TransomOffset:=IFCLENGTHMEASURE LiningOffset:=IFCLENGTHMEASURE ThresholdOffset:=IFCLENGTHMEASURE CasingThickness:=IFCPOSITIVELENGTHMEASURE CasingDepth:=IFCPOSITIVELENGTHMEASURE ShapeAspectStyle:x LiningToPanelOffsetX:=IFCLENGTHMEASURE LiningToPanelOffsetY:=IFCLENGTHMEASURE"],"IFCDOORPANELPROPERTIES":["IFCPREDEFINEDPROPERTYSET","PanelDepth:=IFCPOSITIVELENGTHMEASURE PanelOperation:=IFCDOORPANELOPERATIONENUM PanelWidth:=IFCNORMALISEDRATIOMEASURE PanelPosition:=IFCDOORPANELPOSITIONENUM ShapeAspectStyle:x"],"IFCDOORSTANDARDCASE":["IFCDOOR",""],"IFCDOORSTYLE":["IFCTYPEPRODUCT","OperationType:e ConstructionType:e ParameterTakesPrecedence:b Sizeable:b"],"IFCDOORTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e OperationType:e ParameterTakesPrecedence:b UserDefinedOperationType"],"IFCDRAUGHTINGPREDEFINEDCOLOUR":["IFCPREDEFINEDCOLOUR",""],"IFCDRAUGHTINGPREDEFINEDCURVEFONT":["IFCPREDEFINEDCURVEFONT",""],"IFCDUCTFITTING":["IFCFLOWFITTING","PredefinedType:e"],"IFCDUCTFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCDUCTSEGMENT":["IFCFLOWSEGMENT","PredefinedType:e"],"IFCDUCTSEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCDUCTSILENCER":["IFCFLOWTREATMENTDEVICE","PredefinedType:e"],"IFCDUCTSILENCERTYPE":["IFCFLOWTREATMENTDEVICETYPE","PredefinedType:e"],"IFCEDGE":["IFCTOPOLOGICALREPRESENTATIONITEM","EdgeStart:x EdgeEnd:x"],"IFCEDGECURVE":["IFCEDGE","EdgeGeometry:x SameSense:b"],"IFCEDGELOOP":["IFCLOOP","EdgeList:x"],"IFCELECTRICAPPLIANCE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCELECTRICAPPLIANCETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCELECTRICDISTRIBUTIONBOARD":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCELECTRICDISTRIBUTIONBOARDTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCELECTRICFLOWSTORAGEDEVICE":["IFCFLOWSTORAGEDEVICE","PredefinedType:e"],"IFCELECTRICFLOWSTORAGEDEVICETYPE":["IFCFLOWSTORAGEDEVICETYPE","PredefinedType:e"],"IFCELECTRICGENERATOR":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCELECTRICGENERATORTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCELECTRICMOTOR":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCELECTRICMOTORTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCELECTRICTIMECONTROL":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCELECTRICTIMECONTROLTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCELEMENT":["IFCPRODUCT","Tag",1],"IFCELEMENTARYSURFACE":["IFCSURFACE","Position:x",1],"IFCELEMENTASSEMBLY":["IFCELEMENT","AssemblyPlace:e PredefinedType:e"],"IFCELEMENTASSEMBLYTYPE":["IFCELEMENTTYPE","PredefinedType:e"],"IFCELEMENTCOMPONENT":["IFCELEMENT","",1],"IFCELEMENTCOMPONENTTYPE":["IFCELEMENTTYPE","",1],"IFCELEMENTQUANTITY":["IFCQUANTITYSET","MethodOfMeasurement:=IFCLABEL Quantities:x"],"IFCELEMENTTYPE":["IFCTYPEPRODUCT","ElementType",1],"IFCELLIPSE":["IFCCONIC","SemiAxis1:LENGTH SemiAxis2:LENGTH"],"IFCELLIPSEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","SemiAxis1:LENGTH SemiAxis2:LENGTH"],"IFCENERGYCONVERSIONDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCENERGYCONVERSIONDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCENGINE":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCENGINETYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCEVAPORATIVECOOLER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCEVAPORATIVECOOLERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCEVAPORATOR":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCEVAPORATORTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCEVENT":["IFCPROCESS","PredefinedType:e EventTriggerType:e UserDefinedEventTriggerType EventOccurenceTime:x"],"IFCEVENTTIME":["IFCSCHEDULINGTIME","ActualDate EarlyDate LateDate ScheduleDate"],"IFCEVENTTYPE":["IFCTYPEPROCESS","PredefinedType:e EventTriggerType:e UserDefinedEventTriggerType"],"IFCEXTENDEDPROPERTIES":["IFCPROPERTYABSTRACTION","Name Description Properties:x",1],"IFCEXTERNALINFORMATION":["","",1],"IFCEXTERNALLYDEFINEDHATCHSTYLE":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALLYDEFINEDSURFACESTYLE":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALLYDEFINEDTEXTFONT":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALREFERENCE":["","Location Identification Name",1],"IFCEXTERNALREFERENCERELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingReference:x RelatedResourceObjects:x"],"IFCEXTERNALSPATIALELEMENT":["IFCEXTERNALSPATIALSTRUCTUREELEMENT","PredefinedType:e"],"IFCEXTERNALSPATIALSTRUCTUREELEMENT":["IFCSPATIALELEMENT","",1],"IFCEXTRUDEDAREASOLID":["IFCSWEPTAREASOLID","ExtrudedDirection:x Depth:LENGTH"],"IFCEXTRUDEDAREASOLIDTAPERED":["IFCEXTRUDEDAREASOLID","EndSweptArea:x"],"IFCFACE":["IFCTOPOLOGICALREPRESENTATIONITEM","Bounds:x"],"IFCFACEBASEDSURFACEMODEL":["IFCGEOMETRICREPRESENTATIONITEM","FbsmFaces:x"],"IFCFACEBOUND":["IFCTOPOLOGICALREPRESENTATIONITEM","Bound:x Orientation:b"],"IFCFACEOUTERBOUND":["IFCFACEBOUND",""],"IFCFACESURFACE":["IFCFACE","FaceSurface:x SameSense:b"],"IFCFACETEDBREP":["IFCMANIFOLDSOLIDBREP",""],"IFCFACETEDBREPWITHVOIDS":["IFCFACETEDBREP","Voids:x"],"IFCFAILURECONNECTIONCONDITION":["IFCSTRUCTURALCONNECTIONCONDITION","TensionFailureX:FORCE TensionFailureY:FORCE TensionFailureZ:FORCE CompressionFailureX:FORCE CompressionFailureY:FORCE CompressionFailureZ:FORCE"],"IFCFAN":["IFCFLOWMOVINGDEVICE","PredefinedType:e"],"IFCFANTYPE":["IFCFLOWMOVINGDEVICETYPE","PredefinedType:e"],"IFCFASTENER":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCFASTENERTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCFEATUREELEMENT":["IFCELEMENT","",1],"IFCFEATUREELEMENTADDITION":["IFCFEATUREELEMENT","",1],"IFCFEATUREELEMENTSUBTRACTION":["IFCFEATUREELEMENT","",1],"IFCFILLAREASTYLE":["IFCPRESENTATIONSTYLE","FillStyles:x ModelorDraughting:b"],"IFCFILLAREASTYLEHATCHING":["IFCGEOMETRICREPRESENTATIONITEM","HatchLineAppearance:x StartOfNextHatchLine:x PointOfReferenceHatchLine:x PatternStart:x HatchLineAngle:PLANEANGLE"],"IFCFILLAREASTYLETILES":["IFCGEOMETRICREPRESENTATIONITEM","TilingPattern:x Tiles:x TilingScale:d"],"IFCFILTER":["IFCFLOWTREATMENTDEVICE","PredefinedType:e"],"IFCFILTERTYPE":["IFCFLOWTREATMENTDEVICETYPE","PredefinedType:e"],"IFCFIRESUPPRESSIONTERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCFIRESUPPRESSIONTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCFIXEDREFERENCESWEPTAREASOLID":["IFCSWEPTAREASOLID","Directrix:x StartParam:d EndParam:d FixedReference:x"],"IFCFLOWCONTROLLER":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWCONTROLLERTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWFITTING":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWFITTINGTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWINSTRUMENT":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCFLOWINSTRUMENTTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCFLOWMETER":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCFLOWMETERTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCFLOWMOVINGDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWMOVINGDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWSEGMENT":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWSEGMENTTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWSTORAGEDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWSTORAGEDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWTERMINAL":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWTERMINALTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWTREATMENTDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWTREATMENTDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFOOTING":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCFOOTINGTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCFURNISHINGELEMENT":["IFCELEMENT",""],"IFCFURNISHINGELEMENTTYPE":["IFCELEMENTTYPE",""],"IFCFURNITURE":["IFCFURNISHINGELEMENT","PredefinedType:e"],"IFCFURNITURETYPE":["IFCFURNISHINGELEMENTTYPE","AssemblyPlace:e PredefinedType:e"],"IFCGEOGRAPHICELEMENT":["IFCELEMENT","PredefinedType:e"],"IFCGEOGRAPHICELEMENTTYPE":["IFCELEMENTTYPE","PredefinedType:e"],"IFCGEOMETRICCURVESET":["IFCGEOMETRICSET",""],"IFCGEOMETRICREPRESENTATIONCONTEXT":["IFCREPRESENTATIONCONTEXT","CoordinateSpaceDimension:i Precision:d WorldCoordinateSystem:x TrueNorth:x"],"IFCGEOMETRICREPRESENTATIONITEM":["IFCREPRESENTATIONITEM","",1],"IFCGEOMETRICREPRESENTATIONSUBCONTEXT":["IFCGEOMETRICREPRESENTATIONCONTEXT","ParentContext:x TargetScale:d TargetView:e UserDefinedTargetView"],"IFCGEOMETRICSET":["IFCGEOMETRICREPRESENTATIONITEM","Elements:x"],"IFCGRID":["IFCPRODUCT","UAxes:x VAxes:x WAxes:x PredefinedType:e"],"IFCGRIDAXIS":["","AxisTag AxisCurve:x SameSense:b"],"IFCGRIDPLACEMENT":["IFCOBJECTPLACEMENT","PlacementLocation:x PlacementRefDirection:x"],"IFCGROUP":["IFCOBJECT",""],"IFCHALFSPACESOLID":["IFCGEOMETRICREPRESENTATIONITEM","BaseSurface:x AgreementFlag:b"],"IFCHEATEXCHANGER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCHEATEXCHANGERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCHUMIDIFIER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCHUMIDIFIERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCIMAGETEXTURE":["IFCSURFACETEXTURE","URLReference"],"IFCINDEXEDCOLOURMAP":["IFCPRESENTATIONITEM","MappedTo:x Opacity:d Colours:x ColourIndex:x"],"IFCINDEXEDPOLYCURVE":["IFCBOUNDEDCURVE","Points:x Segments:x SelfIntersect:b"],"IFCINDEXEDPOLYGONALFACE":["IFCTESSELLATEDITEM","CoordIndex:x"],"IFCINDEXEDPOLYGONALFACEWITHVOIDS":["IFCINDEXEDPOLYGONALFACE","InnerCoordIndices:x"],"IFCINDEXEDTEXTUREMAP":["IFCTEXTURECOORDINATE","MappedTo:x TexCoords:x",1],"IFCINDEXEDTRIANGLETEXTUREMAP":["IFCINDEXEDTEXTUREMAP","TexCoordIndex:x"],"IFCINTERCEPTOR":["IFCFLOWTREATMENTDEVICE","PredefinedType:e"],"IFCINTERCEPTORTYPE":["IFCFLOWTREATMENTDEVICETYPE","PredefinedType:e"],"IFCINTERSECTIONCURVE":["IFCSURFACECURVE",""],"IFCINVENTORY":["IFCGROUP","PredefinedType:e Jurisdiction:x ResponsiblePersons:x LastUpdateDate CurrentValue:x OriginalValue:x"],"IFCIRREGULARTIMESERIES":["IFCTIMESERIES","Values:x"],"IFCIRREGULARTIMESERIESVALUE":["","TimeStamp ListValues:x"],"IFCISHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","OverallWidth:LENGTH OverallDepth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH FlangeEdgeRadius:LENGTH FlangeSlope:PLANEANGLE"],"IFCJUNCTIONBOX":["IFCFLOWFITTING","PredefinedType:e"],"IFCJUNCTIONBOXTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCLABORRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCLABORRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCLAGTIME":["IFCSCHEDULINGTIME","LagValue:x DurationType:e"],"IFCLAMP":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCLAMPTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCLIBRARYINFORMATION":["IFCEXTERNALINFORMATION","Name Version Publisher:x VersionDate Location Description"],"IFCLIBRARYREFERENCE":["IFCEXTERNALREFERENCE","Description Language ReferencedLibrary:x"],"IFCLIGHTDISTRIBUTIONDATA":["","MainPlaneAngle:PLANEANGLE SecondaryPlaneAngle:x LuminousIntensity:x"],"IFCLIGHTFIXTURE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCLIGHTFIXTURETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCLIGHTINTENSITYDISTRIBUTION":["","LightDistributionCurve:e DistributionData:x"],"IFCLIGHTSOURCE":["IFCGEOMETRICREPRESENTATIONITEM","Name LightColour:x AmbientIntensity:d Intensity:d",1],"IFCLIGHTSOURCEAMBIENT":["IFCLIGHTSOURCE",""],"IFCLIGHTSOURCEDIRECTIONAL":["IFCLIGHTSOURCE","Orientation:x"],"IFCLIGHTSOURCEGONIOMETRIC":["IFCLIGHTSOURCE","Position:x ColourAppearance:x ColourTemperature:THERMODYNAMICTEMPERATURE LuminousFlux:LUMINOUSFLUX LightEmissionSource:e LightDistributionDataSource:x"],"IFCLIGHTSOURCEPOSITIONAL":["IFCLIGHTSOURCE","Position:x Radius:LENGTH ConstantAttenuation:d DistanceAttenuation:d QuadricAttenuation:d"],"IFCLIGHTSOURCESPOT":["IFCLIGHTSOURCEPOSITIONAL","Orientation:x ConcentrationExponent:d SpreadAngle:PLANEANGLE BeamWidthAngle:PLANEANGLE"],"IFCLINE":["IFCCURVE","Pnt:x Dir:x"],"IFCLOCALPLACEMENT":["IFCOBJECTPLACEMENT","PlacementRelTo:x RelativePlacement:x"],"IFCLOOP":["IFCTOPOLOGICALREPRESENTATIONITEM",""],"IFCLSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH Width:LENGTH Thickness:LENGTH FilletRadius:LENGTH EdgeRadius:LENGTH LegSlope:PLANEANGLE"],"IFCMANIFOLDSOLIDBREP":["IFCSOLIDMODEL","Outer:x",1],"IFCMAPCONVERSION":["IFCCOORDINATEOPERATION","Eastings:LENGTH Northings:LENGTH OrthogonalHeight:LENGTH XAxisAbscissa:d XAxisOrdinate:d Scale:d"],"IFCMAPPEDITEM":["IFCREPRESENTATIONITEM","MappingSource:x MappingTarget:x"],"IFCMATERIAL":["IFCMATERIALDEFINITION","Name Description Category"],"IFCMATERIALCLASSIFICATIONRELATIONSHIP":["","MaterialClassifications:x ClassifiedMaterial:x"],"IFCMATERIALCONSTITUENT":["IFCMATERIALDEFINITION","Name Description Material:x Fraction:d Category"],"IFCMATERIALCONSTITUENTSET":["IFCMATERIALDEFINITION","Name Description MaterialConstituents:x"],"IFCMATERIALDEFINITION":["","",1],"IFCMATERIALDEFINITIONREPRESENTATION":["IFCPRODUCTREPRESENTATION","RepresentedMaterial:x"],"IFCMATERIALLAYER":["IFCMATERIALDEFINITION","Material:x LayerThickness:LENGTH IsVentilated:l Name Description Category Priority:i"],"IFCMATERIALLAYERSET":["IFCMATERIALDEFINITION","MaterialLayers:x LayerSetName Description"],"IFCMATERIALLAYERSETUSAGE":["IFCMATERIALUSAGEDEFINITION","ForLayerSet:x LayerSetDirection:e DirectionSense:e OffsetFromReferenceLine:LENGTH ReferenceExtent:LENGTH"],"IFCMATERIALLAYERWITHOFFSETS":["IFCMATERIALLAYER","OffsetDirection:e OffsetValues:x"],"IFCMATERIALLIST":["","Materials:x"],"IFCMATERIALPROFILE":["IFCMATERIALDEFINITION","Name Description Material:x Profile:x Priority:i Category"],"IFCMATERIALPROFILESET":["IFCMATERIALDEFINITION","Name Description MaterialProfiles:x CompositeProfile:x"],"IFCMATERIALPROFILESETUSAGE":["IFCMATERIALUSAGEDEFINITION","ForProfileSet:x CardinalPoint:i ReferenceExtent:LENGTH"],"IFCMATERIALPROFILESETUSAGETAPERING":["IFCMATERIALPROFILESETUSAGE","ForProfileEndSet:x CardinalEndPoint:i"],"IFCMATERIALPROFILEWITHOFFSETS":["IFCMATERIALPROFILE","OffsetValues:x"],"IFCMATERIALPROPERTIES":["IFCEXTENDEDPROPERTIES","Material:x"],"IFCMATERIALRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingMaterial:x RelatedMaterials:x Expression"],"IFCMATERIALUSAGEDEFINITION":["","",1],"IFCMEASUREWITHUNIT":["","ValueComponent:x UnitComponent:x"],"IFCMECHANICALFASTENER":["IFCELEMENTCOMPONENT","NominalDiameter:LENGTH NominalLength:LENGTH PredefinedType:e"],"IFCMECHANICALFASTENERTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e NominalDiameter:LENGTH NominalLength:LENGTH"],"IFCMEDICALDEVICE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCMEDICALDEVICETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCMEMBER":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCMEMBERSTANDARDCASE":["IFCMEMBER",""],"IFCMEMBERTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCMETRIC":["IFCCONSTRAINT","Benchmark:e ValueSource DataValue:x ReferencePath:x"],"IFCMIRROREDPROFILEDEF":["IFCDERIVEDPROFILEDEF",""],"IFCMONETARYUNIT":["","Currency"],"IFCMOTORCONNECTION":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCMOTORCONNECTIONTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCNAMEDUNIT":["","Dimensions:x UnitType:e",1],"IFCOBJECT":["IFCOBJECTDEFINITION","ObjectType",1],"IFCOBJECTDEFINITION":["IFCROOT","",1],"IFCOBJECTIVE":["IFCCONSTRAINT","BenchmarkValues:x LogicalAggregator:e ObjectiveQualifier:e UserDefinedQualifier"],"IFCOBJECTPLACEMENT":["","",1],"IFCOCCUPANT":["IFCACTOR","PredefinedType:e"],"IFCOFFSETCURVE2D":["IFCCURVE","BasisCurve:x Distance:LENGTH SelfIntersect:l"],"IFCOFFSETCURVE3D":["IFCCURVE","BasisCurve:x Distance:LENGTH SelfIntersect:l RefDirection:x"],"IFCOPENINGELEMENT":["IFCFEATUREELEMENTSUBTRACTION","PredefinedType:e"],"IFCOPENINGSTANDARDCASE":["IFCOPENINGELEMENT",""],"IFCOPENSHELL":["IFCCONNECTEDFACESET",""],"IFCORGANIZATION":["","Identification Name Description Roles:x Addresses:x"],"IFCORGANIZATIONRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingOrganization:x RelatedOrganizations:x"],"IFCORIENTEDEDGE":["IFCEDGE","EdgeElement:x Orientation:b"],"IFCOUTERBOUNDARYCURVE":["IFCBOUNDARYCURVE",""],"IFCOUTLET":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCOUTLETTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCOWNERHISTORY":["","OwningUser:x OwningApplication:x State:e ChangeAction:e LastModifiedDate:i LastModifyingUser:x LastModifyingApplication:x CreationDate:i"],"IFCPARAMETERIZEDPROFILEDEF":["IFCPROFILEDEF","Position:x",1],"IFCPATH":["IFCTOPOLOGICALREPRESENTATIONITEM","EdgeList:x"],"IFCPCURVE":["IFCCURVE","BasisSurface:x ReferenceCurve:x"],"IFCPERFORMANCEHISTORY":["IFCCONTROL","LifeCyclePhase PredefinedType:e"],"IFCPERMEABLECOVERINGPROPERTIES":["IFCPREDEFINEDPROPERTYSET","OperationType:=IFCPERMEABLECOVERINGOPERATIONENUM PanelPosition:=IFCWINDOWPANELPOSITIONENUM FrameDepth:=IFCPOSITIVELENGTHMEASURE FrameThickness:=IFCPOSITIVELENGTHMEASURE ShapeAspectStyle:x"],"IFCPERMIT":["IFCCONTROL","PredefinedType:e Status LongDescription"],"IFCPERSON":["","Identification FamilyName GivenName MiddleNames:x PrefixTitles:x SuffixTitles:x Roles:x Addresses:x"],"IFCPERSONANDORGANIZATION":["","ThePerson:x TheOrganization:x Roles:x"],"IFCPHYSICALCOMPLEXQUANTITY":["IFCPHYSICALQUANTITY","HasQuantities:x Discrimination Quality Usage"],"IFCPHYSICALQUANTITY":["","Name Description",1],"IFCPHYSICALSIMPLEQUANTITY":["IFCPHYSICALQUANTITY","Unit:x",1],"IFCPILE":["IFCBUILDINGELEMENT","PredefinedType:e ConstructionType:e"],"IFCPILETYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCPIPEFITTING":["IFCFLOWFITTING","PredefinedType:e"],"IFCPIPEFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCPIPESEGMENT":["IFCFLOWSEGMENT","PredefinedType:e"],"IFCPIPESEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCPIXELTEXTURE":["IFCSURFACETEXTURE","Width:i Height:i ColourComponents:i Pixel:x"],"IFCPLACEMENT":["IFCGEOMETRICREPRESENTATIONITEM","Location:x",1],"IFCPLANARBOX":["IFCPLANAREXTENT","Placement:x"],"IFCPLANAREXTENT":["IFCGEOMETRICREPRESENTATIONITEM","SizeInX:LENGTH SizeInY:LENGTH"],"IFCPLANE":["IFCELEMENTARYSURFACE",""],"IFCPLATE":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCPLATESTANDARDCASE":["IFCPLATE",""],"IFCPLATETYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCPOINT":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCPOINTONCURVE":["IFCPOINT","BasisCurve:x PointParameter:d"],"IFCPOINTONSURFACE":["IFCPOINT","BasisSurface:x PointParameterU:d PointParameterV:d"],"IFCPOLYGONALBOUNDEDHALFSPACE":["IFCHALFSPACESOLID","Position:x PolygonalBoundary:x"],"IFCPOLYGONALFACESET":["IFCTESSELLATEDFACESET","Closed:b Faces:x PnIndex:x"],"IFCPOLYLINE":["IFCBOUNDEDCURVE","Points:x"],"IFCPOLYLOOP":["IFCLOOP","Polygon:x"],"IFCPORT":["IFCPRODUCT","",1],"IFCPOSTALADDRESS":["IFCADDRESS","InternalLocation AddressLines:x PostalBox Town Region PostalCode Country"],"IFCPREDEFINEDCOLOUR":["IFCPREDEFINEDITEM","",1],"IFCPREDEFINEDCURVEFONT":["IFCPREDEFINEDITEM","",1],"IFCPREDEFINEDITEM":["IFCPRESENTATIONITEM","Name",1],"IFCPREDEFINEDPROPERTIES":["IFCPROPERTYABSTRACTION","",1],"IFCPREDEFINEDPROPERTYSET":["IFCPROPERTYSETDEFINITION","",1],"IFCPREDEFINEDTEXTFONT":["IFCPREDEFINEDITEM","",1],"IFCPRESENTATIONITEM":["","",1],"IFCPRESENTATIONLAYERASSIGNMENT":["","Name Description AssignedItems:x Identifier"],"IFCPRESENTATIONLAYERWITHSTYLE":["IFCPRESENTATIONLAYERASSIGNMENT","LayerOn:l LayerFrozen:l LayerBlocked:l LayerStyles:x"],"IFCPRESENTATIONSTYLE":["","Name",1],"IFCPRESENTATIONSTYLEASSIGNMENT":["","Styles:x"],"IFCPROCEDURE":["IFCPROCESS","PredefinedType:e"],"IFCPROCEDURETYPE":["IFCTYPEPROCESS","PredefinedType:e"],"IFCPROCESS":["IFCOBJECT","Identification LongDescription",1],"IFCPRODUCT":["IFCOBJECT","ObjectPlacement:x Representation:x",1],"IFCPRODUCTDEFINITIONSHAPE":["IFCPRODUCTREPRESENTATION",""],"IFCPRODUCTREPRESENTATION":["","Name Description Representations:x",1],"IFCPROFILEDEF":["","ProfileType:e ProfileName"],"IFCPROFILEPROPERTIES":["IFCEXTENDEDPROPERTIES","ProfileDefinition:x"],"IFCPROJECT":["IFCCONTEXT",""],"IFCPROJECTEDCRS":["IFCCOORDINATEREFERENCESYSTEM","MapProjection MapZone MapUnit:x"],"IFCPROJECTIONELEMENT":["IFCFEATUREELEMENTADDITION","PredefinedType:e"],"IFCPROJECTLIBRARY":["IFCCONTEXT",""],"IFCPROJECTORDER":["IFCCONTROL","PredefinedType:e Status LongDescription"],"IFCPROPERTY":["IFCPROPERTYABSTRACTION","Name Description",1],"IFCPROPERTYABSTRACTION":["","",1],"IFCPROPERTYBOUNDEDVALUE":["IFCSIMPLEPROPERTY","UpperBoundValue:x LowerBoundValue:x Unit:x SetPointValue:x"],"IFCPROPERTYDEFINITION":["IFCROOT","",1],"IFCPROPERTYDEPENDENCYRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","DependingProperty:x DependantProperty:x Expression"],"IFCPROPERTYENUMERATEDVALUE":["IFCSIMPLEPROPERTY","EnumerationValues:x EnumerationReference:x"],"IFCPROPERTYENUMERATION":["IFCPROPERTYABSTRACTION","Name EnumerationValues:x Unit:x"],"IFCPROPERTYLISTVALUE":["IFCSIMPLEPROPERTY","ListValues:x Unit:x"],"IFCPROPERTYREFERENCEVALUE":["IFCSIMPLEPROPERTY","UsageName PropertyReference:x"],"IFCPROPERTYSET":["IFCPROPERTYSETDEFINITION","HasProperties:x"],"IFCPROPERTYSETDEFINITION":["IFCPROPERTYDEFINITION","",1],"IFCPROPERTYSETTEMPLATE":["IFCPROPERTYTEMPLATEDEFINITION","TemplateType:e ApplicableEntity HasPropertyTemplates:x"],"IFCPROPERTYSINGLEVALUE":["IFCSIMPLEPROPERTY","NominalValue:x Unit:x"],"IFCPROPERTYTABLEVALUE":["IFCSIMPLEPROPERTY","DefiningValues:x DefinedValues:x Expression DefiningUnit:x DefinedUnit:x CurveInterpolation:e"],"IFCPROPERTYTEMPLATE":["IFCPROPERTYTEMPLATEDEFINITION","",1],"IFCPROPERTYTEMPLATEDEFINITION":["IFCPROPERTYDEFINITION","",1],"IFCPROTECTIVEDEVICE":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCPROTECTIVEDEVICETRIPPINGUNIT":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCPROTECTIVEDEVICETRIPPINGUNITTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCPROTECTIVEDEVICETYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCPROXY":["IFCPRODUCT","ProxyType:e Tag"],"IFCPUMP":["IFCFLOWMOVINGDEVICE","PredefinedType:e"],"IFCPUMPTYPE":["IFCFLOWMOVINGDEVICETYPE","PredefinedType:e"],"IFCQUANTITYAREA":["IFCPHYSICALSIMPLEQUANTITY","AreaValue:AREA Formula"],"IFCQUANTITYCOUNT":["IFCPHYSICALSIMPLEQUANTITY","CountValue:d Formula"],"IFCQUANTITYLENGTH":["IFCPHYSICALSIMPLEQUANTITY","LengthValue:LENGTH Formula"],"IFCQUANTITYSET":["IFCPROPERTYSETDEFINITION","",1],"IFCQUANTITYTIME":["IFCPHYSICALSIMPLEQUANTITY","TimeValue:TIME Formula"],"IFCQUANTITYVOLUME":["IFCPHYSICALSIMPLEQUANTITY","VolumeValue:VOLUME Formula"],"IFCQUANTITYWEIGHT":["IFCPHYSICALSIMPLEQUANTITY","WeightValue:MASS Formula"],"IFCRAILING":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCRAILINGTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCRAMP":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCRAMPFLIGHT":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCRAMPFLIGHTTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCRAMPTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCRATIONALBSPLINECURVEWITHKNOTS":["IFCBSPLINECURVEWITHKNOTS","WeightsData:x"],"IFCRATIONALBSPLINESURFACEWITHKNOTS":["IFCBSPLINESURFACEWITHKNOTS","WeightsData:x"],"IFCRECTANGLEHOLLOWPROFILEDEF":["IFCRECTANGLEPROFILEDEF","WallThickness:LENGTH InnerFilletRadius:LENGTH OuterFilletRadius:LENGTH"],"IFCRECTANGLEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","XDim:LENGTH YDim:LENGTH"],"IFCRECTANGULARPYRAMID":["IFCCSGPRIMITIVE3D","XLength:LENGTH YLength:LENGTH Height:LENGTH"],"IFCRECTANGULARTRIMMEDSURFACE":["IFCBOUNDEDSURFACE","BasisSurface:x U1:d V1:d U2:d V2:d Usense:b Vsense:b"],"IFCRECURRENCEPATTERN":["","RecurrenceType:e DayComponent:x WeekdayComponent:x MonthComponent:x Position:i Interval:i Occurrences:i TimePeriods:x"],"IFCREFERENCE":["","TypeIdentifier AttributeIdentifier InstanceName ListPositions:x InnerReference:x"],"IFCREGULARTIMESERIES":["IFCTIMESERIES","TimeStep:TIME Values:x"],"IFCREINFORCEMENTBARPROPERTIES":["IFCPREDEFINEDPROPERTIES","TotalCrossSectionArea:AREA SteelGrade BarSurface:e EffectiveDepth:LENGTH NominalBarDiameter:LENGTH BarCount:d"],"IFCREINFORCEMENTDEFINITIONPROPERTIES":["IFCPREDEFINEDPROPERTYSET","DefinitionType:=IFCLABEL ReinforcementSectionDefinitions:x"],"IFCREINFORCINGBAR":["IFCREINFORCINGELEMENT","NominalDiameter:LENGTH CrossSectionArea:AREA BarLength:LENGTH PredefinedType:e BarSurface:e"],"IFCREINFORCINGBARTYPE":["IFCREINFORCINGELEMENTTYPE","PredefinedType:e NominalDiameter:LENGTH CrossSectionArea:AREA BarLength:LENGTH BarSurface:e BendingShapeCode BendingParameters:x"],"IFCREINFORCINGELEMENT":["IFCELEMENTCOMPONENT","SteelGrade",1],"IFCREINFORCINGELEMENTTYPE":["IFCELEMENTCOMPONENTTYPE","",1],"IFCREINFORCINGMESH":["IFCREINFORCINGELEMENT","MeshLength:LENGTH MeshWidth:LENGTH LongitudinalBarNominalDiameter:LENGTH TransverseBarNominalDiameter:LENGTH LongitudinalBarCrossSectionArea:AREA TransverseBarCrossSectionArea:AREA LongitudinalBarSpacing:LENGTH TransverseBarSpacing:LENGTH PredefinedType:e"],"IFCREINFORCINGMESHTYPE":["IFCREINFORCINGELEMENTTYPE","PredefinedType:e MeshLength:LENGTH MeshWidth:LENGTH LongitudinalBarNominalDiameter:LENGTH TransverseBarNominalDiameter:LENGTH LongitudinalBarCrossSectionArea:AREA TransverseBarCrossSectionArea:AREA LongitudinalBarSpacing:LENGTH TransverseBarSpacing:LENGTH BendingShapeCode BendingParameters:x"],"IFCRELAGGREGATES":["IFCRELDECOMPOSES","RelatingObject:x RelatedObjects:x"],"IFCRELASSIGNS":["IFCRELATIONSHIP","RelatedObjects:x RelatedObjectsType:e",1],"IFCRELASSIGNSTOACTOR":["IFCRELASSIGNS","RelatingActor:x ActingRole:x"],"IFCRELASSIGNSTOCONTROL":["IFCRELASSIGNS","RelatingControl:x"],"IFCRELASSIGNSTOGROUP":["IFCRELASSIGNS","RelatingGroup:x"],"IFCRELASSIGNSTOGROUPBYFACTOR":["IFCRELASSIGNSTOGROUP","Factor:d"],"IFCRELASSIGNSTOPROCESS":["IFCRELASSIGNS","RelatingProcess:x QuantityInProcess:x"],"IFCRELASSIGNSTOPRODUCT":["IFCRELASSIGNS","RelatingProduct:x"],"IFCRELASSIGNSTORESOURCE":["IFCRELASSIGNS","RelatingResource:x"],"IFCRELASSOCIATES":["IFCRELATIONSHIP","RelatedObjects:x",1],"IFCRELASSOCIATESAPPROVAL":["IFCRELASSOCIATES","RelatingApproval:x"],"IFCRELASSOCIATESCLASSIFICATION":["IFCRELASSOCIATES","RelatingClassification:x"],"IFCRELASSOCIATESCONSTRAINT":["IFCRELASSOCIATES","Intent RelatingConstraint:x"],"IFCRELASSOCIATESDOCUMENT":["IFCRELASSOCIATES","RelatingDocument:x"],"IFCRELASSOCIATESLIBRARY":["IFCRELASSOCIATES","RelatingLibrary:x"],"IFCRELASSOCIATESMATERIAL":["IFCRELASSOCIATES","RelatingMaterial:x"],"IFCRELATIONSHIP":["IFCROOT","",1],"IFCRELCONNECTS":["IFCRELATIONSHIP","",1],"IFCRELCONNECTSELEMENTS":["IFCRELCONNECTS","ConnectionGeometry:x RelatingElement:x RelatedElement:x"],"IFCRELCONNECTSPATHELEMENTS":["IFCRELCONNECTSELEMENTS","RelatingPriorities:x RelatedPriorities:x RelatedConnectionType:e RelatingConnectionType:e"],"IFCRELCONNECTSPORTS":["IFCRELCONNECTS","RelatingPort:x RelatedPort:x RealizingElement:x"],"IFCRELCONNECTSPORTTOELEMENT":["IFCRELCONNECTS","RelatingPort:x RelatedElement:x"],"IFCRELCONNECTSSTRUCTURALACTIVITY":["IFCRELCONNECTS","RelatingElement:x RelatedStructuralActivity:x"],"IFCRELCONNECTSSTRUCTURALMEMBER":["IFCRELCONNECTS","RelatingStructuralMember:x RelatedStructuralConnection:x AppliedCondition:x AdditionalConditions:x SupportedLength:LENGTH ConditionCoordinateSystem:x"],"IFCRELCONNECTSWITHECCENTRICITY":["IFCRELCONNECTSSTRUCTURALMEMBER","ConnectionConstraint:x"],"IFCRELCONNECTSWITHREALIZINGELEMENTS":["IFCRELCONNECTSELEMENTS","RealizingElements:x ConnectionType"],"IFCRELCONTAINEDINSPATIALSTRUCTURE":["IFCRELCONNECTS","RelatedElements:x RelatingStructure:x"],"IFCRELCOVERSBLDGELEMENTS":["IFCRELCONNECTS","RelatingBuildingElement:x RelatedCoverings:x"],"IFCRELCOVERSSPACES":["IFCRELCONNECTS","RelatingSpace:x RelatedCoverings:x"],"IFCRELDECLARES":["IFCRELATIONSHIP","RelatingContext:x RelatedDefinitions:x"],"IFCRELDECOMPOSES":["IFCRELATIONSHIP","",1],"IFCRELDEFINES":["IFCRELATIONSHIP","",1],"IFCRELDEFINESBYOBJECT":["IFCRELDEFINES","RelatedObjects:x RelatingObject:x"],"IFCRELDEFINESBYPROPERTIES":["IFCRELDEFINES","RelatedObjects:x RelatingPropertyDefinition:x"],"IFCRELDEFINESBYTEMPLATE":["IFCRELDEFINES","RelatedPropertySets:x RelatingTemplate:x"],"IFCRELDEFINESBYTYPE":["IFCRELDEFINES","RelatedObjects:x RelatingType:x"],"IFCRELFILLSELEMENT":["IFCRELCONNECTS","RelatingOpeningElement:x RelatedBuildingElement:x"],"IFCRELFLOWCONTROLELEMENTS":["IFCRELCONNECTS","RelatedControlElements:x RelatingFlowElement:x"],"IFCRELINTERFERESELEMENTS":["IFCRELCONNECTS","RelatingElement:x RelatedElement:x InterferenceGeometry:x InterferenceType ImpliedOrder:l"],"IFCRELNESTS":["IFCRELDECOMPOSES","RelatingObject:x RelatedObjects:x"],"IFCRELPROJECTSELEMENT":["IFCRELDECOMPOSES","RelatingElement:x RelatedFeatureElement:x"],"IFCRELREFERENCEDINSPATIALSTRUCTURE":["IFCRELCONNECTS","RelatedElements:x RelatingStructure:x"],"IFCRELSEQUENCE":["IFCRELCONNECTS","RelatingProcess:x RelatedProcess:x TimeLag:x SequenceType:e UserDefinedSequenceType"],"IFCRELSERVICESBUILDINGS":["IFCRELCONNECTS","RelatingSystem:x RelatedBuildings:x"],"IFCRELSPACEBOUNDARY":["IFCRELCONNECTS","RelatingSpace:x RelatedBuildingElement:x ConnectionGeometry:x PhysicalOrVirtualBoundary:e InternalOrExternalBoundary:e"],"IFCRELSPACEBOUNDARY1STLEVEL":["IFCRELSPACEBOUNDARY","ParentBoundary:x"],"IFCRELSPACEBOUNDARY2NDLEVEL":["IFCRELSPACEBOUNDARY1STLEVEL","CorrespondingBoundary:x"],"IFCRELVOIDSELEMENT":["IFCRELDECOMPOSES","RelatingBuildingElement:x RelatedOpeningElement:x"],"IFCREPARAMETRISEDCOMPOSITECURVESEGMENT":["IFCCOMPOSITECURVESEGMENT","ParamLength:d"],"IFCREPRESENTATION":["","ContextOfItems:x RepresentationIdentifier RepresentationType Items:x",1],"IFCREPRESENTATIONCONTEXT":["","ContextIdentifier ContextType",1],"IFCREPRESENTATIONITEM":["","",1],"IFCREPRESENTATIONMAP":["","MappingOrigin:x MappedRepresentation:x"],"IFCRESOURCE":["IFCOBJECT","Identification LongDescription",1],"IFCRESOURCEAPPROVALRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatedResourceObjects:x RelatingApproval:x"],"IFCRESOURCECONSTRAINTRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingConstraint:x RelatedResourceObjects:x"],"IFCRESOURCELEVELRELATIONSHIP":["","Name Description",1],"IFCRESOURCETIME":["IFCSCHEDULINGTIME","ScheduleWork ScheduleUsage:d ScheduleStart ScheduleFinish ScheduleContour LevelingDelay IsOverAllocated:b StatusTime ActualWork ActualUsage:d ActualStart ActualFinish RemainingWork RemainingUsage:d Completion:d"],"IFCREVOLVEDAREASOLID":["IFCSWEPTAREASOLID","Axis:x Angle:PLANEANGLE"],"IFCREVOLVEDAREASOLIDTAPERED":["IFCREVOLVEDAREASOLID","EndSweptArea:x"],"IFCRIGHTCIRCULARCONE":["IFCCSGPRIMITIVE3D","Height:LENGTH BottomRadius:LENGTH"],"IFCRIGHTCIRCULARCYLINDER":["IFCCSGPRIMITIVE3D","Height:LENGTH Radius:LENGTH"],"IFCROOF":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCROOFTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCROOT":["","GlobalId OwnerHistory:x Name Description",1],"IFCROUNDEDRECTANGLEPROFILEDEF":["IFCRECTANGLEPROFILEDEF","RoundingRadius:LENGTH"],"IFCSANITARYTERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCSANITARYTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCSCHEDULINGTIME":["","Name DataOrigin:e UserDefinedDataOrigin",1],"IFCSEAMCURVE":["IFCSURFACECURVE",""],"IFCSECTIONEDSPINE":["IFCGEOMETRICREPRESENTATIONITEM","SpineCurve:x CrossSections:x CrossSectionPositions:x"],"IFCSECTIONPROPERTIES":["IFCPREDEFINEDPROPERTIES","SectionType:e StartProfile:x EndProfile:x"],"IFCSECTIONREINFORCEMENTPROPERTIES":["IFCPREDEFINEDPROPERTIES","LongitudinalStartPosition:LENGTH LongitudinalEndPosition:LENGTH TransversePosition:LENGTH ReinforcementRole:e SectionDefinition:x CrossSectionReinforcementDefinitions:x"],"IFCSENSOR":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCSENSORTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCSHADINGDEVICE":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCSHADINGDEVICETYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCSHAPEASPECT":["","ShapeRepresentations:x Name Description ProductDefinitional:l PartOfProductDefinitionShape:x"],"IFCSHAPEMODEL":["IFCREPRESENTATION","",1],"IFCSHAPEREPRESENTATION":["IFCSHAPEMODEL",""],"IFCSHELLBASEDSURFACEMODEL":["IFCGEOMETRICREPRESENTATIONITEM","SbsmBoundary:x"],"IFCSIMPLEPROPERTY":["IFCPROPERTY","",1],"IFCSIMPLEPROPERTYTEMPLATE":["IFCPROPERTYTEMPLATE","TemplateType:e PrimaryMeasureType SecondaryMeasureType Enumerators:x PrimaryUnit:x SecondaryUnit:x Expression AccessState:e"],"IFCSITE":["IFCSPATIALSTRUCTUREELEMENT","RefLatitude:x RefLongitude:x RefElevation:LENGTH LandTitleNumber SiteAddress:x"],"IFCSIUNIT":["IFCNAMEDUNIT","Prefix:e Name:e"],"IFCSLAB":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCSLABELEMENTEDCASE":["IFCSLAB",""],"IFCSLABSTANDARDCASE":["IFCSLAB",""],"IFCSLABTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCSLIPPAGECONNECTIONCONDITION":["IFCSTRUCTURALCONNECTIONCONDITION","SlippageX:LENGTH SlippageY:LENGTH SlippageZ:LENGTH"],"IFCSOLARDEVICE":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCSOLARDEVICETYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCSOLIDMODEL":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCSPACE":["IFCSPATIALSTRUCTUREELEMENT","PredefinedType:e ElevationWithFlooring:LENGTH"],"IFCSPACEHEATER":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCSPACEHEATERTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCSPACETYPE":["IFCSPATIALSTRUCTUREELEMENTTYPE","PredefinedType:e LongName"],"IFCSPATIALELEMENT":["IFCPRODUCT","LongName",1],"IFCSPATIALELEMENTTYPE":["IFCTYPEPRODUCT","ElementType",1],"IFCSPATIALSTRUCTUREELEMENT":["IFCSPATIALELEMENT","CompositionType:e",1],"IFCSPATIALSTRUCTUREELEMENTTYPE":["IFCSPATIALELEMENTTYPE","",1],"IFCSPATIALZONE":["IFCSPATIALELEMENT","PredefinedType:e"],"IFCSPATIALZONETYPE":["IFCSPATIALELEMENTTYPE","PredefinedType:e LongName"],"IFCSPHERE":["IFCCSGPRIMITIVE3D","Radius:LENGTH"],"IFCSPHERICALSURFACE":["IFCELEMENTARYSURFACE","Radius:LENGTH"],"IFCSTACKTERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCSTACKTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCSTAIR":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCSTAIRFLIGHT":["IFCBUILDINGELEMENT","NumberOfRisers:i NumberOfTreads:i RiserHeight:LENGTH TreadLength:LENGTH PredefinedType:e"],"IFCSTAIRFLIGHTTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCSTAIRTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCSTRUCTURALACTION":["IFCSTRUCTURALACTIVITY","DestabilizingLoad:b",1],"IFCSTRUCTURALACTIVITY":["IFCPRODUCT","AppliedLoad:x GlobalOrLocal:e",1],"IFCSTRUCTURALANALYSISMODEL":["IFCSYSTEM","PredefinedType:e OrientationOf2DPlane:x LoadedBy:x HasResults:x SharedPlacement:x"],"IFCSTRUCTURALCONNECTION":["IFCSTRUCTURALITEM","AppliedCondition:x",1],"IFCSTRUCTURALCONNECTIONCONDITION":["","Name",1],"IFCSTRUCTURALCURVEACTION":["IFCSTRUCTURALACTION","ProjectedOrTrue:e PredefinedType:e"],"IFCSTRUCTURALCURVECONNECTION":["IFCSTRUCTURALCONNECTION","Axis:x"],"IFCSTRUCTURALCURVEMEMBER":["IFCSTRUCTURALMEMBER","PredefinedType:e Axis:x"],"IFCSTRUCTURALCURVEMEMBERVARYING":["IFCSTRUCTURALCURVEMEMBER",""],"IFCSTRUCTURALCURVEREACTION":["IFCSTRUCTURALREACTION","PredefinedType:e"],"IFCSTRUCTURALITEM":["IFCPRODUCT","",1],"IFCSTRUCTURALLINEARACTION":["IFCSTRUCTURALCURVEACTION",""],"IFCSTRUCTURALLOAD":["","Name",1],"IFCSTRUCTURALLOADCASE":["IFCSTRUCTURALLOADGROUP","SelfWeightCoefficients:x"],"IFCSTRUCTURALLOADCONFIGURATION":["IFCSTRUCTURALLOAD","Values:x Locations:x"],"IFCSTRUCTURALLOADGROUP":["IFCGROUP","PredefinedType:e ActionType:e ActionSource:e Coefficient:d Purpose"],"IFCSTRUCTURALLOADLINEARFORCE":["IFCSTRUCTURALLOADSTATIC","LinearForceX:LINEARFORCE LinearForceY:LINEARFORCE LinearForceZ:LINEARFORCE LinearMomentX:LINEARMOMENT LinearMomentY:LINEARMOMENT LinearMomentZ:LINEARMOMENT"],"IFCSTRUCTURALLOADORRESULT":["IFCSTRUCTURALLOAD","",1],"IFCSTRUCTURALLOADPLANARFORCE":["IFCSTRUCTURALLOADSTATIC","PlanarForceX:PLANARFORCE PlanarForceY:PLANARFORCE PlanarForceZ:PLANARFORCE"],"IFCSTRUCTURALLOADSINGLEDISPLACEMENT":["IFCSTRUCTURALLOADSTATIC","DisplacementX:LENGTH DisplacementY:LENGTH DisplacementZ:LENGTH RotationalDisplacementRX:PLANEANGLE RotationalDisplacementRY:PLANEANGLE RotationalDisplacementRZ:PLANEANGLE"],"IFCSTRUCTURALLOADSINGLEDISPLACEMENTDISTORTION":["IFCSTRUCTURALLOADSINGLEDISPLACEMENT","Distortion:CURVATURE"],"IFCSTRUCTURALLOADSINGLEFORCE":["IFCSTRUCTURALLOADSTATIC","ForceX:FORCE ForceY:FORCE ForceZ:FORCE MomentX:TORQUE MomentY:TORQUE MomentZ:TORQUE"],"IFCSTRUCTURALLOADSINGLEFORCEWARPING":["IFCSTRUCTURALLOADSINGLEFORCE","WarpingMoment:WARPINGMOMENT"],"IFCSTRUCTURALLOADSTATIC":["IFCSTRUCTURALLOADORRESULT","",1],"IFCSTRUCTURALLOADTEMPERATURE":["IFCSTRUCTURALLOADSTATIC","DeltaTConstant:THERMODYNAMICTEMPERATURE DeltaTY:THERMODYNAMICTEMPERATURE DeltaTZ:THERMODYNAMICTEMPERATURE"],"IFCSTRUCTURALMEMBER":["IFCSTRUCTURALITEM","",1],"IFCSTRUCTURALPLANARACTION":["IFCSTRUCTURALSURFACEACTION",""],"IFCSTRUCTURALPOINTACTION":["IFCSTRUCTURALACTION",""],"IFCSTRUCTURALPOINTCONNECTION":["IFCSTRUCTURALCONNECTION","ConditionCoordinateSystem:x"],"IFCSTRUCTURALPOINTREACTION":["IFCSTRUCTURALREACTION",""],"IFCSTRUCTURALREACTION":["IFCSTRUCTURALACTIVITY","",1],"IFCSTRUCTURALRESULTGROUP":["IFCGROUP","TheoryType:e ResultForLoadGroup:x IsLinear:b"],"IFCSTRUCTURALSURFACEACTION":["IFCSTRUCTURALACTION","ProjectedOrTrue:e PredefinedType:e"],"IFCSTRUCTURALSURFACECONNECTION":["IFCSTRUCTURALCONNECTION",""],"IFCSTRUCTURALSURFACEMEMBER":["IFCSTRUCTURALMEMBER","PredefinedType:e Thickness:LENGTH"],"IFCSTRUCTURALSURFACEMEMBERVARYING":["IFCSTRUCTURALSURFACEMEMBER",""],"IFCSTRUCTURALSURFACEREACTION":["IFCSTRUCTURALREACTION","PredefinedType:e"],"IFCSTYLEDITEM":["IFCREPRESENTATIONITEM","Item:x Styles:x Name"],"IFCSTYLEDREPRESENTATION":["IFCSTYLEMODEL",""],"IFCSTYLEMODEL":["IFCREPRESENTATION","",1],"IFCSUBCONTRACTRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCSUBCONTRACTRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCSUBEDGE":["IFCEDGE","ParentEdge:x"],"IFCSURFACE":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCSURFACECURVE":["IFCCURVE","Curve3D:x AssociatedGeometry:x MasterRepresentation:e"],"IFCSURFACECURVESWEPTAREASOLID":["IFCSWEPTAREASOLID","Directrix:x StartParam:d EndParam:d ReferenceSurface:x"],"IFCSURFACEFEATURE":["IFCFEATUREELEMENT","PredefinedType:e"],"IFCSURFACEOFLINEAREXTRUSION":["IFCSWEPTSURFACE","ExtrudedDirection:x Depth:LENGTH"],"IFCSURFACEOFREVOLUTION":["IFCSWEPTSURFACE","AxisPosition:x"],"IFCSURFACEREINFORCEMENTAREA":["IFCSTRUCTURALLOADORRESULT","SurfaceReinforcement1:x SurfaceReinforcement2:x ShearReinforcement:d"],"IFCSURFACESTYLE":["IFCPRESENTATIONSTYLE","Side:e Styles:x"],"IFCSURFACESTYLELIGHTING":["IFCPRESENTATIONITEM","DiffuseTransmissionColour:x DiffuseReflectionColour:x TransmissionColour:x ReflectanceColour:x"],"IFCSURFACESTYLEREFRACTION":["IFCPRESENTATIONITEM","RefractionIndex:d DispersionFactor:d"],"IFCSURFACESTYLERENDERING":["IFCSURFACESTYLESHADING","DiffuseColour:x TransmissionColour:x DiffuseTransmissionColour:x ReflectionColour:x SpecularColour:x SpecularHighlight:x ReflectanceMethod:e"],"IFCSURFACESTYLESHADING":["IFCPRESENTATIONITEM","SurfaceColour:x Transparency:d"],"IFCSURFACESTYLEWITHTEXTURES":["IFCPRESENTATIONITEM","Textures:x"],"IFCSURFACETEXTURE":["IFCPRESENTATIONITEM","RepeatS:b RepeatT:b Mode TextureTransform:x Parameter:x",1],"IFCSWEPTAREASOLID":["IFCSOLIDMODEL","SweptArea:x Position:x",1],"IFCSWEPTDISKSOLID":["IFCSOLIDMODEL","Directrix:x Radius:LENGTH InnerRadius:LENGTH StartParam:d EndParam:d"],"IFCSWEPTDISKSOLIDPOLYGONAL":["IFCSWEPTDISKSOLID","FilletRadius:LENGTH"],"IFCSWEPTSURFACE":["IFCSURFACE","SweptCurve:x Position:x",1],"IFCSWITCHINGDEVICE":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCSWITCHINGDEVICETYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCSYSTEM":["IFCGROUP",""],"IFCSYSTEMFURNITUREELEMENT":["IFCFURNISHINGELEMENT","PredefinedType:e"],"IFCSYSTEMFURNITUREELEMENTTYPE":["IFCFURNISHINGELEMENTTYPE","PredefinedType:e"],"IFCTABLE":["","Name Rows:x Columns:x"],"IFCTABLECOLUMN":["","Identifier Name Description Unit:x ReferencePath:x"],"IFCTABLEROW":["","RowCells:x IsHeading:b"],"IFCTANK":["IFCFLOWSTORAGEDEVICE","PredefinedType:e"],"IFCTANKTYPE":["IFCFLOWSTORAGEDEVICETYPE","PredefinedType:e"],"IFCTASK":["IFCPROCESS","Status WorkMethod IsMilestone:b Priority:i TaskTime:x PredefinedType:e"],"IFCTASKTIME":["IFCSCHEDULINGTIME","DurationType:e ScheduleDuration ScheduleStart ScheduleFinish EarlyStart EarlyFinish LateStart LateFinish FreeFloat TotalFloat IsCritical:b StatusTime ActualDuration ActualStart ActualFinish RemainingTime Completion:d"],"IFCTASKTIMERECURRING":["IFCTASKTIME","Recurrence:x"],"IFCTASKTYPE":["IFCTYPEPROCESS","PredefinedType:e WorkMethod"],"IFCTELECOMADDRESS":["IFCADDRESS","TelephoneNumbers:x FacsimileNumbers:x PagerNumber ElectronicMailAddresses:x WWWHomePageURL MessagingIDs:x"],"IFCTENDON":["IFCREINFORCINGELEMENT","PredefinedType:e NominalDiameter:LENGTH CrossSectionArea:AREA TensionForce:FORCE PreStress:PRESSURE FrictionCoefficient:d AnchorageSlip:LENGTH MinCurvatureRadius:LENGTH"],"IFCTENDONANCHOR":["IFCREINFORCINGELEMENT","PredefinedType:e"],"IFCTENDONANCHORTYPE":["IFCREINFORCINGELEMENTTYPE","PredefinedType:e"],"IFCTENDONTYPE":["IFCREINFORCINGELEMENTTYPE","PredefinedType:e NominalDiameter:LENGTH CrossSectionArea:AREA SheathDiameter:LENGTH"],"IFCTESSELLATEDFACESET":["IFCTESSELLATEDITEM","Coordinates:x",1],"IFCTESSELLATEDITEM":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCTEXTLITERAL":["IFCGEOMETRICREPRESENTATIONITEM","Literal Placement:x Path:e"],"IFCTEXTLITERALWITHEXTENT":["IFCTEXTLITERAL","Extent:x BoxAlignment"],"IFCTEXTSTYLE":["IFCPRESENTATIONSTYLE","TextCharacterAppearance:x TextStyle:x TextFontStyle:x ModelOrDraughting:b"],"IFCTEXTSTYLEFONTMODEL":["IFCPREDEFINEDTEXTFONT","FontFamily:x FontStyle FontVariant FontWeight FontSize:x"],"IFCTEXTSTYLEFORDEFINEDFONT":["IFCPRESENTATIONITEM","Colour:x BackgroundColour:x"],"IFCTEXTSTYLETEXTMODEL":["IFCPRESENTATIONITEM","TextIndent:x TextAlign TextDecoration LetterSpacing:x WordSpacing:x TextTransform LineHeight:x"],"IFCTEXTURECOORDINATE":["IFCPRESENTATIONITEM","Maps:x",1],"IFCTEXTURECOORDINATEGENERATOR":["IFCTEXTURECOORDINATE","Mode Parameter:x"],"IFCTEXTUREMAP":["IFCTEXTURECOORDINATE","Vertices:x MappedTo:x"],"IFCTEXTUREVERTEX":["IFCPRESENTATIONITEM","Coordinates:x"],"IFCTEXTUREVERTEXLIST":["IFCPRESENTATIONITEM","TexCoordsList:x"],"IFCTIMEPERIOD":["","StartTime EndTime"],"IFCTIMESERIES":["","Name Description StartTime EndTime TimeSeriesDataType:e DataOrigin:e UserDefinedDataOrigin Unit:x",1],"IFCTIMESERIESVALUE":["","ListValues:x"],"IFCTOPOLOGICALREPRESENTATIONITEM":["IFCREPRESENTATIONITEM","",1],"IFCTOPOLOGYREPRESENTATION":["IFCSHAPEMODEL",""],"IFCTOROIDALSURFACE":["IFCELEMENTARYSURFACE","MajorRadius:LENGTH MinorRadius:LENGTH"],"IFCTRANSFORMER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCTRANSFORMERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCTRANSPORTELEMENT":["IFCELEMENT","PredefinedType:e"],"IFCTRANSPORTELEMENTTYPE":["IFCELEMENTTYPE","PredefinedType:e"],"IFCTRAPEZIUMPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","BottomXDim:LENGTH TopXDim:LENGTH YDim:LENGTH TopXOffset:LENGTH"],"IFCTRIANGULATEDFACESET":["IFCTESSELLATEDFACESET","Normals:x Closed:b CoordIndex:x PnIndex:x"],"IFCTRIMMEDCURVE":["IFCBOUNDEDCURVE","BasisCurve:x Trim1:x Trim2:x SenseAgreement:b MasterRepresentation:e"],"IFCTSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH FlangeWidth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH FlangeEdgeRadius:LENGTH WebEdgeRadius:LENGTH WebSlope:PLANEANGLE FlangeSlope:PLANEANGLE"],"IFCTUBEBUNDLE":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCTUBEBUNDLETYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCTYPEOBJECT":["IFCOBJECTDEFINITION","ApplicableOccurrence HasPropertySets:x"],"IFCTYPEPROCESS":["IFCTYPEOBJECT","Identification LongDescription ProcessType",1],"IFCTYPEPRODUCT":["IFCTYPEOBJECT","RepresentationMaps:x Tag"],"IFCTYPERESOURCE":["IFCTYPEOBJECT","Identification LongDescription ResourceType",1],"IFCUNITARYCONTROLELEMENT":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCUNITARYCONTROLELEMENTTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCUNITARYEQUIPMENT":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCUNITARYEQUIPMENTTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCUNITASSIGNMENT":["","Units:x"],"IFCUSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH FlangeWidth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH EdgeRadius:LENGTH FlangeSlope:PLANEANGLE"],"IFCVALVE":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCVALVETYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCVECTOR":["IFCGEOMETRICREPRESENTATIONITEM","Orientation:x Magnitude:LENGTH"],"IFCVERTEX":["IFCTOPOLOGICALREPRESENTATIONITEM",""],"IFCVERTEXLOOP":["IFCLOOP","LoopVertex:x"],"IFCVERTEXPOINT":["IFCVERTEX","VertexGeometry:x"],"IFCVIBRATIONISOLATOR":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCVIBRATIONISOLATORTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCVIRTUALELEMENT":["IFCELEMENT",""],"IFCVIRTUALGRIDINTERSECTION":["","IntersectingAxes:x OffsetDistances:x"],"IFCVOIDINGFEATURE":["IFCFEATUREELEMENTSUBTRACTION","PredefinedType:e"],"IFCWALL":["IFCBUILDINGELEMENT","PredefinedType:e"],"IFCWALLELEMENTEDCASE":["IFCWALL",""],"IFCWALLSTANDARDCASE":["IFCWALL",""],"IFCWALLTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e"],"IFCWASTETERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCWASTETERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCWINDOW":["IFCBUILDINGELEMENT","OverallHeight:LENGTH OverallWidth:LENGTH PredefinedType:e PartitioningType:e UserDefinedPartitioningType"],"IFCWINDOWLININGPROPERTIES":["IFCPREDEFINEDPROPERTYSET","LiningDepth:=IFCPOSITIVELENGTHMEASURE LiningThickness:=IFCNONNEGATIVELENGTHMEASURE TransomThickness:=IFCNONNEGATIVELENGTHMEASURE MullionThickness:=IFCNONNEGATIVELENGTHMEASURE FirstTransomOffset:=IFCNORMALISEDRATIOMEASURE SecondTransomOffset:=IFCNORMALISEDRATIOMEASURE FirstMullionOffset:=IFCNORMALISEDRATIOMEASURE SecondMullionOffset:=IFCNORMALISEDRATIOMEASURE ShapeAspectStyle:x LiningOffset:=IFCLENGTHMEASURE LiningToPanelOffsetX:=IFCLENGTHMEASURE LiningToPanelOffsetY:=IFCLENGTHMEASURE"],"IFCWINDOWPANELPROPERTIES":["IFCPREDEFINEDPROPERTYSET","OperationType:=IFCWINDOWPANELOPERATIONENUM PanelPosition:=IFCWINDOWPANELPOSITIONENUM FrameDepth:=IFCPOSITIVELENGTHMEASURE FrameThickness:=IFCPOSITIVELENGTHMEASURE ShapeAspectStyle:x"],"IFCWINDOWSTANDARDCASE":["IFCWINDOW",""],"IFCWINDOWSTYLE":["IFCTYPEPRODUCT","ConstructionType:e OperationType:e ParameterTakesPrecedence:b Sizeable:b"],"IFCWINDOWTYPE":["IFCBUILDINGELEMENTTYPE","PredefinedType:e PartitioningType:e ParameterTakesPrecedence:b UserDefinedPartitioningType"],"IFCWORKCALENDAR":["IFCCONTROL","WorkingTimes:x ExceptionTimes:x PredefinedType:e"],"IFCWORKCONTROL":["IFCCONTROL","CreationDate Creators:x Purpose Duration TotalFloat StartTime FinishTime",1],"IFCWORKPLAN":["IFCWORKCONTROL","PredefinedType:e"],"IFCWORKSCHEDULE":["IFCWORKCONTROL","PredefinedType:e"],"IFCWORKTIME":["IFCSCHEDULINGTIME","RecurrencePattern:x Start Finish"],"IFCZONE":["IFCSYSTEM","LongName"],"IFCZSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH FlangeWidth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH EdgeRadius:LENGTH"]},"IFC4X3":{"IFCACTIONREQUEST":["IFCCONTROL","PredefinedType:e Status LongDescription"],"IFCACTOR":["IFCOBJECT","TheActor:x"],"IFCACTORROLE":["","Role:e UserDefinedRole Description"],"IFCACTUATOR":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCACTUATORTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCADDRESS":["","Purpose:e Description UserDefinedPurpose",1],"IFCADVANCEDBREP":["IFCMANIFOLDSOLIDBREP",""],"IFCADVANCEDBREPWITHVOIDS":["IFCADVANCEDBREP","Voids:x"],"IFCADVANCEDFACE":["IFCFACESURFACE",""],"IFCAIRTERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCAIRTERMINALBOX":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCAIRTERMINALBOXTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCAIRTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCAIRTOAIRHEATRECOVERY":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCAIRTOAIRHEATRECOVERYTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCALARM":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCALARMTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCALIGNMENT":["IFCLINEARPOSITIONINGELEMENT","PredefinedType:e"],"IFCALIGNMENTCANT":["IFCLINEARELEMENT","RailHeadDistance:LENGTH"],"IFCALIGNMENTCANTSEGMENT":["IFCALIGNMENTPARAMETERSEGMENT","StartDistAlong:LENGTH HorizontalLength:LENGTH StartCantLeft:LENGTH EndCantLeft:LENGTH StartCantRight:LENGTH EndCantRight:LENGTH PredefinedType:e"],"IFCALIGNMENTHORIZONTAL":["IFCLINEARELEMENT",""],"IFCALIGNMENTHORIZONTALSEGMENT":["IFCALIGNMENTPARAMETERSEGMENT","StartPoint:x StartDirection:PLANEANGLE StartRadiusOfCurvature:LENGTH EndRadiusOfCurvature:LENGTH SegmentLength:LENGTH GravityCenterLineHeight:LENGTH PredefinedType:e"],"IFCALIGNMENTPARAMETERSEGMENT":["","StartTag EndTag",1],"IFCALIGNMENTSEGMENT":["IFCLINEARELEMENT","DesignParameters:x"],"IFCALIGNMENTVERTICAL":["IFCLINEARELEMENT",""],"IFCALIGNMENTVERTICALSEGMENT":["IFCALIGNMENTPARAMETERSEGMENT","StartDistAlong:LENGTH HorizontalLength:LENGTH StartHeight:LENGTH StartGradient:d EndGradient:d RadiusOfCurvature:LENGTH PredefinedType:e"],"IFCANNOTATION":["IFCPRODUCT","PredefinedType:e"],"IFCANNOTATIONFILLAREA":["IFCGEOMETRICREPRESENTATIONITEM","OuterBoundary:x InnerBoundaries:x"],"IFCAPPLICATION":["","ApplicationDeveloper:x Version ApplicationFullName ApplicationIdentifier"],"IFCAPPLIEDVALUE":["","Name Description AppliedValue:x UnitBasis:x ApplicableDate FixedUntilDate Category Condition ArithmeticOperator:e Components:x"],"IFCAPPROVAL":["","Identifier Name Description TimeOfApproval Status Level Qualifier RequestingApproval:x GivingApproval:x"],"IFCAPPROVALRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingApproval:x RelatedApprovals:x"],"IFCARBITRARYCLOSEDPROFILEDEF":["IFCPROFILEDEF","OuterCurve:x"],"IFCARBITRARYOPENPROFILEDEF":["IFCPROFILEDEF","Curve:x"],"IFCARBITRARYPROFILEDEFWITHVOIDS":["IFCARBITRARYCLOSEDPROFILEDEF","InnerCurves:x"],"IFCASSET":["IFCGROUP","Identification OriginalValue:x CurrentValue:x TotalReplacementCost:x Owner:x User:x ResponsiblePerson:x IncorporationDate DepreciatedValue:x"],"IFCASYMMETRICISHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","BottomFlangeWidth:LENGTH OverallDepth:LENGTH WebThickness:LENGTH BottomFlangeThickness:LENGTH BottomFlangeFilletRadius:LENGTH TopFlangeWidth:LENGTH TopFlangeThickness:LENGTH TopFlangeFilletRadius:LENGTH BottomFlangeEdgeRadius:LENGTH BottomFlangeSlope:PLANEANGLE TopFlangeEdgeRadius:LENGTH TopFlangeSlope:PLANEANGLE"],"IFCAUDIOVISUALAPPLIANCE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCAUDIOVISUALAPPLIANCETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCAXIS1PLACEMENT":["IFCPLACEMENT","Axis:x"],"IFCAXIS2PLACEMENT2D":["IFCPLACEMENT","RefDirection:x"],"IFCAXIS2PLACEMENT3D":["IFCPLACEMENT","Axis:x RefDirection:x"],"IFCAXIS2PLACEMENTLINEAR":["IFCPLACEMENT","Axis:x RefDirection:x"],"IFCBEAM":["IFCBUILTELEMENT","PredefinedType:e"],"IFCBEAMTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCBEARING":["IFCBUILTELEMENT","PredefinedType:e"],"IFCBEARINGTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCBLOBTEXTURE":["IFCSURFACETEXTURE","RasterFormat RasterCode:x"],"IFCBLOCK":["IFCCSGPRIMITIVE3D","XLength:LENGTH YLength:LENGTH ZLength:LENGTH"],"IFCBOILER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCBOILERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCBOOLEANCLIPPINGRESULT":["IFCBOOLEANRESULT",""],"IFCBOOLEANRESULT":["IFCGEOMETRICREPRESENTATIONITEM","Operator:e FirstOperand:x SecondOperand:x"],"IFCBOREHOLE":["IFCGEOTECHNICALASSEMBLY",""],"IFCBOUNDARYCONDITION":["","Name",1],"IFCBOUNDARYCURVE":["IFCCOMPOSITECURVEONSURFACE",""],"IFCBOUNDARYEDGECONDITION":["IFCBOUNDARYCONDITION","TranslationalStiffnessByLengthX:x TranslationalStiffnessByLengthY:x TranslationalStiffnessByLengthZ:x RotationalStiffnessByLengthX:x RotationalStiffnessByLengthY:x RotationalStiffnessByLengthZ:x"],"IFCBOUNDARYFACECONDITION":["IFCBOUNDARYCONDITION","TranslationalStiffnessByAreaX:x TranslationalStiffnessByAreaY:x TranslationalStiffnessByAreaZ:x"],"IFCBOUNDARYNODECONDITION":["IFCBOUNDARYCONDITION","TranslationalStiffnessX:x TranslationalStiffnessY:x TranslationalStiffnessZ:x RotationalStiffnessX:x RotationalStiffnessY:x RotationalStiffnessZ:x"],"IFCBOUNDARYNODECONDITIONWARPING":["IFCBOUNDARYNODECONDITION","WarpingStiffness:x"],"IFCBOUNDEDCURVE":["IFCCURVE","",1],"IFCBOUNDEDSURFACE":["IFCSURFACE","",1],"IFCBOUNDINGBOX":["IFCGEOMETRICREPRESENTATIONITEM","Corner:x XDim:LENGTH YDim:LENGTH ZDim:LENGTH"],"IFCBOXEDHALFSPACE":["IFCHALFSPACESOLID","Enclosure:x"],"IFCBRIDGE":["IFCFACILITY","PredefinedType:e"],"IFCBRIDGEPART":["IFCFACILITYPART","PredefinedType:e"],"IFCBSPLINECURVE":["IFCBOUNDEDCURVE","Degree:i ControlPointsList:x CurveForm:e ClosedCurve:l SelfIntersect:l",1],"IFCBSPLINECURVEWITHKNOTS":["IFCBSPLINECURVE","KnotMultiplicities:x Knots:x KnotSpec:e"],"IFCBSPLINESURFACE":["IFCBOUNDEDSURFACE","UDegree:i VDegree:i ControlPointsList:x SurfaceForm:e UClosed:l VClosed:l SelfIntersect:l",1],"IFCBSPLINESURFACEWITHKNOTS":["IFCBSPLINESURFACE","UMultiplicities:x VMultiplicities:x UKnots:x VKnots:x KnotSpec:e"],"IFCBUILDING":["IFCFACILITY","ElevationOfRefHeight:LENGTH ElevationOfTerrain:LENGTH BuildingAddress:x"],"IFCBUILDINGELEMENTPART":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCBUILDINGELEMENTPARTTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCBUILDINGELEMENTPROXY":["IFCBUILTELEMENT","PredefinedType:e"],"IFCBUILDINGELEMENTPROXYTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCBUILDINGSTOREY":["IFCSPATIALSTRUCTUREELEMENT","Elevation:LENGTH"],"IFCBUILDINGSYSTEM":["IFCSYSTEM","PredefinedType:e LongName"],"IFCBUILTELEMENT":["IFCELEMENT",""],"IFCBUILTELEMENTTYPE":["IFCELEMENTTYPE",""],"IFCBUILTSYSTEM":["IFCSYSTEM","PredefinedType:e LongName"],"IFCBURNER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCBURNERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCABLECARRIERFITTING":["IFCFLOWFITTING","PredefinedType:e"],"IFCCABLECARRIERFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCCABLECARRIERSEGMENT":["IFCFLOWSEGMENT","PredefinedType:e"],"IFCCABLECARRIERSEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCCABLEFITTING":["IFCFLOWFITTING","PredefinedType:e"],"IFCCABLEFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCCABLESEGMENT":["IFCFLOWSEGMENT","PredefinedType:e"],"IFCCABLESEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCCAISSONFOUNDATION":["IFCDEEPFOUNDATION","PredefinedType:e"],"IFCCAISSONFOUNDATIONTYPE":["IFCDEEPFOUNDATIONTYPE","PredefinedType:e"],"IFCCARTESIANPOINT":["IFCPOINT","Coordinates:x"],"IFCCARTESIANPOINTLIST":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCCARTESIANPOINTLIST2D":["IFCCARTESIANPOINTLIST","CoordList:x TagList:x"],"IFCCARTESIANPOINTLIST3D":["IFCCARTESIANPOINTLIST","CoordList:x TagList:x"],"IFCCARTESIANTRANSFORMATIONOPERATOR":["IFCGEOMETRICREPRESENTATIONITEM","Axis1:x Axis2:x LocalOrigin:x Scale:d",1],"IFCCARTESIANTRANSFORMATIONOPERATOR2D":["IFCCARTESIANTRANSFORMATIONOPERATOR",""],"IFCCARTESIANTRANSFORMATIONOPERATOR2DNONUNIFORM":["IFCCARTESIANTRANSFORMATIONOPERATOR2D","Scale2:d"],"IFCCARTESIANTRANSFORMATIONOPERATOR3D":["IFCCARTESIANTRANSFORMATIONOPERATOR","Axis3:x"],"IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM":["IFCCARTESIANTRANSFORMATIONOPERATOR3D","Scale2:d Scale3:d"],"IFCCENTERLINEPROFILEDEF":["IFCARBITRARYOPENPROFILEDEF","Thickness:LENGTH"],"IFCCHILLER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCHILLERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCHIMNEY":["IFCBUILTELEMENT","PredefinedType:e"],"IFCCHIMNEYTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCCIRCLE":["IFCCONIC","Radius:LENGTH"],"IFCCIRCLEHOLLOWPROFILEDEF":["IFCCIRCLEPROFILEDEF","WallThickness:LENGTH"],"IFCCIRCLEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Radius:LENGTH"],"IFCCIVILELEMENT":["IFCELEMENT",""],"IFCCIVILELEMENTTYPE":["IFCELEMENTTYPE",""],"IFCCLASSIFICATION":["IFCEXTERNALINFORMATION","Source Edition EditionDate Name Description Specification ReferenceTokens:x"],"IFCCLASSIFICATIONREFERENCE":["IFCEXTERNALREFERENCE","ReferencedSource:x Description Sort"],"IFCCLOSEDSHELL":["IFCCONNECTEDFACESET",""],"IFCCLOTHOID":["IFCSPIRAL","ClothoidConstant:LENGTH"],"IFCCOIL":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCOILTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCOLOURRGB":["IFCCOLOURSPECIFICATION","Red:d Green:d Blue:d"],"IFCCOLOURRGBLIST":["IFCPRESENTATIONITEM","ColourList:x"],"IFCCOLOURSPECIFICATION":["IFCPRESENTATIONITEM","Name",1],"IFCCOLUMN":["IFCBUILTELEMENT","PredefinedType:e"],"IFCCOLUMNTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCCOMMUNICATIONSAPPLIANCE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCCOMMUNICATIONSAPPLIANCETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCCOMPLEXPROPERTY":["IFCPROPERTY","UsageName HasProperties:x"],"IFCCOMPLEXPROPERTYTEMPLATE":["IFCPROPERTYTEMPLATE","UsageName TemplateType:e HasPropertyTemplates:x"],"IFCCOMPOSITECURVE":["IFCBOUNDEDCURVE","Segments:x SelfIntersect:l"],"IFCCOMPOSITECURVEONSURFACE":["IFCCOMPOSITECURVE",""],"IFCCOMPOSITECURVESEGMENT":["IFCSEGMENT","SameSense:b ParentCurve:x"],"IFCCOMPOSITEPROFILEDEF":["IFCPROFILEDEF","Profiles:x Label"],"IFCCOMPRESSOR":["IFCFLOWMOVINGDEVICE","PredefinedType:e"],"IFCCOMPRESSORTYPE":["IFCFLOWMOVINGDEVICETYPE","PredefinedType:e"],"IFCCONDENSER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCONDENSERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCONIC":["IFCCURVE","Position:x",1],"IFCCONNECTEDFACESET":["IFCTOPOLOGICALREPRESENTATIONITEM","CfsFaces:x"],"IFCCONNECTIONCURVEGEOMETRY":["IFCCONNECTIONGEOMETRY","CurveOnRelatingElement:x CurveOnRelatedElement:x"],"IFCCONNECTIONGEOMETRY":["","",1],"IFCCONNECTIONPOINTECCENTRICITY":["IFCCONNECTIONPOINTGEOMETRY","EccentricityInX:LENGTH EccentricityInY:LENGTH EccentricityInZ:LENGTH"],"IFCCONNECTIONPOINTGEOMETRY":["IFCCONNECTIONGEOMETRY","PointOnRelatingElement:x PointOnRelatedElement:x"],"IFCCONNECTIONSURFACEGEOMETRY":["IFCCONNECTIONGEOMETRY","SurfaceOnRelatingElement:x SurfaceOnRelatedElement:x"],"IFCCONNECTIONVOLUMEGEOMETRY":["IFCCONNECTIONGEOMETRY","VolumeOnRelatingElement:x VolumeOnRelatedElement:x"],"IFCCONSTRAINT":["","Name Description ConstraintGrade:e ConstraintSource CreatingActor:x CreationTime UserDefinedGrade",1],"IFCCONSTRUCTIONEQUIPMENTRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCCONSTRUCTIONEQUIPMENTRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCCONSTRUCTIONMATERIALRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCCONSTRUCTIONMATERIALRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCCONSTRUCTIONPRODUCTRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCCONSTRUCTIONPRODUCTRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCCONSTRUCTIONRESOURCE":["IFCRESOURCE","Usage:x BaseCosts:x BaseQuantity:x",1],"IFCCONSTRUCTIONRESOURCETYPE":["IFCTYPERESOURCE","BaseCosts:x BaseQuantity:x",1],"IFCCONTEXT":["IFCOBJECTDEFINITION","ObjectType LongName Phase RepresentationContexts:x UnitsInContext:x",1],"IFCCONTEXTDEPENDENTUNIT":["IFCNAMEDUNIT","Name"],"IFCCONTROL":["IFCOBJECT","Identification",1],"IFCCONTROLLER":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCCONTROLLERTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCCONVERSIONBASEDUNIT":["IFCNAMEDUNIT","Name ConversionFactor:x"],"IFCCONVERSIONBASEDUNITWITHOFFSET":["IFCCONVERSIONBASEDUNIT","ConversionOffset:d"],"IFCCONVEYORSEGMENT":["IFCFLOWSEGMENT","PredefinedType:e"],"IFCCONVEYORSEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCCOOLEDBEAM":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCOOLEDBEAMTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCOOLINGTOWER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCCOOLINGTOWERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCCOORDINATEOPERATION":["","SourceCRS:x TargetCRS:x",1],"IFCCOORDINATEREFERENCESYSTEM":["","Name Description GeodeticDatum",1],"IFCCOSINESPIRAL":["IFCSPIRAL","CosineTerm:LENGTH ConstantTerm:LENGTH"],"IFCCOSTITEM":["IFCCONTROL","PredefinedType:e CostValues:x CostQuantities:x"],"IFCCOSTSCHEDULE":["IFCCONTROL","PredefinedType:e Status SubmittedOn UpdateDate"],"IFCCOSTVALUE":["IFCAPPLIEDVALUE",""],"IFCCOURSE":["IFCBUILTELEMENT","PredefinedType:e"],"IFCCOURSETYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCCOVERING":["IFCBUILTELEMENT","PredefinedType:e"],"IFCCOVERINGTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCCREWRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCCREWRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCCSGPRIMITIVE3D":["IFCGEOMETRICREPRESENTATIONITEM","Position:x",1],"IFCCSGSOLID":["IFCSOLIDMODEL","TreeRootExpression:x"],"IFCCSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH Width:LENGTH WallThickness:LENGTH Girth:LENGTH InternalFilletRadius:LENGTH"],"IFCCURRENCYRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingMonetaryUnit:x RelatedMonetaryUnit:x ExchangeRate:d RateDateTime RateSource:x"],"IFCCURTAINWALL":["IFCBUILTELEMENT","PredefinedType:e"],"IFCCURTAINWALLTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCCURVE":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCCURVEBOUNDEDPLANE":["IFCBOUNDEDSURFACE","BasisSurface:x OuterBoundary:x InnerBoundaries:x"],"IFCCURVEBOUNDEDSURFACE":["IFCBOUNDEDSURFACE","BasisSurface:x Boundaries:x ImplicitOuter:b"],"IFCCURVESEGMENT":["IFCSEGMENT","Placement:x SegmentStart:x SegmentLength:x ParentCurve:x"],"IFCCURVESTYLE":["IFCPRESENTATIONSTYLE","CurveFont:x CurveWidth:x CurveColour:x ModelOrDraughting:b"],"IFCCURVESTYLEFONT":["IFCPRESENTATIONITEM","Name PatternList:x"],"IFCCURVESTYLEFONTANDSCALING":["IFCPRESENTATIONITEM","Name CurveStyleFont:x CurveFontScaling:d"],"IFCCURVESTYLEFONTPATTERN":["IFCPRESENTATIONITEM","VisibleSegmentLength:LENGTH InvisibleSegmentLength:LENGTH"],"IFCCYLINDRICALSURFACE":["IFCELEMENTARYSURFACE","Radius:LENGTH"],"IFCDAMPER":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCDAMPERTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCDEEPFOUNDATION":["IFCBUILTELEMENT",""],"IFCDEEPFOUNDATIONTYPE":["IFCBUILTELEMENTTYPE",""],"IFCDERIVEDPROFILEDEF":["IFCPROFILEDEF","ParentProfile:x Operator:x Label"],"IFCDERIVEDUNIT":["","Elements:x UnitType:e UserDefinedType Name"],"IFCDERIVEDUNITELEMENT":["","Unit:x Exponent:i"],"IFCDIMENSIONALEXPONENTS":["","LengthExponent:i MassExponent:i TimeExponent:i ElectricCurrentExponent:i ThermodynamicTemperatureExponent:i AmountOfSubstanceExponent:i LuminousIntensityExponent:i"],"IFCDIRECTION":["IFCGEOMETRICREPRESENTATIONITEM","DirectionRatios:x"],"IFCDIRECTRIXCURVESWEPTAREASOLID":["IFCSWEPTAREASOLID","Directrix:x StartParam:x EndParam:x",1],"IFCDIRECTRIXDERIVEDREFERENCESWEPTAREASOLID":["IFCFIXEDREFERENCESWEPTAREASOLID",""],"IFCDISCRETEACCESSORY":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCDISCRETEACCESSORYTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCDISTRIBUTIONBOARD":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCDISTRIBUTIONBOARDTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCDISTRIBUTIONCHAMBERELEMENT":["IFCDISTRIBUTIONFLOWELEMENT","PredefinedType:e"],"IFCDISTRIBUTIONCHAMBERELEMENTTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","PredefinedType:e"],"IFCDISTRIBUTIONCIRCUIT":["IFCDISTRIBUTIONSYSTEM",""],"IFCDISTRIBUTIONCONTROLELEMENT":["IFCDISTRIBUTIONELEMENT",""],"IFCDISTRIBUTIONCONTROLELEMENTTYPE":["IFCDISTRIBUTIONELEMENTTYPE","",1],"IFCDISTRIBUTIONELEMENT":["IFCELEMENT",""],"IFCDISTRIBUTIONELEMENTTYPE":["IFCELEMENTTYPE",""],"IFCDISTRIBUTIONFLOWELEMENT":["IFCDISTRIBUTIONELEMENT",""],"IFCDISTRIBUTIONFLOWELEMENTTYPE":["IFCDISTRIBUTIONELEMENTTYPE","",1],"IFCDISTRIBUTIONPORT":["IFCPORT","FlowDirection:e PredefinedType:e SystemType:e"],"IFCDISTRIBUTIONSYSTEM":["IFCSYSTEM","LongName PredefinedType:e"],"IFCDOCUMENTINFORMATION":["IFCEXTERNALINFORMATION","Identification Name Description Location Purpose IntendedUse Scope Revision DocumentOwner:x Editors:x CreationTime LastRevisionTime ElectronicFormat ValidFrom ValidUntil Confidentiality:e Status:e"],"IFCDOCUMENTINFORMATIONRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingDocument:x RelatedDocuments:x RelationshipType"],"IFCDOCUMENTREFERENCE":["IFCEXTERNALREFERENCE","Description ReferencedDocument:x"],"IFCDOOR":["IFCBUILTELEMENT","OverallHeight:LENGTH OverallWidth:LENGTH PredefinedType:e OperationType:e UserDefinedOperationType"],"IFCDOORLININGPROPERTIES":["IFCPREDEFINEDPROPERTYSET","LiningDepth:=IFCPOSITIVELENGTHMEASURE LiningThickness:=IFCNONNEGATIVELENGTHMEASURE ThresholdDepth:=IFCPOSITIVELENGTHMEASURE ThresholdThickness:=IFCNONNEGATIVELENGTHMEASURE TransomThickness:=IFCNONNEGATIVELENGTHMEASURE TransomOffset:=IFCLENGTHMEASURE LiningOffset:=IFCLENGTHMEASURE ThresholdOffset:=IFCLENGTHMEASURE CasingThickness:=IFCPOSITIVELENGTHMEASURE CasingDepth:=IFCPOSITIVELENGTHMEASURE ShapeAspectStyle:x LiningToPanelOffsetX:=IFCLENGTHMEASURE LiningToPanelOffsetY:=IFCLENGTHMEASURE"],"IFCDOORPANELPROPERTIES":["IFCPREDEFINEDPROPERTYSET","PanelDepth:=IFCPOSITIVELENGTHMEASURE PanelOperation:=IFCDOORPANELOPERATIONENUM PanelWidth:=IFCNORMALISEDRATIOMEASURE PanelPosition:=IFCDOORPANELPOSITIONENUM ShapeAspectStyle:x"],"IFCDOORTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e OperationType:e ParameterTakesPrecedence:b UserDefinedOperationType"],"IFCDRAUGHTINGPREDEFINEDCOLOUR":["IFCPREDEFINEDCOLOUR",""],"IFCDRAUGHTINGPREDEFINEDCURVEFONT":["IFCPREDEFINEDCURVEFONT",""],"IFCDUCTFITTING":["IFCFLOWFITTING","PredefinedType:e"],"IFCDUCTFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCDUCTSEGMENT":["IFCFLOWSEGMENT","PredefinedType:e"],"IFCDUCTSEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCDUCTSILENCER":["IFCFLOWTREATMENTDEVICE","PredefinedType:e"],"IFCDUCTSILENCERTYPE":["IFCFLOWTREATMENTDEVICETYPE","PredefinedType:e"],"IFCEARTHWORKSCUT":["IFCFEATUREELEMENTSUBTRACTION","PredefinedType:e"],"IFCEARTHWORKSELEMENT":["IFCBUILTELEMENT",""],"IFCEARTHWORKSFILL":["IFCEARTHWORKSELEMENT","PredefinedType:e"],"IFCEDGE":["IFCTOPOLOGICALREPRESENTATIONITEM","EdgeStart:x EdgeEnd:x"],"IFCEDGECURVE":["IFCEDGE","EdgeGeometry:x SameSense:b"],"IFCEDGELOOP":["IFCLOOP","EdgeList:x"],"IFCELECTRICAPPLIANCE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCELECTRICAPPLIANCETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCELECTRICDISTRIBUTIONBOARD":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCELECTRICDISTRIBUTIONBOARDTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCELECTRICFLOWSTORAGEDEVICE":["IFCFLOWSTORAGEDEVICE","PredefinedType:e"],"IFCELECTRICFLOWSTORAGEDEVICETYPE":["IFCFLOWSTORAGEDEVICETYPE","PredefinedType:e"],"IFCELECTRICFLOWTREATMENTDEVICE":["IFCFLOWTREATMENTDEVICE","PredefinedType:e"],"IFCELECTRICFLOWTREATMENTDEVICETYPE":["IFCFLOWTREATMENTDEVICETYPE","PredefinedType:e"],"IFCELECTRICGENERATOR":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCELECTRICGENERATORTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCELECTRICMOTOR":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCELECTRICMOTORTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCELECTRICTIMECONTROL":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCELECTRICTIMECONTROLTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCELEMENT":["IFCPRODUCT","Tag",1],"IFCELEMENTARYSURFACE":["IFCSURFACE","Position:x",1],"IFCELEMENTASSEMBLY":["IFCELEMENT","AssemblyPlace:e PredefinedType:e"],"IFCELEMENTASSEMBLYTYPE":["IFCELEMENTTYPE","PredefinedType:e"],"IFCELEMENTCOMPONENT":["IFCELEMENT","",1],"IFCELEMENTCOMPONENTTYPE":["IFCELEMENTTYPE","",1],"IFCELEMENTQUANTITY":["IFCQUANTITYSET","MethodOfMeasurement:=IFCLABEL Quantities:x"],"IFCELEMENTTYPE":["IFCTYPEPRODUCT","ElementType",1],"IFCELLIPSE":["IFCCONIC","SemiAxis1:LENGTH SemiAxis2:LENGTH"],"IFCELLIPSEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","SemiAxis1:LENGTH SemiAxis2:LENGTH"],"IFCENERGYCONVERSIONDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCENERGYCONVERSIONDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCENGINE":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCENGINETYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCEVAPORATIVECOOLER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCEVAPORATIVECOOLERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCEVAPORATOR":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCEVAPORATORTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCEVENT":["IFCPROCESS","PredefinedType:e EventTriggerType:e UserDefinedEventTriggerType EventOccurenceTime:x"],"IFCEVENTTIME":["IFCSCHEDULINGTIME","ActualDate EarlyDate LateDate ScheduleDate"],"IFCEVENTTYPE":["IFCTYPEPROCESS","PredefinedType:e EventTriggerType:e UserDefinedEventTriggerType"],"IFCEXTENDEDPROPERTIES":["IFCPROPERTYABSTRACTION","Name Description Properties:x",1],"IFCEXTERNALINFORMATION":["","",1],"IFCEXTERNALLYDEFINEDHATCHSTYLE":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALLYDEFINEDSURFACESTYLE":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALLYDEFINEDTEXTFONT":["IFCEXTERNALREFERENCE",""],"IFCEXTERNALREFERENCE":["","Location Identification Name",1],"IFCEXTERNALREFERENCERELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingReference:x RelatedResourceObjects:x"],"IFCEXTERNALSPATIALELEMENT":["IFCEXTERNALSPATIALSTRUCTUREELEMENT","PredefinedType:e"],"IFCEXTERNALSPATIALSTRUCTUREELEMENT":["IFCSPATIALELEMENT","",1],"IFCEXTRUDEDAREASOLID":["IFCSWEPTAREASOLID","ExtrudedDirection:x Depth:LENGTH"],"IFCEXTRUDEDAREASOLIDTAPERED":["IFCEXTRUDEDAREASOLID","EndSweptArea:x"],"IFCFACE":["IFCTOPOLOGICALREPRESENTATIONITEM","Bounds:x"],"IFCFACEBASEDSURFACEMODEL":["IFCGEOMETRICREPRESENTATIONITEM","FbsmFaces:x"],"IFCFACEBOUND":["IFCTOPOLOGICALREPRESENTATIONITEM","Bound:x Orientation:b"],"IFCFACEOUTERBOUND":["IFCFACEBOUND",""],"IFCFACESURFACE":["IFCFACE","FaceSurface:x SameSense:b"],"IFCFACETEDBREP":["IFCMANIFOLDSOLIDBREP",""],"IFCFACETEDBREPWITHVOIDS":["IFCFACETEDBREP","Voids:x"],"IFCFACILITY":["IFCSPATIALSTRUCTUREELEMENT",""],"IFCFACILITYPART":["IFCSPATIALSTRUCTUREELEMENT","UsageType:e",1],"IFCFACILITYPARTCOMMON":["IFCFACILITYPART","PredefinedType:e"],"IFCFAILURECONNECTIONCONDITION":["IFCSTRUCTURALCONNECTIONCONDITION","TensionFailureX:FORCE TensionFailureY:FORCE TensionFailureZ:FORCE CompressionFailureX:FORCE CompressionFailureY:FORCE CompressionFailureZ:FORCE"],"IFCFAN":["IFCFLOWMOVINGDEVICE","PredefinedType:e"],"IFCFANTYPE":["IFCFLOWMOVINGDEVICETYPE","PredefinedType:e"],"IFCFASTENER":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCFASTENERTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCFEATUREELEMENT":["IFCELEMENT","",1],"IFCFEATUREELEMENTADDITION":["IFCFEATUREELEMENT","",1],"IFCFEATUREELEMENTSUBTRACTION":["IFCFEATUREELEMENT","",1],"IFCFILLAREASTYLE":["IFCPRESENTATIONSTYLE","FillStyles:x ModelOrDraughting:b"],"IFCFILLAREASTYLEHATCHING":["IFCGEOMETRICREPRESENTATIONITEM","HatchLineAppearance:x StartOfNextHatchLine:x PointOfReferenceHatchLine:x PatternStart:x HatchLineAngle:PLANEANGLE"],"IFCFILLAREASTYLETILES":["IFCGEOMETRICREPRESENTATIONITEM","TilingPattern:x Tiles:x TilingScale:d"],"IFCFILTER":["IFCFLOWTREATMENTDEVICE","PredefinedType:e"],"IFCFILTERTYPE":["IFCFLOWTREATMENTDEVICETYPE","PredefinedType:e"],"IFCFIRESUPPRESSIONTERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCFIRESUPPRESSIONTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCFIXEDREFERENCESWEPTAREASOLID":["IFCDIRECTRIXCURVESWEPTAREASOLID","FixedReference:x"],"IFCFLOWCONTROLLER":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWCONTROLLERTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWFITTING":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWFITTINGTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWINSTRUMENT":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCFLOWINSTRUMENTTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCFLOWMETER":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCFLOWMETERTYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCFLOWMOVINGDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWMOVINGDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWSEGMENT":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWSEGMENTTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWSTORAGEDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWSTORAGEDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWTERMINAL":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWTERMINALTYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFLOWTREATMENTDEVICE":["IFCDISTRIBUTIONFLOWELEMENT",""],"IFCFLOWTREATMENTDEVICETYPE":["IFCDISTRIBUTIONFLOWELEMENTTYPE","",1],"IFCFOOTING":["IFCBUILTELEMENT","PredefinedType:e"],"IFCFOOTINGTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCFURNISHINGELEMENT":["IFCELEMENT",""],"IFCFURNISHINGELEMENTTYPE":["IFCELEMENTTYPE",""],"IFCFURNITURE":["IFCFURNISHINGELEMENT","PredefinedType:e"],"IFCFURNITURETYPE":["IFCFURNISHINGELEMENTTYPE","AssemblyPlace:e PredefinedType:e"],"IFCGEOGRAPHICCRS":["IFCCOORDINATEREFERENCESYSTEM","PrimeMeridian AngleUnit:x HeightUnit:x"],"IFCGEOGRAPHICELEMENT":["IFCELEMENT","PredefinedType:e"],"IFCGEOGRAPHICELEMENTTYPE":["IFCELEMENTTYPE","PredefinedType:e"],"IFCGEOMETRICCURVESET":["IFCGEOMETRICSET",""],"IFCGEOMETRICREPRESENTATIONCONTEXT":["IFCREPRESENTATIONCONTEXT","CoordinateSpaceDimension:i Precision:d WorldCoordinateSystem:x TrueNorth:x"],"IFCGEOMETRICREPRESENTATIONITEM":["IFCREPRESENTATIONITEM","",1],"IFCGEOMETRICREPRESENTATIONSUBCONTEXT":["IFCGEOMETRICREPRESENTATIONCONTEXT","ParentContext:x TargetScale:d TargetView:e UserDefinedTargetView"],"IFCGEOMETRICSET":["IFCGEOMETRICREPRESENTATIONITEM","Elements:x"],"IFCGEOMODEL":["IFCGEOTECHNICALASSEMBLY",""],"IFCGEOSLICE":["IFCGEOTECHNICALASSEMBLY",""],"IFCGEOTECHNICALASSEMBLY":["IFCGEOTECHNICALELEMENT","",1],"IFCGEOTECHNICALELEMENT":["IFCELEMENT","",1],"IFCGEOTECHNICALSTRATUM":["IFCGEOTECHNICALELEMENT","PredefinedType:e"],"IFCGRADIENTCURVE":["IFCCOMPOSITECURVE","BaseCurve:x EndPoint:x"],"IFCGRID":["IFCPOSITIONINGELEMENT","UAxes:x VAxes:x WAxes:x PredefinedType:e"],"IFCGRIDAXIS":["","AxisTag AxisCurve:x SameSense:b"],"IFCGRIDPLACEMENT":["IFCOBJECTPLACEMENT","PlacementLocation:x PlacementRefDirection:x"],"IFCGROUP":["IFCOBJECT",""],"IFCHALFSPACESOLID":["IFCGEOMETRICREPRESENTATIONITEM","BaseSurface:x AgreementFlag:b"],"IFCHEATEXCHANGER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCHEATEXCHANGERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCHUMIDIFIER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCHUMIDIFIERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCIMAGETEXTURE":["IFCSURFACETEXTURE","URLReference"],"IFCIMPACTPROTECTIONDEVICE":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCIMPACTPROTECTIONDEVICETYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCINDEXEDCOLOURMAP":["IFCPRESENTATIONITEM","MappedTo:x Opacity:d Colours:x ColourIndex:x"],"IFCINDEXEDPOLYCURVE":["IFCBOUNDEDCURVE","Points:x Segments:x SelfIntersect:b"],"IFCINDEXEDPOLYGONALFACE":["IFCTESSELLATEDITEM","CoordIndex:x"],"IFCINDEXEDPOLYGONALFACEWITHVOIDS":["IFCINDEXEDPOLYGONALFACE","InnerCoordIndices:x"],"IFCINDEXEDPOLYGONALTEXTUREMAP":["IFCINDEXEDTEXTUREMAP","TexCoordIndices:x"],"IFCINDEXEDTEXTUREMAP":["IFCTEXTURECOORDINATE","MappedTo:x TexCoords:x",1],"IFCINDEXEDTRIANGLETEXTUREMAP":["IFCINDEXEDTEXTUREMAP","TexCoordIndex:x"],"IFCINTERCEPTOR":["IFCFLOWTREATMENTDEVICE","PredefinedType:e"],"IFCINTERCEPTORTYPE":["IFCFLOWTREATMENTDEVICETYPE","PredefinedType:e"],"IFCINTERSECTIONCURVE":["IFCSURFACECURVE",""],"IFCINVENTORY":["IFCGROUP","PredefinedType:e Jurisdiction:x ResponsiblePersons:x LastUpdateDate CurrentValue:x OriginalValue:x"],"IFCIRREGULARTIMESERIES":["IFCTIMESERIES","Values:x"],"IFCIRREGULARTIMESERIESVALUE":["","TimeStamp ListValues:x"],"IFCISHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","OverallWidth:LENGTH OverallDepth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH FlangeEdgeRadius:LENGTH FlangeSlope:PLANEANGLE"],"IFCJUNCTIONBOX":["IFCFLOWFITTING","PredefinedType:e"],"IFCJUNCTIONBOXTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCKERB":["IFCBUILTELEMENT","PredefinedType:e"],"IFCKERBTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCLABORRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCLABORRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCLAGTIME":["IFCSCHEDULINGTIME","LagValue:x DurationType:e"],"IFCLAMP":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCLAMPTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCLIBRARYINFORMATION":["IFCEXTERNALINFORMATION","Name Version Publisher:x VersionDate Location Description"],"IFCLIBRARYREFERENCE":["IFCEXTERNALREFERENCE","Description Language ReferencedLibrary:x"],"IFCLIGHTDISTRIBUTIONDATA":["","MainPlaneAngle:PLANEANGLE SecondaryPlaneAngle:x LuminousIntensity:x"],"IFCLIGHTFIXTURE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCLIGHTFIXTURETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCLIGHTINTENSITYDISTRIBUTION":["","LightDistributionCurve:e DistributionData:x"],"IFCLIGHTSOURCE":["IFCGEOMETRICREPRESENTATIONITEM","Name LightColour:x AmbientIntensity:d Intensity:d",1],"IFCLIGHTSOURCEAMBIENT":["IFCLIGHTSOURCE",""],"IFCLIGHTSOURCEDIRECTIONAL":["IFCLIGHTSOURCE","Orientation:x"],"IFCLIGHTSOURCEGONIOMETRIC":["IFCLIGHTSOURCE","Position:x ColourAppearance:x ColourTemperature:THERMODYNAMICTEMPERATURE LuminousFlux:LUMINOUSFLUX LightEmissionSource:e LightDistributionDataSource:x"],"IFCLIGHTSOURCEPOSITIONAL":["IFCLIGHTSOURCE","Position:x Radius:LENGTH ConstantAttenuation:d DistanceAttenuation:d QuadricAttenuation:d"],"IFCLIGHTSOURCESPOT":["IFCLIGHTSOURCEPOSITIONAL","Orientation:x ConcentrationExponent:d SpreadAngle:PLANEANGLE BeamWidthAngle:PLANEANGLE"],"IFCLINE":["IFCCURVE","Pnt:x Dir:x"],"IFCLINEARELEMENT":["IFCPRODUCT",""],"IFCLINEARPLACEMENT":["IFCOBJECTPLACEMENT","RelativePlacement:x CartesianPosition:x"],"IFCLINEARPOSITIONINGELEMENT":["IFCPOSITIONINGELEMENT",""],"IFCLIQUIDTERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCLIQUIDTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCLOCALPLACEMENT":["IFCOBJECTPLACEMENT","RelativePlacement:x"],"IFCLOOP":["IFCTOPOLOGICALREPRESENTATIONITEM",""],"IFCLSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH Width:LENGTH Thickness:LENGTH FilletRadius:LENGTH EdgeRadius:LENGTH LegSlope:PLANEANGLE"],"IFCMANIFOLDSOLIDBREP":["IFCSOLIDMODEL","Outer:x",1],"IFCMAPCONVERSION":["IFCCOORDINATEOPERATION","Eastings:LENGTH Northings:LENGTH OrthogonalHeight:LENGTH XAxisAbscissa:d XAxisOrdinate:d Scale:d"],"IFCMAPCONVERSIONSCALED":["IFCMAPCONVERSION","FactorX:d FactorY:d FactorZ:d"],"IFCMAPPEDITEM":["IFCREPRESENTATIONITEM","MappingSource:x MappingTarget:x"],"IFCMARINEFACILITY":["IFCFACILITY","PredefinedType:e"],"IFCMARINEPART":["IFCFACILITYPART","PredefinedType:e"],"IFCMATERIAL":["IFCMATERIALDEFINITION","Name Description Category"],"IFCMATERIALCLASSIFICATIONRELATIONSHIP":["","MaterialClassifications:x ClassifiedMaterial:x"],"IFCMATERIALCONSTITUENT":["IFCMATERIALDEFINITION","Name Description Material:x Fraction:d Category"],"IFCMATERIALCONSTITUENTSET":["IFCMATERIALDEFINITION","Name Description MaterialConstituents:x"],"IFCMATERIALDEFINITION":["","",1],"IFCMATERIALDEFINITIONREPRESENTATION":["IFCPRODUCTREPRESENTATION","RepresentedMaterial:x"],"IFCMATERIALLAYER":["IFCMATERIALDEFINITION","Material:x LayerThickness:LENGTH IsVentilated:l Name Description Category Priority:i"],"IFCMATERIALLAYERSET":["IFCMATERIALDEFINITION","MaterialLayers:x LayerSetName Description"],"IFCMATERIALLAYERSETUSAGE":["IFCMATERIALUSAGEDEFINITION","ForLayerSet:x LayerSetDirection:e DirectionSense:e OffsetFromReferenceLine:LENGTH ReferenceExtent:LENGTH"],"IFCMATERIALLAYERWITHOFFSETS":["IFCMATERIALLAYER","OffsetDirection:e OffsetValues:x"],"IFCMATERIALLIST":["","Materials:x"],"IFCMATERIALPROFILE":["IFCMATERIALDEFINITION","Name Description Material:x Profile:x Priority:i Category"],"IFCMATERIALPROFILESET":["IFCMATERIALDEFINITION","Name Description MaterialProfiles:x CompositeProfile:x"],"IFCMATERIALPROFILESETUSAGE":["IFCMATERIALUSAGEDEFINITION","ForProfileSet:x CardinalPoint:i ReferenceExtent:LENGTH"],"IFCMATERIALPROFILESETUSAGETAPERING":["IFCMATERIALPROFILESETUSAGE","ForProfileEndSet:x CardinalEndPoint:i"],"IFCMATERIALPROFILEWITHOFFSETS":["IFCMATERIALPROFILE","OffsetValues:x"],"IFCMATERIALPROPERTIES":["IFCEXTENDEDPROPERTIES","Material:x"],"IFCMATERIALRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingMaterial:x RelatedMaterials:x MaterialExpression"],"IFCMATERIALUSAGEDEFINITION":["","",1],"IFCMEASUREWITHUNIT":["","ValueComponent:x UnitComponent:x"],"IFCMECHANICALFASTENER":["IFCELEMENTCOMPONENT","NominalDiameter:LENGTH NominalLength:LENGTH PredefinedType:e"],"IFCMECHANICALFASTENERTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e NominalDiameter:LENGTH NominalLength:LENGTH"],"IFCMEDICALDEVICE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCMEDICALDEVICETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCMEMBER":["IFCBUILTELEMENT","PredefinedType:e"],"IFCMEMBERTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCMETRIC":["IFCCONSTRAINT","Benchmark:e ValueSource DataValue:x ReferencePath:x"],"IFCMIRROREDPROFILEDEF":["IFCDERIVEDPROFILEDEF",""],"IFCMOBILETELECOMMUNICATIONSAPPLIANCE":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCMOBILETELECOMMUNICATIONSAPPLIANCETYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCMONETARYUNIT":["","Currency"],"IFCMOORINGDEVICE":["IFCBUILTELEMENT","PredefinedType:e"],"IFCMOORINGDEVICETYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCMOTORCONNECTION":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCMOTORCONNECTIONTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCNAMEDUNIT":["","Dimensions:x UnitType:e",1],"IFCNAVIGATIONELEMENT":["IFCBUILTELEMENT","PredefinedType:e"],"IFCNAVIGATIONELEMENTTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCOBJECT":["IFCOBJECTDEFINITION","ObjectType",1],"IFCOBJECTDEFINITION":["IFCROOT","",1],"IFCOBJECTIVE":["IFCCONSTRAINT","BenchmarkValues:x LogicalAggregator:e ObjectiveQualifier:e UserDefinedQualifier"],"IFCOBJECTPLACEMENT":["","PlacementRelTo:x",1],"IFCOCCUPANT":["IFCACTOR","PredefinedType:e"],"IFCOFFSETCURVE":["IFCCURVE","BasisCurve:x",1],"IFCOFFSETCURVE2D":["IFCOFFSETCURVE","Distance:LENGTH SelfIntersect:l"],"IFCOFFSETCURVE3D":["IFCOFFSETCURVE","Distance:LENGTH SelfIntersect:l RefDirection:x"],"IFCOFFSETCURVEBYDISTANCES":["IFCOFFSETCURVE","OffsetValues:x Tag"],"IFCOPENCROSSPROFILEDEF":["IFCPROFILEDEF","HorizontalWidths:b Widths:x Slopes:x Tags:x OffsetPoint:x"],"IFCOPENINGELEMENT":["IFCFEATUREELEMENTSUBTRACTION","PredefinedType:e"],"IFCOPENSHELL":["IFCCONNECTEDFACESET",""],"IFCORGANIZATION":["","Identification Name Description Roles:x Addresses:x"],"IFCORGANIZATIONRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingOrganization:x RelatedOrganizations:x"],"IFCORIENTEDEDGE":["IFCEDGE","EdgeElement:x Orientation:b"],"IFCOUTERBOUNDARYCURVE":["IFCBOUNDARYCURVE",""],"IFCOUTLET":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCOUTLETTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCOWNERHISTORY":["","OwningUser:x OwningApplication:x State:e ChangeAction:e LastModifiedDate:i LastModifyingUser:x LastModifyingApplication:x CreationDate:i"],"IFCPARAMETERIZEDPROFILEDEF":["IFCPROFILEDEF","Position:x",1],"IFCPATH":["IFCTOPOLOGICALREPRESENTATIONITEM","EdgeList:x"],"IFCPAVEMENT":["IFCBUILTELEMENT","PredefinedType:e"],"IFCPAVEMENTTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCPCURVE":["IFCCURVE","BasisSurface:x ReferenceCurve:x"],"IFCPERFORMANCEHISTORY":["IFCCONTROL","LifeCyclePhase PredefinedType:e"],"IFCPERMEABLECOVERINGPROPERTIES":["IFCPREDEFINEDPROPERTYSET","OperationType:=IFCPERMEABLECOVERINGOPERATIONENUM PanelPosition:=IFCWINDOWPANELPOSITIONENUM FrameDepth:=IFCPOSITIVELENGTHMEASURE FrameThickness:=IFCPOSITIVELENGTHMEASURE ShapeAspectStyle:x"],"IFCPERMIT":["IFCCONTROL","PredefinedType:e Status LongDescription"],"IFCPERSON":["","Identification FamilyName GivenName MiddleNames:x PrefixTitles:x SuffixTitles:x Roles:x Addresses:x"],"IFCPERSONANDORGANIZATION":["","ThePerson:x TheOrganization:x Roles:x"],"IFCPHYSICALCOMPLEXQUANTITY":["IFCPHYSICALQUANTITY","HasQuantities:x Discrimination Quality Usage"],"IFCPHYSICALQUANTITY":["","Name Description",1],"IFCPHYSICALSIMPLEQUANTITY":["IFCPHYSICALQUANTITY","Unit:x",1],"IFCPILE":["IFCDEEPFOUNDATION","PredefinedType:e ConstructionType:e"],"IFCPILETYPE":["IFCDEEPFOUNDATIONTYPE","PredefinedType:e"],"IFCPIPEFITTING":["IFCFLOWFITTING","PredefinedType:e"],"IFCPIPEFITTINGTYPE":["IFCFLOWFITTINGTYPE","PredefinedType:e"],"IFCPIPESEGMENT":["IFCFLOWSEGMENT","PredefinedType:e"],"IFCPIPESEGMENTTYPE":["IFCFLOWSEGMENTTYPE","PredefinedType:e"],"IFCPIXELTEXTURE":["IFCSURFACETEXTURE","Width:i Height:i ColourComponents:i Pixel:x"],"IFCPLACEMENT":["IFCGEOMETRICREPRESENTATIONITEM","Location:x",1],"IFCPLANARBOX":["IFCPLANAREXTENT","Placement:x"],"IFCPLANAREXTENT":["IFCGEOMETRICREPRESENTATIONITEM","SizeInX:LENGTH SizeInY:LENGTH"],"IFCPLANE":["IFCELEMENTARYSURFACE",""],"IFCPLATE":["IFCBUILTELEMENT","PredefinedType:e"],"IFCPLATETYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCPOINT":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCPOINTBYDISTANCEEXPRESSION":["IFCPOINT","DistanceAlong:x OffsetLateral:LENGTH OffsetVertical:LENGTH OffsetLongitudinal:LENGTH BasisCurve:x"],"IFCPOINTONCURVE":["IFCPOINT","BasisCurve:x PointParameter:d"],"IFCPOINTONSURFACE":["IFCPOINT","BasisSurface:x PointParameterU:d PointParameterV:d"],"IFCPOLYGONALBOUNDEDHALFSPACE":["IFCHALFSPACESOLID","Position:x PolygonalBoundary:x"],"IFCPOLYGONALFACESET":["IFCTESSELLATEDFACESET","Closed:b Faces:x PnIndex:x"],"IFCPOLYLINE":["IFCBOUNDEDCURVE","Points:x"],"IFCPOLYLOOP":["IFCLOOP","Polygon:x"],"IFCPOLYNOMIALCURVE":["IFCCURVE","Position:x CoefficientsX:x CoefficientsY:x CoefficientsZ:x"],"IFCPORT":["IFCPRODUCT","",1],"IFCPOSITIONINGELEMENT":["IFCPRODUCT","",1],"IFCPOSTALADDRESS":["IFCADDRESS","InternalLocation AddressLines:x PostalBox Town Region PostalCode Country"],"IFCPREDEFINEDCOLOUR":["IFCPREDEFINEDITEM","",1],"IFCPREDEFINEDCURVEFONT":["IFCPREDEFINEDITEM","",1],"IFCPREDEFINEDITEM":["IFCPRESENTATIONITEM","Name",1],"IFCPREDEFINEDPROPERTIES":["IFCPROPERTYABSTRACTION","",1],"IFCPREDEFINEDPROPERTYSET":["IFCPROPERTYSETDEFINITION","",1],"IFCPREDEFINEDTEXTFONT":["IFCPREDEFINEDITEM","",1],"IFCPRESENTATIONITEM":["","",1],"IFCPRESENTATIONLAYERASSIGNMENT":["","Name Description AssignedItems:x Identifier"],"IFCPRESENTATIONLAYERWITHSTYLE":["IFCPRESENTATIONLAYERASSIGNMENT","LayerOn:l LayerFrozen:l LayerBlocked:l LayerStyles:x"],"IFCPRESENTATIONSTYLE":["","Name",1],"IFCPROCEDURE":["IFCPROCESS","PredefinedType:e"],"IFCPROCEDURETYPE":["IFCTYPEPROCESS","PredefinedType:e"],"IFCPROCESS":["IFCOBJECT","Identification LongDescription",1],"IFCPRODUCT":["IFCOBJECT","ObjectPlacement:x Representation:x",1],"IFCPRODUCTDEFINITIONSHAPE":["IFCPRODUCTREPRESENTATION",""],"IFCPRODUCTREPRESENTATION":["","Name Description Representations:x",1],"IFCPROFILEDEF":["","ProfileType:e ProfileName"],"IFCPROFILEPROPERTIES":["IFCEXTENDEDPROPERTIES","ProfileDefinition:x"],"IFCPROJECT":["IFCCONTEXT",""],"IFCPROJECTEDCRS":["IFCCOORDINATEREFERENCESYSTEM","VerticalDatum MapProjection MapZone MapUnit:x"],"IFCPROJECTIONELEMENT":["IFCFEATUREELEMENTADDITION","PredefinedType:e"],"IFCPROJECTLIBRARY":["IFCCONTEXT",""],"IFCPROJECTORDER":["IFCCONTROL","PredefinedType:e Status LongDescription"],"IFCPROPERTY":["IFCPROPERTYABSTRACTION","Name Specification",1],"IFCPROPERTYABSTRACTION":["","",1],"IFCPROPERTYBOUNDEDVALUE":["IFCSIMPLEPROPERTY","UpperBoundValue:x LowerBoundValue:x Unit:x SetPointValue:x"],"IFCPROPERTYDEFINITION":["IFCROOT","",1],"IFCPROPERTYDEPENDENCYRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","DependingProperty:x DependantProperty:x Expression"],"IFCPROPERTYENUMERATEDVALUE":["IFCSIMPLEPROPERTY","EnumerationValues:x EnumerationReference:x"],"IFCPROPERTYENUMERATION":["IFCPROPERTYABSTRACTION","Name EnumerationValues:x Unit:x"],"IFCPROPERTYLISTVALUE":["IFCSIMPLEPROPERTY","ListValues:x Unit:x"],"IFCPROPERTYREFERENCEVALUE":["IFCSIMPLEPROPERTY","UsageName PropertyReference:x"],"IFCPROPERTYSET":["IFCPROPERTYSETDEFINITION","HasProperties:x"],"IFCPROPERTYSETDEFINITION":["IFCPROPERTYDEFINITION","",1],"IFCPROPERTYSETTEMPLATE":["IFCPROPERTYTEMPLATEDEFINITION","TemplateType:e ApplicableEntity HasPropertyTemplates:x"],"IFCPROPERTYSINGLEVALUE":["IFCSIMPLEPROPERTY","NominalValue:x Unit:x"],"IFCPROPERTYTABLEVALUE":["IFCSIMPLEPROPERTY","DefiningValues:x DefinedValues:x Expression DefiningUnit:x DefinedUnit:x CurveInterpolation:e"],"IFCPROPERTYTEMPLATE":["IFCPROPERTYTEMPLATEDEFINITION","",1],"IFCPROPERTYTEMPLATEDEFINITION":["IFCPROPERTYDEFINITION","",1],"IFCPROTECTIVEDEVICE":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCPROTECTIVEDEVICETRIPPINGUNIT":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCPROTECTIVEDEVICETRIPPINGUNITTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCPROTECTIVEDEVICETYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCPUMP":["IFCFLOWMOVINGDEVICE","PredefinedType:e"],"IFCPUMPTYPE":["IFCFLOWMOVINGDEVICETYPE","PredefinedType:e"],"IFCQUANTITYAREA":["IFCPHYSICALSIMPLEQUANTITY","AreaValue:AREA Formula"],"IFCQUANTITYCOUNT":["IFCPHYSICALSIMPLEQUANTITY","CountValue:i Formula"],"IFCQUANTITYLENGTH":["IFCPHYSICALSIMPLEQUANTITY","LengthValue:LENGTH Formula"],"IFCQUANTITYNUMBER":["IFCPHYSICALSIMPLEQUANTITY","NumberValue:d Formula"],"IFCQUANTITYSET":["IFCPROPERTYSETDEFINITION","",1],"IFCQUANTITYTIME":["IFCPHYSICALSIMPLEQUANTITY","TimeValue:TIME Formula"],"IFCQUANTITYVOLUME":["IFCPHYSICALSIMPLEQUANTITY","VolumeValue:VOLUME Formula"],"IFCQUANTITYWEIGHT":["IFCPHYSICALSIMPLEQUANTITY","WeightValue:MASS Formula"],"IFCRAIL":["IFCBUILTELEMENT","PredefinedType:e"],"IFCRAILING":["IFCBUILTELEMENT","PredefinedType:e"],"IFCRAILINGTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCRAILTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCRAILWAY":["IFCFACILITY","PredefinedType:e"],"IFCRAILWAYPART":["IFCFACILITYPART","PredefinedType:e"],"IFCRAMP":["IFCBUILTELEMENT","PredefinedType:e"],"IFCRAMPFLIGHT":["IFCBUILTELEMENT","PredefinedType:e"],"IFCRAMPFLIGHTTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCRAMPTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCRATIONALBSPLINECURVEWITHKNOTS":["IFCBSPLINECURVEWITHKNOTS","WeightsData:x"],"IFCRATIONALBSPLINESURFACEWITHKNOTS":["IFCBSPLINESURFACEWITHKNOTS","WeightsData:x"],"IFCRECTANGLEHOLLOWPROFILEDEF":["IFCRECTANGLEPROFILEDEF","WallThickness:LENGTH InnerFilletRadius:LENGTH OuterFilletRadius:LENGTH"],"IFCRECTANGLEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","XDim:LENGTH YDim:LENGTH"],"IFCRECTANGULARPYRAMID":["IFCCSGPRIMITIVE3D","XLength:LENGTH YLength:LENGTH Height:LENGTH"],"IFCRECTANGULARTRIMMEDSURFACE":["IFCBOUNDEDSURFACE","BasisSurface:x U1:d V1:d U2:d V2:d Usense:b Vsense:b"],"IFCRECURRENCEPATTERN":["","RecurrenceType:e DayComponent:x WeekdayComponent:x MonthComponent:x Position:i Interval:i Occurrences:i TimePeriods:x"],"IFCREFERENCE":["","TypeIdentifier AttributeIdentifier InstanceName ListPositions:x InnerReference:x"],"IFCREFERENT":["IFCPOSITIONINGELEMENT","PredefinedType:e"],"IFCREGULARTIMESERIES":["IFCTIMESERIES","TimeStep:TIME Values:x"],"IFCREINFORCEDSOIL":["IFCEARTHWORKSELEMENT","PredefinedType:e"],"IFCREINFORCEMENTBARPROPERTIES":["IFCPREDEFINEDPROPERTIES","TotalCrossSectionArea:AREA SteelGrade BarSurface:e EffectiveDepth:LENGTH NominalBarDiameter:LENGTH BarCount:i"],"IFCREINFORCEMENTDEFINITIONPROPERTIES":["IFCPREDEFINEDPROPERTYSET","DefinitionType:=IFCLABEL ReinforcementSectionDefinitions:x"],"IFCREINFORCINGBAR":["IFCREINFORCINGELEMENT","NominalDiameter:LENGTH CrossSectionArea:AREA BarLength:LENGTH PredefinedType:e BarSurface:e"],"IFCREINFORCINGBARTYPE":["IFCREINFORCINGELEMENTTYPE","PredefinedType:e NominalDiameter:LENGTH CrossSectionArea:AREA BarLength:LENGTH BarSurface:e BendingShapeCode BendingParameters:x"],"IFCREINFORCINGELEMENT":["IFCELEMENTCOMPONENT","SteelGrade",1],"IFCREINFORCINGELEMENTTYPE":["IFCELEMENTCOMPONENTTYPE","",1],"IFCREINFORCINGMESH":["IFCREINFORCINGELEMENT","MeshLength:LENGTH MeshWidth:LENGTH LongitudinalBarNominalDiameter:LENGTH TransverseBarNominalDiameter:LENGTH LongitudinalBarCrossSectionArea:AREA TransverseBarCrossSectionArea:AREA LongitudinalBarSpacing:LENGTH TransverseBarSpacing:LENGTH PredefinedType:e"],"IFCREINFORCINGMESHTYPE":["IFCREINFORCINGELEMENTTYPE","PredefinedType:e MeshLength:LENGTH MeshWidth:LENGTH LongitudinalBarNominalDiameter:LENGTH TransverseBarNominalDiameter:LENGTH LongitudinalBarCrossSectionArea:AREA TransverseBarCrossSectionArea:AREA LongitudinalBarSpacing:LENGTH TransverseBarSpacing:LENGTH BendingShapeCode BendingParameters:x"],"IFCRELADHERESTOELEMENT":["IFCRELDECOMPOSES","RelatingElement:x RelatedSurfaceFeatures:x"],"IFCRELAGGREGATES":["IFCRELDECOMPOSES","RelatingObject:x RelatedObjects:x"],"IFCRELASSIGNS":["IFCRELATIONSHIP","RelatedObjects:x RelatedObjectsType:b",1],"IFCRELASSIGNSTOACTOR":["IFCRELASSIGNS","RelatingActor:x ActingRole:x"],"IFCRELASSIGNSTOCONTROL":["IFCRELASSIGNS","RelatingControl:x"],"IFCRELASSIGNSTOGROUP":["IFCRELASSIGNS","RelatingGroup:x"],"IFCRELASSIGNSTOGROUPBYFACTOR":["IFCRELASSIGNSTOGROUP","Factor:d"],"IFCRELASSIGNSTOPROCESS":["IFCRELASSIGNS","RelatingProcess:x QuantityInProcess:x"],"IFCRELASSIGNSTOPRODUCT":["IFCRELASSIGNS","RelatingProduct:x"],"IFCRELASSIGNSTORESOURCE":["IFCRELASSIGNS","RelatingResource:x"],"IFCRELASSOCIATES":["IFCRELATIONSHIP","RelatedObjects:x",1],"IFCRELASSOCIATESAPPROVAL":["IFCRELASSOCIATES","RelatingApproval:x"],"IFCRELASSOCIATESCLASSIFICATION":["IFCRELASSOCIATES","RelatingClassification:x"],"IFCRELASSOCIATESCONSTRAINT":["IFCRELASSOCIATES","Intent RelatingConstraint:x"],"IFCRELASSOCIATESDOCUMENT":["IFCRELASSOCIATES","RelatingDocument:x"],"IFCRELASSOCIATESLIBRARY":["IFCRELASSOCIATES","RelatingLibrary:x"],"IFCRELASSOCIATESMATERIAL":["IFCRELASSOCIATES","RelatingMaterial:x"],"IFCRELASSOCIATESPROFILEDEF":["IFCRELASSOCIATES","RelatingProfileDef:x"],"IFCRELATIONSHIP":["IFCROOT","",1],"IFCRELCONNECTS":["IFCRELATIONSHIP","",1],"IFCRELCONNECTSELEMENTS":["IFCRELCONNECTS","ConnectionGeometry:x RelatingElement:x RelatedElement:x"],"IFCRELCONNECTSPATHELEMENTS":["IFCRELCONNECTSELEMENTS","RelatingPriorities:x RelatedPriorities:x RelatedConnectionType:e RelatingConnectionType:e"],"IFCRELCONNECTSPORTS":["IFCRELCONNECTS","RelatingPort:x RelatedPort:x RealizingElement:x"],"IFCRELCONNECTSPORTTOELEMENT":["IFCRELCONNECTS","RelatingPort:x RelatedElement:x"],"IFCRELCONNECTSSTRUCTURALACTIVITY":["IFCRELCONNECTS","RelatingElement:x RelatedStructuralActivity:x"],"IFCRELCONNECTSSTRUCTURALMEMBER":["IFCRELCONNECTS","RelatingStructuralMember:x RelatedStructuralConnection:x AppliedCondition:x AdditionalConditions:x SupportedLength:LENGTH ConditionCoordinateSystem:x"],"IFCRELCONNECTSWITHECCENTRICITY":["IFCRELCONNECTSSTRUCTURALMEMBER","ConnectionConstraint:x"],"IFCRELCONNECTSWITHREALIZINGELEMENTS":["IFCRELCONNECTSELEMENTS","RealizingElements:x ConnectionType"],"IFCRELCONTAINEDINSPATIALSTRUCTURE":["IFCRELCONNECTS","RelatedElements:x RelatingStructure:x"],"IFCRELCOVERSBLDGELEMENTS":["IFCRELCONNECTS","RelatingBuildingElement:x RelatedCoverings:x"],"IFCRELCOVERSSPACES":["IFCRELCONNECTS","RelatingSpace:x RelatedCoverings:x"],"IFCRELDECLARES":["IFCRELATIONSHIP","RelatingContext:x RelatedDefinitions:x"],"IFCRELDECOMPOSES":["IFCRELATIONSHIP","",1],"IFCRELDEFINES":["IFCRELATIONSHIP","",1],"IFCRELDEFINESBYOBJECT":["IFCRELDEFINES","RelatedObjects:x RelatingObject:x"],"IFCRELDEFINESBYPROPERTIES":["IFCRELDEFINES","RelatedObjects:x RelatingPropertyDefinition:x"],"IFCRELDEFINESBYTEMPLATE":["IFCRELDEFINES","RelatedPropertySets:x RelatingTemplate:x"],"IFCRELDEFINESBYTYPE":["IFCRELDEFINES","RelatedObjects:x RelatingType:x"],"IFCRELFILLSELEMENT":["IFCRELCONNECTS","RelatingOpeningElement:x RelatedBuildingElement:x"],"IFCRELFLOWCONTROLELEMENTS":["IFCRELCONNECTS","RelatedControlElements:x RelatingFlowElement:x"],"IFCRELINTERFERESELEMENTS":["IFCRELCONNECTS","RelatingElement:x RelatedElement:x InterferenceGeometry:x InterferenceType ImpliedOrder:l InterferenceSpace:x"],"IFCRELNESTS":["IFCRELDECOMPOSES","RelatingObject:x RelatedObjects:x"],"IFCRELPOSITIONS":["IFCRELCONNECTS","RelatingPositioningElement:x RelatedProducts:x"],"IFCRELPROJECTSELEMENT":["IFCRELDECOMPOSES","RelatingElement:x RelatedFeatureElement:x"],"IFCRELREFERENCEDINSPATIALSTRUCTURE":["IFCRELCONNECTS","RelatedElements:x RelatingStructure:x"],"IFCRELSEQUENCE":["IFCRELCONNECTS","RelatingProcess:x RelatedProcess:x TimeLag:x SequenceType:e UserDefinedSequenceType"],"IFCRELSERVICESBUILDINGS":["IFCRELCONNECTS","RelatingSystem:x RelatedBuildings:x"],"IFCRELSPACEBOUNDARY":["IFCRELCONNECTS","RelatingSpace:x RelatedBuildingElement:x ConnectionGeometry:x PhysicalOrVirtualBoundary:e InternalOrExternalBoundary:e"],"IFCRELSPACEBOUNDARY1STLEVEL":["IFCRELSPACEBOUNDARY","ParentBoundary:x"],"IFCRELSPACEBOUNDARY2NDLEVEL":["IFCRELSPACEBOUNDARY1STLEVEL","CorrespondingBoundary:x"],"IFCRELVOIDSELEMENT":["IFCRELDECOMPOSES","RelatingBuildingElement:x RelatedOpeningElement:x"],"IFCREPARAMETRISEDCOMPOSITECURVESEGMENT":["IFCCOMPOSITECURVESEGMENT","ParamLength:d"],"IFCREPRESENTATION":["","ContextOfItems:x RepresentationIdentifier RepresentationType Items:x",1],"IFCREPRESENTATIONCONTEXT":["","ContextIdentifier ContextType",1],"IFCREPRESENTATIONITEM":["","",1],"IFCREPRESENTATIONMAP":["","MappingOrigin:x MappedRepresentation:x"],"IFCRESOURCE":["IFCOBJECT","Identification LongDescription",1],"IFCRESOURCEAPPROVALRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatedResourceObjects:x RelatingApproval:x"],"IFCRESOURCECONSTRAINTRELATIONSHIP":["IFCRESOURCELEVELRELATIONSHIP","RelatingConstraint:x RelatedResourceObjects:x"],"IFCRESOURCELEVELRELATIONSHIP":["","Name Description",1],"IFCRESOURCETIME":["IFCSCHEDULINGTIME","ScheduleWork ScheduleUsage:d ScheduleStart ScheduleFinish ScheduleContour LevelingDelay IsOverAllocated:b StatusTime ActualWork ActualUsage:d ActualStart ActualFinish RemainingWork RemainingUsage:d Completion:d"],"IFCREVOLVEDAREASOLID":["IFCSWEPTAREASOLID","Axis:x Angle:PLANEANGLE"],"IFCREVOLVEDAREASOLIDTAPERED":["IFCREVOLVEDAREASOLID","EndSweptArea:x"],"IFCRIGHTCIRCULARCONE":["IFCCSGPRIMITIVE3D","Height:LENGTH BottomRadius:LENGTH"],"IFCRIGHTCIRCULARCYLINDER":["IFCCSGPRIMITIVE3D","Height:LENGTH Radius:LENGTH"],"IFCRIGIDOPERATION":["IFCCOORDINATEOPERATION","FirstCoordinate:x SecondCoordinate:x Height:LENGTH"],"IFCROAD":["IFCFACILITY","PredefinedType:e"],"IFCROADPART":["IFCFACILITYPART","PredefinedType:e"],"IFCROOF":["IFCBUILTELEMENT","PredefinedType:e"],"IFCROOFTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCROOT":["","GlobalId OwnerHistory:x Name Description",1],"IFCROUNDEDRECTANGLEPROFILEDEF":["IFCRECTANGLEPROFILEDEF","RoundingRadius:LENGTH"],"IFCSANITARYTERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCSANITARYTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCSCHEDULINGTIME":["","Name DataOrigin:e UserDefinedDataOrigin",1],"IFCSEAMCURVE":["IFCSURFACECURVE",""],"IFCSECONDORDERPOLYNOMIALSPIRAL":["IFCSPIRAL","QuadraticTerm:LENGTH LinearTerm:LENGTH ConstantTerm:LENGTH"],"IFCSECTIONEDSOLID":["IFCSOLIDMODEL","Directrix:x CrossSections:x",1],"IFCSECTIONEDSOLIDHORIZONTAL":["IFCSECTIONEDSOLID","CrossSectionPositions:x"],"IFCSECTIONEDSPINE":["IFCGEOMETRICREPRESENTATIONITEM","SpineCurve:x CrossSections:x CrossSectionPositions:x"],"IFCSECTIONEDSURFACE":["IFCSURFACE","Directrix:x CrossSectionPositions:x CrossSections:x"],"IFCSECTIONPROPERTIES":["IFCPREDEFINEDPROPERTIES","SectionType:e StartProfile:x EndProfile:x"],"IFCSECTIONREINFORCEMENTPROPERTIES":["IFCPREDEFINEDPROPERTIES","LongitudinalStartPosition:LENGTH LongitudinalEndPosition:LENGTH TransversePosition:LENGTH ReinforcementRole:e SectionDefinition:x CrossSectionReinforcementDefinitions:x"],"IFCSEGMENT":["IFCGEOMETRICREPRESENTATIONITEM","Transition:e",1],"IFCSEGMENTEDREFERENCECURVE":["IFCCOMPOSITECURVE","BaseCurve:x EndPoint:x"],"IFCSENSOR":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCSENSORTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCSEVENTHORDERPOLYNOMIALSPIRAL":["IFCSPIRAL","SepticTerm:LENGTH SexticTerm:LENGTH QuinticTerm:LENGTH QuarticTerm:LENGTH CubicTerm:LENGTH QuadraticTerm:LENGTH LinearTerm:LENGTH ConstantTerm:LENGTH"],"IFCSHADINGDEVICE":["IFCBUILTELEMENT","PredefinedType:e"],"IFCSHADINGDEVICETYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCSHAPEASPECT":["","ShapeRepresentations:x Name Description ProductDefinitional:l PartOfProductDefinitionShape:x"],"IFCSHAPEMODEL":["IFCREPRESENTATION","",1],"IFCSHAPEREPRESENTATION":["IFCSHAPEMODEL",""],"IFCSHELLBASEDSURFACEMODEL":["IFCGEOMETRICREPRESENTATIONITEM","SbsmBoundary:x"],"IFCSIGN":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCSIGNAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCSIGNALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCSIGNTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCSIMPLEPROPERTY":["IFCPROPERTY","",1],"IFCSIMPLEPROPERTYTEMPLATE":["IFCPROPERTYTEMPLATE","TemplateType:e PrimaryMeasureType SecondaryMeasureType Enumerators:x PrimaryUnit:x SecondaryUnit:x Expression AccessState:e"],"IFCSINESPIRAL":["IFCSPIRAL","SineTerm:LENGTH LinearTerm:LENGTH ConstantTerm:LENGTH"],"IFCSITE":["IFCSPATIALSTRUCTUREELEMENT","RefLatitude:x RefLongitude:x RefElevation:LENGTH LandTitleNumber SiteAddress:x"],"IFCSIUNIT":["IFCNAMEDUNIT","Prefix:e Name:e"],"IFCSLAB":["IFCBUILTELEMENT","PredefinedType:e"],"IFCSLABTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCSLIPPAGECONNECTIONCONDITION":["IFCSTRUCTURALCONNECTIONCONDITION","SlippageX:LENGTH SlippageY:LENGTH SlippageZ:LENGTH"],"IFCSOLARDEVICE":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCSOLARDEVICETYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCSOLIDMODEL":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCSPACE":["IFCSPATIALSTRUCTUREELEMENT","PredefinedType:e ElevationWithFlooring:LENGTH"],"IFCSPACEHEATER":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCSPACEHEATERTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCSPACETYPE":["IFCSPATIALSTRUCTUREELEMENTTYPE","PredefinedType:e LongName"],"IFCSPATIALELEMENT":["IFCPRODUCT","LongName",1],"IFCSPATIALELEMENTTYPE":["IFCTYPEPRODUCT","ElementType",1],"IFCSPATIALSTRUCTUREELEMENT":["IFCSPATIALELEMENT","CompositionType:e",1],"IFCSPATIALSTRUCTUREELEMENTTYPE":["IFCSPATIALELEMENTTYPE","",1],"IFCSPATIALZONE":["IFCSPATIALELEMENT","PredefinedType:e"],"IFCSPATIALZONETYPE":["IFCSPATIALELEMENTTYPE","PredefinedType:e LongName"],"IFCSPHERE":["IFCCSGPRIMITIVE3D","Radius:LENGTH"],"IFCSPHERICALSURFACE":["IFCELEMENTARYSURFACE","Radius:LENGTH"],"IFCSPIRAL":["IFCCURVE","Position:x",1],"IFCSTACKTERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCSTACKTERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCSTAIR":["IFCBUILTELEMENT","PredefinedType:e"],"IFCSTAIRFLIGHT":["IFCBUILTELEMENT","NumberOfRisers:i NumberOfTreads:i RiserHeight:LENGTH TreadLength:LENGTH PredefinedType:e"],"IFCSTAIRFLIGHTTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCSTAIRTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCSTRUCTURALACTION":["IFCSTRUCTURALACTIVITY","DestabilizingLoad:b",1],"IFCSTRUCTURALACTIVITY":["IFCPRODUCT","AppliedLoad:x GlobalOrLocal:e",1],"IFCSTRUCTURALANALYSISMODEL":["IFCSYSTEM","PredefinedType:e OrientationOf2DPlane:x LoadedBy:x HasResults:x SharedPlacement:x"],"IFCSTRUCTURALCONNECTION":["IFCSTRUCTURALITEM","AppliedCondition:x",1],"IFCSTRUCTURALCONNECTIONCONDITION":["","Name",1],"IFCSTRUCTURALCURVEACTION":["IFCSTRUCTURALACTION","ProjectedOrTrue:e PredefinedType:e"],"IFCSTRUCTURALCURVECONNECTION":["IFCSTRUCTURALCONNECTION","AxisDirection:x"],"IFCSTRUCTURALCURVEMEMBER":["IFCSTRUCTURALMEMBER","PredefinedType:e Axis:x"],"IFCSTRUCTURALCURVEMEMBERVARYING":["IFCSTRUCTURALCURVEMEMBER",""],"IFCSTRUCTURALCURVEREACTION":["IFCSTRUCTURALREACTION","PredefinedType:e"],"IFCSTRUCTURALITEM":["IFCPRODUCT","",1],"IFCSTRUCTURALLINEARACTION":["IFCSTRUCTURALCURVEACTION",""],"IFCSTRUCTURALLOAD":["","Name",1],"IFCSTRUCTURALLOADCASE":["IFCSTRUCTURALLOADGROUP","SelfWeightCoefficients:x"],"IFCSTRUCTURALLOADCONFIGURATION":["IFCSTRUCTURALLOAD","Values:x Locations:x"],"IFCSTRUCTURALLOADGROUP":["IFCGROUP","PredefinedType:e ActionType:e ActionSource:e Coefficient:d Purpose"],"IFCSTRUCTURALLOADLINEARFORCE":["IFCSTRUCTURALLOADSTATIC","LinearForceX:LINEARFORCE LinearForceY:LINEARFORCE LinearForceZ:LINEARFORCE LinearMomentX:LINEARMOMENT LinearMomentY:LINEARMOMENT LinearMomentZ:LINEARMOMENT"],"IFCSTRUCTURALLOADORRESULT":["IFCSTRUCTURALLOAD","",1],"IFCSTRUCTURALLOADPLANARFORCE":["IFCSTRUCTURALLOADSTATIC","PlanarForceX:PLANARFORCE PlanarForceY:PLANARFORCE PlanarForceZ:PLANARFORCE"],"IFCSTRUCTURALLOADSINGLEDISPLACEMENT":["IFCSTRUCTURALLOADSTATIC","DisplacementX:LENGTH DisplacementY:LENGTH DisplacementZ:LENGTH RotationalDisplacementRX:PLANEANGLE RotationalDisplacementRY:PLANEANGLE RotationalDisplacementRZ:PLANEANGLE"],"IFCSTRUCTURALLOADSINGLEDISPLACEMENTDISTORTION":["IFCSTRUCTURALLOADSINGLEDISPLACEMENT","Distortion:CURVATURE"],"IFCSTRUCTURALLOADSINGLEFORCE":["IFCSTRUCTURALLOADSTATIC","ForceX:FORCE ForceY:FORCE ForceZ:FORCE MomentX:TORQUE MomentY:TORQUE MomentZ:TORQUE"],"IFCSTRUCTURALLOADSINGLEFORCEWARPING":["IFCSTRUCTURALLOADSINGLEFORCE","WarpingMoment:WARPINGMOMENT"],"IFCSTRUCTURALLOADSTATIC":["IFCSTRUCTURALLOADORRESULT","",1],"IFCSTRUCTURALLOADTEMPERATURE":["IFCSTRUCTURALLOADSTATIC","DeltaTConstant:THERMODYNAMICTEMPERATURE DeltaTY:THERMODYNAMICTEMPERATURE DeltaTZ:THERMODYNAMICTEMPERATURE"],"IFCSTRUCTURALMEMBER":["IFCSTRUCTURALITEM","",1],"IFCSTRUCTURALPLANARACTION":["IFCSTRUCTURALSURFACEACTION",""],"IFCSTRUCTURALPOINTACTION":["IFCSTRUCTURALACTION",""],"IFCSTRUCTURALPOINTCONNECTION":["IFCSTRUCTURALCONNECTION","ConditionCoordinateSystem:x"],"IFCSTRUCTURALPOINTREACTION":["IFCSTRUCTURALREACTION",""],"IFCSTRUCTURALREACTION":["IFCSTRUCTURALACTIVITY","",1],"IFCSTRUCTURALRESULTGROUP":["IFCGROUP","TheoryType:e ResultForLoadGroup:x IsLinear:b"],"IFCSTRUCTURALSURFACEACTION":["IFCSTRUCTURALACTION","ProjectedOrTrue:e PredefinedType:e"],"IFCSTRUCTURALSURFACECONNECTION":["IFCSTRUCTURALCONNECTION",""],"IFCSTRUCTURALSURFACEMEMBER":["IFCSTRUCTURALMEMBER","PredefinedType:e Thickness:LENGTH"],"IFCSTRUCTURALSURFACEMEMBERVARYING":["IFCSTRUCTURALSURFACEMEMBER",""],"IFCSTRUCTURALSURFACEREACTION":["IFCSTRUCTURALREACTION","PredefinedType:e"],"IFCSTYLEDITEM":["IFCREPRESENTATIONITEM","Item:x Styles:x Name"],"IFCSTYLEDREPRESENTATION":["IFCSTYLEMODEL",""],"IFCSTYLEMODEL":["IFCREPRESENTATION","",1],"IFCSUBCONTRACTRESOURCE":["IFCCONSTRUCTIONRESOURCE","PredefinedType:e"],"IFCSUBCONTRACTRESOURCETYPE":["IFCCONSTRUCTIONRESOURCETYPE","PredefinedType:e"],"IFCSUBEDGE":["IFCEDGE","ParentEdge:x"],"IFCSURFACE":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCSURFACECURVE":["IFCCURVE","Curve3D:x AssociatedGeometry:x MasterRepresentation:e"],"IFCSURFACECURVESWEPTAREASOLID":["IFCDIRECTRIXCURVESWEPTAREASOLID","ReferenceSurface:x"],"IFCSURFACEFEATURE":["IFCFEATUREELEMENT","PredefinedType:e"],"IFCSURFACEOFLINEAREXTRUSION":["IFCSWEPTSURFACE","ExtrudedDirection:x Depth:LENGTH"],"IFCSURFACEOFREVOLUTION":["IFCSWEPTSURFACE","AxisPosition:x"],"IFCSURFACEREINFORCEMENTAREA":["IFCSTRUCTURALLOADORRESULT","SurfaceReinforcement1:x SurfaceReinforcement2:x ShearReinforcement:d"],"IFCSURFACESTYLE":["IFCPRESENTATIONSTYLE","Side:e Styles:x"],"IFCSURFACESTYLELIGHTING":["IFCPRESENTATIONITEM","DiffuseTransmissionColour:x DiffuseReflectionColour:x TransmissionColour:x ReflectanceColour:x"],"IFCSURFACESTYLEREFRACTION":["IFCPRESENTATIONITEM","RefractionIndex:d DispersionFactor:d"],"IFCSURFACESTYLERENDERING":["IFCSURFACESTYLESHADING","DiffuseColour:x TransmissionColour:x DiffuseTransmissionColour:x ReflectionColour:x SpecularColour:x SpecularHighlight:x ReflectanceMethod:e"],"IFCSURFACESTYLESHADING":["IFCPRESENTATIONITEM","SurfaceColour:x Transparency:d"],"IFCSURFACESTYLEWITHTEXTURES":["IFCPRESENTATIONITEM","Textures:x"],"IFCSURFACETEXTURE":["IFCPRESENTATIONITEM","RepeatS:b RepeatT:b Mode TextureTransform:x Parameter:x",1],"IFCSWEPTAREASOLID":["IFCSOLIDMODEL","SweptArea:x Position:x",1],"IFCSWEPTDISKSOLID":["IFCSOLIDMODEL","Directrix:x Radius:LENGTH InnerRadius:LENGTH StartParam:d EndParam:d"],"IFCSWEPTDISKSOLIDPOLYGONAL":["IFCSWEPTDISKSOLID","FilletRadius:LENGTH"],"IFCSWEPTSURFACE":["IFCSURFACE","SweptCurve:x Position:x",1],"IFCSWITCHINGDEVICE":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCSWITCHINGDEVICETYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCSYSTEM":["IFCGROUP",""],"IFCSYSTEMFURNITUREELEMENT":["IFCFURNISHINGELEMENT","PredefinedType:e"],"IFCSYSTEMFURNITUREELEMENTTYPE":["IFCFURNISHINGELEMENTTYPE","PredefinedType:e"],"IFCTABLE":["","Name Rows:x Columns:x"],"IFCTABLECOLUMN":["","Identifier Name Description Unit:x ReferencePath:x"],"IFCTABLEROW":["","RowCells:x IsHeading:b"],"IFCTANK":["IFCFLOWSTORAGEDEVICE","PredefinedType:e"],"IFCTANKTYPE":["IFCFLOWSTORAGEDEVICETYPE","PredefinedType:e"],"IFCTASK":["IFCPROCESS","Status WorkMethod IsMilestone:b Priority:i TaskTime:x PredefinedType:e"],"IFCTASKTIME":["IFCSCHEDULINGTIME","DurationType:e ScheduleDuration ScheduleStart ScheduleFinish EarlyStart EarlyFinish LateStart LateFinish FreeFloat TotalFloat IsCritical:b StatusTime ActualDuration ActualStart ActualFinish RemainingTime Completion:d"],"IFCTASKTIMERECURRING":["IFCTASKTIME","Recurrence:x"],"IFCTASKTYPE":["IFCTYPEPROCESS","PredefinedType:e WorkMethod"],"IFCTELECOMADDRESS":["IFCADDRESS","TelephoneNumbers:x FacsimileNumbers:x PagerNumber ElectronicMailAddresses:x WWWHomePageURL MessagingIDs:x"],"IFCTENDON":["IFCREINFORCINGELEMENT","PredefinedType:e NominalDiameter:LENGTH CrossSectionArea:AREA TensionForce:FORCE PreStress:PRESSURE FrictionCoefficient:d AnchorageSlip:LENGTH MinCurvatureRadius:LENGTH"],"IFCTENDONANCHOR":["IFCREINFORCINGELEMENT","PredefinedType:e"],"IFCTENDONANCHORTYPE":["IFCREINFORCINGELEMENTTYPE","PredefinedType:e"],"IFCTENDONCONDUIT":["IFCREINFORCINGELEMENT","PredefinedType:e"],"IFCTENDONCONDUITTYPE":["IFCREINFORCINGELEMENTTYPE","PredefinedType:e"],"IFCTENDONTYPE":["IFCREINFORCINGELEMENTTYPE","PredefinedType:e NominalDiameter:LENGTH CrossSectionArea:AREA SheathDiameter:LENGTH"],"IFCTESSELLATEDFACESET":["IFCTESSELLATEDITEM","Coordinates:x",1],"IFCTESSELLATEDITEM":["IFCGEOMETRICREPRESENTATIONITEM","",1],"IFCTEXTLITERAL":["IFCGEOMETRICREPRESENTATIONITEM","Literal Placement:x Path:e"],"IFCTEXTLITERALWITHEXTENT":["IFCTEXTLITERAL","Extent:x BoxAlignment"],"IFCTEXTSTYLE":["IFCPRESENTATIONSTYLE","TextCharacterAppearance:x TextStyle:x TextFontStyle:x ModelOrDraughting:b"],"IFCTEXTSTYLEFONTMODEL":["IFCPREDEFINEDTEXTFONT","FontFamily:x FontStyle FontVariant FontWeight FontSize:x"],"IFCTEXTSTYLEFORDEFINEDFONT":["IFCPRESENTATIONITEM","Colour:x BackgroundColour:x"],"IFCTEXTSTYLETEXTMODEL":["IFCPRESENTATIONITEM","TextIndent:x TextAlign TextDecoration LetterSpacing:x WordSpacing:x TextTransform LineHeight:x"],"IFCTEXTURECOORDINATE":["IFCPRESENTATIONITEM","Maps:x",1],"IFCTEXTURECOORDINATEGENERATOR":["IFCTEXTURECOORDINATE","Mode Parameter:x"],"IFCTEXTURECOORDINATEINDICES":["","TexCoordIndex:x TexCoordsOf:x"],"IFCTEXTURECOORDINATEINDICESWITHVOIDS":["IFCTEXTURECOORDINATEINDICES","InnerTexCoordIndices:x"],"IFCTEXTUREMAP":["IFCTEXTURECOORDINATE","Vertices:x MappedTo:x"],"IFCTEXTUREVERTEX":["IFCPRESENTATIONITEM","Coordinates:x"],"IFCTEXTUREVERTEXLIST":["IFCPRESENTATIONITEM","TexCoordsList:x"],"IFCTHIRDORDERPOLYNOMIALSPIRAL":["IFCSPIRAL","CubicTerm:LENGTH QuadraticTerm:LENGTH LinearTerm:LENGTH ConstantTerm:LENGTH"],"IFCTIMEPERIOD":["","StartTime EndTime"],"IFCTIMESERIES":["","Name Description StartTime EndTime TimeSeriesDataType:e DataOrigin:e UserDefinedDataOrigin Unit:x",1],"IFCTIMESERIESVALUE":["","ListValues:x"],"IFCTOPOLOGICALREPRESENTATIONITEM":["IFCREPRESENTATIONITEM","",1],"IFCTOPOLOGYREPRESENTATION":["IFCSHAPEMODEL",""],"IFCTOROIDALSURFACE":["IFCELEMENTARYSURFACE","MajorRadius:LENGTH MinorRadius:LENGTH"],"IFCTRACKELEMENT":["IFCBUILTELEMENT","PredefinedType:e"],"IFCTRACKELEMENTTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCTRANSFORMER":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCTRANSFORMERTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCTRANSPORTATIONDEVICE":["IFCELEMENT","",1],"IFCTRANSPORTATIONDEVICETYPE":["IFCELEMENTTYPE","",1],"IFCTRANSPORTELEMENT":["IFCTRANSPORTATIONDEVICE","PredefinedType:e"],"IFCTRANSPORTELEMENTTYPE":["IFCTRANSPORTATIONDEVICETYPE","PredefinedType:e"],"IFCTRAPEZIUMPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","BottomXDim:LENGTH TopXDim:LENGTH YDim:LENGTH TopXOffset:LENGTH"],"IFCTRIANGULATEDFACESET":["IFCTESSELLATEDFACESET","Normals:x Closed:b CoordIndex:x PnIndex:x"],"IFCTRIANGULATEDIRREGULARNETWORK":["IFCTRIANGULATEDFACESET","Flags:x"],"IFCTRIMMEDCURVE":["IFCBOUNDEDCURVE","BasisCurve:x Trim1:x Trim2:x SenseAgreement:b MasterRepresentation:e"],"IFCTSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH FlangeWidth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH FlangeEdgeRadius:LENGTH WebEdgeRadius:LENGTH WebSlope:PLANEANGLE FlangeSlope:PLANEANGLE"],"IFCTUBEBUNDLE":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCTUBEBUNDLETYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCTYPEOBJECT":["IFCOBJECTDEFINITION","ApplicableOccurrence HasPropertySets:x"],"IFCTYPEPROCESS":["IFCTYPEOBJECT","Identification LongDescription ProcessType",1],"IFCTYPEPRODUCT":["IFCTYPEOBJECT","RepresentationMaps:x Tag"],"IFCTYPERESOURCE":["IFCTYPEOBJECT","Identification LongDescription ResourceType",1],"IFCUNITARYCONTROLELEMENT":["IFCDISTRIBUTIONCONTROLELEMENT","PredefinedType:e"],"IFCUNITARYCONTROLELEMENTTYPE":["IFCDISTRIBUTIONCONTROLELEMENTTYPE","PredefinedType:e"],"IFCUNITARYEQUIPMENT":["IFCENERGYCONVERSIONDEVICE","PredefinedType:e"],"IFCUNITARYEQUIPMENTTYPE":["IFCENERGYCONVERSIONDEVICETYPE","PredefinedType:e"],"IFCUNITASSIGNMENT":["","Units:x"],"IFCUSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH FlangeWidth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH EdgeRadius:LENGTH FlangeSlope:PLANEANGLE"],"IFCVALVE":["IFCFLOWCONTROLLER","PredefinedType:e"],"IFCVALVETYPE":["IFCFLOWCONTROLLERTYPE","PredefinedType:e"],"IFCVECTOR":["IFCGEOMETRICREPRESENTATIONITEM","Orientation:x Magnitude:LENGTH"],"IFCVEHICLE":["IFCTRANSPORTATIONDEVICE","PredefinedType:e"],"IFCVEHICLETYPE":["IFCTRANSPORTATIONDEVICETYPE","PredefinedType:e"],"IFCVERTEX":["IFCTOPOLOGICALREPRESENTATIONITEM",""],"IFCVERTEXLOOP":["IFCLOOP","LoopVertex:x"],"IFCVERTEXPOINT":["IFCVERTEX","VertexGeometry:x"],"IFCVIBRATIONDAMPER":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCVIBRATIONDAMPERTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCVIBRATIONISOLATOR":["IFCELEMENTCOMPONENT","PredefinedType:e"],"IFCVIBRATIONISOLATORTYPE":["IFCELEMENTCOMPONENTTYPE","PredefinedType:e"],"IFCVIRTUALELEMENT":["IFCELEMENT","PredefinedType:e"],"IFCVIRTUALGRIDINTERSECTION":["","IntersectingAxes:x OffsetDistances:x"],"IFCVOIDINGFEATURE":["IFCFEATUREELEMENTSUBTRACTION","PredefinedType:e"],"IFCWALL":["IFCBUILTELEMENT","PredefinedType:e"],"IFCWALLSTANDARDCASE":["IFCWALL",""],"IFCWALLTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e"],"IFCWASTETERMINAL":["IFCFLOWTERMINAL","PredefinedType:e"],"IFCWASTETERMINALTYPE":["IFCFLOWTERMINALTYPE","PredefinedType:e"],"IFCWELLKNOWNTEXT":["","WellKnownText CoordinateReferenceSystem:x"],"IFCWINDOW":["IFCBUILTELEMENT","OverallHeight:LENGTH OverallWidth:LENGTH PredefinedType:e PartitioningType:e UserDefinedPartitioningType"],"IFCWINDOWLININGPROPERTIES":["IFCPREDEFINEDPROPERTYSET","LiningDepth:=IFCPOSITIVELENGTHMEASURE LiningThickness:=IFCNONNEGATIVELENGTHMEASURE TransomThickness:=IFCNONNEGATIVELENGTHMEASURE MullionThickness:=IFCNONNEGATIVELENGTHMEASURE FirstTransomOffset:=IFCNORMALISEDRATIOMEASURE SecondTransomOffset:=IFCNORMALISEDRATIOMEASURE FirstMullionOffset:=IFCNORMALISEDRATIOMEASURE SecondMullionOffset:=IFCNORMALISEDRATIOMEASURE ShapeAspectStyle:x LiningOffset:=IFCLENGTHMEASURE LiningToPanelOffsetX:=IFCLENGTHMEASURE LiningToPanelOffsetY:=IFCLENGTHMEASURE"],"IFCWINDOWPANELPROPERTIES":["IFCPREDEFINEDPROPERTYSET","OperationType:=IFCWINDOWPANELOPERATIONENUM PanelPosition:=IFCWINDOWPANELPOSITIONENUM FrameDepth:=IFCPOSITIVELENGTHMEASURE FrameThickness:=IFCPOSITIVELENGTHMEASURE ShapeAspectStyle:x"],"IFCWINDOWTYPE":["IFCBUILTELEMENTTYPE","PredefinedType:e PartitioningType:e ParameterTakesPrecedence:b UserDefinedPartitioningType"],"IFCWORKCALENDAR":["IFCCONTROL","WorkingTimes:x ExceptionTimes:x PredefinedType:e"],"IFCWORKCONTROL":["IFCCONTROL","CreationDate Creators:x Purpose Duration TotalFloat StartTime FinishTime",1],"IFCWORKPLAN":["IFCWORKCONTROL","PredefinedType:e"],"IFCWORKSCHEDULE":["IFCWORKCONTROL","PredefinedType:e"],"IFCWORKTIME":["IFCSCHEDULINGTIME","RecurrencePattern:x StartDate FinishDate"],"IFCZONE":["IFCSYSTEM","LongName"],"IFCZSHAPEPROFILEDEF":["IFCPARAMETERIZEDPROFILEDEF","Depth:LENGTH FlangeWidth:LENGTH WebThickness:LENGTH FlangeThickness:LENGTH FilletRadius:LENGTH EdgeRadius:LENGTH"]},"TEXTOS":"ACTIONREQUESTTYPEENUM ACTIONSOURCETYPEENUM ACTIONTYPEENUM ACTUATORTYPEENUM ADDRESSTYPEENUM AHEADORBEHIND AIRTERMINALBOXTYPEENUM AIRTERMINALTYPEENUM AIRTOAIRHEATRECOVERYTYPEENUM ALARMTYPEENUM ALIGNMENTCANTSEGMENTTYPEENUM ALIGNMENTHORIZONTALSEGMENTTYPEENUM ALIGNMENTTYPEENUM ALIGNMENTVERTICALSEGMENTTYPEENUM ANALYSISMODELTYPEENUM ANALYSISTHEORYTYPEENUM ANNOTATIONTYPEENUM ARITHMETICOPERATORENUM ASSEMBLYPLACEENUM AUDIOVISUALAPPLIANCETYPEENUM BEAMTYPEENUM BEARINGTYPEENUM BENCHMARKENUM BOILERTYPEENUM BOOLEANOPERATOR BOXALIGNMENT BRIDGEPARTTYPEENUM BRIDGETYPEENUM BSPLINECURVEFORM BSPLINESURFACEFORM BUILDINGELEMENTPARTTYPEENUM BUILDINGELEMENTPROXYTYPEENUM BUILDINGSYSTEMTYPEENUM BUILTSYSTEMTYPEENUM BURNERTYPEENUM CABLECARRIERFITTINGTYPEENUM CABLECARRIERSEGMENTTYPEENUM CABLEFITTINGTYPEENUM CABLESEGMENTTYPEENUM CAISSONFOUNDATIONTYPEENUM CHANGEACTIONENUM CHILLERTYPEENUM CHIMNEYTYPEENUM COILTYPEENUM COLUMNTYPEENUM COMMUNICATIONSAPPLIANCETYPEENUM COMPLEXPROPERTYTEMPLATETYPEENUM COMPRESSORTYPEENUM CONDENSERTYPEENUM CONNECTIONTYPEENUM CONSTRAINTENUM CONSTRUCTIONEQUIPMENTRESOURCETYPEENUM CONSTRUCTIONMATERIALRESOURCETYPEENUM CONSTRUCTIONPRODUCTRESOURCETYPEENUM CONTROLLERTYPEENUM CONVEYORSEGMENTTYPEENUM COOLEDBEAMTYPEENUM COOLINGTOWERTYPEENUM COSTITEMTYPEENUM COSTSCHEDULETYPEENUM COURSETYPEENUM COVERINGTYPEENUM CREWRESOURCETYPEENUM CURRENCYENUM CURTAINWALLTYPEENUM CURVEINTERPOLATIONENUM DAMPERTYPEENUM DATAORIGINENUM DATE DATETIME DERIVEDUNITENUM DESCRIPTIVEMEASURE DIMENSIONEXTENTUSAGE DIRECTIONSENSEENUM DISCRETEACCESSORYTYPEENUM DISTRIBUTIONBOARDTYPEENUM DISTRIBUTIONCHAMBERELEMENTTYPEENUM DISTRIBUTIONPORTTYPEENUM DISTRIBUTIONSYSTEMENUM DOCUMENTCONFIDENTIALITYENUM DOCUMENTSTATUSENUM DOORPANELOPERATIONENUM DOORPANELPOSITIONENUM DOORSTYLECONSTRUCTIONENUM DOORSTYLEOPERATIONENUM DOORTYPEENUM DOORTYPEOPERATIONENUM DUCTFITTINGTYPEENUM DUCTSEGMENTTYPEENUM DUCTSILENCERTYPEENUM DURATION EARTHWORKSCUTTYPEENUM EARTHWORKSFILLTYPEENUM ELECTRICAPPLIANCETYPEENUM ELECTRICCURRENTENUM ELECTRICDISTRIBUTIONBOARDTYPEENUM ELECTRICDISTRIBUTIONPOINTFUNCTIONENUM ELECTRICFLOWSTORAGEDEVICETYPEENUM ELECTRICFLOWTREATMENTDEVICETYPEENUM ELECTRICGENERATORTYPEENUM ELECTRICHEATERTYPEENUM ELECTRICMOTORTYPEENUM ELECTRICTIMECONTROLTYPEENUM ELEMENTASSEMBLYTYPEENUM ELEMENTCOMPOSITIONENUM ENERGYSEQUENCEENUM ENGINETYPEENUM ENVIRONMENTALIMPACTCATEGORYENUM EVAPORATIVECOOLERTYPEENUM EVAPORATORTYPEENUM EVENTTRIGGERTYPEENUM EVENTTYPEENUM EXTERNALSPATIALELEMENTTYPEENUM FACILITYPARTCOMMONTYPEENUM FACILITYUSAGEENUM FANTYPEENUM FASTENERTYPEENUM FILTERTYPEENUM FIRESUPPRESSIONTERMINALTYPEENUM FLOWDIRECTIONENUM FLOWINSTRUMENTTYPEENUM FLOWMETERTYPEENUM FONTSTYLE FONTVARIANT FONTWEIGHT FOOTINGTYPEENUM FURNITURETYPEENUM GASTERMINALTYPEENUM GEOGRAPHICELEMENTTYPEENUM GEOMETRICPROJECTIONENUM GEOTECHNICALSTRATUMTYPEENUM GLOBALLYUNIQUEID GLOBALORLOCALENUM GRIDTYPEENUM HEATEXCHANGERTYPEENUM HUMIDIFIERTYPEENUM IDENTIFIER IMPACTPROTECTIONDEVICETYPEENUM INTERCEPTORTYPEENUM INTERNALOREXTERNALENUM INVENTORYTYPEENUM JUNCTIONBOXTYPEENUM KERBTYPEENUM KNOTTYPE LABEL LABORRESOURCETYPEENUM LAMPTYPEENUM LANGUAGEID LAYERSETDIRECTIONENUM LIGHTDISTRIBUTIONCURVEENUM LIGHTEMISSIONSOURCEENUM LIGHTFIXTURETYPEENUM LIQUIDTERMINALTYPEENUM LOADGROUPTYPEENUM LOGICALOPERATORENUM MARINEFACILITYTYPEENUM MARINEPARTTYPEENUM MECHANICALFASTENERTYPEENUM MEDICALDEVICETYPEENUM MEMBERTYPEENUM MOBILETELECOMMUNICATIONSAPPLIANCETYPEENUM MOORINGDEVICETYPEENUM MOTORCONNECTIONTYPEENUM NAVIGATIONELEMENTTYPEENUM NULLSTYLE OBJECTIVEENUM OBJECTTYPEENUM OCCUPANTTYPEENUM OPENINGELEMENTTYPEENUM OUTLETTYPEENUM PAVEMENTTYPEENUM PERFORMANCEHISTORYTYPEENUM PERMEABLECOVERINGOPERATIONENUM PERMITTYPEENUM PHYSICALORVIRTUALENUM PILECONSTRUCTIONENUM PILETYPEENUM PIPEFITTINGTYPEENUM PIPESEGMENTTYPEENUM PLATETYPEENUM PREFERREDSURFACECURVEREPRESENTATION PRESENTABLETEXT PROCEDURETYPEENUM PROFILETYPEENUM PROJECTEDORTRUELENGTHENUM PROJECTIONELEMENTTYPEENUM PROJECTORDERRECORDTYPEENUM PROJECTORDERTYPEENUM PROPERTYSETTEMPLATETYPEENUM PROPERTYSOURCEENUM PROTECTIVEDEVICETRIPPINGUNITTYPEENUM PROTECTIVEDEVICETYPEENUM PUMPTYPEENUM RAILINGTYPEENUM RAILTYPEENUM RAILWAYPARTTYPEENUM RAILWAYTYPEENUM RAMPFLIGHTTYPEENUM RAMPTYPEENUM RECURRENCETYPEENUM REFERENTTYPEENUM REFLECTANCEMETHODENUM REINFORCEDSOILTYPEENUM REINFORCINGBARROLEENUM REINFORCINGBARSURFACEENUM REINFORCINGBARTYPEENUM REINFORCINGMESHTYPEENUM RESOURCECONSUMPTIONENUM RIBPLATEDIRECTIONENUM ROADPARTTYPEENUM ROADTYPEENUM ROLEENUM ROOFTYPEENUM SANITARYTERMINALTYPEENUM SECTIONTYPEENUM SENSORTYPEENUM SEQUENCEENUM SERVICELIFEFACTORTYPEENUM SERVICELIFETYPEENUM SHADINGDEVICETYPEENUM SIGNALTYPEENUM SIGNTYPEENUM SIMPLEPROPERTYTEMPLATETYPEENUM SIPREFIX SIUNITNAME SLABTYPEENUM SOLARDEVICETYPEENUM SOUNDSCALEENUM SPACEHEATERTYPEENUM SPACETYPEENUM SPATIALZONETYPEENUM STACKTERMINALTYPEENUM STAIRFLIGHTTYPEENUM STAIRTYPEENUM STATEENUM STRUCTURALCURVEACTIVITYTYPEENUM STRUCTURALCURVEMEMBERTYPEENUM STRUCTURALCURVETYPEENUM STRUCTURALSURFACEACTIVITYTYPEENUM STRUCTURALSURFACEMEMBERTYPEENUM STRUCTURALSURFACETYPEENUM SUBCONTRACTRESOURCETYPEENUM SURFACEFEATURETYPEENUM SURFACESIDE SURFACETEXTUREENUM SWITCHINGDEVICETYPEENUM SYSTEMFURNITUREELEMENTTYPEENUM TANKTYPEENUM TASKDURATIONENUM TASKTYPEENUM TENDONANCHORTYPEENUM TENDONCONDUITTYPEENUM TENDONTYPEENUM TEXT TEXTALIGNMENT TEXTDECORATION TEXTFONTNAME TEXTPATH TEXTTRANSFORMATION THERMALLOADSOURCEENUM THERMALLOADTYPEENUM TIME TIMESERIESDATATYPEENUM TIMESERIESSCHEDULETYPEENUM TRACKELEMENTTYPEENUM TRANSFORMERTYPEENUM TRANSITIONCODE TRANSPORTELEMENTTYPEENUM TRIMMINGPREFERENCE TUBEBUNDLETYPEENUM UNITARYCONTROLELEMENTTYPEENUM UNITARYEQUIPMENTTYPEENUM UNITENUM URIREFERENCE VALVETYPEENUM VEHICLETYPEENUM VIBRATIONDAMPERTYPEENUM VIBRATIONISOLATORTYPEENUM VIRTUALELEMENTTYPEENUM VOIDINGFEATURETYPEENUM WALLTYPEENUM WASTETERMINALTYPEENUM WELLKNOWNTEXTLITERAL WINDOWPANELOPERATIONENUM WINDOWPANELPOSITIONENUM WINDOWSTYLECONSTRUCTIONENUM WINDOWSTYLEOPERATIONENUM WINDOWTYPEENUM WINDOWTYPEPARTITIONINGENUM WORKCALENDARTYPEENUM WORKCONTROLTYPEENUM WORKPLANTYPEENUM WORKSCHEDULETYPEENUM"};
+g.IdsEsquema = E;
+if (typeof module !== "undefined" && module.exports) module.exports = E;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ids.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) {
+if (global[nome]) return global[nome];
+if (typeof require === "function") { try { return require(arq); } catch (e) {} }
+return null;
+}
+function txt(v) { return v == null ? "" : String(v); }
+function desescapar(s) {
+return s.replace(/&#x([0-9a-fA-F]+);/g, function (_, h) { return String.fromCodePoint(parseInt(h, 16)); })
+.replace(/&#(\d+);/g, function (_, d) { return String.fromCodePoint(+d); })
+.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
+function lerXml(s) {
+var raiz = null, pilha = [], i = 0, m;
+var re = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<\/\s*([\w:.\-]+)\s*>|<([\w:.\-]+)((?:\s+[\w:.\-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)|(<)/g;
+while ((m = re.exec(s))) {
+var topo = pilha[pilha.length - 1];
+if (m[1] !== undefined) { if (topo) topo.texto += m[1]; }
+else if (m[2]) { if (!topo || topo.completo !== m[2]) return null; pilha.pop(); }
+else if (m[3]) {
+var no = { nome: m[3].replace(/^.*:/, ""), completo: m[3], attrs: {}, filhos: [], texto: "" }, ra = /([\w:.\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, a;
+while ((a = ra.exec(m[4]))) no.attrs[a[1].replace(/^.*:/, "")] = desescapar(a[2] !== undefined ? a[2] : a[3]);
+if (topo) topo.filhos.push(no); else if (raiz) return null; else raiz = no;
+if (!m[5]) pilha.push(no);
+}
+else if (m[6] !== undefined) { if (topo) topo.texto += desescapar(m[6]); }
+else if (m[7]) return null;
+}
+return pilha.length ? null : raiz;
+}
+function filho(no, nome) { if (!no) return null; for (var i = 0; i < no.filhos.length; i++) if (no.filhos[i].nome === nome) return no.filhos[i]; return null; }
+function filhos(no, nome) { return no ? no.filhos.filter(function (f) { return f.nome === nome; }) : []; }
+var REAL = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
+function lerValor(no) {
+if (!no) return null;
+var s = filho(no, "simpleValue");
+if (s) return { simples: s.texto.trim() };
+var r = filho(no, "restriction");
+if (!r) return { erro: "valor sem simpleValue nem restriction" };
+var v = { enumeracao: [], padroes: [], limites: {}, base: txt(r.attrs.base).replace(/^.*:/, "") };
+r.filhos.forEach(function (f) {
+var x = f.attrs.value;
+if (f.nome === "enumeration") v.enumeracao.push(txt(x));
+else if (f.nome === "pattern") v.padroes.push(txt(x));
+else if (/^(minInclusive|maxInclusive|minExclusive|maxExclusive|length|minLength|maxLength)$/.test(f.nome)) {
+v.limites[f.nome] = /^(date|dateTime|time)$/.test(v.base) ? txt(x) : (REAL.test(txt(x)) ? Number(x) : NaN);
+if (v.limites[f.nome] !== v.limites[f.nome]) v.erro = "limite não numérico: " + txt(x);
+}
+else if (f.nome !== "annotation") v.erro = "restrição não suportada: " + f.nome;
+});
+if (!v.enumeracao.length) delete v.enumeracao;
+if (!v.padroes.length) delete v.padroes;
+v.padroes && v.padroes.forEach(function (p) {
+try { new RegExp("^(?:" + regexXsd(p) + ")$", "u"); } catch (e) { v.erro = "padrão não suportado: " + p; }
+});
+return v;
+}
+function regexXsd(p) { return p.replace(/\\i/g, "[A-Za-z_:]").replace(/\\c/g, "[-.0-9A-Za-z_:]").replace(/(^|[^\\[])\^/g, "$1\\^").replace(/\$/g, "\\$"); }
+function descreverValor(v) {
+if (!v) return "";
+if (v.simples !== undefined) return '"' + v.simples + '"';
+var p = [];
+if (v.enumeracao) p.push("um de: " + v.enumeracao.join(", "));
+if (v.padroes) p.push("no padrão " + v.padroes.join(" ou "));
+var N = { minInclusive: "no mínimo ", maxInclusive: "no máximo ", minExclusive: "maior que ", maxExclusive: "menor que ", length: "com o tamanho ", minLength: "com pelo menos ", maxLength: "com no máximo " };
+Object.keys(v.limites || {}).forEach(function (k) { p.push(N[k] + v.limites[k] + (/Length$/.test(k) ? " caracteres" : "")); });
+return p.join(" e ");
+}
+function iguais(real, esperado) { return Math.abs(real - esperado) <= (Math.abs(esperado) * 1e-6 + 1e-6) * (1 + 1e-9); }
+function bate(v, real) {
+if (!v) return true;
+if (real === null || real === undefined) return false;
+function simples(esperado) {
+if (typeof real === "boolean") return esperado === String(real) || esperado === (real ? "1" : "0");
+if (typeof real === "number") return REAL.test(esperado) && iguais(real, Number(esperado));
+return real === esperado;
+}
+if (v.simples !== undefined) return simples(v.simples);
+if (v.enumeracao && !v.enumeracao.some(simples)) return false;
+if (v.padroes) {
+if (typeof real !== "string") return false;
+if (!v.padroes.some(function (p) { return new RegExp("^(?:" + regexXsd(p) + ")$", "u").test(real); })) return false;
+}
+var L = v.limites || {}, k = Object.keys(L);
+for (var i = 0; i < k.length; i++) {
+var x = L[k[i]], tam = String(real).length, r = real;
+if (k[i] === "length") { if (tam !== x) return false; continue; }
+if (k[i] === "minLength") { if (tam < x) return false; continue; }
+if (k[i] === "maxLength") { if (tam > x) return false; continue; }
+if (typeof r !== typeof x) return false;
+if (k[i] === "minInclusive" && !(r >= x)) return false;
+if (k[i] === "maxInclusive" && !(r <= x)) return false;
+if (k[i] === "minExclusive" && !(r > x)) return false;
+if (k[i] === "maxExclusive" && !(r < x)) return false;
+}
+return true;
+}
+function temFaixa(v) { return !!v && /(min|max)(Inclusive|Exclusive)/.test(Object.keys(v.limites || {}).join()); }
+var FACETAS = { entity: 1, partOf: 1, classification: 1, attribute: 1, property: 1, material: 1 };
+function lerFaceta(no) {
+var antiga = no.attrs.maxOccurs === "0" ? "prohibited" : (no.attrs.minOccurs === "0" ? "optional" : "required");
+var f = { tipo: no.nome, cardinalidade: no.attrs.cardinality || antiga, instrucoes: no.attrs.instructions || "" }, erros = [];
+function v(nome) { var x = lerValor(filho(no, nome)); if (x && x.erro) erros.push(x.erro); return x; }
+if (!FACETAS[no.nome]) erros.push("faceta desconhecida: " + no.nome);
+else if (no.nome === "entity") { f.nome = v("name"); f.predefinido = v("predefinedType"); }
+else if (no.nome === "attribute") { f.nome = v("name"); f.valor = v("value"); }
+else if (no.nome === "property") { f.conjunto = v("propertySet"); f.nome = v("baseName"); f.valor = v("value"); f.dado = txt(no.attrs.dataType).toUpperCase(); }
+else if (no.nome === "classification") { f.sistema = v("system"); f.valor = v("value"); }
+else if (no.nome === "material") { f.valor = v("value"); }
+else if (no.nome === "partOf") { f.relacao = txt(no.attrs.relation).toUpperCase(); var e = filho(no, "entity"); f.entidade = e ? lerFaceta(e) : null; if (f.entidade && f.entidade.erro) erros.push(f.entidade.erro); }
+if (/^(entity|attribute|property)$/.test(no.nome) && !f.nome) erros.push("faceta " + no.nome + " sem o nome");
+if (no.nome === "property" && !f.conjunto) erros.push("propriedade sem o conjunto (propertySet)");
+if (erros.length) f.erro = erros.join("; ");
+return f;
+}
+function lerIds(xml) {
+var raiz = lerXml(txt(xml).replace(/^\uFEFF/, ""));
+if (!raiz || raiz.nome !== "ids") return { ok: false, erro: "o arquivo não é um IDS (XML com a raiz <ids>)" };
+var specs = filhos(filho(raiz, "specifications"), "specification");
+if (!specs.length) return { ok: false, erro: "o IDS não tem nenhuma especificação" };
+var info = filho(raiz, "info");
+return {
+ok: true,
+titulo: info && filho(info, "title") ? filho(info, "title").texto.trim() : "",
+specs: specs.map(function (s) {
+return revisar(lerSpec(s));
+})
+};
+}
+function lerSpec(s) {
+var ap = filho(s, "applicability"), rq = filho(s, "requirements");
+var oc = ap && (ap.attrs.minOccurs !== undefined || ap.attrs.maxOccurs !== undefined) ? ap.attrs : s.attrs;
+var min = oc.minOccurs !== undefined ? +oc.minOccurs : 1;
+var max = oc.maxOccurs !== undefined ? oc.maxOccurs : "unbounded";
+return {
+nome: s.attrs.name || "(sem nome)", descricao: s.attrs.description || "", instrucoes: s.attrs.instructions || "",
+versoes: txt(s.attrs.ifcVersion).split(/\s+/).filter(Boolean),
+uso: String(max) === "0" ? "proibida" : (min > 0 ? "obrigatoria" : "opcional"),
+aplicabilidade: ap ? ap.filhos.map(lerFaceta) : [],
+requisitos: rq ? rq.filhos.map(lerFaceta) : []
+};
+}
+function chaveEsquema(v) { v = txt(v).toUpperCase(); return /^IFC4X3/.test(v) ? "IFC4X3" : v; }
+function listaFixa(v) { return !v ? [] : (v.simples !== undefined ? [v.simples] : (v.enumeracao || [])); }
+function lexico(letra, v) {
+if (!v || !letra) return "";
+var re = letra === "b" ? /^(true|false|0|1)$/ : (letra === "i" ? /^[-+]?\d+$/ : (letra === "d" ? REAL : null));
+var nome = { b: "verdadeiro ou falso (true/false)", i: "número inteiro", d: "número, com ponto decimal" }[letra];
+if (re) {
+var mal = listaFixa(v).filter(function (x) { return !re.test(x); })[0];
+if (mal !== undefined) return "o valor \"" + mal + "\" não é " + nome;
+if (v.padroes) return "padrão de texto num campo que é " + nome;
+} else if ((letra === "s" || letra === "e") && temFaixa(v) && !/^(date|dateTime|time)$/.test(v.base)) return "faixa numérica num campo de texto";
+return "";
+}
+function revisar(s) {
+var ESQ = dep("IdsEsquema", "./idsesquema.js"); if (!ESQ) return s;
+var esq = s.versoes.map(chaveEsquema).filter(function (k) { return ESQ[k]; });
+if (!esq.length) esq = ["IFC2X3", "IFC4", "IFC4X3"];
+function erro(f, m) { f.erro = f.erro ? f.erro + "; " + m : m; }
+function existe(c) { return esq.some(function (k) { return ESQ[k][c] || (k === "IFC2X3" && ocorrencias2x3(ESQ)[c]); }); }
+function classe(f) {
+listaFixa(f.nome).forEach(function (c) {
+if (!existe(c)) erro(f, "a classe \"" + c + "\" não existe no " + (s.versoes.join(", ") || "IFC") + (c !== c.toUpperCase() ? " (o nome vai em maiúsculas)" : ""));
+});
+}
+var alvo = s.aplicabilidade.filter(function (f) { return f.tipo === "entity"; }).map(function (f) { return listaFixa(f.nome); })[0] || [];
+s.aplicabilidade.concat(s.requisitos).forEach(function (f) {
+if (f.erro) return;
+if (f.tipo === "entity") classe(f);
+else if (f.tipo === "partOf") { if (f.entidade) { classe(f.entidade); if (f.entidade.erro) erro(f, f.entidade.erro); } }
+else if (f.tipo === "property" && f.dado) {
+var letra = ESQ.DADOS[f.dado] || (ESQ.TEXTOS && (" " + ESQ.TEXTOS + " ").indexOf(" " + f.dado.replace(/^IFC/, "") + " ") >= 0 ? "s" : "");
+if (!letra) return erro(f, "o tipo de dado \"" + f.dado + "\" não existe");
+if (f.dado === "IFCCOUNTMEASURE") letra = "d";
+var m = lexico(letra, f.valor); if (m) erro(f, "propriedade " + descreverValor(f.nome) + ": " + m);
+}
+else if (f.tipo === "attribute") {
+listaFixa(f.nome).forEach(function (n) {
+var letras = {}, achou = false;
+esq.forEach(function (k) {
+(alvo.length ? alvo.map(function (c) { return ESQ[k][c] ? c : ocorrencias2x3(ESQ)[c]; }) : Object.keys(ESQ[k])).forEach(function (c) {
+if (c) atributosDe(ESQ[k], c).forEach(function (a) { if (a.n === n) { achou = true; letras[a.l] = 1; } });
+});
+});
+if (!achou) return erro(f, "o atributo \"" + n + "\" não existe " + (alvo.length ? "em " + alvo.slice(0, 3).join(", ") : "no IFC") + " (atributo derivado ou inverso não se confere)");
+var L = Object.keys(letras);
+if (f.valor && L.length === 1) {
+var m = L[0] === "x" ? "é lista ou objeto e não aceita valor" : lexico(L[0], f.valor);
+if (m) erro(f, "atributo " + n + ": " + m);
+}
+});
+}
+});
+return s;
+}
+function atributosDe(classes, T) {
+var c = classes[T]; if (!c) return [];
+if (c.lidos) return c.lidos;
+var meus = (c[1] ? c[1].split(" ") : []).map(function (x) {
+var i = x.indexOf(":"); if (i < 0) return { n: x, l: "s" };
+var k = x.slice(i + 1), n = x.slice(0, i);
+if (k.charAt(0) === "=") return { n: n, l: "?", t: k.slice(1) };
+return k.length === 1 ? { n: n, l: k } : { n: n, l: "d", u: k + "UNIT" };
+});
+c.lidos = c[0] ? atributosDe(classes, c[0]).concat(meus) : meus;
+return c.lidos;
+}
+function ocorrencias2x3(ESQ) {
+var C = ESQ.IFC2X3; if (ESQ.mapa2x3) return ESQ.mapa2x3;
+var m = ESQ.mapa2x3 = {};
+Object.keys(C).forEach(function (T) {
+if (!/TYPE$/.test(T) || C[T][2]) return;
+var nome = T.replace(/TYPE$/, ""), mae = txt(C[T][0]).replace(/TYPE$/, "");
+if (!C[nome] && C[mae] && mae !== "IFCELEMENT") m[nome] = mae;
+});
+m.IFCVIBRATIONISOLATOR = "IFCEQUIPMENTELEMENT";
+return m;
+}
+function decodificar(s) {
+if (s.indexOf("\\") < 0) { if (/[\x80-\xff]/.test(s)) { try { return decodeURIComponent(escape(s)); } catch (e) {} } return s; }
+return s.replace(/\\X2\\((?:[0-9A-F]{4})*)\\X0\\/g, function (_, h) { return h.replace(/.{4}/g, function (c) { return String.fromCharCode(parseInt(c, 16)); }); })
+.replace(/\\X4\\((?:[0-9A-F]{8})*)\\X0\\/g, function (_, h) { return h.replace(/.{8}/g, function (c) { return String.fromCodePoint(parseInt(c, 16)); }); })
+.replace(/\\X\\([0-9A-F]{2})/g, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })
+.replace(/\\S\\(.)/g, function (_, c) { return String.fromCharCode(c.charCodeAt(0) + 128); })
+.replace(/\\\\/g, "\\");
+}
+var PREFIXOS = { EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 10, DECI: 0.1, CENTI: 0.01, MILLI: 0.001, MICRO: 1e-6, NANO: 1e-9, PICO: 1e-12 };
+function unidadeDoTipo(t) {
+var m = /^IFC(?:POSITIVE|NONNEGATIVE)?(\w+)MEASURE$/.exec(t || "");
+return !m ? "" : (m[1] === "THERMALCONDUCTIVITY" ? "THERMALCONDUCTANCEUNIT" : m[1] + "UNIT");
+}
+var QUANTIDADES = { IFCQUANTITYLENGTH: "IFCLENGTHMEASURE", IFCQUANTITYAREA: "IFCAREAMEASURE", IFCQUANTITYVOLUME: "IFCVOLUMEMEASURE", IFCQUANTITYCOUNT: "IFCCOUNTMEASURE", IFCQUANTITYWEIGHT: "IFCMASSMEASURE", IFCQUANTITYTIME: "IFCTIMEMEASURE" };
+function modelo(bytes) {
+var L = dep("IfcLinear", "./ifclinear.js"), ESQ = dep("IdsEsquema", "./idsesquema.js");
+if (!L || !ESQ) return { ok: false, erro: "falta js/ifclinear.js ou js/idsesquema.js" };
+var b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+var idx = L.indexar(b), ent = L.leitor(b, idx);
+var cab = "", i; for (i = 0; i < Math.min(b.length, 4000); i++) cab += String.fromCharCode(b[i]);
+var me = /FILE_SCHEMA\s*\(\s*\(\s*'([^']+)'/.exec(cab), esquemaArq = me ? me[1].toUpperCase() : "";
+var esquema = /^IFC4X3/.test(esquemaArq) ? "IFC4X3" : (/^IFC4/.test(esquemaArq) ? "IFC4" : (/^IFC2X3/.test(esquemaArq) ? "IFC2X3" : ""));
+if (!esquema) return { ok: false, erro: "esquema IFC não reconhecido (" + (esquemaArq || "sem FILE_SCHEMA") + ")" };
+var classes = ESQ[esquema];
+var porTipo = {};
+idx.mapa.forEach(function (l, id) {
+var s = "", k, z = Math.min(l.z, l.a + 90);
+for (k = l.a; k < z; k++) s += String.fromCharCode(b[k]);
+var t = /=\s*([A-Za-z0-9_]+)\s*\(/.exec(s);
+if (t) { var T = t[1].toUpperCase(); (porTipo[T] || (porTipo[T] = [])).push(id); }
+});
+function todos(T) { return (porTipo[T] || []).map(function (id) { return ent(id); }).filter(Boolean); }
+function atributos(T) { return atributosDe(classes, T); }
+function ehUm(T, mae) { while (T) { if (T === mae) return true; T = classes[T] && classes[T][0]; } return false; }
+function ref(v) { return v && typeof v === "object" && v.r ? v.r : 0; }
+function refs(v) {
+if (v && typeof v === "object" && v.t) v = v.v;
+return (Array.isArray(v) ? v : [v]).map(ref).filter(Boolean);
+}
+function str(v) { if (v && typeof v === "object" && v.t) v = v.v; return typeof v === "string" ? decodificar(v) : ""; }
+var objetos = [], porId = {};
+Object.keys(porTipo).forEach(function (T) {
+if (!classes[T] || !ehUm(T, "IFCOBJECTDEFINITION")) return;
+todos(T).forEach(function (e) {
+var o = { id: e.id, classe: T, a: e.a, guid: str(e.a[0]), nome: str(e.a[2]) };
+objetos.push(o); porId[e.id] = o;
+});
+});
+var outros = {};
+function objeto(T, e) {
+if (porId[e.id]) return porId[e.id];
+if (outros[e.id]) return outros[e.id];
+var o = { id: e.id, classe: T, a: e.a, guid: "", nome: "" };
+if (ehUm(T, "IFCROOT")) o.guid = str(e.a[0]);
+o.nome = str(atributo(o, "Name"));
+return (outros[e.id] = o);
+}
+var mapa2x3 = esquema === "IFC2X3" ? ocorrencias2x3(ESQ) : {};
+function nomesClasse(o) {
+var t = esquema === "IFC2X3" && tipoObjeto(o), n = t && t.classe.replace(/TYPE$/, "");
+return n && mapa2x3[n] === o.classe ? [o.classe, n] : [o.classe];
+}
+function candidatos(facetas) {
+var fe = facetas.filter(function (f) { return f.tipo === "entity"; })[0], fa = facetas.filter(function (f) { return f.tipo === "attribute"; })[0];
+if (!fe && !fa) return objetos;
+var out = [];
+Object.keys(porTipo).forEach(function (T) {
+if (!classes[T]) return;
+var serve = fe ? (bate(fe.nome, T) || Object.keys(mapa2x3).some(function (n) { return mapa2x3[n] === T && bate(fe.nome, n); }))
+: atributos(T).some(function (a) { return bate(fa.nome, a.n); });
+if (serve) todos(T).forEach(function (e) { out.push(objeto(T, e)); });
+});
+return out.sort(function (x, y) { return x.id - y.id; });
+}
+objetos.sort(function (x, y) { return x.id - y.id; });
+function atributo(o, nome) {
+var lista = atributos(o.classe);
+for (var k = 0; k < lista.length; k++) if (lista[k].n === nome) return o.a[k];
+return undefined;
+}
+var psetsDe = {}, tipoDe = {}, classifDe = {}, matDe = {}, pais = {};
+function push(m, k, v) { (m[k] || (m[k] = [])).push(v); }
+todos("IFCRELDEFINESBYPROPERTIES").forEach(function (r) { var ps = refs(r.a[5]); refs(r.a[4]).forEach(function (o) { ps.forEach(function (p) { push(psetsDe, o, p); }); }); });
+todos("IFCRELDEFINESBYTYPE").forEach(function (r) { var t = ref(r.a[5]); refs(r.a[4]).forEach(function (o) { tipoDe[o] = t; }); });
+todos("IFCRELASSOCIATESCLASSIFICATION").forEach(function (r) { var c = ref(r.a[5]); refs(r.a[4]).forEach(function (o) { push(classifDe, o, c); }); });
+todos("IFCEXTERNALREFERENCERELATIONSHIP").forEach(function (r) { var c = ref(r.a[2]); refs(r.a[3]).forEach(function (o) { push(classifDe, o, c); }); });
+todos("IFCMATERIALCLASSIFICATIONRELATIONSHIP").forEach(function (r) { refs(r.a[0]).forEach(function (c) { push(classifDe, ref(r.a[1]), c); }); });
+todos("IFCRELASSOCIATESMATERIAL").forEach(function (r) { var m = ref(r.a[5]); refs(r.a[4]).forEach(function (o) { push(matDe, o, m); }); });
+todos("IFCMATERIALPROPERTIES").concat(todos("IFCPROFILEPROPERTIES")).forEach(function (r) { if (esquema !== "IFC2X3") push(psetsDe, ref(r.a[3]), r.id); });
+todos("IFCEXTENDEDMATERIALPROPERTIES").forEach(function (r) { push(psetsDe, ref(r.a[0]), r.id); });
+function pai(filhoId, paiId, relacao) { if (filhoId && paiId) push(pais, filhoId, { id: paiId, rel: relacao }); }
+["IFCRELAGGREGATES", "IFCRELNESTS"].forEach(function (R) { todos(R).forEach(function (r) { var p = ref(r.a[4]); refs(r.a[5]).forEach(function (c) { pai(c, p, R); }); }); });
+todos("IFCRELCONTAINEDINSPATIALSTRUCTURE").forEach(function (r) { var p = ref(r.a[5]); refs(r.a[4]).forEach(function (c) { pai(c, p, "IFCRELCONTAINEDINSPATIALSTRUCTURE"); }); });
+["IFCRELASSIGNSTOGROUP", "IFCRELASSIGNSTOGROUPBYFACTOR"].forEach(function (R) { todos(R).forEach(function (r) { var g = ref(r.a[6]); refs(r.a[4]).forEach(function (c) { pai(c, g, "IFCRELASSIGNSTOGROUP"); }); }); });
+todos("IFCRELVOIDSELEMENT").forEach(function (r) { pai(ref(r.a[5]), ref(r.a[4]), "IFCRELVOIDSELEMENT"); });
+todos("IFCRELFILLSELEMENT").forEach(function (r) { pai(ref(r.a[5]), ref(r.a[4]), "IFCRELFILLSELEMENT"); });
+function fatorDe(id) {
+var u = ent(id); if (!u) return null;
+if (u.tipo === "IFCSIUNIT") {
+var tipo = txt(u.a[1]).replace(/\./g, ""), pre = u.a[2] ? txt(u.a[2]).replace(/\./g, "") : "", f = pre ? PREFIXOS[pre] : 1;
+if (tipo === "AREAUNIT") f = f * f; else if (tipo === "VOLUMEUNIT") f = f * f * f; else if (tipo === "MASSUNIT") f = f / 1000;
+return { tipo: tipo, fator: f, soma: /DEGREE_CELSIUS/.test(txt(u.a[3])) ? 273.15 : 0, prefixo: pre, nome: txt(u.a[3]).replace(/\./g, ""), si: true };
+}
+if (u.tipo === "IFCCONVERSIONBASEDUNIT" || u.tipo === "IFCCONVERSIONBASEDUNITWITHOFFSET") {
+var m = ent(u.a[3]), base = m && fatorDe(ref(m.a[1])), val = m && m.a[0];
+if (val && typeof val === "object") val = val.v;
+return base ? { tipo: txt(u.a[1]).replace(/\./g, ""), fator: val * base.fator, nome: str(u.a[2]), si: false } : null;
+}
+if (u.tipo === "IFCDERIVEDUNIT") {
+var pr = 1, tudo = refs(u.a[0]).every(function (id2) {
+var e = ent(id2), f2 = e && fatorDe(ref(e.a[0]));
+if (f2) pr *= Math.pow(f2.fator, e.a[1]);
+return !!f2;
+});
+return tudo ? { tipo: txt(u.a[1]).replace(/\./g, ""), fator: pr, soma: 0, nome: "", si: false } : null;
+}
+return null;
+}
+var unidades = {};
+todos("IFCPROJECT").forEach(function (p) {
+var ua = ent(p.a[8]);
+if (ua) refs(ua.a[0]).forEach(function (id) { var f = fatorDe(id); if (f && f.tipo) unidades[f.tipo] = f; });
+});
+function paraSI(valor, tipoDado, unidadePropria) {
+if (typeof valor !== "number") return valor;
+return noSI(valor, unidadeDoTipo(tipoDado), unidadePropria);
+}
+function noSI(valor, t, unidadePropria) {
+if (!t || typeof valor !== "number") return valor;
+var u = unidadePropria ? fatorDe(unidadePropria) : unidades[t];
+if (!u || (u.fator === 1 && !u.soma)) return valor;
+return +(valor * u.fator + (u.soma || 0)).toPrecision(12);
+}
+function valorIfc(v, unidade) {
+var tipo = "";
+if (v && typeof v === "object" && v.t) { tipo = v.t; v = v.v; }
+if (/BOOLEAN|LOGICAL|^$/.test(tipo) && /^\.[TFU]\.$/.test(v)) return { v: v === ".U." ? null : v === ".T.", tipo: tipo };
+if (typeof v === "string") v = decodificar(v);
+return { v: paraSI(v, tipo, unidade), tipo: tipo };
+}
+function propriedade(id) {
+var p = ent(id); if (!p) return null;
+var nome = str(p.a[0]), valores = [], lista = null, faixa = null;
+if (p.tipo === "IFCPROPERTYSINGLEVALUE") lista = [[p.a[2], ref(p.a[3])]];
+else if (p.tipo === "IFCPROPERTYENUMERATEDVALUE") lista = (p.a[2] || []).map(function (v) { return [v, 0]; });
+else if (p.tipo === "IFCPROPERTYLISTVALUE") lista = (p.a[2] || []).map(function (v) { return [v, ref(p.a[3])]; });
+else if (p.tipo === "IFCPROPERTYBOUNDEDVALUE") {
+lista = [p.a[2], p.a[3], p.a[5]].map(function (v) { return [v, ref(p.a[4])]; });
+faixa = lista.map(function (x) { return x[0] === null || x[0] === undefined ? null : valorIfc(x[0], x[1]).v; });
+}
+else if (p.tipo === "IFCPROPERTYTABLEVALUE") lista = (p.a[2] || []).map(function (v) { return [v, ref(p.a[5])]; }).concat((p.a[3] || []).map(function (v) { return [v, ref(p.a[6])]; }));
+else if (QUANTIDADES[p.tipo]) lista = [[{ t: QUANTIDADES[p.tipo], v: p.a[3] }, ref(p.a[2])]];
+else return null;
+lista.forEach(function (x) { if (x[0] === null || x[0] === undefined) return; var r = valorIfc(x[0], x[1]); if (r.v !== null && r.v !== "") valores.push(r); });
+return { nome: nome, valores: valores, faixa: faixa, quantidade: !!QUANTIDADES[p.tipo] };
+}
+function conjunto(id) {
+var s = ent(id); if (!s) return null;
+var props = {}, T = s.tipo, itens;
+if (T === "IFCPROPERTYSET") itens = s.a[4];
+else if (T === "IFCELEMENTQUANTITY") itens = s.a[5];
+else if (T === "IFCMATERIALPROPERTIES" || T === "IFCPROFILEPROPERTIES") itens = s.a[2];
+else if (T === "IFCEXTENDEDMATERIALPROPERTIES") itens = s.a[1];
+else if (ehUm(T, "IFCPROPERTYSETDEFINITION")) {
+atributos(T).forEach(function (a, k) {
+var v = s.a[k]; if (k < 4 || v === null || v === undefined || typeof v === "object" && !v.t) return;
+var r = a.l === "?" && !/BOOLEAN|LOGICAL/.test(a.t) && /^\..+\.$/.test(v) ? { v: v.slice(1, -1), tipo: a.t } : valorIfc({ t: a.t || "", v: v });
+if (r.v !== null && r.v !== "") props[a.n] = { nome: a.n, valores: [r], faixa: null, quantidade: false };
+});
+} else return null;
+refs(itens).forEach(function (i) { var p = propriedade(i); if (p) props[p.nome] = p; });
+return { nome: str(T === "IFCMATERIALPROPERTIES" || T === "IFCPROFILEPROPERTIES" ? s.a[0] : (T === "IFCEXTENDEDMATERIALPROPERTIES" ? s.a[3] : s.a[2])), props: props };
+}
+function tipoObjeto(o) { return tipoDe[o.id] ? porId[tipoDe[o.id]] : null; }
+function propriedades(o) {
+if (o.psets) return o.psets;
+var out = {};
+function junta(id) {
+var c = conjunto(id); if (!c) return;
+var d = out[c.nome] || (out[c.nome] = {});
+Object.keys(c.props).forEach(function (k) { d[k] = c.props[k]; });
+}
+var t = tipoObjeto(o);
+if (t) refs(atributo(t, "HasPropertySets")).forEach(junta);
+if (ehUm(o.classe, "IFCTYPEOBJECT")) refs(atributo(o, "HasPropertySets")).forEach(junta);
+(psetsDe[o.id] || []).forEach(junta);
+o.psets = out;
+return out;
+}
+function predefinido(o) {
+function ler(x) {
+if (!x) return [];
+var p = atributo(x, "PredefinedType"), s = p ? txt(p).replace(/^\.|\.$/g, "") : "";
+if (s !== "USERDEFINED") return s ? [s] : [];
+var nome = ["ElementType", "ProcessType", "ResourceType", "ObjectType"].map(function (n) { return str(atributo(x, n)); }).filter(Boolean)[0];
+return nome ? [nome, s] : [s];
+}
+var doTipo = ler(tipoObjeto(o));
+if (doTipo.length && doTipo[0] !== "NOTDEFINED") return doTipo;
+var meu = ler(o);
+return meu.length ? meu : doTipo;
+}
+function classificacoes(o) {
+var t = tipoObjeto(o), minhas = (classifDe[o.id] || []).map(ler);
+if (!t) return minhas;
+return minhas.concat((classifDe[t.id] || []).map(ler).filter(function (x) { return !minhas.some(function (y) { return y.sistema === x.sistema; }); }));
+function ler(id) {
+var c = ent(id), codigos = [], sistema = "", voltas = 0;
+while (c && c.tipo === "IFCCLASSIFICATIONREFERENCE" && voltas++ < 20) {
+var cod = str(c.a[1]); if (cod) codigos.push(cod);
+c = ent(c.a[3]);
+}
+if (c && c.tipo === "IFCCLASSIFICATION") sistema = str(c.a[3]);
+return { sistema: sistema, codigos: codigos };
+}
+}
+function materiais(o) {
+var t = tipoObjeto(o), ids = matDe[o.id] || (t && matDe[t.id]);
+if (!ids) return null;
+var nomes = [], visto = {};
+function add(v) { var s = str(v); if (s) nomes.push(s); }
+ids.forEach(function anda(i) {
+var m = ent(i); if (!m || visto[i]) return; visto[i] = true;
+if (m.tipo === "IFCMATERIAL") { add(m.a[0]); add(m.a[2]); }
+else if (m.tipo === "IFCMATERIALLIST") refs(m.a[0]).forEach(anda);
+else if (m.tipo === "IFCMATERIALLAYERSETUSAGE" || m.tipo === "IFCMATERIALPROFILESETUSAGE" || m.tipo === "IFCMATERIALPROFILESETUSAGETAPERING") anda(ref(m.a[0]));
+else if (m.tipo === "IFCMATERIALLAYERSET") { add(m.a[1]); refs(m.a[0]).forEach(anda); }
+else if (m.tipo === "IFCMATERIALPROFILESET") { add(m.a[0]); refs(m.a[2]).forEach(anda); }
+else if (m.tipo === "IFCMATERIALCONSTITUENTSET") { add(m.a[0]); refs(m.a[2]).forEach(anda); }
+else if (m.tipo === "IFCMATERIALLAYER") { add(m.a[3]); add(m.a[5]); anda(ref(m.a[0])); }
+else if (m.tipo === "IFCMATERIALPROFILE") { add(m.a[0]); add(m.a[5]); anda(ref(m.a[2])); }
+else if (m.tipo === "IFCMATERIALCONSTITUENT") { add(m.a[0]); add(m.a[4]); anda(ref(m.a[2])); }
+});
+return nomes;
+}
+return {
+ok: true, esquema: esquema, esquemaArquivo: esquemaArq, objetos: objetos, porId: porId, ent: ent, todos: todos, porTipo: porTipo,
+atributo: atributo, atributos: atributos, ehUm: ehUm, str: str, ref: ref, refs: refs, valorIfc: valorIfc, noSI: noSI, unidades: unidades, nomesClasse: nomesClasse, candidatos: candidatos,
+propriedades: propriedades, predefinido: predefinido, classificacoes: classificacoes, materiais: materiais, pais: pais, tipoObjeto: tipoObjeto
+};
+}
+function nomesDe(v, chaves) { return chaves.filter(function (k) { return bate(v, k); }); }
+function atendeValor(v, vs, faixa) {
+if (temFaixa(v)) {
+if (faixa && ((/max/.test(Object.keys(v.limites).join()) && faixa[0] === null) || (/min/.test(Object.keys(v.limites).join()) && faixa[1] === null))) return false;
+return vs.every(function (x) { return bate(v, x.v); });
+}
+return vs.some(function (x) { return bate(v, x.v); });
+}
+function avaliar(M, o, f) {
+var opcional = f.cardinalidade === "optional";
+if (f.tipo === "entity") {
+if (!M.nomesClasse(o).some(function (n) { return bate(f.nome, n); })) return { ok: false, motivo: "a classe é " + o.classe + ", não " + descreverValor(f.nome) };
+if (f.predefinido && !M.predefinido(o).some(function (p) { return bate(f.predefinido, p); })) return { ok: false, motivo: "o PredefinedType é \"" + (M.predefinido(o)[0] || "vazio") + "\", pede-se " + descreverValor(f.predefinido) };
+return { ok: true };
+}
+if (f.tipo === "attribute") {
+var valores = [], vazios = 0;
+M.atributos(o.classe).forEach(function (a, k) {
+if (!bate(f.nome, a.n)) return;
+var v = o.a[k];
+if (v === null || v === undefined) return;
+if (v === "" || (Array.isArray(v) && !v.length) || (a.l === "l" && v === ".U.")) { vazios++; return; }
+if (typeof v === "object" && !v.t) { valores.push({ nome: a.n, v: null, ref: true }); return; }
+if (a.l === "e") v = txt(v).replace(/^\.|\.$/g, "");
+else if (a.l === "s") v = M.str(v);
+else { v = M.valorIfc(v).v; if (a.u) v = M.noSI(v, a.u); }
+if (v === null || v === "") { vazios++; return; }
+valores.push({ nome: a.n, v: v });
+});
+var oque = "o atributo " + (f.nome && f.nome.simples !== undefined ? f.nome.simples : descreverValor(f.nome));
+if (!valores.length) return { ok: opcional && !vazios, ausente: true, existe: vazios > 0, motivo: oque + (vazios ? " está vazio" : " não está preenchido") };
+if (f.valor) {
+var mal = valores.filter(function (x) { return x.ref || !bate(f.valor, x.v); });
+if (mal.length) return { ok: false, motivo: oque + " é \"" + txt(mal[0].v) + "\", pede-se " + descreverValor(f.valor) };
+}
+return { ok: true, valor: txt(valores[0].v) };
+}
+if (f.tipo === "property") {
+var ps = M.propriedades(o), conj = nomesDe(f.conjunto, Object.keys(ps)), existe = false;
+var rotulo = "a propriedade " + (f.nome && f.nome.simples !== undefined ? f.nome.simples : descreverValor(f.nome)) + " do conjunto " + (f.conjunto && f.conjunto.simples !== undefined ? f.conjunto.simples : descreverValor(f.conjunto));
+if (!conj.length) return { ok: opcional, ausente: true, motivo: "falta o conjunto " + (f.conjunto && f.conjunto.simples !== undefined ? f.conjunto.simples : descreverValor(f.conjunto)) };
+conj.forEach(function (c) { if (nomesDe(f.nome, Object.keys(ps[c])).length) existe = true; });
+for (var c = 0; c < conj.length; c++) {
+var props = ps[conj[c]], achadas = nomesDe(f.nome, Object.keys(props)).map(function (k) { return props[k]; }).filter(function (p) { return p.valores.length; });
+if (!achadas.length) { if (opcional) continue; return { ok: false, ausente: true, existe: existe, motivo: "falta " + rotulo }; }
+for (var i = 0; i < achadas.length; i++) {
+var p = achadas[i], vs = f.dado ? p.valores.filter(function (x) { return !x.tipo || x.tipo === f.dado; }) : p.valores;
+if (!vs.length) return { ok: false, existe: existe, motivo: rotulo + " está como " + p.valores[0].tipo + ", pede-se " + f.dado };
+if (f.valor && !atendeValor(f.valor, vs, p.faixa)) return { ok: false, existe: existe, motivo: rotulo + " vale \"" + vs.map(function (x) { return x.v; }).join(", ") + "\", pede-se " + descreverValor(f.valor) };
+}
+}
+return { ok: true, valor: "" };
+}
+if (f.tipo === "classification") {
+var cl = M.classificacoes(o);
+if (!cl.length) return { ok: opcional, ausente: true, motivo: "sem classificação" + (f.sistema ? " do sistema " + descreverValor(f.sistema) : "") };
+var doSistema = f.sistema ? cl.filter(function (x) { return bate(f.sistema, x.sistema); }) : cl;
+if (!doSistema.length) return { ok: opcional && cl.every(function (x) { return x.sistema; }), motivo: "classificado em \"" + cl.map(function (x) { return x.sistema; }).join(", ") + "\", pede-se o sistema " + descreverValor(f.sistema) };
+if (f.valor && !doSistema.some(function (x) { return x.codigos.some(function (k) { return bate(f.valor, k); }); })) return { ok: false, motivo: "o código de classificação não é " + descreverValor(f.valor) };
+return { ok: true };
+}
+if (f.tipo === "material") {
+var ms = M.materiais(o);
+if (ms === null) return { ok: opcional, ausente: true, motivo: "sem material" };
+if (f.valor && !ms.some(function (n) { return bate(f.valor, n); })) return { ok: false, motivo: "o material é \"" + (ms.join(", ") || "sem nome") + "\", pede-se " + descreverValor(f.valor) };
+return { ok: true };
+}
+if (f.tipo === "partOf") {
+var rels = f.relacao ? f.relacao.split(/\s+/) : null;
+function ancestrais(id, visto, saida) {
+(M.pais[id] || []).forEach(function (p) {
+if (rels && rels.indexOf(p.rel) < 0) {
+if (!(rels.indexOf("IFCRELCONTAINEDINSPATIALSTRUCTURE") >= 0 && p.rel === "IFCRELAGGREGATES")) return;
+(M.pais[p.id] || []).forEach(function (q) { if (q.rel === "IFCRELCONTAINEDINSPATIALSTRUCTURE" && M.porId[q.id]) saida.push(M.porId[q.id]); });
+return;
+}
+if (visto[p.id]) return; visto[p.id] = true;
+if (M.porId[p.id]) saida.push(M.porId[p.id]);
+if (!rels || /AGGREGATES|NESTS|GROUP|VOIDS|FILLS/.test(p.rel)) ancestrais(p.id, visto, saida);
+});
+return saida;
+}
+var anc = ancestrais(o.id, {}, []);
+var quero = f.entidade ? "um " + descreverValor(f.entidade.nome) : "um conjunto";
+if (!anc.length) return { ok: opcional, ausente: true, motivo: "não faz parte de " + quero };
+if (f.entidade && !anc.some(function (a) { return avaliar(M, a, f.entidade).ok; })) return { ok: false, motivo: "não faz parte de " + quero };
+return { ok: true };
+}
+return { ok: false, motivo: "faceta não suportada: " + f.tipo };
+}
+function requisito(M, o, f) {
+if (f.cardinalidade === "prohibited") {
+var r = avaliar(M, o, { tipo: f.tipo, nome: f.nome, valor: f.valor, conjunto: f.conjunto, dado: f.dado, sistema: f.sistema, relacao: f.relacao, entidade: f.entidade, predefinido: f.predefinido, cardinalidade: "required" });
+return r.ok || (!f.valor && r.existe) ? { ok: false, motivo: "tem " + descreverFaceta(f) + ", que é proibido" } : { ok: true };
+}
+return avaliar(M, o, f);
+}
+function descreverFaceta(f) {
+var d = function (v) { return v ? (v.simples !== undefined ? v.simples : descreverValor(v)) : ""; };
+if (f.tipo === "entity") return "classe " + d(f.nome) + (f.predefinido ? " (" + d(f.predefinido) + ")" : "");
+if (f.tipo === "attribute") return "atributo " + d(f.nome) + (f.valor ? " = " + d(f.valor) : "");
+if (f.tipo === "property") return "propriedade " + d(f.conjunto) + "." + d(f.nome) + (f.valor ? " = " + d(f.valor) : "");
+if (f.tipo === "classification") return "classificação" + (f.sistema ? " " + d(f.sistema) : "") + (f.valor ? " = " + d(f.valor) : "");
+if (f.tipo === "material") return "material" + (f.valor ? " " + d(f.valor) : "");
+if (f.tipo === "partOf") return "parte de " + (f.entidade ? d(f.entidade.nome) : "um conjunto");
+return f.tipo;
+}
+function falha(o, motivos) { return { id: o.id, guid: o.guid, classe: o.classe, nome: o.nome, motivos: motivos }; }
+function conferir(M, I) {
+var specs = I.specs.map(function (s) {
+var r = { nome: s.nome, descricao: s.descricao, instrucoes: s.instrucoes, aplicaveis: 0, falhas: [], status: "ok", motivo: "" };
+var nota = s.versoes.length && s.versoes.map(chaveEsquema).indexOf(M.esquema) < 0 ? "escrita para " + s.versoes.join(", ") + ", conferida neste arquivo " + M.esquemaArquivo : "";
+var erros = s.aplicabilidade.concat(s.requisitos).map(function (f) { return f.erro; }).filter(Boolean);
+if (!s.aplicabilidade.length) erros.push("sem aplicabilidade");
+if (erros.length) { r.status = "nao-conferida"; r.motivo = erros.join("; "); return r; }
+var alvos = M.candidatos(s.aplicabilidade).filter(function (o) { return s.aplicabilidade.every(function (f) { return avaliar(M, o, f).ok; }); });
+r.aplicaveis = alvos.length;
+alvos.forEach(function (o) {
+var motivos = s.uso === "proibida" ? ["esta peça não pode existir no modelo"] : s.requisitos.map(function (f) { return requisito(M, o, f); }).filter(function (x) { return !x.ok; }).map(function (x) { return x.motivo; });
+if (motivos.length) r.falhas.push(falha(o, motivos));
+});
+if (s.uso === "obrigatoria" && !alvos.length) { r.status = "falhou"; r.motivo = "o modelo não tem nenhuma peça desta especificação, e ela é obrigatória"; }
+else if (!alvos.length && s.uso !== "proibida") { r.vazia = true; r.motivo = "nenhuma peça deste modelo entra nesta especificação"; }
+if (r.falhas.length) r.status = "falhou";
+if (nota) r.motivo = r.motivo ? nota + "; " + r.motivo : nota;
+return r;
+});
+return { titulo: I.titulo, specs: specs, resumo: resumir(specs) };
+}
+function resumir(specs) {
+var r = { total: specs.length, ok: 0, vazias: 0, falhou: 0, naoConferida: 0, atencao: 0, pecas: 0 }, guids = {};
+specs.forEach(function (s) {
+if (s.vazia) r.vazias++; else if (s.status === "ok") r.ok++; else if (s.status === "falhou") r.falhou++; else if (s.status === "atencao") r.atencao++; else r.naoConferida++;
+s.falhas.forEach(function (f) { guids[f.guid || f.id] = true; });
+});
+r.pecas = Object.keys(guids).length;
+return r;
+}
+var ANEXO_TITULO = "Anexo Nacional BIM — requisitos de modelo (consulta pública, nov/2026, sem valor normativo)";
+var NAO_CONFERIDOS = ["RQ-6.02 (validade contra o esquema: use o validador da buildingSMART)", "RQ-6.03 (um arquivo por disciplina)",
+"RQ-6.05, 6.07, 6.08 (entrega, identificação igual entre arquivos, nome do arquivo)", "RQ-6.10 e 6.11 na parte de nomes e do catálogo do programa",
+"RQ-6.13, 6.14, 6.16 (tabela de classificação, GlobalId entre revisões, matriz de propriedades)", "RQ-6.18 e 6.20 (origem comum e conteúdo duplicado: coordenação geométrica)"];
+function anexo(M, opts) {
+opts = opts || {};
+var specs = [];
+function spec(rq, nome) { var s = { nome: rq + " · " + nome, descricao: "", instrucoes: "", aplicaveis: 0, falhas: [], status: "ok", motivo: "" }; specs.push(s); return s; }
+function cada(s, lista, fn) {
+s.aplicaveis += lista.length;
+lista.forEach(function (o) { var m = fn(o).filter(Boolean); if (m.length) s.falhas.push(falha(o, m)); });
+if (s.falhas.length) s.status = "falhou";
+}
+function reprova(s, motivo) { s.status = "falhou"; s.motivo = s.motivo ? s.motivo + "; " + motivo : motivo; }
+function de(mae) { return M.objetos.filter(function (o) { return M.ehUm(o.classe, mae); }); }
+function cheio(o, a) { var v = M.atributo(o, a); return !(v === null || v === undefined || v === ""); }
+var fisicos = de("IFCELEMENT").filter(function (o) { return !M.ehUm(o.classe, "IFCFEATUREELEMENT") && o.classe !== "IFCVIRTUALELEMENT"; });
+var projetos = de("IFCPROJECT"), terrenos = de("IFCSITE"), edificios = de("IFCBUILDING"), pavimentos = de("IFCBUILDINGSTOREY"), ambientes = de("IFCSPACE");
+var infra = !edificios.length && M.objetos.some(function (o) { return M.ehUm(o.classe, "IFCFACILITY"); });
+var s;
+s = spec("RQ-6.01", "IFC no esquema IFC4 ou IFC4X3_ADD2");
+s.aplicaveis = 1;
+if (!/^(IFC4|IFC4X3|IFC4X3_ADD2)$/.test(M.esquemaArquivo)) reprova(s, "o arquivo é " + M.esquemaArquivo);
+s = spec("RQ-6.06", "Identificação no projeto, no terreno e na edificação");
+cada(s, projetos, function (o) { return [!cheio(o, "Name") && "IfcProject sem nome", !cheio(o, "LongName") && "IfcProject sem nome longo (LongName)", !cheio(o, "Phase") && "IfcProject sem fase (Phase)"]; });
+cada(s, terrenos, function (o) { return [!M.ref(M.atributo(o, "SiteAddress")) && "IfcSite sem endereço (SiteAddress)"]; });
+cada(s, edificios, function (o) { return [!cheio(o, "Name") && "IfcBuilding sem nome"]; });
+if (!terrenos.length) reprova(s, "o modelo não tem IfcSite");
+s.descricao = "O uso da edificação, os atores e os documentos contratuais não são conferidos.";
+s = spec("RQ-6.09", "Estrutura espacial e peça contida em um pavimento");
+if (infra) { s.status = "nao-conferida"; s.motivo = "o requisito descreve edificação (Project, Site, Building, Storey); este modelo é de infraestrutura"; }
+else {
+s.aplicaveis = 0;
+if (!terrenos.length) reprova(s, "falta IfcSite");
+if (!edificios.length) reprova(s, "falta IfcBuilding");
+if (!pavimentos.length) reprova(s, "falta IfcBuildingStorey");
+var noPavimento = function (id, visto) {
+if (visto[id]) return false; visto[id] = true;
+return (M.pais[id] || []).some(function (p) {
+var x = M.porId[p.id];
+if (x && x.classe === "IFCBUILDINGSTOREY" && p.rel !== "IFCRELASSIGNSTOGROUP") return true;
+return p.rel !== "IFCRELASSIGNSTOGROUP" && noPavimento(p.id, visto);
+});
+};
+cada(s, fisicos, function (o) { return [!noPavimento(o.id, {}) && "não está contida em um pavimento"]; });
+}
+s = spec("RQ-6.10", "Pavimentos com nome e cota (Elevation)");
+if (infra) { s.status = "nao-conferida"; s.motivo = "modelo de infraestrutura"; }
+else cada(s, pavimentos, function (o) { return [!cheio(o, "Name") && "pavimento sem nome", !cheio(o, "Elevation") && "pavimento sem cota (Elevation)"]; });
+s = spec("RQ-6.11", "Ambientes (IfcSpace) com identificador e denominação");
+cada(s, ambientes, function (o) { return [!cheio(o, "Name") && "ambiente sem identificador (Name)", !cheio(o, "LongName") && "ambiente sem denominação (LongName)"]; });
+if (!ambientes.length) { s.status = "atencao"; s.motivo = "o modelo não tem ambientes (IfcSpace)"; }
+s = spec("RQ-6.12", "Classificação em elementos, ambientes e edificações");
+cada(s, fisicos.concat(ambientes, edificios), function (o) { return [!M.classificacoes(o).length && "sem classificação"]; });
+if (opts.eap) {
+s = spec("RQ-6.15", "Propriedade CodigoEAP em cada elemento físico");
+cada(s, fisicos, function (o) {
+var ps = M.propriedades(o);
+return [!Object.keys(ps).some(function (k) { return ps[k].CodigoEAP && ps[k].CodigoEAP.valores.length; }) && "sem a propriedade CodigoEAP"];
+});
+}
+s = spec("RQ-6.17", "Unidades do SI declaradas (metro ou milímetro, m², m³)");
+s.aplicaveis = 1;
+var u = M.unidades, L = u.LENGTHUNIT, A = u.AREAUNIT, V = u.VOLUMEUNIT;
+if (!L || !L.si || (L.prefixo && L.prefixo !== "MILLI")) reprova(s, "comprimento deve ser metro ou milímetro");
+if (!A || !A.si || A.prefixo) reprova(s, "área deve ser declarada em m²");
+if (!V || !V.si || V.prefixo) reprova(s, "volume deve ser declarado em m³");
+s = spec("RQ-6.19", "Coordenadas: latitude, longitude, cota e projeção em SIRGAS 2000");
+cada(s, terrenos, function (o) { return [!cheio(o, "RefLatitude") && "IfcSite sem latitude", !cheio(o, "RefLongitude") && "IfcSite sem longitude", !cheio(o, "RefElevation") && "IfcSite sem cota de referência"]; });
+if (!terrenos.length) reprova(s, "o modelo não tem IfcSite");
+if (M.esquema !== "IFC2X3") {
+var crs = M.todos("IFCPROJECTEDCRS")[0], conv = M.todos("IFCMAPCONVERSION")[0];
+if (!crs || !conv) reprova(s, "falta IfcMapConversion com IfcProjectedCRS");
+else {
+var cod = +((/(\d{4,5})\s*$/.exec(M.str(crs.a[0])) || [])[1] || 0);
+if (!(cod >= 31965 && cod <= 31985) && cod !== 6210 && cod !== 6211) reprova(s, "a projeção \"" + M.str(crs.a[0]) + "\" não é uma zona UTM do SIRGAS 2000");
+}
+}
+s = spec("RQ-6.21", "Elemento genérico só quando justificado");
+var genericos = M.objetos.filter(function (o) { return o.classe === "IFCBUILDINGELEMENTPROXY" || o.classe === "IFCBUILTELEMENT"; });
+cada(s, genericos, function () { return ["elemento genérico: justificar e listar no Plano de Execução BIM"]; });
+if (s.falhas.length) s.status = "atencao";
+return { titulo: ANEXO_TITULO, specs: specs, resumo: resumir(specs), naoConferidos: NAO_CONFERIDOS };
+}
+function csv(res) {
+function c(v) { v = txt(v); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }
+var L = [["Especificação", "Situação", "Classe", "Peça", "GlobalId", "O que falta"].map(c).join(";")];
+var SIT = { ok: "atendida", falhou: "não atendida", atencao: "atenção", "nao-conferida": "não conferida" };
+res.specs.forEach(function (s) {
+if (!s.falhas.length) { L.push([s.nome, s.vazia ? "nada a conferir" : SIT[s.status], "", "", "", s.motivo].map(c).join(";")); return; }
+s.falhas.forEach(function (f) { L.push([s.nome, SIT[s.status], f.classe, f.nome, f.guid, f.motivos.join(" | ")].map(c).join(";")); });
+});
+return "\uFEFF" + L.join("\r\n") + "\r\n";
+}
+var Ids = { lerIds: lerIds, lerXml: lerXml, modelo: modelo, conferir: conferir, anexo: anexo, csv: csv, bate: bate, lerValor: lerValor, ANEXO_TITULO: ANEXO_TITULO };
+global.Ids = Ids;
+if (typeof module !== "undefined" && module.exports) module.exports = Ids;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/idsui.js ==== */
+try {
+(function (global) {
+"use strict";
+var G = null, E = { fonte: "anexo", ids: null, idsNome: "", eap: false, res: null, rodando: false };
+var MAX_TELA = 150;
+function eid() { return (typeof Auth !== "undefined" && Auth.empresaId) ? Auth.empresaId() : "default"; }
+function x(s) { return Util.esc(String(s == null ? "" : s)); }
+function el(id) { return document.getElementById(id) || (window.__bimPop && window.__bimPop.document && window.__bimPop.document.getElementById(id)); }
+var SIT = {
+ok: ["Atendida", "var(--verde)"], falhou: ["Falta", "var(--vermelho)"], atencao: ["Atenção", "var(--amarelo)"],
+"nao-conferida": ["Não conferida", "var(--amarelo)"]
+};
+function pintar(gestao) {
+G = gestao || G;
+var box = el("ids-corpo"); if (!box) return;
+var h = '<div style="display:flex;flex-direction:column;gap:8px">' +
+'<label style="display:flex;gap:6px;align-items:flex-start"><input type="radio" name="ids-fonte" value="anexo"' + (E.fonte === "anexo" ? " checked" : "") + '> <span><b>Anexo Nacional BIM</b> <span class="muted">· requisitos de modelo. Em consulta pública, sem valor normativo.</span></span></label>' +
+(E.fonte === "anexo" ? '<label style="display:flex;gap:6px;align-items:flex-start;margin-left:20px"><input type="checkbox" id="ids-eap"' + (E.eap ? " checked" : "") + '> <span class="muted">A contratação inclui quantitativos, orçamento ou planejamento (pede a propriedade CodigoEAP)</span></label>' : "") +
+'<label style="display:flex;gap:6px;align-items:flex-start"><input type="radio" name="ids-fonte" value="arquivo"' + (E.fonte === "arquivo" ? " checked" : "") + '> <span><b>Arquivo IDS</b> <span class="muted">· o que o contratante pede' + (E.ids ? ": " + x(E.idsNome) + " (" + E.ids.specs.length + " especificações)" : "") + "</span></span></label>" +
+'<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="ids-abrir">Abrir arquivo .ids</button>' +
+'<button type="button" class="btn sm primary" id="ids-rodar"' + (E.rodando ? " disabled" : "") + ">" + (E.rodando ? "Conferindo…" : "Conferir o modelo") + "</button></div></div>";
+h += E.res ? resultado() : '<p class="muted" style="font-size:12.5px;margin:10px 0 0">Confere os modelos IFC abertos e o que foi modelado aqui, peça por peça, e diz o que falta. Nada é alterado no modelo.</p>';
+box.innerHTML = h;
+ligar(box);
+}
+function resultado() {
+var R = E.res, h = '<div style="margin-top:12px;border-top:1px solid var(--linha);padding-top:10px">';
+h += "<p style=\"margin:0 0 6px\"><b>" + x(R.titulo) + "</b></p>";
+R.avisos.forEach(function (a) { h += '<p style="margin:0 0 6px;color:var(--amarelo)">' + x(a) + "</p>"; });
+if (!R.modelos.length) return h + "</div>";
+h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button type="button" class="btn sm" id="ids-csv">Planilha (CSV)</button><button type="button" class="btn sm" id="ids-bcf" title="Um assunto por especificação não atendida, com as peças marcadas">Apontamentos (BCF)</button></div>';
+R.modelos.forEach(function (m, mi) {
+var r = m.res.resumo;
+h += '<h4 style="margin:10px 0 4px">' + x(m.nome) + "</h4>" +
+'<p class="muted" style="margin:0 0 6px">' + r.ok + " atendida(s), " + r.falhou + " com falta" + (r.atencao ? ", " + r.atencao + " com atenção" : "") + (r.naoConferida ? ", " + r.naoConferida + " não conferida(s)" : "") + (r.vazias ? ", " + r.vazias + " sem nenhuma peça para conferir" : "") + "</p>";
+m.res.specs.forEach(function (s, si) {
+var st = s.vazia ? ["Nada a conferir", "var(--texto-fraco, gray)"] : (SIT[s.status] || SIT.falhou);
+var conta = s.falhas.length ? s.falhas.length + " de " + s.aplicaveis + " peça(s)" : (s.status === "ok" && !s.vazia ? s.aplicaveis + " conferida(s)" : "");
+h += '<details style="border:1px solid var(--linha);border-radius:8px;padding:6px 8px;margin-bottom:6px"><summary style="cursor:pointer"><b style="color:' + st[1] + '">' + st[0] + "</b> · " + x(s.nome) + (conta ? ' <span class="muted">· ' + conta + "</span>" : "") + "</summary>";
+if (s.motivo) h += '<p style="margin:6px 0 0">' + x(s.motivo) + "</p>";
+if (s.descricao) h += '<p class="muted" style="margin:6px 0 0">' + x(s.descricao) + "</p>";
+if (s.instrucoes) h += '<p class="muted" style="margin:6px 0 0">' + x(s.instrucoes) + "</p>";
+s.falhas.slice(0, MAX_TELA).forEach(function (f, fi) {
+h += '<button type="button" data-ids-peca="' + mi + "," + si + "," + fi + '" style="display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--linha);padding:5px 0;cursor:pointer;color:inherit;font:inherit">' +
+"<b>" + x(f.nome || "(sem nome)") + '</b> <span class="muted">' + x(f.classe) + "</span><br>" + x(f.motivos.join("; ")) + "</button>";
+});
+if (s.falhas.length > MAX_TELA) h += '<p class="muted" style="margin:6px 0 0">Mais ' + (s.falhas.length - MAX_TELA) + " na planilha.</p>";
+h += "</details>";
+});
+});
+if (R.naoConferidos) {
+h += '<details style="margin-top:8px"><summary style="cursor:pointer" class="muted">O que este programa NÃO confere</summary><ul style="margin:6px 0 0;padding-left:18px">' +
+R.naoConferidos.map(function (t) { return "<li class=\"muted\">" + x(t) + "</li>"; }).join("") + "</ul></details>";
+}
+return h + "</div>";
+}
+function ligar(box) {
+box.onclick = function (ev) {
+var t = ev.target;
+if (t.closest("#ids-abrir")) return abrir();
+if (t.closest("#ids-rodar")) return rodar();
+if (t.closest("#ids-csv")) return planilha();
+if (t.closest("#ids-bcf")) return bcf();
+var p = t.closest("[data-ids-peca]");
+if (p) return mostrarPeca(p.getAttribute("data-ids-peca").split(","));
+};
+box.onchange = function (ev) {
+var t = ev.target;
+if (t.name === "ids-fonte") { E.fonte = t.value; E.res = null; pintar(); if (E.fonte === "arquivo" && !E.ids) abrir(); }
+else if (t.id === "ids-eap") { E.eap = !!t.checked; E.res = null; pintar(); }
+};
+}
+function abrir() {
+G._opEscolherArquivo(".ids,.xml", function (file) {
+file.text().then(function (txt) {
+var I = Ids.lerIds(txt);
+if (!I.ok) { UI.toast("Não abri o IDS: " + I.erro + ".", "aviso", 7000); return; }
+E.ids = I; E.idsNome = I.titulo || file.name; E.fonte = "arquivo"; E.res = null; pintar();
+}, function (e) { UI.toast("Não consegui ler o arquivo: " + (e && e.message ? e.message : e), "erro"); });
+});
+}
+function juntar() {
+var b = window.BIM, lista = [], avisos = [];
+((b && b.bytesModelos && b.bytesModelos()) || []).forEach(function (m) { lista.push({ nome: m.nome, bytes: m.bytes }); });
+((b && b.modelosSemArquivo && b.modelosSemArquivo()) || []).forEach(function (m) { avisos.push("\"" + m.nome + "\" ficou de fora: abra o arquivo IFC de novo para conferir."); });
+var temModelado = !!(b && b.editarOps && b.ifcSaida && b.editarOps().length);
+if (!temModelado) return Promise.resolve({ lista: lista, avisos: avisos });
+var obra = G._bimSel ? Store.obter(eid(), "obras", G._bimSel) : null, meta = G._opMeta();
+return b.ifcSaida({ niveis: G._nivLer().map(function (n) { return { id: n.id, nome: n.nome, elevacao: Number(n.elevacao) }; }), projeto: (obra && obra.nome) || "Projeto OrçaPRO",
+semente: "obra:" + (G._bimSel || "geral"), autor: meta.autor, versaoApp: (typeof CONFIG !== "undefined" && CONFIG.versao) || "", esquema: "IFC4X3" }).then(function (r) {
+if (r && r.ok) {
+var chaves = {};
+((r.resumo && r.resumo.elementos) || []).forEach(function (e) { chaves[e.guid] = e.chave; });
+lista.push({ nome: "Modelado no OrçaPRO (como sai no IFC 4.3)", bytes: BimBcf.paraBytes(r.texto), chaves: chaves });
+} else if (r && r.erro && !/nada modelado/.test(r.erro)) avisos.push("O modelado ficou de fora: " + r.erro + ".");
+return { lista: lista, avisos: avisos };
+}, function (e) { avisos.push("O modelado ficou de fora: " + (e && e.message ? e.message : e) + "."); return { lista: lista, avisos: avisos }; });
+}
+function rodar() {
+if (E.rodando) return;
+if (E.fonte === "arquivo" && !E.ids) { abrir(); return; }
+if (!window.Ids) { UI.toast("A checagem não carregou. Feche e abra o BIM.", "erro"); return; }
+E.rodando = true; E.res = null; pintar();
+setTimeout(function () {
+juntar().then(function (j) {
+var R = { titulo: E.fonte === "anexo" ? Ids.ANEXO_TITULO : "IDS: " + E.idsNome, modelos: [], avisos: j.avisos, naoConferidos: null };
+j.lista.forEach(function (m) {
+try {
+var M = Ids.modelo(m.bytes);
+if (!M.ok) { R.avisos.push("\"" + m.nome + "\" não foi conferido: " + M.erro + "."); return; }
+var res = E.fonte === "anexo" ? Ids.anexo(M, { eap: E.eap }) : Ids.conferir(M, E.ids);
+if (res.naoConferidos) R.naoConferidos = res.naoConferidos;
+R.modelos.push({ nome: m.nome, res: res, chaves: m.chaves || null });
+} catch (e) { R.avisos.push("\"" + m.nome + "\" não foi conferido: " + (e && e.message ? e.message : e) + "."); }
+});
+if (!j.lista.length) R.avisos.push("Nenhum modelo para conferir: abra um IFC ou modele algo.");
+E.res = R; E.rodando = false; pintar();
+}).then(null, function (e) { E.rodando = false; pintar(); UI.toast("A checagem parou: " + (e && e.message ? e.message : e), "erro"); });
+}, 60);
+}
+function uidDe(modelo, guid) {
+if (modelo.chaves) return modelo.chaves[guid] != null ? "edit:" + modelo.chaves[guid] : null;
+var els = (window.BIM && BIM.elementos) || [], i, achou = null;
+for (i = 0; i < els.length; i++) {
+if (els[i].globalId !== guid) continue;
+if (els[i].arquivo === modelo.nome) return els[i].uid;
+achou = achou || els[i].uid;
+}
+return achou;
+}
+function mostrarPeca(ix) {
+var m = E.res && E.res.modelos[+ix[0]], f = m && m.res.specs[+ix[1]] && m.res.specs[+ix[1]].falhas[+ix[2]];
+if (!f) return;
+var u = uidDe(m, f.guid);
+var sel = u ? BIM.selecionar([u], "trocar") : [];
+if (u && sel && sel.length) { if (BIM.enquadrarUids) BIM.enquadrarUids([u]); }
+else UI.toast("\"" + (f.nome || f.classe) + "\" não aparece no 3D (terreno, projeto, pavimento e ambiente não são peças desenhadas).", "aviso", 6000);
+}
+function nomeArquivo(ext) {
+var obra = G._bimSel ? Store.obter(eid(), "obras", G._bimSel) : null;
+var n = String((obra && obra.nome) || "modelo").replace(/[\\\/:*?"<>|]+/g, "-");
+return n + "-requisitos." + ext;
+}
+function planilha() {
+if (!E.res) return;
+var todas = { specs: [] };
+E.res.modelos.forEach(function (m) { m.res.specs.forEach(function (s) { todas.specs.push({ nome: m.nome + " — " + s.nome, status: s.status, motivo: s.motivo, falhas: s.falhas }); }); });
+G._opBaixar(nomeArquivo("csv"), Ids.csv(todas), "text/csv;charset=utf-8");
+}
+function topicos() {
+var out = [], agora = new Date().toISOString(), autor = G._opMeta().autor || "OrçaPRO";
+E.res.modelos.forEach(function (m) {
+m.res.specs.forEach(function (s) {
+if (s.status !== "falhou" && s.status !== "atencao") return;
+var linhas = s.falhas.slice(0, 40).map(function (f) { return f.classe + " " + (f.nome || "(sem nome)") + " [" + f.guid + "]: " + f.motivos.join("; "); });
+if (s.falhas.length > 40) linhas.push("… e mais " + (s.falhas.length - 40) + " peça(s): ver a planilha.");
+out.push({ id: "ids:" + m.nome + ":" + s.nome, nome: s.nome + " — " + m.nome, autor: autor, criadoEm: agora,
+camera: null, visibilidade: { isolados: s.falhas.map(function (f) { return f.guid; }).filter(Boolean), ocultos: [] },
+comentarios: [{ autor: autor, em: agora, texto: E.res.titulo + "\n" + (s.motivo ? s.motivo + "\n" : "") + linhas.join("\n") }] });
+});
+});
+return out;
+}
+function bcf() {
+if (!E.res) return;
+var ex = BimBcf.exportar(topicos(), null);
+if (!ex.ok) { UI.toast("Nada a apontar: não há especificação com falta.", "aviso"); return; }
+if (G._opBaixar(nomeArquivo("bcfzip"), ex.bytes, "application/octet-stream")) UI.toast("BCF gravado com " + ex.topicos + " assunto(s). Sem foto e sem ponto de vista de câmera: as peças vão marcadas pelo GlobalId.", "ok", 7000);
+}
+global.IdsUI = { pintar: pintar, _estado: E, _topicos: topicos };
+if (typeof module !== "undefined" && module.exports) module.exports = global.IdsUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/ifcsaida.js ==== */
 try {
 (function (global) {
@@ -33247,13 +34663,7 @@ var d = v(linha.Dimensions);
 if (typeof d === "string" && /UNIT$/.test(d)) return { tipo: d, prefixo: v(linha.UnitType) || null };
 return { tipo: v(linha.UnitType) || null, prefixo: v(linha.Prefix) || null };
 }
-function avisoGeometriaLinear(quantos) {
-var n = (quantos("IFCLINEARPLACEMENT") || 0) + (quantos("IFCSECTIONEDSOLIDHORIZONTAL") || 0);
-if (!n) return "";
-return "Este IFC 4.3 tem " + n + (n > 1 ? " itens posicionados" : " item posicionado") + " ao longo do eixo da via (alinhamento). O visualizador ainda não calcula essa posição: " +
-(n > 1 ? "eles podem" : "ele pode") + " aparecer fora do lugar ou com a forma errada. Não meça nem confira interferência " + (n > 1 ? "neles" : "nele") + ".";
-}
-var IfcSaida = { gerar: gerar, paraLeitor: paraLeitor, unidadeSI: unidadeSI, avisoGeometriaLinear: avisoGeometriaLinear, PADRAO43: PADRAO43, guid: guid, guidValido: guidValido, texto: S, real: R, cena2ifc: cena2ifc, ENTIDADE_CAT: ENTIDADE_CAT, MAT_EDITOR: MAT_EDITOR,
+var IfcSaida = { gerar: gerar, paraLeitor: paraLeitor, unidadeSI: unidadeSI, PADRAO43: PADRAO43, guid: guid, guidValido: guidValido, texto: S, real: R, cena2ifc: cena2ifc, ENTIDADE_CAT: ENTIDADE_CAT, MAT_EDITOR: MAT_EDITOR,
 MAPA_REVIT: MAPA_REVIT, PECA_MAPA: PECA_MAPA, RALO_IFC: RALO_IFC, RALO_IFC_CANDIDATOS: RALO_IFC_CANDIDATOS, FORRO_IFC: FORRO_IFC, FORRO_IFC_VARIANTES: FORRO_IFC_VARIANTES, poligonoSimples: poligonoSimples, autointersecta: autointersecta, bolsasConexao: bolsasConexao, raioConexao: raioConexao, BOLSA: BOLSA };
 global.IfcSaida = IfcSaida;
 if (typeof module !== "undefined" && module.exports) module.exports = IfcSaida;
@@ -107358,7 +108768,7 @@ function ventoEnvoltoria(g, v0) {
 var AD = dep("AcoDimensionar", "./acodimensionar.js"), AS = dep("AcoSecundarias", "./acosecundarias.js");
 if (!AD || !AD.ventoDoPar || !AS) return { ok: false, motivo: "O motor de vento (js/acodimensionar.js, js/acovento.js) não carregou." };
 var par = { geometria: { aguas: 1, inclinacaoPct: g.inclinacaoPct, vao: g.b, comprimento: g.a, peDireito: g.h },
-vento: { v0: v0, categoria: "II", grupoS3: 2 },
+vento: { v0: v0, categoria: "II", grupoS3: 20233 },
 fechamentos: { frente: { tipo: "alvenaria" }, fundo: { tipo: "alvenaria" }, esquerda: { tipo: "alvenaria" }, direita: { tipo: "alvenaria" } } };
 var r; try { r = AD.ventoDoPar(par); } catch (e) { return { ok: false, motivo: "O cálculo do vento falhou: " + e.message }; }
 if (!r || !r.ok) return { ok: false, motivo: r && r.motivo ? r.motivo : "O cálculo do vento falhou." };
@@ -148387,13 +149797,13 @@ def(COMUM, [
 "p7-cota-alinhada", "cota-continua", "p7-cota-linear", "p7-cota-angular", "p7-cota-radial", "p7-cota-diametro", "p7-cota-arco",
 "p7-cota-elevacao", "p7-cota-inclinacao", "p7-tipos", "p7-texto", "p7-simbolo", "p7-nota-chave",
 "p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-legenda", "p7-nuvem", "p7-revisoes",
-"planta-2d", "corte-2d", "corte-tecnico", "clash", "planta", "corte", "quatro-d", "tarefas4d", "curva-s", "seis-d",
+"planta-2d", "corte-2d", "corte-tecnico", "clash", "conferir-ids", "planta", "corte", "quatro-d", "tarefas4d", "curva-s", "seis-d",
 "qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-modelo", "eap", "rastrear", "req-bim",
 "equipamentos",
 "home", "orbita", "voo", "mesa", "imersivo", "ultra", "atalhos",
 "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",
 "nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit",
-"render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "apresentar-reforma",
+"render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "unreal", "apresentar-reforma",
 "elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "detalhe-area", "vista-desenho", "duplicar-vista",
 "modelos-vista", "vg-vista", "estilos-objeto", "cores-categoria", "cores-categoria-paleta", "navegador-org", "tabela-quantidades", "levantamento-material",
 "nova-folha", "posicionar-vista", "revisoes-folha", "lista-folhas", "lista-vistas", "exportar-dxf", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha",
@@ -148475,10 +149885,12 @@ def("hidraulica", ["tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref",
 "hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf",
 "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar"]);
 def(["hidraulica", "eletrica"], ["verificar-sistemas", "desconexoes", "tabela-mep"]);
+def("hidraulica", ["vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"]);
 def("eletrica", ["eletroduto", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "eletrocalha"]);
 def("eletrica", ["ele-auto", "ele-auto-sel", "ele-auto-todos", "ele-auditar", "ele-criterios"]);
 def("eletrica", ["ele-circ", "ele-circ-auditar", "ele-circ-pranchas", "ele-circ-pdf", "ele-circ-dxf", "ele-circ-memorial", "ele-circ-criterios"]);
 def("eletrica", ["ele-docs", "ele-projeto", "ele-m-caixa", "ele-m-aparelhos", "ele-ilum", "ele-aparelho-ponto", "ele-fiacao"]);
+def("eletrica", ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"]);
 def(["civil", "hidraulica", "eletrica"], ["inc-dados", "inc-lancar", "inc-auditar"]);
 def("civil", ["acs-auditar"]);
 def("metalica", ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio",
@@ -148982,6 +150394,7 @@ id: "analisar", rotulo: "Analisar",
 paineis: [
 { nome: "Compatibilizar", comandos: [
 { id: "clash", rotulo: "Interfe-\nrências", icone: "clash", grande: true, requer: "modelo", dica: "Acha choque entre disciplinas: hidráulica x elétrica x estrutura." },
+{ id: "conferir-ids", rotulo: "Requisitos\n(IDS)", icone: "checklist", grande: true, requer: "modelo", dica: "Confere o modelo contra um arquivo IDS ou o Anexo Nacional BIM (em consulta pública) e mostra o que falta em cada peça." },
 { id: "planta", rotulo: "Planta\nbaixa", icone: "planta", grande: true, tipo: "alterna", requer: "modelo", dica: "Corta o modelo na altura da planta." },
 { id: "corte", rotulo: "Corte", icone: "corte", grande: true, tipo: "alterna", requer: "modelo", dica: "Plano de corte livre, em qualquer ângulo." },
 { id: "corte-tecnico", rotulo: "Corte\ntécnico", icone: "prancha", requer: "modelo", dica: "Vira o corte num desenho técnico em preto e branco, com hachura." }
@@ -149348,7 +150761,7 @@ Ribbon.LAYOUT_B1 = [
 { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }] },
 { id: "analisar", rotulo: "Analisar", paineis: [
 { nome: "Desenho", ids: ["planta-2d", "corte-2d"] },
-{ nome: "Compatibilizar", ids: ["clash", "planta", "corte"] },
+{ nome: "Compatibilizar", ids: ["clash", "conferir-ids", "planta", "corte"] },
 { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] }] },
 { id: "quantitativos", rotulo: "Quantitativos", paineis: [
 { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },
@@ -202912,6 +204325,7 @@ var vkA = v0 * psA.s1.valor * psA.s2.valor * S3.valor, qLocal = 0.613 * vkA * vk
 var S3v = S3.vedacao, vkV = v0 * psA.s1.valor * psA.s2.valor * S3v, qVed = 0.613 * vkV * vkV / 1000;
 R.s1 = { valor: gov.s1, tipo: tipoS1, z: gov.zS1, formula: gov.s1Info.formula, referencia: gov.s1Info.referencia };
 R.s3 = S3.valor; R.s3Info = S3; R.s3Vedacao = S3v; R.edicoes = textoEdicoes(S3);
+if (S3.edicao === "1988") aviso(avisoS3(S3.codigo));
 R.s2 = { valor: gov.s2, z: gov.z, classe: gov.classe, categoria: cat, b: gov.s2Info.b, p: gov.s2Info.p, Fr: gov.s2Info.Fr, zg: gov.s2Info.zg, zmin: gov.s2Info.zmin, direcao: dGov,
 f: function (z, classe) { var r = fatorS2(cat, classe || gov.classe, z); return r ? r.valor : NaN; },
 porDirecao: {} };
@@ -203808,7 +205222,6 @@ return o;
 }).filter(function (x) { return x.area > 0; });
 if (ved) faces[f] = { fechada: true, vedacao: ved, aberturas: ab }; else { faces[f] = { fechada: false }; abertas++; }
 });
-var avS3 = V.avisoS3 && v.grupoS3 != null ? V.avisoS3(v.grupoS3) : ""; if (avS3) avisos.push("Vento: " + avS3);
 if (!v.categoria) avisos.push("Vento: categoria de rugosidade não informada — adotada a II (terreno aberto, a favor da segurança).");
 var ent = { local: { lat: v.lat, lon: v.lon, v0: v.v0, descricao: v.endereco || v.descricao }, s1: v.s1 || { tipo: "plano" },
 categoria: v.categoria || "II", grupoS3: num(v.grupoS3, 2), classe: v.classe, estanque: v.estanque, semAberturasDominantes: v.semAberturasDominantes === true,
@@ -233472,7 +234885,7 @@ var op = [OPCAO_PADRAO("A", "Pilar quadrado, base em cruz oculta", "quadrado"), 
 op[1].t2.pilarB = 0.32; op[2].t2.sistema = "outro";
 return {
 v: VERSAO,
-obra: { nome: "", local: "", lat: null, lon: null, v0: null, s1tipo: "plano", s1: 1.0, categoria: "II", grupoS3: 2, umidade: 3, usoCat: 4,
+obra: { nome: "", local: "", lat: null, lon: null, v0: null, s1tipo: "plano", s1: 1.0, categoria: "II", grupoS3: 20233, umidade: 3, usoCat: 4,
 faces: { frente: { fechada: true, vedacao: "misto" }, fundo: { fechada: true, vedacao: "misto" }, esquerda: { fechada: true, vedacao: "misto" }, direita: { fechada: true, vedacao: "misto" } }, ventoH: null, ventoHCumeeira: null },
 tip: "T1",
 t1: { p1x: 0, p1y: 0, vao: 6, comp: 6, cotaPiso: 0, peDireito: 2.4, altDisp: 0.7, incl: 4.8, beiral: { esq: 1.0, dir: 1.0, frente: 1.0, fundo: 1.0 }, afast: { esq: 0.18, dir: 0.18, frente: 0.2, fundo: 0.2 },
@@ -233503,6 +234916,7 @@ function migrar(salvo) {
 var p = estadoPadrao();
 if (!salvo || typeof salvo !== "object") return p;
 var e = mescla(p, salvo);
+if (!salvo.obra || salvo.obra.grupoS3 == null) e.obra.grupoS3 = 2;
 if (!Array.isArray(salvo.opcoes) || !salvo.opcoes.length) e.opcoes = p.opcoes;
 else e.opcoes = salvo.opcoes.map(function (o, i) { return mescla(p.opcoes[i] || p.opcoes[0], o); });
 if (!e.opcoes.some(function (o) { return o.id === e.ativa; })) e.ativa = e.opcoes[0].id;
@@ -233735,7 +235149,7 @@ return { ok: f.length === 0, falta: f };
 var CASAMAR_TERRENO = "117.0 92.0 5.495234000000001\n117.0 93.0 5.495234000000001\n117.0 94.0 5.495234000000001\n117.0 95.0 5.495234000000001\n117.0 96.0 5.495234000000001\n117.0 97.0 5.495234000000001\n117.0 98.0 5.59103110428218\n117.0 99.0 5.669624854369466\n117.0 100.0 5.748218604456751\n117.0 101.0 5.895051463490136\n117.0 102.0 6.147968348130082\n117.0 103.0 6.50370752561731\n117.0 104.0 7.020382383594717\n117.0 105.0 7.555002033992034\n117.0 106.0 8.12328498464894\n117.0 107.0 8.505780134260066\n117.0 108.0 8.630186213120135\n117.0 109.0 8.719907371775099\n117.0 110.0 8.855843774438245\n117.0 111.0 8.999280251358467\n117.0 112.0 9.160981029829449\n118.0 92.0 5.495234000000001\n118.0 93.0 5.495234000000001\n118.0 94.0 5.495234000000001\n118.0 95.0 5.495234000000001\n118.0 96.0 5.495234000000001\n118.0 97.0 5.558426156324078\n118.0 98.0 5.712757750873379\n118.0 99.0 5.8365027862856715\n118.0 100.0 5.915096536372957\n118.0 101.0 6.060570224150058\n118.0 102.0 6.313487108790005\n118.0 103.0 6.495234000000001\n118.0 104.0 6.781750139065652\n118.0 105.0 7.324238894776245\n118.0 106.0 7.8392135547094215\n118.0 107.0 8.241092744999948\n118.0 108.0 8.160147820643248\n118.0 109.0 8.647560380418327\n118.0 110.0 8.721593668756928\n118.0 111.0 8.836603619230837\n118.0 112.0 8.952433845964434\n119.0 92.0 5.495234000000001\n119.0 93.0 5.495234000000001\n119.0 94.0 5.495234000000001\n119.0 95.0 5.495234000000001\n119.0 96.0 5.601009123039098\n119.0 97.0 5.779707687815723\n119.0 98.0 5.872452300705881\n119.0 99.0 5.985607471157828\n119.0 100.0 6.081974468289163\n119.0 101.0 6.226088984809981\n119.0 102.0 6.479005869449928\n119.0 103.0 6.495234000000001\n119.0 104.0 6.542172862309344\n119.0 105.0 7.088193776465098\n119.0 106.0 7.423647108780038\n119.0 107.0 7.710927520116412\n119.0 108.0 7.673035428218864\n119.0 109.0 7.462620904874504\n119.0 110.0 8.502336257645966\n119.0 111.0 8.651254766051776\n119.0 112.0 8.82914321764087\n120.0 92.0 5.443591205560949\n120.0 93.0 5.495234000000001\n120.0 94.0 5.495234000000001\n120.0 95.0 5.619563657933861\n120.0 96.0 5.824554416523425\n120.0 97.0 6.01659144161513\n120.0 98.0 6.0864102772690485\n120.0 99.0 6.149382264116662\n120.0 100.0 6.248852400205369\n120.0 101.0 6.391607745469904\n120.0 102.0 6.495234000000001\n120.0 103.0 6.495234000000001\n120.0 104.0 6.495234000000001\n120.0 105.0 6.767032656159177\n120.0 106.0 7.027228248445783\n120.0 107.0 7.287033995808028\n120.0 108.0 7.610434904273617\n120.0 109.0 7.99147324647026\n120.0 110.0 8.263399476517664\n120.0 111.0 8.509902854625928\n120.0 112.0 8.676620615089968\n121.0 92.0 5.348514510766438\n121.0 93.0 5.47328409644182\n121.0 94.0 5.521310300533808\n121.0 95.0 5.843108951418186\n121.0 96.0 6.04809971000775\n121.0 97.0 6.2512706127180815\n121.0 98.0 6.323622549392081\n121.0 99.0 6.366620149206331\n121.0 100.0 6.4219837921910905\n121.0 101.0 6.495234000000001\n121.0 102.0 6.517797425754452\n121.0 103.0 6.552761567822424\n121.0 104.0 6.605942283194491\n121.0 105.0 6.743537347361215\n121.0 106.0 6.988549324186319\n121.0 107.0 7.233561301011421\n121.0 108.0 7.375234000000001\n121.0 109.0 7.604959845111511\n121.0 110.0 7.874527283604571\n121.0 111.0 8.182475890826288\n121.0 112.0 8.523975862365031\n122.0 92.0 5.3413991046541645\n122.0 93.0 5.408584983775856\n122.0 94.0 5.495234000000001\n122.0 95.0 5.8179628406135135\n122.0 96.0 6.167056279649516\n122.0 97.0 6.474827313060365\n122.0 98.0 6.495234000000001\n122.0 99.0 6.495234000000001\n122.0 100.0 6.558014837417883\n122.0 101.0 6.6068654916962375\n122.0 102.0 6.637561851290631\n122.0 103.0 6.670304174774208\n122.0 104.0 6.739375328285646\n122.0 105.0 6.790783293223506\n122.0 106.0 7.006236458972259\n122.0 107.0 7.251248435797361\n122.0 108.0 7.375234000000001\n122.0 109.0 7.375234000000001\n122.0 110.0 7.457257046467734\n122.0 111.0 7.864945827519082\n122.0 112.0 8.331657373048202\n123.0 92.0 5.346717742093755\n123.0 93.0 5.413903621215446\n123.0 94.0 5.481089500337137\n123.0 95.0 5.608072385329032\n123.0 96.0 5.9873504436395235\n123.0 97.0 6.433894418125217\n123.0 98.0 6.495234000000001\n123.0 99.0 6.554153070984177\n123.0 100.0 6.652663814332692\n123.0 101.0 6.726202149929082\n123.0 102.0 6.758662155023026\n123.0 103.0 6.790051138793525\n123.0 104.0 6.850642360203864\n123.0 105.0 6.925989088748866\n123.0 106.0 7.0239235937582\n123.0 107.0 7.268935570583302\n123.0 108.0 7.375234000000001\n123.0 109.0 7.395374982218022\n123.0 110.0 7.505463786112311\n123.0 111.0 7.831341595527992\n123.0 112.0 8.259757860872012\n124.0 92.0 5.352036379533345\n124.0 93.0 5.4192222586550365\n124.0 94.0 5.486408137776727\n124.0 95.0 5.495234000000001\n124.0 96.0 5.806077147959515\n124.0 97.0 6.332998331228542\n124.0 98.0 6.5150810847068295\n124.0 99.0 6.637498203019221\n124.0 100.0 6.747312791247502\n124.0 101.0 6.827179205784756\n124.0 102.0 6.880153639254628\n124.0 103.0 6.909326442546531\n124.0 104.0 6.961909392122083\n124.0 105.0 7.037256120667085\n124.0 106.0 7.110180069658167\n124.0 107.0 7.2866227053692425\n124.0 108.0 7.375234000000001\n124.0 109.0 7.456461350207546\n124.0 110.0 7.562436744680571\n124.0 111.0 7.827051232236715\n124.0 112.0 8.202876071477021\n125.0 92.0 5.357355016972936\n125.0 93.0 5.424540896094627\n125.0 94.0 5.491726775216318\n125.0 95.0 5.495234000000001\n125.0 96.0 5.7117373410024355\n125.0 97.0 6.258046945101241\n125.0 98.0 6.598426216741874\n125.0 99.0 6.720843335054266\n125.0 100.0 6.841961768162312\n125.0 101.0 6.928156261640429\n125.0 102.0 7.00162952534433\n125.0 103.0 7.028519493148107\n125.0 104.0 7.073176424040303\n125.0 105.0 7.148523152585304\n125.0 106.0 7.223869881130307\n125.0 107.0 7.304309840155184\n125.0 108.0 7.4115723237240445\n125.0 109.0 7.499688041053027\n125.0 110.0 7.546112535233883\n125.0 111.0 7.7842920492854395\n125.0 112.0 8.097305539976842\n126.0 92.0 5.362673654412527\n126.0 93.0 5.429859533534217\n126.0 94.0 5.495234000000001\n126.0 95.0 5.495234000000001\n126.0 96.0 5.713525610688012\n126.0 97.0 6.2538739026071175\n126.0 98.0 6.623525805841176\n126.0 99.0 6.80418846708931\n126.0 100.0 6.926605585401702\n126.0 101.0 7.029133317496103\n126.0 102.0 7.123105411434032\n126.0 103.0 7.147712543749683\n126.0 104.0 7.1844434559585215\n126.0 105.0 7.259790184503524\n126.0 106.0 7.335136913048527\n126.0 107.0 7.375234000000001\n126.0 108.0 7.375234000000001\n126.0 109.0 7.397765106179178\n126.0 110.0 7.454592906916109\n126.0 111.0 7.786961745759557\n126.0 112.0 8.070300876520943\n127.0 92.0 5.367992291852117\n127.0 93.0 5.435178170973808\n127.0 94.0 5.495234000000001\n127.0 95.0 5.495234000000001\n127.0 96.0 5.763170632724864\n127.0 97.0 6.316423171825971\n127.0 98.0 6.666508178825071\n127.0 99.0 6.883321612569678\n127.0 100.0 7.0099507174367455\n127.0 101.0 7.130110373351776\n127.0 102.0 7.244581297523733\n127.0 103.0 7.268071383750842\n127.0 104.0 7.2957104878767405\n127.0 105.0 7.357130467415246\n127.0 106.0 7.375234000000001\n127.0 107.0 7.375234000000001\n127.0 108.0 7.375234000000001\n127.0 109.0 7.400397123588198\n127.0 110.0 7.44905766370726\n127.0 111.0 7.721696282672115\n127.0 112.0 8.019172942694464\n128.0 92.0 5.396564981963428\n128.0 93.0 5.440496808413398\n128.0 94.0 5.495234000000001\n128.0 95.0 5.495234000000001\n128.0 96.0 5.863404450705954\n128.0 97.0 6.320800656012485\n128.0 98.0 6.668622286120838\n128.0 99.0 6.973356830461259\n128.0 100.0 7.011077043403997\n128.0 101.0 7.0600062201182\n128.0 102.0 7.361018996863037\n128.0 103.0 7.389997693294939\n128.0 104.0 7.410895578799643\n128.0 105.0 7.446695610598162\n128.0 106.0 7.448248613618208\n128.0 107.0 7.444307959646237\n128.0 108.0 7.433462124038283\n128.0 109.0 7.4619925224956924\n128.0 110.0 7.495234000000001\n128.0 111.0 7.522625993559924\n128.0 112.0 7.817101579661636\n129.0 92.0 5.428682883184617\n129.0 93.0 5.447380607453653\n129.0 94.0 5.495234000000001\n129.0 95.0 5.602959119990983\n129.0 96.0 6.021677236587551\n129.0 97.0 6.4260017427299765\n129.0 98.0 6.567054959151076\n129.0 99.0 6.784138570698222\n129.0 100.0 6.91179445692496\n129.0 101.0 6.968260210193483\n129.0 102.0 7.257449683529874\n129.0 103.0 7.4587511657913454\n129.0 104.0 7.49464743505389\n129.0 105.0 7.757271013641855\n129.0 106.0 7.853024017916419\n129.0 107.0 7.9009464004290395\n129.0 108.0 7.674398782855786\n129.0 109.0 7.700472034230093\n129.0 110.0 7.506277961942872\n129.0 111.0 7.495234000000001\n129.0 112.0 7.537242175351193\n130.0 92.0 5.460800784405807\n130.0 93.0 5.479498508674842\n130.0 94.0 5.5383987808984765\n130.0 95.0 5.863237370447535\n130.0 96.0 6.238872561951207\n130.0 97.0 6.695035019267076\n130.0 98.0 6.944818226762186\n130.0 99.0 6.888197650737254\n130.0 100.0 6.831577074712323\n130.0 101.0 6.9422579264150395\n130.0 102.0 7.123155727126064\n130.0 103.0 7.550529071913296\n130.0 104.0 7.75766122114977\n130.0 105.0 8.326014138445514\n130.0 106.0 8.370299084783111\n130.0 107.0 8.518811632728287\n130.0 108.0 8.520305000893094\n130.0 109.0 8.330712720253512\n130.0 110.0 8.087853575358013\n130.0 111.0 7.944253327583965\n130.0 112.0 7.703320410079165\n131.0 92.0 5.4929186856269965\n131.0 93.0 5.495234000000001\n131.0 94.0 5.6073720614809845\n131.0 95.0 5.97065573993325\n131.0 96.0 6.323015730506565\n131.0 97.0 6.842189211107301\n131.0 98.0 7.322581494373296\n131.0 99.0 7.369363184037547\n131.0 100.0 7.584862768693923\n131.0 101.0 8.016498083360473\n131.0 102.0 8.113220276829688\n131.0 103.0 8.60939666766281\n131.0 104.0 8.823581032793184\n131.0 105.0 8.848809206371254\n131.0 106.0 8.865244567532036\n131.0 107.0 9.041826774112877\n131.0 108.0 9.048967216548093\n131.0 109.0 8.797992068948941\n131.0 110.0 8.655827626193208\n131.0 111.0 8.464017828883321\n131.0 112.0 8.212203219317754\n132.0 92.0 5.495234000000001\n132.0 93.0 5.495234000000001\n132.0 94.0 5.536036480883836\n132.0 95.0 5.913655232322759\n132.0 96.0 6.31935517801043\n132.0 97.0 6.931628390026493\n132.0 98.0 7.7328283721490525\n132.0 99.0 8.055743967986913\n132.0 100.0 8.349935985255412\n132.0 101.0 8.615285889951513\n132.0 102.0 8.79342939790807\n132.0 103.0 9.030456250953959\n132.0 104.0 9.280983456218985\n132.0 105.0 9.360945391362005\n132.0 106.0 9.502015561204626\n132.0 107.0 9.583749436444549\n132.0 108.0 9.57450509117074\n132.0 109.0 9.349066606631272\n132.0 110.0 9.20412588897525\n132.0 111.0 8.985221294320949\n132.0 112.0 8.69034108434174\n133.0 92.0 5.495234000000001\n133.0 93.0 5.495234000000001\n133.0 94.0 5.674703374499776\n133.0 95.0 6.055502138677843\n133.0 96.0 6.462371663416358\n133.0 97.0 7.341535843947137\n133.0 98.0 8.305237181425273\n133.0 99.0 8.495234000000002\n133.0 100.0 8.515701885873932\n133.0 101.0 9.003283106694099\n133.0 102.0 9.250512918716407\n133.0 103.0 9.450004697229677\n133.0 104.0 9.716672540212546\n133.0 105.0 9.90068985954051\n133.0 106.0 10.040542238446688\n133.0 107.0 10.190108821850421\n133.0 108.0 10.107457682617978\n133.0 109.0 9.896884772863846\n133.0 110.0 9.72082464049213\n133.0 111.0 9.447353287014883\n133.0 112.0 9.11713369273734\n134.0 92.0 5.543565942734216\n134.0 93.0 5.751790297418783\n134.0 94.0 5.947708447275829\n134.0 95.0 6.262996194539656\n134.0 96.0 6.89682777746239\n134.0 97.0 7.8711439796200455\n134.0 98.0 8.495234000000002\n134.0 99.0 8.577312357607122\n134.0 100.0 8.814080620930968\n134.0 101.0 9.392917087550899\n134.0 102.0 9.661207151764879\n134.0 103.0 9.868772201019278\n134.0 104.0 10.144411150408725\n134.0 105.0 10.37125239715566\n134.0 106.0 10.574358936770807\n134.0 107.0 10.726788243672962\n134.0 108.0 10.65296295462787\n134.0 109.0 10.403079005068433\n134.0 110.0 10.159366619026956\n134.0 111.0 9.971391253206841\n134.0 112.0 9.612419422198451";
 function exemploCasaMar() {
 var e = estadoPadrao();
-e.obra = mescla(e.obra, { nome: "Casa Mar", local: "Balneário Camboriú/SC", lat: -26.99, lon: -48.635, s1tipo: "talude", s1: 1.15, categoria: "I", grupoS3: 2, umidade: 3, usoCat: 4, ventoH: 3.3, ventoHCumeeira: 3.7 });
+e.obra = mescla(e.obra, { nome: "Casa Mar", local: "Balneário Camboriú/SC", lat: -26.99, lon: -48.635, s1tipo: "talude", s1: 1.15, categoria: "I", grupoS3: 20233, umidade: 3, usoCat: 4, ventoH: 3.3, ventoHCumeeira: 3.7 });
 e.t1 = mescla(e.t1, { p1x: 118.947, p1y: 99.443, vao: 7.826, comp: 7.797, cotaPiso: 8.70, peDireito: 2.35, altDisp: 0.80, hPontaMax: 0.60, incl: 4.8, beiral: { esq: 1.36, dir: 2.344, frente: 1.363, fundo: 1.222 },
 afast: { esq: 0.18, dir: 0.269, frente: 0.238, fundo: 0.202 }, hParedeTopo: 1.9 });
 var ds = deckSuperiorPadrao();
@@ -234170,6 +235584,7 @@ return { linhas: linhas, texto: t.join("\n") };
 }
 function comparativo(itens) { return (itens || []).map(function (o) { return { id: o.id, nome: o.nome, volume: o.volume, pecas: o.pecas, ferragens: o.ferragens, etaMax: o.etaMax, preco: o.preco, ok: o.ok }; }); }
 var PREMISSAS = [
+{ cod: "S3-1988", re: /^S3 = [\d,]+ é do grupo \d da NBR 6123:1988/, porque: "obra salva com o fator S3 da edição de 1988: o valor foi mantido e o aviso diz o que muda na de 2023; para atualizar, escolher o grupo novo e calcular de novo" },
 { cod: "7.1.9", re: /^7\.1\.9/, porque: "rosca soberba d ≥ 9,5 mm: o WT-T-8,2 (d = 8,2 mm, abaixo de 9,5 mm) foi ADOTADO pela ETA do fabricante — A CONFIRMAR PELO RT (não confirmado: a transcrição da norma não esclarece o autoatarraxante de rosca total; terça TS-6 e caibro CP-2 dependem só dele)" },
 { cod: "M2", re: /^M2:/, porque: "Kθ da base calculado pela ligação (pinos em série com os chumbadores), sem a fundação: declarado, a fundação do projeto informa o Kθ real" },
 { cod: "N6", re: /^N6: rigidez da base (= \d+ .*CALCULADA|\d+ kN.*convergida)/, porque: "rigidez da base CALCULADA pela ligação dimensionada e convergida (não é premissa informada nem diagnóstico com base rígida)" },
@@ -234312,7 +235727,7 @@ nTercas: r.nTercas, combinacoes: r.combinacoes, avisos: r.avisos || [], avisosAn
 ligacoes: out.ligacoes, fonte: out.fonte, t7: out.t7 ? { areas: out.t7.areas, apoiosDiretos: out.t7.apoiosDiretos } : null, auditoria: out.auditoria || { achados: [], porRegra: {}, ok: true },
 orcamento: orc, ms: Date.now() - t0
 };
-res.memoria = { vento: vento.ok ? { memoria: vento.memoria, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade,
+res.memoria = { vento: vento.ok ? { memoria: vento.memoria, edicoes: vento.edicoes, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade,
 casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
 cargas: q.cargas || null, pesoMLC: q.pesoMLC, classe: q.classe, umidade: q.umidade, limVao: q.limVao, limBalanco: q.limBalanco, vento_entrada: proj.vento ? { local: proj.vento.local, s1: proj.vento.s1, categoria: proj.vento.categoria, grupoS3: proj.vento.grupoS3 } : null };
 if (res.v0 == null && vento.v0 != null) res.v0 = vento.v0;
@@ -234362,7 +235777,7 @@ opcao: sol.opcao, nomeOpcao: sol.nomeOpcao, secoes: out.secoes, iteracoes: out.h
 combinacoes: r.combinacoes, avisos: avisos, avisosAnalise: r.avisosAnalise || [], v0: vento.v0 != null ? vento.v0 : (vento.entrada && vento.entrada.v0) || null, cargasTotais: r.cargasTotais || null, QCOB: r.QCOB || null,
 ligacoes: out.ligacoes, ligacoesT2: out.ligacoesT2, rigidezBase: out.rigidezBase, fonte: out.fonte, auditoria: out.auditoria || { achados: [], porRegra: {}, ok: true }, orcamento: orc, t7: null,
 t2: { params: q.params, membros: membros, contrav: r.contrav || null, info: { tesouraTipo: I.tesouraTipo || "pratt", nF: I.nF || null, kF: I.kF || null, dzF: I.dzF || null, nBI: I.nBI || null, dzBI: I.dzBI || null, zsBIint: I.zsBIint || null, xs: I.xs, nCol: I.nCol, nH: I.nH, dz: I.dz, lp: I.lp, sc: I.sc, Hp: I.Hp, zsOit: I.zsOit, eE: I.eE, eD: I.eD, tipF: I.tipF, tipB: I.tipB, a: I.a, b: I.b, incl: I.incl, xfr: I.xfr } }, ms: Date.now() - t0 };
-res.memoria = { vento: vento.ok ? { memoria: vento.memoria, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade,
+res.memoria = { vento: vento.ok ? { memoria: vento.memoria, edicoes: vento.edicoes, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade,
 casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
 cargas: { telha: q.params && q.params.telha && q.params.telha.peso }, pesoMLC: q.pesoMLC, classe: q.classe, umidade: q.umidade, limVao: q.limVao, limBalanco: q.limBalanco, vento_entrada: proj.vento ? { local: proj.vento.local, s1: proj.vento.s1, categoria: proj.vento.categoria, grupoS3: proj.vento.grupoS3 } : null };
 return res;
@@ -238257,7 +239672,7 @@ var bl = [];
 if (c.op && c.op.preliminar) bl.push({ titulo: "PRELIMINAR — NÃO ATENDE", cor: VERMELHO, itens: [{ t: "Estrutura que NÃO atende: documento PRELIMINAR, não serve para compra, fabricação nem execução.", cor: VERMELHO }] });
 if (imp.length) bl.push({ titulo: "NÃO EMITIR PARA EXECUÇÃO", cor: VERMELHO, itens: imp });
 bl.push({ titulo: "LISTA DE DESENHOS", itens: lista }, { titulo: "NOTAS GERAIS", numerar: true, itens: notas },
-{ titulo: "NORMAS", itens: ["NBR 7190-1:2022; NBR 7190:1997 Anexo A (desenho)", "EN 14080; EN 1995-1-1", "NBR 6123:2023, 6120:2019, 8681:2003", "NBR 16143 (preservação)"] });
+{ titulo: "NORMAS", itens: ["NBR 7190-1:2022; NBR 7190:1997 Anexo A (desenho)", "EN 14080; EN 1995-1-1", "NBR 6123:2023/1988, 6120:2019, 8681:2003", "NBR 16143 (preservação)"] });
 return bl;
 }
 var ORDEM = [["E01", "locacao", folhaE01], ["E02", "decks", folhaE02], ["E03", "cobertura", folhaE03], ["E04", "porticos", folhaE04], ["E06", "ligacoes-a", function (c) { return folhaE06(c, "06A"); }, "06A"],
@@ -238980,7 +240395,7 @@ var notas = [
 "Projeto executivo - revisão " + rev + "."];
 var bl = [];
 if (c.op && c.op.preliminar) bl.push({ titulo: "PRELIMINAR — NÃO ATENDE", cor: VERMELHO, itens: [{ t: "Estrutura que NÃO atende: documento PRELIMINAR, não serve para compra, fabricação nem execução.", cor: VERMELHO }] }); if (imp.length) bl.push({ titulo: "NÃO EMITIR PARA EXECUÇÃO", cor: VERMELHO, itens: imp });
-bl.push({ titulo: "LISTA DE DESENHOS", itens: lista }, { titulo: "NOTAS GERAIS", numerar: true, itens: notas }, { titulo: "NORMAS", itens: ["NBR 7190-1:2022; NBR 7190:1997 Anexo A (desenho)", "EN 14080; EN 1995-1-1", "NBR 6123:2023, 6120:2019, 8681:2003", "NBR 16143 (preservação)"] });
+bl.push({ titulo: "LISTA DE DESENHOS", itens: lista }, { titulo: "NOTAS GERAIS", numerar: true, itens: notas }, { titulo: "NORMAS", itens: ["NBR 7190-1:2022; NBR 7190:1997 Anexo A (desenho)", "EN 14080; EN 1995-1-1", "NBR 6123:2023/1988, 6120:2019, 8681:2003", "NBR 16143 (preservação)"] });
 return bl;
 }
 function gerar(res, opcoes) {
@@ -239597,6 +241012,7 @@ h += "<p>V<sub>0</sub> = " + br(V.v0, 0) + " m/s; V<sub>k</sub> = V<sub>0</sub>�
 h += d.tab("Vento passo a passo (NBR 6123)", [I.thn("#"), "Passo", "Fórmula", "Valores", "Resultado"], arr(V.memoria).map(function (m, i) {
 return trw([td(String(i + 1), "n"), td(esc(m.passo)), td('<span class="eq">' + esc(m.formula) + "</span>"), td(esc(m.valores)), td(m.resultado != null ? esc(typeof m.resultado === "number" ? br(m.resultado, 3) : JSON.stringify(m.resultado)) + " " + esc(m.unidade || "") : "")]);
 }), { classe: "compacta" });
+if (V.edicoes) h += "<p>" + esc(V.edicoes) + "</p>";
 h += d.tab("Casos de vento considerados", [I.thn("Caso"), "Direção (°)", "cpi", "q (kN/m²)"], arr(V.casos).map(function (k) { return trw([td(esc(k.nome || k.id)), td(String(k.direcao), "n"), td(esc(k.cpi == null ? "" : (typeof k.cpi === "number" ? br(k.cpi, 2) : JSON.stringify(k.cpi))), "n"), td(br(k.q, 3), "n")]); }), { classe: "compacta" });
 arr(V.memoria).forEach(function (m) { if (m.referencia) anexo.push("Vento — " + m.passo + ": " + m.referencia); });
 } else h += I.caixa("<b>Não abrangido nesta emissão.</b> O resultado não traz a memória do vento.", "neutra"), d.naoAbrangido("memória do vento");
@@ -239901,6 +241317,7 @@ h = "";
 if (V.memoria) {
 h += "<p>V<sub>0</sub> = " + br(V.v0, 0) + " m/s; V<sub>k</sub> = V<sub>0</sub>·S<sub>1</sub>·S<sub>2</sub>·S<sub>3</sub> = " + br(V.vk, 1) + " m/s; q = 0,613·V<sub>k</sub>² = " + br(V.q, 0) + " N/m². Cobertura de <b>duas águas</b> (Tabela 5): duas zonas de pressão por água (junto à cumeeira/beiral e no restante) e a pressão sob o beiral a barlavento; casos ortogonais (4 direções × cpi) e abertura dominante como ação excepcional; vento oblíquo NÃO montado (a Tabela 5 não traz coeficientes oblíquos para duas águas). A soma das forças aplicadas nas barras (terças, frechais, caibros) foi conferida com a integral da pressão sobre a planta (ver T2-REFERENCIA.md).</p>";
 h += d.tab("Vento passo a passo (NBR 6123)", [I.thn("#"), "Passo", "Fórmula", "Valores", "Resultado"], arr(V.memoria).map(function (m, i) { return trw([td(String(i + 1), "n"), td(esc(m.passo)), td('<span class="eq">' + esc(m.formula) + "</span>"), td(esc(m.valores)), td(m.resultado != null ? esc(typeof m.resultado === "number" ? br(m.resultado, 3) : JSON.stringify(m.resultado)) : "")]); }), { classe: "compacta" });
+if (V.edicoes) h += "<p>" + esc(V.edicoes) + "</p>";
 h += d.tab("Casos de vento considerados", [I.thn("Caso"), "Direção (°)", "cpi", "q (kN/m²)"], arr(V.casos).map(function (k) { return trw([td(esc(k.nome || k.id)), td(String(k.direcao), "n"), td(esc(k.cpi == null ? "" : (typeof k.cpi === "number" ? br(k.cpi, 2) : JSON.stringify(k.cpi)))), td(br(k.q, 3), "n")]); }), { classe: "compacta" });
 } else { h += caixa("<b>Não abrangido nesta emissão.</b> O resultado não traz a memória do vento.", "neutra"); d.naoAbrangido("memória do vento"); }
 S.push(h);
@@ -241883,7 +243300,7 @@ opcao: sol.opcao, nomeOpcao: sol.nomeOpcao, secoes: out.secoes, iteracoes: out.h
 combinacoes: rr.combinacoes, avisos: avisos, avisosAnalise: rr.avisosAnalise || [], v0: vento.v0 != null ? vento.v0 : (vento.entrada && vento.entrada.v0) || null, cargasTotais: rr.cargasTotais || null, QCOB: rr.QCOB || null,
 ligacoes: ligs, ligacoesT3: out.ligacoesT3, ligacoesT2: out.ligacoesT3, rigidezBase: out.rigidezBase, fonte: out.fonte, auditoria: out.auditoria || { achados: [], porRegra: {}, ok: true }, orcamento: orc, t7: null, t3: out.t3, aparo: out.aparo,
 espigao: rr.espigao, cinta: rr.cinta, meia: rr.meia, porModelo: rr.porModelo || null, slipT: rr.slipT || null, pontaMI: rr.pontaMI || null, torcaoFR: rr.torcaoFR || null, contrav: rr.contrav || null, esf: rr.esf, compressaoE: rr.compressaoE || null, compressaoDG: rr.compressaoDG || null, compressaoMG: rr.compressaoMG || null, ms: Date.now() - t0 };
-res.memoria = { vento: vento.ok ? { memoria: vento.memoria, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
+res.memoria = { vento: vento.ok ? { memoria: vento.memoria, edicoes: vento.edicoes, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
 cargas: { telha: q.params && q.params.telha && q.params.telha.peso }, pesoMLC: q.pesoMLC, classe: q.classe, umidade: q.umidade, limVao: q.limVao, limBalanco: q.limBalanco, vento_entrada: proj.vento ? { local: proj.vento.local, s1: proj.vento.s1, categoria: proj.vento.categoria, grupoS3: proj.vento.grupoS3 } : null };
 return res;
 }
@@ -241900,7 +243317,8 @@ H2("1. Objeto e geometria");
 h.push("<p>Estrutura de madeira laminada colada (MLC) de cobertura em <b>4 águas</b>: planta " + (I.pir ? "quadrada (pirâmide)" : "retangular") + " " + br(I.a) + " × " + br(I.b) + " m, pé-direito " + br(P.peDireito) + " m, inclinação " + br(I.incl * 100, 0) + " %, beiral " + br(I.beiral) + " m nos 4 lados, tesouras " + (I.tesouraTipo === "howe" ? "Howe" : "Pratt") + ", " + (I.xs || []).length + " tesoura(s) principal(is) a cada ≤ " + br(P.tesoura.sTes) + " m, 2 meias-tesouras nas cabeceiras, 4 espigões a 45° em planta" + (I.pir ? "" : ", cumeeira de " + br(I.La) + " m") + ".</p>");
 h.push("<table><tr><th>Elemento</th><th>Papel</th></tr><tr><td>Tesouras principais</td><td>Vencem o vão b = " + br(I.b) + " m e recebem as terças das águas laterais.</td></tr><tr><td>Meias-tesouras (cabeceiras)</td><td>Fazem o papel da cumeeira nas águas de cabeceira: do pilar da parede até a tesoura de extremidade.</td></tr><tr><td>Espigões</td><td>Vigas inclinadas nas arestas salientes (canto → ponta da cumeeira); recebem as pontas das terças das duas águas vizinhas, cortadas em bisel de 45° em planta.</td></tr><tr><td>Frechal em anel</td><td>Viga de respaldo sobre os pilares; a tração do anel é a CINTA que resolve o empuxo horizontal do espigão no canto.</td></tr><tr><td>Rincão</td><td>NÃO se aplica: planta retangular/quadrada não tem aresta reentrante (rincão fica para a planta em L — pendência).</td></tr></table>");
 H2("2. Normas e premissas");
-h.push("<p>NBR 7190-1:2022 (critérios; texto transcrito na biblioteca da RA), NBR 6120:2019 (ações), NBR 6123:2023 (vento), NBR 8681 (combinações), NBR 8800 (chapas e chumbadores). A MLC segue a EN 14080 (classe GL24h; fonte secundária declarada).</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|K_br|C3|T3:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+h.push("<p>NBR 7190-1:2022 (critérios; texto transcrito na biblioteca da RA), NBR 6120:2019 (ações), NBR 6123 (vento), NBR 8681 (combinações), NBR 8800 (chapas e chumbadores). A MLC segue a EN 14080 (classe GL24h; fonte secundária declarada).</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|K_br|C3|T3:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+if (res.memoria && res.memoria.vento && res.memoria.vento.edicoes) h.push("<p class='nota'>NBR 6123. " + esc(res.memoria.vento.edicoes) + "</p>");
 h.push("<div class='faixa'>" + esc(EXIGENCIA) + "</div>");
 H2("3. Ações");
 var cT = res.cargasTotais || {};
@@ -242538,7 +243956,7 @@ ligacoes: ligs, ligacoesT3: out.ligacoesT3, ligacoesT2: out.ligacoesT3, rigidezB
 espigao: rr.espigao, rincao: rr.rincao || null, espigao6: rr.espigao6 || null, cinta: rr.cinta, meia: rr.meia, porModelo: rr.porModelo || null, slipT: rr.slipT || null, pontaMI: rr.pontaMI || null, torcaoFR: rr.torcaoFR || null, contrav: rr.contrav || null, esf: rr.esf, compressaoE: rr.compressaoE || null, compressaoDG: rr.compressaoDG || null, compressaoMG: rr.compressaoMG || null, ms: Date.now() - t0 };
 var SAx = dep("MadEngSaidas", "./madengsaidas.js"), preX = SAx ? SAx.preliminar(res) : { preliminar: !res.ok };
 if (preX.preliminar) { orc.preliminar = true; orc.rotulo = "PRELIMINAR — NÃO ATENDE"; orc.nome = "PRELIMINAR — NÃO ATENDE — " + (orc.nome || ""); }
-res.memoria = { vento: vento.ok ? { memoria: vento.memoria, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
+res.memoria = { vento: vento.ok ? { memoria: vento.memoria, edicoes: vento.edicoes, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
 cargas: { telha: q.params && q.params.telha && q.params.telha.peso }, pesoMLC: q.pesoMLC, classe: q.classe, umidade: q.umidade, limVao: q.limVao, limBalanco: q.limBalanco, vento_entrada: proj.vento ? { local: proj.vento.local, s1: proj.vento.s1, categoria: proj.vento.categoria, grupoS3: proj.vento.grupoS3 } : null };
 return res;
 }
@@ -242555,7 +243973,8 @@ H2("1. Objeto e geometria");
 h.push("<p>Estrutura de madeira laminada colada (MLC) de cobertura em <b>4 águas em planta em L</b> (6 águas, 5 espigões, 1 espigão interno e 1 RINCÃO): asa A " + br(I.a) + " × " + br(I.b) + " m (ao longo de X) e asa B " + br(I.bb) + " × " + br(I.c) + " m (ao longo de Z), canto côncavo em (" + br(I.bb) + "; " + br(I.b) + ") m, pé-direito " + br(P.peDireito) + " m, inclinação " + br(I.incl * 100, 0) + " % (a MESMA nas 6 águas), beiral " + br(I.beiral) + " m nos 6 lados, tesouras " + (I.tesouraTipo === "howe" ? "Howe" : "Pratt") + ": " + (I.xs || []).length + " na asa A e " + (I.zs || []).length + " na asa B (a cada ≤ " + br(P.tesoura.sTes) + " m), meias-tesouras nas cabeceiras leste e norte e caibro de meio na cabeceira oeste. Cumeeira A de " + br(I.La) + " m a " + br(I.hA - I.Hp) + " m acima do frechal; cumeeira B de " + br(I.Lb) + " m a " + br(I.hB - I.Hp) + " m" + (I.igual ? " (asas de larguras iguais: as duas cumeeiras se encontram no vértice V)" : " (asa B mais estreita: cumeeira B mais BAIXA; o rincão sobe do canto côncavo até a cumeeira B)") + ". Área do telhado (6 águas, com beiral): " + br(I.areaTotal) + " m².</p>");
 h.push("<table><tr><th>Elemento</th><th>Papel</th></tr><tr><td>Tesouras principais</td><td>Vencem o vão b = " + br(I.b) + " m e recebem as terças das águas laterais.</td></tr><tr><td>Meias-tesouras (cabeceiras)</td><td>Fazem o papel da cumeeira nas águas de cabeceira: do pilar da parede até a tesoura de extremidade.</td></tr><tr><td>Espigões</td><td>Vigas inclinadas nas arestas salientes (canto → ponta da cumeeira); recebem as pontas das terças das duas águas vizinhas, cortadas em bisel de 45° em planta.</td></tr><tr><td>Frechal em anel</td><td>Viga de respaldo sobre os pilares; a tração do anel é a CINTA que resolve o empuxo horizontal do espigão no canto.</td></tr><tr><td>Rincão</td><td>Viga inclinada na aresta REENTRANTE: do canto côncavo (com o balanço do beiral) ao vértice V da cumeeira B; recebe as terças das duas águas (bisel composto) e a CALHA metálica; assenta no cruzamento dos frechais com sela de aço.</td></tr><tr><td>Espigão interno e caibro de meio</td><td>O espigão interno liga o topo da cumeeira A ao vértice V (canto virtual da asa A); o caibro de meio sustenta as terças da água oeste (comum às duas asas), com tirante até a primeira tesoura.</td></tr></table>");
 H2("2. Normas e premissas");
-h.push("<p>NBR 7190-1:2022 (critérios; texto transcrito na biblioteca da RA), NBR 6120:2019 (ações), NBR 6123:2023 (vento), NBR 8681 (combinações), NBR 8800 (chapas e chumbadores). A MLC segue a EN 14080 (classe GL24h; fonte secundária declarada).</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|K_br|C3|T3L:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+h.push("<p>NBR 7190-1:2022 (critérios; texto transcrito na biblioteca da RA), NBR 6120:2019 (ações), NBR 6123 (vento), NBR 8681 (combinações), NBR 8800 (chapas e chumbadores). A MLC segue a EN 14080 (classe GL24h; fonte secundária declarada).</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|K_br|C3|T3L:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+if (res.memoria && res.memoria.vento && res.memoria.vento.edicoes) h.push("<p class='nota'>NBR 6123. " + esc(res.memoria.vento.edicoes) + "</p>");
 h.push("<div class='faixa'>" + esc(EXIGENCIA) + "</div>");
 H2("3. Ações");
 var cT = res.cargasTotais || {};
@@ -243603,7 +245022,7 @@ pendenciasRT: copia(rr.pendenciasRT || []), preliminarTU: pTU, reacoesParedes: r
 pranchas: { ok: !d.semSolucao, geradas: false, motivo: d.semSolucao ? "o cálculo não fechou: sem pranchas" : null }, ms: Date.now() - t0 };
 var preX = SA ? SA.preliminar(res) : { preliminar: !res.ok };
 if (preX.preliminar || res.preliminarTU.preliminar) { orc.preliminar = true; orc.rotulo = "PRELIMINAR — NÃO ATENDE"; orc.nome = "PRELIMINAR — NÃO ATENDE — " + (sol.nomeOpcao || ""); }
-res.memoria = { vento: vento.ok ? { memoria: vento.memoria, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
+res.memoria = { vento: vento.ok ? { memoria: vento.memoria, edicoes: vento.edicoes, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
 cargas: { telha: q.params && q.params.telha && q.params.telha.peso }, pesoMLC: q.pesoMLC, classe: q.classe, umidade: q.umidade, limVao: q.limVao, limBalanco: q.limBalanco, vento_entrada: proj.vento ? { local: proj.vento.local, s1: proj.vento.s1, categoria: proj.vento.categoria, grupoS3: proj.vento.grupoS3 } : null };
 return res;
 }
@@ -243634,7 +245053,8 @@ h.push("<h1>Memorial de cálculo — telhado de 4 águas em " + nome + " com rin
 H2("1. Objeto e geometria");
 h.push("<p>Estrutura de madeira laminada colada (MLC) de cobertura em <b>4 águas em planta em " + nome + " ortogonal</b>: barra " + br(I.a) + " × " + br(I.b) + " m (ao longo de X) e " + legs.length + " perna(s) ao longo de Z (" + legs.map(function (L) { return "largura " + br(L.w) + " m, comprimento " + br(L.c) + " m, começando em x = " + br(L.x0) + " m"; }).join("; ") + "), pé-direito " + br(P.peDireito) + " m, inclinação " + br((I.incl || 0) * 100, 0) + " % (a MESMA em todas as águas), beiral " + br(I.beiral) + " m em todos os lados, tesouras " + (I.tesouraTipo === "howe" ? "Howe" : "Pratt") + ". Um <b>RINCÃO</b> em cada canto côncavo (" + arr(I.reflexos).length + " canto(s) côncavo(s): " + arr(I.reflexos).map(function (c) { return "(" + br(c[0]) + "; " + br(c[1]) + ")"; }).join(", ") + " no quadro da estrutura, origem no canto da barra), com calha metálica. Área do telhado (com beiral): " + br(I.areaTotal) + " m².</p>");
 H2("2. Normas e premissas");
-h.push("<p>NBR 7190-1:2022 (critérios), NBR 6120:2019 (ações), NBR 6123:2023 (vento), NBR 8681 (combinações), NBR 8800 (chapas e chumbadores). A MLC segue a EN 14080 (classe GL24h; fonte secundária declarada).</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|K_br|C3|T3L:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+h.push("<p>NBR 7190-1:2022 (critérios), NBR 6120:2019 (ações), NBR 6123 (vento), NBR 8681 (combinações), NBR 8800 (chapas e chumbadores). A MLC segue a EN 14080 (classe GL24h; fonte secundária declarada).</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|K_br|C3|T3L:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+if (res.memoria && res.memoria.vento && res.memoria.vento.edicoes) h.push("<p class='nota'>NBR 6123. " + esc(res.memoria.vento.edicoes) + "</p>");
 H2("3. Ações");
 var cT = res.cargasTotais || {};
 h.push("<table><tr><th>Ação</th><th>Valor</th></tr><tr><td>Peso próprio MLC — resultante vertical</td><td>" + br(res.reacoesParedes && res.reacoesParedes.cargas ? res.reacoesParedes.cargas.G1 : 0) + " kN</td></tr><tr><td>G2 — telha + ripas (" + br(P.telha && P.telha.peso) + " kN/m² inclinado) + calha dos rincões</td><td>" + br(Math.abs((cT.G2 || [0, 0, 0])[1])) + " kN</td></tr><tr><td>Q — sobrecarga de cobertura (NBR 6120, por m² de planta) + água na calha</td><td>" + br(Math.abs((cT.Q || [0, 0, 0])[1])) + " kN</td></tr><tr><td>Vento — V0</td><td>" + (res.v0 != null ? br(res.v0, 1) + " m/s" : "—") + "</td></tr></table>");
@@ -244231,7 +245651,7 @@ opcao: sol.opcao, nomeOpcao: sol.nomeOpcao, secoes: out.secoes, iteracoes: out.h
 combinacoes: rr.combinacoes, avisos: avisos, avisosAnalise: rr.avisosAnalise || [], v0: vento.v0 != null ? vento.v0 : null, cargasTotais: rr.cargasTotais || null, QCOB: rr.QCOB || null,
 ligacoes: ligs, ligacoesT5: out.ligacoesT5, ligacoesT2: out.ligacoesT5, fonte: out.fonte, auditoria: out.auditoria || { achados: [], porRegra: {}, ok: true }, orcamento: orc, t7: null, t5: out.t5, aparo: out.aparo,
 kmodRef: rr.kmodRef, kmod2Ref: rr.kmod2Ref, travamento: rr.travamento, vpTorcao: rr.vpTorcao, vsMom: rr.vsMom, nosForca: rr.nosForca, apoio90: rr.apoio90, concentrada: rr.concentrada, ripado: rr.ripado || null, esbeltez: rr.esbeltez, phi: rr.phi, ms: Date.now() - t0 };
-res.memoria = { vento: vento.ok ? { memoria: vento.memoria, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
+res.memoria = { vento: vento.ok ? { memoria: vento.memoria, edicoes: vento.edicoes, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
 cargas: { cobertura: q.params && q.params.cobPeso }, pesoMLC: q.pesoMLC, classe: q.classe, umidade: q.umidade, limVao: q.limVao, limBalanco: q.limBalanco, vento_entrada: proj.vento ? { local: proj.vento.local, s1: proj.vento.s1, categoria: proj.vento.categoria, grupoS3: proj.vento.grupoS3 } : null };
 return res;
 }
@@ -244248,7 +245668,8 @@ H2("1. Objeto e geometria");
 h.push("<p>Pergolado " + (I.encostado ? "<b>encostado</b> numa parede/viga existente (lado " + (I.ladoEnc === "alto" ? "alto" : "baixo") + ", ligação por estribo e chumbadores)" : "<b>livre</b> (dois alinhamentos de pilares)") + ": vão entre alinhamentos " + br(I.vao) + " m (direção dos caibros), comprimento " + br(I.comp) + " m (vigas principais), pilares " + I.nPilares + ", caibros " + I.nCaibros + " a no máximo " + br(P.sCaibro * 100, 0) + " cm, balanço do caibro " + br(P.balCaibro) + " m e da viga " + br(P.balViga) + " m, pé-direito " + br(P.peDireito) + " m no lado alto (" + br(I.Hl) + " m no baixo)." + (I.ripa ? " Ripado " + br(I.ripa.b * 100, 0) + "×" + br(I.ripa.h * 100, 0) + " cm a " + br(I.ripa.s * 100, 0) + " cm (" + I.ripa.n + " ripas)." : "") + " Cobertura: " + esc((T5.COBERTURAS[(P.cobertura || {}).tipo] || {}).rotulo || "—") + (P.comCob ? ", inclinação " + br(P.incl * 100, 0) + " %, peso " + br(P.cobPeso, 3) + " kN/m² (" + esc((T5.COBERTURAS[P.cobertura.tipo] || {}).fonte) + ")" : "") + ".</p>");
 h.push("<p><b>Estabilidade lateral (decisão).</b> Mão-francesa de " + br(I.mfD) + " m nas duas direções (plano das vigas principais: pilar → viga; plano dos caibros: pilar → caibro que passa pelo eixo do pilar" + (I.encostado ? "; nesta opção a parede trava a direção dos caibros e só a primeira existe" : "") + ") com base ROTULADA. Motivo: as ações horizontais de um pergolado leve são pequenas; o pórtico com mãos-francesas leva a fundação a receber só força (bloco/sapata sem momento) e evita o pilar em balanço engastado, cuja flambagem (L0 = 2·L) e o momento na base exigiriam seção e chapa muito maiores. A base engastada não foi implementada.</p>");
 H2("2. Normas e premissas");
-h.push("<p>NBR 7190-1:2022 (kmod, ligações; classe de umidade " + (res.memoria && res.memoria.umidade || 3) + " — uso externo; kmod2 = " + br(res.kmod2Ref || 0.8, 2) + "), NBR 6120:2019 (ações), NBR 6123:2023 (vento), NBR 8681 (combinações), NBR 8800 (chapa, chumbadores). MLC pela EN 14080 (GL24h; fonte secundária). Conectores de aço inox AISI 316 / aço galvanizado a fogo.</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|T5:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+h.push("<p>NBR 7190-1:2022 (kmod, ligações; classe de umidade " + (res.memoria && res.memoria.umidade || 3) + " — uso externo; kmod2 = " + br(res.kmod2Ref || 0.8, 2) + "), NBR 6120:2019 (ações), NBR 6123 (vento), NBR 8681 (combinações), NBR 8800 (chapa, chumbadores). MLC pela EN 14080 (GL24h; fonte secundária). Conectores de aço inox AISI 316 / aço galvanizado a fogo.</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|T5:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+if (res.memoria && res.memoria.vento && res.memoria.vento.edicoes) h.push("<p class='nota'>NBR 6123. " + esc(res.memoria.vento.edicoes) + "</p>");
 h.push("<div class='faixa'>" + esc(EXIGENCIA) + "</div>");
 H2("3. Ações e vento");
 var cT = res.cargasTotais || {};
@@ -245383,7 +246804,7 @@ opcao: sol.opcao, nomeOpcao: sol.nomeOpcao, secoes: out.secoes, iteracoes: out.h
 combinacoes: rr.combinacoes, avisos: avisos, avisosAnalise: rr.avisosAnalise || [], v0: vento.v0 != null ? vento.v0 : (vento.entrada && vento.entrada.v0) || null, cargasTotais: rr.cargasTotais || null, QCOB: rr.QCOB || null,
 ligacoes: ligs, ligacoesT4: out.ligacoesT4, ligacoesT2: out.ligacoesT4, rigidezBase: out.rigidezBase, fonte: out.fonte, auditoria: out.auditoria || { achados: [], porRegra: {}, ok: true }, orcamento: orc, t7: null, t4: out.t4, aparo: out.aparo,
 espigao: rr.espigao, espigaoViga: rr.espigaoViga || null, semCinta: out.semCinta || null, detalheSela: rr.detalheSela, cubo: rr.cubo || null, slipC: rr.slipC || null, cinta: rr.cinta, caibro: rr.caibro, pilarCentral: rr.pilarCentral, topo: rr.topo, creditoTopo: rr.creditoTopo, porModelo: rr.porModelo || null, modelos: rr.modelos, slipT: rr.slipT || null, torcaoFR: rr.torcaoFR || null, esf: rr.esf, compressaoE: rr.compressaoE || null, ms: Date.now() - t0 };
-res.memoria = { vento: vento.ok ? { memoria: vento.memoria, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
+res.memoria = { vento: vento.ok ? { memoria: vento.memoria, edicoes: vento.edicoes, avisos: vento.avisos, v0: vento.v0, s1: vento.s1, s2: vento.s2, s3: vento.s3, vk: vento.vk, q: vento.q, cpi: vento.cpi, excentricidade: vento.excentricidade, casos: (vento.casos || []).map(function (c) { return { id: c.id, nome: c.nome, direcao: c.direcao, cpi: c.cpi, cpiMotivo: c.cpiMotivo, q: c.q }; }), geometria: vento.geometria, norma: vento.norma, edicao: vento.edicao } : null,
 cargas: { telha: q.params && q.params.telha && q.params.telha.peso }, pesoMLC: q.pesoMLC, classe: q.classe, umidade: q.umidade, limVao: q.limVao, limBalanco: q.limBalanco, vento_entrada: proj.vento ? { local: proj.vento.local, s1: proj.vento.s1, categoria: proj.vento.categoria, grupoS3: proj.vento.grupoS3 } : null };
 return res;
 }
@@ -245400,7 +246821,8 @@ H2("1. Objeto e geometria");
 h.push("<p>Estrutura de madeira laminada colada (MLC) de cobertura em <b>" + I.n + " águas</b> sobre planta " + (I.n === 8 ? "octogonal" : "hexagonal") + " regular: raio " + br(I.R) + " m (lado " + br(I.lado) + " m, apótema " + br(I.apotema) + " m), pé-direito " + br(P.peDireito) + " m, inclinação " + br(I.incl * 100, 0) + " %, beiral " + br(I.beiral) + " m, ápice a " + br(I.Hap) + " m; " + I.n + " espigões radiais" + (I.caibro ? ", " + I.n + " caibros de meio de água" : "") + (I.pilarCentral ? ", pilar central" : ", sem pilar central") + ".</p>");
 h.push("<table><tr><th>Elemento</th><th>Papel</th></tr><tr><td>Espigões (" + I.n + ")</td><td>Vigas inclinadas do canto ao ápice; recebem as pontas das terças das duas águas vizinhas e concorrem no cubo central.</td></tr><tr><td>Cubo do ápice</td><td>Nó de " + (I.n + (I.caibro ? I.n : 0)) + " barras: tubo de aço central com chapas radiais soldadas, cada barra com a sua chapa em fenda e folga ≥ 10 mm das vizinhas (decisão e justificativa em T4-REFERENCIA.md §3).</td></tr><tr><td>Terças</td><td>Anéis poligonais por água, de espigão a espigão" + (I.caibro ? ", contínuas sobre o caibro de meio" : "") + ".</td></tr><tr><td>Frechal em anel</td><td>Viga de respaldo sobre os pilares; a tração do anel é a CINTA que resolve o empuxo horizontal do espigão no canto.</td></tr></table>");
 H2("2. Normas e premissas");
-h.push("<p>NBR 7190-1:2022 (critérios; texto transcrito na biblioteca da RA), NBR 6120:2019 (ações), NBR 6123:2023 (vento), NBR 8681 (combinações), NBR 8800 (chapas, cubo e chumbadores). A MLC segue a EN 14080 (classe GL24h; fonte secundária declarada).</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|T4:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+h.push("<p>NBR 7190-1:2022 (critérios; texto transcrito na biblioteca da RA), NBR 6120:2019 (ações), NBR 6123 (vento), NBR 8681 (combinações), NBR 8800 (chapas, cubo e chumbadores). A MLC segue a EN 14080 (classe GL24h; fonte secundária declarada).</p><ul>" + arr(res.avisos).filter(function (a) { return /PREMISSA|não modelad|T4:/.test(a); }).slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>");
+if (res.memoria && res.memoria.vento && res.memoria.vento.edicoes) h.push("<p class='nota'>NBR 6123. " + esc(res.memoria.vento.edicoes) + "</p>");
 h.push("<div class='faixa'>" + esc(EXIGENCIA) + "</div>");
 H2("3. Ações");
 var cT = res.cargasTotais || {};
@@ -246975,7 +248397,7 @@ var inclG = cob && num(cob.inclPct, 0) > 0 ? Math.atan(cob.inclPct / 100) * 180 
 var uma = !!(cob && cob.tipo === "T1"), ladoAlto = uma ? (cob.ladoAlto || "esquerda") : null, hCum = geo.hBeiral + (uma ? geo.b : geo.b / 2) * Math.tan(inclG * Math.PI / 180);
 var faces = v.faces || { frente: { fechada: true, vedacao: "misto" }, fundo: { fechada: true, vedacao: "misto" }, esquerda: { fechada: true, vedacao: "misto" }, direita: { fechada: true, vedacao: "misto" } };
 var loc = clone(v.local || {}); if (num(v.v0, 0) > 0) loc.v0 = v.v0;
-var ent = { local: loc, s1: { tipo: v.s1tipo || "plano", valor: num(v.s1, 1) }, categoria: v.categoria || "II", grupoS3: num(v.grupoS3, 2),
+var ent = { local: loc, s1: { tipo: v.s1tipo || "plano", valor: num(v.s1, 1) }, categoria: v.categoria || "II", grupoS3: num(v.grupoS3, 20233),
 geometria: { a: geo.a, b: geo.b, h: geo.hBeiral, hCumeeira: Math.max(hCum, geo.hBeiral), inclinacaoGraus: inclG, cobertura: uma ? "uma-agua" : "duas-aguas", nervuras: "retangulares" }, faces: faces };
 if (uma) ent.geometria.ladoAlto = ladoAlto;
 if (ent && ent.aberturaDominantePropria == null && ent.semAberturasDominantes == null) ent.aberturaDominantePropria = true;
@@ -247000,7 +248422,7 @@ var d = c.direcao;
 if ((d === 90 || d === 270) && Math.abs(fx) > FxMax) { FxMax = Math.abs(fx); FxB = Math.abs(fxB); casoX = c.id; }
 if ((d === 0 || d === 180) && Math.abs(fz) > FzMax) { FzMax = Math.abs(fz); FzB = Math.abs(fzB); casoZ = c.id; }
 });
-return { ok: true, v0: r.v0, q: r.q, vk: r.vk, s2: r.s2 && r.s2.valor, s3: r.s3 && (r.s3.valor != null ? r.s3.valor : r.s3), categoria: ent.categoria, grupoS3: ent.grupoS3, s1: ent.s1, edicao: r.edicao || "NBR 6123:1988 (conferir na 2023)",
+return { ok: true, v0: r.v0, q: r.q, vk: r.vk, s2: r.s2 && r.s2.valor, s3: r.s3 && (r.s3.valor != null ? r.s3.valor : r.s3), categoria: ent.categoria, grupoS3: ent.grupoS3, s1: ent.s1, edicao: r.s3Info ? "S3 da " + r.s3Info.edicao + "; V0, S1, S2 e coeficientes com os mesmos valores em 1988 e 2023" : "1988", grupoTexto: r.s3Info ? r.s3Info.grupo + " da edição de " + r.s3Info.edicao : String(ent.grupoS3), avisoS3: m.AV.avisoS3 ? m.AV.avisoS3(ent.grupoS3) : "",
 pFace: pv, succaoCobertura: up, F: { across: FxMax, ridge: FzMax }, Fbase: { across: FxB, ridge: FzB }, trianguloOitao: 0.5 * geo.b * Math.max(0, hCum - geo.hBeiral), casoAcross: casoX, casoRidge: casoZ, geometria: ent.geometria, inclGraus: inclG,
 memoria: arr(r.memoria).slice(0, 40), avisos: ["ABERTURA DOMINANTE NÃO AVALIADA (pendência da auditoria A1, 20/11/2026): cpi pelo 6.3.2.1-b (−0,3/0), sem porta/janela aberta em temporal — conferir com a NBR 6123:2023 6.3.2.1-c"].concat(arr(r.avisos).slice(0, 6)), nCasos: arr(r.casos).length };
 }
@@ -247308,7 +248730,8 @@ ctx.premissa("empena", "Parede com EMPENA (topo inclinado seguindo o telhado: " 
 var vento = ventoDe(ctx, geo, cob, paredes);
 if (!vento.ok) ctx.naoVerificado("vento", "Vento NBR 6123: " + vento.motivo + " — flexão do montante, flecha, contraventamento, hold-down e chumbador NÃO verificados para a ação horizontal.");
 else {
-ctx.premissa("vento-envolvente", "Pressão do vento na face = a maior |p| entre todos os casos e zonas da face (lateral ou oitão), com o cpi mais nocivo; sem redução por zona local. V0 " + br(vento.v0, 0) + " m/s, categoria " + vento.categoria + ", S1 " + br(vento.s1.valor, 2) + ", grupo S3 " + vento.grupoS3 + " (do cadastro da obra).", vento.edicao);
+ctx.premissa("vento-envolvente", "Pressão do vento na face = a maior |p| entre todos os casos e zonas da face (lateral ou oitão), com o cpi mais nocivo; sem redução por zona local. V0 " + br(vento.v0, 0) + " m/s, categoria " + vento.categoria + ", S1 " + br(vento.s1.valor, 2) + ", grupo S3 " + vento.grupoTexto + " (do cadastro da obra).", "NBR 6123 (" + vento.edicao + ")");
+if (vento.avisoS3) ctx.premissa("vento-s3-1988", vento.avisoS3, "NBR 6123:1988 e NBR 6123:2023");
 ctx.premissa("vento-topo", "Força no topo das paredes contraventantes = vento da MEIA altura das paredes (a metade de baixo vai direto à fundação) + triângulo do oitão (pressão média da face × área acima do beiral) + componente horizontal das águas (p·A·tg θ); a base (chumbadores) leva a altura inteira. O quadro tem altura constante: o oitão triangular não é modelado como parede.", "premissa RA; NBR 6123 Tab. 4 e 5");
 ctx.naoVerificado("torcao", "Torção por excentricidade do vento (6.6 da NBR 6123) e momento de tombamento global da edificação: não considerados na distribuição entre as linhas.");
 }
@@ -247553,7 +248976,7 @@ h += d.tab("Cargas lineares no topo da parede (kN/m, características) e vento n
 var v = obj(calc.vento);
 if (v.ok) {
 h += d.tab("Vento — NBR 6123 (" + esc(v.edicao || "") + ")", ["Item", "Valor"], [
-trw([td("V0 (Figura 1)"), td(nTxt(v.v0, 0, "m/s"))]), trw([td("S1, S2, S3"), td(br(obj(v.s1).valor, 2) + " · " + br(v.s2, 3) + " · " + br(v.s3, 2) + " (categoria " + esc(String(v.categoria)) + ", grupo " + esc(String(v.grupoS3)) + ")")]),
+trw([td("V0 (Figura 1)"), td(nTxt(v.v0, 0, "m/s"))]), trw([td("S1, S2, S3"), td(br(obj(v.s1).valor, 2) + " · " + br(v.s2, 3) + " · " + br(v.s3, 2) + " (categoria " + esc(String(v.categoria)) + ", grupo " + esc(String(v.grupoTexto || v.grupoS3)) + ")")]),
 trw([td("Vk e q"), td(nTxt(v.vk, 1, "m/s") + " · " + nTxt(v.q, 3, "kN/m²"))]), trw([td("Pressão na face (envolvente, |p| máx.)"), td("lateral " + nTxt(obj(v.pFace).lateral, 3, "kN/m²") + " · oitão " + nTxt(obj(v.pFace).oitao, 3, "kN/m²"))]),
 trw([td("Sucção máxima da cobertura"), td(nTxt(v.succaoCobertura, 3, "kN/m²"))]),
 trw([td("Força horizontal característica"), td("ao longo da cumeeira " + nTxt(obj(v.F).ridge, 2, "kN") + " (" + esc(v.casoRidge || "") + ") · através " + nTxt(obj(v.F).across, 2, "kN") + " (" + esc(v.casoAcross || "") + ")")])
@@ -247673,6 +249096,8 @@ function WK() { return global.MadEngWorker; }
 function M() { return global.Modulo || null; }
 function arr(v) { return Array.isArray(v) ? v : []; }
 function num(v, d) { return EN().num(v, d); }
+function notaS3() { var V = global.AcoVento, t = V && V.avisoS3 && UIE.est && UIE.est.obra ? V.avisoS3(UIE.est.obra.grupoS3) : ""; return t ? '<p class="meg-nota" data-meg-s3="1988">' + esc(t) + "</p>" : ""; }
+function opcoesS3() { var V = global.AcoVento, g = UIE.est && UIE.est.obra ? UIE.est.obra.grupoS3 : null; return V && V.opcoesS3 ? V.opcoesS3(g) : [[String(g == null ? 20233 : g), "3 — moradia, comércio, indústria (1,00)"]]; }
 function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function fmt(v, c) {
 if (v == null || !isFinite(v)) return "—";
@@ -247928,7 +249353,7 @@ h += sec({ titulo: "Vento e terreno", sub: "S1 (topografia), categoria de rugosi
 campo("Terreno (S1)", "obra.s1tipo", { tipo: "sel", opcoes: [["plano", "Plano ou fracamente acidentado"], ["talude", "Talude"], ["morro", "Morro"], ["vale", "Vale profundo"]] }) +
 campo("Valor de S1", "obra.s1", { dica: "Plano 1,0; talude ou morro: valor do estudo; vale 0,9" }) +
 campo("Categoria de rugosidade", "obra.categoria", { tipo: "sel", opcoes: [["I", "I — mar aberto, lagos"], ["II", "II — campo aberto, poucos obstáculos"], ["III", "III — subúrbios, casas baixas"], ["IV", "IV — cidade, prédios até 25 m"], ["V", "V — grande cidade"]] }) +
-campo("Grupo S3", "obra.grupoS3", { tipo: "sel", opcoes: [["1", "1 — edificação essencial"], ["2", "2 — residencial, comercial"], ["3", "3 — galpões, fácil abandono"], ["4", "4 — vedação"], ["5", "5 — temporária"]] }) + "</div>" });
+campo("Grupo S3 (NBR 6123:2023)", "obra.grupoS3", { tipo: "sel", opcoes: opcoesS3() }) + "</div>" + notaS3() });
 h += sec({ titulo: "Madeira: umidade e uso", sub: "Entram no kmod, na fluência (φ) e no tratamento.", corpoHtml: '<div class="meg-grade">' +
 campo("Classe de umidade", "obra.umidade", { tipo: "sel", opcoes: [["1", "1 — interna, seca"], ["2", "2 — coberta, ventilada"], ["3", "3 — exposta ao tempo (litoral)"], ["4", "4 — imersa ou em contato com a água"]] }) +
 campo("Categoria de uso (NBR 16143)", "obra.usoCat", { tipo: "sel", opcoes: [["1", "1 — interno seco"], ["2", "2 — interno úmido"], ["3", "3 — externo, sem contato com o solo"], ["4", "4 — contato com solo ou água doce"], ["5", "5 — água salgada"]] }) + "</div>" });
@@ -249156,7 +250581,7 @@ var r; try { r = VE.calcular(ent, { todasDirecoes: true, obliquos: false, abertu
 if (!r || !r.ok) return { ok: false, motivo: "vento: " + JSON.stringify(r && r.erros || "sem resultado").slice(0, 160) };
 var pmin = 0, pmax = 0; arr(r.casos).forEach(function (c) { arr(c.pressao && c.pressao.cobertura).forEach(function (z) { if (fin(z.p)) { if (z.p < pmin) pmin = z.p; if (z.p > pmax) pmax = z.p; } }); });
 return { ok: true, pmin: r4(pmin), pmax: r4(pmax), q: r4(num(r.q, 0)), v0: r.v0, premissa: lido.tipo === "T2" ? null : "vento: a NBR 6123 não traz coeficientes de cobertura para " + ((lido.tipo === "T3" || lido.tipo === "T3L" || lido.tipo === "T3TU") ? "4 águas" : "1 água") + " — campo de pressões de 2 águas (Tabela 5) adotado como premissa; confirmar com o RT",
-texto: "NBR 6123 (AcoVento), campo de pressões da cobertura de duas águas (Tabela 5) — sucção máxima " + virg(-pmin, 3) + " kN/m², pressão máxima " + virg(pmax, 3) + " kN/m², V0 " + virg(r.v0, 0) + " m/s" };
+texto: "NBR 6123 (AcoVento), campo de pressões da cobertura de duas águas (Tabela 5) — sucção máxima " + virg(-pmin, 3) + " kN/m², pressão máxima " + virg(pmax, 3) + " kN/m², V0 " + virg(r.v0, 0) + " m/s" + (r.s3Info ? ", S3 " + virg(r.s3Info.valor, 2) + " (grupo " + r.s3Info.grupo + " da NBR 6123:" + r.s3Info.edicao + ")" : ""), avisoS3: VE.avisoS3 ? VE.avisoS3(ent.grupoS3) : "" };
 }
 function maxReacao(r, gam) { var m = 0, k; for (k in r.reacoes) { var v = gam * (r.reacoes[k][0] + r.reacoes[k][1]); if (v > m) m = v; } return m; }
 function minReacao(r, gam) { var m = Infinity, k; for (k in r.reacoes) { var v = gam * (r.reacoes[k][0] + r.reacoes[k][1]); if (v < m) m = v; } return m; }
@@ -249399,6 +250824,7 @@ ctx.pilares = { madeira: todosMad, circ: pw.some(function (q) { return q.circ; }
 ctx.pontaleteH = Math.max(0.3, lido.cotaCumeeira - ctx.pilares.topoMin + 0.1);
 } else prep.avisos.push("Terças contínuas entre as paredes (frechais) com o beiral em balanço (sem pontaletes intermediários).");
 ctx.vento = ventoDe(lido, opc.obra || {});
+if (ctx.vento.avisoS3) prep.avisos.unshift(ctx.vento.avisoS3);
 prep.ctx = ctx; prep.estado = estado;
 }
 return prep;
@@ -251586,6 +253012,7 @@ nbr16868: "Alvenaria estrutural — Parte 1: Projeto (usada por analogia)"
 };
 var NORMAS = {};
 Object.keys(NORMA).forEach(function (k) { NORMAS[k] = NORMA[k] + " — " + TITULO[k]; });
+function normasUsadas(V) { var o = clone(NORMAS); if (V && V.norma) o.nbr6123 = V.fonte; return o; }
 var EDICOES = {
 nbr6118: { usada: "2014", vigente: "2026" }, nbr6120: { usada: "2019", vigente: "2019" }, nbr6123: { usada: "1988", vigente: "2023" },
 nbr8681: { usada: "2003", vigente: "2025" },
@@ -251606,7 +253033,7 @@ function padroes() {
 return {
 fck: 25, fyk: 500, fywk: 600, Es: 210000, caa: "II",
 estribo: 5.0, barraViga: 8, barraPilar: 10, dmaxAgregado: 9.5,
-vento: { v0: null, categoria: "IV", grupoS3: 2, s1: { tipo: "plano" }, q: null },
+vento: { v0: null, categoria: "IV", grupoS3: 20233, s1: { tipo: "plano" }, q: null },
 painel: { MRdX: null, MRdY: null, EI: null, fonte: "" },
 analogia: { ftkParalelo: 0.20, ftkPerpendicular: 0.10, gamaM: 2.0, Eface: null, fonte: "ABNT NBR 16868-1:2020, por analogia (pesquisa RA, 14/10/2026)" },
 fckFace: 12,
@@ -251719,7 +253146,7 @@ return out;
 if (!AV()) { avisos.push("Motor de vento indisponível: informe q (kN/m²)."); return out; }
 var a = num(ed.comprimento, 10), b = num(ed.largura, 8), h = num(ed.altura, 3), inc = num(ed.inclinacaoGraus, 17);
 var ent = {
-local: { v0: V.v0, lat: ed.lat, lon: ed.lon, descricao: ed.local || "" }, s1: V.s1 || { tipo: "plano" }, categoria: V.categoria || "IV", grupoS3: V.grupoS3 || 2,
+local: { v0: V.v0, lat: ed.lat, lon: ed.lon, descricao: ed.local || "" }, s1: V.s1 || { tipo: "plano" }, categoria: V.categoria || "IV", grupoS3: V.grupoS3 || 20233,
 geometria: { a: Math.max(a, b), b: Math.min(a, b), h: h, hCumeeira: h + Math.min(a, b) / 2 * Math.tan(inc * Math.PI / 180), inclinacaoGraus: inc, cobertura: "duas-aguas" },
 faces: { frente: { vedacao: "misto" }, fundo: { vedacao: "misto" }, esquerda: { vedacao: "misto" }, direita: { vedacao: "misto" } }
 };
@@ -251754,10 +253181,12 @@ var dcpi = cpis.length ? Math.max.apply(null, cpis) - Math.min.apply(null, cpis)
 out.interna = r3(qv * Math.max(dcpi, 0.3));
 out.externa = Math.max.apply(null, Object.keys(out.porFace).map(function (f) { return out.porFace[f]; }));
 out.ok = true; out.qVed = r3(qv); out.v0 = r.v0; out.vk = r.vk; out.coef = maxF; out.dcpi = r3(dcpi); out.bordaLocal = r3(maxLoc);
-out.fonte = NORMAS.nbr6123;
+out.edicaoS3 = r.s3Info ? r.s3Info.edicao : "1988"; out.grupoS3 = r.s3Info ? r.s3Info.grupo : null; out.s3 = r.s3; out.s3Vedacao = r.s3Vedacao;
+out.norma = (out.edicaoS3 === "2023" ? "ABNT NBR 6123:2023 (S3 e pressão interna) e " : "ABNT NBR 6123:2023 (pressão interna) e ") + NORMA.nbr6123;
+out.fonte = out.norma + " — " + TITULO.nbr6123;
 (r.memoria || []).slice(0, 12).forEach(function (m) { memoria.push({ passo: "Vento — " + m.passo, formula: m.formula, valores: m.valores, resultado: m.resultadoTexto || (m.resultado + " " + (m.unidade || "")), referencia: semNotaInterna(m.referencia + " (" + (m.edicao || "") + ")").replace(/\s*\(\s*\)$/, "") }); });
 memoria.push({ passo: "Vento — pressão característica na vedação", formula: "p = máx[q(vedação) · máx|cpe − cpi| da face, nas 4 direções; faixas de borda com o cpe médio (6.1.2)]; faces permeáveis (6.2.5)", valores: "q = " + br(qv, 3) + " kN/m²",
-resultado: "fachadas (pior face) " + br(out.externa, 3) + " kN/m²; paredes internas q·Δcpi = " + br(out.interna, 3) + " kN/m²", referencia: NORMA.nbr6123 });
+resultado: "fachadas (pior face) " + br(out.externa, 3) + " kN/m²; paredes internas q·Δcpi = " + br(out.interna, 3) + " kN/m²", referencia: out.norma });
 return out;
 }
 function arranjo(As, b, cobMm, phiEst, bitolas, nMin, dmax) {
@@ -252199,7 +253628,7 @@ var erros = []; paredes.forEach(function (p) { erros = erros.concat(p.erros); })
 var todosAvisos = avisos.slice(); paredes.forEach(function (p) { todosAvisos = todosAvisos.concat(p.avisos.filter(function (a) { return todosAvisos.indexOf(a) < 0; })); });
 var cons = BX().consolidar(paredes.map(function (p) { return p.pag; }));
 return {
-ok: erros.length === 0, data: new Date().toISOString().slice(0, 10), parametros: P, normas: NORMAS, cargas: CARGAS,
+ok: erros.length === 0, data: new Date().toISOString().slice(0, 10), parametros: P, normas: normasUsadas(V), cargas: CARGAS,
 vento: V, paredes: paredes, fundacao: fund, consolidado: cons,
 resumo: {
 paredes: paredes.length, aprovadas: paredes.filter(function (p) { return p.ok; }).length,
@@ -253805,7 +255234,7 @@ var r = M.obra(ps, {
 nome: NOME, cliente: "[CLIENTE]", local: LOCAL.nome, lat: LOCAL.lat, lon: LOCAL.lon,
 laje: { tipo: "nenhuma" },
 cobertura: { g: 0.5, q: 0.25, vao: 6.6 },
-vento: { v0: vt.v0, categoria: "III", grupoS3: 2, aberturaDominante: prm.aberturaDominante === true ? true : (prm.aberturaDominante === false ? false : null) },
+vento: { v0: vt.v0, categoria: "III", grupoS3: 20233, aberturaDominante: prm.aberturaDominante === true ? true : (prm.aberturaDominante === false ? false : null) },
 solo: {}, painel: prm.painel || {}
 });
 if (prm.fck) r.obra.parametros.fck = num(prm.fck, 25);
@@ -254746,7 +256175,7 @@ var lv = fk.map(function (f) { return [esc(ROT_FACE[f] || f), fin(cf[f]) ? N(cf[
 if (fin(V.externa)) lv.push(["fachada — pior face (adotada em toda fachada)", "—", N(V.externa, 3), N(1.4 * V.externa, 3)]);
 if (fin(V.bordaLocal)) lv.push(["faixa de borda (cpe médio, informativa)", "—", N(V.bordaLocal, 3), N(1.4 * V.bordaLocal, 3)]);
 lv.push(["parede interna", "—", N(V.interna, 3), N(1.4 * V.interna, 3)]);
-s += "<p>V<sub>0</sub> = " + (fin(V.v0) ? N(V.v0, 1, "m/s") : PH) + " · V<sub>k</sub> = " + (fin(V.vk) ? N(V.vk, 2, "m/s") : PH) + " · categoria " + T(obj(P.vento).categoria) + " · grupo S3 " + T(obj(P.vento).grupoS3) + " · q da vedação = " + N(V.qVed, 3, "kN/m²") + " · vento nas 4 direções, com faces permeáveis (NBR 6123, 6.2.5) e faixas de borda" + (fin(V.dcpi) ? " · Δc<sub>pi</sub> = " + N(V.dcpi, 2) : "") + ".</p>" +
+s += "<p>V<sub>0</sub> = " + (fin(V.v0) ? N(V.v0, 1, "m/s") : PH) + " · V<sub>k</sub> = " + (fin(V.vk) ? N(V.vk, 2, "m/s") : PH) + " · categoria " + T(obj(P.vento).categoria) + " · S<sub>3</sub> = " + (fin(V.s3) ? N(V.s3, 2) + " (vedações " + N(V.s3Vedacao, 2) + "; grupo " + T(V.grupoS3) + " da NBR 6123:" + T(V.edicaoS3) + ")" : PH) + " · q da vedação = " + N(V.qVed, 3, "kN/m²") + " · vento nas 4 direções, com faces permeáveis (NBR 6123, 6.2.5) e faixas de borda" + (fin(V.dcpi) ? " · Δc<sub>pi</sub> = " + N(V.dcpi, 2) : "") + ".</p>" +
 tab("Pressão de vento de projeto por face da vedação", ["Face", "Coeficiente máx. |c<sub>pe</sub> − c<sub>pi</sub>|", "p<sub>k</sub> (kN/m²)", "p<sub>d</sub> = 1,4·p<sub>k</sub> (kN/m²)"], lv, { num: [1, 2, 3] }) +
 '<p class="ref">' + esc(V.fonte || "") + ". As quatro direções do vento foram verificadas e a pior face governa toda a fachada. Parede interna: q·Δc<sub>pi</sub>.</p>" +
 (V.aberturaDominante ? '<p><b>Hipótese de pressão interna:</b> abertura dominante (porta de enrolar ou vão grande aberto num temporal), em cada face, uma de cada vez — NBR 6123:2023, 6.3.2.1-c; coeficiente de pressão interna c<sub>pi</sub> até +0,8.</p>'
@@ -257297,7 +258726,7 @@ function aberturaObra() { var v = AB[chaveAb()]; return v === "sim" || v === "na
 function aberturaBool() { var v = aberturaObra(); return v === "sim" ? true : (v === "nao" ? false : null); }
 function padraoParam() {
 return { laje: { tipo: "macica", espessura: 0.10, revestimento: 1.0, uso: "residencial", vao: 4.0 },
-cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 2, aberturaDominante: "" }, solo: { tensaoAdm: "" },
+cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 20233, aberturaDominante: "" }, solo: { tensaoAdm: "" },
 painel: { MRdX: "", MRdY: "", fonte: "" }, fck: 25, caa: "II", apoia: {}, nome: "", local: "", fiadaAcerto: "dividir",
 condicoes: { validadeDias: "", formaPagamento: "", medicao: "", prazoPagamentoDias: "", bdiPct: "", frete: "", reajuste: "", garantia: "", observacoes: "" },
 precosFabrica: { forma: "", desmoldante: "", eletroduto: "", caixa4x2: "", caixa4x4: "" }, refUf: "", refDeso: "" };
@@ -257673,7 +259102,7 @@ campo("Vão da laje entre apoios (m)", "laje.vao", p.laje.vao, "number") + "</di
 var g3 = '<div class="bkx-grade">' + campo("Telhado: peso (kN/m²)", "cobertura.g", p.cobertura.g, "number") + campo("Telhado: sobrecarga (kN/m²)", "cobertura.q", p.cobertura.q, "number", null, "NBR 6120 6.4: 0,25 a 0,50") + campo("Telhado: vão (m)", "cobertura.vao", p.cobertura.vao, "number") + "</div>";
 var g4 = '<div class="bkx-grade">' + campo("V0 — velocidade básica (m/s)", "vento.v0", p.vento.v0, "number", null, "isopletas da NBR 6123") +
 campo("Categoria do terreno", "vento.categoria", p.vento.categoria, null, [["I", "I"], ["II", "II"], ["III", "III"], ["IV", "IV — cidade, subúrbio"], ["V", "V — centro de cidade grande"]]) +
-campo("Grupo do fator S3", "vento.grupoS3", p.vento.grupoS3, null, [["1", "1"], ["2", "2 — residência"], ["3", "3"], ["4", "4"], ["5", "5"]]) +
+campo("Grupo do fator S3", "vento.grupoS3", p.vento.grupoS3, null, global.AcoVento && global.AcoVento.opcoesS3 ? global.AcoVento.opcoesS3(p.vento.grupoS3) : [[String(p.vento.grupoS3), "3 — moradia, comércio, indústria (1,00)"]]) +
 campo("Abertura dominante (NBR 6123 6.3.2.1) — desta obra", "vento.aberturaDominante", aberturaObra(), null, [["", "A confirmar — calcula sem, com pendência"], ["nao", "Não — cobertura impermeável, 4 faces igualmente permeáveis, esquadrias comuns fechadas e resistentes"], ["sim", "Sim — porta de enrolar ou vão grande que pode ficar aberto"]], "com abertura dominante a pressão interna sobe (cpi até +0,8)") + "</div>";
 var g5 = '<div class="bkx-grade">' + campo("Tensão admissível do solo (kPa)", "solo.tensaoAdm", p.solo.tensaoAdm, "number", null, "da sondagem SPT") + "</div>";
 var cd = p.condicoes || {}, pf = p.precosFabrica || {};
@@ -257699,7 +259128,7 @@ var g6 = '<div class="bkx-grade">' + campo("M resistente horizontal (kN·m/m)", 
 var g7 = '<div class="bkx-grade">' + campo("Acerto da altura (última fiada menor que o recorte mínimo)", "fiadaAcerto", (ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"), null, [["dividir", "Dividir as duas últimas fiadas (padrão)"], ["cinta", "Fiadas inteiras + sobra na cinta"], ["topo", "Uma só fiada recortada no topo"]]) + "</div>" +
 '<p class="bkx-fraco">' + esc(ACERTOS[ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"]) + "</p>";
 return secao("Obra e materiais", "", g1) + secao("Altura das fiadas", "Vale quando a altura da parede não fecha em fiadas de 90 cm e a última sairia menor que o recorte mínimo. Muda só a paginação e a cinta; o padrão continua sendo dividir as duas últimas.", g7) + secao("Laje", "As paredes marcadas \"recebe laje\" levam a reação (g + q)·vão/2. Só a peça de 20 cm aceita pilar estrutural (NBR 6118 13.2.3).", g2) +
-secao("Cobertura (telhado)", "", g3) + secao("Vento (NBR 6123)", "Sem V0, o vento fica pendente.", g4) + secao("Solo", "Sem a sondagem, a fundação fica pendente.", g5) +
+secao("Cobertura (telhado)", "", g3) + secao("Vento (NBR 6123)", "Sem V0, o vento fica pendente." + (global.AcoVento && global.AcoVento.avisoS3 && global.AcoVento.avisoS3(p.vento.grupoS3) ? " " + global.AcoVento.avisoS3(p.vento.grupoS3) : ""), g4) + secao("Solo", "Sem a sondagem, a fundação fica pendente.", g5) +
 secao("Resistência do painel — valores do fabricante (opcional)", "Sem preencher, vale o ENSAIO SIMULADO do sistema: o painel calculado como sanduíche pelos materiais (faces de microconcreto, núcleo de EPS e junta de argamassa) — flexão, cisalhamento, compressão e deslocamento. Com o laudo do fabricante, os valores dele passam a valer.", g6) +
 secao("Condições comerciais do orçamento", "Saem no documento de orçamento. Campo vazio aparece como a definir, em vermelho, — o sistema não preenche prazo, pagamento nem validade por conta própria.", g8) +
 secao("Preços de fábrica (peças F e E) — referência editável", "Fôrma removível, desmoldante, eletroduto e caixas não têm preço publicado. Informe o seu preço; vazio = a informar, e o total do orçamento sai marcado como parcial.", g9);
@@ -271262,7 +272691,7 @@ var ABA_EXIBIR = [
 var ABA_VISTA = [
 { nome: "Gráficos da vista", ids: ["modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
 "estilos-objeto"] },
-{ nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
+{ nome: "Apresentação", ids: ["cena", "unreal", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
 { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
 { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] }
 ];
@@ -271324,12 +272753,14 @@ itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limp
 { grupo: "gm-etq-rede", rotulo: "Etiquetar\nos tubos", icone: "nota", disc: "hidraulica", grande: true,
 dica: "Etiqueta os tubos da planta aberta (sistema, DN e inclinação): todos, só os que faltam, arrumar as etiquetas, seta de escoamento e cota de fundo.",
 itens: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] }] },
+{ nome: "Ventilação", ids: ["vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"] },
 { nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
 ];
 var ABA_ELETRICA = [
 { nome: "Elétrica · Modelar", ids: ["eletroduto", "eletrocalha", "ele-m-caixa", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "ele-m-aparelhos"] },
 { nome: "Elétrica · Projeto inteligente", ids: ["ele-projeto", "ele-auto", "ele-ilum", "ele-aparelho-ponto", "qib-importar", "ifc-instalacoes"] },
 { nome: "Elétrica · Dimensionar", ids: ["ele-circ", "ele-circ-auditar", "ele-auditar", "ele-criterios", "ele-circ-criterios"] },
+{ nome: "Elétrica · Força e média tensão", ids: ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"] },
 { nome: "Elétrica · Documentos", ids: ["ele-docs", "ele-circ-pranchas"] },
 { nome: "Elétrica · Ver", ids: ["ele-fiacao"] }
 ];
@@ -271429,7 +272860,7 @@ itens: ["folha-formato", "folha-renumerar", "folha-png"] },
 { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }
 ];
 var ABA_ANALISAR = [
-{ nome: "Compatibilizar", ids: ["clash"] },
+{ nome: "Compatibilizar", ids: ["clash", "conferir-ids"] },
 { nome: "Cortes no 3D", ids: ["planta", "corte"] },
 { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] },
 { nome: "Incêndio e acessibilidade", ids: ["inc-dados", "inc-lancar", "inc-auditar", "acs-auditar"] }
@@ -306005,6 +307436,7 @@ return ordem.map(function (g) { return (g ? "<h4>" + esc(g) + "</h4>" : "") + '<
 }
 function htmlAcoes(lista, prefixo) { return lista && lista.length ? '<p class="nc-acoes">' + lista.map(function (a, i) { return '<button type="button" class="btn ghost sm" data-nc-acao="' + prefixo + ":" + i + '">' + esc(a.rotulo) + "</button>"; }).join(" ") + "</p>" : ""; }
 function tabelaVerificacoes(res) {
+if (!res.verificacoes.length) return "";
 var SIT = { ok: "OK", atencao: "RESSALVA", falha: "NÃO", pendente: "PENDENTE" };
 return '<table class="nc-tab"><thead><tr><th>Verificação</th><th>Exigido</th><th>Disponível</th><th></th></tr></thead><tbody>' + res.verificacoes.map(function (v) {
 return '<tr class="nc-' + v.sit + '"><td>' + esc(v.nome) + (v.obs ? "<small>" + esc(v.obs) + "</small>" : "") + "<small>" + esc([v.norma, v.item].filter(Boolean).join(" ")) + "</small></td>" +
@@ -312158,6 +313590,2317 @@ return true;
 var LigAvulsaUI = { LIG: LIG, abrir: abrir, cena: cena, figuras: figuras, chapaSvg: chapaSvg, registrar: registrar };
 global.LigAvulsaUI = LigAvulsaUI;
 if (typeof module !== "undefined" && module.exports) module.exports = LigAvulsaUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elealim.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function TB() { return dep("EleTabelas", "./eletabelas.js"); }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function num(v, d) { var n = typeof v === "string" ? Number(v.trim().replace(",", ".")) : Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
+function r2(v) { return Math.round(v * 100) / 100; }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function arr(a) { return Object.prototype.toString.call(a) === "[object Array]" ? a : []; }
+var RAIZ3 = Math.sqrt(3);
+var IN = [6, 10, 13, 16, 20, 25, 32, 40, 50, 63, 70, 80, 100, 125, 160, 200, 225, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600];
+var SECOES = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
+var CURVAS = { B: 5, C: 10, D: 20 };
+var METODOS = { A1: "A1 — condutor isolado em eletroduto em parede isolante", A2: "A2 — cabo multipolar em eletroduto em parede isolante",
+B1: "B1 — condutor isolado em eletroduto (embutido ou aparente)", B2: "B2 — cabo multipolar em eletroduto", C: "C — cabo sobre parede ou bandeja não perfurada",
+D: "D — enterrado em eletroduto", E: "E — cabo multipolar em bandeja perfurada ou leito", F: "F — cabos unipolares em bandeja perfurada ou leito" };
+var LIMITE_TOTAL = { publica: 5, propria: 7 };
+var C_MAX = 1.05, C_MIN = 0.95;
+var MAG_MIN = { B: 3, C: 5, D: 10 };
+var TSOLO = [[10, 1.10], [15, 1.05], [20, 1.00], [25, 0.95], [30, 0.89], [35, 0.84], [40, 0.77], [45, 0.71], [50, 0.63], [55, 0.55], [60, 0.45]];
+function fatorSolo(t) { for (var i = 0; i < TSOLO.length; i++) if (TSOLO[i][0] >= t - 1e-9) return TSOLO[i][1]; return null; }
+var F_HARM = 0.86;
+var HARM = { nao: 1, h15: F_HARM, h33: F_HARM };
+var K_PVC = 115;
+var PADRAO = { uso: "forca", potUn: "kW", fp: 0.92, rend: 1, fd: 1, sistema: "3FN", V: 220, ref: "B1", temp: 30, nAgrup: 1, L: 20,
+quedaMax: 4, quedaMontante: 0, origem: "propria", x: 0.10, curva: "C", tTermico: 0, i2t: 0, ipIn: 7, cosPartida: 0.3, secao: 0, harm: "nao" };
+function normalizar(e) {
+var o = {}; Object.keys(PADRAO).forEach(function (k) { o[k] = PADRAO[k]; });
+Object.keys(e || {}).forEach(function (k) { if (e[k] !== "" && e[k] != null) o[k] = e[k]; });
+["pot", "fp", "rend", "fd", "V", "temp", "nAgrup", "L", "quedaMax", "quedaMontante", "x", "iccOrig", "icn", "tTermico", "i2t", "ipIn", "cosPartida", "secao", "quedaTotalMax", "zLaco", "quedaMontantePartida"].forEach(function (k) { if (o[k] != null) o[k] = num(o[k], k === "iccOrig" || k === "icn" || k === "pot" || k === "quedaTotalMax" || k === "zLaco" || k === "quedaMontantePartida" ? null : PADRAO[k]); });
+return o;
+}
+function tensoes(e) {
+if (e.sistema === "FN") return { V: e.V, VFN: e.V, VLL: e.V * RAIZ3, fases: 1 };
+var f = e.sistema === "FF" ? 2 : 3;
+return { V: e.V, VFN: e.V / RAIZ3, VLL: e.V, fases: f };
+}
+function correntes(e) {
+var t = tensoes(e), eta = e.uso === "motor" ? e.rend : 1, S;
+if (e.potUn === "A") S = e.pot * (e.sistema === "3F" || e.sistema === "3FN" ? RAIZ3 * t.V : t.V) / 1000;
+else if (e.potUn === "kVA") S = e.pot;
+else S = (e.potUn === "cv" ? 0.7355 * e.pot : e.pot) / (e.fp * eta);
+var In = S * 1000 / (e.sistema === "3F" || e.sistema === "3FN" ? RAIZ3 * t.V : t.V);
+return { S_kVA: S, Inom: In, Ib: In * e.fd, t: t };
+}
+function carregados(e) { return e.sistema === "3F" || e.sistema === "3FN" ? 3 : 2; }
+function iz(ref, nc, S) { var T = TB(); return ref === "E" || ref === "F" ? T.izEFG(ref, nc, S) : T.iz(ref, nc, S); }
+function r20min(S) { var r = TB().rCurto(S); return r ? r.min20 : null; }
+function zOrigem(VLL, iccKA) { return iccKA > 0 ? VLL / (RAIZ3 * iccKA * 1000) : null; }
+function curto(e, S, n) {
+var t = tensoes(e), Zo = zOrigem(t.VLL, e.iccOrig); if (Zo == null) return null;
+var L = e.L / 1000, T = TB(), pe = T.secaoPE(S);
+var Rmax = r20min(S) * L / n, Xc = e.x * L / n;
+var icc3 = C_MAX * (t.VLL / RAIZ3) / Math.sqrt(Rmax * Rmax + Math.pow(C_MAX * Zo + Xc, 2)) / 1000;
+var Zf = Math.sqrt(Math.pow(T.r70(S) * L / n, 2) + Xc * Xc), Zpe = Math.sqrt(Math.pow(T.r70(pe) * L / n, 2) + Xc * Xc);
+var Zm = e.zLaco > 0 ? e.zLaco : Zo, iccMin = C_MIN * t.VFN / (Zm + Zf + Zpe) / 1000;
+return { icc3: icc3, iccMin: iccMin, zLaco: Zm + Zf + Zpe };
+}
+function secaoCurto(iccKA, t, i2t, n) {
+if (i2t > 0) return Math.sqrt(i2t) / K_PVC / n;
+if (t >= 0.1) return iccKA * 1000 * Math.sqrt(t) / K_PVC / n;
+return null;
+}
+function origemCurto(t, i2t) { return i2t > 0 ? "energia passante " + Math.round(i2t) + " A²s (catálogo)" : "t = " + f2(t) + " s (tempo de atuação informado)"; }
+function semEnergia(S) { return "energia passante do disjuntor não informada: o cabo de " + String(S).replace(".", ",") + " mm² suporta k²S² = " + Math.round(K_PVC * K_PVC * S * S) + " A²s — conferir no catálogo que o disjuntor deixa passar menos"; }
+function queda(e, S, n, I, cos) {
+var T = TB(), sen = Math.sqrt(Math.max(0, 1 - cos * cos)), k = e.sistema === "3F" || e.sistema === "3FN" ? RAIZ3 : 2;
+var t = tensoes(e);
+return k * I * (e.L / 1000) * (T.r70(S) * cos + e.x * sen) / n / t.V * 100;
+}
+function secaoMinima(e) { var T = TB(); return e.uso === "luz" ? T.T47.iluminacao : T.T47.forca; }
+function avaliar(e, c, S, n) {
+var T = TB(), nc = carregados(e), z0 = iz(e.ref, nc, S); if (z0 == null) return null;
+var ft = e.ref === "D" ? fatorSolo(e.temp) : T.fatorTemperatura(e.temp); if (ft == null) return null;
+var fa = T.fatorAgrupamento(e.nAgrup * n), fh = carregados(e) === 3 && e.sistema === "3FN" ? (HARM[e.harm] || 1) : 1, izc = z0 * ft * fa * fh * n;
+var In = null; for (var i = 0; i < IN.length; i++) if (IN[i] >= c.Ib - 1e-9) { In = IN[i]; break; }
+var dv = queda(e, S, n, c.Ib, e.fp), dvT = dv + e.quedaMontante;
+var dvP = e.uso === "motor" ? queda(e, S, n, e.ipIn * c.Inom, e.cosPartida) + (e.quedaMontantePartida != null ? e.quedaMontantePartida : e.quedaMontante) : null;
+var st = e.iccOrig > 0 ? secaoCurto(e.iccOrig, e.tTermico, e.i2t, n) : null;
+var cc = curto(e, S, n);
+return { S: S, n: n, iz: z0, ft: ft, fa: fa, fh: fh, izc: izc, In: In, dv: dv, dvTotal: dvT, dvPartida: dvP, sTerm: st, cc: cc };
+}
+function limiteTotal(e) { return e.quedaTotalMax > 0 ? e.quedaTotalMax : (LIMITE_TOTAL[e.origem] || 5); }
+function limiteTrecho(e) { return e.uso === "alimentador" ? e.quedaMax : Math.min(e.quedaMax, TB().QUEDA.terminal_pct); }
+function atende(e, c, a) {
+return a && a.In != null && a.In <= a.izc + 1e-9 && a.S >= secaoMinima(e) - 1e-9 && a.dv <= limiteTrecho(e) + 1e-9 && a.dvTotal <= limiteTotal(e) + 1e-9 &&
+(a.dvPartida == null || a.dvPartida <= 10 + 1e-9) && (a.sTerm == null || a.S >= a.sTerm - 1e-9);
+}
+function escolher(e, c) {
+var n, i, a, ultimo = null;
+var forcada = num(e.secao, 0);
+for (n = 1; n <= 6; n++) {
+for (i = 0; i < SECOES.length; i++) {
+var S = SECOES[i];
+if (forcada > 0 && S !== forcada) continue;
+if (n > 1 && S < 50) continue;
+a = avaliar(e, c, S, n); if (!a) continue;
+ultimo = a;
+if (atende(e, c, a)) return a;
+}
+if (forcada > 0) break;
+}
+return ultimo;
+}
+function invalidoSe(e) {
+if (!(e.pot > 0)) return "Informe a potência (ou a corrente) da carga.";
+if (!(e.V > 0)) return "Informe a tensão.";
+if (!(e.fp > 0 && e.fp <= 1)) return "Fator de potência deve estar entre 0 e 1.";
+if (!(e.rend > 0 && e.rend <= 1)) return "Rendimento deve estar entre 0 e 1.";
+if (!(e.fd > 0 && e.fd <= 1)) return "Fator de demanda deve estar entre 0 e 1.";
+if (!(e.L >= 0)) return "Comprimento inválido.";
+if (!METODOS[e.ref]) return "Método de instalação não reconhecido.";
+if (e.tTermico > 5) return "Tempo de atuação acima de 5 s: a conta de suportabilidade do cabo (k²S²) só vale até 5 s.";
+if (!(e.quedaMontante >= 0)) return "Queda a montante inválida.";
+if (!(e.nAgrup >= 1)) return "O número de circuitos agrupados começa em 1.";
+return "";
+}
+function calcular(entrada) {
+var T = TB(), NativCalc = NC(), e = normalizar(entrada);
+var m = invalidoSe(e); if (m) return NativCalc.invalido("ele-alim", m);
+var c = correntes(e);
+if (c.Ib > IN[IN.length - 1]) return NativCalc.invalido("ele-alim", "Corrente de projeto de " + f2(c.Ib) + " A, acima do maior disjuntor da série (" + IN[IN.length - 1] + " A): divida a carga em mais de um alimentador.");
+var a = escolher(e, c);
+if (!a) return NativCalc.invalido("ele-alim", "Sem capacidade de condução tabelada para este método com esta temperatura (PVC vale até 60 °C).");
+var R = NativCalc.novo("ele-alim");
+var cit = function (it) { return T.n5410(it); };
+R.premissa("Carga", r2(c.S_kVA) + " kVA; corrente nominal " + f2(c.Inom) + " A" + (e.fd < 1 ? "; fator de demanda " + f2(e.fd) : ""), "");
+R.premissa("Sistema", e.sistema + " " + (e.sistema === "FN" ? e.V + " V fase-neutro" : e.V + " V") + "; fp " + f2(e.fp) + (e.uso === "motor" ? "; rendimento " + f2(e.rend) : ""), "");
+R.premissa("Instalação", METODOS[e.ref] + "; " + e.temp + " °C" + (e.ref === "D" ? " no solo" : "") + "; " + e.nAgrup + " circuito(s) agrupado(s); " + f2(e.L) + " m", cit("Tabelas 33, 40 e 42"));
+R.premissa("Cabo", "cobre, PVC 70 °C (750 V ou 0,6/1 kV)", cit("Tabelas 36 e 38"));
+R.premissa("Reatância do cabo", f2(e.x) + " Ω/km (valor usual — conferir no catálogo do cabo)", "");
+R.ver("Disjuntor ≥ corrente de projeto", c.Ib, a.In, "A", { norma: cit("5.3.4.1 a)") });
+R.ver("Disjuntor ≤ capacidade do cabo (corrigida)", a.In, r2(a.izc), "A", { norma: cit("5.3.4.1 a)"), obs: "Iz " + a.iz + " A × fator temperatura " + f2(a.ft) + " × agrupamento " + f2(a.fa) + (a.fh < 1 ? " × neutro carregado " + f2(a.fh) : "") + (a.n > 1 ? " × " + a.n + " cabos por fase" : "") });
+R.ver("Seção mínima", secaoMinima(e), a.S, "mm²", { norma: cit("Tabela 47") });
+R.ver("Queda de tensão no trecho", r2(a.dv), limiteTrecho(e), "%", { norma: cit("6.2.7.2"), obs: e.uso === "alimentador" ? "critério do trecho" : "circuito terminal: nunca acima de 4 %" });
+R.ver("Queda acumulada desde o ponto de entrega", r2(a.dvTotal), limiteTotal(e), "%", { norma: cit("6.2.7.1"), obs: f2(e.quedaMontante) + " % a montante; limite " + (e.quedaTotalMax > 0 ? "informado" : (e.origem === "propria" ? "7 % (transformador próprio)" : "5 % (rede pública)")) });
+if (a.dvPartida != null) R.ver("Queda de tensão na partida do motor", r2(a.dvPartida), 10, "%", { norma: cit("6.5.1 (motores; item a conferir)"), obs: "Ip/In " + f2(e.ipIn) + "; fator de potência na partida " + f2(e.cosPartida) + "; inclui " + f2(e.quedaMontantePartida != null ? e.quedaMontantePartida : e.quedaMontante) + " % a montante" + (e.quedaMontantePartida != null ? " (com a corrente de partida no alimentador)" : " (em regime: na partida ela cresce — o Quadro de cargas faz essa conta)") });
+if (e.uso === "motor" && a.In != null && e.ipIn * c.Inom > MAG_MIN[e.curva] * a.In) R.aviso("Partida de " + f2(e.ipIn * c.Inom) + " A dentro da faixa magnética do disjuntor (curva " + e.curva + ", a partir de " + f2(MAG_MIN[e.curva] * a.In) + " A): pode desarmar ao ligar. Usar curva D, disjuntor-motor ou partida suave.");
+if (e.iccOrig > 0) {
+if (e.icn > 0) R.ver("Capacidade de interrupção do disjuntor", r2(e.iccOrig), e.icn, "kA", { norma: cit("5.3.5.5.1") });
+else R.pendencia("Informe a capacidade de interrupção (Icn/Icu) do disjuntor para conferir contra " + f2(e.iccOrig) + " kA.");
+if (a.sTerm != null) R.ver("Seção mínima para o curto (k²S² ≥ I²t)", r2(a.sTerm), a.S, "mm²", { norma: cit("5.3.5.5.2"), obs: "k = " + K_PVC + "; " + origemCurto(e.tTermico, e.i2t) });
+else R.pendencia("Cabo no curto: " + semEnergia(a.S) + ".");
+if (a.In != null) R.ver("Disparo magnético no curto mínimo (fim do circuito)", CURVAS[e.curva] * a.In, r2(a.cc.iccMin * 1000), "A", { norma: cit("5.1.2.2.4"), soAviso: true, obs: "curva " + e.curva + " (" + CURVAS[e.curva] + " × In); se não atender, conferir o tempo de seccionamento ou usar DR" });
+} else R.pendencia("Corrente de curto-circuito no ponto de origem não informada: capacidade de interrupção, suportabilidade do cabo e disparo não conferidos.");
+if (e.ref === "D") R.aviso("Enterrado: a temperatura informada vale como a do SOLO (referência 20 °C); solo com resistividade térmica de 2,5 K·m/W; o fator de agrupamento usado é o de feixe, mais severo que o de eletrodutos enterrados.");
+if ((e.ref === "E" || e.ref === "F") && e.nAgrup > 1) R.aviso("Bandeja com vários circuitos: usado o fator de feixe (Tabela 42, ref. 1), mais severo que os fatores de bandeja.");
+if (a.n > 1) R.aviso("Cabos em paralelo: mesma seção, mesmo comprimento e mesmo trajeto em todas as fases; cada cabo com a mesma quantidade no neutro e no PE (" + cit("6.2.5.7") + ").");
+if (e.sistema === "3FN" && e.harm === "h33") R.pendencia("Terceira harmônica acima de 33 %: a corrente do neutro passa da de fase — calcular a seção do neutro (" + cit("6.2.6.2") + "); aqui o neutro saiu igual à fase.");
+else if (e.sistema === "3FN" && a.fh === 1) R.aviso("Neutro igual à fase e carga com até 15 % de terceira harmônica. Com muito LED, informática ou inversor, informe a faixa de harmônica: a capacidade do cabo cai para 86 % (" + cit("6.2.5.6.1") + ").");
+var pe = T.secaoPE(a.S);
+R.premissa("Condutor de proteção", a.n + " × " + f2(pe) + " mm²", cit("Tabela 58"));
+return R.fechar({ assinatura: NativCalc.assinatura(e), e: e, Ib: c.Ib, S_kVA: c.S_kVA, secao: a.S, nCabos: a.n, In: a.In, izc: a.izc, dv: a.dv, dvTotal: a.dvTotal, dvPartida: a.dvPartida, pe: pe,
+neutro: e.sistema === "FF" || e.sistema === "3F" ? 0 : a.S, iccFim: a.cc ? a.cc.icc3 : null, iccMin: a.cc ? a.cc.iccMin : null, zLaco: a.cc ? a.cc.zLaco : null, sTermica: a.sTerm,
+condutores: descreverCabos(e, a, pe) });
+}
+function descreverCabos(e, a, pe) {
+var fn = e.sistema === "FN" ? "F+N" : (e.sistema === "FF" ? "2F" : (e.sistema === "3F" ? "3F" : "3F+N"));
+return (a.n > 1 ? a.n + " × (" : "") + fn + " " + String(a.S).replace(".", ",") + " mm² + PE " + String(pe).replace(".", ",") + " mm²" + (a.n > 1 ? ")" : "");
+}
+function quadro(e) {
+var NativCalc = NC(), itens = arr(e && e.itens);
+if (!itens.length) return NativCalc.invalido("ele-quadro", "Adicione ao menos um circuito à lista do quadro.");
+var V = num(e.V, 220), VFN = V / RAIZ3, al = e.alim || {};
+var fases = { A: 0, B: 0, C: 0 }, ordem = itens.map(function (it, i) { var n = normalizar(it); n.V = n.sistema === "FN" ? VFN : V; return { it: it, e: n, i: i, c: correntes(n) }; });
+var erro = ""; ordem.forEach(function (o) { var m = invalidoSe(o.e); if (m && !erro) erro = (o.it.nome || "Circuito " + (o.i + 1)) + ": " + m; });
+if (erro) return NativCalc.invalido("ele-quadro", erro);
+ordem.slice().sort(function (a, b) { return b.c.S_kVA * b.e.fd - a.c.S_kVA * a.e.fd; }).forEach(function (o) {
+var S = o.c.S_kVA * o.e.fd, L = ["A", "B", "C"].sort(function (x, y) { return fases[x] - fases[y] || (x < y ? -1 : 1); });
+if (o.e.sistema === "FN") { o.fases = L[0]; fases[L[0]] += S; }
+else if (o.e.sistema === "FF") { o.fases = [L[0], L[1]].sort().join(""); fases[L[0]] += S / 2; fases[L[1]] += S / 2; }
+else { o.fases = "ABC"; ["A", "B", "C"].forEach(function (f) { fases[f] += S / 3; }); }
+});
+var fdG = num(e.fdGeral, 1); if (!(fdG > 0 && fdG <= 1)) return NativCalc.invalido("ele-quadro", "Fator de demanda geral deve estar entre 0 e 1.");
+var corr = {};
+["A", "B", "C"].forEach(function (f) {
+var re = 0, im = 0;
+ordem.forEach(function (o) {
+if (o.fases.indexOf(f) < 0) return;
+var S = o.c.S_kVA * o.e.fd, m = o.fases.length === 1 ? S : (o.fases.length === 2 ? S / RAIZ3 : S / 3), ang = -Math.acos(o.e.fp);
+if (o.fases.length === 2) ang += (({ A: "B", B: "C", C: "A" })[f] === o.fases.replace(f, "") ? 1 : -1) * Math.PI / 6;
+re += m * Math.cos(ang); im += m * Math.sin(ang);
+});
+corr[f] = Math.sqrt(re * re + im * im);
+});
+var maxF = Math.max(corr.A, corr.B, corr.C), somaS = fases.A + fases.B + fases.C;
+var sAlim = 3 * maxF * fdG;
+var fpMed = ordem.reduce(function (s, o) { return s + o.c.S_kVA * o.e.fd * o.e.fp; }, 0) / Math.max(somaS, 1e-9);
+var ea = { uso: "alimentador", pot: sAlim, potUn: "kVA", fp: r2(fpMed), sistema: "3FN", V: V, ref: al.ref || "B1", temp: al.temp, nAgrup: al.nAgrup, L: al.L, quedaMax: al.quedaMax != null && al.quedaMax !== "" ? al.quedaMax : 2,
+quedaMontante: 0, origem: e.origem || "propria", quedaTotalMax: e.quedaTotalMax, iccOrig: e.iccOrig, icn: al.icn, curva: al.curva, tTermico: al.tTermico, i2t: al.i2t, x: al.x, secao: al.secao, harm: al.harm };
+var alim = calcular(ea); if (!alim.ok) return alim;
+var iccQ = alim.iccFim;
+var R = NativCalc.novo("ele-quadro");
+var res = ordem.map(function (o) {
+var ei = {}; Object.keys(o.it).forEach(function (k) { ei[k] = o.it[k]; });
+ei.V = o.e.V; ei.quedaMontante = alim.dvTotal; ei.origem = e.origem || "propria"; ei.quedaTotalMax = e.quedaTotalMax;
+if (iccQ != null) { ei.iccOrig = r2(iccQ); ei.zLaco = alim.zLaco; }
+if (o.e.uso === "motor") ei.quedaMontantePartida = alim.dvTotal + queda({ sistema: o.e.sistema, V: o.e.V, L: alim.e.L, x: alim.e.x }, alim.secao, alim.nCabos, (Math.max(1, o.e.ipIn) - 1) * o.c.Inom, o.e.cosPartida);
+if (!(num(ei.i2t, 0) > 0)) ei.i2t = e.i2t;
+var r = calcular(ei); return { nome: o.it.nome || "Circuito " + (o.i + 1), fases: o.fases, r: r };
+});
+alim.verificacoes.forEach(function (v) { var u = {}; Object.keys(v).forEach(function (k) { u[k] = v[k]; }); R.ver("Alimentador: " + v.nome, v.solicitante, v.resistente, v.unidade, { norma: u.norma, obs: u.obs, sit: u.sit, razao: u.razao }); });
+var semI2t = [];
+res.forEach(function (x) {
+if (!x.r.ok) { R.pendencia(x.nome + ": " + x.r.motivo); return; }
+var pior = null;
+x.r.verificacoes.forEach(function (v) { var peso = v.sit === "falha" ? 3 : (v.sit === "atencao" ? 2 : 1); var raz = v.razao == null ? 0 : v.razao; if (!pior || peso > pior.p || (peso === pior.p && raz > pior.raz)) pior = { p: peso, raz: raz, v: v }; });
+R.ver(x.nome + " — " + x.r.condutores + ", " + x.r.In + " A: " + pior.v.nome.toLowerCase(), pior.v.solicitante, pior.v.resistente, pior.v.unidade, { norma: pior.v.norma, sit: pior.v.sit, razao: pior.v.razao, obs: "fase(s) " + x.fases });
+x.r.pendencias.forEach(function (p) { if (/^Cabo no curto/.test(p)) semI2t.push(x.r.secao); else if (!/curto-circuito no ponto de origem/.test(p)) R.pendencia(x.nome + ": " + p); });
+});
+if (semI2t.length) R.pendencia("Cabos dos circuitos no curto: " + semEnergia(Math.min.apply(null, semI2t)) + " (vale para o menor cabo da lista).");
+var maiorF = Math.max(fases.A, fases.B, fases.C), deseq = maiorF > 0 ? (maiorF - Math.min(fases.A, fases.B, fases.C)) / maiorF * 100 : 0;
+R.premissa("Demanda", "soma " + f2(somaS) + " kVA; fator de demanda geral " + f2(fdG) + "; alimentador pela fase mais carregada (" + f2(sAlim) + " kVA)", "");
+R.premissa("Fases", "A " + f2(fases.A) + " kVA; B " + f2(fases.B) + " kVA; C " + f2(fases.C) + " kVA (desequilíbrio " + f2(deseq) + " %)", TB().n5410("4.2.5.6"));
+if (iccQ != null) R.premissa("Curto-circuito no quadro", f2(iccQ) + " kA (trifásico, após o alimentador)", "");
+else R.pendencia("Informe a corrente de curto-circuito no ponto de entrega para conferir os disjuntores.");
+if (deseq > 15) R.aviso("Desequilíbrio entre fases de " + f2(deseq) + " %: redistribua as cargas monofásicas (critério RA: até 15 %).");
+alim.avisos.forEach(function (a) { R.aviso("Alimentador: " + a); });
+alim.pendencias.forEach(function (p) { if (!/ponto de origem não informada/.test(p)) R.pendencia("Alimentador: " + p); });
+return R.fechar({ assinatura: NativCalc.assinatura(e), e: e, alimentador: alim, itens: res, fases: fases, fasesCorrente_kVA: corr, demanda_kVA: sAlim, iccQuadro: iccQ, V: V });
+}
+function conferirModelo(o) {
+var NativCalc = NC(), T = TB(), A = o && o.analise;
+if (!A || !A.ok) return NativCalc.invalido("ele-curto", (A && A.motivo) || "Não há circuitos no modelo: lance os pontos e rode o \"Circuitos e quadro\".");
+var icc0 = num(o.iccEntrada, null); if (!(icc0 > 0)) return NativCalc.invalido("ele-curto", "Informe a corrente de curto-circuito no ponto de entrega (a concessionária fornece; kA).");
+var C = A.criterios, VFN = C.tensaoFN.valor, VLL = C.tensaoFF.valor, curva = CURVAS[o.curva] ? o.curva : "C", t = num(o.tTermico, 0), i2t = num(o.i2t, 0), i2tG = num(o.i2tGeral, 0), x = num(o.x, 0.10);
+var al = A.alimentador || {}, Zo = zOrigem(VLL, icc0), R = NativCalc.novo("ele-curto");
+if (!al.secao) R.pendencia("O alimentador não tem seção calculada: o curto no quadro foi tomado igual ao do ponto de entrega (lado conservador para os disjuntores).");
+var La = al.secao ? al.comprimento / 1000 : 0;
+var rAl = al.secao ? r20min(al.secao) * La : 0, xAl = x * La;
+var iccQ = al.secao ? C_MAX * (VLL / RAIZ3) / Math.sqrt(rAl * rAl + Math.pow(C_MAX * Zo + xAl, 2)) / 1000 : icc0;
+if (al.secao) {
+var st = secaoCurto(icc0, t, i2tG, 1);
+if (st != null) R.ver("Alimentador: seção para o curto", r2(st), al.secao, "mm²", { norma: T.n5410("5.3.5.5.2"), obs: "k = " + K_PVC + "; " + origemCurto(t, i2tG) });
+else R.pendencia("Alimentador no curto: " + semEnergia(al.secao) + ".");
+}
+var icnG = num(o.icnGeral, null);
+if (icnG > 0) R.ver("Disjuntor geral: capacidade de interrupção", r2(iccQ), icnG, "kA", { norma: T.n5410("5.3.5.5.1") });
+else R.pendencia("Informe a capacidade de interrupção do disjuntor geral (no quadro: " + f2(iccQ) + " kA).");
+var icn = num(o.icn, null), linhas = [], menor = null;
+if (!(icn > 0)) R.pendencia("Informe a capacidade de interrupção dos disjuntores dos circuitos.");
+arr(A.circuitos).forEach(function (c) {
+var S = c.dim && c.dim.secao, In = c.dim && c.dim.In; if (!S || !In) { R.pendencia(c.id + ": sem seção ou disjuntor."); return; }
+var L = num(c.Lmax, 0) / 1000, pe = c.dim.pe || T.secaoPE(S);
+var Zf = Math.sqrt(Math.pow(T.r70(S) * L, 2) + Math.pow(x * L, 2)), Zpe = Math.sqrt(Math.pow(T.r70(pe) * L, 2) + Math.pow(x * L, 2));
+var ZaF = al.secao ? Math.sqrt(Math.pow(T.r70(al.secao) * La, 2) + xAl * xAl) : 0;
+var iccMin = C_MIN * VFN / (Zo + ZaF + (al.pe ? Math.sqrt(Math.pow(T.r70(al.pe) * La, 2) + xAl * xAl) : ZaF) + Zf + Zpe) / 1000;
+var st2 = secaoCurto(iccQ, t, i2t, 1);
+var rot = c.id + " (" + c.nome + ")";
+if (icn > 0) R.ver(rot + ": capacidade de interrupção", r2(iccQ), icn, "kA", { norma: T.n5410("5.3.5.5.1") });
+if (st2 != null) R.ver(rot + ": seção para o curto", r2(st2), S, "mm²", { norma: T.n5410("5.3.5.5.2"), obs: origemCurto(t, i2t) });
+else menor = menor == null ? S : Math.min(menor, S);
+R.ver(rot + ": disparo magnético no fim do circuito", CURVAS[curva] * In, r2(iccMin * 1000), "A", { norma: T.n5410("5.1.2.2.4"), soAviso: true, obs: "curva " + curva + "; " + f2(num(c.Lmax, 0)) + " m" });
+linhas.push({ id: c.id, nome: c.nome, secao: S, In: In, L: num(c.Lmax, 0), iccMin: iccMin, ok: iccMin * 1000 >= CURVAS[curva] * In });
+});
+if (menor != null) R.pendencia("Cabos dos circuitos no curto: " + semEnergia(menor) + " (vale para o menor cabo).");
+R.premissa("Curto no ponto de entrega", f2(icc0) + " kA (informado)", "");
+R.premissa("Curto no quadro", f2(iccQ) + " kA (trifásico, após o alimentador de " + f2(al.comprimento || 0) + " m)", "");
+R.premissa("Curto fase-terra na entrada", "impedância da rede tomada igual à do curto trifásico; se a concessionária informar o fase-terra e ele for menor, o disparo no fim dos circuitos tem de ser refeito", "");
+R.premissa("Fator de tensão", "1,05 no curto máximo e 0,95 no mínimo", "IEC 60909-0");
+R.premissa("Curva dos disjuntores", curva + " (disparo garantido em " + CURVAS[curva] + " × In)", "NBR NM 60898");
+R.premissa("Reatância dos cabos", f2(x) + " Ω/km (valor usual — conferir)", "");
+if (al.provisorio) R.aviso("O comprimento do alimentador é o provisório: informe o real no \"Circuitos e quadro\".");
+return R.fechar({ assinatura: NativCalc.assinatura([o.iccEntrada, o.icnGeral, o.icn, o.curva, o.tTermico, o.i2t, o.i2tGeral, linhas]), iccEntrada: icc0, iccQuadro: iccQ, linhas: linhas, curva: curva });
+}
+var PASSOS = [2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40, 50, 60, 75, 80, 90, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000];
+function capacitor(e) {
+var NativCalc = NC(), P = num(e.P, null), f1 = num(e.fp1, null), f2a = num(e.fpAlvo, 0.95), V = num(e.V, 380), S = num(e.trafo, null), z = num(e.z, null);
+if (!(P > 0)) return NativCalc.invalido("ele-capacitor", "Informe a potência ativa (kW) da instalação.");
+if (!(f1 > 0 && f1 < 1)) return NativCalc.invalido("ele-capacitor", "Informe o fator de potência atual (entre 0 e 1).");
+if (!(f2a > 0 && f2a <= 1) || f2a < f1) return NativCalc.invalido("ele-capacitor", "O fator de potência desejado deve ser maior que o atual e no máximo 1.");
+var R = NativCalc.novo("ele-capacitor");
+var tan = function (c) { return Math.tan(Math.acos(c)); };
+var qMin = P * (tan(f1) - tan(f2a)), banco = null;
+for (var i = 0; i < PASSOS.length; i++) if (PASSOS[i] >= qMin - 1e-9) { banco = PASSOS[i]; break; }
+if (banco == null) return NativCalc.invalido("ele-capacitor", "Banco acima de 1.000 kvar: dividir em mais de um ponto de correção.");
+var Q1 = P * tan(f1), Q2 = Q1 - banco, fpFinal = P / Math.sqrt(P * P + Q2 * Q2);
+var Ic = banco * 1000 / (RAIZ3 * V), Icab = 1.35 * Ic, In = null;
+for (i = 0; i < IN.length; i++) if (IN[i] >= Icab - 1e-9) { In = IN[i]; break; }
+R.ver("Fator de potência obtido", 0.92, r2(fpFinal * 1000) / 1000, "", { norma: "ANEEL, REN 1000/2021", item: "fator de potência de referência 0,92", obs: "com " + banco + " kvar" });
+if (Q2 < 0) R.ver("Sem excesso de capacitivo", banco, r2(Q1), "kvar", { soAviso: true, obs: "o banco passa a carga reativa: use estágios automáticos" });
+var h = null;
+if (S > 0 && z > 0) {
+h = Math.sqrt((S / (z / 100)) / banco);
+var perto = [3, 5, 7, 11, 13].filter(function (k) { return Math.abs(h - k) < 0.5; })[0];
+R.ver("Ressonância longe das harmônicas (3, 5, 7, 11, 13)", perto ? 1 : 0, perto ? 0.5 : 1, "", { soAviso: true, obs: "ordem de ressonância " + f2(h) + (perto ? " — perto da " + perto + "ª: usar reatores de dessintonia" : "") });
+} else R.pendencia("Informe o transformador (kVA e Z%) para calcular a ressonância.");
+R.premissa("Potência ativa e fp atual", f2(P) + " kW; fp " + f2(f1), "");
+R.premissa("Potência reativa a compensar", f2(qMin) + " kvar para fp " + f2(f2a) + " — banco comercial " + banco + " kvar", "Qc = P (tan φ1 − tan φ2)");
+R.premissa("Corrente do banco", f2(Ic) + " A em " + V + " V; condutores e proteção para 135 % = " + f2(Icab) + " A" + (In ? " (disjuntor " + In + " A)" : ""), "critério RA (tolerância e harmônicas dos capacitores; conferir o manual do fabricante)");
+R.aviso("Banco fixo só para carga constante; carga variável pede banco automático em estágios.");
+return R.fechar({ assinatura: NativCalc.assinatura([P, f1, f2a, V, S, z]), qMin: qMin, banco: banco, fpFinal: fpFinal, Ic: Ic, In: In, ressonancia: h, P: P, fp1: f1, fpAlvo: f2a, Q1: Q1, Q2: Q2, V: V });
+}
+var EleAlim = { calcular: calcular, quadro: quadro, conferirModelo: conferirModelo, capacitor: capacitor, correntes: correntes, normalizar: normalizar,
+IN: IN, SECOES: SECOES, CURVAS: CURVAS, METODOS: METODOS, fatorSolo: fatorSolo, PADRAO: PADRAO, K_PVC: K_PVC };
+global.EleAlim = EleAlim;
+if (typeof module !== "undefined" && module.exports) module.exports = EleAlim;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elealimdesenho.js ==== */
+try {
+(function (global) {
+"use strict";
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+var SIT = { ok: "#1f9d55", atencao: "#e67e22", falha: "#d93025", pendente: "#8a8f98" };
+function corDe(r) { return r && r.cor ? r.cor : "#8a8f98"; }
+function T(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 11) + '" text-anchor="' + (o.a || "start") + '" fill="' + (o.c || "#1d2733") + '"' + (o.b ? ' font-weight="bold"' : "") + ">" + esc(s) + "</text>"; }
+function L(x1, y1, x2, y2, c, w, d) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (c || "#1d2733") + '" stroke-width="' + (w || 1.5) + '"' + (d ? ' stroke-dasharray="' + d + '"' : "") + "/>"; }
+function disj(x, y) { return L(x, y, x, y + 6) + '<path d="M' + x + " " + (y + 24) + " L" + (x - 8) + " " + (y + 8) + '" stroke="#1d2733" stroke-width="1.8" fill="none"/>' + L(x, y + 24, x, y + 30) + '<circle cx="' + x + '" cy="' + (y + 6) + '" r="2" fill="#1d2733"/>'; }
+function svg(w, h, corpo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" width="100%" style="max-width:' + w + 'px;background:#fff;font-family:Arial,Helvetica,sans-serif">' + corpo + "</svg>"; }
+function unifilar(r) {
+var itens = r.itens ? r.itens : [{ nome: "Circuito", fases: r.e.sistema === "FN" ? "F+N" : "", r: r }];
+var passo = 118, W = Math.max(420, 80 + passo * itens.length), H = 360, s = "", x0 = W / 2;
+var al = r.alimentador;
+s += T(10, 18, r.itens ? "Diagrama unifilar do quadro" : "Diagrama unifilar", { b: 1, s: 13 });
+if (al) {
+s += L(x0, 30, x0, 46) + disj(x0, 46) + L(x0, 76, x0, 128);
+s += T(x0 + 14, 62, al.In + " A  " + (al.iccFim != null && r.e.iccOrig > 0 ? "(Icn ≥ " + f1(r.e.iccOrig) + " kA)" : ""), { s: 10 });
+s += T(x0 + 14, 98, al.condutores, { s: 10 }) + T(x0 + 14, 111, f1(al.e.L) + " m  ΔV " + f2(al.dv) + " %", { s: 10, c: corDe(al) });
+} else s += L(x0, 30, x0, 128);
+var xs = itens.map(function (_, i) { return 60 + passo * i + (W - 80 - passo * itens.length) / 2 + 18; });
+s += L(Math.min(x0, xs[0]) - 20, 128, Math.max(x0, xs[xs.length - 1]) + 20, 128, "#1d2733", 4);
+if (r.iccQuadro != null) s += T(Math.min(x0, xs[0]) - 20, 121, "Barramento " + r.V + " V — Icc " + f2(r.iccQuadro) + " kA", { s: 10 });
+itens.forEach(function (it, i) {
+var x = xs[i], c = it.r;
+s += L(x, 128, x, 140) + disj(x, 140) + L(x, 170, x, 262, corDe(c), 2);
+if (!c.ok) { s += T(x, 280, "não calculado", { a: "middle", c: SIT.falha }); return; }
+s += T(x + 7, 158, c.In + " A " + (c.e.curva || ""), { s: 10 });
+s += '<g transform="translate(' + (x - 4) + ',258) rotate(-90)">' + T(0, 0, c.condutores, { s: 9 }) + "</g>";
+s += c.e.uso === "motor" ? '<circle cx="' + x + '" cy="276" r="13" fill="none" stroke="#1d2733" stroke-width="1.5"/>' + T(x, 280, "M", { a: "middle", b: 1 }) : '<rect x="' + (x - 12) + '" y="262" width="24" height="20" fill="none" stroke="#1d2733" stroke-width="1.5"/>';
+s += T(x, 304, String(it.nome).slice(0, 18), { a: "middle", b: 1, s: 10 });
+s += T(x, 317, f1(c.S_kVA) + " kVA " + (it.fases || ""), { a: "middle", s: 10 });
+s += T(x, 330, "ΔV " + f2(c.dvTotal) + " %", { a: "middle", s: 10, c: corDe(c) });
+});
+return svg(W, H, s);
+}
+function curva(r) {
+var In = r.In, S = r.secao * r.nCabos, K = 115, mag = { B: [3, 5], C: [5, 10], D: [10, 20] }[r.e.curva] || [5, 10];
+var W = 560, H = 360, ml = 56, mb = 40, mt = 28, mr = 16;
+var xmin = In, xmax = Math.max(In * 100, (r.e.iccOrig > 0 ? r.e.iccOrig * 1000 : 0) * 2), ymin = 0.01, ymax = 10000;
+function X(i) { return ml + (Math.log(i / xmin) / Math.log(xmax / xmin)) * (W - ml - mr); }
+function Y(t) { return mt + (1 - Math.log(t / ymin) / Math.log(ymax / ymin)) * (H - mt - mb); }
+var s = T(10, 18, "Tempo × corrente — disjuntor " + In + " A curva " + r.e.curva + " e cabo " + r.condutores, { b: 1, s: 12 }), d;
+for (d = Math.pow(10, Math.ceil(Math.log(xmin) / Math.LN10)); d <= xmax; d *= 10) s += L(X(d), mt, X(d), H - mb, "#dde1e6", 1) + T(X(d), H - mb + 14, d + " A", { a: "middle", s: 10 });
+for (d = ymin; d <= ymax * 1.001; d *= 10) s += L(ml, Y(d), W - mr, Y(d), "#dde1e6", 1) + T(ml - 6, Y(d) + 4, d < 1 ? String(d.toFixed(2)).replace(".", ",") : String(Math.round(d)), { a: "end", s: 10 });
+s += T(14, mt + (H - mt - mb) / 2, "s", { s: 10 });
+var pts = [], i;
+for (i = 0; i <= 80; i++) { var I = xmin * Math.pow(xmax / xmin, i / 80), t = Math.pow(K * S / I, 2); if (t >= ymin && t <= ymax) pts.push(X(I).toFixed(1) + "," + Y(t).toFixed(1)); }
+if (pts.length > 1) s += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="#c0392b" stroke-width="2"/>';
+s += '<rect x="' + X(mag[0] * In) + '" y="' + Y(0.1) + '" width="' + (X(mag[1] * In) - X(mag[0] * In)) + '" height="' + (Y(ymin) - Y(0.1)) + '" fill="#2d6cdf" fill-opacity="0.18" stroke="#2d6cdf"/>';
+s += L(X(1.13 * In), Y(3600), X(1.13 * In), Y(ymax), "#2d6cdf", 2) + L(X(1.45 * In), Y(3600), X(1.45 * In), Y(ymax), "#2d6cdf", 2, "4 3");
+s += '<circle cx="' + X(1.45 * In) + '" cy="' + Y(3600) + '" r="4" fill="#2d6cdf"/>';
+s += L(X(mag[1] * In), Y(0.1), X(mag[1] * In), mt, "#2d6cdf", 1, "2 3");
+if (r.e.iccOrig > 0) { s += L(X(r.e.iccOrig * 1000), mt, X(r.e.iccOrig * 1000), H - mb, "#8e44ad", 1.5, "6 3") + T(X(r.e.iccOrig * 1000) - 4, mt + 12, "Icc origem " + f1(r.e.iccOrig) + " kA", { a: "end", s: 10, c: "#8e44ad" }); }
+if (r.iccMin != null) { s += L(X(Math.max(xmin, r.iccMin * 1000)), mt, X(Math.max(xmin, r.iccMin * 1000)), H - mb, "#16a085", 1.5, "3 3") + T(X(Math.max(xmin, r.iccMin * 1000)) + 4, mt + 26, "Icc mín. no fim " + Math.round(r.iccMin * 1000) + " A", { s: 10, c: "#16a085" }); }
+s += '<rect x="' + ml + '" y="' + mt + '" width="' + (W - ml - mr) + '" height="' + (H - mt - mb) + '" fill="none" stroke="#555"/>';
+s += L(70, H - 10, 92, H - 10, "#c0392b", 2) + T(96, H - 6, "cabo k²S² (0,1 a 5 s)", { s: 10 }) + '<rect x="190" y="' + (H - 15) + '" width="20" height="10" fill="#2d6cdf" fill-opacity="0.18" stroke="#2d6cdf"/>' + T(214, H - 6, "disparo magnético (" + mag[0] + " a " + mag[1] + " × In)", { s: 10 }) + T(430, H - 6, "• 1,45 In em 1 h", { s: 10, c: "#2d6cdf" });
+return svg(W, H, s);
+}
+function cena(r) {
+var itens = r.itens ? r.itens : [{ nome: "Circuito", r: r }];
+var n = itens.length, pitch = 9, larg = Math.max(50, n * pitch + 16), alt = 80, prof = 18;
+var sol = [], bar = [], rot = [];
+function box(x0, x1, y0, y1, z0, z1, cor, op) { sol.push({ base: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y0: y0, y1: y1, cor: cor, opacidade: op == null ? 1 : op, grupo: "concreto" }); }
+var yq = 90;
+box(-larg / 2, larg / 2, yq, yq + alt, -prof / 2, -prof / 2 + 1.5, "#cfd6dd");
+box(-larg / 2, -larg / 2 + 1.2, yq, yq + alt, -prof / 2, prof / 2, "#b8c2cc", 0.6);
+box(larg / 2 - 1.2, larg / 2, yq, yq + alt, -prof / 2, prof / 2, "#b8c2cc", 0.6);
+box(-larg / 2, larg / 2, yq + alt - 1.2, yq + alt, -prof / 2, prof / 2, "#b8c2cc", 0.6);
+box(-larg / 2, larg / 2, yq, yq + 1.2, -prof / 2, prof / 2, "#b8c2cc", 0.6);
+var coresBar = [["#c0392b", 58], ["#2c3e50", 53], ["#8e44ad", 48]];
+coresBar.forEach(function (k) { box(-larg / 2 + 4, larg / 2 - 4, yq + k[1], yq + k[1] + 2, -5, -3.5, k[0]); });
+box(-larg / 2 + 4, larg / 2 - 4, yq + 8, yq + 10, -5, -3.5, "#2d9cdb"); box(-larg / 2 + 4, larg / 2 - 4, yq + 4, yq + 6, -5, -3.5, "#27ae60");
+box(-6, 6, yq + 64, yq + 74, -4, 4, "#34495e");
+var al = r.alimentador || (r.itens ? null : r);
+bar.push({ pontos: [[0, yq + alt + 40, 0], [0, yq + 74, 0]], phi: Math.max(12, Math.sqrt((al ? al.secao : 16)) * 3), cor: al ? al.cor : "#34495e", grupo: "aco", etapa: 0 });
+coresBar.forEach(function (k, i) { bar.push({ pontos: [[-4 + 4 * i, yq + 64, -1], [-4 + 4 * i, yq + k[1] + 1, -3]], phi: 8, cor: k[0], grupo: "aco", etapa: 1 }); });
+itens.forEach(function (it, i) {
+var x = -((n - 1) * pitch) / 2 + i * pitch, c = it.r, ok = c && c.ok;
+var polos = ok ? (c.e.sistema === "FN" ? 1 : (c.e.sistema === "FF" ? 2 : 3)) : 1;
+box(x - 3.6, x + 3.6, yq + 30, yq + 40, -4, -4 + 2 + polos * 1.6, "#ecf0f1");
+box(x - 1.2, x + 1.2, yq + 34, yq + 37, -4 + 2 + polos * 1.6, -4 + 3.4 + polos * 1.6, ok ? c.cor : "#d93025");
+bar.push({ pontos: [[x, yq + 40, -2], [x, yq + 48, -4]], phi: 6, cor: coresBar[i % 3][0], grupo: "aco", etapa: 2 });
+var saida = -((n - 1) * pitch * 1.8) / 2 + i * pitch * 1.8;
+bar.push({ pontos: [[x, yq + 30, -2], [x, yq + 12, -1], [x, yq - 4, 0], [saida, yq - 45, 0], [saida, 0, 0]], phi: Math.max(9, Math.sqrt(ok ? c.secao * c.nCabos : 2.5) * 3), cor: ok ? c.cor : "#d93025", grupo: "aco", etapa: 3 });
+if (n <= 8 || i % 2 === 0) rot.push({ x: saida, y: -8 - (i % 2) * 8, z: 6, texto: String(it.nome).slice(0, 16), escala: 0.45, grupo: "solo" });
+});
+return { solidos: sol, barras: bar, rotulos: rot, etapas: 4, alturaPeca: yq + alt, cargas: [], alvoY: yq + alt / 2 };
+}
+function triangulo(r) {
+var W = 520, H = 280, x0 = 60, y0 = 230, k = Math.min(380 / r.P, 180 / Math.max(r.Q1, Math.abs(r.Q2), 1)), px = x0 + r.P * k;
+var s = T(10, 18, "Triângulo de potências", { b: 1, s: 13 }) + L(x0, y0, px, y0, "#1d2733", 2.5) + T((x0 + px) / 2, y0 + 16, "P = " + f1(r.P) + " kW", { a: "middle" });
+s += L(px, y0, px, y0 - r.Q1 * k, "#d93025", 2.5) + L(x0, y0, px, y0 - r.Q1 * k, "#d93025", 1.5, "6 4") + T(px + 8, y0 - r.Q1 * k + 10, "Q antes " + f1(r.Q1) + " kvar (fp " + f2(r.fp1) + ")", { s: 10, c: "#d93025" });
+s += L(x0, y0, px, y0 - r.Q2 * k, "#1f9d55", 2) + T(px + 8, y0 - r.Q2 * k - 4, "Q depois " + f1(r.Q2) + " kvar (fp " + f2(r.fpFinal) + ")", { s: 10, c: "#1f9d55" });
+s += L(px - 14, y0 - r.Q1 * k, px - 14, y0 - r.Q2 * k, "#2d6cdf", 4) + T(px - 22, y0 - (r.Q1 + r.Q2) * k / 2, "banco " + r.banco + " kvar", { a: "end", s: 11, c: "#2d6cdf", b: 1 });
+return svg(W, H, s);
+}
+var EleAlimDesenho = { unifilar: unifilar, curva: curva, cena: cena, triangulo: triangulo };
+global.EleAlimDesenho = EleAlimDesenho;
+if (typeof module !== "undefined" && module.exports) module.exports = EleAlimDesenho;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elealimui.js ==== */
+try {
+(function (global) {
+"use strict";
+var CHAVE = "raerp:eletrica:";
+var TRANCADA = "Os cálculos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
+function E() { return global.EleAlim; }
+function D() { return global.EleAlimDesenho; }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.toast) global.UI.toast(t); } catch (e) { } }
+function liberada() { try { var Dd = global.BimDisciplinas; return !(Dd && typeof Dd.trancada === "function" && Dd.trancada("eletrica")); } catch (e) { return true; } }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f2(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function assinar(r, e) { if (r && r.ok && global.NativCalc) r.assinatura = global.NativCalc.assinatura(e); return r; }
+function destaques(lista) { return '<div class="nc-destaques">' + lista.map(function (x) { return "<div><b>" + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join("") + "</div>"; }
+var LEGENDA = '<p class="nc-nota">Cor do disjuntor e do cabo de saída: verde atende, laranja atende com ressalva ou pendência, vermelho não atende. Fases em vermelho, preto e roxo; neutro azul; terra verde.</p>';
+var FONTES = ["ABNT NBR 5410:2004 (cópia de consulta sem a Errata 1/2008 — conferir): Tabelas 33, 36, 38, 40, 42, 47 e 58; itens 5.3.4.1, 5.3.5.5, 6.2.7", "IEC 60228 (resistência dos condutores, por tabela de fabricante)", "NBR NM 60898 (faixas magnéticas B, C e D)"];
+var SISTEMAS = [["3FN", "Trifásico com neutro (3F+N)"], ["3F", "Trifásico sem neutro (3F)"], ["FF", "Bifásico (2F)"], ["FN", "Monofásico (F+N)"]];
+var USOS = [["forca", "Força / tomadas"], ["luz", "Iluminação"], ["motor", "Motor"], ["alimentador", "Alimentador de quadro"]];
+var UNS = [["kW", "kW"], ["cv", "cv (motor)"], ["kVA", "kVA"], ["A", "A"]];
+var CURVAS = [["B", "B (3 a 5 × In)"], ["C", "C (5 a 10 × In)"], ["D", "D (10 a 20 × In)"]];
+var ORIGENS = [["propria", "Transformador próprio (7 % de queda total)"], ["publica", "Rede pública (5 % de queda total)"]];
+var HARMS = [["nao", "Até 15 %"], ["h15", "De 15 a 33 % (neutro carregado)"], ["h33", "Acima de 33 %"]];
+function metodos() { var M = E() ? E().METODOS : {}; return Object.keys(M).map(function (k) { return [k, M[k]]; }); }
+function eMotor(v) { return v.uso === "motor"; }
+var CARGA = [
+{ k: "uso", rotulo: "Uso", tipo: "sel", opcoes: USOS, padrao: "forca", grupo: "Carga" },
+{ k: "pot", rotulo: "Potência (motor: no eixo)", tipo: "num", padrao: "", grupo: "Carga" },
+{ k: "potUn", rotulo: "Unidade", tipo: "sel", opcoes: UNS, padrao: "kW", grupo: "Carga" },
+{ k: "fp", rotulo: "Fator de potência", tipo: "num", padrao: "0,92", grupo: "Carga" },
+{ k: "rend", rotulo: "Rendimento do motor", tipo: "num", padrao: "0,9", grupo: "Carga", se: eMotor },
+{ k: "ipIn", rotulo: "Corrente de partida Ip/In", tipo: "num", padrao: "7", grupo: "Carga", se: eMotor, ajuda: "da placa do motor; com soft-starter ou inversor use o valor do equipamento" },
+{ k: "fd", rotulo: "Fator de demanda", tipo: "num", padrao: "1", grupo: "Carga" }];
+var INSTAL = [
+{ k: "sistema", rotulo: "Sistema", tipo: "sel", opcoes: SISTEMAS, padrao: "3FN", grupo: "Circuito" },
+{ k: "V", rotulo: "Tensão", un: "V", tipo: "num", padrao: "220", grupo: "Circuito", ajuda: "trifásico e bifásico: tensão de linha; monofásico: fase-neutro" },
+{ k: "ref", rotulo: "Método de instalação", tipo: "sel", opcoes: metodos, padrao: "B1", grupo: "Circuito" },
+{ k: "temp", rotulo: "Temperatura ambiente (enterrado: do solo)", un: "°C", tipo: "num", padrao: "30", grupo: "Circuito" },
+{ k: "harm", rotulo: "Terceira harmônica na corrente", tipo: "sel", opcoes: HARMS, padrao: "nao", grupo: "Circuito", se: function (v) { return v.sistema === "3FN"; }, ajuda: "LED, informática e inversores aumentam" },
+{ k: "nAgrup", rotulo: "Circuitos no mesmo eletroduto/bandeja", tipo: "num", padrao: "1", grupo: "Circuito" },
+{ k: "L", rotulo: "Comprimento", un: "m", tipo: "num", padrao: "20", grupo: "Circuito" },
+{ k: "quedaMax", rotulo: "Queda máxima neste trecho", un: "%", tipo: "num", padrao: "4", grupo: "Queda de tensão" },
+{ k: "quedaMontante", rotulo: "Queda já existente a montante", un: "%", tipo: "num", padrao: "0", grupo: "Queda de tensão" },
+{ k: "origem", rotulo: "Alimentação da instalação", tipo: "sel", opcoes: ORIGENS, padrao: "propria", grupo: "Queda de tensão" },
+{ k: "iccOrig", rotulo: "Curto-circuito na origem do circuito", un: "kA", tipo: "num", padrao: "", grupo: "Curto-circuito e proteção" },
+{ k: "icn", rotulo: "Capacidade de interrupção do disjuntor", un: "kA", tipo: "num", padrao: "", grupo: "Curto-circuito e proteção" },
+{ k: "curva", rotulo: "Curva do disjuntor", tipo: "sel", opcoes: CURVAS, padrao: "C", grupo: "Curto-circuito e proteção" },
+{ k: "i2t", rotulo: "Energia passante do disjuntor no curto", un: "A²s", tipo: "num", padrao: "", grupo: "Curto-circuito e proteção", ajuda: "I²t do catálogo" },
+{ k: "tTermico", rotulo: "Tempo de atuação (só fusível ou retardo)", un: "s", tipo: "num", padrao: "", grupo: "Curto-circuito e proteção", ajuda: "a partir de 0,1 s; vazio para disparo instantâneo" },
+{ k: "secao", rotulo: "Forçar seção (vazio = o programa escolhe)", un: "mm²", tipo: "num", padrao: "", grupo: "Curto-circuito e proteção" }];
+function memorialBase(titulo, r, figuras, secoes, quant) {
+return { titulo: titulo, secoes: secoes || [], figuras: figuras, tituloQuantidades: "Resumo", quantitativos: quant, fontes: FONTES };
+}
+function figurasCircuito(r) { return [{ titulo: "Diagrama unifilar", svg: D().unifilar(r) }, { titulo: "Curva tempo × corrente", svg: D().curva(r) }]; }
+var CIRCUITO = {
+id: "ele-alim", chave: CHAVE, titulo: "Circuito ou alimentador (baixa tensão)", dados: INSTAL, cargas: CARGA,
+entrada: function (v) { var e = {}; Object.keys(v).forEach(function (k) { e[k] = v[k]; }); return e; },
+calcular: function (e) { return assinar(E().calcular(e), e); },
+resumo: function (r) { return destaques([["Cabos", r.condutores], ["Disjuntor", r.In + " A"], ["Corrente de projeto", f2(r.Ib) + " A"], ["Queda no trecho", f2(r.dv) + " %"]]); },
+opcoes3d: [], legenda3d: function () { return LEGENDA; },
+cena: function (r) { return D().cena(r); }, figuras: figurasCircuito,
+docsTexto: "Memorial com premissas, verificações (norma e item), unifilar e curva do disjuntor com o cabo.",
+memorial: function (r) { return memorialBase("Circuito " + r.condutores, r, figurasCircuito(r), [], [["Cabos", r.condutores], ["Disjuntor", r.In + " A curva " + r.e.curva], ["Capacidade corrigida", f2(r.izc) + " A"], ["Queda acumulada", f2(r.dvTotal) + " %"]]); }
+};
+function lerLista(s) { try { var L = JSON.parse(s || "[]"); return Object.prototype.toString.call(L) === "[object Array]" ? L : []; } catch (e) { return []; } }
+var LISTA_ATUAL = [];
+var CAMPOS_ITEM = ["uso", "pot", "potUn", "fp", "rend", "ipIn", "fd", "sistema", "L", "ref", "temp", "nAgrup", "curva", "icn"];
+function cItem(k, rotulo, tipo, padrao, extra) { var c = { k: k, rotulo: rotulo, tipo: tipo, padrao: padrao, grupo: "Circuito a acrescentar" }; for (var x in extra || {}) c[x] = extra[x]; return c; }
+var ITENS = [
+{ k: "remover", rotulo: "Circuitos na lista", tipo: "sel", padrao: "", grupo: "Lista do quadro", se: function (v) { LISTA_ATUAL = lerLista(v.lista); return true; },
+opcoes: function () { return LISTA_ATUAL.length ? LISTA_ATUAL.map(function (x, i) { return [String(i), (i + 1) + ". " + x.nome + " — " + x.pot + " " + x.potUn + " " + x.sistema + ", " + x.L + " m"]; }) : [["", "nenhum circuito ainda"]]; } },
+{ k: "lista", rotulo: "lista", tipo: "txt", padrao: "", se: function () { return false; } },
+cItem("nome", "Nome", "txt", ""), cItem("uso", "Uso", "sel", "forca", { opcoes: USOS }), cItem("sistema", "Sistema", "sel", "3FN", { opcoes: SISTEMAS }),
+cItem("pot", "Potência", "num", ""), cItem("potUn", "Unidade", "sel", "kW", { opcoes: UNS }), cItem("fp", "Fator de potência", "num", "0,92"),
+cItem("rend", "Rendimento do motor", "num", "0,9", { se: eMotor }), cItem("ipIn", "Ip/In", "num", "7", { se: eMotor }), cItem("fd", "Fator de demanda", "num", "1"),
+cItem("L", "Comprimento", "num", "20", { un: "m" }), cItem("ref", "Método", "sel", "B1", { opcoes: metodos }), cItem("temp", "Temperatura", "num", "30", { un: "°C" }),
+cItem("nAgrup", "Circuitos agrupados", "num", "1"), cItem("curva", "Curva", "sel", "C", { opcoes: CURVAS }), cItem("icn", "Capacidade de interrupção", "num", "", { un: "kA" })];
+var QUADRO_DADOS = [
+{ k: "V", rotulo: "Tensão de linha", un: "V", tipo: "num", padrao: "220", grupo: "Quadro" },
+{ k: "origem", rotulo: "Alimentação", tipo: "sel", opcoes: ORIGENS, padrao: "propria", grupo: "Quadro" },
+{ k: "iccOrig", rotulo: "Curto-circuito na origem do alimentador", un: "kA", tipo: "num", padrao: "", grupo: "Quadro" },
+{ k: "fdGeral", rotulo: "Fator de demanda geral do quadro", tipo: "num", padrao: "1", grupo: "Quadro" },
+{ k: "aL", rotulo: "Comprimento do alimentador", un: "m", tipo: "num", padrao: "30", grupo: "Alimentador do quadro" },
+{ k: "aref", rotulo: "Método de instalação", tipo: "sel", opcoes: metodos, padrao: "B1", grupo: "Alimentador do quadro" },
+{ k: "atemp", rotulo: "Temperatura", un: "°C", tipo: "num", padrao: "30", grupo: "Alimentador do quadro" },
+{ k: "aharm", rotulo: "Terceira harmônica na corrente", tipo: "sel", opcoes: HARMS, padrao: "nao", grupo: "Alimentador do quadro", ajuda: "LED, informática e inversores aumentam" },
+{ k: "aquedaMax", rotulo: "Queda máxima no alimentador", un: "%", tipo: "num", padrao: "2", grupo: "Alimentador do quadro" },
+{ k: "aicn", rotulo: "Capacidade de interrupção do geral", un: "kA", tipo: "num", padrao: "", grupo: "Alimentador do quadro" },
+{ k: "ai2t", rotulo: "Energia passante do geral no curto", un: "A²s", tipo: "num", padrao: "", grupo: "Alimentador do quadro", ajuda: "I²t do catálogo" },
+{ k: "i2t", rotulo: "Energia passante dos disjuntores dos circuitos", un: "A²s", tipo: "num", padrao: "", grupo: "Quadro", ajuda: "I²t do catálogo" }];
+var QUADRO = {
+id: "ele-quadro-alim", chave: CHAVE, titulo: "Quadro de cargas com alimentadores", dados: QUADRO_DADOS, cargas: ITENS,
+acoesCargas: [
+{ rotulo: "Acrescentar à lista", fn: function (v) {
+var it = { nome: String(v.nome || "").trim() }; CAMPOS_ITEM.forEach(function (k) { it[k] = v[k]; });
+var L = lerLista(v.lista); if (!it.nome) it.nome = "Circuito " + (L.length + 1);
+it.V = ""; var ti = {}; Object.keys(it).forEach(function (k) { ti[k] = it[k]; }); ti.V = it.sistema === "FN" ? 127 : 220;
+var t = E().calcular(ti);
+if (!t.ok) return { erro: t.motivo };
+L.push(it); return { valores: { lista: JSON.stringify(L), nome: "", pot: "" }, msg: it.nome + " entrou na lista (" + L.length + " circuitos)." };
+} },
+{ rotulo: "Tirar o escolhido", fn: function (v) { var L = lerLista(v.lista), i = Number(v.remover); if (v.remover === "" || !(i >= 0 && i < L.length)) i = 0; if (!L.length) return { erro: "A lista está vazia." }; var x = L.splice(i, 1)[0]; return { valores: { lista: JSON.stringify(L), remover: "" }, msg: x.nome + " saiu da lista." }; } }],
+entrada: function (v) {
+return { V: v.V, origem: v.origem, iccOrig: v.iccOrig, fdGeral: v.fdGeral, i2t: v.i2t, alim: { L: v.aL, ref: v.aref, temp: v.atemp, harm: v.aharm, quedaMax: v.aquedaMax, icn: v.aicn, i2t: v.ai2t },
+itens: lerLista(v.lista).map(function (it) { var o = {}; Object.keys(it).forEach(function (k) { if (k !== "V") o[k] = it[k]; }); return o; }) };
+},
+calcular: function (e) { return assinar(E().quadro(e), e); },
+resumo: function (r) {
+return destaques([["Demanda do alimentador", f2(r.demanda_kVA) + " kVA"], ["Alimentador", r.alimentador.condutores], ["Disjuntor geral", r.alimentador.In + " A"], ["Curto no quadro", r.iccQuadro == null ? "não informado" : f2(r.iccQuadro) + " kA"]]) +
+'<table class="nc-tab"><thead><tr><th>Circuito</th><th>Cabos</th><th>Disj.</th><th>ΔV total</th></tr></thead><tbody>' + r.itens.map(function (x) { return x.r.ok ? "<tr><td>" + esc(x.nome) + " <small>" + esc(x.fases) + "</small></td><td>" + esc(x.r.condutores) + "</td><td>" + x.r.In + " A</td><td>" + f2(x.r.dvTotal) + " %</td></tr>" : "<tr><td>" + esc(x.nome) + '</td><td colspan="3">' + esc(x.r.motivo) + "</td></tr>"; }).join("") + "</tbody></table>";
+},
+opcoes3d: [], legenda3d: function () { return LEGENDA; },
+cena: function (r) { return D().cena(r); }, figuras: function (r) { return [{ titulo: "Diagrama unifilar", svg: D().unifilar(r) }]; },
+docsTexto: "Memorial com a tabela de cargas, verificações do alimentador e de cada circuito e o unifilar.",
+memorial: function (r) {
+var tab = '<table class="t"><thead><tr><th>Circuito</th><th>Fases</th><th>Carga (kVA)</th><th>Cabos</th><th>Disjuntor</th><th>ΔV total (%)</th></tr></thead><tbody>' +
+r.itens.map(function (x) { return "<tr><td>" + esc(x.nome) + "</td><td>" + esc(x.fases) + "</td><td>" + (x.r.ok ? f2(x.r.S_kVA) : "-") + "</td><td>" + esc(x.r.ok ? x.r.condutores : x.r.motivo) + "</td><td>" + (x.r.ok ? x.r.In + " A " + x.r.e.curva : "-") + "</td><td>" + (x.r.ok ? f2(x.r.dvTotal) : "-") + "</td></tr>"; }).join("") + "</tbody></table>";
+return memorialBase("Quadro de cargas com alimentadores", r, [{ titulo: "Diagrama unifilar", svg: D().unifilar(r) }], [{ titulo: "Quadro de cargas", html: tab }], [["Demanda", f2(r.demanda_kVA) + " kVA"], ["Alimentador", r.alimentador.condutores + " — " + r.alimentador.In + " A"]]);
+}
+};
+function estado() { var B = global.BIM, Ed = global.BimEdit; if (!B || !B.editarOps || !Ed) return null; try { return Ed.aplicar(B.editarOps()); } catch (e) { return null; } }
+function analiseModelo() {
+var st = estado(), EC = global.EleCircuitos, B = global.BIM; if (!EC) return { ok: false, motivo: "Motor de circuitos não carregado." };
+if (!st) return { ok: false, motivo: "Abra o projeto no 3D do BIM." };
+var av = B && B.familiaAvaliar ? function (f, t, i) { return B.familiaAvaliar(f, t, i); } : null;
+var obra = ""; try { obra = String((global.Gestao && global.Gestao._bimSel) || ""); } catch (e) { obra = ""; }
+try { return EC.analisar({ estado: st, avaliarFam: av, criterios: EC.criteriosGravados ? EC.criteriosGravados(obra) : {} }); }
+catch (e2) { return { ok: false, motivo: "Não consegui analisar os circuitos do modelo: " + (e2 && e2.message || e2) }; }
+}
+var CURTO = {
+id: "ele-curto", chave: CHAVE, titulo: "Curto-circuito do quadro do modelo", abas: ["dados", "resultados", "simulacao", "docs"],
+dados: [
+{ k: "iccEntrada", rotulo: "Curto-circuito no ponto de entrega", un: "kA", tipo: "num", padrao: "", grupo: "Rede", ajuda: "a concessionária informa" },
+{ k: "icnGeral", rotulo: "Capacidade de interrupção do disjuntor geral", un: "kA", tipo: "num", padrao: "", grupo: "Disjuntores" },
+{ k: "icn", rotulo: "Capacidade de interrupção dos circuitos", un: "kA", tipo: "num", padrao: "3", grupo: "Disjuntores" },
+{ k: "curva", rotulo: "Curva dos disjuntores dos circuitos", tipo: "sel", opcoes: CURVAS, padrao: "C", grupo: "Disjuntores" },
+{ k: "i2tGeral", rotulo: "Energia passante do geral no curto", un: "A²s", tipo: "num", padrao: "", grupo: "Disjuntores", ajuda: "I²t do catálogo" },
+{ k: "i2t", rotulo: "Energia passante dos circuitos no curto", un: "A²s", tipo: "num", padrao: "", grupo: "Disjuntores", ajuda: "I²t do catálogo" },
+{ k: "tTermico", rotulo: "Tempo de atuação (só fusível ou retardo)", un: "s", tipo: "num", padrao: "", grupo: "Disjuntores", ajuda: "a partir de 0,1 s; vazio para disparo instantâneo" }], cargas: [],
+entrada: function (v) { var e = {}; Object.keys(v).forEach(function (k) { e[k] = v[k]; }); return e; },
+calcular: function (e) { var o = { analise: analiseModelo() }; Object.keys(e).forEach(function (k) { o[k] = e[k]; }); return assinar(E().conferirModelo(o), e); },
+resumo: function (r) { return destaques([["Curto no quadro", f2(r.iccQuadro) + " kA"], ["Circuitos conferidos", String(r.linhas.length)], ["Sem disparo magnético no fim", String(r.linhas.filter(function (l) { return !l.ok; }).length)]]); },
+opcoes3d: [], legenda3d: function () { return LEGENDA; },
+cena: function (r) {
+return D().cena({ itens: r.linhas.map(function (l) { return { nome: l.id + " " + l.nome, r: { ok: true, e: { sistema: "FN" }, secao: l.secao, nCabos: 1, cor: l.ok ? "#1f9d55" : "#e67e22" } }; }), alimentador: { secao: 16, cor: "#34495e" } });
+},
+memorial: function (r) {
+var tab = '<table class="t"><thead><tr><th>Circuito</th><th>Seção</th><th>Disjuntor</th><th>Comprimento (m)</th><th>Icc mín. no fim (A)</th></tr></thead><tbody>' + r.linhas.map(function (l) { return "<tr><td>" + esc(l.id + " " + l.nome) + "</td><td>" + l.secao + " mm²</td><td>" + l.In + " A " + r.curva + "</td><td>" + f2(l.L) + "</td><td>" + Math.round(l.iccMin * 1000) + "</td></tr>"; }).join("") + "</tbody></table>";
+return memorialBase("Curto-circuito dos circuitos", r, [], [{ titulo: "Circuitos", html: tab }], [["Curto no quadro", f2(r.iccQuadro) + " kA"]]);
+}
+};
+var FP = {
+id: "ele-capacitor", chave: CHAVE, titulo: "Correção do fator de potência", abas: ["dados", "resultados", "detalhe", "docs"],
+dados: [
+{ k: "P", rotulo: "Potência ativa", un: "kW", tipo: "num", padrao: "", grupo: "Instalação" },
+{ k: "fp1", rotulo: "Fator de potência atual", tipo: "num", padrao: "", grupo: "Instalação", ajuda: "da conta de energia ou medição" },
+{ k: "fpAlvo", rotulo: "Fator de potência desejado", tipo: "num", padrao: "0,95", grupo: "Instalação" },
+{ k: "V", rotulo: "Tensão de linha", un: "V", tipo: "num", padrao: "380", grupo: "Instalação" },
+{ k: "trafo", rotulo: "Transformador", un: "kVA", tipo: "num", padrao: "", grupo: "Ressonância" },
+{ k: "z", rotulo: "Impedância do transformador", un: "%", tipo: "num", padrao: "", grupo: "Ressonância" }], cargas: [],
+entrada: function (v) { var e = {}; Object.keys(v).forEach(function (k) { e[k] = v[k]; }); return e; },
+calcular: function (e) { return assinar(E().capacitor(e), e); },
+resumo: function (r) { return destaques([["Banco", r.banco + " kvar"], ["fp obtido", f2(r.fpFinal)], ["Corrente do banco", f2(r.Ic) + " A"], ["Ordem de ressonância", r.ressonancia == null ? "-" : f2(r.ressonancia)]]); },
+figuras: function (r) { return [{ titulo: "Triângulo de potências", svg: D().triangulo(r) }]; },
+memorial: function (r) { return memorialBase("Correção do fator de potência", r, [{ titulo: "Triângulo de potências", svg: D().triangulo(r) }], [], [["Banco", r.banco + " kvar"], ["Disjuntor", r.In ? r.In + " A" : "-"]]); }
+};
+function abrir(f) {
+if (!liberada()) { status(TRANCADA); return null; }
+return global.NativCalcUI ? global.NativCalcUI.abrir(f) : null;
+}
+function registrar(reg) {
+var R = global.BimRibbon; if (!R || !reg || !global.EleAlim) return false;
+R.acrescentar("instalacoes", "Instalações", "Força e média tensão", [
+{ id: "ele-alim", rotulo: "Circuito e\nalimentador", icone: "calculadora", grande: true, dica: "Dimensiona um circuito ou alimentador de baixa tensão (comércio, indústria, motor): seção, disjuntor, queda de tensão, curto-circuito, cabos em paralelo, unifilar, curva e memorial." },
+{ id: "ele-quadro-alim", rotulo: "Quadro de\ncargas", icone: "quadro-eletrico", grande: true, dica: "Quadro com vários alimentadores: divide as fases, dimensiona cada circuito e o alimentador, soma a queda de tensão e leva o curto-circuito até o quadro, com unifilar, 3D e memorial." },
+{ id: "ele-curto", rotulo: "Curto-circuito\ndo quadro", icone: "raio", grande: true, dica: "Confere os circuitos já dimensionados no modelo: capacidade de interrupção dos disjuntores, seção para o curto e disparo magnético no fim de cada circuito." },
+{ id: "ele-capacitor", rotulo: "Fator de\npotência", icone: "calculadora", grande: true, dica: "Banco de capacitores: potência reativa, banco comercial, proteção e ressonância com o transformador." }]);
+reg["ele-alim"] = function () { abrir(CIRCUITO); return true; };
+reg["ele-quadro-alim"] = function () { abrir(QUADRO); return true; };
+reg["ele-curto"] = function () { abrir(CURTO); return true; };
+reg["ele-capacitor"] = function () { abrir(FP); return true; };
+return true;
+}
+var EleAlimUI = { registrar: registrar, abrir: abrir, CIRCUITO: CIRCUITO, QUADRO: QUADRO, CURTO: CURTO, FP: FP, liberada: liberada };
+global.EleAlimUI = EleAlimUI;
+if (typeof module !== "undefined" && module.exports) module.exports = EleAlimUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elesub.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function num(v, d) { var n = typeof v === "string" ? Number(v.trim().replace(",", ".")) : Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
+function r2(v) { return Math.round(v * 100) / 100; }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function f0(v) { return String(Math.round(v)); }
+var RAIZ3 = Math.sqrt(3);
+var KVA = [15, 30, 45, 75, 112.5, 150, 225, 300, 500, 750, 1000, 1500, 2000, 2500];
+var CELESC = {
+"15": { 30: [3.5, 560], 45: [3.5, 760], 75: [3.5, 1125], 112.5: [3.5, 1525], 150: [3.5, 1880], 225: [4.5, 2630], 300: [4.5, 3275] },
+"24.2": { 30: [4.0, 590], 45: [4.0, 815], 75: [4.0, 1200], 112.5: [4.0, 1595], 150: [4.0, 2010], 225: [5.0, 2770], 300: [5.0, 3440] },
+"36.2": { 30: [4.0, 630], 45: [4.0, 875], 75: [4.0, 1285], 112.5: [4.0, 1665], 150: [4.0, 2145] }
+};
+function classe(kv) { return kv <= 15 ? "15" : (kv <= 24.2 ? "24.2" : (kv <= 36.2 ? "36.2" : null)); }
+function dadosTrafo(S, kv) { var c = CELESC[classe(kv)]; return c && c[S] ? { z: c[S][0], perdas: c[S][1] } : null; }
+var CURVAS = { NI: { k: 0.14, a: 0.02, nome: "normal inversa" }, MI: { k: 13.5, a: 1, nome: "muito inversa" }, EI: { k: 80, a: 2, nome: "extremamente inversa" }, TL: { k: 120, a: 1, nome: "tempo longo inversa" } };
+function tempoRele(curva, I, Ip, tms) {
+var c = CURVAS[curva] || CURVAS.MI, m = I / Ip;
+if (!(m > 1)) return Infinity;
+return tms * c.k / (Math.pow(m, c.a) - 1);
+}
+function tmsPara(curva, I, Ip, t) { var c = CURVAS[curva] || CURVAS.MI, m = I / Ip; return m > 1 ? t * (Math.pow(m, c.a) - 1) / c.k : null; }
+function ansi(S, z) {
+var mult = 100 / z;
+return { mult: mult, t: S <= 500 ? 1250 / (mult * mult) : 2 };
+}
+var TC = [10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200];
+var BT = [40, 50, 63, 70, 80, 100, 125, 160, 200, 225, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6300];
+var C_MAX = 1.05, T_DISJ = 0.10;
+var K_MT = { "Cu": 143, "Al": 94 };
+var PADRAO = { fp: 0.92, crescimento: 20, carregMax: 100, V1: 13.8, V2: 380, trafoKVA: "auto", z: "", Scc: null, tipo: "abrigada", protecao: "auto",
+inrushK: 10, inrushT: 0.1, curva: "MI", curvaN: "MI", ventH: 1.5, cabo: "", caboMat: "Cu", caboIz: null, tCabo: 0.5 };
+function calcular(entrada) {
+var NativCalc = NC(), e = {};
+Object.keys(PADRAO).forEach(function (k) { e[k] = PADRAO[k]; });
+Object.keys(entrada || {}).forEach(function (k) { if (entrada[k] !== "" && entrada[k] != null) e[k] = entrada[k]; });
+var dem = num(e.dem, null), fp = num(e.fp, 0.92), g = num(e.crescimento, 0), V1 = num(e.V1, null), V2 = num(e.V2, null), Scc = num(e.Scc, null);
+if (!(dem > 0)) return NativCalc.invalido("ele-sub", "Informe a demanda prevista (kW).");
+if (!(fp > 0 && fp <= 1)) return NativCalc.invalido("ele-sub", "Fator de potência deve estar entre 0 e 1.");
+if (!(V1 > 1 && V1 <= 36.2)) return NativCalc.invalido("ele-sub", "Tensão de média entre 1 e 36,2 kV.");
+if (!(V2 >= 110 && V2 <= 1000)) return NativCalc.invalido("ele-sub", "Tensão do secundário entre 110 e 1000 V (tensão de linha).");
+var Sdem = dem / fp * (1 + g / 100), carreg = num(e.carregMax, 100) / 100;
+if (!(carreg > 0 && carreg <= 1.5)) return NativCalc.invalido("ele-sub", "Carregamento máximo entre 1 e 150 %.");
+var S = e.trafoKVA === "auto" ? null : num(e.trafoKVA, null);
+if (S == null) { for (var i = 0; i < KVA.length; i++) if (KVA[i] >= Sdem / carreg - 1e-9) { S = KVA[i]; break; } }
+if (S == null) return NativCalc.invalido("ele-sub", "Demanda acima de 2500 kVA: dividir em mais de um transformador.");
+var R = NativCalc.novo("ele-sub");
+var dt = dadosTrafo(S, V1), z = num(e.z, null), perdas = num(e.perdas, null), zFonte = "placa (informada)";
+if (z == null && dt) { z = dt.z; zFonte = "Celesc E-313.0019 (valor de referência — conferir a placa)"; }
+if (perdas == null && dt) perdas = dt.perdas;
+if (!(z > 0 && z < 15)) return NativCalc.invalido("ele-sub", "Informe a impedância Z% do transformador de " + S + " kVA (dado de placa).");
+var I1 = S / (RAIZ3 * V1), I2 = S * 1000 / (RAIZ3 * V2), Idem = Sdem / (RAIZ3 * V1);
+R.ver("Transformador ≥ demanda prevista", r2(Sdem), r2(S * carreg), "kVA", { norma: "critério de projeto", obs: "carregamento máximo de " + f0(carreg * 100) + " % de " + S + " kVA" });
+if (S > Sdem * 2.5 && S > 45) R.ver("Transformador sem folga excessiva", S, r2(Sdem * 2.5), "kVA", { soAviso: true, obs: "transformador muito grande para a demanda: perdas em vazio maiores" });
+if (dem <= 75) R.aviso("Demanda de " + f2(dem) + " kW: em muitas concessionárias até 75 kW o atendimento é em baixa tensão — confirmar a norma local antes de projetar a subestação.");
+var v2 = V2, Zt = z / 100 * v2 * v2 / (S * 1000), Zr = Scc > 0 ? C_MAX * v2 * v2 / (Scc * 1e6) : 0;
+var Icc2 = C_MAX * v2 / (RAIZ3 * (Zt + Zr));
+var Icc2p = Icc2 * V2 / (V1 * 1000);
+var Icc1 = Scc > 0 ? Scc * 1000 / (RAIZ3 * V1) : null;
+if (!(Scc > 0)) R.pendencia("Potência de curto-circuito na média tensão não informada (a concessionária fornece): o curto do secundário foi calculado com rede infinita (lado conservador) e o curto da média não foi conferido.");
+var an = ansi(S, z), Iansi = an.mult * I1, Iinr = num(e.inrushK, 10) * I1, tInr = num(e.inrushT, 0.1);
+var protecao = e.protecao === "auto" ? (S > 300 ? "disjuntor" : "fusivel") : e.protecao;
+if (protecao === "fusivel") R.ver("Proteção por fusível permitida pela potência", S, 300, "kVA", { norma: "NBR 14039", item: "5.3.1", obs: "chave seccionadora com fusível só até 300 kVA, com disjuntor geral na baixa tensão" });
+else R.premissa("Proteção geral", "disjuntor de média com relés secundários 50/51 e 50N/51N", "NBR 14039 5.3.1");
+var rele = null, aj = null;
+if (protecao === "disjuntor") {
+var ip51 = num(e.ip51, null) || r2(1.25 * I1);
+var i50Sug = Math.ceil(1.2 * Math.max(Icc2p, Iinr));
+var i50 = num(e.i50, null) || i50Sug;
+var curva = CURVAS[e.curva] ? e.curva : "MI";
+var tmsSug = tmsPara(curva, Icc2p, ip51, 0.4), tmsAnsi = tmsPara(curva, 0.58 * Iansi, ip51, 0.7 * an.t);
+if (tmsSug != null && tmsAnsi != null) tmsSug = Math.min(tmsSug, tmsAnsi);
+tmsSug = tmsSug != null ? Math.max(0.05, Math.floor(tmsSug * 100) / 100) : 0.1;
+var tms = num(e.tms, null) || tmsSug;
+var curvaN = CURVAS[e.curvaN] ? e.curvaN : "MI";
+var ip51n = num(e.ip51n, null) || r2(0.25 * ip51), tmsn = num(e.tmsn, null) || 0.1, i50n = num(e.i50n, null) || r2(4 * ip51n);
+aj = { curva: curva, ip51: ip51, tms: tms, i50: i50, curvaN: curvaN, ip51n: ip51n, tmsn: tmsn, i50n: i50n, sugerido: { tms: tmsSug, i50: i50Sug } };
+var t51 = function (I) { return I >= i50 ? 0.05 : tempoRele(curva, I, ip51, tms); };
+var t51n = function (I) { return I >= i50n ? 0.05 : tempoRele(curvaN, I, ip51n, tmsn); };
+rele = { t51: t51, t51n: t51n };
+R.ver("51: partida acima da corrente de demanda", r2(1.05 * Idem), ip51, "A", { norma: "critério de proteção", obs: "o relé não pode atuar em carga" });
+R.ver("51: atua abaixo do ponto ANSI (falta trifásica)", r2(t51(Iansi) + T_DISJ), r2(an.t), "s", { norma: "IEEE C57.109", obs: f0(Iansi) + " A no primário; relé + 0,10 s de abertura do disjuntor" });
+R.ver("51: protege o transformador na falta fase-terra do secundário (58 %)", r2(t51(0.58 * Iansi) + T_DISJ), r2(an.t), "s", { norma: "IEEE C57.109", obs: f0(0.58 * Iansi) + " A no primário (Δ-estrela); relé + 0,10 s de abertura do disjuntor" });
+R.ver("51: não desarma na magnetização", tInr, r2(t51(Iinr)) === Infinity ? 1000 : r2(t51(Iinr)), "s", { norma: "IEC 60255", obs: f0(Iinr) + " A por " + f2(tInr) + " s: o relé tem de demorar mais" });
+R.ver("50: acima da magnetização", r2(Iinr), i50, "A", { norma: "critério de proteção" });
+R.ver("50: não atua na falta do secundário", r2(Icc2p), i50, "A", { norma: "seletividade", obs: "a falta na baixa é do disjuntor geral BT" });
+if (Icc1) R.ver("50: atua no curto da média", i50, r2(0.8 * Icc1), "A", { norma: "critério de proteção", obs: "curto na média " + f0(Icc1) + " A" });
+R.ver("51N: partida abaixo da fase", ip51n, r2(0.5 * ip51), "A", { norma: "critério de proteção", obs: "usual de 10 a 33 % da partida de fase" });
+var icc0 = num(e.Icc0, null);
+if (icc0 > 0) {
+R.ver("50N/51N: partida abaixo do curto fase-terra mínimo", ip51n, r2(0.5 * icc0), "A", { norma: "critério de proteção", obs: "metade do curto fase-terra mínimo informado (" + f0(icc0) + " A)" });
+R.ver("50N: atua no curto fase-terra mínimo", i50n, r2(0.8 * icc0), "A", { norma: "critério de proteção", soAviso: true, obs: "se não alcançar, a falta é do 51N em " + (t51n(icc0) === Infinity ? "tempo indefinido" : f2(t51n(icc0)) + " s") });
+} else R.pendencia("Curto fase-terra mínimo na média não informado (a concessionária fornece): a atuação do 50N/51N não foi conferida.");
+var iCon = num(e.concIp, null), tCon = num(e.concTms, null);
+if (iCon > 0 && tCon > 0) {
+var cc = CURVAS[e.concCurva] ? e.concCurva : "MI";
+[Icc2p, Icc1].forEach(function (I, k) {
+if (!I) return;
+var tu = tempoRele(cc, I, iCon, tCon), td = t51(I);
+if (tu === Infinity) return;
+R.ver("Seletividade com a concessionária (" + (k ? "curto na média" : "falta no secundário") + ")", r2(td + 0.3), r2(tu), "s", { norma: "critério: 0,3 s de intervalo de coordenação", obs: "relé a montante " + CURVAS[cc].nome + ", " + f2(iCon) + " A, TMS " + f2(tCon) });
+});
+} else R.pendencia("Ajustes do relé da concessionária não informados: seletividade a montante não conferida.");
+R.premissa("Ajustes 50/51", "51: " + CURVAS[curva].nome + ", partida " + f2(ip51) + " A, TMS " + f2(tms) + "; 50: " + f0(i50) + " A" + (num(e.tms, null) ? "" : " (ajuste sugerido)"), "IEC 60255");
+R.premissa("Ajustes 50N/51N", "51N: " + CURVAS[curvaN].nome + ", partida " + f2(ip51n) + " A, TMS " + f2(tmsn) + "; 50N: " + f2(i50n) + " A (valores de partida — confirmar com a concessionária)", "");
+} else {
+R.premissa("Proteção geral", "chave seccionadora (ou chave-fusível no poste) com fusíveis de média e disjuntor geral na baixa", "NBR 14039 5.3.1");
+R.pendencia("Elo/fusível de média: escolher pela tabela da concessionária ou do fabricante e conferir a curva contra a magnetização (" + f0(Iinr) + " A, " + f2(tInr) + " s) e o ponto ANSI (" + f0(Iansi) + " A, " + f2(an.t) + " s).");
+}
+var rtc = null;
+if (protecao === "disjuntor") {
+var iccTC = Icc1 || Icc2p, min = Math.max(1.2 * I1, iccTC / 20);
+var prim = num(e.tcPrim, null);
+if (!prim) for (var j = 0; j < TC.length; j++) if (TC[j] >= min - 1e-9) { prim = TC[j]; break; }
+rtc = { prim: prim || null, sec: 5 };
+R.ver("TC: corrente primária ≥ 1,2 × nominal", r2(1.2 * I1), prim || 0, "A", { norma: "critério de proteção" });
+if (Icc1) R.ver("TC: não satura no curto (fator de sobrecorrente 20)", r2(iccTC), 20 * (prim || 0), "A", { norma: "TC 10P20", obs: "confirmar a classe de exatidão e a carga do secundário" });
+else R.pendencia("TC: saturação no curto da média não conferida sem a potência de curto-circuito; o TC escolhido só cobre a falta na baixa.");
+}
+if (aj && rtc && rtc.prim) {
+var s51 = aj.ip51 * 5 / rtc.prim, s51n = aj.ip51n * 5 / rtc.prim;
+if (s51 < 0.5 || s51n < 0.25) R.aviso("Partida no secundário do TC muito baixa (51: " + f2(s51) + " A; 51N: " + f2(s51n) + " A): conferir se o relé alcança esse ajuste; se não, TC de relação menor com classe que não sature no curto.");
+}
+var sec = num(e.cabo, null), K = K_MT[e.caboMat] || 143, tCabo = num(e.tCabo, 0.5);
+var iCurtoCabo = Icc1 || null, sMin = iCurtoCabo ? iCurtoCabo * Math.sqrt(tCabo) / K : null;
+if (sec > 0) {
+if (sMin != null) R.ver("Cabo de média: seção para o curto-circuito", r2(sMin), sec, "mm²", { norma: "I·√t / K (K = " + K + ")", obs: f0(iCurtoCabo) + " A por " + f2(tCabo) + " s" });
+else R.pendencia("Cabo de média: seção pelo curto não conferida sem a potência de curto-circuito.");
+var izMT = num(e.caboIz, null);
+if (izMT > 0) R.ver("Cabo de média: capacidade de condução", r2(I1), izMT, "A", { norma: "catálogo do fabricante (Iz informado)" });
+else R.pendencia("Informe a capacidade de condução do cabo de média (catálogo, no método instalado).");
+} else R.pendencia("Cabo de média não informado" + (sMin != null ? ": mínimo " + f2(sMin) + " mm² pelo curto (" + e.caboMat + " XLPE/EPR)." : "."));
+var InBT = null; for (var b = 0; b < BT.length; b++) if (BT[b] >= I2 - 1e-9) { InBT = BT[b]; break; }
+R.premissa("Disjuntor geral de baixa", (InBT || "?") + " A; capacidade de interrupção ≥ " + f2(Icc2 / 1000) + " kA; ajuste térmico até " + f2(I2) + " A para proteger o transformador da sobrecarga", "IEC 60947-2");
+R.aviso("Motores ligados no curto alimentam a falta por alguns ciclos (da ordem de 3 a 5 vezes a corrente nominal deles) e não entram no curto da baixa: com muitos motores, somar ao escolher o disjuntor geral BT.");
+if (num(e.icnBT, null) > 0) R.ver("Disjuntor geral BT: capacidade de interrupção", r2(Icc2 / 1000), num(e.icnBT, 0), "kA", { norma: "NBR 5410", item: "5.3.5.5.1" });
+else R.pendencia("Informe a capacidade de interrupção do disjuntor geral BT (exigido ≥ " + f2(Icc2 / 1000) + " kA).");
+var vent = null;
+if (e.tipo === "abrigada") {
+var H = num(e.ventH, 1.5);
+if (perdas > 0 && H > 0) {
+var Ain = 1.8e-4 * perdas / Math.sqrt(H);
+vent = { entrada: Ain, saida: 1.1 * Ain, H: H, perdas: perdas };
+R.premissa("Ventilação natural da cabine", "entrada " + f2(Ain) + " m², saída " + f2(1.1 * Ain) + " m² (áreas livres), desnível " + f2(H) + " m, perdas " + f0(perdas) + " W", "A = 1,8·10⁻⁴·P/√H");
+} else R.pendencia("Perdas do transformador não informadas: ventilação da cabine não calculada.");
+}
+R.premissa("Demanda", f2(dem) + " kW / fp " + f2(fp) + " × (1 + " + f0(g) + " %) = " + f2(Sdem) + " kVA", "");
+R.premissa("Transformador", S + " kVA, " + f2(V1) + " kV / " + f0(V2) + " V, Δ-estrela, Z " + f2(z) + " %", zFonte);
+R.premissa("Correntes nominais", "primário " + f2(I1) + " A; secundário " + f2(I2) + " A", "");
+R.premissa("Curto-circuito", "secundário " + f2(Icc2 / 1000) + " kA (" + f0(Icc2p) + " A no primário)" + (Icc1 ? "; média " + f2(Icc1 / 1000) + " kA" : ""), "rede + impedância do transformador (soma em módulo); fator de tensão 1,05 (IEC 60909-0)");
+R.premissa("Ponto ANSI e magnetização", f0(Iansi) + " A por " + f2(an.t) + " s; magnetização " + f0(Iinr) + " A por " + f2(tInr) + " s", "IEEE C57.109");
+R.aviso("Aterramento da subestação: calcular a malha na ferramenta \"Malha de aterramento\".");
+return R.fechar({ assinatura: NativCalc.assinatura(e), e: e, S: S, Sdem: Sdem, V1: V1, V2: V2, z: z, I1: I1, I2: I2, Icc2: Icc2, Icc2p: Icc2p, Icc1: Icc1, Iansi: Iansi, tAnsi: an.t, Iinr: Iinr, tInr: tInr,
+protecao: protecao, ajustes: aj, tc: rtc, caboMin: sMin, InBT: InBT, vent: vent, perdas: perdas, tipo: e.tipo, cabo: sec, inrushK: num(e.inrushK, 10) });
+}
+var EleSub = { calcular: calcular, tempoRele: tempoRele, tmsPara: tmsPara, ansi: ansi, dadosTrafo: dadosTrafo, KVA: KVA, CURVAS: CURVAS, TC: TC, PADRAO: PADRAO };
+global.EleSub = EleSub;
+if (typeof module !== "undefined" && module.exports) module.exports = EleSub;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elesubdesenho.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function f0(v) { return String(Math.round(v)); }
+function T(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 11) + '" text-anchor="' + (o.a || "start") + '" fill="' + (o.c || "#1d2733") + '"' + (o.b ? ' font-weight="bold"' : "") + ">" + esc(s) + "</text>"; }
+function L(x1, y1, x2, y2, c, w, d) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (c || "#1d2733") + '" stroke-width="' + (w || 1.5) + '"' + (d ? ' stroke-dasharray="' + d + '"' : "") + "/>"; }
+function svg(w, h, corpo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" width="100%" style="max-width:' + w + 'px;background:#fff;font-family:Arial,Helvetica,sans-serif">' + corpo + "</svg>"; }
+function coordenograma(r) {
+var ES = dep("EleSub", "./elesub.js"), a = r.ajustes, W = 620, H = 470, ml = 52, mr = 14, mt = 28, mb = 62;
+var imax = Math.max(r.Iinr, r.Iansi, r.Icc2p, r.Icc1 || 0, a ? a.i50 : 0) * 2.2, imin = Math.max(1, (a ? Math.min(a.ip51, a.ip51n) : r.I1) * 0.6), tmin = 0.02, tmax = 1000;
+function X(i) { return ml + Math.log(i / imin) / Math.log(imax / imin) * (W - ml - mr); }
+function Y(t) { return mt + (1 - Math.log(t / tmin) / Math.log(tmax / tmin)) * (H - mt - mb); }
+function dentro(t) { return t >= tmin && t <= tmax; }
+var s = T(10, 18, "Coordenograma (correntes no lado de média)", { b: 1, s: 13 }), d, k;
+for (d = Math.pow(10, Math.ceil(Math.log(imin) / Math.LN10)); d <= imax; d *= 10) { for (k = 2; k < 10; k++) if (d / 10 * k >= imin) s += L(X(d / 10 * k), mt, X(d / 10 * k), H - mb, "#f0f2f4", 1); s += L(X(d), mt, X(d), H - mb, "#d5dae0", 1) + T(X(d), H - mb + 14, d + " A", { a: "middle", s: 10 }); }
+[0.1, 1, 10, 100, 1000].forEach(function (t) { s += L(ml, Y(t), W - mr, Y(t), "#d5dae0", 1) + T(ml - 5, Y(t) + 4, t < 1 ? "0,1" : String(t), { a: "end", s: 10 }); });
+function curva(Ip, tms, nomeC, i50, cor, traco) {
+var pts = [], i;
+for (i = 0; i <= 200; i++) {
+var I = imin * Math.pow(imax / imin, i / 200); if (i50 && I >= i50) break;
+var t = ES.tempoRele(nomeC, I, Ip, tms); if (isFinite(t) && dentro(t)) pts.push(X(I).toFixed(1) + "," + Y(t).toFixed(1));
+}
+var out = "";
+if (i50 && i50 < imax) { var tb = ES.tempoRele(nomeC, i50 * 0.999, Ip, tms); pts.push(X(i50).toFixed(1) + "," + Y(isFinite(tb) ? Math.min(tmax, Math.max(tmin, tb)) : tmax).toFixed(1)); pts.push(X(i50).toFixed(1) + "," + Y(0.05).toFixed(1)); pts.push(X(imax).toFixed(1) + "," + Y(0.05).toFixed(1)); }
+if (pts.length > 1) out += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + cor + '" stroke-width="2"' + (traco ? ' stroke-dasharray="' + traco + '"' : "") + "/>";
+return out;
+}
+var leg = [];
+if (a) {
+s += curva(a.ip51, a.tms, a.curva, a.i50, "#1b4f8a"); leg.push(["#1b4f8a", "50/51 (fase)"]);
+s += curva(a.ip51n, a.tmsn, a.curvaN, a.i50n, "#16a085", "6 3"); leg.push(["#16a085", "50N/51N (neutro)", "6 3"]);
+var cIp = Number(String(r.e.concIp).replace(",", ".")), cTms = Number(String(r.e.concTms).replace(",", "."));
+if (cIp > 0 && cTms > 0) { s += curva(cIp, cTms, ES.CURVAS[r.e.concCurva] ? r.e.concCurva : "MI", 0, "#8e44ad", "2 3"); leg.push(["#8e44ad", "concessionária", "2 3"]); }
+}
+function ponto(i, t, cor, txt, dx, dy) { if (!dentro(t) || i < imin || i > imax) return ""; return '<circle cx="' + X(i) + '" cy="' + Y(t) + '" r="5" fill="' + cor + '" stroke="#fff"/>' + T(X(i) + (dx || 8), Y(t) + (dy || -6), txt, { s: 10, c: cor, b: 1 }); }
+s += ponto(r.Iansi, r.tAnsi, "#c0392b", "ANSI", 8, -6) + ponto(0.58 * r.Iansi, r.tAnsi, "#e67e22", "ANSI 58 %", -52, -8) + ponto(r.Iinr, r.tInr, "#7f8c8d", "magnetização", -78, 14);
+function vert(i, txt, cor, y) { if (!(i > imin && i < imax)) return ""; return L(X(i), mt, X(i), H - mb, cor, 1, "4 4") + T(X(i) - 3, y, txt, { a: "end", s: 9, c: cor }); }
+s += vert(r.Icc2p, "Icc baixa " + f0(r.Icc2p) + " A", "#555", mt + 12) + vert(r.Icc1, "Icc média " + f0(r.Icc1) + " A", "#555", mt + 24) + vert(r.I1, "In " + f1(r.I1) + " A", "#999", mt + 36);
+s += '<rect x="' + ml + '" y="' + mt + '" width="' + (W - ml - mr) + '" height="' + (H - mt - mb) + '" fill="none" stroke="#555"/>';
+s += T(12, mt + (H - mt - mb) / 2, "s", { s: 10 });
+leg.push(["#c0392b", "ponto ANSI (limite térmico do transformador)", "0"]);
+var lx = ml, ly = H - 34;
+leg.forEach(function (g, i) { if (i && i % 2 === 0) { lx = ml; ly += 14; } s += g[2] === "0" ? '<circle cx="' + (lx + 8) + '" cy="' + (ly - 4) + '" r="4" fill="' + g[0] + '"/>' : L(lx, ly - 4, lx + 18, ly - 4, g[0], 2, g[2]); s += T(lx + 24, ly, g[1], { s: 10 }); lx += 250; });
+return svg(W, H, s);
+}
+function unifilar(r) {
+var W = 460, H = 520, x = 130, s = T(10, 18, "Diagrama unifilar da subestação", { b: 1, s: 13 });
+s += T(x, 40, "Rede " + f1(r.V1) + " kV" + (r.Icc1 ? "  Icc " + f2(r.Icc1 / 1000) + " kA" : ""), { a: "middle", b: 1 });
+s += L(x, 46, x, 70);
+s += L(x, 58, x + 40, 58) + '<rect x="' + (x + 40) + '" y="50" width="12" height="18" fill="none" stroke="#1d2733"/>' + L(x + 46, 68, x + 46, 80) + L(x + 38, 80, x + 54, 80) + L(x + 41, 84, x + 51, 84) + T(x + 60, 62, "para-raios", { s: 10 });
+s += '<circle cx="' + x + '" cy="72" r="2.5" fill="#1d2733"/>' + L(x, 98, x - 14, 76, "#1d2733", 2) + '<circle cx="' + x + '" cy="98" r="2.5" fill="#1d2733"/>' + T(x + 12, 99, r.protecao === "fusivel" ? "seccionadora / chave-fusível" : "seccionadora", { s: 10 });
+s += L(x, 98, x, 116);
+if (r.protecao === "fusivel") s += '<rect x="' + (x - 7) + '" y="116" width="14" height="34" fill="none" stroke="#1d2733" stroke-width="1.5"/>' + L(x, 116, x, 150) + T(x + 14, 136, "fusível HH", { s: 10 });
+else {
+s += '<rect x="' + (x - 13) + '" y="116" width="26" height="26" fill="none" stroke="#1d2733" stroke-width="1.5"/>' + T(x, 134, "DJ", { a: "middle", b: 1 }) + L(x, 142, x, 150);
+s += '<circle cx="' + x + '" cy="160" r="7" fill="none" stroke="#1d2733"/>' + T(x - 14, 164, "TC " + (r.tc ? r.tc.prim + "/5" : "?"), { a: "end", s: 10 });
+s += L(x + 7, 160, x + 60, 160, "#1b4f8a", 1, "3 3") + '<rect x="' + (x + 60) + '" y="142" width="118" height="36" rx="4" fill="#eef4fb" stroke="#1b4f8a"/>' + T(x + 119, 157, "Relé 50/51", { a: "middle", b: 1, s: 10 }) + T(x + 119, 170, "50N/51N", { a: "middle", s: 10 }) + L(x + 119, 142, x + 13, 128, "#1b4f8a", 1, "3 3");
+}
+s += L(x, 150, x, 210) + T(x + 12, 196, r.cabo ? "cabo " + r.cabo + " mm² " + (r.e.caboMat || "Cu") : "cabo de média (a definir)", { s: 10 });
+s += '<circle cx="' + x + '" cy="234" r="24" fill="none" stroke="#1d2733" stroke-width="1.6"/><circle cx="' + x + '" cy="266" r="24" fill="none" stroke="#1d2733" stroke-width="1.6"/>';
+s += T(x, 238, "Δ", { a: "middle", b: 1 }) + T(x, 274, "Y", { a: "middle", b: 1 });
+s += T(x + 34, 240, r.S + " kVA  Z " + f2(r.z) + " %", { b: 1 }) + T(x + 34, 256, f1(r.V1) + " kV / " + f0(r.V2) + " V", { s: 10 }) + T(x + 34, 270, "I " + f1(r.I1) + " A / " + f0(r.I2) + " A", { s: 10 });
+s += L(x - 24, 266, x - 50, 266) + L(x - 50, 266, x - 50, 284) + L(x - 58, 284, x - 42, 284) + L(x - 55, 288, x - 45, 288) + L(x - 52, 292, x - 48, 292);
+s += L(x, 290, x, 340);
+s += '<rect x="' + (x - 13) + '" y="340" width="26" height="26" fill="none" stroke="#1d2733" stroke-width="1.5"/>' + T(x, 358, "DJ", { a: "middle", b: 1 }) + T(x + 20, 357, "geral BT " + (r.InBT || "?") + " A, ≥ " + f1(r.Icc2 / 1000) + " kA", { s: 10 });
+s += L(x, 366, x, 410) + L(40, 410, 420, 410, "#1d2733", 4) + T(x + 12, 402, "QGBT " + f0(r.V2) + " V — Icc " + f2(r.Icc2 / 1000) + " kA", { b: 1 });
+[80, 180, 280, 380].forEach(function (px) { s += L(px, 410, px, 450) + '<path d="M' + px + " 468 L" + (px - 8) + ' 452" stroke="#1d2733" stroke-width="1.6" fill="none"/>' + L(px, 468, px, 490); });
+s += T(230, 508, "alimentadores (ferramenta Quadro de cargas)", { a: "middle", s: 10 });
+return svg(W, H, s);
+}
+function cena(r) {
+var sol = [], bar = [], rot = [];
+function box(x0, x1, y0, y1, z0, z1, cor, op) { sol.push({ base: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y0: y0, y1: y1, cor: cor, opacidade: op == null ? 1 : op, grupo: "concreto" }); }
+function cil(cx, cz, raio, y0, y1, cor) { sol.push({ tipo: "cilindro", cx: cx, cz: cz, r: raio, y0: y0, y1: y1, cor: cor, grupo: "concreto" }); }
+var k = Math.pow(Math.max(r.S, 45) / 225, 0.28), tw = 110 * k, th = 110 * k, td = 75 * k;
+var fases = ["#c0392b", "#2c3e50", "#8e44ad"], i, x;
+function trafo(tx, ty, tz) {
+box(tx - tw / 2, tx + tw / 2, ty + 8, ty + 8 + th, tz - td / 2, tz + td / 2, "#5d7384");
+box(tx - tw / 2 + 6, tx - tw / 2 + 12, ty, ty + 8, tz - td / 2, tz + td / 2, "#333333"); box(tx + tw / 2 - 12, tx + tw / 2 - 6, ty, ty + 8, tz - td / 2, tz + td / 2, "#333333");
+for (i = 0; i < 6; i++) { var rx = tx - tw / 2 + 10 + i * (tw - 20) / 5; box(rx - 2, rx + 2, ty + 20, ty + th - 6, tz + td / 2, tz + td / 2 + 12 * k, "#8aa0b0"); }
+for (i = 0; i < 3; i++) { x = tx - tw / 4 + i * tw / 4; cil(x, tz - td / 4, 4 * k, ty + 8 + th, ty + 8 + th + 28 * k, "#a0522d"); cil(x, tz + td / 5, 3 * k, ty + 8 + th, ty + 8 + th + 12 * k, "#d9d9d9"); }
+return { mt: function (j) { return [tx - tw / 4 + j * tw / 4, ty + 8 + th + 28 * k, tz - td / 4]; }, bt: function (j) { return [tx - tw / 4 + j * tw / 4, ty + 8 + th + 12 * k, tz + td / 5]; } };
+}
+if (r.tipo === "poste") {
+cil(0, -td, 16, 0, 1100, "#b0b0ab");
+box(-110, 110, 990, 1000, -td - 6, -td + 6, "#6b4f34");
+box(-tw / 2 - 10, tw / 2 + 10, 700, 706, -td - 4, td / 2, "#555555");
+var t = trafo(0, 706, 0);
+for (i = 0; i < 3; i++) {
+x = -90 + i * 90;
+cil(x, -td, 5, 1000, 1025, "#8fa9bb");
+box(x - 3, x + 3, 940, 975, -td + 8, -td + 16, "#d9d9d9");
+bar.push({ pontos: [[x - 250, 1032, -td], [x, 1027, -td], [x, 975, -td + 12]], phi: 10, cor: fases[i], grupo: "aco", etapa: 1 });
+var m = t.mt(i); bar.push({ pontos: [[x, 940, -td + 12], [m[0], 900, m[2]], m], phi: 10, cor: fases[i], grupo: "aco", etapa: 2 });
+var b = t.bt(i); bar.push({ pontos: [b, [b[0], b[1] + 30, b[2] + 20], [-30 + i * 30, 660, td / 2 + 10], [-30 + i * 30, 0, td / 2 + 10]], phi: 14, cor: fases[i], grupo: "aco", etapa: 3 });
+}
+bar.push({ pontos: [[20, 706, -td + 8], [20, 0, -td + 18], [20, -40, -td + 18], [220, -40, -td + 18]], phi: 12, cor: "#27ae60", grupo: "aco", etapa: 4 });
+rot.push({ x: 0, y: 706 + th + 90, z: td, texto: r.S + " kVA", escala: 0.7, grupo: "solo" });
+return { solidos: sol, barras: bar, rotulos: rot, etapas: 5, alturaPeca: 1100, solo: { x: 300, z: 200, y: 0, prof: 0.6 }, cargas: [] };
+}
+var cabine = r.tipo === "abrigada", nCub = r.protecao === "disjuntor" ? 3 : 1;
+var W = nCub * 100 + tw + 260, D = Math.max(td + 160, 260), H = 290, x0 = -W / 2;
+box(x0, -x0, -10, 0, -D / 2, D / 2, "#c9c4ba");
+if (cabine) {
+box(x0 - 12, -x0 + 12, 0, H, -D / 2 - 12, -D / 2, "#d8cfc2", 0.9);
+box(x0 - 12, x0, 0, H, -D / 2, D / 2, "#d8cfc2", 0.45); box(-x0, -x0 + 12, 0, H, -D / 2, D / 2, "#d8cfc2", 0.45);
+var lado = r.vent ? Math.min(140, Math.sqrt(r.vent.entrada) * 100) : 60;
+for (i = 0; i < 4; i++) { box(-x0 - 2, -x0 + 14, 20 + i * 9, 24 + i * 9, -lado / 2, lado / 2, "#4a5158"); box(x0 - 14, x0 + 2, H - 70 + i * 9, H - 66 + i * 9, -lado / 2, lado / 2, "#4a5158"); }
+} else {
+for (i = 0; i <= 10; i++) { x = x0 + i * W / 10; cil(x, -D / 2, 2.5, 0, 180, "#7f8c8d"); cil(x, D / 2, 2.5, 0, 180, "#7f8c8d"); }
+[-D / 2, D / 2].forEach(function (z) { [90, 170].forEach(function (y) { bar.push({ pontos: [[x0, y, z], [-x0, y, z]], phi: 6, cor: "#7f8c8d", grupo: "aco", etapa: 0 }); }); });
+}
+var cx = x0 + 70, nomes = r.protecao === "disjuntor" ? ["Seccionamento", "Medição", "Disjuntor MT"] : ["Seccionadora"];
+for (i = 0; i < nCub; i++) {
+box(cx - 45, cx + 45, 0, 220, -D / 2 + 5, -D / 2 + 95, i === nCub - 1 && r.protecao === "disjuntor" ? "#7c99ad" : "#9fb3c2");
+box(cx - 12, cx + 12, 130, 160, -D / 2 + 95, -D / 2 + 97, "#1b4f8a");
+if (r.protecao === "disjuntor" && i === nCub - 1) box(cx - 20, cx + 20, 170, 185, -D / 2 + 95, -D / 2 + 98, "#27ae60");
+rot.push({ x: cx, y: 240 + (i % 2) * 22, z: -D / 2 + 100, texto: nomes[i], escala: 0.55, grupo: "solo" });
+cx += 100;
+}
+var t2 = trafo(cx + tw / 2 + 20, 0, -D / 2 + td / 2 + 30);
+var saidaX = cx - 100;
+for (i = 0; i < 3; i++) {
+var zf = -D / 2 + 30 + i * 14;
+bar.push({ pontos: [[x0 - 40, H - 20 + i * 4, zf], [x0 + 70, 225, zf], [saidaX, 225 + i * 4, zf]], phi: 16, cor: fases[i], grupo: "aco", etapa: 1 });
+var m2 = t2.mt(i);
+bar.push({ pontos: [[saidaX + 20 + i * 4, 210, zf], [saidaX + 45, 5 + i * 4, zf], [m2[0] - tw / 2 - 5, 5 + i * 4, m2[2]], [m2[0] - tw / 2 - 5, m2[1] + 25, m2[2]], m2], phi: 16, cor: fases[i], grupo: "aco", etapa: 2 });
+var b2 = t2.bt(i), qx = -x0 - 45;
+bar.push({ pontos: [b2, [b2[0], b2[1] + 24 + i * 4, b2[2]], [qx, b2[1] + 24 + i * 4, b2[2] + i * 6], [qx, 200, D / 2 - 40 + i * 6]], phi: 22, cor: fases[i], grupo: "aco", etapa: 3 });
+}
+box(-x0 - 70, -x0 - 10, 0, 200, D / 2 - 70, D / 2 - 10, "#d5dbe1");
+rot.push({ x: -x0 - 40, y: 225, z: D / 2 - 10, texto: "QGBT " + (r.InBT || "?") + " A", escala: 0.55, grupo: "solo" });
+rot.push({ x: t2.mt(1)[0], y: th + 90, z: t2.mt(1)[2], texto: r.S + " kVA", escala: 0.65, grupo: "solo" });
+bar.push({ pontos: [[x0 + 10, 30, -D / 2 + 8], [-x0 - 10, 30, -D / 2 + 8]], phi: 16, cor: "#27ae60", grupo: "aco", etapa: 4 });
+return { solidos: sol, barras: bar, rotulos: rot, etapas: 5, alturaPeca: H, cargas: [] };
+}
+var EleSubDesenho = { coordenograma: coordenograma, unifilar: unifilar, cena: cena };
+global.EleSubDesenho = EleSubDesenho;
+if (typeof module !== "undefined" && module.exports) module.exports = EleSubDesenho;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elesubui.js ==== */
+try {
+(function (global) {
+"use strict";
+var TRANCADA = "Os cálculos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
+function E() { return global.EleSub; }
+function D() { return global.EleSubDesenho; }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.toast) global.UI.toast(t); } catch (e) { } }
+function liberada() { try { var Dd = global.BimDisciplinas; return !(Dd && typeof Dd.trancada === "function" && Dd.trancada("eletrica")); } catch (e) { return true; } }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f2(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function assinar(r, e) { if (r && r.ok && global.NativCalc) r.assinatura = global.NativCalc.assinatura(e); return r; }
+function destaques(lista) { return '<div class="nc-destaques">' + lista.map(function (x) { return "<div><b>" + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join("") + "</div>"; }
+var FONTES = ["ABNT NBR 14039 (média tensão, 1 a 36,2 kV) — requisito de proteção geral lido em artigo técnico; conferir a edição vigente", "IEC 60255 (curvas de tempo inverso)", "IEEE C57.109 (suportabilidade do transformador)", "Celesc E-313.0019 (impedância e perdas de referência até 300 kVA)", "Norma da concessionária local (atendimento em tensão primária)"];
+var CURVAS = [["MI", "Muito inversa"], ["NI", "Normal inversa"], ["EI", "Extremamente inversa"], ["TL", "Tempo longo inversa"]];
+var TIPOS = [["abrigada", "Cabine abrigada"], ["poste", "Transformador no poste"], ["pedestal", "Ao tempo (pedestal cercado)"]];
+var PROT = [["auto", "Automática pela potência"], ["fusivel", "Chave com fusível (até 300 kVA)"], ["disjuntor", "Disjuntor com relé"]];
+var KVA = [["auto", "Escolher pelo cálculo"], ["15", "15"], ["30", "30"], ["45", "45"], ["75", "75"], ["112.5", "112,5"], ["150", "150"], ["225", "225"], ["300", "300"], ["500", "500"], ["750", "750"], ["1000", "1000"], ["1500", "1500"], ["2000", "2000"], ["2500", "2500"]];
+function disj(v) { return v.protecao !== "fusivel"; }
+function c(k, rotulo, tipo, padrao, grupo, extra) { var o = { k: k, rotulo: rotulo, tipo: tipo, padrao: padrao, grupo: grupo }; for (var x in extra || {}) o[x] = extra[x]; return o; }
+var DADOS = [
+c("dem", "Demanda prevista", "num", "", "Carga", { un: "kW" }), c("fp", "Fator de potência", "num", "0,92", "Carga"), c("crescimento", "Reserva para crescimento", "num", "20", "Carga", { un: "%" }),
+c("carregMax", "Carregamento máximo do transformador", "num", "100", "Carga", { un: "%" }),
+c("V1", "Tensão de média", "sel", "13.8", "Transformador", { un: "kV", opcoes: [["13.8", "13,8"], ["13.2", "13,2"], ["11.4", "11,4"], ["23.1", "23,1"], ["34.5", "34,5"]] }),
+c("V2", "Tensão de baixa (linha)", "sel", "380", "Transformador", { un: "V", opcoes: [["380", "380 / 220"], ["220", "220 / 127"], ["440", "440 / 254"]] }),
+c("trafoKVA", "Potência do transformador", "sel", "auto", "Transformador", { un: "kVA", opcoes: KVA }),
+c("z", "Impedância Z (vazio = tabela até 300 kVA)", "num", "", "Transformador", { un: "%" }), c("perdas", "Perdas totais (vazio = tabela)", "num", "", "Transformador", { un: "W" }),
+c("tipo", "Tipo de subestação", "sel", "abrigada", "Transformador", { opcoes: TIPOS }),
+c("Scc", "Potência de curto-circuito no ponto de entrega", "num", "", "Concessionária", { un: "MVA", ajuda: "dado da concessionária" }),
+c("Icc0", "Curto fase-terra mínimo na média", "num", "", "Concessionária", { un: "A", ajuda: "dado da concessionária; confere o 50N/51N" }),
+c("concIp", "Relé a montante: partida", "num", "", "Concessionária", { un: "A" }), c("concTms", "Relé a montante: TMS", "num", "", "Concessionária"), c("concCurva", "Relé a montante: curva", "sel", "MI", "Concessionária", { opcoes: CURVAS }),
+c("ventH", "Desnível entre as aberturas de ventilação", "num", "1,5", "Cabine", { un: "m" })];
+var PROTECAO = [
+c("protecao", "Proteção geral", "sel", "auto", "Proteção", { opcoes: PROT }),
+c("curva", "Curva 51", "sel", "MI", "Fase (50/51)", { opcoes: CURVAS, se: disj }), c("ip51", "Partida 51 (vazio = 1,25 × In)", "num", "", "Fase (50/51)", { un: "A", se: disj }),
+c("tms", "TMS 51 (vazio = sugerido)", "num", "", "Fase (50/51)", { se: disj }), c("i50", "Instantâneo 50 (vazio = sugerido)", "num", "", "Fase (50/51)", { un: "A", se: disj }),
+c("curvaN", "Curva 51N", "sel", "MI", "Neutro (50N/51N)", { opcoes: CURVAS, se: disj }), c("ip51n", "Partida 51N", "num", "", "Neutro (50N/51N)", { un: "A", se: disj }),
+c("tmsn", "TMS 51N", "num", "0,1", "Neutro (50N/51N)", { se: disj }), c("i50n", "Instantâneo 50N", "num", "", "Neutro (50N/51N)", { un: "A", se: disj }),
+c("inrushK", "Magnetização (× In)", "num", "10", "Transformador em energização", { ajuda: "usual de 8 a 12" }), c("inrushT", "Duração", "num", "0,1", "Transformador em energização", { un: "s" }),
+c("tcPrim", "TC: corrente primária (vazio = escolher)", "num", "", "TC e cabos", { un: "A", se: disj }),
+c("cabo", "Cabo de média: seção", "num", "", "TC e cabos", { un: "mm²" }), c("caboMat", "Condutor", "sel", "Cu", "TC e cabos", { opcoes: [["Cu", "Cobre XLPE/EPR"], ["Al", "Alumínio XLPE/EPR"]] }),
+c("caboIz", "Capacidade de condução do cabo (catálogo)", "num", "", "TC e cabos", { un: "A" }), c("tCabo", "Tempo de eliminação da falta", "num", "0,5", "TC e cabos", { un: "s" }),
+c("icnBT", "Capacidade de interrupção do disjuntor geral BT", "num", "", "TC e cabos", { un: "kA" })];
+function figuras(r) {
+var L = [{ titulo: "Diagrama unifilar", svg: D().unifilar(r) }];
+L.push({ titulo: "Coordenograma", svg: D().coordenograma(r) });
+return L;
+}
+var SUB = {
+id: "ele-subestacao", chave: "raerp:eletrica:", titulo: "Subestação e proteção de média tensão", dados: DADOS, cargas: PROTECAO,
+entrada: function (v) { var e = {}; Object.keys(v).forEach(function (k) { e[k] = v[k]; }); return e; },
+calcular: function (e) { return assinar(E().calcular(e), e); },
+resumo: function (r) {
+var lista = [["Transformador", r.S + " kVA"], ["Corrente na média", f2(r.I1) + " A"], ["Curto na baixa", f2(r.Icc2 / 1000) + " kA"], ["Proteção", r.protecao === "disjuntor" ? "Disjuntor + relé" : "Chave com fusível"]];
+if (r.ajustes) lista.push(["51 / 50", f2(r.ajustes.ip51) + " A · TMS " + f2(r.ajustes.tms) + " / " + Math.round(r.ajustes.i50) + " A"]);
+return destaques(lista);
+},
+opcoes3d: [], legenda3d: function (r) { return '<p class="nc-nota">' + (r.tipo === "poste" ? "Transformador no poste com chaves-fusíveis." : "Cabine em corte: cubículos de média, transformador, QGBT e terra.") + " Fases em vermelho, preto e roxo; terra em verde. Dimensões ilustrativas: o arranjo final segue a norma da concessionária.</p>"; },
+cena: function (r) { return D().cena(r); }, figuras: figuras,
+docsTexto: "Memorial com transformador, curtos, ajustes de proteção, coordenograma, unifilar e ventilação.",
+memorial: function (r) {
+var q = [["Transformador", r.S + " kVA, Z " + f2(r.z) + " %"], ["Disjuntor geral BT", (r.InBT || "?") + " A"]];
+if (r.ajustes) q.push(["TC", r.tc && r.tc.prim ? r.tc.prim + "/5 A" : "-"]);
+if (r.vent) q.push(["Ventilação", "entrada " + f2(r.vent.entrada) + " m², saída " + f2(r.vent.saida) + " m²"]);
+return { titulo: "Subestação " + r.S + " kVA — " + f2(r.V1) + " kV", secoes: [], figuras: figuras(r), tituloQuantidades: "Equipamentos principais", quantitativos: q, fontes: FONTES };
+}
+};
+function abrir() { if (!liberada()) { status(TRANCADA); return null; } return global.NativCalcUI ? global.NativCalcUI.abrir(SUB) : null; }
+function registrar(reg) {
+var R = global.BimRibbon; if (!R || !reg || !global.EleSub) return false;
+R.acrescentar("instalacoes", "Instalações", "Força e média tensão", [
+{ id: "ele-subestacao", rotulo: "Subestação\nMT", icone: "raio", grande: true, dica: "Subestação de média tensão: transformador, curtos, proteção 50/51 e 50N/51N com coordenograma, TC, cabo, disjuntor de baixa, ventilação, unifilar, 3D e memorial. Cálculo de apoio — o engenheiro confere e assina (ART)." }]);
+reg["ele-subestacao"] = function () { abrir(); return true; };
+return true;
+}
+var EleSubUI = { registrar: registrar, abrir: abrir, SUB: SUB, liberada: liberada };
+global.EleSubUI = EleSubUI;
+if (typeof module !== "undefined" && module.exports) module.exports = EleSubUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/eleaterr.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function num(v, d) { var n = typeof v === "string" ? Number(v.trim().replace(",", ".")) : Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
+function r2(v) { return Math.round(v * 100) / 100; }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function f0(v) { return String(Math.round(v)); }
+var CONEXAO = { exotermica: { Tm: 1083, nome: "solda exotérmica" }, brasagem: { Tm: 450, nome: "brasagem" }, compressao: { Tm: 250, nome: "conector de pressão" } };
+var COBRE = { alfa: 0.00393, K0: 234, rhoR: 1.72, TCAP: 3.42 };
+var SECOES = [25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
+var MIN_MALHA = 50;
+function wenner(texto) {
+var L = String(texto || "").split(/[;\n]+/), out = [], ruins = [];
+L.forEach(function (l) {
+var m = /a\s*=?\s*([\d.,]+)\s*(?:m)?[\s,:/]+R?\s*=?\s*([\d.,]+)/i.exec(l.trim());
+if (!m) { if (l.trim()) ruins.push(l.trim()); return; }
+if (m) { var a = num(m[1].replace(",", "."), null), R = num(m[2].replace(",", "."), null); if (a > 0 && R > 0) out.push({ a: a, R: R, rho: 2 * Math.PI * a * R }); else ruins.push(l.trim()); }
+});
+var media = out.length ? out.reduce(function (s, x) { return s + x.rho; }, 0) / out.length : null;
+var dif = out.length ? Math.max.apply(null, out.map(function (x) { return Math.abs(x.rho - media) / media; })) : 0;
+return { rho: media, leituras: out, variacao: dif, ignoradas: ruins };
+}
+function geometria(Lx, Ly, D) {
+var nx = Math.max(2, Math.ceil(Lx / D - 1e-6) + 1), ny = Math.max(2, Math.ceil(Ly / D - 1e-6) + 1), i, linhas = [];
+for (i = 0; i < ny; i++) { var z = -Ly / 2 + Ly * i / (ny - 1); linhas.push([-Lx / 2, z, Lx / 2, z]); }
+for (i = 0; i < nx; i++) { var x = -Lx / 2 + Lx * i / (nx - 1); linhas.push([x, -Ly / 2, x, Ly / 2]); }
+return { linhas: linhas, nx: nx, ny: ny, Dx: Lx / (nx - 1), Dy: Ly / (ny - 1), Lc: ny * Lx + nx * Ly };
+}
+function posHastes(Lx, Ly, n) {
+var P = 2 * (Lx + Ly), out = [], cantos = [[-Lx / 2, -Ly / 2], [Lx / 2, -Ly / 2], [Lx / 2, Ly / 2], [-Lx / 2, Ly / 2]];
+if (n <= 0) return out;
+if (n <= 4) return cantos.slice(0, n);
+for (var i = 0; i < n; i++) {
+var s = P * i / n;
+if (s <= Lx) out.push([-Lx / 2 + s, -Ly / 2]); else if (s <= Lx + Ly) out.push([Lx / 2, -Ly / 2 + (s - Lx)]);
+else if (s <= 2 * Lx + Ly) out.push([Lx / 2 - (s - Lx - Ly), Ly / 2]); else out.push([-Lx / 2, Ly / 2 - (s - 2 * Lx - Ly)]);
+}
+return out;
+}
+function mapa(G, Lx, Ly, h, Em, hastes, Lr) {
+var src = [];
+G.linhas.forEach(function (l) {
+var len = Math.sqrt(Math.pow(l[2] - l[0], 2) + Math.pow(l[3] - l[1], 2)), n = Math.max(1, Math.ceil(len / Math.max(0.5, Math.min(G.Dx, G.Dy) / 4)));
+for (var i = 0; i < n; i++) { var t = (i + 0.5) / n; src.push([l[0] + (l[2] - l[0]) * t, l[1] + (l[3] - l[1]) * t, h, len / n]); }
+});
+hastes.forEach(function (p) { for (var i = 0; i < 3; i++) src.push([p[0], p[1], h + Lr * (i + 0.5) / 3, Lr / 3]); });
+function V(x, z) { var s = 0; for (var i = 0; i < src.length; i++) { var p = src[i], dx = x - p[0], dz = z - p[1], r = Math.sqrt(dx * dx + dz * dz + p[2] * p[2]); s += p[3] / Math.max(r, 0.25); } return s; }
+var N = 32, A = Lx * 1.2, B = Ly * 1.2, vals = [], i, k, vmax = 0, vmin = Infinity;
+for (i = 0; i <= N; i++) for (k = 0; k <= N; k++) {
+var x = -A / 2 + A * i / N, z = -B / 2 + B * k / N, v = V(x, z); vals.push(v);
+if (Math.abs(x) <= Lx / 2 + 1e-9 && Math.abs(z) <= Ly / 2 + 1e-9) { if (v > vmax) vmax = v; if (v < vmin) vmin = v; }
+}
+[[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (s) { var v = V(s[0] * (Lx / 2 - G.Dx / 2), s[1] * (Ly / 2 - G.Dy / 2)); if (v < vmin) vmin = v; });
+var den = Math.max(vmax - vmin, 1e-9);
+var fora = Infinity;
+[[0, 1], [1, 0], [1, 1]].forEach(function (s) { fora = Math.min(fora, V(s[0] * (Lx / 2 + (s[1] ? 0.7071 : 1)), s[1] * (Ly / 2 + (s[0] ? 0.7071 : 1)))); });
+return { n: N, A: A, B: B, fora1m: Math.max(0, Em * (vmax - fora) / den), toque: vals.map(function (v) { return Math.max(0, Em * (vmax - v) / den); }) };
+}
+var PADRAO = { rhos: 3000, hs: 0.10, h: 0.5, D: 5, nH: 4, Lr: 2.4, hastesPerimetro: true, Sf: 1, ts: 0.5, peso: "50", conexao: "exotermica", secao: 50, Ta: 40, XR: 10 };
+function calcular(entrada) {
+var NativCalc = NC(), e = {};
+Object.keys(PADRAO).forEach(function (k) { e[k] = PADRAO[k]; });
+Object.keys(entrada || {}).forEach(function (k) { if (entrada[k] !== "" && entrada[k] != null) e[k] = entrada[k]; });
+var rho = num(e.rho, null), W = null;
+if (!(rho > 0) && e.medicoes) { W = wenner(e.medicoes); rho = W.rho; }
+var Lx = num(e.Lx, null), Ly = num(e.Ly, null), D = num(e.D, null), h = num(e.h, null), S = num(e.secao, null), If = num(e.If, null), ts = num(e.ts, null);
+var rhos = num(e.rhos, null), hs = num(e.hs, null), nH = Math.max(0, Math.round(num(e.nH, 0))), Lr = num(e.Lr, 0), Sf = num(e.Sf, 1);
+if (!(rho > 0)) return NativCalc.invalido("ele-aterr", "Informe a resistividade do solo (Ω·m) ou as medições de Wenner (ex.: a=2 R=35; a=4 R=18).");
+if (!(Lx > 0 && Ly > 0)) return NativCalc.invalido("ele-aterr", "Informe as dimensões da malha (m).");
+if (!(D > 0 && D <= Math.max(Lx, Ly))) return NativCalc.invalido("ele-aterr", "Espaçamento entre condutores inválido.");
+if (!(h > 0)) return NativCalc.invalido("ele-aterr", "Informe a profundidade da malha (m).");
+if (!(If > 0)) return NativCalc.invalido("ele-aterr", "Informe a corrente de falta fase-terra na média tensão (3I0, A) — a concessionária fornece.");
+if (!(ts >= 0.03 && ts <= 3)) return NativCalc.invalido("ele-aterr", "Tempo de eliminação da falta entre 0,03 e 3 s (faixa em que vale o limite de corrente no corpo).");
+if (!(S > 0)) return NativCalc.invalido("ele-aterr", "Informe a seção do condutor da malha (mm²).");
+if (!(rhos > 0 && hs >= 0)) return NativCalc.invalido("ele-aterr", "Informe a resistividade e a espessura da camada superficial.");
+if (!(Sf > 0 && Sf <= 1)) return NativCalc.invalido("ele-aterr", "Fator de divisão da corrente entre 0 e 1.");
+var R = NativCalc.novo("ele-aterr");
+var XR = num(e.XR, 10), Ta = XR / (2 * Math.PI * 60), Df = Math.sqrt(1 + Ta / ts * (1 - Math.exp(-2 * ts / Ta)));
+var IG = Df * Sf * If;
+var G = geometria(Lx, Ly, D), Dmax = Math.max(G.Dx, G.Dy), Dmin = Math.min(G.Dx, G.Dy), A = Lx * Ly, Lc = G.Lc, LR = nH * Lr, LT = Lc + LR, Lp = 2 * (Lx + Ly);
+var d = Math.sqrt(4 * S / Math.PI) / 1000;
+var Cs = 1 - 0.09 * (1 - rho / rhos) / (2 * hs + 0.09);
+var kp = String(e.peso) === "70" ? 0.157 : 0.116;
+var Etoque = (1000 + 1.5 * Cs * rhos) * kp / Math.sqrt(ts), Epasso = (1000 + 6 * Cs * rhos) * kp / Math.sqrt(ts);
+var Rg = rho * (1 / LT + 1 / Math.sqrt(20 * A) * (1 + 1 / (1 + h * Math.sqrt(20 / A))));
+var GPR = IG * Rg;
+var na = 2 * Lc / Lp, nb = Math.sqrt(Lp / (4 * Math.sqrt(A))), n = na * nb;
+var perim = !!e.hastesPerimetro && nH > 0;
+var Kii = perim ? 1 : 1 / Math.pow(2 * n, 2 / n), Kh = Math.sqrt(1 + h / 1);
+var Km = 1 / (2 * Math.PI) * (Math.log(Dmax * Dmax / (16 * h * d) + Math.pow(Dmax + 2 * h, 2) / (8 * Dmax * d) - h / (4 * d)) + Kii / Kh * Math.log(8 / (Math.PI * (2 * n - 1))));
+var Ki = 0.644 + 0.148 * n;
+var LM = perim ? Lc + (1.55 + 1.22 * (Lr / Math.sqrt(Lx * Lx + Ly * Ly))) * LR : Lc + LR;
+var Em = rho * IG * Km * Ki / LM;
+var Ks = (1 / Math.PI) * (1 / (2 * h) + 1 / (Dmin + h) + (1 / Dmin) * (1 - Math.pow(0.5, n - 2)));
+var LS = 0.75 * Lc + 0.85 * LR;
+var Es = rho * IG * Ks * Ki / LS;
+var cx = CONEXAO[e.conexao] || CONEXAO.exotermica, Ta0 = num(e.Ta, 40);
+var Amin = Df * If / 1000 / Math.sqrt((COBRE.TCAP * 1e-4) / (ts * COBRE.alfa * COBRE.rhoR) * Math.log((COBRE.K0 + cx.Tm) / (COBRE.K0 + Ta0)));
+var seguroGPR = GPR <= Etoque;
+var opc = function (obs) { return { norma: "IEEE Std 80", obs: obs }; };
+R.ver("Tensão de malha (toque dentro da malha) ≤ tolerável", r2(Em), r2(Etoque), "V", opc("pessoa de " + (kp === 0.157 ? "70" : "50") + " kg" + (seguroGPR ? "; o GPR já é menor que o toque tolerável" : "")));
+R.ver("Tensão de passo ≤ tolerável", r2(Es), r2(Epasso), "V", opc(""));
+R.ver("Condutor suporta a corrente de falta (fusão)", r2(Amin), S, "mm²", opc(cx.nome + " (Tm " + cx.Tm + " °C), " + f2(ts) + " s, corrente com decremento " + f0(Df * If) + " A"));
+R.ver("Condutor mínimo da malha", MIN_MALHA, S, "mm²", { norma: "critério de projeto (NBR 15751 / NBR 5419: cobre nu 50 mm²)" });
+var RgMax = num(e.rgMax, null);
+if (RgMax > 0) R.ver("Resistência da malha ≤ exigida", r2(Rg), RgMax, "Ω", { norma: "exigência informada (concessionária)" });
+if (GPR > Etoque) R.aviso("A elevação da malha (" + f0(GPR) + " V) passa do toque tolerável: cercas, tubulações, neutro da baixa e cabos de comunicação que saem da área levam essa tensão para fora — isolar, seccionar ou incluir na malha.");
+var mp = mapa(G, Lx, Ly, h, Em, posHastes(Lx, Ly, nH), Lr);
+if (mp.fora1m > Etoque) R.aviso("Do lado de fora, a 1 m da borda da malha, o toque chega a cerca de " + f0(mp.fora1m) + " V, acima do tolerável (" + f0(Etoque) + " V): cerca ou portão metálico ligado à malha deve ficar pelo menos 1 m para dentro da borda dela.");
+if (W && W.ignoradas.length) R.pendencia("Medição não lida: \"" + W.ignoradas.join("\"; \"") + "\". Escreva como a=2 R=35.");
+if (h < 0.25 || h > 2.5) R.pendencia("Profundidade fora de 0,25 a 2,5 m: faixa de validade das fórmulas simplificadas.");
+if (d >= 0.25 * h) R.pendencia("Diâmetro do condutor acima de h/4: faixa de validade das fórmulas simplificadas.");
+if (Dmin < 2.5) R.pendencia("Espaçamento abaixo de 2,5 m: faixa de validade das fórmulas simplificadas.");
+if (W && W.variacao > 0.3) R.pendencia("As medições variam " + f0(W.variacao * 100) + " % em relação à média: o solo é estratificado e o modelo de camada única não serve sozinho — fazer a estratificação (duas camadas).");
+if (e.peso !== "70") R.aviso("Limite para 50 kg (público ou acesso não controlado). Área restrita a adultos pode usar 70 kg.");
+else R.aviso("Limite para 70 kg, 35 % acima do de 50 kg: só para área restrita a trabalhadores. A NBR 15751 usa 50 kg — confirmar com a concessionária.");
+R.premissa("Solo", "ρ = " + f2(rho) + " Ω·m" + (W ? " (média de " + W.leituras.length + " leituras Wenner)" : " (informada)"), "");
+R.premissa("Camada superficial", "ρs = " + f0(rhos) + " Ω·m, " + f2(hs) + " m; Cs = " + f2(Cs), "IEEE 80 eq. 27");
+R.premissa("Falta", "3I0 = " + f0(If) + " A; divisão Sf " + f2(Sf) + "; decremento Df " + f2(Df) + " (X/R " + f0(XR) + "); corrente na malha IG = " + f0(IG) + " A; t = " + f2(ts) + " s", "IEEE 80");
+R.premissa("Malha", f2(Lx) + " × " + f2(Ly) + " m, " + G.ny + " × " + G.nx + " condutores (" + f2(G.Dx) + " × " + f2(G.Dy) + " m), h " + f2(h) + " m, " + f0(S) + " mm², " + nH + " haste(s) de " + f2(Lr) + " m; cabo " + f0(Lc) + " m", "");
+R.premissa("Resistência e GPR", "Rg = " + f2(Rg) + " Ω; GPR = " + f0(GPR) + " V", "Sverak");
+R.premissa("Toleráveis", "toque " + f0(Etoque) + " V; passo " + f0(Epasso) + " V", "");
+R.premissa("Fatores", "n " + f2(n) + "; Km " + f2(Km) + "; Ks " + f2(Ks) + "; Ki " + f2(Ki), "Thapar–Gerez");
+var hastes = posHastes(Lx, Ly, nH);
+return R.fechar({ assinatura: NativCalc.assinatura(e), e: e, rho: rho, Cs: Cs, Etoque: Etoque, Epasso: Epasso, Rg: Rg, GPR: GPR, IG: IG, Df: Df, Em: Em, Es: Es, Amin: Amin,
+n: n, Km: Km, Ks: Ks, Ki: Ki, Lc: Lc, LR: LR, G: G, Lx: Lx, Ly: Ly, h: h, secao: S, nH: nH, Lr: Lr, hastes: hastes, mapa: mp });
+}
+var EleAterr = { calcular: calcular, wenner: wenner, geometria: geometria, CONEXAO: CONEXAO, SECOES: SECOES, PADRAO: PADRAO };
+global.EleAterr = EleAterr;
+if (typeof module !== "undefined" && module.exports) module.exports = EleAterr;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/eleaterrdesenho.js ==== */
+try {
+(function (global) {
+"use strict";
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f0(v) { return String(Math.round(v)); }
+function T(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 11) + '" text-anchor="' + (o.a || "start") + '" fill="' + (o.c || "#1d2733") + '"' + (o.b ? ' font-weight="bold"' : "") + ">" + esc(s) + "</text>"; }
+function svg(w, h, corpo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" width="100%" style="max-width:' + w + 'px;background:#fff;font-family:Arial,Helvetica,sans-serif">' + corpo + "</svg>"; }
+function cor(f) { var h = Math.round((1 - Math.min(1, Math.max(0, f))) * 120); return f > 1 ? "#8b1a10" : "hsl(" + h + ",75%,48%)"; }
+function planta(r) {
+var m = r.mapa, W = 560, esc0 = Math.min(460 / m.A, 360 / m.B), w = m.A * esc0, h = m.B * esc0, ox = (W - w) / 2, oy = 34, H = h + 96;
+var s = T(10, 18, "Malha em planta e tensão de toque na superfície", { b: 1, s: 13 }), N = m.n, i, k, cw = w / (N + 1), ch = h / (N + 1);
+for (i = 0; i <= N; i++) for (k = 0; k <= N; k++) s += '<rect x="' + (ox + i * cw).toFixed(1) + '" y="' + (oy + k * ch).toFixed(1) + '" width="' + (cw + 0.6).toFixed(1) + '" height="' + (ch + 0.6).toFixed(1) + '" fill="' + cor(m.toque[i * (N + 1) + k] / r.Etoque) + '" fill-opacity="0.75"/>';
+function px(x) { return ox + (x + m.A / 2) * (w - cw) / m.A + cw / 2; }
+function py(z) { return oy + (z + m.B / 2) * (h - ch) / m.B + ch / 2; }
+r.G.linhas.forEach(function (l) { s += '<line x1="' + px(l[0]) + '" y1="' + py(l[1]) + '" x2="' + px(l[2]) + '" y2="' + py(l[3]) + '" stroke="#1d2733" stroke-width="1.6"/>'; });
+r.hastes.forEach(function (p) { s += '<circle cx="' + px(p[0]) + '" cy="' + py(p[1]) + '" r="4" fill="#fff" stroke="#1d2733" stroke-width="2"/>'; });
+var ly = oy + h + 20;
+for (i = 0; i <= 20; i++) s += '<rect x="' + (ox + i * 10) + '" y="' + ly + '" width="10" height="10" fill="' + cor(i / 20) + '"/>';
+s += T(ox, ly + 24, "0 V", { s: 10 }) + T(ox + 210, ly + 24, f0(r.Etoque) + " V (tolerável)", { s: 10, a: "end" }) + T(ox + w, ly + 9, f1(r.Lx) + " × " + f1(r.Ly) + " m", { a: "end", s: 11, b: 1 });
+s += T(ox, ly + 40, "○ haste   — condutor. Vermelho escuro: acima do tolerável. Forma por fontes pontuais; escala pela IEEE 80.", { s: 10, c: "#555" });
+return svg(W, H, s);
+}
+function barras(r) {
+var W = 520, H = 230, itens = [["Toque (malha) Em", r.Em, r.Etoque], ["Passo Es", r.Es, r.Epasso], ["GPR (elevação da malha)", r.GPR, r.Etoque]], max = 0, i;
+itens.forEach(function (x) { max = Math.max(max, x[1], x[2]); });
+var s = T(10, 18, "Tensões calculadas × toleráveis", { b: 1, s: 13 }), y = 40, k = 300 / max;
+for (i = 0; i < itens.length; i++) {
+var it = itens[i], ok = it[1] <= it[2];
+s += T(10, y + 10, it[0], { s: 11 }) + '<rect x="160" y="' + y + '" width="' + Math.max(1, it[1] * k) + '" height="14" fill="' + (i === 2 ? "#5d7384" : (ok ? "#1f9d55" : "#d93025")) + '"/>' + T((i < 2 && it[2] >= it[1] && (it[2] - it[1]) * k < 50 ? 166 + it[2] * k : 166 + it[1] * k), y + 11, f0(it[1]) + " V", { s: 10 });
+if (i < 2) s += '<line x1="' + (160 + it[2] * k) + '" y1="' + (y - 4) + '" x2="' + (160 + it[2] * k) + '" y2="' + (y + 24) + '" stroke="#1d2733" stroke-width="2" stroke-dasharray="3 2"/>' + T(160 + it[2] * k, y + 36, "tolerável " + f0(it[2]) + " V", { s: 10, a: "middle" });
+y += 60;
+}
+return svg(W, H, s);
+}
+function cena(r) {
+var sol = [], bar = [], rot = [], m = r.mapa, A = m.A * 100, B = m.B * 100, N = m.n, i, k;
+var prof = r.h * 100;
+var passo = 2, alt = Math.max(A, B) * 0.12;
+for (i = 0; i < N; i += passo) for (k = 0; k < N; k += passo) {
+var f = 0, n = 0; for (var a = i; a <= i + passo && a <= N; a++) for (var b = k; b <= k + passo && b <= N; b++) { f += m.toque[a * (N + 1) + b]; n++; }
+f = f / n / r.Etoque;
+var x0 = -A / 2 + A * i / N, x1 = -A / 2 + A * Math.min(N, i + passo) / N, z0 = -B / 2 + B * k / N, z1 = -B / 2 + B * Math.min(N, k + passo) / N, y = prof + 60 + alt * Math.min(1.4, f);
+sol.push({ base: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y0: y, y1: y + 3, cor: cor(f), opacidade: 0.82, grupo: "solo" });
+}
+r.G.linhas.forEach(function (l) { bar.push({ pontos: [[l[0] * 100, 0, l[1] * 100], [l[2] * 100, 0, l[3] * 100]], phi: Math.max(20, Math.min(A, B) * 0.04), cor: "#b87333", grupo: "aco", etapa: 0 }); });
+r.hastes.forEach(function (p) { bar.push({ pontos: [[p[0] * 100, 0, p[1] * 100], [p[0] * 100, -r.Lr * 100, p[1] * 100]], phi: Math.max(30, Math.min(A, B) * 0.06), cor: "#8b4513", grupo: "aco", etapa: 1 }); });
+rot.push({ x: A / 2, y: prof + alt + 120, z: B / 2, texto: "Rg " + f1(r.Rg) + " Ω · GPR " + f0(r.GPR) + " V", escala: 0.8, grupo: "solo" });
+return { solidos: sol, barras: bar, rotulos: rot, etapas: 2, alturaPeca: prof + alt, cargas: [] };
+}
+var EleAterrDesenho = { planta: planta, barras: barras, cena: cena, cor: cor };
+global.EleAterrDesenho = EleAterrDesenho;
+if (typeof module !== "undefined" && module.exports) module.exports = EleAterrDesenho;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/eleaterrui.js ==== */
+try {
+(function (global) {
+"use strict";
+var TRANCADA = "Os cálculos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
+function E() { return global.EleAterr; }
+function D() { return global.EleAterrDesenho; }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.toast) global.UI.toast(t); } catch (e) { } }
+function liberada() { try { var Dd = global.BimDisciplinas; return !(Dd && typeof Dd.trancada === "function" && Dd.trancada("eletrica")); } catch (e) { return true; } }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f2(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function assinar(r, e) { if (r && r.ok && global.NativCalc) r.assinatura = global.NativCalc.assinatura(e); return r; }
+function destaques(lista) { return '<div class="nc-destaques">' + lista.map(function (x) { return "<div><b>" + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join("") + "</div>"; }
+function c(k, rotulo, tipo, padrao, grupo, extra) { var o = { k: k, rotulo: rotulo, tipo: tipo, padrao: padrao, grupo: grupo }; for (var x in extra || {}) o[x] = extra[x]; return o; }
+var FONTES = ["IEEE Std 80 (Sverak; Thapar–Gerez), solo uniforme", "ABNT NBR 15751 (aterramento de subestações) e NBR 5419 — conferir limites e requisitos construtivos", "Método de Wenner (NBR 7117) para a resistividade"];
+var DADOS = [
+c("medicoes", "Medições de Wenner (a em m, R em Ω)", "txt", "", "Solo", { ph: "a=2 R=35; a=4 R=18; a=8 R=9" }),
+c("rho", "ou resistividade já estudada", "num", "", "Solo", { un: "Ω·m" }),
+c("rhos", "Resistividade da camada superficial (brita)", "num", "3000", "Solo", { un: "Ω·m" }), c("hs", "Espessura da camada superficial", "num", "0,1", "Solo", { un: "m" }),
+c("Lx", "Comprimento da malha", "num", "", "Malha", { un: "m" }), c("Ly", "Largura da malha", "num", "", "Malha", { un: "m" }),
+c("D", "Espaçamento entre condutores", "num", "3", "Malha", { un: "m" }), c("h", "Profundidade", "num", "0,5", "Malha", { un: "m" }),
+c("secao", "Seção do cabo de cobre nu", "sel", "50", "Malha", { un: "mm²", opcoes: [["25", "25"], ["35", "35"], ["50", "50"], ["70", "70"], ["95", "95"], ["120", "120"], ["150", "150"]] }),
+c("nH", "Número de hastes", "num", "4", "Malha"), c("Lr", "Comprimento de cada haste", "num", "2,4", "Malha", { un: "m" }),
+c("hastesPerimetro", "Hastes nos cantos e no perímetro", "check", true, "Malha"),
+c("conexao", "Conexões", "sel", "exotermica", "Malha", { opcoes: [["exotermica", "Solda exotérmica"], ["brasagem", "Brasagem"], ["compressao", "Conector de pressão"]] })];
+var CARGAS = [
+c("If", "Corrente de falta fase-terra na média (3I0)", "num", "", "Falta", { un: "A", ajuda: "dado da concessionária" }),
+c("ts", "Tempo de eliminação da falta", "num", "0,5", "Falta", { un: "s" }), c("XR", "Relação X/R no ponto", "num", "10", "Falta"),
+c("Sf", "Fração da corrente que passa pela malha", "num", "1", "Falta", { ajuda: "1 = toda (lado conservador)" }),
+c("peso", "Pessoa de referência", "sel", "50", "Segurança", { opcoes: [["50", "50 kg (acesso público)"], ["70", "70 kg (área restrita)"]] }),
+c("rgMax", "Resistência máxima exigida (opcional)", "num", "", "Segurança", { un: "Ω" })];
+function figuras(r) { return [{ titulo: "Malha e tensão de toque", svg: D().planta(r) }, { titulo: "Tensões", svg: D().barras(r) }]; }
+var ATERR = {
+id: "ele-aterramento", chave: "raerp:eletrica:", titulo: "Malha de aterramento da subestação", dados: DADOS, cargas: CARGAS,
+entrada: function (v) { var e = {}; Object.keys(v).forEach(function (k) { e[k] = v[k]; }); return e; },
+calcular: function (e) { return assinar(E().calcular(e), e); },
+resumo: function (r) { return destaques([["Resistência", f2(r.Rg) + " Ω"], ["Elevação da malha (GPR)", Math.round(r.GPR) + " V"], ["Toque na malha / tolerável", Math.round(r.Em) + " / " + Math.round(r.Etoque) + " V"], ["Passo / tolerável", Math.round(r.Es) + " / " + Math.round(r.Epasso) + " V"]]); },
+opcoes3d: [["solo", "Superfície", true]], legenda3d: function () { return '<p class="nc-nota">Cabos de cobre e hastes enterrados; a superfície sobe e muda de cor (verde → vermelho) conforme a tensão de toque chega ao tolerável.</p>'; },
+cena: function (r) { return D().cena(r); }, figuras: figuras,
+docsTexto: "Memorial com solo, falta, resistência, tensões de toque e passo, condutor e desenhos.",
+memorial: function (r) {
+return { titulo: "Malha de aterramento " + f2(r.Lx) + " × " + f2(r.Ly) + " m", secoes: [], figuras: figuras(r), tituloQuantidades: "Materiais",
+quantitativos: [["Cabo de cobre nu " + r.secao + " mm²", Math.round(r.Lc) + " m (sem perdas e sem rabichos)"], ["Hastes " + f2(r.Lr) + " m", String(r.nH)], ["Camada superficial", f2((r.Lx + 2) * (r.Ly + 2) * Number(String(r.e.hs).replace(",", "."))) + " m³ (área da malha + 1 m de cada lado)"]], fontes: FONTES };
+}
+};
+function abrir() { if (!liberada()) { status(TRANCADA); return null; } return global.NativCalcUI ? global.NativCalcUI.abrir(ATERR) : null; }
+function registrar(reg) {
+var R = global.BimRibbon; if (!R || !reg || !global.EleAterr) return false;
+R.acrescentar("instalacoes", "Instalações", "Força e média tensão", [
+{ id: "ele-aterramento", rotulo: "Malha de\naterramento", icone: "raio", grande: true, dica: "Malha de aterramento pela IEEE 80: resistência, tensões de toque e passo, condutor, mapa na superfície, 3D e memorial. Cálculo de apoio — o engenheiro confere e assina (ART)." }]);
+reg["ele-aterramento"] = function () { abrir(); return true; };
+return true;
+}
+var EleAterrUI = { registrar: registrar, abrir: abrir, ATERR: ATERR, liberada: liberada };
+global.EleAterrUI = EleAterrUI;
+if (typeof module !== "undefined" && module.exports) module.exports = EleAterrUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ventdados.js ==== */
+try {
+(function (global) {
+"use strict";
+var F = {
+ashrae621: "ASHRAE 62.1-2022, Tabela 6-1 (ar externo por pessoa e por área) e Tabela 6-4 (eficiência da distribuição)",
+ashrae621ex: "ASHRAE 62.1-2022, Tabela 6-2 (exaustão mínima), conferida também na Tabela 403.7 do California Mechanical Code",
+ashrae622: "ASHRAE 62.2 (2016 e posteriores), vazão total da unidade residencial: Qtot = 0,15·A + 3,5·(Nquartos + 1), L/s",
+re9: "Critério histórico da Resolução-RE nº 9/2003 da Anvisa (revogada pela RDC 886/2024): 27 m³/h por pessoa",
+nbr17037: "ABNT NBR 17037:2023, CO2 interno até 700 ppm acima do externo (lida em resumo de terceiros)",
+co2: "Geração de CO2 por adulto a 1,2 met: 0,0048 L/s (homem de 21 a 30 anos, Persily e de Jonge, 2017), proporcional ao met; exercício em academia a 5 met (mesma fonte)",
+nbr14518: "ABNT NBR 14518:2000, vazão de exaustão pela geometria da coifa (método I), lida em reprodução pública",
+nbr14518f: "ABNT NBR 14518:2000, coifa para forno: 30 cm de borda livre na frente e até 15 cm de altura (lida em trabalho acadêmico)",
+imc507: "International Mechanical Code, seção 507: a ilha dupla é por lado",
+nbr14518p: "Projeto de revisão da ABNT NBR 14518 (2019): vazão por metro de coifa, velocidade no duto e beirais. Texto de projeto, sem valor normativo: conferir na NBR 14518:2020"
+};
+var COIFA1 = {
+ilha: { nome: "Ilha (aberta nos 4 lados)", txt: "maior entre 0,64·L·b e 0,25·2(L+b)·h", q: function (L, b, h) { return Math.max(0.64 * L * b, 0.25 * 2 * (L + b) * h); } },
+parede: { nome: "Encostada na parede (fundo fechado)", txt: "maior entre 0,40·L·b e 0,25·(2b+L)·h", q: function (L, b, h) { return Math.max(0.40 * L * b, 0.25 * (2 * b + L) * h); } },
+canto: { nome: "De canto (fundo e um lado fechados)", txt: "maior entre 0,40·L·b e 0,25·(b+L)·h", q: function (L, b, h) { return Math.max(0.40 * L * b, 0.25 * (b + L) * h); } },
+tres: { nome: "Três lados fechados", txt: "maior entre 0,40·L·b e 0,25·L·h", q: function (L, b, h) { return Math.max(0.40 * L * b, 0.25 * L * h); } },
+prateleira: { nome: "De captação frontal (junto à prateleira)", txt: "0,34·0,90·L", usa: { L: 1 }, q: function (L) { return 0.34 * 0.90 * L; } },
+forno: { nome: "Sobre forno", txt: "0,50·L·b", usa: { L: 1, b: 1 }, q: function (L, b) { return 0.50 * L * b; } },
+lavaloucas: { nome: "Sobre a boca de lava-louça", txt: "1,27·h·L por boca", usa: { L: 1, h: 1, bocas: 1 }, q: function (L, b, h, bocas) { return 1.27 * h * L * bocas; } },
+carvao: { nome: "Churrasqueira a carvão ou lenha", txt: "0,51·h·L", usa: { L: 1, h: 1 }, q: function (L, b, h) { return 0.51 * h * L; } },
+grelha: { nome: "Grelha a gás, elétrica ou infravermelho", txt: "0,40·L·b", usa: { L: 1, b: 1 }, q: function (L, b) { return 0.40 * L * b; } }
+};
+var COIFA2 = {
+parede: { nome: "De parede", leve: 1116, moderado: 1674, severo: 2232, solido: 3068 },
+ilha: { nome: "Ilha simples", leve: 2232, moderado: 2790, severo: 3348, solido: 3902 },
+ilha_dupla: { nome: "Ilha dupla (vazão por lado, vezes 2)", lados: 2, leve: 1393, moderado: 1674, severo: 2232, solido: 3068 },
+forno: { nome: "Sobre forno", leve: 1393, moderado: 1393, severo: null, solido: null },
+prateleira: { nome: "De captação frontal (junto à prateleira)", leve: 1674, moderado: 1674, severo: 2232, solido: null }
+};
+var SEVERIDADE = { leve: "Leve (fornos, banho-maria, vapor)", moderado: "Moderado (fogões, chapas, fritadeiras)", severo: "Severo (char broiler a gás ou elétrico, wok)", solido: "Combustível sólido (carvão, lenha)" };
+var COZINHA = { beiralMin: 0.15, hMax: 1.2, fornoBeiral: 0.30, fornoHMax: 0.15, vMin: 2.54, vMax: 12.5, vSugerida: 8, repMin: 0.8, repMax: 0.9, depressaoPa: 5 };
+var USOS = {
+escritorio: { nome: "Escritório", rp: 2.5, ra: 0.3, dens: 5 },
+reuniao: { nome: "Sala de reunião", rp: 2.5, ra: 0.3, dens: 50 },
+aula: { nome: "Sala de aula (9 anos ou mais)", rp: 5.0, ra: 0.6, dens: 35 },
+loja: { nome: "Loja", rp: 3.8, ra: 0.6, dens: 15 },
+restaurante: { nome: "Salão de restaurante", rp: 3.8, ra: 0.9, dens: 70 },
+saguao: { nome: "Saguão de hotel", rp: 3.8, ra: 0.3, dens: 30 },
+musculacao: { nome: "Academia: musculação", rp: 10.0, ra: 0.3, dens: 10, met: 5 },
+ginastica: { nome: "Academia: aula de ginástica", rp: 10.0, ra: 0.3, dens: 40, met: 5 },
+quadra: { nome: "Quadra ou ginásio (área de jogo)", rp: 10.0, ra: 0.9, dens: 7, met: 5 },
+deposito: { nome: "Depósito", rp: 5.0, ra: 0.3, dens: 0 }
+};
+var EZ = {
+frio_teto: { nome: "Ar frio pelo teto (ou ar quente com retorno pelo piso)", v: 1.0 },
+quente_teto: { nome: "Ar 8 °C ou mais quente que o ambiente, insuflado e retornado pelo teto", v: 0.8 }
+};
+var EXAUSTAO = {
+banheiro: { nome: "Banheiro privativo (um usuário por vez)", por: "un", unidade: "banheiro", cont: 12.5, inter: 25, rotInter: "intermitente" },
+sanitario: { nome: "Sanitário de uso público", por: "un", unidade: "bacia ou mictório", cont: 25, inter: 35, rotInter: "uso pesado" },
+chuveiro: { nome: "Chuveiros (vestiário)", por: "un", unidade: "chuveiro", cont: 10, inter: 25, rotInter: "intermitente" },
+cozinha_res: { nome: "Cozinha residencial", por: "un", unidade: "cozinha", cont: 25, inter: 50, rotInter: "intermitente" },
+garagem: { nome: "Garagem fechada", por: "area", cont: 3.7, inter: 3.7 },
+dml: { nome: "DML, depósito de lixo ou reciclagem", por: "area", cont: 5.0, inter: 5.0 },
+lavanderia_suja: { nome: "Depósito de roupa suja", por: "area", cont: 5.0, inter: 5.0 }
+};
+var CO2 = { g: 0.0048, met: 1.2, deltaMax: 700 };
+var RE9_M3H = 27;
+var RES = { porArea: 0.15, porPessoa: 3.5 };
+var DUTO = {
+perdaUnit: 1.0,
+rugosidade: { galvanizado: 0.09, abaco: 0.15 },
+vmax: { residencial: { principal: 6.1, ramal: 5.08 }, publico: { principal: 8.13, ramal: 6.6 }, industrial: { principal: 11.2, ramal: 9.14 } },
+usos: { residencial: "Residência", publico: "Escritório, loja, escola, público", industrial: "Indústria" },
+K: { curva90: { viva: 1.3, aletas: 0.7, raio: 0.25 }, curva45: { viva: 0.5, raio: 0.2 }, derivacao: 0.3 },
+curvas: { raio: "Raio longo (r/D maior que 1)", aletas: "Joelho com veias", viva: "Joelho vivo" },
+motoresCv: [0.16, 0.25, 0.33, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 7.5, 10, 12.5, 15, 20, 25, 30],
+margemMotor: 1.2
+};
+F.duto = "Perda unitária, rugosidade e velocidades: SILVEIRA (UFMG, 2011), citando a NBR 16401-1:2008 e a Trane (fonte secundária; conferir na NBR 16401-1 em vigor)";
+F.dutoK = "Coeficientes de perda localizada: Engineering ToolBox (fonte secundária)";
+F.atrito = "Atrito pela equação de Colebrook e diâmetro equivalente de Huebscher (ASHRAE Handbook — Fundamentals, cap. 21)";
+var PISO = {
+curvaC: 8.92, curvaN: 1.1,
+zonas: { ocupada: { nome: "Área de permanência", dT: 9, ti: 20 }, periferica: { nome: "Faixa periférica (junto a vidros)", dT: 15, ti: 20 }, banheiro: { nome: "Banheiro", dT: 9, ti: 24 } },
+sigmaMax: 5,
+agua: { rho: 992.2, mu: 6.53e-4, cp: 4179 },
+eps: 0.007
+};
+F.en1264 = "EN 1264-3:2021 (limites: 29 °C na área de permanência, 35 °C na periférica, 9 K no banheiro; queda da água até 5 K) e EN 1264-2/-5 (curva q = 8,92·(θpiso − θambiente)^1,1)";
+F.agua = "Propriedades da água a 40 °C (tabelas físicas); atrito por Darcy-Weisbach e Colebrook";
+var VentDados = { FONTES: F, USOS: USOS, EZ: EZ, EXAUSTAO: EXAUSTAO, CO2: CO2, RE9_M3H: RE9_M3H, RES: RES,
+COIFA1: COIFA1, COIFA2: COIFA2, SEVERIDADE: SEVERIDADE, COZINHA: COZINHA, DUTO: DUTO, PISO: PISO };
+global.VentDados = VentDados;
+if (typeof module !== "undefined" && module.exports) module.exports = VentDados;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ventar.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function D() { return dep("VentDados", "./ventdados.js"); }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function arr(a) { return Object.prototype.toString.call(a) === "[object Array]" ? a : []; }
+function num(v) {
+if (typeof v === "number") return isFinite(v) ? v : null;
+var s = String(v == null ? "" : v).trim(); if (!s) return null;
+if (s.indexOf(",") >= 0) s = s.replace(/\./g, "").replace(",", ".");
+var n = Number(s); return isFinite(n) ? n : null;
+}
+function f(v, c) { return v == null || !isFinite(v) ? "—" : v.toFixed(c == null ? 1 : c).replace(".", ","); }
+var LS_M3H = 3.6;
+function fechar(B, extra) {
+var out = B.fechar(extra), C = NC();
+if (out.status === "cinza" && out.pendencias.length && out.total_m3h > 0) { out.status = "laranja"; out.cor = C.COR.laranja; out.situacao = "Calculado, com pendência"; }
+return out;
+}
+function renovacao(e) {
+e = e || {};
+var T = D(), metodo = e.metodo || "ashrae", motor = "vent-renovacao";
+if (metodo === "residencial") return residencial(e, T, motor);
+var itens = arr(e.itens);
+if (!itens.length) return NC().invalido(motor, "Acrescente pelo menos um ambiente à lista.");
+var ez = T.EZ[e.ez || "frio_teto"];
+if (!ez) return NC().invalido(motor, "Forma de distribuição do ar desconhecida.");
+var B = NC().novo(motor), co2 = e.atenderCO2 !== false, zonas = [], total = 0, pessoasT = 0, areaT = 0, i;
+for (i = 0; i < itens.length; i++) {
+var it = itens[i], nome = it.nome || ("Ambiente " + (i + 1)), u = T.USOS[it.uso], A = num(it.area), h = num(it.altura), P = num(it.pessoas), estimada = false;
+if (!u) return NC().invalido(motor, nome + ": escolha o uso do ambiente.");
+if (!(A > 0)) return NC().invalido(motor, nome + ": informe a área (m²).");
+if (P != null && P < 0) return NC().invalido(motor, nome + ": número de pessoas negativo.");
+if (P == null) {
+if (!u.dens) return NC().invalido(motor, nome + ": informe o número de pessoas (a tabela não traz densidade para " + u.nome.toLowerCase() + ").");
+P = Math.ceil(A * u.dens / 100 - 1e-9); estimada = true;
+}
+var vbz, passos;
+if (metodo === "re9") { vbz = P * T.RE9_M3H / LS_M3H; passos = f(P, 0) + " pessoa(s) × " + T.RE9_M3H + " m³/h"; }
+else { vbz = u.rp * P + u.ra * A; passos = "Vbz = " + f(u.rp, 1) + " × " + f(P, 0) + " + " + f(u.ra, 1) + " × " + f(A, 1) + " = " + f(vbz, 1) + " L/s"; }
+var efic = metodo === "re9" ? 1 : ez.v, gP = T.CO2.g * (u.met || T.CO2.met) / T.CO2.met, voz = vbz / efic, porCO2 = false;
+if (co2 && P > 0) {
+var minCO2 = P * gP * 1e6 / T.CO2.deltaMax / efic;
+if (minCO2 > voz + 1e-9) { voz = minCO2; porCO2 = true; }
+}
+var m3h = voz * LS_M3H, dco2 = P > 0 && voz > 0 ? P * gP / (voz * efic) * 1e6 : 0;
+var z = { nome: nome, uso: it.uso, usoNome: u.nome, exercicio: !!u.met, area: A, altura: h, pessoas: P, estimada: estimada, vbz: vbz, voz: voz, m3h: m3h,
+porPessoa: P > 0 ? m3h / P : null, trocas: h > 0 ? m3h / (A * h) : null, dco2: dco2, porCO2: porCO2, passos: passos };
+zonas.push(z); total += m3h; pessoasT += P; areaT += A;
+if (P > 0) B.ver(nome + ": CO2 acima do externo (ocupação contínua)", dco2, T.CO2.deltaMax, "ppm",
+{ soAviso: true, norma: "ABNT NBR 17037:2023", fonte: T.FONTES.nbr17037, obs: f(m3h, 0) + " m³/h" + (porCO2 ? ", aumentada para atender o CO2" : "") + (estimada ? "; " + P + (P === 1 ? " pessoa estimada" : " pessoas estimadas") + " pela densidade" : "") });
+}
+var cap = num(e.equipamento);
+if (cap != null) B.ver("Capacidade do equipamento de ar externo", total, cap, "m³/h", { fonte: "vazão informada pelo usuário" });
+if (metodo === "re9") { B.premissa("Critério", "27 m³/h de ar externo por pessoa", T.FONTES.re9); B.aviso("A RE 9/2003 foi revogada pela RDC 886/2024: o valor vale como critério de projeto, não como exigência em vigor."); }
+else { B.premissa("Critério", "Vbz = Rp·P + Ra·A, por zona", T.FONTES.ashrae621); B.premissa("Eficiência da distribuição (Ez)", f(ez.v, 1) + " — " + ez.nome, T.FONTES.ashrae621); B.norma("ASHRAE 62.1-2022"); }
+B.premissa("Conferência do CO2", "regime permanente com " + f(T.CO2.g * 1000, 1) + " mL/s por pessoa em atividade leve" + (zonas.some(function (z) { return z.exercicio; }) ? " e " + f(T.CO2.g * 5 / T.CO2.met * 1000, 0) + " mL/s em exercício (5 met)" : "") + "; limite de " + T.CO2.deltaMax + " ppm acima do externo" + (co2 ? " (a vazão é aumentada até atender)" : " (só confere)"), T.FONTES.co2);
+B.premissa("Sistema", "ar externo dedicado: total = soma das zonas. Recirculação central multizona não calculada", "");
+B.norma("ABNT NBR 17037:2023");
+if (zonas.some(function (z) { return z.estimada; })) B.aviso("Há ambiente com número de pessoas estimado pela densidade da tabela: confirme a lotação real.");
+return fechar(B, { modo: "renovacao", metodo: metodo, zonas: zonas, total_m3h: total, pessoas: pessoasT, area: areaT, ez: ez.v });
+}
+function residencial(e, T, motor) {
+var A = num(e.areaRes), q = num(e.quartos);
+if (!(A > 0)) return NC().invalido(motor, "Informe a área útil da residência (m²).");
+if (q == null || q < 0 || q !== Math.floor(q)) return NC().invalido(motor, "Informe o número de quartos (inteiro).");
+var B = NC().novo(motor), ls = T.RES.porArea * A + T.RES.porPessoa * (q + 1), m3h = ls * LS_M3H, cap = num(e.equipamento);
+if (cap != null) B.ver("Capacidade do equipamento de ar externo", m3h, cap, "m³/h", { fonte: "vazão informada pelo usuário" });
+else B.pendencia("vazão do equipamento de ar externo (para conferir o atendimento)");
+B.premissa("Critério", "Qtot = 0,15 × " + f(A, 1) + " + 3,5 × (" + q + " + 1) = " + f(ls, 1) + " L/s (sem crédito de infiltração)", T.FONTES.ashrae622);
+B.norma("ASHRAE 62.2");
+return fechar(B, { modo: "renovacao", metodo: "residencial", zonas: [], total_m3h: m3h, total_ls: ls, area: A, quartos: q });
+}
+function exaustao(e) {
+e = e || {};
+var T = D(), motor = "vent-exaustao", itens = arr(e.itens);
+if (!itens.length) return NC().invalido(motor, "Acrescente pelo menos um ambiente à lista.");
+var B = NC().novo(motor), linhas = [], total = 0, i;
+for (i = 0; i < itens.length; i++) {
+var it = itens[i], nome = it.nome || ("Ambiente " + (i + 1)), t = T.EXAUSTAO[it.tipo], regime = it.regime === "inter" ? "inter" : "cont";
+if (!t) return NC().invalido(motor, nome + ": escolha o tipo de ambiente.");
+var A = num(it.area), h = num(it.altura), n = num(it.qtd), trocas = num(it.trocas), taxa = t[regime], ls, passos;
+if (t.por === "un") {
+if (n == null) n = 1;
+if (!(n > 0) || n !== Math.floor(n)) return NC().invalido(motor, nome + ": a quantidade de " + t.unidade + " tem de ser um número inteiro maior que zero.");
+ls = n * taxa; passos = n + " × " + f(taxa, 1) + " L/s por " + t.unidade + (t.cont !== t.inter ? (regime === "inter" ? " (" + t.rotInter + ")" : " (contínuo)") : "");
+} else {
+if (!(A > 0)) return NC().invalido(motor, nome + ": informe a área (m²).");
+ls = A * taxa; passos = f(A, 1) + " m² × " + f(taxa, 1) + " L/s·m²";
+}
+var dispensada = it.tipo === "garagem" && !!it.aberta;
+if (dispensada) { ls = 0; passos = "dispensada: dois ou mais lados com pelo menos 50 % abertos para fora"; }
+var m3h = ls * LS_M3H, porTrocas = false;
+if (!dispensada && trocas != null && trocas > 0) {
+if (!(A > 0 && h > 0)) return NC().invalido(motor, nome + ": para usar trocas por hora informe área e altura.");
+var q2 = trocas * A * h;
+if (q2 > m3h) { m3h = q2; porTrocas = true; passos += "; vale " + f(trocas, 1) + " trocas/h × " + f(A * h, 1) + " m³"; }
+}
+linhas.push({ nome: nome, tipo: it.tipo, tipoNome: t.nome, qtd: t.por === "un" ? n : null, area: A, altura: h, regime: regime, m3h: m3h, trocas: A > 0 && h > 0 ? m3h / (A * h) : null, porTrocas: porTrocas, dispensada: dispensada, passos: passos });
+total += m3h;
+}
+var cap = num(e.equipamento);
+if (cap != null) B.ver("Capacidade do exaustor", total, cap, "m³/h", { fonte: "vazão informada pelo usuário" });
+else if (total > 0) B.pendencia("vazão do exaustor escolhido (para conferir o atendimento)");
+B.premissa("Critério", "vazão mínima por peça ou por área; trocas por hora só quando informadas, valendo a maior", T.FONTES.ashrae621ex);
+B.premissa("Ar de reposição", f(total, 0) + " m³/h entrando por venezianas, frestas de porta ou insuflamento, com o ambiente exaurido em leve depressão", "");
+B.norma("ASHRAE 62.1-2022");
+B.aviso("Confira o Código de Obras do município: algumas cidades exigem trocas por hora próprias para banheiro sem janela e garagem. Informe-as na coluna de trocas.");
+if (linhas.some(function (l) { return l.tipo === "garagem" && !l.dispensada; })) B.aviso("Garagem: controle por sensor de CO reduz o consumo, mas não muda a vazão de projeto calculada aqui.");
+return fechar(B, { modo: "exaustao", linhas: linhas, total_m3h: total });
+}
+var VentAr = { renovacao: renovacao, exaustao: exaustao, num: num };
+global.VentAr = VentAr;
+if (typeof module !== "undefined" && module.exports) module.exports = VentAr;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ventcoifa.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function D() { return dep("VentDados", "./ventdados.js"); }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function num(v) { return dep("VentAr", "./ventar.js").num(v); }
+function f(v, c) { return v == null || !isFinite(v) ? "—" : v.toFixed(c == null ? 1 : c).replace(".", ","); }
+var PAR = { parede: "parede", ilha: "ilha", forno: "forno", prateleira: "prateleira" };
+function usa(c, k) { return !c.usa ? (k === "L" || k === "b" || k === "h") : !!c.usa[k]; }
+function vazao2(T, tipo, sev, L) { var t = T.COIFA2[tipo]; return t && t[sev] != null ? t[sev] * (t.lados || 1) * L : null; }
+function calcular(e) {
+e = e || {};
+var T = D(), K = T.COZINHA, motor = "vent-coifa", metodo = e.metodo === "II" ? "II" : "I";
+var L = num(e.L), b = num(e.b), h = num(e.h), bocas = num(e.bocas), q, chave, nomeCoifa, passos, c1 = null, t2 = null;
+if (!(L > 0)) return NC().invalido(motor, "Informe o comprimento da coifa (m).");
+if (bocas == null) bocas = 1;
+if (metodo === "I") {
+chave = e.coifa || "parede"; c1 = T.COIFA1[chave];
+if (!c1) return NC().invalido(motor, "Tipo de coifa desconhecido.");
+if (usa(c1, "b") && !(b > 0)) return NC().invalido(motor, "Informe a largura da coifa (m).");
+if (usa(c1, "h") && !(h > 0)) return NC().invalido(motor, chave === "lavaloucas" ? "Informe a altura da boca da lava-louça (m)." : "Informe a altura da borda da coifa até a superfície de cocção (m).");
+if (c1.usa && c1.usa.bocas && !(bocas > 0 && bocas === Math.floor(bocas))) return NC().invalido(motor, "A quantidade de bocas tem de ser um número inteiro maior que zero.");
+q = c1.q(L, b, h, bocas) * 3600; nomeCoifa = c1.nome;
+passos = c1.txt + " = " + f(q / 3600, 3) + " m³/s";
+} else {
+chave = e.tipo || "parede"; t2 = T.COIFA2[chave];
+if (!t2) return NC().invalido(motor, "Tipo de coifa desconhecido.");
+var sev = e.severidade || "moderado";
+if (!T.SEVERIDADE[sev]) return NC().invalido(motor, "Severidade da cocção desconhecida.");
+if (t2[sev] == null) return NC().invalido(motor, "A tabela não admite coifa \"" + t2.nome.toLowerCase() + "\" para cocção " + (sev === "solido" ? "com combustível sólido" : "severa") + ". Escolha outro tipo de coifa.");
+q = vazao2(T, chave, sev, L); nomeCoifa = t2.nome;
+passos = t2[sev] + " m³/h por metro" + (t2.lados ? " de cada lado × " + t2.lados + " lados" : "") + " × " + f(L, 2) + " m";
+}
+var B = NC().novo(motor), norma = metodo === "I" ? "ABNT NBR 14518:2000" : "Projeto NBR 14518 (2019)", fonte = metodo === "I" ? T.FONTES.nbr14518 : T.FONTES.nbr14518p;
+B.norma(norma);
+B.premissa("Vazão de exaustão", passos, fonte);
+var outra = null;
+if (metodo === "I" && PAR[chave] && e.severidade) { var q2 = vazao2(T, chave, e.severidade, L); if (q2 != null) outra = { metodo: "II", m3h: q2 }; }
+if (metodo === "II" && PAR[chave] && b > 0 && (h > 0 || !usa(T.COIFA1[chave], "h"))) outra = { metodo: "I", m3h: T.COIFA1[chave].q(L, b, h, 1) * 3600 };
+if (outra) B.premissa("Para comparar, pelo método " + outra.metodo, f(outra.m3h, 0) + " m³/h (não usado)", outra.metodo === "I" ? T.FONTES.nbr14518 : T.FONTES.nbr14518p);
+var fechada = chave === "lavaloucas" || chave === "prateleira";
+var forno = chave === "forno", hLim = forno ? K.fornoHMax : K.hMax, bMin = forno ? K.fornoBeiral : K.beiralMin, fBeiral = forno ? T.FONTES.nbr14518f : T.FONTES.nbr14518;
+if (metodo === "I" && !usa(c1, "h")) h = null;
+if (h > 0 && !fechada) B.ver("Altura da coifa até " + (forno ? "o forno" : "a superfície de cocção"), h, hLim, "m", { soAviso: true, norma: forno ? "ABNT NBR 14518:2000" : "Projeto NBR 14518 (2019)", fonte: forno ? fBeiral : T.FONTES.nbr14518p });
+if (forno && metodo === "I") B.aviso("Coifa de forno: a borda fica a no máximo 15 cm acima do forno (NBR 14518:2000).");
+var La = num(e.La), ba = num(e.ba), beiral = null;
+if (!fechada && La > 0 && L > 0) {
+var ilha = chave === "ilha" || chave === "ilha_dupla";
+beiral = {};
+if (chave !== "tres") {
+beiral.lado = chave === "canto" ? L - La : (L - La) / 2;
+B.ver("Beiral nas laterais (mínimo)", K.beiralMin, Math.max(0, beiral.lado), "m", { norma: "ABNT NBR 14518", fonte: T.FONTES.nbr14518 });
+}
+if (ba > 0 && b > 0) {
+var frente = ilha ? (b - ba) / 2 : b - ba;
+B.ver("Beiral na frente (mínimo)", bMin, Math.max(0, frente), "m", { norma: "ABNT NBR 14518", fonte: fBeiral });
+beiral.frente = frente;
+}
+} else if (!fechada) B.pendencia("medidas do bloco de equipamentos (para conferir o beiral da coifa)");
+var qs = q / 3600, forma = e.duto === "retangular" ? "retangular" : "redondo", d = num(e.d), dl = num(e.dl), da = num(e.da), area = null, v = null;
+var dSug = Math.ceil(Math.sqrt(4 * qs / (Math.PI * K.vSugerida)) * 1000 / 50) * 50;
+if (forma === "redondo" && d > 0) area = Math.PI * d * d / 4e6;
+if (forma === "retangular" && dl > 0 && da > 0) area = dl * da / 1e6;
+if (area) {
+v = qs / area;
+B.ver("Velocidade no duto (máxima)", v, K.vMax, "m/s", { soAviso: true, norma: "Projeto NBR 14518 (2019)", fonte: T.FONTES.nbr14518p, obs: "a edição de 2000 pedia pelo menos 7,5 m/s" });
+B.ver("Velocidade no duto (mínima)", K.vMin, v, "m/s", { soAviso: true, norma: "Projeto NBR 14518 (2019)", fonte: T.FONTES.nbr14518p });
+} else B.pendencia("medida do duto (sugestão: redondo de " + dSug + " mm, a " + f(qs / (Math.PI * dSug * dSug / 4e6), 1) + " m/s)");
+var cap = num(e.equipamento);
+if (cap != null) B.ver("Capacidade do exaustor", q, cap, "m³/h", { fonte: "vazão informada pelo usuário" });
+else B.pendencia("vazão do exaustor escolhido, na pressão do sistema (para conferir o atendimento)");
+if (t2 && t2.lados) B.premissa("Ilha dupla", "a vazão da tabela é por lado: conta os dois", T.FONTES.imc507);
+B.aviso("Some todas as coifas: a NBR 14518:2000 pede pelo menos 60 renovações por hora do volume da área de cocção.");
+B.premissa("Ar de reposição", "de " + f(q * K.repMin, 0) + " a " + f(q * K.repMax, 0) + " m³/h (80 a 90 % do exaurido), com a cozinha em depressão de pelo menos " + K.depressaoPa + " Pa", T.FONTES.nbr14518p);
+B.premissa("Duto", "aço carbono de 1,37 mm ou mais, ou inox de 1,09 mm ou mais, estanque e com portas de inspeção", T.FONTES.nbr14518p);
+B.aviso("Cozinha profissional tem exigências próprias de filtro de gordura, extinção de incêndio, descarga e tratamento do ar: confira a NBR 14518 em vigor, o Corpo de Bombeiros e a prefeitura.");
+if (chave === "carvao" || e.severidade === "solido" && metodo === "II") B.aviso("Combustível sólido pede duto e exaustor separados das demais coifas.");
+return B.fechar({ modo: "coifa", metodo: metodo, coifa: chave, nomeCoifa: nomeCoifa, severidade: metodo === "II" ? (e.severidade || "moderado") : null,
+L: L, b: b > 0 ? b : null, h: h > 0 ? h : null, La: La > 0 ? La : null, ba: ba > 0 ? ba : null, bocas: bocas, total_m3h: q, m3s: qs, reposicao: [q * K.repMin, q * K.repMax],
+duto: { forma: forma, d: forma === "redondo" && d > 0 ? d : null, dl: forma === "retangular" && area ? dl : null, da: forma === "retangular" && area ? da : null, v: v, dSugerido: dSug }, outra: outra, beiral: beiral, passos: passos });
+}
+var VentCoifa = { calcular: calcular };
+global.VentCoifa = VentCoifa;
+if (typeof module !== "undefined" && module.exports) module.exports = VentCoifa;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/climrede.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arquivo) {
+if (global[nome]) return global[nome];
+if (typeof require === "function") { try { return require(arquivo); } catch (e) {} }
+return null;
+}
+function arr(a) { return Array.isArray(a) ? a : []; }
+function num(v) { var n = Number(v); return v !== null && v !== "" && v !== undefined && isFinite(n) ? n : null; }
+function r3(v) { return Math.round(v * 1000) / 1000; }
+function fmt(v, c) { return v == null || !isFinite(v) ? "—" : v.toFixed(c == null ? 1 : c).replace(".", ","); }
+var RHO_PADRAO = 1.204, MU_AR = 1.81e-5, D_MIN = 0.01, D_MAX = 5, ITER = 80;
+function colebrook(Re, eRel) {
+if (Re < 2300) return 64 / Re;
+var f = 0.02;
+for (var i = 0; i < 30; i++) { var s = -2 * Math.log(eRel / 3.7 + 2.51 / (Re * Math.sqrt(f))) / Math.LN10; f = 1 / (s * s); }
+return f;
+}
+function perdaUnit(Q_m3s, D, eps_m, rho) { var A = Math.PI * D * D / 4, v = Q_m3s / A, Re = rho * v * D / MU_AR; return colebrook(Re, eps_m / D) / D * rho * v * v / 2; }
+function diametroIgualPerda(Q_m3s, R_Pa_m, eps_m, rho) {
+var a = D_MIN, b = D_MAX;
+for (var i = 0; i < ITER; i++) { var m = (a + b) / 2; if (perdaUnit(Q_m3s, m, eps_m, rho) > R_Pa_m) a = m; else b = m; }
+return (a + b) / 2;
+}
+function huebscher(a, b) { return 1.30 * Math.pow(a * b, 0.625) / Math.pow(a + b, 0.25); }
+function retangularDe(De, razao) {
+var lo = D_MIN, hi = D_MAX;
+for (var i = 0; i < ITER; i++) { var m = (lo + hi) / 2; if (huebscher(m, m * razao) < De) lo = m; else hi = m; }
+var a = (lo + hi) / 2; return { a: a, b: a * razao };
+}
+var EPS = 1e-6;
+function mmDoTexto(t) { var C = dep("ClimCarga", "./climcarga.js"); var n = C ? C.numeros(String(t || "").split("(")[0]) : []; return n.length ? n[0] : null; }
+function frigorigena(conj, rotaL, ctx) {
+var E = dep("ClimEquip", "./climequip.js"), D = conj.diametros || {}, passos = [], pend = [];
+var liq = D.liquido_mm, suc = D.succao_mm, origem = "conector da unidade (catálogo)";
+var ver = E ? E.verificarLinha(conj, rotaL, conj.id) : null;
+if (D.tabela && D.tabela.dados && D.modelo && D.tabela.dados[D.modelo]) {
+var faixas = D.tabela.dados[D.modelo], C = dep("ClimCarga", "./climcarga.js"), escolhida = null;
+var porEq = /equivalente/i.test(D.tabela.nome || ""), Lref = porEq ? (ver && ver.extras ? ver.extras.comprimentoEquivalente_m : null) : rotaL.comprimento_m;
+if (Lref == null) pend.push("comprimento equivalente da linha (a tabela de diâmetros do manual é por equivalente)");
+else Object.keys(faixas).forEach(function (k) { var n = C.numeros(String(k).replace(/m/gi, " m")), max = n.length ? n[n.length - 1] : null; if (max != null && Lref <= max && (!escolhida || max < escolhida.max)) escolhida = { k: k, max: max }; });
+if (escolhida) {
+var f = faixas[escolhida.k], l2 = mmDoTexto(f.expansao || f.liquido), s2 = mmDoTexto(f.succao);
+if (l2 != null) liq = l2; if (s2 != null) suc = s2;
+origem = "tabela do manual (pág. " + D.tabela.pagina + "), modelo " + D.modelo + ", faixa " + escolhida.k;
+} else if (Lref != null) pend.push("comprimento " + (porEq ? "equivalente " : "") + fmt(Lref, 2) + " m fora das faixas da tabela de diâmetros do manual");
+}
+passos.push("líquido Ø " + fmt(liq, 2) + " mm, sucção Ø " + fmt(suc, 2) + " mm — " + origem);
+var iso = { status: "pendente", espessura_mm: null };
+if (ctx) {
+var ls = ctx.linhas("cl.isolamento.espessura", null, "isolamento da linha frigorígena");
+if (ls) {
+var r = ls.filter(function (x) { return num(x.dn_mm_max) != null && num(x.dn_mm_max) >= Math.max(liq || 0, suc || 0); }).sort(function (a, b) { return a.dn_mm_max - b.dn_mm_max; })[0];
+if (r) { iso = { status: "ok", espessura_mm: num(r.espessura_mm) }; passos.push("isolamento " + fmt(iso.espessura_mm, 0) + " mm (até Ø " + r.dn_mm_max + " mm)"); }
+}
+}
+return { liquido_mm: liq, succao_mm: suc, origem: origem, isolamento: iso, paredeTubo_mm: (conj.limites || {}).espessuraParedeTubo_mm,
+comprimento_m: r3(rotaL.comprimento_m), conexoes: rotaL.conexoes, desnivel_m: r3(rotaL.desnivel_m), segmentos: rotaL.segmentos,
+verificacoes: ver ? ver.verificacoes : [], extras: ver ? ver.extras : {}, passos: passos, pendencias: pend };
+}
+function dreno(evapPos, conj, destinos, ctx, forro) {
+var BI = dep("BimInst", "./biminst.js"), passos = [], pend = [];
+var dests = arr(destinos).map(function (d) { return { d: d, L: Math.abs(d.x - evapPos.x) + Math.abs(d.z - evapPos.z), cai: evapPos.y - d.y > 0 }; })
+.sort(function (a, b) { return a.cai !== b.cai ? (a.cai ? -1 : 1) : a.L - b.L; });
+var res = { destino: null, sifao: false, bomba: false, dn: null, material: "pvc_soldavel", queda_m: null, comprimentoH_m: null, inclinacaoDisp_pct: null, inclinacaoMin_pct: null,
+status: "pendente", segmentos: [], passos: passos, pendencias: pend };
+if (!dests.length) { pend.push("destino do dreno"); passos.push("nenhum ponto de esgoto/pluvial no modelo: informar o destino (gotejar na fachada não)"); return res; }
+var dd = dests[0].d; res.destino = dd; res.comprimentoH_m = r3(dests[0].L);
+res.queda_m = r3(evapPos.y - dd.y);
+res.sifao = dd.tipo === "esgoto";
+if (res.sifao) passos.push("destino esgoto: SIFÃO no dreno (fecho hídrico contra odor — C1 §6.12)");
+var con = conj && conj.evaporadora && conj.evaporadora.dreno ? num(conj.evaporadora.dreno.dn_mm) : null, dns = BI && BI.MATERIAIS && BI.MATERIAIS.pvc_soldavel ? BI.MATERIAIS.pvc_soldavel.dns : null;
+var r1655 = function (par) { return ctx ? ctx.consulta("cl.nbr16655_1.requisitos", { parametro: par }, "valor", "dreno") : { ok: false }; };
+var dMin = r1655("dreno_dn_min"), dnMin = dMin.ok ? num(dMin.valor) : null;
+if (con == null && dnMin == null) pend.push("diâmetro da saída de dreno da evaporadora (catálogo)");
+else if (!dns) pend.push("lista comercial de PVC soldável (biminst)");
+else {
+var alvo = Math.max(con || 0, dnMin || 0); res.dn = dns.filter(function (x) { return x >= alvo; })[0] || null; res.dnMinNorma = dnMin;
+passos.push((con != null ? "saída de dreno Ø " + fmt(con, 0) + " mm" : "saída de dreno não consta do catálogo") + (dnMin != null ? "; mínimo " + dnMin + " mm (NBR 16655-1 4.5.4)" : "") + " → tubo DN " + res.dn);
+}
+var imin = r1655("dreno_inclinacao_min");
+if (!imin.ok) imin = ctx ? ctx.consulta("cl.dreno.inclinacao_minima", null, "valor", "dreno") : { ok: false };
+if (imin.ok) { res.inclinacaoMin_pct = num(imin.valor); res.inclinacaoFonte = imin.fonte; }
+var vc = r1655("dreno_condensado"), CCd = dep("ClimCarga", "./climcarga.js");
+if (vc.ok && CCd && conj && conj.capacidade_BTUh) {
+var por = CCd.numeroAntesDe(vc.linha.unidade, /BTU/);
+if (por) { res.condensado_Lh = Math.round(conj.capacidade_BTUh / por * num(vc.valor) * 100) / 100; passos.push("condensado ≈ " + fmt(res.condensado_Lh, 2) + " L/h (" + vc.valor + " L/h por " + por + " BTU/h, NBR 16655-1 4.5.4)"); }
+}
+if (res.queda_m <= 0) { res.bomba = true; passos.push("destino " + fmt(-res.queda_m, 2) + " m ACIMA (ou no nível) da evaporadora: BOMBA DE DRENO"); }
+else if (res.comprimentoH_m > 0) {
+res.inclinacaoDisp_pct = r3(res.queda_m / res.comprimentoH_m * 100);
+if (res.inclinacaoMin_pct == null) passos.push("queda de " + fmt(res.queda_m, 2) + " m em " + fmt(res.comprimentoH_m, 2) + " m (" + fmt(res.inclinacaoDisp_pct, 2) + " %): inclinação mínima pendente de fonte");
+else if (res.inclinacaoDisp_pct < res.inclinacaoMin_pct) { res.bomba = true; passos.push("inclinação disponível " + fmt(res.inclinacaoDisp_pct, 2) + " % < mínima " + fmt(res.inclinacaoMin_pct, 2) + " %: BOMBA DE DRENO"); }
+else passos.push("inclinação disponível " + fmt(res.inclinacaoDisp_pct, 2) + " % ≥ mínima " + fmt(res.inclinacaoMin_pct, 2) + " %: por gravidade");
+}
+var i = res.bomba || res.inclinacaoMin_pct == null ? 0 : res.inclinacaoMin_pct / 100, yH = evapPos.y - i * res.comprimentoH_m;
+var pts = [{ x: evapPos.x, y: evapPos.y, z: evapPos.z }, { x: dd.x, y: evapPos.y - i * Math.abs(dd.x - evapPos.x), z: evapPos.z }, { x: dd.x, y: yH, z: dd.z }, { x: dd.x, y: dd.y, z: dd.z }];
+for (var k = 1; k < pts.length; k++) { var a = pts[k - 1], b = pts[k]; if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) > EPS) res.segmentos.push({ p1: a, p2: b, aplicacao: res.bomba ? "bomba" : (Math.abs(b.y - a.y) > Math.abs(b.x - a.x) + Math.abs(b.z - a.z) ? "parede" : (forro ? "forro" : "parede")) }); }
+if (dd.tipo === "externo") { pend.push("destino do dreno (externo: ligar a pluvial/esgoto)"); if (ctx) ctx.pendencia("dreno.destino", "dreno sem ponto de pluvial/esgoto no modelo: levado ao pé da condensadora", "dreno"); }
+res.status = pend.length || (!res.bomba && res.inclinacaoMin_pct == null) ? "pendente" : "ok";
+return res;
+}
+function duto(Q_m3h, L_m, opc, ctx, uso) {
+opc = opc || {};
+var passos = [], pend = [], res = { vazao_m3h: Q_m3h, status: "pendente", passos: passos, pendencias: pend };
+function de(campo, chave, filtro, col) {
+if (num(opc[campo]) != null) { passos.push(campo + " = " + opc[campo] + " (entrada)"); return num(opc[campo]); }
+var c = ctx ? ctx.consulta(chave, filtro, col, "duto" + (uso ? " (" + uso + ")" : "")) : { ok: false };
+if (c.ok) return num(c.valor);
+pend.push(chave); return null;
+}
+var R = de("perdaUnitaria_Pa_m", "cl.duto.perda_unitaria", null, "valor"), eps = de("rugosidade_mm", "cl.duto.rugosidade", { material: "duto_chapa" }, "epsilon_mm");
+var CC = dep("ClimCarga", "./climcarga.js"), usoT = CC ? CC.rotuloDe("cl.duto.velocidade_maxima", uso) : null;
+var vmax = num(opc.velocidadeMax_ms) != null || usoT ? de("velocidadeMax_ms", "cl.duto.velocidade_maxima", { trecho: opc.trecho || "principal", uso: usoT }, "v_ms") : null;
+if (vmax == null && !usoT && num(opc.velocidadeMax_ms) == null) { pend.push("cl.duto.velocidade_maxima[uso=" + uso + "]"); if (ctx) ctx.pendencia("cl.duto.velocidade_maxima[uso=" + uso + "]", "uso sem rótulo na tabela de velocidades", "duto"); }
+if (Q_m3h == null) { pend.push("vazão de ar"); return res; }
+if (R == null || eps == null) { passos.push("perda unitária ou rugosidade sem fonte: diâmetro não calculado"); return res; }
+var Q = Q_m3h / 3600, Dc = diametroIgualPerda(Q, R, eps / 1000, RHO_PADRAO), razao = num(opc.razaoAspecto) || 1, ret = retangularDe(Dc, razao);
+var v = Q / (Math.PI * Dc * Dc / 4), vR = Q / (ret.a * ret.b);
+res.De_mm = Math.round(Dc * 1000); res.a_mm = Math.round(ret.a * 1000); res.b_mm = Math.round(ret.b * 1000); res.velocidade_ms = r3(vR); res.velocidadeCircular_ms = r3(v);
+res.perda_Pa = L_m != null ? r3(R * L_m) : null;
+passos.push("D (igual perda, R = " + fmt(R, 2) + " Pa/m, ε = " + fmt(eps, 3) + " mm) = " + res.De_mm + " mm; retangular " + res.a_mm + " × " + res.b_mm + " mm (Huebscher, razão " + fmt(razao, 2) + ")");
+passos.push("v = Q/A = " + fmt(Q, 4) + " / (" + fmt(ret.a, 3) + " × " + fmt(ret.b, 3) + ") = " + fmt(vR, 2) + " m/s");
+if (vmax == null) { res.verificacaoVelocidade = { status: "pendente", valor: vR, limite: null }; }
+else res.verificacaoVelocidade = { status: vR <= vmax ? "ok" : "reprovado", valor: r3(vR), limite: vmax };
+if (ctx) {
+var rg = function (par) { var c = ctx.consulta("cl.nbr16401_1.regras", { parametro: par }, "valor", "duto (NBR 16401-1)"); return c.ok ? num(c.valor) : null; };
+var classe = num(opc.classePressao_Pa) != null ? num(opc.classePressao_Pa) : rg("classe_pressao_padrao");
+var cv = classe != null ? ctx.consulta("cl.nbr16401_1.duto_classe_pressao", { classe_pa: classe }, "v_max_ms", "duto (classe de pressão)") : { ok: false };
+res.verificacaoClasse = cv.ok ? { status: vR <= num(cv.valor) ? "ok" : "reprovado", valor: r3(vR), limite: num(cv.valor), classe_Pa: classe, item: "NBR 16401-1 Tabela 1" + (num(opc.classePressao_Pa) == null ? " (classe 250 por 10.4.1.3)" : "") }
+: { status: "pendente", valor: r3(vR), limite: null, classe_Pa: classe };
+var pMin = rg("perda_unitaria_min"), pMax = rg("perda_unitaria_max");
+res.verificacaoPerda = pMin != null && pMax != null ? { status: R >= pMin && R <= pMax ? "ok" : "reprovado", valor: R, de: pMin, a: pMax, item: "NBR 16401-1 10.2.3.1" } : { status: "pendente", valor: R };
+passos.push("classe de pressão " + classe + " Pa: v ≤ " + (cv.ok ? fmt(num(cv.valor), 1) : "—") + " m/s; perda unitária " + fmt(R, 2) + " Pa/m na faixa " + fmt(pMin, 1) + " a " + fmt(pMax, 1) + " Pa/m (NBR 16401-1)");
+}
+var rep = [res.verificacaoVelocidade, res.verificacaoClasse, res.verificacaoPerda].some(function (v) { return v && v.status === "reprovado"; });
+res.status = pend.length ? "pendente" : (rep ? "reprovado" : "ok");
+return res;
+}
+function vazaoPelaCarga(sensivel_W, opc, ctx) {
+var dT = opc && num(opc.deltaT_K) != null ? num(opc.deltaT_K) : null;
+if (dT == null && ctx) { var c = ctx.consulta("cl.insuflamento.delta_t", null, "valor", "vazão de insuflamento"); if (c.ok) dT = num(c.valor); }
+var CC = dep("ClimCarga", "./climcarga.js");
+if (dT == null || !CC) return null;
+return sensivel_W / CC.psicro.arSensivel_W(1, RHO_PADRAO, 0, dT);
+}
+function terminais(Q_m3h, n, ctx, alvo) {
+var k = Math.max(1, num(n) || 1);
+if (ctx) ctx.pendencia("catalogo.clim.terminais", "seleção de grelha/difusor (alcance, ruído, perda) sem catálogo extraído (Trox/Tropical)", "terminais de " + (alvo || "?"));
+return { quantidade: k, vazaoCada_m3h: Q_m3h == null ? null : r3(Q_m3h / k), status: "pendente", passos: ["seleção do modelo pendente de catálogo (Trox/Tropical)"] };
+}
+var ClimRede = { VERSAO: 1, frigorigena: frigorigena, dreno: dreno, duto: duto, vazaoPelaCarga: vazaoPelaCarga, terminais: terminais,
+fisica: { perdaUnit: perdaUnit, diametroIgualPerda: diametroIgualPerda, huebscher: huebscher, retangularDe: retangularDe, colebrook: colebrook, RHO_PADRAO: RHO_PADRAO } };
+global.ClimRede = ClimRede;
+if (typeof module !== "undefined" && module.exports) module.exports = ClimRede;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ventdutos.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function D() { return dep("VentDados", "./ventdados.js"); }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function num(v) { return dep("VentAr", "./ventar.js").num(v); }
+function arr(a) { return Object.prototype.toString.call(a) === "[object Array]" ? a : []; }
+function f(v, c) { return v == null || !isFinite(v) ? "—" : v.toFixed(c == null ? 1 : c).replace(".", ","); }
+function comercial(mm) { if (mm <= 100) return 100; if (mm <= 125) return 125; return Math.ceil(mm / 50 - 1e-9) * 50; }
+function montar(lista) {
+var T = [], por = {}, i;
+for (i = 0; i < lista.length; i++) {
+var x = lista[i], nome = String(x.nome == null ? "" : x.nome).trim() || ("T" + (i + 1));
+if (por["$" + nome]) return { erro: "Há dois trechos com o nome \"" + nome + "\"." };
+var t = { nome: nome, pai: String(x.pai == null ? "" : x.pai).trim(), filhos: [], x: x };
+por["$" + nome] = t; T.push(t);
+}
+var raizes = [];
+for (i = 0; i < T.length; i++) {
+if (!T[i].pai) { raizes.push(T[i]); continue; }
+var p = por["$" + T[i].pai];
+if (!p) return { erro: "O trecho \"" + T[i].nome + "\" sai de \"" + T[i].pai + "\", que não está na lista." };
+T[i].p = p; p.filhos.push(T[i]);
+}
+var fila = raizes.slice(), ordem = [];
+while (fila.length) { var n = fila.shift(); ordem.push(n); fila = fila.concat(n.filhos); }
+if (ordem.length !== T.length) return { erro: "Há trechos que se alimentam em círculo e não chegam ao ventilador. Confira o campo \"Sai de\"." };
+return { ordem: ordem, raizes: raizes, lista: T };
+}
+function calcular(e) {
+e = e || {};
+var Dd = D().DUTO, F = D().FONTES, CR = dep("ClimRede", "./climrede.js"), motor = "vent-dutos";
+if (!CR || !CR.fisica) return NC().invalido(motor, "O cálculo de atrito não carregou. Recarregue a página.");
+var fis = CR.fisica, lista = arr(e.trechos);
+if (!lista.length) return NC().invalido(motor, "Acrescente pelo menos um trecho à rede.");
+var uso = e.uso || "publico", vm = Dd.vmax[uso];
+if (!vm) return NC().invalido(motor, "Tipo de prédio desconhecido.");
+var R = num(e.R); if (R == null) R = Dd.perdaUnit; if (!(R > 0)) return NC().invalido(motor, "A perda por metro tem de ser maior que zero.");
+var eps = Dd.rugosidade[e.material || "galvanizado"]; if (eps == null) return NC().invalido(motor, "Material do duto desconhecido.");
+var curva = e.curva || "raio", k90 = Dd.K.curva90[curva]; if (k90 == null) return NC().invalido(motor, "Tipo de curva desconhecido.");
+var k45 = curva === "viva" ? Dd.K.curva45.viva : Dd.K.curva45.raio;
+var ret = e.forma === "retangular", H = num(e.altura);
+if (ret && !(H >= 50)) return NC().invalido(motor, "Informe a altura do duto retangular (mm).");
+var arv = montar(lista); if (arv.erro) return NC().invalido(motor, arv.erro);
+var i, t, j;
+for (i = arv.ordem.length - 1; i >= 0; i--) {
+t = arv.ordem[i];
+var q = num(t.x.q); if (q == null) q = 0;
+var L = num(t.x.L);
+if (q < 0) return NC().invalido(motor, t.nome + ": vazão negativa.");
+if (L == null || L < 0) return NC().invalido(motor, t.nome + ": informe o comprimento (m).");
+t.boca = q; t.L = L; t.Q = q; for (j = 0; j < t.filhos.length; j++) t.Q += t.filhos[j].Q;
+if (!(t.Q > 0)) return NC().invalido(motor, t.nome + ": não passa ar por este trecho. Informe a vazão da boca no fim dele, ou ligue outro trecho nele.");
+}
+var B = NC().novo(motor), rho = fis.RHO_PADRAO, saida = [], semDp = [];
+for (i = 0; i < arv.ordem.length; i++) {
+t = arv.ordem[i];
+var Qs = t.Q / 3600, ramal = !!t.p && !t.filhos.length, vmax = ramal ? vm.ramal : vm.principal;
+var Dat = fis.diametroIgualPerda(Qs, R, eps / 1000, rho), Dv = Math.sqrt(4 * Qs / (Math.PI * vmax)), Dcalc = Math.max(Dat, Dv), De, w = null, area, medida;
+if (ret) {
+var alvo = Dcalc * 1000; w = 100;
+while (w < 5000 && (fis.huebscher(w, H) < alvo - 1e-6 || Qs / (w * H / 1e6) > vmax + 1e-9)) w += 50;
+De = fis.huebscher(w, H) / 1000; area = w * H / 1e6; medida = w + " × " + H;
+} else { var dmm = comercial(Dcalc * 1000); De = dmm / 1000; area = Math.PI * De * De / 4; medida = "Ø " + dmm; }
+var v = Qs / area, r = fis.perdaUnit(Qs, De, eps / 1000, rho), pd = rho * v * v / 2;
+var c90 = num(t.x.c90) || 0, c45 = num(t.x.c45) || 0, kx = num(t.x.k) || 0;
+if (c90 < 0 || c45 < 0 || kx < 0) return NC().invalido(motor, t.nome + ": curvas e coeficientes não podem ser negativos.");
+var K = c90 * k90 + c45 * k45 + kx + (t.x.derivacao ? Dd.K.derivacao : 0);
+var dp = num(t.x.dp);
+if (dp != null && dp < 0) return NC().invalido(motor, t.nome + ": perda da boca negativa.");
+if (t.boca > 0 && dp == null) semDp.push(t.nome);
+t.dp = r * t.L + K * pd + (dp || 0);
+var dpBoca = t.boca > 0 ? dp || 0 : 0;
+t.duto = t.dp - dpBoca + (t.p ? t.p.duto : 0);
+t.acum = t.duto + dpBoca;
+if (ret && Math.max(w / H, H / w) > 4) B.aviso(t.nome + ": retangular " + medida + " tem proporção acima de 4:1; aumente a altura.");
+B.ver(t.nome + ": velocidade no duto", v, vmax, "m/s", { soAviso: true, norma: "NBR 16401-1 (via fonte secundária)", fonte: F.duto, obs: (ramal ? "ramal" : "principal") + ", " + Dd.usos[uso].toLowerCase() });
+saida.push({ nome: t.nome, pai: t.pai, Q: t.Q, boca: t.boca, L: t.L, medida: medida, De_mm: De * 1000, w: w, h: ret ? H : null, v: v, r: r, K: K, dpBoca: dp, dp: t.dp, acum: t.acum, principal: !ramal });
+}
+var critico = null;
+for (i = 0; i < arv.ordem.length; i++) { t = arv.ordem[i]; if (t.boca > 0 && (!critico || t.acum > critico.acum)) critico = t; }
+var caminho = [], n = critico; while (n) { caminho.unshift(n.nome); n = n.p; }
+var bocas = arv.ordem.filter(function (x) { return x.boca > 0; }).map(function (x) { return { nome: x.nome, q: x.boca, acum: x.acum, sobra: critico.acum - x.acum }; });
+var dpEquip = num(e.dpEquip); if (dpEquip != null && dpEquip < 0) return NC().invalido(motor, "Perda dos equipamentos negativa.");
+var dpRede = critico.acum, dpTotal = dpRede + (dpEquip || 0), Qtot = 0;
+for (i = 0; i < arv.raizes.length; i++) Qtot += arv.raizes[i].Q;
+if (arv.raizes.length > 1) B.aviso("Há " + arv.raizes.length + " trechos saindo direto do ventilador: a ligação entre eles (caixa plenum) não está na conta.");
+if (semDp.length) B.pendencia("perda das grelhas ou difusores do catálogo (" + semDp.join(", ") + "): a pressão está sem elas");
+if (dpEquip == null) B.pendencia("perda de filtro, serpentina e acessórios no ventilador (informe 0 se não houver)");
+var eta = num(e.rendimento), pAr = Qtot / 3600 * dpTotal, pEixo = null, motorCv = null;
+if (eta != null) {
+if (!(eta > 0 && eta <= 100)) return NC().invalido(motor, "O rendimento do ventilador vai de 1 a 100 %.");
+pEixo = pAr / (eta / 100);
+var precisa = pEixo * Dd.margemMotor / 735.5;
+for (i = 0; i < Dd.motoresCv.length; i++) if (Dd.motoresCv[i] >= precisa - 1e-9) { motorCv = Dd.motoresCv[i]; break; }
+if (motorCv == null) B.aviso("A potência passa da maior da série (30 cv): divida a rede ou confira os dados.");
+B.premissa("Motor", "potência no eixo × " + f(Dd.margemMotor, 1) + " de margem, arredondada para a série em cv", "");
+} else B.pendencia("rendimento do ventilador (do catálogo), para a potência do motor");
+var fanQ = num(e.fanQ), fanP = num(e.fanP);
+if (fanQ != null) B.ver("Vazão do ventilador escolhido", Qtot, fanQ, "m³/h", { fonte: "catálogo informado pelo usuário" });
+if (fanP != null) B.ver("Pressão do ventilador nessa vazão", dpTotal, fanP, "Pa", { fonte: "catálogo informado pelo usuário" });
+if (fanQ == null || fanP == null) B.pendencia("vazão e pressão do ventilador escolhido (para conferir o atendimento)");
+B.premissa("Dimensionamento", "igual perda de " + f(R, 2) + " Pa/m, limitada pela velocidade máxima; rugosidade " + f(eps, 2) + " mm", F.duto);
+B.premissa("Perdas localizadas", "curva 90° K = " + f(k90, 2) + ", 45° K = " + f(k45, 2) + ", derivação K = " + f(Dd.K.derivacao, 2) + "; reduções e transições entram em \"outros K\"", F.dutoK);
+B.premissa("Ar", "padrão: 1,204 kg/m³ (20 °C, nível do mar)", F.atrito);
+B.norma("ASHRAE Fundamentals, cap. 21");
+if (bocas.some(function (x) { return x.sobra > 0.5; })) B.aviso("As bocas fora do caminho mais difícil sobram pressão: preveja registro de regulagem (veja a sobra de cada uma).");
+return B.fechar({ modo: "dutos", forma: ret ? "retangular" : "redondo", trechos: saida, bocas: bocas, caminho: caminho, dpRede: dpRede, dpTotal: dpTotal, dpEquip: dpEquip,
+total_m3h: Qtot, potAr_W: pAr, potEixo_W: pEixo, motorCv: motorCv });
+}
+var VentDutos = { calcular: calcular, comercial: comercial };
+global.VentDutos = VentDutos;
+if (typeof module !== "undefined" && module.exports) module.exports = VentDutos;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ventpiso.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function D() { return dep("VentDados", "./ventdados.js"); }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function num(v) { return dep("VentAr", "./ventar.js").num(v); }
+function arr(a) { return Object.prototype.toString.call(a) === "[object Array]" ? a : []; }
+function f(v, c) { return v == null || !isFinite(v) ? "—" : v.toFixed(c == null ? 1 : c).replace(".", ","); }
+function calcular(e) {
+e = e || {};
+var P = D().PISO, F = D().FONTES, CR = dep("ClimRede", "./climrede.js"), motor = "vent-piso", lista = arr(e.ambientes);
+if (!CR || !CR.fisica) return NC().invalido(motor, "O cálculo de atrito não carregou. Recarregue a página.");
+if (!lista.length) return NC().invalido(motor, "Acrescente pelo menos um ambiente à lista.");
+var passo = num(e.passo); if (passo == null) passo = 20; if (!(passo >= 5 && passo <= 45)) return NC().invalido(motor, "O passo entre tubos vai de 5 a 45 cm.");
+var sigma = num(e.sigma); if (sigma == null) sigma = P.sigmaMax; if (!(sigma > 0 && sigma <= P.sigmaMax)) return NC().invalido(motor, "A queda de temperatura da água vai até " + P.sigmaMax + " K.");
+var dint = num(e.dint); if (dint == null) dint = 12; if (!(dint >= 6 && dint <= 30)) return NC().invalido(motor, "Informe o diâmetro interno do tubo (6 a 30 mm).");
+var perdas = num(e.perdas); if (perdas != null && !(perdas >= 0 && perdas <= 100)) return NC().invalido(motor, "As perdas para baixo vão de 0 a 100 %.");
+var compMax = num(e.compMax); if (compMax != null && !(compMax > 0)) return NC().invalido(motor, "Comprimento máximo do circuito inválido.");
+var B = NC().novo(motor), ambientes = [], totalW = 0, totalL = 0, totalM = 0, pior = 0, nCirc = 0, i;
+var d = dint / 1000, A = Math.PI * d * d / 4;
+for (i = 0; i < lista.length; i++) {
+var x = lista[i], nome = x.nome || ("Ambiente " + (i + 1)), z = P.zonas[x.zona || "ocupada"], area = num(x.area), carga = num(x.carga), dist = num(x.dist);
+if (!z) return NC().invalido(motor, nome + ": tipo de área desconhecido.");
+if (!(area > 0)) return NC().invalido(motor, nome + ": informe a área aquecida (m²).");
+if (!(carga > 0)) return NC().invalido(motor, nome + ": informe a carga térmica de aquecimento (W).");
+if (dist == null) dist = 0; if (dist < 0) return NC().invalido(motor, nome + ": distância ao coletor negativa.");
+var q = carga / area, qLim = P.curvaC * Math.pow(z.dT, P.curvaN), tPiso = z.ti + Math.pow(q / P.curvaC, 1 / P.curvaN);
+var serp = area / (passo / 100), n = 1;
+if (compMax != null) {
+if (!(compMax > 2 * dist)) return NC().invalido(motor, nome + ": o coletor está longe demais para o comprimento máximo do circuito.");
+n = Math.max(1, Math.ceil(serp / (compMax - 2 * dist) - 1e-9));
+}
+var L = serp / n + 2 * dist, qw = carga * (1 + (perdas || 0) / 100) / n, m = qw / (P.agua.cp * sigma), v = m / P.agua.rho / A, Re = P.agua.rho * v * d / P.agua.mu;
+var dp = CR.fisica.colebrook(Re, P.eps / dint) * L / d * P.agua.rho * v * v / 2;
+B.ver(nome + ": calor por m² de piso", q, qLim, "W/m²", { norma: "EN 1264", fonte: F.en1264, obs: "piso a " + f(tPiso, 1) + " °C com o ambiente a " + z.ti + " °C; o que passar precisa de outro aquecimento" });
+ambientes.push({ nome: nome, zona: x.zona || "ocupada", zonaNome: z.nome, area: area, carga: carga, ti: z.ti, q: q, qLim: qLim, tPiso: tPiso, circuitos: n, comprimento: L, vazao_lh: m / P.agua.rho * 3600000, v: v, dp_kPa: dp / 1000, dist: dist });
+totalW += carga * (1 + (perdas || 0) / 100); totalL += L * n; totalM += m * n; nCirc += n; pior = Math.max(pior, dp / 1000);
+}
+if (perdas == null) B.pendencia("perdas de calor para baixo da laje (dependem do isolamento): a vazão está sem elas");
+if (compMax == null) B.pendencia("comprimento máximo do circuito, do fabricante do tubo (para dividir os circuitos)");
+B.premissa("Calor no piso", "q = carga ÷ área; temperatura do piso = ambiente + (q ÷ 8,92)^(1/1,1)", F.en1264);
+B.premissa("Limite", "conferido na temperatura MÉDIA do piso; entre tubos afastados há pontos mais quentes, e o limite do sistema (tabela do fabricante) pode ser menor", F.en1264);
+B.premissa("Água", "queda de " + f(sigma, 1) + " K entre ida e volta; passo de " + f(passo, 0) + " cm; tubo de " + f(dint, 1) + " mm por dentro", F.agua);
+B.premissa("Comprimento", "área ÷ passo, mais ida e volta até o coletor; as curvas e o coletor não entram na perda", "");
+B.norma("EN 1264");
+B.aviso("Temperatura de ida da água: tire da tabela do fabricante do sistema, pelo contrapiso e revestimento. Este cálculo não a determina.");
+B.aviso("A bomba precisa vencer a perda do circuito mais difícil (" + f(pior, 1) + " kPa) mais o coletor, as válvulas e o aquecedor.");
+return B.fechar({ modo: "piso", ambientes: ambientes, passo: passo, sigma: sigma, total_W: totalW, total_m: totalL, total_lh: totalM / P.agua.rho * 3600000, circuitos: nCirc, dp_kPa: pior });
+}
+var VentPiso = { calcular: calcular };
+global.VentPiso = VentPiso;
+if (typeof module !== "undefined" && module.exports) module.exports = VentPiso;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ventdesenho.js ==== */
+try {
+(function (global) {
+"use strict";
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f0(v) { return v == null || !isFinite(v) ? "-" : String(Math.round(v)); }
+function f1(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function T(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 11) + '" text-anchor="' + (o.a || "start") + '" fill="' + (o.c || "#1d2733") + '"' + (o.b ? ' font-weight="bold"' : "") + ">" + esc(s) + "</text>"; }
+function svg(w, h, corpo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" width="100%" style="max-width:' + w + 'px;background:#fff;font-family:Arial,Helvetica,sans-serif">' + corpo + "</svg>"; }
+var AZUL = "#2b6cb0", VERMELHO = "#c0392b", LARANJA = "#e67e22", VERDE = "#1f9d55", CINZA = "#8a8f98";
+function cortar(s, n) { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+function placa(nome, valor, sep) { return cortar(nome, Math.max(4, 22 - valor.length - sep.length)) + sep + valor; }
+function itens(r) {
+if (r.modo === "exaustao") return (r.linhas || []).map(function (l) { return { nome: l.nome, q: l.m3h, area: l.area, cor: l.dispensada ? CINZA : VERMELHO }; });
+if (r.metodo === "residencial") return [{ nome: "Residência", q: r.total_m3h, area: r.area, cor: AZUL }];
+return (r.zonas || []).map(function (z) { return { nome: z.nome, q: z.m3h, area: z.area, cor: z.dco2 > 700 + 1e-6 ? LARANJA : AZUL }; });
+}
+function barras(r) {
+var L = itens(r), W = 560, max = 0, i; L.forEach(function (x) { max = Math.max(max, x.q); });
+var H = 40 + L.length * 26 + 24, s = T(10, 18, r.modo === "exaustao" ? "Vazão de exaustão por ambiente (m³/h)" : "Ar externo por ambiente (m³/h)", { b: 1, s: 13 }), k = 300 / (max || 1);
+for (i = 0; i < L.length; i++) {
+var y = 34 + i * 26;
+s += T(10, y + 12, cortar(L[i].nome, 24)) + '<rect x="170" y="' + y + '" width="' + Math.max(1, L[i].q * k).toFixed(1) + '" height="16" rx="2" fill="' + L[i].cor + '"/>' + T((176 + L[i].q * k).toFixed(1), y + 12, f0(L[i].q), { s: 11 });
+}
+s += T(W - 10, H - 8, "Total " + f0(r.total_m3h) + " m³/h", { a: "end", b: 1, s: 12 });
+return svg(W, H, s);
+}
+function cena(r) {
+var L = itens(r), sol = [], cargas = [], rot = [], x = 0, i, alt = 270;
+var lados = L.map(function (it) { return Math.sqrt(it.area > 0 ? it.area : 10) * 100; }), total = 0, porLinha = Math.ceil(Math.sqrt(L.length || 1));
+for (i = 0; i < L.length; i++) total += lados[i];
+var z = 0, naLinha = 0, maiorZ = 0;
+for (i = 0; i < L.length; i++) {
+var a = lados[i], it = L[i];
+sol.push({ base: [[x, z], [x + a, z], [x + a, z + a], [x, z + a]], y0: 0, y1: 8, cor: "#c9ced4", grupo: "solo" });
+sol.push({ base: [[x + 6, z + 6], [x + a - 6, z + 6], [x + a - 6, z + a - 6], [x + 6, z + a - 6]], y0: 8, y1: alt, cor: it.cor, opacidade: 0.22, grupo: "concreto" });
+var sai = r.modo === "exaustao";
+if (it.q > 0) cargas.push({ x: x + a / 2, y: sai ? alt + 150 : alt, z: z + a / 2, dir: sai ? [0, 1, 0] : [0, -1, 0], texto: "" });
+rot.push({ x: x + a / 2, y: alt + 190, z: z + a / 2, texto: placa(it.nome, f0(it.q) + " m³/h", " · "), escala: Math.max(2, Math.min(3.5, a / 130)), grupo: "solo" });
+x += a + 60; naLinha++; maiorZ = Math.max(maiorZ, a);
+if (naLinha >= porLinha) { x = 0; z += maiorZ + 90; maiorZ = 0; naLinha = 0; }
+}
+return { solidos: sol, barras: [], cargas: cargas, rotulos: rot };
+}
+function ret(x, y, w, h, o) { o = o || {}; return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + (o.f || "none") + '" stroke="' + (o.c || "#1d2733") + '"' + (o.d ? ' stroke-dasharray="5 4"' : "") + "/>"; }
+function m2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ",") + " m"; }
+function medidas(r) {
+var L = r.L, b = r.b || 0.8, h = r.h || 1, La = r.La || Math.max(0.2, L - 0.3), ba = r.ba || Math.max(0.2, b - 0.3), ilha = r.coifa === "ilha" || r.coifa === "ilha_dupla";
+return { L: L, b: b, h: h, La: La, ba: ba, ilha: ilha, temLa: !!r.La, temBa: !!r.ba, temB: !!r.b, temH: !!r.h };
+}
+function coifa(r) {
+var m = medidas(r), W = 560, H = 330, k = Math.min(250 / Math.max(m.L, m.La, 1), 110 / Math.max(m.h + 0.6, 1)), s = "";
+var ox = 30, chao = 230, hf = 0.85, topo = chao - hf * k, boca = topo - m.h * k;
+s += T(10, 18, "Vista de frente", { b: 1, s: 13 });
+s += ret(ox + (m.L - m.La) / 2 * k, topo, m.La * k, hf * k, { f: "#dde1e6" });
+s += '<polygon points="' + [ox, boca, ox + m.L * k, boca, ox + m.L * k * 0.82, boca - 0.45 * k, ox + m.L * k * 0.18, boca - 0.45 * k].map(function (v) { return v.toFixed(1); }).join(" ") + '" fill="#cfe0f2" stroke="#1d2733"/>';
+s += ret(ox + m.L * k / 2 - 14, boca - 0.45 * k - 26, 28, 26, { f: "#cfe0f2" });
+s += T(ox + m.L * k / 2, boca - 0.45 * k - 32, "↑ " + f0(r.total_m3h) + " m³/h", { a: "middle", b: 1, c: VERMELHO });
+s += T(ox + m.L * k / 2, boca + 14, "coifa " + m2(m.L), { a: "middle" });
+if (m.temH) {
+var xc = ox + m.L * k + 8, tq = function (y) { return '<line x1="' + (xc - 4) + '" y1="' + y.toFixed(1) + '" x2="' + (xc + 4) + '" y2="' + y.toFixed(1) + '" stroke="#1d2733"/>'; };
+s += '<line x1="' + xc + '" y1="' + boca.toFixed(1) + '" x2="' + xc + '" y2="' + topo.toFixed(1) + '" stroke="#1d2733"/>' + tq(boca) + tq(topo) + T(xc + 8, (boca + topo) / 2 + 4, "h " + m2(m.h));
+}
+if (m.temLa) s += T(ox + m.L * k / 2, chao + 16, "equipamentos " + m2(m.La), { a: "middle" });
+s += '<line x1="10" y1="' + chao + '" x2="' + (ox + m.L * k + 30) + '" y2="' + chao + '" stroke="#1d2733"/>';
+var px = 350, py = 60, kp = Math.min(180 / Math.max(m.L, 1), 150 / Math.max(m.b, m.ba, 1));
+s += T(px, 18, "Vista de cima", { b: 1, s: 13 });
+s += ret(px, py, m.L * kp, m.b * kp, { d: 1 });
+s += ret(px + (m.L - m.La) / 2 * kp, m.ilha ? py + (m.b - m.ba) / 2 * kp : py, m.La * kp, m.ba * kp, { f: "#dde1e6" });
+if (!m.ilha) s += '<line x1="' + (px - 8) + '" y1="' + py + '" x2="' + (px + m.L * kp + 8) + '" y2="' + py + '" stroke="#1d2733" stroke-width="4"/>' + T(px + m.L * kp / 2, py - 8, "parede", { a: "middle", c: CINZA });
+s += T(px + m.L * kp / 2, py + Math.max(m.b, m.ba) * kp + 16, m2(m.L) + (m.temB ? " × " + m2(m.b) : ""), { a: "middle" });
+s += T(10, 266, r.nomeCoifa + " · método " + r.metodo, { s: 12 });
+s += T(10, 282, "Exaustão " + f0(r.total_m3h) + " m³/h · reposição " + f0(r.reposicao[0]) + " a " + f0(r.reposicao[1]) + " m³/h", { s: 12 });
+s += T(10, 298, r.duto.v != null ? "Duto " + (r.duto.d ? "Ø " + r.duto.d + " mm" : r.duto.dl + " × " + r.duto.da + " mm") + " · " + f1(r.duto.v) + " m/s" : "Duto sugerido Ø " + r.duto.dSugerido + " mm", { s: 12 });
+s += T(10, 318, "Sem escala.", { c: CINZA });
+return svg(W, H, s);
+}
+function cenaCoifa(r) {
+var m = medidas(r), L = m.L * 100, b = m.b * 100, La = m.La * 100, ba = m.ba * 100, topo = 85, boca = topo + m.h * 100, sol = [], rot = [];
+function caixa(x0, z0, x1, z1, y0, y1, cor, grupo, op) { sol.push({ base: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y0: y0, y1: y1, cor: cor, grupo: grupo, opacidade: op }); }
+caixa(-60, -40, L + 60, Math.max(b, ba) + 80, -6, 0, "#c9ced4", "solo");
+if (!m.ilha) caixa(-60, -20, L + 60, -2, 0, boca + 120, "#e5e0d8", "solo", 0.6);
+var az = m.ilha ? (b - ba) / 2 : 0;
+caixa((L - La) / 2, az, (L + La) / 2, az + ba, 0, topo, "#8a8f98", "aco");
+caixa(0, 0, L, b, boca, boca + 45, "#2b6cb0", "concreto", 0.55);
+var dd = (r.duto.d || r.duto.dSugerido) / 10, cz = m.ilha ? b / 2 : Math.max(dd / 2, b * 0.3);
+sol.push({ tipo: "cilindro", cx: L / 2, cz: cz, r: dd / 2, y0: boca + 45, y1: boca + 165, cor: "#9aa4ae", grupo: "aco" });
+rot.push({ x: L / 2, y: boca + 200, z: cz, texto: f0(r.total_m3h) + " m³/h", escala: 2.2, grupo: "solo" });
+return { solidos: sol, barras: [], cargas: [{ x: L / 2, y: boca - 5, z: cz, dir: [0, 1, 0], texto: "" }], rotulos: rot };
+}
+function arvoreDe(r) {
+var por = {}, raizes = [], i;
+r.trechos.forEach(function (t) { por["$" + t.nome] = { t: t, f: [] }; });
+for (i = 0; i < r.trechos.length; i++) { var t = r.trechos[i], no = por["$" + t.nome]; if (t.pai && por["$" + t.pai]) por["$" + t.pai].f.push(no); else raizes.push(no); }
+return raizes;
+}
+function rede(r) {
+var raizes = arvoreDe(r), folha = 0, prof = 0, COL = 170, LIN = 46;
+function por(no, d) { prof = Math.max(prof, d); no.d = d; if (!no.f.length) { no.y = folha++; return; } no.f.forEach(function (x) { por(x, d + 1); }); no.y = (no.f[0].y + no.f[no.f.length - 1].y) / 2; }
+raizes.forEach(function (n) { por(n, 0); });
+var W = 90 + (prof + 1) * COL + 40, H = 40 + Math.max(1, folha) * LIN + 30, s = T(10, 18, "Rede de dutos (sem escala)", { b: 1, s: 13 });
+function Y(v) { return 52 + v * LIN; }
+function des(no, x0, y0) {
+var t = no.t, x1 = 70 + (no.d + 1) * COL, y = Y(no.y), crit = r.caminho.indexOf(t.nome) >= 0, cor = crit ? VERMELHO : AZUL, larg = Math.max(2, Math.min(9, t.De_mm / 80));
+s += '<polyline points="' + x0 + "," + y0.toFixed(1) + " " + x0 + "," + y.toFixed(1) + " " + x1 + "," + y.toFixed(1) + '" fill="none" stroke="' + cor + '" stroke-width="' + larg.toFixed(1) + '"/>';
+s += T(x0 + 8, y - 8, cortar(t.nome, 14) + " · " + t.medida, { b: 1 }) + T(x0 + 8, y + 15, f0(t.Q) + " m³/h · " + f1(t.v) + " m/s", { s: 10, c: CINZA });
+if (t.boca > 0) s += '<circle cx="' + x1 + '" cy="' + y.toFixed(1) + '" r="5" fill="#fff" stroke="' + cor + '" stroke-width="2"/>';
+no.f.forEach(function (x) { des(x, x1, y); });
+}
+raizes.forEach(function (n) { des(n, 62, Y(n.y)); });
+var yv = raizes.length ? Y(raizes[0].y) : 52;
+s += '<circle cx="40" cy="' + yv.toFixed(1) + '" r="20" fill="#dde1e6" stroke="#1d2733"/>' + T(40, yv + 4, "vent.", { a: "middle" });
+s += T(10, H - 8, "Ventilador: " + f0(r.total_m3h) + " m³/h · " + f0(r.dpTotal) + " Pa" + (r.motorCv ? " · motor " + String(r.motorCv).replace(".", ",") + " cv" : ""), { b: 1 });
+return svg(W, H, s);
+}
+function cenaRede(r) {
+var sol = [], barras = [], rot = [], cargas = [], y = 300, raizes = arvoreDe(r);
+function seg(no, x, z, dx, dz) {
+var t = no.t, c = Math.max(60, t.L * 100), x1 = x + dx * c, z1 = z + dz * c;
+barras.push({ pontos: [[x, y, z], [x1, y, z1]], phi: t.De_mm, cor: r.caminho.indexOf(t.nome) >= 0 ? "#c0392b" : "#8fa9c4", grupo: "aco" });
+rot.push({ x: (x + x1) / 2, y: y + 55 + t.De_mm / 20, z: (z + z1) / 2, texto: placa(t.nome, t.medida, " "), escala: 3, grupo: "solo" });
+if (t.boca > 0) {
+sol.push({ base: [[x1 - 22, z1 - 22], [x1 + 22, z1 - 22], [x1 + 22, z1 + 22], [x1 - 22, z1 + 22]], y0: y - 45, y1: y - 10, cor: "#e9edf1", grupo: "solo" });
+cargas.push({ x: x1, y: y - 55, z: z1, dir: [0, -1, 0], texto: "" });
+}
+var fs = no.f.slice().sort(function (a, b) { return b.t.Q - a.t.Q; }), lado = 1;
+fs.forEach(function (ch, i) {
+if (i === 0 && !(t.boca > 0 && fs.length === 1)) seg(ch, x1, z1, dx, dz);
+else { seg(ch, x1, z1, -dz * lado, dx * lado); lado = -lado; }
+});
+}
+raizes.forEach(function (n, i) { if (i === 0) seg(n, 0, 0, 1, 0); else seg(n, 0, 0, 0, i % 2 ? 1 : -1); });
+sol.push({ base: [[-80, -40], [0, -40], [0, 40], [-80, 40]], y0: y - 40, y1: y + 40, cor: "#4a5568", grupo: "solo" });
+rot.push({ x: -40, y: y + 170, z: 0, texto: placa("Ventilador", f0(r.total_m3h) + " m³/h", " "), escala: 3, grupo: "solo" });
+return { solidos: sol, barras: barras, cargas: cargas, rotulos: rot };
+}
+function serpentina(x0, y0, lado, passos) {
+var p = [], i, dy = lado / passos;
+for (i = 0; i < passos; i++) { var y = y0 + dy * (i + 0.5), a = x0 + 6, b = x0 + lado - 6; p.push([i % 2 ? b : a, y], [i % 2 ? a : b, y]); }
+return p;
+}
+function faixas(amb, passo) { return Math.max(2, Math.min(40, Math.round(Math.sqrt(amb.area) / (passo / 100)))); }
+function piso(r) {
+var COL = 3, C = 180, W = COL * C + 20, linhas = Math.ceil(r.ambientes.length / COL), H = 34 + linhas * (C + 50), s = T(10, 18, "Piso radiante: serpentina por ambiente (esquema)", { b: 1, s: 13 });
+r.ambientes.forEach(function (a, i) {
+var x = 10 + (i % COL) * C, y = 34 + Math.floor(i / COL) * (C + 50), lado = C - 20, falha = a.q > a.qLim + 1e-6;
+s += ret(x, y, lado, lado, { f: "#f4f1ea" });
+s += '<polyline points="' + serpentina(x, y, lado, faixas(a, r.passo)).map(function (p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ") + '" fill="none" stroke="' + (falha ? VERMELHO : LARANJA) + '" stroke-width="2"/>';
+s += T(x, y + lado + 16, cortar(a.nome, 22), { b: 1 }) + T(x, y + lado + 30, f0(a.q) + " W/m² · piso " + f1(a.tPiso) + " °C", { c: falha ? VERMELHO : "#1d2733" }) + T(x, y + lado + 43, a.circuitos + " circuito(s) de " + f0(a.comprimento) + " m", { s: 10, c: CINZA });
+});
+return svg(W, H, s);
+}
+function cenaPiso(r) {
+var sol = [], barras = [], rot = [], x = 0, z = 0, maior = 0, porLinha = Math.ceil(Math.sqrt(r.ambientes.length));
+r.ambientes.forEach(function (a, i) {
+var L = Math.sqrt(a.area) * 100;
+if (i && i % porLinha === 0) { x = 0; z += maior + 100; maior = 0; }
+sol.push({ base: [[x, z], [x + L, z], [x + L, z + L], [x, z + L]], y0: 0, y1: 10, cor: "#cfc9bd", grupo: "solo" });
+barras.push({ pontos: serpentina(x, z, L, faixas(a, r.passo)).map(function (p) { return [p[0], 14, p[1]]; }), phi: 40, cor: a.q > a.qLim + 1e-6 ? "#c0392b" : "#e67e22", grupo: "aco" });
+rot.push({ x: x + L / 2, y: 90, z: z + L / 2, texto: placa(a.nome, f0(a.q) + " W/m²", " · "), escala: 2, grupo: "solo" });
+x += L + 100; maior = Math.max(maior, L);
+});
+return { solidos: sol, barras: barras, cargas: [], rotulos: rot };
+}
+var VentDesenho = { piso: piso, cenaPiso: cenaPiso, rede: rede, cenaRede: cenaRede, coifa: coifa, cenaCoifa: cenaCoifa, barras: barras, cena: cena, itens: itens, _: { esc: esc, f0: f0, f1: f1, T: T, svg: svg, cortar: cortar } };
+global.VentDesenho = VentDesenho;
+if (typeof module !== "undefined" && module.exports) module.exports = VentDesenho;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ventui.js ==== */
+try {
+(function (global) {
+"use strict";
+var CHAVE = "raerp:climatizacao:";
+var TRANCADA = "Os cálculos de ventilação fazem parte do NativBIM Hidráulica e Climatização: a disciplina não está liberada nesta conta.";
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.toast) global.UI.toast(t); } catch (e) { } }
+function liberada() { try { var Dd = global.BimDisciplinas; return !(Dd && typeof Dd.trancada === "function" && Dd.trancada("hidraulica")); } catch (e) { return true; } }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f0(v) { return v == null || !isFinite(v) ? "-" : String(Math.round(v)); }
+function f1(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f2(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function assinar(r, e) { if (r && r.ok && global.NativCalc) r.assinatura = global.NativCalc.assinatura(e); return r; }
+function destaques(lista) { return '<div class="nc-destaques">' + lista.map(function (x) { return "<div><b>" + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join("") + "</div>"; }
+function tabela(cab, linhas) { return '<table class="nc-tab"><thead><tr>' + cab.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>" + linhas.map(function (l) { return "<tr>" + l.map(function (c) { return "<td>" + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>"; }
+function c(k, rotulo, tipo, padrao, grupo, extra) { var o = { k: k, rotulo: rotulo, tipo: tipo, padrao: padrao, grupo: grupo }; for (var x in extra || {}) o[x] = extra[x]; return o; }
+function D() { return global.VentDesenho; }
+function copiar(v) { var o = {}; Object.keys(v).forEach(function (k) { o[k] = v[k]; }); return o; }
+function lerLista(s) { try { var L = JSON.parse(s || "[]"); return Object.prototype.toString.call(L) === "[object Array]" ? L : []; } catch (e) { return []; } }
+function estado() { var B = global.BIM, Ed = global.BimEdit; if (!B || !B.editarOps || !Ed) return null; try { return Ed.aplicar(B.editarOps()); } catch (e) { return null; } }
+function ambientesDoModelo() {
+var st = estado(); if (!st) return { erro: "Abra o projeto no 3D do BIM." };
+var L = (st.ambientes || []).filter(function (a) { return a && a.calc && a.calc.area > 0; }).map(function (a) {
+return { nome: a.nome || a.ocupacao || ("Ambiente " + a.id), area: f2(a.calc.area), altura: a.calc.altura > 0 ? f2(a.calc.altura) : "" };
+});
+return L.length ? { lista: L } : { erro: "O modelo não tem ambiente delimitado (Arquitetura › Ambiente)." };
+}
+var LISTA_ATUAL = {};
+function camposLista(id, titulo, descrever) {
+return [{ k: "remover", rotulo: titulo, tipo: "sel", padrao: "", grupo: "Lista", se: function (v) { LISTA_ATUAL[id] = lerLista(v.lista); return true; },
+opcoes: function () { var L = LISTA_ATUAL[id] || []; return L.length ? L.map(function (x, i) { return [String(i), (i + 1) + ". " + descrever(x)]; }) : [["", "nada na lista ainda"]]; } },
+{ k: "lista", rotulo: "lista", tipo: "txt", padrao: "", se: function () { return false; } }];
+}
+function tirar(v) { var L = lerLista(v.lista), i = Number(v.remover); if (v.remover === "" || !(i >= 0 && i < L.length)) i = 0; if (!L.length) return { erro: "A lista está vazia." }; var x = L.splice(i, 1)[0]; return { valores: { lista: JSON.stringify(L), remover: "" }, msg: x.nome + " saiu da lista." }; }
+function acrescentar(campos, validar) {
+return function (v) {
+var it = {}; campos.forEach(function (k) { it[k] = v[k]; });
+var L = lerLista(v.lista); it.nome = String(it.nome || "").trim() || ("Ambiente " + (L.length + 1));
+var err = validar(it); if (err) return { erro: err };
+L.push(it); return { valores: { lista: JSON.stringify(L), nome: "" }, msg: it.nome + " entrou na lista (" + L.length + ")." };
+};
+}
+function opcoes(obj) { return Object.keys(obj).map(function (k) { return [k, obj[k].nome]; }); }
+var METODOS = [["ashrae", "ASHRAE 62.1: por pessoa e por área"], ["re9", "27 m³/h por pessoa (critério da RE 9, revogada)"], ["residencial", "Residência (ASHRAE 62.2)"]];
+function naoRes(v) { return v.metodo !== "residencial"; }
+function eRes(v) { return v.metodo === "residencial"; }
+var REN_DADOS = [
+c("metodo", "Critério", "sel", "ashrae", "Critério", { opcoes: METODOS }),
+c("ez", "Distribuição do ar", "sel", "frio_teto", "Critério", { opcoes: function () { return opcoes(global.VentDados.EZ); }, se: function (v) { return v.metodo === "ashrae"; } }),
+c("atenderCO2", "Aumentar a vazão até o CO2 ficar no limite da NBR 17037", "check", true, "Critério", { se: naoRes }),
+c("areaRes", "Área útil da residência", "num", "", "Residência", { un: "m²", se: eRes }),
+c("quartos", "Número de quartos", "num", "", "Residência", { se: eRes }),
+c("equipamento", "Vazão do equipamento de ar externo (opcional)", "num", "", "Equipamento", { un: "m³/h" })];
+var REN_ITEM = ["nome", "uso", "area", "altura", "pessoas"];
+var REN_CARGAS = camposLista("ren", "Ambientes na lista", function (x) { var u = global.VentDados.USOS[x.uso]; return x.nome + " — " + (u ? u.nome : x.uso) + ", " + x.area + " m²" + (x.pessoas ? ", " + x.pessoas + " pessoas" : ""); }).concat([
+c("nome", "Nome", "txt", "", "Ambiente a acrescentar"),
+c("uso", "Uso", "sel", "escritorio", "Ambiente a acrescentar", { opcoes: function () { return opcoes(global.VentDados.USOS); } }),
+c("area", "Área", "num", "", "Ambiente a acrescentar", { un: "m²" }),
+c("altura", "Pé-direito (para trocas por hora)", "num", "", "Ambiente a acrescentar", { un: "m" }),
+c("pessoas", "Pessoas (vazio = pela densidade)", "num", "", "Ambiente a acrescentar")]);
+var USOS_RE = [["reuniao", /reuni/i], ["aula", /aula|classe/i], ["loja", /loja|venda/i], ["restaurante", /restaur|refeit/i], ["saguao", /saguão|saguao|lobby|recep/i], ["ginastica", /gin[aá]stica|aer[oó]bica|dan[cç]a/i], ["musculacao", /academia|muscula/i], ["quadra", /quadra|gin[aá]sio/i], ["deposito", /dep[oó]sito|almox/i], ["escritorio", /./]];
+function usoPeloNome(n) { for (var i = 0; i < USOS_RE.length; i++) if (USOS_RE[i][1].test(n)) return USOS_RE[i][0]; return "escritorio"; }
+var NAO_OCUPADO = /banh|wc|lavabo|sanit|circula|corredor|escada|garag|shaft|dml/i;
+var RENOVACAO = {
+id: "vent-renovacao", chave: CHAVE, titulo: "Renovação de ar externo", dados: REN_DADOS, cargas: REN_CARGAS,
+abas: ["dados", "cargas", "resultados", "simulacao", "detalhe", "docs"],
+acoesCargas: [
+{ rotulo: "Acrescentar à lista", fn: acrescentar(REN_ITEM, function (it) { var t = global.VentAr.renovacao({ itens: [it] }); return t.ok ? "" : t.motivo; }) },
+{ rotulo: "Tirar o escolhido", fn: tirar },
+{ rotulo: "Puxar ambientes do modelo", fn: function (v) {
+var m = ambientesDoModelo(); if (m.erro) return m;
+var L = m.lista.filter(function (a) { return !NAO_OCUPADO.test(a.nome); }).map(function (a) { return { nome: a.nome, uso: usoPeloNome(a.nome), area: a.area, altura: a.altura, pessoas: "" }; });
+return { valores: { lista: JSON.stringify(L) }, msg: L.length + " ambiente(s) do modelo na lista (banheiros, circulação e garagem ficam na exaustão). Confira o uso e as pessoas de cada um." };
+} }],
+entrada: function (v) { return { metodo: v.metodo, ez: v.ez, atenderCO2: v.atenderCO2, areaRes: v.areaRes, quartos: v.quartos, equipamento: v.equipamento, itens: lerLista(v.lista) }; },
+calcular: function (e) { return assinar(global.VentAr.renovacao(e), e); },
+resumo: function (r) {
+if (r.metodo === "residencial") return destaques([["Ar externo", f0(r.total_m3h) + " m³/h"], ["Em L/s", f1(r.total_ls)]]);
+return destaques([["Ar externo total", f0(r.total_m3h) + " m³/h"], ["Pessoas", String(r.pessoas)], ["Por pessoa", r.pessoas ? f1(r.total_m3h / r.pessoas) + " m³/h" : "-"]]) +
+tabela(["Ambiente", "Pessoas", "m³/h", "Trocas/h", "CO2 (+ppm)"], r.zonas.map(function (z) { return [z.nome, z.pessoas + (z.estimada ? " (est.)" : ""), f0(z.m3h), f1(z.trocas), f0(z.dco2)]; }));
+},
+opcoes3d: [["solo", "Piso e nomes", true]], legenda3d: function () { return '<p class="nc-nota">Cada ambiente com a mesma área do projeto; a seta mostra o ar externo entrando. Laranja: CO2 acima de 700 ppm em ocupação contínua.</p>'; },
+cena: function (r) { return D().cena(r); }, figuras: function (r) { return [{ titulo: "Ar externo por ambiente", svg: D().barras(r) }]; },
+docsTexto: "Memorial com o critério, a vazão de cada ambiente, a conferência do CO2 e as fontes.",
+memorial: function (r) {
+var F = global.VentDados.FONTES, secoes = r.zonas && r.zonas.length ? [{ titulo: "Ambientes", html: tabelaDoc(["Ambiente", "Uso", "Área (m²)", "Pessoas", "Conta", "m³/h", "CO2 (+ppm)"], r.zonas.map(function (z) { return [z.nome, z.usoNome, f1(z.area), String(z.pessoas), z.passos, f0(z.m3h), f0(z.dco2)]; })) }] : [];
+return { titulo: "Renovação de ar externo", secoes: secoes, figuras: [{ titulo: "Ar externo por ambiente", svg: D().barras(r) }], tituloQuantidades: "Resumo",
+quantitativos: [["Ar externo total", f0(r.total_m3h) + " m³/h"]], fontes: [r.metodo === "re9" ? F.re9 : (r.metodo === "residencial" ? F.ashrae622 : F.ashrae621), F.nbr17037, F.co2] };
+}
+};
+function tabelaDoc(cab, linhas) { return '<table class="t"><thead><tr>' + cab.map(function (x) { return "<th>" + esc(x) + "</th>"; }).join("") + "</tr></thead><tbody>" + linhas.map(function (l) { return "<tr>" + l.map(function (x) { return "<td>" + esc(x) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>"; }
+var EX_ITEM = ["nome", "tipo", "qtd", "area", "altura", "regime", "trocas", "aberta"];
+function porPeca(v) { var t = global.VentDados.EXAUSTAO[v.tipo]; return !t || t.por === "un"; }
+var EX_CARGAS = camposLista("ex", "Ambientes na lista", function (x) { var t = global.VentDados.EXAUSTAO[x.tipo]; return x.nome + " — " + (t ? t.nome : x.tipo) + (t && t.por === "un" ? ", " + (x.qtd || 1) + " " + t.unidade : ", " + x.area + " m²"); }).concat([
+c("nome", "Nome", "txt", "", "Ambiente a acrescentar"),
+c("tipo", "Tipo", "sel", "banheiro", "Ambiente a acrescentar", { opcoes: function () { return opcoes(global.VentDados.EXAUSTAO); } }),
+c("qtd", "Quantidade de peças", "num", "1", "Ambiente a acrescentar", { se: porPeca }),
+c("regime", "Funcionamento", "sel", "inter", "Ambiente a acrescentar", { opcoes: [["inter", "Intermitente ou uso pesado"], ["cont", "Contínuo"]] }),
+c("area", "Área", "num", "", "Ambiente a acrescentar", { un: "m²" }),
+c("altura", "Pé-direito", "num", "", "Ambiente a acrescentar", { un: "m" }),
+c("trocas", "Trocas por hora exigidas (opcional)", "num", "", "Ambiente a acrescentar", { ajuda: "do Código de Obras; vale a maior vazão" }),
+c("aberta", "Garagem com 2 lados ou mais pelo menos 50 % abertos", "check", false, "Ambiente a acrescentar", { se: function (v) { return v.tipo === "garagem"; } })]);
+var EXAUSTAO = {
+id: "vent-exaustao", chave: CHAVE, titulo: "Exaustão mecânica", cargas: EX_CARGAS,
+dados: [c("equipamento", "Vazão do exaustor escolhido (opcional)", "num", "", "Equipamento", { un: "m³/h", ajuda: "do catálogo, na pressão do sistema" })],
+acoesCargas: [
+{ rotulo: "Acrescentar à lista", fn: acrescentar(EX_ITEM, function (it) { var t = global.VentAr.exaustao({ itens: [it] }); return t.ok ? "" : t.motivo; }) },
+{ rotulo: "Tirar o escolhido", fn: tirar },
+{ rotulo: "Puxar banheiros e garagem do modelo", fn: function (v) {
+var m = ambientesDoModelo(); if (m.erro) return m;
+var L = [];
+m.lista.forEach(function (a) {
+var t = /banh|wc|lavabo/i.test(a.nome) ? "banheiro" : /sanit/i.test(a.nome) ? "sanitario" : /garag/i.test(a.nome) ? "garagem" : /cozinha|copa/i.test(a.nome) ? "cozinha_res" : /dml|lixo/i.test(a.nome) ? "dml" : null;
+if (t) L.push({ nome: a.nome, tipo: t, qtd: "1", area: a.area, altura: a.altura, regime: "inter", trocas: "", aberta: false });
+});
+return L.length ? { valores: { lista: JSON.stringify(L) }, msg: L.length + " ambiente(s) na lista. Confira a quantidade de peças de cada um." } : { erro: "Não achei banheiro, sanitário, cozinha, garagem ou DML entre os ambientes do modelo." };
+} }],
+entrada: function (v) { return { equipamento: v.equipamento, itens: lerLista(v.lista) }; },
+calcular: function (e) { return assinar(global.VentAr.exaustao(e), e); },
+resumo: function (r) {
+return destaques([["Exaustão total", f0(r.total_m3h) + " m³/h"], ["Ar de reposição", f0(r.total_m3h) + " m³/h"]]) +
+tabela(["Ambiente", "Tipo", "m³/h", "Trocas/h"], r.linhas.map(function (l) { return [l.nome, l.tipoNome, f0(l.m3h), f1(l.trocas)]; }));
+},
+opcoes3d: [["solo", "Piso e nomes", true]], legenda3d: function () { return '<p class="nc-nota">Cada ambiente com a mesma área; a seta mostra o ar sendo retirado.</p>'; },
+cena: function (r) { return D().cena(r); }, figuras: function (r) { return [{ titulo: "Exaustão por ambiente", svg: D().barras(r) }]; },
+docsTexto: "Memorial com a vazão de cada ambiente, o ar de reposição e as fontes.",
+memorial: function (r) {
+return { titulo: "Exaustão mecânica", secoes: [{ titulo: "Ambientes", html: tabelaDoc(["Ambiente", "Tipo", "Conta", "m³/h", "Trocas/h"], r.linhas.map(function (l) { return [l.nome, l.tipoNome, l.passos, f0(l.m3h), f1(l.trocas)]; })) }],
+figuras: [{ titulo: "Exaustão por ambiente", svg: D().barras(r) }], tituloQuantidades: "Resumo", quantitativos: [["Exaustão total", f0(r.total_m3h) + " m³/h"]], fontes: [global.VentDados.FONTES.ashrae621ex] };
+}
+};
+function eI(v) { return v.metodo !== "II"; }
+function eII(v) { return v.metodo === "II"; }
+function usaI(k) { return function (v) { if (v.metodo === "II") return k === "b" || k === "h"; var x = global.VentDados.COIFA1[v.coifa || "parede"]; return !!x && (!x.usa ? true : !!x.usa[k]); }; }
+function temBeiral(v) { var x = v.metodo === "II" ? v.tipo : v.coifa; return x !== "lavaloucas" && x !== "prateleira"; }
+var COIFA = {
+id: "vent-coifa", chave: CHAVE, titulo: "Coifa de cozinha profissional", abas: ["dados", "resultados", "simulacao", "detalhe", "docs"],
+dados: [
+c("metodo", "Forma de calcular", "sel", "I", "Critério", { opcoes: [["I", "Pela geometria da coifa (NBR 14518)"], ["II", "Pela severidade da cocção (vazão por metro)"]] }),
+c("coifa", "Tipo de coifa", "sel", "parede", "Coifa", { opcoes: function () { return opcoes(global.VentDados.COIFA1); }, se: eI }),
+c("tipo", "Tipo de coifa", "sel", "parede", "Coifa", { opcoes: function () { return opcoes(global.VentDados.COIFA2); }, se: eII }),
+c("severidade", "Severidade da cocção", "sel", "moderado", "Coifa", { opcoes: function () { var s = global.VentDados.SEVERIDADE; return Object.keys(s).map(function (k) { return [k, s[k]]; }); }, se: eII }),
+c("L", "Comprimento da coifa", "num", "", "Coifa", { un: "m", ajuda: "na lava-louça, a largura da boca" }),
+c("b", "Largura da coifa", "num", "", "Coifa", { un: "m", se: usaI("b") }),
+c("h", "Altura da borda da coifa até a cocção", "num", "1", "Coifa", { un: "m", se: usaI("h"), ajuda: "na lava-louça, a altura da boca" }),
+c("bocas", "Quantidade de bocas", "num", "1", "Coifa", { se: function (v) { return v.metodo !== "II" && v.coifa === "lavaloucas"; } }),
+c("La", "Comprimento do conjunto de equipamentos", "num", "", "Equipamentos embaixo (para o beiral)", { un: "m", se: temBeiral }),
+c("ba", "Largura do conjunto de equipamentos", "num", "", "Equipamentos embaixo (para o beiral)", { un: "m", se: temBeiral }),
+c("duto", "Formato do duto", "sel", "redondo", "Duto e exaustor", { opcoes: [["redondo", "Redondo"], ["retangular", "Retangular"]] }),
+c("d", "Diâmetro interno do duto", "num", "", "Duto e exaustor", { un: "mm", se: function (v) { return v.duto !== "retangular"; } }),
+c("dl", "Largura interna do duto", "num", "", "Duto e exaustor", { un: "mm", se: function (v) { return v.duto === "retangular"; } }),
+c("da", "Altura interna do duto", "num", "", "Duto e exaustor", { un: "mm", se: function (v) { return v.duto === "retangular"; } }),
+c("equipamento", "Vazão do exaustor escolhido (opcional)", "num", "", "Duto e exaustor", { un: "m³/h" })],
+entrada: function (v) { return copiar(v); },
+calcular: function (e) { return assinar(global.VentCoifa.calcular(e), e); },
+resumo: function (r) {
+return destaques([["Exaustão", f0(r.total_m3h) + " m³/h"], ["Ar de reposição", f0(r.reposicao[0]) + " a " + f0(r.reposicao[1]) + " m³/h"], r.duto.v != null ? ["Velocidade no duto", f1(r.duto.v) + " m/s"] : ["Duto sugerido", "Ø " + r.duto.dSugerido + " mm"]]) +
+'<p class="nc-nota">' + esc(r.nomeCoifa + ": " + r.passos) + "</p>";
+},
+opcoes3d: [["solo", "Piso, parede e nomes", true]],
+legenda3d: function () { return '<p class="nc-nota">Coifa em azul, equipamentos embaixo e a saída do duto, nas medidas informadas (o que não foi informado aparece em tamanho ilustrativo).</p>'; },
+cena: function (r) { return D().cenaCoifa(r); }, figuras: function (r) { return [{ titulo: "Coifa: frente e planta", svg: D().coifa(r) }]; },
+docsTexto: "Memorial com a vazão da coifa, o duto, o ar de reposição e as fontes.",
+memorial: function (r) {
+var F = global.VentDados.FONTES;
+return { titulo: "Coifa de cozinha profissional", secoes: [{ titulo: "Coifa", html: tabelaDoc(["Item", "Valor"], [["Tipo", r.nomeCoifa], ["Conta", r.passos], ["Medidas", f2(r.L) + (r.b ? " × " + f2(r.b) : "") + " m" + (r.h ? ", h " + f2(r.h) + " m" : "")], ["Exaustão", f0(r.total_m3h) + " m³/h"], ["Ar de reposição", f0(r.reposicao[0]) + " a " + f0(r.reposicao[1]) + " m³/h"]]) }],
+figuras: [{ titulo: "Coifa: frente e planta", svg: D().coifa(r) }], tituloQuantidades: "Resumo", quantitativos: [["Exaustão da coifa", f0(r.total_m3h) + " m³/h"]], fontes: r.metodo === "I" ? [F.nbr14518, F.nbr14518p] : [F.nbr14518p] };
+}
+};
+var TRECHO = ["nome", "pai", "q", "L", "c90", "c45", "derivacao", "k", "dp"];
+var DUTO_CARGAS = camposLista("duto", "Trechos na lista", function (x) { return x.nome + " — sai de " + (x.pai || "ventilador") + ", " + x.L + " m" + (x.q ? ", boca de " + x.q + " m³/h" : ""); }).concat([
+c("nome", "Nome do trecho", "txt", "", "Trecho a acrescentar"),
+c("pai", "Sai de", "sel", "", "Trecho a acrescentar", { opcoes: function () { return [["", "Ventilador"]].concat((LISTA_ATUAL.duto || []).map(function (x) { return [x.nome, x.nome]; })); } }),
+c("L", "Comprimento", "num", "", "Trecho a acrescentar", { un: "m" }),
+c("q", "Vazão da boca no fim do trecho", "num", "", "Trecho a acrescentar", { un: "m³/h", ajuda: "vazio se o trecho só leva o ar adiante" }),
+c("dp", "Perda da grelha ou difusor", "num", "", "Trecho a acrescentar", { un: "Pa", ajuda: "do catálogo, na vazão da boca" }),
+c("c90", "Curvas de 90°", "num", "", "Trecho a acrescentar"),
+c("c45", "Curvas de 45°", "num", "", "Trecho a acrescentar"),
+c("derivacao", "É um ramal que sai do tronco (derivação)", "check", false, "Trecho a acrescentar"),
+c("k", "Outros coeficientes K (reduções, registros)", "num", "", "Trecho a acrescentar")]);
+function acrescentarTrecho(v) {
+var L = lerLista(v.lista), it = {}; TRECHO.forEach(function (k) { it[k] = v[k]; });
+it.nome = String(it.nome || "").trim() || ("T" + (L.length + 1));
+if (L.some(function (x) { return x.nome === it.nome; })) return { erro: "Já existe um trecho com o nome \"" + it.nome + "\". Dê outro nome." };
+var comp = global.VentAr.num(it.L); if (comp == null || comp < 0) return { erro: "Informe o comprimento do trecho (m)." };
+if (it.pai && !L.some(function (x) { return x.nome === it.pai; })) it.pai = "";
+L.push(it);
+return { valores: { lista: JSON.stringify(L), nome: "", q: "", c90: "", c45: "", k: "", pai: it.nome, derivacao: false }, msg: it.nome + " entrou na rede (" + L.length + " trecho(s))." };
+}
+function tirarTrecho(v) {
+var L = lerLista(v.lista), i = Number(v.remover); if (!L.length) return { erro: "A lista está vazia." }; if (v.remover === "" || !(i >= 0 && i < L.length)) i = 0;
+var x = L.splice(i, 1)[0]; L.forEach(function (y) { if (y.pai === x.nome) y.pai = x.pai; });
+return { valores: { lista: JSON.stringify(L), remover: "", pai: "" }, msg: x.nome + " saiu da rede." };
+}
+var DUTOS = {
+id: "vent-dutos", chave: CHAVE, titulo: "Rede de dutos e ventilador", cargas: DUTO_CARGAS,
+abas: ["dados", "cargas", "resultados", "simulacao", "detalhe", "docs"],
+dados: [
+c("uso", "Tipo de prédio (velocidade máxima)", "sel", "publico", "Critério", { opcoes: function () { var u = global.VentDados.DUTO.usos; return Object.keys(u).map(function (k) { return [k, u[k]]; }); } }),
+c("R", "Perda por metro de projeto", "num", "1,0", "Critério", { un: "Pa/m" }),
+c("forma", "Formato do duto", "sel", "redondo", "Duto", { opcoes: [["redondo", "Redondo"], ["retangular", "Retangular"]] }),
+c("altura", "Altura do duto retangular", "num", "300", "Duto", { un: "mm", se: function (v) { return v.forma === "retangular"; } }),
+c("material", "Rugosidade", "sel", "galvanizado", "Duto", { opcoes: [["galvanizado", "Chapa galvanizada (0,09 mm)"], ["abaco", "Chapa, valor de ábaco (0,15 mm)"]] }),
+c("curva", "Tipo das curvas", "sel", "raio", "Duto", { opcoes: function () { var u = global.VentDados.DUTO.curvas; return Object.keys(u).map(function (k) { return [k, u[k]]; }); } }),
+c("dpEquip", "Filtro, serpentina e acessórios no ventilador", "num", "", "Ventilador", { un: "Pa", ajuda: "do catálogo; 0 se não houver" }),
+c("rendimento", "Rendimento do ventilador", "num", "", "Ventilador", { un: "%", ajuda: "do catálogo" }),
+c("fanQ", "Vazão do ventilador escolhido (opcional)", "num", "", "Ventilador", { un: "m³/h" }),
+c("fanP", "Pressão estática nessa vazão (opcional)", "num", "", "Ventilador", { un: "Pa" })],
+acoesCargas: [{ rotulo: "Acrescentar trecho", fn: acrescentarTrecho }, { rotulo: "Tirar o escolhido", fn: tirarTrecho }],
+entrada: function (v) { var e = copiar(v); delete e.lista; TRECHO.concat(["remover"]).forEach(function (k) { delete e[k]; }); e.trechos = lerLista(v.lista); return e; },
+calcular: function (e) { return assinar(global.VentDutos.calcular(e), e); },
+resumo: function (r) {
+return destaques([["Vazão do ventilador", f0(r.total_m3h) + " m³/h"], ["Pressão", f0(r.dpTotal) + " Pa"], r.motorCv ? ["Motor", String(r.motorCv).replace(".", ",") + " cv"] : ["Potência no ar", f0(r.potAr_W) + " W"]]) +
+'<p class="nc-nota">Caminho que define a pressão: ' + esc(r.caminho.join(" → ")) + ".</p>" +
+tabela(["Trecho", "m³/h", "Duto (mm)", "m/s", "Pa"], r.trechos.map(function (t) { return [t.nome, f0(t.Q), t.medida, f1(t.v), f1(t.dp)]; })) +
+(r.bocas.length > 1 ? tabela(["Boca", "Sobra a regular (Pa)"], r.bocas.map(function (b) { return [b.nome, f0(b.sobra)]; })) : "");
+},
+opcoes3d: [["solo", "Bocas, ventilador e nomes", true]], legenda3d: function () { return '<p class="nc-nota">Arranjo ilustrativo com os comprimentos e diâmetros calculados; em vermelho, o caminho que define a pressão.</p>'; },
+cena: function (r) { return D().cenaRede(r); }, figuras: function (r) { return [{ titulo: "Esquema da rede", svg: D().rede(r) }]; },
+docsTexto: "Memorial com os trechos, a pressão do ventilador, a regulagem das bocas e as fontes.",
+memorial: function (r) {
+var F = global.VentDados.FONTES;
+return { titulo: "Rede de dutos e ventilador", secoes: [{ titulo: "Trechos", html: tabelaDoc(["Trecho", "Sai de", "m³/h", "L (m)", "Duto (mm)", "m/s", "Pa/m", "K", "Δp (Pa)"], r.trechos.map(function (t) { return [t.nome, t.pai || "ventilador", f0(t.Q), f1(t.L), t.medida, f1(t.v), f2(t.r), f2(t.K), f1(t.dp)]; })) },
+{ titulo: "Bocas", html: tabelaDoc(["Boca", "m³/h", "Perda até ela (Pa)", "Sobra a regular (Pa)"], r.bocas.map(function (b) { return [b.nome, f0(b.q), f0(b.acum), f0(b.sobra)]; })) }],
+figuras: [{ titulo: "Esquema da rede", svg: D().rede(r) }], tituloQuantidades: "Ventilador",
+quantitativos: [["Vazão", f0(r.total_m3h) + " m³/h"], ["Pressão", f0(r.dpTotal) + " Pa"]].concat(r.motorCv ? [["Motor", String(r.motorCv).replace(".", ",") + " cv"]] : []), fontes: [F.duto, F.dutoK, F.atrito] };
+}
+};
+var PISO_ITEM = ["nome", "area", "carga", "zona", "dist"];
+var PISO_CARGAS = camposLista("piso", "Ambientes na lista", function (x) { return x.nome + " — " + x.area + " m², " + x.carga + " W"; }).concat([
+c("nome", "Nome", "txt", "", "Ambiente a acrescentar"),
+c("area", "Área de piso aquecida", "num", "", "Ambiente a acrescentar", { un: "m²" }),
+c("carga", "Carga térmica de aquecimento", "num", "", "Ambiente a acrescentar", { un: "W" }),
+c("zona", "Tipo de área", "sel", "ocupada", "Ambiente a acrescentar", { opcoes: function () { return opcoes(global.VentDados.PISO.zonas); } }),
+c("dist", "Distância até o coletor", "num", "", "Ambiente a acrescentar", { un: "m" })]);
+var PISO = {
+id: "vent-piso", chave: CHAVE, titulo: "Piso radiante (água)", cargas: PISO_CARGAS,
+abas: ["dados", "cargas", "resultados", "simulacao", "detalhe", "docs"],
+dados: [
+c("passo", "Passo entre os tubos", "sel", "20", "Tubo", { opcoes: [["10", "10 cm"], ["15", "15 cm"], ["20", "20 cm"], ["25", "25 cm"], ["30", "30 cm"]] }),
+c("dint", "Diâmetro interno do tubo", "num", "12", "Tubo", { un: "mm", ajuda: "tubo de 16 × 2 = 12 mm" }),
+c("compMax", "Comprimento máximo do circuito", "num", "", "Tubo", { un: "m", ajuda: "do fabricante do tubo" }),
+c("sigma", "Queda de temperatura da água", "num", "5", "Água", { un: "K", ajuda: "até 5 K (EN 1264)" }),
+c("perdas", "Perdas para baixo da laje", "num", "", "Água", { un: "%", ajuda: "dependem do isolamento" })],
+acoesCargas: [{ rotulo: "Acrescentar à lista", fn: acrescentar(PISO_ITEM, function (it) { var t = global.VentPiso.calcular({ ambientes: [it] }); return t.ok ? "" : t.motivo; }) }, { rotulo: "Tirar o escolhido", fn: tirar }],
+entrada: function (v) { return { ambientes: lerLista(v.lista), passo: v.passo, sigma: v.sigma, dint: v.dint, perdas: v.perdas, compMax: v.compMax }; },
+calcular: function (e) { return assinar(global.VentPiso.calcular(e), e); },
+resumo: function (r) {
+return destaques([["Potência no circuito", f0(r.total_W) + " W"], ["Vazão da bomba", f0(r.total_lh) + " L/h"], ["Tubo", f0(r.total_m) + " m em " + r.circuitos + " circuito(s)"]]) +
+tabela(["Ambiente", "W/m²", "Piso °C", "Circuitos", "L/h cada", "kPa"], r.ambientes.map(function (a) { return [a.nome, f0(a.q), f1(a.tPiso), a.circuitos + " × " + f0(a.comprimento) + " m", f0(a.vazao_lh), f1(a.dp_kPa)]; }));
+},
+opcoes3d: [["solo", "Piso e nomes", true]], legenda3d: function () { return '<p class="nc-nota">Cada ambiente num quadrado de mesma área, com a serpentina no passo escolhido. Vermelho: pede mais calor do que o piso pode dar.</p>'; },
+cena: function (r) { return D().cenaPiso(r); }, figuras: function (r) { return [{ titulo: "Serpentinas", svg: D().piso(r) }]; },
+docsTexto: "Memorial com o calor por m², a temperatura do piso, os circuitos, a vazão e as fontes.",
+memorial: function (r) {
+var F = global.VentDados.FONTES;
+return { titulo: "Piso radiante (água)", secoes: [{ titulo: "Ambientes", html: tabelaDoc(["Ambiente", "Área (m²)", "Carga (W)", "W/m²", "Limite", "Piso °C", "Circuitos", "L/h cada", "m/s", "kPa"], r.ambientes.map(function (a) { return [a.nome, f1(a.area), f0(a.carga), f0(a.q), f0(a.qLim), f1(a.tPiso), a.circuitos + " × " + f0(a.comprimento) + " m", f0(a.vazao_lh), f2(a.v), f1(a.dp_kPa)]; })) }],
+figuras: [{ titulo: "Serpentinas", svg: D().piso(r) }], tituloQuantidades: "Quantidades",
+quantitativos: [["Tubo (sem perdas de corte)", f0(r.total_m) + " m"], ["Circuitos", String(r.circuitos)], ["Vazão", f0(r.total_lh) + " L/h"]], fontes: [F.en1264, F.agua] };
+}
+};
+var FERRAMENTAS = [
+{ id: "vent-renovacao", f: RENOVACAO, rotulo: "Renovação\nde ar", icone: "calculadora", dica: "Ar externo por ambiente (por pessoa e por área, ou por residência), conferência do CO2 pela NBR 17037, 3D e memorial. Cálculo de apoio: o engenheiro confere e assina (ART)." },
+{ id: "vent-exaustao", f: EXAUSTAO, rotulo: "Exaustão", icone: "calculadora", dica: "Vazão de exaustão de banheiros, sanitários, chuveiros, cozinha, garagem e depósitos, ar de reposição, 3D e memorial." },
+{ id: "vent-coifa", f: COIFA, rotulo: "Coifa de\ncozinha", icone: "calculadora", dica: "Vazão da coifa de cozinha profissional (NBR 14518), beiral, velocidade no duto, ar de reposição, 3D e memorial." },
+{ id: "vent-dutos", f: DUTOS, rotulo: "Rede de\ndutos", icone: "calculadora", dica: "Dimensiona a rede de dutos trecho a trecho, acha a pressão do ventilador e o motor, com a regulagem de cada boca, 3D e memorial." },
+{ id: "vent-piso", f: PISO, rotulo: "Piso\nradiante", icone: "calculadora", dica: "Piso radiante com água: calor por m², temperatura do piso, circuitos, vazão e perda de carga (EN 1264), 3D e memorial." }];
+function abrir(f) { if (!liberada()) { status(TRANCADA); return null; } return global.NativCalcUI ? global.NativCalcUI.abrir(f) : null; }
+function registrar(reg) {
+var R = global.BimRibbon; if (!R || !reg || !global.VentAr) return false;
+var lista = FERRAMENTAS;
+R.acrescentar("instalacoes", "Instalações", "Ventilação", lista.map(function (x) { return { id: x.id, rotulo: x.rotulo, icone: x.icone, grande: true, dica: x.dica }; }));
+lista.forEach(function (x) { reg[x.id] = function () { abrir(x.f); return true; }; });
+return true;
+}
+var VentUI = { registrar: registrar, abrir: abrir, FERRAMENTAS: FERRAMENTAS, RENOVACAO: RENOVACAO, EXAUSTAO: EXAUSTAO, COIFA: COIFA, DUTOS: DUTOS, PISO: PISO, liberada: liberada };
+global.VentUI = VentUI;
+if (typeof module !== "undefined" && module.exports) module.exports = VentUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/eletabelas.js ==== */
@@ -340629,7 +344372,7 @@ return { min: mn, max: mx };
 };
 Extrator.prototype.final = function () {
 var self = this;
-return this.ordem.map(function (k) { var g = self.grupos[k]; return { mat: g.mat, pos: g.pos.final(), nor: g.nor.final(), uv: g.uv.final(), idx: g.idx.final(), cor: g.cor ? g.cor.final() : null, cortina: !!g.cortina }; })
+return this.ordem.map(function (k) { var g = self.grupos[k]; return { mat: g.mat, pos: g.pos.final(), nor: g.nor.final(), uv: g.uv.final(), idx: g.idx.final(), cor: g.cor ? g.cor.final() : null, cortina: !!g.cortina , chao: !!g.chao }; })
 .filter(function (g) { return g.idx.length >= 3; });
 };
 var BimRender = {
@@ -340752,7 +344495,8 @@ tx.mapas = this._rej[k];
 }
 return p;
 },
-extrair: function () {
+extrair: function (opc) {
+var poses = (opc && opc.poses) || null;
 var b = B(), F = b && b.renderFonte ? b.renderFonte() : null, R = RM(), self = this;
 if (!F || !R || !R.biblioteca()) return null;
 try { if (F.modelRoot) F.modelRoot.updateMatrixWorld(true); } catch (e) {}
@@ -340776,7 +344520,8 @@ F.modelos.forEach(function (mo) {
 if (mo.visivel === false || !mo.grupo || mo.grupo.visible === false) return;
 var porId = {}; arr(mo.elementos).forEach(function (e) { porId[e.id] = e; });
 mo.grupo.children.forEach(function (m) {
-if (!m.isMesh || m.userData.expressID == null || m.visible === false || m.userData._solta || m.userData.marcador || m.userData.desconexao) return;
+if (!m.isMesh || m.userData.expressID == null || m.visible === false || m.userData.marcador || m.userData.desconexao) return;
+if (poses && poses[m.uuid]) m = { isMesh: true, geometry: m.geometry, material: m.material, userData: m.userData, uuid: m.uuid, matrixWorld: { elements: poses[m.uuid] } };
 var tipo = txt(m.userData.tipo).toUpperCase(); if (IGNORAR_IFC[tipo]) return;
 if (semSolidoTopo && mo.mid === "edit" && (tipo === "IFCGEOGRAPHICELEMENT" || tipo === "IFCSITE")) return;
 var mt = m.userData.matOrig || m.material;
@@ -340873,6 +344618,7 @@ var a = g.pos.a, mn = [Infinity, Infinity], mx = [-Infinity, -Infinity];
 for (var q = 0; q < g.pos.n; q += 3) { if (a[q] < mn[0]) mn[0] = a[q]; if (a[q] > mx[0]) mx[0] = a[q]; if (a[q + 2] < mn[1]) mn[1] = a[q + 2]; if (a[q + 2] > mx[1]) mx[1] = a[q + 2]; }
 if (isFinite(mn[0])) furosC.push([{ x: mn[0] + orig[0], z: mn[1] + orig[2] }, { x: mx[0] + orig[0], z: mn[1] + orig[2] }, { x: mx[0] + orig[0], z: mx[1] + orig[2] }, { x: mn[0] + orig[0], z: mx[1] + orig[2] }]);
 });
+if (gC) gC.chao = true;
 if (gC) self._pelicula(X, gC, [{ x: meio[0] - raio + orig[0], z: meio[1] - raio + orig[2] }, { x: meio[0] + raio + orig[0], z: meio[1] - raio + orig[2] }, { x: meio[0] + raio + orig[0], z: meio[1] + raio + orig[2] }, { x: meio[0] - raio + orig[0], z: meio[1] + raio + orig[2] }], furosC, yC + orig[1], 1);
 X.chao = { id: idC, y: yC + orig[1], raio: raio };
 }
@@ -343282,6 +347028,487 @@ try { if (G && G._bimVxAtivar) G._bimVxAtivar("3d"); } catch (e) {}
 }
 };
 global.BimRenderVivo = V;
+})(typeof window !== "undefined" ? window : this);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/unrealexport.js ==== */
+try {
+(function (global) {
+"use strict";
+function num(v, d) { v = +v; return isFinite(v) ? v : d; }
+function ascii(s) {
+var t = String(s == null ? "" : s);
+if (t.normalize) t = t.normalize("NFD").replace(/[̀-ͯ]/g, "");
+return t.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "peca";
+}
+function planoMaterial(p, indice) {
+var cor = p.cor || [0.8, 0.8, 0.8], tx = p.textura || null, texturas = [];
+var uv = { su: 1, sv: 1, ou: 0, ov: 0, inverte: false };
+var base = [num(cor[0], 0.8), num(cor[1], 0.8), num(cor[2], 0.8), 1];
+var pbr = { baseColorFactor: base, metallicFactor: num(p.metalicidade, 0), roughnessFactor: num(p.rugosidade, 0.8) };
+var m = { name: String(p.nome || p.id || "material"), pbrMetallicRoughness: pbr, doubleSided: true };
+var quem = indice == null ? m.name : indice + ":" + m.name;
+var ext = {};
+if (tx && tx.tipo === "cc0" && tx.arquivos) {
+var esc = num(tx.escala, 1) || 1;
+uv = { su: 1 / esc, sv: 1 / (esc * (num(tx.asp, 1) || 1)), ou: 0, ov: 0, inverte: true };
+if (tx.arquivos.cor) texturas.push({ papel: "cor", chave: tx.arquivos.cor, fonte: { url: tx.arquivos.cor } });
+if (p.relevo > 0 && tx.arquivos.normal) texturas.push({ papel: "normal", chave: tx.arquivos.normal, fonte: { url: tx.arquivos.normal }, escala: num(p.relevo, 1) });
+if (tx.arquivos.rugosidade && !(pbr.metallicFactor > 0)) texturas.push({ papel: "orm", chave: tx.arquivos.rugosidade, fonte: { url: tx.arquivos.rugosidade } });
+if (tx.tinta) {
+var forte = tx.tinta[0] > 1 || tx.tinta[1] > 1 || tx.tinta[2] > 1;
+if (forte && texturas.length && texturas[0].papel === "cor") {
+texturas[0].chave += "|tinta:" + tx.tinta.join(",");
+texturas[0].fonte.tinta = tx.tinta.slice(0, 3);
+base[0] = base[1] = base[2] = 1;
+} else base[0] = Math.min(1, tx.tinta[0]), base[1] = Math.min(1, tx.tinta[1]), base[2] = Math.min(1, tx.tinta[2]);
+}
+} else if (tx && tx.tipo === "imagem" && tx.imagem) {
+uv = { su: num(tx.repeat && tx.repeat[0], 1), sv: num(tx.repeat && tx.repeat[1], 1), ou: num(tx.offset && tx.offset[0], 0), ov: num(tx.offset && tx.offset[1], 0), inverte: true };
+texturas.push({ papel: "cor", chave: "imagem:" + quem, fonte: { imagem: tx.imagem } });
+} else if (tx && tx.tipo === "rejunte" && tx.mapas) {
+var g = tx.mapas, k = "rejunte:" + quem + ":" + g.largura + "x" + g.altura + ":" + base.slice(0, 3).join(",");
+uv = { su: 1 / g.repeticao[0], sv: 1 / g.repeticao[1], ou: 0, ov: 0, inverte: false };
+base[0] = base[1] = base[2] = 1;
+pbr.roughnessFactor = 1;
+texturas.push({ papel: "cor", chave: k + ":cor", fonte: { pixels: g.cor, w: g.largura, h: g.altura } });
+texturas.push({ papel: "orm", chave: k + ":msk", fonte: { pixels: g.mascara, w: g.largura, h: g.altura, canal: "g" } });
+if (p.relevo > 0) texturas.push({ papel: "normal", chave: k + ":nor", fonte: { pixels: g.normal, w: g.largura, h: g.altura }, escala: num(p.relevo, 1) * 2 });
+}
+if (p.transmissao > 0) {
+ext.KHR_materials_transmission = { transmissionFactor: num(p.transmissao, 1) };
+ext.KHR_materials_ior = { ior: num(p.ior, 1.5) };
+}
+if (p.clearcoat > 0) ext.KHR_materials_clearcoat = { clearcoatFactor: num(p.clearcoat, 0), clearcoatRoughnessFactor: num(p.clearcoatRugosidade, 0) };
+if (p.id === "espelho") { base[0] = base[1] = base[2] = 0.9; pbr.metallicFactor = 1; pbr.roughnessFactor = 0.02; }
+for (var q = 0; q < 3; q++) base[q] = Math.max(0, Math.min(1, base[q]));
+pbr.metallicFactor = Math.max(0, Math.min(1, pbr.metallicFactor)); pbr.roughnessFactor = Math.max(0, Math.min(1, pbr.roughnessFactor));
+if (Object.keys(ext).length) m.extensions = ext;
+return { material: m, uv: uv, texturas: texturas };
+}
+function texturasDe(cena) {
+var vistas = {}, out = [], usados = {};
+(cena.grupos || []).forEach(function (g) { usados[g.mat] = 1; });
+Object.keys(usados).forEach(function (i) {
+var p = cena.materiais[+i]; if (!p) return;
+planoMaterial(p, +i).texturas.forEach(function (t) { if (!vistas[t.chave]) { vistas[t.chave] = 1; out.push(t); } });
+});
+return out;
+}
+function utf8(s) {
+if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s);
+var b = unescape(encodeURIComponent(s)), a = new Uint8Array(b.length), i;
+for (i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+return a;
+}
+function nomesDos(cena) {
+return (cena.grupos || []).map(function (g, i) {
+var p = cena.materiais[g.mat] || {};
+return "NB" + ("00" + i).slice(-3) + "_" + (g.chao ? "chao_automatico" : ascii(p.nome || p.id));
+});
+}
+function montarGLB(cena, imagens, opc) {
+imagens = imagens || {}; opc = opc || {};
+var blocos = [], tam = 0, faltaram = [];
+var json = { asset: { version: "2.0", generator: "NativBIM" }, scene: 0, scenes: [{ name: opc.nome || "Projeto", nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] };
+var imgs = [], texs = [], usadas = {};
+function bloco(bytes, alvo) {
+var v = { buffer: 0, byteOffset: tam, byteLength: bytes.byteLength };
+if (alvo) v.target = alvo;
+blocos.push(bytes); tam += bytes.byteLength;
+var sobra = (4 - tam % 4) % 4; if (sobra) { blocos.push(new Uint8Array(sobra)); tam += sobra; }
+json.bufferViews.push(v); return json.bufferViews.length - 1;
+}
+function bytesDe(t) { return new Uint8Array(t.buffer, t.byteOffset, t.byteLength); }
+function acessor(arr, tipo, comp, alvo, minmax) {
+var n = tipo === "VEC3" ? 3 : (tipo === "VEC2" ? 2 : 1);
+var a = { bufferView: bloco(bytesDe(arr), alvo), componentType: comp, count: arr.length / n, type: tipo };
+if (minmax) {
+var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity], i, c;
+for (i = 0; i < arr.length; i += 3) for (c = 0; c < 3; c++) { var v = arr[i + c]; if (v < mn[c]) mn[c] = v; if (v > mx[c]) mx[c] = v; }
+a.min = mn; a.max = mx;
+}
+json.accessors.push(a); return json.accessors.length - 1;
+}
+function textura(chave) {
+if (chave in usadas) return usadas[chave];
+var im = imagens[chave];
+if (!im || !im.bytes || !im.bytes.length) { faltaram.push(chave); usadas[chave] = null; return null; }
+imgs.push({ bufferView: bloco(im.bytes), mimeType: im.mime || "image/png" });
+texs.push({ source: imgs.length - 1, sampler: 0 });
+return (usadas[chave] = texs.length - 1);
+}
+var mats = {}, extensoes = {};
+function material(i) {
+if (mats[i]) return mats[i];
+var pl = planoMaterial(cena.materiais[i] || {}, +i), m = pl.material;
+pl.texturas.forEach(function (t) {
+var k = textura(t.chave); if (k == null) return;
+if (t.papel === "cor") m.pbrMetallicRoughness.baseColorTexture = { index: k };
+else if (t.papel === "orm") m.pbrMetallicRoughness.metallicRoughnessTexture = { index: k };
+else if (t.papel === "normal") m.normalTexture = { index: k, scale: t.escala || 1 };
+});
+Object.keys(m.extensions || {}).forEach(function (e) { extensoes[e] = 1; });
+json.materials.push(m);
+return (mats[i] = { indice: json.materials.length - 1, uv: pl.uv });
+}
+var nomes = nomesDos(cena);
+(cena.grupos || []).forEach(function (g, gi) {
+if (!g.pos || !g.pos.length || !g.idx || !g.idx.length) return;
+var mat = material(g.mat), u = mat.uv, nome = nomes[gi];
+var atributos = { POSITION: acessor(new Float32Array(g.pos), "VEC3", 5126, 34962, true), NORMAL: acessor(new Float32Array(g.nor), "VEC3", 5126, 34962) };
+if (g.uv && g.uv.length) {
+var uv = new Float32Array(g.uv.length), i;
+for (i = 0; i < uv.length; i += 2) {
+uv[i] = g.uv[i] * u.su + u.ou;
+var v = g.uv[i + 1] * u.sv + u.ov;
+uv[i + 1] = u.inverte ? 1 - v : v;
+}
+atributos.TEXCOORD_0 = acessor(uv, "VEC2", 5126, 34962);
+}
+if (g.cor && g.cor.length === g.pos.length) atributos.COLOR_0 = acessor(new Float32Array(g.cor), "VEC3", 5126, 34962);
+json.meshes.push({ name: nome, primitives: [{ attributes: atributos, indices: acessor(new Uint32Array(g.idx), "SCALAR", 5125, 34963), material: mat.indice }] });
+json.nodes.push({ name: nome, mesh: json.meshes.length - 1 });
+json.scenes[0].nodes.push(json.nodes.length - 1);
+});
+var luzes = (opc && opc.luzes) || [];
+if (luzes.length) {
+extensoes.KHR_lights_punctual = 1;
+json.extensions = { KHR_lights_punctual: { lights: luzes.map(function (l, li) {
+var painel = l.tipo === "painel", area = l.largura * l.profundidade * (l.circular ? Math.PI / 4 : 1);
+var q = paraOnde(l.dir || [0, -1, 0]), nome = "NBLUZ_" + ("00" + (li + 1)).slice(-3);
+var luz = { name: nome, type: l.tipo === "ponto" || l.tipo === "pontual" ? "point" : "spot", color: l.cor,
+intensity: Math.round((painel ? l.intensidade * area : l.intensidade) * 10) / 10 };
+if (luz.type === "spot") luz.spot = { innerConeAngle: 0, outerConeAngle: Math.min(Math.PI / 2, (painel ? 160 : l.angulo) / 2 * Math.PI / 180) };
+json.nodes.push({ name: nome, translation: l.pos, rotation: q, extensions: { KHR_lights_punctual: { light: li } } });
+json.scenes[0].nodes.push(json.nodes.length - 1);
+return luz;
+}) } };
+}
+if (imgs.length) { json.images = imgs; json.textures = texs; json.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }]; }
+if (Object.keys(extensoes).length) json.extensionsUsed = Object.keys(extensoes).sort();
+json.buffers.push({ byteLength: tam });
+var cab = utf8(JSON.stringify(json)), jTam = cab.length + (4 - cab.length % 4) % 4;
+var total = 12 + 8 + jTam + 8 + tam, out = new Uint8Array(total), dv = new DataView(out.buffer), p = 0, k;
+dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true);
+dv.setUint32(12, jTam, true); dv.setUint32(16, 0x4E4F534A, true);
+out.set(cab, 20); for (k = cab.length; k < jTam; k++) out[20 + k] = 0x20;
+p = 20 + jTam;
+dv.setUint32(p, tam, true); dv.setUint32(p + 4, 0x004E4942, true); p += 8;
+for (k = 0; k < blocos.length; k++) { out.set(blocos[k], p); p += blocos[k].byteLength; }
+return { bytes: out, json: json, faltaram: faltaram };
+}
+function caixaDe(pos) {
+var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity], i, c;
+for (i = 0; i < pos.length; i += 3) for (c = 0; c < 3; c++) { if (pos[i + c] < mn[c]) mn[c] = pos[i + c]; if (pos[i + c] > mx[c]) mx[c] = pos[i + c]; }
+return { min: mn, max: mx };
+}
+function r3(v) { return v.map(function (x) { return Math.round(x * 1000) / 1000; }); }
+function direcaoLuz(l) {
+if (l.tipo === "painel") {
+var rx = l.rotX == null ? -Math.PI / 2 : l.rotX, ry = l.rotY || 0;
+var y = Math.sin(rx), z = -Math.cos(rx);
+return r3([z * Math.sin(ry), y, z * Math.cos(ry)]);
+}
+return r3(l.dir || [0, -1, 0]);
+}
+function paraOnde(d) {
+var n = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) || 1, x = d[0] / n, y = d[1] / n, z = d[2] / n, w = 1 - z;
+if (w < 1e-6) return [0, 1, 0, 0];
+var q = [y, -x, 0, w], m = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[3] * q[3]);
+return [q[0] / m, q[1] / m, 0, q[3] / m];
+}
+function corELuz(cor, intensidade) {
+var c = cor || [1, 1, 1], m = Math.max(1, c[0], c[1], c[2]);
+return { cor: r3([c[0] / m, c[1] / m, c[2] / m]), intensidade: intensidade * m };
+}
+function folgaNoAmbiente(P, x, z) {
+var dentro = false, d = Infinity, i, j;
+for (i = 0, j = P.length - 1; i < P.length; j = i++) {
+var a = P[j], b = P[i], ex = b.x - a.x, ez = b.z - a.z, c = ex * ex + ez * ez;
+if ((a.z > z) !== (b.z > z) && x < ex * (z - a.z) / ez + a.x) dentro = !dentro;
+var t = c ? Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / c)) : 0;
+d = Math.min(d, Math.sqrt(Math.pow(a.x + t * ex - x, 2) + Math.pow(a.z + t * ez - z, 2)));
+}
+return dentro ? d : -d;
+}
+function comodosDe(ambientes, origem) {
+var o = origem || [0, 0, 0], l = [];
+(ambientes || []).forEach(function (a) {
+var c = a && a.calc, P = c && c.contorno;
+if (!P || P.length < 3) return;
+var area = 0, x = 0, z = 0, mn = [Infinity, Infinity], mx = [-Infinity, -Infinity], i;
+for (i = 0; i < P.length; i++) {
+var p = P[i], q = P[(i + 1) % P.length], k = p.x * q.z - q.x * p.z;
+area += k; x += (p.x + q.x) * k; z += (p.z + q.z) * k;
+mn[0] = Math.min(mn[0], p.x); mx[0] = Math.max(mx[0], p.x); mn[1] = Math.min(mn[1], p.z); mx[1] = Math.max(mx[1], p.z);
+}
+if (Math.abs(area) < 1.6) return;
+var cx = x / (3 * area), cz = z / (3 * area);
+if (folgaNoAmbiente(P, cx, cz) < 0.4) {
+var melhor = -Infinity, gx = cx, gz = cz, u, w;
+for (u = 1; u < 24; u++) for (w = 1; w < 24; w++) {
+var px = mn[0] + (mx[0] - mn[0]) * u / 24, pz = mn[1] + (mx[1] - mn[1]) * w / 24, fg = folgaNoAmbiente(P, px, pz);
+if (fg > melhor + 1e-9) { melhor = fg; gx = px; gz = pz; }
+}
+cx = gx; cz = gz;
+}
+cx -= o[0]; cz -= o[2];
+var yaw = (mx[0] - mn[0]) > (mx[1] - mn[1]) ? -Math.PI / 2 : 0;
+l.push({ nome: String(a.nome || "Ambiente"), x: cx, y: num(c.base, 0) - o[1], z: cz, yaw: yaw, area: Math.abs(area) / 2 });
+});
+l.sort(function (p, q) { return (Math.round(p.y) - Math.round(q.y)) || (q.area - p.area); });
+return l;
+}
+function dadosRoteiro(o) {
+var cena = o.cena, nomes = nomesDos(cena), nos = [], casa = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+cena.grupos.forEach(function (g, i) {
+if (g.chao || !g.pos || !g.pos.length) return;
+var cx = caixaDe(g.pos), c;
+if (cx.max[0] - cx.min[0] < 120 && cx.max[2] - cx.min[2] < 120) for (c = 0; c < 3; c++) { casa.min[c] = Math.min(casa.min[c], cx.min[c]); casa.max[c] = Math.max(casa.max[c], cx.max[c]); }
+nos.push({ nome: nomes[i].slice(0, 5), min: r3(cx.min), max: r3(cx.max), n: g.pos.length });
+});
+nos.sort(function (a, b) { return b.n - a.n; });
+nos = nos.slice(0, 24).map(function (n) { return { nome: n.nome, min: n.min, max: n.max }; });
+if (!isFinite(casa.min[0])) casa = { min: [-5, 0, -5], max: [5, 3, 5] };
+var piso = isFinite(+o.solo) && o.solo !== null ? +o.solo : casa.min[1];
+casa.min[1] = Math.min(Math.max(casa.min[1], piso), casa.max[1]);
+var centro = [(casa.min[0] + casa.max[0]) / 2, casa.min[1], (casa.min[2] + casa.max[2]) / 2];
+var dx = casa.max[0] - casa.min[0], dz = casa.max[2] - casa.min[2], R = Math.max(8, Math.sqrt(dx * dx + dz * dz) * 0.45), alt = casa.max[1] - casa.min[1];
+var cameras = [];
+if (o.camera && o.camera.pos) {
+var q = o.camera.quat, alvo = o.camera.alvo;
+if (!alvo && q) alvo = [o.camera.pos[0] - 2 * (q[0] * q[2] + q[3] * q[1]) * 10, o.camera.pos[1] - 2 * (q[1] * q[2] - q[3] * q[0]) * 10, o.camera.pos[2] - (1 - 2 * (q[0] * q[0] + q[1] * q[1])) * 10];
+if (alvo) cameras.push({ nome: "vista_atual", pos: r3(o.camera.pos), alvo: r3(alvo), fov: num(o.camera.fov, 50) });
+}
+[["fachada_1", 0.75, 1], ["fachada_2", -0.75, -1]].forEach(function (f) {
+cameras.push({ nome: f[0], pos: r3([centro[0] + f[1] * R, casa.min[1] + Math.max(1.7, alt * 0.55), centro[2] + f[2] * R]), alvo: r3([centro[0], casa.min[1] + alt * 0.4, centro[2]]), fov: 45 });
+});
+cameras.push({ nome: "aerea", pos: r3([centro[0] - R, casa.max[1] + R * 0.8, centro[2] + R]), alvo: r3(centro), fov: 45 });
+var comodos = (o.comodos || []).slice(0, 8);
+comodos.forEach(function (c, i) {
+var d = [-Math.sin(c.yaw || 0), 0, -Math.cos(c.yaw || 0)];
+cameras.push({ nome: ("0" + (i + 1)).slice(-2) + "_" + ascii(c.nome), pos: r3([c.x, c.y + 1.5, c.z]), alvo: r3([c.x + d[0] * 3, c.y + 1.3, c.z + d[2] * 3]), fov: 65, interna: true });
+});
+var inicio = comodos.length ? { pos: r3([comodos[0].x, comodos[0].y + 1.0, comodos[0].z]), yaw: comodos[0].yaw || 0 }
+: { pos: r3([centro[0], casa.min[1] + 1.0, casa.max[2] + 3]), yaw: 0 };
+return {
+nome: o.nome || "Projeto", arquivo: o.arquivo || "projeto.glb",
+sol: o.sol ? (function (s) { var k = corELuz(o.sol.cor, o.sol.lux); return { direcao: r3(s.direcao), lux: Math.round(k.intensidade), cor: k.cor }; })(o.sol) : null,
+luzes: (o.luzes || []).filter(function (l) { return l.ligada !== false && l.posicao && l.intensidade > 0; }).map(function (l) {
+var k = corELuz(l.cor, l.intensidade);
+return { tipo: l.tipo, pos: r3(l.posicao), dir: direcaoLuz(l), cor: k.cor, intensidade: Math.round(k.intensidade * 10) / 10,
+largura: num(l.largura, 0.3), profundidade: num(l.profundidade, l.largura || 0.3), angulo: num(l.angulo, 90), circular: !!l.circular };
+}),
+cameras: cameras, inicio: inicio, nos: nos, casa: { min: r3(casa.min), max: r3(casa.max) },
+imagem: { largura: num(o.largura, 3840), altura: num(o.altura, 2160) }
+};
+}
+function roteiro(modelo, dados) {
+var marca = '"__DADOS_NATIVBIM__"';
+if (String(modelo).indexOf(marca) < 0) throw new Error("o modelo do roteiro não tem a marca dos dados");
+return String(modelo).split(marca).join(JSON.stringify(JSON.stringify(dados)).replace(/[\u2028\u2029]/g, " "));
+}
+function leiaMe(nome) {
+return [
+"NativBIM — " + (nome || "Projeto") + " na Unreal",
+"",
+"1. Descompacte esta pasta (o projeto.glb e o montar_na_unreal.py ficam juntos).",
+"2. Na Unreal Engine 5, crie um projeto pelo modelo \"First Person\" (é ele que já anda, com colisão).",
+"3. Edit > Plugins: ligue \"Python Editor Script Plugin\" e reinicie.",
+"4. Tools > Execute Python Script > escolha montar_na_unreal.py.",
+"   O roteiro cria o mapa, importa o projeto, acende o sol e as luminárias e grava as imagens em Saved/Screenshots.",
+"5. Play (Alt+P) para andar. W A S D e o mouse.",
+"",
+"Programa para o cliente (Windows):",
+"  Project Settings > Maps & Modes > Game Default Map = o mapa NativBIM;",
+"  Platforms > Windows > Package Project. Envie a pasta gerada compactada.",
+"",
+"Vídeo: Window > Cinematics > Movie Render Queue, com as câmeras NativBIM do mapa.",
+"",
+"No Twinmotion (mais simples, sem o roteiro):",
+"  1. Import > escolha o projeto.glb. Vêm a casa, os materiais e as texturas.",
+"     Na janela de importação, em luzes (Process), deixe All: as luminárias da casa vêm junto.",
+"  2. Ajuste lá só o sol e a hora. Se o vidro vier estranho, aplique um vidro do Twinmotion.",
+"  3. Crie as imagens e o vídeo em Media. Para o cliente passear, use Export > Local Presentation.",
+"",
+"Atenção: o programa gerado leva o projeto inteiro. Envie só a quem pode ver o projeto."
+].join("\r\n");
+}
+var UnrealExport = {
+ascii: ascii, planoMaterial: planoMaterial, texturasDe: texturasDe, nomesDos: nomesDos, montarGLB: montarGLB,
+direcaoLuz: direcaoLuz, comodosDe: comodosDe, dadosRoteiro: dadosRoteiro, roteiro: roteiro, leiaMe: leiaMe
+};
+global.UnrealExport = UnrealExport;
+if (typeof module !== "undefined" && module.exports) module.exports = UnrealExport;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/unrealexportui.js ==== */
+try {
+(function (global) {
+"use strict";
+function U() { return global.UnrealExport; }
+function BR() { return global.BimRender; }
+function B() { return global.BIM; }
+function toast(t, k, ms) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info", ms); } catch (e) {} }
+function png(canvas) {
+return new Promise(function (ok, erro) {
+canvas.toBlob(function (b) {
+if (!b) return erro(new Error("o navegador não gerou a imagem"));
+var fr = new FileReader();
+fr.onload = function () { ok({ bytes: new Uint8Array(fr.result), mime: "image/png" }); };
+fr.onerror = erro; fr.readAsArrayBuffer(b);
+}, "image/png");
+});
+}
+function tingir(url, tinta) {
+return new Promise(function (ok) {
+var img = new Image();
+img.onerror = function () { ok(null); };
+img.onload = function () {
+try {
+var cv = document.createElement("canvas"); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+var ctx = cv.getContext("2d"); ctx.drawImage(img, 0, 0);
+var d = ctx.getImageData(0, 0, cv.width, cv.height), a = d.data, tab = [], c, v, i;
+for (c = 0; c < 3; c++) {
+tab[c] = new Uint8Array(256);
+for (v = 0; v < 256; v++) {
+var lin = v <= 10 ? v / 255 / 12.92 : Math.pow((v / 255 + 0.055) / 1.055, 2.4);
+lin = Math.min(1, lin * tinta[c]);
+tab[c][v] = Math.round(255 * (lin <= 0.0031308 ? lin * 12.92 : 1.055 * Math.pow(lin, 1 / 2.4) - 0.055));
+}
+}
+for (i = 0; i < a.length; i += 4) { a[i] = tab[0][a[i]]; a[i + 1] = tab[1][a[i + 1]]; a[i + 2] = tab[2][a[i + 2]]; }
+ctx.putImageData(d, 0, 0);
+png(cv).then(ok, function () { ok(null); });
+} catch (e) { ok(null); }
+};
+img.src = url;
+});
+}
+function bytesDe(t) {
+var f = t.fonte;
+try {
+if (f.url && f.tinta) return tingir(f.url, f.tinta);
+if (f.url) {
+return fetch(f.url).then(function (r) {
+if (!r.ok) throw new Error(r.status);
+return r.arrayBuffer();
+}).then(function (b) {
+var a = new Uint8Array(b);
+var mime = a[0] === 0x89 && a[1] === 0x50 ? "image/png" : (a[0] === 0xFF && a[1] === 0xD8 ? "image/jpeg" : "");
+return mime ? { bytes: a, mime: mime } : null;
+})["catch"](function () { return null; });
+}
+var cv = document.createElement("canvas");
+if (f.imagem) {
+cv.width = Math.min(2048, f.imagem.naturalWidth || f.imagem.width); cv.height = Math.min(2048, f.imagem.naturalHeight || f.imagem.height);
+cv.getContext("2d").drawImage(f.imagem, 0, 0, cv.width, cv.height);
+} else {
+cv.width = f.w; cv.height = f.h;
+var ctx = cv.getContext("2d"), img = ctx.createImageData(f.w, f.h);
+img.data.set(f.pixels);
+ctx.putImageData(img, 0, 0);
+}
+return png(cv)["catch"](function () { return null; });
+} catch (e) { return Promise.resolve(null); }
+}
+var X = {
+ativo: function () { try { return !!(BR() && BR().ativo() && U() && global.BimBcf); } catch (e) { return false; } },
+registrar: function (reg) {
+var R = global.BimRibbon, self = this;
+if (!this.ativo() || !R || !reg) return false;
+R.acrescentar("vista", "Vista", "Apresentação", [
+{ id: "unreal", rotulo: "Twinmotion\ne Unreal", icone: "baixar", grande: true, dica: "Leva o projeto para o Twinmotion ou a Unreal Engine: geometria, materiais e luminárias (na Unreal, também sol, câmeras e passeio). Dali saem as imagens, o vídeo e o programa para o cliente." }
+]);
+reg.unreal = function () { self.abrir(); return true; };
+return true;
+},
+abrir: function () {
+var self = this, UI = global.UI;
+if (!UI || !UI.modal) return this.exportar({});
+UI.modal("Exportar para Twinmotion e Unreal",
+'<p style="margin:0 0 8px">Gera um arquivo .zip para abrir no Twinmotion (mais simples) ou na Unreal Engine 5. Só o computador que renderiza precisa do programa; quem recebe o resultado não instala nada.</p>' +
+'<p style="margin:0 0 8px">O sol é o da data e hora escolhidas no painel Render.</p>' +
+'<p><label><input type="checkbox" id="ue-portas" checked> Portas abertas no passeio</label></p>' +
+'<p><label>Imagens <select id="ue-img" style="max-width:100%"><option value="3840x2160">4K (3840 × 2160)</option><option value="7680x4320">8K (7680 × 4320, placa de vídeo forte)</option></select></label></p>' +
+'<p class="muted" style="font-size:12px;margin:0">O arquivo leva o projeto inteiro: envie só a quem pode vê-lo.</p>' +
+'<p id="ue-msg" role="status" style="margin:8px 0 0"></p>',
+[{ texto: "Cancelar", onClick: function () { UI.fecharModal(); } },
+{ texto: "Exportar", classe: "primary", onClick: function () {
+var p = document.getElementById("ue-portas"), s = document.getElementById("ue-img"), m = document.getElementById("ue-msg");
+var wh = String(s ? s.value : "3840x2160").split("x");
+if (m) m.textContent = "Lendo o modelo…";
+self.exportar({ portas: !p || p.checked, largura: +wh[0], altura: +wh[1], aviso: function (t) { if (m) m.textContent = t; } });
+} }]);
+},
+exportar: function (opc) {
+var o = opc || {}, self = this;
+var diz = o.aviso || function () {};
+if (this.ocupado) return Promise.resolve(null);
+this.ocupado = true;
+return global.RenderMat.carregar().then(function () {
+var b = BR(), antes = b._ext, poses = null, e, am;
+if (o.portas !== false && B() && B().portasAbertasPoses) poses = B().portasAbertasPoses();
+try { e = b.extrair({ poses: poses }); am = b.ambiente(); }
+finally { b._ext = antes; }
+if (!e || !e.grupos.length) throw new Error("não há o que exportar: abra ou modele algo primeiro");
+var cena = { grupos: e.grupos, materiais: e.materiais };
+var texturas = U().texturasDe(cena), imagens = {}, feitas = 0;
+var prox = 0;
+function puxar() {
+if (prox >= texturas.length) return Promise.resolve();
+var t = texturas[prox++];
+return bytesDe(t).then(function (r) {
+if (r) imagens[t.chave] = r;
+diz("Preparando as texturas: " + (++feitas) + " de " + texturas.length);
+return puxar();
+});
+}
+var vias = [], v;
+for (v = 0; v < 8; v++) vias.push(puxar());
+return Promise.all(vias).then(function () {
+return fetch("bim/unreal/montar_na_unreal.py").then(function (r) {
+if (!r.ok) throw new Error("não achei o roteiro da Unreal na instalação (bim/unreal)");
+return r.text();
+});
+}).then(function (modelo) {
+diz("Montando o arquivo…");
+var nome = self.nomeProjeto();
+var st = null; try { st = B().editarEstado(); } catch (x) {}
+var comodos = U().comodosDe(st && st.estado && st.estado.ambientes, e.origem);
+var solo = comodos.length ? Math.min.apply(null, comodos.map(function (c) { return c.y; })) : (e.chao ? e.chao.y - e.origem[1] : null);
+var dados = U().dadosRoteiro({
+solo: solo, nome: nome, cena: cena, camera: e.camera, comodos: comodos, luzes: e.luzes.map(function (l) { var c = JSON.parse(JSON.stringify(l)); c.ligada = b.luzLigada(l.id); return c; }),
+sol: am.sol.lux > 0 ? am.sol : null, largura: o.largura, altura: o.altura
+});
+var glb = U().montarGLB(cena, imagens, { nome: nome, luzes: dados.luzes });
+var pacote = global.BimBcf.zipEscrever({ "projeto.glb": glb.bytes, "montar_na_unreal.py": U().roteiro(modelo, dados), "LEIA-ME.txt": U().leiaMe(nome) });
+var arquivo = "nativbim-unreal-" + U().ascii(nome).toLowerCase() + ".zip";
+if (!o.semBaixar) self.baixar(arquivo, pacote);
+var r = { nome: arquivo, bytes: pacote, faltaram: glb.faltaram.length, pecas: glb.json.meshes.length, luzes: dados.luzes.length, cameras: dados.cameras.length, portas: poses ? Object.keys(poses).length : 0 };
+diz("Pronto: " + arquivo + " (" + Math.round(pacote.length / 1048576) + " MB)" + (r.faltaram ? " — " + r.faltaram + " textura(s) não carregaram e saíram só na cor" : "") + ".");
+return r;
+});
+}).then(function (r) { self.ocupado = false; return r; }, function (err) {
+self.ocupado = false;
+var t = "Não consegui exportar: " + (err && err.message || err) + ".";
+diz(t); toast(t, "erro", 9000);
+try { console.error(err); } catch (x) {}
+return null;
+});
+},
+nomeProjeto: function () {
+try { var k = BR().obraKey(), o = global.Store && global.Store.get ? global.Store.get("obras", k) : null; if (o && o.nome) return o.nome; } catch (e) {}
+return "Projeto";
+},
+baixar: function (nome, bytes) {
+var url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+var a = document.createElement("a"); a.href = url; a.download = nome;
+document.body.appendChild(a); a.click(); a.parentNode.removeChild(a);
+setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+}
+};
+global.UnrealExportUI = X;
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimmateriais.js ==== */
@@ -348604,7 +352831,7 @@ m("hidrantes", "Hidrantes e chuveiros", "Rede, bombas e reserva de incêndio.", 
 ["hidrantes", "Hidrantes e chuveiros", "Rede, bombas e reserva", "conexao", HC("inc")]]]),
 m("alarme", "Detecção e alarme", "Detectores, acionadores e central.")
 ]),
-d("eletrica", "Elétrica", "Baixa tensão hoje; alta e média em breve", "#F2B632", "eletrica", [
+d("eletrica", "Elétrica", "Baixa tensão, subestação e aterramento", "#F2B632", "eletrica", [
 m("predial", "Elétrica predial (baixa tensão)", "Pontos, circuitos, quadro, fiação em 3D e documentos.", [
 ["Modelagem",
 ["eletrodutos", "Eletrodutos", "Desenhe a rede", "eletroduto"],
@@ -348619,9 +352846,17 @@ m("predial", "Elétrica predial (baixa tensão)", "Pontos, circuitos, quadro, fi
 ["circuitos", "Circuitos e quadro", "Condutores, disjuntores e demanda", "ele-circ"],
 ["fiacao", "Fiação em 3D", "Os fios dentro dos eletrodutos", "ele-fiacao"],
 ["auditar", "Auditar circuitos", "Confere o cálculo", "ele-circ-auditar"],
-["documentos", "Documentos elétricos", "Memorial, planilhas e pranchas", "ele-docs"]]]),
-m("media-alta", "Média e alta tensão", "Subestação e cabine."),
-m("spda", "SPDA e aterramento", "Para-raios e aterramento (NBR 5419)."),
+["documentos", "Documentos elétricos", "Memorial, planilhas e pranchas", "ele-docs"]],
+["Força e quadros",
+["alimentador", "Circuito e alimentador", "Cabo, disjuntor, queda de tensão e partida de motor", "ele-alim"],
+["quadro-alim", "Quadro de cargas", "Vários alimentadores, equilíbrio de fases e geral", "ele-quadro-alim"],
+["curto", "Curto-circuito do quadro", "Confere os circuitos já dimensionados no modelo", "ele-curto"],
+["capacitor", "Fator de potência", "Banco de capacitores e ressonância", "ele-capacitor"]]]),
+m("media-alta", "Média tensão e subestação", "Subestação abaixadora e malha de aterramento, com 3D e memorial.", [
+["Média tensão",
+["subestacao", "Subestação", "Transformador, curtos e proteção 50/51", "ele-subestacao"],
+["aterramento", "Malha de aterramento", "Tensões de toque e de passo", "ele-aterramento"]]]),
+m("spda", "SPDA", "Proteção contra raios (NBR 5419)."),
 m("fotovoltaico", "Fotovoltaico", "Módulos, inversores e geração."),
 m("cabeamento", "Cabeamento e automação", "Rede, racks, câmeras e comandos.")
 ]),
@@ -348631,7 +352866,14 @@ m("projeto", "Climatização", "Carga térmica, escolha do equipamento e rede fr
 ["carga", "Carga térmica", "Por ambiente, com sol e pessoas", "conexao", '[data-clim="raiz"]'],
 ["equipamentos", "Escolha do equipamento", "Split, cassete, duto, VRF e chiller", "conexao", '[data-clim="raiz"]'],
 ["rede", "Rede frigorígena e dreno", "Linhas e caimento", "conexao", '[data-clim="raiz"]']]]),
-m("dutos", "Dutos e ventilação", "Dutos de ar, renovação, exaustão e piso radiante."),
+m("dutos", "Dutos e ventilação", "Renovação de ar, exaustão, coifas, rede de dutos e piso radiante, com 3D e memorial.", [
+["Ventilação e dutos",
+["renovacao", "Renovação de ar", "Ar externo por ambiente e CO2", "vent-renovacao"],
+["exaustao", "Exaustão mecânica", "Banheiros, vestiários e garagens", "vent-exaustao"],
+["coifa", "Coifa de cozinha", "Cozinha profissional: vazão, duto e reposição", "vent-coifa"],
+["rede-dutos", "Rede de dutos e ventilador", "Medidas, pressão e motor", "vent-dutos"]],
+["Aquecimento",
+["piso-radiante", "Piso radiante", "Circuitos de água, vazão e perda de carga", "vent-piso"]]]),
 m("conforto", "Energia e conforto", "Consumo do edifício, acústica e iluminação.")
 ]),
 d("infra", "Terraplenagem e infraestrutura", "Terreno, vias, redes e pontes", "#6FBF5F", "infra", [
@@ -348703,13 +352945,14 @@ m("coordenacao", "Coordenação", "Interferências entre disciplinas e reunião 
 ["interferencias", "Interferências", "Choques entre disciplinas", "clash"],
 ["reuniao", "Reunião no modelo", "Ao vivo com a equipe", "reuniao"],
 ["prancha-viva", "Prancha Viva", "Toque na folha e o 3D abre", "prancha-viva"]]]),
-m("pranchas", "Pranchas e arquivos", "Folhas, PDF em lote, DXF e IFC.", [
+m("pranchas", "Pranchas e arquivos", "Folhas, PDF em lote, DXF, IFC e conferência de requisitos.", [
 ["Entrega",
 ["pranchas", "Gerar pranchas", "Folhas automáticas", "gerar-pranchas"],
 ["folha", "Nova folha", "Folha à mão", "nova-folha"],
 ["pdf", "PDF em lote", "Todas as folhas", "pdf-lote"],
 ["dxf", "Exportar DXF", "Para CAD", "exportar-dxf"],
-["ifc", "Exportar IFC", "Modelo aberto", "exportar-ifc"]]])
+["ifc", "Exportar IFC", "Modelo aberto", "exportar-ifc"],
+["ids", "Conferir requisitos (IDS)", "O modelo contra os requisitos do contratante", "conferir-ids"]]])
 ])
 ];
 function itens(x) {

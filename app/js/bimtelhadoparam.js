@@ -294,7 +294,7 @@
     var AD = dep("AcoDimensionar", "./acodimensionar.js"), AS = dep("AcoSecundarias", "./acosecundarias.js");
     if (!AD || !AD.ventoDoPar || !AS) return { ok: false, motivo: "O motor de vento (js/acodimensionar.js, js/acovento.js) não carregou." };
     var par = { geometria: { aguas: 1, inclinacaoPct: g.inclinacaoPct, vao: g.b, comprimento: g.a, peDireito: g.h },
-                vento: { v0: v0, categoria: "II", grupoS3: 2 },
+                vento: { v0: v0, categoria: "II", grupoS3: 20233 },   /* NBR 6123:2023, grupo 3 = 1,00: mesmo valor do grupo 2 de 1988 e mesma terça, por isso vale também para o telhado já salvo */
                 fechamentos: { frente: { tipo: "alvenaria" }, fundo: { tipo: "alvenaria" }, esquerda: { tipo: "alvenaria" }, direita: { tipo: "alvenaria" } } };
     var r; try { r = AD.ventoDoPar(par); } catch (e) { return { ok: false, motivo: "O cálculo do vento falhou: " + e.message }; }
     if (!r || !r.ok) return { ok: false, motivo: r && r.motivo ? r.motivo : "O cálculo do vento falhou." };

@@ -183,13 +183,13 @@
       var lat = Number(loc.lat), lon = Number(loc.lon);
       if (iso && typeof iso.v0 === "function" && loc.lat != null && loc.lon != null && isFinite(lat) && isFinite(lon)) { try { var m = iso.v0(lat, lon); if (m && isFinite(m.v0Adotado)) { v0 = m.v0Adotado; origem = "mapa de isopletas (" + br(lat, 3) + "; " + br(lon, 3) + ")"; } } catch (e) { v0 = NaN; } }
     }
-    var cat = String(v.categoria || "").toUpperCase(), g3 = Number(v.grupoS3 || 2);
+    var cat = String(v.categoria || "").toUpperCase(), g3 = Number(v.grupoS3 || 20233);
     if (!isFinite(v0) || !cat) return null;
     var classe = VE.classePorDimensao(dimFrontal), s1 = VE.fatorS1(v.s1 || { tipo: "plano" }, z), s2 = VE.fatorS2(cat, classe, z), s3 = VE.fatorS3(g3);
     if (!s1 || s1.erro || !s2 || !s3) return null;
     var vk = v0 * s1.valor * s2.valor * s3.valor, qv = 0.613 * vk * vk / 1000;
     return { q: qv, v0: v0, s1: s1.valor, s2: s2.valor, s3: s3.valor, vk: vk, z: z, classe: classe, categoria: cat, grupoS3: g3, origem: origem,
-      texto: "V0 = " + br(v0, 1) + " m/s (" + origem + "); S1 = " + br(s1.valor, 3) + "; S2 = " + br(s2.valor, 3) + " (categoria " + cat + ", classe " + classe + ", z = " + br(z, 2) + " m do terreno ao topo do guarda-corpo/pilarete); S3 = " + br(s3.valor, 2) + " (grupo " + g3 + "); Vk = " + br(vk, 1) + " m/s; q = 0,613·Vk² = " + br(qv, 3) + " kN/m² (NBR 6123:1988 — conferir na 2023)" };
+      texto: "V0 = " + br(v0, 1) + " m/s (" + origem + "); S1 = " + br(s1.valor, 3) + "; S2 = " + br(s2.valor, 3) + " (categoria " + cat + ", classe " + classe + ", z = " + br(z, 2) + " m do terreno ao topo do guarda-corpo/pilarete); S3 = " + br(s3.valor, 2) + " (grupo " + s3.grupo + " da NBR 6123:" + s3.edicao + "); Vk = " + br(vk, 1) + " m/s; q = 0,613·Vk² = " + br(qv, 3) + " kN/m² (NBR 6123; V0, S1 e S2 com os mesmos valores nas edições de 1988 e 2023)", avisoS3: VE.avisoS3 ? VE.avisoS3(g3) : "" };
   }
   /** E4 r10 (R34): pilar engastado na base com TOPO PRESO AO DECK por mão-francesa (pórtico de balanço lateral livre): o topo translada com o deck e gira contra uma MOLA DE ROTAÇÃO Kθ = k·c²/2 (k = rigidez axial da mão-francesa em SÉRIE com o deslizamento dos parafusos das duas pontas, Ku = 2/3·Kser; c = afastamento horizontal da ponta). 
    *  Equilíbrio (equações de inclinação, base engastada, topo com mola): M_base/(H·h) = (K + a/2)/(2K + a/2), a = 4EI/h  (K = 0 → 1: balanço; K → ∞ → 1/2). Flambagem com deslocamento do topo livre: tan ν = −ν/κ, κ = K·h/EI, β = π/ν (K = 0 → 2; K → ∞ → 1).
@@ -942,6 +942,7 @@
     res.hPiletreMax = hPil;
     var comVento = Object.keys(res.decks).map(function (id) { var i = res.decks[id].H.info; return { id: id, qv: i.qv, z: i.zTopo, vento: i.vento, origem: i.origemQ }; }).filter(function (x) { return x.qv > 0; });
     res.ventoDeck = comVento;
+    var a88 = comVento.map(function (x) { return x.vento && x.vento.avisoS3; }).filter(Boolean)[0]; if (a88) avisos.push(a88);   /* obra salva com o S3 da edição de 1988 */
     if (!comVento.length) avisos.push(hPil > 1.5 + 1e-9 ? "T7: vento NÃO considerado e há pilaretes/pilares mais altos que 1,5 m (h máx. " + br(hPil) + " m): informar a localização da obra (V0), a categoria de rugosidade e o grupo S3 (NBR 6123) para a estabilidade lateral — sem eles o deck não pode ser emitido."
       : "T7: vento sobre o deck e o guarda-corpo vazado NÃO considerado (pilaretes até 1,5 m; informar a localização da obra, a categoria e o grupo S3 pela NBR 6123); a estabilidade lateral usa a força horizontal do guarda-corpo (NBR 6120, Tab. 12).");
     else if (comVento.every(function (x) { return !x.vento; })) avisos.push("T7: vento no deck com a pressão informada de " + br(comVento[0].qv) + " kN/m² (tratada como pressão dinâmica q; Ca pela Fig. 6 da NBR 6123; ψ0 = " + br(q.lateral.psiVento, 1) + ") — pressão e ψ0 a confirmar pelo RT; sem a localização da obra o motor não calcula q pela NBR 6123.");
@@ -1335,7 +1336,7 @@
     return L;
   }
 
-  var MadDeck = { PADRAO: PADRAO, TAB1_PRIV: TAB1_PRIV, cargaGC: cargaGC, padrao: padrao, verificar: verificar, dimensionar: dimensionar, projetar: projetar, pacoteLigacoes: pacoteLigacoes, memorial: memorial, paraOrcamento: paraOrcamento, forcaHoriz: forcaHoriz, secoesIniciais: secoesIniciais, _tabuaVerif: tabuaVerif, _fixacaoVerif: fixacaoVerif, _guardaCorpoVerif: guardaCorpoVerif, _guardaCorpoDados: guardaCorpoDados, _perfilFn: perfilFn, _selChumb: selChumb, caFig6: caFig6, etaFig8: etaFig8, _portico: portico, _arranjoMF: arranjoMF, _cxVao: cxVao, _cxBuscaPil: cxBuscaPil, _perfilFn: perfilFn, _cxEtaGrupo: cxEtaGrupo, _cxLigPil: cxLigPil, _cxPilMax: function (v) { var o0 = CX_PIL_MAX; if (v != null) CX_PIL_MAX = v; return o0; }, _cxAlternativas: cxAlternativas, _CX: { TOP: CX_TOP, BASE: CX_BASE, TOL: CX_TOL, DXMAX: CX_DXMAX, ANG0: CX_ANG0, ANG1: CX_ANG1 }, _cxAnalisar: cxAnalisar, _cxMomentos: cxMomentos, _cxFtopo: cxFtopo, _cxBaseDe: cxBaseDe, _travessaForaDoTopo: travessaForaDoTopo, _secaoAplainada: secaoAplainada, _mfDuasDir: mfDuasDir, _baseMadeiraVerif: baseMadeiraVerif };
+  var MadDeck = { ventoNaCota: ventoNaCota, PADRAO: PADRAO, TAB1_PRIV: TAB1_PRIV, cargaGC: cargaGC, padrao: padrao, verificar: verificar, dimensionar: dimensionar, projetar: projetar, pacoteLigacoes: pacoteLigacoes, memorial: memorial, paraOrcamento: paraOrcamento, forcaHoriz: forcaHoriz, secoesIniciais: secoesIniciais, _tabuaVerif: tabuaVerif, _fixacaoVerif: fixacaoVerif, _guardaCorpoVerif: guardaCorpoVerif, _guardaCorpoDados: guardaCorpoDados, _perfilFn: perfilFn, _selChumb: selChumb, caFig6: caFig6, etaFig8: etaFig8, _portico: portico, _arranjoMF: arranjoMF, _cxVao: cxVao, _cxBuscaPil: cxBuscaPil, _perfilFn: perfilFn, _cxEtaGrupo: cxEtaGrupo, _cxLigPil: cxLigPil, _cxPilMax: function (v) { var o0 = CX_PIL_MAX; if (v != null) CX_PIL_MAX = v; return o0; }, _cxAlternativas: cxAlternativas, _CX: { TOP: CX_TOP, BASE: CX_BASE, TOL: CX_TOL, DXMAX: CX_DXMAX, ANG0: CX_ANG0, ANG1: CX_ANG1 }, _cxAnalisar: cxAnalisar, _cxMomentos: cxMomentos, _cxFtopo: cxFtopo, _cxBaseDe: cxBaseDe, _travessaForaDoTopo: travessaForaDoTopo, _secaoAplainada: secaoAplainada, _mfDuasDir: mfDuasDir, _baseMadeiraVerif: baseMadeiraVerif };
   if (typeof module !== "undefined" && module.exports) module.exports = MadDeck;
   else global.MadDeck = MadDeck;
 })(typeof window !== "undefined" ? window : this);

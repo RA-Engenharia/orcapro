@@ -271,7 +271,7 @@
           ["hidrantes", "Hidrantes e chuveiros", "Rede, bombas e reserva", "conexao", HC("inc")]]]),
       m("alarme", "Detecção e alarme", "Detectores, acionadores e central.")
     ]),
-    d("eletrica", "Elétrica", "Baixa tensão hoje; alta e média em breve", "#F2B632", "eletrica", [
+    d("eletrica", "Elétrica", "Baixa tensão, subestação e aterramento", "#F2B632", "eletrica", [
       m("predial", "Elétrica predial (baixa tensão)", "Pontos, circuitos, quadro, fiação em 3D e documentos.", [
         ["Modelagem",
           ["eletrodutos", "Eletrodutos", "Desenhe a rede", "eletroduto"],
@@ -286,9 +286,17 @@
           ["circuitos", "Circuitos e quadro", "Condutores, disjuntores e demanda", "ele-circ"],
           ["fiacao", "Fiação em 3D", "Os fios dentro dos eletrodutos", "ele-fiacao"],
           ["auditar", "Auditar circuitos", "Confere o cálculo", "ele-circ-auditar"],
-          ["documentos", "Documentos elétricos", "Memorial, planilhas e pranchas", "ele-docs"]]]),
-      m("media-alta", "Média e alta tensão", "Subestação e cabine."),
-      m("spda", "SPDA e aterramento", "Para-raios e aterramento (NBR 5419)."),
+          ["documentos", "Documentos elétricos", "Memorial, planilhas e pranchas", "ele-docs"]],
+        ["Força e quadros",
+          ["alimentador", "Circuito e alimentador", "Cabo, disjuntor, queda de tensão e partida de motor", "ele-alim"],
+          ["quadro-alim", "Quadro de cargas", "Vários alimentadores, equilíbrio de fases e geral", "ele-quadro-alim"],
+          ["curto", "Curto-circuito do quadro", "Confere os circuitos já dimensionados no modelo", "ele-curto"],
+          ["capacitor", "Fator de potência", "Banco de capacitores e ressonância", "ele-capacitor"]]]),
+      m("media-alta", "Média tensão e subestação", "Subestação abaixadora e malha de aterramento, com 3D e memorial.", [
+        ["Média tensão",
+          ["subestacao", "Subestação", "Transformador, curtos e proteção 50/51", "ele-subestacao"],
+          ["aterramento", "Malha de aterramento", "Tensões de toque e de passo", "ele-aterramento"]]]),
+      m("spda", "SPDA", "Proteção contra raios (NBR 5419)."),
       m("fotovoltaico", "Fotovoltaico", "Módulos, inversores e geração."),
       m("cabeamento", "Cabeamento e automação", "Rede, racks, câmeras e comandos.")
     ]),
@@ -298,7 +306,14 @@
           ["carga", "Carga térmica", "Por ambiente, com sol e pessoas", "conexao", '[data-clim="raiz"]'],
           ["equipamentos", "Escolha do equipamento", "Split, cassete, duto, VRF e chiller", "conexao", '[data-clim="raiz"]'],
           ["rede", "Rede frigorígena e dreno", "Linhas e caimento", "conexao", '[data-clim="raiz"]']]]),
-      m("dutos", "Dutos e ventilação", "Dutos de ar, renovação, exaustão e piso radiante."),
+      m("dutos", "Dutos e ventilação", "Renovação de ar, exaustão, coifas, rede de dutos e piso radiante, com 3D e memorial.", [
+        ["Ventilação e dutos",
+          ["renovacao", "Renovação de ar", "Ar externo por ambiente e CO2", "vent-renovacao"],
+          ["exaustao", "Exaustão mecânica", "Banheiros, vestiários e garagens", "vent-exaustao"],
+          ["coifa", "Coifa de cozinha", "Cozinha profissional: vazão, duto e reposição", "vent-coifa"],
+          ["rede-dutos", "Rede de dutos e ventilador", "Medidas, pressão e motor", "vent-dutos"]],
+        ["Aquecimento",
+          ["piso-radiante", "Piso radiante", "Circuitos de água, vazão e perda de carga", "vent-piso"]]]),
       m("conforto", "Energia e conforto", "Consumo do edifício, acústica e iluminação.")
     ]),
     d("infra", "Terraplenagem e infraestrutura", "Terreno, vias, redes e pontes", "#6FBF5F", "infra", [
@@ -370,13 +385,14 @@
           ["interferencias", "Interferências", "Choques entre disciplinas", "clash"],
           ["reuniao", "Reunião no modelo", "Ao vivo com a equipe", "reuniao"],
           ["prancha-viva", "Prancha Viva", "Toque na folha e o 3D abre", "prancha-viva"]]]),
-      m("pranchas", "Pranchas e arquivos", "Folhas, PDF em lote, DXF e IFC.", [
+      m("pranchas", "Pranchas e arquivos", "Folhas, PDF em lote, DXF, IFC e conferência de requisitos.", [
         ["Entrega",
           ["pranchas", "Gerar pranchas", "Folhas automáticas", "gerar-pranchas"],
           ["folha", "Nova folha", "Folha à mão", "nova-folha"],
           ["pdf", "PDF em lote", "Todas as folhas", "pdf-lote"],
           ["dxf", "Exportar DXF", "Para CAD", "exportar-dxf"],
-          ["ifc", "Exportar IFC", "Modelo aberto", "exportar-ifc"]]])
+          ["ifc", "Exportar IFC", "Modelo aberto", "exportar-ifc"],
+          ["ids", "Conferir requisitos (IDS)", "O modelo contra os requisitos do contratante", "conferir-ids"]]])
     ])
   ];
 

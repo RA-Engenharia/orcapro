@@ -7575,6 +7575,30 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return n;
   };
   S._aberturaDe = function (uid) { var pt = abrDe(uid); return pt ? abrResumo(pt) : null; };
+  /* PASSEIO NA UNREAL (js/unrealexportui.js): a matriz do mundo de cada malha de FOLHA DE PORTA toda aberta, sem abrir nada na tela
+     nem no projeto. A mesma conta do abrAplicar (pose × matriz fechada). ⚠ só porta e portão: janela aberta no vídeo do cliente
+     seria o programa decidindo o que ninguém pediu. */
+  S._posesPortasAbertas = function () {
+    var out = {}, B = abrMotor(); if (!B) return out;
+    S.modelos.forEach(function (mo) {
+      var ix = abrIndice(mo); if (!ix) return;
+      var tipos = {}; (mo.elementos || []).forEach(function (e) { tipos[e.id] = String(e.tipo || '').toUpperCase(); });
+      mo.grupo.updateMatrixWorld(true);
+      Object.keys(ix.portas).forEach(function (k) {
+        var pt = ix.portas[k];
+        if (!(/porta|port[aã]o/i.test(String(pt.categoria || '')) || /^IFCDOOR/.test(tipos[pt.id] || ''))) return;
+        pt.folhas.forEach(function (f) {
+          if (f.folha.movimento === 'fixa') return;
+          var P = new THREE.Matrix4().fromArray(f.folha.poseFn ? f.folha.poseFn(1) : B.pose(f.folha, 1));
+          f.malhas.forEach(function (m) {
+            var M = new THREE.Matrix4().multiplyMatrices(P, m.userData._matFechada || m.matrix);
+            out[m.uuid] = new THREE.Matrix4().multiplyMatrices(mo.grupo.matrixWorld, M).toArray();
+          });
+        });
+      });
+    });
+    return out;
+  };
   S._abrirFechar = abrirFechar;
   S._portas = function () {
     var out = [];
@@ -22389,7 +22413,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (S !== Sm || !S.alive) return; // o mundo pode ter mudado durante o await (ctx-lost + remount)
       var data = new Uint8Array(arrayBuffer);
       /* IFC 4.3 (ISO 16739-1:2024): o leitor só conhece o nome curto do esquema — ver IfcSaida.paraLeitor */
-      mid = S.api.OpenModel((window.IfcSaida && IfcSaida.paraLeitor) ? IfcSaida.paraLeitor(data) : data);
+      /* peças e pistas posicionadas pelo EIXO DA VIA: o leitor não calcula, o motor calcula numa cópia — js/ifclinear.js */
+      var lin = null;
+      try { if (window.IfcLinear) lin = IfcLinear.resolver(data); } catch (e) { console.warn('ifclinear', e); }
+      var paraAbrir = lin ? lin.dados : data;
+      mid = S.api.OpenModel((window.IfcSaida && IfcSaida.paraLeitor) ? IfcSaida.paraLeitor(paraAbrir) : paraAbrir);
       if (mid < 0) throw new Error('o esquema deste IFC não é aceito pelo leitor (aceitos: IFC2x3, IFC4 e IFC 4.3)');
       S.modelID = mid; // compat: "modelo corrente" = último carregado
       var modelo = { mid: mid, nome: nome || ('Modelo ' + (S.modelos.length + 1)), disciplina: disc || '', alpha: 1, visivel: true, grupo: new THREE.Group(), matCache: {}, transCache: {}, elementos: [], tipos: {}, nEl: 0, nTri: 0 };
@@ -22411,10 +22439,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       modelo.sistemas = lerSistemas(mid); // v1.1.98: SISTEMA por elemento (IfcSystem) → cor por sistema hidrossanitário
       var materiais = lerMateriais(mid); // material da peça (ou do tipo dela) → peso por volume (js/bimpeso.js)
       modelo.pavimentos = lerPavimentos(mid); // 🏢 (y0 real preenchido depois, pelo AABB dos membros)
-      /* IFC 4.3 com peças ao longo do eixo da via: o leitor as põe no lugar errado — ver IfcSaida.avisoGeometriaLinear */
-      var avLin = (window.IfcSaida && IfcSaida.avisoGeometriaLinear) ? IfcSaida.avisoGeometriaLinear(function (cls) {
-        try { return S.api.GetLineIDsWithType(mid, cls === 'IFCLINEARPLACEMENT' ? 388784114 : 1290935644).size(); } catch (_) { return 0; }
-      }) : '';
+      /* o que o motor do eixo não soube calcular continua fora do lugar: a tela diz */
+      var avLin = lin ? IfcLinear.aviso(lin) : '';
       if (avLin) { modelo.avisoGeometria = avLin; UI0(avLin, 'aviso'); }
       var tmpMat = new THREE.Matrix4();
       var getMat = criarGetMat(modelo);
@@ -24466,6 +24492,7 @@ window.BIM = {
   renderFonte: function () { if (S && S._revest && S._revest.pendentes()) S._revest.terminar(); return S ? { modelos: S.modelos, scene: S.scene, camera: S.camera, alvo: S.orbit ? S.orbit.target : null, origem: S._origemAgreg || null, modelRoot: S.modelRoot } : null; },
   /* PORTAS QUE ABREM (js/bimabrir.js): a esquadria da peça `uid` (a própria
      porta/janela ou uma peça da folha), abrir/fechar com animação, e a lista */
+  portasAbertasPoses: function () { return (S && S._posesPortasAbertas) ? S._posesPortasAbertas() : {}; },
   aberturaDe: function (uid) { return (S && S._aberturaDe) ? S._aberturaDe(uid) : null; },
   abrirFechar: function (uid, abrir) { return (S && S._abrirFechar) ? S._abrirFechar(uid, abrir) : null; },
   portas: function () { return (S && S._portas) ? S._portas() : []; },

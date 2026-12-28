@@ -93,6 +93,7 @@
   };
   var NORMAS = {};
   Object.keys(NORMA).forEach(function (k) { NORMAS[k] = NORMA[k] + " — " + TITULO[k]; });
+  function normasUsadas(V) { var o = clone(NORMAS); if (V && V.norma) o.nbr6123 = V.fonte; return o; }
   /* uso INTERNO (nunca impresso): edição usada × vigente — vigencia.json da
      biblioteca RA (catálogo ABNT, conferido em 12/10/2026). Vazio = não confirmado. */
   var EDICOES = {
@@ -118,7 +119,7 @@
     return {
       fck: 25, fyk: 500, fywk: 600, Es: 210000, caa: "II",
       estribo: 5.0, barraViga: 8, barraPilar: 10, dmaxAgregado: 9.5,
-      vento: { v0: null, categoria: "IV", grupoS3: 2, s1: { tipo: "plano" }, q: null },
+      vento: { v0: null, categoria: "IV", grupoS3: 20233, s1: { tipo: "plano" }, q: null },
       painel: { MRdX: null, MRdY: null, EI: null, fonte: "" },          // do fabricante (ensaio)
       analogia: { ftkParalelo: 0.20, ftkPerpendicular: 0.10, gamaM: 2.0, Eface: null, fonte: "ABNT NBR 16868-1:2020, por analogia (pesquisa RA, 14/10/2026)" },
       fckFace: 12,   // MPa — DECLARADO pelo fabricante, sem laudo (site oficial: "alta resistência de 12MPa", sem dizer de quê; no laudo UFMG foi informado pela empresa, não ensaiado). Só fck do microconcreto da FACE (rigidez), nunca resistência do painel — js/blocokensaio.js DECLARADO
@@ -257,7 +258,7 @@
     if (!AV()) { avisos.push("Motor de vento indisponível: informe q (kN/m²)."); return out; }
     var a = num(ed.comprimento, 10), b = num(ed.largura, 8), h = num(ed.altura, 3), inc = num(ed.inclinacaoGraus, 17);
     var ent = {
-      local: { v0: V.v0, lat: ed.lat, lon: ed.lon, descricao: ed.local || "" }, s1: V.s1 || { tipo: "plano" }, categoria: V.categoria || "IV", grupoS3: V.grupoS3 || 2,
+      local: { v0: V.v0, lat: ed.lat, lon: ed.lon, descricao: ed.local || "" }, s1: V.s1 || { tipo: "plano" }, categoria: V.categoria || "IV", grupoS3: V.grupoS3 || 20233,
       geometria: { a: Math.max(a, b), b: Math.min(a, b), h: h, hCumeeira: h + Math.min(a, b) / 2 * Math.tan(inc * Math.PI / 180), inclinacaoGraus: inc, cobertura: "duas-aguas" },
       faces: { frente: { vedacao: "misto" }, fundo: { vedacao: "misto" }, esquerda: { vedacao: "misto" }, direita: { vedacao: "misto" } }
     };
@@ -298,10 +299,13 @@
     out.interna = r3(qv * Math.max(dcpi, 0.3));
     out.externa = Math.max.apply(null, Object.keys(out.porFace).map(function (f) { return out.porFace[f]; }));
     out.ok = true; out.qVed = r3(qv); out.v0 = r.v0; out.vk = r.vk; out.coef = maxF; out.dcpi = r3(dcpi); out.bordaLocal = r3(maxLoc);
-    out.fonte = NORMAS.nbr6123;
+    /* a norma citada é a que o cálculo usou: S3 da edição do grupo escolhido, demais fatores das tabelas de 1988 (mesmos valores na 2023) */
+    out.edicaoS3 = r.s3Info ? r.s3Info.edicao : "1988"; out.grupoS3 = r.s3Info ? r.s3Info.grupo : null; out.s3 = r.s3; out.s3Vedacao = r.s3Vedacao;
+    out.norma = (out.edicaoS3 === "2023" ? "ABNT NBR 6123:2023 (S3 e pressão interna) e " : "ABNT NBR 6123:2023 (pressão interna) e ") + NORMA.nbr6123;
+    out.fonte = out.norma + " — " + TITULO.nbr6123;
     (r.memoria || []).slice(0, 12).forEach(function (m) { memoria.push({ passo: "Vento — " + m.passo, formula: m.formula, valores: m.valores, resultado: m.resultadoTexto || (m.resultado + " " + (m.unidade || "")), referencia: semNotaInterna(m.referencia + " (" + (m.edicao || "") + ")").replace(/\s*\(\s*\)$/, "") }); });
     memoria.push({ passo: "Vento — pressão característica na vedação", formula: "p = máx[q(vedação) · máx|cpe − cpi| da face, nas 4 direções; faixas de borda com o cpe médio (6.1.2)]; faces permeáveis (6.2.5)", valores: "q = " + br(qv, 3) + " kN/m²",
-      resultado: "fachadas (pior face) " + br(out.externa, 3) + " kN/m²; paredes internas q·Δcpi = " + br(out.interna, 3) + " kN/m²", referencia: NORMA.nbr6123 });
+      resultado: "fachadas (pior face) " + br(out.externa, 3) + " kN/m²; paredes internas q·Δcpi = " + br(out.interna, 3) + " kN/m²", referencia: out.norma });
     return out;
   }
 
@@ -849,7 +853,7 @@
     var todosAvisos = avisos.slice(); paredes.forEach(function (p) { todosAvisos = todosAvisos.concat(p.avisos.filter(function (a) { return todosAvisos.indexOf(a) < 0; })); });
     var cons = BX().consolidar(paredes.map(function (p) { return p.pag; }));
     return {
-      ok: erros.length === 0, data: new Date().toISOString().slice(0, 10), parametros: P, normas: NORMAS, cargas: CARGAS,
+      ok: erros.length === 0, data: new Date().toISOString().slice(0, 10), parametros: P, normas: normasUsadas(V), cargas: CARGAS,
       vento: V, paredes: paredes, fundacao: fund, consolidado: cons,
       resumo: {
         paredes: paredes.length, aprovadas: paredes.filter(function (p) { return p.ok; }).length,

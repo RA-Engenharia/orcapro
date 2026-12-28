@@ -174,6 +174,7 @@
       paineis: [
         { nome: "Compatibilizar", comandos: [
           { id: "clash", rotulo: "Interfe-\nrências", icone: "clash", grande: true, requer: "modelo", dica: "Acha choque entre disciplinas: hidráulica x elétrica x estrutura." },
+          { id: "conferir-ids", rotulo: "Requisitos\n(IDS)", icone: "checklist", grande: true, requer: "modelo", dica: "Confere o modelo contra um arquivo IDS ou o Anexo Nacional BIM (em consulta pública) e mostra o que falta em cada peça." },
           { id: "planta", rotulo: "Planta\nbaixa", icone: "planta", grande: true, tipo: "alterna", requer: "modelo", dica: "Corta o modelo na altura da planta." },
           { id: "corte", rotulo: "Corte", icone: "corte", grande: true, tipo: "alterna", requer: "modelo", dica: "Plano de corte livre, em qualquer ângulo." },
           { id: "corte-tecnico", rotulo: "Corte\ntécnico", icone: "prancha", requer: "modelo", dica: "Vira o corte num desenho técnico em preto e branco, com hachura." }
@@ -623,7 +624,7 @@
       { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }] },
     { id: "analisar", rotulo: "Analisar", paineis: [
       { nome: "Desenho", ids: ["planta-2d", "corte-2d"] },
-      { nome: "Compatibilizar", ids: ["clash", "planta", "corte"] },
+      { nome: "Compatibilizar", ids: ["clash", "conferir-ids", "planta", "corte"] },
       { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] }] },
     { id: "quantitativos", rotulo: "Quantitativos", paineis: [
       { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },

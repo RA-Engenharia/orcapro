@@ -132,7 +132,7 @@
   };
   Extrator.prototype.final = function () {
     var self = this;
-    return this.ordem.map(function (k) { var g = self.grupos[k]; return { mat: g.mat, pos: g.pos.final(), nor: g.nor.final(), uv: g.uv.final(), idx: g.idx.final(), cor: g.cor ? g.cor.final() : null, cortina: !!g.cortina /* [Cena: efeitos] */ }; })
+    return this.ordem.map(function (k) { var g = self.grupos[k]; return { mat: g.mat, pos: g.pos.final(), nor: g.nor.final(), uv: g.uv.final(), idx: g.idx.final(), cor: g.cor ? g.cor.final() : null, cortina: !!g.cortina /* [Cena: efeitos] */, chao: !!g.chao }; })
       .filter(function (g) { return g.idx.length >= 3; });
   };
 
@@ -278,8 +278,10 @@
       }
       return p;
     },
-    /* EXTRAI A CENA: grupos de geometria por material, a lista de conferência e as luzes */
-    extrair: function () {
+    /* EXTRAI A CENA: grupos de geometria por material, a lista de conferência e as luzes.
+       opc.poses { uuid da malha: matriz do mundo } — a peça entra nessa posição (portas abertas do passeio na Unreal) */
+    extrair: function (opc) {
+      var poses = (opc && opc.poses) || null;
       var b = B(), F = b && b.renderFonte ? b.renderFonte() : null, R = RM(), self = this;
       if (!F || !R || !R.biblioteca()) return null;
       try { if (F.modelRoot) F.modelRoot.updateMatrixWorld(true); } catch (e) {}
@@ -305,7 +307,10 @@
         if (mo.visivel === false || !mo.grupo || mo.grupo.visible === false) return;
         var porId = {}; arr(mo.elementos).forEach(function (e) { porId[e.id] = e; });
         mo.grupo.children.forEach(function (m) {
-          if (!m.isMesh || m.userData.expressID == null || m.visible === false || m.userData._solta || m.userData.marcador || m.userData.desconexao) return;
+          /* ⚠ a folha de porta aberta tem userData._solta (desenha fora da malha mesclada) e CONTINUA existindo: pular quem estava solta fazia a
+             porta aberta sumir do render */
+          if (!m.isMesh || m.userData.expressID == null || m.visible === false || m.userData.marcador || m.userData.desconexao) return;
+          if (poses && poses[m.uuid]) m = { isMesh: true, geometry: m.geometry, material: m.material, userData: m.userData, uuid: m.uuid, matrixWorld: { elements: poses[m.uuid] } };
           var tipo = txt(m.userData.tipo).toUpperCase(); if (IGNORAR_IFC[tipo]) return;
           if (semSolidoTopo && mo.mid === "edit" && (tipo === "IFCGEOGRAPHICELEMENT" || tipo === "IFCSITE")) return;   /* [INF-R2] */
           var mt = m.userData.matOrig || m.material;
@@ -418,6 +423,7 @@
           for (var q = 0; q < g.pos.n; q += 3) { if (a[q] < mn[0]) mn[0] = a[q]; if (a[q] > mx[0]) mx[0] = a[q]; if (a[q + 2] < mn[1]) mn[1] = a[q + 2]; if (a[q + 2] > mx[1]) mx[1] = a[q + 2]; }
           if (isFinite(mn[0])) furosC.push([{ x: mn[0] + orig[0], z: mn[1] + orig[2] }, { x: mx[0] + orig[0], z: mn[1] + orig[2] }, { x: mx[0] + orig[0], z: mx[1] + orig[2] }, { x: mn[0] + orig[0], z: mx[1] + orig[2] }]);
         });
+        if (gC) gC.chao = true;
         if (gC) self._pelicula(X, gC, [{ x: meio[0] - raio + orig[0], z: meio[1] - raio + orig[2] }, { x: meio[0] + raio + orig[0], z: meio[1] - raio + orig[2] }, { x: meio[0] + raio + orig[0], z: meio[1] + raio + orig[2] }, { x: meio[0] - raio + orig[0], z: meio[1] + raio + orig[2] }], furosC, yC + orig[1], 1);
         X.chao = { id: idC, y: yC + orig[1], raio: raio };
       }

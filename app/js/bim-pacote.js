@@ -5630,6 +5630,27 @@ ABR.ativas = [];
 return n;
 };
 S._aberturaDe = function (uid) { var pt = abrDe(uid); return pt ? abrResumo(pt) : null; };
+S._posesPortasAbertas = function () {
+var out = {}, B = abrMotor(); if (!B) return out;
+S.modelos.forEach(function (mo) {
+var ix = abrIndice(mo); if (!ix) return;
+var tipos = {}; (mo.elementos || []).forEach(function (e) { tipos[e.id] = String(e.tipo || '').toUpperCase(); });
+mo.grupo.updateMatrixWorld(true);
+Object.keys(ix.portas).forEach(function (k) {
+var pt = ix.portas[k];
+if (!(/porta|port[aã]o/i.test(String(pt.categoria || '')) || /^IFCDOOR/.test(tipos[pt.id] || ''))) return;
+pt.folhas.forEach(function (f) {
+if (f.folha.movimento === 'fixa') return;
+var P = new THREE.Matrix4().fromArray(f.folha.poseFn ? f.folha.poseFn(1) : B.pose(f.folha, 1));
+f.malhas.forEach(function (m) {
+var M = new THREE.Matrix4().multiplyMatrices(P, m.userData._matFechada || m.matrix);
+out[m.uuid] = new THREE.Matrix4().multiplyMatrices(mo.grupo.matrixWorld, M).toArray();
+});
+});
+});
+});
+return out;
+};
 S._abrirFechar = abrirFechar;
 S._portas = function () {
 var out = [];
@@ -17208,7 +17229,10 @@ try {
 await initApi();
 if (S !== Sm || !S.alive) return;
 var data = new Uint8Array(arrayBuffer);
-mid = S.api.OpenModel((window.IfcSaida && IfcSaida.paraLeitor) ? IfcSaida.paraLeitor(data) : data);
+var lin = null;
+try { if (window.IfcLinear) lin = IfcLinear.resolver(data); } catch (e) { console.warn('ifclinear', e); }
+var paraAbrir = lin ? lin.dados : data;
+mid = S.api.OpenModel((window.IfcSaida && IfcSaida.paraLeitor) ? IfcSaida.paraLeitor(paraAbrir) : paraAbrir);
 if (mid < 0) throw new Error('o esquema deste IFC não é aceito pelo leitor (aceitos: IFC2x3, IFC4 e IFC 4.3)');
 S.modelID = mid;
 var modelo = { mid: mid, nome: nome || ('Modelo ' + (S.modelos.length + 1)), disciplina: disc || '', alpha: 1, visivel: true, grupo: new THREE.Group(), matCache: {}, transCache: {}, elementos: [], tipos: {}, nEl: 0, nTri: 0 };
@@ -17223,9 +17247,7 @@ modelo.familias = lerTipos(mid);
 modelo.sistemas = lerSistemas(mid);
 var materiais = lerMateriais(mid);
 modelo.pavimentos = lerPavimentos(mid);
-var avLin = (window.IfcSaida && IfcSaida.avisoGeometriaLinear) ? IfcSaida.avisoGeometriaLinear(function (cls) {
-try { return S.api.GetLineIDsWithType(mid, cls === 'IFCLINEARPLACEMENT' ? 388784114 : 1290935644).size(); } catch (_) { return 0; }
-}) : '';
+var avLin = lin ? IfcLinear.aviso(lin) : '';
 if (avLin) { modelo.avisoGeometria = avLin; UI0(avLin, 'aviso'); }
 var tmpMat = new THREE.Matrix4();
 var getMat = criarGetMat(modelo);
@@ -18770,6 +18792,7 @@ tickExtra: S._tickExtra, tickPos: S._tickPos, redimensionar: S._resize,
 principalOculta: function (on) { if (on !== undefined) S._principalOculta = !!on; return !!S._principalOculta; } };
 },
 renderFonte: function () { if (S && S._revest && S._revest.pendentes()) S._revest.terminar(); return S ? { modelos: S.modelos, scene: S.scene, camera: S.camera, alvo: S.orbit ? S.orbit.target : null, origem: S._origemAgreg || null, modelRoot: S.modelRoot } : null; },
+portasAbertasPoses: function () { return (S && S._posesPortasAbertas) ? S._posesPortasAbertas() : {}; },
 aberturaDe: function (uid) { return (S && S._aberturaDe) ? S._aberturaDe(uid) : null; },
 abrirFechar: function (uid, abrir) { return (S && S._abrirFechar) ? S._abrirFechar(uid, abrir) : null; },
 portas: function () { return (S && S._portas) ? S._portas() : []; },

@@ -1048,6 +1048,7 @@
 
     R.s1 = { valor: gov.s1, tipo: tipoS1, z: gov.zS1, formula: gov.s1Info.formula, referencia: gov.s1Info.referencia };
     R.s3 = S3.valor; R.s3Info = S3; R.s3Vedacao = S3v; R.edicoes = textoEdicoes(S3);
+    if (S3.edicao === "1988") aviso(avisoS3(S3.codigo));   /* projeto salvo com o grupo antigo: todo módulo que calcula aqui recebe o aviso */
     R.s2 = { valor: gov.s2, z: gov.z, classe: gov.classe, categoria: cat, b: gov.s2Info.b, p: gov.s2Info.p, Fr: gov.s2Info.Fr, zg: gov.s2Info.zg, zmin: gov.s2Info.zmin, direcao: dGov,
              f: function (z, classe) { var r = fatorS2(cat, classe || gov.classe, z); return r ? r.valor : NaN; },
              porDirecao: {} };

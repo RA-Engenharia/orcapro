@@ -23,6 +23,9 @@
   function M() { return global.Modulo || null; }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function num(v, d) { return EN().num(v, d); }
+  /* grupos do S3 da NBR 6123:2023; a obra salva com um de 1988 vê o dela marcado "rever" (nunca é trocado calado) */
+  function notaS3() { var V = global.AcoVento, t = V && V.avisoS3 && UIE.est && UIE.est.obra ? V.avisoS3(UIE.est.obra.grupoS3) : ""; return t ? '<p class="meg-nota" data-meg-s3="1988">' + esc(t) + "</p>" : ""; }
+  function opcoesS3() { var V = global.AcoVento, g = UIE.est && UIE.est.obra ? UIE.est.obra.grupoS3 : null; return V && V.opcoesS3 ? V.opcoesS3(g) : [[String(g == null ? 20233 : g), "3 — moradia, comércio, indústria (1,00)"]]; }
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function fmt(v, c) {
     if (v == null || !isFinite(v)) return "—";
@@ -300,7 +303,7 @@
       campo("Terreno (S1)", "obra.s1tipo", { tipo: "sel", opcoes: [["plano", "Plano ou fracamente acidentado"], ["talude", "Talude"], ["morro", "Morro"], ["vale", "Vale profundo"]] }) +
       campo("Valor de S1", "obra.s1", { dica: "Plano 1,0; talude ou morro: valor do estudo; vale 0,9" }) +
       campo("Categoria de rugosidade", "obra.categoria", { tipo: "sel", opcoes: [["I", "I — mar aberto, lagos"], ["II", "II — campo aberto, poucos obstáculos"], ["III", "III — subúrbios, casas baixas"], ["IV", "IV — cidade, prédios até 25 m"], ["V", "V — grande cidade"]] }) +
-      campo("Grupo S3", "obra.grupoS3", { tipo: "sel", opcoes: [["1", "1 — edificação essencial"], ["2", "2 — residencial, comercial"], ["3", "3 — galpões, fácil abandono"], ["4", "4 — vedação"], ["5", "5 — temporária"]] }) + "</div>" });
+      campo("Grupo S3 (NBR 6123:2023)", "obra.grupoS3", { tipo: "sel", opcoes: opcoesS3() }) + "</div>" + notaS3() });
     h += sec({ titulo: "Madeira: umidade e uso", sub: "Entram no kmod, na fluência (φ) e no tratamento.", corpoHtml: '<div class="meg-grade">' +
       campo("Classe de umidade", "obra.umidade", { tipo: "sel", opcoes: [["1", "1 — interna, seca"], ["2", "2 — coberta, ventilada"], ["3", "3 — exposta ao tempo (litoral)"], ["4", "4 — imersa ou em contato com a água"]] }) +
       campo("Categoria de uso (NBR 16143)", "obra.usoCat", { tipo: "sel", opcoes: [["1", "1 — interno seco"], ["2", "2 — interno úmido"], ["3", "3 — externo, sem contato com o solo"], ["4", "4 — contato com solo ou água doce"], ["5", "5 — água salgada"]] }) + "</div>" });

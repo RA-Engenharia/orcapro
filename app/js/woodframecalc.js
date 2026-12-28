@@ -27,7 +27,7 @@
  * FONTES DOS VALORES (cópia de consulta da biblioteca — BIBLIOTECA TÉCNICA - NORMAS/_ÍNDICE/NBR7190-2022_valores.md, conferida em
  * 24/10/2026; a RA precisa do exemplar licenciado): NBR 7190-1:2022 itens 5.7.1 (Tab. 3), 5.8.4 (Tab. 4 e 5), 5.8.5, 5.8.7, 6.3.3 (Tab. 6),
  * 6.3.4, 6.3.7, 6.4, 6.5, 7.1.1, 7.1.2, 7.1.4, 7.1.9 (Tab. 13), 7.2 (Tab. 18), 8.1 (Tab. 20), 8.2 (Tab. 21), 9.3; NBR 6120:2019 6.4 e Tab. 1;
- * NBR 6123 (AcoVento, edição 1988 conferida na 2023 — o motor avisa); NBR 8681:2003 (γ e ψ como no MadDimensionar.combinacoes);
+ * NBR 6123 (AcoVento: S3 da edição escolhida, demais fatores iguais em 1988 e 2023); NBR 8681:2003 (γ e ψ como no MadDimensionar.combinacoes);
  * EN 1995-1-1:2004 9.2.4.2 e 8.3 (painel pregado e embutimento na chapa — o MadWoodFrame; a 7190-1 6.2.5 diz que suas expressões de
  * embutimento NÃO valem para OSB/compensado).
  * Teste: node tools/test-woodframe-calc.js
@@ -229,7 +229,7 @@
     var uma = !!(cob && cob.tipo === "T1"), ladoAlto = uma ? (cob.ladoAlto || "esquerda") : null, hCum = geo.hBeiral + (uma ? geo.b : geo.b / 2) * Math.tan(inclG * Math.PI / 180);
     var faces = v.faces || { frente: { fechada: true, vedacao: "misto" }, fundo: { fechada: true, vedacao: "misto" }, esquerda: { fechada: true, vedacao: "misto" }, direita: { fechada: true, vedacao: "misto" } };
     var loc = clone(v.local || {}); if (num(v.v0, 0) > 0) loc.v0 = v.v0;
-    var ent = { local: loc, s1: { tipo: v.s1tipo || "plano", valor: num(v.s1, 1) }, categoria: v.categoria || "II", grupoS3: num(v.grupoS3, 2),
+    var ent = { local: loc, s1: { tipo: v.s1tipo || "plano", valor: num(v.s1, 1) }, categoria: v.categoria || "II", grupoS3: num(v.grupoS3, 20233),
       geometria: { a: geo.a, b: geo.b, h: geo.hBeiral, hCumeeira: Math.max(hCum, geo.hBeiral), inclinacaoGraus: inclG, cobertura: uma ? "uma-agua" : "duas-aguas", nervuras: "retangulares" }, faces: faces };
     if (uma) ent.geometria.ladoAlto = ladoAlto;
     /* AUDITORIA A1 (20/11/2026, metálica): o motor de vento passou a supor portão aberto em cada face fechada (NBR 6123:2023
@@ -259,7 +259,7 @@
       if ((d === 90 || d === 270) && Math.abs(fx) > FxMax) { FxMax = Math.abs(fx); FxB = Math.abs(fxB); casoX = c.id; }
       if ((d === 0 || d === 180) && Math.abs(fz) > FzMax) { FzMax = Math.abs(fz); FzB = Math.abs(fzB); casoZ = c.id; }
     });
-    return { ok: true, v0: r.v0, q: r.q, vk: r.vk, s2: r.s2 && r.s2.valor, s3: r.s3 && (r.s3.valor != null ? r.s3.valor : r.s3), categoria: ent.categoria, grupoS3: ent.grupoS3, s1: ent.s1, edicao: r.edicao || "NBR 6123:1988 (conferir na 2023)",
+    return { ok: true, v0: r.v0, q: r.q, vk: r.vk, s2: r.s2 && r.s2.valor, s3: r.s3 && (r.s3.valor != null ? r.s3.valor : r.s3), categoria: ent.categoria, grupoS3: ent.grupoS3, s1: ent.s1, edicao: r.s3Info ? "S3 da " + r.s3Info.edicao + "; V0, S1, S2 e coeficientes com os mesmos valores em 1988 e 2023" : "1988", grupoTexto: r.s3Info ? r.s3Info.grupo + " da edição de " + r.s3Info.edicao : String(ent.grupoS3), avisoS3: m.AV.avisoS3 ? m.AV.avisoS3(ent.grupoS3) : "",
       pFace: pv, succaoCobertura: up, F: { across: FxMax, ridge: FzMax }, Fbase: { across: FxB, ridge: FzB }, trianguloOitao: 0.5 * geo.b * Math.max(0, hCum - geo.hBeiral), casoAcross: casoX, casoRidge: casoZ, geometria: ent.geometria, inclGraus: inclG,
       memoria: arr(r.memoria).slice(0, 40), avisos: ["ABERTURA DOMINANTE NÃO AVALIADA (pendência da auditoria A1, 20/11/2026): cpi pelo 6.3.2.1-b (−0,3/0), sem porta/janela aberta em temporal — conferir com a NBR 6123:2023 6.3.2.1-c"].concat(arr(r.avisos).slice(0, 6)), nCasos: arr(r.casos).length };
   }
@@ -610,7 +610,8 @@
     var vento = ventoDe(ctx, geo, cob, paredes);
     if (!vento.ok) ctx.naoVerificado("vento", "Vento NBR 6123: " + vento.motivo + " — flexão do montante, flecha, contraventamento, hold-down e chumbador NÃO verificados para a ação horizontal.");
     else {
-      ctx.premissa("vento-envolvente", "Pressão do vento na face = a maior |p| entre todos os casos e zonas da face (lateral ou oitão), com o cpi mais nocivo; sem redução por zona local. V0 " + br(vento.v0, 0) + " m/s, categoria " + vento.categoria + ", S1 " + br(vento.s1.valor, 2) + ", grupo S3 " + vento.grupoS3 + " (do cadastro da obra).", vento.edicao);
+      ctx.premissa("vento-envolvente", "Pressão do vento na face = a maior |p| entre todos os casos e zonas da face (lateral ou oitão), com o cpi mais nocivo; sem redução por zona local. V0 " + br(vento.v0, 0) + " m/s, categoria " + vento.categoria + ", S1 " + br(vento.s1.valor, 2) + ", grupo S3 " + vento.grupoTexto + " (do cadastro da obra).", "NBR 6123 (" + vento.edicao + ")");
+      if (vento.avisoS3) ctx.premissa("vento-s3-1988", vento.avisoS3, "NBR 6123:1988 e NBR 6123:2023");
       ctx.premissa("vento-topo", "Força no topo das paredes contraventantes = vento da MEIA altura das paredes (a metade de baixo vai direto à fundação) + triângulo do oitão (pressão média da face × área acima do beiral) + componente horizontal das águas (p·A·tg θ); a base (chumbadores) leva a altura inteira. O quadro tem altura constante: o oitão triangular não é modelado como parede.", "premissa RA; NBR 6123 Tab. 4 e 5");
       ctx.naoVerificado("torcao", "Torção por excentricidade do vento (6.6 da NBR 6123) e momento de tombamento global da edificação: não considerados na distribuição entre as linhas.");
     }

@@ -2760,17 +2760,7 @@
     return { tipo: v(linha.UnitType) || null, prefixo: v(linha.Prefix) || null };
   }
 
-  /* ⚠ O leitor (web-ifc 0.0.44) não calcula o que o 4.3 posiciona AO LONGO DE UM EIXO: a peça com IfcLinearPlacement e a pista em
-   * IfcSectionedSolidHorizontal aparecem, mas no lugar ERRADO (uma placa na estaca 250 saiu a mais de 200 m do ponto, medido 27/12/2026).
-   * Enquanto o leitor for este, a tela avisa em vez de deixar a pessoa confiar na posição. `quantos(nome)` = nº de linhas da classe. */
-  function avisoGeometriaLinear(quantos) {
-    var n = (quantos("IFCLINEARPLACEMENT") || 0) + (quantos("IFCSECTIONEDSOLIDHORIZONTAL") || 0);
-    if (!n) return "";
-    return "Este IFC 4.3 tem " + n + (n > 1 ? " itens posicionados" : " item posicionado") + " ao longo do eixo da via (alinhamento). O visualizador ainda não calcula essa posição: " +
-      (n > 1 ? "eles podem" : "ele pode") + " aparecer fora do lugar ou com a forma errada. Não meça nem confira interferência " + (n > 1 ? "neles" : "nele") + ".";
-  }
-
-  var IfcSaida = { gerar: gerar, paraLeitor: paraLeitor, unidadeSI: unidadeSI, avisoGeometriaLinear: avisoGeometriaLinear, PADRAO43: PADRAO43, guid: guid, guidValido: guidValido, texto: S, real: R, cena2ifc: cena2ifc, ENTIDADE_CAT: ENTIDADE_CAT, MAT_EDITOR: MAT_EDITOR,
+  var IfcSaida = { gerar: gerar, paraLeitor: paraLeitor, unidadeSI: unidadeSI, PADRAO43: PADRAO43, guid: guid, guidValido: guidValido, texto: S, real: R, cena2ifc: cena2ifc, ENTIDADE_CAT: ENTIDADE_CAT, MAT_EDITOR: MAT_EDITOR,
                    MAPA_REVIT: MAPA_REVIT, PECA_MAPA: PECA_MAPA, RALO_IFC: RALO_IFC, RALO_IFC_CANDIDATOS: RALO_IFC_CANDIDATOS, FORRO_IFC: FORRO_IFC, FORRO_IFC_VARIANTES: FORRO_IFC_VARIANTES, poligonoSimples: poligonoSimples, autointersecta: autointersecta, bolsasConexao: bolsasConexao, raioConexao: raioConexao, BOLSA: BOLSA };
   global.IfcSaida = IfcSaida;
   if (typeof module !== "undefined" && module.exports) module.exports = IfcSaida;

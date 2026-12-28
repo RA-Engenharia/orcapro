@@ -47,8 +47,10 @@
    * serve. Mudou o que entra no registro, mudou a forma de um campo, mudou a
    * versão do web-ifc ou do three: sobe. O custo é uma reconversão por arquivo,
    * uma vez. O custo de NÃO subir é montar uma cena com dado de formato antigo
-   * e descobrir pelo defeito. */
-  var V = 3;
+   * e descobrir pelo defeito.
+   * 4: o que o IFC posiciona pelo eixo da via passou a ser calculado (js/ifclinear.js); o guardado antes
+   * tem as peças fora do lugar. */
+  var V = 4;
 
   var PREFIXO = "bimcache:";
   var MARCA_INDICE = "_indice";

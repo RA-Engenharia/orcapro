@@ -250,7 +250,7 @@
   var ABA_VISTA = [
     { nome: "Gráficos da vista", ids: ["modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
       "estilos-objeto"] },
-    { nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
+    { nome: "Apresentação", ids: ["cena", "unreal", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
     { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
     { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] }
   ];
@@ -350,6 +350,8 @@
         dica: "Etiqueta os tubos da planta aberta (sistema, DN e inclinação): todos, só os que faltam, arrumar as etiquetas, seta de escoamento e cota de fundo.",
         itens: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] }] },
     /* 25/12/2026: o "Detalhe" (retângulo na planta → corte com chamadas, js/detalhecorte.js) não estava na lista e caía no "Mais painéis" */
+    /* 27/12/2026: cálculos de climatização na janela única (js/ventui.js); fora da lista caíam no "Mais" */
+    { nome: "Ventilação", ids: ["vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"] },
     { nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
   ];
   /* 14/11/2026 — a ELÉTRICA ganhou aba própria (pedido do Rogério: a faixa única de Instalações não cabia e o "Mais painéis" a engolia).
@@ -359,6 +361,8 @@
     { nome: "Elétrica · Modelar", ids: ["eletroduto", "eletrocalha", "ele-m-caixa", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "ele-m-aparelhos"] },
     { nome: "Elétrica · Projeto inteligente", ids: ["ele-projeto", "ele-auto", "ele-ilum", "ele-aparelho-ponto", "qib-importar", "ifc-instalacoes"] },   /* 17/12/2026: importar QiBuilder e IFC à vista (fora da lista caíam no "Mais" e ninguém achava) */
     { nome: "Elétrica · Dimensionar", ids: ["ele-circ", "ele-circ-auditar", "ele-auditar", "ele-criterios", "ele-circ-criterios"] },
+    /* 27/12/2026: circuito, quadro, curto, fator de potência, subestação e aterramento (js/ele{alim,sub,aterr}ui.js); fora da lista caíam na aba Hidrossanitário */
+    { nome: "Elétrica · Força e média tensão", ids: ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"] },
     { nome: "Elétrica · Documentos", ids: ["ele-docs", "ele-circ-pranchas"] },
     { nome: "Elétrica · Ver", ids: ["ele-fiacao"] }
   ];
@@ -473,7 +477,7 @@
     { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }
   ];
   var ABA_ANALISAR = [
-    { nome: "Compatibilizar", ids: ["clash"] },
+    { nome: "Compatibilizar", ids: ["clash", "conferir-ids"] },
     { nome: "Cortes no 3D", ids: ["planta", "corte"] },
     { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] },
     /* rodada 8: veio da Arquitetura — auditar incêndio e acessibilidade é verificação do projeto */

@@ -411,7 +411,7 @@
     var tot = res.ambientes.reduce(function (s, it) { return s + (it.escolha && it.escolha.equipamento ? it.escolha.equipamento.capacidade_BTUh : (it.carga && it.carga.requerida_BTUh) || 0); }, 0);
     var lrt = CC.linhaPorRotulo(ctx, "cl.ar_exterior_re9_2003", null, "parametro", /Responsável técnico/i, "responsável técnico (capacidade total)");
     var lim = lrt ? CC.numeroAntesDe(lrt.valor, /BTU\/h/) : null;
-    if (lim != null && tot >= lim) aviso("info", "capacidade total " + Math.round(tot) + " BTU/h ≥ " + lim + " BTU/h: a RE 9/2003 pede responsável técnico pela qualidade do ar (vigência da RE 9 a confirmar)", [], null);
+    if (lim != null && tot >= lim) aviso("info", "capacidade total " + Math.round(tot) + " BTU/h ≥ " + lim + " BTU/h: a RE 9/2003 pedia responsável técnico pela qualidade do ar; ela foi revogada pela RDC 886/2024 — em prédio de uso público ou coletivo confira o PMOC (Lei 13.589/2018) e a NBR 17037", [], null);
 
     /* 8) ops inversas e requisitos */
     for (var k = criados.length - 1; k >= 0; k--) res.opsDesfazer.push({ op: "apagar", id: criados[k] });

@@ -514,6 +514,11 @@
   <script src="js/alvarrimomem.js"></script>
   <script src="js/alvarrimoui.js"></script>
   <script src="js/alvmodulo.js"></script>
+  <!-- IFC 4.3: o que vem posicionado pelo eixo da via é calculado antes de o leitor abrir — motor puro -->
+  <script src="js/ifclinear.js"></script>
+  <script src="js/idsesquema.js"></script>
+  <script src="js/ids.js"></script>
+  <script src="js/idsui.js"></script>
   <script src="js/ifcsaida.js"></script>
   <!-- ENVIAR PARA O SKETCHUP (S1, 29/10/2026): o modelado vira .orcapro-su.json com os atributos de cada peça — motor puro -->
   <script src="js/bimenviarsu.js"></script>
@@ -905,7 +910,6 @@
   <script src="js/climcarga.js"></script>
   <script src="js/climsistema.js"></script>
   <script src="js/climequip.js"></script>
-  <script src="js/climrede.js"></script>
   <script src="js/climlocal.js"></script>
   <script src="js/climdimensionar.js"></script>
   <script src="js/climfamilias.js"></script>
@@ -1691,6 +1695,26 @@
   <!-- Metálica NATIV: ligação parafusada avulsa, sem modelo (27/12/2026) -->
   <script src="js/ligavulsa.js"></script>
   <script src="js/ligavulsaui.js"></script>
+  <!-- ELÉTRICA NATIV (27/12/2026): circuitos e alimentadores BT, subestação de média e malha de aterramento (motores puros + telas) -->
+  <script src="js/elealim.js"></script>
+  <script src="js/elealimdesenho.js"></script>
+  <script src="js/elealimui.js"></script>
+  <script src="js/elesub.js"></script>
+  <script src="js/elesubdesenho.js"></script>
+  <script src="js/elesubui.js"></script>
+  <script src="js/eleaterr.js"></script>
+  <script src="js/eleaterrdesenho.js"></script>
+  <script src="js/eleaterrui.js"></script>
+  <!-- CLIMATIZAÇÃO NATIV (27/12/2026): renovação de ar, exaustão e coifa (motores puros + telas na janela única) -->
+  <script src="js/ventdados.js"></script>
+  <script src="js/ventar.js"></script>
+  <script src="js/ventcoifa.js"></script>
+  <!-- climrede.js saiu do grupo hidro para cá: a rede de dutos usa o atrito dele (ClimRede.fisica); o painel Climatização segue achando, o bim carrega antes -->
+  <script src="js/climrede.js"></script>
+  <script src="js/ventdutos.js"></script>
+  <script src="js/ventpiso.js"></script>
+  <script src="js/ventdesenho.js"></script>
+  <script src="js/ventui.js"></script>
   <script type="module" src="js/nativ3d.js"></script>
   <!-- CIRCUITOS, QUADRO, CONDUTORES E ELETRODUTOS (frente E2, 21/10/2026): tabelas da NBR 5410 conferidas na imagem (cópia não licenciada), traçado, dimensionamento, auditor, pranchas e a tela -->
   <script src="js/eletabelas.js"></script>
@@ -1767,6 +1791,9 @@
   <script src="js/bimcena.js"></script>   <!-- NATIVBIM CENA: o estado da cena (puro): validação, desfazer, câmeras, qualidade pelo aparelho -->
   <script src="js/bimcenaui.js"></script>   <!-- NATIVBIM CENA: a tela do módulo (Vista › Apresentação › NativBIM Cena e a barra de título do BIM) -->
   <script src="js/bimrendervivoui.js"></script>
+  <!-- EXPORTAR PARA UNREAL (27/12/2026): o pacote GLB + roteiro que monta o projeto na Unreal — motor puro em js/unrealexport.js, botão em js/unrealexportui.js -->
+  <script src="js/unrealexport.js"></script>
+  <script src="js/unrealexportui.js"></script>
   <!-- MATERIAIS (09/10/2026): materiais do projeto (Gerenciar › Biblioteca) — motor puro em js/bimmateriais.js, tela e ganchos em js/bimmateriaisui.js -->
   <script src="js/bimmateriais.js"></script>
   <script src="js/bimmateriaisui.js"></script>

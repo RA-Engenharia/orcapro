@@ -104,7 +104,6 @@
       }).filter(function (x) { return x.area > 0; });
       if (ved) faces[f] = { fechada: true, vedacao: ved, aberturas: ab }; else { faces[f] = { fechada: false }; abertas++; }
     });
-    var avS3 = V.avisoS3 && v.grupoS3 != null ? V.avisoS3(v.grupoS3) : ""; if (avS3) avisos.push("Vento: " + avS3);   /* projeto salvo com o grupo da edição de 1988 */
     if (!v.categoria) avisos.push("Vento: categoria de rugosidade não informada — adotada a II (terreno aberto, a favor da segurança).");
     var ent = { local: { lat: v.lat, lon: v.lon, v0: v.v0, descricao: v.endereco || v.descricao }, s1: v.s1 || { tipo: "plano" },
                 categoria: v.categoria || "II", grupoS3: num(v.grupoS3, 2), classe: v.classe, estanque: v.estanque, semAberturasDominantes: v.semAberturasDominantes === true,   /* AUDITORIA A1: só com declaração explícita */

@@ -45,6 +45,7 @@
   function htmlAcoes(lista, prefixo) { return lista && lista.length ? '<p class="nc-acoes">' + lista.map(function (a, i) { return '<button type="button" class="btn ghost sm" data-nc-acao="' + prefixo + ":" + i + '">' + esc(a.rotulo) + "</button>"; }).join(" ") + "</p>" : ""; }
 
   function tabelaVerificacoes(res) {
+    if (!res.verificacoes.length) return "";   /* sem conferência, o cabeçalho sozinho parece tabela que falhou ao carregar */
     var SIT = { ok: "OK", atencao: "RESSALVA", falha: "NÃO", pendente: "PENDENTE" };
     return '<table class="nc-tab"><thead><tr><th>Verificação</th><th>Exigido</th><th>Disponível</th><th></th></tr></thead><tbody>' + res.verificacoes.map(function (v) {
       return '<tr class="nc-' + v.sit + '"><td>' + esc(v.nome) + (v.obs ? "<small>" + esc(v.obs) + "</small>" : "") + "<small>" + esc([v.norma, v.item].filter(Boolean).join(" ")) + "</small></td>" +

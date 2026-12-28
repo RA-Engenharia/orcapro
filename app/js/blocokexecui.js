@@ -68,7 +68,7 @@
   function aberturaBool() { var v = aberturaObra(); return v === "sim" ? true : (v === "nao" ? false : null); }
   function padraoParam() {
     return { laje: { tipo: "macica", espessura: 0.10, revestimento: 1.0, uso: "residencial", vao: 4.0 },
-      cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 2, aberturaDominante: "" }, solo: { tensaoAdm: "" },
+      cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 20233, aberturaDominante: "" }, solo: { tensaoAdm: "" },
       painel: { MRdX: "", MRdY: "", fonte: "" }, fck: 25, caa: "II", apoia: {}, nome: "", local: "", fiadaAcerto: "dividir",
       condicoes: { validadeDias: "", formaPagamento: "", medicao: "", prazoPagamentoDias: "", bdiPct: "", frete: "", reajuste: "", garantia: "", observacoes: "" },
       precosFabrica: { forma: "", desmoldante: "", eletroduto: "", caixa4x2: "", caixa4x4: "" }, refUf: "", refDeso: "" };
@@ -482,7 +482,7 @@
     var g3 = '<div class="bkx-grade">' + campo("Telhado: peso (kN/m²)", "cobertura.g", p.cobertura.g, "number") + campo("Telhado: sobrecarga (kN/m²)", "cobertura.q", p.cobertura.q, "number", null, "NBR 6120 6.4: 0,25 a 0,50") + campo("Telhado: vão (m)", "cobertura.vao", p.cobertura.vao, "number") + "</div>";
     var g4 = '<div class="bkx-grade">' + campo("V0 — velocidade básica (m/s)", "vento.v0", p.vento.v0, "number", null, "isopletas da NBR 6123") +
       campo("Categoria do terreno", "vento.categoria", p.vento.categoria, null, [["I", "I"], ["II", "II"], ["III", "III"], ["IV", "IV — cidade, subúrbio"], ["V", "V — centro de cidade grande"]]) +
-      campo("Grupo do fator S3", "vento.grupoS3", p.vento.grupoS3, null, [["1", "1"], ["2", "2 — residência"], ["3", "3"], ["4", "4"], ["5", "5"]]) +
+      campo("Grupo do fator S3", "vento.grupoS3", p.vento.grupoS3, null, global.AcoVento && global.AcoVento.opcoesS3 ? global.AcoVento.opcoesS3(p.vento.grupoS3) : [[String(p.vento.grupoS3), "3 — moradia, comércio, indústria (1,00)"]]) +
       campo("Abertura dominante (NBR 6123 6.3.2.1) — desta obra", "vento.aberturaDominante", aberturaObra(), null, [["", "A confirmar — calcula sem, com pendência"], ["nao", "Não — cobertura impermeável, 4 faces igualmente permeáveis, esquadrias comuns fechadas e resistentes"], ["sim", "Sim — porta de enrolar ou vão grande que pode ficar aberto"]], "com abertura dominante a pressão interna sobe (cpi até +0,8)") + "</div>";
     var g5 = '<div class="bkx-grade">' + campo("Tensão admissível do solo (kPa)", "solo.tensaoAdm", p.solo.tensaoAdm, "number", null, "da sondagem SPT") + "</div>";
     var cd = p.condicoes || {}, pf = p.precosFabrica || {};
@@ -508,7 +508,7 @@
     var g7 = '<div class="bkx-grade">' + campo("Acerto da altura (última fiada menor que o recorte mínimo)", "fiadaAcerto", (ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"), null, [["dividir", "Dividir as duas últimas fiadas (padrão)"], ["cinta", "Fiadas inteiras + sobra na cinta"], ["topo", "Uma só fiada recortada no topo"]]) + "</div>" +
       '<p class="bkx-fraco">' + esc(ACERTOS[ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"]) + "</p>";
     return secao("Obra e materiais", "", g1) + secao("Altura das fiadas", "Vale quando a altura da parede não fecha em fiadas de 90 cm e a última sairia menor que o recorte mínimo. Muda só a paginação e a cinta; o padrão continua sendo dividir as duas últimas.", g7) + secao("Laje", "As paredes marcadas \"recebe laje\" levam a reação (g + q)·vão/2. Só a peça de 20 cm aceita pilar estrutural (NBR 6118 13.2.3).", g2) +
-      secao("Cobertura (telhado)", "", g3) + secao("Vento (NBR 6123)", "Sem V0, o vento fica pendente.", g4) + secao("Solo", "Sem a sondagem, a fundação fica pendente.", g5) +
+      secao("Cobertura (telhado)", "", g3) + secao("Vento (NBR 6123)", "Sem V0, o vento fica pendente." + (global.AcoVento && global.AcoVento.avisoS3 && global.AcoVento.avisoS3(p.vento.grupoS3) ? " " + global.AcoVento.avisoS3(p.vento.grupoS3) : ""), g4) + secao("Solo", "Sem a sondagem, a fundação fica pendente.", g5) +
       secao("Resistência do painel — valores do fabricante (opcional)", "Sem preencher, vale o ENSAIO SIMULADO do sistema: o painel calculado como sanduíche pelos materiais (faces de microconcreto, núcleo de EPS e junta de argamassa) — flexão, cisalhamento, compressão e deslocamento. Com o laudo do fabricante, os valores dele passam a valer.", g6) +
       secao("Condições comerciais do orçamento", "Saem no documento de orçamento. Campo vazio aparece como a definir, em vermelho, — o sistema não preenche prazo, pagamento nem validade por conta própria.", g8) +
       secao("Preços de fábrica (peças F e E) — referência editável", "Fôrma removível, desmoldante, eletroduto e caixas não têm preço publicado. Informe o seu preço; vazio = a informar, e o total do orçamento sai marcado como parcial.", g9);

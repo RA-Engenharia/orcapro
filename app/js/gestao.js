@@ -10716,6 +10716,7 @@
       reg["cota-limpar"] = function () { var ok = botao("cota-limpar")(); if (ok) BimShell.status("Cotas da rede apagadas."); return ok; };
       reg.ultra = function (e) { var b = B(); if (b && b.setUltra) { b.setUltra(!!e.ligado); return true; } return false; };
       reg.familias = function () { self._bimAbrirPainel("familias"); return true; };
+      reg["conferir-ids"] = function () { self._bimAbrirPainel("ids"); return true; };
       /* o arquivo da obra (.zip) não pede modelo aberto: é ele que traz o modelo */
       reg["arquivo-obra"] = function () { self._bimPacoteEscolher(); return true; };
       /* caixa de corte e ortogonal valem para a VISTA ATIVA (cada uma tem a sua) */
@@ -11144,6 +11145,12 @@
       try { if (window.SteelFrameUI) SteelFrameUI.registrar(reg, self); } catch (eSf) {}
       try { if (window.IncendioUI) IncendioUI.registrar(reg, self); } catch (eFogo) {}
       try { if (window.LigAvulsaUI) LigAvulsaUI.registrar(reg, self); } catch (eLig) {}
+      /* ELÉTRICA NATIV (27/12/2026): Instalações › Força e média tensão — circuito/alimentador, quadro, curto, fator de potência, subestação e aterramento */
+      try { if (window.EleAlimUI) EleAlimUI.registrar(reg, self); } catch (eElA) {}
+      try { if (window.EleSubUI) EleSubUI.registrar(reg, self); } catch (eElS) {}
+      /* CLIMATIZAÇÃO NATIV (27/12/2026): Instalações › Ventilação (js/ventui.js) */
+      try { if (window.VentUI) VentUI.registrar(reg, self); } catch (eVent) {}
+      try { if (window.EleAterrUI) EleAterrUI.registrar(reg, self); } catch (eElT) {}
       /* CIRCUITOS E QUADRO (frente E2, 21/10/2026): Instalações › Circuitos e quadro — dividir, quadro, eletrodutos, dimensionar, auditar, pranchas (js/elecircuitosui.js) */
       try { if (window.EleCircuitosUI) EleCircuitosUI.registrar(reg, self); } catch (eElc) {}
       /* GERAR DOCUMENTOS ELÉTRICOS (eletrica-v2 L5): Instalações › Circuitos e quadro › memorial + planilha + pranchas + LEIA-ME num clique (js/eledocumentosui.js) */
@@ -11166,6 +11173,8 @@
       try { if (window.BimRender) BimRender.registrar(reg, self); } catch (eRender) {}
       /* NATIVBIM CENA (23/10/2026): Vista › Apresentação › NativBIM Cena — o módulo de apresentação ao vivo; js/bimcenaui.js */
       try { if (window.BimCenaUI) BimCenaUI.registrar(reg, self); } catch (eCena) {}
+      /* EXPORTAR PARA UNREAL (27/12/2026): Vista › Apresentação — js/unrealexportui.js */
+      try { if (window.UnrealExportUI) UnrealExportUI.registrar(reg); } catch (eUe) {}
       /* MATERIAIS (09/10/2026): Gerenciar › Biblioteca › Materiais do projeto — js/bimmateriaisui.js (sem a prévia do modelador, sai na hora) */
       try { if (window.BimMateriaisUI) BimMateriaisUI.registrar(reg, self); } catch (eMat) {}
       /* METÁLICA & MECÂNICA (09/10/2026): a aba da disciplina — peças, ligações, galpão e fabricação (DSTV, DXF, listas, IFC) — js/metalui.js (sem a prévia do modelador, sai na hora) */
@@ -14519,6 +14528,9 @@
           '<div id="bim-clash-res"><p class="muted" style="font-size:12.5px;margin:0">Detecta interferências entre disciplinas — e no modo <b>folga</b> também as peças que passam <b>perto demais</b> sem se tocar. Um <b>teste salvo</b> guarda responsável, prazo, comentário e histórico: ao rodar de novo depois do modelo corrigido, os mesmos conflitos são reconhecidos e nada do que a equipe escreveu se perde.</p></div>' +
         "</div>" +
 
+        /* requisitos de informação (IDS e Anexo Nacional BIM): o corpo é do js/idsui.js */
+        '<div id="bim-ids" style="display:none"><div id="ids-corpo"></div></div>' +
+
         '<div id="bim-qto" style="display:none">' +
           '<div class="flex between" style="align-items:center;margin-bottom:8px;flex-wrap:wrap"><h3 style="margin:0;display:flex;align-items:center">' + _icB("medicao") + 'Quantitativos</h3>' +
           '<button class="btn sm primary" id="bim-qto-run">' + _icB("prevreal") + 'Levantar quantitativos</button></div>' +
@@ -14566,7 +14578,7 @@
           '<div class="flex between" style="align-items:center;margin-bottom:8px;flex-wrap:wrap"><h3 style="margin:0;display:flex;align-items:center">' + _icB("camera") + 'Pontos de vista</h3>' +
           '<span class="flex" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="bim-vista-pacote" title="Arquivo da obra (.zip, com o modelo) ou pacote (.json): vistas prontas em pastas com o desenho original, as pranchas, a sondagem e a ficha de detalhe de cada peça">Importar pacote da obra</button><button class="btn sm" id="bim-vista-bcf-in">Importar BCF</button><button class="btn sm" id="bim-vista-bcf-out">Exportar BCF</button><button class="btn sm primary" id="bim-vista-nova">+ Salvar esta vista</button></span></div>' +
           '<p class="muted" style="font-size:11.5px;margin:0 0 8px">Guarda o ângulo da câmera, o que está visível e o comentário. O <b>BCF</b> é o formato que o Revit, o Navisworks e o Solibri leem — é como o apontamento volta para quem projeta. <b>O BCF ainda não foi aberto noutra ferramenta a partir daqui: trate como experimental.</b></p>' +
-          '<input type="file" id="bim-vista-arq" accept=".bcfzip,.zip" style="display:none">' +
+          '<input type="file" id="bim-vista-arq" accept=".bcf,.bcfzip,.zip" style="display:none">' +
           '<div id="bim-vistas-lista"></div>' +
         "</div>" +
 
@@ -14618,7 +14630,7 @@
     },
     /* v1.1.121 — abre a gaveta de análise do viewer no painel pedido (chamado pelo
      * dock do BIM via opts.onPainel; um painel por vez pra leitura limpa). */
-    _BIM_PAINEIS: { modelos: ["bim-modelos", "Modelos carregados"], "4d": ["bim-4d", "Simulação 4D"], clash: ["bim-clash", "Compatibilização"], qto: ["bim-qto", "Quantitativos"], familias: ["bim-familias", "Banco de famílias"], famop: ["bim-famop", "Famílias paramétricas"], "6d": ["bim-6d", "6D/7D · Ciclo de vida"], conjuntos: ["bim-conjuntos", "Conjuntos de seleção"], vistas: ["bim-vistas", "Pontos de vista"], tarefas4d: ["bim-tarefas", "Cronograma 4D"], disc: ["bim-disc", "Disciplinas e etapas construtivas"], estrut: ["bim-estrut", "Projeto estrutural no canteiro"],
+    _BIM_PAINEIS: { modelos: ["bim-modelos", "Modelos carregados"], ids: ["bim-ids", "Requisitos do modelo"], "4d": ["bim-4d", "Simulação 4D"], clash: ["bim-clash", "Compatibilização"], qto: ["bim-qto", "Quantitativos"], familias: ["bim-familias", "Banco de famílias"], famop: ["bim-famop", "Famílias paramétricas"], "6d": ["bim-6d", "6D/7D · Ciclo de vida"], conjuntos: ["bim-conjuntos", "Conjuntos de seleção"], vistas: ["bim-vistas", "Pontos de vista"], tarefas4d: ["bim-tarefas", "Cronograma 4D"], disc: ["bim-disc", "Disciplinas e etapas construtivas"], estrut: ["bim-estrut", "Projeto estrutural no canteiro"],
                    peso: ["bim-peso", "Peso das peças"], icamento: ["bim-icamento", "Plano de içamento"],
                    sondagem: ["bim-sondagem", "Sondagem 3D"], pranchas: ["bim-pranchas", "Pranchas do projeto"],
                    params: ["bim-params", "Parâmetros do elemento"], orcmod: ["bim-orcmod", "Orçamento do modelo"], inst: ["bim-inst", "Instalações"], componentes: ["bim-componentes", "Componentes"], ativos: ["bim-ativos", "Equipamentos e garantias"], render: ["bim-render", "Render"], materiais: ["bim-materiais", "Materiais do projeto"] },   /* RENDER; MATERIAIS */
@@ -14689,6 +14701,7 @@
       }
       // famílias são populadas sob demanda (antes era um card sempre visível)
       if (chave === "familias" && this._bimRenderFamilias) { try { this._bimRenderFamilias(); } catch (eF) {} }
+      if (chave === "ids" && window.IdsUI) IdsUI.pintar(this);
     },
     _bimFecharDrawer: function () {
       var drawer = document.getElementById("bim-drawer");
@@ -16729,13 +16742,13 @@
           r.topicos.forEach(function (t) {
             var v = BimVista.vista({
               obraId: self._bimSel, nome: t.nome, autor: t.autor, criadoEm: t.criadoEm, origem: "bcf",
-              camera: t.camera || {}, visibilidade: { isolados: t.isolados, ocultos: t.ocultos },
+              camera: t.camera, visibilidade: { isolados: t.isolados, ocultos: t.ocultos }, aparencias: t.aparencias,
               comentarios: t.comentarios
             });
             if (!v) return;
             if (Store.salvar(eid(), "bim_vistas", v)) n++;
             if (t.semVista) semVista++;
-            naoLoc += (t.naoLocalizadas || []).length;
+            naoLoc += (t.naoLocalizados || []).length;
           });
           self._bimVistaRender();
           var msg = n + " tópico(s) importado(s)";

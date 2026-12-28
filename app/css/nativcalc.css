@@ -46,5 +46,14 @@
 /* o desenho é "papel": fundo branco nos dois temas, senão o traço escuro some no escuro */
 .nc-fig svg { max-width: 100%; height: auto; border: 1px solid var(--linha, #dde2e8); border-radius: 6px; background: #fff; }
 .nc-fig figcaption { font-size: 11.5px; color: var(--texto-fraco, #66727f); }
-/* ⚠ minmax(0, 1fr) e não 1fr: no celular o campo não encolhia abaixo da largura natural, a segunda coluna saía da janela e metade dos dados ficava escondida */
-@media (max-width: 600px) { .nc-3d { height: 320px; } .nc-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; } .nc-campo input, .nc-campo select { width: 100%; min-width: 0; box-sizing: border-box; } .nc-corpo { overflow-x: auto; } }
+/* ⚠ No celular a coluna é minmax(0, 1fr), nunca 1fr: 1fr não encolhe abaixo do conteúdo, e um <select> de opção longa
+   empurrava a 2ª coluna INTEIRA para fora da janela: tensão, ligação e fator de demanda sumiam e ninguém os conferia. */
+@media (max-width: 600px) {
+  .nc-3d { height: 320px; }
+  .nc-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
+  .nc-campo, .nc-campo input, .nc-campo select { min-width: 0; max-width: 100%; }
+  .nc-campo input, .nc-campo select { width: 100%; box-sizing: border-box; }
+  .nc-campo select { text-overflow: ellipsis; }
+  .nc-corpo { overflow-x: auto; }
+  .nc-tab td + td, .nc-tab th + th { white-space: normal; }
+}

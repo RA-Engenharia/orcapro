@@ -14238,6 +14238,7 @@ reg["limpar-medidas"] = function () { var ok = botao("limpar-medidas")(); if (ok
 reg["cota-limpar"] = function () { var ok = botao("cota-limpar")(); if (ok) BimShell.status("Cotas da rede apagadas."); return ok; };
 reg.ultra = function (e) { var b = B(); if (b && b.setUltra) { b.setUltra(!!e.ligado); return true; } return false; };
 reg.familias = function () { self._bimAbrirPainel("familias"); return true; };
+reg["conferir-ids"] = function () { self._bimAbrirPainel("ids"); return true; };
 reg["arquivo-obra"] = function () { self._bimPacoteEscolher(); return true; };
 reg["caixa-corte"] = function (e) {
 var b = B(), st = self._bimVxEst(); if (!b) return false;
@@ -14551,6 +14552,10 @@ try { if (window.TorreUI) TorreUI.registrar(reg, self); } catch (eTorre) {}
 try { if (window.SteelFrameUI) SteelFrameUI.registrar(reg, self); } catch (eSf) {}
 try { if (window.IncendioUI) IncendioUI.registrar(reg, self); } catch (eFogo) {}
 try { if (window.LigAvulsaUI) LigAvulsaUI.registrar(reg, self); } catch (eLig) {}
+try { if (window.EleAlimUI) EleAlimUI.registrar(reg, self); } catch (eElA) {}
+try { if (window.EleSubUI) EleSubUI.registrar(reg, self); } catch (eElS) {}
+try { if (window.VentUI) VentUI.registrar(reg, self); } catch (eVent) {}
+try { if (window.EleAterrUI) EleAterrUI.registrar(reg, self); } catch (eElT) {}
 try { if (window.EleCircuitosUI) EleCircuitosUI.registrar(reg, self); } catch (eElc) {}
 try { if (window.EleDocumentosUI) EleDocumentosUI.registrar(reg, self); } catch (eEld) {}
 try { if (window.EleProjetoUI) EleProjetoUI.registrar(reg, self); } catch (eElp) {}
@@ -14563,6 +14568,7 @@ try { if (window.AlvArrimoUI) AlvArrimoUI.registrar(reg); } catch (eAlvR) {}
 try { if (window.AlvModulo) AlvModulo.registrar(reg, self); } catch (eAlvM) {}
 try { if (window.BimRender) BimRender.registrar(reg, self); } catch (eRender) {}
 try { if (window.BimCenaUI) BimCenaUI.registrar(reg, self); } catch (eCena) {}
+try { if (window.UnrealExportUI) UnrealExportUI.registrar(reg); } catch (eUe) {}
 try { if (window.BimMateriaisUI) BimMateriaisUI.registrar(reg, self); } catch (eMat) {}
 try { if (window.BimMetalUI) BimMetalUI.registrar(reg, self); } catch (eMet) {}
 try { if (window.BimCotasUI) BimCotasUI.registrar(reg, self); } catch (eCot) {}
@@ -17270,6 +17276,7 @@ html += '<div class="card" style="padding:0;overflow:hidden;border-radius:14px;p
 '<div id="bim-clash-editor" style="display:none;margin-bottom:10px"></div>' +
 '<div id="bim-clash-res"><p class="muted" style="font-size:12.5px;margin:0">Detecta interferências entre disciplinas — e no modo <b>folga</b> também as peças que passam <b>perto demais</b> sem se tocar. Um <b>teste salvo</b> guarda responsável, prazo, comentário e histórico: ao rodar de novo depois do modelo corrigido, os mesmos conflitos são reconhecidos e nada do que a equipe escreveu se perde.</p></div>' +
 "</div>" +
+'<div id="bim-ids" style="display:none"><div id="ids-corpo"></div></div>' +
 '<div id="bim-qto" style="display:none">' +
 '<div class="flex between" style="align-items:center;margin-bottom:8px;flex-wrap:wrap"><h3 style="margin:0;display:flex;align-items:center">' + _icB("medicao") + 'Quantitativos</h3>' +
 '<button class="btn sm primary" id="bim-qto-run">' + _icB("prevreal") + 'Levantar quantitativos</button></div>' +
@@ -17303,7 +17310,7 @@ html += '<div class="card" style="padding:0;overflow:hidden;border-radius:14px;p
 '<div class="flex between" style="align-items:center;margin-bottom:8px;flex-wrap:wrap"><h3 style="margin:0;display:flex;align-items:center">' + _icB("camera") + 'Pontos de vista</h3>' +
 '<span class="flex" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="bim-vista-pacote" title="Arquivo da obra (.zip, com o modelo) ou pacote (.json): vistas prontas em pastas com o desenho original, as pranchas, a sondagem e a ficha de detalhe de cada peça">Importar pacote da obra</button><button class="btn sm" id="bim-vista-bcf-in">Importar BCF</button><button class="btn sm" id="bim-vista-bcf-out">Exportar BCF</button><button class="btn sm primary" id="bim-vista-nova">+ Salvar esta vista</button></span></div>' +
 '<p class="muted" style="font-size:11.5px;margin:0 0 8px">Guarda o ângulo da câmera, o que está visível e o comentário. O <b>BCF</b> é o formato que o Revit, o Navisworks e o Solibri leem — é como o apontamento volta para quem projeta. <b>O BCF ainda não foi aberto noutra ferramenta a partir daqui: trate como experimental.</b></p>' +
-'<input type="file" id="bim-vista-arq" accept=".bcfzip,.zip" style="display:none">' +
+'<input type="file" id="bim-vista-arq" accept=".bcf,.bcfzip,.zip" style="display:none">' +
 '<div id="bim-vistas-lista"></div>' +
 "</div>" +
 '<div id="bim-conjuntos" style="display:none">' +
@@ -17334,7 +17341,7 @@ html += '<div class="card" style="padding:0;overflow:hidden;border-radius:14px;p
 "</div>";
 return html;
 },
-_BIM_PAINEIS: { modelos: ["bim-modelos", "Modelos carregados"], "4d": ["bim-4d", "Simulação 4D"], clash: ["bim-clash", "Compatibilização"], qto: ["bim-qto", "Quantitativos"], familias: ["bim-familias", "Banco de famílias"], famop: ["bim-famop", "Famílias paramétricas"], "6d": ["bim-6d", "6D/7D · Ciclo de vida"], conjuntos: ["bim-conjuntos", "Conjuntos de seleção"], vistas: ["bim-vistas", "Pontos de vista"], tarefas4d: ["bim-tarefas", "Cronograma 4D"], disc: ["bim-disc", "Disciplinas e etapas construtivas"], estrut: ["bim-estrut", "Projeto estrutural no canteiro"],
+_BIM_PAINEIS: { modelos: ["bim-modelos", "Modelos carregados"], ids: ["bim-ids", "Requisitos do modelo"], "4d": ["bim-4d", "Simulação 4D"], clash: ["bim-clash", "Compatibilização"], qto: ["bim-qto", "Quantitativos"], familias: ["bim-familias", "Banco de famílias"], famop: ["bim-famop", "Famílias paramétricas"], "6d": ["bim-6d", "6D/7D · Ciclo de vida"], conjuntos: ["bim-conjuntos", "Conjuntos de seleção"], vistas: ["bim-vistas", "Pontos de vista"], tarefas4d: ["bim-tarefas", "Cronograma 4D"], disc: ["bim-disc", "Disciplinas e etapas construtivas"], estrut: ["bim-estrut", "Projeto estrutural no canteiro"],
 peso: ["bim-peso", "Peso das peças"], icamento: ["bim-icamento", "Plano de içamento"],
 sondagem: ["bim-sondagem", "Sondagem 3D"], pranchas: ["bim-pranchas", "Pranchas do projeto"],
 params: ["bim-params", "Parâmetros do elemento"], orcmod: ["bim-orcmod", "Orçamento do modelo"], inst: ["bim-inst", "Instalações"], componentes: ["bim-componentes", "Componentes"], ativos: ["bim-ativos", "Equipamentos e garantias"], render: ["bim-render", "Render"], materiais: ["bim-materiais", "Materiais do projeto"] },
@@ -17379,6 +17386,7 @@ this._bimTarPend = null; this._bimTarSim = null;
 try { if (window.BIM && BIM.limpar4DTarefas) BIM.limpar4DTarefas(); } catch (e4) {}
 }
 if (chave === "familias" && this._bimRenderFamilias) { try { this._bimRenderFamilias(); } catch (eF) {} }
+if (chave === "ids" && window.IdsUI) IdsUI.pintar(this);
 },
 _bimFecharDrawer: function () {
 var drawer = document.getElementById("bim-drawer");
@@ -19027,13 +19035,13 @@ var n = 0, semVista = 0, naoLoc = 0;
 r.topicos.forEach(function (t) {
 var v = BimVista.vista({
 obraId: self._bimSel, nome: t.nome, autor: t.autor, criadoEm: t.criadoEm, origem: "bcf",
-camera: t.camera || {}, visibilidade: { isolados: t.isolados, ocultos: t.ocultos },
+camera: t.camera, visibilidade: { isolados: t.isolados, ocultos: t.ocultos }, aparencias: t.aparencias,
 comentarios: t.comentarios
 });
 if (!v) return;
 if (Store.salvar(eid(), "bim_vistas", v)) n++;
 if (t.semVista) semVista++;
-naoLoc += (t.naoLocalizadas || []).length;
+naoLoc += (t.naoLocalizados || []).length;
 });
 self._bimVistaRender();
 var msg = n + " tópico(s) importado(s)";
@@ -93523,5 +93531,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=ed9adf46d0"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=2500a07d11","modulo":true},{"src":"js/bim-pacote.js?v=5284031998","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=93f4dbedae"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=0defb1bed3"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=2500a07d11","modulo":true},{"src":"js/bim-pacote.js?v=cdb685046d","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=9d985073ac"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

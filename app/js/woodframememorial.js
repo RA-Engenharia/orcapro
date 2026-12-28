@@ -92,7 +92,7 @@
     var v = obj(calc.vento);
     if (v.ok) {
       h += d.tab("Vento — NBR 6123 (" + esc(v.edicao || "") + ")", ["Item", "Valor"], [
-        trw([td("V0 (Figura 1)"), td(nTxt(v.v0, 0, "m/s"))]), trw([td("S1, S2, S3"), td(br(obj(v.s1).valor, 2) + " · " + br(v.s2, 3) + " · " + br(v.s3, 2) + " (categoria " + esc(String(v.categoria)) + ", grupo " + esc(String(v.grupoS3)) + ")")]),
+        trw([td("V0 (Figura 1)"), td(nTxt(v.v0, 0, "m/s"))]), trw([td("S1, S2, S3"), td(br(obj(v.s1).valor, 2) + " · " + br(v.s2, 3) + " · " + br(v.s3, 2) + " (categoria " + esc(String(v.categoria)) + ", grupo " + esc(String(v.grupoTexto || v.grupoS3)) + ")")]),
         trw([td("Vk e q"), td(nTxt(v.vk, 1, "m/s") + " · " + nTxt(v.q, 3, "kN/m²"))]), trw([td("Pressão na face (envolvente, |p| máx.)"), td("lateral " + nTxt(obj(v.pFace).lateral, 3, "kN/m²") + " · oitão " + nTxt(obj(v.pFace).oitao, 3, "kN/m²"))]),
         trw([td("Sucção máxima da cobertura"), td(nTxt(v.succaoCobertura, 3, "kN/m²"))]),
         trw([td("Força horizontal característica"), td("ao longo da cumeeira " + nTxt(obj(v.F).ridge, 2, "kN") + " (" + esc(v.casoRidge || "") + ") · através " + nTxt(obj(v.F).across, 2, "kN") + " (" + esc(v.casoAcross || "") + ")")])

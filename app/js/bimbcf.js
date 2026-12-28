@@ -15,13 +15,12 @@
  * aberto o arquivo gerado em outra ferramenta. Registrar como pendência de
  * validação até que isso seja feito."
  *
- * Não há Revit nem Solibri aqui, e não existe no repositório um `.bcfzip` de
- * referência gerado por terceiro (a seção 11.2 o lista como fixture
- * NECESSÁRIA, e ela não existe). Então o que está provado é o que dá para
- * provar: o ZIP é lido de volta byte a byte, o XML é lido de volta campo a
- * campo, e o ponto de vista sobrevive à ida e à volta. O que NÃO está provado
- * é que o Revit abre. Até alguém abrir, isto é experimental — e a interface
- * tem de dizer isso.
+ * O que está provado (27/12/2026): o que sai daqui passa no esquema XSD oficial
+ * da 2.1, e os arquivos de teste oficiais da buildingSMART (2.0, 2.1 e 3.0)
+ * entram com tópicos, comentários, câmeras e peças certos — a leitura das três
+ * versões é por nome de elemento, a gravação é sempre 2.1. O que NÃO está
+ * provado é que os programas comerciais abrem o nosso. Até alguém abrir, isto
+ * é experimental — e a interface tem de dizer isso.
  *
  * ─────────────────────────────────────────────────────────────────────
  * ⚠ SEM BIBLIOTECA DE ZIP, E POR QUÊ ISSO É SEGURO
@@ -192,13 +191,19 @@
    * texto, vazio, comentário, declaração e CDATA.
    * ------------------------------------------------------------- */
   function esc(s) {
-    return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    /* os controles (menos tab e quebra de linha) são proibidos no XML 1.0: um só deles invalida o arquivo */
+    return txt(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   }
+  /* de uma passada só: "&amp;lt;" é o texto "&lt;", não um sinal de menor. O código pode vir em hexadecimal (&#xE7;). */
+  var ENT = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
   function desesc(s) {
-    return txt(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
-      .replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (_, d) { return String.fromCharCode(+d); })
-      .replace(/&amp;/g, "&");
+    return txt(s).replace(/&(#x[0-9a-fA-F]+|#\d+|lt|gt|quot|apos|amp);/g, function (t, e) {
+      if (ENT[e]) return ENT[e];
+      var c = e.charAt(1) === "x" ? parseInt(e.slice(2), 16) : +e.slice(1);
+      if (!(c > 0 && c <= 0x10FFFF)) return t;
+      return c < 0x10000 ? String.fromCharCode(c) : String.fromCharCode(0xD800 + ((c - 0x10000) >> 10), 0xDC00 + ((c - 0x10000) & 1023));
+    });
   }
   function tag(nome, attrs, dentro) {
     var a = "";
@@ -225,7 +230,13 @@
         i = f + 3; continue;
       }
       if (s.charAt(lt + 1) === "?" || s.charAt(lt + 1) === "!") { i = s.indexOf(">", lt); if (i < 0) break; i++; continue; }
-      var gt = s.indexOf(">", lt); if (gt < 0) break;
+      /* o ">" é permitido dentro de um atributo entre aspas: parar nele cortava o elemento no meio */
+      var gt = lt + 1, aspa = "";
+      for (; gt < s.length; gt++) {
+        var ch = s.charAt(gt);
+        if (aspa) { if (ch === aspa) aspa = ""; } else if (ch === '"' || ch === "'") aspa = ch; else if (ch === ">") break;
+      }
+      if (gt >= s.length) break;
       var corpo = s.slice(lt + 1, gt).trim();
       if (corpo.charAt(0) === "/") {
         pilha.pop(); i = gt + 1; continue;
@@ -301,26 +312,54 @@
   /* ---------------------------------------------------------------
    * EXPORTAR
    * ------------------------------------------------------------- */
+  /* ⚠ IfcGuid tem 22 caracteres: a peça criada aqui e ainda não exportada tem só o id do programa, que vai no
+     campo próprio para isso (o esquema reprova o arquivo com um IfcGuid inventado) */
+  function componente(chave) {
+    var g = guidDaChave(chave);
+    if (/^[0-9A-Za-z_$]{22}$/.test(g)) return tag("Component", { IfcGuid: g }, null);
+    return tag("Component", null, tag("OriginatingSystem", null, "OrçaPRO") + tag("AuthoringToolId", null, esc(g)));
+  }
   function bcfvDe(v) {
+    /* ⚠ A CÂMERA É OPCIONAL na 2.1 e o apontamento da checagem de requisitos não tem uma: sem esta guarda a
+       exportação estourava e o botão não fazia nada */
     var cam = v.camera;
-    var pos = global.BimVista ? global.BimVista.cenaParaIfc(cam.pos) : cam.pos;
-    var dir = global.BimVista ? global.BimVista.cenaParaIfc(global.BimVista.direcaoDe(cam)) : [0, 0, -1];
-    var up = global.BimVista ? global.BimVista.cenaParaIfc(cam.up) : [0, 0, 1];
+    var pos = cam && (global.BimVista ? global.BimVista.cenaParaIfc(cam.pos) : cam.pos);
+    var dir = cam && (global.BimVista ? global.BimVista.cenaParaIfc(global.BimVista.direcaoDe(cam)) : [0, 0, -1]);
+    var up = cam && (global.BimVista ? global.BimVista.cenaParaIfc(cam.up) : [0, 0, 1]);
     function pt(nome, a) { return tag(nome, null, tag("X", null, a[0]) + tag("Y", null, a[1]) + tag("Z", null, a[2])); }
 
-    var sel = (v.visibilidade.isolados || []).map(function (k) { return tag("Component", { IfcGuid: guidDaChave(k) }, null); }).join("");
-    var exc = (v.visibilidade.ocultos || []).map(function (k) { return tag("Component", { IfcGuid: guidDaChave(k) }, null); }).join("");
+    var vis = v.visibilidade || {}, iso = vis.isolados || [], oc = vis.ocultos || [];
+    /* com isoladas E ocultas a tela mostra só as isoladas: é isso que sai. */
+    /* ⚠ ISOLAR É "ESCONDA TODO O RESTO": na 2.1 isso é DefaultVisibility="false" com as visíveis nas exceções. Só a
+       seleção (como saía antes) abria o modelo INTEIRO do outro lado. Sem câmera (apontamento de requisitos) as peças
+       vão só marcadas: esconder tudo sem ponto de vista deixaria a pessoa olhando para o nada. */
+    var isolar = !!(cam && iso.length);
+    var sel = iso.map(function (k) { return componente(k); }).join("");
+    var exc = (isolar ? iso : oc).map(function (k) { return componente(k); }).join("");
     var comps = tag("Components", null,
       (sel ? tag("Selection", null, sel) : "") +
-      tag("Visibility", { DefaultVisibility: "true" }, exc ? tag("Exceptions", null, exc) : "") +
+      tag("Visibility", { DefaultVisibility: isolar ? "false" : "true" }, exc ? tag("Exceptions", null, exc) : "") +
       ((v.aparencias || []).length ? tag("Coloring", null, (v.aparencias || []).map(function (a) {
-        function h(x) { var t = Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16); return t.length < 2 ? "0" + t : t; }
-        return tag("Color", { Color: h(a.cor[0]) + h(a.cor[1]) + h(a.cor[2]) }, tag("Component", { IfcGuid: guidDaChave(a.chave) }, null));
+        function h(x) { var t = Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16); return (t.length < 2 ? "0" + t : t).toUpperCase(); }   /* o esquema só aceita maiúsculas */
+        return tag("Color", { Color: h(a.cor[0]) + h(a.cor[1]) + h(a.cor[2]) }, componente(a.chave));
       }).join("")) : ""));
-
-    var camXml = cam.orto
-      ? tag("OrthogonalCamera", null, pt("CameraViewPoint", pos) + pt("CameraDirection", dir) + pt("CameraUpVector", up) + tag("ViewToWorldScale", null, num(cam.fov) || 10))
-      : tag("PerspectiveCamera", null, pt("CameraViewPoint", pos) + pt("CameraDirection", dir) + pt("CameraUpVector", up) + tag("FieldOfView", null, num(cam.fov) || 60));
+    /* ⚠ A 2.1 SÓ ACEITA ABERTURA DE 45 A 60 GRAUS, e a ortogonal leva a ALTURA VISTA em metros, não um ângulo. A vista
+       ortogonal deste programa é uma câmera de 1,2 grau muito longe: saía "FieldOfView 1.2", que o esquema recusa.
+       A altura vista no alvo é o que se preserva: abaixo de 5 graus sai ortogonal; fora de 45–60, a câmera anda na
+       mesma direção até a mesma altura caber numa abertura aceita. */
+    var camXml = "";
+    if (cam) {
+      var fov = num(cam.fov) || 60, meio = Math.PI / 360;
+      var dist = cam.alvo && global.BimVista ? global.BimVista.distanciaDe(cam) : 10;
+      var altura = 2 * dist * Math.tan(fov * meio);
+      if (cam.orto || fov < 5) {
+        camXml = tag("OrthogonalCamera", null, pt("CameraViewPoint", pos) + pt("CameraDirection", dir) + pt("CameraUpVector", up) + tag("ViewToWorldScale", null, +altura.toPrecision(12)));
+      } else {
+        var f2 = Math.max(45, Math.min(60, fov)), anda = f2 === fov ? 0 : dist - altura / 2 / Math.tan(f2 * meio);
+        if (anda) pos = [0, 1, 2].map(function (k) { return pos[k] + dir[k] * anda; });
+        camXml = tag("PerspectiveCamera", null, pt("CameraViewPoint", pos) + pt("CameraDirection", dir) + pt("CameraUpVector", up) + tag("FieldOfView", null, f2));
+      }
+    }
 
     return '<?xml version="1.0" encoding="UTF-8"?>\n' +
       tag("VisualizationInfo", { Guid: guidDe("vp:" + v.id + ":" + v.nome) }, comps + camXml);
@@ -328,16 +367,20 @@
 
   function markupDe(v) {
     var g = guidDe("topico:" + v.id + ":" + v.nome);
+    /* ⚠ TODO TEXTO VAI ESCAPADO. `tag` recebe o miolo já em XML; o nome "Choque viga x tubo <térreo>" ou "M&E"
+       saía cru e a outra ferramenta recusava o pacote inteiro (conferido no esquema oficial da 2.1).
+       ⚠ E DATA VAZIA NÃO EXISTE: <Date/> reprova no esquema. */
+    var criado = v.criadoEm || new Date().toISOString();
     var coms = (v.comentarios || []).map(function (c, i) {
       return tag("Comment", { Guid: guidDe("com:" + g + ":" + i) },
-        tag("Date", null, c.em || v.criadoEm) + tag("Author", null, c.autor || v.autor) +
-        tag("Comment", null, c.texto) +
+        tag("Date", null, esc(c.em || criado)) + tag("Author", null, esc(c.autor || v.autor)) +
+        tag("Comment", null, esc(c.texto)) +
         tag("Viewpoint", { Guid: guidDe("vp:" + v.id + ":" + v.nome) }, null));
     }).join("");
     var topico = tag("Topic", { Guid: g, TopicType: "Issue", TopicStatus: (v.comentarios && v.comentarios[0] && v.comentarios[0].status === "resolvido") ? "Closed" : "Open" },
-      tag("Title", null, v.nome) +
-      tag("CreationDate", null, v.criadoEm) +
-      tag("CreationAuthor", null, v.autor));
+      tag("Title", null, esc(v.nome)) +
+      tag("CreationDate", null, esc(criado)) +
+      tag("CreationAuthor", null, esc(v.autor)));
     var vps = tag("Viewpoints", { Guid: guidDe("vp:" + v.id + ":" + v.nome) },
       tag("Viewpoint", null, "viewpoint.bcfv") + (v.miniatura ? tag("Snapshot", null, "snapshot.png") : ""));
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + tag("Markup", null, topico + coms + vps);
@@ -373,6 +416,7 @@
    * LOCALIZADO", não some: pode ser o modelo errado aberto, pode ser uma peça
    * apagada — e as duas coisas o usuário precisa saber.
    * ------------------------------------------------------------- */
+  var COR_MARCADA = "FF8C00";
   function importar(arquivos, opts) {
     opts = opts || {};
     var byModel = {};
@@ -397,59 +441,114 @@
       if (!raiz) { erros.push("não consegui ler o markup do tópico " + pasta); return; }
       var t = acha(raiz, "Topic");
       var nome = txtDe(t, "Title") || pasta;
-      var coms = todos(raiz, "Comment").filter(function (c) { return c.filhos.length || c.texto; })
+      /* ⚠ só o <Comment> de FORA (o que tem filhos): o de dentro, com o texto, tem o mesmo nome e cada
+         comentário entrava DUAS vezes */
+      var coms = todos(raiz, "Comment").filter(function (c) { return c.filhos.length; })
         .map(function (c) {
           /* o elemento <Comment> aparece aninhado dentro de si mesmo no BCF:
              o de fora é o registro, o de dentro é o texto */
-          var interno = acha(c, "Comment");
+          var interno = acha(c, "Comment"), noVp = acha(c, "Viewpoint");
           return {
             autor: txtDe(c, "Author"), em: txtDe(c, "Date"),
-            texto: interno ? txt(interno.texto).trim() : txt(c.texto).trim(),
-            status: /closed|resolv/i.test(txt(t && t.attrs && t.attrs.TopicStatus)) ? "resolvido" : "aberto"
+            texto: interno ? txt(interno.texto).trim() : "",
+            status: /closed|resolv/i.test(txt(t && t.attrs && t.attrs.TopicStatus)) ? "resolvido" : "aberto",
+            vista: noVp ? txt(noVp.attrs.Guid) : ""
           };
         }).filter(function (c) { return !!c.texto; });
 
-      var vp = f["viewpoint.bcfv"];
-      var cam = null, isolados = [], ocultos = [], naoLocalizados = [];
-      if (vp) {
-        var rv = xmlLer(typeof vp === "string" ? vp : deBytes(vp));
-        if (rv) {
-          var per = acha(rv, "PerspectiveCamera"), ort = acha(rv, "OrthogonalCamera");
-          var c3 = per || ort;
-          if (c3) {
-            var pos = xyz(acha(c3, "CameraViewPoint"));
-            var dir = xyz(acha(c3, "CameraDirection"));
-            var up = xyz(acha(c3, "CameraUpVector"));
-            var V = global.BimVista;
-            cam = V ? V.camera({
-              pos: V.ifcParaCena(pos), dir: V.ifcParaCena(dir), up: V.ifcParaCena(up),
-              fov: per ? num(txtDe(per, "FieldOfView")) : num(txtDe(ort, "ViewToWorldScale")),
-              orto: !!ort
-            }) : null;
-          }
-          var selNo = acha(rv, "Selection"), excNo = acha(rv, "Exceptions");
-          function colhe(no, destino) {
-            todos(no || { filhos: [] }, "Component").forEach(function (comp) {
-              var g = txt(comp.attrs.IfcGuid || comp.attrs.ifcGuid);
-              if (!g) return;
-              if (byModel[g]) destino.push(byModel[g]);
-              else naoLocalizados.push(g);
-            });
-          }
-          colhe(selNo, isolados);
-          colhe(excNo, ocultos);
-        } else erros.push("não consegui ler o ponto de vista do tópico " + nome);
-      }
-
-      topicos.push({
-        pasta: pasta, nome: nome,
-        autor: txtDe(t, "CreationAuthor"), criadoEm: txtDe(t, "CreationDate"),
-        camera: cam, semVista: !vp,
-        isolados: isolados, ocultos: ocultos, naoLocalizados: naoLocalizados,
-        comentarios: coms,
-        snapshot: f["snapshot.png"] || null
+      /* ⚠ UM TÓPICO PODE TER VÁRIOS PONTOS DE VISTA, e quem diz o nome de cada arquivo é o markup (<guid>.bcfv).
+         Só o primeiro entrava, sem aviso. Cada um vira uma vista; o comentário vai com o ponto de vista dele. */
+      var pontos = vistasDoMarkup(raiz, f);
+      pontos.forEach(function (pv, k) {
+        var r = lerVista(pv.arq, nome);
+        topicos.push({
+          pasta: pasta, nome: nome + (pontos.length > 1 ? " (vista " + (k + 1) + " de " + pontos.length + ")" : ""),
+          autor: txtDe(t, "CreationAuthor"), criadoEm: txtDe(t, "CreationDate"),
+          camera: r.camera, semVista: !pv.arq,
+          isolados: r.isolados, ocultos: r.ocultos, aparencias: r.aparencias, naoLocalizados: r.naoLocalizados,
+          comentarios: coms.filter(function (c) {
+            var dono = 0;
+            pontos.forEach(function (o, i) { if (c.vista && o.guid === c.vista) dono = i; });
+            return dono === k;
+          }).map(function (c) { return { autor: c.autor, em: c.em, texto: c.texto, status: c.status }; }),
+          snapshot: pv.foto || null
+        });
       });
     });
+
+    function vistasDoMarkup(raiz, f) {
+      var out = [];
+      (function anda(x) {
+        x.filhos.forEach(function (c) {
+          var a = filhoTxt(c, "Viewpoint"), s2 = filhoTxt(c, "Snapshot");
+          if (a || s2) out.push({ guid: txt(c.attrs.Guid), arq: f[a.toLowerCase()], foto: f[s2.toLowerCase()], ordem: filhoTxt(c, "Index") });
+          else anda(c);
+        });
+      })(raiz);
+      out = out.filter(function (x) { return x.arq || x.foto; });
+      if (out.some(function (x) { return x.ordem !== ""; })) out = out.map(function (x, i) { return { x: x, o: x.ordem === "" ? 1e9 : +x.ordem, i: i }; }).sort(function (a, b) { return a.o - b.o || a.i - b.i; }).map(function (y) { return y.x; });
+      return out.length ? out : [{ guid: "", arq: f["viewpoint.bcfv"], foto: f["snapshot.png"] }];
+    }
+    function filhoTxt(no, nome) {
+      var c = no.filhos.filter(function (x) { return x.nome.replace(/^.*:/, "") === nome; })[0];
+      return c ? txt(c.texto).trim() : "";
+    }
+    function lerVista(vp, nome) {
+      var r = { camera: null, isolados: [], ocultos: [], aparencias: [], naoLocalizados: [] }, faltou = {};
+      if (!vp) return r;
+      var rv = xmlLer(typeof vp === "string" ? vp : deBytes(vp));
+      if (!rv) { erros.push("não consegui ler o ponto de vista do tópico " + nome); return r; }
+      var per = acha(rv, "PerspectiveCamera"), ort = acha(rv, "OrthogonalCamera"), c3 = per || ort, V = global.BimVista;
+      if (c3 && V) {
+        var c = {
+          pos: V.ifcParaCena(xyz(acha(c3, "CameraViewPoint"))), dir: V.ifcParaCena(xyz(acha(c3, "CameraDirection"))),
+          up: V.ifcParaCena(xyz(acha(c3, "CameraUpVector"))), fov: per ? num(txtDe(per, "FieldOfView")) : 60, orto: !per
+        };
+        /* ⚠ ViewToWorldScale é a ALTURA VISTA, em metros. Posta como ângulo, 12 m viravam uma luneta de 12 graus. Aqui
+           ela vira a distância do alvo em que a câmera de 60 graus vê a mesma altura. */
+        if (!per) c.dist = num(txtDe(ort, "ViewToWorldScale")) / 2 / Math.tan(Math.PI / 6);
+        r.camera = V.camera(c);
+      }
+      function chaveDe(comp) {
+        var g = txt(comp.attrs.IfcGuid || comp.attrs.ifcGuid) || txtDe(comp, "AuthoringToolId");
+        if (!g) return "";
+        if (!byModel[g] && !faltou[g]) { faltou[g] = 1; r.naoLocalizados.push(g); }
+        return byModel[g] || "";
+      }
+      function colhe(comps) { return comps.map(chaveDe).filter(function (k, i, L) { return k && L.indexOf(k) === i; }); }
+      function sim(v) { return /^(true|1)$/i.test(txt(v)); }
+      function pinta(comps, cor) {
+        var m = /^([0-9a-f]{2})?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(txt(cor)); if (!m) return;
+        colhe(comps).forEach(function (k) {
+          if (r.aparencias.some(function (a) { return a.chave === k; })) return;
+          r.aparencias.push({ chave: k, cor: [parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255, parseInt(m[4], 16) / 255], alpha: m[1] ? parseInt(m[1], 16) / 255 : 1 });
+        });
+      }
+      var grupo = acha(rv, "Components"); if (!grupo) return r;
+      var selNo = acha(grupo, "Selection"), visNo = acha(grupo, "Visibility"), corNo = acha(grupo, "Coloring");
+      var marcadas = selNo ? todos(selNo, "Component") : [];
+      if (corNo) corNo.filhos.forEach(function (c2) { pinta(todos(c2, "Component"), c2.attrs.Color); });
+      /* BCF 2.0: as peças ficam soltas em <Components>, com Visible, Selected e Color em cada uma. Tem alguma escondida →
+         esconde essas e mostra o resto; não tem → mostra só as visíveis (regra escrita na 2.0). Entravam como nada. */
+      var soltas = grupo.filhos.filter(function (c2) { return c2.nome.replace(/^.*:/, "") === "Component"; });
+      if (soltas.length) {
+        var esconde = soltas.filter(function (c2) { return c2.attrs.Visible !== undefined && !sim(c2.attrs.Visible) && !sim(c2.attrs.Selected); });
+        var mostra = soltas.filter(function (c2) { return sim(c2.attrs.Visible); });
+        soltas.forEach(function (c2) { if (c2.attrs.Color) pinta([c2], c2.attrs.Color); });
+        marcadas = marcadas.concat(soltas.filter(function (c2) { return sim(c2.attrs.Selected); }));
+        if (esconde.length) r.ocultos = colhe(esconde);
+        else if (mostra.length) r.isolados = colhe(mostra.concat(marcadas));
+      } else if (visNo) {
+        /* ⚠ SEM O ATRIBUTO VALE false (padrão do esquema), e false pode vir como "0". Com false as exceções são o que FICA
+           VISÍVEL (o isolamento); tratá-las como ocultas mostrava exatamente o contrário do que o projetista mandou */
+        var exc = todos(acha(visNo, "Exceptions"), "Component");
+        if (sim(visNo.attrs.DefaultVisibility)) r.ocultos = colhe(exc); else r.isolados = colhe(exc);
+      }
+      /* ⚠ SELECIONADA NÃO É ISOLADA: o projetista marcou a peça NO MEIO do modelo, para se ver o contexto. Ela vem pintada
+         (o destaque), e o resto continua aparecendo. */
+      if (!r.isolados.length) pinta(marcadas, COR_MARCADA);          /* isolada já se destaca sozinha */
+      return r;
+    }
 
     return { ok: topicos.length > 0, temVersao: temVersao, topicos: topicos, erros: erros };
   }

@@ -530,7 +530,7 @@
     if (!r || !r.ok) return { ok: false, motivo: "vento: " + JSON.stringify(r && r.erros || "sem resultado").slice(0, 160) };
     var pmin = 0, pmax = 0; arr(r.casos).forEach(function (c) { arr(c.pressao && c.pressao.cobertura).forEach(function (z) { if (fin(z.p)) { if (z.p < pmin) pmin = z.p; if (z.p > pmax) pmax = z.p; } }); });
     return { ok: true, pmin: r4(pmin), pmax: r4(pmax), q: r4(num(r.q, 0)), v0: r.v0, premissa: lido.tipo === "T2" ? null : "vento: a NBR 6123 não traz coeficientes de cobertura para " + ((lido.tipo === "T3" || lido.tipo === "T3L" || lido.tipo === "T3TU") ? "4 águas" : "1 água") + " — campo de pressões de 2 águas (Tabela 5) adotado como premissa; confirmar com o RT",
-      texto: "NBR 6123 (AcoVento), campo de pressões da cobertura de duas águas (Tabela 5) — sucção máxima " + virg(-pmin, 3) + " kN/m², pressão máxima " + virg(pmax, 3) + " kN/m², V0 " + virg(r.v0, 0) + " m/s" };
+      texto: "NBR 6123 (AcoVento), campo de pressões da cobertura de duas águas (Tabela 5) — sucção máxima " + virg(-pmin, 3) + " kN/m², pressão máxima " + virg(pmax, 3) + " kN/m², V0 " + virg(r.v0, 0) + " m/s" + (r.s3Info ? ", S3 " + virg(r.s3Info.valor, 2) + " (grupo " + r.s3Info.grupo + " da NBR 6123:" + r.s3Info.edicao + ")" : ""), avisoS3: VE.avisoS3 ? VE.avisoS3(ent.grupoS3) : "" };
   }
 
   function maxReacao(r, gam) { var m = 0, k; for (k in r.reacoes) { var v = gam * (r.reacoes[k][0] + r.reacoes[k][1]); if (v > m) m = v; } return m; }
@@ -803,6 +803,7 @@
         ctx.pontaleteH = Math.max(0.3, lido.cotaCumeeira - ctx.pilares.topoMin + 0.1);
       } else prep.avisos.push("Terças contínuas entre as paredes (frechais) com o beiral em balanço (sem pontaletes intermediários).");
       ctx.vento = ventoDe(lido, opc.obra || {});
+      if (ctx.vento.avisoS3) prep.avisos.unshift(ctx.vento.avisoS3);   /* obra salva com o S3 da edição de 1988 */
       prep.ctx = ctx; prep.estado = estado;
     }
     return prep;
