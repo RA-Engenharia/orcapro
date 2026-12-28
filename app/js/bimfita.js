@@ -432,7 +432,10 @@
     { nome: "Loteamento", ids: ["inf-lote-abrir"] },
     { nome: "Bueiros", ids: ["inf-bueiro-abrir"] },
     { nome: "Iluminação e sinalização", ids: ["inf-ilum-abrir", "inf-sinal-abrir"] },
-    { nome: "Contenções", ids: ["inf-cont-abrir"] },
+    { nome: "Contenções", ids: ["inf-cont-abrir", "cont-muro", "cont-cortina", "cont-tirante", "cont-grampeado", "cont-rebaixo"] },
+    { nome: "Terraplenagem", ids: ["terra-equip", "terra-aterro"] },
+    { nome: "Barragens", ids: ["barragem-terra"] },
+    { nome: "Ferrovias e túneis", ids: ["ferrovia-via", "tunel-ferradura"] },
     { nome: "Pontes", ids: ["inf-ponte-abrir"] },
     { nome: "Pavimentação", ids: ["inf-pav-abrir"] },
     { nome: "Mapa e entorno", ids: ["inf-entorno-abrir"] }

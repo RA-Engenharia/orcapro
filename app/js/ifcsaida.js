@@ -526,8 +526,68 @@
     return 0x808080 + (h & 0x3f3f3f);
   }
 
+  /* ================= IFC 4.3 (ISO 16739-1:2024, IFC4X3_ADD2) =================
+   * No esquema, os prefixos Pset_ e Qto_ são RESERVADOS aos conjuntos oficiais da buildingSMART, cada um com as suas classes e os
+   * seus nomes de propriedade. Esta tabela saiu dos modelos oficiais do 4.3 (classes e propriedades de cada conjunto que este
+   * escritor usa); o que não couber nela vai para um conjunto próprio (OrcaPRO_*), sem se perder. Conjunto Pset_/Qto_ novo no
+   * escritor ou no registro de parâmetros TEM de entrar aqui — tools/test-ifc43.js reprova.
+   * O IFC4 fica como sempre foi: quem já lê Pset_OrcaPRO não muda nada. */
+  var PADRAO43 = {
+    Pset_BeamCommon: ["IFCBEAM", "Reference Status Span Slope Roll IsExternal ThermalTransmittance LoadBearing FireRating"],
+    Pset_BuildingElementProxyCommon: ["IFCBUILDINGELEMENTPROXY", "Reference Status IsExternal ThermalTransmittance LoadBearing FireRating"],
+    Pset_CableCarrierSegmentTypeConduitSegment: ["IFCCABLECARRIERSEGMENT", "NominalWidth NominalHeight ConduitShapeType IsRigid NominalDiameter"],
+    Pset_ColumnCommon: ["IFCCOLUMN", "Reference Status Slope Roll IsExternal ThermalTransmittance LoadBearing FireRating"],
+    Pset_CoveringCommon: ["IFCCOVERING", "Reference Status AcousticRating FlammabilityRating FragilityRating Combustible SurfaceSpreadOfFlame Finish IsExternal ThermalTransmittance FireRating"],
+    Pset_DoorCommon: ["IFCDOOR", "Reference Status FireRating AcousticRating SecurityRating DurabilityRating HygrothermalRating WaterTightnessRating MechanicalLoadRating WindLoadRating Infiltration IsExternal ThermalTransmittance GlazingAreaFraction HandicapAccessible FireExit HasDrive SelfClosing SmokeStop"],
+    Pset_DuctSegmentTypeCommon: ["IFCDUCTSEGMENT", "Reference Status CrossSectionShape WorkingPressure PressureRange TemperatureRange LongitudinalSeam NominalDiameterOrWidth NominalHeight Reinforcement ReinforcementSpacing"],
+    Pset_MechanicalFastenerBolt: ["IFCMECHANICALFASTENER", "ThreadDiameter ThreadLength NutsCount WashersCount HeadShape KeyShape NutShape WasherShape"],
+    Pset_PipeSegmentOccurrence: ["IFCPIPESEGMENT", "InteriorRoughnessCoefficient Colour Gradient InvertElevation"],
+    Pset_PipeSegmentTypeCommon: ["IFCPIPESEGMENT", "Reference Status WorkingPressure PressureRange TemperatureRange NominalDiameter InnerDiameter OuterDiameter Length"],
+    Pset_RailingCommon: ["IFCRAILING", "Reference Status Height Diameter IsExternal"],
+    Pset_RampCommon: ["IFCRAMP", "Reference Status RequiredHeadroom RequiredSlope HandicapAccessible HasNonSkidSurface FireExit IsExternal ThermalTransmittance LoadBearing FireRating"],
+    Pset_RoofCommon: ["IFCROOF", "Reference Status AcousticRating IsExternal ThermalTransmittance FireRating LoadBearing"],
+    Pset_SiteCommon: ["IFCSITE", "Reference BuildableArea SiteCoverageRatio FloorAreaRatio BuildingHeightLimit TotalArea"],
+    Pset_SlabCommon: ["IFCSLAB", "Reference Status AcousticRating FireRating PitchAngle Combustible SurfaceSpreadOfFlame Compartmentation IsExternal ThermalTransmittance LoadBearing"],
+    Pset_SpaceCommon: ["IFCSPATIALELEMENT", "Reference IsExternal GrossPlannedArea NetPlannedArea PubliclyAccessible HandicapAccessible"],
+    Pset_SpaceCoveringRequirements: ["IFCSPATIALELEMENT", "FloorCovering FloorCoveringThickness WallCovering WallCoveringThickness CeilingCovering CeilingCoveringThickness SkirtingBoard SkirtingBoardHeight Molding MoldingHeight ConcealedFlooring ConcealedFlooringOffset ConcealedCeiling ConcealedCeilingOffset"],
+    Pset_SpaceOccupancyRequirements: ["IFCSPATIALELEMENT IFCSPATIALZONE IFCZONE", "OccupancyType OccupancyNumber OccupancyNumberPeak OccupancyTimePerDay AreaPerOccupant MinimumHeadroom IsOutlookDesirable"],
+    Pset_StairCommon: ["IFCSTAIR", "Reference Status NumberOfRiser NumberOfTreads RiserHeight TreadLength NosingLength WalkingLineOffset TreadLengthAtOffset TreadLengthAtInnerSide WaistThickness RequiredHeadroom HandicapAccessible HasNonSkidSurface IsExternal ThermalTransmittance LoadBearing FireRating FireExit"],
+    Pset_StairFlightCommon: ["IFCSTAIRFLIGHT", "Reference Status NumberOfRiser NumberOfTreads RiserHeight TreadLength NosingLength WalkingLineOffset TreadLengthAtOffset TreadLengthAtInnerSide Headroom WaistThickness"],
+    Pset_WallCommon: ["IFCWALL", "Reference Status AcousticRating FireRating Combustible SurfaceSpreadOfFlame ThermalTransmittance IsExternal LoadBearing ExtendToStructure Compartmentation"],
+    Pset_WindowCommon: ["IFCWINDOW", "Reference Status AcousticRating FireRating SecurityRating IsExternal Infiltration ThermalTransmittance GlazingAreaFraction HasSillExternal HasSillInternal HasDrive SmokeStop FireExit WaterTightnessRating MechanicalLoadRating WindLoadRating"],
+    Qto_BeamBaseQuantities: ["IFCBEAM", "Length CrossSectionArea OuterSurfaceArea GrossSurfaceArea NetSurfaceArea GrossVolume NetVolume GrossWeight NetWeight"],
+    Qto_BuildingElementProxyQuantities: ["IFCBUILDINGELEMENTPROXY", "NetSurfaceArea NetVolume"],
+    Qto_CableCarrierSegmentBaseQuantities: ["IFCCABLECARRIERSEGMENT", "GrossWeight Length CrossSectionArea OuterSurfaceArea"],
+    Qto_ColumnBaseQuantities: ["IFCCOLUMN", "Length CrossSectionArea OuterSurfaceArea GrossSurfaceArea NetSurfaceArea GrossVolume NetVolume GrossWeight NetWeight"],
+    Qto_CoveringBaseQuantities: ["IFCCOVERING", "Width GrossArea NetArea"],
+    Qto_DoorBaseQuantities: ["IFCDOOR", "Width Height Perimeter Area"],
+    Qto_DuctSegmentBaseQuantities: ["IFCDUCTSEGMENT", "Length GrossCrossSectionArea NetCrossSectionArea OuterSurfaceArea GrossWeight"],
+    Qto_MemberBaseQuantities: ["IFCMEMBER", "Length CrossSectionArea OuterSurfaceArea GrossSurfaceArea NetSurfaceArea GrossVolume NetVolume GrossWeight NetWeight"],
+    Qto_OpeningElementBaseQuantities: ["IFCOPENINGELEMENT", "Width Height Depth Area Volume"],
+    Qto_PipeSegmentBaseQuantities: ["IFCPIPESEGMENT", "Length GrossCrossSectionArea NetCrossSectionArea OuterSurfaceArea GrossWeight NetWeight FootPrintArea"],
+    Qto_PlateBaseQuantities: ["IFCPLATE", "Width Perimeter GrossArea NetArea GrossVolume NetVolume GrossWeight NetWeight"],
+    Qto_RailingBaseQuantities: ["IFCRAILING", "Length"],
+    Qto_RampFlightBaseQuantities: ["IFCRAMPFLIGHT", "Length Width GrossArea NetArea GrossVolume NetVolume"],
+    Qto_RoofBaseQuantities: ["IFCROOF", "GrossArea NetArea ProjectedArea"],
+    Qto_SiteBaseQuantities: ["IFCSITE", "GrossPerimeter GrossArea"],
+    Qto_SlabBaseQuantities: ["IFCSLAB", "Width Length Depth Perimeter GrossArea NetArea GrossVolume NetVolume GrossWeight NetWeight"],
+    Qto_SpaceBaseQuantities: ["IFCSPACE", "Height FinishCeilingHeight FinishFloorHeight GrossPerimeter NetPerimeter GrossFloorArea NetFloorArea GrossWallArea NetWallArea GrossCeilingArea NetCeilingArea GrossVolume NetVolume"],
+    Qto_StairFlightBaseQuantities: ["IFCSTAIRFLIGHT", "Length GrossVolume NetVolume"],
+    Qto_WallBaseQuantities: ["IFCWALL", "Length Width Height GrossFootPrintArea NetFootPrintArea GrossSideArea NetSideArea GrossVolume NetVolume GrossWeight NetWeight"],
+    Qto_WindowBaseQuantities: ["IFCWINDOW", "Width Height Perimeter Area"]
+  };
+  /* junta em `destino` o que não é do padrão; `dono` = peça, tipo ou terreno */
+  function nomeProprio(nome, ehQto) { return ehQto ? "OrcaPRO_Quantidades" : (nome === "Pset_OrcaPRO_Projeto" ? "OrcaPRO_Projeto" : "OrcaPRO_Parametros"); }
+  function cabeNoPadrao(nome, entidade, prop) {
+    var p = PADRAO43[nome]; if (!p) return false;
+    var cls = " " + p[0] + " ", ent = String(entidade || "").replace(/TYPE$/, "");
+    if (cls.indexOf(" " + ent + " ") < 0 && !(ent === "IFCSPACE" && cls.indexOf(" IFCSPATIALELEMENT ") >= 0)) return false;
+    return (" " + p[1] + " ").indexOf(" " + prop + " ") >= 0;
+  }
+
   function gerar(estado, opts) {
     opts = opts || {};
+    var x43 = String(opts.esquema || "").toUpperCase().indexOf("IFC4X3") === 0, resumoGeo = null;
     var BE = dep("BimEdit", "./bimedit.js"), BV = dep("BimVolume", "./bimvolume.js");
     /* B2 (parede unida e recortada) e B5 (a rede de instalações): motores puros */
     var BA = dep("BimArq", "./bimarq.js"), BI = dep("BimInst", "./biminst.js");
@@ -548,7 +608,7 @@
     var po = w("IFCPERSONANDORGANIZATION", [ref(pessoa), ref(org), "$"]);
     var orgApp = w("IFCORGANIZATION", ["$", S("RA Engenharia"), S("OrçaPRO"), "$", "$"]);
     var app = w("IFCAPPLICATION", [ref(orgApp), S(opts.versaoApp || "1"), S("OrçaPRO — modelador BIM"), S("OrcaPRO")]);
-    var dono = w("IFCOWNERHISTORY", [ref(po), ref(app), "$", E("ADDED"), "$", "$", "$", String(Math.floor(agora.getTime() / 1000))]);
+    var dono = w("IFCOWNERHISTORY", [ref(po), ref(app), "$", E("NOTDEFINED"), "$", "$", "$", String(Math.floor(agora.getTime() / 1000))]);   /* regra CorrectChangeAction do esquema: sem LastModifiedDate, "ADDED" é inválido */
     var OH = ref(dono);
     var origem3 = w("IFCCARTESIANPOINT", [P3([0, 0, 0])]), origem2 = w("IFCCARTESIANPOINT", [P2([0, 0])]);
     var dirZ = w("IFCDIRECTION", [P3([0, 0, 1])]), dirX = w("IFCDIRECTION", [P3([1, 0, 0])]);
@@ -637,8 +697,11 @@
 
     /* ---- uma peça: entidade, contenção, material, Pset, Qto, código ---- */
     function retangulo(xd, yd) { return w("IFCRECTANGLEPROFILEDEF", [E("AREA"), "$", ref(eixo2d), R(xd), R(yd)]); }
-    function extrudado(perfil, pos, prof) { return w("IFCEXTRUDEDAREASOLID", [ref(perfil), ref(pos), ref(D([0, 0, 1])), R(prof)]); }
+    var ehExtrusao = {};
+    function extrudado(perfil, pos, prof) { var ex = w("IFCEXTRUDEDAREASOLID", [ref(perfil), ref(pos), ref(D([0, 0, 1])), R(prof)]); ehExtrusao[ex] = 1; return ex; }
     function forma(itens, tipoRep, extras) {
+      /* "Brep" só aceita Brep: família ou parede com Brep E extrusão juntos é "SolidModel" (regra CorrectItemsForType do esquema) */
+      if (tipoRep === "Brep" && itens.some(function (i) { return ehExtrusao[i]; })) tipoRep = "SolidModel";
       var reps = [w("IFCSHAPEREPRESENTATION", [ref(ctxCorpo), S("Body"), S(tipoRep), L(itens.map(ref))])];
       (extras || []).forEach(function (x) { reps.unshift(x); });
       return w("IFCPRODUCTDEFINITIONSHAPE", ["$", "$", L(reps.map(ref))]);
@@ -647,13 +710,20 @@
        (escreverConjuntos): o que é da geometria entra aqui, o que é do
        REGISTRO (js/bimparam.js) entra depois e manda — o mesmo número da
        tela de Propriedades e do orçamento. */
+    /* ⚠ classe de instalação (tomada, luminária, registro) não tem conjunto da casa em Pset_…Common/Qto_…: sem o nome próprio aqui o
+       conjunto saía SEM Name e, pior, a quantidade caía num Pset como `V('0.0003')`, que não é STEP — o arquivo inteiro ficava inválido
+       para quem lê com rigor (27/12/2026, tomada e plafon) */
     function conj(dono, nome, ehQto) {
+      if (!nome) nome = ehQto ? "OrcaPRO_Quantidades" : "OrcaPRO_Parametros";
       var c = dono.conj || (dono.conj = { ordem: [], por: {} });
       if (!c.por[nome]) { c.por[nome] = { nome: nome, qto: !!ehQto, ordem: [], props: {} }; c.ordem.push(nome); }
       return c.por[nome];
     }
     function por(cj, prop, tipo, valor, defId) {
       if (!cj.props[prop]) cj.ordem.push(prop);
+      /* ⚠ o tipo de quantidade é a LETRA (L, A, V, C, W); o rodapé e o revestimento passavam QTD.L e gravavam a linha `#681=undefined('Length'…)`,
+         que derruba a leitura do arquivo todo em outro programa. Fora das letras, a quantidade fica de fora e o aviso diz qual. */
+      if (cj.qto && !QTD[tipo]) { avisos.push("quantidade " + cj.nome + "." + prop + ": tipo desconhecido (" + tipo + ") — ficou de fora do IFC"); return; }
       cj.props[prop] = { tipo: tipo, valor: valor, def: defId || null };
     }
     function pset(el, nome, props) {
@@ -664,17 +734,27 @@
       qs.filter(function (q) { return q && isFinite(Number(q[2])); }).forEach(function (q) { por(conj(el, nome, true), q[0], q[1], Number(q[2])); });
     }
     function valorProp(tipo, v) {
+      if (x43 && tipo === "IFCCOUNTMEASURE") return tipo + "(" + String(Math.round(v)) + ")";   /* no 4.3 a contagem é INTEGER */
       return tipo + "(" + (tipo === "IFCBOOLEAN" ? (v ? ".T." : ".F.") : (/MEASURE|IFCREAL|IFCINTEGER|IFCCOUNT/.test(tipo) ? (tipo === "IFCINTEGER" ? String(Math.round(v)) : RQ(v)) : S(v))) + ")";
     }
     /* escreve os conjuntos de UM dono: a peça (IfcRelDefinesByProperties) ou
        o tipo (vão em HasPropertySets — devolve as referências) */
     function escreverConjuntos(dono, chaveG, ligar) {
       var refs = [];
+      if (x43) arr(dono.conj && dono.conj.ordem).slice().forEach(function (nome) {
+        if (!/^(Pset|Qto)_/.test(nome)) return;
+        var cj = dono.conj.por[nome];
+        cj.ordem = cj.ordem.filter(function (k) {
+          if (cabeNoPadrao(nome, dono.entidade || dono.classe, k)) return true;
+          var p = cj.props[k]; por(conj(dono, nomeProprio(nome, cj.qto), cj.qto), k, p.tipo, p.valor, p.def); delete cj.props[k];
+          return false;
+        });
+      });
       arr(dono.conj && dono.conj.ordem).forEach(function (nome) {
         var cj = dono.conj.por[nome]; if (!cj.ordem.length) return;
         if (cj.qto) {
           if (ligar) dono.qto = dono.qto || {};
-          var ids = cj.ordem.map(function (k) { var p = cj.props[k]; if (ligar) dono.qto[k] = p.valor; return w(QTD[p.tipo], [S(k), "$", "$", RQ(p.valor), "$"]); });
+          var ids = cj.ordem.map(function (k) { var p = cj.props[k]; if (ligar) dono.qto[k] = p.valor; return w(QTD[p.tipo], [S(k), "$", "$", x43 && p.tipo === "C" ? String(Math.round(p.valor)) : RQ(p.valor), "$"]); });
           var eq = w("IFCELEMENTQUANTITY", [G((ligar ? "qto:" : "tqto:") + chaveG + ":" + nome), OH, S(nome), "$", S("OrçaPRO — medido na geometria modelada"), L(ids.map(ref))]);
           if (ligar) w("IFCRELDEFINESBYPROPERTIES", [G("rdq:" + chaveG + ":" + nome), OH, "$", "$", L([ref(dono.ent)]), ref(eq)]);
           refs.push(eq);
@@ -777,7 +857,11 @@
       return w("IFCARBITRARYPROFILEDEFWITHVOIDS", [E("AREA"), nome ? S(nome) : "$", ref(ext), L(fs.map(function (f) { return ref(poli2(sentido(f, false))); }))]);
     }
     function circulo(r) { return w("IFCCIRCLEPROFILEDEF", [E("AREA"), "$", ref(eixo2d), R(r)]); }
-    function pos3(o, z, x) { return w("IFCAXIS2PLACEMENT3D", [ref(pt3(o)), z ? ref(D(z)) : "$", x ? ref(D(x)) : "$"]); }
+    function pos3(o, z, x) {
+      /* o esquema exige Axis e RefDirection JUNTOS; sem o x, vai o mesmo que o leitor deduziria (projeção de +X, ou de +Y quando o eixo é X) */
+      if (z && !x) { var u = norm(z), base = Math.abs(u[0]) > 1 - 1e-9 ? [0, 1, 0] : [1, 0, 0]; x = norm(sub(base, mul(u, dot(base, u)))); }
+      return w("IFCAXIS2PLACEMENT3D", [ref(pt3(o)), z ? ref(D(z)) : "$", x ? ref(D(x)) : "$"]);
+    }
     /* um sólido de faces planas (já orientadas para FORA, em coordenadas do
        placement): IfcFacetedBrep. Ponto repetido na face cai; face que sobra
        com menos de 3 pontos (aresta que encolheu a zero) não entra. */
@@ -1947,7 +2031,7 @@
       pset(elR, "OrcaPRO_Rodape", [["Altura", "IFCLENGTHMEASURE", rp.altura], ["Espessura", "IFCLENGTHMEASURE", rp.espessura], ["Comprimento", "IFCLENGTHMEASURE", rp.comprimento], ["Volume", "IFCVOLUMEMEASURE", rp.volume],
         ["Embutido", "IFCBOOLEAN", !!rp.embutido], ["Parede", "IFCIDENTIFIER", String(rp.paredeId)], ["Face", "IFCLABEL", rp.face === "fora" ? "Fora" : "Dentro"], ["Ambiente", "IFCIDENTIFIER", rp.ambienteId != null ? String(rp.ambienteId) : null],
         ["MaterialIgualAoPiso", "IFCBOOLEAN", rp.materialModo === "piso"]]);
-      qto(elR, "Qto_CoveringBaseQuantities", [["Length", QTD.L, rp.comprimento], ["Width", QTD.L, rp.altura], ["NetArea", QTD.A, rp.area]]);
+      qto(elR, "Qto_CoveringBaseQuantities", [["Length", "L", rp.comprimento], ["Width", "L", rp.espessura], ["NetArea", "A", rp.area]]);
       origemPset(elR, [["Modelador", "IFCLABEL", "Rodapé"]]);
       elR.volume = r6(num(rp.volume, 0)); elR.area = rp.area; elR.comprimento = rp.comprimento;
       var spR = rp.ambienteId != null ? espacosIfc[String(rp.ambienteId)] : null;
@@ -1972,7 +2056,7 @@
       var el = peca(chave, "IFCCOVERING", nome + " em " + q.id, nome, pl, forma(sols, "SweptSolid"), [E(q.ambiente ? (q.face === "topo" ? "FLOORING" : "CEILING") : "CLADDING")], yb, nv, { mapa: "generico" });
       ligarMaterial(el, nome); pset(el, "Pset_CoveringCommon", [["Reference", "IFCIDENTIFIER", nome]]);
       pset(el, "OrcaPRO_Revestimento", [["Material", "IFCLABEL", nome], ["Espessura", "IFCLENGTHMEASURE", esp], ["Peca", "IFCIDENTIFIER", q.ambiente ? null : String(q.id)], ["Face", "IFCLABEL", q.ambiente ? null : (q.face === "fora" ? "Fora" : q.face === "dentro" ? "Dentro" : String(q.face))], ["Ambiente", "IFCIDENTIFIER", q.ambiente ? String(q.ambiente) : null]]);
-      qto(el, "Qto_CoveringBaseQuantities", [["Width", QTD.L, esp], ["NetArea", QTD.A, ar]]); origemPset(el, [["Modelador", "IFCLABEL", "Revestimento"]]); el.area = r6(ar); el.volume = r6(ar * esp);
+      qto(el, "Qto_CoveringBaseQuantities", [["Width", "L", esp], ["NetArea", "A", ar]]); origemPset(el, [["Modelador", "IFCLABEL", "Revestimento"]]); el.area = r6(ar); el.volume = r6(ar * esp);
       var spV = q.ambiente ? espacosIfc[String(q.ambiente)] : null; if (spV) { w("IFCRELCOVERSSPACES", [G("cobre:" + chave), OH, "$", "$", ref(spV.ent), L([ref(el.ent)])]); el.ambiente = String(q.ambiente); }
     });
     Object.keys(curvos).forEach(function (id) { avisos.push("revestimento da parede curva " + id + ": ficou de fora do IFC (a parede vai sem ele)"); });
@@ -2047,7 +2131,7 @@
       /* o LOTE e a IMPLANTAÇÃO no IfcSite (a linha do IfcSite e do contexto são reescritas: elas nascem no começo do arquivo) */
       var divs = arr(T11.divisas).filter(function (d0) { return d0 && d0.ok; }), imp = T11.implantacao;
       if (divs.length) {
-        var donoSite = { ent: site, chave: "site" };
+        var donoSite = { ent: site, chave: "site", entidade: "IFCSITE" };
         var aL = divs.reduce(function (a0, d0) { return a0 + Number(d0.area || 0); }, 0), pL = divs.reduce(function (a0, d0) { return a0 + Number(d0.perimetro || 0); }, 0);
         qto(donoSite, "Qto_SiteBaseQuantities", [["GrossArea", "A", aL], ["GrossPerimeter", "L", pL]]);
         pset(donoSite, "Pset_SiteCommon", [["TotalArea", "IFCAREAMEASURE", aL]]);
@@ -2064,6 +2148,7 @@
         linhas[site - 1] = "#" + site + "=IFCSITE(" + [G("site"), OH, S(opts.terreno || "Terreno"), "$", "$", ref(plSite), "$", imp.local ? S(String(imp.local)) : "$", E("ELEMENT"),
           latOk ? cmp(Number(imp.lat)) : "$", lonOk ? cmp(Number(imp.lon)) : "$", isFinite(Number(imp.elevacao)) && imp.elevacao != null ? R(Number(imp.elevacao)) : "$", "$", "$"].join(",") + ");";
         var an = Number(imp.anguloNorte) || 0;
+        if (x43 && latOk && lonOk) georreferenciar(Number(imp.lat), Number(imp.lon), Number(imp.elevacao) || 0, an);
         if (an) {
           /* o norte verdadeiro girado a partir do +Y (norte do projeto), anti-horário (convenção do js/icargeo.js) */
           var dN = w("IFCDIRECTION", [L([R(-Math.sin(an * Math.PI / 180)), R(Math.cos(an * Math.PI / 180))])]);
@@ -2071,6 +2156,24 @@
         }
       }
     }
+    /* ================= GEORREFERENCIAMENTO (IFC 4.3) =================
+     * IfcProjectedCRS + IfcMapConversion: a origem do modelo em coordenadas UTM (SIRGAS 2000 dentro da faixa do Brasil, WGS 84
+     * fora dela) e o eixo X do modelo em relação à grade — é com isso que o projeto cai no lugar certo ao lado de topografia,
+     * via e rede no programa que abrir. Sai da mesma implantação (lat/lon/norte) que já ia no IfcSite; sem ela, não há
+     * coordenada e nada é inventado. O datum vertical não é declarado (o app não o conhece). */
+    function georreferenciar(lat, lon, cota, anguloNorte) {
+      var IG = dep("IcarGeo", "./icargeo.js");
+      if (!IG || !IG.utm || Math.abs(lat) > 84 || Math.abs(lon) > 180) { avisos.push("georreferenciamento: a implantação está fora da faixa do UTM (ou o conversor não carregou) — o IFC saiu só com latitude e longitude no terreno"); return; }
+      var p0 = IG.utm(lat, lon), p1 = IG.utm(lat + 0.0005, lon, p0.fuso), tx = p1.e - p0.e, ty = p1.n - p0.n, c = Math.sqrt(tx * tx + ty * ty);
+      tx /= c; ty /= c;   /* o norte verdadeiro escrito na grade (inclui a convergência meridiana) */
+      var brasil = lat > -34.5 && lat < 6 && lon > -74.5 && lon < -28, sirgas = brasil && (p0.sul ? p0.fuso >= 18 && p0.fuso <= 25 : p0.fuso >= 17 && p0.fuso <= 22);
+      var epsg = sirgas ? (p0.sul ? 31960 : 31954) + p0.fuso : (p0.sul ? 32700 : 32600) + p0.fuso, datum = sirgas ? "SIRGAS 2000" : "WGS 84", fuso = p0.fuso + (p0.sul ? "S" : "N");
+      var crs = w("IFCPROJECTEDCRS", [S("EPSG:" + epsg), S(datum + " / UTM " + fuso), S(datum), "$", S("UTM"), S(fuso), ref(unidades[0])]);
+      var a = anguloNorte * Math.PI / 180, ex = Math.cos(a) * ty - Math.sin(a) * tx, ey = -Math.cos(a) * tx - Math.sin(a) * ty;
+      w("IFCMAPCONVERSION", [ref(ctx), ref(crs), R(p0.e), R(p0.n), R(cota), R(ex), R(ey), "$"]);
+      resumoGeo = { epsg: epsg, datum: datum, fuso: fuso, leste: p0.e, norte: p0.n, cota: cota };
+    }
+
     /* ================= CERCA RURAL (js/infcerca.js, 06/12/2026) =================
      * A cerca é UM IfcBuildingElementProxy (o conjunto: arame + parâmetros + quantidades) que AGREGA (IfcRelAggregates) um IfcMember POST por mourão — comum e esticador — e um
      * IfcMember BRACE por escora, como o quadro de madeira da parede (o padrão deste arquivo para peça linear que é parte de um todo). O ARAME é o próprio proxy: uma
@@ -2078,6 +2181,11 @@
      * ⚠ O volume de madeira e o arame ficam no conjunto e nas peças como Qto/Pset do ORÇAPRO; o proxy NÃO soma o volume dos mourões (cada IfcMember já o tem).
      * ⚠ Sem o terreno no projeto a cerca sai no nível do plano (o aviso da própria cerca vai no Pset), nunca com cota inventada. Ficam no IfcSite (a cerca é do lote). */
     var ICerca = arr(st.cercas).some(function (c0) { return c0 && c0.ok; }) ? dep("InfCerca", "./infcerca.js") : null;
+    /* ⚠ Muro/talude, ponte e bueiro aparecem no 3D mas ainda não têm saída em IFC. Sumiam CALADOS: quem recebia o arquivo achava que a obra
+       não tinha contenção. Tirar daqui o que ganhar exportação. */
+    [["contencoes", "seção(ões) de contenção ou talude"], ["pontes", "ponte(s)"], ["bueiros", "bueiro(s)"]].forEach(function (f0) {
+      var nF = arr(st[f0[0]]).length; if (nF) avisos.push(nF + " " + f0[1] + " do desenho ficaram de fora do IFC (ainda sem exportação)");
+    });
     if (arr(st.cercas).length && !ICerca) avisos.push("cerca: o motor js/infcerca.js não carregou — " + arr(st.cercas).length + " cerca(s) ficaram de fora do IFC");
     if (ICerca) arr(st.cercas).forEach(function (cr) {
       if (!cr || !cr.ok || !cr._g || !arr(cr._g.postes).length) { if (cr && !cr.ok) avisos.push("cerca " + cr.id + ": não pôde ser calculada — ficou de fora do IFC"); return; }
@@ -2099,7 +2207,7 @@
         var dir = w("IFCPOLYLINE", [L(pts.map(function (q) { return ref(pt3(q)); }))]), disco = w("IFCSWEPTDISKSOLID", [ref(dir), R(0.00125), "$", "$", "$"]);
         pintar(disco, "Arame farpado", 0x8c9399); itensArame.push(disco);
       });
-      var nomeC = String(cr.nome || "Cerca"), elC = peca(cr.id, "IFCBUILDINGELEMENTPROXY", nomeC, cr.rotuloPlanta || "Cerca de arame farpado", plP, itensArame.length ? forma(itensArame, "SweptSolid") : null, [E("NOTDEFINED")], 0, niveis[0], { mapa: "generico" });
+      var nomeC = String(cr.nome || "Cerca"), elC = peca(cr.id, "IFCBUILDINGELEMENTPROXY", nomeC, cr.rotuloPlanta || "Cerca de arame farpado", plP, itensArame.length ? forma(itensArame, "AdvancedSweptSolid") : null, [E("NOTDEFINED")], 0, niveis[0], { mapa: "generico" });
       noSite(elC); ligarMaterial(elC, "Arame farpado");
       var q0 = ICerca.medidas(cr);
       pset(elC, "OrcaPRO_Cerca", [["Tipo", "IFCLABEL", "Cerca rural de arame farpado e mourão de eucalipto roliço"], ["ValoresIniciais", "IFCLABEL", cr.padrao || null],
@@ -2164,7 +2272,10 @@
          IfcGridAxis — o importador do Revit trata eixo repetido e cria um só) */
       if (!U.length || !V.length) {
         avisos.push("eixos: só há eixos numa direção (" + (U.length ? "letras" : "números") + ") — o IFC4 pede eixos U e V; a outra lista repete o 1º eixo (o Revit cria um eixo só)");
-        if (!U.length) U.push(V[0]); else V.push(U[0]);
+        /* no 4.3, um IfcGridAxis próprio com a mesma curva: o esquema proíbe o MESMO eixo nas duas direções (regra WR2). O IFC4 fica
+           como foi provado na ida e volta. */
+        if (x43) (U.length ? V : U).push(w("IFCGRIDAXIS", [S(U.length ? nomesU[0] : nomesV[0]), ref(curvas[0]), ".T."]));
+        else { if (!U.length) U.push(V[0]); else V.push(U[0]); }
       }
       var ctxPlanta = w("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [S("FootPrint"), S("Model"), "*", "*", "*", "*", ref(ctx), "$", E("PLAN_VIEW"), "$"]);
       var repG = w("IFCSHAPEREPRESENTATION", [ref(ctxPlanta), S("FootPrint"), S("GeometricCurveSet"), L([ref(w("IFCGEOMETRICCURVESET", [L(curvas.map(ref))]))])]);
@@ -2426,7 +2537,7 @@
          peça; cada encontro vira um IfcRelConnectsPorts entre as duas portas. O "Abrir IFC" do
          Revit 2027 NÃO recria as ligações nem as conexões nativas (LIMITACOES-IMPORTADOR-IFC.md):
          é para os outros programas (e a ida e volta pelo web-ifc) — não se tenta contornar o importador. */
-      var portasDe = {}, ligadas = {}, nPortas = 0, nLig = 0;
+      var portasDe = {}, ligadas = {}, portaUsada = {}, nPortas = 0, nLig = 0;
       function tipoPorta(sis) { var g = (BI.SISTEMAS[sis] || {}).grupo; return g === "eletrica" || g === "bandeja" ? "CABLECARRIER" : (g === "ar" ? "DUCT" : "PIPE"); }
       function porta(info, local, sis, rot) {
         if (!info || !info.pl) return null;
@@ -2438,7 +2549,9 @@
       }
       function ligar(a, b) {
         if (!a || !b) return;
-        var k = a.guid < b.guid ? a.guid + "|" + b.guid : b.guid + "|" + a.guid; if (ligadas[k]) return; ligadas[k] = 1;
+        var k = a.guid < b.guid ? a.guid + "|" + b.guid : b.guid + "|" + a.guid; if (ligadas[k]) return;
+        /* uma porta liga a UMA porta só (ConnectedTo/ConnectedFrom são [0:1] no esquema): curva e luva na mesma ponta davam duas */
+        if (portaUsada[a.guid] || portaUsada[b.guid]) return; ligadas[k] = 1; portaUsada[a.guid] = portaUsada[b.guid] = 1;
         w("IFCRELCONNECTSPORTS", [G("ligaporta:" + k), OH, S(k), S("Flow"), ref(a.ent), ref(b.ent), "$"]); nLig++;
       }
       var pontaPorta = {};   /* "trecho:0|1" → a porta da ponta (uma só por ponta) */
@@ -2572,7 +2685,8 @@
        os parâmetros de TIPO em HasPropertySets e o IfcRelDefinesByType das ocorrências */
     ordemTiposReg.forEach(function (k) {
       var tp = tiposReg[k], hps = escreverConjuntos(tp, "tipo:" + k, false);
-      var a = [G("tipo:" + k), OH, S(tp.nome), "$", "$", hps.length ? L(hps.map(ref)) : "$", "$", S(tp.tipoId), "$", E(preTipo(tp))];
+      var pre = preTipo(tp);   /* USERDEFINED exige o ElementType preenchido (regra CorrectPredefinedType) */
+      var a = [G("tipo:" + k), OH, S(tp.nome), "$", "$", hps.length ? L(hps.map(ref)) : "$", "$", S(tp.tipoId), pre === "USERDEFINED" ? S(tp.nome) : "$", E(pre)];
       if (tp.classe === "IFCDOORTYPE" || tp.classe === "IFCWINDOWTYPE") a.push(E("NOTDEFINED"), "$", "$");
       if (tp.classe === "IFCFURNITURETYPE") a.splice(9, 0, E("NOTDEFINED"));   /* MARCENARIA: o IfcFurnitureType tem AssemblyPlace antes do PredefinedType */
       tp.ent = w(tp.classe, a);
@@ -2610,14 +2724,53 @@
       "ISO-10303-21;", "HEADER;",
       "FILE_DESCRIPTION(('ViewDefinition [DesignTransferView]'),'2;1');",
       "FILE_NAME(" + S(nomeArq) + "," + S(iso) + ",(" + S(opts.autor || "Usuário OrçaPRO") + "),(" + S(opts.empresa || "OrçaPRO") + ")," + S("OrçaPRO IfcSaida 1.0") + "," + S("OrçaPRO " + (opts.versaoApp || "")) + ",'');",
-      "FILE_SCHEMA(('IFC4'));", "ENDSEC;", "DATA;"
+      "FILE_SCHEMA(('" + (x43 ? "IFC4X3_ADD2" : "IFC4") + "'));", "ENDSEC;", "DATA;"
     ];
     var texto = cab.concat(linhas).concat(["ENDSEC;", "END-ISO-10303-21;", ""]).join("\n");
     return { texto: texto, resumo: { porEntidade: porEnt, elementos: elementos, niveis: niveis.map(function (x) { return { nome: x.nome, elevacao: x.elevacao, n: x.contidos.length }; }), avisos: avisos, linhas: n,
-                                     eixos: resumoEixos, sistemas: resumoSistemas, tipos: resumoTipos, portas: resumoPortas } };
+                                     eixos: resumoEixos, sistemas: resumoSistemas, tipos: resumoTipos, portas: resumoPortas, geo: resumoGeo } };
   }
 
-  var IfcSaida = { gerar: gerar, guid: guid, guidValido: guidValido, texto: S, real: R, cena2ifc: cena2ifc, ENTIDADE_CAT: ENTIDADE_CAT, MAT_EDITOR: MAT_EDITOR,
+  /* ================= LER IFC 4.3 NO VISUALIZADOR =================
+   * ⚠ O web-ifc 0.0.44 do vendor só reconhece os nomes 'IFC4X3' e os RC1..RC3: um arquivo com o nome OFICIAL da ISO 16739-1:2024
+   * ('IFC4X3_ADD2', o que os outros programas gravam) respondia "Unsupported Schema" e não abria (medido 27/12/2026). As entidades
+   * são as mesmas; só o nome do cabeçalho muda, e só na CÓPIA entregue ao leitor — os bytes do arquivo (guardados para
+   * compartilhar e para a identidade da versão) não mudam. O nome novo vai com o MESMO comprimento (espaços depois das aspas
+   * são STEP válido), então a troca é no lugar. */
+  function paraLeitor(dados) {
+    var lim = Math.min(dados.length, 65536), cab = "";
+    for (var i = 0; i < lim; i++) cab += String.fromCharCode(dados[i]);
+    var m = /FILE_SCHEMA\s*\(\s*\(\s*('IFC4X3_(?:ADD\d+|TC\d+|RC4)')/i.exec(cab);
+    if (!m) return dados;
+    var ini = m.index + m[0].length - m[1].length, novo = "'IFC4X3'", copia = new Uint8Array(dados);
+    while (novo.length < m[1].length) novo += " ";
+    for (var j = 0; j < novo.length; j++) copia[ini + j] = novo.charCodeAt(j);
+    return copia;
+  }
+
+  /* ⚠ No IFC 4.3 o web-ifc 0.0.44 devolve o IfcSIUnit DESLOCADO uma casa: UnitType traz o prefixo ("MILLI"), Prefix traz o nome
+   * ("METRE") e o tipo ("LENGTHUNIT") cai em Dimensions. Sem isto o arquivo 4.3 em milímetros — o normal em outros programas — era lido
+   * como metro: parede de 4 m com comprimento 4.000 m e nível a 3.000 m (medido 27/12/2026; a geometria vinha certa, só os números
+   * erravam). IFC2x3 e IFC4 chegam na ordem certa e passam direto. Devolve { tipo, prefixo }. */
+  function unidadeSI(linha) {
+    function v(x) { return x && typeof x === "object" ? x.value : x; }
+    if (!linha) return { tipo: null, prefixo: null };
+    var d = v(linha.Dimensions);
+    if (typeof d === "string" && /UNIT$/.test(d)) return { tipo: d, prefixo: v(linha.UnitType) || null };
+    return { tipo: v(linha.UnitType) || null, prefixo: v(linha.Prefix) || null };
+  }
+
+  /* ⚠ O leitor (web-ifc 0.0.44) não calcula o que o 4.3 posiciona AO LONGO DE UM EIXO: a peça com IfcLinearPlacement e a pista em
+   * IfcSectionedSolidHorizontal aparecem, mas no lugar ERRADO (uma placa na estaca 250 saiu a mais de 200 m do ponto, medido 27/12/2026).
+   * Enquanto o leitor for este, a tela avisa em vez de deixar a pessoa confiar na posição. `quantos(nome)` = nº de linhas da classe. */
+  function avisoGeometriaLinear(quantos) {
+    var n = (quantos("IFCLINEARPLACEMENT") || 0) + (quantos("IFCSECTIONEDSOLIDHORIZONTAL") || 0);
+    if (!n) return "";
+    return "Este IFC 4.3 tem " + n + (n > 1 ? " itens posicionados" : " item posicionado") + " ao longo do eixo da via (alinhamento). O visualizador ainda não calcula essa posição: " +
+      (n > 1 ? "eles podem" : "ele pode") + " aparecer fora do lugar ou com a forma errada. Não meça nem confira interferência " + (n > 1 ? "neles" : "nele") + ".";
+  }
+
+  var IfcSaida = { gerar: gerar, paraLeitor: paraLeitor, unidadeSI: unidadeSI, avisoGeometriaLinear: avisoGeometriaLinear, PADRAO43: PADRAO43, guid: guid, guidValido: guidValido, texto: S, real: R, cena2ifc: cena2ifc, ENTIDADE_CAT: ENTIDADE_CAT, MAT_EDITOR: MAT_EDITOR,
                    MAPA_REVIT: MAPA_REVIT, PECA_MAPA: PECA_MAPA, RALO_IFC: RALO_IFC, RALO_IFC_CANDIDATOS: RALO_IFC_CANDIDATOS, FORRO_IFC: FORRO_IFC, FORRO_IFC_VARIANTES: FORRO_IFC_VARIANTES, poligonoSimples: poligonoSimples, autointersecta: autointersecta, bolsasConexao: bolsasConexao, raioConexao: raioConexao, BOLSA: BOLSA };
   global.IfcSaida = IfcSaida;
   if (typeof module !== "undefined" && module.exports) module.exports = IfcSaida;

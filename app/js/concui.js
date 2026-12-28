@@ -489,7 +489,7 @@
       var ov = document.getElementById("conc-modal");
       if (ov) ov.addEventListener("click", function (e) {
         if (!e.target || !e.target.hasAttribute || !e.target.hasAttribute("data-conc-baixar")) return;
-        try { if (global.Gestao && global.Gestao._ifcSaidaExportar) global.Gestao._ifcSaidaExportar(); } catch (eX) { status("Não consegui baixar o IFC."); }
+        try { if (global.Gestao && global.Gestao._ifcSaidaExportar) global.Gestao._ifcSaidaExportar("IFC4"); } catch (eX) { status("Não consegui baixar o IFC."); }
       });
       return { ok: true, conferencia: cf };
     });

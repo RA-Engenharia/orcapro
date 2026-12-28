@@ -96,7 +96,7 @@
   function situacao(J) {
     var el = q(J, "[data-nc-sit]"); if (!el) return;
     var r = J.res;
-    if (!r) { el.innerHTML = '<span class="nc-pill" style="background:#8a8f98">Sem cálculo</span>'; return; }
+    if (!r) { el.innerHTML = '<span class="nc-pill" style="background:#66707b">Sem cálculo</span>'; return; }
     if (!r.ok) { el.innerHTML = '<span class="nc-pill" style="background:#d93025">Não calculou</span> ' + esc(r.motivo); return; }
     el.innerHTML = '<span class="nc-pill" style="background:' + r.cor + '">' + esc(r.situacao) + "</span>" + (velho(J) ? ' <span class="nc-pill nc-velho">DESATUALIZADO — os dados mudaram: calcule de novo</span>' : "");
   }

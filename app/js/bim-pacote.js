@@ -83,11 +83,17 @@ IFCWALL: 'Parede', IFCWALLSTANDARDCASE: 'Parede', IFCSLAB: 'Laje', IFCBEAM: 'Vig
 IFCDOOR: 'Porta', IFCWINDOW: 'Janela', IFCROOF: 'Cobertura', IFCSTAIR: 'Escada', IFCSTAIRFLIGHT: 'Lance de escada',
 IFCRAILING: 'Guarda-corpo', IFCFURNISHINGELEMENT: 'Mobiliário', IFCPLATE: 'Chapa', IFCMEMBER: 'Perfil/Montante',
 IFCFLOWTERMINAL: 'Louça/terminal', IFCFLOWSEGMENT: 'Tubo/duto', IFCFLOWFITTING: 'Conexão', IFCBUILDINGELEMENTPROXY: 'Elemento genérico',
-IFCCOVERING: 'Revestimento', IFCSPACE: 'Ambiente', IFCFOOTING: 'Fundação', IFCPILE: 'Estaca', IFCCURTAINWALL: 'Fachada cortina'
+IFCCOVERING: 'Revestimento', IFCSPACE: 'Ambiente', IFCFOOTING: 'Fundação', IFCPILE: 'Estaca', IFCCURTAINWALL: 'Fachada cortina',
+IFCBUILTELEMENT: 'Elemento construído', IFCPAVEMENT: 'Pavimento de via', IFCCOURSE: 'Camada de pavimento', IFCKERB: 'Meio-fio',
+IFCRAIL: 'Trilho', IFCTRACKELEMENT: 'Elemento de via férrea', IFCBEARING: 'Aparelho de apoio', IFCEARTHWORKSFILL: 'Aterro',
+IFCEARTHWORKSCUT: 'Corte', IFCEARTHWORKSELEMENT: 'Terraplenagem', IFCREINFORCEDSOIL: 'Solo reforçado', IFCSIGN: 'Placa de sinalização',
+IFCSIGNAL: 'Sinal', IFCDEEPFOUNDATION: 'Fundação profunda', IFCCAISSONFOUNDATION: 'Tubulão/caixão', IFCGEOTECHNICALSTRATUM: 'Camada do subsolo',
+IFCGEOGRAPHICELEMENT: 'Terreno', IFCMOORINGDEVICE: 'Amarração', IFCTENDON: 'Cabo de protensão'
 };
 var IFC_RELDEFINESBYPROPERTIES = 4186316022, IFC_PROPERTYSINGLEVALUE = 3650150729;
 var IFC_SIUNIT = 448429030;
 var IFC_BUILDINGSTOREY = 3124254112, IFC_RELCONTAINEDINSPATIALSTRUCTURE = 3242617779;
+var IFC_PARTES_INFRA = [963979645, 550521510, 1891881377, 976884017, 4228831410, 1310830890];
 var IFC_RELDEFINESBYTYPE = 781010003, IFC_PROPERTYSET = 1451395588, IFC_ELEMENTQUANTITY = 1883228015;
 var IFC_RELASSIGNSTOGROUP = 1307041759, IFC_SYSTEM = 2254336722, IFC_DISTRIBUTIONSYSTEM = 3205830791;
 var IFC_PROP_ENUM = 4166981789, IFC_PROP_LIST = 2752243245, IFC_PROP_BOUNDED = 871118103, IFC_PROP_COMPLEX = 2542286263;
@@ -10321,7 +10327,7 @@ function pavRender() {
 var lst = pavLista();
 var html = '<div style="display:flex;justify-content:space-between;align-items:center"><b>' + (typeof Icones !== 'undefined' ? Icones.get('niveis', 15) : '') + ' Pavimentos</b><button class="btn sm" data-p="todos" title="Mostrar todos os pavimentos de novo">' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Todos</button></div>';
 if (!lst.length) {
-html += '<div style="font-size:11px;color:var(--texto-fraco,#5b6b7c)">Este IFC não declara pavimentos (IfcBuildingStorey). Use a ' + (typeof Icones !== 'undefined' ? Icones.get('regua', 15) : '') + ' Planta com o slider de altura.</div>';
+html += '<div style="font-size:11px;color:var(--texto-fraco,#5b6b7c)">Este IFC não declara pavimentos (IfcBuildingStorey) nem partes de obra. Use a ' + (typeof Icones !== 'undefined' ? Icones.get('regua', 15) : '') + ' Planta com o slider de altura.</div>';
 } else {
 var base = null;
 lst.forEach(function (pv) { if (pv.y0 != null && (base == null || pv.y0 < base)) base = pv.y0; });
@@ -14005,7 +14011,7 @@ familia: function (id) { return famReg.lista[id] || null; },
 parametrosProjeto: o.parametrosProjeto || S._paramProjeto || null,
 materiaisProjeto: o.materiaisProjeto || ((window.BimMateriaisUI && BimMateriaisUI.ativo() && BimMateriaisUI.ifcOpts) ? BimMateriaisUI.ifcOpts() : null),
 niveis: o.niveis, projeto: o.projeto, semente: o.semente, autor: o.autor, empresa: o.empresa, versaoApp: o.versaoApp, arquivo: o.arquivo, agora: o.agora,
-fabricacao: !!o.fabricacao });
+fabricacao: !!o.fabricacao, esquema: o.esquema });
 r.ok = true; r.n = n;
 return r;
 });
@@ -15701,8 +15707,10 @@ try {
 var us = S.api.GetLineIDsWithType(mid, IFC_SIUNIT), n = us.size();
 for (var i = 0; i < n; i++) {
 var u; try { u = S.api.GetLine(mid, us.get(i), false); } catch (_) { continue; }
-if (!u || !u.UnitType || u.UnitType.value !== tipo) continue;
-var p = u.Prefix && u.Prefix.value;
+if (!u) continue;
+var si = (window.IfcSaida && IfcSaida.unidadeSI) ? IfcSaida.unidadeSI(u) : { tipo: u.UnitType && u.UnitType.value, prefixo: u.Prefix && u.Prefix.value };
+if (si.tipo !== tipo) continue;
+var p = si.prefixo;
 return p === 'MILLI' ? 0.001 : p === 'CENTI' ? 0.01 : p === 'DECI' ? 0.1 : p === 'KILO' ? 1000 : 1;
 }
 } catch (_) {}
@@ -15801,12 +15809,13 @@ function lerPavimentos(mid) {
 var out = [], st = {};
 try {
 var fLen = unidadePrefixoBase(mid, 'LENGTHUNIT'); if (fLen == null) fLen = 1;
-var ids = S.api.GetLineIDsWithType(mid, IFC_BUILDINGSTOREY), n = ids.size();
-for (var i = 0; i < n; i++) {
-var sid = ids.get(i), ln; try { ln = S.api.GetLine(mid, sid, false); } catch (_) { continue; }
+var ids = [], partes = [IFC_BUILDINGSTOREY].concat(IFC_PARTES_INFRA);
+partes.forEach(function (cod) { var v = S.api.GetLineIDsWithType(mid, cod); for (var j = 0; j < v.size(); j++) ids.push(v.get(j)); });
+for (var i = 0; i < ids.length; i++) {
+var sid = ids[i], ln; try { ln = S.api.GetLine(mid, sid, false); } catch (_) { continue; }
 if (!ln) continue;
 var nome = (ln.Name && ln.Name.value) || (ln.LongName && ln.LongName.value) || ('Pavimento ' + (out.length + 1));
-var reg = { sid: sid, nome: String(nome), elev: null, y0: null, eids: [] };
+var reg = { sid: sid, nome: String(nome), elev: null, y0: null, eids: [], infra: ln.Elevation === undefined };
 var ev = ln.Elevation; if (ev && typeof ev === 'object') ev = ev.value;
 ev = parseFloat(ev); if (!isNaN(ev)) reg.elev = ev * fLen;
 st[sid] = reg; out.push(reg);
@@ -15821,7 +15830,7 @@ var els = Array.isArray(rel.RelatedElements) ? rel.RelatedElements : (rel.Relate
 for (var k2 = 0; k2 < els.length; k2++) { var h2 = els[k2]; if (h2 && h2.value != null) alvo.eids.push(h2.value); }
 }
 } catch (_) { }
-return out;
+return out.filter(function (r0) { return !r0.infra || r0.eids.length; });
 }
 function detectarDisciplina(nome, tipos) {
 var n = String(nome || '').toLowerCase();
@@ -17199,7 +17208,8 @@ try {
 await initApi();
 if (S !== Sm || !S.alive) return;
 var data = new Uint8Array(arrayBuffer);
-mid = S.api.OpenModel(data);
+mid = S.api.OpenModel((window.IfcSaida && IfcSaida.paraLeitor) ? IfcSaida.paraLeitor(data) : data);
+if (mid < 0) throw new Error('o esquema deste IFC não é aceito pelo leitor (aceitos: IFC2x3, IFC4 e IFC 4.3)');
 S.modelID = mid;
 var modelo = { mid: mid, nome: nome || ('Modelo ' + (S.modelos.length + 1)), disciplina: disc || '', alpha: 1, visivel: true, grupo: new THREE.Group(), matCache: {}, transCache: {}, elementos: [], tipos: {}, nEl: 0, nTri: 0 };
 modelo._bytes = data;
@@ -17213,6 +17223,10 @@ modelo.familias = lerTipos(mid);
 modelo.sistemas = lerSistemas(mid);
 var materiais = lerMateriais(mid);
 modelo.pavimentos = lerPavimentos(mid);
+var avLin = (window.IfcSaida && IfcSaida.avisoGeometriaLinear) ? IfcSaida.avisoGeometriaLinear(function (cls) {
+try { return S.api.GetLineIDsWithType(mid, cls === 'IFCLINEARPLACEMENT' ? 388784114 : 1290935644).size(); } catch (_) { return 0; }
+}) : '';
+if (avLin) { modelo.avisoGeometria = avLin; UI0(avLin, 'aviso'); }
 var tmpMat = new THREE.Matrix4();
 var getMat = criarGetMat(modelo);
 var colG = [], colI = [], colVistos = {}, colBytes = 0, colOk = !!(typeof window !== 'undefined' && window.BimCache);
@@ -17343,8 +17357,9 @@ elementos: c.elementos, tipos: c.tipos, nEl: c.nEl, nTri: 0,
 versaoId: c.arquivoId, modeloId: '',
 carimbos: c.carimbos, qto: c.qto, familias: c.familias, sistemas: c.sistemas,
 pavimentos: c.pavimentos, topologia: c.topologia, bitolas: c.bitolas,
-fatorLenCache: c.fatorLen, bytesArquivo: c.bytesArquivo, convertidoEm: c.criadoEm
+fatorLenCache: c.fatorLen, bytesArquivo: c.bytesArquivo, convertidoEm: c.criadoEm, avisoGeometria: c.avisoGeometria || ''
 };
+if (modelo.avisoGeometria) UI0(modelo.avisoGeometria, 'aviso');
 modelo.grupo.userData.mid = mid;
 modelRoot.add(modelo.grupo);
 var getMat = criarGetMat(modelo);
@@ -17426,7 +17441,7 @@ geometrias: mo._coleta.geometrias, instancias: mo._coleta.instancias,
 elementos: mo.elementos, tipos: mo.tipos, carimbos: mo.carimbos, qto: mo.qto,
 familias: mo.familias, sistemas: mo.sistemas, pavimentos: mo.pavimentos,
 topologia: mo.topologia || lerTopologiaRede(mo.mid), bitolas: bitolasDoModelo(mo),
-fatorLen: fatorLen(mo.mid), nEl: mo.elementos.length, nTri: mo.nTri
+fatorLen: fatorLen(mo.mid), avisoGeometria: mo.avisoGeometria || '', nEl: mo.elementos.length, nTri: mo.nTri
 };
 }
 function bitolasDoModelo(mo) {

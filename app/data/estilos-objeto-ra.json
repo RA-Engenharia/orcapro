@@ -332,6 +332,9 @@
    "padraoLinha": "continua",
    "preenchimento": "concreto",
    "disciplina": "estrutural",
+   "ifc": [
+    "IFCBEARING"
+   ],
    "subcategorias": {
     "<Linhas ocultas>": {
      "penaProj": 1,
@@ -1065,6 +1068,9 @@
    "padraoLinha": "continua",
    "preenchimento": "vazio",
    "disciplina": "arquitetura",
+   "ifc": [
+    "IFCMOORINGDEVICE"
+   ],
    "subcategorias": {
     "<Linhas ocultas>": {
      "penaProj": 1,
@@ -1275,6 +1281,13 @@
    "padraoLinha": "continua",
    "preenchimento": "vazio",
    "disciplina": "arquitetura",
+   "ifc": [
+    "IFCPAVEMENT",
+    "IFCCOURSE",
+    "IFCKERB",
+    "IFCRAIL",
+    "IFCTRACKELEMENT"
+   ],
    "subcategorias": {
     "<Linhas ocultas>": {
      "penaProj": 1,
@@ -1457,7 +1470,9 @@
    "disciplina": "estrutural",
    "ifc": [
     "IFCFOOTING",
-    "IFCPILE"
+    "IFCPILE",
+    "IFCDEEPFOUNDATION",
+    "IFCCAISSONFOUNDATION"
    ],
    "subcategorias": {
     "<Linhas ocultas>": {
@@ -1705,6 +1720,10 @@
    "padraoLinha": "continua",
    "preenchimento": "vazio",
    "disciplina": "arquitetura",
+   "ifc": [
+    "IFCSIGN",
+    "IFCSIGNAL"
+   ],
    "subcategorias": {
     "<Linhas ocultas>": {
      "penaProj": 1,
@@ -1980,7 +1999,8 @@
    "preenchimento": "vazio",
    "disciplina": "arquitetura",
    "ifc": [
-    "IFCBUILDINGELEMENTPROXY"
+    "IFCBUILDINGELEMENTPROXY",
+    "IFCBUILTELEMENT"
    ],
    "subcategorias": {
     "<Linhas ocultas>": {
@@ -2684,7 +2704,12 @@
    "disciplina": "arquitetura",
    "ifc": [
     "IFCGEOGRAPHICELEMENT",
-    "IFCSITE"
+    "IFCSITE",
+    "IFCEARTHWORKSFILL",
+    "IFCEARTHWORKSCUT",
+    "IFCEARTHWORKSELEMENT",
+    "IFCREINFORCEDSOIL",
+    "IFCGEOTECHNICALSTRATUM"
    ],
    "subcategorias": {
     "Curvas de nível principais": {
@@ -2864,6 +2889,9 @@
    "padraoLinha": "continua",
    "preenchimento": "solido",
    "disciplina": "estrutural",
+   "ifc": [
+    "IFCTENDON"
+   ],
    "subcategorias": {
     "<Linhas ocultas>": {
      "penaProj": 1,

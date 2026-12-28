@@ -61,6 +61,7 @@
         { nome: "Salvar e sair", comandos: [
           { id: "salvar-modelo", rotulo: "Salvar\nno projeto", icone: "salvar", requer: "modelo", dica: "Guarda o modelo e as edições dentro da obra." },
           { id: "exportar-ifc", emBreve: true, rotulo: "Exportar\nIFC", icone: "exportar", requer: "modelo", pro: true, dica: "Gera um IFC do que está aqui, para abrir em outro programa." },
+          { id: "exportar-ifc4", emBreve: true, rotulo: "Exportar\nIFC4", icone: "exportar", requer: "modelo", pro: true, dica: "Gera um IFC4 do que está aqui, para programas que ainda não abrem o IFC 4.3." },
           { id: "exportar-revit", rotulo: "Enviar ao\nRevit", icone: "revit", requer: "modelo", pro: true, dica: "Manda o orçamento e o avanço para o plugin OrçaPRO dentro do Revit." }
         ] }
       ]
@@ -578,7 +579,8 @@
     /* P2-C — acabamento por ambiente (js/bimacabamento.js; o ambiente é o js/bimambiente.js) */
     "aplicar-ambiente": { emBreve: false, tipo: "alterna", dica: "Clique dentro de um cômodo fechado por paredes: o ambiente nasce (ou é escolhido) e, em Propriedades › Acabamentos, você escolhe piso, contrapiso, rodapé, parede e teto. As quantidades saem da fronteira do ambiente (rodapé sem as portas, parede por face sem os vãos) e as linhas entram no Orçamento do modelo." },
     /* B7 — IFC de saída (js/ifcsaida.js) */
-    "exportar-ifc": { emBreve: false, rotulo: "Exportar IFC\ndo modelado", dica: "Gera um IFC4 com o que foi MODELADO aqui (paredes, lajes, pilares, vigas, coberturas, famílias, portas e janelas com o vão, volumes) com níveis, materiais, quantidades e o código de orçamento — para abrir no Revit e no CYPE. O IFC importado não entra: ele já é um IFC." },
+    "exportar-ifc": { emBreve: false, rotulo: "Exportar IFC 4.3\ndo modelado", dica: "Gera um IFC 4.3 (ISO 16739-1:2024) com o que foi MODELADO aqui (paredes, lajes, pilares, vigas, coberturas, famílias, portas e janelas com o vão, volumes) com níveis, materiais, quantidades e o código de orçamento. Se o programa de destino ainda não abre o 4.3, use Exportar IFC4. O IFC importado não entra: ele já é um IFC." },
+    "exportar-ifc4": { emBreve: false, rotulo: "Exportar IFC4\n(compatível)", dica: "O mesmo arquivo do modelado no esquema IFC4, para programas que ainda não abrem o IFC 4.3." },
     /* EMBREVE (09/10/2026) — os três que saíram do roteiro (js/bimembreveui.js).
        Igualar tipo É o "corresponder propriedades de tipo" da P4: um comando numa
        casa só (o Modificar não leva mais o dele — js/bimprecisao.js FITA). */
@@ -593,7 +595,7 @@
     { id: "arquivo", rotulo: "Arquivo", tipo: "backstage", paineis: [
       { nome: "Projeto", ids: ["novo-projeto", "abrir-opbim", "abrir-ifc", "arquivo-obra", "exemplo"] },
       { nome: "Gerar e importar", ids: ["importar-outros", "gerar-volumetria"] },
-      { nome: "Salvar e enviar", ids: ["salvar-opbim", "salvar-modelo", "exportar-ifc", "exportar-revit"] },
+      { nome: "Salvar e enviar", ids: ["salvar-opbim", "salvar-modelo", "exportar-ifc", "exportar-ifc4", "exportar-revit"] },
       { nome: "Enviar para", ids: ["enviar-sketchup"] }] },
     { id: "arquitetura", rotulo: "Arquitetura", paineis: [
       { nome: "Construir", ids: ["parede", "piso", "porta", "janela", "cobertura", "componente", "acervo", "editor"] },

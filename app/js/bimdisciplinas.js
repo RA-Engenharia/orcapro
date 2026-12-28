@@ -99,7 +99,7 @@
   def(COMUM, [
     /* Arquivo */
     "novo-projeto", "abrir-opbim", "abrir-ifc", "arquivo-obra", "exemplo", "importar-outros", "gerar-volumetria", "p3d",
-    "salvar-opbim", "salvar-modelo", "exportar-ifc", "exportar-revit", "enviar-sketchup", "modelos", "remover-modelos",
+    "salvar-opbim", "salvar-modelo", "exportar-ifc", "exportar-ifc4", "exportar-revit", "enviar-sketchup", "modelos", "remover-modelos",
     /* referência e tipo (todo elemento de qualquer disciplina tem nível, plano e tipo) */
     "niveis", "nivel-atual", "plano-trabalho", "editar-tipo", "combinar", "componente", "acervo", "eixo",
     /* Modificar (js/bimprecisao.js FITA.modificar) */
@@ -205,9 +205,11 @@
   def("infra", ["inf-ilum-abrir"]);
   def("infra", ["inf-sinal-abrir"]);
   /* INF-10 (js/infcontui.js): contenções e taludes */
-  def("infra", ["inf-cont-abrir"]);
+  def("infra", ["inf-cont-abrir", "cont-muro", "cont-cortina", "cont-tirante", "cont-grampeado", "cont-rebaixo"]);
   /* INF-14 (js/infponteui.js): pontes e pontilhões */
   def("infra", ["inf-ponte-abrir"]);
+  /* NATIV (js/terraui.js): terraplenagem */
+  def("infra", ["terra-equip", "terra-aterro", "barragem-terra", "ferrovia-via", "tunel-ferradura"]);
   def(["civil", "estrutura"], ["piso", "editor", "graute", "alv-estrutural", "alv-pecas", "alv-vergas", "alv-cinta", "alv-arrimo", "alv-caderno", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
   /* WOOD FRAME (js/woodframeui.js): sem disciplina declarada ele valia em todas — inofensivo enquanto morava na Folhas (comum); na
      rodada 8 da interface (12/12/2026) foi para a Alvenaria (é sistema de vedação) e a aba Alvenaria passou a aparecer na Hidráulica

@@ -50,7 +50,9 @@
   function fusoDoEpsg(cod) {
     var c = +String(cod || "").replace(/[^0-9]/g, "");
     if (c >= 31978 && c <= 31985) return { fuso: c - 31960, sul: true, nome: "SIRGAS 2000 / UTM " + (c - 31960) + "S" };
-    if (c >= 31972 && c <= 31977) return { fuso: c - 31955, sul: false, nome: "SIRGAS 2000 / UTM " + (c - 31955) + "N" };
+    if (c === 31977) return { fuso: 17, sul: true, nome: "SIRGAS 2000 / UTM 17S" };
+    /* ⚠ norte: 31965 = 11N … 31976 = 22N (registro EPSG). Com 31955 no lugar de 31954, Roraima e Amapá iam para o fuso vizinho (centenas de km). */
+    if (c >= 31965 && c <= 31976) return { fuso: c - 31954, sul: false, nome: "SIRGAS 2000 / UTM " + (c - 31954) + "N" };
     if (c >= 32601 && c <= 32660) return { fuso: c - 32600, sul: false, nome: "WGS 84 / UTM " + (c - 32600) + "N" };
     if (c >= 32701 && c <= 32760) return { fuso: c - 32700, sul: true, nome: "WGS 84 / UTM " + (c - 32700) + "S" };
     return null;

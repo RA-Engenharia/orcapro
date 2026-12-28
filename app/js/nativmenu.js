@@ -154,9 +154,14 @@
     d("contencao", "Contenção e geotecnia", "Muros, taludes e subsolos", "#C7B46A", "infra", [
       m("muros", "Muros e taludes", "Muros de contenção e estabilidade de taludes.", [
         ["Contenção",
-          ["muros", "Muros de contenção", "Gravidade, flexão e gabião", "inf-cont-abrir"],
-          ["taludes", "Estabilidade de taludes", "Fellenius, Bishop e círculo crítico", "inf-cont-abrir"]]]),
-      m("escavacoes", "Escavações e subsolos", "Cortinas, paredes diafragma, solo grampeado, tirantes e rebaixamento.")
+          ["muros", "Muros de contenção", "Gravidade, flexão e gabião: cálculo, armadura, 3D e memorial", "cont-muro"],
+          ["taludes", "Estabilidade de taludes", "Seção no modelo: Fellenius, Bishop e pranchas", "inf-cont-abrir"]]]),
+      m("escavacoes", "Escavações e subsolos", "Cortinas, paredes diafragma, solo grampeado, tirantes e rebaixamento.", [
+        ["Escavações",
+          ["cortina", "Cortina de estacas e parede diafragma", "Em balanço ou com estronca: ficha, armadura, 3D e memorial", "cont-cortina"],
+          ["tirantes", "Cortina atirantada", "Cargas, trecho livre, bulbo, cordoalhas, 3D e memorial", "cont-tirante"],
+          ["grampeado", "Solo grampeado", "Ruptura global com grampos, fases de escavação, 3D e memorial", "cont-grampeado"],
+          ["rebaixamento", "Rebaixamento de lençol", "Ponteiras ou poços: vazão, quantidade, curva, 3D e memorial", "cont-rebaixo"]]])
     ]),
     d("metalica", "Estrutura metálica", "Cálculo, ligações, fabricação e içamento", "#ED7A68", "metalica", [
       m("estrutura", "Estrutura metálica", "Lança e calcula galpões, mezaninos e estruturas de aço (NBR 8800 e 14762).", [
@@ -300,16 +305,25 @@
       m("terreno", "Terreno e terraplenagem", "Topografia, superfícies, volumes de corte e aterro e terreno pelo mapa.", [
         ["Terreno",
           ["topografia", "Topografia", "Terreno sólido", "p11-topo"],
+          ["curvas-dxf", "Levantamento em DXF", "Curvas e pontos cotados viram terreno", "p11-dxf"],
+          ["pontos", "Pontos do levantamento", "Pontos cotados em CSV ou TXT", "p11-csv"],
+          ["landxml", "LandXML", "Importa e exporta superfícies", "inf-sup-xml"],
           ["superficies", "Superfícies", "Curvas e volumes de terra", "inf-sup-abrir"],
           ["mapa", "Terreno pelo mapa", "Relevo da localização", "inf-mapa-abrir"],
           ["plataforma", "Plataformas", "Corte e aterro", "p11-plataforma"],
           ["divisas", "Divisas", "Linhas do lote", "p11-divisa"],
-          ["entorno", "Entorno 3D", "Vizinhança no modelo", "inf-entorno-abrir"]]]),
+          ["cercas", "Cercas", "Mourões e arame sobre o terreno", "p11-cerca"],
+          ["entorno", "Entorno 3D", "Vizinhança no modelo", "inf-entorno-abrir"]],
+        ["Terraplenagem",
+          ["equipamentos", "Equipamentos e prazo", "Frota, fila simulada, prazo e custo, com 3D e memorial", "terra-equip"],
+          ["aterro-mole", "Aterro sobre solo mole", "Recalque, drenos, ruptura e etapas, com 3D e memorial", "terra-aterro"]]]),
       m("vias", "Vias e loteamentos", "Traçado, greide, pavimento, sinalização, iluminação e lotes.", [
         ["Vias e lotes",
           ["curvas", "Eixo e curvas", "Traçado horizontal", "inf-curvas"],
+          ["secao-tipo", "Seção-tipo da via", "Faixas, meio-fio, calçada e camadas", "inf-via-secao"],
           ["greide", "Perfil e greide", "Traçado vertical", "inf-greide"],
           ["corredor", "Corredor viário", "Seção ao longo do eixo", "inf-via-corredor"],
+          ["intersecao", "Interseção", "Cruzamento em T ou cruz", "inf-via-intersecao"],
           ["pavimento", "Pavimentação", "Camadas e tráfego", "inf-pav-abrir"],
           ["sinalizacao", "Sinalização", "Placas e faixas", "inf-sinal-abrir"],
           ["iluminacao", "Iluminação pública", "Postes e níveis de luz", "inf-ilum-abrir"],
@@ -327,8 +341,14 @@
       m("pontes", "Pontes", "Cargas, armadura e sequência de montagem de pontes.", [
         ["Pontes",
           ["ponte", "Pontes", "Cargas, armadura e sequência", "inf-ponte-abrir"]]]),
-      m("barragens", "Barragens", "Barragens de terra e enrocamento."),
-      m("ferrovias", "Ferrovias e túneis", "Traçado, via permanente, escavação e revestimento.")
+      m("barragens", "Barragens", "Barragens de terra: vertedouro, borda livre, percolação, estabilidade e memorial.", [
+        ["Barragens",
+          ["terra", "Barragem de terra", "Cheia, onda, saturação, filtro, estabilidade, 3D e memorial", "barragem-terra"]]]),
+      m("ferrovias", "Ferrovias e túneis", "Via permanente, curvas e trem; escavação e revestimento de túneis.", [
+        ["Ferrovia",
+          ["via", "Via ferroviária", "Superelevação, trem na rampa, trilho, dormente e lastro, 3D e memorial", "ferrovia-via"]],
+        ["Túneis",
+          ["tunel", "Túnel: suporte e revestimento", "Sistema Q ou convergência-confinamento, concreto projetado e tirantes", "tunel-ferradura"]]])
     ]),
     d("orcamento", "Orçamento e obra", "Quantidades, custo e prazo", "#57C28D", "completo", [
       m("orcamento", "Orçamento do modelo", "Quantidades do 3D, composições, preços, insumos e pedido de material.", [

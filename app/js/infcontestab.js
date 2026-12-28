@@ -66,7 +66,7 @@
     var fundo = num(d.fundo, NaN); if (!fin(fundo)) { fundo = null; pend.push("pendente: cota do fundo do modelo (limite inferior dos círculos)."); }
     /* tamanho mínimo do círculo (premissa editável): largura mínima da massa deslizante; padrão max(0,5 m; 5 % de H). Evita "micro-círculos" de poucos centímetros virarem o crítico. */
     var Hm = ymax - ymin, tamMin = num(d.tamanhoMinCirculo, NaN); if (!fin(tamMin) || tamMin < 0) tamMin = Math.max(0.5, 0.05 * (fin(Hm) ? Hm : 0));
-    return { P: P, trinca: d.trinca === "auto" ? "auto" : Math.max(0, num(d.trinca, 0)), trincaAgua: !!d.trincaAgua, tamMin: tamMin, camadas: cam, modoAgua: modoAgua, Wp: Wp, ru: ru, sobrecarga: sob, blocos: blocos, fundo: fundo, ymin: ymin, ymax: ymax, pendencias: pend, ok: pend.length === 0 };
+    return { P: P, trinca: d.trinca === "auto" ? "auto" : Math.max(0, num(d.trinca, 0)), trincaAgua: !!d.trincaAgua, saidaMax: num(d.saidaMax, null), tamMin: tamMin, camadas: cam, modoAgua: modoAgua, Wp: Wp, ru: ru, sobrecarga: sob, blocos: blocos, fundo: fundo, ymin: ymin, ymax: ymax, pendencias: pend, ok: pend.length === 0 };
   }
   function camadaEm(M, y) {
     var cs = M.camadas, i, n = cs.length; if (!n) return null;
@@ -163,6 +163,8 @@
     var ya = tr.a[1], yb2 = tr.b[1], dir = ya >= yb2 ? 1 : -1, tri = null;
     /* ⚠ centro ABAIXO de uma das saídas: o pedaço da massa acima do centro teria de entrar no terreno para girar. No pé é sempre impossível; no topo só vale se o trecho vertical couber na trinca */
     if (yc < Math.min(ya, yb2) - 1e-6) return { ok: false, motivo: "o centro fica abaixo da saída do círculo" };
+    /* solo grampeado: superfície que sai pela face ACIMA da cota dada teria de rasgar o paramento pronto (ver js/contgrampo.js) */
+    if (M.saidaMax != null && Math.min(ya, yb2) > M.saidaMax + 1e-6) return { ok: false, motivo: "o círculo sai acima da cota permitida" };
     var xT = dir > 0 ? xa : xb, zt = M.trinca ? Math.min(trincaMax(M, xT), Math.abs(ya - yb2) / 2) : 0;
     if (zt > 0.01) {
       var xc2 = cortarNaTrinca(M, xc, yc, R, xT, dir > 0 ? xb : xa, zt);
@@ -223,13 +225,14 @@
     var f = den > 1e-9 ? num_ / den : null; return f != null && fin(f) && f > 0 ? f : null;   /* N' = max(0, …): a água não "puxa" a fatia para cima; FS ≤ 0 é rejeitado (como no Bishop) */
   }
   /* ref (opcional, solo grampeado): { T: momento resistente dos reforços ÷ R, tv: componente vertical por fatia }.
-     Método "passivo": a força do reforço é mobilizada junto com o solo (entra no numerador e é dividida pelo FS). Sem ref, a conta é a de sempre. */
+     A força do reforço já chega ADMISSÍVEL (dividida pelo FS do material e do arrancamento) e é descontada do esforço que desliza; só o solo é dividido pelo FS global.
+     ⚠ é o método das tensões admissíveis do FHWA (NHI-17-068). Até 27/12/2026 a força também era dividida pelo FS global: segurança contada duas vezes, FS uns 15% menor. Sem ref, a conta é a de sempre. */
   function fsBishop(sl, info, ref) {
     var den = 0, i; for (i = 0; i < sl.length; i++) den += sl[i].W * sl[i].sinA + (sl[i].tw || 0); if (den <= 1e-9) return null;
+    if (ref) { den -= ref.T; if (den <= 1e-9) return 999; }   /* os reforços seguram a massa inteira sozinhos: não é "sem resultado" */
     var fs = fsFellenius(sl); if (fs == null || !fin(fs) || fs <= 0) fs = 1;
     for (var it = 0; it < 80; it++) {
-      var nu = 0; for (i = 0; i < sl.length; i++) { var s = sl[i], ma = s.cosA + s.sinA * s.tanPhi / fs; if (ma < 0.2) { if (info) info.mAlfa = true; return null; } nu += (s.c * s.b + (s.W - s.u * s.b + (ref ? ref.tv[i] / fs : 0)) * s.tanPhi) / ma; }
-      if (ref) nu += ref.T;
+      var nu = 0; for (i = 0; i < sl.length; i++) { var s = sl[i], ma = s.cosA + s.sinA * s.tanPhi / fs; if (ma < 0.2) { if (info) info.mAlfa = true; return null; } nu += (s.c * s.b + (s.W - s.u * s.b + (ref ? ref.tv[i] : 0)) * s.tanPhi) / ma; }
       var nv = nu / den; if (!fin(nv) || nv <= 0) return null; if (Math.abs(nv - fs) < 1e-8) return nv; fs = nv;
     }
     return fs;
@@ -353,7 +356,13 @@
     if (r.trinca) { if (Math.abs(r.trinca.x - r.xa) < Math.abs(r.trinca.x - r.xb)) p.unshift([r.trinca.x, r.trinca.topo]); else p.push([r.trinca.x, r.trinca.topo]); }
     return p;
   }
-  var InfContEstab = { VERSAO: 1, modelo: modelo, fatiar: fatiar, fs: fs, fsFellenius: fsFellenius, fsBishop: fsBishop, buscar: buscar, fsCirculo: fsCirculo, superficie: superficie, trincaMax: trincaMax, perfilDe: perfilDe, yEm: yEm, camadaEm: camadaEm, dentroConv: dentroConv, GAMMA_AGUA: GW };
+  /* a escolha da trinca nas ferramentas de cálculo ("" = automática e seca, "agua", "nao") e a frase do memorial: uma só para todas */
+  function opcaoTrinca(op) { return { trinca: op === "nao" ? null : "auto", trincaAgua: op === "agua" }; }
+  function textoTrinca(op, r) {
+    if (op === "nao") return "desligada pelo projetista: em solo coesivo e corte íngreme o FS sai maior que o real";
+    var t = r && r.trinca; return "onde o empuxo ativo seria tração (2c'/(γ·√Ka)), " + (op === "agua" ? "cheia d'água" : "seca") + (t ? ": " + t.z.toFixed(2).replace(".", ",") + " m no círculo crítico" : ": o círculo crítico não tem trinca");
+  }
+  var InfContEstab = { VERSAO: 1, modelo: modelo, fatiar: fatiar, fs: fs, fsFellenius: fsFellenius, fsBishop: fsBishop, buscar: buscar, fsCirculo: fsCirculo, superficie: superficie, trincaMax: trincaMax, opcaoTrinca: opcaoTrinca, textoTrinca: textoTrinca, perfilDe: perfilDe, yEm: yEm, camadaEm: camadaEm, dentroConv: dentroConv, GAMMA_AGUA: GW };
   global.InfContEstab = InfContEstab;
   if (typeof module !== "undefined" && module.exports) module.exports = InfContEstab;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

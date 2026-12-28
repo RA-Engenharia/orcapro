@@ -353,6 +353,7 @@
       topologia: topologiaParaDisco(d.topologia),
       bitolas: mapaSimples(d.bitolas),
       fatorLen: num(d.fatorLen) || 1,
+      avisoGeometria: txt(d.avisoGeometria),   /* IFC 4.3 com peças ao longo do eixo da via: o aviso tem de voltar com o modelo restaurado */
       nEl: num(d.nEl) || els.length,
       nTri: num(d.nTri)
     };
@@ -433,7 +434,7 @@
         pavimentos: reg.pavimentos || [], topologia: topologiaParaCena(reg.topologia, m),
         bitolas: reg.bitolas || {}, fatorLen: num(reg.fatorLen) || 1,
         origem: reg.origem, nEl: num(reg.nEl), nTri: num(reg.nTri),
-        bytesArquivo: num(reg.bytesArquivo), criadoEm: reg.criadoEm
+        bytesArquivo: num(reg.bytesArquivo), criadoEm: reg.criadoEm, avisoGeometria: txt(reg.avisoGeometria)
       }
     };
   }

@@ -252,7 +252,13 @@ var TIPOS = {
   IFCDOOR: 'Porta', IFCWINDOW: 'Janela', IFCROOF: 'Cobertura', IFCSTAIR: 'Escada', IFCSTAIRFLIGHT: 'Lance de escada',
   IFCRAILING: 'Guarda-corpo', IFCFURNISHINGELEMENT: 'Mobiliário', IFCPLATE: 'Chapa', IFCMEMBER: 'Perfil/Montante',
   IFCFLOWTERMINAL: 'Louça/terminal', IFCFLOWSEGMENT: 'Tubo/duto', IFCFLOWFITTING: 'Conexão', IFCBUILDINGELEMENTPROXY: 'Elemento genérico',
-  IFCCOVERING: 'Revestimento', IFCSPACE: 'Ambiente', IFCFOOTING: 'Fundação', IFCPILE: 'Estaca', IFCCURTAINWALL: 'Fachada cortina'
+  IFCCOVERING: 'Revestimento', IFCSPACE: 'Ambiente', IFCFOOTING: 'Fundação', IFCPILE: 'Estaca', IFCCURTAINWALL: 'Fachada cortina',
+  /* IFC 4.3: o que veio com a infraestrutura */
+  IFCBUILTELEMENT: 'Elemento construído', IFCPAVEMENT: 'Pavimento de via', IFCCOURSE: 'Camada de pavimento', IFCKERB: 'Meio-fio',
+  IFCRAIL: 'Trilho', IFCTRACKELEMENT: 'Elemento de via férrea', IFCBEARING: 'Aparelho de apoio', IFCEARTHWORKSFILL: 'Aterro',
+  IFCEARTHWORKSCUT: 'Corte', IFCEARTHWORKSELEMENT: 'Terraplenagem', IFCREINFORCEDSOIL: 'Solo reforçado', IFCSIGN: 'Placa de sinalização',
+  IFCSIGNAL: 'Sinal', IFCDEEPFOUNDATION: 'Fundação profunda', IFCCAISSONFOUNDATION: 'Tubulão/caixão', IFCGEOTECHNICALSTRATUM: 'Camada do subsolo',
+  IFCGEOGRAPHICELEMENT: 'Terreno', IFCMOORINGDEVICE: 'Amarração', IFCTENDON: 'Cabo de protensão'
 };
 
 // Códigos de tipo IFC p/ ler os carimbos do exportador pyRevit (OrcaPRO_Etapa/OrcaPRO_CodOrc)
@@ -265,6 +271,9 @@ var IFC_SIUNIT = 448429030;
 // IfcBuildingStorey + IfcRelContainedInSpatialStructure — p/ a ferramenta 🏢 Pavimentos
 // (códigos conferidos no vendor bim/vendor/web-ifc-api.js, estáveis no schema)
 var IFC_BUILDINGSTOREY = 3124254112, IFC_RELCONTAINEDINSPATIALSTRUCTURE = 3242617779;
+/* IFC 4.3: ponte, rodovia, ferrovia e porto não têm "andar" — as peças ficam em PARTES da obra (tabuleiro, pista, cais…).
+   IfcBridgePart, IfcRoadPart, IfcRailwayPart, IfcMarinePart, IfcFacilityPartCommon e IfcFacilityPart (códigos do vendor). */
+var IFC_PARTES_INFRA = [963979645, 550521510, 1891881377, 976884017, 4228831410, 1310830890];
 // v1.1.82 — família/tipo (IfcRelDefinesByType) + propriedades completas (todos os psets):
 // códigos conferidos no vendor (web-ifc-api.js): RELDEFINESBYTYPE 10025, PROPERTYSET 10063,
 // ELEMENTQUANTITY 10091, ENUMERATED/LIST/BOUNDED/COMPLEX p/ o painel não descartar nada.
@@ -13706,7 +13715,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var lst = pavLista();
     var html = '<div style="display:flex;justify-content:space-between;align-items:center"><b>' + (typeof Icones !== 'undefined' ? Icones.get('niveis', 15) : '') + ' Pavimentos</b><button class="btn sm" data-p="todos" title="Mostrar todos os pavimentos de novo">' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Todos</button></div>';
     if (!lst.length) {
-      html += '<div style="font-size:11px;color:var(--texto-fraco,#5b6b7c)">Este IFC não declara pavimentos (IfcBuildingStorey). Use a ' + (typeof Icones !== 'undefined' ? Icones.get('regua', 15) : '') + ' Planta com o slider de altura.</div>';
+      html += '<div style="font-size:11px;color:var(--texto-fraco,#5b6b7c)">Este IFC não declara pavimentos (IfcBuildingStorey) nem partes de obra. Use a ' + (typeof Icones !== 'undefined' ? Icones.get('regua', 15) : '') + ' Planta com o slider de altura.</div>';
     } else {
       var base = null;
       lst.forEach(function (pv) { if (pv.y0 != null && (base == null || pv.y0 < base)) base = pv.y0; });
@@ -18173,7 +18182,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var el = e.target.closest('[data-vol]'); if (!el) return;
     var par = {}; par[el.getAttribute('data-vol')] = el.value; S._volParametros(par);
   });
-  /* exporta o modelado em IFC4 (js/ifcsaida.js). Volume pendente de CSG espera o CSG. */
+  /* exporta o modelado em IFC4 ou IFC 4.3 (o.esquema) (js/ifcsaida.js). Volume pendente de CSG espera o CSG. */
   S._ifcSaida = function (o) {
     o = o || {};
     if (typeof IfcSaida === 'undefined') return Promise.resolve({ ok: false, erro: 'o escritor de IFC (js/ifcsaida.js) não carregou' });
@@ -18196,7 +18205,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* MATERIAIS (js/bimmateriaisui.js): nome, cor e transparência do material do projeto de cada peça */
         materiaisProjeto: o.materiaisProjeto || ((window.BimMateriaisUI && BimMateriaisUI.ativo() && BimMateriaisUI.ifcOpts) ? BimMateriaisUI.ifcOpts() : null),
         niveis: o.niveis, projeto: o.projeto, semente: o.semente, autor: o.autor, empresa: o.empresa, versaoApp: o.versaoApp, arquivo: o.arquivo, agora: o.agora,
-        fabricacao: !!o.fabricacao });   /* METÁLICA: o IFC de fabricação (conjuntos em IfcElementAssembly) */
+        fabricacao: !!o.fabricacao, esquema: o.esquema });   /* METÁLICA: o IFC de fabricação (conjuntos em IfcElementAssembly) */
       r.ok = true; r.n = n;
       return r;
     });
@@ -20343,8 +20352,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var us = S.api.GetLineIDsWithType(mid, IFC_SIUNIT), n = us.size();
       for (var i = 0; i < n; i++) {
         var u; try { u = S.api.GetLine(mid, us.get(i), false); } catch (_) { continue; }
-        if (!u || !u.UnitType || u.UnitType.value !== tipo) continue;
-        var p = u.Prefix && u.Prefix.value;
+        if (!u) continue;
+        /* o IFC 4.3 chega deslocado do leitor: ver IfcSaida.unidadeSI */
+        var si = (window.IfcSaida && IfcSaida.unidadeSI) ? IfcSaida.unidadeSI(u) : { tipo: u.UnitType && u.UnitType.value, prefixo: u.Prefix && u.Prefix.value };
+        if (si.tipo !== tipo) continue;
+        var p = si.prefixo;
         return p === 'MILLI' ? 0.001 : p === 'CENTI' ? 0.01 : p === 'DECI' ? 0.1 : p === 'KILO' ? 1000 : 1;
       }
     } catch (_) {}
@@ -20495,12 +20507,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var out = [], st = {};
     try {
       var fLen = unidadePrefixoBase(mid, 'LENGTHUNIT'); if (fLen == null) fLen = 1;
-      var ids = S.api.GetLineIDsWithType(mid, IFC_BUILDINGSTOREY), n = ids.size();
-      for (var i = 0; i < n; i++) {
-        var sid = ids.get(i), ln; try { ln = S.api.GetLine(mid, sid, false); } catch (_) { continue; }
+      var ids = [], partes = [IFC_BUILDINGSTOREY].concat(IFC_PARTES_INFRA);
+      partes.forEach(function (cod) { var v = S.api.GetLineIDsWithType(mid, cod); for (var j = 0; j < v.size(); j++) ids.push(v.get(j)); });
+      for (var i = 0; i < ids.length; i++) {
+        var sid = ids[i], ln; try { ln = S.api.GetLine(mid, sid, false); } catch (_) { continue; }
         if (!ln) continue;
         var nome = (ln.Name && ln.Name.value) || (ln.LongName && ln.LongName.value) || ('Pavimento ' + (out.length + 1));
-        var reg = { sid: sid, nome: String(nome), elev: null, y0: null, eids: [] };
+        var reg = { sid: sid, nome: String(nome), elev: null, y0: null, eids: [], infra: ln.Elevation === undefined };
         var ev = ln.Elevation; if (ev && typeof ev === 'object') ev = ev.value;
         ev = parseFloat(ev); if (!isNaN(ev)) reg.elev = ev * fLen;
         st[sid] = reg; out.push(reg);
@@ -20515,7 +20528,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         for (var k2 = 0; k2 < els.length; k2++) { var h2 = els[k2]; if (h2 && h2.value != null) alvo.eids.push(h2.value); }
       }
     } catch (_) { /* pavimento é bônus; nunca impede o modelo de abrir */ }
-    return out;
+    return out.filter(function (r0) { return !r0.infra || r0.eids.length; });   /* parte de infraestrutura vazia não vira "andar" na lista */
   }
 
   // ---------- MULTI-IFC: cada arquivo vira um MODELO independente (disciplina + transparência próprias) ----------
@@ -22375,7 +22388,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       await initApi();
       if (S !== Sm || !S.alive) return; // o mundo pode ter mudado durante o await (ctx-lost + remount)
       var data = new Uint8Array(arrayBuffer);
-      mid = S.api.OpenModel(data);
+      /* IFC 4.3 (ISO 16739-1:2024): o leitor só conhece o nome curto do esquema — ver IfcSaida.paraLeitor */
+      mid = S.api.OpenModel((window.IfcSaida && IfcSaida.paraLeitor) ? IfcSaida.paraLeitor(data) : data);
+      if (mid < 0) throw new Error('o esquema deste IFC não é aceito pelo leitor (aceitos: IFC2x3, IFC4 e IFC 4.3)');
       S.modelID = mid; // compat: "modelo corrente" = último carregado
       var modelo = { mid: mid, nome: nome || ('Modelo ' + (S.modelos.length + 1)), disciplina: disc || '', alpha: 1, visivel: true, grupo: new THREE.Group(), matCache: {}, transCache: {}, elementos: [], tipos: {}, nEl: 0, nTri: 0 };
       modelo._bytes = data; // v1.1.85: guarda os bytes do IFC p/ o ☁️ Compartilhar na nuvem (RA/RV)
@@ -22396,6 +22411,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       modelo.sistemas = lerSistemas(mid); // v1.1.98: SISTEMA por elemento (IfcSystem) → cor por sistema hidrossanitário
       var materiais = lerMateriais(mid); // material da peça (ou do tipo dela) → peso por volume (js/bimpeso.js)
       modelo.pavimentos = lerPavimentos(mid); // 🏢 (y0 real preenchido depois, pelo AABB dos membros)
+      /* IFC 4.3 com peças ao longo do eixo da via: o leitor as põe no lugar errado — ver IfcSaida.avisoGeometriaLinear */
+      var avLin = (window.IfcSaida && IfcSaida.avisoGeometriaLinear) ? IfcSaida.avisoGeometriaLinear(function (cls) {
+        try { return S.api.GetLineIDsWithType(mid, cls === 'IFCLINEARPLACEMENT' ? 388784114 : 1290935644).size(); } catch (_) { return 0; }
+      }) : '';
+      if (avLin) { modelo.avisoGeometria = avLin; UI0(avLin, 'aviso'); }
       var tmpMat = new THREE.Matrix4();
       var getMat = criarGetMat(modelo);
       /* B1: a coleta para o cache anda junto com a montagem — os dados so
@@ -22602,8 +22622,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
          restaurado continua tendo etapa, quantitativo, familia e pavimento */
       carimbos: c.carimbos, qto: c.qto, familias: c.familias, sistemas: c.sistemas,
       pavimentos: c.pavimentos, topologia: c.topologia, bitolas: c.bitolas,
-      fatorLenCache: c.fatorLen, bytesArquivo: c.bytesArquivo, convertidoEm: c.criadoEm
+      fatorLenCache: c.fatorLen, bytesArquivo: c.bytesArquivo, convertidoEm: c.criadoEm, avisoGeometria: c.avisoGeometria || ''
     };
+    if (modelo.avisoGeometria) UI0(modelo.avisoGeometria, 'aviso');
     modelo.grupo.userData.mid = mid;
     modelRoot.add(modelo.grupo);
 
@@ -22706,7 +22727,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       elementos: mo.elementos, tipos: mo.tipos, carimbos: mo.carimbos, qto: mo.qto,
       familias: mo.familias, sistemas: mo.sistemas, pavimentos: mo.pavimentos,
       topologia: mo.topologia || lerTopologiaRede(mo.mid), bitolas: bitolasDoModelo(mo),
-      fatorLen: fatorLen(mo.mid), nEl: mo.elementos.length, nTri: mo.nTri
+      fatorLen: fatorLen(mo.mid), avisoGeometria: mo.avisoGeometria || '', nEl: mo.elementos.length, nTri: mo.nTri
     };
   }
   /* bitola por peca: so existe via WASM, e sem ela o modelo restaurado perde a

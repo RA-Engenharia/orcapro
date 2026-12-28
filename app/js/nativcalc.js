@@ -14,7 +14,7 @@
 (function (global) {
   "use strict";
 
-  var COR = { verde: "#1f9d55", laranja: "#e67e22", vermelho: "#d93025", cinza: "#8a8f98" };
+  var COR = { verde: "#1f9d55", laranja: "#b45309", vermelho: "#d93025", cinza: "#66707b" };
   var TEXTO = { verde: "Atende", laranja: "Atende com ressalva ou pendência", vermelho: "Não atende", cinza: "Sem cálculo" };
   var ROTULO = "Cálculo de apoio — o engenheiro responsável confere e assina (ART)";
 

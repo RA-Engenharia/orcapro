@@ -63,7 +63,8 @@ return c.setHSL((1 - Math.min(1, f)) * 0.6, 0.85, 0.5);
 }
 function pressaoMalha(p, sigmaRef, y) {
 const nx = p.vals ? p.nx : 40, nz = p.vals ? p.nz : 40, pos = [], col = [], idx = [], alt = (p.vals ? Math.max(0.35, Math.max(p.A, p.B) * 0.12) : 0.35) / Math.max(sigmaRef, 1e-6);
-const poe = (x, yy, z, c) => { pos.push(x, yy, z); col.push(c.r, c.g, c.b); return pos.length / 3 - 1; };
+const ox = p.x0 || 0;
+const poe = (x, yy, z, c) => { pos.push(x + ox, yy, z); col.push(c.r, c.g, c.b); return pos.length / 3 - 1; };
 const no = (x, z) => p.vals[Math.round((z + p.B / 2) / p.B * nz) * (nx + 1) + Math.round((x + p.A / 2) / p.A * nx)];
 const sig = (x, z) => Math.max(0, p.vals ? no(x, z) : p.a + p.b * x + p.c * z);
 const pt = (i, k) => [-p.A / 2 + p.A * i / nx, -p.B / 2 + p.B * k / nz];
@@ -75,8 +76,8 @@ const [x0, z0] = lista[i - 1], [x1, z1] = lista[i], s0 = sig(x0, z0), s1 = sig(x
 const a = poe(x0, y, z0, c0), b = poe(x0, y - s0 * alt, z0, c0), c = poe(x1, y, z1, c1), d = poe(x1, y - s1 * alt, z1, c1); idx.push(a, b, c, c, b, d);
 }
 };
-const lado = (f) => Array.from({ length: nx + 1 }, (_, i) => f(i));
-saia(lado(i => pt(i, 0))); saia(lado(i => pt(i, nz))); saia(lado(i => pt(0, i))); saia(lado(i => pt(nx, i)));
+const lado = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i));
+saia(lado(nx, i => pt(i, 0))); saia(lado(nx, i => pt(i, nz))); saia(lado(nz, i => pt(0, i))); saia(lado(nz, i => pt(nx, i)));
 const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
 return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
 }
@@ -122,7 +123,7 @@ const lastroMat = new THREE.MeshStandardMaterial({ color: 0xb8a988, roughness: 1
 const acoMat = new THREE.MeshStandardMaterial({ color: 0x8a4b38, roughness: 0.42, metalness: 0.85 });
 const aco2Mat = new THREE.MeshStandardMaterial({ color: 0x55606b, roughness: 0.4, metalness: 0.9 });
 for (const s of cena.solidos || []) {
-const grupo = s.grupo === 'lastro' ? g.lastro : (s.grupo === 'pilar' ? g.pilar : (s.grupo === 'solo' ? g.solo : g.concreto));
+const grupo = s.grupo === 'lastro' ? g.lastro : (s.grupo === 'pilar' ? g.pilar : (s.grupo === 'solo' ? g.solo : (s.grupo === 'pressao' ? g.pressao : g.concreto)));
 const geo = solidoGeo(s), mesh = new THREE.Mesh(geo, s.cor ? new THREE.MeshStandardMaterial({ color: new THREE.Color(s.cor), roughness: 1, envMapIntensity: 0.3, transparent: s.opacidade < 1, opacity: s.opacidade || 1, depthWrite: !(s.opacidade < 1) }) : (s.grupo === 'lastro' ? lastroMat : concMat));
 mesh.receiveShadow = true; grupo.add(mesh);
 grupo.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: 0x4a5158, transparent: true, opacity: 0.55 })));

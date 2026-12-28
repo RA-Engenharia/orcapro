@@ -359,6 +359,8 @@
       if (global.InfIlumUI) global.InfIlumUI.registrar(reg, self);   /* INF-11: Iluminação viária (js/infilumui.js) */
       if (global.InfSinalUI) global.InfSinalUI.registrar(reg, self);   /* INF-12: Sinalização viária (js/infsinalui.js) */
       if (global.InfContUI) global.InfContUI.registrar(reg, self);   /* INF-10: Contenções e taludes (js/infcontui.js) */
+      if (global.ContUI) global.ContUI.registrar(reg);   /* NATIV: muros de contenção no padrão único (js/contui.js) */
+      if (global.TerraUI) global.TerraUI.registrar(reg);   /* NATIV: equipamentos de terraplenagem e aterro sobre solo mole (js/terraui.js) */
       if (global.InfTanqueUI) global.InfTanqueUI.registrar(reg, self);   /* INF-TANQUE: Tanque escavado / lago (js/inftanqueui.js) */
       if (global.InfLoteUI) global.InfLoteUI.registrar(reg, self);   /* INF-5: Loteamento (js/inflotesui.js) */
       if (global.BimEstrutUI) global.BimEstrutUI.registrar(reg, self);   /* P9 — GANCHO: Rampa, Escada em U, Treliça (js/bimestrutui.js) */

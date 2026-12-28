@@ -14482,6 +14482,7 @@ return true;
 };
 });
 reg["exportar-ifc"] = function () { self._ifcSaidaExportar(); return true; };
+reg["exportar-ifc4"] = function () { self._ifcSaidaExportar("IFC4"); return true; };
 reg["enviar-sketchup"] = function () { self._enviarSketchUp(); return true; };
 reg["corte-2d"] = function () {
 var st = self._bimVxEst(), pid = Bim2D && Bim2D.ehVista2d(st.ativa) && /^d2p-/.test(st.ativa) ? st.ativa : self._d2PlantaPadrao();
@@ -17484,21 +17485,21 @@ if (vhid.length) extras["hid-vistas.json"] = { versao: 1, vistas: JSON.parse(JSO
 var obra = obraM !== "geral" ? Store.obter(eid(), "obras", obraM) : null;
 return { proj: { nome: (obra && obra.nome) || "Projeto OrçaPRO", modelo: { edicao: ops, niveis: niveis, desenho2d: d2, malhas: optsMalha, disciplinas: fontes.map(function (x) { return { nome: x.nome, disciplina: x.disciplina }; }) }, familias: familias, ifcs: ifcs, malhas: malhas, extras: extras }, semFonte: semFonte };
 },
-_ifcSaidaExportar: function () {
-var self = this, b = window.BIM;
+_ifcSaidaExportar: function (esquema) {
+var self = this, b = window.BIM, esq = esquema === "IFC4" ? "IFC4" : "IFC4X3", nomeEsq = esq === "IFC4" ? "IFC4" : "IFC 4.3";
 if (!(window.BimPrevia && BimPrevia.modelador())) { UI.toast("A exportação do modelado em IFC está na prévia do modelador (?previa=modelador).", "aviso"); return; }
 if (!b || !b.ifcSaida) { UI.toast("Abra o BIM primeiro.", "aviso"); return; }
 var obra = this._bimSel ? Store.obter(eid(), "obras", this._bimSel) : null, meta = this._opMeta();
 var nome = (obra && obra.nome) || "Projeto OrçaPRO";
 var arq = (window.OpFormato ? OpFormato.nomeSeguro(nome) : nome.replace(/[^\w.-]+/g, "-")) + "-modelado.ifc";
 b.ifcSaida({ niveis: this._nivLer().map(function (n) { return { id: n.id, nome: n.nome, elevacao: Number(n.elevacao) }; }), projeto: nome, semente: "obra:" + (this._bimSel || "geral"),
-autor: meta.autor, versaoApp: (typeof CONFIG !== "undefined" && CONFIG.versao) || "", arquivo: arq }).then(function (r) {
+autor: meta.autor, versaoApp: (typeof CONFIG !== "undefined" && CONFIG.versao) || "", arquivo: arq, esquema: esq }).then(function (r) {
 if (!r || !r.ok) { UI.toast("Não exportei o IFC: " + ((r && r.erro) || "erro desconhecido") + ".", "aviso", 7000); return; }
 self._ifcSaidaUltimo = { nome: arq, texto: r.texto, resumo: r.resumo };
 if (!self._opBaixar(arq, r.texto, "application/x-step")) return;
 var pe = r.resumo.porEntidade, NOMES = { IFCWALL: "parede", IFCSLAB: "laje", IFCCOLUMN: "pilar", IFCBEAM: "viga", IFCROOF: "cobertura", IFCDOOR: "porta", IFCWINDOW: "janela", IFCBUILDINGELEMENTPROXY: "outro elemento" };
 var partes = Object.keys(NOMES).filter(function (k) { return pe[k]; }).map(function (k) { return pe[k] + " " + NOMES[k] + (pe[k] > 1 ? "s" : ""); });
-UI.toast("IFC4 gerado: " + partes.join(", ") + " em " + r.resumo.niveis.length + " nível(is)." + (r.resumo.avisos.length ? " Atenção: " + r.resumo.avisos.join("; ") + "." : ""), r.resumo.avisos.length ? "aviso" : "ok", 9000);
+UI.toast(nomeEsq + " gerado: " + partes.join(", ") + " em " + r.resumo.niveis.length + " nível(is)." + (r.resumo.avisos.length ? " Atenção: " + r.resumo.avisos.join("; ") + "." : ""), r.resumo.avisos.length ? "aviso" : "ok", 9000);
 }, function (e) { UI.toast("Não exportei o IFC: " + (e && e.message ? e.message : e), "erro"); });
 },
 _enviarSketchUp: function () {
@@ -93522,5 +93523,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=1113ad926e"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=51da08433e","modulo":true},{"src":"js/bim-pacote.js?v=2ac17105cc","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=93f4dbedae"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=ed9adf46d0"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=2500a07d11","modulo":true},{"src":"js/bim-pacote.js?v=5284031998","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=93f4dbedae"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map
