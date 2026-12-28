@@ -194,6 +194,9 @@
   /* F4 da noite de 01/12/2026: o nome da prumada é UM só em todo o sistema (js/hidprumadas.js). O nome que o usuário deu passa por cima do automático
      (colunas de AF, ix.tq) e ix.prum leva o nome das prumadas que o cálculo não nomeia (AQ, TV, AP). Sem o motor, fica o nome de sempre. */
   function nomesPrumadas(modelo, colunas, ix) { try { var HP = dep("HidPrumadas", "./hidprumadas.js"); if (HP && HP.aplicarNomes) HP.aplicarNomes(modelo && modelo.estado, colunas, ix); } catch (eN) { /* nome automático */ } }
+  /* a coluna que muda de DN no caminho leva os dois no balão, de cima para baixo ("ø50/40"), igual em todas as folhas; null = um DN só */
+  function dnsColuna(ix, id) { var f = ix && ix.faixas && ix.faixas[id], HP = f && dep("HidPrumadas", "./hidprumadas.js"); return HP && HP.textoFaixas ? HP.textoFaixas(f) : null; }
+  function mudaDN(ix) { return !!(ix && ix.faixas && Object.keys(ix.faixas).length); }
   function BI() { return dep("BimInst", "./biminst.js"); }
   function CAT() { return dep("HidCatalogo", "./hidcatalogo.js"); }
   /* PADRÃO DE APRESENTAÇÃO DE INSTALAÇÕES (js/biminstpadrao.js): cor, pena e traço de cada sistema; legenda e rótulo */
@@ -550,6 +553,7 @@
         /* ⚠ O SUB-RAMAL É DA FOLHA DO CÔMODO (27/12/2026, planta 1:50 de um banheiro: cinco balões de 12 mm para um cômodo de 2 x 3 m, dois deles sem chegar à descida deles). A mesma regra do
            isométrico geral: na planta do pavimento só a COLUNA leva balão; o SR-n sai na planta ampliada, com a altura e a peça que ele alimenta. Sem a folha do cômodo, ele continua aqui */
         if (o.semSub && /^SR-/.test(nome) && o.semSub(t.p1)) return;
+        var fxC = nome ? dnsColuna(ix, t.id) : null; if (fxC && partes[0]) partes[0] = partes[0].replace(/\d+/, fxC);
         var sPr = (nome ? nome + "  " : "") + partes.join("  ");
         if (pend.some(function (q) { return (q.tipo === "dn" || q.tipo === "coluna") && (q.sPr || q.s) === sPr && q.anchors && q.anchors[0] && Math.hypot(q.anchors[0][0] - a[0], q.anchors[0][1] - a[1]) < 30; })) return;   /* 05/12/2026: o mesmo rótulo a menos de 30 mm não repete */
         /* a COLUNA nomeada sai no balão da referência (nome / øDN); a subida sem nome segue no texto corrido */
@@ -1714,9 +1718,12 @@
     return f;
   }
   /* o rótulo da peça na planta ("CS 100x100x50mm") — o do padrão (js/biminstnivel.js rotuloPeca) */
-  function rotuloPecaPlanta(rede, alvo) {
+  function rotuloPecaPlanta(rede, alvo, curto) {
     var k = null, NV = NIV(); arr(rede.pecas).forEach(function (p) { if (p.id === alvo) k = p; });
-    return k && NV && NV.rotuloPeca ? NV.rotuloPeca(k) : null;
+    var s = k && NV && NV.rotuloPeca ? NV.rotuloPeca(k) : null, nm = k ? txt(k.nome).trim() : "";
+    /* ⚠ A CAIXA TEM O MESMO NOME EM TODAS AS FOLHAS (28/12/2026): a planta escrevia três vezes "CI 300mm" e o corte, o detalhe e a rede externa "CI-01", "CI-02", "CI-03": não dava para achar na
+       planta a caixa do detalhe. Com nome no modelo, ele entra no lugar da sigla ("CI-01 300mm"); no isométrico geral, estreito, só o nome (curto) */
+    return s && nm && /^caixa_(inspecao|gordura|passagem)/.test(txt(k.peca)) ? (!/^\S+-\d+$/.test(nm) ? s : curto ? nm : s.replace(/^\S+/, nm)) : s;
   }
   /* o nome do aparelho na folha: a SIGLA da tabela de alturas (js/hidkitdados.js — BS, LV, CH, PIA…), nunca o id interno */
   var PONTO_DA_FAMILIA = [[/bacia-caixa-acoplada/, "bacia_caixa_acoplada"], [/bacia/, "bacia_valvula_ligacao"], [/valvula-descarga/, "valvula_descarga"], [/lavatorio|cuba/, "lavatorio"],
@@ -3859,6 +3866,7 @@
     /* F5 da noite de 01/12/2026: os PREFIXOS de prumada que o projeto tem (AF, SR, AQ, TQ, TV, AP — js/hidprumadas.js, o mesmo nome da planta da tela); o tubo de queda do cálculo (ix.tq) conta como TQ */
     try { var HPr = dep("HidPrumadas", "./hidprumadas.js"); if (HPr && HPr.nomear) HPr.nomear(modelo && modelo.estado, null, {}).lista.forEach(function (p) { e.prum[p.prefixo] = 1; }); } catch (eP) { /* sem o motor: só o que o cálculo traz */ }
     if (ix && ix.tq && Object.keys(ix.tq).length) e.prum.TQ = 1;
+    e.mudaDN = mudaDN(ix);
     return e;
   }
   /* a linha da legenda existe no projeto? (chave = a de legendaItens) */
@@ -4460,7 +4468,7 @@
       var nome = t.vertical ? prum[t.id] || tq[t.id] || (cols[t.id] ? cols[t.id].nome : "") : "", q = nome ? por[nome] : null, inf = (ix[t.sistema] || {})[t.id], dn = inf && inf.dn != null ? inf.dn : t.dn;
       if (q && num(dn, 0) > num(q.dn, 0)) q.dn = dn;
     });
-    return Object.keys(por).map(function (k) { var q = por[k]; q.sub = q.dn == null ? "" : "ø" + q.dn; return q; });
+    return Object.keys(por).map(function (k) { var q = por[k], fx = dnsColuna(ix, q.id); q.sub = fx ? "ø" + fx : q.dn == null ? "" : "ø" + q.dn; return q; });
   }
   /* a caixa do isométrico na projeção (metros): o enquadramento de folhaPerspectiva e a altura que o cômodo pede (js/hidcaderno.js alturaIso) leem a MESMA */
   function limitesIso(pz) {
@@ -5375,7 +5383,7 @@
     if (tipo === "seta") { var L2 = 6, hs = Math.max(1.8, h * 0.7); D.texto(cx, cy - 0.5, "Material / øDN", hs, { al: "C" }); D.linha(cx - L2, cy + 1.2, cx + L2, cy + 1.2, "HID-TITULO-FINO"); D.cheio([[cx + L2, cy + 1.2], [cx + L2 - 1.6, cy + 0.6], [cx + L2 - 1.6, cy + 1.8]], "#000"); }
   }
   function linhasSimbolos() {
-    var out = [["Tubulações verticais (coluna, tubo de queda, ventilação): nome em cima, diâmetro embaixo. O apóstrofo (') depois do número indica desvio na coluna (ex.: AF-1' = a coluna AF-1 desviou).", "", null, "coluna"]];
+    var out = [["Tubulações verticais (coluna, tubo de queda, ventilação): nome em cima, diâmetro embaixo. A coluna que desvia guarda o nome" + (EXISTE && EXISTE.mudaDN ? "; a que muda de diâmetro traz os dois, de cima para baixo (ø50/40)" : "") + ".", "", null, "coluna"]];
     prefixosPrum().forEach(function (q) { var d = String(q[1]).replace(/^\S+\s+/, ""); out.push([d.charAt(0).toUpperCase() + d.slice(1) + " (n = número da coluna)", q[0] + "-n"]); });
     out.push(["DN, sentido do escoamento e material do tubo", "", null, "seta"]);
     out.push(["Código de acessório do isométrico: x = sistema (F = água fria, Q = água quente, E = esgoto, ventilação e pluvial); n = número", "", null, "xn"]);
@@ -5737,7 +5745,9 @@
       atual.itens.push(novo); atual.linhas[atual.linhas.length - 1].push(novo); nIsos++;
     });
     saida.forEach(function (df) {
-      if (df.tipo !== "isolinha") return;
+      /* ⚠ só as folhas montadas AQUI têm `linhas`: a folha dos isométricos GERAIS chega pronta como "isolinha" (juntarPoucoOcupadas) e, sem este teste, a geração inteira caía na A1
+         (28/12/2026, banheiro com bacia de válvula e reservatório: nenhuma prancha saía) */
+      if (df.tipo !== "isolinha" || !df.linhas) return;
       var cols = colunasDeIsos(cel, df.linhas);
       df.linhas.forEach(function (its, li) { its.forEach(function (q, k) { var r0 = cel.celulas[li * cel.cols]; q.rect = { x: cols[k].x, y: r0.y, w: cols[k].w, h: r0.h }; }); });
       delete df.linhas;
@@ -6090,7 +6100,7 @@
       if (fs.length && pv) cob.push({ id: a.id, nome: a.nome || a.id, x0: a.x0, x1: a.x1, z0: a.z0, z1: a.z1, piso: pv.cota, base: pv.base, topo: pv.sup, sistemas: fs.map(function (d) { return d.sistema; }) });
     });
     function gera(lista, area) {
-      return arr(H.gerar(resultado, c.modelo, { geral: lista, cobertos: cob, reservatorios: caixasReais(c.modelo), pavimentos: c.pavs, nomeAparelho: c.nomeAp, nomePeca: function (id) { return rotuloPecaPlanta(c.rede, id); }, colunaMinima_m: o.colunaMinima_m, area: area }).desenhos);
+      return arr(H.gerar(resultado, c.modelo, { geral: lista, cobertos: cob, reservatorios: caixasReais(c.modelo), pavimentos: c.pavs, nomeAparelho: c.nomeAp, nomePeca: function (id) { return rotuloPecaPlanta(c.rede, id, true); }, colunaMinima_m: o.colunaMinima_m, area: area }).desenhos);
     }
     out.refaz = function (id, cel) { var q = L.filter(function (x) { return x.id === id; })[0]; return q ? gera([q], o.areaCel({ cw: cel.w, ch: cel.h }))[0] : null; };   /* o mesmo geral, no tamanho de outra célula (juntarGeralEsquema) */
     var inteiros = gera(L, o.area).filter(function (d) { if (d.foraM >= K2.compacta.foraAmbMinM) return true; out.curtos++; return false; });
@@ -6272,7 +6282,7 @@
        parecia defeito do gerador. A escolha vale, mas é dita em voz alta. */
     if (CJ.plantas === false) avisos.push("Plantas desmarcadas em 'O que sai': as pranchas saem SEM a planta de água fria e esgoto. Marque 'Plantas' para incluí-las.");
     var colunas = (function () { var tr = arr(rede.trechos).filter(function (t) { return t.sistema === "agua_fria"; }); return colunasPublicas(H, tr, opcoes); })();
-    nomesPrumadas(modelo, colunas, ix);
+    nomesPrumadas(modelo, colunas, ix); EXISTE.mudaDN = mudaDN(ix);
     var prefixo = txt(opcoes.prefixo).trim() ? cfg.prefixo : (txt(opcoes.codigo).trim() ? txt(opcoes.codigo).trim().toUpperCase() : cfg.prefixo);
     var codigo = txt(opcoes.codigo).trim() || prefixo, rev = cfg.revisao, data = txt(opcoes.data).trim() || hoje();
     var ambientes = arr(opcoes.ambientes).length ? opcoes.ambientes : ambientesAuto(modelo.estado, pavs), nomeAp = nomeAparelhoFn(modelo.estado);

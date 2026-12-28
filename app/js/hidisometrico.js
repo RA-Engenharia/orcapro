@@ -373,7 +373,8 @@
     });
     Object.keys(col).forEach(function (nm) {
       var q = col[nm]; if (q.L < K.colunaMin_m) return;
-      pend.push({ s: nm, sub: q.dn > 0 ? "ø" + q.dn : "", h: KG.hColuna, tipo: "coluna", camada: "HID-TEXTO", trecho: q.maior.id, anchors: K.ancoras.map(function (f) { return eixo(q.maior, f); }), prio: 1, rBox: KG.rColuna, d0: K.d0 + 1, chamadaMin: 0 });
+      var fx = ix.faixas && ix.faixas[q.maior.id], HPf = dep("HidPrumadas", "./hidprumadas.js");   /* a coluna que muda de DN diz os dois, de cima para baixo */
+      pend.push({ s: nm, sub: fx && HPf ? "ø" + HPf.textoFaixas(fx) : q.dn > 0 ? "ø" + q.dn : "", h: KG.hColuna, tipo: "coluna", camada: "HID-TEXTO", trecho: q.maior.id, anchors: K.ancoras.map(function (f) { return eixo(q.maior, f); }), prio: 1, rBox: KG.rColuna, d0: K.d0 + 1, chamadaMin: 0 });
     });
     /* 8) um rótulo por corrida; o toco entre duas peças só leva rótulo quando o DN dele não aparece ao lado */
     var fora = trs.filter(function (t) { return !cob[t.id]; });

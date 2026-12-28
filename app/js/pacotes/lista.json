@@ -10,7 +10,7 @@
   "js/nativ3d-pacote.js?v=2500a07d11",
   "js/bim-pacote.js?v=dbe12be8b7",
   "js/metalcalcvista-pacote.js?v=122abc30d5",
-  "js/pacotes/hidro.js?v=f75d5accdb"
+  "js/pacotes/hidro.js?v=5092e9214d"
  ],
  "tamanhos": {
   "js/pacotes/nucleo-1.js": 6071128,
@@ -21,7 +21,7 @@
   "js/nativ3d-pacote.js?v=2500a07d11": 17128,
   "js/bim-pacote.js?v=dbe12be8b7": 1295693,
   "js/metalcalcvista-pacote.js?v=122abc30d5": 174083,
-  "js/pacotes/hidro.js?v=f75d5accdb": 11840227
+  "js/pacotes/hidro.js?v=5092e9214d": 11846553
  },
  "pulados": [
   "venda/perfis-clientes.js"

@@ -315,7 +315,7 @@
     if (!feitos.length) return { ok: true, vazio: true, motivo: avisos[0] || "Nada foi copiado.", ops: [], lote: null, avisos: avisos, resumo: "", destinos: resDest, mapas: mapas };
     /* a conferência final: nenhum nome de prumada em duas prumadas */
     var fim = Hp.nomear(W, aval, {}).lista, nomes = {}, rep = [];
-    fim.forEach(function (p) { nomes[p.nome] = (nomes[p.nome] || 0) + 1; });
+    fim.forEach(function (p) { if (p.segue) return; nomes[p.nome] = (nomes[p.nome] || 0) + 1; });
     Object.keys(nomes).forEach(function (n) { if (nomes[n] > 1) rep.push(n); });
     if (rep.length) avisos.push("Atenção: o nome " + rep.join(", ") + " ficou em mais de uma prumada depois da cópia — confira com Nome da prumada.");
     var tot = { t: 0, p: 0, a: 0, f: 0, l: 0, s: 0 };

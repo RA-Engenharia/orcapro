@@ -17,6 +17,9 @@
  *   Só vale cadeia com comprimento total ≥ K.colunaMin_m (a descida curta até um aparelho NÃO é prumada). Numeração por prefixo, na
  *   ordem ESTÁVEL x depois z.
  *
+ * TUBO COM DESVIO (28/12/2026): a coluna de ventilação que anda na horizontal e volta a subir, sem nenhuma derivação no desvio, é UM tubo: as duas
+ *   cadeias levam o MESMO nome (cada uma segue na lista com o seu x,z; a segunda traz `segue` = id da primeira e as duas o mesmo `idsColuna`).
+ *
  * NOME DO USUÁRIO VENCE. Fica em estado.instalacoes.nomesPrumada = { <idDeUmTrecho da cadeia>: "Nome" }, gravado pela op PRÓPRIA
  *   { op: "instPrumada", id: <trecho>, nome } (js/biminst.js). NÃO reaproveita instSistema/nomesSistema porque aquele nome é do SISTEMA
  *   inteiro (BimInst.sistemas: qualquer trecho com nome renomeia a rede toda) — renomear a coluna renomearia a rede. A chave é qualquer
@@ -25,7 +28,8 @@
  *
  *   nomear(estado, avaliarFam, o)  → { lista, porTrecho, nomeDe(id), de(id) }
  *       o.trechos  (padrão: estado.instalacoes.trechos)    o.minimo (padrão K.colunaMin_m)    o.nomes (padrão estado.instalacoes.nomesPrumada)
- *       prumada = { id, chave, sistema, prefixo, codigo, nome, auto, coluna, x, z, ymin, ymax, L, dn, ids }
+ *       prumada = { id, chave, sistema, prefixo, codigo, nome, auto, coluna, x, z, ymin, ymax, L, dn, ids, idsColuna, segue }
+ *   faixas(ids, trechos, dnDe) → [{ dn, y0, y1 }] de cima para baixo: onde o DN da coluna muda.  textoFaixas(faixas) → "50/40"
  *   colunasAF(trechosAF, minimo, K?)  mapa trecho → cadeia { ids,x,z,ymin,ymax,L,coluna,nome } SÓ da água fria (o que o isométrico sempre devolveu)
  *   opNome(estado, aval, idTrecho, nome, o) → { ok, ops[] } para renomear num LOTE (limpa os nomes antigos de outros trechos da mesma cadeia)
  * ⚠ Nenhum valor de norma aqui.
@@ -203,6 +207,52 @@
     return "";
   }
 
+  /* ⚠ O MESMO TUBO, UM NOME SÓ (28/12/2026, corte esquemático de um banheiro: "TV-2 DN 50" e "TV-1 DN 50" escritos no mesmo tubo contínuo). A ventilação sobe do ramal, anda 75 cm na
+     parede a 1,04 m para livrar o lavatório e segue até o telhado: eram duas cadeias (dois x,z) e, por isso, dois nomes. O desvio só emenda quando é o MESMO tubo: do topo de uma cadeia
+     ao pé da outra por trechos ligados de ponta a ponta, sem derivação nenhuma no caminho. Com um tê no meio são dois tubos (o ramal de ventilação que chega na coluna) e cada um tem o seu nome.
+     Só a ventilação: na água o trecho deitado é ramal ou barrilete, e o desvio do tubo de queda muda o cálculo dele (js/hides.js). → [índice da primeira cadeia do grupo] */
+  function desvios(cs, trs) {
+    var tol = K.tolNo_m, dono = {}, grupo = cs.map(function (c, i) { c.ids.forEach(function (id) { dono[String(id)] = i; }); return i; });
+    function perto(p, q) { return Math.abs(p.x - q.x) < tol && Math.abs(p.y - q.y) < tol && Math.abs(p.z - q.z) < tol; }
+    function noMeio(p, t) {
+      if (perto(p, t.p1) || perto(p, t.p2)) return false;
+      var d = [t.p2.x - t.p1.x, t.p2.y - t.p1.y, t.p2.z - t.p1.z], L2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]; if (!(L2 > 0)) return false;
+      var g = ((p.x - t.p1.x) * d[0] + (p.y - t.p1.y) * d[1] + (p.z - t.p1.z) * d[2]) / L2; if (g <= 0 || g >= 1) return false;
+      return perto(p, { x: t.p1.x + d[0] * g, y: t.p1.y + d[1] * g, z: t.p1.z + d[2] * g });
+    }
+    /* o único outro tubo na ponta p; null quando a ponta está solta, tem derivação ou cai no meio de um tubo */
+    function unico(p, eu) {
+      var n = null, q = 0; trs.forEach(function (t) { if (t === eu) return; if (perto(p, t.p1) || perto(p, t.p2)) { q++; n = t; } else if (noMeio(p, t)) q += 2; });
+      return q === 1 ? n : null;
+    }
+    function derivado(t) { return trs.some(function (v) { return v !== t && (noMeio(v.p1, t) || noMeio(v.p2, t)); }); }
+    cs.forEach(function (c, i) {
+      var eu = c.trechos.reduce(function (m, t) { return Math.max(t.p1.y, t.p2.y) > Math.max(m.p1.y, m.p2.y) ? t : m; }), p = eu.p1.y > eu.p2.y ? eu.p1 : eu.p2;
+      if (c.trechos.some(derivado)) return;
+      for (var n = 0; n < trs.length; n++) {
+        var t = unico(p, eu); if (!t || derivado(t)) return;
+        var j = dono[String(t.id)], o = perto(p, t.p1) ? t.p2 : t.p1;
+        if (o.y < p.y - tol) return;   /* desce: não é a continuação da coluna que sobe */
+        if (j != null) { if (j !== i) { var de = grupo[j], para = grupo[i], m = Math.min(de, para); grupo = grupo.map(function (g) { return g === de || g === para ? m : g; }); } return; }
+        eu = t; p = o;
+      }
+    });
+    return grupo;
+  }
+  /* ⚠ A COLUNA QUE MUDA DE DN (28/12/2026): o corte do banheiro dizia "AF-1 DN 40" e a folha do reservatório "Coluna AF-1 DN 50", e as duas estavam certas — a coluna é 50 do barrilete até
+     +2,77 e 40 dali para baixo. Cada folha mostrava um pedaço e ninguém dizia onde muda. As faixas vêm de cima para baixo, juntas quando o DN é o mesmo (o registro parte o tubo em dois). */
+  function faixas(ids, trechos, dnDe) {
+    var set = {}, out = []; arr(ids).forEach(function (id) { set[String(id)] = 1; });
+    arr(trechos).filter(function (t) { return t && set[String(t.id)] && t.p1 && t.p2; }).map(function (t) { return { dn: num(dnDe ? dnDe(t) : t.dn, 0), y0: Math.min(t.p1.y, t.p2.y), y1: Math.max(t.p1.y, t.p2.y) }; })
+      .sort(function (a, b) { return b.y1 - a.y1; }).forEach(function (f) {
+        var u = out[out.length - 1]; if (!(f.dn > 0)) return;
+        if (u && u.dn === f.dn) { u.y0 = Math.min(u.y0, f.y0); return; } out.push(f);
+      });
+    return out;
+  }
+  /* "50/40" (de cima para baixo); com mais de três diâmetros, "50 a 20" */
+  function textoFaixas(f) { f = arr(f); return f.length > 3 ? f[0].dn + " a " + f[f.length - 1].dn : f.map(function (q) { return q.dn; }).join("/"); }
+
   function nomear(estado, avaliarFam, o) {
     o = o || {};
     var G = null, montouG = false;
@@ -210,10 +260,11 @@
     var inst = (estado && estado.instalacoes) || {};
     var trechos = arr(o.trechos || inst.trechos), minimo = num(o.minimo, K.colunaMin_m), usu = o.nomes || inst.nomesPrumada || {}, usuIds = o.nomesIds || inst.nomesPrumadaIds || {};
     var lista = [], porTrecho = {};
-    function guarda(c, sistema, prefixo, codigo, coluna) {
-      var nomeU = nomeDaCadeia(usu, usuIds, c.ids);
+    function guarda(c, sistema, prefixo, codigo, coluna, idsColuna, segue) {
+      var nomeU = nomeDaCadeia(usu, usuIds, idsColuna || c.ids);
       var p = { id: "pr:" + c.ids[0], chave: c.ids[0], sistema: sistema, prefixo: prefixo, codigo: codigo, nome: nomeU || codigo, auto: !nomeU, coluna: !!coluna,
-                x: c.x, z: c.z, ymin: c.ymin, ymax: c.ymax, L: c.L, dn: c.dn, ids: c.ids.slice() };
+                x: c.x, z: c.z, ymin: c.ymin, ymax: c.ymax, L: c.L, dn: c.dn, ids: c.ids.slice(), idsColuna: (idsColuna || c.ids).slice() };
+      if (segue) p.segue = segue;
       lista.push(p); c.ids.forEach(function (id) { porTrecho[id] = p; });
     }
     Object.keys(PREFIXO).forEach(function (sis) {
@@ -228,7 +279,12 @@
       /* esgoto: a mesma régua do cálculo (ehTuboQueda) — a descida de um aparelho não ganha TQ-n; o nome que o usuário deu fica */
       if (sis === "esgoto") { var partes = []; cs.forEach(function (c) { partes = partes.concat(nomeDaCadeia(usu, usuIds, c.ids) ? [c] : partesQueda(c, inst.trechos ? inst.trechos : trechos, grafo(), minimo)); }); cs = partes; }
       cs.sort(function (a, b) { return porXZ(a, b) || a.ymin - b.ymin; });
-      cs.forEach(function (c, i) { guarda(c, sis, PREFIXO[sis], PREFIXO[sis] + "-" + (i + 1), true); });
+      var gr = sis === "ventilacao" ? desvios(cs, trs) : cs.map(function (c, i) { return i; }), numero = {}, n = 0;
+      cs.forEach(function (c, i) {
+        var g = gr[i], juntas = []; if (numero[g] == null) numero[g] = ++n;
+        cs.forEach(function (d, k) { if (gr[k] === g) juntas = juntas.concat(d.ids); });
+        guarda(c, sis, PREFIXO[sis], PREFIXO[sis] + "-" + numero[g], true, juntas, g !== i ? "pr:" + cs[g].ids[0] : null);
+      });
     });
     return { lista: lista, porTrecho: porTrecho, nomeDe: function (id) { return porTrecho[id] ? porTrecho[id].nome : null; }, de: function (id) { return porTrecho[id] || null; } };
   }
@@ -238,34 +294,36 @@
     var r = nomear(estado, avaliarFam, o), p = r.de(id);
     if (!p) return { ok: false, ops: [], motivo: "Este trecho não é uma prumada (vertical com pelo menos " + String(K.colunaMin_m).replace(".", ",") + " m)." };
     var ins = (estado && estado.instalacoes) || {}, usu = ins.nomesPrumada || {}, usuIds = ins.nomesPrumadaIds || {}, novo = txt(nome).trim().slice(0, 60), ops = [], set = {};
-    p.ids.forEach(function (tid) { set[String(tid)] = 1; });
+    p.idsColuna.forEach(function (tid) { set[String(tid)] = 1; });
     /* os nomes velhos da cadeia saem (o da chave, o de outro trecho e o que ficou só na lista de ids de uma chave que já foi apagada) */
     Object.keys(usu).forEach(function (k) {
       if (k === p.chave || !txt(usu[k]).trim()) return;
       if (set[k] || arr(usuIds[k]).some(function (x) { return set[String(x)]; })) ops.push({ op: "instPrumada", id: k, nome: "" });
     });
-    ops.push({ op: "instPrumada", id: p.chave, nome: novo, ids: p.ids.slice() });
+    ops.push({ op: "instPrumada", id: p.chave, nome: novo, ids: p.idsColuna.slice() });
     return { ok: true, ops: ops, prumada: p, nome: novo || p.codigo };
   }
 
   /* usado pelo isométrico e pelas pranchas: o nome do USUÁRIO passa por cima do automático onde as folhas guardam o nome (colunas de AF, ix.tq) e
-     ix.prum leva o nome das prumadas que o cálculo não nomeia (AQ, TV, AP e as com nome do usuário de outros sistemas). Não mexe nos nomes automáticos de AF/TQ:
+     ix.prum leva o nome das prumadas que o cálculo não nomeia (AQ, TV, AP e as com nome do usuário de outros sistemas) e ix.faixas, por trecho, onde o DN da coluna muda (só a coluna que muda). Não mexe nos nomes automáticos de AF/TQ:
      eles seguem a regra de sempre (isométrico) e o índice do cálculo (tubosQueda). Devolve ix.prum. */
   function aplicarNomes(estado, colunas, ix) {
-    var r = nomear(estado, null, {}), prum = {};
+    var r = nomear(estado, null, {}), prum = {}, fx = {}, trechos = arr(estado && estado.instalacoes && estado.instalacoes.trechos);
+    function dnDe(t) { var inf = ix && ix[t.sistema] && ix[t.sistema][t.id]; return inf && inf.dn != null ? inf.dn : t.dn; }
     r.lista.forEach(function (p) {
+      if (p.coluna) { var f = faixas(p.idsColuna, trechos, dnDe); if (f.length > 1) p.ids.forEach(function (id) { fx[id] = f; }); }
       if (!p.auto) {
         if (p.sistema === "agua_fria" && colunas) p.ids.forEach(function (id) { if (colunas[id]) colunas[id].nome = p.nome; });
         if (p.sistema === "esgoto" && ix) { ix.tq = ix.tq || {}; p.ids.forEach(function (id) { ix.tq[id] = p.nome; }); }
       }
       if (p.sistema === "agua_quente" || p.sistema === "ventilacao" || p.sistema === "pluvial") p.ids.forEach(function (id) { prum[id] = p.nome; });
     });
-    if (ix) ix.prum = prum;
+    if (ix) { ix.prum = prum; ix.faixas = fx; }
     return prum;
   }
 
   /* hid:geometria-fim */
-  var HidPrumadas = { VERSAO: 2, ehTuboQueda: ehTuboQueda, descidas: descidas, nomeDaCadeia: nomeDaCadeia, K: K, PREFIXO: PREFIXO, NOME_PREFIXO: NOME_PREFIXO, nomear: nomear, colunasAF: colunasAF, parteDaCaixa: parteDaCaixa, AUX_CAIXA: AUX_CAIXA, aplicarNomes: aplicarNomes, cadeias: cadeias, opNome: opNome };
+  var HidPrumadas = { VERSAO: 2, ehTuboQueda: ehTuboQueda, descidas: descidas, nomeDaCadeia: nomeDaCadeia, K: K, PREFIXO: PREFIXO, NOME_PREFIXO: NOME_PREFIXO, nomear: nomear, colunasAF: colunasAF, parteDaCaixa: parteDaCaixa, AUX_CAIXA: AUX_CAIXA, aplicarNomes: aplicarNomes, faixas: faixas, textoFaixas: textoFaixas, cadeias: cadeias, opNome: opNome };
   global.HidPrumadas = HidPrumadas;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPrumadas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
