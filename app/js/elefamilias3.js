@@ -216,7 +216,7 @@
   if (FM && FM.CORES) Object.keys(COR_MINI).forEach(function (k) { if (!FM.CORES[k]) FM.CORES[k] = COR_MINI[k]; });
   if (RA && RA.registrar) RA.registrar(LISTA);
 
-  var EleFamilias3 = { VERSAO: 1, familias: LISTA, ids: LISTA.map(function (f) { return f.id; }) };
+  var EleFamilias3 = { VERSAO: 1, familias: LISTA, ids: LISTA.map(function (f) { return f.id; }), util: { P: P, F: F, con: con, comuns: comuns, familia: familia, soMaterial: soMaterial } };   /* util: o js/elefamilias4.js usa */
   global.EleFamilias3 = EleFamilias3;
   if (typeof module !== "undefined" && module.exports) module.exports = EleFamilias3;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

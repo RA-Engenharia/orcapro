@@ -57,17 +57,17 @@
     var pg = T.raiz.querySelector('[data-hpf="pag"]'); if (pg) pg.textContent = T.folhas.length > 1 ? (k + 1) + " de " + T.folhas.length : "";
   }
   function abrir(id) {
-    var d = global.document, r = linhaDe(id), P = global.HidPranchasUI; if (!d || !d.body || !r || !P || !P.perfilDesenho) return false;
+    var d = global.document, r = linhaDe(id), P = global.HidPranchasUI, ele = !!(r && r.perfil.ele), ED = global.ElePranchasDet; if (!d || !d.body || !r || (ele ? !ED : !P || !P.perfilDesenho)) return false;
     fechar();
-    var R = null; try { R = P.perfilDesenho(txt(r.id)); } catch (e) { toast("O perfil não abriu: " + (e && e.message || e), "erro"); return false; }
+    var R = null; try { R = ele ? ED.perfilDesenho(global.BIM.editarEstado().estado, txt(r.id), analiseEle()) : P.perfilDesenho(txt(r.id)); } catch (e) { toast("O perfil não abriu: " + (e && e.message || e), "erro"); return false; }
     if (!R || !arr(R.folhas).length) { toast("O perfil não abriu: " + (arr(R && R.avisos).join(" ") || "sem desenho para mostrar."), "aviso"); return false; }
     var raiz = d.createElement("div"), h = global.HidPerfil, res = ""; raiz.id = "hpf-tela"; raiz.setAttribute("role", "dialog"); raiz.setAttribute("aria-label", "Perfil longitudinal");
-    try { var o = { id: r.id, nome: r.nome, pontos: r.pts }, q; for (q in r.perfil) o[q] = r.perfil[q]; res = h ? h.resumo(h.montar(global.BIM.editarEstado().estado, null, o)) : ""; } catch (e2) { res = ""; }
+    try { if (ele) res = R.resumo; else { var o = { id: r.id, nome: r.nome, pontos: r.pts }, q; for (q in r.perfil) o[q] = r.perfil[q]; res = h ? h.resumo(h.montar(global.BIM.editarEstado().estado, null, o)) : ""; } } catch (e2) { res = ""; }
     raiz.setAttribute("style", "position:fixed;inset:0;z-index:9500;display:flex;flex-direction:column;background:var(--bg,#eef1f5);color:var(--text,#1b1f24);font:13px system-ui,Segoe UI,Arial,sans-serif");
     raiz.innerHTML = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:var(--surface,#fff);border-bottom:1px solid var(--border,#d0d5dc)">' +
       '<b style="font-size:14px;margin-right:4px">Perfil longitudinal: ' + esc(r.nome || r.id) + '</b><span class="muted" style="flex:1 1 200px">' + esc(res) + "</span>" +
       (R.folhas.length > 1 ? '<button type="button" class="btn sm" data-hpf="ant">Anterior</button><span data-hpf="pag"></span><button type="button" class="btn sm" data-hpf="prox">Próxima</button>' : "") +
-      '<button type="button" class="btn sm" data-hpf="enq" title="Duplo clique no desenho faz o mesmo">Enquadrar</button><button type="button" class="btn sm" data-hpf="folha" title="Abre a folha com o carimbo, pronta para imprimir ou exportar">Abrir a folha</button>' +
+      '<button type="button" class="btn sm" data-hpf="enq" title="Duplo clique no desenho faz o mesmo">Enquadrar</button>' + (ele ? "" : '<button type="button" class="btn sm" data-hpf="folha" title="Abre a folha com o carimbo, pronta para imprimir ou exportar">Abrir a folha</button>') +   /* a folha elétrica sai no pacote das pranchas elétricas */
       '<button type="button" class="btn sm primary" data-hpf="fechar">Fechar (Esc)</button></div>' +
       '<div data-hpf="desenho" style="flex:1;min-height:0;margin:10px;background:#fff;border:1px solid var(--border,#d0d5dc);overflow:hidden;cursor:grab;touch-action:none"></div>';
     d.body.appendChild(raiz);
@@ -82,6 +82,8 @@
     arrastar(raiz.querySelector('[data-hpf="desenho"]')); pagina(0);
     return true;
   }
+  /* circuitos e paredes para o perfil elétrico; sem a análise o desenho sai só com o que o modelo diz */
+  function analiseEle() { try { var EC = global.EleCircuitos, B = global.BIM; return EC ? EC.analisar({ estado: B.editarEstado().estado, avaliarFam: B.familiaAvaliar ? function (f, t, i) { return B.familiaAvaliar(f, t, i); } : null }) : null; } catch (e) { return null; } }
   /* o duplo clique numa peça: true = era a linha de um perfil e a vista abriu */
   function duplo(uid) { return !!(uid && linhaDe(uid)) && abrir(uid); }
 

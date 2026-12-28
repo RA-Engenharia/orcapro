@@ -16,7 +16,7 @@
  * FÓRMULAS VISÍVEIS: IB = P/V, Iz corrigida = Iz × FCT × FCA, queda de tensão, demanda = soma × fator ÷ divisor, totais por SUM/SUMIFS.
  *   Toda fórmula só entra se o valor dela BATE com o do motor (a planilha nunca contradiz o memorial); não bate → fica o valor do motor.
  * ⚠ NUNCA INVENTA CÓDIGO SINAPI: item sem composição sai "pendente"; composição de maior preço da família sai "provisório — cotar".
- * ⚠ NENHUM VALOR DE NORMA AQUI: tabelas e fatores vêm de js/eletabelas.js; a ressalva da NBR 5410 sai no cabeçalho de toda aba.
+ * ⚠ NENHUM VALOR DE NORMA AQUI: tabelas e fatores vêm de js/eletabelas.js; a edição da NBR 5410 sai no cabeçalho de toda aba.
  * Teste: node tools/test-ele-planilhas.js
  * ===================================================================== */
 (function (global) {
@@ -199,7 +199,7 @@
   function abaCircuitos(wb, A, opc, ctx) {
     var ws = wb.addWorksheet("Circuitos"), T = TB(), M = EM(), N = 23;
     larguras(ws, [7, 34, 9, 9, 18, 11, 9, 7, 10, 7, 11, 10, 10, 11, 8, 10, 12, 9, 7, 11, 10, 14, 14]);
-    var l = cabecalho(ws, "Dimensionamento dos circuitos (NBR 5410:2004, cópia não licenciada)", N, opc);
+    var l = cabecalho(ws, "Dimensionamento dos circuitos (NBR 5410:2004)", N, opc);
     var cols = ["Circ.", "Descrição", "Tensão (V)", "IB (A)", "Método (Tab. 33)", "R70 (Ω/km)", "L (m)", "FCT", "Circ. no eletroduto", "FCA", "S capacidade (mm²)", "S mínima (mm²)", "S queda (mm²)", "S adotada (mm²)", "PE (mm²)", "Iz tabela (A)", "Iz corrigida (A)", "In (A)", "Polos", "Queda (%)", "Limite (%)", "IB ≤ In ≤ Iz", "Situação"];
     var h = ws.getRow(l++); cols.forEach(function (t, i) { h.getCell(i + 1).value = t; }); cab(h);
     var lim = [];
@@ -282,11 +282,12 @@
     Object.keys(dns).sort(function (a, b) { return a - b; }).forEach(function (dn) { var row = ws.getRow(l++); valor(row, 1, Number(dn), INT); formula(ctx, row, 2, "SUMIFS(C" + p0 + ":C" + p1 + ",G" + p0 + ":G" + p1 + ",A" + row.number + ")", dns[dn], NUM); corpo(row, 2); });
     l++;
     titSub(ws, l++, N, "Fiação — metros por seção e cor (inclui sobras nos pontos e no quadro; cores: " + ECm.CORES.fonte + ")");
-    var h3 = ws.getRow(l++); ["Seção (mm²)", "Cor", "Metros", "Dos quais estimados (m)", "Circuitos"].forEach(function (t, i) { h3.getCell(i + 1).value = t; }); cab(h3);
-    var cabos = ECm.cabos(A), f0 = l;
-    cabos.forEach(function (c) { var row = ws.getRow(l++); valor(row, 1, c.secao, "0.0"); row.getCell(2).value = c.nome ? c.nome + " — " + c.cor : c.cor; valor(row, 3, c.metros, NUM); valor(row, 4, c.estimado, NUM); row.getCell(5).value = c.circuitos.join(", "); corpo(row, 5, c.estimado > 0 ? alertaBg : null); });
+    var cabos = ECm.cabos(A), com1kv = cabos.some(function (c) { return c.metros1kv > 0; }), nC = com1kv ? 6 : 5;   /* a coluna 0,6/1 kV só quando algum eletroduto foi marcado */
+    var h3 = ws.getRow(l++); ["Seção (mm²)", "Cor", "Metros", "Dos quais estimados (m)", "Circuitos"].concat(com1kv ? ["Dos quais 0,6/1 kV (m)"] : []).forEach(function (t, i) { h3.getCell(i + 1).value = t; }); cab(h3);
+    var f0 = l;
+    cabos.forEach(function (c) { var row = ws.getRow(l++); valor(row, 1, c.secao, "0.0"); row.getCell(2).value = c.nome ? c.nome + " — " + c.cor : c.cor; valor(row, 3, c.metros, NUM); valor(row, 4, c.estimado, NUM); row.getCell(5).value = c.circuitos.join(", "); if (com1kv) valor(row, 6, c.metros1kv, NUM); corpo(row, nC, c.estimado > 0 ? alertaBg : null); });
     var f1 = l - 1, tc = ws.getRow(l++), totC = cabos.reduce(function (s, c) { return s + c.metros; }, 0);
-    tc.getCell(1).value = "TOTAL"; formula(ctx, tc, 3, "SUM(C" + f0 + ":C" + f1 + ")", totC, NUM); tc.font = { bold: true }; corpo(tc, 5, cinza);
+    tc.getCell(1).value = "TOTAL"; formula(ctx, tc, 3, "SUM(C" + f0 + ":C" + f1 + ")", totC, NUM); tc.font = { bold: true }; corpo(tc, nC, cinza);
     ctx.fiacao = { primeira: f0, ultima: f1, total: totC };
     l++;
     titSub(ws, l++, N, "Total por seção (m)");

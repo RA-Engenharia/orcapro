@@ -88,6 +88,9 @@
       var sec = c.dim ? c.dim.secao : null; if (sec == null) return;
       Object.keys(c.cond || {}).forEach(function (t) { (por[t] = por[t] || []).push.apply(por[t], condutoresDe(c.cond[t], c.fases, sec, c.id)); });
     });
+    /* o alimentador, do padrão de entrada ao quadro (js/elepadrao.js): fases e neutro na seção dele e o terra na do PE */
+    var al = A && A.alimentador, fz = A && A.fases && arr(A.fases.fases).join("");
+    if (al && al.secao && fz) arr(al.trechos).forEach(function (t) { (por[t] = por[t] || []).push.apply(por[t], condutoresDe({ F: fz.length, N: 1 }, fz, al.secao, "alimentador").concat(condutoresDe({ PE: 1 }, fz, al.pe, "alimentador"))); });
     return { porTrecho: por, origem: "analise" };
   }
   function contarFio(c) { var o = { F: 0, N: 0, PE: 0, R: 0 }; txt(c).split(" ").forEach(function (k) { if (!k) return; if (k === "F") o.F++; else if (k === "N") o.N++; else if (k === "T" || k === "PE") o.PE++; else o.R++; }); return o; }
@@ -126,7 +129,7 @@
   function assinatura(estado) {
     var I = estado && estado.instalacoes ? estado.instalacoes : {}, qd = arr(estado && estado.familias).filter(function (f) { return f && (f.famId === "ele-quadro" || f.famId === "ra-quadro-distribuicao"); })[0];
     return JSON.stringify([arr(I.trechos).map(function (t) { return [t.id, t.dn, t.material, pv(t.p1), pv(t.p2)]; }), qd && qd.inst ? qd.inst.Projeto_eletrico : null,
-      arr(estado && estado.familias).length, arr(I.pecas).length, arr(I.ligacoes).map(function (r) { return [r.id, r.circuito, r.fiacao]; })]);
+      arr(estado && estado.familias).length, arr(estado && estado.familias).filter(function (f) { return f && f.famId === "ele-padrao-entrada"; }).map(function (f) { return [f.id, f.tipoId, f.x, f.y, f.z, f.rotY, f.inst]; }), arr(I.pecas).length, arr(I.ligacoes).map(function (r) { return [r.id, r.circuito, r.fiacao]; })]);
   }
   function fiacaoDe(estado, famAval, opc) {
     opc = opc || {};

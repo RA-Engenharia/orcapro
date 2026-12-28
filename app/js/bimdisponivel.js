@@ -35,7 +35,7 @@
     ["3P", "fx-colar deslocamento espelhar mover-preciso copiar girar dividir-elemento matriz fixar desafixar"],
     ["3P", "ambiente separador-ambiente aplicar-ambiente telhado-borda telhado-unir cob-descida editar-contorno anotacao"],
     ["3P", "met-pilar met-viga met-diagonal met-terca met-chapa-cliques met-andaime met-andaime-contorno met-andaime-multi"],
-    ["3P", "componentes aparelho acessorio-tubo linha-ref hid-perfil eletroduto eletrocalha extrusao revolucao varredura unir subtrair empurrar"],
+    ["3P", "componentes aparelho acessorio-tubo linha-ref hid-perfil ele-perfil eletroduto eletrocalha extrusao revolucao varredura unir subtrair empurrar"],
     ["3P", "p11-topo p11-subregiao p11-rotular p11-plataforma p11-divisa p11-comp p11-cerca p11-eixo"],
     /* desenham também no plano do corte e da elevação (js/bimvistaplano.js DIRETO_CORTE; o Alinhar e o Aparar de tubo têm caminho próprio lá) */
     ["3PCE", "parede porta janela pilar viga trelica cobertura tubo dispositivo-eletrico luminaria-mep quadro-eletrico alinhar aparar-canto aparar-varios"],

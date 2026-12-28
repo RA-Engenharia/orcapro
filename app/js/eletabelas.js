@@ -31,11 +31,11 @@
   var CIT = "NBR 5410:2004 (sem a Errata 1/2008 — conferir)";
   var NORMA = { id: "ABNT NBR 5410:2004", edicaoLida: "original 30.09.2004, sem a Errata 1 de 17.03.2008", vigente: "ABNT NBR 5410:2004 Versão Corrigida 2008",
     exemplarLicenciado: false, conferidaEm: "2026-10-21", citar: CIT,
-    ressalva: "Valores e itens conferidos numa cópia de consulta da NBR 5410:2004 que NÃO é exemplar licenciado à RA Engenharia, edição original de 2004 SEM a Errata 1/2008. Antes de assinar, conferir no exemplar licenciado da edição vigente (Versão Corrigida 2008)." };
+    ressalva: "Valores e itens da NBR 5410:2004, edição original de 2004, sem a Errata 1/2008. Antes de assinar, conferir na edição vigente (Versão Corrigida 2008)." };
   function n5410(item) { return CIT + ", " + item; }
 
   var FONTES = {
-    NBR: CIT + " — cópia não licenciada à RA, só o valor com o item",
+    NBR: CIT + " — valor com o item",
     CEMIG: "CEMIG ND-5.1 rev. MAR/2026 (edificações individuais, rede aérea, 127/220 V)",
     SIL: "SIL, catálogo \"Cabo Flexsil 750 V\" (NBR NM 247-3), p. 4 — fabricante",
     PLASTUBOS: "Plastubos, ficha técnica FTC000076 \"Eletroduto Corrugado\", p. 2 — fabricante",
@@ -290,6 +290,8 @@
   /* ------------------------------------------------------------------ SINAPI MG 06/2026 (códigos conferidos na base) */
   var SINAPI = { fonte: FONTES.SINAPI,
     cabo: { 1.5: "91924", 2.5: "91926", 4: "91928", 6: "91930", 10: "91932", 16: "91934" },   /* 450/750 V, circuitos terminais, M */
+    /* 0,6/1 kV, pela seção exata (conferidos em data/sinapi-MG-analitico.json, 06/2026): até 16 mm² "para circuitos terminais", de 25 a 95 mm² "para rede enterrada" */
+    cabo1kv: { 1.5: "91925", 2.5: "91927", 4: "91929", 6: "91931", 10: "91933", 16: "91935", 25: "92984", 35: "92986", 50: "92988", 70: "92990", 95: "92992" },
     disjuntor: {
       1: { 10: "93653", 16: "93654", 20: "93655", 25: "93656", 32: "93657", 40: "93658", 50: "93659" },
       2: { 10: "93660", 16: "93661", 20: "93662", 25: "93663", 32: "93664", 40: "93665", 50: "93666" },

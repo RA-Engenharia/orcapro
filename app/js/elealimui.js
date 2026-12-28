@@ -18,7 +18,7 @@
   function assinar(r, e) { if (r && r.ok && global.NativCalc) r.assinatura = global.NativCalc.assinatura(e); return r; }
   function destaques(lista) { return '<div class="nc-destaques">' + lista.map(function (x) { return "<div><b>" + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join("") + "</div>"; }
   var LEGENDA = '<p class="nc-nota">Cor do disjuntor e do cabo de saída: verde atende, laranja atende com ressalva ou pendência, vermelho não atende. Fases em vermelho, preto e roxo; neutro azul; terra verde.</p>';
-  var FONTES = ["ABNT NBR 5410:2004 (cópia de consulta sem a Errata 1/2008 — conferir): Tabelas 33, 36, 38, 40, 42, 47 e 58; itens 5.3.4.1, 5.3.5.5, 6.2.7", "IEC 60228 (resistência dos condutores, por tabela de fabricante)", "NBR NM 60898 (faixas magnéticas B, C e D)"];
+  var FONTES = ["ABNT NBR 5410:2004 (edição original, sem a Errata 1/2008 — conferir na vigente): Tabelas 33, 36, 38, 40, 42, 47 e 58; itens 5.3.4.1, 5.3.5.5, 6.2.7", "IEC 60228 (resistência dos condutores, por tabela de fabricante)", "NBR NM 60898 (faixas magnéticas B, C e D)"];
 
   var SISTEMAS = [["3FN", "Trifásico com neutro (3F+N)"], ["3F", "Trifásico sem neutro (3F)"], ["FF", "Bifásico (2F)"], ["FN", "Monofásico (F+N)"]];
   var USOS = [["forca", "Força / tomadas"], ["luz", "Iluminação"], ["motor", "Motor"], ["alimentador", "Alimentador de quadro"]];

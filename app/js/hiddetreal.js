@@ -244,6 +244,135 @@
     }
     return { w: W, h: hTot, caixa: E.q, ficha: F, desenhar: desenhar };
   }
+  /* ================================================================ CAIXA SIFONADA DO PROJETO (28/12/2026) */
+  /* O Rogério: "todo o detalhamento que tiver [...] que mostre o detalhamento da peça real". Aqui havia um esquema de retângulos com os ramais verdes. A peça que o 3D monta
+     (js/biminstgeo.js, com o prolongador na cota da tubulação) é cortada no plano da saída: porta-grelha, grelha, prolongador, corpo, copo do sifão, a água parada e os ramais nos DN
+     do projeto; em volta, o piso, o contrapiso e a laje do modelo (sem laje ali, o solo). Parede de `parede` mm no corte: proporção de desenho (o motor entrega o corpo cheio) */
+  var CS = { escalas: [2, 2.5, 5], jan: 0.2, parede: 2.5, acab: 0.01, contra: 0.05, agua: "#8ecbf0" };   // hid:ok denominadores de escala e mm/m de desenho (nenhuma cota de produto)
+  function escolheSifonada(c) {
+    var L = arr(c.rede && c.rede.pecas).filter(function (q) { return q.peca === "caixa_sifonada"; }), melhor = null;
+    L.forEach(function (q) { var l = ligadosDe(c, q), nota = l.length + (l.some(function (x) { return x.saida; }) ? 10 : 0); if (!melhor || nota > melhor.nota) melhor = { q: q, lig: l, nota: nota }; });
+    return melhor;
+  }
+  /* só o corpo do ramal fora da caixa: o motor começa cada boca no eixo (a haste fica escondida dentro do corpo no 3D); no corte ela atravessaria a água */
+  function foraDoCorpo(m, cx, cz, r) {
+    var P = PR(); return P.componentes(m).map(function (q) {
+      var sx = 0, sz = 0, n = q.pos.length / 3, i; for (i = 0; i < n; i++) { sx += q.pos[i * 3] - cx; sz += q.pos[i * 3 + 2] - cz; }
+      var L = hip(sx, sz) || 1, ux = sx / L, uz = sz / L, o = {}, k; for (k in q) o[k] = q[k]; o.pos = q.pos.slice();
+      for (i = 0; i < n; i++) { var a = (o.pos[i * 3] - cx) * ux + (o.pos[i * 3 + 2] - cz) * uz; if (a < r) { o.pos[i * 3] += ux * (r - a); o.pos[i * 3 + 2] += uz * (r - a); } } return o;
+    });
+  }
+  function cenaSifonada(c, q, lig) {
+    var P = PR(), Ge = G(); if (!P || !Ge || !Ge.peca) return null;
+    var lg = lig.map(function (l) { return { trecho: l.trecho, lado: l.lado, dir: l.dir, dn: l.dn, ponto: l.ponto }; }), g = null, cp = null;
+    try { g = Ge.peca(q, lg, { lod: "perto" }); cp = Ge.corpoPeca(q, lg); } catch (e) { g = null; }
+    if (!g || !cp || !g.partes.length) return null;
+    var H = cp.cotas.alt / 1000, D = cp.diam / 1000, rb = D / 2, par = CS.parede / 1000, saida = lig.filter(function (l) { return l.saida; })[0] || lig[0] || null;
+    var hx = saida ? saida.h[0] : 1, hz = saida ? saida.h[2] : 0, eixo = Math.abs(hx) >= Math.abs(hz) ? "z" : "x";
+    var r = { q: q, g: g, corpo: cp, lig: lig, saida: saida, eixo: eixo, H: H, D: D, rb: rb, par: par, base: cp.base, topo: q.y, desce: cp.desce, tubos: [] };
+    r.u = function (p) { return eixo === "z" ? p.x : -p.z; }; r.uc = r.u(q); r.sg = saida && (eixo === "z" ? hx : -hz) < 0 ? -1 : 1;
+    var porta = {}; arr(g.portas).forEach(function (p) { porta[p.trecho] = p; });
+    lig.forEach(function (l) {
+      var p = porta[l.trecho], ini = p && p.raio != null ? p.raio : rb, fim = Math.min(CS.jan - 0.002, l.dh); if (!(fim > ini)) return;
+      var e = l.ponto, a = { x: e.x + l.h[0] * ini, y: e.y + l.dir[1] * ini / l.dh, z: e.z + l.h[2] * ini }, b = { x: e.x + l.h[0] * fim, y: e.y + l.dir[1] * fim / l.dh, z: e.z + l.h[2] * fim }, tt = {}, k;
+      for (k in l.t) tt[k] = l.t[k]; tt.p1 = a; tt.p2 = b;
+      var tg = null, cc = null; try { tg = Ge.tubo(tt, { recuo1: 0, recuo2: 0, livre2: true, lod: "perto" }); cc = Ge.cotasConexao("pvc_esgoto", "luva", l.dn); } catch (e2) { tg = null; } if (!tg) return;
+      var od = cc && cc.od ? Math.min(cc.od, num(cc.de, l.dn)) : l.dn;
+      r.tubos.push({ l: l, od: od / 1000, ri: (od / 2 - num(cc && cc.e, 1.6)) / 1000, y: a.y, decl: Math.abs(l.dir[1]) / l.dh * 100, malha: { pos: Array.prototype.slice.call(tg.partes[0].malha.pos), idx: Array.prototype.slice.call(tg.partes[0].malha.idx) } });
+    });
+    r.sai = r.tubos.filter(function (t) { return t.l === saida; })[0] || null;
+    r.nivel = r.sai ? r.sai.y - r.sai.ri : null;   /* a água parada: até a geratriz de baixo da saída (a peça não segura mais do que isso) */
+    return r;
+  }
+  function malhasSifonada(r, corte) {
+    var P = PR(), cor = corProduto(r.saida ? r.saida.t : { material: "pvc", sistema: "esgoto" }, "conexao"), out = [], q = r.q, mm = function (v) { return v / 1000; };
+    var ri = r.rb - r.par, yCorpo = r.topo - r.H + r.desce, topoCorpo = r.base + r.H - mm(12), topoG = r.topo - r.H, uc = r.uc;
+    function ab(u0, u1, v0, v1) { return { u0: u0, u1: u1, v0: v0, v1: v1 }; }
+    r.g.partes.forEach(function (p, i) {
+      var papel = p.papel, m = { id: papel + i, pos: Array.prototype.slice.call(p.malha.pos), idx: Array.prototype.slice.call(p.malha.idx), cor: papel === "anel" ? K.cor.anel : papel === "fenda" ? "#3c4148" : papel === "grelha" ? "#d5d9de" : cor, corCorte: clareia(cor, -0.28), ordem: { corpo: 3, sifao: 5, grelha: 7, fenda: 8, anel: 6, prolongador: 4 }[papel] || 3 };
+      if (papel === "anel") { m.corCorte = K.cor.anel; m.soCorte = corte; }
+      if (i === 0) { if (corte) { m.casca = r.par; m.aberturas = [ab(uc - ri, uc + ri, topoCorpo - r.par - 0.001, topoCorpo + 0.001), ab(uc - ri, uc + ri, topoG + r.H - mm(12) - 0.001, r.topo + 0.001)]; } out.push(m); return; }
+      if (i === 1) {   /* as bocas, sem a haste de dentro do corpo; no corte, ocas como na peça */
+        foraDoCorpo(m, q.x, q.z, r.rb - 0.002).forEach(function (b, j) {
+          b.id = "boca" + j; if (corte) { b.casca = r.par; b.aberturas = r.tubos.map(function (t) { var s = (r.u({ x: q.x + t.l.h[0], z: q.z + t.l.h[2] }) - uc); return Math.abs(s) < 0.7 ? null : ab(s > 0 ? uc + r.rb - 0.004 : uc - r.rb - 0.002, s > 0 ? uc + r.rb + 0.002 : uc - r.rb + 0.004, t.y - t.ri, t.y + t.ri); }).filter(Boolean); } out.push(b);
+        }); return;
+      }
+      out.push(m);
+    });
+    /* o furo da saída (e das entradas no plano) na parede do corpo */
+    if (corte) r.tubos.forEach(function (t) { var s = r.u({ x: q.x + t.l.h[0], z: q.z + t.l.h[2] }) - uc; if (Math.abs(s) < 0.7) return; out[0].aberturas.push(s > 0 ? ab(uc + ri - 0.001, uc + r.rb + 0.001, t.y - t.ri, t.y + t.ri) : ab(uc - r.rb - 0.001, uc - ri + 0.001, t.y - t.ri, t.y + t.ri)); });
+    r.tubos.forEach(function (t) { var ct = corProduto(t.l.t); out.push({ id: "tubo-" + t.l.trecho, pos: t.malha.pos, idx: t.malha.idx, cor: ct, corCorte: clareia(ct, -0.25), ordem: 9, recebe: false }); });
+    return P.sombrear(out, P.axono ? { u: [1, 0, 0], v: [0, -1, 0], d: r.eixo === "z" ? [0, 0, 1] : [1, 0, 0] } : null, corte ? (r.eixo === "z" ? q.z : q.x) : null);
+  }
+  /* a arquitetura em volta: as lajes do modelo que o plano corta junto da caixa (m, na coordenada u da vista) */
+  function lajesEm(c, r, H, u0, u1) {
+    var dados = H.dadosArq ? H.dadosArq(c) : null, inv = r.eixo === "x", mc = dados ? corteArq(dados, r.eixo === "z" ? "x" : "z", r.eixo === "z" ? r.q.z : r.q.x, inv ? -u1 : u0, inv ? -u0 : u1) : null;
+    return arr(mc && mc.lajes).map(function (l) { return { u0: inv ? -l.u1 : l.u0, u1: inv ? -l.u0 : l.u1, y0: l.y0, y1: l.y1 }; }).filter(function (l) { return l.y1 <= r.topo + 0.02 && l.y1 > r.base - 0.4 && l.u0 < r.uc + 0.05 && l.u1 > r.uc - 0.05; });
+  }
+  /* o DETALHE: corte na maior escala que cabe (1:2, 1:2,5 ou 1:5), a planta na mesma escala pela metade e as chamadas ao lado → { w, h, escala, peca, desenhar } */
+  function caixaSifonada(c, H, o) {
+    var P = PR(), E = escolheSifonada(c); if (!E || !P) return null;
+    var r = cenaSifonada(c, E.q, E.lig); if (!r) return null;
+    var h = o.h, W = o.w, br = H.br, larg = H.larg, wCota = 17; function esc(kk) { var n = 1000 / kk; return br(n, n % 1 ? 1 : 0); }
+    var yB = r.base - 0.035, yT = r.topo + 0.018, J = { u0: r.uc - CS.jan, u1: r.uc + CS.jan, v0: yB, v1: yT }, e, k, wC, hC, wTxt, kp, vp, hTot, lado, bP = { u: r.eixo === "z" ? [1, 0, 0] : [0, 0, -1], v: r.eixo === "z" ? [0, 0, 1] : [1, 0, 0], d: [0, 1, 0] };
+    var mp = null;
+    for (e = 0; e < CS.escalas.length; e++) {
+      k = 1000 / CS.escalas[e]; wC = 2 * CS.jan * k; hC = (yT - yB) * k; wTxt = Math.min(72, W - wCota - wC - 7); if (wTxt < 38 && e < CS.escalas.length - 1) continue;   // hid:ok mm de papel
+      kp = k / 2; mp = mp || malhasSifonada(r, false); var jP = P.janelaDe(mp, { base: bP }, 0.004); vp = P.vista(mp, { base: bP, k: kp, px: 11, janela: jP }); vp.jan = jP;
+      hTot = hC + 14 + vp.h + 6; if (!o.hMax || hTot <= o.hMax || e === CS.escalas.length - 1) break;
+    }
+    if (wTxt < 30) return null;
+    var vc = P.vista(malhasSifonada(r, true), { base: null, eixo: r.eixo, corte: r.eixo === "z" ? r.q.z : r.q.x, k: k, px: 9, janela: J }), lajes = lajesEm(c, r, H, J.u0, J.u1);
+    var w = Math.min(W, wCota + wC + 7 + wTxt);
+    function desenhar(D, x, y) {
+      var X0 = x + wCota, Y0 = y + 2; function X(u) { return X0 + (u - J.u0) * k; } function Y(v) { return Y0 + (yT - v) * k; }
+      var xa = X(J.u0), xb = X(J.u1), yP = Y(r.topo), yF = Y(yB), yAc = Y(r.topo - CS.acab), yCt = Y(r.topo - CS.acab - CS.contra);
+      /* o solo, o contrapiso e o acabamento; a caixa e os tubos entram por cima */
+      poli(D, [[xa, yAc], [xb, yAc], [xb, yF], [xa, yF]], K.cor.solo, null, 0); hachura(D, [[xa, yCt], [xb, yCt], [xb, yF], [xa, yF]], 1.6, K.cor.soloTraco, 0.1, 3, 2);
+      poli(D, [[xa, yAc], [xb, yAc], [xb, yCt], [xa, yCt]], "#e9e7e2", null, 0); pontos(D, [[xa, yAc], [xb, yAc], [xb, yCt], [xa, yCt]], 2.2, 0.16, "#8f8a80"); lin(D, xa, yCt, xb, yCt, "#8f8a80", 0.13);
+      lajes.forEach(function (l) { var P4 = [[X(Math.max(J.u0, l.u0)), Y(l.y1)], [X(Math.min(J.u1, l.u1)), Y(l.y1)], [X(Math.min(J.u1, l.u1)), Y(Math.max(yB, l.y0))], [X(Math.max(J.u0, l.u0)), Y(Math.max(yB, l.y0))]]; poli(D, P4, K.cor.concreto, "#111111", 0.25); hachura(D, P4, 1.1, "#8a9097", 0.1); });
+      poli(D, [[xa, yP], [xb, yP], [xb, yAc], [xa, yAc]], "#cfd6dd", "#111111", 0.18);
+      /* o vazio da caixa e do prolongador no terreno: branco por baixo da peça */
+      poli(D, [[X(r.uc - r.rb), Y(r.base + r.H - 0.012)], [X(r.uc + r.rb), Y(r.base + r.H - 0.012)], [X(r.uc + r.rb), Y(r.base)], [X(r.uc - r.rb), Y(r.base)]], "#ffffff", null, 0);
+      if (r.desce > 0) poli(D, [[X(r.uc - r.rb), Y(r.topo - 0.012)], [X(r.uc + r.rb), Y(r.topo - 0.012)], [X(r.uc + r.rb), Y(r.base + r.H - 0.012)], [X(r.uc - r.rb), Y(r.base + r.H - 0.012)]], "#ffffff", null, 0);
+      P.desenhar(D, vc, X0, Y0, { penaCorte: 0.25, pena: 1, meio: function () {
+        if (r.nivel == null || !(r.nivel > r.base + r.par)) return; var x0 = X(r.uc - r.rb + r.par), x1 = X(r.uc + r.rb - r.par), y0 = Y(r.nivel), y1 = Y(r.base + r.par);
+        D.add('<path d="M' + n3(x0) + " " + n3(y0) + "H" + n3(x1) + "V" + n3(y1) + "H" + n3(x0) + 'Z" fill="' + CS.agua + '" fill-opacity="0.75" stroke="none" data-cam="HID-SIMBOLO"/>'); lin(D, x0, y0, x1, y0, "#2a7fb8", 0.25, "HID-SIMBOLO");
+      } });
+      /* entrada atrás do plano: o contorno dela tracejado, na altura do ramal */
+      var tras = r.tubos.filter(function (t) { var s = r.u({ x: r.q.x + t.l.h[0], z: r.q.z + t.l.h[2] }) - r.uc, d = r.eixo === "z" ? t.l.h[2] : t.l.h[0]; return Math.abs(s) < 0.7 && d < 0; });
+      tras.forEach(function (t) { var R = t.od / 2 * k; D.add('<circle cx="' + n3(X(r.uc)) + '" cy="' + n3(Y(t.y)) + '" r="' + n3(R) + '" fill="none" stroke="#15181c" stroke-width="0.25" stroke-dasharray="1.2 0.8" data-cam="HID-SIMBOLO"/>'); });
+      /* cotas fora da peça: a cadeia de alturas à esquerda e o Ø do corpo embaixo */
+      var ys = [yP], ts = [], mmD = Math.round(r.desce * 1000), alt = Math.round(r.H * 1000);
+      if (mmD > 0) { ys.push(Y(r.base + r.H)); ts.push(String(mmD)); } ys.push(Y(r.base)); ts.push(String(alt));
+      cotasV(D, ys, X0 - 4, ts, h, X(r.uc - r.rb) - 1, larg); if (mmD > 0) cotasV(D, [yP, Y(r.base)], X0 - 11, [String(mmD + alt)], h, null, larg);
+      cotasH(D, [X(r.uc - r.rb), X(r.uc + r.rb)], Y(r.base) + 5.5, ["Ø " + br(r.D * 1000, 0)], h, Y(r.base) + 1);
+      /* chamadas à direita, na ordem da altura */
+      var xT = X0 + wC + 7, sg = r.sg, uS = r.uc + sg * r.rb, its = [];
+      var lado2 = r.uc - sg * r.rb;
+      its.push({ p: [X(r.uc + sg * r.rb * 0.45), Y(r.topo - 0.0015)], t: "Grelha e porta-grelha no nível do piso acabado" });
+      its.push({ p: [xb - 6, yAc + (yCt - yAc) * 0.45], t: "Piso, contrapiso" + (lajes.length ? " e laje" : " e solo") });
+      if (mmD > 0) its.push({ p: [X(r.uc + sg * r.rb), Y(r.base + r.H + r.desce * 0.45)], t: "Prolongador do Ø da caixa, cortado em " + mmD + " mm" });
+      its.push({ p: [X(r.uc + sg * r.rb * 0.55), Y(r.base + r.H * 0.5)], t: "Copo do sifão mergulhado na água" });
+      if (r.nivel != null) its.push({ p: [X(r.uc + sg * r.rb * 0.8), Y(r.nivel - 0.006)], t: "Fecho hídrico: água parada até o fundo da saída" });
+      if (r.sai) its.push({ p: [Math.max(xa + 3, Math.min(xb - 3, X(uS + sg * 0.06))), Y(r.sai.y)], t: "Saída DN " + r.sai.l.dn + (r.sai.decl > 0.05 ? ", i = " + br(r.sai.decl, 1) + "%" : ""), sub: "fundo do tubo a " + br((r.topo - r.sai.y + r.sai.ri) * 1000, 0) + " mm do piso" });
+      tras.forEach(function (t, i) { if (!i) its.push({ p: [X(r.uc) + t.od / 2 * k * 0.7, Y(t.y) + t.od / 2 * k * 0.7], t: "Entrada DN " + t.l.dn + " ao fundo (tracejada)" }); });
+      its.push({ p: [X(r.uc + sg * r.rb * 0.6), Y(r.base + 0.004)], t: "Corpo " + txt(r.q.dn) + " mm" });
+      chamadas(D, its, sg > 0 ? xT : xT, "D", y + 1, Y(yB) + 6, h, wTxt - 2, H.quebrar);
+      var yL = Y(yB) + 8.5; D.texto(X(r.uc), yL, "CORTE  1:" + esc(k) + "  (mm)", h, { al: "C" });
+      /* a planta: a peça vista de cima, com os ramais nos DN */
+      var yPl = yL + 5, xPl = X(r.uc) - vp.X(r.uc), vc0 = vp.jan;
+      P.desenhar(D, vp, xPl, yPl, { pena: 0.9 });
+      r.tubos.forEach(function (t) {
+        var bu = bP.u, bv = bP.v, du = t.l.h[0] * bu[0] + t.l.h[2] * bu[2], dv = t.l.h[0] * bv[0] + t.l.h[2] * bv[2], cx = r.q.x * bu[0] + r.q.z * bu[2], cz = r.q.x * bv[0] + r.q.z * bv[2];
+        var px = Math.max(vc0.u0, Math.min(vc0.u1, cx + du * 0.12)), pv = Math.max(vc0.v0, Math.min(vc0.v1, cz + dv * 0.12)), ax = xPl + vp.X(px), ay = yPl + vp.Y(pv), nm = (t.l === r.saida ? "Saída DN " : "Entrada DN ") + t.l.dn;
+        if (Math.abs(du) >= Math.abs(dv)) D.texto(ax, ay - t.od / 2 * kp - 3.2, nm, h, { al: "C" })   /* a bolsa é mais larga que o tubo */; else D.texto(ax + t.od / 2 * kp + 1.2, ay + h * 0.4, nm, h, {});
+      });
+      D.texto(X(r.uc), yPl + vp.h + 3.4, "PLANTA  1:" + esc(kp), h, { al: "C" });
+    }
+    hTot = 2 + hC + 8.5 + 5 + vp.h + 5;
+    return { w: w, h: hTot, escala: "1:" + esc(k), peca: r.q, prolongador: r.desce, nivelAgua: r.nivel, fontes: r.g.fontes, desenhar: desenhar };
+  }
   /* ================================================================ RESERVATÓRIO E BARRILETE */
   /* as malhas da rede dentro da caixa cx (m), as MESMAS do 3D (js/hidrender3d.js com js/biminstgeo.js); cor(t) = cor do trecho; quer(t) = entra no desenho.
      A cor é a do PRODUTO (marrom na água fria soldável, branco no esgoto — Rogério, 27/12/2026): quem é alimentação, extravasor ou limpeza está escrito no nome do tubo */
@@ -851,7 +980,7 @@
     }
     return { w: wE + (u1 - u0) * k + wN, h: (yT - yB) * k, escala: "1 : " + br(KIT.escalas[e], KIT.escalas[e] % 1 ? 1 : 0), valvula: vd.id, bacia: bc.id, pecas: { bacia: mB.length, valvula: mV.length, rede: rede.length, descida: !!des }, nomes: its.map(function (i) { return i.l; }), desenhar: desenhar };
   }
-  global.HidDetReal = { VERSAO: 1, K: K, nivelMaximo: nivelMaximo, NIVEL_BOIA: NIVEL_BOIA, kitBacia: kitBacia, isoGeral: isoGeral, caixaDeCima: caixaDeCima, setaTubo: setaTubo, REX: REX, paredesDaRede: paredesDaRede, plantaRede: plantaRede, perfilRede: perfilRede, cotasH: cotasH, cotasV: cotasV, nivel: nivel, corteSanitario: corteSanitario, cenaReservatorio: cenaReservatorio, corteCaixaDagua: corteCaixaDagua, plantaCaixaDagua: plantaCaixaDagua, malhasRede: malhasRede, corteArq: corteArq, desenhaArq: desenhaArq, rotula: rotula, escolheCaixa: escolheCaixa, ligadosDe: ligadosDe, cenaCaixa: cenaCaixa, malhasCaixa: malhasCaixa, caixaTigre: caixaTigre, tabela: tabela, _f: { hachura: hachura, pontos: pontos, cotasH: cotasH, cotasV: cotasV, chamadas: chamadas, nivel: nivel } };
+  global.HidDetReal = { VERSAO: 1, K: K, nivelMaximo: nivelMaximo, NIVEL_BOIA: NIVEL_BOIA, kitBacia: kitBacia, isoGeral: isoGeral, caixaDeCima: caixaDeCima, setaTubo: setaTubo, REX: REX, paredesDaRede: paredesDaRede, plantaRede: plantaRede, perfilRede: perfilRede, cotasH: cotasH, cotasV: cotasV, nivel: nivel, corteSanitario: corteSanitario, cenaReservatorio: cenaReservatorio, corteCaixaDagua: corteCaixaDagua, plantaCaixaDagua: plantaCaixaDagua, malhasRede: malhasRede, corteArq: corteArq, desenhaArq: desenhaArq, rotula: rotula, escolheCaixa: escolheCaixa, ligadosDe: ligadosDe, cenaCaixa: cenaCaixa, malhasCaixa: malhasCaixa, caixaTigre: caixaTigre, caixaSifonada: caixaSifonada, tabela: tabela, _f: { hachura: hachura, pontos: pontos, cotasH: cotasH, cotasV: cotasV, chamadas: chamadas, nivel: nivel } };
   if (typeof module !== "undefined" && module.exports) module.exports = global.HidDetReal;
   /* hid:geometria-fim */
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

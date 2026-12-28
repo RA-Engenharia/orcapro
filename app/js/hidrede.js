@@ -572,7 +572,7 @@
       out.caixas.push({ id: c.id, nome: opCx.nome, tipo: c.tipo, tipoCaixa: tipoC, naoTigre: c.naoTigre || null, x: c.x, z: c.z, s: r4(c.s), prof: prof, yTampa: yT, nivel: c.nivel ? { fonte: c.nivel.fonte, origem: c.nivel.origem } : null, esperas: c.esperas.map(function (w) { return w.trecho; }) });
     });
     var ultima = out.caixas[out.caixas.length - 1];
-    if (ultima) pend("rede.ligacao_publica", "saída do coletor na caixa " + ultima.id + ": informe a posição e a cota da rede pública (ou da fossa) para o ramal predial — a última caixa fica a ≤ es8160.inspecao[ligacao_publica_max] dela", [ultima.id], { tipo: "destino", sistema: "esgoto", de: ultima.id });
+    if (ultima) pend("rede.ligacao_publica", "saída do coletor na caixa " + ultima.id + ": informe a posição e a cota da rede pública (ou da fossa) para o ramal predial — da última caixa até ela vale a distância máxima da NBR 8160 (4.2.6.2)", [ultima.id], { tipo: "destino", sistema: "esgoto", de: ultima.id });
     /* 5) o que foi decidido */
     var tiposCx = {}; out.caixas.forEach(function (c) { tiposCx[c.tipo] = (tiposCx[c.tipo] || 0) + 1; });
     /* a caixa é o PRODUTO da ficha (js/hidcigeo.js): o Ø dele contra o da NBR 8160 — menor, a caixa vale como PEÇA de inspeção

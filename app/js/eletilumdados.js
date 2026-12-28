@@ -17,7 +17,7 @@
       F_ENG360: "engenharia360 — tomadas, interruptores e demais pontos (blog, sem item de norma)",
       F_SINAPI_MG: "SINAPI MG 06/2026 (descrições oficiais das composições)",
       F_CEMIG51: "CEMIG ND-5.1 rev. MAR/2026",
-      F_NBR5410: "ABNT NBR 5410:2004 — cópia de consulta (6.2.6.1.1/Tabela 47 e 6.2.11.1.6 lidos em 21/10/2026; exemplar licenciado pendente)",
+      F_NBR5410: "ABNT NBR 5410:2004 (6.2.6.1.1/Tabela 47 e 6.2.11.1.6 lidos em 21/10/2026)",
       F_NBR9050: "ABNT NBR 9050:2020 — 4.6.9, Figura 26 (lida em 21/10/2026)"
     },
     valores: {

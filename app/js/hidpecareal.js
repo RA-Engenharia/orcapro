@@ -43,6 +43,7 @@
   function r3(v) { return Math.round(v * 1000) / 1000; }
   function hexRgb(h) { if (typeof h === "number") return [(h >> 16) & 255, (h >> 8) & 255, h & 255]; var m = /^#?([0-9a-f]{6})$/i.exec(String(h || "")); var v = m ? parseInt(m[1], 16) : 0xc8ccd1; return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
   function rgbHex(c) { return "#" + c.map(function (v) { var x = Math.max(0, Math.min(255, Math.round(v))).toString(16); return x.length < 2 ? "0" + x : x; }).join(""); }
+  var MEIO = 0.34 + 0.66 * 6.5 / 12;   /* a luz que cai no tom do meio (tomBase): a cor cheia */
   function tomDe(cor, t) { var c = hexRgb(cor), f = K.tons[t]; return rgbHex(c.map(function (v) { return f <= 1 ? v * f + (1 - f) * 18 : v + (255 - v) * (f - 1) * 1.5; })); }
   function tomSuave(t, s) { return s == null ? t : K.tomBase + Math.round((t - K.tomBase) * s); }   /* o interior do reservatório leva pouca sombra: por cima dele vão a linha d'água e a boia */
   function tomDaLuz(l, nT) { nT = nT || K.tons.length; var t = Math.floor((l - 0.34) / 0.66 * nT); return t < 0 ? 0 : t >= nT ? nT - 1 : t; }   /* 0,34 = a luz ambiente */
@@ -200,7 +201,7 @@
     px = Math.min(px, K.pxMax / Math.max(wP, hP));
     var W = Math.max(2, Math.ceil(wP * px)), H = Math.max(2, Math.ceil(hP * px)), s = k * px, T = new Tela(W, H);
     var Lz = (function (l) { var n = Math.sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]); return [l[0] / n, l[1] / n, l[2] / n]; })(K.luz);
-    var cores = [], porCor = {}, prep = [];
+    var cores = [], porCor = {}, prep = [], Tv = null;   /* Tv = a tela do que é transparente: entra por cima da pronta, misturando a cor */
     arr(malhas).forEach(function (m) {
       if (!m || !m.pos || !m.idx || !m.idx.length) return;
       var nV = m.pos.length / 3, U = new Float64Array(nV), V = new Float64Array(nV), Dp = new Float64Array(nV), i;
@@ -216,7 +217,7 @@
       if (!m.soCorte) {
         var viz = {};   /* vértice soldado → faces: a luz do canto é a média das faces vizinhas dentro do vinco */
         /* o peso de cada face no canto é ÂNGULO × ÁREA: só a área puxava a luz para um dos triângulos do quadrado (cilindro com faixas tortas); só o ângulo entortava a face plana de quina arredondada */
-        T.suave = m.suave; T.nT = tin ? TINTA.n : 0; var ag = null; if (m.agua) { var ca = rgbHex(hexRgb(m.agua.cor)), ia = porCor[ca]; if (ia == null) { ia = porCor[ca] = cores.length; cores.push(ca); } ag = [m.agua.y, ia]; }
+        var Tm = VIDRO.test(m.material) ? (Tv = Tv || new Tela(W, H)) : T; Tm.suave = m.suave; Tm.nT = tin ? TINTA.n : 0; var ag = null; if (m.agua) { var ca = rgbHex(hexRgb(m.agua.cor)), ia = porCor[ca]; if (ia == null) { ia = porCor[ca] = cores.length; cores.push(ca); } ag = [m.agua.y, ia]; }
         var fc = m.furoCil ? [m.furoCil.x, m.furoCil.z, m.furoCil.r * m.furoCil.r] : null;
         for (i = 0; i < m.idx.length; i += 3) if (q.nf[i / 3]) for (var j = 0; j < 3; j++) { var sv = q.sol[m.idx[i + j]]; (viz[sv] = viz[sv] || []).push([i / 3, canto(U, V, Dp, s, m.idx[i + j], m.idx[i + (j + 1) % 3], m.idx[i + (j + 2) % 3]) * q.nf[i / 3][3]]); }
         for (i = 0; i < m.idx.length; i += 3) {
@@ -230,22 +231,25 @@
             if (tin) {   /* a normal de volta ao mundo, a cor da foto nela, e a posição dessa cor na escala de tons */
               var wx3 = sg * (sx * B.u[0] + sy * B.v[0] + sz * B.d[0]) / ls, wy3 = sg * (sx * B.u[1] + sy * B.v[1] + sz * B.d[1]) / ls, wz3 = sg * (sx * B.u[2] + sy * B.v[2] + sz * B.d[2]) / ls, ct = acab().tom(tin.luz, tin.papel, wx3, wy3, wz3, es, giro);
               lz = 0.34 + 0.66 * ((ct[0] + ct[1] + ct[2]) / 3 - TINTA.y0) / (TINTA.y1 - TINTA.y0);
-            } else lz = (K.ambiente + (1 - K.ambiente) * Math.max(0, sg * (sx * Lz[0] - sy * Lz[1] + sz * Lz[2]) / ls)) * (1 - es);
+            } else if (m.tomFixo) lz = MEIO;
+            else { lz = K.ambiente + (1 - K.ambiente) * Math.max(0, sg * (sx * Lz[0] - sy * Lz[1] + sz * Lz[2]) / ls); if (m.contraste != null) lz = MEIO + (lz - MEIO) * m.contraste; lz *= 1 - es; }
             T3.push([U[vi], V[vi], Dp[vi], lz, m.pos[vi * 3], m.pos[vi * 3 + 2], m.pos[vi * 3 + 1]]);
           }
           var P = recorta(T3, m.inteiro ? null : d0), fr = m.frente || 0; if (fr) P.forEach(function (p) { p[2] += fr; });   /* inteiro: tubo, conexão e registro não se cortam ao meio (convenção do desenho): aparecem de corpo inteiro no corte */
-          for (var f = 1; f + 1 < P.length; f++) T.tri(P[0], P[f], P[f + 1], ic, fc, ag);
+          for (var f = 1; f + 1 < P.length; f++) Tm.tri(P[0], P[f], P[f + 1], ic, fc, ag);
         }
       }
       prep.push(q);
     });
+    if (Tv) mistura(T, Tv, cores);
     function corDoTom(c, t) { return Array.isArray(cores[c]) ? cores[c][t] : tomDe(cores[c], t); }
     /* áreas: a cor inteira no tom do meio e, por cima, os outros tons (assim não fica fio branco entre duas manchas) */
     var cheios = [], porTom = contornos(W, H, function (i) { return T.lab[i]; }), inteira = contornos(W, H, function (i) { var l = T.lab[i]; return l < 0 ? -1 : l >> 4; });
     Object.keys(inteira).forEach(function (r) { if (inteira[r].length) cheios.push({ cor: corDoTom(+r, K.tomBase), d: caminho(inteira[r], px) }); });
     Object.keys(porTom).forEach(function (r) { var t = +r & 15; if (t === K.tomBase || !porTom[r].length) return; cheios.push({ cor: corDoTom(+r >> 4, t), d: caminho(porTom[r], px) }); });
     /* fita fina por cima da peça (a ranhura da tampa): entra em VETOR, com o contorno dela, só onde se vê */
-    prep.forEach(function (q) { if (!q.m.porCima) return; var d = fita(q, T, px); if (d) cheios.push({ cor: Array.isArray(cores[q.ic]) ? cores[q.ic][1] : tomDe(cores[q.ic], 0), d: d }); });
+    prep.forEach(function (q) { if (q.m.porCima !== "cheia") return; camadas(q, T, px).forEach(function (d) { cheios.push({ cor: cores[q.ic], d: d }); }); });   /* letra e risco da gravação: na cor deles, sem luz */
+    prep.forEach(function (q) { if (!q.m.porCima || q.m.porCima === "cheia") return; var d = fita(q, T, px); if (d) cheios.push({ cor: Array.isArray(cores[q.ic]) ? cores[q.ic][1] : tomDe(cores[q.ic], 0), d: d }); });
     /* linhas visíveis */
     var linhas = []; prep.forEach(function (q) { if (!q.m.soCorte && !q.m.semLinha) arestas(q, T, q.m.inteiro ? null : d0, px, linhas); });
     /* seções */
@@ -273,6 +277,17 @@
       return oc[e * (nx + 1) + b] - oc[c * (nx + 1) + b] - oc[e * (nx + 1) + a] + oc[c * (nx + 1) + a];
     }
     return { w: wP, h: hP, k: k, ocupado: ocupado, cheios: cheios, linhas: linhas, cortes: cortes, X: function (u) { return (u - uA) * k; }, Y: function (v) { return (cima ? v - vA : -v - vA) * k; } };
+  }
+  /* PEÇA TRANSPARENTE (28/12/2026): a porta fumê do quadro saía como chapa escura e escondia os disjuntores. O que está atrás dela fica na folha, com metade da cor da porta */
+  var VIDRO = /policarbonato fum/i, OPACO = 0.5;
+  function mistura(T, V, cores) {
+    var nova = {}, i, n = T.lab.length; function mix(a, b) { var x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map(function (v, k) { return v * (1 - OPACO) + y[k] * OPACO; })); }
+    for (i = 0; i < n; i++) {
+      var l = T.lab[i], v = V.lab[i]; if (v < 0 || V.z[i] <= T.z[i]) continue;
+      var a = l < 0 ? -1 : l >> 4, ch = a + "|" + (v >> 4), c = cores[v >> 4];
+      if (nova[ch] == null) { nova[ch] = cores.length; cores.push(a < 0 ? mix("#ffffff", c) : Array.isArray(cores[a]) ? cores[a].map(function (h) { return mix(h, c); }) : mix(cores[a], c)); }
+      T.lab[i] = nova[ch] * 16 + (l < 0 ? v & 15 : l & 15);
+    }
   }
   function canto(U, V, D, s, a, b, c) {   /* o ângulo do triângulo no vértice a */
     var x = U[b] - U[a], y = V[b] - V[a], z = (D[b] - D[a]) * s, p = U[c] - U[a], q = V[c] - V[a], r = (D[c] - D[a]) * s, L = Math.sqrt((x * x + y * y + z * z) * (p * p + q * q + r * r));
@@ -324,9 +339,9 @@
   function fita(q, T, px) {
     var idx = q.m.idx, sol = q.sol, E = {}, prox = {}, P = {}, i, j, d = "";
     for (i = 0; i < idx.length; i += 3) {
-      if (!q.nf[i / 3] || q.nf[i / 3][2] <= 0) continue;   /* a fita tem as duas faces: uma basta */
+      if (!q.nf[i / 3] || (!q.umLado && q.nf[i / 3][2] <= 0)) continue;   /* a fita tem as duas faces: uma basta (a da gravação só tem uma) */
       var a = idx[i], b = idx[i + 1], c = idx[i + 2], X = Math.floor((q.U[a] + q.U[b] + q.U[c]) / 3), Y = Math.floor((q.V[a] + q.V[b] + q.V[c]) / 3), D = (q.D[a] + q.D[b] + q.D[c]) / 3;
-      if (X < 0 || Y < 0 || X >= T.W || Y >= T.H || T.z[Y * T.W + X] > D + K.folgaZ) continue;
+      if (X < 0 || Y < 0 || X >= T.W || Y >= T.H || T.z[Y * T.W + X] > D + (q.umLado ? 0.0006 : K.folgaZ)) continue;
       for (j = 0; j < 3; j++) { var va = idx[i + j], vb = idx[i + (j + 1) % 3], sa = sol[va], sb = sol[vb]; P[sa] = va; P[sb] = vb; if (E[sb + "_" + sa]) delete E[sb + "_" + sa]; else E[sa + "_" + sb] = [sa, sb]; }
     }
     Object.keys(E).forEach(function (k) { (prox[E[k][0]] = prox[E[k][0]] || []).push(E[k][1]); });
@@ -334,6 +349,60 @@
       while (prox[k0].length) { var an = [k0], at = prox[k0].pop(); while (String(at) !== String(k0)) { an.push(at); if (!prox[at] || !prox[at].length) break; at = prox[at].pop(); } if (an.length > 2) d += "M" + an.map(function (s) { return r3(q.U[P[s]] / px) + " " + r3(q.V[P[s]] / px); }).join("L") + "Z"; }
     });
     return d;
+  }
+  /* os pedaços soltos da gravação em caminhos sem sobreposição: dois traços cruzados no mesmo caminho abriam um furo no cruzamento (o preenchimento é par-ímpar) */
+  function camadas(q, T, px) {
+    var L = [], gr = grupos(q.m.idx, q.sol);
+    /* o traço que volta sobre ele mesmo (6, 8, 9, 4, A) furava do mesmo jeito dentro da letra, e o "C6" lia-se "CS": o pedaço que passa por cima entra outra vez, em outro caminho */
+    gr.slice().forEach(function (g) {
+      var i, j, vistos = {}; for (i = 0; i < g.length; i++) for (j = i + 1; j < g.length; j++) if (!vistos[g[j]] && !vizinhos(g[i], g[j]) && cruzam(g[i], g[j])) { vistos[g[j]] = 1; gr.push([g[j]]); }
+    });
+    function vizinhos(a, b) { for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) if (q.sol[q.m.idx[a * 3 + i]] === q.sol[q.m.idx[b * 3 + j]]) return true; return false; }
+    function cruzam(a, b) {   /* eixos separadores dos dois triângulos, com folga: encostar não conta */
+      var P = [a, b].map(function (t) { return [0, 1, 2].map(function (j) { var v = q.m.idx[t * 3 + j]; return [q.U[v], q.V[v]]; }); });
+      for (var t = 0; t < 2; t++) for (var i = 0; i < 3; i++) {
+        var p = P[t][i], r = P[t][(i + 1) % 3], nx = r[1] - p[1], ny = p[0] - r[0], l = Math.sqrt(nx * nx + ny * ny) || 1, m = P.map(function (T3) { var d = T3.map(function (c) { return (c[0] * nx + c[1] * ny) / l; }); return [Math.min.apply(null, d), Math.max.apply(null, d)]; });
+        if (m[0][1] < m[1][0] + 0.02 || m[1][1] < m[0][0] + 0.02) return false;
+      }
+      return true;
+    }
+    gr.forEach(function (g) {
+      var b = [Infinity, Infinity, -Infinity, -Infinity], idx = [], nf = [];
+      g.forEach(function (t) { nf.push(q.nf[t]); for (var j = 0; j < 3; j++) { var v = q.m.idx[t * 3 + j]; idx.push(v); b[0] = Math.min(b[0], q.U[v]); b[1] = Math.min(b[1], q.V[v]); b[2] = Math.max(b[2], q.U[v]); b[3] = Math.max(b[3], q.V[v]); } });
+      var c = L.filter(function (c) { return !c.b.some(function (a) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; }); })[0];
+      if (!c) L.push(c = { b: [], idx: [], nf: [] }); c.b.push(b); c.idx = c.idx.concat(idx); c.nf = c.nf.concat(nf);
+    });
+    return L.map(function (c) { return fita({ m: { idx: c.idx }, sol: q.sol, U: q.U, V: q.V, D: q.D, nf: c.nf, umLado: true }, T, px); }).filter(Boolean);
+  }
+  /* os triângulos de cada parte solta da malha */
+  function grupos(idx, sol) {
+    var pai = [], i, por = {}, o = []; function raiz(a) { while (pai[a] !== a) { pai[a] = pai[pai[a]]; a = pai[a]; } return a; }
+    for (i = 0; i < idx.length; i++) if (pai[sol[idx[i]]] == null) pai[sol[idx[i]]] = sol[idx[i]];
+    for (i = 0; i < idx.length; i += 3) { var a = raiz(sol[idx[i]]); pai[raiz(sol[idx[i + 1]])] = a; pai[raiz(sol[idx[i + 2]])] = a; }
+    for (i = 0; i < idx.length; i += 3) { var r = raiz(sol[idx[i]]); if (!por[r]) o.push(por[r] = []); por[r].push(i / 3); } return o;
+  }
+  /* A GRAVAÇÃO SAI DO CORPO (28/12/2026): na peça feita da foto a letra, a marca e a costura são fitas chatas do MESMO material de outras partes. Na folha elas levavam luz, sombra de
+     contato e linha de contorno: o "OFF" branco saía cinza e a sombra das letras manchava a face. Aqui a malha é dividida: o corpo com pouca diferença de tom entre as faces (na foto de
+     catálogo o lado tem 0,97 do tom da frente; a luz da folha dava 0,66), a faixa larga chapada na cor dela e o traço fino em vetor.
+     m = a malha da folha; esc = a sombra que o gerador já pôs em cada vértice (na gravação ela é o tom do sulco; no corpo é a mesma do 3D, e a folha não calcula outra por cima). Quem chama: js/elepranchasdet.js malhas() */
+  var FOSCO = /concreto|argamassa|tijolo|brita|madeira/i, METAL = /aço|alum[ií]nio|latão|cobre|cromado|bronze|zincado/i;
+  function separaChapas(m, esc) {
+    var sol = soldar(m.pos), corpo = [], chapas = {}, i, j; function copia(idx, ex) { var o = {}, k; for (k in m) o[k] = m[k]; for (k in ex) o[k] = ex[k]; o.idx = idx; if (o.escPropria) { var mp = {}; o.esc = []; idx.forEach(function (v) { if (mp[v] == null) { mp[v] = 1; o.esc.push(esc[v] || 0); } }); } return enxuga(o); }   /* na ordem em que o enxuga() renumera os vértices */
+    grupos(m.idx, sol).forEach(function (g) {
+      var A = {}, k, e = 0, idx = [], volta = 0, area = 0;
+      g.forEach(function (t) { for (j = 0; j < 3; j++) { var a = m.idx[t * 3 + j], b = m.idx[t * 3 + (j + 1) % 3], sa = sol[a], sb = sol[b], ch = sa < sb ? sa + "_" + sb : sb + "_" + sa; if (A[ch]) A[ch] = -1; else A[ch] = [a, b]; idx.push(a); e += esc && esc[a] || 0; } });
+      function d(a, b) { return [0, 1, 2].map(function (n) { return m.pos[b * 3 + n] - m.pos[a * 3 + n]; }); }
+      function L3(v) { return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+      for (k in A) if (A[k] !== -1) volta += L3(d(A[k][0], A[k][1]));
+      if (!volta || g.length >= 60) { corpo.push(idx); return; }
+      for (i = 0; i < idx.length; i += 3) { var p = d(idx[i], idx[i + 1]), q = d(idx[i], idx[i + 2]); area += L3([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]) / 2; }
+      var larga = 2 * area / volta > 0.0011;   /* a largura média da fita: a letra tem até 0,9 mm (a marca do quadro); a faixa da marca e o fundo escuro do borne, milímetros */
+      var tom = Math.round(Math.max(0, Math.min(0.6, e / idx.length)) * 5) / 5, c = (larga ? "L" : "f") + tom; (chapas[c] = chapas[c] || { larga: larga, tom: tom, idx: [] }).idx.push(idx);
+    });
+    function junta(L) { return Array.prototype.concat.apply([], L); }
+    var o = corpo.length ? [copia(junta(corpo), { contraste: FOSCO.test(m.material) || METAL.test(m.material) ? null : 0.3, escPropria: !!esc })] : [];
+    Object.keys(chapas).forEach(function (k) { var c = chapas[k], cor = rgbHex(hexRgb(m.cor).map(function (v) { return v * (1 - c.tom); })); o.push(copia(junta(c.idx), c.larga ? { cor: cor, tomFixo: true, semSombra: true, semLinha: true, soVista: true } : { cor: cor, porCima: "cheia", semSombra: true, semLinha: true, soVista: true })); });
+    return o;
   }
   function soldar(pos) {
     var id = {}, nS = 0, N = pos.length / 3, sol = new Int32Array(N);
@@ -430,9 +499,9 @@
     var PF = global.HidPecaFoto || null; if (!PF && typeof require === "function") { try { PF = require("./hidpecafoto.js"); } catch (e) { PF = null; } } if (!PF || !PF.oclusao) return malhas;
     var Ls = arr(malhas).filter(function (m) { return m && m.pos && m.idx && m.idx.length && !m.soCorte; }), ps = Ls.map(function (m) {
       var f = m.idx, i, D; if (d0 != null && base && !m.inteiro) { D = base.d; f = []; for (i = 0; i < m.idx.length; i += 3) if ([0, 1, 2].some(function (j) { var v = m.idx[i + j] * 3; return dot3(D, m.pos[v], m.pos[v + 1], m.pos[v + 2]) <= d0 + 1e-6; })) f.push(m.idx[i], m.idx[i + 1], m.idx[i + 2]); }
-      return { v: m.pos, f: f, tapa: m.semSombra !== true, recebe: m.semSombra !== true && m.recebe !== false };
+      return { v: m.pos, f: f, tapa: m.semSombra !== true, recebe: m.semSombra !== true && m.recebe !== false && !m.escPropria };
     });
-    PF.oclusao(ps, { raios: 48 }).forEach(function (e, i) { Ls[i].esc = alisa(Ls[i], d0 != null ? e.map(function (v) { return Math.min(0.55, v * 0.75); }) : e); }); return malhas;   /* o corte está aberto para quem olha: sombra mais leve */
+    PF.oclusao(ps, { raios: 48 }).forEach(function (e, i) { if (!Ls[i].escPropria) Ls[i].esc = alisa(Ls[i], d0 != null ? e.map(function (v) { return Math.min(0.55, v * 0.75); }) : e); }); return malhas;   /* o corte está aberto para quem olha: sombra mais leve */
   }
   /* a sombra é uma amostra por vértice (48 raios): a média com os vizinhos tira o grão, que na folha vira mancha de borda dura */
   function alisa(m, e) {
@@ -460,7 +529,7 @@
     return b;
   }
 
-  var HidPecaReal = { VERSAO: 1, K: K, vista: vista, desenhar: desenhar, daFamilia: daFamilia, prisma: prisma, caixaDe: caixaDe, componentes: componentes, move: move, abre: abre, sombrear: sombrear, axono: axono, janelaDe: janelaDe, projeta: function (o, p) { var B = baseDe(o), v = dot3(B.v, p[0], p[1], p[2]); return [dot3(B.u, p[0], p[1], p[2]), B.v[1] === 0 ? v : -v]; }, tomDe: tomDe };
+  var HidPecaReal = { VERSAO: 1, K: K, vista: vista, desenhar: desenhar, daFamilia: daFamilia, prisma: prisma, caixaDe: caixaDe, componentes: componentes, separaChapas: separaChapas, move: move, abre: abre, sombrear: sombrear, axono: axono, janelaDe: janelaDe, projeta: function (o, p) { var B = baseDe(o), v = dot3(B.v, p[0], p[1], p[2]); return [dot3(B.u, p[0], p[1], p[2]), B.v[1] === 0 ? v : -v]; }, tomDe: tomDe };
   global.HidPecaReal = HidPecaReal;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPecaReal;
   /* hid:geometria-fim */

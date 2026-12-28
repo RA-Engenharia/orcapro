@@ -867,7 +867,7 @@
     var lote = ops.length ? { op: "lote", id: "ele-" + (o.loteId || Date.now().toString(36)), origem: "pontos-eletricos", pedido: "Lançar pontos elétricos", ops: ops } : null;
     var resumo = { luminarias: 0, tug: 0, tue: 0, interruptores: 0, ambientes: alvo.length };
     itens.forEach(function (x) { if (x.tipo === "luminaria") resumo.luminarias++; else if (x.tipo === "interruptor") resumo.interruptores++; else if (x.uso === "TUE") resumo.tue++; else resumo.tug++; });
-    pend.push({ ambiente: null, texto: "Circuitos, quadro de distribuição, eletroduto, cabo e disjuntor: rode Instalações › Circuitos e quadro (frente E2 — NBR 5410:2004, cópia não licenciada, sem a Errata 1/2008). O orçamento dos pontos tem o dispositivo e a caixa; eletroduto, cabo, disjuntor, DR e DPS entram com os circuitos." });
+    pend.push({ ambiente: null, texto: "Circuitos, quadro de distribuição, eletroduto, cabo e disjuntor: rode Instalações › Circuitos e quadro (NBR 5410:2004). O orçamento dos pontos tem o dispositivo e a caixa; eletroduto, cabo, disjuntor, DR e DPS entram com os circuitos." });
     return { ok: true, lote: lote, ops: ops, itens: itens, porAmbiente: porAmb, avisos: avisos, pendencias: pend, criterios: C, leitura: L, resumo: resumo };
   }
 

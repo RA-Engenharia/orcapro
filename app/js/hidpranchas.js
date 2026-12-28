@@ -2338,6 +2338,7 @@
         [t.p1, t.p2].forEach(function (e) {
           var q = [X(e), Y(Math.max(yBot, Math.min(e.y, yTop)))], dx = q[0] - p[0], dy = q[1] - p[1], L = Math.sqrt(dx * dx + dy * dy);
           if (L <= E.pernaMin) { if (dist3d(e, cx) > E.tolCx) fundo = true; return; }   /* o tubo que entra na parede (ou vem de frente) não tem perna no papel: vai o círculo */
+          if (L < K2.simbCx.dist) return;   /* 28/12/2026: perna mais curta que a distância do traço (o toco do tubo que cai para o fundo) punha o traço além da ponta, solto no papel */
           var u = [dx / L, dy / L, dn];
           if (!pernas.some(function (o) { return o[0] * u[0] + o[1] * u[1] > E.mesmaPerna; })) pernas.push(u);
         });
@@ -2359,6 +2360,8 @@
     var pn = s.pernas.slice().sort(function (a, b) { return a[2] - b[2]; }), tipo = s.cx;
     if (s.fundo) D.circ(x, y, K2.elev.rFundo, "HID-SIMBOLO");
     if (!pn.length) return;
+    /* ⚠ 28/12/2026 (símbolos soltos sob o piso): a luva desenha um traço de cada lado; na elevação, quando o outro lado vai para o fundo da parede, o traço ficava no vazio, sem tubo nenhum. Só o lado que tem tubo no papel */
+    if (/^luva|uniao|luva_correr/.test(tipo) && pn.length === 1) { simbCx(D, "", x, y, pn, "#000"); return; }
     simbCx(D, tipo, x, y, pn, "#000");
     if (/^(te|juncao)_reducao/.test(tipo) && pn.length > 1 && pn[0][2] < pn[pn.length - 1][2]) simbCx(D, "reducao", x + pn[0][0] * K2.simbCx.dist, y + pn[0][1] * K2.simbCx.dist, [pn[0]], "#000");   /* mudou o DN: a redução aparece na perna menor */
   }
@@ -2847,6 +2850,24 @@
     var yn = lista(D, c, x0 + m.wTab + 6, y2, m.wNot, yMax + h, m.notas, h); lista(D, c, x0 + m.wTab + 6, yn, m.wNot, yMax + h, [m.fonte], h, KF.cinza);
     return true;
   }
+  /* CAIXA SIFONADA DO PROJETO (28/12/2026): o corte e a planta da peça do traçado (js/hiddetreal.js) e, embaixo, o produto cujas cotas estão no desenho. Sem peça no traçado, null (fica o painel de antes) */
+  /* o código é o da peça desenhada: o da família que virou a peça, ou o do fabricante cuja ficha deu as cotas. Listar as quatro da mesma bitola deixava a tabela sem dizer qual é a do desenho */
+  function itensSifonada(q, fontes) {
+    var cat = CAT(); if (!cat) return []; var dn = txt(q.dn).replace(/\s/g, "").toLowerCase(), L = arr(cat.porTipo("caixa_sifonada")).filter(function (it) { var m = txt(it.descricao).match(/SIFONADA\D*(\d+)\s*X\s*(\d+)\s*X\s*(?:DN\s*)?(\d+)/i); return m && m[1] + "x" + m[2] + "x" + m[3] === dn; });
+    var cod = q.deFamilia && /-(\d{5,})-/.exec(txt(q.deFamilia.tipoId)); if (cod) return L.filter(function (it) { return txt(it.codigo) === cod[1]; });
+    var fo = txt(arr(fontes).join(" ")).toLowerCase(); return L.filter(function (it) { var f = txt(it.fabricante).toLowerCase().split(/[\s-]/)[0]; return f && fo.indexOf(f) >= 0; });
+  }
+  function medeSifonada(c, h, w, hMax) {
+    var DR = DETREAL(); if (!DR || !DR.caixaSifonada) return null;
+    var d = null; try { d = DR.caixaSifonada(c, ferrDetReal(c), { w: w, h: h, hMax: hMax - h * 14 }); } catch (e) { d = null; } if (!d) return null;   // hid:ok linhas da tabela e da fonte embaixo do desenho
+    var it = itensSifonada(d.peca, d.fontes), ls = it.map(function (q) { return [txt(q.codigo), txt(q.descricao).replace(/(\d+ x \d+ x \d+) \1/i, "$1"), txt(q.fabricante), txt((q.fonte || {}).pagina)]; });
+    return { d: d, ls: ls };
+  }
+  function painelSifonadaReal(D, c, m, x, y, w, yMax, h) {
+    var x0 = x + Math.max(0, (w - m.d.w) / 2); m.d.desenhar(D, x0, y); var y2 = y + m.d.h + 2;
+    if (m.ls.length) y2 = DETREAL().tabela(D, x, y2, w, ["CÓDIGO", "DESCRIÇÃO", "FABRICANTE", "PÁG."], m.ls, h, c.AP.largTexto);
+    lista(D, c, x, y2 + h * 0.4, w, yMax + h, [m.ls.length ? "Cotas do corpo: ficha do fabricante (a conferir na compra)." : "Produto a definir: o modelo não diz a marca desta caixa e nenhum catálogo carregado tem a bitola."], h, KF.cinza);
+  }
   /* CAIXA DE INSPEÇÃO DE ALVENARIA: a foto da caixa pronta e o corte com os números em círculo */
   function painelAlvenaria(D, c, x, y, w, yMax, h) {
     var CI = dep("HidCI", "./hidcigeo.js"), cs = caixasInsp(c, false), q0 = cs.slice().sort(function (a, b) { return num(b.prof, 0) - num(a.prof, 0); })[0] || {}, E = CI && CI.escolher ? CI.escolher(q0.tipoCaixa || "alvenaria", 0, q0.tampa) : null, d = E && E.desenho;
@@ -3048,11 +3069,13 @@
       var pn = ce.pn, cw = ce.w, ch = ce.h, px = a.x + 4 + ce.x, py = a.y + 2 + hCab + ce.y, gx = px + 2, gy = py + 20, gw = cw * 0.5, gh = ch * 0.55;
       if (pn.id === "cit" && c.citFora) { c.citFora.push({ px: px, py: py, cw: cw, ch: ch, h: h, num: ini + i + 1 }); return; }   /* a folha será ampliada: este entra depois, na escala 1:5 */
       var comFig = pn.id === "cg" && gordurasTigre(c).length > 0, alvT = pn.id === "ci" && ciAlvenaria(c).length > 0;
-      var comFoto = pn.id === "cs" && !!sifonadaComFoto(c, pn.cat), kr = pn.id === "kit" ? kitReal(c, cw - 9, ch - 21 - h * 8, h) : null;
+      var sr = pn.id === "cs" ? medeSifonada(c, h, cw - 9, ch - 24) : null;   // hid:ok o título do painel
+      var comFoto = !sr && pn.id === "cs" && !!sifonadaComFoto(c, pn.cat), kr = pn.id === "kit" ? kitReal(c, cw - 9, ch - 21 - h * 8, h) : null;
       var tit = comFig ? "CAIXA DE GORDURA TIGRE DN 100" : alvT ? "CAIXA DE INSPEÇÃO DE " + (caixasInsp(c, false).every(function (q) { return q.tipoCaixa === "premoldado"; }) ? "CONCRETO PRÉ-MOLDADO" : "ALVENARIA") : comFoto ? "CAIXA SIFONADA" : kr ? "BACIA COM VÁLVULA (corte)" : pn.titulo;
       /* o título de cada detalhe é o mesmo das outras vistas (editável na folha como elas), um pouco menor para caber na célula */
       var kAntes = D._tituloK, wAntes = D._tituloMaxW; D._tituloK = 0.62; D._tituloMaxW = cw - 8;
-      tituloVistaRv(D, px + 2, py + 2, tit, pn.id === "cit" ? "ESC 1:5" : kr ? kr.escala : comFoto || comFig || pn.id === "reg" ? "SEM ESCALA" : "ESQUEMÁTICO - SEM ESCALA", ini + i + 1); D._tituloK = kAntes; D._tituloMaxW = wAntes;
+      tituloVistaRv(D, px + 2, py + 2, tit, sr ? "ESC " + sr.d.escala : pn.id === "cit" ? "ESC 1:5" : kr ? kr.escala : comFoto || comFig || pn.id === "reg" ? "SEM ESCALA" : "ESQUEMÁTICO - SEM ESCALA", ini + i + 1); D._tituloK = kAntes; D._tituloMaxW = wAntes;
+      if (sr) { painelSifonadaReal(D, c, sr, px + 2, py + 20, cw - 9, py + ch - 4, h); return; }
       if (comFoto && painelSifonada(D, c, px + 2, py + 20, cw - 9, py + ch - 4, h, pn.cat)) return;
       if (kr) { kr.desenhar(D, px + 2, py + 21); painelKitTexto(D, c, kr, px + 2, py + 21 + kr.h + h * 1.6, cw - 9, py + ch - 3, h); return; }
       if (pn.id === "reg") { painelRegistros(D, c, px + 2, py + 18, cw - 9, py + ch - 3, T.minimo); return; }
@@ -7403,7 +7426,11 @@
       var numero = prefixo + "-" + f.rotulo;
       /* ETAPA 3: o AJUSTE MANUAL (viewport, rótulos movidos, camadas escondidas) entra por cima do desenho automático; svgBase = a folha SEM ele (o "voltar ao automático" da tela e o que se guarda no projeto) */
       var EDX = EDT(), temAj = !!(EDX && AJ && Object.keys(AJ.vistas).length), moldura = Fd.svg();
-      if (temAj) corpoSvg = EDX.aplicarSvg(corpoBase, AJ);
+      if (temAj) {
+        var recAj = [], sobAj = []; corpoSvg = EDX.aplicarSvg(corpoBase, AJ, recAj, sobAj);
+        sobAj.forEach(function (q) { avisos.push("Folha " + numero + ": pelo ajuste manual, \"" + q.nome + "\" está por cima de \"" + q.com + "\" - conferir antes de emitir."); });
+        recAj.forEach(function (q) { avisos.push("Folha " + numero + ": o ajuste manual que movia \"" + q.nome + "\" fazia a vista cobrir \"" + q.com + "\"; ela saiu na posição automática (o ajuste continua guardado; no editor, \"Voltar ao automático\" apaga)."); });
+      }
       /* ⚠ 16/12/2026 (prancha de referência: "Arial regular em tudo; não há negrito na folha"): o desenhador comum (js/acopranchas.js DP.texto) põe font-weight bold em todo texto para engrossar a RomanS; a folha hidro é Arial e sai REGULAR */
       var semNegrito = function (s) { return String(s).replace(/ font-weight="bold"/g, ""); };
       var montarSvg = function (corpo) { corpo = semNegrito(corpo); return '<svg xmlns="http://www.w3.org/2000/svg" width="' + n(W) + 'mm" height="' + n(Hp) + 'mm" viewBox="0 0 ' + n(W) + " " + n(Hp) + '" font-family="' + FONTE + '" data-folha="' + esc(f.def.id) + '" data-numero="' + esc(numero) + '"' + (qrF ? ' data-qr="' + esc(qrF) + '"' + (ambF ? ' data-qr-ambiente="' + esc(ambF.ids.join(K2.qrSep)) + '"' : "") : "") + '>' +

@@ -29,6 +29,10 @@
   function F() { return dep("HidPecaFoto", "./hidpecafoto.js"); }
   function R() { return F().chapa; }
   function CH() { return dep("EleFotoChao", "./elefotochao.js"); }   /* o que fica no chão: caixa de passagem, haste e caixa de aterramento */
+  function PE() { return dep("EleFotoPadrao", "./elefotopadrao.js"); }   /* o padrão de entrada inteiro */
+  function DI() { return dep("EleFotoDin", "./elefotodin.js"); }   /* disjuntor, DR e DPS de trilho */
+  function QD() { return dep("EleFotoQuadro", "./elefotoquadro.js"); }   /* quadro de distribuição e barra de neutro ou de terra */
+  function vizinhos() { return [CH(), PE(), DI(), QD()].filter(Boolean); }
 
   /* a peça montada deitada vira para a parede: planta (x, z) e altura y → x, −z para cima, y para fora */
   function naParede(m, yc) { var i, v; for (i = 0; i < m.v.length; i++) { v = m.v[i]; m.v[i] = [v[0], (yc || 0) - v[2], v[1], v[3] || 0]; } return m; }
@@ -189,10 +193,10 @@
 
   /* ------------------------------------------------------------------ CONJUNTO
    * o = { n (módulos), tipo "tomada" | "tecla", furo (mm), esquema, pl, pa (placa na posição de uso, mm), cl, ca (caixa), prof, yc (altura do centro, mm), nivel, semPlaca }
-   * n = 1: placa em pé, módulo deitado (a foto) · 2 e 3: placa deitada, módulos em pé e juntos · 4 a 6: placa 4×4, duas janelas de três módulos */
-  function arranjo(n) {
-    var P = [], J = [], i, q = n > 3, vert = n === 2 || n === 3;
-    if (!q) { for (i = 0; i < n; i++) P.push(vert ? [(i - (n - 1) / 2) * PASSO, 0] : [0, 0]); J.push({ s0: -JANELA_U / 2, s1: JANELA_U / 2, t0: -(n * PASSO) / 2 - 0.1, t1: n * PASSO / 2 + 0.1, b0: 4.1, b1: 4.1 }); }
+   * n = 1 a 3: placa em pé, módulos deitados e empilhados (o 1º em cima) · 4 a 6: placa 4×4, duas janelas de três módulos */
+  function arranjo(n, deitada) {
+    var P = [], J = [], i, q = n > 3, vert = !!deitada && n > 1 && !q;   /* placa 4×2 DEITADA (mais larga que alta), módulos em pé: a família do acervo não usa desde 28/12/2026, mas o projeto que gravou a medida antiga continua abrindo */
+    if (!q) { for (i = 0; i < n; i++) P.push(vert ? [(i - (n - 1) / 2) * PASSO, 0] : [0, ((n - 1) / 2 - i) * PASSO]); J.push({ s0: -JANELA_U / 2, s1: JANELA_U / 2, t0: -(n * PASSO) / 2 - 0.1, t1: n * PASSO / 2 + 0.1, b0: 4.1, b1: 4.1 }); }
     else [[Math.ceil(n / 2), -ENTRE / 2], [Math.floor(n / 2), ENTRE / 2]].forEach(function (c, k) {
       for (i = 0; i < c[0]; i++) P.push([c[1], ((c[0] - 1) / 2 - i) * PASSO]);
       J.push({ s0: c[1] - JANELA_U / 2, s1: c[1] + JANELA_U / 2, t0: -c[0] * PASSO / 2 - 0.1, t1: c[0] * PASSO / 2 + 0.1, b0: k ? 0.6 : 4.1, b1: k ? 4.1 : 0.6 });
@@ -200,7 +204,7 @@
     return { postos: P, janelas: J, vertical: vert, deitada: vert, quadrada: q };
   }
   function conjunto(o) {
-    var H = F(), A = arranjo(o.n), G = {}, nv = o.nivel || 0; ["modulo", "corpo", "latao", "escuro", "metal", "suporte", "parafuso", "caixa"].forEach(function (k) { G[k] = H.Bruta(); G[k].luz = true; });
+    var H = F(), A = arranjo(o.n, o.pl > o.pa), G = {}, nv = o.nivel || 0; ["modulo", "corpo", "latao", "escuro", "metal", "suporte", "parafuso", "caixa"].forEach(function (k) { G[k] = H.Bruta(); G[k].luz = true; });
     var W = A.deitada ? o.pa : o.pl, L = A.deitada ? o.pl : o.pa, q = { L: L, W: W, deitada: A.deitada, quadrada: A.quadrada, janelas: A.janelas, nivel: nv, cl: o.cl, ca: o.ca, prof: o.prof };
     if (!o.semPlaca) { G.placa = placa(q); suporte(q, G); caixaEmbutir(q, G); }
     A.postos.forEach(function (p, i) {
@@ -229,7 +233,7 @@
   var GERADORES = { ele_ponto: pontoEletrico }, ORCAMENTO = { ele_ponto: 10500 };
   /* a mesma peça em alturas diferentes é a MESMA malha (a altura entra depois, no sólido): fica guardada por parâmetro e nível */
   var memo = {}, ordem = [];
-  function geradorDe(nome) { var c; if (GERADORES[nome]) return GERADORES[nome]; c = CH(); return (c && c.GERADORES[nome]) || null; }
+  function geradorDe(nome) { var r = GERADORES[nome] || null; if (!r) vizinhos().forEach(function (c) { r = r || c.GERADORES[nome] || null; }); return r; }
   function gerar(nome, P, o) {
     var g = geradorDe(nome), nivel = Math.max(0, Math.min(2, (o && o.nivel) || 0)), erros = [], H = F();
     if (!g) return { ok: false, erros: ["gerador de forma \"" + nome + "\" não existe"], partes: [] };
@@ -244,15 +248,20 @@
       var k = H.vincar(b, 34), v = k.pos.map(function (x) { return Math.round(x * 1e6) / 1e6; }), vol = 0, i, f = k.idx;
       for (i = 0; i + 2 < f.length; i += 3) { var A = f[i] * 3, B = f[i + 1] * 3, C = f[i + 2] * 3; vol += v[A] * (v[B + 1] * v[C + 2] - v[B + 2] * v[C + 1]) - v[A + 1] * (v[B] * v[C + 2] - v[B + 2] * v[C]) + v[A + 2] * (v[B] * v[C + 1] - v[B + 1] * v[C]); }
       if (v.some(function (x) { return !isFinite(x); })) { erros.push("parte " + d[1] + ": vértice não finito"); return; }
-      partes.push({ id: d[1], nome: d[2], material: d[3], acessorio: false, v: v, f: f, volume: vol / 6, luz: k.luz });
+      partes.push({ id: d[1], nome: d[2], material: d[3], acessorio: false, v: v, f: f, volume: d[4] === "plana" ? 0 : vol / 6, luz: k.luz, plana: d[4] === "plana" });
     });
     if (erros.length) return { ok: false, erros: erros, partes: [] };
-    H.sombrear(nivel, partes, ""); r = { ok: true, erros: [], partes: partes };
+    /* a gravação chapada (letra a 0,05 mm da face) fica fora da sombra de contato: escureceria a face inteira, e cada letra diferente refaria a conta */
+    H.sombrear(nivel, partes.filter(function (p) { return !p.plana; }), "");
+    var forca = vizinhos().reduce(function (a, c) { var s = c.SOMBRA && c.SOMBRA[nome]; return a || (typeof s === "function" ? s(P) : s) || 0; }, 0);   /* a foto de estúdio enche a sombra de luz: a peça pode dizer quanto dela sobra (o tom que o gerador pediu não muda) */
+    if (forca) partes.forEach(function (p) { if (!p.plana && p.esc) p.esc = p.esc.map(function (x, j) { return p.luz && p.luz[j] ? x : Math.round(x * forca * 1000) / 1000; }); });
+    partes.forEach(function (p) { if (p.plana && p.luz && p.luz.some(function (x) { return x < 0; })) p.esc = p.luz.map(function (x) { return x < 0 ? -x : 0; }); });   /* ela leva só o tom que o gerador pediu (sulco, letra em relevo da mesma cor) */
+    r = { ok: true, erros: [], partes: partes };
     memo[ch] = r; ordem.push(ch); if (ordem.length > 120) delete memo[ordem.shift()];   /* 40 tipos × 3 níveis */
     return r;
   }
 
-  var EleFoto = { VERSAO: 1, gerar: gerar, existe: function (n) { return !!geradorDe(n); }, nomes: function () { var c = CH(); return Object.keys(GERADORES).concat(c ? Object.keys(c.GERADORES) : []); }, NIVEIS: 3, ORCAMENTO: ORCAMENTO, orcamento: function (n) { var c = CH(); return ORCAMENTO[n] || (c && c.ORCAMENTO[n]) || 0; }, conjunto: conjunto, placa: placa, arranjo: arranjo, naParede: naParede, poli: poli, ret: ret, MODULO: MODULO, PASSO: PASSO, FUROS: FUROS, HEXA: HEXA, REBAIXO: REBAIXO };
+  var EleFoto = { VERSAO: 1, gerar: gerar, existe: function (n) { return !!geradorDe(n); }, nomes: function () { return vizinhos().reduce(function (a, c) { return a.concat(Object.keys(c.GERADORES)); }, Object.keys(GERADORES)); }, NIVEIS: 3, ORCAMENTO: ORCAMENTO, orcamento: function (n) { return vizinhos().reduce(function (a, c) { return a || c.ORCAMENTO[n] || 0; }, ORCAMENTO[n] || 0); }, conjunto: conjunto, placa: placa, arranjo: arranjo, naParede: naParede, poli: poli, ret: ret, MODULO: MODULO, PASSO: PASSO, FUROS: FUROS, HEXA: HEXA, REBAIXO: REBAIXO };
   /* hid:geometria-fim */
   global.EleFoto = EleFoto;
   if (typeof module !== "undefined" && module.exports) module.exports = EleFoto;

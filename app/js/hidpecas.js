@@ -233,16 +233,62 @@
     l.catalogo = { id: p.id, codigo: p.codigo, fabricante: p.fabricante, chave: p.chave };
     return l;
   }
+  var NORMA_DI = { pvc_esgoto: "ABNT NBR 5688:2018", pvc_serie_r: "ABNT NBR 5688:2018", pvc_esgoto_enterrado: "ABNT NBR 7362:2025" };   /* a mesma fonte de cada linha de materiais.diametro_interno */
+  function materialDaRef(x) { return x && x.ref && x.ref.filtro ? x.ref.filtro.material : ""; }
+  var USO = { joelho90: "joelho 90°", joelho45: "joelho 45°", curva90: "curva 90°", curva45: "curva 45°", te_passagem_direta: "tê, passagem direta", te_saida_lateral: "tê, saída lateral", te_saida_bilateral: "tê, saída bilateral", entrada_normal: "entrada normal", entrada_borda: "entrada de borda", saida_canalizacao: "saída de canalização" };
+  function rotuloUso(u) { return USO[u] || u.replace(/_/g, " "); }
+  /* CÓDIGO DO FABRICANTE NO DOCUMENTO (28/12/2026, pedido 241): a prancha mostrava o código da peça e o memorial, na mesma peça, traço ou 4 códigos (a barra de 3 e a de 6 m, o joelho com e
+     sem anel). O 1º é o do produto da FOTO, que é o da prancha; de cada outro fabricante só entra código único — com 2 não se sabe qual é o da peça, e código errado é compra errada. */
+  function referencias(l, fc) {
+    if (l.produto || !l.catalogo || !l.catalogo.codigo) return l;
+    var c = l.catalogo, m1 = function (s) { return txt(s).toLowerCase().split(" ")[0]; }, porFab = {}, ord = [];
+    arr(fc && (fc.comercial || {}).fabricante).forEach(function (x) { var k = m1(x.fabricante); if (k === m1(c.fabricante)) return; if (!porFab[k]) { porFab[k] = []; ord.push(k); } porFab[k].push(x); });
+    l.referencias = [{ fabricante: c.fabricante, codigo: c.codigo }].concat(ord.filter(function (k) { return porFab[k].length === 1; }).map(function (k) { return porFab[k][0]; }));
+    l.fabricante = l.referencias.map(function (x) { return x.fabricante + " " + x.codigo; });
+    return l;
+  }
+  /* a MESMA peça em aplicações diferentes do SINAPI (ramal, prumada, coluna) sai em linhas separadas porque o preço muda. No documento, que descreve a peça, é uma linha só, com a soma e
+     todos os códigos SINAPI; a planilha de material continua separada. */
+  function agrupar(lista) {
+    var por = {}, out = [];
+    arr(lista).forEach(function (l) {
+      var k = [l.descricao, l.unidade, l.produto || "", l.incluso || "", l.pendencia ? "p" : ""].join("|"), g = por[k];
+      if (!g) { g = por[k] = copia(l); g.precos = l.preco ? [l.preco] : []; g.nLinhas = 1; out.push(g); return; }
+      g.nLinhas++;
+      g.quantidade = typeof g.quantidade === "number" && typeof l.quantidade === "number" ? g.quantidade + l.quantidade : (g.quantidade == null ? l.quantidade : g.quantidade);
+      g.total = typeof g.total === "number" && typeof l.total === "number" ? Math.round((g.total + l.total) * 100) / 100 : null;   // hid:ok centavos
+      if (l.preco && l.preco.codigo && !g.precos.some(function (p) { return p.codigo === l.preco.codigo; })) g.precos.push(l.preco);
+    });
+    return out;
+  }
+  /* PREÇO NA MESMA DATA-BASE DO ORÇAMENTO (28/12/2026): a ficha guarda o preço do dia em que foi gerada (06/2026) e o orçamento do mesmo pacote usa a base que a pessoa tem instalada (11/2026):
+     o mesmo código saía com dois preços. consulta(codigo) → { valor, unidade, data } da base instalada.
+     ⚠ Só pelo CÓDIGO igual e com a MESMA unidade; nada por descrição. Sem resposta, fica o preço da ficha com a data dela. */
+  function comPrecos(lista, consulta) {
+    if (typeof consulta !== "function") return lista;
+    function un(x) { return txt(x).trim().toUpperCase(); }
+    return arr(lista).map(function (l) {
+      var p = l.preco, cod = p && typeof p.valor === "number" ? (p.codigo || (p.estimativa ? p.codigoReferencia : null)) : (p && p.codigo && p.unidade && !p.incluso ? p.codigo : null);   /* código do item orçado sem preço na ficha: a base do orçamento dá o valor */ if (!cod) return l;
+      var ant = base().sinapi[cod]; if (!p.codigo && !(ant && ant.preco === p.valor)) return l;   /* estimativa: só se o preço dela É o da composição de referência */
+      var b = null; try { b = consulta(String(cod)); } catch (e) { b = null; }
+      if (!b || !(b.valor > 0) || (p.unidade && b.unidade && un(p.unidade) !== un(b.unidade))) return l;
+      var n = copia(l); n.preco.valor = b.valor; n.preco.data = b.data || ""; if (n.preco.pendente) n.preco.pendente = false;
+      n.total = typeof n.quantidade === "number" ? Math.round(b.valor * n.quantidade * 100) / 100 : null;   // hid:ok centavos
+      return n;
+    });
+  }
   /* os coeficientes de cálculo da ficha, em texto curto com a fonte (memorial e lista) */
   function coeficientes(fc) {
     var H = fc.hidraulica || {}, out = [];
     function v(rot, x, un) { if (!x) return; if (x.pendente) out.push({ rotulo: rot, texto: "pendente — falta " + (x.fonteNecessaria || x.motivo), pendente: true }); else if (x.valor != null) out.push({ rotulo: rot, valor: x.valor, unidade: un != null ? un : (x.unidade || ""), texto: br(Number(x.valor), 2) + (un != null ? un : (x.unidade ? " " + x.unidade : "")), fonte: fonteCurta(x.fonte), ref: x.ref }); }
     var pl = H.perdaLocal || {};
-    Object.keys(pl.usos || {}).forEach(function (u) { var x = pl.usos[u]; if (x) v((x.grandeza === "k" ? "K " : "Leq ") + u.replace(/_/g, " "), x, x.grandeza === "k" ? "" : " m"); });
+    Object.keys(pl.usos || {}).forEach(function (u) { var x = pl.usos[u]; if (x) v((x.grandeza === "k" ? "K " : "Leq ") + rotuloUso(u), x, x.grandeza === "k" ? "" : " m"); });
     if (pl.semValorTabelado) out.push({ rotulo: "perda localizada", texto: "desprezada (premissa declarada: sem valor tabelado)" });
     else if (pl.premissa) out.push({ rotulo: "premissa", texto: pl.premissa });
     if (pl.pendente) out.push({ rotulo: "perda localizada", texto: "pendente — falta " + pl.fonteNecessaria, pendente: true });
     v("Di", H.diametroInterno, " mm");
+    /* a tabela do diâmetro interno junta 3 normas (5648 água fria, 5688 esgoto, 7362 enterrado) e o rótulo dela é o da primeira: vale a norma do PRÓPRIO tubo */
+    var nDi = out.length && out[out.length - 1].rotulo === "Di" ? NORMA_DI[(fc.identificacao || {}).materialId || materialDaRef(H.diametroInterno)] : null; if (nDi) out[out.length - 1].fonte = nDi + " · primária";
     if (H.pressaoServico && H.pressaoServico.max) v("pressão máx. de serviço", H.pressaoServico.max, " kPa");
     v("vazão AF", H.vazaoAF, " L/s"); v("peso AF", H.pesoAF, ""); v("vazão AQ", H.vazaoAQ && !H.vazaoAQ.naoSeAplica ? H.vazaoAQ : null, " L/s"); v("peso AQ", H.pesoAQ && !H.pesoAQ.naoSeAplica ? H.pesoAQ : null, "");
     v("UHC", H.uhc && !H.uhc.naoSeAplica && !H.uhc.verPeca ? H.uhc : null, ""); v("DN mín. ramal de descarga", H.dnMinRamalDescarga, " mm"); v("DN mín. sub-ramal", H.dnMinSubRamal, " mm");
@@ -300,6 +346,8 @@
       fotoNaLinha(l, { material: g.material, tipo: g.tipo, dn: g.chave || g.dn, dn2: g.chave ? null : g.dn2 });
       /* 17/11/2026: a junção de redução do esgoto (no lugar do tê de redução proibido) leva no quadro o código SINAPI do item orçado, para quadro e orçamento baterem */
       if (g.tipo === "juncao_reducao" && g.sinapi && g.sinapi.codigo && l.descricao.indexOf("SINAPI") < 0) l.descricao += " (SINAPI " + g.sinapi.codigo + " - junção de redução invertida)";
+      /* o código do item orçado também na coluna do preço (o valor vem da base do orçamento, comPrecos); antes o nome dizia o código e a coluna "sem composição" */
+      if (g.tipo === "juncao_reducao" && g.sinapi && g.sinapi.codigo && !g.incluso && l.preco && !l.preco.codigo) { l.preco = { codigo: String(g.sinapi.codigo), descricao: g.sinapi.descricao || "", unidade: g.sinapi.unidade || "UN", valor: null, data: null, pendente: true, criterio: "composição do item orçado (junção de redução)" }; l.total = null; }
       if (g.premissa) l.premissas = [g.premissa];
       if (g.incluso) { l.incluso = g.incluso; l.total = null; l.preco = { pendente: false, valor: null, incluso: true, criterio: g.incluso }; }
       out.push(l);
@@ -344,6 +392,7 @@
       if (g.reserva) { lf.descricao = txt(lf.descricao) + " - RESERVA DE ESPAÇO (não compra no hidro)"; var crit = "reserva de espaço: equipamento a definir em projeto próprio (climatização) — não entra na compra do hidrossanitário"; lf.reserva = true; lf.incluso = crit; lf.total = null; lf.preco = { pendente: false, valor: null, incluso: true, criterio: crit }; }
       out.push(lf);
     });
+    out.forEach(function (l) { l.descricao = txt(l.descricao).replace(/, com volante\b/, ""); referencias(l, l.ficha ? ficha(l.ficha) : null); });   /* registro de esfera de PVC tem alavanca, não volante (o nome vinha da composição do SINAPI) */
     return out;
   }
   /* as peças que o CÁLCULO usou (conexões dos trechos de AF/AQ com a ficha e o ponto de esgoto com o UHC da ficha) */
@@ -387,7 +436,7 @@
     idConexao: idConexao, conexao: conexao, tubo: tubo, acessorio: acessorio, peca: peca, familia: familia,
     fichaDaSingularidade: fichaDaSingularidade, coefLocal: coefLocal, uhcDaFamilia: uhcDaFamilia, mapear: mapear,
     icone: icone, icones: icones, iconesDoModelo: iconesDoModelo, carregarIcones: carregarIcones, iconesEmCache: iconesEmCache,
-    precoPara: precoPara, coeficientes: coeficientes, listaMaterial: listaMaterial, doResultado: doResultado, htmlCatalogo: htmlCatalogo,
+    precoPara: precoPara, coeficientes: coeficientes, listaMaterial: listaMaterial, agrupar: agrupar, comPrecos: comPrecos, doResultado: doResultado, htmlCatalogo: htmlCatalogo,
     fonte: fonteDe, fonteCurta: fonteCurta, dataTxt: dataTxt,
     roscaPonto: function () { return base().roscaPonto; },   /* tabela RA de rosca do ponto de água (dados-fonte/hidro/pecas/rosca-ponto.json) */
     meta: function () { return base().meta; }, sinapi: function (cod) { return base().sinapi[cod] || null; }

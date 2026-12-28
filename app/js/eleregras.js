@@ -39,7 +39,7 @@
 
   var NIVEIS = {
     A: "fonte primária lida (SINAPI MG 06/2026 / CEMIG ND-5.1 / NBR 9050:2020)",
-    N: "NBR 5410:2004, item lido (cópia não licenciada à RA — só o valor)",
+    N: "NBR 5410:2004, item lido",
     S: "fonte secundária lida — conferir no texto da norma",
     C: "critério RA (prática de projeto, editável)",
     X: "sem fonte lida — conferir"
@@ -52,7 +52,7 @@
   var F_CEMIG = "CEMIG ND-5.1 rev. MAR/2026";
   var F_ENG360 = "engenharia360 (blog; sem item de norma)";
   var CONFERIR = " — conferir na NBR 5410";
-  var F_NBR = "ABNT NBR 5410:2004, item lido (cópia não licenciada à RA, exemplarLicenciado: false)";
+  var F_NBR = "ABNT NBR 5410:2004, item lido";
   var NORMA = { id: "ABNT NBR 5410:2004", exemplarLicenciado: false, conferidaEm: "2026-10-21", obs: "só valores com o item; o PDF não é arquivado; sem identificação de comprador" };
 
   /* ------------------------------------------------------------------ CRITÉRIOS (os de nível C/X editáveis na tela) */

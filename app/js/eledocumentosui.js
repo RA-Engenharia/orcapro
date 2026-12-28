@@ -70,8 +70,10 @@
     op.documentos = cfg.documentos || {}; op.formatos = cfg.formatos || {}; if (global.ExcelJS) op.ExcelJS = global.ExcelJS;
     return { A: A, op: op, c: c };
   }
-  function gerar(cfg) {
+  function gerar(cfg, semEsperar) {
     var D = dep("EleDocumentos"); if (!D) return Promise.reject(new Error("módulo não carregado (js/eledocumentos.js)"));
+    /* a peça em projeção e o perfil moram no grupo "hidro", sob demanda: sem esperar, o pacote do projeto só elétrico saía sem as folhas de detalhes */
+    var Cg = global.Carregar; if (!semEsperar && !global.HidPecaReal && Cg && Cg.grupo) { var segue = function () { return gerar(cfg, true); }; return Cg.grupo("hidro").then(segue, segue); }
     var m = montar(cfg); if (m.erro) return Promise.reject(new Error(m.erro));
     return new Promise(function (ok) {
       var XO = global.ExcelOrc;
@@ -101,7 +103,7 @@
     var linhas = [["memorial", "Memorial descritivo e de cálculo (14 seções, com as contas)"], ["planilha", "Planilhas (.xlsx): quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais, pendências"], ["orcamento", "Orçamento detalhado da elétrica (.xlsx, base SINAPI do estado)"], ["pranchas", "Pranchas (PDF e DXF): quadro de cargas, unifilar e planta de pontos e eletrodutos"]];
     return '<div data-ele-docs="tela" style="font-size:13px">' +
       (m.erro ? '<p class="muted" data-ele-docs="sem-analise" style="color:#a3352b">' + esc(m.erro) + "</p>" : (m.A.projetoGravado ? "" : '<p class="muted" data-ele-docs="sem-projeto" style="color:#9a5b12">O projeto dos circuitos ainda não está gravado no quadro: rode <b>Circuitos e quadro</b> antes — sem isso as pranchas não saem (memorial e planilha saem).</p>')) +
-      '<p style="margin:0 0 8px;padding:6px 8px;border-radius:6px;background:rgba(30,90,122,.10);font-size:12px"><b>NBR 5410:2004</b> lida numa cópia <b>não licenciada</b> à RA, edição original <b>sem a Errata 1/2008</b>: o pacote sai com a ressalva e a lista do que ficou pendente (vermelho = sem fonte lida ou a decidir pelo RT).</p>' +
+      '<p style="margin:0 0 8px;padding:6px 8px;border-radius:6px;background:rgba(30,90,122,.10);font-size:12px"><b>NBR 5410:2004</b>, edição original <b>sem a Errata 1/2008</b>: o pacote sai com essa indicação e a lista do que ficou pendente (vermelho = sem fonte lida ou a decidir pelo RT).</p>' +
       '<fieldset style="border:1px solid rgba(127,127,127,.3);border-radius:8px;padding:6px 10px;margin:0 0 8px"><legend>Documentos</legend>' +
       linhas.map(function (l) { return '<label style="display:block"><input type="checkbox" data-ele-docs-doc="' + l[0] + '" checked> ' + esc(l[1]) + "</label>"; }).join("") + "</fieldset>" +
       '<fieldset style="border:1px solid rgba(127,127,127,.3);border-radius:8px;padding:6px 10px;margin:0 0 8px"><legend>Formatos</legend><label><input type="checkbox" data-ele-docs-fmt="word" checked> Word (.docx)</label> &nbsp; <label><input type="checkbox" data-ele-docs-fmt="html" checked> HTML</label> &nbsp; <label><input type="checkbox" data-ele-docs-fmt="dxf" checked> DXF das pranchas</label></fieldset>' +
@@ -109,6 +111,10 @@
       '<label>Nº do doc.</label><input class="input" data-ele-docs-campo="numero" placeholder="ex.: ELE-001">' +
       '<label>Revisão</label><input class="input" data-ele-docs-campo="rev" value="' + esc(prox) + '">' +
       '<label>Data</label><input class="input" data-ele-docs-campo="data" value="' + esc(hoje()) + '"></div>' +
+      /* PAINEL DO QUADRO (28/12/2026): impresso direto daqui, sem QR; os mesmos desenhos que o QR da prancha abre no celular */
+      '<fieldset style="border:1px solid rgba(127,127,127,.3);border-radius:8px;padding:6px 10px;margin:8px 0 0"><legend>Para deixar no quadro</legend>' +
+      '<button class="btn sm" data-ele-painel="A4">Diagrama do painel (A4)</button> <button class="btn sm ghost" data-ele-painel="A5">Diagrama (A5)</button> <button class="btn sm" data-ele-painel="etiquetas">Etiquetas dos disjuntores</button>' +
+      '<p class="muted" style="font-size:12px;margin:6px 0 0">As etiquetas saem na largura real de cada disjuntor: imprima em 100 %, sem ajustar à página.</p></fieldset>' +
       '<div data-ele-docs="resumo" style="margin-top:10px"></div></div>';
   }
   function lerCfg(raiz) {
@@ -149,6 +155,19 @@
       return null;
     });
   }
+  /* a folha do painel (A4/A5) ou as etiquetas, do cálculo ATUAL, numa janela de impressão — não mexe no desenho */
+  function painel(tipo, cfg) {
+    var EP = dep("ElePainel"); if (!EP) { toast("O painel do quadro não carregou (js/elepainel.js).", "aviso"); return false; }
+    cfg = cfg || {};
+    var m = montar(cfg); if (m.erro) { toast(m.erro, "aviso"); return false; }
+    var r = EP.deAnalise(m.A, { estado: m.op.estado, avaliarFam: m.op.avaliarFam, rev: cfg.rev, data: cfg.data });
+    if (!r.ok) { toast(r.motivo, "aviso"); return false; }
+    var etq = tipo === "etiquetas", svgs = etq ? EP.svgEtiquetas(r.dados) : EP.svgFolha(r.dados, { formato: tipo });
+    var html = EP.htmlImpressao(svgs, { formato: etq ? "etiquetas" : tipo, titulo: (etq ? "Etiquetas dos disjuntores " : "Diagrama do painel ") + r.dados.q + " " + r.dados.rev });
+    arr(r.avisos).forEach(function (a) { toast(a, "aviso"); });
+    U.ultimoPainel = { tipo: tipo, folhas: svgs.length, html: html, avisos: r.avisos };
+    return abrirPdf(html);
+  }
   function abrir() {
     if (!liberada()) { status(TRANCADA); toast(TRANCADA, "aviso"); return false; }
     if (!global.UI || !global.UI.modal) return false;
@@ -158,6 +177,8 @@
     ]);
     var raiz = doc && doc.querySelector('[data-ele-docs="tela"]');
     if (raiz) raiz.addEventListener("click", function (ev) {
+      var pn = ev.target && ev.target.closest ? ev.target.closest("[data-ele-painel]") : null;
+      if (pn) { painel(pn.getAttribute("data-ele-painel"), lerCfg(raiz)); return; }
       var b = ev.target && ev.target.closest ? ev.target.closest("[data-ele-docs-pdf],[data-ele-docs-baixar]") : null; if (!b || !U.ultimo) return;
       var R = U.ultimo.resultado;
       if (b.hasAttribute("data-ele-docs-pdf")) { if (R.memorial && R.memorial.html) abrirPdf(R.memorial.html); return; }
@@ -170,13 +191,13 @@
     var R = global.BimRibbon;
     if (!R || !reg || !global.EleDocumentos) return false;
     R.acrescentar("instalacoes", "Instalações", "Circuitos e quadro", [
-      { id: "ele-docs", rotulo: "Gerar documentos\nelétricos", icone: "mais", grande: true, dica: "Num clique: memorial descritivo e de cálculo (14 seções, com as contas passo a passo), planilhas .xlsx (quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais com SINAPI, pendências), pranchas em PDF e DXF e o LEIA-ME com o que ficou pendente. NBR 5410:2004 em cópia não licenciada: o pacote sai com a ressalva." }
+      { id: "ele-docs", rotulo: "Gerar documentos\nelétricos", icone: "mais", grande: true, dica: "Num clique: memorial descritivo e de cálculo (14 seções, com as contas passo a passo), planilhas .xlsx (quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais com SINAPI, pendências), pranchas em PDF e DXF e o LEIA-ME com o que ficou pendente. NBR 5410:2004 sem a Errata 1/2008: o pacote sai com essa indicação." }
     ]);
     reg["ele-docs"] = function () { abrir(); return true; };
     return true;
   }
 
-  U.abrir = abrir; U.gerar = gerar; U.acaoGerar = acaoGerar; U.registrar = registrar; U.montar = montar; U.abrirPdf = abrirPdf; U.liberada = liberada;
+  U.abrir = abrir; U.gerar = gerar; U.acaoGerar = acaoGerar; U.registrar = registrar; U.montar = montar; U.abrirPdf = abrirPdf; U.liberada = liberada; U.painel = painel;
   global.EleDocumentosUI = U;
   if (typeof module !== "undefined" && module.exports) module.exports = U;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

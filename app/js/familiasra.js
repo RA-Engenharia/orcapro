@@ -816,12 +816,12 @@
     function tipo(f, id) { for (var i = 0; i < f.tipos.length; i++) if (f.tipos[i].id === id) return f.tipos[i]; return null; }
     function somar(f, id, v) { var t = tipo(f, id); Object.keys(v).forEach(function (k) { t.valores[k] = v[k]; }); }
 
-    /* ---------------- PLACA DA TOMADA E DO INTERRUPTOR: 1 módulo = 4×2 em pé; 2–3 módulos = 4×2 deitada; 4–6 = 4×4 (duas janelas de até três) ---------------- */
+    /* ---------------- PLACA DA TOMADA E DO INTERRUPTOR: 1 a 3 módulos = 4×2 em pé, com os módulos deitados e empilhados (28/12/2026: a de 2 e 3 deitava e saía atravessada sobre a caixa 4×2 do modelo, que nasce em pé); 4–6 = 4×4 (duas janelas de até três) ---------------- */
     var PLACA_PARAMS = [
-      F("Placa_L", "comprimento", "se(Modulos <= 1; 0.073; se(Modulos <= 3; 0.115; 0.124))", "Dimensões", "Largura da placa: 4×2 em pé 73 mm, 4×2 deitada 115 mm, 4×4 124 mm"),
-      F("Placa_A", "comprimento", "se(Modulos <= 1; 0.115; se(Modulos <= 3; 0.073; 0.118))", "Dimensões", "Altura da placa: 4×2 em pé 115 mm, deitada 73 mm, 4×4 118 mm"),
-      F("Caixa_L", "comprimento", "se(Modulos <= 1; 0.0508; 0.1016)", "Dimensões", "Caixa de embutir 4″×2″ (50,8 × 101,6 mm) ou 4″×4″ (101,6 × 101,6 mm)"),
-      F("Caixa_A", "comprimento", "se(Modulos <= 1; 0.1016; se(Modulos <= 3; 0.0508; 0.1016))", "Dimensões"),
+      F("Placa_L", "comprimento", "se(Modulos <= 3; 0.073; 0.124)", "Dimensões", "Largura da placa: 4×2 em pé 73 mm, 4×4 124 mm"),
+      F("Placa_A", "comprimento", "se(Modulos <= 3; 0.115; 0.118)", "Dimensões", "Altura da placa: 4×2 em pé 115 mm, 4×4 118 mm"),
+      F("Caixa_L", "comprimento", "se(Modulos <= 3; 0.0508; 0.1016)", "Dimensões", "Caixa de embutir 4″×2″ (50,8 × 101,6 mm) ou 4″×4″ (101,6 × 101,6 mm)"),
+      F("Caixa_A", "comprimento", "0.1016", "Dimensões"),
       P("Fonte_cota", "texto", "tipo", "Placa 4×2 115×73 mm (medida informada pelo Rogério em 28/10/2026 para Tramontina Liz e Pial Plus; o varejo publica 120×83: conferir na ficha do modelo comprado). Caixa 4″×2″ = 101,6×50,8 mm e 4″×4″ = 101,6×101,6 mm (nominal em polegadas). Placa 4×4 124×118 mm (Pial Plus, varejo Telhanorte 632392). Módulo e tecla 42×22×35 mm, furo e rebaixo: fichas DT-065 e DT-019 da Tramontina; suporte e perfil da placa: ficha DT-003. A profundidade do rebaixo da tomada não tem cota na ficha: proporção da foto, a conferir.", "Fonte", "De onde vem a cota deste tipo; o que é prática de modelagem está dito"),
       P("Nivel_fonte", "texto", "tipo", "B", "Fonte", "A ficha lida · B varejo/medida informada · C prática de modelagem, a conferir")
     ];
@@ -842,7 +842,7 @@
     /* ---------------- TOMADA 2P+T ---------------- */
     (function () {
       var f = achar("ra-tomada");
-      f.parametros = f.parametros.concat(PLACA_PARAMS, [P("Pino_mm", "numero", "tipo", 4.0, "Elétrica", "Diâmetro do pino do plugue: 4,0 mm (10 A) ou 4,8 mm (20 A) — NBR 14136, valor a conferir na norma (cópia sem licença)")], propsDoModulo("DT-065", "ABNT NBR NM 60884-1 e ABNT NBR 14136", "4 mm²"));
+      f.parametros = f.parametros.concat(PLACA_PARAMS, [P("Pino_mm", "numero", "tipo", 4.0, "Elétrica", "Diâmetro do pino do plugue: 4,0 mm (10 A) ou 4,8 mm (20 A) — NBR 14136, valor a conferir no exemplar da norma")], propsDoModulo("DT-065", "ABNT NBR NM 60884-1 e ABNT NBR 14136", "4 mm²"));
       f.tipos.push({ id: "t20x2", nome: "2P+T 20 A, 2 módulos", valores: { Corrente_A: 20, Modulos: 2 } },
         { id: "t10x3", nome: "2P+T 10 A, 3 módulos", valores: { Modulos: 3 } },
         { id: "t10x4", nome: "2P+T 10 A, 4 módulos (placa 4×4)", valores: { Modulos: 4 } },

@@ -127,13 +127,16 @@
    * Vértice DENTRO de outra peça (o pé da boca some no corpo) não tem céu nenhum: recebe a média dos vizinhos de fora, senão a mancha preta vazava para a face. */
   var DIRS = null;
   function direcoes(n) { var o = [], i, y, r, a; for (i = 0; i < n; i++) { y = 1 - 2 * (i + 0.5) / n; r = Math.sqrt(1 - y * y); a = i * 2.399963229728653; o.push([Math.cos(a) * r, y, Math.sin(a) * r]); } return o; }
+  /* lado da casa da grade. ⚠ peça comprida (haste de 3 m, poste de 7 m com a caixa de medição): dividindo só pelo lado maior, a caixa inteira caía numa casa de 20 cm e cada raio
+     testava milhares de triângulos (7 s no padrão de entrada). A casa menor só muda o tempo: o raio acha o mesmo triângulo. */
+  function casaDaGrade(h, ex, ey, ez, nt) { var L = Math.max(ex, ey, ez), m = 0.02; return L < 1.5 ? h : Math.min(h, Math.max(L / 400, Math.pow(Math.max(ex, m) * Math.max(ey, m) * Math.max(ez, m) / (40 * nt), 1 / 3))); }
   function oclusao(partes, o) {
     o = o || {}; var R = o.alcance || 0.3, dirs = o.raios ? direcoes(o.raios) : (DIRS = DIRS || direcoes(48)), x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1b = -1e9, i, j, k, p, a, b, c, e, nt = 0;
     partes.forEach(function (q) { if (q.tapa !== false) nt += Math.floor(q.f.length / 3); });
     var T = new Float64Array(nt * 9); k = 0;
     partes.forEach(function (q) { if (q.tapa === false) return; var v = q.v, f = q.f; for (i = 0; i + 2 < f.length; i += 3) { a = f[i] * 3; b = f[i + 1] * 3; c = f[i + 2] * 3; for (e = 0; e < 3; e++) { T[k + e] = v[a + e]; T[k + 3 + e] = v[b + e] - v[a + e]; T[k + 6 + e] = v[c + e] - v[a + e]; } k += 9; } for (i = 0; i < v.length; i += 3) { if (v[i] < x0) x0 = v[i]; if (v[i] > x1) x1 = v[i]; if (v[i + 1] < y0) y0 = v[i + 1]; if (v[i + 1] > y1) y1 = v[i + 1]; if (v[i + 2] < z0) z0 = v[i + 2]; if (v[i + 2] > z1b) z1b = v[i + 2]; } });
     /* grade regular com a lista de triângulos de cada casa. ⚠ laços sem função nem lista nova por raio: a 1ª versão levava 8 s por caixa, esta leva décimos */
-    var lado = Math.max(x1 - x0, y1 - y0, z1b - z0, 1e-6), G = Math.max(6, Math.min(40, Math.round(Math.pow(nt, 1 / 3) * 1.8))), h = lado / G * 1.0001, dx = Math.max(1, Math.ceil((x1 - x0) / h + 1e-6)), dy = Math.max(1, Math.ceil((y1 - y0) / h + 1e-6)), dz = Math.max(1, Math.ceil((z1b - z0) / h + 1e-6)), nc = dx * dy * dz, ini = new Int32Array(nc + 1), lst = null, passo, ax, bx, ay, by, az, bz;
+    var lado = Math.max(x1 - x0, y1 - y0, z1b - z0, 1e-6), G = Math.max(6, Math.min(40, Math.round(Math.pow(nt, 1 / 3) * 1.8))), h = casaDaGrade(lado / G * 1.0001, x1 - x0, y1 - y0, z1b - z0, nt), dx = Math.max(1, Math.ceil((x1 - x0) / h + 1e-6)), dy = Math.max(1, Math.ceil((y1 - y0) / h + 1e-6)), dz = Math.max(1, Math.ceil((z1b - z0) / h + 1e-6)), nc = dx * dy * dz, ini = new Int32Array(nc + 1), lst = null, passo, ax, bx, ay, by, az, bz;
     function lim(v, m, n) { var z = Math.floor((v - m) / h); return z < 0 ? 0 : z >= n ? n - 1 : z; }
     for (passo = 0; passo < 2; passo++) {
       if (passo) { for (i = 0; i < nc; i++) ini[i + 1] += ini[i]; lst = new Int32Array(ini[nc]); var pos = ini.slice(0, nc); }

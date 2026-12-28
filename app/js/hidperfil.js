@@ -128,7 +128,7 @@
     });
   }
   /* as linhas de perfil do projeto, na ordem em que foram riscadas */
-  function linhas(estado) { return arr(estado && estado.instalacoes && estado.instalacoes.referencias).filter(function (r) { return !!(r && r.perfil); }).map(function (r) { var o = { id: r.id, nome: r.nome, pontos: arr(r.pts).map(function (p) { return { x: p.x, z: p.z }; }) }; for (var k in r.perfil) o[k] = r.perfil[k]; return o; }); }
+  function linhas(estado) { return arr(estado && estado.instalacoes && estado.instalacoes.referencias).filter(function (r) { return !!(r && r.perfil && !r.perfil.ele); }).map(function (r) { var o = { id: r.id, nome: r.nome, pontos: arr(r.pts).map(function (p) { return { x: p.x, z: p.z }; }) }; for (var k in r.perfil) o[k] = r.perfil[k]; return o; }); }
   function proximoNome(estado) { var usados = {}, n = 1; linhas(estado).forEach(function (l) { usados[l.nome] = 1; }); while (usados["PERFIL " + n]) n++; return "PERFIL " + n; }
   function todos(estado, ix) { return linhas(estado).map(function (p) { return montar(estado, ix, p); }).filter(Boolean); }
   /* o recado da ferramenta: o que o perfil achou no caminho */

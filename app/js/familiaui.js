@@ -172,18 +172,20 @@
           /* 24/12/2026: com o 3D aberto, TODA família mostra a peça: a foto do catálogo do fabricante, quando a peça é do hidro e ele a tem, ou o retrato (js/retratopeca.js) */
           try { ft = HGf && HGf.foto ? HGf.foto({ famId: f.id }) : null; } catch (eF) { ft = null; }
           /* FOTO DE CATÁLOGO DAS FAMÍLIAS (27/12/2026, js/famfotos.js): vale com ou sem o 3D. Sem tipo escolhido no cartão é a foto da FAMÍLIA;
-             escolhido um tipo que é outro produto, o cartão volta à figura do modelo */
+             escolhido um tipo que é outro produto, o cartão volta à figura do modelo. 28/12/2026: a FOTO do fabricante ganha da figura do modelo */
           if (ft && ft.famFoto) ft = null;
-          var ff = ft || imp ? null : self._fotoCat(f);
+          var ff = imp ? null : self._fotoCat(f);
+          if (ff) ft = null;
+          var desc = imp || !global.FamFicha ? f.descricao : FamFicha.descricao(f);
           var foto = !(imp && f.miniatura) && (comFoto || mob || !!ff);
-          h += '<div class="fe-card' + (imp || foto ? " fe-card-imp" : "") + (comFoto ? " fe-card-foto" : "") + '" data-fam="' + esc(f.id) + '">' + (foto ? '<div class="fe-mini' + (ft || ff ? " fe-mini-cat" : "") + '">' + (ff ? self._imgCat(ff) : '<img alt="" data-fe="mini" ' + (ft ? 'src="' + esc(ft.src) + '"' : 'data-mini="' + esc(f.id) + '"') + ">") + "</div>" : imp ? '<div class="fe-mini">' + (f.miniatura ? '<img alt="" data-fe="mini" src="' + esc(f.miniatura) + '">' : '<span aria-hidden="true">' + esc((imp.categoriaNome || "").slice(0, 1)) + "</span>") + "</div>" : "") +
+          h += '<div class="fe-card' + (imp || foto ? " fe-card-imp" : "") + (comFoto ? " fe-card-foto" : "") + '" data-fam="' + esc(f.id) + '">' + (foto ? '<div class="fe-mini' + (ft || ff ? " fe-mini-cat" : "") + '"' + (imp ? "" : ' style="cursor:pointer"') + ">" + (ff ? self._imgCat(ff) : '<img alt="" data-fe="mini" ' + (ft ? 'src="' + esc(ft.src) + '"' : 'data-mini="' + esc(f.id) + '"') + ">") + "</div>" : imp ? '<div class="fe-mini">' + (f.miniatura ? '<img alt="" data-fe="mini" src="' + esc(f.miniatura) + '">' : '<span aria-hidden="true">' + esc((imp.categoriaNome || "").slice(0, 1)) + "</span>") + "</div>" : "") +
             '<div class="fe-card-l1"><b>' + esc(f.nome) + '</b><span class="fe-badge fe-b-' + esc(f._origem || "minha") + '">' + orig + "</span>" + (HBf ? HBf.htmlSelos(infoF[f.id]) : "") + (pend ? '<span class="fe-badge fe-b-pendente" title="Veio do .rfa: tipos e parâmetros, sem a forma 3D">Geometria pendente</span>' : "") + "</div>" +
             (imp ? '<div class="fe-card-d">' + esc(imp.categoriaNome || "") + " · " + (f.tipos || []).length + " tipo(s) · " + (f.parametros || []).length + " parâmetro(s)" + (imp.triangulos ? " · " + imp.triangulos + " triângulos" : "") + "</div>" : "") +
-            (f.descricao ? '<div class="fe-card-d">' + esc(f.descricao) + "</div>" : "") +
+            (desc ? '<div class="fe-card-d">' + esc(desc) + "</div>" : "") +
             (global.FamAutoria ? '<div class="fe-card-d fe-card-autor">' + esc(FamAutoria.texto(FamAutoria.de(f))) + "</div>" : "") +
             self._htmlEscritorio(f) +
             '<div class="fe-card-l2"><select data-fe="tipo" aria-label="Tipo">' + (f.tipos || []).map(function (t) { return '<option value="' + esc(t.id) + '"' + (t.id === tSel ? " selected" : "") + ">" + esc(t.nome) + "</option>"; }).join("") + "</select>" +
-            '<button class="btn sm primary" data-fe="colocar">Colocar</button><button class="btn sm" data-fe="editar">' + (f._origem === "ra" ? "Ver / duplicar" : "Editar") + "</button>" +
+            '<button class="btn sm primary" data-fe="colocar">Colocar</button>' + (!imp && global.FamFicha ? '<button class="btn sm" data-fe="ficha" title="Foto, descrição, medidas e desenho cotado">Ficha</button>' : "") + '<button class="btn sm" data-fe="editar">' + (f._origem === "ra" ? "Ver / duplicar" : "Editar") + "</button>" +
             '<button class="btn sm" data-fe="exportar" title="Exportar como Família OrçaPRO (.opfam)">.opfam</button>' +
             /* B6 (prévia do modelador): a MESMA família na fonte JSON do pipeline RA do Revit (js/familiarevit.js) */
             (global.FamiliaRevit && global.BimPrevia && BimPrevia.modelador() && !imp ? '<button class="btn sm" data-fe="revit" title="Exportar a fonte JSON da família para o pipeline RA do Revit (.rfa)">Revit</button>' : "") +
@@ -199,6 +201,7 @@
     },
     _fotoCat: function (f) {
       var F = global.FamFotos; if (!F) return null;
+      if (global.FamFicha) return FamFicha.foto(f, this._tiposSel[f.id] || "");   /* a mesma regra da ficha */
       var tp = this._tiposSel[f.id], t = null;
       if (tp) (f.tipos || []).forEach(function (x) { if (x.id === tp) t = x; });
       return F.de(f.id, t);
@@ -209,8 +212,9 @@
     /* trocou o tipo num cartão com foto de catálogo: a foto fica se o tipo é o produto dela; senão volta a figura do modelo (e vice-versa) */
     _trocarFotoCat: function (card) {
       var F = global.FamFotos, id = card.getAttribute("data-fam"), box = card.querySelector(".fe-mini"), f = this.obter(id);
-      if (!F || !box || !f || !F.de(id)) return false;
-      var ff = this._fotoCat(f);
+      if (!F || !box || !f) return false;
+      var antes = !!box.querySelector("img[data-famfoto]"), ff = this._fotoCat(f);
+      if (!ff && !antes) return false;   /* nunca teve foto: o retrato do tipo, como sempre */
       box.className = "fe-mini" + (ff ? " fe-mini-cat" : "");
       box.innerHTML = ff ? this._imgCat(ff) : '<img alt="" data-fe="mini" data-mini="' + esc(id) + '">';
       if (!ff) { var im = box.querySelector("img"), self = this, RP = global.RetratoPeca;
@@ -260,6 +264,7 @@
         if (k === "limpar-filtro") { self._filtroId = null; self._filtroRotulo = ""; self.render(); }
         else if (k === "nova") { self.editar(F().nova("Família nova", "generico"), true); }
         else if (k === "colocar" && f) { self.colocar(f, self._tiposSel[f.id] || ((f.tipos || [])[0] || {}).id); }
+        else if ((k === "ficha" || k === "mini") && f && !(f.geometria === "malha" && f.importada)) { self.abrirFicha(f); }
         else if (k === "editar" && f) { self.editar(f, f._origem !== "ra"); }
         else if (k === "exportar" && f) { self.exportar(f); }
         else if (k === "revit" && f) { self.exportarRevit(f); }
@@ -285,6 +290,13 @@
         }
       };
       el.oninput = function (e) { if (e.target.getAttribute && e.target.getAttribute("data-fe") === "busca") { self._busca = e.target.value; var pos = e.target.selectionStart; self.render(); var i = el.querySelector('[data-fe="busca"]'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (x) {} } } };
+    },
+    /* a ficha da família (js/famficha.js) na janela do detalhamento da peça (js/hidfichapecaui.js, grupo "hidro") */
+    abrirFicha: function (f) {
+      var U = global.HidFichaPecaUI, K = global.Carregar, id = f.id, tp = this._tiposSel[f.id] || "";
+      if (U && U.abrirFamilia) return U.abrirFamilia(id, tp);
+      if (K && K.grupo && K.temGrupo && K.temGrupo("hidro")) K.grupo("hidro").then(function () { if (global.HidFichaPecaUI) global.HidFichaPecaUI.abrirFamilia(id, tp); }, function () { toast("Não consegui abrir a ficha. Confira a conexão e tente de novo.", "aviso"); });
+      return null;
     },
     /* ---------------------------------------- BIBLIOTECA DO ESCRITÓRIO (js/biminstbiblioteca.js) */
     _htmlEscritorio: function (f) {

@@ -150,7 +150,7 @@
   function verificarReservatorios(prog, reservatorios, catalogo, declarado, ctx, uso) {
     var out = { verificacoes: [], pendencias: [], premissas: [] }, rs = prog && prog.reservacao;
     if (!rs) return out;
-    function v(alvo, nome, valor, limite, ok, passos, fonte, corrigir) { out.verificacoes.push({ alvo: alvo, nome: nome, valor: valor, limite: limite, unidade: "L", ok: ok, status: ok === null ? "pendente" : (ok ? "ok" : "reprovado"), passos: passos, fonte: fonte || null, corrigir: corrigir || null }); }
+    function v(alvo, nome, valor, limite, ok, passos, fonte, corrigir) { out.verificacoes.push({ alvo: alvo, nome: nome, valor: valor, limite: limite, unidade: /^compartimentos/.test(nome) ? "un" : "L", ok: ok, status: ok === null ? "pendente" : (ok ? "ok" : "reprovado"), passos: passos, fonte: fonte || null, corrigir: corrigir || null }); }
     var lista = Array.isArray(reservatorios) ? reservatorios : [];
     if (!lista.length) {
       out.pendencias.push({ chave: "modelo.reservatorio", motivo: "nenhuma caixa d'água/reservatório no modelo: o volume exigido não foi conferido" });
@@ -197,7 +197,7 @@
         if (ctx) ctx.consulta("af.reservatorio.compartimentos_min", { uso: uso }, "minimo", "reservatório");
         var nC = elev.reduce(function (s0, r) { return s0 + (num(r.compartimentos, null) != null ? num(r.compartimentos, 1) : 1); }, 0), minC = num(cC.valor, 0), okC = nC >= minC;
         v(elev.length === 1 ? elev[0].id : "reservatorio", "compartimentos do reservatório elevado (6.5.6.5)", nC, minC, okC,
-          ["reservatório elevado com " + nC + " compartimento(s) ≥ " + minC + " (" + (uso === "residencial_unifamiliar" ? "residência unifamiliar isolada: dispensa" : "NBR 5626:2020, 6.5.6.5") + ")"], cC.fonte,
+          ["reservatório elevado com " + nC + (nC === 1 ? " compartimento ≥ " : " compartimentos ≥ ") + minC + " (" + (uso === "residencial_unifamiliar" ? "residência unifamiliar isolada: dispensa" : "NBR 5626:2020, 6.5.6.5") + ")"], cC.fonte,
           okC ? null : { texto: "usar " + minC + " caixas (ou caixa compartimentada) no reservatório elevado; o menor compartimento atende o pico durante a manutenção" });
         if (uso === "residencial_unifamiliar") out.premissas.push({ item: "residência unifamiliar", valor: "considerada ISOLADA (6.5.6.5): reservatório elevado de 1 compartimento", origem: "padrao_motor" });
       }

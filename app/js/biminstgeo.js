@@ -254,7 +254,7 @@
    *   eletro:   curva longa de eletroduto. */
   var JUNTA = { pvc_descarga: "anel", pvc_soldavel: "soldavel", cpvc: "soldavel", pvc_esgoto: "anel", pvc_serie_r: "anel", pvc_esgoto_enterrado: "anel", ppr: "termo", pead: "termo",
                 cobre: "capilar", cobre_frigorigeno: "capilar", aco_galvanizado: "rosca", aco_preto: "rosca", aco_carbono: "rosca", inox: "rosca",
-                elet_roscavel: "eletro", elet_soldavel: "eletro", elet_corrugado: "eletro", elet_corrugado_ref: "eletro", elet_aco: "eletro" };
+                elet_roscavel: "eletro", elet_soldavel: "eletro", elet_corrugado: "eletro", elet_corrugado_ref: "eletro", elet_aco: "eletro", elet_pead: "eletro", elet_pvc_enterrado: "eletro" };
 
   /* ⚠ PROPORÇÕES DECLARADAS — só quando norma e catálogo não trazem a cota.
      Ajustadas às peças de PVC soldável que TÊM cota (DN 20 e DN 110 da ficha):
@@ -506,6 +506,8 @@
     elet_corrugado: { cor: "#E5C21F", rug: 0.6, met: 0, verniz: 0, env: 0.5, nome: "eletroduto corrugado amarelo" },
     elet_corrugado_ref: { cor: "#E0782A", rug: 0.6, met: 0, verniz: 0, env: 0.5, nome: "eletroduto corrugado reforçado laranja" },
     elet_roscavel: { cor: "#3E3F42", rug: 0.55, met: 0, verniz: 0, env: 0.5, nome: "eletroduto rígido preto" },
+    elet_pvc_enterrado: { cor: "#3F4042", rug: 0.55, met: 0, verniz: 0, env: 0.5, nome: "eletroduto rígido preto (rede enterrada)" },
+    elet_pead: { cor: "#31353D", rug: 0.3, met: 0, verniz: 0, env: 1.1, nome: "eletroduto corrugado de PEAD (rede enterrada)" },
     elet_soldavel: { cor: "#9EA3A7", rug: 0.55, met: 0, verniz: 0, env: 0.5, nome: "eletroduto rígido cinza" },
     elet_aco: { cor: "#B4B9BD", rug: 0.42, met: 0.8, verniz: 0, nome: "eletroduto de aço galvanizado" },
     duto_chapa: { cor: "#B7BCC0", rug: 0.4, met: 0.8, verniz: 0, nome: "chapa galvanizada" },
@@ -903,6 +905,8 @@
     return (faceV ? [] : [cascaSaida(m)]).concat(mA.idx.length ? [cascaSaida(mA, "anel")] : []).concat([cascaSaida(mT)]);
   }
   function conexao(c, eixos, o) {
+    /* a curva do eletroduto roscável é a peça da ficha (curva longa macho + luvas), no js/elegeo.js; null = a construção de sempre */
+    if (c && global.EleGeo && global.EleGeo.conexao && /^elet_/.test(c.material || "")) { var gE = null; try { gE = global.EleGeo.conexao(c, eixos, o); } catch (eE) { gE = null; } if (gE) return gE; }
     var g = conexaoCaching(c, eixos, o);
     if (g && c && c.tipo === "joelho90_visita" && g.partes) { var gv = {}; Object.keys(g).forEach(function (k) { gv[k] = g[k]; }); gv.partes = g.partes.concat(bocaDeVisita(c, eixos, o, g.faces && g.faces.V)); g = gv; }
     if (g && c && c.material === "pvc_descarga" && g.partes) g.partes = g.partes.map(function (pt) {
@@ -2053,9 +2057,11 @@
        mergulhado abaixo da geratriz de cima da saída (o fecho hídrico: o ar do esgoto não sobe), e o anel de apoio dele. Fica dentro do corpo:
        aparece no corte e no modo translúcido. Proporção do desenho da ficha (copo Ø ≈ metade do corpo) — aConferir. */
     if (ehCx) {
-      var mS = new Malha(), yCopo1 = H - hf - 2, yCopo0 = Math.max(hS != null ? hS - dnS * 0.1 : H * 0.3, H * 0.25), rCo = rb * 0.55;   // hid:ok forma do copo (desenho da ficha)
-      varrer(mS, reta(add(topoG, [0, yCopo0 * MM, 0]), Y), escala([[0, rCo - 1.6], [0, rCo], [yCopo1 - yCopo0, rCo], [yCopo1 - yCopo0, rCo - 1.6]]), seg, true);
-      varrer(mS, reta(add(topoG, [0, (yCopo1 - 2) * MM, 0]), Y), escala([[0, rCo], [0, rb * 0.92], [2, rb * 0.92], [2, rCo]]), seg, true);   /* o anel de apoio do copo */
+      /* ⚠ 28/12/2026 (o corte do detalhe mostrou): o copo ficava na altura de catálogo quando o corpo descia com o prolongador — solto lá em cima, sem tocar a água — e, mesmo sem descer,
+         a borda dele ficava ACIMA da geratriz de baixo da saída, onde a água para: fecho hídrico nenhum. O copo é do CORPO (desce com ele) e a borda entra na água */
+      var mS = new Malha(), yCopo1 = H - hf - 2, yCopo0 = hS != null ? Math.max(H * 0.12, (hS - dnS / 2) * 0.6) : H * 0.25, rCo = rb * 0.55;   // hid:ok forma do copo (desenho da ficha)
+      varrer(mS, reta(add(base, [0, yCopo0 * MM, 0]), Y), escala([[0, rCo - 1.6], [0, rCo], [yCopo1 - yCopo0, rCo], [yCopo1 - yCopo0, rCo - 1.6]]), seg, true);
+      varrer(mS, reta(add(base, [0, (yCopo1 - 2) * MM, 0]), Y), escala([[0, rCo], [0, rb * 0.92], [2, rb * 0.92], [2, rCo]]), seg, true);   /* o anel de apoio do copo */
       partesP.push(cascaSaida(mS, "sifao"));
     }
     if (mF.idx.length) partesP.push(cascaSaida(mF, "fenda"));

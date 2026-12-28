@@ -45,7 +45,7 @@
     var T = TB(), N = T.NORMA, Cm = T.CEMIG;
     return [
       ["ABNT NBR 5410:2004 — Instalações elétricas de baixa tensão", "dimensionamento, divisão de circuitos, proteções, quadro (itens citados um a um)",
-        "cópia de consulta NÃO licenciada à RA, edição original (" + N.edicaoLida + "); vigente: " + N.vigente + ". Só o valor com o item foi usado; o PDF não é arquivado", "N"],
+        "edição original (" + N.edicaoLida + "); vigente: " + N.vigente + ". Valor usado com o item", "N"],
       ["ABNT NBR 5444:1989 — Símbolos gráficos para instalações elétricas prediais", "simbologia das pranchas",
         "CANCELADA em 11/2014, sem norma substituta (a ABNT remete à IEC 60617, não lida). Os símbolos são os de uso corrente e TODOS levam texto", "X"],
       [Cm.fonte, "tipo de fornecimento, padrão de entrada e cálculo da demanda (" + Cm.demanda.item + ")",
@@ -242,7 +242,7 @@
     /* o que só o RT define */
     /* v2.3 (20/11/2026): esquema de aterramento e equipotencialização ESPECIFICADOS na seção 10 (TN-S, BEP e suplementar) — viraram critério RA a validar, não pendência */
     if (!opc.esquemaAterramento) add("amarelo", "Esquema de aterramento adotado: TN-S a partir do quadro (critério RA, seção 10) — confirmar com a concessionária na ligação.", "10");
-    add("amarelo", "NBR 5410:2004 lida em cópia NÃO licenciada à RA e sem a Errata 1/2008: conferir cada valor no exemplar licenciado da edição vigente antes de assinar.", "2");
+    add("amarelo", "NBR 5410:2004: valores da edição original, sem a Errata 1/2008. Conferir na edição vigente antes de assinar.", "2");
     /* dados do RT e da obra */
     if (!txt(opc.responsavel)) add("vermelho", "Responsável técnico não informado: nome, título e registro no conselho (placeholders no memorial).", "1");
     else if (!txt(opc.registro)) add("vermelho", "Registro do responsável técnico (CREA/CAU) não informado.", "1");
@@ -276,7 +276,7 @@
     var T = TB(), R = RG(), s = new Sec("normas", "2. Normas e referências"), niv = R && R.NIVEIS ? R.NIVEIS : {};
     s.alerta(T.NORMA.ressalva);
     s.tab("Referências, situação e nível da fonte", ["Referência", "Uso neste projeto", "Situação da fonte", "Nível"], referencias().map(function (r) { return [r[0], r[1], r[2], r[3]]; }));
-    s.p("Níveis: N = " + (niv.N || "norma lida (cópia não licenciada)") + " · A = " + (niv.A || "fonte primária lida") + " · C = " + (niv.C || "critério RA") + " · X = " + (niv.X || "sem fonte lida — conferir") + ".");
+    s.p("Níveis: N = " + (niv.N || "norma lida") + " · A = " + (niv.A || "fonte primária lida") + " · C = " + (niv.C || "critério RA") + " · X = " + (niv.X || "sem fonte lida — conferir") + ".");
     s.p("Todo valor de tabela da NBR 5410 sai citado como \"" + T.CIT + "\", com o item ou a tabela. Páginas lidas e como foram conferidas: cabeçalho de js/eletabelas.js.");
     void A; return s;
   }
@@ -412,6 +412,9 @@
     s.tab("Eletrodutos agrupados (trechos iguais juntos)", ["Circuitos", "Trechos", "Metros", "Condutores", "Seção maior (mm²)", "DN mínimo (ficha)", "DN no modelo", "Situação"],
       ordem.map(function (k) { var g = grupos[k], e = g.e; return [e.circuitos.join(", "), String(g.n), br(g.m, 2), String(e.condutores), sec(e.secaoMaior), e.dnMinimo == null ? "não cabe em DN 32" : String(e.dnMinimo), e.dn == null ? "-" : String(e.dn), e.lotado ? "LOTADO" : "atende"]; }), ["", "r", "r", "r", "r", "r", "r", ""]);
     s.p("Metros de eletroduto por DN (do modelo): " + Object.keys(porDn).sort(function (a, b) { return a - b; }).map(function (dn) { return "DN " + dn + " = " + br(porDn[dn], 2) + " m"; }).join("; ") + ". Total de trechos: " + Object.keys(A.eletrodutos).length + ".");
+    /* trecho enterrado marcado 0,6/1 kV tem de sair assim no memorial, e não como o 450/750 V dos demais */
+    var kv = Object.keys(A.cabo1kv || {}).filter(function (t) { return tr[t]; });   /* pelo modelo: o trecho do ramal pode não ter circuito na análise */
+    if (kv.length) s.p("Cabo 0,6/1 kV (" + T.n5410("6.2.11.6.1") + "): " + kv.length + " trecho(s), " + br(kv.reduce(function (m, t) { return m + (tr[t] ? tr[t].comprimento : 0); }, 0), 2) + " m de eletroduto marcados com esse cabo. Nos demais trechos, condutor isolado 450/750 V.");
     return s;
   }
   function sQuadro(A) {
@@ -471,7 +474,7 @@
   }
   function sTermo(A, opc, pend, secPend) {
     var s = new Sec("termo", "14. Termo do responsável técnico"), sit = situacao(pend, secPend), rt = txt(opc.responsavel), reg = txt(opc.registro), emp = opc.empresa, nomeEmp = emp && typeof emp === "object" ? txt(emp.nome) : txt(emp);
-    s.p("O responsável técnico declara que o cálculo acima segue os métodos e as fontes indicados, com a ressalva da NBR 5410:2004 em cópia não licenciada e sem a Errata 1/2008 (seção 2). Situação nesta emissão: " + sit.texto + ".");
+    s.p("O responsável técnico declara que o cálculo acima segue os métodos e as fontes indicados, com os valores da NBR 5410:2004 sem a Errata 1/2008 (seção 2). Situação nesta emissão: " + sit.texto + ".");
     s.blocos.push({ t: "assin", rt: rt || "[NOME DO RESPONSÁVEL TÉCNICO]", titulo: txt(opc.tituloProfissional) || "[TÍTULO]", reg: reg || "[Nº DO REGISTRO NO CREA/CAU]", empresa: nomeEmp || "RA Engenharia", contratante: txt(opc.contratante || opc.proprietario) || "[NOME DO CONTRATANTE]", local: txt(opc.local) || "[LOCAL]", data: txt(opc.data) || hoje() });
     return s;
   }
@@ -530,7 +533,7 @@
     add("amarelo", "Queda de tensão TOTAL (do ponto de entrega ao ponto mais distante): o arquivo traz a parcial de cada circuito e alimentador; a soma pela cascata não foi refeita.", "7");
     arr(A.pendenciasModelo).forEach(function (t) { add("amarelo", "Orçamento dos eletrodutos de aço: " + t, "13"); });
     arr(A.avisos).forEach(function (t) { add("amarelo", "Leitura do arquivo: " + t, "3"); });
-    add("amarelo", "NBR 5410:2004 lida em cópia NÃO licenciada à RA e sem a Errata 1/2008: conferir cada valor no exemplar licenciado da edição vigente antes de assinar.", "2");
+    add("amarelo", "NBR 5410:2004: valores da edição original, sem a Errata 1/2008. Conferir na edição vigente antes de assinar.", "2");
     if (!txt(opc.responsavel)) add("vermelho", "Responsável técnico não informado: nome, título e registro no conselho (placeholders no memorial).", "1");
     else if (!txt(opc.registro)) add("vermelho", "Registro do responsável técnico (CREA/CAU) não informado.", "1");
     if (!txt(opc.obra)) add("vermelho", "Nome da obra não informado.", "1");
@@ -555,13 +558,13 @@
     s.alerta(N.ressalva);
     s.tab("Referências, situação e nível da fonte", ["Referência", "Uso neste projeto", "Situação da fonte", "Nível"], [
       ["ABNT NBR 5410:2004 — Instalações elétricas de baixa tensão", "coordenação condutor × proteção, capacidade de condução, seção mínima, queda de tensão, curto-circuito, ocupação de eletroduto (itens citados um a um)",
-        "cópia de consulta NÃO licenciada à RA, edição original (" + N.edicaoLida + "); vigente: " + N.vigente + ". Só o valor com o item foi usado", "N"],
+        "edição original (" + N.edicaoLida + "); vigente: " + N.vigente + ". Valor usado com o item", "N"],
       ["IEC 60364-5-52:2009 (Tabelas B.52.2, B.52.4 e B.52.10)", "capacidade de condução acima de 95 mm² (só a célula em que a NBR e a IEC conferem; onde divergem, o menor valor)", "lida em fonte secundária (catálogo de fabricante de cabos que a reproduz)", "A"],
       ["Projeto do QiBuilder (arquivo .qibzip)", "pontos, potências, circuitos, fases, seções, disjuntores, método de instalação, FCA, quedas de tensão parciais, comprimento dos alimentadores e relatórios de demanda", "dado do projeto, lido do arquivo; o dimensionamento é o do QiBuilder e o OrçaPRO confere", "A"],
       ["NR-10 — Segurança em instalações e serviços em eletricidade (texto de 2026, Portaria MTE 737/2026)", "itens do memorial (10.4.9 a–f)", "fonte primária lida; vigência do texto atual: 01/06/2027", "A"],
       ["Fabricantes: " + [T.FONTES.SIL, T.FONTES.PLASTUBOS, T.FONTES.LAPP].join("; "), "diâmetro do cabo, DN mínimo do eletroduto pelo número de condutores, resistência do condutor no curto-circuito", "catálogos públicos lidos na imagem", "A"],
       ["Critério RA", "comprimento estimado do cabo dos pontos sem eletroduto até o quadro", "decisão de projeto, a validar com o RT", "C"]]);
-    s.p("Níveis: N = " + (niv.N || "norma lida (cópia não licenciada)") + " · A = " + (niv.A || "fonte primária lida") + " · C = " + (niv.C || "critério RA") + " · X = " + (niv.X || "sem fonte lida — conferir") + ".");
+    s.p("Níveis: N = " + (niv.N || "norma lida") + " · A = " + (niv.A || "fonte primária lida") + " · C = " + (niv.C || "critério RA") + " · X = " + (niv.X || "sem fonte lida — conferir") + ".");
     s.p("Critérios de conferência: corrente de projeto IB = S / V (monofásico e bifásico) e IB = S / (√3 · V) (trifásico), S em VA; " + T.n5410(T.COORD.item) + ": " + T.COORD.texto + "; Iz = Iz(" + T.T36.item + " para os métodos A1 a D, " + T.T38.item + " para E, F e G; cobre, PVC 70 °C, " + T.T40.referencia_C + " °C) × FCA lido do QiBuilder × condutores em paralelo; seção mínima " + sec(T.T47.iluminacao) + " mm² iluminação e " + sec(T.T47.forca) + " mm² força (" + T.n5410(T.T47.item) + "); queda de tensão no circuito terminal ≤ " + br(T.QUEDA.terminal_pct, 0) + " % (" + T.n5410(T.QUEDA.item) + ").");
     return s;
   }

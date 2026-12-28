@@ -16,7 +16,8 @@
  * caixas do unifilar levam o texto do dispositivo, para não depender do símbolo.
  * PADRÃO: papel, moldura e CARIMBO RA do js/prancha.js (o carimbo não muda); letra, tabela e título do js/acopranchas.js; TODA folha
  * sai com a conferência de sobreposição de texto (regra da RA). O que o cálculo não fechou sai em VERMELHO ("não verificado: …").
- * ⚠ NBR 5410:2004 lida numa cópia NÃO licenciada à RA, sem a Errata 1/2008: a coluna de NOTAS traz a ressalva em toda folha.
+ * ⚠ Os valores da NBR 5410:2004 são da edição original (sem a Errata 1/2008): isso é conferência de quem assina e vai no
+ * memorial, não na folha.
  * Teste: node tools/test-ele-pranchas.js
  * ===================================================================== */
 (function (global) {
@@ -47,7 +48,8 @@
      símbolos da legenda e as camadas do PDF/DXF leem ESTA lista (cor + pena por elemento). Antes a tabela dizia uma coisa e o desenho outra (pontos de luz
      pretos, interruptores azuis, eletroduto todo preto de 0,34 mm sem separar parede × forro/laje × piso). ref = camada REF-* da planta de referência. */
   var PENAS = [
-    { id: "arq", rotulo: "Paredes (arquitetura)", cor: "#a7a7a7", mm: 0.18, ref: "REF-ARQ", cam: ["ELE-ARQ"] },
+    { id: "arq", rotulo: "Paredes (arquitetura)", cor: "#6f6f6f", mm: 0.30, ref: "REF-ARQ", cam: ["ELE-ARQ", "ELE-ARQ-CONTEXTO"] },
+    { id: "mov", rotulo: "Móveis e louças", cor: "#a6a6a6", mm: 0.12, ref: "REF-ARQ-MOV", cam: ["ELE-ARQ-MOVEL", "ELE-ARQ-LOUCA"] },   /* meio-tom: aparece atrás do eletroduto */
     { id: "arqp", rotulo: "Paredes - contorno", cor: "#4d4d4d", mm: 0.35, ref: "REF-ARQ-PAR", cam: ["ELE-ARQ-PAR"] },
     { id: "teto", rotulo: "Eletroduto no forro/laje", cor: "#4a4a4a", mm: 0.30, ref: "REF-EL-TETO", cam: ["ELE-ELETRODUTO"] },
     { id: "par", rotulo: "Eletroduto na parede", cor: "#e8735a", mm: 0.30, ref: "REF-EL-DIRETA", cam: ["ELE-ELETRODUTO-PAR"] },
@@ -341,10 +343,12 @@
      núcleo da planta roda para a prancha fundida/vista do BIM, TMIN_PL vale o piso pedido; fora dele, 0 (a prancha antiga sai igual). */
   var TMIN_PL = 0;
   function hPl(h) { return Math.max(h, TMIN_PL); }
-  var KU = { h: 2.4, padX: 1.0, padY: 0.6, linhaH: 1.3, legW: 86, maxColuna: 13, fillA: "#d2b48c", fillB: "#bfbfbf", fillC: "#ffffb3", fillF: "#ffb3b3", fillN: "#b8d4ff", fillT: "#00cc44", fillCab: "#ffffff" };
+  var KU = { h: 2.4, padX: 1.0, padY: 0.6, linhaH: 1.3, legW: 86, maxColuna: 13, fillA: "#ecdfcf", fillB: "#e3e3e3", fillC: "#fdf8c9", fillF: "#ffd9d9", fillN: "#dbe7ff", fillT: "#c9efd2", fillCab: "#ffffff", fillCabeca: "#eef1f4", fillTotal: "#e4e9ee" };
   /* ⚠ COR DA FASE (18/12/2026): a fase A era vermelho #ff6666 — o mesmo vermelho que marca PENDÊNCIA nas tabelas, e o resumo parecia cheio de
      erro. Fase A = marrom claro (o marrom da fase L1 da IEC 60445), B = cinza, C = amarelo claro; nenhuma é a cor do alerta. A planilha e o
      DXF leem daqui (ElePranchas.CORES_FASE): o DXF herda das células da prancha; o xlsx usa a constante exportada. */
+  /* ⚠ 28/12/2026 (Rogério: quadros "bem bonitinhos"): os mesmos matizes, agora em tom claro, iguais em todo quadro, na planilha e no DXF.
+     O matiz não muda: ele é o que identifica a fase e a função. */
   /* ⚠ chave = a FUNÇÃO do condutor (EleCircuitos.cabos → c.funcao), não a cor: no padrão RA de 18/12/2026 as três fases são vermelhas */
   /* ⚠ 19/12/2026: no quantitativo de CABOS a fase é VERMELHA (nota 1 e legenda: "FASE VERMELHO", A/B/C só por anilha) — as células saíam bege/cinza/amarelo, as cores de
      IDENTIFICAÇÃO DA FASE da tabela de cargas (Fase A/B/C), que seguem como estão. */
@@ -356,21 +360,23 @@
     var xs = [x], W = 0; ws.forEach(function (w) { xs.push(xs[xs.length - 1] + w); W += w; });
     if (opt.titulo) { var ht = opt.hTit || 4.2, hl0 = ht * 2.2; R(D, x, y, W, hl0, cam); T(D, x + W / 2, y + hl0 / 2, opt.titulo, ht, { al: "C", meio: true, peso: 0.32 }); y += hl0; }
     function linha(cels, forte, fill, pend, tipo, hh, quebra) {
-      if (tipo) {
+      if (tipo && tipo !== "cab") {
         var hq = tipo === "peq" ? 1.3 : 2.8, hr = hq * 1.5 + 0.8;
         R(D, x, y, W, hr, cam); T(D, x + 0.8, y + hr / 2, txt(cels[0]), hq, { meio: true, peso: tipo === "peq" ? undefined : 0.12 }); y += hr; return;
       }
       var qs = cels.map(function (t, i) { return A0.quebrar(txt(t), hh, ws[i] - 2 * KU.padX); }), hl = Math.max.apply(null, qs.map(function (q) { return q.length; }).concat([1])) * hh * KU.linhaH + 2 * KU.padY;
       if (quebra) hl = Math.max(hl, quebra);
       cels.forEach(function (t, i) {
-        if (fill && fill[i]) D.fundo(xs[i], y, ws[i], hl, fill[i]);
+        /* quadro no padrão da casa (28/12/2026): cabeçalho cinza suave e linha de total destacada, quando a célula não tem cor própria (fase/função) */
+        var fd = fill && fill[i] || (tipo === "cab" ? KU.fillCabeca : forte ? KU.fillTotal : null);
+        if (fd) D.fundo(xs[i], y, ws[i], hl, fd);
         R(D, xs[i], y, ws[i], hl, cam);
         var a1 = al && al[i] || "E", xx = a1 === "D" ? xs[i] + ws[i] - KU.padX : (a1 === "C" ? xs[i] + ws[i] / 2 : xs[i] + KU.padX), n0 = qs[i].length, y0 = y + hl / 2 - (n0 - 1) * hh * KU.linhaH / 2;
         qs[i].forEach(function (s, q) { T(D, xx, y0 + q * hh * KU.linhaH, s, hh, { al: a1, meio: true, peso: forte ? 0.16 : undefined, cor: pend && pend[i] ? K2.vermelho : undefined }); });
       });
       y += hl;
     }
-    if (cab) linha(cab.map(function (c) { return typeof c === "string" ? c : c.t; }), true, cab.map(function (c) { return typeof c === "string" ? null : c.fill; }), null, null, h, 0);
+    if (cab) linha(cab.map(function (c) { return typeof c === "string" ? c : c.t; }), true, cab.map(function (c) { return typeof c === "string" ? null : c.fill; }), null, "cab", h, 0);
     linhas.forEach(function (l) { linha(l.cel, l.forte, l.fill, l.pend, l.peq ? "peq" : (l.rotulo ? "rot" : null), l.h || h, 0); });
     return y;
   }
@@ -406,8 +412,8 @@
   var FILL_FASE = { A: KU.fillA, B: KU.fillB, C: KU.fillC };
   function resumoTabela(D, A0, x, y, W, Z, pend) {
     var cf = cargaFases(Z), nf = cf.fases.length, wf = 0.33 * W / nf, ws = [0.06 * W, 0.30 * W, 0.10 * W, 0.12 * W, 0.09 * W];
-    var cab = ["Circ.", "Descrição", "Disjuntor", "Potência (VA)", "Seção (mm²)"], al = ["C", "C", "C", "C", "C"];
-    cf.fases.forEach(function (f) { ws.push(wf); cab.push({ t: "Fase " + f, fill: FILL_FASE[f] }); al.push("C"); });
+    var cab = ["Circ.", "Descrição", "Disjuntor", "Potência (VA)", "Seção (mm²)"], al = ["C", "E", "D", "D", "D"];
+    cf.fases.forEach(function (f) { ws.push(wf); cab.push({ t: "Fase " + f, fill: FILL_FASE[f] }); al.push("D"); });
     var linhas = [], totVA = 0, fl = [null, null, null, null, null], un = cf.un;
     cf.fases.forEach(function (f) { fl.push(FILL_FASE[f]); });
     linhas.push({ cel: ["QD"], rotulo: true });
@@ -498,14 +504,14 @@
     } else pend.push("Lista de materiais (peças): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - só as proteções do projeto estão listadas; nada foi inventado.");
     var linhas = [], total = 0;
     gr.forEach(function (it) { it.forEach(function (o) { if (fin(o.n)) total += o.n; }); });
-    linhas.push({ cel: ["", String(total)], al: ["E", "C"] });
+    linhas.push({ cel: ["Total de peças", String(total)], forte: true });
     gr.forEach(function (it, k) {
       if (!it.length) return;
       linhas.push({ cel: [GRUPOS_PECAS[k]], peq: true });
       it.forEach(function (o) { linhas.push({ cel: [o.d, fin(o.n) ? String(o.n) : "-"], pend: [false, !fin(o.n)] }); });
     });
     if (!q) linhas.push({ cel: ["quantitativo do modelo não informado", "-"], pend: [true, true] });
-    return tab(D, A0, x, y, [W * 0.86, W * 0.14], [{ t: "Descrição do Material" }, { t: "Quantidade (peças)" }], linhas, KU.h, "ELE-TABELA-PECAS", ["E", "C"], { titulo: "Lista de Materiais - Peças" });
+    return tab(D, A0, x, y, [W * 0.86, W * 0.14], [{ t: "Descrição do Material" }, { t: "Quantidade (peças)" }], linhas, KU.h, "ELE-TABELA-PECAS", ["E", "D"], { titulo: "Lista de Materiais - Peças" });
   }
   /* QUADRO DE LUMINÁRIAS (19/12/2026): o que foi colocado no modelo — tipo, quantidade, potência (W), fluxo (lm), carga de projeto por ponto (VA, a que entra no quadro de cargas) e o
      código SINAPI da família. O que a família não traz sai "-": nunca se inventa lm nem código. */
@@ -535,7 +541,7 @@
     /* ⚠ (25/12/2026) quem não passa o quantitativo não pode ler "o modelo não tem eletrodutos": a casa da demonstração saiu com esse recado e 300 m de eletroduto na planta ao lado */
     if (!linhas.length && !q) { linhas.push({ cel: ["quantitativo do modelo não informado", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - nada foi inventado."); }
     else if (!linhas.length) { linhas.push({ cel: ["quantitativo do modelo sem eletrodutos", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não tem eletrodutos - nada foi inventado."); }
-    return tab(D, A0, x, y, [W * 0.62, W * 0.17, W * 0.21], ["Descrição do Material", "Diâmetro Nominal", "Comprimento (m)"], linhas, KU.h, "ELE-TABELA-ELETRODUTOS", ["E", "C", "C"], { titulo: "Lista de Materiais - Eletrodutos" });
+    return tab(D, A0, x, y, [W * 0.62, W * 0.17, W * 0.21], ["Descrição do Material", "Diâmetro Nominal", "Comprimento (m)"], linhas, KU.h, "ELE-TABELA-ELETRODUTOS", ["E", "C", "D"], { titulo: "Lista de Materiais - Eletrodutos" });
   }
 
   /* ---- símbolos do modelo (os mesmos na planta e nas legendas) */
@@ -1419,6 +1425,9 @@
       return votos.piso > votos.teto && votos.piso >= votos.par ? "piso" : (votos.par > votos.teto ? "par" : "teto");
     }
     var CAM_LOCAL = { teto: "ELE-ELETRODUTO", par: "ELE-ELETRODUTO-PAR", piso: "ELE-ELETRODUTO-PISO" }, usoLocal = { teto: 0, par: 0, piso: 0 };
+    /* linhas de móvel e louça do fundo (mm de papel): não são traço da planta, só o que o texto prefere não cortar */
+    var segsMov = arr(o.moveis).map(function (g) { var a = P(g[0], g[1]), b = P(g[2], g[3]); return [a[0], a[1], b[0], b[1]]; }), semMov = false;
+    function cruzaMovel(bx) { for (var i = 0; i < segsMov.length; i++) { var g = segsMov[i]; if (Math.max(g[0], g[2]) < bx[0] || Math.min(g[0], g[2]) > bx[2] || Math.max(g[1], g[3]) < bx[1] || Math.min(g[1], g[3]) > bx[3]) continue; if (segCaixa([g[0], g[1]], [g[2], g[3]], bx)) return true; } return false; }
     var arqN = D.sg.length;   /* os traços da arquitetura (paredes, vãos, portas) vêm antes dos eletrodutos: a chamada pode passar sobre a folha da porta, nunca sobre eletroduto, símbolo ou texto */
     var parFeito = {};
     marca("eletrodutos");
@@ -1977,7 +1986,7 @@
         if (xx - w / 2 < pb[0] || xx + w / 2 > pb[2] || yy - h / 2 < pb[1] || yy + h / 2 > pb[3]) continue;   /* a caixa não cabe na caixa do ambiente: nem testa o polígono */
         var ok = true, bx = [xx - w / 2, yy - h / 2, xx + w / 2, yy + h / 2];
         if (!pip([bx[0], bx[1]], poly) || !pip([bx[2], bx[1]], poly) || !pip([bx[0], bx[3]], poly) || !pip([bx[2], bx[3]], poly)) continue;
-        if (!livreG(bx, 0.3, true)) continue;
+        if (!livreG(bx, 0.3, true) || (semMov && cruzaMovel(bx))) continue;
         for (i = 0; i < 3 && ok; i++) for (j = 0; j < 3 && ok; j++) { var pt = [xx - w / 2 + w * i / 2, yy - h / 2 + h * j / 2]; if (!pip(pt, poly) || dPoly(pt, poly) < 0.4) ok = false; }
         if (ok && livreExtra(bx, self)) { bd = d2; best = [xx, yy]; }
       }
@@ -1994,9 +2003,12 @@
     var ambVisto = {}, nomesFora = [];
     function poeBlocoAmb(x) {
       var kA = txt(x.nome).toUpperCase() + "|" + (fin(x.area) ? x.area.toFixed(1) : "") + "|" + (fin(x.cx) ? x.cx.toFixed(1) : "") + "|" + (fin(x.cz) ? x.cz.toFixed(1) : ""); if (ambVisto[kA]) return; ambVisto[kA] = 1;   /* ambiente em dobro no modelo: um bloco só */
-      var g0 = x.cls && x.cls.grupo || "demais", linhas = [txt(x.nome).toUpperCase(), "Área=" + br(x.area, 2) + " m²", "Perímetro=" + br(x.perimetro, 2) + " m",
+      /* o.blocoCurto (a prancha): só nome e área — perímetro, TUGs mínimas e VA de iluminação estão no quadro de ambientes e cinco
+         linhas brigavam com os símbolos do cômodo */
+      var g0 = x.cls && x.cls.grupo || "demais", linhas = o.blocoCurto ? [txt(x.nome).toUpperCase(), br(x.area, 2) + " m²"] : [txt(x.nome).toUpperCase(), "Área=" + br(x.area, 2) + " m²", "Perímetro=" + br(x.perimetro, 2) + " m",
         "Quant. mín. de TUGs=" + (ER0 && fin(x.area) && fin(x.perimetro) ? ER0.nTug(g0, x.area, x.perimetro, C0) : "-"), "Pot. de iluminação=" + (ER0 && fin(x.area) ? br(ER0.vaIluminacao(x.area, C0), 0) + " VA" : "-")];
-      var hh = hPl(1.45), wB = Math.max.apply(null, linhas.map(function (l1) { return A0.largTexto(l1, hh); })), hB = linhas.length * hh * 1.4, pref = P(x.cx, x.cz), cc = null, rr = [10, 20, 35, 60, 90, 130];
+      /* na prancha o nome do cômodo é o título (3 mm, cinza médio) e a área vem menor embaixo */
+      var hh = hPl(o.blocoCurto ? 3.0 : 1.45), hsB = o.blocoCurto ? [hh, hPl(2.2)] : null, wB = Math.max.apply(null, linhas.map(function (l1, i1) { return A0.largTexto(l1, hsB ? hsB[i1] : hh); })), hB = hsB ? (hsB[0] + hsB[1]) * 1.4 : linhas.length * hh * 1.4, pref = P(x.cx, x.cz), cc = null, rr = [10, 20, 35, 60, 90, 130];
       var polyA = arr(x.pts).map(function (q) { return P(q[0], q[1]); });
       /* ⚠ O BLOCO NUNCA SAI DO PRÓPRIO AMBIENTE (18/12/2026, pente fino da planta elétrica): sem lugar livre dentro, ele ia para o lugar livre mais perto
          FORA — o de um quarto caiu na sala, o de um closet dentro do banheiro vizinho, o de uma circulação na sala de jantar. Agora, em ordem: lugar livre dentro
@@ -2004,9 +2016,10 @@
          passa POR BAIXO, como o wipeout do CAD e como no modelo aprovado); só o nome, livre ou com máscara; e por fim o nome no polo, com máscara.
          Fora do ambiente, só quando o modelo não tem o contorno dele */
       if (polyA.length >= 3) pref = poloAmb(polyA, pip(pref, polyA) ? pref : null);
-      var bl = { linhas: linhas, hh: hh, wB: wB, hB: hB, pref: pref, poly: polyA, vivo: true, amb: x.id };
+      var bl = { linhas: linhas, hh: hh, hs: hsB, wB: wB, hB: hB, pref: pref, poly: polyA, vivo: true, amb: x.id };
       if (polyA.length >= 3) {
-        cc = procuraNoAmb(pref, wB, hB, polyA, bl);
+        if (segsMov.length) { semMov = true; cc = procuraNoAmb(pref, wB, hB, polyA, bl); semMov = false; }
+        if (!cc) cc = procuraNoAmb(pref, wB, hB, polyA, bl);
         if (!cc) { cc = procuraMenosCruzes(pref, wB, hB, polyA, bl, true); if (cc) bl.mascara = true; }
         if (!cc) {
           var l1N = [linhas[0]], wN = A0.largTexto(linhas[0], hh), hN0 = hh * 1.4;
@@ -2102,7 +2115,7 @@
     function aposChamadas() {
     marca("ambientes");
     diag.blocos = blocosPlan.map(function (bl) { return { amb: bl.amb, c: bl.cc.slice(), box: bl.box.slice(), mascara: !!bl.mascara, soNome: !!bl.soNome, nome: bl.linhas[0] }; }).concat(nomesFora.map(function (nf) { return nf.feito; }).filter(Boolean));
-    blocosPlan.forEach(function (bl) { if (bl.mascara) D.fundo(bl.box[0] - 0.35, bl.box[1] - 0.35, bl.box[2] - bl.box[0] + 0.7, bl.box[3] - bl.box[1] + 0.7, "#ffffff");   /* dentro da folga que as chamadas já respeitam (0,4 mm): a máscara nunca esconde uma chamada */ bl.linhas.forEach(function (l1, i3) { D.texto(bl.cc[0], bl.cc[1] - bl.hB / 2 + bl.hh * 0.95 + i3 * bl.hh * 1.4, l1, bl.hh, { al: "C", attr: cm("ELE-TEXTO") }); }); });
+    blocosPlan.forEach(function (bl) { if (bl.mascara) D.fundo(bl.box[0] - 0.35, bl.box[1] - 0.35, bl.box[2] - bl.box[0] + 0.7, bl.box[3] - bl.box[1] + 0.7, "#ffffff");   /* dentro da folga que as chamadas já respeitam (0,4 mm): a máscara nunca esconde uma chamada */ bl.linhas.forEach(function (l1, i3) { var h3 = bl.hs ? bl.hs[i3] : bl.hh, y3 = bl.hs ? bl.cc[1] - bl.hB / 2 + (i3 ? bl.hs[0] * 1.4 : 0) + h3 * 0.95 : bl.cc[1] - bl.hB / 2 + bl.hh * 0.95 + i3 * bl.hh * 1.4; D.texto(bl.cc[0], y3, l1, h3, { al: "C", cor: bl.hs ? "#5c5c5c" : undefined, attr: cm("ELE-TEXTO") }); }); });
     aposMascaras();
     }
     /* a caixa [x0, y0, x1, y1] toca a forma de um símbolo (com folga inf)? */
@@ -2120,7 +2133,7 @@
     function poeRot(m) {
       var sm = m.sm, linhasT = [m.l1, m.l2].filter(function (t1) { return t1 !== "" && t1 != null; }), res = null;
       /* o lugar livre (de traço e de texto) mais perto do próprio símbolo, do lado de dentro; em ponto muito cercado, o corpo do texto cai de 2,8 para 2,2 mm antes de o número ir longe */
-      [2.8, 2.2].forEach(function (hh) {
+      function tenta(hh) {
         if (res && res.d2 <= 121) return;
         var w = Math.max.apply(null, linhasT.map(function (s) { return A0.largTexto(s, hh); })), h2 = linhasT.length * hh * 1.25, best = null, bd = res ? res.d2 : 1e18;
         for (var dy = -16; dy <= 16; dy += 0.7) for (var dx = -16; dx <= 16; dx += 0.7) {
@@ -2130,14 +2143,21 @@
           if (sm.caixa) for (var ic = 0; ic < 4 && ok; ic++) { var cxx = ic % 2 ? box[2] : box[0], cyy = ic < 2 ? box[1] : box[3]; if ((cxx - sm.q[0]) * sm.nrm[0] + (cyy - sm.q[1]) * sm.nrm[1] < 0.3) ok = false; }
           for (var is = 0; is < simbolos.length && ok; is++) if (caixaToca(box, simbolos[is].forma, 0.5)) ok = false;
           if (ok && tocaCp(box, 0.5)) ok = false;
+          if (ok && o.blocoCurto) for (var ib = 0; ib < blocosPlan.length && ok; ib++) if (boxToca(box, blocosPlan[ib].box, 1.5)) ok = false;   /* folga do nome do cômodo */
+          if (ok && semMov && cruzaMovel(box)) ok = false;
           if (ok && livreG(box, 0.2, true)) { bd = d2; best = [cx, cy]; }
         }
         if (best) res = { d2: bd, c: best, hh: hh, w: w, h2: h2 };
-      });
+      }
+      /* na prancha, UM corpo de letra por tipo de informação (circuito/carga 2,4; etiqueta complementar 2,0) e primeiro o lugar que não cai
+         sobre móvel; só se não houver, o lugar livre de sempre (o desenho põe o fundo branco do tamanho do texto) */
+      var corpos = o.blocoCurto ? [m.lum ? 2.0 : 2.4] : [2.8, 2.2];
+      if (o.blocoCurto && segsMov.length) { semMov = true; corpos.forEach(tenta); semMov = false; }
+      if (!res) corpos.forEach(tenta);
       /* ⚠ sem lugar livre de traço (18/12/2026): o rótulo do ponto não some mais — vai ao lugar mais perto sem texto, símbolo nem parede, com
          máscara branca (a linha passa por baixo, como no bloco do ambiente). Antes, "N rótulo(s) sem lugar livre" e o ponto ficava sem número */
       if (!res && !m.lum) {
-        var hhM = 2.2, wM = Math.max.apply(null, linhasT.map(function (s) { return A0.largTexto(s, hhM); })), hM = linhasT.length * hhM * 1.25, bM = null, bdM = 1e18;
+        var hhM = o.blocoCurto ? 2.4 : 2.2, wM = Math.max.apply(null, linhasT.map(function (s) { return A0.largTexto(s, hhM); })), hM = linhasT.length * hhM * 1.25, bM = null, bdM = 1e18;
         for (var dyM = -20; dyM <= 20; dyM += 0.7) for (var dxM = -20; dxM <= 20; dxM += 0.7) {
           var d2M = dxM * dxM + dyM * dyM; if (d2M >= bdM) continue;
           var cxM = sm.cen[0] + dxM, cyM = sm.cen[1] + dyM, bxM = [cxM - wM / 2, cyM - hM / 2, cxM + wM / 2, cyM + hM / 2], okM = true;
@@ -2271,9 +2291,11 @@
   }
   function blocosDe(Z, extra) {
     var Tb = TB();
-    var notas = [Tb.NORMA.ressalva,
+    // A folha vai para a obra e para o cliente: ressalva sobre a cópia ou a edição da norma é conferência interna e fica no
+    // memorial de quem assina, nunca aqui.
+    var notas = [
       "Divisão: iluminação separada de tomadas (" + Tb.n5410("4.2.5.5") + "); aparelho acima de 10 A em circuito independente (9.5.3.1); tomadas de cozinha, copa e área de serviço em circuitos só delas (9.5.3.2).",
-      "Condutores de cobre, isolação PVC 70 °C, 450/750 V. Capacidade pela Tabela 36 (2 condutores carregados — Tabela 46), fatores das Tabelas 40 e 42; coordenação IB ≤ In ≤ Iz (5.3.4.1); seção mínima pela Tabela 47; PE pela Tabela 58.",
+      "Condutores de cobre, isolação PVC 70 °C, 450/750 V" + (Object.keys(Z.cabo1kv || {}).length ? " (nos trechos marcados com cabo 0,6/1 kV, o cabo é o 0,6/1 kV)" : "") + ". Capacidade pela Tabela 36 (2 condutores carregados — Tabela 46), fatores das Tabelas 40 e 42; coordenação IB ≤ In ≤ Iz (5.3.4.1); seção mínima pela Tabela 47; PE pela Tabela 58.",
       "Queda de tensão: até 4 % no circuito terminal e 5 % do ponto de entrega (6.2.7), cobre a 70 °C (" + Tb.RESISTENCIA.fonte + ").",
       "DR 30 mA onde a 5.1.3.2.2 exige; DPS no quadro (5.4.2.1.1; Uc pela Tabela 49).",
       "Cores (6.1.5.3): neutro azul-claro, PE verde; fase vermelho (A, B e C identificadas por anilha) e retorno preto: padrão RA (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
@@ -2415,10 +2437,12 @@
           var fF = String(a.fill || "").toLowerCase(); if (FASE_DXF[fF]) doc.hachura(doc.camada("ELE-FASE-COR", 0.13, null, 8), [cant], null, true, { cor: fF });
           if (st) doc.poli(camada(cam, folha, a), cant, true);
         }
+        /* o QR do painel do quadro (js/elepainel.js) é só preenchimento, sem contorno: sem isto o DXF saía com um quadrado vazio no lugar dele */
+        else if (tag === "polygon" && a["data-qr"]) doc.hachura(doc.camada("ELE-QR", 0.13, null, 7), [txt(a.points).trim().split(/\s+/).map(function (q) { var v = q.split(","); return P(v[0], v[1]); })], null, true);
         else if (tag === "circle" && st) { var pc = P(a.cx, a.cy); corEnt(doc.circulo(camada(cam, folha, a), pc[0], pc[1], +a.r), st, folha); }
         else if (tag === "text" && m[3] !== "/") {
           var s = desesc(m[4]); if (!s.trim()) continue;
-          var pt = P(a.x, a.y), al = a["text-anchor"], fs = +a["font-size"], red = a.fill && a.fill !== "#000" && a.fill !== "none";
+          var pt = P(a.x, a.y), al = a["text-anchor"], fs = +a["font-size"], rgbT = a.fill && a.fill !== "none" ? rgbDe(a.fill) : null, red = !!rgbT && rgbT[0] - rgbT[1] > 60;   /* pendência é o vermelho: o nome do cômodo em cinza caía no layer de pendência */
           var cT = doc.camada(folha ? (red ? "FOLHA-TEXTO-PEND" : "FOLHA-TEXTO") : (red ? "ELE-TEXTO-PEND" : "ELE-TEXTO"), 0.18, null, red ? 1 : 7);
           if (al === "end") pt = [pt[0] - A0.largTexto(s, fs), pt[1]];
           var rt = /rotate\((-?[\d.]+)/.exec(a.transform || ""); doc.texto(cT, pt[0], pt[1], fs * K2.letraDxf, s, rt ? -Number(rt[1]) : 0, al === "middle");
@@ -2481,7 +2505,7 @@
       "DN pelo número de condutores da mesma seção (" + Tb.OCUPACAO.fonte + ") — taxa de ocupação da " + Tb.n5410("6.2.11.1.6 a)") + ": 53 % (1 condutor), 31 % (2), 40 % (3 ou mais). Seções diferentes no mesmo eletroduto contadas como a maior (critério RA).",
       "Caixa de passagem a cada trecho contínuo de 15 m menos 3 m por curva de 90°, no máximo 3 curvas entre caixas (6.2.11.1.6 b e 6.2.11.1.7); emendas só dentro de caixa (6.2.11.1.11)."] });
     secoes.push({ titulo: "6. Condutores, cores e identificação", itens: [
-      "Cobre flexível, isolação PVC 70 °C, 450/750 V, não propagante de chama (SINAPI 91924–91934).",
+      "Cobre flexível, isolação PVC 70 °C, 450/750 V, não propagante de chama (SINAPI 91924–91934)." + (Object.keys(Z.cabo1kv || {}).length ? " Nos trechos de eletroduto marcados, cabo 0,6/1 kV." : ""),
       "Padrão RA de cores: fase vermelho (A, B e C identificadas por anilha), neutro azul-claro (6.1.5.3.1), terra verde (6.1.5.3.2 admite verde ou verde-amarelo), retorno preto (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
       "Tomadas de 220 V marcadas com a tensão no espelho (" + Tb.n5410("6.5.3.2") + "). Quadro com a advertência da 6.5.4.10 e os circuitos identificados (6.5.4.9; NR-10 10.4.3.1)."] });
     var pend = arr(Z.pendencias).map(function (p) { return p.texto; }).concat(arr(Z.avisos));

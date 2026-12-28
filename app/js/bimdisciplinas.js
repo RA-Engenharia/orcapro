@@ -266,7 +266,7 @@
   def("hidraulica", ["vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"]);
 
   /* ELÉTRICA & DADOS */
-  def("eletrica", ["eletroduto", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "eletrocalha"]);
+  def("eletrica", ["eletroduto", "ele-perfil", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "eletrocalha"]);
   /* PONTOS ELÉTRICOS POR AMBIENTE (js/eleautoui.js, 21/10/2026) */
   def("eletrica", ["ele-auto", "ele-auto-sel", "ele-auto-todos", "ele-auditar", "ele-criterios"]);
   /* CIRCUITOS E QUADRO (js/elecircuitosui.js, frente E2, 21/10/2026) */

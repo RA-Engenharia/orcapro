@@ -37,11 +37,25 @@
       ".hfp-m{border-collapse:collapse;min-width:60%} .hfp-m th,.hfp-m td{padding:4px 12px 4px 8px;text-align:right;font-size:12.5px;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--linha,rgba(127,127,127,.25));white-space:nowrap;background:none}" +
       ".hfp-m th:first-child,.hfp-m td:first-child{text-align:left} .hfp-m tr.atual td{background:var(--tinta-ok,rgba(21,128,61,.14));font-weight:700}" +
       ".hfp-cfg label{display:grid;grid-template-columns:46% minmax(0,1fr);gap:12px;align-items:center;margin:5px 0} .hfp-cfg select{width:100%} .hfp-bts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}" +
-      "@media (max-width:640px){.hfp-2{grid-template-columns:minmax(0,1fr)} .hfp-fig{display:grid;grid-template-columns:1fr 1fr;gap:8px} .hfp-origem{grid-column:1/-1}}";
+      /* ficha da família da biblioteca: foto maior, descrição em cima e o desenho cotado sobre papel branco */
+      ".hfp-bib .hfp-2{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start} .hfp-bib .hfp-fig{flex:1 1 260px;min-width:0} .hfp-bib .hfp-dados{flex:1 1 260px;min-width:0} .hfp-bib .hfp-foto{min-height:200px} .hfp-bib .hfp-foto img{max-height:260px}" +
+      ".hfp-desc{margin:0 0 10px;font-size:13.5px;line-height:1.55} .hfp-svg{background:#fff;border:1px solid var(--linha,rgba(127,127,127,.35));border-radius:6px;padding:6px} .hfp-svg svg{display:block;width:100%;height:auto;max-height:520px}" +
+      ".hfp-topo{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px} .hfp-topo label{display:flex;gap:6px;align-items:center;flex:1 1 240px;min-width:0} .hfp-topo select{flex:1;min-width:0}" +
+      "@media (max-width:640px){.hfp-2{grid-template-columns:minmax(0,1fr)} .hfp-fig{display:grid;grid-template-columns:1fr 1fr;gap:8px} .hfp-bib .hfp-fig{grid-template-columns:minmax(0,1fr)} .hfp-origem{grid-column:1/-1}}";
     d.head.appendChild(s);
   }
 
   var LARGURA = 640;   // hid:ok px: a foto e as linhas lado a lado
+  var LARGURA_FAM = 760;   // hid:ok px: a ficha da família tem a foto maior e o desenho cotado
+  function trocarAba(el, bt, ab) {
+    arr([].slice.call(el.querySelectorAll("[data-hfp-aba]"))).forEach(function (x) { x.setAttribute("aria-selected", String(x === bt)); });
+    arr([].slice.call(el.querySelectorAll("[data-hfp-painel]"))).forEach(function (x) { x.hidden = x.getAttribute("data-hfp-painel") !== ab; });
+  }
+  /* as propriedades da família: os parâmetros que descrevem a peça, por grupo (preço e fontes internas ficam fora, js/famficha.js) */
+  function propsFamilia(f) {
+    var h = arr(f.grupos).map(function (g) { return "<h4>" + esc(g.nome) + '</h4><table class="hfp-t">' + arr(g.linhas).map(function (l) { return "<tr><th>" + esc(l[0]) + "</th><td>" + esc(l[1]) + (l[2] ? "<small>" + esc(l[2]) + "</small>" : "") + "</td></tr>"; }).join("") + "</table>"; }).join("");
+    return h || '<p class="muted">Esta família não tem outras propriedades além das medidas.</p>';
+  }
   var U = {
     VERSAO: 1, _uid: null, _props: null, _acoes: null, _aba: "ficha",
     _ativo: function () { var P = global.BimPrevia; if (!P || typeof P.hidro !== "function") return true; try { return !!P.hidro(); } catch (e) { return true; } },
@@ -104,13 +118,40 @@
         el.addEventListener("click", function (e) {
           var bt = e.target && e.target.closest ? e.target.closest("button") : null; if (!bt) return;
           var n = bt.getAttribute("data-hfp-acao"), ab = bt.getAttribute("data-hfp-aba");
-          if (ab) {
-            U._aba = ab;
-            arr([].slice.call(el.querySelectorAll("[data-hfp-aba]"))).forEach(function (x) { x.setAttribute("aria-selected", String(x === bt)); });
-            arr([].slice.call(el.querySelectorAll("[data-hfp-painel]"))).forEach(function (x) { x.hidden = x.getAttribute("data-hfp-painel") !== ab; });
-            return;
-          }
+          if (ab) { U._aba = ab; trocarAba(el, bt, ab); return; }
           if (n != null && U._acoes[+n]) { U._acoes[+n](); U._depois(); }
+        });
+      }
+      return f;
+    },
+    /* A FICHA DE UMA FAMÍLIA DA BIBLIOTECA (28/12/2026, js/famficha.js): a MESMA janela do detalhamento da peça, com a foto, a descrição, o desenho
+       cotado e o "Colocar". O desenho da ficha usa os motores do grupo "hidro" (esta janela mora lá): carrega antes, se preciso. */
+    abrirFamilia: function (famId, tipoId, aba) {
+      var K = global.Carregar;
+      if (!M() && K && K.grupo && K.temGrupo && K.temGrupo("hidro")) { status("Abrindo a ficha…"); K.grupo("hidro").then(function () { status(""); if (global.HidFichaPecaUI) global.HidFichaPecaUI.abrirFamilia(famId, tipoId, aba); }, function () { status("Não consegui abrir a ficha. Confira a conexão e tente de novo."); }); return null; }
+      var FU = global.FamiliaUI, FF = global.FamFicha, J = global.JanelasFlut; if (!FU || !FF || !M() || !J) return null;
+      var fam = FU.obter(famId), escolhido = !!(tipoId || (FU._tiposSel && FU._tiposSel[famId])); if (!fam) return null;
+      var f = null; try { f = FF.montar(fam, tipoId || (FU._tiposSel || {})[famId] || "", escolhido); } catch (e) { f = null; if (global.console) console.error("ficha da família", e); }
+      if (!f) { status("Não achei os dados desta família."); return null; }
+      estilo();
+      var sel = arr(fam.tipos).length > 1 ? '<label>Tipo <select data-hfp-tipo>' + arr(fam.tipos).map(function (t) { return '<option value="' + esc(t.id) + '"' + (t.id === f.tipoId ? " selected" : "") + ">" + esc(t.nome) + "</option>"; }).join("") + "</select></label>" : "";
+      var topo = '<div class="hfp-topo">' + sel + '<button type="button" class="btn sm primary" data-hfp-colocar>Colocar no modelo</button></div>';
+      var el = J.abrir({ id: ID, tipo: ID, titulo: f.titulo, html: topo + M().html(f, { props: propsFamilia(f), aba: aba || "ficha" }), largura: LARGURA_FAM, aoFechar: function () { U._fam = null; } });
+      U._uid = null; U._fam = famId;
+      if (el) {
+        el.addEventListener("change", function (e) {
+          if (!e.target || !e.target.hasAttribute || !e.target.hasAttribute("data-hfp-tipo")) return;
+          var v = e.target.value, sel2 = el.querySelector("[data-hfp-aba][aria-selected=true]"), abaAt = sel2 ? sel2.getAttribute("data-hfp-aba") : "ficha";
+          if (FU._tiposSel) FU._tiposSel[famId] = v;
+          try { if (FU._el && FU._el.querySelector('.fe-card[data-fam="' + famId + '"]')) FU.render(); } catch (eR) {}
+          U.abrirFamilia(famId, v, abaAt);
+          var s2 = global.document.querySelector("#" + ID + " [data-hfp-tipo]"); if (s2 && s2.focus) s2.focus();
+        });
+        el.addEventListener("click", function (e) {
+          var bt = e.target && e.target.closest ? e.target.closest("button") : null; if (!bt) return;
+          var ab = bt.getAttribute("data-hfp-aba");
+          if (ab) { trocarAba(el, bt, ab); return; }
+          if (bt.hasAttribute("data-hfp-colocar")) { var x = global.document.querySelector("#" + ID + " [data-jn-acao=fechar]"); if (x) x.click(); FU.colocar(fam, f.tipoId); }
         });
       }
       return f;

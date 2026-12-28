@@ -359,23 +359,46 @@
     return [
       Pf("Polos", "inteiro", 1, "Elétrica", "Número de polos"),
       Pf("Largura", "comprimento", 0.0177, "Dimensões", "Largura (17,7 mm por polo, passo do módulo DIN) — catálogo Steck"),
-      Pf("Altura", "comprimento", 0.08, "Dimensões", "Altura total — catálogo"),
-      Pf("Profundidade", "comprimento", 0.073, "Dimensões", "Profundidade total, do fundo à ponta do manípulo — catálogo"),
-      Pf("Prof_corpo", "comprimento", 0.039, "Dimensões", "Profundidade do corpo atrás da face (a parte de altura total) — catálogo"),
+      Pf("Altura", "comprimento", 0.08, "Dimensões", "Altura total, com a trava do trilho — catálogo"),
+      Pf("Profundidade", "comprimento", 0.073, "Dimensões", "Profundidade da ficha com a alavanca reta: no disjuntor é do trilho para a frente (a peça ainda passa 5,5 mm para trás dele); no DR e no DPS é a total"),
+      Pf("Prof_corpo", "comprimento", 0.039, "Dimensões", "Profundidade até a frente do corpo, onde ficam os parafusos dos bornes — catálogo"),
       Pf("Altura_frontal", "comprimento", 0.0448, "Dimensões", "Altura da face frontal (a que passa pela janela do espelho) — catálogo"),
       Pf("Altura_montagem", "comprimento", 1.50, "Restrições", "Do piso ao centro do dispositivo", "instancia"),
       Pf("Circuito", "texto", "", "Elétrica", "Circuito de proteção no quadro (Cn) — informativo", "instancia")
-    ].concat(extra || [], paramFonte());
+    ].concat(extra || [], paramsPropDin(), paramFonte());
+  }
+  /* PROPRIEDADES DA FICHA (28/12/2026, pedido do Rogério: a peça leva as propriedades com a origem, e elas vão para o manual). Vêm de `propriedades` do item do
+     catálogo; o que a ficha não traz fica vazio e é dito na descrição — nunca preenchido por analogia com outro fabricante. */
+  var PROP_DIN = [["Norma", "norma"], ["Tensao", "tensao"], ["Tensao_impulso_kV", "tensao_impulso_kV"], ["Interrupcao", "interrupcao"], ["Grau_protecao", "grau_protecao"], ["Torque_Nm", "torque_Nm"], ["Decapagem_mm", "decapagem_mm"], ["Borne", "borne"],
+    ["Temperatura", "temperatura"], ["Manobras", "manobras"], ["Fonte_propriedades", "fonte"]];
+  function paramsPropDin() {
+    var G2 = "Propriedades físicas", S = " (vazio = a ficha lida não traz)";
+    return [Pf("Material_corpo", "texto", "", G2, "Material e cor do corpo" + S), Pf("Norma", "texto", "", G2, "Norma do produto na ficha" + S), Pf("Tensao", "texto", "", G2, "Tensão de operação e frequência" + S), Pf("Tensao_impulso_kV", "numero", 0, G2, "Tensão suportável de impulso Uimp (kV; 0 = a ficha lida não traz)"),
+      Pf("Interrupcao", "texto", "", G2, "Capacidade de interrupção por tensão" + S), Pf("Grau_protecao", "texto", "", G2, "Grau de proteção IP" + S), Pf("Torque_Nm", "numero", 0, G2, "Aperto do parafuso do borne (N·m; 0 = a ficha lida não traz)"),
+      Pf("Decapagem_mm", "numero", 0, G2, "Quanto desencapar do fio (mm; 0 = a ficha lida não traz)"), Pf("Borne", "texto", "", G2, "Seção de cabo que o borne aceita" + S), Pf("Temperatura", "texto", "", G2, "Temperatura de uso e de armazenagem" + S),
+      Pf("Manobras", "texto", "", G2, "Durabilidade mecânica e elétrica" + S), Pf("Peso_kg", "numero", 0, G2, "Peso da peça (kg); 0 = a ficha lida não traz, e a soma de peso acusa a falta"), Pf("Fonte_propriedades", "texto", "", G2, "Documento e página de onde saíram as propriedades"),
+      Pf("Codigo_fabricante", "texto", "", "Catálogo e preço", "Referência do fabricante")];
+  }
+  function propsDin(cat, sub) {
+    var it = item(cat), q = it.propriedades || {}, o = {}, In = String(sub.In < 10 ? "0" + sub.In : sub.In);
+    PROP_DIN.forEach(function (d) { if (q[d[1]] != null) o[d[0]] = q[d[1]]; });
+    o.Material_corpo = txt(it.aparencia && it.aparencia.material);
+    if (q.codigo) o.Codigo_fabricante = q.codigo.replace("{In}", In).replace("{polos}", sub.polos).replace("{Imax}", sub.Imax);
+    if (q.peso_kg && q.peso_kg[sub.In] > 0) o.Peso_kg = q.peso_kg[sub.In];
+    return o;
   }
   function gerarDin(tp) {
     return function (c, v) {
       var yc = num(v.Altura_montagem, 1.5);
       c.grupo(0, yc, 0, 0, function (g) {
-        G.dispDin(g, { W: num(v.Largura, 0.0177), Ht: num(v.Altura, 0.08), Dc: num(v.Prof_corpo, 0.039), Dt: num(v.Profundidade, 0.073), Hf: num(v.Altura_frontal, 0.0448), gh: 0.0355, gd: 0.0055, polos: Math.max(1, Math.round(num(v.Polos, 1))), tipo: tp,
-          rotulo: txt(v.Rotulo), mp: txt(v.Manipulo) === "vermelho" ? "vermelho" : "preto" });
+        G.dispDin(g, { W: num(v.Largura, 0.0177), Ht: num(v.Altura, 0.08), Dc: num(v.Prof_corpo, 0.039), Dt: num(v.Profundidade, 0.073), Hf: num(v.Altura_frontal, 0.0448), polos: Math.max(1, Math.round(num(v.Polos, 1))), tipo: tp,
+          In: num(v.Corrente_A, 0), curva: txt(v.Curva), kA: num(v.Icn_kA, 0), sens: num(v.Sensibilidade_mA, 30), imax: num(v.Imax_kA, 20), inom: num(v.Inominal_kA, 0), uc: num(v.Uc_V, 275), up: num(v.Up_kV, 0), claro: /^claro/i.test(txt(v.Cor_corpo)),
+          ligado: sim(v, "Ligado"), mp: txt(v.Manipulo) === "preto" ? "preto" : "vermelho", nivel: 0 });
       });
     };
   }
+  var LIGADO = "Alavanca para cima (ligado) ou para baixo (desligado, como sai da caixa). Só o desenho";
+  function junta(vals) { for (var i = 1; i < arguments.length; i++) for (var k in arguments[i]) vals[k] = arguments[i][k]; return vals; }
   var IN_DISJ = [6, 10, 16, 20, 25, 32, 40, 50, 63], IN_GERAL = [80, 100, 125];
   var tiposDisj = [];
   [1, 2, 3, 4].forEach(function (p) {
@@ -384,22 +407,22 @@
       if (item(cat).eletrico.In_A.indexOf(In) < 0) return;
       var v = vFonte([cat], null), vals = { Polos: p, Corrente_A: In, Curva: "C", Rotulo: "C" + In, Icn_kA: item(cat).eletrico.Icn_kA, Largura: cotaM(cat, "largura_mm"), Altura: cotaM(cat, "altura_mm"), Profundidade: cotaM(cat, "profundidade_mm"),
         Prof_corpo: cotaM(cat, "profundidade_corpo_mm"), Altura_frontal: cotaM(cat, "altura_frontal_mm") };
-      Object.keys(v).forEach(function (k) { vals[k] = v[k]; });
+      vals = junta(vals, v, propsDin(cat, { In: In, polos: p }));
       tiposDisj.push(tipo(p + "p-c" + In, "Mini-disjuntor " + p + "P curva C " + In + " A (Steck)", vals, [cat]));
     });
     if (p <= 4) IN_GERAL.forEach(function (In) {
-      var cg = "disj_geral_80_125a_steck", cm2 = "disj_mini_" + p + "p_steck", v = vFonte([cg, cm2], null);
-      var vals = { Polos: p, Corrente_A: In, Curva: "", Rotulo: String(In), Icn_kA: 0, Largura: cotaM(cg, "largura_" + p + "p_mm"), Altura: cotaM(cg, "altura_mm"), Profundidade: cotaM(cg, "profundidade_mm"),
-        Prof_corpo: cotaM(cm2, "profundidade_corpo_mm"), Altura_frontal: cotaM(cm2, "altura_frontal_mm") };
-      Object.keys(v).forEach(function (k) { vals[k] = v[k]; });
-      tiposDisj.push(tipo("g" + p + "p-" + In, "Disjuntor geral " + p + "P " + In + " A (Steck, 80 a 125 A)", vals, [cg, cm2]));
+      var cg = "disj_geral_80_125a_steck", v = vFonte([cg], null);
+      var vals = { Polos: p, Corrente_A: In, Curva: item(cg).eletrico.curva, Rotulo: String(In), Icn_kA: item(cg).eletrico.Icn_kA, Largura: cotaM(cg, "largura_" + p + "p_mm"), Altura: cotaM(cg, "altura_mm"), Profundidade: cotaM(cg, "profundidade_mm"),
+        Prof_corpo: cotaM(cg, "profundidade_corpo_mm"), Altura_frontal: cotaM(cg, "altura_frontal_mm") };
+      vals = junta(vals, v, propsDin(cg, { In: In, polos: p }));
+      tiposDisj.push(tipo("g" + p + "p-" + In, "Disjuntor geral " + p + "P " + In + " A (Steck, 80 a 125 A)", vals, [cg]));
     });
   });
   var famDisj = def({
     id: "ele-disjuntor", nome: "Disjuntor DIN (1P a 4P)", mep: "", ids: ["disj_mini_1p_steck", "disj_mini_2p_steck", "disj_mini_3p_steck", "disj_mini_4p_steck", "disj_geral_80_125a_steck"],
-    descricao: "Mini-disjuntor DIN termomagnético 1P, 2P, 3P e 4P, curva C, 6 a 63 A (Steck: 17,7 mm por polo, 80 × 73 mm), e o geral de 80 a 125 A. Corpo em duas partes (atrás de altura total, com o rasgo do trilho de 35 mm; a face de 44,8 mm que passa pelo espelho), manípulo, janela de identificação com a marca (C16…) e os bornes de parafuso em cima e embaixo com a boca do fio. Origem: no fundo do dispositivo, no centro; a frente em +Z. A ficha lida da linha Steck descreve a manopla vermelha; o padrão da RA é o manípulo preto (parâmetro Manipulo).",
-    parametros: paramsDin([Pf("Corrente_A", "numero", 16, "Elétrica", "Corrente nominal In (A)"), Pf("Curva", "texto", "C", "Elétrica", "Curva de disparo"), Pf("Rotulo", "texto", "C16", "Elétrica", "Marca gravada na janela de identificação (curva + In)"),
-      Pf("Icn_kA", "numero", 3, "Elétrica", "Capacidade de interrupção (kA) — catálogo"), Pf("Manipulo", "texto", "preto", "Materiais", "preto (padrão RA, Easy9) ou vermelho (a ficha da linha Steck descreve manopla vermelha)")]),
+    descricao: "Mini-disjuntor DIN termomagnético 1P, 2P, 3P e 4P, curva C, 6 a 63 A (Steck: 17,7 mm por polo, 80 mm de altura, 73 mm do trilho à ponta da alavanca), e o geral de 80 a 125 A (27 mm por polo, 10 kA). A forma é a da ficha e da foto do produto: perfil com o rasgo do trilho de 35 mm e a trava, a face de 44,8 mm que passa pelo espelho, o tambor com a alavanca vermelha, o parafuso e a boca do fio em cada borne e a gravação (corrente, curva, tensão, capacidade de interrupção). Origem: no fundo do dispositivo, no centro; a frente em +Z.",
+    parametros: paramsDin([Pf("Corrente_A", "numero", 16, "Elétrica", "Corrente nominal In (A)"), Pf("Curva", "texto", "C", "Elétrica", "Curva de disparo"), Pf("Rotulo", "texto", "C16", "Elétrica", "Como o quadro e a legenda escrevem este disjuntor (curva + In)"),
+      Pf("Icn_kA", "numero", 3, "Elétrica", "Capacidade de interrupção (kA) — catálogo"), Pf("Ligado", "simnao", false, "Abertura", LIGADO, "instancia"), Pf("Manipulo", "texto", "vermelho", "Materiais", "vermelho (o produto da ficha) ou preto")]),
     tipos: tiposDisj, gerar: gerarDin("disj")
   });
   var tiposDr = [];
@@ -408,30 +431,31 @@
     item(cat).eletrico.In_A.forEach(function (In) {
       var v = vFonte([cat], null), vals = { Polos: p, Corrente_A: In, Sensibilidade_mA: item(cat).eletrico.IDn_mA, Rotulo: In + "A", Largura: cotaM(cat, "largura_mm"), Altura: cotaM(cat, "altura_mm"), Profundidade: cotaM(cat, "profundidade_mm"),
         Prof_corpo: cotaM(cat, "profundidade_corpo_mm"), Altura_frontal: cotaM(cat, "altura_frontal_mm") };
-      Object.keys(v).forEach(function (k) { vals[k] = v[k]; });
+      vals = junta(vals, v, propsDin(cat, { In: In, polos: p })); vals.Icn_kA = item(cat).eletrico.Inc_kA;
       tiposDr.push(tipo(p + "p-" + In, "IDR " + p + "P " + In + " A, 30 mA (Steck)", vals, [cat]));
     });
   });
   var famDr = def({
     id: "ele-dr", nome: "Interruptor diferencial residual (IDR/DR)", ids: ["idr_2p_30ma_steck", "idr_4p_30ma_steck"],
-    descricao: "Interruptor diferencial residual (IDR) 2P e 4P de 25, 40 e 63 A, 30 mA (Steck: 36 e 72 mm de largura, 90 × 78 mm). Corpo em duas partes (rasgo do trilho atrás), manípulo, BOTÃO DE TESTE 'T', janela de identificação e bornes de parafuso. A cor do botão de teste (amarelo) é USUAL: a ficha lida não diz a cor. Origem: no fundo do dispositivo, no centro; a frente em +Z.",
+    descricao: "Interruptor diferencial residual (IDR) 2P e 4P de 25, 40 e 63 A, 30 mA (Steck: 36 e 72 mm de largura, 78 mm de profundidade; a altura de 82 mm é a do desenho em escala, dentro do limite de 90 da ficha). A forma é a da ficha e da foto do produto: alavanca vermelha, BOTÃO DE TESTE vermelho com o \"T\", o neutro marcado com \"N\", o esquema de ligação gravado na face e o parafuso e a boca do fio em cada borne. O DR protege pessoas contra choque e não substitui o disjuntor. Origem: no fundo do dispositivo, no centro; a frente em +Z.",
     parametros: paramsDin([Pf("Corrente_A", "numero", 25, "Elétrica", "Corrente nominal In (A)"), Pf("Sensibilidade_mA", "numero", 30, "Elétrica", "Corrente diferencial residual nominal IΔn (mA)"),
-      Pf("Rotulo", "texto", "25A", "Elétrica", "Marca gravada na janela de identificação"), Pf("Manipulo", "texto", "preto", "Materiais", "preto ou vermelho")]).map(function (p) { if (p.nome === "Polos") p.valor = 2; if (p.nome === "Largura") p.valor = 0.036; if (p.nome === "Altura") p.valor = 0.09; if (p.nome === "Profundidade") p.valor = 0.078; if (p.nome === "Prof_corpo") p.valor = 0.05; if (p.nome === "Altura_frontal") p.valor = 0.045; return p; }),
+      Pf("Rotulo", "texto", "25A", "Elétrica", "Como o quadro e a legenda escrevem este DR"), Pf("Icn_kA", "numero", 6, "Elétrica", "Corrente condicional de curto-circuito (kA) — catálogo"), Pf("Ligado", "simnao", false, "Abertura", LIGADO, "instancia"),
+      Pf("Manipulo", "texto", "vermelho", "Materiais", "vermelho (o produto da ficha) ou preto")]).map(function (p) { if (p.nome === "Polos") p.valor = 2; if (p.nome === "Largura") p.valor = 0.036; if (p.nome === "Altura") p.valor = 0.082; if (p.nome === "Profundidade") p.valor = 0.078; if (p.nome === "Prof_corpo") p.valor = 0.05; if (p.nome === "Altura_frontal") p.valor = 0.045; return p; }),
     tipos: tiposDr, gerar: gerarDin("dr")
   });
   var tiposDps = [];
-  item("dps_classe2_1p_steck").eletrico.Imax_kA.forEach(function (kA) {
-    var cat = "dps_classe2_1p_steck", v = vFonte([cat], null), vals = { Polos: 1, Uc_V: item(cat).eletrico.Uc_V, Imax_kA: kA, Classe: "II", Rotulo: "II", Largura: cotaM(cat, "largura_mm"), Altura: cotaM(cat, "altura_mm"), Profundidade: cotaM(cat, "profundidade_mm"),
+  item("dps_classe2_1p_steck").eletrico.Imax_kA.forEach(function (kA, i) {
+    var cat = "dps_classe2_1p_steck", e = item(cat).eletrico, v = vFonte([cat], null), vals = { Polos: 1, Uc_V: e.Uc_V, Imax_kA: kA, Inominal_kA: e.In_kA[i], Up_kV: e.Up_kV[i], Classe: "II", Rotulo: "II", Largura: cotaM(cat, "largura_mm"), Altura: cotaM(cat, "altura_mm"), Profundidade: cotaM(cat, "profundidade_mm"),
       Prof_corpo: cotaM(cat, "profundidade_corpo_mm"), Altura_frontal: cotaM(cat, "altura_face_mm") };
-    Object.keys(v).forEach(function (k) { vals[k] = v[k]; });
-    vals.Cotas_a_conferir = (vals.Cotas_a_conferir ? vals.Cotas_a_conferir + "; " : "") + "Imax_kA: sem-fonte-conferir (20/40 kA são os usuais do pedido)";
+    vals = junta(vals, v, propsDin(cat, { In: kA, polos: 1, Imax: kA }));
     tiposDps.push(tipo("1p-" + kA + "ka", "DPS classe II 1P 275 V " + kA + " kA (Steck)", vals, [cat]));
   });
   var famDps = def({
     id: "ele-dps", nome: "DPS classe II (1P, 275 V)", ids: ["dps_classe2_1p_steck"],
-    descricao: "Dispositivo de proteção contra surtos classe II monobloco 1P, 275 V, 20 ou 40 kA (Steck: 18 × 92 × 70 mm; 44 mm sobre o trilho). Corpo em duas partes, cartucho com a JANELA DE INDICAÇÃO (verde = em ordem), nervura de puxar, bornes de parafuso. As correntes de 20/40 kA são as usuais do pedido (a ficha lida só traz o desenho: conferir a referência). Origem: no fundo do dispositivo, no centro; a frente em +Z.",
-    parametros: paramsDin([Pf("Uc_V", "numero", 275, "Elétrica", "Tensão máxima de operação contínua Uc (V) — catálogo"), Pf("Imax_kA", "numero", 20, "Elétrica", "Corrente máxima de descarga (kA) — usual do pedido, a conferir"),
-      Pf("Classe", "texto", "II", "Elétrica", "Classe do DPS"), Pf("Rotulo", "texto", "II", "Elétrica", "Marca gravada")]).map(function (p) { if (p.nome === "Altura") p.valor = 0.092; if (p.nome === "Profundidade") p.valor = 0.07; if (p.nome === "Prof_corpo") p.valor = 0.044; if (p.nome === "Altura_frontal") p.valor = 0.0358; return p; }),
+    descricao: "Dispositivo de proteção contra surtos classe II 1P, 275 V, 20 ou 40 kA (Steck: 18 × 92 × 70 mm; 44 mm do trilho à frente do corpo). A forma é a do desenho e da foto do produto: corpo vermelho (ou cinza-claro, na referência de final C), a JANELA DE INDICAÇÃO (verde = funcionando, vermelha = trocar), a gravação (Imáx, In, Uc, Up) e o parafuso e a boca do fio em cada borne. Origem: no fundo do dispositivo, no centro; a frente em +Z.",
+    parametros: paramsDin([Pf("Uc_V", "numero", 275, "Elétrica", "Tensão máxima de operação contínua Uc (V) — catálogo"), Pf("Imax_kA", "numero", 20, "Elétrica", "Corrente máxima de descarga Imáx, onda 8/20 µs (kA) — catálogo"),
+      Pf("Inominal_kA", "numero", 10, "Elétrica", "Corrente nominal de descarga In, onda 8/20 µs (kA) — catálogo"), Pf("Up_kV", "numero", 1.3, "Elétrica", "Nível de proteção de tensão Up (kV) — catálogo"),
+      Pf("Classe", "texto", "II", "Elétrica", "Classe do DPS"), Pf("Rotulo", "texto", "II", "Elétrica", "Como o quadro e a legenda escrevem este DPS"), Pf("Cor_corpo", "texto", "vermelho", "Materiais", "vermelho (referência de final V) ou claro (final C)")]).map(function (p) { if (p.nome === "Altura") p.valor = 0.092; if (p.nome === "Profundidade") p.valor = 0.07; if (p.nome === "Prof_corpo") p.valor = 0.044; if (p.nome === "Altura_frontal") p.valor = 0.045; return p; }),
     tipos: tiposDps, gerar: gerarDin("dps")
   });
   var tiposPente = [12, 16, 19, 57].map(function (n) {
@@ -457,21 +481,36 @@
     tipos: [tipo("t35", "Trilho DIN 35 × 7,5 (aço zincado)", Object.assign({ Largura_perfil: cotaM(catTrilho, "largura_mm"), Altura_perfil: cotaM(catTrilho, "altura_mm"), Espessura: cotaM(catTrilho, "espessura_mm") }, vFonte([catTrilho], null)), [catTrilho])],
     gerar: function (c, v) { c.grupo(0, num(v.Altura_montagem, 1.5), 0, 0, function (g) { G.trilho(g, { L: Math.max(0.05, num(v.Comprimento, 0.3)), esp: num(v.Espessura, 0.001), w: num(v.Largura_perfil, 0.035), h: num(v.Altura_perfil, 0.0075) }); }); }
   });
+  /* PROPRIEDADES DO QUADRO E DAS BARRAS (28/12/2026): a mesma regra dos dispositivos — só o que a ficha do produto diz, com a página; vazio = a ficha não traz */
+  var PROP_QD = [["Norma", "norma"], ["Grau_protecao", "grau_protecao"], ["Barramento_A", "barramento_A"], ["Tensao", "tensao"], ["Tensao_impulso_kV", "tensao_impulso_kV"], ["Interrupcao", "interrupcao"], ["Temperatura", "temperatura"], ["Entradas", "entradas"], ["Montagem", "montagem"], ["Fonte_propriedades", "fonte"]];
+  function paramsPropQuadro(peso) {
+    var G2 = "Propriedades físicas", S = " (vazio = a ficha lida não traz)";
+    return [Pf("Material_corpo", "texto", "", G2, "Material e cor do corpo" + S), Pf("Norma", "texto", "", G2, "Normas do produto na ficha" + S), Pf("Grau_protecao", "texto", "", G2, "Grau de proteção" + S), Pf("Barramento_A", "numero", 0, G2, "Corrente do barramento de neutro e terra (A; 0 = a ficha lida não traz)"),
+      Pf("Tensao", "texto", "", G2, "Tensão de operação e de isolamento" + S), Pf("Tensao_impulso_kV", "numero", 0, G2, "Tensão suportável de impulso Uimp (kV; 0 = a ficha lida não traz)"), Pf("Interrupcao", "texto", "", G2, "Corrente condicional de curto-circuito" + S), Pf("Temperatura", "texto", "", G2, "Temperatura de uso" + S),
+      Pf("Entradas", "texto", "", G2, "Entradas de eletroduto" + S), Pf("Montagem", "texto", "", G2, "Como se instala, segundo a ficha" + S), Pf("Peso_kg", "numero", 0, G2, peso), Pf("Fonte_propriedades", "texto", "", G2, "Documento e página de onde saíram as propriedades"), Pf("Codigo_fabricante", "texto", "", "Catálogo e preço", "Referência do fabricante")];
+  }
+  function propsQuadro(cat, n) {
+    var it = item(cat), q = it.propriedades, o = { Material_corpo: txt(it.aparencia && it.aparencia.material) }; if (!q) return o;
+    PROP_QD.forEach(function (d) { if (q[d[1]] != null) o[d[0]] = q[d[1]]; });
+    if (q.codigo) o.Codigo_fabricante = q.codigo; if (q.peso_kg && q.peso_kg[n] > 0) o.Peso_kg = q.peso_kg[n]; return o;
+  }
   function tiposBarra(cor) {
     return [8, 12, 24, 36].map(function (n) {
-      var cat = "barra_nt_" + n, v = vFonte([cat], ["comprimento_mm"]), vals = { Disjuntores: n, Comprimento: cotaM(cat, "comprimento_mm") };
-      Object.keys(v).forEach(function (k) { vals[k] = v[k]; });
+      var cat = "barra_nt_" + n, vals = junta({ Disjuntores: n, Comprimento: cotaM(cat, "comprimento_mm"), Altura_barra: cotaM(cat, "altura_barra_mm"), Espessura_barra: cotaM(cat, "espessura_barra_mm"), Furo_grande: cotaM(cat, "furo_grande_mm"), Furo_pequeno: cotaM(cat, "furo_pequeno_mm") },
+        vFonte([cat], null), propsQuadro(cat, n));
       return tipo("d" + n, "Barramento de " + cor + " para quadro de " + n + " disjuntores", vals, [cat]);
     });
   }
   function defBarra(id, nome, cor, ids) {
     return def({
       id: id, nome: nome, ids: ids,
-      descricao: nome + " do kit do quadro (Wavin): base isolante " + (cor === "azul" ? "AZUL (neutro)" : "VERDE (terra)") + ", barra de latão e os bornes de parafuso, comprimento do catálogo para o quadro de 8, 12, 24 ou 36 disjuntores. A seção da barra e os furos não têm legenda na ficha: só o comprimento é cota. Origem: no centro da barra, no fundo; os bornes saem para +Z.",
+      descricao: nome + " do kit do quadro (Wavin): barra de latão de 9,6 × 6,3 mm com os furos de 3,3 mm, os dois maiores de 5,5 mm e um parafuso para cada um, no comprimento do catálogo para o quadro de 8, 12, 24 ou 36 disjuntores. O suporte isolante das pontas sai " + (cor === "azul" ? "AZUL (neutro)" : "VERDE (terra)") + ", a cor que a NBR 5410 dá à função; no kit ele vem sem cor e é o adesivo que identifica. Origem: no centro da barra, no fundo; os parafusos saem para +Z.",
       parametros: [Pf("Disjuntores", "inteiro", 12, "Dimensões", "Quadro a que a barra serve (8, 12, 24 ou 36 disjuntores)"), Pf("Comprimento", "comprimento", 0.077, "Dimensões", "Comprimento da barra — catálogo"),
-        Pf("Altura_montagem", "comprimento", 1.50, "Restrições", "Do piso ao centro da barra", "instancia")].concat(paramFonte()),
+        Pf("Altura_barra", "comprimento", 0.0096, "Dimensões", "Altura da face dos furos — catálogo"), Pf("Espessura_barra", "comprimento", 0.0063, "Dimensões", "Espessura da barra — catálogo"),
+        Pf("Furo_grande", "comprimento", 0.0055, "Dimensões", "Diâmetro dos dois furos grandes — catálogo"), Pf("Furo_pequeno", "comprimento", 0.0033, "Dimensões", "Diâmetro dos furos pequenos — catálogo"),
+        Pf("Altura_montagem", "comprimento", 1.50, "Restrições", "Do piso ao centro da barra", "instancia")].concat(paramsPropQuadro("Peso de uma barra (kg): metade do kit da ficha, que traz as duas; 0 = sem peso publicado"), paramFonte()),
       tipos: tiposBarra(cor === "azul" ? "neutro" : "terra"),
-      gerar: function (c, v) { c.grupo(0, num(v.Altura_montagem, 1.5), 0, 0, function (g) { G.barraNT(g, { L: num(v.Comprimento, 0.077), cor: cor }); }); }
+      gerar: function (c, v) { c.grupo(0, num(v.Altura_montagem, 1.5), 0, 0, function (g) { G.barraNT(g, { L: num(v.Comprimento, 0.077), B: num(v.Altura_barra, 0.0096), C: num(v.Espessura_barra, 0.0063), D: num(v.Furo_grande, 0.0055), E: num(v.Furo_pequeno, 0.0033), cor: cor, nivel: 0 }); }); }
     });
   }
   var famBN = defBarra("ele-barramento-neutro", "Barramento de neutro", "azul", ["barra_nt_8", "barra_nt_12", "barra_nt_24", "barra_nt_36"]);
@@ -482,20 +521,22 @@
    * ===================================================================== */
   var P17 = G.P17;
   var PADROES = [6, 12, 18, 24, 36];
-  var CAP_PADRAO = { 6: [1, 6], 12: [1, 12], 18: [2, 9], 24: [2, 12], 36: [3, 12] };   /* [fileiras, módulos por fileira] — os do catálogo (6, 18: derivados dos vizinhos) */
+  var CAP_PADRAO = { 6: [1, 6], 12: [1, 12], 18: [1, 18], 24: [2, 12], 36: [3, 12] };   /* [fileiras, módulos por fileira] do produto. ⚠ O de 18 tem UMA fileira de 18 (catálogo WEG, p. 5); até 28/12/2026 era montado em duas de 9 na mesma caixa */
+  var CAP_CHAPA = { 18: [2, 9] };   /* o de chapa não tem ficha: continua na divisão usual */
+  function capDe(n, metal) { return (metal && CAP_CHAPA[n]) || CAP_PADRAO[n]; }
   var CAT_PVC = { 6: "quadro_pvc_embutir_6din", 12: "quadro_pvc_embutir_12din", 18: "quadro_pvc_embutir_18din", 24: "quadro_pvc_embutir_24din", 36: "quadro_pvc_embutir_36din" };
   var CAT_BARRA = { 8: "barra_nt_8", 12: "barra_nt_12", 24: "barra_nt_24", 36: "barra_nt_36" };
   function barraDe(mod) { return CAT_BARRA[mod <= 8 ? 8 : (mod <= 12 ? 12 : (mod <= 24 ? 24 : 36))]; }
   /* as medidas de um dispositivo DIN do catálogo (metros) */
   function dimDisj(polos, In) {
-    var geral = In > 63, cat = "disj_mini_" + polos + "p_steck", cg = "disj_geral_80_125a_steck";
-    var d = { Ht: cotaM(cat, "altura_mm"), Dt: cotaM(cat, "profundidade_mm"), Dc: cotaM(cat, "profundidade_corpo_mm"), Hf: cotaM(cat, "altura_frontal_mm") };
-    if (geral) { d.Ht = cotaM(cg, "altura_mm"); d.Dt = cotaM(cg, "profundidade_mm"); d.W = cotaM(cg, "largura_" + polos + "p_mm"); d.modulos = Math.ceil(d.W / P17 - 1e-9); }
+    var geral = In > 63, cat = geral ? "disj_geral_80_125a_steck" : "disj_mini_" + polos + "p_steck";
+    var d = { Ht: cotaM(cat, "altura_mm"), Dt: cotaM(cat, "profundidade_mm"), Dc: cotaM(cat, "profundidade_corpo_mm"), Hf: cotaM(cat, "altura_frontal_mm"), curva: "C", kA: item(cat).eletrico.Icn_kA };
+    if (geral) { d.W = cotaM(cat, "largura_" + polos + "p_mm"); d.modulos = Math.ceil(d.W / P17 - 1e-9); }
     else d.modulos = polos;
     return d;
   }
-  function dimDr(polos) { var cat = "idr_" + polos + "p_30ma_steck"; return { Ht: cotaM(cat, "altura_mm"), Dt: cotaM(cat, "profundidade_mm"), Dc: cotaM(cat, "profundidade_corpo_mm"), Hf: cotaM(cat, "altura_frontal_mm"), modulos: polos }; }
-  function dimDps() { var cat = "dps_classe2_1p_steck"; return { Ht: cotaM(cat, "altura_mm"), Dt: cotaM(cat, "profundidade_mm"), Dc: cotaM(cat, "profundidade_corpo_mm"), Hf: cotaM(cat, "altura_face_mm"), modulos: 1 }; }
+  function dimDr(polos) { var cat = "idr_" + polos + "p_30ma_steck", e = item(cat).eletrico; return { Ht: cotaM(cat, "altura_mm"), Dt: cotaM(cat, "profundidade_mm"), Dc: cotaM(cat, "profundidade_corpo_mm"), Hf: cotaM(cat, "altura_frontal_mm"), kA: e.Inc_kA, sens: e.IDn_mA, modulos: polos }; }
+  function dimDps(kA) { var cat = "dps_classe2_1p_steck", e = item(cat).eletrico, i = Math.max(0, e.Imax_kA.indexOf(kA)); return { Ht: cotaM(cat, "altura_mm"), Dt: cotaM(cat, "profundidade_mm"), Dc: cotaM(cat, "profundidade_corpo_mm"), Hf: cotaM(cat, "altura_face_mm"), uc: e.Uc_V, inom: e.In_kA[i], up: e.Up_kV[i], modulos: 1 }; }
   function lerProjeto(p) {
     if (p && typeof p === "object") return p;
     if (typeof p === "string" && p) { try { var o = JSON.parse(p); return o && typeof o === "object" ? o : null; } catch (e) { return null; } }
@@ -538,7 +579,7 @@
         var kA = num(pj.dps.in_kA, 20) >= 40 ? 40 : 20;
         var cl = pj.dps.classe === "I" ? "I" : "II";
         if (cl === "I") avisos.push("DPS classe I desenhado com o corpo do DPS do catálogo (classe II): escolha o produto classe I e confira a largura.");
-        for (var q = 0; q < Math.round(pj.dps.quantidade); q++) seq.push(dispositivo("dps", "ele-dps", "1p-" + kA + "ka", 1, kA, dimDps(), cl, "DPS", null, null));
+        for (var q = 0; q < Math.round(pj.dps.quantidade); q++) seq.push(dispositivo("dps", "ele-dps", "1p-" + kA + "ka", 1, kA, dimDps(kA), cl, "DPS", null, null));
       }
       arr(pj.drs).forEach(function (g) {
         var pd = num(g.polos, 2) >= 4 ? 4 : 2, Id = num(g.In, 0), Id2 = [25, 40, 63].filter(function (x) { return x >= Id; })[0] || 63;
@@ -583,33 +624,50 @@
     return { itens: itens, usados: usados, capacidade: capTotal, fileiras: filas, capFileira: capFil, reserva: itens.filter(function (x) { return x.tipo === "reserva"; }).length, excedeu: excedeu, avisos: avisos, temProjeto: !!(pj && (arr(pj.circuitos).length || pj.geral)) };
   }
 
-  /* os tipos do quadro: PVC de embutir (catálogo Wavin; 6 e 18 DIN derivados dos vizinhos) e metálico de sobrepor (catálogo só do 12 DIN; os outros derivados dele) */
+  /* o que o diagrama da porta escreve, na ordem do trilho: os MESMOS dados do projeto gravado (sem projeto, nada é escrito) */
+  function diagramaDe(projeto, mont) {
+    var pj = lerProjeto(projeto); if (!pj || !mont.temProjeto) return null;
+    var por = {}; arr(pj.circuitos).forEach(function (cc) { por[String(cc.id)] = cc; });
+    var linhas = [];
+    mont.itens.forEach(function (it) {
+      var cc = it.tipo === "disj" ? por[String(it.circuito)] : null; if (!cc) return;
+      var nome = txt(cc.nome).replace(/\s*\([^)]*(ponto dedicado|decisão RA)[^)]*\)/gi, "");
+      linhas.push({ id: String(cc.id), rotulo: it.rotulo || "?", secao: num(cc.secao, 0) > 0 ? String(cc.secao).replace(".", ",") : "", nome: nome, dr: it.dr ? String(it.dr) : "", fileira: it.fileira });
+    });
+    var g = pj.geral && num(pj.geral.In, 0) > 0 ? " - GERAL " + pj.geral.In + "A" : "";
+    return { titulo: "DIAGRAMA DO QUADRO" + g + (pj.dps && num(pj.dps.quantidade, 0) > 0 ? " - DPS " + Math.round(pj.dps.quantidade) : ""), linhas: linhas };
+  }
+
+  /* os tipos do quadro: PVC de embutir com a forma do produto (12, 24 e 36: Wavin, porta branca em faixa; 6 e 18: WEG, porta fumê que abre para cima) e o metálico, sem ficha
+     (medidas usuais do 12 DIN; os outros derivados dele) */
+  var MODELO = { 6: "janela", 18: "janela" }, FRENTE_PASSA = 0.024;   /* quanto a frente Wavin passa da caixa de cada lado: lido no desenho em escala (p. 6), a ficha não cota */
   function tipoQuadro(n, metal, embutir) {   /* embutir (só com metal): o metálico de EMBUTIR (revisão M2, 07/11/2026): a SINAPI orça quadro de aço de embutir; o corpo é o do de sobrepor + a aba */
-    var cat = CAT_PVC[n], cm = "quadro_metal_sobrepor_12din", fr = CAP_PADRAO[n][0], cap = CAP_PADRAO[n][1], cb = CAT_BARRA[n <= 8 ? 8 : (n <= 12 ? 12 : (n <= 24 ? 24 : 36))];
+    var cat = CAT_PVC[n], cm = "quadro_metal_sobrepor_12din", fr = capDe(n, metal)[0], cap = capDe(n, metal)[1], cb = CAT_BARRA[n <= 8 ? 8 : (n <= 12 ? 12 : (n <= 24 ? 24 : 36))];
     var vals, ids;
     if (!metal) {
       ids = [cat, barraDe(n)];
       vals = { Material_quadro: "pvc", Instalacao: "embutir", Corrente: "", Disjuntores: n, Fileiras: fr, Modulos_fileira: cap, Largura: cotaM(cat, "largura_mm"), Altura: cotaM(cat, "altura_mm"), Profundidade: cotaM(cat, "profundidade_mm"),
-        Aba: cotaOr(cat, "aba_frontal_mm", 22), Parede: 0.0025, Material: G.MAT.BRANCO };
+        Aba: cotaOr(cat, "aba_frontal_mm", 22), Moldura: MODELO[n] ? cotaM(cat, "moldura_mm") : FRENTE_PASSA, Modelo: MODELO[n] || "faixa", Porta: MODELO[n] ? "fumê" : "branca", Parede: 0.0025, Material: G.MAT.QUADRO_PVC };
     } else {
       ids = [cm, cat, barraDe(n)];
       var L = n === 12 ? cotaMM(cm, "largura_mm") : Math.round((cap * 17.7 + (cotaMM(cm, "largura_mm") - 12 * 17.7)) * 2) / 2;
       var A = n === 12 ? cotaMM(cm, "altura_mm") : cotaMM(cm, "altura_mm") + (fr - 1) * 115;
-      vals = { Material_quadro: "aco", Instalacao: embutir ? "embutir" : "sobrepor", Corrente: "100A", Disjuntores: n, Fileiras: fr, Modulos_fileira: cap, Largura: L / 1000, Altura: A / 1000, Profundidade: cotaM(cm, "profundidade_mm"), Aba: embutir ? cotaOr(cat, "aba_frontal_mm", 22) : 0, Parede: cotaM(cm, "chapa_mm"), Material: G.MAT.QUADRO_METAL };
+      vals = { Material_quadro: "aco", Instalacao: embutir ? "embutir" : "sobrepor", Corrente: "100A", Disjuntores: n, Fileiras: fr, Modulos_fileira: cap, Largura: L / 1000, Altura: A / 1000, Profundidade: cotaM(cm, "profundidade_mm"), Aba: embutir ? 0.022 : 0, Moldura: embutir ? 0.022 : 0, Modelo: "chapa", Porta: "branca", Parede: cotaM(cm, "chapa_mm"), Material: G.MAT.QUADRO_METAL };
     }
     vals.Barra_N = cotaM(cb, "comprimento_mm"); vals.Barra_T = vals.Barra_N;
     var v = vFonte(ids, null);
     Object.keys(v).forEach(function (k) { vals[k] = v[k]; });
-    if (!metal && (n === 6 || n === 18)) vals.Cotas_a_conferir = (vals.Cotas_a_conferir ? vals.Cotas_a_conferir + "; " : "") + "tamanho do quadro: sem-fonte-conferir (nem Wavin nem Tigre listam " + n + " DIN: medidas dos vizinhos)";
+    junta(vals, propsQuadro(metal ? cm : cat, n));
+    if (!metal) vals.Cotas_a_conferir = (vals.Cotas_a_conferir ? vals.Cotas_a_conferir + "; " : "") + "Parede: usual, a ficha não publica" + (MODELO[n] ? "; barras de neutro e terra: desenhadas com a seção das do quadro Wavin (a ficha do fabricante só traz as dela por código)" : "; Moldura e altura da porta: medidas no desenho em escala da ficha");
     if (metal) vals.Cotas_a_conferir = (vals.Cotas_a_conferir ? vals.Cotas_a_conferir + "; " : "") + (n === 12 ? "medidas: sem-fonte-conferir (usuais)" : "medidas DERIVADAS do metálico de 12 DIN (largura = módulos × 17,7 + a folga do 12; altura + 115 mm por fileira): sem-fonte-conferir");
-    if (metal && embutir) vals.Cotas_a_conferir = (vals.Cotas_a_conferir ? vals.Cotas_a_conferir + "; " : "") + "metálico de EMBUTIR: corpo = o do de sobrepor e aba frontal = a do PVC (catálogo Wavin) — DERIVADO, sem-fonte-conferir (a ficha do metálico é só de sobrepor)";
-    return tipo((metal ? (embutir ? "aco-e-" : "aco-s-") : "pvc-") + n, metal ? (embutir ? "Metálico de embutir, " : "Metálico de sobrepor, ") + n + " módulos DIN (chapa pintada, com porta)" : "PVC de embutir, " + n + " módulos DIN (porta fumê)", vals, ids);
+    if (metal && embutir) vals.Cotas_a_conferir = (vals.Cotas_a_conferir ? vals.Cotas_a_conferir + "; " : "") + "metálico de EMBUTIR: corpo = o do de sobrepor e moldura de 22 mm — DERIVADO, sem-fonte-conferir (a ficha do metálico é só de sobrepor)";
+    return tipo((metal ? (embutir ? "aco-e-" : "aco-s-") : "pvc-") + n, metal ? (embutir ? "Metálico de embutir, " : "Metálico de sobrepor, ") + n + " módulos DIN (chapa pintada, com porta)" : "PVC de embutir, " + n + " módulos DIN (porta " + vals.Porta + ")", vals, ids);
   }
   var tiposQ = []; PADROES.forEach(function (n) { tiposQ.push(tipoQuadro(n, false)); }); PADROES.forEach(function (n) { tiposQ.push(tipoQuadro(n, true)); }); PADROES.forEach(function (n) { tiposQ.push(tipoQuadro(n, true, true)); });
   var famQuadro = def({
     id: "ele-quadro", nome: "Quadro de distribuição (montado pelo projeto)", categoria: "equipamento_eletrico", mep: "quadro", ids: ["quadro_pvc_embutir_12din", "quadro_metal_sobrepor_12din"],
     conectores: [con("el", "Eletroduto (entrada, por cima)", "0", "Altura_montagem + Altura/2", "Profundidade/2", { x: 0, y: 1, z: 0 })],
-    descricao: "Quadro de distribuição com tudo dentro: corpo oco, aba de embutir, trilho DIN por fileira, espelho com a janela de cada fileira, barras de neutro (azul) e de terra (verde) e a porta (fumê no PVC, chapa no metálico; Porta_aberta). Os DISPOSITIVOS são montados pelo PROJETO: lê o Projeto_eletrico gravado pelo js/elecircuitos.js (geral → DPS → DR → disjuntores do DR → circuitos sem DR → reserva com tampa cega), com a etiqueta Cn de cada disjuntor; sem projeto, monta a quantidade de disjuntores 1P do tipo. Mesmos parâmetros do ra-quadro-distribuicao (Material_quadro, Instalacao, Disjuntores, Corrente) e mep.peca quadro: orçamento e eletroduto funcionam igual. Origem: no fundo do quadro (a parede), no meio da largura; a frente em +Z; Altura_montagem = o centro do quadro.",
+    descricao: "Quadro de distribuição com a forma do produto e tudo dentro: a caixa com os discos de eletroduto, as torres do trilho, a frente com a janela de cada fileira, as barras de neutro (azul) e de terra (verde) e a porta. 12, 24 e 36 módulos: PVC Wavin, uma porta branca em faixa por fileira; 6 e 18: PVC WEG, porta fumê que abre para cima; metálico: chapa pintada, sem ficha de fabricante (medidas usuais). Os DISPOSITIVOS são montados pelo PROJETO: lê o Projeto_eletrico gravado pelo js/elecircuitos.js (geral → DPS → DR → disjuntores do DR → circuitos sem DR → reserva com tampa cega), com a etiqueta Cn de cada disjuntor; sem projeto, monta a quantidade de disjuntores 1P do tipo. Mesmos parâmetros do ra-quadro-distribuicao (Material_quadro, Instalacao, Disjuntores, Corrente) e mep.peca quadro: orçamento e eletroduto funcionam igual. Origem: no fundo do quadro (a parede), no meio da largura; a frente em +Z; Altura_montagem = o centro do quadro.",
     parametros: [
       Pf("Material_quadro", "texto", "pvc", "Elétrica", "pvc (de embutir) ou aco (chapa pintada) — o mesmo código do ra-quadro-distribuicao para o orçamento"),
       Pf("Instalacao", "texto", "embutir", "Elétrica", "embutir ou sobrepor"),
@@ -617,28 +675,37 @@
       Pf("Corrente", "texto", "", "Elétrica", "Barramento (aço): 100A, 150A"),
       Pf("Fileiras", "inteiro", 1, "Elétrica", "Fileiras de trilho DIN (derivado: altura ÷ 17,7 mm do catálogo)"),
       Pf("Modulos_fileira", "inteiro", 12, "Elétrica", "Módulos por fileira (derivado do catálogo)"),
+      Pf("Modelo", "texto", "", "Dimensões", "Forma do produto: faixa (uma porta por fileira), janela (porta que abre para cima) ou chapa. Vazio = pelo material e pela capacidade"),
       Pf("Largura", "comprimento", 0.381, "Dimensões", "Largura EXTERNA (com a aba de embutir) — catálogo"),
       Pf("Altura", "comprimento", 0.199, "Dimensões", "Altura EXTERNA (com a aba de embutir) — catálogo"),
       Pf("Profundidade", "comprimento", 0.1, "Dimensões", "Profundidade — catálogo"),
-      Pf("Aba", "comprimento", 0.022, "Dimensões", "Largura da aba frontal de embutir (D da ficha Wavin); 0 = sobrepor"),
+      Pf("Aba", "comprimento", 0.022, "Dimensões", "Espessura da frente que fica para fora da parede (D da ficha Wavin; no WEG, a profundidade total menos a da caixa); 0 = sobrepor"),
+      Pf("Moldura", "comprimento", -1, "Dimensões", "Quanto a frente passa da caixa, de cada lado, e tampa o corte da parede. Negativo = a do modelo"),
       Pf("Parede", "comprimento", 0.0025, "Dimensões", "Espessura da parede/chapa (PVC: usual, a ficha não publica; metálico: catálogo)"),
       Pf("Barra_N", "comprimento", 0.077, "Dimensões", "Comprimento da barra de neutro — catálogo (kit de barramento)"),
       Pf("Barra_T", "comprimento", 0.077, "Dimensões", "Comprimento da barra de terra — catálogo (kit de barramento)"),
       Pf("Material", "material", "plástico branco", "Materiais", "PVC antichama branco; metálico: chapa pintada"),
-      Pf("Manipulo", "texto", "preto", "Materiais", "Cor dos manípulos dos disjuntores: preto (padrão RA) ou vermelho"),
+      Pf("Porta", "texto", "branca", "Materiais", "Porta de PVC: branca ou fumê (a linha Wavin só tem a branca; a WEG tem as duas). A de chapa é sempre fechada"),
+      Pf("Manipulo", "texto", "vermelho", "Materiais", "Cor das alavancas dos disjuntores e DR: vermelho (o produto da ficha) ou preto"),
       Pf("Altura_montagem", "comprimento", 1.50, "Restrições", "Do piso ao centro do quadro", "instancia"),
       Pf("Entrada_DN", "inteiro", 25, "Elétrica", "DN do eletroduto de entrada (informativo: o conector usa este DN)", "instancia"),
       Pf("Porta_aberta", "simnao", false, "Abertura", "Porta aberta (para ver os dispositivos) ou fechada. Só muda o desenho: a caixa envolvente é a do quadro fechado.", "instancia"),
+      Pf("Frente", "simnao", true, "Abertura", "Espelho e porta no lugar. Desligado mostra o quadro por dentro: a caixa, o trilho, os dispositivos inteiros e as barras. Só muda o desenho", "instancia"),
       Pf("Projeto_eletrico", "texto", "", "Elétrica", "O projeto elétrico gravado pelo \"Circuitos e quadro\" (JSON); desenha os dispositivos na ordem da fileira. Vazio = só a quantidade de disjuntores.", "instancia")
-    ].concat(paramFonte()),
+    ].concat(paramsPropQuadro("Peso do quadro vazio com o kit de barramento (kg), sem os disjuntores; 0 = a ficha lida não traz, e a soma de peso acusa a falta"), paramFonte()),
     tipos: tiposQ,
     gerar: function (c, v) {
       var mont = montarQuadro(v.Projeto_eletrico, { capacidade: Math.max(1, Math.round(num(v.Disjuntores, 12))), fileiras: Math.max(1, Math.round(num(v.Fileiras, 1))), capFileira: Math.max(1, Math.round(num(v.Modulos_fileira, 12))), disjuntores: Math.round(num(v.Disjuntores, 12)) });
       mont.avisos.forEach(function (a) { (c.avisos = c.avisos || []).push(a); });
       var metal = txt(v.Material_quadro) === "aco" || num(v.Aba, 0) <= 0.001 && /sobrepor/.test(txt(v.Instalacao));
-      G.quadro(c, { L: Math.max(0.12, num(v.Largura, 0.381)), A: Math.max(0.12, num(v.Altura, 0.199)), D: Math.max(0.06, num(v.Profundidade, 0.1)), aba: txt(v.Instalacao) === "embutir" ? num(v.Aba, 0.022) : 0,
-        t: Math.min(0.006, Math.max(0.0008, num(v.Parede, 0.0025))), yc: num(v.Altura_montagem, 1.5), metal: metal, rows: Math.max(1, Math.round(num(v.Fileiras, 1))), capRow: Math.max(1, Math.round(num(v.Modulos_fileira, 12))),
-        itens: mont.itens, portaAberta: sim(v, "Porta_aberta"), barraN: num(v.Barra_N, 0.077), barraT: num(v.Barra_T, 0.077), manipulo: txt(v.Manipulo) === "vermelho" ? "vermelho" : "preto" });
+      /* projeto salvo antes de 28/12/2026 não tem Modelo nem Moldura: valem os do produto de mesmo material e capacidade */
+      var md = txt(v.Modelo).toLowerCase(), nd = Math.round(num(v.Disjuntores, 12)), modelo = metal || /^chapa/.test(md) ? 2 : /^janela/.test(md) || !md && MODELO[nd] ? 1 : 0;
+      var emb = txt(v.Instalacao) === "embutir", L = Math.max(0.12, num(v.Largura, 0.381)), A = Math.max(0.12, num(v.Altura, 0.199));
+      var sob = !emb && modelo === 2 ? 0 : num(v.Moldura, -1) >= 0 ? v.Moldura : modelo === 2 ? num(v.Aba, 0.022) : modelo === 1 ? 0.006 : FRENTE_PASSA, cb = CAT_BARRA[nd <= 8 ? 8 : nd <= 12 ? 12 : nd <= 24 ? 24 : 36];
+      G.quadro(c, { modelo: modelo, L: L, A: A, D: Math.max(0.06, num(v.Profundidade, 0.1)), df: modelo === 1 ? Math.max(0.03, num(v.Aba, 0.034)) : num(v.Aba, 0.022), sob: Math.min(sob, L * 0.15, A * 0.15),
+        t: Math.min(0.006, Math.max(0.0008, num(v.Parede, 0.0025))), yc: num(v.Altura_montagem, 1.5), rows: Math.max(1, Math.round(num(v.Fileiras, 1))), capRow: Math.max(1, Math.round(num(v.Modulos_fileira, 12))),
+        itens: mont.itens, diagrama: sim(v, "Porta_aberta") ? diagramaDe(v.Projeto_eletrico, mont) : null, portaAberta: sim(v, "Porta_aberta"), fume: modelo !== 2 && /^fum/i.test(txt(v.Porta)), frente: v.Frente === undefined || sim(v, "Frente"),
+        barraN: num(v.Barra_N, 0.077), barraT: num(v.Barra_T, 0.077), secao: { B: cotaM(cb, "altura_barra_mm"), C: cotaM(cb, "espessura_barra_mm"), D: cotaM(cb, "furo_grande_mm"), E: cotaM(cb, "furo_pequeno_mm") }, manipulo: txt(v.Manipulo) === "preto" ? "preto" : "vermelho" });
     }
   });
 
@@ -694,9 +761,10 @@
   }
 
   /* o registro: entra na biblioteca (FamiliasMob → FamiliasRA) e fica o rótulo da cor na miniatura */
-  var COR_MINI = { "pvc amarelo caixa": "#f2c500", "pvc laranja reforçado": "#e8731a", "aço galvanizado estampado": "#b9bec4", "plástico branco": "#f3f3f0", "acrílico": "#e4eef2", "acrílico translúcido": "#e4eef2", "plástico cinza din": "#d9d9d4",
-    "manípulo preto": "#141414", "manípulo vermelho": "#c8201e", "cobre": "#b87333", "latão borne": "#c8a05a", "isolação azul": "#1f5fb4", "isolação verde-amarela": "#4fa02a", "isolação preta": "#1c1c1e", "isolação vermelha": "#c0282d",
-    "isolação branca": "#eeeeea", "isolação cinza": "#8a8d90", "policarbonato fumê": "#4a545c", "botão de teste amarelo": "#f2c400", "indicador dps verde": "#2fb344" };
+  var COR_MINI = { "pvc amarelo caixa": "#f2c500", "pvc laranja reforçado": "#e8731a", "aço galvanizado estampado": "#b9bec4", "plástico branco": "#f3f3f0", "chapa pintada": "#dadada", "acrílico": "#e4eef2", "acrílico translúcido": "#e4eef2", "plástico cinza din": "#d8d8d8",
+    "plástico cinza quente din": "#d5d0cd", "plástico branco din": "#ebecee", "plástico vermelho din": "#f0434c", "visor cinza din": "#9c9c9c",   /* os tons da face iluminada da foto (js/elefotodin.js TOM) */
+    "manípulo preto": "#141414", "manípulo vermelho": "#c82f34", "cobre": "#b87333", "latão borne": "#d6b044", "isolação azul": "#1f5fb4", "isolação verde-amarela": "#4fa02a", "isolação preta": "#1c1c1e", "isolação vermelha": "#c0282d",
+    "isolação branca": "#eeeeea", "isolação cinza": "#8a8d90", "policarbonato fumê": "#4a545c", "botão de teste amarelo": "#f2c400", "indicador dps verde": "#73b588" };
   if (FM && FM.CORES) Object.keys(COR_MINI).forEach(function (k) { FM.CORES[k] = COR_MINI[k]; });
   if (FM && FM.registrar) FM.registrar();
 

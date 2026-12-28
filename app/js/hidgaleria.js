@@ -40,7 +40,7 @@
   /* FOTO DE CATÁLOGO DAS FAMÍLIAS (27/12/2026, js/famfotos.js): só onde o catálogo do hidro não tem foto própria */
   function daFamilia(q) {
     var F = dep("FamFotos", "./famfotos.js"); if (!F) return null;
-    var r = q.famId ? F.de(q.famId, { nome: q.tipoNome, valores: { Fabricante: q.fabricante } }) : F.daPeca({ tipo: q.tipo, material: q.material, variante: q.variante });
+    var r = q.famId ? F.de(q.famId, { nome: q.tipoNome, valores: { Fabricante: q.fabricante, Codigo: q.codigo } }) : F.daPeca({ tipo: q.tipo, material: q.material, variante: q.variante });
     if (!r) return null;
     return { src: r.foto, figura: null, foto: r.foto, desenho: null, codigos: null, titulo: r.produto, fabricante: r.fabricante, origem: F.origem(r), famFoto: r };
   }

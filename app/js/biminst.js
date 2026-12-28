@@ -54,7 +54,7 @@
     esgoto:      { nome: "Esgoto", abrev: "ES", cor: "#008000", grupo: "esgoto", gravidade: true, materiais: ["pvc_esgoto", "pvc_serie_r", "pvc_esgoto_enterrado"], material: "pvc_esgoto" },
     ventilacao:  { nome: "Ventilação", abrev: "VE", cor: "#808080", grupo: "ventilacao", gravidade: false, materiais: ["pvc_esgoto", "pvc_serie_r"], material: "pvc_esgoto" },
     pluvial:     { nome: "Pluvial", abrev: "AP", cor: "#8080C0", grupo: "pluvial", gravidade: true, materiais: ["pvc_serie_r", "pvc_esgoto", "pvc_esgoto_enterrado"], material: "pvc_serie_r" },   /* Casa 487 (F9): coletor pluvial enterrado acima do DN 150 da série R = PVC ocre NBR 7362 (DN 200) */
-    eletrica:    { nome: "Elétrica (eletroduto)", abrev: "EL", cor: "#F2B600", grupo: "eletrica", gravidade: false, materiais: ["elet_corrugado_ref", "elet_corrugado", "elet_roscavel", "elet_soldavel", "elet_aco"], material: "elet_corrugado_ref" },
+    eletrica:    { nome: "Elétrica (eletroduto)", abrev: "EL", cor: "#F2B600", grupo: "eletrica", gravidade: false, materiais: ["elet_corrugado_ref", "elet_corrugado", "elet_roscavel", "elet_soldavel", "elet_aco", "elet_pead", "elet_pvc_enterrado"], material: "elet_corrugado_ref" },
     ar:          { nome: "Ar-condicionado (duto)", abrev: "AR", cor: "#7F95A8", grupo: "ar", gravidade: false, materiais: ["duto_chapa", "duto_flex"], material: "duto_chapa" },
     /* C1b climatização (17/10/2026, docs/hidro/PATCH-BIMINST-CLIMA.md): cobre frigorígeno e dreno de condensado.
        frigorigeno: as DUAS linhas (líquido e sucção) são trechos do MESMO sistema, com o campo "linha" ("liquido" | "succao");
@@ -145,6 +145,11 @@
     elet_corrugado_ref: { nome: "Eletroduto PVC flexível corrugado reforçado", norma: "ABNT NBR 15465", dns: [20, 25, 32], dn: 25, flexivel: true },
     elet_corrugado:     { nome: "Eletroduto PVC flexível corrugado", norma: "ABNT NBR 15465", dns: [20, 25, 32], dn: 25, flexivel: true },
     elet_roscavel:      { nome: "Eletroduto PVC rígido roscável", norma: "ABNT NBR 15465", dns: [20, 25, 32, 40], dn: 25 },
+    /* REDE ENTERRADA (28/12/2026): o eletroduto em vala, da caixa do medidor ao quadro. Só existe composição "para rede enterrada" (AF_12/2021): PEAD
+       DN 50 a 100 e PVC roscável DN 50 a 110 — daí a aplicação única. No PVC a composição do tubo diz "SEM LUVA": a luva de cada barra de 3 m e as
+       duas da curva entram à parte (luvaBarraM), senão a emenda some do orçamento. */
+    elet_pead:          { nome: "Eletroduto flexível corrugado de PEAD (rede enterrada)", norma: "ABNT NBR 15715", dns: [50, 63, 90, 100], dn: 50, flexivel: true, aplicacaoUnica: "enterrada" },
+    elet_pvc_enterrado: { nome: "Eletroduto PVC rígido roscável (rede enterrada)", norma: "ABNT NBR 15465", dns: [50, 60, 75, 85, 110], dn: 50, aplicacaoUnica: "enterrada", luvaBarraM: 3 },
     elet_soldavel:      { nome: "Eletroduto PVC rígido soldável (aparente)", norma: "ABNT NBR 15465", dns: [20, 25, 32], dn: 25 },
     /* AÇO (17/12/2026, importação do QiBuilder): o projeto importado tinha ~140 m de eletroduto galvanizado e o BIM só tinha PVC — ia como
        roscável de PVC, orçado errado. ⚠ O DN AQUI É O DA SINAPI DO AÇO: DN 20 = 3/4", 25 = 1", 32 = 1 1/4", 40 = 1 1/2", 50 = 2" (as curvas
@@ -190,7 +195,7 @@
     esgoto:     { ramal: "Ramal de descarga / de esgoto", prumada: "Tubo de queda (prumada)", subcoletor: "Subcoletor aéreo" },
     ventilacao: { prumada: "Coluna de ventilação", ramal_ventilacao: "Ramal de ventilação" },
     pluvial:    { ramal: "Condutor horizontal (ramal)", prumada: "Condutor vertical" },
-    eletrica:   { laje: "Embutido na laje", parede: "Embutido na parede", forro: "Sobre o forro", aparente: "Aparente", piso: "Embutido no piso" },   /* piso: a alimentação da ligação elétrica "pelo piso" (js/eletilum.js) */
+    eletrica:   { laje: "Embutido na laje", parede: "Embutido na parede", forro: "Sobre o forro", aparente: "Aparente", piso: "Embutido no piso", enterrada: "Rede enterrada (em vala)" },   /* piso: a alimentação da ligação elétrica "pelo piso" (js/eletilum.js) */
     ar:         { ar: "Rede de ar-condicionado" },
     frigorigeno: { parede: "Embutido na parede", forro: "Sobre o forro", laje: "Embutido na laje", aparente: "Aparente (canaleta)" },
     dreno:       { parede: "Embutido na parede", forro: "Sobre o forro", laje: "Embutido na laje", aparente: "Aparente", bomba: "Recalcado (bomba de dreno)" },
@@ -376,6 +381,7 @@
     var dx = a.x + ux * s - num(q.x, 0), dy = a.y + uy * s - num(q.y, 0), dz = a.z + uz * s - num(q.z, 0);
     return Math.sqrt(dx * dx + dy * dy + dz * dz);
   }
+  var CABO_1KV = "Cabo unipolar 0,6/1 kV";
   function normTrecho(o) {
     var p1 = pt(o.p1), p2 = pt(o.p2), s = SISTEMAS[o.sistema];
     if (!p1 || !p2 || !s) return null;
@@ -398,6 +404,8 @@
     if (M.pns) t.pn = M.pns.indexOf(txt(o.pn)) >= 0 ? txt(o.pn) : M.pn;
     if (M.classes) t.classe = M.classes.indexOf(txt(o.classe)) >= 0 ? txt(o.classe) : M.classe;
     if (M.isos && !M.secao) t.iso = M.isos.indexOf(txt(o.iso)) >= 0 ? txt(o.iso) : M.iso;
+    /* CABO do trecho elétrico (28/12/2026): só a escolha da pessoa fica gravada; sem o campo vale o condutor isolado 450/750 V, como sempre foi */
+    if (o.sistema === "eletrica" && o.cabo === CABO_1KV) t.cabo = CABO_1KV;
     if (o.serie != null && o.serie !== "") t.serie = txt(o.serie);   /* fase 5: série do tubo industrial ("40", "80", "10S", "SDR11") */
     if (o.linha === "liquido" || o.linha === "succao") t.linha = o.linha;   /* C1b: qual das duas linhas frigorígenas */
     /* QUALIDADE VISUAL 2: a ponta que CONTINUA fora do que está modelado (a prumada que segue para o pavimento de
@@ -456,6 +464,7 @@
     var apls = APLICACOES[s.grupo] || {};
     t.aplicacaoAuto = !(o.aplicacao && apls[o.aplicacao]);
     t.aplicacao = t.aplicacaoAuto ? aplicacaoAuto(o.sistema, g.vertical) : o.aplicacao;
+    if (M.aplicacaoUnica) { t.aplicacao = M.aplicacaoUnica; t.aplicacaoAuto = true; }   /* o material só existe numa aplicação (eletroduto em vala): trocar o corrugado da laje por ele não pode deixar "laje" */
     t.comprimento = r4(g.comprimento); t.comprimentoH = r4(g.comprimentoH); t.desnivel = r4(g.desnivel);
     t.inclinacao = g.inclinacao == null ? null : r4(g.inclinacao); t.vertical = g.vertical;
     t.diametro = M.secao === "retangular" ? 0 : t.dn / 1000;     /* m, para o desenho */
@@ -587,7 +596,7 @@
     var r = { id: o.id, pts: ps };
     var nm = txt(o.nome).trim().slice(0, 60); if (nm) r.nome = nm;
     /* PERFIL LONGITUDINAL (28/12/2026, js/hidperfil.js): a linha que o usuário riscou para tirar o perfil. A ficha só guarda número de verdade (a proposta: DN, caimento %, profundidade e cota do terreno) */
-    if (o.perfil && typeof o.perfil === "object") { r.perfil = {}; ["dn", "decl", "prof", "terreno"].forEach(function (k) { var v = o.perfil[k]; if (typeof v === "number" && isFinite(v)) r.perfil[k] = v; }); }
+    if (o.perfil && typeof o.perfil === "object") { r.perfil = {}; ["dn", "decl", "prof", "terreno", "ele"].forEach(function (k) { var v = o.perfil[k]; if (typeof v === "number" && isFinite(v)) r.perfil[k] = v; }); }   /* ele = 1: linha de perfil ELÉTRICO (js/eleenterrada.js), que o perfil do hidro não lê */
     return r;
   }
   function aplicarOp(est, o) {
@@ -672,7 +681,8 @@
     if (o.op === "instAlterar" && o.id != null) {
       var alvo = est.trechos[o.id] || est.pecas[o.id]; if (!alvo) return false;
       var novo = copia(alvo);
-      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "aquecimento", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "tipoCaixa", "tampa", "prof", "nivelId"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
+      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "aquecimento", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "tipoCaixa", "tampa", "prof", "nivelId", "cabo"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
+      if (o.cabo === "") delete novo.cabo;
       if (o.nivelId === "" || o.nivelId === null) delete novo.nivelId;   /* "Atribuir pavimento" com vazio tira a marca */
       if (o.continua === "") delete novo.continua;
       if (o.pecaIni === "") delete novo.pecaIni;
@@ -891,7 +901,7 @@
   }
   function opDoTrecho(t) {
     var o = { op: "trecho", id: t.id, sistema: t.sistema, material: t.material, dn: t.dn, p1: { x: t.p1.x, y: t.p1.y, z: t.p1.z }, p2: { x: t.p2.x, y: t.p2.y, z: t.p2.z } };
-    ["pn", "classe", "iso", "serie", "linha", "continua", "larg", "alt", "bitola", "pecaIni", "pecaFim", "nivelId"].forEach(function (k) { if (t[k] != null && t[k] !== "") o[k] = t[k]; });   /* nivelId: dividir/estender/mover ponta herdam o pavimento */
+    ["pn", "classe", "iso", "serie", "linha", "continua", "larg", "alt", "bitola", "pecaIni", "pecaFim", "nivelId", "cabo"].forEach(function (k) { if (t[k] != null && t[k] !== "") o[k] = t[k]; });   /* nivelId: dividir/estender/mover ponta herdam o pavimento */
     if (t.transpLado) { o.transpLado = { x: t.transpLado.x, z: t.transpLado.z }; if (t.transpLado.y) o.transpLado.y = t.transpLado.y; }
     if (!t.aplicacaoAuto && t.aplicacao) o.aplicacao = t.aplicacao;
     return o;
@@ -1883,6 +1893,17 @@
         }
       });
     })();
+    /* LUVA DO ELETRODUTO ROSCÁVEL EM VALA (28/12/2026): barra de 3 m com rosca macho nas duas pontas — uma luva por emenda e uma em cada ponta da curva
+       (a curva também é macho). A composição do tubo é "SEM LUVA". Só na contagem: o desenho já põe a luva (js/elegeo.js) */
+    trechos.forEach(function (t) {
+      var Lm = (MATERIAIS[t.material] || {}).luvaBarraM, L = num(t.comprimento, 0), k, nB; if (!Lm) return;
+      nB = Math.ceil(L / Lm - 1e-6) - 1;
+      for (k = 1; k <= nB; k++) { var fk = k * Lm / L; luvasQto.push({ id: "lb:" + t.id + ":" + k, tipo: "luva", sistema: t.sistema, material: t.material, aplicacao: t.aplicacao, dn: t.dn, x: r4(t.p1.x + (t.p2.x - t.p1.x) * fk), y: r4(t.p1.y + (t.p2.y - t.p1.y) * fk), z: r4(t.p1.z + (t.p2.z - t.p1.z) * fk), ramos: [t.id], juntaDe: t.id, soQto: true, barra: true, nome: nomeConexao("luva", t.material), premissa: "luva de emenda da barra de " + Lm + " m" }); }
+    });
+    conexoes.forEach(function (c) {
+      if (!(MATERIAIS[c.material] || {}).luvaBarraM || !/^joelho/.test(c.tipo)) return;
+      [0, 1].forEach(function (k) { luvasQto.push({ id: "lc:" + c.id + ":" + k, tipo: "luva", sistema: c.sistema, material: c.material, aplicacao: c.aplicacao, dn: c.dn, x: c.x, y: c.y, z: c.z, ramos: c.ramos || [], soQto: true, barra: true, nome: nomeConexao("luva", c.material), premissa: "luva na ponta da curva (as duas são macho)" }); });
+    });
     return { trechos: trechos, pecas: pecas, conectores: conectores, conexoes: conexoes, ligacoes: ligacoes, pontasLivres: livres, continuacoes: continuacoes,
              conectoresLivres: semLigacao, conectoresMarcar: marcar, ligacoesPeca: ligPeca, avisos: avisosRede, acessorios: acessorios, nosRamos: nosRamos, juntas: juntas, luvasQto: luvasQto, extrasQto: extrasQto, pontosSemRosca: pontosSemRosca };
   }
@@ -3272,7 +3293,7 @@
 
   var BimInst = {
     VERSAO: 1, COR_REFERENCIA: COR_REFERENCIA, COR_PERFIL: COR_PERFIL, normRef: normRef,
-    SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, ALTURAS_CAIXA: ALTURAS_CAIXA,
+    CABO_1KV: CABO_1KV, SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, ALTURAS_CAIXA: ALTURAS_CAIXA,
     COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
     conexaoNoCatalogo: conexaoNoCatalogo, CRUZETA_DN: CRUZETA_DN, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
     normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,

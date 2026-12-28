@@ -1131,7 +1131,8 @@
         var pior = dq.pior, okD = pior.q <= limD;
         verif(pd.famInst, "queda de pressão na ducha ao abrir outro ponto (conforto, critério RA)", pior.q, limD, "%", pior.q / limD, okD ? true : null,
               ["ducha " + pd.famInst + " sozinha na vazão de projeto: " + f2(dq.p1) + " kPa; com " + pior.pj.famInst + " aberto (o que mais derruba): " + f2(pior.p2) + " kPa → queda " + f2(pior.q) + " % ≤ " + f2(limD) + " % (critério de conforto da RA; a NBR 5626:2020 não fixa este limite)"], limDucha.fonte, okD ? "ok" : "recomendacao");
-        if (!okD) aviso(out.avisos, SIS, "aviso", "ducha " + pd.famInst + ": abrir " + pior.pj.famInst + " derruba a pressão em " + f2(pior.q) + " % (recomendado até " + f2(limD) + " %, conforto)", [pd.famInst, pior.pj.famInst],
+        var CEM = 100;   // hid:ok por cento: a queda calculada passa da pressão que a ducha tem ("143,81 %" não quer dizer nada para quem lê)
+        if (!okD) aviso(out.avisos, SIS, "aviso", "ducha " + pd.famInst + ": abrir " + pior.pj.famInst + (pior.q >= CEM ? " deixa a ducha sem pressão (recomendado: queda de até " : " derruba a pressão em " + f2(pior.q) + " % (recomendado até ") + f2(limD) + " %, conforto)", [pd.famInst, pior.pj.famInst],
                         { texto: "aumentar o DN do trecho comum (" + pior.comum.map(function (eid) { return E[eid] && E[eid].e.trecho; }).filter(function (v, i, a0) { return v != null && a0.indexOf(v) === i; }).join(", ") + ") ou dar à ducha um ramal próprio" });
       });
       /* --- 6.5.12.4: registros de setorização (barrilete e coluna) */

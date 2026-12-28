@@ -109,12 +109,16 @@
   P._add = function (mat, v, f, o) {
     if (!v.length || !f.length) return;
     o = o || {};
-    var L = comp(this.M, local(num(o.x, 0), num(o.y, 0), num(o.z, 0), o)), R = L.r, t = L.t, w = new Array(v.length), i;
-    for (i = 0; i + 2 < v.length; i += 3) {
-      var x = v[i], y = v[i + 1], z = v[i + 2];
-      w[i] = R[0] * x + R[1] * y + R[2] * z + t[0];
-      w[i + 1] = R[3] * x + R[4] * y + R[5] * z + t[1];
-      w[i + 2] = R[6] * x + R[7] * y + R[8] * z + t[2];
+    var L = comp(this.M, local(num(o.x, 0), num(o.y, 0), num(o.z, 0), o)), R = L.r, t = L.t, w = noLugar(v), i;
+    function noLugar(q) {
+      var s = new Array(q.length), j;
+      for (j = 0; j + 2 < q.length; j += 3) {
+        var x = q[j], y = q[j + 1], z = q[j + 2];
+        s[j] = R[0] * x + R[1] * y + R[2] * z + t[0];
+        s[j + 1] = R[3] * x + R[4] * y + R[5] * z + t[1];
+        s[j + 2] = R[6] * x + R[7] * y + R[8] * z + t[2];
+      }
+      return s;
     }
     var vol = 0, a, b, c;
     for (i = 0; i + 2 < f.length; i += 3) {
@@ -128,9 +132,18 @@
     var chave = String(mat || "") + (this.parteAtual ? "|@" + this.parteAtual : "");
     var g = this.grupos[chave];
     if (!g) { g = this.grupos[chave] = { material: String(mat || ""), v: [], f: [], volume: 0 }; if (this.parteAtual) g.parte = this.parteAtual; this.ordem.push(chave); }
-    var base = g.v.length / 3;
-    for (i = 0; i < w.length; i++) g.v.push(r6(w[i]));
-    for (i = 0; i < ff.length; i++) g.f.push(ff[i] + base);
+    /* PEÇA DE CATÁLOGO DENTRO DE UMA FAMÍLIA MONTADA (28/12/2026, o disjuntor real no quadro): o.esc = sombra de contato por vértice; o.lod = a mesma parte nos
+       níveis 1 e 2, [{ v, f, esc }, …]. Quem não traz nenhum dos dois segue igual, e uma família sem peça assim não ganha campo nenhum. */
+    function junta(h, wv, hf, es) {
+      var b0 = h.v.length / 3, j, nv = wv.length / 3;
+      if (es && !h.esc) { h.esc = []; for (j = 0; j < b0; j++) h.esc.push(0); }
+      if (h.esc) for (j = 0; j < nv; j++) h.esc.push(es ? es[j] : 0);
+      for (j = 0; j < wv.length; j++) h.v.push(r6(wv[j]));
+      for (j = 0; j < hf.length; j++) h.f.push(hf[j] + b0);
+    }
+    if (o.lod && !g.lod) g.lod = [0, 1].map(function () { var h = { v: g.v.slice(), f: g.f.slice() }; if (g.esc) h.esc = g.esc.slice(); return h; });
+    if (g.lod) g.lod.forEach(function (h, k) { var q = o.lod ? o.lod[k] || { v: [], f: [] } : null; if (q) junta(h, noLugar(q.v), q.f, q.esc); else junta(h, w, ff, o.esc); });
+    junta(g, w, ff, o.esc);
     g.volume += vol; this.tri += ff.length / 3;
     var bx = this.env || (this.env = { x0: Infinity, y0: Infinity, z0: Infinity, x1: -Infinity, y1: -Infinity, z1: -Infinity });
     for (i = 0; i + 2 < w.length; i += 3) {
@@ -489,6 +502,7 @@
     return this.ordem.map(function (k, i) {
       var g = self.grupos[k];
       var o = { id: (prefixo || "m") + i, nome: g.material || "peça", forma: "malha", origemForma: "mob", suave: true, x: 0, y: 0, z: 0, rot: 0, v: g.v, f: g.f, volume: r6(g.volume), material: g.material, cor: "" };
+      if (g.esc) o.esc = g.esc; if (g.lod) o.lod = g.lod;
       if (g.parte) { o.parte = g.parte; o.nome = (g.material || "peça") + " (" + g.parte + ")"; }
       return o;
     });

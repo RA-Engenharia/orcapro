@@ -1055,7 +1055,7 @@
     out.esquema.push("Circuito " + circuito + " (iluminação, " + String(secao).replace(".", ",") + " mm²): fase, neutro e terra da " + (alim.tipo === "quadro" ? "saída do quadro" : (alim.tipo === "ligacao" ? "caixa do ponto de luz vizinho" : "espera")) + " até a caixa de entrada; neutro e terra seguem a cada ponto de luz.");
     /* os números usados e a etiqueta da pesquisa (o que é "sem-fonte-conferir" aparece na tela) */
     ["alturaInterruptor", "distBatente", "secaoIluminacao", "dnPorCondutores", "cargaMinima", "limiteCircuito"].forEach(function (k) { var v = V(k); if (v) out.normas.push({ id: k, valor: v.valor != null ? v.valor : (v.va || null), tipo: v.tipo, item: v.item, fonte: v.fonte }); });
-    out.normas.filter(function (n) { return n.tipo === "sem-fonte-conferir"; }).forEach(function (n) { out.pendencias.push({ chave: "norma." + n.id, motivo: "valor sem fonte normativa conferida: " + n.item + " — conferir no exemplar licenciado da NBR 5410 antes de memorial assinado", conferir: true }); });
+    out.normas.filter(function (n) { return n.tipo === "sem-fonte-conferir"; }).forEach(function (n) { out.pendencias.push({ chave: "norma." + n.id, motivo: "valor sem fonte normativa conferida: " + n.item + " — conferir na edição vigente da NBR 5410 antes de memorial assinado", conferir: true }); });
     return out;
   }
   function textoEsquema(esq, n) {

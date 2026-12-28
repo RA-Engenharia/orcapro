@@ -828,6 +828,9 @@
   <script src="js/hidpecafoto.js"></script>   <!-- PEÇA COMO NA FOTO (27/12/2026): núcleo de malha soldada com vinco e o registro de esfera monobloco (motor puro) -->
   <script src="js/elefoto.js"></script>   <!-- PEÇA ELÉTRICA COMO NA FOTO (28/12/2026): tomada 2P+T e interruptor pelas fichas do fabricante (motor puro; usa o hidpecafoto) -->
   <script src="js/elefotochao.js"></script>   <!-- A ELÉTRICA NO CHÃO (28/12/2026): caixa enterrada, caixa de PVC para piso, haste e caixa do aterramento (motor puro; o elefoto.js chama) -->
+  <script src="js/elefotopadrao.js"></script>   <!-- O PADRÃO DE ENTRADA (28/12/2026): poste, mureta, parede ou pontalete, com a caixa de medição, a saída e o aterramento (motor puro; o elefoto.js chama) -->
+  <script src="js/elefotodin.js"></script>   <!-- DISJUNTOR, DR E DPS COMO NA FOTO (28/12/2026): perfil, alavanca, parafusos e gravação da ficha do fabricante (motor puro; o elefoto.js chama) -->
+  <script src="js/elefotoquadro.js"></script>   <!-- O QUADRO COMO NO CATÁLOGO (28/12/2026): caixa, frente, porta, etiquetas, diagrama e a barra de neutro ou de terra (motor puro; o elefoto.js chama) -->
   <script src="js/hidacabamento.js"></script>   <!-- a pele do plástico (granulado, brilho, sombra) gerada por código -->
   <script src="js/hidpecamotor.js"></script>   <!-- MOTOR DAS PEÇAS (27/12/2026): perfil + bocas + filetes + acabamento das conexões e dos registros (motor puro; antes do biminstgeo, que o usa) -->
   <script src="js/biminstgeo.js"></script>
@@ -928,6 +931,7 @@
   <script src="js/climfamilias.js"></script>
   <script src="js/climmemorial.js"></script>
   <script src="js/climcalcui.js"></script>
+  <script src="js/hidtextodoc.js"></script>   <!-- 28/12/2026 (241): português e rótulo dos documentos do hidro (plural, acento, id interno) — antes do memorial -->
   <script src="js/hidmemorial.js"></script>
   <script src="js/hidplanilhas.js"></script>
   <script src="js/hidprumadas.js"></script>   <!-- PRUMADAS: nome único (AF, AQ, TQ, TV, AP) em planta, isométrico e pranchas (motor puro) -->
@@ -1217,6 +1221,8 @@
   <!-- FOTO DE CATÁLOGO das famílias (27/12/2026): origem de cada foto e a regra "só no produto dela" (img/fam-fotos) -->
   <script src="js/famfotosdados.js"></script>
   <script src="js/famfotos.js"></script>
+  <script src="js/famdesenho.js"></script>   <!-- DESENHO COTADO da família: frente, lado e planta da geometria (motor puro, 28/12/2026) -->
+  <script src="js/famficha.js"></script>   <!-- FICHA da família: foto, descrição, medidas e propriedades (motor puro, 28/12/2026) -->
   <script src="js/familiaui.js"></script>
   <script src="js/familiaimportui.js"></script>
   <script src="js/orcmodeloui.js"></script>
@@ -1754,9 +1760,11 @@
   <script src="js/elefamilias2geo.js"></script>   <!-- eletrica-v2 L2b: a geometria das luminárias (painel, tubular, refletor, balizador, tartaruga, bocal, trilho…) e dos eletrodomésticos com ponto elétrico -->
   <script src="js/elefamilias2.js"></script>   <!-- eletrica-v2 L2b: as famílias ele-lum-* e ele-eq-* (cotas do catálogo L1; o aparelho pede o próprio ponto pelo aparelhos.json) -->
   <script src="js/elefamilias3.js"></script>   <!-- as famílias da elétrica no chão: medidas, bocas, propriedades e código SINAPI por tamanho -->
+  <script src="js/elefamilias4.js"></script>   <!-- o padrão de entrada de energia: tipos por fases, montagem e ramal, pontos de ligação e composição SINAPI -->
   <script src="js/elegeo.js"></script>   <!-- eletrica-v2 L4: eletroduto real (corrugado ondulado com curva contínua, rígido com luva, flexível metálico em espiral); o HidGeo.tubo delega a ele -->
   <script src="js/elefiacao3d.js"></script>   <!-- eletrica-v2 L4: fios 3D com bitola e cor dentro do eletroduto (chave "Mostrar fiação", padrão desligada) -->
   <script src="js/eletracado.js"></script>
+  <script src="js/elepadrao.js"></script>   <!-- 28/12/2026: do padrão de entrada ao quadro (comprimento do alimentador medido no modelo e sugestão do tipo) -->
   <script src="js/elecircuitos.js"></script>
   <script src="js/elecircauditor.js"></script>
   <script src="js/elecaboest.js"></script>   <!-- 18/12/2026: cabo ESTIMADO dos pontos sem eletroduto pela árvore mínima (não um cabo do quadro a cada ponto) -->
@@ -1771,6 +1779,9 @@
   <script src="js/qibleitor.js"></script>   <!-- importar QiBuilder: leitor do formato .QIB/.cad e do .qibzip -->
   <script src="js/qibeletrica.js"></script>   <!-- importar QiBuilder: projeto elétrico → modelo, quadro de cargas e conferência -->
   <script src="js/qibdocs.js"></script>   <!-- importar QiBuilder: memorial de cálculo -->
+  <script src="js/eleenterrada.js"></script>   <!-- linha elétrica ENTERRADA: perfil, profundidade, cruzamentos e a conferência da NBR 5410 6.2.11.6 (motor puro) -->
+  <script src="js/elepranchasdet.js"></script>   <!-- folhas de detalhes com a peça do modelo, perfil longitudinal e vala das pranchas elétricas -->
+  <script src="js/elepainel.js"></script>   <!-- PAINEL DO QUADRO (28/12/2026): folha do painel, etiquetas 1:1, bloco com QR na prancha (motor puro; a página do QR usa cópia dele) -->
   <script src="js/eleprancharef.js"></script>   <!-- prancha elétrica no padrão da referência (planta com paredes, quadro de cargas, unifilar, legendas, notas e detalhes) -->
   <script src="js/qibimportui.js"></script>   <!-- importar QiBuilder: Instalações › Projeto elétrico › Importar QiBuilder -->
   <script src="js/bimifcinst.js"></script>   <!-- instalações do IFC → peças nativas: motor puro -->

@@ -140,10 +140,14 @@
 
   /* P (metros): cx, cz, ch (internas), pa (parede), te (tampa), br (brita), fb (quanto a brita passa da caixa), dn (mm, furo do eletroduto), yb (eixo das bocas acima do fundo),
      f0..f3 (1 = furo nos lados +X, −X, +Z, −Z), t (0 concreto, 1 tijolo, 2 bloco), ab (1 = sem a tampa, para mostrar por dentro) */
+  /* ⚠ o furo é pelo diâmetro de FORA do duto, não pelo DN: o PEAD DN 100 tem 124,5 mm por fora (manual do fabricante) e atravessava a parede fechada quando
+     o furo era DN + 12. PVC roscável pela tabela do catálogo; DN fora da tabela segue como estava. */
+  var DE_DUTO = { 50: 56, 60: 59.1, 63: 63.4, 75: 74.9, 85: 87.6, 90: 89.5, 100: 124.5, 110: 112.7 };
+  function furoDe(dn) { return DE_DUTO[Math.round(dn)] || dn; }
   function caixaEnterrada(P, nivel) {
     var H = F(), G = {}, k; ["corpo", "peca", "tampa", "ferro", "brita", "gola"].forEach(function (n) { G[n] = H.Bruta(); G[n].luz = true; });
     ["cx", "cz", "ch", "pa", "te", "br"].forEach(function (n) { if (!(P[n] > 0.01)) throw new Error("cota " + n + " fora do esperado (" + P[n] + " m)"); });
-    var t = Math.round(P.t), e = P.pa * 1000, X = P.cx * 500 + e, Z = P.cz * 500 + e, te = P.te * 1000, y1 = -te, y0 = y1 - P.ch * 1000, yf = y0 + P.yb * 1000, r = (P.dn + 12) / 2, fr = [0, 1, 2, 3].map(function (i) { return P["f" + i] > 0.5 && nivel < 2 ? r : 0; });
+    var t = Math.round(P.t), e = P.pa * 1000, X = P.cx * 500 + e, Z = P.cz * 500 + e, te = P.te * 1000, y1 = -te, y0 = y1 - P.ch * 1000, yf = y0 + P.yb * 1000, r = (furoDe(P.dn) + 12) / 2, fr = [0, 1, 2, 3].map(function (i) { return P["f" + i] > 0.5 && nivel < 2 ? r : 0; });
     if (fr.some(function (q) { return q > 0; }) && (yf - r < y0 + 4 || yf + r > y1 - 4)) throw new Error("o furo de " + Math.round(2 * r) + " mm não cabe na altura da caixa: confira a altura das bocas");
     if (fr.some(function (q) { return q > 0; }) && r > Math.min(P.cx, P.cz) * 500 - 10) throw new Error("o eletroduto não cabe na largura da caixa");
     if (t === 0) volta(G.corpo, { X: X, Z: Z, t: e, y0: y0, y1: y1, furos: fr, yf: yf, n: nivel === 0 ? 24 : 12 });
@@ -257,7 +261,7 @@
 
   var GERADORES = { ele_caixa_enterrada: caixaEnterrada, ele_caixa_piso_pvc: caixaPisoPvc, ele_haste: haste, ele_caixa_aterramento: caixaAterramento };
   var ORCAMENTO = { ele_caixa_enterrada: 9000, ele_caixa_piso_pvc: 9000, ele_haste: 2000, ele_caixa_aterramento: 4200 };
-  var EleFotoChao = { VERSAO: 1, GERADORES: GERADORES, ORCAMENTO: ORCAMENTO, saidaAdaptador: saidaAdaptador, DEGRAUS: DEGRAUS, LADOS: LADOS };
+  var EleFotoChao = { VERSAO: 1, GERADORES: GERADORES, ORCAMENTO: ORCAMENTO, saidaAdaptador: saidaAdaptador, furoDe: furoDe, DEGRAUS: DEGRAUS, LADOS: LADOS };
   /* hid:geometria-fim */
   global.EleFotoChao = EleFotoChao;
   if (typeof module !== "undefined" && module.exports) module.exports = EleFotoChao;

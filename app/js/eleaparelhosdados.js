@@ -22,7 +22,7 @@
    "fontes": {
     "CEMIG": "CEMIG ND-5.1 rev. MAR/2026, Tabelas 8A/8B/9",
     "SINAPI": "SINAPI MG 06/2026: TOMADA BAIXA 0,30 m (91998-92001), MÉDIA 1,30 m (91994-91997), ALTA 2,00 m (91990-91993)",
-    "NBR": "ABNT NBR 5410:2004, item lido (cópia não licenciada: só o valor)"
+    "NBR": "ABNT NBR 5410:2004, item lido"
    },
    "limites": {
     "correnteT10": {

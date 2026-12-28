@@ -105,9 +105,21 @@
   }
 
   /* ------------------------------------------------------------ mudar o ajuste (UM caminho para a tela toda) */
+  /* o deslocamento que ESTA mudança deu leva junto o lugar automático da vista (vp.em): é o que diz, depois, se ele ainda vale → [chaves mexidas] */
+  function ancorar(antes, depois) {
+    return Object.keys(depois.vistas).filter(function (k) {
+      var vp = depois.vistas[k].vp, velho = (antes.vistas[k] || {}).vp;
+      if (!vp || (velho && velho.dx === vp.dx && velho.dy === vp.dy && velho.k === vp.k)) return false;
+      Object.keys(FOLHAS).forEach(function (id) { var b = blocoDe(FOLHAS[id], k); if (b) vp.em = [r2(b.x), r2(b.y), r2(b.w), r2(b.h)]; });
+      return true;
+    });
+  }
   function mudar(BF, fn) {
     var obra = obraDe(BF), antes = ajustes(obra), depois = EX().normalizar(fn(clone(antes)));
     var refoto = assinaturaFoto(antes) !== assinaturaFoto(depois);
+    var mexidas = ancorar(antes, depois), sobre = null;
+    Object.keys(FOLHAS).forEach(function (id) { if (mexidas.length) EX().semSobreposicao(FOLHAS[id].svgBase, depois).cruzando.forEach(function (q) { if (mexidas.indexOf(q.chave) >= 0) sobre = q; }); });
+    if (sobre) ST.msg = "Atenção: a vista ficou por cima de \"" + sobre.com + "\".";
     gravarAj(obra, depois); repintar(BF);
     if (ST.naoGravou) { ST.msg = "Atenção: não consegui guardar o ajuste neste computador (armazenamento cheio ou bloqueado). Ele vale até fechar o app."; atualizarPainel(BF); }
     if (refoto) agendarFoto(BF);   /* sem foto a refazer: a repintada da aba (repintar) já remonta o painel */
@@ -140,6 +152,8 @@
   function blocoDe(F, chave) { var b = null; arr(F && F.editaveis).forEach(function (e) { if (e.chave === chave) b = e; }); return b; }
   /* o retângulo da vista como está NA TELA (com a viewport ajustada) */
   function retangulo(b, v) { return EX().retanguloVista(b, v); }   /* vp + moldura: a moldura encolhe a caixa clicável sem mudar o k (escala) */
+  /* o ajuste como o DESENHO o aplica nesta folha (sem o deslocamento que faria uma vista cobrir outra): a caixa clicável e o arrasto partem de onde a vista está na tela */
+  function efetivo(F, aj) { return F ? EX().semSobreposicao(F.svgBase, aj).aj : aj; }
   function mmCss(v) { return r3(v) + "mm"; }
 
   function aoPintar(BF, tabId, a, t) {
@@ -154,7 +168,7 @@
     }
     if (!(BF._imagensExternas || {})[fi]) { publicar(BF); try { BF.pintar(tabId); } catch (e) { /* aba fechada */ } return true; }
     var folhaEl = t && t.el ? t.el.querySelector(".folha") : null; if (!folhaEl) return false;
-    var aj = ajustes(obra), F = FOLHAS[fid], camada = global.document.createElement("div");
+    var F = FOLHAS[fid], aj = efetivo(F, ajustes(obra)), camada = global.document.createElement("div");
     camada.setAttribute("data-hid-edit", fid); camada.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none";
     var sel = ST.sel[tabId] && blocoDe(F, ST.sel[tabId]) ? ST.sel[tabId] : null;
     arr(F.editaveis).forEach(function (b) {
@@ -222,7 +236,7 @@
       var alvo = ev.target, p = mm(ev); if (!p) return;
       var el = alvo.closest ? alvo.closest("[data-hid-bloco],[data-hid-rot],[data-hid-alca],[data-hid-mold],[data-hid-tit]") : null; if (!el) return;
       ev.stopPropagation(); ev.preventDefault();
-      var obra = obraDe(BF), aj = ajustes(obra);
+      var obra = obraDe(BF), aj = efetivo(F, ajustes(obra));
       if (el.hasAttribute("data-hid-rot")) {
         var id = el.getAttribute("data-hid-rot"), ch = ST.sel[tabId], b = blocoDe(F, ch), v0 = aj.vistas[ch] || {}, o0 = (v0.rot && v0.rot[id]) || { dx: 0, dy: 0 }, k = retangulo(b, v0).k, cx0 = parseFloat(el.style.left), cy0 = parseFloat(el.style.top);
         seguir(p, function (q) { el.style.left = mmCss(cx0 + (q.x - p.x)) ; el.style.top = mmCss(cy0 + (q.y - p.y)); }, function (q, g) {
@@ -355,7 +369,11 @@
     var topo = topoPainel(doc);
     p.style.cssText = "position:fixed;right:14px;top:" + topo + "px;width:300px;max-height:calc(100vh - " + (topo + 16) + "px);overflow:auto;z-index:45;background:#fff;color:#111;border:1px solid #9aa4b2;border-radius:8px;box-shadow:0 6px 22px rgba(0,0,0,.28);padding:10px;font-size:12.5px";
     if (!b) p.innerHTML = '<b>Folha ' + esc(F.numero) + '</b><div class="muted" style="margin-top:4px">Clique numa vista da folha (contorno pontilhado) para editar: câmera, recorte, o que aparece, tamanho e rótulos. O ajuste fica guardado e <b>regerar não o apaga</b>.</div>' + (Object.keys(ajustes(ST.obra || "geral").vistas).length ? '<div style="margin-top:6px;font-size:11.5px;color:#b45309">' + Object.keys(ajustes(ST.obra || "geral").vistas).length + " vista(s) da obra com ajuste manual.</div>" : "");
-    else p.innerHTML = html(F, b, ajustes(ST.obra || "geral"), MODELO.vistas[ch] || null);
+    else {
+      p.innerHTML = html(F, b, efetivo(F, ajustes(ST.obra || "geral")), MODELO.vistas[ch] || null);
+      var naoAplicado = EX().semSobreposicao(F.svgBase, ajustes(ST.obra || "geral")).recusados.filter(function (q) { return q.chave === b.chave; })[0];
+      if (naoAplicado) p.insertAdjacentHTML("afterbegin", '<div data-hid-recusado="1" style="background:#fef3c7;border-radius:4px;padding:4px 6px;margin-bottom:6px;font-size:12px">O deslocamento guardado desta vista não foi aplicado: cobriria "' + esc(naoAplicado.com) + '". "Voltar ao automático" apaga o que está guardado.</div>');
+    }
     (doc.body || doc.documentElement).appendChild(p); ST.painel = p;
     if (!abaNaFrente(tabId)) p.style.display = "none";
     ligarPainel(BF, tabId, p, F, b);

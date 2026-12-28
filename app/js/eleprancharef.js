@@ -57,7 +57,11 @@
   function br(v, c) { if (!fin(v)) return "-"; c = c == null ? 2 : c; var k = Math.pow(10, c); return (Math.round(v * k) / k).toFixed(c).replace(".", ","); }
   function dois(k) { return ("0" + k).slice(-2); }
   function hoje() { var d = new Date(); return dois(d.getDate()) + "/" + dois(d.getMonth() + 1) + "/" + d.getFullYear(); }
-  var FONTE = "RomanS, ISOCPEUR, Arial, Helvetica, sans-serif";
+  /* ⚠ 28/12/2026: a RomanS da casa é serifada onde está instalada e a folha saía com duas letras (a dela e o Arial do carimbo). Aqui é a
+     do carimbo em tudo (a medida de "cabe/não cabe" do js/acopranchas.js vale para as duas). O negrito é só onde a folha pede (peso > 0):
+     senão o padrão da RomanS (engrossar tudo) deixava o corpo do texto em negrito no Arial */
+  var FONTE = "Arial, Helvetica, sans-serif";
+  function letraFolha(D) { var t = D.texto; D.texto = function (x, y, s0, h, o) { var q = {}, k; for (k in o || {}) q[k] = o[k]; if (q.peso == null) q.peso = 0; return t.call(this, x, y, s0, h, q); }; return D; }
   var VERM = "#c00000";
 
   /* ------------------------------------------------------------ CORES E PENAS (as da referência, um pouco mais fortes: "visibilidade melhor") */
@@ -65,7 +69,7 @@
     arq: "#a7a7a7", teto: "#4a4a4a", direta: "#e8735a", alta: "#1f3fe0", media: "#2a9d3c", baixa: "#d9529b", piso: "#c98a2e", calha: "#8a7f1f",
     fio: "#1a1a1a", barra: "#c2187a", qgbt: "#1aa3c8", rede: "#1479b8", pe: "#14903e" };
   var CAM = {
-    "REF-ARQ": [0.18, COR.arq], "REF-ARQ-PAR": [0.35, "#4d4d4d"], "REF-ARQ-VAO": [0.13, COR.arq], "REF-EL-TETO": [0.3, COR.teto], "REF-EL-DIRETA": [0.3, COR.direta], "REF-EL-ALTA": [0.3, COR.alta],
+    "REF-ARQ": [0.18, COR.arq], "REF-ARQ-MOV": [0.12, COR.arq], "REF-ARQ-PAR": [0.35, "#4d4d4d"], "REF-ARQ-VAO": [0.13, COR.arq], "REF-EL-TETO": [0.3, COR.teto], "REF-EL-DIRETA": [0.3, COR.direta], "REF-EL-ALTA": [0.3, COR.alta],
     "REF-EL-MEDIA": [0.3, COR.media], "REF-EL-BAIXA": [0.3, COR.baixa], "REF-EL-PISO": [0.3, COR.piso, "2 1.2"], "REF-CALHA": [0.3, COR.calha], "REF-CORDOALHA": [0.3, COR.pe, "1.2 0.8"],
     "REF-TOM": [0.25, COR.tom], "REF-INT": [0.25, COR.int], "REF-LUM": [0.25, COR.lumA], "REF-LUM2": [0.25, COR.lumB], "REF-QD": [0.3, COR.quadro], "REF-FIO": [0.2, COR.fio],
     "REF-TAB": [0.2, "#000"], "REF-TAB-F": [0.35, "#000"], "REF-UNI": [0.25, "#000"], "REF-BARRA": [0.5, COR.barra], "REF-QGBT": [0.25, COR.qgbt], "REF-REDE": [0.35, COR.rede],
@@ -479,16 +483,20 @@
     while (s.length > 2 && lt(s + "…", hh) > w - 1.0) s = s.slice(0, -1);
     return { s: s.replace(/[\s,;-]+$/, "") + "…", h: hh };
   }
+  var FUNDO_CAB = "#eef1f4", FUNDO_TOT = "#e4e9ee";   /* cabeçalho e total suaves: o quadro tem hierarquia sem peso de tinta */
   function tabela(D, A0, x, y, ws, cab, linhas, h, o) {
     o = o || {}; var W = ws.reduce(function (s, v) { return s + v; }, 0), xs = [x], rh = h * 1.75;
     for (var i = 0; i < ws.length; i++) xs.push(xs[i] + ws[i]);
     if (o.titulo) { T(D, x + W / 2, y - 1.2, o.titulo, h * 1.15, { al: "C" }); }
     var y0 = y;
     cab.forEach(function (lin) {
-      var xi = x; lin.forEach(function (cl) { var w0 = 0; for (var k = 0; k < (cl.span || 1); k++) w0 += ws[cl.i + k]; xi = xs[cl.i]; R(D, xi, y, w0, rh, "REF-TAB"); if (cl.t) { var f0 = cabe(cl.t, w0, h); T(D, xi + w0 / 2, y + rh / 2, f0.s, f0.h, { al: "C", meio: true }); } });
+      var xi = x; lin.forEach(function (cl) { var w0 = 0; for (var k = 0; k < (cl.span || 1); k++) w0 += ws[cl.i + k]; xi = xs[cl.i]; D.fundo(xi, y, w0, rh, FUNDO_CAB); R(D, xi, y, w0, rh, "REF-TAB"); if (cl.t) { var f0 = cabe(cl.t, w0, h); T(D, xi + w0 / 2, y + rh / 2, f0.s, f0.h, { al: "C", meio: true }); } });
       y += rh;
     });
     linhas.forEach(function (ln) {
+      /* cor de fase só na coluna dela (a mesma das outras tabelas) e o total destacado: o fundo vem antes do texto e da linha */
+      if (ln.forte) D.fundo(x, y, W, rh, FUNDO_TOT);
+      for (var j = 0; j < ws.length; j++) if (o.fill && o.fill[j]) D.fundo(xs[j], y, ws[j], rh, o.fill[j]);
       ln.c.forEach(function (s, i) { var a = (o.al && o.al[i]) || "C", xx = a === "E" ? xs[i] + 0.9 : (a === "D" ? xs[i + 1] - 0.9 : xs[i] + ws[i] / 2); if (txt(s)) { var f1 = cabe(s, ws[i], h); s = f1.s; } if (txt(s)) T(D, xx, y + rh / 2, s, f1 ? f1.h : h, { al: a, meio: true, cor: ln.pend && ln.pend[i] ? VERM : undefined, peso: ln.forte ? 0.14 : undefined }); });
       for (var k = 0; k < ws.length; k++) R(D, xs[k], y, ws[k], rh, "REF-TAB");
       y += rh;
@@ -697,8 +705,10 @@
     pc.tom.cols.forEach(function (w) { ct.push(tot.tom[w] ? String(tot.tom[w]) : ""); }); if (pc.tom.outras) ct.push(""); if (!nT) ct.push("");
     ct.push(br(tot.va, 0), br(tot.w, 0), fs.join("+")); fs.forEach(function (f) { ct.push(fin(tot.pf[f]) ? br(tot.pf[f], 0) : ""); }); fs.forEach(function () { ct.push(""); }); ct.push("", "", "", "");
     linhas.push({ c: ct, forte: true });
-    var al = ws.map(function (w0, i) { return i === 1 ? "E" : "C"; });
-    var yF = tabela(D, A0, x, y + 3.5, ws, [cab1, cab2], linhas, h, { titulo: "Quadro de Cargas (" + Q.nome + ")", al: al });
+    /* texto à esquerda, código e fase no centro, número à direita (a vírgula fica alinhada na coluna) */
+    var al = ws.map(function (w0, i) { return i === 1 ? "E" : (i < 4 || i === iP + 2 ? "C" : "D"); });
+    var EPf = dep("ElePranchas", "./elepranchas.js"), CF = (EPf && EPf.CORES_FASE) || {}, fill = {}; fs.forEach(function (f, j) { if (CF[f]) fill[iP + 3 + j] = CF[f]; });
+    var yF = tabela(D, A0, x, y + 3.5, ws, [cab1, cab2], linhas, h, { titulo: "Quadro de Cargas (" + Q.nome + ")", al: al, fill: fill });
     /* desequilíbrio das fases (a soma por fase está na linha do total) */
     var vs = fs.map(function (f) { return tot.pf[f] || 0; }).filter(function (v) { return v > 0; });
     if (vs.length > 1) { var mx = Math.max.apply(null, vs), mn = Math.min.apply(null, vs); T(D, x, yF + 3.4, "Desequilíbrio entre fases: " + br((mx - mn) / mx * 100, 1) + " % (maior × menor carga por fase)" + (fin(Q.demandaVA) ? " · Demanda: " + br(Q.demandaVA, 0) + " VA" : ""), 1.9); yF += 4.5; }
@@ -754,7 +764,7 @@
     circs.forEach(function (c, i) { if (c.dr) { (drY[c.dr] = drY[c.dr] || []).push(yTop + i * lin); } });
     Object.keys(drY).forEach(function (id, j) {
       var ys = drY[id], g0 = arr(Q.drs).filter(function (d) { return d.id === id; })[0] || {}, xd = drX + j * 0.0, y0 = ys[0] - lin / 2 + 1;
-      L(D, xBus, y0, xd - 2.5, y0, "REF-UNI"); R(D, xd - 2.5, y0 - 2, 5, 4, "REF-UNI"); T(D, xd, y0, "DR", 1.5, { al: "C", meio: true, cor: VERM });
+      L(D, xBus, y0, xd - 2.5, y0, "REF-UNI"); R(D, xd - 2.5, y0 - 2, 5, 4, "REF-UNI"); T(D, xd, y0, "DR" + (arr(Q.drs).length > 1 && g0.id ? arr(Q.drs).indexOf(g0) + 1 : ""), 1.5, { al: "C", meio: true });   /* o mesmo número do painel e da montagem */
       T(D, xd, y0 - 2.8, (g0.In || "?") + " A / " + (g0.mA || 30) + " mA", 1.5, { al: "C" });
       L(D, xd + 2.5, y0, xd + 5, y0, "REF-UNI"); L(D, xd + 5, y0, xd + 5, ys[ys.length - 1], "REF-BARRA");
     });
@@ -768,7 +778,10 @@
       T(D, xCab + 1, yy + 3.2, fin(c.secao) ? br(c.secao, c.secao % 1 ? 1 : 0) : "?", 1.6, { al: "C", cor: fin(c.secao) ? undefined : VERM });
       T(D, xCab + 6, yy + 2.6, c.cabo || "Unipolar - PVC (70°C)", 1.5);
       T(D, xPot, yy - 0.7, "(" + (fin(c.w) ? br(c.w, 0) : (fin(c.va) ? br(c.va, 0) : "?")) + " W)", 1.6, { al: "D" }); T(D, xPot - 1.4, yy + 2.4, c.fases ? c.fases.split("").join("+") : "?", 1.5, { al: "D", cor: c.fases ? undefined : VERM });
-      T(D, xPot + 1, yy + 0.6, c.id + " (" + (c.desc || "") + ")", 1.7);
+      /* o nome fica DENTRO da moldura do quadro: o longo quebra em duas linhas (a segunda abaixo), a terceira em diante é cortada com reticências */
+      var wNm = x + W - 3.5 - (xPot + 1), lsN = A0.quebrar(c.id + " (" + (c.desc || "") + ")", TMIN, wNm);
+      if (lsN.length > 2) lsN = [lsN[0], cabe(lsN.slice(1).join(" "), wNm + 1, TMIN).s];
+      lsN.forEach(function (s0, j) { T(D, xPot + 1, yy + (lsN.length > 1 ? -0.7 + j * 2.6 : 0.6), s0, 1.7); });
     });
     terra(D, xBus, yBot + 3); L(D, xBus, yBot, xBus, yBot + 3, "REF-PE");
     if (semLegenda) return { w: W, h: Math.max(yBot + 8, yAl + 20) - y };
@@ -795,11 +808,13 @@
   function condMarcas(esq) { var m = /^(\d)F/.exec(esq), o = [], nF = m ? +m[1] : 1, i; for (i = 0; i < nF; i++) o.push("F"); if (/N/.test(esq)) o.push("N"); if (/T/.test(esq)) o.push("T"); return o; }
   function sum(lst, k) { var s = 0, any = false; arr(lst).forEach(function (o) { if (fin(o[k])) { s += o[k]; any = true; } }); return any ? s : null; }
 
+  /* algum eletroduto marcado com cabo 0,6/1 kV (o enterrado): as notas não podem dizer só 450/750 V */
+  function tem1kv(PQ) { var k = PQ && PQ._A && PQ._A.cabo1kv; return !!(k && Object.keys(k).length); }
   /* NOTAS GERAIS (ao lado do unifilar, como a referência) */
   function notasGerais(PQ) {
     return ["NA MEDIÇÃO E NO QUADRO É OBRIGATÓRIA A IDENTIFICAÇÃO DOS CONDUTORES POR CORES (NBR 5410 6.1.5.3): FASE VERMELHO (A, B E C IDENTIFICADAS POR ANILHA); NEUTRO AZUL-CLARO; TERRA (PE) VERDE; RETORNO PRETO (PADRÃO RA).",
       "OS CONDUTORES DAS DERIVAÇÕES DEVEM SER IDENTIFICADOS NAS CAIXAS DE PASSAGEM, A MONTANTE E A JUSANTE DO DISJUNTOR GERAL.",
-      "CONDUTORES DE COBRE, ISOLAÇÃO PVC 70 °C, 450/750 V NOS CIRCUITOS TERMINAIS; 0,6/1 kV NO RAMAL ENTERRADO.",
+      "CONDUTORES DE COBRE, ISOLAÇÃO PVC 70 °C, 450/750 V NOS CIRCUITOS TERMINAIS; 0,6/1 kV NO RAMAL ENTERRADO" + (tem1kv(PQ) ? " E NOS TRECHOS DE ELETRODUTO MARCADOS COM ESSE CABO" : "") + ".",
       "CIRCUITOS COM DR 30 mA ONDE A NBR 5410 5.1.3.2.2 EXIGE (BANHEIRO, ÁREAS MOLHADAS, COZINHA, ÁREA DE SERVIÇO, EXTERNAS E TOMADAS EM ÁREA EXTERNA).",
       "O CONDUTOR DE PROTEÇÃO (PE) ACOMPANHA TODOS OS CIRCUITOS E É ISOLADO NA COR VERDE-AMARELO OU VERDE.",
       "ELETRODUTOS E CONDUTORES NÃO COTADOS: ELETRODUTO " + textoPadrao(PQ) + " E CONDUTOR " + br(PQ.secaoPadrao || 2.5, 1) + " mm².",
@@ -820,24 +835,28 @@
        detalhe dizendo "31 módulos DIN" — contava PEÇAS, enquanto o resumo e o memorial contam MÓDULOS (polos: geral, DPS, DR de 2, cada
        disjuntor, mais a reserva da Tabela 59) e diziam 46. Agora o detalhe arruma as peças na ordem do unifilar (geral, DPS, circuitos sem
        DR, cada DR seguido dos seus), desenha a reserva e escreve a MESMA conta da análise (Z.modulos) e os espaços do quadro escolhido. */
-    var mods = modulosQuadro(Q);
-    var w = 92, wm0 = 4.8, lw = 0, filas = 1;
-    mods.forEach(function (m) { if (6 + lw + m.w * wm0 > w - 5) { filas++; lw = 0; } lw += m.w * wm0; });
+    /* ⚠ UMA ORDEM SÓ (28/12/2026): este detalhe punha os circuitos sem DR primeiro e em 3 filas; o painel da mesma folha e o quadro 3D põem
+       cada DR com os seus e em 4 fileiras. Quem monta lia duas ordens na mesma prancha. Agora as peças vêm da arrumação do quadro do modelo
+       (Q._arranjo); a ordem do unifilar fica só para o projeto trazido de outro programa, que não tem quadro 3D. */
+    var mods = Q._arranjo ? Q._arranjo.mods : modulosQuadro(Q);
+    var w = 92, wm0 = Q._arranjo ? Math.min(6.7, 81 / Q._arranjo.capFil) : 4.8, lw = 0, filas = 1;
+    function quebra(m, ocup) { return Q._arranjo ? m.novaFila : 6 + ocup + m.w * wm0 > w - 5; }
+    mods.forEach(function (m) { if (quebra(m, lw)) { filas++; lw = 0; } lw += m.w * wm0; });
     var h = 22 + filas * 18;
     /* ⚠ 34 mm à esquerda para as chamadas (eram 30): com 26 mm de texto o "DISJUNTOR GERAL 80 A" (27,7 mm a 2 mm) quebrava em "80 / A" */
     if (medir) return { w: w + 38, h: h + 18 };
     var x0 = x + 34, y0 = y + 6;
     R(D, x0, y0, w, h, "REF-DET"); D.ret(x0 + 2, y0 + 2, w - 4, h - 4, "ELE-QD", cm("ELE-QD"));
     T(D, x0 + w / 2, y0 + 7, "BARRAMENTO DE NEUTRO", 1.5, { al: "C" }); for (var b = 0; b < 12; b++) C(D, x0 + 14 + b * 3.6, y0 + 10, 0.6, "REF-DET-F"); R(D, x0 + 11, y0 + 8.6, 46, 2.8, "REF-DET-CIANO");
-    var mx = x0 + 6, my = y0 + 15, wm = 4.8;
+    var mx = x0 + 6, my = y0 + 15, wm = wm0;
     mods.forEach(function (m) {
-      if (mx + m.w * wm > x0 + w - 5) { mx = x0 + 6; my += 18; }
-      if (m.reserva) { D.ret(mx, my, m.w * wm, 12, "REF-DET-F", cm("REF-DET-F") + ' stroke-dasharray="1 0.8"'); T(D, mx + m.w * wm / 2 + 0.7, my + 11.4, "RES", TMIN, { rot: -90 }); mx += m.w * wm; return; }
+      if (quebra(m, mx - x0 - 6)) { mx = x0 + 6; my += 18; }
+      if (m.reserva) { D.ret(mx, my, m.w * wm, 12, "REF-DET-F", cm("REF-DET-F") + ' stroke-dasharray="1 0.8"'); if (!m.livre) T(D, mx + m.w * wm / 2 + 0.7, my + 11.4, "RES", TMIN, { rot: -90 }); mx += m.w * wm; return; }
       R(D, mx, my, m.w * wm, 12, m.cor); R(D, mx + 0.5, my + 4, m.w * wm - 1, 3.6, "REF-DET-F");
       var deitado = A0.largTexto(String(m.t), TMIN) > m.w * wm - 0.4;   /* não cabe deitado no módulo: em pé */
       if (deitado) T(D, mx + m.w * wm / 2 + 0.7, my + 11.4, m.t, TMIN, { rot: -90 }); else T(D, mx + m.w * wm / 2, my + 10.8, m.t, TMIN, { al: "C" }); mx += m.w * wm;
     });
-    T(D, x0 + w / 2, y0 + h - 6, "BARRAMENTO DE PROTEÇÃO (PE)", 1.5, { al: "C" }); R(D, x0 + 11, y0 + h - 4.5, 46, 2.8, "REF-DET-MAG");
+    T(D, x0 + w / 2, y0 + h - 6.8, "BARRAMENTO DE PROTEÇÃO (PE)", 1.5, { al: "C" }); R(D, x0 + 11, y0 + h - 5.4, 46, 2.8, "REF-DET-MAG");
     /* chamadas */
     var ch = [["DISJUNTOR GERAL " + ((Q.geral && Q.geral.In) || "?") + " A", y0 + 18], ["DPS - PROTEÇÃO CONTRA SURTOS", y0 + 22], ["TRILHO DIN 35 mm", y0 + 28], ["TAMPA INTERNA (ESPELHO) ISOLANTE: NENHUM CONTATO COM BARRAMENTO OU CONEXÃO SOB TENSÃO", y0 + h - 14]];
     /* ⚠ 18/12/2026: com uma fila só (h = 40) a chamada da tampa (h − 14) caía em cima da do trilho (y0 + 28) — as chamadas agora
@@ -845,9 +864,19 @@
     var yFimCh = -1e9;
     ch.forEach(function (c0) { var yc = Math.max(c0[1], yFimCh + 1.2), ls = A0.quebrar(c0[0].replace(/ (A|mm)\b/g, "\u0001$1"), TMIN, 30).map(function (s1) { return s1.replace(/\u0001/g, " "); });   /* o número não se separa da unidade ("80 A", "35 mm") */ L(D, x0, yc, x0 - 4, yc, "REF-DET-F"); ls.forEach(function (s0, j) { T(D, x0 - 4.5, yc + j * 2.6 + 0.7, s0, TMIN, { al: "D" }); }); yFimCh = yc + (ls.length - 1) * 2.6 + 1.6; });
     T(D, x0, y0 + h + 5, "DETALHE - MONTAGEM DO " + Q.nome, 2.8, { peso: 0.2 }); L(D, x0, y0 + h + 6, x0 + w, y0 + h + 6, "REF-DET");
-    var cnt = contaModulos(Q, mods);
-    T(D, x0, y0 + h + 9.5, "SEM ESCALA · " + cnt.texto, TMIN, { attr: ' data-modulos="' + cnt.total + '"' });
+    var cnt = contaModulos(Q, modulosQuadro(Q));   /* a conta é a da análise (por polo), a mesma do resumo e do memorial */
+    var gz = Q._arranjo && mods[0] && mods[0].tipo === "geral" && Q.geral && mods[0].w > (Q.geral.polos || 1) ? " · o geral ocupa " + mods[0].w + " espaços" : "";
+    T(D, x0, y0 + h + 9.5, "SEM ESCALA · " + cnt.texto + gz, TMIN, { attr: ' data-modulos="' + cnt.total + '"' });
     return { w: w + 38, h: h + 18 };
+  }
+  /* a arrumação do quadro do modelo (a do js/elepainel.js, conferida peça a peça com a do 3D): itens na ordem do trilho, com a troca de fileira marcada */
+  function arranjoDoModelo(PQ, Q, avaliarFam) {
+    var EPN = dep("ElePainel", "./elepainel.js"), r, l, f = 0, rs = fin(Q.reserva) ? Q.reserva : 0; if (!EPN || !PQ || !PQ._A) return null;
+    try { r = EPN.deAnalise(PQ._A, { estado: PQ._estado, avaliarFam: avaliarFam }); if (!r.ok) return null; l = EPN.layout(r.dados); } catch (e) { return null; }
+    return { capFil: l.capFil, mods: l.itens.map(function (it) {
+      var c = it.tipo === "disj" ? r.dados.circ[it.i] : null, o = it.tipo === "geral" ? { t: "DG", cor: "REF-DET" } : it.tipo === "dps" ? { t: "DPS", cor: "REF-DET-MAG" } : it.tipo === "dr" ? { t: "DR" + (r.dados.drs.length > 1 ? it.j + 1 : ""), cor: "REF-DET-MAG" } : c ? { t: c.id, cor: "REF-DET", circ: c.id } : { t: "RES", reserva: true, livre: rs-- <= 0 };
+      o.w = it.mod; o.tipo = c ? "disjuntor" : it.tipo; o.novaFila = it.fileira !== f; f = it.fileira; return o;
+    }) };
   }
   /* as peças do quadro na ordem do unifilar (ordemUnifilar): geral, DPS, circuitos sem DR, cada DR seguido dos seus; depois a reserva */
   function modulosQuadro(Q) {
@@ -1060,7 +1089,7 @@
     return ["TUBULAÇÃO COTADA EM mm (DIÂMETRO NOMINAL); ENTRE PARÊNTESES, A BITOLA EM POLEGADAS.",
       "A TUBULAÇÃO EMBUTIDA NO PISO SERÁ INSTALADA A UMA PROFUNDIDADE MÍNIMA DE 0,50 m NAS ÁREAS EXTERNAS (CRITÉRIO RA; CONFERIR A NORMA DA CONCESSIONÁRIA NO RAMAL).",
       "TODOS OS CIRCUITOS TÊM CONDUTOR DE PROTEÇÃO (PE) LIGADO AO ATERRAMENTO DO QUADRO; A RESISTÊNCIA DE ATERRAMENTO DEVE SER MEDIDA E REGISTRADA (CRITÉRIO RA: ATÉ 10 OHMS).",
-      "ELETRODUTOS NÃO COTADOS: " + textoPadrao(PQ) + ". FIOS NÃO COTADOS: " + br(PQ.secaoPadrao || 2.5, 1) + " mm², ISOLAÇÃO PVC 450/750 V ANTICHAMA.",
+      "ELETRODUTOS NÃO COTADOS: " + textoPadrao(PQ) + ". FIOS NÃO COTADOS: " + br(PQ.secaoPadrao || 2.5, 1) + " mm², ISOLAÇÃO PVC 450/750 V ANTICHAMA" + (tem1kv(PQ) ? " (NOS TRECHOS MARCADOS COMO 0,6/1 kV, CABO 0,6/1 kV)" : "") + ".",
       "CABOS DIRETAMENTE NO SOLO OU EM ELETRODUTO ENTERRADO: ISOLAÇÃO 0,6/1 kV (NBR 5410 6.2.11.6). ELETRODUTO ENTERRADO DE PVC RÍGIDO OU PEAD.",
       "ALTURAS DOS PONTOS MEDIDAS DO PISO ACABADO AO CENTRO DA CAIXA."];
   }
@@ -1240,7 +1269,7 @@
     }
     try {
       r = EPx._plantaRef(G.D, Z, { k: pk }, { k: k, x0: bb.x0, z0: bb.z0, ox: ox, oy: oy, areaD: [ox - mg, oy - mg, ox + W + mg, oy + H + mg], estado: op.estado,
-        paredesArq: true, rapido: !!op.rapido, tmin: fin(op.tmin) ? op.tmin : TMIN, dnDe: op.semDn ? null : dnLigacao(Z, pad), marca: G.secao, etapas: etp });
+        paredesArq: true, rapido: !!op.rapido, tmin: fin(op.tmin) ? op.tmin : TMIN, dnDe: op.semDn ? null : dnLigacao(Z, pad), marca: G.secao, etapas: etp, blocoCurto: !!op.blocoCurto, moveis: op.moveis || null });
     } catch (e) { return { ok: false, motivo: "a planta elétrica não fechou: " + (e && e.message ? e.message : e), itens: [] }; }
     if (ET) return undefined;
     return fecha(r);
@@ -1263,7 +1292,23 @@
     }
   }
   /* desenha as primitivas na folha: Pp(x, z) → mm de papel, k = mm de papel por metro (o mesmo da escala com que foram feitas) */
-  function desenhaPrimitivas(D, itens, Pp, k) {
+  /* segsFundo (mm de papel, opcional): as linhas de móvel. O texto que mesmo assim cair sobre uma delas ganha fundo branco do tamanho dele,
+     por baixo do eletroduto e do símbolo (que são desenhados antes) e por cima do móvel */
+  function cruzaSegs(bx, segs) {
+    for (var i = 0; i < segs.length; i++) {
+      var s = segs[i], t0 = 0, t1 = 1, dx = s[2] - s[0], dy = s[3] - s[1], pp = [-dx, dx, -dy, dy], qq = [s[0] - bx[0], bx[2] - s[0], s[1] - bx[1], bx[3] - s[1]], fora = false;
+      for (var j = 0; j < 4 && !fora; j++) { if (pp[j] === 0) { if (qq[j] < 0) fora = true; continue; } var r = qq[j] / pp[j]; if (pp[j] < 0) { if (r > t0) t0 = r; } else if (r < t1) t1 = r; }
+      if (!fora && t0 <= t1) return true;
+    }
+    return false;
+  }
+  function mascaraTexto(D, x, y, s, h, al, rot, segs) {
+    var w = AP().largTexto(s, h), x0 = al === "C" ? x - w / 2 : (al === "D" ? x - w : x), pts = [[x0 - 0.2, y - 0.78 * h], [x0 + w + 0.2, y - 0.78 * h], [x0 + w + 0.2, y + 0.22 * h], [x0 - 0.2, y + 0.22 * h]];
+    if (rot) { var a = rot * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a); pts = pts.map(function (p) { return [x + (p[0] - x) * c - (p[1] - y) * sn, y + (p[0] - x) * sn + (p[1] - y) * c]; }); }
+    var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+    if (cruzaSegs([Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)], segs)) D.cheio(pts, "#ffffff", cm("ELE-MASCARA"));
+  }
+  function desenhaPrimitivas(D, itens, Pp, k, segsFundo) {
     itens.forEach(function (it) {
       var c0 = it.cam || "ELE-TEXTO";
       if (it.tipo === "linha" || it.tipo === "arco") {
@@ -1271,23 +1316,124 @@
         if (q.length === 2 && !it.fechado) D.linha(q[0][0], q[0][1], q[1][0], q[1][1], c0, cm(c0)); else D.poli(q, c0, !!it.fechado, cm(c0));
       } else if (it.tipo === "circulo") { var c = Pp(it.c[0], it.c[1]); if (it.cheio) D.ponto(c[0], c[1], it.r * k, it.cor); else D.circ(c[0], c[1], it.r * k, c0, cm(c0)); }
       else if (it.tipo === "poligono") D.cheio(it.pts.map(function (p) { return Pp(p[0], p[1]); }), it.cor, it.cam ? cm(it.cam) : "");
-      else if (it.tipo === "texto") { var p = Pp(it.x, it.z); D.texto(p[0], p[1], it.texto, it.altura * k, { al: it.al, rot: it.rot || 0, cor: it.cor && it.cor !== "#000" ? it.cor : undefined, attr: cm(c0) }); }
+      else if (it.tipo === "texto") { var p = Pp(it.x, it.z); if (segsFundo && segsFundo.length) mascaraTexto(D, p[0], p[1], it.texto, Math.max(it.altura * k, TMIN), it.al, it.rot || 0, segsFundo); D.texto(p[0], p[1], it.texto, it.altura * k, { al: it.al, rot: it.rot || 0, cor: it.cor && it.cor !== "#000" ? it.cor : undefined, attr: cm(c0) }); }
     });
+  }
+  /* ------------------------------------------------------------ FUNDO: a arquitetura completa em meio-tom
+   * Pedido (28/12/2026): "a prancha da elétrica está ocultando os móveis ... vai ficar meio tom, mas é bom ter para identificar até onde
+   * estão os equipamentos, para ver se as tomadas estão no sentido correto". É o MESMO fundo das pranchas do hidro (js/hidpranchas.js
+   * _int.listasArq / fundoArquitetura / linhasLoucas), sem copiar nada e sem mexer nele. Aqui só a pena muda (móvel um pouco mais forte)
+   * e o nome do cômodo fica com a planta elétrica. */
+  /* parede, móvel e louça saem da tabela de penas (CAM já recebeu ElePranchas.PENAS): a folha não pode dizer uma pena e desenhar outra */
+  var MEIOTOM = { CONTEXTO: [CAM["REF-ARQ"][1], CAM["REF-ARQ"][0]], MOVEL: [CAM["REF-ARQ-MOV"][1], CAM["REF-ARQ-MOV"][0]], LOUCA: [CAM["REF-ARQ-MOV"][1], CAM["REF-ARQ-MOV"][0]], VAO: ["#8c8c8c", 0.11], BATENTE: ["#8c8c8c", 0.13], ARCO: ["#b4b4b4", 0.09] };
+  var ELE_FAM_RE = /^(ra-tomada|ra-interruptor|ra-luminaria|ra-quadro|ele-)/;   /* o que é elétrico sai pelo SÍMBOLO, não pela caixa do móvel */
+  function fundoDaPlanta(PQ, pk) {
+    var H = dep("HidPranchas", "./hidpranchas.js"), I = H && H._int, A = PQ._A, est = PQ._estado;
+    if (!I || !I.listasArq || !I.fundoArquitetura || !est || !A) return null;
+    var pavs = arr(A.leitura && A.leitura.pavimentos); if (!pavs.length) pavs = [{ nome: "Térreo", cota: 0 }];
+    var pv = pavs[pk]; if (!pv) return null;
+    var c = PQ._cArq || (PQ._cArq = { modelo: { estado: est, avaliarFam: PQ._aval }, pavs: pavs, avisos: [] }), L;
+    try { L = I.listasArq(c, pv); } catch (e) { return null; } if (!L) return null;
+    var L2 = {}, k0; for (k0 in L) L2[k0] = L[k0];
+    L2.ambientes = []; L2.moveis = arr(L.moveis).filter(function (m) { return !ELE_FAM_RE.test(txt(m.famId)); });
+    /* louças e metais hidráulicos: o contorno real (o mesmo que a planta do hidro desenha), do pavimento */
+    var cota = fin(pv.cota) ? pv.cota : 0, prox = pavs[pk + 1] && fin(pavs[pk + 1].cota) ? pavs[pk + 1].cota : Infinity, loucas = [];
+    try { if (I.linhasLoucas && I.APARELHO_RE && PQ._aval) loucas = I.linhasLoucas(est, PQ._aval, [0, 1, 0], function (f) { return I.APARELHO_RE.test(txt(f.famId)) && !/^hid-(caixa-dagua|reservatorio)/.test(txt(f.famId)) && f.y > cota - 0.6 && f.y < prox - 0.4; }); } catch (e1) { loucas = []; }
+    var pts = [];
+    arr(L2.paredes).concat(arr(L2.pilares), L2.moveis).forEach(function (w) { arr(w.pts).forEach(function (q) { pts.push(q); }); });
+    loucas.forEach(function (sg) { pts.push([sg[0][0], sg[0][2]], [sg[1][0], sg[1][2]]); });
+    /* o móvel pelo CONTORNO REAL da malha, como as louças: a caixa envolvente virava um retângulo vazio e não dizia se ali era cama,
+       sofá ou fogão, que é o que se precisa ler para conferir o lado da tomada. Planta de paisagismo segue no símbolo de copa */
+    var comMalha = {}, moveisMalha = [];
+    try {
+      if (I.linhasLoucas && PQ._aval) {
+        var ids = {}; L2.moveis.forEach(function (m) { if (!m.simbolo) ids[m.id] = 1; });
+        arr(est.familias).forEach(function (f) { if (!ids[String(f.id)]) return; var li = I.linhasLoucas(est, PQ._aval, [0, 1, 0], function (g) { return g === f; }); if (li.length) { comMalha[String(f.id)] = 1; moveisMalha = moveisMalha.concat(li); } });
+      }
+    } catch (e3) { comMalha = {}; moveisMalha = []; }
+    var nMoveis = L2.moveis.length; L2.moveis = L2.moveis.filter(function (m) { return !comMalha[m.id]; });
+    pts = pts.filter(function (q) { return fin(q[0]) && fin(q[1]); }); if (!pts.length) return null;
+    var xs = pts.map(function (q) { return q[0]; }), zs = pts.map(function (q) { return q[1]; });
+    var cache = {};
+    function linhas(k) { return cache[k] || (cache[k] = { moveis: simplificarContorno(moveisMalha, k), loucas: simplificarContorno(loucas, k) }); }
+    return { caixa: { x0: Math.min.apply(null, xs), z0: Math.min.apply(null, zs), x1: Math.max.apply(null, xs), z1: Math.max.apply(null, zs) }, moveis: nMoveis, loucas: loucas.length,
+      /* as linhas de móvel e louça (metros), as mesmas que são desenhadas: a planta elétrica desvia o texto delas */
+      linhas: function (k) { var l = linhas(k); return l.moveis.concat(l.loucas); },
+      desenhar: function (D, ox, oz, k) {   /* P(x, z) = [ox + x·k, oz + z·k] */
+        var fa; try { fa = I.fundoArquitetura(c, L2, k, ox, oz, [], null, null); } catch (e2) { return false; }
+        D.add(meioTom(fa.svg));
+        function riscar(lista, pena, cam) { lista.forEach(function (sg) { D.add('<line x1="' + n(ox + sg[0] * k) + '" y1="' + n(oz + sg[1] * k) + '" x2="' + n(ox + sg[2] * k) + '" y2="' + n(oz + sg[3] * k) + '" stroke="' + pena[0] + '" stroke-width="' + pena[1] + '" data-cam="ELE-ARQ-' + cam + '"/>'); }); }
+        riscar(linhas(k).moveis, MEIOTOM.MOVEL, "MOVEL"); riscar(linhas(k).loucas, MEIOTOM.LOUCA, "LOUCA");
+        return true;
+      } };
+  }
+  /* ⚠ O CONTORNO DA MALHA VIRA MANCHA no papel: puxador, encosto e borda da bancada são linhas a décimos de milímetro umas das outras.
+     Sai o detalhe solto menor que 2 mm e, de duas linhas paralelas a menos de 0,8 mm, fica a maior. segs = [[x1,z1],[x2,z2]] em metros; k = mm/m */
+  function simplificarContorno(segs, k) {
+    var LIM = 2.0 / k, GAP = 0.8 / k, TOL = 0.25 / k;
+    var S = arr(segs).map(function (g) { return { a: [g[0][0], g[0][2]], b: [g[1][0], g[1][2]] }; }).filter(function (g) { g.l = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]); return g.l > TOL; });
+    /* cadeias pelos extremos: a peça pequena inteira (puxador, parafuso) sai; o círculo da boca do fogão fica, porque a cadeia dele é grande */
+    var pai = S.map(function (x, i) { return i; }), no = {};
+    function raiz(i) { while (pai[i] !== i) { pai[i] = pai[pai[i]]; i = pai[i]; } return i; }
+    S.forEach(function (g, i) { [g.a, g.b].forEach(function (p) { var kk = Math.round(p[0] / TOL) + "," + Math.round(p[1] / TOL); if (no[kk] != null) pai[raiz(i)] = raiz(no[kk]); else no[kk] = i; }); });
+    var cx = {}; S.forEach(function (g, i) { var r = raiz(i), c = cx[r] || (cx[r] = [1e18, 1e18, -1e18, -1e18]); [g.a, g.b].forEach(function (p) { c[0] = Math.min(c[0], p[0]); c[1] = Math.min(c[1], p[1]); c[2] = Math.max(c[2], p[0]); c[3] = Math.max(c[3], p[1]); }); });
+    S = S.filter(function (g, i) { var c = cx[raiz(i)]; return Math.hypot(c[2] - c[0], c[3] - c[1]) >= LIM; });
+    S.sort(function (p, q) { return q.l - p.l; });
+    var fica = [];
+    S.forEach(function (g) {
+      for (var i = 0; i < fica.length; i++) {
+        var f = fica[i], ux = (f.b[0] - f.a[0]) / f.l, uz = (f.b[1] - f.a[1]) / f.l;
+        if (Math.abs(ux * (g.b[1] - g.a[1]) - uz * (g.b[0] - g.a[0])) / g.l > 0.06) continue;
+        if (Math.abs(ux * (g.a[1] - f.a[1]) - uz * (g.a[0] - f.a[0])) > GAP || Math.abs(ux * (g.b[1] - f.a[1]) - uz * (g.b[0] - f.a[0])) > GAP) continue;
+        var ta = (g.a[0] - f.a[0]) * ux + (g.a[1] - f.a[1]) * uz, tb = (g.b[0] - f.a[0]) * ux + (g.b[1] - f.a[1]) * uz;
+        if (Math.min(f.l, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb)) >= 0.6 * g.l) return;
+      }
+      fica.push(g);
+    });
+    return fica.map(function (g) { return [g.a[0], g.a[1], g.b[0], g.b[1]]; });
+  }
+  /* troca a pena por camada e separa a parede em DUAS passadas: primeiro todos os contornos, depois todos os cheios por cima. Sem isso a
+     emenda de cada parede aparecia riscada no canto (o mesmo recurso que a planta elétrica já usava) */
+  function meioTom(svg) {
+    var cheios = [], ultima = -1, partes = svg.match(/<[^>]+>[^<]*/g) || [];
+    var out = partes.map(function (el, i) {
+      var m = /data-cam="HID-ARQ-([A-Z-]+)"/.exec(el); if (!m) return el;
+      var tipo = m[1].replace(/-(EXISTENTE|NOVO)$/, ""), p = MEIOTOM[tipo];
+      el = el.replace(/data-cam="HID-ARQ-/, 'data-cam="ELE-ARQ-');
+      if (!p) return el;
+      if (tipo === "CONTEXTO" && /^<polygon/.test(el)) {
+        ultima = i; cheios.push(el.replace(/ stroke="[^"]*"/, ' stroke="none"').replace(/ stroke-width="[^"]*"/, ""));
+        return el.replace(/ fill="[^"]*"/, ' fill="none"').replace(/ stroke="[^"]*"/, ' stroke="' + p[0] + '"').replace(/ stroke-width="[^"]*"/, ' stroke-width="' + p[1] * 2 + '"');
+      }
+      return el.replace(/ stroke="(?!none)[^"]*"/, ' stroke="' + p[0] + '"').replace(/ stroke-width="[^"]*"/, ' stroke-width="' + p[1] + '"');
+    });
+    if (ultima >= 0) out.splice(ultima + 1, 0, cheios.join(""));
+    return out.join("");
   }
   /* a planta da prancha a partir das primitivas (projeto do OrçaPRO): mesma escala, mesma moldura de antes (a faixa já reservou MG e o título) */
   function plantaPorPrimitivas(D, A0, P, reg, op, PQ) {
-    var es = op.esc, k = 1000 / es, mg = fin(op.mg) ? op.mg : 10, pr, b, ww, hh, reesc = false, FG = 2, tH = op.titulo ? 8 + 14 : 0;
+    var es = op.esc, k = 1000 / es, mg = fin(op.mg) ? op.mg : 10, pr, b, ww, hh, reesc = false, ampliou = false, FG = 2, tH = op.titulo ? 8 + 14 : 0;
+    var fundo = fundoDaPlanta(PQ, P.k);
     /* ⚠ a faixa foi medida com paredes, ambientes, pontos, quadro e eletrodutos do pavimento (ElePranchas._caixaLayout). O que a planta põe além
        disso (rótulo, chamada, arco) só se sabe desenhando: o laço confere a caixa REAL desenhada (paredes ∪ tudo o que foi desenhado, textos
        inteiros) com a região e desce a escala até caber — nunca desenha por cima do que está em volta nem fora da folha. Antes media só as
        paredes (pr.base) e nunca disparava: um ponto de jardim 3 m fora levava o desenho 101 mm além da faixa (2ª revisão, 18/12/2026) */
     for (;;) {
       k = 1000 / es;
-      pr = plantaPrimitivas(PQ._A, { pav: P.k, escala: es, estado: PQ._estado, margem: Math.max(4, mg - 2), dnPadrao: PQ.dnPadrao });
+      pr = plantaPrimitivas(PQ._A, { pav: P.k, escala: es, estado: PQ._estado, margem: Math.max(4, mg - 2), dnPadrao: PQ.dnPadrao, blocoCurto: true, moveis: fundo ? fundo.linhas(k) : null });
       if (!pr.ok || !pr.itens.length) return null;
       var c0 = pr.base, c1 = pr.caixa || c0;
       b = { x0: Math.min(c0.x0, c1.x0), z0: Math.min(c0.z0, c1.z0), x1: Math.max(c0.x1, c1.x1), z1: Math.max(c0.z1, c1.z1) };
+      if (fundo) b = { x0: Math.min(b.x0, fundo.caixa.x0), z0: Math.min(b.z0, fundo.caixa.z0), x1: Math.max(b.x1, fundo.caixa.x1), z1: Math.max(b.z1, fundo.caixa.z1) };
       ww = (b.x1 - b.x0) * k; hh = (b.z1 - b.z0) * k;
+      /* ⚠ a escala de partida vem da caixa do pavimento, que conta o ramal enterrado até a rua — e a planta não o desenha (ele sai no
+         perfil). A casa saía a 1:50 ocupando um quarto da folha. Na folha própria, medida a planta de verdade, amplia uma vez; o laço
+         abaixo ainda desce se não couber */
+      if (op.ampliar && !ampliou) {
+        ampliou = true;
+        var cabem = ESCALAS.filter(function (e0) { return (b.x1 - b.x0) * 1000 / e0 + 2 * FG <= reg.w && (b.z1 - b.z0) * 1000 / e0 + FG + tH <= reg.h; })[0];
+        if (cabem && cabem < es) { es = cabem; if (op.escTxt) op.escTxt = "1 : " + es; continue; }
+      }
       var prox = ESCALAS.filter(function (e0) { return e0 > es; })[0];
       if ((ww + 2 * FG <= reg.w + 1e-6 && hh + FG + tH <= reg.h + 1e-6) || !prox) break;
       es = prox; reesc = true;
@@ -1299,8 +1445,11 @@
       reg = { x: reg.x, y: reg.y, w: Math.min(reg.w, Math.max(ww + 2 * mg, wTit + 4)), h: Math.min(reg.h, hh + mg + tH + 6) };
     }
     /* a caixa desenhada no meio da faixa na largura; no alto, com a margem de sempre (mg) se sobrar altura para ela e para o título */
-    var ox = reg.x + (reg.w - ww) / 2, oy = reg.y + Math.min(mg, Math.max(FG, reg.h - hh - tH));
-    desenhaPrimitivas(D, pr.itens, function (x, z) { return [ox + (x - b.x0) * k, oy + (z - b.z0) * k]; }, k);
+    var ox = reg.x + (reg.w - ww) / 2, oy = reg.y + (op.centro ? Math.max(FG, (reg.h - hh - tH) / 2) : Math.min(mg, Math.max(FG, reg.h - hh - tH)));
+    /* o fundo vai por baixo; dele a primitiva só mantém o contorno da área externa (parede e vão saem pela arquitetura) */
+    var comFundo = !!fundo && fundo.desenhar(D, ox - b.x0 * k, oy - b.z0 * k, k);
+    var segsMov = comFundo ? fundo.linhas(k).map(function (g) { return [ox + (g[0] - b.x0) * k, oy + (g[1] - b.z0) * k, ox + (g[2] - b.x0) * k, oy + (g[3] - b.z0) * k]; }) : null;
+    desenhaPrimitivas(D, comFundo ? pr.itens.filter(function (it) { return it.camada !== "arquitetura" || it.cam === "ELE-AREXT"; }) : pr.itens, function (x, z) { return [ox + (x - b.x0) * k, oy + (z - b.z0) * k]; }, k, segsMov);
     var tit = null;
     if (op.titulo) {
       var yT = Math.min(oy + hh + Math.max(4, mg - 2) + 6, reg.y + reg.h - 7), xT = ox, wT0 = Math.max(A0.largTexto(op.titulo, 4.2), op.escTxt ? A0.largTexto(op.escTxt, 2.4) + 1 : 0);
@@ -1314,7 +1463,7 @@
       else pr.avisos = (pr.avisos || []).concat(["Norte e escala gráfica da planta " + txt(P.nome) + " sem lugar na faixa."]);
     }
     var nTx = pr.itens.filter(function (it) { return it.tipo === "texto"; }).length, cxP = pr.caixa ? [ox + (pr.caixa.x0 - b.x0) * k, oy + (pr.caixa.z0 - b.z0) * k, ox + (pr.caixa.x1 - b.x0) * k, oy + (pr.caixa.z1 - b.z0) * k] : null;
-    return { esc: es, rot: false, w: ww, h: hh, x: ox, y: oy, titulo: tit, avisos: pr.avisos, caixaPapel: cxP, regiao: [reg.x, reg.y, reg.x + reg.w, reg.y + reg.h], reescalada: reesc, simbolos: pr.contagem.simbolos || 0, rotulos: nTx, semFio: 0, agrupadas: 0, semDn: 0, semNome: 0, primitivas: pr.contagem };
+    return { esc: es, rot: false, w: ww, h: hh, x: ox, y: oy, titulo: tit, avisos: pr.avisos, caixaPapel: cxP, regiao: [reg.x, reg.y, reg.x + reg.w, reg.y + reg.h], reescalada: reesc, simbolos: pr.contagem.simbolos || 0, rotulos: nTx, semFio: 0, agrupadas: 0, semDn: 0, semNome: 0, primitivas: pr.contagem, fundo: comFundo ? { moveis: fundo.moveis, loucas: fundo.loucas } : null };
   }
   function planta(D, A0, P, reg, op, PQ) {
     op = op || {};
@@ -1598,6 +1747,9 @@
   function gerar(PQ, opcoes) {
     opcoes = opcoes || {};
     var P = PR(), A = AP(), avisos = [].concat(arr(PQ && PQ.avisos));
+    /* padrão do modelo menor que o que a demanda pede: quem gera precisa saber na hora, não só na lista de pendências da folha (o tipo não se troca sozinho) */
+    arr(PQ && PQ._A && PQ._A.pendencias).forEach(function (p) { if (p.chave === "padrao-menor" && avisos.indexOf(p.texto) < 0) avisos.push(p.texto); });
+    if (PQ) { PQ._aval = opcoes.avaliarFam || (global.BIM && global.BIM.familiaAvaliar ? function (f, t, i) { return global.BIM.familiaAvaliar(f, t, i); } : null); PQ._cArq = null; }
     if (!P || !A || !EP()) return { ok: false, folhas: [], avisos: ["Motores de prancha não carregados."] };
     if (!PQ || !PQ.ok || !arr(PQ.quadros).length) return { ok: false, folhas: [], avisos: ["Sem quadro/circuitos para a prancha."] };
     var E = estilo(), formato = P.FORMATOS && P.FORMATOS[opcoes.formato] ? opcoes.formato : "A1", geo = P.geometria(formato, "paisagem", "RA");
@@ -1609,7 +1761,7 @@
     var colCheia = car.y <= col.y + 1 && car.h >= col.h - 1;
     /* ⚠ a coluna (legenda, notas) é desenhada NO FIM, quando já se sabe por qual caminho cada planta saiu (revisão de 18/12/2026): a planta girada
        voltava ao traçado antigo e a coluna, decidida antes, trazia a legenda nova sem a da fiação, junto com as chamadas agrupadas do antigo */
-    function nova(id, titulo) { var D = new A.Desenho(E, []), f = { id: id, titulo: titulo, D: D, escala: "INDICADA", conteudo: [], reserv: [] }; feitas.push(f); return f; }
+    function nova(id, titulo) { var D = letraFolha(new A.Desenho(E, [])), f = { id: id, titulo: titulo, D: D, escala: "INDICADA", conteudo: [], reserv: [] }; feitas.push(f); return f; }
     /* projeto do OrçaPRO: a planta sai das primitivas (a mesma da vista do BIM) e NÃO gira — a escala desce em vez de girar, para a planta sair
        sempre no estilo aprovado; a faixa é medida com a mesma caixa das primitivas */
     var usaPrim = !!(PQ._A && !PQ._semPrimitivas && EP() && EP()._plantaRef && EP()._caixaPlanta && EP()._legendaPlanta), nPrim = 0, nAntiga = 0;
@@ -1647,114 +1799,55 @@
       else if (yMax == null || y + hF < yMax) { legendaFiacao(D, A, x, y, W, PQ); y += hF; } else avisos.push("Legenda da fiação não coube na coluna.");
       return y;
     }
-    /* coluna da direita: legenda de instalações, notas diversas, legenda da fiação (em toda folha, como a referência) */
-    function colunaDireita(f) { conteudoColuna(f.D, col.x + 2, col.y + 2, col.w - 4, car.y - 2, legRefDe(f)); }
-    /* ⚠ FOLHA 1 COM A PLANTA PRIMEIRO (18/12/2026). Antes a folha era montada de cima para baixo — quadro de cargas, notas +
-     * unifilar, detalhes — e a planta ficava com a faixa que SOBRAVA embaixo do unifilar: na Casa 487 real (24 circuitos, casa de
-     * 25 x 10 m) o unifilar tomou 226 mm de altura e a planta saiu a 1:75 ocupando ~1/4 da folha, espremida pelas tabelas, com
-     * o título dela por baixo dos rótulos. Agora, como na prancha de referência: a planta do 1º pavimento escolhe primeiro a
-     * faixa (embaixo, na largura toda, ou à direita, na altura toda) e a MAIOR escala da série (1:25, 1:50, 1:75, 1:100) com que o
-     * quadro de cargas, o unifilar, as notas, a legenda do unifilar, os detalhes e as penas ainda cabem em volta. Os blocos são
-     * MEDIDOS desenhando-os num rascunho (traços + textos de verdade — a altura "estimada" do unifilar não via as descrições que
-     * passam da largura W) e encaixados no mapa de lugar livre. As tabelas do motor antigo vêm depois, no branco que sobrar, e
-     * o resto vai para a folha "QUANTITATIVOS E TABELAS". */
-    var Q0 = PQ.quadros, Qa = Q0[0], f = nova("projeto-eletrico", "PROJETO ELÉTRICO"), FB = 3;
+    /* coluna da direita, pelo assunto da folha (28/12/2026): a legenda dos símbolos só onde há planta; a do unifilar e as notas gerais na folha
+       dos quadros; nas demais, as notas. Antes a legenda da planta se repetia nas tabelas, ao lado de uma folha meio vazia */
+    function colunaDireita(f) {
+      var x = col.x + 2, y = col.y + 2, W = col.w - 4, yMax = car.y - 2;
+      if (f.tipo === "planta") { conteudoColuna(f.D, x, y, W, yMax, legRefDe(f)); return; }
+      if (f.tipo === "quadro") {
+        [medir(function (Dd, x0, y0) { legendaUnifilar(Dd, A, x0, y0, Math.min(150, W - 2), PQ.quadros[0]); }), medir(function (Dd, x0, y0) { blocoNotas(Dd, A, x0, y0, W - 2, "NOTAS:", notasGerais(PQ), TMIN); })].forEach(function (v) {
+          if (!v) return; if (y + v.h > yMax) { avisos.push("Notas do quadro: não couberam na coluna."); return; }
+          desenha(f.D, v, x + 1, y); y += v.h + 6;
+        });
+        return;
+      }
+      colunaNotas(f.D, x, y, W);
+    }
+    function colunaNotas(D, x, y, W) {
+      CH(D, [[x, y], [x + W, y], [x + W, y + 6], [x, y + 6]], "#bdbdbd"); R(D, x, y, W, 6, "REF-TAB-F"); T(D, x + 2, y + 4.4, "NOTAS DIVERSAS", 2.6, { peso: 0.2 }); y += 7;
+      var y0 = y; notasDiversas(PQ).forEach(function (s0) { A.quebrar(s0, TMIN, W - 6).forEach(function (q, j) { if (!j) T(D, x + 1.5, y + 2.0, "*", TMIN); T(D, x + 4.5, y + 2.0, q, TMIN); y += 2.9; }); y += 0.7; });
+      R(D, x, y0 - 1, W, y - y0 + 1, "REF-TAB-F");
+    }
+    /* ⚠ A PLANTA É A ESTRELA (28/12/2026, pedido: "deixa mais bonita"; a planta ocupava 1/4 da folha, espremida por quadro de cargas, unifilar
+     * e detalhes). Cada folha tem um assunto: 1) a planta baixa, sozinha, na maior escala da série (1:25, 1:50...) que cabe, centrada;
+     * 2) quadro de cargas, diagrama unifilar e montagem do quadro, ampliados até encher a folha, com o lugar do bloco do painel (diagrama da
+     * porta e etiquetas dos disjuntores); 3) listas, resumos e detalhes. Pavimentos pequenos seguem dividindo a folha da planta. */
+    var Q0 = PQ.quadros, Qa = Q0[0], FB = 3;
+    /* FOLHAS DE DETALHE COM A PEÇA DO MODELO, PERFIL E VALA da linha enterrada (28/12/2026, js/elepranchasdet.js): entram depois das
+       tabelas e antes da lista de folhas; são "fechadas" (nenhuma tabela escorre para dentro) e têm as próprias notas na coluna */
+    var extrasFeitos = false;
+    function extras() {
+      if (extrasFeitos) return; extrasFeitos = true;
+      var X = typeof global !== "undefined" && global.ElePranchasDet; if (!X && typeof require === "function") { try { X = require("./elepranchasdet.js"); } catch (eX) { X = null; } }
+      if (!X) return;
+      try { medidas.extras = X.folhas(PQ, { nova: nova, ar: ar, col: col, car: car, avisos: avisos, opcoes: opcoes, escPlanta: medidas.escalaPlanta }); }
+      catch (eF) { avisos.push("Detalhes, perfil e vala não gerados: " + (eF && eF.message ? eF.message : eF)); }
+    }
     var MG = 10, TIT = 14;   /* margem em volta do desenho da planta (rótulos e chamadas ficam DENTRO da faixa) e altura do título */
-    var medidas = { areaUtil: ar.w * ar.h, escalaPlanta: null, areaPlanta: 0, fracPlanta: 0, faixa: null, foraFolha1: [] };
+    var medidas = { areaUtil: ar.w * ar.h, escalaPlanta: null, areaPlanta: 0, fracPlanta: 0, faixa: null, foraFolha1: [], reservaPainel: null };
     function medir(des) {
-      var Dm = new A.Desenho(E, []), b = [1e9, 1e9, -1e9, -1e9];
+      var Dm = letraFolha(new A.Desenho(E, [])), b = [1e9, 1e9, -1e9, -1e9];
       try { des(Dm, 0, 0); } catch (eM) { return null; }
       function ex(x0, y0, x1, y1) { if (x0 < b[0]) b[0] = x0; if (y0 < b[1]) b[1] = y0; if (x1 > b[2]) b[2] = x1; if (y1 > b[3]) b[3] = y1; }
       Dm.tb.forEach(function (t) { ex(t[0], t[1], t[2], t[3]); });
       Dm.sg.forEach(function (s0) { ex(Math.min(s0[0], s0[2]), Math.min(s0[1], s0[3]), Math.max(s0[0], s0[2]), Math.max(s0[1], s0[3])); });
       return b[0] > b[2] ? null : { x0: b[0], y0: b[1], w: b[2] - b[0], h: b[3] - b[1], des: des };
     }
-    function bloco(nome, vars, obrig) { return { nome: nome, obrig: !!obrig, vars: vars.map(medir).filter(Boolean) }; }
     function desenha(Dd, v, x, y) { v.des(Dd, x - v.x0, y - v.y0); }
-    var V = tensaoFase(PQ), wU0 = Math.min(ar.w - 230, 400);
-    var fixos = [
-      bloco("Quadro de cargas " + Qa.nome, [function (Dd, x, y) { quadroCargas(Dd, A, x, y, Qa); }], true),
-      /* o unifilar tem variantes: mais largo e mais espaçado primeiro (legível), mais justo se faltar lugar */
-      bloco("Diagrama unifilar " + Qa.nome, [[wU0, 8.6], [340, 8.6], [300, 8.6], [wU0, 7.8], [340, 7.8], [300, 7.8]].filter(function (v, i, l) { return v[0] <= wU0 && !l.slice(0, i).some(function (u) { return u[0] === v[0] && u[1] === v[1]; }); })
-        .map(function (v) { return function (Dd, x, y) { unifilar(Dd, A, x, y, v[0], Qa, false, true, v[1]); }; }), true),
-      bloco("Notas", [60, 100, 150, 220].map(function (w) { return function (Dd, x, y) { blocoNotas(Dd, A, x, y, w, "NOTAS:", notasGerais(PQ), TMIN); }; }), true),
-      bloco("Detalhe - montagem do " + Qa.nome, [function (Dd, x, y) { detalheQuadro(Dd, A, x, y, Qa); }]),
-      bloco("Detalhe - caixa de passagem", [function (Dd, x, y) { detalheCaixaPassagem(Dd, A, x, y); }]),
-      bloco("Legenda do unifilar", [110, 150, 200].map(function (w) { return function (Dd, x, y) { legendaUnifilar(Dd, A, x, y, w, Qa); }; })),
-      bloco("Detalhe - polarização das tomadas", [function (Dd, x, y) { detalhePolarizacao(Dd, A, x, y, false, V); }]),
-      bloco("Penas de plotagem", [function (Dd, x, y) { tabelaPenas(Dd, A, x, y); }])
-    ];
-    /* encaixe: cada bloco na 1ª variante que achar lugar (de cima para baixo, da esquerda para a direita); os obrigatórios primeiro */
-    function empacota(reservas, ordem) {
-      var M = new MapaLivre(null, ar, reservas), pos = {}, falta = [];
-      ordem.forEach(function (b) {
-        for (var i = 0; i < b.vars.length; i++) { var v = b.vars[i], p = M.acha(v.w, v.h, FB); if (p) { pos[b.nome] = { v: v, x: p.x, y: p.y }; M.marca(p.x - FB, p.y - FB, p.x + v.w + FB, p.y + v.h + FB); M.sat(); return; } }
-        falta.push(b);
-      });
-      return { pos: pos, falta: falta };
-    }
-    function area0(b) { return b.vars[0] ? b.vars[0].w * b.vars[0].h : 0; }
-    var obrig = fixos.filter(function (b) { return b.obrig; }), opc = fixos.filter(function (b) { return !b.obrig; });
-    var ordens = [obrig.concat(opc), obrig.concat(opc.slice().sort(function (a, b) { return area0(b) - area0(a); }))];
-    function melhorEncaixe(reservas) {
-      var r = null; ordens.some(function (o) { var e = empacota(reservas, o); if (!r || e.falta.length < r.falta.length) r = e; return !e.falta.length; });
-      return r;
-    }
-    /* a faixa da planta: tamanho do desenho na escala + margem dos rótulos + título */
-    function faixasPlanta(Pv, es) {
-      var e = extLayout(Pv), o = []; if (!e) return o;
-      var k = 1000 / es, dx = e.x1 - e.x0, dz = e.z1 - e.z0;
-      (usaPrim ? [false] : [false, true]).forEach(function (rot) {
-        var w = (rot ? dz : dx) * k + 2 * MG, h = (rot ? dx : dz) * k + MG + 8 + TIT;
-        if (w > ar.w || h > ar.h) return;
-        /* a faixa inteira (embaixo na largura toda, ou à direita na altura toda) ou só o retângulo da planta num canto — este deixa
-           os detalhes caberem ao lado dela (a casa pequena a 1:25 com a coluna de detalhes à direita) */
-        o.push({ rot: rot, lado: "baixo", x: ar.x, y: ar.y + ar.h - h, w: ar.w, h: h });
-        o.push({ rot: rot, lado: "direita", x: ar.x + ar.w - w, y: ar.y, w: w, h: ar.h });
-        [["baixo-esq", ar.x, ar.y + ar.h - h], ["baixo-dir", ar.x + ar.w - w, ar.y + ar.h - h], ["alto-dir", ar.x + ar.w - w, ar.y]].forEach(function (c) {
-          if (w < ar.w - 20 && h < ar.h - 20) o.push({ rot: rot, lado: c[0], x: c[1], y: c[2], w: w, h: h });
-        });
-      });
-      return o;
-    }
-    var Pv0 = arr(PQ.pavimentos)[0], esc1 = null;
-    /* 1ª passada: tudo em volta da planta; 2ª: só quadro de cargas, unifilar e notas obrigatórios (o resto segue para a folha
-       seguinte); sem nenhuma das duas até 1:100, a planta vai para uma folha só dela */
-    [false, true].some(function (soObrig) {
-      return Pv0 && ESCALAS.filter(function (es) { return es <= 100; }).some(function (es) {
-        var ok0 = [];
-        faixasPlanta(Pv0, es).forEach(function (fx) {
-          var r = melhorEncaixe([[fx.x - FB, fx.y - FB, fx.x + fx.w, fx.y + fx.h]]);
-          if (soObrig ? !r.falta.some(function (b) { return b.obrig; }) : !r.falta.length) ok0.push({ es: es, fx: fx, r: r });
-        });
-        if (!ok0.length) return false;
-        /* a mesma escala em mais de um arranjo: sem girar a planta (o norte do modelo para cima) se der; depois a faixa maior;
-           empate, a de baixo (a da referência) */
-        ok0.sort(function (a, b) { return ((a.fx.rot ? 1 : 0) - (b.fx.rot ? 1 : 0)) || (b.fx.w * b.fx.h - a.fx.w * a.fx.h) || ((/^baixo/.test(a.fx.lado) ? 0 : 1) - (/^baixo/.test(b.fx.lado) ? 0 : 1)); });
-        esc1 = ok0[0]; return true;
-      });
-    });
-    var encaixe = esc1 ? esc1.r : melhorEncaixe([]);
-    /* a faixa inteira cresce até o bloco mais perto (o branco entre o unifilar e a planta vira folga dos rótulos dela) */
-    if (esc1 && (esc1.fx.lado === "direita" || esc1.fx.lado === "baixo")) (function () {
-      var fx = esc1.fx, lim = esc1.fx.lado === "direita" ? ar.x : ar.y;
-      Object.keys(encaixe.pos).forEach(function (k) { var q = encaixe.pos[k]; lim = Math.max(lim, (fx.lado === "direita" ? q.x + q.v.w : q.y + q.v.h) + FB + 2); });
-      if (fx.lado === "direita" && lim < fx.x) { fx.w += fx.x - lim; fx.x = lim; }
-      if (fx.lado === "baixo" && lim < fx.y) { fx.h += fx.y - lim; fx.y = lim; }
-    })();
-    Object.keys(encaixe.pos).forEach(function (k) { var q = encaixe.pos[k]; desenha(f.D, q.v, q.x, q.y); });
-    /* o que não coube na folha 1 entra no fluxo das tabelas, numa folha de diagramas */
-    var BLx = encaixe.falta.map(function (b) { var v = b.vars[0]; medidas.foraFolha1.push(b.nome); return { nome: b.nome, w: v.w, folha: "QUADROS DE CARGAS E DIAGRAMAS", des: function (Dd, x, y) { desenha(Dd, v, x, y); return v.h; } }; });
-    if (encaixe.falta.length) avisos.push("Folha 1: " + encaixe.falta.map(function (b) { return b.nome; }).join(", ") + " não couberam em volta da planta e foram para a folha de diagramas.");
-    /* os outros quadros: quadro de cargas e unifilar (com a legenda) no fluxo */
-    Q0.slice(1).forEach(function (Q) {
-      [medir(function (Dd, x, y) { quadroCargas(Dd, A, x, y, Q); }), medir(function (Dd, x, y) { unifilar(Dd, A, x, y, wU0, Q); })].forEach(function (v, j) {
-        if (!v) return; BLx.push({ nome: (j ? "Diagrama unifilar " : "Quadro de cargas ") + Q.nome, w: v.w, folha: "QUADROS DE CARGAS E DIAGRAMAS", des: function (Dd, x, y) { desenha(Dd, v, x, y); return v.h; } });
-      });
-    });
-    function plantaNa(fl, Pv, reg, ch, justo) {
+    var V = tensaoFase(PQ);
+    function plantaNa(fl, Pv, reg, ch, justo, centro) {
       var escTxt = "1 : " + ch.esc + (ch.rot ? " (planta girada 90°: o norte do modelo aponta para a esquerda)" : "");
-      var rp = planta(fl.D, A, Pv, reg, { esc: ch.esc, rot: ch.rot, mg: MG, titulo: "Planta Baixa - Pontos Elétricos - " + txt(Pv.nome), escTxt: escTxt, justo: !!justo }, PQ);
+      var rp = planta(fl.D, A, Pv, reg, { esc: ch.esc, rot: ch.rot, mg: MG, titulo: "Planta Baixa - Pontos Elétricos - " + txt(Pv.nome), escTxt: escTxt, justo: !!justo, centro: !!centro, ampliar: !!ch.ampliar }, PQ);
       if (justo && rp.regiao) reg = { x: rp.regiao[0], y: rp.regiao[1], w: rp.regiao[2] - rp.regiao[0], h: rp.regiao[3] - rp.regiao[1] };
       avisos = avisos.concat(arr(rp.avisos));
       if (rp.primitivas) { nPrim++; fl.nPrim = (fl.nPrim || 0) + 1; } else if (rp.esc && rp.fios > 0) { nAntiga++; fl.nAnt = (fl.nAnt || 0) + 1; }
@@ -1765,39 +1858,94 @@
       return rp;
     }
     /* ⚠ OS PAVIMENTOS DIVIDEM A FOLHA (25/12/2026, casa de referência). Roteiro: cada pavimento depois do 1º abria uma folha A1 só para ele e reservava a folha inteira — a
-       planta de cima (10 x 13 m a 1:50) ocupava um quarto do papel, nenhuma tabela podia entrar no branco, e a laje da caixa d'água, com UM ponto, ganhava
-       uma A1 própria. Agora a planta reserva só o que ocupa; o pavimento seguinte entra ao lado, na MESMA escala, se couber inteiro; e o branco que sobra recebe as tabelas. */
-    var folhaPl = null;
+       planta de cima (10 x 13 m a 1:50) ocupava um quarto do papel, e a laje da caixa d'água, com UM ponto, ganhava uma A1 própria. Agora, com mais de um pavimento,
+       a planta reserva só o que ocupa e o seguinte entra ao lado, na MESMA escala, se couber inteiro. */
+    var folhaPl = null, umSo = arr(PQ.pavimentos).length === 1;
     function tamanhoPl(Pv, es) { var e = extLayout(Pv); if (!e) return null; var k = 1000 / es; return { w: Math.max((e.x1 - e.x0) * k + 2 * MG + 12, 110), h: (e.z1 - e.z0) * k + MG + 8 + TIT + 14 }; }
     function lugarNaFolha(fl, Pv, es) {
       var t = tamanhoPl(Pv, es); if (!t) return null;
       var M = new MapaLivre(fl.D, ar, fl.reserv), p = M.acha(t.w, t.h, FB); return p ? { x: p.x, y: p.y, w: Math.min(t.w, ar.x + ar.w - p.x), h: Math.min(t.h, ar.y + ar.h - p.y) } : null;
     }
     arr(PQ.pavimentos).forEach(function (Pv, ip) {
-      if (ip === 0 && esc1) {
-        var fx = esc1.fx, rp = plantaNa(f, Pv, { x: fx.x, y: fx.y, w: fx.w, h: fx.h }, { esc: esc1.es, rot: fx.rot });
-        medidas.escalaPlanta = rp.esc || esc1.es; medidas.faixa = { lado: fx.lado, x: fx.x, y: fx.y, w: fx.w, h: fx.h }; medidas.areaPlanta = fx.w * fx.h; medidas.fracPlanta = medidas.areaPlanta / medidas.areaUtil;
-        medidas.desenho = fin(rp.w) ? { w: rp.w, h: rp.h } : null; medidas.caixaPapel = rp.caixaPapel || null; medidas.girada = !!rp.rot || (!rp.primitivas && !!fx.rot); medidas.primitivas = !!rp.primitivas;
-        return;
-      }
-      /* pavimento seguinte (ou planta que não coube na folha 1): folha própria, na maior escala que couber nela */
       var reg = { x: ar.x, y: ar.y, w: ar.w, h: ar.h }, ch0 = escolheEscala(Pv, reg.w - 2 * MG, reg.h - MG - 8 - TIT, { e: extLayout(Pv), semRot: usaPrim });
       if (usaPrim && ch0 && folhaPl) {
         var esF = Math.max(ch0.esc, folhaPl.es), lug = lugarNaFolha(folhaPl.f, Pv, esF);
         if (lug) { plantaNa(folhaPl.f, Pv, lug, { esc: esF, rot: false }, true); folhaPl.nomes.push(txt(Pv.nome).toUpperCase()); folhaPl.f.titulo = "PLANTA BAIXA - PONTOS ELÉTRICOS - " + folhaPl.nomes.slice(0, -1).join(", ") + " E " + folhaPl.nomes[folhaPl.nomes.length - 1]; return; }
       }
-      var fp = nova("planta-" + (ip + 1), "PLANTA BAIXA - PONTOS ELÉTRICOS - " + txt(Pv.nome).toUpperCase());
+      var fp = nova(ip === 0 ? "projeto-eletrico" : "planta-" + (ip + 1), "PLANTA BAIXA - PONTOS ELÉTRICOS - " + txt(Pv.nome).toUpperCase());
+      fp.tipo = "planta"; fp.soPlanta = true;
+      if (usaPrim) ch0 = ch0 ? { esc: ch0.esc, rot: ch0.rot, ampliar: true } : { esc: 250, rot: false, ampliar: true };
       if (!ch0) { avisos.push("Planta " + Pv.nome + ": não cabe nem a 1:250."); return; }
-      plantaNa(fp, Pv, reg, ch0, usaPrim);
-      if (usaPrim) folhaPl = { f: fp, es: ch0.esc, nomes: [txt(Pv.nome).toUpperCase()] };
-      if (ip === 0) { medidas.escalaPlanta = null; medidas.plantaFolhaPropria = ch0.esc; }
+      var rp = plantaNa(fp, Pv, reg, ch0, usaPrim && (!umSo || colCheia), usaPrim && umSo && !colCheia);
+      if (usaPrim) folhaPl = { f: fp, es: rp.esc || ch0.esc, nomes: [txt(Pv.nome).toUpperCase()] };   /* a escala que saiu (depois de ampliar), senão o 2º pavimento entraria menor ao lado */
+      if (ip === 0) {
+        medidas.escalaPlanta = rp.esc || ch0.esc; medidas.faixa = { x: reg.x, y: reg.y, w: reg.w, h: reg.h }; medidas.areaPlanta = reg.w * reg.h; medidas.fracPlanta = medidas.areaPlanta / medidas.areaUtil;
+        medidas.desenho = fin(rp.w) ? { w: rp.w, h: rp.h } : null; medidas.caixaPapel = rp.caixaPapel || null; medidas.girada = !!rp.rot; medidas.primitivas = !!rp.primitivas; medidas.fundo = rp.fundo || null;
+      }
     });
-    f.escala = esc1 ? "1:" + esc1.es : "INDICADA";
+    /* FOLHA DOS QUADROS: quadro de cargas, unifilar e montagem do quadro, no maior fator (até 1,6×) em que os três cabem com o lugar do painel */
+    var BLx = [];
+    (function () {
+      var fq = nova("quadro-cargas", "QUADRO DE CARGAS E DIAGRAMA UNIFILAR"); fq.tipo = "quadro";
+      var PW = 120, PH = 90, res = { x: ar.x + ar.w - PW, y: ar.y + ar.h - PH, w: PW, h: PH };
+      var wU0 = Math.min(ar.w - 20, 400);
+      var qc = medir(function (Dd, x, y) { quadroCargas(Dd, A, x, y, Qa); });
+      var uni = [[wU0, 8.6], [340, 8.6], [300, 8.6], [wU0, 7.8], [340, 7.8], [300, 7.8]].filter(function (v, i, l) { return v[0] <= wU0 && !l.slice(0, i).some(function (u) { return u[0] === v[0] && u[1] === v[1]; }); })
+        .map(function (v) { return medir(function (Dd, x, y) { unifilar(Dd, A, x, y, v[0], Qa, false, true, v[1]); }); }).filter(Boolean);
+      Qa._arranjo = arranjoDoModelo(PQ, Qa, opcoes.avaliarFam);
+      var det = medir(function (Dd, x, y) { detalheQuadro(Dd, A, x, y, Qa); });
+      var nomes = ["Quadro de cargas " + Qa.nome, "Diagrama unifilar " + Qa.nome, "Detalhe - montagem do " + Qa.nome];
+      function tenta(k, itens) {
+        var M = new MapaLivre(null, ar, [[res.x - FB, res.y - FB, res.x + res.w, res.y + res.h]]), pos = [];
+        for (var i = 0; i < itens.length; i++) { var v = itens[i], p = v && M.acha(v.w * k, v.h * k, FB); if (!p) return null; pos.push(p); M.marca(p.x - FB, p.y - FB, p.x + v.w * k + FB, p.y + v.h * k + FB); M.sat(); }
+        return pos;
+      }
+      var achou = null;
+      [[qc, "u", det], [qc, "u"], [qc]].some(function (grupo) {
+        return [1.6, 1.5, 1.4, 1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1].some(function (k) {
+          return (grupo.indexOf("u") < 0 ? [null] : uni).some(function (u) {
+            var itens = grupo.map(function (g) { return g === "u" ? u : g; }), pos = tenta(k, itens); if (!pos) return false;
+            achou = { k: k, itens: itens, pos: pos }; return true;
+          });
+        });
+      });
+      var feito = achou ? achou.itens : [];
+      if (achou) achou.itens.forEach(function (v, i) { var p = achou.pos[i]; v.des(achou.k > 1 ? escalado(fq.D, p.x, p.y, achou.k) : fq.D, p.x - v.x0, p.y - v.y0); fq.reserv.push([p.x, p.y, p.x + v.w * achou.k, p.y + v.h * achou.k]); });
+      medidas.ampliacaoQuadros = achou ? achou.k : null;
+      /* o lugar do bloco do painel: nada escorre para dentro dele */
+      medidas.reservaPainel = { folha: fq.id, x: res.x, y: res.y, w: res.w, h: res.h };
+      fq.reserv.push([res.x - FB, res.y - FB, res.x + res.w, res.y + res.h]);
+      [[qc, nomes[0]], [uni[0], nomes[1]], [det, nomes[2]]].forEach(function (par, j) {
+        if (!par[0] || feito.indexOf(par[0]) >= 0 || (j === 1 && feito.some(function (v) { return uni.indexOf(v) >= 0; }))) return;
+        medidas.foraFolha1.push(par[1]); BLx.push({ nome: par[1], w: par[0].w, folha: "QUADROS DE CARGAS E DIAGRAMAS", des: function (Dd, x, y) { desenha(Dd, par[0], x, y); return par[0].h; } });
+      });
+    })();
+    /* os outros quadros: quadro de cargas e unifilar (com a legenda) no fluxo */
+    Q0.slice(1).forEach(function (Q) {
+      [medir(function (Dd, x, y) { quadroCargas(Dd, A, x, y, Q); }), medir(function (Dd, x, y) { unifilar(Dd, A, x, y, Math.min(ar.w - 20, 400), Q); })].forEach(function (v, j) {
+        if (!v) return; BLx.push({ nome: (j ? "Diagrama unifilar " : "Quadro de cargas ") + Q.nome, w: v.w, folha: "QUADROS DE CARGAS E DIAGRAMAS", des: function (Dd, x, y) { desenha(Dd, v, x, y); return v.h; } });
+      });
+    });
+    /* detalhes de montagem e penas: vão no branco da folha dos quadros ou na das tabelas */
+    /* ⚠ a caixa do detalhe é a DO MODELO. Sem caixa enterrada não há o que detalhar, e com folha de perfil ela já sai lá (não se repete).
+       O desenho fixo da alvenaria 30×30×40 fica só para o projeto trazido de outro programa, que não tem modelo */
+    var detCx = null;
+    if (!PQ._A) detCx = function (Dd, x, y) { detalheCaixaPassagem(Dd, A, x, y); };
+    else if (PQ._estado) {
+      var XD = typeof global !== "undefined" && global.ElePranchasDet, fx = XD && XD.caixaDoModelo ? XD.caixaDoModelo(PQ._estado, PQ._A, PQ._aval) : null;
+      if (fx) detCx = function (Dd, x, y) { XD.detalheCaixa(Dd, x, y, 130, 150, [fx]); };
+    }
+    (detCx ? [["Detalhe - caixa de passagem", detCx]] : []).concat([["Detalhe - polarização das tomadas", function (Dd, x, y) { detalhePolarizacao(Dd, A, x, y, false, V); }],
+      ["Penas de plotagem", function (Dd, x, y) { tabelaPenas(Dd, A, x, y); }]]).forEach(function (par) {
+      var v = medir(par[1]); if (v) BLx.push({ nome: par[0], w: v.w, des: function (Dd, x, y) { desenha(Dd, v, x, y); return v.h; } });
+    });
     /* tabelas (as do motor antigo + os quadros-resumo): primeiro o branco embaixo da última planta, depois folhas próprias */
     var BL = BLx.concat(blocosTabelas(PQ, opcoes, A));
-    if (colCheia) BL.unshift({ nome: "Legenda de instalações, notas e fiação", w: 180, des: function (D, x, y) { return conteudoColuna(D, x, y, 180, null) - y; } });
+    /* PAINEL DO QUADRO (28/12/2026): quadro de porta aberta com o diagrama e os dois QR, num bloco de 120 x 90 mm (js/elepainel.js) - ponto único da prancha. O lugar dele é o reservado na folha dos quadros */
+    var EPN = dep("ElePainel", "./elepainel.js"), bPn = EPN && EPN.blocoDaPrancha(PQ, { avaliarFam: opcoes.avaliarFam, revisao: rev, data: data }, avisos), rPn = medidas.reservaPainel, fPn = rPn && feitas.filter(function (f) { return f.id === rPn.folha; })[0];
+    if (bPn && fPn) { bPn.des(comPiso(fPn.D), rPn.x, rPn.y); medidas.painelNaFolha = fPn.id; } else if (bPn) BL.unshift(bPn);
+    if (colCheia) BL.unshift({ nome: "Legenda de instalações, notas e fiação", w: 180, naPlanta: true, des: function (D, x, y) { return conteudoColuna(D, x, y, 180, null) - y; } });
     (function fluxo() {
-      if (!BL.length) return;
       var FOLGA = 3, resto = [];
       function mapaDe(f) { if (!f.mapa) f.mapa = new MapaLivre(f.D, ar, f.reserv); return f.mapa; }
       function poe(fol, b, h, pos, k) {
@@ -1806,11 +1954,11 @@
         pd.forEach(function (t) { if (avisos.indexOf(t) < 0) avisos.push(t); });
       }
       BL.forEach(function (b) {
-        var h; try { h = b.des(comPiso(new A.Desenho(E, [])), 0, 0, []); } catch (eM) { avisos.push("Tabela \"" + b.nome + "\" não gerada: " + (eM && eM.message ? eM.message : eM)); return; }
+        var h; try { h = b.des(comPiso(letraFolha(new A.Desenho(E, []))), 0, 0, []); } catch (eM) { avisos.push("Tabela \"" + b.nome + "\" não gerada: " + (eM && eM.message ? eM.message : eM)); return; }
         if (!(h > 0) || h > ar.h - 6) { avisos.push("Tabela \"" + b.nome + "\" maior que a folha: não entrou."); return; }
         /* o branco das folhas que já existem primeiro (na ordem delas); folha nova só quando não houver lugar em nenhuma */
         var pos = null, fol = null;
-        for (var k = 0; k < feitas.length && !pos; k++) { pos = mapaDe(feitas[k]).acha(b.w, h, FOLGA); if (pos) fol = feitas[k]; }
+        for (var k = 0; k < feitas.length && !pos; k++) { if (feitas[k].fechada || (feitas[k].soPlanta && !b.naPlanta)) continue; pos = mapaDe(feitas[k]).acha(b.w, h, FOLGA); if (pos) fol = feitas[k]; }
         if (pos) poe(fol, b, h, pos, 1); else resto.push({ b: b, h: h });
       });
       /* ⚠ FOLHA NOVA BEM PREENCHIDA (18/12/2026): as tabelas que sobram iam para a folha "QUANTITATIVOS E TABELAS" no tamanho de
@@ -1831,17 +1979,18 @@
         if (fica.length === antes) { fica.forEach(function (it) { avisos.push("Tabela \"" + it.b.nome + "\" maior que a folha: não entrou."); }); break; }
         resto = fica;
       }
+      extras();
       /* LISTA DE FOLHAS (19/12/2026): quando todas as folhas existem, a lista (número, título, escala) entra no 1º branco que couber — folha 1 primeiro. Sem lugar: aviso, nunca sobrepõe. */
       (function () {
         var KB = EP() && EP()._blocos, lista = feitas.map(function (fl, i0) { return [dois(i0 + 1) + "/" + dois(feitas.length), codigo + "-" + dois(i0 + 1), fl.titulo, fl.escala]; });
         if (!KB || !KB.folhas) return;
         var bF = { nome: "Lista de folhas", w: 150, des: function (Dd, x, y) { return KB.folhas(Dd, A, x, y, 150, lista); } }, hF, posF = null, folF = null;
-        try { hF = bF.des(comPiso(new A.Desenho(E, [])), 0, 0, []); } catch (eF) { avisos.push("Lista de folhas não gerada: " + (eF && eF.message ? eF.message : eF)); return; }
-        for (var kf = 0; kf < feitas.length && !posF; kf++) { posF = mapaDe(feitas[kf]).acha(bF.w, hF, FOLGA); if (posF) folF = feitas[kf]; }
+        try { hF = bF.des(comPiso(letraFolha(new A.Desenho(E, []))), 0, 0, []); } catch (eF) { avisos.push("Lista de folhas não gerada: " + (eF && eF.message ? eF.message : eF)); return; }
+        for (var kf = 0; kf < feitas.length && !posF; kf++) { if (feitas[kf].fechada || feitas[kf].soPlanta) continue; posF = mapaDe(feitas[kf]).acha(bF.w, hF, FOLGA); if (posF) folF = feitas[kf]; }
         if (posF) { poe(folF, bF, hF, posF, 1); medidas.listaFolhas = { folha: feitas.indexOf(folF) + 1, n: lista.length }; } else avisos.push("Lista de folhas: sem lugar livre nas folhas (a numeração está no carimbo de cada folha).");
       })();
     })();
-    if (!colCheia) feitas.forEach(colunaDireita);   /* a coluna de cada folha, agora que se sabe como as plantas saíram */
+    if (!colCheia) feitas.forEach(function (fc) { if (!fc.semColuna) colunaDireita(fc); });   /* a coluna de cada folha, agora que se sabe como as plantas saíram */
     /* carimbo e moldura */
     var emp = opcoes.empresa, empObj = emp && typeof emp === "object" ? emp : null, revNum = rev.replace(/^R/i, "") || "00";
     var pr = P.normalizar({ id: "eleprancharef", nome: "Projeto elétrico", formato: formato, orientacao: "paisagem", origem: "ele",
@@ -1867,7 +2016,7 @@
     return { ok: true, folhas: folhas, avisos: avisos, verificacao: verif, modelo: "referencia", medidas: medidas };
   }
 
-  var ElePranchaRef = { VERSAO: 1, gerar: gerar, deAnalise: deAnalise, plantaPrimitivas: plantaPrimitivas, _desenhaPrimitivas: desenhaPrimitivas, _modulosQuadro: modulosQuadro, _detalheCaixa: detalheCaixaPassagem, _norteEscala: norteEscala, _anguloNorteDe: anguloNorteDe, _estilo: estilo, _contaModulos: contaModulos, _dnLigacao: dnLigacao, deQiBuilder: deQiBuilder, tipoConduto: tipoConduto, classe: classe, potCols: potCols, ITENS_LEG: ITENS_LEG, CAM: CAM, COR: COR, _escolheEscala: escolheEscala, _Grade: Grade, _alinhamentoArq: alinhamentoArq, _cabe: cabe, _padroes: padroes, _fogePadrao: fogePadrao, _cotaDn: cotaDn, _tensaoFase: tensaoFase, _linhasResumo: linhasResumo };
+  var ElePranchaRef = { VERSAO: 1, gerar: gerar, deAnalise: deAnalise, plantaPrimitivas: plantaPrimitivas, _desenhaPrimitivas: desenhaPrimitivas, _modulosQuadro: modulosQuadro, _detalheCaixa: detalheCaixaPassagem, _norteEscala: norteEscala, _contorno: simplificarContorno, _anguloNorteDe: anguloNorteDe, _estilo: estilo, _contaModulos: contaModulos, _dnLigacao: dnLigacao, deQiBuilder: deQiBuilder, tipoConduto: tipoConduto, classe: classe, potCols: potCols, ITENS_LEG: ITENS_LEG, CAM: CAM, COR: COR, _escolheEscala: escolheEscala, _Grade: Grade, _alinhamentoArq: alinhamentoArq, _cabe: cabe, _padroes: padroes, _fogePadrao: fogePadrao, _cotaDn: cotaDn, _tensaoFase: tensaoFase, _linhasResumo: linhasResumo };
   global.ElePranchaRef = ElePranchaRef;
   if (typeof module !== "undefined" && module.exports) module.exports = ElePranchaRef;
 })(typeof window !== "undefined" ? window : this);

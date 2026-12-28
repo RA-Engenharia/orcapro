@@ -58,6 +58,10 @@
   }
 
   /* --------------------------------------------------------------- a entrada a partir do modelo e do cálculo atual */
+  /* a consulta de preço da base instalada: a mesma do orçamento do pacote; sem base (sem internet, sem estado escolhido) os preços ficam os da ficha, com a data deles */
+  var consultaPreco = null;
+  function lerPrecos() { var O = dep("OrcModeloUI"); consultaPreco = null; return O && O.precosSinapi ? O.precosSinapi().then(function (f) { consultaPreco = f; }, function () {}) : Promise.resolve(); }
+  function nomesAmbientes(C) { var m = C.modeloAtual ? C.modeloAtual() : null, o = {}; arr(m && m.estado && m.estado.ambientes).forEach(function (a) { if (a && a.id && a.nome) o[a.id] = a.nome; }); return o; }
   function montarEntrada(cfg) {
     var C = dep("HidCalcUI"), E = C ? C.estado : null;
     if (C && C.travaDn) { var tvD = C.travaDn(); if (tvD.bloqueia) return { erro: tvD.texto, trava: true }; }   /* DN abaixo do exigido ainda não aceito / água fria sem cálculo (sem cálculo, o travaDn calcula sem tocar no desenho) */
@@ -67,7 +71,7 @@
     var em = C.dadosEmpresa ? C.dadosEmpresa() : { d: {}, obra: {}, logo: null }, CC = dep("ClimCalcUI");
     var clima = CC && CC.estado && CC.estado.resultado && Array.isArray(CC.estado.resultado.ambientes) ? CC.estado.resultado : null;
     var PC = dep("HidPecas");
-    var en = { resultado: R, clima: clima, pecas: C.listaMaterial() || [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {}, pranchas: [], arquivoPranchas: "projeto-hidrossanitario.pdf", portal: { url: cfg.portal }, peso: pesoAtual(C) };
+    var en = { resultado: R, clima: clima, pecas: PC && PC.comPrecos ? PC.comPrecos(C.listaMaterial() || [], consultaPreco) : C.listaMaterial() || [], nomesAmbientes: nomesAmbientes(C), icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {}, pranchas: [], arquivoPranchas: "projeto-hidrossanitario.pdf", portal: { url: cfg.portal }, peso: pesoAtual(C) };
     var hist = lerHist(), revs = arr(hist.revisoes).filter(function (r) { return r.rev !== cfg.rev; }).concat([{ rev: cfg.rev, data: cfg.data, descricao: cfg.descricao || "Emissão", por: em.d.responsavel || "" }]);
     var op = { obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cidade: em.obra.cidade || "", proprietario: em.obra.clienteNome || "", contratante: em.obra.clienteNome || "" },
                responsavel: { nome: em.d.responsavel || "", titulo: em.d.titulo || "", crea: em.d.crea || "", empresa: em.d.nome || "", cnpj: em.d.cnpj || "" },
@@ -85,7 +89,7 @@
     if (ent.erro) return Promise.reject(new Error(ent.erro));
     var C = dep("HidCalcUI"), PC = dep("HidPecas"), arquivos = [], avisos = [];
     var versao = null, chaveHist = null, refeito = false, tentativa = cfg._tentativa || 0;
-    return fichas().then(function () { return new Promise(function (ok) { if (C.comIcones) C.comIcones(PC && PC.TAMANHOS ? PC.TAMANHOS[0] : null, ok); else ok(); }); }).then(function () {
+    return fichas().then(lerPrecos).then(function () { return new Promise(function (ok) { if (C.comIcones) C.comIcones(PC && PC.TAMANHOS ? PC.TAMANHOS[0] : null, ok); else ok(); }); }).then(function () {
       /* a espera dos ícones pode ter deixado o modelo mudar: a entrada (cálculo + lista) é lida DE NOVO, numa versão só */
       ent = montarEntrada(cfg);
       if (ent.erro) throw new Error(ent.erro);
@@ -140,7 +144,7 @@
           }
           var m = C.modeloAtual ? C.modeloAtual() : null, BI = dep("BimInst"), qto = null;
           try { qto = m && BI ? BI.qto(m.estado, m.avaliarFam) : null; } catch (e3) { qto = null; }
-          P.escrever(C.resultadoDocumentos ? C.resultadoDocumentos() : C.estado.resultado, qto, { conferenciaDn: C.conferenciaDn && m ? C.conferenciaDn(m) : null, ressalva: C.ressalvaAF ? C.ressalvaAF() : null, ExcelJS: global.ExcelJS, familias: m ? arr(m.estado.familias) : [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {} }).then(function (buf) {
+          P.escrever(C.resultadoDocumentos ? C.resultadoDocumentos() : C.estado.resultado, qto, { conferenciaDn: C.conferenciaDn && m ? C.conferenciaDn(m) : null, ressalva: C.ressalvaAF ? C.ressalvaAF() : null, nomesAmbientes: nomesAmbientes(C), ExcelJS: global.ExcelJS, familias: m ? arr(m.estado.familias) : [], materiais: ent.en.pecas, obra: ent.op.obra, responsavel: ent.op.responsavel, documento: { numero: ent.op.documento.numero || "PL-HID", revisao: ent.op.documento.revisao, data: ent.op.documento.data }, icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {} }).then(function (buf) {
             arquivos.push({ nome: "planilhas-hidrossanitario-" + cfg.rev + ".xlsx", dados: new Uint8Array(buf), mime: MIME.xlsx, tipo: "planilhas", formato: "xlsx" }); ok(U.ultimo);
           }, function (er) { avisos.push("planilhas: " + (er && er.message ? er.message : er)); ok(U.ultimo); });
         });

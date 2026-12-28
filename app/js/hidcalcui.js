@@ -761,7 +761,7 @@
     var M = dep("HidMemorial");
     if (!M || !M.gerar) { E.msg = { k: "erro", t: "Memorial: módulo não carregado (js/hidmemorial.js)." }; redesenhar(); return null; }
     var em = dadosEmpresa(), g;
-    try { g = M.gerar(resultadoDocumentos(), { obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cliente: em.obra.clienteNome || "" }, responsavel: { nome: em.d.responsavel || "", titulo: em.d.titulo || "", crea: em.d.crea || "" },
+    try { g = M.gerar(resultadoDocumentos(), { obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cliente: em.obra.clienteNome || "" }, responsavel: { nome: em.d.responsavel || "", titulo: em.d.titulo || "", crea: em.d.crea || "" }, nomesAmbientes: nomesAmbientes(),
                                     empresa: { nome: em.d.nome || "", cnpj: em.d.cnpj || "", logoDataUrl: em.logo || "" }, documento: { revisao: "R00", data: new Date() },
                                     materiais: listaMaterialDoModelo(modelo()) || [], icones: dep("HidPecas") ? HidPecas.iconesEmCache(ICONE_DOC) : {}, criterios: criteriosDoModelo() }); }
     catch (e) { E.msg = { k: "erro", t: "O memorial falhou: " + (e && e.message ? e.message : e) }; redesenhar(); return null; }
@@ -788,7 +788,11 @@
       if (!exigeResultado()) { portaDaTrava(planilhas, "gerar as planilhas"); return; }
       var PCx = dep("HidPecas"), qto = null; m = modelo();
       try { qto = m && BI ? BI.qto(m.estado, m.avaliarFam) : null; } catch (e) { qto = null; }
-      P.escrever(resultadoDocumentos(), qto, { conferenciaDn: conferenciaDn(m), ressalva: ressalvaAF(), ExcelJS: global.ExcelJS, familias: m ? arr(m.estado.familias) : [], icones: PCx ? PCx.iconesEmCache(PCx.TAMANHOS[0]) : {} }).then(function (buf) {
+      /* 28/12/2026 (241): a capa da planilha saía "[ENDEREÇO] [RESPONSÁVEL TÉCNICO]" com os dados já cadastrados, e o preço era o da ficha (06/2026) com o orçamento em outra data-base */
+      var em = dadosEmpresa(), OM = dep("OrcModeloUI"), comBase = OM && OM.precosSinapi ? OM.precosSinapi().then(function (f) { return f; }, function () { return null; }) : Promise.resolve(null);
+      var resP = resultadoDocumentos(), confP = conferenciaDn(m), ressP = ressalvaAF(), listaP = listaMaterialDoModelo(m) || [];   /* lidos ANTES da espera da base: tudo do mesmo desenho */
+      comBase.then(function (preco) { return P.escrever(resP, qto, { conferenciaDn: confP, ressalva: ressP, nomesAmbientes: nomesAmbientes(), ExcelJS: global.ExcelJS, materiais: PCx && PCx.comPrecos ? PCx.comPrecos(listaP, preco) : listaP,
+        obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cidade: em.obra.cidade || "" }, responsavel: { nome: em.d.responsavel || "", crea: em.d.crea || "" }, documento: { revisao: "R00" }, familias: m ? arr(m.estado.familias) : [], icones: PCx ? PCx.iconesEmCache(PCx.TAMANHOS[0]) : {} }); }).then(function (buf) {
         baixar("dimensionamento-hidrossanitario.xlsx", buf, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         E.msg = { k: "ok", t: "Planilhas geradas (dimensionamento-hidrossanitario.xlsx)." }; redesenhar();
       }, function (er) { E.msg = { k: "erro", t: "As planilhas falharam: " + (er && er.message ? er.message : er) }; redesenhar(); });
@@ -1695,6 +1699,8 @@
       E.tpl.decisoes.map(function (d) { return "<li>" + esc(typeof d === "string" ? d : (d.texto || d.item || JSON.stringify(d))) + "</li>"; }).join("") + "</ul></div>";
     return h + "</div>";
   }
+  /* { id do ambiente: nome do cômodo } para os documentos ("Banheiro", não "ambamb1") */
+  function nomesAmbientes() { var m = modelo(), o = {}; arr(m && m.estado && m.estado.ambientes).forEach(function (a) { if (a && a.id && a.nome) o[a.id] = a.nome; }); return o; }
   /* J17: o material mais usado de cada sistema no modelo (o manual monta com o material do projeto, não o padrão do biminst) */
   function materiaisDoModelo() {
     var m = modelo(), cont = {}, out = {};

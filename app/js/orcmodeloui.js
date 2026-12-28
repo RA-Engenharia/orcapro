@@ -683,6 +683,18 @@
       var urls = App._prepararAnalitico(); if (!urls || !urls.alts || !urls.alts.length) return Promise.reject(new Error("escolha o estado da base SINAPI em Tabelas de Preço"));
       return Analitico.carregarArquivo(urls.alts).then(function () {}, function () { throw new Error("não carregou a base SINAPI analítica (confira a internet)"); });
     },
+    /* o preço de UM código na base SINAPI instalada, pela MESMA ordem do montarOrc (sintética, depois analítica): a lista de material do pacote sai com o preço do orçamento do pacote.
+       Devolve Promise(consulta(codigo) → { valor, unidade, data } ou null); sem base, a promessa falha e quem chama fica com o preço da ficha. */
+    precosSinapi: function () {
+      return this._garantirBase().then(function () {
+        return function (cod) {
+          var b = null, d = ""; try { b = global.Bases && Bases.obter ? Bases.obter("SINAPI", cod) : null; } catch (e) { b = null; }
+          if (!b && global.Sinapi && Sinapi.obter) b = Sinapi.obter(cod);
+          if (b) d = global.Sinapi ? Sinapi.competencia : ""; else { b = Analitico.obter(cod); d = Analitico.competencia; }
+          return b && Number(b.custoUnitario) > 0 ? { valor: Number(b.custoUnitario), unidade: b.unidade, data: d || "" } : null;
+        };
+      });
+    },
     baixarPlanilha: function () {
       var A = global.App, self = this; if (this._baixando) return null;
       if (A && A._trialBloqueado && A._trialBloqueado()) { if (A._avisoTrial) A._avisoTrial(); return null; }

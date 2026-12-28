@@ -46,7 +46,7 @@
   function creaTxt(rp) { var M = mem(); return M.creaTxt ? M.creaTxt(rp) : ((rp && rp.conselho) || "CREA") + " nº " + ((rp && rp.crea) || "[Nº]"); }
   function enderecoTxt(ob) { var M = mem(); return M.enderecoTxt ? M.enderecoTxt(ob) : [ob && ob.endereco, ob && ob.cidade].filter(Boolean).join(" — "); }
   /* só o texto entre as tags (nunca o CSS nem o atributo href) */
-  function limpaHtml(h) { return txt(h).replace(/(<style[\s\S]*?<\/style>)|>([^<]+)</g, function (m, st, tx) { return st ? st : ">" + limpa(tx) + "<"; }); }
+  function limpaHtml(h, rotula) { var TD = dep("HidTextoDoc", "./hidtextodoc.js"); return txt(TD ? TD.plural(h) : h).replace(/(<style[\s\S]*?<\/style>)|>([^<]+)</g, function (m, st, tx) { return st ? st : ">" + limpa(rotula ? rotula(tx) : tx) + "<"; }); }
   function obj(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
   function objs(v) { return arr(v).filter(function (x) { return x && typeof x === "object" && !Array.isArray(x); }); }
   function txt(v) { return v == null ? "" : String(v); }
@@ -160,6 +160,8 @@
   }
 
   /* ================================================================ DOCUMENTO (capa, sumário, seções) */
+  /* o código que o escritório usa quando ninguém numerou o documento: campo vazio na capa ia ao cliente como "[Nº DO DOCUMENTO]" */
+  var CODIGO_DOC = { "MEMORIAL DESCRITIVO": "MD-HID", "MANUAL DE EXECUÇÃO E USO": "ME-HID" };
   function Doc(c, tipo, titulo, sub) { this.c = c; this.tipo = tipo; this.titulo = titulo; this.sub = sub; this.secs = []; this.nTab = 0; this.pend = []; this.L = new Links(c.op.links); }
   Doc.prototype.tab = function (legenda, cab, linhas, op) {
     op = op || {};
@@ -191,7 +193,7 @@
       '<div class="capa-faixa"><span class="f1"></span><span class="f2"></span><span class="f3"></span></div>' +
       '<div class="capa-tit"><div class="sobre">' + esc(this.tipo) + "</div><h1>" + esc(this.titulo) + " — " + esc(c.obraNome) + '</h1><div class="sub">' + esc(this.sub) + "</div></div>" + qr +
       '<div class="capa-vazio"></div><table class="capa-ficha"><tbody>' +
-      "<tr><td>Documento</td><td><b>" + ph(c.num, "Nº DO DOCUMENTO") + " " + esc(c.rev) + "</b> — " + esc(c.data) + "</td></tr>" +
+      "<tr><td>Documento</td><td><b>" + esc(c.num || CODIGO_DOC[this.tipo] || "PL-HID") + " " + esc(c.rev) + "</b> — " + esc(c.data) + "</td></tr>" +
       "<tr><td>Obra</td><td>" + ph(ob.nome, "OBRA") + "</td></tr>" +
       "<tr><td>Endereço</td><td>" + ph(enderecoTxt(ob), "ENDEREÇO") + "</td></tr>" +
       "<tr><td>Proprietário</td><td>" + ph(ob.proprietario || ob.cliente, "PROPRIETÁRIO") + "</td></tr>" +
@@ -213,7 +215,7 @@
     var meta = { topoE: c.obraNome + " — " + this.titulo, topoD: this.tipo.charAt(0) + this.tipo.slice(1).toLowerCase() + " " + (c.num ? c.num + " " : "") + c.rev, rodE: [c.rp.empresa || "RA Engenharia", c.rp.nome ? "Resp. técnico: " + c.rp.nome + (c.rp.crea ? " — " + creaTxt(c.rp) : "") : ""].filter(Boolean).join(" · ") };
     var html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="OrçaPRO — HidDocumentos"><title>' + esc(titulo) + "</title><style>" + css(meta) + "</style></head><body>" +
       this.capa() + sum + corpo + "</body></html>";
-    html = limpaHtml(html);
+    html = limpaHtml(html, c.rotula);
     var ver = verificarLinks(html);
     return { ok: true, titulo: titulo, html: html, secoes: this.secs.map(function (s, i) { return { id: s.id, numero: i + 1, titulo: s.titulo }; }), tabelas: this.nTab,
              pendencias: this.pend.concat(this.L.falhos.map(function (f) { return { texto: "Link não conferido: " + f.url, motivo: f.onde + " — " + f.motivo }; })),
@@ -239,7 +241,7 @@
     this.secao(id, "Responsabilidade técnica", "<p>" + declaracao + "</p>" +
       '<div class="assin-grade"><div class="assin"><div class="assin-linha"></div><div><b>' + ph(rp.nome, "NOME DO RESPONSÁVEL TÉCNICO") + "</b></div><div>" + ph(rp.titulo, "TÍTULO") + " — " + esc(creaTxt(rp)) + "</div>" + (rp.empresa ? "<div>" + esc(rp.empresa) + (rp.cnpj ? " — CNPJ " + esc(rp.cnpj) : "") + "</div>" : "") + '<div class="assin-tit">Responsável técnico</div></div>' +
       '<div class="assin"><div class="assin-linha"></div><div><b>' + ph(ca.nome || c.ob.contratante || c.ob.proprietario, "NOME DO CONTRATANTE") + "</b></div>" + (cargoAssin(c, ca) ? "<div>" + esc(cargoAssin(c, ca)) + "</div>" : "") + (ca.empresa ? "<div>" + esc(ca.empresa) + "</div>" : "") + '<div class="assin-tit">Contratante</div></div></div>' +
-      '<p style="text-align:center">' + ph(c.op.local, "LOCAL") + ", " + esc(c.data) + ".</p>");
+      '<p style="text-align:center">' + (c.op.local ? esc(c.op.local) + ", " : "") + esc(c.data) + ".</p>");
   };
 
   /* ================================================================ CONTEXTO */
@@ -251,14 +253,15 @@
     ambiente: /^planta-(af|es)|esquema|detalhes/ };
   function contexto(en, op) {
     op = op || {};
-    var r = obj(en.resultado), k = en.clima && typeof en.clima === "object" && Array.isArray(en.clima.ambientes) ? en.clima : null;
+    var TD = dep("HidTextoDoc", "./hidtextodoc.js");
+    var r = TD ? TD.preparar(obj(en.resultado)) : obj(en.resultado), k = en.clima && typeof en.clima === "object" && Array.isArray(en.clima.ambientes) ? en.clima : null;
     var ob = obj(op.obra), rp = obj(op.responsavel), dc = obj(op.documento);
     var revs = objs(op.revisoes); if (!revs.length) revs = [{ rev: dc.revisao || "R00", data: dataTxt(dc.data), descricao: "Emissão inicial" }];
     var HM = dep("HidManual", "./hidmanual.js"), presentes = HM ? HM.presentes(r, { clima: !!k }).slice() : [];
     /* gás GLP: o manual de base não o conhece; o memorial de cálculo traz o sistema, então os dois documentos também falam dele (F8) */
     if (obj(obj(r.sistemas).gas).trechos && presentes.indexOf("gas") < 0) { var ic = presentes.indexOf("climatizacao"); presentes.splice(ic < 0 ? presentes.length : ic, 0, "gas"); }
     var portal = txt(obj(en.portal).url).trim();
-    return { r: r, k: k, op: op, ob: ob, rp: rp, num: txt(dc.numero), rev: dc.revisao || "R00", data: dataTxt(dc.data), revs: revs, obraNome: ob.nome ? txt(ob.nome) : "[OBRA]",
+    return { rotula: TD ? TD.trocador(TD.mapaIds(r, obj(en.nomesAmbientes))) : null, r: r, k: k, op: op, ob: ob, rp: rp, num: txt(dc.numero), rev: dc.revisao || "R00", data: dataTxt(dc.data), revs: revs, obraNome: ob.nome ? txt(ob.nome) : "[OBRA]",
              sis: presentes, extras: objs(en.secoesExtras), pecas: objs(en.pecas), icones: obj(en.icones), pranchas: objs(en.pranchas), arqPranchas: txt(en.arquivoPranchas) || "projeto-hidrossanitario.pdf",
              nomesAmb: obj(en.nomesAmbientes), peso: en.peso && en.peso.total ? en.peso : null,   /* HidPeso.modelo do desenho atual */
              portal: /^https:\/\/\S+$/i.test(portal) ? portal : "", sit: situacao(r, k), HM: HM, PC: dep("HidPecas", "./hidpecas.js"), CAT: dep("HidCatalogo", "./hidcatalogo.js") };
@@ -274,7 +277,7 @@
   function folhasDo(c, k) { var re = FOLHA_SIS[k]; return re ? c.pranchas.filter(function (f) { return re.test(txt(f.id)) || (k === "gas" && re.test(txt(f.titulo))); }) : []; }
   /* a ficha técnica da peça no catálogo do fabricante: URL + página (fragmento #page do PDF) */
   function linksFicha(c, D, l, onde) {
-    var fc = l.ficha && c.PC ? c.PC.ficha(l.ficha) : null, fabs = fc ? objs(obj(fc.comercial).fabricante) : [], out = [];
+    var fc = l.ficha && c.PC ? c.PC.ficha(l.ficha) : null, fabs = arr(l.referencias).length ? objs(l.referencias) : (fc ? objs(obj(fc.comercial).fabricante) : []), out = [];
     fabs.forEach(function (x) {
       var it = c.CAT && c.CAT.porCodigo ? c.CAT.porCodigo(x.fabricante, x.codigo) : null, f = it && it.fonte ? it.fonte : null;
       if (f && f.url) { var pg = f.pagina || x.pagina; out.push(D.L.ext(f.url + (pg ? "#page=" + pg : ""), x.fabricante + " " + x.codigo + (pg ? ", p. " + pg : ""), onde)); }
@@ -286,10 +289,20 @@
     return src && /^data:image\//.test(src) ? '<img class="peca-ico" src="' + esc(src) + '" alt="' + esc(l.descricao) + '">' : '<span class="nota">sem ícone</span>';
   }
   function qtdTxt(l) { return fin(l.quantidade) ? br(l.quantidade, l.unidade === "m" ? CASAS_M : 0) + " " + esc(l.unidade || "") : "—"; }
+  /* a mesma peça em 3 aplicações do SINAPI é UMA peça no documento (a planilha de material continua separada) */
+  function agrupa(c, linhas) { return c.PC && c.PC.agrupar ? c.PC.agrupar(linhas) : linhas; }
+  /* o catálogo que não imprime a norma do produto é UMA pendência com a lista das peças, não uma por peça (eram 11 linhas iguais) */
+  function pendNorma(D, l) {
+    var m = l.normaPendente ? "o catálogo do fabricante não imprime a norma do produto" : "peça sem ficha técnica no catálogo nativo", x = D.pend.filter(function (p) { return p.normaDe && p.motivo === m; })[0], n = txt(l.descricao);
+    if (!x) { x = { texto: "", motivo: m, normaDe: [] }; D.pend.push(x); }
+    if (x.normaDe.indexOf(n) < 0) x.normaDe.push(n);
+    x.texto = "Norma do produto a pedir ao fornecedor (" + x.normaDe.length + " peça" + (x.normaDe.length === 1 ? "" : "s") + "): " + x.normaDe.join("; ");
+  }
   function tabelaMaterial(c, D, linhas, legenda, onde, comLink) {
+    linhas = agrupa(c, linhas);
     return D.tab(legenda, ["Peça", "Descrição", { t: "Qtd.", c: "n" }, "Código do fabricante", "Norma do produto", "Ficha técnica"],
       linhas.map(function (l) {
-        if (!l.norma) D.pendencia("Norma do produto: " + txt(l.descricao), l.normaPendente ? "o catálogo do fabricante não imprime a norma do produto" : "peça sem ficha técnica no catálogo nativo");
+        if (!l.norma) pendNorma(D, l);
         return trw([td(iconeImg(c, l), "ico"), td("<b>" + esc(l.descricao) + "</b>" + (l.produto ? "<br><span class=\"nota\">" + esc(l.produto) + "</span>" : "")), td(qtdTxt(l), "n"),
           td(arr(l.fabricante).length ? arr(l.fabricante).map(esc).join("<br>") : "—"), td(l.norma ? esc(l.norma) : '<span class="pend">não consta no catálogo</span>'),
           td(comLink !== false ? (linksFicha(c, D, l, onde) || "—") : "—")]);
@@ -315,7 +328,7 @@
     var M = dep("HidMemorial", "./hidmemorial.js");
     if (!M || !M.gerar) return { ok: false, motivo: "o módulo do memorial (js/hidmemorial.js) não carregou", html: "" };
     var op = {}; Object.keys(c.op).forEach(function (k) { op[k] = c.op[k]; });
-    op.clima = c.k; op.materiais = c.pecas; op.icones = c.icones; op.links = op.links || dep("HidDocLinks", "./hiddoclinks.js");
+    op.nomesAmbientes = c.nomesAmb; op.clima = c.k; op.materiais = c.pecas; op.icones = c.icones; op.links = op.links || dep("HidDocLinks", "./hiddoclinks.js");
     var g = M.gerar(c.r, op);
     if (!g || !g.ok) return { ok: false, motivo: (g && g.motivo) || "não foi possível gerar", html: "" };
     var ver = verificarLinks(g.html);
@@ -437,7 +450,7 @@
     D.secao("dsc-objeto", "Objeto e documentos do projeto",
       "<p>Este memorial descreve os sistemas de instalações da obra <b>" + ph(c.ob.nome, "OBRA") + "</b> e especifica, por desempenho, os materiais e as peças a fornecer e instalar. Os diâmetros, as vazões e as verificações estão no memorial de cálculo; o traçado, nas pranchas; a execução e os testes, no manual de execução e uso.</p>" +
       D.tab("Documentos do projeto", ["Documento", "Conteúdo"], [
-        trw([td("Memorial de cálculo " + esc(c.num) + " " + esc(c.rev)), td("Dimensionamento, verificações, decisões automáticas e pendências")]),
+        trw([td("Memorial de cálculo " + esc(c.num || "MC-HID") + " " + esc(c.rev)), td("Dimensionamento, verificações, decisões automáticas e pendências")]),
         trw([td("Pranchas (" + c.pranchas.length + " folha(s))"), td(c.pranchas.length ? c.pranchas.map(function (f) { return esc(f.numero) + " — " + esc(f.titulo); }).join("<br>") : '<span class="pend">pranchas não geradas nesta emissão</span>')]),
         trw([td("Manual de execução e uso"), td("Sequência, material, ferramentas, testes, checklists, uso e manutenção")])
       ], { classe: "compacta" }));
@@ -445,11 +458,11 @@
       "<p>Os produtos são especificados <b>por desempenho</b>: para cada componente, o requisito exigido (material, diâmetro, pressão de serviço e demais características que o cálculo usou), a norma do produto e um produto de referência com o código do fabricante. Pode ser empregado produto de outro fabricante, desde que o fornecedor declare atender à mesma norma e ao mesmo desempenho; a troca é registrada e aprovada pelo responsável técnico antes da compra.</p>" +
       "<p>Os coeficientes que o cálculo usou para cada peça estão no memorial de cálculo, com a fonte. A ficha técnica do produto de referência está ligada em cada linha das tabelas.</p>");
     c.sis.forEach(function (k, i) {
-      var ls = pecasDoSistema(c, k);
+      var ls = agrupa(c, pecasDoSistema(c, k));
       var h = "<h3>@@N@@.1 Descrição</h3>" + descricaoSistema(c, k) + "<h3>@@N@@.2 Especificação por desempenho</h3>";
       if (ls.length) h += D.tab("Especificação por desempenho — " + esc(nomeSis(k)), ["Peça", "Componente", "Requisito de desempenho", "Norma do produto", "Referência (código)", "Ficha técnica"],
         ls.map(function (l) {
-          if (!l.norma) D.pendencia("Norma do produto: " + txt(l.descricao), l.normaPendente ? "o catálogo do fabricante não imprime a norma do produto" : "peça sem ficha técnica no catálogo nativo");
+          if (!l.norma) pendNorma(D, l);
           return trw([td(iconeImg(c, l), "ico"), td("<b>" + esc(l.descricao) + "</b><br><span class=\"nota\">" + qtdTxt(l) + "</span>"), td(requisitos(l)), td(l.norma ? esc(l.norma) : '<span class="pend">não consta no catálogo</span>'),
             td(arr(l.fabricante).length ? arr(l.fabricante).map(esc).join("<br>") : "—"), td(linksFicha(c, D, l, "descritivo: " + txt(l.descricao)) || "—")]);
         }), { classe: "compacta" });
@@ -533,7 +546,7 @@
     var linhas = [];
     etapas.forEach(function (e) {
       e.itens.forEach(function (it, j) {
-        linhas.push(trw([td(j === 0 ? "<b>" + esc(e.nome) + "</b>" : ""), td(esc(it)), td("☐ Sim&nbsp; ☐ Não", "caixa-sel"), td("", "ass"), td("", "dt")]));
+        linhas.push(trw([td(j === 0 ? "<b>" + esc(e.nome) + "</b>" : ""), td(esc(String(it).replace(/^☐\s*/, ""))), td("☐ Sim&nbsp; ☐ Não", "caixa-sel"), td("", "ass"), td("", "dt")]));
       });
     });
     return D.tab(legenda, ["Etapa", "Item verificado", "Conforme", "Responsável (nome e assinatura)", "Data"], linhas, { classe: "chk compacta" });

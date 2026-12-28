@@ -40,6 +40,8 @@
   /* 15/11/2026 (projeto real, DN 100 a "1%" acusado): a inclinação sai de cotas em 4 casas (0,1 mm) e um trecho curto dá 0,995% — o BimInst já arredonda a 1 casa (meio passo = 0,05); o cálculo
      reprovava o que o desenho aceita. Tolerância de arredondamento de 0,05 ponto percentual, nunca folga de projeto. */
   var TOL_DECL_PCT = 0.05;   // hid:ok arredondamento da inclinação (pontos percentuais), não é valor de norma
+  /* a declividade sai com a casa da tolerância: "0,99 % ≥ 1 %" impresso como atendido parece erro de conta */
+  function f1(v) { return v == null ? "—" : String(Math.round(v * 10) / 10).replace(".", ","); }   // hid:ok casa decimal do texto
   function f2(v) { return v == null ? "—" : String(Math.round(v * 100) / 100).replace(".", ","); }
 
   /* família → aparelho (o mesmo nome das tabelas do CONTRATO §1.1) */
@@ -447,7 +449,7 @@
           else {
             var dmin = num(lin.declividade_pct, 0), d0 = e.inclinacao == null ? 0 : e.inclinacao, okD = d0 >= dmin - TOL_DECL_PCT - EPS;
             r.declMin = dmin;
-            verif(e.trecho, "declividade mínima", d0, dmin, "%", d0 > 0 ? dmin / d0 : null, okD, ["i = " + f2(d0) + "% ≥ " + f2(dmin) + "% (DN " + dnRef + ")"], Nn.fonte("es.declividade_minima"));
+            verif(e.trecho, "declividade mínima", d0, dmin, "%", d0 > 0 ? dmin / d0 : null, okD, ["i = " + f1(d0) + "% " + (okD ? "≥" : "<") + " " + f1(dmin) + "% (DN " + dnRef + ")"], Nn.fonte("es.declividade_minima"));
             if (!okD) {
               var a = e.de === e.a ? e.pa : e.pb, b = e.de === e.a ? e.pb : e.pa, Lh = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)), yN = a.y - dmin / 100 * Lh;
               r.reprovado = true;

@@ -52,7 +52,7 @@
   var VISTAS = ["SE", "SO", "NE", "NO"];
   var PARTES = ["cam", "crop", "oculto", "vp", "rot", "moldura", "titulos"];
   /* ⚠ kMin/kMax 0,2–5 (eram 0,3–3) desde 17/12/2026: a ESCALA escolhida por vista vira o fator da viewport (1:50 → 1:25 = 200 %); 1:100 → 1:20 pede 500 % e 1:25 → 1:125 pede 20 % */
-  var K = { kMin: 0.2, kMax: 5, dMax: 2000, azMax: 360, moldMin: 10, minTinta: 3, minTraco: 15, minTextos: 2, margemCol: 5, tolCelula: 2, tolMold: 0.01, snap: 1.5, passo: 0.5 };   /* moldMin/snap/passo: mm de papel (lado mínimo da moldura, imã nas bordas do bloco, passo do arrasto) */   /* limites do que a tela aceita (viewport 20 %–500 %, deslocamento até 2 m de papel) */
+  var K = { kMin: 0.2, kMax: 5, dMax: 2000, azMax: 360, moldMin: 10, minTinta: 3, minTraco: 15, minTextos: 2, margemCol: 5, tolCelula: 2, tolMold: 0.01, snap: 1.5, passo: 0.5, cel: 3, celMin: 4, tolAnc: 2 };   /* moldMin/snap/passo: mm de papel (lado mínimo da moldura, imã nas bordas do bloco, passo do arrasto) */   /* limites do que a tela aceita (viewport 20 %–500 %, deslocamento até 2 m de papel) */
 
   function vazio() { return { versao: 1, vistas: {} }; }
 
@@ -85,7 +85,11 @@
     if (!c || typeof c !== "object") return null;
     var dx = Math.max(-K.dMax, Math.min(K.dMax, num(c.dx, 0))), dy = Math.max(-K.dMax, Math.min(K.dMax, num(c.dy, 0))), k = Math.max(K.kMin, Math.min(K.kMax, num(c.k, 1)));
     dx = arred(dx, 2); dy = arred(dy, 2); k = arred(k, 3);
-    return dx === 0 && dy === 0 && k === 1 ? null : { dx: dx, dy: dy, k: k };
+    if (dx === 0 && dy === 0 && k === 1) return null;
+    var o = { dx: dx, dy: dy, k: k };
+    /* em = a moldura AUTOMÁTICA [x, y, w, h] da vista quando a pessoa a soltou ali: é o que diz se o deslocamento ainda vale para o arranjo de agora */
+    if (c.em && c.em.length === 4 && [0, 1, 2, 3].every(function (i) { return fin(+c.em[i]); })) o.em = [0, 1, 2, 3].map(function (i) { return arred(+c.em[i], 2); });
+    return o;
   }
   function normRot(c) {
     if (!c || typeof c !== "object") return null;
@@ -386,13 +390,143 @@
       return { id: p.id, x: bl.x + vp.dx + vp.k * (cx0.x0 + p.dx - bl.x), y: bl.y + vp.dy + vp.k * (cx0.y0 + p.dy - bl.y), w: (cx0.x1 - cx0.x0) * esc, h: (cx0.y1 - cx0.y0) * esc, k: vp.k };
     });
   }
-  function aplicarSvg(svg, aj) {
-    var s = txt(svg), A = normalizar(aj), blocos = acharBlocos(s), mudou = false;
+  /* ------------------------------------------------------------ VISTA NÃO COBRE VISTA (28/12/2026, pedido 241)
+     O arrasto da vista é guardado em mm de papel sobre a posição AUTOMÁTICA. Quando o arranjo muda (versão nova, caixa d'água mexida), o mesmo deslocamento jogava o corte do banheiro em cima
+     do corte da caixa e a folha saía ilegível. Vale o que a pessoa VIU: deslocamento dado com a vista neste mesmo lugar automático (vp.em) é aplicado e, se cruzar, só avisa. O que foi
+     dado em outro arranjo (ou antes de guardarmos o lugar) e cruza o desenho de outra vista NÃO é aplicado (continua guardado).
+     A conta é pela TINTA (células de K.cel mm com traço, texto ou preenchimento), não pela moldura: encostar a vista no canto em branco de outra continua valendo. */
+  function tintaDaVista(xml) {
+    var s = txt(xml), C = K.cel, cel = {}, caixa = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 }, clips = {}, m;
+    var reC = /<clipPath id="([^"]*)">\s*<rect\b([^>]*)>\s*<\/clipPath>/g;
+    while ((m = reC.exec(s))) { var ac = atributos("<rect " + m[2] + ">"); clips[m[1]] = { x0: num(ac.x, 0), y0: num(ac.y, 0), x1: num(ac.x, 0) + num(ac.width, 0), y1: num(ac.y, 0) + num(ac.height, 0) }; }
+    s = s.replace(/<(clipPath|defs)\b[\s\S]*?<\/\1>/g, "");
+    var re = /<g\b[^>]*>|<\/g>|<(line|text|circle|rect|polyline|polygon|path|ellipse|image)\b[^>]*>([^<]*)/g, pilha = [{ k: 1, tx: 0, ty: 0, c: null }];
+    while ((m = re.exec(s))) {
+      var tag = m[0], P = pilha[pilha.length - 1];
+      if (tag.slice(0, 2) === "</") { if (pilha.length > 1) pilha.pop(); continue; }
+      if (tag.slice(0, 2) === "<g") {
+        if (/\/>$/.test(tag)) continue;
+        var ag = atributos(tag), M = { k: P.k, tx: P.tx, ty: P.ty, c: P.c, some: P.some || ag.display === "none" }, op, ro = /(translate|scale)\(([^)]*)\)/g;
+        while ((op = ro.exec(ag.transform || ""))) { var nn = op[2].split(/[\s,]+/).map(Number); if (op[1] === "translate") { M.tx += M.k * (nn[0] || 0); M.ty += M.k * (nn[1] || 0); } else M.k *= (nn[0] || 1); }
+        var cp = /url\(#([^)]*)\)/.exec(ag["clip-path"] || ""), cr = cp && clips[cp[1]];
+        if (cr) M.c = { x0: M.tx + M.k * cr.x0, y0: M.ty + M.k * cr.y0, x1: M.tx + M.k * cr.x1, y1: M.ty + M.k * cr.y1 };
+        pilha.push(M); continue;
+      }
+      var a = atributos(tag);
+      if (P.some || a.display === "none") continue;
+      tintaDoElemento(m[1], a, m[2] || "", P, C, cel, caixa);
+    }
+    return { cel: cel, caixa: caixa.x1 >= caixa.x0 ? caixa : null };
+  }
+  function tintaDoElemento(tag, a, conteudo, P, C, cel, caixa) {
+    var rot = /rotate\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+)[\s,]+(-?[\d.]+))?/.exec(a.transform || ""), tr = /translate\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?/.exec(a.transform || "");
+    var cheio = a.fill != null && a.fill !== "none" && !/^(#fff(fff)?|white)$/i.test(a.fill), traco = a.stroke != null && a.stroke !== "none";
+    function ponto(x, y) {
+      if (rot) { var g = +rot[1] * Math.PI / 180, cx = +(rot[2] || 0), cy = +(rot[3] || 0), dx = x - cx, dy = y - cy; x = cx + dx * Math.cos(g) - dy * Math.sin(g); y = cy + dx * Math.sin(g) + dy * Math.cos(g); }
+      if (tr) { x += +tr[1]; y += +(tr[2] || 0); }
+      return [P.tx + P.k * x, P.ty + P.k * y];
+    }
+    function marca(q) {
+      var x = q[0], y = q[1], c = P.c;
+      if (!isFinite(x) || !isFinite(y) || (c && (x < c.x0 || x > c.x1 || y < c.y0 || y > c.y1))) return;
+      cel[Math.floor(x / C) + ":" + Math.floor(y / C)] = 1;
+      if (x < caixa.x0) caixa.x0 = x; if (x > caixa.x1) caixa.x1 = x; if (y < caixa.y0) caixa.y0 = y; if (y > caixa.y1) caixa.y1 = y;
+    }
+    function seg(p, q) { var d = Math.sqrt((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1])), n = Math.max(1, Math.ceil(d / (C / 2))); for (var i = 0; i <= n; i++) marca([p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n]); }
+    function linha(L) { for (var i = 0; i + 1 < L.length; i++) seg(ponto(L[i][0], L[i][1]), ponto(L[i + 1][0], L[i + 1][1])); }
+    function area(x0, y0, x1, y1) { var n = Math.max(1, Math.ceil((y1 - y0) * P.k / (C / 2))); for (var i = 0; i <= n; i++) { var y = y0 + (y1 - y0) * i / n; seg(ponto(x0, y), ponto(x1, y)); } }
+    var x = num(a.x, 0), y = num(a.y, 0), w, h, L = [], i;
+    if (tag === "line") linha([[num(a.x1, 0), num(a.y1, 0)], [num(a.x2, 0), num(a.y2, 0)]]);
+    else if (tag === "text") {
+      if (!conteudo.replace(/\s/g, "")) return;
+      var fs = num(a["font-size"], 2.5); w = larguraTxt(conteudo, fs, /bold|[6-9]00/.test(a["font-weight"] || "")); var x0 = a["text-anchor"] === "middle" ? x - w / 2 : (a["text-anchor"] === "end" ? x - w : x);
+      area(x0, y - fs * 0.72, x0 + w, y);
+    } else if (tag === "rect" || tag === "image") {
+      w = num(a.width, 0); h = num(a.height, 0);
+      if (tag === "image" || cheio) area(x, y, x + w, y + h); else if (traco) linha([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]);
+    } else if (tag === "circle" || tag === "ellipse") {
+      var cx = num(a.cx, 0), cy = num(a.cy, 0), rx = num(a.r != null ? a.r : a.rx, 0), ry = num(a.r != null ? a.r : a.ry, 0);
+      if (!cheio && !traco) return;
+      for (i = 0; i <= 24; i++) L.push([cx + rx * Math.cos(i * Math.PI / 12), cy + ry * Math.sin(i * Math.PI / 12)]);
+      linha(L); if (cheio) area(cx - rx * 0.7, cy - ry * 0.7, cx + rx * 0.7, cy + ry * 0.7);
+    } else if (cheio || traco) {
+      if (tag === "path") caminhos(a.d || "").forEach(linha);
+      else { var nums = (a.points || "").match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []; for (i = 0; i + 1 < nums.length; i += 2) L.push([+nums[i], +nums[i + 1]]); if (tag === "polygon" && L.length) L.push(L[0]); linha(L); }
+    }
+  }
+  /* os vértices de cada trecho contínuo de um path (curva e arco pelo ponto final: o que importa aqui é por onde o desenho passa) */
+  function caminhos(d) {
+    var re = /([MLHVCSQTAZ])([^MLHVCSQTAZ]*)/gi, m, out = [], L = null, x = 0, y = 0, ix = 0, iy = 0, PASSO = { M: 2, L: 2, T: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, A: 7 };
+    while ((m = re.exec(d))) {
+      var c = m[1].toUpperCase(), rel = m[1] !== c, ns = (m[2].match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number), p = PASSO[c];
+      if (c === "Z") { if (L) L.push([ix, iy]); x = ix; y = iy; continue; }
+      for (var i = 0; p && i + p <= ns.length; i += p) {
+        if (c === "H") x = rel ? x + ns[i] : ns[i];
+        else if (c === "V") y = rel ? y + ns[i] : ns[i];
+        else { x = rel ? x + ns[i + p - 2] : ns[i + p - 2]; y = rel ? y + ns[i + p - 1] : ns[i + p - 1]; }
+        if (c === "M" && i === 0) { L = [[x, y]]; out.push(L); ix = x; iy = y; } else if (L) L.push([x, y]);
+      }
+    }
+    return out;
+  }
+  function emComum(a, b) { var n = 0, k; for (k in a) if (b[k]) n++; return n; }
+  /* o nome que a folha mostra para a vista (o maior texto do bloco): é por ele que o aviso a chama */
+  function nomeDaVista(corpo, chave) {
+    var tx = textosDe(corpo).filter(function (t) { return t.texto.replace(/[\d\s:.]/g, "").length > 2; }).sort(function (p, q) { return q.tam - p.tam || q.texto.length - p.texto.length; });
+    return tx.length ? tx[0].texto : chave;
+  }
+  function mesmoLugar(b, vp) { var e = vp && vp.em; return !!e && [b.x, b.y, b.w, b.h].every(function (v, i) { return Math.abs(v - e[i]) <= K.tolAnc; }); }
+  /* o ajuste SEM os deslocamentos/tamanhos velhos que fariam uma vista cobrir a outra → { aj, recusados: [{ chave, nome, com }], cruzando: [o que a pessoa pôs por cima e continua lá] }.
+     svg = a folha automática (svgBase) */
+  var MEMO = null;   /* a tela pede a mesma folha com o mesmo ajuste várias vezes por repintura (desenho, caixas clicáveis, painel) */
+  function semSobreposicao(svg, aj) {
+    var s = txt(svg), A = normalizar(aj), chaveA = JSON.stringify(A);
+    if (MEMO && MEMO.s === s && MEMO.a === chaveA) return clone(MEMO.r);
+    var r = calcSemSobreposicao(s, A); MEMO = { s: s, a: chaveA, r: clone(r) }; return r;
+  }
+  function calcSemSobreposicao(s, A) {
+    var recusados = [], cruzando = [], blocos = acharBlocos(s);
+    if (!blocos.some(function (b) { return A.vistas[b.chave] && A.vistas[b.chave].vp; })) return { aj: A, recusados: recusados, cruzando: cruzando };
+    function nome(i) { return nomeDaVista(s.slice(blocos[i].corpoIni, blocos[i].corpoFim), blocos[i].chave); }
+    function cruza(i, j) { return i !== j && emComum(fin[i], fin[j]) >= K.celMin && emComum(auto[i], auto[j]) < K.celMin; }
+    var auto = blocos.map(function (b) { return tintaDaVista(s.slice(b.ini, b.fim)).cel; });
+    function final(b) { var v = A.vistas[b.chave], x = v ? vistaAjustada(s, b, v, 0) : null; return tintaDaVista(x ? x + "</g>" : s.slice(b.ini, b.fim)).cel; }
+    var fin = blocos.map(final), achou = true;
+    while (achou) {
+      achou = false;
+      for (var i = 0; i < blocos.length && !achou; i++) {
+        var v = A.vistas[blocos[i].chave]; if (!v || !v.vp || mesmoLugar(blocos[i], v.vp)) continue;
+        for (var j = 0; j < blocos.length && !achou; j++) {
+          if (!cruza(i, j)) continue;
+          recusados.push({ chave: blocos[i].chave, nome: nome(i), com: nome(j) });
+          delete v.vp; if (!Object.keys(v).length) delete A.vistas[blocos[i].chave];
+          fin[i] = final(blocos[i]); achou = true;
+        }
+      }
+    }
+    blocos.forEach(function (b, i) {
+      var v = A.vistas[b.chave]; if (!v || !v.vp) return;
+      for (var j = 0; j < blocos.length; j++) if (cruza(i, j)) { cruzando.push({ chave: b.chave, nome: nome(i), com: nome(j) }); return; }
+    });
+    return { aj: A, recusados: recusados, cruzando: cruzando };
+  }
+
+  function aplicarSvg(svg, aj, recusados, cruzando) {
+    var s = txt(svg), S0 = semSobreposicao(s, aj), A = S0.aj, blocos = acharBlocos(s), mudou = false;
+    if (recusados) S0.recusados.forEach(function (r) { recusados.push(r); });
+    if (cruzando) S0.cruzando.forEach(function (r) { cruzando.push(r); });
     if (!Object.keys(A.vistas).length || !blocos.length) return s;
     for (var i = blocos.length - 1; i >= 0; i--) {
       var b = blocos[i], v = A.vistas[b.chave]; if (!v) continue;
+      var novo = vistaAjustada(s, b, v, i); if (novo == null) continue;
+      s = s.slice(0, b.ini) + novo + s.slice(b.corpoFim); mudou = true;
+    }
+    return mudou ? s : s;
+  }
+  /* a abertura + o corpo do bloco b com o ajuste v (sem o </g> que fecha); null = o ajuste não muda nada */
+  function vistaAjustada(s, b, v, i) {
       /* moldura que não recorta nada (igual/maior que o bloco) e sem outra parte = vista automática: o SVG sai byte a byte igual */
-      if (Object.keys(v).length === 1 && v.moldura && !moldoEfetivo(b, v.moldura)) continue;
+      if (Object.keys(v).length === 1 && v.moldura && !moldoEfetivo(b, v.moldura)) return null;
       var corpo = s.slice(b.corpoIni, b.corpoFim), abertura = b.abertura;
       if (v.rot) corpo = moverRotulos(corpo, v.rot).corpo;
       if (v.oculto && v.oculto.camadas.length) corpo = ocultarCamadas(corpo, v.oculto.camadas);
@@ -422,9 +556,7 @@
         } else corpo += tituloG;
       }
       if (abertura.indexOf('data-aj="') < 0) abertura = abertura.replace(/>$/, ' data-aj="1">');
-      s = s.slice(0, b.ini) + abertura + corpo + s.slice(b.corpoFim); mudou = true;
-    }
-    return mudou ? s : s;
+      return abertura + corpo;
   }
 
   /* ------------------------------------------------------------ MOLDURA (caixa recortada da vista, escala intacta) */
@@ -466,8 +598,8 @@
 
   /* hid:geometria-fim */
   var HidPranchasEdit = { VERSAO: 1, K: K, PARTES: PARTES, VISTAS: VISTAS, vazio: vazio, normalizar: normalizar, ler: ler, gravar: gravar, chaveObra: chaveObra, ajusteDe: ajusteDe, definir: definir, voltarAutomatico: voltarAutomatico,
-    rasterMuda: rasterMuda, moldoEfetivo: moldoEfetivo, retanguloVista: retanguloVista, moverBorda: moverBorda, titulosDoBloco: titulosDoBloco, azDeCamera: azDeCamera, anguloDe: anguloDe, quadranteDe: quadranteDe, aplicarSvg: aplicarSvg, blocosDoSvg: blocosDoSvg, chaveVista: chaveVista, chaveIso: chaveIso, chaveBloco: chaveBloco, slug: slug,
-    _int: { celulasDosTitulos: celulasDosTitulos, acharBlocos: acharBlocos, textosDe: textosDe, caixaTitulo: caixaTitulo, tintaNaCelula: tintaNaCelula, titulosDoBloco: titulosDoBloco, tirarTitulos: tirarTitulos, camadasDe: camadasDe, moverRotulos: moverRotulos, ocultarCamadas: ocultarCamadas, atributos: atributos } };
+    rasterMuda: rasterMuda, moldoEfetivo: moldoEfetivo, retanguloVista: retanguloVista, moverBorda: moverBorda, titulosDoBloco: titulosDoBloco, azDeCamera: azDeCamera, anguloDe: anguloDe, quadranteDe: quadranteDe, aplicarSvg: aplicarSvg, semSobreposicao: semSobreposicao, blocosDoSvg: blocosDoSvg, chaveVista: chaveVista, chaveIso: chaveIso, chaveBloco: chaveBloco, slug: slug,
+    _int: { tintaDaVista: tintaDaVista, emComum: emComum, celulasDosTitulos: celulasDosTitulos, acharBlocos: acharBlocos, textosDe: textosDe, caixaTitulo: caixaTitulo, tintaNaCelula: tintaNaCelula, titulosDoBloco: titulosDoBloco, tirarTitulos: tirarTitulos, camadasDe: camadasDe, moverRotulos: moverRotulos, ocultarCamadas: ocultarCamadas, atributos: atributos } };
   global.HidPranchasEdit = HidPranchasEdit;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasEdit;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

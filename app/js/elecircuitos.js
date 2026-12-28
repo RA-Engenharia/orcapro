@@ -798,6 +798,21 @@
     if (!(C.alimentadorComprimento.alterado || C.alimentadorComprimento.informado) && guardado && guardado.alimentador && guardado.alimentador.informado && Number(guardado.alimentador.comprimento) > 0) {
       alim.comprimento = Number(guardado.alimentador.comprimento); alim.provisorio = false; alim.informadoNoProjeto = true;
     }
+    /* o PADRÃO DE ENTRADA no modelo (js/elepadrao.js, 28/12/2026): o alimentador é medido dele ao quadro. Vale, nesta ordem: o informado nos critérios; o informado
+       que o quadro gravou JÁ COM o padrão no modelo (comPadrao: a pessoa viu a medida e preferiu outra); a medida do modelo; o provisório.
+       ⚠ o informado ANTES de haver padrão no modelo cede para a medida: era o palpite de quando não havia o que medir */
+    var EP = dep("ElePadrao", "./elepadrao.js"), padr = EP ? EP.medir({ estado: est, quadro: qd, avaliarFam: aval }) : null;
+    if (padr) {
+      var digitado = !!(C.alimentadorComprimento.alterado || C.alimentadorComprimento.informado), antes = alim.informadoNoProjeto && !guardado.alimentador.comPadrao, vale = digitado || (alim.informadoNoProjeto && !antes), velho = alim.comprimento;
+      alim.padrao = padr; alim.tracado = padr.tracado; alim.semDuto = padr.semDuto; alim.trechos = padr.estimado ? [] : padr.trechos; alim.pedacos = padr.pedacos;
+      if (!vale) { alim.comprimento = padr.comprimento; alim.provisorio = false; alim.origem = "modelo"; delete alim.informadoNoProjeto; }
+      if (vale && Math.abs(velho - padr.comprimento) > Math.max(0.5, 0.05 * padr.comprimento)) avisos.push("Alimentador: vale o comprimento informado (" + f2(velho) + " m); do padrão de entrada ao quadro o modelo mede " + f2(padr.comprimento) + " m. Para seguir o modelo, informe esse valor em Critérios dos circuitos.");
+      if (antes && Math.abs(velho - padr.comprimento) > 0.05) avisos.push("Alimentador: os " + f2(velho) + " m informados antes deram lugar à medida do modelo, do padrão de entrada ao quadro (" + f2(padr.comprimento) + " m).");
+      if (!vale && padr.estimado) avisos.push("Alimentador com " + f2(padr.comprimento) + " m ESTIMADOS em L do padrão de entrada ao quadro: puxe o eletroduto da saída do padrão até o quadro para medir pelo caminho.");
+      if (padr.trechos.length && dem.entrada && padr.dns[0] < dem.entrada.eletrodutoPVC_mm) avisos.push("Eletroduto do alimentador no modelo com DN " + padr.dns[0] + ": a faixa " + dem.entrada.faixa + " da ND-5.1 usa DN " + dem.entrada.eletrodutoPVC_mm + ". Confira o diâmetro.");
+      if (padr.quantos > 1) avisos.push("Há " + padr.quantos + " padrões de entrada no modelo: o alimentador foi medido do que tem o menor caminho até o quadro.");
+    }
+    var cons = EP ? EP.conselho(dem.entrada, padr) : null; if (cons && !cons.ok) pend.push({ chave: "padrao-menor", texto: cons.texto + "." });
     /* ⚠ queda no alimentador (6.2.7), em % da tensão fase-neutro, na fase mais carregada: ΔV ≤ R·L·(I_fase + I_neutro), o neutro
        com a soma VETORIAL das correntes fase-neutro (fases a 120°; a carga entre fases não passa por ele) — limite superior,
        conservador: 1 fase = 200·R·L·I/V; 3 fases equilibradas = 100; 2 fases equilibradas = 200. Integração n23 (revisão
@@ -812,7 +827,7 @@
     T.T36.secoes.forEach(function (S) { if (secA != null || inG == null) return; var izA = T.iz("B1", alim.nCarr, S); var q = kQueda * (T.r70(S) / 1000) * alim.comprimento * iMax / C.tensaoFN.valor; if (izA != null && inG <= izA * T.fatorTemperatura(C.tempAmbiente.valor) + 1e-9 && q <= C.quedaAlimentadorMax.valor + 1e-9) { secA = S; alim.iz = izA; alim.dv = r2(q); } });
     alim.secao = secA; alim.pe = secA != null ? T.secaoPE(secA) : null;
     if (secA == null && inG != null) pend.push({ texto: "Alimentador: nenhuma seção até 95 mm² atende o disjuntor geral de " + inG + " A e a queda de " + f2(C.quedaAlimentadorMax.valor) + " % em " + f2(alim.comprimento) + " m — confira a distância (Critérios dos circuitos) ou ponha o quadro mais perto do medidor." });
-    if (alim.provisorio) avisos.push("Alimentador medidor → quadro com " + f2(alim.comprimento) + " m PROVISÓRIOS (critério RA): informe a distância real em Critérios dos circuitos.");
+    if (alim.provisorio) avisos.push("Alimentador medidor → quadro com " + f2(alim.comprimento) + " m PROVISÓRIOS (critério RA): informe a distância real em Critérios dos circuitos." + (cons && cons.texto ? " " + cons.texto + "." : ""));
     /* com a queda real do alimentador, o limite do terminal é min(4 %, 5 % − alimentador) — redimensiona */
     dimTodos(alim.dv != null ? alim.dv : C.quedaAlimentadorMax.valor);
     var drs = agruparDR(circs, C, geral.In);
@@ -855,7 +870,9 @@
       drs: drs.map(function (g) { return { id: g.id, In: g.In, polos: g.polos, fases: g.fases, circuitos: g.circuitos.slice() }; }),
       /* sem resposta sobre o SPDA o projeto gravado fica como antes (rodar de novo não cria operação nenhuma) */
       dps: !dps.exigido ? null : (classeI ? { quantidade: dps.quantidade, uc_V: dps.uc_V, iimp_kA: iimp, classe: "I" } : { quantidade: dps.quantidade, uc_V: dps.uc_V, in_kA: dps.in_kA }),
-      geral: { In: geral.In, polos: geral.polos }, alimentador: { secao: alim.secao, comprimento: alim.comprimento, informado: !alim.provisorio }, eletrodutos: atrib };
+      geral: { In: geral.In, polos: geral.polos }, alimentador: { secao: alim.secao, comprimento: alim.comprimento, informado: !alim.provisorio && alim.origem !== "modelo" }, eletrodutos: atrib };
+    /* ⚠ a medida do modelo NÃO é gravada como informada: congelaria no quadro e deixaria de acompanhar o padrão quando ele mudasse de lugar */
+    if (padr && projeto.alimentador.informado) projeto.alimentador.comPadrao = true;
     if (spda >= 0) projeto.spda = { v: spda, em: se.em };
     circs.forEach(function (c) { if (c.dim.estimado) avisos.push(c.id + " (" + c.nome + "): " + c.semRota.length + " ponto(s) sem eletroduto até o quadro — comprimento e agrupamento ESTIMADOS (trace os eletrodutos)."); });
     var res0 = { ok: true, leitura: L, pontos: pontos, existe: existe, circuitos: circs, quadro: qd, fornecimento: dem, demanda: dem, fases: fs, geral: geral, alimentador: alim, drs: drs, dps: dps,
@@ -867,6 +884,8 @@
        ponto mais distante (o lado seguro) e não muda. o.caboCru = true devolve a análise sem o ajuste (só para comparação). */
     var CE = o.caboCru ? null : CEST();
     if (CE && CE.ajustar) { try { res0 = CE.ajustar(res0).A; } catch (eCE) { avisos.push("cabos (estimativa pela árvore mínima): " + (eCE && eCE.message ? eCE.message : eCE) + " — ficou um cabo do quadro a cada ponto sem eletroduto"); } }
+    /* os eletrodutos em que a pessoa trocou o cabo para 0,6/1 kV (o metro deles sai noutra composição) */
+    res0.cabo1kv = {}; arr(est.instalacoes && est.instalacoes.trechos).forEach(function (t) { if (t && t.sistema === "eletrica" && /0,6\/1/.test(String(t.cabo || ""))) res0.cabo1kv[t.id] = 1; });
     return res0;
   }
 
@@ -1019,6 +1038,7 @@
           var opP = { op: "trecho", id: idP, sistema: "eletrica", material: t0.material || "elet_corrugado", dn: dnP,
             p1: { x: r4(t0.p1.x + nx * off), y: r4(t0.p1.y), z: r4(t0.p1.z + nz * off) }, p2: { x: r4(t0.p2.x + nx * off), y: r4(t0.p2.y), z: r4(t0.p2.z + nz * off) } };
           if (t0.aplicacao) opP.aplicacao = t0.aplicacao;
+          if (t0.cabo) opP.cabo = t0.cabo;
           tr.ops.push(opP); tr.atribuicao[idP] = g.ids.slice();
         });
         divididos.push(t + " (" + e.condutores + " condutores → " + grupos.length + " eletrodutos: " + grupos.map(function (g) { return g.ids.join("+"); }).join(" | ") + ")");
@@ -1111,16 +1131,16 @@
   function cabos(A) {
     var C = A.criterios, porChave = {};
     /* fn = a função do condutor (A, B, C, N, PE, R); a cor sai do padrão (CORES). ⚠ a chave é a FUNÇÃO: com as três fases vermelhas, chavear pela cor juntava as fases */
-    function soma(S, fn, m, circ, est) { var k = S + "|" + fn, o = porChave[k] || (porChave[k] = { secao: S, funcao: fn, nome: FUNCAO_CABO[fn] ? FUNCAO_CABO[fn][0] : fn, cor: CORES[fn] || fn, metros: 0, circuitos: [], estimado: 0 }); o.metros += m; if (est) o.estimado += m; if (circ && o.circuitos.indexOf(circ) < 0) o.circuitos.push(circ); }
+    function soma(S, fn, m, circ, est, kv) { var k = S + "|" + fn, o = porChave[k] || (porChave[k] = { secao: S, funcao: fn, nome: FUNCAO_CABO[fn] ? FUNCAO_CABO[fn][0] : fn, cor: CORES[fn] || fn, metros: 0, circuitos: [], estimado: 0, metros1kv: 0 }); o.metros += m; if (est) o.estimado += m; if (kv) o.metros1kv += m; if (circ && o.circuitos.indexOf(circ) < 0) o.circuitos.push(circ); }
     var porPedaco = {}; arr(A.grafo && A.grafo.pedacos).forEach(function (p) { porPedaco[p.trecho] = (porPedaco[p.trecho] || 0) + p.L; });
     A.circuitos.forEach(function (c) {
       var S = c.dim.secao, PE = c.dim.pe, fasesC = (c.fases || "A").split("");
       Object.keys(c.cond).forEach(function (t) {
-        var o = c.cond[t], L = porPedaco[t] || 0;
-        if (o.F) { if (o.F === 2) { soma(S, fasesC[0], L, c.id); soma(S, fasesC[1] || "B", L, c.id); } else soma(S, fasesC[0], L * o.F, c.id); }
-        if (o.N) soma(S, "N", L * o.N, c.id);
-        if (o.PE) soma(PE, "PE", L * o.PE, c.id);
-        if (o.R) soma(S, "R", L * o.R, c.id);
+        var o = c.cond[t], L = porPedaco[t] || 0, kv = !!(A.cabo1kv && A.cabo1kv[t]);
+        if (o.F) { if (o.F === 2) { soma(S, fasesC[0], L, c.id, 0, kv); soma(S, fasesC[1] || "B", L, c.id, 0, kv); } else soma(S, fasesC[0], L * o.F, c.id, 0, kv); }
+        if (o.N) soma(S, "N", L * o.N, c.id, 0, kv);
+        if (o.PE) soma(PE, "PE", L * o.PE, c.id, 0, kv);
+        if (o.R) soma(S, "R", L * o.R, c.id, 0, kv);
       });
       /* revisão 21/10/2026: o ponto SEM eletroduto até o quadro não tinha cabo nenhum no orçamento (só a sobra) — entra o
          comprimento ESTIMADO (o mesmo da queda de tensão: em L pelo teto), marcado estimado na linha */
@@ -1139,10 +1159,12 @@
     });
     var al = A.alimentador;
     if (al && al.secao) {
-      A.fases.fases.forEach(function (f) { soma(al.secao, f, al.comprimento, "alimentador"); });
-      soma(al.secao, "N", al.comprimento, "alimentador"); soma(al.pe, "PE", al.comprimento, "alimentador");
+      /* o pedaço que corre em eletroduto marcado com cabo 0,6/1 kV (A.cabo1kv) sai separado, como nos circuitos */
+      var kvA = Math.min(al.comprimento, arr(al.pedacos).reduce(function (s, q) { return s + (A.cabo1kv && A.cabo1kv[q.trecho] ? q.L : 0); }, 0)), noAlim = function (S, fn) { if (al.comprimento - kvA > 1e-9) soma(S, fn, al.comprimento - kvA, "alimentador"); if (kvA > 0) soma(S, fn, kvA, "alimentador", 0, true); };
+      A.fases.fases.forEach(function (f) { noAlim(al.secao, f); });
+      noAlim(al.secao, "N"); noAlim(al.pe, "PE");
     }
-    return Object.keys(porChave).map(function (k) { var o = porChave[k]; o.metros = r2(o.metros); o.estimado = r2(o.estimado); return o; }).sort(function (x, y) { return x.secao - y.secao || ((FUNCAO_CABO[x.funcao] || [0, 9])[1] - (FUNCAO_CABO[y.funcao] || [0, 9])[1]); });
+    return Object.keys(porChave).map(function (k) { var o = porChave[k]; o.metros = r2(o.metros); o.estimado = r2(o.estimado); o.metros1kv = r2(o.metros1kv); return o; }).sort(function (x, y) { return x.secao - y.secao || ((FUNCAO_CABO[x.funcao] || [0, 9])[1] - (FUNCAO_CABO[y.funcao] || [0, 9])[1]); });
   }
 
   /* ------------------------------------------------------------------ ORÇAMENTO (para o js/orcmodelo.js) — só o que ninguém mais orça */
@@ -1164,7 +1186,13 @@
     var DMAX = T.DISJ_MAIOR[T.DISJ_MAIOR.length - 1], RES_DISJ = [DMAX[1], DMAX[2]], RES_CABO = [T.CABO_MAIOR[95], "cabo de cobre 0,6/1 kV 95 mm²"], RES_ELD = [T.ELETRODUTO_ALIM[75], "eletroduto PVC DN 75 mm"], RES_DR = [T.SINAPI.dr[2][63], "DR bipolar 63 A 30 mA"];
     /* cabos por seção (a SINAPI não muda de código pela cor; a cor vai no rótulo) */
     var porS = {};
-    cabos(A).forEach(function (c) { var o = porS[c.secao] || (porS[c.secao] = { m: 0, cores: [], alim: 0, est: 0 }); o.m += c.metros; o.est += c.estimado || 0; o.cores.push(c.nome + " " + c.cor + " " + f1(c.metros) + " m"); if (c.circuitos.indexOf("alimentador") >= 0) o.alim = 1; });
+    var porK = {};   /* o que passa em eletroduto marcado 0,6/1 kV, por seção */
+    cabos(A).forEach(function (c) {
+      var kv = c.metros1kv || 0, m = r2(c.metros - kv);
+      if (kv > 0) { var q = porK[c.secao] || (porK[c.secao] = { m: 0, cores: [] }); q.m += kv; q.cores.push(c.nome + " " + c.cor + " " + f1(kv) + " m"); }
+      if (!(m > 0)) return;
+      var o = porS[c.secao] || (porS[c.secao] = { m: 0, cores: [], alim: 0, est: 0 }); o.m += m; o.est += c.estimado || 0; o.cores.push(c.nome + " " + c.cor + " " + f1(m) + " m"); if (c.circuitos.indexOf("alimentador") >= 0) o.alim = 1;
+    });
     Object.keys(porS).sort(function (a, b) { return a - b; }).forEach(function (S) {
       var o = porS[S], cod = T.SINAPI.cabo[S], codM = cod ? null : T.CABO_MAIOR[S], obs = [];
       if (o.alim && A.alimentador.provisorio) obs.push("inclui o alimentador com comprimento PROVISÓRIO (" + f2(A.alimentador.comprimento) + " m) — confira");
@@ -1172,6 +1200,10 @@
       if (codM) obs.push("provisório — cotar com o fornecedor: a SINAPI MG 06/2026 não tem o cabo 450/750 V de " + String(S).replace(".", ",") + " mm²; orçado pelo de maior preço da seção (" + codM + ", 0,6/1 kV)");
       linha("ele-cabo-" + S, "Cabo de cobre flexível " + (codM ? "0,6/1 kV " : "450/750 V ") + String(S).replace(".", ",") + " mm² (" + o.cores.join(" · ") + ")", "m", o.m, cod || codM, "cabo de " + S + " mm² sem composição SINAPI MG 06/2026",
         obs.length ? obs.join("; ") : null, RES_CABO);
+    });
+    /* cabo 0,6/1 kV: a composição da seção exata; sem ela, PENDENTE (nunca a de outra seção ou a do 450/750 V) */
+    Object.keys(porK).sort(function (a, b) { return a - b; }).forEach(function (S) {
+      linha("ele-cabo-" + S + "-1kv", "Cabo de cobre flexível 0,6/1 kV " + String(S).replace(".", ",") + " mm² (" + porK[S].cores.join(" · ") + ")", "m", porK[S].m, (T.SINAPI.cabo1kv || {})[S], "cabo 0,6/1 kV de " + String(S).replace(".", ",") + " mm² sem composição SINAPI MG 06/2026 desta seção", null, null);
     });
     /* disjuntores dos circuitos + o geral */
     var porD = {};
@@ -1186,10 +1218,12 @@
     if (!A.geral.In) linha("ele-disj-geral", "Disjuntor geral " + A.geral.polos + "P (" + f2(A.geral.ib) + " A por fase)", "un", 1, null, "disjuntor geral acima de 250 A — projeto do quadro geral à parte", null, RES_DISJ);
     /* o alimentador medidor → quadro: o eletroduto dele não está no modelo (DN da faixa da ND-5.1, provisório) */
     var al0 = A.alimentador, dnA = A.demanda && A.demanda.entrada ? A.demanda.entrada.eletrodutoPVC_mm : null;
-    if (al0 && al0.comprimento > 0) {
+    /* ⚠ o eletroduto que está no modelo já é contado pelas instalações, o da saída na parede pela família do padrão, e dentro das caixas não há: aqui só o que falta (o cabo segue inteiro) */
+    var faltaE = al0 ? Math.max(0, al0.comprimento - num(al0.tracado, 0) - num(al0.semDuto, 0)) : 0; if (faltaE < 0.01) faltaE = 0;
+    if (al0 && faltaE > 0) {
       var codE = dnA != null ? T.ELETRODUTO_ALIM[dnA] : null;
-      linha("ele-eletroduto-alim", "Eletroduto do alimentador medidor → quadro, PVC DN " + (dnA != null ? dnA : "?") + " mm", "m", al0.comprimento, codE,
-        "eletroduto do alimentador sem DN pela ND-5.1 (fornecimento fora das Tabelas 1/2)", dnA != null ? "provisório — cotar com o fornecedor: DN " + dnA + " mm da " + (A.demanda.entrada ? A.demanda.entrada.tabela : "ND-5.1") + " (faixa " + (A.demanda.entrada ? A.demanda.entrada.faixa : "?") + ")" + (al0.provisorio ? ", comprimento PROVISÓRIO de " + f2(al0.comprimento) + " m" : "") : (al0.provisorio ? "comprimento PROVISÓRIO de " + f2(al0.comprimento) + " m" : null), RES_ELD);
+      linha("ele-eletroduto-alim", "Eletroduto do alimentador medidor → quadro, PVC DN " + (dnA != null ? dnA : "?") + " mm", "m", faltaE, codE,
+        "eletroduto do alimentador sem DN pela ND-5.1 (fornecimento fora das Tabelas 1/2)", dnA != null ? "provisório — cotar com o fornecedor: DN " + dnA + " mm da " + (A.demanda.entrada ? A.demanda.entrada.tabela : "ND-5.1") + " (faixa " + (A.demanda.entrada ? A.demanda.entrada.faixa : "?") + ")" + (al0.provisorio ? ", comprimento PROVISÓRIO de " + f2(al0.comprimento) + " m" : "") + (num(al0.tracado, 0) > 0 ? "; os outros " + f2(al0.tracado) + " m do caminho estão no modelo como eletroduto" : "") : (al0.provisorio ? "comprimento PROVISÓRIO de " + f2(al0.comprimento) + " m" : null), RES_ELD);
     }
     if (al0 && al0.secao == null) linha("ele-cabo-alim", "Cabo do alimentador medidor → quadro (" + f2(al0.comprimento) + " m × " + (A.fases.fases.length + 2) + " condutores)", "m", al0.comprimento * (A.fases.fases.length + 2), null, "alimentador: nenhuma seção até 95 mm² atende o geral e a queda (confira a distância)", null, RES_CABO);
     var porR = {};

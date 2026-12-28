@@ -52,6 +52,7 @@
   function dep(nome) {
     if (global[nome]) return global[nome];
     if (typeof require === "function") {
+      if (/^Hid/.test(nome)) { try { return require("./" + nome.toLowerCase() + ".js"); } catch (e0) { return null; } }
       try { return require(nome.toLowerCase()); } catch (e) {}
       try { return require("C:/Users/USER/RA-Gestao-Obras/node_modules/" + nome.toLowerCase()); } catch (e2) {}
     }
@@ -117,6 +118,15 @@
     return null;
   }
 
+  function arred1(v) { return Math.round(v * 10) / 10; }   // hid:ok 1 casa decimal
+  /* o mesmo português e os mesmos rótulos do memorial em TODA célula de texto (js/hidtextodoc.js); fórmula e número não mudam.
+     ⚠ a coluna A do quantitativo é critério do SUMIFS por CÉLULA (não por texto): trocar as duas pela mesma regra mantém a soma. */
+  function limpaCelulas(wb, r, nomes) {
+    var TD = dep("HidTextoDoc"), HM = dep("HidMemorial"); if (!TD) return;
+    var rot = TD.trocador(TD.mapaIds(r, nomes));
+    wb.worksheets.forEach(function (ws) { ws.eachRow(function (rw) { rw.eachCell(function (c) { if (typeof c.value !== "string" || !/[a-zà-ÿ]/.test(c.value)) return; var x = rot(c.value); x = x.split("\n").map(function (p) { return HM && HM.limpaFonte ? HM.limpaFonte(p) : TD.texto(p); }).join("\n"); if (x !== c.value) c.value = x; }); }); });
+  }
+
   /* ================================================================ ABAS */
   function abaResumo(wb, r, q, op, ctx) {
     var ws = wb.addWorksheet("Resumo"), N = 4, ob = obj(op.obra), dc = obj(op.documento), rp = obj(op.responsavel), rs = obj(r.resumo);
@@ -124,7 +134,7 @@
     titulo(ws, "Planilhas do hidrossanitário — " + (ob.nome ? txt(ob.nome) : "[OBRA]"), N);
     var l = selo(ws, 2, N, r.fixture === true) + 1;
     function par(rot, val, fmt) { var row = ws.getRow(l++); row.getCell(1).value = rot; row.getCell(1).font = { bold: true }; var c = row.getCell(2); if (fin(val)) { c.value = val; c.numFmt = fmt || INT; } else c.value = txt(val); for (var i = 1; i <= 2; i++) row.getCell(i).border = thin(); return row; }
-    par("Documento", [dc.numero || "[Nº DO DOCUMENTO]", dc.revisao || "R00"].join(" "));
+    par("Documento", [dc.numero || "PL-HID", dc.revisao || "R00"].join(" "));
     par("Endereço", [ob.endereco, ob.cidade].filter(Boolean).join(" — ") || "[ENDEREÇO]");
     par("Responsável técnico", rp.nome ? rp.nome + (rp.crea ? " — CREA " + rp.crea : "") : "[RESPONSÁVEL TÉCNICO]");
     l++;
@@ -162,7 +172,7 @@
     var l = selo(ws, 2, N, r.fixture === true);
     var C = coeficienteC(trs);
     var rowC = ws.getRow(l); rowC.getCell(1).value = "C (L/s)"; rowC.getCell(1).font = { bold: true };
-    ws.mergeCells(l, 2, l, 4); rowC.getCell(2).value = "método: " + txt(af.metodoVazao || NAO_VERIF) + " · perda: " + txt(af.formulaPerda || NAO_VERIF);
+    ws.mergeCells(l, 2, l, 4); rowC.getCell(2).value = "método: " + txt(af.metodoVazao || NAO_VERIF) + " · perda de carga: " + txt(af.formulaPerda || NAO_VERIF);
     var cC = rowC.getCell(5);
     if (C !== null) { cC.value = C; cC.numFmt = "0.000"; cC.fill = { type: "pattern", pattern: "solid", fgColor: { argb: amarelo } }; cC.border = thin(); }
     else { cC.value = NAO_VERIF; }
@@ -247,10 +257,10 @@
       var row = ws.getRow(l), obs = arr(x.passos).map(txt);
       row.getCell(1).value = txt(x.aresta || x.id); row.getCell(1).font = { bold: true }; row.getCell(2).value = NCL[x.classe] || txt(x.classe); row.getCell(3).value = txt(x.material);
       numCel(row, 4, x.dnModelo, INT); numCel(row, 5, x.dn, INT); numCel(row, 6, x.uhc, INT);
-      if (fin(x.declividade_pct)) numCel(row, 7, x.declividade_pct); else row.getCell(7).value = "—";
-      if (fin(x.declividadeMin_pct)) numCel(row, 8, x.declividadeMin_pct); else row.getCell(8).value = "—";
-      if (fin(x.declividade_pct) && fin(x.declividadeMin_pct)) {
-        row.getCell(9).value = { formula: 'IF(G' + l + '>=H' + l + ',"OK","NÃO")', result: x.declividade_pct >= x.declividadeMin_pct ? "OK" : "NÃO" }; ctx.formulas++;
+      if (fin(x.declividade_pct)) numCel(row, 7, x.declividade_pct, "0.0"); else row.getCell(7).value = "—";
+      if (fin(x.declividadeMin_pct)) numCel(row, 8, x.declividadeMin_pct, "0.0"); else row.getCell(8).value = "—";
+      if (fin(x.declividade_pct) && fin(x.declividadeMin_pct)) {   /* 1 casa, a tolerância do cálculo (js/hides.js TOL_DECL_PCT): 0,995 × 1 saía "NÃO" ao lado de "OK" */
+        row.getCell(9).value = { formula: 'IF(ROUND(G' + l + ',1)>=ROUND(H' + l + ',1),"OK","NÃO")', result: arred1(x.declividade_pct) >= arred1(x.declividadeMin_pct) ? "OK" : "NÃO" }; ctx.formulas++;
       } else row.getCell(9).value = "—";
       row.getCell(10).value = statusTxt(x.status);
       arr(x.pendencias).forEach(function (k) { obs.push("não verificado: falta " + k); });
@@ -487,7 +497,8 @@
       l++;
     }
     var ORD = { erro: 0, aviso: 1, info: 2 };
-    var av = objs(r.avisos).slice().sort(function (a, b) { return (ORD[a.gravidade] == null ? 3 : ORD[a.gravidade]) - (ORD[b.gravidade] == null ? 3 : ORD[b.gravidade]); });
+    /* licença do exemplar da norma é controle interno da RA: não vai ao cliente (mesma regra do memorial) */
+    var av = objs(r.avisos).filter(function (a) { return !/licenciad|exemplarLicenciado|conv[êe]nio Confea|comprar\/consultar a norma/i.test(String(a.texto || "") + " " + String(a.corrigir && a.corrigir.texto || "")); }).sort(function (a, b) { return (ORD[a.gravidade] == null ? 3 : ORD[a.gravidade]) - (ORD[b.gravidade] == null ? 3 : ORD[b.gravidade]); });
     bloco("Avisos do cálculo", ["Gravidade", "Sistema / elementos", "Aviso", "Como corrigir", ""], av.map(function (a) { return { v: [String(a.gravidade || "").toUpperCase(), (a.sistema || "") + (arr(a.elementos).length ? " — " + arr(a.elementos).join(", ") : ""), a.texto, a.corrigir && a.corrigir.texto ? a.corrigir.texto : "", ""], st: a.gravidade === "erro" ? "reprovado" : (a.gravidade === "aviso" ? "pendente" : null) }; }), "O cálculo não emitiu avisos.");
     bloco("Valores de norma pendentes (não verificado)", ["Situação", "Chave que falta", "Motivo", "Não verificado em", ""], objs(r.pendencias).map(function (p) { return { v: ["NÃO VERIFICADO", "falta " + p.chave, p.motivo, arr(p.usadoEm).join(" | "), ""], st: "pendente" }; }), "Nenhuma chave de tabela de norma ficou pendente.");
     var vs = objs(r.verificacoes);
@@ -740,7 +751,8 @@
     if (!resultado || typeof resultado !== "object" || !resultado.sistemas) return { ok: false, motivo: "Sem resultado de cálculo para gerar as planilhas.", workbook: null, abas: [], avisos: [], formulas: 0 };
     var ExcelJS = opcoes.ExcelJS || dep("ExcelJS");
     if (!ExcelJS) return { ok: false, motivo: "Biblioteca ExcelJS indisponível (js/vendor/exceljs.min.js).", workbook: null, abas: [], avisos: [], formulas: 0 };
-    var wb = new ExcelJS.Workbook(), ctx = { formulas: 0 }, avisos = [];
+    var wb = new ExcelJS.Workbook(), ctx = { formulas: 0 }, avisos = [], TD = dep("HidTextoDoc");
+    if (TD) resultado = TD.preparar(resultado);
     wb.creator = "OrçaPRO — HidPlanilhas"; wb.created = new Date();
     abaResumo(wb, resultado, quantitativo, opcoes, ctx);
     abaAF(wb, resultado, opcoes, ctx);
@@ -758,6 +770,7 @@
     abaQuantitativo(wb, resultado, quantitativo, opcoes, ctx);
     if (quantitativo && typeof quantitativo === "object") abaListaMaterial(wb, resultado, quantitativo, opcoes, ctx);
     abaPendencias(wb, resultado, quantitativo, opcoes, ctx);
+    limpaCelulas(wb, resultado, opcoes.nomesAmbientes);
     if (resultado.fixture === true) avisos.push("TABELAS DE TESTE — NÃO É NORMA: planilhas geradas com resultado de fixture.");
     if (ctx.semQto) avisos.push("Quantitativo não informado.");
     if (ctx.qtoSemCodigo) avisos.push(ctx.qtoSemCodigo + " linha(s) do quantitativo sem código SINAPI.");

@@ -639,6 +639,7 @@
       uhc: function (ap, uso) {
         /* o ralo de saída lateral entra como aparelho: ralo não é linha da Tabela 3, o UHC é o do DN do bocal (40), como o ralo-peça */
         if (ap === "ralo_seco") { var cr = ctx.consulta("es.uhc_por_dn", { dn: num(String(BI().PECAS.ralo_seco.dn).split("x").pop(), 0) }, "uhc", uso); return cr.ok ? num(cr.valor, 0) : null; }
+        if (ap === "ducha_higienica") return 0;   /* escoa na bacia: sem ponto de esgoto nem linha na Tabela 3 (a consulta vazia virava "não verificado" no memorial) */
         var c = ctx.consulta("es.aparelhos", { aparelho: ap }, "uhc", uso); return c.ok ? num(c.valor, 0) : null; },
       uhcDn: function (dn, uso) { var c = ctx.consulta("es.uhc_por_dn", { dn: dn }, "uhc", uso); return c.ok ? num(c.valor, 0) : null; },
       corpoCaixa: function (uhc, uso) {

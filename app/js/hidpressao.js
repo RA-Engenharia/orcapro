@@ -776,12 +776,12 @@
         ["Vazão de projeto no trecho de inserção", f2(e.Q_m3h) + " m³/h", "HidAF (método da vazão de projeto) no trecho " + txt(e.trecho)],
         ["Altura necessária na vazão de projeto", f2(e.HnecQd) + " m", "pressão mínima do ponto − (nível d'água − cota) + perdas"],
         ["Perdas no caminho até o ponto crítico", f2(e.perdasCaminho_m) + " m", "HidAF, trecho a trecho"],
-        ["Perdas da instalação do conjunto", f2(e.perdasInstalacao_m) + " m", "comprimentos equivalentes (HidNormas) no DN " + txt(e.dn)],
+        ["Perdas da instalação do conjunto", f2(e.perdasInstalacao_m) + " m", "comprimentos equivalentes (HidNormas)" + (e.dn == null ? "" : " no DN " + txt(e.dn))],
         ["Nível d'água mínimo / máximo", f2(e.NAmin) + " / " + f2(e.NAmax) + " m", "alimentação do HidAF"],
         ["Piso do conjunto", f2(e.yPiso) + " m", txt(e.origemPiso)],
         ["Altitude", e.altitude_m == null ? "não informada (nível do mar)" : f1(e.altitude_m) + " m", "entrada"],
         ["Margem de NPSH", e.margemNpsh == null ? "pendente" : f2(e.margemNpsh) + " m", txt(e.fonteMargem) || "bombas.npsh.margem (HidNormas)"],
-        ["Bombas independentes", String(e.nBombas), e.fonteBombas ? (e.fonteBombas.norma || "") + " " + (e.fonteBombas.tabela || "") : "—"]] });
+        ["Bombas independentes", String(e.nBombas), e.fonteBombas ? (e.fonteBombas.norma || "") + " " + (e.fonteBombas.tabela || "") : "—"]].filter(function (l) { return !/^—/.test(l[1]); }) });   /* grandeza que só existe com bomba na rede não vira linha "— m³/h" */
       if (c.comparativo) s.tabelas.push({ titulo: "Seleção na curva — todos os candidatos", cab: ["Modelo", "Tipo", "Q op (m³/h)", "H op (m)", "NPSHd/NPSHr (m)", "Situação", "Fonte"],
         linhas: c.comparativo.linhas.map(function (l) { return [l.nome, l.tipo, f2(l.Qop), f2(l.Hop), f2(l.npshd) + " / " + (l.npshr == null ? "—" : f2(l.npshr)), (l.aprovada ? (l.pendente ? "atende (com pendência)" : "atende") : "não atende: " + arr(l.motivos).join("; ")) + (!l.modelo || !l.modelo.id || rotavel(l.modelo) ? "" : " · não modelável: " + motivoNaoModela(l.modelo)), l.fonte]; }) });
       var sc0 = arr(D().semCurva);

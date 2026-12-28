@@ -1196,6 +1196,14 @@ return hits[i];
 }
 return vazado;
 }
+function abrirPerfilDaLinha(uid) {
+if (window.HidPerfilUI) return HidPerfilUI.duplo(uid);
+var B = window.BIM, est = B && B.editarEstado ? B.editarEstado() : null, ins = est && est.estado && est.estado.instalacoes, id = String(uid).replace(/^edit:/, '');
+var rf = ((ins && ins.referencias) || []).filter(function (r) { return r.id === id; })[0];
+if (!rf || !rf.perfil || !window.Carregar || !window.Carregar.grupo) return false;
+window.Carregar.grupo('hidro').then(function () { if (window.HidPerfilUI) HidPerfilUI.duplo(uid); });
+return true;
+}
 canvasEl.addEventListener('dblclick', function (e) {
 if (!S || !S.alive) return;
 if (fly.on) return;
@@ -1206,7 +1214,7 @@ if (area.on) { if (area.pts.length >= 3) fecharArea(); return; }
 if (ang.on) return;
 if (S._aoClicarPeca && !S._aoClicarPeca._grupo) return;
 if (S._aoMarcarPonto) return;
-try { if (window.HidPerfilUI && window.BimInstUI && BimInstUI.pickRefTela) { var uP = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uP && HidPerfilUI.duplo(uP)) return; } } catch (_) {}
+try { if (window.BimInstUI && BimInstUI.pickRefTela) { var uP = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uP && abrirPerfilDaLinha(uP)) return; } } catch (_) {}
 try { if (window.MetalComponenteUI && MetalComponenteUI.duplo && S._uidEm) { var uD = S._uidEm(e.clientX, e.clientY); if (uD && /^edit:/.test(uD) && MetalComponenteUI.duplo(uD)) return; } } catch (_) {}
 try { if (window.MetalElementoUI && MetalElementoUI.duplo && S._uidEm) { var uE = S._uidEm(e.clientX, e.clientY); if (uE && /^edit:/.test(uE) && MetalElementoUI.duplo(uE)) return; } } catch (_) {}
 var vazioD = false; try { vazioD = !visitante && !raycastEm(e.clientX, e.clientY); } catch (_) {}
@@ -12226,16 +12234,23 @@ var FAM_PBR = {
 'porcelanato marmorizado branco': { cor: 0xe9e6e1, rug: 0.2, met: 0, cc: 0.4, ccr: 0.15 }, 'azulejo branco tijolinho': { cor: 0xf4f3ef, rug: 0.3, met: 0, cc: 0.3, ccr: 0.2 },
 'tela pe': { cor: 0x5b8c3a, rug: 0.8, met: 0, op: 0.55 }, 'tela pe laranja': { cor: 0xf08a24, rug: 0.8, met: 0, op: 0.55 },
 'aço galvanizado perfurado': { cor: 0xaab0b4, rug: 0.45, met: 0.85 }, 'alumínio do alçapão': { cor: 0xaeaeae, rug: 0.4, met: 0.85 },
-'plástico branco': { cor: 0xf3f3f0, rug: 0.35, met: 0, cc: 0.4, ccr: 0.2 }, 'acrílico': { cor: 0xf2f6f8, rug: 0.05, met: 0 }, 'acrílico translúcido': { cor: 0xf2f6f8, rug: 0.05, met: 0, op: 0.72 },
-'pvc amarelo caixa': { cor: 0xd8a600, rug: 0.75, met: 0 }, 'pvc laranja reforçado': { cor: 0xd0600f, rug: 0.75, met: 0 },
-'aço galvanizado estampado': { cor: 0xb9bec4, rug: 0.48, met: 0.85 }, 'plástico cinza din': { cor: 0xdcdcd7, rug: 0.4, met: 0, cc: 0.25, ccr: 0.3 },
-'manípulo preto': { cor: 0x141414, rug: 0.45, met: 0 }, 'manípulo vermelho': { cor: 0xc8201e, rug: 0.4, met: 0 }, 'botão de teste amarelo': { cor: 0xf2c400, rug: 0.4, met: 0 }, 'amarelo': { cor: 0xf0b90b, rug: 0.4, met: 0, cc: 0.3, ccr: 0.25 },
-'indicador dps verde': { cor: 0x2fb344, rug: 0.35, met: 0 },
+'chapa pintada': { cor: 0xd2d2cf, rug: 0.5, met: 0, acab: 'liso' },
+'plástico branco': { cor: 0xf3f3f0, rug: 0.35, met: 0, cc: 0.4, ccr: 0.2, acab: 'liso' }, 'acrílico': { cor: 0xf2f6f8, rug: 0.05, met: 0 }, 'acrílico translúcido': { cor: 0xf2f6f8, rug: 0.05, met: 0, op: 0.72 },
+'pvc amarelo caixa': { cor: 0xd8a600, rug: 0.75, met: 0, acab: 'liso' }, 'pvc laranja reforçado': { cor: 0xd0600f, rug: 0.75, met: 0 },
+'aço galvanizado estampado': { cor: 0xb9bec4, rug: 0.48, met: 0.85, acab: 'liso' }, 'plástico cinza din': { cor: 0xcdcdcd, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35, acab: 'liso' },
+'plástico cinza quente din': { cor: 0xcdc8c5, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35, acab: 'liso' }, 'plástico branco din': { cor: 0xe8e9eb, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35, acab: 'liso' },
+'plástico vermelho din': { cor: 0xeb4048, rug: 0.62, met: 0, acab: 'liso' }, 'visor cinza din': { cor: 0x9a9a9a, rug: 0.3, met: 0, cc: 0.3, ccr: 0.25, acab: 'liso' },
+'manípulo preto': { cor: 0x141414, rug: 0.45, met: 0, acab: 'liso' }, 'manípulo vermelho': { cor: 0xbe333a, rug: 0.62, met: 0, acab: 'liso' }, 'botão de teste amarelo': { cor: 0xf2c400, rug: 0.4, met: 0 }, 'amarelo': { cor: 0xf0b90b, rug: 0.4, met: 0, cc: 0.3, ccr: 0.25 },
+'indicador dps verde': { cor: 0x6aac80, rug: 0.35, met: 0, cc: 0.3, ccr: 0.25, acab: 'liso' },
 'concreto da peça': { cor: 0x96948d, rug: 0.92, met: 0, acab: 'concreto' }, 'argamassa da peça': { cor: 0x9a978f, rug: 0.95, met: 0, acab: 'concreto' }, 'tijolo maciço da peça': { cor: 0x9b5b43, rug: 0.93, met: 0, acab: 'barro' },
 'bloco de concreto da peça': { cor: 0x85857f, rug: 0.95, met: 0, acab: 'concreto' }, 'brita da peça': { cor: 0x8a8b8c, rug: 0.95, met: 0, acab: 'brita' },
 'pvc azulado da caixa de piso': { cor: 0x6c7a88, rug: 0.46, met: 0, cc: 0.3, ccr: 0.42, acab: 'acetinado' }, 'borracha da peça': { cor: 0x23221e, rug: 0.7, met: 0, acab: 'liso' }, 'polipropileno preto da caixa': { cor: 0x222326, rug: 0.5, met: 0, cc: 0.2, ccr: 0.35, acab: 'acetinado' },
 'haste cobreada': { cor: 0xb8693f, rug: 0.32, met: 1, acab: 'liso' }, 'bronze do conector': { cor: 0xc89a5e, rug: 0.3, met: 1, acab: 'liso' },
-'cobre': { cor: 0xb87333, rug: 0.3, met: 1 }, 'latão borne': { cor: 0xc8a05a, rug: 0.3, met: 1 },
+'porcelana do isolador': { cor: 0x5e2c1b, rug: 0.16, met: 0, cc: 0.9, ccr: 0.08, acab: 'liso' }, 'pead preto do duto': { cor: 0x31353d, rug: 0.3, met: 0, cc: 0.3, ccr: 0.3, acab: 'acetinado' }, 'pvc preto do eletroduto': { cor: 0x232325, rug: 0.42, met: 0, cc: 0.35, ccr: 0.35, acab: 'acetinado' },
+'aço pintado da caixa': { cor: 0xa9adae, rug: 0.5, met: 0, cc: 0.35, ccr: 0.45, acab: 'liso' }, 'policarbonato cinza da caixa': { cor: 0x7f868c, rug: 0.42, met: 0, cc: 0.4, ccr: 0.35, acab: 'acetinado' },
+'policarbonato transparente': { cor: 0xdfe8ee, rug: 0.06, met: 0, op: 0.2, env: 1.4, acab: 'liso' }, 'vidro do visor': { cor: 0xcfdde4, rug: 0.04, met: 0, op: 0.22, env: 1.6, acab: 'liso' },
+'plástico claro do medidor': { cor: 0xdcdad2, rug: 0.4, met: 0, cc: 0.3, ccr: 0.35, acab: 'acetinado' }, 'alumínio natural da peça': { cor: 0xb9bdc1, rug: 0.38, met: 0.9, acab: 'liso' },
+'cobre': { cor: 0xb87333, rug: 0.3, met: 1 }, 'latão borne': { cor: 0xd6b044, rug: 0.3, met: 1, acab: 'liso' },
 'isolação azul': { cor: 0x1f5fb4, rug: 0.45, met: 0 }, 'isolação verde-amarela': { cor: 0x4fa02a, rug: 0.45, met: 0 }, 'isolação verde': { cor: 0x2e9e3e, rug: 0.45, met: 0 }, 'isolação preta': { cor: 0x1c1c1e, rug: 0.45, met: 0 },
 'isolação vermelha': { cor: 0xc0282d, rug: 0.45, met: 0 }, 'isolação branca': { cor: 0xeeeeea, rug: 0.45, met: 0 }, 'isolação cinza': { cor: 0x8a8d90, rug: 0.45, met: 0 },
 'policarbonato fumê': { cor: 0x4d5860, rug: 0.08, met: 0, op: 0.28 },
@@ -12367,7 +12382,7 @@ g.computeVertexNormals(); famGeoGuardar(s.v, s.f, comUv ? s.uv : null, naoIdx, g
 }
 if (s.linhas) arestasProprias(g, s.linhas);
 m = new THREE.Mesh(g); m.position.set(s.x || 0, s.y || 0, s.z || 0);
-if (s.origemForma === 'gerada') famLodRegistrar(m, s);
+if (s.origemForma === 'gerada' || (s.lod && s.lod.length)) famLodRegistrar(m, s);
 if (!matSobre && (s.cor || s.transparencia)) matProprio = famMatCor(s.material, s.cor, s.transparencia);
 if (!matSobre && s.marca) matProprio = famMatMarca(s.marca);
 }
@@ -12519,9 +12534,14 @@ if (S.selected && S.selected.userData && S.selected.userData.mid === 'edit') { i
 };
 S._famCorDefinida = function (nome) { var k = String(nome || '').toLowerCase().trim(); return !!(FAM_PBR[k] || FAM_CORES[k] != null || acabEnt(nome)); };
 var famLod = { lista: [], quadro: 0 };
+function famGeoVazia(g) {
+var o = new THREE.BufferGeometry(), k; for (k in g.attributes) o.setAttribute(k, g.attributes[k]); if (g.index) o.setIndex(g.index); o.setDrawRange(0, 0);
+if (!g.boundingSphere) g.computeBoundingSphere(); o.boundingSphere = g.boundingSphere.clone(); return o;
+}
 function famLodRegistrar(m, s) {
 var geos = [m.geometry];
 (s.lod || []).forEach(function (l) {
+if (l && l.v && l.f && !l.f.length && s.f.length) { geos.push(famGeoVazia(m.geometry)); return; }
 if (!l || !l.f || !l.f.length) { geos.push(m.geometry); return; }
 var g = famGeoDoCache(l.v, l.f, null, false);
 if (!g) { g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l.v, 3)); g.setIndex(l.f); if (l.esc && l.esc.length === l.v.length / 3) g.setAttribute('hidEsc', new THREE.Float32BufferAttribute(l.esc, 1)); g.computeVertexNormals(); famGeoGuardar(l.v, l.f, null, false, g); }

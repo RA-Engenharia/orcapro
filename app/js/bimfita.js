@@ -358,7 +358,7 @@
      Hidrossanitário fica em `instalacoes` (o id é o que os módulos de hidro e a vista Instalações conhecem); nenhum id mudou de nome.
      "Verificar e documentar" (sistemas, desconexões, legenda, tabela) serve às duas e fica na aba Instalações. */
   var ABA_ELETRICA = [
-    { nome: "Elétrica · Modelar", ids: ["eletroduto", "eletrocalha", "ele-m-caixa", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "ele-m-aparelhos"] },
+    { nome: "Elétrica · Modelar", ids: ["eletroduto", "ele-perfil", "eletrocalha", "ele-m-caixa", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "ele-m-aparelhos"] },
     { nome: "Elétrica · Projeto inteligente", ids: ["ele-projeto", "ele-auto", "ele-ilum", "ele-aparelho-ponto", "qib-importar", "ifc-instalacoes"] },   /* 17/12/2026: importar QiBuilder e IFC à vista (fora da lista caíam no "Mais" e ninguém achava) */
     { nome: "Elétrica · Dimensionar", ids: ["ele-circ", "ele-circ-auditar", "ele-auditar", "ele-criterios", "ele-circ-criterios"] },
     /* 27/12/2026: circuito, quadro, curto, fator de potência, subestação e aterramento (js/ele{alim,sub,aterr}ui.js); fora da lista caíam na aba Hidrossanitário */

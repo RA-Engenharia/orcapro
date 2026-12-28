@@ -83,7 +83,7 @@
     a.forEach(function (p, i) { L.push(" " + (i + 1) + ". " + p.texto); });
     if (R.avisos.length) { L.push(""); L.push("AVISOS DA GERAÇÃO"); R.avisos.forEach(function (t) { L.push(" - " + t); }); }
     L.push("");
-    L.push("RESSALVA DA NORMA: a NBR 5410:2004 foi lida numa cópia de consulta NÃO licenciada à RA Engenharia, edição original SEM a Errata 1/2008. Confira cada valor no exemplar licenciado da edição vigente antes de assinar.");
+    L.push("EDIÇÃO DA NORMA: valores da NBR 5410:2004, edição original, sem a Errata 1/2008. Confira na edição vigente (Versão Corrigida 2008) antes de assinar.");
     return L.join("\r\n") + "\r\n";
   }
 

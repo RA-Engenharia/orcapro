@@ -58,7 +58,7 @@
   }
   function avisoNorma() {
     var T = global.EleTabelas;
-    return '<p data-elc-aviso-norma style="margin:0 0 8px;padding:6px 8px;border-radius:6px;background:rgba(30,90,122,.10);font-size:12px"><b>NBR 5410:2004</b> lida numa cópia <b>não licenciada</b> à RA, edição original <b>sem a Errata 1/2008</b> — só valores com o item. ' +
+    return '<p data-elc-aviso-norma style="margin:0 0 8px;padding:6px 8px;border-radius:6px;background:rgba(30,90,122,.10);font-size:12px">' +
       esc(T ? T.NORMA.ressalva : "") + " Demanda e padrão de entrada: CEMIG ND-5.1 rev. MAR/2026. Limites por circuito e posição do quadro: critério RA.</p>";
   }
   /* a tabela do quadro de cargas (HTML) */
@@ -73,7 +73,7 @@
   function resumoTexto(A) {
     var dm = A.demanda, en = dm.entrada;
     return "<p><b>Instalada</b> " + f2(dm.cargaInstalada_kW) + " kW · <b>demanda</b> " + f2(dm.demanda_kVA) + " kVA (ND-5.1 8.2.3) · <b>fornecimento</b> " + esc(dm.tipo ? "tipo " + dm.tipo : "não verificado") + (en ? " — faixa " + esc(en.faixa) + ", disjuntor " + en.disjuntor_A + " A, cobre " + en.condutor_mm2 + " mm²" : "") +
-      " · <b>geral</b> " + (A.geral.In ? A.geral.In + " A " + A.geral.polos + "P" : "—") + " · <b>alimentador</b> " + (A.alimentador.secao ? String(A.alimentador.secao).replace(".", ",") + " mm² × " + f2(A.alimentador.comprimento) + " m" + (A.alimentador.provisorio ? " <b style=\"color:#a00\">(provisório)</b>" : "") : "—") +
+      " · <b>geral</b> " + (A.geral.In ? A.geral.In + " A " + A.geral.polos + "P" : "—") + " · <b>alimentador</b> " + (A.alimentador.secao ? String(A.alimentador.secao).replace(".", ",") + " mm² × " + f2(A.alimentador.comprimento) + " m" + (A.alimentador.provisorio ? " <b style=\"color:#a00\">(provisório)</b>" : (A.alimentador.origem === "modelo" ? " (medido no modelo" + (A.alimentador.padrao.estimado ? ", em L" : "") + ")" : "")) : "—") +
       " · <b>DR</b> " + A.drs.length + " · <b>DPS</b> " + (A.dps.exigido ? A.dps.quantidade + " classe " + A.dps.classe + (A.dps.spda < 0 ? " <b style=\"color:#a00\">(há SPDA?)</b>" : "") : 0) + " · <b>quadro</b> " + (A.quadroModelo ? A.quadroModelo.espacos + " espaços (" + A.modulos + " módulos)" : "—") + "</p>";
   }
 
@@ -162,8 +162,12 @@
     var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); c.criterios = lerCriterios();
     return ED.pranchas(A, c);
   }
+  /* ⚠ a peça em projeção (js/hidpecareal.js) e o perfil (js/hidperfil.js) moram no grupo "hidro", carregado sob demanda: sem ele o projeto só
+     elétrico saía SEM as folhas de detalhes. Carrega e repete o pedido; falhando, gera sem elas e o aviso da geração diz por quê */
+  function comMotores(fn) { var Cg = global.Carregar; if (global.HidPecaReal || !Cg || !Cg.grupo) return false; status("Carregando os detalhes das peças..."); Cg.grupo("hidro").then(fn, function () { status("Sem os motores dos detalhes (sem internet?): as folhas de detalhes não saem agora."); }); return true; }
   function pranchas(formato) {
     if (trancou("Pranchas elétricas")) return;
+    if (comMotores(function () { pranchas(formato); })) return;
     var A = analiseAtual(), P = global.ElePranchas; if (!A || !P) { status("O editor 3D não está aberto."); return; }
     if (!A.ok) { status(A.motivo); return; }
     if (!A.projetoGravado) { status("Rode \"Circuitos e quadro\" antes das pranchas (o projeto fica gravado no quadro)."); return; }
@@ -224,7 +228,7 @@
     var ids = {};
     r.folhas.forEach(function (f) { ids[f.id] = 1; BF._imagensExternas["elesvg:" + f.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(f.svg); });
     /* ⚠ FOLHAS ANTIGAS (2ª revisão, 18/12/2026): o registro gravado pelo gerador antigo numera "planta-" + k (0 = térreo) e tem "quadro-cargas" e
-       "unifilar"; o novo põe a 1ª planta e o quadro na "projeto-eletrico" e numera as outras "planta-" + (nº da folha). Um mapa fixo deixava o
+       "unifilar"; o novo põe a 1ª planta na "projeto-eletrico", o quadro e o unifilar na "quadro-cargas" (28/12/2026: a planta ganhou folha própria) e numera as outras "planta-" + (nº da folha). Um mapa fixo deixava o
        sobrado com a planta do 2º pavimento e o unifilar órfãos, e no prédio a "planta-2" antiga (3º pavimento) mostrava o 2º sem aviso. O registro
        é MIGRADO casando pelo NOME DO PAVIMENTO no título (como o "Gerar de novo" faria, mantendo o id de cada folha — a aba aberta continua) */
     var avisos = [], BFr = BF.registros ? arr(BF.registros()) : [], reg = BFr.filter(function (x) { return x && x.origem === "ele"; })[0] || null;
@@ -245,7 +249,7 @@
   var RX_PLANTA = /PONTOS (?:E ELETRODUTOS|EL[EÉ]TRICOS) - (.+)$/i, RX_ANTIGA = /PONTOS E ELETRODUTOS - /i;
   function nomePav(s) { return String(s == null ? "" : s).trim().toUpperCase().replace(/\s+/g, " "); }
   /* as folhas do registro (velhas) → as do gerador de agora (novas): planta pelo nome do pavimento (a do título antigo só por ele; a do título novo,
-     pavimento renomeado, pelo id), quadro/unifilar → "projeto-eletrico", o resto pelo id. Folha sem par fica como está, com aviso (nunca o
+     pavimento renomeado, pelo id), quadro/unifilar → "quadro-cargas" (sem ela, "projeto-eletrico"), o resto pelo id. Folha sem par fica como está, com aviso (nunca o
      pavimento errado em silêncio). Migrado o registro antigo, as folhas novas que nenhuma antiga leva (tabelas) entram no fim. Puro: devolve
      { folhas, mudou, avisos, casadas: [{ de, para }] } sem mexer no que recebeu */
   function migrarFolhasEle(velhas, novas, pav1) {
@@ -255,7 +259,7 @@
        só e ficava sem par; cada nome do título conjunto passa a achar a folha conjunta (o título inteiro continua valendo) */
     var conjunta = {}, plantaEm = {};
     arr(novas).forEach(function (f) {
-      var m = RX_PLANTA.exec(String(f.titulo || "")), partes = m ? nomePav(m[1]).split(/ *, *| +E +/) : [];
+      var m = RX_PLANTA.exec(String(f.titulo || "")), partes = m ? nomePav(m[1]).split(/, +| +E +/) : [];   /* vírgula com espaço: "NÍVEL +2,60" é um nome só (28/12/2026) */
       if (partes.length > 1) partes.forEach(function (p) { if (p && !porNome[p]) { porNome[p] = f; conjunta[f.id] = 1; } });
     });
     if (pav1 != null && !porNome[nomePav(pav1)] && porId["projeto-eletrico"]) porNome[nomePav(pav1)] = porId["projeto-eletrico"];
@@ -273,7 +277,7 @@
       if (m) { alvo = porNome[nomePav(m[1])] || null; if (RX_ANTIGA.test(tit)) antigo = true; else if (!alvo) alvo = porId[de] || null; }
       else {
         if (de === "quadro-cargas" || de === "unifilar") antigo = true;
-        alvo = porId[de] || (/QUADRO DE CARGAS|UNIFILAR/i.test(tit) || de === "quadro-cargas" || de === "unifilar" ? porId["projeto-eletrico"] || null : null);
+        alvo = porId[de] || (/QUADRO DE CARGAS|UNIFILAR/i.test(tit) || de === "quadro-cargas" || de === "unifilar" ? porId["quadro-cargas"] || porId["projeto-eletrico"] || null : null);
       }
       if (!alvo) { avisos.push("A folha \"" + tit + "\" não tem mais par no projeto elétrico de agora: use Gerar de novo."); return fo; }
       casadas.push({ de: de, para: alvo.id });
@@ -555,7 +559,7 @@
       var R = global.BimRibbon;
       if (!R || !reg || !global.EleCircuitos) return false;
       R.acrescentar("instalacoes", "Instalações", "Circuitos e quadro", [
-        { id: "ele-circ", rotulo: "Circuitos\ne quadro", icone: "mais", grande: true, dica: "Divide os pontos em circuitos (luz separada de tomada, cozinha/serviço só delas, aparelho acima de 10 A sozinho), põe o quadro, traça os eletrodutos que faltam pelo teto e pela parede, dimensiona cabo, disjuntor, DR e DPS (NBR 5410:2004, cópia não licenciada) e grava o projeto no quadro. Um Ctrl+Z desfaz; rodar de novo não duplica." },
+        { id: "ele-circ", rotulo: "Circuitos\ne quadro", icone: "mais", grande: true, dica: "Divide os pontos em circuitos (luz separada de tomada, cozinha/serviço só delas, aparelho acima de 10 A sozinho), põe o quadro, traça os eletrodutos que faltam pelo teto e pela parede, dimensiona cabo, disjuntor, DR e DPS (NBR 5410:2004) e grava o projeto no quadro. Um Ctrl+Z desfaz; rodar de novo não duplica." },
         { id: "ele-circ-auditar", rotulo: "Auditar\ncircuitos", icone: "calculadora", grande: true, dica: "Confere o projeto gravado: circuito sobrecarregado, queda de tensão, falta de DR ou DPS, seção abaixo da mínima, eletroduto lotado, luz e tomada juntas — cada item com Corrigir e Mostrar no 3D." },
         { id: "ele-circ-pranchas", rotulo: "Pranchas\nelétricas", icone: "mais", grande: true, tipo: "menu", dica: "Quadro de cargas e diagrama unifilar no carimbo RA, e o memorial com as citações.",
           itens: [{ id: "ele-circ-pdf", rotulo: "Pranchas (PDF)", icone: "mais" }, { id: "ele-circ-dxf", rotulo: "Pranchas (DXF)", icone: "mais" }, { id: "ele-circ-memorial", rotulo: "Memorial (HTML)", icone: "mais" }] },

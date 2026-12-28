@@ -72,6 +72,7 @@
       var R = global.BimRibbon; if (!U.ativo() || !R || !reg) return false;
       R.acrescentar("instalacoes", "Instalações", "Acessórios e dispositivos", [
         { id: "hid-perfil", rotulo: "Perfil\nlongitudinal", icone: "regua", grande: true, dica: "Risque o caminho na planta, clicando os pontos (Enter termina): sai a folha com a planta do caminho, o perfil em escala com caixas, caimento, profundidade e cotas, e os quadros. Passando por cima do tubo, lê o projeto; em lugar sem tubo, sai como proposta." },
+        { id: "ele-perfil", rotulo: "Perfil\nelétrico", icone: "regua", grande: true, dica: "Linha elétrica enterrada: risque o caminho na planta (Enter termina). Abre o perfil com as caixas de passagem, o eletroduto, os circuitos, a profundidade e os cruzamentos, conferidos pela NBR 5410. A folha sai nas pranchas elétricas." },
         { id: "linha-ref", rotulo: "Linha de\nreferência", icone: "eixo", grande: true, tipo: "alterna", dica: "Linha tracejada de referência (RP): puxe a linha primeiro; depois, com o Tubo, clique no aparelho e no destino — o tubo segue a linha (1ª opção da prévia). Vale para esgoto e água; não entra em orçamento." },
         { id: "acessorio-tubo", rotulo: "Acessório\nde tubo", icone: "alvo", grande: true, tipo: "alterna", dica: "Registro de gaveta, de esfera, de pressão ou válvula de retenção: clique NO TUBO — ele é dividido e o registro entra no quantitativo com o código SINAPI do mapa (ou pendente)." },
         { id: "dispositivo-eletrico", rotulo: "Tomada e\ninterruptor", icone: "ima", grande: true, dica: "Tomada 2P+T e interruptor (famílias RA com o ponto de ligação do eletroduto). Altura de montagem em Propriedades; a faixa SINAPI (baixa, média, alta) sai dela." },
@@ -88,6 +89,13 @@
       ["acessorio-tubo", "eletrocalha", "desconexoes", "legenda-mep", "linha-ref"].forEach(function (k) { if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(k) < 0 && (k === "acessorio-tubo" || k === "eletrocalha" || k === "linha-ref")) R._EXCLUSIVOS.push(k); });
       reg["linha-ref"] = function (e) { if (e && e.ligado === false) { var b = B(); if (b && b.editarArmar) b.editarArmar(null); U.cfg = null; return true; } return U.armar("linha-ref"); };   /* F3 */
       reg["hid-perfil"] = function () { return U.armar("linha-ref", { perfil: true }); };   /* PERFIL LONGITUDINAL (js/hidperfil.js): risca com a mesma ferramenta da linha de referência */
+      /* os motores do perfil (HidPerfil, a projeção) moram no grupo "hidro", carregado sob demanda: sem esperar, o projeto só elétrico não tirava o perfil */
+      reg["ele-perfil"] = function () {
+        var arma = function () { U.armar("linha-ref", { perfil: true, eletrico: true }); }, Cg = global.Carregar;
+        if (global.HidPerfil) { arma(); return true; }
+        if (!Cg || !Cg.grupo) { toast("O motor do perfil não carregou.", "erro"); return false; }
+        Cg.grupo("hidro").then(arma, function () { toast("Não consegui carregar o motor do perfil (sem internet?). Tente de novo.", "erro"); }); return true;
+      };
       reg["componentes"] = function (e) { if (!global.HidComponentesUI) return false; return HidComponentesUI.alternar(e, U._G); };   /* frente 3: o painel Componentes */
       reg["acessorio-tubo"] = function (e) { if (e && e.ligado === false) { var b = B(); if (b && b.editarArmar) b.editarArmar(null); U.cfg = null; return true; } return U.armar("acessorio", { famId: U._p12.acFam, tipoId: U._p12.acTipo }); };
       reg["eletrocalha"] = function (e) { if (e && e.ligado === false) { var b = B(); if (b && b.editarArmar) b.editarArmar(null); U.cfg = null; return true; } return U.armar("eletrocalha"); };
@@ -282,7 +290,7 @@
           var t = por[s.de], M = I.MATERIAIS[t.material] || {};
           var x = { op: "trecho", id: U._proxId("t", todas), sistema: t.sistema, material: t.material, p1: s.p1, p2: s.p2 };
           if (M.secao === "retangular") { x.larg = t.larg; x.alt = t.alt; if (t.bitola) x.bitola = t.bitola; if (t.iso) x.iso = t.iso; } else x.dn = t.dn;
-          ["pn", "classe"].forEach(function (k2) { if (t[k2]) x[k2] = t[k2]; });
+          ["pn", "classe", "cabo"].forEach(function (k2) { if (t[k2]) x[k2] = t[k2]; });
           if (t.iso && !M.secao) x.iso = t.iso;
           if (!t.aplicacaoAuto) x.aplicacao = t.aplicacao;
           novas.push(x); todas.push(x);
@@ -441,6 +449,7 @@
       function dd(p, q) { return Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z); }
       var ends = [[ta.p1, tb.p2], [tb.p1, ta.p2]].sort(function (u, v) { return dd(v[0], v[1]) - dd(u[0], u[1]); })[0];
       var op = { op: "trecho", id: ida, sistema: ta.sistema, material: ta.material, dn: ta.dn, p1: ends[0], p2: ends[1] };
+      if (ta.cabo) op.cabo = ta.cabo;
       var ok = false; try { ok = b.editarLote({ op: "lote", id: "hidcrit-" + String(new Date().getTime()), origem: "hidcrit", ops: [{ op: "apagar", id: ida }, { op: "apagar", id: idb }, op] }); } catch (e) { ok = false; }
       status(ok ? "Trechos " + ida + " e " + idb + " juntados (Ctrl+Z desfaz)." : "O editor recusou juntar " + ida + " e " + idb + ".");
       if (ok) U.verificarSistemas();
@@ -979,7 +988,8 @@
       this.cfg = this._cfgPadrao(ferr === "acessorio" || ferr === "conexao-manual" || ferr === "linha-ref" ? "tubo" : ferr, par);
       this._ref = null;
       if (ferr === "linha-ref") { this.cfg.ferramenta = "linha-ref"; var sisR = (par && par.sistema) || (ant && ant.sistema) || "esgoto"; if (this.cfg.sistema !== sisR) this.mudarCfg("i:sistema", sisR);
-        if (par && par.perfil) { var HPf = global.HidPerfil; if (!HPf) { toast("O motor do perfil não carregou.", "erro"); return false; } this.cfg.perfil = { dn: HPf.PADRAO.dn, prof: HPf.PADRAO.prof, decl: HPf.minimoDe(HPf.PADRAO.dn) }; } }   /* F3: a linha de referência (RP) */
+        if (par && par.perfil && par.eletrico) { var En = global.EleEnterrada; if (!En) { toast("O motor do perfil elétrico não carregou.", "erro"); return false; } this.cfg.perfil = { ele: 1, dn: En.PADRAO.dn, prof: En.PADRAO.prof }; }
+        else if (par && par.perfil) { var HPf = global.HidPerfil; if (!HPf) { toast("O motor do perfil não carregou.", "erro"); return false; } this.cfg.perfil = { dn: HPf.PADRAO.dn, prof: HPf.PADRAO.prof, decl: HPf.minimoDe(HPf.PADRAO.dn) }; } }   /* F3: a linha de referência (RP) */
       if (ferr === "acessorio") { this.cfg.ferramenta = "acessorio"; this.cfg.famId = (par && par.famId) || "ra-registro-gaveta"; this.cfg.tipoId = (par && par.tipoId) || ""; }   /* P12 */
       if (ferr === "conexao-manual") { this.cfg.ferramenta = "conexao-manual"; this.cfg.tipoConexao = (par && par.tipo) || ""; this.cfg.matConexao = (par && par.material) || ""; }   /* frente 3 */
       /* trocar de ferramenta guarda o sistema/DN de antes quando cabe */
@@ -1670,7 +1680,7 @@
           var ex = { op: "trecho", id: cD.id };
           Object.keys(o0).forEach(function (k) { if (k !== "op" && k !== "id" && k !== "p1" && k !== "p2") ex[k] = o0[k]; });
           if (tAnt) Object.keys(tAnt).forEach(function (k) { if (k !== "op" && k !== "id" && k !== "p1" && k !== "p2" && k !== "comprimento" && ex[k] == null) ex[k] = tAnt[k]; });
-          if (tAnt) ["dn", "material", "sistema", "aplicacao", "pn", "classe", "iso"].forEach(function (k) { if (tAnt[k] != null) ex[k] = tAnt[k]; });
+          if (tAnt) ["dn", "material", "sistema", "aplicacao", "pn", "classe", "iso", "cabo"].forEach(function (k) { if (tAnt[k] != null) ex[k] = tAnt[k]; });
           if (cD.naP1) { ex.p1 = { x: b0.x, y: b0.y, z: b0.z }; ex.p2 = cD.longe; } else { ex.p1 = cD.longe; ex.p2 = { x: b0.x, y: b0.y, z: b0.z }; }
           criados[0] = ex;
         }
@@ -2249,6 +2259,7 @@
     /* trocar o DN leva o caimento para o mínimo dele, se ainda era o mínimo do anterior */
     _mudarPerfil: function (id, valor) {
       var H = global.HidPerfil, p = this.cfg && this.cfg.perfil, v = Number(String(valor).replace(",", ".")); if (!p || !H || !isFinite(v) || v <= 0) return;
+      if (p.ele) { if (id === "i:pf-dn") p.dn = v; else if (id === "i:pf-prof") p.prof = Math.min(v, 10); return; }   // hid:ok m: trava de digitação
       if (id === "i:pf-dn") { var era = p.decl === H.minimoDe(p.dn); p.dn = v; if (era) p.decl = H.minimoDe(v); }
       else if (id === "i:pf-decl") p.decl = Math.min(v, 45);   // hid:ok %: trava de digitação
       else if (id === "i:pf-prof") p.prof = Math.min(v, 10);   // hid:ok m: trava de digitação
@@ -2275,6 +2286,7 @@
     _fecharPerfil: function (ctx, ref) {
       var H = global.HidPerfil, ed = ctx.edit, c = this.cfg; if (!H) return false;
       if (ref.pts.length < 2) { ctx.hint("Perfil longitudinal: clique pelo menos mais um ponto (Esc cancela)."); return false; }
+      if (c.perfil.ele) return this._fecharPerfilEle(ctx, ref);
       var pf = { dn: c.perfil.dn, prof: c.perfil.prof, terreno: r6(ed.base || 0) }; if (typeof c.perfil.decl === "number") pf.decl = c.perfil.decl;
       var op = { op: "instRef", id: this._proxId("rf", ed.ops), nome: H.proximoNome(ed.estado), pts: JSON.parse(JSON.stringify(ref.pts)), perfil: pf };
       this._ref = null; this._previaRef(); ctx.op(op); ctx.fim(); ctx.marcar();
@@ -2283,6 +2295,21 @@
       var t = H.resumo(R) + " Sai na folha \"PERFIL LONGITUDINAL - " + op.nome + "\" das pranchas. Ctrl+Z desfaz; Delete apaga a linha.";
       status(t); try { ctx.hint(t); } catch (eH) {} toast(H.resumo(R), R ? "ok" : "aviso");
       if (R && global.HidPranchasUI && global.HidPranchasUI.perfilNaFolha) setTimeout(function () { try { global.HidPranchasUI.perfilNaFolha(op.id); } catch (eF) { toast("A folha do perfil não abriu: " + (eF && eF.message || eF), "erro"); } }, 60);   // hid:ok ms: a linha aparece na planta antes da conta da folha
+      return true;
+    },
+    /* o mesmo gesto do hidro, com a ficha ele = 1: uma op instRef, o resumo do que não atende e a vista do perfil na tela. O desenho do projeto não muda. */
+    _fecharPerfilEle: function (ctx, ref) {
+      var En = global.EleEnterrada, ed = ctx.edit, c = this.cfg; if (!En) return false;
+      /* ⚠ sem cota de terreno na ficha: quem diz o solo é o modelo (térreo). Gravar o nível em que se riscou punha o solo no baldrame e a linha saía rasa */
+      var pf = { ele: 1, dn: c.perfil.dn, prof: c.perfil.prof };
+      var op = { op: "instRef", id: this._proxId("rf", ed.ops), nome: En.proximoNome(ed.estado), pts: JSON.parse(JSON.stringify(ref.pts)), perfil: pf };
+      this._ref = null; this._previaRef(); ctx.op(op); ctx.fim(); ctx.marcar();
+      var R = null, o = { id: op.id, nome: op.nome, pontos: op.pts }; for (var k in pf) o[k] = pf[k];
+      var A = null; try { var b = B(); if (global.EleCircuitos) A = global.EleCircuitos.analisar({ estado: ed.estado, avaliarFam: b && b.familiaAvaliar ? function (f, t2, i) { return b.familiaAvaliar(f, t2, i); } : null }); } catch (eA) {}
+      try { R = En.montar(ed.estado, o, { A: A }); } catch (e) { R = null; }
+      var t = En.resumo(R) + " Sai na folha \"PERFIL LONGITUDINAL - " + op.nome + "\" das pranchas elétricas. Duplo clique na linha abre o perfil; Ctrl+Z desfaz; Delete apaga a linha.";
+      status(t); try { ctx.hint(t); } catch (eH) {} toast(En.resumo(R), R && !(R.violacoes || []).length ? "ok" : "aviso");
+      if (R && global.HidPerfilUI) setTimeout(function () { try { global.HidPerfilUI.abrir(op.id); } catch (eF) { toast("O perfil não abriu: " + (eF && eF.message || eF), "erro"); } }, 60);   // hid:ok ms: a linha aparece na planta antes da conta do desenho
       return true;
     },
     cancelarLinhaRef: function (ctx) {
@@ -2299,6 +2326,12 @@
     esquemaLinhaRef: function () {
       var c = this.cfg, I = BI(), self = this;
       var ro = function (id, rot, v, motivo) { return { id: id, rotulo: rot, leitura: true, valor: v, motivo: motivo }; };
+      if (c.perfil && c.perfil.ele) return { icone: "regua", semEditarTipo: true, titulo: "Perfil elétrico",
+        secoes: [{ nome: "Onde já existe eletroduto enterrado", params: [ro("i:pf-le", "O que sai", "o do projeto", "DN, cotas, caixas e circuitos vêm do modelo. A distância é medida no eixo do eletroduto, não no risco.")] },
+          { nome: "Onde não há eletroduto (proposta)", params: [
+            { id: "i:pf-dn", rotulo: "Diâmetro", tipo: "lista", valor: String(c.perfil.dn), opcoes: ["20", "25", "32"].map(function (d) { return { id: d, rotulo: "DN " + d }; }) },
+            { id: "i:pf-prof", rotulo: "Profundidade", unidade: "m", tipo: "numero", passo: "0.05", valor: c.perfil.prof }] }],
+        onMudar: function (id, valor) { self._mudarPerfil(id, valor); return self.esquemaFerramenta(); } };
       if (c.perfil) return { icone: "regua", semEditarTipo: true, titulo: "Perfil longitudinal",
         secoes: [{ nome: "Onde já existe tubo", params: [ro("i:pf-le", "O que sai", "o do projeto", "DN, caimento, cotas e profundidade das caixas vêm do modelo. A distância é medida no eixo do tubo, não no risco.")] },
           { nome: "Onde não há tubo (proposta)", params: [
@@ -3898,6 +3931,8 @@
         if (M.secao !== "retangular") ps.push({ id: "it:dn", rotulo: "Diâmetro (DN)", unidade: "mm", tipo: "lista", valor: String(t.dn), opcoes: M.dns.map(function (d) { return { id: String(d), rotulo: "DN " + d }; }) });
         else ps.push(ro("it:sec", "Seção", Math.round(t.larg * 100) + " × " + Math.round(t.alt * 100) + " cm"));
         ps.push({ id: "it:aplicacao", rotulo: "Aplicação", tipo: "lista", valor: t.aplicacaoAuto ? "" : t.aplicacao, opcoes: [{ id: "", rotulo: "Automática (" + (apls[t.aplicacao] || t.aplicacao) + ")" }].concat(Object.keys(apls).map(function (a) { return { id: a, rotulo: apls[a] }; })) });
+        /* ELÉTRICA: o cabo que passa neste eletroduto. Só muda por ação da pessoa (enterrado pede 0,6/1 kV, NBR 5410 6.2.11.6.1) */
+        if (t.sistema === "eletrica") ps.push({ id: "it:cabo", rotulo: "Cabo", tipo: "lista", valor: t.cabo ? "1kv" : "", opcoes: [{ id: "", rotulo: "Condutor isolado 450/750 V" }, { id: "1kv", rotulo: I.CABO_1KV }] });
         /* QUALIDADE VISUAL 2: a ponta que segue fora do modelo (prumada para outro pavimento, saída para a rede) não é desconexão */
         var ondeP = function (q, o2) { return t.vertical ? (q.y > o2.y ? "de cima" : "de baixo") : (q === t.p1 ? "inicial" : "final"); };
         ps.push({ id: "it:continua", rotulo: "Continua fora do modelo", tipo: "lista", valor: t.continua || "", opcoes: [{ id: "", rotulo: "Não (ponta livre = desconexão)" }, { id: "p1", rotulo: "Na ponta " + ondeP(t.p1, t.p2) }, { id: "p2", rotulo: "Na ponta " + ondeP(t.p2, t.p1) }, { id: "ambos", rotulo: "Nas duas pontas" }] });
@@ -4000,6 +4035,7 @@
           else if (pid === "it:dn") o.dn = num(valor, t ? t.dn : 0);
           else if (pid === "it:aplicacao") o.aplicacao = String(valor);
           else if (pid === "it:continua") o.continua = String(valor);
+          else if (pid === "it:cabo") o.cabo = String(valor) === "1kv" ? I.CABO_1KV : "";
           else if (pid === "ik:dn") o.dn = String(valor);
           else if (pid === "ik:material") o.material = String(valor);
           else if (pid === "ik:tipoCaixa") o.tipoCaixa = String(valor);

@@ -32,13 +32,14 @@
   var MM = 0.001;
   function num(v, d) { return typeof v === "number" && isFinite(v) ? v : d; }
   function arr(a) { return Array.isArray(a) ? a : []; }
+  function txt(x) { return x == null ? "" : String(x); }
 
   /* nomes de material = chaves do FAM_PBR do js/bim.js (bloco ELÉTRICA V2) */
   var MAT = {
     PVC_AM: "pvc amarelo caixa", PVC_LJ: "pvc laranja reforçado", PVC: "pvc", GALV: "aço galvanizado estampado", BRANCO: "plástico branco", ACRIL: "acrílico translúcido",
     CINZA_DIN: "plástico cinza din", MANIP: "manípulo preto", MANIP_VM: "manípulo vermelho", COBRE: "cobre", LATAO: "latão borne",
     AZUL: "isolação azul", VERDE: "isolação verde-amarela", PRETA: "isolação preta", VERMELHA: "isolação vermelha", BRANCA: "isolação branca", CINZA: "isolação cinza",
-    FUME: "policarbonato fumê", ESCURO: "borracha preta", METAL: "metal cromado", BOTAO: "botão de teste amarelo", DPS_OK: "indicador dps verde", QUADRO_METAL: "metal branco", DOBRADICA: "aço galvanizado"
+    FUME: "policarbonato fumê", ESCURO: "borracha preta", METAL: "metal cromado", BOTAO: "botão de teste amarelo", DPS_OK: "indicador dps verde", QUADRO_METAL: "chapa pintada", QUADRO_PVC: "plástico branco din", DOBRADICA: "aço galvanizado"
   };
 
   /* ------------------------------------------------------------ PEQUENAS FERRAMENTAS */
@@ -56,38 +57,6 @@
     o[eixo] += s * 0.00025; o2[eixo] += s * 0.0005;
     disco(c, MAT.ESCURO, o.x, o.y, o.z, r + 0.0009, 0.0005, eixo, 18);
     disco(c, mat, o2.x, o2.y, o2.z, r, 0.001, eixo, 18);
-  }
-
-  /* ------------------------------------------------------------ TEXTO EM PIXEL (marcas gravadas: C16, C1, DR, DPS, T) */
-  var FONTE = {
-    "0": ["111", "101", "101", "101", "111"], "1": ["010", "110", "010", "010", "111"], "2": ["111", "001", "111", "100", "111"], "3": ["111", "001", "111", "001", "111"],
-    "4": ["101", "101", "111", "001", "001"], "5": ["111", "100", "111", "001", "111"], "6": ["111", "100", "111", "101", "111"], "7": ["111", "001", "001", "001", "001"],
-    "8": ["111", "101", "111", "101", "111"], "9": ["111", "101", "111", "001", "111"], "A": ["010", "101", "111", "101", "101"], "B": ["110", "101", "110", "101", "110"],
-    "C": ["011", "100", "100", "100", "011"], "D": ["110", "101", "101", "101", "110"], "G": ["011", "100", "101", "101", "011"], "P": ["110", "101", "110", "100", "100"],
-    "R": ["110", "101", "110", "101", "101"], "S": ["011", "100", "010", "001", "110"], "T": ["111", "010", "010", "010", "010"], "I": ["111", "010", "010", "010", "111"],
-    "Q": ["111", "101", "101", "111", "001"], "-": ["000", "000", "111", "000", "000"]
-  };
-  /* largura do texto (m) para a altura h */
-  function larguraTexto(str, h) { var n = String(str || "").length; return n ? (n * 4 - 1) * (h / 5) : 0; }
-  /* texto(c, mat, str, xc, yc, z, h, dz): glifos 3×5 em caixas, na face de normal +Z em z, centrado em (xc, yc), h = altura total */
-  function texto(c, mat, str, xc, yc, z, h, dz) {
-    str = String(str == null ? "" : str).toUpperCase();
-    if (!str) return;
-    var px = h / 5, w = larguraTexto(str, h), x0 = xc - w / 2, y0 = yc + h / 2, i, r, k;
-    for (i = 0; i < str.length; i++) {
-      var g = FONTE[str.charAt(i)]; if (!g) continue;
-      for (r = 0; r < 5; r++) {
-        k = 0;
-        while (k < 3) {
-          if (g[r].charAt(k) === "1") {
-            var k2 = k; while (k2 + 1 < 3 && g[r].charAt(k2 + 1) === "1") k2++;
-            var n = k2 - k + 1;
-            box(c, mat, x0 + (i * 4 + k + n / 2) * px, y0 - (r + 0.5) * px, z + num(dz, 0.0003) / 2, n * px, px, num(dz, 0.0003));
-            k = k2 + 1;
-          } else k++;
-        }
-      }
-    }
   }
 
   /* ============================================================ CAIXA RETANGULAR (4x2 / 4x4), PVC ou metálica
@@ -206,61 +175,31 @@
     [-1, 1].forEach(function (s) { disco(c, MAT.METAL, s * (R - 0.0075), y0 - 0.0003, 0, 0.0028, 0.0006, "y", 12); disco(c, MAT.ESCURO, s * (R - 0.0075), y0 - 0.0007, 0, 0.0009, 0.0004, "y", 8); });
   }
 
-  /* ============================================================ DISPOSITIVO DIN (disjuntor, DR, DPS)
-   * o: { W (largura = polos × 17,7), Ht (altura total), Dc (corpo atrás da face), Dt (profundidade total), Hf (altura da face), gh (rasgo do
-   *      trilho, 35,5), gd (profundidade do rasgo), polos, tipo "disj"|"dr"|"dps", rotulo, mp (cor do manípulo: "preto"|"vermelho") }
-   * Corpo em duas partes (como o Steck): a de TRÁS (altura total, com o rasgo do trilho de 35 mm no fundo) e a da FRENTE (só a face, 44,8 mm,
-   * que passa pela janela do espelho). O manípulo, a janela de identificação e os bornes de parafuso (em cima e embaixo, com a boca do fio) saem
-   * do desenho do catálogo; a cor do botão de teste do DR (amarelo) é usual — a ficha não diz. */
+  /* ============================================================ PEÇA FEITA DA FICHA DO FABRICANTE, posta na cena com os três detalhes
+   * nome = o gerador (js/elefoto.js e vizinhos) · P = as medidas dele · base = o detalhe de PERTO: 0 na peça solta, 1 ou 2 dentro de outra (17 módulos em 0
+   * passavam de 60 mil triângulos). Os de longe vão em `lod`.
+   * escondida = peça atrás de porta que não deixa ver: de longe ela não se desenha.
+   * ⚠ Medida que o gerador recusa vira erro escrito na peça, não caixote no lugar dela. */
+  function malhaFoto(c, nome, P, base, escondida) {
+    var EFo = dep("EleFoto", "./elefoto.js"), r = [], k; base = Math.max(0, Math.min(2, base || 0));
+    if (!EFo) throw new Error("a malha da peça (js/elefoto.js) não carregou");
+    for (k = base; k <= 2; k++) { var g = EFo.gerar(nome, P, { nivel: k }); if (!g.ok) throw new Error(g.erros.join(" ")); r.push(g.partes); }
+    while (r.length < 3) r.push(r[r.length - 1]);
+    r[0].forEach(function (p) {
+      function de(l) { var q = l.filter(function (x) { return x.id === p.id; })[0]; return q ? { v: q.v, f: q.f, esc: q.esc } : { v: [], f: [] }; }
+      c._add(p.material, p.v, p.f, { aberta: true, volume: p.volume, esc: p.esc, lod: [de(r[1]), escondida ? { v: [], f: [] } : de(r[2])] });
+    });
+  }
+
+  /* ============================================================ DISPOSITIVO DIN (disjuntor, DR, DPS e tampa cega)
+   * A forma é a do js/elefotodin.js (perfil, parafuso, tambor, alavanca e gravação da ficha do fabricante), pelo js/elefoto.js.
+   * o: { W, Ht (altura total), Dc (corpo), Dt (profundidade total), Hf (altura da face), polos, tipo "disj"|"dr"|"dps"|"cega", In, curva, kA, sens, imax, inom, uc, up,
+   *      mp ("vermelho" = a do fabricante, com a marca | "preto"), ligado, claro (DPS claro), nivel, escondida (ver malhaFoto) } */
   function dispDin(c, o) {
-    var W = o.W, Ht = o.Ht, Dc = o.Dc, Dt = o.Dt, Hf = o.Hf, gh = num(o.gh, 0.0355), gd = num(o.gd, 0.0055), n = Math.max(1, o.polos || 1), P = 0.0177;
-    var cor = MAT.CINZA_DIN, preto = o.mp === "vermelho" ? MAT.MANIP_VM : MAT.MANIP;
-    var zf = o.tipo === "dps" ? Dt - 0.0024 : Dt - 0.0055;   /* a face da frente; o manípulo (DPS: a nervura) passa dela e fecha a profundidade total */
-    /* parte de trás, com o rasgo do trilho */
-    var hs = Ht / 2 - gh / 2;
-    box(c, cor, 0, gh / 2 + hs / 2, Dc / 2, W, hs, Dc);
-    box(c, cor, 0, -(gh / 2 + hs / 2), Dc / 2, W, hs, Dc);
-    box(c, cor, 0, 0, (gd + Dc) / 2, W, gh, Dc - gd);
-    /* parte da frente (face), com cantos suaves */
-    c.caixaR(cor, 0, -Hf / 2, (Dc + zf) / 2, W - 0.0004, Hf, zf - Dc, 0.0016, { k: 2 });
-    /* bornes: parafuso na face do corpo (acima e abaixo da face) e a boca do fio na ponta */
-    var yb = (Hf / 2 + Ht / 2) / 2, i;
-    for (i = 0; i < n; i++) {
-      var xi = (i - (n - 1) / 2) * P;
-      [-1, 1].forEach(function (s) {
-        disco(c, MAT.LATAO, xi, s * yb, Dc + 0.0003, 0.0027, 0.0008, "z", 14);
-        box(c, MAT.ESCURO, xi, s * yb, Dc + 0.0008, 0.0038, 0.0006, 0.0004);
-        box(c, MAT.ESCURO, xi, s * (Ht / 2 - 0.00025), Dc - 0.0085, 0.0085, 0.0005, 0.0075);   /* a boca do fio, rente à ponta do corpo */
-      });
-    }
-    var yl = Hf / 4 - 0.0008;   /* manípulo no terço de cima da face */
-    if (o.tipo === "disj") {
-      for (i = 0; i < n; i++) {
-        var xl = (i - (n - 1) / 2) * P;
-        box(c, MAT.ESCURO, xl, yl, zf + 0.0001, 0.0105, 0.0185, 0.0004);                     /* o rasgo do manípulo */
-        box(c, preto, xl, yl + 0.0012, zf + 0.00275, 0.0078, 0.0138, 0.0055);                 /* o manípulo */
-      }
-      if (n > 1) box(c, preto, 0, yl + 0.0012 + 0.0069 - 0.0016, zf + 0.00275, (n - 1) * P + 0.0078, 0.0032, 0.0055);   /* a ponte que liga os manípulos */
-      var jw = Math.min(W - 0.004, 0.0145);
-      box(c, MAT.ACRIL, 0, -Hf / 4 - 0.0006, zf + 0.0002, jw, 0.0078, 0.0005);                 /* a janela de identificação */
-      texto(c, MAT.ESCURO, o.rotulo, 0, -Hf / 4 - 0.0006, zf + 0.0004, 0.0032, 0.0003);
-    } else if (o.tipo === "dr") {
-      box(c, MAT.ESCURO, -W / 2 + 0.0105, yl, zf + 0.0001, 0.0105, 0.0185, 0.0004);
-      box(c, preto, -W / 2 + 0.0105, yl + 0.0012, zf + 0.00275, 0.0078, 0.0138, 0.0055);
-      if (n > 2) box(c, preto, -W / 2 + 0.0105 + 0.0177, yl + 0.0012, zf + 0.00275, 0.0078, 0.0138, 0.0055);   /* 4P: o segundo manípulo na outra metade */
-      var xt = W / 2 - 0.0095;
-      box(c, MAT.BOTAO, xt, yl + 0.0012, zf + 0.0014, 0.0085, 0.0085, 0.0028);                 /* botão de teste (cor usual) */
-      texto(c, MAT.ESCURO, "T", xt, yl + 0.0012, zf + 0.0028, 0.0045, 0.0003);
-      var jw2 = Math.min(W - 0.006, 0.020);
-      box(c, MAT.ACRIL, 0, -Hf / 4 - 0.0006, zf + 0.0002, jw2, 0.0078, 0.0005);
-      texto(c, MAT.ESCURO, o.rotulo, 0, -Hf / 4 - 0.0006, zf + 0.0004, 0.0032, 0.0003);
-    } else {   /* DPS: o cartucho com a janela de indicação (verde = em ordem) e a nervura de puxar */
-      box(c, MAT.ESCURO, 0, yl + 0.0016, zf + 0.0001, 0.0105, 0.0072, 0.0004);
-      box(c, MAT.DPS_OK, 0, yl + 0.0016, zf + 0.0003, 0.0082, 0.0050, 0.0004);
-      box(c, MAT.CINZA_DIN, 0, -Hf / 4 + 0.0022, zf + 0.0012, W - 0.006, 0.0016, 0.0024);
-      box(c, MAT.CINZA_DIN, 0, -Hf / 4 - 0.0014, zf + 0.0012, W - 0.006, 0.0016, 0.0024);
-      texto(c, MAT.ESCURO, o.rotulo, 0, -Hf / 4 + 0.0004, zf + 0.0004, 0.0032, 0.0003);
-    }
+    var tp = o.tipo === "dr" ? 1 : o.tipo === "dps" ? 2 : o.tipo === "cega" ? 3 : o.In > 63 ? 4 : 0;
+    var P = { tp: tp, n: Math.max(1, o.polos || 1), W: o.W, alt: o.Ht, Dc: o.Dc, Dt: o.Dt, Hf: o.Hf, "in": num(o.In, 0), cv: Math.max(0, " BCD".indexOf(txt(o.curva) || " ")), ka: num(o.kA, 0), lig: o.ligado ? 1 : 0, vm: o.mp === "preto" ? 0 : 1 };
+    if (tp === 1) P.sens = num(o.sens, 30); if (tp === 2) { P.claro = o.claro ? 1 : 0; P.imax = num(o.imax, 20); P.inom = num(o.inom, 0); P.uc = num(o.uc, 275); P.up = num(o.up, 0); }
+    malhaFoto(c, "ele_din", P, o.nivel, o.escondida);
   }
 
   /* BARRAMENTO PENTE (fase): barra de cobre com a capa isolante e os dentes que entram nos bornes de cima. o: { L, polos, passo, esp, cor } */
@@ -272,112 +211,58 @@
     box(c, MAT.ESCURO, 0, 0.0035, 0.0097, L - 0.004, 0.0004, 0.0006);                        /* a ranhura de corte na capa */
   }
 
-  /* TRILHO DIN 35 × 7,5 (perfil chapéu), ao longo de X, com as fendas oblongas. o: { L, esp, w (35), h (7,5) } — Z = 0 na face de baixo, para +Z. */
+  /* TRILHO DIN 35 × 7,5 (perfil chapéu), ao longo de X. o: { L, esp, w (35), h (7,5), fendas (false = sem os rasgos, quando fica atrás do espelho) } — Z = 0 na face que encosta no apoio, para +Z.
+     ⚠ O fundo do chapéu (com as fendas do parafuso) fica NO APOIO e as duas abas ficam à FRENTE: é nas abas que o dispositivo engata. Até 28/12/2026
+     estava ao contrário, com as abas na parede, e no quadro o disjuntor atravessava o topo do chapéu. */
   function trilho(c, o) {
-    var L = o.L, e = Math.max(0.0006, o.esp), w = o.w, h = o.h, mat = MAT.GALV, hw = 0.0125, i;
-    box(c, mat, 0, -(hw + (w / 2 - hw) / 2), e / 2, L, w / 2 - hw, e);                        /* aba de baixo (−Y) */
-    box(c, mat, 0, (hw + (w / 2 - hw) / 2), e / 2, L, w / 2 - hw, e);                         /* aba de cima (+Y) */
+    var L = o.L, e = Math.max(0.0006, o.esp), w = o.w, h = o.h, mat = MAT.GALV, hw = 0.0125, ab = w / 2 - hw, i;
+    box(c, mat, 0, 0, e / 2, L, hw * 2 + e, e);                                               /* o fundo, no apoio */
     box(c, mat, 0, -hw, h / 2, L, e, h); box(c, mat, 0, hw, h / 2, L, e, h);                 /* as duas paredes do chapéu */
-    box(c, mat, 0, 0, h - e / 2, L, hw * 2 + e, e);                                           /* o topo do chapéu */
-    var passo = 0.025, nf = Math.floor((L - 0.02) / passo);
-    for (i = 0; i <= nf; i++) box(c, MAT.ESCURO, -L / 2 + 0.01 + i * passo, 0, h + 0.0001, 0.0052, 0.0075, 0.0003);   /* fendas de fixação */
+    box(c, mat, 0, -(hw + ab / 2), h - e / 2, L, ab, e); box(c, mat, 0, hw + ab / 2, h - e / 2, L, ab, e);   /* as abas, na frente */
+    if (o.fendas === false) return; var passo = 0.025, nf = Math.floor((L - 0.02) / passo);
+    for (i = 0; i <= nf; i++) box(c, MAT.ESCURO, -L / 2 + 0.01 + i * passo, 0, e + 0.0001, 0.015, 0.0062, 0.0003);   /* as fendas de fixação (oblongas, ao longo do trilho) */
   }
 
-  /* BARRAMENTO DE NEUTRO OU TERRA: base isolante (azul = neutro, verde = terra), barra de latão e os bornes de parafuso. o: { L, cor }
-     X ao longo do comprimento, bornes para +Z; Y no centro; Z = 0 no fundo. */
+  /* BARRAMENTO DE NEUTRO OU TERRA (js/elefotoquadro.js, ficha do kit): barra de latão com os furos do fio e o parafuso de cada um, e o suporte isolante nas pontas,
+     azul no neutro e verde no terra. o: { L, B (altura da face furada), C (espessura), D (furos grandes), E (furos pequenos), cor, vert (de pé), nivel, escondida }
+     X ao longo do comprimento, parafusos para +Z; Y no centro; Z = 0 no fundo do suporte. */
   function barraNT(c, o) {
-    var L = o.L, base = o.cor === "azul" ? MAT.AZUL : MAT.VERDE, i, n = Math.max(2, Math.floor((L - 0.008) / 0.0095));
-    box(c, base, 0, 0, 0.004, L, 0.014, 0.008);                                               /* a base isolante */
-    box(c, MAT.LATAO, 0, 0, 0.0105, L - 0.004, 0.0096, 0.0055);                               /* a barra de latão (seção do catálogo: 9,6 × ...) */
-    for (i = 0; i < n; i++) {
-      var x = -((n - 1) * 0.0095) / 2 + i * 0.0095;
-      disco(c, MAT.METAL, x, 0, 0.0136, 0.0027, 0.0012, "z", 12);                             /* a cabeça do parafuso do borne */
-      box(c, MAT.ESCURO, x, 0, 0.0143, 0.0036, 0.0006, 0.0003);
-    }
-    box(c, base, -L / 2 + 0.002, 0, 0.0095, 0.004, 0.014, 0.011); box(c, base, L / 2 - 0.002, 0, 0.0095, 0.004, 0.014, 0.011);   /* os batentes das pontas */
+    malhaFoto(c, "ele_barra_nt", { L: o.L, B: num(o.B, 0.0096), C: num(o.C, 0.0063), D: num(o.D, 0.0055), E: num(o.E, 0.0033), cor: o.cor === "azul" ? 0 : 1, vert: o.vert ? 1 : 0 }, o.nivel, o.escondida);
   }
 
   /* ============================================================ QUADRO DE DISTRIBUIÇÃO MONTADO
-   * p: { L, A (externos, com a aba), D, aba (0 = sobrepor), t, yc, metal, rows, capRow, itens (de EleFamilias.montarQuadro), portaAberta,
-   *      barraN, barraT (comprimentos das barras do catálogo, m) }
-   * Peças: corpo oco, aba de embutir (moldura), trilho DIN por fileira, espelho com a janela de cada fileira, os dispositivos na ordem de
-   * `itens`, a etiqueta Cn de cada um, as barras de neutro (azul) e de terra (verde) e a porta (fechada ou aberta). */
-  var P17 = 0.0177, ZD = 0.005;   /* passo do módulo; Z do fundo dos dispositivos (o trilho de 7,5 mm cabe no rasgo de 5,5 mm do dispositivo) */
+   * p: { modelo (0 porta em faixa | 1 porta basculante | 2 chapa), L, A (externos, com a moldura), D, df (espessura da frente), sob (quanto a frente passa da caixa),
+   *      t, yc, rows, capRow, itens (de EleFamilias.montarQuadro), portaAberta, fume (porta fumê), frente (false = sem espelho e sem porta), manipulo,
+   *      barraN, barraT (comprimentos), secao { B, C, D, E } da barra, diagrama (de EleFamilias, só com a porta aberta) }
+   * A caixa, a frente e a porta são as do produto (js/elefotoquadro.js); aqui entram o trilho, os dispositivos na ordem de `itens`, a etiqueta de cada um e as barras.
+   * ⚠ As posições (fileiras, fundo do dispositivo, barras) vêm de EleFotoQuadro.lugares: conta repetida aqui já deixou o disjuntor fora da janela do espelho. */
+  var P17 = 0.0177;   /* passo do módulo */
   function quadro(c, p) {
-    var L = p.L, A = p.A, D = p.D, aba = num(p.aba, 0), t = p.t, yc = p.yc, metal = !!p.metal;
-    var bw = L - 2 * aba, bh = A - 2 * aba, zPorta = D - 0.003;
-    var mat = metal ? MAT.QUADRO_METAL : MAT.BRANCO;
-    var ext = Mob.contornoRR(bw, bh, 0.003, 3), inte = Mob.contornoRR(bw - 2 * t, bh - 2 * t, 0.0005, 3);
-    c.bandeja(mat, mat, 0, yc, 0, ext, inte, zPorta, t, { rotX: 90 });
-    if (aba > 0.001) {   /* a aba de embutir: moldura de 4 faixas na boca */
-      var ez = 0.003;
-      box(c, mat, 0, yc + bh / 2 + aba / 2, D - ez / 2 - 0.0, L, aba, ez); box(c, mat, 0, yc - bh / 2 - aba / 2, D - ez / 2, L, aba, ez);
-      box(c, mat, -(bw / 2 + aba / 2), yc, D - ez / 2, aba, bh, ez); box(c, mat, bw / 2 + aba / 2, yc, D - ez / 2, aba, bh, ez);
-    }
-    var rows = Math.max(1, p.rows), capRow = Math.max(1, p.capRow), hi = bh - 2 * t, bandH = hi / rows;
-    var Hs = Math.min(0.095, bandH - 0.012), sw = capRow * P17 + 0.028, winW = capRow * P17, zEsp = ZD + 0.050, k;
-    sw = Math.min(sw, bw - 2 * t - 0.012);
-    var yk = [];
-    for (k = 0; k < rows; k++) yk.push(yc + hi / 2 - k * bandH - 0.005 - Hs / 2);
-    for (k = 0; k < rows; k++) {
-      var y0 = yk[k];
-      c.grupo(0, y0, 0, 0, function (g) {
-        trilho(g, { L: sw - 0.004, esp: 0.001, w: 0.035, h: 0.0075 });
-        /* o espelho: a tampa interna com a janela de 45 mm da fileira (peças de cima, de baixo e as duas laterais) */
-        var hw2 = (Hs - 0.045) / 2;
-        box(g, MAT.BRANCO, 0, 0.0225 + hw2 / 2, zEsp + 0.00125, sw, hw2, 0.0025);
-        box(g, MAT.BRANCO, 0, -0.0225 - hw2 / 2, zEsp + 0.00125, sw, hw2, 0.0025);
-        var lat = (sw - winW) / 2;
-        box(g, MAT.BRANCO, -(winW / 2 + lat / 2), 0, zEsp + 0.00125, lat, 0.045, 0.0025);
-        box(g, MAT.BRANCO, winW / 2 + lat / 2, 0, zEsp + 0.00125, lat, 0.045, 0.0025);
+    var Q = dep("EleFotoQuadro", "./elefotoquadro.js"), aberta = !!p.portaAberta, sem = p.frente === false, sc = p.secao || {}; if (!Q) throw new Error("a malha do quadro (js/elefotoquadro.js) não carregou");
+    function med(parte, ab) { return { mod: p.modelo, W: p.L, H: p.A, D: p.D, df: p.df, sob: p.sob, t: p.t, rows: p.rows, cap: p.capRow, parte: parte, frente: sem ? 0 : 1, fume: parte && p.fume ? 1 : 0, ab: ab ? 1 : 0 }; }
+    var P = med(0, false), q = Q.lugares(P); if (q.aperto) (c.avisos = c.avisos || []).push("A altura de " + Math.round(q.H) + " mm não comporta " + q.rows + " fileiras de dispositivos: aumente a altura do quadro ou diminua as fileiras.");
+    var visto = aberta || sem || !!p.fume;   /* atrás da porta que não deixa ver, os dispositivos vão no detalhe de longe */
+    function chapado(g, L) { L.forEach(function (m) { g._add(m.material, m.v, m.f, { aberta: true, volume: 0, lod: [{ v: m.v, f: m.f }, { v: [], f: [] }] }); }); }   /* letra: some de longe */
+    c.grupo(0, p.yc, 0, 0, function (g) {
+      malhaFoto(g, "ele_quadro", P, 0);
+      if (!sem || p.modelo === 2) malhaFoto(g, "ele_quadro", med(1, aberta), 0);
+      q.y.forEach(function (y) { g.grupo(0, y * MM, (q.zd - 2) * MM, 0, function (gt) { trilho(gt, { L: 2 * (q.ct + 7) * MM, esp: 0.001, w: 0.035, h: 0.0075, fendas: sem }); }); });   /* as abas ficam 5,5 mm à frente do fundo do dispositivo (ficha) */
+      var itens = arr(p.itens).filter(function (it) { return q.y[it.fileira] != null; });
+      itens.forEach(function (it) {
+        g.grupo((-q.cap / 2 + it.coluna + it.modulos / 2) * P17, q.y[it.fileira] * MM, q.zd * MM, 0, function (gd) {
+          var d = it.dim;   /* a mesma peça da biblioteca. No quadro pronto os dispositivos estão ligados */
+          dispDin(gd, { W: it.In > 63 && d.W ? d.W : it.modulos * P17, Ht: d.Ht, Dc: d.Dc, Dt: d.Dt, Hf: d.Hf, polos: it.polos, tipo: it.tipo === "reserva" ? "cega" : it.tipo === "dps" || it.tipo === "dr" ? it.tipo : "disj",
+            In: it.In, curva: d.curva, kA: d.kA, sens: d.sens, imax: it.In, inom: d.inom, uc: d.uc, up: d.up, mp: p.manipulo, ligado: true, nivel: visto ? 1 : 2, escondida: !visto });
+        });
       });
-    }
-    /* os dispositivos (e as tampas cegas da reserva) */
-    arr(p.itens).forEach(function (it) {
-      var y0 = yk[it.fileira]; if (y0 == null) return;
-      var xc = -winW / 2 + (it.coluna + it.modulos / 2) * P17, zDev = ZD;
-      c.grupo(xc, y0, zDev, 0, function (g) {
-        var d = it.dim;
-        if (it.tipo === "reserva") {
-          var zf = 0.073 - 0.0055;
-          g.caixaR(MAT.CINZA_DIN, 0, -0.0224, (0.039 + zf) / 2, P17 - 0.0006, 0.0448, zf - 0.039, 0.0014, { k: 2 });   /* tampa cega de módulo, rente à frente dos outros */
-          return;
-        }
-        dispDin(g, { W: it.modulos * P17, Ht: d.Ht, Dc: d.Dc, Dt: d.Dt, Hf: d.Hf, gh: 0.0355, gd: 0.0055, polos: it.polos, tipo: it.tipo === "dps" ? "dps" : (it.tipo === "dr" ? "dr" : "disj"), rotulo: it.rotulo, mp: p.manipulo });
+      if (visto && !sem) chapado(g, Q.etiquetas(P, itens));
+      [["azul", -1, num(p.barraN, 0.077)], ["verde", 1, num(p.barraT, 0.077)]].forEach(function (b) {
+        var at = Q.barras(q, b[2] * 1000); g.grupo(b[1] * at.x * MM, at.y * MM, at.z * MM, 0, function (gb) { barraNT(gb, { L: b[2], B: sc.B, C: sc.C, D: sc.D, E: sc.E, cor: b[0], vert: at.vert, nivel: sem ? 0 : 2, escondida: !sem }); });
       });
-      /* a etiqueta: placa branca na faixa de baixo do espelho, com o nome do circuito (Cn), DR, DPS ou geral */
-      if (it.etiqueta) {
-        var wl = Math.min(it.modulos * P17 - 0.002, 0.0172 + (it.modulos - 1) * 0.004), yl = y0 - 0.0225 - 0.0085;
-        box(c, MAT.BRANCA, xc, yl, zEsp + 0.0025 + 0.0002, Math.max(wl, larguraTexto(it.etiqueta, 0.0042) + 0.002), 0.0062, 0.0004);
-        texto(c, MAT.ESCURO, it.etiqueta, xc, yl, zEsp + 0.0025 + 0.0004, 0.0042, 0.0003);
-      }
-    });
-    /* as barras de neutro (azul, à esquerda) e de terra (verde, à direita) sob a última fileira */
-    var yBar = yk[rows - 1] - Hs / 2 - 0.016, bx = Math.min(bw / 2 - 0.02 - Math.max(num(p.barraN, 0.077), num(p.barraT, 0.077)) / 2, bw * 0.24);
-    c.grupo(-bx, yBar, t, 0, function (g) { barraNT(g, { L: num(p.barraN, 0.077), cor: "azul" }); });
-    c.grupo(bx, yBar, t, 0, function (g) { barraNT(g, { L: num(p.barraT, 0.077), cor: "verde" }); });
-    /* a porta: moldura + vidro fumê (PVC) ou chapa (metal); fecho do lado direito e duas dobradiças à esquerda. Aberta: gira 105° na dobradiça. */
-    var env0 = c.env ? { x0: c.env.x0, y0: c.env.y0, z0: c.env.z0, x1: c.env.x1, y1: c.env.y1, z1: c.env.z1 } : null;
-    var pw = bw - 0.001, ph = bh - 0.001, pe = 0.003, aberta = !!p.portaAberta, hx = -pw / 2;
-    c.grupo(hx, yc, zPorta, aberta ? -105 : 0, function (g) {
-      var fr = 0.016;
-      if (metal) {
-        box(g, mat, pw / 2, 0, pe / 2, pw, ph, pe);
-        box(g, mat, pw / 2, 0, pe + 0.0006, pw - 0.012, ph - 0.012, 0.0012);                  /* o friso da chapa */
-      } else {
-        box(g, mat, pw / 2, ph / 2 - fr / 2, pe / 2, pw, fr, pe); box(g, mat, pw / 2, -ph / 2 + fr / 2, pe / 2, pw, fr, pe);
-        box(g, mat, fr / 2, 0, pe / 2, fr, ph - 2 * fr, pe); box(g, mat, pw - fr / 2, 0, pe / 2, fr, ph - 2 * fr, pe);
-        box(g, MAT.FUME, pw / 2, 0, pe / 2, pw - 2 * fr, ph - 2 * fr, 0.0016);                /* o policarbonato fumê */
-      }
-      g.cilH(MAT.METAL, pw - 0.018, 0, pe + 0.0035, 0.0065, 0.007, "z", { seg: 16 });         /* o fecho */
-      box(g, MAT.ESCURO, pw - 0.018, 0, pe + 0.0072, 0.009, 0.0016, 0.0006);
-      [0.35, -0.35].forEach(function (f) { g.cil(MAT.DOBRADICA, 0.003, ph * f - 0.015, pe / 2, 0.0035, 0.03, { seg: 10 }); });   /* o pino da dobradiça (eixo vertical) */
+      if (aberta && !sem && p.diagrama) chapado(g, Q.diagrama(med(1, true), p.diagrama));   /* só com a porta aberta: fechada ninguém vê e a peça fica leve */
     });
     /* a caixa envolvente é a do quadro FECHADO (o eletroduto procura as faces dela; a porta aberta é só posição de visualização) */
-    if (env0) {
-      c.env = env0;
-      env0.x0 = Math.min(env0.x0, -pw / 2); env0.x1 = Math.max(env0.x1, pw / 2); env0.y0 = Math.min(env0.y0, yc - ph / 2); env0.y1 = Math.max(env0.y1, yc + ph / 2); env0.z1 = Math.max(env0.z1, D);   /* a porta FECHADA entra na caixa */
-    }
+    if (c.env) c.env = { x0: -p.L / 2, y0: p.yc - p.A / 2, z0: 0, x1: p.L / 2, y1: p.yc + p.A / 2, z1: p.D };
   }
 
   /* ============================================================ CAIXA DE PISO (alumínio fundido, boca para CIMA) + TAMPA
@@ -412,7 +297,7 @@
 
   var EleFamiliasGeo = {
     MAT: MAT, caixaRet: caixaRet, caixaOct: caixaOct, caixaPiso: caixaPiso, placa: placa, tampaOct: tampaOct, dispDin: dispDin, pente: pente, trilho: trilho, barraNT: barraNT,
-    quadro: quadro, texto: texto, larguraTexto: larguraTexto, FONTE: FONTE, P17: P17, ZD: ZD
+    quadro: quadro, P17: P17
   };
   global.EleFamiliasGeo = EleFamiliasGeo;
   if (typeof module !== "undefined" && module.exports) module.exports = EleFamiliasGeo;

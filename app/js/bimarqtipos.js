@@ -171,7 +171,7 @@
                      origem: "familia", grupo: grupo, ordemGrupo: ordemG, daRA: /^ra-/.test(f.id) ? 0 : 1, icone: ICONES[cat], foto: f.categoria };
           /* a miniatura desenhada da própria peça (mobiliário do catálogo, js/familiasmob.js): fica no lugar do retrato onde o 3D não abre; aos poucos */
           /* a foto de catálogo do produto deste tipo (js/famfotos.js) ganha do ícone e da miniatura desenhada */
-          var ff = FF ? FF.de(f.id, t) : null;
+          var ff = FF ? (FF.doTipo ? FF.doTipo(f, t) : FF.de(f.id, t)) : null;
           if (ff) it.icone = ff.foto;
           else if (FM && FM.miniatura && f.geometria === "mob" && global.document) it.miniatura = function () { return FM.miniatura(f.id, txt(t.id)); };
           out.push(it);

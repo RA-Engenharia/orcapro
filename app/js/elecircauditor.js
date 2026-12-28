@@ -157,7 +157,7 @@
     else if (ent && gIn > ent.disjuntor_A) gTxt.push("disjuntor geral de " + gIn + " A acima do disjuntor da entrada CEMIG (" + ent.disjuntor_A + " A, " + ent.tabela + " faixa " + ent.faixa + ")");
     if (gIn != null && alS == null) gTxt.push("alimentador sem seção: nenhuma até 95 mm² atende " + gIn + " A e a queda de " + f2(C.quedaAlimentadorMax.valor) + " % em " + f2(A.alimentador.comprimento) + " m");
     if (gTxt.length) p("ELE_CIRC_GERAL", "erro", "N", "Quadro: " + gTxt.join("; "), "O disjuntor geral protege o alimentador (IB ≤ In ≤ Iz — " + T.n5410(T.COORD.item) + ", queda pela " + T.n5410(T.QUEDA.item) + ") e não passa do disjuntor do padrão de entrada (critério RA, seletividade).", [qd.id],
-      [{ id: "nota-geral", texto: "Confira a distância real do medidor ao quadro em Critérios dos circuitos (o alimentador de " + f2(A.alimentador.comprimento) + " m é " + (A.alimentador.provisorio ? "PROVISÓRIO" : "o informado") + "), ponha o quadro mais perto do medidor ou reveja o tipo de fornecimento; depois rode Circuitos e quadro de novo." }]);
+      [{ id: "nota-geral", texto: "Confira a distância real do medidor ao quadro em Critérios dos circuitos (o alimentador de " + f2(A.alimentador.comprimento) + " m é " + (A.alimentador.provisorio ? "PROVISÓRIO" : (A.alimentador.origem === "modelo" ? "o medido no modelo" : "o informado")) + "), ponha o quadro mais perto do medidor ou reveja o tipo de fornecimento; depois rode Circuitos e quadro de novo." }]);
     /* ---------- eletrodutos */
     Object.keys(A.eletrodutos).forEach(function (t) {
       var e = A.eletrodutos[t]; if (!e.lotado) return;
@@ -193,7 +193,26 @@
     if (esp != null && A.modulos > esp) p("ELE_QUADRO_ESPACO", "aviso", "N", "Quadro com " + esp + " espaços para " + A.modulos + " módulos", "Disjuntores, DR, DPS, geral e a reserva para ampliação (" + A.reserva + " — " + T.n5410(T.T59.item) + ") não cabem no quadro.", [qd.id],
       [A.quadroModelo ? { id: "quadro", texto: "Trocar o quadro pelo de " + A.quadroModelo.espacos + " espaços", ops: eleQ && EC().instQuadroEle ? [{ op: "instancia", id: qd.id, tipoId: EC().instQuadroEle(A.quadroModelo, A.modulos).tipoId, inst: { $tipo: EC().instQuadroEle(A.quadroModelo, A.modulos).$tipo } }] : [{ op: "instancia", id: qd.id, inst: { $tipo: { Material_quadro: A.quadroModelo.material, Instalacao: A.quadroModelo.instalacao, Disjuntores: A.quadroModelo.espacos, Corrente: A.quadroModelo.corrente, Largura: 0.40, Altura: 0.50, Profundidade: 0.12 } } }] } : { id: "nota-quadro", texto: "Divida a instalação em dois quadros." }]);
     return fim();
+    /* LINHA ENTERRADA (js/eleenterrada.js): o mesmo "não atende" do perfil e da prancha aparece aqui. O Corrigir do cabo só roda no clique */
+    function enterrada() {
+      var En = dep("EleEnterrada", "./eleenterrada.js"); if (!En) return;
+      var R = null; try { R = En.analisar(est, { A: A }); } catch (e) { probs.push({ tipo: "ELE_ENTERRADA_FALHA", codigo: "ELE_ENTERRADA_FALHA", gravidade: "aviso", nivel: "C", nivelRotulo: rotNivel("C"), titulo: "Linha enterrada não conferida", texto: String(e && e.message || e), pecas: [], solucoes: [] }); return; }
+      arr(R && R.redes).forEach(function (rd) {
+        arr(rd.violacoes).forEach(function (v) {
+          var t = v.texto; arr(rd.trechos).slice().sort(function (a, b) { return String(b.id).length - String(a.id).length; }).forEach(function (q) { if (q.nome) t = t.split("Eletroduto " + q.id + " ").join("Trecho " + q.nome + " "); });
+          var ids = v.trecho ? [v.trecho] : arr(rd.trechos).map(function (q) { return q.id; }), sols = [];
+          if (v.tipo === "cabo") {
+            var falta = arr(rd.trechos).filter(function (q) { return !q.caboOk; }), KV = (global.BimInst && global.BimInst.CABO_1KV) || "Cabo unipolar 0,6/1 kV";
+            sols.push({ id: "cabo-1kv", texto: "Trocar para " + KV + " nos " + falta.length + " trecho(s) enterrados desta linha", ops: falta.map(function (q) { return { op: "instAlterar", id: q.id, cabo: KV }; }) });
+          }
+          p("ELE_ENTERRADA_" + String(v.tipo).toUpperCase(), "erro", "N", rd.nome + ": linha enterrada fora da norma", t + " (" + v.norma + ").", ids, sols);
+        });
+      });
+      /* caixa sobre a linha sem eletroduto entrando: não é norma, é ligação faltando no modelo */
+      arr(R && R.avisos).forEach(function (v) { p("ELE_ENTERRADA_CAIXA_SEM_ENTRADA", "aviso", "C", "Caixa sobre a linha sem eletroduto ligado", v.texto, [v.caixa, v.trecho], []); });
+    }
     function fim() {
+      enterrada();
       probs.forEach(function (q) { q.solucoes.forEach(function (s) { if (s.ops && !s.ops.length) { delete s.ops; s.id = "nota-" + s.id; s.texto = "Nada a refazer automaticamente: ajuste à mão e rode o auditor de novo."; } }); });
       var porCod = {}; probs.forEach(function (q) { porCod[q.codigo] = (porCod[q.codigo] || 0) + 1; });
       return { problemas: probs, porCodigo: porCod, analise: A, norma: T.NORMA, aviso: T.NORMA.ressalva };

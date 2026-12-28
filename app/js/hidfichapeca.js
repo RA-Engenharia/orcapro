@@ -192,8 +192,9 @@
       fig += '<div class="hfp-foto"><img src="' + esc(f.foto.src) + '" alt="' + esc(f.titulo) + '"></div>';
       if (f.foto.desenho && !f.medidas) fig += '<div class="hfp-foto"><img src="' + esc(f.foto.desenho) + '" alt="Desenho com as medidas"></div>';
     } else if (f.figura) fig += '<div class="hfp-foto"><img src="' + esc(f.figura) + '" alt="' + esc(f.titulo) + '"></div>';
-    var origem = f.origem ? '<p class="hfp-origem">' + (f.origem.url ? '<a href="' + esc(f.origem.url) + '" target="_blank" rel="noopener">' + esc(f.origem.texto) + "</a>" : esc(f.origem.texto)) + "</p>"
+    var origem = f.origem ? (f.produtoFoto ? '<p class="hfp-origem">Produto da foto: ' + esc(f.produtoFoto) + "</p>" : "") + '<p class="hfp-origem">' + (f.origem.url ? '<a href="' + esc(f.origem.url) + '" target="_blank" rel="noopener">' + esc(f.origem.texto) + "</a>" : esc(f.origem.texto)) + "</p>"
       : '<p class="hfp-origem' + (f.figura ? "" : " so") + '">' + (f.figura ? "Figura do modelo: não" : "Não") + " há foto deste produto nos catálogos carregados.</p>";
+    if (f.texto) ficha += '<p class="hfp-desc">' + esc(f.texto) + "</p>";   /* família da biblioteca (js/famficha.js): o que é, onde vai, cuidado */
     if (f.sistema) ficha += '<p class="hfp-sis"><i style="background:' + esc(f.sistema.cor) + '"></i>' + esc(f.sistema.nome) + "</p>";
     ficha += '<table class="hfp-t">' + linhas(f.ident.filter(function (x) { return x[0] !== "Sistema"; })) + "</table>";
     if (f.projeto.length) ficha += '<h4>No projeto</h4><table class="hfp-t">' + linhas(f.projeto.map(function (x) { return [x.rotulo, x.texto, x.fonte]; })) + "</table>";
@@ -206,12 +207,23 @@
         f.medidas.linhas.map(function (l) { return "<tr" + (l.atual ? ' class="atual" aria-current="true"' : "") + "><td>" + esc(dnTxt(l.dn)) + "</td>" + arr(l.valores).map(function (v) { return "<td>" + esc(v) + "</td>"; }).join("") + "<td>" + esc(l.codigo) + "</td></tr>"; }).join("") + "</tbody></table></div>" + origem;
     }
     if (arr(f.dados).length) ficha += "<h4>Dados do fabricante</h4><ul>" + f.dados.map(function (d) { return "<li>" + esc(d) + "</li>"; }).join("") + "</ul>";
+    /* FAMÍLIA DA BIBLIOTECA (28/12/2026): desenho cotado em aba própria, com as medidas dos parâmetros e o que falta conferir */
+    var des = "";
+    if (f.desenhoSvg || arr(f.parametros).length) {
+      abas.push(["desenho", "Desenho cotado"]);
+      var fora = arr(f.cotas).filter(function (c) { return !c.doCatalogo; }).length;
+      des = (f.desenhoSvg ? '<div class="hfp-svg">' + f.desenhoSvg + "</div>" : "") +
+        (fora ? '<p class="hfp-nota">"≈" é a medida tirada do nosso desenho 3D, sem cota no catálogo lido: confira na ficha do fabricante.</p>' : "") +
+        (f.cortado ? '<p class="hfp-nota">Peça comprida: o desenho está interrompido no meio.</p>' : "") +
+        (arr(f.parametros).length ? '<h4>Medidas</h4><table class="hfp-t">' + linhas(f.parametros) + "</table>" : "") +
+        (arr(f.aConferir).length ? '<h4>A conferir</h4><ul class="hfp-lista">' + f.aConferir.map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>" : "");
+    }
     if (op.props) abas.splice(1, 0, ["props", "Propriedades"]);
     if (op.config) abas.push(["config", "Configurações"]);
     var at = abas.some(function (a) { return a[0] === op.aba; }) ? op.aba : "ficha";
     function painel(id, miolo) { return '<div class="hfp-painel" role="tabpanel" data-hfp-painel="' + id + '"' + (id === at ? "" : " hidden") + ">" + miolo + "</div>"; }
-    return '<div class="hfp" data-hfp="' + esc(f.id) + '"><div class="hfp-abas" role="tablist">' + abas.map(function (a) { return '<button type="button" role="tab" data-hfp-aba="' + a[0] + '" aria-selected="' + (a[0] === at) + '">' + a[1] + "</button>"; }).join("") + "</div>" +
-      painel("ficha", '<div class="hfp-2"><div class="hfp-fig">' + fig + origem + '</div><div class="hfp-dados">' + ficha + "</div></div>") + (op.props ? painel("props", op.props) : "") + (med ? painel("medidas", med) : "") + (op.config ? painel("config", '<div class="hfp-cfg">' + op.config + "</div>") : "") + "</div>";
+    return '<div class="hfp' + (f.classe === "familia-biblioteca" ? " hfp-bib" : "") + '" data-hfp="' + esc(f.id) + '"><div class="hfp-abas" role="tablist">' + abas.map(function (a) { return '<button type="button" role="tab" data-hfp-aba="' + a[0] + '" aria-selected="' + (a[0] === at) + '">' + a[1] + "</button>"; }).join("") + "</div>" +
+      painel("ficha", '<div class="hfp-2"><div class="hfp-fig">' + fig + origem + '</div><div class="hfp-dados">' + ficha + "</div></div>") + (op.props ? painel("props", op.props) : "") + (des ? painel("desenho", des) : "") + (med ? painel("medidas", med) : "") + (op.config ? painel("config", '<div class="hfp-cfg">' + op.config + "</div>") : "") + "</div>";
   }
 
   var API = { VERSAO: 1, alvo: alvo, montar: montar, html: html };
