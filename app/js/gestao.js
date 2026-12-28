@@ -11192,6 +11192,9 @@
       /* CLIMATIZAÇÃO NATIV (27/12/2026): Instalações › Ventilação (js/ventui.js) */
       try { if (window.VentUI) VentUI.registrar(reg, self); } catch (eVent) {}
       try { if (window.EleAterrUI) EleAterrUI.registrar(reg, self); } catch (eElT) {}
+      try { if (window.EleSpdaUI) EleSpdaUI.registrar(reg, self); } catch (eElR) {}
+      try { if (window.EleFvUI) EleFvUI.registrar(reg, self); } catch (eElF) {}
+      try { if (window.EleCabUI) EleCabUI.registrar(reg, self); } catch (eElC) {}
       /* CIRCUITOS E QUADRO (frente E2, 21/10/2026): Instalações › Circuitos e quadro — dividir, quadro, eletrodutos, dimensionar, auditar, pranchas (js/elecircuitosui.js) */
       try { if (window.EleCircuitosUI) EleCircuitosUI.registrar(reg, self); } catch (eElc) {}
       /* GERAR DOCUMENTOS ELÉTRICOS (eletrica-v2 L5): Instalações › Circuitos e quadro › memorial + planilha + pranchas + LEIA-ME num clique (js/eledocumentosui.js) */

@@ -9,6 +9,9 @@
  *   · botão da fita com `data-rv-cmd` cujo id tem ilustração: o id do
  *     comando é procurado em DicaRica.MAPA (ex.: "met-clip" → "clip-terca")
  *     e depois direto no MetalDicas;
+ *   · item de SUBMENU da fita (`data-fx-op`, js/bimfita.js) cujo id está no
+ *     MAPA. ⚠ Em 21/11/2026 tanques e ligações foram para submenus e as
+ *     ilustrações deles sumiram caladas: só o botão da fita era olhado;
  *   · qualquer elemento com `data-dica="<id>"` (campos do assistente de
  *     cálculo, cartões de escolha) — o id é do MetalDicas ou de um item
  *     registrado pela tela com DicaRica.item(id, {titulo, oQueE, ondeUsa,
@@ -57,12 +60,14 @@
     if (d) return obter(d) ? d : null;
     var c = el.getAttribute("data-rv-cmd");
     if (c) { var m = MAPA[c] || c; return obter(m) ? m : null; }
+    var f = el.getAttribute("data-fx-op");
+    if (f && Object.prototype.hasOwnProperty.call(MAPA, f)) return obter(MAPA[f]) ? MAPA[f] : null;   /* só o que está no MAPA: ids de menu são genéricos ("fechar", "add:…") */
     return null;
   }
   function alvoDe(el) {
     var n = el;
     while (n && n.nodeType === 1 && n !== doc.body) {
-      if ((n.hasAttribute("data-dica") || n.hasAttribute("data-rv-cmd")) && idDe(n)) return n;
+      if ((n.hasAttribute("data-dica") || n.hasAttribute("data-rv-cmd") || n.hasAttribute("data-fx-op")) && idDe(n)) return n;
       n = n.parentNode;
     }
     return null;
@@ -116,7 +121,7 @@
       doc.body.appendChild(cartao);
     }
     var cmdTxt = alvo.getAttribute("data-dica-titulo") || alvo.getAttribute("title") || "";
-    var rotCmd = alvo.getAttribute("data-rv-cmd") ? rotuloDe(alvo) : "";
+    var rotCmd = alvo.getAttribute("data-rv-cmd") || alvo.getAttribute("data-fx-op") ? rotuloDe(alvo) : "";
     cartao.setAttribute("data-dica-id", id);
     cartao.innerHTML =
       '<div class="dr-cab"><span class="dr-selo">Dica</span><span class="dr-tit">' + esc(it.titulo) + "</span></div>" +
@@ -136,6 +141,8 @@
     cartao.style.left = "0px"; cartao.style.top = "0px";
     var w = cartao.offsetWidth || 348, h = cartao.offsetHeight || 320;
     var lado = alvo.getAttribute("data-dica-lado"), x, y;
+    /* item de submenu: ao lado, senão o cartão tapa os itens de baixo */
+    if (!lado && alvo.hasAttribute("data-fx-op")) lado = r.right + m + w <= W - m ? "direita" : "esquerda";
     if (lado === "direita" && r.right + m + w <= W - m) { x = r.right + m; y = Math.min(Math.max(m, r.top), H - h - m); }
     else if (lado === "esquerda" && r.left - m - w >= m) { x = r.left - m - w; y = Math.min(Math.max(m, r.top), H - h - m); }
     else {
@@ -228,7 +235,7 @@
         var alvo = alvoDe(e.target); if (alvo && !atual) { pendente = alvo; clearTimeout(timer); timer = setTimeout(function () { if (pendente === alvo && doc.body.contains(alvo)) mostrar(alvo); }, ESPERA); }
       }, true);
       /* Esc na JANELA e na captura: chega antes de quem para a propagação no documento */
-      global.addEventListener("keydown", function (e) { if (e.key === "Escape" && atual) { esconder(); e.stopPropagation(); } }, true);
+      global.addEventListener("keydown", function (e) { if (e.key === "Escape" && atual) { var noMenu = !!(atual.alvo && atual.alvo.hasAttribute("data-fx-op")); esconder(); if (!noMenu) e.stopPropagation(); }   /* no submenu o mesmo Esc fecha o cartão E o menu */ }, true);
       doc.addEventListener("wheel", function () { if (atual) esconder(); }, { capture: true, passive: true });
       global.addEventListener("scroll", function () { if (atual) esconder(); }, true);
       global.addEventListener("blur", function () { esconder(); });

@@ -1077,14 +1077,41 @@ function montar(host, opts) {
   var fundoPref = (typeof BimFundo !== 'undefined') ? BimFundo.ler() : { fundo: 'padrao', grade: null };
   /* CÉU (24/12/2026): a malha só fica visível DENTRO de desenharComCeu — a vista na tela, a vista extra e a foto da vista. ⚠ Não
      deixar visível na cena: as fotos de prancha, plano de içamento e miniatura desenham a mesma cena e sairiam com nuvem atrás do desenho técnico */
-  var ceuMalha = null;
+  var ceuMalha = null, realce = null, realceAp = null;
+  /* ⚠ quem decide é a preferência GRAVADA: o fundo branco que o projeto de exemplo liga só na sessão não é escolha da pessoa, e no
+     Realista vira céu; Branco ou Preto escolhidos por ela continuam valendo */
+  function fundoVale() {
+    var realista = typeof EST !== 'undefined' && !!EST && !!EST.real, salvo = typeof fundoSalvo !== 'undefined' && fundoSalvo ? fundoSalvo : fundoPref;
+    return realista && BimFundo.modo(salvo.fundo) === 'padrao' ? BimFundo.efetivo(salvo.fundo, true) : fundoPref.fundo;
+  }
+  /* SOMBRA NOS CANTOS (js/bimrealce.js): só a vista principal, no Realista, com céu — as vistas extras e as fotos com fundo pedido desenham direto */
+  function realceVale(rnd) {
+    if (rnd !== renderer || typeof BimRealce === 'undefined' || typeof EST === 'undefined' || !EST || !EST.real) return false;
+    var pref = null; try { pref = localStorage.getItem(BimRealce.CHAVE); } catch (_) {}
+    /* ⚠ a classe da máquina (js/bimdesempenho.js) já olha placa, memória, celular e a preferência "economia" */
+    if (!realceAp) realceAp = { webgl2: !!renderer.capabilities.isWebGL2, classe: PERF3D ? PERF3D.classe : ((+navigator.deviceMemory || 8) <= 4 ? 'leve' : null) };
+    realceAp.software = typeof _swGL !== 'undefined' && !!_swGL;
+    return BimRealce.ligado(pref, realceAp);
+  }
   function desenharComCeu(rnd, cam) {
-    var on = !!ceuMalha && !!BimFundo.ceu(fundoPref.fundo) && !(renderer.xr && renderer.xr.isPresenting);
+    var ceuAceso = !!ceuMalha && !!BimFundo.ceu(fundoVale()) && !(renderer.xr && renderer.xr.isPresenting);
+    var tirarCeuDosVidros = ceuAceso && typeof vidrosComCeu === 'function' ? vidrosComCeu(fundoVale()) : null;
+    try { desenharCena(rnd, cam); } finally { if (tirarCeuDosVidros) tirarCeuDosVidros(); }
+  }
+  function desenharCena(rnd, cam) {
+    var on = !!ceuMalha && !!BimFundo.ceu(fundoVale()) && !(renderer.xr && renderer.xr.isPresenting);
     if (on) ceuMalha.visible = true;
-    try { rnd.render(scene, cam); } finally { if (on) ceuMalha.visible = false; }
+    if (rnd !== renderer) rnd.toneMappingExposure = renderer.toneMappingExposure;   /* a vista extra acompanha a exposição de agora (dentro/fora do cômodo) */
+    try {
+      if (on && realceVale(rnd)) {
+        if (!realce) realce = BimRealce.criar(THREE);
+        if (realce.desenhar(rnd, scene, cam, ceuMalha.userData)) return;
+      }
+      rnd.render(scene, cam);
+    } finally { if (on) ceuMalha.visible = false; }
   }
   function fundoAplicar() {
-    var m = fundoPref.fundo, c = BimFundo.cor(m);
+    var m = fundoVale(), c = BimFundo.cor(m);
     if (BimFundo.ceu(m)) {
       if (!ceuMalha) { ceuMalha = BimFundo.criarCeu(THREE, function () { if (S) S._sujoEm = performance.now(); }); scene.add(ceuMalha); }
       ceuMalha.userData.definir(m);
@@ -3331,7 +3358,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return fundoPref.fundo;
   };
   S._desenharComCeu = desenharComCeu;
-  S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, ceu: !!BimFundo.ceu(fundoPref.fundo), ceuPronto: !!(ceuMalha && ceuMalha.userData.pronta()), ceuNaCena: !!(ceuMalha && ceuMalha.visible), fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
+  S._realceEstado = function () { return { motor: realce ? realce.estado() : null, dentro: !!(typeof EST !== 'undefined' && EST && EST.dentro),
+    luz: { sol: dir.intensity, hemi: hemi.intensity, fill: fill.intensity, expo: renderer.toneMappingExposure, dirSol: dir.position.clone().sub(dir.target.position).normalize().toArray() } }; };
+  S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, ceu: !!BimFundo.ceu(fundoVale()), ceuPronto: !!(ceuMalha && ceuMalha.userData.pronta()), ceuNaCena: !!(ceuMalha && ceuMalha.visible), fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
   S._ortoEstado = function () { return ortoMain.on; };
   S._camPlanos = function () { return { near: camera.near, far: camera.far, fov: camera.fov }; };
   S._irInicio = function () { irInicio(camera, orbit, function (p, t) { voarCam(p, t, 0.6); }); };
@@ -4044,8 +4073,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     S.ultra = !!on;
     /* sem o Ultra volta à resolução que o regulador da máquina escolheu (S._perfPr), não ao 2× fixo */
     renderer.setPixelRatio(S.ultra ? Math.min(window.devicePixelRatio || 1, 2.5) : (S._perfPr || Math.min(window.devicePixelRatio || 1, 2)));
+    var est = typeof icLocalEst !== 'undefined' && icLocalEst && icLocalEst.sol, solEst = est ? dir.intensity : 0;
     renderer.toneMappingExposure = S.ultra ? LZ.expo.ultra : LZ.expo.normal;
     dir.intensity = S.ultra ? LZ.sol.ultra : LZ.sol.forca; fill.intensity = S.ultra ? LZ.contra.ultra : LZ.contra.forca;
+    /* ⚠ no Realista a luz dele manda: o que o Ultra pôs passa a ser o que se devolve ao sair do estilo */
+    var R = typeof EST !== 'undefined' && EST && EST.real;
+    if (R && R.luzOrig) { R.di = dir.intensity; R.luzOrig.f = fill.intensity; R.luzOrig.x = renderer.toneMappingExposure; }
+    if (est) { est.int = dir.intensity; dir.intensity = solEst; }   /* estudo solar ligado: o sol continua o dele */
+    if (R) estLuzAplicar();
     var bu = bar.querySelector('[data-b="ultra"]'); if (bu) { bu.style.background = S.ultra ? '#7c3aed' : ''; bu.style.color = S.ultra ? '#fff' : ''; }
     resize();
   }
@@ -6142,7 +6177,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       dir.intensity = (el > 0 ? 0.3 + 0.8 * Math.min(1, Math.sin(el) * 2.5) : 0.05) * LZ.sol.forca;
       hemi.intensity = el > 0 ? icLocalEst.sol.hemi : icLocalEst.sol.hemi * 0.45;
       out.sol = true; out.solDir = { x: dS.x, y: dS.y, z: dS.z };
-    } else if (icLocalEst.sol) { dir.position.copy(icLocalEst.sol.pos); dir.intensity = icLocalEst.sol.int; hemi.intensity = icLocalEst.sol.hemi; icLocalEst.sol = null; }
+    } else if (icLocalEst.sol) { dir.position.copy(icLocalEst.sol.pos); dir.intensity = icLocalEst.sol.int; hemi.intensity = icLocalEst.sol.hemi; icLocalEst.sol = null; if (typeof EST !== 'undefined' && EST && EST.real) estLuzAplicar(); }
     var cl = cfg.clima;
     if (cl && +cl.neblina >= 20) {
       if (icLocalEst.nevoa === undefined) icLocalEst.nevoa = scene.fog;
@@ -6723,6 +6758,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var cv = cvDesenho(), tam = new THREE.Vector2(); renderer.getSize(tam);   /* ⚠ o canvas de DESENHO (o renderer pode ter nascido de novo — "O 3D NUNCA FICA PRESO VAZIO") */
     var sc = dir.shadow.camera, bk = { w: cv.width, h: cv.height, pr: renderer.getPixelRatio(), asp: camera.aspect, cast: dir.castShadow, map: dir.shadow.mapSize.clone(),
       cam: [sc.left, sc.right, sc.top, sc.bottom, sc.near, sc.far], pos: dir.position.clone(), tgt: dir.target.position.clone() };
+    estLuzDaCamera(camera);   /* antes de guardar as luzes: a foto parte da luz do lugar da câmera */
     var g3F = icG3G.visible; icG3G.visible = false;   // ⚠ o 3D do Google não vai para o PNG (termos: ver o 3D DO GOOGLE)
     var lvF = icLivreG.visible; icLivreG.visible = false; if (icLv.ceu) icLv.ceu.visible = false;   // ⚠ idem o entorno Livre (créditos só no DOM)
     var marcadas = [], envs = [], trocas = [], luzes = { d: dir.intensity, h: hemi.intensity, f: fill.intensity, g: grid.visible }, out = null;
@@ -7465,6 +7501,62 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     }
     return ent.pPbr;
   }
+  /* ⚠ PINTURA é cor uniforme: a foto de gesso/reboco punha manchas de nuvem na parede e no teto. A foto perde 80% do
+     contraste (a média fica, então a tinta não muda a cor) e o relevo fica fino */
+  function texLisa(ent, slug) {
+    if (ent.tex.lisa !== undefined) return ent.tex.lisa || ent.tex.cor;
+    var t = null;
+    try {
+      var im = ent.tex.cor.image, md = texMotor().BIB[slug].media, cv = document.createElement('canvas');
+      cv.width = im.width; cv.height = im.height;
+      var g = cv.getContext('2d'); g.drawImage(im, 0, 0);
+      g.fillStyle = 'rgba(' + md.map(function (v) { return Math.round(v * 255); }).join(',') + ',0.8)'; g.fillRect(0, 0, cv.width, cv.height);
+      t = ent.tex.cor.clone(); t.source = new THREE.Source(cv); t.needsUpdate = true;
+    } catch (_) { t = null; }
+    ent.tex.lisa = t; return t || ent.tex.cor;
+  }
+  /* VIDRO E ÁGUA REFLETEM O CÉU (Realista, câmera fora do cômodo): antes refletiam a sala neutra de estúdio e a fachada
+     parecia plástico. Só eles: pôr o céu no ambiente inteiro azulava as paredes.
+     ⚠ Como o céu de fundo, o reflexo só existe DENTRO de desenharComCeu: nada fica gravado no material, então foto de
+     prancha, retrato de peça, raio-X, vista extra e estilo trocado nunca o carregam (revisão de 28/12/2026) */
+  var _ceuRefl = {};
+  function texCeuRefl(modo) {
+    var e = _ceuRefl[modo]; if (e) return e.pronta ? e.tex : null;
+    var c = BimFundo.ceu(modo); if (!c) return null;
+    var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512;
+    e = _ceuRefl[modo] = { pronta: false, tex: texSRGB(new THREE.CanvasTexture(cv)) };
+    e.tex.mapping = THREE.EquirectangularReflectionMapping;
+    var im = new Image();
+    im.onload = function () {
+      var g = cv.getContext('2d'), x = Math.round(((1.5 - c.giro) % 1) * 1024);
+      g.fillStyle = 'rgb(' + c.chao.map(function (v) { return Math.round(v * 200); }).join(',') + ')'; g.fillRect(0, 0, 1024, 512);
+      /* a faixa da foto vai do horizonte para cima; o mesmo giro do céu que aparece atrás */
+      g.drawImage(im, x - 1024, 0, 1024, 256); g.drawImage(im, x, 0, 1024, 256);
+      e.pronta = true; e.tex.needsUpdate = true; if (S) S._sujoEm = performance.now();
+    };
+    im.onerror = function () { delete _ceuRefl[modo]; };
+    im.src = c.url;
+    return null;
+  }
+  /* põe o céu nos vidros e na água para UM desenho; devolve quem tira */
+  function vidrosComCeu(modo) {
+    if (typeof EST === 'undefined' || !EST || !EST.real || EST.dentro || !TEXR.on) return null;
+    var tex = texCeuRefl(modo); if (!tex) return null;
+    var antes = [], vistos = {};
+    scene.traverse(function (m) {
+      if (!m.isMesh || !m.visible || !m.material) return;
+      [].concat(m.material).forEach(function (mt) {
+        if (!mt.isMeshStandardMaterial || vistos[mt.id]) return;
+        var agua = /^[aá]gua( da piscina)?$/i.test(String(mt.userData.nomeMaterial || ''));
+        if (!agua && !mt.userData.vidro) return;
+        vistos[mt.id] = 1; antes.push([mt, mt.envMap, mt.envMapIntensity, mt.roughness, mt.opacity]);
+        mt.envMap = tex; mt.envMapIntensity = 3;
+        if (agua) mt.roughness = Math.min(mt.roughness, 0.08);
+        else if (mt.transparent) mt.opacity = Math.max(mt.opacity, 0.5);   /* de fora o vidro é espelho escuro: o reflexo vale pela opacidade */
+      });
+    });
+    return function () { antes.forEach(function (x) { x[0].envMap = x[1]; x[0].envMapIntensity = x[2]; x[0].roughness = x[3]; x[0].opacity = x[4]; }); };
+  }
   /* a física e a textura de UM material (de peça ou de bucket) */
   function texVestirMat(mat, t, tinta) {
     if (!mat || !t) return false;
@@ -7476,6 +7568,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       mat.roughness = mat.userData.famPBR && mat.userData._fis.r > 0.5 ? mat.userData._fis.r : 0.06;   /* o jateado de porta e janela é fosco de propósito */
       mat.metalness = 0; mat.envMapIntensity = Math.max(1.3, mat.userData._fis.ei || 0);   /* o vidro da esquadria já nasce com reflexo mais forte */
       if (mat.opacity > 0.99 && !mat.userData.agregado) { mat.transparent = true; mat.opacity = 0.35; mat.depthWrite = false; }
+      mat.userData.vidro = true;
       mat.needsUpdate = true; return true;
     }
     if (t.classe === 'metal') { mat.roughness = 0.35; mat.metalness = 0.6; mat.needsUpdate = true; return true; }
@@ -7484,7 +7577,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* estilo Textura: SÓ a cor, com luz simples (sem relevo, rugosidade nem
        reflexo forte). Fora do estilo visual `nivel` não existe: os três mapas */
     var pbr = TEXR.nivel !== 'textura';
-    mat.map = ent.tex.cor; mat.normalMap = pbr ? (ent.tex.normal || null) : null; mat.roughnessMap = pbr ? (ent.tex.rug || null) : null;
+    var pintura = t.slug === 'pintura_lisa' || /^ac-pintura/.test(t.termo || '');   /* pelo `tex`, que a malha mesclada também tem */
+    if (mat.normalScale) mat.normalScale.set(pintura ? 0.35 : 1, pintura ? 0.35 : 1);
+    mat.map = pintura && pbr ? texLisa(ent, t.slug) : ent.tex.cor; mat.normalMap = pbr ? (ent.tex.normal || null) : null; mat.roughnessMap = pbr ? (ent.tex.rug || null) : null;
     mat.roughness = (pbr && ent.tex.rug) ? 1 : 0.85;
     mat.metalness = (texMotor().BIB[t.slug] && texMotor().BIB[t.slug].metal) || 0.02;
     if (!pbr) mat.metalness = Math.min(mat.metalness, 0.3);
@@ -7498,6 +7593,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var f = mat.userData._fis;
     if (f) { mat.roughness = f.r; mat.metalness = f.m; mat.opacity = f.o; mat.transparent = f.tr; mat.depthWrite = f.dw; if (f.ei != null) mat.envMapIntensity = f.ei; delete mat.userData._fis; }
     mat.map = null; mat.normalMap = null; mat.roughnessMap = null;
+    if (mat.normalScale) mat.normalScale.set(1, 1);
+    delete mat.userData.vidro;
     delete mat.userData._mapasGuardados;   /* despido: o raio-X que sair depois não pode vestir de volta */
     if (mat.userData.corLin) mat.color.copy(mat.userData.corLin);
     mat.needsUpdate = true;
@@ -7649,7 +7746,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   function texAvisar() { if (S && S.opts && S.opts.onMateriais) { try { S.opts.onMateriais(texEstado()); } catch (_) {} } }
   function texLiberar() {
-    Object.keys(TEXR.cache).forEach(function (s) { var e = TEXR.cache[s]; ['cor', 'normal', 'rug'].forEach(function (k) { if (e.tex && e.tex[k]) { try { e.tex[k].dispose(); } catch (_) {} } }); });
+    Object.keys(TEXR.cache).forEach(function (s) { var e = TEXR.cache[s]; ['cor', 'normal', 'rug', 'lisa'].forEach(function (k) { if (e.tex && e.tex[k]) { try { e.tex[k].dispose(); } catch (_) {} } }); });
     TEXR.cache = {}; TEXR.ancora = null;
   }
   function texEstado() {
@@ -8232,26 +8329,52 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      sumia. `BIM.estiloLuz({ az, el, sol, hemi, fill, env, expo })` põe o sol a `az` graus (0 = vem da frente, +Z; 90 = vem de +X) e `el`
      graus de altura, e baixa o ambiente (hemisfério, preenchimento, reflexo do ambiente) para a sombra aparecer. Sem chamar, nada muda.
      Vale só no Realista (sair dele devolve a luz de antes). */
+  /* sem ajuste pedido (estiloLuz), vale a luz do NativRender — dentro ou fora do cômodo */
+  function estLuzAuto() { var P = COR3D.REALISTA, L = EST.dentro ? P.dentro : P.fora; return { az: P.az, el: P.el, sol: L.sol, hemi: L.hemi, fill: L.fill, env: L.env, expo: L.expo }; }
   function estLuzAplicar() {
-    var a = EST.luzAj, R = EST.real; if (!a || !R) return false;
-    if (!R.luzOrig) { var x0 = 1; try { x0 = renderer.toneMappingExposure; } catch (_) {} R.luzOrig = { h: hemi.intensity, f: fill.intensity, x: x0 }; }
-    if (a.hemi != null) hemi.intensity = +a.hemi;
+    var a = EST.luzAj || estLuzAuto(), R = EST.real; if (!R) return false;
+    /* ⚠ estudo solar ligado (entorno/local): o sol é o dele — trocar aqui mostrava sombra falsa */
+    var est = !EST.luzAj && typeof icLocalEst !== 'undefined' && icLocalEst && icLocalEst.sol;
+    if (!R.luzOrig) { var x0 = 1; try { x0 = renderer.toneMappingExposure; } catch (_) {} R.luzOrig = { h: est ? est.hemi : hemi.intensity, f: fill.intensity, x: x0 }; }
+    if (a.hemi != null) {
+      if (est) { var noite = est.hemi ? hemi.intensity / est.hemi : 1; est.hemi = +a.hemi; hemi.intensity = +a.hemi * noite; }
+      else hemi.intensity = +a.hemi;
+    }
     if (a.fill != null) fill.intensity = +a.fill;
-    if (a.sol != null) dir.intensity = +a.sol;
+    if (a.sol != null && !est) dir.intensity = +a.sol;
     if (a.expo != null) { try { renderer.toneMappingExposure = +a.expo; } catch (_) {} }
-    if (a.az != null && a.el != null && R.c) {
+    if (a.az != null && a.el != null && R.c && !est) {
       var az = +a.az * Math.PI / 180, el = +a.el * Math.PI / 180, rr = R.r;
       dir.position.set(R.c.x + rr * Math.cos(el) * Math.sin(az), R.c.y + rr * Math.sin(el), R.c.z + rr * Math.cos(el) * Math.cos(az));
     }
     if (a.env != null && TEXR.env !== +a.env) { TEXR.env = +a.env; if (TEXR.on) texAplicar(true, TEXR.motivo); }
+    if (S) S._sujoEm = performance.now();
     return true;
+  }
+  /* 4×/s: entrou ou saiu de um cômodo → troca a luz (refazer o reflexo dos materiais custa; por isso só na troca) */
+  var _estDentroT = 0;
+  function estDentroTick() {
+    if (!EST.real || EST.luzAj) return;
+    var t = performance.now(); if (t - _estDentroT < 250) return; _estDentroT = t;
+    estLuzDaCamera(camera);
+  }
+  /* ⚠ foto, vídeo e tour movem a câmera e desenham na mesma hora: a luz tem de ser a do lugar DESTE desenho, não a do
+     último tick. Devolve quem desfaz (a foto que move a câmera só para si), ou null se nada mudou */
+  function estLuzDaCamera(cam) {
+    if (typeof EST === 'undefined' || !EST || !EST.real || EST.luzAj) return null;
+    var antes = !!EST.dentro, st = S.edit && S.edit.estado, d = COR3D.dentroDe(st && st.ambientes, cam.position);
+    if (d === antes) return null;
+    EST.dentro = d; estLuzAplicar();
+    return function () { EST.dentro = antes; estLuzAplicar(); };
   }
   S._estLuz = function (o) { EST.luzAj = o && typeof o === 'object' ? o : null; return estLuzAplicar(); };
   function estRealista(on) {
     if (on) {
       if (EST.real) { ligarSombras(true); return; }   /* modelo novo: as malhas dele entram na sombra */
       var sc = dir.shadow.camera;
-      EST.real = { cast: dir.castShadow, vies: dir.shadow.bias, di: dir.intensity, dp: dir.position.clone(), tp: dir.target.position.clone(), alvoNaCena: !!dir.target.parent,
+      var est = typeof icLocalEst !== 'undefined' && icLocalEst && icLocalEst.sol;
+      var estOff = est ? dir.position.clone().sub(dir.target.position).normalize() : null, estInt = dir.intensity;
+      EST.real = { cast: dir.castShadow, vies: dir.shadow.bias, di: est ? est.int : dir.intensity, dp: (est ? est.pos : dir.position).clone(), tp: dir.target.position.clone(), alvoNaCena: !!dir.target.parent,
                    cam: [sc.left, sc.right, sc.top, sc.bottom, sc.far] };
       try {
         var b = new THREE.Box3().setFromObject(modelRoot);
@@ -8270,14 +8393,24 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       dir.shadow.bias = BimCorViva.viesDaSombra(dir.shadow.mapSize.x);   /* ⚠ sem isto a face da frente faz sombra nela mesma e sai listrada (js/bimcorviva.js) */
       dir.intensity = LZ.sol.real;
       estLuzAplicar();
+      if (est) { dir.position.copy(dir.target.position).addScaledVector(estOff, EST.real.r || 100); dir.intensity = estInt; }   /* o estudo solar já ligado continua */
+      fundoAplicar();
     } else if (EST.real) {
       var s = EST.real; EST.real = null;
+      var es = typeof icLocalEst !== 'undefined' && icLocalEst && icLocalEst.sol;
+      var esOff = es ? dir.position.clone().sub(dir.target.position) : null, esInt = dir.intensity, esNoite = es && es.hemi ? hemi.intensity / es.hemi : 1;
       if (s.luzOrig) { hemi.intensity = s.luzOrig.h; fill.intensity = s.luzOrig.f; try { renderer.toneMappingExposure = s.luzOrig.x; } catch (_) {} }
       if (!s.cast) ligarSombras(false);
       dir.shadow.bias = s.vies;
       dir.intensity = s.di; dir.position.copy(s.dp); dir.target.position.copy(s.tp);
       if (!s.alvoNaCena && dir.target.parent) dir.target.parent.remove(dir.target);
       var sc2 = dir.shadow.camera; sc2.left = s.cam[0]; sc2.right = s.cam[1]; sc2.top = s.cam[2]; sc2.bottom = s.cam[3]; sc2.far = s.cam[4]; sc2.updateProjectionMatrix();
+      if (es) {   /* ⚠ o estudo segue ligado fora do Realista, e o que ele devolve ao desligar é a luz DE FORA do Realista */
+        es.pos = s.dp.clone(); es.int = s.di; es.hemi = hemi.intensity;
+        dir.position.copy(dir.target.position).add(esOff); dir.intensity = esInt; hemi.intensity = es.hemi * esNoite;
+      }
+      if (realce) realce.soltar();
+      fundoAplicar();
     }
   }
   /* o que ficou de fora: a malha mesclada é REFEITA sozinha (o raio-X suspende
@@ -8289,6 +8422,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     }
     if (EST.luz) { estArestasSync(); estPolyBuckets(true); }
     else if (EST.cont) estContornoTick();
+    estDentroTick();
     if (EST.real) {
       var falta = false;
       S.modelos.forEach(function (mo) { if (mo._agreg && mo._agreg.partes.length && !mo._agreg.partes[0].malha.castShadow) falta = true; });
@@ -8324,7 +8458,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!p.sombras) estRealista(false);
     /* 2) a textura: o mesmo motor dos Materiais realistas, no nível do modo */
     TEXR.nivel = p.pbr ? 'realista' : 'textura'; TEXR.env = p.env; TEXR.relevoLeve = !!(p.pbr && !o.auto);
-    if (p.sombras && EST.luzAj && EST.luzAj.env != null) TEXR.env = +EST.luzAj.env;   /* ajuste de luz do Realista (estLuzAplicar) */
+    if (p.sombras) { var ej = EST.luzAj || estLuzAuto(); if (ej.env != null) TEXR.env = +ej.env; }   /* luz do Realista (estLuzAplicar) */
     var querTex = p.texturas && texFrota();
     var pr = texAplicar(querTex, o.motivo || ('estilo ' + p.nome));
     /* 3) entra */
@@ -14522,6 +14656,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var prevBg = scene.background;
     var vLn = _selLn ? _selLn.visible : null;   /* o contorno de seleção é UI, não entrega */
     try {
+      estLuzDaCamera(camera);
       if (fundo) scene.background = new THREE.Color(fundo);
       if (_selLn) _selLn.visible = false;
       if (fundo) renderer.render(scene, camera); else desenharComCeu(renderer, camera);   /* sem cor pedida é a vista como está (vídeo, tour): com o céu dela */
@@ -14562,7 +14697,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var grades = [];   /* opts.semGrade (a vista 3D da folha): a GRADE do chão (GridHelper) fica fora da foto e volta depois */
     if (opts.semGrade) scene.traverse(function (o) { if ((o.isGridHelper || o.type === 'GridHelper') && o.visible) { grades.push(o); o.visible = false; } });
     var pos0 = camera.position.clone(), q0 = camera.quaternion.clone();   /* opts.ajustar: a câmera é restaurada no fim */
-    var pr = renderer.getPixelRatio(), asp = camera.aspect, fov = camera.fov, out = null;
+    var pr = renderer.getPixelRatio(), asp = camera.aspect, fov = camera.fov, out = null, voltaLuz = null;
     try {
       if (fundo) scene.background = new THREE.Color(fundo);
       if (_selLn) _selLn.visible = false;
@@ -14589,6 +14724,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           camera.near = Math.min(camera.near, Math.max(0.01, dist * 0.02)); camera.far = Math.max(camera.far, dist * 6); camera.updateProjectionMatrix();
         }
       }
+      voltaLuz = estLuzDaCamera(camera);
       renderer.render(scene, camera);
       out = document.createElement('canvas'); out.width = larg; out.height = alt;
       out.getContext('2d').drawImage(cvDesenho(), 0, 0);
@@ -14600,6 +14736,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       prec.forEach(function (x) { x[0].visible = x[1]; });
       camera.position.copy(pos0); camera.quaternion.copy(q0); camera.updateMatrixWorld(true);
       camera.fov = fov; camera.aspect = asp; camera.updateProjectionMatrix();
+      if (voltaLuz) voltaLuz();
       renderer.setPixelRatio(pr);
       if (S._resize) S._resize();
       try { desenharComCeu(renderer, camera); } catch (e2) {}
@@ -14616,6 +14753,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       scene.background = BimFundo.ceu(fundoPref.fundo) ? null : new THREE.Color(BimFundo.cor(fundoPref.fundo) !== null ? BimFundo.cor(fundoPref.fundo) : (estiloD.on ? 0xffffff : 0x0d1f33)); // fundo escolhido manda (o céu também sai na foto); estilo desenho: foto sai no branco
       if (_selLn) _selLn.visible = false;
       try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}   /* ⚠ agregação adiada pela edição na planta: a foto nunca sai com o mesclado velho */
+      estLuzDaCamera(camera);
       desenharComCeu(renderer, camera);
       url = cvDesenho().toDataURL('image/png');
     } catch (_) { url = null; } finally { scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn; }
@@ -24936,6 +25074,7 @@ window.BIM = {
   /* ESTILO VISUAL (prévia ?previa=visual): 'linha' | 'sombreado' | 'textura' | 'realista' */
   estiloVisual: function (modo, o) { return (S && S._estiloVisual) ? S._estiloVisual(modo, o) : Promise.resolve(null); },
   estiloLuz: function (o) { return (S && S._estLuz) ? S._estLuz(o) : false; },
+  realceEstado: function () { return (S && S._realceEstado) ? S._realceEstado() : null; },
   estiloVisualEstado: function () { return (S && S._estEstado) ? S._estEstado() : null; },
   /* só o modo (30/11/2026): quem pergunta a CADA QUADRO usa este — o estado completo monta o resumo das texturas varrendo as peças */
   estiloVisualModo: function () { return (S && S._estModo) ? S._estModo() : null; },

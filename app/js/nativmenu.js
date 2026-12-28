@@ -296,9 +296,14 @@
         ["Média tensão",
           ["subestacao", "Subestação", "Transformador, curtos e proteção 50/51", "ele-subestacao"],
           ["aterramento", "Malha de aterramento", "Tensões de toque e de passo", "ele-aterramento"]]]),
-      m("spda", "SPDA", "Proteção contra raios (NBR 5419)."),
-      m("fotovoltaico", "Fotovoltaico", "Módulos, inversores e geração."),
-      m("cabeamento", "Cabeamento e automação", "Rede, racks, câmeras e comandos.")
+      m("spda", "SPDA", "Proteção contra raios (NBR 5419): captação, descidas, aterramento e triagem do risco, com 3D e memorial.", [
+        ["Proteção contra raios",
+          ["projeto", "SPDA", "Captação, descidas, aterramento e materiais", "ele-spda"],
+          ["risco", "Análise de risco", "NBR 5419-2: risco, frequência de danos e proteção indicada", "ele-spda-risco"]]]),
+      m("fotovoltaico", "Fotovoltaico", "Módulos, inversores e geração.", [
+        ["Geração solar", ["projeto", "Projeto conectado à rede", "Potência pelo consumo, strings, fusíveis, DPS, cabos, geração, telhado e unifilar.", "ele-fv"]]]),
+      m("cabeamento", "Cabeamento e automação", "Rede, racks, Wi-Fi e câmeras, com 3D e memorial. Comandos e automação ainda não incluídos.", [
+        ["Dados e segurança", ["projeto", "Cabeamento estruturado", "Enlaces, caixas de cabo, switches, racks, PoE, câmeras, gravação e backbone.", "ele-cab"]]])
     ]),
     d("climatizacao", "Climatização (AVAC)", "Carga térmica, equipamentos e rede", "#4FD1C5", "hidraulica", [
       m("projeto", "Climatização", "Carga térmica, escolha do equipamento e rede frigorígena.", [

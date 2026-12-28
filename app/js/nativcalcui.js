@@ -58,10 +58,13 @@
     if (typeof document === "undefined") return null;
     if (ABERTAS[f.id]) fechar3d(ABERTAS[f.id]);
     var J = { f: f, vals: null, res: null, aba: "dados", visor: null, el: null };
-    var salvo = lerSalvo(f); J.vals = padroes(f); Object.keys(salvo).forEach(function (k) { if (k in J.vals) J.vals[k] = salvo[k]; });
+    var salvo = lerSalvo(f), mig = f.migrar ? f.migrar(salvo) : null;
+    /* dado salvo por versão anterior da ferramenta: a própria ficha converte e diz o que mudou */
+    if (mig) { salvo = mig.valores; J.aviso = mig.aviso; }
+    J.vals = padroes(f); Object.keys(salvo).forEach(function (k) { if (k in J.vals) J.vals[k] = salvo[k]; });
     var abas = f.abas ? ABAS.filter(function (a) { return f.abas.indexOf(a[0]) >= 0; }) : ABAS;
     if (f.resultado) J.res = f.resultado();
-    var html = '<div class="nc" data-nc="' + esc(f.id) + '"><div class="nc-topo"><nav class="nc-abas">' + abas.map(function (a) { return '<button type="button" data-nc-aba="' + a[0] + '">' + a[1] + "</button>"; }).join("") + "</nav>" +
+    var html = '<div class="nc" data-nc="' + esc(f.id) + '"><div class="nc-topo"><nav class="nc-abas">' + abas.map(function (a) { return '<button type="button" data-nc-aba="' + a[0] + '">' + esc((f.rotulos && f.rotulos[a[0]]) || a[1]) + "</button>"; }).join("") + "</nav>" +
       (f.resultado ? "" : '<button type="button" class="btn primary sm" data-nc-calcular>Calcular</button>') + '</div><div class="nc-situacao" data-nc-sit></div><div class="nc-corpo" data-nc-pag></div></div>';
     var JF = global.JanelasFlut, el = null;
     if (JF && JF.abrir) el = JF.abrir({ tipo: "nativcalc-" + f.id, id: "nativcalc-" + f.id, titulo: f.titulo, html: html, attrCorpo: "data-nc-caixa", attrFechar: "data-nc-fechar", largura: 760, aoFechar: function () { fechar3d(J); delete ABERTAS[f.id]; } });
@@ -117,8 +120,8 @@
     J.aba = aba; fechar3d(J);
     var f = J.f, pag = q(J, "[data-nc-pag]"), r = J.res, ok = r && r.ok, h = "";
     [].forEach.call(J.el.querySelectorAll("[data-nc-aba]"), function (b) { b.className = b.getAttribute("data-nc-aba") === aba ? "ativa" : ""; });
-    var semCalc = '<p class="nc-vazio">' + (f.resultado ? esc((r && r.motivo) || "Rode o cálculo da ferramenta e abra esta janela de novo.") : "Preencha os <b>Dados</b> e as <b>Cargas</b> e clique em <b>Calcular</b>.") + "</p>";
-    if (aba === "dados") h = avisoDados(f) + htmlAcoes(f.acoesDados, "dados") + htmlGrupos(f.dados, J.vals) + (r && !r.ok ? '<p class="nc-erro">' + esc(r.motivo) + "</p>" : "");
+    var semCalc = '<p class="nc-vazio">' + (f.resultado ? esc((r && r.motivo) || "Rode o cálculo da ferramenta e abra esta janela de novo.") : "Preencha as abas <b>Dados</b> e <b>" + esc((f.rotulos && f.rotulos.cargas) || "Cargas") + "</b> e clique em <b>Calcular</b>.") + "</p>";
+    if (aba === "dados") h = avisoDados(f) + (J.aviso ? '<p class="nc-erro">' + esc(J.aviso) + "</p>" : "") + htmlAcoes(f.acoesDados, "dados") + htmlGrupos(f.dados, J.vals) + (r && !r.ok ? '<p class="nc-erro">' + esc(r.motivo) + "</p>" : "");
     else if (aba === "cargas") h = htmlAcoes(f.acoesCargas, "cargas") + htmlGrupos(f.cargas, J.vals);
     else if (aba === "resultados") h = ok ? (f.resumo ? f.resumo(r) : "") + tabelaVerificacoes(r) + listaHtml("Pendências", r.pendencias) + listaHtml("Avisos", r.avisos) + listaHtml("Premissas", r.premissas.map(function (p) { return p.nome + ": " + p.valor; })) : semCalc;
     else if (aba === "simulacao") h = ok ? '<div class="nc-3dbar">' + opcoes3d(f).map(function (o) { return '<label><input type="checkbox" data-nc-3d="' + o[0] + '"' + (o[2] ? " checked" : "") + "> " + o[1] + "</label>"; }).join("") + '<button type="button" class="btn ghost sm" data-nc-montar>Ver a execução</button></div><div class="nc-3d" data-nc-visor></div>' + (f.legenda3d ? f.legenda3d(r) : "") : semCalc;

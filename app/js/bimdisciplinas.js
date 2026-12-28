@@ -274,7 +274,7 @@
   /* ELÉTRICA v2 (L6): documentos, projeto completo, biblioteca filtrada, ligação da iluminação, chaves */
   def("eletrica", ["ele-docs", "ele-projeto", "ele-m-caixa", "ele-m-aparelhos", "ele-ilum", "ele-aparelho-ponto", "ele-fiacao"]);
   /* ELÉTRICA NATIV (27/12/2026): força, média tensão e aterramento (js/elealimui.js, js/elesubui.js, js/eleaterrui.js) */
-  def("eletrica", ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"]);
+  def("eletrica", ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento", "ele-spda", "ele-spda-risco", "ele-fv", "ele-cab"]);
   /* INCÊNDIO E ACESSIBILIDADE (js/incacsui.js, 21/10/2026): o incêndio é de arquitetura, da hidráulica (extintor, hidrante) e da elétrica
      (luminária de emergência); a acessibilidade é de arquitetura */
   def(["civil", "hidraulica", "eletrica"], ["inc-dados", "inc-lancar", "inc-auditar"]);

@@ -363,6 +363,8 @@
     { nome: "Elétrica · Dimensionar", ids: ["ele-circ", "ele-circ-auditar", "ele-auditar", "ele-criterios", "ele-circ-criterios"] },
     /* 27/12/2026: circuito, quadro, curto, fator de potência, subestação e aterramento (js/ele{alim,sub,aterr}ui.js); fora da lista caíam na aba Hidrossanitário */
     { nome: "Elétrica · Força e média tensão", ids: ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"] },
+    { nome: "Elétrica · SPDA e energia", ids: ["ele-spda", "ele-spda-risco", "ele-fv"] },
+      { nome: "Elétrica · Dados e segurança", ids: ["ele-cab"] },
     { nome: "Elétrica · Documentos", ids: ["ele-docs", "ele-circ-pranchas"] },
     { nome: "Elétrica · Ver", ids: ["ele-fiacao"] }
   ];

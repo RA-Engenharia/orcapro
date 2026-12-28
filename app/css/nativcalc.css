@@ -31,6 +31,7 @@
 .nc-tab td + td, .nc-tab th + th { white-space: nowrap; text-align: right; }
 .nc-tab small { display: block; color: var(--texto-fraco, #66727f); font-size: 11px; white-space: normal; }
 .nc-tab tr.nc-falha td { background: rgba(217,48,37,.10); }
+.nc-tab tr.nc-indicada td { background: rgba(31,157,85,.14); font-weight: 600; }
 .nc-tab tr.nc-atencao td, .nc-tab tr.nc-pendente td { background: rgba(230,126,34,.12); }
 .nc-destaques { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .nc-destaques div { border: 1px solid var(--linha, #d5dbe2); border-radius: 8px; padding: 7px 10px; }

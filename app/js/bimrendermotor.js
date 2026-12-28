@@ -32,10 +32,15 @@ const TOM = { agx: THREE.AgXToneMapping, aces: THREE.ACESFilmicToneMapping, neut
 /* a passada de exposição: linear × exposição × matriz do balanço de branco */
 function materialExpor() {
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: null }, exposicao: { value: 1 }, wb: { value: new THREE.Matrix3() } },
+    uniforms: { map: { value: null }, exposicao: { value: 1 }, wb: { value: new THREE.Matrix3() }, janIni: { value: 0 }, janTeto: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform sampler2D map; uniform float exposicao; uniform mat3 wb; varying vec2 vUv;' +
-      'void main(){ vec4 c = texture2D(map, vUv); vec3 l = wb * (c.rgb * exposicao); gl_FragColor = vec4(max(l, vec3(0.0)), 1.0); }',
+    /* janTeto > 0: a mesma compressão de janela do render ao vivo (curvaJanela, js/bimrendervivo.js), senão a foto que entra
+       por cima ao parar a câmera estoura de novo */
+    fragmentShader: 'uniform sampler2D map; uniform float exposicao; uniform mat3 wb; uniform float janIni; uniform float janTeto; varying vec2 vUv;' +
+      'void main(){ vec4 c = texture2D(map, vUv); vec3 l = max(wb * (c.rgb * exposicao), vec3(0.0));' +
+      ' float y = dot(l, vec3(0.2126, 0.7152, 0.0722));' +
+      ' if (janTeto > 0.0 && y > janIni) { float p = y - janIni; l *= (janIni + p / (p / (janTeto - janIni) + 1.0)) / y; }' +
+      ' gl_FragColor = vec4(l, 1.0); }',
     toneMapped: false, depthTest: false, depthWrite: false, blending: THREE.NoBlending
   });
 }
@@ -229,6 +234,7 @@ export class MotorRender {
     this.exp = { auto: plano.ev == null, ev: plano.ev == null ? 12 : plano.ev, comp: plano.comp || 0, medido: plano.ev != null };
     const wb = plano.wb || [1, 0, 0, 0, 1, 0, 0, 0, 1];
     this.qExpor.material.uniforms.wb.value.set(wb[0], wb[1], wb[2], wb[3], wb[4], wb[5], wb[6], wb[7], wb[8]);
+    this.qExpor.material.uniforms.janIni.value = plano.janela ? plano.janela.ini : 0; this.qExpor.material.uniforms.janTeto.value = plano.janela ? plano.janela.teto : 0;
     if (this.rtLinear) this.rtLinear.dispose();
     this.rtLinear = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, colorSpace: THREE.LinearSRGBColorSpace, depthBuffer: false });
     this.ativo = true; this._t = []; this._ultimo = { s: 0, t: performance.now() }; this.inicio = performance.now();

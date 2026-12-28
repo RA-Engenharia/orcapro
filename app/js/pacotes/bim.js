@@ -153305,7 +153305,7 @@ def("eletrica", ["eletroduto", "ele-perfil", "dispositivo-eletrico", "luminaria-
 def("eletrica", ["ele-auto", "ele-auto-sel", "ele-auto-todos", "ele-auditar", "ele-criterios"]);
 def("eletrica", ["ele-circ", "ele-circ-auditar", "ele-circ-pranchas", "ele-circ-pdf", "ele-circ-dxf", "ele-circ-memorial", "ele-circ-criterios"]);
 def("eletrica", ["ele-docs", "ele-projeto", "ele-m-caixa", "ele-m-aparelhos", "ele-ilum", "ele-aparelho-ponto", "ele-fiacao"]);
-def("eletrica", ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"]);
+def("eletrica", ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento", "ele-spda", "ele-spda-risco", "ele-fv", "ele-cab"]);
 def(["civil", "hidraulica", "eletrica"], ["inc-dados", "inc-lancar", "inc-auditar"]);
 def("civil", ["acs-auditar"]);
 def("metalica", ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio",
@@ -221188,12 +221188,14 @@ var d = el.getAttribute("data-dica");
 if (d) return obter(d) ? d : null;
 var c = el.getAttribute("data-rv-cmd");
 if (c) { var m = MAPA[c] || c; return obter(m) ? m : null; }
+var f = el.getAttribute("data-fx-op");
+if (f && Object.prototype.hasOwnProperty.call(MAPA, f)) return obter(MAPA[f]) ? MAPA[f] : null;
 return null;
 }
 function alvoDe(el) {
 var n = el;
 while (n && n.nodeType === 1 && n !== doc.body) {
-if ((n.hasAttribute("data-dica") || n.hasAttribute("data-rv-cmd")) && idDe(n)) return n;
+if ((n.hasAttribute("data-dica") || n.hasAttribute("data-rv-cmd") || n.hasAttribute("data-fx-op")) && idDe(n)) return n;
 n = n.parentNode;
 }
 return null;
@@ -221243,7 +221245,7 @@ cartao.setAttribute("role", "tooltip");
 doc.body.appendChild(cartao);
 }
 var cmdTxt = alvo.getAttribute("data-dica-titulo") || alvo.getAttribute("title") || "";
-var rotCmd = alvo.getAttribute("data-rv-cmd") ? rotuloDe(alvo) : "";
+var rotCmd = alvo.getAttribute("data-rv-cmd") || alvo.getAttribute("data-fx-op") ? rotuloDe(alvo) : "";
 cartao.setAttribute("data-dica-id", id);
 cartao.innerHTML =
 '<div class="dr-cab"><span class="dr-selo">Dica</span><span class="dr-tit">' + esc(it.titulo) + "</span></div>" +
@@ -221262,6 +221264,7 @@ var r = alvo.getBoundingClientRect(), W = global.innerWidth || 1200, H = global.
 cartao.style.left = "0px"; cartao.style.top = "0px";
 var w = cartao.offsetWidth || 348, h = cartao.offsetHeight || 320;
 var lado = alvo.getAttribute("data-dica-lado"), x, y;
+if (!lado && alvo.hasAttribute("data-fx-op")) lado = r.right + m + w <= W - m ? "direita" : "esquerda";
 if (lado === "direita" && r.right + m + w <= W - m) { x = r.right + m; y = Math.min(Math.max(m, r.top), H - h - m); }
 else if (lado === "esquerda" && r.left - m - w >= m) { x = r.left - m - w; y = Math.min(Math.max(m, r.top), H - h - m); }
 else {
@@ -221343,7 +221346,7 @@ if (!clique || (Math.abs(e.clientX - clique.x) < 4 && Math.abs(e.clientY - cliqu
 clique = null;
 var alvo = alvoDe(e.target); if (alvo && !atual) { pendente = alvo; clearTimeout(timer); timer = setTimeout(function () { if (pendente === alvo && doc.body.contains(alvo)) mostrar(alvo); }, ESPERA); }
 }, true);
-global.addEventListener("keydown", function (e) { if (e.key === "Escape" && atual) { esconder(); e.stopPropagation(); } }, true);
+global.addEventListener("keydown", function (e) { if (e.key === "Escape" && atual) { var noMenu = !!(atual.alvo && atual.alvo.hasAttribute("data-fx-op")); esconder(); if (!noMenu) e.stopPropagation(); } }, true);
 doc.addEventListener("wheel", function () { if (atual) esconder(); }, { capture: true, passive: true });
 global.addEventListener("scroll", function () { if (atual) esconder(); }, true);
 global.addEventListener("blur", function () { esconder(); });
@@ -276771,6 +276774,8 @@ var ABA_ELETRICA = [
 { nome: "Elétrica · Projeto inteligente", ids: ["ele-projeto", "ele-auto", "ele-ilum", "ele-aparelho-ponto", "qib-importar", "ifc-instalacoes"] },
 { nome: "Elétrica · Dimensionar", ids: ["ele-circ", "ele-circ-auditar", "ele-auditar", "ele-criterios", "ele-circ-criterios"] },
 { nome: "Elétrica · Força e média tensão", ids: ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"] },
+{ nome: "Elétrica · SPDA e energia", ids: ["ele-spda", "ele-spda-risco", "ele-fv"] },
+{ nome: "Elétrica · Dados e segurança", ids: ["ele-cab"] },
 { nome: "Elétrica · Documentos", ids: ["ele-docs", "ele-circ-pranchas"] },
 { nome: "Elétrica · Ver", ids: ["ele-fiacao"] }
 ];
@@ -311493,10 +311498,12 @@ function abrir(f) {
 if (typeof document === "undefined") return null;
 if (ABERTAS[f.id]) fechar3d(ABERTAS[f.id]);
 var J = { f: f, vals: null, res: null, aba: "dados", visor: null, el: null };
-var salvo = lerSalvo(f); J.vals = padroes(f); Object.keys(salvo).forEach(function (k) { if (k in J.vals) J.vals[k] = salvo[k]; });
+var salvo = lerSalvo(f), mig = f.migrar ? f.migrar(salvo) : null;
+if (mig) { salvo = mig.valores; J.aviso = mig.aviso; }
+J.vals = padroes(f); Object.keys(salvo).forEach(function (k) { if (k in J.vals) J.vals[k] = salvo[k]; });
 var abas = f.abas ? ABAS.filter(function (a) { return f.abas.indexOf(a[0]) >= 0; }) : ABAS;
 if (f.resultado) J.res = f.resultado();
-var html = '<div class="nc" data-nc="' + esc(f.id) + '"><div class="nc-topo"><nav class="nc-abas">' + abas.map(function (a) { return '<button type="button" data-nc-aba="' + a[0] + '">' + a[1] + "</button>"; }).join("") + "</nav>" +
+var html = '<div class="nc" data-nc="' + esc(f.id) + '"><div class="nc-topo"><nav class="nc-abas">' + abas.map(function (a) { return '<button type="button" data-nc-aba="' + a[0] + '">' + esc((f.rotulos && f.rotulos[a[0]]) || a[1]) + "</button>"; }).join("") + "</nav>" +
 (f.resultado ? "" : '<button type="button" class="btn primary sm" data-nc-calcular>Calcular</button>') + '</div><div class="nc-situacao" data-nc-sit></div><div class="nc-corpo" data-nc-pag></div></div>';
 var JF = global.JanelasFlut, el = null;
 if (JF && JF.abrir) el = JF.abrir({ tipo: "nativcalc-" + f.id, id: "nativcalc-" + f.id, titulo: f.titulo, html: html, attrCorpo: "data-nc-caixa", attrFechar: "data-nc-fechar", largura: 760, aoFechar: function () { fechar3d(J); delete ABERTAS[f.id]; } });
@@ -311547,8 +311554,8 @@ function mostrar(J, aba) {
 J.aba = aba; fechar3d(J);
 var f = J.f, pag = q(J, "[data-nc-pag]"), r = J.res, ok = r && r.ok, h = "";
 [].forEach.call(J.el.querySelectorAll("[data-nc-aba]"), function (b) { b.className = b.getAttribute("data-nc-aba") === aba ? "ativa" : ""; });
-var semCalc = '<p class="nc-vazio">' + (f.resultado ? esc((r && r.motivo) || "Rode o cálculo da ferramenta e abra esta janela de novo.") : "Preencha os <b>Dados</b> e as <b>Cargas</b> e clique em <b>Calcular</b>.") + "</p>";
-if (aba === "dados") h = avisoDados(f) + htmlAcoes(f.acoesDados, "dados") + htmlGrupos(f.dados, J.vals) + (r && !r.ok ? '<p class="nc-erro">' + esc(r.motivo) + "</p>" : "");
+var semCalc = '<p class="nc-vazio">' + (f.resultado ? esc((r && r.motivo) || "Rode o cálculo da ferramenta e abra esta janela de novo.") : "Preencha as abas <b>Dados</b> e <b>" + esc((f.rotulos && f.rotulos.cargas) || "Cargas") + "</b> e clique em <b>Calcular</b>.") + "</p>";
+if (aba === "dados") h = avisoDados(f) + (J.aviso ? '<p class="nc-erro">' + esc(J.aviso) + "</p>" : "") + htmlAcoes(f.acoesDados, "dados") + htmlGrupos(f.dados, J.vals) + (r && !r.ok ? '<p class="nc-erro">' + esc(r.motivo) + "</p>" : "");
 else if (aba === "cargas") h = htmlAcoes(f.acoesCargas, "cargas") + htmlGrupos(f.cargas, J.vals);
 else if (aba === "resultados") h = ok ? (f.resumo ? f.resumo(r) : "") + tabelaVerificacoes(r) + listaHtml("Pendências", r.pendencias) + listaHtml("Avisos", r.avisos) + listaHtml("Premissas", r.premissas.map(function (p) { return p.nome + ": " + p.valor; })) : semCalc;
 else if (aba === "simulacao") h = ok ? '<div class="nc-3dbar">' + opcoes3d(f).map(function (o) { return '<label><input type="checkbox" data-nc-3d="' + o[0] + '"' + (o[2] ? " checked" : "") + "> " + o[1] + "</label>"; }).join("") + '<button type="button" class="btn ghost sm" data-nc-montar>Ver a execução</button></div><div class="nc-3d" data-nc-visor></div>' + (f.legenda3d ? f.legenda3d(r) : "") : semCalc;
@@ -318876,6 +318883,1513 @@ return true;
 var EleAterrUI = { registrar: registrar, abrir: abrir, ATERR: ATERR, liberada: liberada };
 global.EleAterrUI = EleAterrUI;
 if (typeof module !== "undefined" && module.exports) module.exports = EleAterrUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elespda.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function num(v, d) {
+var t = typeof v === "string" ? v.trim() : v;
+if (typeof t === "string" && /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, "");
+var n = typeof t === "string" ? Number(t.replace(",", ".")) : Number(t); return v != null && v !== "" && isFinite(n) ? n : d;
+}
+function r2(v) { return Math.round(v * 100) / 100; }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function cien(v) { if (!(v > 0)) return "0"; var e = Math.floor(Math.log(v) / Math.LN10), m = v / Math.pow(10, e); if (m >= 9.995) { m /= 10; e++; } return f2(m) + " × 10" + String(e).split("").map(function (c) { return c === "-" ? "⁻" : "⁰¹²³⁴⁵⁶⁷⁸⁹".charAt(Number(c)); }).join(""); }
+var CLASSES = {
+I: { esfera: 20, malha: 5, descida: 10, ki: 0.08, imax: 200, imin: 3, wr: 10, pmin: 99, pmax: 99, i82: 10, isinal: 2.5 },
+II: { esfera: 30, malha: 10, descida: 10, ki: 0.06, imax: 150, imin: 5, wr: 5.6, pmin: 97, pmax: 98, i82: 7.5, isinal: 1.875 },
+III: { esfera: 45, malha: 15, descida: 15, ki: 0.04, imax: 100, imin: 10, wr: 2.5, pmin: 91, pmax: 95, i82: 5, isinal: 1.25 },
+IV: { esfera: 60, malha: 20, descida: 20, ki: 0.04, imax: 100, imin: 16, wr: 2.5, pmin: 84, pmax: 95, i82: 5, isinal: 1.25 }
+};
+var MATERIAIS = { cobre: { r: 17.8e-9, a: 3.92e-3, g: 8920, c: 385 }, aluminio: { r: 29e-9, a: 4.0e-3, g: 2700, c: 908 } };
+function aquecimento(material, q, wr) {
+var m = MATERIAIS[material] || MATERIAIS.cobre, a = q * 1e-6;
+return (Math.exp(wr * 1e6 * m.a * m.r / (a * a * m.g * m.c)) - 1) / m.a;
+}
+var ORDEM = ["IV", "III", "II", "I"];
+function N3(item) { return "ABNT NBR 5419-3:2026, " + item; }
+function l1(classe, rho) {
+if (classe === "I") return rho > 500 ? Math.max(5, 0.03 * rho - 10) : 5;
+if (classe === "II") return rho > 800 ? Math.max(5, 0.02 * rho - 11) : 5;
+return 5;
+}
+function flecha(R, d) { return d / 2 >= R ? Infinity : R - Math.sqrt(R * R - d * d / 4); }
+var UW = { "127": { IV: 4, III: 2.5, II: 1.5, I: 0.8 }, "220": { IV: 6, III: 4, II: 2.5, I: 1.5 } };
+var PADRAO = { L: 0, W: 0, H: 0, classe: "III", captacao: "malha", hHaste: 0.6, nx: 0, ny: 0, hObj: 0, material: "cobre", rho: 0, meio: "solido", condutores: 4, uso: "comum",
+rede: "127", equip: "II", up: 0, tipoDps: "limitador", lc: 0.5, lcom: 0, dist: -1, up2: 0, critico: "nao", sinal: "sim",
+uwFab: 0, dpsJunto: "nao", quadroJunto: "nao", coord: "nao" };
+var NUMS = ["L", "W", "H", "hHaste", "nx", "ny", "hObj", "rho", "condutores", "up", "lc", "lcom", "dist", "up2", "uwFab"];
+function normalizar(e) {
+var o = {}; Object.keys(PADRAO).forEach(function (k) { o[k] = PADRAO[k]; });
+Object.keys(e || {}).forEach(function (k) { if (e[k] !== "" && e[k] != null) o[k] = e[k]; });
+NUMS.forEach(function (k) { o[k] = num(o[k], PADRAO[k]); });
+return o;
+}
+function dps(R, e, iimp, K, cond) {
+var N4 = function (i) { return "ABNT NBR 5419-4:2026, " + i; };
+var tab = UW[e.rede] || UW["127"], uwEq = e.uwFab > 0 ? e.uwFab : (tab[e.equip] || tab.II), critico = e.critico === "sim";
+var fc = critico ? 0.5 : 0.8, fcTxt = critico ? "0,5" : "0,8", longe = e.dist > 10, segundo = longe || e.up2 > 0;
+var junto = e.dpsJunto === "sim", fEq = junto ? 1 : fc, lim = r2(fEq * uwEq), alvo = junto ? "Uw" : fcTxt + " × Uw";
+var du = r2(0.1 * iimp * e.lc + 0.1 * iimp * cond * e.lcom);
+var saidas = "encurtar os condutores, usar DPS com UP menor, ligar o DPS direto nos terminais do equipamento, usar o Uw do fabricante ou um DPS de duas portas (C.2.1.9)";
+var o = { uw: uwEq, lim: lim, du: du, upf: null, upf2: null, longe: longe, segundo: segundo };
+R.premissa("Condutores de ligação dos DPS", "cobre 16 mm² no DPS classe I da entrada" + (segundo ? ", 6 mm² no classe II junto ao equipamento" : "") + "; " +
+(e.lcom > 0 ? "até " + f2(e.lc) + " m por polo mais " + f2(e.lcom) + " m em condutor comum até a barra" : "cada polo ligado direto à barra, sem condutor comum, com até " + f2(e.lc) + " m no total") +
+"; fusível de preferência a disjuntor no ramal", N4("Tabela 1, C.2.1.3 e C.3.3"));
+if (e.sinal === "sim") R.premissa("DPS classe I nas linhas de sinal", "em cada linha metálica de sinal ou telecomunicação que entra, Iimp ≥ " + String(K.isinal).replace(".", ",") + " kA por condutor, ligado à mesma barra do DPS de energia", "ABNT NBR 5419-3:2026, 6.2.4.2; NBR 5419-1:2026, Tabela E.2; NBR 5419-4:2026, C.2.2");
+if (e.tipoDps === "comutador") R.aviso("DPS comutador (centelhador): se o fabricante indicar tensão de arco, somar ao ΔU (NBR 5419-4:2026, C.2.1.3, nota 1).");
+if (!(e.up > 0)) {
+R.pendencia("Proteção dos equipamentos contra surtos NÃO verificada: informe o nível de proteção UP do DPS da entrada (catálogo do fabricante).");
+if (longe && !(e.up2 > 0)) R.ver("Equipamento a até 10 m do DPS (ou DPS adicional junto a ele)", e.dist, 10, "m", { norma: N4("C.2.1.9, d"), soAviso: true, obs: "prever DPS adicional junto ao equipamento" });
+return o;
+}
+o.upf = r2(e.tipoDps === "comutador" ? Math.max(e.up, du) : e.up + du);
+var obsUpf = "UP " + f2(e.up) + " kV e ΔU " + f2(du) + " kV (0,1 kV por kA e por metro: " + f2(iimp) + " kA × " + f2(e.lc) + " m" + (e.lcom > 0 ? " + " + f2(iimp * cond) + " kA × " + f2(e.lcom) + " m no trecho comum" : "") + ")" + (e.tipoDps === "comutador" ? "; comutador: vale o maior dos dois" : "");
+if (segundo) {
+var noQuadro = e.quadroJunto === "sim", limQ = r2((noQuadro ? 1 : fc) * tab.III);
+R.ver("UP/F do DPS de entrada ≤ " + (noQuadro ? "" : fcTxt + " × ") + "Uw dos quadros", o.upf, limQ, "kV", { norma: N4("C.2.1.3, C.2.1.9 e Tabela A.1"), obs: obsUpf + (o.upf > limQ ? ". Para atender: encurtar os condutores, usar DPS com UP menor ou, se o quadro protegido for o do próprio DPS, marcar essa opção" : "") });
+if (e.up2 > 0) {
+var du2 = r2(0.1 * K.i82 * e.lc);
+o.upf2 = r2(e.up2 + du2);
+R.ver("UP/F do DPS junto ao equipamento ≤ " + alvo, o.upf2, lim, "kV", { norma: N4("C.2.1.9") + "; NBR 5419-1:2026, Tabela E.1", obs: "UP " + f2(e.up2) + " kV e ΔU " + f2(du2) + " kV (" + String(K.i82).replace(".", ",") + " kA × " + f2(e.lc) + " m); equipamento com Uw " + f2(uwEq) + " kV" + (junto ? ", DPS nos terminais" : ", a até 10 m deste DPS") + (o.upf2 > lim ? ". Para atender: " + saidas : "") });
+if (e.coord !== "sim") R.pendencia("Coordenação de energia entre o DPS da entrada e o do equipamento não confirmada: pedir os dados ao fabricante (NBR 5419-4:2026, C.2.1.9 e C.3.4).");
+} else R.ver("Equipamento a até 10 m do DPS (ou DPS adicional junto a ele)", e.dist, 10, "m", { norma: N4("C.2.1.9, d"), soAviso: true, obs: "prever DPS classe II junto ao equipamento e informar o UP dele" });
+} else {
+R.ver("UP/F do DPS de entrada ≤ " + alvo + " do equipamento", o.upf, lim, "kV", { norma: N4("C.2.1.3 e C.2.1.9"), obs: obsUpf + "; Uw " + f2(uwEq) + " kV (" + (e.uwFab > 0 ? "do fabricante" : "Tabela A.1") + ")" + (o.upf > lim ? ". Para atender: " + saidas + ", ou pôr um segundo DPS junto ao equipamento" : "") });
+if (e.dist < 0 && !junto) R.pendencia("Informe a distância do DPS ao equipamento: a conta vale só para até 10 m (NBR 5419-4:2026, C.2.1.9).");
+}
+return o;
+}
+function calcular(entrada) {
+var NativCalc = NC(), e = normalizar(entrada);
+if (!(e.L > 0 && e.W > 0 && e.H > 0)) return NativCalc.invalido("ele-spda", "Informe o comprimento, a largura e a altura da edificação.");
+if (e.L > 500 || e.W > 500 || e.H > 300) return NativCalc.invalido("ele-spda", "Medidas fora do esperado para uma edificação (confira se estão em metros).");
+var K = CLASSES[e.classe]; if (!K) return NativCalc.invalido("ele-spda", "Escolha a classe do SPDA (I a IV).");
+if (!(e.lc > 0) || e.lc > 10) return NativCalc.invalido("ele-spda", "Comprimento dos condutores do DPS: informe em metros, maior que zero (recomendado até 0,5 m).");
+if (e.lcom < 0 || e.lcom > 10) return NativCalc.invalido("ele-spda", "Condutor comum do DPS até a barra: informe em metros (0 se cada polo vai direto).");
+if (e.uwFab < 0 || e.uwFab > 20) return NativCalc.invalido("ele-spda", "O Uw do equipamento é em kV (exemplo: 1,5).");
+if (e.up < 0 || e.up > 10 || e.up2 < 0 || e.up2 > 10) return NativCalc.invalido("ele-spda", "O nível de proteção UP do DPS é em kV (exemplo: 1,5).");
+if (e.dist !== -1 && !(e.dist >= 0)) return NativCalc.invalido("ele-spda", "A distância do DPS ao equipamento não pode ser negativa.");
+if (e.rho < 0 || e.hObj < 0) return NativCalc.invalido("ele-spda", "Resistividade do solo e altura dos equipamentos não podem ser negativas.");
+var R = NativCalc.novo("ele-spda"), i, j;
+var temMalha = e.captacao !== "hastes", temHaste = e.captacao !== "malha";
+var mx = Math.max(1, Math.ceil(e.L / K.malha - 1e-9)), my = Math.max(1, Math.ceil(e.W / K.malha - 1e-9)), dx = e.L / mx, dy = e.W / my;
+if (temMalha) R.ver("Módulo da malha de captação ≤ máximo da classe", r2(Math.max(dx, dy)), K.malha, "m", { norma: N3("Tabela 2"), obs: mx + " × " + my + " módulos de " + f2(dx) + " × " + f2(dy) + " m" });
+var hastes = [], nx = 0, ny = 0, p = 0, cel = null, livre = e.hHaste - e.hObj;
+if (temHaste) {
+if (!(e.hHaste > 0)) return NativCalc.invalido("ele-spda", "Informe a altura dos captores acima da cobertura.");
+if (e.hHaste > 20) return NativCalc.invalido("ele-spda", "Captor com mais de 20 m sobre a cobertura: confira se a altura está em metros.");
+var fx = e.nx >= 1 ? Math.max(2, Math.round(e.nx)) : 0, fy = e.ny >= 1 ? Math.max(2, Math.round(e.ny)) : 0;
+if ((e.nx >= 1 && Math.round(e.nx) < 2) || (e.ny >= 1 && Math.round(e.ny) < 2)) R.aviso("São no mínimo 2 captores em cada direção (um em cada borda): calculado com 2.");
+if (fx && fy) { nx = fx; ny = fy; } else {
+var melhor = null;
+for (var ax = fx || 2; ax <= (fx || 200); ax++) for (var ay = fy || 2; ay <= (fy || 200); ay++) {
+if (flecha(K.esfera, Math.sqrt(Math.pow(e.L / (ax - 1), 2) + Math.pow(e.W / (ay - 1), 2))) >= livre - 1e-9) continue;
+var desvio = Math.abs(e.L / (ax - 1) - e.W / (ay - 1));
+if (!melhor || ax * ay < melhor.n || (ax * ay === melhor.n && desvio < melhor.d)) melhor = { x: ax, y: ay, n: ax * ay, d: desvio };
+break;
+}
+nx = melhor ? melhor.x : (fx || 2); ny = melhor ? melhor.y : (fy || 2);
+}
+cel = { a: e.L / (nx - 1), b: e.W / (ny - 1) };
+p = flecha(K.esfera, Math.sqrt(cel.a * cel.a + cel.b * cel.b));
+for (i = 0; i < nx; i++) for (j = 0; j < ny; j++) hastes.push([-e.L / 2 + e.L * i / (nx - 1), -e.W / 2 + e.W * j / (ny - 1)]);
+R.ver("Esfera rolante entre captores não toca " + (e.hObj > 0 ? "os equipamentos" : "a cobertura"), r2(p), r2(Math.max(0, livre)), "m", { norma: N3("Tabela 2 e A.2"), obs: "esfera R = " + K.esfera + " m; captores a cada " + f2(cel.a) + " × " + f2(cel.b) + " m, altura " + f2(e.hHaste) + " m" + (e.hObj > 0 ? "; equipamentos com " + f2(e.hObj) + " m" : "") });
+} else if (e.hObj > 0) R.ver("Equipamentos acima da cobertura protegidos pela captação", r2(e.hObj), 0, "m", { norma: "ABNT NBR 5419-1:2026, 8.3.3 e 8.4.1.1 (zona protegida ZPR 0B)", soAviso: true, obs: "a malha não protege o que fica acima dela: acrescentar captores junto aos equipamentos (opção \"Malha e captores\")" });
+var sx = Math.max(1, Math.ceil(e.L / K.descida - 1e-9)), sy = Math.max(1, Math.ceil(e.W / K.descida - 1e-9)), nd = 2 * (sx + sy), espac = Math.max(e.L / sx, e.W / sy);
+var descidas = [];
+for (i = 0; i < sx; i++) { descidas.push([-e.L / 2 + e.L * i / sx, -e.W / 2]); descidas.push([e.L / 2 - e.L * i / sx, e.W / 2]); }
+for (j = 0; j < sy; j++) { descidas.push([e.L / 2, -e.W / 2 + e.W * j / sy]); descidas.push([-e.L / 2, e.W / 2 - e.W * j / sy]); }
+var ndMin = Math.max(2, Math.ceil(2 * (e.L + e.W) / K.descida - 1e-9));
+R.ver("Distância entre condutores de descida ≤ máximo da classe", r2(espac), K.descida, "m", { norma: N3("5.4.3 e Tabela 5"), obs: nd + " descidas, nos cantos e distribuídas nas fachadas" });
+R.ver("Número de descidas ≥ mínimo pelo perímetro", ndMin, nd, "", { norma: N3("5.4.3.1") });
+var aneis = e.H > K.descida + 1e-9 ? Math.ceil(e.H / K.descida - 1e-9) - 1 : 0;
+var kc = nd >= 3 ? 0.44 : 0.66, km = e.meio === "ar" ? 1 : 0.5, s = K.ki / km * kc * e.H;
+var lh = Math.min.apply(null, descidas.map(function (p) { return Math.abs(p[0]) + Math.abs(p[1]); }));
+if (!temMalha && temHaste) for (j = 1; j < ny - 1; j++) {
+var zf = -e.W / 2 + e.W * j / (ny - 1);
+var borda = Math.min.apply(null, descidas.filter(function (p) { return Math.abs(Math.abs(p[0]) - e.L / 2) < 1e-6; }).map(function (p) { return Math.abs(p[1] - zf); }));
+lh = Math.max(lh, e.L / 2 + borda);
+}
+var sMeio = K.ki / km * kc * (e.H + lh);
+var meioTxt = (e.meio === "ar" ? "ar" : "alvenaria/concreto") + " (ki " + f2(K.ki) + ", kc " + f2(kc) + ", km " + f2(km);
+var fS = N3("6.3.2, Equação 5 e Tabelas 11 a 13");
+R.premissa("Distância de segurança no topo, junto às descidas", f2(s) + " m em " + meioTxt + ", l " + f2(e.H) + " m)", fS);
+R.premissa("Distância de segurança no meio da cobertura", f2(sMeio) + " m em " + meioTxt + ", l " + f2(e.H + lh) + " m: altura mais o percurso até a descida)", fS);
+R.aviso("Manter instalações metálicas, cabos e equipamentos afastados dos condutores do SPDA pelo menos " + f2(s) + " m junto às descidas e " + f2(sMeio) + " m no meio da cobertura, ou fazer a equipotencialização. Descidas com essa mesma distância de portas e janelas (5.4.4.4).");
+var A = (e.L + 2) * (e.W + 2), re = Math.sqrt(A / Math.PI), lmin = l1(e.classe, e.rho), lv = re < lmin ? (lmin - re) / 2 : 0;
+R.ver("Eletrodo: raio médio do anel (+ hastes) ≥ comprimento mínimo l1", r2(lmin), r2(re + 2 * lv), "m", { norma: N3("5.5.2.3, 5.5.2.4 e Figura 3"), obs: "raio médio do anel " + f2(re) + " m" + (lv > 0 ? "; completar com haste vertical de " + f2(lv) + " m em cada descida" : "") });
+if (!(e.rho > 0) && (e.classe === "I" || e.classe === "II")) R.pendencia("Resistividade do solo não informada: nas classes I e II o comprimento mínimo do eletrodo depende dela (medir por Wenner).");
+if (e.rho > 3000 && (e.classe === "I" || e.classe === "II")) R.aviso("Acima de 3.000 Ω·m o comprimento mínimo do eletrodo vem das Equações 1a e 1b (NBR 5419-3:2026, Figura 3, Nota 2).");
+var cabo = e.material === "aluminio" ? 70 : 35;
+R.premissa("Captação e descidas", (e.material === "aluminio" ? "alumínio " : "cobre ") + cabo + " mm²", N3("5.7.2.1 e Tabela 7"));
+R.premissa("Eletrodo de aterramento", "anel de cobre nu 50 mm², a 1 m das paredes e a 0,5 m ou mais de profundidade; a norma prefere a armadura da fundação, se puder ser usada", N3("5.5.2.1, 5.5.3 e Tabela 8"));
+R.premissa("Equipotencialização no nível do solo", "barra principal (BEP) de cobre 50 mm², ligada ao aterramento com cobre 50 mm²; instalações metálicas à barra com cobre 6 mm²" + (Math.max(e.L, e.W) > 20 ? "; lado com mais de 20 m: mais de uma barra interligada ou barra em anel" : ""), N3("6.2.2 e Tabelas 9 e 10") + "; NBR 5419-4:2026, Tabela 1 (com DPS vale a seção maior)");
+if (e.material === "aluminio") R.aviso("Alumínio não pode ser enterrado: a passagem para o cobre é feita no conector de ensaio, com conexão bimetálica.");
+var cond = Math.max(2, Math.round(e.condutores)), iimp = Math.max(12.5, 0.5 * K.imax / cond);
+R.premissa("DPS classe I na entrada de energia", "Iimp ≥ " + String(r2(iimp)).replace(".", ",") + " kA por condutor (" + cond + " condutores; metade dos " + K.imax + " kA vai para o aterramento; só a linha de energia; mínimo de 12,5 kA)", "ABNT NBR 5419-1:2026, E.2.1.4, E.2.3.1 e Tabela E.1 (informativo); classe I obrigatória quando há SPDA (NBR 5419-4:2026, C.1.7)");
+var dp = dps(R, e, iimp, K, cond);
+R.premissa("Nível de proteção " + e.classe, "descargas de " + K.imin + " a " + K.imax + " kA; " + K.pmin + " % acima do mínimo (captação) e " + K.pmax + " % abaixo do máximo (componentes)", "ABNT NBR 5419-1:2026, 8.2 e Tabelas 3, 4 e 5");
+var dT = aquecimento(e.material, cabo, K.wr);
+R.premissa("Aquecimento do condutor com toda a descarga num só caminho", "+" + Math.round(dT) + " K em " + cabo + " mm² (" + String(K.wr).replace(".", ",") + " MJ/Ω)", "ABNT NBR 5419-1:2026, Anexo D, Equação D.7 e Tabela D.2 (informativo)");
+R.premissa("Inspeção", e.uso === "especial" ? "anual (área classificada, explosivos, material tóxico, corrosão severa ou serviço essencial)" : "a cada 3 anos (demais estruturas)", N3("7.3.2"));
+R.premissa("Fixação dos condutores", "a cada 1 m nos trechos horizontais e 1,5 m nos verticais; conexão de ensaio a cerca de 1,5 m do solo em cada descida", N3("5.4.6.1 e 5.6.2.2"));
+if (e.H > 60) R.pendencia("Edificação com mais de 60 m: proteger contra descargas laterais os 20 % superiores da altura, na parte acima de 60 m, pela esfera rolante do nível IV (NBR 5419-3:2026, 5.3.2.14.2). Não está dimensionada nem nos quantitativos.");
+R.aviso("Tensões de toque e passo: onde pessoas puderem ficar a até 3 m das descidas, contra o toque, isolar a descida (3 mm de polietileno reticulado); a isolação não protege contra o passo, que pede barreira com sinalização ou eletrodo reticulado com raio mínimo de 3 m. Dispensa: piso isolante ou 10 ou mais descidas naturais (NBR 5419-3:2026, Seção 8).");
+R.aviso("Projeto para cobertura plana e SPDA não isolado. Cobertura ou parede combustível pede afastadores ou SPDA isolado (5.1.2 e 5.3.2.15); área classificada ou com explosivos pede o Anexo D, que não está coberto.");
+var ligacoes = [];
+if (temHaste) for (j = 1; j < ny - 1; j++) {
+var zh = -e.W / 2 + e.W * j / (ny - 1), naMalha = false;
+if (temMalha) for (i = 1; i < my; i++) if (Math.abs(-e.W / 2 + i * dy - zh) < 0.05) naMalha = true;
+if (!naMalha) ligacoes.push(zh);
+}
+var capt = 2 * (e.L + e.W) + (temMalha ? (mx - 1) * e.W + (my - 1) * e.L : 0) + ligacoes.length * e.L;
+var anel = 2 * (e.L + 2 + e.W + 2) + nd * 1.5;
+var q = { captacao: capt, hastes: hastes.length, hHaste: temHaste ? e.hHaste : 0, descidas: nd * (e.H + 0.5), aneisInt: aneis * 2 * (e.L + e.W), anel: anel, hastesTerra: lv > 0 ? nd : 0, lv: lv, ensaios: nd, fixacoes: Math.ceil((capt + aneis * 2 * (e.L + e.W)) / 1) + Math.ceil(nd * e.H / 1.5) };
+return R.fechar({ assinatura: NativCalc.assinatura(e), e: e, classe: e.classe, K: K, malha: temMalha ? { mx: mx, my: my, dx: dx, dy: dy } : null,
+hastes: hastes, nx: nx, ny: ny, hHaste: temHaste ? e.hHaste : 0, flecha: temHaste ? p : null, descidas: descidas, nd: nd, sx: sx, sy: sy, aneis: aneis,
+ligacoes: ligacoes, s: s, sMeio: sMeio, re: re, l1: lmin, lv: lv, cabo: cabo, iimp: iimp, dps: dp, dT: dT, quant: q });
+}
+var EleSpda = { calcular: calcular, aquecimento: aquecimento, l1: l1, flecha: flecha, cien: cien, CLASSES: CLASSES, PADRAO: PADRAO };
+global.EleSpda = EleSpda;
+if (typeof module !== "undefined" && module.exports) module.exports = EleSpda;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elerisco.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function S() { return dep("EleSpda", "./elespda.js"); }
+function N2(item) { return "ABNT NBR 5419-2:2026, " + item; }
+function num(v) {
+var t = typeof v === "string" ? v.trim() : v;
+if (typeof t === "string" && /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, "");
+var n = typeof t === "string" ? Number(t.replace(",", ".")) : Number(t); return v != null && v !== "" && isFinite(n) ? n : NaN;
+}
+function cien(v) { return S().cien(v); }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function vazio(v) { return v == null || v === ""; }
+var ZMAX = 4;
+var RT1 = 1e-5, RT3 = 1e-4, FT_CRITICO = 0.1, FT_COMUM = 1;
+var CD = { cercada: 0.25, vizinha: 0.5, isolada: 1, morro: 2 };
+var CI = { aerea: 1, enterrada: 0.5, malha: 0.01 };
+var CT = { bt: 1, at: 0.2 };
+var CE = { rural: 1, suburbano: 0.5, urbano: 0.1, denso: 0.01 };
+var PTA = { nenhuma: 1, aviso: 0.1, isolacao: 0.01, solo: 0.01, natural: 0.001, restricao: 0 };
+var PTU = { nenhuma: 1, aviso: 0.1, isolacao: 0.01, restricao: 0 };
+var PB = { IV: 0.2, III: 0.1, II: 0.05, I: 0.02 };
+var PEB = { IV: 0.05, III: 0.05, II: 0.02, I: 0.01 };
+var PSPD = { IV: 0.05, III: 0.05, II: 0.02, I: 0.01 };
+var KS3 = { nenhum: 1, grandes: 0.5, medios: 0.2, pequenos: 0.01, blindado: 0.0001 };
+var UW = ["0.35", "0.5", "1", "1.5", "2.5", "4", "6"];
+var PLD = { acima: [1, 1, 1, 1, 1, 1, 1], alta: [1, 1, 1, 1, 0.95, 0.9, 0.8], media: [1, 1, 0.9, 0.8, 0.6, 0.3, 0.1], baixa: [1, 0.85, 0.6, 0.4, 0.2, 0.04, 0.02] };
+var PLI = { energia: { "1": 1, "1.5": 0.6, "2.5": 0.3, "4": 0.16, "6": 0.1 }, sinal: { "1": 1, "1.5": 0.5, "2.5": 0.2, "4": 0.08, "6": 0.04 } };
+var RT_PISO = { agricola: 1e-2, marmore: 1e-3, brita: 1e-4, asfalto: 1e-5 };
+var RP = { nenhuma: 1, manual: 0.5, automatica: 0.2 };
+var RF = { nenhum: 0, baixo: 1e-3, normal: 1e-2, alto: 1e-1, ex2: 1e-3, ex1: 1e-1, ex0: 1 };
+var HZ = { nenhum: 1, panicoBaixo: 2, panicoMedio: 5, dificil: 5, panicoAlto: 10 };
+var LF = { outro: 1e-2, industrial: 2e-2, reuniao: 5e-2, hospital: 1e-1 };
+var LF_EXPL = 1e-1, LT = 1e-2, LF3 = 1e-1;
+var LO = { nao: 0, uti: 1e-2, outro: 1e-3, explosao: 1e-1 };
+var RS_C = { simples: 2, robusta: 1 };
+var CASOS = [
+{ id: "nenhum", rot: "Sem proteção" },
+{ id: "eb", rot: "Só DPS classe I na entrada", eb: "IV" },
+{ id: "coord", rot: "DPS classe I e DPS coordenados, sem SPDA", eb: "IV", coord: "IV" }];
+["II", "I"].forEach(function (n) {
+CASOS.push({ id: "eb" + n, rot: "Só DPS classe I na entrada, para NP " + n, eb: n });
+CASOS.push({ id: "coord" + n, rot: "DPS classe I e DPS coordenados para NP " + n + ", sem SPDA", eb: n, coord: n });
+});
+["IV", "III", "II", "I"].forEach(function (n) {
+CASOS.push({ id: n, rot: "SPDA classe " + n + " e DPS classe I", np: n, eb: n });
+CASOS.push({ id: n + "c", rot: "SPDA classe " + n + ", DPS classe I e DPS coordenados", np: n, eb: n, coord: n });
+});
+function ler(entrada) {
+var e = entrada || {}, faltam = [], erros = [], o = { zonas: [] };
+function falta(t) { if (faltam.indexOf(t) < 0) faltam.push(t); }
+function pos(k, rot, min, max) {
+if (vazio(e[k])) { falta(rot); return NaN; }
+var n = num(e[k]); if (!(n > min && n < max)) erros.push(rot + ": valor fora do esperado (" + e[k] + ")"); return n;
+}
+function opcao(k, tab, rot, padrao) {
+var v = vazio(e[k]) ? padrao : String(e[k]);
+if (vazio(v)) { falta(rot); return null; }
+if (tab[v] == null) { erros.push("Opção não reconhecida em " + rot + ": " + v); return null; }
+return v;
+}
+function escolha(k, lista, rot, padrao) { var t = {}; lista.forEach(function (x) { t[x] = 1; }); return opcao(k, t, rot, padrao); }
+function opcional(k, rot, max) {
+if (vazio(e[k])) return 0;
+var n = num(e[k]); if (!(n >= 0 && n < max)) { erros.push(rot + ": valor fora do esperado (" + e[k] + ")"); return 0; } return n;
+}
+o.L = pos("L", "comprimento da edificação (m)", 0, 1e4);
+o.W = pos("W", "largura da edificação (m)", 0, 1e4);
+o.H = pos("H", "altura da edificação (m)", 0, 1000);
+o.HP = opcional("HP", "altura do topo da saliência mais alta, a partir do solo (m)", 1000);
+if (o.HP > 0 && o.H > 0 && o.HP <= o.H) erros.push("A saliência é medida a partir do solo: informe a altura do topo dela (maior que " + o.H + " m) ou deixe vazio");
+o.ng = pos("ng", "densidade de descargas NG (Anexo F da norma)", 0, 100);
+o.cd = opcao("cd", CD, "posição da edificação");
+o.rs = opcao("rs", RS_C, "tipo de construção");
+o.nt = pos("nt", "número total de pessoas na edificação", 0, 1e6);
+o.wm1 = opcional("wm1", "largura da malha de blindagem da estrutura (m)", 1000);
+function linha(p, sinal) {
+var nome = sinal ? "linha de sinal" : "linha de energia";
+var tem = escolha(p + "e", ["sim", "nao"], "existe " + nome + "?");
+if (tem !== "sim") return { tem: false, sinal: sinal };
+var l = { tem: true, sinal: sinal, nome: nome };
+l.inst = opcao(p + "_inst", CI, "instalação da " + nome);
+l.amb = opcao(p + "_amb", CE, "ambiente da " + nome);
+l.ct = sinal ? "bt" : opcao(p + "_ct", CT, "tipo da linha de energia (BT ou AT com transformador)");
+l.comp = vazio(e[p + "_L"]) ? null : opcional(p + "_L", "comprimento da " + nome + " (m)", 1e6);
+l.blind = escolha(p + "_blind", sinal ? ["nenhuma", "naoLigada", "ligada", "duto", "isolante"] : ["nenhuma", "multi", "naoLigada", "ligada", "duto", "isolante"], "blindagem da " + nome);
+l.rsh = l.blind === "ligada" ? escolha(p + "_rsh", ["acima", "alta", "media", "baixa"], "resistência da blindagem da " + nome) : null;
+var adj = escolha(p + "_adj", ["nao", "sim"], "estrutura na outra ponta da " + nome, "nao");
+l.adj = adj === "sim" ? { L: pos(p + "_aL", "comprimento da estrutura na outra ponta (" + nome + ")", 0, 1e4), W: pos(p + "_aW", "largura da estrutura na outra ponta (" + nome + ")", 0, 1e4),
+H: pos(p + "_aH", "altura da estrutura na outra ponta (" + nome + ")", 0, 1000), cd: opcao(p + "_aCD", CD, "posição da estrutura na outra ponta (" + nome + ")") } : null;
+return l;
+}
+o.le = linha("l", false); o.ls = linha("s", true);
+o.mesma = o.le.tem && o.ls.tem ? escolha("mesmaRota", ["sim", "nao"], "as duas linhas seguem o mesmo caminho?") : "nao";
+var enterrada = (o.le.tem && o.le.inst === "enterrada") || (o.ls.tem && o.ls.inst === "enterrada");
+o.rho = enterrada ? pos("rho", "resistividade do solo (linha enterrada)", 0, 1e6) : NaN;
+var nz = vazio(e.nzonas) ? 1 : Math.floor(num(e.nzonas));
+if (!(nz >= 1 && nz <= ZMAX)) { erros.push("Número de zonas de 1 a " + ZMAX); nz = 1; }
+var usaE = false, usaS = false, somaNz = 0, somaCult = 0;
+for (var i = 1; i <= nz; i++) {
+var p = "z" + i, Z = "zona " + i, z = { i: i };
+z.nome = vazio(e[p + "nome"]) ? (nz === 1 ? "Edificação inteira" : "Zona " + i) : String(e[p + "nome"]);
+z.nz = vazio(e[p + "nz"]) ? (falta("pessoas na " + Z), NaN) : opcional(p + "nz", "pessoas na " + Z, 1e6);
+z.tz = vazio(e[p + "tz"]) ? (falta("horas por ano com pessoas na " + Z), NaN) : opcional(p + "tz", "horas por ano na " + Z, 8760.5);
+z.piso = opcao(p + "piso", RT_PISO, "piso ou solo da " + Z);
+z.tipo = opcao(p + "tipo", LF, "uso da " + Z);
+z.rf = opcao(p + "rf", RF, "risco de incêndio ou explosão da " + Z);
+z.expl = !!z.rf && z.rf.indexOf("ex") === 0;
+z.rp = z.expl ? "nenhuma" : opcao(p + "rp", RP, "proteção contra incêndio da " + Z);
+z.hz = opcao(p + "hz", HZ, "perigo especial da " + Z);
+z.vital = z.expl ? "explosao" : escolha(p + "vital", ["nao", "uti", "outro"], "falha de equipamento põe vida em risco na " + Z + "?");
+var patr = escolha(p + "patr", ["nao", "sim"], "patrimônio cultural na " + Z + "?");
+z.cult = patr === "sim" ? pos(p + "cult", "parte do valor da edificação que é patrimônio na " + Z + " (%)", 0, 100.5) : 0;
+z.pta = opcao(p + "pta", PTA, "proteção contra toque e passo na " + Z, "nenhuma");
+z.ptu = opcao(p + "ptu", PTU, "proteção contra toque nas linhas na " + Z, "nenhuma");
+z.sis = escolha(p + "sis", ["ambos", "energia", "sinal", "nenhum"], "sistemas internos da " + Z);
+z.temE = z.sis === "ambos" || z.sis === "energia"; z.temS = z.sis === "ambos" || z.sis === "sinal";
+usaE = usaE || z.temE; usaS = usaS || z.temS;
+z.ks3e = z.temE ? opcao(p + "ks3e", KS3, "fiação de energia da " + Z) : null;
+z.ks3s = z.temS ? opcao(p + "ks3s", KS3, "fiação de sinal da " + Z) : null;
+z.wm2 = opcional(p + "wm2", "malha de blindagem interna da " + Z + " (m)", 1000);
+if (z.temE || z.temS) {
+z.critico = escolha(p + "critico", ["sim", "nao"], "sistema crítico na " + Z + "?");
+z.expo = escolha(p + "expo", ["sim", "nao"], "equipamento exposto ao raio direto na " + Z + "?");
+}
+somaNz += z.nz || 0; somaCult += z.cult || 0;
+o.zonas.push(z);
+}
+o.uwE = usaE ? escolha("uwE", UW, "tensão suportável dos equipamentos de energia (kV)") : null;
+o.uwS = usaS ? escolha("uwS", UW, "tensão suportável dos equipamentos de sinal (kV)") : null;
+if (o.nt > 0 && !faltam.length && somaNz < o.nt - 1e-9) erros.push("Faltam " + Math.round((o.nt - somaNz) * 100) / 100 + " pessoa(s) nas zonas: a soma tem de dar o total (" + o.nt + "), contando quem fica até 3 m do lado de fora");
+if (o.nt > 0 && somaNz > o.nt + 1e-9) erros.push("As zonas somam " + somaNz + " pessoas, mais que o total da edificação (" + o.nt + ")");
+if (somaCult > 100 + 1e-9) erros.push("O patrimônio cultural das zonas passa de 100% do valor da edificação");
+return { o: o, faltam: faltam, erros: erros };
+}
+function area(L, W, H, HP) {
+var a = L * W + 2 * (3 * H) * (L + W) + Math.PI * Math.pow(3 * H, 2);
+return HP > H ? Math.max(a, Math.PI * Math.pow(3 * HP, 2)) : a;
+}
+function eventosLinha(l, o) {
+if (!l.tem) return null;
+var LL = l.comp == null ? 1000 : l.comp;
+var AL = 40 * LL;
+if (l.inst !== "aerea" && o.rho > 400) AL = Math.max(AL, 0.6 * Math.sqrt(o.rho) * LL);
+var k = CI[l.inst] * CE[l.amb] * CT[l.ct] * 1e-6;
+var x = { LL: LL, comprimentoNorma: l.comp == null, AL: AL, NL: o.ng * AL * k, NI: o.ng * 4000 * LL * k, NDJ: 0 };
+if (l.adj) x.NDJ = o.ng * area(l.adj.L, l.adj.W, l.adj.H, 0) * CD[l.adj.cd] * CT[l.ct] * 1e-6;
+return x;
+}
+function blindagem(l) {
+if (!l.tem) return { cld: 0, cli: 0 };
+if (l.blind === "multi") return { cld: 1, cli: 0.2 };
+if (l.blind === "naoLigada") return { cld: 1, cli: l.inst === "aerea" ? 0.1 : 0.3 };
+if (l.blind === "ligada") return { cld: 1, cli: 0 };
+if (l.blind === "duto" || l.blind === "isolante") return { cld: 0, cli: 0 };
+return { cld: 1, cli: 1 };
+}
+function pld(l, uw) { return l.blind === "ligada" ? PLD[l.rsh][UW.indexOf(uw)] : 1; }
+function pli(l, uw) { var t = PLI[l.sinal ? "sinal" : "energia"]; return t[uw] != null ? t[uw] : 1; }
+function avaliar(caso, o, N) {
+var pb = caso.np ? PB[caso.np] : 1, peb = caso.eb ? PEB[caso.eb] : 1;
+var comp = { RA: 0, RB: 0, RC: 0, RM: 0, RU: 0, RV: 0, RW: 0, RZ: 0 }, r3 = 0, zonas = [];
+var linhas = [o.le, o.ls];
+o.zonas.forEach(function (z) {
+var base = (z.nz / o.nt) * (z.tz / 8760) * RS_C[o.rs];
+var LA = RT_PISO[z.piso] * LT * base;
+var LFz = z.expl ? LF_EXPL : LF[z.tipo];
+var LB = RP[z.rp] * RF[z.rf] * HZ[z.hz] * LFz * base;
+var LC = LO[z.vital] * base;
+var LB3 = z.cult > 0 ? RP[z.rp] * RF[z.rf] * LF3 * z.cult / 100 : 0;
+var protegida = !!caso.np || z.pta === "natural";
+var PA = (protegida ? PTA[z.pta] : 1) * pb;
+var pspdC = caso.coord && protegida ? PSPD[caso.coord] : 1;
+var pspd = caso.coord ? PSPD[caso.coord] : 1;
+var naoC = 1, naoM = 1;
+[[z.temE, o.le, o.uwE, z.ks3e], [z.temS, o.ls, o.uwS, z.ks3s]].forEach(function (s) {
+if (!s[0]) return;
+var l = s[1], uw = s[2], ks3 = KS3[s[3]], b = blindagem(l);
+var cldInt = s[3] === "blindado" ? b.cld : 1;
+var ks1 = o.wm1 > 0 ? Math.min(1, 0.12 * o.wm1) : 1, ks2 = z.wm2 > 0 ? Math.min(1, 0.12 * z.wm2) : 1;
+var ks4 = Math.min(1, 1 / Number(uw));
+var pms = l.tem && l.blind === "isolante" ? 0 : Math.pow(ks1 * ks2 * ks3 * ks4, 2);
+naoC *= 1 - pspdC * cldInt; naoM *= 1 - pspd * pms;
+});
+var PC = 1 - naoC, PM = 1 - naoM;
+var zc = { RA: N.ND * PA * LA, RB: N.ND * pb * LB, RC: N.ND * PC * LC, RM: N.NM * PM * LC, RU: 0, RV: 0, RW: 0, RZ: 0 };
+var zr3 = N.ND * pb * LB3, f = { FB: 0, FC: 0, FM: 0, FV: 0, FW: 0, FZ: 0 };
+var porLinha = [];
+linhas.forEach(function (l, k) {
+if (!l.tem) return;
+var x = k ? N.ls : N.le, uw = (k ? o.uwS : o.uwE) || "1", b = blindagem(l), P_LD = pld(l, uw), NLJ = x.NL + x.NDJ;
+var PV = peb * P_LD * b.cld, noSis = k ? z.temS : z.temE;
+var q = { RU: NLJ * PTU[z.ptu] * PV * LA, RV: NLJ * PV * LB, R3V: NLJ * PV * LB3, RW: 0, RZ: 0, FV: 0, FW: 0, FZ: 0 };
+if (noSis) {
+var PW = pspd * P_LD * b.cld, PZ = pspd * pli(l, uw) * b.cli;
+q.RW = NLJ * PW * LC; q.RZ = x.NI * PZ * LC;
+q.FV = NLJ * peb; q.FW = NLJ * PW; q.FZ = x.NI * PZ;
+}
+porLinha.push(q);
+});
+["RU", "RV", "R3V", "RW", "RZ", "FV", "FW", "FZ"].forEach(function (k) {
+var v = 0; porLinha.forEach(function (q) { v = o.mesma === "sim" ? Math.max(v, q[k]) : v + q[k]; });
+if (k === "R3V") zr3 += v; else if (k.charAt(0) === "R") zc[k] = v; else f[k] = v;
+});
+var F = null, FT = null;
+if (z.temE || z.temS) {
+f.FB = z.expo === "sim" ? N.ND * pb : 0; f.FC = N.ND * PC; f.FM = N.NM * PM;
+F = f.FB + f.FC + f.FM + f.FV + f.FW + f.FZ; FT = z.critico === "sim" ? FT_CRITICO : FT_COMUM;
+}
+var r1z = 0; Object.keys(comp).forEach(function (k) { comp[k] += zc[k]; r1z += zc[k]; });
+r3 += zr3;
+zonas.push({ i: z.i, nome: z.nome, comp: zc, R1: r1z, R3: zr3, F: F, FT: FT, freq: f, PC: PC, PM: PM });
+});
+var r1 = 0; Object.keys(comp).forEach(function (k) { r1 += comp[k]; });
+var temPatr = o.zonas.some(function (z) { return z.cult > 0; });
+var okF = zonas.every(function (z) { return z.F == null || z.F <= z.FT * (1 + 1e-9); });
+return { id: caso.id, rot: caso.rot, np: caso.np || null, eb: caso.eb || null, coord: caso.coord || null, comp: comp, R1: r1, R3: temPatr ? r3 : null,
+zonas: zonas, okR1: r1 <= RT1 * (1 + 1e-9), okR3: !temPatr || r3 <= RT3 * (1 + 1e-9), okF: okF,
+ok: r1 <= RT1 * (1 + 1e-9) && (!temPatr || r3 <= RT3 * (1 + 1e-9)) && okF };
+}
+function calcular(entrada) {
+var NativCalc = NC(), lido = ler(entrada), o = lido.o;
+if (lido.erros.length) return NativCalc.invalido("ele-spda-risco", lido.erros.join(". ") + ".");
+var R = NativCalc.novo("ele-spda-risco");
+if (lido.faltam.length) {
+lido.faltam.forEach(function (t) { R.pendencia("Informe: " + t + "."); });
+R.aviso("Sem esses dados não há indicação: a análise não presume valor.");
+return R.fechar({ assinatura: NativCalc.assinatura(entrada), incompleto: true, faltam: lido.faltam, casos: [] });
+}
+var N = { AD: area(o.L, o.W, o.H, o.HP), AM: 2 * 500 * (o.L + o.W) + Math.PI * 250000 };
+N.ND = o.ng * N.AD * CD[o.cd] * 1e-6; N.NM = o.ng * N.AM * 1e-6;
+N.le = eventosLinha(o.le, o); N.ls = eventosLinha(o.ls, o);
+var casos = CASOS.map(function (c) { return avaliar(c, o, N); });
+var escolhido = null; for (var i = 0; i < casos.length; i++) if (casos[i].ok) { escolhido = casos[i]; break; }
+var alvo = escolhido || casos[casos.length - 1];
+R.ver("Risco de perda de vida R1", alvo.R1 * 1e5, 1, "× 10⁻⁵/ano", { norma: N2("5.3, 5.4 e Tabela 4"), obs: alvo.rot });
+if (alvo.R3 != null) R.ver("Risco de perda de patrimônio cultural R3", alvo.R3 * 1e4, 1, "× 10⁻⁴/ano", { norma: N2("5.4 e Tabela 4"), obs: alvo.rot });
+alvo.zonas.forEach(function (z) {
+if (z.F == null) return;
+R.ver("Frequência de danos aos sistemas F: " + z.nome, z.F, z.FT, "/ano", { norma: N2("7.3"), obs: (z.FT === FT_CRITICO ? "sistema crítico, " : "sistema não crítico, ") + alvo.rot });
+});
+if (!escolhido) R.aviso("Nenhuma combinação avaliada atende. Informe o proprietário, adote a classe I com DPS coordenados (5.4.6 e 7.3.8) e estude medidas adicionais: blindagem de linhas e fiação, piso isolante, combate automático a incêndio, compartimentação em zonas.");
+else if (!escolhido.np) R.aviso(escolhido.id === "nenhum" ? "Pela análise, a edificação não precisa de SPDA nem de DPS por risco ou frequência de danos. Exigências legais ou do Corpo de Bombeiros continuam valendo." :
+"Pela análise, um SPDA completo não é necessário: " + escolhido.rot.toLowerCase() + " (Figura 1, nota a).");
+else R.aviso("Projete o SPDA classe " + escolhido.np + " na ferramenta SPDA (NBR 5419-3) e os DPS conforme a NBR 5419-4.");
+var expl = o.zonas.some(function (z) { return z.expl; });
+if (expl && (!alvo.np || alvo.np === "IV" || alvo.np === "III")) R.aviso("Há risco de explosão: se a autoridade exigir proteção, a classe mínima é a II (5.4.7).");
+if (o.zonas.some(function (z) { return z.pta === "isolacao" || z.pta === "solo" || z.ptu === "isolacao"; })) R.aviso("Isolação protege só contra tensão de toque e a malha no solo só contra tensão de passo (Tabela B.1): onde houver pessoas, cubra as duas.");
+R.premissa("Linhas consideradas", "uma de energia e uma de sinal; havendo mais linhas, avaliar cada uma (4.2.4.1, nota 1)", N2("4.2.4.1"));
+if (o.zonas.some(function (z) { return (z.temE && !o.le.tem) || (z.temS && !o.ls.tem); })) R.premissa("Sistema interno sem linha externa", "tensão suportável considerada 1 kV", "");
+if (alvo.coord) R.aviso("O DPS coordenado precisa seguir a NBR 5419-4 (seleção, coordenação e instalação).");
+if (o.wm1 > 0 || o.zonas.some(function (z) { return z.wm2 > 0; })) R.aviso("A blindagem em malha vale para laços internos afastados dela ao menos a largura da malha (B.4.12 e B.4.13).");
+R.aviso("As perdas usadas são os valores típicos do Anexo C; o projetista pode ajustar com o proprietário. Danos ao entorno e ao meio ambiente (LE) não entram.");
+R.premissa("Densidade de descargas NG", f2(o.ng) + " /km²·ano (só a do Anexo F, A.1.3)", N2("Anexo F"));
+R.premissa("Área de exposição AD / AM", Math.round(N.AD) + " / " + Math.round(N.AM) + " m²", N2("A.2 e A.3"));
+R.premissa("Eventos por ano na estrutura ND / perto NM", cien(N.ND) + " / " + cien(N.NM), N2("A.2 e A.3"));
+[["le", "Linha de energia"], ["ls", "Linha de sinal"]].forEach(function (x) {
+var n = N[x[0]];
+if (!n) { R.premissa(x[1], "não há linha externa", ""); return; }
+R.premissa(x[1], Math.round(n.LL) + " m" + (n.comprimentoNorma ? " (desconhecido: valor da norma, A.4.1)" : "") + "; NL " + cien(n.NL) + ", NI " + cien(n.NI) + (n.NDJ ? ", NDJ " + cien(n.NDJ) : ", sem estrutura na outra ponta"), N2("A.4 e A.5"));
+});
+if (o.mesma === "sim") R.premissa("Linhas no mesmo caminho", "vale a pior das duas em cada componente", N2("6.4.5 e 6.5.5"));
+if (!(o.wm1 > 0)) R.premissa("Blindagem em malha da estrutura", "não informada: nenhuma (KS1 = 1)", N2("B.4"));
+R.premissa("Riscos toleráveis", "R1 10⁻⁵/ano; R3 10⁻⁴/ano; F 0,1/ano (crítico) ou 1/ano (não crítico)", N2("Tabela 4 e 7.3.4"));
+return R.fechar({ assinatura: NativCalc.assinatura(entrada), incompleto: false, faltam: [], casos: casos, indicado: escolhido, alvo: alvo,
+AD: N.AD, AM: N.AM, ND: N.ND, NM: N.NM, linhas: { energia: N.le, sinal: N.ls }, RT1: RT1, RT3: RT3, zonas: o.zonas, e: o });
+}
+var EleRisco = { calcular: calcular, CASOS: CASOS, ZMAX: ZMAX, UW: UW };
+global.EleRisco = EleRisco;
+if (typeof module !== "undefined" && module.exports) module.exports = EleRisco;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elespdadesenho.js ==== */
+try {
+(function (global) {
+"use strict";
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function T(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 11) + '" text-anchor="' + (o.a || "start") + '" fill="' + (o.c || "#1d2733") + '"' + (o.b ? ' font-weight="bold"' : "") + ">" + esc(s) + "</text>"; }
+function L(x1, y1, x2, y2, c, w, d) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (c || "#1d2733") + '" stroke-width="' + (w || 1.5) + '"' + (d ? ' stroke-dasharray="' + d + '"' : "") + "/>"; }
+function svg(w, h, corpo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" width="100%" style="max-width:' + w + 'px;background:#fff;font-family:Arial,Helvetica,sans-serif">' + corpo + "</svg>"; }
+var CU = "#b87333", DESC = "#c0392b", TERRA = "#27ae60", ESF = "#2d6cdf";
+function planta(r) {
+var e = r.e, W = 560, k = Math.min(440 / (e.L + 2), 320 / (e.W + 2)), ox = W / 2, oy = 40 + (e.W + 2) * k / 2, H = oy + (e.W + 2) * k / 2 + 70, i;
+function X(x) { return ox + x * k; } function Y(z) { return oy + z * k; }
+var s = T(10, 18, "Planta: captação, descidas e anel de aterramento", { b: 1, s: 13 });
+s += '<rect x="' + X(-e.L / 2 - 1) + '" y="' + Y(-e.W / 2 - 1) + '" width="' + (e.L + 2) * k + '" height="' + (e.W + 2) * k + '" fill="none" stroke="' + TERRA + '" stroke-width="1.6" stroke-dasharray="6 3"/>';
+s += '<rect x="' + X(-e.L / 2) + '" y="' + Y(-e.W / 2) + '" width="' + e.L * k + '" height="' + e.W * k + '" fill="#f1f3f5" stroke="' + CU + '" stroke-width="2.4"/>';
+if (r.malha) {
+for (i = 1; i < r.malha.mx; i++) s += L(X(-e.L / 2 + i * r.malha.dx), Y(-e.W / 2), X(-e.L / 2 + i * r.malha.dx), Y(e.W / 2), CU, 1.4);
+for (i = 1; i < r.malha.my; i++) s += L(X(-e.L / 2), Y(-e.W / 2 + i * r.malha.dy), X(e.L / 2), Y(-e.W / 2 + i * r.malha.dy), CU, 1.4);
+}
+(r.ligacoes || []).forEach(function (z) { s += L(X(-e.L / 2), Y(z), X(e.L / 2), Y(z), CU, 1.4); });
+r.hastes.forEach(function (p) { s += '<circle cx="' + X(p[0]) + '" cy="' + Y(p[1]) + '" r="4" fill="' + CU + '" stroke="#1d2733"/>'; });
+r.descidas.forEach(function (p) { s += '<rect x="' + (X(p[0]) - 4) + '" y="' + (Y(p[1]) - 4) + '" width="8" height="8" fill="' + DESC + '"/>'; if (r.lv > 0) s += '<circle cx="' + X(p[0]) + '" cy="' + Y(p[1]) + '" r="7" fill="none" stroke="' + TERRA + '" stroke-width="1.4"/>'; });
+s += T(X(0), Y(-e.W / 2 - 1) - 6, f1(e.L) + " m", { a: "middle", b: 1 }) + T(X(-e.L / 2 - 1) - 6, Y(0), f1(e.W) + " m", { a: "end", b: 1 });
+var ly = H - 34;
+s += L(20, ly - 4, 40, ly - 4, CU, 2.4) + T(46, ly, "captação" + (r.malha ? " (malha " + f1(r.malha.dx) + " × " + f1(r.malha.dy) + " m)" : ""), { s: 10 });
+s += '<rect x="250" y="' + (ly - 8) + '" width="8" height="8" fill="' + DESC + '"/>' + T(264, ly, r.nd + " descidas", { s: 10 });
+if (r.hastes.length) s += '<circle cx="380" cy="' + (ly - 4) + '" r="4" fill="' + CU + '"/>' + T(390, ly, r.hastes.length + " captores de " + f2(r.hHaste) + " m", { s: 10 });
+s += L(20, ly + 14, 40, ly + 14, TERRA, 1.6, "6 3") + T(46, ly + 18, "anel a 1 m das paredes, enterrado" + (r.lv > 0 ? " (+ haste " + f2(r.lv) + " m por descida)" : ""), { s: 10 });
+return svg(W, H, s);
+}
+function elevacao(r) {
+var e = r.e, R = r.K.esfera, W = 620, H = 380, a = r.hastes.length ? e.L / (r.nx - 1) : e.L, h = r.hHaste;
+var xs = e.H < R ? -e.L / 2 - Math.sqrt(R * R - Math.pow(R - e.H, 2)) : -e.L / 2 - R;
+var minX = Math.min(xs - 2, -e.L / 2 - 4), maxX = e.L / 2 + 4, topo = e.H + Math.max(h, 1) + 6;
+var k = Math.min((W - 40) / (maxX - minX), (H - 80) / topo), ox = 20 - minX * k, oy = H - 40;
+function X(x) { return ox + x * k; } function Y(y) { return oy - y * k; }
+var s = T(10, 18, "Elevação com a esfera rolante de " + R + " m (classe " + r.classe + ")", { b: 1, s: 13 });
+s += L(10, Y(0), W - 10, Y(0), "#7f8c8d", 2);
+s += '<rect x="' + X(-e.L / 2) + '" y="' + Y(e.H) + '" width="' + e.L * k + '" height="' + e.H * k + '" fill="#eef1f4" stroke="#1d2733"/>';
+s += L(X(-e.L / 2), Y(e.H), X(e.L / 2), Y(e.H), CU, 3);
+var cx = e.H < R ? xs : -e.L / 2 - R, cy = R, pts = [], i, ang0 = -Math.PI / 2, ang1 = e.H < R ? Math.atan2(e.H - cy, -e.L / 2 - cx) : 0;
+for (i = 0; i <= 40; i++) { var t = ang0 + (ang1 - ang0) * i / 40; pts.push(X(cx + R * Math.cos(t)).toFixed(1) + "," + Y(cy + R * Math.sin(t)).toFixed(1)); }
+s += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + ESF + '" stroke-width="1.8" stroke-dasharray="5 3"/>';
+if (r.hastes.length) {
+for (i = 0; i < r.nx; i++) { var px = -e.L / 2 + a * i; s += L(X(px), Y(e.H), X(px), Y(e.H + h), CU, 3); }
+if (a / 2 < R) {
+var zc = e.H + h + Math.sqrt(R * R - a * a / 4);
+for (i = 0; i < r.nx - 1; i++) {
+var xm = -e.L / 2 + a * (i + 0.5), t0 = Math.atan2(e.H + h - zc, -a / 2), t1 = Math.atan2(e.H + h - zc, a / 2), q = [];
+for (var j = 0; j <= 20; j++) { var tt = t0 + (t1 - t0) * j / 20; q.push(X(xm + R * Math.cos(tt)).toFixed(1) + "," + Y(zc + R * Math.sin(tt)).toFixed(1)); }
+s += '<polyline points="' + q.join(" ") + '" fill="none" stroke="' + ESF + '" stroke-width="1.8"/>';
+}
+if (isFinite(r.flecha)) s += T(X(0), Y(e.H + h) - 6, "flecha entre captores " + f2(r.flecha) + " m (na diagonal)", { a: "middle", s: 10, c: ESF });
+}
+if (!isFinite(r.flecha)) s += T(X(0), Y(e.H + h) - 6, "a esfera passa entre os captores (diagonal maior que o diâmetro)", { a: "middle", s: 10, c: DESC, b: 1 });
+}
+if (e.hObj > 0) s += '<rect x="' + X(-0.8) + '" y="' + Y(e.H + e.hObj) + '" width="' + 1.6 * k + '" height="' + e.hObj * k + '" fill="#9fb3c2" stroke="#1d2733"/>';
+s += T(X(e.L / 2) + 4, Y(e.H / 2), f1(e.H) + " m", { s: 10 }) + T(X(0), Y(0) + 16, f1(e.L) + " m", { a: "middle", s: 10 });
+return svg(W, H, s);
+}
+function riscoGrafico(r) {
+var W = 640, X0 = 290, y = 40, i, lo = Math.log(1e-8), hi = Math.log(1e-2);
+r.casos.forEach(function (c) { hi = Math.max(hi, Math.log(c.R1 * 2)); });
+function X(v) { return X0 + Math.max(0, (Math.log(Math.max(v, 1e-8)) - lo) / (hi - lo)) * 250; }
+var s = T(10, 18, "Risco de perda de vida R1 por proteção", { b: 1, s: 13 });
+for (i = 0; i < r.casos.length; i++) {
+var c = r.casos[i], ok = c.R1 <= r.RT1, cor = ok ? "#1f9d55" : "#d93025";
+s += T(10, y + 11, c.rot, { s: 10, b: c === r.indicado }) + '<rect x="' + X0 + '" y="' + y + '" width="' + Math.max(1, X(c.R1) - X0) + '" height="14" fill="' + cor + '"/>' + T(W - 10, y + 11, c.R1 > 0 ? (c.R1 / 1e-5 >= 0.01 ? f2(c.R1 / 1e-5) : "< 0,01") + " × 10⁻⁵" : "0", { a: "end", s: 10 });
+y += 22;
+}
+s += L(X(r.RT1), 32, X(r.RT1), y, "#1d2733", 1.6, "4 3") + T(X(r.RT1), y + 14, "tolerável 10⁻⁵", { a: "middle", s: 10 });
+return svg(W, y + 24, s);
+}
+function cena(r) {
+var e = r.e, sol = [], bar = [], rot = [], i, L2 = e.L * 50, W2 = e.W * 50, H = e.H * 100, h = r.hHaste * 100, R = r.K.esfera * 100;
+var phi = Math.max(80, Math.max(e.L, e.W, e.H) * 6), y = H + phi / 20;
+sol.push({ base: [[-L2, -W2], [L2, -W2], [L2, W2], [-L2, W2]], y0: 0, y1: H, cor: "#cfd6dd", opacidade: 0.45, grupo: "concreto" });
+function barra(a, cor, et, d) { bar.push({ pontos: a, phi: d || phi, cor: cor, grupo: "aco", etapa: et }); }
+barra([[-L2, y, -W2], [L2, y, -W2], [L2, y, W2], [-L2, y, W2], [-L2, y, -W2]], CU, 2);
+if (r.malha) {
+for (i = 1; i < r.malha.mx; i++) { var x = -L2 + i * r.malha.dx * 100; barra([[x, y, -W2], [x, y, W2]], CU, 2); }
+for (i = 1; i < r.malha.my; i++) { var z = -W2 + i * r.malha.dy * 100; barra([[-L2, y, z], [L2, y, z]], CU, 2); }
+}
+(r.ligacoes || []).forEach(function (zl) { barra([[-L2, y, zl * 100], [L2, y, zl * 100]], CU, 2); });
+r.hastes.forEach(function (p) { barra([[p[0] * 100, H, p[1] * 100], [p[0] * 100, H + h, p[1] * 100]], CU, 3, phi * 1.4); });
+r.descidas.forEach(function (p) {
+var x = p[0] * 100 * (1 + 0.1 / Math.max(e.L, 1)), z = p[1] * 100 * (1 + 0.1 / Math.max(e.W, 1));
+barra([[p[0] * 100, y, p[1] * 100], [x, y, z], [x, -50, z], [x * (e.L + 2) / e.L, -50, z * (e.W + 2) / e.W]], DESC, 1);
+if (r.lv > 0) barra([[x * (e.L + 2) / e.L, -50, z * (e.W + 2) / e.W], [x * (e.L + 2) / e.L, -50 - r.lv * 100, z * (e.W + 2) / e.W]], TERRA, 0);
+});
+for (i = 1; i <= r.aneis; i++) { var ya = H * i / (r.aneis + 1); barra([[-L2, ya, -W2], [L2, ya, -W2], [L2, ya, W2], [-L2, ya, W2], [-L2, ya, -W2]], DESC, 1); }
+var ax = L2 + 100, az = W2 + 100;
+barra([[-ax, -50, -az], [ax, -50, -az], [ax, -50, az], [-ax, -50, az], [-ax, -50, -az]], TERRA, 0);
+var xs = H < R ? -L2 - Math.sqrt(R * R - Math.pow(R - H, 2)) : -L2 - R, a0 = -Math.PI / 2, a1 = H < R ? Math.atan2(H - R, -L2 - xs) : 0, q = [];
+for (i = 0; i <= 32; i++) { var t = a0 + (a1 - a0) * i / 32; q.push([xs + R * Math.cos(t), R + R * Math.sin(t), W2]); }
+barra(q, ESF, 4, phi * 0.7);
+if (r.hastes.length && e.L / (r.nx - 1) / 2 < r.K.esfera) {
+var a = e.L / (r.nx - 1) * 100, zc = H + h + Math.sqrt(R * R - a * a / 4);
+for (i = 0; i < r.nx - 1; i++) {
+var xm = -L2 + a * (i + 0.5), t0 = Math.atan2(H + h - zc, -a / 2), t1 = Math.atan2(H + h - zc, a / 2), qq = [];
+for (var j = 0; j <= 16; j++) { var tt = t0 + (t1 - t0) * j / 16; qq.push([xm + R * Math.cos(tt), zc + R * Math.sin(tt), W2]); }
+barra(qq, ESF, 4, phi * 0.7);
+}
+}
+if (e.hObj > 0) sol.push({ base: [[-80, -60], [80, -60], [80, 60], [-80, 60]], y0: H, y1: H + e.hObj * 100, cor: "#7c99ad", grupo: "concreto" });
+rot.push({ x: L2, y: H + h + 120, z: W2, texto: "SPDA classe " + r.classe + " · " + r.nd + " descidas", escala: 0.8, grupo: "solo" });
+return { solidos: sol, barras: bar, rotulos: rot, etapas: 5, alturaPeca: H + h, cargas: [] };
+}
+var EleSpdaDesenho = { planta: planta, elevacao: elevacao, risco: riscoGrafico, cena: cena };
+global.EleSpdaDesenho = EleSpdaDesenho;
+if (typeof module !== "undefined" && module.exports) module.exports = EleSpdaDesenho;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elespdaui.js ==== */
+try {
+(function (global) {
+"use strict";
+var TRANCADA = "Os cálculos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
+function E() { return global.EleSpda; }
+function R2() { return global.EleRisco; }
+function D() { return global.EleSpdaDesenho; }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.toast) global.UI.toast(t); } catch (e) { } }
+function liberada() { try { var Dd = global.BimDisciplinas; return !(Dd && typeof Dd.trancada === "function" && Dd.trancada("eletrica")); } catch (e) { return true; } }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f2(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function assinar(r, e) { if (r && r.ok && global.NativCalc) r.assinatura = global.NativCalc.assinatura(e); return r; }
+function destaques(lista) { return '<div class="nc-destaques">' + lista.map(function (x) { return "<div><b>" + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join("") + "</div>"; }
+function copia(v) { var e = {}; Object.keys(v).forEach(function (k) { e[k] = v[k]; }); return e; }
+function c(k, rotulo, tipo, padrao, grupo, extra) { var o = { k: k, rotulo: rotulo, tipo: tipo, padrao: padrao, grupo: grupo }; for (var x in extra || {}) o[x] = extra[x]; return o; }
+var FONTES = ["ABNT NBR 5419-1:2026 (níveis de proteção, correntes de surto e aquecimento dos condutores)", "ABNT NBR 5419-3:2026 (captação, descidas, aterramento, distância de segurança, materiais e inspeção)", "ABNT NBR 5419-2:2026 (análise de risco e frequência de danos)", "ABNT NBR 5419-4:2026 (medidas de proteção contra surtos e DPS coordenados)"];
+var CLASSES = [["I", "I"], ["II", "II"], ["III", "III"], ["IV", "IV"]];
+function doModelo() {
+var B = global.BIM, p = null;
+try { p = B && B.pavimentos2d ? B.pavimentos2d() : null; } catch (e) { p = null; }
+var cx = p && (p.caixaEdif || p.caixa);
+if (!cx) return { erro: "Abra um projeto com modelo no 3D para pegar as medidas." };
+var L = cx.max[0] - cx.min[0], W = cx.max[2] - cx.min[2], H = cx.max[1] - cx.min[1];
+return { valores: { L: f2(L), W: f2(W), H: f2(H) }, msg: "Medidas do modelo: " + f2(L) + " × " + f2(W) + " m, altura " + f2(H) + " m (caixa envolvente — confira recortes e anexos)." };
+}
+var MEDIDAS = [c("L", "Comprimento da edificação", "num", "", "Edificação", { un: "m" }), c("W", "Largura", "num", "", "Edificação", { un: "m" }), c("H", "Altura até a cobertura", "num", "", "Edificação", { un: "m" })];
+var DADOS = MEDIDAS.concat([
+c("classe", "Classe do SPDA", "sel", "III", "Proteção", { opcoes: CLASSES, ajuda: "vem do gerenciamento de risco" }),
+c("uso", "Tipo de estrutura (inspeção)", "sel", "comum", "Proteção", { opcoes: [["comum", "Comum"], ["especial", "Área classificada ou serviço essencial"]] }),
+c("rho", "Resistividade do solo", "num", "", "Proteção", { un: "Ω·m" }), c("meio", "Separação medida através de", "sel", "solido", "Proteção", { opcoes: [["solido", "Alvenaria / concreto"], ["ar", "Ar"]] }),
+c("condutores", "Condutores da entrada de energia", "num", "4", "Proteção", { ajuda: "fases + neutro, para o DPS" }),
+c("rede", "Tensão da rede", "sel", "127", "Surtos (DPS)", { opcoes: [["127", "127/220 V"], ["220", "220/380 V"]] }),
+c("equip", "Equipamento mais sensível a proteger", "sel", "II", "Surtos (DPS)", { opcoes: [["II", "Equipamentos de uso comum"], ["I", "Eletrônicos especialmente protegidos"], ["III", "Quadros e circuitos fixos"]], ajuda: "define a suportabilidade Uw" }),
+c("uwFab", "Uw do equipamento pelo fabricante", "num", "", "Surtos (DPS)", { un: "kV", ajuda: "vazio = valor da norma" }),
+c("up", "UP do DPS da entrada (catálogo)", "num", "", "Surtos (DPS)", { un: "kV", ajuda: "vazio = proteção não verificada" }),
+c("tipoDps", "Tipo do DPS da entrada", "sel", "limitador", "Surtos (DPS)", { opcoes: [["limitador", "Limitador (varistor)"], ["comutador", "Comutador (centelhador)"], ["combinado", "Combinado"]] }),
+c("lc", "Comprimento dos condutores do DPS", "num", "0,5", "Surtos (DPS)", { un: "m", ajuda: "por polo, soma dos dois lados" }),
+c("lcom", "Trecho comum dos polos até a barra", "num", "", "Surtos (DPS)", { un: "m", ajuda: "vazio = cada polo vai direto" }),
+c("dist", "Distância do DPS ao equipamento", "num", "", "Surtos (DPS)", { un: "m" }),
+c("up2", "UP do DPS junto ao equipamento", "num", "", "Surtos (DPS)", { un: "kV", ajuda: "só se houver um segundo DPS" }),
+c("coord", "Coordenação entre os dois DPS confirmada?", "sel", "nao", "Surtos (DPS)", { opcoes: [["nao", "Não"], ["sim", "Sim, pelo fabricante"]], ajuda: "só quando há segundo DPS" }),
+c("dpsJunto", "Último DPS ligado nos terminais do equipamento?", "sel", "nao", "Surtos (DPS)", { opcoes: [["nao", "Não"], ["sim", "Sim"]] }),
+c("quadroJunto", "DPS da entrada no próprio quadro que protege?", "sel", "nao", "Surtos (DPS)", { opcoes: [["nao", "Não"], ["sim", "Sim"]], ajuda: "só quando há segundo DPS" }),
+c("critico", "Falha dos sistemas é crítica?", "sel", "nao", "Surtos (DPS)", { opcoes: [["nao", "Não"], ["sim", "Sim"]] }),
+c("sinal", "Entra linha metálica de sinal?", "sel", "sim", "Surtos (DPS)", { opcoes: [["sim", "Sim"], ["nao", "Não (ou só fibra)"]] })]);
+function comHaste(v) { return v.captacao !== "malha"; }
+var CAPTACAO = [
+c("captacao", "Captação", "sel", "malha", "Captação", { opcoes: [["malha", "Malha na cobertura"], ["hastes", "Captores (esfera rolante)"], ["ambos", "Malha e captores"]] }),
+c("hHaste", "Altura dos captores", "num", "0,6", "Captação", { un: "m", se: comHaste }),
+c("nx", "Captores no comprimento (vazio = calcular)", "num", "", "Captação", { se: comHaste }), c("ny", "Captores na largura (vazio = calcular)", "num", "", "Captação", { se: comHaste }),
+c("hObj", "Altura dos equipamentos na cobertura", "num", "", "Captação", { un: "m" }),
+c("material", "Condutor de captação e descida", "sel", "cobre", "Condutores", { opcoes: [["cobre", "Cobre"], ["aluminio", "Alumínio"]] })];
+function figuras(r) { return [{ titulo: "Planta", svg: D().planta(r) }, { titulo: "Elevação e esfera rolante", svg: D().elevacao(r) }]; }
+function quantidades(r) {
+var q = r.quant, m = (r.e.material === "aluminio" ? "alumínio " : "cobre nu ") + r.cabo + " mm²", L = [["Captação, " + m, Math.round(q.captacao) + " m"]];
+if (q.hastes) L.push(["Captores de " + f2(q.hHaste) + " m", String(q.hastes)]);
+L.push(["Descidas, " + m, Math.round(q.descidas) + " m"]);
+if (q.aneisInt) L.push(["Anéis intermediários, " + m, Math.round(q.aneisInt) + " m"]);
+L.push(["Anel de aterramento, cobre nu 50 mm²", Math.round(q.anel) + " m"]);
+if (q.hastesTerra) L.push(["Hastes de aterramento de " + f2(q.lv) + " m", String(q.hastesTerra)]);
+L.push(["Conexões de ensaio", String(q.ensaios)]); L.push(["Fixadores (estimativa)", String(q.fixacoes)]);
+var p = r.dps, nc = Math.max(2, Math.round(r.e.condutores));
+L.push(["DPS classe I na entrada, Iimp ≥ " + f2(r.iimp) + " kA" + (r.e.up > 0 ? ", UP " + f2(r.e.up) + " kV" : "") + " (se não estiver no orçamento elétrico)", nc + " polos"]);
+if (p.segundo) L.push(["DPS classe II junto ao equipamento" + (r.e.up2 > 0 ? ", UP " + f2(r.e.up2) + " kV" : ""), "1 conjunto"]);
+if (r.e.sinal === "sim") L.push(["DPS classe I de sinal", "1 por linha metálica"]);
+return L;
+}
+var PROJETO = {
+id: "ele-spda", chave: "raerp:eletrica:", titulo: "SPDA: captação, descidas e aterramento", dados: DADOS, cargas: CAPTACAO,
+acoesDados: [{ rotulo: "Usar as medidas do modelo", fn: doModelo }],
+entrada: copia, calcular: function (e) { return assinar(E().calcular(e), e); },
+resumo: function (r) {
+return destaques([["Classe", r.classe], ["Descidas", String(r.nd)], [r.malha ? "Malha" : "Captores", r.malha ? f2(r.malha.dx) + " × " + f2(r.malha.dy) + " m" : String(r.hastes.length)], ["Distância de segurança", f2(r.s) + " a " + f2(r.sMeio) + " m"], ["Cabo de captação", r.cabo + " mm²"], ["Surtos (UP/F)", r.dps.upf == null ? "não verificado" : r.dps.segundo && r.dps.upf2 == null ? "falta o DPS junto ao equipamento" : f2(r.dps.upf2 != null ? r.dps.upf2 : r.dps.upf) + " kV"]]) +
+'<table class="nc-tab"><thead><tr><th>Material</th><th>Quantidade</th></tr></thead><tbody>' + quantidades(r).map(function (x) { return "<tr><td>" + esc(x[0]) + "</td><td>" + esc(x[1]) + "</td></tr>"; }).join("") + "</tbody></table>";
+},
+opcoes3d: [], legenda3d: function () { return '<p class="nc-nota">Cobre: captação. Vermelho: descidas e anéis. Verde: aterramento enterrado. Azul: a esfera rolante em corte.</p>'; },
+cena: function (r) { return D().cena(r); }, figuras: figuras,
+docsTexto: "Memorial com verificações, desenhos, distância de segurança, DPS, inspeção e lista de materiais.",
+memorial: function (r) { return { titulo: "SPDA classe " + r.classe + " — " + f2(r.e.L) + " × " + f2(r.e.W) + " × " + f2(r.e.H) + " m", secoes: [], figuras: figuras(r), tituloQuantidades: "Materiais (sem perdas)", quantitativos: quantidades(r), fontes: FONTES }; }
+};
+var ESC = ["", "— escolha —"];
+function sel(k, rotulo, opcoes, grupo, extra) { return c(k, rotulo, "sel", "", grupo, mais({ opcoes: [ESC].concat(opcoes) }, extra)); }
+function mais(a, b) { for (var x in b || {}) a[x] = b[x]; return a; }
+var POSICAO = [["cercada", "Cercada por objetos mais altos"], ["vizinha", "Vizinhos da mesma altura ou menores"], ["isolada", "Isolada"], ["morro", "Isolada no alto de morro"]];
+var INSTAL = [["aerea", "Aérea"], ["enterrada", "Enterrada"], ["malha", "Enterrada dentro de malha de aterramento"]];
+var AMBIENTE = [["rural", "Rural"], ["suburbano", "Suburbano"], ["urbano", "Urbano"], ["denso", "Urbano com prédios acima de 20 m"]];
+var BLIND_S = [["nenhuma", "Sem blindagem"], ["naoLigada", "Blindada, sem ligar ao barramento dos equipamentos"], ["ligada", "Blindada e ligada ao barramento"], ["duto", "Em eletroduto metálico ou cabo de proteção ligado"], ["isolante", "Interface isolante com DPS"]];
+var BLIND_E = [BLIND_S[0], ["multi", "Neutro multiaterrado"]].concat(BLIND_S.slice(1));
+function temE(v) { return v.le === "sim"; }
+function temS(v) { return v.se === "sim"; }
+function camposLinha(p, sinal) {
+var tem = sinal ? temS : temE, g = sinal ? "Linha de sinal (telefone, internet, dados)" : "Linha de energia";
+function se(f) { return function (v) { return tem(v) && (!f || f(v)); }; }
+var adj = se(function (v) { return v[p + "_adj"] === "sim"; });
+var L = [sel(p + "e", sinal ? "Há linha de sinal externa com metal?" : "Há linha de energia externa?", [["sim", "Sim"], ["nao", sinal ? "Não (ou só fibra sem metal)" : "Não"]], g),
+sel(p + "_inst", "Instalação", INSTAL, g, { se: se() }),
+sel(p + "_amb", "Ambiente", AMBIENTE, g, { se: se() })];
+if (!sinal) L.push(sel(p + "_ct", "Tipo", [["bt", "Baixa tensão"], ["at", "Alta tensão com transformador"]], g, { se: se() }));
+return L.concat([c(p + "_L", "Comprimento", "num", "", g, { un: "m", se: se(), ajuda: "vazio = desconhecido (a norma manda usar 1.000 m)" }),
+sel(p + "_blind", "Blindagem", sinal ? BLIND_S : BLIND_E, g, { se: se() }),
+sel(p + "_rsh", "Resistência da blindagem", [["baixa", "até 1 Ω/km"], ["media", "de 1 a 5 Ω/km"], ["alta", "de 5 a 20 Ω/km"], ["acima", "acima de 20 Ω/km"]], g, { se: se(function (v) { return v[p + "_blind"] === "ligada"; }) }),
+c(p + "_adj", "Estrutura na outra ponta da linha", "sel", "nao", g, { se: se(), opcoes: [["nao", "Não informar"], ["sim", "Informar medidas"]] }),
+c(p + "_aL", "Comprimento dela", "num", "", g, { un: "m", se: adj }), c(p + "_aW", "Largura dela", "num", "", g, { un: "m", se: adj }), c(p + "_aH", "Altura dela", "num", "", g, { un: "m", se: adj }),
+sel(p + "_aCD", "Posição dela", POSICAO, g, { se: adj })]);
+}
+function usa(v, t) { var n = Number(v.nzonas) || 1; for (var i = 1; i <= n; i++) if (v["z" + i + "sis"] === t || v["z" + i + "sis"] === "ambos") return true; return false; }
+var RISCO_DADOS = MEDIDAS.concat([
+c("HP", "Altura do topo da saliência, a partir do solo", "num", "", "Edificação", { un: "m", ajuda: "antena ou caixa d'água mais alta que a cobertura; vazio = não há" }),
+c("ng", "Densidade de descargas NG", "num", "", "Edificação", { un: "/km²·ano", ajuda: "tabela do Anexo F da NBR 5419-2:2026, pelo município" }),
+sel("cd", "Posição da edificação", POSICAO, "Edificação"),
+sel("rs", "Tipo de construção", [["robusta", "Concreto armado ou estrutura metálica"], ["simples", "Madeira ou alvenaria simples"]], "Edificação"),
+c("nt", "Total de pessoas na edificação", "num", "", "Edificação"),
+c("wm1", "Malha de blindagem da estrutura (largura)", "num", "", "Edificação", { un: "m", ajuda: "vazio = sem blindagem" })],
+camposLinha("l", false), camposLinha("s", true), [
+sel("mesmaRota", "As duas linhas seguem o mesmo caminho?", [["sim", "Sim"], ["nao", "Não"]], "Linhas", { se: function (v) { return temE(v) && temS(v); } }),
+c("rho", "Resistividade do solo", "num", "", "Linhas", { un: "Ω·m", se: function (v) { return (temE(v) && v.l_inst === "enterrada") || (temS(v) && v.s_inst === "enterrada"); } }),
+sel("uwE", "Tensão suportável dos equipamentos de energia", [["1.5", "1,5 kV"], ["2.5", "2,5 kV"], ["4", "4 kV"], ["6", "6 kV"], ["1", "1 kV"], ["0.5", "0,5 kV"], ["0.35", "0,35 kV"]], "Equipamentos", { se: function (v) { return usa(v, "energia"); } }),
+sel("uwS", "Tensão suportável dos equipamentos de sinal", [["1", "1 kV"], ["1.5", "1,5 kV"], ["2.5", "2,5 kV"], ["4", "4 kV"], ["6", "6 kV"], ["0.5", "0,5 kV"], ["0.35", "0,35 kV"]], "Equipamentos", { se: function (v) { return usa(v, "sinal"); } })]);
+function camposZona(i) {
+var p = "z" + i, g = "Zona " + i;
+function se(f) { return function (v) { return i <= (Number(v.nzonas) || 1) && (!f || f(v)); }; }
+var comSis = se(function (v) { return v[p + "sis"] && v[p + "sis"] !== "nenhum"; });
+var expl = function (v) { return String(v[p + "rf"] || "").indexOf("ex") === 0; };
+return [
+c(p + "nome", "Nome", "texto", "", g, { se: se(), ph: i === 1 ? "Edificação inteira" : "Zona " + i }),
+c(p + "nz", "Pessoas na zona", "num", "", g, { se: se() }),
+c(p + "tz", "Horas por ano com pessoas", "num", "", g, { se: se(), ajuda: "o ano inteiro são 8.760 h" }),
+sel(p + "tipo", "Uso", [["outro", "Residencial e outros"], ["industrial", "Industrial ou comercial"], ["reuniao", "Entretenimento público, igreja, museu"], ["hospital", "Hospital, hotel, escola, edifício cívico"]], g, { se: se() }),
+sel(p + "piso", "Piso ou solo", [["agricola", "Terra ou concreto"], ["marmore", "Mármore ou cerâmica"], ["brita", "Brita, tapete ou carpete"], ["asfalto", "Asfalto, linóleo ou madeira"]], g, { se: se() }),
+sel(p + "rf", "Risco de incêndio ou explosão", [["nenhum", "Nenhum"], ["baixo", "Incêndio baixo (até 400 MJ/m²)"], ["normal", "Incêndio normal (400 a 800 MJ/m²)"], ["alto", "Incêndio alto (800 MJ/m² ou material combustível)"], ["ex2", "Explosão: zonas 2 ou 22"], ["ex1", "Explosão: zonas 1 ou 21"], ["ex0", "Explosão: zonas 0, 20 ou explosivo sólido"]], g, { se: se() }),
+sel(p + "rp", "Proteção contra incêndio", [["nenhuma", "Nenhuma"], ["manual", "Extintores, hidrantes, alarme manual, compartimentação"], ["automatica", "Sistema automático (protegido contra surtos)"]], g, { se: se(function (v) { return !expl(v); }) }),
+sel(p + "hz", "Perigo especial", [["nenhum", "Nenhum"], ["panicoBaixo", "Pânico baixo (até 2 andares e 100 pessoas)"], ["panicoMedio", "Pânico médio (100 a 1.000 pessoas)"], ["dificil", "Difícil evacuação (pessoas imobilizadas)"], ["panicoAlto", "Pânico alto (mais de 1.000 pessoas)"]], g, { se: se() }),
+sel(p + "vital", "Falha de equipamento põe vida em risco?", [["nao", "Não"], ["uti", "Sim: UTI ou bloco cirúrgico"], ["outro", "Sim: outras áreas de hospital ou sistema vital"]], g, { se: se(function (v) { return !expl(v); }) }),
+sel(p + "patr", "Patrimônio cultural (museu, galeria, bem tombado)?", [["nao", "Não"], ["sim", "Sim"]], g, { se: se() }),
+c(p + "cult", "Parte do valor do prédio e conteúdo", "num", "", g, { un: "%", se: se(function (v) { return v[p + "patr"] === "sim"; }) }),
+c(p + "pta", "Proteção contra toque e passo junto às descidas", "sel", "nenhuma", g, { se: se(), opcoes: [["nenhuma", "Nenhuma"], ["aviso", "Placas de aviso"], ["isolacao", "Isolação das descidas"], ["solo", "Malha de equipotencialização do solo"], ["natural", "Descida natural (concreto armado ou estrutura metálica)"], ["restricao", "Acesso fisicamente restrito"]] }),
+c(p + "ptu", "Proteção contra toque nas linhas", "sel", "nenhuma", g, { se: se(), opcoes: [["nenhuma", "Nenhuma"], ["aviso", "Placas de aviso"], ["isolacao", "Isolação"], ["restricao", "Acesso fisicamente restrito"]] }),
+sel(p + "sis", "Sistemas internos", [["ambos", "Energia e sinal"], ["energia", "Só energia"], ["sinal", "Só sinal"], ["nenhum", "Nenhum"]], g, { se: se() }),
+sel(p + "ks3e", "Fiação de energia", FIACAO, g, { se: se(function (v) { return v[p + "sis"] === "ambos" || v[p + "sis"] === "energia"; }) }),
+sel(p + "ks3s", "Fiação de sinal", FIACAO, g, { se: se(function (v) { return v[p + "sis"] === "ambos" || v[p + "sis"] === "sinal"; }) }),
+c(p + "wm2", "Malha de blindagem interna (largura)", "num", "", g, { un: "m", se: comSis, ajuda: "vazio = não há" }),
+sel(p + "critico", "Sistema crítico (a falha afeta a comunidade)?", [["nao", "Não"], ["sim", "Sim"]], g, { se: comSis }),
+sel(p + "expo", "Há equipamento exposto ao raio direto (na cobertura)?", [["nao", "Não"], ["sim", "Sim"]], g, { se: comSis })];
+}
+var FIACAO = [["nenhum", "Sem cuidado para evitar laços"], ["grandes", "Evitando grandes laços"], ["medios", "Mesmo eletroduto (evita laços médios)"], ["pequenos", "Mesmo cabo (laços pequenos)"], ["blindado", "Blindada ou em eletroduto metálico ligado"]];
+var ZONAS = [c("nzonas", "Número de zonas", "sel", "1", "Zonas", { opcoes: [["1", "1 (edificação inteira)"], ["2", "2"], ["3", "3"], ["4", "4"]], ajuda: "separe por piso, compartimento corta-fogo, blindagem ou uso" })]
+.concat(camposZona(1), camposZona(2), camposZona(3), camposZona(4));
+function migrar(salvo) {
+if (!salvo || (salvo.linhaE === undefined && salvo.comprimentoE === undefined) || salvo.nzonas !== undefined) return null;
+var v = { nzonas: "1", le: "sim", se: salvo.linhaS === "nenhuma" ? "nao" : "sim" }, s = salvo;
+function t(k, de, mapa) { if (s[de] != null && s[de] !== "") v[k] = mapa ? (mapa[s[de]] != null ? mapa[s[de]] : "") : s[de]; }
+t("L", "L"); t("W", "W"); t("H", "H"); t("cd", "local"); t("l_amb", "ambiente"); t("l_inst", "linhaE"); t("l_ct", "ct", { bt: "bt", mt: "at" });
+t("l_L", "comprimentoE");
+if (v.se === "sim") { t("s_inst", "linhaS"); t("s_amb", "ambiente"); t("s_L", "comprimentoS"); }
+t("z1tipo", "tipo", { outro: "outro", comercial: "industrial", publico: "reuniao", escola: "hospital", hospital: "hospital" });
+t("z1rf", "risco"); t("z1rp", "incendio"); t("z1hz", "panico"); t("z1piso", "piso");
+t("z1pta", "toque"); t("z1ptu", "toque", { nenhuma: "nenhuma", aviso: "aviso", isolacao: "isolacao", solo: "nenhuma", restricao: "restricao" });
+var antiga = s.ng != null && s.ng !== "" ? " A densidade antiga era " + s.ng + ": confira no Anexo F e digite." : "";
+return { valores: v, aviso: "Este projeto foi salvo com a triagem antiga (método de 2015). Os dados que ainda servem vieram preenchidos; a análise de 2026 pede outros (pessoas, horas, zonas, blindagem, equipamentos) e não traz resultado sem eles." + antiga };
+}
+function nomeInd(r) { return r.indicado ? r.indicado.rot : "Nenhuma combinação atende"; }
+function tabelaCasos(r) {
+return '<table class="nc-tab"><thead><tr><th>Proteção</th><th>R1 (10⁻⁵)</th><th>R3 (10⁻⁴)</th><th>Maior F/FT</th><th></th></tr></thead><tbody>' + r.casos.map(function (x) {
+var fm = 0; x.zonas.forEach(function (z) { if (z.F != null) fm = Math.max(fm, z.F / z.FT); });
+var cor = x === r.indicado ? ' class="nc-indicada"' : "";
+return "<tr" + cor + "><td>" + esc(x.rot) + (x === r.indicado ? " <b>(indicada)</b>" : "") + "</td><td>" + num3(x.R1 * 1e5) + "</td><td>" + (x.R3 == null ? "-" : num3(x.R3 * 1e4)) + "</td><td>" + num3(fm) + "</td><td>" + (x.ok ? "atende" : "não") + "</td></tr>";
+}).join("") + "</tbody></table>";
+}
+function num3(v) { if (v === 0) return "0"; if (v < 0.001) return "< 0,001"; return v >= 100 ? Math.round(v).toString() : v.toFixed(v < 1 ? 3 : 2).replace(".", ","); }
+function tabelaComp(x) {
+var K = ["RA", "RB", "RC", "RM", "RU", "RV", "RW", "RZ"];
+return '<table class="t"><thead><tr><th>Zona</th>' + K.map(function (k) { return "<th>" + k + "</th>"; }).join("") + "<th>R1</th><th>F (/ano)</th></tr></thead><tbody>" + x.zonas.map(function (z) {
+return "<tr><td>" + esc(z.nome) + "</td>" + K.map(function (k) { return "<td>" + E().cien(z.comp[k]) + "</td>"; }).join("") + "<td>" + E().cien(z.R1) + "</td><td>" + (z.F == null ? "-" : num3(z.F)) + "</td></tr>";
+}).join("") + "</tbody></table>";
+}
+var RISCO = {
+id: "ele-spda-risco", chave: "raerp:eletrica:", titulo: "SPDA: análise de risco (NBR 5419-2)", abas: ["dados", "cargas", "resultados", "detalhe", "docs"], rotulos: { cargas: "Zonas" }, dados: RISCO_DADOS, cargas: ZONAS,
+migrar: migrar,
+acoesDados: [{ rotulo: "Usar as medidas do modelo", fn: doModelo }],
+entrada: copia, calcular: function (e) { return assinar(R2().calcular(e), e); },
+resumo: function (r) {
+if (r.incompleto) return '<p class="nc-erro">Faltam ' + r.faltam.length + " dado(s), listados em Pendências. Sem eles não há indicação.</p>";
+return destaques([["Indicação", nomeInd(r)], ["Raios na estrutura por ano", E().cien(r.ND)], ["R1 sem proteção", E().cien(r.casos[0].R1)], ["R1 com a indicada", E().cien(r.alvo.R1)]]) + tabelaCasos(r);
+},
+figuras: function (r) { return r.incompleto ? [] : [{ titulo: "Risco R1 por combinação de proteção", svg: D().risco(r) }]; },
+detalhe: function (r) { return r.incompleto ? "" : "<h4>Componentes com a proteção indicada</h4>" + tabelaComp(r.alvo) + "<h4>Sem proteção</h4>" + tabelaComp(r.casos[0]); },
+docsTexto: "Memorial com o risco, a frequência de danos, as premissas e as combinações de proteção avaliadas.",
+memorial: function (r) {
+var titulo = "Análise de risco de descargas atmosféricas (NBR 5419-2:2026)";
+if (r.incompleto) return { titulo: titulo + " — INCOMPLETA", secoes: [], figuras: [], quantitativos: [], fontes: FONTES };
+return { titulo: titulo, secoes: [{ titulo: "Combinações avaliadas", html: tabelaCasos(r) }, { titulo: "Componentes com a proteção indicada", html: tabelaComp(r.alvo) }, { titulo: "Componentes sem proteção", html: tabelaComp(r.casos[0]) }],
+figuras: [{ titulo: "Risco R1 por combinação", svg: D().risco(r) }], tituloQuantidades: "Resumo", quantitativos: [["Indicação", nomeInd(r)]], fontes: FONTES };
+}
+};
+function abrir(f) { if (!liberada()) { status(TRANCADA); return null; } return global.NativCalcUI ? global.NativCalcUI.abrir(f) : null; }
+function registrar(reg) {
+var R = global.BimRibbon; if (!R || !reg || !global.EleSpda) return false;
+R.acrescentar("instalacoes", "Instalações", "SPDA e energia", [
+{ id: "ele-spda", rotulo: "SPDA", icone: "raio", grande: true, dica: "Proteção contra raios: malha e captores com esfera rolante, descidas, anel de aterramento, distância de segurança, materiais, 3D e memorial. Cálculo de apoio — o engenheiro confere e assina (ART)." },
+{ id: "ele-spda-risco", rotulo: "Risco\nde raios", icone: "calculadora", grande: true, dica: "Análise de risco e frequência de danos da NBR 5419-2:2026, por zonas, com a proteção indicada. Cálculo de apoio — o engenheiro confere e assina (ART)." }]);
+reg["ele-spda"] = function () { abrir(PROJETO); return true; };
+reg["ele-spda-risco"] = function () { abrir(RISCO); return true; };
+return true;
+}
+var EleSpdaUI = { registrar: registrar, abrir: abrir, PROJETO: PROJETO, RISCO: RISCO, doModelo: doModelo, liberada: liberada };
+global.EleSpdaUI = EleSpdaUI;
+if (typeof module !== "undefined" && module.exports) module.exports = EleSpdaUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elefv.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function TB() { return dep("EleTabelas", "./eletabelas.js"); }
+function AL() { TB(); return dep("EleAlim", "./elealim.js"); }
+function num(v, d) {
+var t = typeof v === "string" ? v.trim() : v;
+if (typeof t === "string" && /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, "");
+var n = typeof t === "string" ? Number(t.replace(",", ".")) : Number(t); return v != null && v !== "" && isFinite(n) ? n : d;
+}
+function r2(v) { return Math.round(v * 100) / 100; }
+function f0(v) { return String(Math.round(v)); }
+function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+var RAIZ3 = Math.sqrt(3);
+var DIAS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+var MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+var CABO_CC = { 4: { r20: 5.09, iz: 44 }, 6: { r20: 3.39, iz: 57 }, 10: { r20: 1.95, iz: 79 }, 16: { r20: 1.24, iz: 107 } };
+var T_CABO = 70;
+var FUSIVEIS = [8, 10, 12, 15, 16, 20, 25, 30, 32, 35, 40];
+var SISTEMAS_CA = { FN: { nome: "monofásico 220 V (fase-neutro)", sistema: "FN", V: 220, k: 1 }, FF: { nome: "bifásico 220 V (fase-fase)", sistema: "FF", V: 220, k: 1 },
+T220: { nome: "trifásico 220 V", sistema: "3F", V: 220, k: RAIZ3 }, T380: { nome: "trifásico 380 V", sistema: "3F", V: 380, k: RAIZ3 } };
+var DISP = { "0": 0, "30": 30, "50": 50, "100": 100 };
+var PADRAO = { consumo: 0, compensar: 100, disp: "30", hsp: 0, hsp12: "", pr: 0.75, tmin: 10, tmax: 70,
+pm: 0, voc: 0, vmp: 0, isc: 0, imp: 0, bvoc: -0.27, bpmax: -0.35, mcomp: 0, mlarg: 0, mpeso: 0, ifus: 0, vsis: 1000, confModulo: false,
+pac: 0, pdcmax: 0, vdcmax: 0, vmin: 0, vmax: 0, imppt: 0, iscmax: 0, nmppt: 0, iacmax: 0, confInversor: false,
+nmod: 0, ns: 0, nstr: 0,
+rl: 0, rw: 0, margem: 0.5, posicao: "retrato", telhado: "coplanar", beta: 10, lat: null, agrupcc: 0, origem: "publica",
+ldc: 20, secdc: "6", izdc: 0, ca: "FF", lac: 20, ref: "B1", tempca: 30, quedaca: 1.5, iccOrig: 0, icn: 0, spda: false };
+var NUMS = ["consumo", "compensar", "hsp", "pr", "tmin", "tmax", "pm", "voc", "vmp", "isc", "imp", "bvoc", "bpmax", "mcomp", "mlarg", "mpeso", "ifus", "vsis",
+"pac", "pdcmax", "vdcmax", "vmin", "vmax", "imppt", "iscmax", "nmppt", "iacmax", "nmod", "ns", "nstr", "rl", "rw", "margem", "beta", "lat", "agrupcc", "ldc", "izdc", "lac", "tempca", "quedaca", "iccOrig", "icn"];
+function normalizar(e) {
+var o = {}; Object.keys(PADRAO).forEach(function (k) { o[k] = PADRAO[k]; });
+Object.keys(e || {}).forEach(function (k) { if (e[k] !== "" && e[k] != null) o[k] = e[k]; });
+NUMS.forEach(function (k) { o[k] = num(o[k], PADRAO[k]); });
+return o;
+}
+function lista12(t) {
+var p = String(t || "").split(/[;\s]+/).filter(Boolean).map(function (x) { return num(x, NaN); });
+return p.length === 12 && p.every(function (x) { return x > 0 && x < 12; }) ? p : null;
+}
+function tensao(v, coef, t) { return v * (1 + coef / 100 * (t - 25)); }
+function arranjo(e, n, nsMin, nsMax, strMax) {
+var melhor = null, ns, nmppt = Math.round(e.nmppt);
+var ini = e.ns > 0 ? Math.round(e.ns) : nsMin, fim = e.ns > 0 ? Math.round(e.ns) : nsMax;
+function menor(a, b) { for (var i = 0; i < a.nota.length; i++) if (a.nota[i] !== b.nota[i]) return a.nota[i] < b.nota[i]; return false; }
+for (ns = ini; ns <= fim; ns++) {
+if (ns < 1) continue;
+var s = e.nstr > 0 ? Math.round(e.nstr) : Math.max(1, Math.ceil(n / ns - 1e-9)), tot = ns * s, sobra = tot - n;
+var corrente = Math.ceil(s / nmppt) * e.imp <= e.imppt + 1e-9 && Math.abs(sobra) <= Math.max(2, 0.15 * n);
+var cand = { ns: ns, nstr: s, total: tot, nota: [s <= strMax ? 0 : 1, corrente ? 0 : 1, Math.abs(sobra), sobra < 0 ? 1 : 0, s] };
+if (!melhor || menor(cand, melhor)) melhor = cand;
+}
+return melhor;
+}
+function telhado(e) {
+var mw = e.mlarg / 1000, mh = e.mcomp / 1000;
+if (!(mw > 0 && mh > 0 && e.rl > 0 && e.rw > 0)) return null;
+if (e.posicao === "paisagem") { var t = mw; mw = mh; mh = t; }
+var g = 0.02, L = e.rl - 2 * e.margem, W = e.rw - 2 * e.margem, inclinada = e.telhado === "laje", beta = inclinada ? e.beta * Math.PI / 180 : 0;
+var proj = mh * Math.cos(beta), passo = proj + g, alfa = null;
+if (inclinada && e.beta > 0 && e.lat != null) {
+alfa = 90 - Math.abs(e.lat) - 23.45;
+if (alfa > 0) passo = proj + mh * Math.sin(beta) / Math.tan(alfa * Math.PI / 180);
+}
+var cols = L >= mw ? Math.floor((L + g) / (mw + g) + 1e-9) : 0;
+var linhas = W >= proj ? (inclinada ? Math.floor((W - proj) / passo + 1e-9) + 1 : Math.floor((W + g) / (mh + g) + 1e-9)) : 0;
+return { mw: mw, mh: mh, gap: g, cols: cols, linhas: linhas, passo: inclinada ? passo : mh + g, proj: proj, alfa: alfa, capacidade: cols * linhas, beta: inclinada ? e.beta : 0 };
+}
+function calcular(entrada) {
+var NativCalc = NC(), e = normalizar(entrada);
+function inv(m) { return NativCalc.invalido("ele-fv", m); }
+if (!(e.nmod > 0) && !(e.consumo > 0) && !(e.ns > 0 && e.nstr > 0)) return inv("Informe o consumo médio mensal (kWh) ou o número de módulos.");
+var h12 = null;
+if (String(e.hsp12 || "").trim()) { h12 = lista12(e.hsp12); if (!h12) return inv("HSP mensal: informe os 12 valores, de janeiro a dezembro, separados por ponto e vírgula."); }
+var hsp = h12 ? h12.reduce(function (a, v, i) { return a + v * DIAS[i]; }, 0) / 365 : e.hsp;
+if (!(hsp > 0 && hsp < 12)) return inv("Informe a irradiação do local em HSP (kWh/m²·dia no plano dos módulos), do CRESESB SunData ou de outra medição.");
+if (!(e.pr > 0.4 && e.pr <= 1)) return inv("O desempenho (PR) é um número entre 0,4 e 1 (por exemplo, 0,75).");
+if (!(e.pm > 0 && e.voc > 0 && e.vmp > 0 && e.isc > 0 && e.imp > 0)) return inv("Informe os dados do módulo (potência, Voc, Vmp, Isc e Imp) da folha do fabricante.");
+if (!(e.vmp < e.voc && e.imp <= e.isc)) return inv("Confira o módulo: Vmp tem de ser menor que Voc e Imp não passa de Isc.");
+if (!(e.pac > 0 && e.vdcmax > 0 && e.vmin > 0 && e.vmax > e.vmin && e.imppt > 0 && e.iscmax > 0 && e.nmppt >= 1)) return inv("Informe os dados do inversor (potência CA, tensão CC máxima, faixa do MPPT, correntes por MPPT e número de MPPTs).");
+if (!(e.bvoc < 0 && e.bvoc > -1 && e.bpmax < 0 && e.bpmax > -1)) return inv("Os coeficientes de temperatura de Voc e Pmax são negativos, em %/°C (ex.: -0,27 e -0,35).");
+if (!(e.tmin >= -20 && e.tmin <= 40 && e.tmax >= 25 && e.tmax <= 90)) return inv("Temperaturas de célula fora do esperado: mínima entre -20 e 40 °C, máxima entre 25 e 90 °C.");
+var cab = CABO_CC[e.secdc], ca = SISTEMAS_CA[e.ca];
+if (!cab || !ca) return inv("Escolha a seção do cabo CC e o sistema do lado CA.");
+if (!(e.ldc >= 0 && e.lac >= 0)) return inv("Comprimento de cabo inválido.");
+if (!(e.margem >= 0)) return inv("A margem das bordas não pode ser negativa.");
+if (e.telhado === "laje" && !(e.beta >= 0 && e.beta <= 60)) return inv("Inclinação da estrutura na laje: entre 0 e 60 graus.");
+if (e.lat != null && !(Math.abs(e.lat) <= 60)) return inv("Latitude fora do esperado (graus, negativa no sul).");
+var iacNom = e.pac * 1000 / (ca.V * ca.k);
+if (e.iacmax > 0 && e.iacmax < 0.95 * iacNom) return inv("Corrente CA máxima de " + f1(e.iacmax) + " A é menor que a da potência do inversor (" + f1(iacNom) + " A): confira o valor e a ligação.");
+var R = NativCalc.novo("ele-fv"), i, P = "NBR 16690 (a conferir no texto oficial)";
+var meta = Math.max(0, Math.min(e.consumo * e.compensar / 100, e.consumo - (DISP[e.disp] || 0)));
+var pNec = meta / (365 / 12 * hsp * e.pr);
+var nPed = e.nmod > 0 ? Math.round(e.nmod) : (e.ns > 0 && e.nstr > 0 ? Math.round(e.ns) * Math.round(e.nstr) : Math.ceil(pNec * 1000 / e.pm - 1e-9));
+if (!(nPed >= 1)) return inv("O consumo informado não passa do custo de disponibilidade: não há o que compensar.");
+if (nPed > 20000) return inv("Mais de 20.000 módulos: isto é usina, faça o projeto específico.");
+var vocFrio = tensao(e.voc, e.bvoc, e.tmin), vmpQuente = tensao(e.vmp, e.bpmax, e.tmax), vmpFrio = tensao(e.vmp, e.bpmax, e.tmin);
+var vlim = Math.min(e.vdcmax, e.vsis > 0 ? e.vsis : e.vdcmax);
+var nsMax = Math.floor(vlim / vocFrio + 1e-9), nsMin = Math.ceil(e.vmin / vmpQuente - 1e-9);
+var nmppt = Math.round(e.nmppt), npMax = Math.floor(e.iscmax / e.isc + 1e-9), strMax = Math.max(0, npMax) * nmppt;
+if (nsMax < 1) return inv("A tensão de um módulo no frio (" + f1(vocFrio) + " V) já passa da tensão CC máxima: confira o inversor ou o módulo.");
+var nsMinUsar = Math.min(Math.max(1, nsMin), nsMax);
+var a = arranjo(e, nPed, nsMinUsar, nsMax, Math.max(1, strMax));
+var ns = a.ns, nstr = a.nstr, n = a.total, np = Math.ceil(nstr / nmppt);
+if (n !== nPed) R.aviso("Arranjo com " + n + " módulos (" + nstr + " × " + ns + ") no lugar dos " + nPed + " pedidos, para fechar séries iguais.");
+var pdc = n * e.pm / 1000, vocS = ns * e.voc, vocSf = ns * vocFrio;
+R.ver("Potência do módulo coerente com Vmp × Imp", r2(Math.abs(e.pm - e.vmp * e.imp) / e.pm * 100), 5, "%", { norma: "folha do módulo", soAviso: true, obs: f1(e.vmp) + " V × " + f1(e.imp) + " A = " + f0(e.vmp * e.imp) + " W contra " + f0(e.pm) + " Wp" });
+R.ver("Voc da série no frio ≤ tensão CC máxima do inversor", r2(vocSf), e.vdcmax, "V", { norma: P, obs: ns + " × " + f2(vocFrio) + " V a " + f0(e.tmin) + " °C de célula" });
+if (e.vsis > 0) R.ver("Voc da série no frio ≤ tensão máxima do sistema do módulo", r2(vocSf), e.vsis, "V", { norma: "folha do módulo" });
+R.ver("Vmp da série no calor ≥ início do MPPT", e.vmin, r2(ns * vmpQuente), "V", { norma: "folha do inversor", obs: "célula a " + f0(e.tmax) + " °C" });
+R.ver("Vmp da série no frio ≤ fim do MPPT", r2(ns * vmpFrio), e.vmax, "V", { norma: "folha do inversor", soAviso: true, obs: "acima da faixa o inversor deixa de seguir a máxima potência" });
+R.ver("Isc das strings em paralelo ≤ corrente de curto do MPPT", r2(np * e.isc), e.iscmax, "A", { norma: "folha do inversor", obs: np + " string(s) por MPPT" });
+R.ver("1,25 × Isc (irradiância acima do padrão) ≤ corrente de curto do MPPT", r2(1.25 * np * e.isc), e.iscmax, "A", { norma: P, soAviso: true });
+R.ver("Imp das strings em paralelo ≤ corrente de operação do MPPT", r2(np * e.imp), e.imppt, "A", { norma: "folha do inversor", soAviso: true, obs: "acima disso o inversor limita a potência" });
+R.ver("Strings dentro dos MPPTs do inversor", nstr, strMax, "", { norma: "folha do inversor", obs: nmppt + " MPPT(s), até " + npMax + " string(s) em paralelo em cada um" });
+var fdi = pdc / e.pac;
+if (e.pdcmax > 0) R.ver("Potência CC ≤ máxima do inversor", r2(pdc), e.pdcmax, "kWp", { norma: "folha do inversor" });
+else R.pendencia("Informe a potência CC máxima do inversor (folha do fabricante).");
+R.premissa("Relação CC/CA", f2(fdi) + " (" + f2(pdc) + " kWp para " + f2(e.pac) + " kW)", "");
+if (fdi > 1.35) R.aviso("Relação CC/CA de " + f2(fdi) + ": acima do usual, conferir o limite e o corte de potência com o fabricante.");
+var irev = (np - 1) * e.isc, fus = null, precisaFus = false;
+if (np >= 2 && !(e.ifus > 0)) R.pendencia("Informe o fusível de série máximo do módulo para saber se a string precisa de fusível.");
+if (e.ifus > 0 && irev > e.ifus + 1e-9) precisaFus = true;
+else if (!(e.ifus > 0) && np >= 3) precisaFus = true;
+if (precisaFus) {
+for (i = 0; i < FUSIVEIS.length; i++) if (FUSIVEIS[i] >= 1.5 * e.isc - 1e-9 && FUSIVEIS[i] <= 2.4 * e.isc + 1e-9 && (!(e.ifus > 0) || FUSIVEIS[i] <= e.ifus + 1e-9)) { fus = FUSIVEIS[i]; break; }
+if (fus) R.premissa("Fusível de string (gPV)", fus + " A em cada polo de cada string (1,5·Isc ≤ In ≤ 2,4·Isc e ≤ máximo do módulo)", P);
+else R.ver("Existe fusível gPV entre 1,5·Isc e o máximo do módulo", r2(1.5 * e.isc), e.ifus, "A", { norma: P, obs: "sem calibre que sirva: reduzir strings em paralelo" });
+} else R.premissa("Fusível de string", np < 2 ? "dispensado (uma string por MPPT)" : (e.ifus > 0 ? "dispensado: corrente reversa " + f1(irev) + " A ≤ " + f1(e.ifus) + " A do módulo" : "não verificado: falta o fusível de série máximo do módulo"), P);
+var iproj = precisaFus && fus ? fus : 1.25 * e.isc * Math.max(1, np - 1);
+var juntos = e.agrupcc >= 1 ? Math.round(e.agrupcc) : nstr, faCC = TB().fatorAgrupamento(juntos);
+var izc = (e.izdc > 0 ? e.izdc : cab.iz) * faCC;
+R.ver("Cabo CC: corrente de projeto ≤ capacidade", r2(iproj), r2(izc), "A", { norma: P, obs: (precisaFus && fus ? "calibre do fusível" : "1,25 × Isc" + (np > 2 ? " × " + (np - 1) + " strings" : "")) + "; capacidade " + (e.izdc > 0 ? "informada" : "EN 50618, 2 cabos a 60 °C (conferir no catálogo)") + " × " + f2(faCC) + " (" + juntos + " string(s) juntas, NBR 5410 Tabela 42)" });
+var rT = cab.r20 * (1 + 0.00393 * (T_CABO - 20)) / 1000, dvdc = 2 * e.ldc * e.imp * rT / (ns * e.vmp) * 100;
+R.ver("Queda de tensão no lado CC", r2(dvdc), 3, "%", { norma: P, soAviso: true, obs: "2 × " + f1(e.ldc) + " m, " + e.secdc + " mm², recomendação de até 3 %" });
+var uc = Math.max(1.2 * vocS, vocSf);
+R.premissa("DPS CC (um por MPPT)", "classe " + (e.spda ? "I+II" : "II") + ", Uc ≥ " + f0(Math.ceil(uc)) + " V, In ≥ 5 kA, entre cada polo e a terra", P);
+var usados = Math.min(nstr, nmppt), dpsJunto = e.ldc > 10;
+if (dpsJunto) R.aviso("Cabo CC com mais de 10 m: prever DPS também junto aos módulos (caixa de strings), além do junto ao inversor (a conferir).");
+R.premissa("Seccionamento CC", "interruptor-seccionador CC para " + f0(Math.ceil(vocSf)) + " V e " + f1(1.25 * e.isc * np) + " A em cada MPPT usado (" + usados + "), sem unir os MPPTs, acessível junto ao inversor", P);
+if (e.spda) R.aviso("Edificação com SPDA: manter a distância de segurança entre os módulos e os condutores do SPDA (ferramenta SPDA) ou equipotencializar com DPS classe I.");
+R.aviso("Aterrar as molduras e a estrutura (equipotencialização) no mesmo barramento da instalação.");
+var iac = e.iacmax > 0 ? e.iacmax : iacNom;
+var A = AL(), rca = A.calcular({ uso: "alimentador", potUn: "A", pot: iac, fp: 1, fd: 1, sistema: ca.sistema, V: ca.V, L: e.lac, ref: e.ref, temp: e.tempca, quedaMax: e.quedaca, origem: e.origem === "propria" ? "propria" : "publica", iccOrig: e.iccOrig > 0 ? e.iccOrig : "", icn: e.icn > 0 ? e.icn : "" });
+if (!rca.ok) return inv("Lado CA: " + rca.motivo);
+rca.verificacoes.forEach(function (v) { R.ver("CA: " + v.nome, v.solicitante, v.resistente, v.unidade, { sit: v.sit, razao: v.razao, norma: v.norma, item: v.item, obs: v.obs }); });
+rca.pendencias.forEach(function (p) { R.pendencia("CA: " + p); });
+R.premissa("Saída do inversor", f1(iac) + " A, " + ca.nome + (e.iacmax > 0 ? "" : " (calculada pela potência: conferir a corrente máxima na folha)"), "");
+R.premissa("Circuito CA", rca.condutores + ", disjuntor " + rca.In + " A, " + f1(e.lac) + " m", "ABNT NBR 5410");
+R.premissa("DPS CA", "classe " + (e.spda ? "I+II" : "II") + " no quadro onde o inversor liga", "ABNT NBR 5410 6.3.5");
+var tl = telhado(e);
+if (tl) R.ver("Módulos cabem na área do telhado", n, tl.capacidade, "un", { norma: "geometria", obs: tl.cols + " por fileira × " + tl.linhas + " fileira(s), " + (e.posicao === "paisagem" ? "paisagem" : "retrato") + ", margem " + f2(e.margem) + " m" + (tl.alfa != null ? "; passo " + f2(tl.passo) + " m pelo sol do meio-dia no inverno (" + f1(tl.alfa) + "°)" : "") });
+else R.pendencia("Informe as dimensões do módulo e do telhado para conferir se os módulos cabem.");
+if (e.telhado === "laje" && e.beta > 0 && !(tl && tl.alfa != null)) R.pendencia("Informe a latitude para espaçar as fileiras na laje sem sombra.");
+if (tl && tl.alfa != null) R.aviso("O espaçamento entre fileiras vale para o meio-dia: de manhã e à tarde no inverno há sombra parcial.");
+var peso = null;
+if (e.mpeso > 0 && e.mcomp > 0 && e.mlarg > 0) {
+peso = e.mpeso * n;
+R.premissa("Peso dos módulos", f0(peso) + " kg; " + f1(e.mpeso / (e.mcomp * e.mlarg / 1e6)) + " kg/m² de módulo, sem a estrutura de fixação", "folha do módulo");
+}
+R.pendencia("Confirmar que a estrutura do telhado aguenta o peso dos módulos e o arrancamento pelo vento (NBR 6120 e NBR 6123).");
+var mensal = DIAS.map(function (d, m) { return pdc * (h12 ? h12[m] : hsp) * d * e.pr; });
+var anual = mensal.reduce(function (s, v) { return s + v; }, 0);
+if (meta > 0) R.ver("Geração média mensal ≥ energia a compensar", r2(meta), r2(anual / 12), "kWh", { norma: "Lei 14.300/2022", soAviso: true, obs: f0(e.compensar) + " % de " + f0(e.consumo) + " kWh, sem passar do consumo menos " + (DISP[e.disp] || 0) + " kWh de disponibilidade" });
+R.premissa("Geração estimada", f0(anual) + " kWh/ano (" + f0(anual / 12) + " kWh/mês); HSP " + f2(hsp) + ", PR " + f2(e.pr), "E = P · HSP · dias · PR");
+var classe = e.pac <= 75 ? "microgeração" : (e.pac <= 3000 ? "minigeração" : "acima do limite de minigeração");
+if (e.pac > 3000) R.pendencia("Acima de 3 MW de fonte não despachável: fora da geração distribuída (Lei 14.300, art. 1º).");
+R.premissa("Enquadramento", classe + " (" + f2(e.pac) + " kW em corrente alternada)", "Lei 14.300/2022, art. 1º");
+R.premissa("Conexão", "solicitar o orçamento de conexão à distribuidora; módulos e inversor com registro no Inmetro", "REN ANEEL 1.000/2021 e Portaria Inmetro 140/2022 (conferir)");
+R.premissa("Comissionamento", "ensaios e documentação antes de ligar", "ABNT NBR 16274 (conferir)");
+if (!e.confModulo) R.pendencia("Dados do módulo sem conferência: confirmar com a folha do fabricante e marcar.");
+if (!e.confInversor) R.pendencia("Dados do inversor sem conferência: confirmar com a folha do fabricante e marcar.");
+var q = { modulos: n, inversor: 1, strings: nstr, caboCC: 2 * e.ldc * nstr, secdc: e.secdc, fusiveis: precisaFus && fus ? 2 * nstr : 0, fusivel: fus,
+dpsCC: usados * (dpsJunto ? 2 : 1), seccionadoras: 1, mppts: usados, caboCA: e.lac, cabosCA: rca.condutores, disjuntorCA: rca.In, dpsCA: 1,
+trilho: tl ? Math.ceil(n / Math.max(1, tl.cols)) * 2 * (Math.min(tl.cols, n) * (tl.mw + tl.gap)) : 0, pesoKg: peso };
+return R.fechar({ assinatura: NativCalc.assinatura(e), e: e, n: n, pedido: nPed, ns: ns, nstr: nstr, np: np, nsMin: nsMin, nsMax: nsMax, pdc: pdc, pac: e.pac, fdi: fdi, meta: meta, pNec: pNec,
+vocFrio: vocFrio, vmpQuente: vmpQuente, vmpFrio: vmpFrio, vocSerie: vocS, vocSerieFrio: vocSf, fusivel: fus, precisaFusivel: precisaFus, iproj: iproj, dvdc: dvdc, uc: uc,
+iac: iac, ca: rca, mppts: usados, telhado: tl, mensal: mensal, anual: anual, hsp: hsp, classe: classe, quant: q });
+}
+var EleFv = { calcular: calcular, telhado: telhado, tensao: tensao, lista12: lista12, CABO_CC: CABO_CC, SISTEMAS_CA: SISTEMAS_CA, MESES: MESES, DIAS: DIAS, PADRAO: PADRAO };
+global.EleFv = EleFv;
+if (typeof module !== "undefined" && module.exports) module.exports = EleFv;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elefvdesenho.js ==== */
+try {
+(function (global) {
+"use strict";
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function T(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 11) + '" text-anchor="' + (o.a || "start") + '" fill="' + (o.c || "#1d2733") + '"' + (o.b ? ' font-weight="bold"' : "") + ">" + esc(s) + "</text>"; }
+function L(x1, y1, x2, y2, c, w, d) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (c || "#1d2733") + '" stroke-width="' + (w || 1.5) + '"' + (d ? ' stroke-dasharray="' + d + '"' : "") + "/>"; }
+function R(x, y, w, h, fill, st) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + (fill || "none") + '" stroke="' + (st || "#1d2733") + '"/>'; }
+function svg(w, h, corpo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" width="100%" style="max-width:' + w + 'px;background:#fff;font-family:Arial,Helvetica,sans-serif">' + corpo + "</svg>"; }
+var CORES = ["#1f4e8c", "#8c3b1f", "#1f7a4c", "#6b3fa0", "#a07a12", "#126e82", "#9b2743", "#4d5a66"];
+function cor(s) { return CORES[s % CORES.length]; }
+function posicoes(r) {
+var t = r.telhado, e = r.e, out = [], i;
+var mw = t ? t.mw : 1.13, mh = t ? t.mh : 2.28, g = t ? t.gap : 0.02;
+var cols = t && t.cols > 0 ? t.cols : Math.ceil(Math.sqrt(r.n * 2)), passo = t ? t.passo : mh + g;
+var linhas = Math.ceil(r.n / cols), maxCabe = t ? t.capacidade : r.n;
+var rl = t ? e.rl : cols * (mw + g) + 1, rw = t ? e.rw : linhas * passo + 1, m = t ? e.margem : 0.5;
+for (i = 0; i < Math.min(r.n, maxCabe); i++) {
+var ln = Math.floor(i / cols), col = i % cols; if (ln % 2) col = cols - 1 - col;
+out.push({ x: -rl / 2 + m + col * (mw + g), z: -rw / 2 + m + ln * passo, w: mw, h: t ? t.proj : mh, s: Math.floor(i / r.ns), i: i });
+}
+return { itens: out, rl: rl, rw: rw, fora: r.n - out.length, mh: mh };
+}
+function planta(r) {
+var p = posicoes(r), W = 600, k = Math.min(520 / p.rl, 360 / p.rw), ox = 40, oy = 36, H = oy + p.rw * k + 70;
+function X(x) { return ox + (x + p.rl / 2) * k; } function Y(z) { return oy + (z + p.rw / 2) * k; }
+var s = T(10, 18, "Planta do telhado: " + r.n + " módulos em " + r.nstr + " string(s) de " + r.ns, { b: 1, s: 13 });
+s += R(X(-p.rl / 2), Y(-p.rw / 2), p.rl * k, p.rw * k, "#f1f3f5");
+p.itens.forEach(function (m) {
+s += R(X(m.x), Y(m.z), m.w * k, m.h * k, cor(m.s), "#fff");
+if (m.w * k > 16) s += T(X(m.x + m.w / 2), Y(m.z + m.h / 2) + 3, "S" + (m.s + 1), { a: "middle", s: 9, c: "#fff" });
+});
+s += T(X(0), Y(p.rw / 2) + 16, f1(p.rl) + " m", { a: "middle", b: 1 }) + T(X(-p.rl / 2) - 6, Y(0), f1(p.rw) + " m", { a: "end", b: 1 });
+if (!r.telhado) s += T(10, H - 8, "Arranjo esquemático: informe o telhado e o tamanho do módulo para posicionar de verdade.", { s: 10, c: "#b45309" });
+else if (p.fora > 0) s += T(10, H - 8, "Não cabem " + p.fora + " módulo(s) nesta área.", { s: 11, c: "#d93025", b: 1 });
+var i, x = 10;
+for (i = 0; i < Math.min(r.nstr, 8); i++) { s += R(x, H - 36, 10, 10, cor(i), cor(i)) + T(x + 14, H - 27, "S" + (i + 1), { s: 10 }); x += 52; }
+return svg(W, H, s);
+}
+function unifilar(r) {
+var W = 660, e = r.e, m = Math.min(r.mppts, 6), i, k, por = [], s = T(10, 18, "Diagrama unifilar", { b: 1, s: 13 });
+for (i = 0; i < m; i++) por.push([]);
+for (i = 0; i < r.nstr; i++) if (i % r.mppts < m) por[i % r.mppts].push(i + 1);
+var y = 38, meios = [], alturas = por.map(function (l) { return Math.max(48, Math.min(l.length, 4) * 24 + 8); });
+for (i = 0; i < m; i++) {
+var l = por[i], vis = Math.min(l.length, 4), meio = y + alturas[i] / 2, topo = meio - (vis - 1) * 12;
+for (k = 0; k < vis; k++) {
+var ys = topo + k * 24;
+s += R(10, ys - 10, 92, 20, "#eaf0f7") + T(56, ys + 4, "S" + l[k] + ": " + r.ns + " mód.", { a: "middle", s: 10 }) + L(102, ys, 150, ys);
+if (r.precisaFusivel && r.fusivel) s += R(114, ys - 5, 18, 10, "#fff") + T(123, ys - 7, r.fusivel + " A", { a: "middle", s: 8 });
+if (vis > 1) s += L(150, ys, 150, meio);
+}
+if (l.length > vis) s += T(56, topo + vis * 24 - 6, "… mais " + (l.length - vis), { a: "middle", s: 8 });
+s += L(150, meio, 176, meio) + R(176, meio - 18, 74, 36, "#fff") + T(213, meio - 3, "DPS CC", { a: "middle", s: 10, b: 1 }) + T(213, meio + 11, "Uc ≥ " + Math.ceil(r.uc) + " V", { a: "middle", s: 8 });
+s += L(250, meio, 264, meio) + R(264, meio - 18, 60, 36, "#fff") + T(294, meio - 3, "Seccion.", { a: "middle", s: 10, b: 1 }) + T(294, meio + 11, "MPPT " + (i + 1), { a: "middle", s: 8 });
+s += L(324, meio, 350, meio);
+meios.push(meio); y += alturas[i] + 6;
+}
+var H = Math.max(190, y + 46), ym = (meios[0] + meios[meios.length - 1]) / 2, topoInv = meios[0] - 22, baseInv = meios[meios.length - 1] + 22;
+s += R(350, topoInv, 84, baseInv - topoInv, "#fff") + T(392, ym - 4, "Inversor", { a: "middle", s: 10, b: 1 }) + T(392, ym + 11, f1(e.pac) + " kW", { a: "middle", s: 9 });
+function bloco(x, w, t1, t2) { return R(x, ym - 22, w, 44, "#fff") + T(x + w / 2, ym - 4, t1, { a: "middle", s: 10, b: 1 }) + T(x + w / 2, ym + 11, t2, { a: "middle", s: 9 }); }
+s += L(434, ym, 462, ym) + bloco(462, 88, "Disjuntor", r.ca.In + " A + DPS") + L(550, ym, 576, ym) + bloco(576, 70, "Quadro", "rede");
+s += T(10, H - 22, "CC: " + e.secdc + " mm² solar · CA: " + r.ca.condutores, { s: 10 });
+s += T(10, H - 8, "Molduras e estrutura aterradas no barramento da instalação." + (r.mppts > m ? " Mais " + (r.mppts - m) + " MPPT(s) iguais." : ""), { s: 10 });
+return svg(W, H, s);
+}
+function geracao(r) {
+var W = 560, H = 240, i, nomes = global.EleFv ? global.EleFv.MESES : ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+var max = Math.max(r.meta, Math.max.apply(null, r.mensal)) * 1.15 || 1, x0 = 40, y0 = H - 30, alt = H - 70;
+var s = T(10, 18, "Geração estimada por mês (kWh)", { b: 1, s: 13 });
+s += L(x0, y0, W - 10, y0, "#7f8c8d");
+for (i = 0; i < 12; i++) {
+var h = r.mensal[i] / max * alt, x = x0 + 6 + i * 42;
+s += R(x, y0 - h, 30, h, "#e0a100", "#b58100") + T(x + 15, y0 - h - 4, String(Math.round(r.mensal[i])), { a: "middle", s: 9 }) + T(x + 15, y0 + 14, nomes[i], { a: "middle", s: 10 });
+}
+if (r.meta > 0) { var ym = y0 - r.meta / max * alt; s += L(x0, ym, W - 10, ym, "#2d6cdf", 1.6, "5 3") + T(W - 10, ym - 4, "a compensar " + Math.round(r.meta) + " kWh", { a: "end", s: 10, c: "#2d6cdf" }); }
+return svg(W, H, s);
+}
+function cena(r) {
+var p = posicoes(r), t = r.telhado, H = 300, sol = [], bar = [], rot = [], rl2 = p.rl * 50, rw2 = p.rw * 50;
+var beta = t ? t.beta * Math.PI / 180 : 0, alto = beta > 0 ? p.mh * Math.sin(beta) * 100 : 0;
+sol.push({ base: [[-rl2, -rw2], [rl2, -rw2], [rl2, rw2], [-rl2, rw2]], y0: 0, y1: H, cor: "#cfd6dd", opacidade: 0.5, grupo: "concreto" });
+p.itens.forEach(function (m) {
+var x0 = m.x * 100, x1 = (m.x + m.w) * 100, z0 = m.z * 100, z1 = (m.z + m.h) * 100, c = cor(m.s);
+if (!(alto > 0)) { sol.push({ base: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y0: H + 6, y1: H + 10, cor: c, grupo: "concreto" }); return; }
+var yb = H + 10, ya = yb + alto;
+bar.push({ pontos: [[x0, yb, z1], [x1, yb, z1], [x1, ya, z0], [x0, ya, z0], [x0, yb, z1]], phi: 60, cor: c, grupo: "aco", etapa: 2 });
+var k; for (k = 1; k <= 3; k++) { var f = k / 4; bar.push({ pontos: [[x0, yb + alto * f, z1 + (z0 - z1) * f], [x1, yb + alto * f, z1 + (z0 - z1) * f]], phi: 40, cor: c, grupo: "aco", etapa: 2 }); }
+bar.push({ pontos: [[x0 + 5, H, z0], [x0 + 5, ya, z0]], phi: 30, cor: "#7f8c8d", grupo: "aco", etapa: 1 });
+bar.push({ pontos: [[x1 - 5, H, z0], [x1 - 5, ya, z0]], phi: 30, cor: "#7f8c8d", grupo: "aco", etapa: 1 });
+});
+if (!(alto > 0)) {
+var vistos = {};
+p.itens.forEach(function (m) {
+if (vistos[m.z]) return; vistos[m.z] = 1;
+var linha = p.itens.filter(function (o) { return o.z === m.z; });
+var a = Math.min.apply(null, linha.map(function (o) { return o.x; })) * 100, b = Math.max.apply(null, linha.map(function (o) { return o.x + o.w; })) * 100;
+[0.22, 0.78].forEach(function (f) { var z = (m.z + m.h * f) * 100; bar.push({ pontos: [[a, H + 3, z], [b, H + 3, z]], phi: 50, cor: "#9aa4ad", grupo: "aco", etapa: 1 }); });
+});
+}
+rot.push({ x: 0, y: H + alto + 90, z: -rw2, texto: r.n + " módulos · " + f2(r.pdc) + " kWp", escala: 0.8, grupo: "solo" });
+return { solidos: sol, barras: bar, rotulos: rot, etapas: 3, alturaPeca: H + alto, cargas: [] };
+}
+var EleFvDesenho = { planta: planta, unifilar: unifilar, geracao: geracao, cena: cena, posicoes: posicoes };
+global.EleFvDesenho = EleFvDesenho;
+if (typeof module !== "undefined" && module.exports) module.exports = EleFvDesenho;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elefvui.js ==== */
+try {
+(function (global) {
+"use strict";
+var TRANCADA = "Os cálculos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
+function E() { return global.EleFv; }
+function D() { return global.EleFvDesenho; }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.toast) global.UI.toast(t); } catch (e) { } }
+function liberada() { try { var Dd = global.BimDisciplinas; return !(Dd && typeof Dd.trancada === "function" && Dd.trancada("eletrica")); } catch (e) { return true; } }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f1(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f2(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function assinar(r, e) { if (r && r.ok && global.NativCalc) r.assinatura = global.NativCalc.assinatura(e); return r; }
+function destaques(lista) { return '<div class="nc-destaques">' + lista.map(function (x) { return "<div><b>" + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join("") + "</div>"; }
+function c(k, rotulo, tipo, padrao, grupo, extra) { var o = { k: k, rotulo: rotulo, tipo: tipo, padrao: padrao, grupo: grupo }; for (var x in extra || {}) o[x] = extra[x]; return o; }
+function copia(v) { var o = {}; Object.keys(v || {}).forEach(function (k) { o[k] = v[k]; }); return o; }
+var FONTES = ["ABNT NBR 16690 (arranjos fotovoltaicos) — regras conferidas em fontes secundárias; conferir no texto oficial", "ABNT NBR 16274 (comissionamento) e ABNT NBR 5410 (lado CA)",
+"Lei 14.300/2022 e REN ANEEL 1.000/2021 (geração distribuída)", "IEC 60228 (resistência dos cabos) e EN 50618 (cabo solar)", "Irradiação: CRESESB SunData ou medição informada pelo usuário"];
+function doModelo() {
+var B = global.BIM, p = null;
+try { p = B && B.pavimentos2d ? B.pavimentos2d() : null; } catch (e) { p = null; }
+var cx = p && (p.caixaEdif || p.caixa);
+if (!cx) return { erro: "Abra um projeto com modelo no 3D para pegar as medidas do telhado." };
+var a = cx.max[0] - cx.min[0], b = cx.max[2] - cx.min[2];
+return { valores: { rl: f2(a), rw: f2(b) }, msg: "Área do modelo: " + f2(a) + " × " + f2(b) + " m (caixa envolvente; num telhado de duas águas use a água voltada para o sol)." };
+}
+function exemplo() {
+return { valores: { pm: "550", voc: "49,8", vmp: "41,9", isc: "14,0", imp: "13,1", bvoc: "-0,27", bpmax: "-0,35", mcomp: "2278", mlarg: "1134", mpeso: "27,5", ifus: "25", vsis: "1500",
+pac: "5", pdcmax: "7,5", vdcmax: "600", vmin: "90", vmax: "560", imppt: "16", iscmax: "20", nmppt: "2", iacmax: "22,7", confModulo: false, confInversor: false },
+msg: "Valores de exemplo (não são de um fabricante): troque pelos da folha do módulo e do inversor e marque a conferência." };
+}
+var DADOS = [
+c("consumo", "Consumo médio mensal", "num", "", "Consumo", { un: "kWh" }),
+c("compensar", "Compensar", "num", "100", "Consumo", { un: "%" }),
+c("disp", "Custo de disponibilidade a descontar", "sel", "30", "Consumo", { opcoes: [["30", "Monofásico (30 kWh)"], ["50", "Bifásico (50 kWh)"], ["100", "Trifásico (100 kWh)"], ["0", "Não descontar"]] }),
+c("nmod", "ou número de módulos (vazio = pelo consumo)", "num", "", "Consumo"),
+c("hsp", "Irradiação média no plano dos módulos (HSP)", "num", "", "Local", { un: "kWh/m²·dia", ajuda: "CRESESB SunData: cresesb.cepel.br/sundata" }),
+c("hsp12", "ou os 12 valores mensais (jan a dez)", "txt", "", "Local", { ph: "5,4; 5,5; 4,9; ..." }),
+c("pr", "Desempenho do sistema (PR)", "num", "0,75", "Local", { ajuda: "perdas de temperatura, sujeira, cabos e inversor" }),
+c("tmin", "Temperatura mínima da célula", "num", "10", "Local", { un: "°C", ajuda: "a mínima do ambiente no local" }),
+c("tmax", "Temperatura máxima da célula", "num", "70", "Local", { un: "°C" }),
+c("telhado", "Fixação", "sel", "coplanar", "Telhado", { opcoes: [["coplanar", "No telhado inclinado (coplanar)"], ["laje", "Na laje, com estrutura inclinada"]] }),
+c("rl", "Comprimento disponível", "num", "", "Telhado", { un: "m" }), c("rw", "Largura disponível", "num", "", "Telhado", { un: "m" }),
+c("margem", "Margem das bordas", "num", "0,5", "Telhado", { un: "m" }),
+c("posicao", "Posição dos módulos", "sel", "retrato", "Telhado", { opcoes: [["retrato", "Retrato (em pé)"], ["paisagem", "Paisagem (deitado)"]] }),
+c("beta", "Inclinação da estrutura na laje", "num", "10", "Telhado", { un: "graus", se: function (v) { return v.telhado === "laje"; } }),
+c("lat", "Latitude do local", "num", "", "Telhado", { un: "graus", se: function (v) { return v.telhado === "laje"; }, ajuda: "ex.: -19,7" }),
+c("spda", "A edificação tem SPDA", "check", false, "Telhado")];
+var EQUIP = [
+c("pm", "Potência do módulo", "num", "", "Módulo", { un: "Wp" }), c("voc", "Voc", "num", "", "Módulo", { un: "V" }), c("vmp", "Vmp", "num", "", "Módulo", { un: "V" }),
+c("isc", "Isc", "num", "", "Módulo", { un: "A" }), c("imp", "Imp", "num", "", "Módulo", { un: "A" }),
+c("bvoc", "Coeficiente de Voc", "num", "-0,27", "Módulo", { un: "%/°C" }), c("bpmax", "Coeficiente de Pmax", "num", "-0,35", "Módulo", { un: "%/°C" }),
+c("ifus", "Fusível de série máximo", "num", "", "Módulo", { un: "A" }), c("vsis", "Tensão máxima do sistema", "num", "1000", "Módulo", { un: "V" }),
+c("mcomp", "Comprimento do módulo", "num", "", "Módulo", { un: "mm" }), c("mlarg", "Largura do módulo", "num", "", "Módulo", { un: "mm" }), c("mpeso", "Peso do módulo", "num", "", "Módulo", { un: "kg" }),
+c("confModulo", "Dados do módulo conferidos na folha do fabricante", "check", false, "Módulo"),
+c("pac", "Potência CA do inversor", "num", "", "Inversor", { un: "kW" }), c("pdcmax", "Potência CC máxima", "num", "", "Inversor", { un: "kWp" }),
+c("vdcmax", "Tensão CC máxima", "num", "", "Inversor", { un: "V" }), c("vmin", "Início da faixa do MPPT", "num", "", "Inversor", { un: "V" }), c("vmax", "Fim da faixa do MPPT", "num", "", "Inversor", { un: "V" }),
+c("imppt", "Corrente máxima de operação por MPPT", "num", "", "Inversor", { un: "A" }), c("iscmax", "Corrente de curto máxima por MPPT", "num", "", "Inversor", { un: "A" }),
+c("nmppt", "Número de MPPTs", "num", "", "Inversor"), c("iacmax", "Corrente CA máxima (vazio = pela potência)", "num", "", "Inversor", { un: "A" }),
+c("confInversor", "Dados do inversor conferidos na folha do fabricante", "check", false, "Inversor"),
+c("ns", "Módulos em série (vazio = calcular)", "num", "", "Arranjo e cabos"), c("nstr", "Número de strings (vazio = calcular)", "num", "", "Arranjo e cabos"),
+c("ldc", "Cabo CC da string ao inversor (ida)", "num", "20", "Arranjo e cabos", { un: "m" }),
+c("secdc", "Seção do cabo solar", "sel", "6", "Arranjo e cabos", { opcoes: [["4", "4 mm²"], ["6", "6 mm²"], ["10", "10 mm²"], ["16", "16 mm²"]] }),
+c("izdc", "Capacidade do cabo CC (catálogo, opcional)", "num", "", "Arranjo e cabos", { un: "A" }),
+c("agrupcc", "Strings no mesmo eletroduto (vazio = todas)", "num", "", "Arranjo e cabos"),
+c("ca", "Ligação do inversor", "sel", "FF", "Lado CA", { opcoes: [["FF", "Bifásico 220 V (rede 127/220)"], ["FN", "Monofásico 220 V (rede 220/380)"], ["T220", "Trifásico 220 V"], ["T380", "Trifásico 380 V"]] }),
+c("lac", "Cabo CA até o quadro", "num", "20", "Lado CA", { un: "m" }),
+c("origem", "Alimentação da edificação", "sel", "publica", "Lado CA", { opcoes: [["publica", "Rede pública em baixa tensão"], ["propria", "Transformador próprio"]] }),
+c("ref", "Método de instalação", "sel", "B1", "Lado CA", { opcoes: [["B1", "B1 — condutores em eletroduto"], ["B2", "B2 — cabo multipolar em eletroduto"], ["C", "C — cabo sobre parede"], ["D", "D — enterrado em eletroduto"]] }),
+c("tempca", "Temperatura ambiente", "num", "30", "Lado CA", { un: "°C" }), c("quedaca", "Queda máxima no trecho CA", "num", "1,5", "Lado CA", { un: "%" }),
+c("iccOrig", "Icc no quadro (opcional)", "num", "", "Lado CA", { un: "kA" }), c("icn", "Capacidade de interrupção do disjuntor", "num", "", "Lado CA", { un: "kA" })];
+function figuras(r) { return [{ titulo: "Planta do telhado", svg: D().planta(r) }, { titulo: "Unifilar", svg: D().unifilar(r) }, { titulo: "Geração mensal", svg: D().geracao(r) }]; }
+function quantidades(r) {
+var q = r.quant, L = [["Módulo fotovoltaico " + f1(r.e.pm) + " Wp", q.modulos + " un"], ["Inversor " + f1(r.pac) + " kW, " + Math.round(r.e.nmppt) + " MPPT", "1 un"],
+["Cabo solar " + q.secdc + " mm² (positivo + negativo)", Math.round(q.caboCC) + " m"]];
+if (q.fusiveis) L.push(["Fusível gPV " + q.fusivel + " A com base", q.fusiveis + " un"]);
+L.push(["DPS CC", q.dpsCC + " un"], ["Interruptor-seccionador CC (" + q.mppts + " circuito(s) independente(s))", q.seccionadoras + " un"], ["Cabo CA " + q.cabosCA, Math.round(q.caboCA) + " m"], ["Disjuntor CA " + q.disjuntorCA + " A", "1 un"], ["DPS CA", "1 conjunto"]);
+if (q.trilho > 0) L.push(["Perfil de fixação (estimativa, sem emendas)", Math.ceil(q.trilho) + " m"]);
+return L;
+}
+var FV = {
+id: "ele-fv", chave: "raerp:eletrica:", titulo: "Fotovoltaico conectado à rede", dados: DADOS, cargas: EQUIP, rotulos: { cargas: "Equipamentos" },
+acoesDados: [{ rotulo: "Usar a área do modelo", fn: doModelo }], acoesCargas: [{ rotulo: "Preencher com valores de exemplo", fn: exemplo }],
+entrada: copia, calcular: function (e) { return assinar(E().calcular(e), e); },
+resumo: function (r) {
+return destaques([["Potência", f2(r.pdc) + " kWp"], ["Arranjo", r.nstr + " × " + r.ns + " módulos"], ["Geração média", Math.round(r.anual / 12) + " kWh/mês"], ["Voc no frio", f1(r.vocSerieFrio) + " V"], ["Enquadramento", r.classe]]) +
+'<table class="nc-tab"><thead><tr><th>Material</th><th>Quantidade</th></tr></thead><tbody>' + quantidades(r).map(function (x) { return "<tr><td>" + esc(x[0]) + "</td><td>" + esc(x[1]) + "</td></tr>"; }).join("") + "</tbody></table>";
+},
+opcoes3d: [], legenda3d: function () { return '<p class="nc-nota">Cada cor é uma string. A edificação é esquemática, do tamanho da área informada.</p>'; },
+cena: function (r) { return D().cena(r); }, figuras: figuras,
+docsTexto: "Memorial com verificações, planta, unifilar, geração mensal, enquadramento e lista de materiais.",
+memorial: function (r) { return { titulo: "Sistema fotovoltaico de " + f2(r.pdc) + " kWp conectado à rede", secoes: [], figuras: figuras(r), tituloQuantidades: "Materiais", quantitativos: quantidades(r), fontes: FONTES }; }
+};
+function abrir(f) { if (!liberada()) { status(TRANCADA); return null; } return global.NativCalcUI ? global.NativCalcUI.abrir(f) : null; }
+function registrar(reg) {
+var R = global.BimRibbon; if (!R || !reg || !global.EleFv) return false;
+R.acrescentar("instalacoes", "Instalações", "SPDA e energia", [
+{ id: "ele-fv", rotulo: "Foto-\nvoltaico", icone: "sol", grande: true, dica: "Sistema solar conectado à rede: potência pelo consumo, strings dentro do inversor, fusíveis, DPS, cabos, geração por mês, telhado, unifilar, 3D e memorial. Cálculo de apoio — o engenheiro confere e assina (ART)." }]);
+reg["ele-fv"] = function () { abrir(FV); return true; };
+return true;
+}
+var EleFvUI = { registrar: registrar, abrir: abrir, FV: FV, doModelo: doModelo, exemplo: exemplo, liberada: liberada };
+global.EleFvUI = EleFvUI;
+if (typeof module !== "undefined" && module.exports) module.exports = EleFvUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elecab.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { } } return null; }
+function NC() { return dep("NativCalc", "./nativcalc.js"); }
+function num(v, d) {
+var t = typeof v === "string" ? v.trim() : v;
+if (typeof t === "string" && /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, "");
+var n = typeof t === "string" ? Number(t.replace(",", ".")) : Number(t); return v != null && v !== "" && isFinite(n) ? n : d;
+}
+function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function r2(v) { return Math.round(v * 100) / 100; }
+function arr(a) { return Object.prototype.toString.call(a) === "[object Array]" ? a : []; }
+var CATEGORIAS = { "5e": { nome: "Categoria 5e", d: 5.2, vmax: 2.5 }, "6": { nome: "Categoria 6", d: 6.2, vmax: 10 }, "6a": { nome: "Categoria 6A", d: 7.5, vmax: 10 } };
+var RACKS = [6, 8, 12, 16, 20, 24, 28, 32, 36, 42, 44];
+var CALHAS = [[50, 50], [100, 50], [150, 50], [200, 50], [150, 100], [200, 100], [300, 100], [400, 100], [500, 100], [600, 100]];
+var BACKBONE = { om3: { nome: "fibra multimodo OM3", "1": 550, "10": 300 }, om4: { nome: "fibra multimodo OM4", "1": 550, "10": 400 },
+os2: { nome: "fibra monomodo OS2", "1": 5000, "10": 10000 }, utp: { nome: "par trançado categoria 6A", "1": 90, "10": 90 } };
+var PADRAO = { categoria: "6", velocidade: "1", patch: 10, folga: 3, reserva: 20, portas: 24, poeSw: 370, wCam: 8, wAp: 25, wTel: 7,
+bitrate: 4, dias: 30, grava: 100, backbone: "om3", velBk: "10", nobreak: true };
+var NUMS = ["patch", "folga", "reserva", "portas", "poeSw", "wCam", "wAp", "wTel", "bitrate", "dias", "grava"];
+var PAV = { nome: "", pontos: 0, area: 0, cameras: 0, aps: 0, tel: 0, dmin: 0, dmax: 0, dbk: 0 };
+var NUMS_PAV = ["pontos", "area", "cameras", "aps", "tel", "dmin", "dmax", "dbk"];
+function normPav(p, i) {
+var o = {}; Object.keys(PAV).forEach(function (k) { o[k] = p && p[k] != null && p[k] !== "" ? p[k] : PAV[k]; });
+NUMS_PAV.forEach(function (k) { o[k] = num(o[k], 0); });
+o.nome = String(o.nome || "").trim() || "Pavimento " + (i + 1);
+return o;
+}
+function normalizar(e) {
+var o = {}; Object.keys(PADRAO).forEach(function (k) { o[k] = PADRAO[k]; });
+Object.keys(e || {}).forEach(function (k) { if (e[k] !== "" && e[k] != null) o[k] = e[k]; });
+NUMS.forEach(function (k) { o[k] = num(o[k], PADRAO[k]); });
+o.pavimentos = arr(e && e.pavimentos).map(normPav);
+return o;
+}
+function lanceMedio(dmin, dmax, folga) { return (dmin + dmax) / 2 + folga; }
+function porta(w) { return w <= 0 ? 0 : (w <= 12.95 ? 15.4 : (w <= 25.5 ? 30 : (w <= 51 ? 60 : 90))); }
+function calcular(entrada) {
+var NativCalc = NC(), e = normalizar(entrada);
+function inv(m) { return NativCalc.invalido("ele-cab", m); }
+var cat = CATEGORIAS[e.categoria], bk = BACKBONE[e.backbone], vel = Number(e.velocidade), velBk = String(e.velBk);
+if (!e.pavimentos.length) return inv("Acrescente ao menos um pavimento com os pontos.");
+if (!cat || !bk || !(vel === 1 || vel === 2.5 || vel === 10) || !(velBk === "1" || velBk === "10")) return inv("Escolha a categoria, a velocidade e o backbone.");
+if (!(e.portas === 24 || e.portas === 48)) return inv("Switch de 24 ou 48 portas.");
+if (!(e.reserva >= 0 && e.reserva <= 100 && e.folga >= 0 && e.patch >= 0 && e.poeSw >= 0 && e.wCam >= 0 && e.wAp >= 0 && e.wTel >= 0)) return inv("Reserva, folga, patch cords e potências não podem ser negativos (reserva até 100 %).");
+if (!(e.bitrate > 0 && e.dias > 0 && e.grava > 0 && e.grava <= 100)) return inv("Gravação: taxa em Mbit/s, dias e percentual do tempo (até 100).");
+var i, p;
+for (i = 0; i < e.pavimentos.length; i++) {
+p = e.pavimentos[i];
+if (NUMS_PAV.some(function (k) { return p[k] < 0; })) return inv(p.nome + ": valores negativos.");
+if (["pontos", "cameras", "aps", "tel"].some(function (k) { return p[k] % 1 !== 0; })) return inv(p.nome + ": quantidades são números inteiros.");
+if (!(p.pontos + p.cameras + p.aps > 0)) return inv(p.nome + ": informe os pontos, as câmeras ou os pontos de acesso.");
+if (p.tel > p.pontos) return inv(p.nome + ": os telefones PoE são parte dos pontos, não podem passar deles.");
+if (!(p.dmax > 0 && p.dmax >= p.dmin)) return inv(p.nome + ": informe a menor e a maior distância do rack ao ponto.");
+if (p.pontos + p.cameras + p.aps > 2000) return inv(p.nome + ": mais de 2.000 enlaces num só rack; divida o pavimento.");
+}
+var principais = e.pavimentos.filter(function (x) { return !(x.dbk > 0); });
+if (e.pavimentos.length > 1 && principais.length !== 1) return inv(principais.length ? "Há " + principais.length + " pavimentos com distância 0 até a sala principal (" + principais.map(function (x) { return x.nome; }).join(", ") + "): só o da sala principal fica com 0." : "Nenhum pavimento está com distância 0: marque com 0 o que tem a sala principal.");
+var temFibra = e.backbone !== "utp";
+var pots = [e.wCam, e.wAp, e.wTel];
+var R = NativCalc.novo("ele-cab"), N = "NBR 14565 (a conferir no texto oficial)", andares = [];
+var tot = { enlaces: 0, caixas: 0, cabo: 0, caixasBk: 0, caboBk: 0, panels: 0, switches: 0, distrib: 0, nvr: 0, organizadores: 0, racks: 0, cameras: 0, aps: 0, fibra: 0, dio: 0, poe: 0, nobreaks: 0 };
+function dimensao(p) {
+var T = p.pontos + p.cameras + p.aps, portas = Math.ceil(T * (1 + e.reserva / 100) - 1e-9);
+return { T: T, portas: portas, panels: Math.ceil(portas / 24), switches: Math.ceil(portas / e.portas) };
+}
+var chegaFibras = 0, chegaCabos = 0, uplinks = 0, camerasTot = 0;
+e.pavimentos.forEach(function (p) {
+camerasTot += p.cameras;
+if (!(p.dbk > 0)) return;
+var d = dimensao(p); uplinks += d.switches;
+if (temFibra) chegaFibras += d.switches > 2 ? 12 : 6; else chegaCabos += 2;
+});
+e.pavimentos.forEach(function (p) {
+var P = p.nome + ": ", d = dimensao(p), T = d.T, principal = !(p.dbk > 0);
+var lm = lanceMedio(p.dmin, p.dmax, e.folga), porCaixa = Math.floor(305 / lm + 1e-9), enlace = p.dmax + e.folga, canal = enlace + e.patch;
+R.ver(P + "enlace permanente mais longo ≤ 90 m", r2(enlace), 90, "m", { norma: N, obs: f1(p.dmax) + " m de caminho + " + f1(e.folga) + " m de folga" });
+R.ver(P + "canal (enlace + patch cords) ≤ 100 m", r2(canal), 100, "m", { norma: N, obs: "patch cords somando " + f1(e.patch) + " m" });
+if (vel === 10 && e.categoria === "6") R.ver(P + "10 Gbit/s em categoria 6 até 55 m", r2(canal), 55, "m", { norma: "TIA TSB-155 (a conferir)", ressalva: canal > 37, obs: "acima de 37 m depende da diafonia entre cabos (certificar); para 100 m, categoria 6A" });
+if (porCaixa < 1) { porCaixa = 1; R.aviso(P + "lance médio de " + f1(lm) + " m não sai de uma caixa de 305 m sem emenda."); }
+var caixas = Math.ceil(T / porCaixa);
+if (p.area > 0) {
+var sug = Math.ceil(p.area / 10 - 1e-9) * 2;
+R.ver(P + "tomadas de trabalho ≥ 2 a cada 10 m²", sug, p.pontos, "un", { norma: N, soAviso: true, obs: f1(p.area) + " m²" });
+R.ver(P + "área atendida por uma sala ≤ 1.000 m²", r2(p.area), 1000, "m²", { norma: N, soAviso: true, obs: "sala de telecomunicações " + (p.area <= 500 ? "3,0 × 2,2 m" : p.area <= 800 ? "3,0 × 2,8 m" : "3,0 × 3,4 m") });
+}
+var panels = d.panels, switches = d.switches;
+var dio = temFibra && !principal ? 1 : 0, distrib = 0, nvr = 0;
+if (principal) {
+if (temFibra) dio = Math.ceil(chegaFibras / 24); else panels += Math.ceil(chegaCabos / 24);
+distrib = uplinks > 0 ? Math.ceil(uplinks / 24) : 0;
+nvr = camerasTot > 0 ? 1 : 0;
+}
+var org = panels + switches + distrib;
+var base = panels + switches + distrib + org + dio + 2 * nvr, porRack = 1 + (e.nobreak ? 2 : 0), qRacks = 1, u, uFinal;
+for (;;) {
+u = base + qRacks * porRack; uFinal = Math.ceil(u * (1 + e.reserva / 100) - 1e-9);
+if (Math.ceil(uFinal / 44) <= qRacks) break;
+qRacks = Math.ceil(uFinal / 44);
+}
+var rack = 44;
+if (qRacks === 1) for (i = 0; i < RACKS.length; i++) if (RACKS[i] >= uFinal) { rack = RACKS[i]; break; }
+var poe = p.cameras * porta(e.wCam) + p.aps * porta(e.wAp) + p.tel * porta(e.wTel), poeDisp = switches * e.poeSw;
+var usados = [p.cameras ? e.wCam : 0, p.aps ? e.wAp : 0, p.tel ? e.wTel : 0], maior = Math.max.apply(null, usados);
+if (maior > 0) R.ver(P + "equipamento dentro do máximo de uma porta PoE", r2(maior), 71.3, "W", { norma: "IEEE 802.3bt", obs: maior > 25.5 && maior <= 71.3 ? "pede switch 802.3bt (PoE++)" : "" });
+if (poe > 0) R.ver(P + "potência PoE pedida ≤ orçamento dos switches", r2(poe), poeDisp, "W", { norma: "IEEE 802.3af/at/bt", obs: switches + " switch(es) de " + f1(e.poeSw) + " W; soma pela classe de cada porta (15,4 / 30 / 60 / 90 W)" });
+if (maior > 12.95 && e.categoria !== "6a") R.ver(P + "categoria 6A com PoE+ ou PoE++", 1, 1, "", { sit: "atencao", norma: "regra geral CeTI/USP", obs: "cabos agrupados aquecem: a referência exige 6A" });
+var area = T * Math.PI * cat.d * cat.d / 4, precisa = area / 0.4, calha = null;
+for (i = 0; i < CALHAS.length; i++) if (CALHAS[i][0] * CALHAS[i][1] >= precisa) { calha = CALHAS[i]; break; }
+if (!calha) R.aviso(P + "cabos demais para uma calha de 600 × 100 mm: dividir em mais de um caminho na saída da sala.");
+var lbk = p.dbk > 0 ? p.dbk + 2 * e.folga : 0;
+if (p.dbk > 0) {
+R.ver(P + "backbone até a sala principal ≤ alcance", r2(lbk), bk[velBk], "m", { norma: temFibra ? "IEEE 802.3 (classes " + velBk + " Gbit/s; a conferir)" : N, obs: bk.nome + ", com " + f1(e.folga) + " m de folga em cada ponta" });
+if (!temFibra) R.ver(P + "canal do backbone em par trançado ≤ 100 m", r2(lbk + e.patch), 100, "m", { norma: N });
+}
+var fibras = temFibra && p.dbk > 0 ? (switches > 2 ? 12 : 6) : 0;
+andares.push({ nome: p.nome, p: p, principal: principal, enlaces: T, lance: lm, porCaixa: porCaixa, caixas: caixas, portas: d.portas, panels: panels, switches: switches, distrib: distrib, nvr: nvr,
+organizadores: org, dio: dio, u: u, uFinal: uFinal, rack: rack, racks: qRacks, poe: poe, poeDisp: poeDisp, calha: calha, areaCabos: area, fibras: fibras });
+tot.enlaces += T; tot.caixas += caixas; tot.cabo += T * lm; tot.panels += panels; tot.switches += switches; tot.distrib += distrib; tot.nvr += nvr; tot.organizadores += org; tot.racks += qRacks;
+tot.cameras += p.cameras; tot.aps += p.aps; tot.dio += dio; tot.poe += poe; tot.nobreaks += e.nobreak ? qRacks : 0;
+if (fibras) tot.fibra += lbk;
+else if (!temFibra && p.dbk > 0) { tot.caboBk += 2 * lbk; tot.caixasBk += Math.ceil(2 / Math.max(1, Math.floor(305 / lbk))); }
+});
+if (vel > cat.vmax) R.ver("Categoria do cabo suporta a velocidade pretendida", vel, cat.vmax, "Gbit/s", { norma: N, obs: cat.nome });
+var tb = tot.cameras * e.bitrate * 1e6 / 8 * 86400 * e.dias * (e.grava / 100) / 1e12;
+if (tot.cameras > 0) {
+R.premissa("Gravação das câmeras", f2(tb) + " TB úteis: " + tot.cameras + " câmera(s) × " + f1(e.bitrate) + " Mbit/s × " + Math.round(e.dias) + " dias × " + Math.round(e.grava) + " % do tempo", "taxa conforme resolução, codec e cena — conferir na folha da câmera");
+R.premissa("Gravador (NVR)", "com ao menos " + Math.ceil(tot.cameras * (1 + e.reserva / 100) - 1e-9) + " canais e discos para " + f2(tb) + " TB úteis (somar a redundância escolhida)", "");
+}
+R.premissa("Meio físico", cat.nome + " U/UTP, diâmetro usual " + f1(cat.d) + " mm; " + bk.nome + " no backbone", "");
+R.premissa("Encaminhamento", "ocupação máxima de 40 %; caixa de passagem a cada 30 m e em toda curva; raio de curva de 6 vezes o diâmetro do eletroduto (10 vezes acima de 50 mm)", "TIA-569 (a conferir)");
+R.premissa("Energia", "cabos de dados separados dos de força e cruzando-os a 90°", "TIA-569 / NBR 14565 (a conferir)");
+R.premissa("Aterramento", "rack e calhas ligados à barra de aterramento de telecomunicações da sala", "NBR 14565 / TIA-607 (a conferir)");
+R.premissa("Aceitação", "certificar todos os enlaces e identificar tomadas, portas e cabos", "NBR 14565 (a conferir)");
+tot.fibra = Math.ceil(tot.fibra);
+return R.fechar({ assinatura: NativCalc.assinatura(e), e: e, cat: cat, bk: bk, andares: andares, tot: tot, tb: tb, temFibra: temFibra });
+}
+var EleCab = { calcular: calcular, lanceMedio: lanceMedio, CATEGORIAS: CATEGORIAS, BACKBONE: BACKBONE, PADRAO: PADRAO, PAV: PAV };
+global.EleCab = EleCab;
+if (typeof module !== "undefined" && module.exports) module.exports = EleCab;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elecabdesenho.js ==== */
+try {
+(function (global) {
+"use strict";
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function T(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 11) + '" text-anchor="' + (o.a || "start") + '" fill="' + (o.c || "#1d2733") + '"' + (o.b ? ' font-weight="bold"' : "") + ">" + esc(s) + "</text>"; }
+function L(x1, y1, x2, y2, c, w) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (c || "#1d2733") + '" stroke-width="' + (w || 1.5) + '"/>'; }
+function R(x, y, w, h, fill, st) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + (fill || "none") + '" stroke="' + (st || "#1d2733") + '"/>'; }
+function svg(w, h, corpo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" width="100%" style="max-width:' + w + 'px;background:#fff;font-family:Arial,Helvetica,sans-serif">' + corpo + "</svg>"; }
+var COR = { panel: "#2d6cdf", switch: "#1f7a4c", org: "#c9ced4", dio: "#d9822b", pdu: "#4d5a66", ups: "#7b3f98", livre: "#ffffff" };
+function topologia(r) {
+var n = r.andares.length, W = 640, H = 70 + n * 58, i, s = T(10, 18, "Topologia: sala principal, salas de telecomunicações e pontos", { b: 1, s: 13 });
+var x0 = 40, yb = H - 20;
+s += L(x0, 40, x0, yb, r.temFibra ? COR.dio : COR.panel, 3) + T(x0, 34, r.temFibra ? "backbone óptico" : "backbone UTP", { a: "middle", s: 10 });
+for (i = 0; i < n; i++) {
+var a = r.andares[n - 1 - i], y = 48 + i * 58;
+s += L(x0, y + 18, 70, y + 18, r.temFibra ? COR.dio : COR.panel, 2);
+s += R(70, y, 190, 38, a.principal ? "#fdf1de" : "#eaf0f7") + T(165, y + 15, a.nome + (a.principal ? " (sala principal)" : ""), { a: "middle", b: 1, s: 11 }) + T(165, y + 30, "rack " + (a.racks > 1 ? a.racks + " × " : "") + a.rack + "U · " + a.switches + " switch(es)", { a: "middle", s: 10 });
+s += L(260, y + 19, 300, y + 19, COR.panel, 2) + T(280, y + 14, "≤ " + Math.round(a.p.dmax) + " m", { a: "middle", s: 9 });
+s += R(300, y, 330, 38, "#fff") + T(308, y + 15, a.enlaces + " enlaces: " + a.p.pontos + " pontos, " + a.p.cameras + " câmeras, " + a.p.aps + " Wi-Fi", { s: 10 }) +
+T(308, y + 30, a.caixas + " caixa(s) de cabo · calha " + (a.calha ? a.calha[0] + " × " + a.calha[1] + " mm" : "a dividir"), { s: 10 });
+}
+return svg(W, H, s);
+}
+function unidades(a, nobreak) {
+var out = [], i;
+for (i = 0; i < a.dio; i++) out.push({ t: "dio", n: "DIO óptico" });
+for (i = 0; i < a.distrib; i++) { out.push({ t: "switch", n: "Switch de distribuição" }); out.push({ t: "org", n: "Organizador" }); }
+var k = Math.max(a.panels, a.switches);
+for (i = 0; i < k; i++) {
+if (i < a.panels) { out.push({ t: "panel", n: "Patch panel " + (i + 1) }); out.push({ t: "org", n: "Organizador" }); }
+if (i < a.switches) { out.push({ t: "switch", n: "Switch " + (i + 1) }); out.push({ t: "org", n: "Organizador" }); }
+}
+if (a.nvr) { out.push({ t: "dio", n: "Gravador (NVR)" }); out.push({ t: "dio", n: "Gravador (NVR)" }); }
+for (i = 0; i < a.racks; i++) {
+out.push({ t: "pdu", n: "Régua de tomadas" });
+if (nobreak) { out.push({ t: "ups", n: "Nobreak" }); out.push({ t: "ups", n: "Nobreak" }); }
+}
+return out;
+}
+function racks(r) {
+var W = 660, n = Math.min(r.andares.length, 6), i, j, col = 3, lw = 200, maxH = 0, partes = "", s = T(10, 18, "Elevação dos racks (cada faixa é 1U)", { b: 1, s: 13 });
+var alturas = [];
+for (i = 0; i < n; i++) alturas.push(Math.min(r.andares[i].uFinal, 44) * 9 + 30);
+var y = 30;
+for (i = 0; i < n; i += col) {
+var hl = Math.max.apply(null, alturas.slice(i, i + col));
+for (j = i; j < Math.min(n, i + col); j++) {
+var a = r.andares[j], x = 10 + (j - i) * (lw + 15), us = unidades(a, r.e.nobreak), total = Math.min(a.rack * a.racks, 44);
+partes += T(x, y + 12, a.nome + " — " + (a.racks > 1 ? a.racks + " × " : "") + a.rack + "U", { b: 1, s: 11 }) + R(x, y + 18, lw - 20, total * 9, "#f1f3f5");
+var k; for (k = 0; k < Math.min(us.length, total); k++) partes += R(x + 2, y + 18 + k * 9 + 0.5, lw - 24, 8, COR[us[k].t], "#8a949e") + T(x + 6, y + 18 + k * 9 + 7, us[k].n, { s: 7, c: us[k].t === "org" ? "#1d2733" : "#fff" });
+if (us.length > total) partes += T(x, y + 30 + total * 9, "continua no 2º rack", { s: 9 });
+}
+y += hl + 8; maxH = y;
+}
+if (r.andares.length > n) partes += T(10, maxH + 12, "Mais " + (r.andares.length - n) + " pavimento(s): ver a tabela.", { s: 10 });
+return svg(W, maxH + 18, s + partes);
+}
+function cena(r) {
+var H = 300, sol = [], bar = [], rot = [], i, j, n = r.andares.length, Lx = 1200, Lz = 800;
+var rx = -Lx / 2 + 80, rz = -Lz / 2 + 80;
+for (i = 0; i < n; i++) {
+var a = r.andares[i], y = i * H;
+sol.push({ base: [[-Lx / 2, -Lz / 2], [Lx / 2, -Lz / 2], [Lx / 2, Lz / 2], [-Lx / 2, Lz / 2]], y0: y - 12, y1: y, cor: "#cfd6dd", opacidade: 0.35, grupo: "concreto" });
+var alt = Math.min(a.rack, 44) * 4.45 + 10;
+sol.push({ base: [[rx - 30, rz - 40], [rx + 30, rz - 40], [rx + 30, rz + 40], [rx - 30, rz + 40]], y0: y, y1: y + alt, cor: "#2b3440", grupo: "concreto" });
+var k = Math.min(a.enlaces, 40), cols = Math.ceil(Math.sqrt(k * Lx / Lz)), linhas = Math.ceil(k / cols);
+for (j = 0; j < k; j++) {
+var px = -Lx / 2 + (Lx / (cols + 1)) * (j % cols + 1), pz = -Lz / 2 + (Lz / (linhas + 1)) * (Math.floor(j / cols) + 1);
+bar.push({ pontos: [[rx, y + 250, rz], [px, y + 250, rz], [px, y + 250, pz], [px, y + 40, pz]], phi: 25, cor: "#2d6cdf", grupo: "aco", etapa: 2 });
+sol.push({ base: [[px - 8, pz - 4], [px + 8, pz - 4], [px + 8, pz + 4], [px - 8, pz + 4]], y0: y + 30, y1: y + 42, cor: "#1f7a4c", grupo: "concreto" });
+}
+bar.push({ pontos: [[rx, y + alt, rz], [rx, y + 250, rz]], phi: 120, cor: "#2d6cdf", grupo: "aco", etapa: 2 });
+rot.push({ x: Lx / 2, y: y + 60, z: Lz / 2, texto: a.nome + " · " + a.enlaces + " enlaces", escala: 0.7, grupo: "solo" });
+}
+if (n > 1) bar.push({ pontos: [[rx - 20, 30, rz], [rx - 20, (n - 1) * H + 30, rz]], phi: 90, cor: r.temFibra ? "#d9822b" : "#2d6cdf", grupo: "aco", etapa: 1 });
+return { solidos: sol, barras: bar, rotulos: rot, etapas: 3, alturaPeca: n * H, cargas: [] };
+}
+var EleCabDesenho = { topologia: topologia, racks: racks, unidades: unidades, cena: cena };
+global.EleCabDesenho = EleCabDesenho;
+if (typeof module !== "undefined" && module.exports) module.exports = EleCabDesenho;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/elecabui.js ==== */
+try {
+(function (global) {
+"use strict";
+var TRANCADA = "Os cálculos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
+function E() { return global.EleCab; }
+function D() { return global.EleCabDesenho; }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.toast) global.UI.toast(t); } catch (e) { } }
+function liberada() { try { var Dd = global.BimDisciplinas; return !(Dd && typeof Dd.trancada === "function" && Dd.trancada("eletrica")); } catch (e) { return true; } }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f1(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
+function f2(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function assinar(r, e) { if (r && r.ok && global.NativCalc) r.assinatura = global.NativCalc.assinatura(e); return r; }
+function destaques(lista) { return '<div class="nc-destaques">' + lista.map(function (x) { return "<div><b>" + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join("") + "</div>"; }
+function c(k, rotulo, tipo, padrao, grupo, extra) { var o = { k: k, rotulo: rotulo, tipo: tipo, padrao: padrao, grupo: grupo }; for (var x in extra || {}) o[x] = extra[x]; return o; }
+var FONTES = ["ABNT NBR 14565 (cabeamento estruturado) — limites conferidos em material de referência (regra geral do CeTI/USP, 2024); conferir no texto oficial",
+"IEEE 802.3 (distâncias de fibra e PoE af/at/bt)", "TIA-569 (caminhos e espaços) e TIA-607 (aterramento de telecomunicações)"];
+var CAMPOS_PAV = ["pontos", "area", "cameras", "aps", "tel", "dmin", "dmax", "dbk"];
+function lerLista(s) { try { var L = JSON.parse(s || "[]"); return Object.prototype.toString.call(L) === "[object Array]" ? L : []; } catch (e) { return []; } }
+var LISTA_ATUAL = [];
+var PAVS = [
+{ k: "remover", rotulo: "Pavimentos na lista", tipo: "sel", padrao: "", grupo: "Lista de pavimentos", se: function (v) { LISTA_ATUAL = lerLista(v.lista); return true; },
+opcoes: function () { return LISTA_ATUAL.length ? LISTA_ATUAL.map(function (x, i) { return [String(i), (i + 1) + ". " + x.nome + " — " + (x.pontos || 0) + " pontos, " + (x.cameras || 0) + " câmeras, " + (x.aps || 0) + " Wi-Fi, até " + x.dmax + " m"]; }) : [["", "vazia: o cálculo usa o pavimento abaixo"]]; } },
+{ k: "lista", rotulo: "lista", tipo: "txt", padrao: "", se: function () { return false; } },
+c("nome", "Nome do pavimento", "txt", "", "Pavimento"), c("pontos", "Tomadas de dados e voz (RJ45)", "num", "", "Pavimento"),
+c("tel", "das quais, telefones alimentados por PoE", "num", "", "Pavimento"), c("cameras", "Câmeras IP", "num", "", "Pavimento"), c("aps", "Pontos de acesso Wi-Fi", "num", "", "Pavimento"),
+c("area", "Área do pavimento (opcional)", "num", "", "Pavimento", { un: "m²" }),
+c("dmin", "Menor distância do rack ao ponto", "num", "10", "Pavimento", { un: "m", ajuda: "pelo caminho do cabo" }),
+c("dmax", "Maior distância do rack ao ponto", "num", "", "Pavimento", { un: "m" }),
+c("dbk", "Distância até a sala principal (0 = é a principal)", "num", "0", "Pavimento", { un: "m" })];
+var DADOS = [
+c("categoria", "Categoria do cabo", "sel", "6", "Rede", { opcoes: [["5e", "5e"], ["6", "6"], ["6a", "6A"]] }),
+c("velocidade", "Velocidade até o ponto", "sel", "1", "Rede", { opcoes: [["1", "1 Gbit/s"], ["2.5", "2,5 Gbit/s"], ["10", "10 Gbit/s"]] }),
+c("portas", "Portas por switch", "sel", "24", "Rede", { opcoes: [["24", "24"], ["48", "48"]] }),
+c("reserva", "Reserva para crescimento", "num", "20", "Rede", { un: "%" }),
+c("patch", "Patch cords (soma das duas pontas)", "num", "10", "Rede", { un: "m" }), c("folga", "Folga de cabo por lance", "num", "3", "Rede", { un: "m" }),
+c("backbone", "Meio do backbone", "sel", "om3", "Rede", { opcoes: [["om3", "Fibra multimodo OM3"], ["om4", "Fibra multimodo OM4"], ["os2", "Fibra monomodo OS2"], ["utp", "Par trançado 6A"]] }),
+c("velBk", "Velocidade do backbone", "sel", "10", "Rede", { opcoes: [["1", "1 Gbit/s"], ["10", "10 Gbit/s"]] }),
+c("nobreak", "Nobreak no rack", "check", true, "Rede"),
+c("poeSw", "Orçamento PoE de cada switch", "num", "370", "PoE e câmeras", { un: "W", ajuda: "folha do switch" }),
+c("wCam", "Consumo de cada câmera", "num", "8", "PoE e câmeras", { un: "W" }), c("wAp", "Consumo de cada ponto de acesso", "num", "25", "PoE e câmeras", { un: "W" }),
+c("wTel", "Consumo de cada telefone", "num", "7", "PoE e câmeras", { un: "W" }),
+c("bitrate", "Taxa de gravação por câmera", "num", "4", "PoE e câmeras", { un: "Mbit/s" }), c("dias", "Dias guardados", "num", "30", "PoE e câmeras"),
+c("grava", "Tempo gravando", "num", "100", "PoE e câmeras", { un: "%" })];
+function pavimentoDosCampos(v, i) { var o = { nome: String(v.nome || "").trim() || "Pavimento " + (i + 1) }; CAMPOS_PAV.forEach(function (k) { o[k] = v[k]; }); return o; }
+function entrada(v) {
+var o = {}; DADOS.forEach(function (x) { o[x.k] = v[x.k]; });
+var L = lerLista(v.lista);
+o.pavimentos = L.length ? L : [pavimentoDosCampos(v, 0)];
+return o;
+}
+function figuras(r) { return [{ titulo: "Topologia", svg: D().topologia(r) }, { titulo: "Elevação dos racks", svg: D().racks(r) }]; }
+function quantidades(r) {
+var t = r.tot, L = [["Cabo " + r.cat.nome + " U/UTP, caixa de 305 m", t.caixas + " cx (" + Math.round(t.cabo) + " m)"], ["Tomada RJ45 " + r.cat.nome, t.enlaces + " un"],
+["Patch panel 24 portas", t.panels + " un"], ["Switch " + Math.round(r.e.portas) + " portas" + (t.poe > 0 ? " PoE" : ""), t.switches + " un"], ["Organizador de cabos 1U", t.organizadores + " un"],
+["Patch cord no rack", t.enlaces + " un"], ["Patch cord na área de trabalho", t.enlaces + " un"]];
+var porU = {}; r.andares.forEach(function (a) { porU[a.rack] = (porU[a.rack] || 0) + a.racks; });
+Object.keys(porU).forEach(function (u) { L.push(["Rack " + u + "U", porU[u] + " un"]); });
+if (r.e.nobreak) L.push(["Nobreak de rack", t.nobreaks + " un"]);
+if (t.distrib) L.push(["Switch de distribuição (sala principal)", t.distrib + " un"]);
+if (t.caboBk > 0) L.push(["Cabo categoria 6A para o backbone, caixa de 305 m", t.caixasBk + " cx (" + Math.round(t.caboBk) + " m)"]);
+if (t.fibra > 0) L.push(["Cabo " + r.bk.nome + " (" + r.andares.filter(function (a) { return a.fibras; }).map(function (a) { return a.fibras; }).join("/") + " fibras)", t.fibra + " m"], ["DIO óptico", t.dio + " un"]);
+if (t.cameras) L.push(["Câmera IP", t.cameras + " un"], ["Gravador (NVR) e discos", f2(r.tb) + " TB úteis"]);
+if (t.aps) L.push(["Ponto de acesso Wi-Fi", t.aps + " un"]);
+return L;
+}
+var CAB = {
+id: "ele-cab", chave: "raerp:eletrica:", titulo: "Cabeamento estruturado, Wi-Fi e câmeras", dados: DADOS, cargas: PAVS, rotulos: { cargas: "Pavimentos" },
+acoesCargas: [
+{ rotulo: "Acrescentar à lista", fn: function (v) {
+var L = lerLista(v.lista), it = pavimentoDosCampos(v, L.length);
+var t = E().calcular((function () { var o = entrada(v); o.pavimentos = [it]; return o; })());
+if (!t.ok) return { erro: t.motivo };
+L.push(it); return { valores: { lista: JSON.stringify(L), nome: "" }, msg: it.nome + " entrou na lista (" + L.length + " pavimento(s))." };
+} },
+{ rotulo: "Tirar o escolhido", fn: function (v) { var L = lerLista(v.lista), i = Number(v.remover); if (!L.length) return { erro: "A lista está vazia." }; if (v.remover === "" || !(i >= 0 && i < L.length)) i = 0; var x = L.splice(i, 1)[0]; return { valores: { lista: JSON.stringify(L), remover: "" }, msg: x.nome + " saiu da lista." }; } }],
+entrada: entrada, calcular: function (e) { return assinar(E().calcular(e), e); },
+resumo: function (r) {
+return destaques([["Enlaces", String(r.tot.enlaces)], ["Caixas de cabo", String(r.tot.caixas)], ["Switches", String(r.tot.switches)], ["PoE", Math.round(r.tot.poe) + " W"], ["Gravação", r.tot.cameras ? f2(r.tb) + " TB" : "sem câmeras"]]) +
+'<table class="nc-tab"><thead><tr><th>Pavimento</th><th>Enlaces</th><th>Lance médio</th><th>Rack</th><th>Calha</th></tr></thead><tbody>' + r.andares.map(function (a) { return "<tr><td>" + esc(a.nome) + "</td><td>" + a.enlaces + "</td><td>" + f1(a.lance) + " m</td><td>" + (a.racks > 1 ? a.racks + " × " : "") + a.rack + "U</td><td>" + (a.calha ? a.calha[0] + " × " + a.calha[1] : "dividir") + "</td></tr>"; }).join("") + "</tbody></table>" +
+'<table class="nc-tab"><thead><tr><th>Material</th><th>Quantidade</th></tr></thead><tbody>' + quantidades(r).map(function (x) { return "<tr><td>" + esc(x[0]) + "</td><td>" + esc(x[1]) + "</td></tr>"; }).join("") + "</tbody></table>";
+},
+opcoes3d: [], legenda3d: function () { return '<p class="nc-nota">Esquema: piso, rack (cinza escuro), lances (azul), pontos (verde) e a prumada do backbone. Até 40 lances por piso no desenho.</p>'; },
+cena: function (r) { return D().cena(r); }, figuras: figuras,
+docsTexto: "Memorial com verificações por pavimento, topologia, elevação dos racks e lista de materiais.",
+memorial: function (r) { return { titulo: "Cabeamento estruturado — " + r.andares.length + " pavimento(s), " + r.tot.enlaces + " enlaces", secoes: [], figuras: figuras(r), tituloQuantidades: "Materiais", quantitativos: quantidades(r), fontes: FONTES }; }
+};
+function abrir(f) { if (!liberada()) { status(TRANCADA); return null; } return global.NativCalcUI ? global.NativCalcUI.abrir(f) : null; }
+function registrar(reg) {
+var R = global.BimRibbon; if (!R || !reg || !global.EleCab) return false;
+R.acrescentar("instalacoes", "Instalações", "Dados e segurança", [
+{ id: "ele-cab", rotulo: "Rede\nde dados", icone: "conexao", grande: true, dica: "Cabeamento estruturado: enlaces por pavimento, caixas de cabo, patch panels, switches, racks, PoE, câmeras e gravação, calhas, backbone, topologia, 3D e memorial. Cálculo de apoio — o engenheiro confere e assina (ART)." }]);
+reg["ele-cab"] = function () { abrir(CAB); return true; };
+return true;
+}
+var EleCabUI = { registrar: registrar, abrir: abrir, CAB: CAB, entrada: entrada, liberada: liberada };
+global.EleCabUI = EleCabUI;
+if (typeof module !== "undefined" && module.exports) module.exports = EleCabUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/ventdados.js ==== */
@@ -353519,6 +355033,7 @@ var t = setInterval(function () { if (self.motor !== m) { clearInterval(t); retu
 _planoRefino: function (w, h) {
 var v = this.vivo, cam = v.cameraAtual();
 return { amostras: 2048, quiques: 6, w: w, h: h, tom: v.o.tom || "aces", ev: v.evEfetivo(), comp: 0, wb: this._wb(), denoise: true,
+janela: v.uJanela && v.uJanela.value > 0.5 ? { ini: v.uJanIni.value, teto: v.uJanTeto.value } : null,
 camera: { tipo: "perspectiva", fov: cam.fov, near: cam.near, far: cam.far, pos: cam.pos, quat: cam.quat } };
 },
 _porQuadro: function () {
@@ -355199,14 +356714,14 @@ function desvioCeu(inc) { inc = +inc || 0; return inc >= 0 ? 0 : Math.min(CEU_MA
 function fovCeu(fov) { fov = +fov || CEU_FOV; return fov < 20 ? CEU_FOV : fov; }
 function criarCeu(THREE, aoCarregar) {
 var u = { uFoto: { value: null }, uTem: { value: 0 }, uRot: { value: new THREE.Matrix3() }, uTan: { value: new THREE.Vector2(1, 1) },
-uGiro: { value: 0 }, uNevoa: { value: new THREE.Vector3(1, 1, 1) }, uChao: { value: new THREE.Vector3(1, 1, 1) } };
+uAlfa: { value: 1 }, uGiro: { value: 0 }, uNevoa: { value: new THREE.Vector3(1, 1, 1) }, uChao: { value: new THREE.Vector3(1, 1, 1) } };
 var mat = new THREE.ShaderMaterial({ uniforms: u, depthTest: false, depthWrite: false, toneMapped: false, fog: false,
 vertexShader: "varying vec2 vP; void main(){ vP = position.xy; gl_Position = vec4(position.xy, 0.9999, 1.0); }",
-fragmentShader: "precision highp float; varying vec2 vP; uniform sampler2D uFoto; uniform float uTem, uGiro; uniform mat3 uRot; uniform vec2 uTan; uniform vec3 uNevoa, uChao;\n" +
+fragmentShader: "precision highp float; varying vec2 vP; uniform sampler2D uFoto; uniform float uTem, uGiro, uAlfa; uniform mat3 uRot; uniform vec2 uTan; uniform vec3 uNevoa, uChao;\n" +
 "void main(){ vec3 d = normalize(uRot * vec3(vP * uTan, -1.0)); float e = asin(clamp(d.y, -1.0, 1.0));\n" +
 " vec3 baixo = mix(uNevoa, uChao, smoothstep(0.0, 0.10, -e));\n" +
 " vec3 foto = texture2D(uFoto, vec2(fract(atan(d.z, d.x) / 6.2831853 + uGiro), clamp(e / 1.5707963, 0.001, 0.999))).rgb;\n" +
-" gl_FragColor = vec4(mix(baixo, foto, uTem * smoothstep(0.0, 0.09, e)), 1.0); }" });
+" gl_FragColor = vec4(mix(baixo, foto, uTem * smoothstep(0.0, 0.09, e)), uAlfa); }" });
 var m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
 m.name = "fundo-ceu"; m.frustumCulled = false; m.renderOrder = -1000; m.visible = false; m.userData.foraDaFoto = true;
 m.matrixAutoUpdate = false; m.raycast = function () {};
@@ -355230,10 +356745,12 @@ undefined, function () { delete fotos[meu]; });
 f.tex.generateMipmaps = false; f.tex.minFilter = THREE.LinearFilter; f.tex.magFilter = THREE.LinearFilter; f.tex.wrapS = THREE.RepeatWrapping;
 u.uFoto.value = f.tex; return true;
 };
+m.userData.alfa = function (a) { u.uAlfa.value = a; mat.uniformsNeedUpdate = true; };
 m.userData.pronta = function () { return !!(atual && fotos[atual] && fotos[atual].pronta); };
 return m;
 }
 function contorno(m, padrao) { return modo(m) === "preto" ? 0xe6e6e6 : padrao; }
+function efetivo(m, realista) { m = modo(m); return realista && m === "padrao" ? "nuvens" : m; }
 function gradeEfetiva(g, m) { return ceu(m) ? false : (g === null || g === undefined ? true : !!g); }
 function ler(st) {
 var r = { fundo: "padrao", grade: null };
@@ -355252,7 +356769,7 @@ st.setItem(CHAVE, JSON.stringify({ fundo: modo(pref && pref.fundo), grade: pref 
 return true;
 } catch (e) { return false; }
 }
-var BimFundo = { CHAVE: CHAVE, MODOS: MODOS, modo: modo, cor: cor, css: css, ceu: ceu, desvioCeu: desvioCeu, fovCeu: fovCeu, criarCeu: criarCeu, contorno: contorno, gradeEfetiva: gradeEfetiva, ler: ler, gravar: gravar };
+var BimFundo = { CHAVE: CHAVE, MODOS: MODOS, modo: modo, cor: cor, css: css, ceu: ceu, desvioCeu: desvioCeu, fovCeu: fovCeu, criarCeu: criarCeu, contorno: contorno, gradeEfetiva: gradeEfetiva, efetivo: efetivo, ler: ler, gravar: gravar };
 global.BimFundo = BimFundo;
 if (typeof module !== "undefined" && module.exports) module.exports = BimFundo;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -355271,6 +356788,27 @@ contra: { cor: 0xf4f4f4, forca: 0.35, ultra: 0.42 },
 expo: { normal: 1.15, ultra: 1.2 },
 linha: { ceu: 2.07, chao: 1.24, sol: 1.43, contra: 1.09 }
 };
+var REALISTA = {
+az: 55, el: 38,
+fora: { sol: 2.3, hemi: 0.18, fill: 0.05, env: 0.42, expo: 1.05 },
+dentro: { sol: 2.3, hemi: 0.42, fill: 0.16, env: 0.72, expo: 1.16 }
+};
+var FOLGA_PORTA = 0.25;
+function dentroDe(ambientes, p) {
+var i, j, k, a, c, dentro;
+for (i = 0; i < (ambientes || []).length; i++) {
+a = ambientes[i] && ambientes[i].calc; c = a && a.contorno;
+if (!c || c.length < 3 || p.y < a.base || p.y > a.base + 3.6) continue;
+dentro = false;
+for (k = 0, j = c.length - 1; k < c.length; j = k++) {
+if ((c[k].z > p.z) !== (c[j].z > p.z) && p.x < (c[j].x - c[k].x) * (p.z - c[k].z) / (c[j].z - c[k].z) + c[k].x) dentro = !dentro;
+var ex = c[j].x - c[k].x, ez = c[j].z - c[k].z, t = Math.max(0, Math.min(1, ((p.x - c[k].x) * ex + (p.z - c[k].z) * ez) / (ex * ex + ez * ez || 1)));
+if (Math.pow(p.x - c[k].x - ex * t, 2) + Math.pow(p.z - c[k].z - ez * t, 2) <= FOLGA_PORTA * FOLGA_PORTA) return true;
+}
+if (dentro) return true;
+}
+return false;
+}
 var SALA = { cor: 0xb6b6b6, tam: [24, 18, 24], placas: [
 [0xffffff, 16, 1, 16, 0, 8.5, 0, 0.26],
 [0xffffff, 1, 10, 12, -11.5, 2, -3, 1.00],
@@ -355351,10 +356889,115 @@ cena.add(m);
 return { cena: cena, soltar: function () { cena.traverse(function (o) { if (o.material && o.material.dispose) o.material.dispose(); if (o.geometry && o.geometry.dispose) o.geometry.dispose(); }); } };
 }
 function ehFolhagem(nome) { return /^(folha (verde|variegada)|flor |tronco palmeira|casca de arvore)/i.test(String(nome || "")); }
-var BimCorViva = { ehFolhagem: ehFolhagem, BRANCO_NEVE: BRANCO_NEVE, CONCRETO: CONCRETO, CONCRETO_ARMADO: CONCRETO_ARMADO, LUZ: LUZ, SALA: SALA, ESTUDIO: ESTUDIO, RESPOSTA: RESPOSTA, luzNaFace: luzNaFace, FOLGA_SOMBRA: FOLGA_SOMBRA, viesDaSombra: viesDaSombra, GLSL: GLSL, GANCHO: GANCHO, tom: tom, instalar: instalar, nome: nome, ambiente: ambiente };
+var BimCorViva = { REALISTA: REALISTA, dentroDe: dentroDe, ehFolhagem: ehFolhagem, BRANCO_NEVE: BRANCO_NEVE, CONCRETO: CONCRETO, CONCRETO_ARMADO: CONCRETO_ARMADO, LUZ: LUZ, SALA: SALA, ESTUDIO: ESTUDIO, RESPOSTA: RESPOSTA, luzNaFace: luzNaFace, FOLGA_SOMBRA: FOLGA_SOMBRA, viesDaSombra: viesDaSombra, GLSL: GLSL, GANCHO: GANCHO, tom: tom, instalar: instalar, nome: nome, ambiente: ambiente };
 if (!global.BimCorViva) global.BimCorViva = BimCorViva;
 if (typeof module !== "undefined" && module.exports) module.exports = BimCorViva;
 })(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimrealce.js ==== */
+try {
+(function (global) {
+"use strict";
+var CHAVE = "orcapro:bim:realce";
+function ligado(pref, ap) {
+ap = ap || {};
+if (!ap.webgl2) return false;
+if (pref === "0") return false;
+if (pref === "1") return true;
+return !ap.software && ap.classe !== "leve";
+}
+var VS = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
+var COMUM = "varying vec2 vUv; uniform sampler2D tD; uniform mat4 inv; uniform mat4 pj; uniform vec2 px;\n" +
+"vec3 P(vec2 u){ float d = texture2D(tD, u).x; vec4 c = inv * vec4(vec3(u, d) * 2.0 - 1.0, 1.0); return c.xyz / c.w; }\n";
+var FS_AO = COMUM +
+"float acaso(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n" +
+"void main(){ if (texture2D(tD, vUv).x >= 1.0) { gl_FragColor = vec4(1.0); return; } vec3 p = P(vUv);\n" +
+"  vec3 r = P(vUv + vec2(px.x, 0.0)) - p, l = p - P(vUv - vec2(px.x, 0.0)), t = P(vUv + vec2(0.0, px.y)) - p, b = p - P(vUv - vec2(0.0, px.y));\n" +
+"  vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(t.z) < abs(b.z) ? t : b)); float oc = 0.0, w = 0.0;\n" +
+"  for (int e = 0; e < 2; e++) { float R = e == 0 ? 0.25 : 1.1; float rp = min(0.18, R * pj[1][1] * 0.5 / max(0.1, -p.z)); float a0 = acaso(gl_FragCoord.xy) * 6.2831853;\n" +
+"    for (int i = 0; i < 10; i++) { float s = (float(i) + 0.5) / 10.0, a = a0 + float(i) * 2.39996; vec2 u = vUv + vec2(cos(a) * px.x / px.y, sin(a)) * rp * s; vec3 v = P(u) - p; float d = length(v);\n" +
+"      oc += max(0.0, dot(n, v) / (d + 0.001) - 0.08) * smoothstep(R * 1.6, 0.0, d); w += 0.5; } }\n" +
+"  float ao = clamp(1.0 - 1.5 * oc / w, 0.0, 1.0); gl_FragColor = vec4(ao, ao, ao, 1.0); }";
+var FS_BLUR = "uniform sampler2D tA;\n" + COMUM +
+"void main(){ float z = P(vUv).z, s = 0.0, w = 0.0; for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {\n" +
+"  vec2 u = vUv + vec2(float(x), float(y)) * px; float k = exp(-abs(P(u).z - z) * 8.0 / max(1.0, -z * 0.1)); s += texture2D(tA, u).x * k; w += k; }\n" +
+"  gl_FragColor = vec4(vec3(s / max(w, 0.0001)), 1.0); }";
+var FS_FIM = "varying vec2 vUv; uniform sampler2D tC, tA, tD; uniform float forca;\n" +
+"void main(){ vec4 c = texture2D(tC, vUv); float a = mix(1.0, texture2D(tA, vUv).x, forca); gl_FragColor = vec4(c.rgb * a, 1.0);\n" +
+"#include <encodings_fragment>\n" +
+"  gl_FragColor = vec4(mix(c.rgb, gl_FragColor.rgb, clamp(c.a, 0.0, 1.0)), 1.0); gl_FragDepthEXT = texture2D(tD, vUv).x; }";
+var TETO_PX = 9e6;
+function amostras(px) { return px > 4.5e6 ? 0 : px > 2.4e6 ? 2 : 4; }
+function criar(THREE) {
+var teto = TETO_PX, deuEm = 0, quad = null, cena = null, camq = null, alvo = null, meio = null, meio2 = null, mAO = null, mBlur = null, mFim = null;
+var tam = new THREE.Vector2(), quebrado = false, conferido = false, quadros = 0;
+function material(fs, uniforms, extra) {
+var m = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms: uniforms, depthTest: false, depthWrite: false });
+if (extra) for (var k in extra) m[k] = extra[k];
+return m;
+}
+function montar() {
+if (mAO) return;
+quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false;
+cena = new THREE.Scene(); cena.add(quad);
+camq = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+mAO = material(FS_AO, { tD: { value: null }, inv: { value: new THREE.Matrix4() }, pj: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() } });
+mBlur = material(FS_BLUR, { tA: { value: null }, tD: mAO.uniforms.tD, inv: mAO.uniforms.inv, pj: mAO.uniforms.pj, px: mAO.uniforms.px });
+mFim = material(FS_FIM, { tC: { value: null }, tA: { value: null }, tD: mAO.uniforms.tD, forca: { value: BimRealce.FORCA } },
+{ depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, extensions: { fragDepth: true } });
+}
+function soltarAlvos() {
+if (alvo) { if (alvo.depthTexture) alvo.depthTexture.dispose(); alvo.dispose(); meio.dispose(); meio2.dispose(); }
+alvo = meio = meio2 = null;
+}
+function alvos(w, h) {
+if (alvo && alvo.width === w && alvo.height === h) return;
+soltarAlvos();
+conferido = false;
+alvo = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: amostras(w * h), depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
+var mw = Math.max(1, w >> 1), mh = Math.max(1, h >> 1);
+meio = new THREE.WebGLRenderTarget(mw, mh, { depthBuffer: false });
+meio2 = new THREE.WebGLRenderTarget(mw, mh, { depthBuffer: false });
+}
+function passo(r, m, destino) { quad.material = m; r.setRenderTarget(destino); r.render(cena, camq); }
+function desenhar(r, scene, camera, ceu) {
+if (quebrado || !ceu || !camera.isPerspectiveCamera || r.getRenderTarget() !== null) return false;
+var cortes = r.clippingPlanes, gl = r.getContext();
+try {
+montar();
+r.getDrawingBufferSize(tam);
+if (tam.x * tam.y > teto) return false;
+alvos(tam.x, tam.y);
+if (!conferido) while (gl.getError()) { }
+ceu.alfa(0);
+r.setRenderTarget(alvo); r.clear(); r.render(scene, camera);
+ceu.alfa(1);
+mAO.uniforms.tD.value = alvo.depthTexture;
+mAO.uniforms.inv.value.copy(camera.projectionMatrixInverse);
+mAO.uniforms.pj.value.copy(camera.projectionMatrix);
+mAO.uniforms.px.value.set(1 / meio.width, 1 / meio.height);
+r.clippingPlanes = [];
+passo(r, mAO, meio);
+mBlur.uniforms.tA.value = meio.texture; passo(r, mBlur, meio2);
+mFim.uniforms.forca.value = BimRealce.FORCA;
+mFim.uniforms.tC.value = alvo.texture; mFim.uniforms.tA.value = meio2.texture; passo(r, mFim, null);
+r.clippingPlanes = cortes;
+if (!conferido) { conferido = true; if (gl.getError()) throw new Error("a placa recusou o desenho"); }
+quadros++; if (!deuEm || tam.x * tam.y < deuEm) deuEm = tam.x * tam.y;
+return true;
+} catch (e) {
+if (deuEm && tam.x * tam.y > deuEm) teto = tam.x * tam.y - 1; else quebrado = true;
+ceu.alfa(1); r.clippingPlanes = cortes; r.setRenderTarget(null); soltarAlvos();
+try { console.warn("[Realista] sombra nos cantos desligada: " + (e && e.message || e)); } catch (_) {}
+return false;
+}
+}
+return { desenhar: desenhar, soltar: soltarAlvos, estado: function () { return { quebrado: quebrado, quadros: quadros, alvos: !!alvo, amostras: alvo ? alvo.samples : null }; } };
+}
+var BimRealce = { CHAVE: CHAVE, FORCA: 0.85, TETO_PX: TETO_PX, amostras: amostras, ligado: ligado, criar: criar, FS_AO: FS_AO, FS_FIM: FS_FIM };
+global.BimRealce = BimRealce;
+if (typeof module !== "undefined" && module.exports) module.exports = BimRealce;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimfoco.js ==== */
 try {
@@ -359421,9 +361064,14 @@ m("media-alta", "Média tensão e subestação", "Subestação abaixadora e malh
 ["Média tensão",
 ["subestacao", "Subestação", "Transformador, curtos e proteção 50/51", "ele-subestacao"],
 ["aterramento", "Malha de aterramento", "Tensões de toque e de passo", "ele-aterramento"]]]),
-m("spda", "SPDA", "Proteção contra raios (NBR 5419)."),
-m("fotovoltaico", "Fotovoltaico", "Módulos, inversores e geração."),
-m("cabeamento", "Cabeamento e automação", "Rede, racks, câmeras e comandos.")
+m("spda", "SPDA", "Proteção contra raios (NBR 5419): captação, descidas, aterramento e triagem do risco, com 3D e memorial.", [
+["Proteção contra raios",
+["projeto", "SPDA", "Captação, descidas, aterramento e materiais", "ele-spda"],
+["risco", "Análise de risco", "NBR 5419-2: risco, frequência de danos e proteção indicada", "ele-spda-risco"]]]),
+m("fotovoltaico", "Fotovoltaico", "Módulos, inversores e geração.", [
+["Geração solar", ["projeto", "Projeto conectado à rede", "Potência pelo consumo, strings, fusíveis, DPS, cabos, geração, telhado e unifilar.", "ele-fv"]]]),
+m("cabeamento", "Cabeamento e automação", "Rede, racks, Wi-Fi e câmeras, com 3D e memorial. Comandos e automação ainda não incluídos.", [
+["Dados e segurança", ["projeto", "Cabeamento estruturado", "Enlaces, caixas de cabo, switches, racks, PoE, câmeras, gravação e backbone.", "ele-cab"]]])
 ]),
 d("climatizacao", "Climatização (AVAC)", "Carga térmica, equipamentos e rede", "#4FD1C5", "hidraulica", [
 m("projeto", "Climatização", "Carga térmica, escolha do equipamento e rede frigorígena.", [

@@ -39,6 +39,33 @@
     expo: { normal: 1.15, ultra: 1.2 },
     linha: { ceu: 2.07, chao: 1.24, sol: 1.43, contra: 1.09 }
   };
+  /* A LUZ DO REALISTA (NativRender, passo 1): sol mais forte e de frente-lado, ambiente mais baixo — sem isto a fachada saía chapada e
+     a sombra sumia. `dentro` é o que vale com a câmera dentro de um cômodo: com o ambiente baixo de fora, o interior ficava escuro.
+     Só intensidades (as cores continuam neutras: a parede branca continua branca). */
+  var REALISTA = {
+    az: 55, el: 38,
+    fora: { sol: 2.3, hemi: 0.18, fill: 0.05, env: 0.42, expo: 1.05 },
+    dentro: { sol: 2.3, hemi: 0.42, fill: 0.16, env: 0.72, expo: 1.16 }
+  };
+  /* a câmera está dentro de um cômodo? (polígono na planta e altura entre o piso e o teto).
+     ⚠ FOLGA na borda: o vão da porta fica fora dos dois polígonos (a espessura da parede) e a luz piscava ao passar */
+  var FOLGA_PORTA = 0.25;
+  function dentroDe(ambientes, p) {
+    var i, j, k, a, c, dentro;
+    for (i = 0; i < (ambientes || []).length; i++) {
+      a = ambientes[i] && ambientes[i].calc; c = a && a.contorno;
+      if (!c || c.length < 3 || p.y < a.base || p.y > a.base + 3.6) continue;
+      dentro = false;
+      for (k = 0, j = c.length - 1; k < c.length; j = k++) {
+        if ((c[k].z > p.z) !== (c[j].z > p.z) && p.x < (c[j].x - c[k].x) * (p.z - c[k].z) / (c[j].z - c[k].z) + c[k].x) dentro = !dentro;
+        var ex = c[j].x - c[k].x, ez = c[j].z - c[k].z, t = Math.max(0, Math.min(1, ((p.x - c[k].x) * ex + (p.z - c[k].z) * ez) / (ex * ex + ez * ez || 1)));
+        if (Math.pow(p.x - c[k].x - ex * t, 2) + Math.pow(p.z - c[k].z - ez * t, 2) <= FOLGA_PORTA * FOLGA_PORTA) return true;
+      }
+      if (dentro) return true;
+    }
+    return false;
+  }
+
   /* a sala que vira o reflexo do ambiente: [cor, largura, altura, fundo, x, y, z, ganho]. As quatro paredes claras e o teto fraco: é o
      que equilibra a face de cima, que já recebe o sol quase inteiro, com as paredes */
   var SALA = { cor: 0xb6b6b6, tam: [24, 18, 24], placas: [
@@ -142,7 +169,7 @@
      Grama e forração ficam de fora: ali a linha delimita o canteiro. */
   function ehFolhagem(nome) { return /^(folha (verde|variegada)|flor |tronco palmeira|casca de arvore)/i.test(String(nome || "")); }
 
-  var BimCorViva = { ehFolhagem: ehFolhagem, BRANCO_NEVE: BRANCO_NEVE, CONCRETO: CONCRETO, CONCRETO_ARMADO: CONCRETO_ARMADO, LUZ: LUZ, SALA: SALA, ESTUDIO: ESTUDIO, RESPOSTA: RESPOSTA, luzNaFace: luzNaFace, FOLGA_SOMBRA: FOLGA_SOMBRA, viesDaSombra: viesDaSombra, GLSL: GLSL, GANCHO: GANCHO, tom: tom, instalar: instalar, nome: nome, ambiente: ambiente };
+  var BimCorViva = { REALISTA: REALISTA, dentroDe: dentroDe, ehFolhagem: ehFolhagem, BRANCO_NEVE: BRANCO_NEVE, CONCRETO: CONCRETO, CONCRETO_ARMADO: CONCRETO_ARMADO, LUZ: LUZ, SALA: SALA, ESTUDIO: ESTUDIO, RESPOSTA: RESPOSTA, luzNaFace: luzNaFace, FOLGA_SOMBRA: FOLGA_SOMBRA, viesDaSombra: viesDaSombra, GLSL: GLSL, GANCHO: GANCHO, tom: tom, instalar: instalar, nome: nome, ambiente: ambiente };
   if (!global.BimCorViva) global.BimCorViva = BimCorViva;   /* o js/bim.js também o importa (demo do site): vale o que o app carregou, que é o da versão */
   if (typeof module !== "undefined" && module.exports) module.exports = BimCorViva;
 })(typeof window !== "undefined" ? window : globalThis);

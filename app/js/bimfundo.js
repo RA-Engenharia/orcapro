@@ -48,14 +48,14 @@
      desenhando (vale para a {3D} e para as vistas extras). Nasce INVISÍVEL: quem desenha a vista acende e apaga. */
   function criarCeu(THREE, aoCarregar) {
     var u = { uFoto: { value: null }, uTem: { value: 0 }, uRot: { value: new THREE.Matrix3() }, uTan: { value: new THREE.Vector2(1, 1) },
-      uGiro: { value: 0 }, uNevoa: { value: new THREE.Vector3(1, 1, 1) }, uChao: { value: new THREE.Vector3(1, 1, 1) } };
+      uAlfa: { value: 1 }, uGiro: { value: 0 }, uNevoa: { value: new THREE.Vector3(1, 1, 1) }, uChao: { value: new THREE.Vector3(1, 1, 1) } };
     var mat = new THREE.ShaderMaterial({ uniforms: u, depthTest: false, depthWrite: false, toneMapped: false, fog: false,
       vertexShader: "varying vec2 vP; void main(){ vP = position.xy; gl_Position = vec4(position.xy, 0.9999, 1.0); }",
-      fragmentShader: "precision highp float; varying vec2 vP; uniform sampler2D uFoto; uniform float uTem, uGiro; uniform mat3 uRot; uniform vec2 uTan; uniform vec3 uNevoa, uChao;\n" +
+      fragmentShader: "precision highp float; varying vec2 vP; uniform sampler2D uFoto; uniform float uTem, uGiro, uAlfa; uniform mat3 uRot; uniform vec2 uTan; uniform vec3 uNevoa, uChao;\n" +
         "void main(){ vec3 d = normalize(uRot * vec3(vP * uTan, -1.0)); float e = asin(clamp(d.y, -1.0, 1.0));\n" +
         " vec3 baixo = mix(uNevoa, uChao, smoothstep(0.0, 0.10, -e));\n" +
         " vec3 foto = texture2D(uFoto, vec2(fract(atan(d.z, d.x) / 6.2831853 + uGiro), clamp(e / 1.5707963, 0.001, 0.999))).rgb;\n" +
-        " gl_FragColor = vec4(mix(baixo, foto, uTem * smoothstep(0.0, 0.09, e)), 1.0); }" });
+        " gl_FragColor = vec4(mix(baixo, foto, uTem * smoothstep(0.0, 0.09, e)), uAlfa); }" });
     var m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
     m.name = "fundo-ceu"; m.frustumCulled = false; m.renderOrder = -1000; m.visible = false; m.userData.foraDaFoto = true;
     m.matrixAutoUpdate = false; m.raycast = function () {};
@@ -81,12 +81,15 @@
       f.tex.generateMipmaps = false; f.tex.minFilter = THREE.LinearFilter; f.tex.magFilter = THREE.LinearFilter; f.tex.wrapS = THREE.RepeatWrapping;
       u.uFoto.value = f.tex; return true;
     };
+    m.userData.alfa = function (a) { u.uAlfa.value = a; mat.uniformsNeedUpdate = true; };   /* js/bimrealce.js marca o céu com alfa 0 */
     m.userData.pronta = function () { return !!(atual && fotos[atual] && fotos[atual].pronta); };
     return m;
   }
   /* contorno/arestas escuros somem no preto: nele as linhas ficam claras */
   function contorno(m, padrao) { return modo(m) === "preto" ? 0xe6e6e6 : padrao; }
   /* no céu a grade começa apagada: ela vai até 100 m e passaria por cima das nuvens; a pessoa ainda pode ligar (G) */
+  /* no Realista, o fundo "Padrão" vira céu: fundo branco sem horizonte era o que mais denunciava maquete. A preferência gravada não muda */
+  function efetivo(m, realista) { m = modo(m); return realista && m === "padrao" ? "nuvens" : m; }
   function gradeEfetiva(g, m) { return ceu(m) ? false : (g === null || g === undefined ? true : !!g); }
 
   function ler(st) {
@@ -107,7 +110,7 @@
     } catch (e) { return false; }
   }
 
-  var BimFundo = { CHAVE: CHAVE, MODOS: MODOS, modo: modo, cor: cor, css: css, ceu: ceu, desvioCeu: desvioCeu, fovCeu: fovCeu, criarCeu: criarCeu, contorno: contorno, gradeEfetiva: gradeEfetiva, ler: ler, gravar: gravar };
+  var BimFundo = { CHAVE: CHAVE, MODOS: MODOS, modo: modo, cor: cor, css: css, ceu: ceu, desvioCeu: desvioCeu, fovCeu: fovCeu, criarCeu: criarCeu, contorno: contorno, gradeEfetiva: gradeEfetiva, efetivo: efetivo, ler: ler, gravar: gravar };
   global.BimFundo = BimFundo;
   if (typeof module !== "undefined" && module.exports) module.exports = BimFundo;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -39,7 +39,7 @@ import {
   pass, mrt, output, normalView, diffuseColor, velocity, metalness, roughness, vec2, vec3, vec4, add,
   sample, packNormalToRGB, unpackRGBToNormal, uniform, reflector, float, max,
   texture3D, positionWorld, normalWorld, select, mix, clamp, floor, step, normalize, dot, smoothstep,
-  texture, uv, mx_fractal_noise_float
+  texture, uv, mx_fractal_noise_float, min
 } from '../bim/vendor/jsm/pathtracer/three/three.tsl.js';
 import { calcular as calcularLuz, albedoDe } from './bimluzobra.js';
 import * as LUZCACHE from './bimluzcache.js';   /* [frente E3] cache da luz calculada (IndexedDB) */
@@ -91,6 +91,22 @@ export const QUALIDADES = {
   alta:  { nome: 'Alta',  escala: 1.0,  sombra: 4096, giFatias: 2, giPassos: 12, ssr: true,  espelho: 0.75, aniso: 8, luzPasso: 0.5, luzRaios: 96 },
   ultra: { nome: 'Ultra', escala: 1.0,  sombra: 8192, giFatias: 3, giPassos: 16, ssr: true,  espelho: 1.0, aniso: 16, luzPasso: 0.4, luzRaios: 128 }
 };
+
+/* média dos `fica` (0..1) menores valores */
+function mediaSemOsClaros(v, fica) {
+  if (!v.length) return 0;
+  const o = Float64Array.from(v).sort(), k = Math.max(1, Math.round(o.length * fica));
+  let s = 0; for (let i = 0; i < k; i++) s += o[i];
+  return s / k;
+}
+
+/* janela e brilho em volta (unidades da foto: 1 = branco antes da curva de tom) */
+export const JANELA = { ini: 0.55, teto: 1.15 };
+export const BRILHO = { teto: 2.0, forca: 0.06, raio: 0.25, limiar: 1.1 };
+export function curvaJanela(lum, ini, teto) {
+  const a = ini == null ? JANELA.ini : ini, b = teto == null ? JANELA.teto : teto, passa = Math.max(lum - a, 0);
+  return passa > 0 ? a + passa / (passa / (b - a) + 1) : lum;
+}
 
 function corLin(c) { return new THREE.Color().setRGB(c[0], c[1], c[2], THREE.LinearSRGBColorSpace); }
 const MAX_MEIO = 65000;   /* teto do meio-float (o céu vai à placa em 16 bits) */
@@ -295,6 +311,7 @@ export class RenderVivo {
     this.texturas = []; this._cacheTex = {}; this.espelhos = []; this.luzes = {};
     this.ev = 12; this.evAlvo = 12; this.comp = 0; this.evAuto = true; this._medindo = false;
     this.uExpo = uniform(1); this.uWB = uniform(new THREE.Matrix3()); this.uGI = uniform(1);
+    this.uJanela = uniform(0); this.uJanIni = uniform(JANELA.ini); this.uJanTeto = uniform(JANELA.teto);
     this.luz = new LuzObraNos(); this.luzInfo = null;
     this.circ = new CircuitosNos();   /* [frente I] */
     this.objetos = new ObjetosCena(this);   /* [Cena: objetos] */
@@ -475,7 +492,7 @@ export class RenderVivo {
     if (this.mat2k) { this.mat2k.nova(); await this.mat2k.carregarManifesto(); }   /* [frente G] */
     const sc = this.scene;
     const mats = (cena.materiais || []).map((p) => this._material(p));
-    this._cenaMats = { mats, params: cena.materiais || [] }; this._origemCena = cena.origem || [0, 0, 0];   /* [Cena: objetos] os materiais da cena (reaproveitados por objeto da mesma pintura) e a origem BIM → motor */
+    this._cenaMats = { mats, params: cena.materiais || [] }; this._origemCena = cena.origem || [0, 0, 0]; this._comodos = null;   /* [Cena: objetos] os materiais da cena (reaproveitados por objeto da mesma pintura) e a origem BIM → motor */
     const caixa = new THREE.Box3(), casa = new THREE.Box3();
     let tri = 0;
     (cena.grupos || []).forEach((g) => {
@@ -814,8 +831,17 @@ export class RenderVivo {
     comp = this.efeitos.compor(comp, cor, prof);   /* [Cena: efeitos] raios de sol (sem o nó no grafo enquanto desligado) */
     const suave = traa(comp, prof, vel, this.camera);
     /* exposição (a da câmera física) e balanço de branco ANTES do bloom: o limiar de brilho fica em "branco da foto" */
-    const exp = this.uWB.mul(this.efeitos.posTraa(suave.rgb).mul(this.uExpo));   /* [Cena: efeitos] os fogos (2ª cena) entram depois do TRAA */
-    const bl = this.bloom = bloom(vec4(exp, 1), 0.12, 0.35, 1.0);
+    const crua = this.uWB.mul(this.efeitos.posTraa(suave.rgb).mul(this.uExpo));   /* [Cena: efeitos] os fogos (2ª cena) entram depois do TRAA */
+    /* JANELA (só com a câmera dentro de um cômodo, uJanela): a luz de fora é dezenas de vezes a da sala e saía um retângulo branco.
+       Acima de `ini` a LUMINÂNCIA é comprimida até `teto`, a cor mantida (curvaJanela, abaixo, é a mesma conta em número) */
+    const lum = dot(crua, vec3(0.2126, 0.7152, 0.0722)), passa = max(lum.sub(this.uJanIni), 0);
+    const curta = this.uJanIni.add(passa.div(passa.div(this.uJanTeto.sub(this.uJanIni)).add(1)));
+    const exp = crua.mul(mix(float(1), select(lum.greaterThan(this.uJanIni), curta.div(max(lum, 1e-4)), float(1)), this.uJanela));
+    /* ⚠ O BRILHO EM VOLTA RECEBE A LUZ CORTADA EM `teto`: sem o corte, uma janela a 7× o branco espalhava um véu leitoso pela imagem
+       inteira e lavava todas as cores (medido em 28/12/2026: o sofá azul saía cinza) */
+    /* o corte é pelo MAIOR canal (os três juntos): cortar canal por canal amarelava o halo do fogo */
+    const maior = max(exp.r, max(exp.g, exp.b)), cortada = exp.mul(min(float(1), float(BRILHO.teto).div(max(maior, 1e-4))));
+    const bl = this.bloom = bloom(vec4(cortada, 1), BRILHO.forca, BRILHO.raio, BRILHO.limiar);
     this._nos = { exp, bl, comp, cor };
     pl.outputNode = vec4(max(exp.add(bl.rgb), vec3(0)), float(1));
     pl.needsUpdate = true;
@@ -872,6 +898,16 @@ export class RenderVivo {
   mexeu() { this._ultimoMov = performance.now(); if (this.aoMexer) this.aoMexer(); }
   parado() { return performance.now() - this._ultimoMov; }
 
+  /* os cômodos são os do BIM; a cena do motor está deslocada pela origem */
+  _dentroDeCasa() {
+    try {
+      const o = this._origemCena || [0, 0, 0], p = this.camera.position;
+      /* lidos uma vez por cena: o fotômetro chama a cada 20 quadros */
+      if (!this._comodos) this._comodos = window.BIM.editarEstado().estado.ambientes || [];
+      return window.BimCorViva.dentroDe(this._comodos, { x: p.x + o[0], y: p.y + o[1], z: p.z + o[2] });
+    } catch (e) { return false; }   /* sem cômodos (só IFC): a média inteira, como sempre */
+  }
+
   /* --------------------------------------------------------- o fotômetro (média logarítmica, ISO 2720 K = 12,5) */
   async _medir() {
     if (this._medindo || !this.passo) return;
@@ -885,12 +921,16 @@ export class RenderVivo {
       const w = rt.width, h = rt.height, x0 = Math.floor(w * 0.1), y0 = Math.floor(h * 0.1), lw = Math.floor(w * 0.8), lh = Math.floor(h * 0.8);
       const px = await this.renderer.readRenderTargetPixelsAsync(rt, x0, y0, lw, lh, 0);
       const meio = px instanceof Uint16Array, f = meio ? THREE.DataUtils.fromHalfFloat : (v) => v;
-      let s = 0, n = 0, nulos = 0; const passo = Math.max(1, Math.floor(px.length / 4 / 20000)) * 4;
+      let n = 0, nulos = 0; const logs = [], passo = Math.max(1, Math.floor(px.length / 4 / 20000)) * 4;
       for (let i = 0; i < px.length; i += passo) {
         const L = (0.2126 * f(px[i]) + 0.7152 * f(px[i + 1]) + 0.0722 * f(px[i + 2])) / k;
         if (!(L >= 0) || !isFinite(L)) { nulos++; continue; }
-        s += Math.log(1e-4 + L); n++;
+        logs.push(Math.log(1e-4 + L)); n++;
       }
+      /* ⚠ sem os 20% mais claros: com a média inteira, a janela estourada fechava o olho e a sala saía escura.
+         É o que o olho faz — adapta ao que se está olhando, não à fonte de luz no canto */
+      /* ⚠ só com a câmera dentro de um cômodo: na fachada o corte clareava parede branca e céu até estourar (revisão de 28/12/2026) */
+      const s = mediaSemOsClaros(logs, this._dentroDeCasa() ? 0.8 : 1) * n;
       this._ultMedida = { amostras: n, invalidos: nulos, Lmedia: n ? Math.exp(s / n) : null, tipo: px && px.constructor && px.constructor.name };
       /* imagem toda preta (L ~ 0) não é medida: é a cena ainda vazia — não leva o EV ao chão */
       if (n && Math.exp(s / n) > 1e-3) { this.evAlvo = Math.log2(Math.exp(s / n) * 100 / 12.5); this._medidas = (this._medidas || 0) + 1; this._tMedida = performance.now(); }
@@ -948,6 +988,9 @@ export class RenderVivo {
       const descansa = !!(this.refino && this.refino.visivel && this.refino.convergindo);
       if (this.evAuto && !descansa) { this.ev += (this.evAlvo - this.ev) * Math.min(1, dt * 1.6); if (this._quadros % 20 === 0) this._medir(); }
       this._preExpor(1 / (1.2 * Math.pow(2, this.evEfetivo())));
+      /* sem sol não há janela estourada, e a compressão tirava o brilho das chamas e luminárias */
+      if (this._quadros % 20 === 0) this._janAlvo = this._solDados && this._solDados.lux > 0 && this._dentroDeCasa() ? 1 : 0;
+      this.uJanela.value += ((this._janAlvo || 0) - this.uJanela.value) * Math.min(1, dt * 3);
       this.efeitos.quadro(dt);   /* [Cena: efeitos] ANTES do entorno: o vento do quadro já vale */
       if (this.infra) this.infra.quadro(dt);   /* [INF-R2] a água corre */
       if (this.entorno) this.entorno.atualizar(dt, this.camera);   /* [frente F] vento e a grade de grama seguem a câmera */

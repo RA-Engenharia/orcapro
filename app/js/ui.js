@@ -433,6 +433,7 @@
       }
     },
     renderTopbar: function (usuario) {
+      function appInstalado() { try { return window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch (eI) { return false; } }
       var plano = usuario.plano || "FREE";
       var freeCls = plano === "FREE" ? "free" : "";
       var admin = usuario.papel !== "usuario"; // sub-usuário não vê ações de dono (empresa/licença/backup)
@@ -459,9 +460,7 @@
            a rodar em modo standalone — que é o único motivo legítimo de
            sumir. */
         (function () {
-          var jaInstalado = false;
-          try { jaInstalado = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch (eI) {}
-          if (jaInstalado) return "";
+          if (appInstalado()) return "";
           return '<button class="topo-ic-btn topo-instalar" data-acao="instalar-app" aria-label="Instalar o OrçaPRO como aplicativo" title="Instalar o OrçaPRO IA como aplicativo — ícone na tela inicial, tela cheia e abre offline">' +
             (typeof Icones !== "undefined" ? Icones.get("baixar", 15) : "") + '<span class="topo-instalar-txt">Instalar app</span></button>';
         })() +
@@ -559,6 +558,9 @@
             (admin && typeof LicitacaoFilaUi !== 'undefined' ? '<button class="conta-item" data-acao="fila-certamepro"><span>' + (typeof Icones !== 'undefined' ? Icones.get('ciclo', 15) : '') + '</span>Fila do CertamePRO</button>' : '') +
             (admin ? '<button class="conta-item" data-acao="celular"><span>' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + '</span>Usar no celular ou tablet</button>' : '') +
             (admin ? '<button class="conta-item" data-acao="backup"><span>' + (typeof Icones !== 'undefined' ? Icones.get('salvar', 15) : '') + '</span>Backup dos dados</button>' : '') +
+            /* ⚠ Em tela estreita o "Instalar app" da barra não cabe e o CSS o esconde (css/app.css, ≤600 px): este item é o caminho que sobra,
+               para qualquer usuário. Acima de 600 px o CSS esconde o item, para não haver dois. */
+            (appInstalado() ? '' : '<button class="conta-item conta-instalar" data-acao="instalar-app"><span>' + (typeof Icones !== 'undefined' ? Icones.get('baixar', 15) : '') + '</span>Instalar app neste aparelho</button>') +
             '<button class="conta-item" data-acao="minha-foto"><span>' + (typeof Icones !== 'undefined' ? Icones.get('pessoa', 15) : '') + '</span>Meu perfil — nome e foto</button>' +
             '<button class="conta-item" data-acao="tema"><span>' + (typeof Icones !== 'undefined' ? Icones.get('paleta', 15) : '') + '</span>Tema do aplicativo</button>' +
             '<button class="conta-item" data-acao="atualizar"><span>' + (typeof Icones !== 'undefined' ? Icones.get('ciclo', 15) : '') + '</span>Buscar atualização</button>' +

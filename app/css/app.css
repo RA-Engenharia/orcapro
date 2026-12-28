@@ -5743,6 +5743,24 @@ button.pv-kpi { padding: 8px 12px 8px; }
 @media screen and (max-width: 420px) { .topbar .logo .logo-ia { display: none; } }
 /* ⚠ Topo em UMA linha e sem rolagem: com burger, marca, instalar, busca, tema, avisos e o nome da conta (até 250 px) a soma passava da tela entre 521 e 680 px (medido a 600: conta ia de 401 a 651). Só a foto da conta nessa faixa; o nome continua no menu que ela abre. */
 @media screen and (max-width: 680px) { .topbar .conta-btn .conta-nome { display: none; } }
+/* ⚠ CELULAR E JANELA ESTREITA: o topo é UMA linha sem rolagem, então cada faixa tira o que não cabe. Medido em 28/12/2026 na 1.2.642: passava
+   33 px em 390 e cortava a foto da conta (o selo da versão entrou depois das medidas antigas). Os seletores com `html body .app >` vencem o
+   css/visual.css, que carrega depois; valem na cara nova e na antiga. Meça os FILHOS do botão da conta, não só a borda dele. */
+/* "Instalar app" sai da barra e passa para o menu da conta (.conta-instalar, js/ui.js) */
+@media screen and (max-width: 600px) { html body .app > .topbar .topo-instalar, html body .app > .topbar .logo .logo-ia { display: none; } }
+@media screen and (min-width: 601px) { html body .app > .topbar .conta-drop .conta-instalar { display: none; } }
+/* sem o nome (≤680), o botão da conta é só a foto */
+@media screen and (max-width: 680px) { html body .app > .topbar .conta-btn .conta-ic, html body .app > .topbar .conta-btn .conta-ca, html body .app > .topbar .conta-btn .conta-logo { display: none; } html body .app > .topbar .conta-btn { padding: 4px; min-width: 0; } }
+/* só o desenho da marca; o nome volta a partir de 471 px (com o selo de versão nova, ↻, a conta passava 14 px em 450) */
+@media screen and (max-width: 470px) { html body .app > .topbar .logo > div { display: none !important; } }
+@media screen and (max-width: 380px) { html body .app > .topbar { gap: 4px; } }
+@media screen and (max-width: 355px) { html body .app > .topbar .topo-ic-btn { min-width: 36px; width: 36px; padding: 0; } html body .app > .topbar .selo-versao { padding: 3px 2px; } html body .app > .topbar .selo-versao .sv-ic { display: none; } /* a borda do selo segue avisando que há versão nova */ }
+/* 681 a 760 px: o nome da conta encolhe com reticências em vez de sair pela borda. Fora desta faixa ela já cabia: não encolher */
+@media screen and (min-width: 681px) and (max-width: 760px) {
+  html body .app > .topbar > .topbar-conta { flex: 0 1 auto; min-width: 40px; }
+  html body .app > .topbar .conta-btn { max-width: min(250px, 100%); }
+  html body .app > .topbar .conta-btn .conta-nome { flex: 0 1 auto; min-width: 0; }
+}
 @media (prefers-reduced-motion: reduce) { .app.com-sidebar { transition: none !important; } }
 /* ===== PLANILHA EM MODO LEITURA (js/planilhant.js) — organização do NT Orça, cores do OrçaPRO =====
  * Pedido do Rogério (14/12/2026). ⚠ "Não quero que você copie nada de cor dele": a ORGANIZAÇÃO
@@ -6114,3 +6132,102 @@ img[src*="img/fam-fotos/"] { object-fit: contain !important; background: #fff !i
 .fam-foto-ficha { float: right; width: 200px; max-width: 45%; margin: 0 0 8px 12px; }
 .fam-foto-ficha img { display: block; width: 100%; height: 160px; border-radius: 6px; border: 1px solid var(--linha, #c9d6e4); }
 .fam-foto-ficha figcaption { font-size: 11px; line-height: 1.35; opacity: .75; margin-top: 3px; }
+
+/* =====================================================================
+ * JANELAS DE CÁLCULO NATIV — visual (28/12/2026), marca do manual NativBIM.
+ * Fica AQUI, e não no css/nativcalc.css, porque aquele arquivo está em obra
+ * em outras entregas; o nativcalc.css carrega DEPOIS deste, por isso todo
+ * seletor leva `html .nc[data-nc]` (vence por especificidade, não por ordem).
+ * ===================================================================== */
+html .nc[data-nc] { --nc-ok: #00753a; --nc-atencao: #7d5b00; --nc-falha: #b3261e; font-family: var(--fonte); font-size: var(--t-peq); }
+/* escuro do app, e o BIM escuro com o app claro (o --verde de lá não muda).
+   ⚠ Duas regras de propósito: WebView sem :has descarta a LISTA inteira de
+   seletores, e o escuro do app perdia as cores junto (OK a 2,8:1). */
+html[data-tema="dark"] .nc[data-nc] { --nc-ok: #1fbf64; --nc-atencao: #ffd21a; --nc-falha: #ff8f80; }
+html:has(.bim-revit[data-rv-tema="escuro"]) body > .jn-janela .nc[data-nc],
+html:has(.bim-revit[data-rv-tema="escuro"]) body > .nc-veu .nc[data-nc] { --nc-ok: #1fbf64; --nc-atencao: #ffd21a; --nc-falha: #ff8f80; }
+
+html .nc[data-nc] .nc-topo { flex-wrap: nowrap; align-items: stretch; padding-bottom: 0; }
+html .nc[data-nc] .nc-abas { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; gap: 0; overflow-x: auto; scrollbar-width: none; }
+html .nc[data-nc] .nc-abas button { flex: 0 0 auto; min-height: 40px; padding: 8px 12px; border-bottom-width: 3px; color: var(--texto-fraco); white-space: nowrap; }
+html .nc[data-nc] .nc-abas button.ativa { color: var(--texto); border-bottom-color: var(--aco); }
+/* a sombra na borda direita avisa que há abas além da janela (celular) */
+@media (max-width: 600px) { html .nc[data-nc] .nc-abas { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); padding-right: 24px; } }
+/* flex: 0 0 auto — com as abas em uma linha, o botão encolhia no celular e cortava o "Calcular" */
+html .nc[data-nc] .btn[data-nc-calcular] { flex: 0 0 auto; align-self: center; margin-bottom: 4px; }
+html .nc[data-nc] .nc-acoes .btn { border: 1px solid var(--linha-forte); }
+
+/* o selo de situação: branco sobre os tons "de papel" (5,8 a 7,7:1).
+   ⚠ o js/nativcalcui.js pinta o selo por style="background:#…" com a cor do
+   motor (2,9 a 3,5:1 com letra branca); o seletor lê esse texto. Mudou a cor
+   em js/nativcalc.js, mude aqui. */
+html .nc[data-nc] .nc-pill { padding: 4px 12px; font-size: var(--t-micro); }
+html .nc[data-nc] .nc-pill[style*="#1f9d55"] { background: #00753a !important; }
+html .nc[data-nc] .nc-pill[style*="#e67e22"] { background: #7d5b00 !important; }
+html .nc[data-nc] .nc-pill[style*="#d93025"] { background: #b3261e !important; }
+html .nc[data-nc] .nc-pill[style*="#8a8f98"] { background: #44546a !important; }
+
+/* grupos de dados e de resultado: título que se acha de longe */
+html .nc[data-nc] h4 { margin: 18px 0 8px; padding-bottom: 5px; border-bottom: 1px solid var(--linha); font-family: var(--fonte-tit, var(--fonte)); font-size: var(--t-base); font-weight: var(--p-titulo); }
+html .nc[data-nc] .nc-campo input, html .nc[data-nc] .nc-campo select { min-height: 36px; }
+html .nc[data-nc] .nc-campo input:focus-visible, html .nc[data-nc] .nc-campo select:focus-visible { outline: 2px solid var(--aco); outline-offset: 1px; border-color: var(--aco); }
+
+/* verificações: a resposta (OK / NÃO) lê-se pela cor E pela palavra */
+html .nc[data-nc] .nc-destaques div { background: var(--surface-2); }
+/* !important: a casca da janela flutuante do BIM iguala o tamanho do <b> ao do texto */
+html .nc[data-nc] .nc-destaques b { font-family: var(--fonte-tit, var(--fonte)); font-size: var(--t-med) !important; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { html .nc[data-nc] .nc-destaques { grid-template-columns: repeat(2, minmax(0, 1fr)); } html .nc[data-nc] .nc-destaques b { font-size: var(--t-base) !important; } }
+html .nc[data-nc] .nc-tab { font-size: var(--t-peq); font-variant-numeric: tabular-nums; }
+html .nc[data-nc] .nc-tab thead th { background: var(--surface-2); color: var(--texto-fraco); font-weight: var(--p-forte); border-bottom: 2px solid var(--linha-forte); }
+html .nc[data-nc] .nc-tab th, html .nc[data-nc] .nc-tab td { padding: 7px 8px; }
+/* celular: as colunas de número quebram, senão o OK/NÃO sai da janela; e o campo nunca é mais largo que a coluna */
+@media (max-width: 600px) {
+  /* com poucas abas por vez, menos respiro: "Resultados" cabe inteiro ao lado do Calcular */
+  html .nc[data-nc] .nc-abas button { padding-left: 7px; padding-right: 7px; }
+  html .nc[data-nc] .nc-tab th, html .nc[data-nc] .nc-tab td { padding: 6px 4px; font-size: var(--t-micro); }
+  /* ⚠ só o NOME da verificação pode quebrar no meio da palavra: número partido ("4,32 / 0 kN") lê-se errado */
+  html .nc[data-nc] .nc-tab td:first-child { overflow-wrap: anywhere; }
+  html .nc[data-nc] .nc-tab td + td, html .nc[data-nc] .nc-tab th + th { white-space: normal; }
+  html .nc[data-nc] .nc-tab td:last-child, html .nc[data-nc] .nc-tab th:last-child { white-space: nowrap; }
+  html .nc[data-nc] .nc-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html .nc[data-nc] .nc-campo { min-width: 0; }
+  html .nc[data-nc] .nc-campo input:not([type="checkbox"]):not([type="radio"]), html .nc[data-nc] .nc-campo select { width: 100%; min-width: 0; }
+}
+html .nc[data-nc] .nc-tab tr.nc-ok td:last-child b { color: var(--nc-ok); }
+html .nc[data-nc] .nc-tab tr.nc-atencao td:last-child b, html .nc[data-nc] .nc-tab tr.nc-pendente td:last-child b { color: var(--nc-atencao); }
+html .nc[data-nc] .nc-tab tr.nc-falha td:last-child b { color: var(--nc-falha); }
+html .nc[data-nc] .nc-tab tr.nc-falha td:first-child { box-shadow: inset 3px 0 0 var(--nc-falha); }
+html .nc[data-nc] .nc-tab tr.nc-atencao td:first-child, html .nc[data-nc] .nc-tab tr.nc-pendente td:first-child { box-shadow: inset 3px 0 0 var(--nc-atencao); }
+
+/* =====================================================================
+ * COMPRAS: os botões da linha não quebravam (td.num é nowrap), a Descrição
+ * ficava com uma palavra por linha e o "Rejeitar" saía da tela em 1440 px.
+ * ===================================================================== */
+/* o `.num` do seletor vence o nowrap de `.mod-sec table.tbl td.num` */
+.mod-sec table.tbl td.num:has(> [data-gacao="doc-compra"]), table.tbl td:has(> [data-gacao="doc-compra"]) { white-space: normal; min-width: 150px; }
+table.tbl td:has(> [data-gacao="doc-compra"]) > .btn { margin: 2px 0; }
+table.tbl:has([data-gacao="doc-compra"]) td:first-child { white-space: nowrap; }
+table.tbl:has([data-gacao="doc-compra"]) td:nth-child(4) { min-width: 150px; }
+table.tbl:has([data-gacao="doc-compra"]) th, table.tbl:has([data-gacao="doc-compra"]) td { padding-left: 10px; padding-right: 10px; }
+
+/* escuro: as cores escritas no style= pelo js/gestao.js e js/compraslinha.js
+   são as do claro e davam 3,2 a 3,4:1. Mudou a cor lá, mude aqui. */
+[data-tema="dark"] table.tbl [data-gacao="rejeitar-compra"] { color: var(--vermelho) !important; }
+[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#15803d"] { color: var(--verde) !important; }
+[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#b45309"] { color: var(--amarelo) !important; }
+[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#dc2626"] { color: var(--vermelho) !important; }
+[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#2563eb"] { color: #8ab4ff !important; }
+[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#64748b"] { color: var(--texto-fraco) !important; }
+
+/* =====================================================================
+ * NativBIM no celular: título e seletor de obra tomavam 1/4 da tela antes
+ * do modelo. Título menor, rótulo some (a 1ª opção já diz "sem cronograma").
+ * ===================================================================== */
+@media (max-width: 600px) {
+  .tela-head:has([data-gacao="bim-troca-obra"]) { flex-wrap: nowrap; gap: 8px; margin-bottom: 8px; }
+  .tela-head:has([data-gacao="bim-troca-obra"]) h1 { font-size: 0; flex: 0 0 auto; }
+  .tela-head:has([data-gacao="bim-troca-obra"]) h1 svg { width: 22px; height: 22px; }
+  .tela-head:has([data-gacao="bim-troca-obra"]) .tela-acoes { flex: 1 1 0; min-width: 0; margin: 0; }
+  .tela-head:has([data-gacao="bim-troca-obra"]) .tela-acoes .muted { display: none; }
+  .tela-head:has([data-gacao="bim-troca-obra"]) select { width: 100%; max-width: none !important; }
+}

@@ -567,14 +567,37 @@ try { dir.shadow.mapSize.set(PERF3D ? PERF3D.mapaSombra : 2048, PERF3D ? PERF3D.
 var fill = new THREE.DirectionalLight(luzNum(LZ.contra.cor), LZ.contra.forca); fill.position.set(-40, 25, -30); scene.add(fill);
 var grid = new THREE.GridHelper(200, 40, 0x6b7685, 0x8d97a3); grid.material.opacity = .28; grid.material.transparent = true; scene.add(grid);
 var fundoPref = (typeof BimFundo !== 'undefined') ? BimFundo.ler() : { fundo: 'padrao', grade: null };
-var ceuMalha = null;
+var ceuMalha = null, realce = null, realceAp = null;
+function fundoVale() {
+var realista = typeof EST !== 'undefined' && !!EST && !!EST.real, salvo = typeof fundoSalvo !== 'undefined' && fundoSalvo ? fundoSalvo : fundoPref;
+return realista && BimFundo.modo(salvo.fundo) === 'padrao' ? BimFundo.efetivo(salvo.fundo, true) : fundoPref.fundo;
+}
+function realceVale(rnd) {
+if (rnd !== renderer || typeof BimRealce === 'undefined' || typeof EST === 'undefined' || !EST || !EST.real) return false;
+var pref = null; try { pref = localStorage.getItem(BimRealce.CHAVE); } catch (_) {}
+if (!realceAp) realceAp = { webgl2: !!renderer.capabilities.isWebGL2, classe: PERF3D ? PERF3D.classe : ((+navigator.deviceMemory || 8) <= 4 ? 'leve' : null) };
+realceAp.software = typeof _swGL !== 'undefined' && !!_swGL;
+return BimRealce.ligado(pref, realceAp);
+}
 function desenharComCeu(rnd, cam) {
-var on = !!ceuMalha && !!BimFundo.ceu(fundoPref.fundo) && !(renderer.xr && renderer.xr.isPresenting);
+var ceuAceso = !!ceuMalha && !!BimFundo.ceu(fundoVale()) && !(renderer.xr && renderer.xr.isPresenting);
+var tirarCeuDosVidros = ceuAceso && typeof vidrosComCeu === 'function' ? vidrosComCeu(fundoVale()) : null;
+try { desenharCena(rnd, cam); } finally { if (tirarCeuDosVidros) tirarCeuDosVidros(); }
+}
+function desenharCena(rnd, cam) {
+var on = !!ceuMalha && !!BimFundo.ceu(fundoVale()) && !(renderer.xr && renderer.xr.isPresenting);
 if (on) ceuMalha.visible = true;
-try { rnd.render(scene, cam); } finally { if (on) ceuMalha.visible = false; }
+if (rnd !== renderer) rnd.toneMappingExposure = renderer.toneMappingExposure;
+try {
+if (on && realceVale(rnd)) {
+if (!realce) realce = BimRealce.criar(THREE);
+if (realce.desenhar(rnd, scene, cam, ceuMalha.userData)) return;
+}
+rnd.render(scene, cam);
+} finally { if (on) ceuMalha.visible = false; }
 }
 function fundoAplicar() {
-var m = fundoPref.fundo, c = BimFundo.cor(m);
+var m = fundoVale(), c = BimFundo.cor(m);
 if (BimFundo.ceu(m)) {
 if (!ceuMalha) { ceuMalha = BimFundo.criarCeu(THREE, function () { if (S) S._sujoEm = performance.now(); }); scene.add(ceuMalha); }
 ceuMalha.userData.definir(m);
@@ -2311,7 +2334,9 @@ if (m != null) { fundoPref.fundo = BimFundo.modo(m); if (fundoSalvo) fundoSalvo.
 return fundoPref.fundo;
 };
 S._desenharComCeu = desenharComCeu;
-S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, ceu: !!BimFundo.ceu(fundoPref.fundo), ceuPronto: !!(ceuMalha && ceuMalha.userData.pronta()), ceuNaCena: !!(ceuMalha && ceuMalha.visible), fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
+S._realceEstado = function () { return { motor: realce ? realce.estado() : null, dentro: !!(typeof EST !== 'undefined' && EST && EST.dentro),
+luz: { sol: dir.intensity, hemi: hemi.intensity, fill: fill.intensity, expo: renderer.toneMappingExposure, dirSol: dir.position.clone().sub(dir.target.position).normalize().toArray() } }; };
+S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, ceu: !!BimFundo.ceu(fundoVale()), ceuPronto: !!(ceuMalha && ceuMalha.userData.pronta()), ceuNaCena: !!(ceuMalha && ceuMalha.visible), fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
 S._ortoEstado = function () { return ortoMain.on; };
 S._camPlanos = function () { return { near: camera.near, far: camera.far, fov: camera.fov }; };
 S._irInicio = function () { irInicio(camera, orbit, function (p, t) { voarCam(p, t, 0.6); }); };
@@ -2862,8 +2887,13 @@ S._onDragOver = onDragOver; S._onDrop = onDrop;
 function setUltra(on) {
 S.ultra = !!on;
 renderer.setPixelRatio(S.ultra ? Math.min(window.devicePixelRatio || 1, 2.5) : (S._perfPr || Math.min(window.devicePixelRatio || 1, 2)));
+var est = typeof icLocalEst !== 'undefined' && icLocalEst && icLocalEst.sol, solEst = est ? dir.intensity : 0;
 renderer.toneMappingExposure = S.ultra ? LZ.expo.ultra : LZ.expo.normal;
 dir.intensity = S.ultra ? LZ.sol.ultra : LZ.sol.forca; fill.intensity = S.ultra ? LZ.contra.ultra : LZ.contra.forca;
+var R = typeof EST !== 'undefined' && EST && EST.real;
+if (R && R.luzOrig) { R.di = dir.intensity; R.luzOrig.f = fill.intensity; R.luzOrig.x = renderer.toneMappingExposure; }
+if (est) { est.int = dir.intensity; dir.intensity = solEst; }
+if (R) estLuzAplicar();
 var bu = bar.querySelector('[data-b="ultra"]'); if (bu) { bu.style.background = S.ultra ? '#7c3aed' : ''; bu.style.color = S.ultra ? '#fff' : ''; }
 resize();
 }
@@ -4555,7 +4585,7 @@ dir.position.copy(dir.target.position).addScaledVector(dS, 100);
 dir.intensity = (el > 0 ? 0.3 + 0.8 * Math.min(1, Math.sin(el) * 2.5) : 0.05) * LZ.sol.forca;
 hemi.intensity = el > 0 ? icLocalEst.sol.hemi : icLocalEst.sol.hemi * 0.45;
 out.sol = true; out.solDir = { x: dS.x, y: dS.y, z: dS.z };
-} else if (icLocalEst.sol) { dir.position.copy(icLocalEst.sol.pos); dir.intensity = icLocalEst.sol.int; hemi.intensity = icLocalEst.sol.hemi; icLocalEst.sol = null; }
+} else if (icLocalEst.sol) { dir.position.copy(icLocalEst.sol.pos); dir.intensity = icLocalEst.sol.int; hemi.intensity = icLocalEst.sol.hemi; icLocalEst.sol = null; if (typeof EST !== 'undefined' && EST && EST.real) estLuzAplicar(); }
 var cl = cfg.clima;
 if (cl && +cl.neblina >= 20) {
 if (icLocalEst.nevoa === undefined) icLocalEst.nevoa = scene.fog;
@@ -5054,6 +5084,7 @@ var maxRB = (renderer.capabilities && renderer.capabilities.maxRenderbufferSize)
 var cv = cvDesenho(), tam = new THREE.Vector2(); renderer.getSize(tam);
 var sc = dir.shadow.camera, bk = { w: cv.width, h: cv.height, pr: renderer.getPixelRatio(), asp: camera.aspect, cast: dir.castShadow, map: dir.shadow.mapSize.clone(),
 cam: [sc.left, sc.right, sc.top, sc.bottom, sc.near, sc.far], pos: dir.position.clone(), tgt: dir.target.position.clone() };
+estLuzDaCamera(camera);
 var g3F = icG3G.visible; icG3G.visible = false;
 var lvF = icLivreG.visible; icLivreG.visible = false; if (icLv.ceu) icLv.ceu.visible = false;
 var marcadas = [], envs = [], trocas = [], luzes = { d: dir.intensity, h: hemi.intensity, f: fill.intensity, g: grid.visible }, out = null;
@@ -5559,6 +5590,54 @@ return ent;
 }
 return ent.pPbr;
 }
+function texLisa(ent, slug) {
+if (ent.tex.lisa !== undefined) return ent.tex.lisa || ent.tex.cor;
+var t = null;
+try {
+var im = ent.tex.cor.image, md = texMotor().BIB[slug].media, cv = document.createElement('canvas');
+cv.width = im.width; cv.height = im.height;
+var g = cv.getContext('2d'); g.drawImage(im, 0, 0);
+g.fillStyle = 'rgba(' + md.map(function (v) { return Math.round(v * 255); }).join(',') + ',0.8)'; g.fillRect(0, 0, cv.width, cv.height);
+t = ent.tex.cor.clone(); t.source = new THREE.Source(cv); t.needsUpdate = true;
+} catch (_) { t = null; }
+ent.tex.lisa = t; return t || ent.tex.cor;
+}
+var _ceuRefl = {};
+function texCeuRefl(modo) {
+var e = _ceuRefl[modo]; if (e) return e.pronta ? e.tex : null;
+var c = BimFundo.ceu(modo); if (!c) return null;
+var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512;
+e = _ceuRefl[modo] = { pronta: false, tex: texSRGB(new THREE.CanvasTexture(cv)) };
+e.tex.mapping = THREE.EquirectangularReflectionMapping;
+var im = new Image();
+im.onload = function () {
+var g = cv.getContext('2d'), x = Math.round(((1.5 - c.giro) % 1) * 1024);
+g.fillStyle = 'rgb(' + c.chao.map(function (v) { return Math.round(v * 200); }).join(',') + ')'; g.fillRect(0, 0, 1024, 512);
+g.drawImage(im, x - 1024, 0, 1024, 256); g.drawImage(im, x, 0, 1024, 256);
+e.pronta = true; e.tex.needsUpdate = true; if (S) S._sujoEm = performance.now();
+};
+im.onerror = function () { delete _ceuRefl[modo]; };
+im.src = c.url;
+return null;
+}
+function vidrosComCeu(modo) {
+if (typeof EST === 'undefined' || !EST || !EST.real || EST.dentro || !TEXR.on) return null;
+var tex = texCeuRefl(modo); if (!tex) return null;
+var antes = [], vistos = {};
+scene.traverse(function (m) {
+if (!m.isMesh || !m.visible || !m.material) return;
+[].concat(m.material).forEach(function (mt) {
+if (!mt.isMeshStandardMaterial || vistos[mt.id]) return;
+var agua = /^[aá]gua( da piscina)?$/i.test(String(mt.userData.nomeMaterial || ''));
+if (!agua && !mt.userData.vidro) return;
+vistos[mt.id] = 1; antes.push([mt, mt.envMap, mt.envMapIntensity, mt.roughness, mt.opacity]);
+mt.envMap = tex; mt.envMapIntensity = 3;
+if (agua) mt.roughness = Math.min(mt.roughness, 0.08);
+else if (mt.transparent) mt.opacity = Math.max(mt.opacity, 0.5);
+});
+});
+return function () { antes.forEach(function (x) { x[0].envMap = x[1]; x[0].envMapIntensity = x[2]; x[0].roughness = x[3]; x[0].opacity = x[4]; }); };
+}
 function texVestirMat(mat, t, tinta) {
 if (!mat || !t) return false;
 if (!mat.userData._fis) mat.userData._fis = { r: mat.roughness, m: mat.metalness, o: mat.opacity, tr: mat.transparent, dw: mat.depthWrite, ei: mat.envMapIntensity };
@@ -5566,13 +5645,16 @@ if (t.classe === 'vidro') {
 mat.roughness = mat.userData.famPBR && mat.userData._fis.r > 0.5 ? mat.userData._fis.r : 0.06;
 mat.metalness = 0; mat.envMapIntensity = Math.max(1.3, mat.userData._fis.ei || 0);
 if (mat.opacity > 0.99 && !mat.userData.agregado) { mat.transparent = true; mat.opacity = 0.35; mat.depthWrite = false; }
+mat.userData.vidro = true;
 mat.needsUpdate = true; return true;
 }
 if (t.classe === 'metal') { mat.roughness = 0.35; mat.metalness = 0.6; mat.needsUpdate = true; return true; }
 var ent = TEXR.cache[t.slug]; if (!ent || !ent.ok) return false;
 delete mat.userData._mapasGuardados;
 var pbr = TEXR.nivel !== 'textura';
-mat.map = ent.tex.cor; mat.normalMap = pbr ? (ent.tex.normal || null) : null; mat.roughnessMap = pbr ? (ent.tex.rug || null) : null;
+var pintura = t.slug === 'pintura_lisa' || /^ac-pintura/.test(t.termo || '');
+if (mat.normalScale) mat.normalScale.set(pintura ? 0.35 : 1, pintura ? 0.35 : 1);
+mat.map = pintura && pbr ? texLisa(ent, t.slug) : ent.tex.cor; mat.normalMap = pbr ? (ent.tex.normal || null) : null; mat.roughnessMap = pbr ? (ent.tex.rug || null) : null;
 mat.roughness = (pbr && ent.tex.rug) ? 1 : 0.85;
 mat.metalness = (texMotor().BIB[t.slug] && texMotor().BIB[t.slug].metal) || 0.02;
 if (!pbr) mat.metalness = Math.min(mat.metalness, 0.3);
@@ -5586,6 +5668,8 @@ if (!mat) return;
 var f = mat.userData._fis;
 if (f) { mat.roughness = f.r; mat.metalness = f.m; mat.opacity = f.o; mat.transparent = f.tr; mat.depthWrite = f.dw; if (f.ei != null) mat.envMapIntensity = f.ei; delete mat.userData._fis; }
 mat.map = null; mat.normalMap = null; mat.roughnessMap = null;
+if (mat.normalScale) mat.normalScale.set(1, 1);
+delete mat.userData.vidro;
 delete mat.userData._mapasGuardados;
 if (mat.userData.corLin) mat.color.copy(mat.userData.corLin);
 mat.needsUpdate = true;
@@ -5709,7 +5793,7 @@ if (d.ligado || TEXR.on) texAplicar(d.ligado, d.motivo).then(texAvisar); else { 
 }
 function texAvisar() { if (S && S.opts && S.opts.onMateriais) { try { S.opts.onMateriais(texEstado()); } catch (_) {} } }
 function texLiberar() {
-Object.keys(TEXR.cache).forEach(function (s) { var e = TEXR.cache[s]; ['cor', 'normal', 'rug'].forEach(function (k) { if (e.tex && e.tex[k]) { try { e.tex[k].dispose(); } catch (_) {} } }); });
+Object.keys(TEXR.cache).forEach(function (s) { var e = TEXR.cache[s]; ['cor', 'normal', 'rug', 'lisa'].forEach(function (k) { if (e.tex && e.tex[k]) { try { e.tex[k].dispose(); } catch (_) {} } }); });
 TEXR.cache = {}; TEXR.ancora = null;
 }
 function texEstado() {
@@ -6140,26 +6224,47 @@ if (on) { estArestasSync(); return; }
 Object.keys(EST.ar).forEach(function (k) { estArestasSoltar(EST.ar[k]); });
 EST.ar = {};
 }
+function estLuzAuto() { var P = COR3D.REALISTA, L = EST.dentro ? P.dentro : P.fora; return { az: P.az, el: P.el, sol: L.sol, hemi: L.hemi, fill: L.fill, env: L.env, expo: L.expo }; }
 function estLuzAplicar() {
-var a = EST.luzAj, R = EST.real; if (!a || !R) return false;
-if (!R.luzOrig) { var x0 = 1; try { x0 = renderer.toneMappingExposure; } catch (_) {} R.luzOrig = { h: hemi.intensity, f: fill.intensity, x: x0 }; }
-if (a.hemi != null) hemi.intensity = +a.hemi;
+var a = EST.luzAj || estLuzAuto(), R = EST.real; if (!R) return false;
+var est = !EST.luzAj && typeof icLocalEst !== 'undefined' && icLocalEst && icLocalEst.sol;
+if (!R.luzOrig) { var x0 = 1; try { x0 = renderer.toneMappingExposure; } catch (_) {} R.luzOrig = { h: est ? est.hemi : hemi.intensity, f: fill.intensity, x: x0 }; }
+if (a.hemi != null) {
+if (est) { var noite = est.hemi ? hemi.intensity / est.hemi : 1; est.hemi = +a.hemi; hemi.intensity = +a.hemi * noite; }
+else hemi.intensity = +a.hemi;
+}
 if (a.fill != null) fill.intensity = +a.fill;
-if (a.sol != null) dir.intensity = +a.sol;
+if (a.sol != null && !est) dir.intensity = +a.sol;
 if (a.expo != null) { try { renderer.toneMappingExposure = +a.expo; } catch (_) {} }
-if (a.az != null && a.el != null && R.c) {
+if (a.az != null && a.el != null && R.c && !est) {
 var az = +a.az * Math.PI / 180, el = +a.el * Math.PI / 180, rr = R.r;
 dir.position.set(R.c.x + rr * Math.cos(el) * Math.sin(az), R.c.y + rr * Math.sin(el), R.c.z + rr * Math.cos(el) * Math.cos(az));
 }
 if (a.env != null && TEXR.env !== +a.env) { TEXR.env = +a.env; if (TEXR.on) texAplicar(true, TEXR.motivo); }
+if (S) S._sujoEm = performance.now();
 return true;
+}
+var _estDentroT = 0;
+function estDentroTick() {
+if (!EST.real || EST.luzAj) return;
+var t = performance.now(); if (t - _estDentroT < 250) return; _estDentroT = t;
+estLuzDaCamera(camera);
+}
+function estLuzDaCamera(cam) {
+if (typeof EST === 'undefined' || !EST || !EST.real || EST.luzAj) return null;
+var antes = !!EST.dentro, st = S.edit && S.edit.estado, d = COR3D.dentroDe(st && st.ambientes, cam.position);
+if (d === antes) return null;
+EST.dentro = d; estLuzAplicar();
+return function () { EST.dentro = antes; estLuzAplicar(); };
 }
 S._estLuz = function (o) { EST.luzAj = o && typeof o === 'object' ? o : null; return estLuzAplicar(); };
 function estRealista(on) {
 if (on) {
 if (EST.real) { ligarSombras(true); return; }
 var sc = dir.shadow.camera;
-EST.real = { cast: dir.castShadow, vies: dir.shadow.bias, di: dir.intensity, dp: dir.position.clone(), tp: dir.target.position.clone(), alvoNaCena: !!dir.target.parent,
+var est = typeof icLocalEst !== 'undefined' && icLocalEst && icLocalEst.sol;
+var estOff = est ? dir.position.clone().sub(dir.target.position).normalize() : null, estInt = dir.intensity;
+EST.real = { cast: dir.castShadow, vies: dir.shadow.bias, di: est ? est.int : dir.intensity, dp: (est ? est.pos : dir.position).clone(), tp: dir.target.position.clone(), alvoNaCena: !!dir.target.parent,
 cam: [sc.left, sc.right, sc.top, sc.bottom, sc.far] };
 try {
 var b = new THREE.Box3().setFromObject(modelRoot);
@@ -6175,14 +6280,24 @@ EST.real.sombra = ligarSombras(true);
 dir.shadow.bias = BimCorViva.viesDaSombra(dir.shadow.mapSize.x);
 dir.intensity = LZ.sol.real;
 estLuzAplicar();
+if (est) { dir.position.copy(dir.target.position).addScaledVector(estOff, EST.real.r || 100); dir.intensity = estInt; }
+fundoAplicar();
 } else if (EST.real) {
 var s = EST.real; EST.real = null;
+var es = typeof icLocalEst !== 'undefined' && icLocalEst && icLocalEst.sol;
+var esOff = es ? dir.position.clone().sub(dir.target.position) : null, esInt = dir.intensity, esNoite = es && es.hemi ? hemi.intensity / es.hemi : 1;
 if (s.luzOrig) { hemi.intensity = s.luzOrig.h; fill.intensity = s.luzOrig.f; try { renderer.toneMappingExposure = s.luzOrig.x; } catch (_) {} }
 if (!s.cast) ligarSombras(false);
 dir.shadow.bias = s.vies;
 dir.intensity = s.di; dir.position.copy(s.dp); dir.target.position.copy(s.tp);
 if (!s.alvoNaCena && dir.target.parent) dir.target.parent.remove(dir.target);
 var sc2 = dir.shadow.camera; sc2.left = s.cam[0]; sc2.right = s.cam[1]; sc2.top = s.cam[2]; sc2.bottom = s.cam[3]; sc2.far = s.cam[4]; sc2.updateProjectionMatrix();
+if (es) {
+es.pos = s.dp.clone(); es.int = s.di; es.hemi = hemi.intensity;
+dir.position.copy(dir.target.position).add(esOff); dir.intensity = esInt; hemi.intensity = es.hemi * esNoite;
+}
+if (realce) realce.soltar();
+fundoAplicar();
 }
 }
 S._tickExtra.push(function () {
@@ -6192,6 +6307,7 @@ return;
 }
 if (EST.luz) { estArestasSync(); estPolyBuckets(true); }
 else if (EST.cont) estContornoTick();
+estDentroTick();
 if (EST.real) {
 var falta = false;
 S.modelos.forEach(function (mo) { if (mo._agreg && mo._agreg.partes.length && !mo._agreg.partes[0].malha.castShadow) falta = true; });
@@ -6222,7 +6338,7 @@ if (!p.facesClaras) estLinhaFaces(false);
 if (!p.luzNeutra) estLuz(false);
 if (!p.sombras) estRealista(false);
 TEXR.nivel = p.pbr ? 'realista' : 'textura'; TEXR.env = p.env; TEXR.relevoLeve = !!(p.pbr && !o.auto);
-if (p.sombras && EST.luzAj && EST.luzAj.env != null) TEXR.env = +EST.luzAj.env;
+if (p.sombras) { var ej = EST.luzAj || estLuzAuto(); if (ej.env != null) TEXR.env = +ej.env; }
 var querTex = p.texturas && texFrota();
 var pr = texAplicar(querTex, o.motivo || ('estilo ' + p.nome));
 if (p.facesClaras) estLinhaFaces(true);
@@ -10949,6 +11065,7 @@ if (S._principalOculta && window.__r11Mut !== 'foto') { try { var gsQ = cotasGru
 var prevBg = scene.background;
 var vLn = _selLn ? _selLn.visible : null;
 try {
+estLuzDaCamera(camera);
 if (fundo) scene.background = new THREE.Color(fundo);
 if (_selLn) _selLn.visible = false;
 if (fundo) renderer.render(scene, camera); else desenharComCeu(renderer, camera);
@@ -10969,7 +11086,7 @@ var prec = precisaoDaTela().map(function (g) { var v0 = g.visible; g.visible = f
 var grades = [];
 if (opts.semGrade) scene.traverse(function (o) { if ((o.isGridHelper || o.type === 'GridHelper') && o.visible) { grades.push(o); o.visible = false; } });
 var pos0 = camera.position.clone(), q0 = camera.quaternion.clone();
-var pr = renderer.getPixelRatio(), asp = camera.aspect, fov = camera.fov, out = null;
+var pr = renderer.getPixelRatio(), asp = camera.aspect, fov = camera.fov, out = null, voltaLuz = null;
 try {
 if (fundo) scene.background = new THREE.Color(fundo);
 if (_selLn) _selLn.visible = false;
@@ -10995,6 +11112,7 @@ dist = hi; mx = ndc(dist);
 camera.near = Math.min(camera.near, Math.max(0.01, dist * 0.02)); camera.far = Math.max(camera.far, dist * 6); camera.updateProjectionMatrix();
 }
 }
+voltaLuz = estLuzDaCamera(camera);
 renderer.render(scene, camera);
 out = document.createElement('canvas'); out.width = larg; out.height = alt;
 out.getContext('2d').drawImage(cvDesenho(), 0, 0);
@@ -11006,6 +11124,7 @@ grades.forEach(function (o) { o.visible = true; });
 prec.forEach(function (x) { x[0].visible = x[1]; });
 camera.position.copy(pos0); camera.quaternion.copy(q0); camera.updateMatrixWorld(true);
 camera.fov = fov; camera.aspect = asp; camera.updateProjectionMatrix();
+if (voltaLuz) voltaLuz();
 renderer.setPixelRatio(pr);
 if (S._resize) S._resize();
 try { desenharComCeu(renderer, camera); } catch (e2) {}
@@ -11021,6 +11140,7 @@ try {
 scene.background = BimFundo.ceu(fundoPref.fundo) ? null : new THREE.Color(BimFundo.cor(fundoPref.fundo) !== null ? BimFundo.cor(fundoPref.fundo) : (estiloD.on ? 0xffffff : 0x0d1f33));
 if (_selLn) _selLn.visible = false;
 try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}
+estLuzDaCamera(camera);
 desenharComCeu(renderer, camera);
 url = cvDesenho().toDataURL('image/png');
 } catch (_) { url = null; } finally { scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn; }
@@ -19179,6 +19299,7 @@ return (S && S._texEscolher) ? S._texEscolher(!!on) : Promise.resolve({ on: fals
 },
 estiloVisual: function (modo, o) { return (S && S._estiloVisual) ? S._estiloVisual(modo, o) : Promise.resolve(null); },
 estiloLuz: function (o) { return (S && S._estLuz) ? S._estLuz(o) : false; },
+realceEstado: function () { return (S && S._realceEstado) ? S._realceEstado() : null; },
 estiloVisualEstado: function () { return (S && S._estEstado) ? S._estEstado() : null; },
 estiloVisualModo: function () { return (S && S._estModo) ? S._estModo() : null; },
 estiloRedecidir: function () { return (S && S._estRedecidir) ? S._estRedecidir() : 0; },

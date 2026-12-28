@@ -239,6 +239,7 @@
     _planoRefino: function (w, h) {
       var v = this.vivo, cam = v.cameraAtual();
       return { amostras: 2048, quiques: 6, w: w, h: h, tom: v.o.tom || "aces", ev: v.evEfetivo(), comp: 0, wb: this._wb(), denoise: true,
+               janela: v.uJanela && v.uJanela.value > 0.5 ? { ini: v.uJanIni.value, teto: v.uJanTeto.value } : null,
                camera: { tipo: "perspectiva", fov: cam.fov, near: cam.near, far: cam.far, pos: cam.pos, quat: cam.quat } };
     },
     _porQuadro: function () {
