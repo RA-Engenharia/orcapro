@@ -11,6 +11,7 @@
  *              resultado.sistemas.climatizacao existirem. O manual não recalcula nada.
  *   opcoes     obra { nome, endereco, cidade }, documento { numero, revisao, data }, responsavel { nome, crea },
  *              materiais { <sistema>: <id do material do biminst> } (senão o padrão do biminst),
+ *              pecas (HidPecas.listaMaterial): cada peça que existe na obra leva a montagem e o uso dela (js/hidmanualpecas.js),
  *              clima (boolean), normas (o módulo HidNormas, senão global).
  *
  * POR QUE ESTE MANUAL É ASSIM (registro formal de engenharia — não afrouxar):
@@ -37,7 +38,7 @@
   function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 
   /* ------------------------------------------------------------------ FONTES */
-  var BIB = "BIBLIOTECA TÉCNICA - CATÁLOGOS/";
+  var BIB = "BIBLIOTECA TÉCNICA - CATÁLOGOS/", SITE = "site do fabricante, lido em 28/12/2026";
   var FONTES = {
     tigre:  { doc: "Tigre — Manual Técnico: Instalações Hidráulicas Prediais (2025)", arq: BIB + "Hidrossanitário/Tigre/Tigre - Manual Tecnico 2025.pdf", tipo: "fabricante", url: "https://tigresite.s3.amazonaws.com/2025/08/manual_tigre_2025.pdf" },
     ppr:    { doc: "Amanco Wavin — Ficha Técnica PPR", arq: BIB + "Hidrossanitário/Amanco Wavin/Amanco Wavin - FT PPR.pdf", tipo: "fabricante", url: "https://mediahub.wavin.com/m/74fcd9fb35745739/original/FT-PPR.pdf" },
@@ -48,6 +49,18 @@
     fxfossa: { doc: "Fortlev — Catálogo Técnico Fossa Séptica (2024)", arq: BIB + "Tratamento/Fortlev/Fortlev - Manual Tecnico Fossa Septica 2024.pdf", tipo: "fabricante", url: "https://www.fortlev.com.br/wp-content/uploads/2024/08/manual_tecnico_fortlev_fossa-septica.pdf.pdf" },
     midea:  { doc: "Springer Midea — Manual de Instalação, Operação e Manutenção, Hi-Wall Inverter All Easy (09/20)", arq: BIB + "Climatização/Springer Midea/Midea - Manual Instalacao Hi-Wall All Easy Pro 12000.pdf", tipo: "fabricante" },
     elgin:  { doc: "Elgin — Manual de Instalação, Split High Wall HJFC/HJQC", arq: BIB + "Climatização/Elgin/Elgin - Manual Instalacao Split High Wall HJFC HJQC.pdf", tipo: "fabricante", url: "https://content.elgin.com.br/assets/arquivos/portal-apoio-novo/0A97E170674D8468DA7986CAE922C24C.pdf" },
+    /* fichas e manuais lidos no site do fabricante em 28/12/2026, página a página (pedido do Rogério: as propriedades e as instruções das peças vão para o manual) */
+    tgcat:  { doc: "Tigre — Catálogo Predial (2025)", arq: SITE, tipo: "fabricante", url: "https://tigresite.s3.amazonaws.com/2025%2F08%2FTG1.386-25-CATALOGO-PREDIAL-TC-2025_baixa-1.pdf" },
+    ftaf:   { doc: "Amanco Wavin — Ficha Técnica Água Fria Soldável, FTC000001 (out/2025)", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/1fdc60976edd69fd/original/FT-Soldavel-Agua-Fria.pdf" },
+    ftsn:   { doc: "Amanco Wavin — Ficha Técnica Esgoto Série Normal, FTC000021 (out/2024)", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/7995c83fae479437/original/FT-Esgoto-SN.pdf" },
+    ftsr:   { doc: "Amanco Wavin — Ficha Técnica Esgoto Série Reforçada, FTC000022 (abr/2025)", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/1eb846476e17e767/original/FT-Linha-Esgoto-SR.pdf" },
+    cpvcm:  { doc: "Amanco Wavin — Manual Técnico Super CPVC FlowGuard", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/4d00647b319c1299/original/Manual-CPVC.pdf" },
+    pprm:   { doc: "Amanco — Manual Técnico PPR", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/5d7238c1922f7082/original/Manual-Tecnico-PPR.pdf" },
+    mono:   { doc: "Amanco Wavin — Ficha Técnica Registro Monobloco", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/6a01c77492bd8384/original/FT-Registro-monobloco.pdf" },
+    amcg:   { doc: "Amanco Wavin — Ficha Técnica Caixa de Gordura e Inspeção, FTC000003 (ago/2024)", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/39134152730601d7/original/FT-Caixa-de-gordura-e-inspecao.pdf" },
+    amcs:   { doc: "Amanco Wavin — Ficha Técnica Caixas Sifonadas, Ralos e Grelhas", arq: SITE, tipo: "fabricante", url: "https://mediahub.wavin.com/m/36ff7bd81a3767d4/original/FT-Caixas-sifonadas-ralos-prolongador-grelhas-e-porta-grelhas.pdf" },
+    fxcat:  { doc: "Fortlev — Catálogo Técnico Caixa d'Água de Polietileno", arq: SITE, tipo: "fabricante", url: "https://api.aecweb.com.br/cls/catalogos/16555/25684/cat_caixa_agua_poliet.pdf" },
+    fxtq:   { doc: "Fortlev — Catálogo Técnico Tanque de Polietileno", arq: SITE, tipo: "fabricante", url: "https://api.aecweb.com.br/cls/catalogos/fortlev/cat_fortplus.pdf" },
     nbr5626: { doc: "ABNT NBR 5626:2020 — Sistemas prediais de água fria e água quente (2ª ed., 29.06.2020)", arq: "exemplar declarado comprado em 17/10/2026; falta o PDF com a marca de licença (transcrição de conferência em RA Brain)", tipo: "primária" },
     nbr8160: { doc: "ABNT NBR 8160:1999 — Sistemas prediais de esgoto sanitário: projeto e execução", arq: "texto conferido em 17/10/2026; exemplar próprio pendente (cópia não arquivada; transcrição de conferência em RA Brain)", tipo: "primária" },
     nbr13714: { doc: "ABNT NBR 13714:2000 — Sistemas de hidrantes e de mangotinhos para combate a incêndio", arq: "texto conferido em 17/10/2026; exemplar próprio pendente (cópia não arquivada; transcrição de conferência em RA Brain); vigência a conferir no catálogo ABNT", tipo: "primária" },
@@ -62,6 +75,19 @@
    * Estrutura: MANUAL[sistema] = { nome, montagem[], teste[], limpeza[], manutencao[], uso[] }
    *            MATERIAL[materialId] = { nome, itens[] }  — cuidados de instalação por material. */
   var N26 = "nbr5626", N81 = "nbr8160";
+  /* instruções de UMA peça que o manual do sistema já traz: a ficha da peça (js/hidmanualpecas.js) mostra as mesmas, com o mesmo texto. Escritas uma vez só. */
+  var COMUM = {
+    caixaLimpeza: Item("Limpeza do reservatório a cada 6 meses: esvaziar e limpar com pano e água para remover o limo; não usar escovas, objetos abrasivos nem produtos químicos, que deixam a parede áspera; manter filtro de entrada instalado no cavalete.", F("amcx", "30")),
+    caixaBase: Item("Local do reservatório ventilado, com no mínimo 60 cm em volta e acesso para inspeção e limpeza; base rígida, plana e nivelada, maior que o fundo; reservatório com as quatro tubulações — entrada, saída, extravasor (ladrão) e limpeza; tampa sempre fechada.", F("fxcx", "5, 7")),
+    caixaVistoria: Item("Reservatório, a cada 6 meses: adaptadores firmes e sem vazamento, com a borracha íntegra; torneira de boia fixa e ajustada; regulador de nível ligado e no nível correto; tampa firme, sem trincas.", F("amcx", "30")),
+    caixaIcar: Item("Não içar nem empurrar a caixa com água dentro; não apoiar sobre terreno desnivelado, arenoso, base gradeada ou diretamente no solo.", F("fxcx", "4")),
+    cisternaBase: Item("Cisterna: base de concreto armado de 10 cm, preenchimento em camadas de 25 cm e, depois de compactar, manter cheia de água por 24 h sem uso para estabilizar e verificar vazamentos; abertura de inspeção de no mínimo 90 cm.", F("fxcis", "4, 5")),
+    cisternaUso: Item("Água de chuva armazenada em cisterna só para fins não potáveis (limpeza de pisos, descarga, irrigação); pontos de consumo identificados como \"água não potável\"; sistema independente do de água potável, sem conexão cruzada; a cisterna não vai sob edificação nem com lençol freático ou tráfego de veículos sem o modelo estrutural.", F("fxcis", "3")),
+    esferaAneis: Item("Registro de esfera: trocar os anéis de vedação desrosqueando a porca de aperto, e nunca desmontar o registro com a rede cheia de água (a esfera é lançada para fora do corpo).", F("tigre", "97")),
+    caixasEsgoto: Item("Caixas de gordura e de inspeção: limpar sem ferramentas de aresta cortante e sem produtos químicos (reagem com o PVC); usar água, sabão neutro, pano, balde e esponja. A frequência da limpeza da caixa de gordura depende da gordura gerada — observar a caixa e ajustar.", F("tigre", "165, 166")),
+    sifonada: Item("Caixa sifonada: retirar a grelha, soltar a porca do antiespuma, lavá-lo em balde com água e reinstalar; no sifão copo, desrosquear o copo e lavar apenas com água, sem produto químico corrosivo.", F("tigre", "166")),
+    esgotoReparo: Item("Reparo de ponto localizado em tubo de esgoto já instalado: abrir só um trecho curto, cortar o trecho danificado e substituir por tubo igual, com duas luvas de correr e pasta lubrificante nos anéis (nunca direto na virola).", F("tigre", "165"))
+  };
 
   var MANUAL = {
     agua_fria: {
@@ -89,18 +115,18 @@
         Item("Reservatório: ensaiar cheio até o nível máximo por 72 h, sem vazamento nem extravasamento.", F(N26, "7.3.3"))
       ],
       limpeza: [
-        Item("Limpeza do reservatório a cada 6 meses: esvaziar e limpar com pano e água para remover o limo; não usar escovas, objetos abrasivos nem produtos químicos, que deixam a parede áspera; manter filtro de entrada instalado no cavalete.", F("amcx", "30")),
-        Item("Local do reservatório ventilado, com no mínimo 60 cm em volta e acesso para inspeção e limpeza; base rígida, plana e nivelada, maior que o fundo; reservatório com as quatro tubulações — entrada, saída, extravasor (ladrão) e limpeza; tampa sempre fechada.", F("fxcx", "5, 7")),
-        Item("Cisterna: base de concreto armado de 10 cm, preenchimento em camadas de 25 cm e, depois de compactar, manter cheia de água por 24 h sem uso para estabilizar e verificar vazamentos; abertura de inspeção de no mínimo 90 cm.", F("fxcis", "4, 5")),
+        COMUM.caixaLimpeza,
+        COMUM.caixaBase,
+        COMUM.cisternaBase,
         Item("Desinfecção e limpeza do reservatório (Anexo F, informativo), F.3.1: interromper a entrada; bloquear a saída no nível mínimo; esvaziar, inclusive a reserva de incêndio; esfregar sem sabão nem detergente; retirar a água da pré-limpeza sem mandá-la pela rede; reabastecer com a saída bloqueada; dosar cloro livre a 1,0 mg/L; molhar paredes e teto 3 vezes, a cada 30 min; esvaziar, enxaguar, limpar a tampa e coletar amostra de potabilidade.", F(N26, "F.3.1")),
         Item("Desinfecção da distribuição (F.3.2): escoar até a água sair cristalina; cloro livre de no mínimo 1 mg/L; repouso de no mínimo 2 h; escoar e coletar amostra nos pontos mais a jusante.", F(N26, "F.3.2")),
         Item("Desinfecção química da distribuição (F.3.3): cloro de no mínimo 20 mg/L em todo ponto, abrindo do mais próximo ao mais distante; repouso de no mínimo 2 h; escoar e reabastecer; repouso de 12 h; escoar 4 min por ponto; coletar amostra.", F(N26, "F.3.3")),
         Item("Desinfecção térmica (F.3.4): no mínimo 70 °C no ponto mais desfavorável, por 30 min em cada peça, depois coletar amostra. O produto químico segue a NBR 15784; a impermeabilização do reservatório, as NBR 9574 e 9575.", F(N26, "F.3.4"))
       ],
       manutencao: [
-        Item("Reservatório, a cada 6 meses: adaptadores firmes e sem vazamento, com a borracha íntegra; torneira de boia fixa e ajustada; regulador de nível ligado e no nível correto; tampa firme, sem trincas.", F("amcx", "30")),
+        COMUM.caixaVistoria,
         Item("Pesquisa de vazamento: ramal de entrada — fechar torneiras e ler o hidrômetro, nova leitura após 1 h; instalação alimentada pela caixa — vedar a boia, marcar o nível e conferir após 1 h; reservatório de edifício — marcar o nível com os registros de saída e limpeza fechados e conferir após 2 h; descarga — pó de café na bacia.", F("tigre", "96, 97")),
-        Item("Registro de esfera: trocar os anéis de vedação desrosqueando a porca de aperto, e nunca desmontar o registro com a rede cheia de água (a esfera é lançada para fora do corpo).", F("tigre", "97")),
+        COMUM.esferaAneis,
         Item("Reparo localizado em tubo já instalado (furo de prego ou de furadeira): luva de correr, sem desmontar a linha.", F("tigre", "95")),
         Item("Tabela 2 da NBR 5626:2020, periodicidade máxima e profissional — semestral, capacitado: limpeza de reservatórios e da distribuição, estanqueidade (reservatório, distribuição, registros e peças), funcionamento das peças, espaços de tubulação, limpeza de crivos e arejadores, deterioração e oxidação.", F(N26, "8, Tabela 2")),
         Item("Tabela 2 — semestral, qualificado: filtros; válvulas redutoras de pressão (VRP); bombas e pressurizadores. Semestral, habilitado: alívio e segurança à pressão. Semestral, capacitado: simultaneidade das VRP em estação e vasos e tanques de pressão. Anual, qualificado: proteção contra refluxo.", F(N26, "8, Tabela 2")),
@@ -111,7 +137,7 @@
         Item("Manter o reservatório sempre fechado para preservar a qualidade da água.", F("fxcx", "7")),
         Item("Na limpeza da parede interna da caixa d'água, não usar produtos químicos de limpeza, escovas duras ou abrasivos (a desinfecção com cloro é a do Anexo F, feita à parte).", F("amcx", "30", N26, "F.3.1")),
         Item("Consumo de aparelho maior que o previsto no projeto é responsabilidade do usuário (o memorial declara as vazões de projeto e as máximas nos pontos).", F(N26, "6.7.1.3")),
-        Item("Não içar nem empurrar a caixa com água dentro; não apoiar sobre terreno desnivelado, arenoso, base gradeada ou diretamente no solo.", F("fxcx", "4"))
+        COMUM.caixaIcar
       ]
     },
 
@@ -159,9 +185,9 @@
       ],
       limpeza: [],
       manutencao: [
-        Item("Caixas de gordura e de inspeção: limpar sem ferramentas de aresta cortante e sem produtos químicos (reagem com o PVC); usar água, sabão neutro, pano, balde e esponja. A frequência da limpeza da caixa de gordura depende da gordura gerada — observar a caixa e ajustar.", F("tigre", "165, 166")),
-        Item("Caixa sifonada: retirar a grelha, soltar a porca do antiespuma, lavá-lo em balde com água e reinstalar; no sifão copo, desrosquear o copo e lavar apenas com água, sem produto químico corrosivo.", F("tigre", "166")),
-        Item("Reparo de ponto localizado em tubo de esgoto já instalado: abrir só um trecho curto, cortar o trecho danificado e substituir por tubo igual, com duas luvas de correr e pasta lubrificante nos anéis (nunca direto na virola).", F("tigre", "165")),
+        COMUM.caixasEsgoto,
+        COMUM.sifonada,
+        COMUM.esgotoReparo,
         Item("Desobstrução (Anexo F): vara ou arame; bomba de borracha; haste flexível a partir de DN 75; martelo pneumático; raspagem a partir de DN 100; método químico somente com cuidado.", F(N81, "Anexo F")),
         Item("Usar equipamento de proteção individual na manutenção; seguir as inspeções periódicas com roteiro e registrar cada serviço na ficha de manutenção.", F(N81, "Anexo F")),
         Pend("Prazo (periodicidade) das inspeções do sistema de esgoto.", "sem prazo na norma (NBR 8160, 4.1.3 e F.4 recomendam inspeção periódica); definir no plano de manutenção (NBR 5674)")
@@ -191,7 +217,7 @@
         Item("Conferir o espaçamento dos suportes e reapertar os frouxos; conferir o prumo dos condutores aparentes.", F("tigre", "184"))
       ],
       uso: [
-        Item("Água de chuva armazenada em cisterna só para fins não potáveis (limpeza de pisos, descarga, irrigação); pontos de consumo identificados como \"água não potável\"; sistema independente do de água potável, sem conexão cruzada; a cisterna não vai sob edificação nem com lençol freático ou tráfego de veículos sem o modelo estrutural.", F("fxcis", "3"))
+        COMUM.cisternaUso
       ]
     },
 
@@ -310,29 +336,59 @@
     }
   };
 
-  /* cuidados de instalação POR MATERIAL (ids do js/biminst.js) */
+  /* o esgoto soldável e com anel monta igual nas duas séries; muda a ficha e a série reforçada não tem DN 200 na tabela da bolsa */
+  function juntasEsgoto(f, tem200) {
+    return [
+      Item("Junta soldável (sem o anel de borracha): cortar o tubo no esquadro e chanfrar a ponta; lixar a ponta e a bolsa; limpar com a solução preparadora; passar o adesivo na bolsa e depois na ponta; encaixar até o fundo, sem torcer, e tirar o excesso com um pano. Acima de DN 75, adesivo de PVC vermelho.", F(f, "3")),
+      Item("Depois da última junta soldada, aguardar 12 h para o teste; com o adesivo de grandes diâmetros, 24 h.", F(f, "3")),
+      Item("Junta com anel: limpar a ponta e a bolsa; marcar na ponta a profundidade da bolsa (DN 50, 46 mm; 75, 52 mm; 100, 59 mm; 150, 71 mm" + (tem200 ? "; 200, 83 mm" : "") + "); encaixar o anel na canaleta; passar a pasta lubrificante na ponta e na parte visível do anel; empurrar até o fundo e recuar 1 cm, que é a folga da dilatação.", F(f, "4")),
+      Item("Pasta lubrificante por junta: DN 50, 12 g; 75, 15 g; 100, 20 g; 150, 30 g" + (tem200 ? "; 200, 40 g" : "") + ".", F(f, "4")),
+      Item("Distância máxima entre abraçadeiras, na horizontal e na vertical: DN 40, 0,80 e 1,20 m; 50, 1,00 e 1,50 m; 75, 1,50 e 2,00 m; 100, 1,80 e 2,50 m; 150, 2,30 e 2,50 m; 200, 2,50 e 2,50 m. A abraçadeira fica no tubo, perto da bolsa e nunca sobre ela.", F(f, "5")),
+      Item("Tubo enterrado: fundo da vala firme, sem pedra nem entulho, com a declividade do projeto e berço de 15 cm de areia ou solo fino; vala 30 cm mais larga que o tubo; acima de 1,25 m de profundidade, escorar.", F(f, "5")),
+      Item("Terra sobre o tubo enterrado: 0,30 m dentro do lote; 0,60 m no passeio; 0,80 m com veículo leve; 1,20 m com tráfego pesado; 1,50 m sob ferrovia. Reaterro em camadas de 10 a 15 cm, sem pedra, compactando dos lados e não em cima do tubo. Não envolver o tubo direto em concreto.", F(f, f === "ftsn" ? "5, 6" : "6"))
+    ];
+  }
+
+  /* cuidados de instalação POR MATERIAL (ids do js/biminst.js). `itens` = montagem · `uso` = o que o proprietário precisa saber daquele tubo.
+   * `se: "rosca"` = só vale na peça com rosca (a ficha da peça filtra; o manual do sistema mostra sempre: todo sistema tem ponto roscado) */
   var MATERIAL = {
     pvc_soldavel: { nome: "PVC soldável (marrom)", itens: [
+      Item("Preparar a junta: lixar a ponta e a bolsa com lixa d'água nº 100, limpar com a solução preparadora, passar o adesivo, encaixar de uma vez e dar 1/4 de volta até a posição definitiva; tirar o excesso de adesivo.", F("tgcat", "10-11 (folha 6 do PDF)")),
       Item("Junta soldável com solução preparadora e adesivo plástico próprios; consumo por junta conforme o DN (tabela do fabricante); a partir de DN 60 nas linhas soldável e PBS, usar o adesivo CPVC (vermelho) no lugar do adesivo plástico comum.", F("tigre", "90, 91, 92")),
-      Item("Depois de soldar, aguardar a cura do adesivo antes de pressurizar; em caso de vazamento, refazer o trecho e aguardar novo período de cura.", F("tigre", "96")),
-      Pend("Tempo mínimo de cura do adesivo antes do teste.", "depende da ficha do adesivo (\"Adesivos\" do fabricante), que não está no acervo")
+      Item("Aguardar 12 h depois da última junta para o teste de pressão; com o adesivo de grandes diâmetros, 24 h. Vazou: refazer o trecho e aguardar novo período de cura.", F("tgcat", "10-11 (folha 6 do PDF)", "ftaf", "4", "tigre", "96")),
+      Item("Junta com rosca (adaptador, luva ou joelho com bucha de latão, registro): conferir se as duas roscas são do mesmo padrão, passar fita veda-rosca no sentido horário e apertar com as mãos, sem ferramenta. Nunca passar adesivo na rosca nem trava química, que trinca o plástico com o tempo.", F("ftaf", "4", "tgcat", "16-17 (folha 9 do PDF)"), "rosca"),
+      Item("Tubo aparente na vertical: um suporte a cada 2,0 m. Em toda mudança de direção, dois suportes, um antes e um depois, sem prender a conexão. A abraçadeira com borracha deixa o tubo trabalhar e segura o ruído.", F("ftaf", "4"))
+    ], uso: [
+      Item("Tubo furado: fechar o registro, cortar o trecho e tirar as rebarbas; cortar um pedaço de tubo do mesmo tamanho, pôr nele duas luvas de correr com pasta lubrificante, encaixar no lugar e deslizar as luvas até cobrir os dois cortes; abrir o registro e conferir se não vaza.", F("ftaf", "5"))
     ] },
     ppr: { nome: "PPR (polipropileno)", itens: [
       Item("Termofusão: limpar o termofusor com álcool; cortar o tubo perpendicularmente com a tesoura da bitola e eliminar as rebarbas; limpar ponta e bolsa; marcar no tubo a profundidade da bolsa; com o termofusor a 260 °C (leva 5 a 7 min para atingir), introduzir tubo e conexão ao mesmo tempo nos bocais, retirar juntos após o tempo da bitola e encaixar de imediato, dentro do intervalo de acoplamento.", F("ppr", "4, 5")),
       Item("Tempos por DN (aquecimento / intervalo / resfriamento): DN 20 — 5 s / 4 s / 2 min; 25 — 7 s / 4 s / 2 min; 32 — 8 s / 6 s / 4 min; 40 — 12 s / 6 s / 4 min; 50 — 18 s / 6 s / 4 min; 63 — 24 s / 8 s / 6 min; 75 — 30 s / 8 s / 6 min; 90 — 40 s / 8 s / 6 min; 110 — 50 s / 10 s / 8 min. Profundidade da bolsa: 15,0 · 16,5 · 18,5 · 21,0 · 24,0 · 28,0 · 31,5 · 36,0 · 42,0 mm, respectivamente.", F("ppr", "4, 5")),
       Item("A água pode ser liberada logo após a termofusão da última junta do trecho, sem tempo de cura. Circular água para tirar rebarbas e liberar lentamente para eliminar o ar antes do teste de pressão.", F("ppr", "5")),
-      Item("Junta roscável: fita veda-rosca no sentido horário; evitar travas químicas, que podem causar fissuras por tensão (stress cracking). Empilhar os tubos até 1,0 m, ao abrigo do sol e da chuva.", F("ppr", "5"))
+      Item("Junta roscável: fita veda-rosca no sentido horário; evitar travas químicas, que podem causar fissuras por tensão (stress cracking). Empilhar os tubos até 1,0 m, ao abrigo do sol e da chuva.", F("ppr", "5")),
+      Item("Tubo embutido: prender com massa forte de cimento de cura rápida nos joelhos, nos tês e a cada 50 cm, e depois fechar o rasgo (em parede fina, também com massa forte). Água quente e água fria no mesmo rasgo ficam afastadas pelo menos um diâmetro externo do tubo.", F("pprm", "56")),
+      Item("Distância máxima entre apoios na horizontal, com água a 20, 60 e 80 °C (tubo PN 20; o PN 25 admite distância igual ou maior): DN 20, 60, 45 e 40 cm; 25, 70, 50 e 40 cm; 32, 80, 60 e 50 cm; 40, 100, 70 e 60 cm; 50, 110, 80 e 70 cm; 63, 130, 95 e 80 cm; 75, 150, 100 e 90 cm; 90, 165, 120 e 100 cm; 110, 240, 175 e 120 cm.", F("pprm", "47, Tabela 23"))
+    ], uso: [
+      Item("Reparo em lugar de difícil acesso, com luva de eletrofusão: cortar o tubo no esquadro, limpar a luva, marcar a medida da bolsa nas pontas, encaixar e ligar o eletrofusor. Não mexer na junta por 5 min e esperar 2 h depois da última antes de pôr a rede sob pressão.", F("pprm", "37"))
     ] },
     cpvc: { nome: "CPVC", itens: [
       Item("Junta soldável: cortar o tubo perpendicularmente, remover rebarbas e fazer leve chanfro de aproximadamente 10° a 15°; limpar tubo e bolsa; marcar a profundidade da bolsa; conferir a interferência (a ponta deve ocupar de 1/3 a 2/3 do comprimento de soldagem).", F("cpvc", "4, 5")),
-      Item("DN 15 a 54: adesivo CPVC em camada uniforme na ponta do tubo e na bolsa (consumo médio por junta: DN 15 — 2,0 g; 22 — 3,0; 28 — 4,0; 35 — 4,5; 42 — 5,0; 54 — 5,5); encaixar até o fundo, dar 1/4 de volta e pressionar cerca de 30 s; limpar o excesso; deve ficar um cordão de solda completo — interrompido, refazer a junta. Conferir a validade do adesivo.", F("cpvc", "4, 5"))
+      Item("DN 15 a 54: adesivo CPVC em camada uniforme na ponta do tubo e na bolsa (consumo médio por junta: DN 15 — 2,0 g; 22 — 3,0; 28 — 4,0; 35 — 4,5; 42 — 5,0; 54 — 5,5); encaixar até o fundo, dar 1/4 de volta e pressionar cerca de 30 s; limpar o excesso; deve ficar um cordão de solda completo — interrompido, refazer a junta. Conferir a validade do adesivo.", F("cpvc", "4, 5")),
+      Item("Aguardar 24 h depois da última junta antes de pôr a rede sob pressão.", F("cpvcm", "28")),
+      Item("Linha Aquatherm, da Tigre: não lixar nem passar solução preparadora.", F("tgcat", "24-25 (folha 13 do PDF)")),
+      Item("Transição para peça metálica (registro, misturador, aquecedor): limpar as roscas, passar de 5 a 8 voltas de fita veda-rosca no sentido horário e apertar com a mão; não deixar sobra de fita na ponta, que atrapalha a passagem da água.", F("cpvcm", "29"), "rosca"),
+      Item("Distância máxima entre apoios na horizontal, com água a 20, 60 e 80 °C: DN 15, 1,2, 1,1 e 0,9 m; 22, 1,5, 1,2 e 0,9 m; 28, 1,7, 1,4 e 0,9 m; 35, 1,8, 1,5 e 1,2 m; 42, 2,0, 1,7 e 1,2 m; 54, 2,3, 2,0 e 1,2 m; 73, 2,4, 2,0 e 1,2 m; 89, 2,4, 2,1 e 1,2 m; 114, 2,7, 2,3 e 1,4 m. Na vertical, 2,0 m.", F("cpvcm", "33")),
+      Item("Só um dos apoios prende o tubo; os outros deixam o tubo correr com a dilatação. O registro tem apoio próprio.", F("cpvcm", "33"))
+    ], uso: [
+      Item("Montado e usado conforme o manual do fabricante, o CPVC não pede manutenção de rotina.", F("cpvcm", "30")),
+      Item("Tubo furado: fechar o registro, cortar o trecho no esquadro, tirar as rebarbas e limpar; pôr duas luvas de correr com pasta lubrificante no pedaço novo e deslizar as luvas sobre os dois cortes.", F("cpvcm", "30"))
     ] },
     pvc_esgoto: { nome: "PVC esgoto série normal", itens: [
       Item("Série normal: água de regime não contínuo até 45 °C; juntas elásticas com pasta lubrificante, soldáveis com solução limpadora e adesivo.", F("tigre", "135"))
-    ] },
+    ].concat(juntasEsgoto("ftsn", true)) },
     pvc_serie_r: { nome: "PVC série reforçada (R)", itens: [
       Item("Série reforçada: água de regime não contínuo até 75 °C; juntas elásticas com a ponta chanfrada e pasta lubrificante em ambas as extremidades.", F("tigre", "136"))
-    ] },
+    ].concat(juntasEsgoto("ftsr", false)) },
     cobre_frigorigeno: { nome: "Cobre para refrigeração", itens: [
       Item("Brasagem com nitrogênio; raio de dobra e espessura de parede conforme o manual do modelo; isolar cada linha separadamente (a linha frigorígena é sempre isolada).", F("midea", "17, 21"))
     ] }
@@ -377,6 +433,10 @@
     });
     return out;
   }
+
+  /* as peças da obra com a montagem e o uso de cada uma (js/hidmanualpecas.js, que só carrega quando o documento ou a ficha pede) */
+  function PECAS() { return dep("HidManualPecas", "hidmanualpecas.js"); }
+  function pecasDe(sis, opcoes) { var Q = PECAS(); return Q && opcoes ? Q.doSistema(sis, opcoes.pecas) : []; }
 
   /* ------------------------------------------------------------ HTML */
   var COR = { azul: "#00406A", falha: "#a3352b", cinza: "#555", areia: "#A89868" };
@@ -430,7 +490,8 @@
     opcoes = opcoes || {};
     var sis = presentes(resultado, opcoes), cx = { pend: [], fontes: {} }, avisos = [];
     var RS = resultado && resultado.sistemas ? resultado.sistemas : {}, ch = RS.incendio && RS.incendio.chuveiros;
-    var cond = { chuveiros: !!(ch && ch.exigido === true), hidrantes: !!(RS.incendio && RS.incendio.hidrantes && RS.incendio.hidrantes.exigido === true) };
+    var cond = { chuveiros: !!(ch && ch.exigido === true), hidrantes: !!(RS.incendio && RS.incendio.hidrantes && RS.incendio.hidrantes.exigido === true), rosca: true };
+    if (arr(opcoes.pecas).length && !PECAS()) avisos.push("as instruções por peça não carregaram (js/hidmanualpecas.js): o manual saiu só com as do sistema e do tubo");
     var conforme = !!(resultado && resultado.ok === true);
     if (!sis.length) return { ok: false, titulo: "Manual de execução e uso", html: "", sistemas: [], pendencias: [], fontes: [], avisos: ["sem sistema no resultado: não há manual a gerar"] };
     var obra = opcoes.obra || {}, doc = opcoes.documento || {}, resp = opcoes.responsavel || {};
@@ -459,11 +520,13 @@
             algum = true;
           });
           if (!algum) h += "<p><i>Sem material definido.</i></p>";
+          pecasDe(k, opcoes).forEach(function (p) { if (p.igualA || p.montagem.length) h += "<p><b>" + esc(p.nome) + "</b>" + (p.igualA ? ": montar como a peça “" + esc(p.igualA) + "”, acima." : "") + "</p>" + (p.igualA ? "" : listaHtml(p.montagem, cx, cond)); });
           return;
         }
         var itens = M[s[0]] || [];
         if (s[0] === "manutencao") itens = itens.concat(extraNormas(k, opcoes));
         if (s[0] === "teste" && k === "esgoto") itens = itens.concat(ensaiosEsgoto(opcoes));
+        if (s[0] === "uso") { materiaisDe(k, opcoes).forEach(function (m) { itens = itens.concat(arr((MATERIAL[m.material] || {}).uso)); }); pecasDe(k, opcoes).forEach(function (p) { itens = itens.concat(p.uso); }); }
         h += listaHtml(itens, cx, cond);
       });
       h += "</section>";
@@ -544,7 +607,7 @@
   function partes(resultado, opcoes) {
     opcoes = opcoes || {};
     var sis = presentes(resultado, opcoes), RS = resultado && resultado.sistemas ? resultado.sistemas : {}, ch = RS.incendio && RS.incendio.chuveiros;
-    var cond = { chuveiros: !!(ch && ch.exigido === true), hidrantes: !!(RS.incendio && RS.incendio.hidrantes && RS.incendio.hidrantes.exigido === true) };
+    var cond = { chuveiros: !!(ch && ch.exigido === true), hidrantes: !!(RS.incendio && RS.incendio.hidrantes && RS.incendio.hidrantes.exigido === true), rosca: true };
     function lista(itens0) { return arr(itens0).filter(function (i) { return !i.se || cond[i.se]; }).map(itemDados); }
     var out = sis.map(function (k) {
       var M = MANUAL[k];
@@ -556,14 +619,16 @@
       });
       var mats = materiaisDe(k, opcoes).map(function (m) {
         var B = MATERIAL[m.material];
-        return { sistema: m.sistema, material: m.material, nome: B ? B.nome : m.material, itens: B ? lista(B.itens) : [itemDados(Pend("Montagem do tubo " + m.material + ".", MATERIAL_SEM_FONTE))] };
+        return { sistema: m.sistema, material: m.material, nome: B ? B.nome : m.material, uso: lista(B && B.uso), itens: B ? lista(B.itens) : [itemDados(Pend("Montagem do tubo " + m.material + ".", MATERIAL_SEM_FONTE))] };
       });
-      return { chave: k, nome: M.nome, secoes: secoes, materiais: mats, ferramentas: lista(FERRAMENTAS[k]), proprietario: lista(PROPRIETARIO[k]) };
+      var pecas = pecasDe(k, opcoes).map(function (p) { return { id: p.id, nome: p.nome, itens: p.itens, igualA: p.igualA, montagem: lista(p.montagem), uso: lista(p.uso) }; });
+      return { chave: k, nome: M.nome, secoes: secoes, materiais: mats, pecas: pecas, ferramentas: lista(FERRAMENTAS[k]), proprietario: lista(PROPRIETARIO[k]) };
     });
-    return { sistemas: out, cond: cond, conforme: !!(resultado && resultado.ok === true) };
+    return { sistemas: out, cond: cond, conforme: !!(resultado && resultado.ok === true), semPecas: !!(arr(opcoes.pecas).length && !PECAS()) };
   }
 
-  var HidManual = { VERSAO: 1, gerar: gerar, html: html, partes: partes, presentes: presentes, FONTES: FONTES, MANUAL: MANUAL, MATERIAL: MATERIAL, FERRAMENTAS: FERRAMENTAS, PROPRIETARIO: PROPRIETARIO, ORDEM: ORDEM, SECOES: SEC };
+  var HidManual = { VERSAO: 1, gerar: gerar, html: html, partes: partes, presentes: presentes, FONTES: FONTES, MANUAL: MANUAL, MATERIAL: MATERIAL, FERRAMENTAS: FERRAMENTAS, PROPRIETARIO: PROPRIETARIO, COMUM: COMUM, MATERIAL_SEM_FONTE: MATERIAL_SEM_FONTE,
+                    Item: Item, Pend: Pend, F: F, itemDados: itemDados, ORDEM: ORDEM, SECOES: SEC };
   global.HidManual = HidManual;
   if (typeof module !== "undefined" && module.exports) module.exports = HidManual;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

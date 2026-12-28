@@ -9843,15 +9843,27 @@ return ROTULO[c] || txt(el && el.nome) || c.replace(/^IFC/, "") || "Sem classe";
 }
 function chaveMaterial(nome) { return "mat:" + norm(nome); }
 function chaveClasse(cl) { return "tipo:" + txt(cl).toUpperCase(); }
+function nomeAqui(el) { return /^edit:/.test(txt(el && el.uid)) ? txt(el.nome).replace(/\s*\([^()]*\)$/, "") : ""; }
+function nomeFamilia(el) { var f = el && el.familia; return f && typeof f === "object" ? (nomeAqui(el) || txt(f.famId)) : txt(f); }
+function nomePeca(el) { return txt(el && el.nomeIfc) || nomeFamilia(el) || rotuloTipo(el); }
 function chavePeca(el) {
-var f = txt(el && el.familia);
-if (f) return "fam:" + norm(f);
-var n = txt(el && el.nomeIfc).replace(/:\d+$/, "");
+var o = el && el.familia, f = o && typeof o === "object" ? txt(o.famId) + " " + txt(o.tipoId) : txt(o);
+if (txt(f)) return "fam:" + norm(f);
+var n = txt(el && el.nomeIfc).replace(/:\d+$/, "") || nomeAqui(el);
 if (n) return "nome:" + norm(n);
 return "peca:" + txt(el && el.tipo).toUpperCase();
 }
+function chaveDeTodas() { return "fam:" + norm(String({})); }
+function pesoAntigo(el, opts) {
+if (!/^edit:/.test(txt(el && el.uid))) return null;
+var pp = (opts && opts.pesosPeca) || {}, o = el.familia, daFam = !!(o && typeof o === "object"), k = daFam ? chaveDeTodas() : "peca:" + txt(el.tipo).toUpperCase(), a = pp[k], nova = pp[chavePeca(el)];
+if (!a || !(num(a.kg) > 0) || a.dispensado || k === chavePeca(el) || (nova && num(nova.kg) > 0)) return null;
+return { chave: k, kg: num(a.kg), ref: txt(a.ref), de: daFam ? "todas as famílias desenhadas aqui" : "todas as peças deste tipo" };
+}
+function confiraAntigo(a) { return a ? txt(a.kg).replace(".", ",") + " kg informados antes para " + a.de + " deixaram de valer: confira o desta" : ""; }
+function fraseAntigo(a) { return "o peso informado antes (" + txt(a.kg).replace(".", ",") + " kg) era um número só para " + a.de; }
 function rotuloPeca(el) {
-return txt(el && el.familia) || txt(el && el.nomeIfc).replace(/:\d+$/, "") || rotuloTipo(el);
+return nomeFamilia(el) || txt(el && el.nomeIfc).replace(/:\d+$/, "") || nomeAqui(el) || rotuloTipo(el);
 }
 function palavras(s) {
 var p = norm(s).replace(/[^a-z0-9]+/g, " ").trim();
@@ -9920,6 +9932,10 @@ if (!comF || !(soma > 0)) return { ok: false, motivo: "vários materiais sem pro
 var k = 0; gs.forEach(function (x) { k += x.kNm3 * num(x.f) / soma; });
 return { ok: true, kNm3: k, origem: "composto", ref: "média pelas frações do IFC: " + gs.map(function (x) { return x.nome + " " + Math.round(num(x.f) / soma * 100) + "%"; }).join(", "), materiais: gs, solo: solo };
 }
+function massaDoCatalogo(el, opts) {
+if (!opts || typeof opts.massaDe !== "function") return null;
+try { return opts.massaDe(el) || null; } catch (e) { return null; }
+}
 function pesoDe(el, opts) {
 var cl = classe(el);
 if (NAO_FISICO[cl]) return { ok: false, naoFisico: true, motivo: "não é peça física (" + rotuloTipo(el) + ")" };
@@ -9930,12 +9946,19 @@ var kg0 = num(q.massa);
 return { ok: true, kg: kg0, kN: kg0 * G / 1000, fonte: "ifc", massaFonte: txt(q.massaFonte), estimado: false, solo: soloCl,
 volume: num(q.volume) || null, volFonte: num(q.volume) > 0 ? "ifc" : "" };
 }
-if (SO_MASSA[cl]) {
-var pp = ((opts && opts.pesosPeca) || {})[chavePeca(el)];
+var doCat = massaDoCatalogo(el, opts);
+if (SO_MASSA[cl] || doCat) {
+var pp = doCat && doCat.porMetro ? null : ((opts && opts.pesosPeca) || {})[chavePeca(el)], ant = doCat && doCat.porMetro ? null : pesoAntigo(el, opts);
 if (pp && num(pp.kg) > 0) {
 var kg1 = num(pp.kg);
 return { ok: true, kg: kg1, kN: kg1 * G / 1000, fonte: "peca", refPeca: txt(pp.ref) || "informado pelo usuário", estimado: false, solo: false, porPeca: true };
 }
+if (doCat) {
+if (doCat.kg != null && num(doCat.kg) === 0) return { ok: false, naoFisico: true, motivo: txt(doCat.ref) || "sem peça" };
+if (num(doCat.kg) > 0) return { ok: true, kg: num(doCat.kg), kN: num(doCat.kg) * G / 1000, fonte: "catalogo", refPeca: txt(doCat.ref), estimado: false, solo: false, antigo: ant };
+return { ok: false, porPeca: !doCat.porMetro, antigo: ant, motivo: (txt(doCat.motivo) || "o catálogo carregado não traz o peso desta peça") + (ant ? "; " + fraseAntigo(ant) + ". Informe de novo o desta" : "") };
+}
+if (ant) return { ok: false, porPeca: true, antigo: ant, motivo: fraseAntigo(ant) + ". Informe de novo o desta (catálogo do fabricante)" };
 return { ok: false, porPeca: true, motivo: "equipamento/mobiliário: o volume modelado é o externo — informe o peso por peça (catálogo do fabricante)" };
 }
 var vol = num(q.volume), volFonte = vol > 0 ? "ifc" : "";
@@ -9976,7 +9999,7 @@ var mn = msR.length ? msR.map(function (m) { return txt(m.n); }).join(" + ") : "
 var km = "mat:" + norm(mn);
 (mats[km] = mats[km] || novoAcc(km, mn));
 somar(mats[km], el, p); mats[km].uids.push(el.uid);
-var fn = txt(el.familia) || "(sem família)", kf = "fam:" + norm(fn);
+var fn = nomeFamilia(el) || "(sem família)", kf = "fam:" + norm(fn);
 (fams[kf] = fams[kf] || novoAcc(kf, fn));
 somar(fams[kf], el, p); fams[kf].uids.push(el.uid);
 }
@@ -10006,10 +10029,10 @@ if (sel && !sel[it.el.uid]) return;
 var el = it.el, p = it.p;
 linhas.push({
 uid: el.uid, nome: txt(el.nomeIfc) || txt(el.descricao) || txt(el.nome) || classe(el), tipo: rotuloTipo(el), classe: classe(el),
-familia: txt(el.familia), material: matsDe(el, opts).map(function (m) { return txt(m.n); }).join(" + "),
+familia: nomeFamilia(el), material: matsDe(el, opts).map(function (m) { return txt(m.n); }).join(" + "),
 volume: p.volume || null, volFonte: p.volFonte || "", kNm3: p.gama ? p.gama.kNm3 : null, refGama: p.gama ? p.gama.ref : (p.refPeca || ""),
 kg: p.ok ? p.kg : null, kN: p.ok ? p.kN : null, pct: p.ok && !p.solo ? participacao(p.kN, base) : null,
-fonte: p.ok ? p.fonte : "", estimado: !!p.estimado, solo: !!p.solo, motivo: p.ok ? "" : p.motivo
+fonte: p.ok ? p.fonte : "", estimado: !!p.estimado, solo: !!p.solo, motivo: p.ok ? "" : p.motivo, confira: p.ok ? confiraAntigo(p.antigo) : ""
 });
 somar(selAcc, el, p);
 var rt = rotuloTipo(el), kt = "tipo:" + norm(rt);
@@ -10030,10 +10053,11 @@ function csv(rel) {
 var L = [];
 L.push(["Peça", "Tipo", "Família", "Material", "Volume (m³)", "Origem do volume", "Peso específico (kN/m³)", "Peso (kg)", "Peso (kN)", "Participação no peso próprio (%)", "Origem do peso", "Observação"].map(cel).join(";"));
 (rel.linhas || []).forEach(function (l) {
-var origem = l.fonte === "ifc" ? "massa do IFC" : l.fonte === "peca" ? "peso por peça informado" : l.fonte === "malha" ? "volume da malha (estimado) × peso específico" : l.fonte === "volume" ? "volume do IFC × peso específico" : "";
+var origem = l.fonte === "ifc" ? "massa do IFC" : l.fonte === "peca" ? "peso por peça informado" : l.fonte === "catalogo" ? "catálogo do fabricante ou norma" : l.fonte === "malha" ? "volume da malha (estimado) × peso específico" : l.fonte === "volume" ? "volume do IFC × peso específico" : "";
 var obs = l.motivo || (l.solo ? "solo/aterro — fora da participação" : "") || l.refGama;
+if (l.confira) obs = (obs ? obs + "; " : "") + l.confira;
 L.push([l.nome, l.tipo, l.familia, l.material, nbr(l.volume, 4), l.volFonte === "malha" ? "malha (estimado)" : l.volFonte === "ifc" ? "IFC" : "",
-nbr(l.kNm3, 2), nbr(l.kg, 1), nbr(l.kN, 3), nbr(l.pct, 2), origem, obs].map(cel).join(";"));
+nbr(l.kNm3, 2), nbr(l.kg, l.kg < 10 ? 3 : 1), nbr(l.kN, l.kN < 0.01 ? 5 : 3), nbr(l.pct, 2), origem, obs].map(cel).join(";"));
 });
 L.push("");
 L.push(["Por tipo", "Peças", "Com peso", "Peso (kg)", "Peso (kN)", "Participação (%)"].map(cel).join(";"));
@@ -10063,13 +10087,15 @@ var mats = {}, classes = {}, pecas = {}, ordem = [];
 var pp = (opts && opts.pesosPeca) || {};
 (elementos || []).forEach(function (el) {
 if (!el || NAO_FISICO[classe(el)]) return;
-if (SO_MASSA[classe(el)]) {
+var cat = massaDoCatalogo(el, opts);
+if (SO_MASSA[classe(el)] || cat) {
 if (num(el.qto && el.qto.massa) > 0) return;
+if (cat && (cat.porMetro || (cat.kg != null && num(cat.kg) === 0))) return;
 var kp = chavePeca(el);
 if (!pecas[kp]) {
 var u0 = pp[kp];
 pecas[kp] = { chave: kp, nome: rotuloPeca(el), n: 0, porPeca: true, classe: classe(el),
-gama: (u0 && num(u0.kg) > 0) ? { kg: num(u0.kg), origem: "usuario", ref: txt(u0.ref) || "informado pelo usuário" } : null };
+gama: (u0 && num(u0.kg) > 0) ? { kg: num(u0.kg), origem: "usuario", ref: txt(u0.ref) || "informado pelo usuário" } : (cat && num(cat.kg) > 0 ? { kg: num(cat.kg), origem: "catalogo", ref: txt(cat.ref) } : null), antigo: pesoAntigo(el, opts) };
 ordem.push(pecas[kp]);
 }
 pecas[kp].n++;
@@ -10096,7 +10122,7 @@ var u = dens[x.chave];
 x.gama = (u && num(u.kNm3) > 0) ? { kNm3: num(u.kNm3), origem: "usuario", ref: txt(u.ref) || "informado pelo usuário" } : null;
 } else x.gama = gamaDoMaterial({ n: x.nome, rho: x.rho }, opts);
 });
-return ordem.sort(function (a, b) { return (a.gama ? 1 : 0) - (b.gama ? 1 : 0) || b.n - a.n || a.nome.localeCompare(b.nome); });
+return ordem.sort(function (a, b) { return (b.antigo ? 1 : 0) - (a.antigo ? 1 : 0) || (a.gama ? 1 : 0) - (b.gama ? 1 : 0) || b.n - a.n || a.nome.localeCompare(b.nome); });
 }
 function alternar(uids, uid) {
 var l = (uids || []).slice(), i = l.indexOf(uid);
@@ -10106,7 +10132,7 @@ return l;
 }
 var BimPeso = {
 G: G, TABELA: TABELA, NAO_FISICO: NAO_FISICO,
-SO_MASSA: SO_MASSA, chavePeca: chavePeca,
+SO_MASSA: SO_MASSA, chavePeca: chavePeca, nomePeca: nomePeca, pesoAntigo: pesoAntigo, fraseAntigo: fraseAntigo, confiraAntigo: confiraAntigo,
 norm: norm, palavras: palavras, rotuloTipo: rotuloTipo, chaveMaterial: chaveMaterial, chaveClasse: chaveClasse,
 casarMaterial: casarMaterial, gamaMaterial: gamaDoMaterial, materiaisDe: matsDe, pesoEspecifico: pesoEspecifico, pesoDe: pesoDe, pesosDoModelo: pesosDoModelo,
 resumo: resumo, participacao: participacao, relatorio: relatorio, csv: csv,
@@ -169033,7 +169059,7 @@ var c = JSON.parse(JSON.stringify(f));
 if (!editavel) { c.id = "fam-" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); c.nome = f.nome + " (cópia)"; c._origem = "minha"; }
 if (!c._origem) c._origem = "minha";
 if (global.FamAutoria) { var quem = this._ctx && this._ctx.autor; if (!editavel) FamAutoria.aoDuplicar(c, f, quem); else if (!this.obter(c.id)) FamAutoria.carimbarNova(c, quem); }
-this._edit = { fam: c, tipoPrev: ((c.tipos || [])[0] || {}).id || "", novo: !editavel || !this.obter(c.id) };
+this._edit = { fam: c, tipoPrev: ((c.tipos || [])[0] || {}).id || "", novo: !editavel || !this.obter(c.id), base: f.id };
 this._modo = "editor";
 this.render();
 if (!editavel) toast("A família RA é a referência e não muda. Você está editando uma CÓPIA — salve para ela entrar na biblioteca.", "info");
@@ -169051,6 +169077,7 @@ h += '<details open class="fe-sec"><summary>Identidade</summary><div class="fe-g
 '<label>Hospedagem<select data-fv="hospedagem"><option value="livre"' + (f.hospedagem !== "parede" ? " selected" : "") + '>Livre (colocar no piso)</option><option value="parede"' + (f.hospedagem === "parede" ? " selected" : "") + ">Em parede (abre vão)</option></select></label>" +
 '<label class="fe-larga">Descrição<input data-fv="descricao" value="' + esc(f.descricao || "") + '"></label></div>' +
 (global.FamAutoria ? '<p class="fe-ajuda" data-fe="autoria">' + esc(FamAutoria.texto(FamAutoria.de(f))) + "</p>" : "") + "</details>";
+if (this._baseHidro(f)) h += '<details class="fe-sec"' + (ed.props ? " open" : "") + ' data-fe="det-props"><summary data-fe="props">Propriedades <small>física, química, peso, custo e cor</small></summary><div class="hfp" data-fe="props-miolo"></div></details>';
 h += '<details open class="fe-sec"><summary>Parâmetros <small>' + (f.parametros || []).length + '</small></summary><div class="fe-tab-env"><table class="fe-tab"><thead><tr><th>Nome</th><th>Tipo de dado</th><th>Escopo</th><th>Valor</th><th>Fórmula</th><th>Grupo</th><th></th></tr></thead><tbody>';
 (f.parametros || []).forEach(function (p, i) {
 h += '<tr data-pi="' + i + '"><td><input data-fp="nome" value="' + esc(p.nome) + '"></td><td><select data-fp="tipoDado">' + opt(Fm.TIPOS_DADO, p.tipoDado || "comprimento") + "</select></td>" +
@@ -169112,12 +169139,27 @@ this._el.innerHTML = h;
 this._ligarEditor();
 this._validarPrevia();
 },
+_baseHidro: function (f) {
+var H = global.HidFamilias; if (!H || !H.todas || !global.HidFichaPecaUI) return "";
+if (H.porId(f.id)) return f.id;
+if (this._edit && H.porId(this._edit.base)) return this._edit.base;
+var ids = {}, melhor = "", n = 0; (f.tipos || []).forEach(function (t) { ids[t.id] = 1; });
+H.todas().forEach(function (x) { var k = (x.tipos || []).filter(function (t) { return ids[t.id]; }).length; if (k > n) { n = k; melhor = x.id; } });
+return n > 1 || (n && (f.tipos || []).length === 1) ? melhor : "";
+},
+_mostrarProps: function () {
+var ed = this._edit, f = ed && ed.fam, el = this._el && this._el.querySelector("[data-fe=props-miolo]"); if (!el || !f) return;
+var id = this._baseHidro(f), tp = ed.tipoPrev, t = (f.tipos || []).filter(function (x) { return x.id === tp; })[0] || {}, P = global.HidPecas, self = this;
+HidFichaPecaUI.propriedades(el, { classe: "familia", famId: id, tipoId: tp, ficha: P ? P.familia(id) : null, valores: t.valores || {}, obj: {} }, function () { return self._edit === ed && ed.tipoPrev === tp; });
+},
 _ligarEditor: function () {
 var self = this, el = this._el, f = this._edit.fam;
+if (this._edit.props) this._mostrarProps();
 el.onclick = function (e) {
 var b = e.target.closest ? e.target.closest("[data-fe]") : null; if (!b) return;
 var k = b.getAttribute("data-fe");
 if (k === "voltar") { self._modo = "biblioteca"; self._edit = null; self.render(); return; }
+if (k === "props") { self._edit.props = !b.parentNode.open; if (self._edit.props) self._mostrarProps(); return; }
 if (k === "salvar") return self._salvarEditor();
 if (k === "exportar-ed") { var v = F().validar(f); if (!v.ok) { toast("Corrija antes de exportar: " + v.erros[0], "erro"); return; } self.exportar(f); return; }
 if (k === "colocar-ed") { if (self._salvarEditor(true)) self.colocar(f, self._edit.tipoPrev); return; }
@@ -169161,7 +169203,7 @@ if (k3 === "forma" || k3 === "plano" || k3 === "eixo" || k3 === "fechar") reRend
 } else if (t.hasAttribute("data-fa")) { f.abertura = f.abertura || {}; f.abertura[t.getAttribute("data-fa")] = t.value; }
 else if (t.hasAttribute("data-fq")) { f.quantitativo = f.quantitativo || {}; f.quantitativo[t.getAttribute("data-fq")] = t.value; }
 else if (t.hasAttribute("data-fsv")) { var sv = f.servicos[+t.closest("tr").getAttribute("data-svi")]; sv[t.getAttribute("data-fsv")] = t.getAttribute("data-fsv") === "codigo" ? t.value.trim() : t.value; }
-else if (t.getAttribute("data-fe") === "tipoPrev") self._edit.tipoPrev = t.value;
+else if (t.getAttribute("data-fe") === "tipoPrev") { self._edit.tipoPrev = t.value; if (self._edit.props) self._mostrarProps(); }
 if (reRender) self._renderEditor(); else self._validarPrevia();
 }
 el.onchange = function (e) { if (e.target && e.target.getAttribute) mudou(e.target, false); };

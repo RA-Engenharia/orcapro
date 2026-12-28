@@ -157,6 +157,9 @@
   function colunasDe(lista, cx) {
     return lista.map(function (q) { return { a: P3(q.x, q.y, q.z), b: P3(q.x, Math.max(q.y, Math.min(cx.S.y - 0.10, q.y + 0.60)), q.z), r: raio(q.dnCol || q.dn), sistema: "agua_fria", id: "coluna · " + q.trecho, alheio: true }; });   // hid:ok 60 cm: a altura do registro e do nó da coluna até o tronco; 10 cm abaixo da saída da caixa
   }
+  var FOLGA_CRUZA = 0.03;   // hid:ok 3 cm livres no cruzamento com a ventilação (o folgaCruzamento do js/hidcriterios.js)
+  var TOL_NO = 0.005;   // hid:ok 5 mm: duas pontas no mesmo nó
+  var PROVAS_CAIXA = 5;   // hid:ok lugares da caixa provados com o barrilete montado antes de ficar com o melhor
   var SOBE_LIGAR = 0.25, SOBE_LIGAR_MAX = 1;   // hid:ok passo e teto (m) da caixa proposta procurando a altura em que o barrilete cabe
   /* a caixa com a saída girada de `ang` em torno do centro (mesma cota e DN do conector): o furo da 2ª saída */
   function saidaGirada(cx, ang) {
@@ -2285,7 +2288,7 @@
     var pos = alvo ? centro(alvo) : cg;
     /* ⚠ 24/12/2026: a caixa caía EM CIMA da ventilação que sobe pelo mesmo ambiente (o tubo atravessava o reservatório). A posição anda o mínimo, dentro do ambiente,
        até livrar todo tubo de outro sistema que passa da cota do apoio dela; sem lugar livre, fica no centro e o critério acusa. */
-    var desviou = "", livreDe = null, andou = null, virada = "com a saída virada para as esperas";
+    var desviou = "", livreDe = null, andou = null, provas = [], montado = null, virada = "com a saída virada para as esperas";
     (function () {
       var Rc = num(esc.av.valores.Diametro, 0) / 2, apo = suporte(apoios(estado), { x: pos.x - Rc, z: pos.z }, { x: pos.x + Rc, z: pos.z }, Rc, Infinity, true);
       var yPe = apo > -Infinity ? apo : Math.max.apply(null, ESP.map(function (s) { return s.y; }));
@@ -2314,6 +2317,7 @@
     /* ⚠ A TOMADA NO PRUMO OU LONGE DAS COLUNAS (26/12/2026, tocos de 11 a 29 cm no auditor, cenários com aquecedor): o centro das esperas punha a descida da caixa a poucos
        centímetros da linha das colunas, e o barrilete saía com tê, toco e joelho para vencer essa diferença. A caixa anda o mínimo (até 60 cm, no mesmo cômodo e sem encostar em
        outro tubo) para a descida ficar alinhada com a coluna ou a 35 cm ou mais dela: o tronco segue reto e cada coluna sai dele com uma perna que se monta */
+    var pos0 = pos, rot0 = rot, texto0 = desviou, virada0 = virada, cabe0 = null;
     (function () {
       var op0 = { op: "familia", id: "caixa-prova", famId: "hid-caixa-dagua", tipoId: esc.t.id, x: r4(pos.x), y: 0, z: r4(pos.z), rotY: r4(rot), inst: {} }, cx0 = null;
       try { cx0 = caixas(BE.aplicar([op0]), avaliarFam)[0]; } catch (eCx) { cx0 = null; } if (!cx0 || !cx0.S) return;
@@ -2340,7 +2344,7 @@
         function nDe(dx, dz) { function em(a) { return { x: a.x + dx, z: a.z + dz }; } return conta(PC, em(A0)) + (A2.length ? Math.min(conta(PV, em(A2[0])), conta(PV, em(A2[1]))) : 0); }
         deltas("x").forEach(function (dx) { deltas("z").forEach(function (dz) {
           var q = { x: r4(pos.x + dx), z: r4(pos.z + dz) }, L = Math.sqrt(dx * dx + dz * dz); if (L > LIM + EPS) return;
-          var n = nDe(dx, dz); if (melhor && !(n < melhor.n || (n === melhor.n && L < melhor.L - EPS))) return;
+          var n = nDe(dx, dz); provas.push({ n: n, L: L, q: q, volta: volta }); if (melhor && !(n < melhor.n || (n === melhor.n && L < melhor.L - EPS))) return;
           if (L > EPS && ((livreDe && !livreDe(q, pos)) || !cabe(q, null))) return;
           melhor = { n: n, L: L, q: q, volta: volta };
         }); });
@@ -2349,7 +2353,9 @@
          que olha para as esperas; só quando ali não há lugar sem toco a caixa gira (girar não tira a base redonda do apoio) */
       var paraEsp = gira(braco, Math.PI / 2), lado = paraEsp.x * ux + paraEsp.z * uz >= 0 ? 1 : 3;   // hid:ok quartos de volta: 1 = +90°, 3 = -90°
       [0, lado, 4 - lado, 2].forEach(function (v) { if (!melhor || melhor.n) procurar(v); });   // hid:ok os quatro quartos de volta, do que olha para as esperas ao oposto
-      var antes = { de: pos, texto: desviou, cabe: cabe, rot: rot, virada: virada };
+      var antes = { de: pos, texto: desviou, cabe: cabe, rot: rot, virada: virada }; cabe0 = cabe;
+      /* os quartos que a busca nem precisou olhar também são lugares a provar com o barrilete montado (ver notaDo); `melhor` já está escolhido e não muda */
+      var escolhido = melhor; melhor = { n: -1, L: 0 }; [0, 1, 2, 3].forEach(function (v) { if (!provas.some(function (p) { return p.volta === v; })) procurar(v); }); melhor = escolhido;   // hid:ok os quatro quartos de volta
       if (melhor && melhor.volta) { rot += melhor.volta * Math.PI / 2; if (rot > Math.PI + EPS) rot -= 2 * Math.PI; virada = "com a saída num quarto de volta em que a descida fica no prumo ou afastada das colunas"; }   // hid:ok quarto de volta
       if (melhor && melhor.L > EPS) { andou = antes; pos = melhor.q; desviou += (desviou ? " e mais " : "; andou ") + f2(melhor.L) + " m para a descida ficar no prumo ou afastada das colunas"; }
     })();
@@ -2357,6 +2363,47 @@
     var Ap = apoios(estado), R0 = num(esc.av.valores.Diametro, 0) / 2, sup, yb, id, opF, subiu, yNivel; assentar();
     /* ⚠ a altura final só se sabe aqui: se nela a caixa que andou encosta em alguma coisa (a platibanda, a viga do telhado, a telha), fica o lugar de antes */
     if (andou && !andou.cabe(pos, opF.y)) { pos = andou.de; desviou = andou.texto; rot = andou.rot; virada = andou.virada; assentar(); }
+    /* ⚠ O LUGAR É PROVADO COM O BARRILETE MONTADO (28/12/2026, casa com aquecedor): a conta acima só olha a descida e as colunas. O barrilete de verdade ainda desvia de ventilação e
+       de viga, e um lugar que ela dava por limpo saía com um toco de 16 cm e a água a 5 cm da ventilação. Sobrou defeito, tenta os outros lugares da mesma busca e fica com o melhor */
+    (function () {
+      var nota = notaDo(montado); if (!nota) return;
+      var mel = { nota: nota, pos: pos, rot: rot, texto: desviou, virada: virada }, ini = { de: pos0, rot: rot0, texto: texto0 }, feitos = [mel];
+      var L = provas.sort(function (a, b) { return a.n - b.n || a.L - b.L; });
+      for (var i = 0, k = 0; i < L.length && k < PROVAS_CAIXA && mel.nota; i++) {
+        var c = L[i], rt = rot0 + c.volta * Math.PI / 2; if (rt > Math.PI + EPS) rt -= 2 * Math.PI;   // hid:ok quarto de volta
+        if (feitos.some(function (f) { return Math.hypot(f.pos.x - c.q.x, f.pos.z - c.q.z) < 0.05 && Math.abs(f.rot - rt) < EPS; })) continue;   // hid:ok 5 cm: o mesmo lugar
+        if (c.L > EPS && ((livreDe && !livreDe(c.q, pos0)) || !cabe0(c.q, null))) continue;
+        k++; pos = c.q; rot = rt; assentar(); if (c.L > EPS && !cabe0(pos, opF.y)) continue;
+        var nt = notaDo(montado), t = { nota: nt, pos: pos, rot: rot, texto: ini.texto + (c.L > EPS ? (ini.texto ? " e mais " : "; andou ") + f2(c.L) + " m para o barrilete montar sem peça curta e longe do esgoto" : ""), virada: c.volta ? "com a saída num quarto de volta em que a descida fica no prumo ou afastada das colunas" : virada0 };
+        feitos.push(t); if (nt < mel.nota) mel = t;
+      }
+      pos = mel.pos; rot = mel.rot; desviou = mel.texto; virada = mel.virada; if (!opF || opF.x !== r4(pos.x) || opF.z !== r4(pos.z) || opF.rotY !== r4(rot)) assentar();
+    })();
+    /* os defeitos do barrilete montado: espera sem ligar pesa mais que tudo; depois, perna curta (toco) e passagem a menos de 10 cm livres do esgoto ou da ventilação */
+    function notaDo(m) {
+      if (!m || !m.R || !m.R.ligadas) return Infinity;
+      var pre = "bar-" + id + "-", n = 0, est = BE.aplicar(m.todos.concat([{ op: "lote", id: "previa-nota", ops: m.R.ops }])), tr = arr(est.instalacoes && est.instalacoes.trechos);
+      var es = tr.filter(function (t) { return t.sistema === "esgoto" || t.sistema === "ventilacao"; });
+      /* a mesma conta do critério (interferencia.afastamento): 10 cm; a ventilação que só cruza a água (mais de 45°) pede a folga de cruzamento */
+      function minimo(t, v) {
+        var L = d3(t.p1, t.p2) * d3(v.p1, v.p2), c = L > EPS ? Math.abs((t.p2.x - t.p1.x) * (v.p2.x - v.p1.x) + (t.p2.y - t.p1.y) * (v.p2.y - v.p1.y) + (t.p2.z - t.p1.z) * (v.p2.z - v.p1.z)) / L : 1;
+        return v.sistema === "ventilacao" && c < Math.SQRT1_2 ? FOLGA_CRUZA : num(GEO_BAR.afastamento, 0.10);   // hid:ok afastamento água × esgoto/ventilação (m)
+      }
+      tr.forEach(function (t) {
+        var x = String(t.id); if (x.indexOf(pre) || !/^(barrilete|tomada|coluna)-/.test(x.slice(pre.length))) return;
+        if (!/^coluna/.test(x.slice(pre.length)) && d3(t.p1, t.p2) < GEO_BAR.tocoMin - 0.005) n++;   // hid:ok 5 mm: arredondamento do caimento
+        if (es.some(function (v) { return segSeg(t.p1, t.p2, v.p1, v.p2) - num(t.dn, 0) / 2000 - num(v.dn, 0) / 2000 < minimo(t, v) - 0.002; })) n++;   // hid:ok mm → m (raio); 2 mm de arredondamento
+      });
+      /* o vai e volta em planta (sai da linha até 60 cm, anda e volta para ela) são duas curvas a mais: vale meio toco, só desempata */
+      var pl = tr.filter(function (t) { return String(t.id).indexOf(pre + "barrilete-") === 0 && Math.hypot(t.p2.x - t.p1.x, t.p2.z - t.p1.z) > 0.05; });   // hid:ok 5 cm: trecho deitado
+      function sai(t, p) { var o = d3(t.p1, p) <= TOL_NO ? t.p2 : (d3(t.p2, p) <= TOL_NO ? t.p1 : null); if (!o) return null; var h = Math.hypot(o.x - p.x, o.z - p.z); return { x: (o.x - p.x) / h, z: (o.z - p.z) / h, L: h, p: o }; }
+      pl.forEach(function (y) {
+        pl.forEach(function (a) { if (a === y) return; var u = sai(a, y.p1); if (!u || u.L > 0.6) return;   // hid:ok 60 cm: desvio curto
+          pl.forEach(function (b) { if (b === y || b === a) return; var w = sai(b, y.p2); if (!w || Math.abs(w.L - u.L) > 0.05 || u.x * w.x + u.z * w.z < 0.99) return;   // hid:ok 5 cm e 8°: as duas pernas iguais e paralelas
+            if (pl.some(function (c) { return c !== a && c !== y && sai(c, u.p); }) || pl.some(function (c) { return c !== b && c !== y && sai(c, w.p); })) n += 0.5; }); });   // hid:ok meio toco
+      });
+      return n + Math.max(0, ESP.length - m.R.ligadas) * 100;   // hid:ok peso de ordenação: ligação perdida vale mais que qualquer toco
+    }
     function assentar() {
     sup = suporte(Ap, { x: pos.x - R0, z: pos.z }, { x: pos.x + R0, z: pos.z }, R0, Infinity, true);   /* N23: a CAIXA apoia em tudo o que está embaixo dela (a platibanda/terça pulada vale só para o tubo do barrilete) */
     var yTopEsp = Math.max.apply(null, ESP.map(function (s) { return s.y; }));
@@ -2388,6 +2435,7 @@
     for (var it = 0; it < GEO_BAR.iteracoesOferta; it++) {
       var todos = arr(e.ops).concat([{ op: "lote", id: "previa-oferta", ops: [opF] }]), est1 = BE.aplicar(todos);
       var R = montar({ estado: est1, avaliarFam: avaliarFam, ops: todos, parametros: e.parametros, caixa: id, pressao: true, oferta: false });
+      montado = { R: R, todos: todos };
       if (!it && !R.ligadas && subirAteLigar()) continue;
       var cxR = R.caixas.filter(function (c) { return c.id === id; })[0], d = 0;
       if (cxR && cxR.subir) d = cxR.subir;

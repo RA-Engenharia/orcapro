@@ -1702,9 +1702,15 @@
     Object.keys(cont).forEach(function (k) { var s = k.split("|")[0], mt = k.split("|")[1]; if (!out[s] || cont[k] > cont[s + "|" + out[s]]) out[s] = mt; });
     return out;
   }
+  /* o manual diz como montar e como usar cada peça da obra: esses textos são do grupo "hidficha", que só baixa quando pedem. Sem internet o manual sai sem eles e avisa */
+  function comInstrucoes(fn) {
+    var K = dep("Carregar");
+    if (dep("HidManualPecas") || !K || !K.grupo || !K.temGrupo || !K.temGrupo("hidficha")) { fn(); return; }
+    K.grupo("hidficha").then(fn, fn);
+  }
   function manual() {
     E.portaTrava = false;
-    if (!exigeResultado()) { E.portaTrava = portaDaTrava(function () { comIcones(ICONE_DOC, manual); }, "gerar o manual"); return null; }
+    if (!exigeResultado()) { E.portaTrava = portaDaTrava(function () { comInstrucoes(function () { comIcones(ICONE_DOC, manual); }); }, "gerar o manual"); return null; }
     var M = dep("HidManual");
     if (!M || !M.gerar) { E.msg = { k: "erro", t: "Manual: módulo não carregado (js/hidmanual.js)." }; redesenhar(); return null; }
     var em = dadosEmpresa(), g, comClima = !!(global.ClimCalcUI && ClimCalcUI.estado && ClimCalcUI.estado.resultado);
@@ -2099,7 +2105,7 @@
       else if (a === "tpl-aplicar") aplicarTemplate();
       else if (a === "tpl-baixar") baixarTemplate();
       else if (a === "tpl-desfazer") desfazerTemplate();
-      else if (a === "manual") comIcones(ICONE_DOC, manual);
+      else if (a === "manual") comInstrucoes(function () { comIcones(ICONE_DOC, manual); });
       else if (a === "inc-conf-add") {
         var er = confAdicionar(E.inc);
         if (er) { E.msg = { k: "aviso", t: er }; redesenhar(); return; }

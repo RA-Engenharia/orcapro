@@ -43,6 +43,19 @@
     return true;
   }
 
+  /* AS INSTRUÇÕES DE CADA PEÇA E OS PESOS são do grupo "hidficha" (só baixa quando alguém pede): o manual é um dos que pedem. Sem internet o documento sai do mesmo
+     jeito e diz, nas pendências, o que ficou de fora */
+  function fichas() {
+    var K = dep("Carregar");
+    return global.HidManualPecas || !K || !K.grupo || !K.temGrupo || !K.temGrupo("hidficha") ? Promise.resolve() : K.grupo("hidficha").then(function () {}, function () {});
+  }
+  /* quanto pesa o que está desenhado (js/hidpeso.js), pelo pavimento que segura */
+  function pesoAtual(C) {
+    var W = dep("HidPeso"), m = W && C.modeloAtual ? C.modeloAtual() : null, niv = []; if (!m) return null;
+    try { niv = (dep("BimEdit") && global.BimEdit.niveisAtuais && global.BimEdit.niveisAtuais()) || []; } catch (e) { niv = []; }
+    try { return W.modelo({ estado: m.estado, avaliarFam: m.avaliarFam, niveis: niv }); } catch (e2) { return null; }
+  }
+
   /* --------------------------------------------------------------- a entrada a partir do modelo e do cálculo atual */
   function montarEntrada(cfg) {
     var C = dep("HidCalcUI"), E = C ? C.estado : null;
@@ -53,7 +66,7 @@
     var em = C.dadosEmpresa ? C.dadosEmpresa() : { d: {}, obra: {}, logo: null }, CC = dep("ClimCalcUI");
     var clima = CC && CC.estado && CC.estado.resultado && Array.isArray(CC.estado.resultado.ambientes) ? CC.estado.resultado : null;
     var PC = dep("HidPecas");
-    var en = { resultado: R, clima: clima, pecas: C.listaMaterial() || [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {}, pranchas: [], arquivoPranchas: "projeto-hidrossanitario.pdf", portal: { url: cfg.portal } };
+    var en = { resultado: R, clima: clima, pecas: C.listaMaterial() || [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {}, pranchas: [], arquivoPranchas: "projeto-hidrossanitario.pdf", portal: { url: cfg.portal }, peso: pesoAtual(C) };
     var hist = lerHist(), revs = arr(hist.revisoes).filter(function (r) { return r.rev !== cfg.rev; }).concat([{ rev: cfg.rev, data: cfg.data, descricao: cfg.descricao || "Emissão", por: em.d.responsavel || "" }]);
     var op = { obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cidade: em.obra.cidade || "", proprietario: em.obra.clienteNome || "", contratante: em.obra.clienteNome || "" },
                responsavel: { nome: em.d.responsavel || "", titulo: em.d.titulo || "", crea: em.d.crea || "", empresa: em.d.nome || "", cnpj: em.d.cnpj || "" },
@@ -71,7 +84,7 @@
     if (ent.erro) return Promise.reject(new Error(ent.erro));
     var C = dep("HidCalcUI"), PC = dep("HidPecas"), arquivos = [], avisos = [];
     var versao = null, chaveHist = null, refeito = false, tentativa = cfg._tentativa || 0;
-    return new Promise(function (ok) { if (C.comIcones) C.comIcones(PC && PC.TAMANHOS ? PC.TAMANHOS[0] : null, ok); else ok(); }).then(function () {
+    return fichas().then(function () { return new Promise(function (ok) { if (C.comIcones) C.comIcones(PC && PC.TAMANHOS ? PC.TAMANHOS[0] : null, ok); else ok(); }); }).then(function () {
       /* a espera dos ícones pode ter deixado o modelo mudar: a entrada (cálculo + lista) é lida DE NOVO, numa versão só */
       ent = montarEntrada(cfg);
       if (ent.erro) throw new Error(ent.erro);

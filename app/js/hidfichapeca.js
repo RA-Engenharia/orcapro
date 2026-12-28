@@ -8,6 +8,7 @@
  *   alvo(estado, R, uid)                      → { classe: "conexao"|"acessorio"|"tubo"|"peca"|"familia", id, obj } ou null
  *   montar(estado, avaliarFam, R, uid, calc, velho)  → { titulo, subtitulo, classe, sistema, foto, ident[], medidas, coef[], projeto[], avisos[], origem } ou null
  *       R = BimInst.rede(estado); calc = o resultado do HidDimensionar (ou null: sem cálculo, a ficha DIZ que não há)
+ *       f.props = o que o js/hidprops.js precisa para a aba Propriedades (material, peso, custo, cor); ele só carrega quando a ficha abre
  *   html(f)                                   → o miolo da janela (js/hidfichapecaui.js põe a barra, os comandos e a janela)
  *
  * ⚠ A PERDA NO PROJETO é a da conexão DESTE nó: o js/hidaf.js soma a conexão ao trecho que SAI do nó (pDe). Procurar só pelo tipo no trecho
@@ -146,7 +147,8 @@
     var fc = fichaDe(a), ft = fotoDe(a, av), P = HP(), S = I && I.SISTEMAS ? I.SISTEMAS[o.sistema] : null, M = I && I.MATERIAIS ? I.MATERIAIS[o.material] : null;
     var nome = a.classe === "tubo" ? "Tubo" : (a.classe === "peca" ? ((I && I.PECAS && I.PECAS[o.peca]) || {}).nome || o.peca : (a.classe === "familia" ? (fc ? fc.identificacao.descricao : o.famId) : o.nome || o.tipo));
     var f = { uid: "edit:" + a.id, id: a.id, classe: a.classe, titulo: nome + (o.dn && a.classe !== "familia" ? " " + (a.classe === "peca" ? "" : "DN ") + dnTxt(o.dn, o.dn2) : ""), subtitulo: fc ? fc.identificacao.descricao : "",
-              sistema: S ? { id: o.sistema, nome: S.nome, cor: S.cor } : null, foto: null, figura: null, ident: [], medidas: null, coef: [], projeto: [], avisos: [], origem: null };
+              sistema: S ? { id: o.sistema, nome: S.nome, cor: S.cor } : null, foto: null, figura: null, ident: [], medidas: null, coef: [], projeto: [], avisos: [], origem: null,
+              props: { classe: a.classe, ficha: fc, foto: ft && ft.codigo ? { fabricante: ft.fabricante, codigo: ft.codigo } : null, obj: o, rede: R, valores: (av && av.valores) || {}, famId: o.famId || "", tipoId: o.tipoId || "" } };
     if (ft) {
       f.foto = { src: ft.foto, desenho: ft.desenho, titulo: ft.titulo };
       f.origem = { texto: HF().origem(ft), url: ft.url || "" };
@@ -182,7 +184,7 @@
 
   /* ------------------------------------------------------------- o miolo da janela */
   function linhas(l) { return l.map(function (x) { return "<tr><th>" + esc(x[0]) + "</th><td>" + esc(x[1]) + (x[2] ? "<small>" + esc(x[2]) + "</small>" : "") + "</td></tr>"; }).join(""); }
-  /* TRÊS ABAS (Ficha, Medidas, Configurações): tudo numa coluna só passava de duas telas de rolagem e as configurações ficavam no fim, onde ninguém ia */
+  /* AS ABAS (Ficha, Propriedades, Medidas, Configurações): tudo numa coluna só passava de duas telas de rolagem e as configurações ficavam no fim, onde ninguém ia */
   function html(f, op) {
     op = op || {};
     var fig = "", ficha = "", med = "", abas = [["ficha", "Ficha técnica"]];
@@ -204,11 +206,12 @@
         f.medidas.linhas.map(function (l) { return "<tr" + (l.atual ? ' class="atual" aria-current="true"' : "") + "><td>" + esc(dnTxt(l.dn)) + "</td>" + arr(l.valores).map(function (v) { return "<td>" + esc(v) + "</td>"; }).join("") + "<td>" + esc(l.codigo) + "</td></tr>"; }).join("") + "</tbody></table></div>" + origem;
     }
     if (arr(f.dados).length) ficha += "<h4>Dados do fabricante</h4><ul>" + f.dados.map(function (d) { return "<li>" + esc(d) + "</li>"; }).join("") + "</ul>";
+    if (op.props) abas.splice(1, 0, ["props", "Propriedades"]);
     if (op.config) abas.push(["config", "Configurações"]);
     var at = abas.some(function (a) { return a[0] === op.aba; }) ? op.aba : "ficha";
     function painel(id, miolo) { return '<div class="hfp-painel" role="tabpanel" data-hfp-painel="' + id + '"' + (id === at ? "" : " hidden") + ">" + miolo + "</div>"; }
     return '<div class="hfp" data-hfp="' + esc(f.id) + '"><div class="hfp-abas" role="tablist">' + abas.map(function (a) { return '<button type="button" role="tab" data-hfp-aba="' + a[0] + '" aria-selected="' + (a[0] === at) + '">' + a[1] + "</button>"; }).join("") + "</div>" +
-      painel("ficha", '<div class="hfp-2"><div class="hfp-fig">' + fig + origem + '</div><div class="hfp-dados">' + ficha + "</div></div>") + (med ? painel("medidas", med) : "") + (op.config ? painel("config", '<div class="hfp-cfg">' + op.config + "</div>") : "") + "</div>";
+      painel("ficha", '<div class="hfp-2"><div class="hfp-fig">' + fig + origem + '</div><div class="hfp-dados">' + ficha + "</div></div>") + (op.props ? painel("props", op.props) : "") + (med ? painel("medidas", med) : "") + (op.config ? painel("config", '<div class="hfp-cfg">' + op.config + "</div>") : "") + "</div>";
   }
 
   var API = { VERSAO: 1, alvo: alvo, montar: montar, html: html };

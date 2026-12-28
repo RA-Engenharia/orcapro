@@ -1006,6 +1006,18 @@
   <script src="js/hidtranspauto.js"></script>   <!-- CURVA DE TRANSPOSIÇÃO sozinha no cruzamento de dois tubos de água, e o Espaço que a troca de tubo e de lado (motor puro, 26/12/2026) -->
   <script src="js/hidcalcui.js"></script>
   </template>
+  <!-- PROPRIEDADES DAS PEÇAS DO HIDRO (28/12/2026): só baixa quando a ficha da peça ou da família abre (js/hidfichapecaui.js → propriedades) ou quando o painel Peso pede a carga das instalações (js/gestao.js → _pesoHid) -->
+  <template data-grupo="hidficha">
+  <script src="js/hidpropsdados.js"></script>   <!-- material, peso por código e massa do tubo, com fonte e página (GERADO por tools/gerar-hid-props.js) -->
+  <script src="js/hidpeso.js"></script>   <!-- quanto pesam as peças e as instalações, vazias e cheias de água (motor puro) -->
+  <script src="js/hidmanualpecas.js"></script>   <!-- como montar e como usar cada peça, com a folha do fabricante e a página (dados; ficha da peça e manual da obra) -->
+  <script src="js/hidprops.js"></script>   <!-- PROPRIEDADES: física, química, peso, custo, cor e luz da peça (motor puro) -->
+  </template>
+  <!-- PESO DA CARGA DO PEDIDO DE COMPRA (28/12/2026): só baixa quando um pedido com itens abre ou vai para o papel (js/gestao.js → _comPesoDaCarga) -->
+  <template data-grupo="pesocarga">
+  <script src="js/pesocargadados.js"></script>   <!-- peso das peças, dos tubos e dos materiais, com a fonte (GERADO por tools/gerar-pesocarga.js) -->
+  <script src="js/pesocarga.js"></script>   <!-- quanto pesa e quanto ocupa cada item, em kg e kN (motor puro) -->
+  </template>
   <template data-grupo="nucleo">
   <script src="js/lastplanner.js"></script>
   <script src="js/fotos.js"></script>

@@ -1382,12 +1382,32 @@
         });
         return melhor;
       }
+      /* ⚠ A ÁGUA ENCOSTADA NA DESCIDA DA MÁQUINA (28/12/2026, área de serviço com aquecedor): a descida vem com o kit e a busca do ramal só conhece os tubos dela; a água passava a 1 cm.
+         Não é cruzamento (o de cima não pega), mas ali não cabe a abraçadeira. Refaz uma vez com a descida como volume proibido; fica se afasta, sem pendência nova e sem monte de joelho */
+      function coladosDe(R) {
+        var HRc = dep("HidRota"); if (!HRc && typeof require === "function") { try { HRc = require("./hidrota.js"); } catch (eHr) { HRc = null; } }
+        var ag = [], out = {}; if (!HRc || !HRc._int || !R || !R.ok) return [];
+        (function ach(L) { arr(L).forEach(function (o) { if (!o) return; if (o.op === "lote") ach(o.ops); else if (o.op === "trecho" && o.p1 && o.p2 && /^agua/.test(String(o.sistema))) ag.push(o); }); })(R.ops);
+        var prox = {}; ag.forEach(function (o) { prox[String(o.id)] = 1; });
+        arr(est2.instalacoes && est2.instalacoes.trechos).forEach(function (t) {
+          if (!t || !t.p1 || !t.p2 || t.sistema !== "esgoto" || prox[String(t.id)] || String(t.id).indexOf(String(R.ambiente && R.ambiente.id) + "-") === 0) return;
+          if (ag.some(function (o) { return HRc._int.segSeg3(o.p1, o.p2, t.p1, t.p2) - num0(o.dn) / 2000 - num0(t.dn) / 2000 < 0.03 - 1e-6; })) out[String(t.id)] = 1;   // hid:ok DN em mm para raio em m; 3 cm: o mínimo de montagem do auditor
+        });
+        return Object.keys(out);
+      }
+      function afastarDaDescida(R, seed) {
+        var ch = coladosDe(R); if (!ch.length) return R;
+        var nT = function (X) { return arr(X.ops).filter(function (o) { return o && o.op === "trecho"; }).length; }, pD = {}; Object.keys(par).forEach(function (k) { pD[k] = par[k]; }); pD.desviarTubos = arr(par.desviarTubos).concat(ch);
+        var R2 = null; try { R2 = A.ligar({ estado: est2, avaliarFam: c.avaliarFam, ops: todos, famInst: seed, parametros: pD }); } catch (eAf) { R2 = null; }
+        if (!R2 || !R2.ok || arr(R2.pendencias).length > arr(R.pendencias).length || nT(R2) > nT(R) + 4) return R;   // hid:ok até 4 tubos a mais
+        return coladosDe(R2).length < ch.length && choquesDe(R2).length <= choquesDe(R).length ? R2 : R;
+      }
       function passoSeed(seed) {
         var M = A.membros(est2, c.avaliarFam, todos, seed, null); if (!M || feitos[M.id]) return; feitos[M.id] = 1;
         /* a pergunta da edição à mão já foi feita no (a0), uma vez por cômodo: "manter" deixa o cômodo como está */
         if (LA.mantidos[M.id] || arr(M.fams).some(function (f) { return LA.mantidosAp[String(f.id)]; })) return;
         var R = A.ligar({ estado: est2, avaliarFam: c.avaliarFam, ops: todos, famInst: seed, parametros: par });
-        R = desviarDosVizinhos(R, seed);
+        R = afastarDaDescida(desviarDosVizinhos(R, seed), seed);
         R._seed = seed;
         ambs.push(R);
         if (R.rota) { nOp = Math.max(nOp, R.rota.opcoes || 1); iOp = Math.max(iOp, R.rota.indice || 0); }

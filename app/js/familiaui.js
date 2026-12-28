@@ -377,7 +377,7 @@
       if (!editavel) { c.id = "fam-" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); c.nome = f.nome + " (cópia)"; c._origem = "minha"; }
       if (!c._origem) c._origem = "minha";
       if (global.FamAutoria) { var quem = this._ctx && this._ctx.autor; if (!editavel) FamAutoria.aoDuplicar(c, f, quem); else if (!this.obter(c.id)) FamAutoria.carimbarNova(c, quem); }
-      this._edit = { fam: c, tipoPrev: ((c.tipos || [])[0] || {}).id || "", novo: !editavel || !this.obter(c.id) };
+      this._edit = { fam: c, tipoPrev: ((c.tipos || [])[0] || {}).id || "", novo: !editavel || !this.obter(c.id), base: f.id };
       this._modo = "editor";
       this.render();
       if (!editavel) toast("A família RA é a referência e não muda. Você está editando uma CÓPIA — salve para ela entrar na biblioteca.", "info");
@@ -396,6 +396,8 @@
         '<label>Hospedagem<select data-fv="hospedagem"><option value="livre"' + (f.hospedagem !== "parede" ? " selected" : "") + '>Livre (colocar no piso)</option><option value="parede"' + (f.hospedagem === "parede" ? " selected" : "") + ">Em parede (abre vão)</option></select></label>" +
         '<label class="fe-larga">Descrição<input data-fv="descricao" value="' + esc(f.descricao || "") + '"></label></div>' +
         (global.FamAutoria ? '<p class="fe-ajuda" data-fe="autoria">' + esc(FamAutoria.texto(FamAutoria.de(f))) + "</p>" : "") + "</details>";
+      /* propriedades físicas, químicas, peso, custo e cor (hidrossanitário): os dados só baixam quando a pessoa abre esta parte */
+      if (this._baseHidro(f)) h += '<details class="fe-sec"' + (ed.props ? " open" : "") + ' data-fe="det-props"><summary data-fe="props">Propriedades <small>física, química, peso, custo e cor</small></summary><div class="hfp" data-fe="props-miolo"></div></details>';
       /* parâmetros */
       h += '<details open class="fe-sec"><summary>Parâmetros <small>' + (f.parametros || []).length + '</small></summary><div class="fe-tab-env"><table class="fe-tab"><thead><tr><th>Nome</th><th>Tipo de dado</th><th>Escopo</th><th>Valor</th><th>Fórmula</th><th>Grupo</th><th></th></tr></thead><tbody>';
       (f.parametros || []).forEach(function (p, i) {
@@ -462,12 +464,29 @@
       this._ligarEditor();
       this._validarPrevia();
     },
+    /* a família do hidro de onde esta veio: ela mesma, a que foi copiada agora ou, na cópia salva, a que tem MAIS tipos de catálogo em comum
+       (um tipo só não basta: "t-generico" existe em várias, e a bomba saía com o material da pia) */
+    _baseHidro: function (f) {
+      var H = global.HidFamilias; if (!H || !H.todas || !global.HidFichaPecaUI) return "";
+      if (H.porId(f.id)) return f.id;
+      if (this._edit && H.porId(this._edit.base)) return this._edit.base;
+      var ids = {}, melhor = "", n = 0; (f.tipos || []).forEach(function (t) { ids[t.id] = 1; });
+      H.todas().forEach(function (x) { var k = (x.tipos || []).filter(function (t) { return ids[t.id]; }).length; if (k > n) { n = k; melhor = x.id; } });
+      return n > 1 || (n && (f.tipos || []).length === 1) ? melhor : "";
+    },
+    _mostrarProps: function () {
+      var ed = this._edit, f = ed && ed.fam, el = this._el && this._el.querySelector("[data-fe=props-miolo]"); if (!el || !f) return;
+      var id = this._baseHidro(f), tp = ed.tipoPrev, t = (f.tipos || []).filter(function (x) { return x.id === tp; })[0] || {}, P = global.HidPecas, self = this;
+      HidFichaPecaUI.propriedades(el, { classe: "familia", famId: id, tipoId: tp, ficha: P ? P.familia(id) : null, valores: t.valores || {}, obj: {} }, function () { return self._edit === ed && ed.tipoPrev === tp; });
+    },
     _ligarEditor: function () {
       var self = this, el = this._el, f = this._edit.fam;
+      if (this._edit.props) this._mostrarProps();
       el.onclick = function (e) {
         var b = e.target.closest ? e.target.closest("[data-fe]") : null; if (!b) return;
         var k = b.getAttribute("data-fe");
         if (k === "voltar") { self._modo = "biblioteca"; self._edit = null; self.render(); return; }
+        if (k === "props") { self._edit.props = !b.parentNode.open; if (self._edit.props) self._mostrarProps(); return; }   /* o clique vem antes de o <details> virar: fechado agora = vai abrir */
         if (k === "salvar") return self._salvarEditor();
         if (k === "exportar-ed") { var v = F().validar(f); if (!v.ok) { toast("Corrija antes de exportar: " + v.erros[0], "erro"); return; } self.exportar(f); return; }
         if (k === "colocar-ed") { if (self._salvarEditor(true)) self.colocar(f, self._edit.tipoPrev); return; }
@@ -511,7 +530,7 @@
         } else if (t.hasAttribute("data-fa")) { f.abertura = f.abertura || {}; f.abertura[t.getAttribute("data-fa")] = t.value; }
         else if (t.hasAttribute("data-fq")) { f.quantitativo = f.quantitativo || {}; f.quantitativo[t.getAttribute("data-fq")] = t.value; }
         else if (t.hasAttribute("data-fsv")) { var sv = f.servicos[+t.closest("tr").getAttribute("data-svi")]; sv[t.getAttribute("data-fsv")] = t.getAttribute("data-fsv") === "codigo" ? t.value.trim() : t.value; }
-        else if (t.getAttribute("data-fe") === "tipoPrev") self._edit.tipoPrev = t.value;
+        else if (t.getAttribute("data-fe") === "tipoPrev") { self._edit.tipoPrev = t.value; if (self._edit.props) self._mostrarProps(); }
         if (reRender) self._renderEditor(); else self._validarPrevia();
       }
       el.onchange = function (e) { if (e.target && e.target.getAttribute) mudou(e.target, false); };

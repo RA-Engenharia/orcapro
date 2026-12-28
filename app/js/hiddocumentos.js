@@ -8,7 +8,7 @@
  *   HidDocumentos.gerar(entrada, opcoes) → { ok, memorial, descritivo, manual, pendencias, links, avisos }
  *     entrada  { resultado (HidDimensionar.calcular), clima (ClimDimensionar.calcular | null),
  *                pecas (HidPecas.listaMaterial), icones { nome: data URL }, pranchas [{ id, numero, titulo }],
- *                arquivoPranchas ("projeto-hidrossanitario.pdf"), portal { url } }
+ *                arquivoPranchas ("projeto-hidrossanitario.pdf"), portal { url }, peso (HidPeso.modelo do desenho | null) }
  *     opcoes   obra, responsavel, documento { numero, revisao, data }, revisoes, empresa, logos, local,
  *              contratanteAssinatura, links (registro conferido; padrão: global HidDocLinks)
  *   cada documento: { ok, titulo, html, nome (arquivo sem extensão), secoes, pendencias, links }
@@ -260,7 +260,7 @@
     var portal = txt(obj(en.portal).url).trim();
     return { r: r, k: k, op: op, ob: ob, rp: rp, num: txt(dc.numero), rev: dc.revisao || "R00", data: dataTxt(dc.data), revs: revs, obraNome: ob.nome ? txt(ob.nome) : "[OBRA]",
              sis: presentes, extras: objs(en.secoesExtras), pecas: objs(en.pecas), icones: obj(en.icones), pranchas: objs(en.pranchas), arqPranchas: txt(en.arquivoPranchas) || "projeto-hidrossanitario.pdf",
-             nomesAmb: obj(en.nomesAmbientes),
+             nomesAmb: obj(en.nomesAmbientes), peso: en.peso && en.peso.total ? en.peso : null,   /* HidPeso.modelo do desenho atual */
              portal: /^https:\/\/\S+$/i.test(portal) ? portal : "", sit: situacao(r, k), HM: HM, PC: dep("HidPecas", "./hidpecas.js"), CAT: dep("HidCatalogo", "./hidcatalogo.js") };
   }
   function nomeSis(k) { return NOME_SIS[k] || k; }
@@ -539,10 +539,57 @@
     return D.tab(legenda, ["Etapa", "Item verificado", "Conforme", "Responsável (nome e assinatura)", "Data"], linhas, { classe: "chk compacta" });
   }
   function primeiraFrase(s) { var t = txt(s); var i = t.search(/[.;:](\s|$)/); return (i > 0 && i < 170 ? t.slice(0, i) : t.slice(0, 170)).replace(/\s+$/, ""); }   // hid:ok texto/código de caractere e corte de frase (apresentação)
+  /* quais são, na obra, as peças de que o texto fala (até 4 nomes; o resto conta) */
+  function naObra(p, linha) {
+    var n = p.itens.length, t = n ? p.itens.slice(0, 4).join("; ") + (n > 4 ? " e mais " + (n - 4) : "") : "";   // hid:ok quantos nomes cabem na linha
+    return !t ? "" : linha ? '<p class="nota">Nesta obra: ' + esc(t) + ".</p>" : ' <span class="nota">(nesta obra: ' + esc(t) + ")</span>";
+  }
+  /* uma linha de tabela dentro da célula: a mesma resposta em todas as temperaturas é dita uma vez só */
+  function linhaTab(l, cab) {
+    var v = l.slice(1), iguais = v.every(function (x) { return x === v[0]; });   // hid:ok a 1ª coluna é o nome da linha
+    if (!cab) return esc(l[0]) + ": " + v.map(esc).join(", ");
+    return esc(l[0]) + ": " + (iguais ? esc(v[0]) + " a " + cab.slice(1).map(esc).join(" e a ") : v.map(function (x, j) { return esc(x) + " a " + esc(cab[j + 1]); }).join(", "));   // hid:ok a 1ª coluna é o nome da linha
+  }
+  /* AS PROPRIEDADES DO QUE FOI INSTALADO (pedido do Rogério, 28/12/2026: "pode ir para o manual do proprietário"). São as da ficha da peça (js/hidprops.js), do tubo
+     de cada linha que a obra usa, com documento e página. Sem custo e sem a cor do modelo: isso é do orçamento e do 3D. O que não tem fonte fica escrito como falta. */
+  function materiaisInstalados(c, D) {
+    var HP = dep("HidProps", "./hidprops.js"), vis = {}, h = "";
+    var tubos = c.pecas.filter(function (l) { var m = /^tb\.([a-z_]+)\.(\d+)/.exec(txt(l.ficha)); if (!m || vis[m[1]]) return false; vis[m[1]] = m[2]; return true; });
+    if (!tubos.length) return "";
+    if (!HP) { D.pendencia("Propriedades dos materiais instalados", "o módulo js/hidprops.js não carregou: gere o manual de novo com a internet ligada"); return ""; }
+    Object.keys(vis).forEach(function (mat) {
+      var r = HP.de({ classe: "tubo", ficha: c.PC ? c.PC.ficha("tb." + mat + "." + vis[mat]) : null, obj: { material: mat, dn: Number(vis[mat]) } }), ls = [], nome = tubos.filter(function (l) { return l.ficha.indexOf("tb." + mat + ".") === 0; })[0].material;
+      arr(r && r.grupos).forEach(function (g) {
+        if (g.id === "pc") return;
+        g.itens.forEach(function (i) {
+          if (/^(Cor no modelo|Visibilidade)$/.test(i.rotulo)) return;
+          var v = i.tabela ? i.tabela.map(function (l) { return linhaTab(l, i.cab); }).join("<br>") : esc(i.texto);
+          ls.push(trw([td(esc(i.rotulo)), td("<b>" + v + "</b>" + (i.obs ? '<br><span class="nota">' + esc(i.obs) + "</span>" : "")), td(arr(i.refs).filter(function (f) { return f && f[0]; }).map(function (f) { return (f[2] ? D.L.ext(f[2], f[0], "propriedade: " + nome) : esc(f[0])) + (f[1] ? ", " + esc(f[1]).replace(/ /g, "&nbsp;") : ""); }).join("<br>") || "—")]));
+        });
+      });
+      if (ls.length) h += D.tab("Propriedades — " + esc(nome), ["Propriedade", "Valor", "Fonte"], ls, { classe: "compacta" });
+      var fa = arr(r && r.faltam).filter(function (f) { return !/^(Peso|Custo|Montagem|Uso)/.test(f.rotulo); });
+      if (fa.length) h += '<p class="nota">Ainda sem fonte: ' + fa.map(function (f) { return esc(f.rotulo.toLowerCase()) + " (" + esc(f.motivo) + ")"; }).join("; ") + ".</p>";
+    });
+    return h ? "<h3>@@N@@.1 Materiais dos tubos e das conexões</h3><p>Valores do fabricante ou da norma do produto, com a página. Servem para escolher produto de limpeza e tinta, conferir a temperatura da água e comprar peça de reposição do mesmo material.</p>" + h : "";
+  }
+  /* QUANTO PESA o que foi instalado (js/hidpeso.js): quem mora e quem reforma precisa saber o que a laje já carrega. kg e kN juntos. */
+  function pesoInstalado(c, D) {
+    var W = dep("HidPeso", "./hidpeso.js"), m = c.peso;
+    if (!m || !W || !m.total || !m.total.n) return "";
+    var L = W.linhas(m), h = "<h3>@@N@@.2 Peso das instalações</h3><p>As instalações pesam <b>" + W.peso(m.total.vazio + m.total.agua) + "</b> cheias de água e " + W.peso(m.total.vazio) + " vazias. " +
+      (m.faltam.length ? "O peso real é maior: " + (m.total.n - m.total.comPeso) + " de " + m.total.n + " peças estão sem peso no catálogo e ficaram fora da soma." : "Todas as " + m.total.n + " peças estão na soma.") + "</p>";
+    function quadro(tit, g, cab) { return D.tab(tit, [cab, { t: "Tubo", c: "n" }, { t: "Vazio", c: "n" }, { t: "Cheio de água", c: "n" }], L.filter(function (l) { return l[0] === g; }).map(function (l) { return trw([td(esc(l[1])), td(l[2] ? br(l[2], 1) + " m" : "—", "n"), td(l[4] > 0 ? W.peso(l[3]) : "sem dado", "n"), td(l[4] > 0 ? W.peso(l[4]) : "sem dado", "n")]); }), { classe: "compacta" }); }   // hid:ok posição da coluna em HidPeso.linhas e casa decimal
+    h += quadro("Peso por pavimento que segura", "Pavimento", "Pavimento") + quadro("Peso por sistema", "Sistema", "Sistema");
+    if (m.reservatorios.length) h += D.tab("Reservatórios cheios (carga concentrada)", ["Reservatório", "Pavimento", { t: "Vazio", c: "n" }, { t: "Cheio de água", c: "n" }, { t: "Na base", c: "n" }],
+      m.reservatorios.map(function (r) { var ch = r.agua + (r.vazio || 0); return trw([td(esc(r.nome)), td(esc(r.nivel)), td(r.vazio == null ? "sem dado" : W.peso(r.vazio), "n"), td(W.peso(ch), "n"), td(r.base_m2 ? br(ch / r.base_m2, 0) + " kg/m² (" + br(r.kNm2, 2) + " kN/m²)" : "sem dado", "n")]); }), { classe: "compacta" });   // hid:ok casas decimais
+    return h + '<p class="nota">' + W.AVISOS.map(esc).join(" ") + "</p>";
+  }
   function manual(c) {
     var HM = c.HM, D = new Doc(c, "MANUAL DE EXECUÇÃO E USO", "Manual de execução e uso", subtitulo(c));
     if (!HM || !HM.partes) return { ok: false, motivo: "o módulo do manual (js/hidmanual.js) não carregou", html: "" };
-    var P = HM.partes(c.r, { clima: !!c.k, materiais: c.op.materiaisProjeto });
+    var P = HM.partes(c.r, { clima: !!c.k, materiais: c.op.materiaisProjeto, pecas: c.pecas });
+    if (P.semPecas) D.pendencia("Instruções de montagem e de uso por peça", "o módulo js/hidmanualpecas.js não carregou: gere o manual de novo com a internet ligada");
     var R = D.L.reg;
     /* 1 apresentação */
     var ap = "<p>Este manual orienta a execução, os testes, a inspeção e o uso das instalações da obra <b>" + ph(c.ob.nome, "OBRA") + "</b>. Cada instrução traz a fonte (documento e página). Instrução de fabricante vale para o produto dele e não substitui a norma; o que o acervo não cobre aparece como <span class=\"pend\">PENDENTE</span>, com o motivo, e não foi escrito de memória.</p>" +
@@ -559,7 +606,9 @@
       var ls = pecasDoSistema(c, k);
       h += '<h3 id="' + id + '-material">' + n + ".2 Material</h3>" + (ls.length ? tabelaMaterial(c, D, ls, "Material — " + esc(S.nome), "manual: material de " + S.nome) : (k === "climatizacao" && c.k ? "<p>Equipamentos e linhas conforme o memorial descritivo.</p>" : '<p class="nota">O modelo não trouxe peças deste sistema na lista de material.</p>'));
       h += '<h3 id="' + id + '-ferramentas">' + n + ".3 Ferramentas e insumos</h3>" + itensHtml(D, S.ferramentas);
-      h += '<h3 id="' + id + '-cuidados">' + n + ".4 Cuidados por material</h3>" + (S.materiais.length ? S.materiais.map(function (m) { return "<p><b>" + esc(m.nome) + "</b></p>" + itensHtml(D, m.itens); }).join("") : '<p class="nota">Sem material definido.</p>');
+      h += '<h3 id="' + id + '-cuidados">' + n + ".4 Cuidados por material e por peça</h3>" + (S.materiais.length ? S.materiais.map(function (m) { return "<p><b>" + esc(m.nome) + "</b></p>" + itensHtml(D, m.itens); }).join("") : '<p class="nota">Sem material definido.</p>');
+      /* só as peças que a obra tem, com o que há de cada uma (js/hidmanualpecas.js) */
+      S.pecas.forEach(function (p) { if (p.igualA || p.montagem.length) h += "<p><b>" + esc(p.nome) + "</b>" + naObra(p) + (p.igualA ? ": montar como a peça “" + esc(p.igualA) + "”, acima." : "") + "</p>" + (p.igualA ? "" : itensHtml(D, p.montagem)); });
       var tes = S.secoes.filter(function (s) { return s.id === "teste"; })[0].itens;
       h += '<h3 id="' + id + '-testes">' + n + ".5 Testes</h3>" + itensHtml(D, tes);
       var lim = S.secoes.filter(function (s) { return s.id === "limpeza"; })[0].itens;
@@ -579,7 +628,7 @@
       h += '<h3 id="' + id + '-checklist">' + n + ".7 Checklist de inspeção</h3>" + checklist(D, "Checklist de inspeção — " + esc(S.nome), etapas) +
         '<div class="libera"><div>Executante</div><div>Fiscalização / responsável técnico</div><div>Data</div></div>';
       D.secao("man-sis-" + idSeguro(k), S.nome, h);
-      D.secs[D.secs.length - 1].sub = [{ id: id + "-montagem", titulo: "Sequência de execução" }, { id: id + "-material", titulo: "Material" }, { id: id + "-ferramentas", titulo: "Ferramentas e insumos" }, { id: id + "-cuidados", titulo: "Cuidados por material" }, { id: id + "-testes", titulo: "Testes" }, { id: id + "-checklist", titulo: "Checklist de inspeção" }];
+      D.secs[D.secs.length - 1].sub = [{ id: id + "-montagem", titulo: "Sequência de execução" }, { id: id + "-material", titulo: "Material" }, { id: id + "-ferramentas", titulo: "Ferramentas e insumos" }, { id: id + "-cuidados", titulo: "Cuidados por material e por peça" }, { id: id + "-testes", titulo: "Testes" }, { id: id + "-checklist", titulo: "Checklist de inspeção" }];
     });
     if (obj(obj(c.r.sistemas).gas).trechos) gasManual(c, D);
     secoesExtras(c, D, "manual");
@@ -619,12 +668,16 @@
         }), { classe: "compacta" });
     } else { hp += '<p><span class="pend">Pranchas não geradas nesta emissão.</span> Gere as pranchas para os links da execução apontarem para as folhas.</p>'; D.pendencia("Pranchas do projeto", "as pranchas não foram geradas junto com este manual"); }
     D.secao("man-pranchas", "Pranchas e detalhes", hp);
+    var hm = materiaisInstalados(c, D), hq = pesoInstalado(c, D);
+    if (hm || hq) D.secao("man-materiais", "Propriedades e peso do que foi instalado", hm + hq);
     /* 5 uso e manutenção (proprietário) */
     var hu = "<p>Instruções ao proprietário e ao usuário, por sistema. Registre cada manutenção no quadro do fim desta seção; a gestão da manutenção da edificação segue a " + normaLink(D, "ABNT NBR 5674") + " e o conteúdo deste manual, a " + normaLink(D, "ABNT NBR 14037") + ".</p>";
     P.sistemas.forEach(function (S, i) {
       var uso = S.secoes.filter(function (s) { return s.id === "uso"; })[0].itens, man = S.secoes.filter(function (s) { return s.id === "manutencao"; })[0].itens, lim = S.secoes.filter(function (s) { return s.id === "limpeza"; })[0].itens;
       hu += '<h3 id="uso-' + idSeguro(S.chave) + '">@@N@@.' + (i + 1) + " " + esc(S.nome) + "</h3>";
       if (uso.length) hu += "<h4>Uso correto</h4>" + itensHtml(D, uso);
+      S.materiais.forEach(function (m) { if (m.uso.length) hu += "<h4>" + esc(m.nome) + "</h4>" + itensHtml(D, m.uso); });
+      S.pecas.forEach(function (p) { if (p.uso.length) hu += "<h4>" + esc(p.nome) + "</h4>" + naObra(p, true) + itensHtml(D, p.uso); });
       if (S.proprietario.length) hu += "<h4>Limpeza das caixas e o que não descartar</h4>" + itensHtml(D, S.proprietario);
       if (man.length) hu += "<h4>Manutenção e periodicidade</h4>" + itensHtml(D, man);
       if (lim.length && !man.length) hu += "<h4>Limpeza</h4>" + itensHtml(D, lim);
@@ -644,7 +697,7 @@
       ], { classe: "compacta" }));
     /* 7 fontes e links */
     var fts = {};
-    P.sistemas.forEach(function (S) { S.secoes.concat([{ itens: S.ferramentas }, { itens: S.proprietario }]).concat(S.materiais).forEach(function (s) { arr(s.itens).forEach(function (it) { arr(it.fontes).forEach(function (f) { fts[f.id] = f; }); }); }); });
+    P.sistemas.forEach(function (S) { S.secoes.concat([{ itens: S.ferramentas }, { itens: S.proprietario }]).concat(S.materiais, S.materiais.map(function (m) { return { itens: m.uso }; }), S.pecas.map(function (p) { return { itens: p.montagem.concat(p.uso) }; })).forEach(function (s) { arr(s.itens).forEach(function (it) { arr(it.fontes).forEach(function (f) { fts[f.id] = f; }); }); }); });
     var lf = Object.keys(fts).map(function (k) { var f = fts[k]; return trw([td(esc(f.doc)), td(esc(f.tipo)), td(f.url ? D.L.ext(f.url, "abrir o documento", "fonte: " + f.doc) : "—")]); });
     D.secao("man-fontes", "Fontes e links", D.tab("Fontes das instruções", ["Documento", "Tipo", "Link"], lf, { classe: "compacta", vazio: "Nenhuma fonte citada." }) +
       (R && R.conferidoEm ? '<p class="nota">Links externos conferidos (resposta do servidor) em ' + esc(R.conferidoEm) + ". Link que não respondeu foi retirado e consta nas pendências.</p>" : ""));

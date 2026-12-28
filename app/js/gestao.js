@@ -9209,9 +9209,47 @@
       if (typeof App !== "undefined" && App._abrirPrint) App._abrirPrint(titulo, html);
       else { var w = window.open("", "_blank"); if (w) { w.document.write("<html><head><title>" + Util.esc(titulo) + "</title></head><body>" + html + "</body></html>"); w.document.close(); } }
     },
-    documentoRequisicao: function (id) {
+    /* =================================================================
+     * O PESO DA CARGA (28/12/2026) — pedido do Rogério: "quando fazer um pedido
+     * vamos saber o peso do frete", em kg e em kN. O motor é js/pesocarga.js.
+     *
+     * ⚠ É INFORMAÇÃO AO LADO DO FRETE, NÃO É DINHEIRO: nada daqui entra em
+     * `valor`, em `frete`, na soma dos itens nem no que é gravado.
+     * ⚠ O motor e os dados (~40 KB) são do grupo "pesocarga" e só baixam quando
+     * um pedido com itens abre. O papel espera por eles no máximo 4 segundos:
+     * sem o grupo ele sai como sempre saiu, sem a linha — documento que não abre
+     * por causa de um peso seria pior que documento sem o peso.
+     * ================================================================= */
+    /* true = o grupo vai ser buscado e `abrir` será chamado (uma vez só) depois */
+    _comPesoDaCarga: function (itens, abrir) {
+      var K = window.Carregar;
+      if (window.PesoCarga || !Util.arr(itens).length || !K || !K.temGrupo || !K.temGrupo("pesocarga")) return false;
+      var foi = false, vai = function () { if (foi) return; foi = true; abrir(); };
+      K.grupo("pesocarga").then(vai, vai);
+      setTimeout(vai, 4000);
+      return true;
+    },
+    _pesoNoPapel: function (itens) {
+      if (!window.PesoCarga) return "";
+      var f = PesoCarga.frase(PesoCarga.dePedido(itens));
+      return f ? "<p style='margin-top:10px;font-size:11px'><b>Peso estimado da carga:</b> " + Util.esc(f) + ". Só o material, sem embalagem nem palete; confirme antes de contratar o transporte.</p>" : "";
+    },
+    /* o quadro do formulário do pedido: lê o que está DIGITADO, não o gravado */
+    _pesoNoPedido: function (c) {
+      var self = this, alvo = typeof document !== "undefined" && document.getElementById ? document.getElementById("g-pcpeso") : null;
+      if (!alvo) return;
+      var itens = document.getElementById("g-pcadd") ? (this._lerItensPedido(c && c.itens) || []) : Util.arr(c && c.itens);
+      if (!window.PesoCarga) { this._comPesoDaCarga(itens, function () { if (window.PesoCarga) self._pesoNoPedido(c); }); return; }
+      var r = PesoCarga.dePedido(itens), aberto = alvo.querySelector("details"); aberto = !!(aberto && aberto.open);
+      if (!r.n) { alvo.innerHTML = ""; return; }
+      var f = PesoCarga.frase(r);
+      alvo.innerHTML = '<div style="font-size:12.5px;margin-top:6px">Peso da carga: ' + (f ? "<b>" + Util.esc(f) + "</b>" : '<span class="muted">nenhum destes itens diz peça, material e medida com peso conhecido</span>') + "</div>"
+        + '<details style="font-size:12.5px;margin-top:4px"' + (aberto ? " open" : "") + '><summary style="cursor:pointer">Ver o peso de cada item</summary><div style="overflow-x:auto;margin-top:4px">' + PesoCarga.html(r) + "</div></details>";
+    },
+    documentoRequisicao: function (id, semEspera) {
       var r = Store.obter(eid(), "requisicoes", id); if (!r) return;
-      var obra = r.obraId ? Store.obter(eid(), "obras", r.obraId) : null, itens = this._reqItens(r);
+      var obra = r.obraId ? Store.obter(eid(), "obras", r.obraId) : null, itens = this._reqItens(r), self = this;
+      if (!semEspera && this._comPesoDaCarga && this._comPesoDaCarga(itens, function () { self.documentoRequisicao(id, true); })) return;
       var brd = function (d) { return d ? String(d).split("-").reverse().join("/") : "—"; };
       var rows = itens.map(function (it, i) { return "<tr><td style='border:1px solid #bbb;padding:5px;text-align:center'>" + (i + 1) + "</td><td style='border:1px solid #bbb;padding:5px'>" + (it.codigo ? "<b>" + Util.esc(it.codigo) + "</b> " : "") + Util.esc(it.descricao) + "</td><td style='border:1px solid #bbb;padding:5px;text-align:center'>" + Util.fmtNum(it.quantidade, 2) + "</td><td style='border:1px solid #bbb;padding:5px;text-align:center'>" + Util.esc(Util.unidadeExibir(it.unidade)) + "</td><td style='border:1px solid #bbb;padding:5px;text-align:center'>☐</td></tr>"; }).join("");
       var corpo = "<table style='width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px'><tr><td style='border:1px solid #bbb;padding:6px;background:#f8fafc;width:18%'><b>Nº</b></td><td style='border:1px solid #bbb;padding:6px'>" + Util.esc(r.numero || "—") + "</td><td style='border:1px solid #bbb;padding:6px;background:#f8fafc;width:16%'><b>Data</b></td><td style='border:1px solid #bbb;padding:6px'>" + brd(r.data) + "</td></tr><tr><td style='border:1px solid #bbb;padding:6px;background:#f8fafc'><b>Obra</b></td><td style='border:1px solid #bbb;padding:6px'>" + Util.esc(obra ? obra.nome : "—") + "</td><td style='border:1px solid #bbb;padding:6px;background:#f8fafc'><b>Prioridade</b></td><td style='border:1px solid #bbb;padding:6px'>" + rot(P.reqPrioridade, r.prioridade) + "</td></tr><tr><td style='border:1px solid #bbb;padding:6px;background:#f8fafc'><b>Solicitante</b></td><td style='border:1px solid #bbb;padding:6px'>" + Util.esc(r.solicitante || "—") + "</td><td style='border:1px solid #bbb;padding:6px;background:#f8fafc'><b>Status</b></td><td style='border:1px solid #bbb;padding:6px'>" + rot(P.reqStatus, r.status) + "</td></tr>"
@@ -9221,12 +9259,14 @@
         + (r.origemOrc && r.origemOrc.orcamentoId ? "<tr><td style='border:1px solid #bbb;padding:6px;background:#f8fafc'><b>Origem</b></td><td colspan='3' style='border:1px solid #bbb;padding:6px'>Gerada do orçamento" + (r.origemOrc.orcamentoNumero ? " " + Util.esc(r.origemOrc.orcamentoNumero) : "") + (r.origemOrc.rotulo ? " — " + Util.esc(r.origemOrc.rotulo) : "") + "</td></tr>" : "")
         + "</table>"
         + "<table style='width:100%;border-collapse:collapse;font-size:12px'><thead><tr style='background:#0f2740;color:#fff'><th style='border:1px solid #bbb;padding:5px;width:8%'>Nº</th><th style='border:1px solid #bbb;padding:5px'>Material / Insumo</th><th style='border:1px solid #bbb;padding:5px;width:14%'>Qtd</th><th style='border:1px solid #bbb;padding:5px;width:12%'>Unid.</th><th style='border:1px solid #bbb;padding:5px;width:12%'>Entregue</th></tr></thead><tbody>" + (rows || "<tr><td colspan='5' style='border:1px solid #bbb;padding:8px;text-align:center'>Sem itens</td></tr>") + "</tbody></table>"
+        + (this._pesoNoPapel ? this._pesoNoPapel(itens) : "")
         + (r.observacoes ? "<p style='margin-top:10px;font-size:11px'><b>Obs.:</b> " + Util.esc(r.observacoes) + "</p>" : "")
         + "<div style='display:flex;justify-content:space-between;margin-top:44px;gap:26px'><div style='flex:1;text-align:center;border-top:1px solid #333;padding-top:4px;font-size:11px'>Solicitante</div><div style='flex:1;text-align:center;border-top:1px solid #333;padding-top:4px;font-size:11px'>Aprovado por</div><div style='flex:1;text-align:center;border-top:1px solid #333;padding-top:4px;font-size:11px'>Recebido por</div></div>";
       this._abrirDoc("Solicitação de Compra Nº " + (r.numero || ""), this._docShell("SOLICITAÇÃO DE COMPRA", "#f59e0b", corpo));
     },
-    documentoCompra: function (id) {
-      var c = Store.obter(eid(), "compras", id); if (!c) return;
+    documentoCompra: function (id, semEspera) {
+      var c = Store.obter(eid(), "compras", id), self = this; if (!c) return;
+      if (!semEspera && this._comPesoDaCarga && this._comPesoDaCarga(c.itens, function () { self.documentoCompra(id, true); })) return;
       var forn = c.fornecedorId ? Store.obter(eid(), "fornecedores", c.fornecedorId) : null, obra = c.obraId ? Store.obter(eid(), "obras", c.obraId) : null;
       var itens = c.itens || [], brd = function (d) { return d ? String(d).split("-").reverse().join("/") : "—"; };
       var somaItens = itens.reduce(function (s, it) { return s + Util.num(it.quantidade) * Util.num(it.precoRef != null ? it.precoRef : it.valorUnit); }, 0);
@@ -9307,6 +9347,7 @@
             + "</table>"
           : "")
         + "<table style='width:100%;border-collapse:collapse;font-size:12px'><thead><tr style='background:#0f2740;color:#fff'><th style='border:1px solid #bbb;padding:5px;width:10%'>Cód.</th><th style='border:1px solid #bbb;padding:5px'>Descrição</th><th style='border:1px solid #bbb;padding:5px;width:10%'>Qtd</th><th style='border:1px solid #bbb;padding:5px;width:8%'>Un</th><th style='border:1px solid #bbb;padding:5px;width:14%'>V. unit</th><th style='border:1px solid #bbb;padding:5px;width:14%'>Subtotal</th></tr></thead><tbody>" + rows + (freteDoc > 0 ? "<tr><td colspan='5' style='border:1px solid #bbb;padding:5px;text-align:right'>Frete</td><td style='border:1px solid #bbb;padding:5px;text-align:right'>" + Util.fmtMoeda(freteDoc) + "</td></tr>" : "") + "<tr style='background:#eef4fa;font-weight:bold'><td colspan='5' style='border:1px solid #bbb;padding:6px;text-align:right'>TOTAL GERAL</td><td style='border:1px solid #bbb;padding:6px;text-align:right'>" + Util.fmtMoeda(totalDoc) + "</td></tr></tbody></table>"
+        + (this._pesoNoPapel ? this._pesoNoPapel(itens) : "")
         + (c.obs ? "<p style='margin-top:10px;font-size:11px'><b>Obs.:</b> " + Util.esc(c.obs) + "</p>" : "")
         + "<div style='display:flex;justify-content:space-between;margin-top:44px;gap:30px'><div style='flex:1;text-align:center;border-top:1px solid #333;padding-top:4px;font-size:11px'>Solicitante</div><div style='flex:1;text-align:center;border-top:1px solid #333;padding-top:4px;font-size:11px'>Aprovação</div></div>";
       this._abrirDoc("Pedido de Compra Nº " + (c.numero || ""), this._docShell("PEDIDO DE COMPRA", "#7c3aed", corpo));
@@ -15777,6 +15818,7 @@
         if (fam) {
           if (window.OrcModeloUI) extras = extras.concat(OrcModeloUI.secoesFamilia(fid));
           if (window.BimInstUI && BimInstUI.secoesFamilia) extras = extras.concat(BimInstUI.secoesFamilia(fid));   /* FLUIDEZ: UHC e DN da ficha da louça */
+          if (self._pesoAntigoDe(uid)) extras = extras.concat(self._pesoSecaoProps(el, ro));   /* só quando o peso que o usuário tinha informado deixou de valer: a peça diz e dá o botão */
           var b = window.BIM, inf = b && b.instanciaInfo ? b.instanciaInfo(fid) : null, fd = inf && window.FamiliaUI ? FamiliaUI.obter(inf.instancia.famId) : null;
           extras.push({ nome: "Ações", params: (fd ? [{ id: "fam-editar", rotulo: "Família", tipo: "botao", rotuloBotao: "Editar família", fn: function () { self._famAbrir("editor", fd); } }] : [])
             .concat(self._vaoInverterAcoes(fid))
@@ -19178,7 +19220,7 @@
         (Store.listar(eid(), "bim_pesos_esp") || []).forEach(function (r) {
           if (!r || !r.chave) return;
           if (+r.kNm3 > 0) mapa.densidades[r.chave] = { kNm3: +r.kNm3, ref: r.ref || "" };
-          else if (+r.kg > 0) mapa.pesosPeca[r.chave] = { kg: +r.kg, ref: r.ref || "" };
+          else if (+r.kg > 0) mapa.pesosPeca[r.chave] = { kg: +r.kg, ref: r.ref || "", dispensado: !!r.dispensado };
         });
       } catch (e) {}
       /* MATERIAIS (js/bimmateriaisui.js): a massa específica do material DO PROJETO (desta obra),
@@ -19207,11 +19249,37 @@
       var nm = null; try { if (h.c.materialProj && window.BimMateriaisUI && BimMateriaisUI.ativo()) { var mp = BimMateriaisUI.porId(h.c.materialProj); nm = mp ? mp.nome : null; } } catch (e1) { nm = null; }
       return ConcProps.reconhecer(h.c, { nomeMaterial: nm });
     },
+    /* AS INSTALAÇÕES HIDROSSANITÁRIAS (js/hidpeso.js, 28/12/2026): tubo, conexão, registro, caixa e aparelho pesam pelo catálogo do fabricante ou pela norma do tubo.
+       Devolve o quadro { porId, sistemas, niveis, reservatorios, total, faltam } ou null. Os dados (~50 KB) são do grupo "hidficha": baixam na primeira vez que alguém pede
+       peso num modelo com instalação, e a tela se refaz quando chegam. A memória é pelo ESTADO do desenho: mudou o traçado, conta de novo. */
+    _pesoHid: function () {
+      var est = null; try { est = window.BIM && BIM.editarEstado ? BIM.editarEstado() : null; } catch (e0) { est = null; }
+      var st = est && est.estado, ins = st && st.instalacoes, K = window.Carregar, self = this; if (!st) return null;
+      if (!((ins && ins.trechos && ins.trechos.length) || (st.familias || []).some(function (f) { return f && /^hid-/.test(String(f.famId)); }))) return null;
+      if (!window.HidPeso) {
+        if (!this._pesoHidPediu && K && K.grupo && K.temGrupo && K.temGrupo("hidficha")) {
+          this._pesoHidPediu = true;
+          K.grupo("hidficha").then(function () { self._pesoEst().ver++; try { self._pesoRender(); self._pesoAtualizarProps(); } catch (e1) {} }, function () { self._pesoHidPediu = false; });
+        }
+        return null;
+      }
+      if (this._pesoHidMemo && this._pesoHidMemo.st === st) return this._pesoHidMemo.m;
+      var R = window.BimInstUI && BimInstUI._ultimaRede, m = null, niv = []; try { niv = BimEdit.niveisAtuais() || []; } catch (e2) { niv = []; }
+      if (!niv.length) { try { var pv = BIM.pavimentos2d(); niv = (pv.pav && pv.pav.length ? pv.pav : pv.cotas || []).map(function (n) { return { id: n.nome, nome: n.nome, elevacao: n.y }; }); } catch (e4) { niv = []; } }   /* sem níveis na obra: os pavimentos do próprio modelo */
+      if (!R || !ins || !R.trechos || R.trechos.length !== ins.trechos.length) R = null;   /* a rede já montada pelo 3D serve; senão o motor monta */
+      try { m = HidPeso.modelo({ estado: st, avaliarFam: BIM.familiaAvaliar, niveis: niv, rede: R }); } catch (e3) { m = null; if (window.console) console.error("peso das instalações", e3); }
+      this._pesoHidMemo = { st: st, m: m };
+      return m;
+    },
     _pesoOpts: function () {
       if (!this._pesoDensCache) this._pesoDensCache = this._pesoDens();
       var self = this;
       return {
         densidades: this._pesoDensCache.densidades, pesosPeca: this._pesoDensCache.pesosPeca,
+        massaDe: function (el) {
+          var u = String((el && el.uid) || ""), m = /^edit:/.test(u) ? self._pesoHid() : null, x = m && m.porId[u.slice(5)]; if (!x) return null;
+          return x.kg == null ? { motivo: x.motivo, porMetro: x.porMetro } : { kg: x.kg, porMetro: x.porMetro, ref: (x.refs || []).map(function (r) { return r[0] + (r[1] ? ", " + r[1] : ""); }).join("; ") || x.nome };
+        },
         volumeMalha: function (el) { try { return (window.BIM && BIM.volumeMalha) ? BIM.volumeMalha(el.uid) : null; } catch (e) { return null; } },
         /* o material que o app sabe da peça criada aqui (NOME — o γ vem do usuário ou da NBR 6120, como sempre) */
         materiaisDe: function (el) { var h = self._concCaixaDe(el), rec = self._concRec(h); return rec ? [{ n: rec.rotulo }] : null; },
@@ -19246,6 +19314,11 @@
       this._pesoMemo = { ass: ass, r: r, els: els, opts: opts, porUid: porUid };
       return this._pesoMemo;
     },
+    /* o painel e o relatório leem o desenho de AGORA: a memória do resumo só vê o número de peças, e esticar um tubo muda o peso sem mudar o número */
+    _pesoAcompanhar: function () {
+      var st = null; try { st = window.BIM && BIM.editarEstado ? BIM.editarEstado().estado : null; } catch (e) { st = null; }
+      if (st !== this._pesoStVisto) { this._pesoStVisto = st; this._pesoEst().ver++; }
+    },
     _pesoFmtKg: function (v) { return Util.fmtNum(v, v >= 100 ? 0 : 1) + " kg"; },
     _pesoFmtKN: function (v) { return Util.fmtNum(v, v >= 100 ? 1 : (v >= 1 ? 2 : 3)) + " kN"; },
     _pesoFmtPct: function (v) { return v == null ? "—" : Util.fmtNum(v, v >= 1 ? 1 : 2) + " %"; },
@@ -19253,6 +19326,7 @@
       if (!p || !p.ok) return "";
       if (p.fonte === "ifc") return "massa publicada no IFC";
       if (p.fonte === "peca") return "peso por peça informado";
+      if (p.fonte === "catalogo") return p.refPeca || "catálogo do fabricante";
       var g = p.gama || {}, gtxt = Util.fmtNum(g.kNm3, 2) + " kN/m³";
       var de = g.origem === "usuario" ? (g.porPeca ? "informado para a peça ou o tipo" : "informado") : g.origem === "ifc" ? "do IFC" : g.origem === "composto" ? "média das camadas" : "NBR 6120";
       var vol = p.fonte === "malha" ? "volume da malha (estimado)" : (el && /^edit:/.test(String(el.uid || "")) ? "volume real da geometria do modelo" : "volume do IFC");
@@ -19280,11 +19354,20 @@
         ro("peca-peso-kn", "Peso (kN)", this._pesoFmtKN(p.kN)),
         ro("peca-peso-pct", "Participação", pct),
         ro("peca-peso-t", "Peso (t)", Util.fmtNum(p.kg / 1000, 4) + " t"),
-        ro("peca-peso-origem", "Origem", this._pesoOrigem(p, el)),
+        ro("peca-peso-origem", "Origem", this._pesoOrigem(p, el))
+      ].concat(p.antigo ? [ro("peca-peso-antigo", "Informe de novo", String(p.antigo.kg).replace(".", ",") + " kg era para " + p.antigo.de + ". Vale o do catálogo até informar o desta"),
+        { id: "peca-peso-informar", rotulo: "Peso desta peça", tipo: "botao", rotuloBotao: "Informar", fn: function () { self._pesoAbrirMateriais(); } }] : []).concat([
         ro("peca-peso-gama", "Peso específico", p.gama ? Util.fmtNum(p.gama.kNm3, 2) + " kN/m³ — " + (p.gama.ref || "") : "—"),
         ro("peca-mat", "Material", mats || "—"),
-        juntar ] }];
+        juntar ]) }];
     },
+    /* peça com número informado na chave de antes (`pesoAntigo`, js/bimpeso.js) — ou null. É a mesma pergunta para as Propriedades da família e para a ficha da peça. */
+    _pesoAntigoDe: function (uid) {
+      if (!window.BimPeso || !window.BIM) return null;
+      var el = null; (BIM.elementos || []).some(function (e) { if (e.uid === uid) { el = e; return true; } return false; });
+      try { return el ? BimPeso.pesoDe(el, this._pesoOpts()).antigo || null : null; } catch (e1) { return null; }
+    },
+    _pesoFraseAntigoDe: function (uid) { var a = this._pesoAntigoDe(uid), s = a ? BimPeso.fraseAntigo(a) : ""; return s ? s.charAt(0).toUpperCase() + s.slice(1) + " e deixou de valer. Informe de novo o desta peça em Peso das peças." : ""; },
     _pesoAbrirMateriais: function () {
       var st = this._pesoEst(); st.foco = "materiais";
       this._bimAbrirPainel("peso"); this._pesoRender();
@@ -19299,7 +19382,7 @@
       this._pesoAtualizarProps();
       if (doClique) {
         var m = this._pesoResumo(), it = m && m.porUid[uid], entrou = st.sel.indexOf(uid) >= 0;
-        var nome = it ? (it.el.nomeIfc || it.el.familia || BimPeso.rotuloTipo(it.el)) : "Peça";
+        var nome = it ? BimPeso.nomePeca(it.el) : "Peça";
         var tot = this._pesoSomaSel();
         var pesoTxt = it && it.p.ok ? " (" + this._pesoFmtKN(it.p.kN) + ")" : " (sem peso: " + (it ? it.p.motivo : "fora do modelo") + ")";
         try { BimShell.status((entrou ? "Entrou: " : "Saiu: ") + nome + pesoTxt + " — seleção: " + tot.n + " peça(s), " + this._pesoFmtKN(tot.kN) + "."); } catch (e) {}
@@ -19356,6 +19439,7 @@
       var box = document.getElementById("bim-peso-corpo"); if (!box) return;
       var self = this, st = this._pesoEst(), esc = Util.esc;
       if (!window.BimPeso) { box.innerHTML = '<p class="muted">O módulo de peso não carregou nesta tela. Recarregue o app.</p>'; return; }
+      this._pesoAcompanhar();
       var m = this._pesoResumo();
       if (!m || !m.els.length) { box.innerHTML = '<p class="muted">Abra um modelo para ver o peso das peças.</p>'; return; }
       var r = m.r, base = r.total.kN, coletando = !!(BIM.coletandoCliques && BIM.coletandoCliques());
@@ -19370,6 +19454,11 @@
         (r.solo.n ? '<div class="muted" style="font-size:11.5px">Solo e aterro à parte: ' + kn(r.solo.kN) + " (" + r.solo.n + " peça(s)) — pesam, mas não são carga sobre a estrutura.</div>" : "") +
         '<div class="muted" style="font-size:11px;margin-top:4px">A participação de cada peça é a fatia dela neste peso. Sobrecarga de uso, vento e o que vai em cima da laje não estão no modelo.</div>' +
         "</div>";
+      /* ---- as instalações cheias de água (js/hidpeso.js): o total de cima é o peso VAZIO; o que a estrutura carrega é este ---- */
+      var hid = this._pesoHid();
+      if (hid && hid.total.n) h += '<details class="hpe" data-peso="instalacoes" style="border:1px solid var(--linha-forte);border-radius:10px;padding:8px 12px;margin-bottom:10px"' + (st.instAberto ? " open" : "") + '><summary style="cursor:pointer"><b style="font-size:13px">Instalações hidrossanitárias</b> <span class="muted" style="font-size:12px">' +
+        HidPeso.peso(hid.total.vazio + hid.total.agua) + " com água</span></summary><style>" + HidPeso.CSS + "</style>" + HidPeso.html(hid) +
+        '<button class="btn sm" data-epeso="csv-hid">Quadro de cargas (CSV)</button></details>';
       /* ---- a seleção ---- */
       var tot = this._pesoSomaSel();
       h += '<div class="flex between" style="align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 6px"><b style="font-size:13px">Seleção de peso</b>' +
@@ -19388,8 +19477,8 @@
         h += '<div style="max-height:220px;overflow:auto;border:1px solid var(--linha);border-radius:8px"><table style="width:100%;border-collapse:collapse;font-size:12px">' +
           '<tr class="muted"><th style="text-align:left;padding:4px 6px">Peça</th><th style="text-align:right;padding:4px 6px">kg</th><th style="text-align:right;padding:4px 6px">kN</th><th style="text-align:right;padding:4px 6px">%</th><th></th></tr>';
         linhas.slice(0, 200).forEach(function (it) {
-          var p = it.p, nm = it.el.nomeIfc || it.el.familia || BimPeso.rotuloTipo(it.el);
-          h += '<tr style="border-top:1px solid var(--linha)"><td style="padding:3px 6px;word-break:break-word">' + esc(nm) + ' <span class="muted">· ' + esc(BimPeso.rotuloTipo(it.el)) + "</span></td>" +
+          var p = it.p, nm = BimPeso.nomePeca(it.el), rt = BimPeso.rotuloTipo(it.el);
+          h += '<tr style="border-top:1px solid var(--linha)"><td style="padding:3px 6px;word-break:break-word">' + esc(nm) + (rt === nm ? "" : ' <span class="muted">· ' + esc(rt) + "</span>") + "</td>" +
             (p.ok ? '<td style="text-align:right;padding:3px 6px">' + Util.fmtNum(p.kg, p.kg >= 100 ? 0 : 1) + (p.estimado ? "*" : "") + '</td><td style="text-align:right;padding:3px 6px">' + Util.fmtNum(p.kN, 3) + '</td><td style="text-align:right;padding:3px 6px">' + (p.solo ? "—" : pc(BimPeso.participacao(p.kN, base))) + "</td>"
               : '<td colspan="3" style="text-align:right;padding:3px 6px;color:#b45309">' + esc(p.motivo) + "</td>") +
             '<td style="padding:3px 4px"><button class="btn sm" data-epeso="tirar" data-v="' + esc(it.el.uid) + '" title="Tirar da seleção">×</button></td></tr>';
@@ -19424,6 +19513,7 @@
       h += '<div style="margin-top:14px" id="bim-peso-materiais"><b style="font-size:13px">Pesos específicos dos materiais</b>' +
         (semG ? ' <span style="color:#b45309;font-size:12px">· ' + semG + " sem peso</span>" : "") +
         '<p class="muted" style="font-size:11.5px;margin:2px 0 6px">De onde vem o peso de cada material: o informado aqui, o que o IFC publica ou a NBR 6120:2019. Informe em kN/m³ o que estiver sem peso; equipamento e mobiliário pedem o peso por peça em kg (do catálogo — o modelo só tem a caixa externa). Vale para todas as obras da empresa. Apague o número para voltar à norma.</p>' +
+        this._pesoAvisoAntigo(lista) +
         '<input type="search" data-epeso-filtro placeholder="Filtrar material…" value="' + esc(st.filtroMat || "") + '" style="width:100%;margin-bottom:6px">' +
         '<div style="max-height:300px;overflow:auto;border:1px solid var(--linha);border-radius:8px">';
       var fm = Util.normalizar(st.filtroMat || "");
@@ -19431,8 +19521,8 @@
         if (fm && Util.normalizar(x.nome).indexOf(fm) < 0) return;
         var g = x.gama, info, val, unid = x.porPeca ? "kg/peça" : "kN/m³";
         if (x.porPeca) {
-          info = g ? Util.fmtNum(g.kg, 1) + " kg por peça · informado" : '<span style="color:#b45309">equipamento/mobiliário — informe o peso por peça (catálogo)</span>';
-          val = g ? Util.fmtNum(g.kg, 1) : "";
+          info = g ? Util.fmtNum(g.kg, g.kg < 10 ? 3 : 1) + " kg por peça · " + (g.origem === "catalogo" ? esc(g.ref || "catálogo do fabricante") : "informado") + (x.antigo ? ' · <span style="color:#b45309">informe de novo se for outro</span>' : "") : x.antigo ? '<span style="color:#b45309">informe de novo o peso desta peça (kg)</span>' : '<span style="color:#b45309">equipamento/mobiliário — informe o peso por peça (catálogo)</span>';
+          val = g && g.origem === "usuario" ? Util.fmtNum(g.kg, 1) : "";
         } else {
           info = g ? Util.fmtNum(g.kNm3, 2) + " kN/m³ · " + (g.origem === "usuario" ? "informado" : g.origem === "ifc" ? "do IFC" : esc(g.ref || "")) : '<span style="color:#b45309">sem peso — informe</span>';
           val = g && g.origem === "usuario" ? Util.fmtNum(g.kNm3, 2) : "";
@@ -19471,6 +19561,7 @@
         }
         if (t.hasAttribute("data-epeso-gama")) self._pesoSalvarGama(t.getAttribute("data-epeso-gama"), t.getAttribute("data-nome"), t.value, t.hasAttribute("data-por-peca"));
       });
+      box.addEventListener("toggle", function (ev) { var t = ev.target; if (t && t.getAttribute && t.getAttribute("data-peso") === "instalacoes") self._pesoEst().instAberto = !!t.open; }, true);   /* o painel se refaz a cada clique: o quadro aberto continua aberto */
       box.addEventListener("input", function (ev) {
         var t = ev.target; if (!t || !t.hasAttribute || !t.hasAttribute("data-epeso-filtro")) return;
         self._pesoEst().filtroMat = t.value;
@@ -19481,8 +19572,26 @@
         }, 250);
       });
     },
+    /* ⚠ o peso por peça informado até 28/12/2026 nas famílias desenhadas aqui era UM número para todas (ver `chavePeca`, js/bimpeso.js). Ele parou de valer, e parar calado
+       faria a obra perder peso sem ninguém saber: o recado diz o número, onde estava e o que fazer. "Já informei" só marca o registro, não apaga: outra máquina com a versão
+       anterior ainda lê o mesmo dado. */
+    _pesoAvisoAntigo: function (lista) {
+      var ja = {}, fr = []; Util.arr(lista).forEach(function (x) { if (x.antigo && !ja[x.antigo.chave]) { ja[x.antigo.chave] = 1; fr.push(BimPeso.fraseAntigo(x.antigo)); } });
+      if (!fr.length) return "";
+      var n = lista.filter(function (x) { return x.antigo; }).length, t = fr.join("; ");
+      return '<div data-epeso-antigo style="border:1px solid #fcd34d;background:#fffbeb;color:#92400e;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px"><b>Informe de novo o peso por peça.</b> ' +
+        Util.esc(t.charAt(0).toUpperCase() + t.slice(1)) + ". Agora cada família tem o seu: " + (n === 1 ? "1 linha abaixo espera" : n + " linhas abaixo esperam") + " o peso certo, em kg." +
+        '<div style="margin-top:6px"><button class="btn sm" data-epeso="antigo-visto">Já informei, não avisar mais</button></div></div>';
+    },
+    _pesoDispensarAntigo: function () {
+      var m = this._pesoResumo(); if (!m) return;
+      var ks = {}; BimPeso.pesosDoModelo(m.els, m.opts).forEach(function (x) { if (x.antigo) ks[x.antigo.chave] = 1; });
+      try { (Store.listar(eid(), "bim_pesos_esp") || []).forEach(function (r) { if (r && ks[r.chave]) { r.dispensado = hojeLocal(); if (!Store.salvar(eid(), "bim_pesos_esp", r)) UI.toast("Não consegui salvar (armazenamento cheio?).", "erro"); } }); } catch (e) {}
+      this._pesoDensCache = null; this._pesoEst().ver++; this._pesoRender(); this._pesoAtualizarProps();
+    },
     _pesoAcao: function (acao, v) {
       var self = this, st = this._pesoEst();
+      if (acao === "antigo-visto") { this._pesoDispensarAntigo(); return; }
       if (acao === "coletar") { this._pesoColetar(!(BIM.coletandoCliques && BIM.coletandoCliques())); return; }
       if (acao === "tirar") { this._pesoAlternar(v); return; }
       if (acao === "limpar") { st.sel = []; this._pesoPintar(); this._pesoRender(); this._pesoAtualizarProps(); return; }
@@ -19515,7 +19624,7 @@
         this._b3Espelhar({ modo: "limpar", rotulo: "modelo inteiro" });
         return;
       }
-      if (acao === "imprimir" || acao === "csv") { this._pesoRelatorio(acao); return; }
+      if (acao === "imprimir" || acao === "csv" || acao === "csv-hid") { this._pesoRelatorio(acao); return; }
     },
     /* o peso específico informado pelo engenheiro: grava, recalcula e diz */
     _pesoSalvarGama: function (chave, nome, valor, porPeca) {
@@ -19545,20 +19654,23 @@
     /* relatório: planilha (CSV) ou folha para imprimir/salvar em PDF */
     _pesoRelatorio: function (modo) {
       if (!window.BimPeso) return;
+      this._pesoAcompanhar();
       var m = this._pesoResumo(); if (!m || !m.els.length) { UI.toast("Abra um modelo para tirar o relatório de peso.", "aviso"); return; }
+      var hid = this._pesoHid();
+      if (modo === "csv-hid") { if (hid) { Util.baixar("carga-instalacoes-" + hojeLocal() + ".csv", "\ufeff" + HidPeso.csv(hid), "text/csv;charset=utf-8"); UI.toast("Quadro de cargas das instalações baixado.", "ok"); } return; }
       var st = this._pesoEst(), rel = BimPeso.relatorio(m.els, st.sel.length ? st.sel : null, m.opts);
       var obra = "";
       try { var ob = this._bimSel ? Store.obter(eid(), "obras", this._bimSel) : null; obra = ob ? (ob.nome || ob.titulo || "") : ""; } catch (e) {}
       var nomeArq = "peso-" + (rel.ehSelecao ? "selecao" : "modelo") + "-" + hojeLocal();
       if (modo === "csv") { Util.baixar(nomeArq + ".csv", BimPeso.csv(rel), "text/csv;charset=utf-8"); UI.toast("Planilha de peso baixada (" + rel.linhas.length + " peça(s)).", "ok"); return; }
-      var esc = Util.esc, self = this, kn = function (v) { return v == null ? "—" : Util.fmtNum(v, 3); }, kgf = function (v) { return v == null ? "—" : Util.fmtNum(v, 1); };
+      var esc = Util.esc, self = this, kn = function (v) { return v == null ? "—" : Util.fmtNum(v, v && v < 0.01 ? 5 : 3); }, kgf = function (v) { return v == null ? "—" : Util.fmtNum(v, v && v < 10 ? 3 : 1); };   /* conexão pesa gramas: com 1 casa o joelho saía "0,0 kg" */
       var pc = function (v) { return v == null ? "—" : Util.fmtNum(v, 2); };
       var mods = []; try { mods = (BIM.modelos || []).map(function (x) { return x.nome; }); } catch (e3) {}
       var refs = {};
-      rel.linhas.forEach(function (l) { if (l.refGama && l.fonte !== "ifc") refs[l.refGama] = 1; });
+      rel.linhas.forEach(function (l) { if (l.refGama && l.kNm3) refs[l.refGama] = 1; });
       var h = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório de peso</title><style>' +
         "body{font:12px/1.4 Arial,sans-serif;color:#111;margin:18mm 14mm}h1{font-size:18px;margin:0 0 2px}h2{font-size:14px;margin:18px 0 6px;border-bottom:1.5px solid #f97316;padding-bottom:2px}" +
-        "table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:3px 5px;vertical-align:top}th{background:#f3f4f6;text-align:left}td.n{text-align:right;white-space:nowrap}" +
+        "table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:3px 5px;vertical-align:top}th{background:#f3f4f6;text-align:left}td{overflow-wrap:break-word}table.pc{table-layout:fixed;font-size:10px}table.pc th{box-sizing:border-box}td.n{text-align:right;white-space:nowrap}" +   /* nome de peça do IFC é uma palavra só: sem quebrar, empurrava a coluna Origem para fora do papel */
         ".cx{display:flex;gap:10px;flex-wrap:wrap}.cx div{border:1px solid #ddd;border-radius:6px;padding:6px 10px}.cx b{font-size:16px}.m{color:#555}.av{color:#b45309}" +
         "@media print{body{margin:10mm}h2{break-after:avoid}tr{break-inside:avoid}}</style></head><body>" +
         "<h1>Relatório de peso" + (rel.ehSelecao ? " — seleção" : " — modelo") + "</h1>" +
@@ -19573,19 +19685,20 @@
         '<p class="m">A participação é a fatia no peso próprio das peças do modelo. Sobrecarga de uso, vento e cargas que não estão modeladas não entram.</p>' +
         "<h2>Peso por tipo</h2><table><tr><th>Tipo</th><th>Peças</th><th>Com peso</th><th>kg</th><th>kN</th><th>%</th></tr>";
       rel.porTipo.forEach(function (t) { h += "<tr><td>" + esc(t.rotulo) + '</td><td class="n">' + t.n + '</td><td class="n">' + t.comPeso + '</td><td class="n">' + kgf(t.kg) + '</td><td class="n">' + kn(t.kN) + '</td><td class="n">' + pc(t.pct) + "</td></tr>"; });
-      h += "</table><h2>Peso por peça</h2><table><tr><th>Peça</th><th>Tipo</th><th>Material</th><th>Volume (m³)</th><th>γ (kN/m³)</th><th>kg</th><th>kN</th><th>%</th><th>Origem</th></tr>";
+      h += "</table><h2>Peso por peça</h2><table class=\"pc\"><tr><th style=\"width:22%\">Peça</th><th style=\"width:11%\">Tipo</th><th style=\"width:13%\">Material</th><th style=\"width:7%\">Volume (m³)</th><th style=\"width:7%\">γ (kN/m³)</th><th style=\"width:8%\">kg</th><th style=\"width:8%\">kN</th><th style=\"width:5%\">%</th><th style=\"width:21%\">Origem</th></tr>";
       rel.linhas.forEach(function (l) {
-        var orig = l.motivo ? '<span class="av">sem peso: ' + esc(l.motivo) + "</span>" : (l.fonte === "ifc" ? "massa do IFC" : (l.fonte === "malha" ? "malha (estimado)" : "volume do IFC") + " × γ");
-        h += "<tr><td>" + esc(l.nome) + "</td><td>" + esc(l.tipo) + "</td><td>" + esc(l.material || "—") + '</td><td class="n">' + (l.volume ? Util.fmtNum(l.volume, 4) : "—") +
-          '</td><td class="n">' + (l.kNm3 ? Util.fmtNum(l.kNm3, 2) : "—") + '</td><td class="n">' + kgf(l.kg) + '</td><td class="n">' + kn(l.kN) + '</td><td class="n">' + (l.solo ? "solo" : pc(l.pct)) + "</td><td>" + orig + "</td></tr>";
+        var orig = l.motivo ? '<span class="av">sem peso: ' + esc(l.motivo) + "</span>" : l.fonte === "peca" ? "peso por peça informado" : l.fonte === "catalogo" ? esc(l.refGama || "catálogo do fabricante") : (l.fonte === "ifc" ? "massa do IFC" : (l.fonte === "malha" ? "malha (estimado)" : "volume do IFC") + " × γ");
+        h += "<tr><td>" + esc(l.nome) + "</td><td>" + esc(l.tipo === l.nome ? l.nome.split(" : ")[0] : l.tipo) + "</td><td>" + esc(l.material && l.material !== l.nome ? l.material : "—") + '</td><td class="n">' + (l.volume ? Util.fmtNum(l.volume, 4) : "—") +
+          '</td><td class="n">' + (l.kNm3 ? Util.fmtNum(l.kNm3, 2) : "—") + '</td><td class="n">' + kgf(l.kg) + '</td><td class="n">' + kn(l.kN) + '</td><td class="n">' + (l.solo ? "solo" : pc(l.pct)) + "</td><td>" + orig + (l.confira ? '<br><span class="av">' + esc(l.confira) + "</span>" : "") + "</td></tr>";
       });
       h += "</table>";
+      if (hid && hid.total.n && !rel.ehSelecao) h += "<style>" + HidPeso.CSS + "</style><h2>Instalações hidrossanitárias: vazias e cheias de água</h2>" + HidPeso.html(hid);
       var rk = Object.keys(refs);
       if (rk.length) { h += "<h2>Pesos específicos usados</h2><ul>"; rk.sort().forEach(function (x) { h += "<li>" + esc(x) + "</li>"; }); h += "</ul>"; }
       if (rel.motivos && rel.motivos.length) {
         h += "<h2>Peças sem peso (do modelo)</h2><ul>";
         rel.motivos.forEach(function (x) { h += "<li>" + x.n + " peça(s): " + esc(x.motivo) + "</li>"; });
-        h += '</ul><p class="m">Peça sem peso NÃO entra nos totais acima. Informe o peso específico do material no painel Peso das peças.</p>';
+        h += '</ul><p class="m">Peça sem peso NÃO entra nos totais acima. Informe no painel Peso das peças: o peso específico do material (kN/m³) ou, em equipamento e louça, o peso por peça (kg).</p>';
       }
       h += '<p class="m" style="margin-top:18px">Fontes: massa publicada no IFC (IfcQuantityWeight) quando existe; senão volume × peso específico aparente (ABNT NBR 6120:2019, valor médio quando a norma dá faixa) ou o valor informado pelo engenheiro. Gerado pelo OrçaPRO.</p></body></html>';
       /* teste de 1 hora (js/testemodulo.js, revisão R7): o relatório da janela nova leva a marca; tela vencida não imprime */
@@ -19828,8 +19941,8 @@
       return (uids || []).map(function (u) {
         var it = m && m.porUid[u];
         if (!it) return { uid: u, nome: "peça fora do modelo aberto", ok: false, motivo: "não está no modelo aberto" };
-        var p = it.p, nm = it.el.nomeIfc || it.el.familia || BimPeso.rotuloTipo(it.el);
-        return { uid: u, nome: nm, tipo: BimPeso.rotuloTipo(it.el), ok: !!(p.ok && !p.naoFisico), kg: p.kg, kN: p.kN, estimado: !!p.estimado, motivo: p.naoFisico ? "não é peça física" : p.motivo, origem: self._pesoOrigem(p) };
+        var p = it.p, nm = BimPeso.nomePeca(it.el);
+        return { uid: u, nome: nm, tipo: BimPeso.rotuloTipo(it.el), ok: !!(p.ok && !p.naoFisico), kg: p.kg, kN: p.kN, estimado: !!p.estimado, motivo: p.naoFisico ? "não é peça física" : p.motivo, origem: self._pesoOrigem(p) + (p.ok && p.antigo ? " — " + BimPeso.confiraAntigo(p.antigo) : ""), confira: p.ok ? BimPeso.confiraAntigo(p.antigo) : "" };
       });
     },
     _icarEntrada: function (p, ic) {
@@ -19961,7 +20074,7 @@
       var rot = { aprovado: "aprovado", critico: "crítico", pendente: "pendente", reprovado: "reprovado" };
       h += '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px">' + p.icamentos.map(function (ic, i) {
         var a = avs[i], s = a ? a.status : "pendente";
-        return '<button class="btn sm' + (i === st.sel ? " primary" : "") + '" data-icar="sel" data-v="' + i + '" title="' + esc(rot[s]) + '"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + cor[s] + ';margin-right:5px"></span>' + (i + 1) + " · " + esc(ic.nome || "Içamento") + "</button>";
+        return '<button class="btn sm' + (i === st.sel ? " primary" : "") + '" data-icar="sel" data-v="' + i + '" style="max-width:100%;justify-content:flex-start" title="' + esc(rot[s] + " · " + (ic.nome || "Içamento")) + '"><span style="flex:none;display:inline-block;width:8px;height:8px;border-radius:50%;background:' + cor[s] + ';margin-right:5px"></span><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (i + 1) + " · " + esc(ic.nome || "Içamento") + "</span></button>";
       }).join("") + "</div>";
       var ic = p.icamentos[st.sel], a = avs[st.sel];
       var pecas = (a && a._ent.pecas) || [];
@@ -19973,7 +20086,7 @@
         (a.carga.semPeso.length ? ' · <span style="color:#b45309">' + a.carga.semPeso.length + " sem peso</span>" : "") +
         ' <button class="btn sm" data-icar="trocar-pecas" style="margin-left:6px"' + (selPeso ? ' title="Troca as peças deste içamento pela seleção de peso atual"' : ' disabled title="Faça antes uma seleção de peso (as peças em laranja)."') + '>Usar a seleção de peso</button></div>';
       h += '<div style="max-height:110px;overflow:auto;font-size:11.5px;margin-top:4px">' + pecas.slice(0, 40).map(function (x) {
-        return "<div>" + esc(x.nome) + ' <span class="muted">· ' + (x.ok ? f(x.kg, x.kg >= 100 ? 0 : 1) + " kg" + (x.estimado ? " (estimado)" : "") : '<span style="color:#b45309">sem peso: ' + esc(x.motivo || "") + "</span>") + "</span></div>";
+        return "<div>" + esc(x.nome) + ' <span class="muted">· ' + (x.ok ? f(x.kg, x.kg >= 100 ? 0 : 1) + " kg" + (x.estimado ? " (estimado)" : "") + (x.confira ? ' <span style="color:#b45309">· ' + esc(x.confira) + "</span>" : "") : '<span style="color:#b45309">sem peso: ' + esc(x.motivo || "") + "</span>") + "</span></div>";
       }).join("") + "</div>";
       /* amarração */
       var lg = ic.lingas || {}, td = ic.tandem || {};
@@ -30293,15 +30406,18 @@
             ? '<span style="color:#b45309"> — o Valor total do pedido diz ' + Util.fmtMoeda(valorPedido)
               + ". Quem vale com o fornecedor é o Valor total; confira qual dos dois está certo antes de enviar o pedido.</span>"
             : "") + "</div>"
-        : '<p class="muted" style="font-size:12.5px;margin:6px 0 0">Este pedido não tem itens detalhados. Sem eles, nada entra no almoxarifado ao receber — só a despesa no Financeiro.</p>';
+        : '<p id="g-pcsem" class="muted" style="font-size:12.5px;margin:6px 0 0">Este pedido não tem itens detalhados. Sem eles, nada entra no almoxarifado ao receber — só a despesa no Financeiro.</p>';
       var cab = editavel
         ? "<tr><th>Item</th><th>Qtd</th><th>Un</th><th>R$/un</th><th></th></tr>"
         : '<tr><th>Item</th><th class="num">Qtd</th><th class="num">R$/un</th><th class="num">Subtotal</th></tr>';
       return '<div class="card" style="margin-top:10px;padding:10px">'
         + '<div style="font-weight:800;font-size:13px;margin-bottom:4px">Itens do pedido</div>'
-        + (itens.length ? '<div style="overflow-x:auto"><table class="tbl" style="font-size:12.5px"><thead>' + cab + "</thead><tbody id=\"g-pcitens\">" + linhas + "</tbody></table></div>" : '<tbody id="g-pcitens" style="display:none"></tbody>')
+        /* ⚠ sem item a TABELA inteira sai escondida, nunca o <tbody> solto: o navegador descarta <tbody> fora de <table>, e o "+ item" do pedido
+           sem itens ficava morto, sem erro nenhum na tela (provado em tools/e2e-pesocarga.js [5]) */
+        + (itens.length || editavel ? '<div id="g-pccx" style="overflow-x:auto' + (itens.length ? "" : ";display:none") + '"><table class="tbl" style="font-size:12.5px"><thead>' + cab + "</thead><tbody id=\"g-pcitens\">" + linhas + "</tbody></table></div>" : "")
         + (editavel ? '<button type="button" class="btn sm" id="g-pcadd" style="margin-top:6px">+ item</button>' : "")
         + rodape
+        + (itens.length || editavel ? '<div id="g-pcpeso"></div>' : "")   /* preenchido por `_pesoNoPedido` quando o motor do peso chega */
         + (editavel ? "" : '<p class="muted" style="font-size:12px;margin:6px 0 0">' + (typeof Icones !== "undefined" ? Icones.get("cadeado", 13) : "")
             + " Em leitura porque este pedido já recebeu entrega: o que chegou está anotado por linha, e mexer na lista moveria isso para o item errado.</p>")
         + "</div>";
@@ -30311,7 +30427,16 @@
     _lerItensPedido: function (base) {
       if (typeof document === "undefined" || !document.querySelectorAll) return null;
       var trs = document.querySelectorAll("[data-pci]");
-      if (!trs || !trs.length) return null;
+      if (!trs || !trs.length) {
+        /* ⚠ TRÊS SITUAÇÕES SEM LINHA NENHUMA, e só uma é "a pessoa tirou tudo":
+             · a tabela não está na tela, ou está em leitura (o pedido já recebeu entrega): nada a gravar — ler dali apagaria os itens;
+             · tabela editável de pedido que nunca teve item: nada a gravar também;
+             · tabela editável de pedido QUE TINHA item: tiraram no ×. Devolvia null nos três casos, e quem tirava o único item e salvava reabria o
+               pedido com o item lá, sem aviso (28/12/2026).
+           Editável = o corpo da tabela E o botão "+ item" montados (`_itensPedidoBloco` só desenha o botão quando dá para editar). */
+        var editavel = !!(document.getElementById && document.getElementById("g-pcitens") && document.getElementById("g-pcadd"));
+        return editavel && Util.arr(base).length ? [] : null;
+      }
       var out = [];
       Array.prototype.forEach.call(trs, function (tr) {
         var leia = function (k) {
@@ -30319,9 +30444,10 @@
           return el ? String(el.value || "") : "";
         };
         var desc = leia("desc").trim();
-        if (!desc) return;
         var i = Number(tr.getAttribute("data-pci"));
         var orig = Util.arr(base)[i] || {};
+        /* item que JÁ estava gravado sem descrição fica: abrir e salvar sem mexer não tira item de ninguém. Sai a linha nova em branco e a que a pessoa apagou o nome */
+        if (!desc && (!Util.arr(base)[i] || String(orig.descricao || "").trim())) return;
         /* ⚠ o que a tela NÃO mostra tem de sobreviver ao Salvar: `itemIdx` (o
            índice na cotação de origem) e `codigo` não têm campo aqui, e
            reconstruir o item do zero os apagaria — e com eles o caminho do
@@ -32084,6 +32210,11 @@
       var self = this;
       var corpoTab = document.getElementById("g-pcitens");
       var add = document.getElementById("g-pcadd");
+      /* o peso acompanha o que está sendo digitado, com meio segundo de folga para não recontar a cada tecla */
+      var espera = null, peso = function () { try { self._pesoNoPedido(c); } catch (eP) { if (window.console) console.error("peso da carga", eP); } };
+      var pesoLogo = function () { if (espera) clearTimeout(espera); espera = setTimeout(peso, 500); };
+      if (corpoTab && corpoTab.addEventListener) corpoTab.addEventListener("input", pesoLogo);
+      peso();
       var liga = function () {
         if (typeof document.querySelectorAll !== "function") return;
         Array.prototype.forEach.call(document.querySelectorAll("[data-pcdel]"), function (b) {
@@ -32093,6 +32224,7 @@
                disco antes de a pessoa clicar em Salvar — fechar a caixa sem
                salvar tem de deixar o pedido como estava. */
             if (tr && tr.parentNode) tr.parentNode.removeChild(tr);
+            pesoLogo();
           };
         });
       };
@@ -32111,6 +32243,9 @@
           + '<td><input data-pcit="preco" value="" style="width:88px;text-align:right" inputmode="decimal" placeholder="R$/un"></td>'
           + '<td style="width:34px"><button type="button" class="btn sm ghost" data-pcdel="novo" title="Tirar este item do pedido" style="padding:0 7px;color:#dc2626">×</button></td>';
         corpoTab.appendChild(tr);
+        /* a primeira linha de um pedido sem itens: a tabela aparece e o recado "não tem itens" sai */
+        var cx = document.getElementById("g-pccx"), sem = document.getElementById("g-pcsem");
+        if (cx) cx.style.display = ""; if (sem) sem.style.display = "none";
         liga();
       };
     },

@@ -912,6 +912,9 @@
           if ((Math.abs(A.z - V.z) < EPS && Math.abs(Bp.z - V.z) < EPS) || (Math.abs(A.x - V.x) < EPS && Math.abs(Bp.x - V.x) < EPS)) continue;   /* na linha do prumo */
           var dv = ptSeg2(V, A, Bp).d; if (dv < r + V.r + folgaVert(V) - FOLGA_LIMITE) return null;
         }
+        /* ⚠ O RAMAL DÁ LUGAR À JUNÇÃO DO VIZINHO (28/12/2026, lavabo com a caixa sifonada posta à mão): corria a 10 cm do pé do lavatório, a derivação de 45° pede 14,5 cm, e o lavatório
+           ia até a caixa do outro lado e voltava (3,8 m para 1,4 m). Na 2ª passada o ramal passa no prumo do pé ou já à distância da peça */
+        if (o.folgaPe) for (var jp = 0; jp < o.folgaPe.length; jp++) { var dp = ptSeg2(o.folgaPe[jp], A, Bp).d; if (dp > EIXO_PE && dp < o.folgaPe[jp].d - EPS) return null; }
         for (var s = 0; s < segsArv.length; s++) {
           var S = segsArv[s]; if (Math.abs(S.a.x - S.b.x) < EPS || Math.abs(S.a.z - S.b.z) < EPS) continue;   /* só as diagonais: as retas passam por nós */
           if (segPerto2(A, Bp, S.a, S.b, r + o.rArv + P.folga) && !o.alvos[b] && !(o.corredor && o.corredor[b])) return null;
@@ -1196,7 +1199,7 @@
       }
     });
     var semSalto = {};   /* os saltos de transposição que o caminho inteiro reprovou (falta reta livre): a busca recomeça sem eles */
-    var ctxR = contextoRota(W, G, { b0: o.b0, b1: o.b1, r: o.r, rArv: o.rArv, modo: o.modo, sistema: arv.sistema, arvore: arv, ignorar: ign, ini: ini, alvos: alvos, raiz: o.raizPlanta, corredor: corredor, dePt: { x: o.de.x, z: o.de.z }, corredorSolto: !!o.corredorSolto, passaVert: o.passaVert || null, dirAlvo: dirAlvo, transp: o.transp || null, semSalto: semSalto, curva: o.curva });
+    var ctxR = contextoRota(W, G, { b0: o.b0, b1: o.b1, r: o.r, rArv: o.rArv, modo: o.modo, sistema: arv.sistema, arvore: arv, ignorar: ign, ini: ini, alvos: alvos, raiz: o.raizPlanta, corredor: corredor, dePt: { x: o.de.x, z: o.de.z }, corredorSolto: !!o.corredorSolto, passaVert: o.passaVert || null, dirAlvo: dirAlvo, transp: o.transp || null, semSalto: semSalto, curva: o.curva, folgaPe: o.folgaPe || null });
     /* ⚠ ESGOTO: se a junção de 45° não cabe naquele ponto, o ponto sai da lista e a
        busca recomeça — antes ficava um tê de 90° no horizontal com um aviso, e o
        teste mostrou que quase sempre havia outro ponto da árvore onde a de 45° cabia.
@@ -1368,7 +1371,7 @@
     var ctx = contextoRota(W, G, { b0: o.b0, b1: o.b1, r: o.r, rArv: o.rArv, modo: "livre", sistema: arv.sistema, arvore: arv, ignorar: o.ignorar, ini: -1, alvos: {}, dePt: { x: f.x, z: f.z }, raiz: o.raizPlanta, curva: o.curva });
     var HGb = dep("HidGeo", "./biminstgeo.js"), cL = null; try { cL = HGb && HGb.cotasConexao ? HGb.cotasConexao("pvc_esgoto", "luva", dnF) : null; } catch (eL) { cL = null; }
     var bolsas = 2 * (cL ? (cL.pb2 || cL.pb || 0) / 1000 : 0);   /* o tubo entre as duas peças tem as duas bolsas (a régua do encaixe 3D) */
-    var nT = null, recMax = 0;
+    var nT = null, recMax = 0, pertoDe = 0;   /* pertoDe: o afastamento que faltou, quando o ramal passa ao lado do pé perto demais para a peça */
     if (f.ponta && d2(f.ponta, f) > EPS) {
       var Lt = d2(f.ponta, f); nT = { x: (f.x - f.ponta.x) / Lt, z: (f.z - f.ponta.z) / Lt };
       var w0 = W.O.lista.filter(function (w) { return w.tipo === "parede" && dentro(w, f.x, f.z, -o.r); })[0];
@@ -1392,7 +1395,7 @@
         var fP = faceDe({ tipo: porCima ? "joelho45" : "joelho90", material: "pvc_esgoto", dn: dnF }, [{ d: [0, 1, 0], chega: true, dn: dnF }, { d: [-dirD[0], -dirD[1], -dirD[2]], chega: false, dn: dnF }]);
         if (!fJ || fJ[1] == null || !fP || fP[1] == null) continue;
         var need = fJ[1] + fP[1] + bolsas + FOLGA_ENCAIXE, h = porCima ? cmAcima(need * s2) : 0;
-        if (!porCima && dl * Math.SQRT2 < need - EPS) continue;
+        if (!porCima && dl * Math.SQRT2 < need - EPS) { if (!rec && tP > 0 && tP < L) pertoDe = Math.max(pertoDe, need / Math.SQRT2); continue; }
         var tJ = tP + (porCima ? h : dl);
         /* J no meio do trecho reto, longe das pontas (a junção tem corpo) */
         if (tJ < P.chanfro - EPS || L - tJ < P.chanfro - EPS) continue;
@@ -1403,7 +1406,7 @@
         break;   /* o menor recuo que serve neste ramal */
       }
     });
-    if (!melhor) return null;
+    if (!melhor) { if (pertoDe) (arv.faltaPe = arv.faltaPe || {})[f.ref] = { x: f.x, z: f.z, d: cmAcima(pertoDe) }; return null; }
     var novo = melhor.E;
     /* de lado: o pé da descida é joelho de 90° (a curva longa não cabe na derivação curta) */
     if (!melhor.porCima) f.peJoelho = true;
@@ -1570,7 +1573,7 @@
        tanque e a máquina. Na falha, o traçado refaz com o tanque (os "outros") primeiro: o ramal dele vai à saída e a caixa entra
        nele com a junção de 45°. A 1ª ordem segue valendo quando fecha. */
     if (outros.length && receptores.length) filas.push(ord(bacias).concat(ord(outros), ord(receptores), ord(diretos), ordIguais(paraCaixa)));
-    var cruz0 = copia(W.cruz), idsCruz0 = copia(W.idsCruz), falha0 = null;
+    var cruz0 = copia(W.cruz), idsCruz0 = copia(W.idsCruz), falha0 = null, folgaPe = null;
     /* ⚠ ÁREA DE BUSCA AMPLA (15/11/2026, Casa 487: banheiro do fundo e lavanderia SEM NENHUM tubo). A grade é a caixa dos pontos + a
        margem (0,60 m): com a espera a 22 m, na frente, ela virava um corredor de 2,6 m de largura e a porta de correr de 3,60 m entre a área
        gourmet e a cozinha fechava o corredor inteiro — "sem caminho livre até o destino", embora houvesse passagem 1 m ao lado. Na falha, a
@@ -1603,6 +1606,15 @@
       });
       if (jaOrd === undefined) { if (++memoOrdemN > MAX_MEMO) { memoOrdem = {}; memoOrdemN = 1; } memoOrdem[kMem] = vence; }
       arv = melhorE.arv; avisos = melhorE.avisos; usadaRaiz = melhorE.usadaRaiz; caixaAlvo = melhorE.caixaAlvo; W.cruz = melhorE.cruz; W.idsCruz = melhorE.ids;
+    }
+    /* o pé do aparelho direto que ficou sem junção por falta de afastamento: refaz com o ramal dos outros mais longe dele; fica só se a junção passa a caber em todos */
+    if (arv.faltaPe && !P.ordemFixa) {
+      var antesPe = { arv: arv, avisos: avisos, usadaRaiz: usadaRaiz, caixaAlvo: caixaAlvo, cruz: copia(W.cruz), ids: copia(W.idsCruz) }, nVp = W.verticais.length;
+      folgaPe = Object.keys(arv.faltaPe).map(function (k) { return arv.faltaPe[k]; });
+      arv = new Arvore("esgoto", g.id); avisos = []; usadaRaiz = false; caixaAlvo = {}; W.cruz = copia(cruz0); W.idsCruz = copia(idsCruz0);
+      var naoPe = tracarFila(filas[Math.min(iF, filas.length - 1)] || filas[0]); folgaPe = null; W.verticais.length = nVp;
+      if (naoPe || arv.faltaPe) { arv = antesPe.arv; avisos = antesPe.avisos; usadaRaiz = antesPe.usadaRaiz; caixaAlvo = antesPe.caixaAlvo; W.cruz = antesPe.cruz; W.idsCruz = antesPe.ids; }
+      else saida.justificativa.push("esgoto: o ramal passa mais longe da descida ao lado, para ela entrar nele por junção de 45°");
     }
     /* a tentativa "por fora": o ramal da caixa não passa na frente do tanque (pelo lado do cômodo). Ele sai pela parede e corre do lado de fora; o tanque atravessa a parede e entra
        nele a 45°, a favor do fluxo. Pela frente tem o mesmo comprimento, mas aí o tanque volta 180° para achar a junção */
@@ -1675,6 +1687,7 @@
         /* o ramal dos outros passa livre no prumo do aparelho direto que vem depois: a descida dele deriva por cima (juncaoDoPe) */
         /* (só até o DN que corre embutido sob a parede, a regra da cinta: acima dele o ramal fica fora da parede, como antes, e o aparelho deriva de lado) */
         if (diretos.length && !f.direto && cintaPassa(f.dn, P)) { var pv = {}; diretos.forEach(function (fd) { if (fd !== f) pv[fd.ref] = 1; }); o.passaVert = pv; }
+        if (folgaPe && !f.direto) o.folgaPe = folgaPe;
         /* o aparelho direto com o ramal ao alcance do pé da descida: deriva ali (o A* só acha junção a 31 cm dos nós, com reta de chegada) */
         var rota = (f.direto && !vaiCaixa ? juncaoDoPe(W, G, arv, f, o) : null) || (o.dMinJ ? saidaDaCaixa(W, G, arv, f, o) : null) || rotear(W, G, arv, o);
         if (rota.erro) return falha("esgoto de " + f.ref + ": " + rota.erro + " até " + (vaiCaixa ? "a caixa sifonada" : "o destino") + " (" + F.nome + ")", [f.ap ? f.ap.id : f.ref, pt3(f.x, f.y, f.z)], { tipo: "parametro", campo: "passo", sugerido: r4(P.passo / 2) });

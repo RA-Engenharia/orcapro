@@ -404,7 +404,8 @@
     var volta = [];
     m.lavs.forEach(function (c) {
       var Lc = caminhoPlantaEs(r.ops, c, m.Pd, m.caixa, true), Lr = Lc + d2(m.Pd, m.q), Dr = d2(c, m.q);
-      if (Lc > 0 && Lr > 2 * Dr && Lr - Dr > 1.5) volta.push({ id: c.id, ate: r4(Lr), reta: r4(Dr) });   // hid:ok a régua do ESGOTO_VOLTA
+      /* um pouco antes da régua do auditor: ele mede até o pé da rede já ajustada e acusava 2,8 m para 1,2 m onde aqui faltavam centímetros, sem tentar o direto nem avisar */
+      if (Lc > 0 && Lr > 1.8 * Dr && Lr - Dr > 1.3) volta.push({ id: c.id, ate: r4(Lr), reta: r4(Dr) });   // hid:ok a régua do ESGOTO_VOLTA
     });
     if (!volta.length) return r;
     var ids = []; volta.forEach(function (v) { if (ids.indexOf(v.id) < 0) ids.push(v.id); });
@@ -1495,6 +1496,14 @@
           };
         }
       }
+      /* a saída acompanha a caixa também na parede (28/12/2026): com a caixa 25 cm ao lado, a saída ficava em frente ao lugar velho e o ramal fazia dois joelhos para achá-la */
+      if (pE && !pE.lateral && tanqueCx && caixa && !peDaCaixa) peDaCaixa = function (cxQ) {
+        var m = esperaFora(paredes, cxQ, par, estado.hidRedes, estado, { x: cxQ.x, z: cxQ.z });
+        if (!m || m.lateral || (Math.abs(m.x - esperaEs.x) > 0.01 && Math.abs(m.z - esperaEs.z) > 0.01) || d2(m, cxQ) < 0.59) return null;   // hid:ok na mesma parede (1 cm); a mesma medida, com 1 cm de tolerância
+        var dq = {}; Object.keys(destinos).forEach(function (k) { dq[k] = destinos[k]; });
+        var eq = {}; Object.keys(destinos.esgoto).forEach(function (k) { eq[k] = destinos.esgoto[k]; });
+        eq.conector = { x: r4(m.x), y: piso, z: r4(m.z), dn: destinos.esgoto.conector.dn }; eq.entradaMax = entradaMaxRede(eq.conector, piso); dq.esgoto = eq; return dq;
+      };
       if (pE && !pE.lateral && !baciaEs && !tanqueCx) {
         var tnqs = [], outs = []; aparelhos.forEach(function (a) { a.conectores.forEach(function (c) { if (c.sistema === "esgoto") (a.aparelho === "tanque" ? tnqs : outs).push(c); }); });
         if (!outs.length && caixa) outs.push({ x: caixa.x, z: caixa.z });   /* a máquina não tem conector de esgoto (a espera é peça do kit): o tronco vem da caixa sifonada dela */
@@ -2268,11 +2277,12 @@
       function voltasEs(Rx, cxP) {
         var dE = destinos.esgoto, Pd = dE && (dE.conector || dE); if (!Pd || !isFinite(num(Pd.x, NaN))) return 0;
         var ps = pecas.filter(function (k) { return k.peca === "ralo_seco"; });
-        aparelhos.forEach(function (a) { if (a.aparelho === "lavatorio") arr(a.conectores).forEach(function (c) { if (c.sistema === "esgoto") ps.push(c); }); });
+        /* o tanque que divide a caixa com a máquina também conta (28/12/2026, área de serviço com aquecedor): a caixa ia para junto da máquina, 30 cm depois da saída, e ele andava 2,3 m para 0,8 m */
+        aparelhos.forEach(function (a) { if (a.aparelho === "lavatorio" || a === tanqueCx) arr(a.conectores).forEach(function (c) { if (c.sistema === "esgoto") ps.push(c); }); });
         /* e a própria caixa que sai por um lado e gira até voltar para o outro (28/12/2026, banheiro de cima do sobrado: 180° em 80 cm de tubo) */
         var sCx = {}; caminhoPlantaEs(Rx.opcoes[0].ops, cxP, Pd, null, true, sCx);
         return (num(sCx.giro, 0) > 140 ? 1 : 0) +   // hid:ok 140°: a régua de meia-volta do auditor
-          ps.filter(function (q) { var D = d2(q, Pd), Lc = caminhoPlantaEs(Rx.opcoes[0].ops, q, Pd, cxP, true); return Lc > 2 * D && Lc - D > 1.5; }).length;   // hid:ok a régua do ESGOTO_VOLTA
+          ps.filter(function (q) { var D = d2(q, Pd), Lc = caminhoPlantaEs(Rx.opcoes[0].ops, q, Pd, cxP, true); return Lc > 1.8 * D && Lc - D > 1.3; }).length;   // hid:ok um pouco antes da régua do ESGOTO_VOLTA: o auditor mede depois do ajuste das peças
       }
       /* ⚠ OS DOIS JEITOS DO RALO (27/12/2026, banheiro de 2 lavatórios): com o ralo do box já trocado por sifonado (direto ao ramal), os outros lugares da caixa eram medidos só assim, o ramal curto
          não comportava as duas junções e NENHUM fechava: ficava o 1º lugar, com a volta. Cada lugar é medido também com o ralo passando pela caixa; vale o de menor custo */

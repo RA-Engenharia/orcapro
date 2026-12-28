@@ -200,15 +200,34 @@
   /* a chave do PESO POR PEÇA: pela família (o tipo da família — "Geladeira inox
      2 portas" vale para todas as geladeiras iguais); sem família, pelo nome da
      peça sem o número de instância do modelo (":123456"); sem nome, pela classe */
+  /* ⚠ A FAMÍLIA DO MODELADOR É UM OBJETO ({ famId, tipoId }), a do IFC é um texto. Com txt() as duas viravam texto e TODA família criada aqui caía na mesma chave
+     ("fam:[object object]"): informar 80 kg na geladeira punha 80 kg em cada sofá, bacia e torneira do modelo (28/12/2026). */
+  function nomeAqui(el) { return /^edit:/.test(txt(el && el.uid)) ? txt(el.nome).replace(/\s*\([^()]*\)$/, "") : ""; }   /* "Registro de gaveta · DN 50 (ac3)" → sem o número da peça */
+  function nomeFamilia(el) { var f = el && el.familia; return f && typeof f === "object" ? (nomeAqui(el) || txt(f.famId)) : txt(f); }
+  /* o nome da peça para a tela, o içamento e o relatório. ⚠ nunca `el.familia` direto: na peça desenhada aqui ele é um objeto e o plano de içamento saía com
+     "[object Object]" no lugar do nome (28/12/2026) */
+  function nomePeca(el) { return txt(el && el.nomeIfc) || nomeFamilia(el) || rotuloTipo(el); }
   function chavePeca(el) {
-    var f = txt(el && el.familia);
-    if (f) return "fam:" + norm(f);
-    var n = txt(el && el.nomeIfc).replace(/:\d+$/, "");
+    var o = el && el.familia, f = o && typeof o === "object" ? txt(o.famId) + " " + txt(o.tipoId) : txt(o);
+    if (txt(f)) return "fam:" + norm(f);
+    var n = txt(el && el.nomeIfc).replace(/:\d+$/, "") || nomeAqui(el);
     if (n) return "nome:" + norm(n);
     return "peca:" + txt(el && el.tipo).toUpperCase();
   }
+  /* O NÚMERO QUE O USUÁRIO JÁ TINHA INFORMADO na chave de antes (a de TODAS as famílias, ou a do tipo quando a peça não tinha nome). Ele não serve para nenhuma peça em
+     particular, então não volta a valer; mas também não some calado: a tela diz qual era e pede de novo. `dispensado` = o usuário já leu e mandou parar de avisar. */
+  function chaveDeTodas() { return "fam:" + norm(String({})); }   /* a chave que a versão anterior gravava, pela MESMA normalização: escrita à mão, ela deixaria de casar se a normalização mudasse */
+  function pesoAntigo(el, opts) {
+    if (!/^edit:/.test(txt(el && el.uid))) return null;
+    var pp = (opts && opts.pesosPeca) || {}, o = el.familia, daFam = !!(o && typeof o === "object"), k = daFam ? chaveDeTodas() : "peca:" + txt(el.tipo).toUpperCase(), a = pp[k], nova = pp[chavePeca(el)];
+    if (!a || !(num(a.kg) > 0) || a.dispensado || k === chavePeca(el) || (nova && num(nova.kg) > 0)) return null;
+    return { chave: k, kg: num(a.kg), ref: txt(a.ref), de: daFam ? "todas as famílias desenhadas aqui" : "todas as peças deste tipo" };
+  }
+  /* a peça TEM peso (do catálogo) e o informado antes caiu: quem leva o número para a obra precisa ver que ele mudou */
+  function confiraAntigo(a) { return a ? txt(a.kg).replace(".", ",") + " kg informados antes para " + a.de + " deixaram de valer: confira o desta" : ""; }
+  function fraseAntigo(a) { return "o peso informado antes (" + txt(a.kg).replace(".", ",") + " kg) era um número só para " + a.de; }
   function rotuloPeca(el) {
-    return txt(el && el.familia) || txt(el && el.nomeIfc).replace(/:\d+$/, "") || rotuloTipo(el);
+    return nomeFamilia(el) || txt(el && el.nomeIfc).replace(/:\d+$/, "") || nomeAqui(el) || rotuloTipo(el);
   }
 
   /* as PALAVRAS de um nome, do jeito que a tabela as guarda: normalizado, sem
@@ -307,11 +326,18 @@
 
   /* ---------------------------------------------------------------
    * pesoDe — o peso de UMA peça
-   *   { ok, kg, kN, fonte: 'ifc' | 'volume' | 'malha', volume, volFonte,
+   *   { ok, kg, kN, fonte: 'ifc' | 'peca' | 'catalogo' | 'volume' | 'malha', volume, volFonte,
    *     gama, estimado, solo, naoFisico, motivo }
+   * `opts.massaDe(el)` → { kg, ref } | { motivo, porMetro } | null: o peso que o catálogo do fabricante dá para a peça das
+   * instalações (js/hidpeso.js). Quem informou o peso da peça à mão manda sobre o catálogo; e a peça de instalação sem peso no
+   * catálogo fica SEM PESO: o volume da malha é o de fora (o tubo é oco), e multiplicar por peso específico daria um tarugo.
    * `opts.volumeMalha(el)` → {volume} | null: o volume pela malha (js/bim.js),
    * chamado só quando o IFC não tem volume.
    * ------------------------------------------------------------- */
+  function massaDoCatalogo(el, opts) {
+    if (!opts || typeof opts.massaDe !== "function") return null;
+    try { return opts.massaDe(el) || null; } catch (e) { return null; }
+  }
   function pesoDe(el, opts) {
     var cl = classe(el);
     if (NAO_FISICO[cl]) return { ok: false, naoFisico: true, motivo: "não é peça física (" + rotuloTipo(el) + ")" };
@@ -322,12 +348,19 @@
       return { ok: true, kg: kg0, kN: kg0 * G / 1000, fonte: "ifc", massaFonte: txt(q.massaFonte), estimado: false, solo: soloCl,
         volume: num(q.volume) || null, volFonte: num(q.volume) > 0 ? "ifc" : "" };
     }
-    if (SO_MASSA[cl]) {
-      var pp = ((opts && opts.pesosPeca) || {})[chavePeca(el)];
+    var doCat = massaDoCatalogo(el, opts);
+    if (SO_MASSA[cl] || doCat) {
+      var pp = doCat && doCat.porMetro ? null : ((opts && opts.pesosPeca) || {})[chavePeca(el)], ant = doCat && doCat.porMetro ? null : pesoAntigo(el, opts);
       if (pp && num(pp.kg) > 0) {
         var kg1 = num(pp.kg);
         return { ok: true, kg: kg1, kN: kg1 * G / 1000, fonte: "peca", refPeca: txt(pp.ref) || "informado pelo usuário", estimado: false, solo: false, porPeca: true };
       }
+      if (doCat) {
+        if (doCat.kg != null && num(doCat.kg) === 0) return { ok: false, naoFisico: true, motivo: txt(doCat.ref) || "sem peça" };   /* junta direta: não existe tubo ali */
+        if (num(doCat.kg) > 0) return { ok: true, kg: num(doCat.kg), kN: num(doCat.kg) * G / 1000, fonte: "catalogo", refPeca: txt(doCat.ref), estimado: false, solo: false, antigo: ant };
+        return { ok: false, porPeca: !doCat.porMetro, antigo: ant, motivo: (txt(doCat.motivo) || "o catálogo carregado não traz o peso desta peça") + (ant ? "; " + fraseAntigo(ant) + ". Informe de novo o desta" : "") };
+      }
+      if (ant) return { ok: false, porPeca: true, antigo: ant, motivo: fraseAntigo(ant) + ". Informe de novo o desta (catálogo do fabricante)" };
       return { ok: false, porPeca: true, motivo: "equipamento/mobiliário: o volume modelado é o externo — informe o peso por peça (catálogo do fabricante)" };
     }
     var vol = num(q.volume), volFonte = vol > 0 ? "ifc" : "";
@@ -377,7 +410,7 @@
       var km = "mat:" + norm(mn);
       (mats[km] = mats[km] || novoAcc(km, mn));
       somar(mats[km], el, p); mats[km].uids.push(el.uid);
-      var fn = txt(el.familia) || "(sem família)", kf = "fam:" + norm(fn);
+      var fn = nomeFamilia(el) || "(sem família)", kf = "fam:" + norm(fn);
       (fams[kf] = fams[kf] || novoAcc(kf, fn));
       somar(fams[kf], el, p); fams[kf].uids.push(el.uid);
     }
@@ -415,10 +448,10 @@
       var el = it.el, p = it.p;
       linhas.push({
         uid: el.uid, nome: txt(el.nomeIfc) || txt(el.descricao) || txt(el.nome) || classe(el), tipo: rotuloTipo(el), classe: classe(el),
-        familia: txt(el.familia), material: matsDe(el, opts).map(function (m) { return txt(m.n); }).join(" + "),
+        familia: nomeFamilia(el), material: matsDe(el, opts).map(function (m) { return txt(m.n); }).join(" + "),
         volume: p.volume || null, volFonte: p.volFonte || "", kNm3: p.gama ? p.gama.kNm3 : null, refGama: p.gama ? p.gama.ref : (p.refPeca || ""),
         kg: p.ok ? p.kg : null, kN: p.ok ? p.kN : null, pct: p.ok && !p.solo ? participacao(p.kN, base) : null,
-        fonte: p.ok ? p.fonte : "", estimado: !!p.estimado, solo: !!p.solo, motivo: p.ok ? "" : p.motivo
+        fonte: p.ok ? p.fonte : "", estimado: !!p.estimado, solo: !!p.solo, motivo: p.ok ? "" : p.motivo, confira: p.ok ? confiraAntigo(p.antigo) : ""
       });
       somar(selAcc, el, p);
       var rt = rotuloTipo(el), kt = "tipo:" + norm(rt);
@@ -444,10 +477,11 @@
     var L = [];
     L.push(["Peça", "Tipo", "Família", "Material", "Volume (m³)", "Origem do volume", "Peso específico (kN/m³)", "Peso (kg)", "Peso (kN)", "Participação no peso próprio (%)", "Origem do peso", "Observação"].map(cel).join(";"));
     (rel.linhas || []).forEach(function (l) {
-      var origem = l.fonte === "ifc" ? "massa do IFC" : l.fonte === "peca" ? "peso por peça informado" : l.fonte === "malha" ? "volume da malha (estimado) × peso específico" : l.fonte === "volume" ? "volume do IFC × peso específico" : "";
+      var origem = l.fonte === "ifc" ? "massa do IFC" : l.fonte === "peca" ? "peso por peça informado" : l.fonte === "catalogo" ? "catálogo do fabricante ou norma" : l.fonte === "malha" ? "volume da malha (estimado) × peso específico" : l.fonte === "volume" ? "volume do IFC × peso específico" : "";
       var obs = l.motivo || (l.solo ? "solo/aterro — fora da participação" : "") || l.refGama;
+      if (l.confira) obs = (obs ? obs + "; " : "") + l.confira;
       L.push([l.nome, l.tipo, l.familia, l.material, nbr(l.volume, 4), l.volFonte === "malha" ? "malha (estimado)" : l.volFonte === "ifc" ? "IFC" : "",
-        nbr(l.kNm3, 2), nbr(l.kg, 1), nbr(l.kN, 3), nbr(l.pct, 2), origem, obs].map(cel).join(";"));
+        nbr(l.kNm3, 2), nbr(l.kg, l.kg < 10 ? 3 : 1), nbr(l.kN, l.kN < 0.01 ? 5 : 3), nbr(l.pct, 2), origem, obs].map(cel).join(";"));
     });
     L.push("");
     L.push(["Por tipo", "Peças", "Com peso", "Peso (kg)", "Peso (kN)", "Participação (%)"].map(cel).join(";"));
@@ -492,13 +526,16 @@
       if (!el || NAO_FISICO[classe(el)]) return;
       /* equipamento/mobiliário sem massa no IFC: o que se informa é o peso POR
          PEÇA (kg), não o peso específico do material */
-      if (SO_MASSA[classe(el)]) {
+      var cat = massaDoCatalogo(el, opts);
+      if (SO_MASSA[classe(el)] || cat) {
         if (num(el.qto && el.qto.massa) > 0) return;
+        /* o tubo pesa por metro: não há "kg por peça" para pedir (a lista do que falta sai no quadro das instalações) */
+        if (cat && (cat.porMetro || (cat.kg != null && num(cat.kg) === 0))) return;
         var kp = chavePeca(el);
         if (!pecas[kp]) {
           var u0 = pp[kp];
           pecas[kp] = { chave: kp, nome: rotuloPeca(el), n: 0, porPeca: true, classe: classe(el),
-            gama: (u0 && num(u0.kg) > 0) ? { kg: num(u0.kg), origem: "usuario", ref: txt(u0.ref) || "informado pelo usuário" } : null };
+            gama: (u0 && num(u0.kg) > 0) ? { kg: num(u0.kg), origem: "usuario", ref: txt(u0.ref) || "informado pelo usuário" } : (cat && num(cat.kg) > 0 ? { kg: num(cat.kg), origem: "catalogo", ref: txt(cat.ref) } : null), antigo: pesoAntigo(el, opts) };
           ordem.push(pecas[kp]);
         }
         pecas[kp].n++;
@@ -525,8 +562,8 @@
         x.gama = (u && num(u.kNm3) > 0) ? { kNm3: num(u.kNm3), origem: "usuario", ref: txt(u.ref) || "informado pelo usuário" } : null;
       } else x.gama = gamaDoMaterial({ n: x.nome, rho: x.rho }, opts);
     });
-    /* sem peso primeiro (é o que precisa de mão), depois os que mais aparecem */
-    return ordem.sort(function (a, b) { return (a.gama ? 1 : 0) - (b.gama ? 1 : 0) || b.n - a.n || a.nome.localeCompare(b.nome); });
+    /* o que tinha número informado e deixou de valer vai no topo (o aviso da tela manda olhar "abaixo"); depois sem peso (é o que precisa de mão); depois os que mais aparecem */
+    return ordem.sort(function (a, b) { return (b.antigo ? 1 : 0) - (a.antigo ? 1 : 0) || (a.gama ? 1 : 0) - (b.gama ? 1 : 0) || b.n - a.n || a.nome.localeCompare(b.nome); });
   }
 
   /* liga/desliga uma peça na seleção de peso (o clique no modelo) */
@@ -539,7 +576,7 @@
 
   var BimPeso = {
     G: G, TABELA: TABELA, NAO_FISICO: NAO_FISICO,
-    SO_MASSA: SO_MASSA, chavePeca: chavePeca,
+    SO_MASSA: SO_MASSA, chavePeca: chavePeca, nomePeca: nomePeca, pesoAntigo: pesoAntigo, fraseAntigo: fraseAntigo, confiraAntigo: confiraAntigo,
     norm: norm, palavras: palavras, rotuloTipo: rotuloTipo, chaveMaterial: chaveMaterial, chaveClasse: chaveClasse,
     casarMaterial: casarMaterial, gamaMaterial: gamaDoMaterial, materiaisDe: matsDe, pesoEspecifico: pesoEspecifico, pesoDe: pesoDe, pesosDoModelo: pesosDoModelo,
     resumo: resumo, participacao: participacao, relatorio: relatorio, csv: csv,

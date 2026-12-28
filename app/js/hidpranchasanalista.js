@@ -419,11 +419,26 @@
     var fundo = Math.max.apply(null, R.caixas.map(function (q) { return q.tampa - q.fundo; }).concat(R.manual ? alturasSemCaixa(R) : []));
     for (i = 0; i < X.perfil.length && !eV; i++) if ((R.manual || X.perfil[i] <= X.redePerfil) && (R.comprimento_m + 1.1) * 1000 / X.perfil[i] <= a.w - 34) eV = X.perfil[i];   // hid:ok beira do terreno e coluna dos níveis
     if (!eV) return null;
-    var kv = 1000 / eV, hPf = 14 + 13 + (fundo + 0.25) * kv + 30, yQ = L.yQ, yPf = yQ - hPf, hPl = yPf - (a.y + 15);   // hid:ok título, cotas de cima, terreno e cotas de baixo
-    var hQ = L.yNota - h * K.nota.folga - yQ, nQ = (Math.max(R.caixas.length, R.trechos.length) + 1) * L.rowH, sobra = hQ - nQ * (L.empilha ? 2 : 1) - 6; if (sobra > 0) { yQ += sobra; yPf += sobra; hPl += sobra; }   /* os quadros descem para o pé da folha e o desenho ganha a altura */
-    for (i = 0; i < X.escalas.length && !eP; i++) if ((R.manual || X.escalas[i] <= X.redePlanta) && (x1 - x0) * 1000 / X.escalas[i] + 2 * mR + 20 <= a.w && (z1 - z0) * 1000 / X.escalas[i] + 2 * mR <= hPl) eP = X.escalas[i];
-    if (!eP) return null;
-    var kp = 1000 / eP;
+    var hQ = L.yNota - h * K.nota.folga - L.yQ, nQ = (Math.max(R.caixas.length, R.trechos.length) + 1) * L.rowH, sobra = hQ - nQ * (L.empilha ? 2 : 1) - 6;
+    function arranjo(ev, listaP) {   /* o perfil na escala ev e a maior planta que cabe em cima dele; null = a planta não cabe */
+      var kv = 1000 / ev, hPf = 14 + 13 + (fundo + 0.25) * kv + 30, yQ = L.yQ, yPf = yQ - hPf, hPl = yPf - (a.y + 15), j;   // hid:ok título, cotas de cima, terreno e cotas de baixo
+      if (sobra > 0) { yQ += sobra; yPf += sobra; hPl += sobra; }   /* os quadros descem para o pé da folha e o desenho ganha a altura */
+      for (j = 0; j < listaP.length; j++) if ((R.manual || listaP[j] <= X.redePlanta) && (x1 - x0) * 1000 / listaP[j] + 2 * mR + 20 <= a.w && (z1 - z0) * 1000 / listaP[j] + 2 * mR <= hPl) return { eV: ev, eP: listaP[j], kv: kv, yQ: yQ, yPf: yPf, hPl: hPl };
+      return null;
+    }
+    var g = arranjo(eV, X.escalas); if (!g) return null;
+    /* folha com sobra (um banheiro só em A0): o par planta + perfil sobe para as escalas normais maiores, nunca abaixo do que já cabia */
+    if (api.enche) {
+      var lista = api.enche.escalas.filter(function (e) { return e < X.escalas[0]; }).sort(function (p, q) { return p - q; });
+      var listaP = lista.concat(X.escalas), listaV = lista.filter(function (e) { return e < X.perfil[0]; }).concat(X.perfil);
+      var area = function (q) { return (x1 - x0) * (z1 - z0) / (q.eP * q.eP) + R.comprimento_m * (fundo + 0.25) / (q.eV * q.eV); };   // hid:ok terreno acima da caixa
+      listaV.forEach(function (ev) {
+        if (ev > g.eV || (R.comprimento_m + 1.1) * 1000 / ev > a.w - 34) return;   // hid:ok beira do terreno e coluna dos níveis
+        var n = arranjo(ev, listaP); if (n && n.eP <= g.eP && area(n) > area(g)) g = n;
+      });
+    }
+    eV = g.eV; eP = g.eP;
+    var kv = g.kv, yQ = g.yQ, yPf = g.yPf, hPl = g.hPl, kp = 1000 / eP;
     try { pl = DR.plantaRede(c, R, H, kp, ctx); pf = DR.perfilRede(c, R, H, kv); } catch (e) { pl = pf = null; } if (!pl || !pf) return null;
     /* ---- planta */
     c.AP.tituloVista(D, a.x + 4, a.y + 2, R.manual ? "PLANTA DO CAMINHO - " + txt(R.nome).toUpperCase() : "PLANTA DA REDE EXTERNA DE ESGOTO", "1 : " + eP);

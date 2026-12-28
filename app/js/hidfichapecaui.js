@@ -32,7 +32,8 @@
       ".hfp-t{width:100%;border-collapse:collapse} .hfp-t th,.hfp-t td{padding:5px 0;border-bottom:1px solid var(--linha,rgba(127,127,127,.25));vertical-align:top;text-align:left;font-size:13px;background:none}" +
       ".hfp-t th{width:46%;padding-right:12px;font-weight:400;color:var(--texto-suave,var(--muted,#5b6b7b))} .hfp-t td{font-weight:600;font-variant-numeric:tabular-nums} .hfp-t small{display:block;font-weight:400;font-size:11.5px;color:var(--texto-suave,var(--muted,#5b6b7b))}" +
       ".hfp-aviso{margin:10px 0 0;padding:8px 10px;border-radius:6px;background:var(--tinta-aviso,rgba(170,98,0,.13));font-size:12.5px}" +
-      ".hfp-rol{overflow-x:auto}" +
+      ".hfp-rol{overflow-x:auto} .hfp-props h4:first-child{margin-top:0} .hfp-props .hfp-m{min-width:0} .hfp-props .hfp-m th,.hfp-props .hfp-m td{white-space:normal} .hfp .hfp-lista{padding-left:18px;line-height:1.45} .hfp-lista li{margin:0 0 6px} .hfp-lista small{font-size:11.5px;color:var(--texto-suave,var(--muted,#5b6b7b))} .hfp-nota{margin:6px 0 0;font-size:11.5px;color:var(--texto-suave,var(--muted,#5b6b7b))} .hfp-falta td{font-weight:400}" +
+      ".hfp-cor{display:inline-block;width:13px;height:13px;border-radius:3px;border:1px solid var(--linha,rgba(127,127,127,.5));margin-right:7px;vertical-align:-2px} .hfp-fontes{margin:4px 0 0;padding-left:20px;font-size:11.5px;line-height:1.5} .hfp-fontes a{color:inherit}" +
       ".hfp-m{border-collapse:collapse;min-width:60%} .hfp-m th,.hfp-m td{padding:4px 12px 4px 8px;text-align:right;font-size:12.5px;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--linha,rgba(127,127,127,.25));white-space:nowrap;background:none}" +
       ".hfp-m th:first-child,.hfp-m td:first-child{text-align:left} .hfp-m tr.atual td{background:var(--tinta-ok,rgba(21,128,61,.14));font-weight:700}" +
       ".hfp-cfg label{display:grid;grid-template-columns:46% minmax(0,1fr);gap:12px;align-items:center;margin:5px 0} .hfp-cfg select{width:100%} .hfp-bts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}" +
@@ -75,15 +76,27 @@
       if (!h && !bts) h = '<p class="muted">Esta peça não tem o que configurar aqui. Os demais parâmetros estão em Propriedades.</p>';
       return h + (bts ? '<div class="hfp-bts">' + bts + "</div>" : "");
     },
+    /* a aba PROPRIEDADES (js/hidprops.js): os dados são do grupo "hidficha" e só baixam aqui, na primeira ficha aberta. `el` = onde escrever. ⚠ A ficha pode ter trocado de peça
+       enquanto baixava: `vale()` diz se o miolo ainda é desta. */
+    propriedades: function (el, q, vale, uid) {
+      var K = global.Carregar; estilo();
+      /* o peso que o usuário tinha informado para esta peça e deixou de valer (js/bimpeso.js, pesoAntigo): a ficha diz, em vez de mostrar só o do catálogo */
+      function antigo() { var G = global.Gestao, t = ""; try { t = uid && G && G._pesoFraseAntigoDe ? G._pesoFraseAntigoDe(uid) : ""; } catch (e) { t = ""; } return t ? '<p class="hfp-aviso" data-hfp-peso-antigo>' + esc(t) + "</p>" : ""; }
+      function escreve() { if (el && (!vale || vale())) el.innerHTML = global.HidProps ? antigo() + HidProps.html(HidProps.de(q)) : '<p class="hfp-aviso">As propriedades não carregaram. Confira a conexão e abra a ficha de novo.</p>'; }
+      if (global.HidProps || !K || !K.grupo || !K.temGrupo || !K.temGrupo("hidficha")) { escreve(); return; }
+      el.innerHTML = '<p class="muted" role="status">Carregando as propriedades…</p>';
+      K.grupo("hidficha").then(escreve, escreve);
+    },
     abrir: function (uid) {
       var c = U._ctx(), J = global.JanelasFlut, C = global.HidCalcUI, R = C && C.estado ? C.estado.resultado : null, velho = !!(R && C.modeloMudou && C.modeloMudou()); if (!c || !M() || !J) return null;
       var f = null; try { f = M().montar(c.estado, c.aval, c.R, uid, R, velho); } catch (e) { f = null; if (global.console) console.error("ficha da peça", e); }
       if (!f) { status("Não achei os dados desta peça."); return null; }
       estilo();
       try { var sel = c.b.selecao ? arr(c.b.selecao().uids) : []; if (sel.length !== 1 || sel[0] !== f.uid) c.b.selecionar([f.uid], "trocar"); } catch (eS) {}
-      var el = J.abrir({ id: ID, tipo: ID, titulo: f.titulo, html: M().html(f, { config: U._config(f.uid), aba: U._aba }), largura: LARGURA, aoFechar: function () { U._uid = null; } });
+      var el = J.abrir({ id: ID, tipo: ID, titulo: f.titulo, html: M().html(f, { config: U._config(f.uid), props: " ", aba: U._aba }), largura: LARGURA, aoFechar: function () { U._uid = null; } });
       U._uid = f.uid;   /* ⚠ DEPOIS do abrir: reabrir fecha a janela anterior, e o aoFechar dela zeraria o uid (a ficha parava de acompanhar a mudança) */
       if (el) {
+        var pp = el.querySelector("[data-hfp-painel=props]"); if (pp) U.propriedades(pp, f.props, function () { return U._uid === f.uid; }, f.uid);
         el.addEventListener("change", function (e) {
           var s = e.target && e.target.getAttribute ? e.target.getAttribute("data-hfp-pid") : null; if (!s || !U._props || !U._props.onMudar) return;
           U._props.onMudar(s, e.target.value); U._depois();
