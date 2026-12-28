@@ -909,7 +909,7 @@
   function conexaoFeita(c, eixos, o) {
     var lod = o && o.lod, ant = PELE, g; PELE = SO_MEDIDA || lod === "longe" || (o && o.semPele) ? 0 : (lod === "icone" || (o && o.fino) ? 2 : 1);
     try { g = conexaoBruta(c, eixos, o); } finally { var p = PELE; PELE = ant; }
-    if (g && p && g.partes) { var PMt = dep("HidPecaMotor", "./hidpecamotor.js"); if (PMt) PMt.interior(g.partes, g.portas, pv(c)); }
+    if (g && p && g.partes) { var PMt = dep("HidPecaMotor", "./hidpecamotor.js"); if (PMt) PMt.interior(g.partes, g.portas, pv(c), Number(g.cotas && (g.cotas.rCentral || g.cotas.R)) * MM || 0); }
     return g;
   }
   function conexaoCaching(c, eixos, o) {

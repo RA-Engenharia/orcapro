@@ -142958,22 +142958,40 @@ acaba();
 return { pos: pos, nrm: nrm, idx: idx };
 }
 function ve(x) { if (x <= 0) return 0.5; var q = Math.sqrt(x * x + 4); return (x * x + 2) / (2 * q) - x / 2; }
-function interior(partes, portas, P) {
+function interior(partes, portas, P, R) {
 var X = P ? (P.length === 3 ? P : [Number(P.x) || 0, Number(P.y) || 0, Number(P.z) || 0]) : [0, 0, 0], qs = (portas || []).filter(function (q) { return q && q.dir && q.z > 0; }); if (!qs.length) return partes;
+var A = arcoDe(qs, R), T = A ? A.T : -0.002;
+qs = qs.map(function (q) { var rt = (Number(q.dn) || 0) / 2000; return { d: q.dir, z: q.z, zb: q.z - (Number(q.pb) || 0), rt: rt > 0 ? rt * 1.03 + 5e-4 : 1e9, rb: q.rBoca > 0 ? q.rBoca * 1.25e-3 : rt > 0 ? rt * 1.45 : 1e9 }; });
 partes.forEach(function (pt) {
 var ml = pt.malha; if (!ml || ml.esc || pt.decal || pt.papel === "marca" || pt.papel === "marcacao" || !ml.nrm) return;
 var n = ml.pos.length / 3, e = new Array(n), tem = false, i, j;
 for (i = 0; i < n; i++) {
-var x = ml.pos[i * 3] - X[0], y = ml.pos[i * 3 + 1] - X[1], z = ml.pos[i * 3 + 2] - X[2], a = ml.nrm[i * 3], b = ml.nrm[i * 3 + 1], c = ml.nrm[i * 3 + 2], v = -1;
+var x = ml.pos[i * 3] - X[0], y = ml.pos[i * 3 + 1] - X[1], z = ml.pos[i * 3 + 2] - X[2], a = ml.nrm[i * 3], b = ml.nrm[i * 3 + 1], c = ml.nrm[i * 3 + 2], v = -1, w;
 for (j = 0; j < qs.length; j++) {
-var d = qs[j].dir, t = x * d[0] + y * d[1] + z * d[2]; if (t < -0.002) continue; var rx = x - t * d[0], ry = y - t * d[1], rz = z - t * d[2], r = Math.sqrt(rx * rx + ry * ry + rz * rz); if (r < 1e-5) continue;
-if ((a * rx + b * ry + c * rz) / r > -0.3) continue; var w = 2 * ve((qs[j].z - t) / r); if (w > v) v = w;
+var q = qs[j], d = q.d, t = x * d[0] + y * d[1] + z * d[2]; if (t < T) continue; var rx = x - t * d[0], ry = y - t * d[1], rz = z - t * d[2], r = Math.sqrt(rx * rx + ry * ry + rz * rz); if (r < 1e-5 || r > (t > q.zb ? q.rb : q.rt)) continue;
+if ((a * rx + b * ry + c * rz) / r <= -0.3) w = 2 * ve((q.z - t) / r);
+else if (t < q.z - 0.0015 && r <= q.rt && Math.abs(t - q.zb) < 0.0012 && a * d[0] + b * d[1] + c * d[2] > 0.6) { w = (q.z - t) / q.rt; w = 1 / (1 + w * w); }
+else continue;
+if (w > v) v = w;
 }
+if (v < 0 && A) { w = A.ve(x, y, z, a, b, c, qs); if (w > v) v = w; }
 if (v >= 0) { e[i] = Math.round((1 - v) * 1000) / 1000; tem = true; } else e[i] = 0;
 }
 if (tem) ml.esc = e;
 });
 return partes;
+}
+function arcoDe(qs, R) {
+if (qs.length !== 2 || !(R > 0)) return null; var a = qs[0].dir, b = qs[1].dir, co = a[0] * b[0] + a[1] * b[1] + a[2] * b[2], giro = Math.PI - Math.acos(Math.max(-1, Math.min(1, co))); if (giro < 0.05 || giro > 3) return null;
+var T = Math.min(R * Math.tan(giro / 2), qs[0].z * 0.98, qs[1].z * 0.98), r0 = T / Math.tan(giro / 2), s = [a[0] + b[0], a[1] + b[1], a[2] + b[2]], l = Math.sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]), O = s.map(function (k) { return k / l * r0 / Math.cos(giro / 2); });
+function raioEm(d) { var u = [d[0] * T - O[0], d[1] * T - O[1], d[2] * T - O[2]]; return u.map(function (k) { return k / r0; }); }
+var u1 = raioEm(a), u2 = raioEm(b), N = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], ln = Math.sqrt(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]); N = N.map(function (k) { return k / ln; });
+return { T: T, ve: function (x, y, z, na, nb, nc, q) {
+var px = x - O[0], py = y - O[1], pz = z - O[2], h = px * N[0] + py * N[1] + pz * N[2]; px -= h * N[0]; py -= h * N[1]; pz -= h * N[2]; var L = Math.sqrt(px * px + py * py + pz * pz); if (L < 1e-6) return -1; px /= L; py /= L; pz /= L;
+var fi = Math.acos(Math.max(-1, Math.min(1, px * u1[0] + py * u1[1] + pz * u1[2]))); if (fi + Math.acos(Math.max(-1, Math.min(1, px * u2[0] + py * u2[1] + pz * u2[2]))) > giro + 0.02) return -1;
+var rx = x - O[0] - px * r0, ry = y - O[1] - py * r0, rz = z - O[2] - pz * r0, r = Math.sqrt(rx * rx + ry * ry + rz * rz); if (r < 1e-5 || r > Math.max(q[0].rt, q[1].rt) || (na * rx + nb * ry + nc * rz) / r > -0.3) return -1;
+return Math.max(2 * ve((q[0].z - T + fi * r0) / r), 2 * ve((q[1].z - T + Math.max(0, giro - fi) * r0) / r));
+} };
 }
 function realcar(partes, o) {
 var PF = dep("HidPecaFoto", "./hidpecafoto.js"); if (!PF) return partes; var L = partes.filter(function (p) { return p.malha && p.malha.idx && p.malha.idx.length && !p.decal; });
@@ -143666,7 +143684,7 @@ return g;
 function conexaoFeita(c, eixos, o) {
 var lod = o && o.lod, ant = PELE, g; PELE = SO_MEDIDA || lod === "longe" || (o && o.semPele) ? 0 : (lod === "icone" || (o && o.fino) ? 2 : 1);
 try { g = conexaoBruta(c, eixos, o); } finally { var p = PELE; PELE = ant; }
-if (g && p && g.partes) { var PMt = dep("HidPecaMotor", "./hidpecamotor.js"); if (PMt) PMt.interior(g.partes, g.portas, pv(c)); }
+if (g && p && g.partes) { var PMt = dep("HidPecaMotor", "./hidpecamotor.js"); if (PMt) PMt.interior(g.partes, g.portas, pv(c), Number(g.cotas && (g.cotas.rCentral || g.cotas.R)) * MM || 0); }
 return g;
 }
 function conexaoCaching(c, eixos, o) {

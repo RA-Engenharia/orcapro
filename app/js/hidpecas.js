@@ -261,13 +261,15 @@
     "ra-cat-tanque-lavanderia-gabinete": "tanque da lavanderia", "c487-coz-ilha": "ilha da cozinha", "c487-banho-bancada": "bancada do banheiro", "c487-banho-hidromassagem": "hidromassagem da suíte"
   };
   /* a linha do tubo sem ficha no catálogo (ex.: o coletor pluvial enterrado) não leva a chave de código do material */
-  var NOME_MATERIAL = { pvc_esgoto_enterrado: "PVC ocre para coletor enterrado (NBR 7362, junta elástica)", pvc_soldavel: "PVC soldável", pvc_roscavel: "PVC roscável", pvc_esgoto: "PVC esgoto série normal", pvc_serie_r: "PVC série reforçada" };
+  var NOME_MATERIAL = { pvc_esgoto_enterrado: "PVC ocre para coletor enterrado (NBR 7362, junta elástica)", pvc_soldavel: "PVC soldável", pvc_roscavel: "PVC roscável", pvc_esgoto: "PVC esgoto série normal", pvc_serie_r: "PVC série reforçada", pvc_descarga: "PVC branco da descida da válvula" };
+  /* o tubo de descida e o joelho azul não têm ficha própria: no quadro saíam com um retângulo vazio (28/12/2026). Foto do joelho azul com anel 38 mm: Amanco Wavin, linha esgoto, p. 16; o tubo é o de PVC branco */
+  var FOTO_DESCARGA = { tubo: "tubo-pvc-esgoto--ft", joelho90: "cx-joelho90-az-anel-pvc-esgoto--ft" };
   function nomeMaterial(m) { return Object.prototype.hasOwnProperty.call(NOME_MATERIAL, m) ? NOME_MATERIAL[m] : String(m == null ? "" : m).replace(/_/g, " "); }
   function nomeLegivel(id) { return Object.prototype.hasOwnProperty.call(NOME_LEGIVEL, id) ? NOME_LEGIVEL[id] : id; }
   function listaMaterial(q, familias, opcoes) {
     var out = [], op = opcoes || {};
     q = q || {};
-    arr(q.tubos).forEach(function (g) { out.push(linha(tubo(g.material, g.dn), { classe: "tubo", descricao: "Tubo " + nomeMaterial(g.material) + " DN " + g.dn, unidade: g.unidade || "m", dn: g.dn, quantidade: g.quantidade, sistema: g.sistema, aplicacao: g.aplicacao })); });
+    arr(q.tubos).forEach(function (g) { out.push(linha(tubo(g.material, g.dn), { classe: "tubo", descricao: "Tubo " + nomeMaterial(g.material) + " DN " + g.dn, unidade: g.unidade || "m", dn: g.dn, quantidade: g.quantidade, sistema: g.sistema, aplicacao: g.aplicacao })); if (g.material === "pvc_descarga" && !out[out.length - 1].icone) out[out.length - 1].icone = FOTO_DESCARGA.tubo; });
     /* peça de rosca/composta (ponto de água "25 × 1/2\"", adaptador do registro): a ficha é da chave "DNxROSCA"; a premissa da dedução (a rosca adotada) vai na linha */
     arr(q.conexoes).forEach(function (g) {
       /* 15/11/2026 (HID-R00 (58): "Junção simples" sem DN/material e com o quadradinho do ícone vazio): a junção/bucha vinda do Interligar e de partesConexao
@@ -290,8 +292,9 @@
         if (aprox) { l.preco = { pendente: true, valor: null, criterio: "ficha de preço do DN " + g.dn + " não vale para a peça " + dnTxt + " — conferir no Orçamento do modelo" }; l.total = null; }
       } else {
         var nm = txt(g.nome || g.tipo), mat = nomeMaterial(g.material);
-        l.descricao = nm + (mat && nm.toLowerCase().indexOf(mat.toLowerCase()) < 0 ? " " + mat : "") + " DN " + dnTxt + (/ mm$/.test(dnTxt) ? "" : " mm");
+        l.descricao = nm + (mat && g.material !== "pvc_descarga" && nm.toLowerCase().indexOf(mat.toLowerCase()) < 0 ? " " + mat : "") + " DN " + dnTxt + (/ mm$/.test(dnTxt) ? "" : " mm");
         var tp = ({ bucha_longa: "bucha", luva_reducao: "bucha", reducao: temDn2 ? "bucha" : "reducao", juncao_reducao: "juncao" })[g.tipo] || g.tipo, ic = "cx-" + tp.replace(/_/g, "-") + "-" + txt(g.material).replace(/_/g, "-");
+        if (g.material === "pvc_descarga" && FOTO_DESCARGA[g.tipo]) ic = FOTO_DESCARGA[g.tipo];
         if (icones().indexOf(ic) >= 0) l.icone = ic;
       }
       fotoNaLinha(l, { material: g.material, tipo: g.tipo, dn: g.chave || g.dn, dn2: g.chave ? null : g.dn2 });

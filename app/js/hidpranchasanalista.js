@@ -401,6 +401,55 @@
   /* RECOBRIMENTO DO COLETOR ENTERRADO (23/12/2026): os valores são da Tabela B.4 da NBR 17015:2023 (esgoto e drenagem), que vale para a vala no passeio e na via.
      Dentro do lote a NBR 8160 não dá número: a nota diz isso, em vez de estender a tabela da rua para o quintal. */
   var NOTA_RECOBRIMENTO = "Recobrimento mínimo do tubo enterrado (NBR 17015:2023, Tabela B.4): 0,80 m sob passeio; 1,00 m sob via pavimentada; 1,20 m sob via de terra. Dentro do lote a NBR 8160 não fixa valor: seguir o fabricante do tubo.";
+  /* A REDE EXTERNA COM AS PEÇAS DO MODELO (28/12/2026, pedido 226 do Rogério sobre a qualidade das pranchas): planta em escala com o tubo no diâmetro dele e a caixa real, e o perfil na escala
+     de verdade (sem exagero vertical) com a caixa cortada no terreno. Devolve null — e a folha sai em linha, como antes — na rede comprida, em que a caixa ficaria menor que uma letra */
+  function redeExternaReal(c, api, L, a, pg) {
+    var DR = api.detReal, R = c.redeExt, D = c.D, h = K.letra, X = DR && DR.REX, i, eP = null, eV = null, pl = null, pf = null; if (!X || !api.ferr || !fin(R.comprimento_m) || !R.caixas.length || R.caixas.some(function (q) { return !fin(q.fundo); })) return null;
+    if (pg.n > 1 || L.numerado) return null;
+    var H = api.ferr(c), xs = [], zs = []; R.vertices.forEach(function (v) { xs.push(v.x); zs.push(v.z); });
+    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), z0 = Math.min.apply(null, zs), z1 = Math.max.apply(null, zs), mR = 30;   // hid:ok mm de papel para os nomes em volta
+    var ctx = DR.paredesDaRede(c, R, H); if (ctx.b) { x0 = Math.min(x0, ctx.b[0]); z0 = Math.min(z0, ctx.b[1]); x1 = Math.max(x1, ctx.b[2]); z1 = Math.max(z1, ctx.b[3]); }
+    var fundo = Math.max.apply(null, R.caixas.map(function (q) { return q.tampa - q.fundo; }));
+    for (i = 0; i < X.perfil.length && !eV; i++) if ((R.comprimento_m + 1.1) * 1000 / X.perfil[i] <= a.w - 34) eV = X.perfil[i];   // hid:ok beira do terreno e coluna dos níveis
+    if (!eV) return null;
+    var kv = 1000 / eV, hPf = 14 + 13 + (fundo + 0.25) * kv + 30, yQ = L.yQ, yPf = yQ - hPf, hPl = yPf - (a.y + 15);   // hid:ok título, cotas de cima, terreno e cotas de baixo
+    var hQ = L.yNota - h * K.nota.folga - yQ, nQ = (Math.max(R.caixas.length, R.trechos.length) + 1) * L.rowH, sobra = hQ - nQ * (L.empilha ? 2 : 1) - 6; if (sobra > 0) { yQ += sobra; yPf += sobra; hPl += sobra; }   /* os quadros descem para o pé da folha e o desenho ganha a altura */
+    for (i = 0; i < X.escalas.length && !eP; i++) if ((x1 - x0) * 1000 / X.escalas[i] + 2 * mR + 20 <= a.w && (z1 - z0) * 1000 / X.escalas[i] + 2 * mR <= hPl) eP = X.escalas[i];
+    if (!eP) return null;
+    var kp = 1000 / eP;
+    try { pl = DR.plantaRede(c, R, H, kp, ctx); pf = DR.perfilRede(c, R, H, kv); } catch (e) { pl = pf = null; } if (!pl || !pf) return null;
+    /* ---- planta */
+    c.AP.tituloVista(D, a.x + 4, a.y + 2, "PLANTA DA REDE EXTERNA DE ESGOTO", "1 : " + eP);
+    var oX = a.x + (a.w - (x1 - x0) * kp) / 2 - x0 * kp, oY = a.y + 15 + (hPl - (z1 - z0) * kp) / 2 - z0 * kp; pl.desenhar(D, oX, oY);
+    var its = [], vx = oX + pl.J.u0 * kp, vy = oY + pl.J.v0 * kp;
+    R.trechos.forEach(function (t) {
+      var A = [oX + t.p1.x * kp, oY + t.p1.z * kp], B = [oX + t.p2.x * kp, oY + t.p2.z * kp], dx = B[0] - A[0], dy = B[1] - A[1], Lg = Math.sqrt(dx * dx + dy * dy) || 1;
+      if (Lg > 26 && t.dn * kp / 1000 >= 1.8) DR.setaTubo(D, A[0] + dx * 0.64, A[1] + dy * 0.64, dx / Lg, dy / Lg, 9);   // hid:ok mm de papel
+      var iT = t.sit === "abaixo" ? "i " + br(t.decl_pct, K.casas.decl_pct) + " % (mín. " + br(t.declMin_pct, K.casas.decl_pct) + " %: corrigir)" : t.sit === "pendente" ? "i PENDENTE" : "i = " + br(t.decl_pct, 1) + " %";
+      if (t.sit !== "ok") c.avisos.push("Rede externa " + (txt(R.nome) || txt(R.id)) + ", trecho " + t.id.replace(/^.*-/, "") + (t.sit === "abaixo" ? ": declividade de " + br(t.decl_pct, K.casas.decl_pct) + " % abaixo do mínimo de " + br(t.declMin_pct, K.casas.decl_pct) + " % do resultado - corrigir o desnível." : ": declividade não verificada (nula ou sem mínimo no resultado) - PENDENTE."));
+      its.push({ p: [A[0] + dx * 0.42, A[1] + dy * 0.42], linhas: ["DN " + txt(t.dn) + "  " + iT, "L = " + br(t.comp_m, K.casas.comp_m) + " m"], rMin: 5, cor: t.sit === "ok" ? undefined : K.vermelho });
+    });
+    R.caixas.forEach(function (q) { its.push({ p: [oX + q.x * kp, oY + q.z * kp], linhas: [q.nome, "tampa " + br(q.tampa, K.casas.cota_m), "fundo " + br(q.fundo, K.casas.cota_m)], rMin: 7 }); });
+    its.push({ p: [oX + R.ligacao.x * kp, oY + R.ligacao.z * kp], linhas: ["LIGAÇÃO NA REDE DA", "CONCESSIONÁRIA"], rMin: 6 });
+    var falta = DR.rotula(D, its, { h: h, larg: api.larg, v: pl.v, x: vx, y: vy, area: [a.x + 3, a.y + 15, a.x + a.w - 3, a.y + 15 + hPl], obst: ctx.paredes.map(function (w) { var X1 = w.pts.map(function (p) { return oX + p[0] * kp; }), Z1 = w.pts.map(function (p) { return oY + p[1] * kp; }); return [Math.min.apply(null, X1), Math.min.apply(null, Z1), Math.max.apply(null, X1), Math.max.apply(null, Z1)]; }), rMax: 44, pDuas: 0 });
+    if (falta.length) c.avisos.push("Planta da rede externa: sem lugar para " + falta.map(function (f) { return f.linhas[0]; }).join(", ") + ".");
+    /* ---- perfil */
+    c.AP.tituloVista(D, a.x + 4, yPf, "PERFIL LONGITUDINAL", "1 : " + eV + " (horizontal e vertical)");
+    var xP = a.x + Math.max(4, (a.w - 34 - pf.w) / 2), yT = yPf + 14 + 13, xm = function (s) { return xP + (s - pf.u0) * kv; }, ym = function (y) { return yT + (pf.yT - y) * kv; }, yB = yT + pf.h;   // hid:ok mm de papel
+    pf.desenhar(D, xP, yT);
+    R.caixas.forEach(function (q) { D.texto(xm(q.s), ym(q.tampa) - 2.4 - h * 1.35, q.nome, h * 1.1, { al: "C", peso: 0.2, attr: ' data-analista="perfil"' }); D.texto(xm(q.s), ym(q.tampa) - 2, "prof. " + br(q.tampa - q.fundo, K.casas.cota_m) + " m", h, { al: "C", attr: ' data-analista="perfil"' }); });
+    R.trechos.forEach(function (t) {
+      var x = (xm(t.s0) + xm(t.s1)) / 2, larg = (t.s1 - t.s0) * kv, s = "DN " + txt(t.dn) + "  i = " + (fin(t.decl_pct) ? br(t.decl_pct, 1) + " %" : "PENDENTE");
+      if (api.larg(s, h) + 1.6 < larg) D.texto(x, yB + 6 + h * 1.35, s, h, { al: "C", cor: t.sit === "ok" ? undefined : K.vermelho, attr: ' data-analista="perfil"' });   /* embaixo da cota do trecho: no meio do terreno ela apagava a linha do piso nas escalas pequenas */
+      if (larg > 26) DR.setaTubo(D, x, ym((t.yMont + t.yJus) / 2), 1, 0, 9);
+    });
+    D.texto(xP + pf.w + 2, ym(R.ligacao.y) + 0.9, "para a rede pública", h, { attr: ' data-analista="perfil"' });
+    /* cotas: distância entre os eixos das caixas */
+    var ss = R.caixas.map(function (q) { return q.s; }); if (R.ligacao.s - ss[ss.length - 1] > 0.05) ss.push(R.ligacao.s);   // hid:ok m
+    var ts = []; for (i = 1; i < ss.length; i++) ts.push(br(ss[i] - ss[i - 1], K.casas.comp_m)); if (ts.length) DR.cotasH(D, ss.map(xm), yB + 6, ts, h, yB + 0.8);
+    quadrosRede(D, c, api, L, a.x + 4, yQ, pg, a); escreverNota(D, a, L);
+    return { escala: "1:" + eP + (eP === eV ? "" : " / 1:" + eV) };
+  }
   /* c.redeExt: a linha da rede (redeExterna()); c.redePag: { k, n, ini, fim } */
   function folhaRedeExterna(c, api) {
     var D = c.D, a = c.geo.area, R = c.redeExt, h = K.letra, pg = c.redePag || { k: 0, n: 1, ini: 0, fim: 1e9 }, L = layoutRede(R, a, api.titulo, api), P = L.P;
@@ -410,6 +459,7 @@
       escreverNota(D, a, L);
       return { escala: "SEM ESCALA" };
     }
+    var real = redeExternaReal(c, api, L, a, pg); if (real) return real;
     c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "SEM ESCALA - cotas em m; i = declividade do dimensionamento");
     var xs = [], zs = [];
     R.vertices.forEach(function (v) { xs.push(v.x); zs.push(v.z); });
