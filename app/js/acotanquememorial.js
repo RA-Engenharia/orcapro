@@ -110,10 +110,10 @@
     if (ISO && ISO.svgMapa && fin(v.lat) && fin(v.lon)) { try { mapa = ISO.svgMapa(v.lat, v.lon, { zoomKm: 600 }); } catch (e) { mapa = ""; } }
     sec("vento", "Ação do vento (NBR 6123)",
       "<p>" + t(v.v0Info && v.v0Info.texto ? v.v0Info.texto : "V0 = " + br(v.v0, 0) + " m/s.", "V0") + "</p>" +
-      '<p class="nota">Edição: a NBR 6123 vigente é a de 2023 (versão corrigida 2025), mas a biblioteca técnica só tem o texto de 1988 — os fatores S1, S2 e S3 e o coeficiente de arrasto do cilindro (Tabela 10) usados aqui são os da edição de 1988 (o mapa de isopletas é o mesmo nas duas). Conferir na edição de 2023.</p>' +
+      '<p class="nota">Edição: a NBR 6123 vigente é a de 2023 (versão corrigida 2025), mas a biblioteca técnica só tem o texto de 1988. O S3 usado é o da edição de ' + esc(v.edicaoS3 || "1988") + '; o mapa de isopletas, o S1 e o S2 são os de 1988, com os mesmos valores na de 2023; o coeficiente de arrasto do cilindro (Tabela 10) é o de 1988 e falta conferir na de 2023: a força do vento muda na mesma proporção dele.</p>' +
       (mapa ? fig(mapa, "Mapa de isopletas da NBR 6123 com a posição da obra") : "") +
       tabela(["Parâmetro", "Valor", "Referência"], [
-        ["V0", un(v.v0, 1, "m/s"), "NBR 6123, 5.1 e Figura 1"], ["S1 (topografia)", br(v.s1, 3), t(v.s1Texto || "5.2", "S1")], ["S2 (rugosidade e altura)", "categoria " + esc(v.categoria) + ", classe " + esc(v.classe), "5.3 e Tabela 1"], ["S3 (estatístico)", br(v.S3, 2), "5.4 e Tabela 3"],
+        ["V0", un(v.v0, 1, "m/s"), "NBR 6123, 5.1 e Figura 1"], ["S1 (topografia)", br(v.s1, 3), t(v.s1Texto || "5.2", "S1")], ["S2 (rugosidade e altura)", "categoria " + esc(v.categoria) + ", classe " + esc(v.classe), "5.3 e Tabela 1"], ["S3 (estatístico)", br(v.S3, 2), v.edicaoS3 === "2023" ? "NBR 6123:2023, 5.4 e Tabela 4" : "NBR 6123:1988, 5.4 e Tabela 3"],
         ["Vk no topo", un(vt.vkTopo, 2, "m/s"), "4.2"], ["Ca (cilindro)", br(vt.Ca && vt.Ca.Ca, 2) + " — " + t(vt.Ca && vt.Ca.texto, "Ca"), "6.3 e Tabela 10"], ["Força horizontal total", un(vt.F, 1, "kN"), "6.3.6"], p.tipo === "horizontal" ? ["Momento de tombamento transversal", un(vt.Mw, 1, "kN·m"), "Fa × altura do eixo (tanque vazio)"] : ["Momento na base do costado", un(vt.Mw, 1, "kN·m"), "inclui a sucção no teto (API 650, 5.2.1-k)"]
       ], { legenda: leg("Vento") }));
 

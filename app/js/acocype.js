@@ -1032,13 +1032,13 @@
         ["S1", br(V.s1 && V.s1.valor, 3), esc((V.s1 && V.s1.formula) || "")],
         ["S2 — categoria", esc(s2.categoria || "—"), "rugosidade do terreno (5.3.1)"],
         ["S2 — classe", esc(s2.classe || "—") + (classes ? "<br><span class=\"nota\">" + classes + "</span>" : ""), "dimensão frontal (5.3.2); z = " + br(s2.z, 2) + " m"],
-        ["S3", br(V.s3, 2), V.s3Info ? "grupo " + esc(V.s3Info.grupo) + " — " + esc(V.s3Info.desc || "") : ""],
+        ["S3", br(V.s3, 2), V.s3Info ? "grupo " + esc(V.s3Info.grupo) + " (NBR 6123:" + esc(V.s3Info.edicao || "1988") + ") — " + esc(V.s3Info.desc || "") : ""],
         ["Vk / q", br(V.vk, 2) + " m/s · " + br(V.q, 4) + " kN/m²", "direção que governa"],
         ["Cpi", uniq(arr(V.cpi).map(function (c) { return br(c.valor, 2); })).join(" ou ") || "—", esc(uniq(arr(V.cpi).map(function (c) { return c.cenarioNome || ""; })).join("; "))]
-      ], [0, 1, 0]) + "<p class=\"nota\">" + esc(V.norma || "NBR 6123") + " — " + esc(V.edicao || "") + ".</p>";
+      ], [0, 1, 0]) + "<p class=\"nota\">" + esc(V.edicoes || ((V.norma || "NBR 6123") + " — " + (V.edicao || "") + ".")) + "</p>";
     } else if (R.parametros && R.parametros.vento && typeof R.parametros.vento === "object") {
       var pv = R.parametros.vento;
-      ventoTxt = "<p>Entrada do vento informada ao cálculo (o resultado detalhado da NBR 6123 não veio junto): V0 = " + br(num(pv.v0, NaN), 1) + " m/s · categoria " + esc(pv.categoria || "—") + " · grupo S3 " + esc(pv.grupoS3 || "—") + (pv.s1 && pv.s1.tipo ? " · S1: " + esc(pv.s1.tipo) : "") + ".</p>";
+      ventoTxt = "<p>Entrada do vento informada ao cálculo (o resultado detalhado da NBR 6123 não veio junto): V0 = " + br(num(pv.v0, NaN), 1) + " m/s · categoria " + esc(pv.categoria || "—") + " · grupo S3 " + (+pv.grupoS3 > 20230 ? esc(+pv.grupoS3 - 20230) + " da edição de 2023" : esc(pv.grupoS3 || "—")) + (pv.s1 && pv.s1.tipo ? " · S1: " + esc(pv.s1.tipo) : "") + ".</p>";
     } else {
       ventoTxt = "<p class=\"aviso\">Este cálculo não trouxe os dados da NBR 6123 (V0, S1, S2, S3): o vento foi informado já em pressões. Para usar o Gerador de pórticos, informe V0, S1, categoria/classe de S2 e S3 do local.</p>";
     }

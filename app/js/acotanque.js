@@ -85,7 +85,7 @@
     nbr7821: { id: "ABNT NBR 7821", titulo: "Tanques soldados para armazenamento de petróleo e derivados", edicao: "04/1983, confirmada em 01/2022 (catálogo ABNT, fonte secundária)", usada: "referência (o cálculo segue a API 650, de que ela deriva)", conferir: true },
     awwaD100: { id: "AWWA D100", titulo: "Welded Carbon Steel Tanks for Water Storage", edicao: "D100-21", usada: "referência para reservatório de água (soldado) e tanque elevado", conferir: true },
     awwaD103: { id: "AWWA D103", titulo: "Factory-Coated Bolted Carbon Steel Tanks for Water Storage", edicao: "D103-19", usada: "referência (tanque aparafusado — não calculado aqui)", conferir: true },
-    nbr6123: { id: "ABNT NBR 6123", titulo: "Forças devidas ao vento em edificações", edicao: "2023 (versão corrigida 2025)", usada: "1988 (único texto na biblioteca; mapa de isopletas igual na 2023) — Ca do cilindro (Tabela 10) e fatores S1/S2/S3 da edição de 1988, a conferir na 2023", conferir: true },
+    nbr6123: { id: "ABNT NBR 6123", titulo: "Forças devidas ao vento em edificações", edicao: "2023 (versão corrigida 2025)", usada: "1988 (único texto na biblioteca; mapa de isopletas igual na 2023) — S3 da edição escolhida no tanque; S1 e S2 de 1988, com os mesmos valores na 2023; Ca do cilindro (Tabela 10) de 1988, a conferir na 2023", conferir: true },
     nbr15421: { id: "ABNT NBR 15421", titulo: "Projeto de estruturas resistentes a sismos — Procedimento", edicao: "05/2023", usada: "zona sísmica informada; zona 0 sem requisito sísmico (texto de 2006 — conferir na 2023); a edição de 2006 excluía tanques do escopo (API 650, Anexo E)", conferir: true },
     nbr8800: { id: "ABNT NBR 8800", titulo: "Projeto de estruturas de aço e de estruturas mistas de aço e concreto", edicao: "2024 (errata 2025)", usada: "2008 nas expressões de compressão e tração (caibros, coluna, torre)", conferir: false },
     nr12: { id: "NR-12", titulo: "Segurança no trabalho em máquinas e equipamentos — Anexo III (meios de acesso)", edicao: "texto atualizado 2025 (biblioteca)", usada: "escada de marinheiro, gaiola, plataforma e guarda-corpo", conferir: true },
@@ -204,19 +204,19 @@
   var PADRAO = {
     vertical: { tipo: "vertical", nome: "", produto: "agua", G: null, D: 6, H: 7.32, bordaLivre: 0.30, hMorto: 0.30, CA: 1.5, CAfundo: 1.5, CAteto: 0,
       aco: "ASTM A36", larguraChapa: 2.44, comprimentoChapa: 6.0, teto: "conico-autoportante", inclTeto: 20, raioDomo: 1.0, Lr: 1.0, Pe: 0.25, isolamento: 0,
-      vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 3, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
+      vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 20234, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
       ancoragem: "auto", acoChumbador: "ASTM F1554 Gr.36", fundacao: "anel", fckFundacao: 0,
       acessorios: { escada: "auto", larguraEscada: 0.80, plataforma: true, guardaCorpoTeto: true, bocaVisitaCostado: 1, bocaVisitaTeto: 1, indicadorNivel: true, bocais: "auto" },
       x0: 0, y0: 0, z0: 0, giro: 0 },
     horizontal: { tipo: "horizontal", nome: "", produto: "diesel", G: null, D: 2.5, L: 6.0, A: 0, anguloSela: 120, bSela: 0.25, alturaSela: 0.5, CA: 1.5, E: 0.85, pv: 0,
       aco: "ASTM A36", larguraChapa: 2.44, comprimentoChapa: 6.0, tampo: "plano",
-      vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 3, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
+      vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 20234, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
       acessorios: { escada: "marinheiro", plataforma: true, bocaVisitaTeto: 1, indicadorNivel: true, bocais: "auto" },
       x0: 0, y0: 0, z0: 0, giro: 0 },
     elevado: { tipo: "elevado", nome: "", produto: "agua-potavel", G: null, D: 4.0, H: 4.88, bordaLivre: 0.30, hMorto: 0.15, CA: 1.5, CAfundo: 1.5, CAteto: 0,
       aco: "ASTM A36", larguraChapa: 2.44, comprimentoChapa: 6.0, teto: "conico-autoportante", inclTeto: 20, raioDomo: 1.0, Lr: 1.0, Pe: 0.25, isolamento: 0,
       alturaTorre: 15, pilares: 4, aberturaBase: 0, paineis: 0, pilar: "auto", contravento: "auto", vigaFundo: "auto", fckFundacao: 0,
-      vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 3, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
+      vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 20234, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
       acessorios: { escada: "marinheiro", plataforma: true, guardaCorpoTeto: true, bocaVisitaTeto: 1, indicadorNivel: true, bocais: "auto" },
       x0: 0, y0: 0, z0: 0, giro: 0 }
   };
@@ -228,7 +228,7 @@
     p.tipo = tipo;
     NUMS.forEach(function (k) { if (k in p && p[k] !== null) p[k] = num(p[k], PADRAO[tipo][k]); });
     var v = p.vento || {}; ["v0", "lat", "lon", "grupoS3"].forEach(function (k) { if (v[k] != null && v[k] !== "") v[k] = num(v[k], null); else v[k] = null; });
-    if (v.grupoS3 == null) v.grupoS3 = 3;
+    if (v.grupoS3 == null) v.grupoS3 = 20234;   /* 2023, grupo 4 = 0,95, o mesmo valor do grupo 3 de 1988 */
     p.sismo = p.sismo || {}; p.sismo.zona = Math.round(num(p.sismo.zona, 0));
     var pr = PRODUTOS[p.produto] || PRODUTOS.agua; if (!PRODUTOS[p.produto]) p.produto = "agua";
     if (!(num(p.G, 0) > 0)) p.G = pr.G;
@@ -288,12 +288,20 @@
     var s1 = 1, s1Txt = "terreno plano ou fracamente acidentado: S1 = 1,0 (NBR 6123, 5.2-a)";
     if (V && V.fatorS1) { var f1 = V.fatorS1({ tipo: v.s1 || "plano", theta: v.theta, d: v.d, valor: v.s1Valor }, Htot); if (f1 && fin(f1.valor)) { s1 = f1.valor; s1Txt = f1.formula; } }
     var classe = V && V.classePorDimensao ? V.classePorDimensao(Math.max(Htot, dimFrontal)) : (Math.max(Htot, dimFrontal) <= 20 ? "A" : (Math.max(Htot, dimFrontal) <= 50 ? "B" : "C"));
-    var s3 = V && V.fatorS3 ? V.fatorS3(v.grupoS3 || 3) : null, S3 = s3 ? s3.valor : 0.95;
+    /* ⚠ tanque de inflamável é grupo 1 na 2023 (S3 = 1,11): com 0,95 a pressão sai 27 % menor. Só para quem já está na
+       tabela de 2023; tanque salvo com o grupo de 1988 mantém o valor e recebe o aviso. */
+    var gS3 = v.grupoS3 || 20234, elevou = false, prd = PRODUTOS[p.produto] || {};
+    if (prd.inflamavel && gS3 > 20231 && gS3 <= 20235) { gS3 = 20231; elevou = true; }
+    var s3 = V && V.fatorS3 ? V.fatorS3(gS3) : null, S3 = s3 ? s3.valor : (elevou ? 1.11 : 0.95), ed3 = s3 ? s3.edicao : "2023";
+    if (elevou) R.avisos.push("Vento: produto inflamável é grupo 1 da NBR 6123:2023. O cálculo usou S3 = 1,11 no lugar do grupo escolhido.");
+    if (prd.combustivel && ed3 === "2023" && gS3 !== 20231) R.avisos.push("Vento: confira se o tanque de " + prd.nome.toLowerCase() + " deve entrar no grupo 1 da NBR 6123:2023 (S3 = 1,11, para inflamáveis, tóxicos e explosivos). Com ele a pressão do vento fica " + br((1.11 * 1.11 / (S3 * S3) - 1) * 100, 0) + " % maior.");
+    var avS3 = V && V.avisoS3 ? V.avisoS3(gS3) : ""; if (avS3) R.avisos.push("Vento: " + avS3);
+    R.naoVerificado.push("Ca do cilindro não comparado com a NBR 6123:2023 (usada a Tabela 10 de 1988): a força do vento no costado muda na mesma proporção do Ca");
     function S2(z) { var f = V && V.fatorS2 ? V.fatorS2(String(v.categoria || "II"), classe, z) : null; return f ? f.valor : 1; }
     function vk(z) { return v0 * s1 * S2(z) * S3; }
     function q(z) { var k = vk(z); return 0.613 * k * k / 1000; }
     return { v0: v0, v0Info: v0Info, s1: s1, s1Texto: s1Txt, classe: classe, categoria: String(v.categoria || "II"), S3: S3, s3: s3, S2: S2, vk: vk, q: q, superficie: v.superficie || "rugoso",
-             lat: v.lat, lon: v.lon, ref: "NBR 6123:1988, 4.2 (Vk = V0·S1·S2·S3; q = 0,613·Vk²), 5.1–5.4" };
+             lat: v.lat, lon: v.lon, edicaoS3: ed3, ref: "NBR 6123:1988, 4.2 (Vk = V0·S1·S2·S3; q = 0,613·Vk²), 5.1–5.3; S3: NBR 6123:" + ed3 + ", 5.4" };
   }
 
   /* ============================================================ COSTADO (método de um pé)
@@ -514,9 +522,9 @@
     var Vkmh = vkTopo * 3.6, pUp = p.teto === "aberto" ? 0 : 1.44 * Math.pow(Vkmh / 190, 2), Fup = pUp * PI * D * D / 4, Mup = Fup * D / 2;
     var o = { Ca: ca, Re: r1(Re), vkTopo: r3(vkTopo), qTopo: r4(V.q(z0 + Ht)), Fcostado: r2(F), Mcostado: r2(M), Fteto: r2(Ft), Mteto: r2(Mt), pSuccao: r4(pUp), Fsuccao: r2(Fup), Msuccao: r2(Mup),
               F: r2(F + Ft), Mw: r2(M + Mt + Mup), Vkmh: r1(Vkmh) };
-    R.verificacoes.push({ nome: "Vento — forças no tanque", item: "NBR 6123:1988, 4.2, 5.1–5.4, 6.3.6 e Tabela 10; sucção no teto: API 650, 5.2.1(k)", passos: [
+    R.verificacoes.push({ nome: "Vento — forças no tanque", item: "NBR 6123:1988, 4.2, 5.1–5.3, 6.3.6 e Tabela 10; S3 da NBR 6123:" + V.edicaoS3 + "; sucção no teto: API 650, 5.2.1(k)", passos: [
       passo("Velocidade básica", V.v0Info && V.v0Info.texto ? V.v0Info.texto : "V0", br(V.v0, 1) + " m/s"),
-      passo("Fatores", "S1 = " + br(V.s1, 2) + "; S2 pela categoria " + V.categoria + ", classe " + V.classe + " (5.3); S3 = " + br(V.S3, 2) + " (Tabela 3)", "Vk(topo) = " + br(vkTopo, 2) + " m/s"),
+      passo("Fatores", "S1 = " + br(V.s1, 2) + "; S2 pela categoria " + V.categoria + ", classe " + V.classe + " (5.3); S3 = " + br(V.S3, 2) + (V.edicaoS3 === "2023" ? " (Tabela 4 da 2023)" : " (Tabela 3 da 1988)"), "Vk(topo) = " + br(vkTopo, 2) + " m/s"),
       passo("Pressão dinâmica no topo", "q = 0,613·Vk²", br(V.q(z0 + Ht), 3) + " kN/m²"),
       passo("Número de Reynolds", "Re = 70000·Vk·d = 70000 × " + br(vkTopo, 2) + " × " + br(D, 2), br(Re, 0)),
       passo("Coeficiente de arrasto", "Tabela 10, seção circular, h/l1 = " + br(Ht / D, 2) + " (" + ca.texto + ")", "Ca = " + br(ca.Ca, 2)),
@@ -1007,7 +1015,7 @@
                 chumbadores: est && est.chumbadores ? r1(est.chumbadores.n * PI / 4 * Math.pow(est.chumbadores.d / 1000, 2) * 1.5 * RHO) : 0 };
     q.pesos.total = r1(q.pesos.costado + q.pesos.fundo + q.pesos.teto + q.pesos.estruturaTeto + q.pesos.cantoneira + q.pesos.aneisVento + q.pesos.acessorios + q.pesos.chumbadores);
     q.pesoChapas = r1(q.pesos.costado + q.pesos.fundo + q.pesos.teto);
-    R.costado = cos; R.fundo = fd; R.teto = tt; R.vento = { v0: V.v0, v0Info: V.v0Info, s1: V.s1, s1Texto: V.s1Texto, classe: V.classe, categoria: V.categoria, S3: V.S3, s3: V.s3, lat: V.lat, lon: V.lon, ref: V.ref, tanque: vt };
+    R.costado = cos; R.fundo = fd; R.teto = tt; R.vento = { v0: V.v0, v0Info: V.v0Info, s1: V.s1, s1Texto: V.s1Texto, classe: V.classe, categoria: V.categoria, S3: V.S3, s3: V.s3, edicaoS3: V.edicaoS3, lat: V.lat, lon: V.lon, ref: V.ref, tanque: vt };
     R.contraventamento = ct; R.acessorios = ac; R.estabilidade = est; R.sismo = sm; R.fundacao = fu; R.quantitativo = q; R.pesosKN = pesos;
     R.geometria = { D: p.D, H: p.H, nivel: r3(nivel), HD: r3(p.H / p.D), aneis: cos.n, bordaLivre: p.bordaLivre, hMorto: p.hMorto, flechaTeto: tt.flecha || 0 };
     return R;
@@ -1424,7 +1432,7 @@
     R.geometria = { D: D, L: L, A: r3(A), nivel: r3(nivel95), volumeNominal: r2(vol), volumeUtil: r2(vol95), LD: r3(L / D) };
     R.costado = { aneis: [{ i: 1, t: t, largura: L, treq: r2(treq), massa: massaKg(Wsh) }], tampo: tTampo, n: 1, Sd: ad.Sd };
     R.selas = { n: 2, A: r3(A), angulo: p.anguloSela, b: p.bSela, altura: p.alturaSela, Q: r1(Q / 1000), zick: { s1Sela: r1(z.s1Sela), s1Meio: r1(z.s1Meio), s2: r1(z.s2), s4: r1(z.s4), s5: r1(z.s5) }, massa: r1(selaKg) };
-    R.vento = { v0: V.v0, v0Info: V.v0Info, s1: V.s1, classe: V.classe, categoria: V.categoria, S3: V.S3, lat: V.lat, lon: V.lon, ref: V.ref, tanque: { Ca: ca, F: r1(F), Mw: r1(Mtomb), vkTopo: r2(vk) } };
+    R.vento = { v0: V.v0, v0Info: V.v0Info, s1: V.s1, classe: V.classe, categoria: V.categoria, S3: V.S3, edicaoS3: V.edicaoS3, lat: V.lat, lon: V.lon, ref: V.ref, tanque: { Ca: ca, F: r1(F), Mw: r1(Mtomb), vkTopo: r2(vk) } };
     R.acessorios = acs; R.sismo = sismo(p, R);
     R.fundacao = { tipo: "duas selas", porSela: { vertical: r1(Q / 1000), horizontalVento: r1(F / 2), momentoVento: r1(Mtomb / 2) }, G: { total: r1(Wsh + Wtp) }, L: { total: r1(Wliq) }, W: { V: r1(F), M: r1(Mtomb) },
                    nota: "Valores CARACTERÍSTICOS por sela: combinar pela NBR 8681 e dimensionar as bases pela NBR 6122." };

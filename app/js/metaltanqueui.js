@@ -96,7 +96,7 @@
     g.push({ t: "Material e corrosão", c: [["aco", "Aço do costado", "sel", acos], ["CA", "Corrosão no costado (mm)", "num"]].concat(tipo === "horizontal" ? [["E", "Eficiência da junta", "num"]] : [["CAfundo", "Corrosão no fundo (mm)", "num"]]).concat([["larguraChapa", "Largura da chapa (m)", "num"]]) });
     g.push({ t: "Local e vento (NBR 6123)", c: [["vento.lat", "Latitude (°)", "num"], ["vento.lon", "Longitude (°)", "num"], ["vento.v0", "V0 sem endereço (m/s)", "num"],
       ["vento.categoria", "Terreno (categoria)", "sel", [["I", "I — mar, lago, campo aberto"], ["II", "II — campo com poucos obstáculos"], ["III", "III — sítios, subúrbio afastado"], ["IV", "IV — subúrbio, indústria"], ["V", "V — centro de cidade"]]],
-      ["vento.grupoS3", "Uso (S3)", "sel", [["1", "1 — essencial (1,10)"], ["2", "2 — alta ocupação (1,00)"], ["3", "3 — industrial (0,95)"], ["5", "5 — temporário (0,83)"]]],
+      ["vento.grupoS3", "Uso (S3)", "sel", function (v) { return global.AcoVento && global.AcoVento.opcoesS3 ? global.AcoVento.opcoesS3(v) : [["20234", "4 — sem ocupação humana (0,95)"]]; }],
       ["vento.superficie", "Superfície", "sel", [["rugoso", "Com escada e anéis (Ca maior)"], ["liso", "Lisa"]]],
       ["sismo.zona", "Zona sísmica (NBR 15421)", "sel", [["0", "0 — quase todo o Brasil"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]]].concat(tipo === "vertical" ? [["ancoragem", "Chumbadores", "sel", [["auto", "Quando precisar (o sistema decide)"], ["sempre", "Sempre"], ["nunca", "Nunca"]]], ["fckFundacao", "fck do concreto da fundação (MPa; com chumbadores, sem ele a ancoragem fica A CONFIRMAR)", "num"]] : []) });
     var ac = [["acessorios.escada", "Acesso", "sel", tipo === "horizontal" || tipo === "elevado" ? [["marinheiro", "Escada de marinheiro"], ["nenhuma", "Nenhum"]] : [["auto", "O sistema escolhe"], ["helicoidal", "Escada helicoidal"], ["marinheiro", "Escada de marinheiro"], ["nenhuma", "Nenhum"]]],
@@ -202,7 +202,7 @@
         g.c.forEach(function (c) {
           var id = c[0], v = pegar(p, id), ck = c[2] === "check";
           h += "<label" + (ck ? ' class="mtq-ck"' : "") + ">" + (ck ? "" : "<span>" + esc(c[1]) + "</span>");
-          if (c[2] === "sel") h += '<select data-mtq-c="' + id + '">' + c[3].map(function (op) { return '<option value="' + esc(op[0]) + '"' + (String(op[0]) === String(v) ? " selected" : "") + ">" + esc(op[1]) + "</option>"; }).join("") + "</select>";
+          if (c[2] === "sel") h += '<select data-mtq-c="' + id + '">' + (typeof c[3] === "function" ? c[3](v) : c[3]).map(function (op) { return '<option value="' + esc(op[0]) + '"' + (String(op[0]) === String(v) ? " selected" : "") + ">" + esc(op[1]) + "</option>"; }).join("") + "</select>";
           else if (ck) h += '<input type="checkbox" data-mtq-c="' + id + '"' + (v !== false && v !== 0 && v != null ? " checked" : "") + "><span>" + esc(c[1]) + "</span>";
           else if (c[2] === "txt") h += '<input data-mtq-c="' + id + '" value="' + esc(v == null ? "" : v) + '">';
           else h += '<input data-mtq-c="' + id + '" inputmode="decimal" value="' + esc(v == null || v === "" ? "" : br(v, NUM_TXT[id] != null ? NUM_TXT[id] : 2)) + '">';

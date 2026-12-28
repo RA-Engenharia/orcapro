@@ -39,7 +39,7 @@
       vigente: "2019", usada: "2019", texto: "sim (texto oficial)", situacao: "ok", motor: ["js/acocargas.js", "js/acofechamentos.js"] },
     { id: "nbr6123", norma: "ABNT NBR 6123", titulo: "Forças devidas ao vento em edificações",
       tema: "V0 pelo mapa de isopletas (Figura 1), S1, S2, S3, coeficientes de pressão externa e interna, casos de vento",
-      vigente: "2023", usada: "1988 (o mapa de isopletas é o mesmo na 2023)", texto: "só a de 1988", situacao: "conferir", motor: ["js/acovento.js", "js/acoisopletas.js"] },
+      vigente: "2023", usada: "2023 no S3 e na pressão interna; 1988 nas demais tabelas (mapa, S1, S2, paredes e telhado de duas águas iguais na 2023)", texto: "só a de 1988", situacao: "conferir", motor: ["js/acovento.js", "js/acoisopletas.js"] },
     { id: "nbr8681", norma: "ABNT NBR 8681", titulo: "Ações e segurança nas estruturas — Procedimento",
       tema: "Combinações últimas e de serviço; coeficientes γf e fatores ψ (aplicados pelas Tabelas 1 e 2 da NBR 8800)",
       vigente: "2025", usada: "2003, pelos coeficientes da NBR 8800:2008 (Tabelas 1 e 2)", texto: "só a de 2003", situacao: "conferir", motor: ["js/acocargas.js"] },

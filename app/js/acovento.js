@@ -48,7 +48,7 @@
  *   entrada = {
  *     local: { lat, lon, v0 (opcional, sobrescreve o mapa), descricao },
  *     s1: { tipo: "plano"|"talude"|"morro"|"vale", theta, d, z (opcional), valor (opcional) },
- *     categoria: "I".."V", grupoS3: 1..5, classe (opcional: "A"|"B"|"C" fixa),
+ *     categoria: "I".."V", grupoS3: 1..5 (Tabela 3 de 1988) ou 20231..20235 (Tabela 4 de 2023), classe (opcional: "A"|"B"|"C" fixa),
  *     geometria: { a, b, h, hCumeeira, inclinacaoGraus, cobertura: "duas-aguas"|"uma-agua",
  *                  aberta (cobertura isolada), ladoAlto, nervuras: "lisa"|"onduladas"|"retangulares",
  *                  obstrucoes (cobertura isolada com obstrução embaixo) },
@@ -75,7 +75,7 @@
  *   V0 (5.1, Figura 1) · S1 (5.2: plano, talude/morro no ponto B, vale) ·
  *   S2 (5.3: categoria I–V, classe A/B/C pela superfície frontal de cada
  *   direção, S2 = b·Fr·(z/10)^p, Tabela 1, piso da Tabela 2) · S3 (5.4,
- *   Tabela 3) · Vk e q (4.2) · paredes (Tabela 4) · telhado de duas águas
+ *   Tabela 3 de 1988 ou Tabela 4 de 2023, ver TAB3_23) · Vk e q (4.2) · paredes (Tabela 4) · telhado de duas águas
  *   (Tabela 5) e de uma água (Tabela 6), com os cpe médios das zonas de
  *   borda · Cpi (6.2.5-a/b/c, 6.2.6 e Anexo D, que é o caminho da norma para
  *   os casos que 6.2.5 não cobre — 6.2.11) · atrito (6.4) · coberturas
@@ -182,6 +182,25 @@
     3: { s3: 0.95, l: 890, desc: "edificações e instalações industriais com baixo fator de ocupação (depósitos, silos, construções rurais etc.)" },
     4: { s3: 0.88, l: 893, desc: "vedações (telhas, vidros, painéis de vedação etc.)" },
     5: { s3: 0.83, l: 896, desc: "edificações temporárias; estruturas dos grupos 1 a 3 durante a construção" }
+  };
+
+  /* S3 da NBR 6123:2023 (5.4, Tabela 4).
+   * ⚠ OS NÚMEROS DOS GRUPOS MUDARAM: o antigo 2 (moradia, comércio, indústria) virou 3, o antigo 3 (depósitos) virou 4 e o
+   * novo 2 é aglomeração de pessoas. Por isso o grupo da 2023 tem CÓDIGO próprio (20231 a 20235): um projeto salvo com
+   * "2" ou "3" foi escolhido pela tabela de 1988 e tem de continuar valendo o que valia. Nunca trocar 3 por 20233 no
+   * carregamento: 0,95 viraria 1,00 sem ninguém pedir.
+   * Fontes (o texto oficial não está neste repositório): exemplo publicado com a Tabela 4 inteira
+   * (calculacivil.com/en/blog/wind-loads-nbr-6123-2023), artigos da ISQ Brasil e da CAW Telecom sobre a revisão, e a leitura
+   * do exemplar da RA já usada em js/icarplano.js e js/andaimecalc.js: as cinco coincidem.
+   * Vedações: o antigo grupo 4 (0,88) deixou de existir; a 2023 admite 0,92·S3 do grupo da edificação. No grupo 5 as fontes
+   * não dizem se a redução se soma à da obra temporária: não se reduz. */
+  var COD23 = 20230, RED_VEDACAO_23 = 0.92;
+  var TAB3_23 = {
+    1: { s3: 1.11, curto: "Socorro, pontes, inflamáveis", desc: "ruína que prejudica o socorro (hospitais, bombeiros, centrais de comunicação e controle), pontes, estruturas com substâncias inflamáveis, tóxicas ou explosivas" },
+    2: { s3: 1.06, curto: "Aglomeração de pessoas", desc: "locais com mais de 300 pessoas, creches com mais de 150 e escolas com mais de 250" },
+    3: { s3: 1.00, curto: "Moradia, comércio, indústria", desc: "residências, hotéis, comércio e indústrias" },
+    4: { s3: 0.95, curto: "Sem ocupação humana", desc: "depósitos, silos e construções rurais sem ocupação humana" },
+    5: { s3: 0.83, curto: "Temporária (até 2 anos)", desc: "edificações temporárias e estruturas em construção, por até 2 anos" }
   };
 
   /* TABELA 4 — Ce e cpe externos para PAREDES de planta retangular (6.1;
@@ -445,8 +464,37 @@
 
   /* S3 (5.4, Tabela 3) */
   function fatorS3(grupo) {
+    var g = Number(grupo) - COD23, n = TAB3_23[g];
+    if (n) return { valor: n.s3, grupo: g, codigo: Number(grupo), edicao: "2023", desc: n.desc, vedacao: g === 5 ? n.s3 : n.s3 * RED_VEDACAO_23,
+                    referencia: "NBR 6123:2023, 5.4 / Tabela 4" };
     var t = TAB3[grupo];
-    return t ? { valor: t.s3, grupo: Number(grupo), desc: t.desc, linha: t.l, referencia: ref("5.4 / Tabela 3", "linha " + t.l) } : null;
+    return t ? { valor: t.s3, grupo: Number(grupo), codigo: Number(grupo), edicao: "1988", desc: t.desc, linha: t.l, vedacao: TAB3[4].s3, referencia: ref("5.4 / Tabela 3", "linha " + t.l) } : null;
+  }
+  /* quanto a pressão muda quando o S3 vai de a para b (q cresce com o quadrado) */
+  function pctQ(a, b) { return "+" + br((b * b / (a * a) - 1) * 100, 0) + " %"; }
+  /* projeto salvo com o grupo de 1988: o que ele daria na 2023. "" quando já está na 2023. */
+  function avisoS3(grupo) {
+    var s = fatorS3(grupo); if (!s || s.edicao === "2023") return "";
+    var T = TAB3_23, v = s.valor, o = {
+      1: "na 2023 o mesmo grupo vale " + br(T[1].s3) + " (pressão " + pctQ(v, T[1].s3) + ")",
+      2: "na 2023, moradia, comércio e indústria continuam com 1,00 (grupo 3); com aglomeração de pessoas (mais de 300, escola com mais de 250, creche com mais de 150) é " + br(T[2].s3) + " (pressão " + pctQ(v, T[2].s3) + ")",
+      3: "na 2023 o " + br(T[4].s3) + " só vale sem ocupação humana (grupo 4); com pessoas é " + br(T[3].s3) + " (pressão " + pctQ(v, T[3].s3) + ") e com inflamáveis é " + br(T[1].s3) + " (" + pctQ(v, T[1].s3) + ")",
+      4: "na 2023 não existe mais grupo de vedações: vale 0,92 × S3 da edificação, no mínimo 0,92 para moradia, comércio e indústria (pressão " + pctQ(v, 0.92) + ")",
+      5: "na 2023 o 0,83 vale para uso de até 2 anos"
+    };
+    return "S3 = " + br(v) + " é do grupo " + s.grupo + " da NBR 6123:1988; " + o[s.grupo] + ". Escolha o grupo da edição de 2023 e calcule de novo.";
+  }
+  /* opções para as telas: os cinco grupos da 2023 e, se o projeto salvo usa um de 1988, ele também (para não trocar calado) */
+  function opcoesS3(atual) {
+    var l = [1, 2, 3, 4, 5].map(function (g) { return [String(COD23 + g), g + " — " + TAB3_23[g].curto + " (" + br(TAB3_23[g].s3) + ")"]; });
+    var s = atual == null || atual === "" ? null : fatorS3(atual);
+    if (s && s.edicao === "1988") l.push([String(s.codigo), "Edição de 1988, grupo " + s.grupo + " (" + br(s.valor) + ") — rever"]);
+    return l;
+  }
+  /* o que o memorial diz sobre as edições realmente usadas no galpão e na estrutura desenhada */
+  function textoEdicoes(s3) {
+    return "Edições usadas: S3 pela NBR 6123:" + (s3 && s3.edicao || "1988") + (s3 && s3.edicao === "2023" ? " (Tabela 4)" : " (Tabela 3)") + " e pressão interna pela NBR 6123:2023; V0, S1, S2 e coeficientes de pressão externa pelas tabelas da NBR 6123:1988. " +
+      "O mapa, o S1, o S2 e os coeficientes de paredes e de telhado de duas águas têm os mesmos valores na edição de 2023; telhado de uma água, cobertura isolada e atrito não foram comparados com ela.";
   }
 
   /* ====================================================== GEOMETRIA */
@@ -941,7 +989,7 @@
     var cat = String(entrada.categoria || "").toUpperCase();
     if (CATS.indexOf(cat) < 0) erro("categoria de rugosidade deve ser I, II, III, IV ou V (5.3.1)");
     var S3 = fatorS3(num(entrada.grupoS3, NaN));
-    if (!S3) erro("grupoS3 deve ser 1, 2, 3, 4 ou 5 (Tabela 3)");
+    if (!S3) erro("grupoS3 deve ser 1, 2, 3, 4 ou 5 (Tabela 3 de 1988) ou 20231 a 20235 (Tabela 4 de 2023)");
     if (!G || !R.ok) return R;
     R.geometria = { a: G.a, b: G.b, h: G.h, hCumeeira: G.hc, inclinacaoGraus: G.th, tgTheta: G.tg, cobertura: G.cob, aberta: G.aberta,
                     ladoAlto: G.cob === "uma-agua" ? G.ladoAlto : undefined, zRef: G.hc };
@@ -996,10 +1044,10 @@
     var gov = porDir[dGov];
     var psA = cache.A || (cache.A = produtoS1S2("A"));
     var vkA = v0 * psA.s1.valor * psA.s2.valor * S3.valor, qLocal = 0.613 * vkA * vkA / 1000;
-    var S3v = TAB3[4].s3, vkV = v0 * psA.s1.valor * psA.s2.valor * S3v, qVed = 0.613 * vkV * vkV / 1000;
+    var S3v = S3.vedacao, vkV = v0 * psA.s1.valor * psA.s2.valor * S3v, qVed = 0.613 * vkV * vkV / 1000;
 
     R.s1 = { valor: gov.s1, tipo: tipoS1, z: gov.zS1, formula: gov.s1Info.formula, referencia: gov.s1Info.referencia };
-    R.s3 = S3.valor; R.s3Info = S3;
+    R.s3 = S3.valor; R.s3Info = S3; R.s3Vedacao = S3v; R.edicoes = textoEdicoes(S3);
     R.s2 = { valor: gov.s2, z: gov.z, classe: gov.classe, categoria: cat, b: gov.s2Info.b, p: gov.s2Info.p, Fr: gov.s2Info.Fr, zg: gov.s2Info.zg, zmin: gov.s2Info.zmin, direcao: dGov,
              f: function (z, classe) { var r = fatorS2(cat, classe || gov.classe, z); return r ? r.valor : NaN; },
              porDirecao: {} };
@@ -1032,8 +1080,12 @@
                      (t2 ? " — conferência na Tabela 2: " + t2.map(function (x) { return "z = " + x.z + " m → " + ft(x.v) + " (linha " + x.linha + ")"; }).join("; ") : ""),
             resultado: arred(s.valor, 4), unidade: "", referencia: ref("5.3.3", "linha 781; Tabela 2, linhas 898–1278") });
     });
-    tabela("Tabela 3", "linhas 872–897");
-    mem({ passo: "Fator estatístico S3", formula: "grupo " + S3.grupo + ": " + S3.desc, valores: "Tabela 3, linha " + S3.linha, resultado: S3.valor, unidade: "", referencia: S3.referencia });
+    var s23 = S3.edicao === "2023";
+    if (s23) { tabela("Tabela 4 (S3)", "valores conferidos em publicações sobre a revisão"); R.tabelasUsadas[R.tabelasUsadas.length - 1].norma = "NBR 6123:2023"; }
+    else tabela("Tabela 3", "linhas 872–897");
+    var mS3 = { passo: "Fator estatístico S3", formula: "grupo " + S3.grupo + ": " + S3.desc, valores: s23 ? "Tabela 4 da edição de 2023" : "Tabela 3, linha " + S3.linha, resultado: S3.valor, unidade: "", referencia: S3.referencia };
+    if (s23) mS3.edicao = "2023";
+    mem(mS3);
     [0, 90].forEach(function (d) {
       var p = porDir[d];
       if (d === 90 && p.classe === porDir[0].classe) return;
@@ -1042,9 +1094,9 @@
       mem({ passo: "Pressão dinâmica — classe " + p.classe, formula: "q = 0,613·Vk² (q em N/m², Vk em m/s)",
             valores: "0,613 × " + br(p.vk, 3) + "² = " + br(p.q * 1000, 1) + " N/m²", resultado: arred(p.q, 4), unidade: "kN/m²", referencia: ref("4.2-c", "linhas 459–470") });
     });
-    mem({ passo: "Pressão dinâmica para vedações e estrutura secundária", formula: "S2 da classe A (6.1.3); telhas e painéis com S3 do grupo 4 (Tabela 3)",
+    mem({ passo: "Pressão dinâmica para vedações e estrutura secundária", formula: "S2 da classe A (6.1.3); telhas e painéis com " + (s23 ? (S3.grupo === 5 ? "o S3 do grupo 5, sem redução" : "0,92 × S3 da edificação (NBR 6123:2023, 5.4)") : "S3 do grupo 4 (Tabela 3)"),
           valores: "q (estrutura secundária, S3 = " + bt(S3.valor, 2) + ") = " + br(qLocal, 4) + " kN/m²; q (vedações, S3 = " + bt(S3v, 2) + ") = " + br(qVed, 4) + " kN/m²",
-          resultado: arred(qLocal, 4), unidade: "kN/m²", referencia: ref("6.1.3 e Tabela 3", "linhas 1393–1400 e 893") });
+          resultado: arred(qLocal, 4), unidade: "kN/m²", referencia: s23 ? ref("6.1.3", "linhas 1393–1400") + "; NBR 6123:2023, 5.4" : ref("6.1.3 e Tabela 3", "linhas 1393–1400 e 893") });
 
     /* ---------- direções que viram caso */
     var F = lerFaces(G, entrada.faces);
@@ -1314,7 +1366,7 @@
   }
 
   function finalizar(R) {
-    R.tabelasUsadas.forEach(function (t) { t.edicao = ED; });
+    R.tabelasUsadas.forEach(function (t) { t.edicao = t.norma === "NBR 6123:2023" ? "2023" : ED; });
     if (!R.casos) R.casos = [];
     return R;
   }
@@ -1410,9 +1462,9 @@
     casoAberturaDominanteSuccao: casoAberturaDominanteSuccao,
     calcular: calcular, casosObliquos: casosObliquos, pressaoBeiral: pressaoBeiral, casoAberturaDominante: casoAberturaDominante,
     COEF_BEIRAL_BAIXO: COEF_BEIRAL_BAIXO, DELTA_CPI_DOMINANTE: DELTA_CPI_DOMINANTE,
-    fatorS1: fatorS1, fatorS2: fatorS2, fatorS3: fatorS3, s2Tabela2: s2Tabela2, classePorDimensao: classePorDimensao,
+    fatorS1: fatorS1, fatorS2: fatorS2, fatorS3: fatorS3, avisoS3: avisoS3, opcoesS3: opcoesS3, textoEdicoes: textoEdicoes, s2Tabela2: s2Tabela2, classePorDimensao: classePorDimensao,
     cpiAnexoD: cpiAnexoD, cpiBarlavento: cpiBarlavento, cpiSuccao: cpiSuccao,
-    TABELAS: { TAB1: TAB1, TAB2: TAB2, TAB3: TAB3, TAB4: TAB4, TAB5: TAB5, TAB6: TAB6, T17: T17, T18: T18, CPI: CPI, CF: CF },
+    TABELAS: { TAB1: TAB1, TAB2: TAB2, TAB3: TAB3, TAB3_23: TAB3_23, TAB4: TAB4, TAB5: TAB5, TAB6: TAB6, T17: T17, T18: T18, CPI: CPI, CF: CF },
     _interno: { cpeParedesTab4: cpeParedesTab4, zonasParedes: zonasParedes, cpeTelhado5: cpeTelhado5, cpeTelhado6: cpeTelhado6,
                 zonasTelhado5: zonasTelhado5, zonasTelhado6: zonasTelhado6, locaisTelhado5: locaisTelhado5, locaisTelhado6: locaisTelhado6,
                 emTheta: emTheta, localEmTheta: localEmTheta, lerGeometria: lerGeometria },

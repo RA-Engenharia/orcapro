@@ -57169,7 +57169,7 @@ api650: { id: "API 650", titulo: "Welded Tanks for Oil Storage", edicao: "14ª e
 nbr7821: { id: "ABNT NBR 7821", titulo: "Tanques soldados para armazenamento de petróleo e derivados", edicao: "04/1983, confirmada em 01/2022 (catálogo ABNT, fonte secundária)", usada: "referência (o cálculo segue a API 650, de que ela deriva)", conferir: true },
 awwaD100: { id: "AWWA D100", titulo: "Welded Carbon Steel Tanks for Water Storage", edicao: "D100-21", usada: "referência para reservatório de água (soldado) e tanque elevado", conferir: true },
 awwaD103: { id: "AWWA D103", titulo: "Factory-Coated Bolted Carbon Steel Tanks for Water Storage", edicao: "D103-19", usada: "referência (tanque aparafusado — não calculado aqui)", conferir: true },
-nbr6123: { id: "ABNT NBR 6123", titulo: "Forças devidas ao vento em edificações", edicao: "2023 (versão corrigida 2025)", usada: "1988 (único texto na biblioteca; mapa de isopletas igual na 2023) — Ca do cilindro (Tabela 10) e fatores S1/S2/S3 da edição de 1988, a conferir na 2023", conferir: true },
+nbr6123: { id: "ABNT NBR 6123", titulo: "Forças devidas ao vento em edificações", edicao: "2023 (versão corrigida 2025)", usada: "1988 (único texto na biblioteca; mapa de isopletas igual na 2023) — S3 da edição escolhida no tanque; S1 e S2 de 1988, com os mesmos valores na 2023; Ca do cilindro (Tabela 10) de 1988, a conferir na 2023", conferir: true },
 nbr15421: { id: "ABNT NBR 15421", titulo: "Projeto de estruturas resistentes a sismos — Procedimento", edicao: "05/2023", usada: "zona sísmica informada; zona 0 sem requisito sísmico (texto de 2006 — conferir na 2023); a edição de 2006 excluía tanques do escopo (API 650, Anexo E)", conferir: true },
 nbr8800: { id: "ABNT NBR 8800", titulo: "Projeto de estruturas de aço e de estruturas mistas de aço e concreto", edicao: "2024 (errata 2025)", usada: "2008 nas expressões de compressão e tração (caibros, coluna, torre)", conferir: false },
 nr12: { id: "NR-12", titulo: "Segurança no trabalho em máquinas e equipamentos — Anexo III (meios de acesso)", edicao: "texto atualizado 2025 (biblioteca)", usada: "escada de marinheiro, gaiola, plataforma e guarda-corpo", conferir: true },
@@ -57262,19 +57262,19 @@ var TETOS = { "conico-suportado": "Cônico suportado (caibros + coluna central)"
 var PADRAO = {
 vertical: { tipo: "vertical", nome: "", produto: "agua", G: null, D: 6, H: 7.32, bordaLivre: 0.30, hMorto: 0.30, CA: 1.5, CAfundo: 1.5, CAteto: 0,
 aco: "ASTM A36", larguraChapa: 2.44, comprimentoChapa: 6.0, teto: "conico-autoportante", inclTeto: 20, raioDomo: 1.0, Lr: 1.0, Pe: 0.25, isolamento: 0,
-vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 3, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
+vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 20234, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
 ancoragem: "auto", acoChumbador: "ASTM F1554 Gr.36", fundacao: "anel", fckFundacao: 0,
 acessorios: { escada: "auto", larguraEscada: 0.80, plataforma: true, guardaCorpoTeto: true, bocaVisitaCostado: 1, bocaVisitaTeto: 1, indicadorNivel: true, bocais: "auto" },
 x0: 0, y0: 0, z0: 0, giro: 0 },
 horizontal: { tipo: "horizontal", nome: "", produto: "diesel", G: null, D: 2.5, L: 6.0, A: 0, anguloSela: 120, bSela: 0.25, alturaSela: 0.5, CA: 1.5, E: 0.85, pv: 0,
 aco: "ASTM A36", larguraChapa: 2.44, comprimentoChapa: 6.0, tampo: "plano",
-vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 3, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
+vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 20234, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
 acessorios: { escada: "marinheiro", plataforma: true, bocaVisitaTeto: 1, indicadorNivel: true, bocais: "auto" },
 x0: 0, y0: 0, z0: 0, giro: 0 },
 elevado: { tipo: "elevado", nome: "", produto: "agua-potavel", G: null, D: 4.0, H: 4.88, bordaLivre: 0.30, hMorto: 0.15, CA: 1.5, CAfundo: 1.5, CAteto: 0,
 aco: "ASTM A36", larguraChapa: 2.44, comprimentoChapa: 6.0, teto: "conico-autoportante", inclTeto: 20, raioDomo: 1.0, Lr: 1.0, Pe: 0.25, isolamento: 0,
 alturaTorre: 15, pilares: 4, aberturaBase: 0, paineis: 0, pilar: "auto", contravento: "auto", vigaFundo: "auto", fckFundacao: 0,
-vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 3, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
+vento: { v0: 35, lat: null, lon: null, categoria: "II", grupoS3: 20234, s1: "plano", superficie: "rugoso" }, sismo: { zona: 0 },
 acessorios: { escada: "marinheiro", plataforma: true, guardaCorpoTeto: true, bocaVisitaTeto: 1, indicadorNivel: true, bocais: "auto" },
 x0: 0, y0: 0, z0: 0, giro: 0 }
 };
@@ -57286,7 +57286,7 @@ var tipo = par && TIPOS[par.tipo] ? par.tipo : "vertical", p = mesclar(padrao(ti
 p.tipo = tipo;
 NUMS.forEach(function (k) { if (k in p && p[k] !== null) p[k] = num(p[k], PADRAO[tipo][k]); });
 var v = p.vento || {}; ["v0", "lat", "lon", "grupoS3"].forEach(function (k) { if (v[k] != null && v[k] !== "") v[k] = num(v[k], null); else v[k] = null; });
-if (v.grupoS3 == null) v.grupoS3 = 3;
+if (v.grupoS3 == null) v.grupoS3 = 20234;
 p.sismo = p.sismo || {}; p.sismo.zona = Math.round(num(p.sismo.zona, 0));
 var pr = PRODUTOS[p.produto] || PRODUTOS.agua; if (!PRODUTOS[p.produto]) p.produto = "agua";
 if (!(num(p.G, 0) > 0)) p.G = pr.G;
@@ -57343,12 +57343,18 @@ if (v0 == null) return { erro: "Sem V0: informe o endereço da obra ou o V0." };
 var s1 = 1, s1Txt = "terreno plano ou fracamente acidentado: S1 = 1,0 (NBR 6123, 5.2-a)";
 if (V && V.fatorS1) { var f1 = V.fatorS1({ tipo: v.s1 || "plano", theta: v.theta, d: v.d, valor: v.s1Valor }, Htot); if (f1 && fin(f1.valor)) { s1 = f1.valor; s1Txt = f1.formula; } }
 var classe = V && V.classePorDimensao ? V.classePorDimensao(Math.max(Htot, dimFrontal)) : (Math.max(Htot, dimFrontal) <= 20 ? "A" : (Math.max(Htot, dimFrontal) <= 50 ? "B" : "C"));
-var s3 = V && V.fatorS3 ? V.fatorS3(v.grupoS3 || 3) : null, S3 = s3 ? s3.valor : 0.95;
+var gS3 = v.grupoS3 || 20234, elevou = false, prd = PRODUTOS[p.produto] || {};
+if (prd.inflamavel && gS3 > 20231 && gS3 <= 20235) { gS3 = 20231; elevou = true; }
+var s3 = V && V.fatorS3 ? V.fatorS3(gS3) : null, S3 = s3 ? s3.valor : (elevou ? 1.11 : 0.95), ed3 = s3 ? s3.edicao : "2023";
+if (elevou) R.avisos.push("Vento: produto inflamável é grupo 1 da NBR 6123:2023. O cálculo usou S3 = 1,11 no lugar do grupo escolhido.");
+if (prd.combustivel && ed3 === "2023" && gS3 !== 20231) R.avisos.push("Vento: confira se o tanque de " + prd.nome.toLowerCase() + " deve entrar no grupo 1 da NBR 6123:2023 (S3 = 1,11, para inflamáveis, tóxicos e explosivos). Com ele a pressão do vento fica " + br((1.11 * 1.11 / (S3 * S3) - 1) * 100, 0) + " % maior.");
+var avS3 = V && V.avisoS3 ? V.avisoS3(gS3) : ""; if (avS3) R.avisos.push("Vento: " + avS3);
+R.naoVerificado.push("Ca do cilindro não comparado com a NBR 6123:2023 (usada a Tabela 10 de 1988): a força do vento no costado muda na mesma proporção do Ca");
 function S2(z) { var f = V && V.fatorS2 ? V.fatorS2(String(v.categoria || "II"), classe, z) : null; return f ? f.valor : 1; }
 function vk(z) { return v0 * s1 * S2(z) * S3; }
 function q(z) { var k = vk(z); return 0.613 * k * k / 1000; }
 return { v0: v0, v0Info: v0Info, s1: s1, s1Texto: s1Txt, classe: classe, categoria: String(v.categoria || "II"), S3: S3, s3: s3, S2: S2, vk: vk, q: q, superficie: v.superficie || "rugoso",
-lat: v.lat, lon: v.lon, ref: "NBR 6123:1988, 4.2 (Vk = V0·S1·S2·S3; q = 0,613·Vk²), 5.1–5.4" };
+lat: v.lat, lon: v.lon, edicaoS3: ed3, ref: "NBR 6123:1988, 4.2 (Vk = V0·S1·S2·S3; q = 0,613·Vk²), 5.1–5.3; S3: NBR 6123:" + ed3 + ", 5.4" };
 }
 function tMinCostado(D, primeiro) {
 var t = D < 15 ? 5 : (D < 36 ? 6 : (D <= 60 ? 8 : 10)), n4 = primeiro && D > 3.2 && D < 15;
@@ -57546,9 +57552,9 @@ if (tt.flecha > 0) { var At = D * tt.flecha / (p.teto === "domo" ? 1.5 : 2), zt 
 var Vkmh = vkTopo * 3.6, pUp = p.teto === "aberto" ? 0 : 1.44 * Math.pow(Vkmh / 190, 2), Fup = pUp * PI * D * D / 4, Mup = Fup * D / 2;
 var o = { Ca: ca, Re: r1(Re), vkTopo: r3(vkTopo), qTopo: r4(V.q(z0 + Ht)), Fcostado: r2(F), Mcostado: r2(M), Fteto: r2(Ft), Mteto: r2(Mt), pSuccao: r4(pUp), Fsuccao: r2(Fup), Msuccao: r2(Mup),
 F: r2(F + Ft), Mw: r2(M + Mt + Mup), Vkmh: r1(Vkmh) };
-R.verificacoes.push({ nome: "Vento — forças no tanque", item: "NBR 6123:1988, 4.2, 5.1–5.4, 6.3.6 e Tabela 10; sucção no teto: API 650, 5.2.1(k)", passos: [
+R.verificacoes.push({ nome: "Vento — forças no tanque", item: "NBR 6123:1988, 4.2, 5.1–5.3, 6.3.6 e Tabela 10; S3 da NBR 6123:" + V.edicaoS3 + "; sucção no teto: API 650, 5.2.1(k)", passos: [
 passo("Velocidade básica", V.v0Info && V.v0Info.texto ? V.v0Info.texto : "V0", br(V.v0, 1) + " m/s"),
-passo("Fatores", "S1 = " + br(V.s1, 2) + "; S2 pela categoria " + V.categoria + ", classe " + V.classe + " (5.3); S3 = " + br(V.S3, 2) + " (Tabela 3)", "Vk(topo) = " + br(vkTopo, 2) + " m/s"),
+passo("Fatores", "S1 = " + br(V.s1, 2) + "; S2 pela categoria " + V.categoria + ", classe " + V.classe + " (5.3); S3 = " + br(V.S3, 2) + (V.edicaoS3 === "2023" ? " (Tabela 4 da 2023)" : " (Tabela 3 da 1988)"), "Vk(topo) = " + br(vkTopo, 2) + " m/s"),
 passo("Pressão dinâmica no topo", "q = 0,613·Vk²", br(V.q(z0 + Ht), 3) + " kN/m²"),
 passo("Número de Reynolds", "Re = 70000·Vk·d = 70000 × " + br(vkTopo, 2) + " × " + br(D, 2), br(Re, 0)),
 passo("Coeficiente de arrasto", "Tabela 10, seção circular, h/l1 = " + br(Ht / D, 2) + " (" + ca.texto + ")", "Ca = " + br(ca.Ca, 2)),
@@ -57983,7 +57989,7 @@ q.pesos = { costado: kg(pesos.costado), fundo: kg(pesos.fundo + pesos.anular), t
 chumbadores: est && est.chumbadores ? r1(est.chumbadores.n * PI / 4 * Math.pow(est.chumbadores.d / 1000, 2) * 1.5 * RHO) : 0 };
 q.pesos.total = r1(q.pesos.costado + q.pesos.fundo + q.pesos.teto + q.pesos.estruturaTeto + q.pesos.cantoneira + q.pesos.aneisVento + q.pesos.acessorios + q.pesos.chumbadores);
 q.pesoChapas = r1(q.pesos.costado + q.pesos.fundo + q.pesos.teto);
-R.costado = cos; R.fundo = fd; R.teto = tt; R.vento = { v0: V.v0, v0Info: V.v0Info, s1: V.s1, s1Texto: V.s1Texto, classe: V.classe, categoria: V.categoria, S3: V.S3, s3: V.s3, lat: V.lat, lon: V.lon, ref: V.ref, tanque: vt };
+R.costado = cos; R.fundo = fd; R.teto = tt; R.vento = { v0: V.v0, v0Info: V.v0Info, s1: V.s1, s1Texto: V.s1Texto, classe: V.classe, categoria: V.categoria, S3: V.S3, s3: V.s3, edicaoS3: V.edicaoS3, lat: V.lat, lon: V.lon, ref: V.ref, tanque: vt };
 R.contraventamento = ct; R.acessorios = ac; R.estabilidade = est; R.sismo = sm; R.fundacao = fu; R.quantitativo = q; R.pesosKN = pesos;
 R.geometria = { D: p.D, H: p.H, nivel: r3(nivel), HD: r3(p.H / p.D), aneis: cos.n, bordaLivre: p.bordaLivre, hMorto: p.hMorto, flechaTeto: tt.flecha || 0 };
 return R;
@@ -58344,7 +58350,7 @@ var selaKg = 2 * (p.bSela * (D * 0.6) * 0.0125 + 0.25 * D * 0.6 * 0.0125 * 2 + p
 R.geometria = { D: D, L: L, A: r3(A), nivel: r3(nivel95), volumeNominal: r2(vol), volumeUtil: r2(vol95), LD: r3(L / D) };
 R.costado = { aneis: [{ i: 1, t: t, largura: L, treq: r2(treq), massa: massaKg(Wsh) }], tampo: tTampo, n: 1, Sd: ad.Sd };
 R.selas = { n: 2, A: r3(A), angulo: p.anguloSela, b: p.bSela, altura: p.alturaSela, Q: r1(Q / 1000), zick: { s1Sela: r1(z.s1Sela), s1Meio: r1(z.s1Meio), s2: r1(z.s2), s4: r1(z.s4), s5: r1(z.s5) }, massa: r1(selaKg) };
-R.vento = { v0: V.v0, v0Info: V.v0Info, s1: V.s1, classe: V.classe, categoria: V.categoria, S3: V.S3, lat: V.lat, lon: V.lon, ref: V.ref, tanque: { Ca: ca, F: r1(F), Mw: r1(Mtomb), vkTopo: r2(vk) } };
+R.vento = { v0: V.v0, v0Info: V.v0Info, s1: V.s1, classe: V.classe, categoria: V.categoria, S3: V.S3, edicaoS3: V.edicaoS3, lat: V.lat, lon: V.lon, ref: V.ref, tanque: { Ca: ca, F: r1(F), Mw: r1(Mtomb), vkTopo: r2(vk) } };
 R.acessorios = acs; R.sismo = sismo(p, R);
 R.fundacao = { tipo: "duas selas", porSela: { vertical: r1(Q / 1000), horizontalVento: r1(F / 2), momentoVento: r1(Mtomb / 2) }, G: { total: r1(Wsh + Wtp) }, L: { total: r1(Wliq) }, W: { V: r1(F), M: r1(Mtomb) },
 nota: "Valores CARACTERÍSTICOS por sela: combinar pela NBR 8681 e dimensionar as bases pela NBR 6122." };
@@ -59148,10 +59154,10 @@ var v = obj(r.vento), vt = obj(v.tanque), mapa = "";
 if (ISO && ISO.svgMapa && fin(v.lat) && fin(v.lon)) { try { mapa = ISO.svgMapa(v.lat, v.lon, { zoomKm: 600 }); } catch (e) { mapa = ""; } }
 sec("vento", "Ação do vento (NBR 6123)",
 "<p>" + t(v.v0Info && v.v0Info.texto ? v.v0Info.texto : "V0 = " + br(v.v0, 0) + " m/s.", "V0") + "</p>" +
-'<p class="nota">Edição: a NBR 6123 vigente é a de 2023 (versão corrigida 2025), mas a biblioteca técnica só tem o texto de 1988 — os fatores S1, S2 e S3 e o coeficiente de arrasto do cilindro (Tabela 10) usados aqui são os da edição de 1988 (o mapa de isopletas é o mesmo nas duas). Conferir na edição de 2023.</p>' +
+'<p class="nota">Edição: a NBR 6123 vigente é a de 2023 (versão corrigida 2025), mas a biblioteca técnica só tem o texto de 1988. O S3 usado é o da edição de ' + esc(v.edicaoS3 || "1988") + '; o mapa de isopletas, o S1 e o S2 são os de 1988, com os mesmos valores na de 2023; o coeficiente de arrasto do cilindro (Tabela 10) é o de 1988 e falta conferir na de 2023: a força do vento muda na mesma proporção dele.</p>' +
 (mapa ? fig(mapa, "Mapa de isopletas da NBR 6123 com a posição da obra") : "") +
 tabela(["Parâmetro", "Valor", "Referência"], [
-["V0", un(v.v0, 1, "m/s"), "NBR 6123, 5.1 e Figura 1"], ["S1 (topografia)", br(v.s1, 3), t(v.s1Texto || "5.2", "S1")], ["S2 (rugosidade e altura)", "categoria " + esc(v.categoria) + ", classe " + esc(v.classe), "5.3 e Tabela 1"], ["S3 (estatístico)", br(v.S3, 2), "5.4 e Tabela 3"],
+["V0", un(v.v0, 1, "m/s"), "NBR 6123, 5.1 e Figura 1"], ["S1 (topografia)", br(v.s1, 3), t(v.s1Texto || "5.2", "S1")], ["S2 (rugosidade e altura)", "categoria " + esc(v.categoria) + ", classe " + esc(v.classe), "5.3 e Tabela 1"], ["S3 (estatístico)", br(v.S3, 2), v.edicaoS3 === "2023" ? "NBR 6123:2023, 5.4 e Tabela 4" : "NBR 6123:1988, 5.4 e Tabela 3"],
 ["Vk no topo", un(vt.vkTopo, 2, "m/s"), "4.2"], ["Ca (cilindro)", br(vt.Ca && vt.Ca.Ca, 2) + " — " + t(vt.Ca && vt.Ca.texto, "Ca"), "6.3 e Tabela 10"], ["Força horizontal total", un(vt.F, 1, "kN"), "6.3.6"], p.tipo === "horizontal" ? ["Momento de tombamento transversal", un(vt.Mw, 1, "kN·m"), "Fa × altura do eixo (tanque vazio)"] : ["Momento na base do costado", un(vt.Mw, 1, "kN·m"), "inclui a sucção no teto (API 650, 5.2.1-k)"]
 ], { legenda: leg("Vento") }));
 var vh = arr(r.verificacoes).map(function (x, i) {
@@ -202092,6 +202098,14 @@ var TAB3 = {
 4: { s3: 0.88, l: 893, desc: "vedações (telhas, vidros, painéis de vedação etc.)" },
 5: { s3: 0.83, l: 896, desc: "edificações temporárias; estruturas dos grupos 1 a 3 durante a construção" }
 };
+var COD23 = 20230, RED_VEDACAO_23 = 0.92;
+var TAB3_23 = {
+1: { s3: 1.11, curto: "Socorro, pontes, inflamáveis", desc: "ruína que prejudica o socorro (hospitais, bombeiros, centrais de comunicação e controle), pontes, estruturas com substâncias inflamáveis, tóxicas ou explosivas" },
+2: { s3: 1.06, curto: "Aglomeração de pessoas", desc: "locais com mais de 300 pessoas, creches com mais de 150 e escolas com mais de 250" },
+3: { s3: 1.00, curto: "Moradia, comércio, indústria", desc: "residências, hotéis, comércio e indústrias" },
+4: { s3: 0.95, curto: "Sem ocupação humana", desc: "depósitos, silos e construções rurais sem ocupação humana" },
+5: { s3: 0.83, curto: "Temporária (até 2 anos)", desc: "edificações temporárias e estruturas em construção, por até 2 anos" }
+};
 var TAB4 = {
 col: ["A1B1", "A2B2", "C", "D", "A", "B", "C1D1", "C2D2", "cpeMedio"],
 linhas: [
@@ -202257,8 +202271,33 @@ if (z < rows[i + 1].z) return [it(rows[i]), it(rows[i + 1])];
 return [it(rows[rows.length - 1])];
 }
 function fatorS3(grupo) {
+var g = Number(grupo) - COD23, n = TAB3_23[g];
+if (n) return { valor: n.s3, grupo: g, codigo: Number(grupo), edicao: "2023", desc: n.desc, vedacao: g === 5 ? n.s3 : n.s3 * RED_VEDACAO_23,
+referencia: "NBR 6123:2023, 5.4 / Tabela 4" };
 var t = TAB3[grupo];
-return t ? { valor: t.s3, grupo: Number(grupo), desc: t.desc, linha: t.l, referencia: ref("5.4 / Tabela 3", "linha " + t.l) } : null;
+return t ? { valor: t.s3, grupo: Number(grupo), codigo: Number(grupo), edicao: "1988", desc: t.desc, linha: t.l, vedacao: TAB3[4].s3, referencia: ref("5.4 / Tabela 3", "linha " + t.l) } : null;
+}
+function pctQ(a, b) { return "+" + br((b * b / (a * a) - 1) * 100, 0) + " %"; }
+function avisoS3(grupo) {
+var s = fatorS3(grupo); if (!s || s.edicao === "2023") return "";
+var T = TAB3_23, v = s.valor, o = {
+1: "na 2023 o mesmo grupo vale " + br(T[1].s3) + " (pressão " + pctQ(v, T[1].s3) + ")",
+2: "na 2023, moradia, comércio e indústria continuam com 1,00 (grupo 3); com aglomeração de pessoas (mais de 300, escola com mais de 250, creche com mais de 150) é " + br(T[2].s3) + " (pressão " + pctQ(v, T[2].s3) + ")",
+3: "na 2023 o " + br(T[4].s3) + " só vale sem ocupação humana (grupo 4); com pessoas é " + br(T[3].s3) + " (pressão " + pctQ(v, T[3].s3) + ") e com inflamáveis é " + br(T[1].s3) + " (" + pctQ(v, T[1].s3) + ")",
+4: "na 2023 não existe mais grupo de vedações: vale 0,92 × S3 da edificação, no mínimo 0,92 para moradia, comércio e indústria (pressão " + pctQ(v, 0.92) + ")",
+5: "na 2023 o 0,83 vale para uso de até 2 anos"
+};
+return "S3 = " + br(v) + " é do grupo " + s.grupo + " da NBR 6123:1988; " + o[s.grupo] + ". Escolha o grupo da edição de 2023 e calcule de novo.";
+}
+function opcoesS3(atual) {
+var l = [1, 2, 3, 4, 5].map(function (g) { return [String(COD23 + g), g + " — " + TAB3_23[g].curto + " (" + br(TAB3_23[g].s3) + ")"]; });
+var s = atual == null || atual === "" ? null : fatorS3(atual);
+if (s && s.edicao === "1988") l.push([String(s.codigo), "Edição de 1988, grupo " + s.grupo + " (" + br(s.valor) + ") — rever"]);
+return l;
+}
+function textoEdicoes(s3) {
+return "Edições usadas: S3 pela NBR 6123:" + (s3 && s3.edicao || "1988") + (s3 && s3.edicao === "2023" ? " (Tabela 4)" : " (Tabela 3)") + " e pressão interna pela NBR 6123:2023; V0, S1, S2 e coeficientes de pressão externa pelas tabelas da NBR 6123:1988. " +
+"O mapa, o S1, o S2 e os coeficientes de paredes e de telhado de duas águas têm os mesmos valores na edição de 2023; telhado de uma água, cobertura isolada e atrito não foram comparados com ela.";
 }
 var BARL = { 0: "frente", 90: "esquerda", 180: "fundo", 270: "direita" };
 var SOTA = { 0: "fundo", 90: "direita", 180: "frente", 270: "esquerda" };
@@ -202699,7 +202738,7 @@ var G = lerGeometria(entrada.geometria, aviso, erro);
 var cat = String(entrada.categoria || "").toUpperCase();
 if (CATS.indexOf(cat) < 0) erro("categoria de rugosidade deve ser I, II, III, IV ou V (5.3.1)");
 var S3 = fatorS3(num(entrada.grupoS3, NaN));
-if (!S3) erro("grupoS3 deve ser 1, 2, 3, 4 ou 5 (Tabela 3)");
+if (!S3) erro("grupoS3 deve ser 1, 2, 3, 4 ou 5 (Tabela 3 de 1988) ou 20231 a 20235 (Tabela 4 de 2023)");
 if (!G || !R.ok) return R;
 R.geometria = { a: G.a, b: G.b, h: G.h, hCumeeira: G.hc, inclinacaoGraus: G.th, tgTheta: G.tg, cobertura: G.cob, aberta: G.aberta,
 ladoAlto: G.cob === "uma-agua" ? G.ladoAlto : undefined, zRef: G.hc };
@@ -202748,9 +202787,9 @@ var dGov = 0; DIRS.forEach(function (d) { if (porDir[d].q > porDir[dGov].q + 1e-
 var gov = porDir[dGov];
 var psA = cache.A || (cache.A = produtoS1S2("A"));
 var vkA = v0 * psA.s1.valor * psA.s2.valor * S3.valor, qLocal = 0.613 * vkA * vkA / 1000;
-var S3v = TAB3[4].s3, vkV = v0 * psA.s1.valor * psA.s2.valor * S3v, qVed = 0.613 * vkV * vkV / 1000;
+var S3v = S3.vedacao, vkV = v0 * psA.s1.valor * psA.s2.valor * S3v, qVed = 0.613 * vkV * vkV / 1000;
 R.s1 = { valor: gov.s1, tipo: tipoS1, z: gov.zS1, formula: gov.s1Info.formula, referencia: gov.s1Info.referencia };
-R.s3 = S3.valor; R.s3Info = S3;
+R.s3 = S3.valor; R.s3Info = S3; R.s3Vedacao = S3v; R.edicoes = textoEdicoes(S3);
 R.s2 = { valor: gov.s2, z: gov.z, classe: gov.classe, categoria: cat, b: gov.s2Info.b, p: gov.s2Info.p, Fr: gov.s2Info.Fr, zg: gov.s2Info.zg, zmin: gov.s2Info.zmin, direcao: dGov,
 f: function (z, classe) { var r = fatorS2(cat, classe || gov.classe, z); return r ? r.valor : NaN; },
 porDirecao: {} };
@@ -202781,8 +202820,12 @@ valores: ft(s.b) + " × " + ft(s.Fr) + " × (" + br(s.zUsado, 2) + "/10)^" + ft(
 (t2 ? " — conferência na Tabela 2: " + t2.map(function (x) { return "z = " + x.z + " m → " + ft(x.v) + " (linha " + x.linha + ")"; }).join("; ") : ""),
 resultado: arred(s.valor, 4), unidade: "", referencia: ref("5.3.3", "linha 781; Tabela 2, linhas 898–1278") });
 });
-tabela("Tabela 3", "linhas 872–897");
-mem({ passo: "Fator estatístico S3", formula: "grupo " + S3.grupo + ": " + S3.desc, valores: "Tabela 3, linha " + S3.linha, resultado: S3.valor, unidade: "", referencia: S3.referencia });
+var s23 = S3.edicao === "2023";
+if (s23) { tabela("Tabela 4 (S3)", "valores conferidos em publicações sobre a revisão"); R.tabelasUsadas[R.tabelasUsadas.length - 1].norma = "NBR 6123:2023"; }
+else tabela("Tabela 3", "linhas 872–897");
+var mS3 = { passo: "Fator estatístico S3", formula: "grupo " + S3.grupo + ": " + S3.desc, valores: s23 ? "Tabela 4 da edição de 2023" : "Tabela 3, linha " + S3.linha, resultado: S3.valor, unidade: "", referencia: S3.referencia };
+if (s23) mS3.edicao = "2023";
+mem(mS3);
 [0, 90].forEach(function (d) {
 var p = porDir[d];
 if (d === 90 && p.classe === porDir[0].classe) return;
@@ -202791,9 +202834,9 @@ valores: bt(v0, 2) + " × " + br(p.s1, 4) + " × " + br(p.s2, 4) + " × " + ft(S
 mem({ passo: "Pressão dinâmica — classe " + p.classe, formula: "q = 0,613·Vk² (q em N/m², Vk em m/s)",
 valores: "0,613 × " + br(p.vk, 3) + "² = " + br(p.q * 1000, 1) + " N/m²", resultado: arred(p.q, 4), unidade: "kN/m²", referencia: ref("4.2-c", "linhas 459–470") });
 });
-mem({ passo: "Pressão dinâmica para vedações e estrutura secundária", formula: "S2 da classe A (6.1.3); telhas e painéis com S3 do grupo 4 (Tabela 3)",
+mem({ passo: "Pressão dinâmica para vedações e estrutura secundária", formula: "S2 da classe A (6.1.3); telhas e painéis com " + (s23 ? (S3.grupo === 5 ? "o S3 do grupo 5, sem redução" : "0,92 × S3 da edificação (NBR 6123:2023, 5.4)") : "S3 do grupo 4 (Tabela 3)"),
 valores: "q (estrutura secundária, S3 = " + bt(S3.valor, 2) + ") = " + br(qLocal, 4) + " kN/m²; q (vedações, S3 = " + bt(S3v, 2) + ") = " + br(qVed, 4) + " kN/m²",
-resultado: arred(qLocal, 4), unidade: "kN/m²", referencia: ref("6.1.3 e Tabela 3", "linhas 1393–1400 e 893") });
+resultado: arred(qLocal, 4), unidade: "kN/m²", referencia: s23 ? ref("6.1.3", "linhas 1393–1400") + "; NBR 6123:2023, 5.4" : ref("6.1.3 e Tabela 3", "linhas 1393–1400 e 893") });
 var F = lerFaces(G, entrada.faces);
 var sim = simetrias(G, F), dirs;
 if (opcoes.todasDirecoes) dirs = DIRS.slice();
@@ -203036,7 +203079,7 @@ mem({ passo: "Casos de vento (cobertura isolada)", formula: cond ? "vento perpen
 valores: casos.map(function (c) { return c.id; }).join(", "), resultado: casos.length, unidade: "casos", referencia: ref("8.2", "linhas 2501–2572") });
 }
 function finalizar(R) {
-R.tabelasUsadas.forEach(function (t) { t.edicao = ED; });
+R.tabelasUsadas.forEach(function (t) { t.edicao = t.norma === "NBR 6123:2023" ? "2023" : ED; });
 if (!R.casos) R.casos = [];
 return R;
 }
@@ -203108,9 +203151,9 @@ var AcoVento = {
 casoAberturaDominanteSuccao: casoAberturaDominanteSuccao,
 calcular: calcular, casosObliquos: casosObliquos, pressaoBeiral: pressaoBeiral, casoAberturaDominante: casoAberturaDominante,
 COEF_BEIRAL_BAIXO: COEF_BEIRAL_BAIXO, DELTA_CPI_DOMINANTE: DELTA_CPI_DOMINANTE,
-fatorS1: fatorS1, fatorS2: fatorS2, fatorS3: fatorS3, s2Tabela2: s2Tabela2, classePorDimensao: classePorDimensao,
+fatorS1: fatorS1, fatorS2: fatorS2, fatorS3: fatorS3, avisoS3: avisoS3, opcoesS3: opcoesS3, textoEdicoes: textoEdicoes, s2Tabela2: s2Tabela2, classePorDimensao: classePorDimensao,
 cpiAnexoD: cpiAnexoD, cpiBarlavento: cpiBarlavento, cpiSuccao: cpiSuccao,
-TABELAS: { TAB1: TAB1, TAB2: TAB2, TAB3: TAB3, TAB4: TAB4, TAB5: TAB5, TAB6: TAB6, T17: T17, T18: T18, CPI: CPI, CF: CF },
+TABELAS: { TAB1: TAB1, TAB2: TAB2, TAB3: TAB3, TAB3_23: TAB3_23, TAB4: TAB4, TAB5: TAB5, TAB6: TAB6, T17: T17, T18: T18, CPI: CPI, CF: CF },
 _interno: { cpeParedesTab4: cpeParedesTab4, zonasParedes: zonasParedes, cpeTelhado5: cpeTelhado5, cpeTelhado6: cpeTelhado6,
 zonasTelhado5: zonasTelhado5, zonasTelhado6: zonasTelhado6, locaisTelhado5: locaisTelhado5, locaisTelhado6: locaisTelhado6,
 emTheta: emTheta, localEmTheta: localEmTheta, lerGeometria: lerGeometria },
@@ -203643,6 +203686,7 @@ return o;
 }).filter(function (x) { return x.area > 0; });
 if (ved) faces[f] = { fechada: true, vedacao: ved, aberturas: ab }; else { faces[f] = { fechada: false }; abertas++; }
 });
+var avS3 = V.avisoS3 && v.grupoS3 != null ? V.avisoS3(v.grupoS3) : ""; if (avS3) avisos.push("Vento: " + avS3);
 if (!v.categoria) avisos.push("Vento: categoria de rugosidade não informada — adotada a II (terreno aberto, a favor da segurança).");
 var ent = { local: { lat: v.lat, lon: v.lon, v0: v.v0, descricao: v.endereco || v.descricao }, s1: v.s1 || { tipo: "plano" },
 categoria: v.categoria || "II", grupoS3: num(v.grupoS3, 2), classe: v.classe, estanque: v.estanque, semAberturasDominantes: v.semAberturasDominantes === true,
@@ -205174,7 +205218,7 @@ function noIntervalo(u, s0, s1) { return u >= s0 - 1e-6 && u <= s1 + 1e-6; }
 function pParede(c, face, s) { var P = c.pressao.paredes && c.pressao.paredes[face]; if (!P) return 0; for (var j = 0; j < P.length; j++) if (noIntervalo(s, P[j].s0, P[j].s1)) return num(P[j].p, 0); return 0; }
 function pCob(c, x, z) { var Lc = c.pressao.cobertura || []; for (var k = 0; k < Lc.length; k++) { var zz = Lc[k]; if (noIntervalo(x, zz.x0, zz.x1) && noIntervalo(z, zz.z0, zz.z1)) return (zz.p0 != null && zz.p1 != null && zz.x1 > zz.x0) ? zz.p0 + (zz.p1 - zz.p0) * (x - zz.x0) / (zz.x1 - zz.x0) : num(zz.p, 0); } return 0; }
 return { ok: true, resultado: R, casos: casos, x0: x0, z0: z0, b: b, a: a, h: h, pParede: pParede, pCob: pCob, faces: faces, cobertura: duasV ? "duas-aguas" : "uma-agua",
-tg: duasV ? Math.tan(inc * Math.PI / 180) : 0, incGraus: inc, ladoAlto: duasV ? null : (cfg.ladoAlto === "esquerda" ? "esquerda" : "direita"), yBase: cfg.yBase != null && isFinite(+cfg.yBase) ? +cfg.yBase : null, avisos: arr(R.avisos).map(function (x) { return "Vento: " + x; }) };
+tg: duasV ? Math.tan(inc * Math.PI / 180) : 0, incGraus: inc, ladoAlto: duasV ? null : (cfg.ladoAlto === "esquerda" ? "esquerda" : "direita"), yBase: cfg.yBase != null && isFinite(+cfg.yBase) ? +cfg.yBase : null, avisos: (Vn.avisoS3 && cfg.grupoS3 != null && Vn.avisoS3(cfg.grupoS3) ? [Vn.avisoS3(cfg.grupoS3)] : []).concat(arr(R.avisos)).map(function (x) { return "Vento: " + x; }) };
 }
 function fcp(v, c) { var s = br(v, c == null ? 2 : c); return v < 0 ? "−" + s.replace("-", "") : s; }
 function tercasNaBorda(G, VL) {
@@ -208223,7 +208267,7 @@ var aplic = {
 "NBR 8800": a8800,
 "NBR 8681": "Combinações últimas normais e de serviço (raras e quase permanentes), com γf e ψ das Tabelas 1 e 2 da NBR 8800 para estruturas de aço — comparados com a revisão de 2024 na " + secao("combinacoes") + ".",
 "NBR 6120": "Peso específico do aço (Tabela 1); sobrecarga de cobertura (" + t(obj(c.r.sobrecarga).referencia || "6.4") + "); instalações e forros como ações permanentes (6.4).",
-"NBR 6123": v ? "V0 pelo mapa de isopletas da Figura 1 (o mesmo nas edições de 1988 e 2023); S1, S2, S3, coeficientes de pressão externa e interna e casos de vento pelas tabelas da " + t(v.norma || "NBR 6123") + ", citadas em cada passo da memória do vento (" + S("acoes") + ".3)."
+"NBR 6123": v ? "V0 pelo mapa de isopletas da Figura 1 (o mesmo nas edições de 1988 e 2023); S1, S2, S3, coeficientes de pressão externa e interna e casos de vento. " + t(v.edicoes || ("Tabelas da " + (v.norma || "NBR 6123") + ".")) + " Itens e tabelas citados em cada passo da memória do vento (" + S("acoes") + ".3)."
 : "Pressões de vento informadas diretamente ao modelo (" + S("acoes") + ".3).",
 "NBR 14762": sec14762 ? "Terças e travessas: método da resistência direta (Anexo C), com as forças e os momentos críticos local, distorcional e global por faixas finitas (" + secao("dimensionamento") + ")." : "Sem aplicação: o cálculo não traz terças nem travessas.",
 "NBR 6122": "Projeto das fundações, por terceiros, com as reações da " + secao("reacoes") + "."
@@ -208395,7 +208439,7 @@ return h;
 function ventoCompleto(c, d, n) {
 var v = c.vento, h = "", info = obj(v.v0Info), mapa = obj(info.mapa), lat = num(info.lat, num(obj(c.op.obra).lat, NaN)), lon = num(info.lon, num(obj(c.op.obra).lon, NaN));
 if (v.ok === false) h += caixa("<b>O cálculo do vento terminou com erro:</b> " + arr(v.erros).map(function (e) { return t(e); }).join("; "), true);
-h += "<p>Ação do vento calculada pela " + t(v.edicaoVigente || v.norma || "NBR 6123") + ", a partir da localização da obra e das dimensões do galpão: velocidade básica, fatores S1, S2 e S3, pressão dinâmica, coeficientes de pressão externa e interna e casos de carga. Os coeficientes são os das tabelas da norma" + (v.edicao && v.edicaoVigente && String(v.edicao) !== String(v.edicaoVigente) ? " (tabelas da " + t(v.edicao) + ", mantidas na edição de 2023)" : "") + ", citadas em cada passo.</p>";
+h += "<p>Ação do vento calculada pela NBR 6123, a partir da localização da obra e das dimensões do galpão: velocidade básica, fatores S1, S2 e S3, pressão dinâmica, coeficientes de pressão externa e interna e casos de carga. Os coeficientes são os das tabelas da norma, citadas em cada passo. " + t(v.edicoes || ("Tabelas da " + (v.edicao || v.norma || "NBR 6123") + ".")) + "</p>";
 h += h4(n + ".1 Velocidade básica V0");
 var por = info.origem === "isopletas" ? t(mapa.texto || "", "texto do V0") : "V0 informado: " + un(num(v.v0, NaN), 1, "m/s") + (info.descricao ? " (" + t(info.descricao) + ")" : "") + "." + (fin(num(mapa.v0Adotado, NaN)) ? " O mapa de isopletas indica " + un(num(mapa.v0Adotado, NaN), 0, "m/s") + " para o local." : "");
 h += "<p>" + por + "</p>";
@@ -208420,7 +208464,7 @@ var pd = obj(v.porDirecao), ld = Object.keys(pd).sort(function (a, b) { return N
 var p = obj(pd[k]), s2 = obj(p.s2Info);
 return trw([td(dirTxt(c, Number(k))), td(esc(p.classe || "—")), tn(br(num(p.dimFrontal, NaN), 2)), tn(br(num(p.z, NaN), 2)), tn(br(num(s2.b, NaN), 2)), tn(br(num(s2.p, NaN), 3)), tn(br(num(s2.Fr, NaN), 2)), tn(br(num(p.s1, NaN), 3)), tn(br(num(p.s2, NaN), 4)), tn(br(num(v.s3, NaN), 2)), tn(br(num(p.vk, NaN), 2)), tn(br(num(p.q, NaN), 4))]);
 });
-h += d.tab("Fatores e pressão dinâmica por direção (categoria " + esc(obj(v.s2).categoria || "—") + ", grupo " + esc(obj(v.s3Info).grupo || "—") + " de S3)", ["Direção", "Classe", thn("Dim. frontal (m)"), thn("z (m)"), thn("b"), thn("p"), thn("Fr"), thn("S1"), thn("S2"), thn("S3"), thn("Vk (m/s)"), thn("q (kN/m²)")], ld,
+h += d.tab("Fatores e pressão dinâmica por direção (categoria " + esc(obj(v.s2).categoria || "—") + ", grupo " + esc(obj(v.s3Info).grupo || "—") + " de S3 da edição de " + esc(obj(v.s3Info).edicao || "1988") + ")", ["Direção", "Classe", thn("Dim. frontal (m)"), thn("z (m)"), thn("b"), thn("p"), thn("Fr"), thn("S1"), thn("S2"), thn("S3"), thn("Vk (m/s)"), thn("q (kN/m²)")], ld,
 { nota: "Vk = V0·S1·S2·S3; q = 0,613·Vk² (N/m²). Para vedações e estrutura secundária: q = " + un(num(v.qLocal, NaN), 4, "kN/m²") + " (estrutura secundária) e " + un(num(v.qVedacao, NaN), 4, "kN/m²") + " (vedações)." });
 h += h4(n + ".3 Memória de cálculo do vento");
 h += d.tab("Memória de cálculo do vento, passo a passo", ["Nº", "Passo", "Expressão", "Valores", thn("Resultado"), "Referência"],
@@ -208930,7 +208974,7 @@ c.elu.forEach(function (k) { var f = num(obj(k.nocional).fracao, NaN); if (fin(f
 pr.push("Ações permanentes com os valores da " + S("acoes") + ".1 (telha, instalações e forro, terças, travessas e fechamentos) e acréscimo de " + br(acr * 100, 0) + NB + "% no peso próprio dos perfis principais, para chapas de ligação, parafusos e enrijecedores.");
 var sb = obj(r.sobrecarga); pr.push("Sobrecarga de cobertura conforme " + t(sb.referencia || "ABNT NBR 6120:2019, 6.4") + " (" + S("acoes") + ".2).");
 if (v) pr.push("Vento: V0 = " + un(num(v.v0, NaN), 0, "m/s") + (obj(v.v0Info).origem === "isopletas" ? " pelo mapa de isopletas, com o limite superior da faixa de precisão do mapa" : " (informado)") +
-"; categoria de rugosidade " + esc(obj(v.s2).categoria || "—") + "; grupo " + esc(obj(v.s3Info).grupo || "—") + " do fator S3; pressão interna pelas aberturas e permeabilidade declaradas das faces (" + S("acoes") + ".3). Mudança de aberturas (portões, janelas) em relação ao declarado muda o vento e exige novo cálculo.");
+"; categoria de rugosidade " + esc(obj(v.s2).categoria || "—") + "; grupo " + esc(obj(v.s3Info).grupo || "—") + " do fator S3 (NBR 6123:" + esc(obj(v.s3Info).edicao || "1988") + "); pressão interna pelas aberturas e permeabilidade declaradas das faces (" + S("acoes") + ".3). Mudança de aberturas (portões, janelas) em relação ao declarado muda o vento e exige novo cálculo.");
 pr.push("Análise de 2ª ordem com imperfeições geométricas (forças nocionais de " + (fin(noc) ? br(noc * 100, 1) : "—") + NB + "% das cargas gravitacionais de cálculo)" + (dl.classe && dl.classe !== "pequena" ? " e de material (rigidez reduzida a 80 %)" : "") +
 "; comprimento de flambagem igual ao comprimento destravado (K = 1). Travamento lateral das mesas pelas terças, travessas e mãos-francesas nas posições indicadas na " + secao("dimensionamento") + ".");
 pr.push("Contraventamento em X de barras redondas, que trabalham só à tração: em cada combinação, a diagonal comprimida sai do modelo.");
@@ -208998,7 +209042,7 @@ h += itens.length ? "<ul class=\"refs\">" + itens.join("") + "</ul>" : "<p>Produ
 h += h3(n + ".4", "Vento");
 var F = c.iso && c.iso.FONTE ? c.iso.FONTE : null, lv = [];
 if (F) { lv.push("<li>" + t(F.norma) + ", " + t(F.figura) + " — " + t(F.edicao) + ". " + t(F.nota) + "</li>"); lv.push("<li>Contorno do Brasil e divisas estaduais do mapa: " + t(F.contorno) + ".</li>"); lv.push('<li class="nota">' + t(F.erro) + "</li>"); }
-if (c.vento) objs(c.vento.tabelasUsadas).forEach(function (x) { lv.push("<li>" + tv(c.vento.norma || "NBR 6123") + ", " + tv(x.tabela) + (x.fonte ? " — " + tv(x.fonte) : "") + ".</li>"); });
+if (c.vento) objs(c.vento.tabelasUsadas).forEach(function (x) { lv.push("<li>" + tv(x.norma || c.vento.norma || "NBR 6123") + ", " + tv(x.tabela) + (x.fonte ? " — " + tv(x.fonte) : "") + ".</li>"); });
 h += lv.length ? "<ul class=\"refs\">" + lv.join("") + "</ul>" : "<p>Vento informado manualmente (sem referências do sistema).</p>";
 var outras = [], txtR = JSON.stringify(c.r.ligacoes || {}) + JSON.stringify(c.r.membros || {});
 if (/AISC Design Guide 1/.test(txtR)) outras.push("AISC — Steel Design Guide 1: Base Plate and Anchor Rod Design, 2ª ed. (placas de base).");
@@ -209183,7 +209227,7 @@ var NORMAS = [
 ["ABNT NBR 14762", "Dimensionamento de estruturas de aço constituídas por perfis formados a frio", "2010", "2010 (método da resistência direta, Anexo C)"],
 ["ABNT NBR 6120", "Ações para o cálculo de estruturas de edificações", "2019", "2019 (texto oficial na biblioteca técnica)"],
 ["ABNT NBR 8681", "Ações e segurança nas estruturas — procedimento", "2025", "coeficientes γf e ψ das Tabelas 1 e 2 da NBR 8800:2008 — conferir na 8681:2025"],
-["ABNT NBR 6123", "Forças devidas ao vento em edificações", "2023", "1988 (mapa de isopletas igual na 2023) — só quando o vento foi considerado"]
+["ABNT NBR 6123", "Forças devidas ao vento em edificações", "2023", "__ED6123__"]
 ];
 function svgModelo(r, op) {
 var G = r.modelo, nos = {}; arr(G.modelo.nos).forEach(function (n) { nos[n.id] = n; });
@@ -209324,7 +209368,7 @@ tabela(["Item", "Valor"], [
 ["Situação", situacao]
 ], { legenda: leg("Resumo da estrutura calculada") }) +
 (img.perspectiva ? fig('<img src="' + esc(img.perspectiva) + '" alt="Perspectiva">', "Perspectiva do modelo calculado (aproveitamento das barras)") : fig(svgModelo(r), "Modelo de cálculo em perspectiva isométrica (barras e apoios; em vermelho as que não atendem)")));
-sec("normas", "Normas e edições", tabela(["Norma", "Título", "Edição vigente", "Edição usada no cálculo"], NORMAS.filter(function (n) { return n[0] !== "ABNT NBR 6123" || r.vento; }).map(function (n) { return [esc(n[0]), esc(n[1]), esc(n[2]), esc(n[3] === "__ED8800__" ? (_ed8800() === "2008" ? "2008 em todas as verificações (compressão com o fator Q do Anexo F, FLT do Anexo G com Cb, deslocabilidade 1,1/1,4)" : "2024 (compressão por área efetiva, Cb só no Mcr, deslocabilidade 1,13/1,55)") : n[3])]; }), { legenda: leg("Normas aplicadas") }) +
+sec("normas", "Normas e edições", tabela(["Norma", "Título", "Edição vigente", "Edição usada no cálculo"], NORMAS.filter(function (n) { return n[0] !== "ABNT NBR 6123" || r.vento; }).map(function (n) { return [esc(n[0]), esc(n[1]), esc(n[2]), esc(n[3] === "__ED8800__" ? (_ed8800() === "2008" ? "2008 em todas as verificações (compressão com o fator Q do Anexo F, FLT do Anexo G com Cb, deslocabilidade 1,1/1,4)" : "2024 (compressão por área efetiva, Cb só no Mcr, deslocabilidade 1,13/1,55)") : n[3] === "__ED6123__" ? "S3 da " + (obj(obj(r.vento).s3Info).edicao || "1988") + "; pressão interna da 2023; V0, S1, S2 e pressão externa das tabelas de 1988 (ver a seção de ações)" : n[3])]; }), { legenda: leg("Normas aplicadas") }) +
 '<p class="nota">O dimensionamento segue a ABNT NBR 8800:' + _ed8800() + ' em todas as verificações. A NBR 6123:2023 e a NBR 8681:2025 ainda não estão no texto oficial da biblioteca técnica: cada verificação cita o item e a edição usados.</p>');
 var acos = {}; membros.forEach(function (m) { var a = obj(m.aco); if (!acos[a.id]) acos[a.id] = { a: a, ps: [] }; acos[a.id].ps.push(m.id); });
 sec("materiais", "Materiais", tabela(["Aço", { t: "fy (MPa)", n: 1 }, { t: "fu (MPa)", n: 1 }, "Barras"], Object.keys(acos).map(function (k) { var a = acos[k].a; return [esc(a.id), br(a.fy, 0), br(a.fu, 0), esc(acos[k].ps.join(", "))]; }), { legenda: leg("Aços das barras") }) +
@@ -209372,8 +209416,8 @@ d.vaoPlaca ? br(d.vaoPlaca, 2) + " m" : "—", esc(arr(d.vigas).join(", ")),
 Object.keys(obj(d.aplicada)).map(function (k) { return k + ": " + br(d.aplicada[k], 2) + " kN" + (fin(obj(d.esperada)[k]) ? " (q × A = " + br(d.esperada[k], 2) + ")" : ""); }).join("<br>")];
 });
 var pt = arr(CR.pontuais).map(function (p) { return [t(p.nome, "pontual"), esc(p.no), br(p.F[0], 2) + "; " + br(p.F[1], 2) + "; " + br(p.F[2], 2), esc(p.caso)]; });
-var vt = r.vento ? (function (V) { return "<h3>Vento (NBR 6123)</h3>" + tabela(["Grandeza", "Valor"], [].concat(V.v0Info && (V.v0Info.descricao || fin(V.v0Info.lat)) ? [["Local da obra", esc(V.v0Info.descricao || "") + (fin(V.v0Info.lat) ? (V.v0Info.descricao ? " — " : "") + br(V.v0Info.lat, 4) + "°; " + br(V.v0Info.lon, 4) + "°" : "")]] : [], [["V0", un(V.v0, 1, "m/s") + (V.v0Info ? " — " + t(V.v0Info.texto || V.v0Info.motivo || (V.v0Info.mapa && V.v0Info.mapa.texto) || "", "vento") : "")], ["S1", br(obj(V.s1).valor, 2)], ["S2", br(obj(V.s2).valor, 3)], ["S3", br(obj(V.s3).valor, 2)], ["q", un(V.q, 3, "kN/m²")], ["Casos", String(arr(r.ventoCasos).length)]]), { legenda: leg("Vento") }) +
-'<p class="nota">Paredes fechadas → pilares da face por faixa de influência; cobertura → vigas das áreas de cobertura por faixas (normal à cobertura). Coeficientes da NBR 6123:1988 (conferir na 2023).</p>' + mapaVento(V); })(r.vento) : "<p>Vento: não considerado (estrutura interna/coberta por outra edificação, ou não indicado pelo engenheiro) — ver itens não abrangidos.</p>";
+var vt = r.vento ? (function (V) { return "<h3>Vento (NBR 6123)</h3>" + tabela(["Grandeza", "Valor"], [].concat(V.v0Info && (V.v0Info.descricao || fin(V.v0Info.lat)) ? [["Local da obra", esc(V.v0Info.descricao || "") + (fin(V.v0Info.lat) ? (V.v0Info.descricao ? " — " : "") + br(V.v0Info.lat, 4) + "°; " + br(V.v0Info.lon, 4) + "°" : "")]] : [], [["V0", un(V.v0, 1, "m/s") + (V.v0Info ? " — " + t(V.v0Info.texto || V.v0Info.motivo || (V.v0Info.mapa && V.v0Info.mapa.texto) || "", "vento") : "")], ["S1", br(obj(V.s1).valor, 2)], ["S2", br(obj(V.s2).valor, 3)], ["S3", br(fin(V.s3) ? V.s3 : obj(V.s3).valor, 2) + (V.s3Info ? " — grupo " + esc(V.s3Info.grupo) + " da NBR 6123:" + esc(V.s3Info.edicao || "1988") : "")], ["q", un(V.q, 3, "kN/m²")], ["Casos", String(arr(r.ventoCasos).length)]]), { legenda: leg("Vento") }) +
+'<p class="nota">Paredes fechadas → pilares da face por faixa de influência; cobertura → vigas das áreas de cobertura por faixas (normal à cobertura). ' + t(V.edicoes || "Coeficientes da NBR 6123:1988 (conferir na 2023).", "vento") + '</p>' + mapaVento(V); })(r.vento) : "<p>Vento: não considerado (estrutura interna/coberta por outra edificação, ou não indicado pelo engenheiro) — ver itens não abrangidos.</p>";
 sec("acoes", "Ações",
 "<h3>Permanentes</h3><p>Peso próprio dos perfis: 78,5 kN/m³ × área da seção × " + br(1 + num(CR.acrescimo, 0.05), 2) + " (acréscimo de " + br(num(CR.acrescimo, 0.05) * 100, 0) + " % de chapas, parafusos e soldas das ligações — premissa de projeto), caso G (γ 1,25).</p>" +
 "<h3>Ações por área (permanentes de revestimento e sobrecarga de uso)</h3>" +
@@ -210423,7 +210467,7 @@ notas.push("Projeto executivo - revisão " + c.rev + ".");
 var normas = [
 "ABNT NBR 8800:" + _ed8800() + " - estruturas de aço (edição usada em todo o dimensionamento das barras - ver memorial).",
 "ABNT NBR 6120:2019 - ações para o cálculo de estruturas de edificações.",
-"ABNT NBR 6123:2023 - forças devidas ao vento (mapa de isopletas igual ao de 1988).",
+"ABNT NBR 6123:2023 e NBR 6123:1988 - forças devidas ao vento (S3 da edição de " + (r.vento && r.vento.s3Info && r.vento.s3Info.edicao || "1988") + "; edição de cada fator no memorial).",
 "ABNT NBR 8681 - ações e segurança nas estruturas (coeficientes conforme a NBR 8800).",
 "ABNT NBR 14762:2010 - perfis formados a frio.",
 "AWS A2.4 (símbolos de soldagem) e AWS D1.1 (soldagem de estruturas de aço)."
@@ -214696,13 +214740,13 @@ ventoTxt = tabela(["Dado (NBR 6123)", "Valor", "De onde vem"], [
 ["S1", br(V.s1 && V.s1.valor, 3), esc((V.s1 && V.s1.formula) || "")],
 ["S2 — categoria", esc(s2.categoria || "—"), "rugosidade do terreno (5.3.1)"],
 ["S2 — classe", esc(s2.classe || "—") + (classes ? "<br><span class=\"nota\">" + classes + "</span>" : ""), "dimensão frontal (5.3.2); z = " + br(s2.z, 2) + " m"],
-["S3", br(V.s3, 2), V.s3Info ? "grupo " + esc(V.s3Info.grupo) + " — " + esc(V.s3Info.desc || "") : ""],
+["S3", br(V.s3, 2), V.s3Info ? "grupo " + esc(V.s3Info.grupo) + " (NBR 6123:" + esc(V.s3Info.edicao || "1988") + ") — " + esc(V.s3Info.desc || "") : ""],
 ["Vk / q", br(V.vk, 2) + " m/s · " + br(V.q, 4) + " kN/m²", "direção que governa"],
 ["Cpi", uniq(arr(V.cpi).map(function (c) { return br(c.valor, 2); })).join(" ou ") || "—", esc(uniq(arr(V.cpi).map(function (c) { return c.cenarioNome || ""; })).join("; "))]
-], [0, 1, 0]) + "<p class=\"nota\">" + esc(V.norma || "NBR 6123") + " — " + esc(V.edicao || "") + ".</p>";
+], [0, 1, 0]) + "<p class=\"nota\">" + esc(V.edicoes || ((V.norma || "NBR 6123") + " — " + (V.edicao || "") + ".")) + "</p>";
 } else if (R.parametros && R.parametros.vento && typeof R.parametros.vento === "object") {
 var pv = R.parametros.vento;
-ventoTxt = "<p>Entrada do vento informada ao cálculo (o resultado detalhado da NBR 6123 não veio junto): V0 = " + br(num(pv.v0, NaN), 1) + " m/s · categoria " + esc(pv.categoria || "—") + " · grupo S3 " + esc(pv.grupoS3 || "—") + (pv.s1 && pv.s1.tipo ? " · S1: " + esc(pv.s1.tipo) : "") + ".</p>";
+ventoTxt = "<p>Entrada do vento informada ao cálculo (o resultado detalhado da NBR 6123 não veio junto): V0 = " + br(num(pv.v0, NaN), 1) + " m/s · categoria " + esc(pv.categoria || "—") + " · grupo S3 " + (+pv.grupoS3 > 20230 ? esc(+pv.grupoS3 - 20230) + " da edição de 2023" : esc(pv.grupoS3 || "—")) + (pv.s1 && pv.s1.tipo ? " · S1: " + esc(pv.s1.tipo) : "") + ".</p>";
 } else {
 ventoTxt = "<p class=\"aviso\">Este cálculo não trouxe os dados da NBR 6123 (V0, S1, S2, S3): o vento foi informado já em pressões. Para usar o Gerador de pórticos, informe V0, S1, categoria/classe de S2 e S3 do local.</p>";
 }
@@ -214893,7 +214937,7 @@ tema: "Pesos dos materiais (telhas, alvenarias, aço) e sobrecarga de cobertura 
 vigente: "2019", usada: "2019", texto: "sim (texto oficial)", situacao: "ok", motor: ["js/acocargas.js", "js/acofechamentos.js"] },
 { id: "nbr6123", norma: "ABNT NBR 6123", titulo: "Forças devidas ao vento em edificações",
 tema: "V0 pelo mapa de isopletas (Figura 1), S1, S2, S3, coeficientes de pressão externa e interna, casos de vento",
-vigente: "2023", usada: "1988 (o mapa de isopletas é o mesmo na 2023)", texto: "só a de 1988", situacao: "conferir", motor: ["js/acovento.js", "js/acoisopletas.js"] },
+vigente: "2023", usada: "2023 no S3 e na pressão interna; 1988 nas demais tabelas (mapa, S1, S2, paredes e telhado de duas águas iguais na 2023)", texto: "só a de 1988", situacao: "conferir", motor: ["js/acovento.js", "js/acoisopletas.js"] },
 { id: "nbr8681", norma: "ABNT NBR 8681", titulo: "Ações e segurança nas estruturas — Procedimento",
 tema: "Combinações últimas e de serviço; coeficientes γf e fatores ψ (aplicados pelas Tabelas 1 e 2 da NBR 8800)",
 vigente: "2025", usada: "2003, pelos coeficientes da NBR 8800:2008 (Tabelas 1 e 2)", texto: "só a de 2003", situacao: "conferir", motor: ["js/acocargas.js"] },
@@ -216676,7 +216720,7 @@ i = s.lastIndexOf("."); return s.slice(0, i).replace(/\./g, "") + "." + s.slice(
 if (np === 1 && /^-?\d{1,3}\.\d{3}$/.test(s) && !/^-?0\./.test(s)) return s.replace(/\./g, "");
 return s;
 }
-function num(v, d) { if (v == null || v === "") return d; var n = Number(_brNorm(String(v).replace(/\s/g, ""))); return isFinite(n) ? n : d; }
+function num(v, d) { if (typeof v === "number") return isFinite(v) ? v : d; if (v == null || v === "") return d; var n = Number(_brNorm(String(v).replace(/\s/g, ""))); return isFinite(n) ? n : d; }
 function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function arr(v) { return Array.isArray(v) ? v : []; }
 function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
@@ -216746,11 +216790,7 @@ var RUGOS = [
 { id: "V", nome: "Categoria V", desc: "Centro de grande cidade, prédios altos e próximos (25 m ou mais)" }
 ];
 var USOS_PADRAO = [
-{ g: 1, s3: 1.10, curto: "Essencial após tempestade", desc: "hospitais, bombeiros, segurança, centrais de comunicação" },
-{ g: 2, s3: 1.00, curto: "Comércio, indústria, moradia", desc: "comércio e indústria com alto fator de ocupação; hotéis e residências" },
-{ g: 3, s3: 0.95, curto: "Depósito, baixa ocupação", desc: "instalações industriais com baixo fator de ocupação: depósitos, silos, rurais" },
-{ g: 4, s3: 0.88, curto: "Vedações", desc: "telhas, vidros, painéis de vedação" },
-{ g: 5, s3: 0.83, curto: "Temporária", desc: "edificações temporárias; estruturas durante a construção" }
+{ g: 20233, s3: 1.00, curto: "Moradia, comércio, indústria", desc: "residências, hotéis, comércio e indústrias" }
 ];
 var FAMILIAS = [
 { id: "GERDAU", nome: "Laminado W — Gerdau", desc: "Perfil I de abas paralelas: o mais usado em galpões, pronto no estoque.", viga: "GERDAU", pilar: "GERDAU", filtro: /^W /, dica: "secao-w" },
@@ -216774,7 +216814,7 @@ function face(tipo, portoes) { return { tipo: tipo, bloco: "vedacao-concreto", p
 var PADRAO = {
 v: 1, modelo: "fechado-15x30",
 local: { texto: "", lat: null, lon: null, fonte: "", endereco: "", v0Manual: null, usarV0: false },
-vento: { s1: { tipo: "plano", theta: 10, d: 20 }, categoria: "III", grupoS3: 2 },
+vento: { s1: { tipo: "plano", theta: 10, d: 20 }, categoria: "III", grupoS3: 20233 },
 geometria: { vao: 15, comprimento: 30, espacamento: 6, peDireito: 6, inclinacaoPct: 10, aguas: 2, base: "engastada" },
 fechamentos: { frente: face("telha", [{ largura: 4, altura: 4.5, dominante: true }]), fundo: face("telha"), esquerda: face("telha"), direita: face("telha") },
 cobertura: { telhaId: "isoeste-standard-tp40-0,50", extra: 0.10, empocamento: false, filtro: "" },
@@ -216798,7 +216838,7 @@ modelo("logistico-30x60", "Centro logístico 30 × 60 m", "Pé-direito de 10 m p
 { vao: 30, comprimento: 60, espacamento: 6, peDireito: 10, inclinacaoPct: 8, aguas: 2, base: "engastada" },
 { frente: face("telha", [{ largura: 6, altura: 6, dominante: true }]), fundo: face("telha"),
 esquerda: face("telha", [9, 27, 45].map(function (s) { return { largura: 3, altura: 3.5, posicao: s, dominante: true }; })), direita: face("telha") },
-{ grupoS3: 3, contraventamento: "X-cantoneira",
+{ contraventamento: "X-cantoneira",
 cvMotivo: "com barra redonda o cálculo chega a Ø 25 mm e a chapa de apoio da porca não passa nem com 50 mm; em cantoneira o contraventamento fecha" }),
 modelo("uma-agua-10x20", "Cobertura de uma água 10 × 20 m", "Telheiro ou garagem de máquinas: uma água com 10 % de caimento, aberta nos quatro lados, bases engastadas.", ["uma água", "aberto"],
 { vao: 10, comprimento: 20, espacamento: 5, peDireito: 4, inclinacaoPct: 10, aguas: 1, base: "engastada" },
@@ -217214,6 +217254,7 @@ if (g === 1) o += '<rect x="14" y="12" width="36" height="26" fill="#fff" stroke
 if (g === 2) o += casinha(8, 38, 18, 13) + '<rect x="32" y="20" width="26" height="18" fill="#c5d0dc" stroke="#4f6275"/><rect x="50" y="10" width="5" height="10" fill="#4f6275"/>';
 if (g === 3) o += '<path d="M8 38 V22 L24 14 L40 22 V38Z" fill="#c5d0dc" stroke="#4f6275"/><rect x="44" y="14" width="12" height="24" rx="5" fill="#dfe6ee" stroke="#4f6275"/>';
 if (g === 4) o += '<path d="M10 34 l6 -18 l8 0 l6 18 l8 -18 l8 0 l6 18" fill="none" stroke="#4f6275" stroke-width="2"/>';
+if (g === 6) [[16, 20], [32, 17], [48, 20]].forEach(function (p) { o += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="4.5" fill="#4f6275"/><path d="M' + (p[0] - 7) + " 38 v-6 a7 6 0 0 1 14 0 v6Z" + '" fill="#c5d0dc" stroke="#4f6275"/>'; });
 if (g === 5) o += '<path d="M14 38 V12 H46" fill="none" stroke="#e9a23b" stroke-width="2.4"/><path d="M46 12 V22" stroke="#4f6275" stroke-width="1.2"/><rect x="22" y="26" width="14" height="12" fill="#c5d0dc" stroke="#4f6275" stroke-dasharray="3 2"/>';
 return o + "</svg>";
 }
@@ -217520,7 +217561,7 @@ if (n === 4) { var ti = telhaInfo(e); return ti.telha ? (ti.telha.modelo || "").
 if (n === 5) { var fam = FAMILIAS.filter(function (f) { return f.id === e.perfis.familia; })[0]; return (e.perfis.modo === "manual" ? "Escolhidos" : "Automático") + " · " + (fam ? fam.nome.split(" — ")[0] : "") + " · " + e.acos.perfil; }
 var val = validar(e); return val.ok ? (val.atencao.length ? val.atencao.length + " ponto(s) de atenção" : "Pronto para calcular") : "Falta: " + val.falta.length + " item(ns)";
 }
-function s3De(g) { var V0 = V(), t = V0 && V0.TABELAS && V0.TABELAS.TAB3 && V0.TABELAS.TAB3[g]; if (t) return t.s3; var u = USOS_PADRAO.filter(function (x) { return x.g === Number(g); })[0]; return u ? u.s3 : 1; }
+function s3De(g) { var V0 = V(), t = V0 && V0.fatorS3 ? V0.fatorS3(g) : null; return t ? t.valor : 1; }
 function render() {
 var v = garantir(), jan = v.querySelector(".mc-jan");
 var foco = doc.activeElement && v.contains(doc.activeElement) ? seletorDe(doc.activeElement) : null;
@@ -217610,13 +217651,16 @@ h += '<section class="mc-card"><h4>Rugosidade em volta <span class="mc-chip">fat
 RUGOS.map(function (c) { return '<button class="mc-li mc-li-larga" data-mc-acao="cat" data-mc-v="' + c.id + '" aria-pressed="' + (v.categoria === c.id) + '">' + svgRug(c.id) + "<span><b>" + c.nome + "</b><span>" + c.desc + '</span></span><span class="mc-marca" aria-hidden="true"></span></button>'; }).join("") + "</div></section>";
 var usos = usosS3();
 h += '<section class="mc-card"><h4>Uso da edificação <span class="mc-chip">fator S3</span></h4><p class="mc-exp">A segurança exigida depende do que acontece se o galpão cair numa tempestade.</p><div class="mc-lista">' +
-usos.map(function (u) { return '<button class="mc-li" data-mc-acao="s3" data-mc-v="' + u.g + '" aria-pressed="' + (Number(v.grupoS3) === u.g) + '" title="NBR 6123, Tabela 3: ' + esc(u.norma) + '">' + svgUso(u.g) + "<span><b>Grupo " + u.g + " — " + esc(u.curto) + "</b><span>" + esc(u.desc) + '</span></span><span class="mc-val">S3 = ' + fmt(u.s3, 2) + "</span></button>"; }).join("") + "</div></section>";
+usos.map(function (u) { return '<button class="mc-li" data-mc-acao="s3" data-mc-v="' + u.g + '" aria-pressed="' + (Number(v.grupoS3) === u.g) + '" title="' + esc(u.norma) + '">' + svgUso(u.fig) + "<span><b>" + (u.velho ? "Edição de 1988, grupo " : "Grupo ") + u.n + " — " + esc(u.curto) + "</b><span>" + esc(u.desc) + '</span></span><span class="mc-val">S3 = ' + fmt(u.s3, 2) + "</span></button>"; }).join("") + "</div></section>";
 h += '</div><aside class="mc-vivo" data-mc-vivo="vento">' + painelVento() + "</aside></div>";
 return h;
 }
 function usosS3() {
-var V0 = V(), T = V0 && V0.TABELAS && V0.TABELAS.TAB3;
-return USOS_PADRAO.map(function (u) { var t = T && T[u.g]; return { g: u.g, s3: t ? t.s3 : u.s3, curto: u.curto, desc: u.desc, norma: t ? t.desc : u.desc }; });
+var V0 = V(), T = V0 && V0.TABELAS && V0.TABELAS.TAB3_23, FIG = { 1: 1, 2: 6, 3: 2, 4: 3, 5: 5 }, at = UIC.est && UIC.est.vento.grupoS3;
+if (!T) return USOS_PADRAO.map(function (u) { return { g: u.g, n: 3, fig: 2, s3: u.s3, curto: u.curto, desc: u.desc, norma: u.desc }; });
+var l = [1, 2, 3, 4, 5].map(function (n) { return { g: 20230 + n, n: n, fig: FIG[n], s3: T[n].s3, curto: T[n].curto, desc: T[n].desc, norma: "NBR 6123:2023, Tabela 4" }; });
+var s = V0.fatorS3(at); if (s && s.edicao === "1988") l.push({ g: s.codigo, n: s.grupo, fig: s.grupo, velho: true, s3: s.valor, curto: "rever", desc: V0.avisoS3(at), norma: "NBR 6123:1988, Tabela 3" });
+return l;
 }
 var cacheMapa = { k: null, svg: "" };
 function painelVento() {
@@ -217733,7 +217777,7 @@ if (!t) return '<div class="mc-card mc-vazio">Escolha uma telha na lista.</div>'
 h += '<section class="mc-card"><h4>' + esc(A.nome(t)) + "</h4>" + '<div class="mc-papel" style="margin:8px 0 10px">' + svgTelha(t.grupo) + "</div>";
 h += '<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><span class="mc-grande" data-mc="vao-telha">' + fmt(ti.vaoTercas, 2) + "<small>m</small></span><span class=\"mc-exp\" style=\"margin:0\">entre terças (o menor entre o vão da telha" + (ti.vm && ti.vm.vao ? " — " + fmt(ti.vm.vao, 2) + " m —" : "") + " e o limite de " + fmt(ti.limite, 2) + " m)</span></div>";
 h += '<div class="mc-cadeia">Carga na telha (serviço) = maior entre a sobrecarga <b>' + fmt(num(ti.sobrecarga.q), 2) + " kN/m²</b> (NBR 6120:2019, 6.4) e a sucção local do vento " +
-(ti.succao ? "<b>" + fmt(Math.abs(ti.succao.p), 2) + " kN/m²</b> (" + esc(nomeZona(ti.succao.zona)) + ", S3 = 0,88 das vedações)" : "<b>—</b> (falta o local)") + " → <b>" + fmt(ti.carga, 2) + " kN/m²</b> · governa: " + (ti.governa === "vento" ? "o vento" : "a sobrecarga") + "</div>";
+(ti.succao ? "<b>" + fmt(Math.abs(ti.succao.p), 2) + " kN/m²</b> (" + esc(nomeZona(ti.succao.zona)) + ", S3 = " + fmt(ti.vento && ti.vento.s3Vedacao, 2) + " das vedações)" : "<b>—</b> (falta o local)") + " → <b>" + fmt(ti.carga, 2) + " kN/m²</b> · governa: " + (ti.governa === "vento" ? "o vento" : "a sobrecarga") + "</div>";
 if (ti.vm && ti.vm.vao) h += '<p class="mc-exp" style="margin:8px 0 0">Tabela do fabricante: ' + esc(ti.vm.condicao) + " — " + esc(ti.vm.fonte || "") + "</p>";
 else if (ti.vm) h += '<ul class="mc-avisos" style="margin-top:8px"><li>' + esc(ti.vm.motivo) + "</li></ul>";
 if (!ti.inclOk) h += '<ul class="mc-avisos" style="margin-top:8px"><li>A telha pede inclinação mínima de ' + fmt(t.inclMin, 1) + " % e o telhado tem " + fmt(num(e.geometria.inclinacaoPct), 1) + " %." + (t.inclObs ? " " + esc(t.inclObs) : "") + "</li></ul>";
@@ -218846,7 +218890,7 @@ function obraId() { var g = global.Gestao; return String((g && g._bimSel) || "ge
 function obra() { var g = global.Gestao, o = null; try { if (g && g._bimSel && global.Store && global.Auth) o = Store.obter(Auth.empresaId(), "obras", g._bimSel); } catch (e) {} return o; }
 function chave() { return "orcapro:metal:livre:" + obraId(); }
 var PADRAO = { apoios: { basePadrao: "engastada", bases: {}, fckFundacao: "" }, ligacoes: { vigaPilarX: "auto", vigaPilarY: "auto", vigaViga: "rotulada" }, areas: [], pontuais: [], escadas: [],
-vento: { ativo: false, v0: "", lat: "", lon: "", local: "", endereco: "", fonte: "", categoria: "II", grupoS3: 2, faces: { frente: true, fundo: true, esquerda: true, direita: true } }, otimizar: false, soSelecao: false, acrescimo: 0.05,
+vento: { ativo: false, v0: "", lat: "", lon: "", local: "", endereco: "", fonte: "", categoria: "II", grupoS3: 20233, faces: { frente: true, fundo: true, esquerda: true, direita: true } }, otimizar: false, soSelecao: false, acrescimo: 0.05,
 envoltorio: { situacao: "livre", porChave: {}, cobertura: { tipo: "sem" } }, acoEstrutura: "" };
 var U = { est: null, obra: null, passo: 1, modo: "passos", r: null, lido: null, G: null, calculando: false, sel: [] };
 function ler() { try { var s = global.localStorage && localStorage.getItem(chave()); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
@@ -219168,7 +219212,7 @@ h += v.ok ? '<p class="ml-nota" data-ml="vento-status">' + (v.coberturaIsolada ?
 : '<p class="ml-aviso" data-ml="vento-status"><b>Vento NÃO VERIFICADO:</b> ' + esc(v.naoVerificado) + ' <button class="ml-bt mini" data-ml-acao="situacao" data-ml-v="interna">É dentro de outra edificação</button></p>';
 h += localVentoHtml(vt) + '<div class="ml-lin"><label class="ml-campo">V0 (m/s)<input data-ml-campo="vento.v0" value="' + esc(fin(vt.v0)) + '" inputmode="decimal" placeholder="mapa"></label><label class="ml-campo">ou latitude<input data-ml-campo="vento.lat" value="' + esc(fin(vt.lat)) + '"></label><label class="ml-campo">longitude<input data-ml-campo="vento.lon" value="' + esc(fin(vt.lon)) + '"></label>' +
 '<label class="ml-campo">Rugosidade<select data-ml-campo="vento.categoria">' + ["I", "II", "III", "IV", "V"].map(function (c) { return '<option value="' + c + '"' + (vt.categoria === c ? " selected" : "") + ">Categoria " + c + "</option>"; }).join("") + "</select></label>" +
-'<label class="ml-campo">Grupo S3<select data-ml-campo="vento.grupoS3">' + [1, 2, 3, 4, 5].map(function (g) { return '<option value="' + g + '"' + (Number(vt.grupoS3) === g ? " selected" : "") + ">Grupo " + g + "</option>"; }).join("") + "</select></label></div>";
+'<label class="ml-campo">Uso (S3)<select data-ml-campo="vento.grupoS3">' + (global.AcoVento && global.AcoVento.opcoesS3 ? global.AcoVento.opcoesS3(vt.grupoS3) : [["20233", "3 (1,00)"]]).map(function (g) { return '<option value="' + g[0] + '"' + (String(vt.grupoS3) === g[0] ? " selected" : "") + ">" + esc(g[1]) + "</option>"; }).join("") + "</select></label></div>";
 return h + "</div>";
 }
 function localVentoHtml(vt) {
@@ -224127,7 +224171,7 @@ g.push({ t: "Teto", c: [["teto", "Teto", "sel", A ? opcoes(A.TETOS) : []], ["inc
 g.push({ t: "Material e corrosão", c: [["aco", "Aço do costado", "sel", acos], ["CA", "Corrosão no costado (mm)", "num"]].concat(tipo === "horizontal" ? [["E", "Eficiência da junta", "num"]] : [["CAfundo", "Corrosão no fundo (mm)", "num"]]).concat([["larguraChapa", "Largura da chapa (m)", "num"]]) });
 g.push({ t: "Local e vento (NBR 6123)", c: [["vento.lat", "Latitude (°)", "num"], ["vento.lon", "Longitude (°)", "num"], ["vento.v0", "V0 sem endereço (m/s)", "num"],
 ["vento.categoria", "Terreno (categoria)", "sel", [["I", "I — mar, lago, campo aberto"], ["II", "II — campo com poucos obstáculos"], ["III", "III — sítios, subúrbio afastado"], ["IV", "IV — subúrbio, indústria"], ["V", "V — centro de cidade"]]],
-["vento.grupoS3", "Uso (S3)", "sel", [["1", "1 — essencial (1,10)"], ["2", "2 — alta ocupação (1,00)"], ["3", "3 — industrial (0,95)"], ["5", "5 — temporário (0,83)"]]],
+["vento.grupoS3", "Uso (S3)", "sel", function (v) { return global.AcoVento && global.AcoVento.opcoesS3 ? global.AcoVento.opcoesS3(v) : [["20234", "4 — sem ocupação humana (0,95)"]]; }],
 ["vento.superficie", "Superfície", "sel", [["rugoso", "Com escada e anéis (Ca maior)"], ["liso", "Lisa"]]],
 ["sismo.zona", "Zona sísmica (NBR 15421)", "sel", [["0", "0 — quase todo o Brasil"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]]].concat(tipo === "vertical" ? [["ancoragem", "Chumbadores", "sel", [["auto", "Quando precisar (o sistema decide)"], ["sempre", "Sempre"], ["nunca", "Nunca"]]], ["fckFundacao", "fck do concreto da fundação (MPa; com chumbadores, sem ele a ancoragem fica A CONFIRMAR)", "num"]] : []) });
 var ac = [["acessorios.escada", "Acesso", "sel", tipo === "horizontal" || tipo === "elevado" ? [["marinheiro", "Escada de marinheiro"], ["nenhuma", "Nenhum"]] : [["auto", "O sistema escolhe"], ["helicoidal", "Escada helicoidal"], ["marinheiro", "Escada de marinheiro"], ["nenhuma", "Nenhum"]]],
@@ -224223,7 +224267,7 @@ h += '<div class="mtq-grupo"><h4>' + esc(g.t) + '</h4><div class="mtq-campos">';
 g.c.forEach(function (c) {
 var id = c[0], v = pegar(p, id), ck = c[2] === "check";
 h += "<label" + (ck ? ' class="mtq-ck"' : "") + ">" + (ck ? "" : "<span>" + esc(c[1]) + "</span>");
-if (c[2] === "sel") h += '<select data-mtq-c="' + id + '">' + c[3].map(function (op) { return '<option value="' + esc(op[0]) + '"' + (String(op[0]) === String(v) ? " selected" : "") + ">" + esc(op[1]) + "</option>"; }).join("") + "</select>";
+if (c[2] === "sel") h += '<select data-mtq-c="' + id + '">' + (typeof c[3] === "function" ? c[3](v) : c[3]).map(function (op) { return '<option value="' + esc(op[0]) + '"' + (String(op[0]) === String(v) ? " selected" : "") + ">" + esc(op[1]) + "</option>"; }).join("") + "</select>";
 else if (ck) h += '<input type="checkbox" data-mtq-c="' + id + '"' + (v !== false && v !== 0 && v != null ? " checked" : "") + "><span>" + esc(c[1]) + "</span>";
 else if (c[2] === "txt") h += '<input data-mtq-c="' + id + '" value="' + esc(v == null ? "" : v) + '">';
 else h += '<input data-mtq-c="' + id + '" inputmode="decimal" value="' + esc(v == null || v === "" ? "" : br(v, NUM_TXT[id] != null ? NUM_TXT[id] : 2)) + '">';
@@ -277887,7 +277931,7 @@ for (var i = 0; i < 4 || i < w.filtros.length; i++) {
 var f = w.filtros[i] || { param: "", op: "igual", valor: "" };
 h += '<div class="p5t-linha" data-p5t-filtro="' + i + '"><label>' + (i ? "E" : "Filtrar por") + ' <select data-p5t-f="param">' + opcoesCampo(f.param, true) + '</select></label><select data-p5t-f="op">' +
 Object.keys(TB.OPS_FILTRO).map(function (k) { return '<option value="' + k + '"' + (k === f.op ? " selected" : "") + ">" + TB.OPS_FILTRO[k] + "</option>"; }).join("") +
-'</select><input type="text" data-p5t-f="valor" value="' + esc(f.valor == null ? "" : f.valor) + '"></div>';
+'</select><input type="text" data-p5t-f="valor" value="' + esc(f.valor == null ? "" : (typeof f.valor === "number" ? String(f.valor).replace(".", ",") : f.valor)) + '"></div>';
 }
 } else if (ativa === "ordenar") {
 for (var j = 0; j < 4; j++) {
@@ -277934,7 +277978,7 @@ if (ativa === "filtro") {
 w.filtros = [];
 Array.prototype.forEach.call(raiz.querySelectorAll("[data-p5t-filtro]"), function (l) {
 var p = l.querySelector('[data-p5t-f="param"]').value; if (!p) return;
-var v = l.querySelector('[data-p5t-f="valor"]').value, n = Number(String(v).replace(/\./g, "").replace(",", "."));
+var v = l.querySelector('[data-p5t-f="valor"]').value, tv = String(v).trim(), n = Number((tv.indexOf(",") >= 0 || /^-?\d{1,3}(\.\d{3})+$/.test(tv) ? tv.replace(/\./g, "") : tv).replace(",", "."));
 w.filtros.push({ param: p, op: l.querySelector('[data-p5t-f="op"]').value, valor: v.trim() !== "" && isFinite(n) && /^[-\d.,\s]+$/.test(v) ? n : v });
 });
 } else if (ativa === "ordenar") {
@@ -305823,7 +305867,7 @@ function padroes(f) { var v = {}; campos(f).forEach(function (c) { v[c.k] = c.pa
 function htmlCampo(c, v) {
 var id = "nc-" + c.k, corpo;
 if (c.tipo === "check") return '<label class="nc-check"><input type="checkbox" data-nc-k="' + c.k + '"' + (v ? " checked" : "") + "> " + esc(c.rotulo) + "</label>";
-if (c.tipo === "sel") corpo = '<select id="' + id + '" data-nc-k="' + c.k + '">' + (typeof c.opcoes === "function" ? c.opcoes() : c.opcoes).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(v) === String(o[0]) ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>";
+if (c.tipo === "sel") corpo = '<select id="' + id + '" data-nc-k="' + c.k + '">' + (typeof c.opcoes === "function" ? c.opcoes(v) : c.opcoes).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(v) === String(o[0]) ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>";
 else corpo = '<input id="' + id + '" data-nc-k="' + c.k + '" type="text" inputmode="' + (c.tipo === "num" ? "decimal" : "text") + '" value="' + esc(v) + '" placeholder="' + esc(c.ph || "") + '">';
 return '<div class="nc-campo"><label for="' + id + '">' + esc(c.rotulo) + (c.un ? ' <span class="nc-un">' + esc(c.un) + "</span>" : "") + "</label>" + corpo + (c.ajuda ? '<small>' + esc(c.ajuda) + "</small>" : "") + "</div>";
 }
@@ -307499,7 +307543,7 @@ H: num(e.H, 0), bBase: num(e.bBase, 0), bTopo: num(e.bTopo, 0), n: Math.round(nu
 contrav: e.contrav === "simples" ? "simples" : "x",
 montante: e.montante, diagonal: e.diagonal, horizontal: e.horizontal, aco: e.aco,
 Ct: num(e.ct, 0.6), AnAg: num(e.anAg, 0.85), extraPeso: num(e.extraPeso, 10),
-V0: num(e.V0, 0), s1: num(e.s1, 1), categoria: e.categoria || "II", grupo: Math.round(num(e.grupo, 1)),
+V0: num(e.V0, 0), s1: num(e.s1, 1), categoria: e.categoria || "II", grupo: Math.round(num(e.grupo, 20231)),
 ca: e.ca, aExtra: num(e.aExtra, 0), caExtra: num(e.caExtra, null),
 antenas: [], dispDiv: num(e.dispDiv, 100), rotLim: num(e.rotLim, null)
 };
@@ -307592,7 +307636,7 @@ if (!ca) return N.invalido("metal-torre", "Falta o Ca da torre. Leia no gráfico
 mods.map(function (m) { return br(m.phi, 3); }).join("; ") + ". Informe um valor para todos ou um por módulo (separados por ;).");
 if (ca.erro) return N.invalido("metal-torre", ca.erro);
 var classe = V.classePorDimensao(o.H), s3 = V.fatorS3(o.grupo);
-if (!s3) return N.invalido("metal-torre", "Grupo de ocupação (S3) de 1 a 5.");
+if (!s3) return N.invalido("metal-torre", "Escolha o grupo de ocupação (S3).");
 if (!V.fatorS2(o.categoria, classe, o.H)) return N.invalido("metal-torre", "Categoria de rugosidade de I a V.");
 function ventoEm(z) {
 var s2 = V.fatorS2(o.categoria, classe, z).valor, Vk = o.V0 * o.s1 * s2 * s3.valor;
@@ -307697,17 +307741,19 @@ reac.horizontal = Math.max(reac.horizontal, Math.sqrt(f[0] * f[0] + f[2] * f[2])
 reac.horizontalTotal = Math.max(reac.horizontalTotal, Math.sqrt(hx * hx + hz * hz)); reac.verticalTotal = Math.max(reac.verticalTotal, vy);
 });
 var massa = 0; md.barras.forEach(function (b) { var p = b.grupo === "montante" ? perf.m : (b.grupo === "diagonal" ? perf.d : perf.h); massa += p.massa * membros[b.id].L; });
-B.premissa("Vento", "V0 = " + br(o.V0, 0) + " m/s · S1 = " + br(o.s1, 2) + " · categoria " + o.categoria + " · classe " + classe + " · S3 = " + br(s3.valor, 2) + " (grupo " + s3.grupo + ")", "NBR 6123:1988, cap. 5");
-B.premissa("Forças do vento", "Fa = Ca·q·Ae (área de uma face), q do topo de cada módulo" + (o.secao === "quadrada" ? "; nas diagonais, Kα = 1,16" : ""), "NBR 6123, 7.7");
+B.premissa("Vento", "V0 = " + br(o.V0, 0) + " m/s · S1 = " + br(o.s1, 2) + " · categoria " + o.categoria + " · classe " + classe + " · S3 = " + br(s3.valor, 2) + " (grupo " + s3.grupo + ")", "S3: NBR 6123:" + s3.edicao + "; S1, S2 e Vk: NBR 6123:1988, cap. 5 (mesmos valores na 2023)");
+B.premissa("Forças do vento", "Fa = Ca·q·Ae (área de uma face), q do topo de cada módulo" + (o.secao === "quadrada" ? "; nas diagonais, Kα = 1,16" : ""), "NBR 6123:1988, 7.7");
 B.premissa("Ca informado", ca.v.map(function (v) { return br(v, 2); }).join("; "), "leitura do gráfico da NBR 6123 feita por quem calcula");
 B.premissa("Peso próprio", "barras + " + br(o.extraPeso, 0) + " % para chapas e parafusos", "adotado");
 B.premissa("Diagonais e horizontais", "cantoneira ligada por uma aba (NBR 8800, 5.3.4.4); Ct = " + br(o.Ct, 2) + "; An/Ag = " + br(o.AnAg, 2) + " (também nos montantes, com Ct = 1)", "adotado: confira pela ligação (mínimo de 2 parafusos ou solda)");
 B.premissa("Combinações", "1,25·G + " + (cargasA.length ? "1,5·(peso das antenas) + " : "") + "1,4·W; 1,0·G + 1,4·W; flecha com G + W", "NBR 8800, 4.7");
 B.premissa("Contraventamento", o.contrav === "x" ? "em X, diagonais só de tração" : "diagonal simples alternada, tração e compressão", "");
 B.premissa("Apoios", "os " + nc + " pés articulados e travados nas três direções", "");
-B.pendencia("Efeitos dinâmicos do vento (NBR 6123, cap. 9) não avaliados: obrigatório avaliar torre alta, esbelta ou de frequência abaixo de 1 Hz.");
+B.pendencia("Efeitos dinâmicos do vento (NBR 6123, cap. 9) não avaliados: obrigatório avaliar torre alta, esbelta ou de frequência abaixo de 1 Hz. Os ábacos da edição de 2023 dão resposta maior que os de 1988: use os novos.");
 B.pendencia("Ligações, chapas, chumbadores e fundação não verificados aqui (use Ligações metálicas e Fundações).");
-B.norma("NBR 6123:1988"); B.norma("NBR 8800");
+B.pendencia("Ca" + (o.secao === "quadrada" ? " e Kα = 1,16" : "") + " não comparados com a NBR 6123:2023: leia o Ca no gráfico das torres reticuladas da edição de 2023. A força do vento muda na mesma proporção (Ca 10 % maior = força, montantes e arrancamento do vento 10 % maiores).");
+var avS3 = V.avisoS3(o.grupo); if (avS3) B.pendencia(avS3);
+B.norma("NBR 6123:" + s3.edicao + " (S3)"); B.norma("NBR 6123:1988 (S1, S2, forças em torres)"); B.norma("NBR 8800");
 var dirPior = dComb ? Number(dComb.split("-")[1]) : 0;
 return B.fechar({
 assinatura: N.assinatura(e),
@@ -307764,7 +307810,7 @@ var CARGAS = [
 { k: "V0", rotulo: "Velocidade básica V0", un: "m/s", tipo: "num", padrao: "35", grupo: "Vento (NBR 6123)", ajuda: "Leia no mapa de isopletas do local." },
 { k: "s1", rotulo: "S1 (terreno)", tipo: "num", padrao: "1,0", grupo: "Vento (NBR 6123)", ajuda: "1,0 = plano. Em morro ou talude, calcule pela norma." },
 { k: "categoria", rotulo: "Rugosidade do terreno", tipo: "sel", opcoes: [["I", "I — mar, lago"], ["II", "II — campo aberto"], ["III", "III — sítios, cercas, casas baixas"], ["IV", "IV — cidade pequena, industrial"], ["V", "V — centro de grande cidade"]], padrao: "II", grupo: "Vento (NBR 6123)" },
-{ k: "grupo", rotulo: "Grupo de ocupação (S3)", tipo: "sel", opcoes: [["1", "1 — comunicações, socorro (S3 = 1,10)"], ["2", "2 — comércio, indústria (1,00)"], ["3", "3 — baixa ocupação (0,95)"], ["5", "5 — temporária (0,83)"]], padrao: "1", grupo: "Vento (NBR 6123)" },
+{ k: "grupo", rotulo: "Grupo de ocupação (S3, edição de 2023)", tipo: "sel", opcoes: function (v) { return global.AcoVento && global.AcoVento.opcoesS3 ? global.AcoVento.opcoesS3(v) : [["20231", "1 — socorro, comunicação (1,11)"]]; }, padrao: "20231", grupo: "Vento (NBR 6123)" },
 { k: "ca", rotulo: "Ca da torre (gráfico da NBR 6123)", tipo: "txt", padrao: "", grupo: "Vento (NBR 6123)", ajuda: "Um valor, ou um por módulo (de baixo para cima, separados por ;). Clique em Calcular sem ele para ver o φ de cada módulo." },
 { k: "aExtra", rotulo: "Área extra por metro (escada, cabos)", un: "m²/m", tipo: "num", padrao: "0", grupo: "Vento (NBR 6123)" },
 { k: "caExtra", rotulo: "Ca da área extra", tipo: "num", padrao: "", grupo: "Vento (NBR 6123)" }
@@ -307863,7 +307909,7 @@ var D = res.dados, o = D.entrada;
 return { titulo: "Torre treliçada " + (o.secao === "quadrada" ? "quadrada" : "triangular") + " de " + br(o.H, 1) + " m", figuras: figuras(res), tituloQuantidades: "Perfis e quantitativos",
 secoes: [{ titulo: "Vento por módulo", html: tabelaModulos(D).replace('class="nc-tab"', 'class="t"') }, { titulo: "Reações para a fundação (cálculo)", html: tabela2(linhasFundacao(D)).replace('class="nc-tab"', 'class="t ficha"') }],
 quantitativos: [["Montantes", D.perfis.m], ["Diagonais", D.perfis.d], ["Horizontais e travamento", D.perfis.h], ["Aço (" + br(o.extraPeso, 0) + " % de chapas e parafusos incluídos)", br(D.massa, 0) + " kg"]],
-fontes: ["ABNT NBR 6123:1988 (vento) e NBR 8800 (barras) — o texto oficial não foi conferido pelo sistema.", "O Ca é leitura do gráfico da NBR 6123 feita por quem calcula."] };
+fontes: ["ABNT NBR 6123 (vento; a edição de cada fator está nas premissas) e NBR 8800 (barras) — o texto oficial não foi conferido pelo sistema.", "O Ca é leitura do gráfico da NBR 6123 feita por quem calcula."] };
 }
 var TORRE = {
 id: "torre-trelicada", titulo: "Torre treliçada", chave: "raerp:metalica:",
@@ -308049,7 +308095,7 @@ var CARGAS = [
 { k: "g", rotulo: "Carga permanente no topo", un: "kN/m", tipo: "num", padrao: "3", grupo: "Cargas na parede (sem majorar)", ajuda: "Peso da laje ou cobertura que descarrega na parede, por metro." },
 { k: "q", rotulo: "Carga acidental no topo", un: "kN/m", tipo: "num", padrao: "2", grupo: "Cargas na parede (sem majorar)" },
 { k: "psi0", rotulo: "ψ0 da acidental", tipo: "sel", opcoes: [["0.5", "0,5 — residência"], ["0.7", "0,7 — comércio, escritório"], ["0.8", "0,8 — depósito"]], padrao: "0.5", grupo: "Cargas na parede (sem majorar)" },
-{ k: "p", rotulo: "Vento de frente na parede", un: "kN/m²", tipo: "num", padrao: "0,6", grupo: "Vento (NBR 6123)", ajuda: "Pressão já com os coeficientes de forma." },
+{ k: "p", rotulo: "Vento de frente na parede", un: "kN/m²", tipo: "num", padrao: "0,6", grupo: "Vento (NBR 6123)", ajuda: "Pressão já com os coeficientes de forma. Calcule o S3 pela NBR 6123:2023: com pessoas é 1,00 ou mais." },
 { k: "V", rotulo: "Força horizontal no plano (topo)", un: "kN", tipo: "num", padrao: "3", grupo: "Vento (NBR 6123)", ajuda: "Parcela do vento da edificação que esta parede recebe." },
 { k: "flDiv", rotulo: "Flecha do montante até H/", tipo: "num", padrao: "350", grupo: "Vento (NBR 6123)" }
 ];

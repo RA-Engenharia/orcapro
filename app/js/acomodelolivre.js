@@ -1208,7 +1208,7 @@
     function pParede(c, face, s) { var P = c.pressao.paredes && c.pressao.paredes[face]; if (!P) return 0; for (var j = 0; j < P.length; j++) if (noIntervalo(s, P[j].s0, P[j].s1)) return num(P[j].p, 0); return 0; }
     function pCob(c, x, z) { var Lc = c.pressao.cobertura || []; for (var k = 0; k < Lc.length; k++) { var zz = Lc[k]; if (noIntervalo(x, zz.x0, zz.x1) && noIntervalo(z, zz.z0, zz.z1)) return (zz.p0 != null && zz.p1 != null && zz.x1 > zz.x0) ? zz.p0 + (zz.p1 - zz.p0) * (x - zz.x0) / (zz.x1 - zz.x0) : num(zz.p, 0); } return 0; }
     return { ok: true, resultado: R, casos: casos, x0: x0, z0: z0, b: b, a: a, h: h, pParede: pParede, pCob: pCob, faces: faces, cobertura: duasV ? "duas-aguas" : "uma-agua",
-             tg: duasV ? Math.tan(inc * Math.PI / 180) : 0, incGraus: inc, ladoAlto: duasV ? null : (cfg.ladoAlto === "esquerda" ? "esquerda" : "direita"), yBase: cfg.yBase != null && isFinite(+cfg.yBase) ? +cfg.yBase : null, avisos: arr(R.avisos).map(function (x) { return "Vento: " + x; }) };
+             tg: duasV ? Math.tan(inc * Math.PI / 180) : 0, incGraus: inc, ladoAlto: duasV ? null : (cfg.ladoAlto === "esquerda" ? "esquerda" : "direita"), yBase: cfg.yBase != null && isFinite(+cfg.yBase) ? +cfg.yBase : null, avisos: (Vn.avisoS3 && cfg.grupoS3 != null && Vn.avisoS3(cfg.grupoS3) ? [Vn.avisoS3(cfg.grupoS3)] : []).concat(arr(R.avisos)).map(function (x) { return "Vento: " + x; }) };
   }
 
   /* terças/travessas (papel "terca") que tocam as faixas do cpe médio: cobertura (R.zonas.locais.cobertura, x e z da caixa)

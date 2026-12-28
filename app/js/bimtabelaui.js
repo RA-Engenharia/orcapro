@@ -379,7 +379,7 @@
             var f = w.filtros[i] || { param: "", op: "igual", valor: "" };
             h += '<div class="p5t-linha" data-p5t-filtro="' + i + '"><label>' + (i ? "E" : "Filtrar por") + ' <select data-p5t-f="param">' + opcoesCampo(f.param, true) + '</select></label><select data-p5t-f="op">' +
               Object.keys(TB.OPS_FILTRO).map(function (k) { return '<option value="' + k + '"' + (k === f.op ? " selected" : "") + ">" + TB.OPS_FILTRO[k] + "</option>"; }).join("") +
-              '</select><input type="text" data-p5t-f="valor" value="' + esc(f.valor == null ? "" : f.valor) + '"></div>';
+              '</select><input type="text" data-p5t-f="valor" value="' + esc(f.valor == null ? "" : (typeof f.valor === "number" ? String(f.valor).replace(".", ",") : f.valor)) + '"></div>';
           }
         } else if (ativa === "ordenar") {
           for (var j = 0; j < 4; j++) {
@@ -427,7 +427,8 @@
           w.filtros = [];
           Array.prototype.forEach.call(raiz.querySelectorAll("[data-p5t-filtro]"), function (l) {
             var p = l.querySelector('[data-p5t-f="param"]').value; if (!p) return;
-            var v = l.querySelector('[data-p5t-f="valor"]').value, n = Number(String(v).replace(/\./g, "").replace(",", "."));
+            /* ⚠ ponto só é milhar com vírgula ou em grupo de três: tirar todo ponto fazia "2.5" virar 25, e o próprio filtro salvo reabria dez vezes maior */
+            var v = l.querySelector('[data-p5t-f="valor"]').value, tv = String(v).trim(), n = Number((tv.indexOf(",") >= 0 || /^-?\d{1,3}(\.\d{3})+$/.test(tv) ? tv.replace(/\./g, "") : tv).replace(",", "."));
             w.filtros.push({ param: p, op: l.querySelector('[data-p5t-f="op"]').value, valor: v.trim() !== "" && isFinite(n) && /^[-\d.,\s]+$/.test(v) ? n : v });
           });
         } else if (ativa === "ordenar") {

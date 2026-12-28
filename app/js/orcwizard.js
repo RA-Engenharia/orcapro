@@ -437,13 +437,13 @@
       s.bdiIncidencia = Arred.normalizarIncidencia(radio("ow-inc"));
       s.encargos = {
         tipo: radio("ow-enc") === "nao_desonerado" ? "nao_desonerado" : "desonerado",
-        horista: Util.num(val("ow-enc-h")),
-        mensalista: Util.num(val("ow-enc-m"))
+        horista: Util.numMaquina(val("ow-enc-h")),
+        mensalista: Util.numMaquina(val("ow-enc-m"))
       };
       // BDI em branco NÃO vira 0% em silêncio (venda = custo, prejuízo direto)
       var bruto = String(val("ow-bdi") || "").trim();
       if (!bruto) { UI.toast("Informe o BDI (%). Se quiser mesmo orçar sem BDI, digite 0.", "erro"); return false; }
-      var b = Util.num(bruto);
+      var b = Util.numMaquina(bruto);
       if (b < 0 || b > 200) { UI.toast("BDI fora do intervalo aceitável (0 a 200%).", "erro"); return false; }
       s.bdiPercentual = b;
       // Só vira "manual" (que descarta a decomposição TCU) se o usuário REALMENTE

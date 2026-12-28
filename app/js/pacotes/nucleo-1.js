@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.640",
+versao: "1.2.641",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -245,6 +245,10 @@ catch (e) { return obj; }
 Util.naoVazio = function (v) { return v != null && String(v).trim() !== ""; };
 Util.arr = function (v) { return Array.isArray(v) ? v : []; };
 Util.num = Util.parseNum;
+Util.numMaquina = function (v) {
+if (typeof v === "string" && /^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i.test(v)) return Number(v);
+return Util.parseNum(v);
+};
 Util.normalizar = function (s) {
 return String(s || "")
 .toLowerCase()
@@ -17148,12 +17152,12 @@ s.arredondamento = Arred.normalizar(radio("ow-arred"));
 s.bdiIncidencia = Arred.normalizarIncidencia(radio("ow-inc"));
 s.encargos = {
 tipo: radio("ow-enc") === "nao_desonerado" ? "nao_desonerado" : "desonerado",
-horista: Util.num(val("ow-enc-h")),
-mensalista: Util.num(val("ow-enc-m"))
+horista: Util.numMaquina(val("ow-enc-h")),
+mensalista: Util.numMaquina(val("ow-enc-m"))
 };
 var bruto = String(val("ow-bdi") || "").trim();
 if (!bruto) { UI.toast("Informe o BDI (%). Se quiser mesmo orçar sem BDI, digite 0.", "erro"); return false; }
-var b = Util.num(bruto);
+var b = Util.numMaquina(bruto);
 if (b < 0 || b > 200) { UI.toast("BDI fora do intervalo aceitável (0 a 200%).", "erro"); return false; }
 s.bdiPercentual = b;
 s.bdiManual = s.bdiEraManual || (Math.abs(b - Util.num(s.bdiInicial)) > 0.005);

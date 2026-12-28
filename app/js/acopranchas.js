@@ -1098,7 +1098,7 @@
     var normas = [
       "ABNT NBR 8800:" + _ed8800() + " - estruturas de aço (edição usada em todo o dimensionamento das barras - ver memorial).",
       "ABNT NBR 6120:2019 - ações para o cálculo de estruturas de edificações.",
-      "ABNT NBR 6123:2023 - forças devidas ao vento (mapa de isopletas igual ao de 1988).",
+      "ABNT NBR 6123:2023 e NBR 6123:1988 - forças devidas ao vento (S3 da edição de " + (r.vento && r.vento.s3Info && r.vento.s3Info.edicao || "1988") + "; edição de cada fator no memorial).",
       "ABNT NBR 8681 - ações e segurança nas estruturas (coeficientes conforme a NBR 8800).",
       "ABNT NBR 14762:2010 - perfis formados a frio.",
       "AWS A2.4 (símbolos de soldagem) e AWS D1.1 (soldagem de estruturas de aço)."

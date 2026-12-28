@@ -33,7 +33,7 @@
   function htmlCampo(c, v) {
     var id = "nc-" + c.k, corpo;
     if (c.tipo === "check") return '<label class="nc-check"><input type="checkbox" data-nc-k="' + c.k + '"' + (v ? " checked" : "") + "> " + esc(c.rotulo) + "</label>";
-    if (c.tipo === "sel") corpo = '<select id="' + id + '" data-nc-k="' + c.k + '">' + (typeof c.opcoes === "function" ? c.opcoes() : c.opcoes).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(v) === String(o[0]) ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>";
+    if (c.tipo === "sel") corpo = '<select id="' + id + '" data-nc-k="' + c.k + '">' + (typeof c.opcoes === "function" ? c.opcoes(v) : c.opcoes).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(v) === String(o[0]) ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>";
     else corpo = '<input id="' + id + '" data-nc-k="' + c.k + '" type="text" inputmode="' + (c.tipo === "num" ? "decimal" : "text") + '" value="' + esc(v) + '" placeholder="' + esc(c.ph || "") + '">';
     return '<div class="nc-campo"><label for="' + id + '">' + esc(c.rotulo) + (c.un ? ' <span class="nc-un">' + esc(c.un) + "</span>" : "") + "</label>" + corpo + (c.ajuda ? '<small>' + esc(c.ajuda) + "</small>" : "") + "</div>";
   }

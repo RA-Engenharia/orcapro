@@ -9,6 +9,8 @@
  *
  * ⚠ O Ca NÃO é calculado: a NBR 6123 só o dá em gráfico (figura das torres reticuladas). A pessoa lê no gráfico com o φ
  *   que o programa mostra e informa. Sem Ca não há cálculo — nunca um valor chutado.
+ * ⚠ EDIÇÃO: S3 pela NBR 6123:2023 (grupo 20231 a 20235; 1 a 5 = 1988, ver AcoVento.fatorS3); S1 e S2 iguais nas duas;
+ * Kα e Ca não foram comparados com a 2023 e saem como pendência, com o efeito.
  * ⚠ NÃO CALCULA (sai como pendência): efeitos dinâmicos do vento (NBR 6123, cap. 9), mastro estaiado ou monopolo,
  *   ligações, chapas, chumbadores e fundação, cargas fora do eixo (torção), gelo e sismo.
  * Conferido: equilíbrio das reações com as forças aplicadas, força axial dos pés contra M/b feito à mão e a fórmula
@@ -65,7 +67,7 @@
       contrav: e.contrav === "simples" ? "simples" : "x",
       montante: e.montante, diagonal: e.diagonal, horizontal: e.horizontal, aco: e.aco,
       Ct: num(e.ct, 0.6), AnAg: num(e.anAg, 0.85), extraPeso: num(e.extraPeso, 10),
-      V0: num(e.V0, 0), s1: num(e.s1, 1), categoria: e.categoria || "II", grupo: Math.round(num(e.grupo, 1)),
+      V0: num(e.V0, 0), s1: num(e.s1, 1), categoria: e.categoria || "II", grupo: Math.round(num(e.grupo, 20231)),
       ca: e.ca, aExtra: num(e.aExtra, 0), caExtra: num(e.caExtra, null),
       antenas: [], dispDiv: num(e.dispDiv, 100), rotLim: num(e.rotLim, null)
     };
@@ -170,7 +172,7 @@
       mods.map(function (m) { return br(m.phi, 3); }).join("; ") + ". Informe um valor para todos ou um por módulo (separados por ;).");
     if (ca.erro) return N.invalido("metal-torre", ca.erro);
     var classe = V.classePorDimensao(o.H), s3 = V.fatorS3(o.grupo);
-    if (!s3) return N.invalido("metal-torre", "Grupo de ocupação (S3) de 1 a 5.");
+    if (!s3) return N.invalido("metal-torre", "Escolha o grupo de ocupação (S3).");
     if (!V.fatorS2(o.categoria, classe, o.H)) return N.invalido("metal-torre", "Categoria de rugosidade de I a V.");
 
     /* vento por módulo (na altura do TOPO do módulo, a favor da segurança) */
@@ -289,17 +291,19 @@
     });
     var massa = 0; md.barras.forEach(function (b) { var p = b.grupo === "montante" ? perf.m : (b.grupo === "diagonal" ? perf.d : perf.h); massa += p.massa * membros[b.id].L; });
 
-    B.premissa("Vento", "V0 = " + br(o.V0, 0) + " m/s · S1 = " + br(o.s1, 2) + " · categoria " + o.categoria + " · classe " + classe + " · S3 = " + br(s3.valor, 2) + " (grupo " + s3.grupo + ")", "NBR 6123:1988, cap. 5");
-    B.premissa("Forças do vento", "Fa = Ca·q·Ae (área de uma face), q do topo de cada módulo" + (o.secao === "quadrada" ? "; nas diagonais, Kα = 1,16" : ""), "NBR 6123, 7.7");
+    B.premissa("Vento", "V0 = " + br(o.V0, 0) + " m/s · S1 = " + br(o.s1, 2) + " · categoria " + o.categoria + " · classe " + classe + " · S3 = " + br(s3.valor, 2) + " (grupo " + s3.grupo + ")", "S3: NBR 6123:" + s3.edicao + "; S1, S2 e Vk: NBR 6123:1988, cap. 5 (mesmos valores na 2023)");
+    B.premissa("Forças do vento", "Fa = Ca·q·Ae (área de uma face), q do topo de cada módulo" + (o.secao === "quadrada" ? "; nas diagonais, Kα = 1,16" : ""), "NBR 6123:1988, 7.7");
     B.premissa("Ca informado", ca.v.map(function (v) { return br(v, 2); }).join("; "), "leitura do gráfico da NBR 6123 feita por quem calcula");
     B.premissa("Peso próprio", "barras + " + br(o.extraPeso, 0) + " % para chapas e parafusos", "adotado");
     B.premissa("Diagonais e horizontais", "cantoneira ligada por uma aba (NBR 8800, 5.3.4.4); Ct = " + br(o.Ct, 2) + "; An/Ag = " + br(o.AnAg, 2) + " (também nos montantes, com Ct = 1)", "adotado: confira pela ligação (mínimo de 2 parafusos ou solda)");
     B.premissa("Combinações", "1,25·G + " + (cargasA.length ? "1,5·(peso das antenas) + " : "") + "1,4·W; 1,0·G + 1,4·W; flecha com G + W", "NBR 8800, 4.7");
     B.premissa("Contraventamento", o.contrav === "x" ? "em X, diagonais só de tração" : "diagonal simples alternada, tração e compressão", "");
     B.premissa("Apoios", "os " + nc + " pés articulados e travados nas três direções", "");
-    B.pendencia("Efeitos dinâmicos do vento (NBR 6123, cap. 9) não avaliados: obrigatório avaliar torre alta, esbelta ou de frequência abaixo de 1 Hz.");
+    B.pendencia("Efeitos dinâmicos do vento (NBR 6123, cap. 9) não avaliados: obrigatório avaliar torre alta, esbelta ou de frequência abaixo de 1 Hz. Os ábacos da edição de 2023 dão resposta maior que os de 1988: use os novos.");
     B.pendencia("Ligações, chapas, chumbadores e fundação não verificados aqui (use Ligações metálicas e Fundações).");
-    B.norma("NBR 6123:1988"); B.norma("NBR 8800");
+    B.pendencia("Ca" + (o.secao === "quadrada" ? " e Kα = 1,16" : "") + " não comparados com a NBR 6123:2023: leia o Ca no gráfico das torres reticuladas da edição de 2023. A força do vento muda na mesma proporção (Ca 10 % maior = força, montantes e arrancamento do vento 10 % maiores).");
+    var avS3 = V.avisoS3(o.grupo); if (avS3) B.pendencia(avS3);
+    B.norma("NBR 6123:" + s3.edicao + " (S3)"); B.norma("NBR 6123:1988 (S1, S2, forças em torres)"); B.norma("NBR 8800");
 
     var dirPior = dComb ? Number(dComb.split("-")[1]) : 0;
     return B.fechar({

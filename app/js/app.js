@@ -1295,7 +1295,7 @@
       }
       /* vazio num certame não vira 0 no padrão da empresa (0 = "sem data" por escolha, e valeria para os orçamentos comuns) */
       var vdPad = String((UI.el("ed-valdias") || {}).value == null ? "" : (UI.el("ed-valdias") || {}).value).trim();
-      d.validadeDias = (vdPad === "" && Orcamento.ehCertame(this.orcAtual)) ? null : Util.num((UI.el("ed-valdias") || {}).value);
+      d.validadeDias = (vdPad === "" && Orcamento.ehCertame(this.orcAtual)) ? null : Util.numMaquina((UI.el("ed-valdias") || {}).value);
       try {
         var p = Store.lerPrefs(Auth.empresaId()) || {};
         p.comercialPadrao = d; p.comercialPadraoEm = Util.agoraISO();
@@ -6479,7 +6479,7 @@
          (apagar o campo e Recalcular) e a entrega impressa na proposta andava
          22 dias úteis para trás (197 → 175, 24/06/2027 → 24/05/2027). */
       x = pega("cron-paral"); if (x) f.paralelismo = vazio(x) ? 0 : Util.num(x.value);
-      x = pega("cron-custodia"); if (x) f.custoDiaEquipe = vazio(x) ? null : Math.max(1, Util.num(x.value) || 700);
+      x = pega("cron-custodia"); if (x) f.custoDiaEquipe = vazio(x) ? null : Math.max(1, Util.numMaquina(x.value) || 700);
       x = pega("cron-feriados"); if (x) f.descontarFeriados = !!x.checked;
       /* pontos facultativos: o controle que faltava (sub-aba Parâmetros). Antes
          não havia input, e o Recalcular antigo apagava a chave a cada clique. */
@@ -9979,10 +9979,10 @@
       o.execucao.params = {
         dataInicio: (UI.el("exec-inicio") || {}).value || null,
         dataEntrega: (UI.el("exec-entrega") || {}).value || null,
-        jornadaH: Math.min(12, Math.max(1, parseInt(Util.num((UI.el("exec-jornada") || {}).value), 10) || 8)),
+        jornadaH: Math.min(12, Math.max(1, parseInt(Util.numMaquina((UI.el("exec-jornada") || {}).value), 10) || 8)),
         diasUteisSemana: vDiasE ? (vDiasE.ok ? (vDiasE.valor == null ? 5 : vDiasE.valor) : diasAnt)
-          : Math.min(7, Math.max(5, parseInt(Util.num((UI.el("exec-dias") || {}).value), 10) || 5)),
-        encargosPct: UI.el("exec-encargos") ? Math.min(150, Math.max(0, Util.num((UI.el("exec-encargos") || {}).value))) : undefined
+          : Math.min(7, Math.max(5, parseInt(Util.numMaquina((UI.el("exec-dias") || {}).value), 10) || 5)),
+        encargosPct: UI.el("exec-encargos") ? Math.min(150, Math.max(0, Util.numMaquina((UI.el("exec-encargos") || {}).value))) : undefined
       };
     },
     // Agente de execução — recalcular equipe/prazo/custo com os parâmetros
@@ -10053,10 +10053,10 @@
       var v = function (id) { return (UI.el(id) || {}).value; };
       return {
         nome: v("pc-nome") || "Parede",
-        area: Util.num(v("pc-area")) || null,
-        comprimento: Util.num(v("pc-comp")) || null,
-        altura: Util.num(v("pc-alt")) || null,
-        descontos: Util.num(v("pc-vaos")) || 0,
+        area: Util.numMaquina(v("pc-area")) || null,
+        comprimento: Util.numMaquina(v("pc-comp")) || null,
+        altura: Util.numMaquina(v("pc-alt")) || null,
+        descontos: Util.numMaquina(v("pc-vaos")) || 0,
         faces: parseInt(v("pc-faces"), 10) || 2,
         receita: v("pc-receita") || "interna_pintura",
         incluiAlvenaria: (UI.el("pc-alv") || {}).checked !== false
@@ -12318,7 +12318,7 @@
             c.validadeProposta = (UI.el("ed-val") || {}).value || "";
             /* certame: campo vazio fica NULO (não 0 — Util.num("") daria 0, que a proposta leria como "sem data" por escolha) */
             var vdTxt = String((UI.el("ed-valdias") || {}).value == null ? "" : (UI.el("ed-valdias") || {}).value).trim();
-            c.validadeDias = (certame && vdTxt === "") ? null : Util.num((UI.el("ed-valdias") || {}).value);
+            c.validadeDias = (certame && vdTxt === "") ? null : Util.numMaquina((UI.el("ed-valdias") || {}).value);
             c.garantia = (UI.el("ed-gar") || {}).value || "";
             c.incluso = (UI.el("ed-inc") || {}).value || "";
             c.excluso = (UI.el("ed-exc") || {}).value || "";
@@ -13790,9 +13790,9 @@
         var trs = document.querySelectorAll("#modal-bg tr[data-lic-lin]"), i;
         for (i = 0; i < trs.length; i++) {
           var id = trs[i].getAttribute("data-lic-lin"), x = porItem[id];
-          var pu = x ? x.alvoPU : Util.num(trs[i].getAttribute("data-atual"));
+          var pu = x ? x.alvoPU : Util.numMaquina(trs[i].getAttribute("data-atual"));
           trs[i].querySelector(".lic-di-pu").textContent = Util.fmtMoeda(pu);
-          trs[i].querySelector(".lic-di-tot").textContent = Util.fmtMoeda(pu * Util.num(trs[i].getAttribute("data-qtd")));
+          trs[i].querySelector(".lic-di-tot").textContent = Util.fmtMoeda(pu * Util.numMaquina(trs[i].getAttribute("data-qtd")));
         }
         var h = "Total da proposta: <b>" + Util.esc(Util.fmtMoeda(s.totalAntes)) + "</b> → <b>" + Util.esc(Util.fmtMoeda(s.totalDepois)) + "</b> (" + s.itens + " item(ns) com desconto).";
         if (s.moCoeficiente) h += "<br>" + Util.esc(self._licTextoMoCoef(s));
@@ -13861,7 +13861,7 @@
         corpo.addEventListener("click", function (ev) {
           var b = ev.target && ev.target.closest ? ev.target.closest("[data-lic-usar]") : null;
           if (!b) return;
-          var p = Util.num(b.getAttribute("data-lic-usar"));
+          var p = Util.numMaquina(b.getAttribute("data-lic-usar"));
           UI.fecharModal(); self.licitacaoDescontoItens(p);
         });
       }

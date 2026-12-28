@@ -17112,7 +17112,7 @@ UI.modal("Conferência de alvenaria", corpo, [
 function ler() {
 var v = function (id) { var e = document.getElementById(id); return e ? e.value : ""; };
 g.fam = v("alv-fam"); g.funcao = v("alv-funcao");
-g.c = Util.num(v("alv-c")); g.h = Util.num(v("alv-h")); g.vao = Util.num(v("alv-vao"));
+g.c = Util.numMaquina(v("alv-c")); g.h = Util.numMaquina(v("alv-h")); g.vao = Util.numMaquina(v("alv-vao"));
 g.bordas = parseInt(v("alv-bordas"), 10); g.tecnica = v("alv-tec");
 self._alvSaida(g);
 }
@@ -25171,7 +25171,7 @@ var corpo =
 '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center;font-size:12.5px;margin:6px 0">' +
 '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="eap-cebola"' + (op.cebola ? " checked" : "") + ' style="width:auto"> Parede-cebola (chapisco+massa+pintura)</label>' +
 '<label style="display:flex;gap:6px;align-items:center">Faces <select id="eap-faces" style="width:64px"><option value="1"' + (op.faces === 1 ? " selected" : "") + '>1</option><option value="2"' + (op.faces === 2 ? " selected" : "") + '>2</option></select></label>' +
-'<label style="display:flex;gap:6px;align-items:center">Empolamento entulho <input id="eap-empol" value="' + op.fatorEmpolamento + '" style="width:64px" inputmode="decimal"></label>' +
+'<label style="display:flex;gap:6px;align-items:center">Empolamento entulho <input id="eap-empol" value="' + numBR(op.fatorEmpolamento) + '" style="width:64px" inputmode="decimal"></label>' +
 '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="eap-prel"' + (op.incluirPreliminares ? " checked" : "") + ' style="width:auto"> Preliminares</label>' +
 '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="eap-limp"' + (op.incluirLimpeza ? " checked" : "") + ' style="width:auto"> Limpeza final</label>' +
 '<button type="button" class="btn sm" id="eap-recalc">' + (typeof Icones !== 'undefined' ? Icones.get('ciclo', 15) : '') + ' Reaplicar</button></div>' +
@@ -30024,7 +30024,7 @@ Array.prototype.forEach.call((document.querySelectorAll ? document.querySelector
 var q = Util.parseNum(el.value);
 if (!(q > 0)) return;
 var idx = Number(el.getAttribute("data-dev-idx"));
-var max = Util.num(el.getAttribute("data-dev-max"));
+var max = Util.numMaquina(el.getAttribute("data-dev-max"));
 if (q > max + 0.0001) { demais.push((rec.linhas[idx] || {}).descricao || ("item " + (idx + 1))); return; }
 devItens.push({ itemIdx: idx, qtd: q });
 });
@@ -32161,7 +32161,7 @@ return '<option value="' + Util.esc(c.id) + '"' + (p.colaboradorId === c.id ? " 
 (p.colaboradorId && !eleg.some(function (c) { return c.id === p.colaboradorId; })
 ? '<option value="' + Util.esc(p.colaboradorId) + '" selected>' + Util.esc(p.nome || "(fora da lista)") + " — não está mais elegível</option>" : "") +
 "</select>" +
-'<input inputmode="decimal" data-prq="' + i + "_" + j + '" value="' + Util.esc(p.qtd == null ? "" : p.qtd) + '" placeholder="qtd" style="width:74px;text-align:right;font-size:11px;padding:2px 4px">' +
+'<input inputmode="decimal" data-prq="' + i + "_" + j + '" value="' + Util.esc(p.qtd == null ? "" : numBR(p.qtd)) + '" placeholder="qtd" style="width:74px;text-align:right;font-size:11px;padding:2px 4px">' +
 '<span class="muted" style="font-size:10.5px">' + Util.esc(a.unidade || "") + "</span>" +
 '<button type="button" data-prr="' + i + "_" + j + '" class="btn sm ghost" style="padding:1px 6px">×</button></div>';
 }).join("");
@@ -32284,7 +32284,7 @@ return org ? '<div class="muted" style="font-size:10px">' + Util.esc(org) + "</d
 '<td style="text-align:right">' + (a.qtdPrevista ? a.qtdPrevista : "—") + "</td>" +
 '<td style="text-align:right;min-width:230px">' +
 '<div style="display:flex;gap:4px;align-items:center;justify-content:flex-end">' +
-'<input inputmode="decimal" data-atq="' + i + '" value="' + ((a.modoEntrada && a.modoEntrada !== "qtd") ? "" : (a.qtdExecutada || "")) +
+'<input inputmode="decimal" data-atq="' + i + '" value="' + ((a.modoEntrada && a.modoEntrada !== "qtd") ? "" : (numBR(a.qtdExecutada) || "")) +
 '" placeholder="' + ((a.modoEntrada && a.modoEntrada !== "qtd") ? "%" : Util.esc(a.unidade || "qtd")) +
 '" style="width:70px;text-align:right;font-size:12px;padding:2px 4px">' +
 seletorModo(i) +
@@ -32446,8 +32446,8 @@ buf.efe.map(function (e, i) {
 return '<tr style="border-top:1px solid var(--linha,#e2e8f0)">' +
 '<td style="padding:3px 2px"><input data-eff="' + i + '" list="g-ef-funcoes" value="' + Util.esc(e.funcao || "") + '" style="width:100%;font-size:12px;padding:2px 4px"></td>' +
 '<td><input inputmode="numeric" data-efq="' + i + '" value="' + (e.qtd || 1) + '" style="width:48px;text-align:center;font-size:12px;padding:2px"></td>' +
-'<td><input inputmode="decimal" data-efh="' + i + '" value="' + (e.horas || "") + '" style="width:52px;text-align:center;font-size:12px;padding:2px"></td>' +
-'<td><input inputmode="decimal" data-efx="' + i + '" value="' + (e.horasExtras || "") + '" style="width:48px;text-align:center;font-size:12px;padding:2px"></td>' +
+'<td><input inputmode="decimal" data-efh="' + i + '" value="' + (numBR(e.horas) || "") + '" style="width:52px;text-align:center;font-size:12px;padding:2px"></td>' +
+'<td><input inputmode="decimal" data-efx="' + i + '" value="' + (numBR(e.horasExtras) || "") + '" style="width:48px;text-align:center;font-size:12px;padding:2px"></td>' +
 '<td style="text-align:center"><input type="checkbox" data-eft="' + i + '"' + (e.terceiro ? " checked" : "") + "></td>" +
 '<td><button type="button" data-efr="' + i + '" class="btn sm ghost" style="padding:1px 6px">×</button></td></tr>';
 }).join("") + "</table>";
@@ -32481,8 +32481,8 @@ buf.equip.map(function (e, i) {
 return '<tr style="border-top:1px solid var(--linha,#e2e8f0)">' +
 '<td style="padding:3px 2px"><input data-eqt="' + i + '" value="' + Util.esc(e.tipo || "") + '" style="width:100%;font-size:12px;padding:2px 4px"></td>' +
 '<td><input data-eqp="' + i + '" value="' + Util.esc(e.prefixo || "") + '" style="width:64px;font-size:12px;padding:2px"></td>' +
-'<td><input inputmode="decimal" data-eqo="' + i + '" value="' + (e.hOperacao || "") + '" style="width:44px;text-align:center;font-size:12px;padding:2px"></td>' +
-'<td><input inputmode="decimal" data-eqi="' + i + '" value="' + (e.hOciosa || "") + '" style="width:44px;text-align:center;font-size:12px;padding:2px"></td>' +
+'<td><input inputmode="decimal" data-eqo="' + i + '" value="' + (numBR(e.hOperacao) || "") + '" style="width:44px;text-align:center;font-size:12px;padding:2px"></td>' +
+'<td><input inputmode="decimal" data-eqi="' + i + '" value="' + (numBR(e.hOciosa) || "") + '" style="width:44px;text-align:center;font-size:12px;padding:2px"></td>' +
 '<td><input data-eqm="' + i + '" value="' + (e.hManutencao || "") + '" style="width:44px;text-align:center;font-size:12px;padding:2px"></td>' +
 '<td style="text-align:center"><input type="checkbox" data-eqa="' + i + '"' + (e.alugado ? " checked" : "") + "></td>" +
 '<td><button type="button" data-eqr="' + i + '" class="btn sm ghost" style="padding:1px 6px">×</button></td></tr>';
@@ -32720,7 +32720,7 @@ return '<div style="border:1px solid var(--linha,#e2e8f0);border-radius:8px;padd
 RDO.TIPOS_OCORRENCIA.map(function (t) {
 return '<option value="' + t.id + '"' + (o.tipo === t.id ? " selected" : "") + ">" + t.rotulo + "</option>";
 }).join("") + "</select>" +
-'<input inputmode="decimal" data-och="' + i + '" value="' + (o.horasParadas || "") + '" placeholder="h paradas" style="width:88px;font-size:12px;padding:3px">' +
+'<input inputmode="decimal" data-och="' + i + '" value="' + (numBR(o.horasParadas) || "") + '" placeholder="h paradas" style="width:88px;font-size:12px;padding:3px">' +
 '<button type="button" data-ocr="' + i + '" class="btn sm ghost" style="padding:1px 6px;margin-left:auto">×</button></div>' +
 '<input data-ocd="' + i + '" value="' + Util.esc(o.descricao || "") + '" placeholder="O que aconteceu e qual a causa" style="width:100%;font-size:12px;padding:4px;margin-bottom:5px">' +
 '<div style="display:flex;gap:6px">' +
@@ -42578,7 +42578,7 @@ tbM += "<tr" + (l.pendente ? ' style="background:var(--surface-2)"' : "") + "><t
 "<td>" + (l.codigo ? '<span class="muted">' + Util.esc(l.codigo) + "</span> " : "") + Util.esc(l.servico || "—") + "</td>" +
 "<td>" + Util.esc(self._prodNomeObra(l.obraId)) + "</td>" +
 '<td class="num" data-prodqtd="' + iL + '">' + Util.fmtNum(l.qtd) + "</td><td>" + Util.esc(l.unidade || "") + '</td><td class="num">' + l.dias + "</td>" +
-'<td class="num"><input inputmode="decimal" data-prodi="' + iL + '" data-prodpu="' + Util.esc(chave) + '" value="' + (l.precoUnit == null ? "" : Util.esc(l.precoUnit)) + '" placeholder="informe" title="Preço por unidade combinado com esta pessoa. Em branco = ainda não definido: a linha fica pendente, não vira zero." style="width:86px;text-align:right;padding:2px 5px;font-size:12px"></td>' +
+'<td class="num"><input inputmode="decimal" data-prodi="' + iL + '" data-prodpu="' + Util.esc(chave) + '" value="' + (l.precoUnit == null ? "" : Util.esc(numBR(l.precoUnit))) + '" placeholder="informe" title="Preço por unidade combinado com esta pessoa. Em branco = ainda não definido: a linha fica pendente, não vira zero." style="width:86px;text-align:right;padding:2px 5px;font-size:12px"></td>' +
 '<td class="num" data-prodtot="' + iL + '">' + (l.pendente ? '<span style="color:var(--amarelo);font-weight:var(--p-forte)">sem preço</span>' : "<b>" + Util.fmtMoeda(l.valor) + "</b>") + "</td></tr>" +
 (sugestoes[iL] && sugestoes[iL].ok
 ? '<tr><td colspan="8" style="padding:0 8px 6px"><span class="muted" style="font-size:11px">' +
@@ -74853,7 +74853,7 @@ for (var kT in this._TEXTOS_PROPOSTA_ED) {
 if (Object.prototype.hasOwnProperty.call(this._TEXTOS_PROPOSTA_ED, kT)) d[kT] = Orcamento.normalizarTextoComercial(kT, d[kT]);
 }
 var vdPad = String((UI.el("ed-valdias") || {}).value == null ? "" : (UI.el("ed-valdias") || {}).value).trim();
-d.validadeDias = (vdPad === "" && Orcamento.ehCertame(this.orcAtual)) ? null : Util.num((UI.el("ed-valdias") || {}).value);
+d.validadeDias = (vdPad === "" && Orcamento.ehCertame(this.orcAtual)) ? null : Util.numMaquina((UI.el("ed-valdias") || {}).value);
 try {
 var p = Store.lerPrefs(Auth.empresaId()) || {};
 p.comercialPadrao = d; p.comercialPadraoEm = Util.agoraISO();
@@ -78331,7 +78331,7 @@ if (vDias) { if (vDias.ok) f.diasUteisSemana = vDias.valor; }
 else f.diasUteisSemana = vazio(x) ? null : Math.min(7, Math.max(5, parseInt(Util.num(x.value), 10) || 5));
 }
 x = pega("cron-paral"); if (x) f.paralelismo = vazio(x) ? 0 : Util.num(x.value);
-x = pega("cron-custodia"); if (x) f.custoDiaEquipe = vazio(x) ? null : Math.max(1, Util.num(x.value) || 700);
+x = pega("cron-custodia"); if (x) f.custoDiaEquipe = vazio(x) ? null : Math.max(1, Util.numMaquina(x.value) || 700);
 x = pega("cron-feriados"); if (x) f.descontarFeriados = !!x.checked;
 x = pega("cron-facult"); if (x) f.feriadosFacultativos = !!x.checked;
 x = pega("cron-opcionais"); if (x) f.opcionaisNoPrazo = !!x.checked;
@@ -80438,10 +80438,10 @@ var vDiasE = (typeof Cronograma !== "undefined" && Cronograma.validarDiasSemana)
 o.execucao.params = {
 dataInicio: (UI.el("exec-inicio") || {}).value || null,
 dataEntrega: (UI.el("exec-entrega") || {}).value || null,
-jornadaH: Math.min(12, Math.max(1, parseInt(Util.num((UI.el("exec-jornada") || {}).value), 10) || 8)),
+jornadaH: Math.min(12, Math.max(1, parseInt(Util.numMaquina((UI.el("exec-jornada") || {}).value), 10) || 8)),
 diasUteisSemana: vDiasE ? (vDiasE.ok ? (vDiasE.valor == null ? 5 : vDiasE.valor) : diasAnt)
-: Math.min(7, Math.max(5, parseInt(Util.num((UI.el("exec-dias") || {}).value), 10) || 5)),
-encargosPct: UI.el("exec-encargos") ? Math.min(150, Math.max(0, Util.num((UI.el("exec-encargos") || {}).value))) : undefined
+: Math.min(7, Math.max(5, parseInt(Util.numMaquina((UI.el("exec-dias") || {}).value), 10) || 5)),
+encargosPct: UI.el("exec-encargos") ? Math.min(150, Math.max(0, Util.numMaquina((UI.el("exec-encargos") || {}).value))) : undefined
 };
 },
 execRecalc: function () {
@@ -80491,10 +80491,10 @@ _paredeLerInputs: function () {
 var v = function (id) { return (UI.el(id) || {}).value; };
 return {
 nome: v("pc-nome") || "Parede",
-area: Util.num(v("pc-area")) || null,
-comprimento: Util.num(v("pc-comp")) || null,
-altura: Util.num(v("pc-alt")) || null,
-descontos: Util.num(v("pc-vaos")) || 0,
+area: Util.numMaquina(v("pc-area")) || null,
+comprimento: Util.numMaquina(v("pc-comp")) || null,
+altura: Util.numMaquina(v("pc-alt")) || null,
+descontos: Util.numMaquina(v("pc-vaos")) || 0,
 faces: parseInt(v("pc-faces"), 10) || 2,
 receita: v("pc-receita") || "interna_pintura",
 incluiAlvenaria: (UI.el("pc-alv") || {}).checked !== false
@@ -82220,7 +82220,7 @@ c.condicoesPagamento = (UI.el("ed-pag") || {}).value || "";
 c.prazoExecucao = (UI.el("ed-prazo") || {}).value || "";
 c.validadeProposta = (UI.el("ed-val") || {}).value || "";
 var vdTxt = String((UI.el("ed-valdias") || {}).value == null ? "" : (UI.el("ed-valdias") || {}).value).trim();
-c.validadeDias = (certame && vdTxt === "") ? null : Util.num((UI.el("ed-valdias") || {}).value);
+c.validadeDias = (certame && vdTxt === "") ? null : Util.numMaquina((UI.el("ed-valdias") || {}).value);
 c.garantia = (UI.el("ed-gar") || {}).value || "";
 c.incluso = (UI.el("ed-inc") || {}).value || "";
 c.excluso = (UI.el("ed-exc") || {}).value || "";
@@ -83463,9 +83463,9 @@ var porItem = {}; s.plano.forEach(function (x) { porItem[x.itemId] = x; });
 var trs = document.querySelectorAll("#modal-bg tr[data-lic-lin]"), i;
 for (i = 0; i < trs.length; i++) {
 var id = trs[i].getAttribute("data-lic-lin"), x = porItem[id];
-var pu = x ? x.alvoPU : Util.num(trs[i].getAttribute("data-atual"));
+var pu = x ? x.alvoPU : Util.numMaquina(trs[i].getAttribute("data-atual"));
 trs[i].querySelector(".lic-di-pu").textContent = Util.fmtMoeda(pu);
-trs[i].querySelector(".lic-di-tot").textContent = Util.fmtMoeda(pu * Util.num(trs[i].getAttribute("data-qtd")));
+trs[i].querySelector(".lic-di-tot").textContent = Util.fmtMoeda(pu * Util.numMaquina(trs[i].getAttribute("data-qtd")));
 }
 var h = "Total da proposta: <b>" + Util.esc(Util.fmtMoeda(s.totalAntes)) + "</b> → <b>" + Util.esc(Util.fmtMoeda(s.totalDepois)) + "</b> (" + s.itens + " item(ns) com desconto).";
 if (s.moCoeficiente) h += "<br>" + Util.esc(self._licTextoMoCoef(s));
@@ -83531,7 +83531,7 @@ corpo.addEventListener("input", function () { clearTimeout(timer); timer = setTi
 corpo.addEventListener("click", function (ev) {
 var b = ev.target && ev.target.closest ? ev.target.closest("[data-lic-usar]") : null;
 if (!b) return;
-var p = Util.num(b.getAttribute("data-lic-usar"));
+var p = Util.numMaquina(b.getAttribute("data-lic-usar"));
 UI.fecharModal(); self.licitacaoDescontoItens(p);
 });
 }
@@ -93522,5 +93522,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=a78c73ecd9"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=51da08433e","modulo":true},{"src":"js/bim-pacote.js?v=2ac17105cc","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=93f4dbedae"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=1113ad926e"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=51da08433e","modulo":true},{"src":"js/bim-pacote.js?v=2ac17105cc","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=93f4dbedae"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

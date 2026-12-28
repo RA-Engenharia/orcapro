@@ -45,7 +45,7 @@
     { k: "V0", rotulo: "Velocidade básica V0", un: "m/s", tipo: "num", padrao: "35", grupo: "Vento (NBR 6123)", ajuda: "Leia no mapa de isopletas do local." },
     { k: "s1", rotulo: "S1 (terreno)", tipo: "num", padrao: "1,0", grupo: "Vento (NBR 6123)", ajuda: "1,0 = plano. Em morro ou talude, calcule pela norma." },
     { k: "categoria", rotulo: "Rugosidade do terreno", tipo: "sel", opcoes: [["I", "I — mar, lago"], ["II", "II — campo aberto"], ["III", "III — sítios, cercas, casas baixas"], ["IV", "IV — cidade pequena, industrial"], ["V", "V — centro de grande cidade"]], padrao: "II", grupo: "Vento (NBR 6123)" },
-    { k: "grupo", rotulo: "Grupo de ocupação (S3)", tipo: "sel", opcoes: [["1", "1 — comunicações, socorro (S3 = 1,10)"], ["2", "2 — comércio, indústria (1,00)"], ["3", "3 — baixa ocupação (0,95)"], ["5", "5 — temporária (0,83)"]], padrao: "1", grupo: "Vento (NBR 6123)" },
+    { k: "grupo", rotulo: "Grupo de ocupação (S3, edição de 2023)", tipo: "sel", opcoes: function (v) { return global.AcoVento && global.AcoVento.opcoesS3 ? global.AcoVento.opcoesS3(v) : [["20231", "1 — socorro, comunicação (1,11)"]]; }, padrao: "20231", grupo: "Vento (NBR 6123)" },
     { k: "ca", rotulo: "Ca da torre (gráfico da NBR 6123)", tipo: "txt", padrao: "", grupo: "Vento (NBR 6123)", ajuda: "Um valor, ou um por módulo (de baixo para cima, separados por ;). Clique em Calcular sem ele para ver o φ de cada módulo." },
     { k: "aExtra", rotulo: "Área extra por metro (escada, cabos)", un: "m²/m", tipo: "num", padrao: "0", grupo: "Vento (NBR 6123)" },
     { k: "caExtra", rotulo: "Ca da área extra", tipo: "num", padrao: "", grupo: "Vento (NBR 6123)" }
@@ -152,7 +152,7 @@
     return { titulo: "Torre treliçada " + (o.secao === "quadrada" ? "quadrada" : "triangular") + " de " + br(o.H, 1) + " m", figuras: figuras(res), tituloQuantidades: "Perfis e quantitativos",
       secoes: [{ titulo: "Vento por módulo", html: tabelaModulos(D).replace('class="nc-tab"', 'class="t"') }, { titulo: "Reações para a fundação (cálculo)", html: tabela2(linhasFundacao(D)).replace('class="nc-tab"', 'class="t ficha"') }],
       quantitativos: [["Montantes", D.perfis.m], ["Diagonais", D.perfis.d], ["Horizontais e travamento", D.perfis.h], ["Aço (" + br(o.extraPeso, 0) + " % de chapas e parafusos incluídos)", br(D.massa, 0) + " kg"]],
-      fontes: ["ABNT NBR 6123:1988 (vento) e NBR 8800 (barras) — o texto oficial não foi conferido pelo sistema.", "O Ca é leitura do gráfico da NBR 6123 feita por quem calcula."] };
+      fontes: ["ABNT NBR 6123 (vento; a edição de cada fator está nas premissas) e NBR 8800 (barras) — o texto oficial não foi conferido pelo sistema.", "O Ca é leitura do gráfico da NBR 6123 feita por quem calcula."] };
   }
 
   var TORRE = {

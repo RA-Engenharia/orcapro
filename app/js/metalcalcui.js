@@ -57,7 +57,9 @@
     if (np === 1 && /^-?\d{1,3}\.\d{3}$/.test(s) && !/^-?0\./.test(s)) return s.replace(/\./g, "");
     return s;
   }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(_brNorm(String(v).replace(/\s/g, ""))); return isFinite(n) ? n : d; }
+  /* ⚠ número que já é número NÃO passa pelo leitor de texto: 1.115 (kN/m², do motor de vento) virava 1115 porque três casas
+     parecem milhar, a telha "passava da tabela" e o vão entre terças saía sem conferir; latitude −18.919 virava −18919. */
+  function num(v, d) { if (typeof v === "number") return isFinite(v) ? v : d; if (v == null || v === "") return d; var n = Number(_brNorm(String(v).replace(/\s/g, ""))); return isFinite(n) ? n : d; }
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
@@ -130,11 +132,7 @@
     { id: "V", nome: "Categoria V", desc: "Centro de grande cidade, prédios altos e próximos (25 m ou mais)" }
   ];
   var USOS_PADRAO = [
-    { g: 1, s3: 1.10, curto: "Essencial após tempestade", desc: "hospitais, bombeiros, segurança, centrais de comunicação" },
-    { g: 2, s3: 1.00, curto: "Comércio, indústria, moradia", desc: "comércio e indústria com alto fator de ocupação; hotéis e residências" },
-    { g: 3, s3: 0.95, curto: "Depósito, baixa ocupação", desc: "instalações industriais com baixo fator de ocupação: depósitos, silos, rurais" },
-    { g: 4, s3: 0.88, curto: "Vedações", desc: "telhas, vidros, painéis de vedação" },
-    { g: 5, s3: 0.83, curto: "Temporária", desc: "edificações temporárias; estruturas durante a construção" }
+    { g: 20233, s3: 1.00, curto: "Moradia, comércio, indústria", desc: "residências, hotéis, comércio e indústrias" }
   ];
   var FAMILIAS = [
     { id: "GERDAU", nome: "Laminado W — Gerdau", desc: "Perfil I de abas paralelas: o mais usado em galpões, pronto no estoque.", viga: "GERDAU", pilar: "GERDAU", filtro: /^W /, dica: "secao-w" },
@@ -159,7 +157,7 @@
   var PADRAO = {
     v: 1, modelo: "fechado-15x30",
     local: { texto: "", lat: null, lon: null, fonte: "", endereco: "", v0Manual: null, usarV0: false },
-    vento: { s1: { tipo: "plano", theta: 10, d: 20 }, categoria: "III", grupoS3: 2 },
+    vento: { s1: { tipo: "plano", theta: 10, d: 20 }, categoria: "III", grupoS3: 20233 },
     geometria: { vao: 15, comprimento: 30, espacamento: 6, peDireito: 6, inclinacaoPct: 10, aguas: 2, base: "engastada" },
     fechamentos: { frente: face("telha", [{ largura: 4, altura: 4.5, dominante: true }]), fundo: face("telha"), esquerda: face("telha"), direita: face("telha") },
     cobertura: { telhaId: "isoeste-standard-tp40-0,50", extra: 0.10, empocamento: false, filtro: "" },
@@ -197,7 +195,7 @@
       { vao: 30, comprimento: 60, espacamento: 6, peDireito: 10, inclinacaoPct: 8, aguas: 2, base: "engastada" },
       { frente: face("telha", [{ largura: 6, altura: 6, dominante: true }]), fundo: face("telha"),
         esquerda: face("telha", [9, 27, 45].map(function (s) { return { largura: 3, altura: 3.5, posicao: s, dominante: true }; })), direita: face("telha") },
-      { grupoS3: 3, contraventamento: "X-cantoneira",
+      { contraventamento: "X-cantoneira",   /* S3: centro logístico tem gente trabalhando, é 1,00 na 2023 (o 0,95 só vale sem ocupação humana) */
         cvMotivo: "com barra redonda o cálculo chega a Ø 25 mm e a chapa de apoio da porca não passa nem com 50 mm; em cantoneira o contraventamento fecha" }),
     modelo("uma-agua-10x20", "Cobertura de uma água 10 × 20 m", "Telheiro ou garagem de máquinas: uma água com 10 % de caimento, aberta nos quatro lados, bases engastadas.", ["uma água", "aberto"],
       { vao: 10, comprimento: 20, espacamento: 5, peDireito: 4, inclinacaoPct: 10, aguas: 1, base: "engastada" },
@@ -661,6 +659,7 @@
     if (g === 2) o += casinha(8, 38, 18, 13) + '<rect x="32" y="20" width="26" height="18" fill="#c5d0dc" stroke="#4f6275"/><rect x="50" y="10" width="5" height="10" fill="#4f6275"/>';
     if (g === 3) o += '<path d="M8 38 V22 L24 14 L40 22 V38Z" fill="#c5d0dc" stroke="#4f6275"/><rect x="44" y="14" width="12" height="24" rx="5" fill="#dfe6ee" stroke="#4f6275"/>';
     if (g === 4) o += '<path d="M10 34 l6 -18 l8 0 l6 18 l8 -18 l8 0 l6 18" fill="none" stroke="#4f6275" stroke-width="2"/>';
+    if (g === 6) [[16, 20], [32, 17], [48, 20]].forEach(function (p) { o += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="4.5" fill="#4f6275"/><path d="M' + (p[0] - 7) + " 38 v-6 a7 6 0 0 1 14 0 v6Z" + '" fill="#c5d0dc" stroke="#4f6275"/>'; });
     if (g === 5) o += '<path d="M14 38 V12 H46" fill="none" stroke="#e9a23b" stroke-width="2.4"/><path d="M46 12 V22" stroke="#4f6275" stroke-width="1.2"/><rect x="22" y="26" width="14" height="12" fill="#c5d0dc" stroke="#4f6275" stroke-dasharray="3 2"/>';
     return o + "</svg>";
   }
@@ -977,7 +976,7 @@
     if (n === 5) { var fam = FAMILIAS.filter(function (f) { return f.id === e.perfis.familia; })[0]; return (e.perfis.modo === "manual" ? "Escolhidos" : "Automático") + " · " + (fam ? fam.nome.split(" — ")[0] : "") + " · " + e.acos.perfil; }
     var val = validar(e); return val.ok ? (val.atencao.length ? val.atencao.length + " ponto(s) de atenção" : "Pronto para calcular") : "Falta: " + val.falta.length + " item(ns)";
   }
-  function s3De(g) { var V0 = V(), t = V0 && V0.TABELAS && V0.TABELAS.TAB3 && V0.TABELAS.TAB3[g]; if (t) return t.s3; var u = USOS_PADRAO.filter(function (x) { return x.g === Number(g); })[0]; return u ? u.s3 : 1; }
+  function s3De(g) { var V0 = V(), t = V0 && V0.fatorS3 ? V0.fatorS3(g) : null; return t ? t.valor : 1; }
 
   function render() {
     var v = garantir(), jan = v.querySelector(".mc-jan");
@@ -1077,13 +1076,17 @@
     /* S3 — lista com o pictograma e o valor */
     var usos = usosS3();
     h += '<section class="mc-card"><h4>Uso da edificação <span class="mc-chip">fator S3</span></h4><p class="mc-exp">A segurança exigida depende do que acontece se o galpão cair numa tempestade.</p><div class="mc-lista">' +
-      usos.map(function (u) { return '<button class="mc-li" data-mc-acao="s3" data-mc-v="' + u.g + '" aria-pressed="' + (Number(v.grupoS3) === u.g) + '" title="NBR 6123, Tabela 3: ' + esc(u.norma) + '">' + svgUso(u.g) + "<span><b>Grupo " + u.g + " — " + esc(u.curto) + "</b><span>" + esc(u.desc) + '</span></span><span class="mc-val">S3 = ' + fmt(u.s3, 2) + "</span></button>"; }).join("") + "</div></section>";
+      usos.map(function (u) { return '<button class="mc-li" data-mc-acao="s3" data-mc-v="' + u.g + '" aria-pressed="' + (Number(v.grupoS3) === u.g) + '" title="' + esc(u.norma) + '">' + svgUso(u.fig) + "<span><b>" + (u.velho ? "Edição de 1988, grupo " : "Grupo ") + u.n + " — " + esc(u.curto) + "</b><span>" + esc(u.desc) + '</span></span><span class="mc-val">S3 = ' + fmt(u.s3, 2) + "</span></button>"; }).join("") + "</div></section>";
     h += '</div><aside class="mc-vivo" data-mc-vivo="vento">' + painelVento() + "</aside></div>";
     return h;
   }
   function usosS3() {
-    var V0 = V(), T = V0 && V0.TABELAS && V0.TABELAS.TAB3;
-    return USOS_PADRAO.map(function (u) { var t = T && T[u.g]; return { g: u.g, s3: t ? t.s3 : u.s3, curto: u.curto, desc: u.desc, norma: t ? t.desc : u.desc }; });
+    var V0 = V(), T = V0 && V0.TABELAS && V0.TABELAS.TAB3_23, FIG = { 1: 1, 2: 6, 3: 2, 4: 3, 5: 5 }, at = UIC.est && UIC.est.vento.grupoS3;
+    if (!T) return USOS_PADRAO.map(function (u) { return { g: u.g, n: 3, fig: 2, s3: u.s3, curto: u.curto, desc: u.desc, norma: u.desc }; });
+    var l = [1, 2, 3, 4, 5].map(function (n) { return { g: 20230 + n, n: n, fig: FIG[n], s3: T[n].s3, curto: T[n].curto, desc: T[n].desc, norma: "NBR 6123:2023, Tabela 4" }; });
+    /* projeto salvo com o grupo de 1988: ele continua valendo e aparece marcado, para a pessoa ver e trocar */
+    var s = V0.fatorS3(at); if (s && s.edicao === "1988") l.push({ g: s.codigo, n: s.grupo, fig: s.grupo, velho: true, s3: s.valor, curto: "rever", desc: V0.avisoS3(at), norma: "NBR 6123:1988, Tabela 3" });
+    return l;
   }
   var cacheMapa = { k: null, svg: "" };
   /* o painel da direita: V0 (o porquê), a pressão (a cadeia S1·S2·S3 → q) e o mapa com a obra */
@@ -1207,7 +1210,7 @@
     h += '<section class="mc-card"><h4>' + esc(A.nome(t)) + "</h4>" + '<div class="mc-papel" style="margin:8px 0 10px">' + svgTelha(t.grupo) + "</div>";
     h += '<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><span class="mc-grande" data-mc="vao-telha">' + fmt(ti.vaoTercas, 2) + "<small>m</small></span><span class=\"mc-exp\" style=\"margin:0\">entre terças (o menor entre o vão da telha" + (ti.vm && ti.vm.vao ? " — " + fmt(ti.vm.vao, 2) + " m —" : "") + " e o limite de " + fmt(ti.limite, 2) + " m)</span></div>";
     h += '<div class="mc-cadeia">Carga na telha (serviço) = maior entre a sobrecarga <b>' + fmt(num(ti.sobrecarga.q), 2) + " kN/m²</b> (NBR 6120:2019, 6.4) e a sucção local do vento " +
-      (ti.succao ? "<b>" + fmt(Math.abs(ti.succao.p), 2) + " kN/m²</b> (" + esc(nomeZona(ti.succao.zona)) + ", S3 = 0,88 das vedações)" : "<b>—</b> (falta o local)") + " → <b>" + fmt(ti.carga, 2) + " kN/m²</b> · governa: " + (ti.governa === "vento" ? "o vento" : "a sobrecarga") + "</div>";
+      (ti.succao ? "<b>" + fmt(Math.abs(ti.succao.p), 2) + " kN/m²</b> (" + esc(nomeZona(ti.succao.zona)) + ", S3 = " + fmt(ti.vento && ti.vento.s3Vedacao, 2) + " das vedações)" : "<b>—</b> (falta o local)") + " → <b>" + fmt(ti.carga, 2) + " kN/m²</b> · governa: " + (ti.governa === "vento" ? "o vento" : "a sobrecarga") + "</div>";
     if (ti.vm && ti.vm.vao) h += '<p class="mc-exp" style="margin:8px 0 0">Tabela do fabricante: ' + esc(ti.vm.condicao) + " — " + esc(ti.vm.fonte || "") + "</p>";
     else if (ti.vm) h += '<ul class="mc-avisos" style="margin-top:8px"><li>' + esc(ti.vm.motivo) + "</li></ul>";
     if (!ti.inclOk) h += '<ul class="mc-avisos" style="margin-top:8px"><li>A telha pede inclinação mínima de ' + fmt(t.inclMin, 1) + " % e o telhado tem " + fmt(num(e.geometria.inclinacaoPct), 1) + " %." + (t.inclObs ? " " + esc(t.inclObs) : "") + "</li></ul>";

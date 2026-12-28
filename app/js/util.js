@@ -214,6 +214,13 @@
   Util.naoVazio = function (v) { return v != null && String(v).trim() !== ""; };
   Util.arr = function (v) { return Array.isArray(v) ? v : []; };
   Util.num = Util.parseNum;
+  /* ⚠ NÚMERO ESCRITO PELA MÁQUINA: atributo da tela (data-qtd="12.345") e o .value de <input type="number">, que o navegador
+     devolve sempre com ponto DECIMAL. O Util.num lê o que a PESSOA escreve, onde "12.345" é milhar: usado nesses dois casos,
+     uma parede de 12,345 m² virava 12.345 m². Quem lê texto digitado continua no Util.num. */
+  Util.numMaquina = function (v) {
+    if (typeof v === "string" && /^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i.test(v)) return Number(v);
+    return Util.parseNum(v);
+  };
 
   // ---- Normalização de texto p/ busca (remove acento, caixa baixa) ----
   Util.normalizar = function (s) {

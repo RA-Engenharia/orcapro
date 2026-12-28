@@ -906,7 +906,7 @@
       "NBR 8800": a8800,
       "NBR 8681": "Combinações últimas normais e de serviço (raras e quase permanentes), com γf e ψ das Tabelas 1 e 2 da NBR 8800 para estruturas de aço — comparados com a revisão de 2024 na " + secao("combinacoes") + ".",
       "NBR 6120": "Peso específico do aço (Tabela 1); sobrecarga de cobertura (" + t(obj(c.r.sobrecarga).referencia || "6.4") + "); instalações e forros como ações permanentes (6.4).",
-      "NBR 6123": v ? "V0 pelo mapa de isopletas da Figura 1 (o mesmo nas edições de 1988 e 2023); S1, S2, S3, coeficientes de pressão externa e interna e casos de vento pelas tabelas da " + t(v.norma || "NBR 6123") + ", citadas em cada passo da memória do vento (" + S("acoes") + ".3)."
+      "NBR 6123": v ? "V0 pelo mapa de isopletas da Figura 1 (o mesmo nas edições de 1988 e 2023); S1, S2, S3, coeficientes de pressão externa e interna e casos de vento. " + t(v.edicoes || ("Tabelas da " + (v.norma || "NBR 6123") + ".")) + " Itens e tabelas citados em cada passo da memória do vento (" + S("acoes") + ".3)."
         : "Pressões de vento informadas diretamente ao modelo (" + S("acoes") + ".3).",
       "NBR 14762": sec14762 ? "Terças e travessas: método da resistência direta (Anexo C), com as forças e os momentos críticos local, distorcional e global por faixas finitas (" + secao("dimensionamento") + ")." : "Sem aplicação: o cálculo não traz terças nem travessas.",
       "NBR 6122": "Projeto das fundações, por terceiros, com as reações da " + secao("reacoes") + "."
@@ -1091,7 +1091,7 @@
   function ventoCompleto(c, d, n) {
     var v = c.vento, h = "", info = obj(v.v0Info), mapa = obj(info.mapa), lat = num(info.lat, num(obj(c.op.obra).lat, NaN)), lon = num(info.lon, num(obj(c.op.obra).lon, NaN));
     if (v.ok === false) h += caixa("<b>O cálculo do vento terminou com erro:</b> " + arr(v.erros).map(function (e) { return t(e); }).join("; "), true);
-    h += "<p>Ação do vento calculada pela " + t(v.edicaoVigente || v.norma || "NBR 6123") + ", a partir da localização da obra e das dimensões do galpão: velocidade básica, fatores S1, S2 e S3, pressão dinâmica, coeficientes de pressão externa e interna e casos de carga. Os coeficientes são os das tabelas da norma" + (v.edicao && v.edicaoVigente && String(v.edicao) !== String(v.edicaoVigente) ? " (tabelas da " + t(v.edicao) + ", mantidas na edição de 2023)" : "") + ", citadas em cada passo.</p>";
+    h += "<p>Ação do vento calculada pela NBR 6123, a partir da localização da obra e das dimensões do galpão: velocidade básica, fatores S1, S2 e S3, pressão dinâmica, coeficientes de pressão externa e interna e casos de carga. Os coeficientes são os das tabelas da norma, citadas em cada passo. " + t(v.edicoes || ("Tabelas da " + (v.edicao || v.norma || "NBR 6123") + ".")) + "</p>";
     /* V0 */
     h += h4(n + ".1 Velocidade básica V0");
     var por = info.origem === "isopletas" ? t(mapa.texto || "", "texto do V0") : "V0 informado: " + un(num(v.v0, NaN), 1, "m/s") + (info.descricao ? " (" + t(info.descricao) + ")" : "") + "." + (fin(num(mapa.v0Adotado, NaN)) ? " O mapa de isopletas indica " + un(num(mapa.v0Adotado, NaN), 0, "m/s") + " para o local." : "");
@@ -1118,7 +1118,7 @@
       var p = obj(pd[k]), s2 = obj(p.s2Info);
       return trw([td(dirTxt(c, Number(k))), td(esc(p.classe || "—")), tn(br(num(p.dimFrontal, NaN), 2)), tn(br(num(p.z, NaN), 2)), tn(br(num(s2.b, NaN), 2)), tn(br(num(s2.p, NaN), 3)), tn(br(num(s2.Fr, NaN), 2)), tn(br(num(p.s1, NaN), 3)), tn(br(num(p.s2, NaN), 4)), tn(br(num(v.s3, NaN), 2)), tn(br(num(p.vk, NaN), 2)), tn(br(num(p.q, NaN), 4))]);
     });
-    h += d.tab("Fatores e pressão dinâmica por direção (categoria " + esc(obj(v.s2).categoria || "—") + ", grupo " + esc(obj(v.s3Info).grupo || "—") + " de S3)", ["Direção", "Classe", thn("Dim. frontal (m)"), thn("z (m)"), thn("b"), thn("p"), thn("Fr"), thn("S1"), thn("S2"), thn("S3"), thn("Vk (m/s)"), thn("q (kN/m²)")], ld,
+    h += d.tab("Fatores e pressão dinâmica por direção (categoria " + esc(obj(v.s2).categoria || "—") + ", grupo " + esc(obj(v.s3Info).grupo || "—") + " de S3 da edição de " + esc(obj(v.s3Info).edicao || "1988") + ")", ["Direção", "Classe", thn("Dim. frontal (m)"), thn("z (m)"), thn("b"), thn("p"), thn("Fr"), thn("S1"), thn("S2"), thn("S3"), thn("Vk (m/s)"), thn("q (kN/m²)")], ld,
       { nota: "Vk = V0·S1·S2·S3; q = 0,613·Vk² (N/m²). Para vedações e estrutura secundária: q = " + un(num(v.qLocal, NaN), 4, "kN/m²") + " (estrutura secundária) e " + un(num(v.qVedacao, NaN), 4, "kN/m²") + " (vedações)." });
     /* memória */
     h += h4(n + ".3 Memória de cálculo do vento");
@@ -1682,7 +1682,7 @@
     pr.push("Ações permanentes com os valores da " + S("acoes") + ".1 (telha, instalações e forro, terças, travessas e fechamentos) e acréscimo de " + br(acr * 100, 0) + NB + "% no peso próprio dos perfis principais, para chapas de ligação, parafusos e enrijecedores.");
     var sb = obj(r.sobrecarga); pr.push("Sobrecarga de cobertura conforme " + t(sb.referencia || "ABNT NBR 6120:2019, 6.4") + " (" + S("acoes") + ".2).");
     if (v) pr.push("Vento: V0 = " + un(num(v.v0, NaN), 0, "m/s") + (obj(v.v0Info).origem === "isopletas" ? " pelo mapa de isopletas, com o limite superior da faixa de precisão do mapa" : " (informado)") +
-      "; categoria de rugosidade " + esc(obj(v.s2).categoria || "—") + "; grupo " + esc(obj(v.s3Info).grupo || "—") + " do fator S3; pressão interna pelas aberturas e permeabilidade declaradas das faces (" + S("acoes") + ".3). Mudança de aberturas (portões, janelas) em relação ao declarado muda o vento e exige novo cálculo.");
+      "; categoria de rugosidade " + esc(obj(v.s2).categoria || "—") + "; grupo " + esc(obj(v.s3Info).grupo || "—") + " do fator S3 (NBR 6123:" + esc(obj(v.s3Info).edicao || "1988") + "); pressão interna pelas aberturas e permeabilidade declaradas das faces (" + S("acoes") + ".3). Mudança de aberturas (portões, janelas) em relação ao declarado muda o vento e exige novo cálculo.");
     pr.push("Análise de 2ª ordem com imperfeições geométricas (forças nocionais de " + (fin(noc) ? br(noc * 100, 1) : "—") + NB + "% das cargas gravitacionais de cálculo)" + (dl.classe && dl.classe !== "pequena" ? " e de material (rigidez reduzida a 80 %)" : "") +
       "; comprimento de flambagem igual ao comprimento destravado (K = 1). Travamento lateral das mesas pelas terças, travessas e mãos-francesas nas posições indicadas na " + secao("dimensionamento") + ".");
     pr.push("Contraventamento em X de barras redondas, que trabalham só à tração: em cada combinação, a diagonal comprimida sai do modelo.");
@@ -1755,7 +1755,7 @@
     h += h3(n + ".4", "Vento");
     var F = c.iso && c.iso.FONTE ? c.iso.FONTE : null, lv = [];
     if (F) { lv.push("<li>" + t(F.norma) + ", " + t(F.figura) + " — " + t(F.edicao) + ". " + t(F.nota) + "</li>"); lv.push("<li>Contorno do Brasil e divisas estaduais do mapa: " + t(F.contorno) + ".</li>"); lv.push('<li class="nota">' + t(F.erro) + "</li>"); }
-    if (c.vento) objs(c.vento.tabelasUsadas).forEach(function (x) { lv.push("<li>" + tv(c.vento.norma || "NBR 6123") + ", " + tv(x.tabela) + (x.fonte ? " — " + tv(x.fonte) : "") + ".</li>"); });
+    if (c.vento) objs(c.vento.tabelasUsadas).forEach(function (x) { lv.push("<li>" + tv(x.norma || c.vento.norma || "NBR 6123") + ", " + tv(x.tabela) + (x.fonte ? " — " + tv(x.fonte) : "") + ".</li>"); });
     h += lv.length ? "<ul class=\"refs\">" + lv.join("") + "</ul>" : "<p>Vento informado manualmente (sem referências do sistema).</p>";
     /* referências técnicas fora da ABNT citadas nos passos (só as que aparecem no resultado) */
     var outras = [], txtR = JSON.stringify(c.r.ligacoes || {}) + JSON.stringify(c.r.membros || {});

@@ -40,7 +40,7 @@
     { k: "g", rotulo: "Carga permanente no topo", un: "kN/m", tipo: "num", padrao: "3", grupo: "Cargas na parede (sem majorar)", ajuda: "Peso da laje ou cobertura que descarrega na parede, por metro." },
     { k: "q", rotulo: "Carga acidental no topo", un: "kN/m", tipo: "num", padrao: "2", grupo: "Cargas na parede (sem majorar)" },
     { k: "psi0", rotulo: "ψ0 da acidental", tipo: "sel", opcoes: [["0.5", "0,5 — residência"], ["0.7", "0,7 — comércio, escritório"], ["0.8", "0,8 — depósito"]], padrao: "0.5", grupo: "Cargas na parede (sem majorar)" },
-    { k: "p", rotulo: "Vento de frente na parede", un: "kN/m²", tipo: "num", padrao: "0,6", grupo: "Vento (NBR 6123)", ajuda: "Pressão já com os coeficientes de forma." },
+    { k: "p", rotulo: "Vento de frente na parede", un: "kN/m²", tipo: "num", padrao: "0,6", grupo: "Vento (NBR 6123)", ajuda: "Pressão já com os coeficientes de forma. Calcule o S3 pela NBR 6123:2023: com pessoas é 1,00 ou mais." },
     { k: "V", rotulo: "Força horizontal no plano (topo)", un: "kN", tipo: "num", padrao: "3", grupo: "Vento (NBR 6123)", ajuda: "Parcela do vento da edificação que esta parede recebe." },
     { k: "flDiv", rotulo: "Flecha do montante até H/", tipo: "num", padrao: "350", grupo: "Vento (NBR 6123)" }
   ];
