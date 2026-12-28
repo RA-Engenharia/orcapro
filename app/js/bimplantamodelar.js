@@ -760,6 +760,11 @@
         if (!comTubo) caminho([t.p1, r.p], "pm-elastico");
         if (sub === "inst") this._sugestaoPlanta(g, u);
       }
+      /* LINHA DE REFERÊNCIA e PERFIL LONGITUDINAL (28/12/2026): o que já foi riscado fica na planta até o Enter. Só o pedaço do cursor aparecia, e quem riscava 3 ou 4 pontos perdia o caminho de vista */
+      var rfC = sub === "inst" && global.BimInstUI && global.BimInstUI._ref; if (rfC && rfC.pts && rfC.pts.length) {
+        var cRf = (global.BimInstUI.cfg && global.BimInstUI.cfg.perfil && global.BimInst && global.BimInst.COR_PERFIL) || "", eRf = caminho(rfC.pts, "pm-elastico"); if (eRf && cRf) eRf.style.stroke = cRf; if (eRf) eRf.setAttribute("data-pm-ref", "1");
+        rfC.pts.forEach(function (q) { var v = el("circle", { cx: r6(q.x), cy: r6(q.z), r: r6(3 * u), "class": "pm-vert" }); if (cRf) v.style.stroke = cRf; });
+      }
       if (t && t.pts && t.pts.length && (CONTORNO[sub] || sub === "guarda")) {
         caminho(t.pts.concat(r ? [r.p] : []), "pm-elastico");
         if (CONTORNO[sub] && r && t.pts.length >= 2) caminho([r.p, t.pts[0]], "pm-fecho");

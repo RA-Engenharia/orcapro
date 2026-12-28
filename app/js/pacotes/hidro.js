@@ -10012,6 +10012,117 @@ global.HidSugestao = HidSugestao;
 if (typeof module !== "undefined" && module.exports) module.exports = HidSugestao;
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidperfil.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
+function arr(v) { return Array.isArray(v) ? v : []; }
+function txt(v) { return v == null ? "" : String(v); }
+function fin(v) { return typeof v === "number" && isFinite(v); }
+function r4(v) { return Math.round(v * 10000) / 10000; }
+function dois(n) { return (n < 10 ? "0" : "") + n; }
+var K = { tol: 0.45, passo: 0.05, minimo: 0.15, paralelo: 0.94, dobra: 0.12, casa: 0.06, ponta: 0.6 };
+var PADRAO = { dn: 100, prof: 0.4, fundo: 0.04 };
+var CAIXAS = /^caixa_(inspecao|gordura|passagem|areia)/, GRUPOS = [["esgoto"], ["pluvial"], ["ventilacao"], ["agua_fria", "agua_quente"]];
+function linha(P) { var s = [0]; for (var i = 1; i < P.length; i++) s.push(s[i - 1] + Math.sqrt(Math.pow(P[i].x - P[i - 1].x, 2) + Math.pow(P[i].z - P[i - 1].z, 2))); return { P: P, s: s, L: s[s.length - 1] }; }
+function projetar(L, p) {
+var m = null; for (var i = 1; i < L.P.length; i++) {
+var a = L.P[i - 1], b = L.P[i], dx = b.x - a.x, dz = b.z - a.z, c = Math.sqrt(dx * dx + dz * dz); if (!(c > 0)) continue;
+var t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (c * c))), qx = a.x + dx * t, qz = a.z + dz * t, d = Math.sqrt(Math.pow(p.x - qx, 2) + Math.pow(p.z - qz, 2));
+if (!m || d < m.d - 1e-9) m = { d: d, s: L.s[i - 1] + c * t, ux: dx / c, uz: dz / c, i: i };
+} return m;
+}
+function ponto(L, s) { for (var i = 1; i < L.P.length; i++) if (s <= L.s[i] + 1e-9 || i === L.P.length - 1) { var c = L.s[i] - L.s[i - 1], t = c > 0 ? Math.max(0, Math.min(1, (s - L.s[i - 1]) / c)) : 0; return { x: L.P[i - 1].x + (L.P[i].x - L.P[i - 1].x) * t, z: L.P[i - 1].z + (L.P[i].z - L.P[i - 1].z) * t }; } }
+function limpa(pontos) { var out = []; arr(pontos).forEach(function (p) { if (!p || !fin(p.x) || !fin(p.z)) return; var u = out[out.length - 1]; if (!u || Math.abs(u.x - p.x) + Math.abs(u.z - p.z) > 1e-3) out.push({ x: p.x, z: p.z }); }); return out; }
+function juntoDoCaminho(L, t) {
+if (!t.p1 || !t.p2) return null; var dx = t.p2.x - t.p1.x, dz = t.p2.z - t.p1.z, c = Math.sqrt(dx * dx + dz * dz); if (c < K.minimo || Math.abs(t.p2.y - t.p1.y) > c) return null;
+var n = Math.max(2, Math.ceil(c / K.passo)), at = null, bom = null, sinal = 0; for (var i = 0; i <= n; i++) {
+var f = i / n, q = projetar(L, { x: t.p1.x + dx * f, z: t.p1.z + dz * f }), cs = q ? (dx * q.ux + dz * q.uz) / c : 0, ok = q && q.d <= K.tol && Math.abs(cs) >= K.paralelo;
+if (ok) { if (!at) at = { f0: f, sA: q.s, soma: 0, n: 0 }; at.f1 = f; at.sB = q.s; at.soma += q.d; at.n++; sinal += cs; }
+if ((!ok || i === n) && at) { if (!bom || at.f1 - at.f0 > bom.f1 - bom.f0) bom = at; at = null; }
+}
+if (!bom || Math.abs(bom.sB - bom.sA) < K.minimo) return null; var Y = function (f) { return t.p1.y + (t.p2.y - t.p1.y) * f; };
+return bom.sA <= bom.sB ? { s0: bom.sA, s1: bom.sB, y0: Y(bom.f0), y1: Y(bom.f1), f0: bom.f0, f1: bom.f1, d: bom.soma / bom.n, dir: 1, t: t } : { s0: bom.sB, s1: bom.sA, y0: Y(bom.f1), y1: Y(bom.f0), f0: bom.f0, f1: bom.f1, d: bom.soma / bom.n, dir: -1, t: t };
+}
+function tubosDoCaminho(L, trs) {
+for (var g = 0; g < GRUPOS.length; g++) {
+var c = trs.filter(function (t) { return GRUPOS[g].indexOf(t.sistema) >= 0; }).map(function (t) { return juntoDoCaminho(L, t); }).filter(Boolean); if (!c.length) continue;
+c.sort(function (p, q) { return Math.abs(p.d - q.d) > K.casa ? p.d - q.d : (q.s1 - q.s0) - (p.s1 - p.s0); }); var out = [];
+c.forEach(function (q) { if (!out.some(function (u) { return Math.min(u.s1, q.s1) - Math.max(u.s0, q.s0) > K.dobra; })) out.push(q); });
+return out.sort(function (p, q) { return p.s0 - q.s0; });
+} return [];
+}
+function eixoReal(tubos) {
+var out = [], S = 0, novos = tubos.map(function (q) {
+var ss = [], dx = q.t.p2.x - q.t.p1.x, dz = q.t.p2.z - q.t.p1.z, c = Math.sqrt(dx * dx + dz * dz), a = q.f0 * c <= K.ponta ? 0 : q.f0, b = (1 - q.f1) * c <= K.ponta ? 1 : q.f1, A = { x: q.t.p1.x + dx * a, z: q.t.p1.z + dz * a }, B = { x: q.t.p1.x + dx * b, z: q.t.p1.z + dz * b };
+[q.dir > 0 ? A : B, q.dir > 0 ? B : A].forEach(function (p) { var u = out[out.length - 1]; var h = u ? Math.sqrt(Math.pow(u.x - p.x, 2) + Math.pow(u.z - p.z, 2)) : 0; if (!u || h > 1e-3) { S += h; out.push(p); } ss.push(S); });
+var ya = q.t.p1.y + (q.t.p2.y - q.t.p1.y) * a, yb = q.t.p1.y + (q.t.p2.y - q.t.p1.y) * b; return { s0: ss[0], s1: ss[1], y0: q.dir > 0 ? ya : yb, y1: q.dir > 0 ? yb : ya, d: q.d, dir: q.dir, t: q.t };
+});
+return out.length > 1 ? { P: out, tubos: novos } : null;
+}
+function minimoDe(dn, sis) { var B = dep("BimInst", "./biminst.js"), v = null; try { v = B && B.declMinDn ? B.declMinDn(sis || "esgoto", dn) : null; } catch (e) { v = null; } return fin(v) ? v : null; }
+function espacoMax() { return 25; }
+function montar(estado, ix, pf) {
+var P = limpa(pf && pf.pontos); if (P.length < 2) return null; var L = linha(P); if (!(L.L >= K.minimo)) return null;
+var ins = (estado && estado.instalacoes) || {}, tubos = tubosDoCaminho(L, arr(ins.trechos)); if (!tubos.length) return propor(P, pf);
+var queda = 0, dir = 0; tubos.forEach(function (q) { queda += q.y0 - q.y1; dir += q.dir * (q.s1 - q.s0); });
+if (tubos[0].t.sistema !== "agua_fria" && tubos[0].t.sistema !== "agua_quente" && (Math.abs(queda) > 1e-3 ? queda < 0 : dir < 0)) { P.reverse(); L = linha(P); tubos = tubosDoCaminho(L, arr(ins.trechos)); }
+var eixo = eixoReal(tubos); if (eixo) { P = eixo.P; L = linha(P); tubos = eixo.tubos; }
+var sis = tubos[0].t.sistema, caixas = arr(ins.pecas).filter(function (p) { return CAIXAS.test(txt(p.peca)); }).map(function (p) { var q = projetar(L, p), pr = fin(p.prof) ? p.prof : null; return { id: p.id, peca: p.peca, nome: txt(p.nome) || txt(p.id), x: p.x, z: p.z, s: q.s, d: q.d, tampa: p.y, prof: pr, fundo: pr == null ? null : p.y - pr }; })
+.filter(function (q) { return q.d <= K.tol; }).sort(function (a, b) { return a.s - b.s; });
+tubos.forEach(function (q) { caixas.forEach(function (cx) { ["s0", "s1"].forEach(function (k) { if (Math.abs(q[k] - cx.s) < K.tol) q[k] = cx.s; }); }); });
+var trechos = tubos.filter(function (q) { return q.s1 - q.s0 > K.casa; }).map(function (q) {
+var inf = (ix && ix[sis] && ix[sis][q.t.id]) || {}, c = q.s1 - q.s0, grav = /esgoto|pluvial/.test(sis), dc = fin(inf.declividade_pct) ? inf.declividade_pct : grav ? (q.y0 - q.y1) / c * 100 : null, dn = inf.dn != null ? inf.dn : q.t.dn, dm = fin(inf.declividadeMin_pct) ? inf.declividadeMin_pct : grav ? minimoDe(dn, sis) : null;
+return { id: q.t.id, sistema: sis, sit: !grav ? "ok" : !fin(dc) || !fin(dm) ? "pendente" : dc < dm - 0.005 ? "abaixo" : "ok", dn: dn, decl_pct: dc, declMin_pct: dm, comp_m: c, yMont: q.y0, yJus: q.y1, s0: q.s0, s1: q.s1, saida: false, p1: ponto(L, q.s0), p2: ponto(L, q.s1) };
+});
+if (!trechos.length) return null; var ult = trechos[trechos.length - 1], ter = caixas.length ? null : fin(pf.terreno) ? pf.terreno : 0;
+var s0 = Math.min.apply(null, trechos.map(function (t) { return t.s0; }).concat(caixas.map(function (q) { return q.s; })));
+trechos.forEach(function (t) { t.s0 -= s0; t.s1 -= s0; }); caixas.forEach(function (q) { q.s -= s0; });
+trechos.forEach(function (t, i) { t.nome = "T" + (i + 1); });
+var fim = Math.max(ult.s1, caixas.length ? caixas[caixas.length - 1].s : 0), pU = ult.p2;
+return ficha(pf, { caixas: caixas, trechos: trechos, vertices: P.map(function (p, i) { return { x: p.x, z: p.z, s: L.s[i] - s0 }; }), comprimento_m: fim, terreno: ter, sistema: sis, ligacao: { x: pU.x, z: pU.z, y: ult.yJus, s: ult.s1, livre: true, dn: ult.dn, cotaPublica: null } });
+}
+function ficha(pf, R) { R.id = pf.id; R.nome = txt(pf.nome) || "PERFIL"; R.manual = true; return R; }
+function propor(P, pf) {
+var L = linha(P), dn = fin(pf.dn) ? pf.dn : PADRAO.dn, dm = minimoDe(dn, "esgoto"), i = fin(pf.decl) ? pf.decl : dm, ter = fin(pf.terreno) ? pf.terreno : 0, prof = fin(pf.prof) ? pf.prof : PADRAO.prof; if (!fin(i)) return null;
+var ss = [0]; for (var k = 1; k < L.s.length; k++) { var a = L.s[k - 1], c = L.s[k] - a, n = Math.ceil(c / espacoMax() - 1e-9); for (var j = 1; j <= n; j++) ss.push(a + c * j / n); }
+function eixo(s) { return ter - prof + PADRAO.fundo + dn / 2000 - i / 100 * s; }
+var caixas = ss.map(function (s, k2) { var p = ponto(L, s), pr = r4(prof + i / 100 * s); return { id: pf.id + "-ci" + (k2 + 1), peca: "caixa_inspecao", nome: "CI-" + dois(k2 + 1), x: p.x, z: p.z, s: s, tampa: ter, prof: pr, fundo: ter - pr }; }), trechos = [];
+for (k = 1; k < ss.length; k++) trechos.push({ id: pf.id + "-c" + k, nome: "T" + k, sistema: "esgoto", sit: fin(dm) ? (i < dm - 0.005 ? "abaixo" : "ok") : "pendente", dn: dn, decl_pct: i, declMin_pct: dm, comp_m: ss[k] - ss[k - 1], yMont: eixo(ss[k - 1]), yJus: eixo(ss[k]), s0: ss[k - 1], s1: ss[k], saida: false, p1: ponto(L, ss[k - 1]), p2: ponto(L, ss[k]) });
+var u = trechos[trechos.length - 1];
+return ficha(pf, { proposta: true, caixas: caixas, trechos: trechos, vertices: P.map(function (p, i2) { return { x: p.x, z: p.z, s: L.s[i2] }; }), comprimento_m: L.L, terreno: ter, sistema: "esgoto", ligacao: { x: u.p2.x, z: u.p2.z, y: u.yJus, s: u.s1, livre: true, dn: dn, cotaPublica: null } });
+}
+function redeDaProposta(rede, R) {
+var o = {}, k; for (k in rede || {}) o[k] = rede[k];
+o.trechos = arr(o.trechos).concat(R.trechos.map(function (t) { return { id: t.id, sistema: "esgoto", material: "pvc_esgoto", dn: t.dn, p1: { x: t.p1.x, y: t.yMont, z: t.p1.z }, p2: { x: t.p2.x, y: t.yJus, z: t.p2.z } }; }));
+o.pecas = arr(o.pecas).concat(R.caixas.map(function (q) { return { id: q.id, peca: "caixa_inspecao", sistema: "esgoto", x: q.x, y: q.tampa, z: q.z, prof: q.prof, nome: q.nome, tipoCaixa: q.prof <= 1 ? "tigre" : "alvenaria", rotY: 0 }; }));
+o.ligacoes = arr(o.ligacoes).slice(); R.caixas.forEach(function (q) { R.trechos.forEach(function (t) { [[t.p1, t.yMont, t.s0], [t.p2, t.yJus, t.s1]].forEach(function (e) { if (Math.abs(e[2] - q.s) < 1e-6) o.ligacoes.push({ tipo: "peca", alvo: q.id, trecho: t.id, x: e[0].x, y: e[1], z: e[0].z }); }); }); });
+return o;
+}
+function partes(R, maxM) {
+if (!R || !(maxM > 0) || R.comprimento_m <= maxM || R.trechos.length < 2) return [R];
+var grupos = [], g = null; R.trechos.forEach(function (t) { if (!g || t.s1 - g[0].s0 > maxM + 1e-6) { g = []; grupos.push(g); } g.push(t); }); if (grupos.length < 2) return [R];
+return grupos.map(function (ts, k) {
+var a = ts[0].s0, b = ts[ts.length - 1].s1, o = {}, c; for (c in R) o[c] = R[c]; function desl(q, novo) { var z = {}, j; for (j in q) z[j] = q[j]; for (j in novo) z[j] = novo[j]; return z; }
+o.parte = { k: k + 1, n: grupos.length }; o.sIni = a; o.comprimento_m = b - a; o.trechos = ts.map(function (t) { return desl(t, { s0: t.s0 - a, s1: t.s1 - a }); });
+o.caixas = R.caixas.filter(function (q) { return q.s >= a - K.casa && q.s <= b + K.casa; }).map(function (q) { return desl(q, { s: q.s - a }); });
+o.vertices = [{ x: ts[0].p1.x, z: ts[0].p1.z, s: 0 }].concat(R.vertices.filter(function (v) { return v.s > a + 1e-3 && v.s < b - 1e-3; }).map(function (v) { return { x: v.x, z: v.z, s: v.s - a }; }), [{ x: ts[ts.length - 1].p2.x, z: ts[ts.length - 1].p2.z, s: b - a }]);
+var u = ts[ts.length - 1]; o.ligacao = { x: u.p2.x, z: u.p2.z, y: u.yJus, s: b - a, livre: true, dn: u.dn, cotaPublica: null }; return o;
+});
+}
+function linhas(estado) { return arr(estado && estado.instalacoes && estado.instalacoes.referencias).filter(function (r) { return !!(r && r.perfil); }).map(function (r) { var o = { id: r.id, nome: r.nome, pontos: arr(r.pts).map(function (p) { return { x: p.x, z: p.z }; }) }; for (var k in r.perfil) o[k] = r.perfil[k]; return o; }); }
+function proximoNome(estado) { var usados = {}, n = 1; linhas(estado).forEach(function (l) { usados[l.nome] = 1; }); while (usados["PERFIL " + n]) n++; return "PERFIL " + n; }
+function todos(estado, ix) { return linhas(estado).map(function (p) { return montar(estado, ix, p); }).filter(Boolean); }
+function resumo(R) {
+if (!R) return "O caminho é curto demais para um perfil."; var c = R.comprimento_m.toFixed(2).replace(".", ","), abaixo = R.trechos.filter(function (t) { return t.sit === "abaixo"; }).length;
+return R.nome + ": " + c + " m, " + R.trechos.length + " trecho(s), " + R.caixas.length + " caixa(s)" + (R.proposta ? ". Não há tubo nesse caminho: a folha sai como PROPOSTA, com DN " + R.trechos[0].dn + " e caimento de " + R.trechos[0].decl_pct.toFixed(1).replace(".", ",") + " %" : " do projeto") + (abaixo ? "; " + abaixo + " trecho(s) com caimento abaixo do mínimo" : "") + ".";
+}
+var HidPerfil = { VERSAO: 1, K: K, PADRAO: PADRAO, montar: montar, todos: todos, partes: partes, linhas: linhas, proximoNome: proximoNome, minimoDe: minimoDe, resumo: resumo, redeDaProposta: redeDaProposta, _int: { linha: linha, projetar: projetar, juntoDoCaminho: juntoDoCaminho } };
+global.HidPerfil = HidPerfil;
+if (typeof module !== "undefined" && module.exports) module.exports = HidPerfil;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/hidlinharef.js ==== */
 try {
 (function (global) {
@@ -10028,7 +10139,7 @@ var FAIXA_ACIMA = 3.4;
 function refsDoPavimento(estado, base) {
 var b = num(base, 0), out = [];
 arr(estado && estado.instalacoes && estado.instalacoes.referencias).forEach(function (r) {
-var ps = arr(r && r.pts); if (ps.length < 2) return;
+var ps = arr(r && r.pts); if (ps.length < 2 || r.perfil) return;
 var lo = Infinity, hi = -Infinity; ps.forEach(function (q) { lo = Math.min(lo, q.y); hi = Math.max(hi, q.y); });
 if (lo >= b - FAIXA_ABAIXO && hi <= b + FAIXA_ACIMA) out.push(r);
 });
@@ -39084,10 +39195,10 @@ return { escala: "SEM ESCALA" };
 }
 var CAB_CAIXAS = ["CAIXA", "DIST. (m)", "COTA TAMPA (m)", "PROF. (m)", "COTA FUNDO (m)"];
 var CAB_TRECHOS = ["TRECHO", "DN", "i (%)", "i min (%)", "L (m)", "COTA MONT. EIXO (m)", "COTA JUS. EIXO (m)"];
-function linhasCaixas(R, numerado) { return R.caixas.map(function (cx, i) { return [numerado ? (i + 1) + " - " + cx.nome : cx.nome, br(cx.s, K.casas.comp_m), br(cx.tampa, K.casas.cota_m), br(cx.prof, K.casas.cota_m), fin(cx.fundo) ? br(cx.fundo, K.casas.cota_m) : "a definir"]; }); }
+function linhasCaixas(R, numerado) { return R.caixas.map(function (cx, i) { return [numerado ? (i + 1) + " - " + cx.nome : cx.nome, br(cx.s + (R.sIni || 0), K.casas.comp_m), br(cx.tampa, K.casas.cota_m), br(cx.prof, K.casas.cota_m), fin(cx.fundo) ? br(cx.fundo, K.casas.cota_m) : "a definir"]; }); }
 function linhasTrechos(R) {
 return R.trechos.map(function (t) {
-var l = [t.id.replace(/^.*-/, ""), txt(t.dn), fin(t.decl_pct) ? br(t.decl_pct, K.casas.decl_pct) : "PENDENTE", fin(t.declMin_pct) ? br(t.declMin_pct, K.casas.decl_pct) : "PENDENTE", br(t.comp_m, K.casas.comp_m), br(t.yMont, K.casas.cota_m), br(t.yJus, K.casas.cota_m)];
+var l = [txt(t.nome) || t.id.replace(/^.*-/, ""), txt(t.dn), fin(t.decl_pct) ? br(t.decl_pct, K.casas.decl_pct) : "PENDENTE", fin(t.declMin_pct) ? br(t.declMin_pct, K.casas.decl_pct) : "PENDENTE", br(t.comp_m, K.casas.comp_m), br(t.yMont, K.casas.cota_m), br(t.yJus, K.casas.cota_m)];
 l.sit = t.sit; return l;
 });
 }
@@ -39125,11 +39236,12 @@ pg.forEach(function (q) { q.n = pg.length; });
 return pg;
 }
 function linhasNota(R, a, api) {
-return [notaLigacao(R), NOTA_RECOBRIMENTO].reduce(function (o, t) { return o.concat(api.quebrar ? api.quebrar(t, K.letra * K.nota.k, a.w - 8) : [t]); }, []);
+return (R.manual ? (R.proposta ? [NOTA_PROPOSTA, NOTA_RECOBRIMENTO] : R.sistema === "esgoto" || R.sistema === "pluvial" ? [NOTA_RECOBRIMENTO] : []) : [notaLigacao(R), NOTA_RECOBRIMENTO]).reduce(function (o, t) { return o.concat(api.quebrar ? api.quebrar(t, K.letra * K.nota.k, a.w - 8) : [t]); }, []);
 }
 function escreverNota(D, a, L) { L.nota.forEach(function (ln, i) { D.texto(a.x + 4, L.yNota + (i + 1) * K.letra * K.nota.k * K.nota.linha - K.letra * K.nota.k * (K.nota.linha - 1), ln, K.letra * K.nota.k, { cor: K.vermelho, attr: ' data-analista="nota"' }); }); }
 function quadrosRede(D, c, api, L, x, y, pg, a) {
 var h = K.letra, lC = linhasCaixas(c.redeExt, L.numerado).slice(pg.ini, pg.fim), lT = linhasTrechos(c.redeExt).slice(pg.ini, pg.fim), ap = { larg: api.larg, h: h };
+if (!R0(c).caixas.length) { if (lT.length) tabela(D, x, y, CAB_TRECHOS, lT, ap, { dir: function (i) { return i > 0; }, vermelho: vermelhoTrecho }); return; }
 var tC = lC.length ? tabela(D, x, y, CAB_CAIXAS, lC, ap, { dir: function (i) { return i > 0; } }) : { y: y, w: 0 };
 if (L.empilha) { if (lT.length) tabela(D, x, tC.y + h * 1.2, CAB_TRECHOS, lT, ap, { dir: function (i) { return i > 0; }, vermelho: vermelhoTrecho }); }
 else if (lT.length) tabela(D, x + tC.w + h * 3, y, CAB_TRECHOS, lT, ap, { dir: function (i) { return i > 0; }, vermelho: vermelhoTrecho });
@@ -39144,37 +39256,42 @@ return "Premissa: rede pública com geratriz inferior na cota " + f(lg.cotaPubli
 }
 return "Premissa adotada: a rede pública recebe o ramal predial abaixo da cota " + f(g) + " m (geratriz inferior da saída do coletor), descontada a declividade do ramal até ela. Cota e ponto reais não constam do modelo - confirmar com a concessionária antes da execução.";
 }
+var NOTA_PROPOSTA = "PROPOSTA: não há tubo do projeto neste caminho. DN, caimento e profundidade são os escolhidos no perfil; nada foi lançado no modelo nem no quadro de materiais.";
 var NOTA_RECOBRIMENTO = "Recobrimento mínimo do tubo enterrado (NBR 17015:2023, Tabela B.4): 0,80 m sob passeio; 1,00 m sob via pavimentada; 1,20 m sob via de terra. Dentro do lote a NBR 8160 não fixa valor: seguir o fabricante do tubo.";
+function R0(c) { return c.redeExt; }
+function alturasSemCaixa(R) { return R.trechos.map(function (t) { return Math.max(0, num0(R.terreno) - Math.min(t.yMont, t.yJus) + t.dn / 2000); }); }
+function num0(v) { return fin(v) ? v : 0; }
+function estacasDoPerfil(R) { var v = R.caixas.map(function (q) { return q.s; }).concat(R.trechos.reduce(function (o, t) { return o.concat([t.s0, t.s1]); }, [])).sort(function (p, q) { return p - q; }), o = []; v.forEach(function (s) { if (!o.length || s - o[o.length - 1] > 0.05) o.push(s); }); return o; }
 function redeExternaReal(c, api, L, a, pg) {
-var DR = api.detReal, R = c.redeExt, D = c.D, h = K.letra, X = DR && DR.REX, i, eP = null, eV = null, pl = null, pf = null; if (!X || !api.ferr || !fin(R.comprimento_m) || !R.caixas.length || R.caixas.some(function (q) { return !fin(q.fundo); })) return null;
+var DR = api.detReal, R = c.redeExt, D = c.D, h = K.letra, X = DR && DR.REX, i, eP = null, eV = null, pl = null, pf = null; if (!X || !api.ferr || !fin(R.comprimento_m) || !(R.caixas.length || R.manual) || R.caixas.some(function (q) { return !fin(q.fundo); })) return null;
 if (pg.n > 1 || L.numerado) return null;
 var H = api.ferr(c), xs = [], zs = []; R.vertices.forEach(function (v) { xs.push(v.x); zs.push(v.z); });
 var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), z0 = Math.min.apply(null, zs), z1 = Math.max.apply(null, zs), mR = 30;
 var ctx = DR.paredesDaRede(c, R, H); if (ctx.b) { x0 = Math.min(x0, ctx.b[0]); z0 = Math.min(z0, ctx.b[1]); x1 = Math.max(x1, ctx.b[2]); z1 = Math.max(z1, ctx.b[3]); }
-var fundo = Math.max.apply(null, R.caixas.map(function (q) { return q.tampa - q.fundo; }));
-for (i = 0; i < X.perfil.length && !eV; i++) if ((R.comprimento_m + 1.1) * 1000 / X.perfil[i] <= a.w - 34) eV = X.perfil[i];
+var fundo = Math.max.apply(null, R.caixas.map(function (q) { return q.tampa - q.fundo; }).concat(R.manual ? alturasSemCaixa(R) : []));
+for (i = 0; i < X.perfil.length && !eV; i++) if ((R.manual || X.perfil[i] <= X.redePerfil) && (R.comprimento_m + 1.1) * 1000 / X.perfil[i] <= a.w - 34) eV = X.perfil[i];
 if (!eV) return null;
 var kv = 1000 / eV, hPf = 14 + 13 + (fundo + 0.25) * kv + 30, yQ = L.yQ, yPf = yQ - hPf, hPl = yPf - (a.y + 15);
 var hQ = L.yNota - h * K.nota.folga - yQ, nQ = (Math.max(R.caixas.length, R.trechos.length) + 1) * L.rowH, sobra = hQ - nQ * (L.empilha ? 2 : 1) - 6; if (sobra > 0) { yQ += sobra; yPf += sobra; hPl += sobra; }
-for (i = 0; i < X.escalas.length && !eP; i++) if ((x1 - x0) * 1000 / X.escalas[i] + 2 * mR + 20 <= a.w && (z1 - z0) * 1000 / X.escalas[i] + 2 * mR <= hPl) eP = X.escalas[i];
+for (i = 0; i < X.escalas.length && !eP; i++) if ((R.manual || X.escalas[i] <= X.redePlanta) && (x1 - x0) * 1000 / X.escalas[i] + 2 * mR + 20 <= a.w && (z1 - z0) * 1000 / X.escalas[i] + 2 * mR <= hPl) eP = X.escalas[i];
 if (!eP) return null;
 var kp = 1000 / eP;
 try { pl = DR.plantaRede(c, R, H, kp, ctx); pf = DR.perfilRede(c, R, H, kv); } catch (e) { pl = pf = null; } if (!pl || !pf) return null;
-c.AP.tituloVista(D, a.x + 4, a.y + 2, "PLANTA DA REDE EXTERNA DE ESGOTO", "1 : " + eP);
+c.AP.tituloVista(D, a.x + 4, a.y + 2, R.manual ? "PLANTA DO CAMINHO - " + txt(R.nome).toUpperCase() : "PLANTA DA REDE EXTERNA DE ESGOTO", "1 : " + eP);
 var oX = a.x + (a.w - (x1 - x0) * kp) / 2 - x0 * kp, oY = a.y + 15 + (hPl - (z1 - z0) * kp) / 2 - z0 * kp; pl.desenhar(D, oX, oY);
 var its = [], vx = oX + pl.J.u0 * kp, vy = oY + pl.J.v0 * kp;
 R.trechos.forEach(function (t) {
 var A = [oX + t.p1.x * kp, oY + t.p1.z * kp], B = [oX + t.p2.x * kp, oY + t.p2.z * kp], dx = B[0] - A[0], dy = B[1] - A[1], Lg = Math.sqrt(dx * dx + dy * dy) || 1;
 if (Lg > 26 && t.dn * kp / 1000 >= 1.8) DR.setaTubo(D, A[0] + dx * 0.64, A[1] + dy * 0.64, dx / Lg, dy / Lg, 9);
 var iT = t.sit === "abaixo" ? "i " + br(t.decl_pct, K.casas.decl_pct) + " % (mín. " + br(t.declMin_pct, K.casas.decl_pct) + " %: corrigir)" : t.sit === "pendente" ? "i PENDENTE" : "i = " + br(t.decl_pct, 1) + " %";
-if (t.sit !== "ok") c.avisos.push("Rede externa " + (txt(R.nome) || txt(R.id)) + ", trecho " + t.id.replace(/^.*-/, "") + (t.sit === "abaixo" ? ": declividade de " + br(t.decl_pct, K.casas.decl_pct) + " % abaixo do mínimo de " + br(t.declMin_pct, K.casas.decl_pct) + " % do resultado - corrigir o desnível." : ": declividade não verificada (nula ou sem mínimo no resultado) - PENDENTE."));
+if (t.sit !== "ok") c.avisos.push((R.manual ? "Perfil " : "Rede externa ") + (txt(R.nome) || txt(R.id)) + ", trecho " + (txt(t.nome) || t.id.replace(/^.*-/, "")) + (t.sit === "abaixo" ? ": declividade de " + br(t.decl_pct, K.casas.decl_pct) + " % abaixo do mínimo de " + br(t.declMin_pct, K.casas.decl_pct) + " % do resultado - corrigir o desnível." : ": declividade não verificada (nula ou sem mínimo no resultado) - PENDENTE."));
 its.push({ p: [A[0] + dx * 0.42, A[1] + dy * 0.42], linhas: ["DN " + txt(t.dn) + "  " + iT, "L = " + br(t.comp_m, K.casas.comp_m) + " m"], rMin: 5, cor: t.sit === "ok" ? undefined : K.vermelho });
 });
 R.caixas.forEach(function (q) { its.push({ p: [oX + q.x * kp, oY + q.z * kp], linhas: [q.nome, "tampa " + br(q.tampa, K.casas.cota_m), "fundo " + br(q.fundo, K.casas.cota_m)], rMin: 7 }); });
-its.push({ p: [oX + R.ligacao.x * kp, oY + R.ligacao.z * kp], linhas: ["LIGAÇÃO NA REDE DA", "CONCESSIONÁRIA"], rMin: 6 });
+if (!R.manual) its.push({ p: [oX + R.ligacao.x * kp, oY + R.ligacao.z * kp], linhas: ["LIGAÇÃO NA REDE DA", "CONCESSIONÁRIA"], rMin: 6 });
 var falta = DR.rotula(D, its, { h: h, larg: api.larg, v: pl.v, x: vx, y: vy, area: [a.x + 3, a.y + 15, a.x + a.w - 3, a.y + 15 + hPl], obst: ctx.paredes.map(function (w) { var X1 = w.pts.map(function (p) { return oX + p[0] * kp; }), Z1 = w.pts.map(function (p) { return oY + p[1] * kp; }); return [Math.min.apply(null, X1), Math.min.apply(null, Z1), Math.max.apply(null, X1), Math.max.apply(null, Z1)]; }), rMax: 44, pDuas: 0 });
 if (falta.length) c.avisos.push("Planta da rede externa: sem lugar para " + falta.map(function (f) { return f.linhas[0]; }).join(", ") + ".");
-c.AP.tituloVista(D, a.x + 4, yPf, "PERFIL LONGITUDINAL", "1 : " + eV + " (horizontal e vertical)");
+c.AP.tituloVista(D, a.x + 4, yPf, "PERFIL LONGITUDINAL" + (R.proposta ? " - PROPOSTA" : ""), "1 : " + eV + " (horizontal e vertical)");
 var xP = a.x + Math.max(4, (a.w - 34 - pf.w) / 2), yT = yPf + 14 + 13, xm = function (s) { return xP + (s - pf.u0) * kv; }, ym = function (y) { return yT + (pf.yT - y) * kv; }, yB = yT + pf.h;
 pf.desenhar(D, xP, yT);
 R.caixas.forEach(function (q) { D.texto(xm(q.s), ym(q.tampa) - 2.4 - h * 1.35, q.nome, h * 1.1, { al: "C", peso: 0.2, attr: ' data-analista="perfil"' }); D.texto(xm(q.s), ym(q.tampa) - 2, "prof. " + br(q.tampa - q.fundo, K.casas.cota_m) + " m", h, { al: "C", attr: ' data-analista="perfil"' }); });
@@ -39183,16 +39300,17 @@ var x = (xm(t.s0) + xm(t.s1)) / 2, larg = (t.s1 - t.s0) * kv, s = "DN " + txt(t.
 if (api.larg(s, h) + 1.6 < larg) D.texto(x, yB + 6 + h * 1.35, s, h, { al: "C", cor: t.sit === "ok" ? undefined : K.vermelho, attr: ' data-analista="perfil"' });
 if (larg > 26) DR.setaTubo(D, x, ym((t.yMont + t.yJus) / 2), 1, 0, 9);
 });
-D.texto(xP + pf.w + 2, ym(R.ligacao.y) + 0.9, "para a rede pública", h, { attr: ' data-analista="perfil"' });
-var ss = R.caixas.map(function (q) { return q.s; }); if (R.ligacao.s - ss[ss.length - 1] > 0.05) ss.push(R.ligacao.s);
+if (!R.manual) D.texto(xP + pf.w + 2, ym(R.ligacao.y) + 0.9, "para a rede pública", h, { attr: ' data-analista="perfil"' });
+var ss = R.caixas.map(function (q) { return q.s; }); if (R.manual) ss = estacasDoPerfil(R); else if (R.ligacao.s - ss[ss.length - 1] > 0.05) ss.push(R.ligacao.s);
 var ts = []; for (i = 1; i < ss.length; i++) ts.push(br(ss[i] - ss[i - 1], K.casas.comp_m)); if (ts.length) DR.cotasH(D, ss.map(xm), yB + 6, ts, h, yB + 0.8);
 quadrosRede(D, c, api, L, a.x + 4, yQ, pg, a); escreverNota(D, a, L);
 return { escala: "1:" + eP + (eP === eV ? "" : " / 1:" + eV) };
 }
 function folhaRedeExterna(c, api) {
 var D = c.D, a = c.geo.area, R = c.redeExt, h = K.letra, pg = c.redePag || { k: 0, n: 1, ini: 0, fim: 1e9 }, L = layoutRede(R, a, api.titulo, api), P = L.P;
+if (R.proposta) { var HPf = api.perfil && api.perfil(), c0 = c; if (HPf) { c = {}; for (var kc in c0) c[kc] = c0[kc]; c.rede = HPf.redeDaProposta(c0.rede, R); } }
 if (pg.k > 0) {
-c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "Continuação dos quadros da rede externa - cotas em m");
+c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "Continuação dos quadros - cotas em m");
 quadrosRede(D, c, api, L, a.x + 4, L.yTop + h * 1.2, pg, a);
 escreverNota(D, a, L);
 return { escala: "SEM ESCALA" };
@@ -39211,15 +39329,15 @@ var prim = { linhas: [], simbolos: [], textos: [], trechos: [] }, pend = [], seg
 [["faixa-perfil", a.x, yTop + hPlano, a.x + a.w, a.y + a.h], ["faixa-titulo", a.x, a.y, a.x + a.w, yTop], ["faixa-esq", a.x - 400, a.y - 50, a.x, a.y + a.h + 50], ["faixa-dir", a.x + a.w, a.y - 50, a.x + a.w + 400, a.y + a.h + 50]].forEach(function (q) {
 prim.simbolos.push({ tipo: "obst", x: q[1], y: q[2], r: 0, camada: "HID-SIMBOLO", box: [q[1], q[2], q[3], q[4]], id: q[0] + "-" + R.id, desenhado: true });
 });
-D.texto(a.x + 4, yTop + h * 0.9, "PLANTA DA REDE EXTERNA", h * 1.1, { peso: 0.2 });
+D.texto(a.x + 4, yTop + h * 0.9, R.manual ? "PLANTA DO CAMINHO" : "PLANTA DA REDE EXTERNA", h * 1.1, { peso: 0.2 });
 R.trechos.forEach(function (t) {
 var A = [PX(t.p1.x), PZ(t.p1.z)], B = [PX(t.p2.x), PZ(t.p2.z)];
 prim.linhas.push({ x1: A[0], y1: A[1], x2: B[0], y2: B[1], camada: "HID-ES-TUBO", tipo: "tubo", trecho: t.id }); seg.push([A[0], A[1], B[0], B[1]]);
 var m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], dx = B[0] - A[0], dy = B[1] - A[1], Lg = Math.sqrt(dx * dx + dy * dy);
 if (Lg > P.setaTam * 2) { var ux = dx / Lg, uy = dy / Lg; prim.simbolos.push({ tipo: "seta", x: m[0], y: m[1], r: 0, camada: "HID-SIMBOLO", pts: [[m[0] + ux * P.setaTam, m[1] + uy * P.setaTam], [m[0] - ux * 0.5 - uy * 0.7, m[1] - uy * 0.5 + ux * 0.7], [m[0] - ux * 0.5 + uy * 0.7, m[1] - uy * 0.5 - ux * 0.7]], box: [m[0] - 1, m[1] - 1, m[0] + 1, m[1] + 1], id: "seta-" + t.id, desenhado: true }); }
 var iTxt = t.sit === "abaixo" ? "i " + br(t.decl_pct, K.casas.decl_pct) + " % (mín. " + br(t.declMin_pct, K.casas.decl_pct) + " %: corrigir)" : (t.sit === "pendente" ? "i PENDENTE" : "i " + br(t.decl_pct, K.casas.decl_pct) + " %");
-if (t.sit === "abaixo") c.avisos.push("Rede externa " + (txt(R.nome) || txt(R.id)) + ", trecho " + t.id.replace(/^.*-/, "") + ": declividade de " + br(t.decl_pct, K.casas.decl_pct) + " % abaixo do mínimo de " + br(t.declMin_pct, K.casas.decl_pct) + " % do resultado - corrigir o desnível.");
-if (t.sit === "pendente") c.avisos.push("Rede externa " + (txt(R.nome) || txt(R.id)) + ", trecho " + t.id.replace(/^.*-/, "") + ": declividade não verificada (nula ou sem mínimo no resultado) - PENDENTE.");
+if (t.sit === "abaixo") c.avisos.push((R.manual ? "Perfil " : "Rede externa ") + (txt(R.nome) || txt(R.id)) + ", trecho " + (txt(t.nome) || t.id.replace(/^.*-/, "")) + ": declividade de " + br(t.decl_pct, K.casas.decl_pct) + " % abaixo do mínimo de " + br(t.declMin_pct, K.casas.decl_pct) + " % do resultado - corrigir o desnível.");
+if (t.sit === "pendente") c.avisos.push((R.manual ? "Perfil " : "Rede externa ") + (txt(R.nome) || txt(R.id)) + ", trecho " + (txt(t.nome) || t.id.replace(/^.*-/, "")) + ": declividade não verificada (nula ou sem mínimo no resultado) - PENDENTE.");
 pend.push({ s: "DN " + txt(t.dn) + "  " + iTxt + "  L " + br(t.comp_m, K.casas.comp_m) + " m", h: h, tipo: "dn", camada: "HID-TEXTO", trecho: t.id, anchors: [m], prio: 3, comprimento: Lg });
 });
 R.caixas.forEach(function (cx) {
@@ -39229,11 +39347,11 @@ pend.push({ s: R.caixas.length > P.maxRotuloLongo ? cx.nome : cx.nome + "  fundo
 });
 var lg = R.ligacao, XL = PX(lg.x), YL = PZ(lg.z);
 prim.simbolos.push({ tipo: "obst", x: XL, y: YL, r: 0, camada: "HID-SIMBOLO", box: [XL - 1, YL - 1, XL + 1, YL + 1], id: "lig-" + R.id, desenhado: true });
-pend.push({ s: "LIGAÇÃO NA REDE DA CONCESSIONÁRIA", h: h, tipo: "dn", camada: "HID-TEXTO", trecho: "lig-" + R.id, anchors: [[XL, YL]], prio: 1, d0: 2.4 });
+if (!R.manual) pend.push({ s: "LIGAÇÃO NA REDE DA CONCESSIONÁRIA", h: h, tipo: "dn", camada: "HID-TEXTO", trecho: "lig-" + R.id, anchors: [[XL, YL]], prio: 1, d0: 2.4 });
 api.afastar(pend, prim.simbolos, prim.linhas, prim.textos, seg, c.avisos);
 api.desenhar(D, prim, 0, 0, c.chk);
 var yP0 = yTop + hPlano + mg, yP1 = L.yP1, ys = [];
-R.vertices.forEach(function (v) { ys.push(v.y); });
+R.vertices.forEach(function (v) { if (fin(v.y)) ys.push(v.y); }); R.trechos.forEach(function (t) { ys.push(t.yMont, t.yJus); });
 R.caixas.forEach(function (cx) { ys.push(cx.tampa); if (fin(cx.fundo)) ys.push(cx.fundo); });
 var cMin = Math.min.apply(null, ys), cMax = Math.max.apply(null, ys), kH = L.kH, kV = Math.min((yP1 - yP0 - 2 * mg) / Math.max(cMax - cMin, 1e-6), kH * P.exagero), xPf = a.x + mg;
 function QX(s) { return xPf + s * kH; }
@@ -39246,7 +39364,7 @@ D.linha(xx - w2, yt, xx - w2, yf, "HID-SIMBOLO"); D.linha(xx + w2, yt, xx + w2, 
 });
 L.niveis.forEach(function (q) { D.texto(q.x, L.yTx + q.nivel * h * 1.3, q.rot, h, { al: "C", attr: ' data-analista="perfil"' }); });
 var lgX = QX(R.ligacao.s);
-D.texto(Math.min(lgX + 3, a.x + a.w - mg), QY(R.ligacao.y) - h * 0.6, "→ ligação na rede pública", h, { attr: ' data-analista="perfil"' });
+if (!R.manual) D.texto(Math.min(lgX + 3, a.x + a.w - mg), QY(R.ligacao.y) - h * 0.6, "→ ligação na rede pública", h, { attr: ' data-analista="perfil"' });
 if (pg.fim <= pg.ini) D.texto(a.x + 4, L.yQ + h, "Quadros de caixas e trechos nas folhas seguintes.", h, { attr: ' data-analista="nota"' });
 else quadrosRede(D, c, api, L, a.x + 4, L.yQ, pg, a);
 escreverNota(D, a, L);
@@ -40385,35 +40503,37 @@ return [x, y, X0 + J.u1 * k, Y0 + J.v1 * k];
 function setaTubo(D, x, y, ux, uy, L) {
 var a = L / 2, b = a - 2.4; lin(D, x - ux * a, y - uy * a, x + ux * b, y + uy * b, "#ffffff", 0.35, "HID-SIMBOLO"); poli(D, [[x + ux * a, y + uy * a], [x + ux * b - uy * 0.85, y + uy * b + ux * 0.85], [x + ux * b + uy * 0.85, y + uy * b - ux * 0.85]], "#ffffff", null, 0, "HID-SIMBOLO");
 }
-var REX = { escalas: [20, 25, 50, 75, 100, 125, 150, 200, 250], perfil: [10, 15, 20, 25, 50], px: 8, abaixo: 0.12, beira: 0.28, folga: 0.06 };
+var REX = { escalas: [20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000], perfil: [10, 15, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500], redePerfil: 50, redePlanta: 250, px: 8, abaixo: 0.12, beira: 0.28, folga: 0.06 };
 function paredesDaRede(c, R, H) {
-var dd = H.dadosArq ? H.dadosArq(c) : null, y = Math.max.apply(null, arr(R.caixas).map(function (q) { return q.tampa; })), out = [], b = [Infinity, Infinity, -Infinity, -Infinity];
+var dd = H.dadosArq ? H.dadosArq(c) : null, y = Math.max.apply(null, arr(R.caixas).map(function (q) { return q.tampa; }).concat(R.caixas.length ? [] : [num(R.terreno, 0)])), out = [], b = [Infinity, Infinity, -Infinity, -Infinity];
 arr(dd && dd.paredes).forEach(function (w) { if (w.status === "demolido" || w.muro || !w.pts || !(num(w.base, y) < y + 1.5) || !(num(w.topo, y + 2) > y + 0.5)) return; out.push(w); w.pts.forEach(function (p) { b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; }); });
 return { paredes: out, b: out.length ? b : null };
 }
 function plantaRede(c, R, H, k, ctx) {
 var P = PR(); if (!P) return null; var tem = {}, cx = {}, F = 1e4; arr(R.trechos).forEach(function (t) { tem[t.id] = 1; }); arr(R.caixas).forEach(function (q) { cx[q.id] = 1; });
-var ms = malhasRede(c, { x0: -F, x1: F, y0: -F, y1: F, z0: -F, z1: F }, function (t) { var cr = H.corSis(t.sistema); return tem[t.id] ? cr : clareia(cr, 0.62); }, function (t) { return !!tem[t.id] || t.sistema === "esgoto"; }, function (q) { return !!cx[q.id]; }).filter(function (m) { return m.papel !== "anel" && m.papel !== "peca"; }).concat(malhasCI(c, function (q) { return !!cx[q.id]; }));
+var ms = malhasRede(c, { x0: -F, x1: F, y0: -F, y1: F, z0: -F, z1: F }, function (t) { var cr = H.corSis(t.sistema); return tem[t.id] ? cr : clareia(cr, 0.62); }, function (t) { return !!tem[t.id] || t.sistema === (R.sistema || "esgoto"); }, function (q) { return !!cx[q.id]; }).filter(function (m) { return m.papel !== "anel" && m.papel !== "peca"; }).concat(malhasCI(c, function (q) { return !!cx[q.id]; }));
 if (!ms.length) return null; var J = P.janelaDe(ms, { eixo: "cima" }, 0.01), v = P.vista(ms, { eixo: "cima", k: k, px: REX.px, janela: J });
 return { J: J, v: v, desenhar: function (D, X0, Y0) { [["#e4e6e8", "#a4a9ae", 0.3], ["#e4e6e8", null, 0]].forEach(function (z) { arr(ctx && ctx.paredes).forEach(function (w) { poli(D, w.pts.map(function (p) { return [X0 + p[0] * k, Y0 + p[1] * k]; }), z[0], z[1], z[2]); }); }); P.desenhar(D, v, X0 + J.u0 * k, Y0 + J.v0 * k, { pena: 0.9 }); } };
 }
 function perfilRede(c, R, H, k) {
 var P = PR(), syn = { trechos: [], pecas: [], ligacoes: [], conexoes: [], acessorios: [] }, por = {}; if (!P) return null; arr(c.rede && c.rede.pecas).forEach(function (q) { por[q.id] = q; });
 var orig = {}; arr(c.rede.trechos).forEach(function (t) { orig[t.id] = t; });
-arr(R.trechos).forEach(function (t) { var n0 = {}, o = orig[t.id] || {}; for (var j in o) n0[j] = o[j]; n0.id = t.id; n0.dn = t.dn; n0.sistema = "esgoto"; n0.p1 = { x: t.s0, y: t.yMont, z: 0 }; n0.p2 = { x: t.s1, y: t.yJus, z: 0 }; syn.trechos.push(n0); });
+arr(R.trechos).forEach(function (t) { var n0 = {}, o = orig[t.id] || {}; for (var j in o) n0[j] = o[j]; n0.id = t.id; n0.dn = t.dn; n0.sistema = t.sistema || "esgoto"; n0.p1 = { x: t.s0, y: t.yMont, z: 0 }; n0.p2 = { x: t.s1, y: t.yJus, z: 0 }; syn.trechos.push(n0); });
 arr(R.caixas).forEach(function (q) {
 var o = por[q.id], n0 = {}; if (!o) return; for (var j in o) n0[j] = o[j]; n0.x = q.s; n0.z = 0; n0.rotY = 0; syn.pecas.push(n0);
 syn.trechos.forEach(function (t) { [t.p1, t.p2].forEach(function (p) { if (Math.abs(p.x - q.s) < 0.02) syn.ligacoes.push({ tipo: "peca", alvo: q.id, trecho: t.id, x: p.x, y: p.y, z: 0 }); }); });
 });
 if (syn.pecas.length !== arr(R.caixas).length) return null;
 var cc = { rede: syn }, F = 1e4, tubos = malhasRede(cc, { x0: -F, x1: F, y0: -F, y1: F, z0: -F, z1: F }, function (t) { return H.corSis(t.sistema); }, function () { return true; }, function () { return true; }).filter(function (m) { return m.papel === "tubo"; });
-var cis = malhasCI(cc, function () { return true; }, { corta: true }); if (!tubos.length || !cis.length) return null;
+var cis = malhasCI(cc, function () { return true; }, { corta: true }); if (!tubos.length || !(cis.length || R.manual)) return null;
+if (R.manual) malhasRede(cc, { x0: -F, x1: F, y0: -F, y1: F, z0: -F, z1: F }, function (t) { return H.corSis(t.sistema); }, function () { return true; }, function (q) { return q.peca !== "caixa_inspecao"; }).forEach(function (m) { if (m.papel === "peca") { m.peca = m.trecho.peca; m.parte = "corpo"; m.inteiro = true; cis.push(m); } });
 cis.forEach(function (m) { m.grupo = m.peca.id + (/tampa|sulcos/.test(m.parte) ? "t" : "c"); m.corCorte = clareia(m.cor, 0.25); m.semLinha = /sulcos|furos/.test(m.parte); });
 var o = { base: { u: [1, 0, 0], v: [0, -1, 0], d: [0, 0, 1] } }, J = P.janelaDe(tubos.concat(cis), o, 0.004), v = P.vista(tubos.concat(cis), { base: o.base, corteD: 0, k: k, px: REX.px, janela: J });
-var yT = Math.max.apply(null, arr(R.caixas).map(function (q) { return q.tampa; })), yB = J.v0 - REX.abaixo;
+var yT = Math.max.apply(null, arr(R.caixas).map(function (q) { return q.tampa; }).concat(R.caixas.length ? [] : [num(R.terreno, 0)])), yB = J.v0 - REX.abaixo, aereo = J.v0 > yT - 1e-6; if (aereo) yT = J.v1 + REX.beira;
 return { J: J, v: v, w: (J.u1 - J.u0 + 2 * REX.beira) * k, h: (yT - yB) * k, yT: yT, u0: J.u0 - REX.beira,
 desenhar: function (D, X, Y) {
 var x0 = X, x1 = X + this.w, y1 = Y + this.h, u0 = this.u0, S = [[x0, Y], [x1, Y], [x1, y1], [x0, y1]]; function Xm(s) { return X + (s - u0) * k; } function Ym(y) { return Y + (yT - y) * k; }
+if (aereo) { P.desenhar(D, v, Xm(J.u0), Ym(J.v1), { penaCorte: 0.14, pena: 0.9 }); return; }
 poli(D, S, K.cor.solo, null, 0); hachura(D, S, 1.6, K.cor.soloTraco, 0.09, 3, 2.4);
 arr(R.caixas).forEach(function (q) {
 var b = P.janelaDe(cis.filter(function (m) { return m.peca.id === q.id; }), o, 0), a = Xm(b.u0 - REX.folga), e = Xm(b.u1 + REX.folga), f = Ym(b.v0), g = Ym(b.v0 - 0.05), A = [[a, Y], [e, Y], [e, f], [a, f]], B = [[a, f], [e, f], [e, g], [a, g]];
@@ -40612,8 +40732,9 @@ return null;
 function PR() { return dep("Prancha", "./prancha.js"); }
 function AP() { return dep("AcoPranchas", "./acopranchas.js"); }
 function HI() { return dep("HidIsometrico", "./hidisometrico.js"); }
+function PERF() { return dep("HidPerfil", "./hidperfil.js"); }
 function AN() { return dep("HidPranchasAnalista", "./hidpranchasanalista.js"); }
-function apiAN() { return { larg: larg, detReal: DETREAL(), ferr: ferrDetReal, quebrar: function (t, h, w) { return AP().quebrar(t, h, w); }, h: 2.5, titulo: K2.titulo, afastar: HI().afastar, desenhar: desenhar }; }
+function apiAN() { return { larg: larg, detReal: DETREAL(), perfil: PERF, ferr: ferrDetReal, quebrar: function (t, h, w) { return AP().quebrar(t, h, w); }, h: 2.5, titulo: K2.titulo, afastar: HI().afastar, desenhar: desenhar }; }
 function nomesPrumadas(modelo, colunas, ix) { try { var HP = dep("HidPrumadas", "./hidprumadas.js"); if (HP && HP.aplicarNomes) HP.aplicarNomes(modelo && modelo.estado, colunas, ix); } catch (eN) { } }
 function dnsColuna(ix, id) { var f = ix && ix.faixas && ix.faixas[id], HP = f && dep("HidPrumadas", "./hidprumadas.js"); return HP && HP.textoFaixas ? HP.textoFaixas(f) : null; }
 function mudaDN(ix) { return !!(ix && ix.faixas && Object.keys(ix.faixas).length); }
@@ -46058,10 +46179,12 @@ var linPt = AN().pontosUtilizacao(resultado, { nomeAp: nomeAp });
 if (AN().nadaVerificado(linPt)) linPt = [];
 if (linPt.length && obraPequena) linPtNotas = linPt;
 else if (linPt.length && !pontosNoQuadro(defs, linPt, geo) && !pontosNoEsquema(defs, linPt, geo)) { var pgPt = AN().paginarPontos(linPt, geo.area, K2.titulo); pgPt.forEach(function (pg, kp) { defs.push({ id: "pressoes" + (kp ? "-" + (kp + 1) : ""), titulo: AN().TITULO.pontos + (pgPt.length > 1 ? " (" + (kp + 1) + "/" + pgPt.length + ")" : ""), tipo: "pressoes", linhas: pg, grupo: "pressoes" }); }); }
-arr(AN().redeExterna(modelo.estado, ix)).forEach(function (rx, kr) {
+var PfL = PERF(), perfis = []; if (PfL) { try { PfL.todos(modelo.estado, ix).forEach(function (p) { perfis = perfis.concat(PfL.partes(p, (geo.area.w - 34) * 75 / 1000 - 1.1)); }); } catch (eP) { avisos.push("Perfil longitudinal: " + (eP && eP.message || eP)); } }
+arr(AN().redeExterna(modelo.estado, ix)).concat(perfis).forEach(function (rx, kr) {
 var pgR = AN().paginarRede(rx, geo.area, K2.titulo, apiAN());
-pgR.forEach(function (q) { defs.push({ id: "rede-externa" + (kr ? "-" + (kr + 1) : "") + (q.k ? "-p" + (q.k + 1) : ""), titulo: AN().TITULO.rede + (txt(rx.nome) ? " - " + txt(rx.nome).toUpperCase() : "") + (q.n > 1 ? " (" + (q.k + 1) + "/" + q.n + ")" : ""), tipo: "redeExterna", redeExt: rx, redePag: q, grupo: "redeExterna" }); });
+pgR.forEach(function (q) { defs.push({ id: rx.manual ? "perfil-" + txt(rx.id) + (rx.parte && rx.parte.k > 1 ? "-f" + rx.parte.k : "") + (q.k ? "-p" + (q.k + 1) : "") : "rede-externa" + (kr ? "-" + (kr + 1) : "") + (q.k ? "-p" + (q.k + 1) : ""), titulo: (rx.manual ? "PERFIL LONGITUDINAL" : AN().TITULO.rede) + (txt(rx.nome) ? " - " + txt(rx.nome).toUpperCase() : "") + (rx.parte ? " (" + rx.parte.k + "/" + rx.parte.n + ")" : "") + (q.n > 1 ? " (" + (q.k + 1) + "/" + q.n + ")" : ""), tipo: "redeExterna", redeExt: rx, redePag: q, grupo: "redeExterna" }); });
 });
+if (txt(opcoes && opcoes.soPerfil)) { for (var iSo = defs.length - 1; iSo >= 0; iSo--) if (!(defs[iSo].redeExt && defs[iSo].redeExt.manual && txt(defs[iSo].redeExt.id) === txt(opcoes.soPerfil))) defs.splice(iSo, 1); linPtNotas = null; }
 }
 var nosCrit = AN() ? AN().nosCriticos(resultado, { colunas: colunas }) : [], tqs = AN() ? AN().tubosQueda(resultado) : [], numFn = null;
 if (AN() && CJ.quadro && lq && lq.length && cfg.baloesQuadro !== false) {
@@ -46084,6 +46207,7 @@ if (linPts.length) blocos.splice(0, 0, { titulo: K2.legTab.titulo, tabela: linPt
 blocos.splice(0, 0, { titulo: K2.simbLeg.titulo, cab: K2.simbLeg.cab, tabela: linhasSimbolos() });
 blocos.splice(0, 0, { titulo: K2.coresSis.titulo, cab: K2.coresSis.cab, tabela: K2.coresSis.linhas.map(function (q) { return [q[0], "", q[1]]; }) });
 blocos.splice(0, 0, { titulo: "OBSERVAÇÕES", numerar: true, itens: K2.observacoes.slice() });
+if (txt(opcoes && opcoes.soPerfil)) blocos = blocos.filter(function (b) { return /^(OBSERVAÇÕES|NOTAS GERAIS)/.test(txt(b.titulo)); });
 var plano = planejarColuna(geo, blocos, resultado, !!qrTxt);
 var defNotas = null;
 if (plano.saem.length && cfg.mosaico !== false && cfg.agrupar !== false) defs.forEach(function (df, i) {
@@ -47120,6 +47244,16 @@ r.abas = abrirNasAbas(r, cx, { origem: "hidro-perspectiva", nome: "Perspectivas 
 toast("Perspectiva de " + amb.nome + " na folha (aba de folha do BIM).", "ok");
 return r;
 }
+function perfilNaFolha(refId) {
+var P = HP(), ctx = ctxAtual(), c, cj = {}, r; if (!P || !ctx.modelo) return null;
+c = lerMemoria(ctx.obraKey); P.CONJUNTOS.forEach(function (k) { cj[k] = k === "analista"; }); c.conjuntos = cj; if (!/^A[0-2]$/.test(txt(c.formato))) c.formato = "A2";
+c.prefixo = "PL"; var op = opcoesDe(ctx, c); op.soPerfil = refId;
+try { r = P.gerar(ctx.resultado || { ok: true, sistemas: {} }, ctx.modelo, op); } catch (e) { toast("A folha do perfil não saiu: " + (e && e.message || e), "erro"); return null; }
+var pre = "perfil-" + refId; r.folhas = arr(r.folhas).filter(function (f) { return f.id === pre || f.id.indexOf(pre + "-") === 0; });
+if (!r.folhas.length) { toast("A folha do perfil não saiu: " + arr(r.avisos).join(" "), "aviso"); return r; }
+r.abas = abrirNasAbas(r, ctx, { origem: "hidro-perfil", nome: "Perfis longitudinais", mesclar: true });
+return r;
+}
 function secaoAmbiente(fid) {
 var a = ambienteBim(fid); if (!a) return [];
 return [{ nome: "Hidrossanitário", params: [
@@ -47169,7 +47303,7 @@ if (a) abrir3dAmbiente(a, ctx);
 if (el) el.addEventListener("change", function (e) { var c = e.target; if (c && c.getAttribute && c.getAttribute("data-hpr-chsis")) gravarSisChamada(el, c.getAttribute("data-hpr-chsis")); });
 return true;
 }
-var HidPranchasUI = { carregarFiguras: carregarFiguras, precarregarIcones: precarregarIcones, abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, comDesenho: comDesenho, errosCalculoHtml: errosCalculoHtml, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
+var HidPranchasUI = { perfilNaFolha: perfilNaFolha, carregarFiguras: carregarFiguras, precarregarIcones: precarregarIcones, abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, comDesenho: comDesenho, errosCalculoHtml: errosCalculoHtml, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
 _int: { cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, chamadasDoModelo: chamadasDoModelo, ambientesDoCtx: ambientesDoCtx, opcoesDe: opcoesDe, sisChamada: sisChamada, gravarSisChamada: gravarSisChamada, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
 global.HidPranchasUI = HidPranchasUI;
 if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasUI;

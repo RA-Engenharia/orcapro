@@ -80,6 +80,7 @@
     bandeja:     { nome: "Eletrocalha (bandeja de cabos)", abrev: "EC", cor: "#8A7F1F", grupo: "bandeja", gravidade: false, materiais: ["eletrocalha"], material: "eletrocalha" }
   };
   var COR_CAIXA_ELETRICA = "#F57C00";
+  var COR_PERFIL = "#b3261e";   /* a linha de PERFIL LONGITUDINAL (js/hidperfil.js): vermelho escuro de linha de corte */
   var COR_REFERENCIA = "#6f8ba3";   /* LINHA DE REFERÊNCIA (RP): azul-acinzentado neutro, não confunde com a cor de nenhum sistema */
   /* PADRÃO DE APRESENTAÇÃO DE INSTALAÇÕES (17/10/2026, js/biminstpadrao.js): a cor, a pena e o tipo de linha de cada
      sistema vêm da convenção usual de mercado levantada em dados-fonte/hidro/apresentacao/padrao-instalacoes.json
@@ -585,6 +586,8 @@
     }
     var r = { id: o.id, pts: ps };
     var nm = txt(o.nome).trim().slice(0, 60); if (nm) r.nome = nm;
+    /* PERFIL LONGITUDINAL (28/12/2026, js/hidperfil.js): a linha que o usuário riscou para tirar o perfil. A ficha só guarda número de verdade (a proposta: DN, caimento %, profundidade e cota do terreno) */
+    if (o.perfil && typeof o.perfil === "object") { r.perfil = {}; ["dn", "decl", "prof", "terreno"].forEach(function (k) { var v = o.perfil[k]; if (typeof v === "number" && isFinite(v)) r.perfil[k] = v; }); }
     return r;
   }
   function aplicarOp(est, o) {
@@ -2531,7 +2534,7 @@
       var ps = arr(rf.pts); if (ps.length < 2) return;
       var lo = Infinity, hi = -Infinity; ps.forEach(function (q) { lo = Math.min(lo, q.y); hi = Math.max(hi, q.y); });
       if (hi < y0 - 1e-6 || lo > y1 + 1e-6) return;
-      for (var ir = 0; ir + 1 < ps.length; ir++) out.linhas.push({ seg: [r4(ps[ir].x), r4(ps[ir].z), r4(ps[ir + 1].x), r4(ps[ir + 1].z)], cor: COR_REFERENCIA, tracejado: true, fina: true, ref: true, largura: 0, id: rf.id });
+      for (var ir = 0; ir + 1 < ps.length; ir++) out.linhas.push({ seg: [r4(ps[ir].x), r4(ps[ir].z), r4(ps[ir + 1].x), r4(ps[ir + 1].z)], cor: rf.perfil ? COR_PERFIL : COR_REFERENCIA, tracejado: true, fina: true, ref: true, largura: 0, id: rf.id });
     });
     /* P12: o registro/válvula no eixo — a "gravata" (dois triângulos opostos pelo vértice), na cor do sistema */
     arr(inst.acessorios).forEach(function (a) {
@@ -3258,7 +3261,7 @@
   }
 
   var BimInst = {
-    VERSAO: 1, COR_REFERENCIA: COR_REFERENCIA, normRef: normRef,
+    VERSAO: 1, COR_REFERENCIA: COR_REFERENCIA, COR_PERFIL: COR_PERFIL, normRef: normRef,
     SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, ALTURAS_CAIXA: ALTURAS_CAIXA,
     COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
     conexaoNoCatalogo: conexaoNoCatalogo, CRUZETA_DN: CRUZETA_DN, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,

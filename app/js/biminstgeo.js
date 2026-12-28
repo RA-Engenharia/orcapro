@@ -188,9 +188,9 @@
   }
   /* o filete do encontro ramal × linha (HidPecaMotor.filete). liso = até onde o perfil medido guarda o raio do 1º ponto */
   function liso(pts) { for (var i = 1; i < pts.length; i++) if (Math.abs(pts[i][1] - pts[0][1]) > 0.25) return pts[i - 1][0]; return pts[pts.length - 1][0]; }
-  function filete(m, P, a, d, rL, rR, atR, atA, atB, segs) {
+  function filete(m, P, a, d, rL, rR, atR, atA, atB, segs, kT, bolsas, nasce, arco) {
     var PMt = PELE ? dep("HidPecaMotor", "./hidpecamotor.js") : null; if (!PMt) return;
-    PMt.filete(m, P, a, d, rL * MM, rR * MM, { T: Math.max(1.6, 0.075 * 2 * rR) * MM, atRamal: atR * MM, atA: atA * MM, atB: atB * MM, n: PELE === 2 ? segs : Math.max(16, Math.round(segs / 2)), passos: PELE === 2 ? 5 : 2 });
+    PMt.filete(m, P, a, d, rL * MM, rR * MM, { arco: arco ? arco.ang : 0, desde: arco ? arco.desde * MM : 0, rFim: arco ? arco.rFim * MM : 0, nasce: nasce > 0 ? nasce * MM : 0, bolsas: bolsas ? { rL: bolsas.rL * MM, rR: bolsas.rR * MM, de: bolsas.de * MM, atRamal: bolsas.atRamal * MM, atA: bolsas.atA * MM, atB: bolsas.atB * MM } : null, T: Math.max(1.2, (kT || (rR > 0.98 * rL ? 0.04 : 0.075)) * 2 * rR) * MM, atRamal: atR * MM, atA: atA * MM, atB: atB * MM, n: PELE === 2 ? segs : Math.max(16, Math.round(segs / 2)), passos: PELE === 2 ? 5 : 2 });
   }
   function varrerLento(m, cam, perfil, segs, fechado) {
     var n = perfil.length, lim = fechado ? n : n - 1;
@@ -695,7 +695,7 @@
     if (c.junta === "capilar") return c.de / 2 + Math.max(0.8, c.e * 1.5);
     return c.od / 2 * 0.94;
   }
-  function escala(p) { return p.map(function (x) { return [x[0] * MM, x[1] * MM]; }); }
+  function escala(p) { return p.map(function (x) { return x.length > 2 ? [x[0] * MM, x[1] * MM, x[2], x[3]] : [x[0] * MM, x[1] * MM]; }); }
   function cascaSaida(m, papel) { return { papel: papel || "corpo", malha: m }; }
   /* segmentos na volta: o orçamento de triângulos (TETO_CONEXAO) manda — peça de 3+ bocas usa menos */
   /* RODADA 2: na junta de anel (DE >= 70) a folga entre o tubo e a bolsa é de ~3,5 mm; com 12 a 14 lados o polígono do
@@ -1130,14 +1130,19 @@
     /* o RAMAL: de dentro da linha até a face zc, com a bolsa medida do DN dele */
     var uR = function (s) { return zc - (lR.face - s); }, r0 = uR(bR[0][0]), s0R = Math.max(1, rCorpo * 0.5);
     if (!(r0 > s0R + 1)) return null;
-    /* no TÊ o ramal do mesmo DN é a própria bolsa colada na linha (a foto do catálogo: o ramal tem o diâmetro da bolsa até a linha);
-       na junção ele nasce no corpo e abre na bolsa */
-    var rIniR = c.tipo !== "juncao" && bR.length > 1 ? bR[1][1] : rCorpoR;
-    var extR = [[s0R, rIniR], [r0, rIniR]]; bR.forEach(function (q, iq) { if (!(c.tipo !== "juncao" && iq === 0)) extR.push([uR(q[0]), q[1]]); });
+    /* o ramal nasce no raio do CORPO e só abre na bolsa, no tê e na junção: a foto do tê (img/hid-fotos/sn-te.jpg) mostra o pescoço com o degrau da bolsa a meio caminho e os dois corpos se
+       cortando em quina a 45°. Com o raio da bolsa desde a linha (como era até 28/12/2026) o ramal ficava mais largo que o tubo que ele corta. A face, a bolsa e o conector não mudam */
+    /* o pescoço é o trecho liso mais comprido antes da bolsa: junto da linha a medida pega o cruzamento dos dois corpos e desce até o raio do furo */
+    var kP = 0, cP = 0; bR.forEach(function (q, iq) { var q2 = bR[iq + 1]; if (q2 && Math.abs(q2[1] - q[1]) < 0.3 && q[1] < bR[0][1] * 1.045 && q2[0] - q[0] > cP) { cP = q2[0] - q[0]; kP = iq; } }); if (kP) { bR = bR.slice(kP); r0 = uR(bR[0][0]); }
+    var rIniR = Math.max(rCorpoR, bR[0][1]), rPesc = bR[0][1];
+    /* ⚠ ramal e linha do mesmo raio: 0,1 mm a mais no ramal já punha o começo dele (escondido dentro da linha) para fora e aparecia um risco em pé no meio da peça */
+    if (rIniR > rCorpo * 0.985 && rIniR < rCorpo * 1.03) { rIniR = rCorpo - 0.15; bR = bR.map(function (q) { return Math.abs(q[1] - rPesc) < 0.3 ? [q[0], rIniR] : q; }); }
+    var extR = [[s0R, rIniR, 0, 1], [r0, rIniR]], nV = lod === "icone" ? Math.floor((r0 - s0R) / (0.22 * rCorpo)) : 0; for (var kV = 1; kV < nV; kV++) extR.splice(kV, 0, [s0R + (r0 - s0R) * kV / nV, rIniR, 0, 1]); if (nV > 1) extR.splice(1, 0, [s0R + 0.6, rIniR, 0, 1]);   /* na miniatura, voltas de vértices no pescoço: a sombra do canto fica no canto */
+    bR.forEach(function (q) { extR.push([uR(q[0]), q[1]]); });
     var furoR = Math.min(lR.furo || rCorpoR * 0.9, cotasTubo(c.material, ram.dn).de / 2 - cotasTubo(c.material, ram.dn).e);
     var miHR = comMiolo(extR, zc, furoR, null, bolH(lR, ram.dn), lod);
     varrer(m, reta(P, ram.dir), escala(miHR.loop), segs, true);
-    filete(m, P, ra.dir, ram.dir, rCorpo, rIniR, liso(extR), duas ? za - Lp : za - Lp - 0.3, b0 - za, segs);
+    filete(m, P, ra.dir, ram.dir, rCorpo, rIniR, liso(extR), duas ? za - Lp : za - Lp - 0.3, b0 - za, segs, 0, null, rIniR > 0.98 * rCorpo ? s0R : 0);
     /* as PORTAS: as mesmas da construção da ficha (conexaoBruta) */
     var pbR = ram.dn < c.dn - 0.5 ? cotasConexao(c.material, "luva", ram.dn).pb : cot.pb;
     if (!ra.passante && duas) portas.push({ trecho: ra.trecho, lado: ra.lado, dir: ra.dir, recuo: Math.max(0, za - cot.pb) * MM, z: za * MM, pb: cot.pb * MM, dn: ra.dn, ramal: false });
@@ -1190,7 +1195,7 @@
     }
     function luvaDaPerna(pe, dir, desl, iE) {
       if (!pe.luva || !(pe.luvaIni > 0)) return;
-      var rC = pernaPts(pe)[0][1], rIn = rC + 0.3, pts = pernaPts(pe).filter(function (q) { return q[0] >= pe.luvaIni - 1e-6; });
+      var rC = pernaPts(pe)[0][1], rIn = rC + 0.3, pts = pernaPts(pe).filter(function (q) { return q[0] >= pe.luvaIni - 1e-6 && q[1] > rIn; });
       if (pts.length < 2) return;
       var ml = new Malha(), lp = [[pe.luvaIni + desl, rIn]].concat(pts.map(function (q) { return [q[0] + desl, q[1]]; })).concat([[pe.face + desl, rIn]]);
       varrer(ml, reta(P, dir), escala(lp), segs, true);
@@ -1216,7 +1221,7 @@
          a curva longa tem no mínimo 24 (pedido da rodada final) */
       var rOut = Math.max(1, rcA + rb), nArc = Math.max(8, Math.min(48, Math.ceil(del / (2 * Math.acos(Math.max(-1, 1 - 0.08 / rOut))))));
       if (/curva/.test(c.tipo)) nArc = Math.max(nArc, 24);
-      nArc = Math.min(nArc, 32);   /* DN 150/200 (06/11/2026): 32 estações no arco já dão corda < 0,06 mm — mais que isso só estoura o teto */
+      nArc = lod === "icone" ? 40 : Math.min(nArc, 32);   /* DN 150/200 (06/11/2026): 32 estações no arco já dão corda < 0,06 mm — mais que isso só estoura o teto */
       var cam = cotovelo(P, jus.dir, mon.dir, zJ * MM, zM * MM, Math.max(1, rcA) * MM, o.passoArco || (lod === "longe" ? Math.PI / 4 : del / nArc * 1.0001));
       var Lc = cam.L / MM, tlA = (cam.Rb / MM) * Math.tan(del / 2), l1 = zJ - tlA, la = Lc - l1 - (zM - tlA);
       var ext = [];
@@ -2914,7 +2919,7 @@
     get garantiaPeca() { return GARANTIA.ligada; }, set garantiaPeca(v) { GARANTIA.ligada = !!v; zerarCache(); },
     get perfisNovos() { return PERFIS_NOVOS.ligado; }, set perfisNovos(v) { PERFIS_NOVOS.ligado = !!v; zerarCache(); },
     VERSAO: 1, PROP: PROP, JUNTA: JUNTA, APAR: APAR, PAPEL: PAPEL, FORMA_REG: FORMA_REG, FOLGA: FOLGA,
-    Malha: Malha, varrer: varrer, _varrerLento: varrerLento, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,   /* caixaM: a caixa de inspeção de alvenaria (js/hidcigeo.js) */
+    Malha: Malha, varrer: varrer, filete: filete, _varrerLento: varrerLento, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,   /* caixaM: a caixa de inspeção de alvenaria (js/hidcigeo.js) */
     cotasTubo: cotasTubo, cotasConexao: cotasConexao, aparencia: aparencia,
     conexaoBruta: conexaoBruta, tipoBaseGeo: tipoBaseGeo, dados: dados,   /* js/biminstgeoreal-agua.js */
     tubo: tubo, eixosDoNo: eixosDoNo, conexao: conexao, conexaoProduto: conexaoProduto, perfilProduto: perfilProduto, luvaProduto: luvaProduto, bucha: bucha, no: no, noMemo: noMemo, medirNo: medirNo, luvaNaPonta: luvaNaPonta, temPonta: temPonta, peca: peca, corpoPeca: corpoPeca, cotasPeca: cotasPeca, alcanceDerivacao: alcanceDerivacao, faceProduto: faceProduto, facesNo: facesNo, registro: registro, pecaSimples: pecaSimples, marcador: marcador, perfilRamal: perfilRamal,

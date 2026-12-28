@@ -189,8 +189,9 @@
   function PR() { return dep("Prancha", "./prancha.js"); }
   function AP() { return dep("AcoPranchas", "./acopranchas.js"); }
   function HI() { return dep("HidIsometrico", "./hidisometrico.js"); }
+  function PERF() { return dep("HidPerfil", "./hidperfil.js"); }
   function AN() { return dep("HidPranchasAnalista", "./hidpranchasanalista.js"); }   /* V10 (P13): nós críticos, UHC por TQ, quadro de pressões, rede externa */
-  function apiAN() { return { larg: larg, detReal: DETREAL(), ferr: ferrDetReal, quebrar: function (t, h, w) { return AP().quebrar(t, h, w); }, h: 2.5, titulo: K2.titulo, afastar: HI().afastar, desenhar: desenhar }; }   /* hid:ok letra da tabela (mm de papel, a do quadro de materiais) */
+  function apiAN() { return { larg: larg, detReal: DETREAL(), perfil: PERF, ferr: ferrDetReal, quebrar: function (t, h, w) { return AP().quebrar(t, h, w); }, h: 2.5, titulo: K2.titulo, afastar: HI().afastar, desenhar: desenhar }; }   /* hid:ok letra da tabela (mm de papel, a do quadro de materiais) */
   /* F4 da noite de 01/12/2026: o nome da prumada é UM só em todo o sistema (js/hidprumadas.js). O nome que o usuário deu passa por cima do automático
      (colunas de AF, ix.tq) e ix.prum leva o nome das prumadas que o cálculo não nomeia (AQ, TV, AP). Sem o motor, fica o nome de sempre. */
   function nomesPrumadas(modelo, colunas, ix) { try { var HP = dep("HidPrumadas", "./hidprumadas.js"); if (HP && HP.aplicarNomes) HP.aplicarNomes(modelo && modelo.estado, colunas, ix); } catch (eN) { /* nome automático */ } }
@@ -6572,10 +6573,13 @@
       /* a tabela é a prova do cálculo que vai para a obra: sai SEMPRE que o conjunto estiver marcado, em qualquer porte. Obra pequena: vai como bloco da coluna de notas (folha de NOTAS se não couber), para não abrir uma folha só para ela */
       if (linPt.length && obraPequena) linPtNotas = linPt;
       else if (linPt.length && !pontosNoQuadro(defs, linPt, geo) && !pontosNoEsquema(defs, linPt, geo)) { var pgPt = AN().paginarPontos(linPt, geo.area, K2.titulo); pgPt.forEach(function (pg, kp) { defs.push({ id: "pressoes" + (kp ? "-" + (kp + 1) : ""), titulo: AN().TITULO.pontos + (pgPt.length > 1 ? " (" + (kp + 1) + "/" + pgPt.length + ")" : ""), tipo: "pressoes", linhas: pg, grupo: "pressoes" }); }); }
-      arr(AN().redeExterna(modelo.estado, ix)).forEach(function (rx, kr) {
+      var PfL = PERF(), perfis = []; if (PfL) { try { PfL.todos(modelo.estado, ix).forEach(function (p) { perfis = perfis.concat(PfL.partes(p, (geo.area.w - 34) * 75 / 1000 - 1.1)); }); }   /* hid:ok até 1:75 (perfil) por folha; 34 mm = coluna dos níveis, 1,1 m = beira do terreno (redeExternaReal) */ catch (eP) { avisos.push("Perfil longitudinal: " + (eP && eP.message || eP)); } }   /* os perfis que o usuário riscou na planta (js/hidperfil.js) */
+      arr(AN().redeExterna(modelo.estado, ix)).concat(perfis).forEach(function (rx, kr) {
         var pgR = AN().paginarRede(rx, geo.area, K2.titulo, apiAN());
-        pgR.forEach(function (q) { defs.push({ id: "rede-externa" + (kr ? "-" + (kr + 1) : "") + (q.k ? "-p" + (q.k + 1) : ""), titulo: AN().TITULO.rede + (txt(rx.nome) ? " - " + txt(rx.nome).toUpperCase() : "") + (q.n > 1 ? " (" + (q.k + 1) + "/" + q.n + ")" : ""), tipo: "redeExterna", redeExt: rx, redePag: q, grupo: "redeExterna" }); });
+        pgR.forEach(function (q) { defs.push({ id: rx.manual ? "perfil-" + txt(rx.id) + (rx.parte && rx.parte.k > 1 ? "-f" + rx.parte.k : "") + (q.k ? "-p" + (q.k + 1) : "") : "rede-externa" + (kr ? "-" + (kr + 1) : "") + (q.k ? "-p" + (q.k + 1) : ""), titulo: (rx.manual ? "PERFIL LONGITUDINAL" : AN().TITULO.rede) + (txt(rx.nome) ? " - " + txt(rx.nome).toUpperCase() : "") + (rx.parte ? " (" + rx.parte.k + "/" + rx.parte.n + ")" : "") + (q.n > 1 ? " (" + (q.k + 1) + "/" + q.n + ")" : ""), tipo: "redeExterna", redeExt: rx, redePag: q, grupo: "redeExterna" }); });
       });
+      /* a folha avulsa de UM perfil (HidPranchasUI.perfilNaFolha): só ela, numerada desde a 01 e sem mandar ver folha que não saiu */
+      if (txt(opcoes && opcoes.soPerfil)) { for (var iSo = defs.length - 1; iSo >= 0; iSo--) if (!(defs[iSo].redeExt && defs[iSo].redeExt.manual && txt(defs[iSo].redeExt.id) === txt(opcoes.soPerfil))) defs.splice(iSo, 1); linPtNotas = null; }
     }
     /* V10 (P13): o que as folhas leem — nós críticos e UHC por TQ (do resultado) e o número do item do quadro para o balão de cada conexão */
     var nosCrit = AN() ? AN().nosCriticos(resultado, { colunas: colunas }) : [], tqs = AN() ? AN().tubosQueda(resultado) : [], numFn = null;
@@ -6602,6 +6606,7 @@
     blocos.splice(0, 0, { titulo: K2.simbLeg.titulo, cab: K2.simbLeg.cab, tabela: linhasSimbolos() });
     blocos.splice(0, 0, { titulo: K2.coresSis.titulo, cab: K2.coresSis.cab, tabela: K2.coresSis.linhas.map(function (q) { return [q[0], "", q[1]]; }) });
     blocos.splice(0, 0, { titulo: "OBSERVAÇÕES", numerar: true, itens: K2.observacoes.slice() });
+    if (txt(opcoes && opcoes.soPerfil)) blocos = blocos.filter(function (b) { return /^(OBSERVAÇÕES|NOTAS GERAIS)/.test(txt(b.titulo)); });   /* a folha de um perfil só: nem símbolo de isométrico nem lista de aparelho, e nenhuma segunda folha só de notas */
     var plano = planejarColuna(geo, blocos, resultado, !!qrTxt);
     /* as notas que não couberam na 1ª folha vão para a faixa livre de uma folha de quadro/esquema, se couberem INTEIRAS; só sem isso abre-se a folha de notas */
     var defNotas = null;

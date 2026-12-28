@@ -678,17 +678,17 @@
     var a = L / 2, b = a - 2.4; lin(D, x - ux * a, y - uy * a, x + ux * b, y + uy * b, "#ffffff", 0.35, "HID-SIMBOLO"); poli(D, [[x + ux * a, y + uy * a], [x + ux * b - uy * 0.85, y + uy * b + ux * 0.85], [x + ux * b + uy * 0.85, y + uy * b - ux * 0.85]], "#ffffff", null, 0, "HID-SIMBOLO");
   }
   /* ================================================================ REDE EXTERNA COM A PEÇA REAL (28/12/2026, pedido 226: saía em linha fina, "sem escala", com a caixa num quadradinho) */
-  var REX = { escalas: [20, 25, 50, 75, 100, 125, 150, 200, 250], perfil: [10, 15, 20, 25, 50], px: 8, abaixo: 0.12, beira: 0.28, folga: 0.06 };   // hid:ok escalas da folha e m de terreno desenhado em volta
+  var REX = { escalas: [20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000], perfil: [10, 15, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500], redePerfil: 50, redePlanta: 250, px: 8, abaixo: 0.12, beira: 0.28, folga: 0.06 };   // hid:ok escalas da folha e m de terreno desenhado em volta
   /* a planta: os tubos da linha e as caixas dela, vistos de cima. k = mm/m */
   /* as paredes do pavimento da rede (o mais baixo com parede), para situar as caixas */
   function paredesDaRede(c, R, H) {
-    var dd = H.dadosArq ? H.dadosArq(c) : null, y = Math.max.apply(null, arr(R.caixas).map(function (q) { return q.tampa; })), out = [], b = [Infinity, Infinity, -Infinity, -Infinity];
+    var dd = H.dadosArq ? H.dadosArq(c) : null, y = Math.max.apply(null, arr(R.caixas).map(function (q) { return q.tampa; }).concat(R.caixas.length ? [] : [num(R.terreno, 0)])), out = [], b = [Infinity, Infinity, -Infinity, -Infinity];
     arr(dd && dd.paredes).forEach(function (w) { if (w.status === "demolido" || w.muro || !w.pts || !(num(w.base, y) < y + 1.5) || !(num(w.topo, y + 2) > y + 0.5)) return; out.push(w); w.pts.forEach(function (p) { b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; }); });   // hid:ok m
     return { paredes: out, b: out.length ? b : null };
   }
   function plantaRede(c, R, H, k, ctx) {
     var P = PR(); if (!P) return null; var tem = {}, cx = {}, F = 1e4; arr(R.trechos).forEach(function (t) { tem[t.id] = 1; }); arr(R.caixas).forEach(function (q) { cx[q.id] = 1; });
-    var ms = malhasRede(c, { x0: -F, x1: F, y0: -F, y1: F, z0: -F, z1: F }, function (t) { var cr = H.corSis(t.sistema); return tem[t.id] ? cr : clareia(cr, 0.62); }, function (t) { return !!tem[t.id] || t.sistema === "esgoto"; }, function (q) { return !!cx[q.id]; }).filter(function (m) { return m.papel !== "anel" && m.papel !== "peca"; }).concat(malhasCI(c, function (q) { return !!cx[q.id]; }));
+    var ms = malhasRede(c, { x0: -F, x1: F, y0: -F, y1: F, z0: -F, z1: F }, function (t) { var cr = H.corSis(t.sistema); return tem[t.id] ? cr : clareia(cr, 0.62); }, function (t) { return !!tem[t.id] || t.sistema === (R.sistema || "esgoto"); }, function (q) { return !!cx[q.id]; }).filter(function (m) { return m.papel !== "anel" && m.papel !== "peca"; }).concat(malhasCI(c, function (q) { return !!cx[q.id]; }));
     if (!ms.length) return null; var J = P.janelaDe(ms, { eixo: "cima" }, 0.01), v = P.vista(ms, { eixo: "cima", k: k, px: REX.px, janela: J });
     return { J: J, v: v, desenhar: function (D, X0, Y0) { [["#e4e6e8", "#a4a9ae", 0.3], ["#e4e6e8", null, 0]].forEach(function (z) { arr(ctx && ctx.paredes).forEach(function (w) { poli(D, w.pts.map(function (p) { return [X0 + p[0] * k, Y0 + p[1] * k]; }), z[0], z[1], z[2]); }); });   /* o contorno antes, o cheio depois: no encontro das paredes não sobra risco */ P.desenhar(D, v, X0 + J.u0 * k, Y0 + J.v0 * k, { pena: 0.9 }); } };   /* X0, Y0: onde cai o zero do modelo */
   }
@@ -696,21 +696,24 @@
   function perfilRede(c, R, H, k) {
     var P = PR(), syn = { trechos: [], pecas: [], ligacoes: [], conexoes: [], acessorios: [] }, por = {}; if (!P) return null; arr(c.rede && c.rede.pecas).forEach(function (q) { por[q.id] = q; });
     var orig = {}; arr(c.rede.trechos).forEach(function (t) { orig[t.id] = t; });
-    arr(R.trechos).forEach(function (t) { var n0 = {}, o = orig[t.id] || {}; for (var j in o) n0[j] = o[j]; n0.id = t.id; n0.dn = t.dn; n0.sistema = "esgoto"; n0.p1 = { x: t.s0, y: t.yMont, z: 0 }; n0.p2 = { x: t.s1, y: t.yJus, z: 0 }; syn.trechos.push(n0); });
+    arr(R.trechos).forEach(function (t) { var n0 = {}, o = orig[t.id] || {}; for (var j in o) n0[j] = o[j]; n0.id = t.id; n0.dn = t.dn; n0.sistema = t.sistema || "esgoto"; n0.p1 = { x: t.s0, y: t.yMont, z: 0 }; n0.p2 = { x: t.s1, y: t.yJus, z: 0 }; syn.trechos.push(n0); });
     arr(R.caixas).forEach(function (q) {
       var o = por[q.id], n0 = {}; if (!o) return; for (var j in o) n0[j] = o[j]; n0.x = q.s; n0.z = 0; n0.rotY = 0; syn.pecas.push(n0);
       syn.trechos.forEach(function (t) { [t.p1, t.p2].forEach(function (p) { if (Math.abs(p.x - q.s) < 0.02) syn.ligacoes.push({ tipo: "peca", alvo: q.id, trecho: t.id, x: p.x, y: p.y, z: 0 }); }); });   // hid:ok m de encosto
     });
     if (syn.pecas.length !== arr(R.caixas).length) return null;
     var cc = { rede: syn }, F = 1e4, tubos = malhasRede(cc, { x0: -F, x1: F, y0: -F, y1: F, z0: -F, z1: F }, function (t) { return H.corSis(t.sistema); }, function () { return true; }, function () { return true; }).filter(function (m) { return m.papel === "tubo"; });
-    var cis = malhasCI(cc, function () { return true; }, { corta: true }); if (!tubos.length || !cis.length) return null;
+    var cis = malhasCI(cc, function () { return true; }, { corta: true }); if (!tubos.length || !(cis.length || R.manual)) return null;
+    /* a caixa de gordura, de areia ou de passagem no caminho riscado: a peça dela, em vista */
+    if (R.manual) malhasRede(cc, { x0: -F, x1: F, y0: -F, y1: F, z0: -F, z1: F }, function (t) { return H.corSis(t.sistema); }, function () { return true; }, function (q) { return q.peca !== "caixa_inspecao"; }).forEach(function (m) { if (m.papel === "peca") { m.peca = m.trecho.peca; m.parte = "corpo"; m.inteiro = true; cis.push(m); } });
     /* a peça de plástico é cortada; o que fica atrás do corte aparece em vista */
     cis.forEach(function (m) { m.grupo = m.peca.id + (/tampa|sulcos/.test(m.parte) ? "t" : "c"); m.corCorte = clareia(m.cor, 0.25); m.semLinha = /sulcos|furos/.test(m.parte); });
     var o = { base: { u: [1, 0, 0], v: [0, -1, 0], d: [0, 0, 1] } }, J = P.janelaDe(tubos.concat(cis), o, 0.004), v = P.vista(tubos.concat(cis), { base: o.base, corteD: 0, k: k, px: REX.px, janela: J });
-    var yT = Math.max.apply(null, arr(R.caixas).map(function (q) { return q.tampa; })), yB = J.v0 - REX.abaixo;
+    var yT = Math.max.apply(null, arr(R.caixas).map(function (q) { return q.tampa; }).concat(R.caixas.length ? [] : [num(R.terreno, 0)])), yB = J.v0 - REX.abaixo, aereo = J.v0 > yT - 1e-6; if (aereo) yT = J.v1 + REX.beira;   /* tubo todo acima do terreno (na parede, no forro): o perfil sai sem terra em volta */
     return { J: J, v: v, w: (J.u1 - J.u0 + 2 * REX.beira) * k, h: (yT - yB) * k, yT: yT, u0: J.u0 - REX.beira,
       desenhar: function (D, X, Y) {   /* X = canto esquerdo do desenho; Y = o terreno */
         var x0 = X, x1 = X + this.w, y1 = Y + this.h, u0 = this.u0, S = [[x0, Y], [x1, Y], [x1, y1], [x0, y1]]; function Xm(s) { return X + (s - u0) * k; } function Ym(y) { return Y + (yT - y) * k; }
+        if (aereo) { P.desenhar(D, v, Xm(J.u0), Ym(J.v1), { penaCorte: 0.14, pena: 0.9 }); return; }
         poli(D, S, K.cor.solo, null, 0); hachura(D, S, 1.6, K.cor.soloTraco, 0.09, 3, 2.4);
         arr(R.caixas).forEach(function (q) {   /* a vala da caixa com reaterro e a cama de areia */
           var b = P.janelaDe(cis.filter(function (m) { return m.peca.id === q.id; }), o, 0), a = Xm(b.u0 - REX.folga), e = Xm(b.u1 + REX.folga), f = Ym(b.v0), g = Ym(b.v0 - 0.05), A = [[a, Y], [e, Y], [e, f], [a, f]], B = [[a, f], [e, f], [e, g], [a, g]];   // hid:ok 5 cm de areia sob a caixa, como no detalhe

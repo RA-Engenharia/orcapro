@@ -32,7 +32,7 @@
   function refsDoPavimento(estado, base) {
     var b = num(base, 0), out = [];
     arr(estado && estado.instalacoes && estado.instalacoes.referencias).forEach(function (r) {
-      var ps = arr(r && r.pts); if (ps.length < 2) return;
+      var ps = arr(r && r.pts); if (ps.length < 2 || r.perfil) return;   /* a linha de perfil longitudinal não guia tubo */
       var lo = Infinity, hi = -Infinity; ps.forEach(function (q) { lo = Math.min(lo, q.y); hi = Math.max(hi, q.y); });
       if (lo >= b - FAIXA_ABAIXO && hi <= b + FAIXA_ACIMA) out.push(r);
     });

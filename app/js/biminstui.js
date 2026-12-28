@@ -71,6 +71,7 @@
       U._G = G || U._G;
       var R = global.BimRibbon; if (!U.ativo() || !R || !reg) return false;
       R.acrescentar("instalacoes", "Instalações", "Acessórios e dispositivos", [
+        { id: "hid-perfil", rotulo: "Perfil\nlongitudinal", icone: "regua", grande: true, dica: "Risque o caminho na planta, clicando os pontos (Enter termina): sai a folha com a planta do caminho, o perfil em escala com caixas, caimento, profundidade e cotas, e os quadros. Passando por cima do tubo, lê o projeto; em lugar sem tubo, sai como proposta." },
         { id: "linha-ref", rotulo: "Linha de\nreferência", icone: "eixo", grande: true, tipo: "alterna", dica: "Linha tracejada de referência (RP): puxe a linha primeiro; depois, com o Tubo, clique no aparelho e no destino — o tubo segue a linha (1ª opção da prévia). Vale para esgoto e água; não entra em orçamento." },
         { id: "acessorio-tubo", rotulo: "Acessório\nde tubo", icone: "alvo", grande: true, tipo: "alterna", dica: "Registro de gaveta, de esfera, de pressão ou válvula de retenção: clique NO TUBO — ele é dividido e o registro entra no quantitativo com o código SINAPI do mapa (ou pendente)." },
         { id: "dispositivo-eletrico", rotulo: "Tomada e\ninterruptor", icone: "ima", grande: true, dica: "Tomada 2P+T e interruptor (famílias RA com o ponto de ligação do eletroduto). Altura de montagem em Propriedades; a faixa SINAPI (baixa, média, alta) sai dela." },
@@ -86,6 +87,7 @@
       ]);
       ["acessorio-tubo", "eletrocalha", "desconexoes", "legenda-mep", "linha-ref"].forEach(function (k) { if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(k) < 0 && (k === "acessorio-tubo" || k === "eletrocalha" || k === "linha-ref")) R._EXCLUSIVOS.push(k); });
       reg["linha-ref"] = function (e) { if (e && e.ligado === false) { var b = B(); if (b && b.editarArmar) b.editarArmar(null); U.cfg = null; return true; } return U.armar("linha-ref"); };   /* F3 */
+      reg["hid-perfil"] = function () { return U.armar("linha-ref", { perfil: true }); };   /* PERFIL LONGITUDINAL (js/hidperfil.js): risca com a mesma ferramenta da linha de referência */
       reg["componentes"] = function (e) { if (!global.HidComponentesUI) return false; return HidComponentesUI.alternar(e, U._G); };   /* frente 3: o painel Componentes */
       reg["acessorio-tubo"] = function (e) { if (e && e.ligado === false) { var b = B(); if (b && b.editarArmar) b.editarArmar(null); U.cfg = null; return true; } return U.armar("acessorio", { famId: U._p12.acFam, tipoId: U._p12.acTipo }); };
       reg["eletrocalha"] = function (e) { if (e && e.ligado === false) { var b = B(); if (b && b.editarArmar) b.editarArmar(null); U.cfg = null; return true; } return U.armar("eletrocalha"); };
@@ -976,7 +978,8 @@
       if (ant && this._incHerdada != null) { ant.inclinacao = this._incHerdada; } this._incHerdada = null;
       this.cfg = this._cfgPadrao(ferr === "acessorio" || ferr === "conexao-manual" || ferr === "linha-ref" ? "tubo" : ferr, par);
       this._ref = null;
-      if (ferr === "linha-ref") { this.cfg.ferramenta = "linha-ref"; var sisR = (par && par.sistema) || (ant && ant.sistema) || "esgoto"; if (this.cfg.sistema !== sisR) this.mudarCfg("i:sistema", sisR); }   /* F3: a linha de referência (RP) */
+      if (ferr === "linha-ref") { this.cfg.ferramenta = "linha-ref"; var sisR = (par && par.sistema) || (ant && ant.sistema) || "esgoto"; if (this.cfg.sistema !== sisR) this.mudarCfg("i:sistema", sisR);
+        if (par && par.perfil) { var HPf = global.HidPerfil; if (!HPf) { toast("O motor do perfil não carregou.", "erro"); return false; } this.cfg.perfil = { dn: HPf.PADRAO.dn, prof: HPf.PADRAO.prof, decl: HPf.minimoDe(HPf.PADRAO.dn) }; } }   /* F3: a linha de referência (RP) */
       if (ferr === "acessorio") { this.cfg.ferramenta = "acessorio"; this.cfg.famId = (par && par.famId) || "ra-registro-gaveta"; this.cfg.tipoId = (par && par.tipoId) || ""; }   /* P12 */
       if (ferr === "conexao-manual") { this.cfg.ferramenta = "conexao-manual"; this.cfg.tipoConexao = (par && par.tipo) || ""; this.cfg.matConexao = (par && par.material) || ""; }   /* frente 3 */
       /* trocar de ferramenta guarda o sistema/DN de antes quando cabe */
@@ -986,7 +989,7 @@
       b.editarArmar("inst", {});
       /* na fita, só o botão da ferramenta armada fica aceso */
       try {
-        var R = global.BimRibbon, aceso = ferr === "peca" ? (this.cfg.sistema === "eletrica" ? "eletroduto" : "aparelho") : (ferr === "acessorio" ? "acessorio-tubo" : ferr);
+        var R = global.BimRibbon, aceso = ferr === "peca" ? (this.cfg.sistema === "eletrica" ? "eletroduto" : "aparelho") : (ferr === "acessorio" ? "acessorio-tubo" : this.cfg.perfil ? "" : ferr);
         if (R) { ["tubo", "aparelho", "eletroduto", "eletrocalha", "acessorio-tubo", "linha-ref"].forEach(function (k) { if (R.comando && R.comando(k)) R.setAtivo(k, k === aceso); }); if (global.BimShell && BimShell.pintarFita) BimShell.pintarFita(); }
       } catch (eR) {}
       this._planoCota();
@@ -2223,6 +2226,7 @@
       if (!p) { ctx.hint("Não achei o ponto — clique no plano de trabalho ou no modelo."); return; }
       var livre = this.livre(ev), y = r6(base + this.alturaTrabalho(false)), q = { x: r4(p.x), z: r4(p.z) }, enc = null;
       if (ev && ev._corte && isFinite(Number(p.y))) y = r6(p.y);
+      if (c.perfil) y = r6(base);   /* o caminho do perfil é só em planta: fica no piso do nível */
       if (!(ev && ev._corte) && global.HidSelecaoUI && global.HidSelecaoUI.encaixeDoClique) { try { enc = global.HidSelecaoUI.encaixeDoClique(c.sistema); } catch (eE) { enc = null; } }
       if (enc && enc.P) q = { x: r4(enc.P.x), z: r4(enc.P.z) };   /* o pontinho azul sob o cursor (a saída da pia, a caixa, a ponta de um tubo): a linha parte exatamente dele */
       if (!ed.p1) this._ref = null;   /* o traço foi solto de fora (Esc do editor): a linha em curso acabou */
@@ -2230,6 +2234,7 @@
       if (!ref) {
         this._ref = { pts: [{ x: q.x, y: y, z: q.z }] };
         ctx.inicio({ x: q.x, y: y, z: q.z });
+        if (c.perfil) { ctx.hint("Perfil longitudinal: clique os pontos do caminho (90° e 45°; Alt = ângulo livre). Enter ou duplo clique termina; Esc cancela."); return; }
         ctx.hint("Linha de referência: 1º ponto a " + fmt(y - base, 2) + " m do nível. Clique os pontos seguintes (90° e 45°; Alt = ângulo livre). Enter ou duplo clique termina; Esc cancela.");
         return;
       }
@@ -2239,7 +2244,14 @@
       ref.pts.push({ x: q.x, y: y, z: q.z });
       ctx.inicio({ x: q.x, y: y, z: q.z });
       this._previaRef();
-      ctx.hint("Linha de referência: " + ref.pts.length + " pontos (" + fmt(this._compRef(ref.pts), 2) + " m). Clique o próximo; Enter ou duplo clique termina; Esc cancela.");
+      ctx.hint((c.perfil ? "Perfil longitudinal: " : "Linha de referência: ") + ref.pts.length + " pontos (" + fmt(this._compRef(ref.pts), 2) + " m). Clique o próximo; Enter ou duplo clique termina; Esc cancela.");
+    },
+    /* trocar o DN leva o caimento para o mínimo dele, se ainda era o mínimo do anterior */
+    _mudarPerfil: function (id, valor) {
+      var H = global.HidPerfil, p = this.cfg && this.cfg.perfil, v = Number(String(valor).replace(",", ".")); if (!p || !H || !isFinite(v) || v <= 0) return;
+      if (id === "i:pf-dn") { var era = p.decl === H.minimoDe(p.dn); p.dn = v; if (era) p.decl = H.minimoDe(v); }
+      else if (id === "i:pf-decl") p.decl = Math.min(v, 45);   // hid:ok %: trava de digitação
+      else if (id === "i:pf-prof") p.prof = Math.min(v, 10);   // hid:ok m: trava de digitação
     },
     _compRef: function (pts) { var s = 0; for (var i = 1; i < pts.length; i++) s += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); return s; },
     /* a prévia (fantasma azul no 3D) da linha em curso; sem 2 pontos não há o que mostrar */
@@ -2250,6 +2262,7 @@
     /* grava a linha: UMA op instRef (um Ctrl+Z desfaz). Menos de 2 pontos: avisa e segue. */
     fecharLinhaRef: function (ctx) {
       ctx = ctx || this._ctx(); var ref = this._ref; if (!ctx || !ref) return false;
+      if (this.cfg && this.cfg.perfil) return this._fecharPerfil(ctx, ref);
       if (ref.pts.length < 2) { ctx.hint("Linha de referência: clique pelo menos mais um ponto (Esc cancela)."); return false; }
       var ed = ctx.edit, op = { op: "instRef", id: this._proxId("rf", ed.ops), pts: JSON.parse(JSON.stringify(ref.pts)) };
       this._ref = null; this._previaRef();
@@ -2258,19 +2271,41 @@
       status(t); try { ctx.hint(t); } catch (eH) {}
       return true;
     },
+    /* PERFIL LONGITUDINAL (28/12/2026): grava UMA op instRef com a ficha do perfil e diz o que achou no caminho. O desenho do projeto não muda. */
+    _fecharPerfil: function (ctx, ref) {
+      var H = global.HidPerfil, ed = ctx.edit, c = this.cfg; if (!H) return false;
+      if (ref.pts.length < 2) { ctx.hint("Perfil longitudinal: clique pelo menos mais um ponto (Esc cancela)."); return false; }
+      var pf = { dn: c.perfil.dn, prof: c.perfil.prof, terreno: r6(ed.base || 0) }; if (typeof c.perfil.decl === "number") pf.decl = c.perfil.decl;
+      var op = { op: "instRef", id: this._proxId("rf", ed.ops), nome: H.proximoNome(ed.estado), pts: JSON.parse(JSON.stringify(ref.pts)), perfil: pf };
+      this._ref = null; this._previaRef(); ctx.op(op); ctx.fim(); ctx.marcar();
+      var R = null, o = { id: op.id, nome: op.nome, pontos: op.pts }; for (var k in pf) o[k] = pf[k];
+      try { R = H.montar(ed.estado, null, o); } catch (e) { R = null; }
+      var t = H.resumo(R) + " Sai na folha \"PERFIL LONGITUDINAL - " + op.nome + "\" das pranchas. Ctrl+Z desfaz; Delete apaga a linha.";
+      status(t); try { ctx.hint(t); } catch (eH) {} toast(H.resumo(R), R ? "ok" : "aviso");
+      if (R && global.HidPranchasUI && global.HidPranchasUI.perfilNaFolha) setTimeout(function () { try { global.HidPranchasUI.perfilNaFolha(op.id); } catch (eF) { toast("A folha do perfil não abriu: " + (eF && eF.message || eF), "erro"); } }, 60);   // hid:ok ms: a linha aparece na planta antes da conta da folha
+      return true;
+    },
     cancelarLinhaRef: function (ctx) {
       ctx = ctx || this._ctx(); if (!this._ref) return false;
       this._ref = null; this._previaRef();
       try { if (ctx) ctx.fim(); } catch (e) {}
-      status("Linha de referência cancelada."); return true;
+      status(this.cfg && this.cfg.perfil ? "Perfil longitudinal cancelado." : "Linha de referência cancelada."); return true;
     },
     dicaLinhaRef: function () {
       var c = this.cfg, I = BI();
+      if (c.perfil) return "Perfil longitudinal: clique os pontos do caminho na planta, por cima do tubo ou em lugar vazio. Enter ou duplo clique termina; Esc cancela.";
       return "Linha de referência (" + I.SISTEMAS[c.sistema].nome + ", a " + fmt(this.alturaTrabalho(false), 2) + " m do nível): clique os pontos da linha tracejada (90° e 45°). Enter ou duplo clique termina; Esc cancela. Depois, com a ferramenta Tubo, clique no aparelho e no destino: o tubo segue a linha.";
     },
     esquemaLinhaRef: function () {
       var c = this.cfg, I = BI(), self = this;
       var ro = function (id, rot, v, motivo) { return { id: id, rotulo: rot, leitura: true, valor: v, motivo: motivo }; };
+      if (c.perfil) return { icone: "regua", semEditarTipo: true, titulo: "Perfil longitudinal",
+        secoes: [{ nome: "Onde já existe tubo", params: [ro("i:pf-le", "O que sai", "o do projeto", "DN, caimento, cotas e profundidade das caixas vêm do modelo. A distância é medida no eixo do tubo, não no risco.")] },
+          { nome: "Onde não há tubo (proposta)", params: [
+            { id: "i:pf-dn", rotulo: "Diâmetro", tipo: "lista", valor: String(c.perfil.dn), opcoes: ["75", "100", "150", "200"].map(function (d) { return { id: d, rotulo: "DN " + d }; }) },
+            { id: "i:pf-decl", rotulo: "Caimento", unidade: "%", tipo: "numero", passo: "0.1", valor: c.perfil.decl },
+            { id: "i:pf-prof", rotulo: "Profundidade da 1ª caixa", unidade: "m", tipo: "numero", passo: "0.05", valor: c.perfil.prof }] }],
+        onMudar: function (id, valor) { self._mudarPerfil(id, valor); return self.esquemaFerramenta(); } };
       return { icone: "eixo", semEditarTipo: true, titulo: "Linha de referência",
         secoes: [{ nome: "Linha", params: [
           { id: "i:sistema", rotulo: "Sistema (define a altura)", tipo: "lista", valor: c.sistema, opcoes: ["agua_fria", "agua_quente", "esgoto", "ventilacao", "pluvial"].map(function (s) { return { id: s, rotulo: I.SISTEMAS[s].nome }; }) },

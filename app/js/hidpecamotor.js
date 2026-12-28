@@ -16,7 +16,7 @@
 (function (global) {
   "use strict";
   /* hid:geometria-inicio — aparência: raios de arredondamento em proporção do raio da peça (medidos na foto da ficha) e passos de malha; nenhum valor de norma */
-  var CONVEXO = 0.12, CONCAVO = 0.09, SUAVE = 0.45, ARCO_MAX = 0.0025;   /* raio do arco ÷ raio da peça no ponto: borda, canto de dentro, encontro raso (cone do anel com a bolsa) · o arco nunca come mais que 2,5 mm da borda (na peça grande a proporção tirava a bolsa inteira do Ø da ficha) */
+  var CONVEXO = 0.12, CONCAVO = 0.09, SUAVE = 0.45, LABIO = 0.035, ARCO_MAX = 0.0035, PARTE_CONV = 0.6, PARTE_CONC = 0.36;   /* raio do arco ÷ raio da peça no ponto: borda de fora, canto de dentro, encontro raso (cone do anel com a bolsa); LABIO = a quina do furo, que na foto é quase viva · o arco nunca come mais que 3,5 mm da borda (na peça grande a proporção tirava a bolsa inteira do Ø da ficha), nem mais que a parte dele do lado: na foto o ombro do anel é redondo e o pé dele é justo, então a quina de fora leva 60 % do lado e a de dentro 36 % */
   function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { return null; } } return null; }
 
   /* chanfro miúdo entre dois lados compridos = quina: some e o arco faz o papel dele. Devolve a lista nova ou a mesma */
@@ -36,17 +36,45 @@
     for (i = 0; i < n; i++) { if (tira[i]) o.push(tira[i]); else if (tira[(i - 1 + n) % n]) continue; else o.push(p[i]); }
     return o;
   }
+  /* O PERFIL MEDIDO TRAZ RUÍDO, e ruído de 0,3 mm vira LINHA na peça: a emenda clara no fim da ponta do esgoto (o tubo tem 25,35 de raio e o corpo 25,00), o risco no meio da junção (um vale de
+     1 mm onde o ramal atravessa a linha) e o fio no pé do degrau. A foto não tem nenhuma dessas linhas: a peça sai do molde lisa. Só o lado de FORA (s crescente) passa por aqui:
+       1 ponto que não muda a forma (menos de 0,4 % do raio e de 0,12 mm fora da reta dos vizinhos) sai;
+       2 vale raso e curto entre dois raios iguais (até 2,8 % do raio, mais largo que 4 mm para não pegar filete de rosca) é preenchido;
+       3 degrau de até 2,6 % do raio entre dois trechos compridos vira rampa longa com a normal do cilindro: a medida dos dois lados fica, a linha some.
+     ⚠ Degrau de bolsa, anel e chanfro são maiores que isso e ficam como estão. */
+  function limpa(p) {
+    var q = p.slice(), i, j, k, a, b, c, d;
+    function fora(a, b) { return b[0] > a[0] - 1e-9; } function manso(a, b) { return b[0] - a[0] >= 0.004 && Math.abs(b[1] - a[1]) < 0.06 * (b[0] - a[0]); }
+    for (i = 0; i + 2 < q.length; i++) for (j = Math.min(q.length - 1, i + 6); j > i + 1; j--) {
+      a = q[i]; b = q[j]; if (!(b[0] - a[0] > 0.004) || b[0] - a[0] > 0.3 * a[1] || Math.abs(b[1] - a[1]) > 0.02 * a[1]) continue; var mn = 1e9, ok = true;
+      for (k = i + 1; k < j; k++) { if (!fora(q[k - 1], q[k]) || q[k][1] > Math.min(a[1], b[1]) + 1e-9 || q[k].length > 2) ok = false; mn = Math.min(mn, q[k][1]); }
+      if (!ok || !fora(q[j - 1], b) || a[1] - mn > 0.028 * a[1]) continue; q.splice(i + 1, j - i - 1); break;
+    }
+    var tirados = [];
+    for (i = 1; i + 1 < q.length; i++) {
+      a = q[i - 1]; b = q[i]; c = q[i + 1]; if (b.length > 2 || !fora(a, b) || !fora(b, c) || c[0] - a[0] < 1e-4) { tirados = []; continue; }
+      var lx = c[0] - a[0], ly = c[1] - a[1], ll = Math.sqrt(lx * lx + ly * ly), lim = Math.min(0.004 * b[1], 1.2e-4);   /* ⚠ teto de 0,12 mm: só a fração do raio, no DN 150 ela comia a quina do ressalto do anel (85,25 → 84,96 mm) */ if (tirados.concat([b]).some(function (t) { return Math.abs((t[0] - a[0]) * ly - (t[1] - a[1]) * lx) / ll > lim; })) { tirados = []; continue; }
+      tirados.push(b); q.splice(i, 1); i--;
+    }
+    for (i = 1; i + 2 < q.length; i++) {
+      a = q[i - 1]; b = q[i]; c = q[i + 1]; d = q[i + 2]; var h = Math.abs(c[1] - b[1]); if (b.length > 2 || c.length > 2 || !fora(b, c) || c[0] - b[0] > 0.0012 || h < 1e-6 || h > 0.026 * b[1] || !manso(a, b) || !manso(c, d)) continue;
+      var fim = i + 3 >= q.length || Math.abs(q[i + 3][0] - d[0]) < 0.003 || q[i + 3][0] < d[0], r = Math.min(20 * h, 0.45 * ((fim && b[0] - a[0] > d[0] - c[0]) ? b[0] - a[0] : d[0] - c[0]));
+      if (fim && b[0] - a[0] > d[0] - c[0]) { b = [c[0] - r, a[1] + (b[1] - a[1]) * (c[0] - r - a[0]) / (b[0] - a[0]), 0, 1]; c = [c[0], c[1], 0, 1]; } else { c = [b[0] + r, c[1] + (d[1] - c[1]) * (b[0] + r - c[0]) / (d[0] - c[0]), 0, 1]; b = [b[0], b[1], 0, 1]; }
+      q[i] = b; q[i + 1] = c;
+    }
+    return q;
+  }
   /* perfil = [[s, r]…] em metros, no sentido do varrer (normal = (−dr, ds): o sólido fica à direita). fino = miniatura/folha; senão, o 3D da obra: um passo por canto, só na borda */
   function arredondar(perfil, fechado, fino) {
-    var p = semChanfro(perfil, fechado), n = p.length, o = [], i, ini = Infinity, fim = -Infinity; if (n < 3) return perfil; p.forEach(function (q) { ini = Math.min(ini, q[0]); fim = Math.max(fim, q[0]); });
+    var p = semChanfro(limpa(perfil), fechado), n = p.length, o = [], i, ini = Infinity, fim = -Infinity; if (n < 3) return perfil; p.forEach(function (q) { ini = Math.min(ini, q[0]); fim = Math.max(fim, q[0]); });
     for (i = 0; i < n; i++) {
-      var b = p[i]; if (!fechado && (i === 0 || i === n - 1)) { o.push(b); continue; }
+      var b = p[i]; if (b.length > 2 || (!fechado && (i === 0 || i === n - 1))) { o.push(b); continue; }
       var a = p[(i - 1 + n) % n], c = p[(i + 1) % n], x1 = b[0] - a[0], y1 = b[1] - a[1], x2 = c[0] - b[0], y2 = c[1] - b[1], L1 = Math.sqrt(x1 * x1 + y1 * y1), L2 = Math.sqrt(x2 * x2 + y2 * y2);
       if (b[1] < 1e-6 || L1 < 7e-4 || L2 < 7e-4 || (L1 < 0.0022 && L2 < 0.0022)) { o.push(b); continue; }   /* no eixo, degrau miúdo ou filete de rosca: como está */
       x1 /= L1; y1 /= L1; x2 /= L2; y2 /= L2; var giro = Math.atan2(x1 * y2 - y1 * x2, x1 * x2 + y1 * y2), g = Math.abs(giro);
       if (g < 0.12 || g > 2.7) { o.push(b); continue; }
       if ((b[0] < ini + 1e-6 || b[0] > fim - 1e-6) && Math.abs(a[0] - b[0]) > 1e-6 && Math.abs(c[0] - b[0]) > 1e-6) { o.push(b); continue; }   /* o bico que é o próprio fim da peça: arredondar encurtaria */
-      var raso = g < 0.62, conv = giro < 0, R = b[1] * (raso ? SUAVE : conv ? CONVEXO : CONCAVO), tg = Math.tan(g / 2), T = Math.min(R * tg, 0.42 * Math.min(L1, L2), fino ? ARCO_MAX : ARCO_MAX / 2); R = T / tg;
+      var raso = g < 0.62, conv = giro < 0, R = b[1] * (raso ? SUAVE : conv ? (x1 < -0.5 || x2 < -0.5 ? LABIO : CONVEXO) : CONCAVO), tg = Math.tan(g / 2), T = Math.min(R * tg, fino ? (conv && !raso ? PARTE_CONV : PARTE_CONC) * Math.min(L1, L2) : 0.42 * Math.min(L1, L2), fino ? ARCO_MAX : 0.00125); R = T / tg;
       if (!fino && (!conv || raso || T < 8e-4 || x1 < -0.5 || x2 < -0.5)) { o.push(b); continue; }   /* na obra só a quina de FORA: o lábio de dentro da boca some atrás do tubo e custava um quarto dos triângulos */
       var passos = fino ? Math.max(1, Math.ceil(g / 0.2)) : 1, n1 = [-y1, x1], s = giro < 0 ? -1 : 1, A = [b[0] - x1 * T, b[1] - y1 * T], C = [A[0] + s * n1[0] * R, A[1] + s * n1[1] * R], k;
       for (k = 0; k <= passos; k++) { var t = giro * k / passos, co = Math.cos(t), se = Math.sin(t), m = [n1[0] * co - n1[1] * se, n1[0] * se + n1[1] * co]; o.push([C[0] - s * m[0] * R, C[1] - s * m[1] * R, m[0], m[1]]); }
@@ -72,28 +100,43 @@
   /* O ENCONTRO DO RAMAL COM A LINHA: na peça injetada os dois cilindros se juntam por uma curva; na nossa malha um só entrava no outro e ficava a linha viva (o traço frio do mapa).
      Um anel de seção curva cobre o encontro: sai tangente ao ramal, chega tangente à linha. Tudo em metros. m = Malha (v, t, abrir, fechar); C = centro; a = eixo da linha, d = eixo do
      ramal (unitários); rL, rR = raios de fora; o = { T: tamanho do filete, atRamal: até onde o ramal é liso, atA, atB: até onde a linha é lisa nos dois sentidos, n: lados, passos }.
+     o.bolsas = { rL, rR, de, atRamal, atA, atB }: no tê da água a bolsa do ramal encosta na bolsa da linha dos dois lados e só no meio aparece o corpo mais fino. Onde o encontro cai a mais de
+     "de" do meio da linha valem os raios das bolsas; no meio, os do corpo. É o canto onde os três degraus se juntam na foto.
+     o.nasce = onde a malha do ramal começa (escondida dentro da linha, para não atravessar o furo dela). ⚠ Com os dois corpos do mesmo raio o ramal aparece na frente até o EIXO da linha, e entre
+     o cruzamento e o começo da malha dele ficava um rasgo: a pele desce do começo do ramal até o cruzamento.
      ⚠ É só pele por cima do encontro: nenhum raio, face ou porta muda. */
-  function filete(m, C, a, d, rL, rR, o) {
+  /* o.arco = só o leque de ± arco radianos em volta do lado de dentro (o canto do joelho, onde uma bolsa encosta na outra): a tira é fechada nas duas pontas.
+     o.desde = onde a parte lisa da bolsa começa: a pele chega sempre até ela, por cima do degrau; o.rFim = o raio nas pontas do leque (o do corpo), para a tira mergulhar no colo do joelho em vez
+     de acabar num degrau. */
+  function filete(m, C, a, d, rLc, rRc, o) {
+    var rL = rLc, rR = rRc;
     var ca = a[0] * d[0] + a[1] * d[1] + a[2] * d[2], sa = Math.sqrt(Math.max(0, 1 - ca * ca)); if (sa < 0.2 || rR > rL * 1.02) return false;
     var e1 = [(a[0] - d[0] * ca) / sa, (a[1] - d[1] * ca) / sa, (a[2] - d[2] * ca) / sa], e2 = [d[1] * e1[2] - d[2] * e1[1], d[2] * e1[0] - d[0] * e1[2], d[0] * e1[1] - d[1] * e1[0]], N = o.n || 32, K = o.passos || 3, i, k, j, G = [], ok = false;
     function vec(x, y, z) { return [d[0] * x + e1[0] * y + e2[0] * z, d[1] * x + e1[1] * y + e2[1] * z, d[2] * x + e1[2] * y + e2[2] * z]; }
     function pto(l) { return l[0] * l[0] + l[1] * l[1] + l[2] * l[2]; } function un(l) { var q = Math.sqrt(pto(l)) || 1; return [l[0] / q, l[1] / q, l[2] / q]; } function esc(l, m0) { return l[0] * m0[0] + l[1] * m0[1] + l[2] * m0[2]; }
     for (i = 0; i <= N; i++) {
-      var t = i / N * 2 * Math.PI, co = Math.cos(t), se = Math.sin(t), rr = vec(0, co, se);
+      var t = o.arco ? (2 * i / N - 1) * o.arco : i / N * 2 * Math.PI, co = Math.cos(t), se = Math.sin(t), rr = vec(0, co, se);
       /* onde a reta do ramal sai do cilindro da linha: |parte perpendicular a "a"| = rL */
-      var pp = [rR * rr[0], rR * rr[1], rR * rr[2]], w = esc(pp, a), px = [pp[0] - a[0] * w, pp[1] - a[1] * w, pp[2] - a[2] * w], dx = [d[0] - a[0] * ca, d[1] - a[1] * ca, d[2] - a[2] * ca], A2 = pto(dx), B2 = esc(px, dx), C2 = pto(px) - rL * rL, disc = Math.max(0, B2 * B2 - A2 * C2), u0 = (-B2 + Math.sqrt(disc)) / A2;
-      var X0 = [pp[0] + d[0] * u0, pp[1] + d[1] * u0, pp[2] + d[2] * u0], s0 = esc(X0, a), nL = un([X0[0] - a[0] * s0, X0[1] - a[1] * s0, X0[2] - a[2] * s0]), cg = esc(nL, rr), T = o.T * Math.min(1, Math.sqrt(Math.max(0, 1 - cg * cg)) * 1.15);
-      T = Math.max(6e-5, Math.min(T, o.atRamal != null ? o.atRamal - u0 : T)); if (T > 2e-4) ok = true;   /* ⚠ nunca zero: onde os dois cilindros se tangenciam o anel virava um fio e a casca encostava nela mesma */
+      var q8 = o.bolsas, L8 = o; if (q8) { rL = q8.rL; rR = q8.rR; L8 = q8; } if (o.arco && o.rFim) { var hA = Math.min(1, Math.abs(t) / o.arco); hA = hA * hA * (3 - 2 * hA); rL = rLc - (rLc - o.rFim) * hA; rR = rRc - (rRc - o.rFim) * hA; } var u0, X0, s0, volta;
+      for (volta = 0; volta < 2; volta++) {
+        var pp = [rR * rr[0], rR * rr[1], rR * rr[2]], w = esc(pp, a), px = [pp[0] - a[0] * w, pp[1] - a[1] * w, pp[2] - a[2] * w], dx = [d[0] - a[0] * ca, d[1] - a[1] * ca, d[2] - a[2] * ca], A2 = pto(dx), B2 = esc(px, dx), C2 = pto(px) - rL * rL, disc = Math.max(0, B2 * B2 - A2 * C2);
+        u0 = (-B2 + Math.sqrt(disc)) / A2; X0 = [pp[0] + d[0] * u0, pp[1] + d[1] * u0, pp[2] + d[2] * u0]; s0 = esc(X0, a);
+        if (!q8 || volta || Math.abs(s0) >= q8.de) break; rL = rLc; rR = rRc; L8 = o;
+      }
+      var nL = un([X0[0] - a[0] * s0, X0[1] - a[1] * s0, X0[2] - a[2] * s0]), cg = esc(nL, rr), T = o.T * Math.min(1, Math.max(o.nasce ? 0.3 : 0, Math.sqrt(Math.max(0, 1 - cg * cg)) * 1.15)); if (o.arco) T = Math.max(T * Math.sqrt(Math.max(0, 1 - t * t / (o.arco * o.arco))), o.desde ? o.desde - u0 : 0);
+      T = Math.max(6e-5, Math.min(T, L8.atRamal != null ? L8.atRamal - u0 : T)); if (T > 2e-4) ok = true;   /* ⚠ nunca zero: onde os dois cilindros se tangenciam o anel virava um fio e a casca encostava nela mesma */
       /* na linha: para longe do ramal, pela tangente, e de volta ao raio dela */
-      var g = [rr[0] - nL[0] * cg, rr[1] - nL[1] * cg, rr[2] - nL[2] * cg]; g = pto(g) > 1e-12 ? un(g) : [0, 0, 0]; var ga = esc(g, a), lim = ga > 1e-6 ? (o.atA != null ? (o.atA - s0) / ga : T) : ga < -1e-6 ? (o.atB != null ? (o.atB + s0) / -ga : T) : T, TL = Math.max(3e-5, Math.min(T, lim));
+      var g = [rr[0] - nL[0] * cg, rr[1] - nL[1] * cg, rr[2] - nL[2] * cg]; g = pto(g) > 1e-12 ? un(g) : [0, 0, 0]; var ga = esc(g, a), lim = ga > 1e-6 ? (L8.atA != null ? (L8.atA - s0) / ga : T) : ga < -1e-6 ? (L8.atB != null ? (L8.atB + s0) / -ga : T) : T, TL = Math.max(3e-5, Math.min(T, lim));
       var X2 = [X0[0] + g[0] * TL, X0[1] + g[1] * TL, X0[2] + g[2] * TL], s2 = esc(X2, a), n2 = un([X2[0] - a[0] * s2, X2[1] - a[1] * s2, X2[2] - a[2] * s2]); X2 = [a[0] * s2 + n2[0] * rL, a[1] * s2 + n2[1] * rL, a[2] * s2 + n2[2] * rL];
       var X1 = [X0[0] + d[0] * T, X0[1] + d[1] * T, X0[2] + d[2] * T], L = [];
+      if (o.nasce) { var uT = Math.max(u0 + T + 5e-5, o.nasce + 9e-4) - u0; L.push([[X0[0] + d[0] * uT, X0[1] + d[1] * uT, X0[2] + d[2] * uT], rr]); }
       for (k = 0; k <= K; k++) { var h = k / K, q0 = (1 - h) * (1 - h), q1 = 2 * h * (1 - h), q2 = h * h, X = [0, 1, 2].map(function (j0) { return X1[j0] * q0 + X0[j0] * q1 + X2[j0] * q2; }), tg = [0, 1, 2].map(function (j0) { return (X0[j0] - X1[j0]) * (1 - h) + (X2[j0] - X0[j0]) * h; }), nn, bl = [0, 1, 2].map(function (j0) { return rr[j0] * (1 - h) + n2[j0] * h; }), tt = pto(tg);
         nn = tt > 1e-14 ? un([0, 1, 2].map(function (j0) { return bl[j0] - tg[j0] * esc(bl, tg) / tt; })) : un(bl); L.push([X, nn]); }
       G.push([L, X0, un([rr[0] + n2[0], rr[1] + n2[1], rr[2] + n2[2]])]);
     }
-    if (!ok) return false; m.abrir();
+    if (!ok) return false; if (o.nasce) K++; m.abrir();
     function poe(X, nn, f, luz) { var n0 = luz || nn; return m.v([C[0] + X[0] + nn[0] * f, C[1] + X[1] + nn[1] * f, C[2] + X[2] + nn[2] * f], f < 0 ? [-n0[0], -n0[1], -n0[2]] : n0); }
+    var pele = { v: m.pos.length / 3, voltas: N + 1, linhas: K + 1, i: m.idx.length }; (m.pele = m.pele || []).push(pele);   /* a miniatura trata esta faixa à parte (realcar) */
     var V = G.map(function (g0) { return g0[0].map(function (x) { return poe(x[0], x[1], 2e-5); }); });
     /* o avesso fecha o anel pela quina do encontro, por dentro dos dois cilindros (pela corda ele ficaria na FRENTE da curva e a sombra de contato a dava como enterrada) */
     var W = G.map(function (g0) { return [poe(g0[0][K][0], g0[0][K][1], 2e-5, g0[2]), poe(g0[1], g0[2], -2e-4), poe(g0[0][0][0], g0[0][0][1], 2e-5, g0[2])]; });   /* as pontas no MESMO ponto da pele: 0,02 mm de folga já deixava o anel aberto */
@@ -101,7 +144,8 @@
       for (k = 0; k < K; k++) { m.t(V[i][k], V[i][k + 1], V[i + 1][k + 1]); m.t(V[i][k], V[i + 1][k + 1], V[i + 1][k]); }
       for (k = 0; k < 2; k++) { m.t(W[i][k], W[i][k + 1], W[i + 1][k + 1]); m.t(W[i][k], W[i + 1][k + 1], W[i + 1][k]); }
     }
-    m.fechar(); return true;
+    if (o.arco) [0, N].forEach(function (i0) { var c = V[i0].concat([W[i0][1]]), j1; for (j1 = 1; j1 + 1 < c.length; j1++) if (i0) m.t(c[0], c[j1], c[j1 + 1]); else m.t(c[0], c[j1 + 1], c[j1]); });
+    pele.v1 = m.pos.length / 3; pele.i1 = m.idx.length; m.fechar(); return true;
   }
 
   /* O CORPO FUNDIDO (registro de latão, válvula): a peça sai do molde num bloco só — pescoço, torre e ventre se juntam por curvas largas, sem linha viva. Revolução encostada em revolução
@@ -225,12 +269,27 @@
     var PF = dep("HidPecaFoto", "./hidpecafoto.js"); if (!PF) return partes; var L = partes.filter(function (p) { return p.malha && p.malha.idx && p.malha.idx.length && !p.decal; });
     if (!L.length) return partes; var tam = 0, mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9], i;
     L.forEach(function (p) { var q = p.malha.pos; for (i = 0; i < q.length; i++) { if (q[i] < mn[i % 3]) mn[i % 3] = q[i]; if (q[i] > mx[i % 3]) mx[i % 3] = q[i]; } }); tam = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
-    var E = PF.oclusao(L.map(function (p) { return { v: p.malha.pos, f: p.malha.idx }; }), { alcance: (o && o.alcance) || tam * 1.2, raios: (o && o.raios) || 64, rebote: L.map(function (p) { return o && o.refl ? o.refl(p) : p.papel === "anel" ? 0.04 : 0.8; }) });
-    return partes.map(function (p) { var k = L.indexOf(p); if (k < 0) return p; var q = {}, m = {}, e = suaviza(p.malha, E[k]); Object.keys(p).forEach(function (c) { q[c] = p[c]; }); Object.keys(p.malha).forEach(function (c) { m[c] = p.malha[c]; }); m.esc = e; q.malha = m; q.esc = e; return q; });
+    /* a pele do filete recebe sombra mas não faz: ela mora 0,02 mm acima do ramal e da linha, e o começo do ramal, debaixo dela, contava como enterrado e desenhava uma linha escura na emenda */
+    var refl = function (p) { return o && o.refl ? o.refl(p) : p.papel === "anel" ? 0.04 : 0.8; }, itens = L.map(function (p) { var g = p.malha.pele || [], f = p.malha.idx; if (g.length) f = f.filter(function (_, i) { return g.every(function (q) { return i < q.i || i >= q.i1; }); }); return { v: p.malha.pos, f: f, r: refl(p) }; }), peles = [];
+    L.forEach(function (p, k) { (p.malha.pele || []).forEach(function (q) { peles.push({ k: k, q: q, j: itens.length }); itens.push({ v: p.malha.pos.slice(q.v * 3, q.v1 * 3), f: p.malha.idx.slice(q.i, q.i1).map(function (v) { return v - q.v; }), r: refl(p), tapa: false }); }); });
+    var E = PF.oclusao(itens, { alcance: (o && o.alcance) || tam * 1.2, raios: (o && o.raios) || 64, rebote: itens.map(function (t) { return t.r; }) });
+    E = E.map(function (e) { return Array.prototype.slice.call(e); }); peles.forEach(function (t) { for (i = t.q.v; i < t.q.v1; i++) E[t.k][i] = E[t.j][i - t.q.v]; });
+    return partes.map(function (p) { var k = L.indexOf(p); if (k < 0) return p; var q = {}, m = {}, e = suaviza(p.malha, E[k]), e0 = p.malha.escFixa ? p.malha.esc : null; if (e0 && e0.length === e.length) e = e.map(function (v, j) { return Math.max(v, e0[j]); }); Object.keys(p).forEach(function (c) { q[c] = p[c]; }); Object.keys(p.malha).forEach(function (c) { m[c] = p.malha[c]; }); if (p.malha.esc && !p.malha.escFixa) m.dentro = p.malha.esc;   /* > 0 só no lado de dentro das bocas: a luz medida ali é outra (tools/escaner) */ m.esc = e; q.malha = m; q.esc = e; return q; });
   }
   /* vértice repetido (um por faixa do perfil) fica com a média dos irmãos de mesma normal; e uma volta de média com os vizinhos tira o chuvisco dos raios */
   function suaviza(ml, e) {
     var ch = {}, id = [], n = ml.pos.length / 3, i, j, k, t; for (i = 0; i < n; i++) { k = Math.round(ml.pos[i * 3] * 2e4) + "," + Math.round(ml.pos[i * 3 + 1] * 2e4) + "," + Math.round(ml.pos[i * 3 + 2] * 2e4) + "," + Math.round(ml.nrm[i * 3] * 6) + "," + Math.round(ml.nrm[i * 3 + 1] * 6) + "," + Math.round(ml.nrm[i * 3 + 2] * 6); if (ch[k] == null) ch[k] = i; id.push(ch[k]); }
+    /* ⚠ o começo do ramal mora DENTRO da linha: o ponto está enterrado (sombra 1) e o triângulo comprido que sai dali levava a mancha até o meio do pescoço. Ponto enterrado não aparece em lugar
+       nenhum: fica com a sombra do vizinho mais claro que aparece */
+    var ent = [], qtd = 0; e = Array.prototype.slice.call(e); for (i = 0; i < n; i++) { ent.push(e[i] >= 0.995); if (ent[i]) qtd++; }
+    for (t = 0; t < 4 && qtd && qtd < n; t++) {
+      var se = new Float64Array(n), ce = new Float64Array(n); for (i = 0; i < ml.idx.length; i += 3) for (j = 0; j < 3; j++) for (k = 1; k < 3; k++) { var p0 = ml.idx[i + j], p1 = ml.idx[i + (j + k) % 3]; if (ent[p0] && !ent[p1]) { se[id[p0]] = ce[id[p0]] ? Math.min(se[id[p0]], e[p1]) : e[p1]; ce[id[p0]] = 1; } }
+      for (i = 0; i < n; i++) if (ent[i] && ce[id[i]]) { e[i] = se[id[i]]; ent[i] = false; qtd--; }
+    }
+    /* a 1ª linha do filete cobre o começo do ramal, que é um polígono: um ponto sim, outro não, ela ficava debaixo da faceta e a pele saía listrada. Ela não pode ser mais escura que a 2ª */
+    (ml.pele || []).forEach(function (q) {
+      var m = q.voltas - 1; for (i = 0; i <= m; i++) { k = q.v + i * q.linhas; e[k] = Math.min(e[k], e[k + 1]); var w = q.v + q.voltas * q.linhas + i * 3; e[w] = e[k + q.linhas - 1]; e[w + 1] = e[w + 2] = e[k]; }   /* o avesso (3 pontos por volta) não aparece: com a sombra dele a média dos irmãos escurecia a pele */
+    });
     for (t = 0; t < 2; t++) {
       var s = new Float64Array(n), c = new Float64Array(n); for (i = 0; i < n; i++) { s[id[i]] += e[i] * 2; c[id[i]] += 2; }
       for (i = 0; i < ml.idx.length; i += 3) for (j = 0; j < 3; j++) { var a = ml.idx[i + j], b = ml.idx[i + (j + 1) % 3]; if (Math.abs(e[a] - e[b]) < 0.25) { s[id[a]] += e[b]; c[id[a]]++; s[id[b]] += e[a]; c[id[b]]++; } }
@@ -241,7 +300,7 @@
   /* luz que chega no ponto tapado: o que ele vê do céu mais o que as paredes da própria peça devolvem (série geométrica dos rebotes). cor = refletância 0–1 */
   function rebote(esc, cor) { var a = 1 - Math.max(0, Math.min(1, esc)); return a / (1 - Math.max(0, Math.min(0.97, cor)) * (1 - a)); }
 
-  var HidPecaMotor = { VERSAO: 1, CONVEXO: CONVEXO, CONCAVO: CONCAVO, SUAVE: SUAVE, arredondar: arredondar, semChanfro: semChanfro, ve: ve, interior: interior, bolsa: bolsa, filete: filete, fundido: fundido, junta: junta, caixaArr: caixaArr, cilindro: cilindro, palavra: palavra, bitola: bitola, relevo: relevo, realcar: realcar, rebote: rebote };
+  var HidPecaMotor = { VERSAO: 1, CONVEXO: CONVEXO, CONCAVO: CONCAVO, SUAVE: SUAVE, limpa: limpa, arredondar: arredondar, semChanfro: semChanfro, ve: ve, interior: interior, bolsa: bolsa, filete: filete, fundido: fundido, junta: junta, caixaArr: caixaArr, cilindro: cilindro, palavra: palavra, bitola: bitola, relevo: relevo, realcar: realcar, rebote: rebote };
   /* hid:geometria-fim */
   global.HidPecaMotor = HidPecaMotor;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPecaMotor;

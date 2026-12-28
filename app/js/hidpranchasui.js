@@ -485,6 +485,18 @@
     toast("Perspectiva de " + amb.nome + " na folha (aba de folha do BIM).", "ok");
     return r;
   }
+  /* PERFIL LONGITUDINAL (28/12/2026, js/hidperfil.js): riscou o caminho, a folha abre. Não pede o Dimensionar: o tubo do modelo já traz DN e cota, e a proposta não tem tubo nenhum; com cálculo
+     aberto, o caimento mínimo e o DN são os dele. A3 e A4 não comportam a planta mais o perfil em escala de obra: sai em A2 */
+  function perfilNaFolha(refId) {
+    var P = HP(), ctx = ctxAtual(), c, cj = {}, r; if (!P || !ctx.modelo) return null;
+    c = lerMemoria(ctx.obraKey); P.CONJUNTOS.forEach(function (k) { cj[k] = k === "analista"; }); c.conjuntos = cj; if (!/^A[0-2]$/.test(txt(c.formato))) c.formato = "A2";
+    c.prefixo = "PL"; var op = opcoesDe(ctx, c); op.soPerfil = refId;
+    try { r = P.gerar(ctx.resultado || { ok: true, sistemas: {} }, ctx.modelo, op); } catch (e) { toast("A folha do perfil não saiu: " + (e && e.message || e), "erro"); return null; }
+    var pre = "perfil-" + refId; r.folhas = arr(r.folhas).filter(function (f) { return f.id === pre || f.id.indexOf(pre + "-") === 0; });
+    if (!r.folhas.length) { toast("A folha do perfil não saiu: " + arr(r.avisos).join(" "), "aviso"); return r; }
+    r.abas = abrirNasAbas(r, ctx, { origem: "hidro-perfil", nome: "Perfis longitudinais", mesclar: true });
+    return r;
+  }
   /* a seção "Hidrossanitário" nas Propriedades do AMBIENTE selecionado (clique na planta, no corte ou no 3D) */
   function secaoAmbiente(fid) {
     var a = ambienteBim(fid); if (!a) return [];
@@ -539,7 +551,7 @@
     return true;
   }
 
-  var HidPranchasUI = { carregarFiguras: carregarFiguras, precarregarIcones: precarregarIcones, abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, comDesenho: comDesenho, errosCalculoHtml: errosCalculoHtml, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
+  var HidPranchasUI = { perfilNaFolha: perfilNaFolha, carregarFiguras: carregarFiguras, precarregarIcones: precarregarIcones, abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, comDesenho: comDesenho, errosCalculoHtml: errosCalculoHtml, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
     _int: { cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, chamadasDoModelo: chamadasDoModelo, ambientesDoCtx: ambientesDoCtx, opcoesDe: opcoesDe, sisChamada: sisChamada, gravarSisChamada: gravarSisChamada, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
   global.HidPranchasUI = HidPranchasUI;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasUI;
