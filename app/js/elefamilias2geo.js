@@ -61,186 +61,51 @@
   function display(c, x, y, z, w, h) { bx(c, M.TELA, x, y, z + 0.0005, w, h, 0.001); bx(c, M.VERDE, x, y, z + 0.0013, w * 0.78, h * 0.5, 0.0006); }
   function corCorpo(acab) { return acab === "branco" ? M.BR : (acab === "preto" ? M.PRETO : M.INOX); }
 
-  /* ============================================================ 1. PLAFON DE SOBREPOR (redondo | quadrado)
-   * p: { redondo, D (diâmetro ou lado externo), H (altura do corpo), A, Ld (face que acende) }. Corpo com a borda arredondada, junta escura e difusor
-   * levemente abaulado (leitoso). A espessura da borda e o abaulado são modelagem. */
+  /* ============================================================ LUMINÁRIAS
+   * ⚠ A FORMA É A DO PRODUTO (js/elefotolum.js, 28/12/2026): o plafon era uma chapa com outra em cima, a arandela uma cúpula lisa e o refletor não tinha
+   * placa de LED. Aqui só se traduz a medida da família para o gerador e se põe a peça na altura dela; a proporção que o catálogo não cota está dita lá. */
+  function foto(c, nome, P, y, o) { var E = dep("EleFoto", "elefoto.js"); if (!E) throw new Error("a malha da peça (js/elefoto.js) não carregou"); o = o || {}; o.y = y; E.naCena(c, nome, P, o); }
+
+  /* 1. PLAFON DE SOBREPOR — p: { redondo, D (diâmetro ou lado externo), H (altura do corpo), A, Ld (face que acende) } */
   function plafon(c, p) {
-    var A = num(p.A, 2.6), Ht = cl(num(p.H, 0.04), 0.01, 0.2), D = cl(num(p.D, 0.225), 0.06, 1.2), Ld = cl(num(p.Ld, D - 0.03), 0.03, D - 0.004), r = D / 2;
-    var H = Ht - (p.redondo ? 0.0042 : 0.0047);   /* o difusor abaulado desce 4 mm: corpo + difusor = a altura do catálogo */
-    if (p.redondo) {
-      c.torno(M.BR, 0, 0, 0, [[0, A - H], [r - 0.01, A - H], [r - 0.002, A - H + 0.004], [r, A - H + 0.012], [r, A - 0.004], [r - 0.004, A]], { seg: 48 });
-      c.cil(M.BORR, 0, A - H - 0.0006, 0, Ld / 2 + 0.0016, 0.0012, { seg: 48 });
-      c.torno(M.DIF, 0, 0, 0, [[0, A - H - 0.0042], [Ld * 0.2, A - H - 0.0041], [Ld * 0.38, A - H - 0.0035], [Ld / 2 - 0.003, A - H - 0.0018], [Ld / 2, A - H - 0.0004]], { seg: 48 });
-    } else {
-      rb(c, M.BR, 0, A - H / 2, 0, D, H, D, Math.min(0.016, H * 0.45), 3);
-      rb(c, M.BORR, 0, A - H - 0.0004, 0, Ld + 0.0032, 0.0012, Ld + 0.0032, 0.004, 2);
-      rb(c, M.DIF, 0, A - H - 0.0024, 0, Ld, 0.0046, Ld, 0.003, 2);
-    }
+    var D = cl(num(p.D, 0.225), 0.06, 1.2), Ld = cl(num(p.Ld, D - 0.03), 0.03, D - 0.004);
+    foto(c, "ele_plafon", { red: p.redondo ? 1 : 0, W: D, H: cl(num(p.H, 0.04), 0.01, 0.2), emb: 0, nicho: 0, b: (D - Ld) / 2 }, num(p.A, 2.6));
   }
-
-  /* ============================================================ 2. PAINEL LED DE EMBUTIR (quadrado | redondo), BORDA FINA
-   * p: { redondo, D (lado/diâmetro da moldura), H (espessura do painel), furo (recorte no forro), A, borda }. Só a moldura (≈ 4 mm) fica abaixo do forro;
-   * acima dele, o corpo que entra no recorte e a caixa do driver (modelagem). */
+  /* 2. PAINEL DE EMBUTIR — p: { redondo, D (lado/diâmetro da moldura), H (altura), furo (recorte no forro), A, borda }. Só a aba fica abaixo do forro */
   function painel(c, p) {
-    var A = num(p.A, 2.6), D = cl(num(p.D, 0.3), 0.06, 1.2), H = cl(num(p.H, 0.01), 0.006, 0.12), b = cl(num(p.borda, 0.008), 0.003, D / 4), fu = cl(num(p.furo, D - 0.015), 0.04, D), e = 0.004;
-    if (p.redondo) {
-      c.torno(M.BR, 0, 0, 0, [[0, A - e], [D / 2 - 0.0025, A - e], [D / 2, A - e + 0.0015], [D / 2, A]], { seg: 48 });
-      c.torno(M.DIF, 0, 0, 0, [[0, A - e - 0.0012], [D / 2 - b - 0.002, A - e - 0.0012], [D / 2 - b, A - e]], { seg: 48 });
-      c.cil(M.MBR, 0, A, 0, fu / 2 - 0.002, H - e, { seg: 40 });
-    } else {
-      rb(c, M.BR, 0, A - e / 2, 0, D, e, D, 0.0015, 2);
-      rb(c, M.DIF, 0, A - e - 0.0006, 0, D - 2 * b, 0.0016, D - 2 * b, 0.001, 1);
-      bx(c, M.MBR, 0, A + (H - e) / 2, 0, fu - 0.004, H - e, fu - 0.004);
-    }
-    bx(c, M.MBR, D * 0.22, A + H - e + 0.012, D * 0.18, 0.15, 0.024, 0.045);   /* caixa do driver sobre o painel (acima do forro): modelagem */
-    bx(c, M.CINZA, D * 0.22 - 0.075, A + H - e + 0.012, D * 0.18, 0.006, 0.01, 0.03);
+    var D = cl(num(p.D, 0.3), 0.06, 1.2);
+    foto(c, "ele_plafon", { red: p.redondo ? 1 : 0, W: D, H: cl(num(p.H, 0.01), 0.006, 0.12), emb: 1, nicho: cl(num(p.furo, D - 0.015), 0.04, D), b: cl(num(p.borda, D * 0.1), 0.003, D / 4) }, num(p.A, 2.6));
   }
-
-  /* ============================================================ 3. CALHA TUBULAR LED 1,20 m (1 ou 2 tubos), de sobrepor
-   * p: { L, W (largura da calha), H, A, tubos }. Calha em U (fundo, abas, tampas de ponta) com o(s) tubo(s) T8 e os soquetes das pontas. Chapa e soquete: modelagem. */
+  /* 3. CALHA DE TUBOS — p: { L, W (largura da calha), H, A, tubos, aletas } */
   function tubular(c, p) {
-    var A = num(p.A, 2.6), L = cl(num(p.L, 1.2), 0.3, 3), W = cl(num(p.W, 0.06), 0.03, 0.4), H = cl(num(p.H, 0.04), 0.02, 0.15), n = Math.round(cl(num(p.tubos, 1), 1, 2)), t = 0.0015;
-    bx(c, M.BR, 0, A - 0.001, 0, L, 0.002, W);
-    [-1, 1].forEach(function (s) {
-      bx(c, M.BR, 0, A - H / 2, s * (W / 2 - t / 2), L, H, t);                               /* aba lateral */
-      bx(c, M.BR, 0, A - H + t / 2, s * (W / 2 - 0.007), L, t, 0.014);                       /* dobra para dentro (refletor) */
-      bx(c, M.BR, s * (L / 2 - 0.0015), A - H / 2, 0, 0.003, H, W);                         /* tampa de ponta */
-    });
-    var zs = n === 1 ? [0] : [-W * 0.3, W * 0.3];
-    zs.forEach(function (z) {
-      c.cilH(M.DIF, 0, A - 0.021, z, 0.0135, L - 0.07, "x", { seg: 18 });
-      [-1, 1].forEach(function (s) {
-        bx(c, M.CINZA, s * (L / 2 - 0.025), A - 0.019, z, 0.02, 0.026, 0.034);                /* soquete bipino */
-        c.cilH(M.CROMO, s * (L / 2 - 0.0345), A - 0.021, z, 0.0125, 0.003, "x", { seg: 12 });  /* a tampa metálica da ponta do tubo */
-      });
-    });
-    bx(c, M.CINZA, L * 0.18, A - 0.005, 0, 0.09, 0.008, Math.min(W - 0.01, 0.04));            /* driver preso ao fundo: modelagem */
+    foto(c, "ele_calha", { L: cl(num(p.L, 1.2), 0.3, 3), W: cl(num(p.W, 0.06), 0.03, 0.4), H: cl(num(p.H, 0.04), 0.02, 0.15), n: Math.round(cl(num(p.tubos, 1), 1, 2)), al: p.aletas ? 1 : 0 }, num(p.A, 2.6));
   }
-
-  /* ============================================================ 4. LUMINÁRIA DE EMERGÊNCIA 30 LEDs (sobrepor de parede)
-   * p: { L, W, D, A (altura do centro) }. Corpo com os cantos arredondados, lente transparente sobre a placa com 2 fileiras de 15 LEDs, LED verde de carga
-   * e botão de teste (modelagem do painel). */
+  /* 3b. LINEAR DE LED INTEGRADO — p: { L, W, H, A, vedada } */
+  function linear(c, p) { foto(c, "ele_linear", { L: cl(num(p.L, 1), 0.2, 3), W: cl(num(p.W, 0.05), 0.02, 0.3), H: cl(num(p.H, 0.023), 0.01, 0.2), ip: p.vedada ? 1 : 0 }, num(p.A, 2.6)); }
+  /* 4. EMERGÊNCIA — p: { L, W, D, A (altura do centro), modelo ("" | "portatil" | "farois") } */
   function emergencia(c, p) {
-    var A = num(p.A, 2.2), L = cl(num(p.L, 0.3), 0.1, 1), W = cl(num(p.W, 0.1), 0.04, 0.4), D = cl(num(p.D, 0.05), 0.02, 0.2);
-    rb(c, M.BR, 0, A, (D - 0.0012) / 2, L, W, D - 0.0012, 0.01, 3);
-    rb(c, M.TELA, 0, A, D - 0.0022, L - 0.034, W - 0.034, 0.0024, 0.004, 1);                  /* a placa dos LEDs, em moldura branca */
-    var n = 15, x0 = -(L - 0.074) / 2, dx = (L - 0.074) / (n - 1), i, j;
-    for (j = -1; j <= 1; j += 2) for (i = 0; i < n; i++) { dz(c, M.DIF, x0 + i * dx, A + j * W * 0.17, D - 0.0006, 0.0042, 0.0012, 10); }
-    dz(c, M.VERDE, L / 2 - 0.016, A - W / 2 + 0.011, D + 0.0004, 0.0032, 0.0012, 10);
-    dz(c, M.AMAR, L / 2 - 0.03, A - W / 2 + 0.011, D + 0.0004, 0.0032, 0.0012, 10);
+    var L = cl(num(p.L, 0.3), 0.02, 1), W = cl(num(p.W, 0.1), 0.02, 0.6), D = cl(num(p.D, 0.05), 0.01, 0.2), A = num(p.A, 2.2);
+    if (p.modelo === "farois") foto(c, "ele_bloco_emerg", { W: L, H: W, D: D }, A); else foto(c, "ele_emergencia", { W: L, H: W, D: D, tele: p.modelo === "portatil" ? 1 : 0 }, A);
   }
-
-  /* ============================================================ 5. REFLETOR LED (50 | 100 W): aletas atrás e SUPORTE EM U
-   * p: { W, H, Dp, A, tilt }. O corpo gira em torno do eixo X pelo ponto de pivô (cota do centro); inclinação para baixo = tilt. Aletas do dissipador, vidro
-   * frontal sobre a placa de LED, o U de aço com os parafusos de regulagem. Número de aletas, espessuras e o desenho do U: modelagem. */
+  /* 5. REFLETOR — p: { W, H, Dp, A (o pivô do suporte), tilt (inclinação para baixo, graus), branco } */
   function refletor(c, p) {
-    var A = num(p.A, 2.4), W = cl(num(p.W, 0.215), 0.08, 0.6), H = cl(num(p.H, 0.19), 0.06, 0.6), Dp = cl(num(p.Dp, 0.04), 0.02, 0.2), th = cl(num(p.tilt, 20), 0, 80);
-    var Zp = H / 2 + 0.035, cs = Math.cos(th * RAD), sn = Math.sin(th * RAD);
-    /* ponto local do corpo (y, z) → mundo (y, z) */
-    function T(y, z) { return [A + cs * y - sn * z, Zp + sn * y + cs * z]; }
-    /* caixa arredondada do corpo, centrada no ponto local (lx, ly, lz), girada junto */
-    function cb(mat, lx, ly, lz, dx, dy, dzz, r, k) {
-      var q = T(ly, lz), base = [q[0] - cs * dy / 2, q[1] - sn * dy / 2];
-      c.caixaR(mat, lx, base[0], base[1], dx, dy, dzz, cl(r, 0.0004, Math.min(dx, dy, dzz) / 2.2), { k: k || 2, rotX: th });
-    }
-    cb(M.PRETO, 0, 0, 0, W, H, Dp, 0.012);                                                  /* carcaça */
-    cb(M.DIF, 0, 0, Dp / 2 + 0.0004, W - 0.036, H - 0.036, 0.002, 0.004);                    /* a placa de LED acesa */
-    cb(M.VIDRO, 0, 0, Dp / 2 + 0.0022, W - 0.014, H - 0.014, 0.0022, 0.004);                 /* o vidro frontal */
-    var nf = Math.max(5, Math.round((W - 0.05) / 0.021)), i;
-    for (i = 0; i < nf; i++) {
-      var lx = -((W - 0.05) / 2) + i * ((W - 0.05) / (nf - 1));
-      cb(M.PRETO, lx, 0, -Dp / 2 - 0.0085, 0.0034, H - 0.05, 0.017, 0.0008, 1);                /* aleta do dissipador */
-    }
-    cb(M.PRETO, 0, 0, -Dp / 2 - 0.0015, W - 0.03, H - 0.03, 0.003, 0.001);                  /* base das aletas */
-    /* o suporte em U (aço): chapa na parede + dois braços ao lado do corpo, com o parafuso de regulagem em cada pivô */
-    bx(c, M.GALV, 0, A, 0.002, W + 0.05, 0.05, 0.004);
-    [-1, 1].forEach(function (s) {
-      var xs = s * (W / 2 + 0.0075);
-      bx(c, M.GALV, xs, A, Zp / 2, 0.004, 0.04, Zp);
-      c.cilH(M.CROMO, s * (W / 2 + 0.0165), A, Zp, 0.0085, 0.014, "x", { seg: 12 });
-      c.cilH(M.CROMO, s * (W / 2 + 0.0245), A, Zp, 0.0036, 0.004, "x", { seg: 6 });
-    });
-    bx(c, M.GALV, 0, A, Zp * 0.45, W + 0.019, 0.004, 0.02);                                 /* a travessa do U (a base do "U" visto de cima) */
+    foto(c, "ele_refletor", { W: cl(num(p.W, 0.215), 0.08, 0.6), H: cl(num(p.H, 0.19), 0.06, 0.6), D: cl(num(p.Dp, 0.04), 0.02, 0.2), g: cl(num(p.tilt, 20), 0, 80), mod: p.branco ? 1 : 0 }, num(p.A, 2.4));
   }
-
-  /* ============================================================ 6. BALIZADOR LED (parede | piso)
-   * p: { L, H, P, A, piso }. Parede: corpo em alumínio escuro, viseira, duas fendas de luz (leitoso) na frente. Piso: moldura rente ao piso com as fendas
-   * (Y = 0 é a face do piso) e a caixa embutida abaixo. As fendas e a viseira: modelagem. */
+  /* 6. BALIZADOR — p: { L, H, P, A, piso, modelo ("" = de grade | "placa_aletas" | "placa_lisa" | "solo") }. Piso: a face rente ao piso (Y = 0) e o corpo abaixo */
   function balizador(c, p) {
-    var A = num(p.A, 0.4), L = cl(num(p.L, 0.14), 0.04, 0.6), H = cl(num(p.H, 0.07), 0.03, 0.4), P = cl(num(p.P, 0.07), 0.03, 0.4), i;
-    if (p.piso) {
-      rb(c, M.PRETO, 0, 0.0015, 0, L, 0.003, P, 0.003, 1);                                  /* moldura rente ao piso */
-      for (i = -1; i <= 1; i++) bx(c, M.DIF, 0, 0.0034, i * P * 0.24, L - 0.04, 0.0008, 0.012);
-      bx(c, M.PRETO, 0, -0.025, 0, L - 0.012, 0.05, P - 0.012);                             /* a caixa embutida */
-      return;
-    }
-    L -= 0.006; H -= 0.004; P -= 0.012;                                                       /* viseira e parafusos avançam: o conjunto fecha na cota do catálogo */
-    rb(c, M.PRETO, 0, A, P / 2, L, H, P, 0.008, 2);
-    for (i = -1; i <= 1; i += 2) { bx(c, M.DIF, 0, A + i * H * 0.2, P + 0.0006, L - 0.036, H * 0.17, 0.0016); bx(c, M.PRETO, 0, A + i * H * 0.2 - H * 0.115, P + 0.002, L - 0.03, 0.003, 0.004); }
-    bx(c, M.PRETO, 0, A + H / 2 + 0.002, P * 0.725 + 0.006, L + 0.006, 0.004, P * 0.55 + 0.012);   /* viseira */
-    [-1, 1].forEach(function (s) { c.cilH(M.CROMO, s * (L / 2 - 0.012), A, P + 0.0012, 0.0036, 0.0025, "z", { seg: 6 }); });
+    var mod = p.modelo === "placa_aletas" ? 1 : p.modelo === "placa_lisa" ? 2 : p.modelo === "solo" ? 3 : 0, piso = p.piso || mod === 3;
+    foto(c, "ele_balizador", { W: cl(num(p.L, 0.14), 0.03, 0.6), H: cl(num(p.H, 0.07), 0.03, 0.4), D: cl(num(mod === 3 ? p.H : p.P, 0.07), 0.015, 0.4), mod: mod, piso: piso ? 1 : 0, nicho: num(p.nicho, 0) }, piso ? 0 : num(p.A, 0.4));
   }
-
-  /* ============================================================ 7. ARANDELA EXTERNA "TARTARUGA"
-   * p: { W, H, P, A }. Cúpula oval (meio elipsoide), base oval e grade de aletas horizontais na frente. As aletas e a base: modelagem. */
-  function tartaruga(c, p) {
-    var A = num(p.A, 2.0), W = cl(num(p.W, 0.2), 0.06, 0.6), H = cl(num(p.H, 0.12), 0.04, 0.5), P = cl(num(p.P, 0.09), 0.03, 0.3), e = 0.012, h = P - e - 0.0045, k;
-    c.torno(M.BR, 0, A, 0, [[0, 0], [1, 0], [1, e], [0, e]], { ex: W / 2, ez: H / 2, rotX: 90, seg: 40 });
-    var pf = [];
-    for (k = 0; k <= 6; k++) { var f = (k / 6) * 90 * RAD; pf.push([Math.cos(f), e + h * Math.sin(f)]); }
-    /* o perfil vai da base (raio 1) até o topo (raio 0), de baixo para cima como o torno pede */
-    c.torno(M.BR, 0, A, 0, pf, { ex: W / 2, ez: H / 2, rotX: 90, seg: 40 });
-    for (k = -2; k <= 2; k++) {
-      var dy = k * H * 0.165, s0 = Math.sqrt(Math.max(0.0001, 1 - Math.pow(dy / (H / 2), 2))), ra = (W / 2) * s0 + 0.0035, rbb = h * s0 + 0.0035, ct = [], j2;
-      for (j2 = 0; j2 <= 14; j2++) { var ang = Math.PI * j2 / 14; ct.push([Math.cos(ang) * ra, e + Math.sin(ang) * rbb]); }
-      c.prisma(M.PRETO, 0, A + dy - 0.0035, 0, ct, 0.007, {});
-    }
-    [-1, 1].forEach(function (s) { c.cilH(M.CROMO, s * (W / 2 - 0.012), A, e + 0.0015, 0.0045, 0.003, "z", { seg: 8 }); });
-  }
-
-  /* ============================================================ 8. BOCAL E27 COM LÂMPADA BULBO 9 W (ponto simples de obra)
-   * p: { A, dBulbo, Htot, dRosca }. Rosácea no forro, bocal de plástico com a rosca coberta, lâmpada A60 leitosa. A rosca fica DENTRO do bocal (assim o
-   * ponto de luz do render cai no vidro, não no metal). Rosácea e bocal: modelagem. */
-  function bocal(c, p) {
-    var A = num(p.A, 2.6), db = cl(num(p.dBulbo, 0.06), 0.03, 0.15), Ht = cl(num(p.Htot, 0.108), 0.06, 0.3), dr = cl(num(p.dRosca, 0.027), 0.012, 0.05);
-    var Yg = A - 0.045, Hg = Ht - 0.03, R = db / 2, rn = (dr / 2 - 0.0005) / R, pf = [], k, u, r;
-    c.cil(M.BR, 0, A - 0.012, 0, 0.0325, 0.012, { seg: 28 });
-    c.torno(M.BR, 0, 0, 0, [[0.0215, A - 0.045], [0.0235, A - 0.043], [0.0235, A - 0.016], [0.0205, A - 0.012]], { seg: 24 });
-    c.cil(M.CROMO, 0, A - 0.0475, 0, dr / 2 + 0.0015, 0.0025, { seg: 20 });
-    /* o vidro A60 leitoso, do bico (embaixo) ao pescoço (em cima): elipse até o diâmetro máximo (62 % da altura) e curva suave até o pescoço */
-    var hs = Math.min(R, Hg * 0.7);
-    for (k = 0; k <= 14; k++) {
-      var h1 = hs * k / 14; r = Math.sqrt(Math.max(0, 1 - Math.pow((hs - h1) / hs, 2)));
-      pf.push([r * R, Yg - Hg + h1]);
-    }
-    for (k = 1; k <= 10; k++) {
-      var t = k / 10; r = rn + (1 - rn) * Math.cos(t * Math.PI / 2);
-      pf.push([r * R, Yg - Hg + hs + t * (Hg - hs)]);
-    }
-    c.torno(M.DIF, 0, 0, 0, pf, { seg: 28 });
-  }
-
-  /* ============================================================ 9. SPOT DE TRILHO + TRILHO ELETRIFICADO
-   * p: { L (trilho), D (diâmetro do spot), Hh (altura do spot), A, incl, n (spots) }. Trilho de alumínio com a fenda escura, tampa de ponta e a alimentação
-   * (canopla) na ponta de x = −L/2; o(s) spot(s) com adaptador, haste, garfo e cabeça que inclina. Perfil do trilho e garfo: modelagem. */
+  /* 7. ARANDELA TARTARUGA — p: { W, H, P, A, branca } */
+  function tartaruga(c, p) { foto(c, "ele_tartaruga", { W: cl(num(p.W, 0.2), 0.06, 0.6), H: cl(num(p.H, 0.12), 0.04, 0.5), D: cl(num(p.P, 0.09), 0.03, 0.3), mod: p.branca ? 1 : 0 }, num(p.A, 2.0)); }
+  /* 8. BOCAL DE TETO COM LÂMPADA — p: { A, dBulbo, Htot (lâmpada com a rosca), D (base), H (altura do bocal) } */
+  function bocal(c, p) { foto(c, "ele_bocal", { D: cl(num(p.D, 0.135), 0.05, 0.4), H: cl(num(p.H, 0.045), 0.02, 0.15), db: cl(num(p.dBulbo, 0.06), 0.03, 0.15), hl: cl(num(p.Htot, 0.108), 0.06, 0.3) }, num(p.A, 2.6)); }
+  /* 9. TRILHO E SPOTS — p: { L (trilho), D (diâmetro do spot), Hh (altura do spot: adaptador + corpo), corpo (comprimento do corpo, quando a ficha traz), lateral (o spot do kit, preso pela lateral), A, incl, n (spots) }. A alimentação fica na ponta de x = −L/2 */
   function spotTrilho(c, p) {
-    var A = num(p.A, 2.6), L = cl(num(p.L, 1), 0.2, 4), D = cl(num(p.D, 0.07), 0.025, 0.2), Hh = cl(num(p.Hh, 0.13), 0.06, 0.4), th = cl(num(p.incl, 30), 0, 80), n = Math.round(cl(num(p.n, 1), 1, 6)), i;
-    bx(c, M.MBR, 0, A - 0.0125, 0, L, 0.025, 0.03);
-    bx(c, M.BORR, 0, A - 0.0245, 0, L - 0.004, 0.002, 0.009);
-    [-1, 1].forEach(function (s) { bx(c, M.MBR, s * (L / 2 + 0.0015), A - 0.0125, 0, 0.003, 0.025, 0.03); });
-    rb(c, M.MBR, -L / 2 + 0.03, A - 0.017, 0, 0.06, 0.034, 0.045, 0.004, 1);                  /* a alimentação (canopla) na ponta */
-    var bodyL = Hh - 0.062;
-    for (i = 0; i < n; i++) {
-      var x = n === 1 ? 0 : -L / 2 + 0.2 + i * ((L - 0.4) / (n - 1)), py = A - 0.025 - 0.05;
-      bx(c, M.MBR, x, A - 0.035, 0, 0.036, 0.02, 0.026);                                     /* adaptador */
-      c.cil(M.MBR, x, py, 0, 0.007, 0.03, { seg: 10 });                                       /* haste */
-      c.cilH(M.PRETO, x, py, 0, 0.012, 0.062, "x", { seg: 10 });                              /* pivô */
-      var d = [0, -Math.cos(th * RAD), Math.sin(th * RAD)];
-      c.cil(M.MBR, x, py, 0, D / 2, bodyL, { rotX: 180 - th, seg: 24 });                     /* cabeça */
-      c.cil(M.PRETO, x + 0, py + d[1] * (bodyL * 0.12), d[2] * (bodyL * 0.12), D / 2 + 0.002, 0.004, { rotX: 180 - th, seg: 24 });
-      c.cil(M.DIF, x, py + d[1] * (bodyL + 0.0005), d[2] * (bodyL + 0.0005), D / 2 - 0.006, 0.0014, { rotX: 180 - th, seg: 24 });
-      c.cil(M.PRETO, x, py + d[1] * (bodyL - 0.0035), d[2] * (bodyL - 0.0035), D / 2 + 0.0008, 0.0035, { rotX: 180 - th, seg: 24 });
-    }
+    var A = num(p.A, 2.6), L = cl(num(p.L, 1), 0.2, 4), D = cl(num(p.D, 0.07), 0.025, 0.2), Hh = cl(num(p.Hh, 0.13), 0.06, 0.4), n = Math.round(cl(num(p.n, 1), 1, 6)), i;
+    foto(c, "ele_trilho", { L: L }, A);
+    var corpo = p.corpo > 0 ? cl(p.corpo, 0.03, 0.4) : Math.max(D * 0.9, Hh - 45 * D / 59);   /* o adaptador e o pivô da foto tomam 45 mm no corpo de Ø 59 */
+    for (i = 0; i < n; i++) foto(c, "ele_spot_trilho", { D: D, L: corpo, g: cl(num(p.incl, 30), 0, 80), a: 0, zt: 0.025, leve: n > 1 ? 1 : 0, lat: p.lateral ? 1 : 0 }, A, { x: n === 1 ? 0 : -L / 2 + 0.2 + i * ((L - 0.4) / (n - 1)) });
   }
 
   /* ============================================================ MICRO-ONDAS DE BANCADA (20 | 30 L)
@@ -452,7 +317,7 @@
     dz(c, M.VERDE, -W * 0.28, yb + 0.15, D - 0.02 + 0.001, 0.0038, 0.002, 8);
   }
 
-  var EleFamilias2Geo = { M: M, plafon: plafon, painel: painel, tubular: tubular, emergencia: emergencia, refletor: refletor, balizador: balizador, tartaruga: tartaruga, bocal: bocal,
+  var EleFamilias2Geo = { M: M, plafon: plafon, painel: painel, tubular: tubular, linear: linear, emergencia: emergencia, refletor: refletor, balizador: balizador, tartaruga: tartaruga, bocal: bocal,
     spotTrilho: spotTrilho, microondas: microondas, forno: forno, cooktop: cooktop, coifa: coifa, lavaLoucas: lavaLoucas, secadora: secadora, freezer: freezer,
     torneiraEletrica: torneiraEletrica, tv: tv, motorPortao: motorPortao };
   global.EleFamilias2Geo = EleFamilias2Geo;

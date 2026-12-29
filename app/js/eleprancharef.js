@@ -1454,6 +1454,9 @@
     if (op.titulo) {
       var yT = Math.min(oy + hh + Math.max(4, mg - 2) + 6, reg.y + reg.h - 7), xT = ox, wT0 = Math.max(A0.largTexto(op.titulo, 4.2), op.escTxt ? A0.largTexto(op.escTxt, 2.4) + 1 : 0);
       if (xT + wT0 > reg.x + reg.w) xT = Math.max(reg.x, reg.x + reg.w - wT0);
+      /* ⚠ o desenho fica no MEIO da região: o título começava com ele e, na planta que divide a folha, sobrava menos à direita do que o norte pede — o "N" e o "0" da
+         escala caíam em cima do título (28/12/2026, casa de exemplo). Antes de encostar, o título recua para a esquerda até a borda da região */
+      xT = Math.max(reg.x, Math.min(xT, reg.x + reg.w - wT0 - 8 - larguraNorteEscala(k)));
       tituloVista(D, xT, yT, op.titulo, op.escTxt); tit = { x: xT, y: yT, w: wT0 };
       /* norte + escala gráfica na mesma linha do título, à direita dele; sem largura na região, vão abaixo do título; sem lugar nenhum, aviso (nunca sai da folha) */
       var xNE = xT + wT0 + 8, wNE = larguraNorteEscala(k), yNE = yT;
@@ -1861,7 +1864,7 @@
        planta de cima (10 x 13 m a 1:50) ocupava um quarto do papel, e a laje da caixa d'água, com UM ponto, ganhava uma A1 própria. Agora, com mais de um pavimento,
        a planta reserva só o que ocupa e o seguinte entra ao lado, na MESMA escala, se couber inteiro. */
     var folhaPl = null, umSo = arr(PQ.pavimentos).length === 1;
-    function tamanhoPl(Pv, es) { var e = extLayout(Pv); if (!e) return null; var k = 1000 / es; return { w: Math.max((e.x1 - e.x0) * k + 2 * MG + 12, 110), h: (e.z1 - e.z0) * k + MG + 8 + TIT + 14 }; }
+    function tamanhoPl(Pv, es) { var e = extLayout(Pv); if (!e) return null; var k = 1000 / es, wT = A.largTexto("Planta Baixa - Pontos Elétricos - " + txt(Pv.nome), 4.2) + 8 + larguraNorteEscala(k) + 4;   /* título + norte + escala numa linha: 110 mm fixos não bastavam e o norte caía no título */ return { w: Math.max((e.x1 - e.x0) * k + 2 * MG + 12, 110, wT), h: (e.z1 - e.z0) * k + MG + 8 + TIT + 14 }; }
     function lugarNaFolha(fl, Pv, es) {
       var t = tamanhoPl(Pv, es); if (!t) return null;
       var M = new MapaLivre(fl.D, ar, fl.reserv), p = M.acha(t.w, t.h, FB); return p ? { x: p.x, y: p.y, w: Math.min(t.w, ar.x + ar.w - p.x), h: Math.min(t.h, ar.y + ar.h - p.y) } : null;

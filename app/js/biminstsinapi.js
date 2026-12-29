@@ -9,7 +9,7 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
-  var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1104,
+  var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1113,
   chaves: {
     "adaptador_caixa|pvc_soldavel|agua:reservacao|110x4": [["94715","UN","ADAPTADOR COM FLANGES LIVRES, PVC, SOLDÁVEL, DN 110 MM X 4\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
     "adaptador_caixa|pvc_soldavel|agua:reservacao|20x1/2": [["94783","UN","ADAPTADOR COM FLANGE E ANEL DE VEDAÇÃO, PVC, SOLDÁVEL, DN 20 MM X 1/2\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO.",{}]],
@@ -758,6 +758,15 @@
     "juncao|pvc_serie_r|pluvial:ramal|50": [["89563","UN","JUNÇÃO SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 50 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
     "juncao|pvc_serie_r|pluvial:ramal|75": [["89565","UN","JUNÇÃO SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 75 X 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
     "luminaria|arandela_tartaruga|parede|6": [["97607","UN","LUMINÁRIA ARANDELA TIPO TARTARUGA, DE SOBREPOR, COM 1 LÂMPADA LED DE 6 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|bloco_emergencia_2farois|parede|-": [["105555","UN","BLOCO AUTÔNOMO DE ILUMINAÇÃO DE EMERGÊNCIA COM DOIS REFLETORES - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|calha_tubular|embutir|1x18": [["100913","UN","LUMINÁRIA TIPO CALHA, DE EMBUTIR, COM 1 LÂMPADA TUBULAR LED DE 18 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|calha_tubular|embutir|2x18": [["100916","UN","LUMINÁRIA TIPO CALHA, DE EMBUTIR, COM 2 LÂMPADAS TUBULARES LED DE 18 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|calha_tubular|embutir|2x9": [["100918","UN","LUMINÁRIA TIPO CALHA, DE EMBUTIR, COM 2 LÂMPADAS TUBULARES LED DE 9 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|calha_tubular|sobrepor|1x18": [["100907","UN","LUMINÁRIA TIPO CALHA, DE SOBREPOR, COM 1 LÂMPADA TUBULAR LED DE 18 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|calha_tubular|sobrepor|1x9": [["102467","UN","LUMINÁRIA TIPO CALHA, DE SOBREPOR, COM 1 LÂMPADA TUBULAR LED DE 9 W SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|calha_tubular|sobrepor|2x18": [["100910","UN","LUMINÁRIA TIPO CALHA, DE SOBREPOR, COM 2 LÂMPADAS TUBULARES LED DE 18 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|calha_tubular|sobrepor|2x9": [["105541","UN","LUMINÁRIA TIPO CALHA, DE SOBREPOR, COM 2 LÂMPADAS TUBULARES LED DE 9 W SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|emergencia|parede|2": [["97599","UN","LUMINÁRIA DE EMERGÊNCIA, COM 30 LÂMPADAS LED DE 2 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
     "luminaria|fita_led|3000k_650lm|-": [["105547","M","FITA LED - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
     "luminaria|painel_60x60|embutir|-": [["105542","UN","LUMINÁRIA LED DE EMBUTIR - QUADRADA 60X60CM, INCLUSO DRIVER - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
     "luminaria|painel_60x60|sobrepor|-": [["105543","UN","LUMINÁRIA LED DE SOBREPOR - QUADRADA *60X60*CM, INCLUSO DRIVER - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],

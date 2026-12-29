@@ -32,7 +32,8 @@
   function PE() { return dep("EleFotoPadrao", "./elefotopadrao.js"); }   /* o padrão de entrada inteiro */
   function DI() { return dep("EleFotoDin", "./elefotodin.js"); }   /* disjuntor, DR e DPS de trilho */
   function QD() { return dep("EleFotoQuadro", "./elefotoquadro.js"); }   /* quadro de distribuição e barra de neutro ou de terra */
-  function vizinhos() { return [CH(), PE(), DI(), QD()].filter(Boolean); }
+  function LU() { return dep("EleFotoLum", "./elefotolum.js"); }   /* luminárias */
+  function vizinhos() { return [CH(), PE(), DI(), QD(), LU()].filter(Boolean); }
 
   /* a peça montada deitada vira para a parede: planta (x, z) e altura y → x, −z para cima, y para fora */
   function naParede(m, yc) { var i, v; for (i = 0; i < m.v.length; i++) { v = m.v[i]; m.v[i] = [v[0], (yc || 0) - v[2], v[1], v[3] || 0]; } return m; }
@@ -249,19 +250,36 @@
       for (i = 0; i + 2 < f.length; i += 3) { var A = f[i] * 3, B = f[i + 1] * 3, C = f[i + 2] * 3; vol += v[A] * (v[B + 1] * v[C + 2] - v[B + 2] * v[C + 1]) - v[A + 1] * (v[B] * v[C + 2] - v[B + 2] * v[C]) + v[A + 2] * (v[B] * v[C + 1] - v[B + 1] * v[C]); }
       if (v.some(function (x) { return !isFinite(x); })) { erros.push("parte " + d[1] + ": vértice não finito"); return; }
       partes.push({ id: d[1], nome: d[2], material: d[3], acessorio: false, v: v, f: f, volume: d[4] === "plana" ? 0 : vol / 6, luz: k.luz, plana: d[4] === "plana" });
+      if (d[4] === "vidro") { partes[partes.length - 1].semSombra = true; partes[partes.length - 1].vidro = true; }   /* o que deixa passar a luz não faz nem recebe sombra de contato: a lâmpada atrás do vidro da arandela saía cinza-escura */
     });
     if (erros.length) return { ok: false, erros: erros, partes: [] };
     /* a gravação chapada (letra a 0,05 mm da face) fica fora da sombra de contato: escureceria a face inteira, e cada letra diferente refaria a conta */
     H.sombrear(nivel, partes.filter(function (p) { return !p.plana; }), "");
     var forca = vizinhos().reduce(function (a, c) { var s = c.SOMBRA && c.SOMBRA[nome]; return a || (typeof s === "function" ? s(P) : s) || 0; }, 0);   /* a foto de estúdio enche a sombra de luz: a peça pode dizer quanto dela sobra (o tom que o gerador pediu não muda) */
-    if (forca) partes.forEach(function (p) { if (!p.plana && p.esc) p.esc = p.esc.map(function (x, j) { return p.luz && p.luz[j] ? x : Math.round(x * forca * 1000) / 1000; }); });
-    partes.forEach(function (p) { if (p.plana && p.luz && p.luz.some(function (x) { return x < 0; })) p.esc = p.luz.map(function (x) { return x < 0 ? -x : 0; }); });   /* ela leva só o tom que o gerador pediu (sulco, letra em relevo da mesma cor) */
+    /* ⚠ no vértice com tom pedido a sombra e o tom vêm multiplicados, e por isso ele ficava de fora: a sombra dali saía INTEIRA e o funil branco do spot virava cinza. TOM_A_PARTE = separa os dois, enche só a sombra e junta de novo.
+       Fica por módulo porque os dispositivos DIN e o quadro já foram conferidos na foto com a conta antiga */
+    var aparte = vizinhos().some(function (c) { return !!(c.TOM_A_PARTE && c.GERADORES[nome]); });
+    if (forca) partes.forEach(function (p) { if (!p.plana && p.esc) p.esc = p.esc.map(function (x, j) { var l = (p.luz && p.luz[j]) || 0; if (l && !aparte) return x; return Math.round((1 - (1 - (1 - (1 - x) / (1 + l)) * forca) * (1 + l)) * 1000) / 1000; }); });
+    partes.forEach(function (p) { if ((p.plana || p.vidro) && p.luz && p.luz.some(function (x) { return x < 0; })) p.esc = p.luz.map(function (x) { return x < 0 ? -x : 0; }); });   /* ela leva só o tom que o gerador pediu (sulco, letra em relevo da mesma cor) */
     r = { ok: true, erros: [], partes: partes };
     memo[ch] = r; ordem.push(ch); if (ordem.length > 120) delete memo[ordem.shift()];   /* 40 tipos × 3 níveis */
     return r;
   }
 
-  var EleFoto = { VERSAO: 1, gerar: gerar, existe: function (n) { return !!geradorDe(n); }, nomes: function () { return vizinhos().reduce(function (a, c) { return a.concat(Object.keys(c.GERADORES)); }, Object.keys(GERADORES)); }, NIVEIS: 3, ORCAMENTO: ORCAMENTO, orcamento: function (n) { return vizinhos().reduce(function (a, c) { return a || c.ORCAMENTO[n] || 0; }, ORCAMENTO[n] || 0); }, conjunto: conjunto, placa: placa, arranjo: arranjo, naParede: naParede, poli: poli, ret: ret, MODULO: MODULO, PASSO: PASSO, FUROS: FUROS, HEXA: HEXA, REBAIXO: REBAIXO };
+  /* A PEÇA DENTRO DE UMA FAMÍLIA MONTADA (`c` = a Cena do js/mobgeo.js): as partes entram com a sombra de contato e com os dois níveis de longe.
+     o = { base: nível que vale de perto (0 a 2), escondida: de longe não se desenha (atrás de porta fechada), x, y, z: onde fica a origem da peça }.
+     ⚠ Medida que o gerador recusa vira erro escrito na peça, não caixote no lugar dela. */
+  function naCena(c, nome, P, o) {
+    var r = [], k, base = Math.max(0, Math.min(2, (o && o.base) || 0)), x = (o && o.x) || 0, y = (o && o.y) || 0, z = (o && o.z) || 0;
+    for (k = base; k <= 2; k++) { var g = gerar(nome, P, { nivel: k }); if (!g.ok) throw new Error(g.erros.join(" ")); r.push(g.partes); }
+    while (r.length < 3) r.push(r[r.length - 1]);
+    r[0].forEach(function (p) {
+      function de(l) { var q = l.filter(function (w) { return w.id === p.id; })[0]; return q ? { v: q.v, f: q.f, esc: q.esc } : { v: [], f: [] }; }
+      c._add(p.material, p.v, p.f, { aberta: true, volume: p.volume, esc: p.esc, x: x, y: y, z: z, lod: [de(r[1]), o && o.escondida ? { v: [], f: [] } : de(r[2])] });
+    });
+  }
+
+  var EleFoto = { VERSAO: 1, gerar: gerar, naCena: naCena, existe: function (n) { return !!geradorDe(n); }, nomes: function () { return vizinhos().reduce(function (a, c) { return a.concat(Object.keys(c.GERADORES)); }, Object.keys(GERADORES)); }, NIVEIS: 3, ORCAMENTO: ORCAMENTO, orcamento: function (n) { return vizinhos().reduce(function (a, c) { return a || c.ORCAMENTO[n] || 0; }, ORCAMENTO[n] || 0); }, conjunto: conjunto, placa: placa, arranjo: arranjo, naParede: naParede, poli: poli, ret: ret, MODULO: MODULO, PASSO: PASSO, FUROS: FUROS, HEXA: HEXA, REBAIXO: REBAIXO };
   /* hid:geometria-fim */
   global.EleFoto = EleFoto;
   if (typeof module !== "undefined" && module.exports) module.exports = EleFoto;

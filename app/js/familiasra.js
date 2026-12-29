@@ -635,7 +635,7 @@
     },
     {
       id: "ra-luminaria", previa: "modelador", nome: "Luminária de teto", categoria: "luminaria", hospedagem: "livre", mep: { peca: "luminaria" },
-      descricao: "Luminária de teto (plafon LED, spot PAR20 ou painel 60×60) nos tipos que a SINAPI 06/2026 orça. A face de baixo fica na Altura de montagem (o forro ou a laje); o eletroduto chega por cima.",
+      descricao: "Luminária de teto (plafon LED, spot PAR20 ou painel 60×60) nos tipos que a SINAPI 06/2026 orça. A Altura de montagem é a do forro ou da laje: a de embutir fica rente a ele e a de sobrepor desce a altura do corpo; o eletroduto chega por cima.",
       parametros: [
         { nome: "Modelo", tipoDado: "texto", escopo: "tipo", valor: "plafon_quadrada", grupo: "Elétrica", descricao: "plafon_quadrada, plafon_circular, spot_par20 ou painel_60x60" },
         { nome: "Instalacao", tipoDado: "texto", escopo: "tipo", valor: "embutir", grupo: "Elétrica", descricao: "embutir ou sobrepor" },
@@ -871,8 +871,9 @@
       f.parametros = f.parametros.concat([
         P("Forma_cod", "numero", "tipo", 1, "Dimensões", "Forma: 1 quadrado/painel · 2 redondo · 3 spot PAR20"),
         P("Inst_cod", "numero", "tipo", 1, "Dimensões", "Instalação: 1 embutir · 2 sobrepor"),
-        P("Altura_corpo", "comprimento", "tipo", 0.03, "Dimensões", "Espessura da luminária acima do forro: 30 mm é o envelope da família (o conector fica no topo); os tipos de catálogo trazem a altura da ficha"),
-        F("Larg_moldura", "comprimento", "se(Lado > 0.4; 0.02; 0.012)", "Dimensões", "Largura da moldura do plafon/painel quadrado"),
+        P("Altura_corpo", "comprimento", "tipo", 0.03, "Dimensões", "Altura do corpo: na de sobrepor desce do teto; na de embutir entra no forro. 30 mm é o envelope da família (o conector fica no topo); os tipos de catálogo trazem a altura da ficha"),
+        F("Larg_moldura", "comprimento", "Lado * se(Lado > 0.4; 0.08; se(Inst_cod = 1; 0.1; se(Forma_cod = 2; 0.075; 0.067)))", "Dimensões", "Largura da moldura branca: proporção medida na foto do produto Taschibra (painel grande 8 %, embutir 10 %, sobrepor 7,5 % no redondo e 6,7 % no quadrado); a ficha não publica"),
+        P("Nicho", "comprimento", "tipo", 0, "Dimensões", "Recorte no forro (embutir), da ficha; 0 = a ficha do tipo não traz e a peça sai com 93 % do lado"),
         P("Fonte_cota", "texto", "tipo", "Medida de catálogo de uso corrente (SINAPI 06/2026 orça plafon quadrado/circular, spot PAR20 e painel 60×60); espessura de moldura e driver: prática de modelagem (C), sem ficha — conferir o modelo comprado.", "Fonte"),
         P("Nivel_fonte", "texto", "tipo", "C", "Fonte")
       ]);
@@ -880,60 +881,35 @@
       somar(f, "pc12s", { Forma_cod: 2, Inst_cod: 2 });
       somar(f, "pc12e", { Forma_cod: 2 });
       somar(f, "spote", { Forma_cod: 3 });
-      var TB = "https://www.taschibra.com.br/pt_BR/produto/teto/";
+      /* propriedades da página do produto (as mesmas do js/familiasluz.js, conferidas no data/iluminacao-catalogo.json); os tipos da SINAPI não têm marca e ficam vazios */
+      (function () {
+        var G2 = "Propriedades físicas", V = " (vazio = tipo da SINAPI, sem marca: vale a ficha do produto comprado)";
+        f.parametros.push(P("Material_corpo", "texto", "tipo", "", G2, "Material" + V), P("Grau_protecao", "texto", "tipo", "", G2, "Grau de proteção IP" + V), P("Tensao_ficha", "texto", "tipo", "", G2, "Tensão de operação" + V), P("Fator_potencia", "texto", "tipo", "", G2, "Fator de potência" + V),
+          P("Eficacia_lm_W", "texto", "tipo", "", G2, "Eficiência luminosa (lm/W)" + V), P("Vida_util_h", "numero", "tipo", 0, G2, "Vida útil declarada (h); 0 = sem ficha"), P("Garantia", "texto", "tipo", "", G2, "Garantia do fabricante" + V),
+          P("Peso_kg", "numero", "tipo", 0, G2, "Peso da peça (kg); 0 = a página do fabricante não traz, e a soma de peso acusa a falta"), P("Codigo_fabricante", "texto", "tipo", "", "Catálogo e preço", "Referência do fabricante (uma por temperatura de cor)"));
+      })();
+      var TB = "https://www.taschibra.com.br/pt_BR/produto/teto/", LUX = { Material_corpo: "Alumínio", Grau_protecao: "IP20", Tensao_ficha: "100-240 V (autovolt), 50/60 Hz", Fator_potencia: "0,5", Eficacia_lm_W: "70", Vida_util_h: 20000, Garantia: "1 ano" };
       f.tipos.push(
-        { id: "lux18re", nome: "Plafon redondo LED 18 W, de embutir (Taschibra Lux Ø 220, nicho 205)", valores: { Modelo: "plafon_circular", Instalacao: "embutir", Potencia_W: "18", Lado: 0.22, Altura_corpo: 0.015, Fluxo_lm: 1260, Forma_cod: 2, Inst_cod: 1, Fonte_cota: "Taschibra painel LED 18 W Lux redondo embutir: Ø 220 mm, altura 15 mm, nicho 205 mm, 1260 lm (data/iluminacao-catalogo.json pa-tb-lux18-red-emb) " + TB + "painelplafon-embutir-led/painel-led-18w-lux-redondo-embutir-3000k/18111", Nivel_fonte: "A" } },
-        { id: "lux18rs", nome: "Plafon redondo LED 18 W, de sobrepor (Taschibra Lux Ø 210)", valores: { Modelo: "plafon_circular", Instalacao: "sobrepor", Potencia_W: "18", Lado: 0.21, Altura_corpo: 0.026, Fluxo_lm: 1260, Forma_cod: 2, Inst_cod: 2, Fonte_cota: "Taschibra painel LED 18 W Lux redondo sobrepor: Ø 210 mm, altura 26 mm, 1260 lm (data/iluminacao-catalogo.json pl-tb-lux18-red-sob) " + TB + "painelplafon-sobrepor-led/painel-led-18w-lux-redondo-sobrepor-3000k/18129", Nivel_fonte: "A" } },
-        { id: "lux18qs", nome: "Plafon quadrado LED 18 W, de sobrepor (Taschibra Lux 210)", valores: { Modelo: "plafon_quadrada", Instalacao: "sobrepor", Potencia_W: "18", Lado: 0.21, Altura_corpo: 0.025, Fluxo_lm: 1260, Forma_cod: 1, Inst_cod: 2, Fonte_cota: "Taschibra painel LED 18 W Lux quadrado sobrepor: 210 mm, altura 25 mm, 1260 lm (data/iluminacao-catalogo.json pl-tb-lux18-qua-sob) " + TB + "painelplafon-sobrepor-led/painel-led-18w-lux-quadrado-sobrepor-3000k/18137", Nivel_fonte: "A" } });
-      var Q = "Forma_cod = 1", R = "Forma_cod = 2", SP = "Forma_cod = 3", E = "Inst_cod = 1", O = "Inst_cod = 2";
-      var h = "Altura_montagem", W = "Larg_moldura", L = "Lado", U = function (d) { return "Altura_montagem + " + d; };
+        { id: "lux18re", nome: "Plafon redondo LED 18 W, de embutir (Taschibra Lux Ø 220, nicho 205)", valores: { Modelo: "plafon_circular", Instalacao: "embutir", Potencia_W: "18", Lado: 0.22, Altura_corpo: 0.015, Fluxo_lm: 1260, Forma_cod: 2, Inst_cod: 1, Nicho: 0.205, Codigo_fabricante: "18111/18280/18112", Fonte_cota: "Taschibra painel LED 18 W Lux redondo embutir: Ø 220 mm, altura 15 mm, nicho 205 mm, 1260 lm (data/iluminacao-catalogo.json pa-tb-lux18-red-emb) " + TB + "painelplafon-embutir-led/painel-led-18w-lux-redondo-embutir-3000k/18111", Nivel_fonte: "A" } },
+        { id: "lux18rs", nome: "Plafon redondo LED 18 W, de sobrepor (Taschibra Lux Ø 210)", valores: { Modelo: "plafon_circular", Instalacao: "sobrepor", Potencia_W: "18", Lado: 0.21, Altura_corpo: 0.026, Fluxo_lm: 1260, Forma_cod: 2, Inst_cod: 2, Codigo_fabricante: "18129/18288/18130", Fonte_cota: "Taschibra painel LED 18 W Lux redondo sobrepor: Ø 210 mm, altura 26 mm, 1260 lm (data/iluminacao-catalogo.json pl-tb-lux18-red-sob) " + TB + "painelplafon-sobrepor-led/painel-led-18w-lux-redondo-sobrepor-3000k/18129", Nivel_fonte: "A" } },
+        { id: "lux18qs", nome: "Plafon quadrado LED 18 W, de sobrepor (Taschibra Lux 210)", valores: { Modelo: "plafon_quadrada", Instalacao: "sobrepor", Potencia_W: "18", Lado: 0.21, Altura_corpo: 0.025, Fluxo_lm: 1260, Forma_cod: 1, Inst_cod: 2, Codigo_fabricante: "18137/18138", Fonte_cota: "Taschibra painel LED 18 W Lux quadrado sobrepor: 210 mm, altura 25 mm, 1260 lm (data/iluminacao-catalogo.json pl-tb-lux18-qua-sob) " + TB + "painelplafon-sobrepor-led/painel-led-18w-lux-quadrado-sobrepor-3000k/18137", Nivel_fonte: "A" } });
+      ["lux18re", "lux18rs", "lux18qs"].forEach(function (id) { somar(f, id, LUX); });
+      /* ⚠ A FORMA É A DO PRODUTO (js/elefotolum.js, 28/12/2026): eram caixas e cilindros empilhados. Um sólido por desenho, para o símbolo e o quantitativo continuarem distinguindo
+         quadrado, redondo, embutir, sobrepor e spot. O que muda de lugar: a peça de SOBREPOR agora desce do teto (antes subia para dentro da laje) e na de EMBUTIR só a aba de 3,6 mm
+         fica abaixo do forro. O conector (Altura_montagem + 30 mm) é o mesmo, e o corpo de embutir continua cabendo até ele. */
+      function lum(id, nome, ger, p, sobrepor, vis) {
+        return { id: id, nome: nome, forma: "gerada", gerador: ger, x: "0", y: "Altura_montagem", z: "0", material: "Material", visivel: vis, p: p,
+          env: { x: "0", y: sobrepor ? "0 - Altura_corpo" : "0 - 0.0036", z: "0", dx: "Lado", dy: "Altura_corpo", dz: "Lado" } };
+      }
+      function plaf(red, emb) { return { red: S(red), W: "Lado", H: "Altura_corpo", emb: S(emb), nicho: "Nicho", b: "Larg_moldura" }; }
       f.solidos = [
-        /* QUADRADO / PAINEL — EMBUTIR: moldura em aro, difusor, aro interno, caixa do driver, molas e prensa-cabo */
-        cx("mo_n", "Moldura (lado -Z)", 0, h, "-(Lado - Larg_moldura)/2", L, 0.006, W, "Alumínio branco", Q + " e " + E),
-        cx("mo_s", "Moldura (lado +Z)", 0, h, "(Lado - Larg_moldura)/2", L, 0.006, W, "Alumínio branco", Q + " e " + E),
-        cx("mo_e", "Moldura (lado -X)", "-(Lado - Larg_moldura)/2", h, 0, W, 0.006, "Lado - 2*Larg_moldura", "Alumínio branco", Q + " e " + E),
-        cx("mo_d", "Moldura (lado +X)", "(Lado - Larg_moldura)/2", h, 0, W, 0.006, "Lado - 2*Larg_moldura", "Alumínio branco", Q + " e " + E),
-        cx("di_q", "Difusor", 0, U(0.001), 0, "Lado - 2*Larg_moldura", 0.003, "Lado - 2*Larg_moldura", "Acrílico", Q + " e " + E),
-        cx("ai_q", "Aro interno do difusor", 0, U(0.0035), 0, "Lado - 2*Larg_moldura + 0.004", 0.002, "Lado - 2*Larg_moldura + 0.004", "Alumínio branco", Q + " e " + E),
-        cx("dr_q", "Caixa do driver", 0, U(0.006), 0, "min(0.12; Lado*0.45)", "max(Altura_corpo - 0.008; 0.004)", "min(0.07; Lado*0.35)", "Metal", Q + " e " + E),
-        cx("mola1", "Mola de fixação 1", "-(Lado/2 - Larg_moldura - 0.006)", U(0.006), 0, 0.004, "max(Altura_corpo - 0.016; 0.004)", 0.02, "Metal", Q + " e " + E),
-        cx("mola2", "Mola de fixação 2", "(Lado/2 - Larg_moldura - 0.006)", U(0.006), 0, 0.004, "max(Altura_corpo - 0.016; 0.004)", 0.02, "Metal", Q + " e " + E),
-        cl("cabo_q", "Prensa-cabo do driver", "y", 0.03, U(0.006), 0, 0.0035, "max(Altura_corpo - 0.006; 0.004)", "Borracha preta", Q + " e " + E),
-        /* QUADRADO / PAINEL — SOBREPOR: aro de acabamento, difusor, paredes do corpo, fundo e parafusos */
-        /* 04/12/2026 (Acervo): o aro era uma placa cheia de Lado × Lado que cobria o difusor — de baixo, o plafon aceso parecia um quadrado de metal. Agora é aro de 8 mm (a borda até o difusor) */
-        cx("ar_q", "Aro de acabamento (lado -Z)", 0, h, "-(Lado - 0.008)/2", "Lado", 0.004, 0.008, "Alumínio branco", Q + " e " + O),
-        cx("ar_q2", "Aro de acabamento (lado +Z)", 0, h, "(Lado - 0.008)/2", "Lado", 0.004, 0.008, "Alumínio branco", Q + " e " + O),
-        cx("ar_q3", "Aro de acabamento (lado -X)", "-(Lado - 0.008)/2", h, 0, 0.008, 0.004, "Lado - 0.016", "Alumínio branco", Q + " e " + O),
-        cx("ar_q4", "Aro de acabamento (lado +X)", "(Lado - 0.008)/2", h, 0, 0.008, 0.004, "Lado - 0.016", "Alumínio branco", Q + " e " + O),
-        cx("di_qs", "Difusor", 0, U(0.001), 0, "Lado - 0.016", 0.005, "Lado - 0.016", "Acrílico", Q + " e " + O),
-        cx("pn_n", "Corpo (parede -Z)", 0, U(0.004), "-(Lado - 0.008)/2", L, "Altura_corpo - 0.004", 0.008, "Alumínio branco", Q + " e " + O),
-        cx("pn_s", "Corpo (parede +Z)", 0, U(0.004), "(Lado - 0.008)/2", L, "Altura_corpo - 0.004", 0.008, "Alumínio branco", Q + " e " + O),
-        cx("pn_e", "Corpo (parede -X)", "-(Lado - 0.008)/2", U(0.004), 0, 0.008, "Altura_corpo - 0.004", "Lado - 0.016", "Alumínio branco", Q + " e " + O),
-        cx("pn_d", "Corpo (parede +X)", "(Lado - 0.008)/2", U(0.004), 0, 0.008, "Altura_corpo - 0.004", "Lado - 0.016", "Alumínio branco", Q + " e " + O),
-        cx("fu_q", "Fundo do corpo", 0, U("Altura_corpo - 0.004"), 0, "Lado", 0.004, "Lado", "Alumínio branco", Q + " e " + O),
-        cl("pf_q", "Parafuso de fixação", "y", "Lado/2 - 0.018", U("Altura_corpo - 0.004"), "Lado/2 - 0.018", 0.0025, 0.004, "Metal cromado", Q + " e " + O),
-        /* REDONDO — EMBUTIR: moldura em disco, difusor, driver, molas, prensa-cabo (só caixa e cilindro: o exportador do Revit não leva revolução) */
-        cl("mo_r", "Moldura redonda", "y", 0, U(0.0005), 0, "Lado/2", "max(Altura_corpo - 0.0245; 0.004)", "Alumínio branco", R + " e " + E),
-        cl("di_r", "Difusor", "y", 0, h, 0, "Lado/2 - 0.011", 0.004, "Acrílico", R + " e " + E),
-        cx("dr_r", "Caixa do driver", 0, U(0.006), 0, 0.07, "max(Altura_corpo - 0.008; 0.004)", 0.05, "Metal", R + " e " + E),
-        cx("mola3", "Mola de fixação 1", "-(Lado/2 - 0.016)", U(0.006), 0, 0.004, "max(Altura_corpo - 0.016; 0.004)", 0.02, "Metal", R + " e " + E),
-        cx("mola4", "Mola de fixação 2", "(Lado/2 - 0.016)", U(0.006), 0, 0.004, "max(Altura_corpo - 0.016; 0.004)", 0.02, "Metal", R + " e " + E),
-        cl("cabo_r", "Prensa-cabo do driver", "y", 0.03, U(0.006), 0.02, 0.0035, "max(Altura_corpo - 0.006; 0.004)", "Borracha preta", R + " e " + E),
-        /* REDONDO — SOBREPOR: copo, difusor em disco e parafuso */
-        cl("cp_r", "Corpo (copo)", "y", 0, U(0.004), 0, "Lado/2", "Altura_corpo - 0.004", "Alumínio branco", R + " e " + O),
-        cl("di_rs", "Difusor", "y", 0, h, 0, "Lado/2 - 0.004", 0.005, "Acrílico", R + " e " + O),
-        cl("pf_r", "Parafuso de fixação", "y", "Lado/2 - 0.018", U("Altura_corpo - 0.004"), 0, 0.0025, 0.004, "Metal cromado", R + " e " + O),
-        cl("pf_r2", "Parafuso de fixação 2", "y", "-(Lado/2 - 0.018)", U("Altura_corpo - 0.004"), 0, 0.0025, 0.004, "Metal cromado", R + " e " + O),
-        cl("fu_r", "Fundo do copo", "y", 0, U("Altura_corpo - 0.004"), 0, "Lado/2", 0.004, "Alumínio branco", R + " e " + O),
-        cx("bo_r", "Borne de ligação", 0, U("Altura_corpo - 0.004"), 0, 0.03, 0.004, 0.02, "Metal", R + " e " + O),
-        /* SPOT PAR20 DE EMBUTIR: moldura, boca do refletor (cavidade escura), face da lâmpada, tubo do refletor, caixa de ligação */
-        cl("mo_sp", "Moldura do spot", "y", 0, U(0.001), 0, "Lado/2", 0.0035, "Alumínio branco", SP),
-        cl("re_sp", "Boca do refletor", "y", 0, U(0.0005), 0, "Lado/2 - 0.0165", 0.003, "Borracha preta", SP),
-        cl("la_sp", "Face da lâmpada", "y", 0, h, 0, "Lado/2 - 0.0345", 0.003, "Acrílico", SP),
-        cl("ref_sp", "Tubo do refletor", "y", 0, U(0.0065), 0, "Lado/2 - 0.0345", 0.0205, "Metal cromado", SP),
-        cx("cl_sp", "Caixa de ligação", 0, U(0.027), 0, 0.04, 0.003, 0.03, "Metal", SP)
+        lum("plafon_qe", "Painel quadrado de embutir", "ele_plafon", plaf(0, 1), false, "Forma_cod = 1 e Inst_cod = 1"),
+        lum("plafon_qs", "Plafon quadrado de sobrepor", "ele_plafon", plaf(0, 0), true, "Forma_cod = 1 e Inst_cod = 2"),
+        lum("plafon_re", "Painel redondo de embutir", "ele_plafon", plaf(1, 1), false, "Forma_cod = 2 e Inst_cod = 1"),
+        lum("plafon_rs", "Plafon redondo de sobrepor", "ele_plafon", plaf(1, 0), true, "Forma_cod = 2 e Inst_cod = 2"),
+        lum("spot_e", "Spot de embutir", "ele_spot", { W: "Lado", H: "Altura_corpo", red: "1", nicho: "Nicho", rec: "0" }, false, "Forma_cod = 3")
       ];
-      f.descricao += " Peças: moldura, difusor, driver e molas (embutir); aro, corpo e fundo (sobrepor); moldura, refletor e lâmpada (spot).";
+      f.descricao += " Peças: moldura, difusor, corpo, molas e driver (embutir); corpo, friso e difusor (sobrepor); aro, articulação, refletor facetado e LED (spot).";
     })();
 
     /* ---------------- QUADRO DE DISTRIBUIÇÃO ---------------- */
@@ -950,36 +926,43 @@
       somar(f, "qdl12", { Embutir_cod: 0, Fonte_cota: "QDL de PVC, 12 disjuntores, 320 × 300 × 90 mm: medida usual de catálogo (SINAPI 06/2026 orça o QDL de PVC) — conferir o modelo comprado. Trilho DIN 35 mm e disjuntor de 1 módulo (18 mm): prática de modelagem (C).", Nivel_fonte: "B" });
       somar(f, "aco24e", { Embutir_cod: 1, Fonte_cota: "Quadro de chapa de aço galvanizado de embutir com barramento, 24 disjuntores, 100 A, 400 × 500 × 120 mm: medida usual de catálogo (SINAPI 06/2026 orça o QD de chapa de aço com barramento trifásico) — conferir o modelo comprado. Trilho DIN e disjuntor de 1 módulo (18 mm): prática de modelagem (C).", Nivel_fonte: "B" });
       f.tipos.push(
-        { id: "easy9-8", nome: "Schneider Easy9 de embutir, 8 módulos, porta transparente (208 × 208 × 90)", valores: { Material_quadro: "pvc", Instalacao: "embutir", Disjuntores: 8, Largura: 0.208, Altura: 0.208, Profundidade: 0.09, Embutir_cod: 1, Fonte_cota: "Schneider Easy9 1 fila 8 módulos de embutir: 208 × 208 × 90 mm (varejo Telhanorte 1456040; conferir na ficha Schneider)", Nivel_fonte: "B" } },
-        { id: "easy9-16", nome: "Schneider Easy9 de embutir, 16 módulos, porta transparente (335 × 335 × 90)", valores: { Material_quadro: "pvc", Instalacao: "embutir", Disjuntores: 16, Largura: 0.335, Altura: 0.335, Profundidade: 0.09, Embutir_cod: 1, Fonte_cota: "Schneider Easy9 1 fila 16 módulos de embutir: 335 × 335 × 90 mm (varejo Telhanorte 1456075; conferir na ficha Schneider)", Nivel_fonte: "B" } });
-      var s = [
-        cx("caixa", "Fundo da caixa", 0, "Altura_montagem - Altura/2", 0.002, "Largura", "Altura", 0.004, "Material"),
-        cx("lat_e", "Lateral esquerda", "-(Largura - 0.003)/2", "Altura_montagem - Altura/2", "Profundidade/2", 0.003, "Altura", "Profundidade", "Material"),
-        cx("lat_d", "Lateral direita", "(Largura - 0.003)/2", "Altura_montagem - Altura/2", "Profundidade/2", 0.003, "Altura", "Profundidade", "Material"),
-        cx("topo", "Tampo da caixa", 0, "Altura_montagem + Altura/2 - 0.003", "Profundidade/2", "Largura - 0.006", 0.003, "Profundidade", "Material"),
-        cx("base", "Base da caixa", 0, "Altura_montagem - Altura/2", "Profundidade/2", "Largura - 0.006", 0.003, "Profundidade", "Material"),
-        cx("ab_n", "Aba de embutir (alto)", 0, "Altura_montagem + Altura/2 - 0.004", "Profundidade - 0.002", "Largura + 0.032", 0.02, 0.004, "Material", "Embutir_cod = 1"),
-        cx("ab_s", "Aba de embutir (baixo)", 0, "Altura_montagem - Altura/2 - 0.016", "Profundidade - 0.002", "Largura + 0.032", 0.02, 0.004, "Material", "Embutir_cod = 1"),
-        cx("ab_e", "Aba de embutir (esquerda)", "-(Largura + 0.016)/2 - 0.0", "Altura_montagem - Altura/2 - 0.0", "Profundidade - 0.002", 0.016, "Altura", 0.004, "Material", "Embutir_cod = 1"),
-        cx("ab_d", "Aba de embutir (direita)", "(Largura + 0.016)/2", "Altura_montagem - Altura/2", "Profundidade - 0.002", 0.016, "Altura", 0.004, "Material", "Embutir_cod = 1"),
-        cx("porta", "Porta do quadro", 0, "Altura_montagem - Altura/2 + 0.006", "Profundidade - 0.0015", "Largura - 0.012", "Altura - 0.012", 0.003, "Material_porta"),
-        cx("moldp", "Moldura da porta", 0, "Altura_montagem - Altura/2 + 0.002", "Profundidade - 0.0005", "Largura", "Altura", 0.001, "Material", "Embutir_cod = 0"),
-        cl("pux", "Fecho da porta", "z", "Largura/2 - 0.02", "Altura_montagem", "Profundidade", 0.007, 0.006, "Metal cromado"),
-        cx("dobr", "Dobradiça (esquerda)", "-(Largura - 0.012)/2", "Altura_montagem + Altura/2 - 0.04", "Profundidade", 0.008, 0.02, 0.003, "Metal"),
-        cx("dobr2", "Dobradiça (esquerda, baixo)", "-(Largura - 0.012)/2", "Altura_montagem - Altura/2 + 0.02", "Profundidade", 0.008, 0.02, 0.003, "Metal"),
-        cx("bar", "Barramento de neutro e terra", 0, "Altura_montagem - Altura/2 + 0.014", 0.017, "Largura - 0.06", 0.014, 0.02, "Aço galvanizado")
-      ];
-      s.push(cx("trilho0", "Trilho DIN 35 mm (fileira 1)", 0, "Altura_montagem + Altura/2 - 0.03 - 0.0825/2 - 0.0175", 0.0075, "Largura - 0.04", 0.035, 0.007, "Metal"));
-      s.push(cx("trilho1", "Trilho DIN 35 mm (fileira 2)", 0, "Altura_montagem + Altura/2 - 0.03 - 0.0825/2 - 0.0175 - 0.115", 0.0075, "Largura - 0.04", 0.035, 0.007, "Metal", "Disjuntores > Cap_fileira"));
-      for (var k = 0; k < 24; k++) {
-        var lin = "piso(" + k + "/Cap_fileira)", vis = k === 0 ? null : "Disjuntores > " + k;
-        var xk = "(" + k + " - Cap_fileira*" + lin + " - (min(Cap_fileira; Disjuntores - Cap_fileira*" + lin + ") - 1)/2)*0.018";
-        var yk = "Altura_montagem + Altura/2 - 0.03 - 0.0825 - " + lin + "*0.115";
-        s.push(cx("dj" + k, "Disjuntor " + (k + 1) + " (1 módulo DIN, 18 mm)", xk, yk, 0.04, 0.0176, 0.0825, 0.058, "Plástico branco", vis));
-        s.push(cx("al" + k, "Alavanca do disjuntor " + (k + 1), xk, yk + " + 0.0322", 0.0715, 0.008, 0.018, 0.009, "Borracha preta", vis));
-      }
-      f.solidos = s;
-      f.descricao += " Peças: fundo, laterais, tampo e base da caixa; aba de embutir; porta com fecho e dobradiças; trilho DIN, disjuntores de 1 módulo (um por posição) e barramento.";
+        { id: "easy9-8", nome: "Schneider Easy9 de embutir, 8 módulos, porta transparente (208 × 208 × 90)", valores: { Material_quadro: "pvc", Instalacao: "embutir", Disjuntores: 8, Largura: 0.208, Altura: 0.208, Profundidade: 0.09, Embutir_cod: 1, Fonte_cota: "Schneider Easy9 de embutir, 1 fileira de 8 módulos, porta fumê: a ficha EZ9E3408 (22/12/2025) traz 210 × 208 × 96,3 mm (altura × largura × profundidade). O tipo segue com 208 × 208 × 90 mm, a medida do varejo (Telhanorte 1456040), porque a boca do eletroduto depende da altura e não pode andar em projeto salvo; a diferença é de 2 mm na altura e 6,3 mm na profundidade. Altura da porta e forma da pega: proporção da foto da ficha.", Nivel_fonte: "B" } },
+        { id: "easy9-16", nome: "Schneider Easy9 de embutir, 16 módulos, porta transparente (335 × 335 × 90)", valores: { Material_quadro: "pvc", Instalacao: "embutir", Disjuntores: 16, Largura: 0.335, Altura: 0.335, Profundidade: 0.09, Embutir_cod: 1, Fonte_cota: "Schneider Easy9 de embutir, 1 fileira de 16 módulos: 335 × 335 × 90 mm (varejo Telhanorte 1456075, que mostra a porta opaca branca). A ficha do fabricante para este tamanho não foi encontrada: conferir a medida e a porta antes de comprar. A forma é a do quadro de 8 módulos da mesma linha (ficha EZ9E3408).", Nivel_fonte: "B" } });
+      /* ⚠ A FORMA É A DO PRODUTO (js/elefotoquadro.js, 28/12/2026): era uma caixa de vidro com 24 blocos dentro. Agora a caixa, a frente, a porta, o trilho e um disjuntor por posição saem de
+         um gerador só, com as medidas do tipo. A boca (em cima, no meio da profundidade), os códigos e as medidas não mudam; a frente cabe em Largura × Altura, sem a aba de 16 mm que
+         passava da medida de catálogo. O sólido se chama "caixa" como antes, porque as cópias de obra procuram o id. */
+      f.parametros.push(
+        P("Modelo_cod", "numero", "tipo", 1, "Dimensões", "Forma do produto: 1 = PVC com porta que abre para cima · 2 = chapa de aço · 3 = porta inteira de lado a lado (Easy9)"),
+        P("Modulos_fileira", "inteiro", "tipo", 6, "Elétrica", "Módulos por fileira do produto"),
+        F("Fileiras", "inteiro", "max(1; piso((Disjuntores + Cap_fileira - 1)/Cap_fileira))", "Elétrica", "Fileiras de trilho (disjuntores ÷ módulos por fileira)"),
+        P("Porta_fume", "numero", "tipo", 1, "Materiais", "1 = porta transparente fumê, que deixa ver os disjuntores · 0 = porta fechada, da cor da frente"),
+        P("Frente_esp", "comprimento", "tipo", 0.03, "Dimensões", "Quanto a frente fica para fora da parede"),
+        P("Moldura", "comprimento", "tipo", 0.006, "Dimensões", "Quanto a frente passa da caixa, de cada lado, e tampa o corte da parede; 0 = de sobrepor"),
+        P("Sem_marca", "numero", "tipo", 1, "Dimensões", "1 = tipo da SINAPI, sem fabricante: a peça sai sem marca gravada"));
+      /* propriedades: só o quadro de 8 módulos tem ficha do fabricante lida; os tipos da SINAPI não têm marca, e o de 16 módulos não tem ficha publicada */
+      var GQ = "Propriedades físicas", VQ = " (vazio = sem ficha lida)";
+      f.parametros.push(P("Material_corpo", "texto", "tipo", "", GQ, "Material e cor do corpo" + VQ), P("Norma", "texto", "tipo", "", GQ, "Normas do produto na ficha" + VQ), P("Grau_protecao", "texto", "tipo", "", GQ, "Grau de proteção" + VQ),
+        P("Corrente_A", "numero", "tipo", 0, GQ, "Corrente nominal do quadro (A); 0 = sem ficha lida"), P("Tensao", "texto", "tipo", "", GQ, "Tensão de emprego e de isolamento" + VQ), P("Tensao_impulso_kV", "numero", "tipo", 0, GQ, "Tensão suportável de impulso Uimp (kV); 0 = sem ficha lida"),
+        P("Temperatura", "texto", "tipo", "", GQ, "Temperatura de uso" + VQ), P("Resistencia_calor", "texto", "tipo", "", GQ, "Ensaio de fio incandescente" + VQ), P("Classe_isolacao", "texto", "tipo", "", GQ, "Classe de isolação elétrica" + VQ), P("Entradas", "texto", "tipo", "", GQ, "Entradas de eletroduto" + VQ),
+        P("Garantia", "texto", "tipo", "", GQ, "Garantia do fabricante" + VQ), P("Situacao_produto", "texto", "tipo", "", GQ, "Se o produto ainda é vendido pelo fabricante" + VQ), P("Peso_kg", "numero", "tipo", 0, GQ, "Peso (kg); 0 = sem ficha, e a soma de peso acusa a falta"),
+        P("Fonte_propriedades", "texto", "tipo", "", GQ, "Documento de onde saíram as propriedades"), P("Codigo_fabricante", "texto", "tipo", "", "Catálogo e preço", "Referência do fabricante"));
+      f.parametros.forEach(function (p) {
+        if (p.nome === "Cap_fileira") { p.formula = "max(1; min(piso((Largura - 0.02)/0.0177); Modulos_fileira))"; p.descricao = "Disjuntores DIN por fileira: os módulos do produto, se couberem na largura (17,7 mm cada)"; }
+        if (p.nome === "Material_porta") p.descricao = "Material da porta no quantitativo; no desenho manda Porta_fume";
+      });
+      somar(f, "pvc6", { Modelo_cod: 1, Modulos_fileira: 6 });
+      somar(f, "qdl12", { Modelo_cod: 1, Modulos_fileira: 12, Moldura: 0 });
+      somar(f, "aco24e", { Modelo_cod: 2, Modulos_fileira: 12, Porta_fume: 0, Frente_esp: 0, Moldura: 0.022 });
+      somar(f, "easy9-8", { Modelo_cod: 3, Modulos_fileira: 8, Frente_esp: 0.032, Moldura: 0.007, Sem_marca: 0,
+        Material_corpo: "Plástico autoextinguível, branco RAL 9003", Norma: "IEC 60670-1 e IEC 60670-24", Grau_protecao: "IP40 com a porta fechada; IK06", Corrente_A: 63, Tensao: "400 V (emprego); 500 V (isolamento)", Tensao_impulso_kV: 2.5,
+        Temperatura: "-5 a 60 °C", Resistencia_calor: "650 °C por 30 s (IEC 60695-2-11)", Classe_isolacao: "Classe II", Entradas: "Furos pré-cortados nas quatro faces da caixa", Garantia: "18 meses", Peso_kg: 0.51, Codigo_fabricante: "EZ9E3408",
+        Situacao_produto: "Fora de linha desde 26/01/2022, sem substituto indicado na página do fabricante: conferir estoque antes de especificar",
+        Fonte_propriedades: "Ficha técnica EZ9E3408, Schneider Electric, emissão de 22/12/2025, p. 1 e 2; entradas e situação na página do produto no site do fabricante no Brasil. O peso é o da peça embalada (único que a ficha traz)" });
+      somar(f, "easy9-16", { Modelo_cod: 3, Modulos_fileira: 16, Frente_esp: 0.032, Moldura: 0.007, Sem_marca: 0 });
+      f.solidos = [{ id: "caixa", nome: "Quadro com a frente, a porta e um disjuntor por posição", forma: "gerada", gerador: "ele_quadro_cheio", x: "0", y: "Altura_montagem", z: "0", material: "Material",
+        p: { mod: "Modelo_cod", W: "Largura", H: "Altura", D: "Profundidade", df: "Frente_esp", sob: "Moldura", t: "se(Modelo_cod = 2; 0.0012; 0.0025)", rows: "Fileiras", cap: "Cap_fileira", nd: "Disjuntores", fume: "Porta_fume", mudo: "Sem_marca" },
+        env: { x: "0", y: "0 - Altura/2", z: "Profundidade/2", dx: "Largura", dy: "Altura", dz: "Profundidade" } }];
+      f.descricao += " Peças: a caixa com os discos de eletroduto, o trilho, a frente com a janela dos disjuntores, a porta e um disjuntor de 1 módulo por posição.";
     })();
 
     /* ---------------- PORTAS ---------------- */

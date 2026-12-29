@@ -317,7 +317,7 @@
       "clearcoat": 0.3, "clearcoat_rugosidade": 0.2, "relevo": 0.15, "textura": { "tipo": "cc0", "slug": "aco_pintado_liso" },
       "fontes": { "otica": "IOR-DIELETRICO", "superficie": "BRILHO-ISO2813", "cor": "CAL-RA", "textura": "CC0-TEXTURA" } },
     { "id": "pvc", "nome": "PVC (tubo, forro, esquadria)", "categoria": "plastico",
-      "termos": ["pvc", "tubo pvc", "forro pvc", "esquadria pvc", "polietileno", "polipropileno", "cpvc", "ppr", "plastico", "fibra azul", "fibra de vidro", "prfv", "cinza claro", "alavanca laranja", "sombra da peca"],
+      "termos": ["pvc", "tubo pvc", "forro pvc", "esquadria pvc", "polietileno", "polipropileno", "cpvc", "ppr", "plastico", "fibra azul", "fibra de vidro", "prfv", "cinza claro", "alavanca laranja", "manipulo preto", "manipulo vermelho", "sombra da peca"],
       "cor": "#f0efea", "corDoModelo": "se_definida", "rugosidade": 0.47, "metalicidade": 0, "ior": 1.54, "transmissao": 0,
       "clearcoat": 0, "clearcoat_rugosidade": 0, "relevo": 0.12, "textura": { "tipo": "cc0", "slug": "plastico_liso_branco" },
       "fontes": { "otica": "IOR-PVC", "superficie": "CAL-RA", "cor": "CAL-RA", "textura": "CC0-TEXTURA" } },

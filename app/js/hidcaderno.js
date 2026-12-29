@@ -59,7 +59,7 @@
     folgaSob: 6,   /* mm: a cadeia de cotas da elevação desce quando o número dela cai num rótulo, e embaixo desta não há outra vista para absorver: o título saía por fora da moldura */
     folgaIso: 14,   /* mm em volta do isométrico, além da margem, para o balão da coluna e os rótulos de cima e de baixo */
     detalhe: { cortaY: 2.4, denMin: 20, colunas: [0.36, 0.38, 0.26], fPlanta: 0.50, fVista: 0.38, perspKMax: 110 },
-    linhaTab: 4.6, notaH: 2.1, entreLinhas: 1.35,
+    linhaTab: 4.6, notaH: 2.5, entreLinhas: 1.35,
     ptAltura: 0.6,   /* altura de ponto padrão (m), só como texto de nota quando o ponto não traz y */
     /* COTAS DE LOCAÇÃO (14/11/2026, pedido do Rogério, referência "Det. Esgoto - Banheiro 1:20"): da face interna da parede ao EIXO de cada ponto
        (aparelho, ralo, caixa sifonada) e de cada mudança de direção do esgoto, nas duas direções. Geometria de papel (mm) e de modelo (m); nenhum valor de norma. */
@@ -408,14 +408,14 @@
     /* 13/11/2026: a descrição longa ("Registro de pressão DN 25 PVC soldável (marrom)") ESTOURAVA a coluna e empurrava o
        código para fora da tabela (prancha do Rogério, folha 07). A letra da tabela desce até caber a célula mais larga
        (mínimo 70% — abaixo disso não se lê plotado); se nem assim couber, o texto é encurtado com "…" na própria coluna. */
-    var fs = o && o.fs || 2.1, fsMin = fs * 0.7, folgaCel = 1.6;
+    var fs = o && o.fs || 2.5, fsMin = Math.min(fs, 2.1) * 0.7, folgaCel = 1.6;   // hid:ok 28/12/2026 (pedido 241, "textos pequenos"): letra 2,5 quando cabe; o piso continua o de antes (não encurta texto que antes saía inteiro)
     if (II && II.larg) {
       linhas.forEach(function (ln) { cols.forEach(function (cl, i) { var t0 = txt(ln[i]); while (fs > fsMin && II.larg(t0, fs) > cl.w - folgaCel) fs = Math.max(fsMin, fs - 0.05); }); });
       linhas = linhas.map(function (ln) { return ln.map(function (v, i) { var t0 = txt(v), cw = cols[i] ? cols[i].w - folgaCel : 999; if (II.larg(t0, fs) <= cw) return v; while (t0.length > 3 && II.larg(t0 + "…", fs) > cw) t0 = t0.slice(0, -1); return t0 + "…"; }); });
     }
     /* ⚠ O CABEÇALHO TAMBÉM CABE NA COLUNA (17/12/2026, folha A3 do caderno: "Abrev.", "DN (mm)" e "Compr. (m)" saíam uns em cima dos outros — 4 sobreposições).
        A letra do cabeçalho desce até caber (mínimo 70 %); se nem assim, a forma curta da coluna (K.cabCurto). */
-    var fsc = 2.3;
+    var fsc = 2.5;   // hid:ok cabeçalho no mesmo corpo da linha
     if (II && II.larg) {
       cols.forEach(function (cl) { while (fsc > 2.3 * 0.7 && II.larg(txt(cl.t), fsc) > cl.w - folgaCel) fsc = Math.max(2.3 * 0.7, fsc - 0.05); });
       cols.forEach(function (cl) { if (II.larg(txt(cl.t), fsc) > cl.w - folgaCel && K.cabCurto[cl.t]) cl.t = K.cabCurto[cl.t]; });
@@ -864,7 +864,7 @@
     /* a CF que a planta geral deixou para a ampliada (mesma caixa do cômodo, para nenhuma se perder) */
     var cfAmb = [];
     Object.keys(sisAm).forEach(function (sis) { if (II.cotasFundoDoPav) cfAmb = cfAmb.concat(II.cotasFundoDoPav(c, sis, pv, den, true).filter(function (q) { return q.x >= am.x0 && q.x <= am.x1 && q.y >= am.z0 && q.y <= am.z1; })); });
-    var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, cotasFundo: cfAmb, obstaculos: II.obstaculosFormas(fm, s).concat(obstLoc), limite: { x0: R.x - ox, y0: R.y - oy, x1: R.x + R.w - ox, y1: R.y + R.h - oy }, segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto, etiquetas: etq,
+    var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, cotasFundo: cfAmb, obstaculos: II.obstaculosFormas(fm, s).concat(obstLoc, II.pegadaRegistros(c.rede, d.trs, s, function (p, ac) { return d.acess.indexOf(ac) >= 0; })), limite: { x0: R.x - ox, y0: R.y - oy, x1: R.x + R.w - ox, y1: R.y + R.h - oy }, segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto, etiquetas: etq,
       noPapel: function (l, ac) { return (ac ? d.acess : d.ligs).indexOf(ac || l) >= 0; } });   /* a caixa do jardim na ponta do tubo que sai do cômodo dava um "CI 600mm" cortado na borda do recorte */
     arr(prim.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + ": " + m); });
     if (fotoP) {
@@ -1251,7 +1251,7 @@
     if (sob) { R2v = { x: R2.x, y: R2.y + sob.h + gap, w: R2.w, h: R2.h - sob.h - gap }; R2 = { x: R2.x, y: R2.y, w: R2.w, h: sob.h }; }
     /* a lista PONTOS E ALTURAS: embaixo da vista, em quantas colunas precisar. ⚠ (22/12/2026) na folha pequena a vista cotada ocupa a altura toda:
        o lavatório era cortado, ou saía o título sem nenhuma linha. O que não cabe ali vai inteiro para a coluna das tabelas, antes das notas. */
-    var hP = 2.1, linP = pontos.map(function (p) { return (SIGLA[p.sistema === "ventilacao" ? "esgoto" : p.sistema] || "") + "  " + p.nome + "  " + (p.alt >= 0 ? "+" : "") + br(p.alt, 2); });
+    var hP = 2.5, linP = pontos.map(function (p) { return (SIGLA[p.sistema === "ventilacao" ? "esgoto" : p.sistema] || "") + "  " + p.nome + "  " + (p.alt >= 0 ? "+" : "") + br(p.alt, 2); });
     var wP = linP.reduce(function (m, t) { return Math.max(m, t.length * hP * 0.62 + 4); }, 1);
     function cabeLista(R, y) { var n = Math.max(0, Math.floor((R.y + R.h - y - 5.2) / (hP * 1.55))), q = Math.max(1, Math.floor((R.w - 1) / wP)); return { n: n, total: n * q }; }
     function listaPontos(R, y) {
@@ -1268,7 +1268,7 @@
     /* coluna 3: tabelas e notas (ou a faixa acima do carimbo, em folhaAmbientes) */
     if (o.colTab) { R3 = { x: o.colTab.x, y: o.colTab.yLivre, w: o.colTab.w, h: o.colTab.y + o.colTab.h - o.colTab.yLivre }; }
     var yy = R3.y;
-    yy += tabelaCaderno(c, D, R3.x, yy, R3.w, "TUBOS - " + (am.nomeBase || am.nome), ["Descrição", "Abrev.", "DN (mm)", "Compr. (m)"], d.trs.length ? tb.linhasTb : [], [0.52, 0.12, 0.16, 0.20], { al: ["E", "C", "C", "C"], fs: 1.9 }) + 3;
+    yy += tabelaCaderno(c, D, R3.x, yy, R3.w, "TUBOS - " + (am.nomeBase || am.nome), ["Descrição", "Abrev.", "DN (mm)", "Compr. (m)"], d.trs.length ? tb.linhasTb : [], [0.52, 0.12, 0.16, 0.20], { al: ["E", "C", "C", "C"] }) + 3;
     yy += tabelaCaderno(c, D, R3.x, yy, R3.w, "CONEXÕES E PEÇAS - " + (am.nomeBase || am.nome), ["Qtd.", "Descrição", "Código"], tb.linhasCx, [0.12, 0.69, 0.19], { al: ["C", "E", "C"] }) + 3;
     /* notas do ambiente (só o que o modelo e o cálculo dizem) */
     if (!listaAqui) {
@@ -1302,7 +1302,7 @@
     var gr = grupoId ? grupoPorId(grupoId) : null, cg = gr ? contextoGrupo(c, gr.id) : c, D = I().marcarCamadas(new c.AP.Desenho(c.D.E, []));
     if (gr) { var pz0 = I().perspectivaDe(cg, am, pv); cg.yCorte = pz0 ? pz0.yT : null; }
     var d = dadosAmbiente(cg, am, pv), tb = tabelasDe(cg, d), nP = pontosDoAmbiente(cg, d, pv, am).length;
-    return tabelaCaderno(cg, D, 0, 0, w, "TUBOS", ["Descrição", "Abrev.", "DN (mm)", "Compr. (m)"], d.trs.length ? tb.linhasTb : [], [0.52, 0.12, 0.16, 0.20], { al: ["E", "C", "C", "C"], fs: 1.9 }) +
+    return tabelaCaderno(cg, D, 0, 0, w, "TUBOS", ["Descrição", "Abrev.", "DN (mm)", "Compr. (m)"], d.trs.length ? tb.linhasTb : [], [0.52, 0.12, 0.16, 0.20], { al: ["E", "C", "C", "C"] }) +
       tabelaCaderno(cg, D, 0, 0, w, "CONEXÕES E PEÇAS", ["Qtd.", "Descrição", "Código"], tb.linhasCx, [0.12, 0.69, 0.19], { al: ["C", "E", "C"] }) + 6 + (nP ? 5.2 + 2.1 * 1.55 * nP + 6 : 3);   // hid:ok as mesmas alturas de letra e de linha da lista de pontos (mm de papel)
   }
   function alturaNotas(II, notas, w) { var D = { texto: function () {}, add: function () {}, linha: function () {} }, h = 8; notas.forEach(function (t) { h += nota(II, D, 0, 0, w - 2, t, K.notaH, "#000") + 0.8; }); return h; }   // hid:ok título das notas (mm de papel)

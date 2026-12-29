@@ -91,6 +91,50 @@
   };
   /* o link de cada produto é o do JSON: o teste confere (aqui fica só para a tela, "Fonte" do tipo) */
 
+  /* PROPRIEDADES DA PEÇA (28/12/2026, pedido do Rogério: material, proteção, vida e garantia vão para o manual do proprietário). Cópia dos campos do mesmo JSON, conferida pelo
+     tools/test-ele-luminarias-foto.js; o que a página do fabricante não traz não está aqui e fica vazio no tipo. m = material, fp = fator de potência, ef = lm/W, soq = soquete */
+  var PROP = {
+    "pl-tb-lux18-red-sob": { m: "Alumínio", ip: "IP20", fp: "0,5", ef: "70", vida: 20000, gar: "1 ano", uso: "Interno", t: "100-240 V (autovolt), 50/60 Hz", dim: "Não", cod: "18129/18288/18130" },
+    "pl-tb-lux18-qua-sob": { m: "Alumínio", ip: "IP20", fp: "0,5", ef: "70", vida: 20000, gar: "1 ano", uso: "Interno", t: "100-240 V (autovolt), 50/60 Hz", dim: "Não", cod: "18137/18138" },
+    "pa-tb-lux18-red-emb": { m: "Alumínio", ip: "IP20", fp: "0,5", ef: "70", vida: 20000, gar: "1 ano", uso: "Interno", t: "100-240 V (autovolt), 50/60 Hz", dim: "Não", cod: "18111/18280/18112" },
+    "pa-tb-lux18-qua-emb": { m: "Alumínio", ip: "IP20", fp: "0,5", ef: "70", vida: 20000, gar: "1 ano", uso: "Interno", t: "100-240 V (autovolt), 50/60 Hz", dim: "Não", cod: "18121/18284/18122" },
+    "pl-st-eco18-sob": { m: "Policarbonato", fp: ">0,9", ef: "83", vida: 25000, t: "100-240 Vca", cod: "STH21963Q/30, STH21963Q/40" },
+    "pa-st-eco18-emb": { m: "Policarbonato", fp: ">0,9", ef: "83", vida: 25000, t: "100-240 Vca", cod: "STH9953Q/30, STH9953Q/40" },
+    "sp-tb-alltop-mr16": { m: "Plástico", ip: "IP20", fp: "0,5", ef: "80", vida: 15000, gar: "1 ano", uso: "Interno", t: "100-240 V (autovolt), 50/60 Hz", cod: "18356" },
+    "sp-tb-conecta-mr16": { m: "Plástico e metal", gar: "90 dias", soq: "GU10, até 15 W", uso: "Interno", t: "250 V max (soquete GU10)", cod: "12321" },
+    "sp-tb-conecta-ar70": { m: "Plástico e metal", gar: "90 dias", soq: "GU10, até 20 W", uso: "Interno", t: "250 V max (soquete GU10)", cod: "12324" },
+    "sp-tb-conecta-ar111": { m: "Plástico e metal", gar: "90 dias", soq: "GU10, até 20 W", uso: "Interno", t: "250 V max (soquete GU10)", cod: "12333" },
+    "tr-st-trace-spot5": { ef: "100", vida: 25000, t: "100-240 Vca", cod: "STL22416BR/30, STL22416PTO/30" },
+    "tr-tb-direct-mr16": { m: "ABS e metal", fp: "0,5", vida: 25000, gar: "1 ano", uso: "Interno", dim: "Não", cod: "18461" },
+    "pe-tb-td1003-cupula": { m: "Alumínio e plástico", gar: "90 dias", soq: "E27, até 60 W", uso: "Interno", t: "250 V max", cod: "15342" },
+    "pe-tb-factory-m": { m: "Alumínio e plástico", gar: "90 dias", soq: "E27, até 60 W", uso: "Interno", t: "250 V max", cod: "18372" },
+    "pe-st-plane60": { m: "Policarbonato", fp: ">0,92", ef: "112 a 125", vida: 25000, t: "100-240 Vca", cod: "STL23931/30, /40, /50" },
+    "pe-tb-jabuticaba": { m: "Metal e vidro", gar: "90 dias", soq: "G9, 4 × até 25 W", uso: "Interno", t: "250 V max", cod: "18873" },
+    "ar-tb-ray10": { m: "Alumínio, componentes eletrônicos", ip: "IP20", fp: "0,5", vida: 15000, gar: "1 ano", uso: "Interno", cod: "18147" },
+    "ar-tb-quadre": { m: "Plástico, placa de circuito impresso e componentes eletrônicos", ip: "IP65", fp: "0,5", vida: 15000, gar: "1 ano", uso: "Interno/Externo", cod: "18792" },
+    "lu-tb-glam6": { m: "Cristal (vidro) e metal", gar: "90 dias", soq: "E14, 6 × até 40 W", uso: "Interno", t: "250 V max", cod: "18879" },
+    "lu-tb-imperio400": { m: "Cristal e metal", gar: "90 dias", soq: "E14, 6 × até 40 W", uso: "Interno", t: "250 V max", cod: "18895" },
+    "lu-tb-equilibrium6": { m: "Alumínio, aço e plástico", gar: "90 dias", soq: "E27, 6 × até 40 W", uso: "Interno", t: "250 V max", cod: "14320" },
+    "fi-st-full19": { vida: 25000, gar: "2 anos", t: "24 V cc", dim: "Sim", cod: "STL21836/27, /30, /40" },
+    "fi-st-alllight14": { vida: 25000, gar: "2 anos", t: "24 V cc", dim: "Sim", cod: "STL23830/40" },
+    "vt-ventisol-windlight": { t: "110/127 V ou 220 V (versoes separadas, nao bivolt)", cod: "Ref. Telhanorte 1207105 (110 V)" },
+    "vt-spirit-led": { t: "127 V (ref. 1592351) / 220 V 130 W (ref. 1592360)", cod: "Ref. Telhanorte 1592351 (127 V) / 1592360 (220 V)" },
+    "vt-arno-ultimate": { t: "127 V ou 220 V", cod: "modelo Ultimate (VX13/VX14/VX15 citados em ofertas)" }
+  };
+  function paramsProp() {
+    var G2 = "Propriedades físicas", S = " (vazio = a página do fabricante não traz)";
+    return [P("Material_corpo", "texto", "", G2, "Material" + S), P("Grau_protecao", "texto", "", G2, "Grau de proteção IP" + S), P("Tensao_ficha", "texto", "", G2, "Tensão de operação" + S), P("Fator_potencia", "texto", "", G2, "Fator de potência" + S),
+      P("Eficacia_lm_W", "texto", "", G2, "Eficiência luminosa (lm/W)" + S), P("Vida_util_h", "numero", 0, G2, "Vida útil declarada (h); 0 = a página não traz"), P("Garantia", "texto", "", G2, "Garantia do fabricante" + S), P("Uso", "texto", "", G2, "Interno ou externo" + S),
+      P("Dimerizavel", "texto", "", G2, "Aceita dimmer?" + S), P("Soquete", "texto", "", G2, "Soquete e potência máxima da lâmpada" + S), P("Peso_kg", "numero", 0, G2, "Peso da peça (kg); 0 = a página não traz, e a soma de peso acusa a falta"),
+      P("Codigo_fabricante", "texto", "", "Catálogo e preço", "Referência do fabricante (uma por temperatura de cor)")];
+  }
+  function propsDe(id) {
+    var p = PROP[id] || {}, o = {};
+    [["Material_corpo", "m"], ["Grau_protecao", "ip"], ["Tensao_ficha", "t"], ["Fator_potencia", "fp"], ["Eficacia_lm_W", "ef"], ["Vida_util_h", "vida"], ["Garantia", "gar"], ["Uso", "uso"], ["Dimerizavel", "dim"], ["Soquete", "soq"], ["Codigo_fabricante", "cod"]]
+      .forEach(function (k) { if (p[k[1]] != null) o[k[0]] = p[k[1]]; });
+    return o;
+  }
+
   /* ------------------------------------------------ PARÂMETROS */
   function P(nome, tipoDado, valor, grupo, descricao, escopo) {
     var o = { nome: nome, tipoDado: tipoDado, escopo: escopo || "tipo", valor: valor, grupo: grupo || "Dimensões" };
@@ -133,7 +177,7 @@
       l.push(P("Fluxo_lm", "numero", 0, "Fotometria", "Fluxo luminoso (lm) do catálogo; 0 = pendente"));
       l.push(P("Potencia_W", "numero", 0, "Elétrica", "Potência (W) do catálogo"));
     }
-    return l;
+    return l.concat(paramsProp());
   }
   /* um tipo a partir do produto do catálogo (os números saem do CAT, nunca digitados duas vezes) */
   function tipoDe(id, nome, prodId, K, extra, lampId, nLamp) {
@@ -162,6 +206,7 @@
   var LISTA = [], EMI = {};
   function defLuz(o) {
     if (!FM || !FM.def) return null;
+    o.tipos.forEach(function (tp) { var q = propsDe(tp.valores.Produto); Object.keys(q).forEach(function (k) { if (tp.valores[k] == null) tp.valores[k] = q[k]; }); });
     var fam = FM.def({ id: o.id, nome: o.nome, categoria: "luminaria", descricao: o.descricao, semOrigem: true, parametros: o.parametros, tipos: o.tipos, gerar: o.gerar, quantDesc: o.nome });
     fam.descricao = o.descricao + " Os números de cada tipo vêm do catálogo de iluminação da RA, com a página do fabricante em \"Fonte\"; a geometria é paramétrica, nossa.";
     fam.disciplina = "eletrica";
@@ -175,6 +220,11 @@
   }
   var BR = "branco", DIF = "acrilico branco", TRANSP = "acrílico transparente", PRETO = "metal preto", CROMO = "metal cromado";
 
+  /* ⚠ A FORMA É A DO PRODUTO (js/elefotolum.js, 28/12/2026): plafon, spot de embutir e spot dirigível eram placas e cilindros soltos. O gerador desenha a peça da página
+     do fabricante com as cotas do tipo; o lugar da luz (emissores) não muda. */
+  function foto(c, nome, P, y) { var E = dep("EleFoto", "elefoto.js"); if (!E) throw new Error("a malha da luminária (js/elefoto.js) não carregou"); E.naCena(c, nome, P, { y: y }); }
+  function pivoSpot(D) { var L = dep("EleFotoLum", "elefotolum.js"); return L ? L.pivoSpot(D) : 0.045; }
+
   /* 1. PLAFON E PAINEL (sobrepor/embutir, redondo/quadrado) */
   defLuz({
     id: "ra-ilum-plafon", kind: "plafon", nome: "Plafon / painel LED",
@@ -184,17 +234,17 @@
       P("Largura", "comprimento", 0.21, "Dimensões", "Diâmetro (redondo) ou lado (quadrado) externo — catálogo"),
       P("Altura_corpo", "comprimento", 0.026, "Dimensões", "Altura do corpo — catálogo"),
       P("Nicho", "comprimento", 0, "Dimensões", "Recorte no forro (embutir) — catálogo; 0 = sobrepor"),
-      P("Lado", "comprimento", 0.19, "Fotometria", "Tamanho da face que acende. Stella: abertura luminosa do .ies; Taschibra não publica — " + MODEL)
+      P("Lado", "comprimento", 0.19, "Fotometria", "Tamanho da face que acende. Stella: abertura luminosa do .ies; Taschibra não publica: proporção medida na foto do produto (moldura de 7,5 % e 6,7 % da largura no de sobrepor, 10 % no de embutir)")
     ]),
     tipos: [
-      tipoDe("tb-red-sob-3000", "Taschibra Lux 18 W redondo, sobrepor, 3000 K", "pl-tb-lux18-red-sob", 3000, { Formato: "redondo", Largura: 0.21, Altura_corpo: 0.026, Lado: 0.19, Instalacao: "sobrepor", Modelo: "plafon_circular" }),
-      tipoDe("tb-red-sob-4000", "Taschibra Lux 18 W redondo, sobrepor, 4000 K", "pl-tb-lux18-red-sob", 4000, { Formato: "redondo", Largura: 0.21, Altura_corpo: 0.026, Lado: 0.19, Instalacao: "sobrepor", Modelo: "plafon_circular" }),
-      tipoDe("tb-qua-sob-3000", "Taschibra Lux 18 W quadrado, sobrepor, 3000 K", "pl-tb-lux18-qua-sob", 3000, { Formato: "quadrado", Largura: 0.21, Altura_corpo: 0.025, Lado: 0.19, Instalacao: "sobrepor", Modelo: "plafon_quadrado" }),
-      tipoDe("tb-qua-sob-6500", "Taschibra Lux 18 W quadrado, sobrepor, 6500 K", "pl-tb-lux18-qua-sob", 6500, { Formato: "quadrado", Largura: 0.21, Altura_corpo: 0.025, Lado: 0.19, Instalacao: "sobrepor", Modelo: "plafon_quadrado" }),
-      tipoDe("tb-red-emb-3000", "Taschibra Lux 18 W redondo, embutir, 3000 K", "pa-tb-lux18-red-emb", 3000, { Formato: "redondo", Largura: 0.22, Altura_corpo: 0.015, Nicho: 0.205, Lado: 0.20, Instalacao: "embutir", Modelo: "painel_circular" }),
-      tipoDe("tb-red-emb-4000", "Taschibra Lux 18 W redondo, embutir, 4000 K", "pa-tb-lux18-red-emb", 4000, { Formato: "redondo", Largura: 0.22, Altura_corpo: 0.015, Nicho: 0.205, Lado: 0.20, Instalacao: "embutir", Modelo: "painel_circular" }),
-      tipoDe("tb-qua-emb-3000", "Taschibra Lux 18 W quadrado, embutir, 3000 K", "pa-tb-lux18-qua-emb", 3000, { Formato: "quadrado", Largura: 0.216, Altura_corpo: 0.015, Nicho: 0.205, Lado: 0.196, Instalacao: "embutir", Modelo: "painel_quadrado" }),
-      tipoDe("tb-qua-emb-4000", "Taschibra Lux 18 W quadrado, embutir, 4000 K", "pa-tb-lux18-qua-emb", 4000, { Formato: "quadrado", Largura: 0.216, Altura_corpo: 0.015, Nicho: 0.205, Lado: 0.196, Instalacao: "embutir", Modelo: "painel_quadrado" }),
+      tipoDe("tb-red-sob-3000", "Taschibra Lux 18 W redondo, sobrepor, 3000 K", "pl-tb-lux18-red-sob", 3000, { Formato: "redondo", Largura: 0.21, Altura_corpo: 0.026, Lado: 0.1785, Instalacao: "sobrepor", Modelo: "plafon_circular" }),
+      tipoDe("tb-red-sob-4000", "Taschibra Lux 18 W redondo, sobrepor, 4000 K", "pl-tb-lux18-red-sob", 4000, { Formato: "redondo", Largura: 0.21, Altura_corpo: 0.026, Lado: 0.1785, Instalacao: "sobrepor", Modelo: "plafon_circular" }),
+      tipoDe("tb-qua-sob-3000", "Taschibra Lux 18 W quadrado, sobrepor, 3000 K", "pl-tb-lux18-qua-sob", 3000, { Formato: "quadrado", Largura: 0.21, Altura_corpo: 0.025, Lado: 0.182, Instalacao: "sobrepor", Modelo: "plafon_quadrado" }),
+      tipoDe("tb-qua-sob-6500", "Taschibra Lux 18 W quadrado, sobrepor, 6500 K", "pl-tb-lux18-qua-sob", 6500, { Formato: "quadrado", Largura: 0.21, Altura_corpo: 0.025, Lado: 0.182, Instalacao: "sobrepor", Modelo: "plafon_quadrado" }),
+      tipoDe("tb-red-emb-3000", "Taschibra Lux 18 W redondo, embutir, 3000 K", "pa-tb-lux18-red-emb", 3000, { Formato: "redondo", Largura: 0.22, Altura_corpo: 0.015, Nicho: 0.205, Lado: 0.176, Instalacao: "embutir", Modelo: "painel_circular" }),
+      tipoDe("tb-red-emb-4000", "Taschibra Lux 18 W redondo, embutir, 4000 K", "pa-tb-lux18-red-emb", 4000, { Formato: "redondo", Largura: 0.22, Altura_corpo: 0.015, Nicho: 0.205, Lado: 0.176, Instalacao: "embutir", Modelo: "painel_circular" }),
+      tipoDe("tb-qua-emb-3000", "Taschibra Lux 18 W quadrado, embutir, 3000 K", "pa-tb-lux18-qua-emb", 3000, { Formato: "quadrado", Largura: 0.216, Altura_corpo: 0.015, Nicho: 0.205, Lado: 0.173, Instalacao: "embutir", Modelo: "painel_quadrado" }),
+      tipoDe("tb-qua-emb-4000", "Taschibra Lux 18 W quadrado, embutir, 4000 K", "pa-tb-lux18-qua-emb", 4000, { Formato: "quadrado", Largura: 0.216, Altura_corpo: 0.015, Nicho: 0.205, Lado: 0.173, Instalacao: "embutir", Modelo: "painel_quadrado" }),
       tipoDe("st-eco-sob-3000", "Stella ECO 18 W, sobrepor, 3000 K", "pl-st-eco18-sob", 3000, { Formato: "quadrado", Largura: 0.19, Altura_corpo: 0.03, Lado: 0.19, Instalacao: "sobrepor", Modelo: "plafon_quadrado", Pendente: "cota externa (desenho pela abertura luminosa do .ies)" }),
       tipoDe("st-eco-sob-4000", "Stella ECO 18 W, sobrepor, 4000 K", "pl-st-eco18-sob", 4000, { Formato: "quadrado", Largura: 0.19, Altura_corpo: 0.03, Lado: 0.19, Instalacao: "sobrepor", Modelo: "plafon_quadrado", Pendente: "cota externa (desenho pela abertura luminosa do .ies)" }),
       tipoDe("st-eco-emb-3000", "Stella ECO 18 W, embutir, 3000 K", "pa-st-eco18-emb", 3000, { Formato: "quadrado", Largura: 0.202, Altura_corpo: 0.003, Lado: 0.202, Instalacao: "embutir", Modelo: "painel_quadrado", Pendente: "cota externa e nicho (desenho pela abertura luminosa do .ies)" }),
@@ -202,18 +252,10 @@
     ],
     gerar: function (c, v) {
       var A = num(v.Altura_montagem, 2.6), D = clamp(num(v.Largura, 0.2), 0.03, 1.5), H = clamp(num(v.Altura_corpo, 0.02), 0.002, 0.3), Ld = clamp(num(v.Lado, D), 0.02, D), red = v.Formato !== "quadrado";
-      var emb = v.Instalacao === "embutir", e = emb ? Math.min(H, 0.006) : H;
-      if (red) {
-        if (emb) c.cil(BR, 0, A - e, 0, D / 2, e, { seg: 32 });
-        else c.torno(BR, 0, 0, 0, [[0, A - H], [D / 2 - 0.004, A - H], [D / 2, A - H + 0.004], [D / 2, A]], { seg: 32 });
-        c.cil(DIF, 0, A - e - 0.0008, 0, Ld / 2, 0.0008, { seg: 32 });
-      } else {
-        if (emb) c.caixa(BR, 0, A - e, 0, D, e, D); else c.caixaR(BR, 0, A - H, 0, D, H, D, Math.min(0.004, H / 3), { k: 1 });
-        c.caixa(DIF, 0, A - e - 0.0008, 0, Ld, 0.0008, Ld);
-      }
+      foto(c, "ele_plafon", { red: red ? 1 : 0, W: D, H: H, emb: v.Instalacao === "embutir" ? 1 : 0, nicho: num(v.Nicho, 0), b: Math.max(0.003, (D - Ld) / 2) }, A);
     },
     emissores: function (v) {
-      var A = num(v.Altura_montagem, 2.6), H = num(v.Altura_corpo, 0.02), e = v.Instalacao === "embutir" ? Math.min(H, 0.006) : H, Ld = num(v.Lado, 0.19);
+      var A = num(v.Altura_montagem, 2.6), H = num(v.Altura_corpo, 0.02), e = v.Instalacao === "embutir" ? Math.min(H, 0.006) : H, Ld = num(v.Lado, 0.19);   /* a face fica em H (sobrepor) ou na aba de 3,6 mm (embutir): a luz sai logo abaixo */
       return [{ k: "painel", x: 0, y: A - e - 0.0012, z: 0, w: Ld, h: Ld, circular: v.Formato !== "quadrado", lm: num(v.Fluxo_lm, 0) }];
     }
   });
@@ -239,9 +281,7 @@
     ],
     gerar: function (c, v) {
       var A = num(v.Altura_montagem, 2.6), L = clamp(num(v.Largura, 0.09), 0.03, 0.5), Df = clamp(num(v.Diametro_face, 0.05), 0.01, L);
-      c.caixa(BR, 0, A - 0.004, 0, L, 0.004, L);
-      c.caixa(PRETO, 0, A - 0.0045, 0, Math.min(L - 0.012, Df + 0.012), 0.0005, Math.min(L - 0.012, Df + 0.012));
-      c.cil(DIF, 0, A - 0.0052, 0, Df / 2, 0.0007, { seg: 24 });
+      void Df; foto(c, "ele_spot", { W: L, H: clamp(num(v.Altura_corpo, 0.027), 0.012, 0.2), red: 0, nicho: num(v.Nicho, 0), rec: txt(v.Lampada) ? 1 : 0 }, A);   /* com lâmpada = o de soquete recuado (Conecta) */
     },
     emissores: function (v) {
       var A = num(v.Altura_montagem, 2.6);
@@ -273,15 +313,10 @@
     ],
     gerar: function (c, v) {
       var A = num(v.Altura_montagem, 2.6), D = clamp(num(v.Diametro, 0.04), 0.01, 0.3), Lc = clamp(num(v.Comprimento_corpo, 0.1), 0.02, 0.6);
-      var th = clamp(num(v.Inclinacao, 30), 0, 90), ph = num(v.Azimute, 0), py = A - 0.045;
-      c.caixa(BR, 0, A - 0.03, 0, 0.034, 0.03, 0.05);                               /* adaptador do trilho: modelagem */
-      c.cil(BR, 0, py, 0, 0.006, 0.015, {});                                         /* haste do pivô: modelagem */
-      c.cil(BR, 0, py, 0, D / 2, Lc, { rotX: 180 - th, rotY: ph, seg: 20 });
-      var d = dirSpot(th, ph);
-      c.cil(DIF, d[0] * Lc, py + d[1] * Lc, d[2] * Lc, D / 2 - 0.004, 0.0008, { rotX: 180 - th, rotY: ph, seg: 20 });
+      foto(c, "ele_spot_trilho", { D: D, L: Lc, g: clamp(num(v.Inclinacao, 30), 0, 90), a: num(v.Azimute, 0), zt: 0 }, A);
     },
     emissores: function (v) {
-      var A = num(v.Altura_montagem, 2.6), Lc = num(v.Comprimento_corpo, 0.1), d = dirSpot(clamp(num(v.Inclinacao, 30), 0, 90), num(v.Azimute, 0)), py = A - 0.045, s = Lc + 0.004;
+      var A = num(v.Altura_montagem, 2.6), Lc = num(v.Comprimento_corpo, 0.1), d = dirSpot(clamp(num(v.Inclinacao, 30), 0, 90), num(v.Azimute, 0)), py = A - pivoSpot(clamp(num(v.Diametro, 0.04), 0.01, 0.3)), s = Lc + 0.004;   /* o facho sai da boca do corpo desenhado, contado do ponto em que ele gira */
       return [{ k: "spot", x: d[0] * s, y: py + d[1] * s, z: d[2] * s, dir: d, ang: num(v.Angulo_facho, 36), lm: num(v.Fluxo_lm, 0) }];
     }
   });

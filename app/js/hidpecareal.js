@@ -279,7 +279,7 @@
     return { w: wP, h: hP, k: k, ocupado: ocupado, cheios: cheios, linhas: linhas, cortes: cortes, X: function (u) { return (u - uA) * k; }, Y: function (v) { return (cima ? v - vA : -v - vA) * k; } };
   }
   /* PEÇA TRANSPARENTE (28/12/2026): a porta fumê do quadro saía como chapa escura e escondia os disjuntores. O que está atrás dela fica na folha, com metade da cor da porta */
-  var VIDRO = /policarbonato fum/i, OPACO = 0.5;
+  var VIDRO = /policarbonato fum|vidro fosco da arandela|lente cristal/i, OPACO = 0.5;
   function mistura(T, V, cores) {
     var nova = {}, i, n = T.lab.length; function mix(a, b) { var x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map(function (v, k) { return v * (1 - OPACO) + y[k] * OPACO; })); }
     for (i = 0; i < n; i++) {

@@ -441,6 +441,8 @@
     if (!(K >= 1667 && K <= 25000)) { K = tipo === "spot" ? 3000 : 4000; origemK = "padrão"; }
     var lado = clamp(num(v.Lado, 0.2), 0.03, 1.5), hm = num(v.Altura_montagem, 2.6), ang = clamp(num(v.Angulo_facho, 36), 5, 160);
     var circular = /circular|redond/.test(modelo);
+    /* ⚠ de sobrepor o corpo DESCE do teto (28/12/2026): a face que acende fica na altura do corpo, não rente à laje — com a luz a 4 mm do teto ela nascia dentro da peça */
+    if (txt(v.Instalacao).toLowerCase() === "sobrepor") hm -= clamp(num(v.Altura_corpo, 0), 0, 0.3);
     var o = {
       id: txt(e.id), nome: txt(e.nome) || "Luminária", tipo: tipo, fluxo: Math.round(lm), K: Math.round(K), origemFluxo: origemFluxo, origemK: origemK,
       cor: kelvinRGB(K), circuito: txt(v.Circuito || e.circuito), ligada: e.ligada !== false,

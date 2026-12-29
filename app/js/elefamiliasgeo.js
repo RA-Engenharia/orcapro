@@ -181,14 +181,8 @@
    * escondida = peça atrás de porta que não deixa ver: de longe ela não se desenha.
    * ⚠ Medida que o gerador recusa vira erro escrito na peça, não caixote no lugar dela. */
   function malhaFoto(c, nome, P, base, escondida) {
-    var EFo = dep("EleFoto", "./elefoto.js"), r = [], k; base = Math.max(0, Math.min(2, base || 0));
-    if (!EFo) throw new Error("a malha da peça (js/elefoto.js) não carregou");
-    for (k = base; k <= 2; k++) { var g = EFo.gerar(nome, P, { nivel: k }); if (!g.ok) throw new Error(g.erros.join(" ")); r.push(g.partes); }
-    while (r.length < 3) r.push(r[r.length - 1]);
-    r[0].forEach(function (p) {
-      function de(l) { var q = l.filter(function (x) { return x.id === p.id; })[0]; return q ? { v: q.v, f: q.f, esc: q.esc } : { v: [], f: [] }; }
-      c._add(p.material, p.v, p.f, { aberta: true, volume: p.volume, esc: p.esc, lod: [de(r[1]), escondida ? { v: [], f: [] } : de(r[2])] });
-    });
+    var EFo = dep("EleFoto", "./elefoto.js"); if (!EFo) throw new Error("a malha da peça (js/elefoto.js) não carregou");
+    EFo.naCena(c, nome, P, { base: base, escondida: escondida });
   }
 
   /* ============================================================ DISPOSITIVO DIN (disjuntor, DR, DPS e tampa cega)

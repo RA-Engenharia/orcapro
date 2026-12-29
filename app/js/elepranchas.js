@@ -2001,6 +2001,21 @@
     function termina(r) { if (E) E.fim(r); else RES = r; }
     indexaSg();
     var ambVisto = {}, nomesFora = [];
+    /* o nome do cômodo em 2 ou 3 linhas: do maior texto para o menor, primeiro em lugar livre, depois com máscara cruzando o mínimo de eletroduto */
+    function nomeQuebrado(nome, hh, pref, poly, bl) {
+      var pal = nome.split(/\s+/); if (pal.length < 2) return null;
+      var hs = [hh, hPl(2.4), hPl(2.0)].filter(function (h1, i1, a1) { return a1.indexOf(h1) === i1 && h1 <= hh; });
+      for (var ih = 0; ih < hs.length; ih++) {
+        var h1 = hs[ih], minW = Math.max.apply(null, pal.map(function (p1) { return A0.largTexto(p1, h1); })), feitos = {};
+        var ops = [A0.largTexto(nome, h1) * 0.62, minW].map(function (wm) { return A0.quebrar(nome, h1, Math.max(wm, minW) + 1e-6); }).filter(function (l0) { var c0 = l0.join("|"); if (feitos[c0] || l0.length < 2) return false; feitos[c0] = 1; return true; });
+        for (var passo = 0; passo < 2; passo++) for (var io = 0; io < ops.length; io++) {
+          var w1 = Math.max.apply(null, ops[io].map(function (l0) { return A0.largTexto(l0, h1); })), hB1 = ops[io].length * h1 * 1.4;
+          var c1 = passo ? procuraMenosCruzes(pref, w1, hB1, poly, bl, true) : procuraNoAmb(pref, w1, hB1, poly, bl);
+          if (c1) return { cc: c1, linhas: ops[io], w: w1, h: hB1, hh: h1, mascara: !!passo };
+        }
+      }
+      return null;
+    }
     function poeBlocoAmb(x) {
       var kA = txt(x.nome).toUpperCase() + "|" + (fin(x.area) ? x.area.toFixed(1) : "") + "|" + (fin(x.cx) ? x.cx.toFixed(1) : "") + "|" + (fin(x.cz) ? x.cz.toFixed(1) : ""); if (ambVisto[kA]) return; ambVisto[kA] = 1;   /* ambiente em dobro no modelo: um bloco só */
       /* o.blocoCurto (a prancha): só nome e área — perímetro, TUGs mínimas e VA de iluminação estão no quadro de ambientes e cinco
@@ -2025,6 +2040,12 @@
           var l1N = [linhas[0]], wN = A0.largTexto(linhas[0], hh), hN0 = hh * 1.4;
           cc = procuraNoAmb(pref, wN, hN0, polyA, bl) || null;
           if (!cc) { cc = procuraMenosCruzes(pref, wN, hN0, polyA, bl, true); if (cc) bl.mascara = true; }
+          /* ⚠ o nome QUEBRADO em linhas, dentro do cômodo, antes de ir para fora (28/12/2026, casa de exemplo, 1:75): "VESTÍBULO DA SUÍTE 2" (43 mm numa linha) e
+             "BANHO DA SUÍTE 3" não cabiam inteiros nos cômodos estreitos, a guia não achava lugar e os dois caíam no polo, um por cima do outro e dos números */
+          if (!cc && o.blocoCurto) {
+            var pq = nomeQuebrado(linhas[0], hh, pref, polyA, bl);
+            if (pq) { cc = pq.cc; l1N = pq.linhas; wN = pq.w; hN0 = pq.h; bl.hh = pq.hh; bl.hs = null; bl.cinza = true; bl.nomeTodo = linhas[0]; if (pq.mascara) bl.mascara = true; }
+          }
           /* nem só o nome: vai para fora com uma guia (nomeComGuia), depois que todos os blocos estiverem no lugar */
           if (!cc) { nomesFora.push({ x: x, nome: linhas[0], w: wN, h: hN0, hh: hh, poly: polyA, pref: pref }); return; }
           bl.linhas = l1N; bl.wB = wB = wN; bl.hB = hB = hN0; bl.soNome = true;
@@ -2064,8 +2085,9 @@
     function nomeComGuia(nf) {
       var P0 = nf.poly, xs = P0.map(function (q) { return q[0]; }), ys = P0.map(function (q) { return q[1]; }), alvos = [], cand = [], melhor = null, bc = 1e18, xx, yy, i, j, S = simbolosN();
       /* onde a guia termina: dentro do ambiente, longe das paredes, fora de símbolo, texto e traço */
-      for (yy = Math.min.apply(null, ys) + 0.6; yy < Math.max.apply(null, ys); yy += 0.8) for (xx = Math.min.apply(null, xs) + 0.6; xx < Math.max.apply(null, xs); xx += 0.8) {
-        var pt = [xx, yy]; if (!pip(pt, P0) || dPoly(pt, P0) < 0.9 || !livreG([xx - 0.5, yy - 0.5, xx + 0.5, yy + 0.5], 0.2, true)) continue;
+      /* 2ª volta (só na prancha, cômodo tomado por símbolo e eletroduto): a ponta da guia pode cair sobre um traço, nunca sobre símbolo ou texto */
+      for (var volta = 0; volta < (o.blocoCurto ? 2 : 1) && !alvos.length; volta++) for (yy = Math.min.apply(null, ys) + 0.6; yy < Math.max.apply(null, ys); yy += 0.8) for (xx = Math.min.apply(null, xs) + 0.6; xx < Math.max.apply(null, xs); xx += 0.8) {
+        var pt = [xx, yy]; if (!pip(pt, P0) || dPoly(pt, P0) < (volta ? 0.5 : 0.9) || (volta ? tbToca(xx - 0.5, yy - 0.5, xx + 0.5, yy + 0.5) : !livreG([xx - 0.5, yy - 0.5, xx + 0.5, yy + 0.5], 0.2, true))) continue;
         for (i = 0; i < S.length; i++) if (dentroF(pt, S[i].f, 0.9)) break;
         if (i === S.length) alvos.push(pt);
       }
@@ -2094,7 +2116,7 @@
       L(D, melhor.de[0], melhor.de[1], melhor.ate[0], melhor.ate[1], "ELE-TEXTO");
       var pts8 = []; for (i = 0; i < 8; i++) pts8.push([melhor.ate[0] + 0.45 * Math.cos(i * Math.PI / 4), melhor.ate[1] + 0.45 * Math.sin(i * Math.PI / 4)]);
       D.cheio(pts8, "#000", cm("ELE-TEXTO"));
-      D.texto(melhor.c[0], melhor.c[1] - nf.h / 2 + nf.hh * 0.95, nf.nome, nf.hh, { al: "C", attr: cm("ELE-TEXTO") });
+      (nf.linhas || [nf.nome]).forEach(function (l0, i0) { D.texto(melhor.c[0], melhor.c[1] - nf.h / 2 + nf.hh * 0.95 + i0 * nf.hh * 1.4, l0, nf.hh, { al: "C", cor: nf.linhas ? "#5c5c5c" : undefined, attr: cm("ELE-TEXTO") }); });
       indexaSg();
       nf.feito = { amb: nf.x.id, c: melhor.c.slice(), box: melhor.box.slice(), mascara: false, soNome: true, nome: nf.nome, guia: [melhor.de.slice(), melhor.ate.slice()] };
       return true;
@@ -2105,6 +2127,19 @@
       marca("ambientes");
       nomesFora.forEach(function (nf) {
         if (nomeComGuia(nf)) return;
+        /* ⚠ numa linha só o nome comprido (43 mm) não acha lugar numa planta cheia, e a máscara dele apagava a luminária do vizinho: quebrado, com a guia, ele cabe */
+        if (o.blocoCurto && /\s/.test(nf.nome)) {
+          var um = { hh: nf.hh, w: nf.w, h: nf.h }, achou = [hPl(2.4), hPl(2.0)].some(function (h1) {
+            var minP = Math.max.apply(null, nf.nome.split(/\s+/).map(function (p1) { return A0.largTexto(p1, h1); }));
+            return [0.62, 0].some(function (fr) {
+              nf.linhas = A0.quebrar(nf.nome, h1, Math.max(A0.largTexto(nf.nome, h1) * fr, minP) + 1e-6); nf.hh = h1; nf.h = nf.linhas.length * h1 * 1.4;
+              nf.w = Math.max.apply(null, nf.linhas.map(function (l0) { return A0.largTexto(l0, h1); }));
+              return nomeComGuia(nf);
+            });
+          });
+          if (achou) return;
+          nf.linhas = null; nf.hh = um.hh; nf.w = um.w; nf.h = um.h;
+        }
         /* sem lugar nem para a guia: o nome no polo, com máscara (a última saída de sempre) */
         blocosPlan.push({ linhas: [nf.nome], hh: nf.hh, wB: nf.w, hB: nf.h, pref: nf.pref, poly: nf.poly, vivo: true, amb: nf.x.id, mascara: true, soNome: true, cc: nf.pref, box: [nf.pref[0] - nf.w / 2, nf.pref[1] - nf.h / 2, nf.pref[0] + nf.w / 2, nf.pref[1] + nf.h / 2] });
       });
@@ -2114,8 +2149,8 @@
     }
     function aposChamadas() {
     marca("ambientes");
-    diag.blocos = blocosPlan.map(function (bl) { return { amb: bl.amb, c: bl.cc.slice(), box: bl.box.slice(), mascara: !!bl.mascara, soNome: !!bl.soNome, nome: bl.linhas[0] }; }).concat(nomesFora.map(function (nf) { return nf.feito; }).filter(Boolean));
-    blocosPlan.forEach(function (bl) { if (bl.mascara) D.fundo(bl.box[0] - 0.35, bl.box[1] - 0.35, bl.box[2] - bl.box[0] + 0.7, bl.box[3] - bl.box[1] + 0.7, "#ffffff");   /* dentro da folga que as chamadas já respeitam (0,4 mm): a máscara nunca esconde uma chamada */ bl.linhas.forEach(function (l1, i3) { var h3 = bl.hs ? bl.hs[i3] : bl.hh, y3 = bl.hs ? bl.cc[1] - bl.hB / 2 + (i3 ? bl.hs[0] * 1.4 : 0) + h3 * 0.95 : bl.cc[1] - bl.hB / 2 + bl.hh * 0.95 + i3 * bl.hh * 1.4; D.texto(bl.cc[0], y3, l1, h3, { al: "C", cor: bl.hs ? "#5c5c5c" : undefined, attr: cm("ELE-TEXTO") }); }); });
+    diag.blocos = blocosPlan.map(function (bl) { return { amb: bl.amb, c: bl.cc.slice(), box: bl.box.slice(), mascara: !!bl.mascara, soNome: !!bl.soNome, nome: bl.nomeTodo || bl.linhas[0] }; }).concat(nomesFora.map(function (nf) { return nf.feito; }).filter(Boolean));
+    blocosPlan.forEach(function (bl) { if (bl.mascara) D.fundo(bl.box[0] - 0.35, bl.box[1] - 0.35, bl.box[2] - bl.box[0] + 0.7, bl.box[3] - bl.box[1] + 0.7, "#ffffff");   /* dentro da folga que as chamadas já respeitam (0,4 mm): a máscara nunca esconde uma chamada */ bl.linhas.forEach(function (l1, i3) { var h3 = bl.hs ? bl.hs[i3] : bl.hh, y3 = bl.hs ? bl.cc[1] - bl.hB / 2 + (i3 ? bl.hs[0] * 1.4 : 0) + h3 * 0.95 : bl.cc[1] - bl.hB / 2 + bl.hh * 0.95 + i3 * bl.hh * 1.4; D.texto(bl.cc[0], y3, l1, h3, { al: "C", cor: bl.hs || bl.cinza ? "#5c5c5c" : undefined, attr: cm("ELE-TEXTO") }); }); });
     aposMascaras();
     }
     /* a caixa [x0, y0, x1, y1] toca a forma de um símbolo (com folga inf)? */

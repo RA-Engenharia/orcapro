@@ -14,6 +14,7 @@
  *   · 6.2.11.1.9 b) caixa em toda derivação.
  * ⚠ CRITÉRIOS DESTE MOTOR (não são da norma, saem escritos nas notas da folha):
  *   · "enterrado" = eixo mais de 5 cm abaixo do piso térreo (o eletroduto do contrapiso, a +3 cm, não é linha enterrada);
+ *   · o que corre DENTRO da laje do modelo é linha embutida, não enterrada;
  *   · profundidade medida até o TOPO do eletroduto (a favor da segurança);
  *   · via de veículos = ambiente chamado garagem, estacionamento, rampa, via ou rua (o modelo não tem outra marca de pista);
  *   · o cabo é o do trecho (Propriedades > Cabo): sem o campo, vale o condutor isolado 450/750 V que o orçamento conta.
@@ -32,7 +33,7 @@
   function dois(n) { return (n < 10 ? "0" : "") + n; }
   function objs(o) { if (Array.isArray(o)) return o; var out = [], k; for (k in o || {}) out.push(o[k]); return out; }
 
-  var K = { folga: 0.05, no: 0.02, caixa: 0.16, tolRisco: 0.45, minPerfil: 0.5,
+  var K = { folga: 0.05, no: 0.02, caixa: 0.16, tolRisco: 0.45, minPerfil: 0.5, beiraLaje: 0.15 /* a laje costuma parar na face de dentro: embaixo da parede de fora o tubo segue no concreto da viga */,
     prof: 0.70, profVeic: 1.00, faixaVeic: 0.50, afast: 0.20, entreCaixas: 30, porCurva: 3, maxCurvas: 3, curva: 45 * Math.PI / 180 };
   var VEICULO = /garag|estacion|rampa|\bvia\b|\brua\b/i;
   var MAT = { elet_corrugado_ref: "PVC corrugado reforçado", elet_corrugado: "PVC corrugado", elet_roscavel: "PVC rígido roscável", elet_soldavel: "PVC rígido soldável", elet_aco: "aço galvanizado", elet_pead: "PEAD corrugado", elet_pvc_enterrado: "PVC rígido roscável" };
@@ -131,10 +132,24 @@
     return out;
   }
 
-  /* os eletrodutos com algum pedaço abaixo do piso */
+  /* ⚠ DENTRO DA LAJE NÃO É ENTERRADO (28/12/2026): o eletroduto que corre no concreto da laje ou do piso do térreo é linha embutida.
+     Sem isto, a casa de exemplo (laje de 20 cm, eletroduto a 8 cm) saía na 1.2.654 com a linha inteira "fora da norma". Conta a laje
+     que está no modelo, na espessura dela; pedaço que sai da laje para o solo continua sendo linha enterrada. */
+  function lajes(estado) {
+    return arr(estado && estado.caixas).filter(function (c) { return c && c.ativo !== false && (c.tipo === "laje" || c.tipo === "piso") && arr(c.contorno).length >= 3 && fin(c.cy) && fin(c.altura); })
+      .map(function (c) { return { pts: c.contorno, y0: c.cy - c.altura / 2, y1: c.cy + c.altura / 2 }; });
+  }
+  function noConcreto(t, r, L, ter) {
+    var n = Math.max(2, Math.ceil(d3(t.p1, t.p2) / 0.1)), i, p;
+    function em(l) { return p.y - r >= l.y0 - 0.005 && p.y <= l.y1 + 0.005 && (dentro(p, l.pts) || distBorda(p, l.pts) <= K.beiraLaje); }
+    for (i = 0; i <= n; i++) { p = lerp(t.p1, t.p2, i / n); if (p.y < ter - K.folga && !L.some(em)) return false; }
+    return true;
+  }
+  /* os eletrodutos com algum pedaço abaixo do piso e fora do concreto */
   function enterrados(estado, ter) {
+    var L = lajes(estado);
     return arr(estado && estado.instalacoes && estado.instalacoes.trechos).filter(function (t) {
-      return t && t.sistema === "eletrica" && t.p1 && t.p2 && Math.min(t.p1.y, t.p2.y) < ter - K.folga && d3(t.p1, t.p2) > 0.005;
+      return t && t.sistema === "eletrica" && t.p1 && t.p2 && Math.min(t.p1.y, t.p2.y) < ter - K.folga && d3(t.p1, t.p2) > 0.005 && !noConcreto(t, diam(t) / 2, L, ter);
     }).map(function (t) { var D = diam(t); return { id: t.id, t: t, p1: t.p1, p2: t.p2, r: D / 2, dn: fin(+t.dn) ? +t.dn : Math.round(D * 1000), material: txt(t.material), deitado: dh(t.p1, t.p2) > Math.abs(t.p2.y - t.p1.y), comp: d3(t.p1, t.p2) }; });
   }
 

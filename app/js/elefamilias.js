@@ -762,9 +762,11 @@
 
   /* o registro: entra na biblioteca (FamiliasMob → FamiliasRA) e fica o rótulo da cor na miniatura */
   var COR_MINI = { "pvc amarelo caixa": "#f2c500", "pvc laranja reforçado": "#e8731a", "aço galvanizado estampado": "#b9bec4", "plástico branco": "#f3f3f0", "chapa pintada": "#dadada", "acrílico": "#e4eef2", "acrílico translúcido": "#e4eef2", "plástico cinza din": "#d8d8d8",
-    "plástico cinza quente din": "#d5d0cd", "plástico branco din": "#ebecee", "plástico vermelho din": "#f0434c", "visor cinza din": "#9c9c9c",   /* os tons da face iluminada da foto (js/elefotodin.js TOM) */
+    "plástico cinza quente din": "#d5d0cd", "plástico branco din": "#ebecee", "plástico vermelho din": "#f0434c", "visor cinza din": "#9c9c9c", "plástico verde da caixa": "#0d4a22",   /* os tons da face iluminada da foto (js/elefotodin.js TOM) */
     "manípulo preto": "#141414", "manípulo vermelho": "#c82f34", "cobre": "#b87333", "latão borne": "#d6b044", "isolação azul": "#1f5fb4", "isolação verde-amarela": "#4fa02a", "isolação preta": "#1c1c1e", "isolação vermelha": "#c0282d",
-    "isolação branca": "#eeeeea", "isolação cinza": "#8a8d90", "policarbonato fumê": "#4a545c", "botão de teste amarelo": "#f2c400", "indicador dps verde": "#73b588" };
+    "isolação branca": "#eeeeea", "isolação cinza": "#8a8d90", "policarbonato fumê": "#4a545c", "policarbonato fumê escuro": "#3a3a3c", "botão de teste amarelo": "#f2c400", "indicador dps verde": "#73b588",
+    "alumínio natural da peça": "#b9bdc1", "aço pintado branco": "#f2f2f0", "difusor leitoso": "#fafaf8", "acrílico leitoso cinza": "#c9cdcb", "alumínio facetado do refletor": "#e2e4e6", "acrílico amarelo do led": "#f0eba5", "acrílico amarelo vivo do led": "#f3e23a", "acrílico creme do led": "#e4e1bc", "plástico laranja da presilha": "#da8f54", "plástico metalizado do farol": "#d3d6d9",
+    "plástico branco azulado": "#ebf0f5", "plástico cinza da marca": "#8d8f92", "alumínio pintado preto": "#2a2929", "vidro fosco da arandela": "#e6eaec", "lente cristal": "#eef4f8" };
   if (FM && FM.CORES) Object.keys(COR_MINI).forEach(function (k) { FM.CORES[k] = COR_MINI[k]; });
   if (FM && FM.registrar) FM.registrar();
 

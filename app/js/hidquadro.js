@@ -36,6 +36,23 @@
     var r = s.slice(i + 1).replace(/^\s*(?:—\s*)?/, "").replace(/^\(([^()]*)\)$/, "$1");
     return s.slice(0, i) + (r ? ", " + r : "");
   }
+  /* ⚠ 28/12/2026: o nome do produto vinha da primeira linha da ficha do fabricante e o cartão dizia "LAVATÓRIO PEQUENO COM". Nome que acaba em preposição
+     busca a continuação na MESMA ficha do catálogo (nada é escrito de cabeça), e caixa alta vira frase */
+  function nomeProduto(prod, fab, cod) {
+    var s = txt(prod).replace(/\s+/g, " ").trim();
+    if (/\s(com|de|da|do|e|para|em)$/i.test(s)) {
+      var CT = global.HidCatalogo || (typeof require === "function" ? require("./hidcatalogo.js") : null), it = CT && CT.porCodigo ? CT.porCodigo(fab, cod) : null;
+      var seg = txt(it && it.descricao).split("|").map(function (x) { return x.replace(/\s+/g, " ").trim(); });
+      if (seg[0] === s && seg[1] && seg[1] === seg[1].toUpperCase()) s += " " + seg[1];
+    }
+    /* o código da peça repetido dentro do nome ("…SAÍDA DUAL 54361 BACIA PARA CAIXA") já está na coluna CÓDIGO: o nome termina antes dele */
+    var cs = txt(cod).split("/"), ws = s.split(" "), k = -1; ws.forEach(function (w, i) { if (k < 0 && cs.indexOf(w) >= 0) k = i; });
+    if (k > 0) s = ws.slice(0, k).join(" "); else if (k === 0) s = ws.slice(1).join(" ");
+    if (s && s === s.toUpperCase()) s = s.split(" ").map(function (w) { return /\d|^(PVC|CPVC|PPR|ABS|DN|LED|PCD)\W?$/.test(w) || (w.length < 3 && !/^(DE|DA|DO|E|EM|OU)$/.test(w)) ? w : w.toLowerCase(); }).join(" ").replace(/^./, function (c) { return c.toUpperCase(); });   // hid:ok tamanho e modelo ("GG", "Q 41", "CB") ficam como na ficha
+    return s;
+  }
+  /* a ficha repete o código de cada peça do conjunto ("58004/58201/58201/58201"): cada um sai uma vez */
+  function semRepetido(cod) { return txt(cod).split("/").filter(function (x, i, a) { return a.indexOf(x) === i; }).join("/"); }
   function partes(l) {
     var d = txt(l && l.descricao).replace(/\s+/g, " ").trim(), bit = "", m, extra = "";
     if ((m = /\s*\((SINAPI [^)]*)\)\s*$/.exec(d))) { extra = m[1].replace(/\s*-\s*junção.*$/i, ""); d = d.slice(0, m.index); }
@@ -46,7 +63,7 @@
     for (var i = 0; i < MATERIAIS.length && !sub; i++) { var mt = MATERIAIS[i][0].exec(d); if (mt && !/ de$/i.test(d.slice(0, mt.index))) { sub = MATERIAIS[i][1]; d = d.slice(0, mt.index) + " " + d.slice(mt.index + mt[0].length); } }   /* "válvula de PVC": o material faz parte do nome */
     d = d.replace(/\s+/g, " ").replace(/\s+,/g, ",").replace(/^[\s,—-]+|[\s,—-]+$/g, "");
     if ((m = /^(.{12,}?)(?: — |, (?=[a-zà-ú])| \()(.+)$/.exec(d))) { d = m[1]; sub = (sub ? sub + ", " : "") + semParenteseSolto(m[2]); }   // hid:ok nome curto não se parte
-    var mat = txt(l && l.material).replace(/ \(marrom\)/, " marrom"), prod = txt(l && l.produto), fab = txt(l && l.produtoFabricante);
+    var mat = txt(l && l.material).replace(/ \(marrom\)/, " marrom"), fab = txt(l && l.produtoFabricante), prod = nomeProduto(l && l.produto, fab, l && l.produtoCodigo);
     if (!sub && prod) sub = fab && prod.toLowerCase().indexOf(fab.toLowerCase()) < 0 ? fab + ", " + prod : prod;
     if (!sub && mat && d.indexOf(mat) < 0) sub = mat;
     return { nome: d || txt(l && l.descricao), sub: sub, bitola: bit, extra: extra };
@@ -67,7 +84,7 @@
       if (!g || g.sis !== l.sistema) { g = { sis: l.sistema, cartoes: [] }; out.push(g); ct = null; k0 = null; }
       var p = partes(l), k = chave(l);
       if (!ct || k !== k0 || ct.linhas.length >= K.maxLinhas) { ct = { nome: p.nome, sub: p.sub, icone: txt(l.icone), sis: l.sistema, cont: !!ct && k === k0, linhas: [] }; g.cartoes.push(ct); k0 = k; }
-      ct.linhas.push({ item: i + 1, bitola: p.bitola, extra: p.extra, codigo: txt(l.produtoCodigo) || (l.catalogo && l.catalogo.codigo ? txt(l.catalogo.codigo) : p.extra), qtd: br(l.quantidade, l.unidade === "m" ? 2 : 0), un: txt(l.unidade) || "un", ln: l });
+      ct.linhas.push({ item: i + 1, bitola: p.bitola, extra: p.extra, codigo: semRepetido(l.produtoCodigo) || (l.catalogo && l.catalogo.codigo ? txt(l.catalogo.codigo) : p.extra), qtd: br(l.quantidade, l.unidade === "m" ? 2 : 0), un: txt(l.unidade) || "un", ln: l });
       if (l.catalogo && l.catalogo.fabricante) ct.fab = l.catalogo.fabricante;
     });
     /* a figura do cartão é a da MAIORIA das bitolas (o joelho 90 DN 40 tem produto próprio e emprestava a foto dele aos outros) */
@@ -92,7 +109,7 @@
   }
   function altura(c, M, F, wC) {
     var wT = wC - M.pad * 3 - M.foto;   // hid:ok margem, foto, margem, texto, margem
-    c.tit = quebrar(c.nome + (c.cont ? " (cont.)" : ""), M.hn, wT, F).slice(0, 2); c.subL = c.sub ? quebrar(c.sub, M.h, wT, F).slice(0, 2) : [];
+    c.tit = quebrar(c.nome + (c.cont ? " (cont.)" : ""), M.hn, wT, F).slice(0, 2); c.subL = c.sub ? quebrar(c.sub, M.h, wT, F).slice(0, 3 /* hid:ok até três linhas */) : [];
     var txtH = c.tit.length * M.hn * 1.3 + c.subL.length * M.h * 1.35;   // hid:ok entrelinha
     c.hTxt = txtH; return Math.max(M.foto + 2 * M.pad, K.pad * 1.6 + txtH + c.linhas.length * M.lin + K.pad * 0.8);   // hid:ok margens do cartão
   }

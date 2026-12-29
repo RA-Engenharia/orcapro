@@ -9,7 +9,7 @@
  *
  * LUMINÁRIAS (mep.peca "luminaria", conector `el` na CANOPLA no teto — na PAREDE para as de parede —, Comando/Circuito/Circuito_quadro, fotometria Fluxo_lm /
  * Temperatura_K / Potencia_W / Tipo_luz / Modelo / Lado / Angulo_facho): ids ele-lum-plafon, ele-lum-painel, ele-lum-tubular, ele-lum-emergencia, ele-lum-refletor,
- * ele-lum-balizador, ele-lum-tartaruga, ele-lum-bocal, ele-lum-spot-trilho. A luz vai ao render pelo caminho GENÉRICO (RenderMat.luzDaLuminaria, o mesmo das famílias
+ * ele-lum-balizador, ele-lum-tartaruga, ele-lum-bocal, ele-lum-spot-trilho e ele-lum-linear (28/12/2026). A luz vai ao render pelo caminho GENÉRICO (RenderMat.luzDaLuminaria, o mesmo das famílias
  * antigas), porque o mapa de emissores do familiasluz.js é privado: o fluxo e a cor saem certos; a direção do facho (refletor, spot inclinado) não — pendência dita no tipo.
  *
  * EQUIPAMENTOS (Potencia_W, Tensao_V, Tipo_ponto do catálogo, conector `el` onde o cabo sai do aparelho): ele-eq-microondas, ele-eq-forno-embutir, ele-eq-cooktop-inducao,
@@ -18,6 +18,8 @@
  *
  * DE ONDE VÊM OS NÚMEROS: SÓ do catálogo L1. TODO item de luminária e de equipamento do L1 é nível `sem-fonte-conferir` (cotas e fluxos USUAIS de mercado — nenhum catálogo
  * de fabricante lido): o tipo carrega esse nível e a lista das cotas a conferir; NÃO usar em projeto assinado sem conferir o modelo comprado. O que o catálogo não tem e
+ * ⚠ 28/12/2026: a FORMA das luminárias é a do produto fotografado (js/elefotolum.js) e cada família ganhou um tipo COM FICHA (Taschibra, página do produto: cotas, IP, fluxo,
+ * soquete, garantia → propriedades do tipo, nível primaria-lida). Os tipos antigos ficam com id, cotas, potência e fluxo de sempre: projeto salvo abre igual.
  * foi preciso desenhar (calha de 2 tubos, freezer vertical, depurador, balizador de piso, altura do capelo) está nos parâmetros como `sem-fonte-conferir` com a descrição.
  * ES5, IIFE, sem DOM.
  * ===================================================================== */
@@ -116,12 +118,30 @@
       l.push(Pf("Fluxo_lm", "numero", 0, "Fotometria", "Fluxo luminoso (lm) do catálogo; 0 = pendente"));
       l.push(Pf("Potencia_W", "numero", 0, "Elétrica", "Potência (W) do catálogo"));
     }
-    return l.concat(op.extra || [], paramFonte());
+    return l.concat(op.extra || [], paramsPropLum(), paramFonte());
+  }
+  /* PROPRIEDADES DA FICHA (28/12/2026, pedido do Rogério: a peça leva as propriedades com a origem, e elas vão para o manual do proprietário). Vêm de `propriedades` do item
+     do catálogo; o que a página não traz fica vazio ou 0 e a descrição diz — nada é copiado de outro produto. */
+  var PROP_LUM = [["Grau_protecao", "grau_protecao"], ["Tensao_ficha", "tensao"], ["Fator_potencia", "fator_potencia"], ["Eficacia_lm_W", "eficacia_lm_W"], ["Vida_util_h", "vida_util_h"], ["Garantia", "garantia"], ["Uso", "uso"], ["Dimerizavel", "dimerizavel"],
+    ["Soquete", "soquete"], ["Bateria", "bateria"], ["Autonomia", "autonomia"], ["Instalacao_ficha", "instalacao"], ["Fonte_propriedades", "fonte"], ["Codigo_fabricante", "codigo"]];
+  function paramsPropLum() {
+    var G2 = "Propriedades físicas", S = " (vazio = a ficha lida não traz)", Z = "; 0 = a ficha lida não traz";
+    return [Pf("Material_corpo", "texto", "", G2, "Material do corpo e do difusor" + S), Pf("Grau_protecao", "texto", "", G2, "Grau de proteção IP" + S), Pf("Tensao_ficha", "texto", "", G2, "Tensão de operação e frequência da ficha" + S),
+      Pf("Fator_potencia", "texto", "", G2, "Fator de potência" + S), Pf("Eficacia_lm_W", "texto", "", G2, "Eficiência luminosa (lm/W)" + S), Pf("Vida_util_h", "numero", 0, G2, "Vida útil declarada (h)" + Z), Pf("Garantia", "texto", "", G2, "Garantia do fabricante" + S),
+      Pf("Uso", "texto", "", G2, "Interno ou externo" + S), Pf("Dimerizavel", "texto", "", G2, "Aceita dimmer?" + S), Pf("Soquete", "texto", "", G2, "Soquete e potência máxima da lâmpada" + S), Pf("Bateria", "texto", "", G2, "Bateria (emergência)" + S), Pf("Autonomia", "texto", "", G2, "Autonomia (emergência)" + S),
+      Pf("Instalacao_ficha", "texto", "", G2, "O que a ficha diz da instalação: cabo, nicho, caixa" + S), Pf("Peso_kg", "numero", 0, G2, "Peso da peça (kg); 0 = a ficha lida não traz, e a soma de peso acusa a falta"), Pf("Fonte_propriedades", "texto", "", G2, "Documento de onde saíram as propriedades"),
+      Pf("Codigo_fabricante", "texto", "", "Catálogo e preço", "Referência do fabricante")];
+  }
+  function propsLum(cat) {
+    var it = item(cat), q = it.propriedades || {}, o = { Material_corpo: txt(it.aparencia && it.aparencia.material) };
+    PROP_LUM.forEach(function (d) { if (q[d[1]] != null) o[d[0]] = /^(Fator_potencia|Eficacia_lm_W)$/.test(d[0]) ? String(q[d[1]]).replace(".", ",") : q[d[1]]; });
+    if (q.angulo > 0) o.Angulo_facho = q.angulo;
+    return o;
   }
   /* valores do tipo a partir do item do catálogo (nunca digitados duas vezes) */
   function valoresLum(catId, extra, op) {
     op = op || {};
-    var v = vFonte(catId), p = [];
+    var v = merge(vFonte(catId), propsLum(catId)), p = [];
     if (op.multi) {
       v[op.multi.fluxoUn] = elet(catId, "fluxo_lm") || 0; v[op.multi.potUn] = elet(catId, "potencia_W") || 0;
     } else {
@@ -151,7 +171,7 @@
   }
   defLum({
     id: "ele-lum-plafon", nome: "Plafon LED de sobrepor (redondo e quadrado)", ids: ["lum_plafon_redondo_18w", "lum_plafon_redondo_24w", "lum_plafon_quadrado_18w", "lum_plafon_quadrado_24w"],
-    descricao: "Plafon LED de sobrepor, redondo ou quadrado, 18 ou 24 W: corpo com a borda arredondada, junta escura e difusor leitoso levemente abaulado. A face de baixo fica na Altura de montagem menos a altura do corpo (o corpo sobe até o teto). Conector `el` na canopla. Os tipos 18 W com ficha de fabricante (Taschibra Lux, Stella ECO) estão em ra-ilum-plafon; estes são os de catálogo L1 (valor usual, 24 W inclusive).",
+    descricao: "Plafon LED de sobrepor, redondo ou quadrado, 18 ou 24 W: corpo branco, moldura lisa e difusor leitoso rente a ela, com o friso entre os dois. O corpo desce da Altura de montagem (o teto) até a altura dele. Conector `el` na canopla. Os tipos 18 W com ficha de fabricante (Taschibra Lux, Stella ECO) estão em ra-ilum-plafon; estes são os de catálogo L1 (valor usual, 24 W inclusive).",
     op: { modelo: "plafon_circular", tipoLuz: "painel", instalacao: "sobrepor", altura: 2.60, alturaDesc: "Do piso à face de baixo do forro ou da laje (o teto onde a peça é fixada)", lado: 0.195,
       extra: [Pf("Formato", "texto", "redondo", "Dimensões", "redondo ou quadrado"), Pf("Largura", "comprimento", 0.225, "Dimensões", "Diâmetro (redondo) ou lado (quadrado) externo — catálogo L1"),
         Pf("Altura_corpo", "comprimento", 0.04, "Dimensões", "Altura do corpo — catálogo L1")] },
@@ -161,88 +181,132 @@
   });
 
   /* ---------- 2. painel LED de embutir (60×60, 30×30, redondo 12 | 18 W) */
+  /* a moldura visível: nenhuma ficha publica; é a proporção medida na foto do produto (painel 62 × 62: 8 % do lado; embutir pequeno: 10 %). ⚠ A face que acende (Lado, que vai ao
+     render) sai dela: com a borda de 8 mm de antes, a luz saía por baixo da moldura branca que se vê na peça. */
+  var BORDA_PAINEL = { q60: 0.048, q30: 0.030, r12: 0.0175, r18: 0.0225, q62: 0.050 };
   function tPainel(id, nome, cat, redondo) {
     var D = redondo ? cotaM(cat, "diametro_mm") : cotaM(cat, "largura_mm");
-    return tipoLum(id, nome, cat, { Formato: redondo ? "redondo" : "quadrado", Largura: D, Altura_corpo: cotaM(cat, "altura_mm"), Furo_forro: cotaM(cat, "furo_forro_mm"), Lado: Math.round((D - 0.016) * 1000) / 1000, Instalacao: "embutir", Modelo: redondo ? "painel_circular" : "painel_quadrado" });
+    return tipoLum(id, nome, cat, { Formato: redondo ? "redondo" : "quadrado", Largura: D, Altura_corpo: cotaM(cat, "altura_mm"), Furo_forro: cotaM(cat, "furo_forro_mm"), Borda: BORDA_PAINEL[id], Lado: Math.round((D - 2 * BORDA_PAINEL[id]) * 1000) / 1000, Instalacao: "embutir", Modelo: redondo ? "painel_circular" : "painel_quadrado" });
   }
   defLum({
-    id: "ele-lum-painel", nome: "Painel LED de embutir (borda fina)", ids: ["lum_painel_60x60_embutir", "lum_painel_30x30_embutir", "lum_painel_redondo_12w", "lum_painel_redondo_18w"],
-    descricao: "Painel LED de embutir no forro, quadrado 60×60 e 30×30 ou redondo 12 e 18 W, com a borda fina (moldura de 4 mm abaixo do forro, 8 mm de largura) e o difusor leitoso. Acima do forro: o corpo que entra no recorte (Furo no forro) e a caixa do driver (modelagem). A Altura de montagem é a do forro. Conector `el` na canopla.",
+    id: "ele-lum-painel", nome: "Painel LED de embutir", ids: ["lum_painel_60x60_embutir", "lum_painel_30x30_embutir", "lum_painel_redondo_12w", "lum_painel_redondo_18w", "lum_painel_62x62_embutir"],
+    descricao: "Painel LED de embutir no forro, quadrado 62×62, 60×60 e 30×30 ou redondo 12 e 18 W: só a moldura branca (3,6 mm) fica abaixo do forro, com o difusor leitoso no meio. Acima do forro: o corpo que entra no recorte (Furo no forro), as molas e o driver. A Altura de montagem é a do forro. Conector `el` na canopla.",
     op: { modelo: "painel_quadrado", tipoLuz: "painel", instalacao: "embutir", altura: 2.60, alturaDesc: "Do piso à face de baixo do forro (a moldura fica rente)", lado: 0.58,
       extra: [Pf("Formato", "texto", "quadrado", "Dimensões", "redondo ou quadrado"), Pf("Largura", "comprimento", 0.595, "Dimensões", "Lado (quadrado) ou diâmetro (redondo) da moldura — catálogo L1"),
         Pf("Altura_corpo", "comprimento", 0.01, "Dimensões", "Espessura do painel — catálogo L1"), Pf("Furo_forro", "comprimento", 0.595, "Dimensões", "Recorte no forro — catálogo L1"),
-        Pf("Borda", "comprimento", 0.008, "Dimensões", "Largura da moldura visível (borda fina) — modelagem, o catálogo não publica")] },
+        Pf("Borda", "comprimento", 0.048, "Dimensões", "Largura da moldura visível — proporção medida na foto do produto, a ficha não publica")] },
     tipos: [tPainel("q60", "Painel 60×60 cm, 40 W", "lum_painel_60x60_embutir", false), tPainel("q30", "Painel 30×30 cm, 24 W", "lum_painel_30x30_embutir", false),
-      tPainel("r12", "Painel redondo 12 W (170 mm)", "lum_painel_redondo_12w", true), tPainel("r18", "Painel redondo 18 W (225 mm)", "lum_painel_redondo_18w", true)],
-    gerar: function (c, v) { G.painel(c, { redondo: txt(v.Formato) === "redondo", D: num(v.Largura, 0.3), H: num(v.Altura_corpo, 0.01), furo: num(v.Furo_forro, 0.28), A: num(v.Altura_montagem, 2.6), borda: num(v.Borda, 0.008) }); }
+      tPainel("r12", "Painel redondo 12 W (170 mm)", "lum_painel_redondo_12w", true), tPainel("r18", "Painel redondo 18 W (225 mm)", "lum_painel_redondo_18w", true),
+      tPainel("q62", "Painel 62×62 cm, 45 W (Taschibra 18854)", "lum_painel_62x62_embutir", false)],
+    gerar: function (c, v) { G.painel(c, { redondo: txt(v.Formato) === "redondo", D: num(v.Largura, 0.3), H: num(v.Altura_corpo, 0.01), furo: num(v.Furo_forro, 0.28), A: num(v.Altura_montagem, 2.6), borda: num(v.Borda, 0.03) }); }
   });
 
   /* ---------- 3. luminária tubular LED 1,20 m (calha de sobrepor, 1 ou 2 tubos) */
   defLum({
-    id: "ele-lum-tubular", nome: "Luminária tubular LED 1,20 m (calha)", ids: ["lum_tubular_120"],
-    descricao: "Calha de sobrepor com 1 ou 2 tubos LED T8 de 1,20 m: aba em U, dobras do refletor, tampas de ponta, soquetes bipino e driver. A Altura de montagem é a do teto; a calha desce a partir dela. Conector `el` na canopla.",
+    id: "ele-lum-tubular", nome: "Luminária tubular LED 1,20 m (calha)", ids: ["lum_tubular_120", "lum_calha_2xt8_120"],
+    descricao: "Calha de sobrepor com 1 ou 2 tubos LED T8 de 1,20 m: calha branca com o refletor, tampas de ponta com os soquetes G13 e os tubos; o tipo da ficha (Taschibra Lumifácil) traz as aletas. A Altura de montagem é a do teto; a calha desce a partir dela. Conector `el` na canopla.",
     op: { modelo: "calha_tubular", tipoLuz: "painel", instalacao: "sobrepor", altura: 2.60, alturaDesc: "Do piso à face de baixo do forro ou da laje", lado: 0.27,
       multi: { qtd: "Tubos", padrao: 1, escopo: "tipo", desc: "Quantidade de tubos na calha (1 ou 2) — vem do tipo", fluxoUn: "Fluxo_tubo_lm", potUn: "Potencia_tubo_W" },
       extra: [Pf("Comprimento", "comprimento", 1.2, "Dimensões", "Comprimento da calha — catálogo L1"), Pf("Largura", "comprimento", 0.06, "Dimensões", "Largura da calha — catálogo L1 (1 tubo); 2 tubos: usual, sem-fonte-conferir"),
-        Pf("Altura_corpo", "comprimento", 0.04, "Dimensões", "Altura da calha — catálogo L1")] },
+        Pf("Altura_corpo", "comprimento", 0.04, "Dimensões", "Altura da calha — catálogo L1"),
+        Pf("Aletas", "simnao", false, "Dimensões", "Aletas de alumínio (louvre) sob os tubos — foto do produto")] },
     tipos: [tipoLum("t1", "Calha 1,20 m com 1 tubo (18 W)", "lum_tubular_120", { Comprimento: cotaM("lum_tubular_120", "comprimento_mm"), Largura: cotaM("lum_tubular_120", "largura_mm"), Altura_corpo: cotaM("lum_tubular_120", "altura_mm"), Lado: 0.27, Instalacao: "sobrepor" }, { multi: { fluxoUn: "Fluxo_tubo_lm", potUn: "Potencia_tubo_W" } }),
       T("t2", "Calha 1,20 m com 2 tubos (2 × 18 W)", (function () {
         var v = valoresLum("lum_tubular_120", { Comprimento: cotaM("lum_tubular_120", "comprimento_mm"), Largura: 0.1, Altura_corpo: cotaM("lum_tubular_120", "altura_mm"), Lado: 0.34, Instalacao: "sobrepor" }, { multi: { fluxoUn: "Fluxo_tubo_lm", potUn: "Potencia_tubo_W" } });
         v.Cotas_a_conferir += "; largura da calha de 2 tubos: sem-fonte-conferir (usual 100 mm, o catálogo L1 só tem a de 1 tubo)";
-        v.Tubos = 2; return v; })(), fonteDe("lum_tubular_120"))],
-    gerar: function (c, v) { G.tubular(c, { L: num(v.Comprimento, 1.2), W: num(v.Largura, 0.06), H: num(v.Altura_corpo, 0.04), A: num(v.Altura_montagem, 2.6), tubos: num(v.Tubos, 1) }); }
+        v.Tubos = 2; return v; })(), fonteDe("lum_tubular_120")),
+      T("c2t8", "Calha com aletas e 2 tubos T8 de 18 W (Taschibra Lumifácil 110070)", (function () {
+        /* a calha é vendida SEM lâmpada: a carga e o fluxo são os dos tubos LED de 18 W do catálogo (é a "calha de sobrepor com 2 lâmpadas tubulares LED de 18 W" da SINAPI) */
+        var c = "lum_calha_2xt8_120", v = valoresLum(c, { Comprimento: cotaM(c, "comprimento_mm"), Largura: cotaM(c, "largura_mm"), Altura_corpo: cotaM(c, "altura_mm"), Lado: 0.34, Instalacao: "sobrepor", Aletas: true }, { multi: { fluxoUn: "Fluxo_tubo_lm", potUn: "Potencia_tubo_W" } });
+        v.Fluxo_tubo_lm = elet("lum_tubular_120", "fluxo_lm"); v.Potencia_tubo_W = elet("lum_tubular_120", "potencia_W"); v.Tubos = 2;
+        v.Pendente = "temperatura de cor (K); a calha não traz lâmpada: o fluxo e a potência são os do tubo LED de 18 W do catálogo (lum_tubular_120), conferir o tubo comprado";
+        v.Fonte += " | tubos: " + fonteDe("lum_tubular_120"); return v; })(), fonteDe("lum_calha_2xt8_120"))],
+    gerar: function (c, v) { G.tubular(c, { L: num(v.Comprimento, 1.2), W: num(v.Largura, 0.06), H: num(v.Altura_corpo, 0.04), A: num(v.Altura_montagem, 2.6), tubos: num(v.Tubos, 1), aletas: sim(v, "Aletas") }); }
   });
 
-  /* ---------- 4. luminária de emergência 30 LEDs (de parede) */
+  /* ---------- 3b. linear de LED integrado (sobrepor), comum e vedada (28/12/2026: a "luminária tubular" mais usada hoje não tem tubo) */
+  function tLinear(id, nome, cat) {
+    var L = cotaM(cat, "comprimento_mm"), W = cotaM(cat, "largura_mm");
+    return tipoLum(id, nome, cat, { Comprimento: L, Largura: W, Altura_corpo: cotaM(cat, "altura_mm"), Lado: Math.round(Math.sqrt(L * W) * 1000) / 1000, Instalacao: "sobrepor", Vedada: elet(cat, "IP") === "IP65" });
+  }
   defLum({
-    id: "ele-lum-emergencia", nome: "Luminária de emergência 30 LEDs (sobrepor de parede)", ids: ["lum_emergencia_30led"],
-    descricao: "Luminária de emergência de sobrepor na parede, 30 LEDs em duas fileiras atrás de lente transparente, LED de carga e botão de teste (autonomia 3 h). Origem: na face da parede, no meio da peça, frente em +Z; a Altura de montagem é a do CENTRO. Conector `el` atrás do corpo.",
+    id: "ele-lum-linear", nome: "Luminária linear LED de sobrepor", ids: ["lum_linear_led_36w", "lum_linear_led_18w", "lum_linear_vedada_36w"],
+    descricao: "Luminária linear de LED integrado, de sobrepor: difusor leitoso em arco no comprimento todo e tampas de ponta; a vedada (IP65) tem as abraçadeiras e o corpo fechado, para garagem, lavanderia e área externa coberta. A Altura de montagem é a do teto; o corpo desce a partir dela. Conector `el` na canopla.",
+    op: { modelo: "linear_led", tipoLuz: "painel", instalacao: "sobrepor", altura: 2.60, alturaDesc: "Do piso à face de baixo do forro ou da laje", lado: 0.224,
+      extra: [Pf("Comprimento", "comprimento", 1.0, "Dimensões", "Comprimento — ficha do produto"), Pf("Largura", "comprimento", 0.05, "Dimensões", "Largura — ficha do produto"), Pf("Altura_corpo", "comprimento", 0.023, "Dimensões", "Altura — ficha do produto"),
+        Pf("Vedada", "simnao", false, "Dimensões", "Corpo vedado, com abraçadeiras (IP65)")] },
+    tipos: [tLinear("l100", "Linear LED 1,00 m, 36 W (Taschibra 17565)", "lum_linear_led_36w"), tLinear("l50", "Linear LED 0,50 m, 18 W (Taschibra 17564)", "lum_linear_led_18w"),
+      tLinear("v117", "Linear LED vedada IP65 1,17 m, 36 W (Taschibra 17575)", "lum_linear_vedada_36w")],
+    gerar: function (c, v) { G.linear(c, { L: num(v.Comprimento, 1), W: num(v.Largura, 0.05), H: num(v.Altura_corpo, 0.023), A: num(v.Altura_montagem, 2.6), vedada: sim(v, "Vedada") }); }
+  });
+
+  /* ---------- 4. luminária de emergência (de parede): 30 LEDs e bloco de 2 faróis */
+  function tEmerg(id, nome, cat, desenho, modelo) {
+    var h = elet(cat, "autonomia_h");
+    return tipoLum(id, nome, cat, { Comprimento: cotaM(cat, "comprimento_mm"), Largura: cotaM(cat, "largura_mm"), Profundidade: cotaM(cat, "altura_mm"), Autonomia_h: h || 0, Instalacao: "parede", Desenho: desenho, Modelo: modelo, Pendente: h ? "" : "autonomia (h)" });
+  }
+  defLum({
+    id: "ele-lum-emergencia", nome: "Luminária de emergência LED (sobrepor de parede)", ids: ["lum_emergencia_30led", "lum_emergencia_portatil_2w", "lum_bloco_emergencia_2farois"],
+    descricao: "Luminária de emergência de sobrepor na parede: a de 30 LEDs atrás da lente transparente, com o sinal de carga e o botão de teste, e o bloco autônomo com dois faróis que giram. Origem: na face da parede, no meio da peça, frente em +Z; a Altura de montagem é a do CENTRO. Conector `el` atrás do corpo.",
     op: { modelo: "emergencia", tipoLuz: "pendente", instalacao: "parede", altura: 2.20, alturaDesc: "Do piso ao centro da luminária (sobre a porta de saída: faixa usual 2,00-2,30 m)", lado: 0.1,
       extra: [Pf("Comprimento", "comprimento", 0.3, "Dimensões", "Comprimento — catálogo L1"), Pf("Largura", "comprimento", 0.1, "Dimensões", "Altura da peça na parede (cota 'largura' do catálogo) — catálogo L1"),
-        Pf("Profundidade", "comprimento", 0.05, "Dimensões", "Saliência da parede — catálogo L1"), Pf("Autonomia_h", "numero", 3, "Elétrica", "Autonomia da bateria (h) — catálogo L1")] },
+        Pf("Profundidade", "comprimento", 0.05, "Dimensões", "Saliência da parede — catálogo L1"), Pf("Autonomia_h", "numero", 3, "Elétrica", "Autonomia da bateria (h) no fluxo máximo; 0 = a ficha não publica"),
+        Pf("Desenho", "texto", "", "Dimensões", "vazio = caixa de 30 LEDs; portatil = 30 LEDs em pé, com a chave na lateral; farois = bloco com dois faróis")] },
     conector: conParede(20),
-    tipos: [tipoLum("l30", "Emergência 30 LEDs", "lum_emergencia_30led", { Comprimento: cotaM("lum_emergencia_30led", "comprimento_mm"), Largura: cotaM("lum_emergencia_30led", "largura_mm"), Profundidade: cotaM("lum_emergencia_30led", "altura_mm"), Autonomia_h: elet("lum_emergencia_30led", "autonomia_h"), Instalacao: "parede" })],
-    gerar: function (c, v) { G.emergencia(c, { L: num(v.Comprimento, 0.3), W: num(v.Largura, 0.1), D: num(v.Profundidade, 0.05), A: num(v.Altura_montagem, 2.2) }); }
+    tipos: [tipoLum("l30", "Emergência 30 LEDs", "lum_emergencia_30led", { Comprimento: cotaM("lum_emergencia_30led", "comprimento_mm"), Largura: cotaM("lum_emergencia_30led", "largura_mm"), Profundidade: cotaM("lum_emergencia_30led", "altura_mm"), Autonomia_h: elet("lum_emergencia_30led", "autonomia_h"), Instalacao: "parede" }),
+      tEmerg("p30", "Emergência 30 LEDs 2 W, em pé (Taschibra 17661)", "lum_emergencia_portatil_2w", "portatil", "emergencia"),
+      tEmerg("bl2", "Bloco autônomo com 2 faróis, 1.200 lm (Taschibra 18697)", "lum_bloco_emergencia_2farois", "farois", "bloco_emergencia_2farois")],
+    gerar: function (c, v) { G.emergencia(c, { L: num(v.Comprimento, 0.3), W: num(v.Largura, 0.1), D: num(v.Profundidade, 0.05), A: num(v.Altura_montagem, 2.2), modelo: txt(v.Desenho) }); }
   });
 
   /* ---------- 5. refletor LED 50 | 100 W (aletas + suporte em U) */
-  function tRef(id, nome, cat) { return tipoLum(id, nome, cat, { Largura: cotaM(cat, "largura_mm"), Altura_corpo: cotaM(cat, "altura_mm"), Profundidade: cotaM(cat, "profundidade_mm"), Instalacao: "parede", IP: elet(cat, "IP") || "" }); }
+  function tRef(id, nome, cat, cor) { return tipoLum(id, nome, cat, { Largura: cotaM(cat, "largura_mm"), Altura_corpo: cotaM(cat, "altura_mm"), Profundidade: cotaM(cat, "profundidade_mm"), Instalacao: "parede", IP: elet(cat, "IP") || "", Cor_corpo: cor || "preto" }); }
   defLum({
-    id: "ele-lum-refletor", nome: "Refletor LED (aletas e suporte em U)", ids: ["lum_refletor_50w", "lum_refletor_100w"],
-    descricao: "Refletor LED 50 ou 100 W, IP65: carcaça de alumínio injetado, vidro frontal sobre a placa de LED, aletas do dissipador atrás e suporte em U de aço com o parafuso de regulagem (Inclinacao para baixo). Origem: na face da parede, frente em +Z; Altura de montagem = o pivô (centro do corpo). Conector `el` atrás da chapa do suporte.",
+    id: "ele-lum-refletor", nome: "Refletor LED (suporte em U)", ids: ["lum_refletor_50w", "lum_refletor_100w", "lum_refletor_50w_slim_branco"],
+    descricao: "Refletor LED 50 ou 100 W, IP65: corpo de alumínio preto ou branco, vidro temperado, funil refletor com a placa de LEDs no fundo e suporte em U com o parafuso de regulagem (Inclinacao para baixo). Origem: na face da parede, frente em +Z; Altura de montagem = o pivô (centro do corpo). Conector `el` atrás da chapa do suporte.",
     op: { modelo: "refletor", tipoLuz: "pendente", angulo: 120, instalacao: "parede", altura: 2.40, alturaDesc: "Do piso ao pivô (centro do corpo) do refletor", lado: 0.2,
       extra: [Pf("Largura", "comprimento", 0.215, "Dimensões", "Largura do corpo — catálogo L1"), Pf("Altura_corpo", "comprimento", 0.19, "Dimensões", "Altura do corpo — catálogo L1"),
         Pf("Profundidade", "comprimento", 0.04, "Dimensões", "Espessura do corpo sem as aletas — catálogo L1"), Pf("IP", "texto", "IP65", "Elétrica", "Grau de proteção — catálogo L1"),
+        Pf("Cor_corpo", "texto", "preto", "Materiais", "Cor do corpo: preto ou branco"),
         Pf("Inclinacao", "angulo", 20, "Restrições", "Inclinação do facho para baixo a partir da frente (graus). No render a luz sai como ponto: a direção do facho não é lida (pendência)", "instancia")] },
     conector: conParede(20, "Eletroduto (atrás do suporte)"),
-    tipos: [tRef("w50", "Refletor LED 50 W", "lum_refletor_50w"), tRef("w100", "Refletor LED 100 W", "lum_refletor_100w")],
-    gerar: function (c, v) { G.refletor(c, { W: num(v.Largura, 0.215), H: num(v.Altura_corpo, 0.19), Dp: num(v.Profundidade, 0.04), A: num(v.Altura_montagem, 2.4), tilt: num(v.Inclinacao, 20) }); }
+    tipos: [tRef("w50", "Refletor LED 50 W", "lum_refletor_50w"), tRef("w100", "Refletor LED 100 W", "lum_refletor_100w"),
+      tRef("tr50b", "Refletor LED 50 W compacto, branco (Taschibra TR)", "lum_refletor_50w_slim_branco", "branco")],
+    gerar: function (c, v) { G.refletor(c, { W: num(v.Largura, 0.215), H: num(v.Altura_corpo, 0.19), Dp: num(v.Profundidade, 0.04), A: num(v.Altura_montagem, 2.4), tilt: num(v.Inclinacao, 20), branco: txt(v.Cor_corpo) === "branco" }); }
   });
 
   /* ---------- 6. balizador de parede | piso */
+  function tBal(id, nome, cat, desenho, cL, cP) {
+    var solo = desenho === "solo", ni = Cat.cota(cat, "nicho_mm");
+    return tipoLum(id, nome, cat, { Largura: cotaM(cat, cL), Altura_corpo: cotaM(cat, "altura_mm"), Profundidade: cotaM(cat, cP), Instalacao: solo ? "piso" : "parede", No_piso: solo, Desenho: desenho, Nicho: ni ? ni.valor / 1000 : 0, IP: elet(cat, "IP") || "" });
+  }
   defLum({
-    id: "ele-lum-balizador", nome: "Balizador LED (parede e piso)", ids: ["lum_balizador"],
-    descricao: "Balizador LED IP65: de PAREDE (corpo de alumínio escuro com viseira e fendas de luz; Altura de montagem = o centro, origem na face da parede, frente em +Z) ou de PISO (moldura rente ao piso com as fendas e a caixa embutida abaixo; a face fica em Y = 0). A cota do catálogo é a do balizador de parede; a de piso usa a mesma pegada (sem-fonte-conferir). Conector `el` atrás do corpo (parede) ou sob a moldura (piso).",
+    id: "ele-lum-balizador", nome: "Balizador LED (parede e piso)", ids: ["lum_balizador", "lum_balizador_4x2_aletas", "lum_balizador_4x2_direto", "lum_balizador_solo_1w"],
+    descricao: "Balizador LED IP65: de PAREDE (moldura de alumínio escuro com a grade de aletas; Altura de montagem = o centro, origem na face da parede, frente em +Z) ou de PISO (a mesma moldura rente ao piso e a caixa embutida abaixo; a face fica em Y = 0). Com ficha: os de embutir em caixa 4×2 (com aletas ou de face leitosa, só a placa fica fora da parede) e o redondo de solo com luz em volta. A cota do catálogo do tipo \"parede\" é a do balizador de sobrepor; a de piso usa a mesma pegada (sem-fonte-conferir). Conector `el` atrás do corpo (parede) ou sob a moldura (piso).",
     op: { modelo: "balizador", tipoLuz: "pendente", instalacao: "parede", altura: 0.40, alturaDesc: "Do piso ao centro do balizador de parede (balizamento usual 0,30-0,60 m). No tipo de piso é ignorada: a face fica no piso", lado: 0.1,
       extra: [Pf("Largura", "comprimento", 0.14, "Dimensões", "Largura — catálogo L1"), Pf("Altura_corpo", "comprimento", 0.07, "Dimensões", "Altura — catálogo L1"), Pf("Profundidade", "comprimento", 0.07, "Dimensões", "Profundidade — catálogo L1"),
-        Pf("No_piso", "simnao", false, "Dimensões", "Tipo de piso (embutido, face rente ao piso)"), Pf("IP", "texto", "IP65", "Elétrica", "Grau de proteção — catálogo L1")] },
+        Pf("No_piso", "simnao", false, "Dimensões", "Tipo de piso (embutido, face rente ao piso)"),
+        Pf("Desenho", "texto", "", "Dimensões", "vazio = de grade; placa_aletas ou placa_lisa = embutido na caixa 4×2; solo = redondo com luz em volta"), Pf("Nicho", "comprimento", 0, "Dimensões", "Diâmetro do furo no piso (ficha); 0 = não se aplica"), Pf("IP", "texto", "IP65", "Elétrica", "Grau de proteção — catálogo L1")] },
     conector: con("el", "Eletroduto (atrás do corpo ou sob a moldura)", 20, "0", "se(No_piso; 0; Altura_montagem)", "0", D_FUNDO, "balizador: a caixa 4×2 atrás do corpo (parede) ou a caixa embutida sob a moldura (piso)"),
     tipos: [tipoLum("parede", "Balizador de parede", "lum_balizador", { Largura: cotaM("lum_balizador", "largura_mm"), Altura_corpo: cotaM("lum_balizador", "altura_mm"), Profundidade: cotaM("lum_balizador", "profundidade_mm"), Instalacao: "parede", No_piso: false, IP: elet("lum_balizador", "IP") || "" }),
       (function () {
         var v = valoresLum("lum_balizador", { Largura: cotaM("lum_balizador", "largura_mm"), Altura_corpo: cotaM("lum_balizador", "altura_mm"), Profundidade: cotaM("lum_balizador", "profundidade_mm"), Instalacao: "piso", No_piso: true, IP: elet("lum_balizador", "IP") || "" });
         v.Cotas_a_conferir += "; balizador de piso: o catálogo L1 só tem o de parede (pegada reaproveitada), sem-fonte-conferir";
         return T("piso", "Balizador de piso (embutido)", v, fonteDe("lum_balizador"));
-      })()],
-    gerar: function (c, v) { G.balizador(c, { L: num(v.Largura, 0.14), H: num(v.Altura_corpo, 0.07), P: num(v.Profundidade, 0.07), A: num(v.Altura_montagem, 0.4), piso: sim(v, "No_piso") }); }
+      })(),
+      tBal("cx42a", "Balizador de embutir em caixa 4×2, com aletas (Taschibra 18788)", "lum_balizador_4x2_aletas", "placa_aletas", "largura_mm", "profundidade_mm"),
+      tBal("cx42d", "Balizador de embutir em caixa 4×2, face leitosa (Taschibra 18790)", "lum_balizador_4x2_direto", "placa_lisa", "largura_mm", "profundidade_mm"),
+      tBal("solo50", "Balizador de solo Ø 50 mm, luz em volta (Taschibra 19289)", "lum_balizador_solo_1w", "solo", "diametro_mm", "diametro_mm")],
+    gerar: function (c, v) { G.balizador(c, { L: num(v.Largura, 0.14), H: num(v.Altura_corpo, 0.07), P: num(v.Profundidade, 0.07), A: num(v.Altura_montagem, 0.4), piso: sim(v, "No_piso"), modelo: txt(v.Desenho), nicho: num(v.Nicho, 0) }); }
   });
 
   /* ---------- 7. arandela externa tartaruga (bocal E27) */
   defLum({
-    id: "ele-lum-tartaruga", nome: "Arandela externa tipo tartaruga (E27)", ids: ["lum_arandela_tartaruga", "lum_bocal_e27_bulbo_9w"],
-    descricao: "Arandela externa 'tartaruga': base oval, cúpula oval e grade de aletas horizontais, soquete E27, IP54. Dois tipos: 'e27' com bulbo 9 W (o do catálogo L1, o de sempre) e 'led6' com LED 6 W (o da composição SINAPI 97607, o que o Lançar pontos usa desde 18/12/2026). Origem: na face da parede, frente em +Z; Altura de montagem = o centro. Conector `el` atrás da base.",
+    id: "ele-lum-tartaruga", nome: "Arandela externa tipo tartaruga (E27)", ids: ["lum_arandela_tartaruga", "lum_bocal_e27_bulbo_9w", "lum_arandela_tartaruga_aluminio"],
+    descricao: "Arandela externa 'tartaruga': base oval, vidro fosco e a grade que o protege, soquete E27, IP54. Tipos: 'e27' com bulbo 9 W (o do catálogo L1, o de sempre) e 'led6' com LED 6 W (o da composição SINAPI 97607, o que o Lançar pontos usa desde 18/12/2026) e 'al6', a de alumínio branca da ficha Taschibra 12847, em pé, com o mesmo LED 6 W. Origem: na face da parede, frente em +Z; Altura de montagem = o centro. Conector `el` atrás da base.",
     op: { modelo: "arandela_tartaruga", tipoLuz: "pendente", instalacao: "parede", altura: 2.0, alturaDesc: "Do piso ao centro da arandela (faixa usual externa 1,80-2,20 m)", lado: 0.15,
       extra: [Pf("Largura", "comprimento", 0.2, "Dimensões", "Largura — catálogo L1"), Pf("Altura_corpo", "comprimento", 0.12, "Dimensões", "Altura — catálogo L1"), Pf("Profundidade", "comprimento", 0.09, "Dimensões", "Saliência da parede — catálogo L1"),
-        Pf("IP", "texto", "IP54", "Elétrica", "Grau de proteção — catálogo L1"), Pf("Bocal", "texto", "E27", "Elétrica", "Soquete — catálogo L1")] },
+        Pf("IP", "texto", "IP54", "Elétrica", "Grau de proteção — catálogo L1"), Pf("Bocal", "texto", "E27", "Elétrica", "Soquete — catálogo L1"), Pf("Cor_corpo", "texto", "preto", "Materiais", "Cor do corpo: preto ou branco")] },
     conector: conParede(20, "Eletroduto (atrás da base)"),
     tipos: [(function () {
       var v = valoresLum("lum_arandela_tartaruga", { Largura: cotaM("lum_arandela_tartaruga", "largura_mm"), Altura_corpo: cotaM("lum_arandela_tartaruga", "altura_mm"), Profundidade: cotaM("lum_arandela_tartaruga", "profundidade_mm"), Instalacao: "parede", IP: elet("lum_arandela_tartaruga", "IP"), Bocal: elet("lum_arandela_tartaruga", "bocal") });
@@ -261,33 +325,43 @@
       v.Pendente = "fluxo (lm) da lâmpada LED 6 W: conferir na ficha do fabricante; temperatura de cor (K)";
       v.Fonte += " | lâmpada: LED 6 W da composição SINAPI 97607, insumo 38193 (decisão RA 18/12/2026)";
       return T("led6", "Arandela tartaruga E27 + LED 6 W", v, v.Fonte);
+    })(), (function () {
+      /* a de alumínio branca com ficha (28/12/2026): mesma lâmpada e mesma composição do "led6" — a 97607 pede arandela tartaruga de sobrepor com LED de 6 W, sem dizer o material */
+      var c = "lum_arandela_tartaruga_aluminio", v = valoresLum(c, { Largura: cotaM(c, "largura_mm"), Altura_corpo: cotaM(c, "altura_mm"), Profundidade: cotaM(c, "profundidade_mm"), Instalacao: "parede", IP: elet(c, "IP"), Bocal: elet(c, "bocal"), Cor_corpo: "branco" });
+      v.Potencia_W = 6; v.Fluxo_lm = 0;
+      v.Pendente = "fluxo (lm) da lâmpada LED 6 W: conferir na ficha do fabricante; temperatura de cor (K)";
+      v.Fonte += " | lâmpada: LED 6 W da composição SINAPI 97607, insumo 38193";
+      return T("al6", "Arandela tartaruga de alumínio branca + LED 6 W (Taschibra 12847)", v, v.Fonte);
     })()],
-    gerar: function (c, v) { G.tartaruga(c, { W: num(v.Largura, 0.2), H: num(v.Altura_corpo, 0.12), P: num(v.Profundidade, 0.09), A: num(v.Altura_montagem, 2.0) }); }
+    gerar: function (c, v) { G.tartaruga(c, { W: num(v.Largura, 0.2), H: num(v.Altura_corpo, 0.12), P: num(v.Profundidade, 0.09), A: num(v.Altura_montagem, 2.0), branca: txt(v.Cor_corpo) === "branco" }); }
   });
 
   /* ---------- 8. bocal E27 com lâmpada bulbo 9 W */
   defLum({
-    id: "ele-lum-bocal", nome: "Bocal E27 com lâmpada bulbo 9 W", ids: ["lum_bocal_e27_bulbo_9w"],
-    descricao: "Ponto de luz simples de obra: rosácea no forro, bocal de plástico com a rosca coberta e lâmpada bulbo A60 leitosa 9 W. A Altura de montagem é a do teto; a lâmpada desce a partir dela (altura total da lâmpada 108 mm). Conector `el` na rosácea.",
+    id: "ele-lum-bocal", nome: "Bocal E27 com lâmpada bulbo 9 W", ids: ["lum_bocal_e27_bulbo_9w", "lum_plafonier_e27"],
+    descricao: "Ponto de luz simples de obra: plafonier de plástico branco (base Ø 135 mm com os dois furos de fixação) e lâmpada bulbo A60 leitosa 9 W. A Altura de montagem é a do teto; a lâmpada desce a partir dela (altura total da lâmpada 108 mm). Conector `el` na rosácea.",
     op: { modelo: "bocal_e27", tipoLuz: "pendente", instalacao: "sobrepor", altura: 2.60, alturaDesc: "Do piso à face de baixo do forro ou da laje", lado: 0.06,
       extra: [Pf("Diametro_bulbo", "comprimento", 0.06, "Dimensões", "Diâmetro do bulbo — catálogo L1"), Pf("Altura_total", "comprimento", 0.108, "Dimensões", "Altura total da lâmpada (rosca + vidro) — catálogo L1"),
-        Pf("Diametro_rosca", "comprimento", 0.027, "Dimensões", "Diâmetro da rosca E27 — catálogo L1 (sem-fonte-conferir)"), Pf("Bocal", "texto", "E27", "Elétrica", "Soquete — catálogo L1")] },
-    tipos: [tipoLum("e27", "Bocal E27 + bulbo 9 W (806 lm)", "lum_bocal_e27_bulbo_9w", { Diametro_bulbo: cotaM("lum_bocal_e27_bulbo_9w", "diametro_bulbo_mm"), Altura_total: cotaM("lum_bocal_e27_bulbo_9w", "altura_total_mm"), Diametro_rosca: cotaM("lum_bocal_e27_bulbo_9w", "diametro_rosca_mm"), Instalacao: "sobrepor" })],
-    gerar: function (c, v) { G.bocal(c, { A: num(v.Altura_montagem, 2.6), dBulbo: num(v.Diametro_bulbo, 0.06), Htot: num(v.Altura_total, 0.108), dRosca: num(v.Diametro_rosca, 0.027) }); }
+        Pf("Diametro_rosca", "comprimento", 0.027, "Dimensões", "Diâmetro da rosca E27 — catálogo L1 (sem-fonte-conferir)"),
+        Pf("Diametro_base", "comprimento", 0.135, "Dimensões", "Diâmetro da base do plafonier — Taschibra Economic E27 10681, página do produto"), Pf("Altura_bocal", "comprimento", 0.045, "Dimensões", "Altura do plafonier — mesma página"), Pf("Bocal", "texto", "E27", "Elétrica", "Soquete — catálogo L1")] },
+    tipos: [tipoLum("e27", "Bocal E27 + bulbo 9 W (806 lm)", "lum_bocal_e27_bulbo_9w", { Diametro_bulbo: cotaM("lum_bocal_e27_bulbo_9w", "diametro_bulbo_mm"), Altura_total: cotaM("lum_bocal_e27_bulbo_9w", "altura_total_mm"), Diametro_rosca: cotaM("lum_bocal_e27_bulbo_9w", "diametro_rosca_mm"), Diametro_base: cotaM("lum_plafonier_e27", "diametro_mm"), Altura_bocal: cotaM("lum_plafonier_e27", "altura_mm"), Instalacao: "sobrepor" })],
+    gerar: function (c, v) { G.bocal(c, { A: num(v.Altura_montagem, 2.6), dBulbo: num(v.Diametro_bulbo, 0.06), Htot: num(v.Altura_total, 0.108), D: num(v.Diametro_base, 0.135), H: num(v.Altura_bocal, 0.045) }); }
   });
 
   /* ---------- 9. spot de trilho + trilho eletrificado */
   defLum({
-    id: "ele-lum-spot-trilho", nome: "Spot de trilho com trilho eletrificado", ids: ["lum_spot_trilho"],
-    descricao: "Trilho eletrificado de alumínio (1 m do catálogo L1) com a fenda dos condutores, tampas de ponta e a alimentação (canopla) na ponta de x = −Comprimento/2, e 1 a 6 spots LED (adaptador, haste, pivô e cabeça que inclina). A Altura de montagem é a do teto. Conector `el` na alimentação do trilho. Cada spot do catálogo L1 tem 10 W e 800 lm.",
+    id: "ele-lum-spot-trilho", nome: "Spot de trilho com trilho eletrificado", ids: ["lum_spot_trilho", "lum_kit_trilho_3spots"],
+    descricao: "Trilho eletrificado de alumínio (1 m do catálogo L1) com a fenda dos condutores, tampas de ponta e a alimentação (canopla) na ponta de x = −Comprimento/2, e 1 a 6 spots LED (adaptador, haste, pivô e cabeça que inclina). O kit da ficha (Taschibra 18457) vem com 3 spots de 6 W. A Altura de montagem é a do teto. Conector `el` na alimentação do trilho. Cada spot do catálogo L1 tem 10 W e 800 lm.",
     op: { modelo: "spot_trilho", tipoLuz: "spot", angulo: 36, instalacao: "trilho", altura: 2.60, alturaDesc: "Do piso à face de baixo do forro ou da laje (onde o trilho é fixado)", lado: 0.07,
       multi: { qtd: "Spots", padrao: 1, desc: "Quantidade de spots no trilho (1 a 6)", fluxoUn: "Fluxo_spot_lm", potUn: "Potencia_spot_W" },
       extra: [Pf("Comprimento_trilho", "comprimento", 1.0, "Dimensões", "Comprimento do trilho — catálogo L1"), Pf("Diametro", "comprimento", 0.07, "Dimensões", "Diâmetro do spot — catálogo L1"),
         Pf("Altura_spot", "comprimento", 0.13, "Dimensões", "Altura do spot (adaptador + cabeça) — catálogo L1"),
+        Pf("Comprimento_corpo", "comprimento", 0, "Dimensões", "Comprimento do corpo do spot — ficha do produto; 0 = sai da Altura do spot"),
         Pf("Inclinacao", "angulo", 30, "Restrições", "Inclinação do facho a partir da vertical (graus). No render a luz sai para baixo: a direção do facho não é lida (pendência)", "instancia")] },
     conector: con("el", "Alimentação do trilho (canopla na ponta)", 25, "-Comprimento_trilho/2+0.03", "Altura_montagem", "0", D_TETO, "trilho: o ponto de luz é a caixa octogonal no teto, sobre a alimentação (ponta do trilho)"),
-    tipos: [tipoLum("tr10", "Spot de trilho LED 10 W + trilho de 1 m", "lum_spot_trilho", { Comprimento_trilho: cotaM("lum_spot_trilho", "comprimento_trilho_mm"), Diametro: cotaM("lum_spot_trilho", "diametro_mm"), Altura_spot: cotaM("lum_spot_trilho", "altura_mm"), Instalacao: "trilho", Lado: 0.07 }, { multi: { fluxoUn: "Fluxo_spot_lm", potUn: "Potencia_spot_W" } })],
-    gerar: function (c, v) { G.spotTrilho(c, { L: num(v.Comprimento_trilho, 1), D: num(v.Diametro, 0.07), Hh: num(v.Altura_spot, 0.13), A: num(v.Altura_montagem, 2.6), incl: num(v.Inclinacao, 30), n: num(v.Spots, 1) }); }
+    tipos: [tipoLum("tr10", "Spot de trilho LED 10 W + trilho de 1 m", "lum_spot_trilho", { Comprimento_trilho: cotaM("lum_spot_trilho", "comprimento_trilho_mm"), Diametro: cotaM("lum_spot_trilho", "diametro_mm"), Altura_spot: cotaM("lum_spot_trilho", "altura_mm"), Instalacao: "trilho", Lado: 0.07 }, { multi: { fluxoUn: "Fluxo_spot_lm", potUn: "Potencia_spot_W" } }),
+      tipoLum("kit3", "Kit trilho de 0,975 m com 3 spots de 6 W (Taschibra 18457)", "lum_kit_trilho_3spots", { Comprimento_trilho: cotaM("lum_kit_trilho_3spots", "comprimento_trilho_mm"), Diametro: cotaM("lum_kit_trilho_3spots", "diametro_mm"), Altura_spot: cotaM("lum_kit_trilho_3spots", "altura_mm"), Comprimento_corpo: cotaM("lum_kit_trilho_3spots", "altura_mm"), Instalacao: "trilho", Lado: 0.059, Spots: 3, Inclinacao: 60 }, { multi: { fluxoUn: "Fluxo_spot_lm", potUn: "Potencia_spot_W" } })],
+    gerar: function (c, v) { G.spotTrilho(c, { L: num(v.Comprimento_trilho, 1), D: num(v.Diametro, 0.07), Hh: num(v.Altura_spot, 0.13), corpo: num(v.Comprimento_corpo, 0), lateral: num(v.Comprimento_corpo, 0) > 0, A: num(v.Altura_montagem, 2.6), incl: num(v.Inclinacao, 30), n: num(v.Spots, 1) }); }
   });
 
   /* =====================================================================

@@ -2817,6 +2817,16 @@
     return it;
   }
   function inteiro(v, d) { var n = Math.round(num(v, d)); return isFinite(n) ? n : d; }
+  /* ⚠ A MESMA PEÇA COM O NOME DA SINAPI (28/12/2026). As famílias por fabricante (ra-ilum-plafon, ele-lum-*) dizem "plafon_quadrado" e "painel_quadrado"; a composição é
+     "plafon quadrada" de sobrepor e de embutir em 12, 18 e 24 W, e "LED de embutir quadrada 60×60" sem dizer a potência. Só pelo nome, a peça idêntica saía como pendente.
+     Vale o que a descrição da composição diz: outra potência ou outro lado (o 62×62 do forro modular) não casa e continua pendente. */
+  function nomeSinapiLum(it, v) {
+    var lado = num(v.Largura, 0);
+    if (it.material === "painel_quadrado" && it.aplicacao === "embutir" && Math.abs(lado - 0.6) < 0.0055) { it.material = "painel_60x60"; it.dn = "-"; }
+    else if ((it.material === "plafon_quadrado" && /^(sobrepor|embutir)$/.test(it.aplicacao) || it.material === "painel_quadrado" && it.aplicacao === "embutir") && /^(12|18|24)$/.test(it.dn)) it.material = "plafon_quadrada";
+    else if (it.material === "calha_tubular" && num(v.Tubos, 0) > 0 && num(v.Potencia_tubo_W, 0) > 0) it.dn = inteiro(v.Tubos, 1) + "x" + num(v.Potencia_tubo_W, 0);
+    else if (it.material === "bloco_emergencia_2farois") it.dn = "-";   /* a composição não diz a potência */
+  }
   function itemDispositivo(av) {
     var mp = av && av.mep, v = (av && av.valores) || {};
     if (!mp || !DISPOSITIVOS[mp.peca]) return null;
@@ -2825,7 +2835,7 @@
       /* a altura REAL do ponto (a que o lançamento gravou pelos critérios da obra): a descrição e a prancha (h=) dizem a mesma; sem ela, o padrão da classe */
       it.altura = v.Altura_montagem != null && v.Altura_montagem !== "" && isFinite(Number(v.Altura_montagem)) ? Number(v.Altura_montagem) : null; }
     else if (p === "interruptor") { it.material = txt(v.Tipo_interruptor).toLowerCase(); it.aplicacao = "10a"; it.dn = String(inteiro(v.Modulos, 1)); it.placa = v.Placa === false ? "sem" : "com"; }
-    else if (p === "luminaria") { it.material = txt(v.Modelo); it.aplicacao = txt(v.Instalacao); it.dn = txt(v.Potencia_W) || "-"; }
+    else if (p === "luminaria") { it.material = txt(v.Modelo); it.aplicacao = txt(v.Instalacao); it.dn = txt(v.Potencia_W) || "-"; nomeSinapiLum(it, v); }
     else if (p === "quadro") { it.material = txt(v.Material_quadro); it.aplicacao = txt(v.Instalacao); it.dn = String(inteiro(v.Disjuntores, 0)); if (txt(v.Corrente)) it.corrente = txt(v.Corrente); }
     else if (/^caixa_(4x2|4x4|octogonal)$/.test(p)) {   // eletrica-v2 L6: a caixa FAMÍLIA vira o item da peça (mesma chave SINAPI); EleFamilias.sinapi diz o motivo quando não há código
       it.material = /^metal/i.test(txt(v.Material_caixa)) ? "metalica" : "pvc"; it.dn = "-";

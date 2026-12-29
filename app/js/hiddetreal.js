@@ -248,7 +248,7 @@
   /* O Rogério: "todo o detalhamento que tiver [...] que mostre o detalhamento da peça real". Aqui havia um esquema de retângulos com os ramais verdes. A peça que o 3D monta
      (js/biminstgeo.js, com o prolongador na cota da tubulação) é cortada no plano da saída: porta-grelha, grelha, prolongador, corpo, copo do sifão, a água parada e os ramais nos DN
      do projeto; em volta, o piso, o contrapiso e a laje do modelo (sem laje ali, o solo). Parede de `parede` mm no corte: proporção de desenho (o motor entrega o corpo cheio) */
-  var CS = { escalas: [2, 2.5, 5], jan: 0.2, parede: 2.5, acab: 0.01, contra: 0.05, agua: "#8ecbf0" };   // hid:ok denominadores de escala e mm/m de desenho (nenhuma cota de produto)
+  var CS = { escalas: [2, 2.5, 5, 10], estreita: 5, jan: 0.2, sobra: 0.04, parede: 2.5, acab: 0.01, contra: 0.05, agua: "#8ecbf0" };   // hid:ok denominadores de escala e mm/m de desenho (nenhuma cota de produto)
   function escolheSifonada(c) {
     var L = arr(c.rede && c.rede.pecas).filter(function (q) { return q.peca === "caixa_sifonada"; }), melhor = null;
     L.forEach(function (q) { var l = ligadosDe(c, q), nota = l.length + (l.some(function (x) { return x.saida; }) ? 10 : 0); if (!melhor || nota > melhor.nota) melhor = { q: q, lig: l, nota: nota }; });
@@ -317,12 +317,16 @@
     var yB = r.base - 0.035, yT = r.topo + 0.018, J = { u0: r.uc - CS.jan, u1: r.uc + CS.jan, v0: yB, v1: yT }, e, k, wC, hC, wTxt, kp, vp, hTot, lado, bP = { u: r.eixo === "z" ? [1, 0, 0] : [0, 0, -1], v: r.eixo === "z" ? [0, 0, 1] : [1, 0, 0], d: [0, 1, 0] };
     var mp = null;
     for (e = 0; e < CS.escalas.length; e++) {
-      k = 1000 / CS.escalas[e]; wC = 2 * CS.jan * k; hC = (yT - yB) * k; wTxt = Math.min(72, W - wCota - wC - 7); if (wTxt < 38 && e < CS.escalas.length - 1) continue;   // hid:ok mm de papel
+      k = 1000 / CS.escalas[e]; wC = 2 * CS.jan * k; hC = (yT - yB) * k; wTxt = Math.min(72, W - wCota - wC - 7); if (wTxt < 38 && CS.escalas[e] < CS.estreita) continue;   // hid:ok mm de papel
+      /* ⚠ 28/12/2026 (casa de um banheiro, célula de 112 mm): nem a 1:5 o corte cabia ao lado das chamadas, e a caixa saía ESQUEMÁTICA com a peça real
+         disponível. Daqui para baixo quem cede primeiro é a JANELA (menos tubo para cada lado), nunca a peça; a escala só encolhe quando não cabe em altura */
+      if (wTxt < 38) { var jn = Math.max(r.rb + CS.sobra, (W - wCota - 7 - 38) / (2 * k)); J.u0 = r.uc - jn; J.u1 = r.uc + jn; wC = 2 * jn * k; wTxt = Math.min(72, W - wCota - wC - 7); }   // hid:ok mm de papel
       kp = k / 2; mp = mp || malhasSifonada(r, false); var jP = P.janelaDe(mp, { base: bP }, 0.004); vp = P.vista(mp, { base: bP, k: kp, px: 11, janela: jP }); vp.jan = jP;
       hTot = hC + 14 + vp.h + 6; if (!o.hMax || hTot <= o.hMax || e === CS.escalas.length - 1) break;
     }
     if (wTxt < 30) return null;
     var vc = P.vista(malhasSifonada(r, true), { base: null, eixo: r.eixo, corte: r.eixo === "z" ? r.q.z : r.q.x, k: k, px: 9, janela: J }), lajes = lajesEm(c, r, H, J.u0, J.u1);
+    aparaCortes(vc);
     var w = Math.min(W, wCota + wC + 7 + wTxt);
     function desenhar(D, x, y) {
       var X0 = x + wCota, Y0 = y + 2; function X(u) { return X0 + (u - J.u0) * k; } function Y(v) { return Y0 + (yT - v) * k; }
@@ -363,10 +367,19 @@
       /* a planta: a peça vista de cima, com os ramais nos DN */
       var yPl = yL + 5, xPl = X(r.uc) - vp.X(r.uc), vc0 = vp.jan;
       P.desenhar(D, vp, xPl, yPl, { pena: 0.9 });
+      var postos = [];   /* na escala pequena os nomes de dois ramais caíam um em cima do outro: o segundo desce ou sobe até achar lugar */
+      function nomear(x, y, s2, al) {
+        var w = larg(s2, h), x0 = al === "D" ? x - w : al === "C" ? x - w / 2 : x, d = [0, 1, -1, 2, -2], i, yy = y;
+        for (i = 0; i < d.length; i++) { yy = y + d[i] * (h + 0.6); if (!postos.some(function (b) { return x0 < b[2] && x0 + w > b[0] && Math.abs(yy - b[1]) < h; })) break; }   // hid:ok mm de papel
+        postos.push([x0, yy, x0 + w]); D.texto(x, yy, s2, h, al ? { al: al } : {});
+      }
       r.tubos.forEach(function (t) {
         var bu = bP.u, bv = bP.v, du = t.l.h[0] * bu[0] + t.l.h[2] * bu[2], dv = t.l.h[0] * bv[0] + t.l.h[2] * bv[2], cx = r.q.x * bu[0] + r.q.z * bu[2], cz = r.q.x * bv[0] + r.q.z * bv[2];
         var px = Math.max(vc0.u0, Math.min(vc0.u1, cx + du * 0.12)), pv = Math.max(vc0.v0, Math.min(vc0.v1, cz + dv * 0.12)), ax = xPl + vp.X(px), ay = yPl + vp.Y(pv), nm = (t.l === r.saida ? "Saída DN " : "Entrada DN ") + t.l.dn;
-        if (Math.abs(du) >= Math.abs(dv)) D.texto(ax, ay - t.od / 2 * kp - 3.2, nm, h, { al: "C" })   /* a bolsa é mais larga que o tubo */; else D.texto(ax + t.od / 2 * kp + 1.2, ay + h * 0.4, nm, h, {});
+        /* tubo a 45°: o nome ao lado, por fora (em cima dele o texto caía sobre o desenho); deitado: começa depois da caixa; a bolsa é mais larga que o tubo */
+        if (Math.min(Math.abs(du), Math.abs(dv)) > 0.35) nomear(ax + (du < 0 ? -1 : 1) * (t.od * kp * 0.75 + 0.8), ay + h * 0.4, nm, du < 0 ? "D" : "E");   // hid:ok mm de papel
+        else if (Math.abs(du) >= Math.abs(dv)) nomear(xPl + vp.X(cx) + (du < 0 ? -1 : 1) * (r.rb * kp + 2), ay - t.od / 2 * kp - 3.2, nm, du < 0 ? "D" : "E");   // hid:ok mm de papel
+        else nomear(ax + t.od / 2 * kp + 1.2, ay + h * 0.4, nm, "");
       });
       D.texto(X(r.uc), yPl + vp.h + 3.4, "PLANTA  1:" + esc(kp), h, { al: "C" });
     }
@@ -846,13 +859,55 @@
     var a = L / 2, b = a - 2.4; lin(D, x - ux * a, y - uy * a, x + ux * b, y + uy * b, "#ffffff", 0.35, "HID-SIMBOLO"); poli(D, [[x + ux * a, y + uy * a], [x + ux * b - uy * 0.85, y + uy * b + ux * 0.85], [x + ux * b + uy * 0.85, y + uy * b - ux * 0.85]], "#ffffff", null, 0, "HID-SIMBOLO");
   }
   /* ================================================================ REDE EXTERNA COM A PEÇA REAL (28/12/2026, pedido 226: saía em linha fina, "sem escala", com a caixa num quadradinho) */
-  var REX = { escalas: [20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000], perfil: [10, 15, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500], redePerfil: 50, redePlanta: 250, px: 8, abaixo: 0.12, beira: 0.28, folga: 0.06 };   // hid:ok escalas da folha e m de terreno desenhado em volta
+  var REX = { escalas: [20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000], perfil: [10, 15, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500], redePerfil: 50, redePlanta: 250, px: 8, abaixo: 0.12, beira: 0.28, folga: 0.06, paredeEmVolta: 1.0 };   // hid:ok escalas da folha e m de terreno desenhado em volta
   /* a planta: os tubos da linha e as caixas dela, vistos de cima. k = mm/m */
   /* as paredes do pavimento da rede (o mais baixo com parede), para situar as caixas */
   function paredesDaRede(c, R, H) {
     var dd = H.dadosArq ? H.dadosArq(c) : null, y = Math.max.apply(null, arr(R.caixas).map(function (q) { return q.tampa; }).concat(R.caixas.length ? [] : [num(R.terreno, 0)])), out = [], b = [Infinity, Infinity, -Infinity, -Infinity];
-    arr(dd && dd.paredes).forEach(function (w) { if (w.status === "demolido" || w.muro || !w.pts || !(num(w.base, y) < y + 1.5) || !(num(w.topo, y + 2) > y + 0.5)) return; out.push(w); w.pts.forEach(function (p) { b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; }); });   // hid:ok m
+    var reg = regiaoDaRede(c, R);
+    arr(dd && dd.paredes).forEach(function (w) {
+      if (w.status === "demolido" || w.muro || !w.pts || !(num(w.base, y) < y + 1.5) || !(num(w.topo, y + 2) > y + 0.5)) return;   // hid:ok m
+      var pts = reg ? recorte(w.pts, reg) : w.pts; if (pts.length < 3) return;
+      var q = {}; for (var j in w) q[j] = w[j]; q.pts = pts; out.push(q);
+      pts.forEach(function (p) { b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; });
+    });
     return { paredes: out, b: out.length ? b : null };
+  }
+  /* ⚠ 28/12/2026 (HID-06: barra cinza solta acima da planta e branco ao lado): entrava toda parede da altura, mesmo a metros de qualquer tubo, e ela esticava o enquadramento.
+     A parede é contexto da rede: só o que está em volta do esgoto (os tubos, os ramais da casa e as caixas), recortado nessa janela. → [x0, z0, x1, z1] */
+  function regiaoDaRede(c, R) {
+    var xs = [], zs = [];
+    arr(R.vertices).forEach(function (v) { xs.push(v.x); zs.push(v.z); });
+    arr(c.rede && c.rede.trechos).forEach(function (t) { if (t.sistema === "esgoto") { xs.push(t.p1.x, t.p2.x); zs.push(t.p1.z, t.p2.z); } });
+    if (!xs.length) return null;
+    var m = REX.paredeEmVolta;
+    return [Math.min.apply(null, xs) - m, Math.min.apply(null, zs) - m, Math.max.apply(null, xs) + m, Math.max.apply(null, zs) + m];
+  }
+  /* a SEÇÃO não é aparada pelo motor da vista (só a imagem): com a janela estreita, a linha de corte do tubo seguia por cima das chamadas */
+  function aparaCortes(v) {
+    var r = [0, 0, v.w, v.h];
+    arr(v.cortes).forEach(function (c) {
+      c.aneis = arr(c.aneis).map(function (a) { return recorte(a, r); }).filter(function (a) { return a.length > 2; });   // hid:ok um polígono tem 3 pontos
+      c.d = c.aneis.map(function (a) { return "M" + a.map(function (p) { return n3(p[0]) + " " + n3(p[1]); }).join("L") + "Z"; }).join("");
+      c.bordas = arr(c.bordas).map(function (b) {
+        var t0 = 0, t1 = 1, dx = b[2] - b[0], dy = b[3] - b[1];
+        [[-dx, b[0] - r[0]], [dx, r[2] - b[0]], [-dy, b[1] - r[1]], [dy, r[3] - b[1]]].forEach(function (L) { var p = L[0], q = L[1]; if (!p) { if (q < 0) t1 = -1; return; } var t = q / p; if (p < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t); });
+        return t1 > t0 ? [b[0] + dx * t0, b[1] + dy * t0, b[0] + dx * t1, b[1] + dy * t1] : null;
+      }).filter(function (b) { return b; });
+    });
+  }
+  /* polígono recortado pela janela (um lado de cada vez) */
+  function recorte(pts, r) {
+    [[0, r[0], 1], [0, r[2], -1], [1, r[1], 1], [1, r[3], -1]].forEach(function (L) {
+      var e = L[0], v = L[1], sg = L[2], saida = [];
+      pts.forEach(function (a, i) {
+        var z = pts[(i + 1) % pts.length], da = (a[e] - v) * sg, dz = (z[e] - v) * sg;
+        if (da >= 0) saida.push(a);
+        if ((da < 0) !== (dz < 0)) { var t = da / (da - dz); saida.push([a[0] + (z[0] - a[0]) * t, a[1] + (z[1] - a[1]) * t]); }
+      });
+      pts = saida;
+    });
+    return pts;
   }
   function plantaRede(c, R, H, k, ctx) {
     var P = PR(); if (!P) return null; var tem = {}, cx = {}, F = 1e4; arr(R.trechos).forEach(function (t) { tem[t.id] = 1; }); arr(R.caixas).forEach(function (q) { cx[q.id] = 1; });

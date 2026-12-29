@@ -11,6 +11,8 @@
  *                               barras nas laterais, em cima e embaixo, torres do trilho, discos de 25 e 32 mm, travas de um quarto de volta.
  *                               Lido no desenho em escala: porta de 89 mm de altura, passo de 133 mm entre fileiras, frente 24 mm maior que a caixa de cada lado.
  *   modelo 1, porta basculante  catálogo WEG QDW 50161036, p. 2 e 5: porta de 127 mm que abre para cima, 34 mm de frente abaulada, caixa de 56 a 66 mm.
+ *   modelo 3, porta inteira     ficha Schneider Easy9 EZ9E3408 (8 módulos, porta fumê: 210 × 208 × 96,3) e EZ9E3312 (caixa de 61 mm na parede): frente abaulada branca com a
+ *                               porta fumê de lado a lado no meio, dobradiça lateral, caixa verde. Altura da porta (0,675 da frente) e das faixas: proporção da foto da ficha.
  *   modelo 2, chapa de aço      sem ficha lida: caixa, espelho inteiro e porta de chapa com fecho de fenda (forma usual; as medidas vêm da família).
  *   barra de neutro/terra       mesma ficha Wavin, p. 7 e 8: 9,6 × 6,3 mm, furos de 3,3 e dois de 5,5 mm; passo dos furos lido no desenho.
  *
@@ -56,14 +58,14 @@
   /* P em metros (o da família) → as cotas em mm: linhas (y das fileiras), zd (fundo do dispositivo), zp (frente do painel), janela, porta */
   function lugares(P) {
     var mod = Math.round(P.mod || 0), W = P.W * 1000, H = P.H * 1000, D = P.D * 1000, n = Math.max(1, Math.round(P.rows || 1)), cap = Math.max(1, Math.round(P.cap || 12)), i, y = [], q = {};
-    q.mod = mod; q.W = W; q.H = H; q.D = D; q.rows = n; q.cap = cap; q.df = mod === 2 ? 3 : Math.min(P.df > 0 ? P.df * 1000 : 22, D * 0.5); q.sob = Math.max(0, P.sob * 1000 || 0); q.t = Math.max(0.8, P.t * 1000 || 2.5);
+    q.mudo = P.mudo === 1; q.mod = mod; q.W = W; q.H = H; q.D = D; q.rows = n; q.cap = cap; q.df = mod === 2 ? 3 : Math.min(P.df > 0 ? P.df * 1000 : 22, D * 0.5); q.sob = Math.max(0, P.sob * 1000 || 0); q.t = Math.max(0.8, P.t * 1000 || 2.5);
     /* o fundo do dispositivo: a alavanca vai a 78,5 mm dele e tem de sobrar a porta (2,5) e uma folga (4). O painel fica 2,5 mm atrás da face do disjuntor (66,5) */
     q.zd = Math.min(20, Math.max(4, D - 85)); q.zp = q.zd + 64; q.zb = D - q.df;
     /* medida trocada à mão (mais fileiras na mesma altura): encosta as bordas antes de pôr um disjuntor em cima do outro (92 mm = o DPS, o mais alto deles) */
-    var fol = n > 1 ? (H - (mod === 2 ? 185 : mod === 1 ? 190 : 110)) / (n - 1) : 0; if (n > 1 && fol < 96) fol = Math.min(96, (H - 100) / (n - 1)); q.aperto = n > 1 && fol < 92;
-    var passo = n > 1 ? Math.min(mod === 0 ? 133 : mod === 1 ? 139 : 115, fol) : 0, sobe = mod === 2 ? Math.min(18, Math.max(0, H / 2 - 60 - passo * (n - 1) / 2) * 0.35) : 0;
+    var fol = n > 1 ? (H - (mod === 2 ? 185 : mod === 1 || mod === 3 ? 190 : 110)) / (n - 1) : 0; if (n > 1 && fol < 96) fol = Math.min(96, (H - 100) / (n - 1)); q.aperto = n > 1 && fol < 92;
+    var passo = n > 1 ? Math.min(mod === 0 ? 133 : mod === 1 || mod === 3 ? 139 : 115, fol) : 0, sobe = mod === 2 ? Math.min(18, Math.max(0, H / 2 - 60 - passo * (n - 1) / 2) * 0.35) : 0;
     for (i = 0; i < n; i++) y.push(sobe + passo * (n - 1) / 2 - i * passo); q.y = y; q.passo = passo;
-    q.jw = Math.min(cap * 17.7 + 6, W - 2 * q.sob - 2 * q.t - 8); q.jh = 48.5; q.dh = Math.min(mod === 1 ? 127 : 89.6, H - 30, n > 1 ? passo - 6 : 1e9); q.dw = mod === 1 ? Math.min(cap * 17.7 + 9, W - 32) : W;
+    q.jw = Math.min(cap * 17.7 + 6, W - 2 * q.sob - 2 * q.t - 8); q.jh = 48.5; q.dh = Math.min(mod === 1 ? 127 : mod === 3 ? H * 0.675 : 89.6, H - 30, n > 1 ? passo - 6 : 1e9); q.dw = mod === 1 ? Math.min(cap * 17.7 + 9, W - 32) : W;
     q.bw = W - 2 * q.sob; q.bh = H - 2 * q.sob; q.et = mod === 2 ? -34 : 34;   /* centro da etiqueta do circuito, a partir do eixo da fileira: na faixa do adesivo, acima da janela; na chapa, embaixo */
     q.ct = Math.min(cap * 17.7 / 2 + 11, q.bw / 2 - q.t - 15.6); q.av = mod === 0 && q.sob >= 11 && q.zb >= 45 ? Math.min(17, q.sob - 5) : 0;   /* meia distância entre as torres; quanto o alojamento da barra sai da caixa */
     if (!(W > 100 && H > 100 && D > 50 && q.bw > 90 && q.bh > 90)) throw new Error("medida fora do esperado (largura " + W + ", altura " + H + ", profundidade " + D + " mm)");
@@ -192,22 +194,24 @@
   }
   function frenteJanela(G, q, nv) {
     var W = q.W, H = q.H, k = nv === 0 ? 14 : nv === 1 ? 6 : 2, z = arco(q), B = DI().barra, lw = (W - q.dw) / 2, yA = q.y[0] + q.dh / 2, yB = q.y[q.rows - 1] - q.dh / 2, i, Y = alturas(q, k);
-    [-1, 1].forEach(function (s) { var a = s < 0 ? -W / 2 : W / 2 - lw; B(G.frente, curva(q, -H / 2, H / 2, Y, 2.5), a, a + lw, 0); });
+    if (lw > 0.5) [-1, 1].forEach(function (s) { var a = s < 0 ? -W / 2 : W / 2 - lw; B(G.frente, curva(q, -H / 2, H / 2, Y, 2.5), a, a + lw, 0); });
     B(G.frente, curva(q, yA, H / 2, Y, 2.5), -q.dw / 2, q.dw / 2, 0); B(G.frente, curva(q, -H / 2, yB, Y, 2.5), -q.dw / 2, q.dw / 2, 0);
     for (i = 1; i < q.rows; i++) B(G.frente, curva(q, q.y[i] + q.dh / 2, q.y[i - 1] - q.dh / 2, Y, 2.5), -q.dw / 2, q.dw / 2, 0);
     /* a saia, da borda da frente até a parede */
     if (nv < 2) { [-1, 1].forEach(function (s) { placa(G.frente, ret(0, s * (H / 2 - 1.25), W, 2.5), [], q.zb, z(H / 2) - 1); B(G.frente, F().chapa.virado(perfilSaia(q, nv === 0 ? 10 : 4)), s < 0 ? -W / 2 : W / 2 - 2.5, s < 0 ? -W / 2 + 2.5 : W / 2, 0); }); }
     nasFileiras(q, function (y, j) {
-      placa(G.frente, ret(0, y, q.dw + 3, q.dh + 3), [redondo(0, y, q.jw, q.jh, 1.2, nv === 0 ? 2 : 0)], q.zp - 2.5, q.zp, nv < 2 ? ret(0, y, (q.jw + q.dw) / 2, q.jh + (q.dh - q.jh) * 0.6) : null);
+      var inteira = q.mod === 3, pw = inteira ? W - 5.4 : q.dw + 3; placa(G.frente, ret(0, y, pw, q.dh + 3), [redondo(0, y, q.jw, q.jh, 1.2, nv === 0 ? 2 : 0)], q.zp - 2.5, q.zp, nv < 2 ? ret(0, y, (q.jw + q.dw) / 2, q.jh + (q.dh - q.jh) * 0.6) : null);
       if (nv === 2) return;
       /* as paredes do vão da porta */
-      [-1, 1].forEach(function (s) { placa(G.frente, ret(s * (q.dw / 2 + 0.75), y, 1.5, q.dh), [], q.zp - 2, z(Math.abs(y) + q.dh / 2) - 0.6); placa(G.frente, ret(0, y + s * (q.dh / 2 + 0.75), q.dw + 3, 1.5), [], q.zp - 2, z(Math.abs(y + s * q.dh / 2)) - 0.9); });
+      [-1, 1].forEach(function (s) { if (!inteira) placa(G.frente, ret(s * (q.dw / 2 + 0.75), y, 1.5, q.dh), [], q.zp - 2, z(Math.abs(y) + q.dh / 2) - 0.6); placa(G.frente, ret(0, y + s * (q.dh / 2 + 0.75), pw, 1.5), [], q.zp - 2, z(Math.abs(y + s * q.dh / 2)) - 0.9); });
+      if (inteira) { [-1, 1].forEach(function (s) { cilindro(G.fecho, s * (W / 2 - 13), y, 5, q.zp - 0.2, q.zp + 1.4, nv === 0 ? 20 : 10); if (nv === 0) faixa(G.escuro, frenteDe(q.zp + 1.4), s * (W / 2 - 13) - 3.4, s * (W / 2 - 13) + 3.4, y - 0.6, y + 0.6); }); return; }   /* os dois parafusos do painel, que se veem atrás da porta */
       /* o rebaixo para o dedo, embaixo da porta */
       var yb = y - q.dh / 2 - 0.4, r = Math.min(30, q.dw * 0.37), fd = Math.min(11, j < q.rows - 1 ? q.passo - q.dh - 1.5 : 11), P = [], n; if (yb - 14 > -H / 2) { P = redondo(0, yb, 2 * r, 2 * fd, fd * 0.9, nv === 0 ? 5 : 3).filter(function (p) { return p[1] <= yb + 0.01; }).sort(function (a, b) { return a[0] - b[0]; }); P.unshift([-r, yb]); P.push([r, yb]); n = P.length - 1;
         for (i = 0; i < n; i++) { var c = [P[i], P[i + 1]], v0 = G.costura.v.length; [[0, yb], c[0], c[1]].forEach(function (p, h) { G.costura.v.push([p[0], p[1], z(p[1]) + 0.06, h ? -0.3 : -0.1]); }); F().tri(G.costura, v0, v0 + 1, v0 + 2); } }
-      if (nv === 0) { faixa(G.costura, frenteDe(q.zp), -q.jw / 2, q.jw / 2, y + 44, y + 44.4, -0.3); if (!j) DI().texto(G.marca, "QDW02-" + q.cap * q.rows, -q.jw / 2 + 2, y + 52, 4.6, frenteDe(q.zp), { peso: 0.2 }); }
+      if (nv === 0) { faixa(G.costura, frenteDe(q.zp), -q.jw / 2, q.jw / 2, y + 44, y + 44.4, -0.3); if (!j && !q.mudo) DI().texto(G.marca, "QDW02-" + q.cap * q.rows, -q.jw / 2 + 2, y + 52, 4.6, frenteDe(q.zp), { peso: 0.2 }); }
     });
-    if (nv === 0) marcaWeg(G.marca, -W / 2 + 16, H / 2 - Math.min(30, (H / 2 - yA) * 0.5) - 5, 14, function (x, y) { return [x, y, z(y) + 0.08]; });
+    if (nv === 0 && q.mod === 3 && !q.mudo) DI().texto(G.costura, "Easy9", -W / 2 + 12, H / 2 - Math.min(24, (H / 2 - yA) * 0.55), 6, function (x, y) { return [x, y, z(y) + 0.08]; }, { peso: 0.16 });
+    if (nv === 0 && q.mod === 1 && !q.mudo) marcaWeg(G.marca, -W / 2 + 16, H / 2 - Math.min(30, (H / 2 - yA) * 0.5) - 5, 14, function (x, y) { return [x, y, z(y) + 0.08]; });
   }
   function perfilSaia(q, k) { var z = arco(q), a = [], i; for (i = 0; i <= k; i++) { var y = -q.H / 2 + q.H * i / k; a.push([z(y) - 1, y]); } a.push([q.zb, q.H / 2], [q.zb, -q.H / 2]); return a; }
   /* modelo 2: o espelho inteiro de chapa, com uma janela por fileira, preso por quatro parafusos; e a moldura, no de embutir */
@@ -224,6 +228,7 @@
     var c = Math.cos(ang), s = Math.sin(ang); for (var i = de; i < m.v.length; i++) { var p = m.v[i], u = (vertical ? p[0] : p[1]) - a0, z = p[2] - z0, u2 = u * c + z * s, z2 = -u * s + z * c; if (vertical) p[0] = a0 + u2; else p[1] = a0 + u2; p[2] = z0 + z2; }
   }
   function dobradica(q) {   /* onde a porta gira e para onde abre; o diagrama colado nela usa a mesma conta */
+    if (q.mod === 3) return { vertical: true, x: -q.W / 2, z: q.D - 14, ang: -PI * 105 / 180 };
     if (q.mod === 1) return { vertical: false, z: q.D - 14, ang: PI * 100 / 180 };
     return { vertical: true, x: q.mod === 2 ? -(q.sob ? q.bw / 2 + 4 : q.W / 2) : -q.W / 2, z: q.D - 1, ang: -PI * 105 / 180 };
   }
@@ -242,10 +247,14 @@
         [-1, 1].forEach(function (s) { faixa(G.costura, frenteDe(z1 - 0.45), -w / 2, w / 2, y + s * (h / 2 + 0.3) - 0.45, y + s * (h / 2 + 0.3) + 0.45, -0.72); }); }   /* o vão entre a porta e a frente: na foto é uma linha escura em volta da porta */
       abre(y);
     });
-    else if (q.mod === 1) nasFileiras(q, function (y) {
+    else if (q.mod === 1 || q.mod === 3) nasFileiras(q, function (y) {
       var cp = curvaPorta(q, y), zi = cp.zi, sup = cp.z, h2 = cp.h2, k2 = nv === 0 ? 12 : nv === 1 ? 6 : 3, m = fume ? G.vidro : G.frente, w = q.dw - 0.8;
       DI().barra(m, curva(q, y - h2, y + h2, k2, 2.2, sup), -w / 2, w / 2, 0);
       if (nv < 2) [-1, 1].forEach(function (s) { var a = [], i; for (i = 0; i <= k2; i++) { var v = y - h2 + 2 * h2 * i / k2; a.push([sup(v) - 1.5, v]); } a.push([zi - 5, y + h2], [zi - 5, y - h2]); DI().barra(m, F().chapa.virado(a), s < 0 ? -w / 2 : w / 2 - 2, s < 0 ? -w / 2 + 2 : w / 2, 0); });
+      if (nv === 0 && q.mod === 3) {   /* a pega: o rebaixo em meia-lua da borda direita (foto) */
+        var rm = Math.min(46, h2 * 0.72), pa = [], pb = [], i0 = G.escuro.v.length, na = 14, ia; for (ia = 0; ia <= na; ia++) { var g = -1 + 2 * ia / na, ye = y + rm * g, xe = w / 2 - 2 - 9 * (1 - g * g); pa.push([xe, ye]); pb.push([xe - 1.1, ye]); }
+        pa.concat(pb).forEach(function (p) { G.escuro.v.push([p[0], p[1], sup(p[1]) + 0.06, 0]); }); for (ia = 0; ia < na; ia++) { F().tri(G.escuro, i0 + ia, i0 + ia + 1, i0 + na + 1 + ia); F().tri(G.escuro, i0 + ia + 1, i0 + na + 2 + ia, i0 + na + 1 + ia); }
+      }
       abre(y);
     });
     else {
@@ -310,14 +319,37 @@
    * P (metros): { mod, W, H, D, df, sob, t, rows, cap, parte (0 caixa e frente · 1 só as portas), frente (1 = com a frente; 0 = só a caixa, para ver as torres e as barras), fume, ab } */
   function cores(mod, fume) {
     var c = mod === 2 ? "chapa pintada" : "plástico branco din";   /* o branco neutro medido na foto do quadro (236/238/240); o outro puxa para o creme */
-    return [["corpo", "caixa", "Caixa", c], ["torre", "torre", "Suportes do trilho", c], ["frente", "frente", "Frente", c], ["fecho", "fecho", "Fecho", c], ["metal", "metal", "Fecho e parafusos", "metal cromado"], ["vidro", "vidro", "Porta fumê", "policarbonato fumê"],
+    return [["corpo", "caixa", "Caixa", mod === 3 ? "plástico verde da caixa" : c], ["torre", "torre", "Suportes do trilho", c], ["frente", "frente", "Frente", c], ["fecho", "fecho", "Fecho", c], ["metal", "metal", "Fecho e parafusos", "metal cromado"], ["vidro", "vidro", "Porta fumê", mod === 3 ? "policarbonato fumê escuro" : "policarbonato fumê"],
       ["costura", "costura", "Riscos e relevos", c, "plana"], ["escuro", "gravacao", "Fendas e gravação", "borracha preta", "plana"], ["marca", "marca", "Marca", "isolação azul", "plana"]];
   }
   function quadro(P, nivel) {
     var q = lugares(P), G = novas(); if (!DI()) throw new Error("as letras e os perfis (js/elefotodin.js) não carregaram");
     if (P.parte === 1) { if (P.frente !== 0 || q.mod === 2) portas(G, q, nivel, P.fume === 1, P.ab === 1); }
-    else { caixa(G, q, nivel); if (P.frente !== 0) (q.mod === 0 ? frenteFaixa : q.mod === 1 ? frenteJanela : frenteChapa)(G, q, nivel); }
+    else { caixa(G, q, nivel); if (P.frente !== 0) (q.mod === 0 ? frenteFaixa : q.mod === 2 ? frenteChapa : frenteJanela)(G, q, nivel); }
     return [G, cores(q.mod, P.fume)];
+  }
+
+  /* ------------------------------------------------------------------ O QUADRO CHEIO (ra-quadro-distribuicao)
+   * O quadro fechado numa peça só: caixa, frente, porta, trilho e um disjuntor por posição. P = o do quadro mais { nd (disjuntores), mudo (1 = sem marca: tipo genérico da SINAPI) }.
+   * Sem projeto gravado o disjuntor vai sem corrente escrita. Atrás da porta de chapa ninguém os vê: não entram na malha (posicoes() diz onde ficam). */
+  var DISJ = { tp: 0, n: 1, W: 0.0177, alt: 0.0828, Dc: 0.044, Dt: 0.0745, Hf: 0.045, "in": 0, cv: 0, ka: 0, lig: 1, vm: 0 };
+  function posicoes(P) {
+    var q = lugares(P), nd = Math.max(0, Math.min(Math.round(P.nd || 0), q.cap * q.rows)), o = [], i; for (i = 0; i < nd; i++) { var l = Math.floor(i / q.cap), nl = Math.min(q.cap, nd - l * q.cap); o.push({ x: (i - l * q.cap - (nl - 1) / 2) * 17.7, y: q.y[l], z: q.zd, fileira: l }); } return o;
+  }
+  function soma(d, s, x, y, z) {
+    var n = d.v.length, nf = d.f.length; s.v.forEach(function (p) { d.v.push([p[0] + x, p[1] + y, p[2] + z, p[3] || 0]); }); s.f.forEach(function (t) { d.f.push([t[0] + n, t[1] + n, t[2] + n]); });
+    if (s.cascas) d.cascas = (d.cascas || []).concat(s.cascas.map(function (c) { return [c[0] + nf, c[1] + nf]; }));
+  }
+  function cheio(P, nivel) {
+    var q = lugares(P), a = quadro({ mod: P.mod, W: P.W, H: P.H, D: P.D, df: P.df, sob: P.sob, t: P.t, rows: P.rows, cap: P.cap, mudo: P.mudo, parte: 0 }, nivel), b = quadro({ mod: P.mod, W: P.W, H: P.H, D: P.D, df: P.df, sob: P.sob, t: P.t, rows: P.rows, cap: P.cap, mudo: P.mudo, parte: 1, fume: P.fume }, nivel), G = a[0], M = a[1].slice(), k;
+    for (k in b[0]) soma(G[k], b[0][k], 0, 0, 0);
+    if (q.mod === 2) M[0] = ["corpo", "caixa", "Caixa", "@"];   /* a caixa de chapa leva o material do tipo (galvanizado); a frente e a porta são pintadas */
+    if (P.fume === 1 && q.mod !== 2 && nivel < 2) {
+      G.trilho = F().Bruta(); q.y.forEach(function (y) { placa(G.trilho, ret(0, y, 2 * (q.ct + 7), 35), [], q.zd - 1, q.zd); }); M.push(["trilho", "trilho", "Trilho DIN", "aço galvanizado estampado"]);
+      var d = DI().GERADORES.ele_din(DISJ, nivel + 1); d[1].forEach(function (m) { if (!d[0][m[0]]) return; var c = "dj_" + m[0]; G[c] = F().Bruta(); G[c].luz = true; M.push([c, "disjuntor_" + m[1], "Disjuntores", m[3], m[4]]); });
+      posicoes(P).forEach(function (o) { for (var c in d[0]) if (G["dj_" + c]) soma(G["dj_" + c], d[0][c], o.x, o.y, o.z); });
+    }
+    return [G, M];
   }
 
   /* ------------------------------------------------------------------ BARRA DE NEUTRO OU TERRA
@@ -341,8 +373,8 @@
   }
   function placaCirc(m, x, y, z, r, n, s) { var H = F(), k = m.v.length, i; m.v.push([x, y, z, 0]); for (i = 0; i < n; i++) m.v.push([x + r * Math.cos(TAU * i / n), y, z + r * Math.sin(TAU * i / n), 0]); for (i = 0; i < n; i++) { var a = k + 1 + i, b = k + 1 + (i + 1) % n; if (s > 0) H.tri(m, k, b, a); else H.tri(m, k, a, b); } }
 
-  var EleFotoQuadro = { VERSAO: 1, GERADORES: { ele_quadro: quadro, ele_barra_nt: barraNT }, ORCAMENTO: { ele_quadro: 9000, ele_barra_nt: 4000 },
-    SOMBRA: { ele_quadro: function (P) { return P.frente === 0 ? 0.7 : 0.32; } },   /* na foto o painel, no fundo do vão da porta, tem 0,94 do tom da frente (222 contra 236) */ lugares: lugares, barras: barras, dobradica: dobradica, etiquetas: etiquetas, diagrama: diagrama, placa: placa };
+  var EleFotoQuadro = { VERSAO: 1, GERADORES: { ele_quadro: quadro, ele_quadro_cheio: cheio, ele_barra_nt: barraNT }, posicoes: posicoes, ORCAMENTO: { ele_quadro: 9000, ele_quadro_cheio: 16000, ele_barra_nt: 4000 },
+    SOMBRA: { ele_quadro_cheio: 0.32, ele_quadro: function (P) { return P.frente === 0 ? 0.7 : 0.32; } },   /* na foto o painel, no fundo do vão da porta, tem 0,94 do tom da frente (222 contra 236) */ lugares: lugares, barras: barras, dobradica: dobradica, etiquetas: etiquetas, diagrama: diagrama, placa: placa };
   if (typeof module !== "undefined" && module.exports) module.exports = EleFotoQuadro;
   global.EleFotoQuadro = EleFotoQuadro;
 })(typeof window !== "undefined" ? window : globalThis);

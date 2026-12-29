@@ -16273,7 +16273,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        dar o tom da face iluminada da foto do fabricante (disjuntor 216 neutro, DR de 2 polos cinza-claro quente, DR de 4 polos quase branco, os dois vermelhos). O hex NÃO é o da foto: a luz da
        cena escurece o verde e o azul do vermelho. `acab` liga a sombra de contato e os sulcos: sem ele o encontro das peças saía chapado. tools/test-ele-din.js guarda os valores */
     'aço galvanizado estampado': { cor: 0xb9bec4, rug: 0.48, met: 0.85, acab: 'liso' }, 'plástico cinza din': { cor: 0xcdcdcd, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35, acab: 'liso' },
-    'plástico cinza quente din': { cor: 0xcdc8c5, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35, acab: 'liso' }, 'plástico branco din': { cor: 0xe8e9eb, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35, acab: 'liso' },
+    'plástico cinza quente din': { cor: 0xcdc8c5, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35, acab: 'liso' }, 'plástico branco din': { cor: 0xe8e9eb, rug: 0.45, met: 0, cc: 0.2, ccr: 0.35, acab: 'liso' }, 'plástico verde da caixa': { cor: 0x0b401e, rug: 0.5, met: 0, cc: 0.15, ccr: 0.4, acab: 'liso' },
     'plástico vermelho din': { cor: 0xeb4048, rug: 0.62, met: 0, acab: 'liso' }, 'visor cinza din': { cor: 0x9a9a9a, rug: 0.3, met: 0, cc: 0.3, ccr: 0.25, acab: 'liso' },
     'manípulo preto': { cor: 0x141414, rug: 0.45, met: 0, acab: 'liso' }, 'manípulo vermelho': { cor: 0xbe333a, rug: 0.62, met: 0, acab: 'liso' }, 'botão de teste amarelo': { cor: 0xf2c400, rug: 0.4, met: 0 }, 'amarelo': { cor: 0xf0b90b, rug: 0.4, met: 0, cc: 0.3, ccr: 0.25 },   /* o volante do registro de gaveta bruto (catálogo Docol, p. 237) */
     'indicador dps verde': { cor: 0x6aac80, rug: 0.35, met: 0, cc: 0.3, ccr: 0.25, acab: 'liso' },
@@ -16288,10 +16288,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'aço pintado da caixa': { cor: 0xa9adae, rug: 0.5, met: 0, cc: 0.35, ccr: 0.45, acab: 'liso' }, 'policarbonato cinza da caixa': { cor: 0x7f868c, rug: 0.42, met: 0, cc: 0.4, ccr: 0.35, acab: 'acetinado' },
     'policarbonato transparente': { cor: 0xdfe8ee, rug: 0.06, met: 0, op: 0.2, env: 1.4, acab: 'liso' }, 'vidro do visor': { cor: 0xcfdde4, rug: 0.04, met: 0, op: 0.22, env: 1.6, acab: 'liso' },
     'plástico claro do medidor': { cor: 0xdcdad2, rug: 0.4, met: 0, cc: 0.3, ccr: 0.35, acab: 'acetinado' }, 'alumínio natural da peça': { cor: 0xb9bdc1, rug: 0.38, met: 0.9, acab: 'liso' },
+    /* LUMINÁRIAS (js/elefotolum.js, 28/12/2026): tons amostrados na face iluminada das fotos do fabricante; vidro e lente deixam ver a lâmpada e os LEDs */
+    'aço pintado branco': { cor: 0xf4f4f2, rug: 0.42, met: 0, cc: 0.3, ccr: 0.3, acab: 'liso' }, 'difusor leitoso': { cor: 0xffffff, rug: 0.4, met: 0, acab: 'liso' }, 'acrílico leitoso cinza': { cor: 0xc9cdcb, rug: 0.35, met: 0, cc: 0.3, ccr: 0.3, acab: 'liso' },
+    'alumínio facetado do refletor': { cor: 0xe6e8ea, rug: 0.24, met: 0.08, cc: 0.4, ccr: 0.15, acab: 'liso' }, 'acrílico amarelo do led': { cor: 0xf0eba5, rug: 0.5, met: 0, acab: 'liso' }, 'acrílico amarelo vivo do led': { cor: 0xf3e23a, rug: 0.5, met: 0, acab: 'liso' }, 'acrílico creme do led': { cor: 0xe4e1bc, rug: 0.5, met: 0, acab: 'liso' },
+    'plástico metalizado do farol': { cor: 0xf2f3f4, rug: 0.14, met: 0.8, cc: 1, ccr: 0.08, acab: 'liso' }, 'plástico laranja da presilha': { cor: 0xda8f54, rug: 0.5, met: 0, acab: 'liso' }, 'plástico branco azulado': { cor: 0xeef3f7, rug: 0.5, met: 0, acab: 'liso' }, 'plástico cinza da marca': { cor: 0x8d8f92, rug: 0.5, met: 0, acab: 'liso' },
+    'alumínio pintado preto': { cor: 0x232222, rug: 0.5, met: 0, cc: 0.25, ccr: 0.4, acab: 'liso' }, 'vidro fosco da arandela': { cor: 0xdfe3e5, rug: 0.25, met: 0, op: 0.46, env: 1.1, acab: 'liso' }, 'lente cristal': { cor: 0xf4f8fb, rug: 0.06, met: 0, op: 0.25, env: 1.4, acab: 'liso' },
     'cobre': { cor: 0xb87333, rug: 0.3, met: 1 }, 'latão borne': { cor: 0xd6b044, rug: 0.3, met: 1, acab: 'liso' },
     'isolação azul': { cor: 0x1f5fb4, rug: 0.45, met: 0 }, 'isolação verde-amarela': { cor: 0x4fa02a, rug: 0.45, met: 0 }, 'isolação verde': { cor: 0x2e9e3e, rug: 0.45, met: 0 }, 'isolação preta': { cor: 0x1c1c1e, rug: 0.45, met: 0 },
     'isolação vermelha': { cor: 0xc0282d, rug: 0.45, met: 0 }, 'isolação branca': { cor: 0xeeeeea, rug: 0.45, met: 0 }, 'isolação cinza': { cor: 0x8a8d90, rug: 0.45, met: 0 },
-    'policarbonato fumê': { cor: 0x4d5860, rug: 0.08, met: 0, op: 0.28 },
+    'policarbonato fumê': { cor: 0x4d5860, rug: 0.08, met: 0, op: 0.28 }, 'policarbonato fumê escuro': { cor: 0x333336, rug: 0.1, met: 0, op: 0.52 },
     /* PORTA E JANELA DE VERDADE (24/12/2026, js/esquadriareal.js): a madeira envernizada da folha, o alumínio natural fosco do perfil, o vidro que
        continua refletindo (`env`: a transparência apaga o reflexo junto, e vidro sem reflexo parece um buraco), o granito do peitoril e o inox acetinado da
        maçaneta. Os nomes guardam a palavra que o dicionário de texturas lê (madeira, alumínio, granito). */
