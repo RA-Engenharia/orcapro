@@ -1089,8 +1089,30 @@
       /* ⚠ as pendências do religar não somem (revisão adversarial n23): a sala sem porta ficava com a luminária sem interruptor e o
          "Circuitos e quadro" respondia sem pendência nenhuma */
       arr(rl.pendencias).forEach(function (q) { if (q && /^(interruptor|luminarias|teto)/.test(String(q.chave || ""))) pend.push({ ambiente: r.amb, texto: "Ligação da iluminação de \"" + (r.nomeAmb || r.amb) + "\": " + q.motivo }); });
+      /* (29/12/2026, #244: o eletroduto da ligação que cruza uma viga sem volta possível, ou encosta num tubo, só aparecia rodando a ligação sozinha; o projeto completo calava) */
+      arr(rl.avisos).forEach(function (q) { if (/ cruza | encosta em /.test(String(q))) avisos.push("Ligação da iluminação de \"" + (r.nomeAmb || r.amb) + "\": " + q + "."); });
       avisos.push("Ligação da iluminação de \"" + (r.nomeAmb || r.amb) + "\": a " + (r.alimentacao.tipo === "espera" ? "espera da porta" : (r.alimentacao.tipo === "ligacao" ? "alimentação pelo ponto de luz vizinho" : "alimentação até o quadro")) + " saiu; o tronco do quadro até a sala é deste projeto.");
     });
+    /* 1c) o que sobrou de uma rodada anterior sai antes de traçar (js/eletracado.js sobras): o ramal sem fio e o que ficou com a ponta no ar quando a caixa mudou de lugar */
+    function semFio(An) { var u = {}; arr(An && An.circuitos).forEach(function (c) { Object.keys(c.cond || {}).forEach(function (t) { u[t] = 1; }); }); return function (id) { return !u[String(id)]; }; }
+    if (o.tracar !== false && arr(estQ.instalacoes && estQ.instalacoes.trechos).some(function (t) { return t && /^elec-/.test(String(t.id)); })) {
+      var qQ = qdFinal(estQ, o.avaliarFam, qd), Aq = analisar({ estado: estQ, avaliarFam: o.avaliarFam, criterios: o.criterios, quadro: qQ, projetoBase: A0.projeto });
+      if (Aq.ok) {
+        var sF = semFio(Aq), sb = Tr.sobras(estQ, { id: qQ.id, p: qQ.p, raio: qQ.raio, u: qQ.u, dir: qQ.dir, largura: qQ.largura, altura: qQ.altura }, A0.pontos.map(function (p) { return { id: p.id, no: p.caixaP, caixa: p.caixa }; }),
+          arr(estQ.instalacoes.trechos).filter(function (t) { return t && t.sistema === "eletrica" && sF(t.id); }).map(function (t) { return String(t.id); }));
+        var opsS = sb.trechos.concat(sb.caixas).map(function (id) { return { op: "apagar", id: id }; });
+        if (opsS.length) {
+          ligOps = ligOps.concat(opsS); estQ = baseMaisOps(estQ, opsS);
+          avisos.push(sb.trechos.length + " pedaço(s) de eletroduto de uma rodada anterior sem uso ou com a ponta solta saíram" + (sb.caixas.length ? ", com " + sb.caixas.length + " caixa(s) que ficaram vazias" : "") + ": o traçado daqueles pontos foi refeito.");
+        }
+      }
+    }
+    /* 1d) ⚠ o corrugado do lançador gravado antes do arco (29/12/2026, #244): quem roda o automático de novo passa a ter a curva desenhada e medida (js/biminst.js curvasDe). O projeto que
+       só é aberto não muda, e o eletroduto feito à mão também não. Vem ANTES da análise: feito no fim, o resumo mostrava os metros e a queda sem as curvas, e o modelo aplicado media outros */
+    if (o.tracar !== false) {
+      var opsC = arr(estQ.instalacoes && estQ.instalacoes.trechos).filter(function (t) { return t && t.sistema === "eletrica" && /^(elec|lig)-/.test(String(t.id)) && /^elet_corrugado/.test(String(t.material)) && !(num(t.curvaDN, 0) > 0); }).map(function (t) { return { op: "instAlterar", id: String(t.id), curvaDN: Tr.curvaDN() }; });
+      if (opsC.length) { ligOps = ligOps.concat(opsC); estQ = baseMaisOps(estQ, opsC); }
+    }
     /* 2) os eletrodutos que faltam (o que existe não é tocado); cada eletroduto leva no máximo K "pesos" de circuito */
     var tr = { ops: [], trechos: [], caixas: [], avisos: [], pendencias: [], atribuicao: {} }, circDe = {}, pesos = {};
     A0.circuitos.forEach(function (c) { c.pontos.forEach(function (id) { circDe[id] = c.id; }); pesos[c.id] = c.dim && c.dim.ib > C.pesadoIb.valor + 1e-9 ? C.circuitosPorEletroduto.valor : (c.tipo === "luz" ? C.pesoLuz.valor : 1); });
@@ -1099,7 +1121,7 @@
       /* (aparelhoDef: a coifa de ilha desce do teto; pendente: a luminária pendente declarada pode ter a caixa abaixo do teto — ver
          js/eletracado.js, a descida de cada ponto) */
       var lumPor = {}; arr(A0.leitura && A0.leitura.pontos).forEach(function (q0) { lumPor[q0.id] = q0; });
-      tr = Tr.tracar({ L: A0.leitura, quadro: qd, pontos: A0.pontos.map(function (p) { var q0 = lumPor[p.id] || {}; return { id: p.id, kind: p.kind, amb: p.amb, pav: p.pav, caixa: p.caixa, caixaP: p.caixaP, luminaria: p.kind === "luz", sanca: !!p.fitas, circ: circDe[p.id], aparelhoDef: p.aparelhoDef || null, pendente: p.kind === "luz" && /pendente|lustre/i.test(String(q0.famId || "") + " " + String(q0.tipoId || p.tipoId || "")) }; }),
+      tr = Tr.tracar({ L: A0.leitura, quadro: qd, pontos: A0.pontos.map(function (p) { var q0 = lumPor[p.id] || {}; return { id: p.id, kind: p.kind, amb: p.amb, pav: p.pav, caixa: p.caixa, caixaP: p.caixaP, dir: q0.dir || null, luminaria: p.kind === "luz", sanca: !!p.fitas, circ: circDe[p.id], aparelhoDef: p.aparelhoDef || null, pendente: p.kind === "luz" && /pendente|lustre/i.test(String(q0.famId || "") + " " + String(q0.tipoId || p.tipoId || "")) }; }),
         pesos: pesos, K: C.circuitosPorEletroduto.valor, estado: estQ, grafoExistente: Gx, criterios: C });
       pend = pend.concat(tr.pendencias);
     }
@@ -1119,6 +1141,16 @@
     if (ops.length || ligOps.length || tr.ops.length) estN = baseMaisOps(est, ops.concat(ligOps).concat(tr.ops));
     var A = analisar({ estado: estN, avaliarFam: o.avaliarFam, criterios: o.criterios, quadro: qdFinal(estN, o.avaliarFam, qd), atribuicao: tr.atribuicao, projetoBase: A0.projeto });
     if (!A.ok) A = A0;
+    /* 3a) o pedaço recém-traçado em que não passa fio nenhum não entra (o caminho do ponto se resolveu por um eletroduto que já existia): só quando todos os pontos dos circuitos dele têm rota */
+    if (A !== A0) {
+      var sF2 = semFio(A), semR = {}; A.circuitos.forEach(function (c) { if (arr(c.semRota).length) semR[c.id] = 1; });
+      var inut = {}; tr.trechos.forEach(function (t) { if (sF2(t.id) && !t.circuitos.some(function (c) { return semR[c]; })) inut[t.id] = 1; });
+      if (Object.keys(inut).length) {
+        tr.ops = tr.ops.filter(function (op) { return !inut[op.id]; }); tr.trechos = tr.trechos.filter(function (t) { return !inut[t.id]; }); Object.keys(inut).forEach(function (id) { delete tr.atribuicao[id]; });
+        estN = baseMaisOps(est, ops.concat(ligOps).concat(tr.ops));
+        var A1 = analisar({ estado: estN, avaliarFam: o.avaliarFam, criterios: o.criterios, quadro: qdFinal(estN, o.avaliarFam, qd), atribuicao: tr.atribuicao, projetoBase: A0.projeto }); if (A1.ok) A = A1;
+      }
+    }
     /* 3b) a CAIXA em cada derivação sem caixa (6.2.11.1.9 a/b — ver derivacoesSemCaixa), cobrada como peça; de novo a análise com
        ela (a caixa liga as pontas em volta) até não sobrar derivação sem caixa (no máximo 3 voltas) */
     var usadosD = {}; arr(estN.instalacoes && estN.instalacoes.pecas).forEach(function (k0) { if (k0) usadosD[String(k0.id)] = 1; });
@@ -1172,6 +1204,7 @@
             p1: { x: r4(t0.p1.x + nx * off), y: r4(t0.p1.y), z: r4(t0.p1.z + nz * off) }, p2: { x: r4(t0.p2.x + nx * off), y: r4(t0.p2.y), z: r4(t0.p2.z + nz * off) } };
           if (t0.aplicacao) opP.aplicacao = t0.aplicacao;
           if (t0.cabo) opP.cabo = t0.cabo;
+          if (t0.curvaDN) opP.curvaDN = t0.curvaDN;
           tr.ops.push(opP); tr.atribuicao[idP] = g.ids.slice();
         });
         divididos.push(t + " (" + e.condutores + " condutores → " + grupos.length + " eletrodutos: " + grupos.map(function (g) { return g.ids.join("+"); }).join(" | ") + ")");
@@ -1256,12 +1289,15 @@
       else if (op.op === "instancia") {
         arr(e.familias).forEach(function (f) { if (!f || String(f.id) !== String(op.id)) return; if (op.tipoId != null) f.tipoId = String(op.tipoId); if (op.rotY != null) f.rotY = op.rotY; if (op.y != null) f.y = op.y; f.inst = f.inst || {}; Object.keys(op.inst || {}).forEach(function (k) { f.inst[k] = op.inst[k]; }); });
       }
-      else if (op.op === "trecho") { var t0 = { id: op.id, sistema: op.sistema, material: op.material, dn: op.dn, p1: copia(op.p1), p2: copia(op.p2), aplicacao: op.aplicacao }; t0.comprimento = r4(comp(t0)); I.trechos = semId(I.trechos, op.id).concat([t0]); }
+      else if (op.op === "trecho") { var t0 = { id: op.id, sistema: op.sistema, material: op.material, dn: op.dn, p1: copia(op.p1), p2: copia(op.p2), aplicacao: op.aplicacao }; if (op.curvaDN) t0.curvaDN = op.curvaDN; t0.comprimento = r4(comp(t0)); I.trechos = semId(I.trechos, op.id).concat([t0]); }
       else if (op.op === "peca") { var k0 = { id: op.id, peca: op.peca, sistema: op.sistema, material: op.material, x: op.x, y: op.y, z: op.z, rotY: op.rotY }; if (op.alturaPiso != null) k0.alturaPiso = op.alturaPiso; if (op.aplicacao) k0.aplicacao = op.aplicacao; I.pecas = semId(I.pecas, op.id).concat([k0]); }
       else if (op.op === "instAlterar") { arr(I.trechos).concat(arr(I.pecas)).forEach(function (x) { if (x && String(x.id) === String(op.id)) Object.keys(op).forEach(function (k) { if (k !== "op" && k !== "id") x[k] = op[k]; }); }); }
       else if (op.op === "ligEletrica") { var r0 = copia(op); delete r0.op; I.ligacoes = semId(I.ligacoes, op.id).concat([r0]); }
       else if (op.op === "apagar") { e.familias = semId(e.familias, op.id); I.trechos = semId(I.trechos, op.id); I.pecas = semId(I.pecas, op.id); if (I.ligacoes) I.ligacoes = semId(I.ligacoes, op.id); }
     });
+    /* (o comprimento com as curvas do corrugado, a mesma conta do fechar do js/biminst.js: senão a 2ª rodada media outra coisa e regravava o projeto) */
+    var Bm = dep("BimInst", "./biminst.js"), cv = Bm && Bm.curvasDe ? Bm.curvasDe(I.trechos, I.pecas) : {};
+    arr(I.trechos).forEach(function (t) { if (!t) return; if (cv[t.id]) t.comprimentoReal = cv[t.id].real; else delete t.comprimentoReal; });
     return e;
   }
   function qdFinal(estN, avaliarFam, qd) { var q = quadroDe(estN, avaliarFam); return q || qd; }

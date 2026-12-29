@@ -1378,7 +1378,7 @@
     }
     try {
       r = EPx._plantaRef(G.D, Z, { k: pk }, { k: k, x0: bb.x0, z0: bb.z0, ox: ox, oy: oy, areaD: [ox - mg, oy - mg, ox + W + mg, oy + H + mg], estado: op.estado,
-        paredesArq: true, rapido: !!op.rapido, tmin: fin(op.tmin) ? op.tmin : TMIN, dnDe: op.semDn ? null : dnLigacao(Z, pad), secaoPadrao: op.secaoPadrao, marca: G.secao, peca: G.peca, etapas: etp, blocoCurto: !!op.blocoCurto, moveis: op.moveis || null });
+        paredesArq: true, rapido: !!op.rapido, tmin: fin(op.tmin) ? op.tmin : TMIN, dnDe: op.semDn ? null : dnLigacao(Z, pad), dnPadrao: pad, secaoPadrao: op.secaoPadrao, marca: G.secao, peca: G.peca, etapas: etp, blocoCurto: !!op.blocoCurto, moveis: op.moveis || null });
     } catch (e) { return { ok: false, motivo: "a planta elétrica não fechou: " + (e && e.message ? e.message : e), itens: [] }; }
     if (ET) return undefined;
     return fecha(r);
@@ -1390,6 +1390,8 @@
     G.textos.forEach(function (t) { if (cams[t.it.camada] === false) return; ex(t.a); ex(t.b); });
     var avisos = [];
     if (r.diag && r.diag.semMarca) avisos.push(r.diag.semMarca + " ligação(ões) da planta " + (pk + 1) + " sem lugar para a chamada da fiação (ver o quadro de cargas)");
+    if (r.diag && r.diag.esquematica) avisos.push("Planta " + (pk + 1) + ": ligações esquemáticas — o modelo ainda não tem eletroduto para a maioria dos pontos (rode Circuitos e quadro)");
+    if (r.diag && arr(r.diag.semEletroduto).length) avisos.push(r.diag.semEletroduto.length + " ponto(s) da planta " + (pk + 1) + " sem eletroduto no modelo: sem linha na planta (rode Circuitos e quadro)");
     var curtosI = r.diag && r.diag.semIdent ? r.diag.semIdent.filter(function (q) { return q.motivo === "curto"; }).length : 0;
     if (curtosI) avisos.push(curtosI + " ligação(ões) da planta " + (pk + 1) + " curta(s) demais (menos de 12 mm no papel) para a chamada do circuito: o circuito está nas ligações vizinhas e no quadro de cargas");
     if (r.diag && r.diag.dnSemLugar) avisos.push(r.diag.dnSemLugar + " diâmetro(s) de eletroduto fora da nota (Ø" + pad + ") sem lugar livre para a cota na planta " + (pk + 1) + " (ver a lista de eletrodutos)");

@@ -173,6 +173,13 @@
       var usa = {}; Object.keys(A3.rotas).forEach(function (pid) { arr(A3.rotas[pid] && A3.rotas[pid].trechos).forEach(function (t) { usa[t] = 1; }); });
       return arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && t.sistema === "eletrica" && /^elec-/.test(String(t.id)) && !usa[t.id]; }).map(function (t) { return String(t.id); });
     }
+    /* os eletrodutos do traçado (elec-) que existiam em a e não existem mais em b. ⚠ (29/12/2026) o "Circuitos e quadro" passou a tirar sozinho o que sobra
+       da rodada anterior (js/eletracado.js sobras), antes da limpeza daqui: contando só o que ESTA função apagava, o resumo deixava de dizer quais saíram. */
+    function elecQueSairam(a, b) {
+      var fica = {}; function lst(e) { return arr(e && e.instalacoes && e.instalacoes.trechos).filter(function (t) { return t && t.sistema === "eletrica" && /^elec-/.test(String(t.id)); }).map(function (t) { return String(t.id); }); }
+      lst(b).forEach(function (id) { fica[id] = 1; });
+      return lst(a).filter(function (id) { return !fica[id]; });
+    }
     /* os eletrodutos da LIGAÇÃO da iluminação (lig-) com ponta solta no estado est → { id: ambiente } */
     function ligSoltos(est) {
       var G1 = rede(est, aval, o.criterios), m = {};
@@ -294,7 +301,7 @@
         /* ⚠ PONTA SOLTA (18/12/2026, achada pela contagem nova no modelo real): o interruptor do lançador movido para o lado da maçaneta
            deixava a descida da ligação da iluminação (lig-<amb>-el-N) no lugar velho, terminando no ar a 1,05 m. A ligação daquele
            ambiente é refeita (ela reaproveita o interruptor onde ele está agora) e, se ainda sobrar ponta solta, a tentativa é desfeita. */
-        var nS1 = soltasP(), retirados = [];
+        var nS1 = soltasP();
         if (nS0 != null && nS1 != null && nS1 > nS0) {
           /* (só os ambientes com ponta solta NOVA da ligação — a que já estava solta antes da tentativa não é desta correção) */
           var lig0 = ligSoltos(est0), lig1 = ligSoltos(estado), ambR = {};
@@ -307,12 +314,12 @@
              descida em dobro. Saem os elec- sem rota nenhuma; o julgamento abaixo desfaz tudo se piorar) */
           var semUso = null;
           if (nS1 != null && nS1 > nS0) { var sr0 = semRotaElec(est0), sr1 = semRotaElec(estado); if (sr0 && sr1) semUso = sr1.filter(function (id) { return sr0.indexOf(id) < 0; }); }
-          if (semUso && semUso.length && passo("limpar" + va, "Eletrodutos sem uso retirados: " + semUso.join(", "), semUso.map(function (id) { return { op: "apagar", id: id }; }))) { retirados = semUso; circuitos(); nS1 = soltasP(); }
+          if (semUso && semUso.length && passo("limpar" + va, "Eletrodutos sem uso retirados: " + semUso.join(", "), semUso.map(function (id) { return { op: "apagar", id: id }; }))) { circuitos(); nS1 = soltasP(); }
         }
         var depois = errosLig(), ficou = depois.some(function (q) { return q.tipo === alvo.tipo && arr(q.ids).join(",") === arr(alvo.ids).join(","); });
         /* desfeita: volta o modelo, os passos E os avisos/pendências que a tentativa deixou (o resumo não fala do que não ficou) */
         if (ficou || errosTodos() >= tot0 || (nS0 != null && (nS1 == null || nS1 > nS0))) { acc = acc0; estado = est0; sig = sig0; out.passos.length = nPassos; out.avisos.length = nAv; out.pendencias.length = nPe; motivoC = ""; continue; }
-        out.corrigidos.push({ tipo: alvo.tipo, texto: alvo.texto, solucao: String(sol.texto || sol.id).split(" — ")[0], ops: sol.ops.length, retirados: retirados });   /* os circuitos já foram refeitos aqui: o "depois rode…" do texto não vale */
+        out.corrigidos.push({ tipo: alvo.tipo, texto: alvo.texto, solucao: String(sol.texto || sol.id).split(" — ")[0], ops: sol.ops.length, retirados: elecQueSairam(est0, estado) });   /* os circuitos já foram refeitos aqui: o "depois rode…" do texto não vale */
       }
     }
     /* (c2a) a SANCA ligada pelos quatro lados num projeto gravado antes (29/12/2026 — js/eleregras.js pontoDaSanca): a ligação da sala tem o registro vivo e não é refeita,
@@ -346,7 +353,7 @@
         if (motivoC || caixasDeLado().length || errosTodos() > totS || nSS1 == null || (nSS != null && nSS1 > nSS)) {
           acc = accS; estado = estS; sig = sigS; out.passos.length = nPaS; out.avisos.length = nAvS; out.pendencias.length = nPeS; motivoC = ""; voltas = volS; rl = rlS;
           manuais.push("Sanca " + Object.keys(sancaS).join(", ") + ": tem caixa e eletroduto em mais de um lado, e não consegui refazer sozinho sem piorar a rede. O ponto é um só, o do driver: apague à mão as caixas " + Object.keys(ids0).join(", ") + " e os eletrodutos delas e rode Circuitos e quadro.");
-        } else out.corrigidos.push({ tipo: "ELE_SANCA_LADOS", texto: "Sanca " + Object.keys(sancaS).join(", ") + " com caixa em " + cS.length + " lado(s) além do driver", solucao: "Refazer a ligação da sala só pelo driver", ops: opsS.length, retirados: foraS });
+        } else out.corrigidos.push({ tipo: "ELE_SANCA_LADOS", texto: "Sanca " + Object.keys(sancaS).join(", ") + " com caixa em " + cS.length + " lado(s) além do driver", solucao: "Refazer a ligação da sala só pelo driver", ops: opsS.length, retirados: elecQueSairam(estS, estado).filter(function (id) { return !opsS.some(function (o1) { return o1.op === "apagar" && o1.id === id; }); }) });
       }
     }
     /* (c2b) a CAIXA DE PASSAGEM REPETIDA ou ACIMA DO TETO, com eletroduto chegando (28/12/2026). Roteiro do defeito (projeto do Rogério, gravado antes):

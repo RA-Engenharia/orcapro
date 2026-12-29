@@ -112,6 +112,15 @@
     correnteT10: { valor: 10, nivel: "C", rotulo: "Aparelho até esta corrente: tomada 10 A (A)", fonte: "critério RA sobre o padrão brasileiro de plugues e tomadas (NBR 14136: tomadas de 10 A e de 20 A): aparelho de até 10 A em tomada de 10 A" },
     correnteT20: { valor: 20, nivel: "C", rotulo: "Até esta corrente: tomada 20 A; acima, ligação direta (A)", fonte: "critério RA sobre o padrão NBR 14136 (a maior tomada do padrão é de 20 A): até 20 A em tomada de 20 A; acima, ligação direta" }
   };
+  /* ⚠ O TRAJETO DO CORRUGADO (29/12/2026, pedido #244: "não faz 90 graus, tem que fazer uma angulação certinho"): os números de como o eletroduto anda na laje, no
+     forro e na parede (js/eletracado.js). Nenhuma ficha lida do fabricante dá o raio mínimo do corrugado de PVC — a do reforçado só diz que ele curva com
+     facilidade; são critérios RA declarados aqui, não norma. Não são editáveis na tela: mudar um muda o desenho e a medida de todo projeto novo. */
+  var TRAJETO = {
+    raioCurva: { valor: 6, nivel: "C", rotulo: "Corrugado: raio mínimo da curva (vezes o DN)", fonte: "critério RA (apostilas de cabeamento estruturado — Unicamp/CAISM e IFSC, fonte secundária — pedem 6 vezes o diâmetro interno do duto; nenhuma ficha de corrugado lida traz o número: conferir com o fabricante)" },
+    rampa: { valor: 0.30, nivel: "C", rotulo: "Mudança de altura do teto: extensão mínima da rampa (m)", fonte: "critério RA: o corrugado sobe inclinado por cima do forro, sem dois joelhos em pé" },
+    folgaEstrutura: { valor: 0.05, nivel: "C", rotulo: "Eletroduto: folga do pilar e da abertura na laje (m)", fonte: "critério RA (fora do cobrimento e da borda da abertura)" },
+    folgaTubo: { valor: 0.02, nivel: "C", rotulo: "Eletroduto: folga da face do tubo de água, de esgoto ou de gás (m)", fonte: "critério RA de montagem; a distância que a norma de gás pede da instalação elétrica não foi conferida" }
+  };
   function criterios(sobre) {
     var out = copia(CRITERIOS);
     Object.keys(sobre || {}).forEach(function (k) {
@@ -348,7 +357,7 @@
   }
 
   var EleRegras = {
-    NIVEIS: NIVEIS, CRITERIOS: CRITERIOS, GRUPO: GRUPO, ROT_GRUPO: ROT_GRUPO, APARELHOS: APARELHOS, AR_CONDICIONADO: AR_CONDICIONADO,
+    NIVEIS: NIVEIS, CRITERIOS: CRITERIOS, TRAJETO: TRAJETO, GRUPO: GRUPO, ROT_GRUPO: ROT_GRUPO, APARELHOS: APARELHOS, AR_CONDICIONADO: AR_CONDICIONADO,
     FIXO: FIXO, BANCADA: BANCADA, LAVATORIO: LAVATORIO, PIA: PIA, BOX: BOX, CHUVEIRO: CHUVEIRO, BACIA: BACIA, BANHEIRA: BANHEIRA, CAMA: CAMA,
     NORMA: NORMA, FONTES: { NBR: F_NBR, PROCOBRE: F_PROCOBRE, TCC: F_TCC, SINAPI: F_SINAPI, CEMIG: F_CEMIG, ENG360: F_ENG360 },
     rotuloNivel: rotuloNivel, citar: citar, criterios: criterios, criteriosObra: criteriosObra, classificar: classificar, usoPelasPecas: usoPelasPecas, classeDe: classeDe,

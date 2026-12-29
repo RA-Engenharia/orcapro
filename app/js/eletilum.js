@@ -435,31 +435,9 @@
   function materialPara(apl) { return apl === "laje" || apl === "piso" ? "elet_corrugado_ref" : "elet_corrugado"; }
 
   /* ================================================ COLISÃO (viga/pilar) */
-  function obstaculos(estado) {
-    var out = [];
-    arr(estado && estado.caixas).forEach(function (c) {
-      if (!c) return;
-      if (c.tipo === "viga" || c.tipo === "pilar") out.push({ id: c.id, tipo: c.tipo, c: { x: num(c.cx, 0), y: num(c.cy, 0), z: num(c.cz, 0) }, r: num(c.rotY, 0), h: [num(c.comprimento, 0.2) / 2, num(c.altura, 0.3) / 2, num(c.espessura, 0.2) / 2] });
-      else if (c.tipo === "metal" && c.metal && c.metal.o && c.metal.ex && isFinite(Number(c.metal.L))) {
-        var m = c.metal, pf = m.perfil || {}, pad = Math.max(num(pf.d, 0.1), num(pf.bf, 0.1)) / 2, a = m.o, b = { x: m.o.x + m.ex.x * m.L, y: m.o.y + m.ex.y * m.L, z: m.o.z + m.ex.z * m.L };
-        out.push({ id: c.id, tipo: /pilar|coluna/i.test(txt(m.papel)) ? "pilar" : "viga", c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, r: 0,
-          h: [Math.abs(a.x - b.x) / 2 + pad, Math.abs(a.y - b.y) / 2 + pad, Math.abs(a.z - b.z) / 2 + pad] });
-      }
-    });
-    return out;
-  }
-  function cortaCaixa(p, q, o, tol) {
-    var cs = Math.cos(o.r), sn = Math.sin(o.r);
-    function loc(a) { var dx = a.x - o.c.x, dz = a.z - o.c.z; return [dx * cs - dz * sn, a.y - o.c.y, dx * sn + dz * cs]; }
-    var A = loc(p), B = loc(q), t0 = 0, t1 = 1;
-    for (var k = 0; k < 3; k++) {
-      var h = o.h[k] - tol, d = B[k] - A[k];
-      if (Math.abs(d) < 1e-12) { if (A[k] < -h || A[k] > h) return false; continue; }
-      var ta = (-h - A[k]) / d, tb = (h - A[k]) / d; if (ta > tb) { var tt = ta; ta = tb; tb = tt; }
-      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) return false;
-    }
-    return true;
-  }
+  /* (a leitura dos pilares e vigas e o corte moram no js/eletracado.js, "O QUE ESTÁ NO CAMINHO": o traçado dos circuitos e a ligação usam a mesma conta) */
+  function obstaculos(estado) { return TRC().obstaculos(estado); }
+  function cortaCaixa(p, q, o, tol) { return TRC().cortaCaixa(p, q, o, tol); }
   function colide(ctx, p, q, c) { return ctx.obst.filter(function (o) { return cortaCaixa(p, q, o, geo(c, "tolColisao")); }); }
 
   /* ================================================ ROTAS ORTOGONAIS */
@@ -478,11 +456,20 @@
       cands.push(d2(K, A) < 0.01 || d2(K, B) < 0.01 ? [A, B] : [A, K, B]);
     });
     var pts3 = function (L) { return L.map(function (p) { return { x: r4(p.x), y: r4(y), z: r4(p.z) }; }); };
+    /* ⚠ o CONTORNO (29/12/2026, #244): o direto que bate em pilar, viga ou abertura da laje ganha um candidato a mais, o caminho mais curto com folga em volta deles. Antes sobravam
+       as duas L, que com o pilar no meio do cômodo batiam também, e a abertura da laje não era vista por ninguém */
+    var T = TRC(), bar = arr(ctx.bar).filter(function (b) { return b.y0 < y && b.y1 > y; }), reto = d2(A, B);
+    if (bar.length && reto > 0.05 && T.batidas([[A.x, y, A.z], [B.x, y, B.z]], bar).length) {
+      var volta = T.contorna([A.x, A.z], [B.x, B.z], bar.map(function (b) { return b.P; }));
+      /* (sem sair do cômodo: a volta na ponta de uma viga que corta a sala inteira passaria por fora da casa) */
+      if (volta && volta.length > 2 && volta.slice(1, -1).every(function (q) { return dentro({ x: q[0], z: q[1] }, ctx.amb.calc.contorno); })) cands.splice(1, 0, volta.map(function (q) { return { x: q[0], z: q[1] }; }));
+    }
     var melhor = null;
     for (var i = 0; i < cands.length; i++) {
-      var L = pts3(cands[i]), hits = [], sob = 0;
-      for (var k = 1; k < L.length; k++) { colide(ctx, L[k - 1], L[k], c).forEach(function (o) { if (hits.indexOf(o) < 0) hits.push(o); }); sob += sobrepoe(ctx, L[k - 1], L[k]); }
-      var nota = hits.length * 10 + sob + (L.length > 2 ? 0.5 : 0);
+      var L = pts3(cands[i]), hits = [], sob = 0, comp = 0;
+      for (var k = 1; k < L.length; k++) { colide(ctx, L[k - 1], L[k], c).forEach(function (o) { if (hits.indexOf(o) < 0) hits.push(o); }); sob += sobrepoe(ctx, L[k - 1], L[k]); comp += d2(L[k - 1], L[k]); }
+      T.batidas(L.map(function (p) { return [p.x, p.y, p.z]; }), bar.filter(function (b) { return b.tipo === "abertura"; })).forEach(function (b) { hits.push(b); });
+      var nota = hits.length * 10 + sob + (L.length > 2 ? (cands.length > 3 && i === 1 ? 0.3 + (comp - reto) : 0.5) : 0);
       if (!melhor || nota < melhor.nota) melhor = { pts: L, conflito: hits.length ? hits : null, nota: nota, sobreposto: sob };
     }
     return melhor;
@@ -528,7 +515,7 @@
     var base = num(amb.calc.base, 0), teto = tetoDe(estado, amb, base, cfg), forro = forroDe(estado, amb);
     if (teto.assumido) out.pendencias.push({ chave: "teto", motivo: "teto do ambiente " + amb.nome + ": " + teto.origem, ids: [amb.id] });
     var W = paredes(estado);
-    var ctx = { feitos: [], estado: estado, aval: aval, amb: amb, nome: txt(amb.nome) || amb.id, c: centro(amb.calc.contorno), base: base, teto: teto, forro: forro, arestas: arestas(amb, W), obst: obstaculos(estado) };
+    var ctx = { feitos: [], estado: estado, aval: aval, amb: amb, nome: txt(amb.nome) || amb.id, c: centro(amb.calc.contorno), base: base, teto: teto, forro: forro, arestas: arestas(amb, W), obst: obstaculos(estado), bar: TRC().barreiras(estado), tubos: TRC().tubosDe(estado), encosta: {} };
     ctx.vaos = vaos(estado, aval, amb).concat(passagens(estado, amb, ctx.arestas)); ctx.eixos = quadro(ctx);
     ctx.entradas = entradas(ctx.vaos.filter(function (v) { return v.tipo === "porta"; }), amb); ctx.entrada = ctx.entradas[0] || null;
     /* ⚠ FONTE ÚNICA (integração n23, 23/10/2026) — o que é DESTA ligação (some no religar) e o que já existe (é ADOTADO, nunca
@@ -605,8 +592,18 @@
     (function () {
       var TT = tetosDe(estado); if (!TT || modoTeto === "parede") return;
       var ys = amb.calc.contorno.map(function (q) { var c0 = ctx.c, x = q.x + (c0.x - q.x) * 0.1, z = q.z + (c0.z - q.z) * 0.1; return TT.corre(x, z, base, filtroT); }).concat([TT.corre(ctx.c.x, ctx.c.z, base, filtroT)]);
-      if (ys.some(function (y) { return y != null && Math.abs(y - yRun) > 0.01; })) TTv = TT;
+      /* (o forro com SANCA também varia: a faixa em volta é mais alta que o centro — js/eletracado.js tetos) */
+      if (ys.some(function (y) { return y != null && Math.abs(y - yRun) > 0.01; }) || (forro && TT.sup.some(function (S) { return S.faixa && S.forro === String(forro.id); }))) TTv = TT;
     })();
+    /* a lombada do eletroduto sobre o tubo de outra instalação (js/eletracado.js salta): cada pedaço reto vira os pedaços da lombada, na mesma aplicação */
+    var TTs = null, PWs = null;
+    function lombada(pq, ap) {
+      if (!ctx.tubos.length) return [pq];
+      if (!TTs) { TTs = tetosDe(estado); PWs = TRC().paredesDe(estado); }
+      var sl = TRC().salta([pq[0].x, pq[0].y, pq[0].z], [pq[1].x, pq[1].y, pq[1].z], ctx.tubos, function (p) { return TRC().cabeEm(TTs, PWs, ap, p, base); });
+      sl.bate.forEach(function (Tb) { ctx.encosta[Tb.id] = 1; });
+      return sl.P.slice(1).map(function (p, i) { var q = [i ? { x: r4(sl.P[i][0]), y: r4(sl.P[i][1]), z: r4(sl.P[i][2]) } : pq[0], i === sl.P.length - 2 ? pq[1] : { x: r4(p[0]), y: r4(p[1]), z: r4(p[2]) }]; q.ap = ap; q.drap = pq.drap; return q; });
+    }
     function noTetoLocal(q) { if (!TTv || Math.abs(q.y - yRun) > 1e-4) return q; var y = TTv.corre(q.x, q.z, base, filtroT); return y == null ? q : { x: q.x, y: r4(y), z: q.z }; }
     var vTopo = ctx.vaos.reduce(function (m, v) { return Math.max(m, v.topo); }, base + 2.1);
     var yParede = r4(Math.min(vTopo + geo(cfg, "paredeFolga"), (forro ? forro.cota : teto.y) - geo(cfg, "tetoFolga")));
@@ -734,11 +731,12 @@
            não pega: ela olha o ponto antes da projeção. O tubo anterior já termina na luz: nada fica solto. */
         var tinha = pedacos.length;
         pedacos = pedacos.filter(function (pq) { return compPed(pq) >= 0.006; });
+        pedacos = pedacos.reduce(function (L0, pq) { return L0.concat(lombada(pq, pq.ap || ap)); }, []);
         /* a espera ("continua") não some junto com o pedaço: passa para o último eletroduto que ficou */
         if (tinha && !pedacos.length && ult && extra && extra.continua && k === pts.length - 1) ult.continua = "p2";
         pedacos.forEach(function (pq, ip) {
           var id = P + "-el-" + (++nT);
-          var apq = pq.ap || ap, op = marca({ op: "trecho", id: id, sistema: "eletrica", material: materialPara(apq), dn: 20, p1: pq[0], p2: pq[1], aplicacao: apq }, "eletroduto");
+          var apq = pq.ap || ap, op = marca({ op: "trecho", id: id, sistema: "eletrica", material: materialPara(apq), dn: 20, p1: pq[0], p2: pq[1], aplicacao: apq, curvaDN: TRC().curvaDN() }, "eletroduto");   /* (curvaDN: o arco do corrugado — js/biminst.js curvasDe) */
           if (!pq.drap) ctx.feitos.push(op);
           if (extra && k === pts.length - 1 && ip === pedacos.length - 1 && extra.continua) op.continua = "p2";
           aresta.trechos.push(op); ult = op;
@@ -748,7 +746,7 @@
     /* o degrau do teto não fura viga nem pilar (js/eletracado.js drapear): p, q = [x, y, z] */
     function livreDeViga(p, q) { return !colide(ctx, { x: p[0], y: p[1], z: p[2] }, { x: q[0], y: q[1], z: q[2] }, cfg).length; }
     function vertOuDeitado(apH) { return function (a, b) { return Math.abs(a.y - b.y) > 0.05 && Math.abs(a.x - b.x) < 0.01 && Math.abs(a.z - b.z) < 0.01 ? "parede" : apH; }; }
-    function conflito(r, oque) { if (r && r.conflito) out.avisos.push("eletroduto " + oque + " cruza " + r.conflito.map(function (q) { return q.tipo + " " + q.id; }).join(", ") + " (nem o caminho direto nem os dois em ângulo reto passam livres) — mude o caminho ou desvie à mão"); }
+    function conflito(r, oque) { if (r && r.conflito) out.avisos.push("eletroduto " + oque + " cruza " + r.conflito.map(function (q) { return q.tipo + " " + q.id; }).join(", ") + " (nem o caminho direto, nem os dois em ângulo reto, nem a volta por dentro do cômodo passam livres) — mude o caminho ou desvie à mão"); }
 
     /* luminárias: caixa no ponto, Altura_montagem pelo forro/laje */
     var amarradaEm = null;
@@ -861,6 +859,16 @@
        da fachada, ao lado da porta, ficava mais perto do interruptor e virava o hub — o circuito do quadro chegava a ela por um trecho
        deitado dentro da parede a 2,00 m e a subida dela saía em dobro, test-ele-teto-real [C]/[D]) */
     var hub = lumsArv.map(function (L) { return L.no; }).sort(function (a, b) { return (nos[a].parede ? 1 : 0) - (nos[b].parede ? 1 : 0) || man(nos[a], cgI) - man(nos[b], cgI); })[0];
+    /* ⚠ DE QUE LUMINÁRIA SAI CADA INTERRUPTOR (29/12/2026, pedido do Rogério no cenário R03): todos saíam do MESMO cubo (a luminária mais perto do centro
+       dos interruptores) — com um interruptor em cada ponta da sala, o eletroduto da porta de vidro atravessava a sala inteira vindo da 2ª luminária,
+       tendo outra do mesmo comando ao lado dele. Agora cada interruptor sai da luminária DE TETO mais perto dele que ele acende (o mesmo comando);
+       sem nenhuma, da mais perto da sala. A fiação segue a árvore que ficou (retornos do paralelo inclusive, um a um). */
+    function luzDoInt(cx, C) {
+      var teto = lumsArv.filter(function (L) { return !nos[L.no].parede; }); if (!teto.length) return hub;
+      var meus = teto.filter(function (L) { return cx.mods.some(function (m) { return cmds[m.cmd].luminarias.indexOf(L) >= 0; }); });
+      /* (empate a até 1 cm: o cubo, o de antes) */
+      return (meus.length ? meus : teto).map(function (L) { return { no: L.no, d: Math.round(man(nos[L.no], C) * 100) }; }).sort(function (a, b) { return a.d - b.d || (b.no === hub ? 1 : 0) - (a.no === hub ? 1 : 0); })[0].no;
+    }
     var famInt = [];
     caixasInt.forEach(function (cx, k) {
       var p = cx.pt, n = p.n, th = Math.atan2(n.x, n.z), ids = cx.mods.map(function (m) { return m.cmd; }), esq = cx.mods.map(function (m) { return m.esquema; });
@@ -887,7 +895,7 @@
       cx.no = "S" + (k + 1); cx.fid = fid; cx.C = C; cx.tipoId = tipoId; cx.caixaId = idS;
       nos[cx.no] = { x: C.x, y: base + hS, z: C.z, parede: true, n: n, caixa: idS };
       famInt.push({ id: fid, ponto: p.rotulo, tipoId: tipoId, comandos: ids, esquemas: esq, adotado: !!ex });
-      var ar = { a: hub, b: cx.no, trechos: [], tipo: "interruptor" }, H = nos[hub], topo = { x: r4(C.x), y: yRun, z: r4(C.z) };
+      var deLuz = luzDoInt(cx, C), ar = { a: deLuz, b: cx.no, trechos: [], tipo: "interruptor" }, H = nos[deLuz], topo = { x: r4(C.x), y: yRun, z: r4(C.z) };
       /* com o projeto: a caixa do interruptor já chega a algum ponto de luz da sala por eletroduto que existe → não traça outro */
       if (redeEx && lums.some(function (L) { return jaLigadas(nos[L.no], nos[cx.no]); })) ar.existente = true;
       else if (modoTeto === "parede") {
@@ -925,7 +933,9 @@
       else {
         var nS = S.n || { x: 0, z: 1 }, tg = { x: nS.z, z: -nS.x }, sg = (N.x - S.x) * tg.x + (N.z - S.z) * tg.z < 0 ? -1 : 1;
         var lado = { x: S.x + sg * tg.x * 0.03, y: S.y, z: S.z + sg * tg.z * 0.03 };
-        trechos([lado, { x: N.x, y: S.y, z: N.z }, { x: N.x, y: N.y - 0.05, z: N.z }].map(function (q) { return { x: r4(q.x), y: r4(q.y), z: r4(q.z) }; }), "parede", ar);
+        /* ⚠ a prumada a menos de 25 cm da caixa (29/12/2026, #244): num toco deitado de 13 cm a curva do corrugado não cabe — ele sai da caixa já subindo, inclinado */
+        var perto = Math.sqrt(Math.pow(N.x - lado.x, 2) + Math.pow(N.z - lado.z, 2)) < 0.25 && N.y - S.y > 0.60;
+        trechos([lado, { x: N.x, y: perto ? S.y + 0.25 : S.y, z: N.z }, { x: N.x, y: N.y - 0.05, z: N.z }].map(function (q) { return { x: r4(q.x), y: r4(q.y), z: r4(q.z) }; }), "parede", ar);
       }
       arestasN.push(ar);
     });
@@ -986,33 +996,33 @@
     arestasN.push(arA);
 
     /* ---------------------------------------------------- FIAÇÃO LÓGICA
-     * árvore: SRC → entrada → pontos de luz → (cubo) → interruptores. Demandas: fase da fonte ao cubo; neutro e terra da fonte a
-     * cada ponto de luz; o retorno de cada comando do cubo às luminárias dele; e, no ramo cubo → interruptor, os condutores do
-     * esquema (simples: fase + retorno; paralelo 1º: fase + 2 retornos de paralelo; paralelo último: 2 retornos + retorno;
-     * intermediário: 4 retornos de paralelo). Um condutor por função por trecho. */
+     * árvore: SRC → entrada → pontos de luz → interruptores (cada um na luminária dele — ver luzDoInt). Demandas, todas pelo caminho
+     * da árvore: neutro e terra da fonte a cada ponto de luz; fase da fonte ao interruptor simples e ao 1º paralelo; os 2 retornos
+     * de paralelo de um interruptor ao seguinte; e o retorno do comando, do último interruptor às luminárias dele. No ramo de cada
+     * interruptor isso dá o esquema (simples: fase + retorno; paralelo 1º: fase + 2 retornos; último: 2 retornos + retorno;
+     * intermediário: 4 retornos). Um condutor por função por trecho. */
     var viz = {}; arestasN.forEach(function (a, i) { if (a.a === a.b) return; (viz[a.a] = viz[a.a] || []).push({ to: a.b, i: i }); (viz[a.b] = viz[a.b] || []).push({ to: a.a, i: i }); });
     var pai = { SRC: null }, fila = ["SRC"], paiAr = {};
     while (fila.length) { var u = fila.shift(); arr(viz[u]).forEach(function (w) { if (pai[w.to] === undefined) { pai[w.to] = u; paiAr[w.to] = w.i; fila.push(w.to); } }); }
     function caminhoAr(a, b) { var A0 = [], x = a; while (x != null) { A0.push(x); x = pai[x]; } var Bs = [], y = b; while (y != null && A0.indexOf(y) < 0) { Bs.push(y); y = pai[y]; } var lca = y, res = []; x = a; while (x !== lca && x != null) { res.push(paiAr[x]); x = pai[x]; } Bs.forEach(function (n2) { res.push(paiAr[n2]); }); return res; }
     var cond = arestasN.map(function () { return []; });
     function poe(a, b, rot) { if (pai[a] === undefined || pai[b] === undefined) return; caminhoAr(a, b).forEach(function (i) { if (i != null && cond[i].indexOf(rot) < 0) cond[i].push(rot); }); }
-    if (caixasInt.length) poe("SRC", hub, "F");
+    /* a fase primeiro: vai a cada interruptor que a recebe (o simples e o 1º do paralelo) */
+    caixasInt.forEach(function (cx) { if (cx.mods.some(function (m) { return m.esquema === "simples" || (m.esquema === "paralelo" && m.ordem === 0); })) poe("SRC", cx.no, "F"); });
     lums.forEach(function (L) { poe("SRC", L.no, "N"); poe("SRC", L.no, "T"); });
-    ordemCmd.forEach(function (id, ci) { var K = cmds[id]; K.rot = "R" + (ci + 1); K.luminarias.forEach(function (L) { poe(L.viaInt || hub, L.no, K.rot); }); });
-    caixasInt.forEach(function (cx) {
-      var i = -1; arestasN.forEach(function (a, k) { if (a.tipo === "interruptor" && a.b === cx.no) i = k; }); if (i < 0) return;
-      var precisaF = false;
-      cx.mods.forEach(function (m) {
-        var K = cmds[m.cmd], j = m.ordem;
-        /* (o retorno do comando cujas luminárias saem TODAS desta caixa — a arandela da fachada — não sobe ao hub) */
-        if (m.esquema === "simples") { precisaF = true; if (!K.luminarias.every(function (L) { return L.viaInt === cx.no; })) cond[i].push(K.rot); }
-        else if (m.esquema === "paralelo" && j === 0) { precisaF = true; cond[i].push(K.rot + "a" + (j + 1), K.rot + "b" + (j + 1)); }
-        else if (m.esquema === "paralelo") { cond[i].push(K.rot + "a" + j, K.rot + "b" + j, K.rot); }
-        else { cond[i].push(K.rot + "a" + j, K.rot + "b" + j, K.rot + "a" + (j + 1), K.rot + "b" + (j + 1)); }
+    ordemCmd.forEach(function (id, ci) {
+      var K = cmds[id], ult = null; K.rot = "R" + (ci + 1);
+      /* os interruptores do comando, na ordem do esquema: de um ao seguinte vão os 2 retornos de paralelo */
+      caixasInt.reduce(function (s, cx) { return s.concat(cx.mods.filter(function (m) { return m.cmd === id; }).map(function (m) { return { no: cx.no, j: num(m.ordem, 0) }; })); }, []).sort(function (a, b) { return a.j - b.j; }).forEach(function (q) {
+        if (ult) { poe(ult.no, q.no, K.rot + "a" + q.j); poe(ult.no, q.no, K.rot + "b" + q.j); }
+        ult = q;
       });
-      if (precisaF) cond[i].unshift("F");
+      /* do último (ou do único) o retorno volta às luminárias (a arandela da fachada sai da caixa dele e não sobe ao teto) */
+      if (ult) K.luminarias.forEach(function (L) { poe(ult.no, L.no, K.rot); });
     });
     /* a sanca: a ponta do eletroduto que chega ao driver entra na caixa dele, na altura da faixa (js/eletracado.js pontaNaSanca — a mesma conta do traçado) */
+    var enc = Object.keys(ctx.encosta).sort();
+    if (enc.length) out.avisos.push("o eletroduto encosta em " + (enc.length === 1 ? "tubo de outra instalação (" : enc.length + " tubos de outra instalação (") + enc.slice(0, 3).join(", ") + (enc.length > 3 ? "…" : "") + ") e não há folga para passar por cima nem por baixo — desvie um dos dois");
     var TRs = TRC(); if (TRs && TRs.pontaNaSanca) lums.forEach(function (L) { if (L.yCx != null) TRs.pontaNaSanca(opsN, [nos[L.no].x, L.yCx, nos[L.no].z]); });
     var secao = num((V("secaoIluminacao") || {}).valor, 1.5), fiacao = {}, tot = { fase: 0, neutro: 0, retorno: 0, terra: 0 };
     function funcao(r) { return r === "F" ? "fase" : (r === "N" ? "neutro" : (r === "T" ? "terra" : "retorno")); }
@@ -1130,7 +1140,7 @@
     regs.forEach(function (r) {
       Object.keys(r.fiacao || {}).forEach(function (id) {
         var t = tr[id], f = r.fiacao[id]; if (!t || !f) return;
-        var s = String(num(r.secao, 1.5)), L = num(t.comprimento, 0), k = g[s] || (g[s] = { secao: num(s, 1.5), material: "cobre_450_750", metros: 0, porFuncao: { fase: 0, neutro: 0, retorno: 0, terra: 0 }, trechos: [], ligacoes: [] });
+        var s = String(num(r.secao, 1.5)), L = num(t.comprimentoReal, num(t.comprimento, 0)), k = g[s] || (g[s] = { secao: num(s, 1.5), material: "cobre_450_750", metros: 0, porFuncao: { fase: 0, neutro: 0, retorno: 0, terra: 0 }, trechos: [], ligacoes: [] });
         txt(f.c).split(" ").forEach(function (c) { if (!c) return; var fz = c === "F" ? "fase" : (c === "N" ? "neutro" : (c === "T" ? "terra" : "retorno")); g[s].porFuncao[fz] = r4(g[s].porFuncao[fz] + L); });
         k.metros = r4(k.metros + L * num(f.n, 0)); k.trechos.push(id); if (k.ligacoes.indexOf(r.id) < 0) k.ligacoes.push(r.id);
       });

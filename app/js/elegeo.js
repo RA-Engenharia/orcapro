@@ -368,6 +368,8 @@
   function indice() {
     if (REG.grade || !REG.R) return;
     REG.porId = {}; REG.grade = {};
+    /* o arco do corrugado traçado pelo sistema (curvaDN) sai da conta única do js/biminst.js: o desenho é o que se orça */
+    var BIc = global.BimInst; try { REG.curvas = BIc && BIc.curvasDe ? BIc.curvasDe(REG.R.trechos, REG.R.pecas) : {}; } catch (e) { REG.curvas = {}; }
     (REG.R.trechos || []).forEach(function (t) {
       REG.porId[t.id] = t;
       [pv(t.p1), pv(t.p2)].forEach(function (P, lado) { var k = celula(P); (REG.grade[k] = REG.grade[k] || []).push({ t: t, lado: lado }); });
@@ -408,6 +410,10 @@
   var FLEX = { elet_corrugado: 1, elet_corrugado_ref: 1, elet_flexivel_metalico: 1, elet_pead: 1 };
   /* o canto contínuo: o nó tem SÓ este trecho e mais um, ambos flexíveis, sem caixa ali, e o ângulo de desvio entre ~2° e ~170° */
   function canto(t, lado, P, d, Ltrecho, c) {
+    if (num(t.curvaDN, 0) > 0) {
+      indice(); var cv = (REG.curvas || {})[t.id], q = cv && cv[lado ? "p2" : "p1"], v2 = q && REG.porId[q.viz];
+      if (v2) { var Q2 = pv(q.vizLado ? v2.p1 : v2.p2), P2 = pv(q.vizLado ? v2.p2 : v2.p1); return { C: P, dleg: lado ? mul(d, -1) : d, dn: nrmz(sub(Q2, P2)), Rb: q.R, tl: q.tl, del: q.del }; }
+    }
     var viz = noEm(P, t);
     if (viz.length !== 1) return null;
     var e = viz[0], vt = e.t; if (!FLEX[vt.material] || vt.sistema !== t.sistema) return null;

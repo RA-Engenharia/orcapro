@@ -1164,7 +1164,7 @@
     var qdFace = Z.quadro && Z.quadro.p && (Z.quadro.y == null || Math.abs(Z.quadro.y - cota) < 1.5) ? face(Z.quadro.p[0], Z.quadro.p[2], ambDe(Z.quadro.p[0], Z.quadro.p[2], Z.quadro.amb)) : null;
     var qdPos = Z.quadro && Z.quadro.p && (Z.quadro.y == null || Math.abs(Z.quadro.y - cota) < 1.5) ? (qdFace ? P(qdFace.fx, qdFace.fz) : P(Z.quadro.p[0], Z.quadro.p[2])) : null;
     var qdAj = qdPos && qdFace ? [qdPos[0] + qdFace.nx * 3.2, qdPos[1] + qdFace.nz * 3.2] : qdPos;
-    if (qdAj) nodes.QD = { id: "QD", c: qdAj, f: { t: "c", c: qdAj, r: 2.4 }, R: 4.8, circ: false };
+    if (qdAj) nodes.QD = { id: "QD", c: qdAj, f: { t: "c", c: qdAj, r: 2.4 }, R: 4.8, circ: false, fim: qdFace ? [qdPos[0] + qdFace.nx * 0.3, qdPos[1] + qdFace.nz * 0.3] : null };   /* fim: o feixe chega na face do quadro (antes parava no ar, a 2,4 mm dele) */
     /* ---------- o GRAFO: no máximo UMA ligação entre dois nós; os circuitos que dividem o trecho vão nela ---------- */
     var edges = {};
     function cm1(cid, caps, papel) { var o = {}, c = {}; Object.keys(caps).forEach(function (t) { c[t] = caps[t]; }); o[cid] = { c: c, papel: papel }; return o; }
@@ -1233,6 +1233,24 @@
       /* tomadas e pontos de força da MESMA parede são encadeados em sequência ao longo dela; só um ramo vai à luminária */
       var gk = sm.ambE + "|" + sm.edge; (gruposParede[gk] = gruposParede[gk] || []).push(sm);
     });
+    /* ⚠ 29/12/2026: tomada e interruptor na MESMA prumada (a de 0,30 m debaixo do interruptor, a da bancada sobre a baixa) são um ponto só na planta, e saíam
+       um símbolo em cima do outro. O segundo desliza ao longo da parede, para o lado mais curto que caiba nela, até não tocar nenhum vizinho */
+    function afastaTomada(sm) {
+      var ar0 = arestas[sm.edge], f = sm.forma; if (!ar0 || !f || f.t !== "o") return;
+      var A1 = P(ar0[0][0], ar0[0][1]), B1 = P(ar0[1][0], ar0[1][1]), dl = dist2(A1, B1) || 1e-9, tg = [(B1[0] - A1[0]) / dl, (B1[1] - A1[1]) / dl], s0 = (f.c[0] - A1[0]) * tg[0] + (f.c[1] - A1[1]) * tg[1];
+      var viz = intFeitos.filter(function (o) { return o.edge === sm.edge && o.forma && o.forma.t === "o"; }).map(function (o) { return { s: (o.forma.c[0] - A1[0]) * tg[0] + (o.forma.c[1] - A1[1]) * tg[1], m: o.forma.hv + f.hv }; });
+      function toca(s, fl) { return viz.some(function (v) { return Math.abs(s - v.s) < v.m + fl - 1e-6; }); }
+      if (toca(s0, 0)) {
+        var cand = []; viz.forEach(function (v) { [v.s + v.m + 0.6, v.s - v.m - 0.6].forEach(function (s) { if (s > f.hv && s < dl - f.hv && !toca(s, 0.5)) cand.push(s); }); });
+        cand.sort(function (u, v) { return Math.abs(u - s0) - Math.abs(v - s0); });
+        if (cand.length && Math.abs(cand[0] - s0) < 12) {
+          var mv = [tg[0] * (cand[0] - s0), tg[1] * (cand[0] - s0)], nd0 = nodes[sm.p.id]; ["q", "o", "cen", "fim"].forEach(function (c0) { if (sm[c0]) sm[c0] = [sm[c0][0] + mv[0], sm[c0][1] + mv[1]]; });
+          f.c = [f.c[0] + mv[0], f.c[1] + mv[1]]; sm.t += (cand[0] - s0) / o.k; if (nd0) { nd0.c = sm.cen; nd0.f = f; nd0.fim = sm.fim || null; }
+        }
+      }
+      intFeitos.push(sm);
+    }
+    simbolos.forEach(function (sm) { if (sm.caixa && sm.p.kind !== "interruptor") afastaTomada(sm); });
     Object.keys(gruposParede).forEach(function (gk) {
       var gp = gruposParede[gk].sort(function (a1, b1) { return a1.t - b1.t; }), nd = nodeAmbId[gp[0].ambE], m = 0, bd = 1e9, mp = gp.map(function (s0) { return cm1(s0.cid, CAP_FNP, "tomada"); }), nG = gp.length;
       gp.forEach(function (s0, i7) { var d7 = dist2(nodes[nd].c, s0.cen); if (d7 < bd) { bd = d7; m = i7; } });
@@ -1249,9 +1267,69 @@
       if (qdAj) addEdge("QD", nodeAmbId[ord[0]], cm1(cid, CAP_FNP, "tronco"), "a");
       for (var i2 = 1; i2 < ord.length; i2++) addEdge(nodeAmbId[ord[i2 - 1]], nodeAmbId[ord[i2]], cm1(cid, CAP_FNP, "tronco"), "a");
     });
+    /* ⚠ A PLANTA SEGUE O ELETRODUTO DO MODELO (29/12/2026, "planta compatível com o 3D"). Até aqui a ligação era lógica: tomadas da mesma parede em corrente
+       e o circuito de luminária em luminária. No modelo cada caixa pode sair direto do quadro — a planta mostrava um eletroduto que ninguém ia instalar, com a
+       fiação e o diâmetro de outro, e a caixa de passagem ficava solta. Agora cada linha é um caminho de EleTracado.caminhos (caixa a caixa), com os circuitos, os
+       condutores (ci.cond do trecho) e o DN dele. Dois eletrodutos entre as mesmas caixas são duas linhas (par 1, 2...). O que vai a outro pavimento
+       termina na subida/descida. Sem eletroduto para a maioria dos pontos a planta segue esquemática, e o aviso diz isso. */
+    var subidas = [];
+    function ligacoesReais() {
+      var ET0 = dep("EleTracado", "./eletracado.js"), C0r = null; if (!ET0 || !ET0.caminhos || !Object.keys(tr).length) return null;
+      try { C0r = ET0.caminhos({ estado: o.estado, analise: Z }); } catch (eC) { return null; } if (!C0r || !C0r.ok || !C0r.caminhos.length) return null;
+      var E2 = {}, cont = {}, tocado = {};
+      function canon(id) { var n0 = nodes[id]; return n0 ? n0.id : null; }   /* dois interruptores na mesma caixa, fitas da mesma sanca: um nó só */
+      function noDaPonta(t) {
+        if (t.tipo === "quadro") return nodes.QD ? "QD" : null;
+        if (t.ponto != null) return canon(t.ponto);
+        return null;
+      }
+      function solto(id, q, r) { if (!nodes[id]) nodes[id] = { id: id, c: q, f: { t: "c", c: q, r: r }, R: r + 0.6, circ: false }; return id; }
+      C0r.caminhos.forEach(function (c) {
+        var meus = c.trechos.filter(function (t) { return tr[t] && noPav(Z, t, tr[t], pav.k, cota, cotaProx); });
+        if (!meus.length) {
+          /* o eletroduto corre na laje de baixo (é da outra planta) e só a caixa está aqui: a marca de descida vai encostada na caixa, dentro da parede */
+          [c.de, c.para].forEach(function (t) {
+            var n9 = t.ponto != null ? canon(t.ponto) : null, s9 = n9 && nodes[n9].sm; if (!s9 || tocado[n9]) return; tocado[n9] = 1;
+            var q9 = s9.caixa ? [s9.q[0] - s9.nrm[0] * 2.7, s9.q[1] - s9.nrm[1] * 2.7] : [s9.q[0] + raioF(s9.forma) + 1.5, s9.q[1]], o9 = t === c.de ? c.para : c.de;
+            subidas.push({ id: "SB:" + subidas.length, c: q9, sobe: o9.y > t.y, junto: true });
+          });
+          return;
+        }
+        /* a entrada (quadro -> caixas enterradas -> rua) é da implantação e do perfil: desenhada aqui, puxava a casa de 1:20 para 1:50 */
+        var enterra = meus.some(function (t) { return Math.max(Number(tr[t].p1.y), Number(tr[t].p2.y)) < cota - 0.25; });
+        if (enterra && [c.de, c.para].every(function (t) { return t.ponto == null; })) return;
+        var inteiro = meus.length === c.trechos.length, a = noDaPonta(c.de), b = noDaPonta(c.para);
+        /* a ponta que não é símbolo desta planta: a caixa ou a derivação neste pavimento, ou a subida/descida no último ponto do eletroduto aqui */
+        function ponta(t, prim) {
+          if (inteiro && t.tipo !== "quadro" && t.ponto == null) return solto("CX:" + (t.id || (t.x.toFixed(2) + "," + t.z.toFixed(2))), P(t.x, t.z), t.id ? 1.6 : 0.3);
+          if (inteiro) return null;
+          var tk = tr[prim ? meus[0] : meus[meus.length - 1]], e1 = [tk.p1, tk.p2].sort(function (u, v) { return Math.hypot(u.x - t.x, u.z - t.z) + Math.abs(u.y - t.y) - Math.hypot(v.x - t.x, v.z - t.z) - Math.abs(v.y - t.y); })[0], q = P(Number(e1.x), Number(e1.z));
+          var ja = subidas.filter(function (s) { return !s.junto && dist2(s.c, q) < 2.4; })[0];
+          if (!ja) { ja = { id: "SB:" + subidas.length, c: q, sobe: t.y > Number(e1.y) }; subidas.push(ja); solto(ja.id, q, 0.9); }
+          return ja.id;
+        }
+        a = a || ponta(c.de, true); b = b || ponta(c.para, false); if (!a || !b || a === b) return;
+        var circ = {}; c.circuitos.forEach(function (cid) {
+          var m = { F: 0, N: 0, PE: 0, R: 0 }, tem = false, cd = (byId[cid] && byId[cid].cond) || {};
+          meus.forEach(function (t) { if (!cd[t]) return; tem = true; Object.keys(m).forEach(function (x) { m[x] = Math.max(m[x], cd[t][x] || 0); }); });
+          if (tem) circ[cid] = { c: m, papel: "real" };
+        });
+        /* a caixa de passagem com dois eletrodutos parte a linha nela */
+        var seq = [a].concat(inteiro ? c.passagem.map(function (k0) { return solto("CX:" + k0.id, P(k0.x, k0.z), 1.6); }) : [], [b]);
+        for (var i = 0; i + 1 < seq.length; i++) {
+          var u = seq[i], v = seq[i + 1], base = u < v ? u + "|" + v : v + "|" + u; if (u === v) continue; cont[base] = (cont[base] || 0) + 1; tocado[u] = tocado[v] = 1;
+          E2[cont[base] > 1 ? base + "#" + cont[base] : base] = { a: u, b: v, circ: circ, dir: "a", par: cont[base], onde: c.onde === "parede" ? "par" : c.onde, dn: c.dn, trechos: meus };
+        }
+      });
+      Object.keys(E2).forEach(function (kk) { E2[kk].pares = cont[kk.split("#")[0]]; });
+      var falta = simbolos.filter(function (s) { return nodes[s.p.id] && !tocado[nodes[s.p.id].id]; });
+      if (!simbolos.length || falta.length > simbolos.length / 2) { subidas.length = 0; Object.keys(nodes).forEach(function (id) { if (/^(CX|SB):/.test(id)) delete nodes[id]; }); return null; }
+      return { edges: E2, falta: falta.map(function (s) { return s.p.id; }) };
+    }
+    var reais = ligacoesReais(); if (reais) edges = reais.edges;
     /* uma ligação que passaria por cima de um nó (a luminária, ou um símbolo bem no caminho) é PARTIDA nele: A-C vira A-N e N-C, com os mesmos circuitos
        (elimina a linha duplicada e a sobreposta colinear: o trecho em comum fica numa linha só) */
-    for (var pas = 0, mudou = true; mudou && pas < 10; pas++) {
+    for (var pas = 0, mudou = !reais; mudou && pas < 10; pas++) {   /* só na esquemática: a ligação real não se parte nem se funde */
       mudou = false;
       Object.keys(edges).forEach(function (kk) {
         var e = edges[kk]; if (!e) return;
@@ -1328,15 +1406,27 @@
     function segX(a, b, c, d) { function o(p, q, r) { return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); } return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; }
     function arcoLivre(e, p1, p2) {
       /* entre arcos leves dos dois lados (flecha 6 a 25 %), o que encosta em menos símbolos alheios */
-      var Lc = dist2(p1, p2), ux = (p2[0] - p1[0]) / Lc, uy = (p2[1] - p1[1]) / Lc, n0 = Math.max(10, Math.min(28, Math.ceil(Lc / 2.2))), best = null, bh = 1e9;
-      [0.06, -0.06, 0.12, -0.12, 0.18, -0.18, 0.25, -0.25].forEach(function (fl) {
+      var Lc = dist2(p1, p2), ux = (p2[0] - p1[0]) / Lc, uy = (p2[1] - p1[1]) / Lc, n0 = Math.max(10, Math.min(28, Math.ceil(Lc / 2.2))), best = null, bh = 1e9, perto = nosPerto(p1, p2, 0.25);
+      [0.06, -0.06, 0.03, -0.03, 0.09, -0.09, 0.12, -0.12, 0.15, -0.15, 0.18, -0.18, 0.25, -0.25].forEach(function (fl) {
         var q = [(p1[0] + p2[0]) / 2 - uy * 2 * fl * Lc, (p1[1] + p2[1]) / 2 + ux * 2 * fl * Lc], pts = [], h = 0;
         for (var i = 0; i <= n0; i++) { var s = i / n0; pts.push([(1 - s) * (1 - s) * p1[0] + 2 * (1 - s) * s * q[0] + s * s * p2[0], (1 - s) * (1 - s) * p1[1] + 2 * (1 - s) * s * q[1] + s * s * p2[1]]); }
         /* conta também o disco da letra do interruptor (o "10b" ao lado do símbolo), inclusive o das pontas: sem a rota em grade para a ligação curta, o arco livre passava por cima dele */
-        pts.forEach(function (pt, k) { if (k < 2 || k > pts.length - 3) return; Object.keys(nodes).forEach(function (id) { var N = nodes[id]; if (N.disco && dist2(pt, N.disco.c) < N.disco.r + 0.8) h++; if (id !== e.a && id !== e.b && N.R > 0 && dentroF(pt, N.f, 0.4)) h++; }); });
-        h += Math.abs(fl) * 4;   /* a curva mais leve desempata */
-        if (h < bh) { bh = h; best = pts; }
+        pts.forEach(function (pt, k) { if (k < 2 || k > pts.length - 3) return; perto.forEach(function (id) { var N = nodes[id]; if (N.disco && dist2(pt, N.disco.c) < N.disco.r + 0.8) h++; if (id !== e.a && id !== e.b && N.R > 0 && dentroF(pt, N.f, 0.4)) h++; }); });
+        var toca = h; h += Math.abs(fl) * 4 + Math.min(2.5, brigaLinhas(e, pts) * 0.15);   /* a curva mais leve desempata; correr colada em outra linha custa quase o mesmo que encostar num símbolo */
+        if (h < bh) { bh = h; best = pts; best.livre = toca < 1; }   /* livre = não encosta em símbolo nenhum */
       });
+      return best;
+    }
+    /* curva em S (cúbica) quando nenhum arco simples passa livre: contorna o símbolo do caminho sem as quinas da rota em grade */
+    function curvaS(e, p1, p2) {
+      var Lc = dist2(p1, p2), ux = (p2[0] - p1[0]) / Lc, uy = (p2[1] - p1[1]) / Lc, n0 = Math.max(14, Math.min(36, Math.ceil(Lc / 2))), best = null, bc = 1e9, V = [-0.45, -0.3, -0.18, -0.08, 0.08, 0.18, 0.3, 0.45], perto = nosPerto(p1, p2, 0.45);
+      V.forEach(function (fa) { V.forEach(function (fb) {
+        var c1 = [p1[0] + ux * Lc * 0.33 - uy * fa * Lc, p1[1] + uy * Lc * 0.33 + ux * fa * Lc], c2 = [p1[0] + ux * Lc * 0.67 - uy * fb * Lc, p1[1] + uy * Lc * 0.67 + ux * fb * Lc], pts = [], ok = true, i;
+        for (i = 0; i <= n0; i++) { var s = i / n0, z = 1 - s; pts.push([z * z * z * p1[0] + 3 * z * z * s * c1[0] + 3 * z * s * s * c2[0] + s * s * s * p2[0], z * z * z * p1[1] + 3 * z * z * s * c1[1] + 3 * z * s * s * c2[1] + s * s * s * p2[1]]); }
+        for (i = 2; i < pts.length - 2 && ok; i++) perto.forEach(function (id) { var N = nodes[id]; if (!ok) return; if (N.disco && dist2(pts[i], N.disco.c) < N.disco.r + 0.6) ok = false; if (id !== e.a && id !== e.b && dentroF(pts[i], N.f, 0.4)) ok = false; });
+        if (!ok) return;
+        var cc = (Math.abs(fa) + Math.abs(fb)) * 6 + Math.abs(fa - fb) * 6 + brigaLinhas(e, pts) * 0.8; if (cc < bc) { bc = cc; best = pts; }
+      }); });
       return best;
     }
     function suave(pts) {
@@ -1348,28 +1438,64 @@
       }
       return pts;
     }
-    var diag = { legs: [], simbolos: [], numeros: [], paredes: [], ambs: {}, k: k, semMarca: 0, semIdent: [], setas: 0, nTrechos: 0, ints: [], semChamada: [], marcas: [], chamadas: [], naLinha: [], nos: {}, paredesPoly: walls.map(function (w0) { return w0.pts.map(function (q0) { return P(q0[0], q0[1]); }); }), coincidentes: coinc }, rotLig = [], segsLig = [];
+    var diag = { legs: [], simbolos: [], numeros: [], paredes: [], ambs: {}, k: k, semMarca: 0, semIdent: [], setas: 0, nTrechos: 0, ints: [], semChamada: [], marcas: [], chamadas: [], naLinha: [], nos: {}, paredesPoly: walls.map(function (w0) { return w0.pts.map(function (q0) { return P(q0[0], q0[1]); }); }), coincidentes: coinc, esquematica: !reais, semEletroduto: reais ? reais.falta : [] }, rotLig = [], segsLig = [];
     arestas.forEach(function (e) { diag.paredes.push([P(e[0][0], e[0][1]), P(e[1][0], e[1][1])]); }); ambs.forEach(function (x) { diag.ambs[x.id] = arr(x.pts).map(function (q) { return P(q[0], q[1]); }); });
     /* ARCO LEVE em cada ligação (curvatura suave e constante, flecha de 10% do comprimento, como os arcos do modelo): o arco sai da ponta de MAIOR grau virando sempre para o mesmo lado (os arcos vizinhos
        do mesmo nó abrem em leque, sem se cruzar perto dele); se o lado escolhido bate num símbolo, tenta o outro lado e depois flechas menores; sem lugar, o caminho com desvio */
     Object.keys(nodes).forEach(function (id) { diag.nos[id] = nodes[id].c; });
     var grau = {};
     Object.keys(edges).forEach(function (kk) { var e0 = edges[kk]; grau[e0.a] = (grau[e0.a] || 0) + 1; grau[e0.b] = (grau[e0.b] || 0) + 1; });
+    /* ⚠ 29/12/2026: com cada caixa saindo direto do quadro, duas linhas vizinhas do feixe corriam coladas (menos de 1,2 mm) ou se cruzavam na saída do nó, e
+       não dava para dizer qual era qual. O arco agora mede contra as OUTRAS linhas (o plano de todas, refeito em três voltas antes de desenhar: na ordem
+       do desenho, a primeira linha não sabia das que viriam) e fica com a curva que não encosta em nenhuma. */
+    var planoArcos = {};
+    function brigaLinhas(e, pts, teto) {
+      /* teto: passou do melhor custo já achado, para (são ~60 linhas × 24 curvas × 5 voltas: sem as caixas e o teto a vista da tela levava o dobro do tempo) */
+      var x0b = 1e9, x1b = -1e9, y0b = 1e9, y1b = -1e9, custo = 0, i, S = [], ks = Object.keys(planoArcos); if (teto == null) teto = 1e9;
+      for (i = 0; i < pts.length; i++) { var q = pts[i]; if (q[0] < x0b) x0b = q[0]; if (q[0] > x1b) x1b = q[0]; if (q[1] < y0b) y0b = q[1]; if (q[1] > y1b) y1b = q[1]; }
+      for (i = 0; i + 1 < pts.length; i++) { var a = pts[i], ux = pts[i + 1][0] - a[0], uy = pts[i + 1][1] - a[1], Lu = Math.sqrt(ux * ux + uy * uy); if (Lu > 1e-6) S.push({ a: a, b: pts[i + 1], ux: ux / Lu, uy: uy / Lu, L: Lu, mx: a[0] + ux / 2, my: a[1] + uy / 2 }); }
+      for (var n = 0; n < ks.length && custo < teto; n++) {
+        var pl = planoArcos[ks[n]], eg = edges[ks[n]]; if (eg === e || pl.x1 < x0b - 2.4 || pl.x0 > x1b + 2.4 || pl.y1 < y0b - 2.4 || pl.y0 > y1b + 2.4) continue;
+        var no = eg.a === e.a || eg.b === e.a ? e.a : (eg.a === e.b || eg.b === e.b ? e.b : null), cN = no && nodes[no].c, rN = cN && (grau[no] || 0) >= 8 ? 10 : 7, tot = 0;
+        for (var m = 0; m < pl.s.length; m++) {
+          var g = pl.s[m]; if (g.mx + g.L / 2 < x0b - 2.4 || g.mx - g.L / 2 > x1b + 2.4 || g.my + g.L / 2 < y0b - 2.4 || g.my - g.L / 2 > y1b + 2.4) continue;
+          for (i = 0; i < S.length; i++) {
+            var s = S[i], al = (s.L + g.L) / 2 + 2.4, dx = g.mx - s.mx, dy = g.my - s.my; if (dx > al || dx < -al || dy > al || dy < -al) continue;
+            var dN = cN ? Math.sqrt((s.mx - cN[0]) * (s.mx - cN[0]) + (s.my - cN[1]) * (s.my - cN[1])) : 1e9;
+            if (cN && dN - s.L / 2 <= 9.5 && segX(s.a, s.b, g.a, g.b)) custo += 6;   /* cruzam-se na saída do mesmo nó: o leque não abre */
+            if (Math.abs(s.ux * g.uy - s.uy * g.ux) > 0.18 || dN < rN) continue;   /* saem do mesmo ponto: perto dele é natural estarem juntas */
+            var s0 = (g.a[0] - s.a[0]) * s.ux + (g.a[1] - s.a[1]) * s.uy, s1 = (g.b[0] - s.a[0]) * s.ux + (g.b[1] - s.a[1]) * s.uy, ov = Math.min(s.L, Math.max(s0, s1)) - Math.max(0, Math.min(s0, s1)); if (ov <= 0) continue;
+            var d0 = Math.abs((g.a[1] - s.a[1]) * s.ux - (g.a[0] - s.a[0]) * s.uy), d1 = Math.abs((g.b[1] - s.a[1]) * s.ux - (g.b[0] - s.a[0]) * s.uy);
+            if (Math.min(d0, d1) < 1.4 && Math.max(d0, d1) < 2.4) tot += ov;
+          }
+        }
+        if (tot > 2) custo += tot;
+      }
+      return custo;
+    }
+    /* os nós que a curva pode tocar: só os da caixa da corda (com a flecha) — o laço por ponto varria a planta inteira */
+    function nosPerto(p1, p2, fl) {
+      var f = fl * dist2(p1, p2) + 9, x0n = Math.min(p1[0], p2[0]) - f, x1n = Math.max(p1[0], p2[0]) + f, y0n = Math.min(p1[1], p2[1]) - f, y1n = Math.max(p1[1], p2[1]) + f;
+      return Object.keys(nodes).filter(function (id) { var N = nodes[id]; if (!(N.R > 0)) return false; var c0 = N.f.c || N.c; return c0[0] > x0n && c0[0] < x1n && c0[1] > y0n && c0[1] < y1n; });
+    }
     function arcoLig(e, p1, p2, infl, nrmDentro) {
       var Lc = dist2(p1, p2), ux = (p2[0] - p1[0]) / Lc, uy = (p2[1] - p1[1]) / Lc, nx = -uy, ny = ux, ga = grau[e.a] || 0, gb = grau[e.b] || 0, hubA = ga > gb || (ga === gb && e.a < e.b), sg0 = hubA ? 1 : -1;
+      if (e.pares > 1) { sg0 = (e.par % 2 ? 1 : -1) * (e.a < e.b ? 1 : -1); nrmDentro = null; }   /* dois eletrodutos entre as mesmas caixas: um arco para cada lado */
       if (nrmDentro) sg0 = (nx * nrmDentro[0] + ny * nrmDentro[1]) >= 0 ? 1 : -1;   /* símbolos encadeados na mesma parede: o arco abre para DENTRO do ambiente */
-      var n0 = Math.max(10, Math.min(28, Math.ceil(Lc / 2.2))), flechas = [0.09, 0.07, 0.05, 0.03, 0.02];
-      for (var f = 0; f < flechas.length; f++) for (var sd = 0; sd < (nrmDentro ? 1 : 2); sd++) {
+      var n0 = Math.max(10, Math.min(48, Math.ceil(Lc / 2))), flechas = e.pares > 1 ? (e.par > 2 ? [0.18, 0.15] : [0.09, 0.07, 0.12, 0.05]) : [0.09, 0.07, 0.05, 0.03, 0.02, 0.12, 0.08, 0.06, 0.04, 0.1, 0.11, 0.13], melhor = null, bc = 1e9, perto = nosPerto(p1, p2, 0.2);
+      for (var f = 0; f < flechas.length; f++) for (var sd = 0; sd < (nrmDentro || e.pares > 1 ? 1 : 2); sd++) {
         var sg = sd ? -sg0 : sg0, q = [(p1[0] + p2[0]) / 2 + nx * sg * 2 * flechas[f] * Lc, (p1[1] + p2[1]) / 2 + ny * sg * 2 * flechas[f] * Lc], pts = [], ok = true;
         for (var i = 0; i <= n0; i++) { var t = i / n0; pts.push([(1 - t) * (1 - t) * p1[0] + 2 * (1 - t) * t * q[0] + t * t * p2[0], (1 - t) * (1 - t) * p1[1] + 2 * (1 - t) * t * q[1] + t * t * p2[1]]); }
-        for (var j = 0; j < pts.length && ok; j++) Object.keys(nodes).forEach(function (id) {
+        for (var j = 0; j < pts.length && ok; j++) perto.forEach(function (id) {
           var N = nodes[id]; if (!ok || !(N.R > 0)) return;
           if (id === e.a || id === e.b) { if (!N.fim && j > 1 && j < pts.length - 2 && dentroF(pts[j], N.f, -0.3)) ok = false; if (N.disco && dist2(pts[j], N.disco.c) < N.disco.r + 0.8) ok = false; }
           else if (dentroF(pts[j], N.f, infl)) ok = false;
         });
-        if (ok) return pts;
+        if (!ok) continue;
+        var cb = brigaLinhas(e, pts, bc); if (cb === 0) return pts;
+        if (cb < bc) { bc = cb; melhor = pts; }
       }
-      return null;
+      return melhor;
     }
     /* posição e tangente a s mm do começo da ligação (para a seta, as marcas e o número do circuito sobre o arco) */
     function ptS(it, s) { s = Math.max(0, Math.min(it.L, s)); var i = 1; while (i < it.pts.length - 1 && it.cum[i] < s) i++; var sg = (it.cum[i] - it.cum[i - 1]) || 1e-9, t = (s - it.cum[i - 1]) / sg; return [it.pts[i - 1][0] + (it.pts[i][0] - it.pts[i - 1][0]) * t, it.pts[i - 1][1] + (it.pts[i][1] - it.pts[i - 1][1]) * t]; }
@@ -1439,25 +1565,46 @@
     function cruzaMovel(bx) { for (var i = 0; i < segsMov.length; i++) { var g = segsMov[i]; if (Math.max(g[0], g[2]) < bx[0] || Math.min(g[0], g[2]) > bx[2] || Math.max(g[1], g[3]) < bx[1] || Math.min(g[1], g[3]) > bx[3]) continue; if (segCaixa([g[0], g[1]], [g[2], g[3]], bx)) return true; } return false; }
     var arqN = D.sg.length;   /* os traços da arquitetura (paredes, vãos, portas) vêm antes dos eletrodutos: a chamada pode passar sobre a folha da porta, nunca sobre eletroduto, símbolo ou texto */
     var parFeito = {};
-    marca("eletrodutos");
-    Object.keys(edges).sort().forEach(function (kk) {
-      var e = edges[kk], A = nodes[e.a], B = nodes[e.b], Lq = dist2(A.c, B.c); if (Lq < 1e-6) return;
-      var kPar = [A.id, B.id].sort().join("|"); if (parFeito[kPar]) return; parFeito[kPar] = 1;   /* ponto repetido no modelo: a ligação sai uma vez */
+    function dnDaLig(e) { return typeof o.dnDe !== "function" ? null : (reais ? (e.dn && e.dn !== o.dnPadrao ? "Ø" + e.dn : null) : o.dnDe(e.a, e.b)); }
+    function planeja(kk, pts) {
+      var pl = { s: [], x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 };
+      pts.forEach(function (q, i) {
+        pl.x0 = Math.min(pl.x0, q[0]); pl.x1 = Math.max(pl.x1, q[0]); pl.y0 = Math.min(pl.y0, q[1]); pl.y1 = Math.max(pl.y1, q[1]); if (!i) return;
+        var a = pts[i - 1], dx = q[0] - a[0], dy = q[1] - a[1], L0 = Math.sqrt(dx * dx + dy * dy); if (L0 > 1e-6) pl.s.push({ a: a, b: q, ux: dx / L0, uy: dy / L0, L: L0, mx: a[0] + dx / 2, my: a[1] + dy / 2 });
+      });
+      planoArcos[kk] = pl;
+    }
+    function pontasLig(e) {
+      var A = nodes[e.a], B = nodes[e.b], Lq = dist2(A.c, B.c); if (Lq < 1e-6) return null;
       var ux0 = (B.c[0] - A.c[0]) / Lq, uy0 = (B.c[1] - A.c[1]) / Lq, sA = saidaF(A.f, A.c, [ux0, uy0]), sB = saidaF(B.f, B.c, [-ux0, -uy0]);
-      var p1 = [A.c[0] + ux0 * sA, A.c[1] + uy0 * sA], p2 = [B.c[0] - ux0 * sB, B.c[1] - uy0 * sB];
+      var mesmaP = !!(A.sm && B.sm && A.sm.caixa && B.sm.caixa && A.sm.edge >= 0 && A.sm.edge === B.sm.edge && A.sm.p.amb === B.sm.p.amb);
       /* o eletroduto TERMINA na caixinha embutida (o do modelo passa por dentro do símbolo até ela); entre símbolos da mesma parede encadeados, para na borda como antes */
-      var mesmaP = A.sm && B.sm && A.sm.caixa && B.sm.caixa && A.sm.edge >= 0 && A.sm.edge === B.sm.edge && A.sm.p.amb === B.sm.p.amb;
-      if (A.fim && !mesmaP) p1 = A.fim; if (B.fim && !mesmaP) p2 = B.fim;
+      return { p1: A.fim && !mesmaP ? A.fim : [A.c[0] + ux0 * sA, A.c[1] + uy0 * sA], p2: B.fim && !mesmaP ? B.fim : [B.c[0] - ux0 * sB, B.c[1] - uy0 * sB], mesmaP: mesmaP, Lq: Lq };
+    }
+    var chavesLig = Object.keys(edges).sort();
+    for (var vp = 0; vp < 4; vp++) chavesLig.forEach(function (kk) {
+      var e = edges[kk], pl = pontasLig(e); if (!pl || dist2(pl.p1, pl.p2) < 3) return; var nd = pl.mesmaP ? nodes[e.a].sm.nrm : null;
+      planeja(kk, arcoLig(e, pl.p1, pl.p2, 0.7, nd) || arcoLig(e, pl.p1, pl.p2, 0.15, nd) || curvaS(e, pl.p1, pl.p2) || arcoLivre(e, pl.p1, pl.p2));
+    });
+    marca("eletrodutos");
+    chavesLig.forEach(function (kk) {
+      var e = edges[kk], A = nodes[e.a], B = nodes[e.b], pl = pontasLig(e); if (!pl) return;
+      var kPar = [A.id, B.id].sort().join("|") + "#" + (e.par || 1); if (parFeito[kPar]) return; parFeito[kPar] = 1;   /* ponto repetido no modelo: a ligação sai uma vez */
+      var p1 = pl.p1, p2 = pl.p2, mesmaP = pl.mesmaP, Lq = pl.Lq;
       var retaFim = false;
-      if ((dist2(p1, p2) < 3 || Lq < 8) && A.fim && B.fim) { p1 = A.fim; p2 = B.fim; retaFim = true; if (dist2(p1, p2) < 1.5) { diag.semIdent.push({ k: kk, motivo: "coincidente", desenhado: false }); return; } }   /* caixinhas coladas: a ligação vai de caixinha a caixinha, reta, dentro da parede */
+      if ((dist2(p1, p2) < 3 || Lq < 8) && A.fim && B.fim && e.a !== "QD" && e.b !== "QD") { p1 = A.fim; p2 = B.fim; retaFim = true; if (dist2(p1, p2) < 1.5) { diag.semIdent.push({ k: kk, motivo: "coincidente", desenhado: false }); return; } }   /* caixinhas coladas: a ligação vai de caixinha a caixinha, reta, dentro da parede */
       if (dist2(p1, p2) < 3) { diag.semIdent.push({ k: kk, motivo: "coincidente", desenhado: false }); return; }
       /* ⚠ SEM NOVELO (18/12/2026, pente fino da planta elétrica): a rota de desvio (grade + suavização) fazia zigue-zague e voltava para trás perto da
          porta da lavanderia, mesmo sem laço fechado. Ligação curta (menos de 1,2 m no modelo) nunca vai por rota: arco simples (ou reta de caixinha
          a caixinha). A rota só vale se andar sempre para a frente e não se cruzar (semVolta); senão, o arco leve que passa por cima do símbolo */
       var curta = Lq < 1.2 * k, viaL = "arco", rS = null;
-      var caminho = retaFim ? [p1, p2] : (arcoLig(e, p1, p2, 0.7, mesmaP ? A.sm.nrm : null) || arcoLig(e, p1, p2, 0.15, mesmaP ? A.sm.nrm : null) ||
+      /* a subida colada no quadro: um toco reto (os arcos de 3 mm dos dois ou três eletrodutos viravam um borrão ao lado dele) */
+      var tocoQD = Lq < 9 && (e.a === "QD" || e.b === "QD") && /^SB:/.test(e.a === "QD" ? e.b : e.a);
+      var caminho = retaFim || tocoQD ? [p1, p2] : (arcoLig(e, p1, p2, 0.7, mesmaP ? A.sm.nrm : null) || arcoLig(e, p1, p2, 0.15, mesmaP ? A.sm.nrm : null) ||
+        ((rS = arcoLivre(e, p1, p2)).livre ? (viaL = "livre", rS) : null) ||   /* um arco mais aberto, sem tocar em nada, antes do desvio (que ondula) */
+        ((rS = curvaS(e, p1, p2)) ? (viaL = "S", rS) : null) ||
         (!curta && (rS = rotaSemLaco(e, p1, p2)) && semVolta(rS, p1, p2) ? (viaL = "rota", rS) : null) || (viaL = "livre", arcoLivre(e, p1, p2))), cum = [0], Ltot = 0; nLig++;
-      if (retaFim) viaL = "reta";
+      if (retaFim || tocoQD) viaL = "reta";
       if (e.a === "QD" || e.b === "QD") nTronco++;
       /* dentro da parede: a ligação inteira (caixa a caixa, ou caixinhas coladas) ou só o começo, até onde o eletroduto do modelo sobe */
       var nPar = 0, ini = 0, mesmaParede = A.sm && B.sm && A.sm.caixa && B.sm.caixa && A.sm.edge >= 0 && A.sm.edge === B.sm.edge && A.fim && B.fim;
@@ -1473,27 +1620,28 @@
           if (arc2) { riserUsado[doA ? A.id : B.id] = 1; if (doA) caminho = sub.concat(arc2.slice(1)); else caminho = arc2.concat(sub.slice(0, -1).reverse()); nPar = sub.length; ini = doA ? 0 : arc2.length - 1; viaL = "parede+arco"; }
         }
       }
-      var locL = nPar === caminho.length ? "par" : localLig(A.c, B.c); e.local = locL;
+      var locL = nPar === caminho.length ? "par" : (e.onde || localLig(A.c, B.c)); e.local = locL;
       if (locL !== "par") usoLocal[locL]++;
       if (nPar) usoLocal.par++;
       for (var i6 = 0; i6 + 1 < caminho.length; i6++) { var naPar = nPar && i6 >= ini && i6 < ini + nPar - 1; L(D, caminho[i6][0], caminho[i6][1], caminho[i6 + 1][0], caminho[i6 + 1][1], CAM_LOCAL[naPar ? "par" : locL]); segsLig.push({ k: kk, a: caminho[i6], b: caminho[i6 + 1] }); D.sg[D.sg.length - 1].dono = kk; Ltot += dist2(caminho[i6], caminho[i6 + 1]); cum.push(Ltot); }
-      diag.legs.push({ pts: caminho.slice(), a: e.a, b: e.b, k: kk, via: viaL, parede: nPar ? [ini, ini + nPar - 1] : null });
+      planeja(kk, caminho);
+      diag.legs.push({ pts: caminho.slice(), a: e.a, b: e.b, k: kk, par: e.par || 1, trechos: e.trechos || null, dn: e.dn || null, via: viaL, parede: nPar ? [ini, ini + nPar - 1] : null });
       if (Ltot < 12) {
         /* trecho curto demais para a chamada dos circuitos (o circuito está nos símbolos das pontas); o DIÂMETRO que foge da nota (Ø20) NÃO pode faltar: vai numa etiqueta solta ao lado, mesma busca de lugar livre */
-        var dnC = typeof o.dnDe === "function" ? o.dnDe(e.a, e.b) : null, mi = caminho[Math.floor(caminho.length / 2)];
+        var dnC = dnDaLig(e), mi = caminho[Math.floor(caminho.length / 2)];
         diag.semIdent.push({ k: kk, motivo: "curto", desenhado: true, dn: dnC || null });
         if (dnC) rotPts.push({ sm: { cen: [(caminho[0][0] + caminho[caminho.length - 1][0]) / 2, (caminho[0][1] + caminho[caminho.length - 1][1]) / 2], q: mi, nrm: [1, 0], caixa: false }, l1: dnC, l2: "", lum: true, dn: true, k: kk });
         return;
       }
       var cs0 = Object.keys(e.circ).sort(function (x2, y2) { return Number(x2.replace(/\D/g, "")) - Number(y2.replace(/\D/g, "")); }).map(function (cid) {
-        var cd = condMax(byId[cid]), tipos = []; if (!cd) return null;
+        var cd = e.circ[cid].papel === "real" ? e.circ[cid].c : condMax(byId[cid]), tipos = []; if (!cd) return null;
         ["F", "N", "PE", "R"].forEach(function (kk2) { var cap = e.circ[cid].c[kk2]; if (!cap) return; for (var q = 0; q < Math.min(cd[kk2] || 0, cap); q++) tipos.push(kk2); });
         tipos = tipos.slice(0, 6);
         /* pedido 244: a seção só vai no desenho quando foge do padrão da nota */
         var sc = Number(byId[cid] && byId[cid].dim && byId[cid].dim.secao) || 0, fora = sc && Math.abs(sc - SEC_PAD) > 1e-6 ? " #" + br(sc, sc % 1 ? 1 : 0) : "";
         return tipos.length ? { cid: cid, lab: cid.replace(/^C/, "") + fora, tipos: tipos, papel: e.circ[cid].papel } : null;
       }).filter(Boolean);
-      var dnT = typeof o.dnDe === "function" ? o.dnDe(e.a, e.b) : null;
+      var dnT = dnDaLig(e);
       if (dnT) cs0.push({ cid: "~dn", lab: dnT, tipos: [], papel: "dn" });   /* o diâmetro que foge da nota entra na chamada do trecho, ao lado dos números */
       diag.nTrechos++;
       rotLig.push({ k: kk, pts: caminho, cum: cum, L: Ltot, sx: e.dir === "b" ? 1 : -1, cs: cs0, a: e.a, b: e.b, parede: !!nPar });
@@ -1580,6 +1728,10 @@
       var yN = Number(nd.p[1]); if (!fin(yN) || pavDeY(yN) !== pav.k) return;
       var qN = P(nd.p[0], nd.p[2]); dePeca(nd.ref); R(D, qN[0] - 1.1, qN[1] - 1.1, 2.2, 2.2, "ELE-PONTO"); dePeca(null); uso.cp++; legUso.cp = 1;
       fixosCp.push({ t: "c", c: qN, r: 1.6 });
+    });
+    subidas.forEach(function (s) {   /* o eletroduto que vem de outro pavimento ou vai para ele */
+      D.circ(s.c[0], s.c[1], 0.9, "ELE-ELETRODUTO", cm("ELE-ELETRODUTO")); uso.sb++; legUso.sb = 1; fixosCp.push({ t: "c", c: s.c, r: 1.2 });
+      if (!s.junto) rotPts.push({ sm: { cen: s.c, q: s.c, nrm: [1, 0], caixa: false }, l1: s.sobe ? "sobe" : "desce", l2: "", lum: true });
     });
     function tocaCp(bx, inf) { for (var ic = 0; ic < fixosCp.length; ic++) if (caixaToca(bx, fixosCp[ic], inf)) return true; return false; }
     var marcasBox = [], hN = 2.4, blocosPlan = [];   /* blocos dos ambientes (nome, área...) PLANEJADOS: só são escritos depois das chamadas, e cedem lugar a elas */
@@ -2329,17 +2481,20 @@
     resolveChamadas(rotLig, aposChamadas);   /* as chamadas resolvem em conjunto com os blocos dos ambientes (que se movem dentro do ambiente se for preciso) */
     }
     function poeQD() {
-      var w = A0.largTexto(NOME_QUADRO, 2.8), h2 = 3.5, best = null, bd = 1e18;
+      var w = A0.largTexto(NOME_QUADRO, 2.8), h2 = 3.5, best = null, bd = 1e18, aQ = qdFace ? Math.atan2(qdFace.nz, qdFace.nx) : 0;
+      var qdForma = obbF(qdPos, aQ, -0.15 * k - 2, 2, -0.14 * k, 0.14 * k);
       indexaSg();
-      /* 1ª volta: fora de qualquer eletroduto (o texto tem máscara branca e apagaria um pedaço da linha); 2ª, só se não houver lugar, aceita a linha */
-      for (var volta = 0; volta < 2 && !best; volta++) for (var dy = -16; dy <= 16; dy += 0.7) for (var dx = -16; dx <= 16; dx += 0.7) {
+      /* 1ª e 2ª voltas: fora de qualquer eletroduto (o texto tem máscara branca e apagaria um pedaço da linha); 3ª, só se não houver lugar, aceita a linha */
+      for (var volta = 0; volta < 3 && !best; volta++) for (var alc = volta === 1 ? 32 : 16, dy = -alc; dy <= alc; dy += 0.7) for (var dx = -alc; dx <= alc; dx += 0.7) {   /* 2ª volta: com muitos eletrodutos saindo do quadro o lugar limpo está mais longe */
         var d2 = dx * dx + dy * dy; if (d2 >= bd) continue;
         var cx = qdTexto[0] + dx, cy = qdTexto[1] + dy, box = [cx - w / 2, cy - h2 / 2, cx + w / 2, cy + h2 / 2], ok = true;
         if (box[0] < areaD[0] || box[2] > areaD[2] || box[1] < areaD[1] || box[3] > areaD[3] || tbToca(box[0] - 0.4, box[1] - 0.4, box[2] + 0.4, box[3] + 0.4) || cruzaParede(box) || cruzaFiacao(box) || tocaCp(box, 0.5)) continue;
+        /* nem em cima do próprio quadro nem no miolo da parede (a 1:20 a parede tem 7,5 mm e o nome cabia dentro dela, escrito sobre o símbolo) */
+        if (caixaToca(box, qdForma, 0.6) || paredesDes.some(function (pp) { return pip([cx, cy], pp); })) continue;
         for (var is = 0; is < simbolos.length && ok; is++) if (caixaToca(box, simbolos[is].forma, 0.5)) ok = false;
         for (var ib = 0; ib < blocosPlan.length && ok; ib++) if (boxToca(box, blocosPlan[ib].box, 1)) ok = false;
         for (var im = 0; im < diag.naLinha.length && ok; im++) if (cruzaQQ([[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]], diag.naLinha[im].q)) ok = false;
-        if (!volta) for (var il = 0; il < segsLig.length && ok; il++) if (segCaixa(segsLig[il].a, segsLig[il].b, [box[0] - 0.5, box[1] - 0.5, box[2] + 0.5, box[3] + 0.5])) ok = false;
+        if (volta < 2) for (var il = 0; il < segsLig.length && ok; il++) if (segCaixa(segsLig[il].a, segsLig[il].b, [box[0] - 0.5, box[1] - 0.5, box[2] + 0.5, box[3] + 0.5])) ok = false;
         if (ok) { bd = d2; best = [cx, cy]; }
       }
       if (best) D.texto(best[0], best[1] - h2 / 2 + 2.8 * 0.95, NOME_QUADRO, 2.8, { al: "C", attr: cm("ELE-TEXTO") }); else poe(qdTexto, [NOME_QUADRO], 2.8, [4, 8, 16]);
@@ -2395,7 +2550,7 @@
       /* em planta apertada (1:100) o corpo cai até 2,0 mm, o menor da folha, antes de o ponto ficar sem número */
       if (!m.lum) (o.blocoCurto ? [2.4, 2.0] : [2.2, 2.0]).forEach(function (hhM) {
         if (res && res.d2 <= 121) return;   /* a mais de 11 mm o número parece solto: vale o fundo branco mais perto do símbolo */
-        var wM = Math.max.apply(null, linhasT.map(function (s) { return A0.largTexto(s, hhM); })), hM = linhasT.length * hhM * 1.25, bM = null, bdM = res ? res.d2 : 1e18;
+        var wM = Math.max.apply(null, linhasT.map(function (s) { return A0.largTexto(s, hhM); })), hM = linhasT.length * hhM * 1.25, bM = null, bdM = 1e18;
         for (var dyM = -20; dyM <= 20; dyM += 0.7) for (var dxM = -20; dxM <= 20; dxM += 0.7) {
           var d2M = dxM * dxM + dyM * dyM; if (d2M >= bdM) continue;
           var cxM = sm.cen[0] + dxM, cyM = sm.cen[1] + dyM, bxM = [cxM - wM / 2, cyM - hM / 2, cxM + wM / 2, cyM + hM / 2], okM = true;
@@ -2403,9 +2558,10 @@
           if (tbToca(bxM[0] - 0.3, bxM[1] - 0.3, bxM[2] + 0.3, bxM[3] + 0.3) || cruzaParede(bxM) || cruzaFiacao(bxM)) continue;
           for (var isM = 0; isM < simbolos.length && okM; isM++) if (caixaToca(bxM, simbolos[isM].forma, 0.5)) okM = false;
           if (okM && tocaCp(bxM, 0.5)) okM = false;
-          if (okM) { bdM = d2M; bM = [cxM, cyM]; }
+          /* entre os lugares com máscara, o que tampa menos eletrodutos: o "10/100" da cozinha escondia dois de uma vez tendo onde esconder nenhum a 3 mm dali */
+          if (okM) { var tapa = {}; segsLig.forEach(function (g) { if (!tapa[g.k] && segCaixa(g.a, g.b, bxM)) tapa[g.k] = 1; }); d2M += 45 * Object.keys(tapa).length + (sm.caixa && (cxM - sm.q[0]) * sm.nrm[0] + (cyM - sm.q[1]) * sm.nrm[1] < 0.3 ? 200 : 0); /* do outro lado da parede ele parece ser do cômodo vizinho: só em último caso */ if (d2M < bdM) { bdM = d2M; bM = [cxM, cyM]; } }
         }
-        if (bM) { res = { d2: bdM, c: bM, hh: hhM, w: wM, h2: hM }; D.fundo(bM[0] - wM / 2 - 0.3, bM[1] - hM / 2 - 0.3, wM + 0.6, hM + 0.6, "#ffffff"); diag.rotMascara = (diag.rotMascara || 0) + 1; }
+        if (bM && (!res || bdM < res.d2 + 0)) { res = { d2: bdM, c: bM, hh: hhM, w: wM, h2: hM }; D.fundo(bM[0] - wM / 2 - 0.3, bM[1] - hM / 2 - 0.3, wM + 0.6, hM + 0.6, "#ffffff"); diag.rotMascara = (diag.rotMascara || 0) + 1; }
       });
       /* a etiqueta W/lm da luminária é complementar (os dados estão no Quadro de Luminárias): sem lugar livre NÃO leva máscara nem cruza eletroduto — some e é contada */
       if (!res && m.lum) { if (m.dn) { diag.dnSemLugar = (diag.dnSemLugar || 0) + 1; } else if (m.alt) diag.altSemLugar = (diag.altSemLugar || 0) + 1; else diag.lumSemLugar = (diag.lumSemLugar || 0) + 1; return; }

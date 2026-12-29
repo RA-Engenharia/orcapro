@@ -381,6 +381,65 @@
     var dx = a.x + ux * s - num(q.x, 0), dy = a.y + uy * s - num(q.y, 0), dz = a.z + uz * s - num(q.z, 0);
     return Math.sqrt(dx * dx + dy * dy + dz * dz);
   }
+  /* ⚠ A CURVA DO CORRUGADO (29/12/2026, pedido #244: "não faz 90 graus, tem que fazer uma angulação certinho"). O eletroduto corrugado é UM tubo, dobrado à mão: no
+     encontro de dois pedaços ele faz um arco, não um canto. `curvaDN` no trecho = o raio mínimo do arco em múltiplos do DN (quem traça grava; js/eleregras.js TRAJETO).
+     curvasDe é a ÚNICA conta do arco: o 3D (js/elegeo.js) desenha por ela, o comprimento orçado sai dela (comprimentoReal, no fechar) e o cabo segue o eletroduto
+     (js/eletracado.js grafo). Trecho sem o campo (projeto gravado antes, ou eletroduto lançado à mão) fica como sempre foi: a reta entre as pontas.
+       → { idTrecho: { p1: arco | null, p2: arco | null, real: m } }     arco = { viz, vizLado, R (o que coube), Rmin, tl (tangente), del (desvio, rad) }
+     Nenhuma peça nasce daqui: corrugado dobrado não compra curva de 90°. */
+  var DOBRA = { elet_corrugado: 1, elet_corrugado_ref: 1 };
+  /* o nome do ramal e o número do pedaço ("elec-QD-L1-2" → pedaço 2; "…-2-p2" = o pedaço 2 do eletroduto paralelo): no nó em que passam dois eletrodutos, o arco é entre
+     pedaços do MESMO */
+  function ramalDe(id) { var m = /^(.*)-(\d+)(-p\d+)?$/.exec(String(id)); return m ? { b: m[1] + (m[3] || ""), n: Number(m[2]) } : null; }
+  function curvasDe(trechos, pecas) {
+    var out = {}, ts = arr(trechos).filter(function (t) { return t && t.sistema === "eletrica" && DOBRA[t.material] && t.p1 && t.p2; });
+    if (!ts.some(function (t) { return num(t.curvaDN, 0) > 0; })) return out;
+    var PE = 0.02, grade = {}, pares = {}, porId = {}, cxs = arr(pecas).filter(function (k) { return k && /^caixa_/.test(String(k.peca)); });
+    function cel(v) { return Math.floor(v / 0.05); }
+    function dist(a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2) + Math.pow(a.z - b.z, 2)); }
+    ts.forEach(function (t) { porId[t.id] = t; [t.p1, t.p2].forEach(function (p, lado) { var k = cel(p.x) + "," + cel(p.y) + "," + cel(p.z); (grade[k] = grade[k] || []).push({ t: t, lado: lado, p: p }); }); });
+    /* (a mesma régua da rede, js/eletracado.js grafo: a octogonal pega a ponta a até 12 cm; a de parede, a 7 cm na horizontal) */
+    function naCaixa(p) { return cxs.some(function (k) { var c = { x: num(k.x, 0), y: num(k.y, 0), z: num(k.z, 0) }, dh = Math.sqrt(Math.pow(c.x - p.x, 2) + Math.pow(c.z - p.z, 2)); return /^caixa_4x/.test(String(k.peca)) ? dh <= 0.07 && Math.abs(c.y - p.y) <= 0.12 : dist(c, p) <= 0.12; }); }
+    function vizinho(t, lado) {
+      var p = lado ? t.p2 : t.p1, L = [], a, b, c, rt = ramalDe(t.id);
+      for (a = -1; a <= 1; a++) for (b = -1; b <= 1; b++) for (c = -1; c <= 1; c++) arr(grade[(cel(p.x) + a) + "," + (cel(p.y) + b) + "," + (cel(p.z) + c)]).forEach(function (e) { if (e.t !== t && dist(e.p, p) <= PE) L.push(e); });
+      if (L.length > 1) L = L.filter(function (e) { var r = ramalDe(e.t.id); return rt && r && r.b === rt.b && Math.abs(r.n - rt.n) === 1; });
+      return L.length === 1 && num(L[0].t.curvaDN, 0) > 0 && !naCaixa(p) ? L[0] : null;
+    }
+    function dirDe(t, lado) { var a = lado ? t.p2 : t.p1, b = lado ? t.p1 : t.p2, L = dist(a, b) || 1; return [(b.x - a.x) / L, (b.y - a.y) / L, (b.z - a.z) / L]; }
+    ts.forEach(function (t) {
+      if (!(num(t.curvaDN, 0) > 0)) return;
+      pares[t.id] = [0, 1].map(function (lado) {
+        var e = vizinho(t, lado); if (!e) return null;
+        var u = dirDe(t, lado), v = dirDe(e.t, e.lado), del = Math.PI - Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2])));
+        return del < 0.035 || del > Math.PI - 0.17 ? null : { e: e, del: del };   /* reto (até 2°) ou voltando por cima dele mesmo: não é curva */
+      });
+    });
+    /* a tangente que a curva pede, com o raio mínimo dos dois pedaços */
+    function rMin(t, q) { return Math.max(num(t.curvaDN, 0) * num(t.dn, 0), num(q.e.t.curvaDN, 0) * num(q.e.t.dn, 0)) / 1000; }
+    /* quanto do pedaço o arco pode usar: quase todo quando a outra ponta acaba numa caixa (4 a 5 cm são a boca dela); quando ele curva nas duas pontas, o que a OUTRA curva não
+       pede, e nunca menos da metade. ⚠ Era sempre metade: um pedaço de 33 cm com 20° numa ponta e a descida de 90° (DN 32) na outra fechava a descida com raio de 5 × DN, com
+       10 cm sobrando do outro lado (sala com sanca, tools/test-ele-trajeto.js [TRAJ]). */
+    function cabe(t, lado) {
+      var L = dist(t.p1, t.p2), q = pares[t.id], o = q && q[lado ? 0 : 1]; if (!o) return Math.max(0.5 * L, L - 0.05);
+      return Math.max(0.48 * L, 0.96 * L - rMin(t, o) * Math.tan(o.del / 2));
+    }
+    Object.keys(pares).forEach(function (id) {
+      var P = pares[id]; if (!P[0] && !P[1]) return;
+      var t = porId[id], real = dist(t.p1, t.p2), o = { p1: null, p2: null, real: 0 };
+      P.forEach(function (q, lado) {
+        if (!q) return;
+        var v = q.e.t, Rmin = rMin(t, q), tg = Math.tan(q.del / 2), tl = Math.min(Rmin * tg, cabe(t, lado), cabe(v, q.e.lado)), R = tl / tg;
+        o[lado ? "p2" : "p1"] = { viz: v.id, vizLado: q.e.lado, R: R, Rmin: Rmin, tl: tl, del: q.del };
+        real -= tl - R * q.del / 2;
+      });
+      o.real = r4(real); out[id] = o;
+    });
+    return out;
+  }
+  /* o comprimento do eletroduto e do tubo no quantitativo, no orçamento e no cabo: com as curvas do corrugado quando o trecho as tem */
+  function compReal(t) { return t.comprimentoReal != null ? t.comprimentoReal : t.comprimento; }
+
   var CABO_1KV = "Cabo unipolar 0,6/1 kV";
   function normTrecho(o) {
     var p1 = pt(o.p1), p2 = pt(o.p2), s = SISTEMAS[o.sistema];
@@ -406,6 +465,7 @@
     if (M.isos && !M.secao) t.iso = M.isos.indexOf(txt(o.iso)) >= 0 ? txt(o.iso) : M.iso;
     /* CABO do trecho elétrico (28/12/2026): só a escolha da pessoa fica gravada; sem o campo vale o condutor isolado 450/750 V, como sempre foi */
     if (o.sistema === "eletrica" && o.cabo === CABO_1KV) t.cabo = CABO_1KV;
+    if (o.sistema === "eletrica" && DOBRA[mat] && num(o.curvaDN, 0) > 0) t.curvaDN = Math.min(20, num(o.curvaDN, 0));   /* o arco do corrugado (curvasDe, acima) */
     if (o.serie != null && o.serie !== "") t.serie = txt(o.serie);   /* fase 5: série do tubo industrial ("40", "80", "10S", "SDR11") */
     if (o.linha === "liquido" || o.linha === "succao") t.linha = o.linha;   /* C1b: qual das duas linhas frigorígenas */
     /* QUALIDADE VISUAL 2: a ponta que CONTINUA fora do que está modelado (a prumada que segue para o pavimento de
@@ -681,8 +741,9 @@
     if (o.op === "instAlterar" && o.id != null) {
       var alvo = est.trechos[o.id] || est.pecas[o.id]; if (!alvo) return false;
       var novo = copia(alvo);
-      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "aquecimento", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "tipoCaixa", "tampa", "prof", "nivelId", "cabo"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
+      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "aquecimento", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "tipoCaixa", "tampa", "prof", "nivelId", "cabo", "curvaDN"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
       if (o.cabo === "") delete novo.cabo;
+      if (o.curvaDN === "") delete novo.curvaDN;
       if (o.nivelId === "" || o.nivelId === null) delete novo.nivelId;   /* "Atribuir pavimento" com vazio tira a marca */
       if (o.continua === "") delete novo.continua;
       if (o.pecaIni === "") delete novo.pecaIni;
@@ -722,6 +783,9 @@
       trechos: est.ordemT.map(function (id) { return normTrecho(est.trechos[id]); }).filter(Boolean),
       pecas: est.ordemP.map(function (id) { return normPeca(est.pecas[id]); }).filter(Boolean)
     };
+    /* o corrugado com arco: o comprimento REAL (só o trecho que tem curvaDN muda) */
+    var cvs = curvasDe(out.trechos, out.pecas);
+    out.trechos.forEach(function (t) { if (cvs[t.id]) t.comprimentoReal = cvs[t.id].real; });
     /* P12: só quando há — o estado das obras sem acessório fica byte a byte o de antes */
     var acs = arr(est.ordemAc).map(function (id) { return normAcessorio(est.acessorios[id]); }).filter(Boolean);
     if (acs.length) out.acessorios = acs;
@@ -901,7 +965,7 @@
   }
   function opDoTrecho(t) {
     var o = { op: "trecho", id: t.id, sistema: t.sistema, material: t.material, dn: t.dn, p1: { x: t.p1.x, y: t.p1.y, z: t.p1.z }, p2: { x: t.p2.x, y: t.p2.y, z: t.p2.z } };
-    ["pn", "classe", "iso", "serie", "linha", "continua", "larg", "alt", "bitola", "pecaIni", "pecaFim", "nivelId", "cabo"].forEach(function (k) { if (t[k] != null && t[k] !== "") o[k] = t[k]; });   /* nivelId: dividir/estender/mover ponta herdam o pavimento */
+    ["pn", "classe", "iso", "serie", "linha", "continua", "larg", "alt", "bitola", "pecaIni", "pecaFim", "nivelId", "cabo", "curvaDN"].forEach(function (k) { if (t[k] != null && t[k] !== "") o[k] = t[k]; });   /* nivelId: dividir/estender/mover ponta herdam o pavimento */
     if (t.transpLado) { o.transpLado = { x: t.transpLado.x, z: t.transpLado.z }; if (t.transpLado.y) o.transpLado.y = t.transpLado.y; }
     if (!t.aplicacaoAuto && t.aplicacao) o.aplicacao = t.aplicacao;
     return o;
@@ -2087,7 +2151,7 @@
     var M = MATERIAIS[t.material] || {};
     if (M.unidadeQto === "m") return { unidade: "m", quantidade: r4(t.comprimento) };   /* P12: eletrocalha em metro */
     if (M.secao === "retangular") return { unidade: "m2", quantidade: r4(2 * (t.larg + t.alt) * t.comprimento) };
-    return { unidade: "m", quantidade: r4(t.comprimento) };
+    return { unidade: "m", quantidade: r4(compReal(t)) };
   }
   /* TUBO DE DESCIDA DA VÁLVULA (30/11/2026): o tubo branco 1 1/2" vem num KIT com o joelho azul e os anéis (Astra TVDV, Krona) — uma peça por descida.
      O preço do kit entra na linha do joelho azul (referência de mercado joelho90|pvc_descarga|40); os metros do tubo ficam no levantamento como
@@ -2303,8 +2367,8 @@
       var k = [t.sistema, t.material, t.material === "duto_chapa" ? r2(t.larg) + "x" + r2(t.alt) : t.dn, t.aplicacao, t.pn || "", t.classe || "", t.iso || "", t.bitola || ""].join("|");
       var g = tubos[k];
       if (!g) { g = tubos[k] = { sistema: t.sistema, material: t.material, dn: t.dn, larg: t.larg, alt: t.alt, aplicacao: t.aplicacao, pn: t.pn, classe: t.classe, iso: t.iso, bitola: t.bitola, n: 0, metros: 0, quantidade: 0, unidade: q.unidade, trechos: [], sinapi: tuboNoKit(t) ? inclusoNoKit(it) : sinapiDe(it) }; ordT.push(k); }
-      g.n++; g.metros = r4(g.metros + t.comprimento); g.quantidade = r4(g.quantidade + q.quantidade); g.trechos.push(t.id);
-      sis(t.sistema).metros = r4(sis(t.sistema).metros + t.comprimento);
+      g.n++; g.metros = r4(g.metros + compReal(t)); g.quantidade = r4(g.quantidade + q.quantidade); g.trechos.push(t.id);
+      sis(t.sistema).metros = r4(sis(t.sistema).metros + compReal(t));
     });
     var cxsPartes = []; R.conexoes.concat(arr(R.luvasQto), arr(R.extrasQto)).forEach(function (c0) { partesConexao(c0).forEach(function (c) { cxsPartes.push(c); }); });
     cxsPartes.forEach(function (c) {   /* + a luva na ponta e o ponto de água/adaptador/terminal (só contagem, sem a prévia) */
@@ -2483,7 +2547,7 @@
       Object.keys(rg.fiacao || {}).forEach(function (tid) {
         var t = trPorId[tid], f = rg.fiacao[tid]; if (!t || !f || !(num(f.n, 0) > 0)) return;
         var it = { peca: "cabo", sistema: "", material: "cobre_450_750", aplicacao: "terminal", dn: String(num(rg.secao, 1.5)) };
-        linha(tid, it, r4(t.comprimento * num(f.n, 0)), "m", sinapiDe(it));
+        linha(tid, it, r4(compReal(t) * num(f.n, 0)), "m", sinapiDe(it));
       });
     });
     return out;
@@ -2996,7 +3060,7 @@
     R.trechos.forEach(function (t) {
       var r = f(t.id);
       if (!comp[r]) { porTipo[t.sistema] = (porTipo[t.sistema] || 0) + 1; var S = SISTEMAS[t.sistema]; comp[r] = { sistema: t.sistema, n: porTipo[t.sistema], codigo: S.abrev + "-" + porTipo[t.sistema], nomeAuto: S.nome + " " + porTipo[t.sistema], nome: null, trechos: [], metros: 0, acessorios: [], pecas: [] }; ordem.push(r); }
-      comp[r].trechos.push(t.id); comp[r].metros = r4(comp[r].metros + t.comprimento);
+      comp[r].trechos.push(t.id); comp[r].metros = r4(comp[r].metros + compReal(t));
       if (!comp[r].nome && nomes[t.id]) comp[r].nome = txt(nomes[t.id]);
       porTrecho[t.id] = comp[r];
     });
@@ -3163,7 +3227,7 @@
       if (!por[t.sistema]) { por[t.sistema] = { sistema: t.sistema, nome: S.nome, abrev: S.abrev, cor: S.cor, tamanhos: [], metros: 0 }; ordem.push(t.sistema); }
       var g = por[t.sistema], tm = tamanhoTrecho(t);
       if (g.tamanhos.indexOf(tm) < 0) g.tamanhos.push(tm);
-      g.metros = r4(g.metros + t.comprimento);
+      g.metros = r4(g.metros + compReal(t));
     });
     var chaves = Object.keys(SISTEMAS);
     return ordem.sort(function (a, b) { return chaves.indexOf(a) - chaves.indexOf(b); }).map(function (k) {
@@ -3218,7 +3282,7 @@
     R.trechos.forEach(function (t) {
       var M = MATERIAIS[t.material] || {}, s0 = sit(t.id);
       linhas.push({ id: t.id, categoria: categoriaRevit("trecho", t.sistema, t.material), tipo: M.nome, sistema: SISTEMAS[t.sistema].nome, nomeSistema: sisDe(t.id), tamanho: tamanhoTrecho(t),
-                    comprimento: t.comprimento, quantidade: s0.quantidade, unidade: s0.unidade, codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
+                    comprimento: compReal(t), quantidade: s0.quantidade, unidade: s0.unidade, codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
     });
     R.conexoes.forEach(function (c) {
       var s0 = sitCx(c);
@@ -3277,7 +3341,7 @@
       var cat = CAT_REGISTRO[grupoDe(t.sistema)]; if (!cat) return;
       var M = MATERIAIS[t.material] || {}, e = base(t.id, t.sistema, t.id), apl = (APLICACOES[grupoDe(t.sistema)] || {})[t.aplicacao];
       e._mep = { tipoId: "mep:" + t.material + (M.secao === "retangular" ? "" : ":" + t.dn), tipoNome: M.nome + " " + tamanhoTrecho(t), familia: cat === "tubo" ? "Tipos de tubos" : (cat === "eletroduto" ? "Eletroduto" : "Eletrocalha") };
-      e.comprimento = t.comprimento; e.comprimentoH = t.comprimentoH; e.desnivel = t.desnivel; e.inclinacao = t.inclinacao;
+      e.comprimento = compReal(t); e.comprimentoH = t.comprimentoH; e.desnivel = t.desnivel; e.inclinacao = t.inclinacao;
       e.elevIni = t.p1.y; e.elevFim = t.p2.y; e.dn = M.secao === "retangular" ? null : t.dn; e.tamanho = tamanhoTrecho(t);
       e.largura = M.secao === "retangular" ? t.larg : null; e.altura = M.secao === "retangular" ? t.alt : null;
       e.material = M.nome || t.material; e.segmento = (M.nome || t.material) + (M.norma ? " — " + M.norma : ""); e.aplicacao = apl || t.aplicacao || "";
@@ -3307,7 +3371,7 @@
     CABO_1KV: CABO_1KV, SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, ALTURAS_CAIXA: ALTURAS_CAIXA,
     COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
     conexaoNoCatalogo: conexaoNoCatalogo, CRUZETA_DN: CRUZETA_DN, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
-    normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
+    normTrecho: normTrecho, curvasDe: curvasDe, compReal: compReal, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
     conectoresDe: conectoresDe, famDoPonto: famDoPonto, cidDoPonto: cidDoPonto, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, _caixa: CAIXA, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
     ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, visitaDn: visitaDn, sinapiConexao: sinapiConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
     quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
