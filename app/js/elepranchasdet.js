@@ -123,6 +123,8 @@
     arr(av && av.solidos).forEach(function (s, ns) {
       if (/^gravação/.test(txt(s.material))) return;
       var x = +s.x || 0, y = +s.y || 0, z = +s.z || 0, c = Math.cos((+s.rot || 0) * Math.PI / 180), sn = Math.sin((+s.rot || 0) * Math.PI / 180), extra = { id: (s.id || "s") + "-" + ns, material: s.material, cor: s.cor || corMaterial(s.material) };
+      /* o amarelo das caixas é um só em toda folha: sem isto a caixa vista de cima ou de dentro escurecia até o mostarda (pedido 244) */
+      if (/amarelo caixa/.test(txt(s.material))) extra.contraste = 0.3;
       function gira(qx, qy, qz) { return [x + qx * c + qz * sn, y + qy, z - qx * sn + qz * c]; }
       if (s.forma === "malha" && s.v && s.f) { var pos = s.v.slice(); for (var i = 0; i < pos.length; i += 3) { pos[i] += x; pos[i + 1] += y; pos[i + 2] += z; } extra.pos = pos; extra.idx = s.f; var PR = PV(); if (s.lod && PR && PR.separaChapas) out.push.apply(out, PR.separaChapas(extra, s.esc)); else out.push(extra); }   /* peça feita da foto: a gravação sai do corpo (js/hidpecareal.js) */
       else if (s.forma === "caixa") out.push(extrudado([[-s.dx / 2, -s.dz / 2], [s.dx / 2, -s.dz / 2], [s.dx / 2, s.dz / 2], [-s.dx / 2, s.dz / 2]], s.dy, function (q, h) { return gira(q[0], h, q[1]); }, extra));
@@ -140,17 +142,18 @@
   }
   /* o que o projeto usa: UMA célula por peça (família + tipo + forma); as alturas dela vão numa tabela na própria célula. Antes a mesma
      tomada saía três vezes, uma por altura, e cada célula ficava pequena demais para ler */
-  function itensDoProjeto(estado, A, av) {
+  /* qd = o quadro que a folha dos quadros montou (quadroDados): quando ele veio do catálogo, o detalhe mostra o MESMO, não o da família pequena */
+  function itensDoProjeto(estado, A, av, qd) {
     var P = PV(), por = {}, lista = [];
     function por_(famId, tipoId, inst, yBase, origem, extra) {
-      var m; try { var a = av(famId, tipoId, inst || {}); m = a && malhas(a); } catch (e) { m = null; }
+      var m, val = null; try { var a = av(famId, tipoId, inst || {}); m = a && malhas(a); val = a && a.valores; } catch (e) { m = null; }
       if (!m || !m.length) return false;
       var b = limites(m), piso = cotaPav(A, yBase + (b[1] + b[4]) / 2), ym = yBase + (b[1] + b[4]) / 2 - piso;
       var nProprio = m.length; if (extra) m = m.concat(extra);
       var kind = /quadro/.test(famId) ? "quadro" : ym < -0.02 ? "solo" : (/octogonal/.test(famId) || (b[4] - b[1]) < Math.min(b[3] - b[0], b[5] - b[2]) * 0.6) && ym > 1.8 ? "teto" : "parede";
       var chave = [famId, txt(tipoId), kind, Math.round((b[3] - b[0]) * 1e4), Math.round((b[4] - b[1]) * 1e4), Math.round((b[5] - b[2]) * 1e4), nProprio].join("|");   /* em 0,1 mm: a mesma caixa em outra altura difere só no último bit da conta */
       var it = por[chave];
-      if (!it) { it = por[chave] = { famId: famId, tipoId: tipoId, m: m, b: b, kind: kind, n: 0, nCaixa: 0, origem: origem, alturas: [] }; lista.push(it); }
+      if (!it) { it = por[chave] = { famId: famId, tipoId: tipoId, m: m, b: b, kind: kind, n: 0, nCaixa: 0, origem: origem, alturas: [] }; lista.push(it); if (kind === "quadro" && val) it.mods = Math.round(+val.Disjuntores) || 0; }
       else if (extra && !it.nCaixa) { it.m = m; it.b = b; }   /* a célula mostra o conjunto com a caixa, quando alguma peça tem */
       it.n++; if (extra) it.nCaixa++;
       var passo = Math.round(ym * 20), g = it.alturas.filter(function (x) { return x.passo === passo; })[0];
@@ -189,6 +192,11 @@
           var cx = caixaDaPeca(p); if (!cx.m || !cx.m.length) return false;
           usada[p.id] = 1; var lf = limites(cx.m); extra = cx.m.map(function (mm) { return PV().move(mm, 0, cx.y - yB, -lf[5]); }); return true;
         });
+      }
+      var fq = A && A.quadro && A.quadro.f;
+      if (qd && qd.doCatalogo && f.famId === "ele-quadro" && fq && (fq === f || (fq.id != null && fq.id === f.id))) {
+        var iq = { $tipo: qd.$tipo }; for (var kq in f.inst) if (kq !== "$tipo" && kq !== "Projeto_eletrico") iq[kq] = f.inst[kq];
+        if (por_(f.famId, qd.tipoId, iq, yB, "familia", extra)) return;
       }
       por_(f.famId, f.tipoId, f.inst, yB, "familia", extra);
     });
@@ -248,7 +256,7 @@
     var a = it.aterr;
     ln(D, x, y, x + w, y, 0.13, "#9aa0a6"); ln(D, x, y, x, y + h, 0.13, "#9aa0a6");
     var yy = y + 1.5; quebra("ATERRAMENTO - HASTE, GRAMPO E CAIXA DE INSPEÇÃO", 3.2, w - 6).forEach(function (l) { T(D, x + 3, yy + 3.2, l, 3.2, { peso: 0.2 }); yy += 4.6; });
-    quebra([a.nomeHaste, a.nomeCaixa, it.n + " un."].filter(Boolean).join("  ·  "), H, w - 6).forEach(function (l) { T(D, x + 3, yy + H, l, H, { cor: CINZA }); yy += H * 1.45; });
+    quebra([a.nomeHaste, a.nomeCaixa].filter(Boolean).join(", ") + " (" + it.n + (it.n > 1 ? " conjuntos)" : " conjunto)"), H, w - 6).forEach(function (l) { T(D, x + 3, yy + H, l, H, { cor: CINZA }); yy += H * 1.45; });
     var topo = yy + 2, alt = y + h - 3 - topo, deitada = w >= h * 1.15, w1 = deitada ? w * 0.4 : w, h1 = deitada ? alt : alt * 0.38;
     perspectiva(D, { m: it.m, kind: "parede" }, x + 1, topo, w1 - 2, h1 - 8); legenda(D, x + 1, topo + h1 - 4, w1 - 2, "CAIXA ABERTA COM A HASTE E O GRAMPO");
     if (deitada) corteAterramento(D, it, x + w1, topo, w - w1 - 2, alt, avisos); else corteAterramento(D, it, x + 1, topo + h1, w - 2, alt - h1, avisos);
@@ -330,7 +338,8 @@
     var laje = ret(cx - v3.w / 2 - 0.08 * k, yL - lajeH * k, v3.w + 0.16 * k, lajeH * k); poli(D, laje, COR.parede, "#8a9097", 0.25);
     var i; for (i = 1; i * 2.4 < v3.w + 0.16 * k + lajeH * k; i++) { var sx = laje[0][0] + i * 2.4, x1 = Math.min(sx, laje[1][0]), y1 = yL - lajeH * k + Math.max(0, sx - laje[1][0]), x2 = Math.max(laje[0][0], sx - lajeH * k), y2 = yL - Math.max(0, laje[0][0] - (sx - lajeH * k)); if (x1 > x2 + 0.3) ln(D, x1, y1, x2, y2, 0.13, "#8a9097", null, true); }
     P.desenhar(D, v3, x3, yL + 0.1, { camada: "ELE-SIMBOLO" });
-    T(D, cx, yL + v3.h + 7, peD != null ? "no teto (pé-direito " + br(peD) + " m)" : "no teto", H, { al: "C" });
+    /* a quantidade entra nesta linha: no teto a altura é uma só, e a tabela ao lado repetia "no teto" */
+    T(D, cx, yL + v3.h + 7, it.n + (it.n > 1 ? " peças" : " peça") + " no teto" + (peD != null ? ", pé-direito " + br(peD) + " m" : ""), H, { al: "C" });
     legenda(D, x, y + h - 3, w, "CORTE NA LAJE 1 : " + br(eT, eT % 1 ? 1 : 0));
   }
   function tabelaAlturas(D, it, x, y, w) {
@@ -343,26 +352,28 @@
     if (it.kind === "aterr") { celulaAterr(D, it, x, y, w, h, avisos); return; }
     var N = nomeFam(it.famId, it.tipoId);
     var tit = N.nome.replace(/\s*\(.*?\)\s*$/, "").toUpperCase(), cx = !it.nCaixa ? "" : it.nCaixa === it.n ? "com caixa de embutir" : it.nCaixa + " com caixa de embutir";
-    var sub = [N.tipo, it.n + " un.", cx].filter(Boolean).join("  ·  ");
+    /* o nome do tipo é o de catálogo ("36 módulos"), mas o quadro pode ter sido ampliado para o projeto: vale o número da peça desenhada */
+    var nt = it.mods && N.tipo ? N.tipo.replace(/\d+ módulos/, it.mods + " módulos") : N.tipo;
+    var sub = [nt, cx].filter(Boolean).join(", ");   /* a quantidade está na tabela (ou na linha do corte, no teto) */
     ln(D, x, y, x + w, y, 0.13, "#9aa0a6"); ln(D, x, y, x, y + h, 0.13, "#9aa0a6");
     var yy = y + 1.5; quebra(tit, 3.2, w - 6).forEach(function (l) { T(D, x + 3, yy + 3.2, l, 3.2, { peso: 0.2 }); yy += 4.6; });
     quebra(sub, H, w - 6).forEach(function (l) { T(D, x + 3, yy + H, l, H, { cor: CINZA }); yy += H * 1.45; });
-    var topo = yy + 2, alt = y + h - 3 - topo, altTab = (it.alturas.length + (it.alturas.length > 1 ? 2 : 1)) * H * 2.05 + 4;
+    var topo = yy + 2, alt = y + h - 3 - topo, altTab = it.kind === "teto" ? 0 : (it.alturas.length + (it.alturas.length > 1 ? 2 : 1)) * H * 2.05 + 4;
     var rot = it.kind === "teto" ? "PERSPECTIVA DA PEÇA (FACE DE BAIXO PARA CIMA)" : "PERSPECTIVA DA PEÇA DO MODELO";
     var noCorte = function (cxx, cy, cw, ch) { if (it.kind === "teto") corteLaje(D, it, cxx, cy, cw, ch, A, N.nome, avisos); else if (it.kind === "solo") corteSolo(D, it, cxx, cy, cw, ch, N.nome, avisos); else corteParede(D, it, cxx, cy, cw, ch, N.nome, avisos); };
     if (w >= h * 1.15) {
       /* célula deitada: peça, vista de frente com a tabela embaixo, corte */
       var w1 = w * 0.38, w2 = w * 0.28, w3 = w - w1 - w2;
       perspectiva(D, it, x + 1, topo, w1 - 1, alt - 6); legenda(D, x + 1, y + h - 4, w1 - 1, rot);
-      frente(D, it, x + w1, topo, w2, alt - altTab, N.nome, avisos); tabelaAlturas(D, it, x + w1, topo + alt - altTab + 3, w2);
+      frente(D, it, x + w1, topo, w2, alt - altTab, N.nome, avisos); if (it.kind !== "teto") tabelaAlturas(D, it, x + w1, topo + alt - altTab + 3, w2);
       noCorte(x + w1 + w2, topo, w3 - 2, alt - 1);
     } else {
       /* célula em pé: peça e vista de frente em cima; corte e tabela embaixo */
       var h1 = alt * 0.5, h2 = alt - h1, wa = w * 0.56;
       perspectiva(D, it, x + 1, topo, wa - 1, h1 - 7); legenda(D, x + 1, topo + h1 - 2, wa - 1, rot);
       frente(D, it, x + wa, topo, w - wa - 1, h1, N.nome, avisos);
-      noCorte(x + 1, topo + h1 + 2, wa - 1, h2 - 3);
-      tabelaAlturas(D, it, x + wa, topo + h1 + (h2 - altTab) / 2 + 2, w - wa - 1);
+      noCorte(x + 1, topo + h1 + 2, it.kind === "teto" ? w - 2 : wa - 1, h2 - 3);
+      if (it.kind !== "teto") tabelaAlturas(D, it, x + wa, topo + h1 + (h2 - altTab) / 2 + 2, w - wa - 1);
     }
   }
   /* a grade da folha: cada célula com pelo menos 165 x 130 mm; o que passar vai para a folha seguinte */
@@ -779,7 +790,7 @@
     if (!r || !r.ok) return null;
     return r.partes.map(function (p) {
       var mat = p.material === "@" ? "Plástico branco" : p.material, m = { id: p.id, material: mat, cor: corMaterial(mat), pos: p.v.slice(), idx: p.f };   /* o gerador ja entrega em METROS */
-      if (p.esc) m.esc = p.esc; return m;
+      if (p.esc) m.esc = p.esc; if (/amarelo caixa/.test(mat)) m.contraste = 0.3; return m;
     });
   }
   /* os furos de verdade: os discos escuros atrás de cada um. O terra é o que sai da linha dos outros dois; fase à direita de quem olha */
@@ -836,7 +847,7 @@
   function explodida(D, ms, x, y, w, h) {
     var P = PV(), DZm = 0.085, DZs = 0.175, DZp = 0.245, caixa = [], modulo = [], sup = [], placa = [], fios = [];
     ms.forEach(function (m) {
-      if (m.id === "cx") caixa.push(P.move(m, 0, 0, 0)); else if (m.id === "placa") placa.push(P.move(m, 0, 0, DZp));
+      if (m.id === "cx") { var cxm = P.move(m, 0, 0, 0); delete cxm.esc; cxm.escPropria = true; caixa.push(cxm); }   /* sem o escurecido do fundo: por dentro a caixa saía mostarda, outra cor das demais folhas */ else if (m.id === "placa") placa.push(P.move(m, 0, 0, DZp));
       else if (m.id === "sup" || m.id === "pf") sup.push(P.move(m, 0, 0, DZs)); else modulo.push(P.move(m, 0, 0, DZm));
     });
     var parede = [moldura(0.058, 0.082, 0.0262, 0.0515, -0.048, -0.001, "#d5d8dc")];   /* face acabada em z = 0 */
@@ -1083,7 +1094,8 @@
       if (!av) { var B = global.BIM; if (B && B.familiaAvaliar) av = function (fa, t, i) { return B.familiaAvaliar(fa, t, i); }; }
       if (!av) avisos.push("Detalhes de montagem: sem o avaliador de famílias, a folha não saiu.");
       else {
-        var itens = itensDoProjeto(estado, A, av), por = porFolha(H2.ar), i;
+        var qd = arr(PQ.quadros)[0] ? (PQ._qmDados || (PQ._qmDados = quadroDados(PQ, av, PQ.quadros[0]) || { nao: true })) : null;
+        var itens = itensDoProjeto(estado, A, av, qd && !qd.nao ? qd : null), por = porFolha(H2.ar), i;
         for (i = 0; i < itens.length; i += por) {
           var fd = nova("detalhes-eletrica" + (i ? "-" + (i / por + 1) : ""), "DETALHES DE MONTAGEM - PEÇAS DO MODELO");
           folhaDetalhes(fd, itens.slice(i, i + por), H2.ar, PQ, avisos); coluna(fd, NOTAS_DET, H2.col, H2.car); out.detalhes++;
@@ -1156,7 +1168,7 @@
       var nf = (+r.v.Fileiras || 1) + 1; t.$tipo.Fileiras = nf; t.$tipo.Altura = Math.round((+r.v.Altura + 0.115) * 1000) / 1000; t.$tipo.Disjuntores = nf * (+r.v.Modulos_fileira || 12);
     }
     if (!r || r.mont.excedeu) return null;
-    r.doCatalogo = Math.round(+r.v.Fileiras) * Math.round(+r.v.Modulos_fileira); return r;
+    r.doCatalogo = Math.round(+r.v.Fileiras) * Math.round(+r.v.Modulos_fileira); r.tipoId = t.tipoId; r.$tipo = t.$tipo; return r;
   }
   /* sem o projeto elétrico gravado (orçamento trazido de outro programa), as mesmas peças saem do quadro de cargas */
   function projetoDoQuadro(Q) {

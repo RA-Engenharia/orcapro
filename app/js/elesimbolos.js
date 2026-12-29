@@ -95,7 +95,7 @@
       if (!sc) { var bx = emb ? 0.45 : 0; sqL(D, f, bx, -0.7, 1.0, 1.4, "ELE-PONTO-INT"); lnL(D, f, bx + 1.0, 0, 2.3, 0, "ELE-PONTO-INT"); } ciL(D, f, 3.8, 0, 1.45, "ELE-PONTO-INT"); xis(3.8, 0, 1.45);
       if (tipo === "p") discoL(D, f, 3.8, 0, 1.45, C_INT, "ELE-PONTO-INT");
       if (letras.length > 1 && tipo !== "p") { if (letras.length === 2) lnL(D, f, 2.35, 0, 5.25, 0, "ELE-PONTO-INT"); else { lnL(D, f, 3.8, 0, 3.8, -1.45, "ELE-PONTO-INT"); lnL(D, f, 3.8, 0, 5.0, 0.7, "ELE-PONTO-INT"); lnL(D, f, 3.8, 0, 2.6, 0.7, "ELE-PONTO-INT"); } }
-      var n0 = letras.length, fy = flip ? -1 : 1, pos = n0 === 1 ? [[4.9, -2.3 * fy]] : (n0 === 2 ? (lopt && lopt.pos2 ? lopt.pos2 : [[4.9, -2.1 * fy], [4.9, 2.4 * fy]]) : [[2.4, -2.4], [1.6, 2.2], [6.1, 0.2]]);
+      var n0 = letras.length, fy = flip ? -1 : 1, pos = n0 === 1 ? [[4.9, -(tipo === "p" ? 3.5 : 2.3) * fy]] : (n0 === 2 ? (lopt && lopt.pos2 ? lopt.pos2 : [[4.9, -2.1 * fy], [4.9, 2.4 * fy]]) : [[2.4, -2.4], [1.6, 2.2], [6.1, 0.2]]);
       /* o modelo escreve o circuito colado à letra ("1K") dentro do círculo do interruptor simples; nos conjuntos e no paralelo, junto de cada módulo */
       letras.forEach(function (l1, i) {
         var q = pos[Math.min(i, pos.length - 1)], tx = (pref ? pref : "") + l1;

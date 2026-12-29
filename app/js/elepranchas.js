@@ -25,6 +25,8 @@
   function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
   function PR() { return dep("Prancha", "./prancha.js"); }
   function AP() { return dep("AcoPranchas", "./acopranchas.js"); }
+  /* o nome escrito do quadro é UM em todas as folhas (a planta dizia QD e o quadro de cargas, QGBT); a chave interna "QD" dos trechos continua a mesma */
+  var NOME_QUADRO = "QGBT";
   function TB() { return dep("EleTabelas", "./eletabelas.js"); }
   function PDF() { return dep("SvgPdf", "./svgpdf.js"); }
   function DXF() { return dep("BimDxf", "./bimdxf.js"); }
@@ -48,17 +50,19 @@
      símbolos da legenda e as camadas do PDF/DXF leem ESTA lista (cor + pena por elemento). Antes a tabela dizia uma coisa e o desenho outra (pontos de luz
      pretos, interruptores azuis, eletroduto todo preto de 0,34 mm sem separar parede × forro/laje × piso). ref = camada REF-* da planta de referência. */
   var PENAS = [
-    { id: "arq", rotulo: "Paredes (arquitetura)", cor: "#6f6f6f", mm: 0.30, ref: "REF-ARQ", cam: ["ELE-ARQ", "ELE-ARQ-CONTEXTO"] },
+    { id: "arq", rotulo: "Paredes (arquitetura)", cor: "#3d4147", mm: 0.15, ref: "REF-ARQ", cam: ["ELE-ARQ", "ELE-ARQ-CONTEXTO"] },   /* contorno escuro e fino sobre o cheio cinza (pedido 244) */
     { id: "mov", rotulo: "Móveis e louças", cor: "#a6a6a6", mm: 0.12, ref: "REF-ARQ-MOV", cam: ["ELE-ARQ-MOVEL", "ELE-ARQ-LOUCA"] },   /* meio-tom: aparece atrás do eletroduto */
     { id: "arqp", rotulo: "Paredes - contorno", cor: "#4d4d4d", mm: 0.35, ref: "REF-ARQ-PAR", cam: ["ELE-ARQ-PAR"] },
     { id: "teto", rotulo: "Eletroduto no forro/laje", cor: "#4a4a4a", mm: 0.30, ref: "REF-EL-TETO", cam: ["ELE-ELETRODUTO"] },
-    { id: "par", rotulo: "Eletroduto na parede", cor: "#e8735a", mm: 0.30, ref: "REF-EL-DIRETA", cam: ["ELE-ELETRODUTO-PAR"] },
-    { id: "piso", rotulo: "Eletroduto no piso", cor: "#c98a2e", mm: 0.30, dash: "2 1.2", ref: "REF-EL-PISO", cam: ["ELE-ELETRODUTO-PISO"] },
+    /* pedido 244: o local do eletroduto se lê pelo TRAÇO, não pela cor — cheio no teto, tracejado dentro da parede, traço e ponto no piso */
+    { id: "par", rotulo: "Eletroduto na parede", cor: "#1f2328", mm: 0.35, dash: "1.6 0.9", ref: "REF-EL-DIRETA", cam: ["ELE-ELETRODUTO-PAR"] },
+    { id: "piso", rotulo: "Eletroduto no piso", cor: "#1f2328", mm: 0.30, dash: "3 0.8 0.6 0.8", ref: "REF-EL-PISO", cam: ["ELE-ELETRODUTO-PISO"] },
     { id: "tom", rotulo: "Tomadas / força", cor: "#1479b8", mm: 0.25, ref: "REF-TOM", cam: ["ELE-PONTO-TOM"] },
     { id: "int", rotulo: "Interruptores", cor: "#14903e", mm: 0.25, ref: "REF-INT", cam: ["ELE-PONTO-INT"] },
     { id: "luz", rotulo: "Pontos de luz", cor: "#1d9db3", mm: 0.25, ref: "REF-LUM", cam: ["ELE-PONTO-LUZ", "ELE-PONTO2"] },
     { id: "qd", rotulo: "Quadro / caixas", cor: "#222222", mm: 0.30, ref: "REF-QD", cam: ["ELE-PONTO"] },
     { id: "fio", rotulo: "Fiação", cor: "#1a1a1a", mm: 0.20, ref: "REF-FIO", cam: ["ELE-COND"] },
+    { id: "cham", rotulo: "Chamada da fiação", cor: "#8c9096", mm: 0.13, ref: "REF-CHAMADA", cam: ["ELE-CHAMADA"] },   /* pedido 244: fio cinza fino, sem seta */
     { id: "barra", rotulo: "Barramento (unifilar)", cor: "#1f2328", mm: 0.90, ref: "REF-BARRA", cam: ["ELE-BARRA"] }];
   function pen(id) { for (var i = 0; i < PENAS.length; i++) if (PENAS[i].id === id) return PENAS[i]; return null; }
   var C_TOM = pen("tom").cor, C_INT = pen("int").cor, C_LUZ = pen("luz").cor, C_QD = pen("qd").cor;
@@ -68,7 +72,7 @@
     cam("ELE-BARRA", 0.7); cam("ELE-CIRC", 0.35); cam("ELE-SIMBOLO", 0.25); cam("ELE-TEXTO", 0.18); cam("ELE-TABELA", 0.25); cam("ELE-TITULO", 0.35);
     cam("ELE-MOLDURA", 0.5); cam("ELE-QD", 0.35, "#000", "6 2"); cam("ELE-ARQ", 0.25, "#6a6a6a"); cam("ELE-ARQ-PAR", 0.5, "#4d4d4d"); cam("ELE-ELETRODUTO", 0.34); cam("ELE-ELETRODUTO-PISO", 0.25, "#000", "3 1.5"); cam("ELE-PONTO", 0.25); cam("ELE-PE", 0.25, "#1B7F3B", "4 1.5"); cam("ELE-PEND", 0.25, K2.vermelho, "3 1.5");
     /* v2.0 (modelo de referência, 20/11/2026): tabelas e legendas da folha única, condutores no eletroduto */
-    cam("ELE-PONTO", 0.25, "#0000ff"); cam("ELE-PONTO2", 0.25); cam("ELE-AREXT", 0.25, "#00b8c8", "3 1.5"); cam("ELE-QUADRO", 0.5); cam("ELE-COND-F", 0.25, "#ff0000"); cam("ELE-COND-N", 0.25, "#0000ff"); cam("ELE-COND-T", 0.25, "#00ff00"); cam("ELE-COND-R", 0.3);
+    cam("ELE-PONTO", 0.25, "#0000ff"); cam("ELE-PONTO2", 0.25); cam("ELE-AREXT", 0.25, "#00b8c8", "3 1.5"); cam("ELE-QUADRO", 0.5); /* as mesmas cores das barras do quadro e do unifilar; ⚠ o verde puro da terra (#00ff00) tinha 1,4:1 sobre o branco e sumia no papel; no neutro, #1e63c4 virava ciano (ACI 4) no CAD, por isso o verde um passo menor */ cam("ELE-COND-F", 0.25, "#c62828"); cam("ELE-COND-N", 0.25, "#1e5fc4"); cam("ELE-COND-T", 0.25, "#1f8a3b"); cam("ELE-COND-R", 0.3);
     cam("ELE-TABELA-RESUMO", 0.25); cam("ELE-TABELA-CABOS", 0.13, "#b8bec6"); cam("ELE-TABELA-PECAS", 0.13, "#b8bec6"); cam("ELE-TABELA-ELETRODUTOS", 0.13, "#b8bec6"); cam("ELE-TAB-FIO", 0.13, "#b8bec6"); cam("ELE-TAB-FORTE", 0.35, "#1f2328"); cam("ELE-LEGENDA", 0.25); cam("ELE-ENTRADA", 0.35); cam("ELE-COND", 0.25);
     PENAS.forEach(function (q) { q.cam.forEach(function (nm) { cam(nm, q.mm, q.cor, q.dash || null); }); });   /* a tabela de penas é o padrão: manda sobre os valores acima */
     ["ELE-COND-F", "ELE-COND-N", "ELE-COND-T", "ELE-COND-R"].forEach(function (nm) { E.camadas[nm].mm = pen("fio").mm; });   /* a cor é a da função do condutor; a pena é a da fiação */
@@ -416,7 +420,7 @@
     cf.fases.forEach(function (f) { ws.push(wf); cab.push({ t: "Fase " + f, fill: FILL_FASE[f] }); al.push("D"); });
     var linhas = [], totVA = 0, fl = [null, null, null, null, null], un = cf.un;
     cf.fases.forEach(function (f) { fl.push(FILL_FASE[f]); });
-    linhas.push({ cel: ["QD"], rotulo: true });
+    linhas.push({ cel: [NOME_QUADRO], rotulo: true });
     cf.linhas.forEach(function (l) {
       var ci = l.ci, d = ci.dim, cel = [ci.id.replace(/^C/, ""), ci.nome, br(d.In, 2) + " A", br(d.va, 0) + " VA", sec(d.secao)], pe = [0, 0, !d.In, !fin(d.va), !fin(d.secao)];
       cf.fases.forEach(function (f) { if (!l.ok) { cel.push(f === cf.fases[0] ? "SEM FASE" : "-"); pe.push(true); } else { cel.push(br(l.f[f], 0) + " " + un); pe.push(false); } });
@@ -424,7 +428,7 @@
       linhas.push({ cel: cel, fill: fl, pend: pe });
     });
     cf.sem.forEach(function (ci) { pend.push(ci.id + " (" + ci.nome + "): sem fase definida - a carga NÃO entra nos totais por fase (resolva o fornecimento ou a fase do circuito)."); });
-    var g = Z.geral, al0 = Z.alimentador, cel0 = [cf.fases.join(","), "QD", g.In ? br(g.In, 2) + " A" : "?", br(totVA, 0) + " VA", al0 && al0.secao ? sec(al0.secao) : "-"], pe0 = [0, 0, !g.In, 0, !(al0 && al0.secao)];
+    var g = Z.geral, al0 = Z.alimentador, cel0 = [cf.fases.join(","), NOME_QUADRO, g.In ? br(g.In, 2) + " A" : "?", br(totVA, 0) + " VA", al0 && al0.secao ? sec(al0.secao) : "-"], pe0 = [0, 0, !g.In, 0, !(al0 && al0.secao)];
     cf.fases.forEach(function (f) { cel0.push(br(cf.tot[f], 0) + " " + un); pe0.push(false); });
     linhas.push({ cel: ["QG"], rotulo: true });
     linhas.push({ cel: cel0, fill: fl, pend: pe0, forte: true });
@@ -666,7 +670,7 @@
     L(D, xr + 46, yc, xr + 58, yc, "ELE-CIRC"); simDisj(D, xr + 66, yc, nF); L(D, xr + 70.6, yc, x + W - 1, yc, "ELE-CIRC");
     T(D, xr + 66, yc - 6.2, (en ? en.disjuntor_A : "?") + " A", 2.2, { al: "C", cor: en ? undefined : K2.vermelho });
     simTerra(D, xr + 53, yc + 16);
-    T(D, x + W - 8, yc - 3.6, "QD", 2.2, { al: "C" });
+    T(D, x + W - 8, yc - 3.6, NOME_QUADRO, 2.2, { al: "C" });
     marcaCond(D, x + W - 17, yc, 1, 0, "N", 2.0); for (var k2 = 0; k2 < nF; k2++) marcaCond(D, x + W - 14 + k2 * 2.4, yc, 1, 0, "F", 2.0); marcaCond(D, x + W - 14 + nF * 2.4, yc, 1, 0, "PE", 2.0);
     T(D, x + W - 10, yc + 6, "# " + (al && al.secao ? sec(al.secao) : "?") + "mm²", 1.8, { al: "C" });
     /* ⚠ encostado à esquerda logo depois da linha da rede: centrado em xr + 11 o texto (2 mm no piso da prancha fundida) começava
@@ -799,10 +803,11 @@
   var SB = ES.criar({ L: L, T: T, cm: cm, hPl: hPl, largTexto: function (s, h) { return AP().largTexto(s, h); }, C_TOM: C_TOM, C_INT: C_INT, C_LUZ: C_LUZ, C_QD: C_QD });
   var simTomada = SB.simTomada, simPontoForca = SB.simPontoForca, simLuz = SB.simLuz, simFita = SB.simFita, simInt = SB.simInt, simQuadro = SB.simQuadro;
   /* legenda da planta (coluna à esquerda embaixo, como o modelo): só os símbolos que existem no projeto; cada linha com borda */
-  function legendaPlanta(D, A0, x, y, W, itens, Z) {
-    var rh = 7.4, yy = y;
+  /* grande: a legenda da coluna da prancha (pedido 244): texto de 2,7 mm e linhas mais altas; os símbolos ficam no tamanho em que a planta os desenha */
+  function legendaPlanta(D, A0, x, y, W, itens, Z, grande) {
+    var rh = grande ? 9.6 : 7.4, hT = grande ? 2.7 : hPl(1.9), yy = y;
     itens.forEach(function (r) {
-      var cx = x + 11, cy = yy + rh / 2, k = r.k, h2 = r.h2 || rh;
+      var k = r.k, h2 = r.h2 ? r.h2 * (grande ? 1.2 : 1) : rh, cx = x + 11, cy = yy + rh / 2;
       R(D, x, yy, W, h2, "ELE-LEGENDA");
       if (k === "tug") simTomada(D, cx - 2.7, cy, r.classe, r.amp, r.piso, 0);
       else if (k === "luz") simLuz(D, cx, cy, "100", "1", "a", false, 0);
@@ -819,8 +824,8 @@
       else if (k === "sb") D.circ(cx, cy, 0.9, "ELE-ELETRODUTO", cm("ELE-ELETRODUTO"));
       else if (k === "med") { R(D, cx - 6, cy - 2.4, 12, 4.8, "ELE-PONTO"); T(D, cx - 5, cy - 0.4, "MED", hPl(1.6)); }
       else if (k === "cond") { L(D, cx - 7, cy, cx + 7, cy, "ELE-ELETRODUTO"); marcaCond(D, cx - 4.5, cy, 1, 0, "F", 1.6); marcaCond(D, cx - 1.5, cy, 1, 0, "N", 1.6); marcaCond(D, cx + 1.7, cy, 1, 0, "PE", 1.6); marcaCond(D, cx + 4.7, cy, 1, 0, "R", 1.6); }
-      var ls = A0.quebrar(r.t, hPl(1.9), W - 25);
-      ls.forEach(function (s, j) { T(D, x + 23, cy + (j - (ls.length - 1) / 2) * 2.7, s, hPl(1.9), { meio: true }); });
+      var ls = A0.quebrar(r.t, hT, W - 26);
+      ls.forEach(function (s, j) { T(D, x + 23, cy + (j - (ls.length - 1) / 2) * hT * 1.42, s, hT, { meio: true }); });
       yy += h2;
     });
     void Z;
@@ -859,9 +864,9 @@
     return f.length ? f : itens;
   }
   /* a legenda da planta (os símbolos do modelo aprovado: só os usados, ou todos com `completa`) para a coluna da prancha fundida, com o piso de texto dela (2 mm) */
-  function legendaPlantaRef(D, x, y, W, Z, tmin, uso, completa) {
+  function legendaPlantaRef(D, x, y, W, Z, tmin, uso, completa, grande) {
     var ant = TMIN_PL; TMIN_PL = fin(tmin) ? tmin : 2.0;
-    try { var ERc = dep("EleRegras", "./eleregras.js"), C0 = critObra(Z, ERc); return legendaPlanta(D, AP(), x, y, W, completa ? itensLegendaCompleta(C0) : itensLegendaUsados(itensLegendaCompleta(C0), uso), Z); }
+    try { var ERc = dep("EleRegras", "./eleregras.js"), C0 = critObra(Z, ERc); return legendaPlanta(D, AP(), x, y, W, completa ? itensLegendaCompleta(C0) : itensLegendaUsados(itensLegendaCompleta(C0), uso), Z, grande); }
     finally { TMIN_PL = ant; }
   }
   /* escala da planta que cabe na região (a maior das PL.escalasU); null = nem a 1:250 */
@@ -956,6 +961,14 @@
      comando), paredesArq (paredes como na arquitetura), corParede, tmin (piso de texto, mm), dnDe(a, b) → texto do diâmetro que foge da nota,
      marca(seção) → avisado no começo de cada seção: arquitetura, eletrodutos, simbolos, fiacao, ambientes, textos }. Quem usa: a folha antiga
      (folhaPlantaRef) e a planta em primitivas da prancha fundida e da vista do BIM (js/eleprancharef.js plantaPrimitivas). */
+  /* a seção que a nota dá como "não cotada": a mais usada; no empate vale 2,5 (a das tomadas) e, sem ela, a menor.
+     ⚠ Sem a regra de empate, 3 chuveiros em 4 mm² contra 3 circuitos em 2,5 punham "fios não cotados: 4,0" na nota */
+  function secaoMaisUsada(lista) {
+    var m = {}, best = 0, n = 0;
+    arr(lista).forEach(function (v) { var s = Number(v) || 0; if (s) m[s] = (m[s] || 0) + 1; });
+    Object.keys(m).map(Number).sort(function (a, b) { return a - b; }).forEach(function (s) { if (m[s] > n || (m[s] === n && s === 2.5)) { n = m[s]; best = s; } });
+    return best || 2.5;
+  }
   function plantaRef(D, Z, pav, o) {
     o = o || {};
     var ant = TMIN_PL; TMIN_PL = fin(o.tmin) ? o.tmin : 0;
@@ -1032,7 +1045,7 @@
     }
     function dPoly(pt, poly) { var m = 1e9; for (var i = 0; i < poly.length; i++) m = Math.min(m, distSeg(pt, poly[i], poly[(i + 1) % poly.length])); return m; }
     var arestas = [];
-    walls.forEach(function (w) { var q = w.pts; for (var i2 = 0; i2 < q.length; i2++) { var u1 = q[i2], v1 = q[(i2 + 1) % q.length]; if (Math.abs(u1[0] - v1[0]) + Math.abs(u1[1] - v1[1]) > 0.05) arestas.push([u1, v1]); } });
+    walls.forEach(function (w) { var q = w.pts; for (var i2 = 0; i2 < q.length; i2++) { var u1 = q[i2], v1 = q[(i2 + 1) % q.length]; if (Math.abs(u1[0] - v1[0]) + Math.abs(u1[1] - v1[1]) > 0.05) arestas.push([u1, v1, Number(w.espessura) || 0.15]); } });
     /* o ambiente que CONTÉM o ponto; se o ponto está na espessura da parede (caixa embutida), o de borda mais perto (empate: o do próprio ponto) */
     function ambDe(px, pz, pref) {
       var found = null, best = null, bd = 1e9;
@@ -1335,7 +1348,7 @@
       }
       return pts;
     }
-    var diag = { legs: [], simbolos: [], numeros: [], paredes: [], ambs: {}, k: k, semMarca: 0, semIdent: [], setas: 0, nTrechos: 0, ints: [], semChamada: [], marcas: [], chamadas: [], nos: {}, paredesPoly: walls.map(function (w0) { return w0.pts.map(function (q0) { return P(q0[0], q0[1]); }); }), coincidentes: coinc }, rotLig = [], segsLig = [];
+    var diag = { legs: [], simbolos: [], numeros: [], paredes: [], ambs: {}, k: k, semMarca: 0, semIdent: [], setas: 0, nTrechos: 0, ints: [], semChamada: [], marcas: [], chamadas: [], naLinha: [], nos: {}, paredesPoly: walls.map(function (w0) { return w0.pts.map(function (q0) { return P(q0[0], q0[1]); }); }), coincidentes: coinc }, rotLig = [], segsLig = [];
     arestas.forEach(function (e) { diag.paredes.push([P(e[0][0], e[0][1]), P(e[1][0], e[1][1])]); }); ambs.forEach(function (x) { diag.ambs[x.id] = arr(x.pts).map(function (q) { return P(q[0], q[1]); }); });
     /* ARCO LEVE em cada ligação (curvatura suave e constante, flecha de 10% do comprimento, como os arcos do modelo): o arco sai da ponta de MAIOR grau virando sempre para o mesmo lado (os arcos vizinhos
        do mesmo nó abrem em leque, sem se cruzar perto dele); se o lado escolhido bate num símbolo, tenta o outro lado e depois flechas menores; sem lugar, o caminho com desvio */
@@ -1369,7 +1382,7 @@
     Object.keys(tr).forEach(function (id0) {
       var t0 = tr[id0]; if (!t0 || !t0.p1 || !t0.p2 || !noPav(Z, id0, t0, pav.k, cota, cotaProx)) return;
       if (Math.abs(Number(t0.p2.x) - Number(t0.p1.x)) + Math.abs(Number(t0.p2.z) - Number(t0.p1.z)) < 0.05) return;
-      HT.push({ a: [Number(t0.p1.x), Number(t0.p1.z)], b: [Number(t0.p2.x), Number(t0.p2.z)], apl: t0.aplicacao === "piso" ? "piso" : (t0.aplicacao === "parede" ? "par" : "teto") });
+      HT.push({ a: [Number(t0.p1.x), Number(t0.p1.z)], b: [Number(t0.p2.x), Number(t0.p2.z)], y: Number(t0.p1.y), apl: t0.aplicacao === "piso" ? "piso" : (t0.aplicacao === "parede" ? "par" : "teto") });
     });
     function mundo(c) { return [x0 + (c[0] - ox) / k, z0 + (c[1] - oy) / k]; }
     function dPS(q, a1, b1) { var dx = b1[0] - a1[0], dz = b1[1] - a1[1], l2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((q[0] - a1[0]) * dx + (q[1] - a1[1]) * dz) / l2)); return Math.hypot(q[0] - (a1[0] + t * dx), q[1] - (a1[1] + t * dz)); }
@@ -1380,8 +1393,45 @@
         HT.forEach(function (h) { var d = dPS(q, h.a, h.b); if (d < bd) { bd = d; ba = h.apl; } });
         if (ba) { votos[ba]++; tot++; }
       }
-      if (!tot) return retaP ? "par" : "teto";
-      return votos.piso > votos.teto && votos.piso >= votos.par ? "piso" : (votos.par > votos.teto ? "par" : "teto");
+      /* o que corre DENTRO da parede é desenhado à parte, no eixo dela (trechoNaParede): o arco que passa pelo cômodo é forro, laje ou piso */
+      if (!tot) return "teto";
+      return votos.piso > votos.teto ? "piso" : "teto";
+    }
+    /* ⚠ PEDIDO 244: o trecho que corre dentro da parede sai TRACEJADO, no eixo da parede, de caixa a caixa. Só o que o MODELO tem deitado na parede (trecho
+       "parede" horizontal, na altura da caixa): a subida e a descida são um ponto na planta, e o que o modelo leva pela laje continua cheio. */
+    var PAR = HT.filter(function (h) { return h.apl === "par"; });
+    function doLado(h, p, tol) { return Math.hypot(h.a[0] - p[0], h.a[1] - p[1]) <= tol ? h.b : (Math.hypot(h.b[0] - p[0], h.b[1] - p[1]) <= tol ? h.a : null); }
+    function correParede(sm) {   /* os pontos (mundo) a que se chega da caixa andando só por dentro da parede */
+      if (!sm || !sm.caixa || !sm.p.caixaP) return [];
+      var c0 = sm.p.caixaP, fila = [[c0[0], c0[2], 0]], usado = {}, out = [];
+      while (fila.length) {
+        var at = fila.shift();
+        for (var i = 0; i < PAR.length; i++) {
+          if (usado[i] || Math.abs(PAR[i].y - c0[1]) > 0.25) continue;
+          var o1 = doLado(PAR[i], at, at[2] ? 0.04 : 0.12); if (!o1) continue;
+          usado[i] = 1; var prox = [o1[0], o1[1], 1]; fila.push(prox); out.push(prox);
+        }
+      }
+      return out;
+    }
+    function chegaEm(lista, p) { return lista.some(function (q) { return Math.hypot(q[0] - p[0], q[1] - p[2]) <= 0.12; }); }
+    function noEixo(sm, q) {   /* q (mm de papel) levado ao eixo da parede do ponto */
+      var esp = arestas[sm.edge] ? Math.min(0.25, arestas[sm.edge][2]) : 0.15, d = (q[0] - sm.q[0]) * sm.nrm[0] + (q[1] - sm.q[1]) * sm.nrm[1] + esp / 2 * k;
+      return [q[0] - sm.nrm[0] * d, q[1] - sm.nrm[1] * d];
+    }
+    var riserUsado = {};
+    /* a seção padrão da nota vem da prancha (o.secaoPadrao); na vista do BIM, sem prancha, é a mesma conta sobre os circuitos */
+    var SEC_PAD = fin(o.secaoPadrao) ? o.secaoPadrao : secaoMaisUsada(arr(Z.circuitos).map(function (ci) { return ci.dim && ci.dim.secao; }));
+    /* o ponto de parede cujo eletroduto anda deitado até a subida (não até outra caixa): devolve o caminho da caixa até lá, no eixo */
+    function ateSubida(N) {
+      var sm = N.sm; if (!sm || !sm.caixa || !N.fim || riserUsado[N.id] || sm.edge < 0) return null;
+      var alc = correParede(sm); if (!alc.length) return null;
+      if (simbolos.some(function (o) { return o !== sm && o.caixa && o.p.caixaP && chegaEm(alc, o.p.caixaP); })) return null;   /* chega a outra caixa: é ligação de caixa a caixa */
+      var ar0 = arestas[sm.edge], ux = ar0[1][0] - ar0[0][0], uz = ar0[1][1] - ar0[0][1], L0 = Math.hypot(ux, uz) || 1, melhor = null, md = 0.15;
+      alc.forEach(function (q) { var d = Math.abs((q[0] - sm.p.caixaP[0]) * ux + (q[1] - sm.p.caixaP[2]) * uz) / L0; if (d > md) { md = d; melhor = q; } });   /* a ponta mais longe AO LONGO da parede */
+      if (!melhor) return null;
+      var a1 = noEixo(sm, N.fim), qm = P(melhor[0], melhor[1]), t1 = (qm[0] - a1[0]) * ux / L0 + (qm[1] - a1[1]) * uz / L0;
+      return [N.fim, a1, [a1[0] + ux / L0 * t1, a1[1] + uz / L0 * t1]];
     }
     var CAM_LOCAL = { teto: "ELE-ELETRODUTO", par: "ELE-ELETRODUTO-PAR", piso: "ELE-ELETRODUTO-PISO" }, usoLocal = { teto: 0, par: 0, piso: 0 };
     /* linhas de móvel e louça do fundo (mm de papel): não são traço da planta, só o que o texto prefere não cortar */
@@ -1409,8 +1459,25 @@
         (!curta && (rS = rotaSemLaco(e, p1, p2)) && semVolta(rS, p1, p2) ? (viaL = "rota", rS) : null) || (viaL = "livre", arcoLivre(e, p1, p2))), cum = [0], Ltot = 0; nLig++;
       if (retaFim) viaL = "reta";
       if (e.a === "QD" || e.b === "QD") nTronco++;
-      var locL = localLig(A.c, B.c, retaFim); usoLocal[locL]++; e.local = locL; for (var i6 = 0; i6 + 1 < caminho.length; i6++) { L(D, caminho[i6][0], caminho[i6][1], caminho[i6 + 1][0], caminho[i6 + 1][1], CAM_LOCAL[locL]); segsLig.push({ k: kk, a: caminho[i6], b: caminho[i6 + 1] }); D.sg[D.sg.length - 1].dono = kk; Ltot += dist2(caminho[i6], caminho[i6 + 1]); cum.push(Ltot); }
-      diag.legs.push({ pts: caminho.slice(), a: e.a, b: e.b, k: kk, via: viaL });
+      /* dentro da parede: a ligação inteira (caixa a caixa, ou caixinhas coladas) ou só o começo, até onde o eletroduto do modelo sobe */
+      var nPar = 0, ini = 0, mesmaParede = A.sm && B.sm && A.sm.caixa && B.sm.caixa && A.sm.edge >= 0 && A.sm.edge === B.sm.edge && A.fim && B.fim;
+      if (mesmaParede && (retaFim || chegaEm(correParede(A.sm), B.sm.p.caixaP) || chegaEm(correParede(B.sm), A.sm.p.caixaP))) {
+        caminho = [A.fim, noEixo(A.sm, A.fim), noEixo(B.sm, B.fim), B.fim]; nPar = caminho.length; viaL = "parede";
+      } else if (retaFim) { nPar = caminho.length; }
+      else if (!mesmaParede) {   /* (duas caixas na MESMA parede sem eletroduto deitado entre elas vão pela laje: arco para dentro do cômodo, nunca um arco saindo do meio da parede) */
+        var sub = ateSubida(A), doA = !!sub; if (!sub) sub = ateSubida(B);
+        /* só quando a subida fica do LADO de quem a ligação procura: subida para o outro lado desenharia um vai-e-volta (o mesmo novelo do pente fino) */
+        if (sub) { var sw = sub[sub.length - 1], sv = sub[1], alvo = doA ? p2 : p1, lw = dist2(sv, sw) || 1; if (((alvo[0] - sw[0]) * (sw[0] - sv[0]) + (alvo[1] - sw[1]) * (sw[1] - sv[1])) / lw < -1) sub = null; }
+        if (sub) {
+          var de = sub[sub.length - 1], ate = doA ? p2 : p1, arc2 = dist2(de, ate) > 3 ? (arcoLig(e, doA ? de : ate, doA ? ate : de, 0.7, null) || arcoLig(e, doA ? de : ate, doA ? ate : de, 0.15, null)) : null;
+          if (arc2) { riserUsado[doA ? A.id : B.id] = 1; if (doA) caminho = sub.concat(arc2.slice(1)); else caminho = arc2.concat(sub.slice(0, -1).reverse()); nPar = sub.length; ini = doA ? 0 : arc2.length - 1; viaL = "parede+arco"; }
+        }
+      }
+      var locL = nPar === caminho.length ? "par" : localLig(A.c, B.c); e.local = locL;
+      if (locL !== "par") usoLocal[locL]++;
+      if (nPar) usoLocal.par++;
+      for (var i6 = 0; i6 + 1 < caminho.length; i6++) { var naPar = nPar && i6 >= ini && i6 < ini + nPar - 1; L(D, caminho[i6][0], caminho[i6][1], caminho[i6 + 1][0], caminho[i6 + 1][1], CAM_LOCAL[naPar ? "par" : locL]); segsLig.push({ k: kk, a: caminho[i6], b: caminho[i6 + 1] }); D.sg[D.sg.length - 1].dono = kk; Ltot += dist2(caminho[i6], caminho[i6 + 1]); cum.push(Ltot); }
+      diag.legs.push({ pts: caminho.slice(), a: e.a, b: e.b, k: kk, via: viaL, parede: nPar ? [ini, ini + nPar - 1] : null });
       if (Ltot < 12) {
         /* trecho curto demais para a chamada dos circuitos (o circuito está nos símbolos das pontas); o DIÂMETRO que foge da nota (Ø20) NÃO pode faltar: vai numa etiqueta solta ao lado, mesma busca de lugar livre */
         var dnC = typeof o.dnDe === "function" ? o.dnDe(e.a, e.b) : null, mi = caminho[Math.floor(caminho.length / 2)];
@@ -1422,12 +1489,14 @@
         var cd = condMax(byId[cid]), tipos = []; if (!cd) return null;
         ["F", "N", "PE", "R"].forEach(function (kk2) { var cap = e.circ[cid].c[kk2]; if (!cap) return; for (var q = 0; q < Math.min(cd[kk2] || 0, cap); q++) tipos.push(kk2); });
         tipos = tipos.slice(0, 6);
-        return tipos.length ? { cid: cid, lab: cid.replace(/^C/, ""), tipos: tipos, papel: e.circ[cid].papel } : null;
+        /* pedido 244: a seção só vai no desenho quando foge do padrão da nota */
+        var sc = Number(byId[cid] && byId[cid].dim && byId[cid].dim.secao) || 0, fora = sc && Math.abs(sc - SEC_PAD) > 1e-6 ? " #" + br(sc, sc % 1 ? 1 : 0) : "";
+        return tipos.length ? { cid: cid, lab: cid.replace(/^C/, "") + fora, tipos: tipos, papel: e.circ[cid].papel } : null;
       }).filter(Boolean);
       var dnT = typeof o.dnDe === "function" ? o.dnDe(e.a, e.b) : null;
       if (dnT) cs0.push({ cid: "~dn", lab: dnT, tipos: [], papel: "dn" });   /* o diâmetro que foge da nota entra na chamada do trecho, ao lado dos números */
       diag.nTrechos++;
-      rotLig.push({ k: kk, pts: caminho, cum: cum, L: Ltot, sx: e.dir === "b" ? 1 : -1, cs: cs0, a: e.a, b: e.b });
+      rotLig.push({ k: kk, pts: caminho, cum: cum, L: Ltot, sx: e.dir === "b" ? 1 : -1, cs: cs0, a: e.a, b: e.b, parede: !!nPar });
     });
     marca("simbolos");
     simbolos.forEach(function (sm) {
@@ -1469,7 +1538,7 @@
           flipI = !!sm.latFlip;
           loptI = { lat: true };
         } else if (nmI === 1) {
-          var livreLado = function (fl, lx) { var fy = fl ? -1 : 1, gx = q[0] + Math.cos(ang) * lx - Math.sin(ang) * (-2.3 * fy), gy = q[1] + Math.sin(ang) * lx + Math.cos(ang) * (-2.3 * fy), bxI = [gx - 2.2, gy - 1.6, gx + 2.2, gy + 1.6]; return !segsLig.some(function (sg0) { return segCaixa(sg0.a, sg0.b, bxI); }) && !simbolos.some(function (o) { return o !== sm && caixaToca(bxI, o.forma, 0.3); }); };   /* nem em cima do símbolo vizinho (o "13s" do paralelo caía sobre o círculo do "14r" ao lado, 18/12/2026) */
+          var livreLado = function (fl, lx) { var fy = fl ? -1 : 1, dyI = it0.tipo === "p" ? 3.5 : 2.3, /* igual ao simInt: no paralelo o círculo é cheio e o texto encostado nele some */ gx = q[0] + Math.cos(ang) * lx - Math.sin(ang) * (-dyI * fy), gy = q[1] + Math.sin(ang) * lx + Math.cos(ang) * (-dyI * fy), bxI = [gx - 2.2, gy - 1.6, gx + 2.2, gy + 1.6]; return !segsLig.some(function (sg0) { return segCaixa(sg0.a, sg0.b, bxI); }) && !simbolos.some(function (o) { return o !== sm && caixaToca(bxI, o.forma, 0.3); }); };   /* nem em cima do símbolo vizinho (o "13s" do paralelo caía sobre o círculo do "14r" ao lado, 18/12/2026) */
           var opcoesI = [[flipI, 4.9], [!flipI, 4.9], [flipI, 7.6], [!flipI, 7.6], [flipI, 10.4], [!flipI, 10.4]], achouI = false;
           opcoesI.forEach(function (o0) { if (!achouI && livreLado(o0[0], o0[1])) { achouI = true; flipI = o0[0]; loptI = { x: o0[1] }; } });
           if (!achouI) loptI = { x: 4.9 };
@@ -1756,9 +1825,9 @@
     function desenhaPlano(p0) {
       var it = p0.it, A = p0.A, T = p0.T, du = p0.du, Ab = p0.Ab;
       if (p0.masc) { D.fundo(p0.box[0] - 0.25, p0.box[1] - 0.25, p0.box[2] - p0.box[0] + 0.5, p0.box[3] - p0.box[1] + 0.5, "#ffffff"); diag.chamadaMascara = (diag.chamadaMascara || 0) + 1; }   /* a linha que cruza a chamada passa por baixo */
-      p0.linhas.forEach(function (r0) { L(D, r0.x0, r0.y, r0.x1, r0.y, "ELE-COND"); });
-      L(D, A[0], A[1], Ab[0], Ab[1], "ELE-COND");
-      D.cheio([[T[0], T[1]], [Ab[0] - du[1] * 0.55, Ab[1] + du[0] * 0.55], [Ab[0] + du[1] * 0.55, Ab[1] - du[0] * 0.55]], pen("fio").cor, cm("ELE-COND"));
+      /* pedido 244: a chamada é um fio cinza fino que encosta no eletroduto, sem seta */
+      p0.linhas.forEach(function (r0) { L(D, r0.x0, r0.y, r0.x1, r0.y, "ELE-CHAMADA"); });
+      L(D, A[0], A[1], T[0], T[1], "ELE-CHAMADA");
       var cids = [];
       p0.linhas.forEach(function (r0) { r0.gs.forEach(function (gp) {
         var gg = gp.g, cx = gp.cx;
@@ -1769,6 +1838,130 @@
         cids.push(gg.c.cid); uso.cond++;
       }); });
       diag.chamadas.push({ k: it.k, a: it.a, b: it.b, ext: !!p0.ext, masc: !!p0.masc, amb: p0.am.id, base: [p0.linhas[0].x0, p0.linhas[0].y, p0.linhas[0].x1, p0.linhas[0].y], linhas: p0.linhas.map(function (r0) { return [r0.x0, r0.y, r0.x1, r0.y]; }), lider: [A, T], ponta: [T, Ab], box: p0.box, cids: cids });
+    }
+    /* ---------- MARCAS SOBRE O ELETRODUTO (pedido 244): cada circuito é um grupo de marcas em pé sobre a própria linha, com o número logo acima,
+       lido da esquerda para a direita (em linha vertical, de baixo para cima). Cabe quando o retângulo do grupo não toca texto, símbolo, parede
+       nem outro eletroduto; o trecho que corre dentro da parede pode cruzar o contorno dela (é onde ele está) */
+    function cruzaQuad(q, box) {   /* retângulo inclinado (4 cantos) x caixa alinhada */
+      return cruzaQQ(q, [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]]);
+    }
+    function cruzaQQ(q, B) {   /* dois retângulos inclinados: eixos separadores dos dois */
+      var eixos = [[B[1][0] - B[0][0], B[1][1] - B[0][1]], [B[3][0] - B[0][0], B[3][1] - B[0][1]], [q[1][0] - q[0][0], q[1][1] - q[0][1]], [q[3][0] - q[0][0], q[3][1] - q[0][1]]];
+      for (var i = 0; i < 4; i++) {
+        var e = eixos[i], a0 = 1e18, a1 = -1e18, b0 = 1e18, b1 = -1e18;
+        for (var j = 0; j < 4; j++) { var pa = q[j][0] * e[0] + q[j][1] * e[1], pb = B[j][0] * e[0] + B[j][1] * e[1]; if (pa < a0) a0 = pa; if (pa > a1) a1 = pa; if (pb < b0) b0 = pb; if (pb > b1) b1 = pb; }
+        if (a1 < b0 || b1 < a0) return false;
+      }
+      return true;
+    }
+    /* ⚠ leitura do papel (de baixo ou da direita): perto da vertical (até 15 graus) o número sobe de baixo para cima; sem isto o trecho quase em pé
+       saía de cabeça para baixo ("9" lido como "6") */
+    function lerNaLinha(it, s) { var pu = posEm(it, s), u = pu.u; if (Math.abs(u[0]) < 0.26 ? u[1] > 0 : u[0] < 0) u = [-u[0], -u[1]]; return { p: pu.p, u: u }; }
+    /* as paredes como são desenhadas (as da arquitetura, quando vieram) — não só as que têm ponto elétrico */
+    var paredesDes = arr(LE.paredesPlanta && LE.paredesPlanta.length ? LE.paredesPlanta : walls).filter(function (w) { return (w.pav || 0) === pav.k && arr(w.pts).length >= 3; }).map(function (w) { return arr(w.pts).map(function (q) { return P(q[0], q[1]); }); });
+    function grupoLivre(it, g, s, meus, lado) {   /* lado 1 = número acima das marcas; -1 = abaixo (quando em cima há outra linha) */
+      var h = g.w / 2 + (g.pm < PM ? 0.15 : 0.3); if (s - h < 0.8 || s + h > it.L - 0.8) return null;
+      var a = posEm(it, s - g.w / 2).u, b = posEm(it, s + g.w / 2).u; if (a[0] * b[0] + a[1] * b[1] < 0.88) return null;   /* canto (mais de 28 graus entre as pontas do grupo): as marcas não dobram */
+      var pu = lerNaLinha(it, s), p = pu.p, u = pu.u, n = [u[1], -u[0]], topo = g.sm + 0.5 + 0.76 * g.ht + 0.3, baixo = g.lab2 ? topo : (g.c.tipos.length ? g.sm + 0.3 : 0.2);
+      function pt(du, dn) { return [p[0] + u[0] * du + lado * n[0] * dn, p[1] + u[1] * du + lado * n[1] * dn]; }
+      var q = [pt(-h, topo), pt(h, topo), pt(h, -baixo), pt(-h, -baixo)];
+      var xs = q.map(function (w) { return w[0]; }), ys = q.map(function (w) { return w[1]; }), bb = [Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)];
+      if (bb[0] < areaD[0] || bb[2] > areaD[2] || bb[1] < areaD[1] || bb[3] > areaD[3]) return null;
+      var i, j;
+      for (i = 0; i < meus.length; i++) if (cruzaQuad(q, meus[i])) return null;
+      for (i = 0; i < diag.naLinha.length; i++) if (cruzaQQ(q, diag.naLinha[i].q)) return null;
+      /* os símbolos (muitos são desenhados DEPOIS da fiação): amostra o retângulo do grupo de 0,5 em 0,5 mm */
+      var S = simbolosN(), perto = S.filter(function (s0) { var r0 = s0.rc + 0.6; return !(s0.x + r0 < bb[0] || s0.x - r0 > bb[2] || s0.y + r0 < bb[1] || s0.y - r0 > bb[3]); });
+      for (var du = -h; perto.length && du <= h + 0.2; du += 0.4) for (var dn = -baixo; dn <= topo + 0.2; dn += 0.4) { var am = pt(Math.min(du, h), Math.min(dn, topo)); for (i = 0; i < perto.length; i++) if (dentroF(am, perto[i].f, 0.2)) return null; }
+      for (i = 0; i < blocosPlan.length; i++) if (blocosPlan[i].vivo !== false && cruzaQuad(q, [blocosPlan[i].box[0] - 0.4, blocosPlan[i].box[1] - 0.4, blocosPlan[i].box[2] + 0.4, blocosPlan[i].box[3] + 0.4])) return null;
+      indexaTb();
+      var tb0 = D.tb || [];
+      for (var cx = Math.floor((bb[0] - 0.4) / CEL); cx <= Math.floor((bb[2] + 0.4) / CEL); cx++) for (var cy = Math.floor((bb[1] - 0.4) / CEL); cy <= Math.floor((bb[3] + 0.4) / CEL); cy++) {
+        var lt = gradeTb[cx + "," + cy]; if (lt) for (i = 0; i < lt.length; i++) if (cruzaQuad(q, [tb0[lt[i]][0] - 0.3, tb0[lt[i]][1] - 0.3, tb0[lt[i]][2] + 0.3, tb0[lt[i]][3] + 0.3])) return null;
+      }
+      /* traços: no referencial do grupo (u, n); o próprio eletroduto não conta */
+      /* fiação e símbolos nunca; o contorno da parede só barra o NÚMERO (as marcas podem pisar nele, como à mão) e, dentro da parede, nem isso:
+         ele é o fundo da própria linha */
+      var dentroP = it.parede || paredesDes.some(function (pp) { return pip(p, pp); });
+      var ls = tracosPerto(bb[0] - 0.4, bb[1] - 0.4, bb[2] + 0.4, bb[3] + 0.4, false), loc = function (x, y) { return [(x - p[0]) * u[0] + (y - p[1]) * u[1], lado * ((x - p[0]) * n[0] + (y - p[1]) * n[1])]; }, cx0 = [-h - 0.3, -baixo - 0.3, h + 0.3, topo + 0.3];
+      for (j = 0; j < ls.length; j++) { if (donoDe(ls[j]) === it.k) continue; if (segCaixa(loc(ls[j][0], ls[j][1]), loc(ls[j][2], ls[j][3]), cx0)) return null; }
+      if (!dentroP && !g.solto) {
+        var soArq = tracosPerto(bb[0] - 0.4, bb[1] - 0.4, bb[2] + 0.4, bb[3] + 0.4, true), cxN = [-h - 0.2, g.sm + 0.2, h + 0.2, topo];
+        for (j = 0; j < soArq.length; j++) if (ls.indexOf(soArq[j]) < 0 && segCaixa(loc(soArq[j][0], soArq[j][1]), loc(soArq[j][2], soArq[j][3]), cxN)) return null;
+      }
+      return { s: s, p: p, u: u, n: n, g: g, q: q, bb: bb, lado: lado };
+    }
+    /* parcial: grava na linha os grupos que cabem (só o resto vai para a chamada). aperta: letra 2,0 mm e marcas a 1 mm, para o trecho curto.
+       solto: última tentativa antes de uma chamada que cruzaria fiação — o número pode pisar no contorno da parede */
+    function marcasNaLinha(it, parcial, solto, aperta) {
+      indexaSg();
+      /* a seção fora do padrão vai do lado ("15 #1,5"); quando o trecho é curto, o número fica em cima e a seção embaixo das marcas */
+      function grupo(c, pilha) {
+        var i2 = c.lab.indexOf(" #"), l1 = pilha && i2 > 0 ? c.lab.slice(0, i2) : c.lab, l2 = pilha && i2 > 0 ? c.lab.slice(i2 + 1) : "";
+        /* apertado: letra 2,04 mm (nada abaixo de 2,0 mm no papel) e marcas a 1 mm; mini (última saída) só encurta as marcas */
+        var mini = aperta === 2, pm = mini ? 0.9 : (aperta || solto ? 1.0 : PM), ht = aperta || solto ? hN * 0.85 : hN, sm = mini ? 1.0 : SM;
+        var wm = c.tipos.length ? (c.tipos.length - 1) * pm + 1.2 : 0, wl = Math.max(A0.largTexto(l1, ht), l2 ? A0.largTexto(l2, ht) : 0);
+        return { c: c, l1: l1, lab2: l2, wl: A0.largTexto(l1, ht), w: Math.max(wm, wl), solto: !!solto, pm: pm, ht: ht, sm: sm };
+      }
+      var temSec = it.cs.some(function (c) { return c.lab.indexOf(" #") > 0; });
+      var grupos = it.cs.map(function (c) { return grupo(c, false); });
+      var FOLGA = aperta || solto ? 0.7 : 1.3, total = grupos.reduce(function (s0, g) { return s0 + g.w; }, 0) + FOLGA * (grupos.length - 1), postos = null, meio = it.L / 2, i;
+      /* juntos, do meio do trecho para as pontas; primeiro com o número em cima, depois embaixo */
+      for (var ld = 1; ld >= -1 && !postos; ld -= 2) for (var d = 0; d <= it.L / 2 && !postos; d += 1.5) for (var sg = 0; sg < (d ? 2 : 1) && !postos; sg++) {
+        var s0 = meio - total / 2 + (sg ? -d : d), lst = [], cur = s0;
+        for (i = 0; i < grupos.length; i++) { var r = grupoLivre(it, grupos[i], cur + grupos[i].w / 2, [], ld); if (!r || lst.some(function (o1) { return cruzaQQ(r.q, o1.q); })) break; lst.push(r); cur += grupos[i].w + FOLGA; }
+        if (i === grupos.length) postos = lst;
+      }
+      /* separados: cada circuito no lugar livre mais perto do meio do mesmo trecho */
+      var sobra = [];
+      if (!postos && (grupos.length > 1 || temSec)) {
+        /* os lugares possíveis de cada grupo, do mais perto da sua fatia do trecho para fora; depois a combinação que acomoda mais grupos sem um
+           pisar no outro (só gulosa, o primeiro tomava o meio e o segundo ficava sem lugar) */
+        var cand = grupos.map(function (g, gi) {
+          var alvo = it.L * (gi + 0.5) / grupos.length, lst = [], formas = temSec && g.c.lab.indexOf(" #") > 0 ? [g, grupo(g.c, true)] : [g];
+          formas.forEach(function (gf, f) {
+            for (var l2 = 1; l2 >= (gf.lab2 ? 1 : -1); l2 -= 2) for (var d2 = 0; d2 <= it.L && lst.length < 40 * (f + 1); d2 += 0.75) for (var s2 = 0; s2 < (d2 ? 2 : 1); s2++) { var r2 = grupoLivre(it, gf, alvo + (s2 ? -d2 : d2), [], l2); if (r2) lst.push(r2); }
+          });
+          return lst;
+        });
+        var soltos = [], meus = [], melhor = [], passos = 0;
+        (function escolhe(gi, posto) {
+          if (++passos > 4000) return;
+          if (gi === grupos.length) { if (posto.length > melhor.length) melhor = posto.slice(); return; }
+          if (posto.length + grupos.length - gi <= melhor.length) return;
+          for (var ci = 0; ci < cand[gi].length && melhor.length < grupos.length; ci++) {
+            var r3 = cand[gi][ci], caixaM = [r3.bb[0] - 0.4, r3.bb[1] - 0.4, r3.bb[2] + 0.4, r3.bb[3] + 0.4];
+            if (meus.some(function (m3) { return cruzaQuad(r3.q, m3); }) || posto.some(function (o2) { return cruzaQQ(r3.q, o2.q); })) continue;
+            meus.push(caixaM); posto.push(r3); escolhe(gi + 1, posto); posto.pop(); meus.pop();
+          }
+          if (melhor.length < grupos.length) escolhe(gi + 1, posto);   /* sem este grupo: o resto ainda pode entrar */
+        })(0, []);
+        if (melhor.length < grupos.length && !parcial) return false;
+        soltos = melhor;
+        grupos.forEach(function (g) { if (!soltos.some(function (r4) { return r4.g.c === g.c; })) sobra.push(g.c); });
+        if (soltos.length) postos = soltos;
+      }
+      if (!postos) return false;
+      postos.forEach(function (r) { desenhaNaLinha(it, r); });
+      if (sobra.length) { it.cs = sobra; return false; }
+      return true;
+    }
+    function desenhaNaLinha(it, r) {
+      var c = r.g.c, p = r.p, u = r.u, n = r.n, q4 = r.q;
+      /* o retângulo do grupo fica reservado: rótulo de ponto, bloco do cômodo e chamada não pisam nas marcas */
+      fixosCp.push({ t: "o", c: [(q4[0][0] + q4[2][0]) / 2, (q4[0][1] + q4[2][1]) / 2], u: u, v: n, hu: Math.sqrt(Math.pow(q4[1][0] - q4[0][0], 2) + Math.pow(q4[1][1] - q4[0][1], 2)) / 2 - 0.15, hv: Math.sqrt(Math.pow(q4[3][0] - q4[0][0], 2) + Math.pow(q4[3][1] - q4[0][1], 2)) / 2 - 0.15 });
+      var ht = r.g.ht, sm = r.g.sm;
+      c.tipos.forEach(function (kk2, q) { var off = (q - (c.tipos.length - 1) / 2) * r.g.pm; marcaCond(D, p[0] + u[0] * off, p[1] + u[1] * off, u[0], u[1], kk2, sm); });
+      var alt = r.lado > 0 ? sm + 0.5 : -(sm + 0.5 + 0.76 * ht), bx = p[0] + n[0] * alt, by = p[1] + n[1] * alt, ang = Math.atan2(u[1], u[0]) * 180 / Math.PI;
+      var rot = Math.abs(ang) < 0.5 ? 0 : Math.round(ang * 10) / 10;
+      D.texto(bx, by, r.g.l1, ht, { al: "C", rot: rot, attr: cm("ELE-TEXTO") });
+      if (r.g.lab2) { var b2 = -(sm + 0.5 + 0.76 * ht); D.texto(p[0] + n[0] * b2, p[1] + n[1] * b2, r.g.lab2, ht, { al: "C", rot: rot, attr: cm("ELE-TEXTO") }); }
+      var meio = [bx + n[0] * 0.38 * ht, by + n[1] * 0.38 * ht];
+      if (!c.tipos.length) { diag.numeros.push({ s: c.lab, x: meio[0], y: meio[1], tipo: "dn", ref: p, w: r.g.wl }); diag.naLinha.push({ k: it.k, s: r.s, p: p, u: u, lab: c.lab, cid: c.cid, tipos: [], q: r.q }); return; }
+      diag.numeros.push({ s: c.lab, x: meio[0], y: meio[1], tipo: "lig", ref: p, w: r.g.wl });
+      diag.marcas.push({ k: it.k, a: it.a, b: it.b, p: p, u: u, cid: c.cid, cids: [c.cid], tipos: c.tipos.slice(), papel: c.papel });
+      diag.naLinha.push({ k: it.k, s: r.s, p: p, u: u, lab: c.lab, cid: c.cid, tipos: c.tipos.slice(), q: r.q });
+      uso.cond++;
     }
     /* resolve em conjunto: mais circuitos e trechos mais curtos primeiro; quem não cabe tenta de novo tirando uma chamada vizinha e recolocando-a depois */
     /* RODADA 11: `depoisTudo` roda quando as chamadas acabam. As duas passadas (a 1ª de todos os trechos, a 2ª só dos que não couberam) são laços
@@ -1784,7 +1977,10 @@
       indexaSg();
       segsLig.forEach(function (q) { donoSeg[q.a[0].toFixed(3) + "," + q.a[1].toFixed(3) + "," + q.b[0].toFixed(3) + "," + q.b[1].toFixed(3)] = q.k; });
       var ord = lista.slice().sort(function (a1, b1) { return (b1.cs.length - a1.cs.length) || (a1.L - b1.L); }), falhas = [];
+      /* ⚠ PEDIDO 244: primeiro as marcas DIRETO sobre o eletroduto (como no desenho feito à mão); só o trecho sem espaço leva a chamada */
+      function passada0(it) { if (it.cs.length && marcasNaLinha(it)) it.naLinha = true; }
       function passada1(it) {
+        if (it.naLinha) return;
         if (!it.cs.length) { diag.semMarca++; diag.semIdent.push({ k: it.k, motivo: "sem-condutor", desenhado: true }); return; }
         var p0 = tentaPlano(it, it.cs);
         if (p0) { planos.push(p0); return; }
@@ -1826,6 +2022,10 @@
           }
         }
         if (!feito) { var pf = tentaPlano(it, it.cs, true); if (pf) { planos.push(pf); feito = true; } }   /* busca fina: passo de 2% no trecho, ângulos de 10 em 10 graus, comprimentos de 1 em 1 mm */
+        if (!feito) {   /* antes da máscara, que cruza fiação: as marcas na linha com o número podendo pisar no contorno da parede */
+          if (marcasNaLinha(it, true, true, 2)) { it.naLinha = true; feito = true; }
+          indexaSg(); cacheCand = {}; cacheMalha = {};
+        }
         if (!feito && it.cs.length > 1) {
           /* última saída: os circuitos do trecho em duas chamadas (cada uma com a metade dos grupos) */
           var m1 = Math.ceil(it.cs.length / 2), pa1 = tentaPlano(it, it.cs.slice(0, m1));
@@ -1851,7 +2051,10 @@
       planos.filter(function (p0) { if (!p0.vivo) return false; var kp = p0.T[0].toFixed(1) + "," + p0.T[1].toFixed(1) + ":" + p0.linhas.map(function (r0) { return r0.gs.map(function (gp) { return gp.g.c.lab; }).join("+"); }).join("/"); if (vistoPl[kp]) return false; vistoPl[kp] = 1; return true; }).forEach(desenhaPlano);
       depoisTudo();
       }
-      laco(ord, passada1, function () { laco(falhas.slice(), passada2, desenhaFim); });
+      function passada0b(it) { if (!it.naLinha && it.cs.length && (marcasNaLinha(it, false, false, 1) || marcasNaLinha(it, false, true, 2) || (it.cs.length > 1 && marcasNaLinha(it, true)))) it.naLinha = true; }
+      /* os trechos que saem do quadro primeiro (é onde a linha aperta), depois os curtos: o comprido tem onde pôr as marcas depois */
+      var curtos = ord.slice().sort(function (a1, b1) { return ((b1.a === "QD" || b1.b === "QD") - (a1.a === "QD" || a1.b === "QD")) || (a1.L - b1.L); });
+      laco(curtos, passada0, function () { laco(curtos, passada0b, function () { indexaSg(); laco(ord, passada1, function () { laco(falhas.slice(), passada2, desenhaFim); }); }); });
     }
     /* textos: blocos dos ambientes, depois os rótulos - cada um no lugar livre mais perto (nada sobreposto) */
     function janela(q, r) { return [Math.max(areaD[0], q[0] - r), Math.max(areaD[1], q[1] - r), Math.min(areaD[2], q[0] + r), Math.min(areaD[3], q[1] + r)]; }
@@ -1997,9 +2200,9 @@
       var kA = txt(x.nome).toUpperCase() + "|" + (fin(x.area) ? x.area.toFixed(1) : "") + "|" + (fin(x.cx) ? x.cx.toFixed(1) : "") + "|" + (fin(x.cz) ? x.cz.toFixed(1) : ""); if (ambVisto[kA]) return; ambVisto[kA] = 1;   /* ambiente em dobro no modelo: um bloco só */
       /* o.blocoCurto (a prancha): só nome e área — perímetro, TUGs mínimas e VA de iluminação estão no quadro de ambientes e cinco
          linhas brigavam com os símbolos do cômodo */
-      var g0 = x.cls && x.cls.grupo || "demais", linhas = o.blocoCurto ? [txt(x.nome).toUpperCase(), br(x.area, 2) + " m²"] : [txt(x.nome).toUpperCase(), "Área=" + br(x.area, 2) + " m²", "Perímetro=" + br(x.perimetro, 2) + " m",
+      var g0 = x.cls && x.cls.grupo || "demais", linhas = o.blocoCurto ? [txt(x.nome), br(x.area, 2) + " m²"] : [txt(x.nome).toUpperCase(), "Área=" + br(x.area, 2) + " m²", "Perímetro=" + br(x.perimetro, 2) + " m",
         "Quant. mín. de TUGs=" + (ER0 && fin(x.area) && fin(x.perimetro) ? ER0.nTug(g0, x.area, x.perimetro, C0) : "-"), "Pot. de iluminação=" + (ER0 && fin(x.area) ? br(ER0.vaIluminacao(x.area, C0), 0) + " VA" : "-")];
-      /* na prancha o nome do cômodo é o título (3 mm, cinza médio) e a área vem menor embaixo */
+      /* na prancha o nome do cômodo é o título (3 mm, negrito, em caixa normal) e a área vem menor e cinza embaixo (pedido 244) */
       var hh = hPl(o.blocoCurto ? 3.0 : 1.45), hsB = o.blocoCurto ? [hh, hPl(2.2)] : null, wB = Math.max.apply(null, linhas.map(function (l1, i1) { return A0.largTexto(l1, hsB ? hsB[i1] : hh); })), hB = hsB ? (hsB[0] + hsB[1]) * 1.4 : linhas.length * hh * 1.4, pref = P(x.cx, x.cz), cc = null, rr = [10, 20, 35, 60, 90, 130];
       var polyA = arr(x.pts).map(function (q) { return P(q[0], q[1]); });
       /* ⚠ O BLOCO NUNCA SAI DO PRÓPRIO AMBIENTE (18/12/2026, pente fino da planta elétrica): sem lugar livre dentro, ele ia para o lugar livre mais perto
@@ -2093,7 +2296,7 @@
       L(D, melhor.de[0], melhor.de[1], melhor.ate[0], melhor.ate[1], "ELE-TEXTO");
       var pts8 = []; for (i = 0; i < 8; i++) pts8.push([melhor.ate[0] + 0.45 * Math.cos(i * Math.PI / 4), melhor.ate[1] + 0.45 * Math.sin(i * Math.PI / 4)]);
       D.cheio(pts8, "#000", cm("ELE-TEXTO"));
-      (nf.linhas || [nf.nome]).forEach(function (l0, i0) { D.texto(melhor.c[0], melhor.c[1] - nf.h / 2 + nf.hh * 0.95 + i0 * nf.hh * 1.4, l0, nf.hh, { al: "C", cor: nf.linhas ? "#5c5c5c" : undefined, attr: cm("ELE-TEXTO") }); });
+      (nf.linhas || [nf.nome]).forEach(function (l0, i0) { D.texto(melhor.c[0], melhor.c[1] - nf.h / 2 + nf.hh * 0.95 + i0 * nf.hh * 1.4, l0, nf.hh, { al: "C", cor: o.blocoCurto ? "#1f2328" : (nf.linhas ? "#5c5c5c" : undefined), peso: o.blocoCurto ? 0.2 : undefined, attr: cm("ELE-TEXTO") }); });
       indexaSg();
       nf.feito = { amb: nf.x.id, c: melhor.c.slice(), box: melhor.box.slice(), mascara: false, soNome: true, nome: nf.nome, guia: [melhor.de.slice(), melhor.ate.slice()] };
       return true;
@@ -2122,12 +2325,32 @@
       });
     }
     marca("fiacao");
+    /* o nome "QD" reserva o lugar antes das marcas e chamadas: depois delas, o quadro (de onde saem todos os circuitos) ficava sem nome a 1:100 */
     resolveChamadas(rotLig, aposChamadas);   /* as chamadas resolvem em conjunto com os blocos dos ambientes (que se movem dentro do ambiente se for preciso) */
     }
+    function poeQD() {
+      var w = A0.largTexto(NOME_QUADRO, 2.8), h2 = 3.5, best = null, bd = 1e18;
+      indexaSg();
+      /* 1ª volta: fora de qualquer eletroduto (o texto tem máscara branca e apagaria um pedaço da linha); 2ª, só se não houver lugar, aceita a linha */
+      for (var volta = 0; volta < 2 && !best; volta++) for (var dy = -16; dy <= 16; dy += 0.7) for (var dx = -16; dx <= 16; dx += 0.7) {
+        var d2 = dx * dx + dy * dy; if (d2 >= bd) continue;
+        var cx = qdTexto[0] + dx, cy = qdTexto[1] + dy, box = [cx - w / 2, cy - h2 / 2, cx + w / 2, cy + h2 / 2], ok = true;
+        if (box[0] < areaD[0] || box[2] > areaD[2] || box[1] < areaD[1] || box[3] > areaD[3] || tbToca(box[0] - 0.4, box[1] - 0.4, box[2] + 0.4, box[3] + 0.4) || cruzaParede(box) || cruzaFiacao(box) || tocaCp(box, 0.5)) continue;
+        for (var is = 0; is < simbolos.length && ok; is++) if (caixaToca(box, simbolos[is].forma, 0.5)) ok = false;
+        for (var ib = 0; ib < blocosPlan.length && ok; ib++) if (boxToca(box, blocosPlan[ib].box, 1)) ok = false;
+        for (var im = 0; im < diag.naLinha.length && ok; im++) if (cruzaQQ([[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]], diag.naLinha[im].q)) ok = false;
+        if (!volta) for (var il = 0; il < segsLig.length && ok; il++) if (segCaixa(segsLig[il].a, segsLig[il].b, [box[0] - 0.5, box[1] - 0.5, box[2] + 0.5, box[3] + 0.5])) ok = false;
+        if (ok) { bd = d2; best = [cx, cy]; }
+      }
+      if (best) D.texto(best[0], best[1] - h2 / 2 + 2.8 * 0.95, NOME_QUADRO, 2.8, { al: "C", attr: cm("ELE-TEXTO") }); else poe(qdTexto, [NOME_QUADRO], 2.8, [4, 8, 16]);
+    }
     function aposChamadas() {
+    /* ⚠ o nome do quadro entra DEPOIS das marcas: antes delas, "QGBT" (mais largo que "QD") ocupava o único espaço do trecho que sai do quadro e
+       a ligação ficava sem dizer a sua fiação (29/12/2026, casa completa: QD -> 1ª luminária da circulação) */
+    if (qdTexto) { dePeca(Z.quadro && Z.quadro.id); poeQD(); dePeca(null); }
     marca("ambientes");
     diag.blocos = blocosPlan.map(function (bl) { return { amb: bl.amb, c: bl.cc.slice(), box: bl.box.slice(), mascara: !!bl.mascara, soNome: !!bl.soNome, nome: bl.nomeTodo || bl.linhas[0] }; }).concat(nomesFora.map(function (nf) { return nf.feito; }).filter(Boolean));
-    blocosPlan.forEach(function (bl) { if (bl.mascara) D.fundo(bl.box[0] - 0.35, bl.box[1] - 0.35, bl.box[2] - bl.box[0] + 0.7, bl.box[3] - bl.box[1] + 0.7, "#ffffff");   /* dentro da folga que as chamadas já respeitam (0,4 mm): a máscara nunca esconde uma chamada */ bl.linhas.forEach(function (l1, i3) { var h3 = bl.hs ? bl.hs[i3] : bl.hh, y3 = bl.hs ? bl.cc[1] - bl.hB / 2 + (i3 ? bl.hs[0] * 1.4 : 0) + h3 * 0.95 : bl.cc[1] - bl.hB / 2 + bl.hh * 0.95 + i3 * bl.hh * 1.4; D.texto(bl.cc[0], y3, l1, h3, { al: "C", cor: bl.hs || bl.cinza ? "#5c5c5c" : undefined, attr: cm("ELE-TEXTO") }); }); });
+    blocosPlan.forEach(function (bl) { if (bl.mascara) D.fundo(bl.box[0] - 0.35, bl.box[1] - 0.35, bl.box[2] - bl.box[0] + 0.7, bl.box[3] - bl.box[1] + 0.7, "#ffffff");   /* dentro da folga que as chamadas já respeitam (0,4 mm): a máscara nunca esconde uma chamada */ bl.linhas.forEach(function (l1, i3) { var h3 = bl.hs ? bl.hs[i3] : bl.hh, y3 = bl.hs ? bl.cc[1] - bl.hB / 2 + (i3 ? bl.hs[0] * 1.4 : 0) + h3 * 0.95 : bl.cc[1] - bl.hB / 2 + bl.hh * 0.95 + i3 * bl.hh * 1.4; var ehNome = o.blocoCurto && (bl.soNome || !i3); D.texto(bl.cc[0], y3, l1, h3, { al: "C", cor: ehNome ? "#1f2328" : (bl.hs || bl.cinza ? "#5c5c5c" : undefined), peso: ehNome ? 0.2 : undefined, attr: cm("ELE-TEXTO") }); }); });
     aposMascaras();
     }
     /* a caixa [x0, y0, x1, y1] toca a forma de um símbolo (com folga inf)? */
@@ -2169,8 +2392,10 @@
       if (!res) corpos.forEach(tenta);
       /* ⚠ sem lugar livre de traço (18/12/2026): o rótulo do ponto não some mais — vai ao lugar mais perto sem texto, símbolo nem parede, com
          máscara branca (a linha passa por baixo, como no bloco do ambiente). Antes, "N rótulo(s) sem lugar livre" e o ponto ficava sem número */
-      if (!res && !m.lum) {
-        var hhM = o.blocoCurto ? 2.4 : 2.2, wM = Math.max.apply(null, linhasT.map(function (s) { return A0.largTexto(s, hhM); })), hM = linhasT.length * hhM * 1.25, bM = null, bdM = 1e18;
+      /* em planta apertada (1:100) o corpo cai até 2,0 mm, o menor da folha, antes de o ponto ficar sem número */
+      if (!m.lum) (o.blocoCurto ? [2.4, 2.0] : [2.2, 2.0]).forEach(function (hhM) {
+        if (res && res.d2 <= 121) return;   /* a mais de 11 mm o número parece solto: vale o fundo branco mais perto do símbolo */
+        var wM = Math.max.apply(null, linhasT.map(function (s) { return A0.largTexto(s, hhM); })), hM = linhasT.length * hhM * 1.25, bM = null, bdM = res ? res.d2 : 1e18;
         for (var dyM = -20; dyM <= 20; dyM += 0.7) for (var dxM = -20; dxM <= 20; dxM += 0.7) {
           var d2M = dxM * dxM + dyM * dyM; if (d2M >= bdM) continue;
           var cxM = sm.cen[0] + dxM, cyM = sm.cen[1] + dyM, bxM = [cxM - wM / 2, cyM - hM / 2, cxM + wM / 2, cyM + hM / 2], okM = true;
@@ -2181,7 +2406,7 @@
           if (okM) { bdM = d2M; bM = [cxM, cyM]; }
         }
         if (bM) { res = { d2: bdM, c: bM, hh: hhM, w: wM, h2: hM }; D.fundo(bM[0] - wM / 2 - 0.3, bM[1] - hM / 2 - 0.3, wM + 0.6, hM + 0.6, "#ffffff"); diag.rotMascara = (diag.rotMascara || 0) + 1; }
-      }
+      });
       /* a etiqueta W/lm da luminária é complementar (os dados estão no Quadro de Luminárias): sem lugar livre NÃO leva máscara nem cruza eletroduto — some e é contada */
       if (!res && m.lum) { if (m.dn) { diag.dnSemLugar = (diag.dnSemLugar || 0) + 1; } else if (m.alt) diag.altSemLugar = (diag.altSemLugar || 0) + 1; else diag.lumSemLugar = (diag.lumSemLugar || 0) + 1; return; }
       if (!res) { omitidos++; return; }
@@ -2195,7 +2420,6 @@
     laco(rotPts, poeRot, function () {
     /* as marcas de condutor de CADA circuito da ligação, em grupos lado a lado ao longo da linha, com o número do circuito logo ACIMA de cada grupo, colado nele */
     dePeca(null);
-    if (qdTexto) { dePeca(Z.quadro && Z.quadro.id); poe(qdTexto, ["QD"], 2.8, [4, 8, 16]); dePeca(null); }
     /* ⚠ o USO da legenda vem do que a planta DESENHOU (a legenda mostra só os símbolos usados): eletroduto por local (as 3 penas da tabela) e marcas de condutor */
     if (usoLocal.teto) legUso.el = 1; if (usoLocal.par) legUso.elw = 1; if (usoLocal.piso) legUso.elp = 1;
     if (rotLig.some(function (g) { return g.cs && g.cs.some(function (c0) { return c0.tipos && c0.tipos.length; }); })) legUso.cond = 1;
@@ -2535,7 +2759,7 @@
   var _blocos = { folhas: folhasTabela, luminarias: luminariasTabela, pecas: pecasTabela, eletrodutos: eletrodutosTabela, resumo: resumoTabela, cabos: cabosTabela, quadro: quadroDesenho, entrada: entradaDiagrama,
     tituloSub: tituloSub, resumoTextos: resumoTextos, qtoDe: qtoDe, FUNC: FUNC, KU: KU, vermelho: K2.vermelho };
   var ElePranchas = {
-    _interno: { marcaCond: marcaCond }, VERSAO: 2, PENAS: PENAS, iluminacaoResumo: iluminacaoResumo, vaInteiro: vaInteiro, rotuloLum: rotuloLum, _blocos: _blocos, _letrasComando: letrasComando, _plantaRef: plantaRef, _itensLegendaUsados: itensLegendaUsados, _itensLegendaCompleta: itensLegendaCompleta, _caixaPlanta: caixaPlanta, _caixaLayout: caixaLayout, _legendaPlanta: legendaPlantaRef, colunasCabos: colunasCabos, K2: K2, gerar: gerar, exportar: exportar, memorial: memorial, estilo: estilo, paraDxf: paraDxf,
+    _interno: { marcaCond: marcaCond }, _secaoMaisUsada: secaoMaisUsada, VERSAO: 2, PENAS: PENAS, iluminacaoResumo: iluminacaoResumo, vaInteiro: vaInteiro, rotuloLum: rotuloLum, _blocos: _blocos, _letrasComando: letrasComando, _plantaRef: plantaRef, _itensLegendaUsados: itensLegendaUsados, _itensLegendaCompleta: itensLegendaCompleta, _caixaPlanta: caixaPlanta, _caixaLayout: caixaLayout, _legendaPlanta: legendaPlantaRef, colunasCabos: colunasCabos, K2: K2, gerar: gerar, exportar: exportar, memorial: memorial, estilo: estilo, paraDxf: paraDxf,
     CORES_FASE: { A: KU.fillA, B: KU.fillB, C: KU.fillC }, CORES_FASE_ARGB: { A: "FF" + KU.fillA.slice(1).toUpperCase(), B: "FF" + KU.fillB.slice(1).toUpperCase(), C: "FF" + KU.fillC.slice(1).toUpperCase() } };
   global.ElePranchas = ElePranchas;
   if (typeof module !== "undefined" && module.exports) module.exports = ElePranchas;

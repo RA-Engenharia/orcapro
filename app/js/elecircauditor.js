@@ -19,6 +19,8 @@
  *   ELE_CIRC_SECAO_MINIMA  erro  · N  seção abaixo da Tabela 47 (1,5 mm² iluminação; 2,5 mm² força)
  *   ELE_CIRC_QUEDA         erro  · N  queda de tensão acima de 4 % no terminal ou 5 % com o alimentador (6.2.7)
  *   ELE_CIRC_LIMITE        aviso · C  circuito acima do critério RA (IB/pontos)
+ *   ELE_CIRC_DESEQUILIBRIO aviso · C  iluminação do pavimento com um circuito muito mais carregado que o outro, quando a divisão por setor resolve
+ *   ELE_CIRC_CAIXA_CHEIA   aviso · A  caixa octogonal com mais eletrodutos que as 8 faces dela (ficha do fabricante)
  *   ELE_CIRC_DR_FALTA      erro  · N  circuito que a 5.1.3.2.2 manda proteger por DR 30 mA sem DR
  *   ELE_CIRC_DR_SOBRECARGA erro  · C  DR gravado menor que a soma dos disjuntores a jusante (limitada ao geral) — 6.3.6.2.2 (integração n23)
  *   ELE_CIRC_DPS_FALTA     erro  · N  sem DPS no quadro com linha aérea em AQ2 (5.4.2.1.1 a — AQ2 é critério RA, conferir)
@@ -77,14 +79,16 @@
     }
     function solRelancar(texto) { return { id: "relancar", texto: texto || "Refazer circuitos, quadro e eletrodutos (o que atende fica)", ops: relancar() }; }
     /* dividir de novo: tira o circuito do projeto e o parâmetro Circuito dos pontos dele, e refaz */
-    function solRedividir(c) {
-      var ops = [];
+    function solRedividir(c0, texto) {   /* c0: um circuito ou uma lista deles */
+      var ops = [], Lc = Array.isArray(c0) ? c0 : [c0], c = Lc[0], sai = {}; Lc.forEach(function (x) { sai[x.id] = 1; });
       /* na luminária o circuito mora em Circuito_quadro (o `Circuito` dela é o legado do render — contrato da iluminação) */
-      c.pontos.forEach(function (id) { var pt = A.existe[id]; if (!pt || !pt.familia) return; var ins = {}; ins[E.campoCircuito ? E.campoCircuito(pt.kind) : "Circuito"] = ""; ops.push({ op: "instancia", id: id, inst: ins }); });
-      if (qd && qd.existente && G) { var g2 = copia(G); g2.circuitos = arr(g2.circuitos).filter(function (x) { return x.id !== c.id; }); ops.push({ op: "instancia", id: qd.id, inst: { Projeto_eletrico: JSON.stringify(g2) } }); }
+      Lc.forEach(function (x) { x.pontos.forEach(function (id) { var pt = A.existe[id]; if (!pt || !pt.familia) return; var ins = {}; ins[E.campoCircuito ? E.campoCircuito(pt.kind) : "Circuito"] = ""; ops.push({ op: "instancia", id: id, inst: ins }); }); });
+      if (qd && qd.existente && G) { var g2 = copia(G); g2.circuitos = arr(g2.circuitos).filter(function (x) { return !sai[x.id]; }); ops.push({ op: "instancia", id: qd.id, inst: { Projeto_eletrico: JSON.stringify(g2) } }); }
       var st2 = aplicarOps(est, ops), mais = relancar(st2);
-      return { id: "redividir", texto: "Dividir de novo os pontos do " + c.id + " pelas regras (luz × tomada, cozinha/serviço, aparelho > 10 A, limite RA)", ops: ops.concat(mais) };
+      return { id: "redividir", texto: texto || "Dividir de novo os pontos do " + c.id + " pelas regras (luz × tomada, cozinha/serviço, aparelho > 10 A, limite RA)", ops: ops.concat(mais) };
     }
+    /* a luz se redivide pelo PAVIMENTO inteiro: soltar um circuito só devolvia os pontos dele ao outro, que já estava lá (1.040 e 360 VA em vez de 760 e 640) */
+    function redividirLuz(c) { return solRedividir(A.circuitos.filter(function (x) { return x.tipo === "luz" && x.chave === c.chave; }), "Dividir de novo a iluminação do pavimento por setor (social, serviço, íntimo)"); }
     var pontosIds = A.pontos.filter(function (q) { return q.kind !== "interruptor"; }).map(function (q) { return q.id; });
     if (!qd || !qd.existente || !G) {
       p("ELE_CIRC_SEM_PROJETO", "erro", "C", "Pontos elétricos sem circuitos nem quadro", "Há " + A.pontos.length + " pontos elétricos e nenhum quadro com o projeto dos circuitos: o modelo fica sem disjuntor, cabo, DR e DPS no orçamento.", pontosIds.slice(0, 20),
@@ -113,11 +117,11 @@
       if (tErr.length) p("ELE_CIRC_TUE", "erro", "N", rot + ": aparelho em " + tErr[0].tensao + " V num circuito de " + c.tensao + " V", tErr.map(function (q) { return q.aparelhoNome + " (" + q.tensao + " V)"; }).join(", ") + ": o aparelho fica num circuito independente na tensão dele (2 fases para 220 V; o dispositivo secciona todas as fases — " + T.n5410("9.5.3.1 e 9.5.4") + ").", ids, [solRedividir(c)]);
       if (!c.fases) p("ELE_CIRC_220_1F", "erro", "A", rot + ": 220 V num fornecimento de uma fase", "O fornecimento tipo A da CEMIG é fase-neutro em 127 V (ND-5.1 4.5.1.1): aparelho em 220 V pede o tipo B (2 fases).", ids, [solRelancar("Refazer com o fornecimento de 2 fases")]);
       var lim = c.tipo === "luz" ? C.luzIbMax.valor : (c.tipo === "tug" ? C.tugIbMax.valor : null);
-      if (lim != null && c.dim.ib > lim + 1e-9) p("ELE_CIRC_LIMITE", "aviso", "C", rot + ": " + f2(c.dim.ib) + " A (critério RA: até " + f2(lim) + " A)", "Acima do limite de projeto RA para o circuito (" + (c.tipo === "luz" ? C.luzIbMax.fonte : C.tugIbMax.fonte) + ").", ids, [solRedividir(c)]);
+      if (lim != null && c.dim.ib > lim + 1e-9) p("ELE_CIRC_LIMITE", "aviso", "C", rot + ": " + f2(c.dim.ib) + " A (critério RA: até " + f2(lim) + " A)", "Acima do limite de projeto RA para o circuito (" + (c.tipo === "luz" ? C.luzIbMax.fonte : C.tugIbMax.fonte) + ").", ids, [c.tipo === "luz" ? redividirLuz(c) : solRedividir(c)]);
       /* revisão 21/10/2026: o limite de PONTOS do critério RA (8) não era conferido — o circuito montado à mão com 12 tomadas passava */
       var nPt = c.tipo === "luz" ? ps.filter(function (q) { return q.kind === "luz"; }).length : (c.tipo === "tug" ? ps.filter(function (q) { return q.kind !== "interruptor"; }).length : 0);
       var limPt = c.tipo === "luz" ? C.luzPontosMax : (c.tipo === "tug" ? C.tugPontosMax : null);
-      if (limPt && nPt > limPt.valor + 1e-9) p("ELE_CIRC_LIMITE", "aviso", "C", rot + ": " + nPt + " pontos (critério RA: até " + limPt.valor + ")", "Acima do número de pontos do critério RA para o circuito (" + limPt.fonte + ").", ids, [solRedividir(c)]);
+      if (limPt && nPt > limPt.valor + 1e-9) p("ELE_CIRC_LIMITE", "aviso", "C", rot + ": " + nPt + " pontos (critério RA: até " + limPt.valor + ")", "Acima do número de pontos do critério RA para o circuito (" + limPt.fonte + ").", ids, [c.tipo === "luz" ? redividirLuz(c) : solRedividir(c)]);
       if (!g) return;
       var S = num(g.secao, null), In = num(g.disjuntor, null), secMin = c.tipo === "luz" ? T.T47.iluminacao : T.T47.forca;
       if (S != null && S < secMin - 1e-9) p("ELE_CIRC_SECAO_MINIMA", "erro", "N", rot + ": condutor de " + String(S).replace(".", ",") + " mm² abaixo do mínimo", "Seção mínima de cobre para circuito de " + (c.tipo === "luz" ? "iluminação: 1,5 mm²" : "força (tomadas): 2,5 mm²") + " — " + T.n5410(T.T47.item) + ".", ids, [solRelancar("Redimensionar o " + c.id)]);
@@ -133,6 +137,27 @@
       }
       if (c.dr.length && !g.dr) p("ELE_CIRC_DR_FALTA", "erro", "N", rot + ": sem DR de 30 mA", "Proteção adicional por DR de alta sensibilidade (≤ 30 mA) obrigatória — " + T.n5410(T.DR.item + " " + c.dr.map(function (k) { return k + ")"; }).join(", ")) + ": " + c.dr.map(function (k) { return T.DR.casos[k]; }).join("; ") + ".", ids, [solRelancar("Pôr o " + c.id + " sob um DR de 30 mA")]);
       if (c.semRota.length) p("ELE_PONTO_SEM_ROTA", "aviso", "C", rot + ": " + c.semRota.length + " ponto(s) sem eletroduto até o quadro", "Sem o eletroduto, o comprimento (queda de tensão), o agrupamento e o cabo do orçamento saem ESTIMADOS (em L pelo teto).", c.semRota.concat(qd ? [qd.id] : []), [solRelancar("Traçar os eletrodutos que faltam")]);
+    });
+    /* ---------- a LUZ desequilibrada (29/12/2026, pedido #244): 1.200 VA e queda de 3,58 % num circuito e 200 VA no outro passavam calados. Só acusa quando a
+       divisão por setor de hoje deixa melhor: na casa em que não há o que mudar (a sala é a maior carga) o aviso seria sem conserto */
+    if (E.equilibrioLuz) E.equilibrioLuz(A.circuitos, A.existe, C).forEach(function (q) {
+      if (q.razao <= C.luzEquilibrio.valor + 1e-9 || !(q.razaoNova < q.razao * 0.8)) return;
+      var Lq = A.circuitos.filter(function (c) { return q.circuitos.indexOf(c.id) >= 0; });
+      p("ELE_CIRC_DESEQUILIBRIO", "aviso", "C", "Iluminação desequilibrada: " + Lq.map(function (c) { return c.id; }).join(" e ") + " vão de " + Math.round(q.menor) + " a " + Math.round(q.maior) + " VA",
+        "Um circuito leva " + f2(q.razao) + " vezes a carga do outro (critério RA: até " + f2(C.luzEquilibrio.valor) + " vezes) e a casa quase toda fica no escuro com um disjuntor. Por setor (social, serviço, íntimo) ficam " + q.novos.map(Math.round).join(" e ") + " VA.",
+        Lq.reduce(function (s, c) { return s.concat(c.pontos); }, [qd.id]), [solRedividir(Lq, "Dividir a iluminação por setor (" + q.novos.map(Math.round).join(" e ") + " VA)")]);
+    });
+    /* ---------- a CAIXA CHEIA: a octogonal 4 × 4 tem 8 faces com uma medalha em cada. Conta a ponta de eletroduto que chega a ela (o toco de até 12 cm não é outro eletroduto) */
+    var estCx = A.estadoRede || est;
+    arr(estCx && estCx.instalacoes && estCx.instalacoes.pecas).forEach(function (k) {
+      if (!k || !/^caixa_octog/.test(String(k.peca)) || (k.sistema && k.sistema !== "eletrica")) return;
+      var ch = arr(estCx.instalacoes.trechos).filter(function (t) {
+        if (!t || t.sistema !== "eletrica" || !t.p1 || !t.p2 || Math.sqrt(Math.pow(t.p1.x - t.p2.x, 2) + Math.pow(t.p1.y - t.p2.y, 2) + Math.pow(t.p1.z - t.p2.z, 2)) < 0.12) return false;
+        return [t.p1, t.p2].some(function (e) { return Math.sqrt(Math.pow(num(e.x, 0) - num(k.x, 0), 2) + Math.pow(num(e.y, 0) - num(k.y, 0), 2) + Math.pow(num(e.z, 0) - num(k.z, 0), 2)) <= 0.12; });
+      });
+      if (ch.length <= C.bocasMax.valor) return;
+      p("ELE_CIRC_CAIXA_CHEIA", "aviso", "A", "Caixa " + k.id + " com " + ch.length + " eletrodutos", "A caixa octogonal 4 × 4 tem " + C.bocasMax.valor + " entradas (" + C.bocasMax.fonte + "): os outros não têm onde entrar.", [k.id].concat(ch.map(function (t) { return t.id; })),
+        [{ id: "nota-caixa-cheia", texto: "Passe o aparelho de circuito próprio direto do quadro até o ponto dele, ou ponha outra caixa no teto e divida os eletrodutos entre as duas." }]);
     });
     /* ---------- DR sem proteção de sobrecarga (integração n23): o DR GRAVADO menor que a soma dos disjuntores a jusante (limitada ao
        geral) pode aquecer além do nominal sem que nada desarme — 6.3.6.2.2 a); critério RA conservador */

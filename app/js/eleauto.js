@@ -96,7 +96,7 @@
     function pavDe(y) { var k = 0; arr(L.pavimentos).forEach(function (p, i) { if (y >= p.cota - 0.3) k = i; }); return k; }
     L.ambDe = ambDe; L.pavDe = pavDe;
     /* pontos elétricos que já existem (famílias de dispositivo) */
-    L.pontos = []; L.caixas = []; L.aparelhos = []; L.chuveirosIndef = []; L.fixos = []; L.boxes = []; L.chuveiros = []; L.pias = []; L.lavatorios = []; L.bancadas = [];
+    L.pontos = []; L.caixas = []; L.aparelhos = []; L.chuveirosIndef = []; L.fixos = []; L.boxes = []; L.chuveiros = []; L.pias = []; L.lavatorios = []; L.bancadas = []; L.bacias = []; L.banheiras = []; L.camas = [];
     var movPorId = {}; L.moveis.forEach(function (m) { movPorId[m.id] = m; });
     arr(estado && estado.familias).forEach(function (f) {
       if (!f || f.id == null) return;
@@ -109,7 +109,7 @@
         /* ⚠ o ponto de PAREDE acima do cômodo (a família a 5,40 m sobre um estar de 4,43 m — sobra do ambiente ignorado de cima) não é
            dele: contava como "o interruptor do estar", o lançador não punha o de verdade e a ligação ficava "comando sem interruptor" */
         if (amb && peca !== "luminaria") { var aO = L.ambientes.filter(function (x) { return x.id === amb; })[0]; if (aO && y + h > num(aO.base, 0) + num(aO.pe, 3) + 0.3) amb = null; }
-        L.pontos.push({ id: id, kind: peca, famId: fid, tipoId: txt(f.tipoId), x: p[0], z: p[1], p: p, y: y, h: h, rotY: num(f.rotY, 0), dir: fr, amb: amb, pav: pav, auto: PREFIXO.test(id), corrente: num(va.Corrente_A, 10), fixo: !!f.fixo });
+        L.pontos.push({ id: id, kind: peca, famId: fid, tipoId: txt(f.tipoId), x: p[0], z: p[1], p: p, y: y, h: h, rotY: num(f.rotY, 0), dir: fr, amb: amb, pav: pav, auto: PREFIXO.test(id), corrente: num(va.Corrente_A, 10), fixo: !!f.fixo, sanca: R.FITA.test(fid) ? txt(ins.Sanca) : "" });
         return;
       }
       var m = movPorId[id];
@@ -126,6 +126,9 @@
       }
       if (m && R.FIXO.test(fid)) L.fixos.push({ id: id, famId: fid, nome: m.nome, pts: m.pts, y0: y0, y1: topo != null ? Math.min(y1, topo) : y1, pav: m.pav });
       if (m && R.BOX.test(fid)) L.boxes.push({ id: id, pts: m.pts, pav: m.pav });
+      if (R.BACIA.test(fid)) L.bacias.push({ id: id, p: add([num(f.x, 0), num(f.z, 0)], frente(f), 0.2), pav: pav });
+      if (R.BANHEIRA.test(fid)) L.banheiras.push({ id: id, p: [num(f.x, 0), num(f.z, 0)], pav: pav });
+      if (R.CAMA.test(fid)) L.camas.push({ id: id, p: [num(f.x, 0), num(f.z, 0)], pav: pav });
       if (R.CHUVEIRO.test(fid)) L.chuveiros.push({ id: id, f: f, p: [num(f.x, 0), num(f.z, 0)], dir: frente(f), pav: pav });
       if (R.PIA.test(fid) && !(fid === "ra-coz-inferior" && va.Com_cuba === false)) {
         /* a cuba da bancada de cozinha: o desenho do js/familiasmobcoz.js põe a cuba no meio, ou a 0,55 m da ponta quando há cooktop */
@@ -133,7 +136,14 @@
         var zc = fid === "ra-coz-inferior" ? num(va.Profundidade, 0.6) / 2 : 0;   /* a pia de louça do Hidro: a origem já é o centro da cuba */
         L.pias.push({ id: id, p: local(f, xc, zc), pav: pav, estimada: fid !== "hid-pia-cozinha" });
       }
-      if (R.LAVATORIO.test(fid)) L.lavatorios.push({ id: id, p: local(f, 0, cx && isFinite(cx.z0) && cx.z0 < -0.05 ? 0 : 0.2), costas: local(f, 0, cx && isFinite(cx.z0) ? cx.z0 : 0), pav: pav });
+      if (R.LAVATORIO.test(fid)) {
+        /* a TORNEIRA de cada cuba, na parede: a bancada de duas cubas tem uma a cada quarto do comprimento (js/familiasagua.js, a mesma regra do hidro) */
+        var zL = cx && isFinite(cx.z0) ? cx.z0 : 0, qL = num(va.Comprimento, 0) / 4, xsL = Math.round(num(va.Cubas, 1)) >= 2 && qL > 0 ? [-qL, qL] : [0];
+        /* a CUBA: na bancada, o centro dela no meio da profundidade; na louça solta, o centro e a meia largura da peça */
+        var bancL = R.BANCADA.test(fid) && /bancada/.test(fid), ctL = m && m.pts.length ? m.pts.reduce(function (s0, q0) { return [s0[0] + q0[0] / m.pts.length, s0[1] + q0[1] / m.pts.length]; }, [0, 0]) : local(f, 0, 0.2);
+        var rL = bancL || !m ? 0.22 : Math.min(0.30, m.pts.reduce(function (r0, q0) { return Math.max(r0, Math.abs(dot(sub(q0, ctL), [Math.cos(num(f.rotY, 0)), -Math.sin(num(f.rotY, 0))]))); }, 0));
+        L.lavatorios.push({ id: id, cubas: xsL.map(function (x) { return { p: bancL ? local(f, x, num(va.Profundidade, 0.5) / 2) : ctL, r: rL }; }), nome: m ? m.nome : txt(av && av.nome), p: local(f, 0, cx && isFinite(cx.z0) && cx.z0 < -0.05 ? 0 : 0.2), costas: local(f, 0, zL), torneiras: xsL.map(function (x) { return local(f, x, zL); }), pav: pav });
+      }
       var apsF = R.aparelhosDe(fid, va, ins);
       apsF.forEach(function (d) {
         var ax = d.lateral || 0, pc = d.posLocal === "cooktop" ? local(f, num(va.Comprimento, 0) / 2 - Math.min(0.55, num(va.Comprimento, 0) * 0.25), 0) : local(f, ax, 0);
@@ -166,6 +176,18 @@
       if (!k || !/^caixa_/.test(String(k.peca)) || (k.sistema && k.sistema !== "eletrica")) return;
       L.caixas.push({ id: String(k.id), peca: k.peca, p: [num(k.x, 0), num(k.z, 0)], y: num(k.y, 0), h: num(k.alturaPiso, null), rotY: num(k.rotY, 0), dir: [Math.sin(num(k.rotY, 0)), Math.cos(num(k.rotY, 0))], pav: pavDe(num(k.y, 0) - 0.5), auto: PREFIXO.test(String(k.id)) });
     });
+    /* a SANCA é um ponto só, no driver (o roteiro do defeito está em js/eleregras.js pontoDaSanca): os outros lados saem dos pontos e ficam em L.ladosSanca */
+    var cxId = {}; L.caixas.forEach(function (k) { cxId[k.id] = 1; });
+    var Sn = R.pontoDaSanca(L.pontos.filter(function (p) { return p.sanca; }), function (id) { return !!cxId[id + "-cx"]; });
+    L.ladosSanca = {}; Object.keys(Sn.dono).forEach(function (id) { if (Sn.dono[id] !== id) L.ladosSanca[id] = Sn.dono[id]; });
+    /* a caixa que a ligação ANTIGA pôs num lado que não é o driver (projeto gravado antes de 29/12/2026): o auditor avisa e o "Projeto elétrico completo" refaz */
+    L.caixasLadoSanca = [];
+    L.pontos = L.pontos.filter(function (p) {
+      if (Sn.lados[p.id]) p.fitas = Sn.lados[p.id];
+      if (!L.ladosSanca[p.id]) return true;
+      L.caixas.forEach(function (k) { if (/^lig-/.test(k.id) && /octogonal/.test(String(k.peca)) && dist(p.p, k.p) <= 0.10 && Math.abs(p.y + p.h - k.y) <= 0.12) { k.ladoSanca = p.sanca; L.caixasLadoSanca.push({ id: k.id, sanca: p.sanca, amb: p.amb }); } });
+      return false;
+    });
     /* a caixa de cada ponto (a ≤ 10 cm, mesma altura) e a caixa SOLTA (sem dispositivo = ligação direta, ou ponto órfão) */
     /* UM ponto, UMA caixa: o par mais perto primeiro (revisão 21/10/2026 — antes duas caixas atrás da mesma tomada tinham as
        duas o mesmo "dono", o auditor ficava calado e o orçamento cobrava as duas) */
@@ -189,6 +211,23 @@
       L.boxes.push({ id: ch.id, pts: pts, pav: ch.pav, estimado: true });
     });
     L.boxes.forEach(function (b) { var m = b.pts.reduce(function (s0, q) { return [s0[0] + q[0] / b.pts.length, s0[1] + q[1] / b.pts.length]; }, [0, 0]); b.amb = ambDe(m, b.pav); });
+    /* ⚠ O USO DO AMBIENTE PELAS PEÇAS (28/12/2026 — o roteiro do defeito está em js/eleregras.js usoPelasPecas): troca a classificação AQUI, na leitura, porque
+       é daqui que todos leem (lançador, auditores, circuitos, DR, quadro). O nome que a pessoa deu não muda. */
+    function conta(lista, a) { return lista.filter(function (q) { return q.pav === a.pav && (q.amb || ambDe(q.p, q.pav)) === a.id; }).length; }
+    L.chuveiros.forEach(function (ch) { ch.amb = ambDe(add(ch.p, ch.dir, 0.3), ch.pav) || ambDe(ch.p, ch.pav); });
+    L.lavatorios.forEach(function (lv) { lv.amb = ambDe(lv.p, lv.pav); });
+    var defAmb = ER();
+    L.ambientes.forEach(function (a) {
+      var q = { grupo: a.cls.grupo, area: a.area, chuveiros: conta(L.chuveiros, a) + (conta(L.chuveiros, a) ? 0 : L.boxes.filter(function (b) { return b.amb === a.id && !b.estimado; }).length), banheiras: conta(L.banheiras, a), bacias: conta(L.bacias, a), lavatorios: conta(L.lavatorios, a), camas: conta(L.camas, a) };
+      if (q.banheiras && !conta(L.chuveiros, a)) q.chuveiros = 0;   /* (a banheira também está na lista dos boxes) */
+      a.temBanho = q.chuveiros + q.banheiras > 0;   /* local com banheira ou chuveiro (5.1.3.2.2 a) */
+      var u = R.usoPelasPecas(q); a.banhoIntegrado = !!u.integrado; a.usoPecas = u.id || u.integrado ? u.motivo : "";
+      if (!u.id) return;
+      var d = defAmb && defAmb.porId ? defAmb.porId(u.id) : null;
+      a.clsNome = a.cls; a.cls = R.classeDe(u.id, u.motivo);
+      if (d) a.tipo = { id: d.id, rotulo: d.rotulo, classe: d.classe, casou: true, termo: u.motivo, def: d };
+      var ql = a.quadro, c1 = Math.max(ql.s1 - ql.s0, ql.t1 - ql.t0), l1 = Math.max(0.01, Math.min(ql.s1 - ql.s0, ql.t1 - ql.t0)); a.alongado = c1 / l1 >= R.CRITERIOS.alongado.valor - 1e-9;
+    });
     return L;
   }
 
@@ -249,6 +288,15 @@
     for (i = 0; i < L.fixos.length; i++) {
       var m = L.fixos[i]; if (m.pav !== cand.pav || m.id === o.exceto) continue;
       if (dentro(pin, m.pts) && h >= m.y0 - 0.06 && h <= m.y1 + 0.06) return "atrás de " + (m.nome || m.id);
+    }
+    /* ⚠ A TORNEIRA E A CUBA (28/12/2026): o interruptor do WC saía atrás da torneira da cuba de apoio e a tomada baixa embaixo do lavatório (projeto do
+       Rogério). A distância vale na parede, para os dois lados de cada cuba, em qualquer altura acima do móvel; a baixa fica mais longe ainda. O próprio
+       aparelho (o.exceto) pode: é o ponto dele. */
+    for (i = 0; i < arr(L.lavatorios).length; i++) {
+      var lv = L.lavatorios[i]; if (o.semTorneira || lv.pav !== cand.pav || lv.id === o.exceto || (ambC && lv.amb && lv.amb !== ambC)) continue;
+      var dT = arr(lv.torneiras).reduce(function (m0, q0) { return Math.min(m0, dist(cand.P, q0)); }, Infinity);
+      if (h < C.alturaTugBanheiro.valor - 0.30 + 1e-6 && dT < C.baixaLavatorio.valor - 1e-6) return "baixa (" + f2(h) + " m) junto do lavatório " + (lv.nome || lv.id);
+      if (dT < C.afastTorneira.valor - 1e-6 || arr(lv.cubas).some(function (q0) { return dist(cand.P, q0.p) < q0.r + C.afastCuba.valor - 1e-6; })) return "junto da torneira do lavatório " + (lv.nome || lv.id);
     }
     /* ⚠ 25/10/2026: a caixa do chuveiro elétrico nascia a 4 cm da saída de água do chuveiro, na mesma altura (o lugar mais perto
        do aparelho): o tubo de água "terminava na caixa elétrica" e o Verificar das instalações dava sistemas misturados (projeto
@@ -344,6 +392,83 @@
     return arr(BI.conectoresDe(av, f)).some(function (q) { return q.sistema === "agua_quente" && T.some(function (t) { return perto(t.p1, q) || perto(t.p2, q); }); });
   }
 
+  /* ---------------------------------------------------------------- AS LUMINÁRIAS NO CONTORNO
+     ⚠ SALA EM L (29/12/2026, pedido #244). Roteiro do defeito: a grade saía no retângulo que envolve o cômodo e os pontos fora do contorno eram
+     descartados — a sala integrada em L de 45 m² pedia 6 luminárias e recebia 4, todas na faixa de cima, com a perna de baixo no escuro. Quando
+     a grade do retângulo não entrega as n, o contorno em esquadro é partido em retângulos nos cantos para dentro (de pé ou deitado), as n são
+     repartidas pela área de cada um e fica a partição em que o ponto mais longe de uma luminária está mais perto. Contorno fora de esquadro:
+     espalha por igual (cada luminária no centro da sua parte). Retângulo: a grade de sempre, no mesmo lugar.
+     → [[x, z]…] */
+  function gradeRet(r, n) {
+    var Ls = r[1] - r[0], Lt = r[3] - r[2], pts = [], cols = Math.max(1, Math.round(Math.sqrt(n * Ls / Math.max(0.1, Lt)))), rows = Math.max(1, Math.ceil(n / cols));
+    if (cols > n) cols = n;
+    for (var ir = 0; ir < rows; ir++) { var nc = Math.min(cols, n - pts.length); for (var ic = 0; ic < nc; ic++) pts.push([r[0] + (ic + 0.5) * Ls / nc, r[2] + (ir + 0.5) * Lt / rows]); }
+    return pts;
+  }
+  function posicoesLuz(a, n, dentro) {
+    var Q = a.quadro, Ls = Q.s1 - Q.s0, Lt = Q.t1 - Q.t0, pts = [], k;
+    function mundo(q) { return [Q.u[0] * q[0] + Q.v[0] * q[1], Q.u[1] * q[0] + Q.v[1] * q[1]]; }
+    if (a.alongado) {
+      var longoU = Ls >= Lt;
+      for (k = 0; k < n; k++) { var f = (k + 0.5) / n; pts.push(longoU ? [Q.s0 + f * Ls, (Q.t0 + Q.t1) / 2] : [(Q.s0 + Q.s1) / 2, Q.t0 + f * Lt]); }
+    } else {
+      var cols = Math.max(1, Math.round(Math.sqrt(n * Ls / Math.max(0.1, Lt)))), rows = Math.max(1, Math.ceil(n / cols));
+      for (var ir = 0; ir < rows; ir++) for (var ic = 0; ic < cols; ic++) if (pts.length < n) pts.push([Q.s0 + (ic + 0.5) * Ls / cols, Q.t0 + (ir + 0.5) * Lt / rows]);
+    }
+    var grade = pts.map(mundo).filter(function (p) { return dentro(p, a.pts); });
+    if (grade.length >= n || n < 2) return grade;
+    /* a malha de amostra do cômodo, para medir (o ponto mais longe de uma luminária) e para espalhar */
+    var passo = Math.max(0.15, Math.sqrt(Math.max(1, num(a.area, 0))) / 30), AM = [];
+    for (var s = Q.s0 + passo / 2; s < Q.s1; s += passo) for (var t = Q.t0 + passo / 2; t < Q.t1; t += passo) { var m = mundo([s, t]); if (dentro(m, a.pts)) AM.push([s, t, m]); }
+    function pior(L) { return AM.reduce(function (mx, q) { return Math.max(mx, L.reduce(function (mn, p) { return Math.min(mn, dist(q[2], p)); }, Infinity)); }, 0); }
+    var P = a.pts.map(function (p) { return [dot(p, Q.u), dot(p, Q.v)]; }), esq = P.every(function (p, i) { var q = P[(i + 1) % P.length]; return Math.abs(p[0] - q[0]) < 0.03 || Math.abs(p[1] - q[1]) < 0.03; });
+    var cand = [];
+    if (esq) [0, 1].forEach(function (ei) {
+      /* faixas na direção ei (entre as cotas dos vértices), cada uma com os intervalos de dentro; faixas vizinhas de mesmo intervalo se juntam */
+      function unicos(e) { return P.map(function (p) { return p[e]; }).sort(function (x, y) { return x - y; }).filter(function (v, i, L) { return !i || v - L[i - 1] > 0.03; }); }
+      var A = unicos(ei), B = unicos(1 - ei), R = [];
+      for (var i = 0; i + 1 < A.length; i++) {
+        var ini = null, ca = (A[i] + A[i + 1]) / 2;
+        for (var j = 0; j < B.length; j++) {
+          var cb = j + 1 < B.length ? (B[j] + B[j + 1]) / 2 : null, dn = cb != null && dentro(mundo(ei ? [cb, ca] : [ca, cb]), a.pts);
+          if (dn && ini == null) ini = B[j];
+          if (!dn && ini != null) {
+            var viz = null; R.forEach(function (r) { if (Math.abs(r[1] - A[i]) < 1e-6 && Math.abs(r[2] - ini) < 0.03 && Math.abs(r[3] - B[j]) < 0.03) viz = r; });
+            if (viz) viz[1] = A[i + 1]; else R.push([A[i], A[i + 1], ini, B[j]]);
+            ini = null;
+          }
+        }
+      }
+      var tot = R.reduce(function (x, r) { return x + (r[1] - r[0]) * (r[3] - r[2]); }, 0); if (!(tot > 0)) return;
+      R.forEach(function (r) { r.q = n * (r[1] - r[0]) * (r[3] - r[2]) / tot; r.n = Math.floor(r.q + 1e-9); });
+      var falta = n - R.reduce(function (x, r) { return x + r.n; }, 0);
+      R.slice().sort(function (x, y) { return (y.q - y.n) - (x.q - x.n); }).slice(0, falta).forEach(function (r) { r.n++; });
+      var L = []; R.forEach(function (r) { if (r.n) gradeRet(ei ? [r[2], r[3], r[0], r[1]] : r, r.n).forEach(function (q) { L.push(mundo(q)); }); });
+      if (L.length === n && L.every(function (p) { return dentro(p, a.pts); })) cand.push(L);
+    });
+    if (!cand.length && AM.length >= n) {
+      /* fora de esquadro: a 1ª no ponto mais perto do centro, as outras no mais longe das que já existem; e cada uma vai ao centro da sua parte */
+      var E = [AM.slice().sort(function (x, y) { return dist(x[2], [a.cx, a.cz]) - dist(y[2], [a.cx, a.cz]); })[0][2]];
+      while (E.length < n) { var lg = null, ld = -1; AM.forEach(function (q) { var d = E.reduce(function (mn, p) { return Math.min(mn, dist(q[2], p)); }, Infinity); if (d > ld) { ld = d; lg = q[2]; } }); E.push(lg); }
+      for (var it = 0; it < 25; it++) {
+        var soma = E.map(function () { return [0, 0, 0]; });
+        AM.forEach(function (q) { var bi = 0, bd = Infinity; E.forEach(function (p, i) { var d = dist(q[2], p); if (d < bd) { bd = d; bi = i; } }); soma[bi][0] += q[2][0]; soma[bi][1] += q[2][1]; soma[bi][2]++; });
+        E = soma.map(function (x, i) { var c = x[2] ? [x[0] / x[2], x[1] / x[2]] : E[i]; return dentro(c, a.pts) ? c : AM.slice().sort(function (y, z) { return dist(y[2], c) - dist(z[2], c); })[0][2]; });
+      }
+      cand.push(E);
+    }
+    if (!cand.length) return grade;
+    var bom = cand.map(function (L) { return { L: L, d: pior(L) }; }).sort(function (x, y) { return x.d - y.d; })[0];
+    /* as fileiras das duas partes com uma diferença pequena (até 0,45 m) ficam na mesma linha: no forro, 20 cm fora de alinhamento parece erro de execução */
+    if (esq) [0, 1].forEach(function (e) {
+      var LL = bom.L.map(function (p) { return [dot(p, Q.u), dot(p, Q.v)]; }), ord = LL.slice().sort(function (x, y) { return x[e] - y[e]; }), g = [];
+      ord.forEach(function (p, i) { if (g.length && p[e] - g[g.length - 1][0][e] <= 0.45) g[g.length - 1].push(p); else g.push([p]); });
+      g.forEach(function (x) { var v = x.reduce(function (m, p) { return m + p[e]; }, 0) / x.length; x.forEach(function (p) { p[e] = v; }); });
+      var N = LL.map(mundo); if (N.every(function (p) { return dentro(p, a.pts); }) && pior(N) <= bom.d + 0.20) bom.L = N;
+    });
+    return bom.L;
+  }
+
   /* ---------------------------------------------------------------- GERAR */
   function gerar(o) {
     o = o || {};
@@ -415,8 +540,11 @@
     alvo.forEach(function (a) {
       var cls = a.cls, g = cls.grupo, cands = candidatos(L, est, aval, a, C).map(function (c) { c.pav = a.pav; return c; });
       var res = { ambiente: a.id, nome: a.nome, grupo: g, grupoRotulo: cls.grupoRotulo, area: r4(a.area), perimetro: a.perimetro, luz: {}, tug: {}, tue: [], interruptores: {} };
+      if (cls.porPecas) avisos.push("\"" + a.nome + "\": tem " + a.usoPecas + " em " + f2(a.area) + " m² — tratei como " + cls.rotulo.toLowerCase() + " (tomada a " + f2(C.alturaTugBanheiro.valor) + " m junto do lavatório, DR no circuito), e não pelo nome. Renomeie o ambiente para o nome sair certo nas folhas.");
+      if (a.banhoIntegrado) avisos.push("\"" + a.nome + "\": tem " + a.usoPecas + " no mesmo ambiente do quarto (" + f2(a.area) + " m²) — as tomadas seguem a regra do quarto, longe do box e do lavatório, e os circuitos daqui levam DR (" + "NBR 5410 5.1.3.2.2 a). Se o banho é fechado, separe-o num ambiente próprio.");
       if (!cls.casou) avisos.push("\"" + a.nome + "\": nome sem tipo conhecido — usei a regra dos \"demais cômodos\". Nomeie o ambiente (Sala, Quarto, Cozinha, Banheiro…).");
-      function livre(c, h, op) { return verificar(L, C, c, h, { exceto: op && op.exceto, semBox: op && op.semBox, novos: novos }); }
+      var semTorneira = false;   /* (o interruptor do lavabo apertado: ver a 2ª volta dos interruptores) */
+      function livre(c, h, op) { return verificar(L, C, c, h, { exceto: op && op.exceto, semBox: op && op.semBox, novos: novos, semTorneira: semTorneira }); }
 
       /* ---------- TUE: os aparelhos do ambiente */
       var usadosTue = {};
@@ -482,13 +610,13 @@
           if (pz) return { h: r4(clamp(0.9 + C.sobreBancada.valor, 1.10, C.alturaMedia.valor)), bancada: "pia " + pz.id };
         }
         /* banheiro: a tomada do lavatório fica na altura de bancada (faixa 1,10–1,30 da pesquisa), mesmo ao lado dele */
-        if (g === "banheiro") return { h: 1.10, lavatorio: true };
+        if (g === "banheiro") return { h: C.alturaTugBanheiro.valor, lavatorio: true };
         return { h: C.alturaBaixa.valor };
       }
       var livres = [];
       cands.forEach(function (c) { var ah = alturaTug(c); if (!livre(c, ah.h)) livres.push({ c: c, h: ah.h, bancada: ah.bancada || null, lavatorio: !!ah.lavatorio }); });
       function tomarTug(x, uso, extra) {
-        var it = lancar("tomada", "elet-" + a.id, a, x.c, x.h, "t10", { uso: "TUG", origem: (extra && extra.origem) || (x.bancada ? "bancada da pia 9.5.2.2.1 b)" : x.lavatorio ? "lavatório 9.1.4.3" : "perímetro " + R.citar(regra).split(" — ")[0].replace("NBR 5410 ", "")) });
+        var it = lancar("tomada", "elet-" + a.id, a, x.c, x.h, "t10", { uso: "TUG", origem: (extra && extra.origem) || (x.bancada ? (g === "banheiro" ? "bancada do lavatório 9.5.2.2.1 a)" : "bancada da pia 9.5.2.2.1 b)") : x.lavatorio ? "lavatório 9.1.4.3" : "perímetro " + R.citar(regra).split(" — ")[0].replace("NBR 5410 ", "")) });
         escolhidos.push({ s: x.c.s, id: it.id }); res.tug.lancado++;
         it.regras.push("tomadas do ambiente (" + cls.grupoRotulo + "): mínimo " + nExig + " — " + R.citar(regra));
         it.regras.push(uso + "; " + (x.bancada || x.lavatorio ? (x.bancada ? "sobre a bancada, " : "na altura do lavatório, ") + f2(x.h) + " m (" + R.rotuloNivel(C.sobreBancada.nivel) + "; orçada como média — " + R.rotuloNivel("A") + ")" : rotAltura(x.h)));
@@ -542,9 +670,10 @@
       }
       /* banheiro: junto ao lavatório */
       if (g === "banheiro" && falta > 0) {
-        var lav = L.lavatorios.filter(function (lv) { return lv.pav === a.pav && dentro(lv.p, a.pts); })[0];
-        if (lav) {
-          var opL = livres.filter(function (x) { var d0 = dist(x.c.P, lav.costas); return d0 >= 0.30 && d0 <= 1.0; }).sort(function (x, y) { return dist(x.c.P, lav.costas) - dist(y.c.P, lav.costas); })[0];
+        /* (todos os lavatórios do ambiente — antes só o 1º: com dois, a tomada saía atrás da torneira do outro; a distância mínima da torneira está na régua de posição, verificar) */
+        var lavs = L.lavatorios.filter(function (lv) { return lv.pav === a.pav && dentro(lv.p, a.pts); }), dLav = function (P0) { return lavs.reduce(function (m0, lv) { return lv.torneiras.reduce(function (m1, q0) { return Math.min(m1, dist(P0, q0)); }, m0); }, Infinity); };
+        if (lavs.length) {
+          var opL = livres.filter(function (x) { return dLav(x.c.P) <= C.distLavatorio.valor + 1e-6; }).sort(function (x, y) { return dLav(x.c.P) - dLav(y.c.P); })[0];
           if (opL) { var itL = tomarTug(opL, "próximo ao lavatório (" + R.citar(C.tugBanheiro) + "); fora dos volumes 0, 1 e 2 — ≥ " + f2(C.afastBox.valor) + " m do box/volume 1 (" + R.citar(C.afastBox) + ")"); itL.regras.push("no volume 3 a tomada pede DR ≤ 30 mA (NBR 5410 9.1.4.3.2 c) — entra com os circuitos"); falta--; }
           else pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": não coube a tomada junto ao lavatório (≥ " + f2(C.afastBox.valor) + " m do box, fora de vão). Lance à mão." });
         } else avisos.push("\"" + a.nome + "\": sem lavatório modelado — a tomada foi para a parede livre" + (L.boxes.some(function (b) { return b.pav === a.pav && b.amb === a.id; }) ? " mais longe do box" : "") + " (a norma pede junto ao lavatório: lance o lavatório e reveja).");
@@ -631,15 +760,7 @@
         else if (escR.length < nR) avisos.push("\"" + a.nome + "\": couberam " + escR.length + " de " + nR + " refletores nas paredes livres da área externa.");
       }
       if (!luzEx.length && !abertoExt) {
-        var Q = a.quadro, Ls = Q.s1 - Q.s0, Lt = Q.t1 - Q.t0, pts = [];
-        if (a.alongado) {
-          var longoU = Ls >= Lt;
-          for (var k = 0; k < nLuz; k++) { var f = (k + 0.5) / nLuz; pts.push(longoU ? [Q.s0 + f * Ls, (Q.t0 + Q.t1) / 2] : [(Q.s0 + Q.s1) / 2, Q.t0 + f * Lt]); }
-        } else {
-          var cols = Math.max(1, Math.round(Math.sqrt(nLuz * Ls / Math.max(0.1, Lt)))), rows = Math.max(1, Math.ceil(nLuz / cols));
-          for (var ir = 0; ir < rows; ir++) for (var ic = 0; ic < cols; ic++) if (pts.length < nLuz) pts.push([Q.s0 + (ic + 0.5) * Ls / cols, Q.t0 + (ir + 0.5) * Lt / rows]);
-        }
-        var mundo = pts.map(function (q) { return [Q.u[0] * q[0] + Q.v[0] * q[1], Q.u[1] * q[0] + Q.v[1] * q[1]]; }).filter(function (p) { return dentro(p, a.pts); });
+        var mundo = posicoesLuz(a, nLuz, dentro);
         if (!mundo.length) mundo = [dentro([a.cx, a.cz], a.pts) ? [a.cx, a.cz] : a.pts.reduce(function (m, q) { return [m[0] + q[0] / a.pts.length, m[1] + q[1] / a.pts.length]; }, [0, 0])];
         if (mundo.length < nLuz) avisos.push("\"" + a.nome + "\": a grade de " + nLuz + " luminárias não cabe no contorno — lancei " + mundo.length + ".");
         var tipoL = a.forro ? "pq18e" : "pq24s";
@@ -694,7 +815,8 @@
           idsF.push(idF); Lt += Lr;
         }
         if (!idsF.length) return;
-        var yDrv = r4(num(s.cotaFaixa, 0) + num(s.espessura, 0.0125));
+        /* ⚠ 2 cm acima da ponta da fita (o conector dela), como na ligação (js/eletilum.js): a 2,75 cm a ponta ficava fora da caixa e a sanca saía "sem ponto de luz" */
+        var yDrv = r4(num(a.base, 0) + hF + 0.02);
         ops.push({ op: "peca", id: idsF[0] + "-cx", peca: "caixa_octogonal", sistema: "eletrica", material: "pvc", x: r4(x00), y: yDrv, z: r4(z00), rotY: 0 });
         var avF = null; try { avF = typeof aval === "function" ? aval("ra-ilum-fita", tipoF, { Comprimento: 1 }) : null; } catch (eF) { avF = null; }
         var wm = num(avF && avF.valores && avF.valores.Potencia_W_m, 0), pF = wm * Lt;
@@ -741,6 +863,10 @@
             var dv = portas[kp].v, tr = faixaNaParede(a, portas[kp].tr), sH = dv.maoDireita ? 1 : -1, off = dv.largura / 2 + C.distBatente.valor + 0.0375 + 0.005;
             /* 1º o lado da maçaneta; 2º o da dobradiça, ALÉM da faixa da folha aberta (critério RA) */
             var hinge = dv.t + sH * dv.folha / 2, tentar = dv.correr ? [dv.t - off, dv.t + off] : [dv.t - sH * off, hinge + sH * (C.atrasPorta.valor + 0.0375 + 0.02)], achou = null, motivoI = null;
+            /* ⚠ duas voltas (28/12/2026): a 1ª longe da torneira e da cuba do lavatório; só se em volta da porta não sobrou parede nenhuma, a 2ª aceita junto do
+               lavatório, com aviso — o cômodo sem interruptor é pior */
+            for (var vz = 0; vz < 2 && !achou; vz++) {
+            semTorneira = vz === 1;
             tentar.forEach(function (t, kl) {
               if (achou) return;
               var w = L.porParede[dv.parede];
@@ -773,6 +899,9 @@
               cands.forEach(function (cI) { var d1 = dist(cI.P, Jd); if (d1 <= dv.largura / 2 + 1.5 && (!mp || d1 < mp.d) && !livre(cI, hI)) mp = { c: cI, d: d1 }; });
               if (mp) achou = { c: mp.c, lado: "perto", d: mp.d };
             }
+            }
+            semTorneira = false;
+            if (achou && vz === 2) avisos.push("\"" + a.nome + "\": o interruptor da porta " + dv.id + " ficou junto do lavatório — não há outra parede livre perto da porta. Confira a posição.");
             if (!achou) { if (kp === portas.length - 1 && !res.interruptores.lancado) pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": não coube o interruptor junto à porta " + dv.id + " (" + motivoI + "). Lance à mão." }); continue; }
             var itI = lancar("interruptor", "elei-" + a.id, a, achou.c, hI, passagem ? "p1" : "s1", { porta: dv.id, origem: "porta " + dv.id });
             res.interruptores.lancado++;
@@ -806,11 +935,18 @@
           /* (a luminária do modelo pela FAMÍLIA, não só pelo L.pontos: a arandela de parede que o avaliador não conhece também conta — senão
              rodar de novo lançava outra em cima) */
           var lumF = arr(est && est.familias).some(function (f) { return f && /^(ele-lum-|ra-luminaria|ra-ilum-)/.test(String(f.famId || "")) && Math.abs(num(f.y, 0) - num(a.base, 0)) < 1.5 && dist([num(f.x, 0), num(f.z, 0)], J) <= 1.5 && fora([num(f.x, 0), num(f.z, 0)]); });
+          /* (a que o lançador pôs para ESTA porta, mesmo afastada dela: a origem diz a porta) */
+          if (arr(est && est.familias).some(function (f) { return f && f.inst && String(f.inst.Origem || "").indexOf("iluminação externa da porta " + dv.id + " ") === 0; })) return;
           if (lumF || L.pontos.some(function (p) { return p.kind === "luminaria" && p.pav === a.pav && dist(p.p, J) <= 1.5 && fora(p.p); }) || novos.some(function (q) { return q.kind === "luminaria" && q.pav === a.pav && dist(q.P, J) <= 1.5 && fora(q.P); })) return;
           var hA = C.alturaArandelaExt.valor, sH = dv.maoDireita ? 1 : -1, off = dv.largura / 2 + C.afastArandela.valor, L2 = num(w.comprimento, 0) / 2 - 0.10, esc = null;
           var noVao = function (t, h) { return L.vaos.some(function (v2) { return v2.parede === dv.parede && Math.abs(v2.t - t) < v2.largura / 2 + 0.12 && h > v2.peitoril - 0.15 && h < v2.topo + 0.15; }); };
           [dv.t - sH * off, dv.t + sH * off].forEach(function (t, kl) { if (!esc && t >= -L2 && t <= L2 && !noVao(t, hA)) esc = { t: t, h: hA, lado: kl === 0 ? "do lado da maçaneta" : "do lado da dobradiça" }; });
-          if (!esc && num(dv.topo, 2.1) + 0.30 + 0.12 < num(w.altura, 2.8)) esc = { t: dv.t, h: r4(num(dv.topo, 2.1) + 0.30), lado: "acima da porta" };
+          /* ⚠ ACIMA DA PORTA só a porta comum, e até alturaArandelaMax (28/12/2026). Roteiro do defeito: a porta de vidro de 2,40 m ocupava quase o pano de parede
+             inteiro; sem lugar ao lado, a arandela ia para 2,70 m, em cima do vidro, onde não há como trocar a lâmpada nem parede para a caixa. Agora ela anda na
+             mesma parede até 1,20 m além do batente; se nem assim couber, vira pendência */
+          for (var kA = 1; kA <= 12 && !esc; kA++) [dv.t - sH * (off + kA * 0.1), dv.t + sH * (off + kA * 0.1)].forEach(function (t) { if (!esc && t >= -L2 && t <= L2 && !noVao(t, hA)) esc = { t: t, h: hA, lado: "na mesma parede, a " + f2(Math.abs(t - dv.t) - dv.largura / 2) + " m do batente" }; });
+          var hAc = r4(num(dv.topo, 2.1) + 0.30), vidro = dv.correr || /vidro|correr|sacada/i.test(String(dv.famId || "") + " " + String(dv.tipoId || ""));
+          if (!esc && !vidro && hAc <= C.alturaArandelaMax.valor + 1e-6 && hAc + 0.12 < num(w.altura, 2.8)) esc = { t: dv.t, h: hAc, lado: "acima da porta" };
           if (!esc) { pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": a porta " + dv.id + " dá para fora, mas não há parede livre para a arandela externa ao lado nem acima dela — lance à mão." }); return; }
           var itA = lancar("luminaria", "elel-ext-" + a.id, a, { w: w, t: r4(esc.t), P: E.ptParede(w, esc.t, sF), dir: dOut, rotY: rOut, s: 0 }, esc.h, "led6",
             { famId: "ele-lum-tartaruga", externa: true, porta: dv.id, origem: "iluminação externa da porta " + dv.id + " (padrão RA)", inst: { Ambiente_ligacao: String(a.id) } });
@@ -871,7 +1007,7 @@
     return { ok: true, lote: lote, ops: ops, itens: itens, porAmbiente: porAmb, avisos: avisos, pendencias: pend, criterios: C, leitura: L, resumo: resumo };
   }
 
-  var EleAuto = { leitura: leitura, candidatos: candidatos, verificar: verificar, perimetroDe: perimetroDe, passagens: passagens, maiorTrecho: maiorTrecho, gerar: gerar, PREFIXO: PREFIXO, distPol: distPol, serveTue: serveTue };
+  var EleAuto = { leitura: leitura, candidatos: candidatos, verificar: verificar, perimetroDe: perimetroDe, passagens: passagens, maiorTrecho: maiorTrecho, gerar: gerar, posicoesLuz: posicoesLuz, PREFIXO: PREFIXO, distPol: distPol, serveTue: serveTue };
   global.EleAuto = EleAuto;
   if (typeof module !== "undefined" && module.exports) module.exports = EleAuto;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

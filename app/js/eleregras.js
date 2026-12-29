@@ -85,6 +85,7 @@
     /* ⚠ ILUMINAÇÃO EXTERNA — padrão RA (pedido do Rogério, 18/12/2026: "pontos de iluminação externas também para não ficar escuro, daí você vai
        estabelecer um padrão"). A NBR 5410 não fixa ponto de luz fora da edificação: são critérios RA, editáveis aqui */
     alturaArandelaExt: { valor: 2.00, nivel: "C", rotulo: "Iluminação externa: arandela da porta que dá para fora, do piso ao centro (m)", fonte: "padrão RA (18/12/2026): a altura de fábrica da arandela externa tartaruga da biblioteca (faixa usual 1,80–2,20 m), ao lado da porta, do lado da maçaneta" },
+    alturaArandelaMax: { valor: 2.40, nivel: "C", rotulo: "Iluminação externa: arandela acima da porta comum, no máximo (m)", fonte: "padrão RA (28/12/2026): 30 cm acima da porta de 2,10 m; acima da porta de vidro ou de correr, nunca" },
     afastArandela: { valor: 0.25, nivel: "C", rotulo: "Iluminação externa: do batente da porta ao centro da arandela (m)", fonte: "padrão RA (18/12/2026)" },
     alturaRefletor: { valor: 2.40, nivel: "C", rotulo: "Área externa aberta: refletor na parede, do piso ao centro (m)", fonte: "padrão RA (18/12/2026): a altura de fábrica do refletor LED da biblioteca" },
     luzExtAreaPorPonto: { valor: 30, nivel: "C", rotulo: "Área externa aberta: um refletor LED 50 W a cada (m²)", fonte: "padrão RA (18/12/2026), no mínimo 1 por área — confira com o cliente o nível de iluminação que ele quer" },
@@ -93,6 +94,13 @@
     saidaChuveiro: { valor: 0.30, nivel: "C", rotulo: "Saída do chuveiro: afastamento da parede (m)", fonte: "critério RA (o crivo usual fica a 0,30 m da parede)" },
     intVizinha: { valor: 0.60, nivel: "C", rotulo: "Interruptor na parede ao lado da porta (cômodo estreito): até esta distância do batente (m)", fonte: "critério RA (revisão 21/10/2026: lavabo, closet, depósito e corredor de 1 m com a porta no meio da parede curta não têm parede do lado da maçaneta)" },
     distBatente: { valor: 0.10, nivel: "C", rotulo: "Interruptor: do batente (vão) à borda da placa (m)", fonte: "critério RA: 10 cm do batente, do lado da maçaneta (prática corrente — nenhuma norma fixa essa distância; referência: " + F_ENG360 + ", 10–15 cm)" },
+    /* ⚠ O USO PELAS PEÇAS e a tomada do banheiro (28/12/2026, pedido do Rogério sobre um projeto dele): ver usoPelasPecas, abaixo */
+    areaMaxBanhoPecas: { valor: 10, nivel: "C", rotulo: "Cômodo com chuveiro e louça é banheiro até esta área (m²); acima, é quarto com banho integrado", fonte: "critério RA (28/12/2026): separa o banheiro da suíte (chamado \"Suíte\" na planta) do quarto com banho aberto" },
+    alturaTugBanheiro: { valor: 1.10, nivel: "C", rotulo: "Banheiro: tomada do lavatório (m do piso ao centro)", fonte: "decisão RA da pesquisa (faixa 1,10–1,30 m, acima do tampo e abaixo do espelho); nenhuma tomada baixa no banheiro" },
+    afastTorneira: { valor: 0.30, nivel: "C", rotulo: "Lavatório: do centro da cuba à tomada ou ao interruptor, na parede (m)", fonte: "critério RA (28/12/2026): fora da torneira e da cuba, onde a mão passa molhada; a NBR 5410 não fixa a distância do lavatório" },
+    afastCuba: { valor: 0.15, nivel: "C", rotulo: "Lavatório: da borda da cuba à tomada ou ao interruptor (m)", fonte: "critério RA (28/12/2026): na parede do lado da cuba a torneira pode estar longe e a placa ficar encostada na louça" },
+    distLavatorio: { valor: 1.00, nivel: "C", rotulo: "Banheiro: a tomada fica até esta distância do lavatório (m)", fonte: "critério RA para o \"próximo ao lavatório\" da NBR 5410 9.5.2.2.1 a), que não dá número" },
+    baixaLavatorio: { valor: 0.60, nivel: "C", rotulo: "Tomada baixa: longe do lavatório, no quarto com banho integrado (m)", fonte: "critério RA (28/12/2026): a água do lavatório escorre pela parede e pelo móvel até a tomada baixa" },
     folgaVao: { valor: 0.10, nivel: "C", rotulo: "Ponto: folga mínima do vão de porta/janela (m)", fonte: "decisão RA da pesquisa" },
     folgaCanto: { valor: 0.10, nivel: "C", rotulo: "Ponto: folga mínima do canto (m)", fonte: "critério RA" },
     atrasPorta: { valor: 0.40, nivel: "C", rotulo: "Faixa atrás da folha aberta, do lado da dobradiça (m)", fonte: "decisão RA da pesquisa (nenhuma tomada atrás da folha aberta)" },
@@ -139,6 +147,26 @@
     return { id: c.id, rotulo: c.rotulo, grupo: g, grupoRotulo: ROT_GRUPO[g], casou: !!c.casou || !!ext, termo: c.termo || (ext ? ext[2] : "") };
   }
 
+  /* ⚠ O USO SAI DAS PEÇAS, NÃO SÓ DO NOME (28/12/2026). Roteiro do defeito (projeto do Rogério): o banheiro da suíte, de 4,7 m² com chuveiro, bacia e
+     dois lavatórios, estava com o nome "SUÍTE". Só o nome mandava: a regra virava a do dormitório, saíam duas tomadas a 0,30 m do piso embaixo do
+     lavatório, elas entravam no circuito das tomadas dos quartos e o chuveiro e as tomadas ficavam SEM DR (NBR 5410 5.1.3.2.2). A peça que está no
+     modelo prova o uso; o nome é só um texto. Quem tem função própria e certa pelo nome (cozinha, serviço, varanda, externa, o próprio banheiro) fica
+     como está: a área de serviço com um chuveiro não vira banheiro (o DR dela sai por ter chuveiro — js/elecircuitos.js exigeDR).
+       q = { grupo, area, chuveiros, banheiras, bacias, lavatorios, camas } (contagens) → { id: "banheiro" | "lavabo" | null, motivo, integrado } */
+  function usoPelasPecas(q, C) {
+    C = C || CRITERIOS; q = q || {};
+    if (q.grupo !== "sala_dormitorio" && q.grupo !== "demais") return { id: null, motivo: "" };
+    var banho = num(q.chuveiros, 0) + num(q.banheiras, 0), bacia = num(q.bacias, 0), lav = num(q.lavatorios, 0), tem = [];
+    if (q.chuveiros) tem.push("chuveiro"); if (q.banheiras) tem.push("banheira"); if (bacia) tem.push("bacia"); if (lav) tem.push("lavatório");
+    var id = banho && (bacia || lav) ? "banheiro" : (bacia && !banho ? "lavabo" : null), rot = tem.length > 1 ? tem.slice(0, -1).join(", ") + " e " + tem[tem.length - 1] : tem.join("");
+    if (!id) return { id: null, motivo: "" };
+    /* a cama (ou a área de quarto) diz que é a suíte com o banho aberto para o quarto: a contagem de tomadas é a do quarto; o DR e as distâncias valem do mesmo jeito */
+    if (num(q.camas, 0) > 0 || num(q.area, 0) > C.areaMaxBanhoPecas.valor + 1e-9) return { id: null, motivo: rot, integrado: true };
+    return { id: id, motivo: rot };
+  }
+  /* a classificação de um tipo já decidido (o das peças), no mesmo formato de classificar() */
+  function classeDe(id, termo) { var R = ER(), d = R && R.porId ? R.porId(id) : null, g = GRUPO[id] || "demais"; return { id: id, rotulo: d ? d.rotulo : id, grupo: g, grupoRotulo: ROT_GRUPO[g], casou: true, termo: termo || "", porPecas: true }; }
+
   /* ------------------------------------------------------------------ AS CONTAS */
   function vaIluminacao(area, C) {
     C = C || CRITERIOS; var A = num(area, 0);
@@ -151,6 +179,16 @@
     if (alongado) n = Math.ceil(num(comprimento, 0) / C.luzCorredorPasso.valor - 1e-9);
     else n = A <= C.luzAreaUmPonto.valor + 1e-9 ? 1 : Math.ceil(A / C.luzAreaPorPonto.valor - 1e-9);
     return Math.max(C.luzMinimo.valor, n);
+  }
+  /* ⚠ O SETOR DA LUZ (29/12/2026, pedido #244 "circuito 7 com quase toda a casa"). Critério RA, prática de projeto residencial: a NBR 5410 4.2.5.1 pede a
+     instalação dividida em tantos circuitos quantos necessários e a 4.2.5.5 separa por função; ela não dá os setores. social = estar, jantar,
+     circulação, lavabo, varanda e fachada; servico = cozinha, área de serviço, garagem, despensa; intimo = dormitórios, banheiros e closet. */
+  function setorLuz(tipoId, grupo, nome) {
+    if (/closet|vestir/i.test(String(nome || "")) || tipoId === "dormitorio" || tipoId === "suite") return "intimo";
+    if (tipoId === "lavabo") return "social";
+    if (grupo === "banheiro") return "intimo";
+    if (tipoId === "cozinha" || tipoId === "area_servico" || tipoId === "garagem" || tipoId === "despensa") return "servico";
+    return "social";
   }
   /* número MÍNIMO de tomadas de uso geral (NBR 5410 9.5.2.2.1) */
   function nTug(grupo, area, perimetro, C) {
@@ -194,7 +232,7 @@
     { id: "fogao_4_bocas", rotulo: "Cooktop elétrico (4 bocas)", fam: /^ra-coz-inferior$/, quando: function (v) { return sim(v.Com_cooktop) && num(v.Comprimento, 0) >= 1.8; }, potW: 4 * 1500, tensao: 220, altura: "baixa", cemig: "Tabela 8A (1.500 W por queimador × 4)", confirmar: "cooktop: confirme se é elétrico (indução) e a potência da placa — se for a gás, apague este ponto", posLocal: "cooktop" },
     { id: "fogao_4_bocas", rotulo: "Cooktop elétrico da ilha", fam: /^ra-coz-ilha$/, quando: function (v) { return sim(v.Com_cooktop) && num(v.Comprimento, 0) >= 1.8; }, potW: 4 * 1500, tensao: 220, altura: "baixa", cemig: "Tabela 8A (1.500 W por queimador × 4)", semParede: true },
     { id: "lava_roupas", rotulo: "Máquina de lavar roupas", fam: /^ra-coz-lavadora$/, potW: 1500, tensao: 127, altura: "baixa", cemig: "Tabela 8B" },
-    { id: "geladeira_freezer", rotulo: "Geladeira (ponto dedicado — decisão RA)", fam: /^ra-coz-geladeira$/, potW: 300, tensao: 127, altura: "baixa", cemig: "Tabela 8A (duplex 300 W)" },
+    { id: "geladeira_freezer", rotulo: "Geladeira", fam: /^ra-coz-geladeira$/, potW: 300, tensao: 127, altura: "baixa", cemig: "Tabela 8A (duplex 300 W)" },
     { id: "ar_condicionado", rotulo: "Ar-condicionado", fam: /^ra-clim-(evap-[a-z]+|janela)$/, potW: "btu", tensao: 220, altura: "alta", cemig: "Tabela 9" },
     { id: "ar_condensadora", rotulo: "Ar-condicionado (condensadora)", fam: /^ra-clim-condensadora(-multi)?$/, potW: null, tensao: 220, altura: "media", cemig: "placa do fabricante", forcaDireta: true, confirmar: "condensadora: confirme no manual do modelo se a alimentação vem da condensadora ou da evaporadora" },   /* eletrica-v2 L3 */
     { id: "hidromassagem", rotulo: "Banheira de hidromassagem (motor)", fam: /^ra-banho-hidromassagem$/, potW: null, tensao: 220, altura: "baixa", forcaDireta: true, noVolume: true },
@@ -288,13 +326,33 @@
   var LAVATORIO = /^hid-lavatorio|^hid-cuba-apoio$|^ra-lavatorio|^ra-banho-bancada$|^ra-marm-bancada-banho$/;
   var PIA = /^hid-pia-cozinha$|^ra-coz-inferior$|^ra-bancada$|^ra-marm-bancada-cozinha$/;
   var BOX = /^ra-banho-box$|^ra-banho-hidromassagem$/, CHUVEIRO = /^hid-chuveiro$|^hid-ducha-eletrica$|^ra-chuveiro$/;
+  var BACIA = /^hid-bacia|^ra-bacia/, BANHEIRA = /^ra-banho-hidromassagem$|^hid-banheira/, CAMA = /^ra-mob-cama|^ra-cama|(^|-)(cama|berco|beliche)(-|$)/;
+
+  /* ⚠ A SANCA COM FITA DE LED É UM PONTO DE LUZ SÓ (29/12/2026). Roteiro do defeito: o "Lançar pontos" põe uma família ra-ilum-fita
+     por LADO da sanca e UMA caixa, a do driver; mas a leitura contava cada lado como ponto. Numa sala de 4,0 × 3,5 m a carga do cômodo era repartida contando os quatro lados, a
+     ligação punha caixa octogonal nos outros três lados e o traçado levava eletroduto até cada um — na obra só o driver recebe 127/220 V; os lados emendam em baixa tensão.
+     A régua é esta, uma só, para a leitura (js/eleauto.js), os circuitos e a ligação da iluminação: mesma Sanca E mesmo ambiente = um ponto. O driver é o lado que tem
+     a caixa "<id>-cx" (a que o lançador pôs); sem ela (driver apagado, fita posta à mão), o primeiro lado na ordem do modelo — a mesma do orçamento do driver
+     (js/biminst.js fitaSanca). A fita SEM o parâmetro Sanca é um ponto sozinha.
+     lados = [{ id, sanca, amb }] na ordem do modelo; temCaixa(id) → a caixa "<id>-cx" existe? → { dono: { lado: driver }, lados: { driver: [todos os lados, o driver primeiro] } } */
+  var FITA = /^ra-ilum-fita$/;
+  function pontoDaSanca(lados, temCaixa) {
+    var g = {}, ordem = [], R = { dono: {}, lados: {} };
+    arr(lados).forEach(function (l) { if (!l || !l.sanca) return; var k = String(l.sanca) + "|" + String(l.amb || ""); if (!g[k]) { g[k] = []; ordem.push(k); } g[k].push(String(l.id)); });
+    ordem.forEach(function (k) {
+      var ids = g[k], drv = ids.filter(function (id) { return temCaixa && temCaixa(id); })[0] || ids[0];
+      ids.forEach(function (id) { R.dono[id] = drv; });
+      R.lados[drv] = [drv].concat(ids.filter(function (id) { return id !== drv; }));
+    });
+    return R;
+  }
 
   var EleRegras = {
     NIVEIS: NIVEIS, CRITERIOS: CRITERIOS, GRUPO: GRUPO, ROT_GRUPO: ROT_GRUPO, APARELHOS: APARELHOS, AR_CONDICIONADO: AR_CONDICIONADO,
-    FIXO: FIXO, BANCADA: BANCADA, LAVATORIO: LAVATORIO, PIA: PIA, BOX: BOX, CHUVEIRO: CHUVEIRO,
+    FIXO: FIXO, BANCADA: BANCADA, LAVATORIO: LAVATORIO, PIA: PIA, BOX: BOX, CHUVEIRO: CHUVEIRO, BACIA: BACIA, BANHEIRA: BANHEIRA, CAMA: CAMA,
     NORMA: NORMA, FONTES: { NBR: F_NBR, PROCOBRE: F_PROCOBRE, TCC: F_TCC, SINAPI: F_SINAPI, CEMIG: F_CEMIG, ENG360: F_ENG360 },
-    rotuloNivel: rotuloNivel, citar: citar, criterios: criterios, criteriosObra: criteriosObra, classificar: classificar,
-    vaIluminacao: vaIluminacao, nLuminarias: nLuminarias, nTug: nTug, regraTug: regraTug, vaTug: vaTug,
+    rotuloNivel: rotuloNivel, citar: citar, criterios: criterios, criteriosObra: criteriosObra, classificar: classificar, usoPelasPecas: usoPelasPecas, classeDe: classeDe,
+    FITA: FITA, pontoDaSanca: pontoDaSanca, vaIluminacao: vaIluminacao, setorLuz: setorLuz, nLuminarias: nLuminarias, nTug: nTug, regraTug: regraTug, vaTug: vaTug,
     aparelhosDe: aparelhosDe, chuveiroIndefinido: chuveiroIndefinido, placaDe: placaDe, comPlaca: comPlaca, tomadaPara: tomadaPara, tueDe: tueDe, alturaDe: alturaDe, potenciaAr: potenciaAr, arr: arr
   };
   global.EleRegras = EleRegras;

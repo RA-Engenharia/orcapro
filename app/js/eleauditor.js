@@ -17,6 +17,8 @@
  *   ELE_TUE_FALTA        erro  · N  aparelho sem ponto de uso específico a ≤ 1,50 m (9.5.3.1; distância: 4.2.1.2.3 d)
  *   ELE_EM_VAO           erro  · C  ponto dentro do vão de porta/janela
  *   ELE_TUG_LAVATORIO    aviso · N  banheiro sem tomada junto ao lavatório (9.5.2.2.1 a)
+ *   ELE_TUG_BANHO_BAIXA  erro  · C  tomada baixa no banheiro, ou junto do lavatório no quarto com banho integrado
+ *   ELE_TORNEIRA         aviso · C  tomada ou interruptor junto da torneira/cuba do lavatório
  *   ELE_LUZ_POUCA        aviso · C  menos pontos de luz que o critério RA pela área
  *   ELE_ATRAS_PORTA      aviso · C  ponto atrás da folha aberta / na varredura da porta
  *   ELE_ATRAS_MOVEL      aviso · C  tomada atrás de móvel fixo
@@ -25,6 +27,11 @@
  *   ELE_TUG_ESPACO       aviso · C  sala/dormitório com trecho de perímetro > 5 m sem tomada
  *   ELE_SEM_CAIXA        aviso · C  dispositivo sem caixa elétrica (o orçamento fica sem a caixa)
  *   ELE_CAIXA_SOLTA      aviso · C  caixa elétrica sem dispositivo e sem aparelho perto; caixa de passagem (elecp-) sem eletroduto
+ *   ELE_CAIXA_DUPLICADA  erro  · C  duas caixas elétricas no mesmo lugar (uma por cima da outra)
+ *   ELE_CAIXA_TETO       erro  · C  caixa acima do teto, ou de parede acima do topo da parede
+ *   ELE_TETO_ASSUMIDO    aviso · C  cômodo fechado sem laje nem forro no modelo: a altura do teto foi assumida no pé-direito
+ *   ELE_LUZ_ACIMA_PE     aviso · C  luminária de cômodo fechado acima do pé-direito (projeto gravado antes de 29/12/2026)
+ *   ELE_SANCA_LADOS      aviso · C  sanca com caixa em lado que não é o do driver (projeto gravado antes de 29/12/2026)
  *   ELE_CHUVEIRO_INDEF   aviso · X  chuveiro que não diz se é elétrico
  *   ELE_TUE_ORFA         aviso · C  ponto de uso específico do lançador sem aparelho a ≤ 1,50 m (aparelho apagado/movido)
  *   ELE_NOME             aviso · C  nome do ambiente sem tipo conhecido
@@ -176,8 +183,8 @@
         }
       }
       if (g === "banheiro") {
-        var lav = L.lavatorios.filter(function (q) { return q.pav === a.pav && dentro(q.p, a.pts); })[0];
-        if (lav && tug.length && !tug.some(function (q) { return dist(q.p, lav.costas) <= 1.0; })) p("ELE_TUG_LAVATORIO", "aviso", "N", rot + ": tomada longe do lavatório", "A tomada do banheiro fica junto ao lavatório — " + R.citar(C.tugBanheiro) + ".", [a.id, lav.id].concat(tug.map(function (q) { return q.id; })),
+        var lavs = L.lavatorios.filter(function (q) { return q.pav === a.pav && dentro(q.p, a.pts); }), lav = lavs[0];
+        if (lav && tug.length && !tug.some(function (q) { return lavs.some(function (lv) { return lv.torneiras.some(function (t) { return dist(q.p, t) <= C.distLavatorio.valor + 0.02; }); }); })) p("ELE_TUG_LAVATORIO", "aviso", "N", rot + ": tomada longe do lavatório", "A tomada do banheiro fica junto ao lavatório — " + R.citar(C.tugBanheiro) + ".", [a.id, lav.id].concat(tug.map(function (q) { return q.id; })),
           [{ id: "relancar", texto: "Tirar a tomada e relançar junto ao lavatório", ops: tug.map(function (q) { return { op: "apagar", id: q.id }; }).concat(tug.filter(function (q) { return q.caixa; }).map(function (q) { return { op: "apagar", id: q.caixa }; })).concat(gerarPara(a.id, semPecas(est, tug.map(function (q) { return q.id; }).concat(tug.filter(function (q) { return q.caixa; }).map(function (q) { return q.caixa; }))))) }]);
       }
       if (g === "sala_dormitorio" && tug.length >= 2) {
@@ -213,6 +220,11 @@
     /* ---------------- posição de cada ponto de parede */
     L.pontos.forEach(function (q) {
       if (q.kind === "luminaria") return;
+      /* ⚠ TOMADA BAIXA NO BANHEIRO (28/12/2026): vale para a posta à mão também — o motivo é a água no piso e a do lavatório escorrendo. Fora daqui só o ponto
+         do próprio aparelho (a hidromassagem). A norma não fixa a altura no volume 3: é critério RA, e o texto diz isso. */
+      var ambQ = L.ambientes.filter(function (x) { return x.id === q.amb; })[0];
+      if (q.kind === "tomada" && !ehTue[q.id] && ambQ && ambQ.cls.grupo === "banheiro" && q.h < C.alturaTugBanheiro.valor - 0.30 + 1e-6)
+        p("ELE_TUG_BANHO_BAIXA", "erro", "C", "Tomada " + q.id + " baixa (" + f2(q.h) + " m) no banheiro \"" + ambQ.nome + "\"", "No banheiro a tomada fica a " + f2(C.alturaTugBanheiro.valor) + " m, junto do lavatório e fora da torneira — " + R.citar(C.tugBanheiro) + "; altura: " + R.rotuloNivel("C") + "." + (ambQ.cls.porPecas ? " O ambiente tem " + ambQ.usoPecas + ": é banheiro, mesmo com outro nome." : ""), [q.id], relancar(q, q.amb));
       var c = naParede(L, q, q.pav); if (!c) return;
       var ap = ehTue[q.id] ? ehTue[q.id] : null;
       var mv = EAl.verificar(L, C, c, q.h, { ignorar: q.id, exceto: ap, semBox: !!(ap && /chuveiro/.test(String((L.aparelhos.filter(function (x) { return x.id === ap; })[0] || { def: {} }).def.id))) });
@@ -221,6 +233,8 @@
       else if (mv && /folha aberta|varredura/.test(mv)) p("ELE_ATRAS_PORTA", "aviso", "C", rotP + " " + mv, "Nenhum ponto atrás da folha aberta nem no giro da porta (critério RA da pesquisa).", [q.id], relancar(q, q.amb));
       else if (mv && /^atrás de/.test(mv)) p("ELE_ATRAS_MOVEL", "aviso", "C", rotP + " " + mv, "Tomada atrás de móvel fixo fica inacessível (critério RA). A TUE atrás do próprio aparelho pode.", [q.id], relancar(q, q.amb));
       else if (mv && /box/.test(mv)) p("ELE_BOX", "erro", "N", rotP + " " + mv, "Nenhum dispositivo de comando nem tomada nos volumes 0, 1 e 2 (" + R.citar(C.afastBox) + "): o volume 2 vai " + f2(C.afastBox.valor) + " m além do box (sem box, o volume 1 é o raio de " + f2(C.raioVolume1.valor) + " m em volta da saída do chuveiro — Figura 18).", [q.id], relancar(q, q.amb));
+      else if (mv && /^baixa .* junto do lavatório/.test(mv)) { if (!(ambQ && ambQ.cls.grupo === "banheiro")) p("ELE_TUG_BANHO_BAIXA", "erro", "C", rotP + " " + mv, "Tomada baixa a menos de " + f2(C.baixaLavatorio.valor) + " m do lavatório: a água escorre até ela (critério RA).", [q.id], relancar(q, q.amb)); }
+      else if (mv && /^junto da torneira/.test(mv)) p("ELE_TORNEIRA", "aviso", "C", rotP + " " + mv, "Tomada e interruptor ficam a pelo menos " + f2(C.afastTorneira.valor) + " m do centro da cuba, na parede: ali a mão passa molhada (critério RA; a NBR 5410 não fixa a distância do lavatório).", [q.id], relancar(q, q.amb));
       if (q.kind === "interruptor") {
         L.vaos.forEach(function (v) {
           if (v.tipo !== "porta" || v.correr || v.parede !== c.w.id) return;
@@ -259,11 +273,47 @@
           dSeg(q, t[0], t[1]) <= TOLc + 1e-9;
       });
     }
+    /* ⚠ CAIXA EM CIMA DE CAIXA E CAIXA FORA DO CÔMODO (28/12/2026). Roteiro do defeito (projeto do Rogério): caixas de passagem a 4 e 8 cm uma da outra no meio
+       da sala, e 4×4 "de parede" a 3,52 e 4,00 m com a parede acabando em 2,80 m. O traçado não faz mais isso; o auditor acusa em qualquer projeto, também no
+       gravado antes. A mesma caixa = os corpos se sobrepõem: octogonal com octogonal a menos de 9 cm; de parede com de parede da mesma face a menos de 5 cm;
+       uma de cada a menos de 6 cm. Costas com costas na parede (faces opostas) são duas de verdade. */
+    var vistas = {};
+    L.caixas.forEach(function (c, i) {
+      var pc = /^caixa_4x/.test(String(c.peca)); if (!pc && !/octogonal/.test(String(c.peca))) return;
+      L.caixas.slice(i + 1).forEach(function (k) {
+        var pk = /^caixa_4x/.test(String(k.peca)); if ((!pk && !/octogonal/.test(String(k.peca))) || vistas[k.id]) return;
+        var d = d3([c.p[0], c.y, c.p[1]], [k.p[0], k.y, k.p[1]]); if (pc && pk && dot(c.dir, k.dir) < 0.5) return;
+        if (d >= (pc && pk ? 0.05 : (pc || pk ? 0.06 : 0.09))) return;
+        /* sai a de passagem (sem ponto); as duas de ponto: a pessoa decide */
+        var sai = [c, k].filter(function (x) { return /^elecp-/.test(String(x.id)) && !x.dono && !ehTue[x.id]; }).pop();
+        vistas[k.id] = 1;
+        p("ELE_CAIXA_DUPLICADA", "erro", "C", "Caixas " + c.id + " e " + k.id + " no mesmo lugar", "As duas estão a " + f2(d * 100) + " cm uma da outra, a " + f2(c.y) + " m: na obra é uma caixa só, e o orçamento conta duas.", [c.id, k.id],
+          sai ? [{ id: "apagar", texto: "Tirar a caixa de passagem " + sai.id + " (os eletrodutos chegam na outra)", ops: [{ op: "apagar", id: sai.id }] }] : [{ id: "nota-duplicada", texto: "Apague a que sobra, ou afaste uma da outra." }]);
+      });
+    });
+    /* o teto em cima da caixa: o mais alto entre o do ambiente (forro) e o estrutural (a laje por cima do forro, onde o eletroduto pode correr) */
+    var TTa = Tr0 && Tr0.tetos && est ? Tr0.tetos(est) : null;
+    L.caixas.forEach(function (c) {
+      var parede = /^caixa_4x/.test(String(c.peca)), amb = L.ambientes.filter(function (a) { return a.id === c.amb; })[0], lim = null, oQue = "";
+      if (c.dono) { var dn = L.pontos.filter(function (q) { return q.id === c.dono; })[0]; if (dn && dn.kind !== "luminaria") return; }   /* a caixa do ponto segue o ponto: quem julga é a posição dele */
+      if (parede) {
+        var W = L.paredes.filter(function (w) { var u = E.eixoU(w.rotY), n = E.eixoN(w.rotY), q = sub(c.p, [w.cx, w.cz]); return Math.abs(dot(q, u)) <= w.comprimento / 2 + 0.05 && Math.abs(dot(q, n)) <= w.espessura / 2 + 0.05 && c.y >= w.base - 0.05; });
+        if (!W.length) return;
+        lim = W.reduce(function (m, w) { return Math.max(m, w.topo != null && isFinite(Number(w.topo)) ? Number(w.topo) : w.base + w.altura); }, -Infinity) - 0.05; oQue = "o topo da parede (" + f2(lim + 0.05) + " m)";
+      } else {
+        if (!amb) return;
+        var t1 = TTa ? TTa.emAmb(c.p[0], c.p[1], amb.base, amb) : null, t2 = TTa ? TTa.emReal(c.p[0], c.p[1], amb.base, function (S) { return S.tipo !== "forro"; }) : null;   /* (o telhado de verdade: a luminária do projeto antigo, que o seguia, sai como ELE_LUZ_ACIMA_PE, com a orientação) */
+        lim = Math.max(t1 ? t1.y : amb.base + amb.pe, t2 ? t2.y : -Infinity) + 0.15; oQue = "o teto (" + f2(lim - 0.15) + " m)";
+      }
+      if (c.y <= lim + 1e-6) return;
+      p("ELE_CAIXA_TETO", "erro", "C", "Caixa " + c.id + " a " + f2(c.y) + " m, acima d" + oQue, (parede ? "A caixa de embutir fica dentro da parede; ali não há parede." : "A caixa fica no teto do cômodo; acima dele não há como abrir para emendar o fio.") + " O orçamento conta a caixa.", [c.id],
+        /^elecp-/.test(String(c.id)) ? [{ id: "apagar", texto: "Tirar a caixa de passagem", ops: [{ op: "apagar", id: c.id }] }] : [{ id: "nota-altura", texto: "Acerte a altura da luminária ou da caixa (Propriedades › Altura de montagem)." }]);
+    });
     L.caixas.forEach(function (c) {
       /* ⚠ 25/10/2026: a caixa de PASSAGEM/DERIVAÇÃO que o "Circuitos e quadro" põe no eletroduto (js/elecircuitos.js e js/eletracado.js,
          ids "elecp-…" — NBR 5410 6.2.11.1.9) não tem ponto junto por natureza: é do eletroduto. Antes cada uma saía "caixa sem ponto"
          com a sugestão de TIRAR a caixa que a norma pede */
-      if (c.dono || ehTue[c.id]) return;
+      if (c.dono || ehTue[c.id] || c.ladoSanca) return;
       if (/^elecp-/.test(String(c.id))) {
         if (chegaEletroduto(c)) return;
         p("ELE_CAIXA_SOLTA", "aviso", "C", "Caixa de passagem " + c.id + " sem eletroduto", "Nenhum eletroduto chega nesta caixa de passagem: o ponto dela foi tirado ou relançado e a rede foi refeita por outro caminho, ou o eletroduto que chegava nela foi apagado (o orçamento conta a caixa).", [c.id],
@@ -272,6 +322,33 @@
       }
       p("ELE_CAIXA_SOLTA", "aviso", "C", "Caixa elétrica " + c.id + " sem ponto", "A caixa não tem tomada, interruptor ou luminária junto (a ≤ 10 cm) nem aparelho a ≤ " + f2(C.distTue.valor) + " m: ponto movido sem a caixa, ou caixa sobrando (o orçamento conta a caixa).", [c.id],
         [{ id: "apagar", texto: "Tirar a caixa", ops: [{ op: "apagar", id: c.id }] }]);
+    });
+
+    /* ⚠ O TETO ASSUMIDO (29/12/2026, pedido #244): casa sem laje nem forro no modelo — a altura das luminárias, das caixas e dos eletrodutos é o pé-direito,
+       não medida de projeto. UM aviso para a casa (não um por cômodo). Só o cômodo com luminária: sem ela nada foi posto no teto dele. */
+    if (TTa && TTa.fechados) (function () {
+      var FCa = {}, sem = [], acima = [], cotas = [];
+      TTa.fechados().forEach(function (A) { FCa[A.id] = A; });
+      L.ambientes.forEach(function (a) {
+        var A = FCa[a.id], lum = L.pontos.filter(function (q) { return q.kind === "luminaria" && q.amb === a.id; }); if (!A || !lum.length) return;
+        var D = TTa.dominante(a, a.base), y = !D ? a.base + a.pe : (D.assumido ? A.y : null); if (y == null) return;   /* tem laje ou forro */
+        var nAc = acima.length; lum.forEach(function (q) { var yq = L.caixas.filter(function (c) { return c.dono === q.id; })[0]; yq = yq ? yq.y : null; if (yq != null && yq > y + 0.15) acima.push({ id: q.id, y: yq - a.base, pe: y - a.base }); });
+        if (acima.length - nAc === lum.length) return;   /* nenhuma ficou no pé-direito: é o aviso de baixo */
+        sem.push({ a: a, lum: lum }); var t = f2(y - a.base); if (cotas.indexOf(t) < 0) cotas.push(t);
+      });
+      if (sem.length) p("ELE_TETO_ASSUMIDO", "aviso", "C", "Altura do teto assumida em " + sem.length + (sem.length > 1 ? " cômodos" : " cômodo") + ": " + cotas.join(" e ") + " m",
+        "O modelo não tem laje nem forro em " + sem.map(function (x) { return "\"" + x.a.nome + "\""; }).join(", ") + ". Luminárias, caixas e eletrodutos do teto ficaram no pé-direito (topo das paredes), e a altura não é do projeto.",
+        sem.reduce(function (s, x) { return s.concat(x.lum.map(function (q) { return q.id; })); }, []),
+        [{ id: "nota-teto", texto: "Lance a laje ou o forro desses cômodos. Se o telhado é aparente de propósito, escreva \"telhado aparente\" no Acabamento do forro do ambiente: a elétrica passa a seguir o telhado." }]);
+      if (acima.length) p("ELE_LUZ_ACIMA_PE", "aviso", "C", acima.length + (acima.length > 1 ? " luminárias" : " luminária") + " acima do pé-direito", acima.map(function (x) { return x.id + " a " + f2(x.y) + " m (pé-direito " + f2(x.pe) + " m)"; }).join("; ") + ". O projeto foi feito seguindo a água do telhado, por cima das paredes.",
+        acima.map(function (x) { return x.id; }), [{ id: "nota-acima", texto: "Apague as luminárias e os eletrodutos automáticos desses cômodos e rode o projeto elétrico de novo: elas saem no pé-direito." }]);
+    })();
+
+    /* a sanca é UM ponto, no driver (js/eleregras.js pontoDaSanca): as caixas dos outros lados são da ligação antiga, e por elas passa fio — por isso o conserto não é apagar */
+    var porSanca = {}; arr(L.caixasLadoSanca).forEach(function (k) { (porSanca[k.sanca] = porSanca[k.sanca] || []).push(k); });
+    Object.keys(porSanca).forEach(function (s) {
+      p("ELE_SANCA_LADOS", "aviso", "C", "Sanca " + s + " com caixa em " + porSanca[s].length + " lado(s) além do driver", "A fita de LED da sanca tem um ponto só, o do driver; os outros lados emendam na fita, em baixa tensão. Estas caixas e os eletrodutos delas são de um projeto feito antes desta regra (o orçamento conta).", porSanca[s].map(function (k) { return k.id; }),
+        [{ id: "nota-sanca", texto: "Rode Instalações › Projeto elétrico completo: ele refaz a ligação da sala só pelo driver." }]);
     });
 
     /* solução que o lançador não conseguiu montar (sem posição livre): não promete "Lançar…" sem botão — diz o que fazer à mão */

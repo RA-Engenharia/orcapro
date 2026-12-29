@@ -84,6 +84,8 @@
     tugIbMax: { valor: 16, nivel: "C", rotulo: "Circuito de tomadas: corrente de projeto máxima (A)", fonte: "critério RA (16 A, coerente com o limite de 9.5.3.3 a; a NBR 5410 não fixa para circuito só de tomadas)" },
     tugPontosMax: { valor: 8, nivel: "C", rotulo: "Circuito de tomadas: pontos no máximo", fonte: "critério RA (manutenção e desligamento parcial — 4.2.5.2 a)" },
     luzPontosMax: { valor: 8, nivel: "C", rotulo: "Circuito de iluminação: pontos de luz no máximo", fonte: "critério RA (a casa não fica toda no escuro com um disjuntor — 4.2.5.2 a)" },
+    luzCircuitosMin: { valor: 2, nivel: "C", rotulo: "Iluminação: circuitos no mínimo no pavimento com 4 ou mais cômodos", fonte: "critério RA (um disjuntor desligado não deixa a casa toda no escuro — 4.2.5.1 e 4.2.5.2 a pedem a divisão, sem número)" },
+    luzEquilibrio: { valor: 2, nivel: "C", rotulo: "Iluminação: o circuito mais carregado até quantas vezes o menos carregado, no pavimento", fonte: "critério RA (a NBR 5410 não fixa)" },
     fpNaoAquecimento: { valor: 0.92, nivel: "A", rotulo: "Aparelho que não é de aquecimento: kVA = kW / este fator", fonte: "CEMIG ND-5.1, Tabela 13 nota 2 e Tabela 10 (tomadas e lâmpadas de descarga)" },
     alimentadorComprimento: { valor: 15, nivel: "C", rotulo: "Alimentador medidor → quadro: comprimento (m)", fonte: "critério RA PROVISÓRIO: o padrão de entrada não está no modelo — informe a distância real (orçado como provisório)" },
     quadroAltura: { valor: 1.50, nivel: "C", rotulo: "Quadro: altura do centro (m do piso)", fonte: "critério RA (pesquisa 20/10/2026; a NBR 5410 só pede fácil acesso — 6.5.4.8)" },
@@ -95,6 +97,8 @@
        6 sem SPDA mas a análise de risco pede DPS classe I. Gravado por obra (spdaPorObra), nunca para todas. */
     spda: { valor: -1, nivel: "C", rotulo: "Edificação com SPDA (para-raios): define o DPS classe I", fonte: "dado da obra (NBR 5419-4:2026, C.1.7); sem resposta o DPS fica classe II, com pendência" },
     circuitosPorEletroduto: { valor: 3, nivel: "C", rotulo: "Eletroduto: circuitos no máximo (o aparelho pesado ocupa o eletroduto sozinho)", fonte: "critério RA (pesquisa 20/10/2026: \"preferir um eletroduto por trecho com ≤ 3 circuitos\" — o agrupamento da Tabela 42 cai a 0,70 e o DN 32 comporta 9 condutores de 2,5 mm² pelo fabricante)" },
+    bocasAlvo: { valor: 6, nivel: "C", rotulo: "Caixa octogonal do teto: eletrodutos que o traçado procura não passar", fonte: "critério RA (sobra lugar para emendar o fio)" },
+    bocasMax: { valor: 8, nivel: "A", rotulo: "Caixa octogonal 4 × 4: eletrodutos no máximo", fonte: "ficha do fabricante da caixa de fundo móvel (8 faces, uma medalha em cada)" },
     pesoLuz: { valor: 1.5, nivel: "C", rotulo: "Circuito de iluminação: peso no eletroduto (conta o retorno)", fonte: "critério RA (F, N, PE e o retorno: 4 condutores ≈ 1,5 circuito de tomada)" },
     pesadoIb: { valor: 20, nivel: "C", rotulo: "Circuito acima desta corrente de projeto vai em eletroduto exclusivo (A)", fonte: "critério RA (chuveiro, forno: evita o fator de agrupamento no circuito mais carregado)" },
     quedaAlimentadorMax: { valor: 1, nivel: "C", rotulo: "Alimentador: parcela da queda de tensão reservada (%)", fonte: "critério RA (5 % do ponto de entrega − 4 % do terminal)" }
@@ -277,8 +281,11 @@
     L.pontos.forEach(function (q) {
       if (q.kind === "luminaria") {
         var p = base(q, "luz"), avL = aval(famPor[q.id] || {}); p.potLamp = potLuminaria(avL);
+        /* a sanca: UM ponto, no driver, com a potência e o fluxo dos lados somados (js/eleregras.js pontoDaSanca) */
+        var avLados = arr(q.fitas).filter(function (id) { return id !== q.id; }).map(function (id) { return aval(famPor[id] || {}); });
+        if (q.fitas) { p.fitas = q.fitas.slice(); p.sanca = q.sanca; p.potLamp = r2(avLados.reduce(function (s0, a0) { return s0 + potLuminaria(a0); }, p.potLamp)); }
         /* a luminária que FOI colocada (19/12/2026): potência (W) e fluxo (lm) da família; fluxo 0 / ausente = sem dado (nunca se inventa lm); o tipo e o código SINAPI só se a família trouxer */
-        p.fluxoLm = fluxoLuminaria(avL); p.lumTipo = txt(avL && avL.tipo && avL.tipo.nome); p.lumSinapi = txt(avL && avL.quantitativo && avL.quantitativo.codigo);
+        p.fluxoLm = avLados.reduce(function (s0, a0) { return s0 + fluxoLuminaria(a0); }, fluxoLuminaria(avL)); p.lumTipo = txt(avL && avL.tipo && avL.tipo.nome); p.lumSinapi = txt(avL && avL.quantitativo && avL.quantitativo.codigo);
         if (!p.caixa) { var kc = conLuz(famPor[q.id]); if (kc) { p.caixaP = kc; p.semCaixa = true; } }
         out.push(p);
       }
@@ -288,7 +295,16 @@
     L.ambientes.forEach(function (a) {
       var ls = out.filter(function (p) { return p.kind === "luz" && p.amb === a.id; }); if (!ls.length) return;
       var vaN = R.vaIluminacao(a.area), vaL = ls.reduce(function (s, p) { return s + p.potLamp / C.fpNaoAquecimento.valor; }, 0), va = Math.max(vaN, vaL);
-      ls.forEach(function (p) { p.va = r2(va / ls.length); p.w = r2(p.va * C.fpNaoAquecimento.valor); p.vaRegra = vaN >= vaL ? "carga mínima de iluminação " + vaN + " VA do ambiente (NBR 5410 9.5.2.1.2)" : "soma das lâmpadas"; });
+      /* ⚠ a sanca com a potência da fita INFORMADA leva a dela (os lados somados); o resto da carga do ambiente é dos outros pontos. Sem isso 13 m de fita (180 W) e um
+         plafon de 18 W saíam com a mesma carga na planta e no quadro. O total do ambiente não muda. Sem o W/m (a SINAPI não publica) ela divide como os outros pontos. */
+      var deS = ls.filter(function (p) { return p.fitas && p.potLamp > 0; }), vaS = 0; if (deS.length === ls.length) deS = [];
+      deS.forEach(function (p) { p.va = r2(p.potLamp / C.fpNaoAquecimento.valor); vaS += p.va; });
+      var regraL = vaN >= vaL ? "carga mínima de iluminação " + vaN + " VA do ambiente (NBR 5410 9.5.2.1.2)" : "soma das lâmpadas";
+      ls.forEach(function (p) {
+        if (deS.indexOf(p) < 0) { p.va = r2(Math.max(0, va - vaS) / (ls.length - deS.length)); p.vaRegra = regraL; }
+        else p.vaRegra = "fita de LED da sanca: " + p.fitas.length + " lado(s), " + f2(p.potLamp) + " W ÷ " + f2(C.fpNaoAquecimento.valor);
+        p.w = r2(p.va * C.fpNaoAquecimento.valor);
+      });
     });
     /* ⚠ a LUMINÁRIA FORA DE TODO AMBIENTE (18/12/2026): a carga acima é repartida POR AMBIENTE; a arandela da fachada (o lançador a põe do
        lado de fora da porta) e a luminária posta à mão fora dos ambientes ficavam com 0 VA — o circuito ganhava o ponto e não a corrente
@@ -302,6 +318,24 @@
       /* a conta à vista e a origem certa (revisão Codex 18/12/2026): o piso é critério RA, não a 9.5.2.1.2, que é a conta por área de cômodo */
       p.vaRegra = "ponto fora de ambiente: " + (p.potLamp > 0 ? "lâmpada " + p.potLamp + " W ÷ " + f2(C.fpNaoAquecimento.valor) + " = " + f2(vaP) + " VA; " : "sem potência na família; ") +
         (vaP > vaB ? "adotada a lâmpada" : "adotados " + vaB + " VA (critério RA para ponto fora de cômodo, nível C)");
+    });
+    /* ⚠ O DONO DA LUZ FORA DE AMBIENTE (29/12/2026, pedido #244). Roteiro do defeito: a arandela da fachada não tem ambiente e formava um grupo à
+       parte na divisão — caía no circuito que tivesse vaga (o do quarto) e depois a ligação a puxava para o da sala, que tem o interruptor
+       dela: 10 pontos e 1.200 VA num circuito, 200 VA no outro, e dois eletrodutos do quadro para a mesma caixa. O dono é o cômodo do comando;
+       sem comando, o do nome que o lançador deu (elel-ext-<ambiente>); senão o ambiente do pavimento a até 1,50 m. */
+    function donoDaLuz(p) {
+      var f = famPor[p.id], rg = regPorCmd[txt(f && f.inst && f.inst.Comando)], m = /^elel-ext-(.+)$/.exec(p.id), best = null, bd = 1.5;
+      if (rg && porAmb[rg.amb]) return porAmb[rg.amb];
+      if (m) { if (porAmb[m[1]]) return porAmb[m[1]]; m = m[1].replace(/-\d+$/, ""); if (porAmb[m]) return porAmb[m]; }
+      L.ambientes.forEach(function (a) { if (a.pav !== p.pav || !EAl.distPol) return; var d = EAl.distPol([p.caixaP[0], p.caixaP[2]], a.pts, dep("EsqAuto", "./esqauto.js").dentro); if (d < bd) { bd = d; best = a; } });
+      return best;
+    }
+    out.forEach(function (p) {
+      if (p.kind !== "luz") return;
+      var a = porAmb[p.amb] || donoDaLuz(p);
+      p.ambLuz = a ? a.id : null; p.setor = a ? R.setorLuz(a.tipo.id, a.cls.grupo, a.nome) : "social";
+      /* a luminária solta acima da casa (num "pavimento" sem cômodo nenhum) vai com a luz do pavimento mais perto que tem cômodo: não ganha circuito só dela */
+      p.pavLuz = p.pav; if (!a && L.ambientes.length && !L.ambientes.some(function (x) { return x.pav === p.pav; })) p.pavLuz = L.ambientes.map(function (x) { return x.pav; }).sort(function (x, y) { return Math.abs(x - p.pav) - Math.abs(y - p.pav) || x - y; })[0];
     });
     /* tomadas de uso geral: 600 VA nas 3 primeiras de cozinha/serviço/banheiro, 100 VA nas demais (9.5.2.2.2) */
     var tugAmb = {};
@@ -379,6 +413,63 @@
       regra: "térreo, no ambiente de menor restrição (circulação → sala → cozinha → demais → dormitório; nunca banheiro, área de serviço, varanda ou área externa), na parede livre (fora de vão, porta e móvel) mais perto do centro de carga, centro a " + f2(C.quadroAltura.valor) + " m (critério RA; 6.5.4.8 pede fácil acesso)" };
   }
 
+  /* ------------------------------------------------------------------ DIVISÃO DA ILUMINAÇÃO POR SETOR (29/12/2026, critério RA)
+     ⚠ Antes a luz enchia um circuito até o limite e o resto ia para o próximo: a casa do pedido #244 saiu com 1.200 VA num (queda de 3,58 %) e 200 VA
+     no outro. Agora, num pavimento que ainda não tem circuito de luz: a unidade é o CÔMODO inteiro com as arandelas dele (o mesmo interruptor não
+     acende dois circuitos); os cômodos se juntam por setor (EleRegras.setorLuz); os setores que cabem juntos se somam até o número de
+     circuitos preciso (corrente, pontos e o mínimo luzCircuitosMin) e, se ainda ficar desigual, um cômodo muda de circuito.
+     U = [{ va, n, setor, pontos }] na ordem de distância do quadro → [[unidade…]…]  (a unidade que sozinha não cabe não entra aqui) */
+  function repartirLuz(U, C) {
+    var vaMax = C.luzIbMax.valor * C.tensaoFN.valor + 1e-6, nMax = C.luzPontosMax.valor;
+    function va(g) { return g.reduce(function (s, u) { return s + u.va; }, 0); }
+    function cabe(g) { return va(g) <= vaMax && g.reduce(function (s, u) { return s + u.n; }, 0) <= nMax; }
+    if (!U.length) return [];
+    var N = Math.max(Math.ceil(va(U) / vaMax - 1e-9), Math.ceil(U.reduce(function (s, u) { return s + u.n; }, 0) / nMax - 1e-9), U.filter(function (u) { return !u.solta; }).length >= 4 ? C.luzCircuitosMin.valor : 1), G = [];
+    ["social", "servico", "intimo"].forEach(function (st) {
+      var bins = [];
+      U.forEach(function (u) { if (u.setor !== st) return; var b = bins.filter(function (g) { return cabe(g.concat([u])); })[0]; if (b) b.push(u); else bins.push([u]); });
+      G = G.concat(bins);
+    });
+    function mistura(g) { var t = {}; g.forEach(function (u) { t[u.setor] = 1; }); return Object.keys(t).length > 1 && t.intimo ? 1.25 : 1; }
+    while (G.length > N) {
+      var par = null;
+      for (var i = 0; i < G.length; i++) for (var j = i + 1; j < G.length; j++) { var s = G[i].concat(G[j]); if (cabe(s) && (!par || va(s) * mistura(s) < par.k - 1e-9)) par = { i: i, j: j, k: va(s) * mistura(s), s: s }; }
+      if (!par) break;
+      G[par.i] = par.s; G.splice(par.j, 1);
+    }
+    while (G.length < N) {
+      var gi = -1; G.forEach(function (g, k) { if (g.length > 1 && (gi < 0 || va(g) > va(G[gi]))) gi = k; });
+      if (gi < 0) break;
+      var g0 = G[gi], corte = 1, dif = Infinity;
+      for (var c = 1; c < g0.length; c++) { var d = Math.abs(va(g0.slice(0, c)) - va(g0.slice(c))); if (d < dif - 1e-9) { dif = d; corte = c; } }
+      G.splice(gi, 1, g0.slice(0, corte), g0.slice(corte));
+    }
+    for (var volta = 0; volta < 10 && G.length > 1; volta++) {
+      G.sort(function (x, y) { return va(y) - va(x); });
+      var de = G[0], para = G[G.length - 1], razao = va(de) / Math.max(1, va(para)), troca = null; if (razao <= C.luzEquilibrio.valor + 1e-9 || de.length < 2) break;
+      de.forEach(function (u) { var p2 = para.concat([u]), a2 = va(de) - u.va, b2 = va(p2), k = Math.max(a2, b2) / Math.max(1, Math.min(a2, b2)); if (cabe(p2) && k < razao - 0.05 && (!troca || k < troca.k)) troca = { k: k, u: u }; });
+      if (!troca) break;
+      de.splice(de.indexOf(troca.u), 1); para.push(troca.u);
+    }
+    return G.sort(function (x, y) { return U.indexOf(x[0]) - U.indexOf(y[0]); });
+  }
+
+  /* o equilíbrio da luz em cada pavimento: os circuitos que há × os que a regra faria hoje, do zero (sem o gravado nem o escolhido).
+     → [{ pav, circuitos: [id…], maior, menor, razao, razaoNova, novos }] só dos pavimentos com 2 ou mais circuitos de luz */
+  function equilibrioLuz(circs, existe, C) {
+    var porPav = {}, out = [];
+    function vaDe(ids, P) { return ids.reduce(function (s, id) { var p = P[id]; return s + (p && p.kind === "luz" ? p.va : 0); }, 0); }
+    arr(circs).forEach(function (c) { if (c.tipo !== "luz") return; var p0 = c.pontos.map(function (id) { return existe[id]; }).filter(function (p) { return p && p.kind === "luz"; })[0]; if (p0) (porPav[p0.pavLuz] = porPav[p0.pavLuz] || []).push(c); });
+    Object.keys(porPav).sort().forEach(function (pv) {
+      var L = porPav[pv]; if (L.length < 2) return;
+      var vs = L.map(function (c) { return vaDe(c.pontos, existe); }), mx = Math.max.apply(null, vs), mn = Math.min.apply(null, vs), livres = [], P = {};
+      Object.keys(existe).forEach(function (id) { var p = existe[id]; if (p.kind !== "luz" || String(p.pavLuz) !== pv) return; var q = {}; Object.keys(p).forEach(function (k) { q[k] = p[k]; }); q.circManual = ""; livres.push(q); P[id] = q; });
+      var nv = dividir(livres, null, C, null).circuitos.map(function (c) { return vaDe(c.pontos, P); });
+      out.push({ pav: pv, circuitos: L.map(function (c) { return c.id; }), maior: r2(mx), menor: r2(mn), razao: r2(mx / Math.max(1, mn)), razaoNova: r2(Math.max.apply(null, nv) / Math.max(1, Math.min.apply(null, nv))), novos: nv.map(r2) });
+    });
+    return out;
+  }
+
   /* ------------------------------------------------------------------ DIVISÃO EM CIRCUITOS */
   function chaveTug(p) { return p.grupo === "cozinha_servico" ? "tug-amb-" + p.amb : (p.grupo === "banheiro" ? "tug-banho-" + p.pav : (p.grupo === "externa" || p.grupo === "varanda" ? "tug-ext-" + p.pav : "tug-geral-" + p.pav)); }
   function dividir(pontos, guardado, C, qd) {
@@ -419,11 +510,13 @@
       var nl = c.pontos.filter(function (id) { return existe[id] && existe[id].kind === "luz"; }).length + L.filter(function (p) { return p.kind === "luz"; }).length;
       return va / C.tensaoFN.valor <= C.luzIbMax.valor + 1e-9 && nl <= C.luzPontosMax.valor;
     }
-    function porAmbiente(L) { var m = {}, ord = []; L.forEach(function (p) { if (!m[p.amb]) { m[p.amb] = []; ord.push(p.amb); } m[p.amb].push(p); }); return ord.map(function (k) { return m[k]; }); }
+    function donoDe(p) { return p.kind === "luz" && p.ambLuz != null ? p.ambLuz : p.amb; }   /* a arandela da fachada anda com o cômodo dela */
+    function porAmbiente(L) { var m = {}, ord = []; L.forEach(function (p) { var k = donoDe(p); if (!m[k]) { m[k] = []; ord.push(k); } m[k].push(p); }); return ord.map(function (k) { return m[k]; }); }
     function alocar(tipo, chaveDe) {
       porAmbiente(ordem(soltos.filter(function (p) { return p.kind === (tipo === "luz" ? "luz" : "tug") && !ondeEsta[p.id]; }))).forEach(function (grupo) {
-        var ch = chaveDe(grupo[0]), amb = grupo[0].amb;
-        var alvo = circs.filter(function (c) { return c.tipo === tipo && c.chave === ch && c.pontos.some(function (id) { return existe[id] && existe[id].amb === amb && existe[id].kind !== "interruptor"; }) && cabeLista(c, grupo); })[0] ||
+        var ch = chaveDe(grupo[0]), amb = donoDe(grupo[0]);
+        var alvo = circs.filter(function (c) { return c.tipo === tipo && c.chave === ch && c.pontos.some(function (id) { return existe[id] && donoDe(existe[id]) === amb && existe[id].kind !== "interruptor"; }) && cabeLista(c, grupo); })[0] ||
+                   (tipo === "luz" ? circs.filter(function (c) { return c.tipo === tipo && c.chave === ch && cabeLista(c, grupo) && c.pontos.some(function (id) { return existe[id] && existe[id].kind === "luz" && existe[id].setor === grupo[0].setor; }); })[0] : null) ||
                    circs.filter(function (c) { return c.tipo === tipo && c.chave === ch && cabeLista(c, grupo); })[0];
         if (!alvo) { var n0 = novo(prox(), tipo, ch, ""); if (cabeLista(n0, grupo)) alvo = n0; else { /* o ambiente sozinho não cabe: ponto a ponto */
           var atual = n0; grupo.forEach(function (p) { if (!cabe(atual, p)) atual = novo(prox(), tipo, ch, ""); atual.pontos.push(p.id); ondeEsta[p.id] = atual.id; }); return; } }
@@ -431,7 +524,15 @@
       });
     }
     alocar("tug", chaveTug);
-    alocar("luz", function (p) { return "luz-" + p.pav; });
+    /* a luz: por setor no pavimento que ainda não tem circuito de luz (repartirLuz); onde já tem, o cômodo novo entra no circuito dele, no do setor ou no que couber */
+    var pavLuz = {}; circs.forEach(function (c) { if (c.tipo === "luz") pavLuz[c.chave] = 1; });
+    var livresLuz = {}; ordem(soltos.filter(function (p) { return p.kind === "luz" && !ondeEsta[p.id] && !pavLuz["luz-" + p.pavLuz]; })).forEach(function (p) { (livresLuz[p.pavLuz] = livresLuz[p.pavLuz] || []).push(p); });
+    Object.keys(livresLuz).sort().forEach(function (pv) {
+      var U = porAmbiente(livresLuz[pv]).map(function (g) { return { pontos: g, setor: g[0].setor || "social", solta: g[0].ambLuz == null, n: g.length, va: g.reduce(function (s, p) { return s + p.va; }, 0) }; });
+      U = U.filter(function (u) { return u.n <= C.luzPontosMax.valor && u.va <= C.luzIbMax.valor * C.tensaoFN.valor + 1e-6; });   /* o cômodo que sozinho não cabe reparte os pontos dele, abaixo */
+      repartirLuz(U, C).forEach(function (g) { var c = novo(prox(), "luz", "luz-" + pv, ""); g.forEach(function (u) { u.pontos.forEach(function (p) { c.pontos.push(p.id); ondeEsta[p.id] = c.id; }); }); });
+    });
+    alocar("luz", function (p) { return "luz-" + p.pavLuz; });
     soltos.filter(function (p) { return p.kind === "interruptor" && !ondeEsta[p.id]; }).forEach(function (p) {
       var c = circs.filter(function (k) { return k.tipo === "luz" && k.pontos.some(function (id) { return existe[id] && existe[id].kind === "luz" && existe[id].amb === p.amb; }); })[0];
       if (!c) { avisos.push("Interruptor " + p.id + " sem luminária no ambiente: ficou fora dos circuitos."); return; }
@@ -484,13 +585,40 @@
   }
 
   /* ------------------------------------------------------------------ FASES (4.2.5.6: o maior equilíbrio possível) */
-  function distribuirFases(circs, existe, tipo, C) {
+  /* ⚠ A FASE E O NÚMERO DE DR (29/12/2026, #244). O DR bipolar serve circuitos de UMA fase, no máximo 4 (drCircuitosMax); a fase saía só pela carga. Roteiro do defeito: num sobrado
+     de 22 circuitos, os 12 que pedem DR caíram 4, 1 e 7 em cada fase: 4 DR onde 3 bastam, 49 módulos e nenhum quadro da SINAPI (o maior tem 48). Quando trocar a fase de circuitos de
+     tamanho parecido economiza um DR, troca — nunca aumentando a fase mais carregada em mais de 2 %, e nunca a fase que já está gravada */
+  function juntarDR(circs, carga, va, fixo, comDR, C) {
+    var N = C.drCircuitosMax.valor, fs = Object.keys(carga), teto = 1.02 * Math.max.apply(null, fs.map(function (f) { return carga[f]; }));
+    function da(f, dr) { return circs.filter(function (c) { return c.fases === f && !!comDR(c) === dr; }); }
+    function solto(c) { return !fixo[c.id]; }
+    for (var volta = 0; volta < 6; volta++) {
+      var melhor = null;
+      fs.forEach(function (f) { fs.forEach(function (g) {
+        if (f === g) return; var A = da(f, true), nf = A.length, ng = da(g, true).length;
+        for (var k = 1; k <= N && k <= nf; k++) {
+          if (Math.ceil((nf - k) / N) + Math.ceil((ng + k) / N) >= Math.ceil(nf / N) + Math.ceil(ng / N)) continue;
+          var X = A.filter(solto), Y = da(g, false).filter(solto), tr = [], d = 0;   /* d: o que passa de f para g */
+          for (var i = 0; i < k && X.length; i++) {
+            var esc = null; X.forEach(function (x) { [null].concat(Y).forEach(function (y) { var m = d + va(x) - (y ? va(y) : 0), s = Math.max(carga[f] - m, carga[g] + m); if (!esc || s < esc.s - 1e-9) esc = { s: s, x: x, y: y, m: m }; }); });
+            tr.push(esc); d = esc.m; X.splice(X.indexOf(esc.x), 1); if (esc.y) Y.splice(Y.indexOf(esc.y), 1);
+          }
+          if (tr.length < k) continue; var pico = Math.max(carga[f] - d, carga[g] + d);
+          if (pico <= teto + 1e-6 && (!melhor || pico < melhor.pico - 1e-9)) melhor = { f: f, g: g, tr: tr, d: d, pico: pico };
+        }
+      }); });
+      if (!melhor) return;
+      melhor.tr.forEach(function (t) { t.x.fases = melhor.g; if (t.y) t.y.fases = melhor.f; }); carga[melhor.f] -= melhor.d; carga[melhor.g] += melhor.d;
+    }
+  }
+  function distribuirFases(circs, existe, tipo, C, comDR) {
     var fases = tipo === "C" ? ["A", "B", "C"] : (tipo === "B" ? ["A", "B"] : ["A"]), carga = {}; fases.forEach(function (f) { carga[f] = 0; });
     function ok(s) { return s && s.split("").every(function (f) { return fases.indexOf(f) >= 0; }); }
     function va(c) { return c.pontos.reduce(function (s, id) { return s + (existe[id] ? existe[id].va : 0); }, 0); }
     var L = circs.slice().sort(function (x, y) { return va(y) - va(x) || (x.id < y.id ? -1 : 1); });
     /* o que está gravado e ainda vale fica */
     L.forEach(function (c) { var g = c.guardado; if (g && ok(g.fases) && (g.fases.length === 2) === (c.tensao > C.tensaoFN.valor + 1)) { c.fases = g.fases; c.fases.split("").forEach(function (f) { carga[f] += va(c) / c.fases.length; }); } });
+    var fixo = {}; L.forEach(function (c) { if (c.fases) fixo[c.id] = 1; });
     L.forEach(function (c) {
       if (c.fases) return;
       if (c.tensao > C.tensaoFN.valor + 1) {
@@ -499,6 +627,7 @@
         c.fases = b; carga[b[0]] += va(c) / 2; carga[b[1]] += va(c) / 2;
       } else { var f = fases.slice().sort(function (x, y) { return carga[x] - carga[y]; })[0]; c.fases = f; carga[f] += va(c); }
     });
+    if (comDR && fases.length > 1) juntarDR(L, carga, va, fixo, comDR, C);
     return { fases: fases, carga: carga };
   }
 
@@ -570,7 +699,9 @@
       /* a altura da LUMINÁRIA (Altura_montagem), limitada ao pé-direito — revisão 21/10/2026: usava só o pé-direito, e a arandela a
          1,80 m da área de serviço ficava sem DR (a nota 3 só dispensa o ponto de luz a 2,50 m ou mais) */
       var a = porAmb[p.amb], g = p.grupo, t = p.tipoAmb, pe = a ? num(a.pe, 2.6) : 2.6, h = p.kind === "luz" ? Math.min(num(p.h, pe), pe) : num(p.h, 0);
-      if (g === "banheiro") { why.push("a"); return; }
+      /* ⚠ 28/12/2026: a alínea a) fala do LOCAL que tem banheira ou chuveiro, não do nome: a suíte com o banho aberto para o quarto e a área de serviço com
+         chuveiro também entram (a.temBanho vem das peças — js/eleauto.js leitura). Antes só o grupo "banheiro" contava, e o banheiro chamado "SUÍTE" ficava sem DR. */
+      if (g === "banheiro" || (a && a.temBanho)) { why.push("a"); return; }
       if ((g === "externa" || g === "varanda") && p.kind !== "luz") { why.push("b"); return; }
       if (g === "cozinha_servico" || t === "garagem") { if (p.kind === "luz" && h >= T.DR.nota3_luzAltura_m - 1e-9) return; why.push("d"); }
     });
@@ -686,7 +817,7 @@
     var dv0 = dividir(pontos, guardado, C, qd), circs = dv0.circuitos; avisos = avisos.concat(dv0.avisos);
     circs.forEach(function (c) { var ps = c.pontos.map(function (id) { return existe[id]; }).filter(Boolean); c.tensao = c.tipo === "tue" && ps[0] ? ps[0].tensao : C.tensaoFN.valor; });
     var dem = demandaDe(pontos, C); dem.pendencias.forEach(function (t) { pend.push({ texto: t }); });
-    var fs = distribuirFases(circs, existe, dem.tipo || "C", C);
+    var fs = distribuirFases(circs, existe, dem.tipo || "C", C, function (c) { return exigeDR(c, existe, L).length > 0; });
     circs.forEach(function (c) { if (!c.fases) pend.push({ circuito: c.id, texto: c.id + " (" + c.nome + "): aparelho em 220 V num fornecimento de 1 fase — o tipo de fornecimento precisa de 2 fases." }); });
     /* as ROTAS: cada circuito anda só pelos eletrodutos DELE (o projeto grava a atribuição — senão o Dijkstra punha os fios de um
        circuito no eletroduto de outro e o agrupamento saía errado); o eletroduto feito à mão, sem registro, serve a qualquer um */
@@ -920,7 +1051,9 @@
     return Object.keys(achou).map(function (k) {
       var nd = G.nos[Number(k)], vert = true, forro = false;
       G.adj[Number(k)].forEach(function (e) { if (!e.trecho) return; var t = G.trechos[e.trecho]; if (!t) return; if (Math.abs(num(t.p1.y, 0) - num(t.p2.y, 0)) < 0.3) vert = false; if (t.aplicacao === "forro") forro = true; });
-      return { no: Number(k), p: nd.p, parede: vert, forro: forro, circuitos: Object.keys(achou[k]).sort() };
+      /* ⚠ a de PAREDE só dentro dela, abaixo do topo (29/12/2026): num projeto que seguia a água do telhado, a derivação a 3,88 m saía como caixa 4×4 de embutir, com a parede a 2,80 m */
+      var Wd = arr(A.leitura && A.leitura.paredes).some(function (w) { var r = num(w.rotY, 0), dx = nd.p[0] - num(w.cx, 0), dz = nd.p[2] - num(w.cz, 0), y1 = num(w.topo, num(w.base, 0) + num(w.altura, 2.8)); return Math.abs(dx * Math.cos(r) - dz * Math.sin(r)) <= num(w.comprimento, 0) / 2 + 0.05 && Math.abs(dx * Math.sin(r) + dz * Math.cos(r)) <= num(w.espessura, 0.15) / 2 + 0.10 && nd.p[1] <= y1 - 0.05; });
+      return { no: Number(k), p: nd.p, parede: vert && Wd, forro: forro || (vert && !Wd), circuitos: Object.keys(achou[k]).sort() };
     });
   }
 
@@ -966,7 +1099,7 @@
       /* (aparelhoDef: a coifa de ilha desce do teto; pendente: a luminária pendente declarada pode ter a caixa abaixo do teto — ver
          js/eletracado.js, a descida de cada ponto) */
       var lumPor = {}; arr(A0.leitura && A0.leitura.pontos).forEach(function (q0) { lumPor[q0.id] = q0; });
-      tr = Tr.tracar({ L: A0.leitura, quadro: qd, pontos: A0.pontos.map(function (p) { var q0 = lumPor[p.id] || {}; return { id: p.id, kind: p.kind, amb: p.amb, pav: p.pav, caixa: p.caixa, caixaP: p.caixaP, luminaria: p.kind === "luz", circ: circDe[p.id], aparelhoDef: p.aparelhoDef || null, pendente: p.kind === "luz" && /pendente|lustre/i.test(String(q0.famId || "") + " " + String(q0.tipoId || p.tipoId || "")) }; }),
+      tr = Tr.tracar({ L: A0.leitura, quadro: qd, pontos: A0.pontos.map(function (p) { var q0 = lumPor[p.id] || {}; return { id: p.id, kind: p.kind, amb: p.amb, pav: p.pav, caixa: p.caixa, caixaP: p.caixaP, luminaria: p.kind === "luz", sanca: !!p.fitas, circ: circDe[p.id], aparelhoDef: p.aparelhoDef || null, pendente: p.kind === "luz" && /pendente|lustre/i.test(String(q0.famId || "") + " " + String(q0.tipoId || p.tipoId || "")) }; }),
         pesos: pesos, K: C.circuitosPorEletroduto.valor, estado: estQ, grafoExistente: Gx, criterios: C });
       pend = pend.concat(tr.pendencias);
     }
@@ -1075,6 +1208,12 @@
         var I0 = (f && f.inst) || {}, legado = p.kind === "luz" && txt(I0.Comando) && txt(I0.Circuito) !== txt(I0.Comando);
         if (legado) insC.Circuito = txt(I0.Comando);
         if (f && (txt(I0[campo]) !== c.id || legado)) ops.push({ op: "instancia", id: id, inst: insC });
+        /* os outros lados da sanca acompanham o driver (são a mesma luz): só o parâmetro, sem ponto, caixa nem eletroduto */
+        arr(p.fitas).forEach(function (il) {
+          if (il === id) return; var fl = arr(estN.familias).filter(function (x) { return x && String(x.id) === il; })[0], Il = (fl && fl.inst) || {}, insL = {}; insL[campo] = c.id;
+          var legL = txt(Il.Comando) && txt(Il.Circuito) !== txt(Il.Comando); if (legL) insL.Circuito = txt(Il.Comando);
+          if (fl && (txt(Il[campo]) !== c.id || legL)) ops.push({ op: "instancia", id: il, inst: insL });
+        });
       });
     });
     var js = JSON.stringify(A.projeto), qf = arr(estN.familias).filter(function (f) { return f && String(f.id) === String(qd.id); })[0];
@@ -1317,7 +1456,7 @@
 
   var EleCircuitos = {
     _correnteDaFase: correnteDaFase, _disjuntorGeral: disjuntorGeral,
-    doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
+    dividir: dividir, repartirLuz: repartirLuz, equilibrioLuz: equilibrioLuz, doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
     CRITERIOS: CRITERIOS, SPDA_OPCOES: SPDA_OPCOES, iimpDps: iimpDps, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, criteriosGravados: criteriosGravados, gravarCriteriosMesclando: gravarCriteriosMesclando, criteriosPadrao: criteriosPadrao, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
     dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,
     condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, pavDoTrecho: pavDoTrecho, pavimentosComEletrica: pavimentosComEletrica, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps
