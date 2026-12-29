@@ -93216,12 +93216,52 @@ P.forEach(function (q) { var u = Q[Q.length - 1]; if (!u || Math.abs(u[0] - q[0]
 if (Q.length > 3 && Math.abs(Q[0][0] - Q[Q.length - 1][0]) < 1e-6 && Math.abs(Q[0][1] - Q[Q.length - 1][1]) < 1e-6) Q.pop();
 if (Q.length < 3) return { ok: false, motivo: "O contorno precisa de 3 pontos diferentes." };
 var A = Math.abs(areaSinal(Q));
-if (!(A > 1e-6)) return { ok: false, motivo: "O contorno não tem área (pontos alinhados)." };
+if (!(A > 1e-6)) return { ok: false, motivo: "O contorno não tem área: os pontos estão alinhados ou os lados se cruzam." };
 for (var i = 0; i < Q.length; i++) for (var j = i + 1; j < Q.length; j++) {
 if (j === i + 1 || (i === 0 && j === Q.length - 1)) continue;
 if (segCruza(Q[i], Q[(i + 1) % Q.length], Q[j], Q[(j + 1) % Q.length])) return { ok: false, motivo: "O contorno se cruza: desenhe sem lados cruzados." };
 }
 return { ok: true, pts: ccw(Q), area: A };
+}
+function defeitoContorno(P) {
+var n = P.length, TOL = 1e-6, volta = false;
+function voltas(x, z) {
+var w = 0;
+for (var k = 0; k < n; k++) {
+var a = P[k], b = P[(k + 1) % n], l = (b[0] - a[0]) * (z - a[1]) - (x - a[0]) * (b[1] - a[1]);
+if (a[1] <= z) { if (b[1] > z && l > 0) w++; } else if (b[1] <= z && l < 0) w--;
+}
+return w;
+}
+for (var i = 0; i < n; i++) {
+var a = P[i], b = P[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.sqrt(dx * dx + dz * dz), ts = [0, 1];
+for (var j = 0; j < n; j++) {
+var c = P[j], d = P[(j + 1) % n];
+if (j !== i && j !== (i + 1) % n && distSeg(c, a, b) < TOL) ts.push(((c[0] - a[0]) * dx + (c[1] - a[1]) * dz) / (L * L));
+if (j !== i && segCruza(a, b, c, d)) return "cruza";
+}
+ts.sort(function (p, q) { return p - q; });
+for (var k = 0; k + 1 < ts.length; k++) {
+var tam = (ts[k + 1] - ts[k]) * L; if (tam < TOL * 10) continue;
+var t = (ts[k] + ts[k + 1]) / 2, e = Math.min(1e-4, tam / 100), x = a[0] + t * dx, z = a[1] + t * dz, nx = -dz / L * e, nz = dx / L * e;
+var e0 = voltas(x + nx, z + nz), f0 = voltas(x - nx, z - nz);
+if (e0 < 0 || e0 > 1 || f0 < 0 || f0 > 1) return "cruza";
+if (e0 === f0) volta = true;
+}
+}
+return volta ? "volta" : null;
+}
+function pontoDentro(P) {
+var m = momentos(P), c = [m.cx, m.cz], n = P.length;
+function folga(q) { var d = Infinity; for (var i = 0; i < n; i++) d = Math.min(d, distSeg(q, P[i], P[(i + 1) % n])); return d; }
+var bx = caixaDe(P), G = 24, melhor = null, dm = -1;
+if (dentro(c, P) && folga(c) > 0.1 * Math.min(bx[2] - bx[0], bx[3] - bx[1])) return c;
+for (var i = 0; i < G; i++) for (var j = 0; j < G; j++) {
+var q = [bx[0] + (i + 0.5) / G * (bx[2] - bx[0]), bx[1] + (j + 0.5) / G * (bx[3] - bx[1])];
+if (!dentro(q, P)) continue;
+var d = folga(q); if (d > dm + 1e-9) { dm = d; melhor = q; }
+}
+return melhor || c;
 }
 function delaunay(P) {
 var n = P.length; if (n < 3) return [];
@@ -93591,6 +93631,7 @@ return q[0] + " " + x.d + "°" + (x.m < 10 ? "0" : "") + x.m + "'" + (x.seg < 10
 function divisaCalc(contorno, anguloNorte) {
 var v = validarContorno(contorno);
 if (!v.ok) return { ok: false, motivo: v.motivo };
+if (defeitoContorno(v.pts) === "cruza") return { ok: false, motivo: "O contorno se cruza: desenhe sem lados cruzados." };
 var P = v.pts, segs = [];
 for (var i = 0; i < P.length; i++) {
 var a = P[i], b = P[(i + 1) % P.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.sqrt(dx * dx + dz * dz), az = azimute(dx, dz, anguloNorte);
@@ -93688,7 +93729,7 @@ TIPOS_COMP: TIPOS_COMP, MOV_TERRA: MOV_TERRA, OPS: OPS, CAMPOS: CAMPOS, OBRIG: O
 delaunay: delaunay, casco: casco, superficie: superficie, montar: montar, bordaDe: bordaDe, grade: grade, cota: cota, plano: plano,
 corteAterro: corteAterro, areaRegiao: areaRegiao, volumeAte: volumeAte,
 curvas: curvas, rotularLinha: rotularLinha, rotulosMestras: rotulosMestras, fmtCota: fmtCota,
-validarContorno: validarContorno, cortarConvexo: cortarConvexo, cortarSemiplano: cortarSemiplano, momentos: momentos, areaSinal: areaSinal,
+validarContorno: validarContorno, defeitoContorno: defeitoContorno, pontoDentro: pontoDentro, cortarConvexo: cortarConvexo, cortarSemiplano: cortarSemiplano, momentos: momentos, areaSinal: areaSinal,
 dxfParaPontos: dxfParaPontos, csvParaPontos: csvParaPontos,
 azimute: azimute, rumo: rumo, dms: dms, divisaCalc: divisaCalc,
 sondagemSob: sondagemSob,
@@ -185247,6 +185288,11 @@ function txt(v) { return v == null ? "" : String(v); }
 function n2(v, c) { var x = Number(v); return isFinite(x) ? x.toFixed(c == null ? 2 : c).replace(".", ",") : "—"; }
 function num(v, d) { var x = parseFloat(String(v).replace(",", ".")); return isFinite(x) ? x : d; }
 function ro(id, rot, v, dica) { var o = { id: id, rotulo: rot, leitura: true, valor: v == null || v === "" ? "—" : v }; if (dica) o.dica = dica; return o; }
+function rotuloTerreno(d) {
+var per = Number(d.perimetro);
+if (!isFinite(per)) { per = 0; var P = d.pts || []; for (var i = 0; i < P.length; i++) { var a = P[i], b = P[(i + 1) % P.length]; per += Math.sqrt(Math.pow(b[0] - a[0], 2) + Math.pow(b[1] - a[1], 2)); } }
+return "Terreno " + n2(d.area) + " m² · perímetro " + n2(per) + " m";
+}
 function B() { return global.BIM || null; }
 function estado() { var b = B(), e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; }
 function toast(m, t) { try { if (global.UI && UI.toast) UI.toast(m, t || "ok"); } catch (e) {} }
@@ -185334,6 +185380,13 @@ ps.push({ id: "b2f:p11:alturaComp", rotulo: "Altura (vazio = a do componente)", 
 ps.push(ro("b2f:p11:rot", "Como", "dois cliques: cada curva que a linha cruza ganha a cota"));
 } else if (sub === "p11-divisa") {
 ps.push(ro("b2f:p11:div", "Como", "clique os vértices do lote; Enter ou o 1º ponto fecha"));
+var est0 = estado(), lotes = arr(est0 && est0.terreno && est0.terreno.divisas);
+lotes.forEach(function (dv, i) {
+var N = lotes.length > 1 ? " " + (i + 1) : "", px = "b2f:p11:lote:" + dv.id;
+secs.push({ nome: "Terreno" + N, params: (dv.ok ? [ro(px + ":a", "Área total", n2(dv.area) + " m²"), ro(px + ":p", "Perímetro", n2(dv.perimetro) + " m")]
+: [ro(px + ":av", "Aviso", txt(arr(dv.avisos)[0]) + " A área não foi calculada: apague e desenhe de novo.")])
+.concat([{ id: px + ":del", rotulo: "Linha de divisa" + N, tipo: "botao", rotuloBotao: "Apagar", fn: function () { self._enviar({ op: "apagar", id: dv.id }); self._hint("Linha de divisa apagada. Ctrl+Z traz de volta."); } }]) });
+});
 } else if (sub === "p11-cerca" && global.InfCercaUI) {
 ps = ps.concat(global.InfCercaUI.paramsFerramenta());
 } else if (sub === "p11-eixo" && global.InfEixoUI) {
@@ -185486,7 +185539,10 @@ secs.push(self._secTalude(e));
 if (e.solo && e.solo.furo) secs.push({ nome: "Sondagem embaixo", params: [ro("b2:p11:furo", "Furo", e.solo.furo.id + " (a " + n2(e.solo.furo.distancia, 1) + " m)" + (e.solo.furo.na != null ? " · NA na cota " + n2(e.solo.furo.na) : ""))]
 .concat(arr(e.solo.camadas).map(function (c, i) { return ro("b2:p11:cam" + i, c.nome + " (" + n2(c.cotaTopo) + " a " + n2(c.cotaBase) + ")", n2(c.volume, 3) + " m³ de corte"); })) });
 if (arr(e.avisos).length) secs.push({ nome: "Avisos", params: e.avisos.map(function (a, i) { return ro("b2:p11:av" + i, "Aviso", a); }) });
+} else if (e.tipo === "divisa" && e.ok === false) {
+secs.push({ nome: "Avisos", params: arr(e.avisos).map(function (a, i) { return ro("b2:p11:av" + i, "Aviso", a + " A área não foi calculada: apague e desenhe a divisa de novo."); }) });
 } else if (e.tipo === "divisa" && arr(e.segmentos).length) {
+secs.push({ nome: "Terreno", params: [ro("b2:p11:areaLote", "Área total", n2(e.area) + " m²"), ro("b2:p11:perLote", "Perímetro", n2(e.perimetro) + " m")] });
 secs.push({ nome: "Dados da linha de propriedade", params: e.segmentos.map(function (g, i) { return ro("b2:p11:seg" + i, "Lado " + g.de + "–" + g.para, g.rumo + " · " + n2(g.distancia) + " m"); }) });
 } else if (e.tipo === "topossolido") {
 var S = M().superficieDe(x.estado, e.id), cs = S && S.ok ? M().curvas(S, e.passoCurvas) : [];
@@ -185807,7 +185863,32 @@ idx.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4;
 }
 return n ? geo(pos, idx) : null;
 }
-function limpar(g) { g.children.slice().forEach(function (o) { g.remove(o); if (o.geometry) o.geometry.dispose(); }); }
+function contornoDivisa(P, yb) {
+var pos = []; P.forEach(function (q) { pos.push(q[0], yb(q) + 0.03, q[1]); });
+var g = new T3.BufferGeometry(); g.setAttribute("position", new T3.Float32BufferAttribute(pos, 3));
+return semRaio(new T3.LineLoop(g, new T3.LineBasicMaterial({ color: 0xc0392b })));
+}
+function etiquetaDivisa(txtEt, x, y, z) {
+if (typeof document === "undefined") return null;
+var cv = document.createElement("canvas"), fs = 40, pad = 16, c2 = cv.getContext && cv.getContext("2d"); if (!c2) return null;
+c2.font = "bold " + fs + "px Arial"; cv.width = Math.ceil(c2.measureText(txtEt).width) + pad * 2; cv.height = fs + pad * 2;
+c2 = cv.getContext("2d"); c2.font = "bold " + fs + "px Arial";
+c2.fillStyle = "#ffffff"; c2.fillRect(0, 0, cv.width, cv.height);
+c2.strokeStyle = "#c0392b"; c2.lineWidth = 6; c2.strokeRect(3, 3, cv.width - 6, cv.height - 6);
+c2.fillStyle = "#111827"; c2.textBaseline = "middle"; c2.fillText(txtEt, pad, cv.height / 2 + 2);
+var tex = new T3.CanvasTexture(cv); tex.minFilter = T3.LinearFilter; if (T3.SRGBColorSpace) tex.colorSpace = T3.SRGBColorSpace;
+var sp = new T3.Sprite(new T3.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+sp.position.set(x, y, z); sp.renderOrder = 999; sp.userData.rotulo = txtEt; semRaio(sp);
+var tam = new T3.Vector2(), mundo = new T3.Vector3();
+sp.onBeforeRender = function (renderer, cena, cam) {
+renderer.getSize(tam); sp.getWorldPosition(mundo);
+var vis = cam.isOrthographicCamera ? (cam.top - cam.bottom) / (cam.zoom || 1) : 2 * cam.position.distanceTo(mundo) * Math.tan(cam.fov * Math.PI / 360);
+var h = vis * 30 / (tam.y || 1);
+sp.scale.set(h * cv.width / cv.height, h, 1); sp.updateMatrixWorld();
+};
+return sp;
+}
+function limpar(g) { g.children.slice().forEach(function (o) { g.remove(o); if (o.geometry) o.geometry.dispose(); if (o.isSprite && o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
 function semRaio(o) { o.raycast = function () {}; return o; }
 function geo(pos, idx) { var g = new T3.BufferGeometry(); g.setAttribute("position", new T3.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingBox(); return g; }
 function saia(P, y0, y1, passo) {
@@ -185923,10 +186004,6 @@ registrar(p.id, "IFCGEOGRAPHICELEMENT", "Plataforma " + n2(p.cota) + " (" + p.id
 });
 tr.divisas.forEach(function (dv) {
 if (!dv.ok) return;
-var P = dv.contorno.map(function (q) { return [q.x, q.z]; }), S0 = null;
-for (var i = 0; i < tr.topos.length && !S0; i++) { var Si = T.superficieDe(st, tr.topos[i].id); if (Si && Si.ok) S0 = Si; }
-var yb = function (q) { var y = S0 ? T.cota(S0, q[0], q[1]) : null; return y == null ? 0 : y; };
-self._divisas = self._divisas || {}; self._divisas[dv.id] = { P: P, yb: yb };
 registrar(dv.id, "IFCBUILDINGELEMENTPROXY", "Linha de divisa " + n2(dv.area) + " m² (" + dv.id + ")", { area: dv.area, comprimento: dv.perimetro, contagem: 1 });
 });
 tr.componentes.forEach(function (c) {
@@ -185944,9 +186021,14 @@ registrar(c.id, "IFCBUILDINGELEMENTPROXY", txt(c.rotulo) + " (" + c.id + ")", { 
 },
 aposRebuild: function (st) {
 limpar(grpD);
-var DV = self._divisas || {}; self._divisas = {};
-Object.keys(DV).forEach(function (id) {
-var g = linhaDivisa(DV[id].P, DV[id].yb); if (g) { var mD = new T3.Mesh(g, new T3.MeshBasicMaterial({ color: 0xc0392b, side: T3.DoubleSide })); mD.raycast = function () {}; mD.userData.linhaDivisa = id; grpD.add(mD); }
+var t0 = st && st.terreno, T0 = M(), S0 = null;
+if (edit && edit.on && edit.sub === "p11-divisa" && self._arqui && self._arqui._repintar) { try { self._arqui._repintar(); } catch (eR) {} }
+if (t0 && T0) arr(t0.divisas).filter(function (dv) { return dv.ok; }).forEach(function (dv) {
+for (var i = 0; i < t0.topos.length && !S0; i++) { var Si = T0.superficieDe(st, t0.topos[i].id); if (Si && Si.ok) S0 = Si; }
+var id = dv.id, P = dv.contorno.map(function (q) { return [q.x, q.z]; }), yb = function (q) { var y = S0 ? T0.cota(S0, q[0], q[1]) : null; return y == null ? 0 : y; };
+var g = linhaDivisa(P, yb); if (g) { var mD = new T3.Mesh(g, new T3.MeshBasicMaterial({ color: 0xc0392b, side: T3.DoubleSide })); mD.raycast = function () {}; mD.userData.linhaDivisa = id; grpD.add(mD); }
+grpD.add(contornoDivisa(P, yb));
+var c0 = T0.pontoDentro(P), et = etiquetaDivisa(rotuloTerreno(dv), c0[0], yb(c0) + 0.5, c0[1]); if (et) grpD.add(et);
 });
 limpar(grpC);
 if (global.InfBueiroUI) global.InfBueiroUI.desenhar3d(grpC, T3, st, mat);
@@ -186095,7 +186177,10 @@ o = T.op("plataforma", this._novoId(), { contorno: pts, deslocNivel: cfg.desloc,
 talude: { ativo: true, corteH: 1.0, aterroH: 1.5 } });
 msg = "Plataforma criada: " + n2(v.area) + " m² na cota " + n2((nv ? Number(nv.elevacao) || 0 : 0) + cfg.desloc) + " m.";
 } else if (c.sub === "p11-subregiao") { o = T.op("subregiao", this._novoId(), { contorno: pts, material: cfg.material }); msg = "Sub-região de " + cfg.material + ": " + n2(v.area) + " m² projetados."; }
-else { o = T.op("divisa", this._novoId(), { contorno: pts }); msg = "Linha de divisa: lote de " + n2(v.area) + " m²."; }
+else {
+var df = T.defeitoContorno(v.pts);
+if (df) { this._hint(df === "cruza" ? "O contorno do lote se cruza: a área sairia errada. Esc e desenhe de novo, sem passar por cima de outro lado." : "Um lado do lote vai e volta na mesma linha: o perímetro sairia errado. Esc e desenhe de novo."); return false; }
+o = T.op("divisa", this._novoId(), { contorno: pts }); msg = rotuloTerreno(v) + ". O valor fica escrito no meio do lote."; }
 }
 if (!o) { this._hint("Não deu para criar: confira os pontos."); return false; }
 this._limparCol();

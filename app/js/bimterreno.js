@@ -222,12 +222,58 @@
     if (Q.length > 3 && Math.abs(Q[0][0] - Q[Q.length - 1][0]) < 1e-6 && Math.abs(Q[0][1] - Q[Q.length - 1][1]) < 1e-6) Q.pop();
     if (Q.length < 3) return { ok: false, motivo: "O contorno precisa de 3 pontos diferentes." };
     var A = Math.abs(areaSinal(Q));
-    if (!(A > 1e-6)) return { ok: false, motivo: "O contorno não tem área (pontos alinhados)." };
+    if (!(A > 1e-6)) return { ok: false, motivo: "O contorno não tem área: os pontos estão alinhados ou os lados se cruzam." };
     for (var i = 0; i < Q.length; i++) for (var j = i + 1; j < Q.length; j++) {
       if (j === i + 1 || (i === 0 && j === Q.length - 1)) continue;
       if (segCruza(Q[i], Q[(i + 1) % Q.length], Q[j], Q[(j + 1) % Q.length])) return { ok: false, motivo: "O contorno se cruza: desenhe sem lados cruzados." };
     }
     return { ok: true, pts: ccw(Q), area: A };
+  }
+  /* ⚠ O QUE validarContorno DEIXA PASSAR (29/12/2026): segCruza só vê cruzamento no MEIO dos dois lados. Com o ímã é fácil clicar em cima de um canto
+     ou de um lado já feito, e o contorno que se cruza ali passava com a área ERRADA (os dois laços se descontam: 22 m² num lote de 62). Aqui cada
+     lado é partido nos toques, e conta-se quantas voltas o contorno dá de um lado e do outro de cada pedaço: lote de verdade tem 1 dentro e 0 fora.
+     P já validado, anti-horário. → "cruza" (a área sai errada) | "volta" (vai e volta na mesma linha: área certa, perímetro a mais) | null */
+  function defeitoContorno(P) {
+    var n = P.length, TOL = 1e-6, volta = false;
+    function voltas(x, z) {
+      var w = 0;
+      for (var k = 0; k < n; k++) {
+        var a = P[k], b = P[(k + 1) % n], l = (b[0] - a[0]) * (z - a[1]) - (x - a[0]) * (b[1] - a[1]);
+        if (a[1] <= z) { if (b[1] > z && l > 0) w++; } else if (b[1] <= z && l < 0) w--;
+      }
+      return w;
+    }
+    for (var i = 0; i < n; i++) {
+      var a = P[i], b = P[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.sqrt(dx * dx + dz * dz), ts = [0, 1];
+      for (var j = 0; j < n; j++) {
+        var c = P[j], d = P[(j + 1) % n];
+        if (j !== i && j !== (i + 1) % n && distSeg(c, a, b) < TOL) ts.push(((c[0] - a[0]) * dx + (c[1] - a[1]) * dz) / (L * L));
+        if (j !== i && segCruza(a, b, c, d)) return "cruza";
+      }
+      /* lado sem toque também é medido: o defeito pode ser do contorno inteiro (um laço dentro do outro) */
+      ts.sort(function (p, q) { return p - q; });
+      for (var k = 0; k + 1 < ts.length; k++) {
+        var tam = (ts[k + 1] - ts[k]) * L; if (tam < TOL * 10) continue;
+        var t = (ts[k] + ts[k + 1]) / 2, e = Math.min(1e-4, tam / 100), x = a[0] + t * dx, z = a[1] + t * dz, nx = -dz / L * e, nz = dx / L * e;
+        var e0 = voltas(x + nx, z + nz), f0 = voltas(x - nx, z - nz);
+        if (e0 < 0 || e0 > 1 || f0 < 0 || f0 > 1) return "cruza";
+        if (e0 === f0) volta = true;
+      }
+    }
+    return volta ? "volta" : null;
+  }
+  /* onde escrever dentro do contorno: o centroide; em lote côncavo (L, U) ele cai FORA do lote — aí vale o ponto de dentro mais longe das bordas */
+  function pontoDentro(P) {
+    var m = momentos(P), c = [m.cx, m.cz], n = P.length;
+    function folga(q) { var d = Infinity; for (var i = 0; i < n; i++) d = Math.min(d, distSeg(q, P[i], P[(i + 1) % n])); return d; }
+    var bx = caixaDe(P), G = 24, melhor = null, dm = -1;
+    if (dentro(c, P) && folga(c) > 0.1 * Math.min(bx[2] - bx[0], bx[3] - bx[1])) return c;
+    for (var i = 0; i < G; i++) for (var j = 0; j < G; j++) {
+      var q = [bx[0] + (i + 0.5) / G * (bx[2] - bx[0]), bx[1] + (j + 0.5) / G * (bx[3] - bx[1])];
+      if (!dentro(q, P)) continue;
+      var d = folga(q); if (d > dm + 1e-9) { dm = d; melhor = q; }
+    }
+    return melhor || c;
   }
 
   /* ========================================================== DELAUNAY
@@ -677,6 +723,8 @@
   function divisaCalc(contorno, anguloNorte) {
     var v = validarContorno(contorno);
     if (!v.ok) return { ok: false, motivo: v.motivo };
+    /* só o "cruza" reprova a divisa já gravada (a área dela está errada); a que vai e volta tem a área certa e continua */
+    if (defeitoContorno(v.pts) === "cruza") return { ok: false, motivo: "O contorno se cruza: desenhe sem lados cruzados." };
     var P = v.pts, segs = [];
     for (var i = 0; i < P.length; i++) {
       var a = P[i], b = P[(i + 1) % P.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.sqrt(dx * dx + dz * dz), az = azimute(dx, dz, anguloNorte);
@@ -790,7 +838,7 @@
     delaunay: delaunay, casco: casco, superficie: superficie, montar: montar, bordaDe: bordaDe, grade: grade, cota: cota, plano: plano,
     corteAterro: corteAterro, areaRegiao: areaRegiao, volumeAte: volumeAte,
     curvas: curvas, rotularLinha: rotularLinha, rotulosMestras: rotulosMestras, fmtCota: fmtCota,
-    validarContorno: validarContorno, cortarConvexo: cortarConvexo, cortarSemiplano: cortarSemiplano, momentos: momentos, areaSinal: areaSinal,
+    validarContorno: validarContorno, defeitoContorno: defeitoContorno, pontoDentro: pontoDentro, cortarConvexo: cortarConvexo, cortarSemiplano: cortarSemiplano, momentos: momentos, areaSinal: areaSinal,
     dxfParaPontos: dxfParaPontos, csvParaPontos: csvParaPontos,
     azimute: azimute, rumo: rumo, dms: dms, divisaCalc: divisaCalc,
     sondagemSob: sondagemSob,
