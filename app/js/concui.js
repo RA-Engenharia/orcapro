@@ -185,9 +185,37 @@
     var st = estado(); if (!st || global.ConcVista.assinatura(st) === reg.assinaturaModelo) return false;
     var r = vistaEstrutura({ forcar: true }); return !!(r && r.ok && !r.igual);
   }
+  /* ⚠ OBRA SALVA (28/12/2026): a armadura calculada antes da correção pode ter barra de cima que não ancora no apoio da ponta. Nada é mudado sozinho: se o modelo tem ferro
+   * gravado pelo Calcular antigo (lote "conc-armadura" sem a marca a2) e a obra ainda não foi recalculada neste aparelho, avisa uma vez por sessão. */
+  var AVISOU_TOPO = {};
+  function marcaTopo() { return "orcapro:conc:topo:" + obraKey(); }
+  function temFerroAntigo(lista) {
+    var antigo = false;
+    arr(lista).forEach(function (o) { if (o && o.origem === "conc-armadura") antigo = String(o.id).indexOf("conc-arm-a2-") !== 0; });
+    return antigo;
+  }
+  function avisarTopoAntigo() {
+    var k = obraKey(); if (AVISOU_TOPO[k] || CALCULANDO || !liberada()) return false;   /* ⚠ calculando agora: a janela é a mesma do progresso, e o aviso tomaria o lugar dele */
+    try { if (global.localStorage.getItem(marcaTopo())) return false; } catch (e) { return false; }
+    if (!temFerroAntigo(ops())) return false;
+    AVISOU_TOPO[k] = true;
+    var ov = janela("Confira a armadura das vigas", '<p data-conc-aviso-topo><b>Este projeto tem armadura calculada por uma versão anterior.</b> Nela, a barra de cima de algumas vigas podia não caber ancorada no apoio da ponta, sem o app avisar. ' +
+      'Nada foi alterado. Rode o <b>Calcular estrutura</b>: ele confere e lista as vigas a rever. Refaça as folhas e o memorial que já tiver emitido.</p><p><button type="button" class="btn primary sm" data-conc-recalcular>Calcular agora</button></p>');
+    if (ov) ov.addEventListener("click", function (e) { if (e.target && e.target.hasAttribute && e.target.hasAttribute("data-conc-recalcular")) calcular(); });
+    status("Vigas: há armadura de uma versão anterior. Rode o Calcular estrutura para conferir a ancoragem no apoio.");
+    return true;
+  }
+  /* o bloco do resultado do Calcular */
+  function htmlTopo(t) {
+    if (!t || (!arr(t.trocadas).length && !arr(t.reprovadas).length)) return "";
+    return '<p data-conc-topo style="margin:6px 0;padding:7px 10px;border-radius:6px;background:rgba(163,90,0,.12);border-left:4px solid #a35a00"><b>Confira o que já foi emitido.</b> A barra de cima não cabia ancorada no apoio da ponta (versões anteriores não avisavam). ' +
+      (arr(t.trocadas).length ? "Vigas em que o cálculo trocou as barras para caber: <b>" + esc(t.trocadas.join(", ")) + "</b>. " : "") +
+      (arr(t.reprovadas).length ? "Vigas que agora reprovam: <b>" + esc(t.reprovadas.join(", ")) + "</b> (aumente o pilar ao longo da viga; barra mais fina não resolveu). " : "") +
+      "Folhas e memoriais já salvos não mudam sozinhos: gere de novo.</p>";
+  }
   function ligarVigia() {
     if (VIGIA.timer || typeof setInterval !== "function" || typeof document === "undefined") return false;
-    VIGIA.timer = setInterval(function () { try { vigiarVista(); } catch (e) { /* o vigia nunca derruba a tela */ } }, 4000);
+    VIGIA.timer = setInterval(function () { try { vigiarVista(); avisarTopoAntigo(); } catch (e) { /* o vigia nunca derruba a tela */ } }, 4000);
     return true;
   }
 
@@ -301,7 +329,7 @@
     var out = null;
     try { out = A.doCalculo(st, r); } catch (e) { return { erro: String((e && e.message) || e) }; }
     if (!out || !out.ok) return null;
-    if (out.ops.length && !aplicar({ op: "lote", id: "conc-arm-" + String(r.assinaturaModelo || "").slice(-12), origem: "conc-armadura", pedido: "Armadura dimensionada no Calcular", ops: out.ops })) out.naoGravou = true;
+    if (out.ops.length && !aplicar({ op: "lote", id: "conc-arm-a2-" + String(r.assinaturaModelo || "").slice(-12), origem: "conc-armadura", pedido: "Armadura dimensionada no Calcular", ops: out.ops })) out.naoGravou = true;
     return out;
   }
   function textoDoFerro(f) {
@@ -319,6 +347,7 @@
     var B = global.BIM, K = global.ConcCalcular;
     if (!r.ok) { janela(T, faixa() + "<p>" + esc(r.motivo) + "</p>" + lista("Avisos", r.avisos)); status(r.motivo); return r; }
     ULTIMO_CALC = r;
+    try { global.localStorage.setItem(marcaTopo(), "1"); } catch (eT) { /* sem armazenamento: o aviso volta na próxima abertura */ }
     if (global.Gestao && global.Gestao._bimFitaAdiar) global.Gestao._bimFitaAdiar();   /* memorial, pranchas e simulação acendem */
     var ferro = textoDoFerro(armarCalculo(r));   /* antes de pintar: gravar o ferro refaz a cena */
     var pintou = B && B.pintarUids ? B.pintarUids(r.pintura, "conc-calcular") : 0, R = r.resumo, probs = problemasDoCalculo(r), PC = global.ProblemaCard;
@@ -327,7 +356,7 @@
     var html = faixa() + "<p><b>" + R.total + "</b> peça(s) calculadas pelo C1–C4 (C" + r.fck + ", CAA " + r.caa + "): " + selo(K.COR.ok, "<b>" + R.ok + "</b> atendem") + " · " + selo(K.COR.falha, "<b>" + R.falha + "</b> reprovadas") + " · " +
       selo(K.COR["fora-norma"], "<b>" + R.foraNorma + "</b> fora da norma (pilar 12–14 cm)") + (R.semCalculo ? " · " + R.semCalculo + " sem cálculo" : "") + ". " + (pintou ? "As cores já estão no 3D." : "") +
       ' <button type="button" class="btn ghost sm" data-conc-limpar>Tirar as cores</button> <button type="button" class="btn ghost sm" data-conc-ocultar>' + (arquiteturaOculta() ? "Mostrar" : "Ocultar") + " arquitetura</button></p>" +
-      (probs.length ? "" : "<p><b>Nenhuma peça reprovada.</b></p>") + (ferro ? "<p data-conc-ferro>" + esc(ferro) + "</p>" : "");
+      htmlTopo(r.topoRever) + (probs.length ? "" : "<p><b>Nenhuma peça reprovada.</b></p>") + (ferro ? "<p data-conc-ferro>" + esc(ferro) + "</p>" : "");
     var erros = probs.filter(function (p) { return p.gravidade === "erro"; }), avs = probs.filter(function (p) { return p.gravidade !== "erro"; });
     function bloco(L, tit, grav) { if (!L.length) return ""; var o = { titulo: tit, gravidade: grav, prefixoIndice: grav === "aviso" ? "a" : "e", acoes: function (s) { return s && arr(s.ops).length ? (s.texto || true) : false; } }; return PC ? PC.lista(L, o) : lista(tit, L.map(function (p) { return p.titulo + " — " + p.texto; })); }
     html += bloco(erros, "Reprovadas (" + erros.length + ") — a seção sugerida se aplica com 1 clique", "erro") + bloco(avs, "Fora da NBR 6118:2023 (" + avs.length + ")", "aviso") +
@@ -666,7 +695,7 @@
       reg["conc-criterios"] = function () { criterios(); return true; };
       return true;
     },
-    ocultarArquitetura: ocultarArquitetura, arquiteturaOculta: arquiteturaOculta, calcular: calcular, memorial: memorial, limparCores: limparCores, problemasDoCalculo: problemasDoCalculo, aplicarSugestao: aplicarSugestao, ultimoCalculo: function () { return ULTIMO_CALC; }, acoDaPeca: acoDaPeca,
+    ocultarArquitetura: ocultarArquitetura, arquiteturaOculta: arquiteturaOculta, calcular: calcular, memorial: memorial, limparCores: limparCores, problemasDoCalculo: problemasDoCalculo, aplicarSugestao: aplicarSugestao, ultimoCalculo: function () { return ULTIMO_CALC; }, avisarTopoAntigo: avisarTopoAntigo, temFerroAntigo: temFerroAntigo, htmlTopo: htmlTopo, acoDaPeca: acoDaPeca,
     sugerir: sugerir, opcoes: opcoes, vistaEstrutura: vistaEstrutura, refazerImagens: refazerImagens, vigiarVista: vigiarVista, registroDaVista: registroDaVista, permitirPilar12: permitirPilar12, definirPilar12: definirPilar12, problemasDosBloqueios: problemasDosBloqueios, aoCorrigirBloqueio: aoCorrigirBloqueio,
     prelancar: prelancar, auditar: auditar, quantitativo: quant, ifc: ifc, criterios: criterios, liberada: liberada,
     detalheArmacaoSvg: detalheArmacaoSvg,

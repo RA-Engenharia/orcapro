@@ -4,7 +4,7 @@
  "precache": [
   "js/pacotes/nucleo-1.js",
   "js/pacotes/nucleo-2.js",
-  "js/pacotes/bim.js?v=4938b8fd3f",
+  "js/pacotes/bim.js?v=7d55628e43",
   "js/infarvoresmodelo-pacote.js?v=0a0cca00eb",
   "js/infarvorestex-pacote.js?v=397b1012df",
   "js/nativ3d-pacote.js?v=2500a07d11",
@@ -17,7 +17,7 @@
  "tamanhos": {
   "js/pacotes/nucleo-1.js": 6079220,
   "js/pacotes/nucleo-2.js": 6071423,
-  "js/pacotes/bim.js?v=4938b8fd3f": 35340647,
+  "js/pacotes/bim.js?v=7d55628e43": 35347590,
   "js/infarvoresmodelo-pacote.js?v=0a0cca00eb": 8541,
   "js/infarvorestex-pacote.js?v=397b1012df": 12988,
   "js/nativ3d-pacote.js?v=2500a07d11": 17128,

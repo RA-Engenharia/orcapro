@@ -319,7 +319,7 @@
       } else avisos.push("Sem o diagrama de momentos: barras negativas do apoio " + lado + " levadas ao meio do vão (L/2).");
       var fora = interm ? 0 : (lg != null ? lg / 2 - cob : 10), gl = interm ? 0 : Math.min(cv("ganchoNegativaExtremoPhi", 35) * phi / 10, h - 2 * cob);
       if (!interm && lg != null) {   /* Em1 18.3.2.4-d: a negativa do apoio extremo ancora desde a FACE (18.3.2.4.1): trecho reto ≤ largura do apoio − cobrimento */
-        var AsC = n.AsCalc != null ? Math.min(n.AsCalc, Bn.AsEf) : Bn.AsEf, aN = V.ancoragemNecessaria(phi, mat, AsC, Bn.AsEf, { aderencia: V.aderencia(h, h - Bn.acg, false), gancho: true }), tN = V.lbApoioExtremo(aN.lbNec, phi);
+        var tN = { valor: V.ancoragemTopoExtremo(n, h, mat, lg - cob).trecho };   /* a MESMA conta da verificação do cálculo */
         passo(R, "an." + lado, "Ancoragem da negativa no apoio extremo " + lado, tN.valor, "cm", "max(ℓb,nec com gancho; r + 5,5φ; 6 cm) ≤ " + fmt(r2(lg - cob), 1) + " cm (largura − c, desde a face)", "NBR 6118:2023/Em1:2026 18.3.2.4-d e 18.3.2.4.1");
         if (tN.valor > lg - cob + 1e-9) avisos.push("Apoio " + lado + ": a negativa precisa de " + fmt(r2(tN.valor), 1) + " cm desde a face e o apoio só tem " + fmt(r2(lg - cob), 1) + " cm — NÃO ATENDE (18.3.2.4-d): alargue o apoio ou reduza φ.");
       }

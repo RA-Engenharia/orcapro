@@ -379,18 +379,23 @@
   function puncaoNaPonta(CPx, q, a, d, c, Fd, sigD, Md) {
     var gb = { forma: "ret", posicao: "borda", c1: q.ap, c2: q.bp }, ub = CPx.contorno(gb, a, d).u, u = ub + 2 * c;
     var area = q.ap * q.bp + 2 * a * q.ap + a * q.bp + Math.PI * a * a / 2 + c * (2 * a + q.bp), F = Math.max(0, Fd - sigD * area);
-    return { tau: CPx.tensao(gb, a, d, F, Md, 0).tau - F / (ub * d) + F / (u * d), u: u, F: F };
+    /* ⚠ o momento soma inteiro, sem o alívio FSd·e* do contorno de borda: o sinal que alivia muda da ponta esquerda para a direita, e
+       na direita um momento que empurra para fora da sapata estava ganhando desconto */
+    var tau = F / (u * d);
+    CPx.contorno(gb, a, d).termos[0].forEach(function (t) { tau += t.K * Math.abs(Md[t.eixo === "1" ? 0 : 1]) / (t.Wp * d); });
+    return { tau: tau, u: u, F: F };
   }
 
-  /* A forma permite o erro de punção que existiu da 1.2.637 à 1.2.652? Só pela geometria (cm), para achar no modelo as
-     peças calculadas antes: sapata flexível com pilar perto da ponta. Não diz que reprova: a carga não fica no modelo.
-     q = { A, B, h, x1, x2, ap1, bp1, ap2, bp2, cob } */
+  /* A forma permite os erros de punção que existiram desde a 1.2.637? Só pela geometria (cm), para achar no modelo as peças
+     calculadas antes. Não diz que reprova: a carga não fica no modelo.
+     ⚠ é TODA sapata flexível, não só a de pilar perto da ponta (o erro corrigido na 1.2.653): o contorno mais perto que 2d e a
+     menor pressão do solo também reprovam pilar com folga na ponta. A rígida não tem essa conta e fica fora.
+     q = { A, B, h, x1, x2, ap1, bp1, ap2, bp2 } */
   function associadaARever(q) {
-    var c1 = q.x1 - q.ap1 / 2, c2 = q.A - q.x2 - q.ap2 / 2, cL = Math.max(c1, c2), cT = (q.B - Math.min(q.bp1, q.bp2)) / 2, d = q.h - num(q.cob, 4) - 1;
-    if (!(d > 0) || (q.h >= 2 * cL / 3 - 0.1 && q.h >= 2 * cT / 3 - 0.1)) return false;
-    return pertoDaPonta(q.x1, q.ap1, q.A, Math.min(2 * d, (q.B - q.bp1) / 2)) || pertoDaPonta(q.x2, q.ap2, q.A, Math.min(2 * d, (q.B - q.bp2) / 2));
+    var c1 = q.x1 - q.ap1 / 2, c2 = q.A - q.x2 - q.ap2 / 2, cL = Math.max(c1, c2), cT = (q.B - Math.min(q.bp1, q.bp2)) / 2;
+    return q.h > 0 && !(q.h >= 2 * cL / 3 - 0.1 && q.h >= 2 * cT / 3 - 0.1);
   }
-  var CONFERENCIA = 2;   /* carimbo da peça levada ao modelo: mudou a conta da associada para mais exigente → sobe */
+  var CONFERENCIA = 3;   /* carimbo da peça levada ao modelo: mudou a conta da associada para mais exigente → sobe */
 
   function associada(e) {
     var N = NC(), p1 = e.p1 || {}, p2 = e.p2 || {}, solo = e.solo || {}, mat = e.mat || {}, geo = e.geo || {}, opc = e.opc || {};
@@ -479,18 +484,30 @@
       var tau0 = CPx.tensao(g, 0, d, gf * q.N, Md, 0).tau;
       res.ver("Compressão diagonal no " + q.n + " (contorno C)", tau0 * 10, tauRd2(m, fck) * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.1" });
       if (rigida) return;
-      var a = Math.min(2 * d, (B - q.bp) / 2), u, FSd, area;
-      if (!(a > 0)) return;
-      if (q.borda != null) { u = CPx.contorno(g, a, d).u; FSd = gf * q.N; }
-      else { u = 2 * (q.ap + q.bp) + 2 * Math.PI * a; area = q.ap * q.bp + 2 * (q.ap + q.bp) * a + Math.PI * a * a; FSd = Math.max(0, gf * q.N - R / (A * B) * Math.min(area, A * B)); }
-      var tau = CPx.tensao(g, a, d, FSd, Md, 0).tau, naPonta = false;
-      /* ⚠ pilar perto da ponta: o contorno C' sai da sapata e o perímetro cheio não existe — até a 1.2.652 ele era contado
-         inteiro e a punção passava sem poder */
-      if (q.borda == null && pertoDaPonta(q.n === "P1" ? x1 : x2, q.ap, A, a)) {
-        var pt = puncaoNaPonta(CPx, q, a, d, folgaPonta(q.n === "P1" ? x1 : x2, q.ap, A), gf * q.N, R / (A * B), Md);
-        if (pt.tau > tau) { tau = pt.tau; u = pt.u; naPonta = true; }
+      var xp = q.n === "P1" ? x1 : x2, press = function (x) { return (p0 + k * x) / B; };
+      /* ⚠ o pior contorno pode estar mais perto que 2d: ali o solo alivia menos e o ganho 2d/a* não compensa. Até a 1.2.656 só o
+         mais afastado era conferido (a sapata isolada já varria todos) */
+      var aMax = Math.min(2 * d, (B - q.bp) / 2), NA = 40, ia, pior = null;
+      if (!(aMax > 0)) return;
+      var ke = Math.min(2, 1 + Math.sqrt(20 / d)), kRd = 0.13 * ke * Math.pow(100 * q.rho * fck, 1 / 3) / 10;
+      for (ia = 1; ia <= NA; ia++) {
+        var a = aMax * ia / NA, u, FSd, naPonta = false;
+        /* ⚠ o alívio usa a menor pressão do solo dentro do contorno, não a média da sapata: com carga excêntrica o pilar do lado
+           descarregado recebia um desconto que o solo não dá */
+        var sigD = Math.max(0, Math.min(press(Math.max(0, xp - q.ap / 2 - a)), press(Math.min(A, xp + q.ap / 2 + a))));
+        if (q.borda != null) { u = CPx.contorno(g, a, d).u; FSd = gf * q.N; }
+        else { u = 2 * (q.ap + q.bp) + 2 * Math.PI * a; FSd = Math.max(0, gf * q.N - sigD * Math.min(q.ap * q.bp + 2 * (q.ap + q.bp) * a + Math.PI * a * a, A * B)); }
+        var tau = CPx.tensao(g, a, d, FSd, Md, 0).tau;
+        /* ⚠ pilar perto da ponta: o contorno C' sai da sapata e o perímetro cheio não existe — até a 1.2.652 ele era contado
+           inteiro e a punção passava sem poder */
+        if (q.borda == null && pertoDaPonta(xp, q.ap, A, a)) {
+          var pt = puncaoNaPonta(CPx, q, a, d, folgaPonta(xp, q.ap, A), gf * q.N, sigD, Md);
+          if (pt.tau > tau) { tau = pt.tau; u = pt.u; naPonta = true; }
+        }
+        var tRd = Math.min(kRd * (2 * d / a), 0.5 * fcd2);
+        if (!pior || tau / tRd > pior.tau / pior.tRd) pior = { a: a, u: u, tau: tau, tRd: tRd, naPonta: naPonta };
       }
-      var ke = Math.min(2, 1 + Math.sqrt(20 / d)), tRd = Math.min(0.13 * ke * Math.pow(100 * q.rho * fck, 1 / 3) / 10 * (2 * d / a), fcd2);
+      a = pior.a; u = pior.u; tau = pior.tau; tRd = pior.tRd; naPonta = pior.naPonta;
       q.a = a; q.u = u; q.tau = tau * 10; q.tauRd1 = tRd * 10;
       res.ver("Punção no " + q.n + " (contorno C', a* = " + fmt(a, 1) + " cm)", tau * 10, tRd * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.2", obs: (naPonta ? "o contorno passa da ponta da sapata: contado só o que cabe nela; " : "") + "sem armadura de punção: se reprovar, aumentar h" });
     });

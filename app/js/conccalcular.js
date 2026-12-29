@@ -200,14 +200,21 @@
       var ap = apoiosDeModelo(an), out = [];
       arr(v.tramos).forEach(function (o) {
         ["esq", "dir"].forEach(function (lado) {
-          var i = o.apoios && o.apoios[lado]; if (!i || i.tipo !== "extremo" || !i.comGancho || i.comGancho.cabe !== false) return;
+          var i = o.apoios && o.apoios[lado]; if (!i || i.tipo !== "extremo") return;
+          var falta = faltaAncorar(i); if (!falta) return;
           var m = ap[o.id] && ap[o.id].apoios && ap[o.id].apoios[lado];
-          out.push({ barra: o.id, lado: lado, need: i.comGancho.trechoMin.valor + (o.entrada ? o.entrada.cobrimento : 0), pilar: m && m.pilar != null ? String(m.pilar) : null, d: m && m.d });
+          out.push({ barra: o.id, lado: lado, need: falta + (o.entrada ? o.entrada.cobrimento : 0), pilar: m && m.pilar != null ? String(m.pilar) : null, d: m && m.d });
         });
       });
       return out;
     }
     /* a viga reprovou por algo ALÉM da ancoragem (flexão, cortante, flecha...)? então a saída continua sendo a altura */
+    /* trecho (cm, da face) que este apoio precisa ter e não tem: barra de baixo (com gancho) ou de cima; 0 = ancora */
+    function faltaAncorar(i) {
+      var x = 0; if (i && i.comGancho && i.comGancho.cabe === false) x = i.comGancho.trechoMin.valor;
+      if (i && i.negativa && !i.negativa.cabe) x = Math.max(x, i.negativa.trecho);
+      return x;
+    }
     function outraFalha(v) {
       return arr(v.tramos).some(function (o) { return !o.ok || arr(o.verificacoes).some(function (x) { return x.valor > 1 + 1e-9 && !/^Ancoragem no apoio/.test(x.nome); }); });
     }
@@ -239,7 +246,7 @@
         /* o que se confere é o APOIO deste pilar (a viga pode ter o outro extremo em outro pilar, que tem o seu próprio passo) */
         var bom = itens.every(function (it) {
           var v2 = t2.porPeca[it.p.id], o2 = v2 && arr(v2.tramos).filter(function (o) { return o.id === it.a.barra; })[0], i2 = o2 && o2.apoios && o2.apoios[it.a.lado];
-          return !!i2 && !(i2.comGancho && i2.comGancho.cabe === false);
+          return !!i2 && !faltaAncorar(i2);
         });
         Object.keys(base.porPeca).forEach(function (id) { var v1 = base.porPeca[id], v2 = t2.porPeca[id]; if (v1 && v1.atende && !(v2 && v2.atende)) bom = false; });
         if (!bom) continue;
@@ -287,6 +294,21 @@
       if (!r.atende) p.motivo = arr(r.avisos)[0] || "reprovada (flexão, cortante, flecha ou fissuração)";
       pecas.push(p);
     }
+    /* ⚠ vigas em que a barra de CIMA não cabia no apoio da ponta (até a 1.2.655 o app não dizia): as trocadas agora e as que reprovam. Quem já emitiu folha precisa saber quais */
+    function topoRever() {
+      var trocadas = [], reprovadas = [];
+      caixas.forEach(function (c) {
+        if (!c || !c.conc || c.conc.papel !== "viga") return;
+        var v = base.porPeca[String(c.id)]; if (!v) return;
+        var trocou = false, falta = false, nome = c.marca || v.marca || String(c.id);
+        arr(v.tramos).forEach(function (o) {
+          if (o.topoTrocado) trocou = true;
+          ["esq", "dir"].forEach(function (l) { var i = o.apoios && o.apoios[l]; if (i && i.negativa && !i.negativa.cabe) falta = true; });
+        });
+        if (falta) reprovadas.push(nome); else if (trocou) trocadas.push(nome);
+      });
+      return { trocadas: trocadas, reprovadas: reprovadas };
+    }
     function fechar() {
       var pintura = {}, resumo = { ok: 0, falha: 0, foraNorma: 0, semCalculo: 0, total: pecas.length };
       pecas.forEach(function (p) {
@@ -295,7 +317,7 @@
       });
       arr(dp.pendencias).concat(arr(base.dv && base.dv.pendencias)).forEach(function (x) { if (pendencias.indexOf(x) < 0) pendencias.push(x); });
       var rot = (VG && base.dv && base.dv.rotulo) || (dp && dp.rotulo) || "Cálculo de apoio";
-      T.resultado = { ok: true, rotulo: rot, fck: fck, caa: caa, permitirPilar12: p12, pecas: pecas, pintura: pintura, resumo: resumo, avisos: avisos, pendencias: pendencias, memorialPilar12: dp.memorialPilar12 || null,
+      T.resultado = { ok: true, topoRever: topoRever(), rotulo: rot, fck: fck, caa: caa, permitirPilar12: p12, pecas: pecas, pintura: pintura, resumo: resumo, avisos: avisos, pendencias: pendencias, memorialPilar12: dp.memorialPilar12 || null,
         gammaZ: arr(an.gammaZ), tempoMs: an.tempoMs,
         assinaturaModelo: assinaturaDe(estado) };
       ocultarMotor(T.resultado, { an: an, dv: base.dv, dp: dp, lajes: lajesMotor });   /* resultados BRUTOS dos motores C1–C4 para o memorial (C6): nada é reescrito; não enumerável */

@@ -109,7 +109,7 @@
     var det = null;
     if (dv.ok) {
       det = CD().detalharViga(dv.tramos, diags, { elemento: "Baldrame" });
-      det.tramos.concat([det]).forEach(function (p) { (p.avisos || []).forEach(function (a) { if (res.avisos.indexOf(a) < 0) res.aviso(a); }); });
+      det.tramos.concat([det]).forEach(function (p) { (p.avisos || []).forEach(function (a) { res.aviso(a); }); });   /* ⚠ res.avisos não existe antes do fechar(): qualquer aviso derrubava o cálculo; fechar() já tira os repetidos */
     }
     var geo = { vaos: L, bw: bw, h: h, apoio: ap, parede: par.espessura ? { e: Number(par.espessura) + 2 * num(par.revest, 1), h: num(par.altura, 0) * 100 } : null };
     var pecas = det ? det3d(geo, dv.tramos, det) : [];

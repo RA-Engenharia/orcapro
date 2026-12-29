@@ -218,7 +218,7 @@
     if (!l.length) return "";
     return "<b>" + (l.length === 1 ? "Recalcule esta sapata associada:" : "Recalcule estas " + l.length + " sapatas associadas:") + "</b> " +
       l.map(function (s) { return "pilares " + esc(s.p1) + " e " + esc(s.p2) + " (" + s.A + " × " + s.B + " × " + s.h + " cm)"; }).join("; ") +
-      ". O cálculo antigo podia aprovar por engano a punção (o pilar furar a sapata) quando ele fica perto da ponta. Selecione os dois pilares no 3D, use a seleção, informe as cargas, calcule e leve de novo ao modelo: o aviso sai.";
+      ". O cálculo antigo podia aprovar por engano a punção (o pilar furar a sapata) em sapata de altura baixa. Selecione os dois pilares no 3D, use a seleção, informe as cargas, calcule e leve de novo ao modelo: o aviso sai.";
   }
   function aplicarCorrida(r, vals) {
     var B = global.BIM, st = estado(), P = dep("FundPonte", "./fundponte.js"), fck = num(vals && vals.fck, 25);

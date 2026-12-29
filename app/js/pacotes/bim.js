@@ -300620,9 +300620,34 @@ var reg = registroDaVista(); if (!reg || !global.ConcVista) return false;
 var st = estado(); if (!st || global.ConcVista.assinatura(st) === reg.assinaturaModelo) return false;
 var r = vistaEstrutura({ forcar: true }); return !!(r && r.ok && !r.igual);
 }
+var AVISOU_TOPO = {};
+function marcaTopo() { return "orcapro:conc:topo:" + obraKey(); }
+function temFerroAntigo(lista) {
+var antigo = false;
+arr(lista).forEach(function (o) { if (o && o.origem === "conc-armadura") antigo = String(o.id).indexOf("conc-arm-a2-") !== 0; });
+return antigo;
+}
+function avisarTopoAntigo() {
+var k = obraKey(); if (AVISOU_TOPO[k] || CALCULANDO || !liberada()) return false;
+try { if (global.localStorage.getItem(marcaTopo())) return false; } catch (e) { return false; }
+if (!temFerroAntigo(ops())) return false;
+AVISOU_TOPO[k] = true;
+var ov = janela("Confira a armadura das vigas", '<p data-conc-aviso-topo><b>Este projeto tem armadura calculada por uma versão anterior.</b> Nela, a barra de cima de algumas vigas podia não caber ancorada no apoio da ponta, sem o app avisar. ' +
+'Nada foi alterado. Rode o <b>Calcular estrutura</b>: ele confere e lista as vigas a rever. Refaça as folhas e o memorial que já tiver emitido.</p><p><button type="button" class="btn primary sm" data-conc-recalcular>Calcular agora</button></p>');
+if (ov) ov.addEventListener("click", function (e) { if (e.target && e.target.hasAttribute && e.target.hasAttribute("data-conc-recalcular")) calcular(); });
+status("Vigas: há armadura de uma versão anterior. Rode o Calcular estrutura para conferir a ancoragem no apoio.");
+return true;
+}
+function htmlTopo(t) {
+if (!t || (!arr(t.trocadas).length && !arr(t.reprovadas).length)) return "";
+return '<p data-conc-topo style="margin:6px 0;padding:7px 10px;border-radius:6px;background:rgba(163,90,0,.12);border-left:4px solid #a35a00"><b>Confira o que já foi emitido.</b> A barra de cima não cabia ancorada no apoio da ponta (versões anteriores não avisavam). ' +
+(arr(t.trocadas).length ? "Vigas em que o cálculo trocou as barras para caber: <b>" + esc(t.trocadas.join(", ")) + "</b>. " : "") +
+(arr(t.reprovadas).length ? "Vigas que agora reprovam: <b>" + esc(t.reprovadas.join(", ")) + "</b> (aumente o pilar ao longo da viga; barra mais fina não resolveu). " : "") +
+"Folhas e memoriais já salvos não mudam sozinhos: gere de novo.</p>";
+}
 function ligarVigia() {
 if (VIGIA.timer || typeof setInterval !== "function" || typeof document === "undefined") return false;
-VIGIA.timer = setInterval(function () { try { vigiarVista(); } catch (e) { } }, 4000);
+VIGIA.timer = setInterval(function () { try { vigiarVista(); avisarTopoAntigo(); } catch (e) { } }, 4000);
 return true;
 }
 function catsArquitetura() { var F = global.BimFoco; return F && F.CATEGORIAS ? F.CATEGORIAS.filter(function (c) { return c.disc === "arquitetura" && c.id !== "lajes"; }).map(function (c) { return c.id; }) : []; }
@@ -300722,7 +300747,7 @@ if (r.assinaturaModelo && K && K.assinaturaDe && K.assinaturaDe(st) !== r.assina
 var out = null;
 try { out = A.doCalculo(st, r); } catch (e) { return { erro: String((e && e.message) || e) }; }
 if (!out || !out.ok) return null;
-if (out.ops.length && !aplicar({ op: "lote", id: "conc-arm-" + String(r.assinaturaModelo || "").slice(-12), origem: "conc-armadura", pedido: "Armadura dimensionada no Calcular", ops: out.ops })) out.naoGravou = true;
+if (out.ops.length && !aplicar({ op: "lote", id: "conc-arm-a2-" + String(r.assinaturaModelo || "").slice(-12), origem: "conc-armadura", pedido: "Armadura dimensionada no Calcular", ops: out.ops })) out.naoGravou = true;
 return out;
 }
 function textoDoFerro(f) {
@@ -300740,6 +300765,7 @@ function mostrarCalculo(r, T) {
 var B = global.BIM, K = global.ConcCalcular;
 if (!r.ok) { janela(T, faixa() + "<p>" + esc(r.motivo) + "</p>" + lista("Avisos", r.avisos)); status(r.motivo); return r; }
 ULTIMO_CALC = r;
+try { global.localStorage.setItem(marcaTopo(), "1"); } catch (eT) { }
 if (global.Gestao && global.Gestao._bimFitaAdiar) global.Gestao._bimFitaAdiar();
 var ferro = textoDoFerro(armarCalculo(r));
 var pintou = B && B.pintarUids ? B.pintarUids(r.pintura, "conc-calcular") : 0, R = r.resumo, probs = problemasDoCalculo(r), PC = global.ProblemaCard;
@@ -300748,7 +300774,7 @@ var sem = arr(r.pecas).filter(function (p) { return p.estado === "sem-calculo"; 
 var html = faixa() + "<p><b>" + R.total + "</b> peça(s) calculadas pelo C1–C4 (C" + r.fck + ", CAA " + r.caa + "): " + selo(K.COR.ok, "<b>" + R.ok + "</b> atendem") + " · " + selo(K.COR.falha, "<b>" + R.falha + "</b> reprovadas") + " · " +
 selo(K.COR["fora-norma"], "<b>" + R.foraNorma + "</b> fora da norma (pilar 12–14 cm)") + (R.semCalculo ? " · " + R.semCalculo + " sem cálculo" : "") + ". " + (pintou ? "As cores já estão no 3D." : "") +
 ' <button type="button" class="btn ghost sm" data-conc-limpar>Tirar as cores</button> <button type="button" class="btn ghost sm" data-conc-ocultar>' + (arquiteturaOculta() ? "Mostrar" : "Ocultar") + " arquitetura</button></p>" +
-(probs.length ? "" : "<p><b>Nenhuma peça reprovada.</b></p>") + (ferro ? "<p data-conc-ferro>" + esc(ferro) + "</p>" : "");
+htmlTopo(r.topoRever) + (probs.length ? "" : "<p><b>Nenhuma peça reprovada.</b></p>") + (ferro ? "<p data-conc-ferro>" + esc(ferro) + "</p>" : "");
 var erros = probs.filter(function (p) { return p.gravidade === "erro"; }), avs = probs.filter(function (p) { return p.gravidade !== "erro"; });
 function bloco(L, tit, grav) { if (!L.length) return ""; var o = { titulo: tit, gravidade: grav, prefixoIndice: grav === "aviso" ? "a" : "e", acoes: function (s) { return s && arr(s.ops).length ? (s.texto || true) : false; } }; return PC ? PC.lista(L, o) : lista(tit, L.map(function (p) { return p.titulo + " — " + p.texto; })); }
 html += bloco(erros, "Reprovadas (" + erros.length + ") — a seção sugerida se aplica com 1 clique", "erro") + bloco(avs, "Fora da NBR 6118:2023 (" + avs.length + ")", "aviso") +
@@ -301074,7 +301100,7 @@ reg["conc-ifc"] = function () { ifc(); return true; };
 reg["conc-criterios"] = function () { criterios(); return true; };
 return true;
 },
-ocultarArquitetura: ocultarArquitetura, arquiteturaOculta: arquiteturaOculta, calcular: calcular, memorial: memorial, limparCores: limparCores, problemasDoCalculo: problemasDoCalculo, aplicarSugestao: aplicarSugestao, ultimoCalculo: function () { return ULTIMO_CALC; }, acoDaPeca: acoDaPeca,
+ocultarArquitetura: ocultarArquitetura, arquiteturaOculta: arquiteturaOculta, calcular: calcular, memorial: memorial, limparCores: limparCores, problemasDoCalculo: problemasDoCalculo, aplicarSugestao: aplicarSugestao, ultimoCalculo: function () { return ULTIMO_CALC; }, avisarTopoAntigo: avisarTopoAntigo, temFerroAntigo: temFerroAntigo, htmlTopo: htmlTopo, acoDaPeca: acoDaPeca,
 sugerir: sugerir, opcoes: opcoes, vistaEstrutura: vistaEstrutura, refazerImagens: refazerImagens, vigiarVista: vigiarVista, registroDaVista: registroDaVista, permitirPilar12: permitirPilar12, definirPilar12: definirPilar12, problemasDosBloqueios: problemasDosBloqueios, aoCorrigirBloqueio: aoCorrigirBloqueio,
 prelancar: prelancar, auditar: auditar, quantitativo: quant, ifc: ifc, criterios: criterios, liberada: liberada,
 detalheArmacaoSvg: detalheArmacaoSvg,
@@ -301668,12 +301694,18 @@ function ancoragensDe(v) {
 var ap = apoiosDeModelo(an), out = [];
 arr(v.tramos).forEach(function (o) {
 ["esq", "dir"].forEach(function (lado) {
-var i = o.apoios && o.apoios[lado]; if (!i || i.tipo !== "extremo" || !i.comGancho || i.comGancho.cabe !== false) return;
+var i = o.apoios && o.apoios[lado]; if (!i || i.tipo !== "extremo") return;
+var falta = faltaAncorar(i); if (!falta) return;
 var m = ap[o.id] && ap[o.id].apoios && ap[o.id].apoios[lado];
-out.push({ barra: o.id, lado: lado, need: i.comGancho.trechoMin.valor + (o.entrada ? o.entrada.cobrimento : 0), pilar: m && m.pilar != null ? String(m.pilar) : null, d: m && m.d });
+out.push({ barra: o.id, lado: lado, need: falta + (o.entrada ? o.entrada.cobrimento : 0), pilar: m && m.pilar != null ? String(m.pilar) : null, d: m && m.d });
 });
 });
 return out;
+}
+function faltaAncorar(i) {
+var x = 0; if (i && i.comGancho && i.comGancho.cabe === false) x = i.comGancho.trechoMin.valor;
+if (i && i.negativa && !i.negativa.cabe) x = Math.max(x, i.negativa.trecho);
+return x;
 }
 function outraFalha(v) {
 return arr(v.tramos).some(function (o) { return !o.ok || arr(o.verificacoes).some(function (x) { return x.valor > 1 + 1e-9 && !/^Ancoragem no apoio/.test(x.nome); }); });
@@ -301701,7 +301733,7 @@ if (!est2) continue;
 var t2 = vigasDe(est2, fck, p12, caa, AN, VG); if (!t2.porPeca) continue;
 var bom = itens.every(function (it) {
 var v2 = t2.porPeca[it.p.id], o2 = v2 && arr(v2.tramos).filter(function (o) { return o.id === it.a.barra; })[0], i2 = o2 && o2.apoios && o2.apoios[it.a.lado];
-return !!i2 && !(i2.comGancho && i2.comGancho.cabe === false);
+return !!i2 && !faltaAncorar(i2);
 });
 Object.keys(base.porPeca).forEach(function (id) { var v1 = base.porPeca[id], v2 = t2.porPeca[id]; if (v1 && v1.atende && !(v2 && v2.atende)) bom = false; });
 if (!bom) continue;
@@ -301748,6 +301780,20 @@ p.aproveitamento = r.aproveitamento; p.estado = r.atende ? "ok" : "falha";
 if (!r.atende) p.motivo = arr(r.avisos)[0] || "reprovada (flexão, cortante, flecha ou fissuração)";
 pecas.push(p);
 }
+function topoRever() {
+var trocadas = [], reprovadas = [];
+caixas.forEach(function (c) {
+if (!c || !c.conc || c.conc.papel !== "viga") return;
+var v = base.porPeca[String(c.id)]; if (!v) return;
+var trocou = false, falta = false, nome = c.marca || v.marca || String(c.id);
+arr(v.tramos).forEach(function (o) {
+if (o.topoTrocado) trocou = true;
+["esq", "dir"].forEach(function (l) { var i = o.apoios && o.apoios[l]; if (i && i.negativa && !i.negativa.cabe) falta = true; });
+});
+if (falta) reprovadas.push(nome); else if (trocou) trocadas.push(nome);
+});
+return { trocadas: trocadas, reprovadas: reprovadas };
+}
 function fechar() {
 var pintura = {}, resumo = { ok: 0, falha: 0, foraNorma: 0, semCalculo: 0, total: pecas.length };
 pecas.forEach(function (p) {
@@ -301756,7 +301802,7 @@ if (COR[p.estado]) pintura["edit:" + p.id] = COR[p.estado];
 });
 arr(dp.pendencias).concat(arr(base.dv && base.dv.pendencias)).forEach(function (x) { if (pendencias.indexOf(x) < 0) pendencias.push(x); });
 var rot = (VG && base.dv && base.dv.rotulo) || (dp && dp.rotulo) || "Cálculo de apoio";
-T.resultado = { ok: true, rotulo: rot, fck: fck, caa: caa, permitirPilar12: p12, pecas: pecas, pintura: pintura, resumo: resumo, avisos: avisos, pendencias: pendencias, memorialPilar12: dp.memorialPilar12 || null,
+T.resultado = { ok: true, topoRever: topoRever(), rotulo: rot, fck: fck, caa: caa, permitirPilar12: p12, pecas: pecas, pintura: pintura, resumo: resumo, avisos: avisos, pendencias: pendencias, memorialPilar12: dp.memorialPilar12 || null,
 gammaZ: arr(an.gammaZ), tempoMs: an.tempoMs,
 assinaturaModelo: assinaturaDe(estado) };
 ocultarMotor(T.resultado, { an: an, dv: base.dv, dp: dp, lajes: lajesMotor });
@@ -302749,6 +302795,28 @@ var mat = material(fck, undefined, {}); if (!mat.ok) return null;
 var phi = phiMm || 10, a = ancoragemNecessaria(phi, mat, 0, 1, { aderencia: "boa", gancho: true }), l = lbApoioExtremo(a.lbNec, phi);
 return { cm: cobrimento(caa, mat.fck, false) * 1 + l.valor, cobrimento: cobrimento(caa, mat.fck, false), trecho: l.valor, phi: phi };
 }
+function ancoragemTopoExtremo(t, h, mat, disponivelCm) {
+var B = t.barras, AsC = t.AsCalc != null ? Math.min(t.AsCalc, B.AsEf) : B.AsEf;
+var a = ancoragemNecessaria(B.phi, mat, AsC, B.AsEf, { aderencia: aderencia(h, h - B.acg, false), gancho: true }), l = lbApoioExtremo(a.lbNec, B.phi);
+return { trecho: l.valor, disponivel: disponivelCm, cabe: l.valor <= disponivelCm + 1e-9, n: B.n, phi: B.phi };
+}
+function candidatoTopo(t, h, mat, disponivelCm, bw, cob, phiT, dmax) {
+function procurar(manter) {
+var lista = [];
+cv("bitolasMm", []).forEach(function (phi) {
+if (phi < 6.3 || phi > t.barras.phi + 1e-9) return;
+var A1 = areaBarra(phi), n0 = Math.max(2, Math.ceil(Math.max(t.AsReq, manter) / A1 - 1e-9)), n;
+for (n = n0; n <= n0 + 4; n++) {
+var B = escolherBarras((n - 0.5) * A1, bw, cob, phiT, dmax, { phiMin: phi, phiMax: phi, nMin: 2 });
+if (!B.ok || B.n !== n || B.camadas.length > 2) continue;
+if (ancoragemTopoExtremo({ barras: B, AsCalc: t.AsCalc }, h, mat, disponivelCm).cabe) { lista.push({ phi: phi, n: n, As: n * A1, camadas: B.camadas.length }); break; }
+}
+});
+lista.sort(function (a, b) { return (a.n > 5) - (b.n > 5) || a.camadas - b.camadas || a.As - b.As || a.n - b.n; });
+return lista[0] || null;
+}
+return procurar(0.98 * num(t.barras.AsEf, 0)) || procurar(0);
+}
 function cobrimento(caa, fck, controleRigoroso) {
 var t = cv("cobrimentoVigaCAAmm", [25, 30, 40, 50]), mn = cv("fckMinimoCAA", [20, 25, 30, 40]), i = Math.max(1, Math.min(4, Math.round(num(caa, 2)))) - 1, c = t[i];
 if (fck > mn[i]) c -= cv("cobrimentoReducaoFckSuperiorMm", 5);
@@ -302871,12 +302939,13 @@ var r = { nome: nome, positivo: positivo, Md: M, passos: [] };
 var optBar = positivo && opc.phiMaxPos ? { phiMax: opc.phiMaxPos, phiMin: 10 } : {};
 if (!(M > 1e-9)) { r.semMomento = true; r.AsReq = 0; r.AsCalc = 0; r.AsMin = 0; return r; }
 var d = h - (cob + phiTmm / 10 + 1.0), dl = cob + phiTmm / 10 + 1.0, it, fl, mn, bar, barL = null;
+var lim = opc.negLim && opc.negLim[nome === "Negativo (apoio esquerdo)" ? "negEsq" : (nome === "Negativo (apoio direito)" ? "negDir" : "")];
 for (it = 0; it < 8; it++) {
 var s = { bw: bw, h: h, d: d, dl: dl, bf: positivo && T ? bf : 0, hf: positivo && T ? hf : 0 };
 fl = flexao(s, M, mat); if (!fl.ok) { r.erro = fl.motivo; r.passos = fl.passos; return r; }
 mn = asMin({ bw: bw, h: h, d: d, dl: dl, bf: bf, hf: hf }, mat, { mesaComprimida: positivo && T });
 var AsReq = Math.max(fl.As, mn.As);
-bar = escolherBarras(AsReq, bw, cob, phiTmm, dmax, optBar);
+bar = lim ? escolherBarras((lim.n - 0.5) * areaBarra(lim.phi), bw, cob, phiTmm, dmax, { phiMin: lim.phi, phiMax: lim.phi, nMin: 2 }) : escolherBarras(AsReq, bw, cob, phiTmm, dmax, optBar);
 if (!bar.ok) { r.erro = bar.motivo; r.passos = fl.passos; return r; }
 var dNovo = h - bar.acg, dlNovo = dl;
 if (fl.dupla) {
@@ -302891,7 +302960,7 @@ if (conv) break;
 var sF = { bw: bw, h: h, d: d, dl: dl, bf: positivo && T ? bf : 0, hf: positivo && T ? hf : 0 };
 fl = flexao(sF, M, mat); mn = asMin({ bw: bw, h: h, d: d, dl: dl, bf: bf, hf: hf }, mat, { mesaComprimida: positivo && T });
 var AsReqF = Math.max(fl.As, mn.As);
-if (bar.AsEf + 1e-9 < AsReqF) { bar = escolherBarras(AsReqF * 1.0001, bw, cob, phiTmm, dmax, optBar); d = h - bar.acg; fl = flexao({ bw: bw, h: h, d: d, dl: dl, bf: sF.bf, hf: sF.hf }, M, mat); AsReqF = Math.max(fl.As, mn.As); }
+if (!lim && bar.AsEf + 1e-9 < AsReqF) { bar = escolherBarras(AsReqF * 1.0001, bw, cob, phiTmm, dmax, optBar); d = h - bar.acg; fl = flexao({ bw: bw, h: h, d: d, dl: dl, bf: sF.bf, hf: sF.hf }, M, mat); AsReqF = Math.max(fl.As, mn.As); }
 var MrdEf = resistente({ bw: bw, h: h, d: d, dl: dl, bf: sF.bf, hf: sF.hf }, bar.AsEf, barL ? barL.AsEf : 0, mat);
 var aMax = asMax(sF, { mesaComprimida: positivo && T }), soma = bar.AsEf + (barL ? barL.AsEf : 0);
 r.flexao = fl; r.asMin = mn; r.AsCalc = fl.As; r.AsMin = mn.As; r.AsReq = AsReqF; r.barras = bar; r.barrasLinha = barL; r.d = d; r.dl = dl; r.passos = fl.passos.concat(mn.passos);
@@ -302929,7 +302998,7 @@ c.estribo = es; return c;
 if (!out.ok) { out.cisalhamento = cis; return out; }
 var maior = Math.max(cis.esq.estribo.phi, cis.meio.estribo.phi, cis.dir.estribo.phi);
 if (maior > phiT + 1e-9 && !opc._refeito) {
-var e2 = JSON.parse(JSON.stringify(e)); e2.phiEstribo = maior; var o2 = dimensionarTramo(e2, { _refeito: true, agregado: opc.agregado, phiMaxPos: opc.phiMaxPos, _semReserva: opc._semReserva }); o2.avisos.unshift("Refeito com estribo φ " + fmt(maior, 1) + " mm (o previsto era " + fmt(phiT, 1) + " mm)."); return o2;
+var e2 = JSON.parse(JSON.stringify(e)); e2.phiEstribo = maior; var o2 = dimensionarTramo(e2, { _refeito: true, agregado: opc.agregado, phiMaxPos: opc.phiMaxPos, _semReserva: opc._semReserva, negLim: opc.negLim, _semReservaNeg: opc._semReservaNeg }); o2.avisos.unshift("Refeito com estribo φ " + fmt(maior, 1) + " mm (o previsto era " + fmt(phiT, 1) + " mm)."); return o2;
 }
 out.cisalhamento = cis;
 out.apoios = {};
@@ -302974,12 +303043,30 @@ if (!info.comGancho || info.comGancho.cabe === false) out.avisos.push("Apoio " +
 (anc.avisos || []).forEach(function (m) { if (out.avisos.indexOf(m) < 0) out.avisos.push(m); });
 out.apoios[lado] = info;
 });
+var topoRuim = [];
+[["esq", "negEsq"], ["dir", "negDir"]].forEach(function (a) {
+var lado = a[0], t = tr[a[1]], ap = (e.apoios && e.apoios[lado]) || {};
+if ((ap.tipo || "extremo") !== "extremo" || ap.larg == null || !t.barras) return;
+var info = out.apoios[lado]; if (!info.tipo) info.tipo = "extremo";
+info.negativa = ancoragemTopoExtremo(t, h, mat, ap.larg * 100 - cob);
+if (!info.negativa.cabe) topoRuim.push({ lado: lado, k: a[1], t: t, disp: info.negativa.disponivel });
+});
+if (topoRuim.length && !opc._semReservaNeg) {
+var lim = {}, comTroca = topoRuim.filter(function (q) { var c = candidatoTopo(q.t, h, mat, q.disp, bw, cob, phiT, dmax); if (c) lim[q.k] = c; return !!c; });
+if (comTroca.length) {
+var oT = dimensionarTramo(e, { agregado: opc.agregado, phiMaxPos: opc.phiMaxPos, _semReserva: opc._semReserva, _refeito: opc._refeito, negLim: lim, _semReservaNeg: true });
+if (oT.ok && comTroca.every(function (q) { var i = oT.apoios[q.lado]; return i && i.negativa && i.negativa.cabe && oT.trechos[q.k].razaoArea <= 1 + 1e-9 && oT.trechos[q.k].razaoFlexao <= 1 + 1e-9; })) {
+oT.avisos.push("Barras de cima no apoio da ponta trocadas para " + comTroca.map(function (q) { return lim[q.k].n + " φ " + fmt(lim[q.k].phi, 1) + " (apoio " + q.lado + ")"; }).join(" e ") + " para ancorar dentro do apoio.");
+oT.topoTrocado = true; return oT;
+}
+}
+}
 if (!opc._semReserva) {
 var falhaApo = ["esq", "dir"].some(function (k) { var i = out.apoios[k]; return i && i.tipo === "extremo" && i.comGancho && i.comGancho.cabe === false; });
 if (falhaApo && tr.positivo.barras) {
 var cands = cv("bitolasMm", []).filter(function (p) { return p >= 10 && p < tr.positivo.barras.phi - 1e-9; }).sort(function (a, b) { return b - a; }), ci;
 for (ci = 0; ci < cands.length; ci++) {
-var oR = dimensionarTramo(e, { _semReserva: true, agregado: opc.agregado, phiMaxPos: cands[ci], _refeito: opc._refeito });
+var oR = dimensionarTramo(e, { _semReserva: true, agregado: opc.agregado, phiMaxPos: cands[ci], _refeito: opc._refeito, negLim: opc.negLim, _semReservaNeg: opc._semReservaNeg });
 if (oR.ok && oR.atende) { oR.avisos.unshift("Ancoragem no apoio extremo: bitola do vão reduzida para φ " + fmt(cands[ci], 1) + " mm (mais barras, mesma área) — com φ " + fmt(tr.positivo.barras.phi, 1) + " mm o trecho com gancho não cabia no apoio (18.3.2.4.1)."); oR.bitolaReduzidaPara = cands[ci]; return oR; }
 }
 }
@@ -303004,6 +303091,11 @@ var info = out.apoios[k];
 if (info && info.posFalhou) V.push({ nome: "Armadura do momento positivo no apoio " + k + " (flexão não fechou, 18.3.2.4-a)", valor: 99 });
 if (info && info.As && info.AsEf > 0) V.push({ nome: "Armadura no apoio " + k + " (As,apoio/As,ef)", valor: info.As.As / info.AsEf });
 if (info && info.comGancho && info.comGancho.cabe === false) V.push({ nome: "Ancoragem no apoio " + k + " (trecho com gancho/disponível)", valor: info.comGancho.trechoMin.valor / info.disponivel });
+var n = info && info.negativa;
+if (n) {
+if (!n.cabe) V.push({ nome: "Ancoragem no apoio " + k + ", barras de cima (necessária/disponível)", valor: n.trecho / Math.max(1e-6, n.disponivel) });
+if (!n.cabe) out.avisos.unshift("Apoio " + k + ": as barras de cima (" + n.n + " φ " + fmt(n.phi, 1) + ") precisam de " + fmt(r2(n.trecho), 1) + " cm dentro do apoio, da face, já com gancho, e há só " + fmt(r2(Math.max(0, n.disponivel)), 1) + " cm. Aumente o pilar ao longo da viga para " + Math.ceil(n.trecho + cob - 1e-9) + " cm: mais barras ou barra mais fina (até 4 a mais) também não resolveu — NÃO ATENDE (18.3.2.4-d).");
+}
 });
 ["positivo", "negEsq", "negDir"].forEach(function (k) { var t = tr[k]; if (!t.semMomento) { V.push({ nome: "Flexão — " + t.nome + " (Md/MRd)", valor: t.razaoFlexao }); V.push({ nome: "Flexão — " + t.nome + " (As,nec/As,ef)", valor: t.razaoArea }); } });
 ["esq", "meio", "dir"].forEach(function (k) { V.push({ nome: "Cortante — " + k + " (VSd/VRd2)", valor: cis[k].Vsd / cis[k].VRd2 }); V.push({ nome: "Estribos — " + k + " (Asw/s nec / ef)", valor: cis[k].AswS / cis[k].estribo.AswSEf }); });
@@ -303059,7 +303151,7 @@ return { ok: true, rotulo: (D() && D().rotulo) || "", vigas: vigas, aproveitamen
 var ConcViga = {
 material: material, propsBruta: propsBruta, larguraColaborante: larguraColaborante, flexao: flexao, resistente: resistente, asMin: asMin, asMax: asMax, pele: pele,
 cisalhamento: cisalhamento, escolherEstribo: escolherEstribo, decalagem: decalagem, apoio: apoio, aderencia: aderencia, ancoragemBasica: ancoragemBasica,
-ancoragemNecessaria: ancoragemNecessaria, lbApoioExtremo: lbApoioExtremo, apoioMinimoExtremo: apoioMinimoExtremo, cobrimento: cobrimento, espacamentos: espacamentos, escolherBarras: escolherBarras,
+ancoragemNecessaria: ancoragemNecessaria, lbApoioExtremo: lbApoioExtremo, ancoragemTopoExtremo: ancoragemTopoExtremo, apoioMinimoExtremo: apoioMinimoExtremo, cobrimento: cobrimento, espacamentos: espacamentos, escolherBarras: escolherBarras,
 estadioII: estadioII, xiTempo: xiTempo, flecha: flecha, abertura: abertura, areaEnvolvimento: areaEnvolvimento, fissuracao: fissuracao,
 dimensionarTramo: dimensionarTramo, dimensionarViga: dimensionarViga, dimensionarDeAnalise: dimensionarDeAnalise
 };
@@ -305550,7 +305642,7 @@ cortes = cobrir(vv, grp, MRdN, phi, lbN, true);
 } else avisos.push("Sem o diagrama de momentos: barras negativas do apoio " + lado + " levadas ao meio do vão (L/2).");
 var fora = interm ? 0 : (lg != null ? lg / 2 - cob : 10), gl = interm ? 0 : Math.min(cv("ganchoNegativaExtremoPhi", 35) * phi / 10, h - 2 * cob);
 if (!interm && lg != null) {
-var AsC = n.AsCalc != null ? Math.min(n.AsCalc, Bn.AsEf) : Bn.AsEf, aN = V.ancoragemNecessaria(phi, mat, AsC, Bn.AsEf, { aderencia: V.aderencia(h, h - Bn.acg, false), gancho: true }), tN = V.lbApoioExtremo(aN.lbNec, phi);
+var tN = { valor: V.ancoragemTopoExtremo(n, h, mat, lg - cob).trecho };
 passo(R, "an." + lado, "Ancoragem da negativa no apoio extremo " + lado, tN.valor, "cm", "max(ℓb,nec com gancho; r + 5,5φ; 6 cm) ≤ " + fmt(r2(lg - cob), 1) + " cm (largura − c, desde a face)", "NBR 6118:2023/Em1:2026 18.3.2.4-d e 18.3.2.4.1");
 if (tN.valor > lg - cob + 1e-9) avisos.push("Apoio " + lado + ": a negativa precisa de " + fmt(r2(tN.valor), 1) + " cm desde a face e o apoio só tem " + fmt(r2(lg - cob), 1) + " cm — NÃO ATENDE (18.3.2.4-d): alargue o apoio ou reduza φ.");
 }
@@ -309316,14 +309408,15 @@ function pertoDaPonta(x, ap, A, a) { return folgaPonta(x, ap, A) < a - 1e-9; }
 function puncaoNaPonta(CPx, q, a, d, c, Fd, sigD, Md) {
 var gb = { forma: "ret", posicao: "borda", c1: q.ap, c2: q.bp }, ub = CPx.contorno(gb, a, d).u, u = ub + 2 * c;
 var area = q.ap * q.bp + 2 * a * q.ap + a * q.bp + Math.PI * a * a / 2 + c * (2 * a + q.bp), F = Math.max(0, Fd - sigD * area);
-return { tau: CPx.tensao(gb, a, d, F, Md, 0).tau - F / (ub * d) + F / (u * d), u: u, F: F };
+var tau = F / (u * d);
+CPx.contorno(gb, a, d).termos[0].forEach(function (t) { tau += t.K * Math.abs(Md[t.eixo === "1" ? 0 : 1]) / (t.Wp * d); });
+return { tau: tau, u: u, F: F };
 }
 function associadaARever(q) {
-var c1 = q.x1 - q.ap1 / 2, c2 = q.A - q.x2 - q.ap2 / 2, cL = Math.max(c1, c2), cT = (q.B - Math.min(q.bp1, q.bp2)) / 2, d = q.h - num(q.cob, 4) - 1;
-if (!(d > 0) || (q.h >= 2 * cL / 3 - 0.1 && q.h >= 2 * cT / 3 - 0.1)) return false;
-return pertoDaPonta(q.x1, q.ap1, q.A, Math.min(2 * d, (q.B - q.bp1) / 2)) || pertoDaPonta(q.x2, q.ap2, q.A, Math.min(2 * d, (q.B - q.bp2) / 2));
+var c1 = q.x1 - q.ap1 / 2, c2 = q.A - q.x2 - q.ap2 / 2, cL = Math.max(c1, c2), cT = (q.B - Math.min(q.bp1, q.bp2)) / 2;
+return q.h > 0 && !(q.h >= 2 * cL / 3 - 0.1 && q.h >= 2 * cT / 3 - 0.1);
 }
-var CONFERENCIA = 2;
+var CONFERENCIA = 3;
 function associada(e) {
 var N = NC(), p1 = e.p1 || {}, p2 = e.p2 || {}, solo = e.solo || {}, mat = e.mat || {}, geo = e.geo || {}, opc = e.opc || {};
 var ap1 = num(p1.ap, 0), bp1 = num(p1.bp, 0), N1 = num(p1.N, 0), ap2 = num(p2.ap, 0), bp2 = num(p2.bp, 0), N2 = num(p2.N, 0);
@@ -309399,16 +309492,24 @@ var CPx = dep("ConcPuncao", "./concpuncao.js"), g = { forma: "ret", posicao: q.b
 var tau0 = CPx.tensao(g, 0, d, gf * q.N, Md, 0).tau;
 res.ver("Compressão diagonal no " + q.n + " (contorno C)", tau0 * 10, tauRd2(m, fck) * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.1" });
 if (rigida) return;
-var a = Math.min(2 * d, (B - q.bp) / 2), u, FSd, area;
-if (!(a > 0)) return;
+var xp = q.n === "P1" ? x1 : x2, press = function (x) { return (p0 + k * x) / B; };
+var aMax = Math.min(2 * d, (B - q.bp) / 2), NA = 40, ia, pior = null;
+if (!(aMax > 0)) return;
+var ke = Math.min(2, 1 + Math.sqrt(20 / d)), kRd = 0.13 * ke * Math.pow(100 * q.rho * fck, 1 / 3) / 10;
+for (ia = 1; ia <= NA; ia++) {
+var a = aMax * ia / NA, u, FSd, naPonta = false;
+var sigD = Math.max(0, Math.min(press(Math.max(0, xp - q.ap / 2 - a)), press(Math.min(A, xp + q.ap / 2 + a))));
 if (q.borda != null) { u = CPx.contorno(g, a, d).u; FSd = gf * q.N; }
-else { u = 2 * (q.ap + q.bp) + 2 * Math.PI * a; area = q.ap * q.bp + 2 * (q.ap + q.bp) * a + Math.PI * a * a; FSd = Math.max(0, gf * q.N - R / (A * B) * Math.min(area, A * B)); }
-var tau = CPx.tensao(g, a, d, FSd, Md, 0).tau, naPonta = false;
-if (q.borda == null && pertoDaPonta(q.n === "P1" ? x1 : x2, q.ap, A, a)) {
-var pt = puncaoNaPonta(CPx, q, a, d, folgaPonta(q.n === "P1" ? x1 : x2, q.ap, A), gf * q.N, R / (A * B), Md);
+else { u = 2 * (q.ap + q.bp) + 2 * Math.PI * a; FSd = Math.max(0, gf * q.N - sigD * Math.min(q.ap * q.bp + 2 * (q.ap + q.bp) * a + Math.PI * a * a, A * B)); }
+var tau = CPx.tensao(g, a, d, FSd, Md, 0).tau;
+if (q.borda == null && pertoDaPonta(xp, q.ap, A, a)) {
+var pt = puncaoNaPonta(CPx, q, a, d, folgaPonta(xp, q.ap, A), gf * q.N, sigD, Md);
 if (pt.tau > tau) { tau = pt.tau; u = pt.u; naPonta = true; }
 }
-var ke = Math.min(2, 1 + Math.sqrt(20 / d)), tRd = Math.min(0.13 * ke * Math.pow(100 * q.rho * fck, 1 / 3) / 10 * (2 * d / a), fcd2);
+var tRd = Math.min(kRd * (2 * d / a), 0.5 * fcd2);
+if (!pior || tau / tRd > pior.tau / pior.tRd) pior = { a: a, u: u, tau: tau, tRd: tRd, naPonta: naPonta };
+}
+a = pior.a; u = pior.u; tau = pior.tau; tRd = pior.tRd; naPonta = pior.naPonta;
 q.a = a; q.u = u; q.tau = tau * 10; q.tauRd1 = tRd * 10;
 res.ver("Punção no " + q.n + " (contorno C', a* = " + fmt(a, 1) + " cm)", tau * 10, tRd * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.2", obs: (naPonta ? "o contorno passa da ponta da sapata: contado só o que cabe nela; " : "") + "sem armadura de punção: se reprovar, aumentar h" });
 });
@@ -309649,7 +309750,7 @@ t.pendencias.forEach(function (a) { res.pendencia(pre + a); });
 var det = null;
 if (dv.ok) {
 det = CD().detalharViga(dv.tramos, diags, { elemento: "Baldrame" });
-det.tramos.concat([det]).forEach(function (p) { (p.avisos || []).forEach(function (a) { if (res.avisos.indexOf(a) < 0) res.aviso(a); }); });
+det.tramos.concat([det]).forEach(function (p) { (p.avisos || []).forEach(function (a) { res.aviso(a); }); });
 }
 var geo = { vaos: L, bw: bw, h: h, apoio: ap, parede: par.espessura ? { e: Number(par.espessura) + 2 * num(par.revest, 1), h: num(par.altura, 0) * 100 } : null };
 var pecas = det ? det3d(geo, dv.tramos, det) : [];
@@ -312247,7 +312348,7 @@ var st = estado(), l = st ? dep("FundPonte", "./fundponte.js").associadasARever(
 if (!l.length) return "";
 return "<b>" + (l.length === 1 ? "Recalcule esta sapata associada:" : "Recalcule estas " + l.length + " sapatas associadas:") + "</b> " +
 l.map(function (s) { return "pilares " + esc(s.p1) + " e " + esc(s.p2) + " (" + s.A + " × " + s.B + " × " + s.h + " cm)"; }).join("; ") +
-". O cálculo antigo podia aprovar por engano a punção (o pilar furar a sapata) quando ele fica perto da ponta. Selecione os dois pilares no 3D, use a seleção, informe as cargas, calcule e leve de novo ao modelo: o aviso sai.";
+". O cálculo antigo podia aprovar por engano a punção (o pilar furar a sapata) em sapata de altura baixa. Selecione os dois pilares no 3D, use a seleção, informe as cargas, calcule e leve de novo ao modelo: o aviso sai.";
 }
 function aplicarCorrida(r, vals) {
 var B = global.BIM, st = estado(), P = dep("FundPonte", "./fundponte.js"), fck = num(vals && vals.fck, 25);

@@ -254,7 +254,7 @@
     if (res.status !== "vermelho") ops.forEach(function (o) { if (o && o.op === "fundacao" && o.id === id && FC) o.conferencia = FC.CONFERENCIA; });
     return fim(ops);
   }
-  /* sapatas associadas já no modelo que podem ter passado na punção sem poder (calculadas da 1.2.637 à 1.2.652) */
+  /* sapatas associadas já no modelo que podem ter passado na punção sem poder (carimbo menor que o atual: calculadas desde a 1.2.637) */
   function associadasARever(estado) {
     var FC = dep("FundCorrida", "./fundcorrida.js"), ps = pilaresDoModelo(estado), out = [];
     arr(estado && estado.fundacoes).forEach(function (f) {
