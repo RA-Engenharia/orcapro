@@ -3011,6 +3011,7 @@
       if (!min) return;
       this._pnAutoId = setInterval(function () {
         if (typeof document === "undefined" || !document.querySelector("#main .pn") || document.hidden || document.getElementById("modal-bg")) return;
+        if (typeof App !== "undefined" && App._relOcupado && App._relOcupado()) return;   /* digitando um filtro: fica para a próxima */
         self.painelAtualizar(true);
       }, min * 60000);
       if (this._pnAutoId && this._pnAutoId.unref) this._pnAutoId.unref();
@@ -35111,7 +35112,7 @@
       Relatos.meus(this._relatoDeps()).then(function (r) {
         self._relatosBuscando = false;
         self._relatosMeus = r;
-        App.render();
+        App.renderFundo();
       });
     },
 
@@ -35204,7 +35205,7 @@
         self._relatosFila = r;
         /* so redesenha se ha o que mostrar: numa instalacao de cliente esta
            resposta chega 401 e um App.render() aqui seria redesenho a toa */
-        if (r && r.ok) App.render();
+        if (r && r.ok) App.renderFundo();
       });
     },
 
@@ -35394,10 +35395,10 @@
         self._entradaUltimo = r;
         if (r.criados) {
           UI.toast(r.criados + " diário(s) do WhatsApp viraram rascunho.", "ok");
-          App.render();
+          App.renderFundo();
         } else if (manual) {
           UI.toast(r.erro ? "Não consegui falar com o servidor agora." : "Nenhum diário novo no WhatsApp.", r.erro ? "erro" : "ok");
-          App.render();
+          App.renderFundo();
         }
       });
     },
@@ -36086,7 +36087,7 @@
          parâmetro) e o catálogo é embutido em js/epi.js — o pacote de update
          não leva data/. */
       if (typeof Epi !== "undefined" && !Epi.carregado && !Epi.carregando) {
-        Epi.carregar().then(function () { self._epiSyncProprios(); if (typeof App !== "undefined" && App.view === "epi") App.render(); })["catch"](function () {});
+        Epi.carregar().then(function () { self._epiSyncProprios(); if (typeof App !== "undefined" && App.view === "epi") App.renderFundo(); })["catch"](function () {});
       }
       /* fora da guarda de carregamento: o carregado===true sai cedo e os
          próprios precisam ser reaplicados em todo render mesmo assim. */
@@ -40757,7 +40758,7 @@
              redesenha a tela ANTES de abrir, senão o aviso diz "9 de 9" com a
              tela ainda mostrando "8 de 9" e o botão Novo */
           var c2 = cotaUsuarios();
-          if (eq && (c2.usadas !== c.usadas || c2.max !== c.max)) { try { App.render(); } catch (eR) {} }
+          if (eq && (c2.usadas !== c.usadas || c2.max !== c.max)) { try { App.renderFundo(); } catch (eR) {} }
           self.formUsuario(null);
         });
         return;

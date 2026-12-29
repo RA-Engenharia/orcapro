@@ -1818,7 +1818,7 @@
       if (antiga) { try { Fotos.apagarSemDono([antiga]); } catch (e) {} }
       _plantaRef = ""; _plantaSrc = "";
       UI.toast("Planta anexada. Agora escolha a estação e clique na planta para pôr o pino.", "ok");
-      App.render();
+      (App.renderFundo || App.render).call(App);
     })["catch"](function (e) {
       UI.toast("Não consegui guardar a planta: " + ((e && e.message) || e), "erro");
     });
@@ -2057,7 +2057,7 @@
         } else {
           UI.toast("Foto anexada (" + w + "x" + h + ").", "ok");
         }
-        App.render();
+        (App.renderFundo || App.render).call(App);
       });
     });
   }
@@ -4448,7 +4448,7 @@
         if (!salvarTour(atual)) return;
         if (antiga) { try { if (Fotos.apagar) Fotos.apagar([antiga]); } catch (e) {} }
         UI.toast("Retrato do projeto guardado.", "ok");
-        App.render();
+        (App.renderFundo || App.render).call(App);
       });
     },
 

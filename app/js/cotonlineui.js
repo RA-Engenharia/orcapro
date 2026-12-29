@@ -1950,7 +1950,7 @@
         : "publicação encontrada no servidor");
       if (!_salvar(cot)) { _toast("Encontrei a publicação no servidor, mas não consegui gravar aqui.", "erro"); return; }
       UI.fecharModal();
-      if (typeof App !== "undefined" && App.render) { try { App.render(); } catch (eA) {} }
+      if (typeof App !== "undefined" && App.render) { try { (App.renderFundo || App.render).call(App); } catch (eA) {} }
       /* ⚠ NÃO SE ABRE O MODAL DE LINKS DE UMA PUBLICAÇÃO ENCERRADA: os links
          respondem 410 e mandar o engenheiro reenviá-los seria a promessa vazia
          de sempre. O que resta é o Mapa — que, com `encerradaEm` gravado,

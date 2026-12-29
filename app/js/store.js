@@ -1472,7 +1472,7 @@
              principal cada um viraria `Nuvem.push` da entidade inteira, sem
              merge, por cima do que outro aparelho tenha mandado. A
              sincronização seguinte (que mescla) cuida da nuvem. */
-          try { if (global.App && typeof global.App.render === "function") global.App.render(); } catch (eR) {}
+          try { var A = global.App, rf = A && (A.renderFundo || A.render); if (typeof rf === "function") rf.call(A); } catch (eR) {}
           try { if (global.UI && global.UI.toast && _d.ok === true) global.UI.toast("Os dados deste aparelho terminaram de carregar.", "ok"); } catch (eT) {}
         });
       });

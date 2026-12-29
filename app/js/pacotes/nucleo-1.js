@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.663",
+versao: "1.2.664",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -2151,7 +2151,7 @@ redesenhar: function () {
 this._memo = null;
 try { if (global.Modela) { global.Modela._memo = null; global.Modela._memoBase = null; } } catch (e) {}
 this._avisarMudanca();
-try { if (global.App && App.render && App.tela !== "login") App.render(); } catch (e2) {}
+try { if (global.App && App.render && App.tela !== "login") (App.renderFundo || App.render).call(App); } catch (e2) {}
 },
 _ligado: false,
 ligar: function () {
@@ -3627,7 +3627,7 @@ var r = _resumo(); r.atrasou = true; res(r);
 _prime().then(function () {
 try { if (typeof setTimeout === "function") { var tM = setTimeout(function () { _moverGrandes()["catch"](function () {}); }, 1500); if (tM && tM.unref) tM.unref(); } } catch (eM) {}
 if (!feito) { feito = true; if (t && typeof clearTimeout === "function") clearTimeout(t); res(_resumo()); return; }
-try { if (global.App && typeof global.App.render === "function") global.App.render(); } catch (eR) {}
+try { var A = global.App, rf = A && (A.renderFundo || A.render); if (typeof rf === "function") rf.call(A); } catch (eR) {}
 try { if (global.UI && global.UI.toast && _d.ok === true) global.UI.toast("Os dados deste aparelho terminaram de carregar.", "ok"); } catch (eT) {}
 });
 });
@@ -10956,7 +10956,7 @@ var fim = function (tom, texto) {
 st.ocupado[cat] = false; st.recado = { tom: tom, texto: texto };
 if (document.getElementById("obs-corpo")) self._pintarBases();
 toast(texto, tom === "erro" ? "erro" : "ok");
-if (tom !== "erro" && app.render && app.tela === "editor") { try { app.render(); } catch (eR) {} }
+if (tom !== "erro" && app.render && app.tela === "editor") { try { (app.renderFundo || app.render).call(app); } catch (eR) {} }
 };
 var nome = (item.catId === "SINAPI_DES" ? "SINAPI desonerada" : (linha.titulo || item.catId)) + (item.uf ? " " + item.uf : "");
 if (atualizar && item.catId === "SINAPI" && global.Atualizacao && Atualizacao.statusServidor) {
@@ -17533,7 +17533,7 @@ UI.toast("Não deu para carregar a base de " + ufPedida + (precisaComp ? " · " 
 ". O orçamento continua em " + (vivo.uf || "—") + " · " + (vivo.competenciaSinapi || "—") +
 " — troque em " + (typeof Icones !== "undefined" ? Icones.get("tabela", 15) : "") + " Tabelas quando quiser.", "erro");
 }
-if (app.tela === "editor") app.render();
+if (app.tela === "editor") (app.renderFundo || app.render).call(app);
 });
 }
 }
@@ -21534,7 +21534,7 @@ if (!stE || (stE.falhou && Date.now() - stE.quando > 60000)) {
 UI._anaEmbSt[fE] = { quando: Date.now() };
 AnaliticoBases.carregar(fE).then(function () {
 delete UI._anaEmbSt[fE];
-try { if (typeof App !== "undefined" && App.render) App.render(); } catch (eR) {}
+try { if (typeof App !== "undefined" && App.render) (App.renderFundo || App.render).call(App); } catch (eR) {}
 }, function () { UI._anaEmbSt[fE] = { falhou: true, quando: Date.now() }; });
 }
 if (!UI._anaEmbSt[fE] || !UI._anaEmbSt[fE].falhou) return '<p class="muted" style="margin:6px 4px;font-size:12px">Abrindo a composição na base ' + Util.esc(fE) + '…</p>';
@@ -21691,7 +21691,7 @@ var pendEst = R.basesEstaduaisPendentes ? R.basesEstaduaisPendentes(linhas) : []
 if (pendEst.length) {
 var orcId = orc.id;
 App._anaBasesGarantir(pendEst, function () {
-if (App.orcAtual && App.orcAtual.id === orcId && document.getElementById("ins-busca")) App.render();
+if (App.orcAtual && App.orcAtual.id === orcId && document.getElementById("ins-busca")) (App.renderFundo || App.render).call(App);
 });
 R = App._insumosOrcResolver();
 }

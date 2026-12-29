@@ -308,7 +308,7 @@
         st.ocupado[cat] = false; st.recado = { tom: tom, texto: texto };
         if (document.getElementById("obs-corpo")) self._pintarBases();
         toast(texto, tom === "erro" ? "erro" : "ok");
-        if (tom !== "erro" && app.render && app.tela === "editor") { try { app.render(); } catch (eR) {} }
+        if (tom !== "erro" && app.render && app.tela === "editor") { try { (app.renderFundo || app.render).call(app); } catch (eR) {} }
       };
       var nome = (item.catId === "SINAPI_DES" ? "SINAPI desonerada" : (linha.titulo || item.catId)) + (item.uf ? " " + item.uf : "");
       /* 29/11/2026 (Rogério, Cataguases): "Atualizar" da SINAPI não desonerada ficava na 06/2026 com o servidor já na 10/2026 — sem mês

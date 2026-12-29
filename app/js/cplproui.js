@@ -1309,7 +1309,7 @@
       F.registrar(q, "acervo:adicionar", arr(atual.documentos).length + " arquivo(s)", q.documentos.length + " arquivo(s) (+" + nNovos + ")", quemAtual(papel), agoraLocal());
       if (salvarProc(q)) {
         toast(nNovos + " arquivo(s) novo(s) no acervo" + (novos.length - nNovos ? " (" + (novos.length - nNovos) + " já estavam)" : "") + "." + (grandes.length ? " " + grandes.length + " ficou(aram) só como registro com SHA-256 (maior que 60 MB ou sem armazenamento neste navegador)." : ""), "ok");
-        App.render();
+        (App.renderFundo || App.render).call(App);
       }
     }, function (e) { toast("Não consegui ler os arquivos: " + (e && e.message ? e.message : e), "erro"); if (st) st.textContent = ""; });
   }
@@ -1527,7 +1527,7 @@
         else if (plano) avisosExtra.push("Seu perfil não edita orçamento e quantitativos: a planilha foi lida, mas o orçamento não foi criado.");
         var r = Pr.aplicar(atual, an, { agora: agoraLocal(), permitidos: permitidos, orcInfo: oi, obraInfo: prep.obraInfo, baseCtx: prep.baseCtx, padroes: true, orgao: orgaoCad(), processos: listaProc() });
         G._cplMontando = false;
-        if (!r.mudou) { toast("Nada novo: o processo já estava montado com esta pasta (rodar de novo não duplica nada).", "info"); App.render(); avisoDeBases(prep, function () { montarDaPasta(files, opcoes); }); return r; }
+        if (!r.mudou) { toast("Nada novo: o processo já estava montado com esta pasta (rodar de novo não duplica nada).", "info"); (App.renderFundo || App.render).call(App); avisoDeBases(prep, function () { montarDaPasta(files, opcoes); }); return r; }
         var q = r.p;
         avisosExtra.forEach(function (a) { q.preparo.resumo.avisos.push(a); });
         F.registrar(q, "preparo:pasta", lido.ents.length + " arquivo(s) na pasta", "o sistema preencheu " + q.preparo.resumo.preencheu + " campo(s) em " + q.preparo.resumo.passosTocados + " passo(s)", quemAtual(papel), agoraLocal());
@@ -1628,7 +1628,7 @@
             var reg = { id: tipo, tipo: tipo, nome: file.name, sha: sha, bytes: bytes.length, campos: a.campos, desconhecidos: a.desconhecidos, importadoEm: hoje(), importadoPor: nomeAtual(), atualizadoEm: agoraLocal() };
             if (!Store.salvar(eid(), ENT_MOD, reg)) { toast("Não consegui gravar a ficha do modelo.", "erro"); return; }
             toast("Modelo de «" + T.TIPOS[tipo].nome + "» importado: " + a.campos.length + " campo(s) reconhecido(s)." + (a.desconhecidos.length ? " Atenção: " + a.desconhecidos.length + " campo(s) que o sistema não conhece (" + a.desconhecidos.join(", ") + ") sairão como [CAMPO DESCONHECIDO]." : ""), a.desconhecidos.length ? "aviso" : "ok");
-            App.render();
+            (App.renderFundo || App.render).call(App);
           }, function () { toast("Não consegui guardar o arquivo neste aparelho.", "erro"); });
         });
       });
@@ -2421,11 +2421,11 @@
         var atual = procAtual(); if (!atual) return;
         try {
           var q = H.registrarAnalise(atual, papeis(), { cnpj: f.cnpj, razaoSocial: f.razao, dataSessao: f.sessao || H.dataSessaoDoProcesso(atual), ficha: ficha, resposta: resposta }, quemAtual(papel), agoraLocal());
-          if (salvarProc(q)) { habArquivos = []; G._cplHabRepar = false; toast("Análise recebida: " + resposta.resultados.length + " exigência(s). Nenhuma foi decidida — a decisão é sua.", "ok"); App.render(); }
+          if (salvarProc(q)) { habArquivos = []; G._cplHabRepar = false; toast("Análise recebida: " + resposta.resultados.length + " exigência(s). Nenhuma foi decidida — a decisão é sua.", "ok"); (App.renderFundo || App.render).call(App); }
         } catch (e2) { toast(e2.message || String(e2), "erro"); }
       }, function (e) {
         habOcupado = false;
-        if (e && e.reparear) { G._cplHabRepar = true; App.render(); }
+        if (e && e.reparear) { G._cplHabRepar = true; (App.renderFundo || App.render).call(App); }
         var st2 = document.getElementById("cpl-hab-status"); if (st2) st2.textContent = "";
         toast(msgErroHab(e), "erro");
       });

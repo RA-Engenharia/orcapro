@@ -852,7 +852,7 @@
       this._memo = null;
       try { if (global.Modela) { global.Modela._memo = null; global.Modela._memoBase = null; } } catch (e) {}
       this._avisarMudanca();
-      try { if (global.App && App.render && App.tela !== "login") App.render(); } catch (e2) {}
+      try { if (global.App && App.render && App.tela !== "login") (App.renderFundo || App.render).call(App); } catch (e2) {}
     },
 
     _ligado: false,

@@ -222,7 +222,7 @@
       if (varreduraAgendada) cargaBase.then(null, function () { try { Atualizacao._varrFim(); } catch (eFm) {} });
       cargaBase.then(function (n) {
         console.log("[SINAPI] " + n + " itens (" + Sinapi.competencia + "/" + Sinapi.uf + ")");
-        if (self.tela === "lista") self.render(); // atualiza o banner com o total real
+        if (self.tela === "lista") self.renderFundo(); // atualiza o banner com o total real
         // v1.1.122 — checagem automática das BASES no servidor OrçaPRO (1×/dia,
         // silenciosa): saiu SINAPI nova → baixa e aplica sozinha, só informa depois.
         // (O check antigo via ERP local ficou obsoleto: o servidor cobre a frota toda.)
@@ -369,7 +369,7 @@
       try {
         if (typeof Licenca !== "undefined") {
           if (Licenca.status().trial) Licenca.registrarTeste(function (dTeste, mudouTeste) { try { self._aposVeredito(dTeste, mudouTeste); } catch (eVd) {} });
-          else Licenca.revalidar(function (r) { if (r && r.bloqueado) { try { self.render(); UI.toast("Licença: " + (r.erro || "ativada em outra máquina."), "erro"); } catch (e) {} } else if (r && (r.mudouEquipe || r.mudouRenovacao)) { try { self.render(); } catch (e2) {} } });
+          else Licenca.revalidar(function (r) { if (r && r.bloqueado) { try { self.render(); UI.toast("Licença: " + (r.erro || "ativada em outra máquina."), "erro"); } catch (e) {} } else if (r && (r.mudouEquipe || r.mudouRenovacao)) { try { self.renderFundo(); } catch (e2) {} } });
         }
       } catch (e) {}
       /* aviso de parcela vencida (js/cobranca.js): pergunta ao servidor ao abrir
@@ -415,7 +415,7 @@
         window.addEventListener("hashchange", function () { try { self._janelaHash(); } catch (eH) {} });
       }
       this.render();
-      setTimeout(function () { try { self.render(); } catch (eR) {} }, 400);
+      setTimeout(function () { try { self.renderFundo(); } catch (eR) {} }, 400);
     },
 
     /* A JANELA DO 3D DA SIMULAÇÃO 4D (js/janelas.js `abrirBim3d`): só o
@@ -882,6 +882,8 @@
 
     // ---------- Render dispatcher ----------
     render: function () {
+      /* a janela perdeu o foco com a pessoa no meio de um campo (ver `_relerOuvir`): espera ela voltar e sair dele */
+      if (this._relJanelaFora && this._relOcupado()) { this._relerDeverRender(true); return; }
       /* contador de renders: o CronoExecUI.preparar reaproveita o cálculo do
          cronograma DENTRO do mesmo render e o refaz no seguinte (algo mudou) */
       this._rtok = (this._rtok || 0) + 1;
@@ -1157,7 +1159,7 @@
         if (!this._estados && !this._carregandoEstadosLista && this._carregarEstados) {
           this._carregandoEstadosLista = true;
           var selfL = this;
-          this._carregarEstados().then(function () { selfL.render(); }, function () {});
+          this._carregarEstados().then(function () { selfL.renderFundo(); }, function () {});
         }
         var baseInfo = { competencia: r.competencia, uf: r.uf, total: r.total,
           personalizada: Store.temBaseSinapi(Auth.empresaId()), ufs: _ufs };
@@ -2279,6 +2281,33 @@
           }
         }, 0);
       });
+      /* ⚠ TROCAR DE JANELA NO MEIO DA DIGITAÇÃO. O Chrome dispara o `change` do campo quando a JANELA perde o foco, com
+         o cursor ainda no campo. Roteiro medido (29/12/2026): digitar 23, ir ao PDF conferir, voltar e digitar o 4. O
+         `change` gravava 23 e o redesenho dele levava o campo; o 4 caía no vazio e o orçamento ficava com 23. O que
+         foi digitado continua sendo gravado (quem fecha a janela por fora não perde); só o redesenho espera (ver o
+         começo do `render`). A marca vale para os redesenhos deste `change`, na mesma tarefa. */
+      window.addEventListener("change", function (ev) {
+        try {
+          if (!ev || !ev.target || ev.target !== document.activeElement || !document.hasFocus || document.hasFocus()) return;
+          self._relJanelaFora = true;
+          setTimeout(function () { self._relJanelaFora = false; }, 0);
+        } catch (e) {}
+      }, true);
+      /* ⚠ DEDO OU MOUSE APERTADO TAMBÉM SEGURA (ver `_relPonteiro`). Roteiro medido (29/12/2026): a pessoa estava num
+         campo com um redesenho devendo, sem ter editado nada, e clicou numa aba. O mousedown tira o foco do campo, o
+         redesenho saía ali, ANTES do mouseup, e o clique caía num botão que não existia mais: "cliquei e não foi".
+         Os 50 ms deixam o clique (que no toque vem depois do pointerup) chegar primeiro. */
+      document.addEventListener("pointerdown", function (ev) { if (!ev || !ev.button) self._relPonteiroEm = Date.now(); }, true);
+      var soltou = function () {
+        var t0 = self._relPonteiroEm; if (!t0) return;
+        setTimeout(function () {
+          if (self._relPonteiroEm !== t0) return;   // já apertou de novo (clique duplo): o próximo soltar cuida
+          self._relPonteiroEm = 0;
+          if (self._relerPendente || self._relerRenderPendente) { try { self._relerAplicarPendente(); } catch (e) {} }
+        }, 50);
+      };
+      document.addEventListener("pointerup", soltou, true);
+      document.addEventListener("pointercancel", soltou, true);
       /* janela que volta do segundo plano confere o disco: navegador que não
          entrega `storage` entre janelas ainda se atualiza aqui */
       document.addEventListener("visibilitychange", function () {
@@ -3526,14 +3555,14 @@
             if (typeof UI !== "undefined") UI.toast("" + (typeof Icones !== "undefined" ? Icones.get("check", 15) : "") + " Licença da empresa ativada neste aparelho! Entre com o seu usuário e senha.", "ok");
             try { if (typeof Telemetria !== "undefined") Telemetria.iniciar(); } catch (e2) {}
             try { self._conectarNuvemLicenca(); } catch (e) {}
-            self.render();
+            self.renderFundo();   /* a resposta chega com a pessoa já digitando o login */
           } else if (typeof UI !== "undefined") {
             UI.toast("Não deu pra ativar por este link: " + ((r && r.erro) || "erro de conexão") + ". Tente com internet ou fale com o administrador.", "erro");
             /* ⚠ link que NÃO ativou (chave inventada, vencida, sem internet) não pode deixar o cadastro do teste pulado: o gate rodava só
                quando `!_ativandoPorLink`, então `?lic=qualquercoisa` abria o app sem teste confirmado. Agora, falhou a ativação, o
                gate decide pelo status do teste (sem teste confirmado → cadastro + dois códigos). */
             try { if (typeof Telemetria !== "undefined" && Telemetria.gate(function () { Telemetria.iniciar(); self.render(); })) return; } catch (eGl) {}
-            self.render();
+            self.renderFundo();
           }
         });
       } catch (e) {}
@@ -3599,7 +3628,7 @@
         this._relerAgendar(ent);
         return;
       }
-      if (this.tela === "lista") this.render();
+      if (this.tela === "lista") this.renderFundo();
     },
 
     _conectarNuvemLicenca: function () {
@@ -3653,7 +3682,7 @@
             try { Nuvem.escutar(eid, function (ent) { self._aoMudarNaNuvem(eid, ent); }); } catch (e) {}
             // aparelho secundário (o tenant já tem admin, mas aqui a sessão é anônima) → exige login
             if (Auth.precisaLoginNuvem && Auth.precisaLoginNuvem()) { Auth.logout(); self.tela = "login"; self.render(); return; }
-            if (self.tela === "lista") self.render(); // equipe/dados sincronizados
+            if (self.tela === "lista") self.renderFundo(); // equipe/dados sincronizados
           })
           .catch(function () {
             /* Offline-first: o trabalho continua no aparelho. Mas a tentativa não
@@ -3802,7 +3831,7 @@
       if (typeof Auth.precisaTrocarSenha === "function" && Auth.precisaTrocarSenha()) { this._trocaSenhaPrimeiroAcesso(); }
       // recarrega a base SINAPI específica desta empresa (se importou uma própria)
       var self = this;
-      this.carregarBaseSinapi().then(function () { if (self.tela === "lista") self.render(); });
+      this.carregarBaseSinapi().then(function () { if (self.tela === "lista") self.renderFundo(); });
       /* SINCRONIZAÇÃO APÓS O LOGIN — sem senha nenhuma a mais.
        *
        * O cliente licenciado sincroniza pela LICENÇA: a conta da nuvem é derivada
@@ -3837,7 +3866,7 @@
             .then(function () { if (window.Blocos) Blocos.usarOverrides(eid); try { self._propriaDaNuvem(); } catch (e) {} })
             .then(function () {
               Nuvem.escutar(eid, function (ent) { self._aoMudarNaNuvem(eid, ent); });   // ⚠ F2: o mesmo ouvinte das outras portas (releitura do editor)
-              if (self.tela === "lista") self.render();
+              if (self.tela === "lista") self.renderFundo();
               UI.toast("" + (typeof Icones !== "undefined" ? Icones.get("nuvem", 15) : "") + " Dados sincronizados na nuvem.", "ok");
             })
             .catch(function (e) {
@@ -4434,7 +4463,7 @@
           var txt = BasesAuto.recado(feitos, falhas);
           if (txt) { try { UI.toast(txt, "ok", 12000); } catch (e) {} }
           /* a busca e a planilha passam a ver os bancos novos */
-          if (feitos.length && self.tela === "editor") { try { self.render(); } catch (e2) {} }
+          if (feitos.length && self.tela === "editor") { try { self.renderFundo(); } catch (e2) {} }
           return { feitos: feitos, falhas: falhas };
         });
       });
@@ -4839,7 +4868,7 @@
             /* sem a persistida, o boot lê a do pacote */
             self.carregarBaseSinapi().then(function () {
               UI.toast("De volta à SINAPI oficial. Buscando a competência mais nova…", "ok");
-              self.render();
+              self.renderFundo();
               /* sem botão para isso: a varredura roda AGORA (a trava do dia é
                  desfeita, senão quem já varreu hoje esperaria até amanhã com a
                  base do pacote) */
@@ -6105,7 +6134,7 @@
         if (persistido) UI.toast("SINAPI atualizada: " + n.toLocaleString("pt-BR") + " itens (" + mes + "/" + uf + ").", "ok");
         else UI.toast(n.toLocaleString("pt-BR") + " itens carregados nesta sessão, mas não couberam no armazenamento — exporte um backup e libere espaço.", "erro");
         UI.fecharModal();
-        self.render();
+        self.renderFundo();   /* baixou por 30 a 60 s: ela pode ter voltado a digitar */
       }).catch(function (e) { UI.toast("Falhou: " + e.message, "erro"); });
     },
 
@@ -7615,10 +7644,13 @@
       }
       if (Analitico.reset && Analitico.uf && ufAtivo && Analitico.uf !== ufAtivo) Analitico.reset();
       this._cronoHistEstado({ aberto: true, carregando: true }, true, oid);
-      Analitico.carregarArquivo(urls.alts).then(function () {
-        self._cronoHistEstado({ carregando: false }, false, oid);
-      }).catch(function (e) {
-        self._cronoHistEstado({ carregando: false }, false, oid);
+      /* ⚠ são ~18 MB: a pessoa segue digitando durações enquanto baixa (ver renderFundo) */
+      var chegou = function () {
+        self._cronoHistEstado({ carregando: false }, true, oid);
+        if (self.orcAtual && self.orcAtual.id === oid) self.renderFundo();
+      };
+      Analitico.carregarArquivo(urls.alts).then(chegou).catch(function (e) {
+        chegou();
         if (e && e.message === "cancelado") return;
         UI.toast("Não consegui carregar a base analítica de " + (ufAtivo || "") + ". Confira a internet ou baixe a base do estado em Tabelas de Preço.", "erro");
       });
@@ -8121,12 +8153,12 @@
         if (!x.j || typeof x.j !== "object") {
           self._cronoMpp = { erro: "o servidor local respondeu " + x.s + " sem conteúdo — não dá para saber se este computador gera .mpp." };
         } else self._cronoMpp = x.j;
-        self.render();
+        self.renderFundo();
       }).catch(function (e) {
         /* ⚠ falha de rede aqui é o servidor local do OrçaPRO, não a internet:
            o recado tem de mandar para o lugar certo */
         self._cronoMpp = { erro: "não consegui falar com o servidor local do OrçaPRO (" + String((e && e.message) || e) + "). O arquivo XML ao lado continua funcionando." };
-        self.render();
+        self.renderFundo();
       });
     },
     cronoMppGerar: function () {
@@ -10178,7 +10210,7 @@
           var salvou = res.aplicadas.length ? alvo2.salvar() : true;
           if (salvou) UI.toast(self._cronIAMsg(res, alvo2.orc, j.provider), res.aplicadas.length ? "ok" : "info");
           else UI.toast("A IA sugeriu " + res.aplicadas.length + " duração(ões), mas o orçamento NÃO foi gravado — veja o aviso.", "erro");
-          self.render();
+          self.renderFundo();   /* até 60 s de espera: ela pode estar digitando outra duração */
         })
         ["catch"](function (e) {
           if (!vivo()) return;
@@ -12173,13 +12205,9 @@
               Analitico.carregarArquivo(u.alts).then(function () {
                 // v1.1.123 — com o analítico na mão, os avisos "insumo sem preço"
                 // aparecem já na PRIMEIRA abertura da planilha (antes só apareciam
-                // depois de algum 🔍 Insumos + re-render). Não re-renderiza se o
-                // usuário está digitando em algum campo.
-                try {
-                  var ae = document.activeElement;
-                  var digitando = ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName || "");
-                  if (self.tela === "editor" && self.aba === "planilha" && !digitando) self.render();
-                } catch (e2) {}
+                // depois de algum 🔍 Insumos + re-render). Chega uns 2 s depois de
+                // abrir: com campo em uso ou clique no meio, espera (renderFundo).
+                try { if (self.tela === "editor" && self.aba === "planilha") self.renderFundo(); } catch (e2) {}
               }).catch(function () {});
             }
           } catch (e) {}
@@ -13497,7 +13525,7 @@
         } catch (eV) {}
         if (!n) return;
         Store.salvarOrcamento(Auth.empresaId(), orc);
-        if (self.orcAtual === orc) self.render();
+        if (self.orcAtual === orc) self.renderFundo();
         UI.toast(n + " texto(s) lido(s) do PDF do órgão corrigido(s): descrição oficial da SEINFRA pelo código e palavras separadas/acentuadas.", "ok");
       }, function () {});
     },
@@ -13898,7 +13926,7 @@
       if (!this._basesHistorico) ps.push(this._carregarHistoricoBases().catch(function () {}));
       if (!ps.length) return;
       Promise.all(ps).then(function () {
-        if (self.orcAtual && self.orcAtual.id === id && self.tela === "editor") self.render();
+        if (self.orcAtual && self.orcAtual.id === id && self.tela === "editor") self.renderFundo();
       });
     },
     /* (07/11/2026) competências que o servidor da RA TEM das bases estaduais
@@ -13932,12 +13960,12 @@
       var pr = new Promise(function (ok) { fim = ok; });
       var feito = function (uso, txt) {
         Licitacao.declararBaseUsada(orc, uso);
-        var g = self.persistir(); self.render();
+        var g = self.persistir(); self.renderFundo();   /* ⚠ roda SOZINHA ao abrir o orçamento da licitação (_licAutoBases) */
         if (self._gravou(g) && !quieto) UI.toast(txt, "ok", 9000);
         fim({ ok: true, txt: txt });
       };
       var falhou = function (txt) {
-        self.render();
+        self.renderFundo();
         if (!quieto) UI.toast(txt + " Nada foi trocado. Se for usar outra competência, clique em \"Usar outra e registrar\" no painel Bases exigidas pelo edital — a escolha sai na justificativa de preços.", "erro", 16000);
         fim({ ok: false, txt: txt });
       };
@@ -14061,7 +14089,7 @@
               UI.fecharModal();
               var registrar = function (u, aviso) {
                 Licitacao.registrarEscolhaBase(orc, e, u, { motivo: motivo, por: por });
-                var g = self.persistir(); self.render();
+                var g = self.persistir(); self.renderFundo();
                 if (self._gravou(g)) UI.toast((aviso ? aviso + " " : "") + "Escolha registrada na justificativa de preços: o edital exige " + Licitacao.fmtBase(e) + ", os preços usam " + Licitacao.fmtBase(u) + ".", "aviso", 14000);
               };
               if (uso) { registrar(uso, ""); return; }
@@ -14072,12 +14100,12 @@
                 var u = { catId: e.catId, fonte: e.fonte, uf: String(r.uf || e.praca || e.uf).toUpperCase(), competencia: Licitacao._comp(r.competencia), regime: r.fallback ? (r.regime || "") : (r.regime || e.regime) };
                 if (!r.fallback) {   // achou a exata no caminho: não há escolha a registrar
                   Licitacao.declararBaseUsada(orc, u);
-                  var g2 = self.persistir(); self.render();
+                  var g2 = self.persistir(); self.renderFundo();
                   if (self._gravou(g2)) UI.toast(Licitacao.fmtBase(e) + " foi encontrada e instalada — não há escolha a registrar.", "ok", 9000);
                   return;
                 }
                 registrar(u, r.aviso);
-              }).catch(function (err) { self.render(); UI.toast("Não consegui instalar a " + e.fonte + " atual: " + ((err && err.message) || err) + ". Nada foi registrado.", "erro", 12000); });
+              }).catch(function (err) { self.renderFundo(); UI.toast("Não consegui instalar a " + e.fonte + " atual: " + ((err && err.message) || err) + ". Nada foi registrado.", "erro", 12000); });
             } }
         ]);
     },
@@ -15541,7 +15569,7 @@
       this._lancRapLigar();
       this.render(); this._lancRapFoco(true);
       var self = this;
-      this._mesesFatos(function () { if (self._lancRap) { self.render(); self._lancRapFoco(false); } });
+      this._mesesFatos(function () { self._lancRapChegou(); });
     },
     _lancRapFechar: function () {
       if (!this._lancRap) return;
@@ -15555,6 +15583,15 @@
       try { q.focus({ preventScroll: true }); } catch (e) { q.focus(); }
       if (this._lancRap && String(this._lancRap.termo || "").trim().length >= 2) this._lancRapBuscar();
       else if (rolar) this._lancRapAjustar();
+    },
+    /* chegaram os meses das bases (rede): refaz a linha de busca. ⚠ Só puxa o cursor para a busca se ele já estava nela
+       (ou em lugar nenhum); na quantidade de OUTRA linha, o redesenho espera (125 virava 12, com o cursor levado embora). */
+    _lancRapChegou: function () {
+      if (!this._lancRap) return;
+      var ae = document.activeElement, naQtd = !!(ae && ae.id === "lr-qtd");
+      if (ae && ae !== document.body && !(ae.closest && ae.closest(".lr-caixa"))) { this.renderFundo(); return; }
+      this.render(); this._lancRapFoco(false);
+      if (naQtd) { var q = document.getElementById("lr-qtd"); if (q) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} } }
     },
     /* a caixa inteira à vista. Na planilha fixa (js/plfixa.js) a tabela é uma caixa que rola com o cabeçalho
        e o total presos: sem isto a lista nascia debaixo do total e só 2 resultados apareciam (print da e2e).
@@ -15670,7 +15707,7 @@
         self._lancRapRes = []; self._lancRapAtivo = -1;
         var boxM = document.getElementById("lr-res"); if (boxM) boxM.innerHTML = '<div class="lr-dica">Trocando o mês de referência…</div>';
         self._trocarMesBase(t.getAttribute("data-lr-mes"), t.value, function () {
-          self._lancRapRes = []; self.render(); self._lancRapFoco(false);
+          self._lancRapRes = []; self._lancRapChegou();
         });
       });
       document.addEventListener("keydown", function (ev) {
@@ -19388,7 +19425,7 @@
       if (typeof Licenca === "undefined" || !Licenca.status) return;
       var s = Licenca.status(), self0 = this;
       if (!s || !s.trial) return;
-      if (mudou) { try { this.render(); } catch (eR) {} }
+      if (mudou) { try { this.renderFundo(); } catch (eR) {} }
       /* o servidor respondeu "não há teste confirmado para este aparelho" (instalação limpa, cadastro escrito à mão, ou o admin
          desbloqueou): abre SEMPRE a validação obrigatória — nunca libera pelo relógio local. */
       if (s.pendente) {
@@ -19785,7 +19822,7 @@
           " (o nome do arquivo traz a data). O backup automático fica parado até lá, para esse arquivo não sair da rotação.";
         UI.toast(tPr, "ok", this._msRecado(tPr));
         if (nuvemOn && Nuvem.sincronizar) {
-          try { Nuvem.sincronizar(eid).then(function () { try { self.render(); } catch (eR) {} }, function () {}); } catch (eS) {}
+          try { Nuvem.sincronizar(eid).then(function () { try { self.renderFundo(); } catch (eR) {} }, function () {}); } catch (eS) {}
         }
       }
       if (nao.length) {
@@ -19814,12 +19851,60 @@
         return !!(ae.isContentEditable || (ae.getAttribute && ae.getAttribute("contenteditable") != null && ae.getAttribute("contenteditable") !== "false"));
       } catch (e) { return false; }
     },
+    /* clique em andamento. ⚠ O teto de 10 s é a saída: um pointerup que nunca chega (menu do botão direito, janela
+       que perde o mouse) não pode prender a tela velha para sempre. */
+    _relPonteiro: function () {
+      var d = this._relPonteiroEm ? Date.now() - this._relPonteiroEm : -1;
+      return d >= 0 && d < 10000;
+    },
+    /* ⚠ FORMULÁRIO DA TELA PREENCHIDO E AINDA NÃO APLICADO. Quantidade e duração gravam ao sair do campo; BDI,
+       parâmetros do cronograma, execução, parede e o login só gravam no BOTÃO, e o que foi digitado mora só na tela.
+       Roteiro medido (29/12/2026): a pessoa digitava o BDI, chegava uma resposta de fundo, ela saía do campo para
+       clicar em Aplicar, e o redesenho devolvia os percentuais ANTIGOS. O orçamento seguia com o BDI velho.
+       Campo novo com botão de gravar entra em `_REL_FORMS`.
+       ⚠ SÓ SEGURA O `renderFundo`, NUNCA A RELEITURA DE OUTRA JANELA. Se a outra janela gravou o BDI, o formulário
+       daqui mostra os percentuais de antes; segurá-lo faria o Aplicar gravar os velhos por cima dos novos, sem
+       aviso, porque o `orcAtual` já foi trocado pelo do disco e a trava de carimbo não vê conflito. */
+    _REL_FORMS: ["bdi-", "og-", "cron-", "exec-", "pc-", "lg-"],
+    _relFormSujo: function () {
+      try {
+        var sel = this._REL_FORMS.map(function (p) { return "#main input[id^='" + p + "'],#main select[id^='" + p + "'],#main textarea[id^='" + p + "']"; }).join(",");
+        var l = document.querySelectorAll(sel), i, k, el, tipo;
+        for (i = 0; i < l.length; i++) {
+          el = l[i]; tipo = String(el.type || "").toLowerCase();
+          if (el.disabled || el.readOnly) continue;
+          if (String(el.tagName).toUpperCase() === "SELECT") {
+            var tem = false, difere = false;
+            for (k = 0; k < el.options.length; k++) { if (el.options[k].defaultSelected) tem = true; if (el.options[k].defaultSelected !== el.options[k].selected) difere = true; }
+            if (tem ? difere : el.selectedIndex > 0) return true;
+          } else if (tipo === "checkbox" || tipo === "radio") {
+            if (el.checked !== el.defaultChecked) return true;
+          } else if (el.value !== el.defaultValue) {
+            /* o navegador limpa sozinho um padrão que o tipo não aceita ("7,5" num campo number): isso não é digitação */
+            var ref = document.createElement(el.tagName); if (tipo && tipo !== "textarea") ref.type = tipo;
+            ref.value = el.defaultValue;
+            if (el.value !== ref.value) return true;
+          }
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* há algo na tela que um redesenho apagaria? `fundo`: ver a nota do formulário, acima */
+    _relSegurar: function (fundo) { return this._relOcupado() || this._relPonteiro() || (!!fundo && this._relFormSujo()); },
+    /* o redesenho que a pessoa não pediu. A busca do Gantt não segura a tela (`data-rel-livre`), então o cursor volta
+       para ela: sem isto a letra seguinte caía no vazio */
+    _relRender: function () {
+      var ae = null; try { ae = document.activeElement; } catch (e) {}
+      var busca = !!(ae && ae.getAttribute && ae.getAttribute("data-crono-busca") != null);
+      this.render();
+      if (busca) this._cronoBuscaFocar();
+    },
     /* `obraTambem`: a entidade de obra que chegou na MESMA rajada de um
        orçamento (ver `_relerAgendar`) */
     _relerAberto: function (motivo, obraTambem) {
       if (!Auth.usuario() || this.tela === "login" || this._janelaSemDado) return;
       if (this.tela === "lista") {
-        if (!this._relModalAberto() && !this._relOcupado()) { this._relerRenderPendente = false; try { this.render(); } catch (eL) {} }
+        if (!this._relModalAberto() && !this._relSegurar()) { this._relerRenderPendente = false; try { this._relRender(); } catch (eL) {} }
         else this._relerDeverRender();
         return;
       }
@@ -19861,9 +19946,9 @@
            hora (regra 2 da USO §3.2) — só se a foto mudou de fato */
         if (mObra === "crono_obra") { try { this._cronoPilhaConferir("outra-janela"); } catch (eP) {} }
         if (modal) { this._relerPendente = mObra; this._relerVigiar(); return; }
-        if (this._relOcupado()) { this._relerDeverRender(); return; }
+        if (this._relSegurar()) { this._relerDeverRender(); return; }
         this._relerPendente = null; this._relerRenderPendente = false;
-        try { this.render(); } catch (eR1) {}
+        try { this._relRender(); } catch (eR1) {}
         return;
       }
       if (modal) { this._relerPendente = motivo || "orcamentos"; this._relerVigiar(); return; }
@@ -19871,15 +19956,38 @@
       /* ⚠ (1C) o orçamento veio de outra janela ou aparelho: a pilha desta
          tela ganha a marca com a hora (regra 2 da USO §3.2) */
       try { this._cronoPilhaConferir("outra-janela"); } catch (eP2) {}
-      if (this._relOcupado()) { this._relerPendente = null; this._relerDeverRender(); return; }
+      if (this._relSegurar()) { this._relerPendente = null; this._relerDeverRender(); return; }
       this._relerPendente = null; this._relerRenderPendente = false;
-      try { this.render(); } catch (eR2) {}
+      try { this._relRender(); } catch (eR2) {}
+    },
+    /* =====================================================================
+     * ⚠ REDESENHO QUE A PESSOA NÃO PEDIU (chegou resposta de fora: bancos,
+     * SINAPI, licença, nuvem, servidor) passa por AQUI, nunca por render().
+     *
+     * O render troca o HTML inteiro e leva junto o campo em que a pessoa está
+     * digitando. Roteiro medido (29/12/2026, e2e-janela-destacada [5] [6]
+     * [13], falha intermitente): os bancos de composições terminavam de
+     * instalar em segundo plano enquanto a pessoa digitava a duração. O campo
+     * sumia, as teclas caíam no vazio e nada era gravado. Se o redesenho caía
+     * no meio da digitação, o Chrome ainda disparava `change` na saída do
+     * campo e gravava o valor PELA METADE (de "125", só o "12"). Vale para
+     * qualquer campo, e a quantidade da planilha é dinheiro.
+     *
+     * Campo em uso, arrasto, clique no meio ou formulário por aplicar: fica
+     * devendo, e redesenha quando ela terminar.
+     * ===================================================================== */
+    renderFundo: function () {
+      if (this._relSegurar(true)) { this._relerDeverRender(true); return false; }
+      this._relRender();
+      return true;
     },
     /* fica devendo UM render. Guarda o contador de renders (`_rtok`, que o
        render incrementa): se o handler que vier depois já redesenhar — o caso
        comum, o `change` do campo chama persistir + render —, a dívida está
        paga e o intervalo não redesenha de novo por cima do que a pessoa faz. */
-    _relerDeverRender: function () {
+    /* `fundo`: dívida só do renderFundo (espera também o formulário). Se já havia uma da releitura, vale a dela. */
+    _relerDeverRender: function (fundo) {
+      this._relerSoFundo = !!fundo && (!this._relerRenderPendente || this._relerSoFundo !== false);
       this._relerRenderPendente = true;
       this._relerRenderTok = this._rtok || 0;
       this._relerVigiar();
@@ -19896,17 +20004,20 @@
     _relerAplicarPendente: function () {
       if (this._relerRenderPendente && (this._rtok || 0) !== this._relerRenderTok) this._relerRenderPendente = false;   // já redesenhou
       if (!(this._relerPendente || this._relerRenderPendente)) { if (this._relerTimer) { clearInterval(this._relerTimer); this._relerTimer = null; } return; }
-      if (this._relModalAberto() || this._relOcupado()) return;
+      if (this._relModalAberto() || this._relOcupado() || this._relPonteiro()) return;
+      if (!this._relerPendente && this._relerSoFundo && this._relFormSujo()) return;   // o intervalo continua até aplicarem o formulário
       if (this._relerTimer) { clearInterval(this._relerTimer); this._relerTimer = null; }
       var m = this._relerPendente;
       this._relerPendente = null;
       if (m) { try { this._relerAberto(m); } catch (e) {} }
       /* o objeto já tinha sido trocado (campo focado) e ninguém redesenhou
          depois: o render devido sai aqui, uma vez */
-      if (this._relerRenderPendente && (this._rtok || 0) === this._relerRenderTok && !this._relModalAberto() && !this._relOcupado()) {
+      if (this._relerRenderPendente && (this._rtok || 0) === this._relerRenderTok && !this._relModalAberto() && !this._relSegurar(this._relerSoFundo)) {
         this._relerRenderPendente = false;
-        if (this.tela === "editor" || this.tela === "lista") { try { this.render(); } catch (eR) {} }
+        /* em qualquer tela, o login inclusive: a licença ativada por link muda o que ele mostra */
+        try { this._relRender(); } catch (eR) {}
       }
+      this._relerVigiar();
     },
     /* Uma releitura por rajada: o `storage` chega uma vez por chave, e uma
        gravação de orçamento com lápide chega em duas (orcamentos + _lapides).

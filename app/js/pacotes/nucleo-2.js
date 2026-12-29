@@ -9133,6 +9133,7 @@ this._pnAutoMin = min;
 if (!min) return;
 this._pnAutoId = setInterval(function () {
 if (typeof document === "undefined" || !document.querySelector("#main .pn") || document.hidden || document.getElementById("modal-bg")) return;
+if (typeof App !== "undefined" && App._relOcupado && App._relOcupado()) return;
 self.painelAtualizar(true);
 }, min * 60000);
 if (this._pnAutoId && this._pnAutoId.unref) this._pnAutoId.unref();
@@ -32999,7 +33000,7 @@ this._relatosBuscando = true;
 Relatos.meus(this._relatoDeps()).then(function (r) {
 self._relatosBuscando = false;
 self._relatosMeus = r;
-App.render();
+App.renderFundo();
 });
 },
 _relatoDeps: function () {
@@ -33067,7 +33068,7 @@ this._relatosFilaBuscando = true;
 Relatos.fila(this._relatoDeps(), this._relatosFilaHist ? { estado: "todos" } : {}).then(function (r) {
 self._relatosFilaBuscando = false;
 self._relatosFila = r;
-if (r && r.ok) App.render();
+if (r && r.ok) App.renderFundo();
 });
 },
 relatoFilaHist: function () {
@@ -33206,10 +33207,10 @@ gravar: function (diario) { return Store.salvar(eid(), "rdo", diario) != null; }
 self._entradaUltimo = r;
 if (r.criados) {
 UI.toast(r.criados + " diário(s) do WhatsApp viraram rascunho.", "ok");
-App.render();
+App.renderFundo();
 } else if (manual) {
 UI.toast(r.erro ? "Não consegui falar com o servidor agora." : "Nenhum diário novo no WhatsApp.", r.erro ? "erro" : "ok");
-App.render();
+App.renderFundo();
 }
 });
 },
@@ -33675,7 +33676,7 @@ try { Epi.usarProprios(lista("epi_catalogo"), eid()); } catch (e) {}
 afterRenderEpi: function () {
 var self = this;
 if (typeof Epi !== "undefined" && !Epi.carregado && !Epi.carregando) {
-Epi.carregar().then(function () { self._epiSyncProprios(); if (typeof App !== "undefined" && App.view === "epi") App.render(); })["catch"](function () {});
+Epi.carregar().then(function () { self._epiSyncProprios(); if (typeof App !== "undefined" && App.view === "epi") App.renderFundo(); })["catch"](function () {});
 }
 this._epiSyncProprios();
 },
@@ -36758,7 +36759,7 @@ if (c.tipo === "equipe" && !c.podeCriar) return this._avisoPlanoSemUsuarios();
 if (c.tipo === "titular" && typeof Licenca !== "undefined" && Licenca.atualizarEquipe) {
 Licenca.atualizarEquipe(c.empresa, function (eq) {
 var c2 = cotaUsuarios();
-if (eq && (c2.usadas !== c.usadas || c2.max !== c.max)) { try { App.render(); } catch (eR) {} }
+if (eq && (c2.usadas !== c.usadas || c2.max !== c.max)) { try { App.renderFundo(); } catch (eR) {} }
 self.formUsuario(null);
 });
 return;
@@ -48384,7 +48385,7 @@ atual.publicadoEm = Util.agoraISO();
 delete atual.senha;
 Store.salvar(eid(), ENT_PARCEIRO, atual);
 UI.toast("Tabela publicada. O parceiro já entra com o login " + p.login + ".", "ok");
-App.render();
+(App.renderFundo || App.render).call(App);
 })["catch"](function (e) {
 UI.toast("Não consegui falar com o servidor: " + (e && e.message ? e.message : e), "erro");
 });
@@ -48411,7 +48412,7 @@ Store.salvar(eid(), ENT_PARCEIRO, raw);
 n++;
 });
 UI.toast(n ? "Catálogo de " + n + " parceiro(s) atualizado." : "Nenhum parceiro tem catálogo ainda.", "ok");
-App.render();
+(App.renderFundo || App.render).call(App);
 })["catch"](function (e) {
 UI.toast("Não consegui falar com o servidor: " + (e && e.message ? e.message : e), "erro");
 });
@@ -50306,7 +50307,7 @@ novo.imagens = imagens;
 if (!gravar(novo)) { UI.toast("Não consegui gravar (armazenamento cheio?).", "erro"); return; }
 if (falhas) UI.toast('Modelo "' + nome + '" trazido, mas ' + falhas + " foto(s) não couberam.", "aviso");
 else UI.toast('Modelo "' + nome + '" trazido, com ' + chaves.length + " foto(s).", "ok");
-App.render();
+(App.renderFundo || App.render).call(App);
 });
 });
 };
@@ -51316,7 +51317,7 @@ _hist(cot, "online-readotada", jaEncerrada
 : "publicação encontrada no servidor");
 if (!_salvar(cot)) { _toast("Encontrei a publicação no servidor, mas não consegui gravar aqui.", "erro"); return; }
 UI.fecharModal();
-if (typeof App !== "undefined" && App.render) { try { App.render(); } catch (eA) {} }
+if (typeof App !== "undefined" && App.render) { try { (App.renderFundo || App.render).call(App); } catch (eA) {} }
 if (jaEncerrada) {
 if (G && G.formCotacao) G.formCotacao(cot);
 _toast("Encontrei a publicação desta cotação no servidor, mas ela já foi encerrada (em " + _fmt(cot.online.encerradaEm, true) + ") — os links não valem mais. As respostas que chegaram ainda podem ser puxadas por 30 dias.", "aviso");
@@ -59131,7 +59132,7 @@ F.soltarConferencia(q, "acervo");
 F.registrar(q, "acervo:adicionar", arr(atual.documentos).length + " arquivo(s)", q.documentos.length + " arquivo(s) (+" + nNovos + ")", quemAtual(papel), agoraLocal());
 if (salvarProc(q)) {
 toast(nNovos + " arquivo(s) novo(s) no acervo" + (novos.length - nNovos ? " (" + (novos.length - nNovos) + " já estavam)" : "") + "." + (grandes.length ? " " + grandes.length + " ficou(aram) só como registro com SHA-256 (maior que 60 MB ou sem armazenamento neste navegador)." : ""), "ok");
-App.render();
+(App.renderFundo || App.render).call(App);
 }
 }, function (e) { toast("Não consegui ler os arquivos: " + (e && e.message ? e.message : e), "erro"); if (st) st.textContent = ""; });
 }
@@ -59327,7 +59328,7 @@ if (plano && permitidos.orcamento && permitidos.quantitativos) { try { oi = orca
 else if (plano) avisosExtra.push("Seu perfil não edita orçamento e quantitativos: a planilha foi lida, mas o orçamento não foi criado.");
 var r = Pr.aplicar(atual, an, { agora: agoraLocal(), permitidos: permitidos, orcInfo: oi, obraInfo: prep.obraInfo, baseCtx: prep.baseCtx, padroes: true, orgao: orgaoCad(), processos: listaProc() });
 G._cplMontando = false;
-if (!r.mudou) { toast("Nada novo: o processo já estava montado com esta pasta (rodar de novo não duplica nada).", "info"); App.render(); avisoDeBases(prep, function () { montarDaPasta(files, opcoes); }); return r; }
+if (!r.mudou) { toast("Nada novo: o processo já estava montado com esta pasta (rodar de novo não duplica nada).", "info"); (App.renderFundo || App.render).call(App); avisoDeBases(prep, function () { montarDaPasta(files, opcoes); }); return r; }
 var q = r.p;
 avisosExtra.forEach(function (a) { q.preparo.resumo.avisos.push(a); });
 F.registrar(q, "preparo:pasta", lido.ents.length + " arquivo(s) na pasta", "o sistema preencheu " + q.preparo.resumo.preencheu + " campo(s) em " + q.preparo.resumo.passosTocados + " passo(s)", quemAtual(papel), agoraLocal());
@@ -59417,7 +59418,7 @@ return Idb.set(chaveMod(sha), { nome: file.name, tipo: "docx", dados: copia }).t
 var reg = { id: tipo, tipo: tipo, nome: file.name, sha: sha, bytes: bytes.length, campos: a.campos, desconhecidos: a.desconhecidos, importadoEm: hoje(), importadoPor: nomeAtual(), atualizadoEm: agoraLocal() };
 if (!Store.salvar(eid(), ENT_MOD, reg)) { toast("Não consegui gravar a ficha do modelo.", "erro"); return; }
 toast("Modelo de «" + T.TIPOS[tipo].nome + "» importado: " + a.campos.length + " campo(s) reconhecido(s)." + (a.desconhecidos.length ? " Atenção: " + a.desconhecidos.length + " campo(s) que o sistema não conhece (" + a.desconhecidos.join(", ") + ") sairão como [CAMPO DESCONHECIDO]." : ""), a.desconhecidos.length ? "aviso" : "ok");
-App.render();
+(App.renderFundo || App.render).call(App);
 }, function () { toast("Não consegui guardar o arquivo neste aparelho.", "erro"); });
 });
 });
@@ -60154,11 +60155,11 @@ habOcupado = false;
 var atual = procAtual(); if (!atual) return;
 try {
 var q = H.registrarAnalise(atual, papeis(), { cnpj: f.cnpj, razaoSocial: f.razao, dataSessao: f.sessao || H.dataSessaoDoProcesso(atual), ficha: ficha, resposta: resposta }, quemAtual(papel), agoraLocal());
-if (salvarProc(q)) { habArquivos = []; G._cplHabRepar = false; toast("Análise recebida: " + resposta.resultados.length + " exigência(s). Nenhuma foi decidida — a decisão é sua.", "ok"); App.render(); }
+if (salvarProc(q)) { habArquivos = []; G._cplHabRepar = false; toast("Análise recebida: " + resposta.resultados.length + " exigência(s). Nenhuma foi decidida — a decisão é sua.", "ok"); (App.renderFundo || App.render).call(App); }
 } catch (e2) { toast(e2.message || String(e2), "erro"); }
 }, function (e) {
 habOcupado = false;
-if (e && e.reparear) { G._cplHabRepar = true; App.render(); }
+if (e && e.reparear) { G._cplHabRepar = true; (App.renderFundo || App.render).call(App); }
 var st2 = document.getElementById("cpl-hab-status"); if (st2) st2.textContent = "";
 toast(msgErroHab(e), "erro");
 });
@@ -66665,7 +66666,7 @@ if (!salvarTour(atual)) return;
 if (antiga) { try { Fotos.apagarSemDono([antiga]); } catch (e) {} }
 _plantaRef = ""; _plantaSrc = "";
 UI.toast("Planta anexada. Agora escolha a estação e clique na planta para pôr o pino.", "ok");
-App.render();
+(App.renderFundo || App.render).call(App);
 })["catch"](function (e) {
 UI.toast("Não consegui guardar a planta: " + ((e && e.message) || e), "erro");
 });
@@ -66820,7 +66821,7 @@ UI.toast("Foto anexada, mas ela não tem proporção 2:1 — não gira em 360 e 
 } else {
 UI.toast("Foto anexada (" + w + "x" + h + ").", "ok");
 }
-App.render();
+(App.renderFundo || App.render).call(App);
 });
 });
 }
@@ -68521,7 +68522,7 @@ alvo.projecao = { foto: ref, yaw: pose.yaw, pitch: pose.pitch, fov: pose.fov, em
 if (!salvarTour(atual)) return;
 if (antiga) { try { if (Fotos.apagar) Fotos.apagar([antiga]); } catch (e) {} }
 UI.toast("Retrato do projeto guardado.", "ok");
-App.render();
+(App.renderFundo || App.render).call(App);
 });
 },
 "t360-vista-projeto": function () {
@@ -74306,7 +74307,7 @@ var cargaBase = this.carregarBaseSinapi();
 if (varreduraAgendada) cargaBase.then(null, function () { try { Atualizacao._varrFim(); } catch (eFm) {} });
 cargaBase.then(function (n) {
 console.log("[SINAPI] " + n + " itens (" + Sinapi.competencia + "/" + Sinapi.uf + ")");
-if (self.tela === "lista") self.render();
+if (self.tela === "lista") self.renderFundo();
 if (typeof Atualizacao !== "undefined" && Atualizacao.checarAuto && !self._janela && !self._appBim) {
 setTimeout(function () { try { Atualizacao.checarAuto(); } catch (eAu) {} }, 9000);
 }
@@ -74399,7 +74400,7 @@ if (typeof AutoUpdate !== "undefined") { setTimeout(function () { AutoUpdate.ver
 try {
 if (typeof Licenca !== "undefined") {
 if (Licenca.status().trial) Licenca.registrarTeste(function (dTeste, mudouTeste) { try { self._aposVeredito(dTeste, mudouTeste); } catch (eVd) {} });
-else Licenca.revalidar(function (r) { if (r && r.bloqueado) { try { self.render(); UI.toast("Licença: " + (r.erro || "ativada em outra máquina."), "erro"); } catch (e) {} } else if (r && (r.mudouEquipe || r.mudouRenovacao)) { try { self.render(); } catch (e2) {} } });
+else Licenca.revalidar(function (r) { if (r && r.bloqueado) { try { self.render(); UI.toast("Licença: " + (r.erro || "ativada em outra máquina."), "erro"); } catch (e) {} } else if (r && (r.mudouEquipe || r.mudouRenovacao)) { try { self.renderFundo(); } catch (e2) {} } });
 }
 } catch (e) {}
 try { if (typeof Cobranca !== "undefined") Cobranca.iniciar(); } catch (eCob) {}
@@ -74430,7 +74431,7 @@ this._janelaOuvindoHash = true;
 window.addEventListener("hashchange", function () { try { self._janelaHash(); } catch (eH) {} });
 }
 this.render();
-setTimeout(function () { try { self.render(); } catch (eR) {} }, 400);
+setTimeout(function () { try { self.renderFundo(); } catch (eR) {} }, 400);
 },
 _iniciarJanelaBim3d: function () {
 var j = this._janela;
@@ -74748,6 +74749,7 @@ this._orcEscopoVisto = ch;
 return true;
 },
 render: function () {
+if (this._relJanelaFora && this._relOcupado()) { this._relerDeverRender(true); return; }
 this._rtok = (this._rtok || 0) + 1;
 try { document.body.classList.remove("foco-crono"); } catch (eFc0) {}
 try { if (typeof PlFixa !== "undefined") PlFixa.antes(document.getElementById("main")); } catch (ePf0) {}
@@ -74897,7 +74899,7 @@ var _ufs = (this._estados || []).map(function (e) { return String(e.uf).toUpperC
 if (!this._estados && !this._carregandoEstadosLista && this._carregarEstados) {
 this._carregandoEstadosLista = true;
 var selfL = this;
-this._carregarEstados().then(function () { selfL.render(); }, function () {});
+this._carregarEstados().then(function () { selfL.renderFundo(); }, function () {});
 }
 var baseInfo = { competencia: r.competencia, uf: r.uf, total: r.total,
 personalizada: Store.temBaseSinapi(Auth.empresaId()), ufs: _ufs };
@@ -75698,6 +75700,24 @@ try { self._relerAplicarPendente(); } catch (e) {}
 }
 }, 0);
 });
+window.addEventListener("change", function (ev) {
+try {
+if (!ev || !ev.target || ev.target !== document.activeElement || !document.hasFocus || document.hasFocus()) return;
+self._relJanelaFora = true;
+setTimeout(function () { self._relJanelaFora = false; }, 0);
+} catch (e) {}
+}, true);
+document.addEventListener("pointerdown", function (ev) { if (!ev || !ev.button) self._relPonteiroEm = Date.now(); }, true);
+var soltou = function () {
+var t0 = self._relPonteiroEm; if (!t0) return;
+setTimeout(function () {
+if (self._relPonteiroEm !== t0) return;
+self._relPonteiroEm = 0;
+if (self._relerPendente || self._relerRenderPendente) { try { self._relerAplicarPendente(); } catch (e) {} }
+}, 50);
+};
+document.addEventListener("pointerup", soltou, true);
+document.addEventListener("pointercancel", soltou, true);
 document.addEventListener("visibilitychange", function () {
 try { if (document.visibilityState === "visible") self._relerAgendar("visivel"); } catch (e) {}
 });
@@ -76613,11 +76633,11 @@ if (r && r.ok) {
 if (typeof UI !== "undefined") UI.toast("" + (typeof Icones !== "undefined" ? Icones.get("check", 15) : "") + " Licença da empresa ativada neste aparelho! Entre com o seu usuário e senha.", "ok");
 try { if (typeof Telemetria !== "undefined") Telemetria.iniciar(); } catch (e2) {}
 try { self._conectarNuvemLicenca(); } catch (e) {}
-self.render();
+self.renderFundo();
 } else if (typeof UI !== "undefined") {
 UI.toast("Não deu pra ativar por este link: " + ((r && r.erro) || "erro de conexão") + ". Tente com internet ou fale com o administrador.", "erro");
 try { if (typeof Telemetria !== "undefined" && Telemetria.gate(function () { Telemetria.iniciar(); self.render(); })) return; } catch (eGl) {}
-self.render();
+self.renderFundo();
 }
 });
 } catch (e) {}
@@ -76633,7 +76653,7 @@ ent === "crono_selo" || ent === "crono_alt") {
 this._relerAgendar(ent);
 return;
 }
-if (this.tela === "lista") this.render();
+if (this.tela === "lista") this.renderFundo();
 },
 _conectarNuvemLicenca: function () {
 var self = this;
@@ -76667,7 +76687,7 @@ Nuvem.entrarPorLicenca(chave)
 self._nuvemTentativa = 0;
 try { Nuvem.escutar(eid, function (ent) { self._aoMudarNaNuvem(eid, ent); }); } catch (e) {}
 if (Auth.precisaLoginNuvem && Auth.precisaLoginNuvem()) { Auth.logout(); self.tela = "login"; self.render(); return; }
-if (self.tela === "lista") self.render();
+if (self.tela === "lista") self.renderFundo();
 })
 .catch(function () {
 self._nuvemTentativa++;
@@ -76767,7 +76787,7 @@ this.tela = "lista";
 this.render();
 if (typeof Auth.precisaTrocarSenha === "function" && Auth.precisaTrocarSenha()) { this._trocaSenhaPrimeiroAcesso(); }
 var self = this;
-this.carregarBaseSinapi().then(function () { if (self.tela === "lista") self.render(); });
+this.carregarBaseSinapi().then(function () { if (self.tela === "lista") self.renderFundo(); });
 var _licL = null;
 try { _licL = (typeof Licenca !== "undefined" && Licenca.status) ? Licenca.status() : null; } catch (eL) {}
 var _licenciadoL = !!(_licL && _licL.ativo && !_licL.trial && Licenca.chave && Licenca.chave());
@@ -76783,7 +76803,7 @@ Nuvem.entrar(email, senha)
 .then(function () { if (window.Blocos) Blocos.usarOverrides(eid); try { self._propriaDaNuvem(); } catch (e) {} })
 .then(function () {
 Nuvem.escutar(eid, function (ent) { self._aoMudarNaNuvem(eid, ent); });
-if (self.tela === "lista") self.render();
+if (self.tela === "lista") self.renderFundo();
 UI.toast("" + (typeof Icones !== "undefined" ? Icones.get("nuvem", 15) : "") + " Dados sincronizados na nuvem.", "ok");
 })
 .catch(function (e) {
@@ -77169,7 +77189,7 @@ function (er) { if (er && (er.trocaEmpresa || er.descartado)) return; falhas.pus
 if (Auth.empresaId() !== emp) return { feitos: [], falhas: [] };
 var txt = BasesAuto.recado(feitos, falhas);
 if (txt) { try { UI.toast(txt, "ok", 12000); } catch (e) {} }
-if (feitos.length && self.tela === "editor") { try { self.render(); } catch (e2) {} }
+if (feitos.length && self.tela === "editor") { try { self.renderFundo(); } catch (e2) {} }
 return { feitos: feitos, falhas: falhas };
 });
 });
@@ -77414,7 +77434,7 @@ try { Store.apagarBaseSinapi(Auth.empresaId()); } catch (e) {}
 UI.fecharModal();
 self.carregarBaseSinapi().then(function () {
 UI.toast("De volta à SINAPI oficial. Buscando a competência mais nova…", "ok");
-self.render();
+self.renderFundo();
 try {
 if (typeof Atualizacao !== "undefined" && Atualizacao.checarAuto) {
 try { localStorage.removeItem(Atualizacao.CHAVE_DIA); } catch (eD) {}
@@ -78270,7 +78290,7 @@ var gravErro = (typeof r === "number") ? "" : r.gravErro;
 if (persistido) UI.toast("SINAPI atualizada: " + n.toLocaleString("pt-BR") + " itens (" + mes + "/" + uf + ").", "ok");
 else UI.toast(n.toLocaleString("pt-BR") + " itens carregados nesta sessão, mas não couberam no armazenamento — exporte um backup e libere espaço.", "erro");
 UI.fecharModal();
-self.render();
+self.renderFundo();
 }).catch(function (e) { UI.toast("Falhou: " + e.message, "erro"); });
 },
 _cronoAlvo: function () {
@@ -79159,10 +79179,12 @@ return;
 }
 if (Analitico.reset && Analitico.uf && ufAtivo && Analitico.uf !== ufAtivo) Analitico.reset();
 this._cronoHistEstado({ aberto: true, carregando: true }, true, oid);
-Analitico.carregarArquivo(urls.alts).then(function () {
-self._cronoHistEstado({ carregando: false }, false, oid);
-}).catch(function (e) {
-self._cronoHistEstado({ carregando: false }, false, oid);
+var chegou = function () {
+self._cronoHistEstado({ carregando: false }, true, oid);
+if (self.orcAtual && self.orcAtual.id === oid) self.renderFundo();
+};
+Analitico.carregarArquivo(urls.alts).then(chegou).catch(function (e) {
+chegou();
 if (e && e.message === "cancelado") return;
 UI.toast("Não consegui carregar a base analítica de " + (ufAtivo || "") + ". Confira a internet ou baixe a base do estado em Tabelas de Preço.", "erro");
 });
@@ -79503,10 +79525,10 @@ return r.json().then(function (j) { return { s: r.status, j: j }; }, function ()
 if (!x.j || typeof x.j !== "object") {
 self._cronoMpp = { erro: "o servidor local respondeu " + x.s + " sem conteúdo — não dá para saber se este computador gera .mpp." };
 } else self._cronoMpp = x.j;
-self.render();
+self.renderFundo();
 }).catch(function (e) {
 self._cronoMpp = { erro: "não consegui falar com o servidor local do OrçaPRO (" + String((e && e.message) || e) + "). O arquivo XML ao lado continua funcionando." };
-self.render();
+self.renderFundo();
 });
 },
 cronoMppGerar: function () {
@@ -80729,7 +80751,7 @@ comFolhas: comFolhas, rede: !!(alvo2.cron.exec && alvo2.cron.exec.rede === true)
 var salvou = res.aplicadas.length ? alvo2.salvar() : true;
 if (salvou) UI.toast(self._cronIAMsg(res, alvo2.orc, j.provider), res.aplicadas.length ? "ok" : "info");
 else UI.toast("A IA sugeriu " + res.aplicadas.length + " duração(ões), mas o orçamento NÃO foi gravado — veja o aviso.", "erro");
-self.render();
+self.renderFundo();
 })
 ["catch"](function (e) {
 if (!vivo()) return;
@@ -82253,11 +82275,7 @@ setTimeout(function () {
 try {
 if (!Analitico.carregado && !Analitico.carregando) {
 Analitico.carregarArquivo(u.alts).then(function () {
-try {
-var ae = document.activeElement;
-var digitando = ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName || "");
-if (self.tela === "editor" && self.aba === "planilha" && !digitando) self.render();
-} catch (e2) {}
+try { if (self.tela === "editor" && self.aba === "planilha") self.renderFundo(); } catch (e2) {}
 }).catch(function () {});
 }
 } catch (e) {}
@@ -83345,7 +83363,7 @@ n += Licitacao.corrigirEscrita(orc, voc);
 } catch (eV) {}
 if (!n) return;
 Store.salvarOrcamento(Auth.empresaId(), orc);
-if (self.orcAtual === orc) self.render();
+if (self.orcAtual === orc) self.renderFundo();
 UI.toast(n + " texto(s) lido(s) do PDF do órgão corrigido(s): descrição oficial da SEINFRA pelo código e palavras separadas/acentuadas.", "ok");
 }, function () {});
 },
@@ -83699,7 +83717,7 @@ if (typeof Atualizacao !== "undefined" && Atualizacao.statusServidor && !Atualiz
 if (!this._basesHistorico) ps.push(this._carregarHistoricoBases().catch(function () {}));
 if (!ps.length) return;
 Promise.all(ps).then(function () {
-if (self.orcAtual && self.orcAtual.id === id && self.tela === "editor") self.render();
+if (self.orcAtual && self.orcAtual.id === id && self.tela === "editor") self.renderFundo();
 });
 },
 _carregarHistoricoBases: function () {
@@ -83723,12 +83741,12 @@ var nome = Licitacao.fmtBase(e), fim = null;
 var pr = new Promise(function (ok) { fim = ok; });
 var feito = function (uso, txt) {
 Licitacao.declararBaseUsada(orc, uso);
-var g = self.persistir(); self.render();
+var g = self.persistir(); self.renderFundo();
 if (self._gravou(g) && !quieto) UI.toast(txt, "ok", 9000);
 fim({ ok: true, txt: txt });
 };
 var falhou = function (txt) {
-self.render();
+self.renderFundo();
 if (!quieto) UI.toast(txt + " Nada foi trocado. Se for usar outra competência, clique em \"Usar outra e registrar\" no painel Bases exigidas pelo edital — a escolha sai na justificativa de preços.", "erro", 16000);
 fim({ ok: false, txt: txt });
 };
@@ -83830,7 +83848,7 @@ try { por = (Auth.usuario && Auth.usuario() && (Auth.usuario().nome || Auth.usua
 UI.fecharModal();
 var registrar = function (u, aviso) {
 Licitacao.registrarEscolhaBase(orc, e, u, { motivo: motivo, por: por });
-var g = self.persistir(); self.render();
+var g = self.persistir(); self.renderFundo();
 if (self._gravou(g)) UI.toast((aviso ? aviso + " " : "") + "Escolha registrada na justificativa de preços: o edital exige " + Licitacao.fmtBase(e) + ", os preços usam " + Licitacao.fmtBase(u) + ".", "aviso", 14000);
 };
 if (uso) { registrar(uso, ""); return; }
@@ -83838,12 +83856,12 @@ Bases.garantirCompetencia(e.catId, { uf: e.praca || e.uf, competencia: e.compete
 var u = { catId: e.catId, fonte: e.fonte, uf: String(r.uf || e.praca || e.uf).toUpperCase(), competencia: Licitacao._comp(r.competencia), regime: r.fallback ? (r.regime || "") : (r.regime || e.regime) };
 if (!r.fallback) {
 Licitacao.declararBaseUsada(orc, u);
-var g2 = self.persistir(); self.render();
+var g2 = self.persistir(); self.renderFundo();
 if (self._gravou(g2)) UI.toast(Licitacao.fmtBase(e) + " foi encontrada e instalada — não há escolha a registrar.", "ok", 9000);
 return;
 }
 registrar(u, r.aviso);
-}).catch(function (err) { self.render(); UI.toast("Não consegui instalar a " + e.fonte + " atual: " + ((err && err.message) || err) + ". Nada foi registrado.", "erro", 12000); });
+}).catch(function (err) { self.renderFundo(); UI.toast("Não consegui instalar a " + e.fonte + " atual: " + ((err && err.message) || err) + ". Nada foi registrado.", "erro", 12000); });
 } }
 ]);
 },
@@ -84989,7 +85007,7 @@ if (this.expandirEtapa) this.expandirEtapa(est.etapa, est.sub);
 this._lancRapLigar();
 this.render(); this._lancRapFoco(true);
 var self = this;
-this._mesesFatos(function () { if (self._lancRap) { self.render(); self._lancRapFoco(false); } });
+this._mesesFatos(function () { self._lancRapChegou(); });
 },
 _lancRapFechar: function () {
 if (!this._lancRap) return;
@@ -85002,6 +85020,13 @@ if (!q) return;
 try { q.focus({ preventScroll: true }); } catch (e) { q.focus(); }
 if (this._lancRap && String(this._lancRap.termo || "").trim().length >= 2) this._lancRapBuscar();
 else if (rolar) this._lancRapAjustar();
+},
+_lancRapChegou: function () {
+if (!this._lancRap) return;
+var ae = document.activeElement, naQtd = !!(ae && ae.id === "lr-qtd");
+if (ae && ae !== document.body && !(ae.closest && ae.closest(".lr-caixa"))) { this.renderFundo(); return; }
+this.render(); this._lancRapFoco(false);
+if (naQtd) { var q = document.getElementById("lr-qtd"); if (q) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} } }
 },
 _lancRapAjustar: function () {
 var caixa = document.querySelector(".lr-caixa"), res = document.getElementById("lr-res");
@@ -85098,7 +85123,7 @@ t.disabled = true;
 self._lancRapRes = []; self._lancRapAtivo = -1;
 var boxM = document.getElementById("lr-res"); if (boxM) boxM.innerHTML = '<div class="lr-dica">Trocando o mês de referência…</div>';
 self._trocarMesBase(t.getAttribute("data-lr-mes"), t.value, function () {
-self._lancRapRes = []; self.render(); self._lancRapFoco(false);
+self._lancRapRes = []; self._lancRapChegou();
 });
 });
 document.addEventListener("keydown", function (ev) {
@@ -87825,7 +87850,7 @@ _aposVeredito: function (d, mudou) {
 if (typeof Licenca === "undefined" || !Licenca.status) return;
 var s = Licenca.status(), self0 = this;
 if (!s || !s.trial) return;
-if (mudou) { try { this.render(); } catch (eR) {} }
+if (mudou) { try { this.renderFundo(); } catch (eR) {} }
 if (s.pendente) {
 if (typeof Telemetria !== "undefined" && Telemetria.exigirValidacao) Telemetria.exigirValidacao(function () { try { Telemetria.iniciar(); } catch (eT) {} self0.render(); });
 return;
@@ -88073,7 +88098,7 @@ var tPr = "Pronto: " + (partesPr.length > 1 ? partesPr.slice(0, -1).join(", ") +
 " (o nome do arquivo traz a data). O backup automático fica parado até lá, para esse arquivo não sair da rotação.";
 UI.toast(tPr, "ok", this._msRecado(tPr));
 if (nuvemOn && Nuvem.sincronizar) {
-try { Nuvem.sincronizar(eid).then(function () { try { self.render(); } catch (eR) {} }, function () {}); } catch (eS) {}
+try { Nuvem.sincronizar(eid).then(function () { try { self.renderFundo(); } catch (eR) {} }, function () {}); } catch (eS) {}
 }
 }
 if (nao.length) {
@@ -88097,10 +88122,44 @@ if (tag === "INPUT") return !/^(checkbox|radio|button|submit|reset|image|range|c
 return !!(ae.isContentEditable || (ae.getAttribute && ae.getAttribute("contenteditable") != null && ae.getAttribute("contenteditable") !== "false"));
 } catch (e) { return false; }
 },
+_relPonteiro: function () {
+var d = this._relPonteiroEm ? Date.now() - this._relPonteiroEm : -1;
+return d >= 0 && d < 10000;
+},
+_REL_FORMS: ["bdi-", "og-", "cron-", "exec-", "pc-", "lg-"],
+_relFormSujo: function () {
+try {
+var sel = this._REL_FORMS.map(function (p) { return "#main input[id^='" + p + "'],#main select[id^='" + p + "'],#main textarea[id^='" + p + "']"; }).join(",");
+var l = document.querySelectorAll(sel), i, k, el, tipo;
+for (i = 0; i < l.length; i++) {
+el = l[i]; tipo = String(el.type || "").toLowerCase();
+if (el.disabled || el.readOnly) continue;
+if (String(el.tagName).toUpperCase() === "SELECT") {
+var tem = false, difere = false;
+for (k = 0; k < el.options.length; k++) { if (el.options[k].defaultSelected) tem = true; if (el.options[k].defaultSelected !== el.options[k].selected) difere = true; }
+if (tem ? difere : el.selectedIndex > 0) return true;
+} else if (tipo === "checkbox" || tipo === "radio") {
+if (el.checked !== el.defaultChecked) return true;
+} else if (el.value !== el.defaultValue) {
+var ref = document.createElement(el.tagName); if (tipo && tipo !== "textarea") ref.type = tipo;
+ref.value = el.defaultValue;
+if (el.value !== ref.value) return true;
+}
+}
+} catch (e) {}
+return false;
+},
+_relSegurar: function (fundo) { return this._relOcupado() || this._relPonteiro() || (!!fundo && this._relFormSujo()); },
+_relRender: function () {
+var ae = null; try { ae = document.activeElement; } catch (e) {}
+var busca = !!(ae && ae.getAttribute && ae.getAttribute("data-crono-busca") != null);
+this.render();
+if (busca) this._cronoBuscaFocar();
+},
 _relerAberto: function (motivo, obraTambem) {
 if (!Auth.usuario() || this.tela === "login" || this._janelaSemDado) return;
 if (this.tela === "lista") {
-if (!this._relModalAberto() && !this._relOcupado()) { this._relerRenderPendente = false; try { this.render(); } catch (eL) {} }
+if (!this._relModalAberto() && !this._relSegurar()) { this._relerRenderPendente = false; try { this._relRender(); } catch (eL) {} }
 else this._relerDeverRender();
 return;
 }
@@ -88129,19 +88188,25 @@ var mObra = this._REL_OBRA[motivo] ? motivo : ((obraTambem && this._REL_OBRA[obr
 if (!(mObra && this.aba === "cronograma")) return;
 if (mObra === "crono_obra") { try { this._cronoPilhaConferir("outra-janela"); } catch (eP) {} }
 if (modal) { this._relerPendente = mObra; this._relerVigiar(); return; }
-if (this._relOcupado()) { this._relerDeverRender(); return; }
+if (this._relSegurar()) { this._relerDeverRender(); return; }
 this._relerPendente = null; this._relerRenderPendente = false;
-try { this.render(); } catch (eR1) {}
+try { this._relRender(); } catch (eR1) {}
 return;
 }
 if (modal) { this._relerPendente = motivo || "orcamentos"; this._relerVigiar(); return; }
 this.orcAtual = disco;
 try { this._cronoPilhaConferir("outra-janela"); } catch (eP2) {}
-if (this._relOcupado()) { this._relerPendente = null; this._relerDeverRender(); return; }
+if (this._relSegurar()) { this._relerPendente = null; this._relerDeverRender(); return; }
 this._relerPendente = null; this._relerRenderPendente = false;
-try { this.render(); } catch (eR2) {}
+try { this._relRender(); } catch (eR2) {}
 },
-_relerDeverRender: function () {
+renderFundo: function () {
+if (this._relSegurar(true)) { this._relerDeverRender(true); return false; }
+this._relRender();
+return true;
+},
+_relerDeverRender: function (fundo) {
+this._relerSoFundo = !!fundo && (!this._relerRenderPendente || this._relerSoFundo !== false);
 this._relerRenderPendente = true;
 this._relerRenderTok = this._rtok || 0;
 this._relerVigiar();
@@ -88154,15 +88219,17 @@ this._relerTimer = setInterval(function () { self._relerAplicarPendente(); }, 50
 _relerAplicarPendente: function () {
 if (this._relerRenderPendente && (this._rtok || 0) !== this._relerRenderTok) this._relerRenderPendente = false;
 if (!(this._relerPendente || this._relerRenderPendente)) { if (this._relerTimer) { clearInterval(this._relerTimer); this._relerTimer = null; } return; }
-if (this._relModalAberto() || this._relOcupado()) return;
+if (this._relModalAberto() || this._relOcupado() || this._relPonteiro()) return;
+if (!this._relerPendente && this._relerSoFundo && this._relFormSujo()) return;
 if (this._relerTimer) { clearInterval(this._relerTimer); this._relerTimer = null; }
 var m = this._relerPendente;
 this._relerPendente = null;
 if (m) { try { this._relerAberto(m); } catch (e) {} }
-if (this._relerRenderPendente && (this._rtok || 0) === this._relerRenderTok && !this._relModalAberto() && !this._relOcupado()) {
+if (this._relerRenderPendente && (this._rtok || 0) === this._relerRenderTok && !this._relModalAberto() && !this._relSegurar(this._relerSoFundo)) {
 this._relerRenderPendente = false;
-if (this.tela === "editor" || this.tela === "lista") { try { this.render(); } catch (eR) {} }
+try { this._relRender(); } catch (eR) {}
 }
+this._relerVigiar();
 },
 _relerAgendar: function (motivo) {
 var self = this;

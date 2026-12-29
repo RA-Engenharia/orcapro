@@ -1200,7 +1200,7 @@
       delete atual.senha;
       Store.salvar(eid(), ENT_PARCEIRO, atual);
       UI.toast("Tabela publicada. O parceiro já entra com o login " + p.login + ".", "ok");
-      App.render();
+      (App.renderFundo || App.render).call(App);
     })["catch"](function (e) {
       UI.toast("Não consegui falar com o servidor: " + (e && e.message ? e.message : e), "erro");
     });
@@ -1232,7 +1232,7 @@
         n++;
       });
       UI.toast(n ? "Catálogo de " + n + " parceiro(s) atualizado." : "Nenhum parceiro tem catálogo ainda.", "ok");
-      App.render();
+      (App.renderFundo || App.render).call(App);
     })["catch"](function (e) {
       UI.toast("Não consegui falar com o servidor: " + (e && e.message ? e.message : e), "erro");
     });

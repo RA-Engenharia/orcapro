@@ -2111,7 +2111,7 @@
              das fotos perdidas é a mentira educada que este projeto persegue. */
           if (falhas) UI.toast('Modelo "' + nome + '" trazido, mas ' + falhas + " foto(s) não couberam.", "aviso");
           else UI.toast('Modelo "' + nome + '" trazido, com ' + chaves.length + " foto(s).", "ok");
-          App.render();
+          (App.renderFundo || App.render).call(App);
         });
     });
   };

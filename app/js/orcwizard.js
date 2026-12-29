@@ -979,7 +979,7 @@
                 ". O orçamento continua em " + (vivo.uf || "—") + " · " + (vivo.competenciaSinapi || "—") +
                 " — troque em " + (typeof Icones !== "undefined" ? Icones.get("tabela", 15) : "") + " Tabelas quando quiser.", "erro");
             }
-            if (app.tela === "editor") app.render();
+            if (app.tela === "editor") (app.renderFundo || app.render).call(app);   /* a base leva segundos: ela já pode estar digitando */
           });
         }
       }

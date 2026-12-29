@@ -2965,7 +2965,7 @@
             UI._anaEmbSt[fE] = { quando: Date.now() };
             AnaliticoBases.carregar(fE).then(function () {
               delete UI._anaEmbSt[fE];
-              try { if (typeof App !== "undefined" && App.render) App.render(); } catch (eR) {}
+              try { if (typeof App !== "undefined" && App.render) (App.renderFundo || App.render).call(App); } catch (eR) {}
             }, function () { UI._anaEmbSt[fE] = { falhou: true, quando: Date.now() }; });
           }
           if (!UI._anaEmbSt[fE] || !UI._anaEmbSt[fE].falhou) return '<p class="muted" style="margin:6px 4px;font-size:12px">Abrindo a composição na base ' + Util.esc(fE) + '…</p>';
@@ -3184,7 +3184,7 @@
       if (pendEst.length) {
         var orcId = orc.id;
         App._anaBasesGarantir(pendEst, function () {
-          if (App.orcAtual && App.orcAtual.id === orcId && document.getElementById("ins-busca")) App.render();
+          if (App.orcAtual && App.orcAtual.id === orcId && document.getElementById("ins-busca")) (App.renderFundo || App.render).call(App);
         });
         R = App._insumosOrcResolver();
       }
