@@ -154,7 +154,7 @@
       f.origem = { texto: HF().origem(ft), url: ft.url || "" };
       if (arr(ft.cab).length && Object.keys(ft.todas).length) f.medidas = { cab: ft.cab.map(function (c) { return txt(c).replace(/\*+$/, ""); }), linhas: Object.keys(ft.todas).map(function (k) { return { dn: k, atual: k === ft.chave, valores: ft.todas[k], codigo: ft.codigos[k] || "" }; }) };
       f.dados = arr(ft.dados);
-    } else if (fc && fc.icone) f.figura = PASTA_FIG + fc.icone + "-" + LADO + ".png";
+    } else if (fc && fc.icone) f.figura = PASTA_FIG + fc.icone + "-" + LADO + ".webp";
     function id1(r, v) { if (v != null && v !== "") f.ident.push([r, txt(v)]); }
     if (S) id1("Sistema", S.nome);
     if (M && a.classe !== "peca") id1(a.classe === "acessorio" ? "Tubo ligado" : "Material", M.nome);

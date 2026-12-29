@@ -113,6 +113,35 @@
    * 1. CAIXAS DE EMBUTIR (4×2, 4×4) — PVC amarela (Tigre) e metálica estampada
    * ===================================================================== */
   var NOM = 4 * 25.4;   /* 101,6 mm: o lado nominal de 4 polegadas */
+  /* PROPRIEDADES DAS CAIXAS (28/12/2026): só o que está escrito na ficha lida. Peso 0 e texto vazio = a ficha não traz (a soma de peso acusa a falta, nunca estima). A chapa de aço não tem ficha */
+  var FT_AM = "Ficha técnica Tigreflex da Tigre, julho de 2025", NBR_CX = "ABNT NBR 15465 e NBR 5410", PVC_AM_TX = "PVC antichama, amarelo";
+  var PROP_CX = {
+    cx_4x2_pvc: { corpo: PVC_AM_TX, norma: NBR_CX, ip: "IP40", cod: "33043538", ent: "Laterais: 3/4, 1/2 e 3/4; em cima e embaixo: 1/2 e 3/4; fundo: 3/4, 1 e 3/4 (desenho da p. 3; a figura da p. 2 traz duas de 1 ou 3/4)", fonte: FT_AM + ", p. 1 a 3" },
+    cx_4x4_pvc: { corpo: PVC_AM_TX, norma: NBR_CX, ip: "IP40", cod: "33043619", ent: "Cada lateral: 3/4, 1/2 e 3/4; fundo: três de 3/4 e duas de 1", fonte: FT_AM + ", p. 1 a 3" },
+    cx_4x4_pvc_wavin: { corpo: "PVC que não propaga chama, preto", norma: "ABNT NBR 15465, NBR 5410 e NBR IEC 60670-1", ip: "", ent: "10 de 20 mm e 6 de 25 mm", temp: "Até 45 °C", peso: 0.069, cod: "11557", fonte: "Ficha técnica Eletroduto Rígido da Amanco Wavin (FTC000021), p. 2 e 13" },
+    cx_oct_4x4_fundo_movel: { corpo: PVC_AM_TX, norma: NBR_CX, ip: "IP40", cod: "33043155", ent: "Até 1 polegada", carga: 8, fonte: FT_AM + ", p. 1, 2 e 4" },
+    cx_oct_3x3_anel: { corpo: PVC_AM_TX, norma: NBR_CX, ip: "IP40", ent: "Até 1 polegada na linha; 3/4 nas laterais e no fundo (desenho)", fonte: FT_AM + ", p. 1 a 3" }
+  };
+  function paramsPropCx(teto) {
+    var S = " (vazio = a ficha lida não traz)", G2 = "Propriedades", r = [
+      Pf("Modelo_cod", "inteiro", 0, "Dimensões", teto ? "Forma da caixa de PVC: 0 = fundo móvel, com o aro e as orelhas de fora; 1 = 3×3 de anel deslizante. A metálica segue o Material_caixa" : "Forma da caixa de PVC: 0 = amarela, com cinta de encaixe; 1 = preta, para eletroduto rígido. A metálica segue o Material_caixa"),
+      Pf("Material_corpo", "texto", "", G2, "Material e cor do corpo" + S), Pf("Norma", "texto", "", G2, "Normas citadas na ficha" + S), Pf("Grau_protecao", "texto", "", G2, "Grau de proteção" + S),
+      Pf("Entradas", "texto", "", G2, "Entradas de eletroduto que a caixa traz marcadas" + S), Pf("Temperatura", "texto", "", G2, "Temperatura de uso" + S), Pf("Peso_kg", "numero", 0, G2, "Peso da peça (kg); 0 = a ficha lida não traz, e a soma de peso acusa a falta"),
+      Pf("Fonte_propriedades", "texto", "", G2, "Documento e página de onde saíram as propriedades"), Pf("Codigo_fabricante", "texto", "", "Catálogo e preço", "Referência do fabricante")];
+    if (teto) r.splice(6, 0, Pf("Carga_lingueta_kg", "numero", 0, G2, "Carga que a lingueta do fundo segura (kg; 0 = não tem ou a ficha não traz). Não serve para ventilador nem para o que vibra"));
+    return r;
+  }
+  function comProp(base, cat) {
+    var q = PROP_CX[cat]; if (!q) return base;
+    base.Material_corpo = q.corpo; base.Norma = q.norma; base.Grau_protecao = q.ip; base.Entradas = q.ent; base.Fonte_propriedades = q.fonte;
+    if (q.temp) base.Temperatura = q.temp; if (q.peso) base.Peso_kg = q.peso; if (q.cod) base.Codigo_fabricante = q.cod; if (q.carga) base.Carga_lingueta_kg = q.carga; return base;
+  }
+  /* A MALHA DA CAIXA (js/elefotocaixa.js). ⚠ As medidas entram presas à faixa que a peça aceita: um projeto com a caixa mexida à mão abre com a caixa, não com erro no lugar dela */
+  function faixa(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function fotoCaixa(c, nome, P, v, metal, yc) {
+    var E = dep("EleFoto", "elefoto.js"); if (!E) throw new Error("a malha da peça (js/elefoto.js) não carregou");
+    E.naCena(c, nome, P, { y: yc, mat: metal ? G.MAT.GALV : (txt(v.Material) || G.MAT.PVC_AM) });
+  }
   function paramsCaixa(extra) {
     return [
       Pf("Material_caixa", "texto", "PVC", "Materiais", "PVC (antichama, amarela) ou Metalica (chapa estampada, galvanizada): muda a aparência e a composição SINAPI"),
@@ -123,52 +152,51 @@
       Pf("Parede", "comprimento", 0.002, "Dimensões", "Espessura da parede (PVC) ou da chapa (metálica) — a ficha da caixa PVC NÃO publica a espessura: valor usual, a conferir"),
       Pf("Dist_furos", "comprimento", 0.0835, "Dimensões", "Distância entre os furos das orelhas (parafusos do suporte), na vertical — catálogo; metálica: usual (83,5), a conferir"),
       Pf("Dist_furos_h", "comprimento", 0, "Dimensões", "Distância horizontal entre os furos (4×4: 45 mm do catálogo); 0 = um furo por orelha"),
-      Pf("Orelha_sai", "comprimento", 0, "Dimensões", "Quanto a orelha passa do corpo nominal de 4″ (4×2 PVC: (108,5 − 101,6) ÷ 2) — interpretação do desenho da ficha"),
-      Pf("Entrada_DN", "inteiro", 25, "Elétrica", "DN do eletroduto que entra (20 = 1/2″, 25 = 3/4″): o tampão pré-cortado tem DN + 2 mm", "instancia"),
+      Pf("Orelha_sai", "comprimento", 0, "Dimensões", "Medida antiga (quanto a borda passa das 4″ nominais). A forma da caixa sai hoje da cota total; fica para o projeto salvo abrir igual"),
+      Pf("Entrada_DN", "inteiro", 25, "Elétrica", "DN do eletroduto que entra (20 = 1/2″, 25 = 3/4″, 32 = 1″): é o tamanho da boca de ligação; as medalhas da caixa são as do catálogo", "instancia"),
       Pf("Altura_montagem", "comprimento", 0.30, "Restrições", "Do piso ao centro da caixa: a SINAPI separa baixa (0,30 m), média (1,30 m) e alta (2,00 m)", "instancia"),
       Pf("Circuito", "texto", "", "Elétrica", "Circuito de proteção no quadro (informativo)", "instancia")
-    ].concat(extra || [], paramFonte());
+    ].concat(extra || [], paramsPropCx(false), paramFonte());
   }
   function conectoresCaixa() {
     return [con("el", "Eletroduto (fundo)", "0", "Altura_montagem", "-Profundidade", { x: 0, y: 0, z: -1 }),
       con("el_e", "Eletroduto (lateral esquerda)", "-Largura/2", "Altura_montagem", "-Profundidade/2", { x: -1, y: 0, z: 0 }, true),
       con("el_d", "Eletroduto (lateral direita)", "Largura/2", "Altura_montagem", "-Profundidade/2", { x: 1, y: 0, z: 0 }, true)];
   }
-  function gerarCaixa(kind) {
+  function gerarCaixa() {
     return function (c, v) {
-      var metal = /^metal/i.test(txt(v.Material_caixa)), oel = metal ? 0 : Math.max(0, num(v.Orelha_sai, 0));
-      var W = Math.max(0.03, num(v.Largura, 0.07)), H = Math.max(0.05, num(v.Altura, 0.1085)) - 2 * oel, D = Math.max(0.02, num(v.Profundidade, 0.0475)), t = Math.min(0.006, Math.max(0.0008, num(v.Parede, 0.002)));
-      G.caixaRet(c, { W: W, H: H, D: D, t: t, yc: num(v.Altura_montagem, 0.3), orelha: oel, furoV: num(v.Dist_furos, 0.0835), furoH: num(v.Dist_furos_h, 0), metal: metal,
-        dn: num(v.Entrada_DN, 25), kind: kind, mat: metal ? G.MAT.GALV : (txt(v.Material) || G.MAT.PVC_AM) });
+      var metal = /^metal/i.test(txt(v.Material_caixa));
+      fotoCaixa(c, "ele_caixa_luz", { mod: metal ? 2 : (Math.round(num(v.Modelo_cod, 0)) === 1 ? 1 : 0), W: faixa(num(v.Largura, 0.07), 0.04, 0.6), H: faixa(num(v.Altura, 0.1085), 0.05, 0.6), D: faixa(num(v.Profundidade, 0.0475), 0.028, 0.3), t: faixa(num(v.Parede, 0.002), 0.0008, 0.006),
+        fv: Math.max(0, num(v.Dist_furos, 0.0835)), fh: Math.max(0, num(v.Dist_furos_h, 0)) }, v, metal, num(v.Altura_montagem, 0.3));
     };
   }
   function tipoCaixa(id, nome, cat, extra) {
     var it = item(cat), v = vFonte([cat], null), metal = /metal/.test(cat);
-    var base = { Material_caixa: metal ? "Metalica" : "PVC", Material: metal ? G.MAT.GALV : (cat === "cx_4x4_pvc_wavin" ? G.MAT.PVC : G.MAT.PVC_AM),
+    var base = { Material_caixa: metal ? "Metalica" : "PVC", Material: metal ? G.MAT.GALV : (cat === "cx_4x4_pvc_wavin" ? "pvc preto da caixa" : G.MAT.PVC_AM), Modelo_cod: cat === "cx_4x4_pvc_wavin" ? 1 : 0,
       Largura: cotaM(cat, "largura_mm"), Altura: cotaM(cat, "altura_mm"), Profundidade: cotaM(cat, "profundidade_mm"),
       Parede: metal ? cotaM(cat, "chapa_mm") : cotaOr(cat, "parede_mm", 2), Dist_furos: cotaOr(cat, "dist_furos_orelha_mm", 83.5), Dist_furos_h: cotaOr(cat, "dist_furos_orelha_horizontal_mm", 0) };
     Object.keys(v).forEach(function (k) { base[k] = v[k]; });
     if (!metal && !Cat.cota(cat, "parede_mm")) base.Cotas_a_conferir = (base.Cotas_a_conferir ? base.Cotas_a_conferir + "; " : "") + "parede_mm: sem-fonte-conferir (a ficha não publica; usual 2 mm)";
     Object.keys(extra || {}).forEach(function (k) { base[k] = extra[k]; });
     void it;
-    return tipo(id, nome, base, [cat]);
+    return tipo(id, nome, comProp(base, cat), [cat]);
   }
   var famCx42 = def({
     id: "ele-caixa-4x2", nome: "Caixa de luz 4×2 (embutir)", mep: "caixa_4x2", ids: ["cx_4x2_pvc", "cx_4x2_metal"], conectores: conectoresCaixa(),
-    descricao: "Caixa de luz 4×2 de embutir (tomada, interruptor, ponto). Corpo OCO com a parede de verdade (de frente se vê o fundo), orelhas com o furo do parafuso do suporte a 83,5 mm, tampões pré-cortados no fundo, nas laterais, no topo e na base (DN + 2 mm) e nervuras. PVC amarela (Tigre Tigreflex) ou metálica estampada. Origem: na face da parede, no centro da caixa; o corpo fica atrás e a boca abre para +Z. A SINAPI orça pelo material e pela altura (baixa, média, alta).",
+    descricao: "Caixa de luz 4×2 de embutir (tomada, interruptor, ponto). A forma da peça do catálogo: a medalha de cada entrada cortada na parede com as duas pontes, a cinta da boca onde outra caixa se encaixa, as orelhas do parafuso a 83,5 mm e as fendas de recorte. PVC amarela (Tigre Tigreflex) ou metálica estampada, com a medalha dupla de 1 1/8″ e 7/8″. Origem: na face da parede, no centro da caixa; o corpo fica atrás e a boca abre para +Z. A SINAPI orça pelo material e pela altura (baixa, média, alta).",
     parametros: paramsCaixa(),
     tipos: [tipoCaixa("pvc", "PVC amarela 4×2 (Tigre)", "cx_4x2_pvc", { Orelha_sai: (cotaMM("cx_4x2_pvc", "altura_mm") - NOM) / 2 / 1000 }),
             tipoCaixa("metal", "Metálica estampada 4×2 (galvanizada)", "cx_4x2_metal")],
-    gerar: gerarCaixa("4x2")
+    gerar: gerarCaixa()
   });
   var famCx44 = def({
     id: "ele-caixa-4x4", nome: "Caixa de luz 4×4 (embutir)", mep: "caixa_4x4", ids: ["cx_4x4_pvc", "cx_4x4_pvc_wavin", "cx_4x4_metal"], conectores: conectoresCaixa(),
-    descricao: "Caixa de luz 4×4 de embutir (dois a seis módulos na placa 4×4). Corpo OCO, quatro pinos de parafuso (83,5 mm na vertical e 45 mm na horizontal, catálogo Tigre), tampões pré-cortados no fundo, nas laterais, no topo e na base. PVC amarela (Tigre), PVC (Amanco Wavin, eletroduto rígido) ou metálica estampada. Origem: na face da parede, no centro da caixa; o corpo fica atrás e a boca abre para +Z.",
+    descricao: "Caixa de luz 4×4 de embutir (dois a seis módulos na placa 4×4). A forma da peça do catálogo: quatro orelhas de parafuso (83,5 mm na vertical e 45 mm na horizontal), as medalhas cortadas na parede e no fundo e a borda reforçada. PVC amarela (Tigre), PVC preta (Amanco Wavin, para eletroduto rígido) ou metálica estampada. Origem: na face da parede, no centro da caixa; o corpo fica atrás e a boca abre para +Z.",
     parametros: paramsCaixa(),
     tipos: [tipoCaixa("pvc", "PVC amarela 4×4 (Tigre)", "cx_4x4_pvc"),
             tipoCaixa("wavin", "PVC 4×4 (Amanco Wavin, eletroduto rígido)", "cx_4x4_pvc_wavin"),
             tipoCaixa("metal", "Metálica estampada 4×4 (galvanizada)", "cx_4x4_metal", { Dist_furos: 0.0835, Dist_furos_h: 0.045 })],
-    gerar: gerarCaixa("4x4")
+    gerar: gerarCaixa()
   });
 
   /* =====================================================================
@@ -178,96 +206,118 @@
     return [
       Pf("Material_caixa", "texto", "PVC", "Materiais", "PVC (antichama, amarela) ou Metalica (chapa estampada, galvanizada)"),
       Pf("Material", "material", "pvc amarelo caixa", "Materiais", "Material do corpo (nome do 3D)"),
-      Pf("Diametro_total", "comprimento", 0.1056, "Dimensões", "Diâmetro de ponta a ponta das orelhas (cota A da ficha Tigre); metálica: o diâmetro do catálogo"),
-      Pf("Diametro_corpo", "comprimento", 0.0855, "Dimensões", "Diâmetro do corpo (cota B da ficha Tigre — interpretação: a ficha não traz legenda; a imagem da vista lateral dá o corpo); metálica: entre faces"),
+      Pf("Diametro_total", "comprimento", 0.1056, "Dimensões", "Diâmetro do aro da boca (cota A da ficha Tigre); as orelhas de fora passam 7,6 mm dele, medido no desenho. Metálica: o diâmetro do catálogo"),
+      Pf("Diametro_corpo", "comprimento", 0.0855, "Dimensões", "Distância entre faces do corpo de oito lados, por dentro (cota B da ficha Tigre, no desenho); 3×3 e metálica: por fora"),
       Pf("Profundidade", "comprimento", 0.0605, "Dimensões", "Profundidade — catálogo (cota C)"),
       Pf("Parede", "comprimento", 0.002, "Dimensões", "Espessura da parede / da chapa — PVC: usual, a ficha não publica; metálica: catálogo (chapa)"),
       Pf("Fundo_recuo", "comprimento", 0, "Dimensões", "Quanto o FUNDO MÓVEL desceu da posição de fábrica (0 = no fundo): o fundo se destaca e reduz a profundidade útil", "instancia"),
-      Pf("Entrada_DN", "inteiro", 25, "Elétrica", "DN do eletroduto que entra (20 ou 25): o tampão pré-cortado tem DN + 2 mm", "instancia"),
+      Pf("Entrada_DN", "inteiro", 25, "Elétrica", "DN do eletroduto que entra (20 ou 25): é o tamanho da boca de ligação; as medalhas da caixa são as do catálogo", "instancia"),
       Pf("Altura_montagem", "comprimento", 2.60, "Restrições", "Do piso à face de baixo da laje ou do forro (a boca da caixa)", "instancia"),
       Pf("Aplicacao", "texto", "laje", "Elétrica", "laje ou forro (a SINAPI orça só laje: o forro usa a de laje)", "instancia"),
       Pf("Circuito", "texto", "", "Elétrica", "Circuito de proteção no quadro (informativo)", "instancia")
-    ].concat(paramFonte());
+    ].concat(paramsPropCx(true), paramFonte());
   }
   function tipoOct(id, nome, cat, corpoNome, extra) {
     var metal = /metal/.test(cat), v = vFonte([cat], null);
     var base = { Material_caixa: metal ? "Metalica" : "PVC", Material: metal ? G.MAT.GALV : G.MAT.PVC_AM, Profundidade: cotaM(cat, "profundidade_mm"), Parede: metal ? cotaM(cat, "chapa_mm") : 0.002 };
     if (cat === "cx_oct_4x4_fundo_movel") { base.Diametro_total = cotaM(cat, "diametro_externo_mm"); base.Diametro_corpo = cotaM(cat, corpoNome); }
-    else if (cat === "cx_oct_3x3_anel") { base.Diametro_total = cotaM(cat, "dim_A_mm"); base.Diametro_corpo = cotaM(cat, corpoNome); }
+    else if (cat === "cx_oct_3x3_anel") { base.Diametro_total = cotaM(cat, "dim_A_mm"); base.Diametro_corpo = cotaM(cat, corpoNome); base.Modelo_cod = 1; }
     else { base.Diametro_total = cotaM(cat, "diametro_externo_mm"); base.Diametro_corpo = base.Diametro_total; }
     Object.keys(v).forEach(function (k) { base[k] = v[k]; });
     Object.keys(extra || {}).forEach(function (k) { base[k] = extra[k]; });
-    return tipo(id, nome, base, [cat]);
+    return tipo(id, nome, comProp(base, cat), [cat]);
   }
   var famOct = def({
     id: "ele-caixa-octogonal", nome: "Caixa octogonal 4×4 (laje)", mep: "caixa_octogonal", ids: ["cx_oct_4x4_fundo_movel", "cx_oct_3x3_anel", "cx_oct_4x4_metal"],
     conectores: [con("el", "Eletroduto (fundo móvel, por cima)", "0", "Altura_montagem + Profundidade", "0", { x: 0, y: 1, z: 0 }),
       con("el_l1", "Eletroduto (lateral +Z)", "0", "Altura_montagem + Profundidade*0.55", "Diametro_corpo/2", { x: 0, y: 0, z: 1 }, true),
       con("el_l2", "Eletroduto (lateral −Z)", "0", "Altura_montagem + Profundidade*0.55", "-Diametro_corpo/2", { x: 0, y: 0, z: -1 }, true)],
-    descricao: "Caixa octogonal de embutir na laje (ponto de teto, luminária, caixa de passagem do forro). Corpo OCO, orelhas com o furo do parafuso, FUNDO MÓVEL (parâmetro Fundo_recuo), tampões pré-cortados no fundo (quatro, em losango) e na lateral (seis, sem tapar as orelhas). PVC amarela (Tigre fundo móvel e 3×3 com anel) ou metálica estampada de oito faces. Origem: na face de baixo da laje, no centro; a boca abre para BAIXO e o corpo sobe para dentro da laje. A lingueta da octogonal não serve para ventilador (nota da ficha Tigre).",
+    descricao: "Caixa octogonal de embutir na laje (ponto de teto, luminária, caixa de passagem do forro). A forma da peça do catálogo: aro da boca, corpo de oito faces com a medalha cortada em cada uma, orelhas de fora que pregam na fôrma, orelhas do parafuso e o FUNDO MÓVEL (parâmetro Fundo_recuo) com a lingueta que segura luminária de até 8 kg. PVC amarela (Tigre, fundo móvel e 3×3 de anel deslizante) ou metálica estampada, de oito faces com a tampa redonda. Origem: na face de baixo da laje, no centro; a boca abre para BAIXO e o corpo sobe para dentro da laje. A lingueta da octogonal não serve para ventilador (nota da ficha Tigre).",
     parametros: paramsOct(),
     tipos: [tipoOct("pvc", "PVC amarela 4×4 fundo móvel (Tigre)", "cx_oct_4x4_fundo_movel", "dim_B_mm"),
             tipoOct("pvc3", "PVC amarela 3×3 com anel deslizante (Tigre)", "cx_oct_3x3_anel", "dim_B_mm"),
             tipoOct("metal", "Metálica estampada 4×4 (galvanizada)", "cx_oct_4x4_metal")],
     gerar: function (c, v) {
       var metal = /^metal/i.test(txt(v.Material_caixa));
-      G.caixaOct(c, { Dc: Math.max(0.05, num(v.Diametro_corpo, 0.0855)), Dt: metal ? num(v.Diametro_corpo, 0.0855) : num(v.Diametro_total, 0.1056), D: Math.max(0.03, num(v.Profundidade, 0.0605)),
-        t: Math.min(0.006, Math.max(0.0008, num(v.Parede, 0.002))), yc: num(v.Altura_montagem, 2.6), recuo: num(v.Fundo_recuo, 0), metal: metal, dn: num(v.Entrada_DN, 25),
-        mat: metal ? G.MAT.GALV : (txt(v.Material) || G.MAT.PVC_AM) });
+      var m = metal ? 2 : (Math.round(num(v.Modelo_cod, 0)) === 1 ? 1 : 0), B = faixa(num(v.Diametro_corpo, 0.0855), 0.055, 0.4), A = metal ? B : Math.max(num(v.Diametro_total, 0.1056), m === 1 ? B * 1.11 + 0.001 : B * 1.1 + 0.0105);   /* o aro sempre abraça o corpo de oito faces */
+      fotoCaixa(c, "ele_caixa_oct", { mod: m, A: A, B: B, D: faixa(num(v.Profundidade, 0.0605), 0.035, 0.3), t: faixa(num(v.Parede, 0.002), 0.0008, 0.006), recuo: Math.max(0, num(v.Fundo_recuo, 0)) }, v, metal, num(v.Altura_montagem, 2.6));
     }
   });
 
   /* =====================================================================
    * 3. PLACAS e TAMPA
    * ===================================================================== */
-  var PASSO_POSTO = 0.0305, LINHA_4X4 = 0.0456;   /* passo do módulo e das duas linhas da 4×4: os mesmos do ra-tomada (PLACA_PARAMS, js/familiasra.js) */
+  var PASSO_POSTO = 0.0305;   /* medida antiga, guardada para o projeto salvo */
   function paramsPlaca(postos) {
     return [
       Pf("Postos", "inteiro", postos, "Elétrica", "Número de postos (módulos) da placa; 0 = placa cega"),
       Pf("Placa_L", "comprimento", 0.12, "Dimensões", "Lado MAIOR da placa — catálogo"),
       Pf("Placa_A", "comprimento", 0.083, "Dimensões", "Lado MENOR da placa — catálogo"),
-      Pf("Espessura", "comprimento", 0.0025, "Dimensões", "Espessura da placa (sem fonte: usual — conferir)"),
-      Pf("Passo_posto", "comprimento", PASSO_POSTO, "Dimensões", "Distância entre os centros de dois postos (30,5 mm, a mesma da ra-tomada)"),
-      Pf("Janela_L", "comprimento", 0.0265, "Dimensões", "Largura do rebaixo do posto (módulo 25 mm + folga)" + MODEL),
-      Pf("Janela_A", "comprimento", 0.0515, "Dimensões", "Altura do rebaixo do posto (módulo 50 mm + folga)" + MODEL),
-      Pf("Afastados", "simnao", false, "Dimensões", "2 postos AFASTADOS (placa de duas caixas): os postos ficam a um quarto da largura do centro"),
-      Pf("Modulo_preenchido", "texto", "cego", "Elétrica", "cego (módulo cego no posto: a placa como sai da loja) ou vazio (o rebaixo escuro, sem módulo)", "instancia"),
+      Pf("Espessura", "comprimento", 0.0025, "Dimensões", "Medida antiga (sem fonte). A placa hoje tem o perfil curvo da ficha, com 9,5 mm no meio; fica para o projeto salvo abrir igual"),
+      Pf("Passo_posto", "comprimento", PASSO_POSTO, "Dimensões", "Medida antiga. O passo entre módulos hoje é o da ficha (22,4 mm)"),
+      Pf("Janela_L", "comprimento", 0.0265, "Dimensões", "Medida antiga. A janela hoje é a da ficha (42,7 mm de largura)"),
+      Pf("Janela_A", "comprimento", 0.0515, "Dimensões", "Medida antiga. A janela hoje é a da ficha (22,6 mm por módulo)"),
+      Pf("Afastados", "simnao", false, "Dimensões", "2 postos AFASTADOS: duas janelas, com os centros a 44,7 mm (foto do produto)"),
+      Pf("Marca_relevo", "simnao", false, "Dimensões", "Marca do fabricante em relevo no canto de baixo, como na foto. Só muda o desenho"),
+      Pf("Modulo_preenchido", "texto", "cego", "Elétrica", "cego (módulo cego em cada posto) ou vazio (a janela aberta, como a placa sai da loja)", "instancia"),
       Pf("Altura_montagem", "comprimento", 0.30, "Restrições", "Do piso ao centro da placa", "instancia"),
       Pf("Material", "material", "plástico branco", "Materiais", "Termoplástico branco")
-    ].concat(paramFonte());
+    ].concat(paramsPropPl(), paramFonte());
+  }
+  /* PROPRIEDADES E PREÇO DA PLACA (28/12/2026). Peso: o líquido da página de cada código no site do fabricante (placa, suporte e parafusos); placa sem código na linha = 0, e a soma acusa a falta.
+     ⚠ PREÇO: a SINAPI só tem composição da placa de 3 postos (4×2) e de 6 postos (4×4), com o suporte e a instalação, uma por altura. Nas outras ela publica o INSUMO da placa e o do suporte: entra o
+     material, marcado. A 4×4 de 3 e de 5 postos não tem insumo: pendente. Nunca o código da placa vizinha */
+  var FT_LIZ = "Ficha técnica Tramontina DT-003-Rev.01 (placas Liz), p. 1; peso: página do produto no site da Tramontina, 28/12/2026";
+  var PROP_PL = { "4x2": { cega: [0.045, "57106001"], p1: [0.043, "57106003"], p2: [0.040, "57106005"], p3: [0.043, "57106007"], p2af: [0.044, "57106006"] }, "4x4": { cega: [0.070, "57106021"], p2: [0.068, "57106023"], p6: [0.065, "57106031"] } };
+  var INS_PL = { "4x2": { sup: ["38099", 1.42], n: { 0: ["38091", 2.28], 1: ["38092", 2.16], 2: ["38093", 2.24] } }, "4x4": { sup: ["38100", 2.33], n: { 0: ["38095", 4.83], 2: ["38096", 5.19], 4: ["38097", 5.57] } } };
+  var COMP_PL = { "4x2": { n: 3, baixa: "91947", media: "91946", alta: "91945" }, "4x4": { n: 6, baixa: "91951", media: "91950", alta: "91949" } };
+  function paramsPreco() {
+    var G3 = "Catálogo e preço";
+    return [Pf("Codigo_fabricante", "texto", "", G3, "Referência do fabricante"), Pf("Preco_unitario", "numero", 0, G3, "R$ por unidade, sem BDI: só quando não há composição SINAPI da peça"), Pf("Fonte_preco", "texto", "", G3), Pf("Data_preco", "texto", "", G3),
+      Pf("Peca_catalogo", "texto", "", G3), Pf("Preco_provisorio", "simnao", false, G3), Pf("Motivo_preco", "texto", "", G3)];
+  }
+  function paramsPropPl() {
+    var G2 = "Propriedades", S = " (vazio = a ficha lida não traz)";
+    return [Pf("Material_corpo", "texto", "", G2, "Matéria-prima e acabamento" + S), Pf("Fixacao", "texto", "", G2, "Como a placa prende" + S), Pf("Itens_inclusos", "texto", "", G2, "O que vem com a placa" + S), Pf("Certificacao", "texto", "", G2, "Certificação" + S),
+      Pf("Peso_kg", "numero", 0, G2, "Peso líquido da placa com suporte e parafusos (kg), sem os módulos: cada módulo cego soma 0,006 kg (cód. 57115090). 0 = sem fonte, e a soma de peso acusa a falta"),
+      Pf("Fonte_propriedades", "texto", "", G2, "Documento e página de onde saíram as propriedades")].concat(paramsPreco());
+  }
+  function precoPlaca(kind, base, id) {
+    var q = INS_PL[kind], i = q.n[base.Postos]; if (!i) return base;
+    base.Preco_unitario = Math.round((i[1] + q.sup[1]) * 100) / 100; base.Fonte_preco = "SINAPI MG 06/2026, insumos: placa " + i[0] + " + suporte " + q.sup[0]; base.Data_preco = "06/2026"; base.Peca_catalogo = "ELE-PLACA-" + kind.toUpperCase() + "-" + id.toUpperCase();
+    base.Preco_provisorio = true; base.Motivo_preco = "só o material (placa e suporte): a SINAPI não tem a composição desta placa instalada" + (base.Afastados ? ", nem separa postos juntos de afastados" : "") + (base.Postos ? "; o módulo cego não está no preço" : "");
+    return base;
+  }
+  /* as composições da placa montada, uma por altura (os mesmos limites do alturaCaixa): só a linha da altura da peça tem quantidade */
+  function servicosPlaca(f, kind) {
+    var d = "Suporte parafusado com placa de encaixe " + (kind === "4x2" ? "4×2" : "4×4") + ", ", A = [["baixa", "baixo (0,30 m do piso)", "se(Altura_montagem < 0.8; 1; 0)"], ["media", "médio (1,30 m do piso)", "se(Altura_montagem < 0.8; 0; se(Altura_montagem < 1.65; 1; 0))"], ["alta", "alto (2,00 m do piso)", "se(Altura_montagem < 1.65; 0; 1)"]];
+    f.servicos = A.map(function (a) { return { id: "placa_" + a[0], descricao: d + a[1], unidade: "un", quantidade: a[2], alternativa: true }; }); f.quantitativo.porServicos = true;
+    f.tipos.forEach(function (t) { if (t.valores.Postos === COMP_PL[kind].n) { t.codigos = {}; A.forEach(function (a) { t.codigos["placa_" + a[0]] = COMP_PL[kind][a[0]]; }); } });
+    return f;
   }
   function tipoPlaca(id, nome, cat, postos, extra) {
-    var v = vFonte([cat], null);
+    var v = vFonte([cat], null), kind = /4x4/.test(cat) ? "4x4" : "4x2", pr = PROP_PL[kind][id];
     var base = { Postos: postos, Placa_L: cotaM(cat, "largura_mm"), Placa_A: cotaM(cat, "altura_mm"), Espessura: cotaM(cat, "espessura_mm") };
     Object.keys(v).forEach(function (k) { base[k] = v[k]; });
     Object.keys(extra || {}).forEach(function (k) { base[k] = extra[k]; });
-    return tipo(id, nome, base, [cat]);
+    base.Marca_relevo = true; base.Material_corpo = "Termoplástico injetado, branco, alto brilho"; base.Fixacao = "Encaixe no suporte; parafuso autoatarraxante 3,5 × 22 mm bicromatizado amarelo, escondido pela placa"; base.Itens_inclusos = "Placa, suporte e parafusos";
+    base.Certificacao = "Certificada em conjunto com os módulos de interruptor e tomada"; base.Fonte_propriedades = FT_LIZ; if (pr) { base.Peso_kg = pr[0]; base.Codigo_fabricante = pr[1]; }
+    return tipo(id, nome, precoPlaca(kind, base, id), [cat]);
   }
-  /* centros dos postos [[x, y]…] e o lado da placa na posição de uso */
-  function layoutPlaca(kind, v) {
-    var n = Math.max(0, Math.round(num(v.Postos, 0))), L = num(v.Placa_L, 0.12), A = num(v.Placa_A, 0.083), pas = num(v.Passo_posto, PASSO_POSTO), pos = [], k;
-    if (kind === "4x2") {
-      if (n <= 1) { if (n === 1) pos.push([0, 0]); return { w: A, h: L, postos: pos }; }   /* em pé */
-      var esp = sim(v, "Afastados") ? L / 4 * (n === 2 ? 1 : 1) : pas;
-      for (k = 0; k < n; k++) pos.push([(k - (n - 1) / 2) * (sim(v, "Afastados") && n === 2 ? L / 2 : pas), 0]);
-      void esp;
-      return { w: L, h: A, postos: pos };   /* deitada */
-    }
-    var cols = Math.max(1, Math.ceil(n / 2)), r, cc;
-    for (k = 0; k < n; k++) { r = Math.floor(k / cols); cc = k - cols * r; var nl = Math.min(cols, n - cols * r); pos.push([(cc - (nl - 1) / 2) * pas, LINHA_4X4 / 2 * (1 - 2 * r)]); }
-    return { w: L, h: A, postos: pos };
-  }
+  /* A MALHA DA PLACA (js/elefotoplaca.js): a 4×2 fica sempre EM PÉ, como na foto de cada código; um posto = módulo em pé, dois e três = módulos deitados e empilhados.
+     ⚠ As medidas entram presas à faixa que a peça aceita e o posto a mais sai com aviso: projeto com a placa mexida à mão abre com a placa, não com erro no lugar dela */
   function gerarPlaca(kind) {
     return function (c, v) {
-      var Ly = layoutPlaca(kind, v);
-      G.placa(c, { w: Ly.w, h: Ly.h, e: Math.max(0.0012, num(v.Espessura, 0.0025)), yc: num(v.Altura_montagem, 0.3), postos: Ly.postos, jan: [num(v.Janela_L, 0.0265), num(v.Janela_A, 0.0515)],
-        cheio: txt(v.Modulo_preenchido) === "vazio" ? "vazio" : "cego" });
+      var E = dep("EleFoto", "elefoto.js"), max = kind === "4x4" ? 6 : 3, n = Math.max(0, Math.round(num(v.Postos, 0))), L = num(v.Placa_L, 0.12), A = num(v.Placa_A, 0.083); if (!E) throw new Error("a malha da peça (js/elefoto.js) não carregou");
+      if (n > max) { (c.avisos = c.avisos || []).push("A placa " + (kind === "4x4" ? "4×4" : "4×2") + " leva no máximo " + max + " postos; pediu " + n + "."); n = max; }
+      E.naCena(c, "ele_placa", { k: kind === "4x4" ? 1 : 0, n: n, af: sim(v, "Afastados") ? 1 : 0, W: faixa(kind === "4x4" ? Math.max(L, A) : Math.min(L, A), kind === "4x4" ? 0.108 : 0.07, 0.4), L: faixa(kind === "4x4" ? Math.min(L, A) : Math.max(L, A), 0.1, 0.4),
+        cheio: txt(v.Modulo_preenchido) === "vazio" ? 0 : 1, marca: sim(v, "Marca_relevo") ? 1 : 0 }, { y: num(v.Altura_montagem, 0.3), mat: txt(v.Material) || G.MAT.BRANCO });
     };
   }
   var RA_NOTA = "Medida informada pelo Rogério em 28/10/2026 para Tramontina Liz e Pial Plus (a mesma da ra-tomada); o varejo publica a medida do catálogo L1 — conferir na ficha do modelo comprado.";
   var famPl42 = def({
     id: "ele-placa-4x2", nome: "Placa 4×2 (cega, 1 a 3 postos)", ids: ["placa_cega_4x2", "placa_4x2_liz", "placa_2postos_afastados_liz"],
-    descricao: "Placa (espelho) 4×2 branca: cega, 1 posto (em pé), 2 ou 3 postos (deitada) e 2 postos afastados. Bordas arredondadas em degraus (chanfro) e o rebaixo escuro de cada posto; o módulo cego entra por padrão (Modulo_preenchido = vazio mostra o rebaixo escuro). Não duplica a tomada: a ra-tomada continua com a placa dela — esta é a placa avulsa, da medida do catálogo L1. Origem: na face da parede, no centro da placa; a placa sai para +Z.",
+    descricao: "Placa (espelho) 4×2 da linha Liz: cega, com 1 posto (módulo em pé), 2 ou 3 postos juntos (módulos deitados, um em cima do outro) e 2 postos afastados. Perfil curvo, janela com chanfro, suporte e módulo cego da ficha do fabricante (Modulo_preenchido = vazio mostra a janela aberta). É a placa avulsa, para fechar caixa sem aparelho: a tomada e o interruptor já trazem a placa deles, e o preço dos dois já inclui suporte e placa. Origem: na face da parede, no centro da placa; a placa sai para +Z.",
     parametros: paramsPlaca(1),
     tipos: [tipoPlaca("cega", "Placa cega 4×2", "placa_cega_4x2", 0), tipoPlaca("p1", "Placa 4×2, 1 posto", "placa_4x2_liz", 1), tipoPlaca("p2", "Placa 4×2, 2 postos", "placa_4x2_liz", 2),
       tipoPlaca("p3", "Placa 4×2, 3 postos", "placa_4x2_liz", 3), tipoPlaca("p2af", "Placa 4×2, 2 postos afastados", "placa_2postos_afastados_liz", 2, { Afastados: true }),
@@ -277,15 +327,17 @@
       { id: "ra-p3", nome: "Placa 4×2, 3 postos (115 × 73, medida da ra-tomada)", valores: { Postos: 3, Placa_L: 0.115, Placa_A: 0.073, Espessura: 0.0025, Item_catalogo: "", Fonte: RA_NOTA, Nivel_fonte: "secundaria-lida", Cotas_a_conferir: "Placa_L, Placa_A: medida informada" }, fonte: RA_NOTA }],
     gerar: gerarPlaca("4x2")
   });
+  famPl42.tipos.forEach(function (t) { if (/^ra-/.test(t.id)) precoPlaca("4x2", t.valores, t.id); }); servicosPlaca(famPl42, "4x2");
   var famPl44 = def({
     id: "ele-placa-4x4", nome: "Placa 4×4 (cega, 2 a 6 postos)", ids: ["placa_cega_4x4", "placa_4x4_liz"],
-    descricao: "Placa (espelho) 4×4 branca: cega e de 2 a 6 postos em duas linhas (30,5 mm entre postos, 45,6 mm entre linhas, como a ra-tomada). Bordas arredondadas em degraus e o rebaixo escuro de cada posto. Origem: na face da parede, no centro da placa; a placa sai para +Z.",
-    parametros: paramsPlaca(2).map(function (p) { if (p.nome === "Placa_L") p.valor = 0.125; if (p.nome === "Placa_A") p.valor = 0.125; if (p.nome === "Janela_A") { p.valor = 0.0415; p.descricao = "Altura do rebaixo do posto na 4×4 (duas linhas a 45,6 mm)" + MODEL; } return p; }),
+    descricao: "Placa (espelho) 4×4 da linha Liz: cega e de 2 a 6 postos em duas colunas de até três módulos deitados. Perfil curvo, janelas com chanfro e a nervura do meio, suporte e módulo cego da ficha do fabricante. A linha tem a cega, a de 2 e a de 6 postos; as de 3, 4 e 5 seguem a mesma arrumação e estão a conferir. É a placa avulsa: a tomada e o interruptor já trazem a deles. Origem: na face da parede, no centro da placa; a placa sai para +Z.",
+    parametros: paramsPlaca(2).map(function (p) { if (p.nome === "Placa_L") p.valor = 0.125; if (p.nome === "Placa_A") p.valor = 0.125; if (p.nome === "Janela_A") p.valor = 0.0415; return p; }),
     tipos: [tipoPlaca("cega", "Placa cega 4×4", "placa_cega_4x4", 0), tipoPlaca("p2", "Placa 4×4, 2 postos", "placa_4x4_liz", 2), tipoPlaca("p3", "Placa 4×4, 3 postos", "placa_4x4_liz", 3),
       tipoPlaca("p4", "Placa 4×4, 4 postos", "placa_4x4_liz", 4), tipoPlaca("p5", "Placa 4×4, 5 postos", "placa_4x4_liz", 5), tipoPlaca("p6", "Placa 4×4, 6 postos", "placa_4x4_liz", 6),
       { id: "ra-p4", nome: "Placa 4×4, 4 postos (124 × 118, medida da ra-tomada)", valores: { Postos: 4, Placa_L: 0.124, Placa_A: 0.118, Espessura: 0.0025, Item_catalogo: "", Fonte: "Pial Plus, placa cega 4×4 branca, Telhanorte 632392 (a medida da ra-tomada, lote 2 de 28/10/2026)", Nivel_fonte: "secundaria-lida", Cotas_a_conferir: "Placa_L, Placa_A: varejo" }, fonte: "varejo" }],
     gerar: gerarPlaca("4x4")
   });
+  famPl44.tipos.forEach(function (t) { if (/^ra-/.test(t.id)) precoPlaca("4x4", t.valores, t.id); }); servicosPlaca(famPl44, "4x4");
   var famTampa = def({
     id: "ele-tampa-octogonal", nome: "Tampa da octogonal (cega ou com furo do plafon)", ids: ["tampa_octogonal"],
     descricao: "Tampa cega da caixa octogonal 4×4 (tampa de laje), lisa ou com o FURO CENTRAL do plafon (a passagem do cabo da luminária), com os dois parafusos sobre as orelhas. O diâmetro é o do catálogo (105,6 mm, o do conjunto com orelhas) e o furo central de 25 mm é modelagem. Origem: na face de baixo da laje; a tampa fica logo abaixo dela.",
@@ -458,18 +510,33 @@
       Pf("Classe", "texto", "II", "Elétrica", "Classe do DPS"), Pf("Rotulo", "texto", "II", "Elétrica", "Como o quadro e a legenda escrevem este DPS"), Pf("Cor_corpo", "texto", "vermelho", "Materiais", "vermelho (referência de final V) ou claro (final C)")]).map(function (p) { if (p.nome === "Altura") p.valor = 0.092; if (p.nome === "Profundidade") p.valor = 0.07; if (p.nome === "Prof_corpo") p.valor = 0.044; if (p.nome === "Altura_frontal") p.valor = 0.045; return p; }),
     tipos: tiposDps, gerar: gerarDin("dps")
   });
-  var tiposPente = [12, 16, 19, 57].map(function (n) {
-    var cat = "pente_fase_" + n + "p", v = vFonte([cat], null), vals = { Polos: n, Comprimento: cotaM(cat, "comprimento_mm"), Passo: cotaM(cat, "passo_mm"), Espessura: cotaM(cat, "espessura_mm") };
+  /* PENTE: a ficha dá comprimento, polos, fases e corrente; peso e preço são do varejo, um anúncio por referência, e só nas de 12 e 57 polos. [peso kg, R$, anúncio do peso, anúncio do preço] */
+  var LJ = "Telhanorte, ref. ", PENTE_LOJA = { "12-1": [0.052, 23.9, "980323"], "12-2": [0.084, 43.9, "980340"], "12-3": [0.122, 82.9, "1399853", "980366"], "57-1": [0.247, 109.9, "1749714"], "57-2": [0.426, 234.9, "1749722"], "57-3": [0.597, 294.9, "1749730"] };
+  var REF_PENTE = { 12: 210, 16: 285, 19: 320, 57: 1000 }, NF = { 1: "monofásico", 2: "bifásico", 3: "trifásico" };
+  function tipoPente(id, n, f) {
+    var cat = "pente_fase_" + n + "p", v = vFonte([cat], null), q = PENTE_LOJA[n + "-" + f], vals = { Polos: n, Fases: f, Comprimento: cotaM(cat, "comprimento_mm"), Passo: cotaM(cat, "passo_mm"), Espessura: cotaM(cat, "espessura_mm"), Codigo_fabricante: "S" + f + "F" + REF_PENTE[n] + "B" };
     Object.keys(v).forEach(function (k) { vals[k] = v[k]; });
-    return tipo(n + "p", "Barramento pente (fase) " + n + " polos", vals, [cat]);
-  });
+    if (q) {
+      vals.Peso_kg = q[0]; vals.Fonte_propriedades = "Ficha técnica Steck FT-04/03, p. 8; material, tensão e peso: " + LJ + q[2] + ", 28/12/2026"; vals.Preco_unitario = q[1]; vals.Fonte_preco = LJ + (q[3] || q[2]); vals.Data_preco = "28/12/2026";
+      vals.Peca_catalogo = "ELE-PENTE-" + vals.Codigo_fabricante; vals.Preco_provisorio = true; vals.Motivo_preco = "preço de uma loja só, conferir; é o material, sem a montagem";
+    }
+    return tipo(id, "Barramento pente (fase) " + n + " polos" + (id === n + "p" ? "" : ", " + NF[f]), vals, [cat]);
+  }
+  var tiposPente = [12, 16, 19, 57].map(function (n) { return tipoPente(n + "p", n, 3); });   /* os quatro de sempre: o trifásico, o da foto */
+  [1, 2].forEach(function (f) { [12, 16, 19, 57].forEach(function (n) { tiposPente.push(tipoPente(n + "p-" + f + "f", n, f)); }); });
   var famPente = def({
     id: "ele-barramento-pente", nome: "Barramento pente (fase)", ids: ["pente_fase_12p", "pente_fase_16p", "pente_fase_19p", "pente_fase_57p"],
-    descricao: "Barramento pente de fase 12, 16, 19 ou 57 polos (passo de 17,7 mm): barra de cobre com a capa isolante e os dentes que entram nos bornes de cima dos disjuntores. Origem: no centro da barra; os dentes saem para baixo.",
-    parametros: [Pf("Polos", "inteiro", 12, "Elétrica", "Número de polos (dentes)"), Pf("Comprimento", "comprimento", 0.21, "Dimensões", "Comprimento — catálogo"), Pf("Passo", "comprimento", 0.0177, "Dimensões", "Passo entre os dentes — catálogo"),
-      Pf("Espessura", "comprimento", 0.0015, "Dimensões", "Espessura do cobre (usual — a ficha não publica)"), Pf("Altura_montagem", "comprimento", 1.50, "Restrições", "Do piso ao centro da barra", "instancia")].concat(paramFonte()),
+    descricao: "Barramento pente de fase, 80 A, com 12, 16, 19 ou 57 polos (passo de 17,7 mm), monofásico, bifásico ou trifásico: perfil isolante cinza com um canal por fase, a barra de cobre dentro de cada canal e o dente que dobra até o alinhamento dos bornes de cima dos disjuntores (o primeiro dente é da fase 1, o segundo da fase 2, e repete). Substitui os fios de ligação entre disjuntores. Dente sem disjuntor leva o protetor isolante. Origem: no meio do comprimento, na face de onde os dentes saem; os dentes descem.",
+    parametros: [Pf("Polos", "inteiro", 12, "Elétrica", "Número de polos (dentes)"), Pf("Fases", "inteiro", 3, "Elétrica", "1 monofásico, 2 bifásico ou 3 trifásico: um canal por fase"), Pf("Corrente_A", "numero", 80, "Elétrica", "Corrente do barramento (A) — ficha"),
+      Pf("Comprimento", "comprimento", 0.21, "Dimensões", "Comprimento — catálogo"), Pf("Passo", "comprimento", 0.0177, "Dimensões", "Passo entre os dentes — catálogo (com 19 polos ele encolhe para caber nos 321 mm da ficha)"),
+      Pf("Espessura", "comprimento", 0.0015, "Dimensões", "Espessura do cobre (usual — a ficha não publica)"), Pf("Altura_montagem", "comprimento", 1.50, "Restrições", "Do piso à face de onde os dentes saem", "instancia"),
+      Pf("Material_corpo", "texto", "Cobre, com capa de termoplástico autoextinguível cinza", "Propriedades", "Materiais (varejo)"), Pf("Tensao", "texto", "440 V", "Propriedades", "Tensão de uso (gravação da peça e varejo)"),
+      Pf("Peso_kg", "numero", 0, "Propriedades", "Peso (kg), do varejo; 0 = sem fonte, e a soma de peso acusa a falta"), Pf("Fonte_propriedades", "texto", "Ficha técnica Steck FT-04/03, p. 8", "Propriedades", "Documento e página de onde saíram as propriedades")].concat(paramsPreco(), paramFonte()),
     tipos: tiposPente,
-    gerar: function (c, v) { c.grupo(0, num(v.Altura_montagem, 1.5), 0, 0, function (g) { G.pente(g, { L: num(v.Comprimento, 0.21), polos: Math.max(1, Math.round(num(v.Polos, 12))), passo: num(v.Passo, 0.0177), esp: num(v.Espessura, 0.0015) }); }); }
+    gerar: function (c, v) {
+      var E = dep("EleFoto", "elefoto.js"), n = faixa(Math.round(num(v.Polos, 12)), 1, 80), L = faixa(num(v.Comprimento, 0.21), 0.02, 3), m = /F(\d+)B$/.exec(txt(v.Codigo_fabricante)); if (!E) throw new Error("a malha da peça (js/elefoto.js) não carregou");
+      E.naCena(c, "ele_pente", { f: faixa(Math.round(num(v.Fases, 3)), 1, 3), n: n, L: L, p: num(v.Passo, 0.0177), e: faixa(num(v.Espessura, 0.0015), 0.0005, 0.00165), ref: m ? +m[1] : 0 }, { y: num(v.Altura_montagem, 1.5) });
+    }
   });
   var catTrilho = "trilho_din_35";
   var famTrilho = def({
@@ -725,6 +792,8 @@
     if (extraFiltro) { var f = L.filter(extraFiltro)[0]; if (f) c = f; }
     return { status: "ok", codigo: c[0], unidade: c[1], descricao: c[2], chave: chave };
   }
+  /* a caixa octogonal 3×3 de PVC é a do corpo de encaixe com anel (Modelo_cod 1); a metálica e a de fundo móvel são 4×4 */
+  function octogonal3(v) { return !/^metal/i.test(txt(v && v.Material_caixa)) && Math.round(num(v && v.Modelo_cod, 0)) === 1; }
   function sinapi(famId, v) {
     v = v || {};
     var TB = dep("EleTabelas", "eletabelas.js");
@@ -734,7 +803,9 @@
     }
     if (famId === "ele-caixa-octogonal") {
       var m2 = /^metal/i.test(txt(v.Material_caixa)) ? "metalica" : "pvc", ap2 = txt(v.Aplicacao) === "forro" ? "forro" : "laje";
-      return porChave("caixa_octogonal|" + m2 + "|" + ap2 + "|-") || pend("a base de instalações não tem a octogonal " + m2 + " " + ap2);
+      /* ⚠ a 3×3 (Modelo_cod 1) tem composição própria, 91937: até 28/12/2026 ela saía com a da 4×4 (91936), que é outra caixa e outro preço */
+      var tm2 = octogonal3(v) ? "3x3" : "-";
+      return porChave("caixa_octogonal|" + m2 + "|" + ap2 + "|" + tm2) || pend("a base de instalações não tem a octogonal " + (tm2 === "3x3" ? "3×3 " : "") + m2 + " " + ap2);
     }
     if (famId === "ele-disjuntor") {
       var p = Math.round(num(v.Polos, 1)), In = num(v.Corrente_A, 0);
@@ -756,14 +827,18 @@
       var n = Math.round(num(v.Disjuntores, 0)), ch = "quadro|" + txt(v.Material_quadro) + "|" + txt(v.Instalacao) + "|" + n;
       return porChave(ch, function (c) { return !txt(v.Corrente) || !c[3] || c[3].corrente === txt(v.Corrente); }) || pend("a SINAPI MG 06/2026 não tem o quadro " + txt(v.Material_quadro) + " " + txt(v.Instalacao) + " de " + n + " módulos");
     }
-    if (famId === "ele-placa-4x2" || famId === "ele-placa-4x4" || famId === "ele-tampa-octogonal") return pend("a placa e a tampa avulsas não têm composição SINAPI (a placa vem no \"suporte e placa\" do módulo de tomada/interruptor)");
+    if (famId === "ele-placa-4x2" || famId === "ele-placa-4x4") {
+      var kp = famId.slice(10), cp = COMP_PL[kp]; if (Math.round(num(v.Postos, 0)) === cp.n) return { status: "ok", codigo: cp[alturaCaixa(v.Altura_montagem)], unidade: "UN" };
+      return pend("a SINAPI só tem a composição da placa " + (kp === "4x2" ? "4×2 de 3 postos" : "4×4 de 6 postos") + ", com suporte e instalação" + (num(v.Preco_unitario, 0) > 0 ? "; aqui entra o material (" + txt(v.Fonte_preco) + ")" : " — nunca a parecida"));
+    }
+    if (famId === "ele-tampa-octogonal") return pend("a tampa avulsa não tem composição nem insumo SINAPI");
     return pend("sem composição SINAPI nas bases carregadas para " + famId);
   }
 
   /* o registro: entra na biblioteca (FamiliasMob → FamiliasRA) e fica o rótulo da cor na miniatura */
-  var COR_MINI = { "pvc amarelo caixa": "#f2c500", "pvc laranja reforçado": "#e8731a", "aço galvanizado estampado": "#b9bec4", "plástico branco": "#f3f3f0", "chapa pintada": "#dadada", "acrílico": "#e4eef2", "acrílico translúcido": "#e4eef2", "plástico cinza din": "#d8d8d8",
+  var COR_MINI = { "pvc amarelo caixa": "#ded028", "pvc preto da caixa": "#2c2b31", "pvc laranja reforçado": "#e8731a", "aço galvanizado estampado": "#b9bec4", "plástico branco": "#f3f3f0", "chapa pintada": "#dadada", "acrílico": "#e4eef2", "acrílico translúcido": "#e4eef2", "plástico cinza din": "#d8d8d8",
     "plástico cinza quente din": "#d5d0cd", "plástico branco din": "#ebecee", "plástico vermelho din": "#f0434c", "visor cinza din": "#9c9c9c", "plástico verde da caixa": "#0d4a22",   /* os tons da face iluminada da foto (js/elefotodin.js TOM) */
-    "manípulo preto": "#141414", "manípulo vermelho": "#c82f34", "cobre": "#b87333", "latão borne": "#d6b044", "isolação azul": "#1f5fb4", "isolação verde-amarela": "#4fa02a", "isolação preta": "#1c1c1e", "isolação vermelha": "#c0282d",
+    "manípulo preto": "#141414", "manípulo vermelho": "#c82f34", "cobre": "#b87333", "cobre do pente": "#e8a887", "latão borne": "#d6b044", "isolação azul": "#1f5fb4", "isolação verde-amarela": "#4fa02a", "isolação preta": "#1c1c1e", "isolação vermelha": "#c0282d",
     "isolação branca": "#eeeeea", "isolação cinza": "#8a8d90", "policarbonato fumê": "#4a545c", "policarbonato fumê escuro": "#3a3a3c", "botão de teste amarelo": "#f2c400", "indicador dps verde": "#73b588",
     "alumínio natural da peça": "#b9bdc1", "aço pintado branco": "#f2f2f0", "difusor leitoso": "#fafaf8", "acrílico leitoso cinza": "#c9cdcb", "alumínio facetado do refletor": "#e2e4e6", "acrílico amarelo do led": "#f0eba5", "acrílico amarelo vivo do led": "#f3e23a", "acrílico creme do led": "#e4e1bc", "plástico laranja da presilha": "#da8f54", "plástico metalizado do farol": "#d3d6d9",
     "plástico branco azulado": "#ebf0f5", "plástico cinza da marca": "#8d8f92", "alumínio pintado preto": "#2a2929", "vidro fosco da arandela": "#e6eaec", "lente cristal": "#eef4f8" };
@@ -773,7 +848,7 @@
   var EleFamilias = {
     ids: function () { return LISTA_ID.slice(); },
     obter: function (id) { return FM.obter(id); },
-    montarQuadro: montarQuadro, sinapi: sinapi, lerProjeto: lerProjeto,
+    montarQuadro: montarQuadro, octogonal3: octogonal3, sinapi: sinapi, lerProjeto: lerProjeto,
     MATERIAIS_COR: COR_MINI, PADROES_QUADRO: PADROES.slice(), CAP_PADRAO: copia(CAP_PADRAO),
     /* aplica o Material_caixa a uma instância: o tipo pvc/metal já traz as cotas */
     tiposDe: function (id) { var f = FM.obter(id); return f ? f.tipos : []; }

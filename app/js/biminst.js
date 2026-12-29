@@ -2001,7 +2001,7 @@
     if (item.peca === "tubo") return (M ?(M.secao === "retangular" ? M.nome + " " + Math.round(item.larg * 100) + "×" + Math.round(item.alt * 100) + " cm" : M.nome + " DN " + item.dn) : item.material) + aplRot(item);
     /* ⚠ 19/12/2026: a caixa octogonal do FORRO e a da LAJE tinham o MESMO texto ("Caixa octogonal 4x4 (laje)": 8 e 3 em duas linhas) — agora o texto diz onde ela está;
        e a faixa da caixa de parede sai com acento ("média") */
-    if (P && item.peca === "caixa_octogonal") return P.nome.replace(" (laje)", "") + (item.material === "metalica" ? " metálica" : "") + " (" + (item.aplicacao === "forro" ? "sobre o forro" : "na laje") + ")";
+    if (P && item.peca === "caixa_octogonal") return P.nome.replace(" (laje)", "").replace("4×4", item.dn === "3x3" ? "3×3" : "4×4") + (item.material === "metalica" ? " metálica" : "") + " (" + (item.aplicacao === "forro" ? "sobre o forro" : "na laje") + ")";
     if (P) return P.nome + (item.dn && item.dn !== "-" ? " " + item.dn : "") + (item.material === "metalica" ? " metálica" : "") + (item.aplicacao && P.sistemas[0] === "eletrica" ? " (" + ({ media: "média" }[item.aplicacao] || item.aplicacao) + ")" : "") + (P.sistemas[0] !== "eletrica" ? " — " + SISTEMAS[item.sistema].nome.toLowerCase() : "");
     return nomeConexao(item.peca, item.material) + " " + (M ? M.nome : item.material) + " DN " + item.dn + (item.dn2 ? " × " + item.dn2 : "") + aplRot(item);
   }
@@ -2840,6 +2840,7 @@
     else if (/^caixa_(4x2|4x4|octogonal)$/.test(p)) {   // eletrica-v2 L6: a caixa FAMÍLIA vira o item da peça (mesma chave SINAPI); EleFamilias.sinapi diz o motivo quando não há código
       it.material = /^metal/i.test(txt(v.Material_caixa)) ? "metalica" : "pvc"; it.dn = "-";
       it.aplicacao = p === "caixa_octogonal" ? (txt(v.Aplicacao) === "forro" ? "forro" : "laje") : alturaCaixa(num(v.Altura_montagem, 0.3));
+      if (p === "caixa_octogonal" && global.EleFamilias && global.EleFamilias.octogonal3 && global.EleFamilias.octogonal3(v)) it.dn = "3x3";   /* 28/12/2026: a 3×3 tem composição própria */
       var EFc = global.EleFamilias, sc = EFc && EFc.sinapi ? EFc.sinapi("ele-" + p.replace("_", "-"), v) : null; if (sc && sc.status === "pendente") it.semTabela = sc.motivo || "sem composição SINAPI para esta caixa";
     }
     return it;

@@ -9,7 +9,7 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
-  var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1113,
+  var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1114,
   chaves: {
     "adaptador_caixa|pvc_soldavel|agua:reservacao|110x4": [["94715","UN","ADAPTADOR COM FLANGES LIVRES, PVC, SOLDÁVEL, DN 110 MM X 4\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
     "adaptador_caixa|pvc_soldavel|agua:reservacao|20x1/2": [["94783","UN","ADAPTADOR COM FLANGE E ANEL DE VEDAÇÃO, PVC, SOLDÁVEL, DN 20 MM X 1/2\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO.",{}]],
@@ -91,7 +91,9 @@
     "caixa_octogonal|metalica|forro|-": [["92865","UN","CAIXA OCTOGONAL 4\" X 4\", METÁLICA, INSTALADA EM LAJE - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"obs":"a SINAPI não tem a composição para forro: usada a de laje (a de maior custo entre laje)"}]],
     "caixa_octogonal|metalica|laje|-": [["92865","UN","CAIXA OCTOGONAL 4\" X 4\", METÁLICA, INSTALADA EM LAJE - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{}]],
     "caixa_octogonal|pvc|forro|-": [["91936","UN","CAIXA OCTOGONAL 4\" X 4\", PVC, INSTALADA EM LAJE - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"obs":"a SINAPI não tem a composição para forro: usada a de laje (a de maior custo entre laje)"}]],
+    "caixa_octogonal|pvc|forro|3x3": [["91937","UN","CAIXA OCTOGONAL 3\" X 3\", PVC, INSTALADA EM LAJE - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"obs":"a SINAPI não tem a composição para forro: usada a de laje (a de maior custo entre laje)"}]],
     "caixa_octogonal|pvc|laje|-": [["91936","UN","CAIXA OCTOGONAL 4\" X 4\", PVC, INSTALADA EM LAJE - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{}]],
+    "caixa_octogonal|pvc|laje|3x3": [["91937","UN","CAIXA OCTOGONAL 3\" X 3\", PVC, INSTALADA EM LAJE - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{}]],
     "caixa_sifonada|pvc|esgoto|100x100x50": [["89707","UN","CAIXA SIFONADA, PVC, DN 100 X 100 X 50 MM, JUNTA ELÁSTICA, FORNECIDA E INSTALADA EM RAMAL DE DESCARGA OU EM RAMAL DE ESGOTO SANITÁRIO. AF_08",{}]],
     "caixa_sifonada|pvc|esgoto|150x185x75": [["89708","UN","CAIXA SIFONADA, PVC, DN 150 X 185 X 75 MM, JUNTA ELÁSTICA, FORNECIDA E INSTALADA EM RAMAL DE DESCARGA OU EM RAMAL DE ESGOTO SANITÁRIO. AF_08",{}]],
     "caixa_sifonada|pvc|pluvial|100x100x50": [["89482","UN","CAIXA SIFONADA, PVC, DN 100 X 100 X 50 MM, FORNECIDA E INSTALADA EM RAMAIS DE ENCAMINHAMENTO DE ÁGUA PLUVIAL. AF_06/2022",{}]],

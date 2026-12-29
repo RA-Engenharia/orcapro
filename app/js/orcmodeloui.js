@@ -150,6 +150,8 @@
       var ps = [];
       if (!base) ps.push(this._botaoBase());
       ps.push(ro("orc:cod", "Código", q.codigo ? q.codigo + (q.codigoOrigem === "tipo" ? " (do tipo)" : " (da família)") : "— sem código: troque o tipo ou edite a família"));
+      /* js/orcmodelo.js daFamilia: a composição posta nesta peça já é a peça inteira. Sem esta linha a tela mostrava o código do tipo como se ele somasse */
+      if (r && r.pecaDaInstancia) ps.push(ro("orc:inst", "Vale a composição desta peça", "a camada abaixo já traz a louça inteira; o código do tipo e os itens dele não somam"));
       if (q.codigo) ps.push(ro("orc:desc", "Descrição", curto(this.descricao(q.codigo) || q.descricao, 90), this.descricao(q.codigo)));
       if (r) ps = ps.concat(this._linhaResultado("orc:p", r.linhas[0]));
       else ps.push(ro("orc:q0", "Quantidade", fmt(q.quantidade, 3) + " " + unTela(q.unidade)));

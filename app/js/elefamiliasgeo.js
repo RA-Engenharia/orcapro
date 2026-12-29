@@ -2,8 +2,8 @@
  * elefamiliasgeo.js — GEOMETRIA das famílias elétricas v2 (lote L2a, 06/11/2026)
  *
  * Pedido do Rogério: família "igualzinha ao produto real" — volumetria de produto de loja, não bloco. Aqui ficam só as FORMAS
- * (o motor puro, ES5, sem DOM): caixas de embutir (PVC e metálica), placas, tampa da octogonal, dispositivos DIN
- * (disjuntor, DR, DPS, pente, trilho, barramento de neutro/terra) e o quadro montado. Os NÚMEROS (cotas, fonte, nível) não estão
+ * (o motor puro, ES5, sem DOM): tampa da octogonal, caixa de piso, dispositivos DIN (a caixa de luz, a placa e o pente têm malha própria em js/elefotocaixa.js e js/elefotoplaca.js)
+ * (disjuntor, DR, DPS, trilho, barramento de neutro/terra) e o quadro montado. Os NÚMEROS (cotas, fonte, nível) não estão
  * aqui: vêm de js/elecatalogodados.js e chegam como parâmetros de cada função, em METROS. js/elefamilias.js define as famílias
  * (parâmetros, tipos do catálogo, conectores) e chama estas formas.
  *
@@ -148,23 +148,6 @@
     void kk;
   }
 
-  /* ============================================================ PLACA (espelho) 4x2 / 4x4
-   * p: { w, h (a placa na posição de uso), e (espessura), yc, postos: [[x, y]…] (centros), jan: [w, h] (a janela do módulo), cega: bool,
-   *      cheio: "vazio" | "cego" }  — Z = 0 na parede, a placa sai para +Z.
-   * Bordas arredondadas em dois degraus (chanfro): a placa de baixo com o contorno cheio e a de cima 0,8 mm menor por lado. Cada posto
-   * é uma janela escura (o REBAIXO do módulo) — o módulo cego entra por cima quando pedido. */
-  function placa(c, p) {
-    var w = p.w, h = p.h, e = p.e, yc = p.yc, raio = Math.min(0.008, Math.min(w, h) / 4);
-    var e1 = e * 0.6, e2 = e - e1, mat = MAT.BRANCO;
-    c.prisma(mat, 0, yc, 0, Mob.contornoRR(w, h, raio, 4), e1, { rotX: 90 });
-    c.prisma(mat, 0, yc, e1, Mob.contornoRR(w - 0.0016, h - 0.0016, Math.max(0.0005, raio - 0.0008), 4), e2, { rotX: 90 });
-    var jw = num(p.jan && p.jan[0], 0.0265), jh = num(p.jan && p.jan[1], 0.0515);
-    arr(p.postos).forEach(function (q) {
-      box(c, MAT.ESCURO, q[0], yc + q[1], e + 0.0001, jw, jh, 0.0004);                 /* o rebaixo: janela escura */
-      if (p.cheio === "cego") { box(c, mat, q[0], yc + q[1], e + 0.001, jw - 0.0016, jh - 0.0016, 0.0022); }
-    });
-  }
-
   /* ============================================================ TAMPA DA OCTOGONAL (de laje, cega ou com o furo do plafon)
    * p: { d (diâmetro), e, yc (face de baixo da laje), furo (diâmetro do furo central, 0 = cega) } — fica logo abaixo da face da laje. */
   function tampaOct(c, p) {
@@ -194,15 +177,6 @@
     var P = { tp: tp, n: Math.max(1, o.polos || 1), W: o.W, alt: o.Ht, Dc: o.Dc, Dt: o.Dt, Hf: o.Hf, "in": num(o.In, 0), cv: Math.max(0, " BCD".indexOf(txt(o.curva) || " ")), ka: num(o.kA, 0), lig: o.ligado ? 1 : 0, vm: o.mp === "preto" ? 0 : 1 };
     if (tp === 1) P.sens = num(o.sens, 30); if (tp === 2) { P.claro = o.claro ? 1 : 0; P.imax = num(o.imax, 20); P.inom = num(o.inom, 0); P.uc = num(o.uc, 275); P.up = num(o.up, 0); }
     malhaFoto(c, "ele_din", P, o.nivel, o.escondida);
-  }
-
-  /* BARRAMENTO PENTE (fase): barra de cobre com a capa isolante e os dentes que entram nos bornes de cima. o: { L, polos, passo, esp, cor } */
-  function pente(c, o) {
-    var L = o.L, n = Math.max(1, o.polos), P = o.passo, esp = Math.max(0.0008, o.esp), i;
-    box(c, MAT.COBRE, 0, 0, 0.004, L, 0.006, esp * 2);                                        /* a barra de cobre */
-    box(c, o.cor || MAT.VERMELHA, 0, 0.0035, 0.004, L, 0.0085, 0.011);                       /* a capa isolante, por cima */
-    for (i = 0; i < n; i++) box(c, MAT.COBRE, (i - (n - 1) / 2) * P, -0.0085, 0.004, 0.0035, 0.0145, esp * 2);   /* o dente que entra no borne */
-    box(c, MAT.ESCURO, 0, 0.0035, 0.0097, L - 0.004, 0.0004, 0.0006);                        /* a ranhura de corte na capa */
   }
 
   /* TRILHO DIN 35 × 7,5 (perfil chapéu), ao longo de X. o: { L, esp, w (35), h (7,5), fendas (false = sem os rasgos, quando fica atrás do espelho) } — Z = 0 na face que encosta no apoio, para +Z.
@@ -290,7 +264,7 @@
   }
 
   var EleFamiliasGeo = {
-    MAT: MAT, caixaRet: caixaRet, caixaOct: caixaOct, caixaPiso: caixaPiso, placa: placa, tampaOct: tampaOct, dispDin: dispDin, pente: pente, trilho: trilho, barraNT: barraNT,
+    MAT: MAT, caixaRet: caixaRet, caixaOct: caixaOct, caixaPiso: caixaPiso, tampaOct: tampaOct, dispDin: dispDin, trilho: trilho, barraNT: barraNT,
     quadro: quadro, P17: P17
   };
   global.EleFamiliasGeo = EleFamiliasGeo;

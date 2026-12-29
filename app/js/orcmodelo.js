@@ -347,7 +347,15 @@
     /* AMBIENTAÇÃO (05/12/2026, Acervo E3: o carro da garagem, js/familiasveic.js): a peça não é item da obra e não vira linha
        "sem código" na planilha do cliente. Com serviço posto na INSTÂNCIA (Propriedades › Orçamento), ela é orçada como as outras. */
     if (q.ambientacao === true && !arr(servicosInst).length) return { linhas: [], resumo: resumir([], opcoes), peso: { ok: false, motivo: "ambientação: fora do orçamento", kg: null } };
-    linhas.push(orcar({ id: "principal", codigo: q.codigo, unidade: q.unidade, quantidade: q.quantidade, descricao: q.descricao, rotulo: "Quantitativo da família" }, base, opcoes));
+    /* ⚠ A MESMA PEÇA PAGA DUAS VEZES (28/12/2026). A louça não tinha código no tipo; quem o dava era a INSTÂNCIA: o "Equipar ambiente" (bacia 100878, lavatório
+       86940) ou a pessoa, em Propriedades › Orçamento. Com o código agora no tipo, o projeto salvo somaria as duas. Por isso a família declara em
+       `quantitativo.equivale` as composições que são a peça INTEIRA: se a instância traz uma delas e ela tem preço na base, valem só as linhas da instância (o
+       projeto abre com o valor de antes). Em `servicos[].equivale`, o mesmo por item: o sifão posto à mão toma o lugar do sifão do tipo, e só o dele.
+       É lista fechada de código de composição, nunca semelhança de descrição. */
+    function daInstancia(lista) { return arr(lista).length > 0 && arr(servicosInst).some(function (s) { return arr(lista).indexOf(txt(s.codigo)) >= 0 && num(s.fator, 1) > 0 && comPreco(s.codigo); }); }
+    function comPreco(cod) { return orcar({ id: "eq", codigo: txt(cod), unidade: q.unidade, quantidade: 1 }, base, opcoes).status === "ok"; }
+    var inteira = daInstancia(q.equivale);
+    linhas.push(orcar({ id: "principal", codigo: inteira ? "" : q.codigo, unidade: q.unidade, quantidade: q.quantidade, descricao: q.descricao, rotulo: "Quantitativo da família" }, base, opcoes));
     linhas[0].codigoOrigem = q.codigoOrigem || "";
     if (q.param) linhas[0].param = q.param;
     var vf = av.valores || {}, pu = num(vf.Preco_unitario, 0);
@@ -394,6 +402,8 @@
       var si = sobre[String(s.id).toLowerCase()], cod = si ? txt(si.codigo) : txt(s.codigo);
       if (si) delete sobre[String(s.id).toLowerCase()];
       if (!cod) return;                                /* serviço da família ainda sem código: não entra (a tela mostra o campo vazio) */
+      if (!si && (inteira || daInstancia(s.equivale))) return;   /* a instância já trouxe a peça inteira, ou este mesmo item */
+      if (s.alternativa === true && !si && !(s.quantidade > 0)) return;   /* composição que concorre com outra (a placa montada a 0,30, a 1,30 ou a 2,00 m): só a que vale entra; as outras sairiam com "quantidade zero: confira as medidas" */
       var l = orcar({ id: s.id, codigo: cod, unidade: s.unidade, quantidade: s.quantidade * (si ? num(si.fator, 1) : 1), descricao: s.descricao, rotulo: s.descricao }, base, opcoes);
       l.codigoOrigem = si ? "instancia" : s.codigoOrigem; l.medida = "servico:" + s.id; linhas.push(l);
     });
@@ -427,7 +437,9 @@
     else if (linhas[0] && linhas[0].status === "sem-codigo" && linhas[0].servico === "principal" && arr(servicosInst).length &&
              linhas.slice(1).some(function (l) { return l.status === "ok" && l.codigoOrigem === "instancia"; })) linhas.shift();
     linhas.forEach(arredLinha);
-    return { linhas: linhas, resumo: resumir(linhas, opcoes), peso: pesoSolidos(av.solidos) };
+    var saida = { linhas: linhas, resumo: resumir(linhas, opcoes), peso: pesoSolidos(av.solidos) };
+    if (inteira) saida.pecaDaInstancia = true;
+    return saida;
   }
 
   /* --------------------------------------------------------------------

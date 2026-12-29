@@ -312,8 +312,8 @@
     return m;
   }
   /* louça sem os metais: os furos (torneira no deck, válvula no fundo) ficam à vista, como na foto do produto */
-  function furosLouca(partes, pontos, q) {
-    var f = parte("furos-louca", "Furos da louça", ESCURO), seg = q.N > 20 ? 20 : 8;
+  function furosLouca(partes, pontos, q, mat) {
+    var f = parte("furos-louca", "Furos da louça", mat || ESCURO), seg = q.N > 20 ? 20 : 8;
     pontos.forEach(function (p) { torno(f.m, [[p[3], 0], [p[3] * 0.9, 0.001]], seg, { c: [p[0], p[1], p[2]] }); });
     partes.push(f);
   }
@@ -382,21 +382,336 @@
   function reduz(A, k) { var c = centro(A); return A.map(function (p) { return [c[0] + (p[0] - c[0]) * k, p[1], c[2] + (p[2] - c[2]) * k]; }); }
 
   /* ---------- assento + tampa (seguem o contorno da borda O e a abertura I do desenho) ---------- */
-  function assentoTampa(partes, O, I, aberta, q, eixoDobr) {
+  function assentoTampa(partes, O, I, aberta, q, eixoDobr, xDobr) {
     var as = parte("assento", "Assento", BRANCO, true), tp = parte("tampa", "Tampa", BRANCO, true), hS = 0.017, hT = 0.024;   /* vendidos à parte: fora da envolvente da louça */
     var perf = [[0.03, 0], [0, hS * 0.6], [0.05, hS], [0.95, hS], [1, hS * 0.6], [0.97, 0]];
     loft(as.m, perf.map(function (p) { return mistura(O, I, p[0], 0.002 + p[1]); }), { fechado: true });
     var y1 = 0.002 + hS + 0.0025, Ot = reduz(O, 0.985), Ip = reduz(O, 0.12), v0 = tp.m.v.length / 3;
-    loft(tp.m, [[0.012, 0], [0, 0.008], [0.05, hT * 0.85], [0.4, hT * 0.98], [1, hT]].map(function (p) { return mistura(Ot, Ip, p[0], y1 + p[1]); }));
+    /* ⚠ o primeiro anel (0,42) é só de sombra: a sombra de contato mora no vértice e, sem ele, o escuro da dobradiça ia até o meio da tampa aberta, em triângulo */
+    loft(tp.m, (q.N > 20 && xDobr ? [[0.42, 0], [0.012, 0], [0, 0.008], [0.05, hT * 0.85], [0.2, hT * 0.94], [0.46, hT * 0.985], [1, hT]] : [[0.012, 0], [0, 0.008], [0.05, hT * 0.85], [0.4, hT * 0.98], [1, hT]]).map(function (p) { return mistura(Ot, Ip, p[0], y1 + p[1]); }));
     if (aberta) girarX(tp.m, v0, eixoDobr[0] + y1 + 0.01, eixoDobr[1], -1.62);
     var dob = parte("dobradicas", "Dobradiças", BRANCO, true);
-    [-1, 1].forEach(function (s) { torno(dob.m, [[0.009, 0], [0.009, 0.026]], q.n, { c: [s * 0.075 - 0.013, eixoDobr[0] + y1 + 0.006, eixoDobr[1]], eixo: [1, 0, 0] }); });
+    [-1, 1].forEach(function (s) { torno(dob.m, [[0.009, 0], [0.009, 0.026]], q.n, { c: [s * (xDobr || 0.075) - 0.013, eixoDobr[0] + y1 + 0.006, eixoDobr[1]], eixo: [1, 0, 0] }); });
     partes.push(as, tp, dob);
   }
 
+  /* ---------- A FORMA DO PRÓPRIO PRODUTO (28/12/2026) ----------
+     O desenho cotado de cada código (js/hidloucaforma.js, em mm) dá a silhueta de lado, de frente e de cima; aqui ela vira malha, esticada para as COTAS DO
+     TIPO. Sem desenho para o código, a peça segue na forma geral (geoBacia, baciaLav). ⚠ Nenhuma boca sai daqui: os pontos de água e de esgoto são os
+     conectores da família; a louça só é desenhada em volta deles. */
+  function LFM() { if (global.HidLoucaForma) return global.HidLoucaForma; if (typeof require === "function") { try { return require("./hidloucaforma.js"); } catch (e) {} } return null; }
+  function naAltura(T, h) {
+    if (h <= T[0][0]) return T[0][1];
+    for (var i = 1; i < T.length; i++) if (h <= T[i][0]) return T[i][0] - T[i - 1][0] < 1e-9 ? T[i][1] : T[i - 1][1] + (T[i][1] - T[i - 1][1]) * (h - T[i - 1][0]) / (T[i][0] - T[i - 1][0]);
+    return T[T.length - 1][1];
+  }
+  function maior(T, c) { var m = -1e9; T.forEach(function (p) { if (p[c] > m) m = p[c]; }); return m; }
+  /* meio contorno em planta [[d, x]…] do meio do fundo (x = 0) ao meio da frente (x = 0) → M + 1 pontos [z 0–1, x 0–1]. A curva passa pelos pontos lidos;
+     virada de mais de ~50° é canto e fica viva. Os pontos se juntam onde o contorno curva (metade pelo comprimento, metade pelo giro) */
+  function meioContorno(pts, M) {
+    var n = pts.length, i, k, den = [], P = function (j) { return j < 0 ? [pts[-j][0], -pts[-j][1]] : (j >= n ? [pts[2 * n - 2 - j][0], -pts[2 * n - 2 - j][1]] : pts[j]); };
+    function dir(a, b) { var x = b[0] - a[0], y = b[1] - a[1], l = Math.sqrt(x * x + y * y) || 1e-9; return [x / l, y / l, l]; }
+    function tg(j, saindo) { var a = dir(P(j - 1), P(j)), b = dir(P(j), P(j + 1)); if (a[0] * b[0] + a[1] * b[1] < 0.62) return saindo ? b : a; var x = a[0] * b[2] + b[0] * a[2], y = a[1] * b[2] + b[1] * a[2], l = Math.sqrt(x * x + y * y) || 1; return [x / l, y / l]; }
+    for (i = 0; i + 1 < n; i++) {
+      var a = pts[i], b = pts[i + 1], L = dir(a, b)[2], ta = tg(i, true), tb = tg(i + 1, false);
+      /* ⚠ trecho reto comprido ao lado de um curto (o fundo da caixa e o canto dela): a tangente vale só o tamanho do vizinho, senão o reto embarriga */
+      var La = Math.min(L, 2 * dir(P(i - 1), a)[2]), Lb = Math.min(L, 2 * dir(b, P(i + 2))[2]);
+      for (k = 0; k < 8; k++) { var s = k / 8, s2 = s * s, s3 = s2 * s, h0 = 2 * s3 - 3 * s2 + 1, h1 = s3 - 2 * s2 + s, h2 = 3 * s2 - 2 * s3, h3 = s3 - s2; den.push([h0 * a[0] + h1 * La * ta[0] + h2 * b[0] + h3 * Lb * tb[0], h0 * a[1] + h1 * La * ta[1] + h2 * b[1] + h3 * Lb * tb[1]]); }
+    }
+    den.push(pts[n - 1].slice());
+    var C = 0, G = 0, d = [], g = [0], ac = [0], out = [];
+    for (i = 0; i + 1 < den.length; i++) { d.push(dir(den[i], den[i + 1])); C += d[i][2]; }
+    for (i = 1; i < d.length; i++) { g[i] = Math.acos(cl(d[i - 1][0] * d[i][0] + d[i - 1][1] * d[i][1], -1, 1)); G += g[i]; }
+    /* acumulado com dois valores por ponto: antes e depois do giro (o canto vivo pega um ponto da malha em cima dele) */
+    var lista = [[0, 0]], tot = 0;
+    for (i = 0; i < d.length; i++) { if (i) { tot += g[i] / (G || 1); lista.push([tot, i]); } tot += d[i][2] / C; lista.push([tot, i + 1]); }
+    var x0 = 1e9, x1 = -1e9, xm = 1e-9; den.forEach(function (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); xm = Math.max(xm, p[1]); });
+    for (k = 0, i = 1; k <= M; k++) {
+      var al = tot * k / M; while (i < lista.length - 1 && lista[i][0] < al) i++;
+      var A = lista[i - 1], B = lista[i], r = B[0] - A[0] > 1e-12 ? cl((al - A[0]) / (B[0] - A[0]), 0, 1) : 0, p = den[A[1]], q2 = den[B[1]];
+      out.push([(p[0] + (q2[0] - p[0]) * r - x0) / (x1 - x0), Math.max(0, p[1] + (q2[1] - p[1]) * r) / xm]);
+    }
+    out[0][1] = 0; out[M][1] = 0;
+    return out;
+  }
+  /* meia superelipse: k = [expoente da frente, do fundo] */
+  function meiaSuper(k, M) { var p = [], j, a, c, s, e; for (j = 0; j <= 40; j++) { a = Math.PI * j / 40; c = Math.cos(a); s = Math.sin(a); e = 2 / (c > 0 ? k[1] : k[0]); p.push([0.5 - 0.5 * sgn(c) * Math.pow(Math.abs(c), e), Math.pow(Math.max(0, s), e)]); } p[0][1] = p[40][1] = 0; return meioContorno(p, M); }
+  function mistMeio(a, b, t) { return a.map(function (p, i) { return [p[0] + (b[i][0] - p[0]) * t, p[1] + (b[i][1] - p[1]) * t]; }); }
+  /* anel na altura y: meia largura w, do fundo z0 à frente z1 */
+  function anelMeio(c, y, w, z0, z1) {
+    var M = c.length - 1, p = [], j;
+    for (j = M; j >= 0; j--) p.push([c[j][1] * w, y, z0 + (z1 - z0) * c[j][0]]);
+    for (j = 1; j < M; j++) p.push([-c[j][1] * w, y, z0 + (z1 - z0) * c[j][0]]);
+    return p;
+  }
+  /* alturas de vários perfis, sem repetir as que ficam a menos de `passo`; as vivas ficam sempre */
+  function alturas(tabelas, y0, y1, passo, vivas) {
+    var a = [y0, y1], o = []; vivas = vivas || [];
+    tabelas.forEach(function (T) { T.forEach(function (p) { if (p[0] > y0 && p[0] < y1) a.push(p[0]); }); });
+    a.sort(function (x, y) { return x - y; });
+    var fixa = function (h) { return h === y0 || h === y1 || vivas.indexOf(h) >= 0; };
+    a.forEach(function (h) {
+      var u = o.length ? o[o.length - 1] : null;
+      if (u == null) o.push(h);
+      else if (h - u >= passo) o.push(h);
+      else if (fixa(h) && !fixa(u)) o[o.length - 1] = h;
+      else if (fixa(h) && h > u) o.push(h);
+    });
+    return o;
+  }
+  /* tubo de seção oval num plano YZ (o sifão em relevo): [[z, y, raio no plano]…]; meia = meia largura para os lados (na foto ele chega perto da largura da coluna) */
+  function sifaoRelevo(m, cam, meia, n, passos) {
+    var d = [], i, k, N = cam.length, an = [];
+    for (i = 0; i + 1 < N; i++) for (k = 0; k < passos; k++) {
+      var p0 = cam[Math.max(0, i - 1)], p1 = cam[i], p2 = cam[i + 1], p3 = cam[Math.min(N - 1, i + 2)], t = k / passos;
+      d.push([0, 1, 2].map(function (c) { return 0.5 * (2 * p1[c] + (p2[c] - p0[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t * t + (3 * p1[c] - p0[c] - 3 * p2[c] + p3[c]) * t * t * t); }));
+    }
+    d.push(cam[N - 1]);
+    for (i = 0; i < d.length; i++) {
+      var a = d[Math.max(0, i - 1)], b = d[Math.min(d.length - 1, i + 1)], dz = b[0] - a[0], dy = b[1] - a[1], l = Math.sqrt(dz * dz + dy * dy) || 1, r = d[i][2], pts = [];
+      for (k = 0; k < n; k++) { var g = TAU * k / n, u = Math.cos(g) * r, sn = Math.sin(g), v = sgn(sn) * Math.pow(Math.abs(sn), 0.8) * Math.max(r, meia); pts.push([v, d[i][1] + u * dz / l, d[i][0] - u * dy / l]); }
+      an.push(pts);
+    }
+    return loft(m, an);
+  }
+  /* corta o contorno da borda no furo do assento (o assento começa ali) e recua `rec` em toda a volta */
+  function contornoAssento(r, d0, rc, rec) {
+    var x0 = 0, i, o; for (i = 1; i < r.length; i++) if (r[i - 1][0] <= d0 && r[i][0] >= d0 && r[i][0] > r[i - 1][0]) x0 = r[i - 1][1] + (r[i][1] - r[i - 1][1]) * (d0 - r[i - 1][0]) / (r[i][0] - r[i - 1][0]);
+    x0 -= rec; o = [[d0, 0], [d0, x0 - rc], [d0 + rc * 0.3, x0 - rc * 0.3], [d0 + rc, x0]];
+    r.forEach(function (p) { if (p[0] > d0 + rc * 1.5) o.push([p[0] - (p[1] < 1 ? rec : rec * 0.5), Math.max(0, p[1] - (p[1] < 1 ? 0 : rec))]); });
+    return o;
+  }
+  function menor(T, c) { var m = 1e9; T.forEach(function (p) { if (p[c] < m) m = p[c]; }); return m; }
+  /* o contorno do alto da borda à frente da caixa: acompanha a frente dela (reta ou abaulada) e depois a borda, 6 mm para dentro */
+  function contornoAteCaixa(D) {
+    var X = D.cx.r, dc = function (x) { for (var i = X.length - 1; i > 0; i--) if (X[i - 1][1] >= x && X[i][1] <= x) return X[i][0] + (X[i - 1][0] - X[i][0]) * (X[i][1] === X[i - 1][1] ? 0 : (x - X[i][1]) / (X[i - 1][1] - X[i][1])); return X[X.length - 1][0]; };
+    var o = [[dc(0) + 5, 0]], r = D.r, xe = 0, de = 0, i, d;
+    for (i = 1; i < r.length; i++) { d = r[i][0]; if (d > dc(Math.min(r[i][1], maior(X, 1))) + 5) { xe = r[i - 1][1] < r[i][1] ? (r[i - 1][1] + r[i][1]) / 2 : r[i][1]; de = d; break; } }
+    xe = Math.max(20, xe - 6);
+    [0.35, 0.7, 1].forEach(function (k) { o.push([Math.min(de, dc(Math.min(xe * k, maior(X, 1))) + 5), xe * k]); });
+    r.forEach(function (p) { if (p[0] > o[o.length - 1][0] + 12) o.push([p[1] < 1 ? p[0] - 6 : p[0] - 3, Math.max(0, p[1] < 1 ? 0 : p[1] - 6)]); });
+    return o;
+  }
+  /* perfil lido [h, v] → curva pelos pontos (o desenho foi lido com 3 mm de folga) e de volta a poucos pontos, os que a curva pede; as alturas vivas ficam em canto */
+  function perfilLiso(T, vivas, folga) {
+    var n = T.length, d = [], i, k;
+    if (n < 3) return T;
+    function v(a, b) { var x = b[0] - a[0], y = b[1] - a[1], l = Math.sqrt(x * x + y * y) || 1e-9; return [x / l, y / l, l]; }
+    function tg(j, sai) {
+      if (j === 0) return v(T[0], T[1]); if (j === n - 1) return v(T[n - 2], T[n - 1]);
+      var a = v(T[j - 1], T[j]), b = v(T[j], T[j + 1]); if (a[0] * b[0] + a[1] * b[1] < 0.5 || (vivas || []).indexOf(T[j][0]) >= 0) return sai ? b : a;
+      var x = a[0] * b[2] + b[0] * a[2], y = a[1] * b[2] + b[1] * a[2], l = Math.sqrt(x * x + y * y) || 1; return [x / l, y / l];
+    }
+    for (i = 0; i + 1 < n; i++) {
+      var A = T[i], B = T[i + 1], L = v(A, B)[2], ta = tg(i, true), tb = tg(i + 1, false), La = i ? Math.min(L, 2 * v(T[i - 1], A)[2]) : L, Lb = i + 2 < n ? Math.min(L, 2 * v(B, T[i + 2])[2]) : L;
+      for (k = 0; k < 5; k++) { var s = k / 5, s2 = s * s, s3 = s2 * s; d.push([0, 1].map(function (c) { return (2 * s3 - 3 * s2 + 1) * A[c] + (s3 - 2 * s2 + s) * La * ta[c] + (3 * s2 - 2 * s3) * B[c] + (s3 - s2) * Lb * tb[c]; })); }
+    }
+    d.push(T[n - 1]);
+    for (i = 1; i < d.length; i++) if (d[i][0] < d[i - 1][0]) d[i][0] = d[i - 1][0];   /* a altura nunca volta */
+    function poda(P) {
+      if (P.length < 3) return P; var a = P[0], b = P[P.length - 1], u = v(a, b), pior = folga, im = -1, j;
+      for (j = 1; j < P.length - 1; j++) { var e = Math.abs((P[j][0] - a[0]) * u[1] - (P[j][1] - a[1]) * u[0]); if (e > pior) { pior = e; im = j; } }
+      return im < 0 ? [a, b] : poda(P.slice(0, im + 1)).slice(0, -1).concat(poda(P.slice(im)));
+    }
+    return poda(d);
+  }
+  var memoForma = {};
+  /* os perfis lisos de um desenho, guardados por nível de detalhe */
+  function formaLisa(D, nivel) {
+    var ch = [D.pag, D.C, D.T, D.r ? D.r.length + "/" + D.r[D.r.length - 1][0] : "coluna", D.f.length, D.w.length, D.w[0][1], nivel].join(":"), o = memoForma[ch], k, fg = (D.r ? [1.2, 3, 8] : [0.5, 2, 6])[nivel];
+    if (o) return o;
+    o = {}; for (k in D) o[k] = D[k];
+    ["f", "t", "w", "b"].forEach(function (c) { if (D[c]) o[c] = perfilLiso(D[c], D.q, fg); });
+    return (memoForma[ch] = o);
+  }
+  function geoBaciaFicha(D, P, q, comCaixa) {
+    D = formaLisa(D, q.N > 20 ? 0 : (q.N > 12 ? 1 : 2));
+    var N = q.N > 20 ? (D.nt ? 56 : 36) : (q.N > 12 ? 22 : 14), M = N / 2, passo = q.N > 20 ? 9.5 : (q.N > 12 ? 26 : 60), partes = [], lo = parte("louca", "Bacia", LOUCA), an = [];
+    var L = P.L, A = P.C, Hb = P.Hb, folga = comCaixa ? 0.015 : num(D.g, 0) * 0.001, zW = -P.Ep, z0 = zW + folga, dz = num(D.z, 0);
+    var sx = L / 2 / maior(D.w, 1), sr = A / maior(D.r, 0), sl = A / (maior(D.f, 1) - dz), C = D.C, hb = D.hb, sH = Hb / C;
+    function y(h) { return h <= C || !D.T ? h * sH : Hb + (h - C) / (D.T - C) * (P.Ht - Hb); }
+    function zl(d) { return z0 + (d - dz) * sl; }
+    function W(h) { return naAltura(D.w, h) * sx; }
+    /* do piso ao joelho a planta é a da coluna; daí para cima abre até o contorno da borda */
+    var hj = 0, wMin = 1e9; D.w.forEach(function (p) { if (p[0] < hb && p[1] <= wMin) { wMin = p[1]; hj = p[0]; } });
+    var cR = meioContorno(D.r, M), cCol = meiaSuper(D.k, M), cB = cR, wTop = naAltura(D.w, hb);
+    if (D.b || D.n) {
+      /* bojo solto atrás: a metade da frente é a da borda; a de trás fecha redonda na linha em que o bojo some na parte de trás */
+      var tb = naAltura(D.t, D.n || hb), rm = maior(D.r, 1), i0 = D.r.length - 1, fr = maior(D.r, 0), R0 = menor(D.r, 0);
+      while (i0 > 0 && D.r[i0][1] < rm * 0.985) i0--;
+      var dm = Math.max(D.r[i0][0], tb + (fr - tb) * 0.35), jm = 0, Lj = [0], pR = cR.map(function (p) { return [R0 + p[0] * (fr - R0), p[1] * rm]; });
+      pR.forEach(function (p, j) { if (j) Lj.push(Lj[j - 1] + Math.sqrt(Math.pow(p[0] - pR[j - 1][0], 2) + Math.pow(p[1] - pR[j - 1][1], 2))); if (p[0] <= dm) jm = j; });
+      /* ⚠ da metade para a frente os pontos são OS MESMOS da borda: com outra distribuição, o canto da borda saía ondulado sobre o bojo */
+      cB = pR.map(function (p, j) {
+        if (j < jm) { var a2 = Math.PI / 2 * Lj[j] / Lj[jm], e2 = 2 / 2.5; p = [pR[jm][0] - (pR[jm][0] - tb) * Math.pow(Math.cos(a2), e2), pR[jm][1] * Math.pow(Math.sin(a2), e2)]; }
+        return [(p[0] - tb) / (fr - tb), p[1] / rm];
+      });    }
+    var hs = alturas([D.f, D.t, D.w], 0, hb, passo, D.q), gr = q.N > 20 ? D.gr : null, hg, frR = null;
+    if (gr) { for (hg = 24; hg < 310; hg += 13) if (!hs.some(function (h) { return Math.abs(h - hg) < 6; })) hs.push(hg); hs.sort(function (a, b) { return a - b; }); }
+    function rebaixo(d, h) { var m = 0; gr.forEach(function (g) { var ux = g[2] - g[0], uy = g[3] - g[1], t = cl(((d - g[0]) * ux + (h - g[1]) * uy) / (ux * ux + uy * uy), 0, 1), e = Math.sqrt(Math.pow(d - g[0] - ux * t, 2) + Math.pow(h - g[1] - uy * t, 2)) / g[4]; if (e < 1) m = Math.max(m, g[5] * Math.min(1, 2.2 * (1 - e))); }); return m; }
+    hs.forEach(function (h) {
+      var k = h > hj ? cl((naAltura(D.w, h) - wMin) / Math.max(1e-6, wTop - wMin), 0, 1) : 0, c = mistMeio(cCol, cB, k * k * (3 - 2 * k));
+      if (D.n && h > D.n) c = mistMeio(cB, cR, cl((h - D.n) / (hb - D.n), 0, 1));
+      var aH = anelMeio(c, y(h), W(h), zl(naAltura(D.t, h)), zl(naAltura(D.f, h)));
+      if (gr) { var rb = rebaixos(aH, gr, cl(h, 24, 310), zl, sx, null, h >= 24 && h <= 310); aH = rb.p; frR = rb.fr; }
+      an.push(Q(aH, h === 0 || h === hb || D.q.indexOf(h) >= 0));
+    });
+    /* a borda: o contorno visto de cima, até o canto arredondado do alto */
+    var zb = z0 + D.r[0][0] * sr;
+    function borda(h, ins) { var hh = Math.min(h, C - 7); return anelMeio(cR, y(h), W(hh) - ins, zb + ins, zl(naAltura(D.f, hh)) - ins); }
+    alturas([D.f, D.w], hb, C - 7, passo, D.q).forEach(function (h) { an.push(Q(borda(h, 0), D.q.indexOf(h) >= 0)); });
+    var O = borda(C - 7, 0), topo = borda(C, 0.006); an.push(borda(C - 2, 0.0016), topo);
+    /* a abertura e a cuba até o poço */
+    var cI = meioContorno(D.i, M), i0z = z0 + D.i[0][0] * sr, i1z = z0 + D.i[D.i.length - 1][0] * sr, iw = maior(D.i, 1) * L / 2 / maior(D.r, 1);
+    var I = anelMeio(cI, Hb, iw, i0z, i1z), U = anelMeio(meiaSuper([2.4, 5], M), Hb, D.u[2] * sx, z0 + D.u[0] * sr, z0 + D.u[1] * sr);
+    /* ⚠ um anel rente à frente da caixa: a sombra de contato mora no vértice; sem ele, o escuro da borda escondida debaixo da caixa ia até o assento */
+    if (comCaixa && q.N > 12) { var cF = contornoAteCaixa(D); an.push(anelMeio(meioContorno(cF, M), Hb, (maior(cF, 1)) * sx * maior(D.w, 1) / maior(D.r, 1), z0 + menor(cF, 0) * sr, z0 + maior(cF, 0) * sr)); }
+    if (q.N > 12) an.push(mistura(topo, I, 0.97, 0));
+    an.push(mistura(I, U, 0.02, -0.008), mistura(I, U, 0.12, -Hb * 0.13), mistura(I, U, 0.42, -Hb * 0.28), mistura(I, U, 0.86, -Hb * 0.37), mistura(U, U, 0, -Hb * 0.45));
+    /* entalhe da frente (bacia de abertura frontal): na frente da abertura, a borda desce até a linha lida na vista de frente */
+    if (gr) an = an.map(function (A) { var p = pts0(A); return p.length > N ? A : Q(rebaixos(p, gr, 0, null, sx, frR, false).p, A.quebra); });
+    if (D.nt) an = an.map(function (A) { return Q(entalhe(pts0(A), D, sx, i1z - 0.035, y), A.quebra); });
+    loft(lo.m, an);
+    var ag = parte("agua", "Espelho d'água", "Água", true), aI = mistura(I, U, 0.8, -Hb * 0.355);
+    loft(ag.m, [mistura(aI, aI, 0, -0.004), aI]); partes.push(ag);
+    if (D.b) {
+      /* a parte de trás alarga ao chegar à borda, até quase a largura do pescoço debaixo da caixa */
+      var e = D.e * sx, hp = D.p ? D.p[0] : 0, pesc = 1e9; D.r.forEach(function (p) { if (p[0] > 15 && p[0] < 100 && p[1] > 20) pesc = Math.min(pesc, p[1]); });
+      pesc = Math.max(e, (pesc > 1e8 ? D.e : Math.min(pesc, 110)) * 0.92 * sx);
+      loft(lo.m, alturas([D.b, [[hb - 90, 0], [hb - 45, 0], [hb - 12, 0]]], hp * 0.6, C - 14, passo * 1.3, []).map(function (h) {
+        /* ⚠ por trás da cuba: sem este limite o alto desta parte aparecia dentro da bacia, com a tampa aberta */
+        var fund = D.i[0][0] + (D.u[0] - D.i[0][0]) * naAltura([[0, 0], [0.13, 0.12], [0.28, 0.42], [0.37, 0.86], [0.45, 1], [0.46, 9]], (C - h) / C) - 14;
+        var t = naAltura(D.t, Math.min(h, hb)), f = naAltura(D.f, Math.min(h, hb)), k = cl((h - hb + 95) / 95, 0, 1);
+        var ej = D.ej ? naAltura(D.w, Math.min(h, hj)) * sx * D.ej : e;   /* corpo justo: acompanha a largura da coluna */
+        return anelMeio(meiaSuper(D.ej ? [6, 3] : [1.5, 3], Math.max(6, M >> 1)), y(h), ej + (Math.max(pesc, ej) - ej) * k * k, zl(naAltura(D.b, h)), Math.max(zl(naAltura(D.b, h)) + 0.02, Math.min(zl(t + (f - t) * 0.55), z0 + fund * sr)));
+      }));
+    }
+    if (D.p) {
+      var cP = meiaSuper([D.k[0] * 1.5, 2.8], M), pz0 = zl(D.p[1]), pz1 = zl(D.p[2]), pw = D.p[3] * sx, py = y(D.p[0]);
+      loft(lo.m, [Q(anelMeio(cP, 0, pw, pz0, pz1), true), anelMeio(cP, py - 0.007, pw, pz0, pz1), anelMeio(cP, py - 0.002, pw - 0.002, pz0 + 0.002, pz1 - 0.002), anelMeio(cP, py, pw - 0.007, pz0 + 0.007, pz1 - 0.007)]);
+    }
+    /* a bolsa da entrada de água, quando a vista de cima a mostra passando do fundo da borda: [altura, meia largura] */
+    if (D.bs) torno(lo.m, [[D.bs[1] * 0.001 * 0.96, 0], [D.bs[1] * 0.001, 0.004], [D.bs[1] * 0.001, zb - z0 + 0.012]], q.n + 4, { c: [0, y(D.bs[0]), z0], eixo: [0, 0, 1] });
+    if (D.s) sifaoRelevo(lo.m, [[2 * D.s[0][0] - D.s[1][0], 2 * D.s[0][1] - D.s[1][1], D.s[0][2]]].concat(D.s).map(function (s) { return [zl(s[0]), y(s[1]), s[2] * sH]; }), D.n ? 0 : wMin * sx * 0.72, q.N > 20 ? 14 : (q.N > 12 ? 8 : 6), q.N > 20 ? 3 : (q.N > 12 ? 2 : 1));
+    /* furos dos parafusos de fixação: na base (sifão à vista) ou dos lados, rente ao piso (pedestal fechado). Na foto do catálogo é o ponto ESCURO do pé, sem capa */
+    var bx = D.p ? D.p[3] * sx * 0.74 : naAltura(D.w, 28) * sx - 0.001, bz2 = D.p ? zl(D.p[1] + (naAltura(D.t, 0) - D.p[1]) * 0.42) : zl(naAltura(D.t, 0) + (naAltura(D.f, 0) - naAltura(D.t, 0)) * 0.42), by = D.p ? y(D.p[0]) - 0.001 : y(28);
+    partes.push(lo);
+    /* nos três níveis: a família tem um sólido por material, e um material que some no nível de longe deixa a peça sem os níveis extras */
+    var ff = parte("furos-fixacao", "Furos de fixação", SOMBRA); [-1, 1].forEach(function (s) { torno(ff.m, q.N > 12 ? [[0.0046, 0], [0.0046, 0.0026], [0.0036, 0.003], [0, 0.003]] : [[0.0046, 0], [0.0046, 0.003]], Math.max(6, q.n - 4), { c: [s * bx, by, bz2], eixo: D.p ? [0, 1, 0] : [s, 0, 0] }); }); partes.push(ff);
+    /* assento e tampa: o contorno da borda, do furo de fixação para a frente */
+    if (!D.sa) {
+    var Os = anelMeio(meioContorno(contornoAssento(D.r, D.a[0] - 22, 26, 3), M), Hb, (maior(D.r, 1) - 3) * sx * maior(D.w, 1) / maior(D.r, 1), z0 + (D.a[0] - 22) * sr, z0 + (maior(D.r, 0) - 3) * sr);
+    assentoTampa(partes, Os, I, P.aberta > 0.5, q, [Hb, z0 + D.a[0] * sr], D.a[1] * sx * maior(D.w, 1) / maior(D.r, 1));
+    }
+    if (comCaixa) caixaFicha(partes, D, P, q, { y: y, sx: sx, z0: z0, M: M, passo: passo });
+    ligacaoBacia(partes, P, q, comCaixa, zW, comCaixa ? 0 : z0 + zbFundo(D, sr), L);
+    if (PF()) partes.forEach(function (p) { if (p.id === "louca" || p.id === "caixa" || p.id === "assento" || p.id === "tampa") vincarParte(p, 40); else p.semSombra = true; });   /* metal, água e furo ficam fora da sombra de contato: o cromado não a mostra, e com eles a conta levava o dobro */
+    return partes;
+  }
+  /* REBAIXO OBLÍQUO na lateral da louça [d0, h0, d1, h1, meia largura, fundura]: em cada anel, cinco pontos acompanham o eixo de cada rebaixo (borda, meio,
+     fundo, meio, borda). ⚠ Com pontos parados o rebaixo saía em lascas: a malha tem de andar com ele. `fr` = as frações do comprimento já achadas (borda e cuba) */
+  function rebaixos(p, gr, h, zl, sx, fr, vale) {
+    var M = p.length / 2, ac = [0], i, k, j, cort = [], tot, meia = [], fu = [];
+    for (i = 1; i <= M; i++) ac.push(ac[i - 1] + cmp(sub(p[i], p[i - 1])));
+    tot = ac[M];
+    function em(s) { for (j = 1; j < M && ac[j] < s; j++); return mistura([p[j - 1]], [p[j]], cl((s - ac[j - 1]) / Math.max(1e-9, ac[j] - ac[j - 1]), 0, 1), 0)[0]; }
+    function noZ(z) { for (j = 1; j < M && p[j][2] > z; j++); return ac[j - 1] + (ac[j] - ac[j - 1]) * cl((p[j - 1][2] - z) / Math.max(1e-9, p[j - 1][2] - p[j][2]), 0, 1); }
+    gr.forEach(function (g, n) {
+      var ux = g[2] - g[0], uy = g[3] - g[1], l = Math.sqrt(ux * ux + uy * uy), larg = g[4] * l / Math.abs(uy), t = (h - g[1]) / uy, dc = cl(g[0] + ux * t, n ? 24 : 60, n ? 230 : 300);
+      /* nas pontas o rebaixo fecha redondo */
+      var ex = Math.max(0, -t * l, (t - 1) * l), w = ex >= g[4] ? 0 : Math.sqrt(1 - Math.pow(ex / g[4], 2));
+      [-1, -0.62, 0, 0.62, 1].forEach(function (c, i2) { cort.push([fr ? tot * fr[n * 5 + i2] : noZ(zl(dc - c * larg * Math.max(0.35, w))), vale && Math.abs(c) < 1 ? g[5] * w * (c ? 0.8 : 1) * sx : 0]); });
+    });
+    var ant = 0, nS = [Math.round(M * 0.5), 1, 1, 1, 1, 2, 1, 1, 1, 1];
+    cort.push([tot, 0]); nS.push(4);
+    cort.forEach(function (c, k2) { var s1 = Math.max(ant, c[0]); for (k = 0; k < nS[k2]; k++) { meia.push(em(ant + (s1 - ant) * k / nS[k2])); fu.push(k ? 0 : (k2 ? cort[k2 - 1][1] : 0)); } ant = s1; });
+    meia.push(em(tot)); fu.push(0);
+    meia = meia.map(function (v, i3) { return [Math.max(0, v[0] - fu[i3]), v[1], v[2]]; });
+    for (i = meia.length - 2; i > 0; i--) meia.push([-meia[i][0], meia[i][1], meia[i][2]]);
+    return { p: meia, fr: cort.map(function (c) { return c[0] / tot; }) };
+  }
+  /* ENTALHE DA FRENTE da borda (bacia de abertura frontal). Os pontos da frente do anel vão para as MESMAS larguras em todos os anéis, as da linha do
+     entalhe — com a distribuição comum o canto do entalhe caía entre dois pontos e saía serrilhado. O que está acima da linha desce até ela */
+  function entalhe(p, D, sx, zF, y) {
+    var N = p.length, M = N / 2, T = D.nt, xF = T[T.length - 1][0] + 4, K = Math.round(M * 0.3), xs = [0], L = [0], i, k, j, mx = 0, out = p.slice();
+    for (i = 1; i < T.length; i++) L.push(L[i - 1] + Math.sqrt(Math.pow(T[i][0] - T[i - 1][0], 2) + Math.pow(T[i][1] - T[i - 1][1], 2)));
+    for (k = 1; k < K; k++) { var al = L[L.length - 1] * k / (K - 1); for (i = 1; i < L.length - 1 && L[i] < al; i++); xs.push(T[i - 1][0] + (T[i][0] - T[i - 1][0]) * (al - L[i - 1]) / (L[i] - L[i - 1])); }
+    xs.push(xF);
+    for (i = 0; i <= M; i++) mx = Math.max(mx, p[i][0]);
+    var e = Math.min(sx, 0.72 * mx / xF), ac = [0];
+    for (i = 1; i <= M; i++) ac.push(ac[i - 1] + cmp(sub(p[i], p[i - 1])));
+    function em(s) { for (j = 1; j < M && ac[j] < s; j++); var t = cl((s - ac[j - 1]) / Math.max(1e-9, ac[j] - ac[j - 1]), 0, 1); return mistura([p[j - 1]], [p[j]], t, 0)[0]; }
+    function noX(x) { for (j = 1; j < M && p[j][0] < x; j++); return ac[j - 1] + (ac[j] - ac[j - 1]) * cl((x - p[j - 1][0]) / Math.max(1e-9, p[j][0] - p[j - 1][0]), 0, 1); }
+    var sK = noX(xF * e), s0 = ac[K];
+    for (i = 0; i <= M; i++) {
+      var q = em(i <= K ? noX(xs[i] * e) : sK + (ac[M] - sK) * (ac[i] - s0) / (ac[M] - s0));
+      if (i <= K && q[2] > zF) q = [q[0], Math.min(q[1], xs[i] >= T[T.length - 1][0] ? 1e9 : y(naAltura(T, xs[i]))), q[2]];
+      out[i] = q; if (i && i < M) out[N - i] = [-q[0], q[1], q[2]];
+    }
+    return out;
+  }
+  function zbFundo(D, sr) { return D.r[0][0] * sr; }
+  function caixaFicha(partes, D, P, q, o) {
+    var X = D.cx, cx = parte("caixa", "Caixa acoplada", LOUCA), dz = num(X.z, 0), dM = maior(X.lf, 1) - dz, sP = P.Pc / dM, M = Math.max(7, Math.round(o.M * 0.8)), cT = meioContorno(X.r, M), y = o.y, an = [];
+    function A(h, ins, tf, tw) { return anelMeio(cT, y(h), naAltura(tw, h) * o.sx - ins, o.z0 + ins * 0.5, o.z0 + (naAltura(tf, h) - dz) * sP - ins); }
+    var h0 = Math.max(X.f[0][0], X.w[0][0]);
+    an.push(Q(A(h0, 0.004, X.f, X.w), true));
+    alturas([X.f, X.w], h0 + 4, X.yt, o.passo * 1.2, []).forEach(function (h) { an.push(A(h, 0, X.f, X.w)); });
+    an[an.length - 1] = Q(an[an.length - 1], true);
+    alturas([X.lf, X.lw], X.yt, Math.max(maior(X.lf, 0), maior(X.lw, 0)), o.passo * 0.5, []).forEach(function (h, i) { an.push(Q(A(i ? h : h + 0.4, 0, X.lf, X.lw), i === 0)); });   /* 0,4 mm acima do corpo: na mesma altura, a faixa entre os dois anéis some nas costas e abre a malha */
+    /* o alto abaulado: do fim do canto da tampa ao ponto mais alto do desenho */
+    var hL = Math.max(maior(X.lf, 0), maior(X.lw, 0)), wT = naAltura(X.lw, hL) * o.sx, zT = o.z0 + (naAltura(X.lf, hL) - dz) * sP, zm = (o.z0 + zT) / 2, dy = y(D.T) - y(hL);
+    /* o abaulado desce para os lados e para a frente; atrás o alto quase não cai (vista lateral): a crista fica no terço de trás */
+    var zc = o.z0 + (zT - o.z0) * 0.34;
+    function crista(a, s) { return a.map(function (p) { var tr = cl((zc - p[2]) / (zc - o.z0 + 1e-9), 0, 1), xr = cl(1 - (p[0] / wT) * (p[0] / wT), 0, 1); return [p[0], p[1] + dy * 0.75 * tr * s * s * xr, p[2]]; }); }
+    an[an.length - 1] = Q(crista(pts0(an[an.length - 1]), 1), false);
+    (q.N > 20 ? [0.82, 0.55, 0.22] : [0.6]).forEach(function (s) { an.push(crista(anelMeio(cT, y(hL) + dy * (1 - s * s), wT * s, zc + (o.z0 - zc) * s, zc + (zT - zc) * s), s)); });
+    loft(cx.m, an); partes.push(cx);
+    if (P.alavanca > 0.5) { var xA = 0.62, zA = 0, iA; for (iA = 0; iA < cT.length; iA++) if (cT[iA][0] > 0.4 && cT[iA][1] >= xA) zA = cT[iA][0]; alavancaCaixa(partes, -naAltura(X.w, X.yt - 30) * o.sx * xA, y(X.yt - 30), o.z0 + (naAltura(X.f, X.yt - 30) - dz) * sP * zA, q); }
+    else botaoCaixa(partes, D.bt ? o.z0 + D.bt[0] * sP : zm, y(D.T) - 0.001, D.bt ? D.bt[1] * 0.001 : 0.021, q);
+  }
+  /* alavanca de descarga na frente da caixa, à esquerda de quem olha (foto da Celite 54361/54359) */
+  function alavancaCaixa(partes, xa, ya, za, q) {
+    var al = parte("botao", "Alavanca de descarga", CROMO);
+    torno(al.m, [[0.0165, -0.004], [0.0165, 0.002], [0.0145, 0.006], [0.0085, 0.009], [0.0085, 0.018], [0.0085, 0.028], [0, 0.03]], q.n + 4, { c: [xa, ya, za], eixo: [0, 0, 1] });
+    /* na foto o cabo sai do eixo para a ESQUERDA, até perto da quina da caixa: esfera maior no eixo, cintura fina e a ponta em bola (comprimento e raios: proporção da foto) */
+    if (q.N > 12) loft(al.m, [[0.011, 0.0045], [0.0075, 0.0085], [0, 0.0108], [-0.0085, 0.0092], [-0.018, 0.0066], [-0.034, 0.0052], [-0.048, 0.0054], [-0.054, 0.0068], [-0.0605, 0.0076], [-0.067, 0.0058], [-0.0695, 0.0025]].map(function (s) { var pts = [], j, n = q.N > 20 ? 10 : 6, a; for (j = 0; j < n; j++) { a = TAU * j / n; pts.push([xa + s[0], ya + Math.sin(a) * s[1], za + 0.03 - Math.cos(a) * s[1]]); } return pts; }));
+    partes.push(al);
+  }
+  function botaoCaixa(partes, zb, y, r, q) {
+    var bt = parte("botao", "Acionamento duplo", CROMO), m = r / 0.021;
+    torno(bt.m, [[r, 0], [r, 0.003], [r - 0.002, 0.005], [0, 0.005]], q.n + 4, { c: [0, y, zb] });
+    /* na foto do catálogo o botão se lê pelo CONTORNO escuro: a folga entre o aro cromado e as duas teclas */
+    if (q.N > 12) { var fo = parte("botao-folga", "Folga do acionamento", SOMBRA); torno(fo.m, [[r - 0.0032, 0], [r - 0.0032, 0.0008], [0, 0.0008]], q.n + 4, { c: [0, y + 0.0048, zb] }); partes.push(fo); }
+    [-1, 1].forEach(function (s) { caixaR(bt.m, { x0: s > 0 ? 0.001 * m : -0.0152 * m, x1: s > 0 ? 0.0152 * m : -0.001 * m, y0: y + 0.004, y1: y + 0.0075, z0: zb - 0.0128 * m, z1: zb + 0.0128 * m, r: 0.0012, rad: 0.009 * m }, { k: 2, kv: 1 }); });
+    partes.push(bt);
+  }
+
+  /* a ligação de água (acessório): registro e engate da caixa, ou o tubo da válvula até o fundo da bacia. Sai do PONTO DE ÁGUA da família */
+  function ligacaoBacia(partes, P, q, comCaixa, zW, zFundo, L) {
+    if (!(P.metais > 0.5)) return;
+    var Hb = P.Hb;
+    var mt = parte("ligacao", comCaixa ? "Registro e engate flexível" : "Tubo de ligação", CROMO, true), ax = P.Al, ay = P.Aa;
+    if (comCaixa) {
+      registroAngulo(mt.m, [ax, ay, zW], q);
+      var xe = cl(ax, -L * 0.4, L * 0.4);
+      engate(mt.m, [[ax, ay + 0.012, zW + 0.022], [ax, ay + 0.05, zW + 0.012], [xe, Hb - 0.05, zW + 0.01], [xe, Hb + 0.012, zW + 0.03]], q);
+    } else {
+      /* tubo de ligação da válvula: sai da parede no ponto de água e entra no fundo da bacia (bolsa de borracha) */
+      canopla(mt.m, [ax, ay, zW], [0, 0, 1], 0.03, 0.008, q.n);
+      var zEnt = zFundo + 0.01;
+      tubo(mt.m, [[ax, ay, zW], [ax, ay, zW + 0.03], [0, ay, zEnt - 0.012]], 0.0185, q.n, { rc: 0.02, arco: q.arco });
+      var bo = parte("bolsa", "Bolsa de ligação", BORRACHA, true);
+      torno(bo.m, [[0.026, 0], [0.026, 0.016], [0.02, 0.02]], q.n, { c: [0, ay, zEnt - 0.026], eixo: [0, 0, 1] });
+      partes.push(bo);
+    }
+    partes.push(mt);
+  }
   /* ---------- bacia com caixa acoplada (Azálea 91353) e convencional (Azálea 91303) ----------
      origem = eixo do esgoto no piso; parede em z = −Esgoto_parede. */
   function geoBacia(P, q, comCaixa) {
+    var ficha = P.des > 0 && LFM() ? LFM().bacia(P.des) : null;
+    if (ficha && !!ficha.cx === !!comCaixa) return geoBaciaFicha(ficha, P, q, comCaixa);
     var L = P.L, A = P.C, Hb = P.Hb, zW = -P.Ep, N = q.N, partes = [], lo = parte("louca", "Bacia", LOUCA), an = [], o;
     /* formato RETO (26/12/2026, Celite 54361/54359/66353 — foto do catálogo): as mesmas cotas, com os cantos da bacia e do
        assento quase em esquadro. Só muda o expoente da superelipse; largura, comprimento e altura seguem os do desenho. */
@@ -491,23 +806,7 @@
         partes.push(bt);
       }
     }
-    if (P.metais > 0.5) {
-      var mt = parte("ligacao", comCaixa ? "Registro e engate flexível" : "Tubo de ligação", CROMO, true), ax = P.Al, ay = P.Aa;
-      if (comCaixa) {
-        registroAngulo(mt.m, [ax, ay, zW], q);
-        var xe = cl(ax, -L * 0.4, L * 0.4);
-        engate(mt.m, [[ax, ay + 0.012, zW + 0.022], [ax, ay + 0.05, zW + 0.012], [xe, Hb - 0.05, zW + 0.01], [xe, Hb + 0.012, zW + 0.03]], q);
-      } else {
-        /* tubo de ligação da válvula: sai da parede no ponto de água e entra no fundo da bacia (bolsa de borracha) */
-        canopla(mt.m, [ax, ay, zW], [0, 0, 1], 0.03, 0.008, q.n);
-        var zEnt = zW + A * 0.196 + 0.01;
-        tubo(mt.m, [[ax, ay, zW], [ax, ay, zW + 0.03], [0, ay, zEnt - 0.012]], 0.0185, q.n, { rc: 0.02, arco: q.arco });
-        var bo = parte("bolsa", "Bolsa de ligação", BORRACHA, true);
-        torno(bo.m, [[0.026, 0], [0.026, 0.016], [0.02, 0.02]], q.n, { c: [0, ay, zEnt - 0.026], eixo: [0, 0, 1] });
-        partes.push(bo);
-      }
-      partes.push(mt);
-    }
+    ligacaoBacia(partes, P, q, comCaixa, zW, zW + A * 0.196, L);
     return partes;
   }
 
@@ -551,6 +850,208 @@
     if (reta) { loft(m, [Q(C(0, 1.27, A * 0.56), true), C(0.012, 1.36, A * 0.58), C(yTopo * 0.82, 1.36, A * 0.58), C(yTopo, 1.55, A * 0.65)]); return; }
     loft(m, [Q(C(0, 1.52, A * 0.59), true), C(0.02, 1.52, A * 0.59), C(0.06, 1.25, A * 0.57), C(yTopo * 0.35, 0.975, A * 0.56), C(yTopo * 0.8, 1.15, A * 0.6), C(yTopo, 1.45, A * 0.65)]);
   }
+  /* ---------- lavatório pela forma do próprio código (js/hidloucaforma.js: LAVS e COLUNAS) ----------
+     Lá a altura (y) é contada da borda para baixo. A louça estica para as COTAS DO TIPO; água e esgoto continuam nos conectores da família. */
+  function dentroDe(p, A, folga) {   /* [x, z] dentro do anel A, com folga para fora */
+    var n = A.length, i, j, d = false, c = folga ? centro(A) : null, x = p[0], z = p[1];
+    if (folga) { var l = Math.sqrt((x - c[0]) * (x - c[0]) + (z - c[2]) * (z - c[2])) || 1; x += (x - c[0]) / l * folga; z += (z - c[2]) / l * folga; }
+    for (i = 0, j = n - 1; i < n; j = i++) if ((A[i][2] > z) !== (A[j][2] > z) && x < (A[j][0] - A[i][0]) * (z - A[i][2]) / (A[j][2] - A[i][2]) + A[i][0]) d = !d;
+    return d;
+  }
+  /* o fundo da louça em cima do ponto (x, z): os anéis de fora vêm de baixo para cima; o primeiro que contém o ponto está logo acima dele */
+  function altFundo(an, x, z) {
+    for (var i = 0; i < an.length; i++) if (dentroDe([x, z], an[i], 0)) {
+      if (!i) return an[0][0][1];
+      var a = 0, b = 1, k, m; for (k = 0; k < 6; k++) { m = (a + b) / 2; if (dentroDe([x, z], mistura(an[i - 1], an[i], m, 0), 0)) b = m; else a = m; }
+      return an[i - 1][0][1] + (an[i][0][1] - an[i - 1][0][1]) * b;
+    }
+    return null;
+  }
+  /* prisma no plano XY (o painel de trás) ou no plano ZY (as abas do lado), com a quina da frente quebrada */
+  function chapaPerfil(m, pts, a, b, eixo, r) {
+    var c = centro(pts.map(function (p) { return [p[0], p[1], 0]; }));
+    function A(s, enc) { return pts.map(function (p) { var dx = p[0] - c[0], dy = p[1] - c[1], l = Math.sqrt(dx * dx + dy * dy) || 1, u = p[0] - dx / l * enc, v = p[1] - dy / l * enc; return eixo === "x" ? [s, v, u] : [u, v, s]; }); }
+    var ra = Math.abs(r);   /* r com sinal = o lado; a quina entra sempre (com o sinal, a aba da esquerda crescia 4 mm para dentro da parede) */
+    return loft(m, [Q(A(a, 0), true), A(b - r, 0), A(b - r * 0.3, ra * 0.3), Q(A(b, ra), true)]);
+  }
+  /* planta do lavatório de canto na altura y: o quadrado encostado nas duas paredes mais a cuba redonda, que fecha em meia esfera */
+  function plantaCanto(cn, k, M) {
+    var h = cn[0] * Math.SQRT1_2, R = cn[2] * k, c = cn[1], p = [[0, 0]], j, a0;
+    /* encontro do lado da frente do quadrado (d + x = 2h) com o círculo */
+    var e = 2 * h - c, disc = 2 * R * R - e * e, x1 = disc > 0 ? (e + Math.sqrt(disc)) / 2 : 0, d1 = 2 * h - x1;
+    if (R < 1 || x1 >= h || x1 <= 0) { x1 = 0; d1 = 2 * h; }
+    var n1 = Math.round(M * 0.3), n2 = Math.round(M * 0.1), n3 = M - n1 - n2;
+    for (j = 1; j <= n1; j++) p.push([h * j / n1, h * j / n1]);
+    for (j = 1; j <= n2; j++) p.push([h + (d1 - h) * j / n2, h + (x1 - h) * j / n2]);
+    a0 = Math.atan2(x1, d1 - c);
+    for (j = 1; j <= n3; j++) { if (x1 > 0) p.push([c + Math.cos(a0 * (1 - j / n3)) * R, Math.sin(a0 * (1 - j / n3)) * R]); else p.push([2 * h, 0]); }
+    return p;
+  }
+  function geoLavatorioFicha(D0, P, q) {
+    var nv = q.N > 20 ? 0 : (q.N > 12 ? 1 : 2), D = formaLisa(D0, nv), N = nv === 0 ? (D.gm ? 56 : 36) : (nv === 1 ? 22 : 14), M = N / 2, passo = [10, 22, 50][nv], partes = [], lo = parte("louca", "Lavatório", LOUCA);
+    var W = P.W, A = P.P, Hb = P.Hb, zW = -A / 2, sx = W / 2 / maior(D.w, 1), sf = A / maior(D.f, 1), sr = A / maior(D.r, 0), sy = P.Hc / D.C;
+    var yc = Math.min(maior(D.f, 0), maior(D.w, 0)), cR = meioContorno(D.r, M), cP = meiaSuper(D.k, M), wT = maior(D.w, 1), wF = naAltura(D.w, yc), rb = 6;
+    function y(v) { return Hb - v * sy; }
+    function zd(d) { return zW + d * sr; }
+    /* o levantado junto à parede; `ea` = arco: na vista de frente ele morre nas pontas (expoente alto = quase reto, com as pontas arredondadas) */
+    function el(z, x) { return D.el ? -naAltura(D.el, (z - zW) / sr) * sy * (D.ea ? 1 - Math.pow(cl(Math.abs(x) / (W * 0.5 * maior(D.r, 1) / wT) / num(D.ew, 0.92), 0, 1), D.ea) : 1) : 0; }
+    /* o alto junto à parede sobe com o desenho da borda; k = quanto do levantado chega a este anel */
+    function sobe(a, k) { return D.el && k > 0 ? a.map(function (p) { return [p[0], p[1] + el(p[2], p[0]) * k, p[2]]; }) : a; }
+    var ya = 6; D.w.forEach(function (p) { if (p[1] >= wT * 0.985) ya = Math.max(ya, p[0]); });   /* até aqui o contorno é o da borda */
+    function planta(v) {
+      if (D.cn) return null;
+      var k = v <= ya ? 1 : cl((naAltura(D.w, v) - wF) / (wT - wF), 0, 1);
+      return mistMeio(cP, cR, k * k * (3 - 2 * k));
+    }
+    function anel(v, ins) {
+      if (D.cn) { var pc = plantaCanto(D.cn, Math.sqrt(Math.max(0, 1 - Math.pow(cl(v / D.cn[2] * 1.12, 0, 1), 2))), M).map(function (p) { return [p[0] / maior(D.r, 0), p[1] / wT]; }); return anelMeio(pc, y(v), W / 2 - ins, zW, zW + A - ins); }
+      var a = anelMeio(planta(v), y(v), naAltura(D.w, v) * sx - ins, zW + naAltura(D.t, v) * sr + ins, zW + naAltura(D.f, v) * sf - ins);
+      if (D.gm && nv === 0 && v > 16) {   /* gomos: a crista fica no contorno e o vale entra */
+        var c = centro(a), K = D.gm[0], g = D.gm[1] * 0.001 * Math.min(1, (v - 16) / 8) * (naAltura(D.w, v) / wT);
+        a = a.map(function (p, i) { var s = i <= M ? i : N - i, w = p[2] > zW + 0.1 * A ? Math.pow(Math.abs(Math.cos(Math.PI * s * K / N)), 5) : 0, l = Math.sqrt(p[0] * p[0] + (p[2] - c[2]) * (p[2] - c[2])) || 1; return [p[0] - p[0] / l * g * w, p[1], p[2] - (p[2] - c[2]) / l * g * w]; });
+      }
+      return a;
+    }
+    var vs = D.cn ? [0, 1, 2, 3, 4, 5, 6, 7, 8].map(function (i) { return yc * (nv ? (nv === 1 ? 0.5 * i : i > 2 ? 9 : 0.5 * i) : i / 8); }).filter(function (v) { return v <= yc; }) : alturas([D.f, D.t, D.w], 0, yc, passo, D.q || []), fora = [], an = [];
+    if (vs[0] < 0.5) vs[0] = rb;
+    vs = vs.filter(function (v, i) { return i === 0 || v > rb + 1; });
+    for (var i = vs.length - 1; i >= 0; i--) { var a0 = sobe(anel(vs[i], 0), 1 - cl((vs[i] - rb) / 60, 0, 1)); fora.push(anel(vs[i], 0)); an.push(Q(a0, i === vs.length - 1 || (D.q || []).indexOf(vs[i]) >= 0)); }
+    /* a borda: canto redondo, o alto e, quando a louça tem, o degrau antes da cuba */
+    function borda(v, ins) { var b = anel(rb, ins); return b.map(function (p) { return [p[0], y(v), p[2]]; }); }
+    an.push(sobe(borda(1.8, 0.0017), 1), sobe(borda(0, rb * 0.001), 1));
+    function plano(T, v, ins) { var c = D.cn ? cR : meioContorno(T, M), w = maior(T, 1); return anelMeio(c, y(v), w * sx * wT / maior(D.r, 1) - ins, zd(menor(T, 0)) + ins, zd(maior(T, 0)) - ins); }
+    var dp = 0;
+    if (D.dk) { dp = num(D.dp, 0); an.push(Q(sobe(plano(D.dk, 0, 0), 1), dp > 3), sobe(plano(D.dk, dp, 0.0035), 1)); }
+    var I, yi = yc - 14, zu = zd(D.u);
+    if (D.cn) { var R = D.ci * sr; I = []; for (i = 0; i < N; i++) { var g = TAU * i / N; I.push([Math.sin(g) * R, y(0), zd(D.cn[1]) + Math.cos(g) * R]); } }
+    else I = plano(D.i, dp, 0);
+    if (nv < 2) an.push(sobe(mistura(an[an.length - 1].p || an[an.length - 1], I, 0.94, 0), 0));
+    /* de dentro: da abertura ao poço, sem deixar menos de 9 mm de louça até a face de fora */
+    var U = []; for (i = 0; i < N; i++) { var gu = TAU * i / N; U.push([Math.sin(gu) * 0.034, y(dp), zu + Math.cos(gu) * 0.034]); }
+    var pf = D.pi || [[0.012, 0.03], [0.05, 0.16], [0.13, 0.4], [0.28, 0.66], [0.52, 0.87], [0.8, 0.965]], den = [], ult = 0;
+    if (nv === 2) pf = [pf[1], pf[3]];
+    var foraSobe = fora.slice().reverse(), vsS = vs;
+    function foraEm(v) { for (var j = 1; j < vsS.length - 1 && vsS[j] < v; j++); return mistura(foraSobe[j - 1], foraSobe[j], cl((v - vsS[j - 1]) / (vsS[j] - vsS[j - 1]), 0, 1), 0); }
+    pf.forEach(function (p) {
+      var v = dp + (yi - dp) * p[1], B = foraEm(v), t = Math.max(ult, p[0]), r;
+      for (;;) { r = mistura(I, U, t, 0); if (t >= 1 || r.every(function (u) { return dentroDe([u[0], u[2]], B, 0.009); })) break; t = Math.min(1, t + 0.03); }
+      ult = t; den.push(r.map(function (u) { return [u[0], y(v), u[2]]; }));
+    });
+    var zE = el(zd(menor(D.i, 0)), 0);
+    if (!D.cn && zE > 1e-4) I = sobe(I, 1);
+    an.push(I); an = an.concat(den);
+    an.push(U.map(function (u) { return [u[0], y(yi), u[2]]; }));
+    loft(lo.m, an); partes.push(lo);
+    var yF = y(yi), yB = y(yc);
+    /* o painel alto de trás (oratório e toalheiro) e as abas do lado */
+    if (D.es) {
+      var meia = D.es.map(function (p) { return [p[0] * sx, y(p[1])]; }), pn = meia.slice(1).reverse().map(function (p) { return [-p[0], p[1]]; }).concat(meia[0][0] > 0 ? [[-meia[0][0], meia[0][1]]] : []);
+      chapaPerfil(lo.m, pn.concat(meia), zW + 0.0005, zW + D.ee * sr, "z", 0.006);
+      if (D.ab) [-1, 1].forEach(function (s) { var pa = D.ab.map(function (p) { return [zd(p[0]), y(p[1])]; }), xa = W / 2 - 0.002, xb = W / 2 - 0.036; chapaPerfil(lo.m, pa, s * xb, s * xa, "x", s * 0.004); });
+      if (D.gm) painelOratorio(lo.m, D, { sx: sx, y: y, z: zW + D.ee * sr, n: q.n, nv: nv });
+    }
+    /* o bico da válvula por baixo, à vista só nas louças sem coluna */
+    if (D.C - yc > 8) torno(lo.m, [[0.024, -0.004], [0.0225, (D.C - yc) * sy]], q.n, { c: [0, yB, zu], eixo: [0, -1, 0] });
+    /* ladrão na parede de trás (1) ou na da frente (2) */
+    if (D.ld && den.length > 1) ladraoFicha(partes, lo, den[Math.min(1, den.length - 2)], den[Math.min(2, den.length - 1)], D.ld === 2, q);   /* nos três níveis, como os furos da bacia */
+    var C = P.semColuna > 0.5 ? null : LFM().coluna(P.colDes);
+    if (!C && !(P.semColuna > 0.5)) { var cg = parte("coluna", P.suspenso > 0.5 ? "Coluna suspensa" : "Coluna", LOUCA); colunaLav(cg.m, A, zW, yB + 0.012, P.Rc, P.suspenso > 0.5, q, P.reta > 0.5); partes.push(cg); }
+    if (C) partes.push.apply(partes, colunaFicha(C, D, P, q, { fora: fora, zW: zW, sx: sx, sr: sr, y: y, yB: yB, M: M, nv: nv }));
+    var parede = !D.tn, xT = parede ? 0 : num(D.tn[1], 0) * sx, zT = parede ? zW : zd(D.tn[0]), yT = parede ? y(0) : altoEm(lo.m, xT, zT) || y(0);
+    if (!(P.metais > 0.5)) furosLouca(partes, [[0, yF + 0.0005, zu, 0.0215]].concat(parede ? [] : (xT ? [[xT, yT + 0.0008, zT, 0.0165], [-xT, yT + 0.0008, zT, 0.0165]] : [[0, yT + 0.0008, zT, 0.0175]])), q, SOMBRA);
+    else {
+      var naParede = parede || P.Aa > Hb + 0.05, mt = parte("metais", naParede ? "Torneira de parede, válvula e sifão" : "Misturador, válvula, sifão e engates", CROMO, true);
+      if (naParede) torneiraParede(mt.m, P.Af / 2, P.Aa, zW, zu, q);
+      else torneiraMesa(mt.m, [xT, yT, zT], 0.15, Math.max(0.09, Math.min(zu - zT + 0.03, 0.16)), q, true);
+      valvulaEscoamento(mt.m, [0, yF + 0.004, zu], 0.021, yB - 0.02, q);
+      raloValvula(partes, [0, yF + 0.004, zu], 0.021, q);
+      sifaoCopo(mt.m, [0, yB - 0.02, zu], [0, P.Ea, zW], q);
+      if (!naParede) [-1, 1].forEach(function (s) {
+        var px = s * P.Af / 2;
+        registroAngulo(mt.m, [px, P.Aa, zW], q);
+        engate(mt.m, [[px, P.Aa + 0.012, zW + 0.022], [px, P.Aa + 0.06, zW + 0.03], [xT + s * 0.012, Hb - P.Hc * 0.6, zT], [xT + s * 0.012, Hb - 0.02, zT]], q);
+      });
+      partes.push(mt);
+    }
+    if (PF()) partes.forEach(function (p) { if (p.id === "louca" || p.id === "coluna" && p.material === LOUCA) vincarParte(p, 40); else p.semSombra = true; });
+    return partes;
+  }
+  /* ladrão no eixo da louça: na parede de trás (ponto do meio do anel) ou na da frente (primeiro ponto) */
+  function ladraoFicha(partes, lo, A, B, frente, q) {
+    var j = frente ? 0 : A.length / 2, a = A[j], b = B[j], p = [0, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], n = nrm([0, Math.abs(b[2] - a[2]), Math.abs(a[1] - b[1]) * (frente ? -1 : 1)]), seg = q.N > 20 ? 16 : 8, f = parte("ladrao", "Furo do ladrão", SOMBRA);
+    torno(lo.m, [[0.0135, -0.002], [0.0135, 0.0008], [0.0105, 0.0024], [0.0078, 0.0024]], seg, { c: p, eixo: n });
+    torno(f.m, [[0.0078, 0], [0.0072, 0.0008]], seg, { c: [0, p[1] + n[1] * 0.0022, p[2] + n[2] * 0.0022], eixo: n });
+    partes.push(f);
+  }
+  /* o alto da malha em (x, z): o furo da torneira assenta na louça de verdade, mesmo com o alto inclinado para a parede */
+  function altoEm(m, x, z) {
+    var v = m.v, f = m.f, k, y = -1e9;
+    for (k = 0; k < f.length; k += 3) {
+      var a = f[k] * 3, b = f[k + 1] * 3, c = f[k + 2] * 3, dt = (v[b + 2] - v[c + 2]) * (v[a] - v[c]) + (v[c] - v[b]) * (v[a + 2] - v[c + 2]); if (Math.abs(dt) < 1e-12) continue;
+      var r = ((v[b + 2] - v[c + 2]) * (x - v[c]) + (v[c] - v[b]) * (z - v[c + 2])) / dt, s = ((v[c + 2] - v[a + 2]) * (x - v[c]) + (v[a] - v[c]) * (z - v[c + 2])) / dt;
+      if (r >= -1e-6 && s >= -1e-6 && r + s <= 1.000001) y = Math.max(y, r * v[a + 1] + s * v[b + 1] + (1 - r - s) * v[c + 1]);
+    }
+    return y > -1e8 ? y : null;
+  }
+  /* a coluna: o alto dela acompanha o fundo da louça, ponto a ponto */
+  function colunaFicha(C0, D, P, q, o) {
+    if (C0.metal) return colunaMetal(C0, D, P, q, o);
+    /* a curva é alisada em mm: a fração da altura vira mm com uma coluna de 650, só para a conta; na suspensa, a frente (mais curta) vai para a mesma escala do fundo */
+    var um = C0.s ? Math.max(C0.h[0], C0.h[1]) : 650, kf = C0.s ? um / C0.h[1] : um, kw = C0.s ? um / C0.h[0] : um, C = { pag: C0.pag, k: C0.k, pl: C0.pl, s: C0.s, h: C0.h };
+    C.f = C0.f.map(function (p) { return [p[0] * kf, p[1]]; }); C.w = C0.w.map(function (p) { return [p[0] * kw, p[1]]; });
+    C = formaLisa(C, o.nv);
+    var M = Math.max(6, Math.round(o.M * 0.8)), cC = C.pl ? meioContorno(C.pl, M) : meiaSuper(C.k, M), col, an = [], k;
+    col = parte("coluna", C.s ? "Coluna suspensa" : "Coluna", LOUCA);
+    var z0 = o.zW + (C.s ? 0.0005 : num(D.cd, 100) * o.sr), topo = C.s ? 0 : um;
+    function seca(u, ins) { return anelMeio(cC, 0, naAltura(C.w, u) * 0.001 - ins, z0 + (C.s ? 0 : ins), z0 + naAltura(C.f, u) * 0.001 - ins); }
+    var T = seca(topo, 0), yb = 1e9;
+    T = T.map(function (p) { var h = altFundo(o.fora, p[0], p[2]); if (h == null) h = o.yB; yb = Math.min(yb, h); return [p[0], h + 0.003, p[2]]; });
+    /* ⚠ o ponto encostado na parede fica sobre a aresta do anel: sem isto um lado subia e o outro não */
+    for (k = 1; k < M; k++) { var h2 = Math.min(T[k][1], T[2 * M - k][1]); T[k][1] = T[2 * M - k][1] = h2; }
+    /* ⚠ a tampa do alto desce para baixo do fundo da louça: na altura do encaixe ela aparecia DENTRO da cuba */
+    var Tb = reduz(T, 0.86).map(function (p) { return [p[0], Math.min(o.yB, yb) - 0.004, p[2]]; });
+    var hs = alturas([C.f, C.w], 0, um, [13, 28, 90][o.nv], []);
+    if (C.s) {
+      an = [Tb, T]; yb -= 0.004;
+      hs.forEach(function (u) {
+        if (u <= 0) { an.push(seca(0, 0).map(function (p) { return [p[0], yb, p[2]]; })); return; }
+        var a = seca(u, 0), zf = z0 + naAltura(C.f, u) * 0.001;
+        an.push(a.map(function (p) { var kz = cl((p[2] - z0) / (zf - z0), 0, 1); return [p[0], yb - u / um * (C.h[0] + (C.h[1] - C.h[0]) * kz) * 0.001, p[2]]; }));
+      });
+      an.reverse(); an[0] = Q(an[0], false);
+    } else {
+      yb -= 0.004;
+      an.push(Q(seca(0, 0.002), true));
+      hs.forEach(function (u) { var a = seca(u, 0), h = u <= 0 ? 0.003 : u / um * yb; an.push(a.map(function (p) { return [p[0], h, p[2]]; })); });
+      an.push(T, Tb);
+    }
+    loft(col.m, an);
+    return [col];
+  }
+  /* pernas e toalheiro de metal (Celite 58903): duas pernas com pé, a travessa entre elas e a barra de toalha de cada lado */
+  function colunaMetal(C, D, P, q, o) {
+    var m = parte("coluna", "Toalheiro com pernas de metal", CROMO), zp = o.zW + C.perna[0] * o.sr, xp = C.perna[1] * o.sx, r = C.perna[2] * 0.001, ya = o.y(100), yt = o.y(C.trav[0]), b = C.barra, n = Math.max(6, q.n - 5);
+    [-1, 1].forEach(function (s) {
+      torno(m.m, [[C.pe[0] * 0.001, 0], [C.pe[0] * 0.001, 0.004], [r + 0.003, C.pe[1] * 0.001], [r, C.pe[1] * 0.001 + 0.002], [r, ya + 0.004]], n, { c: [s * xp, 0, zp] });
+      torno(m.m, [[r + 0.004, -0.011], [r + 0.0055, -0.009], [r + 0.0055, 0.009], [r + 0.004, 0.011]], n, { c: [s * xp, yt, zp] });
+      var x0 = P.W / 2 - 0.006, x1 = b[2] * o.sx, z0 = o.zW + b[0] * o.sr, z1 = o.zW + b[1] * o.sr, yb = o.y(b[3]), y0 = o.y(94);
+      tubo(m.m, [[s * x0, y0, z0], [s * (x0 + 0.012), y0, z0], [s * x1, yb, z0], [s * x1, yb, z1], [s * (x0 + 0.012), y0, z1], [s * x0, y0, z1]], b[4] * 0.001, Math.max(6, n - 4), { rc: 0.012, arco: q.arco });
+    });
+    tubo(m.m, [[-xp, yt, zp], [xp, yt, zp]], C.trav[1] * 0.001, n, { rc: 0 });
+    return [m];
+  }
+  /* o painel do oratório (Celite 04038): a concha no alto, as duas pilastras e o furo da torneira (proporção da foto e da vista de frente) */
+  function painelOratorio(m, D, o) {
+    var i, n = o.nv === 0 ? 7 : 3, y0 = o.y(-420), R = 0.082, k = o.nv === 0 ? 8 : 5;
+    for (i = 0; i < n; i++) {
+      var a = (i / (n - 1) - 0.5) * Math.PI * 0.92, c = Math.cos(a), s = Math.sin(a), an = [];
+      [[0.14, 0.006], [0.5, 0.016], [0.86, 0.021], [1, 0.012], [1.04, 0.003]].forEach(function (t) { var pts = [], j, g, l = R * t[0]; for (j = 0; j < k; j++) { g = TAU * j / k; var u = Math.cos(g) * t[1] * 0.72, w = Math.sin(g) * t[1] * 0.5; pts.push([(s * l + c * u), y0 + c * l - s * u, o.z + w]); } an.push(pts); });
+      loft(m, an);
+    }
+    [-1, 1].forEach(function (s) { [[158, 9], [136, 5]].forEach(function (p) { if (o.nv < 2) tubo(m, [[s * p[0] * o.sx, o.y(0), o.z - 0.001], [s * p[0] * o.sx, o.y(p[1] > 6 ? -372 : -400), o.z - 0.001]], p[1] * 0.001, Math.max(6, o.n - 6), { rc: 0 }); }); });
+    /* volutas de cada lado da concha */
+    if (o.nv === 0) [-1, 1].forEach(function (s) { torno(m, [[0.02, 0], [0.018, 0.007], [0.012, 0.004], [0.007, 0.009], [0, 0.01]], 12, { c: [s * 138 * o.sx, o.y(-392), o.z - 0.001], eixo: [0, 0, 1] }); });
+  }
   /* torneira de PAREDE: canopla, cano saindo da parede com a ponta para baixo sobre a cuba e a manopla junto à parede */
   function torneiraParede(m, x, y, zW, zPonta, q) {
     /* sai do PONTO DE ÁGUA (x) e a bica vai até o eixo da louça: desenhada no eixo, o toco do engate sobrava solto ao lado */
@@ -560,6 +1061,8 @@
     return m;
   }
   function geoLavatorio(P, q) {
+    var ficha = P.des > 0 && LFM() ? LFM().lav(P.des) : null;
+    if (ficha) return geoLavatorioFicha(ficha, P, q);
     var W = P.W, A = P.P, Hb = P.Hb, Hc = P.Hc, zW = -A / 2, partes = [], lo = parte("louca", "Lavatório", LOUCA);
     var b = baciaLav(lo.m, W, A, Hb, Hc, zW, q);
     /* costas altas (Celite 04038, lavatório oratório): painel na parede, do pé da bacia para cima, com o topo arredondado */
@@ -5535,7 +6038,7 @@
   };
   /* ORÇAMENTO de triângulos do nível 0 (perto), por gerador — tools/test-hid-louca.js mede e reprova acima */
   var ORCAMENTO = {
-    bacia_caixa: 4000, bacia_valvula: 3300, lavatorio: 7000, cuba: 4400, pia: 7000, tanque: 4000, mictorio: 1800,
+    bacia_caixa: 7000, bacia_valvula: 6800, lavatorio: 7000,   /* 28/12/2026: a forma do próprio código (de perto 2 962 a 6 778; médio até 2 842; longe até 1 526) */ cuba: 4400, pia: 7000, tanque: 4000, mictorio: 1800,
     chuveiro: 3200, ducha_higienica: 3800, torneira: 2000, misturador: 3200,   /* 24/12/2026 (metais remodelados pelo catálogo: canopla e base com 32 lados, cruzeta de três braços, bica curva) */ registro: 7500,   /* 16/11/2026: a esfera usa a forma do acessório no tubo (porcas ranhuradas, borboleta: ~7000 triângulos no DN 60) */ valvula_descarga: 5600, caixa_descarga_embutida: 1400,   /* 15/11/2026: a base da ficha (orelhas com furo, mola espiral, porca recartilhada, sextavado, castelo) — antes 1250 com o cilindro e a placa */
     caixa_sifonada: 4200, ralo: 2200, ralo_linear: 7500, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 5000, reservatorio: 26500,   /* 28/12/2026 (pedido 231): 26.388 de perto com as ligações, eram 19.988: tampa de quina viva +3.500, degraus e gancho da borda +1.840, marca em malha +970; de longe, 7.562 (eram 6.770). 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 20228 com as ligações (o registro remodelado pela ficha somou 2.448) e a metade depois do Traçar; é uma peça por casa */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
     hiwall: 1400, condensadora: 4200, cassete: 2150, pisoteto: 1100,
@@ -5590,7 +6093,18 @@
       out.push(o2);
     });
     if (!erros.length && partes.some(function (p) { return p.foto; })) sombraDeContato((o && o.nivel) || 0, out);
-    return { ok: !erros.length, erros: erros, partes: out };
+    var ret = { ok: !erros.length, erros: erros, partes: out };
+    if (ret.ok && !(o && o.nivel) && COM_TRACADO[nome] && P.des > 0) ret.caixaTracado = caixaDoTracado(g, P, nv);
+    return ret;
+  }
+  /* ⚠ O VOLUME QUE O TRAÇADO DESVIA NÃO MUDA COM O DESENHO DA LOUÇA (28/12/2026). O js/biminst.js (volumesFamilias) tira dos caminhos a caixa envolvente do aparelho. Com a
+     forma do próprio código essa caixa encolhia de 3 a 80 mm, o Traçar escolhia outro caminho e, no banheiro com válvula, a coluna de ventilação passou a encostar na bacia
+     (tools/test-hid-af-louca.js). A forma nova é desenho: o volume continua o da forma geral com as mesmas cotas, e projeto salvo traça igual. */
+  var COM_TRACADO = { bacia_caixa: 1, bacia_valvula: 1, lavatorio: 1 };
+  function caixaDoTracado(g, P, nv) {
+    var P2 = {}, b = { x0: 1e9, y0: 1e9, z0: 1e9, x1: -1e9, y1: -1e9, z1: -1e9 }; Object.keys(P).forEach(function (k) { P2[k] = P[k]; }); P2.des = 0; P2.colDes = 0;
+    try { g(P2, nv).forEach(function (p) { if (!p.m.f.length) return; limpar(p.m); var v = p.m.v, i; for (i = 0; i < v.length; i += 3) { b.x0 = Math.min(b.x0, v[i]); b.x1 = Math.max(b.x1, v[i]); b.y0 = Math.min(b.y0, v[i + 1]); b.y1 = Math.max(b.y1, v[i + 1]); b.z0 = Math.min(b.z0, v[i + 2]); b.z1 = Math.max(b.z1, v[i + 2]); } }); } catch (e) { return null; }
+    return b.x1 > b.x0 ? b : null;
   }
   function existe(nome) { return !!GERADORES[nome]; }
   function nomes() { return Object.keys(GERADORES); }

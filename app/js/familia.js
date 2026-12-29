@@ -513,7 +513,7 @@
     if (typeof require === "function") { try { return require("./hidlouca.js"); } catch (e) { return null; } }
     return null;
   }
-  function malhasGeradas(s, f, mat, erros) {
+  function malhasGeradas(s, f, mat, erros, tracado) {
     var rotulo = "sólido \"" + (s.nome || s.id) + "\"", G = geradorLouca(s.gerador), P = {}, base = { x: f(s.x, 0), y: f(s.y, 0), z: f(s.z, 0) };
     Object.keys(s.p || {}).forEach(function (k) { var e = s.p[k]; P[k] = typeof e === "string" && e.charAt(0) === "@" ? mat(e.slice(1)) : f(e, 0); });   /* "@Param": o TEXTO do parâmetro (ex.: o código do modelo) */
     if (!G) {
@@ -526,6 +526,7 @@
       var r = G.gerar(s.gerador, P, { nivel: n });
       if (!r.ok) { erros.push(rotulo + ": " + r.erros.join("; ")); return []; }
       niveis.push(r.partes);
+      if (n === 0 && r.caixaTracado && tracado && !f(s.rot, 0)) { var cT = r.caixaTracado; tracado[s.id] = { x0: base.x + cT.x0, y0: base.y + cT.y0, z0: base.z + cT.z0, x1: base.x + cT.x1, y1: base.y + cT.y1, z1: base.z + cT.z1 }; }
     }
     var rot = f(s.rot, 0) * Math.PI / 180, c = Math.cos(rot), sn = Math.sin(rot);
     function grupos(partes) {
@@ -618,14 +619,14 @@
       if (m == null || m === "") return "";
       var p = ps[chave(m)]; return p ? String(env[chave(m)]) : String(m);
     }
-    var solidos = [];
+    var solidos = [], tracado = {};   /* tracado: o volume que o Traçar desvia, quando a forma gerada declara um que não é o do desenho (js/hidlouca.js caixaDoTracado) */
     arr(fam.solidos).forEach(function (s) {
       if (!f(s.visivel, 1)) return;
       var o = { id: s.id, nome: s.nome || "", forma: s.forma, x: f(s.x, 0), y: f(s.y, 0), z: f(s.z, 0), rot: f(s.rot, 0), material: mat(s.material), cor: s.cor || "" };
       if (s.forma === "caixa") { o.dx = f(s.dx, 0.1); o.dy = f(s.dy, 0.1); o.dz = f(s.dz, 0.1); }
       else if (s.forma === "cilindro") { o.raio = f(s.raio, 0.05); o.altura = f(s.altura, 1); o.eixo = s.eixo === "x" || s.eixo === "z" ? s.eixo : "y"; }
       else if (s.forma === "revolucao") { var rv = malhaRevolucao(s, f, erros); if (!rv) return; rv.id = s.id; rv.nome = s.nome || ""; rv.material = mat(s.material); rv.cor = s.cor || ""; solidos.push(rv); return; }
-      else if (s.forma === "gerada") { malhasGeradas(s, f, mat, erros).forEach(function (mg) { solidos.push(mg); }); return; }
+      else if (s.forma === "gerada") { malhasGeradas(s, f, mat, erros, tracado).forEach(function (mg) { solidos.push(mg); }); return; }
       else { o.altura = f(s.altura, 0.1); o.contorno = arr(s.contorno).map(function (q) { return [f(q[0], 0), f(q[1], 0)]; }); o.plano = s.plano === "frente" ? "frente" : "planta"; }
       if (s.naParede) o.naParede = true;   /* REVISÃO H5: peça rente à face da parede (canopla/volante de registro) — fora do volume de obstáculo */
       ["dx", "dy", "dz", "raio", "altura"].forEach(function (c) { if (o[c] != null && o[c] <= 0) erros.push("sólido \"" + (s.nome || s.id) + "\": " + c + " ficou ≤ 0 (" + o[c] + ")"); });
@@ -672,10 +673,14 @@
     var qtd = { unidade: q.unidade || "un", quantidade: f(q.quantidade, 1), codigo: codTipo || codFam, codigoOrigem: codTipo ? "tipo" : (codFam ? "familia" : ""),
                 fonte: txt(tipo.fonte).trim() || txt(q.fonte), descricao: txt(q.descricao) || fam.nome };
     if (q.porServicos === true) qtd.porServicos = true;
+    if (arr(q.equivale).length) qtd.equivale = q.equivale.slice();   /* as composições que são ESTA peça inteira: a que a instância já trouxe toma o lugar da do tipo (js/orcmodelo.js) */
     if (q.ambientacao === true) qtd.ambientacao = true;   /* ACERVO E3 (05/12/2026): peça de ambientação (o carro) — js/orcmodelo.js não a orça */   /* N23: a família orçada pelos serviços medidos (js/orcmodelo.js tira a linha principal sem código) */
     var servicos = arr(fam.servicos).map(function (s) {
       var ct = tipo.codigos ? txt(lerChave(tipo.codigos, s.id)).trim() : "", cf = txt(s.codigo).trim();
-      return { id: s.id, descricao: txt(s.descricao) || s.id, unidade: s.unidade, quantidade: f(s.quantidade, 0), codigo: ct || cf, codigoOrigem: ct ? "tipo" : (cf ? "familia" : "") };
+      var sv = { id: s.id, descricao: txt(s.descricao) || s.id, unidade: s.unidade, quantidade: f(s.quantidade, 0), codigo: ct || cf, codigoOrigem: ct ? "tipo" : (cf ? "familia" : "") };
+      if (arr(s.equivale).length) sv.equivale = s.equivale.slice();
+      if (s.alternativa === true) sv.alternativa = true;   /* serviço que concorre com outro (a mesma placa montada baixa, média ou alta): o que não vale nesta peça não vira linha de quantidade zero (js/orcmodelo.js) */
+      return sv;
     });
     /* PARTES MÓVEIS (porta, folha, gaveta — js/partesmoveis.js): a geometria NÃO muda com o estado (o quantitativo é o mesmo
        aberta ou fechada); a parte diz o movimento e os sólidos dela levam a marca `parte`. Geometria gerada (mob) traz as
@@ -692,6 +697,11 @@
     /* REVISÃO H5 (21/10/2026): a caixa de OBSTÁCULO do traçado sem as peças rentes à parede (o registro do misturador da ducha, a
        1,10 m sob o braço: a caixa do aparelho inteiro ficaria com 1,3 m de altura na frente da parede e desviaria os ramais vizinhos) */
     if (solidos.some(function (sd) { return sd.naParede; })) { var semP = solidos.filter(function (sd) { return !sd.naParede; }); if (semP.length) saida.caixaObstaculo = caixaDe(semP); }
+    if (Object.keys(tracado).length) {
+      var resto = solidos.filter(function (sd) { return !sd.naParede && !tracado[String(sd.id).split(":")[0]]; }), cxT = resto.length ? caixaDe(resto) : null;
+      Object.keys(tracado).forEach(function (k) { var t = tracado[k]; cxT = cxT ? { x0: Math.min(cxT.x0, t.x0), y0: Math.min(cxT.y0, t.y0), z0: Math.min(cxT.z0, t.z0), x1: Math.max(cxT.x1, t.x1), y1: Math.max(cxT.y1, t.y1), z1: Math.max(cxT.z1, t.z1) } : t; });
+      saida.caixaObstaculo = cxT;
+    }
     if (PMo && (partesMov.length || arr(fam.partesMoveis).length)) saida.estadoPartes = { fracao: PMo.fracaoDe(valores, inst) };
     /* PEÇA REAL (24/12/2026, js/esquadriareal.js): a porta/janela da biblioteca tem um desenho de verdade (perfil do batente, ferragem, vidro) — só para a
        TELA e a planta. `solidos` continua sendo o contrato de vão, área que abre, IFC e orçamento. */

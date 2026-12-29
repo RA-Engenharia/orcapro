@@ -109,7 +109,7 @@
       if (t.pn && M && arr(M.pns).indexOf(t.pn) < 0) selos.push("a conferir: série PN" + t.pn + " fora das séries do material");
       out.push(comFoto(mk({ id: "tubo:" + t.id, nome: t.nome, grupo: "Tubos", sistemas: [t.sistema], material: t.material, materialNome: M ? M.nome : t.material,
         dns: M ? arr(M.dns).map(String) : [], fonte: M && M.norma ? M.norma : "", selos: selos, comCota: ok,
-        icone: PASTA_ICONES + "tubo-" + t.material.replace(/_/g, "-") + "-256.png", sinonimos: ["tubulacao", "cano"],
+        icone: PASTA_ICONES + "tubo-" + t.material.replace(/_/g, "-") + "-256.webp", sinonimos: ["tubulacao", "cano"],
         acao: { tipo: "armarTubo", sistema: t.sistema, material: t.material, pn: t.pn || "", tuboId: t.id, disponivel: ok } }), { cat: "tubo", sistema: t.sistema, sistemaNome: S ? S.nome : "", material: t.material, tipo: "tubo" }));
     });
     return out;
@@ -140,7 +140,7 @@
         var M = B.MATERIAIS[mat], nome = B.nomeConexao(tipo, mat) + " — " + (M ? M.nome : mat);
         out.push(comFoto(mk({ id: "conexao:" + tipo + ":" + mat, nome: nome, grupo: "Conexões", sistemas: sistemasDoMaterial(mat), material: mat, materialNome: M ? M.nome : mat,
           dns: dns, fabricante: fabricanteDe(fonteTxt), fonte: fonteTxt ? fonteTxt + (pag ? ", p. " + pag : "") : "", portas: P.portasDe(tipo, mat, dns[0]),
-          selos: selos, comCota: cota.length > 0, icone: icones[tipo + "|" + mat] ? PASTA_ICONES + icones[tipo + "|" + mat] + "-256.png" : "",
+          selos: selos, comCota: cota.length > 0, icone: icones[tipo + "|" + mat] ? PASTA_ICONES + icones[tipo + "|" + mat] + "-256.webp" : "",
           sinonimos: SIN_TIPO[tipo] || [], descricao: "DN de exemplo das portas: " + dns[0],
           acao: { tipo: "conexaoManual", conexao: tipo, material: mat } }), { cat: "conexao", material: mat, tipo: tipo }));
       });
@@ -166,7 +166,7 @@
           materialNome: V.material, dns: [], fabricante: "", fonte: "Família RA " + A.fam + " (entra no eixo do tubo; o DN é o do tubo)", comCota: true,
           portas: [{ id: "face1", nome: "Face 1", papel: "entrada", dir: [-1, 0, 0], dn: "= DN do tubo", junta: junta, opcional: false },
                    { id: "face2", nome: "Face 2", papel: "saida", dir: [1, 0, 0], dn: "= DN do tubo", junta: junta, opcional: false }],
-          icone: PASTA_ICONES + "ac-" + k.replace(/_/g, "-") + "-256.png", sinonimos: SIN_ACESSORIO[k] || [],
+          icone: PASTA_ICONES + "ac-" + k.replace(/_/g, "-") + "-256.webp", sinonimos: SIN_ACESSORIO[k] || [],
           acao: { tipo: "armarAcessorio", famId: A.fam, tipoId: v } }), { cat: "acessorio", tipo: k, variante: v }));
       });
     });
@@ -184,7 +184,7 @@
       var P = B.PECAS[k], mats = arr(P.materiais);
       out.push(comFoto(mk({ id: "peca:" + k, nome: P.nome, grupo: GRUPO_PECA[k] || "Equipamentos", sistemas: arr(P.sistemas), material: mats.length ? mats[0] : txt(P.material),
         materialNome: mats.length ? mats.join(" / ") : txt(P.material), dns: arr(P.dns).map(String), fonte: "Peça do traçado (BimInst.PECAS)", comCota: true,
-        icone: PASTA_ICONES + "pc-" + k.replace(/_/g, "-") + "-256.png", sinonimos: k === "caixa_sifonada" ? ["sifao", "caixa sifonada"] : [],
+        icone: PASTA_ICONES + "pc-" + k.replace(/_/g, "-") + "-256.webp", sinonimos: k === "caixa_sifonada" ? ["sifao", "caixa sifonada"] : [],
         acao: { tipo: "armarPeca", peca: k, sistema: arr(P.sistemas)[0] } }), { cat: CAT_GAL[GRUPO_PECA[k] || "Equipamentos"] || "", peca: k }));
     });
     return out;
@@ -268,16 +268,16 @@
     });
     var tipo0 = tSel ? tSel.id : "";
     var itF = comFoto(mk({ conferirCotas: cotasConf, tipos: vis.map(resumoTipo), tipoId: tipo0, tipoPadrao: padrao, famId: f.id, id: "familia:" + f.id, nome: txt(f.nome), grupo: grupo, sistemas: arr(f.sistemas), material: "", dns: ordenaDns(unicos(dns)), fabricante: fab, fonte: fonte,
-      portas: portas, selos: selos, comCota: comCota, icone: PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "").replace(/^ra-/, "") + "-256.png",
+      portas: portas, selos: selos, comCota: comCota, icone: PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "").replace(/^ra-/, "") + "-256.webp",
       origem: origem, descricao: txt(f.descricao), sinonimos: [],
       acao: { tipo: "colocarFamilia", famId: f.id, tipoId: tipo0 } }), { cat: /boia/.test(norm(f.nome)) ? "acessorio" : CAT_GAL[grupo] || "", famId: f.id, tipoNome: tSel ? txt(tSel.nome) : "", fabricante: fab, codigo: tSel && tSel.valores ? txt(tSel.valores.Codigo) : "" });
     /* 28/12/2026: a torneira de boia Fortlev tem forma própria; sem foto dela no programa, a figura da família mostrava a da Docol */
-    if (!itF.foto && tSel && MINIATURA_DO_TIPO[f.id] && MINIATURA_DO_TIPO[f.id].test(tSel.id)) itF.icone = itF.iconeModelo = PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "") + "--" + txt(tSel.id).replace(/^t-/, "") + "-256.png";
+    if (!itF.foto && tSel && MINIATURA_DO_TIPO[f.id] && MINIATURA_DO_TIPO[f.id].test(tSel.id)) itF.icone = itF.iconeModelo = PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "") + "--" + txt(tSel.id).replace(/^t-/, "") + "-256.webp";
     return itF;
   }
   /* CAIXAS E RALOS TIGRE NA LISTA (15/11/2026, o Rogério: "testei e não consegui ver as caixas da Tigre... clicou, colocou, tem de ir o MESMO modelo"):
      cada tipo Tigre da caixa sifonada, da caixa de gordura, da caixa de inspeção e do ralo seco que está na biblioteca (não legado, não oculto) ganha o
-     PRÓPRIO cartão: nome com a bitola e o código, a miniatura DO TIPO (img/hid-pecas/fam-<família>--<tipo>-256.png: tools/gerar-hid-icones.js --caixas-tigre) e
+     PRÓPRIO cartão: nome com a bitola e o código, a miniatura DO TIPO (img/hid-pecas/fam-<família>--<tipo>-256.webp: tools/gerar-hid-icones.js --caixas-tigre) e
      o Inserir leva exatamente famId + tipoId deste tipo (sem seletor: o que se vê é o que entra). O cartão da família segue com o seletor de tipos. */
   var CAIXAS_TIGRE = { "hid-caixa-sifonada": "Caixa sifonada", "hid-ralo": "Ralo seco", "hid-caixa-gordura": "Caixa de gordura", "hid-caixa-inspecao": "Caixa de inspeção" };
   function itensTipoTigre(f, grupo, origem) {
@@ -289,7 +289,7 @@
       it.id = "familia:" + f.id + ":" + t.id; it.tipos = []; it.tipoPadrao = ""; it.tipoId = t.id;
       it.nome = (m ? CAIXAS_TIGRE[f.id] + " Tigre " + m[1] : txt(v.Descricao_ficha) + " Tigre") + (/Inox/i.test(txt(v.Descricao_ficha)) ? ", grelha inox" : "") + " (cód. " + txt(v.Codigo) + ")";
       it.portas = it.portas.filter(function (p) { var e = /^entrada(\d+)$/.exec(p.id); return !e || +e[1] <= (+v.Entradas || 1); });   /* a lista de portas é a da família (7 bocas): o tipo mostra só as que tem */
-      it.icone = it.iconeModelo = PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "") + "--" + txt(t.id).replace(/^t-/, "") + "-256.png";
+      it.icone = it.iconeModelo = PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "") + "--" + txt(t.id).replace(/^t-/, "") + "-256.webp";
       comFoto(it, { cat: "aparelho", famId: f.id, tipoNome: txt(t.nome), fabricante: it.fabricante, codigo: txt(v.Codigo), nome: it.nome });
       it.sinonimos = unicos(arr(it.sinonimos).concat(["tigre", txt(v.Codigo), CAIXAS_TIGRE[f.id]]));
       it.acao = { tipo: "colocarFamilia", famId: f.id, tipoId: t.id };

@@ -367,10 +367,25 @@
     }
     return { op: "familia", id: id, famId: s.famId, tipoId: s.tipoId, x: r4(o[0]), y: r4(y), z: r4(o[1]), rotY: r4(fc.rot), inst: inst, equipar: ambId, equiparSlot: s.slot };
   }
+  /* 28/12/2026: a louça com composição no TIPO (js/hidfichadesenho.js ORC_LOUCAS) já entra no Orçamento do modelo pela família, com o engate, o assento e os
+     metais que ela traz. ⚠ Pôr também o código da ficha na instância era a mesma louça em dois lugares. O valor da janela é a soma das linhas que o orçamento lança. */
+  function composicoesDoTipo(av) {
+    var q = av && av.quantitativo, H = HP(), cods = [], valor = 0, data = "", falta = false;
+    if (!q || !q.codigo || q.codigoOrigem !== "tipo" || !arr(q.equivale).length || !H || !H.sinapi) return null;
+    [{ codigo: q.codigo, quantidade: q.quantidade }].concat(arr(av.servicos)).forEach(function (l) {
+      var c = l.codigo ? H.sinapi(l.codigo) : null, n = num(l.quantidade, 0);
+      if (!l.codigo || !(n > 0)) return;
+      if (!c || !(num(c.preco, 0) > 0)) { falta = true; return; }
+      cods.push((n > 1 ? n + " x " : "") + l.codigo); valor += c.preco * n; data = c.data;
+    });
+    return falta ? null : { valor: Math.round(valor * 100) / 100, texto: "SINAPI " + cods.join(" + "), data: data };   // hid:ok centavos
+  }
   function precoDe(s, av, avaliarFam, inst) {
     var v = av && av.valores ? av.valores : {};
     if (/^ra-marm-/.test(s.famId)) { var M = MM(); try { var d = M.montar(v, { ambiente: /cozinha/.test(s.famId) ? "cozinha" : "banheiro" }), o = M.orcamento(d); return { valor: o.total, fonte: "orçamento da bancada (pedra, cuba, torneira e serviços — js/marmoraria.js; " + o.fonteSinapi + ")", provisorio: o.provisorios > 0 }; } catch (e) { return null; } }
     if (num(v.Preco_unitario, 0) > 0) return { valor: num(v.Preco_unitario, 0), fonte: txt(v.Fonte_preco) || "preço do tipo da família", provisorio: !!v.Preco_provisorio };
+    var ct = composicoesDoTipo(av);
+    if (ct) return { valor: ct.valor, fonte: ct.texto + " " + ct.data + " — as composições do tipo escolhido", provisorio: false };
     var H = HP(), fc = H && H.familia ? H.familia(s.famId) : null, pr = fc && fc.comercial ? fc.comercial.preco : null;
     if (pr && num(pr.valor, 0) > 0) return { valor: pr.valor, fonte: (pr.codigo ? "SINAPI " + pr.codigo : (pr.codigoReferencia ? "estimativa pela SINAPI " + pr.codigoReferencia : txt(pr.fonte))) + " " + txt(pr.data) + (pr.criterio ? " — " + pr.criterio : ""), provisorio: !!pr.estimativa };
     if (s.famId === "ra-banho-box") return { valor: null, fonte: "SINAPI 102180 (vidro temperado 8 mm em perfil U) × m² do vidro + SINAPI 102189 (jogo de ferragens da porta de vidro) — no Orçamento do modelo (provisório: a SINAPI não tem o kit de correr do box; cotar com o fornecedor)", provisorio: true };
@@ -507,6 +522,8 @@
        ele a família (quantitativo sem código) ficava FORA do Orçamento do modelo — a janela do Equipar mostrava o preço e o
        orçamento não cobrava. Estimativa (sem composição: o chuveiro de parede) não vira código — fica pendente, dita. */
     function composicaoDaFicha(pid, famId, it) {
+      var opT = ops.filter(function (o) { return o && o.op === "familia" && String(o.id) === String(pid); })[0], ct = opT && typeof avaliarFam === "function" ? composicoesDoTipo(avaliarFam(opT.famId, opT.tipoId, opT.inst || {})) : null;
+      if (ct) { it.orcamento = ct.texto; return; }
       var H = HP(), fc = H && H.familia ? H.familia(famId) : null, pr = fc && fc.comercial ? fc.comercial.preco : null;
       if (pr && pr.codigo && !pr.estimativa) { orc(pid, { codigo: String(pr.codigo), medida: "quantidade", fator: 1, rotulo: (it.nome + " (SINAPI " + pr.codigo + ")").slice(0, 80) }); it.orcamento = "SINAPI " + pr.codigo; return; }   // hid:ok 80 = o tamanho do rótulo do serviço
       /* N23 (orçamento 100 %): sem composição do produto, a REFERÊNCIA da ficha (a estimativa com a fonte) vai na instância — o Orçamento do

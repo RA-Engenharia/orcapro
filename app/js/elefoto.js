@@ -33,7 +33,9 @@
   function DI() { return dep("EleFotoDin", "./elefotodin.js"); }   /* disjuntor, DR e DPS de trilho */
   function QD() { return dep("EleFotoQuadro", "./elefotoquadro.js"); }   /* quadro de distribuição e barra de neutro ou de terra */
   function LU() { return dep("EleFotoLum", "./elefotolum.js"); }   /* luminárias */
-  function vizinhos() { return [CH(), PE(), DI(), QD(), LU()].filter(Boolean); }
+  function CX() { return dep("EleFotoCaixa", "./elefotocaixa.js"); }   /* caixas de luz de embutir: 4×2, 4×4 e octogonal */
+  function PL() { return dep("EleFotoPlaca", "./elefotoplaca.js"); }   /* placa avulsa com módulo cego e barramento pente */
+  function vizinhos() { return [CH(), PE(), DI(), QD(), LU(), CX(), PL()].filter(Boolean); }
 
   /* a peça montada deitada vira para a parede: planta (x, z) e altura y → x, −z para cima, y para fora */
   function naParede(m, yc) { var i, v; for (i = 0; i < m.v.length; i++) { v = m.v[i]; m.v[i] = [v[0], (yc || 0) - v[2], v[1], v[3] || 0]; } return m; }
@@ -267,7 +269,7 @@
   }
 
   /* A PEÇA DENTRO DE UMA FAMÍLIA MONTADA (`c` = a Cena do js/mobgeo.js): as partes entram com a sombra de contato e com os dois níveis de longe.
-     o = { base: nível que vale de perto (0 a 2), escondida: de longe não se desenha (atrás de porta fechada), x, y, z: onde fica a origem da peça }.
+     o = { base: nível que vale de perto (0 a 2), escondida: de longe não se desenha (atrás de porta fechada), x, y, z: onde fica a origem da peça, mat: o material da parte "@" }.
      ⚠ Medida que o gerador recusa vira erro escrito na peça, não caixote no lugar dela. */
   function naCena(c, nome, P, o) {
     var r = [], k, base = Math.max(0, Math.min(2, (o && o.base) || 0)), x = (o && o.x) || 0, y = (o && o.y) || 0, z = (o && o.z) || 0;
@@ -275,11 +277,11 @@
     while (r.length < 3) r.push(r[r.length - 1]);
     r[0].forEach(function (p) {
       function de(l) { var q = l.filter(function (w) { return w.id === p.id; })[0]; return q ? { v: q.v, f: q.f, esc: q.esc } : { v: [], f: [] }; }
-      c._add(p.material, p.v, p.f, { aberta: true, volume: p.volume, esc: p.esc, x: x, y: y, z: z, lod: [de(r[1]), o && o.escondida ? { v: [], f: [] } : de(r[2])] });
+      c._add(p.material === "@" && o && o.mat ? o.mat : p.material, p.v, p.f, { aberta: true, volume: p.volume, esc: p.esc, x: x, y: y, z: z, lod: [de(r[1]), o && o.escondida ? { v: [], f: [] } : de(r[2])] });
     });
   }
 
-  var EleFoto = { VERSAO: 1, gerar: gerar, naCena: naCena, existe: function (n) { return !!geradorDe(n); }, nomes: function () { return vizinhos().reduce(function (a, c) { return a.concat(Object.keys(c.GERADORES)); }, Object.keys(GERADORES)); }, NIVEIS: 3, ORCAMENTO: ORCAMENTO, orcamento: function (n) { return vizinhos().reduce(function (a, c) { return a || c.ORCAMENTO[n] || 0; }, ORCAMENTO[n] || 0); }, conjunto: conjunto, placa: placa, arranjo: arranjo, naParede: naParede, poli: poli, ret: ret, MODULO: MODULO, PASSO: PASSO, FUROS: FUROS, HEXA: HEXA, REBAIXO: REBAIXO };
+  var EleFoto = { VERSAO: 1, gerar: gerar, naCena: naCena, existe: function (n) { return !!geradorDe(n); }, nomes: function () { return vizinhos().reduce(function (a, c) { return a.concat(Object.keys(c.GERADORES)); }, Object.keys(GERADORES)); }, NIVEIS: 3, ORCAMENTO: ORCAMENTO, orcamento: function (n) { return vizinhos().reduce(function (a, c) { return a || c.ORCAMENTO[n] || 0; }, ORCAMENTO[n] || 0); }, conjunto: conjunto, placa: placa, alturaPlaca: alturaPlaca, suporte: suporte, arranjo: arranjo, naParede: naParede, poli: poli, ret: ret, MODULO: MODULO, PASSO: PASSO, JANELA_U: JANELA_U, ENTRE: ENTRE, FUROS: FUROS, HEXA: HEXA, REBAIXO: REBAIXO };
   /* hid:geometria-fim */
   global.EleFoto = EleFoto;
   if (typeof module !== "undefined" && module.exports) module.exports = EleFoto;

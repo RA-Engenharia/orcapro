@@ -455,12 +455,23 @@
     "02355/13570": bacia(34, 0.635, 0.385, 0.397, 0.77, 0.147, 0.305, 0.2, -0.15),
     "71355/71570/71570": bacia(35, 0.62, 0.37, 0.37, 0.75, null, 0.305),
     "08255/08570/08570": bacia(51, 0.585, 0.31, 0.305, 0.635, 0.19, 0.305, 0.2, -0.15),
+    /* bacias convencionais: as dez de baixo já tinham as cotas do catálogo; conferidas no desenho de cada código em 28/12/2026 (nenhum valor mudou) */
     "02303": bacia(34, 0.495, 0.385, 0.395, null, null, 0.26, 0.33, 0),
+    "58303": bacia(17, 0.505, 0.385, 0.38, null, null, 0.26, 0.33, 0),
+    "54321": bacia(19, 0.55, 0.35, 0.41, null, null, 0.26, 0.33, 0),
+    "54309": bacia(20, 0.56, 0.35, 0.43, null, null, 0.26, 0.33, 0),
+    "56305": bacia(23, 0.525, 0.37, 0.405, null, null, 0.26, 0.33, 0),
+    "98301": bacia(24, 0.515, 0.35, 0.4, null, null, 0.26, 0.33, 0),
+    "12303": bacia(26, 0.5, 0.365, 0.39, null, null, 0.26, 0.33, 0),
+    "66303": bacia(28, 0.545, 0.39, 0.385, null, null, 0.26, 0.33, 0),
+    "20303": bacia(31, 0.5, 0.37, 0.38, null, null, 0.26, 0.33, 0),
+    "91303": bacia(32, 0.485, 0.385, 0.39, null, null, 0.26, 0.33, 0),
+    "71305": bacia(35, 0.48, 0.35, 0.345, null, null, 0.26, 0.33, 0),
     /* lavatórios com coluna e suspensos */
     "58004/58201/58201/58201": lav(16, 0.61, 0.455, 0.815, 0.21, parede(0.2)),
     "54005/54201": lav(18, 0.6, 0.45, 0.83, 0.2, parede(0.2)),
     "56005/12201": junta(lav(22, 0.57, 0.44, 0.81, 0.18, parede(0.2)), { forma: { Coluna_reta: true } }),
-    "98001/66201": junta(lav(24, null, 0.395, 0.81, 0.16), { falta: { Largura: "o desenho não cota a largura: a letra B = 206 mm é a distância entre os furos" } }),
+    "98001/66201": junta(lav(24, null, 0.395, 0.81, 0.16), { falta: { Largura: "o desenho não cota a largura: a letra B = 206 mm é a distância entre os furos; na escala das outras cotas ele mede 480 mm, e a peça segue com 550 até o fabricante confirmar" } }),
     "12006/12201": lav(26, 0.55, 0.445, 0.815, 0.2, parede(0.2)),
     "66006/66201": lav(28, 0.52, 0.43, 0.82, 0.2, parede(0.2)),
     "91006/91201": lav(32, 0.53, 0.43, 0.82, 0.21, parede(0.2)),
@@ -605,8 +616,91 @@
       n.valores.Pagina_cotas = d.pag;
       if (d.cotas) n.valores.Cotas_ficha = d.cotas;
       conferir(n, Object.keys(v), d.falta, "Conferido em " + fonte("Celite", d.pag) + ": " + Object.keys(v).join(", ").toLowerCase().replace(/_/g, " ") + ".");
+      formaPropria(n);
     });
     novos.forEach(function (x) { fam.tipos.splice(fam.tipos.indexOf(x[0]), 0, x[1]); });
+    miniatura(fam);
+  }
+  /* A miniatura do cartão sai do 2º tipo da família quando ninguém diz outro (tools/hid-icones.html), e o 2º virou o "legado", de forma genérica: a pessoa via no cartão uma
+     peça e colocava outra. No lavatório com coluna é o 54005/54201, porque o primeiro da lista (58004) tem pernas de metal no lugar da coluna */
+  var MINIATURA = { "hid-lavatorio-coluna": /^54005\/54201/ };
+  function miniatura(fam) {
+    var t = fam.tipos.filter(function (x) { return !x.legado && x.valores.Desenho_louca && (!MINIATURA[fam.id] || MINIATURA[fam.id].test(x.valores.Codigo)); })[0];
+    if (t && !fam.tipoIcone) fam.tipoIcone = t.id;
+  }
+  /* a forma do próprio código (js/hidloucaforma.js). ⚠ Só entra no tipo que já está nas cotas da ficha: o tipo "legado" (projeto antigo) continua com a forma e
+     as medidas de sempre. Não muda cota nem boca — só diz de qual desenho sai a malha */
+  function formaPropria(t) {
+    var F = global.HidLoucaForma, c, l, k;
+    if (!F && typeof require === "function") { try { F = require("./hidloucaforma.js"); } catch (e) {} }
+    if (!F) return;
+    c = String(t.valores.Codigo || "").split("/"); l = Number(c[0]); k = Number(c[1]);
+    if (F.bacia(l) || F.lav(l)) t.valores.Desenho_louca = l;
+    /* a página 16 cota o 58004 com o toalheiro e as pernas de METAL (58903); a coluna de louça 58201 é a opção de venda, e o desenho dela está no 58002 */
+    if (l === 58004) k = 58903;   // hid:ok códigos do catálogo Celite, pág. 16
+    if (F.lav(l) && F.coluna(k)) t.valores.Desenho_coluna = k;
+  }
+
+  /* ORÇAMENTO DAS LOUÇAS CELITE (28/12/2026). Antes nenhum tipo tinha código: a bacia e o lavatório colocados à mão ou pelo Traçar saíam do Orçamento do
+     modelo como "sem código". Base SINAPI MG 06/2026 (data/sinapi-MG-analitico.json); a descrição e os insumos de cada composição foram lidos um a um:
+       86888  bacia com caixa acoplada — o insumo dela é a louça de sifão APARENTE, sem assento        100878  a mesma, de sifão OCULTO/carenado, sem assento
+       95469  bacia convencional de sifão aparente, com o tubo de ligação, sem assento                86903/86902  lavatório com coluna 54 x 44 / 44 x 35 cm
+       86904  lavatório suspenso sem coluna 40 x 30 cm                                                 86887 engate de inox · 100849 e 100851 assento comum e infantil
+       86905 misturador de mesa · 86881 sifão garrafa cromado · 86877 válvula cromada: os metais que a peça DESENHA (parâmetro Com_metais). É a mesma soma da
+       86940, "lavatório com coluna, com misturador, sifão, válvula e engates".
+     ⚠ SÓ A COMPOSIÇÃO QUE DESCREVE A PEÇA. O tipo de sifão sai da foto do catálogo; a medida do lavatório aceita 12 % de diferença para a da composição
+       ("ou equivalente"). O que não tem fica SEM código, com o motivo em `semPreco`. Ficam de fora de propósito as que a base publica sem o preço da louça
+       (106771, 106775 e o assento 100850): elas somariam quase nada e a peça pareceria orçada.
+     ⚠ `equivale` = as composições que são a MESMA peça. O "Equipar ambiente" e a pessoa já davam o código pela instância (100878, 86932, 86940...); sem esta
+       lista, o projeto salvo passaria a pagar a mesma louça duas vezes (js/orcmodelo.js daFamilia). */
+  var EQ = { bacia: ["86888", "86931", "86932", "100878", "106771", "95469", "95471", "100848"],
+    lavatorio: ["86902", "86903", "86904", "86939", "86940", "86941", "86942", "86943", "106775"],
+    assento: ["100849", "100850", "100851"], engate: ["86884", "86885", "86886", "86887"], sifao: ["86881", "86882", "86883"], valvula: ["86877", "86879"],
+    misturador: ["86905", "86906", "86915", "100853", "100854", "106778", "106779"] };
+  var SEM_COLUNA_SUSPENSA = "a SINAPI não tem o lavatório com coluna suspensa com o preço da louça (a 106775 é a de PCD e sai sem ele): cotar com o fornecedor";
+  var SEM_PCD = "bacia de altura para pessoa com deficiência sem composição que a descreva com o preço da louça: cotar com o fornecedor";
+  var ORC_LOUCAS = {
+    "hid-bacia-caixa-acoplada": { equivale: EQ.bacia, servicos: ["engate1", "assento"], todos: { engate: "86887" }, tipos: {
+      "54361": { c: "100878", s: { assento: "100849" } }, "54359": { falta: SEM_PCD },
+      "91357": { falta: "saída de esgoto pela parede: a composição da bacia é a de saída no piso, cotar com o fornecedor", s: { assento: "100849" } },
+      "08255": { falta: "bacia infantil com caixa acoplada sem composição (a 100848 é a convencional): cotar com o fornecedor", s: { assento: "100851" } } },
+      demais: { c: "86888", s: { assento: "100849" } } },
+    "hid-bacia-convencional": { equivale: EQ.bacia, servicos: ["assento"], tipos: {
+      "54321": { falta: "bacia convencional de sifão oculto sem composição (a 95469 é a de sifão aparente): cotar com o fornecedor", s: { assento: "100849" } },
+      "54309": { falta: SEM_PCD } },
+      demais: { c: "95469", s: { assento: "100849" } } },
+    "hid-lavatorio-coluna": { equivale: EQ.lavatorio, servicos: ["misturador", "engate2", "sifao", "valvula"], todos: { misturador: "86905", engate: "86887", sifao: "86881", valvula: "86877" }, tipos: {
+      "02007": { c: "86902" }, "71001": { c: "86902" }, "91038": { c: "86904" },
+      "58004": { falta: "lavatório com toalheiro e pernas de metal sem composição: cotar com o fornecedor" },
+      "10165": { falta: "lavatório de semiencaixe sem composição: cotar com o fornecedor" }, "04013": { falta: "lavatório de canto sem composição: cotar com o fornecedor" },
+      "32036": { falta: "lavatório suspenso de 52,5 x 35,5 cm sem composição (a 86904 é a de 40 x 30): cotar com o fornecedor", parede: true },
+      "04038": { falta: "lavatório oratório sem composição: cotar com o fornecedor", parede: true } },
+      demais: { c: "86903" } },
+    "hid-lavatorio-suspenso": { equivale: EQ.lavatorio, servicos: ["misturador", "engate2", "sifao", "valvula"], todos: { misturador: "86905", engate: "86887", sifao: "86881", valvula: "86877" }, tipos: {}, demais: { falta: SEM_COLUNA_SUSPENSA } } };
+  var SERV_LOUCAS = {
+    engate1: { id: "engate", descricao: "Engate flexível da caixa acoplada", unidade: "un", quantidade: "1", equivale: EQ.engate },
+    assento: { id: "assento", descricao: "Assento sanitário", unidade: "un", quantidade: "1", equivale: EQ.assento },
+    misturador: { id: "misturador", descricao: "Misturador ou torneira do lavatório (desligue \"Com metais\" quando for outra família)", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.misturador },
+    engate2: { id: "engate", descricao: "Engates flexíveis do lavatório (água fria e quente)", unidade: "un", quantidade: "se(Com_metais; 2; 0)", alternativa: true, equivale: EQ.engate },
+    sifao: { id: "sifao", descricao: "Sifão do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.sifao },
+    valvula: { id: "valvula", descricao: "Válvula de escoamento do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.valvula } };
+  function orcamentoLoucas(fam) {
+    var O = ORC_LOUCAS[fam.id]; if (!O || fam.servicos) return;
+    fam.quantitativo.equivale = O.equivale.slice();
+    fam.servicos = O.servicos.map(function (k) { return copia(SERV_LOUCAS[k]); });
+    fam.tipos.forEach(function (t) {
+      var d, cs = {}, rot;
+      if (t.valores.Fabricante !== "Celite") return;
+      d = O.tipos[String(t.valores.Codigo).split("/")[0]] || O.demais;
+      Object.keys(O.todos || {}).forEach(function (k) { cs[k] = O.todos[k]; });
+      Object.keys(d.s || {}).forEach(function (k) { cs[k] = d.s[k]; });
+      /* torneira na parede (água acima da borda): não há engate, e a SINAPI só tem torneira e misturador de MESA para lavatório */
+      if (d.parede) { cs.misturador = ""; cs.engate = ""; }
+      if (d.c) t.codigo = d.c; else t.semPreco = d.falta;
+      t.codigos = cs;
+      rot = Object.keys(cs).filter(function (k) { return cs[k]; }).map(function (k) { return k + " " + cs[k]; }).join(", ");
+      (t.avisos || (t.avisos = [])).push("Orçamento (SINAPI 06/2026): " + (d.c ? "louça " + d.c : "louça SEM código — " + d.falta) + (rot ? "; " + rot : "") + (d.parede ? "; torneira de parede a cotar" : "") + ".");
+    });
   }
 
   /* VÁLVULAS DE DESCARGA DECA: largura × altura da placa de cada acabamento, lidas no desenho cotado do Catálogo Hydra (págs. impressas
@@ -754,11 +848,11 @@
     if (fam.id === "hid-chuveiro") chuveiros(fam);
     if (fam.id === "hid-ducha-higienica") metais(fam, DUCHAS);
     if (fam.id === "hid-torneira" || fam.id === "hid-misturador") metais(fam);
-    else if (/^hid-(bacia-caixa-acoplada|bacia-convencional|lavatorio-coluna|lavatorio-suspenso|cuba-apoio|tanque-lavar|mictorio)$/.test(fam.id)) loucas(fam);
+    else if (/^hid-(bacia-caixa-acoplada|bacia-convencional|lavatorio-coluna|lavatorio-suspenso|cuba-apoio|tanque-lavar|mictorio)$/.test(fam.id)) { loucas(fam); orcamentoLoucas(fam); }
     return fam;
   }
 
-  var API = { aplicar: aplicar, VALVULAS: VALVULAS, METAIS: METAIS, CHUVEIROS: CHUVEIROS, DUCHAS: DUCHAS, REGISTROS: REGISTROS, RALOS: RALOS, LOUCAS: LOUCAS, REPETIDOS: REPETIDOS, TROCA: TROCA };
+  var API = { aplicar: aplicar, VALVULAS: VALVULAS, METAIS: METAIS, CHUVEIROS: CHUVEIROS, DUCHAS: DUCHAS, REGISTROS: REGISTROS, RALOS: RALOS, LOUCAS: LOUCAS, REPETIDOS: REPETIDOS, TROCA: TROCA, ORC_LOUCAS: ORC_LOUCAS };
   global.HidFichaDesenho = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

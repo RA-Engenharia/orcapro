@@ -465,6 +465,7 @@
       for (var c = 2; c <= N; c++) row.getCell(c).alignment = { wrapText: true, vertical: "middle" };
       /* a IMAGEM da peça na coluna A (uma por ícone no arquivo, reaproveitada nas linhas) */
       var d = x.icone ? ic[x.icone] : null;
+      if (typeof d === "string" && /^data:image\/webp/i.test(d)) d = null;   /* o Excel não abre WebP: rotulado de PNG, o arquivo saía com a figura quebrada */
       if (d) {
         if (imgs[x.icone] == null) imgs[x.icone] = typeof d === "string" ? wb.addImage({ base64: d, extension: "png" }) : wb.addImage({ buffer: d, extension: "png" });
         ws.addImage(imgs[x.icone], { tl: { col: 0.12, row: l - 1 + 0.06 }, ext: { width: 52, height: 52 }, editAs: "oneCell" }); nImg++;

@@ -17,7 +17,7 @@
  * cujo material o OrçaPRO ainda não tem aparece na lista INDISPONÍVEL, com o
  * motivo — nunca vira outro material "parecido".
  *
- * MINIATURA: img/hid-pecas/<ícone>-256.png, renderizada da própria geometria
+ * MINIATURA: img/hid-pecas/<ícone>-256.webp, renderizada da própria geometria
  * do 3D (tools/gerar-hid-icones.js; os tubos sem ficha de peça com
  * "tubo-<material>", tools/hid-icones.html).
  *
@@ -131,7 +131,7 @@
   function iconeFam(id) { id = ICONE_PARENTE[id] || id; return "fam-" + String(id).replace(/^hid-/, "").replace(/^ra-/, ""); }
 
   var _cache = {}, _fonte = null, _fonteT = 0;
-  function icone(nome) { return PASTA_ICONES + nome + "-256.png"; }
+  function icone(nome) { return PASTA_ICONES + nome + "-256.webp"; }
   function corMaterial(material, sistema) {
     var G = GEO(); try { var a = G && G.aparencia ? G.aparencia(material, sistema, "corpo") : null; return a && a.cor ? a.cor : null; } catch (e) { return null; }
   }

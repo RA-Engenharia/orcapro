@@ -545,13 +545,18 @@
   }
 
   /* ---- símbolos do modelo (os mesmos na planta e nas legendas) */
-  /* marca de condutor: fase = traço vermelho; neutro = traço azul com pé (L); terra = traço verde com barra em cima (T); retorno = traço preto */
+  /* marca de condutor (pedido 244, 28/12/2026; a mesma convenção da legenda): FASE cruza a linha; NEUTRO cruza a linha e tem o pé no ALTO, virado para a
+     DIREITA; TERRA é um T em pé, que desce só até a linha; RETORNO é o traço de cima, que também para na linha.
+     ⚠ No papel o y cresce para BAIXO: "em cima" é y MENOR. A conta antiga usava (-uy, ux), que em linha horizontal aponta para baixo, e o T do terra saía
+     de cabeça para baixo e o neutro virado para a esquerda. Aqui o "alto" é escolhido pelo papel, não pelo sentido em que a linha foi traçada. */
   var CAM_COND = { F: "ELE-COND-F", N: "ELE-COND-N", PE: "ELE-COND-T", R: "ELE-COND-R" };
   function marcaCond(D, px, py, ux, uy, tipo, tam) {
-    var nx = -uy, ny = ux, s = tam || 1.1, cam = CAM_COND[tipo] || "ELE-COND-R";
-    L(D, px - nx * s, py - ny * s, px + nx * s, py + ny * s, cam);
-    if (tipo === "N") L(D, px - nx * s, py - ny * s, px - nx * s - ux * s * 0.9, py - ny * s - uy * s * 0.9, cam);
-    if (tipo === "PE") L(D, px + nx * s - ux * s * 0.9, py + ny * s - uy * s * 0.9, px + nx * s + ux * s * 0.9, py + ny * s + uy * s * 0.9, cam);
+    var nx = uy, ny = -ux, s = tam || 1.1, cam = CAM_COND[tipo] || "ELE-COND-R";
+    if (ny > 1e-9 || (Math.abs(ny) <= 1e-9 && nx > 0)) { nx = -nx; ny = -ny; }   /* alto do papel; em linha vertical, o "alto" é a esquerda */
+    var dx = -ny, dy = nx, desce = tipo === "F" || tipo === "N" ? s : 0;   /* a direita de quem lê a marca em pé */
+    L(D, px - nx * desce, py - ny * desce, px + nx * s, py + ny * s, cam);
+    if (tipo === "N") L(D, px + nx * s, py + ny * s, px + nx * s + dx * s * 0.47, py + ny * s + dy * s * 0.47, cam);
+    if (tipo === "PE") L(D, px + nx * s - dx * s * 0.38, py + ny * s - dy * s * 0.38, px + nx * s + dx * s * 0.38, py + ny * s + dy * s * 0.38, cam);
   }
   function arcoPts(x1, y1, x2, y2, alt, n0) {
     var pts = [], cx = (x1 + x2) / 2 + (y2 - y1) * 0 , cy = (y1 + y2) / 2, nx = -(y2 - y1), ny = (x2 - x1), m = Math.sqrt(nx * nx + ny * ny) || 1;
@@ -658,7 +663,7 @@
     var polos = {}; Z.circuitos.forEach(function (ci) { polos[ci.polos] = 1; }); if (Z.geral && Z.geral.polos) polos[Z.geral.polos] = 1;
     var it = [];
     [1, 2, 3].forEach(function (k) { if (polos[k]) it.push(["disj", k, "Disjuntor Termomagnético " + ({ 1: "Monopolar", 2: "Bipolar", 3: "Tripolar" })[k], 12]); });
-    it.push(["cond", 0, "Condutores Neutro, Fase, Terra, respectivamente", 9]);
+    it.push(["cond", 0, "Condutores Fase, Neutro e Terra, respectivamente", 9]);
     if (Z.dps && Z.dps.exigido) it.push(["dps", 0, "DPS-Dispositivo de proteção contra surtos", 19]);
     if (arr(Z.drs).length) it.push(["dr", 0, "IDR-Interruptor Diferencial Residual (Imax=30mA)", 14]);
     it.push(["med", 0, "Medidor de Energia", 11]);
@@ -668,7 +673,7 @@
       R(D, x, yy, W, r[3], "ELE-LEGENDA"); L(D, x + 22, yy, x + 22, yy + r[3], "ELE-LEGENDA");
       var cy = yy + r[3] / 2 + (r[0] === "disj" ? 1.5 : 0);
       if (r[0] === "disj") simDisj(D, cx, cy + 1, r[1]);
-      else if (r[0] === "cond") { L(D, x + 2, cy, x + 20, cy, "ELE-CIRC"); marcaCond(D, x + 6, cy, 1, 0, "N", 1.2); marcaCond(D, x + 11, cy, 1, 0, "F", 1.2); marcaCond(D, x + 15, cy, 1, 0, "PE", 1.2); }
+      else if (r[0] === "cond") { L(D, x + 2, cy, x + 20, cy, "ELE-CIRC"); marcaCond(D, x + 6, cy, 1, 0, "F", 1.6); marcaCond(D, x + 11, cy, 1, 0, "N", 1.6); marcaCond(D, x + 16, cy, 1, 0, "PE", 1.6); }
       else if (r[0] === "dps") simDPS(D, cx, yy + 2);
       else if (r[0] === "dr") simDR(D, cx, cy + 1, 7);
       else simKwh(D, cx, cy, 15);
@@ -869,7 +874,7 @@
       else if (k === "elp") L(D, cx - 6, cy, cx + 6, cy, "ELE-ELETRODUTO-PISO");
       else if (k === "sb") D.circ(cx, cy, 0.9, "ELE-ELETRODUTO", cm("ELE-ELETRODUTO"));
       else if (k === "med") { R(D, cx - 6, cy - 2.4, 12, 4.8, "ELE-PONTO"); T(D, cx - 5, cy - 0.4, "MED", hPl(1.6)); }
-      else if (k === "cond") { L(D, cx - 7, cy, cx + 7, cy, "ELE-ELETRODUTO"); marcaCond(D, cx - 4.5, cy, 1, 0, "N", 1.2); marcaCond(D, cx - 1.5, cy, 1, 0, "F", 1.2); marcaCond(D, cx + 1.5, cy, 1, 0, "PE", 1.2); marcaCond(D, cx + 4.5, cy, 1, 0, "R", 1.2); }
+      else if (k === "cond") { L(D, cx - 7, cy, cx + 7, cy, "ELE-ELETRODUTO"); marcaCond(D, cx - 4.5, cy, 1, 0, "F", 1.6); marcaCond(D, cx - 1.5, cy, 1, 0, "N", 1.6); marcaCond(D, cx + 1.7, cy, 1, 0, "PE", 1.6); marcaCond(D, cx + 4.7, cy, 1, 0, "R", 1.6); }
       var ls = A0.quebrar(r.t, hPl(1.9), W - 25);
       ls.forEach(function (s, j) { T(D, x + 23, cy + (j - (ls.length - 1) / 2) * 2.7, s, hPl(1.9), { meio: true }); });
       yy += h2;
@@ -888,7 +893,7 @@
     it.push({ k: "int", tipo: "s", letras: ["a"], h2: 8, t: "Interruptor simples de uma seção" }); it.push({ k: "int", tipo: "s", letras: ["a", "b"], h2: 11, t: "Conjunto de 2 Interruptores simples" });
     it.push({ k: "int", tipo: "s", letras: ["a", "b", "c"], h2: 12, t: "Conjunto de 3 Interruptores simples" }); it.push({ k: "int", tipo: "p", letras: ["a"], h2: 8, t: "Interruptor paralelo (three-way)" });
     it.push({ k: "int", tipo: "i", letras: ["a"], h2: 8, t: "Interruptor intermediário (four-way) - S4w" });
-    it.push({ k: "cond", t: "Condutores Neutro, Fase, Terra e Retorno, respectivamente" });
+    it.push({ k: "cond", t: "Condutores Fase, Neutro, Terra e Retorno, respectivamente" });
     it.push({ k: "luz", h2: 12, t: "Ponto de luz embutido no teto" }); it.push({ k: "luzp", h2: 12, t: "Ponto de luz na parede, a \"x\" cm do piso acabado" });
     it.push({ k: "el", t: "Eletroduto corrugado flexível sobre o forro ou na laje (teto)" }); it.push({ k: "elw", t: "Eletroduto corrugado flexível embutido na parede" }); it.push({ k: "elp", t: "Eletroduto embutido no piso" });
     it.push({ k: "cp", t: "Caixa de passagem" }); it.push({ k: "sb", t: "Subida / descida de eletroduto na parede" });
@@ -1461,7 +1466,7 @@
       }
       var cs0 = Object.keys(e.circ).sort(function (x2, y2) { return Number(x2.replace(/\D/g, "")) - Number(y2.replace(/\D/g, "")); }).map(function (cid) {
         var cd = condMax(byId[cid]), tipos = []; if (!cd) return null;
-        ["N", "F", "PE", "R"].forEach(function (kk2) { var cap = e.circ[cid].c[kk2]; if (!cap) return; for (var q = 0; q < Math.min(cd[kk2] || 0, cap); q++) tipos.push(kk2); });
+        ["F", "N", "PE", "R"].forEach(function (kk2) { var cap = e.circ[cid].c[kk2]; if (!cap) return; for (var q = 0; q < Math.min(cd[kk2] || 0, cap); q++) tipos.push(kk2); });
         tipos = tipos.slice(0, 6);
         return tipos.length ? { cid: cid, lab: cid.replace(/^C/, ""), tipos: tipos, papel: e.circ[cid].papel } : null;
       }).filter(Boolean);
@@ -1537,7 +1542,7 @@
     });
     function tocaCp(bx, inf) { for (var ic = 0; ic < fixosCp.length; ic++) if (caixaToca(bx, fixosCp[ic], inf)) return true; return false; }
     var marcasBox = [], hN = 2.4, blocosPlan = [];   /* blocos dos ambientes (nome, área...) PLANEJADOS: só são escritos depois das chamadas, e cedem lugar a elas */
-    var PM = 0.8, SM = 1.05;   /* passo e meia-altura das marcas de condutor (medidas no PDF do modelo: traço de 2,05 mm, passo de 0,75-0,8 mm) */
+    var PM = 1.4, SM = 1.4;   /* passo e meia-altura das marcas de condutor: o passo abriu de 0,8 para 1,4 mm e a altura de 2,1 para 2,8 mm para o pé do neutro e a barra do terra não encostarem no vizinho */
     /* (a conta sem função interna nem lista nova: é chamada milhões de vezes pela busca do lugar das chamadas) */
     function segSeg(a, b, c0, d0) {
       var ux = b[0] - a[0], uy = b[1] - a[1]; if (!((ux * (c0[1] - a[1]) - uy * (c0[0] - a[0])) * (ux * (d0[1] - a[1]) - uy * (d0[0] - a[0])) < 0)) return false;
@@ -2555,7 +2560,8 @@
   /* blocos de tabela para a prancha FUNDIDA (js/eleprancharef.js desenha estes mesmos blocos na folha dela: um motor só por tabela) */
   var _blocos = { folhas: folhasTabela, luminarias: luminariasTabela, pecas: pecasTabela, eletrodutos: eletrodutosTabela, resumo: resumoTabela, cabos: cabosTabela, quadro: quadroDesenho, entrada: entradaDiagrama,
     tituloSub: tituloSub, resumoTextos: resumoTextos, qtoDe: qtoDe, FUNC: FUNC, KU: KU, vermelho: K2.vermelho };
-  var ElePranchas = { VERSAO: 2, PENAS: PENAS, iluminacaoResumo: iluminacaoResumo, vaInteiro: vaInteiro, rotuloLum: rotuloLum, _blocos: _blocos, _letrasComando: letrasComando, _plantaRef: plantaRef, _itensLegendaUsados: itensLegendaUsados, _itensLegendaCompleta: itensLegendaCompleta, _caixaPlanta: caixaPlanta, _caixaLayout: caixaLayout, _legendaPlanta: legendaPlantaRef, colunasCabos: colunasCabos, K2: K2, gerar: gerar, exportar: exportar, memorial: memorial, estilo: estilo, paraDxf: paraDxf,
+  var ElePranchas = {
+    _interno: { marcaCond: marcaCond }, VERSAO: 2, PENAS: PENAS, iluminacaoResumo: iluminacaoResumo, vaInteiro: vaInteiro, rotuloLum: rotuloLum, _blocos: _blocos, _letrasComando: letrasComando, _plantaRef: plantaRef, _itensLegendaUsados: itensLegendaUsados, _itensLegendaCompleta: itensLegendaCompleta, _caixaPlanta: caixaPlanta, _caixaLayout: caixaLayout, _legendaPlanta: legendaPlantaRef, colunasCabos: colunasCabos, K2: K2, gerar: gerar, exportar: exportar, memorial: memorial, estilo: estilo, paraDxf: paraDxf,
     CORES_FASE: { A: KU.fillA, B: KU.fillB, C: KU.fillC }, CORES_FASE_ARGB: { A: "FF" + KU.fillA.slice(1).toUpperCase(), B: "FF" + KU.fillB.slice(1).toUpperCase(), C: "FF" + KU.fillC.slice(1).toUpperCase() } };
   global.ElePranchas = ElePranchas;
   if (typeof module !== "undefined" && module.exports) module.exports = ElePranchas;

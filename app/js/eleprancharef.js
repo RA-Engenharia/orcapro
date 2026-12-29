@@ -156,10 +156,11 @@
      terra tem o tê em cima; retorno é só o traço de cima (convenção da legenda da referência) */
   function marca(D, px, py, ux, uy, tipo, h) {
     h = h || 1.6; var nx = uy, ny = -ux; if (ny > 0 || (Math.abs(ny) < 1e-9 && nx < 0)) { nx = -nx; ny = -ny; }   /* "cima" do papel */
-    if (tipo === "R") { L(D, px, py, px + nx * h, py + ny * h, "REF-FIO"); return; }
-    L(D, px - nx * h * 0.75, py - ny * h * 0.75, px + nx * h, py + ny * h, "REF-FIO");
+    if (tipo === "R" || tipo === "T") L(D, px, py, px + nx * h, py + ny * h, "REF-FIO");   /* retorno e terra param na linha */
+    if (tipo === "R") return;
+    if (tipo !== "T") L(D, px - nx * h * 0.75, py - ny * h * 0.75, px + nx * h, py + ny * h, "REF-FIO");
     if (tipo === "T") L(D, px + nx * h - ux * 0.6, py + ny * h - uy * 0.6, px + nx * h + ux * 0.6, py + ny * h + uy * 0.6, "REF-FIO");
-    if (tipo === "N") L(D, px - nx * h * 0.75 - ux * 0.5, py - ny * h * 0.75 - uy * 0.5, px - nx * h * 0.75 + ux * 0.5, py - ny * h * 0.75 + uy * 0.5, "REF-FIO");
+    if (tipo === "N") L(D, px + nx * h, py + ny * h, px + nx * h - ny * 1.0, py + ny * h + nx * 1.0, "REF-FIO");   /* pé no alto, virado para a direita (pedido 244) */
   }
 
   /* ------------------------------------------------------------ GRADE (índice espacial dos traços e textos da planta) */
@@ -1041,7 +1042,7 @@
     ["int-p", "INTERRUPTOR PARALELO 1 TECLA EM CX. 4x2 A 1,10 m DO PISO"], ["int-2", "INTERRUPTOR SIMPLES 2 TECLAS EM CX. 4x2 A 1,10 m DO PISO"],
     ["int-3", "INTERRUPTOR 3 TECLAS EM CX. 4x2 A 1,10 m DO PISO"], ["int-tom", "INTERRUPTOR SIMPLES + TOMADA EM CX. 4x2 A 1,10 m DO PISO"],
     ["luz", "PONTO DE LUZ NO TETO - CAIXA OCTOGONAL 3\" x 3\""], ["arandela", "PONTO DE LUZ NA PAREDE (ARANDELA) EM CX. 4x2 A 2,20 m"],
-    ["fiacao", "CONDUTORES: NEUTRO AZUL-CLARO, FASE VERMELHO, TERRA VERDE E RETORNO PRETO"], ["cp", "CAIXA DE PASSAGEM EM ALVENARIA 30x30x40 cm"],
+    ["fiacao", "CONDUTORES: FASE VERMELHO, NEUTRO AZUL-CLARO, TERRA VERDE E RETORNO PRETO"], ["cp", "CAIXA DE PASSAGEM EM ALVENARIA 30x30x40 cm"],
     ["motor", "PONTO PARA MOTOR MONOFÁSICO EM CX. 4x2"], ["campainha", "PONTO PARA CAMPAINHA EM CX. 4x2 A 2,20 m"],
     ["inspecao", "CAIXA DE INSPEÇÃO DE ATERRAMENTO"], ["cordoalha", "CORDOALHA DE COBRE NU - 16 mm²"]];
   function simboloLeg(D, k, cx, cy) {
@@ -1061,7 +1062,7 @@
     if (k === "fiacao") {
       L(D, cx - 9, cy, cx + 9, cy, "REF-EL-TETO");
       /* cada marca com um quadradinho da cor do condutor embaixo: a legenda diz a cor que o eletricista compra e que o 3D mostra */
-      [["N", -4.5], ["F", -1.5], ["T", 1.5], ["R", 4.5]].forEach(function (q) { var x0 = cx + q[1]; marca(D, x0, cy, 1, 0, q[0]); CH(D, [[x0 - 0.7, cy + 2.0], [x0 + 0.7, cy + 2.0], [x0 + 0.7, cy + 3.4], [x0 - 0.7, cy + 3.4]], COR_COND[q[0]]); });
+      [["F", -4.5], ["N", -1.5], ["T", 1.5], ["R", 4.5]].forEach(function (q) { var x0 = cx + q[1]; marca(D, x0, cy, 1, 0, q[0]); CH(D, [[x0 - 0.7, cy + 2.0], [x0 + 0.7, cy + 2.0], [x0 + 0.7, cy + 3.4], [x0 - 0.7, cy + 3.4]], COR_COND[q[0]]); });
       return;
     }
     if (k === "cp") return simCaixaPassagem(D, cx, cy);

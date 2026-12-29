@@ -1,5 +1,5 @@
 /* GERADO por tools/gerar-hid-fotos-lote.py — não editar à mão. Foto de catálogo por código de produto, com fabricante, documento e página.
-   Fotos em img/hid-fotos/<id>.jpg; quadrado das telas em img/hid-pecas/<ic>-256.png. cods = código do tipo como está na família. */
+   Fotos em img/hid-fotos/<id>.jpg; quadrado das telas em img/hid-pecas/<ic>-256.webp. cods = código do tipo como está na família. */
 (function (global) {
   "use strict";
   /* hid:fisica-inicio — códigos e páginas copiados dos catálogos citados em docs */

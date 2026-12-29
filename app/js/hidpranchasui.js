@@ -90,13 +90,13 @@
     try { return P.ambientesAuto(ctx.modelo.estado, arr(ctx.pavimentos)); } catch (e) { return []; }
   }
   /* o objeto de opções do HidPranchas.gerar: a configuração + o CARIMBO (empresa, RT, obra) */
-  /* os ÍCONES das peças (img/hid-pecas: a imagem da peça gerada da geometria do modelo) para o QUADRO DE MATERIAIS: PNG → JPEG em
+  /* os ÍCONES das peças (img/hid-pecas: a imagem da peça gerada da geometria do modelo) para o QUADRO DE MATERIAIS: WebP → JPEG em
      fundo branco (o PDF leva JPEG). Carrega uma vez, quando a tela abre; até chegar, o quadro usa o ícone vetorial. */
   /* willReadFrequently: a tela é desenhada na memória e não na placa de vídeo. São ~300 fotos e cada toDataURL esperava a placa: até 1 s por foto em PC sem placa (26/12/2026) */
   var ICONES_J = {}, icCarregando = null;
   function precarregarIcones() {
     var HPc = global.HidPecas, d = global.document; if (icCarregando || !HPc || !HPc.carregarIcones || !HPc.icones || !d) return icCarregando;
-    icCarregando = HPc.carregarIcones(HPc.icones(), 256).then(function (mapa) {
+    icCarregando = HPc.carregarIcones(HPc.icones(), 256, null, true).then(function (mapa) {   /* cru: o canvas abaixo já converte para JPEG; passar antes por PNG dobrava a espera */
       return Promise.all(Object.keys(mapa || {}).map(function (nome) {
         return new Promise(function (res) {
           var im = new global.Image(); im.onload = function () {

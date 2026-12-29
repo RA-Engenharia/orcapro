@@ -39,7 +39,7 @@
   /* A FIGURA DA PEÇA É A FOTO DO CATÁLOGO DO FABRICANTE quando ela existe (js/hidfotos.js, 23/12/2026); a figura renderizada da
      nossa geometria fica em `iconeModelo` e segue valendo para o que não tem foto (cobre, louça, equipamento). A foto tem um tamanho
      só (256 px, sufixo --ft): pedir 512 devolve a mesma, e quem mostra não precisa saber disso. */
-  function arquivoIcone(nome, t) { return PASTA + nome + "-" + (/--ft$/.test(nome) ? TAMANHOS[0] : t) + ".png"; }
+  function arquivoIcone(nome, t) { return PASTA + nome + "-" + (/--ft$/.test(nome) ? TAMANHOS[0] : t) + ".webp"; }
 
   /* ------------------------------------------------------------------ DADOS */
   var BASE = null;
@@ -166,10 +166,29 @@
     return o.sort();
   }
   function iconesDoModelo() { return nomes("iconeModelo"); }
-  /* carrega os PNG como data URL (memorial e planilha saem com a imagem dentro). buscar(url) → Promise<data URL>;
-     sem buscar, usa fetch + FileReader do navegador. Ícone que falta não derruba: fica fora do mapa. */
+  /* ⚠ 28/12/2026: a figura no disco é WebP (o pacote de atualização batia no teto de 90 MB, tools/render-pesado.js). Word
+     (js/docx.js deixa WebP de fora), Excel e PDF não abrem WebP: quem carrega para DOCUMENTO recebe PNG, convertido aqui no
+     canvas, num ponto só. Sem canvas (Node) a data URL passa como veio. */
+  function paraPng(d) {
+    var I = global.Image, doc = global.document;
+    if (!/^data:image\/webp/i.test(d) || !I || !doc) return d;
+    return new Promise(function (res, rej) {
+      var im = new I();
+      im.onload = function () {
+        try {
+          var cv = doc.createElement("canvas"); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+          cv.getContext("2d", { willReadFrequently: true }).drawImage(im, 0, 0);   /* na memória: ler da placa de vídeo custava até 1 s por figura */
+          res(cv.toDataURL("image/png"));
+        } catch (e) { rej(e); }
+      };
+      im.onerror = rej; im.src = d;
+    });
+  }
+  /* carrega as figuras como data URL em PNG (memorial e planilha saem com a imagem dentro). buscar(url) → Promise<data URL>;
+     sem buscar, usa fetch + FileReader do navegador. Ícone que falta não derruba: fica fora do mapa.
+     `cru` = sem converter e sem guardar: para quem vai desenhar no próprio canvas (o quadro das pranchas, que já vira JPEG). */
   var CACHE = {};
-  function carregarIcones(nomes, tam, buscar) {
+  function carregarIcones(nomes, tam, buscar, cru) {
     var t = TAMANHOS.indexOf(tam) >= 0 ? tam : TAMANHOS[0], out = {};
     var b = buscar || function (url) {
       return global.fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function (bl) {
@@ -180,7 +199,7 @@
     return Promise.all(lista.map(function (n) {
       var k = n + "-" + t;
       if (CACHE[k]) { out[n] = CACHE[k]; return null; }
-      return Promise.resolve().then(function () { return b(arquivoIcone(n, t)); }).then(function (d) { if (d) { CACHE[k] = d; out[n] = d; } }, function () {});
+      return Promise.resolve().then(function () { return b(arquivoIcone(n, t)); }).then(function (d) { return d && !cru ? paraPng(d) : d; }).then(function (d) { if (d) { if (!cru) CACHE[k] = d; out[n] = d; } }, function () {});
     })).then(function () { return out; });
   }
   function iconesEmCache(tam) { var t = TAMANHOS.indexOf(tam) >= 0 ? tam : TAMANHOS[0], o = {}; Object.keys(CACHE).forEach(function (k) { var m = /^(.*)-(\d+)$/.exec(k); if (m && Number(m[2]) === t) o[m[1]] = CACHE[k]; }); return o; }

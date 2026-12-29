@@ -7,7 +7,7 @@
  *
  *   daFicha(fc)            ficha do HidPecas → o produto do catálogo (ou null)
  *   daPeca({material,tipo,variante,dn,dn2})  o que o modelo tem → idem, já na bitola
- *   figura(fc)             nome do PNG quadrado em img/hid-pecas (mesmo canal dos ícones das fichas)
+ *   figura(fc)             nome da figura quadrada (WebP) em img/hid-pecas (mesmo canal dos ícones das fichas)
  *
  * ⚠ SÓ PRODUTO EQUIVALENTE. Peça sem foto no catálogo (cobre, válvula de retenção de PVC, registro de pressão roscável)
  *   devolve null e a tela segue com a figura do modelo. Pôr a foto "parecida" faria o encanador comprar a peça errada.
