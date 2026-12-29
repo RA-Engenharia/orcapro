@@ -1802,6 +1802,7 @@
   function nomeFundacao(c) {
     var t = c.tipoFundacao;
     if (t === "estaca") return "Ø " + cm(num(c.diametro, 0)) + " cm × " + String(r4(num(c.comprimentoEstaca, 0))).replace(".", ",") + " m";
+    if (t === "tubulao") return "fuste Ø " + cm(num(c.diametro, 0)) + " cm, base " + cm(num(c.comprimento, 0)) + " cm × " + String(r4(num(c.comprimentoEstaca, 0))).replace(".", ",") + " m";
     if (t === "radier") return "e = " + cm(num(c.altura, 0)) + " cm";
     if (t === "baldrame" || t === "corrida") return cm(num(c.largura, 0)) + " × " + cm(num(c.altura, 0)) + " cm";
     var s = cm(num(c.largura, 0)) + " × " + cm(num(c.comprimento, 0)) + " × " + cm(num(c.altura, 0)) + " cm";

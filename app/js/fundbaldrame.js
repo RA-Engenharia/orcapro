@@ -5,7 +5,9 @@
  *
  *   FundBaldrame.calcular({ vaos:[m], bw (cm), h (cm), apoio (cm, largura do apoio), fck, caa,
  *       parede:{ espessura:"9"|"11.5"|"14"|"19"|"" , revest:0|1|2 (cm por face), altura (m) },
- *       gExtra (kN/m), q (kN/m) })
+ *       gExtra (kN/m), q (kN/m),
+ *       ferros: opcional, o mesmo opc.fixo do ConcViga ({positivo, negEsq, negDir, porta, estribo:{phi,s,sPontas}, pele}); vale
+ *               para todos os vãos; o que não vier fica automático. Com ferros, quantitativos.acoAutoKg traz o automático. })
  *
  * ⚠ O baldrame é calculado apoiado SÓ nas sapatas/blocos (o solo sob ele não é contado, a favor da segurança).
  * ===================================================================== */
@@ -88,7 +90,10 @@
         MqpVao: mq, MfreqVao: mf, aQP: Math.max(0, aQP),
         apoios: { esq: { tipo: j === 0 ? "extremo" : "intermediario", larg: ap / 100 }, dir: { tipo: j === n - 1 ? "extremo" : "intermediario", larg: ap / 100 } } });
     });
-    var dv = VG().dimensionarViga({ id: "baldrame", marca: "Baldrame", tramos: tramos }, {});
+    var ferros = e.ferros && Object.keys(e.ferros).length ? e.ferros : null;
+    var dv = VG().dimensionarViga({ id: "baldrame", marca: "Baldrame", tramos: tramos }, ferros ? { fixo: ferros, fixoEmTodos: true } : {});
+    var recusa = ferros && dv.tramos.filter(function (t) { return !t.ok && /^Ferro informado/.test(String(t.motivo)); })[0];
+    if (recusa) return N.invalido("baldrame", recusa.motivo);
     var res = N.novo("baldrame");
     res.norma("ABNT NBR 6118:2023").norma("ABNT NBR 6120:2019");
     res.premissa("Modelo", "viga contínua sobre " + (n + 1) + " apoios simples (sapatas ou blocos); solo sob a viga não considerado", "OrçaPRO");
@@ -96,7 +101,10 @@
     res.premissa("Carga acidental q", fmt(q, 2) + " kN/m, alternada entre os vãos", "projetista");
     res.premissa("Combinações", "ELU 1,4(g + q); ELS g + ψ2·q (ψ2 = " + fmt(psi2, 1) + ") e g + ψ1·q (ψ1 = " + fmt(psi1, 1) + ")", "NBR 6118 Tabelas 11.1 e 11.2 (residencial)");
     res.premissa("Momento positivo mínimo", "engastamento perfeito nos apoios internos", "NBR 6118 14.6.6.1");
-    res.premissa("Concreto e aço", "C" + fck + ", CA-50 e estribos CA-60, CAA " + caa, "projetista");
+    var phiEst = ferros && ferros.estribo ? num(ferros.estribo.phi, 5) : 5;
+    res.premissa("Concreto e aço", "C" + fck + ", CA-50 e estribos " + (phiEst <= 5 ? "CA-60" : "CA-50") + ", CAA " + caa, "projetista");
+    if (ferros && n === 1 && (ferros.negEsq || ferros.negDir)) res.aviso("Baldrame de um vão só não tem momento sobre os apoios: as barras de cima escolhidas não entram no desenho. Para mudar as de cima, use o porta-estribo.");
+    if (ferros) res.premissa("Armadura", "barras e/ou estribos escolhidos pela pessoa, conferidos com os mesmos esforços", "projetista");
     res.pendencia("Baldrame em contato com o solo: confirmar a classe de agressividade e o cobrimento com o projeto.");
     var diags = env.map(function (est) { return { x: est.map(function (p) { return p.x; }), Mpos: est.map(function (p) { return p.Mpos; }), Mneg: est.map(function (p) { return p.Mneg; }), V: est.map(function (p) { return p.V; }) }; });
     dv.tramos.forEach(function (t, j) {
@@ -108,14 +116,29 @@
     });
     var det = null;
     if (dv.ok) {
+      /* a barra de cima do apoio da ponta já vem reprovada do cálculo: a do detalhamento só entra se for outra */
+      var jaVer = function (nome) { return dv.tramos.some(function (t) { return (t.verificacoes || []).some(function (v) { return v.nome === nome; }); }); };
       det = CD().detalharViga(dv.tramos, diags, { elemento: "Baldrame" });
-      det.tramos.concat([det]).forEach(function (p) { (p.avisos || []).forEach(function (a) { res.aviso(a); }); });   /* ⚠ res.avisos não existe antes do fechar(): qualquer aviso derrubava o cálculo; fechar() já tira os repetidos */
+      det.tramos.concat([det]).forEach(function (p) { (p.avisos || []).forEach(function (a) { res.aviso(a); }); (p.falhas || []).forEach(function (f) { if (!jaVer(f.nome)) res.ver(f.nome + ", " + (p.id || "vão"), f.valor, 1, "", { norma: "NBR 6118" }); }); });   /* fechar() já tira os repetidos */
     }
     var geo = { vaos: L, bw: bw, h: h, apoio: ap, parede: par.espessura ? { e: Number(par.espessura) + 2 * num(par.revest, 1), h: num(par.altura, 0) * 100 } : null };
     var pecas = det ? det3d(geo, dv.tramos, det) : [];
-    var total = L.reduce(function (s, x) { return s + x; }, 0);
-    return res.fechar({ assinatura: N.assinatura(e), geo: geo, g: g, q: q, pp: pp, tramos: dv.tramos, entradaTramos: tramos, diags: diags, detalhamento: det,
-      detalhe: { posicoes: pecas, tabela: det ? det.tabela : null }, quantitativos: { concretoM3: bw * h / 1e4 * total, formaM2: 2 * h / 100 * total, acoKg: det ? det.tabela.totalKg : null, comprimentoM: total } });
+    var total = L.reduce(function (s, x) { return s + x; }, 0), acoAuto = null;
+    if (ferros && !e._semAuto) { var semF = {}, kf; for (kf in e) if (kf !== "ferros") semF[kf] = e[kf]; var ra = calcular(semF); acoAuto = ra.ok && ra.quantitativos ? ra.quantitativos.acoKg : null; }
+    return res.fechar({ ferros: ferros, assinatura: N.assinatura(e), geo: geo, g: g, q: q, pp: pp, tramos: dv.tramos, entradaTramos: tramos, diags: diags, detalhamento: det,
+      detalhe: { posicoes: pecas, tabela: det ? det.tabela : null }, quantitativos: { concretoM3: bw * h / 1e4 * total, formaM2: 2 * h / 100 * total, acoKg: det ? det.tabela.totalKg : null, acoAutoKg: acoAuto, comprimentoM: total } });
+  }
+
+  /* opções prontas (menos aço, poucas bitolas, fácil de armar): a mesma busca das vigas (js/concedita.js), com os mesmos
+   * ferros em todos os vãos, cada combinação conferida pela linha inteira */
+  function otimizar(e) {
+    var E = dep("ConcEdita", "./concedita.js");
+    function com(f) { var x = {}, k; for (k in e) x[k] = e[k]; x.ferros = f; x._semAuto = true; return calcular(x); }
+    var auto = com(null);
+    if (!auto.ok || !auto.detalhamento || auto.status === "vermelho") return { ok: false, motivo: auto.motivo || "O baldrame não atende nem no automático: mude a seção." };
+    function serve(r) { return r.ok && r.status !== "vermelho" && !!r.detalhamento; }
+    var cands = E.buscarViga(function (f) { return serve(com(f)); }, function (f) { var r = com(f); return serve(r) ? E.medir(f, r.detalhamento) : null; }, (e.vaos || []).length > 1 ? [["negEsq", "negDir"]] : []);
+    return { ok: true, opcoes: E.escolher(E.medir(null, auto.detalhamento), cands) };
   }
 
   /* barras de cada vão: as do detalhamento (já sem as meias-barras fundidas) e, no apoio interno, as barras somadas */
@@ -147,7 +170,7 @@
   function det3d(geo, tramos, det) {
     var pos = [], bw = geo.bw, h = geo.h, lista = barrasDosVaos(geo, det);
     var NA = dep("NativArmadura", "./nativarmadura.js");
-    var cob = tramos[0].entrada.cobrimento, phiT = 0.5, util = bw - 2 * cob - 2 * phiT, filas = {};
+    var fx = tramos[0].fixo, cob = tramos[0].entrada.cobrimento, phiT = fx && fx.estribo ? fx.estribo.phi / 10 : 0.5, util = bw - 2 * cob - 2 * phiT, filas = {};
     lista.forEach(function (it) {
       var p = it.p, qtd = it.qtd != null ? it.qtd : p.qtd, x0 = it.x0;
       if (p.tipo === "estribo" && p.zonas) {
@@ -176,7 +199,7 @@
     return pos;
   }
 
-  var FundBaldrame = { calcular: calcular, lerVaos: lerVaos, pesoParede: pesoParede, momentosApoios: momentosApoios, barrasDosVaos: barrasDosVaos };
+  var FundBaldrame = { otimizar: otimizar, calcular: calcular, lerVaos: lerVaos, pesoParede: pesoParede, momentosApoios: momentosApoios, barrasDosVaos: barrasDosVaos };
   global.FundBaldrame = FundBaldrame;
   if (typeof module !== "undefined" && module.exports) module.exports = FundBaldrame;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -76,6 +76,20 @@
   }
 
   /* o bloco calculado (FundBloco) vira op de fundação: mesma planta, mesmas estacas e o mesmo arranjo do modelo */
+  /* tubulão calculado → peça "tubulao" (base em falsa elipse: o trecho reto vai na largura) */
+  function opTubulao(res, onde) {
+    if (!res || !res.dims) return null;
+    var BF = dep("BimFundacao", "./bimfundacao.js"), d = res.dims, o = onde || {}, q = res.quantitativos || {};
+    var campos = { tipoFundacao: "tubulao", diametro: d.fuste / 100, comprimentoEstaca: d.L, largura: (d.D + d.x) / 100, comprimento: d.D / 100, alturaBase: d.H > 0 ? d.H / 100 : null,
+      taxaAco: q.acoKg > 0 && q.concretoM3 > 0 ? Math.round(q.acoKg / q.concretoM3 * 10) / 10 : null, fck: o.fck };
+    ["x", "z", "base"].forEach(function (k) { if (o[k] != null) campos[k] = o[k]; });
+    if (o.giroGraus != null) campos.giro = o.giroGraus;
+    var id = o.id || "tub-" + String(res.assinatura || "").slice(0, 8) + "-" + Math.round((o.x || 0) * 100) + "-" + Math.round((o.z || 0) * 100);
+    var op = BF ? BF.op(id, campos) : null;
+    if (op && !(d.H > 0)) op.alturaBase = null;   /* sem base alargada: apaga a altura que a peça trocada tivesse */
+    return op;
+  }
+
   function opBloco(res, onde) {
     if (!res || !res.dims || !(res.dims.L > 0)) return null;
     var BF = dep("BimFundacao", "./bimfundacao.js"), d = res.dims, o = onde || {};
@@ -243,12 +257,24 @@
   }
   function opsAssociada(estado, res, sel, fck) {
     var motivo = blocoSob(estado, sel); if (motivo) return { ok: false, motivo: motivo };
-    var d = res.dims, u = sel.d, p1 = sel.p1, p2 = sel.p2, cm = d.A / 2 - d.x1, id = "sap-a-" + p1.id + "-" + p2.id;
-    var velhas = ["veq-" + p1.id + "-" + p2.id, "veq-" + p2.id + "-" + p1.id, "sap-a-" + p2.id + "-" + p1.id];
+    var d = res.dims, u = sel.d, p1 = sel.p1, p2 = sel.p2, cm = d.A / 2 - d.x1, id = "sap-a-" + p1.id + "-" + p2.id, idVR = "vr-" + p1.id + "-" + p2.id;
+    var velhas = ["veq-" + p1.id + "-" + p2.id, "veq-" + p2.id + "-" + p1.id, "sap-a-" + p2.id + "-" + p1.id, "vr-" + p2.id + "-" + p1.id];
     [p1, p2].forEach(function (p) { var f = fundacaoDe(estado, p, "sap-p-" + p.id); if (f && String(f.id) !== id) velhas.push(String(f.id)); });
+    var x = r4(p1.cx + u[0] * cm / 100), z = r4(p1.cz + u[1] * cm / 100), sobe = res.comVR ? Math.max(0, d.hv - d.h) / 100 : 0;
+    if (!(sobe > 0)) velhas.push(idVR);
     var ops = apagar(estado, velhas);
-    ops.push(opFund(id, { tipoFundacao: "sapata", x: r4(p1.cx + u[0] * cm / 100), z: r4(p1.cz + u[1] * cm / 100), giro: giroDe(u), base: p1.base, largura: m3(d.A / 100), comprimento: m3(d.B / 100),
-      altura: m3(d.h / 100), alturaBase: m3(d.h / 100), larguraTopo: m3(d.A / 100), comprimentoTopo: m3(d.B / 100), lastro: 0.05, taxaAco: taxa(res), fck: fck }));
+    /* B1 fica na ponta do P1; o contorno vai em coordenadas da obra (o eixo u vai do P1 para o P2) */
+    var trap = res.forma === "trapezoidal", B1 = trap ? d.B1 : d.B, B2 = trap ? d.B2 : d.B;
+    function noMundo(a, t) { return { x: r4(x + u[0] * a / 100 - u[1] * t / 100), z: r4(z + u[1] * a / 100 + u[0] * t / 100) }; }
+    var o = opFund(id, { tipoFundacao: "sapata", x: x, z: z, giro: giroDe(u), base: p1.base, deslocTopo: -m3(sobe), largura: m3(d.A / 100), comprimento: m3(d.B / 100),
+      altura: m3(d.h / 100), alturaBase: m3(d.h / 100), larguraTopo: m3(d.A / 100), comprimentoTopo: m3(d.B / 100), lastro: 0.05, taxaAco: taxa(res), fck: fck,
+      contorno: trap ? [noMundo(-d.A / 2, -B1 / 2), noMundo(d.A / 2, -B2 / 2), noMundo(d.A / 2, B2 / 2), noMundo(-d.A / 2, B1 / 2)] : null });
+    /* ⚠ voltar de trapezoidal para retangular tem de APAGAR o contorno antigo: campo ausente na op não muda nada */
+    if (o && !trap) o.contorno = null;
+    ops.push(o);
+    /* a viga de rigidez: só a nervura acima da sapata (o resto já está no volume dela). Terreno no fundo da nervura para
+       não escavar duas vezes o mesmo buraco */
+    if (sobe > 0) { var a0 = noMundo(-d.A / 2, 0), a1 = noMundo(d.A / 2, 0); ops.push(opFund(idVR, { tipoFundacao: "baldrame", x: a0.x, z: a0.z, x1: a1.x, z1: a1.z, base: p1.base, largura: m3(d.bw / 100), altura: m3(sobe), lastro: 0, terreno: -m3(sobe), taxaAco: taxa(res), fck: fck })); }
     var FC = dep("FundCorrida", "./fundcorrida.js");
     /* carimbo só em quem passou: peça reprovada levada assim mesmo continua no aviso */
     if (res.status !== "vermelho") ops.forEach(function (o) { if (o && o.op === "fundacao" && o.id === id && FC) o.conferencia = FC.CONFERENCIA; });
@@ -272,7 +298,7 @@
   }
   function r4(v) { return Math.round(v * 10000) / 10000; }
 
-  var FundPonte = { radierDoModelo: radierDoModelo, vaosDoModelo: vaosDoModelo, pilaresDoModelo: pilaresDoModelo, pilarSob: pilarSob, cargasDoCalculo: cargasDoCalculo, opSapata: opSapata, opBloco: opBloco,
+  var FundPonte = { radierDoModelo: radierDoModelo, vaosDoModelo: vaosDoModelo, pilaresDoModelo: pilaresDoModelo, pilarSob: pilarSob, cargasDoCalculo: cargasDoCalculo, opSapata: opSapata, opTubulao: opTubulao, opBloco: opBloco,
     doisPilaresDoModelo: doisPilaresDoModelo, cargasDoisPilares: cargasDoisPilares, paredeDoModelo: paredeDoModelo, cargaDaParede: cargaDaParede, opsCorrida: opsCorrida, opsDivisa: opsDivisa, opsAssociada: opsAssociada, associadasARever: associadasARever };
   global.FundPonte = FundPonte;
   if (typeof module !== "undefined" && module.exports) module.exports = FundPonte;

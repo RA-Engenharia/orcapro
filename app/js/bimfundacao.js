@@ -70,7 +70,10 @@
     baldrame: { rotulo: "Baldrame (viga de fundação)", ifc: "IFCFOOTING", pre: "FOOTING_BEAM" },
     /* SAPATA CORRIDA (27/12/2026): a faixa de concreto sob a parede; geometria e conta iguais às do baldrame, nome e classe próprios */
     corrida: { rotulo: "Sapata corrida", ifc: "IFCFOOTING", pre: "STRIP_FOOTING" },
-    radier: { rotulo: "Radier", ifc: "IFCSLAB", pre: "BASESLAB" }
+    radier: { rotulo: "Radier", ifc: "IFCSLAB", pre: "BASESLAB" },
+    /* TUBULÃO (28/12/2026): fuste + base alargada (rodapé de 20 cm e tronco). diametro = fuste; comprimentoEstaca =
+       profundidade; largura × comprimento = base (largura ≥ comprimento na falsa elipse); alturaBase = H da base */
+    tubulao: { rotulo: "Tubulão", ifc: "IFCPILE", pre: "BORED" }
   };
   /* LASTRO_PADRAO: ABNT NBR 6122 (fundação rasa sobre lastro de concreto
      magro de no mínimo 5 cm). */
@@ -127,6 +130,13 @@
 
   /* ============================================================ CALCULAR */
   function linear(T) { return T === "baldrame" || T === "corrida"; }
+  var RODAPE_TUBULAO = 0.2;
+  /* base em planta (círculo de diâmetro D + trecho reto x), na mesma ordem de pontos do anel do fuste */
+  function anel(D, x, n) {
+    var out = [], i;
+    for (i = 0; i < n; i++) { var a = 2 * Math.PI * (i + 0.5) / n, c = Math.cos(a), s = Math.sin(a); out.push([D / 2 * c + (c >= 0 ? x / 2 : -x / 2), D / 2 * s]); }
+    return out;
+  }
   function calcular(fonte, niveis) {
     var f = clone(fonte), avisos = [], T = TIPOS[f.tipoFundacao] ? f.tipoFundacao : null;
     f.tipo = "fundacao";
@@ -136,7 +146,7 @@
     if (f.nivelId != null && temChave(M, String(f.nivelId))) elev = M[String(f.nivelId)];
     else { elev = num(f.base, 0); if (f.nivelId != null && arr(niveis).length) avisos.push("O nível da fundação não existe mais na obra: ficou na cota em que nasceu."); }
     var yTopo = elev + num(f.deslocTopo, 0), yTer = elev + num(f.terreno, 0);
-    var folga = Math.max(0, num(f.folga, 0)), eL = T === "estaca" ? 0 : Math.max(0, num(f.lastro, LASTRO_PADRAO));
+    var folga = Math.max(0, num(f.folga, 0)), eL = T === "estaca" || T === "tubulao" ? 0 : Math.max(0, num(f.lastro, LASTRO_PADRAO));
     f.elevNivel = r6(elev); f.cotaTopo = r6(yTopo); f.cotaTerreno = r6(yTer); f.folgaEf = folga; f.lastroEf = eL;
     var g = Number(num(f.giro, 0)) * Math.PI / 180, cu = Math.cos(g), su = Math.sin(g);
     var cx = num(f.x, 0), cz = num(f.z, 0);
@@ -151,7 +161,16 @@
       planta = [W(-b / 2, -l / 2), W(b / 2, -l / 2), W(b / 2, l / 2), W(-b / 2, l / 2)];
       return true;
     }
-    if (T === "sapata") {
+    if (T === "sapata" && arr(f.contorno).length >= 3) {
+      /* sapata de PLANTA LIVRE (a associada trapezoidal do cálculo): contorno no lugar de B × L, topo plano */
+      var As = dep("BimArq", "./bimarq.js"), vs = As ? As.validarPoligono(f.contorno) : { ok: true, pts: arr(f.contorno).map(pt) };
+      if (!vs.ok) { avisos.push("Sapata: " + (vs.motivo || "contorno inválido.")); return fim(f, avisos); }
+      if (!(H > 0)) { avisos.push("Sapata: informe a altura."); return fim(f, avisos); }
+      planta = vs.pts.map(function (q) { return [q[0], q[1]]; });
+      areaBase = Math.abs(areaSinal(planta)); per = perimetro(planta);
+      yFundo = yTopo - H; vol = areaBase * H; forma = per * H; volAbaixo = areaBase * sobreposicao(yFundo, yTopo, -Infinity, yTer);
+      f.chanfrada = false; f.rotuloTipo = "Sapata trapezoidal";
+    } else if (T === "sapata") {
       if (!(B >= LIM.dim[0] && L >= LIM.dim[0] && H >= LIM.altura[0])) { avisos.push("Sapata: informe largura, comprimento e altura."); return fim(f, avisos); }
       var h0 = num(f.alturaBase, H), bt = num(f.larguraTopo, B), lt = num(f.comprimentoTopo, L);
       if (h0 < H - 1e-9 && (bt < B - 1e-9 || lt < L - 1e-9)) {
@@ -188,6 +207,16 @@
       yFundo = yTopo - c2; vol = Math.PI * d2 * d2 / 4 * c2; areaBase = Math.PI * d2 * d2 / 4; per = Math.PI * d2; comp = c2;
       f.diametroEf = d2; f.comprimentoEstacaEf = c2; f.comprimentoEstacas = c2; f.volumeEstacas = vol; f.nEstacasEf = 1;
       planta = null;
+    } else if (T === "tubulao") {
+      var df = num(f.diametro, 0), Lt = num(f.comprimentoEstaca, 0), Hb = num(f.alturaBase, 0), Db = Hb > 0 ? num(f.comprimento, df) : df, xt = Hb > 0 ? Math.max(0, num(f.largura, Db) - Db) : 0;
+      if (!(df > 0 && Lt > 0 && Db >= df - 1e-9 && Hb < Lt)) { avisos.push("Tubulão: informe o fuste, a profundidade e a base (maior que o fuste, mais baixa que a profundidade)."); return fim(f, avisos); }
+      var Ab = Math.PI * Db * Db / 4 + Db * xt, Af = Math.PI * df * df / 4, Hc = Math.max(0, Hb - RODAPE_TUBULAO), rod = Hb - Hc;
+      yFundo = yTopo - Lt; vol = Hb > 0 ? Ab * rod + Hc / 3 * (Ab + Af + Math.sqrt(Ab * Af)) + Af * (Lt - Hb) : Af * Lt;
+      areaBase = Hb > 0 ? Ab : Af; per = Math.PI * Db + 2 * xt; comp = Lt;
+      var noMundo = function (q) { var p = W(q[0], q[1]); return { x: r6(p[0]), z: r6(p[1]) }; };
+      f.diametroEf = df; f.comprimentoEstacaEf = Lt; f.alturaBaseEf = Hb; f.baseDiametroEf = Db; f.baseTrechoEf = xt; f.rodapeEf = rod;
+      f.aneisTubulao = { base: anel(Db, xt, 32).map(noMundo), fuste: anel(df, 0, 32).map(noMundo) };
+      planta = anel(Db, xt, 32).map(function (q) { return W(q[0], q[1]); });
     } else if (linear(T)) {
       var nT = T === "corrida" ? "Sapata corrida" : "Baldrame", p0 = [cx, cz], p1 = [num(f.x1, NaN), num(f.z1, NaN)];
       if (!fin(p1[0]) || !fin(p1[1])) { avisos.push(nT + ": informe o ponto final."); return fim(f, avisos); }
@@ -217,15 +246,21 @@
     var lastroAbaixo = aL * sobreposicao(yL, yFundo, -Infinity, yTer);
     /* escavação: a planta + a folga, do terreno ao fundo do lastro (a estaca não escava) */
     var prof = T === "estaca" ? 0 : Math.max(0, yTer - yL), aEsc = 0;
-    if (T !== "estaca" && planta) {
-      if (T === "radier") { var Q = deslocar(planta, folga); aEsc = Q ? Math.abs(areaSinal(Q)) : areaBase + per * folga; }
+    if (T === "tubulao") {
+      /* escavação manual no próprio formato do concreto, mais o trecho do fuste acima do topo (volta como reaterro) */
+      var acima = Math.PI * Math.pow(f.diametroEf, 2) / 4 * Math.max(0, yTer - yTopo);
+      f.profundidadeEscavacao = prof; f.areaEscavacao = areaBase; f.escavacao = vol + acima; f.reaterro = acima;
+    } else if (T !== "estaca" && planta) {
+      if (T === "radier" || (T === "sapata" && arr(f.contorno).length >= 3)) { var Q = deslocar(planta, folga); aEsc = Q ? Math.abs(areaSinal(Q)) : areaBase + per * folga; }
       else if (linear(T)) aEsc = (B + 2 * folga) * (comp + 2 * folga);
       else aEsc = (B + 2 * folga) * (L + 2 * folga);
     }
-    f.profundidadeEscavacao = prof; f.areaEscavacao = aEsc;
-    f.escavacao = aEsc * prof;
-    f.reaterro = Math.max(0, f.escavacao - volAbaixo - lastroAbaixo);
-    if (f.escavacao > 0 && volAbaixo + lastroAbaixo > f.escavacao + 1e-9) avisos.push("A peça passa da escavação (confira a folga e a cota do terreno).");
+    if (T !== "tubulao") {
+      f.profundidadeEscavacao = prof; f.areaEscavacao = aEsc;
+      f.escavacao = aEsc * prof;
+      f.reaterro = Math.max(0, f.escavacao - volAbaixo - lastroAbaixo);
+    }
+    if (T !== "tubulao" && f.escavacao > 0 && volAbaixo + lastroAbaixo > f.escavacao + 1e-9) avisos.push("A peça passa da escavação (confira a folga e a cota do terreno).");
     if (!(prof > 0) && T !== "estaca") f.semEscavacao = true;
     /* aço pela taxa (kg/m³): sem taxa, pendente */
     var tx = num(f.taxaAco, NaN), txE = num(f.taxaAcoEstaca, NaN);
@@ -347,7 +382,7 @@
       m.un = 1; m.volume = R(num(el.volume, 0)); m.areaForma = R(num(el.areaForma, 0)); m.area = R(num(el.areaBase, 0)); m.areaBruta = m.area;
       m.comprimento = R(num(el.tipoFundacao === "radier" ? el.perimetro : el.comprimentoPeca, 0));
       m.escavacao = R(num(el.escavacao, 0)); m.reaterro = R(num(el.reaterro, 0));
-      if (el.tipoFundacao !== "estaca") { m.lastro = R(num(el.lastroVolume, 0)); m.lastroArea = R(num(el.lastroArea, 0)); }
+      if (el.tipoFundacao !== "estaca" && el.tipoFundacao !== "tubulao") { m.lastro = R(num(el.lastroVolume, 0)); m.lastroArea = R(num(el.lastroArea, 0)); }
       if (el.aco != null) m.aco = R(num(el.aco, 0));
       if (el.tipoFundacao === "bloco") { m.estacas = R(num(el.comprimentoEstacas, 0)); m.volumeEstacas = R(num(el.volumeEstacas, 0)); if (el.acoEstacas != null) m.acoEstacas = R(num(el.acoEstacas, 0)); }
       return m;

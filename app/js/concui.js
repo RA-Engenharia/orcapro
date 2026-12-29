@@ -547,9 +547,15 @@
   function pacoteC8() {
     var M = global.ConcMemorial;
     if (!M || !ULTIMO_CALC) return null;
-    if (PAC_C8.calc !== ULTIMO_CALC) { PAC_C8.calc = ULTIMO_CALC; PAC_C8.pac = M.pacoteDe(ULTIMO_CALC); }
+    if (PAC_C8.calc !== ULTIMO_CALC) {
+      PAC_C8.calc = ULTIMO_CALC; PAC_C8.pac = M.pacoteDe(ULTIMO_CALC);
+      var ig = arr(PAC_C8.pac && PAC_C8.pac.ferros && PAC_C8.pac.ferros.ignorados);
+      if (ig.length) status("Ferros escolhidos NÃO aplicados (voltou o automático): " + ig.map(function (q) { return q.rotulo + " — " + q.motivo; }).join("; ") + ".");
+    }
     return PAC_C8.pac;
   }
+  /* a pessoa gravou (ou tirou) ferros: o que estava guardado deste cálculo é refeito */
+  function ferrosMudaram() { PAC_C8 = { calc: null, pac: null }; ACO_MEMO = null; }
   function modeloMudouC8(pac) { var KC = global.ConcCalcular, atual = KC && KC.assinaturaDe ? KC.assinaturaDe(estado()) : null; return !!(pac && pac.assinaturaModelo && atual && pac.assinaturaModelo !== atual); }
   function opcoesC8() {
     var cx = ctxCarimbo(), em = cx.empresa || {}, ob = cx.obra || {}, o = { empresa: em.nome ? em : "", responsavel: txt(em.responsavel), registro: txt(em.crea), tituloProfissional: txt(em.titulo), obra: txt(ob.nome), proprietario: txt(ob.clienteNome), contratante: txt(ob.clienteNome), local: txt(ob.local || ob.endereco), logo: cx.logo || null, revisao: "R00" };
@@ -575,6 +581,8 @@
     if (trancou(T)) return null;
     var P = global.ConcPranchas, pac = pacoteC8();
     if (!P) { status("O gerador das pranchas não carregou."); return null; }
+    var fora = arr(pac && pac.ferros && pac.ferros.ignorados);
+    if (fora.length) status("Atenção: ferros escolhidos não aplicados em " + fora.length + " peça(s).");
     if (!pac) { status("Rode o Calcular antes: as pranchas saem do último cálculo."); janela(T, "<p>As pranchas da estrutura saem do resultado do <b>Calcular</b>. Rode o Calcular estrutura e gere as pranchas em seguida.</p>"); return null; }
     if (modeloMudouC8(pac)) { status("O modelo mudou depois do Calcular: recalcule antes das pranchas."); janela(T, "<p><b>O modelo mudou depois do último Calcular.</b> As pranchas seriam de um cálculo antigo e por isso não foram geradas. Rode o <b>Calcular</b> de novo.</p>"); return null; }
     status("Gerando as pranchas da estrutura…");
@@ -695,7 +703,7 @@
       reg["conc-criterios"] = function () { criterios(); return true; };
       return true;
     },
-    ocultarArquitetura: ocultarArquitetura, arquiteturaOculta: arquiteturaOculta, calcular: calcular, memorial: memorial, limparCores: limparCores, problemasDoCalculo: problemasDoCalculo, aplicarSugestao: aplicarSugestao, ultimoCalculo: function () { return ULTIMO_CALC; }, avisarTopoAntigo: avisarTopoAntigo, temFerroAntigo: temFerroAntigo, htmlTopo: htmlTopo, acoDaPeca: acoDaPeca,
+    ocultarArquitetura: ocultarArquitetura, arquiteturaOculta: arquiteturaOculta, calcular: calcular, memorial: memorial, limparCores: limparCores, problemasDoCalculo: problemasDoCalculo, aplicarSugestao: aplicarSugestao, ultimoCalculo: function () { return ULTIMO_CALC; }, avisarTopoAntigo: avisarTopoAntigo, temFerroAntigo: temFerroAntigo, htmlTopo: htmlTopo, acoDaPeca: acoDaPeca, ferrosMudaram: ferrosMudaram, modeloMudou: modeloMudouC8,
     sugerir: sugerir, opcoes: opcoes, vistaEstrutura: vistaEstrutura, refazerImagens: refazerImagens, vigiarVista: vigiarVista, registroDaVista: registroDaVista, permitirPilar12: permitirPilar12, definirPilar12: definirPilar12, problemasDosBloqueios: problemasDosBloqueios, aoCorrigirBloqueio: aoCorrigirBloqueio,
     prelancar: prelancar, auditar: auditar, quantitativo: quant, ifc: ifc, criterios: criterios, liberada: liberada,
     detalheArmacaoSvg: detalheArmacaoSvg,

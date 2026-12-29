@@ -25,12 +25,12 @@
     else c += poli([[X(-d.fuste / 2), Y(L)], [X(d.fuste / 2), Y(L)], [X(d.fuste / 2), Y(0)], [X(-d.fuste / 2), Y(0)]], CONC, "#1d2733", 1.4);
     var comp = res.arranque.comp, r = d.fuste / 2 - 8;
     [-r, -r / 3, r / 3, r].forEach(function (x) { c += linha(X(x), Y(L + 40), X(x), Y(L - comp), ACO, 1.4); });
-    for (var y = 5; y < comp; y += 20) c += linha(X(-r - 1), Y(L - y), X(r + 1), Y(L - y), ACO, 0.6);
+    for (var y = 5; y < comp; y += res.arranque.passo || 20) c += linha(X(-r - 1), Y(L - y), X(r + 1), Y(L - y), ACO, 0.6);
     c += cotaH(X(-d.fuste / 2), X(d.fuste / 2), Y(Math.max(d.H + 20, (L - comp + d.H) / 2)), "Ø" + fmt(d.fuste));
     c += cotaH(X(-A / 2), X(A / 2), fundo + 20, (d.x > 0 ? "A + B = " : "Ø base = ") + fmt(A));
     c += cotaV(topo, fundo, 40, "L = " + fmt(d.L, 2) + " m");
     if (d.H > 0) c += cotaV(Y(d.H), fundo, X(A / 2) + 26, "H = " + fmt(d.H)) + texto(X(A / 2) + 34, Y(d.rodape / 2) + 4, "rodapé " + fmt(d.rodape), ' text-anchor="start"');
-    c += texto(cx, fundo + 40, "CORTE — arranque " + res.arranque.n + " Ø" + fmt(res.arranque.phi, res.arranque.phi % 1 ? 1 : 0) + " com " + fmt(comp) + " cm; fuste sem armadura abaixo");
+    c += texto(cx, fundo + 40, "CORTE — arranque " + res.arranque.n + " Ø" + fmt(res.arranque.phi, res.arranque.phi % 1 ? 1 : 0) + " com " + fmt(comp) + (res.arranque.armado ? " cm (todo o fuste)" : " cm; fuste sem armadura abaixo"));
     return svg(W, fundo + 50, c, "Corte do tubulão");
   }
 
@@ -46,7 +46,26 @@
     return svg(W, cy + B / 2 * k + 48, c, "Planta da base do tubulão");
   }
 
-  function figuras(res) { return [{ titulo: "Corte", svg: corte(res) }, { titulo: "Planta da base", svg: planta(res) }]; }
+  /* diagramas ao longo do fuste (z para baixo): momento e, com kh, a pressão no solo */
+  function diagramas(res) {
+    var m = res.momento, L = res.dims.L, W = 520, H = 330, topo = 40, alt = 250, pts = m.curva;
+    function grafico(x0, larg, campo, cor, titulo, un) {
+      var mx = 0; pts.forEach(function (p) { mx = Math.max(mx, Math.abs(p[campo])); });
+      var eixo = x0 + (campo === "p" ? larg / 2 : 20), k = mx > 0 ? (campo === "p" ? larg / 2 - 10 : larg - 40) / mx : 0;
+      var cp = [[eixo, topo]].concat(pts.map(function (p) { return [eixo + p[campo] * k, topo + p.z / L * alt]; }), [[eixo, topo + alt]]);
+      return poli(cp, "rgba(192,57,43,0.12)", cor, 1.4) + linha(eixo, topo, eixo, topo + alt, "#1d2733", 1) + texto(x0 + larg / 2, 20, titulo) + texto(x0 + larg / 2, topo + alt + 18, "máx. " + fmt(mx, 1) + " " + un);
+    }
+    var c = grafico(40, m.comSolo ? 210 : 430, "M", ACO, "Momento no fuste", "kN·m");
+    if (m.comSolo) c += grafico(280, 210, "p", "#2c6e9b", "Pressão lateral no solo", "kPa");
+    c += texto(14, topo + 4, "0", ' text-anchor="start"') + texto(14, topo + alt, fmt(L, 1) + " m", ' text-anchor="start"');
+    return svg(W, H, c, "Diagramas do fuste");
+  }
+
+  function figuras(res) {
+    var f = [{ titulo: "Corte", svg: corte(res) }, { titulo: "Planta da base", svg: planta(res) }];
+    if (res.momento) f.push({ titulo: "Momento e pressão no fuste", svg: diagramas(res) });
+    return f;
+  }
 
   var FundTubulaoDesenho = { figuras: figuras, corte: corte, planta: planta };
   global.FundTubulaoDesenho = FundTubulaoDesenho;

@@ -479,9 +479,29 @@
    *       Mpos, MnegEsq, MnegDir (ELU, valores absolutos), Vesq, Vdir, Vmeio (ELU, valores absolutos),
    *       MqpVao (QP, kN·m), MfreqVao (frequente, kN·m), aQP (m, flecha elástica bruta da análise) ou caso:{tipo,p (kN/m)},
    *       apoios:{ esq:{tipo:"extremo"|"intermediario", larg (m)}, dir:{...} }, limiteFlecha, t, t0 } */
+  /* ---------------------------------------------------------------- ferros escolhidos pela pessoa (28/12/2026) */
+  /* opc.fixo = { positivo: {n, phi}, negEsq: {n, phi}, negDir: {n, phi}, porta: {n, phi}, estribo: {phi, s}, pele: {n (por face), phi} }: o que não vier fica automático.
+   * ⚠ o motor NÃO troca o que foi fixado para "fazer passar": calcula com os ferros da pessoa e a verificação diz se atende. */
+  function lerFixo(f) {
+    var out = {}, lista = cv("bitolasMm", []).concat(cv("estriboBitolasMm", [5, 6.3, 8, 10])), erro = null;
+    /* φ 5 é fio CA-60 de estribo e pele: barra de flexão ou porta-estribo de 5 mm entrava na conta como se fosse CA-50 */
+    function bit(k, phi) { if (lista.indexOf(phi) < 0 || (phi < 6 && k !== "estribo" && k !== "pele")) erro = erro || (phi ? "bitola de " + fmt(phi, 1) + " mm não existe ou não serve aqui (" + k + ")" : "escolha também a bitola (" + k + ")"); return phi; }
+    ["positivo", "negEsq", "negDir", "porta"].forEach(function (k) { var x = f && f[k]; if (!x) return; var n = Math.round(num(x.n, 0)); if (!(n >= 2)) { erro = erro || "são pelo menos 2 barras (" + k + ")"; return; } out[k] = { n: n, phi: bit(k, num(x.phi, 0)) }; });
+    if (f && f.estribo) { var sE = num(f.estribo.s, 0); if (!(sE >= 5)) erro = erro || "espaçamento de estribo menor que 5 cm"; out.estribo = { phi: bit("estribo", num(f.estribo.phi, 0)), s: sE };
+      /* nas pontas (junto dos apoios) o cortante é maior: pode ser outro espaçamento; sem ele, vale o mesmo no vão todo */
+      var sP = num(f.estribo.sPontas, 0); if (sP) { if (!(sP >= 5)) erro = erro || "espaçamento de estribo nas pontas menor que 5 cm"; out.estribo.sPontas = sP; } }
+    if (f && f.pele) { var nP = Math.round(num(f.pele.n, -1)); if (!(nP >= 0)) erro = erro || "número de barras de pele inválido"; out.pele = { n: nP, phi: nP ? bit("pele", num(f.pele.phi, 0)) : 0 }; }
+    return { fixo: out, erro: erro, tem: Object.keys(out).length > 0 };
+  }
+
   function dimensionarTramo(e, opc) {
     opc = opc || {};
-    var out = { id: e.id, ok: true, avisos: [], pendencias: [], passos: [], verificacoes: [] };
+    var lf = lerFixo(opc.fixo), fixo = lf.fixo;
+    if (lf.erro) return { id: e.id, ok: false, motivo: "Ferro informado: " + lf.erro + ".", avisos: [], pendencias: [], passos: [], verificacoes: [] };
+    var eOriginal = e;
+    if (fixo.estribo) { var e1 = {}, ke; for (ke in e) e1[ke] = e[ke]; e1.phiEstribo = fixo.estribo.phi; e1.estriboAco = fixo.estribo.phi <= 5 ? "CA60" : "CA50"; e = e1; }
+    var out = { id: e.id, ok: true, avisos: [], pendencias: [], passos: [], verificacoes: [], e: eOriginal };
+    if (lf.tem) out.fixo = fixo;
     var mat = material(e.fck, e.fyk, opc);
     if (!mat.ok) { out.ok = false; out.motivo = mat.motivo; return out; }
     var bw = e.bw * 100, h = e.h * 100, L = e.L * 100, bf = num(e.bf, 0) * 100, hf = num(e.hf, 0) * 100, dmax = num(e.dmaxMm, cv("dmaxAgregadoMm", 19));
@@ -495,8 +515,10 @@
     /* --- flexão: positivo traciona a base (mesa comprimida, se houver); negativo traciona o topo (mesa tracionada, seção retangular bw) */
     function trecho(nome, M, positivo, phiTmm) {                 /* M em kN·cm; devolve armadura, barras, d real */
       var r = { nome: nome, positivo: positivo, Md: M, passos: [] };
+      var fx = fixo[nome === "Positivo (vão)" ? "positivo" : (nome === "Negativo (apoio esquerdo)" ? "negEsq" : "negDir")];
       var optBar = positivo && opc.phiMaxPos ? { phiMax: opc.phiMaxPos, phiMin: 10 } : {};   /* só o vão: a bitola menor de reserva (ancoragem no apoio) não mexe no negativo */
-      if (!(M > 1e-9)) { r.semMomento = true; r.AsReq = 0; r.AsCalc = 0; r.AsMin = 0; return r; }
+      if (!(M > 1e-9)) { if (fx && !opc.fixoEmTodos) out.avisos.push(nome + ": não há momento aí neste cálculo, e as barras escolhidas não entram no desenho.");
+        r.semMomento = true; r.AsReq = 0; r.AsCalc = 0; r.AsMin = 0; return r; }
       var d = h - (cob + phiTmm / 10 + 1.0), dl = cob + phiTmm / 10 + 1.0, it, fl, mn, bar, barL = null;
       /* barras de cima trocadas para ancorar no apoio (ver o fim do tramo): n e φ fixos, a flexão confere */
       var lim = opc.negLim && opc.negLim[nome === "Negativo (apoio esquerdo)" ? "negEsq" : (nome === "Negativo (apoio direito)" ? "negDir" : "")];
@@ -505,7 +527,8 @@
         fl = flexao(s, M, mat); if (!fl.ok) { r.erro = fl.motivo; r.passos = fl.passos; return r; }
         mn = asMin({ bw: bw, h: h, d: d, dl: dl, bf: bf, hf: hf }, mat, { mesaComprimida: positivo && T });
         var AsReq = Math.max(fl.As, mn.As);
-        bar = lim ? escolherBarras((lim.n - 0.5) * areaBarra(lim.phi), bw, cob, phiTmm, dmax, { phiMin: lim.phi, phiMax: lim.phi, nMin: 2 }) : escolherBarras(AsReq, bw, cob, phiTmm, dmax, optBar);
+        /* a pessoa fixou: as MESMAS n barras de φ, em quantas camadas couberem */
+        bar = fx ? escolherBarras((fx.n - 0.5) * areaBarra(fx.phi), bw, cob, phiTmm, dmax, { phiMin: fx.phi, phiMax: fx.phi, nMin: 2 }) : lim ? escolherBarras((lim.n - 0.5) * areaBarra(lim.phi), bw, cob, phiTmm, dmax, { phiMin: lim.phi, phiMax: lim.phi, nMin: 2 }) : escolherBarras(AsReq, bw, cob, phiTmm, dmax, optBar);
         if (!bar.ok) { r.erro = bar.motivo; r.passos = fl.passos; return r; }
         var dNovo = h - bar.acg, dlNovo = dl;
         if (fl.dupla) {
@@ -521,15 +544,18 @@
       var sF = { bw: bw, h: h, d: d, dl: dl, bf: positivo && T ? bf : 0, hf: positivo && T ? hf : 0 };
       fl = flexao(sF, M, mat); mn = asMin({ bw: bw, h: h, d: d, dl: dl, bf: bf, hf: hf }, mat, { mesaComprimida: positivo && T });
       var AsReqF = Math.max(fl.As, mn.As);
-      if (!lim && bar.AsEf + 1e-9 < AsReqF) { bar = escolherBarras(AsReqF * 1.0001, bw, cob, phiTmm, dmax, optBar); d = h - bar.acg; fl = flexao({ bw: bw, h: h, d: d, dl: dl, bf: sF.bf, hf: sF.hf }, M, mat); AsReqF = Math.max(fl.As, mn.As); }
+      if (!fx && !lim && bar.AsEf + 1e-9 < AsReqF) { bar = escolherBarras(AsReqF * 1.0001, bw, cob, phiTmm, dmax, optBar); d = h - bar.acg; fl = flexao({ bw: bw, h: h, d: d, dl: dl, bf: sF.bf, hf: sF.hf }, M, mat); AsReqF = Math.max(fl.As, mn.As); }
       var MrdEf = resistente({ bw: bw, h: h, d: d, dl: dl, bf: sF.bf, hf: sF.hf }, bar.AsEf, barL ? barL.AsEf : 0, mat);
       var aMax = asMax(sF, { mesaComprimida: positivo && T }), soma = bar.AsEf + (barL ? barL.AsEf : 0);
       r.flexao = fl; r.asMin = mn; r.AsCalc = fl.As; r.AsMin = mn.As; r.AsReq = AsReqF; r.barras = bar; r.barrasLinha = barL; r.d = d; r.dl = dl; r.passos = fl.passos.concat(mn.passos);
       r.Mrd = MrdEf.Mrd; r.razaoFlexao = M / MrdEf.Mrd; r.razaoArea = AsReqF / bar.AsEf; r.AsMax = aMax.valor; r.somaArmaduras = soma;
       r.passos.push({ id: "fl.barras", nome: "Barras escolhidas", valor: bar.AsEf, unidade: "cm²", formula: bar.texto + "; d real = " + fmt(d, 2) + " cm (acg = " + fmt(bar.acg, 2) + " cm); ah livre ≥ " + fmt(bar.ah, 1) + " cm", item: "NBR 6118 18.3.2.2 e 17.2.4.1" });
       if (barL) r.passos.push({ id: "fl.barrasL", nome: "Barras de compressão escolhidas", valor: barL.AsEf, unidade: "cm²", formula: barL.texto, item: "NBR 6118 18.3.2.2" });
+      r.razaoMax = soma / aMax.valor;
       if (soma > aMax.valor) out.avisos.push(nome + ": As + A's = " + fmt(r2(soma), 2) + " cm² > 4 % Ac = " + fmt(r2(aMax.valor), 2) + " cm² (17.3.5.2.4): aumente a seção.");
       if (fl.avisos) fl.avisos.forEach(function (a) { out.avisos.push(nome + ": " + a); });
+      if (fx && soma > aMax.valor) out.avisos.push(nome + ": as barras escolhidas passam do máximo da norma: use menos aço ou aumente a seção.");
+      if (fx && bar.camadas.length > 2) out.avisos.push(nome + ": " + bar.n + " φ " + fmt(bar.phi, 1) + " precisam de " + bar.camadas.length + " camadas — ruim de armar e de concretar; prefira bitola maior.");
       var yUlt = cob + phiTmm / 10 + bar.phi / 20 + (bar.camadas.length - 1) * (bar.phi / 10 + bar.av);   /* camada mais afastada da face */
       if (yUlt - bar.acg > 0.1 * h + 1e-9) out.avisos.push(nome + ": CG da armadura a mais de 10 % h da barra mais afastada (17.2.4.1): d real pode estar impreciso.");
       return r;
@@ -551,17 +577,19 @@
     /* --- cisalhamento por zona: apoio esq., meio, apoio dir. */
     var dCis = Math.min(tr.positivo.d || dRef, tr.negEsq.d || dRef, tr.negDir.d || dRef);
     var zonas = { esq: num(e.Vesq, 0), meio: num(e.Vmeio, 0), dir: num(e.Vdir, 0) }, cis = {}, phiEst = phiT, volta = 0;
-    function cisZona(V) {
+    function sZona(k) { return k !== "meio" && fixo.estribo.sPontas ? fixo.estribo.sPontas : fixo.estribo.s; }
+    function cisZona(V, k) {
       var c = cisalhamento({ bw: bw, d: dCis }, V, mat, { fywkMPa: e.estriboAco === "CA60" ? 600 : mat.fyk });
       if (!c.ok) return c;
-      var es = escolherEstribo(c.AswS, bw, c.smax, { aco: e.estriboAco || "CA50", phiMin: phiEst });
+      var fe = fixo.estribo, np = cv("estriboPernas", 2);
+      var es = fe ? { ok: true, phi: fe.phi, s: sZona(k), pernas: np, AswSEf: np * areaBarra(fe.phi) * 100 / sZona(k), aco: e.estriboAco } : escolherEstribo(c.AswS, bw, c.smax, { aco: e.estriboAco || "CA50", phiMin: phiEst });
       c.estribo = es; return c;
     }
-    ["esq", "meio", "dir"].forEach(function (k) { cis[k] = cisZona(zonas[k]); if (!cis[k].ok) { out.ok = false; out.motivo = "Cortante (" + k + "): " + (cis[k].motivo || (cis[k].estribo && cis[k].estribo.motivo)); } else if (!cis[k].estribo.ok) { out.ok = false; out.motivo = "Estribo (" + k + "): " + cis[k].estribo.motivo; } });
+    ["esq", "meio", "dir"].forEach(function (k) { cis[k] = cisZona(zonas[k], k); if (!cis[k].ok) { out.ok = false; out.motivo = "Cortante (" + k + "): " + (cis[k].motivo || (cis[k].estribo && cis[k].estribo.motivo)); } else if (!cis[k].estribo.ok) { out.ok = false; out.motivo = "Estribo (" + k + "): " + cis[k].estribo.motivo; } });
     if (!out.ok) { out.cisalhamento = cis; return out; }
     var maior = Math.max(cis.esq.estribo.phi, cis.meio.estribo.phi, cis.dir.estribo.phi);
     if (maior > phiT + 1e-9 && !opc._refeito) {                  /* estribo mais grosso que o previsto: o d real muda — refaz com o φ do estribo */
-      var e2 = JSON.parse(JSON.stringify(e)); e2.phiEstribo = maior; var o2 = dimensionarTramo(e2, { _refeito: true, agregado: opc.agregado, phiMaxPos: opc.phiMaxPos, _semReserva: opc._semReserva, negLim: opc.negLim, _semReservaNeg: opc._semReservaNeg }); o2.avisos.unshift("Refeito com estribo φ " + fmt(maior, 1) + " mm (o previsto era " + fmt(phiT, 1) + " mm)."); return o2;
+      var e2 = JSON.parse(JSON.stringify(e)); e2.phiEstribo = maior; var o2 = dimensionarTramo(e2, { _refeito: true, agregado: opc.agregado, phiMaxPos: opc.phiMaxPos, _semReserva: opc._semReserva, negLim: opc.negLim, _semReservaNeg: opc._semReservaNeg, fixo: opc.fixo, fixoEmTodos: opc.fixoEmTodos }); o2.avisos.unshift("Refeito com estribo φ " + fmt(maior, 1) + " mm (o previsto era " + fmt(phiT, 1) + " mm)."); return o2;
     }
     out.cisalhamento = cis;
 
@@ -604,7 +632,8 @@
                 if (achou) { info.ancoragemReduzida = { nBarras: nb, de: nBar }; out.avisos.push("Apoio " + lado + ": ancoragem fechada levando " + nb + " das " + pos.barras.n + " barras do vão ao apoio (As,ef " + fmt(r2(AsE2), 2) + " cm²; 18.3.2.4.1 e 9.4.2.5)."); }
               }
             }
-            if (!info.comGancho || info.comGancho.cabe === false) out.avisos.push("Apoio " + lado + ": ancoragem com gancho (" + fmt(r2(lbx2.valor), 1) + " cm) não cabe no apoio (" + fmt(r2(disp), 1) + " cm): alargue o apoio (pilar com o lado maior ao longo da viga) ou reduza o diâmetro — NÃO ATENDE.");
+            /* sem comGancho = já fechou levando mais barras ao apoio: não é falha */
+            if (info.comGancho && info.comGancho.cabe === false) out.avisos.push("Apoio " + lado + ": ancoragem com gancho (" + fmt(r2(lbx2.valor), 1) + " cm) não cabe no apoio (" + fmt(r2(disp), 1) + " cm): alargue o apoio (pilar com o lado maior ao longo da viga) ou reduza o diâmetro — NÃO ATENDE.");
           }
         } else { out.semLarguraApoio = true; out.pendencias.push("Apoio " + lado + ": largura do apoio não informada — lb,nec = " + fmt(r2(anc.lbNec), 1) + " cm (trecho reto mínimo " + fmt(r2(lbx.valor), 1) + " cm) não foi comparado ao espaço disponível."); }
       }
@@ -622,10 +651,11 @@
       if (!info.negativa.cabe) topoRuim.push({ lado: lado, k: a[1], t: t, disp: info.negativa.disponivel });
     });
     if (topoRuim.length && !opc._semReservaNeg) {
+      /* ⚠ barra que a pessoa escolheu (fixo) nunca é trocada: fica como ela pediu e a verificação reprova */
       /* ⚠ cada ponta por si: a que tem troca é trocada mesmo que a outra não tenha solução; senão o aviso acusaria também a ponta que se resolve com barra mais fina */
-      var lim = {}, comTroca = topoRuim.filter(function (q) { var c = candidatoTopo(q.t, h, mat, q.disp, bw, cob, phiT, dmax); if (c) lim[q.k] = c; return !!c; });
+      var lim = {}, comTroca = topoRuim.filter(function (q) { var c = fixo[q.k] ? null : candidatoTopo(q.t, h, mat, q.disp, bw, cob, phiT, dmax); if (c) lim[q.k] = c; return !!c; });
       if (comTroca.length) {
-        var oT = dimensionarTramo(e, { agregado: opc.agregado, phiMaxPos: opc.phiMaxPos, _semReserva: opc._semReserva, _refeito: opc._refeito, negLim: lim, _semReservaNeg: true });
+        var oT = dimensionarTramo(eOriginal, { agregado: opc.agregado, phiMaxPos: opc.phiMaxPos, _semReserva: opc._semReserva, _refeito: opc._refeito, negLim: lim, _semReservaNeg: true, fixo: opc.fixo, fixoEmTodos: opc.fixoEmTodos });
         /* só vale a troca que ancora E continua fechando a flexão (mais camadas baixam o d) */
         if (oT.ok && comTroca.every(function (q) { var i = oT.apoios[q.lado]; return i && i.negativa && i.negativa.cabe && oT.trechos[q.k].razaoArea <= 1 + 1e-9 && oT.trechos[q.k].razaoFlexao <= 1 + 1e-9; })) {
           oT.avisos.push("Barras de cima no apoio da ponta trocadas para " + comTroca.map(function (q) { return lim[q.k].n + " φ " + fmt(lim[q.k].phi, 1) + " (apoio " + q.lado + ")"; }).join(" e ") + " para ancorar dentro do apoio.");
@@ -636,12 +666,12 @@
 
     /* ⚠ BITOLA MENOR (15/11/2026): apoio extremo que não fechou nem com mais barras no apoio → refaz o tramo com a bitola do vão uma abaixo (mesma As, mais barras: o ℓb e o raio do gancho
      * diminuem com φ), da maior para a menor; fica a primeira em que o tramo INTEIRO atende. Se nenhuma fechar, devolve o resultado original (reprovado), nunca um verde inventado. */
-    if (!opc._semReserva) {
+    if (!opc._semReserva && !fixo.positivo) {
       var falhaApo = ["esq", "dir"].some(function (k) { var i = out.apoios[k]; return i && i.tipo === "extremo" && i.comGancho && i.comGancho.cabe === false; });
       if (falhaApo && tr.positivo.barras) {
         var cands = cv("bitolasMm", []).filter(function (p) { return p >= 10 && p < tr.positivo.barras.phi - 1e-9; }).sort(function (a, b) { return b - a; }), ci;
         for (ci = 0; ci < cands.length; ci++) {
-          var oR = dimensionarTramo(e, { _semReserva: true, agregado: opc.agregado, phiMaxPos: cands[ci], _refeito: opc._refeito, negLim: opc.negLim, _semReservaNeg: opc._semReservaNeg });
+          var oR = dimensionarTramo(eOriginal, { _semReserva: true, agregado: opc.agregado, phiMaxPos: cands[ci], _refeito: opc._refeito, negLim: opc.negLim, _semReservaNeg: opc._semReservaNeg, fixo: opc.fixo, fixoEmTodos: opc.fixoEmTodos });
           if (oR.ok && oR.atende) { oR.avisos.unshift("Ancoragem no apoio extremo: bitola do vão reduzida para φ " + fmt(cands[ci], 1) + " mm (mais barras, mesma área) — com φ " + fmt(tr.positivo.barras.phi, 1) + " mm o trecho com gancho não cabia no apoio (18.3.2.4.1)."); oR.bitolaReduzidaPara = cands[ci]; return oR; }
         }
       }
@@ -649,6 +679,14 @@
 
     /* --- armadura de pele */
     out.pele = pele(bw, h, dCis, h - ((tr.positivo.barras ? tr.positivo.barras.acg : cob + 2) + (tr.negEsq.barras ? tr.negEsq.barras.acg : cob + 2)));
+
+    var peleExig = null;
+    if (fixo.pele) {
+      var zonaP = h - ((tr.positivo.barras ? tr.positivo.barras.acg : cob + 2) + (tr.negEsq.barras ? tr.negEsq.barras.acg : cob + 2));
+      if (out.pele.necessaria) peleExig = out.pele;
+      out.pele = fixo.pele.n ? { necessaria: true, AsFace: peleExig ? peleExig.AsFace : 0, s: peleExig ? peleExig.s : null, nPorFace: fixo.pele.n, phi: fixo.pele.phi, passos: out.pele.passos, informada: true } : { necessaria: false, passos: out.pele.passos, motivo: "retirada pela pessoa", informada: true };
+      if (out.pele.necessaria && out.pele.s == null) out.pele.s = zonaP / (fixo.pele.n + 1);
+    }
 
     /* --- ELS */
     var pos = tr.positivo, els = {};
@@ -679,11 +717,28 @@
         /* só entra na lista quando reprova (como a ancoragem de baixo): a razão de quem cabe não é "aproveitamento" da viga e mudaria a cor de vigas certas */
         if (!n.cabe) V.push({ nome: "Ancoragem no apoio " + k + ", barras de cima (necessária/disponível)", valor: n.trecho / Math.max(1e-6, n.disponivel) });
         /* na frente da lista: o Calcular mostra o primeiro aviso como motivo */
-        if (!n.cabe) out.avisos.unshift("Apoio " + k + ": as barras de cima (" + n.n + " φ " + fmt(n.phi, 1) + ") precisam de " + fmt(r2(n.trecho), 1) + " cm dentro do apoio, da face, já com gancho, e há só " + fmt(r2(Math.max(0, n.disponivel)), 1) + " cm. Aumente o pilar ao longo da viga para " + Math.ceil(n.trecho + cob - 1e-9) + " cm: mais barras ou barra mais fina (até 4 a mais) também não resolveu — NÃO ATENDE (18.3.2.4-d).");
+        if (!n.cabe) out.avisos.unshift("Apoio " + k + ": as barras de cima (" + n.n + " φ " + fmt(n.phi, 1) + ") precisam de " + fmt(r2(n.trecho), 1) + " cm dentro do apoio, da face, já com gancho, e há só " + fmt(r2(Math.max(0, n.disponivel)), 1) + " cm. Aumente o pilar ao longo da viga para " + Math.ceil(n.trecho + cob - 1e-9) + " cm" + (fixo[k === "esq" ? "negEsq" : "negDir"] ? ", escolha barra mais fina ou volte ao automático" : ": mais barras ou barra mais fina (até 4 a mais) também não resolveu") + " — NÃO ATENDE (18.3.2.4-d).");
       }
     });
     ["positivo", "negEsq", "negDir"].forEach(function (k) { var t = tr[k]; if (!t.semMomento) { V.push({ nome: "Flexão — " + t.nome + " (Md/MRd)", valor: t.razaoFlexao }); V.push({ nome: "Flexão — " + t.nome + " (As,nec/As,ef)", valor: t.razaoArea }); } });
     ["esq", "meio", "dir"].forEach(function (k) { V.push({ nome: "Cortante — " + k + " (VSd/VRd2)", valor: cis[k].Vsd / cis[k].VRd2 }); V.push({ nome: "Estribos — " + k + " (Asw/s nec / ef)", valor: cis[k].AswS / cis[k].estribo.AswSEf }); });
+    /* ⚠ As + A's ≤ 4 % Ac (17.3.5.2.4) entra como verificação quando a pessoa escolheu as barras: só o aviso deixava passar */
+    ["positivo", "negEsq", "negDir"].forEach(function (k) { if (fixo[k] && !tr[k].semMomento) V.push({ nome: "Armadura máxima — " + tr[k].nome + " (As + A's / 4 % Ac)", valor: tr[k].razaoMax }); });
+    if (fixo.estribo) {
+      ["esq", "meio", "dir"].forEach(function (k) { V.push({ nome: "Espaçamento do estribo — " + k + " (s/smáx)", valor: sZona(k) / cis[k].smax }); });
+      V.push({ nome: "Estribo φ ≤ bw/10", valor: fixo.estribo.phi / bw });
+      var menorS = Math.min(sZona("esq"), sZona("meio"));
+      if (menorS < cv("estriboEspMinCm", 7)) out.avisos.push("Estribo c/ " + fmt(menorS, 1) + " cm: apertado demais para concretar; prefira bitola maior.");
+    }
+    if (fixo.porta) {
+      var phiEstUsado = Math.max(cis.esq.estribo.phi, cis.meio.estribo.phi, cis.dir.estribo.phi);
+      V.push({ nome: "Porta-estribo com φ pelo menos igual ao do estribo", valor: phiEstUsado / fixo.porta.phi });
+    }
+    if (peleExig) {
+      var zonaV = h - ((tr.positivo.barras ? tr.positivo.barras.acg : cob + 2) + (tr.negEsq.barras ? tr.negEsq.barras.acg : cob + 2)), temP = fixo.pele.n * (fixo.pele.n ? areaBarra(fixo.pele.phi) : 0);
+      V.push({ nome: "Armadura de pele por face (As,exigida/As,ef)", valor: temP > 0 ? peleExig.AsFace / temP : 99 });
+      if (fixo.pele.n) V.push({ nome: "Armadura de pele (espaçamento/máximo)", valor: zonaV / (fixo.pele.n + 1) / peleExig.s });
+    }
     if (els.flecha && els.flecha.ok) V.push({ nome: "Flecha total (at/limite)", valor: els.flecha.razao });
     if (els.fissuracao && els.fissuracao.ok) V.push({ nome: "Fissuração (wk/limite)", valor: els.fissuracao.razao });
     var mx = 0, qual = ""; V.forEach(function (v) { if (v.valor > mx) { mx = v.valor; qual = v.nome; } });
@@ -693,10 +748,12 @@
     return out;
   }
 
+  /* opc.fixo vale para todos os tramos; um tramo pode ter o seu em t.fixo */
   function dimensionarViga(v, opc) {
     var r = { id: v.id, marca: v.marca, tramos: [], avisos: [], pendencias: [] }, mx = 0;
     arr(v.tramos).forEach(function (t) {
-      var o = dimensionarTramo(t, opc); r.tramos.push(o);
+      var oT = opc; if (t.fixo) { oT = {}; var kf; for (kf in opc || {}) oT[kf] = opc[kf]; oT.fixo = t.fixo; }
+      var o = dimensionarTramo(t, oT); r.tramos.push(o);
       if (!o.ok) { r.ok = false; r.avisos.push("Tramo " + o.id + ": " + o.motivo); } else if (o.aproveitamento > mx) mx = o.aproveitamento;
       (o.avisos || []).forEach(function (a) { r.avisos.push("Tramo " + o.id + ": " + a); });
       (o.pendencias || []).forEach(function (a) { r.pendencias.push("Tramo " + o.id + ": " + a); });

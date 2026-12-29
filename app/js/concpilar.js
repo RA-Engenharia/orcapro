@@ -500,10 +500,18 @@
   /* e = { id, marca, hx, hy (m), fck, fyk?, caa, dmaxMm?, controleRigoroso?, estriboAco?, metodo?, posicao? ("intermediario"|"extremidade"|"canto"),
    *       lex, ley (m: comprimentos equivalentes), phiLongMax?, casos: [ { id, Nd (kN, de cálculo, SEM γn), x: { MA, MB } , y: { MA, MB } (kN·m, com sinal) } ] }
    * MA = momento no topo e MB = na base (ou vice-versa — o motor escolhe o de maior módulo como MA e deduz o sinal de rB). */
+  /* ferros escolhidos pela pessoa (28/12/2026): opc.fixo = { nx, ny (barras ENTRE os cantos em cada face), phi, phiT, s (estribo) }.
+   * ⚠ o motor não troca o que foi fixado: calcula com o arranjo da pessoa e diz se atende (η, taxas, espaçamentos, estribo). */
   function dimensionarPilar(e, opc) {
     opc = opc || {};
+    var fixo = opc.fixo || null, falhas = [];
+    if (fixo) {   /* ⚠ s negativo ou de 1 cm passava em "s ≤ smáx" */
+      var erroF = fixo.phiT && cv("estriboBitolasMm", [5, 6.3, 8, 10]).indexOf(fixo.phiT) < 0 ? "bitola de estribo de " + fmt(fixo.phiT, 1) + " mm não existe" : (fixo.s != null && !(fixo.s >= 5) ? "espaçamento de estribo menor que 5 cm" : null);
+      if (erroF) return { id: e.id, marca: e.marca || "", ok: false, atende: false, motivo: "Ferro informado: " + erroF + ".", aproveitamento: Infinity, passos: [], avisos: [], pendencias: [] };
+    }
+    if (fixo && fixo.phiT) { var eF = {}, kF; for (kF in e) eF[kF] = e[kF]; eF.phiEstribo = fixo.phiT; e = eF; }
     var R = [], avisos = [], pend = [], V = VG(), hx = e.hx * 100, hy = e.hy * 100, Ac = hx * hy, bMin = Math.min(hx, hy);
-    var res = { id: e.id, marca: e.marca || "", rotulo: ROTULO, passos: R, avisos: avisos, pendencias: pend, secao: { hx: hx, hy: hy, Ac: Ac } };
+    var res = { e: e, opcUsada: opc, id: e.id, marca: e.marca || "", rotulo: ROTULO, passos: R, avisos: avisos, pendencias: pend, secao: { hx: hx, hy: hy, Ac: Ac } };
     function fail(msg) { res.ok = false; res.atende = false; res.motivo = msg; res.aproveitamento = Infinity; return res; }
     var mat = material(e.fck, e.fyk, { agregado: e.agregado }); if (!mat.ok) return fail(mat.motivo);
     if (Math.max(hx, hy) > cv("pilarParedeRazao", 5) * bMin + 1e-9) return fail("maior dimensão > 5 × a menor: pilar-parede (18.5) — fora do motor");
@@ -645,8 +653,16 @@
 
     /* 4) escolha do arranjo no perímetro */
     var dmax = num(e.dmaxMm, cv("dmaxAgregadoMm", 19)), escolhido = null, etaEscolhido = 0, tentativas = 0, nOblMax = 0, cands;
-    if (isFinite(AsLB)) {
-      cands = candidatosArranjo(hx, hy, cobCm, phiTmm, dmax, lim.AsMin, lim.AsMax, AsLB, opc);
+    var arranjoFixo = null;
+    if (fixo && fixo.phi) {
+      var nx = Math.round(num(fixo.nx, -1)), ny = Math.round(num(fixo.ny, -1)), dlF = cobCm + phiTmm / 10 + fixo.phi / 20, elF = espLivre(fixo.phi, dmax);
+      if (cv("bitolasMm", []).indexOf(fixo.phi) < 0 || !(nx >= 0 && ny >= 0 && nx <= 10 && ny <= 10)) return fail("ferros informados inválidos: confira a bitola e o número de barras por face");
+      var pxF = (hx - 2 * dlF) / (nx + 1), pyF = (hy - 2 * dlF) / (ny + 1), nF = 4 + 2 * nx + 2 * ny;
+      if (!(pxF - fixo.phi / 10 > 0 && pyF - fixo.phi / 10 > 0)) return fail("as barras informadas não cabem na seção " + fmt(hx, 0) + " × " + fmt(hy, 0) + " cm");
+      arranjoFixo = { phi: fixo.phi, nx: nx, ny: ny, n: nF, AsEf: nF * areaBarra(fixo.phi), dl: dlF, el: elF, px: pxF, py: pyF };
+    }
+    if (isFinite(AsLB) || arranjoFixo) {
+      cands = arranjoFixo ? [arranjoFixo] : candidatosArranjo(hx, hy, cobCm, phiTmm, dmax, lim.AsMin, lim.AsMax, AsLB, opc);
       /* menor As,ef que passa; depois, até +15 % de As,ef, o arranjo com MENOS barras (pilar com 14φ10 não se executa: decisão do produto) */
       for (var ci = 0; ci < cands.length; ci++) {
         var cd = cands[ci]; if (escolhido && cd.AsEf > 1.15 * escolhido.AsEf + 1e-9) break;
@@ -655,7 +671,7 @@
         tentativas++;
         if (temAcopl) {
           nTentAcopl++; var rc = recalcAcoplado(bars);
-          if (!rc.ok) { nInst++; motivoInst = motivoInst || rc.motivo; continue; }   /* instável (sem equilíbrio no diagrama M-N-1/r): este arranjo não serve — um maior (mais rígido) pode servir */
+          if (!rc.ok) { nInst++; motivoInst = motivoInst || rc.motivo; if (!arranjoFixo) continue; etaDe(secG, bars, 1, 0, 0, mat, opc); etaEscolhido = Infinity; escolhido = cd; continue; }   /* instável (sem equilíbrio no diagrama M-N-1/r): este arranjo não serve — um maior (mais rígido) pode servir */
           remontarChecks();
         }
         MEMO = {};   /* a armadura é a mesma para todas as verificações deste arranjo: os pontos do contorno (θ = 0, 90° e a grade) se repetem entre elas */
@@ -663,10 +679,10 @@
           for (var k = 0; k < checks.length; k++) {
             var ch = checks[k], et = etaDe(secG, bars, ch.Nd, ch.Mdx, ch.Mdy, mat, opc);
             if (et > eta) { eta = et; pior = ch; }
-            if (eta > 1 + 1e-9) break;
+            if (eta > 1 + 1e-9 && !arranjoFixo) break;
           }
         } finally { MEMO = null; }
-        if (eta <= 1 + 1e-9) { escolhido = cd; etaEscolhido = eta; escolhido.pior = pior; }
+        if (eta <= 1 + 1e-9 || arranjoFixo) { escolhido = cd; etaEscolhido = eta; escolhido.pior = pior; }
       }
     }
     res.tentativas = tentativas;
@@ -689,8 +705,25 @@
     passo(R, "AsCalc", "Armadura calculada com o arranjo escolhido (barras no perímetro)", AsCalcArr, "cm²", "bisseção em As até η = 1 em todas as verificações", "NBR 6118 17.2.2, 17.2.5");
     passo(R, "AsEf", "Armadura efetiva", escolhido.AsEf, "cm²", escolhido.n + " φ " + fmt(escolhido.phi, 1), "NBR 6118 18.4.2");
     var est = estribos(escolhido.phi, bMin, e.estriboAco || "CA50");
+    if (arranjoFixo) {
+      var falha = function (nome, valor) { falhas.push({ nome: nome, valor: valor }); if (valor > 1 + 1e-9) avisos.push("NÃO ATENDE: " + nome + " = " + fmt(r2(valor), 2) + " (> 1)."); };
+      falha("Armadura mínima (As,mín/As,ef)", lim.AsMin / escolhido.AsEf);
+      falha("Armadura máxima (As,ef/As,máx)", escolhido.AsEf / lim.AsMax);
+      falha("Espaço livre entre barras (mínimo/livre)", escolhido.el / Math.max(1e-6, Math.min(escolhido.px, escolhido.py) - escolhido.phi / 10));
+      falha("Distância entre barras (eixos/máximo)", Math.max(escolhido.px, escolhido.py) / Math.min(cv("pilarEspMaxEixosFracao", 2) * bMin, cv("pilarEspMaxEixosMm", 400) / 10));
+      falha("Bitola mínima da barra longitudinal", cv("pilarPhiMinMm", 10) / escolhido.phi);
+      falha("Bitola máxima (φ ≤ b/8)", escolhido.phi / (cv("pilarPhiMaxFracaoB", 0.125) * bMin * 10));
+    }
     if (!est.ok) { avisos.push("Estribos: " + est.motivo); }
     else passo(R, "estribo", "Estribos", est.s, "cm", "φt = " + fmt(est.phiT, 1) + " mm ≥ máx(5; φ/4); s ≤ mín(20 cm; " + fmt(bMin, 1) + " cm; 12φ = " + fmt(12 * escolhido.phi / 10, 1) + " cm)", "NBR 6118 18.4.3");
+    if (fixo && (fixo.phiT || fixo.s)) {
+      var phiTF = fixo.phiT || est.phiT, sF = fixo.s || est.s, smaxF = est.ok ? est.smax : Math.min(cv("pilarEstriboSmaxMm", 200) / 10, bMin, cv("pilarEstriboSmaxPhiCA50", 12) * escolhido.phi / 10);
+      var phiMinT = Math.max(cv("pilarEstriboPhiMinMm", 5), cv("pilarEstriboPhiFracao", 0.25) * escolhido.phi);
+      falhas.push({ nome: "Bitola do estribo (mínima/adotada)", valor: phiMinT / phiTF }, { nome: "Espaçamento do estribo (s/smáx)", valor: sF / smaxF });
+      if (phiMinT / phiTF > 1 + 1e-9) avisos.push("NÃO ATENDE: estribo φ " + fmt(phiTF, 1) + " menor que " + fmt(phiMinT, 1) + " mm (18.4.3).");
+      if (sF / smaxF > 1 + 1e-9) avisos.push("NÃO ATENDE: estribo c/ " + fmt(sF, 1) + " cm, máximo " + fmt(smaxF, 1) + " cm (18.4.3).");
+      est = { ok: true, phiT: phiTF, s: sF, smax: smaxF, aco: phiTF <= 5 ? "CA60" : "CA50", texto: "φ " + fmt(phiTF, 1) + " c/" + fmt(sF, 1) };
+    }
     var flamb = protecaoFlambagem(P, hx, hy, dl, dl, est.ok ? est.phiT : phiTmm);
     passo(R, "flambagem", "Barras sem proteção do estribo poligonal (a mais de 20φt do canto)", flamb.semProtecao.length, "barras", "grampos suplementares: " + flamb.grampos, "NBR 6118 18.2.4");
     if (!flamb.ok) avisos.push("Proteção contra flambagem das barras (18.2.4): " + flamb.semProtecao.length + " barra(s) a mais de 20φt do canto — " + flamb.grampos + " grampo(s) suplementar(es) (estribo reto com ganchos atravessando a seção).");
@@ -712,6 +745,7 @@
     res.interacao = { caso: pc.caso, tipo: pc.tipo, Nd: pc.Nd, Mdx: pc.Mdx, Mdy: pc.Mdy, MRd: rn.MR, dominio: rn.dominio, contorno: cont.ok ? cont.pontos : null, alfa1_2: alfaRet, alfa1_0: alfaUm };
     if (alfaRet && alfaRet.ok && alfaRet.valor > 1 + 1e-9 && etaEscolhido <= 1 + 1e-9) avisos.push("O método simplificado do 17.2.5 (α = 1,2) daria " + fmt(alfaRet.valor, 3) + " > 1 neste arranjo; a verificação pelo contorno exato da seção (adotada) dá η = " + fmt(etaEscolhido, 3) + ".");
     res.ok = true; res.aproveitamento = etaEscolhido; res.atende = etaEscolhido <= 1 + 1e-9;
+    if (fixo) { res.fixo = fixo; res.verificacoesFixo = [{ nome: "Flexo-compressão (η = Md/MRd)", valor: etaEscolhido }].concat(falhas); res.verificacoesFixo.forEach(function (v) { if (v.valor > res.aproveitamento) res.aproveitamento = v.valor; }); res.atende = res.aproveitamento <= 1 + 1e-9; }
     res.armadura = { AsCalc: AsCalcArr, AsMin: lim.AsMin, AsMax: lim.AsMax, AsReq: AsReq, AsEf: escolhido.AsEf, phi: escolhido.phi, n: escolhido.n, nx: escolhido.nx, ny: escolhido.ny, dl: dl, taxa: escolhido.AsEf / Ac,
                      texto: escolhido.n + " φ " + fmt(escolhido.phi, 1) + " (" + fmt(r2(escolhido.AsEf), 2) + " cm², " + fmt(100 * escolhido.AsEf / Ac, 2) + " %)", barras: barsF, posicoes: P, espLivreMin: escolhido.el, pitchX: escolhido.px, pitchY: escolhido.py };
     res.estribos = est.ok ? { phiT: est.phiT, s: est.s, texto: est.texto, grampos: flamb.grampos, semProtecao: flamb.semProtecao } : null;

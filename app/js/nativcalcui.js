@@ -25,8 +25,9 @@
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.toast) global.UI.toast(t); } catch (e) { /* sem barra de status */ } }
   function fmt(v, n) { if (v == null || !isFinite(v)) return "-"; return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
 
-  function lerSalvo(f) { try { return JSON.parse(global.localStorage.getItem((f.chave || CHAVE) + f.id) || "{}") || {}; } catch (e) { return {}; } }
-  function salvar(f, vals) { try { global.localStorage.setItem((f.chave || CHAVE) + f.id, JSON.stringify(vals)); } catch (e) { /* armazenamento cheio: a tela segue */ } }
+  /* f.semSalvar: a ferramenta cujos campos são os valores de UMA peça não pode reabrir com os números de outra */
+  function lerSalvo(f) { if (f.semSalvar) return {}; try { return JSON.parse(global.localStorage.getItem((f.chave || CHAVE) + f.id) || "{}") || {}; } catch (e) { return {}; } }
+  function salvar(f, vals) { if (f.semSalvar) return; try { global.localStorage.setItem((f.chave || CHAVE) + f.id, JSON.stringify(vals)); } catch (e) { /* armazenamento cheio: a tela segue */ } }
   function campos(f) { return (f.dados || []).concat(f.cargas || []); }
   function padroes(f) { var v = {}; campos(f).forEach(function (c) { v[c.k] = c.padrao != null ? c.padrao : (c.tipo === "check" ? false : ""); }); return v; }
 
@@ -35,7 +36,7 @@
     if (c.tipo === "check") return '<label class="nc-check"><input type="checkbox" data-nc-k="' + c.k + '"' + (v ? " checked" : "") + "> " + esc(c.rotulo) + "</label>";
     if (c.tipo === "sel") corpo = '<select id="' + id + '" data-nc-k="' + c.k + '">' + (typeof c.opcoes === "function" ? c.opcoes(v) : c.opcoes).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(v) === String(o[0]) ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>";
     else corpo = '<input id="' + id + '" data-nc-k="' + c.k + '" type="text" inputmode="' + (c.tipo === "num" ? "decimal" : "text") + '" value="' + esc(v) + '" placeholder="' + esc(c.ph || "") + '">';
-    return '<div class="nc-campo"><label for="' + id + '">' + esc(c.rotulo) + (c.un ? ' <span class="nc-un">' + esc(c.un) + "</span>" : "") + "</label>" + corpo + (c.ajuda ? '<small>' + esc(c.ajuda) + "</small>" : "") + "</div>";
+    return '<div class="nc-campo"' + (c.largo ? ' style="grid-column:1/-1"' : "") + '><label for="' + id + '">' + esc(c.rotulo) + (c.un ? ' <span class="nc-un">' + esc(c.un) + "</span>" : "") + "</label>" + corpo + (c.ajuda ? '<small>' + esc(c.ajuda) + "</small>" : "") + "</div>";
   }
   function htmlGrupos(lista, vals) {
     var ordem = [], por = {};
@@ -78,8 +79,8 @@
     J.el = el; ABERTAS[f.id] = J;
     var raiz = el.querySelector("[data-nc]");
     raiz.addEventListener("click", function (e) { clique(J, e); });
-    raiz.addEventListener("input", function (e) { mudou(J, e.target); });
-    raiz.addEventListener("change", function (e) { mudou(J, e.target); });
+    raiz.addEventListener("input", function (e) { mudou(J, e.target, "input"); });
+    raiz.addEventListener("change", function (e) { mudou(J, e.target, "change"); });
     mostrar(J, f.resultado ? "resultados" : "dados");
     return J;
   }
@@ -89,10 +90,15 @@
     if (J && J.visor) { try { J.visor.destruir(); } catch (e) { /* já saiu */ } J.visor = null; }
   }
 
-  function mudou(J, t) {
+  function mudou(J, t, evento) {
     if (!t || !t.getAttribute) return;
     var k = t.getAttribute("data-nc-k");
-    if (k) { J.vals[k] = t.type === "checkbox" ? !!t.checked : t.value; salvar(J.f, J.vals); situacao(J); if (t.tagName === "SELECT" && campos(J.f).some(function (c) { return c.se; })) mostrar(J, J.aba); return; }
+    if (k) { J.vals[k] = t.type === "checkbox" ? !!t.checked : t.value;
+      /* campo com aoMudar (ex.: escolher a peça) preenche os outros; o resultado que estava na tela é de antes */
+      var cm = campos(J.f).filter(function (c) { return c.k === k && c.aoMudar; })[0];
+      /* o select dispara "input" e "change": o preenchimento roda só no "change" */
+      if (cm) { if (evento === "change") { var novo = cm.aoMudar(J.vals) || {}; Object.keys(novo).forEach(function (n) { J.vals[n] = novo[n]; }); J.res = null; salvar(J.f, J.vals); mostrar(J, J.aba); } return; }
+      salvar(J.f, J.vals); situacao(J); if ((t.tagName === "SELECT" || t.type === "checkbox") && campos(J.f).some(function (c) { return c.se; })) mostrar(J, J.aba); return; }
     var o = t.getAttribute("data-nc-3d"); if (o && J.visor) J.visor.opcao(o, !!t.checked);
   }
   function entradaAtual(J) { try { return J.f.entrada(J.vals); } catch (e) { return null; } }

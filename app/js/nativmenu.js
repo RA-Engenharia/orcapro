@@ -123,15 +123,20 @@
           ["memorial", "Memorial de cálculo", "Memorial do concreto", "conc-memorial"],
           ["pranchas", "Pranchas executivas", "Formas e armaduras", "conc-pranchas"],
           ["armaduras", "Armaduras paramétricas", "Barras e estribos em 3D", "nativ-armaduras"],
+          ["ver-armadura", "Armadura no 3D", "Mostra ou esconde o ferro dentro do concreto do modelo", "ver-armadura"],
+          ["ferros", "Ferros de vigas e pilares", "Escolher barras e estribos, com conferência", "conc-ferros"],
           ["detalhe", "Detalhe de peça", "Detalhe da peça selecionada", "detalhe-peca"],
           ["quantitativos", "Quantitativos", "Concreto, aço e fôrma", "conc-quant"],
           ["ifc", "IFC da estrutura", "Estrutura em IFC", "conc-ifc"]]]),
-      m("especiais", "Elementos especiais de concreto", "Punção em lajes, escadas e reservatórios, com armadura e memorial.", [
+      m("especiais", "Elementos especiais de concreto", "Punção em lajes, escadas, reservatórios, consolos e dentes Gerber, com armadura e memorial.", [
         ["Peças especiais",
           ["puncao", "Punção", "Lajes lisas e cogumelo", "conc-puncao"],
           ["escadas", "Escadas de concreto", "Cálculo e armadura", "conc-escada"],
+          ["consolos", "Consolos e dentes Gerber", "Tirante, biela, costura e suspensão", "conc-consolo"],
           ["reservatorios", "Reservatórios", "Enterrados e elevados", "conc-reservatorio"]]]),
-      m("protendido", "Concreto protendido", "Vigas e lajes protendidas.")
+      m("protendido", "Concreto protendido", "Vigas e lajes protendidas biapoiadas, com perdas, traçado do cabo e memorial.", [
+        ["Peças",
+          ["viga-laje", "Viga e laje protendidas", "Cordoalhas, tensões e traçado do cabo", "conc-protendido"]]])
     ]),
     d("fundacoes", "Fundações", "Solo, sapatas, blocos e estacas", "#C9A27A", "estrutura", [
       m("solo", "Sondagem e modelagem de fundações", "Sondagem 3D pelo SPT e fundações paramétricas no modelo.", [
@@ -147,7 +152,7 @@
           ["recalques", "Recalques", "Deslocamento das fundações", "fund-recalque"]]]),
       m("profundas", "Estacas e tubulões", "Capacidade de carga pelo SPT, blocos de coroamento e tubulões.", [
         ["Fundações profundas",
-          ["estacas", "Estacas pelo SPT", "Capacidade de carga e comprimento", "fund-estaca"],
+          ["estacas", "Estacas pelo SPT", "Cravadas e moldadas no local: capacidade, concreto e armadura", "fund-estaca"],
           ["blocos", "Blocos de coroamento", "Bielas e tirantes", "fund-bloco"],
           ["tubuloes", "Tubulões", "Fuste, base e arranque", "fund-tubulao"]]])
     ]),

@@ -1,5 +1,5 @@
 /* =====================================================================
- * concespui.js — telas das peças especiais de concreto (punção, escada, reservatório) e da estabilidade global (γz), sobre a
+ * concespui.js — telas das peças especiais de concreto (punção, escada, reservatório, consolo, protendido) e da estabilidade global (γz), sobre a
  * janela única (js/nativcalcui.js). Só fiação: a conta mora nos motores (js/conc*.js).
  *
  *   ConcEspUI.PUNCAO, .ESCADA, .RESERVATORIO, .GAMAZ (ferramentas)   ConcEspUI.cenaPuncao(res), .cenaEscada(res)   ConcEspUI.registrar(reg)
@@ -109,19 +109,14 @@
     if (res.tipo === "longitudinal") {
       var g = D.geometria(res), W = res.largura, mx = g.L / 2;
       solidos.push({ tipo: "perfil", pontos: g.contorno.map(function (q) { return [q[0] - mx, q[1]]; }), z0: -W / 2, z1: W / 2, grupo: "concreto" });
-      [[0, g.baixo[0][1]], [g.L, g.baixo[g.baixo.length - 1][1]]].forEach(function (s) { solidos.push({ tipo: "prisma", base: na.ret(20, W).map(function (v) { return [v[0] + s[0] - mx, v[1]]; }), y0: s[1] - 35, y1: s[1], grupo: "pilar" }); });
-      if (ar) {
-        var linhas = D.barrasBaixo(g, res, ar.phi), nz = Math.max(2, Math.floor((W - 2 * res.cob) / ar.s) + 1);
-        for (i = 0; i < nz; i++) { z = -W / 2 + res.cob + i * (W - 2 * res.cob) / (nz - 1); linhas.forEach(function (lin, il) { barras.push({ pontos: lin.map(function (q) { return [q[0] - mx, q[1], z + il * 1.5]; }), phi: ar.phi, grupo: "base" }); }); }
-        if (res.negativa) {
-          var ng = res.negativa, nn = Math.max(2, Math.floor((W - 2 * res.cob) / ng.s) + 1);
-          D.barrasCima(g, res, ng.phi).forEach(function (lin, il) { for (var i3 = 0; i3 < nn; i3++) { var z3 = -W / 2 + res.cob + i3 * (W - 2 * res.cob) / (nn - 1); barras.push({ pontos: lin.map(function (q) { return [q[0] - mx, q[1], z3 - (il % 2) * 1.5]; }), phi: ng.phi, grupo: "pilar" }); } });
-        }
-        if (res.distribuicao) {
-          var x, yd = res.cob + ar.phi / 10 + res.distribuicao.phi / 20;
-          for (x = 10; x < g.L - 5; x += res.distribuicao.s) { var y = D.yBaixo(g, x) + yd / res.cos; barras.push({ pontos: [[x - mx, y, -W / 2 + res.cob], [x - mx, y, W / 2 - res.cob]], phi: res.distribuicao.phi, grupo: "pilar" }); }
-        }
-      }
+      [[0, g.baixo[0][1]], [g.L, g.baixo[g.baixo.length - 1][1]]].forEach(function (s) { solidos.push({ tipo: "prisma", base: na.ret(res.apoio || 14, W).map(function (v) { return [v[0] + s[0] - mx, v[1]]; }), y0: s[1] - 35, y1: s[1] + h, grupo: "pilar" }); });
+      /* o 3D desenha as MESMAS posições da tabela (mesma quantidade e a mesma dobra) */
+      var det = D.detalhar(res), k2 = 0;
+      (det ? det.posicoes : []).forEach(function (p) {
+        if (p.onde === "distribuicao") { p.pontos.forEach(function (q) { barras.push({ pontos: [[q[0] - mx, q[1], -W / 2 + res.cob], [q[0] - mx, q[1], W / 2 - res.cob]], phi: p.phi, grupo: "pilar" }); }); return; }
+        var lado = (k2++ % 2) * 1.5, i3;
+        for (i3 = 0; i3 < p.qtd; i3++) { z = -W / 2 + res.cob + i3 * (W - 2 * res.cob) / (p.qtd - 1); barras.push({ pontos: p.forma.map(function (q) { return [q[0] - mx, q[1], z + (i3 === p.qtd - 1 ? -lado : lado)]; }), phi: p.phi, grupo: p.onde === "baixo" ? "base" : "pilar" }); }
+      });
       return { solidos: solidos, barras: barras, solo: null, pressao: null, cargas: [{ x: 0, y: D.yBaixo(g, mx) + h / res.cos + res.e / 2, z: 0, texto: "q = " + fmt(res.q, 1) + " kN/m²" }], alvoY: (g.H + h) / 2, alturaPeca: g.H + h + 100 };
     }
     /* transversal e degraus: uma amostra de degraus, na horizontal = largura */
@@ -162,6 +157,7 @@
       { k: "a", rotulo: "Patamar de baixo, até o eixo do apoio", un: "cm", tipo: "num", grupo: "Geometria", se: ehLong, ajuda: "0 = sem patamar" }, { k: "b", rotulo: "Patamar de cima, até o eixo do apoio", un: "cm", tipo: "num", grupo: "Geometria", se: ehLong },
       { k: "largura", rotulo: "Largura da escada (no balanço: até a face do apoio)", un: "cm", tipo: "num", padrao: "100", grupo: "Geometria" },
       { k: "vao", rotulo: "Vão entre eixos dos apoios", un: "cm", tipo: "num", grupo: "Geometria", se: function (v) { return v.tipo === "transversal"; }, ajuda: "vazio = largura" },
+      { k: "apoio", rotulo: "Largura do apoio (viga ou parede)", un: "cm", tipo: "num", padrao: "14", grupo: "Geometria", se: function (v) { return v.tipo !== "degraus"; }, ajuda: "as barras entram nele até o cobrimento" },
       { k: "h", rotulo: "Espessura da laje (ou do degrau)", un: "cm", tipo: "num", grupo: "Seção" }, { k: "cob", rotulo: "Cobrimento", un: "cm", tipo: "num", padrao: "2,5", grupo: "Seção" },
       { k: "fck", rotulo: "Concreto fck", un: "MPa", tipo: "sel", opcoes: FCK, padrao: "25", grupo: "Seção" }
     ],
@@ -171,14 +167,22 @@
       { k: "mureta", rotulo: "Mureta ou guarda-corpo pesado", un: "kN/m", tipo: "num" }
     ],
     acoesDados: [{ rotulo: "Usar a escada selecionada no 3D", fn: usarEscada }],
-    entrada: function (v) { return { tipo: v.tipo || "longitudinal", e: num(v.e, 0), p: num(v.p, 0), n: num(v.n, 0), a: num(v.a, 0), b: num(v.b, 0), largura: num(v.largura, 0), vao: num(v.vao, 0), h: num(v.h, 0), cob: num(v.cob, 2.5), fck: num(v.fck, 25), uso: v.uso || "privativa", rev: num(v.rev, 1), mureta: num(v.mureta, 0) }; },
+    entrada: function (v) { return { tipo: v.tipo || "longitudinal", e: num(v.e, 0), p: num(v.p, 0), n: num(v.n, 0), a: num(v.a, 0), b: num(v.b, 0), largura: num(v.largura, 0), vao: num(v.vao, 0), apoio: num(v.apoio, 0), h: num(v.h, 0), cob: num(v.cob, 2.5), fck: num(v.fck, 25), uso: v.uso || "privativa", rev: num(v.rev, 1), mureta: num(v.mureta, 0) }; },
     calcular: function (e) { return CE().calcular(e); },
     resumo: function (r) { return destaques(geoEscada(r)); },
-    detalhe: function (r) { return linhasHtml(geoEscada(r)); },
+    detalhe: function (r) {
+      var det = DE().detalhar(r); if (!det) return linhasHtml(geoEscada(r));
+      return '<table class="nc-tab"><thead><tr><th>Posição</th><th>Ø (mm)</th><th>Qtd.</th><th>Comp. (cm)</th><th>kg</th></tr></thead><tbody>' +
+        det.posicoes.map(function (p) { return "<tr><td>" + esc(p.id + " — " + p.nome) + "<small>" + esc(p.aco + " · cotas " + p.cotas.join(" + ") + " cm") + "</small></td><td>" + fmt(p.phi, p.phi % 1 ? 1 : 0) + "</td><td>" + p.qtd + "</td><td>" + fmt(p.comprimentoCm, 0) + "</td><td>" + fmt(p.kg, 1) + "</td></tr>"; }).join("") +
+        '<tr><td colspan="4"><b>Total sem perdas</b></td><td><b>' + fmt(det.tabela.totalKg, 1) + "</b></td></tr></tbody></table>" +
+        linhasHtml(det.quantitativos) + det.avisos.map(function (a) { return "<p><b>Atenção:</b> " + esc(a) + "</p>"; }).join("") + linhasHtml(geoEscada(r));
+    },
     figuras: function (r) { return DE().figuras(r); },
     cena: cenaEscada,
     memorial: function (r) {
-      return { titulo: "Escada de concreto armado", tabela: null, secoes: [{ titulo: "Resultados", html: linhasHtml(geoEscada(r)) }], figuras: ESCADA.figuras(r), quantitativos: [],
+      var det = DE().detalhar(r), secoes = [{ titulo: "Resultados", html: linhasHtml(geoEscada(r)) }];
+      if (det && det.avisos.length) secoes.push({ titulo: "Atenção na armação", html: det.avisos.map(function (a) { return "<p>" + esc(a) + "</p>"; }).join("") });
+      return { titulo: "Escada de concreto armado", tabela: det ? det.tabela : null, secoes: secoes, figuras: ESCADA.figuras(r), quantitativos: det ? det.quantitativos : [],
         fontes: ["Machado, C. P. Escadas. FDTE/EPUSP/IPT, 1983 (wwwp.feb.unesp.br/pbastos/concreto3/).", "ABNT NBR 6120:2019, Tabela 10.", "ABNT NBR 6118: 13.2.4, 17 e 19."] };
     }
   };
@@ -344,6 +348,183 @@
     }
   };
 
+  /* ------------------------------------------------------------ CONSOLO E DENTE GERBER */
+  function CC() { return dep("ConcConsolo", "./concconsolo.js"); }
+  var soConsolo = function (v) { return v.tipo !== "gerber"; }, soGerber = function (v) { return v.tipo === "gerber"; };
+  function usarPilarConsolo() {
+    var st = estado(), id = selecionado(), P = dep("FundPonte", "./fundponte.js");
+    var p = st && id ? P.pilaresDoModelo(st).filter(function (q) { return q.id === id; })[0] : null;
+    if (!p) return { erro: "Selecione no 3D um pilar (uma peça só)." };
+    return { valores: { hp: txtNum(p.apCm), b: txtNum(p.bpCm) }, msg: "Pilar " + p.marca + ": lado na direção do consolo " + txtNum(p.apCm) + " cm, largura " + txtNum(p.bpCm) + " cm. Troque se o consolo sai pelo outro lado." };
+  }
+  function cenaConsolo(res) {
+    var na = dep("NativArmadura", "./nativarmadura.js"), g = res.geo, ger = res.tipo === "gerber", solidos = [], barras = [];
+    var tras = ger ? Math.max(g.hv, g.lc * 1.5) : 0, mx = ger ? (g.lc - tras) / 2 : (g.lc - g.hp) / 2;
+    var tx = function (p) { return [p[0] - mx, p[1], p[2]]; }, W = g.b;
+    if (ger) {
+      solidos.push({ tipo: "perfil", pontos: [[-tras - mx, 0], [-mx, 0], [-mx, g.yBase], [g.lc - mx, g.yBase], [g.lc - mx, g.hv], [-tras - mx, g.hv]], z0: -W / 2, z1: W / 2, grupo: "concreto" });
+      solidos.push({ tipo: "perfil", pontos: [[g.a - g.lp / 2 - mx, g.yBase - 3], [g.a + g.lp / 2 - mx, g.yBase - 3], [g.a + g.lp / 2 - mx, g.yBase], [g.a - g.lp / 2 - mx, g.yBase]], z0: -g.bp / 2, z1: g.bp / 2, grupo: "pilar", cor: "#4a4f57" });
+    } else {
+      solidos.push({ tipo: "prisma", base: na.ret(g.hp, W).map(function (v) { return [v[0] - g.hp / 2 - mx, v[1]]; }), y0: -50, y1: g.h + 50, grupo: "pilar" });
+      solidos.push({ tipo: "perfil", pontos: [[-mx, 0], [g.lc - mx, g.h - g.he], [g.lc - mx, g.h], [-mx, g.h]], z0: -W / 2, z1: W / 2, grupo: "concreto" });
+      solidos.push({ tipo: "perfil", pontos: [[g.a - g.lp / 2 - mx, g.h], [g.a + g.lp / 2 - mx, g.h], [g.a + g.lp / 2 - mx, g.h + 2], [g.a - g.lp / 2 - mx, g.h + 2]], z0: -g.bp / 2, z1: g.bp / 2, grupo: "concreto", cor: "#4a4f57" });
+    }
+    res.detalhe.posicoes.forEach(function (p) {
+      var cor = p.id === "N1" ? "base" : "pilar";
+      /* ⚠ no consolo inclinado a costura e os estribos mudam de tamanho: a tabela usa o médio, o 3D desenha cada um */
+      if (p.id === "N2") { res.costuraLinhas.forEach(function (c) { var q = p.pontos; barras.push({ pontos: [tx([q[0][0], c.y, q[0][2]]), tx([c.xf, c.y, q[1][2]]), tx([c.xf, c.y, q[2][2]]), tx([q[3][0], c.y, q[3][2]])], phi: p.phi, grupo: cor }); }); return; }
+      if (p.id === "N3") { res.estribos.linhas.forEach(function (l) { barras.push({ pontos: l.map(tx), phi: p.phi, grupo: cor }); }); return; }
+      p.copias.forEach(function (d) { barras.push({ pontos: p.pontos.map(function (q) { return tx([q[0] + d[0], q[1] + d[1], q[2] + d[2]]); }), phi: p.phi, grupo: cor }); });
+    });
+    var cargas = [{ x: g.a - mx, y: ger ? g.yBase - 3 : g.h + 2, z: 0, texto: "V = " + fmt(res.Vk, 0) + " kN", dir: [0, ger ? 1 : -1, 0] }];
+    if (res.Hk > 0) cargas.push({ x: g.a - mx, y: ger ? g.yBase : g.h + 2, z: 0, texto: "H = " + fmt(res.Hk, 0) + " kN", dir: [1, 0, 0] });
+    return { solidos: solidos, barras: barras, solo: null, pressao: null, cargas: cargas, alvoY: ger ? g.hv / 2 : g.h / 2, alturaPeca: (ger ? g.hv : g.h) + 80 };
+  }
+  function geoConsolo(r) {
+    var g = r.geo, t = r.tirante, fp = function (p) { return fmt(p, p % 1 ? 1 : 0); };
+    var l = [["Peça", r.tipo === "gerber" ? "dente Gerber" : "consolo"], ["a / d (a/d)", fmt(g.aCalc, 1) + " / " + fmt(g.d, 1) + " cm (" + fmt(r.ad, 2) + ")"], ["Vd / Hd (de cálculo)", fmt(r.Vd, 0) + " / " + fmt(r.Hd, 0) + " kN"],
+      ["Tirante", t.n + " pernas Ø" + fp(t.phi) + " (" + Math.round(t.n / 2) + " laços) · precisa de " + fmt(t.As, 2) + " cm²"]];
+    if (t.As9062 != null) l.push(["Tirante por norma", "NBR 9062: " + fmt(t.As9062, 2) + " cm² · NBR 6118: " + (t.As6118 == null ? "biela não fecha" : fmt(t.As6118, 2) + " cm²")]);
+    if (t.sigma != null) l.push(["Biela no nó do apoio", fmt(t.sigma, 2) + " MPa, a " + fmt(t.teta, 0) + "°"]);
+    l.push(["Costura", r.costura.n + " U horizontais Ø" + fp(r.costura.phi) + " em " + fmt(r.costura.faixa, 1) + " cm junto ao tirante (" + fmt(r.costura.As, 2) + " cm²)"], ["Estribos verticais", r.estribos.n + " fechados Ø6,3"]);
+    if (r.suspensao) l.push(["Suspensão", r.suspensao.n + " estribos Ø" + fp(r.suspensao.phi) + " nos primeiros " + fmt(r.suspensao.zona, 0) + " cm (" + fmt(r.suspensao.As, 2) + " cm²)"]);
+    l.push(["Ancoragem reta do tirante (má aderência)", fmt(t.lb, 0) + " cm"]);
+    return l;
+  }
+  var CONSOLO = {
+    id: "consolo", titulo: "Consolo e dente Gerber",
+    dados: [
+      { k: "tipo", rotulo: "Peça", tipo: "sel", opcoes: [["consolo", "Consolo no pilar"], ["gerber", "Dente Gerber na ponta da viga"]], padrao: "consolo", grupo: "Geometria" },
+      { k: "a", rotulo: "Da face até o centro do apoio (a)", un: "cm", tipo: "num", grupo: "Geometria" },
+      { k: "b", rotulo: "Largura", un: "cm", tipo: "num", grupo: "Geometria" },
+      { k: "h", rotulo: "Altura na face (consolo) ou do dente", un: "cm", tipo: "num", grupo: "Geometria" },
+      { k: "he", rotulo: "Altura na ponta", un: "cm", tipo: "num", grupo: "Geometria", se: soConsolo, ajuda: "vazio = metade" },
+      { k: "hv", rotulo: "Altura da viga", un: "cm", tipo: "num", grupo: "Geometria", se: soGerber },
+      { k: "hp", rotulo: "Lado do pilar na direção do consolo", un: "cm", tipo: "num", padrao: "30", grupo: "Geometria", se: soConsolo },
+      { k: "lp", rotulo: "Placa de apoio: comprimento", un: "cm", tipo: "num", grupo: "Apoio" }, { k: "bp", rotulo: "Placa de apoio: largura", un: "cm", tipo: "num", grupo: "Apoio", ajuda: "vazio = a largura" },
+      { k: "interface", rotulo: "Se muito curto: como é a ligação", tipo: "sel", opcoes: [["monolitico", "Moldado junto"], ["rugosa", "Junta rugosa"], ["lisa", "Junta lisa"]], padrao: "monolitico", grupo: "Apoio", se: soConsolo },
+      { k: "fck", rotulo: "Concreto fck", un: "MPa", tipo: "sel", opcoes: FCK, padrao: "30", grupo: "Materiais" },
+      { k: "phi", rotulo: "Bitola do tirante", un: "mm", tipo: "sel", opcoes: [["8", "8"], ["10", "10"], ["12.5", "12,5"], ["16", "16"], ["20", "20"]], padrao: "12.5", grupo: "Materiais" },
+      { k: "cob", rotulo: "Cobrimento", un: "cm", tipo: "num", padrao: "3", grupo: "Materiais" },
+      { k: "gn", rotulo: "Coeficiente γn da ligação", tipo: "num", padrao: "1", grupo: "Materiais", ajuda: "a NBR 9062 pode exigir mais que 1 em ligação de pré-moldado (a conferir)" }
+    ],
+    cargas: [
+      { k: "V", rotulo: "Reação vertical no apoio (característica)", un: "kN", tipo: "num" },
+      { k: "H", rotulo: "Força horizontal no apoio (característica)", un: "kN", tipo: "num", ajuda: "vazio = 0,16·V (aparelho de elastômero; confira o seu apoio)" }
+    ],
+    acoesDados: [{ rotulo: "Usar o pilar selecionado no 3D", fn: usarPilarConsolo }],
+    entrada: function (v) { return { tipo: v.tipo === "gerber" ? "gerber" : "consolo", V: num(v.V, 0), H: v.H == null || v.H === "" ? null : num(v.H, 0), a: num(v.a, 0), b: num(v.b, 0), h: num(v.h, 0), he: num(v.he, 0), hv: num(v.hv, 0), hp: num(v.hp, 30), lp: num(v.lp, 0), bp: num(v.bp, 0), "interface": v["interface"] || "monolitico", fck: num(v.fck, 30), phi: num(v.phi, 12.5), cob: num(v.cob, 3), gn: num(v.gn, 1) }; },
+    calcular: function (e) { return CC().calcular(e); },
+    resumo: function (r) { var l = geoConsolo(r); l.push(["Concreto", fmt(r.quantitativos.concretoM3, 3) + " m³"], ["Aço", fmt(r.quantitativos.acoKg, 1) + " kg"]); return destaques(l); },
+    detalhe: function (r) {
+      var T = r.detalhe.tabela;
+      return '<table class="nc-tab"><thead><tr><th>Posição</th><th>Ø (mm)</th><th>Qtd.</th><th>Comp. (cm)</th><th>kg</th></tr></thead><tbody>' +
+        T.linhas.map(function (l) { return "<tr><td>" + esc(l.id + " — " + l.nome) + "<small>" + esc(l.aco) + "</small></td><td>" + fmt(l.phi, 1) + "</td><td>" + l.qtd + "</td><td>" + fmt(l.comprimentoCm, 0) + "</td><td>" + fmt(l.kg, 1) + "</td></tr>"; }).join("") +
+        '<tr><td colspan="4"><b>Total sem perdas</b></td><td><b>' + fmt(T.totalKg, 1) + "</b></td></tr></tbody></table>";
+    },
+    figuras: function (r) { return dep("ConcConsoloDesenho", "./concconsolodesenho.js").figuras(r); },
+    cena: cenaConsolo,
+    memorial: function (r) {
+      var titulo = r.tipo === "gerber" ? "Dente Gerber" : "Consolo curto";
+      return { titulo: titulo, tabela: r.detalhe.tabela, secoes: [{ titulo: "Resultados", html: linhasHtml(geoConsolo(r)) }], figuras: CONSOLO.figuras(r),
+        quantitativos: [["Concreto", fmt(r.quantitativos.concretoM3, 3) + " m³"], ["Aço (sem perdas)", fmt(r.quantitativos.acoKg, 1) + " kg"]],
+        fontes: ["ABNT NBR 9062:2017 e NBR 6118, conferidas pela publicação do CBPE 2025 (abpe.org.br, trabalhoscbpe2025, ID_035).", "NBR 9062:2006, atrito-cisalhamento, como reproduzida em monografia da UNESP (repositorio.unesp.br) — a conferir.", "Texto das normas não lido; itens a conferir estão marcados."] };
+    }
+  };
+
+  /* ------------------------------------------------------------ CONCRETO PROTENDIDO (viga e faixa de laje) */
+  function CPR() { return dep("ConcProtendido", "./concprotendido.js"); }
+  var soViga = function (v) { return v.tipo !== "laje"; }, temMesa = function (v) { return v.tipo !== "laje" && (v.forma === "T" || v.forma === "I"); }, temBase = function (v) { return v.tipo !== "laje" && v.forma === "I"; };
+  var soPre = function (v) { return !v.sistema || v.sistema === "pre"; }, soPos = function (v) { return v.sistema === "pos" || v.sistema === "engraxada"; };
+  function cenaProt(res) {
+    var S = res.secao, L = res.L * 100, mx = L / 2, solidos = [], barras = [], W = res.tipo === "laje" ? 100 : S.faixas[S.faixas.length - 1].b;
+    S.faixas.forEach(function (f) { var y0 = S.h - f.y1, y1 = S.h - f.y0; solidos.push({ tipo: "perfil", pontos: [[-mx, y0], [mx, y0], [mx, y1], [-mx, y1]], z0: -f.b / 2, z1: f.b / 2, grupo: "concreto" }); });
+    var onde = global.ConcProtendido.posicoes(res, res.ycg), i, j;
+    for (i = 0; i < onde.cordoalhas.length; i++) {
+      var c0 = onde.cordoalhas[i], pts = [];
+      for (j = 0; j <= 20; j++) { var x = res.L * j / 20, e = res.sistema === "pre" ? res.ep : res.ep * 4 * x * (res.L - x) / (res.L * res.L); pts.push([x * 100 - mx, S.yb - e + (c0.y - res.ycg), c0.z]); }
+      barras.push({ pontos: pts, phi: res.cord === "15.2" ? 15.2 : (res.cord === "9.5" ? 9.5 : 12.7), grupo: "base" });
+    }
+    function retas(b, y, larg) { if (!b) return; var n = b.n || Math.max(2, Math.floor(larg / b.s)), u = larg - 2 * res.cob - 2, q; for (q = 0; q < n; q++) { var z = n === 1 ? 0 : -u / 2 + u * q / (n - 1); barras.push({ pontos: [[-mx + 3, y, z], [mx - 3, y, z]], phi: b.phi, grupo: "pilar" }); } }
+    retas(res.barrasInf, res.cob + 1, W); retas(res.barrasSup, S.h - res.cob - 1, res.tipo === "laje" ? 100 : S.faixas[0].b);
+    var es = res.cisalhamento.estribo;
+    if (es) { var zz = S.bw / 2 - res.cob, passo = Math.max(es.s, L / 150); for (var xe = 5; xe <= L - 5; xe += passo) barras.push({ pontos: [[xe - mx, res.cob, -zz], [xe - mx, S.h - res.cob, -zz], [xe - mx, S.h - res.cob, zz], [xe - mx, res.cob, zz], [xe - mx, res.cob, -zz]], phi: es.phi, grupo: "pilar" }); }
+    return { solidos: solidos, barras: barras, solo: null, pressao: null, cargas: [{ x: 0, y: S.h, z: 0, texto: "g + q" }], alvoY: S.h / 2, alturaPeca: S.h + 80 };
+  }
+  function linhasProt(r) {
+    var f = r.forcas, fx = r.flexao, c = r.cisalhamento, sv = r.servico;
+    var l = [["Peça", (r.tipo === "laje" ? "faixa de 1 m de laje, h = " + fmt(r.secao.h, 0) : "viga " + (r.forma === "ret" ? "retangular" : r.forma) + ", h = " + fmt(r.secao.h, 0)) + " cm, vão " + fmt(r.L, 2) + " m"],
+      ["Cordoalhas", r.n + " CP-190 RB " + fmt(Number(r.cord), 1) + " (" + fmt(r.Ap, 2) + " cm²)" + (r.automatico ? " — a menor quantidade que passa" : "") + ", centro a " + fmt(r.ycg, 1) + " cm da base"],
+      ["Força: no macaco / após as imediatas / final", fmt(f.Pi, 0) + " / " + fmt(f.P0, 0) + " / " + fmt(f.Pinf, 0) + " kN"],
+      ["Tensão: estiramento / final", fmt(f.spi, 0) + " / " + fmt(f.sigmaInf, 0) + " MPa"],
+      ["Perdas no meio do vão", r.perdas.map(function (p) { return p.nome + " " + fmt(p.pct, 1) + " %"; }).join("; ")],
+      ["Alongamento previsto no estiramento", fmt(f.alongamento, 0) + " mm"]];
+    r.ato.forEach(function (a) { l.push(["Tensões no ato, " + a.onde + " (topo / base; + é tração)", fmt(a.topo, 2) + " / " + fmt(a.base, 2) + " MPa"]); });
+    [["qp", "quase permanente"], ["freq", "frequente"], ["rara", "rara"]].forEach(function (k) { l.push(["Serviço, " + k[1] + " (topo / base; + é tração)", fmt(sv[k[0]].t, 2) + " / " + fmt(sv[k[0]].b, 2) + " MPa"]); });
+    l.push(["Momento: de cálculo / resistente", fmt(fx.MSd, 0) + " / " + fmt(fx.MRd, 0) + " kN·m (x/d " + fmt(fx.xd, 2) + ")"]);
+    l.push(["Cortante: VSd (a d/2 do apoio) / Vc / VRd2", fmt(c.VSd, 0) + " / " + fmt(c.Vc, 0) + " / " + fmt(c.VRd2, 0) + " kN"]);
+    l.push(["Estribos", c.estribo ? "Ø" + fmt(c.estribo.phi, c.estribo.phi % 1 ? 1 : 0) + " c/ " + c.estribo.s + " cm, 2 ramos" : "dispensados na laje (conferir a verificação)"]);
+    l.push(["Armadura comum", (r.barrasInf ? "embaixo " + r.barrasInf.texto : "embaixo: nenhuma") + " · " + (r.barrasSup ? "em cima " + r.barrasSup.texto : "em cima: nenhuma")]);
+    l.push(["Flecha na protensão / final", [r.flecha.inicial, r.flecha.final].map(function (v) { return (v < 0 ? "contraflecha " : "flecha ") + fmt(Math.abs(v), 1) + " cm"; }).join(" / ")]);
+    return l;
+  }
+  /* um ponto por linha: com um ponto por coluna a tabela saía da tela do celular */
+  function tabelaCabo(r) {
+    return '<table class="nc-tab"><thead><tr><th>x (m)</th><th>Altura do cabo (cm)</th></tr></thead><tbody>' + r.tracado.map(function (p) { return "<tr><td>" + fmt(p.x, 2) + "</td><td>" + fmt(p.y, 1) + "</td></tr>"; }).join("") + "</tbody></table>";
+  }
+  var PROTENDIDO = {
+    id: "protendido", titulo: "Viga e laje protendidas",
+    dados: [
+      { k: "tipo", rotulo: "Peça", tipo: "sel", opcoes: [["viga", "Viga biapoiada"], ["laje", "Faixa de 1 m de laje biapoiada"]], padrao: "viga", grupo: "Peça", ajuda: "só biapoiada: não faz viga contínua, laje lisa, punção nem fretagem das ancoragens" },
+      { k: "sistema", rotulo: "Protensão", tipo: "sel", opcoes: [["pre", "Pré-tração (pista)"], ["pos", "Pós-tração com aderência"], ["engraxada", "Cordoalha engraxada"]], padrao: "pre", grupo: "Peça" },
+      { k: "L", rotulo: "Vão", un: "m", tipo: "num", grupo: "Peça" },
+      { k: "forma", rotulo: "Seção", tipo: "sel", opcoes: [["ret", "Retangular"], ["T", "T"], ["I", "I"]], padrao: "ret", grupo: "Seção", se: soViga },
+      { k: "bw", rotulo: "Largura da alma", un: "cm", tipo: "num", grupo: "Seção", se: soViga },
+      { k: "h", rotulo: "Altura total (ou espessura da laje)", un: "cm", tipo: "num", grupo: "Seção" },
+      { k: "bf", rotulo: "Largura da mesa de cima", un: "cm", tipo: "num", grupo: "Seção", se: temMesa }, { k: "hf", rotulo: "Espessura da mesa de cima", un: "cm", tipo: "num", grupo: "Seção", se: temMesa },
+      { k: "bi", rotulo: "Largura da mesa de baixo", un: "cm", tipo: "num", grupo: "Seção", se: temBase }, { k: "hi", rotulo: "Espessura da mesa de baixo", un: "cm", tipo: "num", grupo: "Seção", se: temBase },
+      { k: "fck", rotulo: "Concreto fck", un: "MPa", tipo: "sel", opcoes: FCK, padrao: "40", grupo: "Concreto" },
+      { k: "fckj", rotulo: "Resistência no dia da protensão (fckj)", un: "MPa", tipo: "num", grupo: "Concreto", ajuda: "vazio = 75 % do fck" },
+      { k: "aE", rotulo: "Brita", tipo: "sel", opcoes: [["1.2", "Basalto ou diabásio"], ["1", "Granito ou gnaisse"], ["0.9", "Calcário"], ["0.7", "Arenito"]], padrao: "1", grupo: "Concreto" },
+      { k: "caa", rotulo: "Agressividade do ambiente", tipo: "sel", opcoes: [["1", "I (rural)"], ["2", "II (urbano)"], ["3", "III (marinho, industrial)"], ["4", "IV"]], padrao: "2", grupo: "Concreto" },
+      { k: "prefab", rotulo: "Peça de fábrica (γc 1,3)", tipo: "sel", opcoes: [["nao", "Não"], ["sim", "Sim"]], padrao: "nao", grupo: "Concreto" },
+      { k: "cord", rotulo: "Cordoalha CP-190 RB", tipo: "sel", opcoes: [["9.5", "9,5 mm"], ["12.7", "12,7 mm"], ["15.2", "15,2 mm"]], padrao: "12.7", grupo: "Protensão" },
+      { k: "n", rotulo: "Número de cordoalhas", tipo: "num", grupo: "Protensão", ajuda: "vazio = o app acha o menor que passa" },
+      { k: "ycg", rotulo: "Centro da armadura à base, no meio", un: "cm", tipo: "num", grupo: "Protensão", ajuda: "vazio = o app escolhe" },
+      { k: "ncabos", rotulo: "Número de cabos (bainhas)", tipo: "num", grupo: "Protensão", se: function (v) { return v.sistema === "pos"; }, ajuda: "vazio = 2" },
+      { k: "bainha", rotulo: "Diâmetro externo da bainha", un: "cm", tipo: "num", padrao: "7", grupo: "Protensão", se: function (v) { return v.sistema === "pos"; }, ajuda: "pelo catálogo da ancoragem" },
+      { k: "ancoras", rotulo: "Estiramento", tipo: "sel", opcoes: [["1", "Por uma ponta"], ["2", "Pelas duas pontas"]], padrao: "1", grupo: "Protensão", se: soPos },
+      { k: "escorr", rotulo: "Escorregamento na ancoragem", un: "mm", tipo: "num", padrao: "6", grupo: "Protensão", ajuda: "a fonte dá de 4 a 10 mm" },
+      { k: "pista", rotulo: "Comprimento da pista", un: "m", tipo: "num", grupo: "Protensão", se: soPre, ajuda: "vazio = 50 m" },
+      { k: "horas", rotulo: "Do estiramento à liberação", un: "h", tipo: "num", padrao: "24", grupo: "Protensão", se: soPre },
+      { k: "t0", rotulo: "Idade do concreto na protensão", un: "dias", tipo: "num", grupo: "Ambiente", ajuda: "vazio = 5 (pré) ou 7 (pós)" },
+      { k: "umid", rotulo: "Umidade média do ambiente", un: "%", tipo: "num", padrao: "75", grupo: "Ambiente" },
+      { k: "As", rotulo: "Armadura comum embaixo", un: "cm²", tipo: "num", grupo: "Armadura comum", ajuda: "vazio = o app calcula" },
+      { k: "AsSup", rotulo: "Armadura comum em cima", un: "cm²", tipo: "num", grupo: "Armadura comum", ajuda: "vazio = o app calcula" }
+    ],
+    cargas: [
+      { k: "g2", rotulo: "Permanente além do peso próprio", un: "kN/m (laje: kN/m²)", tipo: "num" },
+      { k: "q", rotulo: "Acidental", un: "kN/m (laje: kN/m²)", tipo: "num" },
+      { k: "uso", rotulo: "Uso", tipo: "sel", opcoes: [["res", "Residencial"], ["com", "Comercial, escritório, escola"], ["dep", "Biblioteca, depósito, oficina"]], padrao: "res" }
+    ],
+    entrada: function (v) {
+      var e = {}; PROTENDIDO.dados.concat(PROTENDIDO.cargas).forEach(function (c) { e[c.k] = v[c.k] == null ? "" : v[c.k]; });
+      /* campo escondido não pode valer: a mesa de um T antigo não entra numa seção retangular */
+      PROTENDIDO.dados.forEach(function (c) { if (c.se && !c.se(v)) e[c.k] = ""; });
+      return e;
+    },
+    calcular: function (e) { return CPR().calcular(e); },
+    resumo: function (r) { var l = linhasProt(r); l.push(["Concreto", fmt(r.quantitativos.concretoM3, 2) + " m³"], ["Cordoalha", fmt(r.quantitativos.cordoalhaM, 1) + " m (" + fmt(r.quantitativos.cordoalhaKg, 1) + " kg)"]); return linhasHtml(l); },
+    detalhe: function (r) { return "<h4>Traçado do cabo (altura do centro, da face de baixo)</h4>" + tabelaCabo(r); },
+    figuras: function (r) { return dep("ConcProtendidoDesenho", "./concprotendidodesenho.js").figuras(r); },
+    cena: cenaProt,
+    memorial: function (r) {
+      return { titulo: r.tipo === "laje" ? "Laje protendida" : "Viga protendida", secoes: [{ titulo: "Resultados", html: linhasHtml(linhasProt(r)) }, { titulo: "Traçado do cabo", html: tabelaCabo(r) }], figuras: PROTENDIDO.figuras(r),
+        quantitativos: [["Concreto", fmt(r.quantitativos.concretoM3, 2) + " m³"], ["Cordoalha", fmt(r.quantitativos.cordoalhaM, 1) + " m, " + fmt(r.quantitativos.cordoalhaKg, 1) + " kg"]],
+        fontes: ["P. S. Bastos, Fundamentos do Concreto Protendido, UNESP Bauru (wwwp.feb.unesp.br/pbastos), que reproduz a ABNT NBR 6118.", "Texto da norma não lido; itens a conferir estão marcados."] };
+    }
+  };
+
   function abrir(f) {
     if (!liberada()) { try { global.BimShell.status("A disciplina Estrutura não está liberada nesta licença."); } catch (e) { /* sem barra */ } return null; }
     return global.NativCalcUI ? global.NativCalcUI.abrir(f) : null;
@@ -362,10 +543,17 @@
     R.acrescentar("estrutura", "Estrutura", "Concreto especial", [
       { id: "conc-gamaz", rotulo: "Gama-Z", icone: "calculadora", grande: true, dica: "Estabilidade global pelo γz: puxa do cálculo da estrutura ou calcula por pavimento, classifica nós fixos ou móveis e dá o multiplicador das forças horizontais." }]);
     reg["conc-gamaz"] = function () { abrir(GAMAZ); return true; };
+    R.acrescentar("estrutura", "Estrutura", "Concreto especial", [
+      { id: "conc-consolo", rotulo: "Consolo", icone: "calculadora", grande: true, dica: "Consolo curto e dente Gerber: tirante, biela, costura, estribos e suspensão, barras em 3D, elevação, planta e memorial. Cálculo de apoio — o engenheiro confere e assina (ART)." }]);
+    reg["conc-consolo"] = function () { abrir(CONSOLO); return true; };
+    R.acrescentar("estrutura", "Estrutura", "Concreto especial", [
+      { id: "conc-protendido", rotulo: "Protendido", icone: "calculadora", grande: true, dica: "Viga e faixa de laje protendidas, só biapoiadas (pré, pós e cordoalha engraxada): perdas, tensões, momento e cortante, traçado do cabo, 3D e memorial. Não faz viga contínua, laje lisa nem fretagem. Cálculo de apoio — o engenheiro confere e assina (ART)." }]);
+    reg["conc-protendido"] = function () { abrir(PROTENDIDO); return true; };
+    if (global.ConcFerrosUI) global.ConcFerrosUI.registrar(reg);
     return true;
   }
 
-  var ConcEspUI = { PUNCAO: PUNCAO, ESCADA: ESCADA, RESERVATORIO: RESERVATORIO, GAMAZ: GAMAZ, cenaGz: cenaGz, cenaReserv: cenaReserv, cenaPuncao: cenaPuncao, cenaEscada: cenaEscada, registrar: registrar, abrir: abrir };
+  var ConcEspUI = { PROTENDIDO: PROTENDIDO, cenaProt: cenaProt, CONSOLO: CONSOLO, cenaConsolo: cenaConsolo, PUNCAO: PUNCAO, ESCADA: ESCADA, RESERVATORIO: RESERVATORIO, GAMAZ: GAMAZ, cenaGz: cenaGz, cenaReserv: cenaReserv, cenaPuncao: cenaPuncao, cenaEscada: cenaEscada, registrar: registrar, abrir: abrir };
   global.ConcEspUI = ConcEspUI;
   if (typeof module !== "undefined" && module.exports) module.exports = ConcEspUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

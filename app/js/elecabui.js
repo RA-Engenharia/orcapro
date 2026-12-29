@@ -4,6 +4,7 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
+  function qtos(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
   var TRANCADA = "Os cálculos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
   function E() { return global.EleCab; }
   function D() { return global.EleCabDesenho; }
@@ -75,7 +76,7 @@
         var L = lerLista(v.lista), it = pavimentoDosCampos(v, L.length);
         var t = E().calcular((function () { var o = entrada(v); o.pavimentos = [it]; return o; })());
         if (!t.ok) return { erro: t.motivo };
-        L.push(it); return { valores: { lista: JSON.stringify(L), nome: "" }, msg: it.nome + " entrou na lista (" + L.length + " pavimento(s))." };
+        L.push(it); return { valores: { lista: JSON.stringify(L), nome: "" }, msg: it.nome + " entrou na lista (" + qtos(L.length, "pavimento", "pavimentos") + ")." };
       } },
       { rotulo: "Tirar o escolhido", fn: function (v) { var L = lerLista(v.lista), i = Number(v.remover); if (!L.length) return { erro: "A lista está vazia." }; if (v.remover === "" || !(i >= 0 && i < L.length)) i = 0; var x = L.splice(i, 1)[0]; return { valores: { lista: JSON.stringify(L), remover: "" }, msg: x.nome + " saiu da lista." }; } }],
     entrada: entrada, calcular: function (e) { return assinar(E().calcular(e), e); },
@@ -87,7 +88,7 @@
     opcoes3d: [], legenda3d: function () { return '<p class="nc-nota">Esquema: piso, rack (cinza escuro), lances (azul), pontos (verde) e a prumada do backbone. Até 40 lances por piso no desenho.</p>'; },
     cena: function (r) { return D().cena(r); }, figuras: figuras,
     docsTexto: "Memorial com verificações por pavimento, topologia, elevação dos racks e lista de materiais.",
-    memorial: function (r) { return { titulo: "Cabeamento estruturado — " + r.andares.length + " pavimento(s), " + r.tot.enlaces + " enlaces", secoes: [], figuras: figuras(r), tituloQuantidades: "Materiais", quantitativos: quantidades(r), fontes: FONTES }; }
+    memorial: function (r) { return { titulo: "Cabeamento estruturado — " + qtos(r.andares.length, "pavimento", "pavimentos") + ", " + qtos(r.tot.enlaces, "enlace", "enlaces"), secoes: [], figuras: figuras(r), tituloQuantidades: "Materiais", quantitativos: quantidades(r), fontes: FONTES }; }
   };
 
   function abrir(f) { if (!liberada()) { status(TRANCADA); return null; } return global.NativCalcUI ? global.NativCalcUI.abrir(f) : null; }

@@ -75,9 +75,14 @@
   }
 
   /* ---------------------------------------------------------------- pacote a partir do ConcCalcular */
-  function pacoteDe(r) {
+  /* ⚠ este é o ÚNICO ponto por onde folha, 3D, tabela de aço e memorial leem o cálculo: os ferros escolhidos pela pessoa
+   * (js/concedita.js) entram AQUI. op.semFerros devolve o automático (é com ele que a tela de ferros confere). */
+  function pacoteDe(r, op) {
     var m = r && r.motor; if (!m || !m.an) return null;
-    return { an: m.an, dv: m.dv, dp: m.dp, lajes: arr(m.lajes), projeto: { fck: r.fck, caa: r.caa, permitirPilar12: r.permitirPilar12 === true, memorialPilar12: r.memorialPilar12 || null, nPavimentos: arr(m.an.modelo && m.an.modelo.niveis).length || null }, assinaturaModelo: r.assinaturaModelo || null };
+    var pac = { an: m.an, dv: m.dv, dp: m.dp, lajes: arr(m.lajes), projeto: { fck: r.fck, caa: r.caa, permitirPilar12: r.permitirPilar12 === true, memorialPilar12: r.memorialPilar12 || null, nPavimentos: arr(m.an.modelo && m.an.modelo.niveis).length || null }, assinaturaModelo: r.assinaturaModelo || null };
+    var E = global.ConcEdita;
+    if (E && !(op && op.semFerros) && global.localStorage) { var ap = E.aplicar(pac, E.ler(global.localStorage, E.obraAtual())); pac = ap.pac; pac.ferros = { aplicados: ap.aplicados, ignorados: ap.ignorados }; }
+    return pac;
   }
   function detDe(p) {
     if (p.det) return p.det;

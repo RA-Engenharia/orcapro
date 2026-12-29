@@ -1221,6 +1221,15 @@
           var faces = [Bk.slice(), Tk.slice().reverse()];
           for (var k = 0; k < 4; k++) { var j = (k + 1) % 4; faces.push([Bk[k], Rk[k], Rk[j], Bk[j]]); faces.push([Rk[k], Tk[k], Tk[j], Rk[j]]); }
           addMesh(new THREE.Mesh(self._faces(THREE, faces), mat), f.id, f.ifc, mat);
+        } else if (f.tipoFundacao === "tubulao" && f.aneisTubulao) {
+          var hb = f.alturaBaseEf || 0, cf = new THREE.Mesh(new THREE.CylinderGeometry(f.diametroEf / 2, f.diametroEf / 2, y1 - y0 - hb, 32), mat);
+          cf.position.set(+f.x || 0, (y0 + hb + y1) / 2, +f.z || 0); addMesh(cf, f.id, f.ifc, mat);
+          if (hb > 0) {
+            var no = function (anel, y) { return anel.map(function (q) { return [q.x, y, q.z]; }); };
+            var Bt = no(f.aneisTubulao.base, y0), Rt = no(f.aneisTubulao.base, y0 + f.rodapeEf), Tt = no(f.aneisTubulao.fuste, y0 + hb), fc = [Bt.slice(), Tt.slice().reverse()];
+            for (var t = 0; t < Bt.length; t++) { var u = (t + 1) % Bt.length; fc.push([Bt[t], Rt[t], Rt[u], Bt[u]]); fc.push([Rt[t], Tt[t], Tt[u], Rt[u]]); }
+            addMesh(new THREE.Mesh(self._faces(THREE, fc), mat), f.id, f.ifc, mat);
+          }
         } else if (arr(f.planta).length >= 3) {
           var Q = f.planta.map(function (q) { return [q.x, q.z]; });
           if (THREE.ShapeUtils.area(Q.map(function (q) { return new THREE.Vector2(q[0], q[1]); })) < 0) Q.reverse();

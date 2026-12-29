@@ -59,10 +59,11 @@
     return tRd * k * (cv("lajeVrd1Coef1", 1.2) + cv("lajeVrd1Coef2", 40) * r1) * bw * d;
   }
 
+  function balancoE(e) { return e.tipo === "degraus"; }
   function calcular(e) {
     var N = NC(), V = VG(); e = e || {};
     var tipo = e.tipo === "transversal" || e.tipo === "degraus" ? e.tipo : "longitudinal";
-    var esp = num(e.e, 0), pis = num(e.p, 0), n = Math.round(num(e.n, 0)), a = Math.max(0, num(e.a, 0)), b = Math.max(0, num(e.b, 0)), larg = num(e.largura, 0), h = num(e.h, 0), cob = num(e.cob, 2.5), fck = num(e.fck, 25);
+    var esp = num(e.e, 0), pis = num(e.p, 0), n = Math.round(num(e.n, 0)), a = Math.max(0, num(e.a, 0)), b = Math.max(0, num(e.b, 0)), larg = num(e.largura, 0), h = num(e.h, 0), cob = num(e.cob, 2.5), fck = num(e.fck, 25), apoio = num(e.apoio, 0) || 14;
     var rev = num(e.rev, 1), mureta = Math.max(0, num(e.mureta, 0)), comum = e.uso === "comum", q = cv(comum ? "sobrecargaEscadaComumKNm2" : "sobrecargaEscadaUnidadeKNm2", comum ? 3 : 2.5);
     if (!(esp > 0 && pis > 0)) return N.invalido("escada", "Informe o espelho e o piso do degrau.");
     if (!(larg > 0)) return N.invalido("escada", "Informe a largura da escada.");
@@ -70,6 +71,7 @@
     if (tipo === "longitudinal" && !(n >= 2)) return N.invalido("escada", "Informe quantos espelhos tem o lance.");
     if (!(fck >= 20 && fck <= 50)) return N.invalido("escada", "fck fora do intervalo do motor (C20 a C50).");
     var mat = V.material(fck); if (!mat.ok) return N.invalido("escada", mat.motivo);
+    if (!balancoE(e) && !(apoio >= 8 && apoio <= 100)) return N.invalido("escada", "Largura do apoio fora do que faz sentido (8 a 100 cm).");
     var d = h - cob - 0.5; if (!(d >= 3)) return N.invalido("escada", "Espessura pequena demais para o cobrimento.");
     var cos = pis / Math.sqrt(pis * pis + esp * esp), balanco = tipo === "degraus";
     var gn = balanco && h < cv("lajeGammaNBalancoHMinimoUnitarioCm", 19) ? cv("lajeGammaNBalancoA", 1.95) - cv("lajeGammaNBalancoB", 0.05) * h : 1;
@@ -83,7 +85,7 @@
     res.premissa("Materiais", "C" + fck + ", CA-50, cobrimento " + fmt(cob, 1) + " cm", "projetista");
     res.premissa("Altura útil d", fmt(d, 1) + " cm (h − cobrimento − 0,5)", "adotado");
 
-    var out = { tipo: tipo, e: esp, p: pis, n: n, a: a, b: b, largura: larg, h: h, d: d, cob: cob, fck: fck, cos: cos, q: q, rev: rev, mureta: mureta, gn: gn };
+    var out = { tipo: tipo, e: esp, p: pis, n: n, a: a, b: b, largura: larg, h: h, d: d, cob: cob, fck: fck, apoio: apoio, cos: cos, q: q, rev: rev, mureta: mureta, gn: gn };
     var M, Vmax, bw, Lc, pQP;                          /* M (kN·m) e V (kN) de cálculo na faixa de largura bw (cm) */
     if (tipo === "longitudinal") {
       var L1 = (n - 1) * pis, L = a + L1 + b, gm = mureta / (larg / 100);
@@ -138,6 +140,12 @@
       var vr = vrd1(mat, bw, d, arm ? arm.As : As);
       res.ver("Força cortante sem estribo", Vmax, vr, "kN", { norma: "NBR 6118", item: "19.4.1", obs: "valor de cálculo no eixo do apoio, a favor da segurança" });
       out.VRd1 = vr;
+      if (!balanco && arm) {
+        /* ⚠ a barra de baixo tem de ENTRAR no apoio, contada da face: parar no eixo deixava 5 cm dentro de uma parede de 14 */
+        var AsA = 1.5 * Vmax / mat.fyd /* laje sem estribo: aℓ = 1,5 d */, an = V.ancoragemNecessaria(arm.phi, mat, Math.min(AsA, arm.As), arm.As, { aderencia: "boa" });
+        out.entraNoApoio = an.lbNec; res.premissa("Largura do apoio (viga ou parede)", fmt(apoio, 0) + " cm", num(e.apoio, 0) ? "projetista" : "adotada");
+        res.ver("Barra de baixo dentro do apoio, desde a face", an.lbNec, apoio - cob, "cm", { soAviso: true, norma: "NBR 6118", item: "9.4.2.5", obs: "se não couber, dobrar a ponta para cima dentro do apoio" });
+      }
       /* flecha: caso equivalente de carga uniforme com o mesmo momento; no lance inclinado, divide por cos α */
       var caso = balanco ? { tipo: "balanco", p: pQP / 100, L: Lc } : { tipo: "biapoiada", p: pQP / 100 / (tipo === "longitudinal" ? cos : 1), L: Lc };
       var f = V.flecha(sec, arm ? arm.As : As, 0, out.Mqp * 100, mat, { caso: caso, limite: "visual", L: balanco ? 2 * Lc : Lc });

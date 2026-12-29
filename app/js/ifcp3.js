@@ -283,7 +283,7 @@
       });
 
       /* ================= FUNDAÇÃO ================= */
-      var MAPA_F = { sapata: "sapata", corrida: "corrida", bloco: "bloco", estaca: "estaca", baldrame: "baldrame", radier: "radier" };
+      var MAPA_F = { sapata: "sapata", corrida: "corrida", bloco: "bloco", estaca: "estaca", baldrame: "baldrame", radier: "radier", tubulao: "estaca" };
       arr(st.fundacoes).forEach(function (f) {
         if (!f || f.id == null) return;
         if (!f.ok) { A.avisos.push("fundação " + f.id + ": " + (arr(f.avisos)[0] || "medidas inválidas") + " — ficou de fora do IFC"); return; }
@@ -307,6 +307,20 @@
           for (var k = 0; k < 4; k++) { var j = (k + 1) % 4; faces.push([Bk[k], Bk[j], Rk[j], Rk[k]]); faces.push([Rk[k], Rk[j], Tk[j], Tk[k]]); }
           var br = A.brepFaces(faces);
           if (br) { A.pintar(br, mat); itens.push(br); rep = "Brep"; }
+        } else if (f.tipoFundacao === "tubulao" && f.aneisTubulao) {
+          /* fuste cilíndrico + base (rodapé e tronco) em faces planas */
+          var hb = num(f.alturaBaseEf, 0), sf = A.extrudado(A.circulo(num(f.diametroEf, 0) / 2), A.pos3([num(f.x, 0), -num(f.z, 0), z0 + hb]), H - hb);
+          A.pintar(sf, mat); itens.push(sf);
+          if (hb > 0) {
+            var no = function (anel, zz) { return anel.map(function (q) { return [q.x, -q.z, zz]; }); };
+            var Bt = no(f.aneisTubulao.base, z0), Rt = no(f.aneisTubulao.base, z0 + num(f.rodapeEf, 0)), Tt = no(f.aneisTubulao.fuste, z0 + hb);
+            var as = 0; for (var i2 = 0; i2 < Bt.length; i2++) { var a2 = Bt[i2], b3 = Bt[(i2 + 1) % Bt.length]; as += a2[0] * b3[1] - b3[0] * a2[1]; }
+            if (as < 0) { Bt.reverse(); Rt.reverse(); Tt.reverse(); }
+            var fc = [Bt.slice().reverse(), Tt.slice()];
+            for (var t = 0; t < Bt.length; t++) { var u = (t + 1) % Bt.length; fc.push([Bt[t], Bt[u], Rt[u], Rt[t]]); fc.push([Rt[t], Rt[u], Tt[u], Tt[t]]); }
+            var bt2 = A.brepFaces(fc);
+            if (bt2) { A.pintar(bt2, mat); itens.push(bt2); rep = "Brep"; }
+          }
         } else if (P.length >= 3) {
           var s1 = A.extrudado(A.perfilPoli(P, null, null, "fundação " + f.id), A.pos3([0, 0, z0]), H);
           A.pintar(s1, mat); itens.push(s1);

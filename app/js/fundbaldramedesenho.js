@@ -37,10 +37,13 @@
     var y0 = fundo + 34;
     g.vaos.forEach(function (v, i) { c += cotaH(X(E.eixos[i]), X(E.eixos[i + 1]), y0, fmt(v * 100)); });
     /* posições separadas: estribos por vão e as barras longitudinais, cada uma na sua linha */
-    var y = y0 + 44;
+    var porVao = {}, maxEst = 1;
+    lista.forEach(function (it) { if (it.p.tipo === "estribo") { porVao[it.tramo] = (porVao[it.tramo] || 0) + 1; maxEst = Math.max(maxEst, porVao[it.tramo]); } });
+    var y = y0 + 44 + (maxEst - 1) * 14, jaEst = {};
     lista.forEach(function (it) {
       var p = it.p, qtd = it.qtd != null ? it.qtd : p.qtd;
-      if (p.tipo === "estribo") { c += texto(X(it.x0 + g.vaos[it.tramo] * 50), y0 + 18, p.id + " — " + qtd + " Ø" + fmt(p.phi) + " c/" + fmt(p.s, p.s % 1 ? 1 : 0) + " C=" + fmt(p.comprimentoCm)); return; }
+      /* um vão com estribo c/10 nas pontas e c/20 no meio tem duas posições: uma em cada linha, senão os textos se montam */
+      if (p.tipo === "estribo") { var n = jaEst[it.tramo] = (jaEst[it.tramo] || 0) + 1; c += texto(X(it.x0 + g.vaos[it.tramo] * 50), y0 + 4 + 14 * n, p.id + " — " + qtd + " Ø" + fmt(p.phi) + " c/" + fmt(p.s, p.s % 1 ? 1 : 0) + " C=" + fmt(p.comprimentoCm)); return; }
       if (!it.trecho) return;
       var a = X(it.trecho[0]), b = X(it.trecho[1]), dy = /positiva/.test(p.tipo) ? -7 : 7, pts = [[a, y], [b, y]];
       (p.ganchos || []).forEach(function (gc) { if (gc.lado === "esq") pts.unshift([a, y + dy]); else if (gc.lado === "dir") pts.push([b, y + dy]); });

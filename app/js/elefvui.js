@@ -4,6 +4,7 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
+  function qtos(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
   var TRANCADA = "Os cálculos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
   function E() { return global.EleFv; }
   function D() { return global.EleFvDesenho; }
@@ -80,7 +81,7 @@
     var q = r.quant, L = [["Módulo fotovoltaico " + f1(r.e.pm) + " Wp", q.modulos + " un"], ["Inversor " + f1(r.pac) + " kW, " + Math.round(r.e.nmppt) + " MPPT", "1 un"],
       ["Cabo solar " + q.secdc + " mm² (positivo + negativo)", Math.round(q.caboCC) + " m"]];
     if (q.fusiveis) L.push(["Fusível gPV " + q.fusivel + " A com base", q.fusiveis + " un"]);
-    L.push(["DPS CC", q.dpsCC + " un"], ["Interruptor-seccionador CC (" + q.mppts + " circuito(s) independente(s))", q.seccionadoras + " un"], ["Cabo CA " + q.cabosCA, Math.round(q.caboCA) + " m"], ["Disjuntor CA " + q.disjuntorCA + " A", "1 un"], ["DPS CA", "1 conjunto"]);
+    L.push(["DPS CC", q.dpsCC + " un"], ["Interruptor-seccionador CC (" + qtos(q.mppts, "circuito independente", "circuitos independentes") + ")", q.seccionadoras + " un"], ["Cabo CA " + q.cabosCA, Math.round(q.caboCA) + " m"], ["Disjuntor CA " + q.disjuntorCA + " A", "1 un"], ["DPS CA", "1 conjunto"]);
     if (q.trilho > 0) L.push(["Perfil de fixação (estimativa, sem emendas)", Math.ceil(q.trilho) + " m"]);
     return L;
   }

@@ -13,6 +13,7 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
+  function qtos(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
 
   function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* sem */ } } return null; }
   function NC() { return dep("NativCalc", "./nativcalc.js"); }
@@ -136,7 +137,7 @@
       var poe = p.cameras * porta(e.wCam) + p.aps * porta(e.wAp) + p.tel * porta(e.wTel), poeDisp = switches * e.poeSw;
       var usados = [p.cameras ? e.wCam : 0, p.aps ? e.wAp : 0, p.tel ? e.wTel : 0], maior = Math.max.apply(null, usados);
       if (maior > 0) R.ver(P + "equipamento dentro do máximo de uma porta PoE", r2(maior), 71.3, "W", { norma: "IEEE 802.3bt", obs: maior > 25.5 && maior <= 71.3 ? "pede switch 802.3bt (PoE++)" : "" });
-      if (poe > 0) R.ver(P + "potência PoE pedida ≤ orçamento dos switches", r2(poe), poeDisp, "W", { norma: "IEEE 802.3af/at/bt", obs: switches + " switch(es) de " + f1(e.poeSw) + " W; soma pela classe de cada porta (15,4 / 30 / 60 / 90 W)" });
+      if (poe > 0) R.ver(P + "potência PoE pedida ≤ orçamento dos switches", r2(poe), poeDisp, "W", { norma: "IEEE 802.3af/at/bt", obs: qtos(switches, "switch", "switches") + " de " + f1(e.poeSw) + " W; soma pela classe de cada porta (15,4 / 30 / 60 / 90 W)" });
       if (maior > 12.95 && e.categoria !== "6a") R.ver(P + "categoria 6A com PoE+ ou PoE++", 1, 1, "", { sit: "atencao", norma: "regra geral CeTI/USP", obs: "cabos agrupados aquecem: a referência exige 6A" });
       /* calha: ocupação de 40 % com todos os cabos na saída do rack */
       var area = T * Math.PI * cat.d * cat.d / 4, precisa = area / 0.4, calha = null;
@@ -160,7 +161,7 @@
     /* ---- gravação das câmeras (TB decimais) */
     var tb = tot.cameras * e.bitrate * 1e6 / 8 * 86400 * e.dias * (e.grava / 100) / 1e12;
     if (tot.cameras > 0) {
-      R.premissa("Gravação das câmeras", f2(tb) + " TB úteis: " + tot.cameras + " câmera(s) × " + f1(e.bitrate) + " Mbit/s × " + Math.round(e.dias) + " dias × " + Math.round(e.grava) + " % do tempo", "taxa conforme resolução, codec e cena — conferir na folha da câmera");
+      R.premissa("Gravação das câmeras", f2(tb) + " TB úteis: " + qtos(tot.cameras, "câmera", "câmeras") + " × " + f1(e.bitrate) + " Mbit/s × " + Math.round(e.dias) + " dias × " + Math.round(e.grava) + " % do tempo", "taxa conforme resolução, codec e cena — conferir na folha da câmera");
       R.premissa("Gravador (NVR)", "com ao menos " + Math.ceil(tot.cameras * (1 + e.reserva / 100) - 1e-9) + " canais e discos para " + f2(tb) + " TB úteis (somar a redundância escolhida)", "");
     }
     R.premissa("Meio físico", cat.nome + " U/UTP, diâmetro usual " + f1(cat.d) + " mm; " + bk.nome + " no backbone", "");

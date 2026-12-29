@@ -173,7 +173,7 @@
     var cit = function (it) { return T.n5410(it); };
     R.premissa("Carga", r2(c.S_kVA) + " kVA; corrente nominal " + f2(c.Inom) + " A" + (e.fd < 1 ? "; fator de demanda " + f2(e.fd) : ""), "");
     R.premissa("Sistema", e.sistema + " " + (e.sistema === "FN" ? e.V + " V fase-neutro" : e.V + " V") + "; fp " + f2(e.fp) + (e.uso === "motor" ? "; rendimento " + f2(e.rend) : ""), "");
-    R.premissa("Instalação", METODOS[e.ref] + "; " + e.temp + " °C" + (e.ref === "D" ? " no solo" : "") + "; " + e.nAgrup + " circuito(s) agrupado(s); " + f2(e.L) + " m", cit("Tabelas 33, 40 e 42"));
+    R.premissa("Instalação", METODOS[e.ref] + "; " + e.temp + " °C" + (e.ref === "D" ? " no solo" : "") + "; " + (e.nAgrup === 1 ? "1 circuito" : e.nAgrup + " circuitos agrupados") + "; " + f2(e.L) + " m", cit("Tabelas 33, 40 e 42"));
     R.premissa("Cabo", "cobre, PVC 70 °C (750 V ou 0,6/1 kV)", cit("Tabelas 36 e 38"));
     R.premissa("Reatância do cabo", f2(e.x) + " Ω/km (valor usual — conferir no catálogo do cabo)", "");
     R.ver("Disjuntor ≥ corrente de projeto", c.Ib, a.In, "A", { norma: cit("5.3.4.1 a)") });

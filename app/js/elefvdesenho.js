@@ -4,6 +4,7 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
+  function qtos(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
   function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
@@ -31,7 +32,7 @@
   function planta(r) {
     var p = posicoes(r), W = 600, k = Math.min(520 / p.rl, 360 / p.rw), ox = 40, oy = 36, H = oy + p.rw * k + 70;
     function X(x) { return ox + (x + p.rl / 2) * k; } function Y(z) { return oy + (z + p.rw / 2) * k; }
-    var s = T(10, 18, "Planta do telhado: " + r.n + " módulos em " + r.nstr + " string(s) de " + r.ns, { b: 1, s: 13 });
+    var s = T(10, 18, "Planta do telhado: " + qtos(r.n, "módulo", "módulos") + " em " + qtos(r.nstr, "string", "strings") + " de " + r.ns, { b: 1, s: 13 });
     s += R(X(-p.rl / 2), Y(-p.rw / 2), p.rl * k, p.rw * k, "#f1f3f5");
     p.itens.forEach(function (m) {
       s += R(X(m.x), Y(m.z), m.w * k, m.h * k, cor(m.s), "#fff");
@@ -39,7 +40,7 @@
     });
     s += T(X(0), Y(p.rw / 2) + 16, f1(p.rl) + " m", { a: "middle", b: 1 }) + T(X(-p.rl / 2) - 6, Y(0), f1(p.rw) + " m", { a: "end", b: 1 });
     if (!r.telhado) s += T(10, H - 8, "Arranjo esquemático: informe o telhado e o tamanho do módulo para posicionar de verdade.", { s: 10, c: "#b45309" });
-    else if (p.fora > 0) s += T(10, H - 8, "Não cabem " + p.fora + " módulo(s) nesta área.", { s: 11, c: "#d93025", b: 1 });
+    else if (p.fora > 0) s += T(10, H - 8, (p.fora === 1 ? "Não cabe " : "Não cabem ") + qtos(p.fora, "módulo", "módulos") + " nesta área.", { s: 11, c: "#d93025", b: 1 });
     var i, x = 10;
     for (i = 0; i < Math.min(r.nstr, 8); i++) { s += R(x, H - 36, 10, 10, cor(i), cor(i)) + T(x + 14, H - 27, "S" + (i + 1), { s: 10 }); x += 52; }
     return svg(W, H, s);

@@ -90,7 +90,9 @@ function pressaoMalha(p, sigmaRef, y) {
   const poe = (x, yy, z, c) => { pos.push(x + ox, yy, z); col.push(c.r, c.g, c.b); return pos.length / 3 - 1; };
   const no = (x, z) => p.vals[Math.round((z + p.B / 2) / p.B * nz) * (nx + 1) + Math.round((x + p.A / 2) / p.A * nx)];
   const sig = (x, z) => Math.max(0, p.vals ? no(x, z) : p.a + p.b * x + p.c * z);
-  const pt = (i, k) => [-p.A / 2 + p.A * i / nx, -p.B / 2 + p.B * k / nz];
+  /* p.B1/p.B2: largura variável ao longo de x (sapata trapezoidal) */
+  const larg = x => p.B2 != null ? p.B1 + (p.B2 - p.B1) * (x + p.A / 2) / p.A : p.B;
+  const pt = (i, k) => { const x = -p.A / 2 + p.A * i / nx, w = larg(x); return [x, -w / 2 + w * k / nz]; };
   for (let i = 0; i <= nx; i++) for (let k = 0; k <= nz; k++) { const [x, z] = pt(i, k), s = sig(x, z); poe(x, y - s * alt, z, corPressao(s / sigmaRef)); }
   for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) { const a = i * (nz + 1) + k, b = a + nz + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
   const saia = (lista) => {

@@ -119,11 +119,12 @@
     if (!f || !f.ok) return null;
     var g = num(f.giro, 0) * Math.PI / 180, cu = Math.cos(g), su = Math.sin(g), cx = num(f.x, 0), cz = num(f.z, 0);
     function W(u, w) { return [cx + u * cu - w * su, cz + u * su + w * cu]; }
+    if (f.tipoFundacao === "tubulao" && f.aneisTubulao) return f.aneisTubulao.fuste.map(function (q) { return [num(q.x, 0), num(q.z, 0)]; });   /* o pilar assenta no topo do fuste, não na base */
     if (f.tipoFundacao === "sapata" && f.chanfrada) { var bt = num(f.larguraTopoEf, f.largura), lt = num(f.comprimentoTopoEf, f.comprimento); return [W(-bt / 2, -lt / 2), W(bt / 2, -lt / 2), W(bt / 2, lt / 2), W(-bt / 2, lt / 2)]; }
     if (arr(f.planta).length >= 3) return f.planta.map(function (q) { return [num(q.x, 0), num(q.z, 0)]; });
     return null;
   }
-  var ROT = { sapata: "Sapata isolada", bloco: "Bloco sobre estacas", radier: "Radier", baldrame: "Baldrame", corrida: "Sapata corrida", estaca: "Estaca" };
+  var ROT = { sapata: "Sapata isolada", bloco: "Bloco sobre estacas", radier: "Radier", baldrame: "Baldrame", corrida: "Sapata corrida", estaca: "Estaca", tubulao: "Tubulão" };
   function fundacaoSob(P, fundacoes, op) {
     op = op || {};
     var y = num(P && P[1], 0), achou = null, perto = null;

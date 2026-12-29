@@ -225,7 +225,7 @@
    * opc.elemento (rótulo), opc.suspensoes = [{ id, RdKN, hApoioCm, hSuspCm }], opc.passoCm, opc.contagem ("arredondar" = como o livro), opc.ganchoPositivaCm (força o comprimento do gancho). */
   function detalharTramo(t, opc) {
     opc = opc || {};
-    var V = VG(), R = [], pos = [], avisos = [], pend = [], out = { id: t && t.id, ok: false, posicoes: pos, avisos: avisos, pendencias: pend, passos: R, rotulo: ROTULO };
+    var V = VG(), R = [], pos = [], avisos = [], pend = [], falhas = [], out = { id: t && t.id, ok: false, falhas: falhas, posicoes: pos, avisos: avisos, pendencias: pend, passos: R, rotulo: ROTULO };
     if (!t || !t.ok || !t.entrada || !t.trechos) { out.motivo = "tramo sem resultado do dimensionamento (C2)"; return out; }
     var en = t.entrada, mat = matDe(en.fck, en.fyk, {}); if (!mat.ok) { out.motivo = mat.motivo; return out; }
     var el = opc.elemento || ("viga " + (t.id || "")), L = en.L, bw = en.bw, h = en.h, cob = en.cobrimento, p = passoCm(opc), tr = t.trechos, pp = tr.positivo, T = en.mesa;
@@ -274,7 +274,7 @@
         var Mapoio = diagOk ? Math.max(lado === "esq" ? curvaPos[0] : curvaPos[curvaPos.length - 1], 0) : 0, Vs = lado === "esq" ? num(t.esforcos.Vesq, 0) : num(t.esforcos.Vdir, 0);
         var fa = forcaApoioExtremo({ MSd: Mapoio, z: 0.9 * pp.d, al: i.decalagem ? i.decalagem.a : al, d: pp.d, VSd: Vs, NSd: 0, fyd: mat.fyd }), nec = Math.max(fa.As, i.As.AsC || 0), nN = Math.ceil(nec / A1 - 1e-9);
         R.push({ id: "apx." + lado, nome: "Em1 18.3.2.4-b, apoio " + lado, valor: fa.As, unidade: "cm²", formula: fa.passos[0].formula, item: "NBR 6118:2023/Em1:2026 18.3.2.4-b" });
-        if (nN > kA) { if (nN <= B.n) { kA = nN; avisos.push("Apoio " + lado + ": Em1 18.3.2.4-b pede " + fmt(r2(nec), 2) + " cm² (MSd positivo no apoio): " + nN + " barras levadas ao apoio."); } else avisos.push("Apoio " + lado + ": Em1 18.3.2.4-b pede " + fmt(r2(nec), 2) + " cm² > As,ef do vão — NÃO ATENDE: prolongue mais barras."); }
+        if (nN > kA) { if (nN <= B.n) { kA = nN; avisos.push("Apoio " + lado + ": Em1 18.3.2.4-b pede " + fmt(r2(nec), 2) + " cm² (MSd positivo no apoio): " + nN + " barras levadas ao apoio."); } else { falhas.push({ nome: "Barras de baixo no apoio " + lado + " (18.3.2.4-b, As necessária/As,ef)", valor: nec / B.AsEf }); avisos.push("Apoio " + lado + ": Em1 18.3.2.4-b pede " + fmt(r2(nec), 2) + " cm² > As,ef do vão — NÃO ATENDE: prolongue mais barras."); } }
       });
       var grp = [kA]; if (B.n > kA) { var resto = B.n - kA, c1 = Math.max(0, (B.camadas[0] || 0) - kA); if (c1 > 0 && c1 < resto) { grp.push(c1); resto -= c1; } if (resto > 0) grp.push(resto); }
       var eE = extensaoApoio("esq", phi), eD = extensaoApoio("dir", phi); ext.esq = eE.ext; ext.dir = eD.ext; gancho.esq = eE.gancho; gancho.dir = eD.gancho;
@@ -321,6 +321,8 @@
       if (!interm && lg != null) {   /* Em1 18.3.2.4-d: a negativa do apoio extremo ancora desde a FACE (18.3.2.4.1): trecho reto ≤ largura do apoio − cobrimento */
         var tN = { valor: V.ancoragemTopoExtremo(n, h, mat, lg - cob).trecho };   /* a MESMA conta da verificação do cálculo */
         passo(R, "an." + lado, "Ancoragem da negativa no apoio extremo " + lado, tN.valor, "cm", "max(ℓb,nec com gancho; r + 5,5φ; 6 cm) ≤ " + fmt(r2(lg - cob), 1) + " cm (largura − c, desde a face)", "NBR 6118:2023/Em1:2026 18.3.2.4-d e 18.3.2.4.1");
+        /* ⚠ MESMO nome da verificação do cálculo (js/concviga.js): é por ele que js/concedita.js e js/fundbaldrame.js não mostram a falha duas vezes */
+        if (tN.valor > lg - cob + 1e-9) falhas.push({ nome: "Ancoragem no apoio " + lado + ", barras de cima (necessária/disponível)", valor: tN.valor / Math.max(1e-6, lg - cob) });
         if (tN.valor > lg - cob + 1e-9) avisos.push("Apoio " + lado + ": a negativa precisa de " + fmt(r2(tN.valor), 1) + " cm desde a face e o apoio só tem " + fmt(r2(lg - cob), 1) + " cm — NÃO ATENDE (18.3.2.4-d): alargue o apoio ou reduza φ.");
       }
       grp.forEach(function (nb, g) {
@@ -340,6 +342,7 @@
     var phiPE = (function () { var l = cv("bitolasMm", []).filter(function (q) { return q >= Math.max(cv("portaEstriboPhiMinMm", 6.3), phiT * cv("amarracaoPhiMinFracaoEstribo", 1)) - 1e-9; }); return l.length ? l[0] : 8; })();
     var tc = cv("transpasseConstrutivoCm", 40), xL = negCorner.esq ? negCorner.esq.ext : -ext.esq, xR = negCorner.dir ? L - negCorner.dir.ext : L + ext.dir, gap = xR - xL;
     var nPE = cv("portaEstriboNumero", 2), dupla = t.trechos.positivo && t.trechos.positivo.barrasLinha;
+    if (t.fixo && t.fixo.porta) { nPE = t.fixo.porta.n; phiPE = t.fixo.porta.phi; }   /* escolhidos pela pessoa; o φ contra o estribo é verificação no ConcViga */
     /* ⚠ o transpasse só existe onde há negativa para transpassar: sem ela (apoio extremo sem momento, caso do baldrame) o porta-estribo para no fim das positivas — somar 40 cm ali punha a barra fora do concreto */
     var tcE = negCorner.esq ? tc : 0, tcD = negCorner.dir ? tc : 0;
     if (!dupla && gap > 0) criarPos(pos, { elemento: el, tipo: "porta-estribo", nome: "Porta-estribo", phi: phiPE, qtd: nPE, comprimentoCm: acima(gap + tcE + tcD, p), trecho: [xL - tcE, xR + tcD],
@@ -361,9 +364,14 @@
         zE = Math.max(0, acima(zE - x0, 5)); zD = Math.max(0, acima(zD - (larg.dir != null ? larg.dir / 2 : 0), 5));
         if (zE + zD > Lf) { zE = Math.min(zE, Lf); zD = Math.max(0, Lf - zE); }
         out.zonasEstribo = { esq: zE, dir: zD, capacidadeMeioKN: capMeio };
-      } else { avisos.push("Sem o diagrama de V: estribo mais exigente (menor s) no vão inteiro."); }
+      }
+      /* a pessoa pediu estribo mais junto nas pontas: vale em pelo menos um quarto do vão em cada ponta, mesmo que o cortante não peça (e sem diagrama) */
+      var fe = t.fixo && t.fixo.estribo, juntoNasPontas = !!(fe && fe.sPontas && fe.sPontas < fe.s);
+      if (juntoNasPontas) { var q4 = acima(Lf / 4, 5); zE = Math.min(Math.max(zE, q4), Lf); zD = Math.min(Math.max(zD, q4), Lf - zE); }
+      var emZonas = (diagOk && arr(d.V).length === d.x.length) || juntoNasPontas;
+      if (!emZonas) avisos.push("Sem o diagrama de V: estribo mais exigente (menor s) no vão inteiro.");
       function pior(a, b) { return (a.AswSEf >= b.AswSEf) ? a : b; }
-      if (diagOk && arr(d.V).length === d.x.length) {
+      if (emZonas) {
         zonas = [{ nome: "extremo esq.", len: zE, e: esq }, { nome: "meio", len: Lf - zE - zD, e: mei }, { nome: "extremo dir.", len: zD, e: dir }];
       } else zonas = [{ nome: "vão inteiro", len: Lf, e: pior(pior(esq, mei), dir) }];
       var agrup = {}, xZ = x0;
@@ -629,6 +637,8 @@
         var diag = diagDeAnalise(an, t.id), pv = an.modelo.pecas.vigas[(an.modelo.barras.filter(function (b) { return b.id === t.id; })[0] || {}).peca] || {};
         var r = detalharTramo(t, { diag: diag, elemento: "viga " + (v.marca || pv.marca || t.id), passoCm: opc.passoCm, contagem: opc.contagem, perda: opc.perda });
         if (!r.ok) { semV++; out.avisos.push("Viga " + (v.marca || t.id) + ": sem detalhamento (" + r.motivo + ")"); return; }
+        /* o tramo pode atender no cálculo e a barra de cima não ancorar no apoio: só o detalhamento vê, e o aviso ficava preso na peça, sem chegar ao memorial */
+        r.avisos.forEach(function (a) { if (/NÃO ATENDE/.test(a)) out.avisos.push("Viga " + (v.marca || pv.marca || t.id) + ": " + a); });
         out.vigas.push(r); r.posicoes.forEach(function (q) { todas.push(q); });
       });
     });

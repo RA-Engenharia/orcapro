@@ -4,6 +4,7 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
+  function qtos(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function T(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 11) + '" text-anchor="' + (o.a || "start") + '" fill="' + (o.c || "#1d2733") + '"' + (o.b ? ' font-weight="bold"' : "") + ">" + esc(s) + "</text>"; }
   function L(x1, y1, x2, y2, c, w) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (c || "#1d2733") + '" stroke-width="' + (w || 1.5) + '"/>'; }
@@ -19,10 +20,10 @@
     for (i = 0; i < n; i++) {
       var a = r.andares[n - 1 - i], y = 48 + i * 58;
       s += L(x0, y + 18, 70, y + 18, r.temFibra ? COR.dio : COR.panel, 2);
-      s += R(70, y, 190, 38, a.principal ? "#fdf1de" : "#eaf0f7") + T(165, y + 15, a.nome + (a.principal ? " (sala principal)" : ""), { a: "middle", b: 1, s: 11 }) + T(165, y + 30, "rack " + (a.racks > 1 ? a.racks + " × " : "") + a.rack + "U · " + a.switches + " switch(es)", { a: "middle", s: 10 });
+      s += R(70, y, 190, 38, a.principal ? "#fdf1de" : "#eaf0f7") + T(165, y + 15, a.nome + (a.principal ? " (sala principal)" : ""), { a: "middle", b: 1, s: 11 }) + T(165, y + 30, "rack " + (a.racks > 1 ? a.racks + " × " : "") + a.rack + "U · " + qtos(a.switches, "switch", "switches"), { a: "middle", s: 10 });
       s += L(260, y + 19, 300, y + 19, COR.panel, 2) + T(280, y + 14, "≤ " + Math.round(a.p.dmax) + " m", { a: "middle", s: 9 });
       s += R(300, y, 330, 38, "#fff") + T(308, y + 15, a.enlaces + " enlaces: " + a.p.pontos + " pontos, " + a.p.cameras + " câmeras, " + a.p.aps + " Wi-Fi", { s: 10 }) +
-        T(308, y + 30, a.caixas + " caixa(s) de cabo · calha " + (a.calha ? a.calha[0] + " × " + a.calha[1] + " mm" : "a dividir"), { s: 10 });
+        T(308, y + 30, qtos(a.caixas, "caixa", "caixas") + " de cabo · calha " + (a.calha ? a.calha[0] + " × " + a.calha[1] + " mm" : "a dividir"), { s: 10 });
     }
     return svg(W, H, s);
   }

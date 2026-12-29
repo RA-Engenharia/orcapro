@@ -13,6 +13,7 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
+  function qtos(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
 
   function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* sem */ } } return null; }
   function NC() { return dep("NativCalc", "./nativcalc.js"); }
@@ -151,10 +152,10 @@
     R.ver("Vmp da série no calor ≥ início do MPPT", e.vmin, r2(ns * vmpQuente), "V", { norma: "folha do inversor", obs: "célula a " + f0(e.tmax) + " °C" });
     R.ver("Vmp da série no frio ≤ fim do MPPT", r2(ns * vmpFrio), e.vmax, "V", { norma: "folha do inversor", soAviso: true, obs: "acima da faixa o inversor deixa de seguir a máxima potência" });
     /* ---- correntes */
-    R.ver("Isc das strings em paralelo ≤ corrente de curto do MPPT", r2(np * e.isc), e.iscmax, "A", { norma: "folha do inversor", obs: np + " string(s) por MPPT" });
+    R.ver("Isc das strings em paralelo ≤ corrente de curto do MPPT", r2(np * e.isc), e.iscmax, "A", { norma: "folha do inversor", obs: qtos(np, "string", "strings") + " por MPPT" });
     R.ver("1,25 × Isc (irradiância acima do padrão) ≤ corrente de curto do MPPT", r2(1.25 * np * e.isc), e.iscmax, "A", { norma: P, soAviso: true });
     R.ver("Imp das strings em paralelo ≤ corrente de operação do MPPT", r2(np * e.imp), e.imppt, "A", { norma: "folha do inversor", soAviso: true, obs: "acima disso o inversor limita a potência" });
-    R.ver("Strings dentro dos MPPTs do inversor", nstr, strMax, "", { norma: "folha do inversor", obs: nmppt + " MPPT(s), até " + npMax + " string(s) em paralelo em cada um" });
+    R.ver("Strings dentro dos MPPTs do inversor", nstr, strMax, "", { norma: "folha do inversor", obs: qtos(nmppt, "MPPT", "MPPTs") + ", até " + qtos(npMax, "string", "strings em paralelo") + " em cada um" });
 
     /* ---- potência CC × inversor */
     var fdi = pdc / e.pac;
@@ -179,7 +180,7 @@
     /* ⚠ strings no mesmo eletroduto aquecem umas às outras: sem o agrupamento, 10 strings em 4 mm² "atendiam" 25 A */
     var juntos = e.agrupcc >= 1 ? Math.round(e.agrupcc) : nstr, faCC = TB().fatorAgrupamento(juntos);
     var izc = (e.izdc > 0 ? e.izdc : cab.iz) * faCC;
-    R.ver("Cabo CC: corrente de projeto ≤ capacidade", r2(iproj), r2(izc), "A", { norma: P, obs: (precisaFus && fus ? "calibre do fusível" : "1,25 × Isc" + (np > 2 ? " × " + (np - 1) + " strings" : "")) + "; capacidade " + (e.izdc > 0 ? "informada" : "EN 50618, 2 cabos a 60 °C (conferir no catálogo)") + " × " + f2(faCC) + " (" + juntos + " string(s) juntas, NBR 5410 Tabela 42)" });
+    R.ver("Cabo CC: corrente de projeto ≤ capacidade", r2(iproj), r2(izc), "A", { norma: P, obs: (precisaFus && fus ? "calibre do fusível" : "1,25 × Isc" + (np > 2 ? " × " + (np - 1) + " strings" : "")) + "; capacidade " + (e.izdc > 0 ? "informada" : "EN 50618, 2 cabos a 60 °C (conferir no catálogo)") + " × " + f2(faCC) + " (" + (juntos === 1 ? "1 string sozinha" : juntos + " strings juntas") + ", NBR 5410 Tabela 42)" });
     var rT = cab.r20 * (1 + 0.00393 * (T_CABO - 20)) / 1000, dvdc = 2 * e.ldc * e.imp * rT / (ns * e.vmp) * 100;
     R.ver("Queda de tensão no lado CC", r2(dvdc), 3, "%", { norma: P, soAviso: true, obs: "2 × " + f1(e.ldc) + " m, " + e.secdc + " mm², recomendação de até 3 %" });
     var uc = Math.max(1.2 * vocS, vocSf);
@@ -202,7 +203,7 @@
 
     /* ---- telhado e peso */
     var tl = telhado(e);
-    if (tl) R.ver("Módulos cabem na área do telhado", n, tl.capacidade, "un", { norma: "geometria", obs: tl.cols + " por fileira × " + tl.linhas + " fileira(s), " + (e.posicao === "paisagem" ? "paisagem" : "retrato") + ", margem " + f2(e.margem) + " m" + (tl.alfa != null ? "; passo " + f2(tl.passo) + " m pelo sol do meio-dia no inverno (" + f1(tl.alfa) + "°)" : "") });
+    if (tl) R.ver("Módulos cabem na área do telhado", n, tl.capacidade, "un", { norma: "geometria", obs: tl.cols + " por fileira × " + qtos(tl.linhas, "fileira", "fileiras") + ", " + (e.posicao === "paisagem" ? "paisagem" : "retrato") + ", margem " + f2(e.margem) + " m" + (tl.alfa != null ? "; passo " + f2(tl.passo) + " m pelo sol do meio-dia no inverno (" + f1(tl.alfa) + "°)" : "") });
     else R.pendencia("Informe as dimensões do módulo e do telhado para conferir se os módulos cabem.");
     if (e.telhado === "laje" && e.beta > 0 && !(tl && tl.alfa != null)) R.pendencia("Informe a latitude para espaçar as fileiras na laje sem sombra.");
     if (tl && tl.alfa != null) R.aviso("O espaçamento entre fileiras vale para o meio-dia: de manhã e à tarde no inverno há sombra parcial.");

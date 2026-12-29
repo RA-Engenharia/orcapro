@@ -76,16 +76,25 @@
   }
 
   function assocPlanta(res) {
-    var d = res.dims, k = Math.min(560 / d.A, 260 / d.B), x0 = 60, y0 = 30;
-    function X(x) { return x0 + x * k; } function Y(z) { return y0 + (z + d.B / 2) * k; }
-    var c = ret(X(0), y0, d.A * k, d.B * k, CONC);
-    res.faixas.forEach(function (f, i) { var a = i === 0 && d.x1 - d.ap1 / 2 < d.d / 2 ? 0 : f.x - f.w / 2; c += ret(X(a), y0, (Math.min(d.A, f.x + f.w / 2) - a) * k, d.B * k, "rgba(192,57,43,0.08)", ACO, 0.8); });
+    var d = res.dims, B1 = d.B1 || d.B, B2 = d.B2 || d.B, Bm = Math.max(B1, B2), k = Math.min(560 / d.A, 280 / Bm), x0 = 70, y0 = 30, W = d.A * k + 150;
+    function X(x) { return x0 + x * k; } function Y(z) { return y0 + (z + Bm / 2) * k; }
+    function larg(x) { return B1 + (B2 - B1) * x / d.A; }
+    var c = poli([[X(0), Y(-B1 / 2)], [X(d.A), Y(-B2 / 2)], [X(d.A), Y(B2 / 2)], [X(0), Y(B1 / 2)]], CONC, "#1d2733", 1.2);
+    if (res.comVR) {
+      c += ret(X(0), Y(-d.bw / 2), d.A * k, d.bw * k, "rgba(27,79,138,0.14)", BIELA, 1);
+      c += texto(X(d.A / 2), Y(-d.bw / 2) - 5, "viga de rigidez " + fmt(d.bw) + " × " + fmt(d.hv));
+    } else res.faixas.forEach(function (f, i) {
+      var a = i === 0 && d.x1 - d.ap1 / 2 < d.d / 2 ? 0 : f.x - f.w / 2, z = Math.min(d.A, f.x + f.w / 2);
+      c += poli([[X(a), Y(-larg(a) / 2)], [X(z), Y(-larg(z) / 2)], [X(z), Y(larg(z) / 2)], [X(a), Y(larg(a) / 2)]], "rgba(192,57,43,0.08)", ACO, 0.8);
+    });
     c += ret(X(d.x1 - d.ap1 / 2), Y(-d.bp1 / 2), d.ap1 * k, d.bp1 * k, "#8b97a6") + ret(X(d.x2 - d.ap2 / 2), Y(-d.bp2 / 2), d.ap2 * k, d.bp2 * k, "#8b97a6");
-    c += texto(X(d.x1), Y(-d.bp1 / 2) - 4, "P1") + texto(X(d.x2), Y(-d.bp2 / 2) - 4, "P2");
-    c += cotaH(X(d.x1), X(d.x2), y0 + d.B * k + 18, fmt(d.z)) + cotaH(X(0), X(d.A), y0 + d.B * k + 40, "A = " + fmt(d.A));
-    c += cotaV(y0, y0 + d.B * k, 30, "B = " + fmt(d.B));
-    c += texto(X(d.A / 2), y0 + d.B * k + 58, "PLANTA — faixas sob os pilares com armadura transversal calculada · h = " + fmt(d.h));
-    return svg(d.A * k + 120, y0 + d.B * k + 68, c, "Planta da sapata associada");
+    c += texto(X(d.x1), Y(d.bp1 / 2) + 13, "P1") + texto(X(d.x2), Y(d.bp2 / 2) + 13, "P2");
+    var baixo = y0 + Bm * k;
+    c += cotaH(X(d.x1), X(d.x2), baixo + 18, fmt(d.z)) + cotaH(X(0), X(d.A), baixo + 40, "A = " + fmt(d.A));
+    if (res.forma === "trapezoidal") c += cotaV(Y(-B1 / 2), Y(B1 / 2), 34, "B1 = " + fmt(B1)) + cotaV(Y(-B2 / 2), Y(B2 / 2), W - 30, "B2 = " + fmt(B2));
+    else c += cotaV(y0, baixo, 34, "B = " + fmt(d.B));
+    c += texto(X(d.A / 2), baixo + 58, "PLANTA — " + (res.comVR ? "sapata armada na transversal a partir da viga" : "faixas sob os pilares com armadura transversal calculada") + " · h = " + fmt(d.h));
+    return svg(W, baixo + 68, c, "Planta da sapata associada");
   }
   function assocDiagramas(res) {
     var D = res.esforcos.diagrama;

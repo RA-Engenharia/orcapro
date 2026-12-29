@@ -17,8 +17,8 @@
  *   pilares:   p.M / p.H = momento e força na direção P1→P2 (+ empurra a resultante de P1 para P2);
  *              p.Mt / p.Ht = na direção transversal. H atua no topo da fundação (braço = h).
  * ⚠ Os momentos entram por estática (excentricidade da resultante); não são dos exemplos da apostila.
- * ⚠ Trapezoidal, viga de rigidez e divisa sem viga de equilíbrio não são tratadas. σadm é dado do laudo; recalque é a
- *   ferramenta própria (js/fundrecalque.js).
+ *   associada aceita forma: "trapezoidal" (sobra1/sobra2 = sobras além das faces; geo B1/B2) e vr: true (viga de rigidez; geo bw/hv)
+ * ⚠ Divisa sem viga de equilíbrio não é tratada. σadm é dado do laudo; recalque é a ferramenta própria (js/fundrecalque.js).
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -397,10 +397,20 @@
   }
   var CONFERENCIA = 3;   /* carimbo da peça levada ao modelo: mudou a conta da associada para mais exigente → sobe */
 
+  /* TRAPEZOIDAL (Bastos 1.12.3): o trapézio tem o centro de gravidade no centro de carga —
+     x = A/3·(B1 + 2B2)/(B1 + B2), com (B1 + B2)/2·A = S. Só existe para A/3 < x < 2A/3. */
+  function trapezio(S, A, x) { return { B1: 2 * S / A * (2 - 3 * x / A), B2: 2 * S / A * (3 * x / A - 1) }; }
+  /* centro e inércias da planta: xc a partir da ponta do P1; Ix no comprimento; It na largura */
+  function plantaProps(A, B1, B2) {
+    var S = A * (B1 + B2) / 2;
+    return { S: S, xc: A * (B1 + 2 * B2) / (3 * (B1 + B2)), Ix: A * A * A * (B1 * B1 + 4 * B1 * B2 + B2 * B2) / (36 * (B1 + B2)), It: A * (B1 * B1 * B1 + B1 * B1 * B2 + B1 * B2 * B2 + B2 * B2 * B2) / 48 };
+  }
+
   function associada(e) {
     var N = NC(), p1 = e.p1 || {}, p2 = e.p2 || {}, solo = e.solo || {}, mat = e.mat || {}, geo = e.geo || {}, opc = e.opc || {};
     var ap1 = num(p1.ap, 0), bp1 = num(p1.bp, 0), N1 = num(p1.N, 0), ap2 = num(p2.ap, 0), bp2 = num(p2.bp, 0), N2 = num(p2.N, 0);
     var z = num(e.z, 0), f = num(e.folga, NaN), divisaP1 = isFinite(f), sAdm = num(solo.sigmaAdm, 0), fck = num(mat.fck, 25), qSobre = num(e.qSobre, 0);
+    var trap = e.forma === "trapezoidal", vr = !!e.vr;
     if (!(ap1 > 0 && bp1 > 0 && ap2 > 0 && bp2 > 0)) return N.invalido("associada", "Informe os lados dos dois pilares.");
     if (!(N1 > 0 && N2 > 0)) return N.invalido("associada", "Informe a carga vertical característica dos dois pilares.");
     if (!(z > 0)) return N.invalido("associada", "Informe a distância entre os eixos dos pilares.");
@@ -409,115 +419,245 @@
     var cob = num(mat.cob, 4), gf = cv("gammaF", 1.4), kmaj = qSobre > 0 ? 1 : num(opc.kmaj, cv("kmajRigida", 1.1));
     /* momentos na base (kN·cm): longitudinais deslocam a resultante; transversais dão excentricidade na largura B */
     var hm = num(opc.hMom, 0) || num(geo.h, 0) || 60, M1 = mBase(p1, "M", "H", hm) * 100, M2 = mBase(p2, "M", "H", hm) * 100;
-    var M1t = Math.abs(mBase(p1, "Mt", "Ht", hm)) * 100, M2t = Math.abs(mBase(p2, "Mt", "Ht", hm)) * 100;
-    var R = N1 + N2, xR = (N2 * z + M1 + M2) / R, eB = (M1t + M2t) / R; /* centro de carga a partir do eixo do P1 */
-    var a1 = divisaP1 ? f + ap1 / 2 : 0, A = num(geo.A, 0);
-    if (!(A > 0)) {
-      A = divisaP1 ? teto(2 * (a1 + xR), 5) : teto(Math.max(5 * z / 3, 2 * Math.max(xR + ap1 / 2 + 15, z - xR + ap2 / 2 + 15)), 5);
-    }
-    if (!divisaP1) a1 = A / 2 - xR;
-    var x1 = a1, x2 = a1 + z, ec = x1 + xR - A / 2;
-    if (!(a1 >= ap1 / 2 - 1e-9 && x2 + ap2 / 2 <= A + 1e-9)) return N.invalido("associada", divisaP1 && !num(geo.A, 0) ? "Com o P1 na divisa, o retângulo centrado na resultante não alcança o P2 (o P2 precisa ser bem mais carregado): use a viga de equilíbrio." : "O comprimento A não cobre os dois pilares.");
-    var B = num(geo.B, 0) || teto(Math.max(eB > 0 ? ladoComExc(kmaj * R, A, eB, (sAdm - qSobre) / 1e4, 6 * Math.abs(ec) / A) : kmaj * R / (sAdm - qSobre) * 1e4 / A * (1 + 6 * Math.abs(ec) / A), Math.max(bp1, bp2) + 20, 60), 5);
-    var c2 = A - x2 - ap2 / 2, c1 = x1 - ap1 / 2, cLong = Math.max(c1, c2), cTr = (B - Math.min(bp1, bp2)) / 2;
-    var h = num(geo.h, 0) || teto(Math.max(2 * cLong / 3, 2 * cTr / 3, 40), 5), d = h - cob - 1;
-    var rigida = h >= 2 * cLong / 3 - 1e-9 && h >= 2 * cTr / 3 - 1e-9;
+    var M1t = Math.abs(mBase(p1, "Mt", "Ht", hm)) * 100, M2t = Math.abs(mBase(p2, "Mt", "Ht", hm)) * 100, Mtt = M1t + M2t;
+    var R = N1 + N2, xR = (N2 * z + M1 + M2) / R, eB = Mtt / R; /* centro de carga a partir do eixo do P1 */
+    var a1, A = num(geo.A, 0), B1, B2, pp, x1, x2, ec, sNet = (sAdm - qSobre) / 1e4;
+    var bwMin = teto(Math.max(bp1, bp2) + 5, 5), bw = vr ? (num(geo.bw, 0) || bwMin) : 0;
+    function sigMax(P) { return kmaj * (R / P.S + R * Math.abs(a1 + xR - P.xc) * Math.max(P.xc, A - P.xc) / P.Ix + Mtt * Math.max(P.B1, P.B2) / 2 / P.It); }
+    function props(b1, b2) { var P = plantaProps(A, b1, b2); P.B1 = b1; P.B2 = b2; return P; }
 
-    /* pressão linear (kN/cm) sem o peso próprio; V e M ao longo de A, pilares como cargas concentradas */
-    var p0 = R / A * (1 - 6 * ec / A), p1L = R / A * (1 + 6 * ec / A), k = (p1L - p0) / A;
-    function V(x, lado) { return p0 * x + k * x * x / 2 - (x > x1 + (lado || 0) * 1e-6 ? N1 : 0) - (x > x2 + (lado || 0) * 1e-6 ? N2 : 0); }
-    function M(x, lado) { return p0 * x * x / 2 + k * x * x * x / 6 - N1 * Math.max(0, x - x1) - N2 * Math.max(0, x - x2) + (x > x1 + (lado || 0) * 1e-6 ? M1 : 0) + (x > x2 + (lado || 0) * 1e-6 ? M2 : 0); }
-    var xs, Mneg = 0, Mpos = 0, Vmax = 0, xneg = null, passo = A / 2000;
+    if (!trap) {
+      a1 = divisaP1 ? f + ap1 / 2 : 0;
+      if (!(A > 0)) {
+        A = divisaP1 ? teto(2 * (a1 + xR), 5) : teto(Math.max(5 * z / 3, 2 * Math.max(xR + ap1 / 2 + 15, z - xR + ap2 / 2 + 15)), 5);
+      }
+      if (!divisaP1) a1 = A / 2 - xR;
+      x1 = a1; x2 = a1 + z; ec = x1 + xR - A / 2;
+      if (!(a1 >= ap1 / 2 - 1e-9 && x2 + ap2 / 2 <= A + 1e-9)) return N.invalido("associada", divisaP1 && !num(geo.A, 0) ? "Com o P1 na divisa, o retângulo centrado na resultante não alcança o P2 (o P2 precisa ser bem mais carregado): use a forma trapezoidal ou a viga de equilíbrio." : "O comprimento A não cobre os dois pilares.");
+      var B = num(geo.B, 0) || teto(Math.max(eB > 0 ? ladoComExc(kmaj * R, A, eB, sNet, 6 * Math.abs(ec) / A) : kmaj * R / (sAdm - qSobre) * 1e4 / A * (1 + 6 * Math.abs(ec) / A), Math.max(bp1, bp2) + 20, bw ? bw + 20 : 0, 60), 5);
+      B1 = B2 = B; pp = props(B, B);
+    } else {
+      var sob1 = divisaP1 ? f : num(e.sobra1, 40), sob2 = num(e.sobra2, NaN);
+      a1 = sob1 + ap1 / 2;
+      function razao(comp) { return (a1 + xR) / comp; }
+      if (!(A > 0)) {
+        /* a sobra além do P2: a informada, ou a que leva o centro de carga para dentro do terço médio */
+        var cand = isFinite(sob2) ? [sob2] : [40, 30, 20, 15, 10, 50, 60, 80, 100, 130, 160, 200, 250, 300], i;
+        for (i = 0; i < cand.length; i++) { var t = teto(a1 + z + ap2 / 2 + cand[i], 5); if (razao(t) >= 0.345 && razao(t) <= 0.655) { A = t; break; } }
+        if (!(A > 0)) A = teto(a1 + z + ap2 / 2 + cand[0], 5);
+      }
+      x1 = a1; x2 = a1 + z;
+      if (!(x2 + ap2 / 2 <= A + 1e-9)) return N.invalido("associada", "O comprimento A não cobre os dois pilares.");
+      var x = a1 + xR, gB1 = num(geo.B1, 0), gB2 = num(geo.B2, 0);
+      if (!(gB1 > 0 && gB2 > 0)) {
+        if (!(x > A / 3 + 1e-9 && x < 2 * A / 3 - 1e-9)) return N.invalido("associada", "O centro de carga (a " + fmt(x, 0) + " cm da ponta do P1) caiu fora do terço médio do comprimento (" + fmt(A / 3, 0) + " a " + fmt(2 * A / 3, 0) + " cm): não existe trapézio. Mude o comprimento A ou as sobras, ou use a viga de equilíbrio.");
+        var S = kmaj * R / sNet, volta = 0, t2;
+        do {
+          t2 = trapezio(S, A, x);
+          B1 = gB1 || teto(Math.max(t2.B1, bp1 + 10, bw ? bw + 20 : 0), 5); B2 = gB2 || teto(Math.max(t2.B2, bp2 + 10, bw ? bw + 20 : 0), 5);
+          pp = props(B1, B2); S *= 1.02;
+        } while (sigMax(pp) > sNet + 1e-9 && ++volta < 200);
+      } else { B1 = gB1; B2 = gB2; pp = props(B1, B2); }
+      ec = x - pp.xc;
+      if (!(Math.min(B1, B2) >= 0)) return N.invalido("associada", "Larguras inválidas.");
+    }
+    var kb = (B2 - B1) / A, Bx = function (s) { return B1 + kb * Math.max(0, Math.min(A, s)); }, Bmax = Math.max(B1, B2), Bmin = Math.min(B1, B2);
+    if (vr && !(Bmin > bw)) return N.invalido("associada", "A viga de rigidez (" + fmt(bw, 0) + " cm) não cabe na largura da sapata (" + fmt(Bmin, 0) + " cm).");
+    var c2 = A - x2 - ap2 / 2, c1 = x1 - ap1 / 2, cLong = Math.max(c1, c2), cTr = (Bmax - Math.min(bp1, bp2)) / 2;
+    var h, d, rigida;
+    if (vr) {
+      h = num(geo.h, 0) || teto(Math.max((Bmax - bw) / 3, 25), 5); d = h - cob - 1;
+      rigida = h >= (Bmax - bw) / 3 - 1e-9;
+    } else {
+      h = num(geo.h, 0) || teto(Math.max(2 * cLong / 3, 2 * cTr / 3, 40), 5); d = h - cob - 1;
+      rigida = h >= 2 * cLong / 3 - 1e-9 && h >= 2 * cTr / 3 - 1e-9;
+    }
+    if (!(d > 0)) return N.invalido("associada", "Altura menor que o cobrimento.");
+
+    /* pressão do solo sem o peso próprio (kN/cm²), linear ao longo de A; q(x) = p(x)·B(x) */
+    var pa = R / pp.S - R * ec * pp.xc / pp.Ix, pk = R * ec / pp.Ix;
+    var aa = pa * B1, bb = pa * kb + pk * B1, cc = pk * kb;
+    function V(x, lado) { return aa * x + bb * x * x / 2 + cc * x * x * x / 3 - (x > x1 + (lado || 0) * 1e-6 ? N1 : 0) - (x > x2 + (lado || 0) * 1e-6 ? N2 : 0); }
+    function M(x, lado) { return aa * x * x / 2 + bb * x * x * x / 6 + cc * x * x * x * x / 12 - N1 * Math.max(0, x - x1) - N2 * Math.max(0, x - x2) + (x > x1 + (lado || 0) * 1e-6 ? M1 : 0) + (x > x2 + (lado || 0) * 1e-6 ? M2 : 0); }
+    var xs, Mneg = 0, Mpos = 0, Vmax = 0, xneg = null, passo = A / 2000, amostras = [];
     for (xs = 0; xs <= A + 1e-9; xs += passo) { var mm = M(xs); if (mm < Mneg) { Mneg = mm; xneg = xs; } if (mm > Mpos) Mpos = mm; }
-    [x1, x2].forEach(function (x) { Vmax = Math.max(Vmax, Math.abs(V(x - 1e-6)), Math.abs(V(x + 1e-6))); [M(x - 2e-6), M(x + 2e-6), M(x)].forEach(function (v) { Mpos = Math.max(Mpos, v); if (v < Mneg) { Mneg = v; xneg = x; } }); });
-    var sec = { bw: B, h: h, d: d, dl: cob + 1 }, flN = VG().flexao(sec, gf * Math.abs(Mneg), m), flP = VG().flexao({ bw: B, h: h, d: d - 1.5, dl: cob + 1 }, gf * Mpos, m) /* embaixo a longitudinal fica por dentro da transversal */, asMinV = VG().asMin(sec, m).As; /* a taxa mínima cresce com o fck: 0,15 % fixo ficava curto acima de C30 */
-    var asN = flN.ok ? Math.max(flN.As, asMinV) : NaN, asP = flP.ok ? Math.max(flP.As, asMinV) : NaN;
+    for (xs = 0; xs <= 200; xs++) amostras.push([A * xs / 200, M(A * xs / 200)]);
+    var xCrit = x1, rCrit = 0;
+    [x1, x2].forEach(function (x) {
+      [x - 1e-6, x + 1e-6].forEach(function (s) { var v = Math.abs(V(s)); Vmax = Math.max(Vmax, v); if (v / Bx(s) > rCrit) { rCrit = v / Bx(s); xCrit = s; } });
+      [M(x - 2e-6), M(x + 2e-6), M(x)].forEach(function (v) { Mpos = Math.max(Mpos, v); if (v < Mneg) { Mneg = v; xneg = x; } amostras.push([x, v]); });
+    });
+    for (xs = 0; xs <= A + 1e-9; xs += passo) if (xneg != null && Math.abs(xs - xneg) < passo) amostras.push([xs, M(xs)]);
 
     var res = N.novo("associada");
     cabecalho(res, e, fck, cob, sAdm);
-    res.premissa("Planta", "retangular com o centro no centro de carga dos pilares" + (divisaP1 ? " (P1 na divisa)" : ""), FONTE + " 1.12.1");
+    res.premissa("Planta", (trap ? "trapezoidal, B1 = " + fmt(B1, 0) + " cm na ponta do P1 e B2 = " + fmt(B2, 0) + " cm, centro de gravidade no centro de carga" : "retangular com o centro no centro de carga dos pilares") + (divisaP1 ? " (P1 na divisa)" : ""), FONTE + (trap ? " 1.12.3" : " 1.12.1"));
     res.premissa("Peso próprio e solo", qSobre > 0 ? "descontado " + fmt(qSobre, 1) + " kPa informado" : "Kmaj = " + fmt(kmaj, 2), "projetista");
     res.premissa("Momentos longitudinais", "pilares como cargas concentradas no eixo (a favor da segurança no momento negativo)", FONTE);
-    var sMax = kmaj * R / (A * B) * 1e4 * (1 + 6 * Math.abs(ec) / A + 6 * eB / B) + qSobre;
+    var sMax = sigMax(pp) * 1e4 + qSobre;
     if (M1 || M2 || M1t || M2t) {
-      res.premissa("Momentos na base", "longitudinais P1 " + fmt(M1 / 100, 1) + " e P2 " + fmt(M2 / 100, 1) + " kN·m (deslocam o centro de carga); transversais somados " + fmt((M1t + M2t) / 100, 1) + " kN·m", "estática");
+      res.premissa("Momentos na base", "longitudinais P1 " + fmt(M1 / 100, 1) + " e P2 " + fmt(M2 / 100, 1) + " kN·m (deslocam o centro de carga); transversais somados " + fmt(Mtt / 100, 1) + " kN·m", "estática");
       if (M1 || M2) res.pendencia("A sapata foi centrada com os momentos informados: se algum puder inverter (vento), conferir o outro sentido.");
-      res.ver("Excentricidades no núcleo (6e/A + 6e/B ≤ 1)", 6 * Math.abs(ec) / A + 6 * eB / B, 1, "", { fonte: "base toda comprimida" });
+      if (!trap) res.ver("Excentricidades no núcleo (6e/A + 6e/B ≤ 1)", 6 * Math.abs(ec) / A + 6 * eB / B1, 1, "", { fonte: "base toda comprimida" });
     }
-    res.ver("Tensão no solo", sMax, sAdm, "kPa", { fonte: eB > 0 ? "σ = R/(A·B)·(1 + 6eA/A + 6eB/B)" : "σ = R/(A·B)·(1 + 6e/A)" });
+    if (trap) {
+      var pMin = Math.min(pa, pa + pk * A) - Mtt * Bmax / 2 / pp.It;
+      res.ver("Base toda comprimida (tensão mínima ≥ 0)", Math.max(0, -pMin) * 1e4, 0, "kPa", { fonte: "σ = R/S ± R·e·x/I" });
+      res.ver("Largura em cada ponta (B − pilar ≥ 10 cm)", 10, Math.min(B1 - bp1, B2 - bp2), "cm", { soAviso: true, fonte: "OrçaPRO" });
+    }
+    res.ver("Tensão no solo", sMax, sAdm, "kPa", { fonte: trap ? "σ = Kmaj·(R/S + R·e·x/Ix + Mt·y/It)" : (eB > 0 ? "σ = R/(A·B)·(1 + 6eA/A + 6eB/B)" : "σ = R/(A·B)·(1 + 6e/A)") });
     res.ver("Excentricidade da resultante (e ≤ A/30)", Math.abs(ec), A / 30, "cm", { soAviso: true, fonte: "centro de gravidade da sapata no centro de carga" });
-    if (!flN.ok) res.ver("Flexão longitudinal negativa", 1, 0, "", { obs: flN.motivo });
-    if (!flP.ok) res.ver("Flexão longitudinal positiva", 1, 0, "", { obs: flP.motivo });
-    var barTop = emLargura(asN || 0.1, B, cob, 10, 20), barInf = emLargura(asP || 0.1, B, cob, 10, 20);
+    var comum = { A: A, B1: B1, B2: B2, Bx: Bx, h: h, d: d, cob: cob, x1: x1, x2: x2, ap1: ap1, bp1: bp1, ap2: ap2, bp2: bp2 };
+    var base = { res: res, e: e, N: N, m: m, fck: fck, cob: cob, gf: gf, amostras: amostras, Vmax: Vmax, xCrit: xCrit, Mneg: Mneg, Mpos: Mpos, M: M, V: V, p: function (x) { return pa + pk * x; }, A: A, Bx: Bx, Bmax: Bmax, Bmin: Bmin, pNet: Math.max(pa, pa + pk * A) + Mtt * Bmax / 2 / pp.It };
+    var parte = vr ? comViga(base, comum, { bw: bw, bwMin: bwMin, geo: geo, z: z, phiP: num(p1.phi, 12.5), gancho: opc.gancho !== false })
+      : semViga(base, comum, { R: R, S: pp.S, M1: M1, M2: M2, M1t: M1t, M2t: M2t, N1: N1, N2: N2, f: f, divisaP1: divisaP1, rigida: rigida });
+    res.pendencia("Cortes e traspasses das barras longitudinais pelo diagrama de momentos: conferir no projeto executivo.");
+    if (trap) res.pendencia("Planta trapezoidal: barras transversais de comprimento variável; a tabela de aço usa o comprimento médio.");
+    /* ⚠ H atua no TOPO da fundação: com viga de rigidez o braço é a altura da viga (hv), não a da sapata. Repete até o
+       braço fechar, porque a altura da viga também depende do momento */
+    var topoH = vr ? parte.vr.hv : h, voltaH = num(opc._voltaH, 0);
+    if ((!opc.hMom || voltaH) && voltaH < 8 && (num(p1.H, 0) || num(p1.Ht, 0) || num(p2.H, 0) || num(p2.Ht, 0)) && (voltaH ? topoH > hm + 0.5 : Math.abs(topoH - hm) > 0.5)) { var o2 = {}, kk; for (kk in opc) o2[kk] = opc[kk]; o2.hMom = topoH; o2._voltaH = voltaH + 1; var e2 = {}; for (kk in e) e2[kk] = e[kk]; e2.opc = o2; e2._orig = e._orig || e; return associada(e2); }
+    if (vr && Mtt > 0) res.pendencia("Torção na viga de rigidez pelo momento transversal dos pilares (" + fmt(Mtt / 100, 1) + " kN·m somados) NÃO verificada.");
+    var det = detAssociada({ A: A, B1: B1, B2: B2, Bx: Bx, h: h, d: d, cob: cob, x1: x1, x2: x2, ap1: ap1, bp1: bp1, ap2: ap2, bp2: bp2, barTop: parte.barTop, barInf: parte.barInf, faixas: parte.faixas, dist: parte.dist, est: parte.est, vr: parte.vr });
+    var S = pp.S, volVR = vr ? bw * A * Math.max(0, parte.vr.hv - h) : 0, per = vr ? 0 : null;
+    var dims = { A: A, B: Bmax, B1: B1, B2: B2, h: h, h0: h, d: d, x1: x1, x2: x2, e: ec, eB: eB, ap1: ap1, bp1: bp1, ap2: ap2, bp2: bp2, cob: cob, z: z, S: S };
+    if (vr) { dims.bw = bw; dims.hv = parte.vr.hv; }
+    var lado = Math.sqrt(A * A + (B2 - B1) * (B2 - B1) / 4);
+    return res.fechar({ tipo: "associada", forma: trap ? "trapezoidal" : "retangular", comVR: vr, assinatura: N.assinatura(e._orig || e), rigida: rigida, dims: dims,
+      esforcos: { Mneg: Mneg, Mpos: Mpos, Vmax: Vmax, xneg: xneg, p: R / A, sMax: sMax, pa: pa, pk: pk, M1: M1, M2: M2, diagrama: diagrama(V, M, A, x1, x2) }, AsTop: parte.AsTop, AsInf: parte.AsInf, barTop: parte.barTop, barInf: parte.barInf, faixas: parte.faixas, estribo: parte.est, cisalhamento: parte.cs, puncao: parte.puncao, viga: parte.vr, detalhe: det,
+      quantitativos: { concretoM3: (S * h + volVR) / 1e6, formaM2: ((B1 + B2 + 2 * lado) * h + (vr ? 2 * A * Math.max(0, parte.vr.hv - h) + 2 * bw * Math.max(0, parte.vr.hv - h) : 0)) / 1e4, acoKg: det.tabela ? det.tabela.totalKg : null } });
+  }
+
+  /* armadura longitudinal de uma faixa de largura variável: a maior necessidade entre as seções onde há aquele sinal */
+  function flexaoLong(c, q, sinal, hsec, dsec, largura) {
+    var ped = 0, falha = "", teve = false;
+    c.amostras.forEach(function (s) {
+      var mm = s[1] * sinal; if (!(mm > 1e-6)) return;
+      var w = largura ? largura : c.Bx(s[0]), sec = { bw: w, h: hsec, d: dsec, dl: c.cob + 1 }, fl = VG().flexao(sec, c.gf * mm, c.m), min = VG().asMin(sec, c.m).As;
+      teve = true;
+      if (!fl.ok) { falha = fl.motivo; return; }
+      ped = Math.max(ped, fl.As, min);
+    });
+    if (!teve) ped = VG().asMin({ bw: largura || c.Bmin, h: hsec, d: dsec, dl: c.cob + 1 }, c.m).As;
+    return { As: falha ? NaN : ped, motivo: falha };
+  }
+
+  function semViga(c, g, q) {
+    var res = c.res, m = c.m, fck = c.fck, cob = c.cob, gf = c.gf, h = g.h, d = g.d;
+    var fn = flexaoLong(c, q, -1, h, d, 0), fp = flexaoLong(c, q, 1, h, d - 1.5, 0); /* embaixo a longitudinal fica por dentro da transversal */
+    var asN = fn.As, asP = fp.As;
+    if (fn.motivo) res.ver("Flexão longitudinal negativa", 1, 0, "", { obs: fn.motivo });
+    if (fp.motivo) res.ver("Flexão longitudinal positiva", 1, 0, "", { obs: fp.motivo });
+    var barTop = emLargura(asN || 0.1, c.Bmax, cob, 10, 20), barInf = emLargura(asP || 0.1, c.Bmax, cob, 10, 20);
     res.ver("Armadura longitudinal superior", asN, barTop.As, "cm²", { norma: "NBR 6118", item: "17.2 e 17.3.5" });
     res.ver("Armadura longitudinal inferior", asP, barInf.As, "cm²", { norma: "NBR 6118", item: "17.2 e 17.3.5" });
 
-    /* transversal: faixas sob cada pilar (Bastos 1.12.2) */
-    var faixas = [{ n: "P1", Mt: M1t, N: N1, bp: bp1, w: divisaP1 ? f + ap1 + 0.5 * d : ap1 + d, x: x1 }, { n: "P2", Mt: M2t, N: N2, bp: bp2, w: ap2 + d, x: x2 }];
-    faixas.forEach(function (q) {
-      q.w = Math.min(q.w, A); var vao = (B - q.bp) / 2; q.M = q.N * (1 + 6 * q.Mt / q.N / B) / B * vao * vao / 2;
-      var fl = VG().flexao({ bw: q.w, h: h, d: d - 1, dl: cob + 1 }, gf * q.M, m), min = VG().asMin({ bw: q.w, h: h, d: d - 1, dl: cob + 1 }, m).As;
-      q.AsCalc = fl.ok ? fl.As : NaN; q.As = Math.max(q.AsCalc, min); q.porM = q.As / (q.w / 100); q.barras = porMetro(q.porM || 0.1, 8, 20);
-      res.ver("Armadura transversal sob " + q.n + " (faixa de " + fmt(q.w, 1) + " cm)", q.porM, q.barras.As, "cm²/m", { norma: "NBR 6118", item: "17.3.5" });
+    /* transversal: faixas sob cada pilar (Bastos 1.12.2); na trapezoidal, a maior largura dentro da faixa */
+    var faixas = [{ n: "P1", Mt: q.M1t, N: q.N1, bp: g.bp1, w: q.divisaP1 ? q.f + g.ap1 + 0.5 * d : g.ap1 + d, x: g.x1 }, { n: "P2", Mt: q.M2t, N: q.N2, bp: g.bp2, w: g.ap2 + d, x: g.x2 }];
+    faixas.forEach(function (fx) {
+      fx.w = Math.min(fx.w, g.A); var Bf = Math.max(c.Bx(fx.x - fx.w / 2), c.Bx(fx.x + fx.w / 2)), vao = (Bf - fx.bp) / 2; fx.B = Bf; fx.M = fx.N * (1 + 6 * fx.Mt / fx.N / Bf) / Bf * vao * vao / 2;
+      var fl = VG().flexao({ bw: fx.w, h: h, d: d - 1, dl: cob + 1 }, gf * fx.M, m), min = VG().asMin({ bw: fx.w, h: h, d: d - 1, dl: cob + 1 }, m).As;
+      fx.AsCalc = fl.ok ? fl.As : NaN; fx.As = Math.max(fx.AsCalc, min); fx.porM = fx.As / (fx.w / 100); fx.barras = porMetro(fx.porM || 0.1, 8, 20);
+      res.ver("Armadura transversal sob " + fx.n + " (faixa de " + fmt(fx.w, 1) + " cm)", fx.porM, fx.barras.As, "cm²/m", { norma: "NBR 6118", item: "17.3.5" });
     });
     var dist = porMetro(VG().asMin({ bw: 100, h: h, d: d - 1, dl: cob + 1 }, m).As, 8, 20);
 
-    /* cortante longitudinal: laje se B ≥ 5d, viga se B < 5d */
-    var Vsd = gf * Vmax, comoViga = B < 5 * d, cs = null, est = null;
+    /* cortante longitudinal: laje se B ≥ 5d, viga se B < 5d, na seção de maior V/B */
+    var Bc = c.Bx(c.xCrit), Vc = Math.abs(c.V(c.xCrit)), Vsd = gf * Vc, comoViga = Bc < 5 * d, cs = null, est = null;
+    var sec = { bw: Bc, h: h, d: d, dl: cob + 1 };
     if (comoViga) {
       cs = VG().cisalhamento(sec, Vsd, m);
       res.ver("Cortante longitudinal: biela (VSd ≤ VRd2)", Vsd, cs.VRd2, "kN", { norma: "NBR 6118", item: "17.4.2.2" });
-      if (cs.ok) { est = estribos(cs.AswS, B, cs.smax, cs.stmax, cob); if (est) res.ver("Estribos", cs.AswS, est.AswS, "cm²/m", { norma: "NBR 6118", item: "17.4" }); else res.ver("Estribos", cs.AswS, 0, "cm²/m", { obs: "aumente h" }); }
+      if (cs.ok) { est = estribos(cs.AswS, c.Bmax, cs.smax, cs.stmax, cob); if (est) res.ver("Estribos", cs.AswS, est.AswS, "cm²/m", { norma: "NBR 6118", item: "17.4" }); else res.ver("Estribos", cs.AswS, 0, "cm²/m", { obs: "aumente h" }); }
     } else {
-      var rho1 = Math.min(0.02, barTop.As / (B * d)), VRd1 = 0.25 * m.fctd * Math.max(1, 1.6 - d / 100) * (1.2 + 40 * rho1) * B * d;
+      var rho1 = Math.min(0.02, barTop.As * (Bc / c.Bmax) / (Bc * d)), VRd1 = 0.25 * m.fctd * Math.max(1, 1.6 - d / 100) * (1.2 + 40 * rho1) * Bc * d;
       res.ver("Cortante longitudinal (laje sem estribo)", Vsd, VRd1, "kN", { norma: "NBR 6118", item: "19.4.1" });
     }
 
     /* punção: diagonal no contorno C e, na flexível, contorno C' */
-    var rhoX = barTop.As / (B * h), rhoY = 0.0015, rho = Math.min(0.02, Math.sqrt(rhoX * rhoY));
-    var puncao = [{ n: "P1", N: N1, ap: ap1, bp: bp1, rho: rho, borda: divisaP1 ? f : null, M: [M1, M1t] }, { n: "P2", N: N2, ap: ap2, bp: bp2, rho: rho, borda: null, M: [M2, M2t] }];
+    var rhoX = barTop.As / (c.Bmax * h), rhoY = 0.0015, rho = Math.min(0.02, Math.sqrt(rhoX * rhoY));
+    var puncao = [{ n: "P1", N: q.N1, ap: g.ap1, bp: g.bp1, x: g.x1, rho: rho, borda: q.divisaP1 ? q.f : null, M: [q.M1, q.M1t] }, { n: "P2", N: q.N2, ap: g.ap2, bp: g.bp2, x: g.x2, rho: rho, borda: null, M: [q.M2, q.M2t] }];
     var fcd2 = 0.6 * (1 - fck / 250) * m.fcd;
-    puncao.forEach(function (q) {
+    puncao.forEach(function (p) {
       /* ⚠ perímetro reduzido na borda (19.5.2.3) e parcela K·MSd/(Wp·d) dos momentos (19.5.2.2), pelo mesmo motor da punção em
          laje; antes o momento ficava só como pendência e o pilar de divisa usava os lados inteiros */
-      var CPx = dep("ConcPuncao", "./concpuncao.js"), g = { forma: "ret", posicao: q.borda != null ? "borda" : "interno", c1: q.ap, c2: q.bp }, Md = [gf * q.M[0], gf * q.M[1]];
-      var tau0 = CPx.tensao(g, 0, d, gf * q.N, Md, 0).tau;
-      res.ver("Compressão diagonal no " + q.n + " (contorno C)", tau0 * 10, tauRd2(m, fck) * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.1" });
-      if (rigida) return;
-      var xp = q.n === "P1" ? x1 : x2, press = function (x) { return (p0 + k * x) / B; };
-      /* ⚠ o pior contorno pode estar mais perto que 2d: ali o solo alivia menos e o ganho 2d/a* não compensa. Até a 1.2.656 só o
+      var CPx = dep("ConcPuncao", "./concpuncao.js"), gp = { forma: "ret", posicao: p.borda != null ? "borda" : "interno", c1: p.ap, c2: p.bp }, Md = [gf * p.M[0], gf * p.M[1]];
+      var tau0 = CPx.tensao(gp, 0, d, gf * p.N, Md, 0).tau;
+      res.ver("Compressão diagonal no " + p.n + " (contorno C)", tau0 * 10, tauRd2(m, fck) * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.1" });
+      if (q.rigida) return;
+      /* ⚠ o pior contorno pode estar mais perto que 2d: ali o solo alivia menos e o ganho 2d/a* não compensa. Até a junção 6 só o
          mais afastado era conferido (a sapata isolada já varria todos) */
-      var aMax = Math.min(2 * d, (B - q.bp) / 2), NA = 40, ia, pior = null;
+      var aMax = Math.min(2 * d, (Math.min(c.Bx(p.x - p.ap / 2), c.Bx(p.x + p.ap / 2)) - p.bp) / 2), NA = 40, ia, pior = null;
       if (!(aMax > 0)) return;
-      var ke = Math.min(2, 1 + Math.sqrt(20 / d)), kRd = 0.13 * ke * Math.pow(100 * q.rho * fck, 1 / 3) / 10;
+      var ke = Math.min(2, 1 + Math.sqrt(20 / d)), kRd = 0.13 * ke * Math.pow(100 * p.rho * fck, 1 / 3) / 10;
       for (ia = 1; ia <= NA; ia++) {
         var a = aMax * ia / NA, u, FSd, naPonta = false;
         /* ⚠ o alívio usa a menor pressão do solo dentro do contorno, não a média da sapata: com carga excêntrica o pilar do lado
            descarregado recebia um desconto que o solo não dá */
-        var sigD = Math.max(0, Math.min(press(Math.max(0, xp - q.ap / 2 - a)), press(Math.min(A, xp + q.ap / 2 + a))));
-        if (q.borda != null) { u = CPx.contorno(g, a, d).u; FSd = gf * q.N; }
-        else { u = 2 * (q.ap + q.bp) + 2 * Math.PI * a; FSd = Math.max(0, gf * q.N - sigD * Math.min(q.ap * q.bp + 2 * (q.ap + q.bp) * a + Math.PI * a * a, A * B)); }
-        var tau = CPx.tensao(g, a, d, FSd, Md, 0).tau;
+        var sigD = Math.max(0, Math.min(c.p(Math.max(0, p.x - p.ap / 2 - a)), c.p(Math.min(c.A, p.x + p.ap / 2 + a))));
+        if (p.borda != null) { u = CPx.contorno(gp, a, d).u; FSd = gf * p.N; }
+        else { u = 2 * (p.ap + p.bp) + 2 * Math.PI * a; FSd = Math.max(0, gf * p.N - sigD * Math.min(p.ap * p.bp + 2 * (p.ap + p.bp) * a + Math.PI * a * a, q.S)); }
+        var tau = CPx.tensao(gp, a, d, FSd, Md, 0).tau;
         /* ⚠ pilar perto da ponta: o contorno C' sai da sapata e o perímetro cheio não existe — até a 1.2.652 ele era contado
            inteiro e a punção passava sem poder */
-        if (q.borda == null && pertoDaPonta(xp, q.ap, A, a)) {
-          var pt = puncaoNaPonta(CPx, q, a, d, folgaPonta(xp, q.ap, A), gf * q.N, sigD, Md);
+        if (p.borda == null && pertoDaPonta(p.x, p.ap, c.A, a)) {
+          var pt = puncaoNaPonta(CPx, p, a, d, folgaPonta(p.x, p.ap, c.A), gf * p.N, sigD, Md);
           if (pt.tau > tau) { tau = pt.tau; u = pt.u; naPonta = true; }
         }
         var tRd = Math.min(kRd * (2 * d / a), 0.5 * fcd2);
         if (!pior || tau / tRd > pior.tau / pior.tRd) pior = { a: a, u: u, tau: tau, tRd: tRd, naPonta: naPonta };
       }
       a = pior.a; u = pior.u; tau = pior.tau; tRd = pior.tRd; naPonta = pior.naPonta;
-      q.a = a; q.u = u; q.tau = tau * 10; q.tauRd1 = tRd * 10;
-      res.ver("Punção no " + q.n + " (contorno C', a* = " + fmt(a, 1) + " cm)", tau * 10, tRd * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.2", obs: (naPonta ? "o contorno passa da ponta da sapata: contado só o que cabe nela; " : "") + "sem armadura de punção: se reprovar, aumentar h" });
+      p.a = a; p.u = u; p.tau = tau * 10; p.tauRd1 = tRd * 10;
+      res.ver("Punção no " + p.n + " (contorno C', a* = " + fmt(a, 1) + " cm)", tau * 10, tRd * 10, "MPa", { norma: "NBR 6118", item: "19.5.3.2", obs: (naPonta ? "o contorno passa da ponta da sapata: contado só o que cabe nela; " : "") + "sem armadura de punção: se reprovar, aumentar h" });
     });
-    res.pendencia("Cortes e traspasses das barras longitudinais pelo diagrama de momentos: conferir no projeto executivo.");
-    if (!opc.hMom && (num(p1.H, 0) || num(p1.Ht, 0) || num(p2.H, 0) || num(p2.Ht, 0)) && Math.abs(h - hm) > 0.5) { var o2 = {}, kk; for (kk in opc) o2[kk] = opc[kk]; o2.hMom = h; var e2 = {}; for (kk in e) e2[kk] = e[kk]; e2.opc = o2; e2._orig = e; return associada(e2); }
-    var det = detAssociada({ A: A, B: B, h: h, d: d, cob: cob, x1: x1, x2: x2, ap1: ap1, bp1: bp1, ap2: ap2, bp2: bp2, barTop: barTop, barInf: barInf, faixas: faixas, dist: dist, est: est });
-    return res.fechar({ tipo: "associada", assinatura: N.assinatura(e._orig || e), rigida: rigida, dims: { A: A, B: B, h: h, h0: h, d: d, x1: x1, x2: x2, e: ec, eB: eB, ap1: ap1, bp1: bp1, ap2: ap2, bp2: bp2, cob: cob, z: z },
-      esforcos: { Mneg: Mneg, Mpos: Mpos, Vmax: Vmax, xneg: xneg, p: R / A, sMax: sMax, M1: M1, M2: M2, diagrama: diagrama(V, M, A, x1, x2) }, AsTop: asN, AsInf: asP, barTop: barTop, barInf: barInf, faixas: faixas, estribo: est, cisalhamento: cs, puncao: puncao, detalhe: det,
-      quantitativos: { concretoM3: A * B * h / 1e6, formaM2: 2 * (A + B) * h / 1e4, acoKg: det.tabela ? det.tabela.totalKg : null } });
+    return { AsTop: asN, AsInf: asP, barTop: barTop, barInf: barInf, faixas: faixas, dist: dist, est: est, cs: cs, puncao: puncao, vr: null };
   }
+
+  /* VIGA DE RIGIDEZ (Bastos 1.12.4): os diagramas longitudinais são os mesmos, resistidos pela viga (bw ≥ bp + 5); a
+     sapata trabalha na transversal, em balanço a partir da viga, com a seção de referência S1 a 0,15·bw para dentro da
+     face. A viga sozinha, retangular (sem contar a mesa da sapata), a favor da segurança. */
+  function comViga(c, g, q) {
+    var res = c.res, m = c.m, cob = c.cob, gf = c.gf, h = g.h, d = g.d, bw = q.bw, A = c.A;
+    res.premissa("Viga de rigidez", fmt(bw, 0) + " cm de largura, recebe o V e o M longitudinais; a sapata é armada na transversal a partir dela", FONTE + " 1.12.4");
+    res.premissa("Balanço transversal", "seção de referência S1 a 0,15·bw para dentro da face da viga; cortante a d/2 da face", FONTE + " 1.12.4 (CEB-70)");
+    res.ver("Largura da viga (bw ≥ pilar + 5 cm)", q.bwMin, bw, "cm", { fonte: FONTE + " 1.12.4" });
+    var lb = VG().ancoragemNecessaria(q.phiP, m, 1, 1, { gancho: q.gancho }).lbNec;
+    var hv = num(q.geo.hv, 0), imposto = hv > 0;
+    if (!imposto) hv = teto(Math.max(h, q.z / 8, lb + cob + 3, 40), 5);
+    function viga(hh) {
+      var dv = hh - cob - 1.5, fn = flexaoLong(c, q, -1, hh, dv, bw), fp = flexaoLong(c, q, 1, hh, dv - 0.5, bw), cs = VG().cisalhamento({ bw: bw, h: hh, d: dv, dl: cob + 1.5 }, gf * c.Vmax, m);
+      var dupla = VG().flexao({ bw: bw, h: hh, d: dv, dl: cob + 1.5 }, gf * Math.max(Math.abs(c.Mneg), c.Mpos), m);
+      return { d: dv, fn: fn, fp: fp, cs: cs, dupla: !dupla.ok || dupla.dupla };
+    }
+    var v = viga(hv), voltas = 0;
+    while (!imposto && voltas++ < 60 && (v.fn.motivo || v.fp.motivo || v.dupla || !v.cs.ok) && hv < 300) { hv += 5; v = viga(hv); }
+    if (v.fn.motivo || v.fp.motivo) res.ver("Viga: flexão longitudinal", 1, 0, "", { obs: v.fn.motivo || v.fp.motivo });
+    res.ver("Viga: seção sem armadura dupla (x/d ≤ 0,45)", v.dupla ? 1 : 0, 0, "", { soAviso: true });
+    var barTop = emBarras(v.fn.As || 0.1, bw, cob, 10), barInf = emBarras(v.fp.As || 0.1, bw, cob, 10);
+    res.ver("Viga: armadura superior", v.fn.As, barTop.As, "cm²", { norma: "NBR 6118", item: "17.2 e 17.3.5" });
+    res.ver("Viga: armadura inferior", v.fp.As, barInf.As, "cm²", { norma: "NBR 6118", item: "17.2 e 17.3.5" });
+    var cs = v.cs, est = null;
+    res.ver("Viga: biela comprimida (VSd ≤ VRd2)", gf * c.Vmax, cs.VRd2, "kN", { norma: "NBR 6118", item: "17.4.2.2", obs: cs.ok ? "" : cs.motivo });
+    if (cs.ok) { est = estribos(cs.AswS, bw, cs.smax, cs.stmax, cob); if (est) res.ver("Viga: estribos", cs.AswS, est.AswS, "cm²/m", { norma: "NBR 6118", item: "17.4" }); else res.ver("Viga: estribos", cs.AswS, 0, "cm²/m", { obs: "aumente a viga" }); }
+    res.ver("Ancoragem das barras do pilar na viga", lb, v.d, "cm", { norma: "NBR 6118", item: "9.4.2" });
+    var pe = VG().pele(bw, hv, v.d, hv - 2 * 6);
+    if (pe.necessaria) res.premissa("Armadura de pele", fmt(pe.AsFace, 2) + " cm² por face (h > 60 cm)", "NBR 6118 17.3.5.2.3");
+
+    /* sapata: faixa de 1 m na transversal, na maior largura e maior pressão */
+    var lbal = (c.Bmax - bw) / 2, lA = lbal + 0.15 * bw, p = c.pNet, Mt = p * lA * lA / 2 * 100; /* kN·cm por metro */
+    var As = gf * Mt / (0.85 * d * m.fyd), AsCalc = As;
+    As = Math.max(As, asMinSapata(100, d));
+    var tr = porMetro(Math.max(As, 0.1), 8, 20), Vsd = gf * p * Math.max(0, lbal - d / 2) * 100;
+    premissaMinimo(res, AsCalc, asMinSapata(100, d), "cm²/m", " transversal");
+    res.ver("Sapata: armadura transversal (S1)", As, tr.As, "cm²/m", { norma: "NBR 6118", item: "17.2 e 17.3.5" });
+    var VRd1 = 0.25 * m.fctd * Math.max(1, 1.6 - d / 100) * (1.2 + 40 * Math.min(0.02, tr.As / (100 * d))) * 100 * d;
+    res.ver("Sapata: cortante a d/2 da viga (sem estribo)", Vsd, VRd1, "kN", { norma: "NBR 6118", item: "19.4.1", obs: Vsd > VRd1 ? "aumente a altura da sapata" : "" });
+    var dist = porMetro(Math.max(0.2 * tr.As, 0.9), 5, 33);
+    var vr = { bw: bw, hv: hv, d: v.d, AsTop: v.fn.As, AsInf: v.fp.As, top: barTop, inf: barInf, est: est, pele: pe, AsTransv: As, transv: tr, dist: dist, lA: lA, Mt: Mt };
+    return { AsTop: v.fn.As, AsInf: v.fp.As, barTop: barTop, barInf: barInf, faixas: [{ n: "transversal", barras: tr }, { n: "transversal", barras: tr }], dist: dist, est: est, cs: cs, puncao: [], vr: vr };
+  }
+
   function diagrama(V, M, A, x1, x2) {
     var xs = [], i, n = 80, out;
     for (i = 0; i <= n; i++) xs.push(A * i / n);
@@ -526,29 +666,77 @@
     out = xs.map(function (x) { return { x: x, V: V(x), M: M(x) }; });
     return out;
   }
+  /* posição com barras de comprimentos diferentes (planta trapezoidal): a tabela usa o comprimento médio */
+  function variavel(id, elemento, nome, phi, barras) {
+    var na = NA(), tot = 0;
+    barras.forEach(function (b) { var i; for (i = 1; i < b.length; i++) tot += Math.sqrt(Math.pow(b[i][0] - b[i - 1][0], 2) + Math.pow(b[i][1] - b[i - 1][1], 2) + Math.pow(b[i][2] - b[i - 1][2], 2)); });
+    var P = na.posicao({ id: id, elemento: elemento, nome: nome, phi: phi, pontos: barras[0], copias: barras.map(function () { return [0, 0, 0]; }), comprimentoCm: Math.round(tot / barras.length) });
+    P.barras = barras; return P;
+  }
   function detAssociada(q) {
-    /* origem no meio da sapata; x ao longo de A */
-    var na = NA(), C = CD(), pos = [], x0 = -q.A / 2, yI = q.cob + 0.8;
-    function longit(id, nome, b, y) { pos.push(na.posicao({ id: id, elemento: "Sapata associada", nome: nome + " c/" + fmt(b.s, 1), phi: b.phi, pontos: na.barraComGanchos("x", q.A - 2 * q.cob, Math.min(q.h - 2 * q.cob - 3, 20)).map(function (v) { return [v[0], id === "N2" ? -v[1] : v[1], v[2]]; }), copias: na.distribuir(b.n, q.B - 2 * q.cob - 1.5).map(function (z) { return [0, y, z]; }) })); }
-    longit("N1", "longitudinal inferior", q.barInf, yI + 1.6);
-    longit("N2", "longitudinal superior", q.barTop, q.h - q.cob - 1);
-    /* transversais: nas faixas sob os pilares com a área calculada; fora delas, a mínima */
-    function zonaDe(x) { var i; for (i = 0; i < q.faixas.length; i++) { var f = q.faixas[i], a = i === 0 && q.x1 - q.ap1 / 2 < q.d / 2 ? 0 : f.x - f.w / 2; if (x >= a - 1e-6 && x <= f.x + f.w / 2 + 1e-6) return i; } return -1; }
-    var grupos = [[], [], []], x = q.cob + 1;
-    while (x <= q.A - q.cob) { var i = zonaDe(x), s = i >= 0 ? q.faixas[i].barras.s : q.dist.s; grupos[i + 1].push([x0 + x, yI, 0]); x += s; }
-    var nomes = ["transversal fora das faixas", "transversal sob P1", "transversal sob P2"], bs = [q.dist, q.faixas[0].barras, q.faixas[1].barras];
-    grupos.forEach(function (g, i) { if (g.length) pos.push(na.posicao({ id: "N" + (3 + i), elemento: "Sapata associada", nome: nomes[i] + " c/" + bs[i].s, phi: bs[i].phi, pontos: na.barraComGanchos("z", q.B - 2 * q.cob, Math.min(q.h - 2 * q.cob - 3, 20)), copias: g })); });
-    if (q.est) {
-      var E = na.estriboRet(q.B, q.h, q.cob, q.est.phi, "zy"), cps = [];
-      for (x = q.cob + q.est.s / 2; x <= q.A - q.cob; x += q.est.s) cps.push([x0 + x, q.h / 2, 0]);
-      pos.push(na.posicao({ id: "N6", elemento: "Sapata associada", nome: "estribo " + q.est.ramos + " ramos c/" + fmt(q.est.s, 1), phi: q.est.phi, pontos: E.pontos, comprimentoCm: E.comprimentoCm, copias: cps }));
-      var zs = na.distribuir(q.est.ramos, q.B - 2 * q.cob - 1).slice(1, -1), rr = [];
-      cps.forEach(function (c) { zs.forEach(function (z) { rr.push([c[0], 0, z]); }); });
-      if (rr.length) pos.push(na.posicao({ id: "N6r", elemento: "Sapata associada", nome: "ramos internos", phi: q.est.phi, pontos: [[0, q.cob, 0], [0, q.h - q.cob, 0]], copias: rr }));
+    /* origem no meio do comprimento; x ao longo de A, z na largura (eixo da sapata) */
+    var na = NA(), C = CD(), pos = [], x0 = -q.A / 2, yI = q.cob + 0.8, vr = q.vr, trap = Math.abs(q.B1 - q.B2) > 1e-6;
+    function meia(x) { return q.Bx(x - x0) / 2; }
+    function ganchoZ(x, y) { var m = meia(x) - q.cob, pr = Math.max(0, Math.min(q.h - 2 * q.cob - 3, 20)); return [[x, y + pr, -m], [x, y, -m], [x, y, m], [x, y + pr, m]]; }
+    function leque(id, nome, b, y, sentido) {
+      var n = b.n, i, barras = [], pr = Math.max(0, Math.min(q.h - 2 * q.cob - 3, 20)), xa = x0 + q.cob, xb = x0 + q.A - q.cob;
+      for (i = 0; i < n; i++) {
+        var t = n === 1 ? 0.5 : i / (n - 1), za = -(meia(xa) - q.cob - 0.75) + t * 2 * (meia(xa) - q.cob - 0.75), zb = -(meia(xb) - q.cob - 0.75) + t * 2 * (meia(xb) - q.cob - 0.75);
+        barras.push([[xa, y + sentido * pr, za], [xa, y, za], [xb, y, zb], [xb, y + sentido * pr, zb]]);
+      }
+      pos.push(variavel(id, "Sapata associada", nome, b.phi, barras));
     }
-    var conc = [{ tipo: "prisma", base: na.ret(q.A, q.B), y0: 0, y1: q.h },
-      { tipo: "prisma", base: na.ret(q.ap1, q.bp1, x0 + q.x1, 0), y0: q.h, y1: q.h + 50, esboco: true },
-      { tipo: "prisma", base: na.ret(q.ap2, q.bp2, x0 + q.x2, 0), y0: q.h, y1: q.h + 50, esboco: true }];
+    function longit(id, nome, b, y) { pos.push(na.posicao({ id: id, elemento: "Sapata associada", nome: nome + " c/" + fmt(b.s, 1), phi: b.phi, pontos: na.barraComGanchos("x", q.A - 2 * q.cob, Math.min(q.h - 2 * q.cob - 3, 20)).map(function (v) { return [v[0], id === "N2" ? -v[1] : v[1], v[2]]; }), copias: na.distribuir(b.n, q.B1 - 2 * q.cob - 1.5).map(function (z) { return [0, y, z]; }) })); }
+    var x, i;
+    if (vr) {
+      /* transversal da sapata (embaixo) e distribuição longitudinal; a viga com suas barras e estribos */
+      var bsT = [], s = vr.transv.s;
+      for (x = q.cob + 1; x <= q.A - q.cob + 1e-9; x += s) bsT.push(ganchoZ(x0 + x, yI));
+      pos.push(variavel("N1", "Sapata associada", "transversal c/" + s, vr.transv.phi, bsT));
+      var nD = Math.max(2, Math.ceil((Math.min(q.B1, q.B2) - 2 * q.cob) / vr.dist.s) + 1);
+      leque("N2", "distribuição c/" + vr.dist.s, { n: nD, phi: vr.dist.phi }, yI + vr.transv.phi / 20 + vr.dist.phi / 20, 0);
+      armarViga(pos, { elemento: "Viga de rigidez", x0: x0, x1: x0 + q.A, xs: 0, bw: vr.bw, h: vr.hv, cob: q.cob, top: vr.top, inf: vr.inf, est1: vr.est, est2: vr.est });
+      if (vr.pele.necessaria) {
+        var n = vr.pele.nPorFace || 3, cps = [], k, Lp = q.A - 2 * q.cob;
+        for (k = 1; k <= n; k++) cps.push([0, vr.hv * k / (n + 1), -(vr.bw / 2 - q.cob)], [0, vr.hv * k / (n + 1), vr.bw / 2 - q.cob]);
+        pos.push(na.posicao({ id: "V5", elemento: "Viga de rigidez", nome: "pele", phi: vr.pele.phi || 8, pontos: [[-Lp / 2, 0, 0], [Lp / 2, 0, 0]], copias: cps }));
+      }
+    } else {
+      if (trap) { leque("N1", "longitudinal inferior", q.barInf, yI + 1.6, 1); leque("N2", "longitudinal superior", q.barTop, q.h - q.cob - 1, -1); }
+      else { longit("N1", "longitudinal inferior", q.barInf, yI + 1.6); longit("N2", "longitudinal superior", q.barTop, q.h - q.cob - 1); }
+      /* transversais: nas faixas sob os pilares com a área calculada; fora delas, a mínima */
+      var zonaDe = function (x) { var i; for (i = 0; i < q.faixas.length; i++) { var f = q.faixas[i], a = i === 0 && q.x1 - q.ap1 / 2 < q.d / 2 ? 0 : f.x - f.w / 2; if (x >= a - 1e-6 && x <= f.x + f.w / 2 + 1e-6) return i; } return -1; };
+      var grupos = [[], [], []];
+      x = q.cob + 1;
+      while (x <= q.A - q.cob) { i = zonaDe(x); var s2 = i >= 0 ? q.faixas[i].barras.s : q.dist.s; grupos[i + 1].push([x0 + x, yI, 0]); x += s2; }
+      var nomes = ["transversal fora das faixas", "transversal sob P1", "transversal sob P2"], bs = [q.dist, q.faixas[0].barras, q.faixas[1].barras];
+      grupos.forEach(function (g, i) {
+        if (!g.length) return;
+        if (trap) pos.push(variavel("N" + (3 + i), "Sapata associada", nomes[i] + " c/" + bs[i].s, bs[i].phi, g.map(function (c) { return ganchoZ(c[0], c[1]); })));
+        else pos.push(na.posicao({ id: "N" + (3 + i), elemento: "Sapata associada", nome: nomes[i] + " c/" + bs[i].s, phi: bs[i].phi, pontos: na.barraComGanchos("z", q.B1 - 2 * q.cob, Math.min(q.h - 2 * q.cob - 3, 20)), copias: g }));
+      });
+      if (q.est) {
+        var cpsE = [];
+        for (x = q.cob + q.est.s / 2; x <= q.A - q.cob; x += q.est.s) cpsE.push(x0 + x);
+        if (trap) {
+          var an = [];
+          cpsE.forEach(function (xx) { var E = na.estriboRet(2 * meia(xx), q.h, q.cob, q.est.phi, "zy"); an.push(E.pontos.map(function (v) { return [v[0] + xx, v[1] + q.h / 2, v[2]]; })); });
+          pos.push(variavel("N6", "Sapata associada", "estribo " + q.est.ramos + " ramos c/" + fmt(q.est.s, 1), q.est.phi, an));
+        } else {
+          var E2 = na.estriboRet(q.B1, q.h, q.cob, q.est.phi, "zy");
+          pos.push(na.posicao({ id: "N6", elemento: "Sapata associada", nome: "estribo " + q.est.ramos + " ramos c/" + fmt(q.est.s, 1), phi: q.est.phi, pontos: E2.pontos, comprimentoCm: E2.comprimentoCm, copias: cpsE.map(function (xx) { return [xx, q.h / 2, 0]; }) }));
+        }
+        var rr = [];
+        cpsE.forEach(function (xx) { na.distribuir(q.est.ramos, 2 * meia(xx) - 2 * q.cob - 1).slice(1, -1).forEach(function (z) { rr.push([xx, 0, z]); }); });
+        if (rr.length) pos.push(na.posicao({ id: "N6r", elemento: "Sapata associada", nome: "ramos internos", phi: q.est.phi, pontos: [[0, q.cob, 0], [0, q.h - q.cob, 0]], copias: rr }));
+      }
+    }
+    var planta = [[x0, -q.B1 / 2], [x0 + q.A, -q.B2 / 2], [x0 + q.A, q.B2 / 2], [x0, q.B1 / 2]];
+    var topoP = vr ? Math.max(q.h, vr.hv) : q.h;
+    var conc = [{ tipo: "prisma", base: planta, y0: 0, y1: q.h }];
+    if (vr && vr.hv > q.h) conc.push({ tipo: "prisma", base: na.ret(q.A, vr.bw), y0: q.h, y1: vr.hv });
+    conc.push({ tipo: "prisma", base: na.ret(q.ap1, q.bp1, x0 + q.x1, 0), y0: topoP, y1: topoP + 50, esboco: true },
+      { tipo: "prisma", base: na.ret(q.ap2, q.bp2, x0 + q.x2, 0), y0: topoP, y1: topoP + 50, esboco: true });
     return { posicoes: pos, tabela: C ? C.tabelaAco(pos) : null, concreto: conc };
   }
 

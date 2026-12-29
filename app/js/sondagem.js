@@ -143,10 +143,15 @@
     });
   }
 
+  /* classe de solo dos fatores α e β de Décourt-Quaresma (1996): argila, solo intermediário (siltes) e areia */
+  function classeDecourt(tipo) { return /^argila/.test(tipo) ? 'argila' : (/^silte/.test(tipo) ? 'intermediario' : 'areia'); }
+
   /* ---------------------------------------------------------------- *
    * capacidade de UMA estaca com comprimento cravado L (m)
    *   est = { dFuste, dPonta, ignorarTopo }   (m)
    *   par = { F1, F2, FS }   (metodo: 1 = a conta antiga, só para comparar)
+   *     estaca moldada no local (js/fundestaca.js): alfa e beta = {argila, intermediario, areia} de Décourt;
+   *     pontaAteLateral = a ponta não passa do atrito lateral (escavada, NBR 6122 8.2.1.2); semPonta = ponta desprezada
    *   manda: 'aoki' | 'decourt' | 'decourt-parcial' (qual deu o Qadm)
    *   alemDoEnsaio: a ponta passa do último N medido — o número não vale
    * ---------------------------------------------------------------- */
@@ -156,18 +161,20 @@
     var F1 = par.F1 || AV_F1, F2 = par.F2 || AV_F2, FS = par.FS || 2.0, antigo = par.metodo === 1;
     if (!antigo && D > 0.60) { F1 = Math.max(F1, 1 + D / 0.80); F2 = Math.max(F2, 2 * F1); }
     var U = Math.PI * D, Ap = Math.PI * Dp * Dp / 4;
-    var M = mapaN(f, antigo ? 0 : N_TETO), dz = 0.05, z = ign, QlAv = 0;
+    var M = mapaN(f, antigo ? 0 : N_TETO), dz = 0.05, z = ign, QlAv = 0, somaBeta = 0, somaH = 0;
     while (z < L - 1e-9) {
       var h = Math.min(dz, L - z), zm = z + h / 2;
       var c = camadaEm(f, zm), T = TIPOS[c ? c.tipo : 'areia'];
       QlAv += U * h * T.alfa * T.K * Nz(M, zm) / F2;
+      somaBeta += h * (par.beta ? par.beta[classeDecourt(c ? c.tipo : 'areia')] : 1); somaH += h;
       z += h;
     }
     var Ns = [];
     for (var i = 1; i <= Math.floor(L); i++) if (i < L - 0.5 && i <= M.max && M.m[i] != null) Ns.push(Math.min(50, Math.max(3, M.m[i])));
     var Nsm = Ns.length ? Ns.reduce(function (a, b) { return a + b; }, 0) / Ns.length : 3;
     var Lf = Math.max(0, L - ign);
-    var QlDq = 10 * (Nsm / 3 + 1) * U * Lf;
+    var betaM = somaH > 0 ? somaBeta / somaH : 1;   /* β por camada, pela espessura */
+    var QlDq = 10 * (Nsm / 3 + 1) * U * Lf * betaM;
     var it = Math.max(1, Math.min(M.max, roundPar(L)));
     var nA = M.m[Math.max(1, Math.min(M.max, Math.floor(L)))], nB = M.m[Math.max(1, Math.min(M.max, Math.ceil(L)))];
     var NtipAv = Math.min(nA == null ? 0 : nA, nB == null ? 0 : nB);
@@ -175,14 +182,17 @@
     var QpAv = Tp.K * NtipAv / F1 * Ap;
     var sNp = 0; [it - 1, it, it + 1].forEach(function (k) { if (M.m[k] != null) sNp += M.m[k]; });
     var Np = sNp / 3;   // ⚠ ÷3 sempre, como no cálculo do projeto (a favor na borda do furo)
-    var QpDq = Tp.C * Np * Ap;
+    var alfaP = par.alfa ? par.alfa[classeDecourt(cp ? cp.tipo : 'areia')] : 1;
+    var QpDq = Tp.C * Np * Ap * alfaP;
+    if (par.semPonta) { QpAv = 0; QpDq = 0; }
+    else if (par.pontaAteLateral) { QpAv = Math.min(QpAv, QlAv); QpDq = Math.min(QpDq, QlDq); }
     var QuAv = QlAv + QpAv, QuDq = QlDq + QpDq;
     var parcial = QlDq / 1.3 + QpDq / 4, Qadm = Math.min(QuAv, QuDq) / FS, manda = QuAv <= QuDq ? 'aoki' : 'decourt';
     if (!antigo && parcial < Qadm - 1e-9) { Qadm = parcial; manda = 'decourt-parcial'; }
     return {
       L: L, camadaPonta: cp ? cp.descricao : '', tipoPonta: cp ? cp.tipo : '', criticoPonta: !!(cp && TIPOS[cp.tipo] && TIPOS[cp.tipo].organica),
       aoki: { Ql: QlAv, Qp: QpAv, Qu: QuAv, Ntip: NtipAv },
-      decourt: { Ql: QlDq, Qp: QpDq, Qu: QuDq, Qparcial: parcial, Nsm: Nsm, Np: Np },
+      decourt: { Ql: QlDq, Qp: QpDq, Qu: QuDq, Qparcial: parcial, Nsm: Nsm, Np: Np, alfa: alfaP, beta: betaM },
       F1: F1, F2: F2, manda: manda, alemDoEnsaio: f.fim != null && L > fimUtil(f) + 1e-9,
       Qadm: Qadm, Qtracao: 0.70 * Math.min(QlAv, QlDq) / FS
     };
@@ -286,7 +296,7 @@
 
   var Sondagem = {
     TIPOS: TIPOS, METODO: METODO, N_TETO: N_TETO, comparaMetodos: comparaMetodos, fimUtil: fimUtil, designacao: designacao, normalizar: normalizar, furo: furo, camadaEm: camadaEm, classificar: classificar,
-    capacidade: capacidade, curva: curva, profundidadeNecessaria: profundidadeNecessaria, volumes3D: volumes3D,
+    capacidade: capacidade, classeDecourt: classeDecourt, curva: curva, profundidadeNecessaria: profundidadeNecessaria, volumes3D: volumes3D,
     posicaoEsquematica: posicaoEsquematica, _roundPar: roundPar
   };
   global.Sondagem = Sondagem;
