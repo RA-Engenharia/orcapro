@@ -411,7 +411,7 @@
       var HC = global.HidCorrigir, b = B(), est = b && b.editarEstado ? b.editarEstado() : null; if (!HC || !est || !arrN(U._achados).length) return "";
       var ctx = { estado: est.estado, avaliarFam: b.familiaAvaliar }, h = "";
       arrN(est.estado.ambientes).forEach(function (am) {
-        var n = arrN(U._achados).filter(function (a) { return a.correcao && /^(inclinacao|ponta|bitola|luva|passante)$/.test(a.correcao.tipo) && HC._int.noAmbiente(ctx, a, am); }).length;
+        var n = arrN(U._achados).filter(function (a) { return a.correcao && /^(inclinacao|ponta|bitola|luva|passante|misturador|cruzamento)$/.test(a.correcao.tipo) && HC._int.noAmbiente(ctx, a, am); }).length;
         if (n) h += ' <button class="btn sm" data-inst="amb-corrigir" data-id="' + esc(am.id) + '" title="Corrige, um por um, o que se corrige sozinho neste cômodo (prévia antes; um Ctrl+Z desfaz)">Corrigir tudo neste ambiente: ' + esc(am.nome || am.id) + " (" + n + ")</button>";
       });
       return h ? '<div data-inst="amb-corrigir-lista" style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0">' + h + "</div>" : "";

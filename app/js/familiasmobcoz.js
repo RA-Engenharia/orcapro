@@ -80,6 +80,18 @@
     c.cil(MAT.CROMO, x, yTopo + 0.25, zt + 0.19, 0.014, 0.08, { seg: 10 });
     c.cil(MAT.CROMO, x + 0.045, yTopo + 0.03, zt, 0.008, 0.07, { seg: 8, rotZ: -30 });
   }
+  /* MISTURADOR DE MESA de três furos (29/12/2026, "sempre que tem água quente e água fria, tem um misturador"): com Agua_quente ligada a bancada mostrava uma torneira simples sobre dois
+     pontos de água. Um por cuba: quente à esquerda e fria à direita de quem olha, os volantes a 200 mm um do outro e a bica no meio (200 = os 260 de largura menos a
+     canopla de 60 do desenho; o catálogo não cota o entre eixos).
+     Medidas do Docol 00501806 (largura 260, altura 210,1, total 175,4 mm; Catálogo Geral Docol pág. 44, js/hidfichadesenho.js); diâmetros do corpo e da bica sem cota no catálogo: só desenho. */
+  function misturadorMesa(c, x, y, z) {
+    [-1, 1].forEach(function (s) {
+      c.cil(MAT.CROMO, x + s * 0.10, y, z, 0.03, 0.008, { seg: 14 }); c.cil(MAT.CROMO, x + s * 0.10, y + 0.008, z, 0.015, 0.03, { seg: 10 });
+      c.cil(MAT.CROMO, x + s * 0.10, y + 0.038, z, 0.022, 0.028, { seg: 12 });
+    });
+    c.cil(MAT.CROMO, x, y, z, 0.022, 0.008, { seg: 12 }); c.cil(MAT.CROMO, x, y + 0.008, z, 0.012, 0.202, { seg: 10 });
+    c.cilH(MAT.CROMO, x, y + 0.199, z + 0.082, 0.011, 0.164, "z", { seg: 10 }); c.cil(MAT.CROMO, x, y + 0.165, z + 0.155, 0.011, 0.034, { seg: 10 });
+  }
   /* cooktop de vidro com 4 bocas e comandos frontais */
   function cooktop(c, x, z, yTopo, lar, pro, bocas) {
     c.caixaR(MAT.TELA, x, yTopo - 0.002, z, lar, 0.006, pro, 0.003, { k: 1 });
@@ -361,7 +373,8 @@
       for (var k = 0; k < nc; k++) {
         var xk = nc === 1 ? 0 : (k - 0.5) * (L / 2);
         c.torno(v.Cuba, xk, Ht, D * 0.55, [[0.10, 0], [0.18, 0.025], [0.205, 0.08], [0.2, 0.12], [0.185, 0.12], [0.18, 0.09], [0.1, 0.03]], { seg: 28, ex: 1.15, ez: 0.95 });
-        c.cil(MAT.CROMO, xk, Ht, 0.14, 0.02, 0.03, { seg: 10 }); c.cil(MAT.CROMO, xk, Ht + 0.03, 0.14, 0.012, 0.22, { seg: 10 }); c.cilH(MAT.CROMO, xk, Ht + 0.245, 0.14 + 0.07, 0.011, 0.14, "z", { seg: 10 });
+        if (v.Agua_quente && !v.Torneira_de_parede) misturadorMesa(c, xk, Ht, 0.055);
+        else { c.cil(MAT.CROMO, xk, Ht, 0.14, 0.02, 0.03, { seg: 10 }); c.cil(MAT.CROMO, xk, Ht + 0.03, 0.14, 0.012, 0.22, { seg: 10 }); c.cilH(MAT.CROMO, xk, Ht + 0.245, 0.14 + 0.07, 0.011, 0.14, "z", { seg: 10 }); }
       }
       if (v.Com_espelho) {
         var ha = v.Altura_espelho, yb = v.Base_espelho, we = L - 0.1;

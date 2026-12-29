@@ -421,9 +421,38 @@
     },
     /* DISCIPLINA DA VISTA: (tipo IFC, uid) → true se a peça é de OUTRA disciplina que a da vista (meio-tom e sem clique). null = a vista não filtra
        (Coordenação). A disciplina GRAVADA na peça (BIM.elementos) só desempata o que a classe IFC não decide (js/bimfoco.js). */
+    /* COORDENAÇÃO COM DESTAQUE (29/12/2026): a disciplina que a pessoa pediu para destacar NA TELA desta vista (js/bimfocoui.js, caixa "Destacar"), no
+       vocabulário do campo da vista ("coordenacao" = nenhuma, tudo em tom normal); null = o desenho é o da própria vista.
+       ⚠ É SÓ TELA: não passa pelo `efetivo` (que também vira modelo de vista gravado) e a folha desenha dentro de `semRealce` — documento não muda
+       porque alguém quis enxergar melhor. */
+    realceNaTela: function (id, mesmoNaFolha) {
+      if (this._semRealce && !mesmoNaFolha) return null;
+      try { var U = global.BimFocoUI; return U && U.realceDaVista ? U.realceDaVista(id) : null; } catch (e) { return null; }
+    },
+    /* a planta de arquitetura já NASCE escondendo tubo e eletroduto (o V/G do kit/estilo é copiado para a vista): destacar o Hidrossanitário nela e não ver
+       tubo nenhum seria recurso morto. Com destaque na tela, volta à vista o que o ESTILO DE FÁBRICA esconde da disciplina destacada ("nenhuma" = de todas).
+       ⚠ O que a pessoa escondeu à mão (categoria que o estilo não esconde) continua escondido: foi escolha dela. Devolve cópia — o V/G gravado não muda. */
+    DISC_CAT: [[/Pipe|Plumbing|Sprinkler/, "hidraulica"], [/Conduit|Cable|Electrical|Lighting|DataDevices|Communication/, "eletrica"], [/Duct|Mechanical/, "mecanica"], [/Structural|Rebar|Foundation/, "estrutural"]],
+    discDaCategoria: function (cat) { for (var i = 0; i < this.DISC_CAT.length; i++) if (this.DISC_CAT[i][0].test(txt(cat))) return this.DISC_CAT[i][1]; return "arquitetura"; },
+    _efTela: function (ef) {
+      var rl = ef && ef.id ? this.realceNaTela(ef.id) : null, self = this;
+      if (!rl) return ef;
+      var Ev = EV(), id = Ev && Ev.estiloDe ? Ev.estiloDe(ef) : null, fab = id && Ev.estilo ? obj((Ev.estilo(id) || {}).vg) : {}, so = Ev && Ev.vgSoArquitetura ? obj(Ev.vgSoArquitetura(ef)) : {}, trav = !!(ef.travados && ef.travados.vg);
+      var deFab = function (c) { return trav || obj(fab[c]).visivel === false || obj(so[c]).visivel === false; };
+      var vg = {}, mudou = false;
+      Object.keys(obj(ef.vg)).forEach(function (c) {
+        var o = ef.vg[c]; vg[c] = o;
+        if (o && o.visivel === false && deFab(c) && (rl === "coordenacao" || self.discDaCategoria(c) === rl)) { var n = {}; Object.keys(o).forEach(function (k) { if (k !== "visivel") n[k] = o[k]; }); vg[c] = n; mudou = true; }
+      });
+      if (!mudou) return ef;
+      var r = {}; Object.keys(ef).forEach(function (k) { r[k] = ef[k]; }); r.vg = vg; return r;
+    },
+    semRealce: function (fn) { this._semRealce = (this._semRealce || 0) + 1; try { return fn(); } finally { this._semRealce--; } },
     _fundoDeDisciplina: function (ef, regra) {
-      var F = global.BimFoco, vd = ef && ef.disciplina, fn = F && F[regra || "fundoNaVista"];
-      if (ef && ef.detalhe && (regra || "fundoNaVista") === "fundoNaVista") return null;   /* DETALHE: parede, piso e louça fazem parte do desenho, sem meio-tom */
+      var rl = ef && ef.id ? this.realceNaTela(ef.id) : null;
+      var F = global.BimFoco, vd = rl || (ef && ef.disciplina), fn = F && F[regra || "fundoNaVista"];
+      if (rl && regra === "ocultaNaVista") return null;   /* no destaque ninguém some: só vai para o meio-tom */
+      if (ef && ef.detalhe && !rl && (regra || "fundoNaVista") === "fundoNaVista") return null;   /* DETALHE: parede, piso e louça fazem parte do desenho, sem meio-tom */
       if (!F || !fn || !vd || F.daVista(vd) === "coordenacao") return null;
       if (regra === "ocultaNaVista" && !(F.OCULTA_EM && F.OCULTA_EM[F.daVista(vd)])) return null;   /* a vista não esconde nada: custo zero */
       var idx = null;
@@ -575,7 +604,16 @@
       if (comEstilo && out.ambientes && out.ambientes.paginacao && !Ev.paginacaoVisivel(efA)) delete out.ambientes.paginacao;
       if (comEstilo && out.ambientes && out.ambientes.acab && !Ev.paraDesenho(efA)) delete out.ambientes.acab;
       /* ARQUITETURA PURA (21/12/2026): sem instalação (seta de escoamento, CF, ø, TQ), sem projeto elétrico e sem a imagem das peças de instalação */
-      if (comEstilo && Ev.soArquitetura && Ev.soArquitetura(efA)) { delete out.inst; delete out.eleRef; delete out.instImagens; }
+      if (comEstilo && Ev.soArquitetura && Ev.soArquitetura(efA)) {
+        /* COORDENAÇÃO COM DESTAQUE (29/12/2026): a instalação da disciplina destacada volta à tela (na folha a planta segue pura) */
+        var rlP = this.realceNaTela(id), fica = function (sis) { sis = txt(sis); return rlP === "coordenacao" || (sis === "eletrica" ? "eletrica" : (sis === "ar" || sis === "frigorigeno" || sis === "dreno" ? "mecanica" : "hidraulica")) === rlP; };
+        if (!rlP || rlP === "arquitetura" || rlP === "estrutural") { delete out.inst; delete out.instImagens; }
+        else {
+          if (out.inst) out.inst = assign({}, out.inst, { linhas: arr(out.inst.linhas).filter(function (l) { return l && fica(l.sistema); }), simbolos: arr(out.inst.simbolos).filter(function (l) { return l && fica(l.sistema); }) });
+          if (rlP !== "coordenacao" && out.instImagens) out.instImagens = out.instImagens.filter(function (im) { return !(im && im.fundo); });
+        }
+        if (rlP !== "eletrica") delete out.eleRef;
+      }
       /* DETALHE: o que explica o desenho são as chamadas e a cota H (anotações da própria vista); eixo, nível, cota automática e
          etiqueta do modelo só atravessariam o desenho */
       if (efA.detalhe) { out.eixos = []; out.cotasModelo = []; out.niveis = []; out.anotacao = null; delete out.ambientes; }
@@ -1039,7 +1077,7 @@
     /* o que o BIM.vista2d recebe a mais nesta vista (V/G, etiqueta, estilo visual) */
     defExtracao: function (id) {
       var v = this.estado().vistas[id] || this.vistaPadrao(/^d2c-/.test(txt(id)) ? "corte" : "planta");
-      var ef = this.efetivo(v, this.estado()), D = this.dados();
+      var ef = this._efTela(this.efetivo(v, this.estado())), D = this.dados();
       /* nivelInst: o NÍVEL DE DETALHE da vista vale para as instalações (js/biminstnivel.js: Baixo/Médio = unifilar) */
       return { p6Tag: true, p6Ocultar: this.ocultador(ef, D.estilos, this._filtroDe(ef)), p6Aramado: ef.estiloVisual === "aramado", nivelInst: ef.nivelDetalhe, escalaInst: ef.escala };
     },
@@ -1063,8 +1101,10 @@
       var v = null; try { v = this.estado().vistas[id] || null; } catch (e0) { v = null; }
       var ef = v ? this.efetivo(v, this.estado()) : this.vistaPadrao("planta");
       if (soExplicita && !(ef.discExp === true || (ef.travados && ef.travados.disciplina))) return null;
-      var vd = ef.disciplina; if (!vd || F.daVista(vd) === "coordenacao") return null;
-      if (ef.detalhe && (regra || "fundoNaVista") === "fundoNaVista") return null;
+      var rl = soExplicita ? null : this.realceNaTela(id);
+      if (rl && regra === "ocultaNaVista") return null;
+      var vd = rl || ef.disciplina; if (!vd || F.daVista(vd) === "coordenacao") return null;
+      if (ef.detalhe && !rl && (regra || "fundoNaVista") === "fundoNaVista") return null;
       var fn = F[regra || "fundoNaVista"]; if (!fn) return null;
       if (regra === "ocultaNaVista" && !(F.OCULTA_EM && F.OCULTA_EM[F.daVista(vd)])) return null;
       return function (sis) {
@@ -1078,7 +1118,7 @@
     /* depois de extrair: classifica por categoria e aplica a região de recorte */
     posExtracao: function (id, r, recorteExtra) {
       if (!r || !r.ok) return r;
-      var v = this.estado().vistas[id], ef = v ? this.efetivo(v, this.estado()) : this.vistaPadrao("planta"), D = this.dados();
+      var v = this.estado().vistas[id], ef = v ? this._efTela(this.efetivo(v, this.estado())) : this.vistaPadrao("planta"), D = this.dados();
       r.p6Estilos = this.classificar(r, ef, D.estilos, this._filtroDe(ef));
       /* NÍVEL DE DETALHE ALTO (17/11/2026): a imagem da cena das instalações (instImagens) é raster, não passa pelo meio-tom das chaves: a de uma peça de OUTRA disciplina
          que a da vista leva `fundo` e sai esmaecida (js/desenho2d.js svgInstImagens). Vista de Coordenação: nada muda. */
@@ -1126,7 +1166,7 @@
     extraSvg: function (id, dados, ex) {
       var v = this.estado().vistas[id], D = this.dados();
       if (!D.prontos) { this.carregarDados(); return ex; }
-      var ef = v ? this.efetivo(v, this.estado()) : this.vistaPadrao("planta");
+      var ef = v ? this._efTela(this.efetivo(v, this.estado())) : this.vistaPadrao("planta");
       ex.p6 = this.pacoteDesenho(ef, (dados && dados.p6Estilos) || {}, D);
       return ex;
     },

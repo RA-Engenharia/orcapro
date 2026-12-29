@@ -303,6 +303,13 @@
       var q = /^rede-pred-/.test(String(t.id)) && dist3(t.p1, t.p2) > 2.5 ? null : dentro((t.p1.x + t.p2.x) / 2, (t.p1.y + t.p2.y) / 2, (t.p1.z + t.p2.z) / 2);   // hid:ok o coletor predial comprido não é do cômodo (a mesma regra do caderno)
       if (q) { cob[t.id] = q; usados[q.id] = q; }
     });
+    /* 0) ⚠ OS RISCOS DA PLANTA BAIXA NO PISO (29/12/2026, o Rogério, folhas 10 e 11: "ficou muito bonito, porém precisa ter os riscos da planta baixa, para a gente entender certinho"). Sem eles
+       o tubo corria no branco e não se sabia por onde. opcoes.planta = [{ piso, linhas: [[[x, z], [x, z]]…], ambientes: [{ nome, x, z }] }], já com a quina fechada e o vão aberto (js/hidparedes.js).
+       São fundo: entram na moldura do desenho, mas não empurram rótulo nenhum; o nome do cômodo que não tem folha própria só sai onde há lugar */
+    arr(opcoes.planta).forEach(function (q, iq) {
+      arr(q.linhas).forEach(function (sg) { var a = proj({ x: sg[0][0], y: q.piso, z: sg[0][1] }, k), b = proj({ x: sg[1][0], y: q.piso, z: sg[1][1] }, k); L.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], camada: "HID-CONTEXTO", tipo: "planta", trecho: "planta-" + iq, pena: K.penas.cota }); });
+    });
+    var nomesPlanta = []; arr(opcoes.planta).forEach(function (q) { arr(q.ambientes).forEach(function (a) { nomesPlanta.push({ nome: String(a.nome || "").toUpperCase(), p: proj({ x: a.x, y: q.piso, z: a.z }, k) }); }); });
     /* 1) o piso dos cômodos com folha própria, em cinza, e a chamada para a folha */
     Object.keys(usados).forEach(function (id) {
       var q = usados[id], pts = arr(q.pts).length >= 3 ? q.pts : [[q.x0, q.z0], [q.x1, q.z0], [q.x1, q.z1], [q.x0, q.z1]], pp = pts.map(function (p) { return proj({ x: p[0], y: q.piso, z: p[1] }, k); }), cx = 0, cy = 0;   // hid:ok polígono tem 3+ vértices
@@ -326,6 +333,10 @@
       }
       pend.push({ s: nome, h: K.h, tipo: "coluna", camada: "HID-TEXTO", trecho: "cx-" + q.id, anchors: [topo, em(0, q.y + H), em(Math.PI, q.y + H)], prio: 1, d0: R > 0 ? R * k * K.sen + 1 : K.d0 });
       pend.push({ s: "FUNDO NA COTA " + sinal(q.y, 2) + " m", h: K.hPeq, tipo: "nivel", camada: "HID-TEXTO", trecho: "cx-" + q.id, anchors: [em(Math.PI * 0.75, q.y), em(-Math.PI / 4, q.y)], prio: 1 });   // hid:ok posição do rótulo no desenho
+    });
+    /* 2b) o hidrômetro pelo nome, no eixo do medidor (29/12/2026, pedido 256: a peça estava na folha e nada dizia o que era) */
+    if (def.sistemas.indexOf("agua_fria") >= 0) arr(opcoes.medidores).forEach(function (q) {
+      pend.push({ s: String(q.nome || "HIDRÔMETRO"), h: K.hPeq, tipo: "nivel", camada: "HID-TEXTO", trecho: "hm-" + q.id, anchors: [proj(q, k)], prio: 1 });
     });
     /* 3) os tubos, cada sistema na camada (cor) dele */
     trs.forEach(function (t) {
@@ -401,6 +412,17 @@
       rotulados.push(t.id);
     });
     afastar(pend, S, L, T, seg, avisos);
+    /* o nome do cômodo que não tem folha própria, em cima do piso dele: por último e só em lugar livre (nome de fundo não disputa com o rótulo do tubo) */
+    var temNome = {}; Object.keys(usados).forEach(function (id) { temNome[String(usados[id].nome || "").toUpperCase()] = 1; });
+    nomesPlanta.forEach(function (q) {
+      if (!q.nome || temNome[q.nome]) return; var hw = largTexto(q.nome, K.hPeq) / 2, hh = K.hPeq / 2, ok = null;
+      [0, 1, -1, 2, -2, 3, -3].some(function (i) { return [0, 1, -1, 2, -2].some(function (j) {
+        var x = q.p[0] + j * hw * 0.8, y = q.p[1] + i * hh * 3, b = [x - hw - 0.4, y - hh - 0.4, x + hw + 0.4, y + hh + 0.4];
+        if (T.some(function (t) { return cruza(t.box, b, 0); }) || S.some(function (s0) { return cruza(s0.box, b, 0); }) || seg.some(function (sg) { return segNaCaixa(sg, b); })) return false;
+        ok = { x: x, y: y, b: b }; return true;
+      }); });
+      if (ok) { temNome[q.nome] = 1; T.push({ x: ok.x, y: ok.y + hh * 0.7, s: q.nome, h: K.hPeq, al: "C", box: ok.b, camada: "HID-TEXTO", tipo: "ambiente", trecho: "planta", cor: "#8a8f95" }); }
+    });
     var m0 = enquadrar(L, S, T);
     return { id: def.id, titulo: "ISOMÉTRICO GERAL - " + def.nome, sistema: def.sistemas[0], sistemas: def.sistemas.slice(), geral: true, grupo: "GERAL", escalaTexto: "SEM ESCALA", mmPorM: k, w: m0.w, h: m0.h, linhas: L, textos: T, simbolos: S,
              caixas: T.map(function (t) { return { s: t.s, p: [[t.box[0], t.box[1]], [t.box[2], t.box[1]], [t.box[2], t.box[3]], [t.box[0], t.box[3]]] }; }), avisos: avisos, trechos: trs.map(function (t) { return t.id; }), trechosRotulados: rotulados,   // hid:ok cantos da caixa do texto (índices)

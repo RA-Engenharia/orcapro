@@ -41,7 +41,7 @@
   /* hid:geometria-inicio — tamanhos de TELA (px, mm de papel, ms) da edição: nenhum valor de norma aqui */
   var K = { alca: 4, ponto: 2.2, passo: 0.1, esperaFoto: 450, planoW: 250, planoH: 160, maxPecas: 300, margemPecas: 0.5, margemPlano: 0.35, limiarMover: 0.8, kMin: 0.3, minLadoCrop: 0.1 };
   /* hid:geometria-fim */
-  var NOME_CAM = { "HID-AF-TUBO": "Tubo de água fria", "HID-AQ-TUBO": "Tubo de água quente", "HID-ES-TUBO": "Tubo de esgoto", "HID-VE-TUBO": "Tubo de ventilação", "HID-CONTEXTO": "Arquitetura e contexto", "HID-COTA": "Cotas e chamadas", "HID-TITULO": "Títulos", "HID-CONEXAO": "Conexões" };
+  var NOME_CAM = { "HID-AF-TUBO": "Tubo de água fria", "HID-AQ-TUBO": "Tubo de água quente", "HID-ES-TUBO": "Tubo de esgoto", "HID-VE-TUBO": "Tubo de ventilação", "HID-CONTEXTO": "Arquitetura e contexto", "HID-PAREDE": "Paredes", "HID-COTA": "Cotas e chamadas", "HID-TITULO": "Títulos", "HID-CONEXAO": "Conexões" };
 
   /* ------------------------------------------------------------ estado da sessão */
   var FOLHAS = {};            /* id da folha (sem "hidsvg:") → { id, numero, titulo, svgBase, editaveis } */

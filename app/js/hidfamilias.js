@@ -345,12 +345,17 @@
      o afastamento lateral entre os registros não tem cota no catálogo (a conferir, aviso da família). */
   /* lote 39: chuveiro de teto recebe a água por cima (forro); o de parede continua como era */
   function chuvAf(c) { var o = {}, k; for (k in c) o[k] = c[k]; o.dirf = { x: "0", y: "se(No_teto; 1; 0)", z: "se(No_teto; 0; -1)" }; return o; }
-  var CON_CHUVEIRO = [chuvAf(CON_AF[0]), { id: "aq", nome: "Água quente (misturador de parede, na altura do RP)", sistema: "agua_quente", dn: "DN_agua", x: "-Misturador_afastamento", y: "-Misturador_desnivel", z: "0", visivel: "1 - Eletrico", papel: "entrada", dir: dv("parede"), origemPos: "interpretado", aConferir: "afastamento lateral entre os registros sem cota no catálogo (desnível CH − RP da Tigre p.40)" }];
+  /* MISTURADOR DE EMBUTIR (29/12/2026, js/hidmistfam.js + js/hidmistura.js): com o misturador de verdade montado na parede, as duas águas chegam NELE; o braço do chuveiro
+     recebe um tubo só, o da água misturada (sistema da água quente). Misturador_externo = não (padrão): tudo como antes, projeto salvo não muda */
+  function semMist(c) { c.visivel = "1 - Misturador_externo"; return c; }
+  function chuvMist(c) { var o = chuvAf(c); o.id = "mist"; o.nome = "Água misturada (vem do misturador de embutir)"; o.sistema = "agua_quente"; o.visivel = "Misturador_externo"; return o; }
+  var CON_CHUVEIRO = [semMist(chuvAf(CON_AF[0])), { id: "aq", nome: "Água quente (misturador de parede, na altura do RP)", sistema: "agua_quente", dn: "DN_agua", x: "-Misturador_afastamento", y: "-Misturador_desnivel", z: "0", visivel: "(1 - Eletrico)*(1 - Misturador_externo)", papel: "entrada", dir: dv("parede"), origemPos: "interpretado", aConferir: "afastamento lateral entre os registros sem cota no catálogo (desnível CH − RP da Tigre p.40)" }, chuvMist(CON_AF[0])];
   ESPECS.push(metal("hid-chuveiro", "Chuveiro / ducha", ["chuveiro"], ["agua_fria", "agua_quente"], CON_CHUVEIRO, "Chuveiro e ducha de parede ou de teto (Docol). A ducha recebe água fria e água quente pelo misturador de parede (dois registros); o chuveiro elétrico, só água fria.",
     ["Afastamento lateral entre o registro de água fria e o de água quente do misturador sem cota no catálogo: conferir."]));
   ESPECS[ESPECS.length - 1].avisos.push("Chuveiros Docol com desenho cotado no catálogo geral (págs. 181 a 194): forma e medidas do próprio modelo. Os sem desenho usam o do Docol Clássico (pág. 186): conferir o modelo. O chuveiro ELÉTRICO mantém o desenho de chuveiro elétrico.");
   ESPECS[ESPECS.length - 1].geo.push(
     X("Eletrico", "simnao", false, "Instalação", "Chuveiro elétrico (corpo com resistência) no lugar da ducha metálica — só água fria (sem o ponto de água quente)"),
+    X("Misturador_externo", "simnao", false, "Instalação", "O misturador de embutir está montado na parede: o chuveiro recebe só o tubo da água misturada (o programa liga e desliga)"),
     I("Misturador_desnivel", 1.1, null, "Desnível do braço (ponto CH) ao ponto de água quente do misturador (registro na altura RP): CH − RP da Tigre p.40 (2,20 − 1,10)"),   /* hid:ok geometria: CH − RP da tabela da Tigre p.40 */
     I("Misturador_afastamento", 0.15, null, "Afastamento lateral do ponto de água quente do misturador ao eixo do braço (sem cota no catálogo: a conferir)"));   /* hid:ok geometria a conferir (sem cota no catálogo) */
   ESPECS.push(metal("hid-ducha-higienica", "Ducha higiênica", ["ducha_higienica"], ["agua_fria"], CON_AF, "Ducha higiênica com registro (Docol).", []));
@@ -1471,8 +1476,8 @@
       X("Potencia_W", "numero", 0, "Dados", "Potência nominal (W) da ficha"), X("Tensao_V", "numero", 0, "Dados", "Tensão nominal (V)"), DN("DN_agua", null, "DN da água fria")],
     solidos: [], material: "Branco",
     conectores: [
-      { id: "af", nome: "Água fria (rosca no topo)", sistema: "agua_fria", dn: "DN_agua", x: "0", y: "0", z: "0.03", visivel: "Modelo < 1.5", papel: "entrada", dir: dv("cima"), origemPos: "catalogo", aConferir: "rosca de 1/2\" no topo (desenho da ficha)" },
-      { id: "af_parede", nome: "Água fria (rosca na parede)", sistema: "agua_fria", dn: "DN_agua", x: "0", y: "0", z: "0", visivel: "Modelo > 1.5", papel: "entrada", dir: dv("parede"), origemPos: "catalogo", aConferir: "rosca de 1/2\" atrás do corpo (desenho da ficha)" }],
+      { id: "af", nome: "Água fria (rosca no topo)", sistema: "agua_fria", dn: "DN_agua", x: "0", y: "0", z: "0.03", visivel: "Modelo < 1.5", papel: "entrada", dir: dv("cima"), rosca: "1/2", origemPos: "catalogo", aConferir: "rosca de 1/2\" no topo (desenho da ficha)" },
+      { id: "af_parede", nome: "Água fria (rosca na parede)", sistema: "agua_fria", dn: "DN_agua", x: "0", y: "0", z: "0", visivel: "Modelo > 1.5", papel: "entrada", dir: dv("parede"), rosca: "1/2", origemPos: "catalogo", aConferir: "rosca de 1/2\" atrás do corpo (desenho da ficha)" }],
     tiposFicha: [
       tipoZagonel("t-zagonel-moment-7500-220", "Zagonel Moment Eletrônica 7.500 W 220 V — 182 × 350 × 360 mm", 1, 0.182, 0.35, 0.36, 0.126, 7500, 220, "DMOEL75220BR03", 16),
       tipoZagonel("t-zagonel-moment-6800-220", "Zagonel Moment Eletrônica 6.800 W 220 V — 182 × 350 × 360 mm", 1, 0.182, 0.35, 0.36, 0.126, 6800, 220, "DMOEL68220BR03", 16),
@@ -2411,8 +2416,8 @@
   ESPECS.forEach(function (e) {
     if (e.id !== "hid-chuveiro") return;
     e.solidos = e.solidos.concat([
-      { id: "misturador-aq-canopla", nome: "Registro do misturador (água quente): canopla", forma: "cilindro", eixo: "z", x: "-Misturador_afastamento", y: "-Misturador_desnivel", z: "0", raio: "Canopla_diametro/2", altura: "Canopla_altura", visivel: "1 - Eletrico", naParede: true, material: "Material" },
-      { id: "misturador-aq-volante", nome: "Registro do misturador (água quente): volante", forma: "cilindro", eixo: "z", x: "-Misturador_afastamento", y: "-Misturador_desnivel", z: "Canopla_altura", raio: "Volante_diametro/2", altura: "Volante_altura", visivel: "1 - Eletrico", naParede: true, material: "Material" }]);
+      { id: "misturador-aq-canopla", nome: "Registro do misturador (água quente): canopla", forma: "cilindro", eixo: "z", x: "-Misturador_afastamento", y: "-Misturador_desnivel", z: "0", raio: "Canopla_diametro/2", altura: "Canopla_altura", visivel: "(1 - Eletrico)*(1 - Misturador_externo)", naParede: true, material: "Material" },
+      { id: "misturador-aq-volante", nome: "Registro do misturador (água quente): volante", forma: "cilindro", eixo: "z", x: "-Misturador_afastamento", y: "-Misturador_desnivel", z: "Canopla_altura", raio: "Volante_diametro/2", altura: "Volante_altura", visivel: "(1 - Eletrico)*(1 - Misturador_externo)", naParede: true, material: "Material" }]);
     e.geo.push(
       I("Canopla_diametro", 0.058, null, "Diâmetro da canopla do registro do misturador (DocolBase, Docol catálogo geral p.44: Ø 58 mm)"),
       I("Canopla_altura", 0.04, null, "Altura da canopla do registro do misturador (DocolBase, Docol catálogo geral p.44: 40 mm)"),
@@ -2966,6 +2971,9 @@
     /* HIDRÔMETRO (21/12/2026, pedido do Rogério): a família paramétrica hospedada na parede, com o kit do cavalete e os modelos mais usados (js/hidhidrometro.js) */
     var HHM = carregar("HidHidrometro", "hidhidrometro.js");
     try { if (HHM && HHM.familia) CACHE.push(HHM.familia()); } catch (eH) {}
+    /* MISTURADOR DE EMBUTIR (29/12/2026, pedido do Rogério: "sempre que tem água quente e água fria, tem um misturador"): bruto + acabamento (js/hidmistfam.js) */
+    var HMF = carregar("HidMistFam", "hidmistfam.js");
+    try { if (HMF && HMF.familia) CACHE.push(HMF.familia()); } catch (eM) {}
     return CACHE;
   }
   function porId(id) { var t = todas(), i; for (i = 0; i < t.length; i++) if (t[i].id === id) return t[i]; return null; }

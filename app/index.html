@@ -835,6 +835,7 @@
   <script src="js/elefotolum.js"></script>   <!-- LUMINÁRIAS COMO NO CATÁLOGO (28/12/2026): plafon, painel, spot, arandela, bocal, calha, linear, emergência, refletor, balizador e trilho (motor puro; o elefoto.js chama) -->
   <script src="js/elefotocaixa.js"></script>   <!-- CAIXAS DE LUZ COMO NO CATÁLOGO (28/12/2026): 4×2, 4×4 e octogonal com a medalha cortada na parede (motor puro; o elefoto.js chama) -->
   <script src="js/elefotoplaca.js"></script>   <!-- PLACA AVULSA E BARRAMENTO PENTE COMO NO CATÁLOGO (28/12/2026): placa curva com módulo cego e pente com um canal por fase (motor puro; o elefoto.js chama) -->
+  <script src="js/elefototerminal.js"></script>   <!-- TERMINAL, ANILHA, ETIQUETA, ABRAÇADEIRA E BLOCO DE DISTRIBUIÇÃO como no catálogo (motor puro; o elefoto.js chama) -->
   <script src="js/hidacabamento.js"></script>   <!-- a pele do plástico (granulado, brilho, sombra) gerada por código -->
   <script src="js/hidpecamotor.js"></script>   <!-- MOTOR DAS PEÇAS (27/12/2026): perfil + bocas + filetes + acabamento das conexões e dos registros (motor puro; antes do biminstgeo, que o usa) -->
   <script src="js/biminstgeo.js"></script>
@@ -918,6 +919,7 @@
   <script src="js/hidcatalogotg.js"></script>   <!-- cotas das páginas de produto Tigre (bucha longa, luva de correr, adaptadores de caixa d'água) -->
   <script src="js/hidcatalogoam.js"></script>   <!-- cotas dos acessórios DN 300 da caixa Amanco (tampa, prolongador, cesto, sifonagem) -->
   <script src="js/hidfichadesenho.js"></script>   <!-- cotas do desenho do próprio código (torneiras, misturadores, louças); antes das famílias -->
+  <script src="js/hidmistfam.js"></script>   <!-- misturador de embutir, bruto e acabamento (depois da louça, que recebe a forma; antes das famílias, que o juntam ao catálogo) -->
   <script src="js/hidfamilias.js"></script>
   <!-- TRATAMENTO e FLUIDOS INDUSTRIAIS (17/10/2026, docs/hidro/CONTRATO-TRATAMENTO.md e CONTRATO-INDUSTRIAL.md) -->
   <script src="js/hidtrat.js"></script>
@@ -947,6 +949,7 @@
   <script src="js/hidquadro.js"></script>   <!-- o QUADRO DE MATERIAIS das pranchas em cartões: foto do catálogo + bitolas (motor puro) -->
   <script src="js/hidpecareal.js"></script>   <!-- a projeção da malha real da peça (vista e corte, linhas ocultas removidas) para os detalhes das pranchas -->
   <script src="js/hiddetreal.js"></script>   <!-- os detalhes feitos com a peça do modelo: reservatório, caixa de inspeção -->
+  <script src="js/hidparedes.js"></script>   <!-- a parede das pranchas do hidro: quina fechada, vão aberto, contorno único (motor puro) -->
   <script src="js/hidpranchas.js"></script>
   <script src="js/hidpranchaseditui.js"></script>   <!-- ETAPA 3: a camada de edição por cima da folha hidro (viewport, rótulos, câmera, crop, o que se esconde) -->
   <script src="js/hidpranchasui.js"></script>   <!-- GERAR PRANCHAS: a tela de configuração (um clique, memorizada por obra) -->
@@ -1016,6 +1019,7 @@
   <script src="js/hidsetas.js"></script>   <!-- JOELHO EM UM CLIQUE: setas na ponta do traço que travam a direção (26/12/2026) -->
   <script src="js/hidvistacalc.js"></script>   <!-- VISTA DE CÁLCULO: situação e cor de cada tubo (motor puro, 26/12/2026) -->
   <script src="js/hidvistacalcui.js"></script>   <!-- VISTA DE CÁLCULO: botão, quadro, 3D e planta -->
+  <script src="js/hidmistura.js"></script>   <!-- MISTURADOR em todo ponto com água fria e quente: monta a peça, as duas redes chegando nela e a curva de transposição no cruzamento (motor puro, 29/12/2026) -->
   <script src="js/hidtranspauto.js"></script>   <!-- CURVA DE TRANSPOSIÇÃO sozinha no cruzamento de dois tubos de água, e o Espaço que a troca de tubo e de lado (motor puro, 26/12/2026) -->
   <script src="js/hidcalcui.js"></script>
   </template>
@@ -1543,6 +1547,7 @@
   <script src="js/bimtuboprevia.js"></script>   <!-- PRÉVIA REAL DO TUBO (16/11/2026): largura do DE, cor do sistema, joelho/tê previstos (motor puro) -->
   <script src="js/retratopeca.js"></script>   <!-- O RETRATO DA PEÇA: Propriedades, listas, biblioteca e favoritos mostram a própria peça renderizada (24/12/2026) -->
   <script src="js/vaoprevia3d.js"></script>   <!-- A MESMA PRÉVIA NO 3D: a peça que vai ficar, com o vão já aberto na parede (24/12/2026) -->
+  <script src="js/recortepeca3d.js"></script>   <!-- 29/12/2026: a parede sai da frente do quadro elétrico aberto, só no desenho -->
   <script src="js/vaoprevia.js"></script>   <!-- PORTA E JANELA ANTES DO CLIQUE: o desenho da peça na planta, no corte e na elevação ao passar o mouse na parede (24/12/2026) -->
   <script src="js/bimplantamodelar.js"></script>
   <!-- MODELAR EM QUALQUER VISTA (23/10/2026): o plano de cada vista (planta, corte, elevação, 3D) e a matriz comando × vista — motor puro; a tela de modelar no corte e na elevação -->
@@ -1779,6 +1784,8 @@
   <!-- CIRCUITOS, QUADRO, CONDUTORES E ELETRODUTOS (frente E2, 21/10/2026): tabelas da NBR 5410 conferidas na imagem (cópia não licenciada), traçado, dimensionamento, auditor, pranchas e a tela -->
   <script src="js/eletabelas.js"></script>
   <script src="js/elecatalogodados.js"></script>   <!-- eletrica-v2 L1: catálogo real dos produtos elétricos (cotas + fonte), gerado por tools/gerar-elecatalogo.js -->
+  <script src="js/eleterminais.js"></script>   <!-- 29/12/2026: terminal tubular e anilha por seção do fio (fichas dos fabricantes) -->
+  <script src="js/elequadrofios.js"></script>   <!-- 29/12/2026: quem liga em quem dentro do quadro e por onde o fio passa (3D e folha do quadro) -->
   <script src="js/elefamiliasgeo.js"></script>   <!-- eletrica-v2 L2a: a geometria das caixas, placas, dispositivos DIN e quadro (igual ao produto de loja) -->
   <script src="js/elefamilias.js"></script>   <!-- eletrica-v2 L2a: as famílias ele-* (cotas do catálogo L1) e o quadro montado pelo projeto -->
   <script src="js/elefamilias2geo.js"></script>   <!-- eletrica-v2 L2b: a geometria das luminárias (painel, tubular, refletor, balizador, tartaruga, bocal, trilho…) e dos eletrodomésticos com ponto elétrico -->
@@ -1787,6 +1794,8 @@
   <script src="js/elefamilias4.js"></script>   <!-- o padrão de entrada de energia: tipos por fases, montagem e ramal, pontos de ligação e composição SINAPI -->
   <script src="js/elegeo.js"></script>   <!-- eletrica-v2 L4: eletroduto real (corrugado ondulado com curva contínua, rígido com luva, flexível metálico em espiral); o HidGeo.tubo delega a ele -->
   <script src="js/elefiacao3d.js"></script>   <!-- eletrica-v2 L4: fios 3D com bitola e cor dentro do eletroduto (chave "Mostrar fiação", padrão desligada) -->
+  <script src="js/elefamilias5.js"></script>   <!-- as famílias avulsas de terminal e identificação do cabo, bloco de distribuição e barra de neutro (lê o eleterminais.js e o elefiacao3d.js) -->
+  <script src="js/eleparede.js"></script>   <!-- 29/12/2026: o eletroduto na horizontal pela parede de vedação, de tomada a tomada (pedido 244) -->
   <script src="js/eletracado.js"></script>
   <script src="js/elepadrao.js"></script>   <!-- 28/12/2026: do padrão de entrada ao quadro (comprimento do alimentador medido no modelo e sugestão do tipo) -->
   <script src="js/elecircuitos.js"></script>
@@ -1797,8 +1806,10 @@
   <script src="js/elememorial.js"></script>   <!-- eletrica-v2 L5: memorial descritivo e de cálculo completo (14 seções); o ElePranchas.memorial delega a ele -->
   <script src="js/eleplanilhas.js"></script>   <!-- eletrica-v2 L5: planilhas .xlsx (quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais, pendências) -->
   <script src="js/elecircuitosui.js"></script>
+  <script src="js/elequadroabre.js"></script>   <!-- 29/12/2026: o quadro elétrico que abre no clique do 3D (tampa, por dentro, de perto) -->
   <script src="js/eledocumentos.js"></script>   <!-- eletrica-v2 L5: Gerar documentos elétricos (memorial + planilha + pranchas + LEIA-ME num pacote) -->
   <script src="js/eledocumentosui.js"></script>   <!-- eletrica-v2 L5: a tela do clique único -->
+  <script src="js/eleopcoes.js"></script>   <!-- 29/12/2026: as duas opções de traçado (pelo teto e pela parede) medidas lado a lado (pedido 244) -->
   <script src="js/eleprojeto.js"></script>   <!-- eletrica-v2 L6: Projeto elétrico completo num clique (pontos + ligação da iluminação + circuitos + quadro + auditoria, UM lote) -->
   <script src="js/eleprojetoui.js"></script>   <!-- eletrica-v2 L6: o botão, o relatório e a fita Instalações › Elétrica -->
   <script src="js/qibleitor.js"></script>   <!-- importar QiBuilder: leitor do formato .QIB/.cad e do .qibzip -->

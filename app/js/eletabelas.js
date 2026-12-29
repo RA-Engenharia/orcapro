@@ -7,8 +7,9 @@
  * Tabela 36, B1 com 3 condutores carregados, 35 mm² = 110 A (a pesquisa dizia 111).
  *
  * NBR 5410:2004 — cópia que NÃO é exemplar licenciado à RA (exemplarLicenciado: false): só o VALOR com o item/tabela; o PDF
- *   não é arquivado; nenhuma identificação de comprador. A cópia é o ORIGINAL de 2004 SEM a Errata 1/2008 (a vigente é a
- *   "2004 Versão Corrigida 2008"): todo valor sai citado como "NBR 5410:2004 (sem a Errata 1/2008 — conferir)".
+ *   vai ao programa; nenhuma identificação de comprador. EDIÇÃO: "2004 Versão Corrigida 17.03.2008" (incorpora a Errata 1), relida em 29/12/2026 (e as Tabelas 36 e 38 conferidas linha a linha no texto original no mesmo dia: 45 linhas, nenhuma diferença):
+ *   TODAS as tabelas daqui (33, 36, 38, 40, 42, 46, 47, 49, 58, 59) na imagem e os itens citados no texto. Nenhum valor que vinha da edição
+ *   original mudou; entraram as seções acima de 95 mm² que estavam "não conferido".
  *   Páginas lidas na imagem (página do PDF → página impressa): 71→63 (5.3.4.1), 98→90 e 100→92 (Tabela 33), 109→101
  *   (Tabela 36), 114→106 (Tabela 40), 116→108 (Tabela 42), 120→112 (Tabela 46), 121→113 (Tabela 47), 141→133 (Tabela 49),
  *   158→150 (Tabela 58), 165→157 (Tabela 59). Texto corrido (OCR bom, conferido no item): 4.2.5.5, 4.2.5.6, 5.1.3.2.2,
@@ -28,10 +29,10 @@
   "use strict";
   function arr(a) { return Array.isArray(a) ? a : []; }
 
-  var CIT = "NBR 5410:2004 (sem a Errata 1/2008 — conferir)";
-  var NORMA = { id: "ABNT NBR 5410:2004", edicaoLida: "original 30.09.2004, sem a Errata 1 de 17.03.2008", vigente: "ABNT NBR 5410:2004 Versão Corrigida 2008",
-    exemplarLicenciado: false, conferidaEm: "2026-10-21", citar: CIT,
-    ressalva: "Valores e itens da NBR 5410:2004, edição original de 2004, sem a Errata 1/2008. Antes de assinar, conferir na edição vigente (Versão Corrigida 2008)." };
+  var CIT = "NBR 5410:2004 (versão corrigida de 2008)";
+  var NORMA = { id: "ABNT NBR 5410:2004", edicaoLida: "versão corrigida de 17.03.2008, com a Errata 1", vigente: "ABNT NBR 5410:2004 Versão Corrigida 2008",
+    exemplarLicenciado: false, conferidaEm: "2026-12-29", citar: CIT,
+    ressalva: "Valores e itens da NBR 5410:2004, versão corrigida de 2008 (com a Errata 1)." };
   function n5410(item) { return CIT + ", " + item; }
 
   var FONTES = {
@@ -76,47 +77,46 @@
     ],
     colunas: ["A1", "A2", "B1", "B2", "C", "D"]
   };
-  /* ⚠ ACIMA DE 95 mm² (17/12/2026), em tabela À PARTE: T36.secoes continua 1,5–95 porque o dimensionamento automático da casa percorre
-     essa lista com r70() (que só tem resistência até 95). O PDF da NBR não está na biblioteca, só o texto de consulta (OCR; linhas
-     ≥ 16 mm² não lidas na imagem). Cada célula só entrou quando o OCR da NBR 5410:2004 p. 101 BATE com a IEC 60364-5-52:2009, Tabelas
-     B.52.2 (2 cond.) e B.52.4 (3 cond.), lidas na imagem do catálogo Top Cable "Methods of installation and current-carrying capacities
-     based on IEC 60364-5-52 Ed.3", p. 11 e 13. Conferem A1, A2 e C de 120 a 300 mm² e B1/B2 em 120. B1 e B2 de 150 em diante DIVERGEM
-     (NBR 150 mm² B1 = 309/275; IEC Ed.3 = 300/262 — a NBR segue a edição anterior da IEC): nessas células entra o MENOR dos dois, que é
-     sempre o da IEC Ed.3 (conservador: Iz menor nunca aprova cabo que a NBR reprovaria). O D usa outra base (D1 da IEC ≠ D da NBR, que
-     já difere em 95 mm², conferido na imagem): fica null = "não conferido". Acima de 300 mm² a IEC não tabela A a D: fora. */
+  /* ⚠ ACIMA DE 95 mm², em tabela À PARTE: T36.secoes continua 1,5–95 porque o dimensionamento automático da casa percorre essa lista com
+     r70() (que só tem resistência até 300 e na casa não passa de 95). De 17 a 29/12/2026 só havia o OCR da norma: B1 e B2 de 150 em
+     diante entravam com o valor MENOR da IEC 60364-5-52 Ed.3 (300/262 em vez de 309/275) e o D ficava "não conferido". Com a página da
+     versão corrigida lida na imagem, vale a NBR, célula por célula. */
   var T36X = {
-    fonte: "OCR da NBR 5410:2004 p. 101 = IEC 60364-5-52:2009 B.52.2/B.52.4 (catálogo Top Cable Ed.3, p. 11 e 13), célula por célula; B1/B2 ≥ 150 mm²: o menor dos dois (IEC)",
-    menorDosDois: { B1: [150, 185, 240, 300], B2: [150, 185, 240, 300] },
-    secoes: [120, 150, 185, 240, 300],
+    fonte: FONTES.NBR + ", Tabela 36", conferido: "imagem PDF p. 109 (norma p. 101), cobre 120 a 1 000 mm²",
+    secoes: [120, 150, 185, 240, 300, 400, 500, 630, 800, 1000],
     dados: [
-      [210, 188, 192, 172, 269, 239, 232, 206, 299, 259, null, null],
-      [240, 216, 219, 196, 300, 262, 258, 225, 344, 299, null, null],
-      [273, 245, 248, 223, 341, 296, 294, 255, 392, 341, null, null],
-      [321, 286, 291, 261, 400, 346, 344, 297, 461, 403, null, null],
-      [367, 328, 334, 298, 458, 394, 394, 339, 530, 464, null, null]
+      [210, 188, 192, 172, 269, 239, 232, 206, 299, 259, 246, 203],
+      [240, 216, 219, 196, 309, 275, 265, 236, 344, 299, 278, 230],
+      [273, 245, 248, 223, 353, 314, 300, 268, 392, 341, 312, 258],
+      [321, 286, 291, 261, 415, 370, 351, 313, 461, 403, 361, 297],
+      [367, 328, 334, 298, 477, 426, 401, 358, 530, 464, 408, 336],
+      [438, 390, 398, 355, 571, 510, 477, 425, 634, 557, 478, 394],
+      [502, 447, 456, 406, 656, 587, 545, 486, 729, 642, 540, 445],
+      [578, 514, 526, 467, 758, 678, 626, 559, 843, 743, 614, 506],
+      [669, 593, 609, 540, 881, 788, 723, 645, 978, 865, 700, 577],
+      [767, 679, 698, 618, 1012, 906, 827, 738, 1125, 996, 792, 652]
     ]
   };
-  /* Tabela 38 acima de 95 mm²: OCR da NBR p. 103 conferido célula por célula contra a IEC 60364-5-52:2009 Tabela B.52.10, lida na imagem
-     do catálogo Top Cable (Ed.3, p. 19) — todas batem. Método E acima de 300 mm² a IEC não tabela (o OCR da NBR traz, sem 2ª fonte):
-     null. 800 e 1000 mm² só no OCR: fora. */
+  /* Tabela 38 acima de 95 mm²: lida na imagem da versão corrigida (29/12/2026); de 120 a 630 mm² bate também com a IEC 60364-5-52:2009 B.52.10 */
   var T38X = {
-    fonte: "OCR da NBR 5410:2004 p. 103 = IEC 60364-5-52:2009 Tabela B.52.10 (catálogo Top Cable Ed.3, p. 19), célula por célula",
-    secoes: [120, 150, 185, 240, 300, 400, 500, 630],
+    fonte: FONTES.NBR + ", Tabela 38", conferido: "imagem PDF p. 111 (norma p. 103), cobre 120 a 1 000 mm²",
+    secoes: [120, 150, 185, 240, 300, 400, 500, 630, 800, 1000],
     dados: [
       [328, 276, 352, 308, 321, 396, 362],
       [379, 319, 406, 356, 372, 456, 419],
       [434, 364, 463, 409, 427, 521, 480],
       [514, 430, 546, 485, 507, 615, 569],
       [593, 497, 629, 561, 587, 709, 659],
-      [null, null, 754, 656, 689, 852, 795],
-      [null, null, 868, 749, 789, 982, 920],
-      [null, null, 1005, 855, 905, 1138, 1070]
+      [715, 597, 754, 656, 689, 852, 795],
+      [826, 689, 868, 749, 789, 982, 920],
+      [958, 798, 1005, 855, 905, 1138, 1070],
+      [1118, 930, 1169, 971, 1119, 1325, 1251],
+      [1292, 1073, 1346, 1079, 1296, 1528, 1448]
     ]
   };
   /* ------------------------------------------------------------------ TABELA 38 — cobre, PVC 70 °C, 30 °C ar, métodos E, F e G (PDF p. 111)
      Entrou em 17/12/2026 para conferir o projeto importado do QiBuilder (cabos em eletrocalha = método F).
-     ⚠ Só 0,5 a 95 mm²: é o trecho conferido na IMAGEM do PDF (correção registrada no texto de consulta em 21/10/2026). Acima de 95 mm² o
-     texto da cópia é só OCR, não conferido — izEFG devolve null e quem chama diz "não conferido", em vez de usar número não lido.
+     ⚠ Daqui para cima de 95 mm² está na T38X.
      colunas: E multipolar 2 / 3 cond. carregados; F unipolares 2 cond. justapostos; F 3 cond. em trifólio; F 3 cond. justapostos no
      mesmo plano; G espaçados horizontal; G espaçados vertical. */
   var T38 = {
@@ -224,7 +224,9 @@
       a: "circuitos que sirvam a pontos de utilização em locais contendo banheira ou chuveiro (ver 9.1)",
       b: "circuitos que alimentem tomadas em áreas externas à edificação",
       c: "circuitos de tomadas em áreas internas que possam alimentar equipamentos no exterior",
-      d: "em habitação, circuitos que sirvam a pontos em cozinhas, copas-cozinhas, lavanderias, áreas de serviço, garagens e demais dependências molhadas ou sujeitas a lavagens"
+      d: "em habitação, circuitos que sirvam a pontos em cozinhas, copas-cozinhas, lavanderias, áreas de serviço, garagens e demais dependências molhadas ou sujeitas a lavagens",
+      /* ⚠ o programa não pergunta o uso da edificação e aplica a d) a todas: cobre a e) com folga, porque a e) só pede as tomadas */
+      e: "em edificação não residencial, circuitos que sirvam a pontos de tomada em cozinhas, copas-cozinhas, lavanderias, áreas de serviço, garagens e áreas internas molhadas ou sujeitas a lavagens"
     },
     nota1_tomadaAte_A: 32, nota3_luzAltura_m: 2.50,
     notas: "nota 1: para tomadas, vale até 32 A; nota 3: na alínea d) admite-se excluir os pontos de iluminação a 2,50 m ou mais" };

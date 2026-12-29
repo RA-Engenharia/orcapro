@@ -1109,7 +1109,7 @@
       var ck = PMov.checar(c.partes, saida.caixa);
       saida.errosPartes = saida.errosPartes.concat(ck.erros);
     }
-    if (PMov) saida.estadoPartes = { fracao: PMov.fracaoDe(v, inst) };
+    if (PMov) saida.estadoPartes = { fracao: typeof c.estado === "number" ? c.estado : PMov.fracaoDe(v, inst) };   /* c.estado: a peça que guarda a porta aberta em parâmetro próprio (o quadro elétrico: Porta_aberta) */
     if (saida.errosPartes.length) { saida.ok = false; saida.erros = (saida.erros || []).concat(saida.errosPartes); }
     /* SÍMBOLO DE PLANTA (copa, faixa de forração): o desenho técnico usa no lugar do emaranhado de arestas da malha */
     var simK = SIMB[fam.id] ? fam.id : (fam.mob && SIMB[fam.mob] ? fam.mob : null);   /* a cópia da família numa obra (outro id) guarda o id de origem em `mob` */

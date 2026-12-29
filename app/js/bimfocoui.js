@@ -42,12 +42,71 @@
       /* na montagem a disciplina GRAVADA na vista ativa manda sobre a fita guardada do outro dia (o campo da vista e a fita são um só) */
       if (!this._montou) {
         this._montou = true;
+        /* COORDENAÇÃO LIVRE: quem fechou o programa em Coordenação volta nela, mesmo que a vista ativa seja a planta de uma disciplina */
+        if (this.livre()) { this.aplicarVista(this._ativa, this._ativaTipo); this._pintarCaixa(); return false; }
         if (this._ler3()[this._ativa] || (this._ehDois(this._ativa) && this._explicita(this._ativa))) { this._sinc = true; try { return this.aplicarVista(this._ativa, this._ativaTipo); } finally { this._sinc = false; } }
       }
       var id = "completo"; try { id = dd.atual(); } catch (e) {}
       var mudou = f.set({ disc: f.daFita(id) });
       if (mudou) { try { var b = B(); if (b && b.foco) b.foco({}); } catch (e2) {} this.repintar(); }
+      this._pintarCaixa();
       return mudou;
+    },
+
+    /* ------------------------------------------------------------ COORDENAÇÃO LIVRE + DESTAQUE (29/12/2026)
+     * Pedido do Rogério: na Coordenação "você pode fazer qualquer disciplina… vai estar liberado para clicar em qualquer coisa", e uma caixa
+     * diz qual disciplina destacar. O DEFEITO QUE ISTO FECHA: as plantas prontas (arquitetura, hidrossanitária, elétrica…) têm a disciplina
+     * travada pelo modelo de vista; abrir uma delas empurrava a fita para a disciplina dela e escolher Coordenação de novo era RECUSADO —
+     * medido na Casa 487: 0 de 666 peças da elétrica e 0 de 712 do hidro clicáveis na planta de arquitetura, sem saída.
+     *   · com a fita em Coordenação, abrir vista nenhuma muda a fita, e nenhuma vista 2D ou 3D recusa clique;
+     *   · a vista continua DESENHADA como sempre (a planta hidrossanitária é hidro sobre arquitetura cinza) até a pessoa escolher na caixa;
+     *   · a escolha é por vista, no aparelho, e ⚠ só da TELA: a folha e o PDF saem com a disciplina da própria vista. */
+    CHAVE_RL: "orcapro:bim:realce:v1", _rl: null,
+    livre: function () { var dd = global.BimDisciplinas; try { return !!(dd && dd.atual() === "completo"); } catch (e) { return false; } },
+    _lerR: function () {
+      if (this._rl) return this._rl;
+      var o = {}; try { o = JSON.parse(global.localStorage.getItem(this.CHAVE_RL) || "{}") || {}; } catch (e) { o = {}; }
+      return (this._rl = o);
+    },
+    /* a escolha da caixa nesta vista: "" (nada escolhido), "nenhuma" ou a disciplina */
+    realce: function (id) { return this._lerR()[id || this._ativa] || ""; },
+    /* para o desenho 2D (BimModeloVista.realceNaTela): null = desenha como a vista manda */
+    realceDaVista: function (id) {
+      var f = F(); if (!f || !this.livre() || !this._ehDois(id)) return null;
+      var r = this.realce(id); if (!r) return null;
+      return r === "nenhuma" ? "coordenacao" : f.paraVista(r);
+    },
+    destacar: function (disc, id) {
+      var f = F(); id = id || this._ativa; if (!f) return false;
+      disc = String(disc || "");
+      if (disc && disc !== "nenhuma" && !f.DISC_VIS.some(function (d) { return d.id === disc; })) return false;
+      if (!this.livre() || this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
+      var o = this._lerR(), antes = this.realceDaVista(id);
+      if (disc) o[id] = disc; else delete o[id];
+      try { global.localStorage.setItem(this.CHAVE_RL, JSON.stringify(o)); } catch (e) {}
+      if (this._ehDois(id)) { if (antes !== this.realceDaVista(id)) { try { global.BimModeloVista._redesenhar(id, true); } catch (e1) {} } }
+      else this.aplicarVista(id, this._ativaTipo);
+      this._pintarCaixa(); this.repintar();
+      status(this.frase());
+      return true;
+    },
+    /* a disciplina com que a vista 2D foi feita (campo Disciplina / modelo de vista), sem o destaque */
+    _rotuloDaVista: function (id) {
+      var f = F(), d = f.daVista(this.discDaVista(id, "2d")), r = "";
+      f.DISC_VIS.forEach(function (x) { if (x.id === d) r = x.rotulo; });
+      return r;
+    },
+    /* a caixa "Destacar": mora na barra de status (js/bimshell.js) e só existe na Coordenação */
+    _pintarCaixa: function () {
+      var f = F(), doc = global.document; if (!f || !doc || !doc.querySelector) return;
+      var cx = doc.querySelector("[data-rv-destacar-caixa]"), sel = doc.querySelector("[data-rv-destacar]"); if (!cx || !sel) return;
+      var ok = this.livre() && this._ativaTipo !== "folha" && this._ativaTipo !== "delim";
+      cx.hidden = !ok; cx.style.display = ok ? "inline-flex" : "none"; if (!ok) return;
+      var dois = this._ehDois(this._ativa), rot = dois ? this._rotuloDaVista(this._ativa) : "", v = this.realce(this._ativa) || (rot ? "" : "nenhuma");
+      var h = (rot ? '<option value="">Como a vista (' + esc(rot) + ")</option>" : "") + '<option value="nenhuma">Nenhuma</option>' +
+        f.DISC_VIS.map(function (d) { return '<option value="' + d.id + '">' + esc(d.rotulo) + "</option>"; }).join("");
+      if (sel._h !== h) { sel.innerHTML = h; sel._h = h; }
+      sel.value = v;
     },
 
     /* ------------------------------------------------------------ DISCIPLINA DA VISTA (16/11/2026)
@@ -82,6 +141,7 @@
       }
       if (tipo === "folha" || tipo === "2d" || tipo === "delim") return null;
       var o = this._ler3();
+      if (this.livre() && id === this._ativa && !this._cru) return "coordenacao";   /* a 3D na Coordenação é Coordenação; a disciplina gravada nela fica guardada, não se perde */
       if (o[id]) return o[id];
       return f.paraVista(f.get().disc);   /* vista 3D sem nada gravado: a disciplina de agora (a fita) */
     },
@@ -103,8 +163,17 @@
       o[id] = disc; this._gravar3(); return true;
     },
     /* põe o foco do 3D e a fita na disciplina da vista (sem trocar a aba da fita nem gravar de volta) */
-    aplicarVista: function (id, tipo) {
-      var f = F(), d = this.discDaVista(id, tipo); if (!f || d == null) return false;
+    aplicarVista: function (id, tipo, escolheu) {
+      var f = F(); if (!f) return false;
+      if (this.livre() && !escolheu) {   /* COORDENAÇÃO LIVRE: a vista não muda a fita nem trava nada; na 3D vale o destaque escolhido nela */
+        var qr = { disc: "coordenacao" }; if (!this._ehDois(id)) { var rl = this.realce(id); qr.realce = rl === "nenhuma" ? "" : rl; }
+        var mudouL = f.set(qr);
+        if (mudouL) { try { var bL = B(); if (bL && bL.foco) bL.foco({}); } catch (eL) {} }
+        this._pintarCaixa(); this.repintar();
+        return mudouL;
+      }
+      this._cru = true; var d; try { d = this.discDaVista(id, tipo); } finally { this._cru = false; }
+      if (d == null) return false;
       if (this._ehDois(id) && !this._explicita(id)) return false;   /* vista 2D sem escolha: segue a fita, nada a empurrar */
       var foco = f.daVista(d), mudou = f.set({ disc: foco, vista: true });
       var dd = global.BimDisciplinas, sh = SH();
@@ -137,18 +206,21 @@
     /* a casca avisa: a vista ativa mudou */
     vistaAtiva: function (id, tipo) {
       this._ativa = id || "3d"; this._ativaTipo = tipo || (this._ativa === "3d" ? "3d" : "2d");
+      this._pintarCaixa();
       if (this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
+      /* cada vista tem o seu destaque: a frase da barra dizia "Hidrossanitário em destaque" ao passar para uma vista em Nenhuma */
+      if (this.livre() && this._rlDito != null && this._rlDito !== (this.realce(this._ativa) || "")) status(this.frase());
       /* vista 3D sem nada gravado herda a disciplina de agora e grava (a vista nova nasce igual à anterior) */
       if (!this._ehDois(this._ativa)) { var o = this._ler3(), f = F(); if (f && !o[this._ativa]) { o[this._ativa] = f.paraVista(f.get().disc); this._gravar3(); } }
       this._sinc = true; try { return this.aplicarVista(this._ativa, this._ativaTipo); } finally { this._sinc = false; }
     },
     /* o campo da vista mudou (ou outra vista foi tocada pelas Propriedades) */
-    vistaMudou: function (id) { if (id && id === this._ativa) this.aplicarVista(id, this._ativaTipo); else if (id && this._ehDois(id) && !this._ativa) this._ativa = id; },
+    vistaMudou: function (id) { if (id && id === this._ativa) this.aplicarVista(id, this._ativaTipo, true); else if (id && this._ehDois(id) && !this._ativa) this._ativa = id; },
     /* o campo "Disciplina" das Propriedades de uma vista 3D */
     definirVista: function (id, disc) {
       var f = F(); if (!f || !f.DA_VISTA[disc]) return false;
       this._gravarVista(id, disc);
-      if (id === this._ativa) this.aplicarVista(id, this._ativaTipo);
+      if (id === this._ativa) this.aplicarVista(id, this._ativaTipo, true);
       status(this.frase());
       return true;
     },
@@ -156,16 +228,25 @@
     daFita: function (fitaId) {
       var f = F(); if (!f || this._sinc) return false;
       if (this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
+      if (fitaId === "completo" && this._ehDois(this._ativa)) {
+        /* Coordenação na planta de uma disciplina: ⚠ não mexe no campo da vista (é o que sai na folha) — só a tela passa a mostrar tudo em tom normal */
+        if (this._rotuloDaVista(this._ativa)) this.destacar("nenhuma");
+        this._refazerImplicitas(this._ativa); this._pintarCaixa();
+        return true;
+      }
+      var antesR = this._ehDois(this._ativa) && !!this.realce(this._ativa);
       var disc = f.paraVista(f.daFita(fitaId));
       var ok = this._gravarVista(this._ativa, disc);
       if (!ok) { status("A disciplina desta vista é controlada pelo modelo de vista: tire o modelo para mudar só nela."); this.aplicarVista(this._ativa, this._ativaTipo); return false; }
       try { if (SH() && SH().repintarVista) SH().repintarVista(); } catch (e) {}
       this._refazerImplicitas(this._ativa);
+      if (antesR) { try { global.BimModeloVista._redesenhar(this._ativa, true); } catch (eR) {} }   /* saiu da Coordenação: o destaque da tela deixa de valer */
+      this._pintarCaixa();
       return true;
     },
     /* o clique desta vista 2D pode pegar a peça? (a de OUTRA disciplina que a da vista não pega) */
     selecionavelNaVista: function (vistaId, uid) {
-      var f = F(); if (!f) return true;
+      var f = F(); if (!f || this.livre()) return true;   /* Coordenação: liberado para clicar em qualquer coisa */
       var d = this.discDaVista(vistaId, "2d"); if (d == null || f.daVista(d) === "coordenacao") return true;
       var inf = this._info(uid); if (!inf) return true;
       /* 30/11/2026: na vista hidrossanitária a família com ponto de água/esgoto (pia, cuba, equipamento) é clicável — a mesma regra do 3D (js/bim.js famComPontoHidro) */
@@ -185,7 +266,11 @@
       var f = F(); if (!f) return "";
       var e = f.get(), d = null;
       f.DISCIPLINAS.concat(f.DISC_VIS).forEach(function (x) { if (x.id === e.disc && !d) d = x; });
-      if (!d || e.disc === "coordenacao") return "Coordenação: todas as disciplinas visíveis e editáveis.";
+      if (!d || e.disc === "coordenacao") {
+        var r = this.realce(this._ativa), rt = ""; f.DISC_VIS.forEach(function (x) { if (x.id === r) rt = x.rotulo; });
+        this._rlDito = r || "";
+        return "Coordenação: todas as disciplinas liberadas" + (rt ? "; " + rt + " em destaque, as outras em meio-tom e também clicáveis." : ".");
+      }
       /* OCULTA_EM (js/bimfoco.js, 29/11/2026): no Hidrossanitário a elétrica não fica esmaecida — some */
       var oc = e.esmaecer && f.OCULTA_EM && f.OCULTA_EM[e.disc] ? Object.keys(f.OCULTA_EM[e.disc]).map(function (k) { var r = null; f.DISC_VIS.forEach(function (x) { if (x.id === k) r = x.rotulo; }); return r || k; }) : [];
       if (oc.length) return d.rotulo + " em foco: " + oc.join(", ").replace(/^./, function (c) { return c.toUpperCase(); }) + " oculta; as outras disciplinas ficam esmaecidas e sem clique.";
@@ -307,6 +392,7 @@
         this.repintar();
         return;
       }
+      if (t.hasAttribute("data-bf-realce")) { this.destacar(t.value || "nenhuma"); return; }
       var dv = t.getAttribute("data-bf-dvis");
       if (dv) {   /* a disciplina inteira num clique: marcada = visível */
         var od = {}; od[dv] = !t.checked; f.set({ discOc: od });
@@ -329,7 +415,8 @@
       var h = '<div class="bf-cab"><b>Visibilidade por categoria</b><button type="button" class="bf-x" data-bf="fechar" aria-label="Fechar" title="Fechar (Esc)">' + ico("fechar", 12) + "</button></div>";
       h += '<div class="bf-disc"><label>Disciplina em foco <select data-bf-disc="1" aria-label="Disciplina em foco">' +
         f.DISCIPLINAS.map(function (d) { return '<option value="' + d.id + '"' + (d.id === est.disc ? " selected" : "") + ">" + esc(d.rotulo) + "</option>"; }).join("") + "</select></label>" +
-        '<label class="bf-esm"><input type="checkbox" data-bf-esm="1"' + (est.esmaecer ? " checked" : "") + '> Esmaecer as outras e travar o clique nelas</label></div>';
+        '<label class="bf-esm"><input type="checkbox" data-bf-esm="1"' + (est.esmaecer ? " checked" : "") + '> Esmaecer as outras e travar o clique nelas</label>' +
+        (est.disc === "coordenacao" ? '<label>Destacar <select data-bf-realce="1" aria-label="Disciplina em destaque">' + [{ id: "", rotulo: "Nenhuma" }].concat(f.DISC_VIS).map(function (d) { return '<option value="' + d.id + '"' + (d.id === est.realce ? " selected" : "") + ">" + esc(d.rotulo) + "</option>"; }).join("") + "</select></label>" : "") + "</div>";
       h += '<div class="bf-cotas bf-topo"><label><input type="checkbox" data-bf-cotas="1"' + (est.cotasOc ? " checked" : "") + '> Ocultar cotas no 3D</label>' +
         '<span class="bf-nota">Só esconde: as cotas continuam gravadas e saem na planta, no corte e na folha.</span></div>';
       if (!grupos.length) h += '<p class="bf-vazio">Abra um modelo para ver as categorias.</p>';

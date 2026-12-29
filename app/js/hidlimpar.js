@@ -5,7 +5,7 @@
  *
  * limpar({ estado, ops, avaliarFam, uids?, ambientes?, manterAMao? }) → { ops[], resumo: { tubos, metros, acessorios, pecas, linhas, aMao[] }, vazio }
  *   sem `uids` nem `ambientes` = o projeto inteiro; com `uids` = só o que está na seleção; com `ambientes` = os tubos de dentro desses cômodos.
- * SAI: tubo (e com ele a conexão, que é deduzida da rede), registro do tubo e a peça que o sistema gerou (caixa, ralo, terminal, linha da rede).
+ * SAI: tubo (e com ele a conexão, que é deduzida da rede), registro do tubo e a peça que o sistema gerou (caixa, ralo, terminal, misturador de embutir, linha da rede).
  * FICA: louça, metal, reservatório, aquecedor, caixa e ralo que a pessoa pôs (são o destino do próximo traçado), a linha de rede que ela desenhou e as
  *   outras disciplinas (elétrica, ar, incêndio, piscina).
  * ⚠ O registro sai ANTES do tubo: tirar o registro emenda as duas metades do tubo; ao contrário, a metade ficava solta no modelo (o mesmo cuidado de
@@ -80,6 +80,14 @@
       var id = String(f.id); if (O.marcas[id] !== 1 || res[id] || res.erro || !/^hid-(caixa-(sifonada|gordura|inspecao)|ralo)/.test(String(f.famId))) return;
       if (so ? !so[id] : ambs ? !dentro(f) : false) return;
       ops.push({ op: "apagar", id: id }); nP++;
+    });
+    /* 4b) o misturador de embutir que o sistema montou (js/hidmistura.js): sai com os tubos dele e o chuveiro volta a ter os dois pontos de água. Ficando, ele prendia o chuveiro no
+       ponto de água misturada e o próximo traçado não achava onde ligar. O que a pessoa pôs à mão (sem a marca) fica, como todo metal */
+    var HMF = dep("HidMistFam", "./hidmistfam.js"), doMist = {}; (function v(L) { arr(L).forEach(function (o) { if (!o) return; if (o.op === "lote") v(o.ops); else if (o.op === "trecho" && o.mist != null) doMist[String(o.id)] = String(o.mist); }); })(e.ops);
+    arr(est.familias).forEach(function (f) {
+      var id = String(f.id), pt = f.inst && f.inst.Ponto; if (!HMF || !HMF.ehMisturador(f.famId) || O.marcas[id] !== 1 || !pt) return;
+      var meus = arr(I.trechos).filter(function (t) { return doMist[String(t.id)] === String(pt); }); if (meus.length ? !meus.every(function (t) { return sai[String(t.id)]; }) : !!(so || ambs)) return;
+      ops.push({ op: "apagar", id: id, mist: String(pt) }); nP++; if (arr(est.familias).some(function (g) { return String(g.id) === String(pt); })) ops.push({ op: "instancia", id: String(pt), inst: { Misturador_externo: false }, mist: String(pt) });
     });
     /* 5) a linha da rede externa que o Traçar propôs (a desenhada à mão leva "redeN" e fica) */
     var nL = 0; if (!ambs) arr(est.hidRedes).forEach(function (r) { var id = String(r.id); if (/^rede-auto/.test(id) && (!so || so[id])) { ops.push({ op: "apagar", id: id }); nL++; } });

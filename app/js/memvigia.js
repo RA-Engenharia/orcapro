@@ -107,6 +107,9 @@
       try {
         var Gv = global.Gestao, tr = Gv && Gv._bimTrocas && Gv._bimTrocas.resumo ? Gv._bimTrocas.resumo() : null;
         if (tr) { c.vistaTrocaN = tr.n; c.vistaTrocaMed = tr.mediana; c.vistaTrocaMax = tr.maior; c.vistaTrocaUlt = tr.ultimo; }
+        /* 28/12/2026: a VOLTA (meta 150 ms) separada da 1ª ABERTURA (com o montar), o tempo por TIPO de vista [trocas, mediana]
+           e quantas ficaram fora por a janela estar escondida — só tipo, nunca o nome da vista */
+        if (tr) { c.vistaVoltaN = tr.nVolta; c.vistaVoltaMed = tr.medVolta; c.vistaTrabMed = tr.medTrab; c.vistaAbreN = tr.nAbre; c.vistaAbreMed = tr.medAbre; c.vistaTipos = tr.tipos; c.vistaTrocaFora = tr.fora; }
         if (Gv && typeof Gv._bimCacheTotalB === "number") c.bimcacheMB = Math.round(Gv._bimCacheTotalB / 1048576);
         var P2 = global.Bim2D;
         if (P2 && P2._cache) { c.d2Abertas = Object.keys(P2._cache).length; c.d2Antes = Object.keys(P2._pre || {}).length; if (P2._fila) { c.d2Fundo = P2._fila.feitas; c.d2FundoUltMs = Math.round(P2._fila.ultMs || 0); } }

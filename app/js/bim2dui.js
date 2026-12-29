@@ -134,6 +134,8 @@
       try {
         var M = global.BimModeloVista, F = global.BimFoco, v = M && M.estado ? M.estado().vistas[d.id] : null;
         if (!v) return false;
+        var rlE = M.realceNaTela ? M.realceNaTela(d.id) : null;
+        if (rlE === "eletrica") return true;   /* COORDENAÇÃO COM DESTAQUE: o eletroduto corre acima do corte — destacar a Elétrica na planta de arquitetura mostra o projeto dela */
         if (v.modeloId === "ra-planta-eletrica") return true;
         var ef = M.efetivo(v, M.estado());
         return !!(ef && ef.disciplina && F && F.daVista && F.daVista(ef.disciplina) === "eletrica");
@@ -490,6 +492,9 @@
           var marca = function (l) { if (!l || !fdS(l.sistema)) return l; var o = {}; Object.keys(l).forEach(function (k) { o[k] = l[k]; }); o.fundo = true; return o; };
           out6.inst = Object.assign({}, out6.inst, { linhas: (out6.inst.linhas || []).map(marca), simbolos: (out6.inst.simbolos || []).map(marca) });
         }
+        /* DESTAQUE NA TELA (29/12/2026): as camadas da parede são desenhadas à parte, em preto, por cima do meio-tom dela — vão claras junto */
+        var rlW = M6f && !folha && M6f.realceNaTela ? M6f.realceNaTela(d.id) : null;
+        if (rlW && out6 && out6.wf && global.BimFoco && global.BimFoco.fundoNaVista(rlW, "IFCWALL", "")) out6.wfFundo = true;
       } catch (eFd) { /* sem marca: o desenho de sempre */ }
       if (this._p6()) this._p6Anotar(d, dados, out6);   /* P6: chave de estilo das arestas e as marcas das vistas novas */
       /* UM SÍMBOLO POR PEÇA (28/12/2026): as linhas que o símbolo elétrico substitui saem do desenho (só aqui, numa cópia: o dado da vista fica) */
@@ -928,7 +933,7 @@
         if (M6) {
           var est6 = M6.estado(), vv = est6.vistas[id] || M6.vistaPadrao(/^d2c-/.test(String(id)) ? "corte" : "planta"), ef6 = M6.efetivo(vv, est6);
           if (ef6 && ef6.filtros && Object.keys(ef6.filtros).length) return null;
-          H.txt(JSON.stringify(ef6)).txt(JSON.stringify(est6.vistas[id] || null)).num(M6.dados && M6.dados().prontos ? 1 : 0);
+          H.txt(JSON.stringify(ef6)).txt(JSON.stringify(est6.vistas[id] || null)).num(M6.dados && M6.dados().prontos ? 1 : 0).txt((M6.realceNaTela && M6.realceNaTela(id)) || "");
         } else H.txt("-");
         H.txt(JSON.stringify([U ? U._nivelFeito || "" : "", U && U._previaHidro ? !!U._previaHidro() : null, global.HidSombra ? global.HidSombra.ligada !== false : null, U ? U.modoCor || "" : ""]));
       } catch (e2) { return null; }
@@ -2099,7 +2104,7 @@
       }
       Object.keys(ext).forEach(function (k) { def[k] = ext[k]; });
       /* a DISCIPLINA da vista vai junto: a planta hidrossanitária desenha os tubos na cor por sistema (js/bim.js, 15/12/2026) */
-      try { var vD = M.estado().vistas[d.id], eD = vD ? M.efetivo(vD, M.estado()) : null; if (eD && eD.disciplina) def.disciplina = eD.disciplina; } catch (eDi) {}
+      try { var vD = M.estado().vistas[d.id], eD = vD ? M.efetivo(vD, M.estado()) : null; if (eD && eD.disciplina) def.disciplina = eD.disciplina; var rlD = M.realceNaTela ? M.realceNaTela(d.id) : null; if (rlD && rlD !== "coordenacao") def.disciplina = rlD; } catch (eDi) {}
       var vDt = M.estado().vistas[d.id]; if (vDt && vDt.detalhe) { def.instDetalhe = true; def.instFrente = vDt.detFrente || 0; }   /* DETALHE por retângulo (js/bim.js) */
       /* DETALHE ISOMÉTRICO: a imagem é a foto da cena (a mesma do isométrico das pranchas do hidro); as chamadas são anotações */
       if (vDt && vDt.iso) { var fDt = this._fotoDetalheIso(vDt); return M.posExtracao(d.id, fDt, vDt.iso.param ? fDt.area : null); }   /* o livre: o quadro é o do plano de agora */

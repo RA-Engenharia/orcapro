@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.665",
+versao: "1.2.666",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -76241,7 +76241,7 @@ var acertoSoCentavo = false;
 if (motivoMeta && !fecha(cu) && !provadaPeloOrgao) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
 if (!fecha(cu)) {
 if (provadaPeloOrgao && orgCusto !== null && Math.abs(cu - orgCusto) <= 0.011) acertoSoCentavo = true;
-else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > (fechouValor ? 0.005 : 0.011)) {
+else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > (fechouValor || dscDoc ? 0.005 : 0.011)) {
 var kf = cu / (Math.abs(sm - orgCusto) <= 0.01 ? orgCusto : sm);
 var cuFx0 = nm(custoAntesFx[it.id]);
 if (!(cuFx0 > 0) || Math.abs(cuFx0 - cu) <= 0.005) escalarLinear(ins, kf);

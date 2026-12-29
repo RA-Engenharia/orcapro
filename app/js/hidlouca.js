@@ -6207,10 +6207,16 @@
     return b.x1 > b.x0 ? b : null;
   }
   function existe(nome) { return !!GERADORES[nome]; }
+  /* gerador de forma de uma família que mora em arquivo próprio (29/12/2026: js/hidmistfam.js, o misturador de embutir). Não troca gerador que já existe aqui */
+  var DE_FORA = {};
+  function acrescentar(nome, fn, teto) {
+    if (typeof fn !== "function" || (GERADORES[nome] && !DE_FORA[nome])) return false;
+    GERADORES[nome] = fn; ORCAMENTO[nome] = teto; DE_FORA[nome] = 1; return true;
+  }
   function nomes() { return Object.keys(GERADORES); }
 
   /* hid:geometria-fim */
-  var HidLouca = { gerar: gerar, cotaFuro: cotaFuro, cotaEntrada: cotaEntrada, cotaEntradaTanque: cotaEntradaTanque, cotasAdaptador: cotasAdaptador, existe: existe, nomes: nomes, ORCAMENTO: ORCAMENTO, acabHydra: acabHydra, HYDRA: HYDRA, NIVEIS: NIVEIS.length,
+  var HidLouca = { gerar: gerar, cotaFuro: cotaFuro, cotaEntrada: cotaEntrada, cotaEntradaTanque: cotaEntradaTanque, cotasAdaptador: cotasAdaptador, existe: existe, nomes: nomes, acrescentar: acrescentar, ORCAMENTO: ORCAMENTO, acabHydra: acabHydra, HYDRA: HYDRA, NIVEIS: NIVEIS.length,
     /* ferramentas expostas para teste e para outras famílias */
     _f: { CXF: CXF, caixaFortlev: caixaFortlev, loft: loft, torno: torno, tubo: tubo, caixaR: caixaR, chaikin: chaikin, anelSup: anelSup, anelRR: anelRR, Malha: Malha, volume: function (m) { return volumeFaces(m, 0); } } };
   global.HidLouca = HidLouca;

@@ -895,7 +895,7 @@
     /* 2a') PORTA (js/simboloporta.js): a folha aberta a 90° (pena média) e o arco do giro (pena fina) */
     if (d.portas && d.portas.length) p.push(svgPortas(d.portas, e, pena, extra && extra.p6 ? extra.p6 : null));
     /* 2a'') WOOD FRAME: camadas e montantes das paredes de quadro de madeira, por cima do corte (o nível de detalhe da vista decide) */
-    if (!conv && d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto", extra && extra.p6 && extra.p6.penas));
+    if (!conv && d.tipo === "planta" && d.wf && d.wf.length) p.push((d.wfFundo ? '<g opacity="0.32">' : "") + svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto", extra && extra.p6 && extra.p6.penas) + (d.wfFundo ? "</g>" : ""));
     /* 2a-bis) BLOCOS NA PLANTA: por cima das camadas; a instalação (p6.cima) volta por cima dos blocos — o tubo tem de continuar legível */
     if (blocos) p.push(blocos.svg);
     if (telas) p.push(svgTelas(telas, pena) + (telaY != null ? telaLegenda(cx.x0, telaY, k, pena) : ""));

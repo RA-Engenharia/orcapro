@@ -25,7 +25,7 @@
  *   EleCircuitos.lancar({ estado, avaliarFam, criterios, loteId, tracar: true }) → { ok, lote (UM Ctrl+Z), ops, analise, resumo,
  *        avisos[], pendencias[] }   — idempotente: rodar de novo sem mudança = nenhuma op.
  *   EleCircuitos.servicosOrc(estado, avaliarFam) → linhas para o js/orcmodelo.js (cabos, disjuntores, DR, DPS)
- * NBR 5410:2004 lida numa cópia NÃO licenciada à RA (sem a Errata 1/2008 — conferir): só valores com o item (js/eletabelas.js).
+ * NBR 5410:2004 lida numa cópia NÃO licenciada à RA (versão corrigida de 2008): só valores com o item (js/eletabelas.js).
  * Teste: node tools/test-ele-circuitos.js
  * ===================================================================== */
 (function (global) {
@@ -1005,6 +1005,7 @@
     /* ⚠ a medida do modelo NÃO é gravada como informada: congelaria no quadro e deixaria de acompanhar o padrão quando ele mudasse de lugar */
     if (padr && projeto.alimentador.informado) projeto.alimentador.comPadrao = true;
     if (spda >= 0) projeto.spda = { v: spda, em: se.em };
+    if (guardado && guardado.tracado === "parede") projeto.tracado = "parede";   /* a opção de traçado escolhida (ver modoTracado); ausente = pelo teto, como todo projeto gravado antes */
     circs.forEach(function (c) { if (c.dim.estimado) avisos.push(c.id + " (" + c.nome + "): " + c.semRota.length + " ponto(s) sem eletroduto até o quadro — comprimento e agrupamento ESTIMADOS (trace os eletrodutos)."); });
     var res0 = { ok: true, leitura: L, pontos: pontos, existe: existe, circuitos: circs, quadro: qd, fornecimento: dem, demanda: dem, fases: fs, geral: geral, alimentador: alim, drs: drs, dps: dps,
       quadroModelo: modelo, modulos: mod, reserva: res, eletrodutos: eletrodutos, atribuicao: atrib, porTrecho: porTrecho, pavTrecho: pavTrecho, rotas: rotas, grafo: G, projeto: projeto, projetoGravado: guardado, pendencias: pend, avisos: avisos, criterios: C };
@@ -1058,6 +1059,22 @@
   }
 
   /* ------------------------------------------------------------------ LANÇAR (um lote: quadro, eletrodutos, circuito dos pontos, projeto) */
+  /* ⚠ DUAS OPÇÕES DE TRAÇADO (29/12/2026, pedido #244): "teto" (cada tomada desce do teto) e "parede" (de tomada a tomada, na horizontal, em parede de vedação — js/eleparede.js).
+     Quem escolhe é a pessoa, no "Projeto elétrico completo"; a escolha fica gravada no projeto do quadro. Sem escolha: a do projeto; projeto sem escolha = pelo teto. Por isso
+     abrir ou completar um projeto pronto nunca troca o traçado dele. */
+  function modoTracado(pedido, projeto) { return pedido === "teto" || pedido === "parede" ? pedido : (projeto && projeto.tracado === "parede" ? "parede" : "teto"); }
+  /* trocar de opção num projeto já traçado: sai o que o SISTEMA traçou (elec-, a caixa de passagem elecp- em que nada mais chega, o paralelo da ligação) e a ligação da iluminação volta ao
+     DN dos fios dela; o que foi feito à mão, os pontos, as caixas e a ligação ficam → ops */
+  function desfazTracado(est) {
+    var I = est.instalacoes || {}, sai = {}, ops = [], fio = {}; arr(I.ligacoes).forEach(function (r) { Object.keys((r && r.fiacao) || {}).forEach(function (t) { fio[t] = { n: num(r.fiacao[t] && r.fiacao[t].n, 0), s: num(r.secao, 1.5) }; }); });
+    arr(I.trechos).forEach(function (t) { if (t && t.sistema === "eletrica" && (/^elec-/.test(String(t.id)) || /^lig-.*-p\d+$/.test(String(t.id)))) { sai[String(t.id)] = 1; ops.push({ op: "apagar", id: String(t.id) }); } });
+    arr(I.trechos).forEach(function (t) { var f = t && fio[String(t.id)], d = f && f.n ? TB().dnMinimo(f.n, f.s) : null; if (d != null && !sai[String(t.id)] && num(t.dn, 0) > Math.max(20, d)) ops.push({ op: "instAlterar", id: String(t.id), dn: Math.max(20, d) }); });
+    arr(I.pecas).forEach(function (k) {
+      if (!k || !/^elecp-/.test(String(k.id))) return; var p = [num(k.x, 0), num(k.y, 0), num(k.z, 0)];
+      if (!arr(I.trechos).some(function (t) { return t && t.sistema === "eletrica" && !sai[String(t.id)] && t.p1 && t.p2 && [t.p1, t.p2].some(function (e) { return Math.sqrt(Math.pow(num(e.x, 0) - p[0], 2) + Math.pow(num(e.y, 0) - p[1], 2) + Math.pow(num(e.z, 0) - p[2], 2)) <= 0.12; }); })) ops.push({ op: "apagar", id: String(k.id) });
+    });
+    return ops;
+  }
   function lancar(o) {
     o = o || {};
     var Tr = TR(), est = o.estado, C = criterios(o.criterios), ops = [], avisos = [], pend = [];
@@ -1074,12 +1091,15 @@
         inst: { Altura_montagem: r4(qd.hm), $tipo: instQuadroEle(m, A0.modulos, o.avaliarFam).$tipo } });   /* as cotas vêm do catálogo do tipo (js/elefamilias.js) */
       avisos.push("Quadro " + idQ + " posto em \"" + qd.ambNome + "\": " + qd.regra + ".");
     }
+    /* 1a) ⚠ o traçado chega no quadro que FOI POSTO, não no proposto (29/12/2026). Roteiro do defeito: a proposta supõe uma caixa de 40 × 50 cm; o quadro de 12 módulos do catálogo tem
+       28 × 30 cm. As subidas acabavam na altura do topo da proposta, 10 cm ACIMA do quadro, no meio da parede, e o Verificar das instalações acusava ponta solta */
+    var estQ = ops.length ? baseMaisOps(est, ops) : est, ligOps = [], EIl = EI(), qPosto = qd.novo ? quadroDe(estQ, o.avaliarFam) : null;
+    if (qPosto && qPosto.espacos != null) { qd.topo = [qd.topo[0], qPosto.topo[1], qd.topo[2]]; qd.largura = qPosto.largura; qd.altura = qPosto.altura; qd.profundidade = qPosto.profundidade; }
     /* 1b) ⚠ FONTE ÚNICA (integração n23): a ligação da iluminação feita ANTES dos circuitos (em espera na porta, encadeada no ponto
        de luz vizinho ou direto no quadro) é RELIGADA só dentro da sala — o TRONCO do quadro às salas é daqui, com a capacidade de
        circuitos por eletroduto. Roteiro do defeito: a espera ficava no modelo, cobrada, e o traçado daqui puxava outro eletroduto do
        quadro até a mesma caixa; e a corrente encadeada da ligação virava o caminho das tomadas e dos aparelhos (o ar-condicionado
        da casa de teste a 22 m do quadro em vez de 10 m, cabo de 2,5 mm² na luz pela queda de tensão). */
-    var estQ = ops.length ? baseMaisOps(est, ops) : est, ligOps = [], EIl = EI();
     if (EIl && EIl.ligar && o.religarIluminacao !== false) arr(estQ.instalacoes && estQ.instalacoes.ligacoes).forEach(function (r) {
       if (!r || !r.alimentacao || r.alimentacao.tipo === "projeto" || r.alimentacao.tipo === "existente") return;
       var cL = null; A0.circuitos.forEach(function (c0) { if (!cL && c0.tipo === "luz" && c0.pontos.some(function (id) { var p0 = A0.existe[id]; return p0 && p0.kind === "luz" && p0.amb === r.amb; })) cL = c0.id; });
@@ -1093,6 +1113,12 @@
       arr(rl.avisos).forEach(function (q) { if (/ cruza | encosta em /.test(String(q))) avisos.push("Ligação da iluminação de \"" + (r.nomeAmb || r.amb) + "\": " + q + "."); });
       avisos.push("Ligação da iluminação de \"" + (r.nomeAmb || r.amb) + "\": a " + (r.alimentacao.tipo === "espera" ? "espera da porta" : (r.alimentacao.tipo === "ligacao" ? "alimentação pelo ponto de luz vizinho" : "alimentação até o quadro")) + " saiu; o tronco do quadro até a sala é deste projeto.");
     });
+    /* 1b2) a pessoa trocou a opção de traçado: o que o sistema traçou sai e é refeito na outra */
+    var pjQ = qd.projeto || null, modoT = modoTracado(o.tracado, pjQ);
+    if (o.tracar !== false && pjQ && arr(pjQ.circuitos).length && modoT !== modoTracado(null, pjQ)) {
+      var opsT = desfazTracado(estQ);
+      if (opsT.length) { ligOps = ligOps.concat(opsT); estQ = baseMaisOps(estQ, opsT); avisos.push("Traçado trocado para " + (modoT === "parede" ? "\"na horizontal pela parede\"" : "\"pelo teto\"") + ": os eletrodutos que o sistema tinha traçado foram refeitos; os feitos à mão ficaram."); }
+    }
     /* 1c) o que sobrou de uma rodada anterior sai antes de traçar (js/eletracado.js sobras): o ramal sem fio e o que ficou com a ponta no ar quando a caixa mudou de lugar */
     function semFio(An) { var u = {}; arr(An && An.circuitos).forEach(function (c) { Object.keys(c.cond || {}).forEach(function (t) { u[t] = 1; }); }); return function (id) { return !u[String(id)]; }; }
     if (o.tracar !== false && arr(estQ.instalacoes && estQ.instalacoes.trechos).some(function (t) { return t && /^elec-/.test(String(t.id)); })) {
@@ -1106,6 +1132,16 @@
           avisos.push(sb.trechos.length + " pedaço(s) de eletroduto de uma rodada anterior sem uso ou com a ponta solta saíram" + (sb.caixas.length ? ", com " + sb.caixas.length + " caixa(s) que ficaram vazias" : "") + ": o traçado daqueles pontos foi refeito.");
         }
       }
+    }
+    /* 1c2) ⚠ a parede que virou de bloco estrutural DEPOIS do traçado (29/12/2026, #244). Roteiro do defeito: a pessoa escolhe "na horizontal pela parede", depois troca o tipo da
+       parede para bloco estrutural e roda de novo: todo ponto já tinha eletroduto, então nada era refeito e o corte deitado ficava onde ele é proibido. O ramal que o sistema
+       traçou sai inteiro (metade dele não serve) e é traçado de novo, em pé. O feito à mão fica: quem o acusa é o auditor (ELE_CORTE_ESTRUTURAL) */
+    var EPq = dep("EleParede", "./eleparede.js"), corE = o.tracar !== false && EPq ? EPq.cortesEstruturais(estQ).filter(function (c) { return /^elec-/.test(c.id); }) : [];
+    if (corE.length) {
+      var ramE = {}; corE.forEach(function (c) { ramE[c.id.replace(/-\d+(-p\d+)?$/, "$1")] = 1; });
+      var opsE = arr(estQ.instalacoes.trechos).filter(function (t) { return t && /^elec-/.test(String(t.id)) && ramE[String(t.id).replace(/-\d+(-p\d+)?$/, "$1")]; }).map(function (t) { return { op: "apagar", id: String(t.id) }; });
+      ligOps = ligOps.concat(opsE); estQ = baseMaisOps(estQ, opsE);
+      avisos.push(corE.length + " corte(s) deitado(s) em parede de bloco estrutural (" + corE.map(function (c) { return c.parede; }).filter(function (w, i, L) { return L.indexOf(w) === i; }).join(", ") + ") saíram e o eletroduto foi refeito em pé.");
     }
     /* 1d) ⚠ o corrugado do lançador gravado antes do arco (29/12/2026, #244): quem roda o automático de novo passa a ter a curva desenhada e medida (js/biminst.js curvasDe). O projeto que
        só é aberto não muda, e o eletroduto feito à mão também não. Vem ANTES da análise: feito no fim, o resumo mostrava os metros e a queda sem as curvas, e o modelo aplicado media outros */
@@ -1121,7 +1157,7 @@
       /* (aparelhoDef: a coifa de ilha desce do teto; pendente: a luminária pendente declarada pode ter a caixa abaixo do teto — ver
          js/eletracado.js, a descida de cada ponto) */
       var lumPor = {}; arr(A0.leitura && A0.leitura.pontos).forEach(function (q0) { lumPor[q0.id] = q0; });
-      tr = Tr.tracar({ L: A0.leitura, quadro: qd, pontos: A0.pontos.map(function (p) { var q0 = lumPor[p.id] || {}; return { id: p.id, kind: p.kind, amb: p.amb, pav: p.pav, caixa: p.caixa, caixaP: p.caixaP, dir: q0.dir || null, luminaria: p.kind === "luz", sanca: !!p.fitas, circ: circDe[p.id], aparelhoDef: p.aparelhoDef || null, pendente: p.kind === "luz" && /pendente|lustre/i.test(String(q0.famId || "") + " " + String(q0.tipoId || p.tipoId || "")) }; }),
+      tr = Tr.tracar({ L: A0.leitura, tracado: modoT, quadro: qd, pontos: A0.pontos.map(function (p) { var q0 = lumPor[p.id] || {}; return { id: p.id, kind: p.kind, amb: p.amb, pav: p.pav, caixa: p.caixa, caixaP: p.caixaP, dir: q0.dir || null, luminaria: p.kind === "luz", sanca: !!p.fitas, circ: circDe[p.id], aparelhoDef: p.aparelhoDef || null, pendente: p.kind === "luz" && /pendente|lustre/i.test(String(q0.famId || "") + " " + String(q0.tipoId || p.tipoId || "")) }; }),
         pesos: pesos, K: C.circuitosPorEletroduto.valor, estado: estQ, grafoExistente: Gx, criterios: C });
       pend = pend.concat(tr.pendencias);
     }
@@ -1144,7 +1180,8 @@
     /* 3a) o pedaço recém-traçado em que não passa fio nenhum não entra (o caminho do ponto se resolveu por um eletroduto que já existia): só quando todos os pontos dos circuitos dele têm rota */
     if (A !== A0) {
       var sF2 = semFio(A), semR = {}; A.circuitos.forEach(function (c) { if (arr(c.semRota).length) semR[c.id] = 1; });
-      var inut = {}; tr.trechos.forEach(function (t) { if (sF2(t.id) && !t.circuitos.some(function (c) { return semR[c]; })) inut[t.id] = 1; });
+      var toco = Tr.tocosDaCaixa ? Tr.tocosDaCaixa(estN, sF2) : {};
+      var inut = {}; tr.trechos.forEach(function (t) { if (sF2(t.id) && !toco[t.id] && !t.circuitos.some(function (c) { return semR[c]; })) inut[t.id] = 1; });
       if (Object.keys(inut).length) {
         tr.ops = tr.ops.filter(function (op) { return !inut[op.id]; }); tr.trechos = tr.trechos.filter(function (t) { return !inut[t.id]; }); Object.keys(inut).forEach(function (id) { delete tr.atribuicao[id]; });
         estN = baseMaisOps(est, ops.concat(ligOps).concat(tr.ops));
@@ -1249,6 +1286,7 @@
         });
       });
     });
+    if (modoT === "parede") A.projeto.tracado = "parede"; else delete A.projeto.tracado;
     var js = JSON.stringify(A.projeto), qf = arr(estN.familias).filter(function (f) { return f && String(f.id) === String(qd.id); })[0];
     var instQ = { Projeto_eletrico: js };
     if (A.quadroModelo && qf) {
@@ -1270,7 +1308,7 @@
       tue: A.circuitos.filter(function (c) { return c.tipo === "tue"; }).length, drs: A.drs.length, eletrodutos: tr.trechos.length, caixasPassagem: tr.caixas.length, quadroNovo: !!qd.novo };
     /* o que o lote acabou de regravar no quadro não é mais diferença: tira o "refaça" da resposta */
     var avA = mudou ? A.avisos.filter(function (t) { return !/^SPDA: o quadro gravado diz/.test(t); }) : A.avisos;
-    return { ok: true, lote: lote, ops: todas, analise: A, resumo: resumo, avisos: avisos.concat(tr.avisos).concat(avA), pendencias: pend.concat(A.pendencias), caixasPassagem: tr.caixas };
+    return { ok: true, lote: lote, ops: todas, analise: A, resumo: resumo, avisos: avisos.concat(tr.avisos).concat(avA), pendencias: pend.concat(A.pendencias), caixasPassagem: tr.caixas, tracado: modoT, parede: tr.parede || null };
   }
   /* o estado com as ops novas por cima (o BimEdit refaz tudo a partir das ops do modelo: aqui o estado já aplicado + as ops) */
   /* ⚠ integração n23: também apagar, instância, a peça/o trecho com o MESMO id (a ligação da iluminação acerta a caixa que adota),
@@ -1495,7 +1533,7 @@
     dividir: dividir, repartirLuz: repartirLuz, equilibrioLuz: equilibrioLuz, doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
     CRITERIOS: CRITERIOS, SPDA_OPCOES: SPDA_OPCOES, iimpDps: iimpDps, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, criteriosGravados: criteriosGravados, gravarCriteriosMesclando: gravarCriteriosMesclando, criteriosPadrao: criteriosPadrao, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
     dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,
-    condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, pavDoTrecho: pavDoTrecho, pavimentosComEletrica: pavimentosComEletrica, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps
+    condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, modoTracado: modoTracado, desfazTracado: desfazTracado, pavDoTrecho: pavDoTrecho, pavimentosComEletrica: pavimentosComEletrica, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps
   };
   global.EleCircuitos = EleCircuitos;
   if (typeof module !== "undefined" && module.exports) module.exports = EleCircuitos;

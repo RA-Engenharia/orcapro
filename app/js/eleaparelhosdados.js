@@ -75,7 +75,7 @@
      },
      "circuito": "TUE-GELADEIRA",
      "dr": false,
-     "notaDr": "DR só se o circuito atender área molhada (NBR 5410 5.1.3.2.2 — não lida)"
+     "notaDr": "na cozinha, copa, área de serviço ou garagem o circuito leva DR de 30 mA (NBR 5410 5.1.3.2.2 d); o cálculo decide pelo ambiente"
     },
     {
      "id": "forno_embutir",
@@ -995,7 +995,7 @@
      },
      "circuito": "TUE-BOMBA-PISCINA",
      "dr": false,
-     "confirmar": "bomba da piscina: informe a potência e a tensão da placa e confira o DR e o afastamento da borda na NBR 5410 (seção de piscinas — não lida)"
+     "confirmar": "bomba da piscina: informe a potência e a tensão da placa e instale fora dos volumes da piscina, a mais de 3,5 m da borda; até 2,0 m da borda não pode haver tomada, disjuntor nem comando, e de 2,0 a 3,5 m o circuito precisa de DR de até 30 mA (NBR 5410 9.2.2.1, 9.2.3.1.2, 9.2.4.3.1 e 9.2.4.3.3)"
     }
    ],
    "pendentes": []

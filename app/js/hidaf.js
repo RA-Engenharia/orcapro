@@ -54,6 +54,7 @@
      entrada.aparelhos força outro (ex.: chuveiro elétrico). Família fora
      daqui e sem força = pendência "entrada.aparelhos[<id>]". */
   var APARELHO_DA_FAMILIA = { "ra-bacia": "bacia_caixa_acoplada", "ra-lavatorio": "lavatorio", "ra-chuveiro": "chuveiro",
+                              "hid-misturador-embutir": "chuveiro",   /* 29/12/2026 (js/hidmistfam.js): as duas redes terminam no misturador; a vazão e o peso são os do chuveiro que ele serve */
                               "hid-caixa-descarga-embutida": "bacia_caixa_acoplada" };   /* a linha da tabela é a da CAIXA de descarga (embutida ou acoplada, a vazão é a mesma) */
   /* Famílias hid-* (js/hidfamilias.js) declaram `aparelhoPrograma` (bacia, lavatorio, pia, tanque, mictorio, chuveiro,
      ducha_higienica). Daí sai a chave da tabela da norma (af.aparelhos / es.aparelhos). "bacia" cobre caixa acoplada E
@@ -145,6 +146,12 @@
       if (/(bancada|gabinete|cuba)/.test(id) && /(banho|banheiro|wc)/.test(id)) return "lavatorio";
     }
     return null;
+  }
+  /* o que o misturador acrescenta à exigência do ponto: o caminho até o chuveiro (js/hidgrafo.js misturas) e o que o catálogo publica do modelo (js/hidmistfam.js) */
+  function misturaDe(m, tipoId) {
+    var M = dep("HidMistFam", "./hidmistfam.js"), t = M && M.modelo ? M.modelo(tipoId) : null, o = {}; Object.keys(m).forEach(function (k) { o[k] = m[k]; });
+    o.registros = !!t && t.forma <= 3; o.dnRegistro = t ? num(t.dn, m.dn) : m.dn; o.pmin_kpa = t ? num(t.pmin, 0) : 0;   // hid:ok formas 1 a 3 = dois registros de pressão no mesmo corpo
+    o.fonte = t ? { doc: "Catálogo Geral Docol, pág. " + t.pag + " (" + t.codigo + ")", tipo: "catálogo do fabricante" } : null; return o;
   }
   /* grupo do quadro de aparelhos mínimos (HidPrograma): "bacia", "lavatorio"… ou null se a família não é aparelho */
   function grupoDaFamilia(famId) {
@@ -384,6 +391,7 @@
         var dm = perfil.semDnMin ? null : (opcional(ctx, "af.aparelhos.dn_min", { aparelho: apR }, "dn_min") || opcional(ctx, "af.aparelhos", { aparelho: apR }, "dn_min"));
         if (dm) pt.dnMin = num(dm.valor, null);
       }
+      if (G.misturas && G.misturas[a.famInst] && ap) pt.mistura = misturaDe(G.misturas[a.famInst], a.tipoId);
       pontoDe[nid] = pt; out.pontos.push(pt);
     });
 
@@ -449,6 +457,8 @@
         var a = E[eid2] && E[eid2].e; if (!a || a.tipo !== "acessorio" || a.material !== e.material) return;
         var d = P0.dnMinimoComK(a.material, a.conexao); if (d != null && d > m) { m = d; qual = a.conexao; }
       });
+      /* o tubo que entra na rosca do misturador de embutir: o adaptador de PVC só existe na bitola do corpo (DE 25 × 3/4", DE 20 × 1/2") */
+      var pM = pontoDe[e.para]; if (pM && pM.mistura && e.material === "pvc_soldavel" && num(pM.mistura.dnRegistro, 0) > m) { m = num(pM.mistura.dnRegistro, 0); qual = "misturador"; }
       return { dn: m, conexao: qual };
     }
     Object.keys(E).forEach(function (eid) {
@@ -468,7 +478,7 @@
       }
       r.dn = escolhido || comDi[comDi.length - 1].dn;
       r.dnsPossiveis = comDi.map(function (x) { return x.dn; });
-      if (mReg.dn && r.dn === mReg.dn && dns(e.material)[0] < mReg.dn) premissa("DN mínimo do tubo que chega ao " + String(mReg.conexao).replace(/_/g, " ") + " de " + e.material, "DN " + mReg.dn + ": o menor em que o fabricante publica a perda de carga da peça");
+      if (mReg.dn && r.dn === mReg.dn && dns(e.material)[0] < mReg.dn) premissa("DN mínimo do tubo que chega ao " + String(mReg.conexao).replace(/_/g, " ") + " de " + e.material, "DN " + mReg.dn + (mReg.conexao === "misturador" ? ": a bitola da rosca do corpo" : ": o menor em que o fabricante publica a perda de carga da peça"));
     });
     /* AS PARTES DE UM TUBO ANDAM JUNTAS (25/12/2026). Dois casos, o mesmo tubo na obra:
        · cortado por REGISTRO: o laço engrossava uma metade só e o "Aplicar" deixava DN 40 antes do registro e DN 32 depois — uma redução a mais que ninguém pediu;
@@ -659,7 +669,26 @@
     /* pressão mínima do ponto com o DN ATUAL do sub-ramal: a maior entre a geral da norma e a da
        peça (tabela do fabricante por DN). registrar = grava pendência/uso no contexto (só na
        verificação final — no laço o DN ainda muda). */
+    /* O MISTURADOR DE EMBUTIR (29/12/2026): a pressão mínima da norma vale no CHUVEIRO, e a rede termina no misturador, cerca de 1 m abaixo. A entrada dele precisa da pressão do
+       ponto mais o desnível, a perda do tubo de água misturada (na vazão do ponto) e a do registro de pressão que está dentro da peça. Sem isto o registro saía da conta junto com o
+       acessório que a peça substituiu e o ponto "ganhava" quase 1 mca. A pressão mínima do fabricante prevalece se for maior (NBR 5626:2020, 6.9.3). */
     function pminPonto(pt, registrar) {
+      var b = pminSemMistura(pt, registrar), m = pt && pt.mistura; if (!m || b.v == null || pt.vazao_ls == null) return b;
+      var uso = "água misturada de " + pt.famInst, d = di(m.material, m.dn, uso), h = m.desnivel, falta = [], pd, jl, rg, J = null, vel = null;
+      if (d) { pd = perdaDistribuida(pt.vazao_ls, d, m.comprimento, m.material, uso); if (pd) { h += pd.hf; J = pd.J; vel = pd.v; } } if (!pd) falta.push("tubo");
+      if (m.joelhos && pd) { jl = perdaLocal("joelho90", m.material, m.dn, J, vel, uso); if (jl) h += m.joelhos * jl.perda_m; else falta.push("joelho"); }
+      if (m.registros) {
+        /* o registro de pressão de latão tem a perda tabelada na linha do PVC, para as duas águas; a bitola é a do corpo do misturador, não a do tubo que chega */
+        var dnR = m.dnRegistro, dR = NR().consulta("materiais.diametro_interno", { material: "pvc_soldavel", dn: dnR }, "di_mm");
+        if (dR.ok) { var pR = perdaDistribuida(pt.vazao_ls, num(dR.valor, 0) / MM, 1, "pvc_soldavel", uso); rg = pR ? perdaLocal("registro_pressao", "pvc_soldavel", dnR, pR.J, pR.v, uso) : null; }   // hid:ok 1 m só para tirar o J
+        if (rg) h += rg.perda_m; else falta.push("registro");
+      }
+      var v = b.v + H.mParaKpa(h, fluido.rho), r = { v: v, fonte: b.fonte, mistura: { ponto_kpa: b.v, desnivel_m: m.desnivel, perda_m: h - m.desnivel, falta: falta } };
+      if (m.pmin_kpa > v) { r.v = m.pmin_kpa; r.fonte = m.fonte; r.mistura.fabricante = true; }
+      if (registrar) premissa("Pressão mínima na entrada do misturador de embutir", "a do ponto de uso mais o desnível até ele, a perda do tubo de água misturada na vazão do ponto e a do registro de pressão da peça (linha do PVC); a mínima do fabricante, se maior" + (falta.length ? ". Sem tabela para: " + falta.join(", ") + " (não somado)" : ""));
+      return r;
+    }
+    function pminSemMistura(pt, registrar) {
       if (!pt) return { v: null, fonte: null };
       var base = { v: pt.pminGeral == null ? null : pt.pminGeral, fonte: pt.fonteGeral || null };
       if (!pt.temPminPeca) return base;
@@ -961,7 +990,8 @@
       pt.ok = ok; pt.eta = p > 0 ? pt.pressaoMinima_kpa / p : null; pt.status = ok ? "ok" : "reprovado";
       verif(pt.famInst, "pressão dinâmica no ponto (" + (pt.aparelho || "?") + ")", p, pt.pressaoMinima_kpa, "kPa", pt.eta, ok,
             ["p = (H − z)·ρg = (" + f3(Hn[pt.no]) + " − " + f3(pt.cota) + ") m × ρg = " + f2(p) + " kPa ≥ " + f2(pt.pressaoMinima_kpa) + " kPa" +
-             (pm.peca ? " (pressão de serviço da peça com sub-ramal DE " + pm.dnSub + ": " + f2(pm.mca) + " mca, tabela do fabricante — maior que a geral da norma" + (pm.dnLinha !== pm.dnSub ? "; " + pm.semLinhaPeca : "") + ")" : " (mínima geral da norma" + (pm.semLinhaPeca ? "; " + pm.semLinhaPeca : "") + ")")], pt.fontePmin);
+             (pm.mistura ? (pm.mistura.fabricante ? " (mínima do fabricante do misturador)" : " (na entrada do misturador: " + f2(pm.mistura.ponto_kpa) + " kPa no ponto de uso + " + f2(pm.mistura.desnivel_m) + " m de desnível + " + f2(pm.mistura.perda_m) + " m de perda do registro e do tubo de água misturada)")
+              : pm.peca ? " (pressão de serviço da peça com sub-ramal DE " + pm.dnSub + ": " + f2(pm.mca) + " mca, tabela do fabricante — maior que a geral da norma" + (pm.dnLinha !== pm.dnSub ? "; " + pm.semLinhaPeca : "") + ")" : " (mínima geral da norma" + (pm.semLinhaPeca ? "; " + pm.semLinhaPeca : "") + ")")], pt.fontePmin);
       var folga = p - pt.pressaoMinima_kpa;
       if (!critico || folga < critico.folga_kpa) critico = { no: pt.no, famInst: pt.famInst, aparelho: pt.aparelho, folga_kpa: folga, caminho: caminho(pt.no).map(function (eid) { return G.arestas[eid].trecho || G.arestas[eid].acessorio; }) };
     });
@@ -972,6 +1002,7 @@
     /* ponto sem registro no sub-ramal (revisão F7 M3): a perda do registro de pressão/gaveta do
        ponto (a maior da linha) não entra se ele não estiver modelado — avisa, com a correção */
     out.pontos.forEach(function (pt) {
+      if (pt.mistura) return;   /* os registros estão dentro do misturador e já entraram na pressão mínima dele */
       var nid = pt.no, achou = false, guarda = 0;
       while (pai[nid] && guarda++ <= G.ordemA.length) {
         var e0 = G.arestas[pai[nid]]; if (e0.tipo === "acessorio") { achou = true; break; }

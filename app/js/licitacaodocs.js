@@ -997,7 +997,7 @@
         /* revisão 10/12: SEM desconto (custo do item = custo do órgão) a CPU provada pelo órgão não leva fator nenhum: os preços dos
            insumos ficam os da tabela e só o centavo de cada linha é acertado (abaixo); não fechando assim, não abre. */
         if (provadaPeloOrgao && orgCusto !== null && Math.abs(cu - orgCusto) <= 0.011) acertoSoCentavo = true;
-        else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > (fechouValor ? 0.005 : 0.011)) {   // item que o fechamento baixou em 1 centavo saía "Sem detalhamento"
+        else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > (fechouValor || dscDoc ? 0.005 : 0.011)) {   // item que o fechamento ou o desconto (Jaguaré, 1% em R$ 0,81) baixou em 1 centavo saía "Sem detalhamento"
           /* 02/12/2026 (CAERN, revisão): o órgão TRUNCA cada linha, e a soma cheia da CPU passa alguns centavos do custo dele. O fator sobre
              o custo truncado levava essa sobra junto e ~300 de 697 saíam "Sem detalhamento" com 10% de desconto. A base já provou que é a
              do órgão (fecha(orgCusto)); o fator que leva a CPU ao custo do ITEM é sobre a soma dela mesma. */

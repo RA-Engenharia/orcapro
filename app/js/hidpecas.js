@@ -241,7 +241,7 @@
     o.preco = fc ? precoPara(fc, extra.aplicacao, extra.sistema, extra.dn2) : { pendente: true, valor: null, criterio: "peça sem ficha técnica no catálogo nativo" };
     if (extra.produto) { o.fabricante = [extra.produto[1] + " " + extra.produto[2]]; o.produto = extra.produto[3]; o.produtoCodigo = txt(extra.produto[2]); o.produtoFabricante = txt(extra.produto[1]); if (extra.produto[4] && base().sinapi[extra.produto[4]]) { var sd = base().sinapi[extra.produto[4]]; o.preco = { codigo: extra.produto[4], descricao: sd.descricao, unidade: sd.unidade, valor: sd.preco, data: sd.data, criterio: "regra do produto", estimativa: false }; }   // hid:ok índices da forma curta do produto (não é norma)
       /* FRENTE H6: o preço de MERCADO do produto escolhido (o volume do boiler, a potência do elétrico): produto[5] */
-      var pm5 = extra.produto[5]; if (pm5 && pm5.pendente) o.preco = { pendente: true, valor: null, codigo: null, criterio: pm5.criterio }; else if (pm5 && typeof pm5.valor === "number") o.preco = { codigo: null, valor: pm5.valor, unidade: pm5.unidade || "UN", data: pm5.data, criterio: pm5.criterio, estimativa: false, referenciaMercado: true, provisorio: !!pm5.provisorio }; }   // hid:ok índices da forma curta / dígitos da data (não é norma)
+      var pm5 = extra.produto[5]; if (pm5 && pm5.pendente) o.preco = { pendente: true, valor: null, codigo: null, criterio: pm5.criterio }; else if (pm5 && typeof pm5.valor === "number") o.preco = { codigo: null, valor: pm5.valor, unidade: pm5.unidade || "UN", data: pm5.data, criterio: pm5.criterio, estimativa: !!pm5.estimativa, referenciaMercado: true, provisorio: !!pm5.provisorio }; }   // hid:ok índices da forma curta / dígitos da data (não é norma)
     o.total = o.preco && typeof o.preco.valor === "number" && typeof o.quantidade === "number" ? Math.round(o.preco.valor * o.quantidade * 100) / 100 : null;
     return o;
   }
@@ -330,7 +330,12 @@
   /* o tubo de descida e o joelho azul não têm ficha própria: no quadro saíam com um retângulo vazio (28/12/2026). Foto do joelho azul com anel 38 mm: Amanco Wavin, linha esgoto, p. 16; o tubo é o de PVC branco */
   var FOTO_DESCARGA = { tubo: "tubo-pvc-esgoto--ft", joelho90: "cx-joelho90-az-anel-pvc-esgoto--ft" };
   function nomeMaterial(m) { return Object.prototype.hasOwnProperty.call(NOME_MATERIAL, m) ? NOME_MATERIAL[m] : String(m == null ? "" : m).replace(/_/g, " "); }
-  function nomeLegivel(id) { return Object.prototype.hasOwnProperty.call(NOME_LEGIVEL, id) ? NOME_LEGIVEL[id] : id; }
+  /* fora da lista, o nome da própria família: o id ("hid-ducha-eletrica") saía impresso no quadro de materiais (29/12/2026) */
+  function nomeLegivel(id) {
+    if (Object.prototype.hasOwnProperty.call(NOME_LEGIVEL, id)) return NOME_LEGIVEL[id];
+    var HF = dep("HidFamilias", "./hidfamilias.js"), F = null; try { F = HF && HF.porId ? HF.porId(id) : null; } catch (e) { F = null; }
+    return F && F.nome ? F.nome : id;
+  }
   function listaMaterial(q, familias, opcoes) {
     var out = [], op = opcoes || {};
     q = q || {};
@@ -367,6 +372,8 @@
       if (g.tipo === "juncao_reducao" && g.sinapi && g.sinapi.codigo && l.descricao.indexOf("SINAPI") < 0) l.descricao += " (SINAPI " + g.sinapi.codigo + " - junção de redução invertida)";
       /* o código do item orçado também na coluna do preço (o valor vem da base do orçamento, comPrecos); antes o nome dizia o código e a coluna "sem composição" */
       if (g.tipo === "juncao_reducao" && g.sinapi && g.sinapi.codigo && !g.incluso && l.preco && !l.preco.codigo) { l.preco = { codigo: String(g.sinapi.codigo), descricao: g.sinapi.descricao || "", unidade: g.sinapi.unidade || "UN", valor: null, data: null, pendente: true, criterio: "composição do item orçado (junção de redução)" }; l.total = null; }
+      /* 29/12/2026: a curva de transposição não tem ficha no catálogo nativo, mas a SINAPI tem a composição e o orçamento já a usa: o quadro mostra o mesmo código */
+      if (g.tipo === "curva_transposicao" && g.sinapi && g.sinapi.codigo && !g.incluso && l.preco && !l.preco.codigo) { l.preco = { codigo: String(g.sinapi.codigo), descricao: g.sinapi.descricao || "", unidade: g.sinapi.unidade || "UN", valor: null, data: null, pendente: true, criterio: "composição do item orçado (curva de transposição)" }; l.total = null; }
       if (g.premissa) l.premissas = [g.premissa];
       if (g.incluso) { l.incluso = g.incluso; l.total = null; l.preco = { pendente: false, valor: null, incluso: true, criterio: g.incluso }; }
       out.push(l);
@@ -400,14 +407,29 @@
       /* Casa 487 R05 (HID-12): equipamento lançado só como RESERVA DE ESPAÇO (ex.: condensadora a definir no projeto de climatização) não é material
          do hidro — linha própria, marcada, fora da compra (mesmo padrão do "incluso": total nulo) */
       var reserva = /\breserva\b/i.test(txt(f.comentarios) + " " + txt(f.inst && (f.inst.Nome || f.inst.nome)));
-      var k = f.famId + "|" + (f.tipoId || "") + (reserva ? "|reserva" : "");
-      if (!grupos[k]) { grupos[k] = { fc: fc, famId: f.famId, tipoId: f.tipoId, n: 0, reserva: reserva }; ordem.push(k); }
+      /* 29/12/2026 (js/hidmistura.js): com o misturador de embutir montado na parede, o registro que a ficha da ducha já trazia (preco.mais) é o do misturador; a linha dela sai sem ele */
+      var semReg = !!(f.inst && f.inst.Misturador_externo);
+      var k = f.famId + "|" + (f.tipoId || "") + (reserva ? "|reserva" : "") + (semReg ? "|misturador" : "");
+      if (!grupos[k]) { grupos[k] = { fc: fc, famId: f.famId, tipoId: f.tipoId, n: 0, reserva: reserva, semReg: semReg }; ordem.push(k); }
       grupos[k].n++;
     });
     ordem.forEach(function (k) {
       var g = grupos[k], prod = g.fc ? arr((g.fc.comercial || {}).produtos).filter(function (p) { return p[0] === g.tipoId; })[0] : null;
       var lf = linha(g.fc, { classe: "louca", descricao: nomeLegivel(g.famId), unidade: "un", quantidade: g.n, produto: prod || null });
+      var maisR = g.semReg && g.fc && g.fc.comercial && g.fc.comercial.preco ? g.fc.comercial.preco.mais : null;
+      if (maisR && lf.preco && !lf.preco.referenciaMercado && typeof lf.preco.valor === "number" && lf.preco.valor > maisR.valor) {
+        lf.preco.valor = Math.round((lf.preco.valor - maisR.valor) * 100) / 100; lf.preco.criterio = txt(lf.preco.criterio).replace(/ \+ [^+]*\(composição SINAPI \d+, R\$ [\d.]+\)$/, "") + " (sem o registro: ele está no misturador de embutir)";
+        lf.total = typeof lf.quantidade === "number" ? Math.round(lf.preco.valor * lf.quantidade * 100) / 100 : null;
+      }
       var mpt = g.fc && g.fc.identificacao && g.fc.identificacao.materialPorTipo; if (mpt && g.tipoId && mpt[g.tipoId]) lf.material = mpt[g.tipoId];   /* FAMÍLIAS R2: o material do TIPO colocado */
+      /* o misturador de embutir: nome e código do catálogo e a foto do próprio código (js/hidmistfam.js); o preço é o da ficha: composição SINAPI no monocomando de chuveiro; nos outros,
+         o mercado do próprio código + a mão de obra da 89354 (chega em produto[5], tools/gerar-hid-pecas.js) */
+      var HMF = dep("HidMistFam", "./hidmistfam.js"), mM = HMF && HMF.ehMisturador(g.famId) ? HMF.modelo(g.tipoId) : null;
+      if (mM) {
+        lf.descricao = "Misturador de embutir: " + mM.nome; if (mM.acab) lf.fabricante = ["Docol " + mM.codigo + " + acabamento " + mM.acab];
+        lf.material = mM.solda ? mM.solda.toUpperCase() : "";   /* a liga do corpo de rosca não está na página do misturador: fica em branco */
+        var HFm = dep("HidFotos", "./hidfotos.js"), fM = HFm ? HFm.daPeca({ familia: g.famId, codigo: mM.codigo }) : null; if (fM) { lf.icone = fM.figura; lf.catalogo = { id: fM.id, codigo: mM.codigo, fabricante: fM.fabricante, chave: null }; }
+      }
       if (g.reserva) { lf.descricao = txt(lf.descricao) + " - RESERVA DE ESPAÇO (não compra no hidro)"; var crit = "reserva de espaço: equipamento a definir em projeto próprio (climatização) — não entra na compra do hidrossanitário"; lf.reserva = true; lf.incluso = crit; lf.total = null; lf.preco = { pendente: false, valor: null, incluso: true, criterio: crit }; }
       out.push(lf);
     });

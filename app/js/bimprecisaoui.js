@@ -565,8 +565,18 @@
            só. As arestas exatas de 300 peças (parafusos, perfis com concordância) levavam 1 s para
            calcular — selecionar travava a tela antes mesmo do Delete. */
         if (pr.sel.length > MUITAS_SEL) { realcarCaixas(s, mo); return; }
+        var cxFeita = {};
         mo.grupo.children.forEach(function (m) {
           if (!s[m.userData.expressID] || !m.geometry) return;
+          /* QUADRO DE DISTRIBUIÇÃO: só a caixa de fora (js/bim.js _contornoCaixa diz por quê) */
+          if (cxFeita[m.userData.expressID]) return;
+          var cxQ = S._contornoCaixa ? S._contornoCaixa(m) : null;
+          if (cxQ) {
+            cxFeita[m.userData.expressID] = 1;
+            var gQ = new THREE.BufferGeometry(); gQ.setAttribute("position", new THREE.BufferAttribute(cxQ, 3));
+            var lQ = new THREE.LineSegments(gQ, matSelLinha); lQ.renderOrder = 1000; lQ.frustumCulled = false; lQ.raycast = function () {};
+            selGrp.add(lQ); return;
+          }
           /* WOOD FRAME: o quadro (peça de madeira juntada) NÃO leva contorno — o traço de cada montante pintava a parede toda de verde; a casca da parede (mesmo invisível no raio-X) já dá o contorno dela e a madeira fica com a própria cor */
           if (m.userData.wfPeca) return;
           /* REVESTIMENTO EM VOLUME: idem — a aresta de cada pedra cobria a parede de verde (e calcular 80 mil triângulos travava o clique); o contorno da parede já aparece por cima */

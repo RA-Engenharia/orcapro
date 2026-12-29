@@ -86,11 +86,41 @@
 
   function pontoEm(t, f) { return { x: t.p1.x + (t.p2.x - t.p1.x) * f, y: t.p1.y + (t.p2.y - t.p1.y) * f, z: t.p1.z + (t.p2.z - t.p1.z) * f }; }
 
+  /* ÁGUA MISTURADA (29/12/2026, js/hidmistura.js): o tubo entre a saída do misturador e o braço do chuveiro é do sistema "agua_quente" (mesmo tubo, mesma cor, mesmo orçamento), mas
+     não é rede de água quente: nada o liga ao aquecedor, porque a peça no meio é o misturador. No grafo ele viraria uma ilha sem fonte ("a rede não chega ao ponto"). Fica fora daqui: são
+     os trechos ligados às bocas "mist" do misturador e do chuveiro, e os que se emendam neles. { id: 1 } */
+  function misturados(R) {
+    var BI = dep("BimInst", "./biminst.js"), TOL = BI ? BI.TOL : 0, fora = {}, fila = [], T = {}; arr(R && R.trechos).forEach(function (t) { T[t.id] = t; });
+    arr(R && R.ligacoes).forEach(function (lg) { if (lg.tipo === "aparelho" && /:mist2?$/.test(String(lg.alvo)) && T[lg.trecho] && !fora[lg.trecho]) { fora[lg.trecho] = 1; fila.push(T[lg.trecho]); } });
+    while (fila.length) {
+      var a = fila.shift();
+      arr(R.trechos).forEach(function (b) { if (fora[b.id] || b.sistema !== a.sistema) return; if ([a.p1, a.p2].some(function (p) { return dist(p, b.p1) <= TOL || dist(p, b.p2) <= TOL; })) { fora[b.id] = 1; fila.push(b); } });
+    }
+    return fora;
+  }
+
+  /* o tubo de água misturada de cada misturador, que o cálculo soma na exigência dele: { misturador: { ponto, desnivel (do misturador ao ponto, m), comprimento, material, dn, joelhos, trechos } } */
+  function misturas(R, mistos) {
+    var BI = dep("BimInst", "./biminst.js"), TOL = BI ? BI.TOL : 0, out = {}, T = {}, ligs = arr(R && R.ligacoes).filter(function (l) { return l.tipo === "aparelho" && /:mist2?$/.test(String(l.alvo)); });
+    if (!ligs.length) return out;
+    arr(R.trechos).forEach(function (t) { if (mistos[t.id]) T[t.id] = t; });
+    arr(R.ligacoes).forEach(function (l) {
+      if (l.tipo !== "aparelho" || !/:af$/.test(String(l.alvo))) return; var s = ligs.filter(function (q) { return q.famInst === l.famInst; })[0]; if (!s || out[l.famInst]) return;
+      var vis = {}, fila = [s.trecho], L = 0, n = 0, fim = null, t0 = T[s.trecho]; if (!t0) return; vis[s.trecho] = 1;
+      while (fila.length) {
+        var a = T[fila.shift()]; if (!a) continue; n++; L += dist(a.p1, a.p2); fim = fim || ligs.filter(function (q) { return q.trecho === a.id && q.famInst !== l.famInst; })[0] || null;
+        Object.keys(T).forEach(function (id) { var b = T[id]; if (!vis[id] && [a.p1, a.p2].some(function (p) { return dist(p, b.p1) <= TOL || dist(p, b.p2) <= TOL; })) { vis[id] = 1; fila.push(id); } });
+      }
+      if (fim) out[l.famInst] = { ponto: fim.famInst, desnivel: fim.y - l.y, comprimento: L, material: t0.material, dn: t0.dn, joelhos: Math.max(0, n - 1), trechos: Object.keys(vis) };
+    });
+    return out;
+  }
+
   /* montar(rede, estado, sistemas) — rede = BimInst.rede(estado, avaliarFam) */
   function montar(R, estado, sistemas) {
     var BI = dep("BimInst", "./biminst.js"), TOL = BI ? BI.TOL : null;
     var quer = {}; arr(sistemas).forEach(function (s) { quer[s] = 1; });
-    var trechos = arr(R && R.trechos).filter(function (t) { return quer[t.sistema]; });
+    var mistos = misturados(R), trechos = arr(R && R.trechos).filter(function (t) { return quer[t.sistema] && !mistos[t.id]; });
     var famId = {}, tipoDe = {}, usoDe = {}; arr(estado && estado.familias).forEach(function (f) { famId[f.id] = f.famId; tipoDe[f.id] = f.tipoId; usoDe[f.id] = f.inst && f.inst.Uso != null ? String(f.inst.Uso) : ""; });
 
     /* 1) pontos → nós (pontas a menos de TOL são o mesmo nó) */
@@ -119,6 +149,7 @@
        ARESTA (com ganho da curva, no HidAF), nunca dois "aparelhos" soltos que consumiriam água */
     var HPZ = dep("HidPressao", "./hidpressao.js");
     arr(R && R.ligacoes).forEach(function (lg) {
+      if (mistos[lg.trecho]) return;
       var n = ponta(lg.trecho, lg); if (n == null) return;
       /* 27/10/2026 (frente 1b-ii, D9): extravasor e limpeza do reservatório são DESCARGA para a atmosfera (porta de serviço), não parte da rede pressurizada:
          ligados ao nó do reservatório fechavam um anel (saída → extravasor → limpeza → fundo) e o cálculo via "ciclo" e "contra o fluxo". O tubo deles continua
@@ -215,7 +246,7 @@
                        pa: pa, pb: pb, comprimento: 0, desnivel: pa.y - pb.y, vertical: false, dir: unit(pa, pb) };
       ordemA.push(eid); na.arestas.push(eid); nb.arestas.push(eid);
     });
-    return { nos: NOS, ordemN: ordemN, arestas: ARESTAS, ordemA: ordemA, partes: partes,
+    return { nos: NOS, ordemN: ordemN, arestas: ARESTAS, ordemA: ordemA, partes: partes, misturas: misturas(R, mistos),
              outro: function (e, noId0) { return e.a === noId0 ? e.b : e.a; } };
   }
 
@@ -225,7 +256,7 @@
   /* direção da aresta SAINDO do nó */
   function dirSaindo(e, noId0) { return e.a === noId0 ? e.dir : { x: -e.dir.x, y: -e.dir.y, z: -e.dir.z }; }
 
-  var HidGrafo = { VERSAO: 1, montar: montar, desvio: desvio, dirSaindo: dirSaindo, PECA_DA_FAMILIA: PECA_DA_FAMILIA, pecaDaFamilia: pecaDaFamilia, dimDaFamilia: dimDaFamilia };
+  var HidGrafo = { VERSAO: 1, montar: montar, misturados: misturados, misturas: misturas, desvio: desvio, dirSaindo: dirSaindo, PECA_DA_FAMILIA: PECA_DA_FAMILIA, pecaDaFamilia: pecaDaFamilia, dimDaFamilia: dimDaFamilia };
   global.HidGrafo = HidGrafo;
   if (typeof module !== "undefined" && module.exports) module.exports = HidGrafo;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

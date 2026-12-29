@@ -1936,7 +1936,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   S._escreverVis = escreverVis;
   /* escondida por um motivo que NÃO é a fase nem o painel (este escreve _p10base): a soltura da fase não a acende */
   function ocultaSemFase(m) { var u = m.userData || {}; return !!(u._catOc || u._vgOc || u._focoOc || u._alvOculta || ehFuturo4d(m) || ehRemovidoEd(m)); }
-  function cadeiaVisivel(o) { for (var n = o; n; n = n.parent) { if (n.visible === false) return false; if (n === modelRoot) break; } return true; }
+  /* COORDENAÇÃO COM DESTAQUE (29/12/2026, js/bimfoco.js `realce`): a peça em meio-tom está desenhada na malha única de fundo (a dela fica `visible = false`),
+     mas CONTINUA à vista e clicável — clique, caixa de seleção, encaixe e cota têm de achá-la. O fundo do foco por disciplina (_focoNaoSel) segue fora. */
+  function fundoClicavel(o) { var u = o && o.userData; return !!(u && u._focoOc === 2 && u._focoNaoSel === false && u._selOc !== 1 && !u._p10oculta); }
+  function cadeiaVisivel(o) { for (var n = o; n; n = n.parent) { if (n.visible === false && !fundoClicavel(n)) return false; if (n === modelRoot) break; } return true; }
   /* ⚠ A PAREDE CRUA É PEGÁVEL (23/10/2026). Com a alvenaria assentada (js/alvassentamento3d.js) a malha ORIGINAL da parede fica
      `visible = false` e os blocos (instanciados, sem raycast) tomam o lugar na tela. O raio pulava a peça escondida: clicar numa
      parede crua no 3D não selecionava, não hospedava porta nem janela, não agarrava a face — e2e-bim-selecionar vermelha por isso.
@@ -1960,6 +1963,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     for (var i = 0; i < hits.length; i++) {
       if (!visivelParaRaio(hits[i].object)) continue;
       if (foraDoClip(hits[i].point)) continue; // clipado é só GPU; o raycast CPU ainda o acerta
+      /* a peça em meio-tom só leva o clique se não houver peça da disciplina destacada atrás: o tubo dentro da parede esmaecida é o que se está vendo */
+      if (fundoClicavel(hits[i].object)) { if (!vazado) vazado = hits[i]; continue; }
       /* "Ver como" do link: o que foi posto transparente só é tocado se não houver peça opaca atrás */
       if (hits[i].object.userData && hits[i].object.userData._rvTr) { if (!vazado) vazado = hits[i]; continue; }
       return hits[i];
@@ -1990,6 +1995,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try { if (window.BimInstUI && BimInstUI.pickRefTela) { var uP = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uP && abrirPerfilDaLinha(uP)) return; } } catch (_) {}   /* 28/12: a linha do perfil longitudinal abre a vista dele */
     try { if (window.MetalComponenteUI && MetalComponenteUI.duplo && S._uidEm) { var uD = S._uidEm(e.clientX, e.clientY); if (uD && /^edit:/.test(uD) && MetalComponenteUI.duplo(uD)) return; } } catch (_) {}
     try { if (window.MetalElementoUI && MetalElementoUI.duplo && S._uidEm) { var uE = S._uidEm(e.clientX, e.clientY); if (uE && /^edit:/.test(uE) && MetalElementoUI.duplo(uE)) return; } } catch (_) {}   /* 21/11: duplo clique entra na peça do elemento do pórtico */
+    try { if (window.EleQuadroAbre && S._uidEm) { var uQ = S._uidEm(e.clientX, e.clientY); if (uQ && /^edit:/.test(uQ) && EleQuadroAbre.duplo(uQ)) return; } } catch (_) {}   /* 29/12: duplo clique no quadro elétrico abre e fecha a tampa */
     /* DUPLO CLIQUE NO VAZIO enquadra tudo (16/10/2026, #56); numa peça segue selecionando, como sempre */
     var vazioD = false; try { vazioD = !visitante && !raycastEm(e.clientX, e.clientY); } catch (_) {}
     selecionarEm(e.clientX, e.clientY);
@@ -2070,14 +2076,33 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
 
   // ---- contorno nítido na seleção (lê claro em qualquer fundo, estilo visualizador pro) ----
   var _selLn = null, _selLnMat = null;
+  /* ⚠ QUADRO DE DISTRIBUIÇÃO (pedido 251, 29/12/2026): a seleção é só a CAIXA de fora. As arestas exatas são centenas de linhas
+     por cima de tudo (disjuntores, bornes, barras) e, com a tampa aberta, cobriam de verde justo o que a pessoa abriu para ver.
+     Devolve os segmentos no mundo, ou null para peça comum. A tampa (parte móvel) fica fora: aberta, ela engordava a caixa. */
+  S._contornoCaixa = function (mesh) {
+    var ud = mesh && mesh.userData; if (!ud || String(ud.tipo || '').toUpperCase() !== 'IFCELECTRICDISTRIBUTIONBOARD' || ud.mid !== 'edit' || !edit || !edit.modelo) return null;
+    var fi = ((edit.estado && edit.estado.familias) || []).filter(function (f) { return f.id === ud.expressID; })[0], ang = fi ? (+fi.rotY || 0) : 0;
+    var volta = new THREE.Matrix4().makeRotationY(-ang), ida = new THREE.Matrix4().makeRotationY(ang), cx = new THREE.Box3(), m4 = new THREE.Matrix4(), b1 = new THREE.Box3();
+    edit.modelo.grupo.children.forEach(function (o) {
+      if (!o.isMesh || !o.geometry || o.userData.expressID !== ud.expressID || o.userData.parte) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      o.updateMatrixWorld(); cx.union(b1.copy(o.geometry.boundingBox).applyMatrix4(m4.multiplyMatrices(volta, o.matrixWorld)));
+    });
+    if (cx.isEmpty()) return null;
+    var v = [], out = [], a = cx.min, b = cx.max;
+    [a.x, b.x].forEach(function (x) { [a.y, b.y].forEach(function (y) { [a.z, b.z].forEach(function (z) { v.push(new THREE.Vector3(x, y, z).applyMatrix4(ida)); }); }); });
+    [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]].forEach(function (k) { [v[k[0]], v[k[1]]].forEach(function (p) { out.push(p.x, p.y, p.z); }); });
+    return new Float32Array(out);
+  };
   function contornoSelecao(mesh) {
     if (_selLn) { scene.remove(_selLn); if (_selLn.geometry) _selLn.geometry.dispose(); _selLn = null; }
     if (!mesh || !mesh.geometry) return;
     if (mesh.geometry.attributes && mesh.geometry.attributes.position && mesh.geometry.attributes.position.count > 60000) return; // malha densa: sem contorno (EdgesGeometry travaria)
-    var arr, dono = mesh.matrixWorld;
+    var arr, dono = mesh.matrixWorld, cxQ = S._contornoCaixa(mesh);
     /* PAREDE: as linhas dela estão repartidas entre os pedaços e as camadas (paredeContorno) — clicar em qualquer um contorna a parede inteira */
     var gP = mesh.userData.contornoParede && edit && edit.modelo ? edit.modelo.grupo.children.filter(function (o) { return o.isMesh && o.userData.contornoParede && o.userData.expressID === mesh.userData.expressID; }) : null;
-    if (gP && gP.length) {
+    if (cxQ) { arr = cxQ; dono = null; }
+    else if (gP && gP.length) {
       var juntas = [], vS = new THREE.Vector3();
       gP.forEach(function (o) { var q = arestasDe(o.geometry); for (var i = 0; i < q.length; i += 3) { vS.set(q[i], q[i + 1], q[i + 2]).applyMatrix4(o.matrixWorld); juntas.push(vS.x, vS.y, vS.z); } });
       arr = new Float32Array(juntas); dono = null;
@@ -2875,7 +2900,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      A folha manda a geometria pronta (o.volumes = [{ tipo, pos, idx, linhas }], metros, mundo) e eles são desenhados ANTES da instalação:
      tubo e conexão ficam sempre por cima, na cor cheia (com a mesma profundidade a parede lavava a cor do tubo embutido). Nada disso entra na cena do modelo. */
   /* parede: face quase branca, ESPESSURA (topo e pontas) e arestas em cinza claro, inclusive as de trás (28/12/2026, o Rogério: no tom das paredes da planta, sem o bege/laranja no topo) */
-  var ESTILO_VOL = { parede: [0xf6f7f8, 0.35, 0xb7bdc3], borda: [0xe9ebed, 0.32, 0xb7bdc3], piso: [0xfafafb, 0.2, 0xe3e5e8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.26, 0x9aa0a6], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
+  var ESTILO_VOL = { parede: [0xf6f7f8, 0.35, 0xb7bdc3], borda: [0xe9ebed, 0.32, 0xb7bdc3], piso: [0xfafafb, 0.2, 0xe3e5e8], louca: [0xb9bec4, 0.34, 0x8f959b], metal: [0xc09a52, 0.95, 0x5a431a], caixa: [0xc3c8cd, 0.26, 0x9aa0a6], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
   function desenharVolumes(vols, cam, W) {
     var px = (cam.right - cam.left) / (W || 2200), eR = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(px), eU = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(px);
     var sc = new THREE.Scene(), lixo = [], ac = renderer.autoClear, pl = renderer.clippingPlanes;
@@ -2903,6 +2928,47 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     });
     try { sc.background = new THREE.Color(0xffffff); renderer.autoClear = true; renderer.clippingPlanes = []; renderer.render(sc, cam); }
     finally { renderer.autoClear = ac; renderer.clippingPlanes = pl; lixo.forEach(function (q) { q.dispose(); }); }
+  }
+  /* ⚠ O TUBO ATRÁS DO MÓVEL, DENTRO DA PAREDE E SOB O PISO (29/12/2026, o Rogério: "parece que as conexões estão para a frente; o esgoto parece que entra no móvel, como se estivesse
+     mais alto"). A foto desenhava móvel, parede e piso, zerava a profundidade e pintava os tubos POR CIMA de tudo, em cor cheia: nada dizia o que estava atrás de quê. Agora a profundidade do
+     tubo fica guardada e um segundo passe marca, ponto a ponto, o que está na FRENTE dele: canal R = louça e móvel, G = a face da parede do lado de quem olha, B = a face do outro lado
+     (o tubo está fora da casa) ou o piso (enterrado). O tubo coberto sai misturado com a figura do que o cobre: continua legível (pedido de 14/11: louça não esconde tubo), mas atrás. */
+  var VEU = { louca: 0.56, parede: 0.24, alem: 0.34 };
+  function copiaDoQuadro(cv, W, H) { var c = document.createElement('canvas'); c.width = W; c.height = H; var x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H); x.drawImage(cv, 0, 0, W, H, 0, 0, W, H); return c; }
+  /* as faces da parede (prisma convexo) separadas em as que olham para a câmera e as de trás; a de cima conta como a da frente */
+  function facesDaParede(v, Vn) {
+    var P = v.pos, n = P.length / 3, cx = 0, cy = 0, cz = 0, i, fr = [], tr = [];
+    for (i = 0; i < n; i++) { cx += P[i * 3] / n; cy += P[i * 3 + 1] / n; cz += P[i * 3 + 2] / n; }
+    for (i = 0; i + 2 < v.idx.length; i += 3) {
+      var a = v.idx[i] * 3, b = v.idx[i + 1] * 3, c = v.idx[i + 2] * 3;
+      var ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], wx = P[c] - P[a], wy = P[c + 1] - P[a + 1], wz = P[c + 2] - P[a + 2];
+      var nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+      if (nx * (P[a] - cx) + ny * (P[a + 1] - cy) + nz * (P[a + 2] - cz) < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      (nx * Vn.x + ny * Vn.y + nz * Vn.z > 0 ? fr : tr).push(v.idx[i], v.idx[i + 1], v.idx[i + 2]);
+    }
+    return { frente: fr, tras: tr };
+  }
+  function velarTubos(vols, cam, cVol, cTubo, W, H, Vn) {
+    var sc = new THREE.Scene(), lixo = [], ac = renderer.autoClear, pl = renderer.clippingPlanes, cor0 = new THREE.Color(), al0 = renderer.getClearAlpha(); renderer.getClearColor(cor0);
+    var mat = {}, soma = function (hex) { if (!mat[hex]) { mat[hex] = new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide, depthTest: true, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending, toneMapped: false }); lixo.push(mat[hex]); } return mat[hex]; };
+    var junta = function (pos, idx, hex) { if (!idx.length) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setIndex(idx); var m = new THREE.Mesh(g, soma(hex)); m.frustumCulled = false; sc.add(m); lixo.push(g); };
+    vols.forEach(function (v) {
+      if (!v.idx || !v.idx.length) return;
+      if (v.tipo === 'louca') junta(v.pos, v.idx, 0xff0000);
+      else if (v.tipo === 'piso') junta(v.pos, v.idx, 0x0000ff);
+      else if (v.tipo === 'parede') { var f = facesDaParede(v, Vn); junta(v.pos, f.frente, 0x00ff00); junta(v.pos, f.tras, 0x0000ff); }
+      /* 'caixa' e 'reservatorio' são véus por conta própria (o tubo aparece dentro deles); 'borda' repete a parede */
+    });
+    var cMasc;
+    try { renderer.autoClear = false; renderer.clippingPlanes = []; renderer.setClearColor(0x000000, 1); renderer.clearColor(); renderer.render(sc, cam); cMasc = copiaDoQuadro(cvDesenho(), W, H); }
+    finally { renderer.autoClear = ac; renderer.clippingPlanes = pl; renderer.setClearColor(cor0, al0); lixo.forEach(function (q) { q.dispose(); }); }
+    var xT = cTubo.getContext('2d'), iT = xT.getImageData(0, 0, W, H), dT = iT.data, dV = cVol.getContext('2d').getImageData(0, 0, W, H).data, dM = cMasc.getContext('2d').getImageData(0, 0, W, H).data, vel = 0;
+    for (var i = 0; i < dT.length; i += 4) {
+      if (!(dM[i] || dM[i + 1] || dM[i + 2]) || (dT[i] === dV[i] && dT[i + 1] === dV[i + 1] && dT[i + 2] === dV[i + 2])) continue;
+      var a = 1 - (1 - VEU.louca * dM[i] / 255) * (1 - VEU.parede * dM[i + 1] / 255) * (1 - VEU.alem * dM[i + 2] / 255);
+      dT[i] += (dV[i] - dT[i]) * a; dT[i + 1] += (dV[i + 1] - dT[i + 1]) * a; dT[i + 2] += (dV[i + 2] - dT[i + 2]) * a; vel++;
+    }
+    xT.putImageData(iT, 0, 0); cTubo._velados = vel; return cTubo;
   }
   /* as peças que a foto do detalhe isométrico mostrou, em LINHAS (para o DXF): as mesmas malhas, cortadas pela mesma caixa,
      no mesmo plano de projeção. Parede e piso são véu: têm aresta e não escondem o tubo (js/biminstsombra.js vetor). */
@@ -2948,7 +3014,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     cam.position.copy(T).addScaledVector(Vn, Dd); cam.up.copy(Un); cam.lookAt(T); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
     var cv = cvDesenho(), tam = new THREE.Vector2(); renderer.getSize(tam);
     var bk = { pr: renderer.getPixelRatio(), clip: renderer.clippingPlanes, loc: renderer.localClippingEnabled, g: grid.visible, inst: !!instVista.on, bg: scene.background, sc: renderer.getScissorTest() };
-    var out = null, uiV = ocultarUIDaCena();   /* a foto da prancha não leva a cota viva nem rótulo de tela */
+    var out = null, quadroPronto = null, uiV = ocultarUIDaCena();   /* a foto da prancha não leva a cota viva nem rótulo de tela */
     try {
       if (S._famLodTudo0) S._famLodTudo0();   /* louça no detalhe máximo, como a planta e o corte: a foto usava o nível que a tela estivesse mostrando (logo depois do Isolar saía diferente) — rodada 3 do Hidro, revisão 3 */
       if (o.instalacoes !== false && !bk.inst) setVistaInst(true);
@@ -3160,6 +3226,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           try {
             if (!m.geometry || m.userData._ctrFoto) return;
             if (!MAT.ctr) MAT.ctr = new THREE.LineBasicMaterial({ color: 0x1b1b1b, transparent: false, opacity: 1 });
+            /* ISOMÉTRICO (o.volumes): o contorno da conexão no tom escuro da cor DELA. Preto, com o tubo sem contorno ao lado, a peça parecia flutuar na frente do tubo e do móvel
+               (29/12/2026, o Rogério: "parece que as conexões estão para a frente") */
+            var cM = !mat && o.volumes && m.material && m.material.color;
+            if (cM) { var hC = cM.clone().multiplyScalar(0.55).getHex(), kC = 'ctr' + hC; mat = MAT[kC] = MAT[kC] || new THREE.LineBasicMaterial({ color: hC, transparent: false, opacity: 1 }); }
             var e = new THREE.LineSegments(edgesDe(m.geometry, 30), mat || MAT.ctr); e.userData._ctrFoto = true; e.renderOrder = 2; m.add(e);
             (bk.ctr = bk.ctr || []).push([m, e]); window.__focoDiag.nContorno = (window.__focoDiag.nContorno || 0) + 1;
           } catch (_) { /* malha sem geometria de aresta: fica sem contorno */ }
@@ -3274,12 +3344,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
       if (o.volumes && o.volumes.length) {
         desenharVolumes(o.volumes, cam, W);
+        var cVol = S._isoSemVeu ? null : copiaDoQuadro(cv, W, H);   /* _isoSemVeu: controle negativo da e2e */
         var ac0 = renderer.autoClear, bg0 = scene.background;
         try { renderer.autoClear = false; scene.background = null; renderer.clearDepth(); renderer.render(scene, cam); } finally { renderer.autoClear = ac0; scene.background = bg0; }
+        if (cVol) quadroPronto = velarTubos(o.volumes, cam, cVol, copiaDoQuadro(cv, W, H), W, H, Vn);
       } else renderer.render(scene, cam);
       var c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
-      var x2 = c2.getContext('2d'); x2.fillStyle = '#ffffff'; x2.fillRect(0, 0, W, H); x2.drawImage(cv, 0, 0, W, H, 0, 0, W, H);
-      out = { ok: true, volumes: (o.volumes || []).length, url: c2.toDataURL('image/jpeg', 0.92), w: W, h: H, nFoco: bk.trocas ? bk.trocas.length : 0 };
+      var x2 = c2.getContext('2d'); x2.fillStyle = '#ffffff'; x2.fillRect(0, 0, W, H); if (quadroPronto) x2.drawImage(quadroPronto, 0, 0); else x2.drawImage(cv, 0, 0, W, H, 0, 0, W, H);
+      out = { ok: true, velado: quadroPronto ? quadroPronto._velados : 0, volumes: (o.volumes || []).length, url: c2.toDataURL('image/jpeg', 0.92), w: W, h: H, nFoco: bk.trocas ? bk.trocas.length : 0 };
       if (o.vetor && o.detalhe) out.vetor = arestasDaFoto(bk.mostra || [], o, sR, sU, Rn, Un, Vn, T);
       /* DIAGNÓSTICO (só leitura, para a prova das pranchas): o que a foto mostra dentro do recorte — o tipo, o sistema, o papel, a cor e a caixa de cada malha visível */
       if (o.diagMalhas) {
@@ -4395,7 +4467,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       /* respeita o que está desligado: modelo fora, pavimento isolado, 4D,
          plano de corte. Sem isto o botão cota tubo que a tela não mostra. */
       var m = S.meshPorUid && S.meshPorUid[r.uid];
-      if (m && (m.visible === false || !cadeiaVisivel(m))) continue;
+      if (m && !cadeiaVisivel(m)) continue;
       v.set(r.x, r.y, r.z);
       if (foraDoClip(v)) continue;
       v.project(camera);
@@ -4676,6 +4748,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       for (var uh = 0; uh < _ultimosHits.length; uh++) if (_ultimosHits[uh].object === hits[hh].object) { repetido = true; break; }
       if (repetido) continue; // OBJETOS distintos (canto parede×viga×laje)
       _ultimosHits.push(hits[hh]);
+    }
+    if (_ultimosHits.length && fundoClicavel(_ultimosHits[0].object)) {   /* COORDENAÇÃO COM DESTAQUE: a mesma regra do primeiroHit — sem o limite de três, senão parede dupla + piso esmaecidos tampavam o tubo */
+      var forte = primeiroHit(hits);
+      if (forte && !fundoClicavel(forte.object)) _ultimosHits = [forte].concat(_ultimosHits.filter(function (h) { return h.object !== forte.object; })).slice(0, 3);
     }
     /* VISTA INSTALAÇÕES (QUALIDADE VISUAL 2): parede, piso e laje são FUNDO translúcido — o clique pega o tubo que se vê
        através deles (antes o 1º clique pegava o piso por cima do esgoto e parecia preciso clicar de novo) */
@@ -8890,6 +8966,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try { if (window.BimVaoArr && BimVaoArr.aoSelecionar) BimVaoArr.aoSelecionar(novo); } catch (_) {}   /* PORTAS E JANELAS (js/bimvaoarr.js): as cotas temporárias da abertura selecionada */
     try { if (ehLoucaPresa()) HidLoucaPresa._selecaoMudou(); } catch (_) {}
     try { if (window.BimInstCon && BimInstCon.aoSelecionar) BimInstCon.aoSelecionar(novo); } catch (_) {}   /* CONECTORES À VISTA (js/biminstcon.js): o "+" de cada ponto livre da peça de instalação */
+    try { if (window.EleQuadroAbre) EleQuadroAbre.aoSelecionar(novo); } catch (_) {}   /* QUADRO ELÉTRICO (js/elequadroabre.js): a barrinha Abrir a tampa / Ver por dentro */
     try { if (window.HidVistaCalcUI && HidVistaCalcUI.ligada) HidVistaCalcUI.aoSelecionar(novo); } catch (_) {}   /* VISTA DE CÁLCULO: o quadro mostra o tubo selecionado */
     try { if (S._ctr && S._ctr.aoSelecionar) S._ctr.aoSelecionar(novo); } catch (_) {}   /* TELHADO SEGUE AS PAREDES (js/bimcontornoui.js): clicou no telhado por perímetro = alças do contorno já na tela */
     return novo;
@@ -16295,7 +16372,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'alumínio pintado preto': { cor: 0x232222, rug: 0.5, met: 0, cc: 0.25, ccr: 0.4, acab: 'liso' }, 'vidro fosco da arandela': { cor: 0xdfe3e5, rug: 0.25, met: 0, op: 0.46, env: 1.1, acab: 'liso' }, 'lente cristal': { cor: 0xf4f8fb, rug: 0.06, met: 0, op: 0.25, env: 1.4, acab: 'liso' },
     'cobre': { cor: 0xb87333, rug: 0.3, met: 1 }, 'cobre do pente': { cor: 0xe6a683, rug: 0.42, met: 0.15, acab: 'liso' }, 'latão borne': { cor: 0xd6b044, rug: 0.3, met: 1, acab: 'liso' },
     'isolação azul': { cor: 0x1f5fb4, rug: 0.45, met: 0 }, 'isolação verde-amarela': { cor: 0x4fa02a, rug: 0.45, met: 0 }, 'isolação verde': { cor: 0x2e9e3e, rug: 0.45, met: 0 }, 'isolação preta': { cor: 0x1c1c1e, rug: 0.45, met: 0 },
-    'isolação vermelha': { cor: 0xc0282d, rug: 0.45, met: 0 }, 'isolação branca': { cor: 0xeeeeea, rug: 0.45, met: 0 }, 'isolação cinza': { cor: 0x8a8d90, rug: 0.45, met: 0 },
+    'anilha amarela': { cor: 0xf0c419, rug: 0.5, met: 0 }, 'anilha preta': { cor: 0x222224, rug: 0.5, met: 0 }, 'anilha marrom': { cor: 0x7a4a24, rug: 0.5, met: 0 }, 'anilha vermelha': { cor: 0xc62828, rug: 0.5, met: 0 }, 'anilha laranja': { cor: 0xec7a1c, rug: 0.5, met: 0 }, 'anilha verde': { cor: 0x2e8b3a, rug: 0.5, met: 0 },
+    'anilha azul': { cor: 0x2458b8, rug: 0.5, met: 0 }, 'anilha violeta': { cor: 0x7a3fa0, rug: 0.5, met: 0 }, 'anilha cinza': { cor: 0x9a9da1, rug: 0.5, met: 0 }, 'anilha branca': { cor: 0xf2f2ee, rug: 0.5, met: 0 },
+    'terminal branco': { cor: 0xf1f1ed, rug: 0.4, met: 0 }, 'terminal cinza': { cor: 0x8b9095, rug: 0.4, met: 0 }, 'terminal vermelho': { cor: 0xd0312d, rug: 0.4, met: 0 }, 'terminal preto': { cor: 0x232326, rug: 0.4, met: 0 }, 'terminal azul': { cor: 0x2f6fd0, rug: 0.4, met: 0 }, 'terminal amarelo': { cor: 0xf2cf2a, rug: 0.4, met: 0 }, 'isolação vermelha': { cor: 0xc0282d, rug: 0.45, met: 0 }, 'isolação branca': { cor: 0xeeeeea, rug: 0.45, met: 0 }, 'isolação cinza': { cor: 0x8a8d90, rug: 0.45, met: 0 },
+    /* terminais e anilhas (js/elefototerminal.js): metal claro da ponta prensada e as duas tampas coloridas do bloco/barra. Sem esta linha a peça caía no cinza padrão */
+    'cobre estanhado': { cor: 0xc9cdd1, rug: 0.32, met: 0.9, acab: 'liso' }, 'policarbonato laranja translúcido': { cor: 0xee8a1f, rug: 0.12, met: 0, op: 0.45, acab: 'liso' }, 'policarbonato azul translúcido': { cor: 0x4a93cf, rug: 0.12, met: 0, op: 0.45, acab: 'liso' },
     'policarbonato fumê': { cor: 0x4d5860, rug: 0.08, met: 0, op: 0.28 }, 'policarbonato fumê escuro': { cor: 0x333336, rug: 0.1, met: 0, op: 0.52 },
     /* PORTA E JANELA DE VERDADE (24/12/2026, js/esquadriareal.js): a madeira envernizada da folha, o alumínio natural fosco do perfil, o vidro que
        continua refletindo (`env`: a transparência apaga o reflexo junto, e vidro sem reflexo parece um buraco), o granito do peitoril e o inox acetinado da
@@ -16535,6 +16616,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       }
     }
     var ms = famMalhas(av, fi);
+    /* ⚠ o quadro elétrico aberto fica fora do mesclado: a parede é recortada na caixa dele (js/recortepeca3d.js), e na mesma malha da parede ele sumiria junto */
+    if (window.RecortePeca3d && RecortePeca3d.aberto(fi)) ms.forEach(function (m) { m.userData.foraDoMesclado = 1; });
     if (fn) ms.forEach(function (m) {
       m.userData.instFam = true; m.userData.instNivel = fn.nivel;
       if (m.userData.famLod) { m.userData.famLodFixo = fn.nivel === 'medio' ? 1 : null; if (fn.nivel === 'medio') famLodNivel(m, 1); }
@@ -17180,7 +17263,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     for (i = 0; i < hits.length; i++) {
       var o = hits[i].object;
       if (!o.isMesh || !hits[i].face || !o.userData || o.userData.expressID == null || o.userData.mid === 'edit' || o.userData.marcador) continue;
-      if (o.visible === false || !visivelParaRaio(o) || foraDoClip(hits[i].point)) continue;
+      if ((o.visible === false && !fundoClicavel(o)) || !visivelParaRaio(o) || foraDoClip(hits[i].point)) continue;
       h = hits[i]; break;
     }
     if (!h) return null;
@@ -19293,6 +19376,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }) : null;
   var _vaoP = new THREE.Vector3();
   S._tickExtra.push(function () { if (S._vao3 && S._vao3.vivo()) S._vao3.reescalar(); });
+  /* O QUADRO ELÉTRICO POR DENTRO (29/12/2026, js/recortepeca3d.js): a parede sai da frente dele só no desenho; a quantidade dela não muda */
+  S._recorte3 = (window.RecortePeca3d && window.VaoPrevia3d) ? RecortePeca3d.montar({
+    THREE: THREE, modelo: modelRoot, renderer: function () { return renderer; }, modelos: function () { return S.modelos; }, familias: function () { return (edit.estado && edit.estado.familias) || []; },
+    avaliar: function (f) { var a = window.BIM.familiaAvaliar(f.famId, f.tipoId, f.inst); return a && a.valores; },
+    /* o que nasce depois das peças e mora fora do modelRoot: a malha mesclada e as linhas de contorno */
+    extras: function () { var L = Object.keys(EST.ar).map(function (k) { return EST.ar[k] && EST.ar[k].ls; }).filter(Boolean); S.modelos.forEach(function (m) { if (m._agreg) m._agreg.grupo.children.forEach(function (x) { if (x.material) L.push(x); }); }); return L; },
+    clipEmUso: function () { return icG3.clipAntes != null || !!(S._vao3 && S._vao3.vivo()); }, sujar: function () { S.sujar(); }
+  }) : null;
+  S._tickExtra.push(function () { if (S._recorte3) S._recorte3.atualizar(); });
   canvasEl.addEventListener('pointerleave', function () { if (S && S._vao3) S._vao3.limpar(); });
   /* ======================================================================
    * B2 — MODELADOR (prévia `?previa=modelador`, js/bimprevia.js; motor puro
@@ -22602,10 +22694,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     FOCO.est = est; FOCO.on = F.ativo(est); FOCO.ver = est.versao; FOCO.sig = focoSig();
     FOCO.dIdx = {};
     S.modelos.forEach(function (mo) { (mo.elementos || []).forEach(function (e) { if (e.disciplina) FOCO.dIdx[(e.uid != null ? e.uid : mo.mid + ':' + e.id)] = e.disciplina; }); });
-    FOCO.hidroFams = FOCO.on && est.disc === 'hidrossanitario' ? famComPontoHidro() : null;   /* a pia/cuba/equipamento com ponto: fora do fundo, clicável (focoDe) */
-    if (FOCO.on && (est.disc === 'hidrossanitario' || est.disc === 'eletrica') && est.esmaecer) { try { construirSisIdx(); } catch (_) {} }
+    var alvoF = F.realceDe && F.realceDe(est) || est.disc;   /* a disciplina que salta: a do foco ou a destacada na Coordenação */
+    FOCO.hidroFams = FOCO.on && alvoF === 'hidrossanitario' ? famComPontoHidro() : null;   /* a pia/cuba/equipamento com ponto: fora do fundo, clicável (focoDe) */
+    if (FOCO.on && (alvoF === 'hidrossanitario' || alvoF === 'eletrica') && (est.esmaecer || alvoF !== est.disc)) { try { construirSisIdx(); } catch (_) {} }
     var fant = focoMarcar();
-    try { estContMat().opacity = (FOCO.on && est.esmaecer) ? 0.4 : 1; } catch (_) {}   /* em foco o contorno afina: a cor do tubo é o destaque, não a linha escura */
+    try { estContMat().opacity = (FOCO.on && (est.esmaecer || alvoF !== est.disc)) ? 0.4 : 1; } catch (_) {}   /* em foco o contorno afina: a cor do tubo é o destaque, não a linha escura */
     var _tM = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     focoFantasmaMontar(fant);
     FOCO.msMontar = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - _tM) * 10) / 10;   /* A5: custo da remontagem da malha única de fundo */
@@ -22664,7 +22757,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       gg.visible = FOCO.on && modelRoot.visible !== false;
     }
     var L = FOCO.esc; if (!L.length || !FOCO.on) return;
-    for (var i = 0; i < L.length; i++) if (L[i].visible !== false) L[i].visible = false;
+    /* a peça em meio-tom que a pessoa SELECIONOU acende inteira (na cor da seleção) enquanto estiver selecionada; soltou, volta ao fundo */
+    for (var i = 0; i < L.length; i++) { var ac = L[i] === S.selected && fundoClicavel(L[i]); if (L[i].visible !== ac) L[i].visible = ac; }
   });
 
   /* =====================================================================
@@ -24480,7 +24574,7 @@ window.BIM = {
     if (!S || !S._focoAplicar || !window.BimFoco) return null;
     if (o && typeof o === 'object') { window.BimFoco.set(o); S._focoAplicar(); }
     var e = window.BimFoco.get(), r = S._focoResumo();
-    return { disc: e.disc, esmaecer: e.esmaecer, cats: e.cats, discOc: e.discOc, cotasOc: e.cotasOc, on: r.on, grupos: r.grupos, fundo: r.fundo, ocultas: r.ocultas, total: r.total, msMontar: S._focoMs ? S._focoMs() : null };
+    return { disc: e.disc, realce: e.realce || '', esmaecer: e.esmaecer, cats: e.cats, discOc: e.discOc, cotasOc: e.cotasOc, on: r.on, grupos: r.grupos, fundo: r.fundo, ocultas: r.ocultas, total: r.total, msMontar: S._focoMs ? S._focoMs() : null };
   },
   /* COTAS NO 3D (16/11/2026): BIM.cotas3dEstado() lê o que está escondido/separado; esconder = BIM.foco({ cotasOc: true }) */
   cotas3dEstado: function () { return (S && S._cotas3dEstado) ? S._cotas3dEstado() : null; },

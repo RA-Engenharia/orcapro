@@ -416,7 +416,16 @@
   {"id":"amgord-prolongador-dn300","doc":"amgord","fam":"hid-am-prolongador-dn300","cods":["70900","70901"],"titulo":"Prolongador DN 300","pag":10,"foto":[402,282],"ic":"fot-amgord-prolongador-dn300--ft"},
   {"id":"amgord-cesto-21522","doc":"amgord","fam":"hid-am-cesto-dn300","cods":["21522"],"titulo":"Cesto de limpeza DN 300","pag":8,"foto":[171,279],"ic":"fot-amgord-cesto-21522--ft"},
   {"id":"amgord-sifonagem-22109","doc":"amgord","fam":"hid-am-sifonagem-dn300","cods":["22109"],"titulo":"Sifonagem DN 100 × 200 (reposição)","pag":10,"foto":[119,275],"ic":"fot-amgord-sifonagem-22109--ft"},
-  {"id":"docol-boia-00032100","doc":"docol","fam":"hid-torneira-boia","cods":["00032100"],"titulo":"Torneira de boia Alta Vazão 1/2\"","pag":253,"foto":[126,294],"ic":"fot-docol-boia-00032100--ft"}
+  {"id":"docol-boia-00032100","doc":"docol","fam":"hid-torneira-boia","cods":["00032100"],"titulo":"Torneira de boia Alta Vazão 1/2\"","pag":253,"foto":[126,294],"ic":"fot-docol-boia-00032100--ft"},
+  {"id":"docol-misturador-embutir-dbc-chuveiro","doc":"docol","fam":"hid-misturador-embutir","cods":["00394200","00393900"],"titulo":"Misturador DBC para Chuveiro","pag":202,"foto":[420,197],"ic":"fot-docol-misturador-embutir-dbc-chuveiro--ft"},
+  {"id":"docol-misturador-embutir-dbc-ducha","doc":"docol","fam":"hid-misturador-embutir","cods":["00416800","00416700"],"titulo":"Misturador DBC para Banheira ou Ducha Higiênica","pag":202,"foto":[420,202],"ic":"fot-docol-misturador-embutir-dbc-ducha--ft"},
+  {"id":"docol-misturador-embutir-docolbase","doc":"docol","fam":"hid-misturador-embutir","cods":["00169300"],"titulo":"Misturador para Banheira ou Chuveiro DocolBase","pag":202,"foto":[420,172],"ic":"fot-docol-misturador-embutir-docolbase--ft"},
+  {"id":"docol-misturador-embutir-docolbase-ducha","doc":"docol","fam":"hid-misturador-embutir","cods":["00132300"],"titulo":"Misturador para Ducha Higiênica ou Banheira DocolBase 3/4\"","pag":202,"foto":[420,153],"ic":"fot-docol-misturador-embutir-docolbase-ducha--ft"},
+  {"id":"docol-misturador-embutir-ppr","doc":"docol","fam":"hid-misturador-embutir","cods":["00557700","00557800"],"titulo":"Misturador baseTec PPR Chuveiro","pag":233,"foto":[420,270],"ic":"fot-docol-misturador-embutir-ppr--ft"},
+  {"id":"docol-misturador-embutir-00545800","doc":"docol","fam":"hid-misturador-embutir","cods":["00545800"],"titulo":"Base Misturador Monocomando para Chuveiro ou Banheira 1/2\" e 3/4\"","pag":80,"foto":[365,280],"ic":"fot-docol-misturador-embutir-00545800--ft"},
+  {"id":"docol-misturador-embutir-00330406","doc":"docol","fam":"hid-misturador-embutir","cods":["00330406"],"titulo":"Base Misturador Monocomando para Chuveiro AP/BP Alta Vazão Chrome 3/4\"","pag":80,"foto":[300,274],"ic":"fot-docol-misturador-embutir-00330406--ft"},
+  {"id":"docol-misturador-embutir-00237300","doc":"docol","fam":"hid-misturador-embutir","cods":["00237300"],"titulo":"Base Misturador Monocomando para Banheira e Chuveiro 1/2\"","pag":81,"foto":[256,327],"ic":"fot-docol-misturador-embutir-00237300--ft"},
+  {"id":"docol-misturador-embutir-00545900","doc":"docol","fam":"hid-misturador-embutir","cods":["00545900"],"titulo":"Base Misturador Monocomando para Ducha Higiênica AP/BP 1/2\" e 3/4\"","pag":81,"foto":[305,420],"ic":"fot-docol-misturador-embutir-00545900--ft"}
   ] };
   /* hid:fisica-fim */
   global.HidFotosProd = D;

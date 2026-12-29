@@ -17,7 +17,7 @@
  *
  * ⚠ NENHUM VALOR DE NORMA AQUI. Todo número vem do cálculo (analise), de js/eletabelas.js (com item e fonte) ou de js/eleregras.js
  *   (com item e nível). As fórmulas são o ENUNCIADO do cálculo; os coeficientes entram pelas tabelas. test-ele-memorial varre este arquivo.
- * ⚠ A CAPA NUNCA DIZ "ATENDE" COM PENDÊNCIA. A NBR 5410:2004 é cópia não licenciada, sem a Errata 1/2008: a ressalva sai em toda emissão.
+ * ⚠ A CAPA NUNCA DIZ "ATENDE" COM PENDÊNCIA. A NBR 5410:2004 é a versão corrigida de 2008 (conferida em 29/12/2026): a edição sai em toda emissão.
  * Teste: node tools/test-ele-memorial.js
  * ===================================================================== */
 (function (global) {
@@ -45,7 +45,7 @@
     var T = TB(), N = T.NORMA, Cm = T.CEMIG;
     return [
       ["ABNT NBR 5410:2004 — Instalações elétricas de baixa tensão", "dimensionamento, divisão de circuitos, proteções, quadro (itens citados um a um)",
-        "edição original (" + N.edicaoLida + "); vigente: " + N.vigente + ". Valor usado com o item", "N"],
+        N.edicaoLida + ". Valor usado com o item", "N"],
       ["ABNT NBR 5444:1989 — Símbolos gráficos para instalações elétricas prediais", "simbologia das pranchas",
         "CANCELADA em 11/2014, sem norma substituta (a ABNT remete à IEC 60617, não lida). Os símbolos são os de uso corrente e TODOS levam texto", "X"],
       [Cm.fonte, "tipo de fornecimento, padrão de entrada e cálculo da demanda (" + Cm.demanda.item + ")",
@@ -242,7 +242,6 @@
     /* o que só o RT define */
     /* v2.3 (20/11/2026): esquema de aterramento e equipotencialização ESPECIFICADOS na seção 10 (TN-S, BEP e suplementar) — viraram critério RA a validar, não pendência */
     if (!opc.esquemaAterramento) add("amarelo", "Esquema de aterramento adotado: TN-S a partir do quadro (critério RA, seção 10) — confirmar com a concessionária na ligação.", "10");
-    add("amarelo", "NBR 5410:2004: valores da edição original, sem a Errata 1/2008. Conferir na edição vigente antes de assinar.", "2");
     /* dados do RT e da obra */
     if (!txt(opc.responsavel)) add("vermelho", "Responsável técnico não informado: nome, título e registro no conselho (placeholders no memorial).", "1");
     else if (!txt(opc.registro)) add("vermelho", "Registro do responsável técnico (CREA/CAU) não informado.", "1");
@@ -394,7 +393,7 @@
     s.calc("Alimentador medidor → quadro e disjuntor geral", memoriaAlimentador(A));
     s.sub("7.4 DR, DPS e disjuntor geral");
     s.tab("Dispositivos DR (" + sens(A) + ")", ["DR", "Fases", "Polos", "Circuitos", "Σ IB (A)", "Σ In dos disjuntores (A)", "In do DR (A)"], A.drs.map(function (g) { return [g.id, g.fases, String(g.polos), g.circuitos.join(", "), br(g.somaIb, 2), br(g.somaIn, 0), g.In == null ? "não cabe" : String(g.In)]; }), ["", "", "r", "", "r", "r", "r"]);
-    s.p("DR: " + T.DR.item + " — casos: " + ["a", "b", "c", "d"].map(function (k) { return k + ") " + T.DR.casos[k]; }).join("; ") + ". O DR não protege contra sobrecarga: a corrente nominal dele cobre a soma dos disjuntores a jusante, limitada à do geral (" + T.n5410("6.3.6.2.2 a)") + "; critério RA conservador). Grupos de até " + A.criterios.drCircuitosMax.valor + " circuitos.");
+    s.p("DR: " + T.DR.item + " — casos: " + ["a", "b", "c", "d", "e"].map(function (k) { return k + ") " + T.DR.casos[k]; }).join("; ") + ". O DR não protege contra sobrecarga: a corrente nominal dele cobre a soma dos disjuntores a jusante, limitada à do geral (" + T.n5410("6.3.6.2.2 a)") + "; critério RA conservador). Grupos de até " + A.criterios.drCircuitosMax.valor + " circuitos.");
     s.p("DPS: " + (A.dps.exigido ? A.dps.regra + "." : "não adotado (" + A.criterios.dpsAQ2.fonte + ")."));
     s.p("Disjuntor geral: " + (A.geral.In ? A.geral.In + " A, " + A.geral.polos + (A.geral.polos === 1 ? " polo" : " polos") : "não verificado") + " (Ig = " + br(A.geral.ib, 2) + " A). Alimentador: " + (A.alimentador.secao ? sec(A.alimentador.secao) + " mm² + PE " + sec(A.alimentador.pe) + " mm², " + br(A.alimentador.comprimento, 1) + " m" + (A.alimentador.provisorio ? " (PROVISÓRIO)" : "") + ", queda " + br(A.alimentador.dv, 2) + " %" : "não verificado") + ".");
     return s;
@@ -474,7 +473,7 @@
   }
   function sTermo(A, opc, pend, secPend) {
     var s = new Sec("termo", "14. Termo do responsável técnico"), sit = situacao(pend, secPend), rt = txt(opc.responsavel), reg = txt(opc.registro), emp = opc.empresa, nomeEmp = emp && typeof emp === "object" ? txt(emp.nome) : txt(emp);
-    s.p("O responsável técnico declara que o cálculo acima segue os métodos e as fontes indicados, com os valores da NBR 5410:2004 sem a Errata 1/2008 (seção 2). Situação nesta emissão: " + sit.texto + ".");
+    s.p("O responsável técnico declara que o cálculo acima segue os métodos e as fontes indicados, com os valores da NBR 5410:2004, versão corrigida de 2008 (seção 2). Situação nesta emissão: " + sit.texto + ".");
     s.blocos.push({ t: "assin", rt: rt || "[NOME DO RESPONSÁVEL TÉCNICO]", titulo: txt(opc.tituloProfissional) || "[TÍTULO]", reg: reg || "[Nº DO REGISTRO NO CREA/CAU]", empresa: nomeEmp || "RA Engenharia", contratante: txt(opc.contratante || opc.proprietario) || "[NOME DO CONTRATANTE]", local: txt(opc.local) || "[LOCAL]", data: txt(opc.data) || hoje() });
     return s;
   }
@@ -533,7 +532,6 @@
     add("amarelo", "Queda de tensão TOTAL (do ponto de entrega ao ponto mais distante): o arquivo traz a parcial de cada circuito e alimentador; a soma pela cascata não foi refeita.", "7");
     arr(A.pendenciasModelo).forEach(function (t) { add("amarelo", "Orçamento dos eletrodutos de aço: " + t, "13"); });
     arr(A.avisos).forEach(function (t) { add("amarelo", "Leitura do arquivo: " + t, "3"); });
-    add("amarelo", "NBR 5410:2004: valores da edição original, sem a Errata 1/2008. Conferir na edição vigente antes de assinar.", "2");
     if (!txt(opc.responsavel)) add("vermelho", "Responsável técnico não informado: nome, título e registro no conselho (placeholders no memorial).", "1");
     else if (!txt(opc.registro)) add("vermelho", "Registro do responsável técnico (CREA/CAU) não informado.", "1");
     if (!txt(opc.obra)) add("vermelho", "Nome da obra não informado.", "1");
@@ -558,8 +556,7 @@
     s.alerta(N.ressalva);
     s.tab("Referências, situação e nível da fonte", ["Referência", "Uso neste projeto", "Situação da fonte", "Nível"], [
       ["ABNT NBR 5410:2004 — Instalações elétricas de baixa tensão", "coordenação condutor × proteção, capacidade de condução, seção mínima, queda de tensão, curto-circuito, ocupação de eletroduto (itens citados um a um)",
-        "edição original (" + N.edicaoLida + "); vigente: " + N.vigente + ". Valor usado com o item", "N"],
-      ["IEC 60364-5-52:2009 (Tabelas B.52.2, B.52.4 e B.52.10)", "capacidade de condução acima de 95 mm² (só a célula em que a NBR e a IEC conferem; onde divergem, o menor valor)", "lida em fonte secundária (catálogo de fabricante de cabos que a reproduz)", "A"],
+        N.edicaoLida + ". Valor usado com o item", "N"],
       ["Projeto do QiBuilder (arquivo .qibzip)", "pontos, potências, circuitos, fases, seções, disjuntores, método de instalação, FCA, quedas de tensão parciais, comprimento dos alimentadores e relatórios de demanda", "dado do projeto, lido do arquivo; o dimensionamento é o do QiBuilder e o OrçaPRO confere", "A"],
       ["NR-10 — Segurança em instalações e serviços em eletricidade (texto de 2026, Portaria MTE 737/2026)", "itens do memorial (10.4.9 a–f)", "fonte primária lida; vigência do texto atual: 01/06/2027", "A"],
       ["Fabricantes: " + [T.FONTES.SIL, T.FONTES.PLASTUBOS, T.FONTES.LAPP].join("; "), "diâmetro do cabo, DN mínimo do eletroduto pelo número de condutores, resistência do condutor no curto-circuito", "catálogos públicos lidos na imagem", "A"],
@@ -610,7 +607,7 @@
   function sDimQ(A) {
     var T = TB(), s = new Sec("dimensionamento", "6. Dimensionamento circuito a circuito"), i2v = br(T.COORD.i2.valor, 2), tot = { ok: 0, nao: 0, nc: 0 }, nFca = 0, nC = 0;
     s.p(T.n5410(T.COORD.item) + ": " + T.COORD.texto + ". Iz = Iz,tabela × FCA × condutores em paralelo. Premissa para b): disjuntor NBR NM 60898 (I2 = " + i2v + "·In — " + T.COORD.i2.fonte + "); com ela, b) equivale a In ≤ Iz. Dispositivo que não é disjuntor: b) fica \"não conferido\". " +
-      "Acima de 95 mm², as Tabelas 36 e 38 só usam células em que o texto da NBR 5410:2004 confere com a IEC 60364-5-52:2009; onde as duas divergem vale o menor valor; método D acima de 95 mm² fica não conferido. Circuitos de reserva não entram (sem carga definida). O limite de queda de tensão é do circuito terminal; no alimentador o valor só é mostrado.");
+      "Circuitos de reserva não entram (sem carga definida). O limite de queda de tensão é do circuito terminal; no alimentador o valor só é mostrado.");
     A.quadros.forEach(function (Q) {
       var lin = [];
       Q.circuitos.forEach(function (c) {
@@ -680,7 +677,7 @@
   }
   function sProtecaoQ(A) {
     var T = TB(), s = new Sec("protecao", "11. DR, DPS e aterramento");
-    s.alerta("DR e DPS NÃO conferidos: o arquivo de fiação do QiBuilder não traz os dispositivos de cada quadro nem a lista de circuitos protegidos por DR. Conferir contra a " + T.n5410(T.DR.item) + " (casos: " + ["a", "b", "c", "d"].map(function (k) { return k + ") " + T.DR.casos[k]; }).join("; ") + ") e a " + T.n5410(T.DPS.item) + " antes de assinar.");
+    s.alerta("DR e DPS NÃO conferidos: o arquivo de fiação do QiBuilder não traz os dispositivos de cada quadro nem a lista de circuitos protegidos por DR. Conferir contra a " + T.n5410(T.DR.item) + " (casos: " + ["a", "b", "c", "d", "e"].map(function (k) { return k + ") " + T.DR.casos[k]; }).join("; ") + ") e a " + T.n5410(T.DPS.item) + " antes de assinar.");
     s.p("Aterramento (eletrodo, condutor de aterramento, equipotencialização principal) e esquema de aterramento: não vêm no arquivo de fiação — detalhar no projeto do padrão de entrada conforme a concessionária. Circuitos com esquema \"+T\" no quadro de cargas levam condutor de proteção (lido do arquivo).");
     return s;
   }

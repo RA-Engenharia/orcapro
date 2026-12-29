@@ -169,12 +169,57 @@
   /* ---------------------------------------------------------------- 4. tempos de troca (o vigia lê) */
   /* os últimos N tempos de troca de vista: mediana, maior e o último — o js/memvigia.js manda para o diag/ */
   function Tempos(n) { this.n = n > 0 ? n : 40; this.l = []; }
-  Tempos.prototype.anotar = function (de, para, ms) { if (!(ms >= 0)) return; this.l.push({ de: String(de || ""), para: String(para || ""), ms: Math.round(ms) }); if (this.l.length > this.n) this.l.shift(); };
+  /* ⚠ 28/12/2026 — O NÚMERO MISTURAVA TRÊS COISAS e ninguém sabia o que era lento (vigia: "mediana de 657 ms", com 5 trocas
+     feitas 3 min depois de abrir):
+       - a VOLTA a uma vista já aberta (a da meta, 150 ms) e a PRIMEIRA ABERTURA, que ainda monta o desenho;
+       - o tempo com a JANELA ESCONDIDA: o requestAnimationFrame para, e a troca "levava" 185 s ou 3.706 s;
+       - na primeira abertura o relógio só começava DEPOIS de montar a planta (Gestao._d2Abrir monta e então ativa).
+     `ms` continua medindo o de sempre (a série antiga segue comparável); `montar` é o que veio antes, só na 1ª abertura.
+     29/12/2026 — `trab`: quanto da troca é o JavaScript do clique (até o passo acabar); o resto é o desenho refeito e a espera
+     pelo quadro. Roteiro: um projeto de 7 a 18 peças trocava de vista em 472 ms e, na medição com perfil, o clique gastava só 80 a
+     200 ms — sem separar os dois, não dava para saber se o que falta otimizar é o clique ou o quadro. */
+  Tempos.prototype.anotar = function (de, para, ms, extra) {
+    if (!(ms >= 0)) return;
+    var x = { de: String(de || ""), para: String(para || ""), ms: Math.round(ms) };
+    if (extra && extra.montar >= 0) x.montar = Math.round(extra.montar);
+    if (extra && extra.tipo) x.tipo = String(extra.tipo);
+    if (extra && extra.trab >= 0) x.trab = Math.round(extra.trab);
+    this.l.push(x); if (this.l.length > this.n) this.l.shift();
+  };
+  /* mede uma troca até o 2º quadro. amb = { agora, raf, doc, passo (roda a função quando o passo do clique acaba), montar (ms, só na 1ª
+     abertura), tipo (função: só roda depois de medir) } */
+  Tempos.prototype.medir = function (de, para, amb) {
+    var self = this, doc = amb.doc || null, t0 = amb.agora(), oculta = !!(doc && doc.hidden), trab;
+    if (amb.passo) amb.passo(function () { trab = amb.agora() - t0; });
+    var ver = function () { if (doc.hidden) oculta = true; };
+    if (doc && doc.addEventListener) doc.addEventListener("visibilitychange", ver);
+    amb.raf(function () { amb.raf(function () {
+      var ms = amb.agora() - t0, tipo = "";
+      if (doc && doc.removeEventListener) doc.removeEventListener("visibilitychange", ver);
+      if (oculta) { self.fora = (self.fora || 0) + 1; return; }
+      try { tipo = amb.tipo ? amb.tipo() : tipoVista(para); } catch (e) { tipo = tipoVista(para); }
+      self.anotar(de, para, ms, { montar: amb.montar, tipo: tipo, trab: trab });
+    }); });
+  };
+  /* o TIPO da vista pelo id, nunca o nome (o nome pode trazer o cliente, e o registro vai para o diag/) */
+  function tipoVista(id) {
+    var s = String(id || ""), m = /^(d2[a-z])-/.exec(s);
+    return s === "3d" ? "3d" : m ? m[1] : /^fl-/.test(s) ? "folha" : "outra";
+  }
+  function mediana(v) { if (!v.length) return null; v = v.slice().sort(function (a, b) { return a - b; }); return v[Math.floor(v.length / 2)]; }
   Tempos.prototype.resumo = function () {
-    if (!this.l.length) return null;
+    if (!this.l.length) return this.fora ? { n: 0, fora: this.fora } : null;
     var v = this.l.map(function (x) { return x.ms; }).sort(function (a, b) { return a - b; });
-    var u = this.l[this.l.length - 1];
-    return { n: v.length, mediana: v[Math.floor(v.length / 2)], maior: v[v.length - 1], ultimo: u.ms, ultimoPara: u.para };
+    var u = this.l[this.l.length - 1], volta = [], abre = [], trab = [], porTipo = {}, tipos = {};
+    this.l.forEach(function (x) {
+      if (x.montar >= 0) { abre.push(x.ms + x.montar); return; }
+      var t = x.tipo || tipoVista(x.para);
+      if (x.trab >= 0) trab.push(x.trab);
+      volta.push(x.ms); (porTipo[t] = porTipo[t] || []).push(x.ms);
+    });
+    Object.keys(porTipo).forEach(function (t) { tipos[t] = [porTipo[t].length, mediana(porTipo[t])]; });
+    return { n: v.length, mediana: v[Math.floor(v.length / 2)], maior: v[v.length - 1], ultimo: u.ms, ultimoPara: u.para,
+      nVolta: volta.length, medVolta: mediana(volta), medTrab: mediana(trab), nAbre: abre.length, medAbre: mediana(abre), tipos: tipos, fora: this.fora || 0 };
   };
 
   /* cópia funda de dado simples (objeto, lista, número, texto): ⚠ não usa JSON — Infinity e NaN viravam null, e quem
@@ -286,7 +331,7 @@
     return { linhas: saida, origem: origem };
   }
 
-  var BimFluidez = { Hash: Hash, assinaturaCena: assinaturaCena, Memo: Memo, Fila: Fila, Tempos: Tempos, copia: copia, simplificarTracos: simplificarTracos };
+  var BimFluidez = { Hash: Hash, assinaturaCena: assinaturaCena, Memo: Memo, Fila: Fila, Tempos: Tempos, tipoVista: tipoVista, copia: copia, simplificarTracos: simplificarTracos };
   global.BimFluidez = BimFluidez;
   if (typeof module !== "undefined" && module.exports) module.exports = BimFluidez;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

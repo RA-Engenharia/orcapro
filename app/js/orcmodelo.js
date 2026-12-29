@@ -324,6 +324,41 @@
     if (/sob consulta/i.test(dentro)) return "fabricante " + dentro + ", sem preço público; valor = o maior preço de varejo lido da categoria";
     return "peça sem preço público; valor = o maior preço lido na categoria" + (dentro ? " (" + dentro + ")" : "");
   }
+  /* PRODUTO DE CATÁLOGO SEM COMPOSIÇÃO (29/12/2026, o misturador de embutir). Sem isto a peça saía "sem código" e a obra perdia o valor dela. Mesmo molde da referência de
+     mercado das instalações: o TIPO diz os ids (Ref_mercado, Ref_acab × Ref_acab_qtd) e a composição da mão de obra (Mo_composicao); o preço vem só da tabela conferida
+     (js/hidprecomercado.js), nunca de valor escrito na família. Material em linhas "REF-MERC:" e MÃO DE OBRA em "MO-ANAL:" (o material da composição não entra).
+     ⚠ Falta uma referência: a peça inteira fica pendente — nunca um total pela metade. */
+  function linhasDeCatalogo(av, vf, q, base, opcoes) {
+    var PM = dep("HidPrecoMercado", "./hidprecomercado.js"), qP = r4(num(q.quantidade, 1)), nome = txt(av.tipo && av.tipo.nome), qa = num(vf.Ref_acab_qtd, 0);
+    var pecas = [{ id: txt(vf.Ref_mercado), n: 1, acab: false }];
+    if (txt(vf.Ref_acab) && qa > 0) pecas.push({ id: txt(vf.Ref_acab), n: qa, acab: true });
+    var refs = pecas.map(function (p) { return PM && PM.ref ? PM.ref(p.id) : null; });
+    if (refs.some(function (r) { return !r; })) {
+      var falta = { codigo: "", descricao: txt(q.descricao) + " — " + nome, unidade: "", unidadeQto: q.unidade, quantidade: qP, status: "pendente", horas: [], servico: "principal",
+        avisos: [PM ? "a referência de mercado desta peça não está na tabela: cotar" : "a referência de mercado desta peça não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"] };
+      if (!PM) falta.faltaMercado = true;
+      return [falta];
+    }
+    var out = pecas.map(function (p, i) {
+      var rm = refs[i], qt = r4(qP * p.n), deRef = p.acab && p.n > 1;
+      /* ⚠ o texto da estimativa na tabela cita o id interno da referência; na linha vai o motivo escrito (a descrição vai para a proposta do cliente) */
+      var texto = rm.estimativa ? "ESTIMATIVA: " + txt(rm.nota) : txt(rm.texto) + (rm.nFontes === 1 ? " — 1 fonte, conferir" : "");
+      var desc = !p.acab ? "Misturador de embutir, bruto " + txt(vf.Codigo) + " (" + nome + ") — " + texto
+        : (deRef ? "Acabamento para registro " + txt(rm.fabricante) + " " + txt(rm.modelo) + " " + txt(rm.codigoFabricante) + ", " + p.n + " por misturador de embutir — acabamento de referência — troque pela linha escolhida — " + texto
+                 : "Acabamento do misturador de embutir " + txt(vf.Codigo) + " (" + txt(rm.fabricante) + " " + txt(rm.modelo) + " " + txt(rm.codigoFabricante) + ") — " + texto);
+      var vt = r2(num(rm.valor) * qt), copia = {}; Object.keys(rm).forEach(function (k) { copia[k] = rm[k]; }); copia.texto = texto;
+      var l = { codigo: "REF-MERC:" + rm.id, descricao: desc, unidade: (txt(rm.unidade) || "UN").toUpperCase(), unidadeQto: q.unidade, quantidade: qt, status: "ok", horas: [], horasTotal: 0, servico: "principal",
+        unitario: r2(num(rm.valor)), custo: { mo: 0, mat: vt, eq: 0, total: vt }, codigoOrigem: "mercado", referenciaMercado: copia, rotulo: p.acab ? "Acabamento do misturador" : "Fornecimento do misturador",
+        avisos: ["sem composição SINAPI: " + texto + " — " + txt(rm.criterio)] };
+      if (deRef) l.provisorio = { motivo: "acabamento de referência — troque pela linha escolhida" };
+      else if (rm.estimativa) l.provisorio = { motivo: texto };
+      else if (num(rm.nFontes, 0) === 1) l.provisorio = { motivo: "1 fonte — conferir" };
+      return l;
+    });
+    if (txt(vf.Mo_composicao)) out.push(arredLinha(linhaMoAnaloga({ id: "principal", rotulo: "Instalação do misturador de embutir", unidade: q.unidade, quantidade: qP,
+      moDe: { codigo: txt(vf.Mo_composicao), unidade: "UN", descricao: "misturador monocomando de chuveiro", observacao: "a composição do misturador de chuveiro, a mais próxima: só a mão de obra" } }, base, opcoes)));
+    return out;
+  }
   function daFamilia(av, base, opcoes, servicosInst, peca) {
     if (!av || !av.quantitativo) return { linhas: [], resumo: resumir([], opcoes), peso: { ok: false, motivo: "família não avaliada", kg: null } };
     var q = av.quantitativo, linhas = [];
@@ -436,6 +471,9 @@
        uma linha da instância orçada, a principal sai; sem nenhuma, ela fica e diz (nada some calado). */
     else if (linhas[0] && linhas[0].status === "sem-codigo" && linhas[0].servico === "principal" && arr(servicosInst).length &&
              linhas.slice(1).some(function (l) { return l.status === "ok" && l.codigoOrigem === "instancia"; })) linhas.shift();
+    /* ⚠ DEPOIS da regra acima: se a pessoa já deu composição à peça na instância (era o único jeito antes), vale a dela e o mercado NÃO entra — senão a peça seria paga duas vezes */
+    if (linhas[0] && linhas[0].status === "sem-codigo" && linhas[0].servico === "principal" && txt(vf.Ref_mercado) && unidadeChave(q.unidade) === "un")
+      linhas = linhasDeCatalogo(av, vf, q, base, opcoes).concat(linhas.slice(1));
     linhas.forEach(arredLinha);
     var saida = { linhas: linhas, resumo: resumir(linhas, opcoes), peso: pesoSolidos(av.solidos) };
     if (inteira) saida.pecaDaInstancia = true;

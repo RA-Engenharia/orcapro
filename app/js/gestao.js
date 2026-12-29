@@ -11858,6 +11858,8 @@
         try { if (window.HidFichaPecaUI && HidFichaPecaUI.itensMenu) itNiv = HidFichaPecaUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eFp) {}
         /* SUBSTITUIR A CONEXÃO (26/12/2026, js/hidsubstituirui.js): as peças que servem naquele ponto, por foto */
         try { if (window.HidSubstituirUI && HidSubstituirUI.itensMenu) itNiv = HidSubstituirUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eSb) {}
+        /* QUADRO ELÉTRICO (29/12/2026, js/elequadroabre.js): abrir a tampa, ver por dentro, ver de perto */
+        try { if (window.EleQuadroAbre) itNiv = EleQuadroAbre.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eQa) {}
         /* SELECIONAR A REDE (01/12/2026, js/hidselredeui.js): trecho, sistema, isolar e trocar sistema no tubo; sistema na caixa, conexão e registro */
         try { if (window.HidSelRedeUI && HidSelRedeUI.itensMenu) itNiv = itNiv.concat(HidSelRedeUI.itensMenu({ uid: sob || uid })); } catch (eSr) {}
         /* EDITAR TUBO (01/12/2026, js/hideditarui.js): dividir (no ponto clicado), unir, estender, desvio de 45°, alinhar cota e inspeção */
@@ -15993,6 +15995,12 @@
       /* tocar numa tela (lado a lado) torna ela a ativa: a fita (caixa de corte, ortogonal) passa a mandar nela */
       t.addEventListener("pointerdown", function () { var vid = t.getAttribute("data-vista"); if (self._bimVxEst().ativa !== vid) self._bimVxAtivar(vid); }, true);
       g.appendChild(t);
+      /* 28/12/2026: a hora em que a vista NASCEU, para a 1ª abertura contar também o tempo de montar o desenho (_bimVxMedir).
+         Vale só até o fim deste mesmo passo: na volta ao BIM (_bimVxRemontar) as telas nascem sem ninguém trocar de vista */
+      if (window.performance && typeof Promise === "function") {
+        var nasc = this._bimVxNasc = { tela: t, em: performance.now() };
+        Promise.resolve().then(function () { if (self._bimVxNasc === nasc) self._bimVxNasc = null; });
+      }
       return t;
     },
     _bimVxDocs: function () {
@@ -16090,9 +16098,19 @@
     },
     _bimVxMedir: function (de, para) {
       if (de === para || typeof requestAnimationFrame !== "function" || !window.BimFluidez || !window.performance) return;
-      var self = this, t0 = performance.now();
       if (!this._bimTrocas) this._bimTrocas = new BimFluidez.Tempos(40);
-      requestAnimationFrame(function () { requestAnimationFrame(function () { try { self._bimTrocas.anotar(de, para, performance.now() - t0); } catch (e) {} }); });
+      var nasc = this._bimVxNasc, abriu = !!(nasc && nasc.tela === this._bimVxTela(para));
+      this._bimVxNasc = null;
+      try {
+        this._bimTrocas.medir(de, para, {
+          agora: function () { return performance.now(); }, raf: function (fn) { requestAnimationFrame(fn); }, doc: document,
+          /* o fim do passo do clique: separa o JavaScript da troca da espera pelo quadro */
+          passo: function (fn) { Promise.resolve().then(fn); },
+          montar: abriu ? performance.now() - nasc.em : undefined,
+          /* a planta de instalação leva a disciplina junto (d2v:hidro): a hidro e a elétrica têm custo próprio */
+          tipo: function () { var t = BimFluidez.tipoVista(para), k = window.BimVistasDisc && BimVistasDisc.kitDoId ? BimVistasDisc.kitDoId(para) : ""; return k ? t + ":" + k : t; }
+        });
+      } catch (eMd) {}
       /* de volta ao 3D: a fila de segundo plano prepara as vistas 2D (a suja escondida e as de antemão) */
       if (para === "3d") { try { if (window.Bim2D && Bim2D.agendarAntes) Bim2D.agendarAntes(); } catch (eA) {} }
     },

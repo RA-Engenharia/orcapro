@@ -325,7 +325,7 @@
     /* ⚠ FCA ausente ou fora de (0, 1] NÃO vira 1: o memorial diria "atende" com um fator que o QiBuilder nunca calculou */
     if (!(c.fca > 0 && c.fca <= 1)) return { ok: false, ref: m.ref, motivo: "FCA não lido do arquivo" };
     var fca = c.fca, par = Math.max(1, c.condutoresPorFase || 1);
-    return { ok: true, ref: m.ref, desc: m.desc, n: n, izTabela: base, fca: fca, paralelos: par, iz: r1(base * fca * par), tabela: (/^[EFG]$/.test(m.ref) ? "Tabela 38" : "Tabela 36") + (c.secaoMm2 > 95 ? (/^[EFG]$/.test(m.ref) ? " = IEC B.52.10" : (n === 3 ? " = IEC B.52.4" : " = IEC B.52.2") + (/^B[12]$/.test(m.ref) && c.secaoMm2 >= 150 ? " (o menor: IEC Ed.3 < NBR)" : "")) : "") };
+    return { ok: true, ref: m.ref, desc: m.desc, n: n, izTabela: base, fca: fca, paralelos: par, iz: r1(base * fca * par), tabela: (/^[EFG]$/.test(m.ref) ? "Tabela 38" : "Tabela 36") };
   }
   function corrente(c) {
     if (!c.va || !c.tensaoV) return 0;

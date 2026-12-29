@@ -9,7 +9,7 @@
  *   ele-circ-pranchas quadro de cargas + diagrama unifilar (PDF / DXF) e o memorial com as citações (HTML)
  *   ele-circ-criterios os critérios com o nível da fonte; os de critério RA são editáveis neste aparelho
  * TRAVA POR LICENÇA NA FUNÇÃO (como os Pontos elétricos): a disciplina elétrica trancada não roda nem pelo atalho nem pelo Corrigir.
- * NBR 5410:2004 lida numa cópia NÃO licenciada à RA, sem a Errata 1/2008: a tela diz isso em toda janela.
+ * NBR 5410:2004 lida numa cópia NÃO licenciada à RA, versão corrigida de 2008: a tela diz a edição em toda janela.
  * ===================================================================== */
 (function (global) {
   "use strict";

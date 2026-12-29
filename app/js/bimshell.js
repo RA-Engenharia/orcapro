@@ -1908,6 +1908,16 @@
       ess.style.cssText = "height:18px;min-height:0;line-height:14px;padding:0 2px;margin:0;font-size:11px;min-width:165px;max-width:200px;box-sizing:border-box";
       ess.onchange = function () { try { if (global.BimVistasUI && global.BimVistasUI.mudarEstilo) global.BimVistasUI.mudarEstilo(ess.value); } catch (eEs) {} };
       es.appendChild(esl); es.appendChild(ess); d.insertBefore(es, dir);
+      /* DESTACAR (29/12/2026): na Coordenação tudo fica liberado; esta caixa diz qual disciplina salta — as outras vão para o meio-tom e continuam clicáveis.
+         Quem enche, mostra e esconde é o js/bimfocoui.js (_pintarCaixa). */
+      var ds = el("span", "rv-status-estilo rv-status-destacar"); ds.hidden = true; ds.setAttribute("data-rv-destacar-caixa", "1");
+      ds.style.cssText = "display:none;align-items:center;gap:6px;flex:0 0 auto;margin:0 10px 0 0;align-self:center;height:20px;overflow:visible";
+      var dsl = el("span", "rv-status-estilo-rot", "Destacar"); dsl.style.cssText = "font-size:11px;opacity:.8";
+      var dss = el("select", "rv-status-estilo-sel"); dss.setAttribute("data-rv-destacar", "1"); dss.setAttribute("aria-label", "Disciplina em destaque");
+      dss.title = "Coordenação: escolha a disciplina que fica em destaque; as outras ficam em tom claro e continuam liberadas para clicar e editar. Só na tela: a folha não muda.";
+      dss.style.cssText = "height:18px;min-height:0;line-height:14px;padding:0 2px;margin:0;font-size:11px;min-width:120px;width:auto;max-width:215px;padding-right:22px;box-sizing:border-box";
+      dss.onchange = function () { try { if (global.BimFocoUI) global.BimFocoUI.destacar(dss.value); } catch (eDs) {} };
+      ds.appendChild(dsl); ds.appendChild(dss); d.insertBefore(ds, dir);
       return d;
     },
     /* texto da esquerda: o que está sob o cursor, em formato de caminho

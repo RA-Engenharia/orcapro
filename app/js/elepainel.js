@@ -15,7 +15,7 @@
  *   Formato v1: "1" + base32( tamanho(2) + LZSS com dicionário + CRC-32(4) ). O dicionário é PARTE DO FORMATO:
  *   mudar uma letra dele quebra os QR já impressos — formato novo = versão "2", e o leitor da "1" continua.
  *
- * NBR 5410:2004 (cópia de consulta não licenciada, sem a Errata 1/2008): 6.1.5.4 (identificar o circuito de cada
+ * NBR 5410:2004 (cópia de consulta não licenciada, versão corrigida de 2008): 6.1.5.4 (identificar o circuito de cada
  * dispositivo de proteção), 6.5.4.9 (correspondência componente × circuito, legível e indelével) e 6.5.4.10
  * (a advertência dos quadros residenciais, texto abaixo).
  * ===================================================================== */

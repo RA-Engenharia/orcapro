@@ -360,6 +360,9 @@
 
     /* o desenho de uma vista 2D, pronto para o viewport (cache da sessão; "Atualizar" refaz) */
     desenho: function (vistaId, refazer, escala, semInst, conv) {
+      /* ⚠ O DESTAQUE DA TELA NÃO VAI À FOLHA (29/12/2026, BimModeloVista.realceNaTela): a caixa "Destacar" da Coordenação é jeito de enxergar */
+      var M6r = global.BimModeloVista, eu = this, args = arguments;
+      if (M6r && M6r.semRealce && !M6r._semRealce) return M6r.semRealce(function () { return eu.desenho.apply(eu, args); });
       if (/^d3:/.test(String(vistaId))) return this._desenho3d(vistaId);
       /* ⚠ O DESENHO É DA OBRA (revisão da Prancha Viva, 23/10/2026): o id da vista ("d2p-pav0", "d2c-…") se repete em toda
          obra, e o cache era só por id — abrir a obra A, trocar para a B e a folha da B mostrava a planta da A; o pacote do
@@ -377,7 +380,7 @@
       var M6t = b2._p6 ? b2._p6() : null, temp = !!(M6t && M6t.temporarioAtivo && M6t.temporarioAtivo());   /* R2-6: com Isolar/Ocultar/Revelar ligado a vista da tela está classificada com o meio-tom (|ctx): a folha extrai de novo, SEM o estado temporário */
       /* CONSTRUIR E DEMOLIR: a cópia na convenção é cortada de novo, com todas as fases na cena e sem o filtro de fase da vista (o desenho da tela não serve) */
       var extConv = function () { if (!M6t) return b2._extrair(d); M6t._convForcada = true; try { return M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d); } finally { M6t._convForcada = false; } };
-      var c = b2._cache[vistaId], bruto = tagCV ? extConv() : (c && c.dados && !refazer && !temp && !c.dados._temp && !c.sujo && !c._pend && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));   /* C3: a vista da tela ainda desenhando no Worker não vai à folha (extrai completa, síncrona) */
+      var c = b2._cache[vistaId], bruto = tagCV ? extConv() : (c && c.dados && !refazer && !temp && !(M6t && M6t.realceNaTela && M6t.realceNaTela(vistaId, true)) /* a tela está com destaque: a folha extrai a dela */ && !c.dados._temp && !c.sujo && !c._pend && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));   /* C3: a vista da tela ainda desenhando no Worker não vai à folha (extrai completa, síncrona) */
       if (!bruto || !bruto.ok) return null;
       var an = b2._anotar(d, bruto, true); an.linhasIfc = bruto.linhasIfc || [];   /* true: folha — a elétrica só sai da folha Hidráulica com a disciplina ESCOLHIDA (OCULTA_EM, js/bimfoco.js) */
       /* a folha só vale a disciplina ESCOLHIDA da vista: o traço de instalação em meio-tom que a tela marcou por seguir a fita sai (Coordenação/fita = folha de sempre) */

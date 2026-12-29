@@ -124,6 +124,8 @@
       fita(G.cobre, cam, x0, w, e, nv < 2 ? 0.45 : 0);
     }
     var ref = Math.round(P.ref || 0);
+    /* dentro do quadro (rot = 1) a capa cinza some no meio dos disjuntores da mesma cor: o que é vai escrito nela (29/12/2026) */
+    if (nv === 0 && Math.round(P.rot || 0) === 1) { var rt = L > 95 ? "BARRAMENTO DE FASE" : "FASE", hr = Math.min(6, (L - 8) / DI().larguraTexto(rt, 1, 0.3)); DI().texto(G.preto, rt, 0, hc / 2, hr, function (x, y) { return [x, y, zf + 0.3]; }, { alinha: "centro", peso: 0.17, esp: 0.3 }); }
     if (nv === 0 && ref > 0) {
       var D = DI(), vezes = Math.max(1, Math.min(4, Math.round(L / 70))), passoT = L / vezes, poe = function (x, y) { return [x, y, zf + 0.05]; }, l1 = D.larguraTexto("STECK", 5.2, 0.24);
       for (i = 0; i < vezes; i++) { var tx = -L / 2 + passoT * i + 9; D.texto(G.preto, "STECK", tx, 7.2, 5.2, poe, { peso: 0.24, esp: 0.24 }); D.texto(G.preto, "80A " + n + "P", tx + l1 + 3, 8.9, 2, poe, { peso: 0.15 }); D.texto(G.preto, "S" + f + "F" + ref + "B", tx + l1 + 3, 5.6, 2, poe, { peso: 0.15 }); }

@@ -43,7 +43,7 @@
       var o = x.o, id = o.id != null ? String(o.id) : null;
       if (o.op === "acessorio" && o.novoId != null) dono[String(o.novoId)] = String(o.trecho);
       if (!x.mao) {
-        if (id == null) return;
+        if (id == null || o.mist != null || o.mistDe != null) return;   /* o misturador (js/hidmistura.js) só apara o tubo: quem ajustou o ramal à mão continua com a trava dele */
         if (o.op === "apagar") { delete st[id]; delete livres[id]; return; }
         var m = marcaDe(o); if (m && (o.op === "trecho" || o.op === "peca")) { gerada[id] = m; delete st[id]; delete livres[id]; }
         return;

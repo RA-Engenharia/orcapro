@@ -868,6 +868,8 @@
       if (k.opcional === true) o.opcional = true;
       if (k.bidirecional === true || k.bidirecional === false) o.bidirecional = k.bidirecional;
       if (k.rosca) o.rosca = txt(k.rosca);
+      if (k.roscaFemea === true) o.roscaFemea = true;   /* 29/12/2026 (js/hidmistfam.js): boca de rosca FÊMEA — o tubo chega com a peça macho */
+      if (k.solda) o.solda = txt(k.solda);              /* boca que solda direto num material (corpo PPR) */
       if (k.cabe != null) { o.cabe = k.cabe ? 1 : 0; o.pecaCabe = k.pecaCabe === 0 ? 0 : 1; }   /* a bolsa da boca cabe no corpo (js/hidfamilias.js ligarBocas); pecaCabe: todas as bocas da peça cabem */
       if (k.dir && typeof k.dir === "object") { var dx0 = num(k.dir.x, 0), dy0 = num(k.dir.y, 0), dz0 = num(k.dir.z, 0); o.dirTubo = { x: r4(dx0 * c + dz0 * s), y: r4(dy0), z: r4(-dx0 * s + dz0 * c) }; }
       o.rotY = rot;
@@ -1498,6 +1500,8 @@
     var T = roscaPontoTabela(), sem = T && T.semPontoDeRosca ? arr(T.semPontoDeRosca.familias) : [];
     if (sem.indexOf(fi.famId) >= 0) return null;                                    /* válvula de descarga, mictório…: a rosca é do acessório */
     if (RESERV_FAM.test(fi.famId)) return null;                                     /* reservatório: adaptador com flange (D3) */
+    /* corpo que SOLDA direto no tubo (misturador baseTec PPR, js/hidmistfam.js): não há rosca nem peça de ligação; tubo de outro material não solda nele e isso é dito */
+    if (con.solda) return con.solda === mat ? null : { semTransicao: true, material: mat, dn: txt(Math.round(num(ramo.dn, 0))), avisos: [(/misturador/.test(fi.famId) ? "o corpo do misturador " : "a ponta de " + ((Fa && Fa.nome) || "aparelho") + " ") + fi.id + " é de " + ((MATERIAIS[con.solda] || {}).nome || con.solda) + (con.solda === "ppr" ? " (solda por termofusão)" : " (junta soldável)") + " e o tubo que chega é de " + (MATERIAIS[mat] || {}).nome + (/misturador/.test(fi.famId) ? ": troque o misturador pelo de rosca ou o material do tubo" : ": use o adaptador entre os dois materiais ou troque o material do tubo")] };
     var rosca = con.rosca ? txt(con.rosca) : null, origem = rosca ? "declarada pela família" : "", ap = null;
     if (!rosca) {
       ap = aparelhoDaFamilia(T, fi);
@@ -1513,17 +1517,19 @@
       /* A4 (frente 1c, decisão da coordenação): o ponto de utilização recebe o engate, o braço do chuveiro ou a torneira numa rosca FÊMEA. O adaptador soldável curto tem rosca MACHO
          (a SINAPI o chama "para registro"): o tubo que chega PARALELO à saída leva a LUVA SOLDÁVEL COM BUCHA DE LATÃO; o PERPENDICULAR continua o joelho com bucha. */
       o.tipo = paralelo ? "luva_bucha" : "joelho_bucha";
+      /* 29/12/2026: a boca da peça é FÊMEA (o corpo do misturador de embutir): quem entra nela é o adaptador soldável curto, de rosca macho */
+      if (con.roscaFemea) o.tipo = "adaptador";
       var pc = pecaDoCatalogo(mat, o.tipo, dn, rosca);
       if (pc) { o.chave = pc.chave; o.rosca = pc.rosca; if (!pc.exata) avisos.push("ponto de água: " + NOMES_PONTO[o.tipo].toLowerCase() + " " + dn + " × " + rosca + "\" não existe no catálogo; usada a de mesmo DN mais próxima (" + pc.chave.replace("x", " × ") + "\") — confira a rosca do metal"); }
       else { o.chave = dn + "x" + rosca; o.semFicha = true; avisos.push("ponto de água: " + NOMES_PONTO[o.tipo].toLowerCase() + " DN " + dn + " não existe no catálogo dos fabricantes — a peça fica na lista sem ficha; confira o diâmetro do tubo"); }
     } else {
-      var t0 = TIPO_TRANSICAO[mat][paralelo ? "reto" : "curva"], pc2 = pecaDoCatalogo(mat, t0, dn, rosca);
+      var t0 = TIPO_TRANSICAO[mat][paralelo || con.roscaFemea ? "reto" : "curva"], pc2 = pecaDoCatalogo(mat, t0, dn, rosca);
       if (!pc2 && t0 !== "transicao") { t0 = "transicao"; pc2 = pecaDoCatalogo(mat, t0, dn, rosca); }
       if (!pc2) return { semTransicao: true, material: mat, dn: dn, avisos: ["ponto de água em " + (MATERIAIS[mat] || {}).nome + ": peça de transição sem ficha — conferir"] };
       o.tipo = t0; o.chave = pc2.chave; o.rosca = pc2.rosca;
       if (!pc2.exata) avisos.push("ponto de água em " + (MATERIAIS[mat] || {}).nome + ": transição " + dn + " × " + rosca + "\" não existe no catálogo; usada " + pc2.chave.replace("x", " × ") + "\" — confira a rosca do metal");
     }
-    o.premissa = "rosca do ponto de água " + (ap ? "(" + ap.replace(/_/g, " ") + ") " : "") + fi.id + " (" + fi.famId + "): " + o.rosca + "\" — " + (origem || "prática RA") + (o.rosca !== rosca ? "; pedida " + rosca + "\", usada a do catálogo" : "") + (/conferir/i.test(origem) ? "" : ". Conferir com o metal escolhido");
+    o.premissa = "rosca do ponto de água " + (ap ? "(" + ap.replace(/_/g, " ") + ") " : "") + fi.id + " (" + fi.famId + "): " + o.rosca + "\" — " + (origem || "prática RA") + (o.rosca !== rosca ? "; pedida " + rosca + "\", usada a do catálogo" : "") + (con.roscaFemea ? "; boca fêmea, peça de rosca macho" : "") + (/conferir/i.test(origem) ? "" : ". Conferir com o metal escolhido");
     return o;
   }
   /* a conexão "só na contagem" que o ponto produz (mesmo formato de uma conexão da rede) */

@@ -778,7 +778,7 @@
       La.vaos.forEach(function (v) { if (v.x >= box.x0 && v.x <= box.x1 && v.z >= box.z0 && v.z <= box.z1) L2.vaos.push(v); });
       La.moveis.forEach(function (m) { if (m.x >= box.x0 && m.x <= box.x1 && m.z >= box.z0 && m.z <= box.z1) L2.moveis.push(m); });
       /* o nome do ambiente está no cabeçalho do bloco: a planta do recorte não leva o rótulo (ele caía em cima do tubo) */
-      if (fotoP) L2.paredes.concat(L2.pilares).forEach(function (w) { D.poli(w.pts.map(function (q) { return [q[0] * s + ox, q[1] * s + oy]; }), "HID-CONTEXTO", true); });   /* com a foto: só o contorno (o cheio escondia o tubo dentro da parede) */
+      if (fotoP) II.arqDaFoto(D, c, La, box, s, ox, oy, [], null, true);   /* com a foto: só a linha (o cheio escondia o tubo dentro da parede), com a quina fechada, o vão aberto, a porta e a janela (29/12/2026) */
       else { var fa = II.fundoArquitetura(c, { paredes: L2.paredes, pilares: L2.pilares, vaos: L2.vaos, moveis: L2.moveis, ambientes: L2.ambientes }, s, ox, oy);
       D.add(fa.svg); if (D.caixas) fa.textos.forEach(function (b) { D.caixas.push(b); }); }
     }

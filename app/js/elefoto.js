@@ -35,7 +35,8 @@
   function LU() { return dep("EleFotoLum", "./elefotolum.js"); }   /* luminárias */
   function CX() { return dep("EleFotoCaixa", "./elefotocaixa.js"); }   /* caixas de luz de embutir: 4×2, 4×4 e octogonal */
   function PL() { return dep("EleFotoPlaca", "./elefotoplaca.js"); }   /* placa avulsa com módulo cego e barramento pente */
-  function vizinhos() { return [CH(), PE(), DI(), QD(), LU(), CX(), PL()].filter(Boolean); }
+  function TF() { return dep("EleFotoTerminal", "./elefototerminal.js"); }   /* terminal, anilha, etiqueta, abraçadeira e bloco de distribuição */
+  function vizinhos() { return [CH(), PE(), DI(), QD(), LU(), CX(), PL(), TF()].filter(Boolean); }
 
   /* a peça montada deitada vira para a parede: planta (x, z) e altura y → x, −z para cima, y para fora */
   function naParede(m, yc) { var i, v; for (i = 0; i < m.v.length; i++) { v = m.v[i]; m.v[i] = [v[0], (yc || 0) - v[2], v[1], v[3] || 0]; } return m; }
@@ -241,9 +242,11 @@
     var g = geradorDe(nome), nivel = Math.max(0, Math.min(2, (o && o.nivel) || 0)), erros = [], H = F();
     if (!g) return { ok: false, erros: ["gerador de forma \"" + nome + "\" não existe"], partes: [] };
     if (!H) return { ok: false, erros: ["o núcleo da malha (js/hidpecafoto.js) não carregou"], partes: [] };
-    Object.keys(P || {}).forEach(function (k) { if (typeof P[k] !== "number" || !isFinite(P[k])) erros.push("parâmetro " + k + " não é número"); });
+    /* ⚠ só o gerador que DECLARA o parâmetro como texto (TEXTOS: circuito, fase, condutor) recebe texto; para os outros, texto é erro de fórmula */
+    var txt = vizinhos().reduce(function (a, c) { return a || (c.TEXTOS && c.TEXTOS[nome]); }, null) || {};
+    Object.keys(P || {}).forEach(function (k) { if (txt[k]) { if (typeof P[k] !== "string") erros.push("parâmetro " + k + " não é texto"); } else if (typeof P[k] !== "number" || !isFinite(P[k])) erros.push("parâmetro " + k + " não é número"); });
     if (erros.length) return { ok: false, erros: erros, partes: [] };
-    var ch = nome + "|" + nivel + "|" + Object.keys(P).sort().map(function (k) { return k + "=" + P[k]; }).join(";"); if (memo[ch]) return memo[ch];
+    var ch = nome + "|" + nivel + "|" + Object.keys(P).sort().map(function (k) { return k + "=" + JSON.stringify(P[k]); }).join(";"); if (memo[ch]) return memo[ch];
     var r, partes = [];
     try { r = g(P, nivel); } catch (e) { return { ok: false, erros: ["gerador \"" + nome + "\": " + e.message], partes: [] }; }
     r[1].forEach(function (d) {

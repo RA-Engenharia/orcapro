@@ -35,6 +35,8 @@
  *   ELE_CHUVEIRO_INDEF   aviso · X  chuveiro que não diz se é elétrico
  *   ELE_TUE_ORFA         aviso · C  ponto de uso específico do lançador sem aparelho a ≤ 1,50 m (aparelho apagado/movido)
  *   ELE_NOME             aviso · C  nome do ambiente sem tipo conhecido
+ *   ELE_CANTO_VIVO       aviso · C  eletroduto corrugado dobrado em canto de 90°, sem caixa e sem curva (js/biminst.js curvasDe) — UM achado com todos
+ *   ELE_CORTE_ESTRUTURAL erro  · C  eletroduto deitado ou inclinado dentro de parede de bloco estrutural (js/eleparede.js cortesEstruturais)
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -44,6 +46,8 @@
   function EA() { return dep("EsqAuto", "./esqauto.js"); }
   function ECi() { return dep("EleCircuitos", "./elecircuitos.js"); }
   function ETr() { return dep("EleTracado", "./eletracado.js"); }
+  function EPa() { return dep("EleParede", "./eleparede.js"); }
+  function BIn() { return dep("BimInst", "./biminst.js"); }
   function arr(a) { return Array.isArray(a) ? a : []; }
   function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
   function r4(v) { return Math.round(v * 10000) / 10000; }
@@ -351,10 +355,42 @@
         [{ id: "nota-sanca", texto: "Rode Instalações › Projeto elétrico completo: ele refaz a ligação da sala só pelo driver." }]);
     });
 
+    /* ⚠ O CANTO VIVO (29/12/2026, #244). O corrugado que sobe da laje para a parede, ou muda de direção na laje, faz uma curva; no modelo antigo (e no traçado à mão) ele vira em
+       esquina, o que ninguém executa: o conduíte estrangula e o fio não passa. O canto = onde a conta do arco (js/biminst.js curvasDe, a mesma do 3D e do orçamento) poria uma curva de
+       75° a 105° se o eletroduto a tivesse, e ele não a tem. UM achado com todos os cantos: um projeto antigo tem dezenas, e um aviso por canto escondia o resto da lista. */
+    var tEl = arr(est && est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && t.sistema === "eletrica" && t.p1 && t.p2; }), BI0 = BIn(), Rg = R.TRAJETO && R.TRAJETO.raioCurva;
+    if (BI0 && BI0.curvasDe && Rg && tEl.length) (function () {
+      var pcs = arr(est.instalacoes.pecas), tem = BI0.curvasDe(tEl, pcs), seria = BI0.curvasDe(tEl.map(function (t) { var n = {}; Object.keys(t).forEach(function (k) { n[k] = t[k]; }); n.curvaDN = Rg.valor; return n; }), pcs), vira = {}, cantos = 0;
+      Object.keys(seria).forEach(function (id) {
+        ["p1", "p2"].forEach(function (l) {
+          var c = seria[id][l], ja = tem[id] && tem[id][l]; if (!c || ja || c.del < 75 * Math.PI / 180 || c.del > 105 * Math.PI / 180) return;
+          vira[id] = 1; if (String(id) < String(c.viz)) cantos++;
+        });
+      });
+      var ids = Object.keys(vira); if (!ids.length) return;
+      p("ELE_CANTO_VIVO", "aviso", "C", cantos + (cantos > 1 ? " cantos" : " canto") + " de 90° no eletroduto corrugado, sem curva", "O corrugado não vira em esquina: ele estrangula e o fio não passa. Entre duas caixas ele faz uma curva aberta (raio de " + Rg.valor + " vezes o diâmetro, critério RA), e é por ela que o 3D, a planta e o orçamento medem.", ids.slice(0, 40),
+        [{ id: "curva", texto: "Trocar os cantos por curvas", ops: ids.map(function (id) { return { op: "instAlterar", id: id, curvaDN: Rg.valor }; }) }]);
+    })();
+    /* ⚠ O CORTE DEITADO EM PAREDE ESTRUTURAL (29/12/2026, #244). Parede de bloco estrutural só leva o eletroduto em pé, por dentro do furo do bloco: o corte deitado tira a seção que
+       carrega a casa. Vale para o que o sistema traçou (a parede virou estrutural depois) e para o feito à mão. O do sistema refaz sozinho; o feito à mão é de quem fez. */
+    var EP0 = EPa(), corE = EP0 && EP0.cortesEstruturais ? EP0.cortesEstruturais(est) : [];
+    if (corE.length) {
+      var doSist = corE.filter(function (c) { return /^elec-/.test(c.id); }), aMao = corE.filter(function (c) { return !/^elec-/.test(c.id); });
+      if (doSist.length) (function () {
+        var Ci = ECi(), r = null; try { r = Ci && Ci.lancar ? Ci.lancar({ estado: est, avaliarFam: aval, criterios: o.criterios, loteId: "corr" }) : null; } catch (e) { r = null; }
+        acusa(doSist, r && r.ok && arr(r.ops).length ? { id: "relancar", texto: "Refazer esses eletrodutos em pé, pelo teto (o que atende fica)", ops: r.ops } : { id: "nota-corte", texto: "Rode Instalações › Projeto elétrico completo: ele refaz esses eletrodutos em pé." });
+      })();
+      if (aMao.length) acusa(aMao, { id: "nota-corte-mao", texto: "Este eletroduto foi feito à mão. Passe-o pelo teto ou pelo piso e desça em pé no furo do bloco, ou confirme com quem calculou a estrutura." });
+    }
+    function acusa(Lc, sol) {
+      var ps = Lc.map(function (c) { return c.parede; }).filter(function (w, i, Lx) { return Lx.indexOf(w) === i; }), m = Lc.reduce(function (s, c) { return s + c.m; }, 0);
+      p("ELE_CORTE_ESTRUTURAL", "erro", "C", f2(m) + " m de eletroduto deitado em parede de bloco estrutural (" + ps.join(", ") + ")", "Parede estrutural não leva corte na horizontal nem inclinado: o bloco cortado deixa de carregar. O eletroduto passa em pé, pelo furo do bloco.", Lc.map(function (c) { return c.id; }).concat(ps), [sol]);
+    }
+
     /* solução que o lançador não conseguiu montar (sem posição livre): não promete "Lançar…" sem botão — diz o que fazer à mão */
     probs.forEach(function (q) { q.solucoes.forEach(function (s) { if (s.ops && !s.ops.length) { delete s.ops; s.id = "nota-" + s.id; s.texto = "Sem posição livre automática para isso: lance à mão (Instalações › Tomada e interruptor) e rode o auditor de novo."; } }); });
     var porCod = {}; probs.forEach(function (q) { porCod[q.codigo] = (porCod[q.codigo] || 0) + 1; });
-    return { problemas: probs, porCodigo: porCod, criterios: C, aviso: "NBR 5410:2004 conferida no item (edição original, sem a Errata 1/2008). Circuitos, quadro e condutor: Instalações › Auditar circuitos.", norma: R.NORMA,
+    return { problemas: probs, porCodigo: porCod, criterios: C, aviso: "NBR 5410:2004 conferida no item (versão corrigida de 2008). Circuitos, quadro e condutor: Instalações › Auditar circuitos.", norma: R.NORMA,
       ambientes: L.ambientes.map(function (a) { return { id: a.id, nome: a.nome, grupo: a.cls.grupo, area: a.area, perimetro: a.perimetro }; }) };
   }
 

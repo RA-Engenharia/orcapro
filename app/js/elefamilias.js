@@ -705,6 +705,9 @@
     return { titulo: "DIAGRAMA DO QUADRO" + g + (pj.dps && num(pj.dps.quantidade, 0) > 0 ? " - DPS " + Math.round(pj.dps.quantidade) : ""), linhas: linhas };
   }
 
+  /* fases do barramento: as do disjuntor geral */
+  function fasesDe(projeto) { var pj = lerProjeto(projeto), g = pj && pj.geral; return Math.max(1, Math.min(3, Math.round(num(g && g.polos, 1)))); }
+
   /* os tipos do quadro: PVC de embutir com a forma do produto (12, 24 e 36: Wavin, porta branca em faixa; 6 e 18: WEG, porta fumê que abre para cima) e o metálico, sem ficha
      (medidas usuais do 12 DIN; os outros derivados dele) */
   var MODELO = { 6: "janela", 18: "janela" }, FRENTE_PASSA = 0.024;   /* quanto a frente Wavin passa da caixa de cada lado: lido no desenho em escala (p. 6), a ficha não cota */
@@ -731,6 +734,21 @@
     return tipo((metal ? (embutir ? "aco-e-" : "aco-s-") : "pvc-") + n, metal ? (embutir ? "Metálico de embutir, " : "Metálico de sobrepor, ") + n + " módulos DIN (chapa pintada, com porta)" : "PVC de embutir, " + n + " módulos DIN (porta " + vals.Porta + ")", vals, ids);
   }
   var tiposQ = []; PADROES.forEach(function (n) { tiposQ.push(tipoQuadro(n, false)); }); PADROES.forEach(function (n) { tiposQ.push(tipoQuadro(n, true)); }); PADROES.forEach(function (n) { tiposQ.push(tipoQuadro(n, true, true)); });
+  /* os dados do quadro para a geometria e para a folha: uma leitura só dos parâmetros da família */
+  function montagemDe(v) { return montarQuadro(v.Projeto_eletrico, { capacidade: Math.max(1, Math.round(num(v.Disjuntores, 12))), fileiras: Math.max(1, Math.round(num(v.Fileiras, 1))), capFileira: Math.max(1, Math.round(num(v.Modulos_fileira, 12))), disjuntores: Math.round(num(v.Disjuntores, 12)) }); }
+  function dadosQuadro(v, mont) {
+    var metal = txt(v.Material_quadro) === "aco" || num(v.Aba, 0) <= 0.001 && /sobrepor/.test(txt(v.Instalacao));
+    /* projeto salvo antes de 28/12/2026 não tem Modelo nem Moldura: valem os do produto de mesmo material e capacidade */
+    var md = txt(v.Modelo).toLowerCase(), nd = Math.round(num(v.Disjuntores, 12)), modelo = metal || /^chapa/.test(md) ? 2 : /^janela/.test(md) || !md && MODELO[nd] ? 1 : 0;
+    var emb = txt(v.Instalacao) === "embutir", L = Math.max(0.12, num(v.Largura, 0.381)), A = Math.max(0.12, num(v.Altura, 0.199));
+    var sob = !emb && modelo === 2 ? 0 : num(v.Moldura, -1) >= 0 ? v.Moldura : modelo === 2 ? num(v.Aba, 0.022) : modelo === 1 ? 0.006 : FRENTE_PASSA, cb = CAT_BARRA[nd <= 8 ? 8 : nd <= 12 ? 12 : nd <= 24 ? 24 : 36];
+    return { modelo: modelo, L: L, A: A, D: Math.max(0.06, num(v.Profundidade, 0.1)), df: modelo === 1 ? Math.max(0.03, num(v.Aba, 0.034)) : num(v.Aba, 0.022), sob: Math.min(sob, L * 0.15, A * 0.15),
+      t: Math.min(0.006, Math.max(0.0008, num(v.Parede, 0.0025))), yc: num(v.Altura_montagem, 1.5), rows: Math.max(1, Math.round(num(v.Fileiras, 1))), capRow: Math.max(1, Math.round(num(v.Modulos_fileira, 12))),
+      itens: mont.itens, projeto: v.Projeto_eletrico, anilha: /^c[oó]d/i.test(txt(v.Anilhas)) ? "cores" : "amarela", diagrama: diagramaDe(v.Projeto_eletrico, mont), portaAberta: sim(v, "Porta_aberta"), fume: modelo !== 2 && /^fum/i.test(txt(v.Porta)), frente: v.Frente === undefined || sim(v, "Frente"),
+      barraN: num(v.Barra_N, 0.077), barraT: num(v.Barra_T, 0.077), secao: { B: cotaM(cb, "altura_barra_mm"), C: cotaM(cb, "espessura_barra_mm"), D: cotaM(cb, "furo_grande_mm"), E: cotaM(cb, "furo_pequeno_mm") }, manipulo: txt(v.Manipulo) === "preto" ? "preto" : "vermelho",
+      pente: v.Frente !== undefined && !sim(v, "Frente") && sim(v, "Porta_aberta") && mont.temProjeto ? fasesDe(v.Projeto_eletrico) : 0 };   /* ⚠ só em "ver por dentro" (as duas coisas juntas): com a porta fechada o quadro sem a frente mostra só as peças */
+  }
+  function ligacoesDoQuadro(v, mont) { return G && G.ligacoes ? G.ligacoes(dadosQuadro(v, mont || montagemDe(v))) : null; }
   var famQuadro = def({
     id: "ele-quadro", nome: "Quadro de distribuição (montado pelo projeto)", categoria: "equipamento_eletrico", mep: "quadro", ids: ["quadro_pvc_embutir_12din", "quadro_metal_sobrepor_12din"],
     conectores: [con("el", "Eletroduto (entrada, por cima)", "0", "Altura_montagem + Altura/2", "Profundidade/2", { x: 0, y: 1, z: 0 })],
@@ -754,25 +772,18 @@
       Pf("Material", "material", "plástico branco", "Materiais", "PVC antichama branco; metálico: chapa pintada"),
       Pf("Porta", "texto", "branca", "Materiais", "Porta de PVC: branca ou fumê (a linha Wavin só tem a branca; a WEG tem as duas). A de chapa é sempre fechada"),
       Pf("Manipulo", "texto", "vermelho", "Materiais", "Cor das alavancas dos disjuntores e DR: vermelho (o produto da ficha) ou preto"),
+      Pf("Anilhas", "texto", "amarela", "Materiais", "Anilha com o número do circuito em cada fio: amarela (número preto) ou código de cores (cada algarismo numa cor)", "instancia"),
       Pf("Altura_montagem", "comprimento", 1.50, "Restrições", "Do piso ao centro do quadro", "instancia"),
       Pf("Entrada_DN", "inteiro", 25, "Elétrica", "DN do eletroduto de entrada (informativo: o conector usa este DN)", "instancia"),
-      Pf("Porta_aberta", "simnao", false, "Abertura", "Porta aberta (para ver os dispositivos) ou fechada. Só muda o desenho: a caixa envolvente é a do quadro fechado.", "instancia"),
+      Pf("Porta_aberta", "simnao", false, "Abertura", "Porta aberta (para ver os dispositivos) ou fechada, como o projeto abre. No 3D a porta também abre no duplo clique, sem mudar este parâmetro. A caixa envolvente é a do quadro fechado.", "instancia"),
       Pf("Frente", "simnao", true, "Abertura", "Espelho e porta no lugar. Desligado mostra o quadro por dentro: a caixa, o trilho, os dispositivos inteiros e as barras. Só muda o desenho", "instancia"),
       Pf("Projeto_eletrico", "texto", "", "Elétrica", "O projeto elétrico gravado pelo \"Circuitos e quadro\" (JSON); desenha os dispositivos na ordem da fileira. Vazio = só a quantidade de disjuntores.", "instancia")
     ].concat(paramsPropQuadro("Peso do quadro vazio com o kit de barramento (kg), sem os disjuntores; 0 = a ficha lida não traz, e a soma de peso acusa a falta"), paramFonte()),
     tipos: tiposQ,
     gerar: function (c, v) {
-      var mont = montarQuadro(v.Projeto_eletrico, { capacidade: Math.max(1, Math.round(num(v.Disjuntores, 12))), fileiras: Math.max(1, Math.round(num(v.Fileiras, 1))), capFileira: Math.max(1, Math.round(num(v.Modulos_fileira, 12))), disjuntores: Math.round(num(v.Disjuntores, 12)) });
+      var mont = montagemDe(v);
       mont.avisos.forEach(function (a) { (c.avisos = c.avisos || []).push(a); });
-      var metal = txt(v.Material_quadro) === "aco" || num(v.Aba, 0) <= 0.001 && /sobrepor/.test(txt(v.Instalacao));
-      /* projeto salvo antes de 28/12/2026 não tem Modelo nem Moldura: valem os do produto de mesmo material e capacidade */
-      var md = txt(v.Modelo).toLowerCase(), nd = Math.round(num(v.Disjuntores, 12)), modelo = metal || /^chapa/.test(md) ? 2 : /^janela/.test(md) || !md && MODELO[nd] ? 1 : 0;
-      var emb = txt(v.Instalacao) === "embutir", L = Math.max(0.12, num(v.Largura, 0.381)), A = Math.max(0.12, num(v.Altura, 0.199));
-      var sob = !emb && modelo === 2 ? 0 : num(v.Moldura, -1) >= 0 ? v.Moldura : modelo === 2 ? num(v.Aba, 0.022) : modelo === 1 ? 0.006 : FRENTE_PASSA, cb = CAT_BARRA[nd <= 8 ? 8 : nd <= 12 ? 12 : nd <= 24 ? 24 : 36];
-      G.quadro(c, { modelo: modelo, L: L, A: A, D: Math.max(0.06, num(v.Profundidade, 0.1)), df: modelo === 1 ? Math.max(0.03, num(v.Aba, 0.034)) : num(v.Aba, 0.022), sob: Math.min(sob, L * 0.15, A * 0.15),
-        t: Math.min(0.006, Math.max(0.0008, num(v.Parede, 0.0025))), yc: num(v.Altura_montagem, 1.5), rows: Math.max(1, Math.round(num(v.Fileiras, 1))), capRow: Math.max(1, Math.round(num(v.Modulos_fileira, 12))),
-        itens: mont.itens, diagrama: sim(v, "Porta_aberta") ? diagramaDe(v.Projeto_eletrico, mont) : null, portaAberta: sim(v, "Porta_aberta"), fume: modelo !== 2 && /^fum/i.test(txt(v.Porta)), frente: v.Frente === undefined || sim(v, "Frente"),
-        barraN: num(v.Barra_N, 0.077), barraT: num(v.Barra_T, 0.077), secao: { B: cotaM(cb, "altura_barra_mm"), C: cotaM(cb, "espessura_barra_mm"), D: cotaM(cb, "furo_grande_mm"), E: cotaM(cb, "furo_pequeno_mm") }, manipulo: txt(v.Manipulo) === "preto" ? "preto" : "vermelho" });
+      G.quadro(c, dadosQuadro(v, mont));
     }
   });
 
@@ -839,7 +850,8 @@
   var COR_MINI = { "pvc amarelo caixa": "#ded028", "pvc preto da caixa": "#2c2b31", "pvc laranja reforçado": "#e8731a", "aço galvanizado estampado": "#b9bec4", "plástico branco": "#f3f3f0", "chapa pintada": "#dadada", "acrílico": "#e4eef2", "acrílico translúcido": "#e4eef2", "plástico cinza din": "#d8d8d8",
     "plástico cinza quente din": "#d5d0cd", "plástico branco din": "#ebecee", "plástico vermelho din": "#f0434c", "visor cinza din": "#9c9c9c", "plástico verde da caixa": "#0d4a22",   /* os tons da face iluminada da foto (js/elefotodin.js TOM) */
     "manípulo preto": "#141414", "manípulo vermelho": "#c82f34", "cobre": "#b87333", "cobre do pente": "#e8a887", "latão borne": "#d6b044", "isolação azul": "#1f5fb4", "isolação verde-amarela": "#4fa02a", "isolação preta": "#1c1c1e", "isolação vermelha": "#c0282d",
-    "isolação branca": "#eeeeea", "isolação cinza": "#8a8d90", "policarbonato fumê": "#4a545c", "policarbonato fumê escuro": "#3a3a3c", "botão de teste amarelo": "#f2c400", "indicador dps verde": "#73b588",
+    "isolação verde": "#2e9e3e", "anilha amarela": "#f0c419", "anilha preta": "#222224", "anilha marrom": "#7a4a24", "anilha vermelha": "#c62828", "anilha laranja": "#ec7a1c", "anilha verde": "#2e8b3a", "anilha azul": "#2458b8", "anilha violeta": "#7a3fa0", "anilha cinza": "#9a9da1", "anilha branca": "#f2f2ee",
+    "terminal branco": "#f1f1ed", "terminal cinza": "#8b9095", "terminal vermelho": "#d0312d", "terminal preto": "#232326", "terminal azul": "#2f6fd0", "terminal amarelo": "#f2cf2a", "isolação branca": "#eeeeea", "isolação cinza": "#8a8d90", "policarbonato fumê": "#4a545c", "policarbonato fumê escuro": "#3a3a3c", "botão de teste amarelo": "#f2c400", "indicador dps verde": "#73b588",
     "alumínio natural da peça": "#b9bdc1", "aço pintado branco": "#f2f2f0", "difusor leitoso": "#fafaf8", "acrílico leitoso cinza": "#c9cdcb", "alumínio facetado do refletor": "#e2e4e6", "acrílico amarelo do led": "#f0eba5", "acrílico amarelo vivo do led": "#f3e23a", "acrílico creme do led": "#e4e1bc", "plástico laranja da presilha": "#da8f54", "plástico metalizado do farol": "#d3d6d9",
     "plástico branco azulado": "#ebf0f5", "plástico cinza da marca": "#8d8f92", "alumínio pintado preto": "#2a2929", "vidro fosco da arandela": "#e6eaec", "lente cristal": "#eef4f8" };
   if (FM && FM.CORES) Object.keys(COR_MINI).forEach(function (k) { FM.CORES[k] = COR_MINI[k]; });
@@ -848,7 +860,7 @@
   var EleFamilias = {
     ids: function () { return LISTA_ID.slice(); },
     obter: function (id) { return FM.obter(id); },
-    montarQuadro: montarQuadro, octogonal3: octogonal3, sinapi: sinapi, lerProjeto: lerProjeto,
+    montarQuadro: montarQuadro, ligacoesDoQuadro: ligacoesDoQuadro, octogonal3: octogonal3, sinapi: sinapi, lerProjeto: lerProjeto,
     MATERIAIS_COR: COR_MINI, PADROES_QUADRO: PADROES.slice(), CAP_PADRAO: copia(CAP_PADRAO),
     /* aplica o Material_caixa a uma instância: o tipo pvc/metal já traz as cotas */
     tiposDe: function (id) { var f = FM.obter(id); return f ? f.tipos : []; }

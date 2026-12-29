@@ -7,7 +7,7 @@
  * com o que ficou PENDENTE. O botão "PDF" do memorial abre a impressão do navegador ("Salvar como PDF"): o app não tem gerador de PDF a
  * partir de HTML, e fingir um seria pior. A nova versão do pacote sobe a revisão (R00 → R01) por obra, no navegador.
  * TRAVA POR LICENÇA NA FUNÇÃO (como os Circuitos e quadro): a disciplina elétrica trancada não gera.
- * NBR 5410:2004 lida numa cópia NÃO licenciada à RA, sem a Errata 1/2008: a tela diz isso.
+ * NBR 5410:2004 lida numa cópia NÃO licenciada à RA, versão corrigida de 2008: a tela diz a edição.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -103,7 +103,7 @@
     var linhas = [["memorial", "Memorial descritivo e de cálculo (14 seções, com as contas)"], ["planilha", "Planilhas (.xlsx): quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais, pendências"], ["orcamento", "Orçamento detalhado da elétrica (.xlsx, base SINAPI do estado)"], ["pranchas", "Pranchas (PDF e DXF): quadro de cargas, unifilar e planta de pontos e eletrodutos"]];
     return '<div data-ele-docs="tela" style="font-size:13px">' +
       (m.erro ? '<p class="muted" data-ele-docs="sem-analise" style="color:#a3352b">' + esc(m.erro) + "</p>" : (m.A.projetoGravado ? "" : '<p class="muted" data-ele-docs="sem-projeto" style="color:#9a5b12">O projeto dos circuitos ainda não está gravado no quadro: rode <b>Circuitos e quadro</b> antes — sem isso as pranchas não saem (memorial e planilha saem).</p>')) +
-      '<p style="margin:0 0 8px;padding:6px 8px;border-radius:6px;background:rgba(30,90,122,.10);font-size:12px"><b>NBR 5410:2004</b>, edição original <b>sem a Errata 1/2008</b>: o pacote sai com essa indicação e a lista do que ficou pendente (vermelho = sem fonte lida ou a decidir pelo RT).</p>' +
+      '<p style="margin:0 0 8px;padding:6px 8px;border-radius:6px;background:rgba(30,90,122,.10);font-size:12px"><b>NBR 5410:2004</b>, versão corrigida de 2008: o pacote sai com a edição da norma e a lista do que ficou pendente (vermelho = sem fonte lida ou a decidir pelo RT).</p>' +
       '<fieldset style="border:1px solid rgba(127,127,127,.3);border-radius:8px;padding:6px 10px;margin:0 0 8px"><legend>Documentos</legend>' +
       linhas.map(function (l) { return '<label style="display:block"><input type="checkbox" data-ele-docs-doc="' + l[0] + '" checked> ' + esc(l[1]) + "</label>"; }).join("") + "</fieldset>" +
       '<fieldset style="border:1px solid rgba(127,127,127,.3);border-radius:8px;padding:6px 10px;margin:0 0 8px"><legend>Formatos</legend><label><input type="checkbox" data-ele-docs-fmt="word" checked> Word (.docx)</label> &nbsp; <label><input type="checkbox" data-ele-docs-fmt="html" checked> HTML</label> &nbsp; <label><input type="checkbox" data-ele-docs-fmt="dxf" checked> DXF das pranchas</label></fieldset>' +
@@ -191,7 +191,7 @@
     var R = global.BimRibbon;
     if (!R || !reg || !global.EleDocumentos) return false;
     R.acrescentar("instalacoes", "Instalações", "Circuitos e quadro", [
-      { id: "ele-docs", rotulo: "Gerar documentos\nelétricos", icone: "mais", grande: true, dica: "Num clique: memorial descritivo e de cálculo (14 seções, com as contas passo a passo), planilhas .xlsx (quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais com SINAPI, pendências), pranchas em PDF e DXF e o LEIA-ME com o que ficou pendente. NBR 5410:2004 sem a Errata 1/2008: o pacote sai com essa indicação." }
+      { id: "ele-docs", rotulo: "Gerar documentos\nelétricos", icone: "mais", grande: true, dica: "Num clique: memorial descritivo e de cálculo (14 seções, com as contas passo a passo), planilhas .xlsx (quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais com SINAPI, pendências), pranchas em PDF e DXF e o LEIA-ME com o que ficou pendente. NBR 5410:2004, versão corrigida de 2008." }
     ]);
     reg["ele-docs"] = function () { abrir(); return true; };
     return true;

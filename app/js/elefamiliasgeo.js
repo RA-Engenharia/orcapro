@@ -201,34 +201,67 @@
   /* ============================================================ QUADRO DE DISTRIBUIÇÃO MONTADO
    * p: { modelo (0 porta em faixa | 1 porta basculante | 2 chapa), L, A (externos, com a moldura), D, df (espessura da frente), sob (quanto a frente passa da caixa),
    *      t, yc, rows, capRow, itens (de EleFamilias.montarQuadro), portaAberta, fume (porta fumê), frente (false = sem espelho e sem porta), manipulo,
-   *      barraN, barraT (comprimentos), secao { B, C, D, E } da barra, diagrama (de EleFamilias, só com a porta aberta) }
+   *      barraN, barraT (comprimentos), secao { B, C, D, E } da barra, diagrama (de EleFamilias), pente (nº de fases do barramento pente, 0 = não desenha) }
    * A caixa, a frente e a porta são as do produto (js/elefotoquadro.js); aqui entram o trilho, os dispositivos na ordem de `itens`, a etiqueta de cada um e as barras.
    * ⚠ As posições (fileiras, fundo do dispositivo, barras) vêm de EleFotoQuadro.lugares: conta repetida aqui já deixou o disjuntor fora da janela do espelho. */
-  var P17 = 0.0177;   /* passo do módulo */
+  var P17 = 0.0177, PENTE_Z = 0.022;   /* passo do módulo; do fundo do disjuntor ao fundo do pente: o dente entra no borne, que fica atrás da face do dispositivo */
+  function medidas(p, parte, ab) { return { mod: p.modelo, W: p.L, H: p.A, D: p.D, df: p.df, sob: p.sob, t: p.t, rows: p.rows, cap: p.capRow, parte: parte, frente: p.frente === false ? 0 : 1, fume: parte && p.fume ? 1 : 0, ab: ab ? 1 : 0 }; }
+  /* as ligações deste quadro (js/elequadrofios.js), sem a malha: { q (lugares), b (as barras), r } — o 3D e as chamadas da folha leem daqui */
+  function ligacoes(p) {
+    var Q = dep("EleFotoQuadro", "./elefotoquadro.js"), X = dep("EleQuadroFios", "./elequadrofios.js"), q, LN = num(p.barraN, 0.077) * 1000, LT = num(p.barraT, 0.077) * 1000, b; if (!Q || !X) return null;
+    q = Q.lugares(medidas(p, 0, false)); b = Q.barras(q, LN);
+    return { q: q, b: b, r: X.calcular(q, arr(p.itens).filter(function (it) { return q.y[it.fileira] != null; }), p.projeto, { N: LN, T: LT, vert: b.vert, x: b.x, y: b.y, z: b.z }) };
+  }
   function quadro(c, p) {
     var Q = dep("EleFotoQuadro", "./elefotoquadro.js"), aberta = !!p.portaAberta, sem = p.frente === false, sc = p.secao || {}; if (!Q) throw new Error("a malha do quadro (js/elefotoquadro.js) não carregou");
-    function med(parte, ab) { return { mod: p.modelo, W: p.L, H: p.A, D: p.D, df: p.df, sob: p.sob, t: p.t, rows: p.rows, cap: p.capRow, parte: parte, frente: sem ? 0 : 1, fume: parte && p.fume ? 1 : 0, ab: ab ? 1 : 0 }; }
+    function med(parte, ab) { return medidas(p, parte, ab); }
     var P = med(0, false), q = Q.lugares(P); if (q.aperto) (c.avisos = c.avisos || []).push("A altura de " + Math.round(q.H) + " mm não comporta " + q.rows + " fileiras de dispositivos: aumente a altura do quadro ou diminua as fileiras.");
-    var visto = aberta || sem || !!p.fume;   /* atrás da porta que não deixa ver, os dispositivos vão no detalhe de longe */
+    var visto = aberta || sem || !!p.fume;   /* atrás da porta que não deixa ver, de longe os dispositivos não se desenham */
     function chapado(g, L) { L.forEach(function (m) { g._add(m.material, m.v, m.f, { aberta: true, volume: 0, lod: [{ v: m.v, f: m.f }, { v: [], f: [] }] }); }); }   /* letra: some de longe */
     c.grupo(0, p.yc, 0, 0, function (g) {
       malhaFoto(g, "ele_quadro", P, 0);
-      if (!sem || p.modelo === 2) malhaFoto(g, "ele_quadro", med(1, aberta), 0);
+      if (!sem || p.modelo === 2) (p.modelo === 2 ? [0] : q.y).forEach(function (y, k) { portaMovel(g, y, k); });
       q.y.forEach(function (y) { g.grupo(0, y * MM, (q.zd - 2) * MM, 0, function (gt) { trilho(gt, { L: 2 * (q.ct + 7) * MM, esp: 0.001, w: 0.035, h: 0.0075, fendas: sem }); }); });   /* as abas ficam 5,5 mm à frente do fundo do dispositivo (ficha) */
       var itens = arr(p.itens).filter(function (it) { return q.y[it.fileira] != null; });
       itens.forEach(function (it) {
         g.grupo((-q.cap / 2 + it.coluna + it.modulos / 2) * P17, q.y[it.fileira] * MM, q.zd * MM, 0, function (gd) {
           var d = it.dim;   /* a mesma peça da biblioteca. No quadro pronto os dispositivos estão ligados */
           dispDin(gd, { W: it.In > 63 && d.W ? d.W : it.modulos * P17, Ht: d.Ht, Dc: d.Dc, Dt: d.Dt, Hf: d.Hf, polos: it.polos, tipo: it.tipo === "reserva" ? "cega" : it.tipo === "dps" || it.tipo === "dr" ? it.tipo : "disj",
-            In: it.In, curva: d.curva, kA: d.kA, sens: d.sens, imax: it.In, inom: d.inom, uc: d.uc, up: d.up, mp: p.manipulo, ligado: true, nivel: visto ? 1 : 2, escondida: !visto });
+            In: it.In, curva: d.curva, kA: d.kA, sens: d.sens, imax: it.In, inom: d.inom, uc: d.uc, up: d.up, mp: p.manipulo, ligado: true, nivel: 1, escondida: !visto });
         });
       });
       if (visto && !sem) chapado(g, Q.etiquetas(P, itens));
       [["azul", -1, num(p.barraN, 0.077)], ["verde", 1, num(p.barraT, 0.077)]].forEach(function (b) {
         var at = Q.barras(q, b[2] * 1000); g.grupo(b[1] * at.x * MM, at.y * MM, at.z * MM, 0, function (gb) { barraNT(gb, { L: b[2], B: sc.B, C: sc.C, D: sc.D, E: sc.E, cor: b[0], vert: at.vert, nivel: sem ? 0 : 2, escondida: !sem }); });
       });
-      if (aberta && !sem && p.diagrama) chapado(g, Q.diagrama(med(1, true), p.diagrama));   /* só com a porta aberta: fechada ninguém vê e a peça fica leve */
+      if (num(p.pente, 0) > 0) fiacao(g, itens);
     });
+    c.estado = aberta ? 1 : 0;   /* o estado SALVO da porta: o 3D parte dele (js/familiasmob.js completar) */
+    /* A PORTA QUE ABRE NO 3D (29/12/2026, pedido 251 do Rogério: "quando a gente clicar ele vai abrir a tampa e vai ter aquele diagrama lá dentro"): cada porta é uma parte
+       móvel (js/partesmoveis.js), com o diagrama dos circuitos colado por dentro. As do mesmo quadro abrem juntas. */
+    function portaMovel(g, y, k) {
+      var d = Q.dobradica(q), s = Math.sin(d.ang), co = Math.cos(d.ang), id = "porta" + (k ? k + 1 : ""), P1 = med(1, aberta), dg = p.diagrama && (!sem || aberta) ? Q.diagrama(P1, p.diagrama, k) : [];
+      P1.fil = k;
+      var mv = { nome: "Porta do quadro", tipo: d.vertical ? "giro" : "basculante", grupo: "porta", geoEstado: true, eixo: d.vertical ? [d.x * MM, y * MM, d.z * MM] : [0, (y + q.dh / 2) * MM, d.z * MM], dir: d.vertical ? [0, 1, 0] : [1, 0, 0], angulo: Math.abs(d.ang) * 180 / Math.PI, sentido: (d.ang < 0 ? -1 : 1) * (d.vertical ? 1 : -1) };
+      g.parte(id, mv, function (gp) { malhaFoto(gp, "ele_quadro", P1, 0); if (!p.fume) chapado(gp, dg); });
+      if (!p.fume || !dg.length) return;
+      /* ⚠ porta FUMÊ: a folha do diagrama colada nela taparia os disjuntores com o quadro fechado. Fechado, ela fica encostada no fundo da caixa, atrás do trilho; no fim do
+         movimento aparece na porta. A conta: sai do fundo (h atrás da porta), gira com ela e anda h no sentido da normal já girada. */
+      var zm = Infinity, m2 = {}, x, h; Q.diagrama(med(1, false), p.diagrama, k).forEach(function (w) { for (var i = 2; i < w.v.length; i += 3) zm = Math.min(zm, w.v[i]); });
+      h = zm - (q.t + 1) * MM; for (x in mv) m2[x] = mv[x]; m2.nome = "Diagrama do quadro"; m2.tipo = "recolher"; m2.janela = [0.85, 1]; m2.curso = h; m2.vetor = d.vertical ? [s, 0, co] : [0, s, co];
+      g.parte("diagrama" + (k ? k + 1 : ""), m2, function (gp) { gp.grupo(0, 0, aberta ? 0 : -h, 0, function (gd) { chapado(gd, dg); }); });
+    }
+    /* O QUADRO LIGADO (29/12/2026, pedidos 252, 254 e 255): fios, pente, barra de neutro de cada DR, terminais e anilhas. Quem liga em quem e por onde o fio passa é conta do
+       js/elequadrofios.js, a mesma da folha do quadro (js/elepranchasdet.js). ⚠ volume 0: o que se orça é o circuito, não o desenho daqui */
+    function fiacao(g, itens) {
+      var X = dep("EleQuadroFios", "./elequadrofios.js"), lg = ligacoes(p), r = lg && lg.r; if (!r) return;
+      X.malhas(r, { anilha: p.anilha }).forEach(function (m) { g._add(m.material, m.v, m.f, { aberta: true, volume: 0, lod: [m.simples.v.length ? m.simples : { v: m.v, f: m.f }, { v: [], f: [] }] }); });
+      r.barrasDR.forEach(function (d) { g.grupo(d.x * MM, d.y * MM, d.z * MM, 0, function (gb) { barraNT(gb, { L: d.L * MM, B: sc.B, C: sc.C, D: sc.D, E: sc.E, cor: "azul", vert: d.vert, nivel: 0 }); }); });
+      r.pentes.forEach(function (t) {
+        var n = t.modulos, d = itens[t.itens[0]].dim;
+        g.grupo((-q.cap / 2 + t.coluna + n / 2) * P17, q.y[t.fileira] * MM + d.Ht / 2 + 0.0006, q.zd * MM + PENTE_Z, 0, function (gp) { malhaFoto(gp, "ele_pente", { f: t.fases, n: n, L: n * P17 - 0.001, p: P17, e: 0.0015, ref: 0, rot: 1 }, 0); });
+      });
+    }
     /* a caixa envolvente é a do quadro FECHADO (o eletroduto procura as faces dela; a porta aberta é só posição de visualização) */
     if (c.env) c.env = { x0: -p.L / 2, y0: p.yc - p.A / 2, z0: 0, x1: p.L / 2, y1: p.yc + p.A / 2, z1: p.D };
   }
@@ -265,7 +298,7 @@
 
   var EleFamiliasGeo = {
     MAT: MAT, caixaRet: caixaRet, caixaOct: caixaOct, caixaPiso: caixaPiso, tampaOct: tampaOct, dispDin: dispDin, trilho: trilho, barraNT: barraNT,
-    quadro: quadro, P17: P17
+    quadro: quadro, ligacoes: ligacoes, P17: P17
   };
   global.EleFamiliasGeo = EleFamiliasGeo;
   if (typeof module !== "undefined" && module.exports) module.exports = EleFamiliasGeo;

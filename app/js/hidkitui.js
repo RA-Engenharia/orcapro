@@ -364,7 +364,7 @@
       var HMa = dep("HidManter"), liv = HMa ? HMa.editados({ ops: ops, inteligente: U._loteInteligente }).livres : {};   /* a trava ligada/desligada não é edição, e o tubo que a pessoa soltou não pergunta */
       /* ⚠ barToco: o toco da espera que o barrilete recolheu, no MESMO lote do Traçar (js/hidbarrilete.js semTocos). Não é edição de ninguém: sem isto, todo cômodo com válvula de descarga
          era tido por "editado à mão" e o Traçar perguntava se podia refazer o que a pessoa nunca tocou (test-hid-manter [8]) */
-      return lista.some(function (o, i) { if (o.barToco) return false; if (HMa && (HMa.soTrava(o) || liv[String(o.id)] || liv[String(o.trecho)])) return false; return i > ultimo && o.kit == null && o.amb == null && ((o.id != null && ids[o.id]) || (o.trecho != null && ids[o.trecho])) && ["instAlterar", "mover", "apagar", "acessorio", "trecho"].indexOf(o.op) >= 0; });   /* N23: "trecho" = o tubo refeito à mão (Corrigir) */
+      return lista.some(function (o, i) { if (o.barToco || o.mist != null || o.mistDe != null) return false; if (HMa && (HMa.soTrava(o) || liv[String(o.id)] || liv[String(o.trecho)])) return false; return i > ultimo && o.kit == null && o.amb == null && ((o.id != null && ids[o.id]) || (o.trecho != null && ids[o.trecho])) && ["instAlterar", "mover", "apagar", "acessorio", "trecho"].indexOf(o.op) >= 0; });   /* N23: "trecho" = o tubo refeito à mão (Corrigir) */
     },
     /* GERAR/AJUSTAR NUNCA TROCA DN CALADO (22/12/2026): os trechos já desenhados que sairiam com outro DN depois destas ops → confirma; "Não" = nada muda */
     _trocasDn: function (c, ops) {
@@ -1146,9 +1146,48 @@
        começo do lote e o motor calcula como se ele nunca tivesse existido. Louças, metais, caixa d'água, caixas e ralos que a pessoa pôs ficam: são o destino.
        ⚠ O plano é calculado num contexto à parte, já sem os tubos: assim nenhum motor (o ligado, o manter, os vizinhos) enxerga o traçado velho. nOps segue o
        do modelo de verdade, que é o que o Aplicar confere. */
+    /* MISTURADOR (29/12/2026, js/hidmistura.js; pedido do Rogério: "sempre que tem água quente e água fria, tem um misturador (...) isso aqui tem que ser automático").
+       O Traçar monta o misturador no fim do plano (_misturar). Traçar de novo parte do modelo SEM o misturador: ele aparou a descida da água quente e o ramal da fria, e com ele
+       no lugar o plano novo ligaria a peça velha e o 2º Traçar sairia diferente do 1º. Por isso a montagem anterior é desfeita num contexto à parte (como no Refazer do zero) e
+       as ops do desfazer entram no começo do lote. O plano que não traça nada fica com o modelo como estava. */
+    _HMi: function () { var H = dep("HidMistura"); if (!H && typeof require === "function") { try { H = require("./hidmistura.js"); } catch (e) { H = null; } } return H; },
     planejar: function (opcoes) {
+      var c = U._ctx(), HMi = U._HMi(), BE = dep("BimEdit"), D = null, o = {}, k;
+      if (c && HMi && BE) { try { D = HMi.desfeito(c.ops, c.estado, null); } catch (e) { D = null; } }
+      if (!D || !D.pontos.length) return U._planejarZ(opcoes);
+      for (k in (opcoes || {})) if (Object.prototype.hasOwnProperty.call(opcoes, k)) o[k] = opcoes[k];
+      var ops2 = c.ops.concat([{ op: "lote", id: "previa-misturador", origem: "hidkit", ops: D.ops }]);
+      o._ctxZero = { b: c.b, estado: BE.aplicar(ops2), ops: ops2, nOps: c.nOps, avaliarFam: c.avaliarFam }; o._mistFora = D;
+      function fecha(P) {
+        if (!P || !P.ok) return P;
+        if (P.soAcerto) return U._planejarZ(opcoes);                       /* só acerto de cota: não há o que montar de novo; o plano vale sobre o modelo como está */
+        P.ops = D.ops.concat(P.ops); if (P.fora) P.fora = U._mudaFora(c, P.ops, arr(P.escopo && P.escopo.aparelhos)); return P;
+      }
+      var P = U._planejarZ(o);
+      if (P && P.passos) { var fim = P.concluir; P.concluir = function () { return fecha(fim()); }; return P; }
+      return fecha(P);
+    },
+    /* no fim do plano: o misturador em todo ponto que recebe as duas águas e a curva de transposição onde dois tubos de água se topam. → as ops novas (as recusas viram pendência) */
+    _misturar: function (c, ops, esc0, fora, avisos, pendencias) {
+      var HMi = U._HMi(), BE = dep("BimEdit"), K = dep("HidKit"), novas = [], ids = {}, H, r, x; if (!HMi || !BE) return novas;
+      function ctx() { var todas = c.ops.concat([{ op: "lote", id: "previa-mist", origem: "hidkit", ops: ops.concat(novas) }]); return { estado: BE.aplicar(todas), avaliarFam: c.avaliarFam, ops: todas }; }
+      H = arr(esc0.aparelhos).map(String).concat(fora ? fora.pontos : []);
+      r = HMi.montarTodos(ctx(), { escopo: H, preferidos: fora && fora.preferidos }); novas = novas.concat(r.ops);
+      if (r.montados.length) avisos.push({ texto: "Misturador: " + r.montados.length + " ponto(s) com água fria e água quente (" + r.montados.map(function (m) { return m.famInst; }).join(", ") + "): água quente à esquerda, fria à direita e um tubo só de água misturada até o ponto" + (r.curvas ? ", com " + r.curvas + " curva(s) de transposição" : "") + ".", elementos: r.montados.map(function (m) { return m.id; }) });
+      arr(r.avisos).forEach(function (a) { avisos.push({ texto: a.texto, elementos: arr(a.elementos) }); });
+      arr(r.recusas).forEach(function (q) { pendencias.push({ chave: "ta.misturador", texto: "Misturador de " + q.famInst + " não montado: " + q.motivo, elementos: [q.famInst] }); });
+      /* o ponto que tinha misturador e ficou sem (o ramal dele foi mexido à mão e está fora deste Traçar) é dito: a peça não some calada */
+      if (fora) { var ja = {}, e2 = ctx().estado; r.montados.forEach(function (m) { ja[m.famInst] = 1; }); arr(r.recusas).forEach(function (q) { ja[q.famInst] = 1; });
+        fora.pontos.forEach(function (p) { if (ja[p] || !arr(e2.familias).some(function (f) { return String(f.id) === p; })) return; pendencias.push({ chave: "ta.misturador", texto: "O misturador de " + p + " saiu: a água fria ou a quente não chega mais nele. Trace o cômodo dele de novo.", elementos: [p] }); }); }
+      K.achatar(ops.concat(novas)).forEach(function (o) { if (o && o.op === "trecho" && o.id != null && (o.sistema === "agua_fria" || o.sistema === "agua_quente")) ids[String(o.id)] = 1; });
+      x = HMi.cruzarTodos(ctx(), { escopo: Object.keys(ids) }); novas = novas.concat(x.ops);
+      arr(x.textos).forEach(function (t) { avisos.push({ texto: "Transposição: " + t + ".", elementos: [] }); });
+      arr(x.recusas).forEach(function (q) { pendencias.push({ chave: "ta.transposicao", texto: "Os tubos " + q.a + " e " + q.b + " se topam e não coube a transposição: " + q.motivo, elementos: [q.a, q.b] }); });
+      return novas;
+    },
+    _planejarZ: function (opcoes) {
       if (!opcoes || !opcoes.doZero) return U._planejar0(opcoes);
-      var c = U._ctx(), HL = dep("HidLimpar"), BE = dep("BimEdit"), K = dep("HidKit"), o = {}, k; if (!c || !HL || !BE || !K) return U._planejar0(opcoes);
+      var c = opcoes._ctxZero || U._ctx(), HL = dep("HidLimpar"), BE = dep("BimEdit"), K = dep("HidKit"), o = {}, k; if (!c || !HL || !BE || !K) return U._planejar0(opcoes);
       for (k in opcoes) if (Object.prototype.hasOwnProperty.call(opcoes, k)) o[k] = opcoes[k]; o.refazerEditados = true;
       var uids = opcoes.uids != null ? opcoes.uids : U._sel(c), e = U.escopo(c, uids), amb = null;
       if (!e.erro && e.tipo !== "todos") {
@@ -1557,7 +1596,12 @@
           var velhasAQ = HAQ.anteriores(K.achatar(c.ops));
           velhasAQ.forEach(function (id) { if (!LA.ids[String(id)]) ops.push({ op: "apagar", id: id }); });   /* o (a0) já tirou a do escopo inteiro */
           var estAQ = BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]));
-          var RAQ = HAQ.tracar({ estado: estAQ, avaliarFam: c.avaliarFam, ops: c.ops.concat(ops), escopo: esc0.aparelhos, parametros: par });
+          /* ⚠ traçar um cômodo só (29/12/2026): a rede de água quente sai inteira aqui em cima, e só os pontos do cômodo voltavam: o banheiro ao lado ficava com o ponto de água quente
+             sem tubo. Os que estavam ligados antes entram junto */
+          var escAQ = arr(esc0.aparelhos).map(String), livAQ = {};
+          if (velhasAQ.length) { arr(BIi.rede(est, c.avaliarFam).conectoresLivres).forEach(function (k) { livAQ[String(k.famInst) + ":" + String(k.id).split(":").pop()] = 1; });
+            arr(BIi.conectoresDoEstado(est, c.avaliarFam)).forEach(function (k) { var idf = String(k.famInst); if (k.sistema === "agua_quente" && !livAQ[idf + ":" + String(k.id).split(":").pop()] && escAQ.indexOf(idf) < 0) escAQ.push(idf); }); }
+          var RAQ = HAQ.tracar({ estado: estAQ, avaliarFam: c.avaliarFam, ops: c.ops.concat(ops), escopo: escAQ, parametros: par });
           /* FRENTE H6: as DECISÕES da água quente (coluna central, válvula do boiler, conferência hidráulica, diâmetro da chaminé) vão na
              1ª peça do lote, como a do ambiente/prédio — o memorial lê (HidKitUI.decisoes); antes elas se perdiam aqui */
           var idsAq = []; RAQ.ops.forEach(function (o) { if (o.aq != null && idsAq.indexOf(String(o.aq)) < 0) idsAq.push(String(o.aq)); });
@@ -1684,6 +1728,9 @@
         var vivosF = {}; (function achV(L) { arr(L).forEach(function (o) { if (!o) return; if (o.op === "lote") achV(o.ops); else if (o.op === "trecho") vivosF[String(o.id)] = 1; }); })(ops);
         for (var iP = pendencias.length - 1; iP >= 0; iP--) { var pP = pendencias[iP]; if (pP && pP.chave === "amb.encaixe" && !/não rodou/.test(String(pP.texto)) && arr(pP.elementos).length && !arr(pP.elementos).every(function (id) { return vivosF[String(id)]; })) pendencias.splice(iP, 1); }
       })();
+      /* o misturador e a curva de transposição entram com a rede pronta: antes do encaixe os tubos ainda mudavam de lugar */
+      try { U._misturar(c, ops, esc0, opcoes._mistFora, avisos, pendencias).forEach(function (o) { ops.push(o); }); }
+      catch (eMi) { pendencias.push({ chave: "ta.misturador", texto: "Misturador: a montagem falhou (" + (eMi && eMi.message ? eMi.message : eMi) + "); use o Corrigir no Verificar", elementos: [] }); }
       var resumo = U._resumo(c, ops);
       /* ⚠ 0 tubo = NADA foi ligado (ao vivo, 18/10/2026: o cartão dizia "Tudo ligado" com 0 tubo): a prévia não abre como
          sucesso — diz o que não ligou e por quê (as estratégias descartadas e as pendências) */
@@ -1719,6 +1766,9 @@
       var rDn = U._igualarDn(c, ops);
       /* 23/12/2026: dois trechos alinhados que tinham DN diferente (redução) e ficaram iguais com o DN calculado passam a ter uma luva à toa: viram um tubo */
       if (rDn && rDn.ok && rDn.alterados.length) { try { if (U._unirAlinhados(c, ops)) { var rDn2 = U._igualarDn(c, ops); if (rDn2) { if (rDn2.ok) rDn2.alterados = rDn.alterados.concat(rDn2.alterados.filter(function (x) { return !rDn.alterados.some(function (y) { return String(y.id) === String(x.id); }); })); rDn = rDn2; } } } catch (eFu3) { encFalhou("tubos alinhados", eFu3); } }
+      /* o diâmetro calculado pediu o misturador da bitola de cima (js/hidmistura.js acertarTipo): troca o modelo e calcula de novo, que a perda dele é outra */
+      try { var HMa = U._HMi(), trM = HMa && rDn && rDn.ok ? HMa.acertarTipo(ops, BE.aplicar(c.ops.concat([{ op: "lote", id: "previa-bitola", origem: "hidkit", ops: ops }])), c.avaliarFam) : []; if (trM.length) { var rDn3 = U._igualarDn(c, ops); if (rDn3) { if (rDn3.ok) rDn3.alterados = rDn.alterados.concat(rDn3.alterados.filter(function (x) { return !rDn.alterados.some(function (y) { return String(y.id) === String(x.id); }); })); rDn = rDn3; } } }
+      catch (eTm) { pendencias.push({ chave: "ta.misturador", texto: "Misturador: não consegui acertar a bitola ao diâmetro calculado (" + (eTm && eTm.message ? eTm.message : eTm) + "); confira o modelo dele", elementos: [] }); }
       try { var CUa = dep("HidCalcUI"), avA = CUa && CUa.avisoAlimentacao ? CUa.avisoAlimentacao() : null; if (avA) avisos.push({ texto: avA, elementos: [] }); } catch (eAa) {}   /* a migração da origem da água é dita (revisão item 5) */
       if (rDn && rDn.ok) { resumo.dnAjustados = rDn.alterados.length; if (rDn.alterados.length) { try { resumo.dns = U._resumo(c, ops).dns; } catch (eRs) {} } }   /* o cartão mostra os DN finais */
       else if (rDn) pendencias.push({ chave: "ta.dn_coerente", texto: rDn.motivo + " Rode o Dimensionar e use Aplicar diâmetros antes de emitir o memorial.", elementos: [] });
@@ -1824,7 +1874,7 @@
         if (x.ventPrimario || /^vprim-/.test(id)) return ["vprim", "o ventilador primário"];
         if (o.rede != null) return ["rede", "a rede externa"]; if (o.bar != null) return ["bar", "o barrilete"]; if (o.aq != null) return ["aq", "a água quente"];
         if (o.amb != null) return meu[String(o.amb)] ? null : ["amb:" + o.amb, "o ambiente " + (nomeDe[String(o.amb)] || String(o.amb).replace(/^amb/, "de "))];
-        if (o.kit != null) return meuAp[String(o.kit)] ? null : ["kit:" + o.kit, "o aparelho " + o.kit];
+        if (o.kit != null || o.mist != null) { var apD = String(o.kit != null ? o.kit : o.mist); return meuAp[apD] ? null : ["kit:" + apD, "o aparelho " + apD]; }
         return ["mao", "o que foi desenhado à mão"];
       }
       function r3(v) { return Math.round(num0(v) * 1000) / 1000; }   // hid:ok milímetro

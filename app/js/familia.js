@@ -650,6 +650,10 @@
       if (k.opcional === true) o.opcional = true;
       if (k.bidirecional === true || k.bidirecional === false) o.bidirecional = k.bidirecional;
       if (k.aConferir) o.aConferir = txt(k.aConferir);
+      /* ROSCA DA BOCA (29/12/2026, js/hidmistfam.js): a bitola que a peça declara ("@Param" = o texto do parâmetro do tipo), se é FÊMEA (o tubo chega com a peça macho) e se a boca
+         é de SOLDA direta num material (corpo PPR). Quem decide a peça de ligação é o js/biminst.js pontoAguaDe */
+      if (k.rosca) { var rsK = String(k.rosca).charAt(0) === "@" ? mat(String(k.rosca).slice(1)) : txt(k.rosca); if (rsK) { o.rosca = rsK; if (k.roscaFemea === true) o.roscaFemea = true; } }
+      if (k.solda) { var sdK = String(k.solda).charAt(0) === "@" ? mat(String(k.solda).slice(1)) : txt(k.solda); if (sdK) o.solda = sdK; }
       /* `cabe` (fórmula, 1 | 0): a bolsa dessa boca cabe INTEIRA no corpo na cota do conector (js/hidfamilias.js ligarBocas). Quem desenha (js/hidlouca.js) e o painel das bocas (js/hidfambocas.js) leem este mesmo número */
       if (k.cabe != null) o.cabe = f(k.cabe, 1) > 0.5 ? 1 : 0;
       if (k.origemPos) o.origemPos = txt(k.origemPos);

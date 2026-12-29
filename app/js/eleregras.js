@@ -116,10 +116,22 @@
      forro e na parede (js/eletracado.js). Nenhuma ficha lida do fabricante dá o raio mínimo do corrugado de PVC — a do reforçado só diz que ele curva com
      facilidade; são critérios RA declarados aqui, não norma. Não são editáveis na tela: mudar um muda o desenho e a medida de todo projeto novo. */
   var TRAJETO = {
-    raioCurva: { valor: 6, nivel: "C", rotulo: "Corrugado: raio mínimo da curva (vezes o DN)", fonte: "critério RA (apostilas de cabeamento estruturado — Unicamp/CAISM e IFSC, fonte secundária — pedem 6 vezes o diâmetro interno do duto; nenhuma ficha de corrugado lida traz o número: conferir com o fabricante)" },
+    raioCurva: { valor: 6, nivel: "C", rotulo: "Corrugado: raio mínimo da curva (vezes o DN)", fonte: "critério RA: a NBR 5410 6.2.11.1.8 só pede que a curva não reduza a dimensão interna, sem dar o raio (apostilas de cabeamento estruturado — Unicamp/CAISM e IFSC, fonte secundária — pedem 6 vezes o diâmetro interno do duto; nenhuma ficha de corrugado lida traz o número: conferir com o fabricante)" },
     rampa: { valor: 0.30, nivel: "C", rotulo: "Mudança de altura do teto: extensão mínima da rampa (m)", fonte: "critério RA: o corrugado sobe inclinado por cima do forro, sem dois joelhos em pé" },
     folgaEstrutura: { valor: 0.05, nivel: "C", rotulo: "Eletroduto: folga do pilar e da abertura na laje (m)", fonte: "critério RA (fora do cobrimento e da borda da abertura)" },
-    folgaTubo: { valor: 0.02, nivel: "C", rotulo: "Eletroduto: folga da face do tubo de água, de esgoto ou de gás (m)", fonte: "critério RA de montagem; a distância que a norma de gás pede da instalação elétrica não foi conferida" }
+    folgaTubo: { valor: 0.02, nivel: "C", rotulo: "Eletroduto: folga da face do tubo de água, de esgoto ou de gás (m)", fonte: "critério RA de montagem: a NBR 5410 6.2.9.4.1 pede que mexer em uma linha não danifique a outra, sem dar o número; a distância que a norma de gás pede não foi conferida" },
+    /* O CUSTO DO CAMINHO (js/eletracado.js): tudo na mesma moeda, "metro de eletroduto no teto" — é o que diz se vale descer de novo do teto ou seguir na parede */
+    pesoParede: { valor: 2.1, nivel: "A", rotulo: "1 m de eletroduto embutido na parede (com o rasgo e o chumbamento) vale quantos metros no teto", fonte: "SINAPI MG 06/2026: 91854 (11,09) + 90447 (9,84) + 104766 (18,69) = 39,62 por metro, contra 18,99 da 91834 (no forro)" },
+    pesoParedeSeca: { valor: 0.6, nivel: "A", rotulo: "Idem, sem rasgo (drywall, furo do bloco)", fonte: "SINAPI MG 06/2026: 91854 (11,09) contra 91834 (18,99)" },
+    pesoCabo: { valor: 0.85, nivel: "A", rotulo: "Os 3 fios de 2,5 mm² de um circuito, por metro, valem quantos metros de eletroduto no teto", fonte: "SINAPI MG 06/2026: 3 × 91926 (5,44) contra 91834 (18,99)" },
+    /* ⚠ O RASGO NA HORIZONTAL (js/eleparede.js): procurado e NÃO achado em norma lida (29/12/2026: NBR 8545 e 16868 fora da biblioteca; o caderno do DER-ES 1516, o da SUDECAP
+       cap. 7 e o manual da SEAP tratam do rasgo em vedação sem número). São critérios RA até alguém trazer a fonte */
+    rasgoFracao: { valor: 1 / 3, nivel: "C", rotulo: "Rasgo na horizontal: até que parte da espessura da parede acabada", fonte: "critério RA — sem norma lida com o limite; conferir" },
+    rasgoMax: { valor: 6, nivel: "C", rotulo: "Rasgo na horizontal: comprimento máximo entre duas caixas (m)", fonte: "critério RA — sem norma lida com o limite; conferir" },
+    rasgoFolgaVao: { valor: 0.10, nivel: "C", rotulo: "Rasgo na horizontal: folga do vão de porta ou janela e do peitoril (m)", fonte: "critério RA (fora da verga e da contraverga)" },
+    rasgoFaces: { valor: 0.30, nivel: "C", rotulo: "Rasgo na horizontal: altura entre os cortes das duas faces da mesma parede, no mínimo (m)", fonte: "critério RA (os dois na mesma altura passam de um terço da espessura)" },
+    circuitosParede: { valor: 2, nivel: "C", rotulo: "Eletroduto de tomada a tomada: circuitos no máximo", fonte: "critério RA (a caixa 4 × 2 com o dispositivo tem pouco lugar para fio de passagem)" },
+    entradasCaixa42: { valor: 3, nivel: "C", rotulo: "Caixa 4 × 2 de tomada: eletrodutos no máximo", fonte: "critério RA (um de cada lado e um de cima)" }
   };
   function criterios(sobre) {
     var out = copia(CRITERIOS);

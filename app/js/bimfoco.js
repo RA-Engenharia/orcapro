@@ -134,12 +134,19 @@
   /* discOc = DISCIPLINAS inteiras escondidas num clique (16/11/2026); cotasOc = esconde as cotas e rótulos do 3D.
      ⚠ As plantas, cortes e folhas LEEM a visibilidade da cena (cadeiaVisivel, js/bim.js): o que se esconde aqui some do desenho 2D
      também — por isso não há chave separada; o painel avisa e redesenha as vistas abertas. */
-  var ESTADO = { disc: "coordenacao", esmaecer: true, fundoOp: FUNDO_OP, cats: {}, discOc: {}, cotasOc: false, versao: 0 };
+  /* COORDENAÇÃO LIVRE COM DESTAQUE (29/12/2026, pedido do Rogério: "no modo de coordenação você pode fazer qualquer disciplina… caso eu queira destacar
+     uma disciplina, deixar outras no tom mais opaco, vai ter opção… mas vai estar liberado para clicar em qualquer coisa"). `realce` = a disciplina que
+     salta DENTRO da Coordenação; as outras vão para o meio-tom e ⚠ CONTINUAM CLICÁVEIS — é o que separa o destaque do foco por disciplina (que trava).
+     Só vale com disc = coordenacao; fora dela é ignorado. REALCE_OP é maior que o fundo do foco: a peça precisa ser vista para ser clicada. */
+  var REALCE_OP = 0.22;
+  var ESTADO = { disc: "coordenacao", realce: "", esmaecer: true, fundoOp: FUNDO_OP, cats: {}, discOc: {}, cotasOc: false, versao: 0 };
   var OPACIDADES = [1, 0.75, 0.5, 0.25];
 
   function copiaCats(c) { var o = {}; Object.keys(c).forEach(function (k) { o[k] = { vis: c[k].vis !== false, op: c[k].op }; }); return o; }
   function copiaDisc(d) { var o = {}; Object.keys(d || {}).forEach(function (k) { if (d[k]) o[k] = 1; }); return o; }
-  function get() { return { disc: ESTADO.disc, esmaecer: ESTADO.esmaecer, fundoOp: ESTADO.fundoOp, cats: copiaCats(ESTADO.cats), discOc: copiaDisc(ESTADO.discOc), cotasOc: ESTADO.cotasOc, versao: ESTADO.versao }; }
+  function get() { return { disc: ESTADO.disc, realce: ESTADO.realce, esmaecer: ESTADO.esmaecer, fundoOp: realceDe(ESTADO) ? REALCE_OP : ESTADO.fundoOp, cats: copiaCats(ESTADO.cats), discOc: copiaDisc(ESTADO.discOc), cotasOc: ESTADO.cotasOc, versao: ESTADO.versao }; }
+  /* a disciplina destacada que VALE agora ("" fora da Coordenação) */
+  function realceDe(est) { est = est || ESTADO; return est.disc === "coordenacao" && ID_DISC_VIS[est.realce] ? est.realce : ""; }
   function limpaOp(v) { v = Number(v); if (!(v > 0)) return 1; if (v >= 1) return 1; return Math.max(0.05, Math.round(v * 100) / 100); }
   /* muda parte do estado (disc, esmaecer, cats: { id: { vis, op } }); devolve se algo mudou */
   function set(o) {
@@ -147,6 +154,7 @@
     o = o || {};
     /* o.vista === true: a escolha vem do campo Disciplina da VISTA, que também tem Mecânica = Climatização (a fita não tem) */
     if (o.disc != null && (ID_DISC[o.disc] || (o.vista === true && ID_DISC_VIS[o.disc])) && o.disc !== ESTADO.disc) { ESTADO.disc = o.disc; mudou = true; }
+    if (o.realce != null && (o.realce === "" || ID_DISC_VIS[o.realce]) && o.realce !== ESTADO.realce) { ESTADO.realce = o.realce; mudou = true; }
     if (o.esmaecer != null && !!o.esmaecer !== ESTADO.esmaecer) { ESTADO.esmaecer = !!o.esmaecer; mudou = true; }
     if (o.cats && typeof o.cats === "object") {
       Object.keys(o.cats).forEach(function (id) {
@@ -172,27 +180,27 @@
   }
   /* "Mostrar tudo": categorias, disciplinas escondidas e transparências voltam (as cotas e o "valer nas folhas" são escolhas à parte) */
   function restaurarCategorias() { var tinha = Object.keys(ESTADO.cats).length > 0 || Object.keys(ESTADO.discOc).length > 0; ESTADO.cats = {}; ESTADO.discOc = {}; if (tinha) ESTADO.versao++; return tinha; }
-  function reiniciar() { ESTADO.disc = "coordenacao"; ESTADO.esmaecer = true; ESTADO.cats = {}; ESTADO.discOc = {}; ESTADO.cotasOc = false; ESTADO.versao++; }
+  function reiniciar() { ESTADO.disc = "coordenacao"; ESTADO.realce = ""; ESTADO.esmaecer = true; ESTADO.cats = {}; ESTADO.discOc = {}; ESTADO.cotasOc = false; ESTADO.versao++; }
   /* o foco está fazendo alguma coisa? (liga/desliga o custo todo no js/bim.js) */
-  function ativo(est) { est = est || ESTADO; return (est.disc !== "coordenacao" && est.esmaecer) || Object.keys(est.cats).length > 0 || Object.keys(est.discOc || {}).length > 0; }
+  function ativo(est) { est = est || ESTADO; return (est.disc !== "coordenacao" && est.esmaecer) || !!realceDe(est) || Object.keys(est.cats).length > 0 || Object.keys(est.discOc || {}).length > 0; }
 
   /* o que acontece com UMA peça (classe, disciplina gravada) no estado `est` (padrão: o global) */
   function avaliar(tipo, discPeca, est) {
     est = est || ESTADO;
     var cat = categoriaDe(tipo, discPeca), disc = disciplinaDe(tipo, discPeca);
     var c = est.cats[cat.id], oculto = !!(c && c.vis === false) || !!(est.discOc && est.discOc[disc]), op = c ? limpaOp(c.op) : 1;
-    var fundo = est.disc !== "coordenacao" && est.esmaecer && disc !== est.disc;
-    if (fundo) op = Math.min(op, est.fundoOp);
+    var rl = realceDe(est), trava = est.disc !== "coordenacao" && est.esmaecer && disc !== est.disc, fundo = trava || (!!rl && disc !== rl);
+    if (fundo) op = Math.min(op, trava ? est.fundoOp : REALCE_OP);
     /* OCULTA_EM: a disciplina que some neste foco (hidro → elétrica). `ocultoFoco` separa do "escondido pela pessoa" (categoria/disciplina do
        painel): o js/bim.js acende a peça escondida só pelo foco quando exporta ou desenha outra vista (o foco é jeito de VER, nunca muda o arquivo) */
-    var ocultoFoco = !oculto && fundo && ocultaNoFoco(est.disc, disc);
+    var ocultoFoco = !oculto && trava && ocultaNoFoco(est.disc, disc);
     if (ocultoFoco) oculto = true;
     /* DESTAQUE (13/11/2026): na disciplina em foco o que é dela SALTA da vista — tubos, conexões e registros na cor do SISTEMA
        (água fria azul, quente vermelha, esgoto marrom, pluvial verde, ventilação roxa…), eletrodutos e caixas em âmbar. Sem fundo
        esmaecido (esmaecer desligado) nada é destacado: a cor original das peças é a que vale. */
     var destaque = null;
-    if (!oculto && !fundo && est.esmaecer && est.disc === disc && DESTACA[cat.id] === disc) destaque = disc === "hidrossanitario" ? "sistema" : disc === "eletrica" ? "eletrica" : null;
-    return { cat: cat.id, disc: disc, oculto: oculto, ocultoFoco: ocultoFoco, fundo: fundo, destaque: destaque, op: oculto ? 0 : op, selecionavel: !oculto && !fundo };
+    if (!oculto && !fundo && ((est.esmaecer && est.disc === disc) || rl === disc) && DESTACA[cat.id] === disc) destaque = disc === "hidrossanitario" ? "sistema" : disc === "eletrica" ? "eletrica" : null;
+    return { cat: cat.id, disc: disc, oculto: oculto, ocultoFoco: ocultoFoco, fundo: fundo, destaque: destaque, op: oculto ? 0 : op, selecionavel: !oculto && !trava };
   }
 
   /* a legenda do painel: quantas peças há em cada categoria, na ordem da tela, agrupadas por disciplina.
@@ -324,7 +332,7 @@
   function esquecerVista(vista) { var t = lerTudo(); delete t[txt(vista)]; gravarTudo(t); }
 
   var BimFoco = {
-    DISCIPLINAS: DISCIPLINAS, DISC_VIS: DISC_VIS, CATEGORIAS: CATEGORIAS, OUTROS: OUTROS, OPACIDADES: OPACIDADES, FUNDO_OP: FUNDO_OP, DA_FITA: DA_FITA,
+    DISCIPLINAS: DISCIPLINAS, DISC_VIS: DISC_VIS, CATEGORIAS: CATEGORIAS, OUTROS: OUTROS, OPACIDADES: OPACIDADES, FUNDO_OP: FUNDO_OP, REALCE_OP: REALCE_OP, realceDe: realceDe, DA_FITA: DA_FITA,
     categoriaDe: categoriaDe, disciplinaDe: disciplinaDe, avaliar: avaliar, resumo: resumo, daFita: daFita,
     daVista: daVista, paraVista: paraVista, fundoNaVista: fundoNaVista, ocultaNaVista: ocultaNaVista, ocultaNoFoco: ocultaNoFoco, OCULTA_EM: OCULTA_EM, DA_VISTA: DA_VISTA, PARA_VISTA: PARA_VISTA,
     separarRotulos: separarRotulos, salvarVista: salvarVista, carregarVista: carregarVista, esquecerVista: esquecerVista, configurar: configurar,

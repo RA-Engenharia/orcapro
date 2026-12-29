@@ -65,6 +65,9 @@
     IFCPIPESEGMENT: "Tubos", IFCPIPEFITTING: "Conexões", IFCFLOWTERMINAL: "Aparelhos", IFCSANITARYTERMINAL: "Louças e metais",
     IFCDUCTSEGMENT: "Dutos", IFCDUCTFITTING: "Conexões de duto", IFCCABLECARRIERSEGMENT: "Eletrocalhas e eletrodutos", IFCCABLECARRIERFITTING: "Conexões elétricas",
     IFCLIGHTFIXTURE: "Luminárias", IFCELECTRICAPPLIANCE: "Equipamentos elétricos", IFCOUTLET: "Tomadas", IFCSWITCHINGDEVICE: "Interruptores",
+    /* sem isto a aba saía "Modificar | Electricdistributionboard" (29/12/2026): todo tipo que o programa cria precisa de nome aqui */
+    IFCELECTRICDISTRIBUTIONBOARD: "Quadros elétricos", IFCPROTECTIVEDEVICE: "Dispositivos de proteção", IFCCABLESEGMENT: "Cabos", IFCJUNCTIONBOX: "Caixas de passagem", IFCCABLEFITTING: "Conexões elétricas",
+    IFCVALVE: "Registros e válvulas", IFCWASTETERMINAL: "Ralos e caixas", IFCFIRESUPPRESSIONTERMINAL: "Sprinklers e hidrantes", IFCFLOWSEGMENT: "Tubos", IFCFLOWFITTING: "Conexões", IFCFLOWSTORAGEDEVICE: "Reservatórios",
     IFCBUILDINGELEMENTPROXY: "Elementos genéricos", IFCFURNISHINGELEMENT: "Mobiliário", IFCFURNITURE: "Mobiliário", IFCSPACE: "Ambientes",
     IFCREINFORCINGBAR: "Armaduras", IFCREINFORCINGMESH: "Telas de armadura", IFCGEOGRAPHICELEMENT: "Terreno", IFCSITE: "Terreno", IFCTANK: "Tanques"
   };

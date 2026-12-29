@@ -181,6 +181,14 @@
   regra("interferencia.cruzamentoEnterrado", { gravidade: "alerta", custo: 1.0, titulo: "Cruzamento enterrado com pouco desnível",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
     porque: "Fora da edificação, enterrados, a água passa acima do esgoto com o desnível usual dos memoriais: o solo em volta de um vazamento de esgoto não chega ao tubo de água.",
     fonte: "memorial de projeto (fonte secundária, pelo HidNormas: af2020.cruzamento_esgoto)", corrigir: "Refazer o cruzamento com o desnível (água mais rasa ou esgoto mais fundo)" });
+  /* 29/12/2026 (js/hidmistura.js), pedido do Rogério: "sempre que tem água quente e água fria, tem um misturador" e "para não acontecer de uma tubulação ficar topando na outra,
+     tem que ter a curva de transposição". Os dois só ACUSAM aqui; quem muda o modelo é o Corrigir, com a prévia. Gerar prancha não passa por este caminho. */
+  regra("agua.misturador", { gravidade: "alerta", custo: 0, motor: false, titulo: "Ponto com água fria e quente sem misturador",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
+    porque: "A água quente e a fria chegam ao ponto e não se juntam: falta a peça que mistura as duas e regula a temperatura. A quente termina morta na parede e o chuveiro sai só com a fria.",
+    fonte: "ABNT NBR 5626:2020, 6.2 i) e 6.9.5 (equilíbrio das pressões da água fria e da quente a montante do misturador); peça e cotas do Catálogo Geral Docol (js/hidmistfam.js)", corrigir: "Montar o misturador: água quente à esquerda, água fria à direita e um tubo de água misturada até o ponto" });
+  regra("interferencia.cruzamentoAgua", { gravidade: "alerta", custo: 0, motor: false, titulo: "Tubos de água se cruzando sem transposição",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
+    porque: "Dois tubos de água ocupam o mesmo lugar na parede ou no piso: na obra um topa no outro. Um deles tem de passar por cima com a curva de transposição ou ir para outra profundidade.",
+    fonte: "critério de projeto (dois tubos não ocupam o mesmo lugar) + curva de transposição Amanco Wavin FT FTC000001 pág. 17 e Tigre Aquatherm pág. 14 (js/biminsttransp.js)", corrigir: "Pôr a curva de transposição (ou, sem a peça no diâmetro, o desvio de quatro joelhos)" });
   regra("interferencia.afastamento", { gravidade: "alerta", custo: 1.0, motor: false, titulo: "Tubos colados",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
     porque: "Água e esgoto/ventilação/elétrica precisam de espaço livre entre si para montagem, isolamento e manutenção.",
     fonte: "critério de projeto (afastamento livre entre geratrizes)", corrigir: "Refazer com o afastamento" });
@@ -347,6 +355,7 @@
       o.horiz = !o.vert && Math.abs(dy) <= G.inclHoriz * Lh + EPS;
       o.dir = Lh > EPS ? { x: (p2.x - p1.x) / Lh, z: (p2.z - p1.z) / Lh } : null;
       o.ap = t.ap != null ? String(t.ap) : null;
+      o.ci = t.pecaIni === "curva_transposicao"; o.cf = t.pecaFim === "curva_transposicao";   /* a ponta leva a curva de transposição: os dois lados dela são alinhados de propósito */
       o.pi = t.partidoIni === true; o.pf = t.partidoFim === true;   /* divisão do tubo (js/hideditar.js): a ponta é a de um corte, não uma emenda */
       o.passantes = arr(t.passantes);   /* N23: os passantes que o traçado lançou (laje + ponto) */
       return o;
@@ -710,6 +719,7 @@
     Object.keys(nos).forEach(function (k) {
       var n = nos[k]; if (n.t.length !== 2) return;
       var a = n.t[0], b = n.t[1]; if (a.sistema !== b.sistema || a.dn !== b.dn || a.material !== b.material || marcado(n.p)) return;
+      if ((a.n1 === n ? a.ci : a.cf) || (b.n1 === n ? b.ci : b.cf)) return;    /* 29/12/2026: ali está a curva de transposição, não uma luva; juntar os dois tirava a peça e o tubo voltava a topar no outro */
       if ((a.n1 === n ? a.pi : a.pf) && (b.n1 === n ? b.pi : b.pf)) return;   /* o tubo dividido sem luva (js/hideditar.js) não é emenda desnecessária */
       var ua = { x: (a.p2.x - a.p1.x) / a.L, y: a.dy / a.L, z: (a.p2.z - a.p1.z) / a.L }, ub = { x: (b.p2.x - b.p1.x) / b.L, y: b.dy / b.L, z: (b.p2.z - b.p1.z) / b.L };
       if (Math.abs(ua.x * ub.x + ua.y * ub.y + ua.z * ub.z) < 1 - EPS * 1000) return;   // hid:ok colinear (cos > 0,999)
@@ -1067,6 +1077,13 @@
     /* ---------- NICHO DO HIDRÔMETRO (a parede comporta a profundidade mínima da concessionária?) */
     arr(E.nichos).forEach(function (n) { add("hid.nicho", [n.id], n.ponto, n.texto, { corrigir: { tipo: "rt", ids: [String(n.id)], texto: R["hid.nicho"].corrigir } }); });
 
+    /* ---------- MISTURADOR e CRUZAMENTO de água (js/hidmistura.js) */
+    arr(E.semMisturador).forEach(function (m) { add("agua.misturador", [m.famInst], m.ponto, "O ponto " + m.famInst + " recebe água fria e água quente e não tem misturador: a água quente termina na parede sem se juntar com a fria.", { corrigir: { tipo: "misturador", ids: [m.famInst], famInst: m.famInst, texto: R["agua.misturador"].corrigir } }); });
+    arr(E.cruzamentosAgua).forEach(function (c) {
+      var tx = "O tubo " + c.a + " (" + (c.sisA === "agua_quente" ? "água quente" : "água fria") + ", DN " + c.dnA + ") e o " + c.b + " (" + (c.sisB === "agua_quente" ? "água quente" : "água fria") + ", DN " + c.dnB + ") ocupam o mesmo lugar por " + Math.round(-c.folga * 1000) + " mm" + (c.sobreposto ? ": correm um em cima do outro ou um termina ali." : " no cruzamento, sem curva de transposição.");
+      add("interferencia.cruzamentoAgua", [c.a, c.b], c.P, tx, { corrigir: c.sobreposto ? { tipo: "rt", ids: [c.a, c.b], texto: "Levar um dos dois tubos para outra profundidade ou altura" } : { tipo: "cruzamento", ids: [c.a, c.b], par: c, texto: R["interferencia.cruzamentoAgua"].corrigir } });
+    });
+
     /* ---------- NOTA */
     var cont = { dura: 0, alerta: 0, sugestao: 0 }, custo = 0, custoMotor = 0;
     out.forEach(function (a) { cont[a.gravidade]++; var c = R[a.regra].custo || 0; custo += c; if (R[a.regra].motor !== false) custoMotor += c; });
@@ -1108,7 +1125,7 @@
     /* hub = o cilindro de captura da peça (BimInst.normPeca: do topo até a saída; na caixa de inspeção, a profundidade da instância) */
     var pecas = arr(inst.pecas).map(function (k) { var Pk = B && B.PECAS ? B.PECAS[k.peca] : null; return { id: String(k.id), peca: k.peca, sistema: k.sistema, x: k.x, y: k.y, z: k.z, r: Pk ? num(Pk.r, 0) : 0, hub: k.hub || null }; });
     pecas.filter(function (k) { return k.peca === "caixa_inspecao"; }).forEach(function (k) { caixas.push({ id: k.id, tipo: "caixa_inspecao", x: k.x, y: k.y, z: k.z, r: k.r }); });
-    var trechos = arr(inst.trechos).map(function (t) { return { id: t.id, sistema: t.sistema, dn: t.dn, material: t.material, fluido: t.fluido, p1: t.p1, p2: t.p2, passantes: t.passantes, continua: t.continua, partidoIni: t.partidoIni, partidoFim: t.partidoFim }; });
+    var trechos = arr(inst.trechos).map(function (t) { return { id: t.id, sistema: t.sistema, dn: t.dn, material: t.material, fluido: t.fluido, p1: t.p1, p2: t.p2, passantes: t.passantes, continua: t.continua, partidoIni: t.partidoIni, partidoFim: t.partidoFim, pecaIni: t.pecaIni, pecaFim: t.pecaFim }; });
     var acessorios = arr(inst.acessorios).map(function (a) { return { id: a.id, acessorio: a.acessorio, sistema: a.sistema, trecho: a.trecho, centro: a.centro }; });
     /* FRENTE H6: o aparelho a gás pela NBR 13103 (js/hidgas.js), quando carregado */
     var HGs = dep("HidGas", "./hidgas.js"), gas = null;
@@ -1130,7 +1147,13 @@
       if (!f || f.famId !== HHm.FAM_ID) return;
       try { var avN = avaliarFam(f.famId, f.tipoId, f.inst), msgN = avN && avN.ok ? HHm.validarNicho(avN) : null; if (msgN) nichos.push({ id: f.id, ponto: { x: num(f.x, 0), y: num(f.y, 0), z: num(f.z, 0) }, texto: "Hidrômetro " + f.id + ": " + msgN }); } catch (eNi) {}
     });
-    return { trechos: trechos, acessorios: acessorios, pecas: pecas, caixas: caixas, aparelhos: aparelhos, obstaculos: obst, ambientes: obst.ambientes || [], escopo: extra.escopo || null, parametros: extra.parametros || {}, piso: extra.piso, gas: gas, corpos: corpos, aparentes: aparentesE, nichos: nichos };
+    /* MISTURADOR e CRUZAMENTO de água: o ponto que recebe as duas águas sem a peça e os tubos que se topam sem a curva (HidMistura) */
+    var HMi = dep("HidMistura", "./hidmistura.js"), semMist = [], cruzaA = [];
+    if (HMi && typeof avaliarFam === "function") {
+      try { semMist = HMi.precisa(estado, avaliarFam).filter(function (p) { return !p.montado && p.comAF && p.comAQ; }); } catch (eM) { semMist = []; }
+      try { cruzaA = HMi.cruzamentos(estado); } catch (eC) { cruzaA = []; }
+    }
+    return { semMisturador: semMist, cruzamentosAgua: cruzaA, trechos: trechos, acessorios: acessorios, pecas: pecas, caixas: caixas, aparelhos: aparelhos, obstaculos: obst, ambientes: obst.ambientes || [], escopo: extra.escopo || null, parametros: extra.parametros || {}, piso: extra.piso, gas: gas, corpos: corpos, aparentes: aparentesE, nichos: nichos };
   }
 
   /* texto curto para o memorial / painel */
@@ -1348,6 +1371,22 @@
     var np = naoPiora(ctx, ops, "tomada", null); if (!np.ok) return { ok: false, motivo: "afastar o tê: " + np.motivo };
     return { ok: true, ops: ops, texto: "o tê da ventilação anda " + Math.round(feitos[0].de * 1000) + " → " + Math.round(feitos[0].para * 1000) + " mm da junção (a ventilação inteira junto)", mudados: ops.map(function (o) { return String(o.id); }), apagados: [] };
   }
+  /* PONTO COM AS DUAS ÁGUAS SEM MISTURADOR (js/hidmistura.js): a peça, as duas redes chegando nela, o tubo da água misturada e a curva onde os tubos se cruzam, tudo num lote.
+     Dois chuveiros de costas na mesma descida vão juntos: aparar a descida mexe nos dois. A solução que piora o Verificar é recusada e o motor tenta a próxima. */
+  function corrigirMisturador(ctx, a) {
+    var HMi = dep("HidMistura", "./hidmistura.js"), id = (a.correcao && a.correcao.famInst) || a.ids[0]; if (!HMi) return { ok: false, motivo: "o motor do misturador não está carregado" };
+    var r = HMi.montarTodos(ctx, { escopo: [id], validar: function (ops) { var np = naoPiora(ctx, ops, "misturador", null); return np.ok ? true : np.motivo; } });
+    if (!r.montados.some(function (m) { return m.famInst === String(id); })) return { ok: false, motivo: "misturador de " + id + ": " + ((r.recusas.filter(function (q) { return q.famInst === String(id); })[0] || r.recusas[0] || {}).motivo || "o ponto não recebe as duas águas") };
+    return { ok: true, ops: r.ops, texto: r.montados.map(function (m) { return m.texto; }).join("; ") + (r.avisos.length ? ". " + r.avisos.map(function (v) { return v.texto; }).join("; ") : ""),
+             mudados: r.ops.filter(function (o) { return o.op !== "apagar"; }).map(function (o) { return String(o.id); }).filter(function (x, i, l) { return l.indexOf(x) === i; }), apagados: r.ops.filter(function (o) { return o.op === "apagar"; }).map(function (o) { return String(o.id); }) };
+  }
+  /* TUBOS DE ÁGUA QUE SE TOPAM: a curva de transposição no cruzamento; sem a peça no diâmetro, o desvio; sem lugar, o motivo com o número */
+  function corrigirCruzamento(ctx, a) {
+    var HMi = dep("HidMistura", "./hidmistura.js"), par = a.correcao && a.correcao.par; if (!HMi || !par) return { ok: false, motivo: "o motor do misturador não está carregado" };
+    var r = HMi.transpor(ctx, par); if (!r.ok) return { ok: false, motivo: r.motivo };
+    var np = naoPiora(ctx, r.ops, "cruzamento", null); if (!np.ok) return { ok: false, motivo: "transpor " + par.a + " e " + par.b + ": " + np.motivo };
+    return { ok: true, ops: r.ops, texto: r.texto, mudados: r.mudados, apagados: [] };
+  }
   /* a caixa d'água do projeto antigo: a proposta do HidCaixaReligar com a mesma recusa das outras correções (não pode piorar o modelo) */
   function religarCaixa(ctx, caixa) {
     var HRl = dep("HidCaixaReligar", "./hidcaixareligar.js"); if (!HRl) return { ok: false, motivo: "o motor de religar a caixa não está carregado" };
@@ -1369,6 +1408,8 @@
     if (a.regra === "economia.desvioTransposicao" && c.tipo === "transposicao") return { tipo: "transposicao", texto: c.texto };
     if (a.regra === "estrutura.laje") return { tipo: "passante", texto: "Lançar o passante na laje" };
     if (a.regra === "instalacao.aparente" && c.tipo === "embutir") return { tipo: "embutir", texto: c.texto };
+    if (c.tipo === "misturador") return { tipo: "misturador", texto: c.texto, famInst: c.famInst };
+    if (c.tipo === "cruzamento") return { tipo: "cruzamento", texto: c.texto, par: c.par };
     if (c.tipo === "ops" && arr(c.ops).length) return { tipo: "ops", texto: c.texto, ops: c.ops };
     if (c.tipo === "refazer" && arr(c.aparelhos).length) return { tipo: "tracar", texto: "Refazer pelo Traçar automaticamente (o traçado deste aparelho é refeito, com a prévia)", aparelhos: c.aparelhos };
     if (c.tipo === "rt") return { tipo: "rt", texto: c.texto };
@@ -1414,6 +1455,8 @@
       else if (c.tipo === "transposicao") r = corrigirTransposicao(ctx, a);
       else if (c.tipo === "embutir") r = corrigirEmbutir(ctx, a);
       else if (c.tipo === "tomada") r = corrigirTomada(ctx, a);
+      else if (c.tipo === "misturador") r = corrigirMisturador(ctx, a);
+      else if (c.tipo === "cruzamento") r = corrigirCruzamento(ctx, a);
       else if (c.tipo === "caixaReligar") r = religarCaixa(ctx, c.caixa);
       else if (c.tipo === "ops") r = { ok: true, ops: JSON.parse(JSON.stringify(c.ops)), texto: c.texto, mudados: c.ops.map(function (o) { return String(o.id); }), apagados: c.ops.filter(function (o) { return o.op === "apagar"; }).map(function (o) { return String(o.id); }) };
       else return { ok: false, tela: c.tipo, motivo: c.texto, famInst: c.famInst || null, aparelhos: c.aparelhos || null };   /* ligarPeca / tracar / rt: a tela faz (prévia do Traçar) */
@@ -1425,7 +1468,20 @@
     var pts = arr(amb && amb.calc && amb.calc.contorno); if (pts.length < 3) return false;   // hid:ok polígono tem 3+ vértices (geometria)
     var T = porIdTr(ctx.estado), P = a.ponto && a.ponto.x != null ? a.ponto : null;
     if (!P && a.ids.length && T[a.ids[0]]) { var t = T[a.ids[0]]; P = { x: (t.p1.x + t.p2.x) / 2, z: (t.p1.z + t.p2.z) / 2 }; }
+    if (P && P.y != null && a.correcao && /^(misturador|cruzamento)$/.test(a.correcao.tipo)) return naFace(ctx, P, amb);
     return !!P && dentroPoli({ x: P.x, z: P.z }, pts);
+  }
+  /* O PONTO NA PAREDE: o chuveiro e o tubo embutido ficam NA face, e o contorno do cômodo acaba nela. Na obra de prova o ponto estava 1 mm
+     fora e o "Corrigir tudo neste ambiente" deixava o banheiro sem misturador, calado. Vale o cômodo mais próximo do mesmo pavimento, com
+     a tolerância que a cota do aparelho já usa; o do outro lado da parede está mais longe e não é mexido */
+  function naFace(ctx, P, amb) {
+    var meu = INF, menor = INF;
+    arr(ctx.estado && ctx.estado.ambientes).forEach(function (x) {
+      var cl = x && x.calc, k = arr(cl && cl.contorno); if (k.length < 3) return;   // hid:ok polígono tem 3+ vértices (geometria)
+      if (P.y < num(cl.base, -INF) - GEO.alturaSoleira - EPS || P.y > num(cl.topo, INF) + EPS) return;
+      var d = dentroPoli({ x: P.x, z: P.z }, k) ? 0 : distPoli(P, k); if (d < menor) menor = d; if (String(x.id) === String(amb.id)) meu = d;
+    });
+    return meu <= GEO.faceAmbiente * 2 && meu <= menor + EPS;
   }
   /* CORRIGIR TUDO NESTE AMBIENTE: um achado por vez, cada um no modelo já corrigido (os ids e as cotas mudam), até não sobrar nada que
      se corrige sozinho — TODAS as ops num lote (a tela: uma prévia, um Ctrl+Z) */
@@ -1433,9 +1489,10 @@
     var amb = ambDe(ctx.estado, ambId); if (!amb) return { ok: false, motivo: "ambiente " + ambId + " não encontrado", ops: [] };
     var ops = [], textos = [], feitos = 0, recusados = {}, c2 = { estado: ctx.estado, avaliarFam: ctx.avaliarFam, ops: arr(ctx.ops) };
     for (var k = 0; k < CORR.iteracoes; k++) {
-      var lista = achadosCorr(c2).filter(function (a) { return a.correcao && /^(inclinacao|ponta|bitola|luva|passante|embutir|tomada)$/.test(a.correcao.tipo) && !recusados[a.chave.replace(/^[vc]\d+:/, "")] && noAmbiente(c2, a, amb); });
+      var lista = achadosCorr(c2).filter(function (a) { return a.correcao && /^(inclinacao|ponta|bitola|luva|passante|embutir|tomada|misturador|cruzamento)$/.test(a.correcao.tipo) && !recusados[a.chave.replace(/^[vc]\d+:/, "")] && noAmbiente(c2, a, amb); });
       if (!lista.length) break;
-      var a = lista[0], r = proporCorr(c2, a);
+      /* o misturador e o cruzamento primeiro: cada recusa gasta uma volta das CORR.iteracoes e, num banheiro cheio de tubo aparente, a vez deles não chegava */
+      var a = lista.filter(function (x) { return /^(misturador|cruzamento)$/.test(x.correcao.tipo); })[0] || lista[0], r = proporCorr(c2, a);
       if (!r.ok) { recusados[a.chave.replace(/^[vc]\d+:/, "")] = r.motivo; continue; }
       r.ops.forEach(function (o) { ops.push(o); }); textos.push(r.texto); feitos++;
       var est2 = aplicarEm(c2, r.ops); if (!est2) break;

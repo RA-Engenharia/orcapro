@@ -1140,21 +1140,22 @@
   /* ================================================================ QUADRO MONTADO DO PROJETO (pedido 244, 28/12/2026)
      No lugar do esquema de retângulos: a família ele-quadro do modelo, avaliada com o projeto e vista de frente (js/hidpecareal.js),
      sem a porta. A ordem, os polos e a reserva são os do montarQuadro (os mesmos da família): mudou o circuito, muda o desenho.
-     Por cima: a etiqueta com o número de cada circuito, a fiação de saída e de entrada nas cores do condutor, o pente de cada DR e as
-     chamadas só do que fica na borda (nada de linha cruzando os disjuntores). */
-  var QM_COR = { F: "#c62828", N: "#1e63c4", PE: "#1f8a3b", tinta: "#1f2328", cinza: "#6b7280", pente: "#474d57", fio: "#9aa1ab" };
-  var QM_LAT = 38, QM_TOPO = 26;
+     29/12/2026 (pedidos 254 e 255): a fiação, o pente, a barra de neutro de cada DR, os terminais e as anilhas são os do 3D (js/elequadrofios.js); a folha não
+     desenha fio por conta própria. Por cima só a etiqueta de cada circuito, na face do dispositivo, e as chamadas do que fica na borda. */
+  var QM_COR = { tinta: "#1f2328", cinza: "#6b7280" };
+  var QM_LAT = 38, QM_TOPO = 14;   /* em cima da caixa: a linha do alimentador e as pontas dos fios que entram */
   function quadroDados(PQ, avaliarFam, Q) {
     var A = PQ && PQ._A, f = A && A.quadro && A.quadro.f, EFa = dep("EleFamilias", "./elefamilias.js"), EC = dep("EleCircuitos", "./elecircuitos.js");
     if (typeof avaliarFam !== "function" || !EFa || !EFa.montarQuadro) return null;
     var pj = A && A.projeto ? (typeof A.projeto === "object" ? JSON.stringify(A.projeto) : A.projeto) : projetoDoQuadro(Q); if (!pj) return null;
     function monta(famId, tipoId, inst0) {
-      var inst = {}, k, av; for (k in inst0) inst[k] = inst0[k]; inst.Frente = false; inst.Porta_aberta = false; inst.Projeto_eletrico = pj;
+      var inst = {}, k, av; for (k in inst0) inst[k] = inst0[k]; inst.Frente = false; inst.Porta_aberta = true; inst.Projeto_eletrico = pj;   /* as duas juntas = "ver por dentro", com a fiação */
       try { av = avaliarFam(famId, tipoId, inst); } catch (e) { return null; }
       if (!av || !arr(av.solidos).length || !av.valores) return null;
+      av = { valores: av.valores, solidos: av.solidos.filter(function (s) { return !s.parte; }) };   /* sem a porta de chapa, que nesse estado está aberta para o lado */
       var v = av.valores, mont = EFa.montarQuadro(v.Projeto_eletrico || pj, { capacidade: Math.max(1, Math.round(+v.Disjuntores || 12)), fileiras: Math.max(1, Math.round(+v.Fileiras || 1)), capFileira: Math.max(1, Math.round(+v.Modulos_fileira || 12)), disjuntores: Math.round(+v.Disjuntores || 12) });
       if (!mont || !mont.temProjeto) return null;
-      return { av: av, v: v, mont: mont, W: +v.Largura, H: +v.Altura, metal: /aco/i.test(txt(v.Material_quadro)) };
+      return { av: av, v: v, mont: mont, lig: EFa.ligacoesDoQuadro ? EFa.ligacoesDoQuadro(v, mont) : null, yc: +v.Altura_montagem || 1.5, W: +v.Largura, H: +v.Altura, metal: /aco/i.test(txt(v.Material_quadro)) };
     }
     if (f && f.famId === "ele-quadro") { var r0 = monta(f.famId, f.tipoId, f.inst || {}); if (r0 && !r0.mont.excedeu) return r0; }
     /* ⚠ (pedido 244) o quadro com as peças vale para QUALQUER tamanho: família do modelo sem as peças (ou pequena) → o quadro do catálogo que comporta,
@@ -1179,7 +1180,7 @@
   }
   /* a vista de frente sem a porta e sem a moldura: tudo o que não é dispositivo, trilho ou fio é cortado na face dos dispositivos */
   function quadroVista(q, k) {
-    var H0 = PV(), dentro = /din|man[ií]pul|lat[aã]o|isola|indicador|galvanizado/i, ML = malhas(q.av), zd = 0;
+    var H0 = PV(), dentro = /din|man[ií]pul|lat[aã]o|isola|indicador|galvanizado|anilha|terminal|cobre/i, ML = malhas(q.av), zd = 0;
     ML.forEach(function (m) { if (dentro.test(m.material)) zd = Math.max(zd, H0.caixaDe([m]).z1); });
     ML = ML.map(function (m) {
       if (dentro.test(m.material)) return m;
@@ -1196,10 +1197,6 @@
     var F = []; iv.forEach(function (p) { var u = F[F.length - 1]; if (u && p[0] <= u[1] + 0.008) u[1] = Math.max(u[1], p[1]); else F.push([p[0], p[1]]); });
     F.reverse();   /* a fileira 0 é a de cima */
     return { vi: vi, J: J, filas: F, bb: bb };
-  }
-  function qmFio(D, pts, cor, mm, cam) {
-    D.traco(pts, false);
-    D.add('<polyline points="' + pts.map(function (p) { return n3(p[0]) + "," + n3(p[1]); }).join(" ") + '" fill="none" stroke="' + cor + '" stroke-width="' + n3(mm) + '" stroke-linecap="round" stroke-linejoin="round" data-cam="' + cam + '"/>');
   }
   /* quadroMontado(D, x, y, o) -> { w, h } | null (sem a família do modelo: quem chama desenha o esquema) */
   function quadroMontado(D, x, y, o) {
@@ -1222,49 +1219,29 @@
     function Y(wy) { return oy - wy * k; }
     var drs = arr(Q.drs), nDR = {}; drs.forEach(function (d, i) { nDR[d.id] = "DR" + (drs.length > 1 ? i + 1 : ""); });
     var itens = arr(q.mont.itens).filter(function (it) { return G.filas[it.fileira]; }).map(function (it) {
-      var x0 = X((-cap / 2 + it.coluna) * 0.0177), w = it.modulos * P, f = G.filas[it.fileira];
+      var x0 = X((-cap / 2 + it.coluna) * 0.0177), w = it.modulos * P, f = G.filas[it.fileira], wr = it.In > 63 && it.dim && it.dim.W ? it.dim.W * k : w; x0 += (w - wr) / 2; w = wr;   /* o geral caixa moldada é mais estreito que os módulos que ele ocupa */
       return { it: it, x: x0, w: w, top: Y(f[1]), base: Y(f[0]) };
     });
-    /* o parafuso do borne fica a ~11 mm (da peça) da ponta do corpo */
-    var recuo = 0.012 * k;
-    function polo(o0, p) { return o0.x + (p + 0.5) * (o0.w / Math.max(1, o0.it.polos || 1)); }
-    /* pente de cada trecho: os disjuntores seguidos do mesmo DR (ou os ligados direto no geral) na mesma fileira */
-    var runs = [], at = null;
-    itens.forEach(function (o0) {
-      if (o0.it.tipo !== "disj") { at = null; return; }
-      var g = o0.it.dr || "", f = o0.it.fileira; if (at && at.g === g && at.f === f) at.l.push(o0); else runs.push(at = { g: g, f: f, l: [o0] });
-    });
-    runs.forEach(function (r) {
-      var a = r.l[0], b = r.l[r.l.length - 1], x1 = polo(a, 0) - P * 0.28, x2 = polo(b, Math.max(1, b.it.polos || 1) - 1) + P * 0.28, yp = a.top - 2.4;
-      /* ⚠ pente liga disjuntores VIZINHOS: num sozinho virava um toco solto, e em cima de um bipolar parecia ponte entre as duas fases */
-      if (r.l.length < 2) return;
-      r.l.forEach(function (o0) { for (var p = 0; p < Math.max(1, o0.it.polos || 1); p++) qmFio(D, [[polo(o0, p), yp], [polo(o0, p), o0.top + recuo]], QM_COR.pente, 0.7, "ELE-CIRC"); });
-      poli(D, ret(x1, yp - 0.9, x2 - x1, 1.8), QM_COR.pente, null, 0);
-    });
-    /* saídas (fase) e etiqueta de cada módulo */
+    /* a etiqueta de cada módulo, na face do dispositivo, embaixo da alavanca: assim o borne, o terminal e a anilha ficam à vista */
     itens.forEach(function (o0) {
       var it = o0.it, rot = it.tipo === "disj" ? txt(it.circuito).replace(/^C/, "") : it.tipo === "geral" ? "Geral" : it.tipo === "dps" ? "DPS" : it.tipo === "dr" ? nDR[it.etiqueta] || "DR" : "";   /* o módulo do DR traz o id na etiqueta (circuito é nulo) */
       if (!rot) return;
-      var ye = o0.base + 1.6, he = 4.4, xa = o0.x + 0.4, wa = o0.w - 0.8;
-      if (it.tipo === "disj") for (var p = 0; p < Math.max(1, it.polos || 1); p++) qmFio(D, [[polo(o0, p), o0.base - recuo], [polo(o0, p), ye + he + 1.6]], QM_COR.F, 0.8, "ELE-COND-F");
-      var hL = larg(rot, 2.6) + 0.8 > wa ? 2.0 : 2.6;
+      var he = Math.min(4.4, 0.0098 * k), ye = Y(q.lig ? q.yc + q.lig.q.y[it.fileira] / 1000 - 0.0125 : 0) , xa = o0.x + 0.4, wa = o0.w - 0.8; if (!q.lig) ye = o0.base + 1.6;
+      var hL = larg(rot, 2.6) + 0.8 > wa || he < 3.4 ? 2.0 : 2.6;
       poli(D, ret(xa, ye, wa, he), "#ffffff", QM_COR.tinta, 0.25);
       T(D, xa + wa / 2, ye + he / 2, rot, hL, { al: "C", meio: true, peso: 0.7, cor: QM_COR.tinta });
     });
-    /* entrada: fases no geral, neutro na barra azul, terra na barra verde — três descidas retas pela boca de cima */
-    var yEnt = by - 9, geral = itens.filter(function (o0) { return o0.it.tipo === "geral"; })[0];
-    if (geral) for (var pg = 0; pg < Math.max(1, geral.it.polos || 1); pg++) qmFio(D, [[polo(geral, pg), yEnt], [polo(geral, pg), geral.top + recuo]], QM_COR.F, 1.0, "ELE-COND-F");
-    var barras = qmBarras(G, q);
-    if (barras.N) qmFio(D, [[X(barras.N.x), yEnt], [X(barras.N.x), Y(barras.N.y1)]], QM_COR.N, 1.0, "ELE-COND-N");
-    if (barras.PE) qmFio(D, [[X(barras.PE.x), yEnt], [X(barras.PE.x), Y(barras.PE.y1)]], QM_COR.PE, 1.0, "ELE-COND-T");
+    var geral = itens.filter(function (o0) { return o0.it.tipo === "geral"; })[0], barras = qmBarras(q);
     var al = Q.alimentador || {}, sec = fin(al.secao) ? br(al.secao, al.secao % 1 ? 1 : 0) + " mm²" : "seção a conferir", pe = fin(al.pe) ? br(al.pe, al.pe % 1 ? 1 : 0) + " mm²" : "a conferir";
     var t1 = "Entrada do alimentador: " + (geral ? Math.max(1, geral.it.polos || 1) + " fases" : "fases") + " e neutro " + sec + ", terra " + pe;
-    T(D, bx + Wb / 2, by - 11.2, t1, 2.2, { al: "C", cor: fin(al.secao) ? QM_COR.tinta : VERM });
+    T(D, bx + Wb / 2, by - 7.6, t1, 2.2, { al: "C", cor: fin(al.secao) ? QM_COR.tinta : VERM });
     /* chamadas do que fica na borda */
     var esq = [], dir = [];
     if (geral) esq.push({ ax: geral.x + 0.3, ay: (geral.top + geral.base) / 2, t: ["Disjuntor geral", Math.max(1, geral.it.polos || 1) + " polos, " + ((Q.geral && Q.geral.In) || "?") + " A"] });
-    if (barras.N) esq.push({ ax: X(barras.N.x), ay: Y((barras.N.y0 + barras.N.y1) / 2), t: ["Barra de neutro", "(azul)"] });
-    if (barras.PE) dir.push({ ax: X(barras.PE.x), ay: Y((barras.PE.y0 + barras.PE.y1) / 2), t: ["Barra de terra", "(verde)"] });
+    if (barras.N) esq.push({ ax: X(barras.N.x), ay: Y(barras.N.y0 + 0.005), t: ["Barra de neutro", "(azul)"] });
+    var bD = barras.DR.filter(function (d) { return d.x > 0; })[0] || barras.DR[0];
+    if (bD) (bD.x > 0 ? dir : esq).push({ ax: X(bD.x), ay: Y((bD.y0 + bD.y1) / 2), t: ["Neutro do DR", "barra só dele"] });
+    if (barras.PE) dir.push({ ax: X(barras.PE.x), ay: Y(barras.PE.y0 + 0.005), t: ["Barra de terra", "(verde)"] });
     var tr = itens[itens.length - 1], res = itens.filter(function (o0) { return o0.it.tipo === "reserva"; }), ult = res[res.length - 1];
     if (ult) dir.push({ ax: ult.x + ult.w - 0.6, ay: (ult.top + ult.base) / 2, t: ["Reserva com", "tampa cega"] });
     if (G.filas.length) { var f0 = G.filas[G.filas.length > 1 ? 1 : 0]; dir.push({ ax: X(cap / 2 * 0.0177) + 1.2, ay: Y((f0[0] + f0[1]) / 2), t: ["Trilho DIN", "35 mm"] }); }
@@ -1282,6 +1259,13 @@
     var L = [];
     /* os DR (corrente e circuitos) já estão no unifilar e na tabela de demanda: não se repetem aqui */
     if (Q.dps) L.push({ s: "DPS classe " + Q.dps.classe + " (" + Q.dps.qtd + " un), Uc " + Q.dps.uc + " V, " + (Q.dps.classe === "I" ? "Iimp " + br(+Q.dps.iimp, 1) : "In " + Q.dps.in) + " kA." });
+    if (q.lig) {
+      var sG = q.lig.r.secaoGeral, nB = arr(q.lig.r.barrasDR).length;
+      L.push({ s: "Ligações: do geral ao DPS, aos DR e aos pentes, " + br(sG, sG % 1 ? 1 : 0) + " mm²." + (nB ? " O neutro de cada DR sai para uma barra só dele." : "") + " Terminal tubular em toda ponta de fio e anilha com o número do circuito." });
+      var XF = dep("EleQuadroFios", "./elequadrofios.js"), Lt = XF && XF.lista(q.lig.r);
+      if (Lt) L.push({ s: "Terminais tubulares: " + Lt.terminais.map(function (t) { return t.n + " de " + br(t.secao, t.secao % 1 ? 1 : 0) + " mm² (" + t.cor + ")"; }).join(", ") + ". Anilhas, por faixa do cabo: " + Lt.anilhas.map(function (a) { return a.n + " " + a.codigo; }).join(", ") + "." });
+      arr(q.lig.r.avisos).forEach(function (a) { L.push({ s: a, cor: VERM }); });
+    }
     var geral = arr(q.mont.itens).filter(function (it) { return it.tipo === "geral"; })[0], tot = conta ? conta.total : null;
     var s = conta ? conta.texto.replace(/ · /g, ", ") : arr(q.mont.itens).length + " espaços";
     if (q.doCatalogo) s = s.replace(/, quadro de \d+ espaços/, "");
@@ -1289,14 +1273,12 @@
     L.push({ s: s + (q.doCatalogo ? ". Quadro de " + q.doCatalogo + " espaços do catálogo, ordem do unifilar." : ". Alavancas, bornes e ordem como no modelo."), attr: tot == null ? "" : ' data-modulos="' + tot + '"' });
     return L;
   }
-  /* as barras pelo material do suporte: azul (neutro) e verde (terra); o topo é onde o fio entra */
-  function qmBarras(G, q) {
-    var out = {}, H0 = PV(), ML = malhas(q.av);
-    ML.forEach(function (m) {
-      var k = /isola[cç][aã]o azul/i.test(m.material) ? "N" : /isola[cç][aã]o verde/i.test(m.material) ? "PE" : null; if (!k) return;
-      var b = H0.caixaDe([m]); out[k] = { x: (b.x0 + b.x1) / 2, y0: b.y0, y1: b.y1 };
-    });
-    void G; return out;
+  /* as barras, em metros da peça, da mesma conta que as desenhou: { N, PE, DR: [...] } */
+  function qmBarras(q) {
+    var o = { DR: [] }, g = q.lig; if (!g) return o;
+    function b(x, y, L, vert) { x /= 1000; y = q.yc + y / 1000; L /= 2000; return { x: x, y0: y - (vert ? L : 0.005), y1: y + (vert ? L : 0.005) }; }
+    o.N = b(-g.b.x, g.b.y, 1000 * (+q.v.Barra_N || 0.077), g.b.vert); o.PE = b(g.b.x, g.b.y, 1000 * (+q.v.Barra_T || 0.077), g.b.vert);
+    o.DR = arr(g.r.barrasDR).map(function (d) { var r = b(d.x, d.y, d.L, d.vert); r.dr = d.dr; return r; }); return o;
   }
   function qmChamadas(D, L, xLab, xBorda, lado, yTop, yBot) {
     L.sort(function (a, b) { return a.ay - b.ay; });

@@ -11,6 +11,7 @@
  *
  *   EleProjeto.gerar({ ops | estado, avaliarFam, criterios, ambientes?, loteId? })
  *     → { ok, motivo?, lote (UM lote; null se nada a mudar), ops, passos[{id, rotulo, ops, mudou}], relatorio, avisos[], pendencias[] }
+ *     tracado: "teto" | "parede" (29/12/2026, #244 — js/eleparede.js); sem ele, a opção gravada no quadro, e pelo teto no projeto novo. As duas lado a lado, com números: js/eleopcoes.js
  *   EleProjeto.relatorio(estado, avaliarFam, criterios) → o relatório do que está no modelo (sem mudar nada)
  *
  * IDEMPOTENTE: depois de cada passo o estado é refeito com as ops (BimEdit.aplicar) e o passo só entra no lote se mudou o estado
@@ -125,14 +126,16 @@
       return mudou;
     }
     /* (a) pontos */
-    var ga = Au.gerar({ estado: estado, avaliarFam: aval, ambientes: o.ambientes || null, criterios: o.criterios, loteId: "ep" });
+    /* (as duas opções de traçado têm os passos (a) a (b) em comum — é mais da metade do tempo: quem compara (js/eleopcoes.js) passa `guarda` na 1ª e devolve o que ficou nela como `partida` na 2ª) */
+    var PT = o.partida && o.partida.nOps === base.length ? o.partida : null;
+    var ga = PT ? { ok: true, ops: [] } : Au.gerar({ estado: estado, avaliarFam: aval, ambientes: o.ambientes || null, criterios: o.criterios, loteId: "ep" });
     if (!ga.ok) { out.motivo = ga.motivo || "o lançamento dos pontos não rodou."; return out; }
     arr(ga.avisos).forEach(function (a) { out.avisos.push(a); }); arr(ga.pendencias).forEach(function (p) {
       var t = p.texto || String(p);
       if (/rode Instalações › Circuitos e quadro/.test(t)) return;   /* o aviso do "Lançar pontos" ("rode os circuitos") não vale aqui: este clique já os roda */
       out.pendencias.push(t);
     });
-    passo("pontos", "Pontos elétricos (luz, TUG, TUE, interruptores)", ga.ops || (ga.lote ? ga.lote.ops : []));
+    if (!PT) passo("pontos", "Pontos elétricos (luz, TUG, TUE, interruptores)", ga.ops || (ga.lote ? ga.lote.ops : []));
     /* (a2) o ponto que o SISTEMA deixou em lugar PROIBIDO — nos volumes 0, 1 e 2 do banheiro (ELE_BOX, NBR 5410 9.1.4.3.1) ou no vão
        de porta/janela (ELE_EM_VAO) — é relançado sozinho, ANTES da ligação e dos circuitos (o eletroduto já nasce no lugar novo).
        ⚠ Por que isto é seguro (18/12/2026) — não afrouxe nenhuma das cinco:
@@ -186,7 +189,7 @@
       if (G1) G1.nos.forEach(function (nd) { var e0 = G1.adj[nd.k][0], m0 = nd.tipo === "ponta" && G1.adj[nd.k].length === 1 && e0.trecho ? /^lig-(.+?)-el-\d/.exec(e0.trecho) : null; if (m0) m[e0.trecho] = m0[1]; });
       return m;
     }
-    if (o.autoCorrigir !== false && AuP && AuP.auditar) {
+    if (!PT && o.autoCorrigir !== false && AuP && AuP.auditar) {
       /* ⚠ O auditor de pontos é CARO no modelo grande (ele monta o "relançar" de cada achado: ~3 s numa casa de 50 ambientes). Por isso
          (medido 18/12/2026: 7 pontos, um por volta = +50 s no clique): uma auditoria por volta, e cada volta leva JUNTOS os pontos cujos
          relançamentos não tocam um id em comum (ambientes diferentes). O lote fica só se TODOS saem do lugar proibido e os erros caem
@@ -233,7 +236,7 @@
     }
     /* (b) ligação da iluminação, ambiente por ambiente (só onde há luminária) */
     var Il = EI();
-    if (Il && Il.ligar) {
+    if (!PT && Il && Il.ligar) {
       arr(estado.ambientes).forEach(function (a) {
         if (!a || !a.calc || arr(a.calc.contorno).length < 3) return;
         if (!arr(estado.familias).some(function (f) { return f && /^ra-luminaria$|^ra-ilum-/.test(String(f.famId)); })) return;
@@ -255,13 +258,19 @@
     /* (c)+(d) circuitos, quadro, eletrodutos e o projeto gravado no quadro — até convergir (rl, voltas, motivoC e nCirc: no (a2)) */
     function circuitos() {
       for (var v = 0; v < 3; v++) {
-        rl = Ci.lancar({ estado: estado, avaliarFam: aval, criterios: o.criterios, loteId: "ep" + nCirc, tracar: true });
+        rl = Ci.lancar({ estado: estado, avaliarFam: aval, criterios: o.criterios, loteId: "ep" + nCirc, tracar: true, tracado: o.tracado });
         voltas++;
         if (!rl.ok) { motivoC = rl.motivo || "os circuitos não rodaram."; break; }
         arr(rl.avisos).forEach(function (a) { if (out.avisos.indexOf(a) < 0) out.avisos.push(a); });
+        out.tracado = rl.tracado; if (rl.parede && (rl.parede.ligacoes || arr(rl.parede.semUso).length)) out.parede = rl.parede;   /* (a volta seguinte acha tudo ligado e nada diz) */
         var k = nCirc++;
         if (!rl.lote || !passo("circuitos" + k, "Circuitos, quadro e eletrodutos" + (k ? " (acerto " + k + ")" : ""), rl.ops)) break;
       }
+    }
+    if (PT) {
+      acc = copia(PT.acc); estado = refaz(); sig = assinatura(estado); out.passos = copia(PT.passos); out.avisos = PT.avisos.slice(); out.pendencias = PT.pendencias.slice(); out.corrigidos = copia(PT.corrigidos); manuais = PT.manuais.slice();
+    } else if (o.guarda && !nCirc) {   /* (se a correção dos pontos já refez os circuitos, o que há aqui é da opção pedida: não serve à outra) */
+      o.guarda.nOps = base.length; o.guarda.acc = copia(acc); o.guarda.passos = copia(out.passos); o.guarda.avisos = out.avisos.slice(); o.guarda.pendencias = out.pendencias.slice(); o.guarda.corrigidos = copia(out.corrigidos); o.guarda.manuais = manuais.slice();
     }
     circuitos();
     /* (c2) os CORRIGIR SEGUROS do auditor da ligação, sozinhos (18/12/2026): o projeto não pode terminar com erro que o próprio Corrigir

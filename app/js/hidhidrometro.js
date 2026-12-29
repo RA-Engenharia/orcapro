@@ -104,22 +104,22 @@
   var MODELOS = [
     fae("fae-dn20-qn15-multijato", 20, 1.5), fae("fae-dn20-qn25-multijato", 20, 2.5), fae("fae-dn20-qn075-multijato", 20, 0.75), fae("fae-dn15-qn15-multijato", 15, 1.5), fae("fae-dn15-qn075-multijato", 15, 0.75),
     { id: "dn15-qn075-unijato", nome: "Unijato DN 15 (1/2\") Qn 0,75 m³/h (Qmáx 1,5) — 115 mm, classe B", dn: 15, dnAgua: 20, qn: 0.75, qmax: 1.5, principio: "unijato", fab: "Dismed Medidores", codigo: "UJB0",
-      L: 0.115, G: 0.075, acima: 0.063, tampa: 0.124, C: 0.196, dTubete: 0.013, fonte: DISMED_FONTE, link: DISMED_LINK, edicao: DISMED_ED, pag: 3, conferir: CONF_DISMED },
+      L: 0.115, G: 0.075, acima: 0.063, abaixo: 0.019, tampa: 0.124, C: 0.196, dTubete: 0.013, fonte: DISMED_FONTE, link: DISMED_LINK, edicao: DISMED_ED, pag: 3, conferir: CONF_DISMED },
     { id: "dn20-qn15-unijato", nome: "Unijato DN 20 (3/4\") Qn 1,5 m³/h (Qmáx 3,0) — 190 mm, classe B", dn: 20, dnAgua: 25, qn: 1.5, qmax: 3, principio: "unijato", fab: "Dismed Medidores", codigo: "UJB1",
-      L: 0.19, G: 0.086, acima: 0.072, tampa: 0.124, C: 0.287, dTubete: 0.019, fonte: DISMED_FONTE + "; o comprimento de 190 mm também é o espaço do hidrômetro do kit Saneago EN00.0236 rev. 01", link: DISMED_LINK, edicao: DISMED_ED, pag: 3, conferir: CONF_DISMED },
+      L: 0.19, G: 0.086, acima: 0.072, abaixo: 0.022, tampa: 0.124, C: 0.287, dTubete: 0.019, fonte: DISMED_FONTE + "; o comprimento de 190 mm também é o espaço do hidrômetro do kit Saneago EN00.0236 rev. 01", link: DISMED_LINK, edicao: DISMED_ED, pag: 3, conferir: CONF_DISMED },
     { id: "dn20-qn25-unijato", nome: "Unijato DN 20 (3/4\") Qn 2,5 m³/h (Qmáx 5,0) — 190 mm, classe B", dn: 20, dnAgua: 25, qn: 2.5, qmax: 5, principio: "unijato", fab: "Dismed Medidores", codigo: "UJB2",
-      L: 0.19, G: 0.086, acima: 0.072, tampa: 0.124, C: 0.287, dTubete: 0.019, fonte: DISMED_FONTE + " (o Qn 2,5 só existe em DN 20 nesta ficha; mesmas cotas da coluna DN 20 / 190 mm)", link: DISMED_LINK, edicao: DISMED_ED, pag: 3, conferir: CONF_DISMED },
+      L: 0.19, G: 0.086, acima: 0.072, abaixo: 0.022, tampa: 0.124, C: 0.287, dTubete: 0.019, fonte: DISMED_FONTE + " (o Qn 2,5 só existe em DN 20 nesta ficha; mesmas cotas da coluna DN 20 / 190 mm)", link: DISMED_LINK, edicao: DISMED_ED, pag: 3, conferir: CONF_DISMED },
     { id: "dn20-qn25-volumetrico", nome: "Volumétrico DN 20 (3/4\") Qn 2,5 m³/h (Qmáx 5,0) — 115 mm", dn: 20, dnAgua: 25, qn: 2.5, qmax: 5, principio: "volumetrico", fab: "Especificação DAE Jundiaí (sem fabricante)", codigo: "ETM-031",
       L: 0.115, G: 0.086, acima: 0.111, tampa: 0, C: 0, dTubete: 0.019, fonte: "DAE Jundiaí, ETM-031 versão 2 (04/12/2025), item 4.1: volumétrico DN 20 (3/4\"), Qn 2,5, comprimento 115 mm; item 4.1.7: altura MÁXIMA de 111 mm entre o eixo e a face superior da relojoaria sem a tampa", link: "https://daejundiai.com.br/wp-content/uploads/2025/12/ETM-31.pdf", edicao: "ETM-031 versão 2 (04/12/2025)", pag: 4,
       conferir: ["Altura_acima_eixo: 111 mm é o MÁXIMO da ETM-031 (item 4.1.7), não a cota de um modelo", "Largura (diâmetro do corpo): a ETM-031 não cota; 86 mm é a reserva do unijato DN 20 da Dismed", "Altura_tampa_aberta, comprimento com conexões e tubete: sem ficha de volumétrico"] },
     { id: "lao-dn25-qn35-multijato", nome: "LAO Multijato magnético DN 25 (1\") Qn 3,5 m³/h (Qmáx 7) — classe B", dn: 25, dnAgua: 32, qn: 3.5, qmax: 7, principio: "multijato", fab: "LAO Indústria", codigo: "MJ9B3 / MJ4B3",
-      L: 0.26, G: 0.1, acima: 0.09, tampa: 0.16, C: 0.378, dTubete: 0.025, fonte: LAO_FONTE, link: LAO_LINK, edicao: "cat. 4509010, rev. 2015", pag: 2, conferir: CONF_LAO },
+      L: 0.26, G: 0.1, acima: 0.09, abaixo: 0.032, tampa: 0.16, C: 0.378, dTubete: 0.025, fonte: LAO_FONTE, link: LAO_LINK, edicao: "cat. 4509010, rev. 2015", pag: 2, conferir: CONF_LAO },
     { id: "lao-dn25-qn5-multijato", nome: "LAO Multijato magnético DN 25 (1\") Qn 5 m³/h (Qmáx 10) — classe B", dn: 25, dnAgua: 32, qn: 5, qmax: 10, principio: "multijato", fab: "LAO Indústria", codigo: "MJ9B4 / MJ4B4",
-      L: 0.26, G: 0.1, acima: 0.09, tampa: 0.16, C: 0.378, dTubete: 0.025, fonte: LAO_FONTE, link: LAO_LINK, edicao: "cat. 4509010, rev. 2015", pag: 2, conferir: CONF_LAO },
+      L: 0.26, G: 0.1, acima: 0.09, abaixo: 0.032, tampa: 0.16, C: 0.378, dTubete: 0.025, fonte: LAO_FONTE, link: LAO_LINK, edicao: "cat. 4509010, rev. 2015", pag: 2, conferir: CONF_LAO },
     { id: "lao-dn40-qn10-multijato", nome: "LAO Multijato magnético DN 40 (1 1/2\") Qn 10 m³/h (Qmáx 20) — classe B", dn: 40, dnAgua: 50, qn: 10, qmax: 20, principio: "multijato", fab: "LAO Indústria", codigo: "MJ9B5 / MJ4B5",
-      L: 0.3, G: 0.122, acima: 0.103, tampa: 0.18, C: 0.438, dTubete: 0.038, fonte: LAO_FONTE, link: LAO_LINK, edicao: "cat. 4509010, rev. 2015", pag: 2, conferir: CONF_LAO },
+      L: 0.3, G: 0.122, acima: 0.103, abaixo: 0.042, tampa: 0.18, C: 0.438, dTubete: 0.038, fonte: LAO_FONTE, link: LAO_LINK, edicao: "cat. 4509010, rev. 2015", pag: 2, conferir: CONF_LAO },
     { id: "lao-dn50-qn15-multijato", nome: "LAO Multijato magnético DN 50 (2\") Qn 15 m³/h (Qmáx 30) — flangeado, classe B", dn: 50, dnAgua: 60, qn: 15, qmax: 30, principio: "multijato", fab: "LAO Indústria", codigo: "MJ9B6 / MJ4B6",
-      L: 0.27, G: 0.17, acima: 0.123, tampa: 0.211, C: 0.34, dTubete: 0.05, fonte: LAO_FONTE, link: LAO_LINK, edicao: "cat. 4509010, rev. 2015", pag: 2,
+      L: 0.27, G: 0.17, acima: 0.123, abaixo: 0.084, corpo: "Azul", tampa: 0.211, C: 0.34, dTubete: 0.05, fonte: LAO_FONTE, link: LAO_LINK, edicao: "cat. 4509010, rev. 2015", pag: 2,
       conferir: CONF_LAO.concat(["DN 50 é flangeado (contra-flanges): a ligação ao tubo soldável DN 60 depende da conexão escolhida", "Comprimento 270 mm (ficha LAO, B) diverge de outros fabricantes (300 mm): conferir o modelo comprado"]) }
   ];
   /* hid:fisica-fim */
@@ -152,6 +152,7 @@
       P("Pagina_ficha", "inteiro", 0, GRUPO, "Página da ficha (0 = sem ficha)"), P("Pagina_cotas", "inteiro", 0, GRUPO, "Página com a tabela de cotas (0 = não há)"), P("Cotas_ficha", "texto", "", GRUPO, "Cotas da ficha"),
       P("A_conferir", "simnao", true, GRUPO, "Sim = há cota que a ficha não dá"), P("Conferir", "texto", "", GRUPO, "O que conferir neste modelo"), P("Sistemas_RA", "texto", "agua_fria", GRUPO, "Sistemas dos conectores"),
       P("Principio", "texto", "unijato", T, "Princípio de medição: unijato, multijato ou volumetrico"),
+      P("Desenho", "inteiro", 1, T, "Forma desenhada: 1 = multijato de corpo compacto (FAE), 2 = unijato (Dismed), 3 = multijato de latão com aro oitavado (LAO), 4 = volumétrico"),
       P("DN_nominal", "numero", 20, T, "DN nominal do hidrômetro (mm): 15, 20, 25, 40, 50"), P("DN_agua", "numero", 25, T, "DN do tubo soldável que liga na entrada e na saída (mm)"),
       P("Vazao_nominal_m3h", "numero", 1.5, T, "Vazão nominal Qn (m³/h)"), P("Vazao_maxima_m3h", "numero", 3, T, "Vazão máxima Qmáx (m³/h)"),
       P("Comprimento", "comprimento", 0.19, T, "Comprimento do corpo sem conexões (m)"), P("Largura", "comprimento", 0.08, T, "Largura (diâmetro) do corpo (m)"),
@@ -225,20 +226,26 @@
     var s = { id: id, nome: nome, forma: "revolucao", eixo: eixo, x: x, y: y, z: z, perfil: perfil, material: mat || "Material", segmentos: seg || 16 };
     if (vis) s.visivel = vis; return s;
   }
-  /* registro de gaveta: corpo, castelo, haste e volante */
+  /* registro de ESFERA: corpo com o bojo da esfera e as duas pontas sextavadas, pescoço, haste e a alavanca vermelha deitada no sentido do tubo (aberto).
+     Os ids são os do registro antigo (castelo, haste, volante) para nada que já os procura quebrar. */
   function registro(lado, nome, x0, comp, vis) {
-    var xm = x0 + " + " + comp + "/2", y1 = "Y_eixo + R_tubo*1.5";
+    var xm = x0 + " + " + comp + "/2", topo = "Y_eixo + R_tubo*1.75 + 0.006";
     return [
-      rev("registro_" + lado, "Registro (" + nome + ")", "x", x0, "Y_eixo", "Z_eixo", [["R_tubo*1.45", "0"], ["R_tubo*1.45", comp + "*0.25"], ["R_tubo*1.15", comp + "*0.27"], ["R_tubo*1.15", comp + "*0.73"], ["R_tubo*1.45", comp + "*0.75"], ["R_tubo*1.45", comp]], "Latão", vis, 12),
-      cil("castelo_" + lado, "Castelo do registro (" + nome + ")", "y", xm, "Y_eixo", "Z_eixo", "R_tubo*0.95", "R_tubo*1.5 + 0.008", "Latão", vis),
-      cil("haste_" + lado, "Haste do registro (" + nome + ")", "y", xm, y1 + " + 0.008", "Z_eixo", "0.004", "0.012", "Metal cromado", vis),
-      rev("volante_" + lado, "Volante do registro (" + nome + ")", "y", xm, y1 + " + 0.016", "Z_eixo", [["R_tubo*1.1", "0"], ["R_tubo*1.7", "0.002"], ["R_tubo*1.7", "0.008"], ["R_tubo*0.6", "0.01"]], "Vermelho", vis, 12)
+      rev("registro_" + lado, "Registro de esfera (" + nome + ")", "x", x0, "Y_eixo", "Z_eixo", [["R_tubo*1.45", "0"], ["R_tubo*1.45", comp + "*0.2"], ["R_tubo*1.2", comp + "*0.22"], ["R_tubo*1.75", comp + "*0.38"], ["R_tubo*1.75", comp + "*0.62"], ["R_tubo*1.2", comp + "*0.78"], ["R_tubo*1.45", comp + "*0.8"], ["R_tubo*1.45", comp]], "Latão", vis, 16),
+      cil("castelo_" + lado, "Pescoço do registro (" + nome + ")", "y", xm, "Y_eixo", "Z_eixo", "R_tubo*0.8", "R_tubo*1.75 + 0.006", "Latão", vis),
+      cil("haste_" + lado, "Haste do registro (" + nome + ")", "y", xm, topo, "Z_eixo", "0.004", "0.01", "Metal cromado", vis),
+      bloco("volante_" + lado, "Alavanca do registro (" + nome + ")", xm + " + " + comp + "*0.42", topo + " + 0.008", "Z_eixo", comp + "*1.05", "0.005", "R_tubo*1.1", "Vermelho", vis)
     ];
+  }
+  function bloco(id, nome, x, y, z, dx, dy, dz, mat, vis) {
+    var s = { id: id, nome: nome, forma: "caixa", x: x, y: y, z: z, dx: dx, dy: dy, dz: dz, material: mat || "Material" };
+    if (vis) s.visivel = vis; return s;
   }
   function porca(id, nome, x, seg, vis) { var c = String(r4(1 / Math.cos(Math.PI / seg))), r = "Porca_chave/2*" + c; return rev(id, nome, "x", x, "Y_eixo", "Z_eixo", [[r + "*0.93", "0"], [r, "Porca_comprimento*0.12"], [r, "Porca_comprimento*0.88"], [r + "*0.93", "Porca_comprimento"]], "Latão", vis, seg); }
   function solidos() {
     var RO = "se(Com_tubete; se(Flange_diametro > 0; 0; 1); 0)", SEX = "se(Com_tubete; se(Flange_diametro > 0; 0; se(DN_nominal = 40; 0; 1)); 0)", OIT = "se(Com_tubete; se(Flange_diametro > 0; 0; se(DN_nominal = 40; 1; 0)); 0)";
     var CAV = "se(Com_cavalete; 1; 0)", FL = "se(Flange_diametro > 0; 1; 0)", ABE = "se(Tampa_relojoaria_aberta; 1; 0)", FEC = "se(Tampa_relojoaria_aberta; 0; 1)", xPe = "X_hid - Porca_comprimento + Rosca_comprimento", xPs = "X_tub2 - Rosca_comprimento", H = "Altura_acima_eixo";
+    var FC = "se(Desenho = 2; 0.36; 0.45)", FA = "se(Desenho = 3; 0.86; se(Desenho = 4; 0.84; 1))", FH = "se(Desenho = 2; 1.24; se(Desenho = 3; 0.68; se(Desenho = 4; 0.6; 1)))";
     /* a curva do joelho: meia-volta girada, para a ponta não sair cortada reta */
     function curva(id, nome, x) {
       var P0 = [], n = 6, i, a;
@@ -249,12 +256,31 @@
     return [
       rev("tubo_hid", "Carcaça do hidrômetro (pontas roscadas e fuso)", "x", "X_hid", "Y_eixo", "Z_eixo", [["Rosca_diametro/2", "0"], ["Rosca_diametro/2", "Rosca_comprimento"], ["Rosca_diametro/2*0.86", "Rosca_comprimento + 0.002"], ["max(Abaixo*0.86; Rosca_diametro/2*0.9)", "Comprimento/2"],
         ["Rosca_diametro/2*0.86", "Comprimento - Rosca_comprimento - 0.002"], ["Rosca_diametro/2", "Comprimento - Rosca_comprimento"], ["Rosca_diametro/2", "Comprimento"]], "Material"),
-      rev("corpo", "Copo da carcaça (câmara de medição)", "y", "Xc", "Y_eixo - Abaixo", "Z_eixo", [["Largura*0.2", "0"], ["Largura*0.33", "Abaixo*0.12"], ["Largura*0.41", "Abaixo*0.55"], ["Largura*0.44", "Abaixo"], ["Largura*0.45", "Abaixo + " + H + "*0.28"]], "Material"),
-      rev("anel", "Proteção lateral (anel preto)", "y", "Xc", "Y_eixo + " + H + "*0.24", "Z_eixo", [["Largura/2", "0"], ["Largura/2", H + "*0.14"], ["Largura*0.47", H + "*0.16"], ["Largura*0.47", H + "*0.3"], ["Largura*0.42", H + "*0.33"], ["Largura*0.42", H + "*0.5"]], "Preto"),
+      /* as QUATRO formas saem dos mesmos sólidos (ids iguais): o que muda é o raio e a altura, para o projeto salvo e o quantitativo não perceberem */
+      rev("corpo", "Copo da carcaça (câmara de medição)", "y", "Xc", "Y_eixo - Abaixo", "Z_eixo", [["Largura*0.2", "0"], ["Largura*" + FC + "*0.74", "Abaixo*0.12"], ["Largura*" + FC + "*0.92", "Abaixo*0.55"], ["Largura*" + FC + "*0.98", "Abaixo"], ["Largura*" + FC, "Abaixo + " + H + "*se(Desenho = 4; 0.5; 0.28)"]], "Material", "", 24),
+      rev("anel", "Caixa da relojoaria (proteção preta)", "y", "Xc", "Y_eixo + " + H + "*se(Desenho = 2; 0.12; se(Desenho = 3; 0.4; se(Desenho = 4; 0.45; 0.24)))", "Z_eixo",
+        [["Largura/2*" + FA, "0"], ["Largura/2*" + FA, H + "*0.14*" + FH], ["Largura*0.47*" + FA, H + "*0.16*" + FH], ["Largura*0.47*" + FA, H + "*0.3*" + FH], ["Largura*0.42*" + FA, H + "*0.33*" + FH], ["Largura*0.42*" + FA, H + "*0.5*" + FH]], "Preto", "", 24),
+      rev("topo_latao", "Aro de fechamento oitavado", "y", "Xc", "Y_eixo + " + H + "*se(Desenho = 4; 0.34; 0.2)", "Z_eixo", [["Largura/2", "0"], ["Largura/2", H + "*0.16"], ["Largura*0.45", H + "*0.2"], ["Largura*0.45", H + "*0.23"]], "Latão", "se(Desenho = 3; 1; se(Desenho = 4; 1; 0))", 8),
+      cil("parafuso_1", "Parafuso do aro", "y", "Xc - Largura*0.3", "Y_eixo + " + H + "*se(Desenho = 4; 0.57; 0.43)", "Z_eixo - Largura*0.3", "0.0045", "0.005", "Metal cromado", "se(Desenho = 3; 1; se(Desenho = 4; 1; 0))"),
+      cil("parafuso_2", "Parafuso do aro", "y", "Xc + Largura*0.3", "Y_eixo + " + H + "*se(Desenho = 4; 0.57; 0.43)", "Z_eixo - Largura*0.3", "0.0045", "0.005", "Metal cromado", "se(Desenho = 3; 1; se(Desenho = 4; 1; 0))"),
+      cil("parafuso_3", "Parafuso do aro", "y", "Xc + Largura*0.3", "Y_eixo + " + H + "*se(Desenho = 4; 0.57; 0.43)", "Z_eixo + Largura*0.3", "0.0045", "0.005", "Metal cromado", "se(Desenho = 3; 1; se(Desenho = 4; 1; 0))"),
+      cil("parafuso_4", "Parafuso do aro", "y", "Xc - Largura*0.3", "Y_eixo + " + H + "*se(Desenho = 4; 0.57; 0.43)", "Z_eixo + Largura*0.3", "0.0045", "0.005", "Metal cromado", "se(Desenho = 3; 1; se(Desenho = 4; 1; 0))"),
+      bloco("base", "Base de apoio da carcaça", "Xc", "Y_eixo - Abaixo", "Z_eixo", "Comprimento*0.42", "Abaixo*0.45", "Largura*0.56", "Material", "se(Desenho = 2; 1; 0)"),
       cil("relojoaria", "Relojoaria (mostrador)", "y", "Xc", "Y_eixo + " + H + "*0.7", "Z_eixo", "Largura*0.38", H + "*0.12", "Branco"),
       rev("tampa_rel", "Tampa da relojoaria (fechada)", "y", "Xc", "Y_eixo + " + H + "*0.82", "Z_eixo", [["Largura*0.42", "0"], ["Largura*0.42", H + "*0.13"], ["Largura*0.38", H + "*0.18"]], "Preto", FEC),
       cil("tampa_rel_ab", "Tampa da relojoaria (aberta)", "z", "Xc", "Y_eixo + max(" + H + "; se(Altura_tampa_aberta > " + H + " + Abaixo; Altura_tampa_aberta; " + H + " + Largura*0.6)) - Largura*0.42", "Z_eixo - Largura*0.42", "Largura*0.42", "0.006", "Preto", ABE),
-      { id: "seta", nome: "Seta do sentido do fluxo (na carcaça)", forma: "extrusao", plano: "frente", x: "Xc", y: "Y_eixo", z: "Z_eixo + Largura*0.44", altura: "0.0015", material: "Preto",
+      /* mostrador: a janela dos roletes (m³ inteiros em preto, frações em vermelho), os dois relógios e a cúpula de vidro — acabamento de representação, a ficha não cota */
+      bloco("roletes", "Janela dos roletes", "Xc - Largura*0.04", "Y_eixo + " + H + "*0.82", "Z_eixo - Largura*0.13", "Largura*0.34", "0.0008", "Largura*0.11", "Preto", ABE),
+      bloco("roletes_frac", "Roletes das frações", "Xc + Largura*0.18", "Y_eixo + " + H + "*0.82", "Z_eixo - Largura*0.13", "Largura*0.09", "0.001", "Largura*0.11", "Vermelho", ABE),
+      cil("relogio_1", "Relógio das frações", "y", "Xc - Largura*0.14", "Y_eixo + " + H + "*0.82", "Z_eixo + Largura*0.13", "Largura*0.085", "0.0006", "Metal cromado", ABE),
+      cil("relogio_2", "Relógio das frações", "y", "Xc + Largura*0.14", "Y_eixo + " + H + "*0.82", "Z_eixo + Largura*0.13", "Largura*0.085", "0.0006", "Metal cromado", ABE),
+      bloco("ponteiro_1", "Ponteiro", "Xc - Largura*0.14", "Y_eixo + " + H + "*0.82", "Z_eixo + Largura*0.105", "Largura*0.016", "0.0014", "Largura*0.085", "Vermelho", ABE),
+      bloco("ponteiro_2", "Ponteiro", "Xc + Largura*0.165", "Y_eixo + " + H + "*0.82", "Z_eixo + Largura*0.13", "Largura*0.08", "0.0014", "Largura*0.016", "Vermelho", ABE),
+      rev("cupula", "Cúpula de vidro da relojoaria", "y", "Xc", "Y_eixo + " + H + "*0.84", "Z_eixo", [["Largura*0.37", "0"], ["Largura*0.34", H + "*0.05"], ["Largura*0.2", H + "*0.09"]], "Lente cristal", ABE, 24),
+      cil("dobradica", "Dobradiça da tampa", "x", "Xc - Largura*0.14", "Y_eixo + " + H + "*0.83", "Z_eixo - Largura*0.42", "0.0035", "Largura*0.28", "Preto"),
+      cil("lacre_fio", "Fio do lacre", "y", "X_tub2 + Porca_comprimento*0.3", "Y_eixo - Porca_chave/2 - 0.008", "Z_eixo + Porca_chave*0.35", "0.0008", "0.012", "Metal cromado", SEX),
+      bloco("lacre", "Lacre da união", "X_tub2 + Porca_comprimento*0.3", "Y_eixo - Porca_chave/2 - 0.017", "Z_eixo + Porca_chave*0.35", "0.009", "0.01", "0.004", "Anilha verde", SEX),
+      { id: "seta", nome: "Seta do sentido do fluxo (na carcaça)", forma: "extrusao", plano: "frente", x: "Xc", y: "Y_eixo", z: "Z_eixo + Largura*" + FC + "*0.97", altura: "0.0015", material: "Preto",
         contorno: [["-Largura*0.16", "-Largura*0.025"], ["Largura*0.04", "-Largura*0.025"], ["Largura*0.04", "-Largura*0.07"], ["Largura*0.17", "0"], ["Largura*0.04", "Largura*0.07"], ["Largura*0.04", "Largura*0.025"], ["-Largura*0.16", "Largura*0.025"]] },
       cil("flange_e", "Flange (entrada)", "x", "X_hid", "Y_eixo", "Z_eixo", "max(Flange_diametro; 0.01)/2", "Flange_espessura", "Material", FL), cil("flange_s", "Flange (saída)", "x", "X_tub2 - Flange_espessura", "Y_eixo", "Z_eixo", "max(Flange_diametro; 0.01)/2", "Flange_espessura", "Material", FL),
       cil("tubete_e", "Tubete (entrada)", "x", "X_hid - A_tub", "Y_eixo", "Z_eixo", "Tubete_diametro_ext/2", "A_tub", "Latão", "se(Com_tubete; 1; 0)"), cil("tubete_s", "Tubete (saída)", "x", "X_tub2", "Y_eixo", "Z_eixo", "Tubete_diametro_ext/2", "A_tub", "Latão", "se(Com_tubete; 1; 0)"),
@@ -269,10 +295,12 @@
       { id: "tampa", nome: "Tampa do abrigo", forma: "caixa", x: "0", y: "Peitoril", z: "Espessura_parede/2 - 0.01", dx: "Nicho_largura", dy: "Nicho_altura", dz: "0.004", material: "Inox", visivel: "se(Com_tampa; 1; 0)" }
     ]);
   }
+  /* `solda`: as pontas do kit são tubo e registro soldáveis (PVC colado): o tubo da rede cola direto, sem peça de rosca. Sem isto a lista de material pedia "Peça de ligação do ponto de
+     água" nas duas pontas, que não existe na obra (visto no quadro de materiais em 29/12/2026) */
   function conectores() {
     return [
-      { id: "entrada", nome: "Entrada (alimentação)", sistema: "agua_fria", dn: "DN_agua", x: "X0", y: "se(Com_cavalete; 0; Y_eixo)", z: "Z_eixo", papel: "entrada", dir: { x: -1, y: 0, z: 0 }, dirf: { x: "se(Com_cavalete; 0; -1)", y: "se(Com_cavalete; -1; 0)", z: "0" }, origemPos: "desenho", aConferir: "boca na ponta do kit; a posição vem do desenho, não de cota de ficha" },
-      { id: "saida", nome: "Saída (distribuição)", sistema: "agua_fria", dn: "DN_agua", x: "-X0", y: "se(Com_cavalete; 0; Y_eixo)", z: "Z_eixo", papel: "saida", dir: { x: 1, y: 0, z: 0 }, dirf: { x: "se(Com_cavalete; 0; 1)", y: "se(Com_cavalete; -1; 0)", z: "0" }, origemPos: "desenho", aConferir: "boca na ponta do kit; a posição vem do desenho, não de cota de ficha" }
+      { id: "entrada", nome: "Entrada (alimentação)", sistema: "agua_fria", dn: "DN_agua", x: "X0", y: "se(Com_cavalete; 0; Y_eixo)", z: "Z_eixo", papel: "entrada", dir: { x: -1, y: 0, z: 0 }, solda: "pvc_soldavel", dirf: { x: "se(Com_cavalete; 0; -1)", y: "se(Com_cavalete; -1; 0)", z: "0" }, origemPos: "desenho", aConferir: "boca na ponta do kit; a posição vem do desenho, não de cota de ficha" },
+      { id: "saida", nome: "Saída (distribuição)", sistema: "agua_fria", dn: "DN_agua", x: "-X0", y: "se(Com_cavalete; 0; Y_eixo)", z: "Z_eixo", papel: "saida", dir: { x: 1, y: 0, z: 0 }, solda: "pvc_soldavel", dirf: { x: "se(Com_cavalete; 0; 1)", y: "se(Com_cavalete; -1; 0)", z: "0" }, origemPos: "desenho", aConferir: "boca na ponta do kit; a posição vem do desenho, não de cota de ficha" }
     ];
   }
   function tipos() {
@@ -286,6 +314,10 @@
       var nb = NBR[String(m.dn)];
       v.Rosca_diametro = nb.rosca; v.Rosca_comprimento = nb.roscaC; v.Porca_chave = nb.chave; v.Porca_comprimento = nb.porca; v.Tubete_diametro_ext = nb.tubeteD; v.Flange_diametro = nb.flange || 0; if (nb.flangeE) v.Flange_espessura = nb.flangeE;
       /* ⚠ só os modelos NOVOS (FAE) usam o tubete da norma e o cavalete: nos antigos isso mudaria o lugar das bocas e soltaria o tubo de projeto já feito */
+      v.Desenho = m.principio === "unijato" ? 2 : m.principio === "volumetrico" ? 4 : /^lao-/.test(m.id) ? 3 : 1;
+      if (m.corpo) v.Material = m.corpo;
+      conf.push(v.Desenho === 1 ? "Forma do corpo representativa (não foi localizada foto do fabricante); mostrador, lacre, dobradiça e base não são cotados na ficha" : "Mostrador, lacre, dobradiça e parafusos são representação: a ficha não os cota");
+      v.A_conferir = true; v.Conferir = conf.join("; ");
       v.Altura_abaixo_eixo = m.abaixo || 0; v.Tubete_ficha = m.tubeteFicha || 0; v.Com_cavalete = !!m.cavalete;
       return { id: "t-" + m.id, nome: m.nome, valores: v, fonte: m.fonte, avisos: [], conferir: conf };
     });
@@ -467,7 +499,47 @@
   /* hid:fisica-fim */
   function temNoModelo(estado) { return arr(estado && estado.familias).some(function (f) { return txt(f.famId) === FAM_ID; }); }
 
-  var HidHidrometro = { FAM_ID: FAM_ID, ALTURA: ALTURA, CONCESSIONARIAS: CONCESSIONARIAS, concessionaria: concessionaria, rotuloConcessionaria: rotuloConcessionaria, KIT: KIT, modelos: modelos, porId: porId, pendencias: pendencias, familia: familia, validarAltura: validarAltura, validarNicho: validarNicho, vistas: vistas, simboloPlanta: simboloPlanta, linhasPlanta: linhasPlanta, simboloLocal: simboloLocal, glifoH: glifoH, SIMBOLO: SIMBOLO, temNoModelo: temNoModelo };
+  /* ----------------------------------------------------------------- MALHAS (uma por sólido, para o desenho sombreado da prancha: js/hidpecareal.js vista()) */
+  var CORES = { "latão": "#c9a24a", "preto": "#2e3035", "branco": "#f6f5f0", "vermelho": "#c22b24", "pvc": "#dcd6c4", "concreto": "#bdbbb5", "inox": "#c6cacf", "metal cromado": "#d8dbdf", "anilha verde": "#2e8b3a", "lente cristal": "#cfe6f5", "azul": "#2c6fbf" };
+  var LADOS = 20;   // hid:ok lados do cilindro desenhado
+  function malhaSolido(s) {
+    var pos = [], idx = [];
+    function V(x, y, z) { pos.push(x, y, z); return pos.length / 3 - 1; } // hid:ok três coordenadas por vértice
+    function prisma(A, B) {
+      var n = A.length, i, j, a = A.map(function (q) { return V(q[0], q[1], q[2]); }), b = B.map(function (q) { return V(q[0], q[1], q[2]); });
+      for (i = 1; i + 1 < n; i++) idx.push(a[0], a[i], a[i + 1], b[0], b[i + 1], b[i]);
+      for (i = 0; i < n; i++) { j = (i + 1) % n; idx.push(a[i], a[j], b[j], a[i], b[j], b[i]); }
+    }
+    var x = num(s.x, 0), y = num(s.y, 0), z = num(s.z, 0), i;
+    if (s.v && s.f) { for (i = 0; i + 2 < s.v.length; i += 3) V(x + s.v[i], y + s.v[i + 1], z + s.v[i + 2]); idx = s.f.slice(); } // hid:ok três coordenadas por vértice
+    else if (s.forma === "caixa") { var hx = s.dx / 2, hz = s.dz / 2, Q = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]; prisma(Q.map(function (q) { return [x + q[0], y, z + q[1]]; }), Q.map(function (q) { return [x + q[0], y + s.dy, z + q[1]]; })); }
+    else if (s.forma === "cilindro") {
+      var A = [], B = [], h = num(s.altura, 0);
+      for (i = 0; i < LADOS; i++) {
+        var t = i / LADOS * Math.PI * 2, c = Math.cos(t) * s.raio, d = Math.sin(t) * s.raio;
+        if (s.eixo === "x") { A.push([x, y + c, z + d]); B.push([x + h, y + c, z + d]); }
+        else if (s.eixo === "z") { A.push([x + c, y + d, z]); B.push([x + c, y + d, z + h]); }
+        else { A.push([x + c, y, z + d]); B.push([x + c, y + h, z + d]); }
+      }
+      prisma(A, B);
+    } else if (s.forma === "extrusao") {
+      var fr = s.plano === "frente", P0 = s.contorno.map(function (q) { return fr ? [x + q[0], y + q[1], z] : [x + q[0], y, z + q[1]]; });
+      prisma(P0, P0.map(function (q) { return fr ? [q[0], q[1], q[2] + s.altura] : [q[0], q[1] + s.altura, q[2]]; }));
+    }
+    return { pos: pos, idx: idx };
+  }
+  /* filtro(id) opcional: o detalhe tira a soleira e a tampa do abrigo, que ele desenha junto com a parede */
+  function malhas(av, filtro) {
+    var out = [];
+    arr(av && av.solidos).forEach(function (s) {
+      if (filtro && !filtro(txt(s.id))) return;
+      var m = malhaSolido(s); if (!m.idx.length) return;
+      m.id = txt(s.id); m.material = txt(s.material); m.cor = CORES[m.material.toLowerCase()] || "#d9d9d9"; out.push(m);
+    });
+    return out;
+  }
+
+  var HidHidrometro = { malhas: malhas, FAM_ID: FAM_ID, ALTURA: ALTURA, CONCESSIONARIAS: CONCESSIONARIAS, concessionaria: concessionaria, rotuloConcessionaria: rotuloConcessionaria, KIT: KIT, modelos: modelos, porId: porId, pendencias: pendencias, familia: familia, validarAltura: validarAltura, validarNicho: validarNicho, vistas: vistas, simboloPlanta: simboloPlanta, linhasPlanta: linhasPlanta, simboloLocal: simboloLocal, glifoH: glifoH, SIMBOLO: SIMBOLO, temNoModelo: temNoModelo };
   global.HidHidrometro = HidHidrometro;
   if (typeof module !== "undefined" && module.exports) module.exports = HidHidrometro;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

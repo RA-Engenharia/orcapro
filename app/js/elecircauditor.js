@@ -3,7 +3,7 @@
  *
  * Confere o PROJETO GRAVADO no quadro (parâmetro Projeto_eletrico da família ra-quadro-distribuicao — o que o "Circuitos e quadro"
  * gravou ou o que o usuário mudou à mão: Circuito do ponto, seção, disjuntor, DR) contra a NBR 5410:2004 (cópia NÃO licenciada à
- * RA, sem a Errata 1/2008 — só valores com o item, js/eletabelas.js), SEM confiar no lançador: a corrente, o agrupamento, a queda e
+ * RA, versão corrigida de 2008 — só valores com o item, js/eletabelas.js), SEM confiar no lançador: a corrente, o agrupamento, a queda e
  * a ocupação são refeitos pelas rotas reais dos eletrodutos do modelo. Regra do dono (problema sempre com solução): cada achado no
  * formato do js/problemacard.js — o que é, "Corrigir: …" (ops prontas, um lote com Ctrl+Z) e "Mostrar no 3D" (as peças).
  *

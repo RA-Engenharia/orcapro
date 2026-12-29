@@ -16,7 +16,7 @@
  * caixas do unifilar levam o texto do dispositivo, para não depender do símbolo.
  * PADRÃO: papel, moldura e CARIMBO RA do js/prancha.js (o carimbo não muda); letra, tabela e título do js/acopranchas.js; TODA folha
  * sai com a conferência de sobreposição de texto (regra da RA). O que o cálculo não fechou sai em VERMELHO ("não verificado: …").
- * ⚠ Os valores da NBR 5410:2004 são da edição original (sem a Errata 1/2008): isso é conferência de quem assina e vai no
+ * ⚠ Os valores da NBR 5410:2004 são da versão corrigida de 2008: isso é conferência de quem assina e vai no
  * memorial, não na folha.
  * Teste: node tools/test-ele-pranchas.js
  * ===================================================================== */

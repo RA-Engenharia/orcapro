@@ -227,18 +227,22 @@
   function girar(m, de, vertical, a0, z0, ang) {
     var c = Math.cos(ang), s = Math.sin(ang); for (var i = de; i < m.v.length; i++) { var p = m.v[i], u = (vertical ? p[0] : p[1]) - a0, z = p[2] - z0, u2 = u * c + z * s, z2 = -u * s + z * c; if (vertical) p[0] = a0 + u2; else p[1] = a0 + u2; p[2] = z0 + z2; }
   }
-  function dobradica(q) {   /* onde a porta gira e para onde abre; o diagrama colado nela usa a mesma conta */
-    if (q.mod === 3) return { vertical: true, x: -q.W / 2, z: q.D - 14, ang: -PI * 105 / 180 };
-    if (q.mod === 1) return { vertical: false, z: q.D - 14, ang: PI * 100 / 180 };
-    return { vertical: true, x: q.mod === 2 ? -(q.sob ? q.bw / 2 + 4 : q.W / 2) : -q.W / 2, z: q.D - 1, ang: -PI * 105 / 180 };
+  /* onde a porta gira e para onde abre; o diagrama colado nela e a parte móvel do 3D (js/elefamiliasgeo.js) usam a mesma conta.
+     ⚠ 29/12/2026 (pedido 251): abria a 100° e 105°, e de frente o diagrama colado por dentro ficava de lado, sem dar para ler. A 150° e 130° quem está na frente do quadro lê os circuitos */
+  var ABRE_CIMA = 150, ABRE_LADO = 130;
+  function dobradica(q) {
+    if (q.mod === 3) return { vertical: true, x: -q.W / 2, z: q.D - 14, ang: -PI * ABRE_LADO / 180 };
+    if (q.mod === 1) return { vertical: false, z: q.D - 14, ang: PI * ABRE_CIMA / 180 };
+    return { vertical: true, x: q.mod === 2 ? -(q.sob ? q.bw / 2 + 4 : q.W / 2) : -q.W / 2, z: q.D - 1, ang: -PI * ABRE_LADO / 180 };
   }
   function curvaPorta(q, y) {   /* z da face de fora da porta basculante na fileira de eixo y */
     var zi = arco(q)(Math.abs(y) + q.dh / 2) + 1.6, h2 = q.dh / 2 - 0.4; return { h2: h2, zi: zi, z: function (v) { var u = (v - y) / h2; return q.D - (q.D - zi) * u * u; } };
   }
-  function portas(G, q, nv, fume, aberta) {
-    var marcas = {}, k; for (k in G) marcas[k] = G[k].v.length;
+  /* fil = só a porta dessa fileira (cada uma abre sozinha no 3D); sem ele, todas */
+  function portas(G, q, nv, fume, aberta, fil) {
+    var marcas = {}, k; function nasPortas(fn) { nasFileiras(q, function (y, i) { if (fil == null || fil === i) fn(y, i); }); } for (k in G) marcas[k] = G[k].v.length;
     function abre(y) { var d = dobradica(q); for (var g in G) { if (aberta) girar(G[g], marcas[g], d.vertical, d.vertical ? d.x : y + q.dh / 2, d.z, d.ang); marcas[g] = G[g].v.length; } }
-    if (q.mod === 0) nasFileiras(q, function (y) {
+    if (q.mod === 0) nasPortas(function (y) {
       var w = q.W, h = q.dh - 1.2, z1 = q.D, ab = 13;
       /* a tampa: frente de 2 mm com as duas laterais dobradas para trás */
       if (fume) { placa(G.frente, ret(0, y, w, h), [redondo(0, y, w - 30, h - 24, 3, nv === 0 ? 3 : 0)], z1 - 2, z1); placa(G.vidro, ret(0, y, w - 29, h - 23), [], z1 - 1.8, z1 - 0.6); }
@@ -247,7 +251,7 @@
         [-1, 1].forEach(function (s) { faixa(G.costura, frenteDe(z1 - 0.45), -w / 2, w / 2, y + s * (h / 2 + 0.3) - 0.45, y + s * (h / 2 + 0.3) + 0.45, -0.72); }); }   /* o vão entre a porta e a frente: na foto é uma linha escura em volta da porta */
       abre(y);
     });
-    else if (q.mod === 1 || q.mod === 3) nasFileiras(q, function (y) {
+    else if (q.mod === 1 || q.mod === 3) nasPortas(function (y) {
       var cp = curvaPorta(q, y), zi = cp.zi, sup = cp.z, h2 = cp.h2, k2 = nv === 0 ? 12 : nv === 1 ? 6 : 3, m = fume ? G.vidro : G.frente, w = q.dw - 0.8;
       DI().barra(m, curva(q, y - h2, y + h2, k2, 2.2, sup), -w / 2, w / 2, 0);
       if (nv < 2) [-1, 1].forEach(function (s) { var a = [], i; for (i = 0; i <= k2; i++) { var v = y - h2 + 2 * h2 * i / k2; a.push([sup(v) - 1.5, v]); } a.push([zi - 5, y + h2], [zi - 5, y - h2]); DI().barra(m, F().chapa.virado(a), s < 0 ? -w / 2 : w / 2 - 2, s < 0 ? -w / 2 + 2 : w / 2, 0); });
@@ -283,22 +287,22 @@
   /* o DIAGRAMA colado na face de DENTRO da porta (28/12/2026), só com ela aberta. No quadro de uma porta por fileira, cada porta leva os circuitos da fileira dela.
    * dg: { titulo, linhas: [{ id, rotulo, secao, nome, dr, fileira }] }. Nenhum número é calculado aqui: é o projeto gravado.
    * ⚠ Quem olha por dentro vê o x ao contrário (sem isso o texto sai espelhado); e a porta que abre para CIMA é lida por baixo, com o pé do texto na dobradiça. */
-  function diagrama(P, dg) {
+  function diagrama(P, dg, fil) {   /* P.ab = 0: na porta fechada (a parte móvel gira os dois juntos). fil = só a porta dessa fileira */
     var q = lugares(P), H = F(), b = H.Bruta(), e = H.Bruta(), d = dobradica(q), uma = q.mod === 2;
     (uma ? [0] : q.y).forEach(function (y, k) {
-      var L = dg.linhas.filter(function (l) { return uma || (l.fileira || 0) === k; }); if (!L.length && k) return;
+      if (fil != null && fil !== k) return; var L = dg.linhas.filter(function (l) { return uma || (l.fileira || 0) === k; }); if (!L.length && k) return;
       var sw = uma ? (q.sob > 0.5 ? q.bw + 8 : q.W) - 44 : q.mod === 1 ? q.dw - 14 : q.W - 24, sh = uma ? (q.sob > 0.5 ? q.bh + 8 : q.H) - 44 : q.mod === 1 ? q.dh - 22 : q.dh - 13; if (sw < 50 || sh < 35) return;
       var cp = q.mod === 1 ? curvaPorta(q, y) : null, b0 = b.v.length, e0 = e.v.length;
       function poe(alt) { return function (u, v) { return q.mod === 1 ? [-sw / 2 + u, y - v, cp.z(y - v) - 2.35 - alt] : [sw / 2 - u, y + v, q.D - (uma ? 1.35 : 2.15) - alt]; }; }
       folha(b, e, sw, sh, poe(0), poe(0.08), (uma || !k ? dg.titulo : "DIAGRAMA DO QUADRO") + (!uma && q.rows > 1 ? " - FILEIRA " + (k + 1) : ""), L, q.mod === 1);
-      [[b, b0], [e, e0]].forEach(function (g) { girar(g[0], g[1], d.vertical, d.vertical ? d.x : y + q.dh / 2, d.z, d.ang); });
+      if (P.ab !== 0) [[b, b0], [e, e0]].forEach(function (g) { girar(g[0], g[1], d.vertical, d.vertical ? d.x : y + q.dh / 2, d.z, d.ang); });
     });
     return b.f.length ? [pronta(b, "isolação branca", "Diagrama da porta"), pronta(e, "borracha preta", "Texto do diagrama")] : [];
   }
   function folha(b, e, sw, sh, pb, pe, titulo, L, curva) {
     var D = DI(), i, n = curva ? 10 : 1, hm = 7.5; for (i = 0; i < n; i++) faixa(b, pb, 0, sw, -sh / 2 + sh * i / n, -sh / 2 + sh * (i + 1) / n);
     function cabe(s, h, w) { var a = h * (0.85 * 4 / 6 + 0.28), m = Math.max(0, Math.floor((w + h * 0.28) / a)); return s.length > m ? s.slice(0, m) : s; }
-    function esc(s, x, y, h, w) { D.texto(e, cabe(String(s == null ? "" : s), h, w), x, y, h, pe, { lx: 0.85, esp: 0.28, peso: 0.15 }); }
+    function esc(s, x, y, h, w) { D.texto(e, cabe(String(s == null ? "" : s), h, w), x, y, h, pe, { lx: 0.85, esp: 0.28, peso: 0.18 }); }
     function risca(x0, x1, y0, y1) { var k = curva ? Math.max(1, Math.ceil((y1 - y0) / 8)) : 1, j; for (j = 0; j < k; j++) faixa(e, pe, x0, x1, y0 + (y1 - y0) * j / k, y0 + (y1 - y0) * (j + 1) / k); }
     esc(titulo, 4, sh / 2 - 5, Math.min(4.4, sw / 40), sw - 8); risca(4, sw - 4, sh / 2 - 8.6, sh / 2 - 8.1);
     if (!L.length) return;
@@ -324,7 +328,7 @@
   }
   function quadro(P, nivel) {
     var q = lugares(P), G = novas(); if (!DI()) throw new Error("as letras e os perfis (js/elefotodin.js) não carregaram");
-    if (P.parte === 1) { if (P.frente !== 0 || q.mod === 2) portas(G, q, nivel, P.fume === 1, P.ab === 1); }
+    if (P.parte === 1) { if (P.frente !== 0 || q.mod === 2) portas(G, q, nivel, P.fume === 1, P.ab === 1, P.fil); }
     else { caixa(G, q, nivel); if (P.frente !== 0) (q.mod === 0 ? frenteFaixa : q.mod === 2 ? frenteChapa : frenteJanela)(G, q, nivel); }
     return [G, cores(q.mod, P.fume)];
   }
