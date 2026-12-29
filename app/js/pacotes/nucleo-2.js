@@ -74750,6 +74750,7 @@ return true;
 },
 render: function () {
 if (this._relJanelaFora && this._relOcupado()) { this._relerDeverRender(true); return; }
+if (this._relCliqueNoMeio && this._relPonteiro()) { this._relerDeverRender(); this._relDeviaClique = true; return; }
 this._rtok = (this._rtok || 0) + 1;
 try { document.body.classList.remove("foco-crono"); } catch (eFc0) {}
 try { if (typeof PlFixa !== "undefined") PlFixa.antes(document.getElementById("main")); } catch (ePf0) {}
@@ -75702,17 +75703,36 @@ try { self._relerAplicarPendente(); } catch (e) {}
 });
 window.addEventListener("change", function (ev) {
 try {
-if (!ev || !ev.target || ev.target !== document.activeElement || !document.hasFocus || document.hasFocus()) return;
+if (!ev || !ev.target) return;
+if (self._relCampo && self._relCampo.el === ev.target) self._relCampo.v = ev.target.value;
+if (self._relPonteiroEm && self._relTexto(ev.target)) {
+self._relCliqueNoMeio = true;
+setTimeout(function () { self._relCliqueNoMeio = false; }, 0);
+}
+if (ev.target !== document.activeElement || !document.hasFocus || document.hasFocus()) return;
 self._relJanelaFora = true;
 setTimeout(function () { self._relJanelaFora = false; }, 0);
 } catch (e) {}
 }, true);
+document.addEventListener("focusin", function (ev) {
+var el = ev && ev.target;
+if (!self._relTexto(el)) { self._relCampo = null; return; }
+if (!self._relCampo || self._relCampo.el !== el) self._relCampo = { el: el, v: el.value };
+}, true);
+var saindo = function () {
+if (typeof Store !== "undefined" && Store.gravarNaSaida) Store.gravarNaSaida(function () { self._relGravarCampo(); });
+else self._relGravarCampo();
+};
+window.addEventListener("beforeunload", saindo);
+window.addEventListener("pagehide", saindo);
+document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") self._relGravarCampo(); });
 document.addEventListener("pointerdown", function (ev) { if (!ev || !ev.button) self._relPonteiroEm = Date.now(); }, true);
 var soltou = function () {
 var t0 = self._relPonteiroEm; if (!t0) return;
 setTimeout(function () {
 if (self._relPonteiroEm !== t0) return;
 self._relPonteiroEm = 0;
+if (self._relDeviaClique) { self._relDeviaClique = false; try { self._relRenderComCampo(); } catch (eC) {} }
 if (self._relerPendente || self._relerRenderPendente) { try { self._relerAplicarPendente(); } catch (e) {} }
 }, 50);
 };
@@ -88121,6 +88141,38 @@ if (tag === "TEXTAREA" || tag === "SELECT") return true;
 if (tag === "INPUT") return !/^(checkbox|radio|button|submit|reset|image|range|color|file)$/i.test(String(ae.type || ""));
 return !!(ae.isContentEditable || (ae.getAttribute && ae.getAttribute("contenteditable") != null && ae.getAttribute("contenteditable") !== "false"));
 } catch (e) { return false; }
+},
+_relTexto: function (el) {
+var tag = String((el && el.tagName) || "").toUpperCase();
+return tag === "TEXTAREA" || (tag === "INPUT" && !/^(checkbox|radio|button|submit|reset|image|range|color|file)$/i.test(String(el.type || "")));
+},
+_relGravarCampo: function () {
+var c = this._relCampo, ev;
+try {
+if (!c || c.el !== document.activeElement || !c.el.isConnected || c.el.disabled || c.el.readOnly || c.el.value === c.v) return false;
+c.v = c.el.value;
+this._relJanelaFora = true;
+try { ev = new Event("change", { bubbles: true }); } catch (e1) { ev = document.createEvent("Event"); ev.initEvent("change", true, false); }
+try { c.el.dispatchEvent(ev); } finally { this._relJanelaFora = false; }
+return true;
+} catch (e) { return false; }
+},
+_relRenderComCampo: function () {
+if (!this._relerRenderPendente || (this._rtok || 0) !== this._relerRenderTok || this._relModalAberto()) return;
+var el = document.activeElement, main = document.getElementById("main");
+if (!this._relTexto(el) || !main || !main.contains(el) || el.value !== el.defaultValue) return;
+var i, a, sel = el.tagName.toLowerCase();
+for (i = 0; i < el.attributes.length; i++) {
+a = el.attributes[i];
+if (a.name === "id" || a.name === "name" || a.name.indexOf("data-") === 0) sel += "[" + a.name + "='" + String(a.value).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\a ") + "']";
+}
+if (sel.indexOf("[") < 0 || main.querySelectorAll(sel).length !== 1) return;
+var de = null, ate = null; try { de = el.selectionStart; ate = el.selectionEnd; } catch (e0) {}
+this._relerRenderPendente = false;
+this.render();
+var l = main.querySelectorAll(sel);
+if (l.length !== 1) return;
+try { l[0].focus({ preventScroll: true }); if (de != null) l[0].setSelectionRange(de, ate); } catch (e) {}
 },
 _relPonteiro: function () {
 var d = this._relPonteiroEm ? Date.now() - this._relPonteiroEm : -1;

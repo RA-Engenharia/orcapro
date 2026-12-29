@@ -528,13 +528,32 @@
     if (!alvo) return;
     if (!_d.db) { _falhaPersistir(k, entidade, new Error(_d.fechadoPorVersao ? "conexão fechada por versão nova" : "banco fechado")); return; }
     f.voo = true; f.pend = false;
-    _txGravar(k, alvo.raw, alvo.ver, false).then(function () {
+    (_d.saindo ? _txGravarSaida(k, alvo.raw, alvo.ver) : _txGravar(k, alvo.raw, alvo.ver, false)).then(function () {
       f.voo = false;
       if (f.pend) _persistir(k, entidade);   // gravou de novo durante o voo: manda a mais nova
       else delete _d.pendentes[k];
     }, function (err) {
       f.voo = false; f.pend = false;
       _falhaPersistir(k, entidade, err);     // fica pendente; tenta de novo em 5 s com o que estiver no espelho
+    });
+  }
+  /* ⚠ A PÁGINA ESTÁ FECHANDO: `_txGravar` lê a versão e só grava quando a resposta VOLTA, e página que fecha não recebe
+     resposta: a gravação feita no `beforeunload` se perdia (medido, 29/12/2026). Aqui o put vai direto e o `commit()`
+     manda fechar a transação sem esperar mais nada desta página. Tem de ser NO LUGAR do `_txGravar`, não depois dele:
+     a transação seguinte fica na fila da primeira e morre junto. Sem a leitura não há a trava de versão, e por isso só
+     na saída: o espelho está em dia com as outras janelas (BroadcastChannel) e a folga é de milissegundos. */
+  function _txGravarSaida(k, raw, ver) {
+    return new Promise(function (res, rej) {
+      var tx, sE, sV;
+      try {
+        tx = _tx([ST_ENT, ST_VER], "readwrite");
+        tx.oncomplete = function () { res({ pulou: false }); };
+        tx.onerror = tx.onabort = function () { rej(tx.error || new Error("a transação falhou")); };
+        sE = tx.objectStore(ST_ENT); sV = tx.objectStore(ST_VER);
+        if (raw == null) sE["delete"](k); else sE.put({ raw: raw, ver: ver }, k);
+        sV.put(ver, k);
+        if (typeof tx.commit === "function") tx.commit();
+      } catch (e) { rej(e); }
     });
   }
   function _discoGravar(k, raw, empresaId, entidade) {
@@ -2418,6 +2437,8 @@
       for (k in _d.pendentes) if (Object.prototype.hasOwnProperty.call(_d.pendentes, k)) return true;
       return false;
     },
+    /* a janela está fechando: o que gravar DENTRO de `fn` vai direto ao banco (ver `_txGravarSaida`) */
+    gravarNaSaida: function (fn) { _d.saindo = true; try { return fn(); } finally { _d.saindo = false; } },
     aguardarGravacoes: function (teto) {
       var t0 = Date.now(), lim = teto > 0 ? teto : 4000, self = this;
       function ocupado() { return self.temGravacaoPendente(); }

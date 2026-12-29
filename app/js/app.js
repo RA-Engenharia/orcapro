@@ -884,6 +884,8 @@
     render: function () {
       /* a janela perdeu o foco com a pessoa no meio de um campo (ver `_relerOuvir`): espera ela voltar e sair dele */
       if (this._relJanelaFora && this._relOcupado()) { this._relerDeverRender(true); return; }
+      /* o `change` do campo que a pessoa deixou CLICANDO em outra coisa: o clique chega primeiro (ver `_relerOuvir`) */
+      if (this._relCliqueNoMeio && this._relPonteiro()) { this._relerDeverRender(); this._relDeviaClique = true; return; }
       /* contador de renders: o CronoExecUI.preparar reaproveita o cálculo do
          cronograma DENTRO do mesmo render e o refaz no seguinte (algo mudou) */
       this._rtok = (this._rtok || 0) + 1;
@@ -2288,11 +2290,38 @@
          começo do `render`). A marca vale para os redesenhos deste `change`, na mesma tarefa. */
       window.addEventListener("change", function (ev) {
         try {
-          if (!ev || !ev.target || ev.target !== document.activeElement || !document.hasFocus || document.hasFocus()) return;
+          if (!ev || !ev.target) return;
+          if (self._relCampo && self._relCampo.el === ev.target) self._relCampo.v = ev.target.value;   // este valor já foi entregue
+          /* ⚠ EDITOU E CLICOU EM OUTRA COISA. Roteiro medido (29/12/2026): trocar a quantidade e clicar na aba Insumos, no
+             "Mais", no menu lateral ou na quantidade da linha de baixo. O mousedown tira o foco, o `change` grava e
+             redesenha ali mesmo, e o mouseup cai num botão que não existe mais: "cliquei e não foi". Na outra célula
+             era pior: o cursor sumia e o número digitado em seguida caía no vazio. O valor continua gravado na hora; só o
+             redesenho espera o clique terminar. */
+          if (self._relPonteiroEm && self._relTexto(ev.target)) {
+            self._relCliqueNoMeio = true;
+            setTimeout(function () { self._relCliqueNoMeio = false; }, 0);
+          }
+          if (ev.target !== document.activeElement || !document.hasFocus || document.hasFocus()) return;
           self._relJanelaFora = true;
           setTimeout(function () { self._relJanelaFora = false; }, 0);
         } catch (e) {}
       }, true);
+      /* ⚠ FECHAR A JANELA COM O CURSOR NO CAMPO. Fechar, recarregar (F5) e trocar de aba não disparam o `change`: o número
+         digitado e ainda não confirmado se perdia sem aviso (medido, 29/12/2026: 5 de 5). `beforeunload` vem primeiro e
+         dá mais tempo ao banco; `visibilitychange` é o único que o celular garante; `pagehide` é a sobra. */
+      document.addEventListener("focusin", function (ev) {
+        var el = ev && ev.target;
+        if (!self._relTexto(el)) { self._relCampo = null; return; }
+        if (!self._relCampo || self._relCampo.el !== el) self._relCampo = { el: el, v: el.value };
+      }, true);
+      var saindo = function () {
+        if (typeof Store !== "undefined" && Store.gravarNaSaida) Store.gravarNaSaida(function () { self._relGravarCampo(); });
+        else self._relGravarCampo();
+      };
+      window.addEventListener("beforeunload", saindo);
+      window.addEventListener("pagehide", saindo);
+      /* aqui a página continua viva: vai pelo caminho normal do banco, com a trava de versão */
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") self._relGravarCampo(); });
       /* ⚠ DEDO OU MOUSE APERTADO TAMBÉM SEGURA (ver `_relPonteiro`). Roteiro medido (29/12/2026): a pessoa estava num
          campo com um redesenho devendo, sem ter editado nada, e clicou numa aba. O mousedown tira o foco do campo, o
          redesenho saía ali, ANTES do mouseup, e o clique caía num botão que não existia mais: "cliquei e não foi".
@@ -2303,6 +2332,7 @@
         setTimeout(function () {
           if (self._relPonteiroEm !== t0) return;   // já apertou de novo (clique duplo): o próximo soltar cuida
           self._relPonteiroEm = 0;
+          if (self._relDeviaClique) { self._relDeviaClique = false; try { self._relRenderComCampo(); } catch (eC) {} }
           if (self._relerPendente || self._relerRenderPendente) { try { self._relerAplicarPendente(); } catch (e) {} }
         }, 50);
       };
@@ -19850,6 +19880,44 @@
         if (tag === "INPUT") return !/^(checkbox|radio|button|submit|reset|image|range|color|file)$/i.test(String(ae.type || ""));
         return !!(ae.isContentEditable || (ae.getAttribute && ae.getAttribute("contenteditable") != null && ae.getAttribute("contenteditable") !== "false"));
       } catch (e) { return false; }
+    },
+    /* campo em que se digita (o que perde o texto num redesenho ou num fechamento) */
+    _relTexto: function (el) {
+      var tag = String((el && el.tagName) || "").toUpperCase();
+      return tag === "TEXTAREA" || (tag === "INPUT" && !/^(checkbox|radio|button|submit|reset|image|range|color|file)$/i.test(String(el.type || "")));
+    },
+    /* a janela está saindo: entrega o que foi digitado e ainda não virou `change`, pelo MESMO caminho de sempre (com as
+       travas, a validação e o carimbo dele). O redesenho espera, porque a pessoa pode voltar ao campo. */
+    _relGravarCampo: function () {
+      var c = this._relCampo, ev;
+      try {
+        if (!c || c.el !== document.activeElement || !c.el.isConnected || c.el.disabled || c.el.readOnly || c.el.value === c.v) return false;
+        c.v = c.el.value;
+        this._relJanelaFora = true;
+        try { ev = new Event("change", { bubbles: true }); } catch (e1) { ev = document.createEvent("Event"); ev.initEvent("change", true, false); }
+        try { c.el.dispatchEvent(ev); } finally { this._relJanelaFora = false; }
+        return true;
+      } catch (e) { return false; }
+    },
+    /* ⚠ CLICOU DE UM CAMPO PARA OUTRO: o redesenho devido (totais, percentuais) sai já, com o cursor no campo novo. Sem
+       isto a tela ficava com o total velho até ela sair do segundo campo. Só com o campo novo INTACTO e achado de novo,
+       sem dúvida, pelos mesmos atributos; na dúvida, fica devendo como qualquer campo em uso. */
+    _relRenderComCampo: function () {
+      if (!this._relerRenderPendente || (this._rtok || 0) !== this._relerRenderTok || this._relModalAberto()) return;
+      var el = document.activeElement, main = document.getElementById("main");
+      if (!this._relTexto(el) || !main || !main.contains(el) || el.value !== el.defaultValue) return;
+      var i, a, sel = el.tagName.toLowerCase();
+      for (i = 0; i < el.attributes.length; i++) {
+        a = el.attributes[i];
+        if (a.name === "id" || a.name === "name" || a.name.indexOf("data-") === 0) sel += "[" + a.name + "='" + String(a.value).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\a ") + "']";
+      }
+      if (sel.indexOf("[") < 0 || main.querySelectorAll(sel).length !== 1) return;
+      var de = null, ate = null; try { de = el.selectionStart; ate = el.selectionEnd; } catch (e0) {}   // campo number não tem
+      this._relerRenderPendente = false;
+      this.render();
+      var l = main.querySelectorAll(sel);
+      if (l.length !== 1) return;
+      try { l[0].focus({ preventScroll: true }); if (de != null) l[0].setSelectionRange(de, ate); } catch (e) {}   // onde ela clicou
     },
     /* clique em andamento. ⚠ O teto de 10 s é a saída: um pointerup que nunca chega (menu do botão direito, janela
        que perde o mouse) não pode prender a tela velha para sempre. */

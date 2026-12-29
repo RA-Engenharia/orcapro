@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.664",
+versao: "1.2.665",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -3022,13 +3022,27 @@ var alvo = _d.esp[k];
 if (!alvo) return;
 if (!_d.db) { _falhaPersistir(k, entidade, new Error(_d.fechadoPorVersao ? "conexão fechada por versão nova" : "banco fechado")); return; }
 f.voo = true; f.pend = false;
-_txGravar(k, alvo.raw, alvo.ver, false).then(function () {
+(_d.saindo ? _txGravarSaida(k, alvo.raw, alvo.ver) : _txGravar(k, alvo.raw, alvo.ver, false)).then(function () {
 f.voo = false;
 if (f.pend) _persistir(k, entidade);
 else delete _d.pendentes[k];
 }, function (err) {
 f.voo = false; f.pend = false;
 _falhaPersistir(k, entidade, err);
+});
+}
+function _txGravarSaida(k, raw, ver) {
+return new Promise(function (res, rej) {
+var tx, sE, sV;
+try {
+tx = _tx([ST_ENT, ST_VER], "readwrite");
+tx.oncomplete = function () { res({ pulou: false }); };
+tx.onerror = tx.onabort = function () { rej(tx.error || new Error("a transação falhou")); };
+sE = tx.objectStore(ST_ENT); sV = tx.objectStore(ST_VER);
+if (raw == null) sE["delete"](k); else sE.put({ raw: raw, ver: ver }, k);
+sV.put(ver, k);
+if (typeof tx.commit === "function") tx.commit();
+} catch (e) { rej(e); }
 });
 }
 function _discoGravar(k, raw, empresaId, entidade) {
@@ -4130,6 +4144,7 @@ for (k in _d.fila) if (Object.prototype.hasOwnProperty.call(_d.fila, k) && _d.fi
 for (k in _d.pendentes) if (Object.prototype.hasOwnProperty.call(_d.pendentes, k)) return true;
 return false;
 },
+gravarNaSaida: function (fn) { _d.saindo = true; try { return fn(); } finally { _d.saindo = false; } },
 aguardarGravacoes: function (teto) {
 var t0 = Date.now(), lim = teto > 0 ? teto : 4000, self = this;
 function ocupado() { return self.temGravacaoPendente(); }
