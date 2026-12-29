@@ -233,8 +233,14 @@
       for (var i = 0; i + 1 < n + (c.fechado !== false && n > 2 ? 1 : 0); i++) { var d = dSeg(p, c.pts[i], c.pts[(i + 1) % n]); if (d < dm) por(c.u, 1, d); }
     });
     var L = dados.linhas || [], U = dados.linhasUd || [], caixa = {};
+    /* SÍMBOLO ELÉTRICO (28/12/2026): a peça é o símbolo desenhado (e a caixinha e os rótulos dele): o clique vale dentro da área deles */
+    var EH = dados.eleHit || {}, EA = dados.eleAlias || {};
+    Object.keys(EH).forEach(function (u) {
+      EH[u].caixas.forEach(function (b) { if (p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]) por(u, 0, Math.max(1e-9, (b[2] - b[0]) * (b[3] - b[1]))); });
+      EH[u].segs.forEach(function (q) { var dS = dSeg(p, [q[0], q[1]], [q[2], q[3]]); if (dS < dm) por(u, 1, dS); });
+    });
     for (var k = 0; k < L.length && k < U.length; k++) {
-      var l = L[k], ud = U[k]; if (!l || !ud || !ud.u) continue;
+      var l = L[k], ud = U[k]; if (!l || !ud || !ud.u || EH[ud.u] || EA[ud.u]) continue;   /* essas linhas não estão no desenho: o símbolo as substituiu */
       var d2 = dSeg(p, [l[0], l[1]], [l[2], l[3]]); if (d2 < dm) por(ud.u, 1, d2);
       /* a PEÇA desenhada só com linhas (o símbolo da caixa sifonada, do ralo, da louça na planta): o clique DENTRO dela
          vale — a caixa que envolve as linhas dela conta como área (só peça: a caixa de uma parede ou de um IFC seria enorme) */
@@ -270,9 +276,14 @@
       for (var i = 0; i + 1 < n + (fecha ? 1 : 0); i++) { var a = c.pts[i], b = c.pts[(i + 1) % n]; pc.segs.push([a[0], a[1], b[0], b[1]]); }
       if (fecha) pc.polis.push(c.pts);
     });
-    var L = (dados && dados.linhas) || [], U = (dados && dados.linhasUd) || [];
+    var L = (dados && dados.linhas) || [], U = (dados && dados.linhasUd) || [], EH = (dados && dados.eleHit) || {}, EA = (dados && dados.eleAlias) || {};
+    /* a janela pega a peça pelo SÍMBOLO (28/12/2026), não pelas linhas que ele substituiu */
+    Object.keys(EH).forEach(function (u) {
+      if (filtro && !filtro(u)) return;
+      var pc = peca(u); EH[u].segs.forEach(function (q) { pc.segs.push(q.slice()); pc.pts.push([q[0], q[1]], [q[2], q[3]]); });
+    });
     for (var k = 0; k < L.length && k < U.length; k++) {
-      var ud = U[k]; if (!ud || !ud.u || (filtro && !filtro(ud.u))) continue;
+      var ud = U[k]; if (!ud || !ud.u || EH[ud.u] || EA[ud.u] || (filtro && !filtro(ud.u))) continue;
       peca(ud.u).segs.push([L[k][0], L[k][1], L[k][2], L[k][3]]);
     }
     /* ACIMA DO CORTE: a projeção tracejada também entra na janela */
@@ -686,7 +697,10 @@
           var s = ""; cc.pts.forEach(function (q, i) { s += (i ? "L" : "M") + q[0] + " " + q[1]; }); if (cc.fechado !== false && cc.pts.length > 2) s += "Z";
           el("path", { d: s, "class": cls, "vector-effect": "non-scaling-stroke" });
         });
-        var L = dados.linhas || [], U = dados.linhasUd || [];
+        /* o realce é no próprio símbolo elétrico (28/12/2026) */
+        var eh = dados.eleHit && dados.eleHit[u];
+        if (eh) { var sE = ""; eh.segs.forEach(function (q) { sE += "M" + q[0] + " " + q[1] + "L" + q[2] + " " + q[3]; }); if (sE) el("path", { d: sE, "class": cls, "data-sl-simbolo": u, "vector-effect": "non-scaling-stroke" }); }
+        var L = eh ? [] : (dados.linhas || []), U = dados.linhasUd || [];
         for (var k = 0; k < L.length && k < U.length; k++) if (U[k] && U[k].u === u) el("line", { x1: L[k][0], y1: L[k][1], x2: L[k][2], y2: L[k][3], "class": cls, "vector-effect": "non-scaling-stroke" });
         /* ACIMA DO CORTE: o realce da peça acima do plano é o contorno da projeção */
         (dados.acima || []).forEach(function (it) {

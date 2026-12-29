@@ -876,48 +876,26 @@
 
   /* SÍMBOLO DE PLANTA DA ELÉTRICA E DA CONDENSADORA (04/12/2026). Numa obra de 19 mil peças as arestas da malha destas famílias
      davam ~240 mil linhas na planta (tomada 252 linhas cada, condensadora 1.700, luminária 170, quadro 2.300) e o SVG passava de
-     30 MB. Na planta a peça vale pelo SÍMBOLO — a MESMA convenção da prancha ELE-03 (js/elepranchas.js, padrão RA de prancha
-     elétrica v1.1; a NBR 5444:1989 foi cancelada sem substituta). O 3D e o corte continuam com a malha.
-       tomada        = triângulo CHEIO (uso geral), a base na parede e o bico para o ambiente — um por ponto;
-       interruptor   = o ponto na parede com a letra S ao lado (o S3w/S4w e os módulos ficam na prancha ELE-03 e na tabela);
-       luminária     = círculo do tamanho da peça (no mínimo 7,5 cm de raio, para ler);
-       quadro        = retângulo MEIO CHEIO (a metade esquerda hachurada a 45°);
-       condensadora  = (fora da convenção elétrica) o retângulo da peça com as duas diagonais, o símbolo usual de equipamento.
+     30 MB. Na planta a peça vale pelo SÍMBOLO; o 3D e o corte continuam com a malha.
+     ⚠ 28/12/2026 (Rogério: "tem duas simbologias, é para deixar só a da nossa legenda"): o triângulo grande hachurado e o "S" que
+     moravam aqui SAÍRAM. O ponto elétrico é o de js/elesimbolos.js (o mesmo da legenda e da planta do projeto); aqui só a
+     condensadora, que não é da convenção elétrica: o retângulo da peça com as duas diagonais.
      Segmentos [x1, z1, x2, z2, …] LOCAIS da família (a parede fica em −z: o conector do eletroduto sai para −z; o ambiente em +z),
      do mesmo jeito do FamiliasMob.linhasPlanta. null = a família não tem símbolo (a planta usa a malha). */
-  var SIMB_FAM = { "ra-tomada": "tomada", "ra-interruptor": "interruptor", "ra-luminaria": "luminaria", "ele-quadro": "quadro",
-                   "ra-quadro-distribuicao": "quadro", "ra-clim-condensadora": "condensadora", "ra-clim-condensadora-multi": "condensadora" };
-  function simboloFamilia(famId, caixa, valores) {
-    var k = Object.prototype.hasOwnProperty.call(SIMB_FAM, famId) ? SIMB_FAM[famId] : null;
+  var SIMB_FAM = { "ra-clim-condensadora": "condensadora", "ra-clim-condensadora-multi": "condensadora" };
+  function simboloFamilia(famId, caixa, valores, info) {
     var c = caixa;
-    if (!k || !c || !(isFinite(c.x0) && isFinite(c.x1) && isFinite(c.y0) && isFinite(c.y1) && isFinite(c.z0) && isFinite(c.z1))) return null;
-    var out = [], i;
-    void valores;
+    if (!c || !(isFinite(c.x0) && isFinite(c.x1) && isFinite(c.y0) && isFinite(c.y1) && isFinite(c.z0) && isFinite(c.z1))) return null;
+    if (!Object.prototype.hasOwnProperty.call(SIMB_FAM, famId)) {
+      var ES = global.EleSimbolos;
+      if (!ES && typeof require === "function") { try { ES = require("./elesimbolos.js"); } catch (e) { ES = null; } }
+      return ES ? ES.familia(famId, c, valores, info) : null;
+    }
+    var out = [];
     function seg(a, b, d, e) { out.push(a, b, d, e); }
-    function arco(cx0, cz0, r, a0, a1, n) { for (var j = 0; j < n; j++) { var t0 = a0 + (a1 - a0) * j / n, t1 = a0 + (a1 - a0) * (j + 1) / n; seg(cx0 + Math.cos(t0) * r, cz0 + Math.sin(t0) * r, cx0 + Math.cos(t1) * r, cz0 + Math.sin(t1) * r); } }
-    function ret(x0, z0, x1, z1) { seg(x0, z0, x1, z0); seg(x1, z0, x1, z1); seg(x1, z1, x0, z1); seg(x0, z1, x0, z0); }
-    /* hachura a 45° (x − z = t) recortada no retângulo [x0,x1] × [z0,z1], passo p */
-    function hach(x0, z0, x1, z1, p) { for (var t = x0 - z1 + p; t < x1 - z0 - 1e-9; t += p) { var za = Math.max(z0, x0 - t), zb = Math.min(z1, x1 - t); if (zb - za > 1e-6) seg(za + t, za, zb + t, zb); } }
-    var cx = (c.x0 + c.x1) / 2, cz = (c.z0 + c.z1) / 2, lx = c.x1 - c.x0, lz = c.z1 - c.z0;
-    if (k === "tomada") {
-      var bT = 0.09, hT = 0.15, zB = c.z1;
-      seg(cx - bT, zB, cx + bT, zB); seg(cx + bT, zB, cx, zB + hT); seg(cx, zB + hT, cx - bT, zB);
-      for (i = 1; i <= 5; i++) { var zq = zB + hT * i / 6, hw = bT * (1 - i / 6); seg(cx - hw, zq, cx + hw, zq); }   /* cheio: hachura densa */
-      return out;
-    }
-    if (k === "interruptor") {
-      /* o ponto (círculo pequeno com a cruz de preenchimento) na face da placa e o S no ambiente: dois arcos (z cresce para baixo na tela) */
-      var rP = 0.03, zP = c.z1 + rP;
-      arco(cx, zP, rP, 0, Math.PI * 2, 10); seg(cx - rP, zP, cx + rP, zP); seg(cx, zP - rP, cx, zP + rP);
-      var a = 0.022, zS = zP + rP + 0.03 + 2 * a, xS = cx;
-      arco(xS, zS - a, a, -Math.PI / 9, -Math.PI * 1.5, 8); arco(xS, zS + a, a, -Math.PI / 2, Math.PI * 8 / 9, 8);
-      return out;
-    }
-    if (k === "luminaria") { arco(cx, cz, Math.max(0.075, Math.max(lx, lz) / 2), 0, Math.PI * 2, 24); return out; }
-    if (!(lx > 1e-4 && lz > 1e-4)) return null;
-    ret(c.x0, c.z0, c.x1, c.z1);
-    if (k === "condensadora") { seg(c.x0, c.z0, c.x1, c.z1); seg(c.x0, c.z1, c.x1, c.z0); return out; }
-    seg(cx, c.z0, cx, c.z1); hach(c.x0, c.z0, cx, c.z1, Math.max(0.015, Math.min(lx / 2, lz) / 3));   /* quadro: meio cheio */
+    if (!(c.x1 - c.x0 > 1e-4 && c.z1 - c.z0 > 1e-4)) return null;
+    seg(c.x0, c.z0, c.x1, c.z0); seg(c.x1, c.z0, c.x1, c.z1); seg(c.x1, c.z1, c.x0, c.z1); seg(c.x0, c.z1, c.x0, c.z0);
+    seg(c.x0, c.z0, c.x1, c.z1); seg(c.x0, c.z1, c.x1, c.z0);
     return out;
   }
   /* os segmentos locais da família → no mundo (x, z), com o giro rotY da instância (o do three.js em Y, o mesmo do mobiliário) */

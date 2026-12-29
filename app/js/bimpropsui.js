@@ -104,6 +104,22 @@
     return t;
   }
 
+  /* -------- elétrica: trocar o tipo/família de um ponto (28/12/2026) */
+  var INST_ELE = ["Altura_montagem", "Circuito", "Circuito_quadro", "Comando", "Comandos", "Esquemas", "Origem", "Ambiente_ligacao"];
+  function ehEletrica(cat) { return cat === "dispositivo_eletrico" || cat === "luminaria" || cat === "equipamento_eletrico"; }
+  /* a função da família no projeto: só troca por quem faz o mesmo (tomada por tomada, caixa 4x2/4x4 entre si). "" = só os tipos dela */
+  function funcaoDe(ctx, famId) {
+    var f = null; try { f = ctx.deps && typeof ctx.deps.familia === "function" ? ctx.deps.familia(famId) : null; } catch (e) { f = null; }
+    var p = txt(f && f.mep && f.mep.peca);
+    return p === "caixa_4x2" || p === "caixa_4x4" ? "caixa_parede" : p;
+  }
+  /* "s2" → "simples,simples"; "p1" → "paralelo"; misto e outros ("m2", "b1") → "" (quem lê deriva do tipo) */
+  function esquemasDoTipo(tipoId) {
+    var m = /^([spi])(\d)$/.exec(txt(tipoId)); if (!m) return "";
+    var e = m[1] === "p" ? "paralelo" : (m[1] === "i" ? "intermediario" : "simples"), l = [], i;
+    for (i = 0; i < +m[2]; i++) l.push(e);
+    return l.join(",");
+  }
   var BimPropsUI = {
     VARIOS: VARIOS,
 
@@ -557,6 +573,20 @@
       function add(t) { if (vistos[t.id]) return; vistos[t.id] = 1; out.push(t); }
       var R = BP && BP.REGISTRO[cat], fam = R && R.familia ? R.familia : null;
       var cg = ctx.catalogos || {};
+      /* ELÉTRICA (28/12/2026, Rogério: "coloco outra família e ele não altera"): tomada, interruptor, luminária, quadro e caixa são famílias.
+         A lista oferecia os tipos "em uso" (de outra origem), que a troca não sabia aplicar ("Este tipo não se troca por aqui", sem gravar
+         nada). Agora: todos os tipos da família da peça e das outras famílias da MESMA função (tomada por tomada, luminária por luminária). */
+      if (ehEletrica(cat) && famId) {
+        arr(typeof cg.familia === "function" ? cg.familia(famId) : []).forEach(function (t) { add({ id: String(famId) + "|" + t.id, nome: t.nome, familia: t.familia || fam || "", origem: "familia", famId: String(famId), tipoFam: t.id, legado: !!t.legado }); });
+        var g0 = funcaoDe(ctx, famId);
+        if (g0 && typeof cg.familiasDaCategoria === "function") arr(cg.familiasDaCategoria(cat)).forEach(function (f) {
+          if (String(f.id) === String(famId) || funcaoDe(ctx, f.id) !== g0) return;
+          /* o seletor de tipo segue a mesma regra do "Trocar luminária": plafon de teto não vira arandela nem fita de sanca */
+          if (cat === "luminaria" && global.EleSimbolos && !global.EleSimbolos.mesmaMontagem(famId, f.id)) return;
+          arr(f.tipos).forEach(function (t) { add({ id: String(f.id) + "|" + t.id, nome: t.nome, familia: f.nome || String(f.id), origem: "familia", famId: String(f.id), tipoFam: t.id, legado: !!t.legado }); });
+        });
+        if (out.length) return out;
+      }
       if (cat === "porta" || cat === "janela" || cat === "generico") {
         /* a família da peça vem primeiro, com os tipos dela (como antes) */
         arr(typeof cg.familia === "function" ? cg.familia(famId) : []).forEach(function (t) { add({ id: String(famId) + "|" + t.id, nome: t.nome, familia: t.familia || fam || "", origem: "familia", famId: String(famId), tipoFam: t.id, legado: !!t.legado }); });
@@ -606,8 +636,15 @@
           if (item.famId != null && el0 && String(el0.famId) !== String(item.famId)) {
             o.famId = String(item.famId);
             var manter = {}, tem = {}; arr(fNova && fNova.parametros).forEach(function (p) { if (p && p.escopo === "instancia" && !p.formula) tem[p.nome] = 1; });
+            /* o que é do PROJETO e não da família (altura, circuito, comando) acompanha a troca, mesmo que a família nova não declare */
+            if (ehEletrica(cat)) INST_ELE.forEach(function (k) { tem[k] = 1; });
             Object.keys(el0.inst || {}).forEach(function (k) { if (tem[k]) manter[k] = el0.inst[k]; });
             if (Object.keys(manter).length) o.inst = manter;
+          }
+          /* interruptor: os esquemas gravados (de onde saem o desenho no 3D e a composição do orçamento) seguem o TIPO escolhido; com o
+             esquema antigo, trocar para paralelo não mudava nada */
+          if (el0 && el0.inst && el0.inst.Esquemas && cat === "dispositivo_eletrico" && funcaoDe(ctx, item.famId || el0.famId) === "interruptor") {
+            o.inst = o.inst || {}; o.inst.Esquemas = esquemasDoTipo(item.tipoFam);
           }
           ops.push(o);
         });
@@ -917,6 +954,8 @@
       /* SELECIONAR INSTÂNCIAS (14/10/2026): "N selecionados" no alto — o valor diferente entre elas é ‹vários› */
       if (arr(this._tela.idsTodos).length > 1) { var nl = el(doc, "div", "bp1-lote", this._tela.idsTodos.length + " selecionados — o que muda aqui vale para todas (um Ctrl+Z)"); nl.setAttribute("data-bp1", "lote"); raiz.appendChild(nl); }
       raiz.appendChild(this._topo(doc, ctx, md));
+      /* ponto de luz (28/12/2026): "Trocar luminária" pela foto, com onde aplicar (js/eletrocaluz.js) */
+      if (global.EleTrocaLuz && md.tipo && md.tipo.cat === "luminaria") { var trl = global.EleTrocaLuz.bloco(doc, ctx, md); if (trl) raiz.appendChild(trl); }
       raiz.appendChild(this._linhaFiltro(doc, ctx, md));
       var tb = el(doc, "table", "rv-params bp1-params"), rec = this._recolhidos();
       md.secoes.forEach(function (s) { tb.appendChild(self._grupo(doc, ctx, md, s, !!rec[s.grupo])); });
@@ -1193,6 +1232,7 @@
       if (!T.categoriaExterna(cat)) return false;
       at = T.tipo(cat + ":" + e0.famId + ":" + txt(e0.tipoId));
       if (!at) return false;   /* família fora do catálogo do seletor (tomada, acessório de tubo): a lista de sempre */
+      if (ehEletrica(md.tipo.cat)) return false;   /* o ponto elétrico troca também de família: a lista abaixo mostra todas as que servem, com a foto */
       T.abrirLista(bt, { cat: cat, atual: at, alvo: {}, so: cat === "componente" ? function (t) { return t.famId === String(e0.famId); } : null,
         escolher: function (t) { var r = self.trocarTipo(t.famId + "|" + t.tipoId, ""); if (!r.ok) self._status(r.erro); } });
       return true;

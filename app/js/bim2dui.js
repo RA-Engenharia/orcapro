@@ -492,6 +492,14 @@
         }
       } catch (eFd) { /* sem marca: o desenho de sempre */ }
       if (this._p6()) this._p6Anotar(d, dados, out6);   /* P6: chave de estilo das arestas e as marcas das vistas novas */
+      /* UM SÍMBOLO POR PEÇA (28/12/2026): as linhas que o símbolo elétrico substitui saem do desenho (só aqui, numa cópia: o dado da vista fica) */
+      var oc = out6 && out6.ocultarUd, U6 = dados.linhasUd;
+      if (oc && U6 && out6.linhas === dados.linhas) {
+        var ln = [], kn = [];
+        dados.linhas.forEach(function (l, i) { if (U6[i] && oc[U6[i].u]) return; ln.push(l); if (out6.linhasK) kn.push(out6.linhasK[i]); });
+        if (ln.length !== dados.linhas.length) { out6.linhas = ln; if (out6.linhasK) out6.linhasK = kn; }
+      }
+      if (out6) delete out6.ocultarUd;
       return out6;
     },
     /* RÓTULOS DAS INSTALAÇÕES SEM SOBREPOSIÇÃO (regra das pranchas da RA): cada "ES Ø100 i=1%" vai para o lugar livre
@@ -592,6 +600,22 @@
         return { t: p.t, cor: p.cor, rot: p.rot, x: p.x + Math.sin(a) * cy, y: p.y - Math.cos(a) * cy + 0.6 * k, semLugar: p.semLugar, aviso: !!p.aviso, id: p.id, sistema: p.sistema };
       }).concat(resto);
     },
+    /* o símbolo elétrico É o elemento (js/elesimbolos.js naVista): diz quais linhas ele substitui e deixa no dado da vista a área de clique e o
+       realce de cada peça (js/bimselecao.js lê dados.eleHit / dados.eleAlias) */
+    _eleSimbolos: function (d, dados, out, folha, prE) {
+      var ES = global.EleSimbolos, b = B(), e = b && b.editarEstado ? b.editarEstado() : null, I5 = global.BimInst;
+      if (!ES || !e || !e.estado) return;
+      var rede = null;
+      try { if (I5 && ((e.estado.instalacoes || {}).pecas || []).length) rede = (I5.redeDesenho && b.familiaVersao) ? I5.redeDesenho(e.estado, b.familiaAvaliar, b.familiaVersao()) : I5.rede(e.estado, b.familiaAvaliar); } catch (eRd) { rede = null; }
+      var r = ES.naVista({ estado: e.estado, ligacoes: rede && rede.ligacoes, linhas: dados.linhas, linhasUd: dados.linhasUd,
+        itens: out.eleRef ? out.eleRef.itens : [], pecas: prE && prE.pecas, poses: prE && prE.poses, desenhando: !!(prE && prE.desenhando) });
+      if (out.eleRef) out.eleRef.itens = r.itens;
+      out.ocultarUd = r.ocultar;
+      if (!folha) {
+        var cc = this._cache[d.id], alvo = cc && cc.dados ? cc.dados : dados;
+        alvo.eleHit = r.hit; alvo.eleAlias = r.alias;
+      }
+    },
     _anotarBase: function (d, dados, folha) {
       var self = this, out = { tipo: dados.tipo, cortes: dados.cortes, linhas: dados.linhas };
       if (dados.area) out.area = dados.area;   /* vista sem traço nenhum (o detalhe isométrico é a foto): o quadro é este */
@@ -613,6 +637,17 @@
                  projeto hidrossanitário) e, acima do corte (forro/laje: tracejado), até o nível de cima — instTopo */
               out.inst = I5.planta(e5.estado, Object.assign(this._opcInst(d, e5.estado), { yFundo: d.nivel.y - Math.max(d.abaixo, 0.8), yCorte: d.nivel.y + d.altura, yTopo: this.instTopo(d), rede: (I5.redeDesenho && b5.familiaVersao) ? I5.redeDesenho(e5.estado, b5.familiaAvaliar, b5.familiaVersao()) : I5.rede(e5.estado, b5.familiaAvaliar),
                 legenda: !!(global.BimInstUI && global.BimInstUI.legendaLigada && global.BimInstUI.legendaLigada()) }));   /* P12: legenda de tubulação (ligável) */
+            /* O "S" VELHO SAI (28/12/2026, pedido do Rogério: "está tendo duas simbologias"): o interruptor já é desenhado com o símbolo da legenda
+               (js/elesimbolos.js), que diz o tipo pela forma; do rótulo de js/biminst.js planta ("S3w a") fica só a letra do comando */
+            if (out.inst && global.EleSimbolos) {
+              var semS = {}; Object.keys(out.inst).forEach(function (k) { semS[k] = out.inst[k]; });
+              semS.textos = (out.inst.textos || []).map(function (t) {
+                var mS = t && t.livre && t.sistema === "eletrica" ? /^S(?:3w|4w)?(?:\+S(?:3w|4w)?)*(?: +|$)/.exec(String(t.t)) : null;
+                if (!mS) return t;
+                var o = {}; Object.keys(t).forEach(function (k) { o[k] = t[k]; }); o.t = String(t.t).slice(mS[0].length); return o;
+              }).filter(function (t) { return !t || t.t !== ""; });
+              out.inst = semS;
+            }
             /* DISCIPLINA QUE SOME (29/11/2026, pedido do Rogério): na vista Hidráulica o traço do eletroduto, a caixa elétrica, o "S a" do interruptor e o
                "C14·a" do circuito (js/biminst.js planta, `sistema` "eletrica") SAEM daqui — antes dos rótulos serem arrumados, para não sobrar rótulo solto */
             try {
@@ -685,6 +720,7 @@
             } else if (prE && prE.motivo) out.eleRefMotivo = prE.motivo;
           } else if (!folha && this._eleDes) this._eleDes[d.id] = false;
         } catch (eER) { /* sem a planta do projeto: a vista de sempre */ }
+        try { this._eleSimbolos(d, dados, out, folha, out.eleRef ? prE : null); } catch (eES) { /* sem a troca: o desenho de sempre */ }
         /* PLANTA DE COBERTURA (19/11/2026): seta de caimento de cada água + % + tipo de telha, lidos do modelo (BimTelhado.caimentosPlanta). Opção "Mostrar caimento e telha":
            sem escolha da pessoa, liga sozinha nas vistas de cobertura/platibanda/telhado. */
         try {

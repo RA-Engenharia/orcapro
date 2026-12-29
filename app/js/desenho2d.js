@@ -1562,7 +1562,7 @@
     var s = '<g class="d2-eleref">';
     function pts(l) { return (l || []).map(function (q) { return n4(q[0]) + "," + n4(q[1]); }).join(" "); }
     (er.itens || []).forEach(function (it) {
-      var cam = ' data-d2-eleref="' + esc(it.camada || "") + '"', cor = corOk(it.cor), w = p6Px(+it.peso || 0.18);
+      var cam = ' data-d2-eleref="' + esc(it.camada || "") + '"' + (it.peca != null ? ' data-d2-peca="edit:' + esc(it.peca) + '"' : ""), cor = corOk(it.cor), w = p6Px(+it.peso || 0.18);
       if (it.tipo === "linha" || it.tipo === "arco") s += "<" + (it.fechado ? "polygon" : "polyline") + ' points="' + pts(it.pts) + '" fill="none" stroke="' + cor + '" stroke-width="' + w + '" ' + NS + (it.traco && it.traco.length ? tracoK(it.traco, k) : "") + (it.tipo === "arco" ? ' data-d2-arco="1"' : "") + cam + "/>";
       else if (it.tipo === "poligono") s += '<polygon points="' + pts(it.pts) + '" fill="' + cor + '" stroke="none"' + cam + "/>";
       else if (it.tipo === "circulo" && it.c) s += '<circle cx="' + n4(it.c[0]) + '" cy="' + n4(it.c[1]) + '" r="' + n4(+it.r || 0) + '" fill="' + (it.cheio ? cor : "none") + '" stroke="' + cor + '" stroke-width="' + w + '" ' + NS + cam + "/>";

@@ -44,7 +44,7 @@
     uni: { linha: 8.5, xEnt: 8, wCx: 40, hCx: 13, wDr: 36, wDisj: 26 },
     notaLinha: 1.42, notaEntre: 0.7, blocoEntre: 3.5, letraDxf: 0.7, parEx: 5, parAviso: 3 };
 
-  /* ⚠ PENAS DE PLOTAGEM: UMA fonte só (19/12/2026). A tabela "PENAS DE PLOTAGEM" da prancha (js/eleprancharef.js tabelaPenas), o desenho da planta, os
+  /* ⚠ PENAS DE PLOTAGEM: UMA fonte só (19/12/2026). O desenho da planta, os
      símbolos da legenda e as camadas do PDF/DXF leem ESTA lista (cor + pena por elemento). Antes a tabela dizia uma coisa e o desenho outra (pontos de luz
      pretos, interruptores azuis, eletroduto todo preto de 0,34 mm sem separar parede × forro/laje × piso). ref = camada REF-* da planta de referência. */
   var PENAS = [
@@ -59,7 +59,7 @@
     { id: "luz", rotulo: "Pontos de luz", cor: "#1d9db3", mm: 0.25, ref: "REF-LUM", cam: ["ELE-PONTO-LUZ", "ELE-PONTO2"] },
     { id: "qd", rotulo: "Quadro / caixas", cor: "#222222", mm: 0.30, ref: "REF-QD", cam: ["ELE-PONTO"] },
     { id: "fio", rotulo: "Fiação", cor: "#1a1a1a", mm: 0.20, ref: "REF-FIO", cam: ["ELE-COND"] },
-    { id: "barra", rotulo: "Barramento (unifilar)", cor: "#c2187a", mm: 0.50, ref: "REF-BARRA", cam: ["ELE-BARRA"] }];
+    { id: "barra", rotulo: "Barramento (unifilar)", cor: "#1f2328", mm: 0.90, ref: "REF-BARRA", cam: ["ELE-BARRA"] }];
   function pen(id) { for (var i = 0; i < PENAS.length; i++) if (PENAS[i].id === id) return PENAS[i]; return null; }
   var C_TOM = pen("tom").cor, C_INT = pen("int").cor, C_LUZ = pen("luz").cor, C_QD = pen("qd").cor;
   function estilo() {
@@ -69,7 +69,7 @@
     cam("ELE-MOLDURA", 0.5); cam("ELE-QD", 0.35, "#000", "6 2"); cam("ELE-ARQ", 0.25, "#6a6a6a"); cam("ELE-ARQ-PAR", 0.5, "#4d4d4d"); cam("ELE-ELETRODUTO", 0.34); cam("ELE-ELETRODUTO-PISO", 0.25, "#000", "3 1.5"); cam("ELE-PONTO", 0.25); cam("ELE-PE", 0.25, "#1B7F3B", "4 1.5"); cam("ELE-PEND", 0.25, K2.vermelho, "3 1.5");
     /* v2.0 (modelo de referência, 20/11/2026): tabelas e legendas da folha única, condutores no eletroduto */
     cam("ELE-PONTO", 0.25, "#0000ff"); cam("ELE-PONTO2", 0.25); cam("ELE-AREXT", 0.25, "#00b8c8", "3 1.5"); cam("ELE-QUADRO", 0.5); cam("ELE-COND-F", 0.25, "#ff0000"); cam("ELE-COND-N", 0.25, "#0000ff"); cam("ELE-COND-T", 0.25, "#00ff00"); cam("ELE-COND-R", 0.3);
-    cam("ELE-TABELA-RESUMO", 0.25); cam("ELE-TABELA-CABOS", 0.25); cam("ELE-TABELA-PECAS", 0.25); cam("ELE-TABELA-ELETRODUTOS", 0.25); cam("ELE-LEGENDA", 0.25); cam("ELE-ENTRADA", 0.35); cam("ELE-COND", 0.25);
+    cam("ELE-TABELA-RESUMO", 0.25); cam("ELE-TABELA-CABOS", 0.13, "#b8bec6"); cam("ELE-TABELA-PECAS", 0.13, "#b8bec6"); cam("ELE-TABELA-ELETRODUTOS", 0.13, "#b8bec6"); cam("ELE-TAB-FIO", 0.13, "#b8bec6"); cam("ELE-TAB-FORTE", 0.35, "#1f2328"); cam("ELE-LEGENDA", 0.25); cam("ELE-ENTRADA", 0.35); cam("ELE-COND", 0.25);
     PENAS.forEach(function (q) { q.cam.forEach(function (nm) { cam(nm, q.mm, q.cor, q.dash || null); }); });   /* a tabela de penas é o padrão: manda sobre os valores acima */
     ["ELE-COND-F", "ELE-COND-N", "ELE-COND-T", "ELE-COND-R"].forEach(function (nm) { E.camadas[nm].mm = pen("fio").mm; });   /* a cor é a da função do condutor; a pena é a da fiação */
     E.camadas["MET-TABELA"] = E.camadas["ELE-TABELA"]; E.camadas["MET-TITULO"] = E.camadas["ELE-TITULO"]; E.camadas["MET-FINA"] = E.camadas["ELE-TEXTO"];
@@ -386,7 +386,7 @@
     T(D, x, y + hh * 0.8, s, hh, { peso: 0.7 }); L(D, x, y + hh * 1.0, x + w, y + hh * 1.0, "ELE-TITULO");
     return y + hh * 1.3;
   }
-  function nota(D, A0, x, y, w, s, cor) { A0.quebrar(s, KU.h, w).forEach(function (q) { T(D, x, y + KU.h, q, KU.h, { cor: cor }); y += KU.h * 1.4; }); return y; }
+  function nota(D, A0, x, y, w, s, cor, h) { h = h || KU.h; A0.quebrar(s, h, w).forEach(function (q) { T(D, x, y + h, q, h, { cor: cor }); y += h * 1.4; }); return y; }
 
   /* a carga por fase: o circuito dividido igualmente entre as fases dele; circuito sem fase NÃO entra (pendência vermelha, nunca zero silencioso).
      Em W quando TODO circuito tem a potência ativa dos pontos (p.w: aquecimento kW = kVA, demais kVA×0,92, CEMIG ND-5.1 - EleCircuitos.fpNaoAquecimento);
@@ -454,19 +454,35 @@
     ks.forEach(function (k) { tot += k.m; });
     return { colunas: ks, total: tot, estimado: estim };
   }
+  /* a cor do condutor vai num ponto antes do nome (a célula inteira pintada era a "planilha colada" do pedido 244) */
+  var NOME_COND = { "F": "Fase", "N": "Neutro", "PE": "Terra (PE)", "R": "Retorno" }, COR_PONTO = { "F": "#c62828", "N": "#1e63c4", "PE": "#1f8a3b", "R": "#1f2328" };
+  function ET() { return dep("EleTabela", "./eletabela.js"); }
+  /* matriz condutor × seção: é como se compra cabo (rolo por cor e bitola). Uma linha por função e seção dava 20 linhas e a soma por bitola sumia */
   function cabosTabela(D, A0, x, y, W, Z, pend) {
     var cc = colunasCabos(Z), ks = cc.colunas, estim = cc.estimado;
+    var tit = "Quantitativo de Cabos Flexíveis em Metros (mm²)";
     if (!ks.length) {
-      y = tab(D, A0, x, y, [W * 0.5, W * 0.5], ["Função / seção (mm²)", "Metros"], [{ cel: ["-", "-"], pend: [true, true] }], KU.h, "ELE-TABELA-CABOS", ["C", "C"], { titulo: "Quantitativo de Cabos Flexíveis em Metros (mm²)", hTit: 3.6 });
+      y = ET().desenhar(D, A0, x, y, { titulo: tit, w: W, cam: "ELE-TABELA-CABOS", cols: [{ w: 0.56, t: "Condutor", al: "E" }, { w: 0.2, t: "Seção", un: "(mm²)", al: "V" }, { w: 0.24, t: "Comprimento", un: "(m)", al: "V" }], linhas: [{ c: ["-", "-", "-"], pend: [true, true, true] }] });
       pend.push("Quantitativo de cabos: a fiação do modelo não tem condutores lançados (trechos × circuitos) - rode \"Circuitos e quadro\" com os eletrodutos traçados; nada foi inventado.");
       return y;
     }
-    var tot = cc.total;
-    for (var i = 0; i < ks.length; i += KU.maxColuna) {
-      var ch = ks.slice(i, i + KU.maxColuna), ws = ch.map(function () { return W / Math.min(KU.maxColuna, ks.length); });
-      y = tab(D, A0, x, y, ws, null, [{ cel: ch.map(function (k) { return k.nome + " " + sec(k.secao); }), fill: ch.map(function (k) { return k.fill; }), forte: true, h: 2.0 }, { cel: ch.map(function (k) { return br(k.m, 1); }), fill: ch.map(function (k) { return k.fill; }), forte: true }], KU.h, "ELE-TABELA-CABOS", ch.map(function () { return "C"; }), i ? null : { titulo: "Quantitativo de Cabos Flexíveis em Metros (mm²)", hTit: 3.6 });
-    }
-    y = nota(D, A0, x, y + 0.4, W, "Total " + br(tot, 1) + " m (inclui a sobra em cada caixa e no quadro e o alimentador, critério RA)." + (estim > 0 ? " Inclui " + br(estim, 1) + " m ESTIMADOS (ponto sem eletroduto até o quadro)." : ""), estim > 0 ? K2.vermelho : undefined);
+    var tot = cc.total, linhas = [], fases = {}, secoes = [], fun = [], por = {}, porSec = {};
+    ks.forEach(function (k) { if (k.tipo === "F") fases[k.ordem] = 1; });
+    var variasFases = Object.keys(fases).length > 1;
+    ks.forEach(function (k) {
+      var nome = k.tipo === "F" && variasFases ? "Fase " + "ABC".charAt(k.ordem) : NOME_COND[k.tipo] || k.nome, s = sec(k.secao);
+      if (secoes.indexOf(s) < 0) secoes.push(s);
+      if (!por[nome]) { por[nome] = { tipo: k.tipo, m: {}, t: 0 }; fun.push(nome); }
+      por[nome].m[s] = (por[nome].m[s] || 0) + k.m; por[nome].t += k.m; porSec[s] = (porSec[s] || 0) + k.m;
+    });
+    secoes.sort(function (a1, b1) { return parseFloat(a1.replace(",", ".")) - parseFloat(b1.replace(",", ".")); });
+    function m1(v) { return v ? br(v, 1) : "-"; }
+    fun.forEach(function (nome) { var o = por[nome]; linhas.push({ c: [nome].concat(secoes.map(function (s) { return m1(o.m[s]); }), [br(o.t, 1)]), marca: COR_PONTO[o.tipo] }); });
+    linhas.push({ c: ["Total"].concat(secoes.map(function (s) { return m1(porSec[s]); }), [br(tot, 1)]), total: true });
+    var wN = Math.min(0.26, 0.9 / (secoes.length + 2)), cols = [{ w: wN, t: "Condutor", al: "E" }].concat(secoes.map(function (s) { return { w: (1 - wN) / (secoes.length + 1), t: s, un: "mm²", al: "D" }; }), [{ w: (1 - wN) / (secoes.length + 1), t: "Total", un: "(m)", al: "D" }]);
+    y = ET().desenhar(D, A0, x, y, { titulo: tit, w: W, cam: "ELE-TABELA-CABOS", cols: cols, linhas: linhas });
+    /* a nota vai na letra da tabela, em cinza; o total por extenso é o que se confere com o LEIA-ME e o memorial */
+    y = nota(D, A0, x, y + 0.4, W, "Total " + br(tot, 1) + " m (inclui a sobra em cada caixa e no quadro e o alimentador, critério RA)." + (estim > 0 ? " Inclui " + br(estim, 1) + " m ESTIMADOS (ponto sem eletroduto até o quadro)." : ""), estim > 0 ? K2.vermelho : "#6b7280", 2.2);
     if (estim > 0) pend.push("Quantitativo de cabos: " + br(estim, 1) + " m estimados (ponto sem eletroduto até o quadro) - trace os eletrodutos.");
     return y;
   }
@@ -504,44 +520,44 @@
     } else pend.push("Lista de materiais (peças): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - só as proteções do projeto estão listadas; nada foi inventado.");
     var linhas = [], total = 0;
     gr.forEach(function (it) { it.forEach(function (o) { if (fin(o.n)) total += o.n; }); });
-    linhas.push({ cel: ["Total de peças", String(total)], forte: true });
     gr.forEach(function (it, k) {
       if (!it.length) return;
-      linhas.push({ cel: [GRUPOS_PECAS[k]], peq: true });
-      it.forEach(function (o) { linhas.push({ cel: [o.d, fin(o.n) ? String(o.n) : "-"], pend: [false, !fin(o.n)] }); });
+      linhas.push({ sub: GRUPOS_PECAS[k] });
+      it.forEach(function (o) { linhas.push({ c: [o.d, fin(o.n) ? String(o.n) : "-"], pend: [false, !fin(o.n)] }); });
     });
-    if (!q) linhas.push({ cel: ["quantitativo do modelo não informado", "-"], pend: [true, true] });
-    return tab(D, A0, x, y, [W * 0.86, W * 0.14], [{ t: "Descrição do Material" }, { t: "Quantidade (peças)" }], linhas, KU.h, "ELE-TABELA-PECAS", ["E", "D"], { titulo: "Lista de Materiais - Peças" });
+    if (!q) linhas.push({ c: ["quantitativo do modelo não informado", "-"], pend: [true, true] });
+    linhas.push({ c: ["Total de peças", String(total)], total: true });
+    return ET().desenhar(D, A0, x, y, { titulo: "Lista de Materiais - Peças", w: W, cam: "ELE-TABELA-PECAS", cols: [{ w: 0.86, t: "Descrição do Material", al: "E" }, { w: 0.14, t: "Quantidade", un: "(peças)", al: "D" }], linhas: linhas });
   }
   /* QUADRO DE LUMINÁRIAS (19/12/2026): o que foi colocado no modelo — tipo, quantidade, potência (W), fluxo (lm), carga de projeto por ponto (VA, a que entra no quadro de cargas) e o
      código SINAPI da família. O que a família não traz sai "-": nunca se inventa lm nem código. */
   function luminariasTabela(D, A0, x, y, W, Z, pend) {
     var IR = iluminacaoResumo(Z), ntot = IR.totalLuminarias;
     var linhas = IR.luminarias.map(function (o) {
-      return { cel: [o.tipo, String(o.qtd), o.w ? br(o.w, o.w % 1 ? 1 : 0) : "-", o.lm ? String(o.lm) : "-", o.vmin == null ? "-" : (o.vmin === o.vmax ? String(o.vmin) : o.vmin + " a " + o.vmax), o.sinapi || "-"] };
+      return { c: [o.tipo, String(o.qtd), o.w ? br(o.w, o.w % 1 ? 1 : 0) : "-", o.lm ? String(o.lm) : "-", o.vmin == null ? "-" : (o.vmin === o.vmax ? String(o.vmin) : o.vmin + " a " + o.vmax), o.sinapi || "-"] };
     });
-    if (!linhas.length) linhas.push({ cel: ["sem luminárias no modelo", "-", "-", "-", "-", "-"], pend: [true, true, true, true, true, true] });
-    else linhas.push({ cel: ["Total", String(ntot), "", "", "", ""], forte: true });
-    return tab(D, A0, x, y, [W * 0.36, W * 0.08, W * 0.13, W * 0.13, W * 0.18, W * 0.12], ["Tipo de luminária", "Qtd.", "Potência (W)", "Fluxo (lm)", "Carga de projeto (VA/ponto)", "SINAPI"], linhas, KU.h, "ELE-TABELA-PECAS", ["E", "C", "C", "C", "C", "C"], { titulo: "Quadro de Luminárias" });
+    if (!linhas.length) linhas.push({ c: ["sem luminárias no modelo", "-", "-", "-", "-", "-"], pend: [true, true, true, true, true, true] });
+    else linhas.push({ c: ["Total", String(ntot), "", "", "", ""], total: true });
+    return ET().desenhar(D, A0, x, y, { titulo: "Quadro de Luminárias", w: W, cam: "ELE-TABELA-PECAS", linhas: linhas, cols: [{ w: 0.36, t: "Tipo de luminária", al: "E" }, { w: 0.08, t: "Qtd.", al: "D" }, { w: 0.13, t: "Potência", un: "(W)", al: "D" }, { w: 0.13, t: "Fluxo", un: "(lm)", al: "D" }, { w: 0.18, t: "Carga de projeto", un: "(VA por ponto)", al: "D" }, { w: 0.12, t: "SINAPI", al: "C" }] });
   }
   /* LISTA DE FOLHAS do projeto (19/12/2026): folha, número, título e escala de cada prancha do conjunto — `lista` = [[rotulo, numero, titulo, escala], ...] */
   function folhasTabela(D, A0, x, y, W, lista) {
-    var linhas = arr(lista).map(function (q) { return { cel: [txt(q[0]), txt(q[1]), txt(q[2]), txt(q[3]) || "INDICADA"] }; });
-    if (!linhas.length) linhas.push({ cel: ["-", "-", "sem folhas", "-"], pend: [true, true, true, true] });
-    return tab(D, A0, x, y, [W * 0.10, W * 0.25, W * 0.51, W * 0.14], ["Folha", "Número", "Título", "Escala"], linhas, KU.h, "ELE-TABELA-PECAS", ["C", "E", "E", "C"], { titulo: "Lista de Folhas" });
+    var linhas = arr(lista).map(function (q) { return { c: [txt(q[0]), txt(q[1]), txt(q[2]), txt(q[3]) || "INDICADA"] }; });
+    if (!linhas.length) linhas.push({ c: ["-", "-", "sem folhas", "-"], pend: [true, true, true, true] });
+    return ET().desenhar(D, A0, x, y, { titulo: "Lista de Folhas", w: W, cam: "ELE-TABELA-PECAS", linhas: linhas, cols: [{ w: 0.10, t: "Folha", al: "C" }, { w: 0.19, t: "Número", al: "E" }, { w: 0.55, t: "Título", al: "E" }, { w: 0.16, t: "Escala", al: "C" }] });
   }
   function eletrodutosTabela(D, A0, x, y, W, q, pend) {
     var linhas = [];
     if (q) {
       arr(q.tubos).filter(function (g) { return g.sistema === "eletrica"; }).sort(function (a1, b1) { return (a1.dn - b1.dn) || (txt(a1.material) < txt(b1.material) ? -1 : 1); }).forEach(function (g) {
         var d = txt(g.sinapi && g.sinapi.rotulo || g.nome || g.material).replace(/ \(elétrica \(eletroduto\)\)$/, "");
-        linhas.push({ cel: [d, "Ø" + (g.dn || "?"), br(g.metros != null ? g.metros : g.quantidade, 2) + " m"] });
+        linhas.push({ c: [d, "Ø" + (g.dn || "?"), br(g.metros != null ? g.metros : g.quantidade, 2)] });
       });
     }
     /* ⚠ (25/12/2026) quem não passa o quantitativo não pode ler "o modelo não tem eletrodutos": a casa da demonstração saiu com esse recado e 300 m de eletroduto na planta ao lado */
-    if (!linhas.length && !q) { linhas.push({ cel: ["quantitativo do modelo não informado", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - nada foi inventado."); }
-    else if (!linhas.length) { linhas.push({ cel: ["quantitativo do modelo sem eletrodutos", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não tem eletrodutos - nada foi inventado."); }
-    return tab(D, A0, x, y, [W * 0.62, W * 0.17, W * 0.21], ["Descrição do Material", "Diâmetro Nominal", "Comprimento (m)"], linhas, KU.h, "ELE-TABELA-ELETRODUTOS", ["E", "C", "D"], { titulo: "Lista de Materiais - Eletrodutos" });
+    if (!linhas.length && !q) { linhas.push({ c: ["quantitativo do modelo não informado", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - nada foi inventado."); }
+    else if (!linhas.length) { linhas.push({ c: ["quantitativo do modelo sem eletrodutos", "-", "-"], pend: [true, true, true] }); pend.push("Lista de materiais (eletrodutos): o quantitativo do modelo não tem eletrodutos - nada foi inventado."); }
+    return ET().desenhar(D, A0, x, y, { titulo: "Lista de Materiais - Eletrodutos", w: W, cam: "ELE-TABELA-ELETRODUTOS", linhas: linhas, cols: [{ w: 0.66, t: "Descrição do Material", al: "E" }, { w: 0.16, t: "Diâmetro Nominal", un: "(mm)", al: "C" }, { w: 0.18, t: "Comprimento", un: "(m)", al: "D" }] });
   }
 
   /* ---- símbolos do modelo (os mesmos na planta e nas legendas) */
@@ -686,7 +702,6 @@
   /* ---- a planta no modelo: símbolos azuis, rótulo "circuito / potência", letra de comando, legenda em coluna */
   var LETRAS = "abcdefghijklmnopqrstuvwxyz";
   function letraN(i) { return i < 26 ? LETRAS.charAt(i) : LETRAS.charAt(Math.floor(i / 26) - 1) + LETRAS.charAt(i % 26); }
-  function intTipo(p) { var t0 = txt(p.tipoId); return { tipo: /^p/.test(t0) ? "p" : (/^i/.test(t0) ? "i" : (/^m/.test(t0) ? "m" : "s")), nm: Number(t0.replace(/\D/g, "")) || 1 }; }
   /* a letra de comando: cada MÓDULO de interruptor, em ordem de leitura do modelo, recebe a, b, c…. A luminária leva a letra do módulo que a comanda quando o
      modelo tem o VÍNCULO (js/eletilum.js grava inst.Comando na luminária e inst.Comandos no interruptor, um id por módulo); sem vínculo, a do interruptor do
      ambiente pela ordem (o modelo não diz qual comanda qual - rótulo de projeto, não norma), contado em `semVinculo` (a folha avisa). */
@@ -771,90 +786,18 @@
     });
     return { ambientes: ordem.map(function (k) { var a = amb[k]; a.texto = a.nome + ": " + a.vas.join(" + ") + " = " + a.soma + " VA"; return a; }), luminarias: ks.map(function (k) { return g[k]; }), totalLuminarias: ntot };
   }
-  /* classe da tomada pela altura: a mais perto das alturas do EleRegras.criterios (baixa 30, média 120, alta 210 cm - padrão RA adotado pelo Rogério em 20/11/2026) */
-  function classeAlt(h, C) {
-    var al = [["baixa", C.alturaBaixa], ["media", C.alturaMedia], ["alta", C.alturaAlta]].filter(function (x) { return x[1] && fin(x[1].valor); }), best = al[0] || ["baixa", { valor: h }], bd = 1e9;
-    al.forEach(function (x) { var d = Math.abs(h - x[1].valor); if (d < bd) { bd = d; best = x; } });
-    return { classe: best[0], alt: best[1].valor };
-  }
+  /* classe da tomada, corrente e tipo do interruptor: js/elesimbolos.js (a mesma regra do símbolo sem projeto) */
   /* os critérios DA OBRA (os da análise Z, que já levam o que o usuário editou em "Critérios dos pontos elétricos"); sem eles, o padrão do EleRegras */
   function critObra(Z, ERc) { var Cz = Z && Z.criterios; return Cz && Cz.alturaMedia && Cz.alturaBaixa && Cz.alturaAlta ? Cz : (ERc && ERc.criteriosObra ? ERc.criteriosObra() : (ERc && ERc.criterios ? ERc.criterios() : {})); }
-  function ampDe(p) { var m = /^t(\d+)$/.exec(txt(p.tipoId)); return m ? +m[1] : 10; }
   function condTrecho(Z, byId, t) {
     var o = { F: 0, N: 0, PE: 0, R: 0 }, any = false;
     arr(Z.porTrecho && Z.porTrecho[t]).forEach(function (id) { var ci = byId[id], c = ci && ci.cond && ci.cond[t]; if (c) { any = true; o.F += c.F || 0; o.N += c.N || 0; o.PE += c.PE || 0; o.R += c.R || 0; } });
     return any ? o : null;
   }
-  /* símbolos da planta (azuis, como o modelo), em coordenadas LOCAIS: x = para dentro do ambiente (a normal da parede), y = ao longo da parede, origem na FACE da
-     parede onde o ponto está. O quadradinho TOCA a face e o resto aponta para dentro do ambiente; na legenda ang = 0. MEDIDAS tiradas do PDF do modelo (20/11/2026,
-     520 dpi): quadradinho 1,1 x 1,5 mm, tomada de 5,3 mm de comprimento com triângulo de 3,3 mm de altura, círculo de 20 A r = 1,9 mm, interruptor r = 1,45 mm,
-     ponto de força r = 1,4 mm, círculo da luz r = 3,4 mm com texto de 3 mm, cúpula da luz de parede r = 2,8 mm, quadro 7,0 x 2,3 mm. */
-  function xfm(cx, cy, ang) { var c0 = Math.cos(ang || 0), s0 = Math.sin(ang || 0); return function (x, y) { return [cx + x * c0 - y * s0, cy + x * s0 + y * c0]; }; }
-  function plL(D, f, pts, fechado, cam) { D.poli(pts.map(function (q) { return f(q[0], q[1]); }), cam, fechado, cm(cam)); }
-  function flL(D, f, pts, cor, cam) { D.cheio(pts.map(function (q) { return f(q[0], q[1]); }), cor, cm(cam)); }
-  function ciL(D, f, x, y, r, cam) { var p = f(x, y); D.circ(p[0], p[1], r, cam, cm(cam)); }
-  function lnL(D, f, x1, y1, x2, y2, cam) { var a1 = f(x1, y1), b1 = f(x2, y2); L(D, a1[0], a1[1], b1[0], b1[1], cam); }
-  function sqL(D, f, x0, y0, w, h, cam) { plL(D, f, [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]], true, cam); }
-  function discoL(D, f, x, y, r, cor, cam1) { var pts = []; for (var i = 0; i < 20; i++) pts.push([x + r * Math.cos(i * Math.PI / 10), y + r * Math.sin(i * Math.PI / 10)]); flL(D, f, pts, cor || C_TOM, cam1 || "ELE-PONTO-TOM"); }
-  function simTomada(D, cx, cy, classe, amp, piso, ang, sc, emb) {
-    var f = xfm(cx, cy, ang), tri = [[2.25, -1.65], [5.3, 0], [2.25, 1.65]];
-    if (!sc) { var bx = emb ? 0.45 : 0; sqL(D, f, bx, -0.75, 1.1, 1.5, "ELE-PONTO-TOM"); lnL(D, f, bx + 1.1, 0, 2.25, 0, "ELE-PONTO-TOM"); }
-    if (classe === "alta" || (piso && amp >= 20)) flL(D, f, tri, C_TOM, "ELE-PONTO-TOM"); else if (classe === "media") flL(D, f, [[2.25, 0], [5.3, 0], [2.25, 1.65]], C_TOM, "ELE-PONTO-TOM");
-    plL(D, f, tri, true, "ELE-PONTO-TOM");
-    if (amp >= 20 && !piso) ciL(D, f, 3.4, 0, 1.9, "ELE-PONTO-TOM");
-    if (piso) plL(D, f, [[1.7, -2.1], [5.9, -2.1], [5.9, 2.1], [1.7, 2.1]], true, "ELE-PONTO-TOM");
-  }
-  /* ponto de força: quadradinho + círculo; com placa (TUE) o círculo é CHEIO com uma faixa branca no meio; ligação direta / "h=x": círculo vazado com a faixa de 2 traços; haste à direita */
-  function simPontoForca(D, cx, cy, hx, ang, sc, emb) {
-    var f = xfm(cx, cy, ang);
-    if (!sc) { var bx = emb ? 0.45 : 0; sqL(D, f, bx, -0.75, 1.1, 1.5, "ELE-PONTO-TOM"); lnL(D, f, bx + 1.1, 0, 2.0, 0, "ELE-PONTO-TOM"); }
-    if (!hx) { discoL(D, f, 3.4, 0, 1.4, C_TOM); flL(D, f, [[2.05, -0.5], [4.75, -0.5], [4.75, 0.5], [2.05, 0.5]], "#ffffff", "ELE-PONTO-TOM"); }
-    ciL(D, f, 3.4, 0, 1.4, "ELE-PONTO-TOM"); lnL(D, f, 2.1, -0.5, 4.7, -0.5, "ELE-PONTO-TOM"); lnL(D, f, 2.1, 0.5, 4.7, 0.5, "ELE-PONTO-TOM");
-    lnL(D, f, 4.8, 0, 5.3, 0, "ELE-PONTO-TOM"); lnL(D, f, 5.3, -1.0, 5.3, 1.0, "ELE-PONTO-TOM");
-  }
-  /* ponto de luz no teto: círculo dividido (potência em cima; circuito | letra embaixo) - o do modelo; na parede: cúpula CHEIA deitada (base reta paralela à parede)
-     com a haste e o quadradinho encostado na parede; o texto "100 / 1 a" vai ao lado (legenda) ou no rótulo empilhado (planta, semTexto) */
-  function simLuz(D, cx, cy, va, circ, letra, parede, ang, semTexto, sc, emb) {
-    var r = 3.4;
-    if (parede) {
-      var f = xfm(cx, cy, ang), cup = []; for (var i = 0; i <= 14; i++) cup.push([1.9 + 2.8 * Math.sin(i * Math.PI / 14), -2.8 * Math.cos(i * Math.PI / 14)]);
-      if (!sc) { var bx = emb ? 0.45 : 0; sqL(D, f, bx, -0.8, 0.9, 1.6, "ELE-PONTO-LUZ"); lnL(D, f, bx + 0.9, 0, 1.9, 0, "ELE-PONTO-LUZ"); } flL(D, f, cup, C_LUZ, "ELE-PONTO-LUZ");
-      if (!semTexto) { var pt = f(5.2, 0); T(D, pt[0], pt[1] - 0.8, va, 3.0); T(D, pt[0], pt[1] + 2.8, circ + " " + letra, 3.0); }
-      return;
-    }
-    D.circ(cx, cy, r, "ELE-PONTO-LUZ", cm("ELE-PONTO-LUZ")); L(D, cx - r, cy, cx + r, cy, "ELE-PONTO-LUZ"); L(D, cx, cy, cx, cy + r, "ELE-PONTO-LUZ");
-    T(D, cx, cy - 1.6, va, 2.8, { al: "C", meio: true }); T(D, cx - 1.7, cy + 1.8, circ, circ.length > 1 ? 2.2 : 2.8, { al: "C", meio: true }); T(D, cx + 1.7, cy + 1.8, letra, 2.8, { al: "C", meio: true });
-  }
-  /* interruptor: quadradinho + círculo menor; as letras (a em cima, b embaixo, c à direita) em corpo pequeno como o modelo; paralelo = círculo cheio */
-  function simInt(D, cx, cy, letras, tipo, ang, flip, sc, pref, emb, lopt) {
-    var f = xfm(cx, cy, ang);
-    /* o INTERMEDIÁRIO (S4w) leva um X dentro do círculo: sem isso ele era igual ao simples (planta e legenda) */
-    function xis(ccx, ccy, rr) { if (tipo !== "i") return; lnL(D, f, ccx - rr * 0.72, ccy - rr * 0.72, ccx + rr * 0.72, ccy + rr * 0.72, "ELE-PONTO-INT"); lnL(D, f, ccx - rr * 0.72, ccy + rr * 0.72, ccx + rr * 0.72, ccy - rr * 0.72, "ELE-PONTO-INT"); }
-    if (letras.length === 1 && tipo !== "p" && lopt && lopt.lat) {
-      /* o do modelo: caixinha na parede, um 'cotovelo' lateral e o círculo (r = 1,5 mm) deslocado ao lado do eixo do eletroduto, com o circuito e a letra DENTRO ("1K") */
-      var sy = flip ? 1 : -1, bx1 = emb ? 0.45 : 0, tx1 = (pref ? pref : "") + letras[0], w1 = AP().largTexto(tx1, 1) || 1, t0 = Math.min(2.0, 2.6 / w1), tam = hPl(t0), r1 = tam > t0 + 1e-9 ? Math.max(1.5, w1 * tam / 2 + 0.3) : 1.5, cxl = 2.7 + r1, cyl = (1.0 + r1) * sy, pc = f(cxl, cyl);   /* ⚠ só com o piso de 2 mm (letra subiu) o círculo cresce para o "1K" caber dentro; sem piso, o r = 1,5 mm do modelo */
-      if (!sc) { sqL(D, f, bx1, -0.7, 1.0, 1.4, "ELE-PONTO-INT"); lnL(D, f, bx1 + 1.0, 0, 1.8, 0, "ELE-PONTO-INT"); }
-      lnL(D, f, 1.8, 0, 1.8, cyl, "ELE-PONTO-INT"); lnL(D, f, 1.8, cyl, cxl - r1, cyl, "ELE-PONTO-INT"); ciL(D, f, cxl, cyl, r1, "ELE-PONTO-INT"); xis(cxl, cyl, r1);
-      T(D, pc[0], pc[1], tx1, tam, { al: "C", meio: true });
-      return { c: pc, r: r1, texto: tx1, tam: tam };
-    }
-    if (!sc) { var bx = emb ? 0.45 : 0; sqL(D, f, bx, -0.7, 1.0, 1.4, "ELE-PONTO-INT"); lnL(D, f, bx + 1.0, 0, 2.3, 0, "ELE-PONTO-INT"); } ciL(D, f, 3.8, 0, 1.45, "ELE-PONTO-INT"); xis(3.8, 0, 1.45);
-    if (tipo === "p") discoL(D, f, 3.8, 0, 1.45, C_INT, "ELE-PONTO-INT");
-    if (letras.length > 1 && tipo !== "p") { if (letras.length === 2) lnL(D, f, 2.35, 0, 5.25, 0, "ELE-PONTO-INT"); else { lnL(D, f, 3.8, 0, 3.8, -1.45, "ELE-PONTO-INT"); lnL(D, f, 3.8, 0, 5.0, 0.7, "ELE-PONTO-INT"); lnL(D, f, 3.8, 0, 2.6, 0.7, "ELE-PONTO-INT"); } }
-    var n0 = letras.length, fy = flip ? -1 : 1, pos = n0 === 1 ? [[4.9, -2.3 * fy]] : (n0 === 2 ? (lopt && lopt.pos2 ? lopt.pos2 : [[4.9, -2.1 * fy], [4.9, 2.4 * fy]]) : [[2.4, -2.4], [1.6, 2.2], [6.1, 0.2]]);
-    /* o modelo escreve o circuito colado à letra ("1K") dentro do círculo do interruptor simples; nos conjuntos e no paralelo, junto de cada módulo */
-    letras.forEach(function (l1, i) {
-      var q = pos[Math.min(i, pos.length - 1)], tx = (pref ? pref : "") + l1;
-      if (n0 === 1 && lopt) q = lopt.dentro ? [3.8, 0] : [lopt.x, q[1]];   /* fora do círculo, do lado oposto ao da luminária: o eletroduto termina na caixinha e não passa pelo texto */
-      var p = f(q[0], q[1]); T(D, p[0], p[1], tx, hPl(pref ? 1.25 : 1.5), { al: "C", meio: true });
-    });
-  }
-  /* o quadro (QD) DENTRO da espessura da parede, com o lado cheio para o ambiente (tw = espessura em mm de papel, lw = largura ao longo da parede) */
-  function simQuadro(D, cx, cy, ang, tw, lw) {
-    var f = xfm(cx, cy, ang), t0 = tw || 3, w0 = (lw || 7) / 2;
-    plL(D, f, [[-t0, -w0], [0, -w0], [0, w0], [-t0, w0]], true, "ELE-PONTO"); flL(D, f, [[-t0, w0], [0, -w0], [0, w0]], C_QD, "ELE-PONTO");
-    lnL(D, f, -t0 - 3, 0, -t0, 0, "ELE-PONTO"); lnL(D, f, 0, 0, 3, 0, "ELE-PONTO");
-  }
+  /* os símbolos da planta e da legenda moram em js/elesimbolos.js (28/12/2026: um símbolo só em toda vista; as medidas do modelo estão lá) */
+  var ES = dep("EleSimbolos", "./elesimbolos.js"), classeAlt = ES.classeAlt, ampDe = ES.ampDe, intTipo = ES.intTipo;
+  var SB = ES.criar({ L: L, T: T, cm: cm, hPl: hPl, largTexto: function (s, h) { return AP().largTexto(s, h); }, C_TOM: C_TOM, C_INT: C_INT, C_LUZ: C_LUZ, C_QD: C_QD });
+  var simTomada = SB.simTomada, simPontoForca = SB.simPontoForca, simLuz = SB.simLuz, simFita = SB.simFita, simInt = SB.simInt, simQuadro = SB.simQuadro;
   /* legenda da planta (coluna à esquerda embaixo, como o modelo): só os símbolos que existem no projeto; cada linha com borda */
   function legendaPlanta(D, A0, x, y, W, itens, Z) {
     var rh = 7.4, yy = y;
@@ -863,6 +806,7 @@
       R(D, x, yy, W, h2, "ELE-LEGENDA");
       if (k === "tug") simTomada(D, cx - 2.7, cy, r.classe, r.amp, r.piso, 0);
       else if (k === "luz") simLuz(D, cx, cy, "100", "1", "a", false, 0);
+      else if (k === "fita") simFita(D, [cx - 7, cy], [cx + 7, cy]);
       else if (k === "luzp") { simLuz(D, cx - 1, cy + 3.4, "100", "1", "a", true, -Math.PI / 2, true); T(D, cx + 4.2, cy - 0.4, "100", 3.0); T(D, cx + 4.2, cy + 3.2, "1 a", 3.0); }
       else if (k === "int") simInt(D, cx - 3, cy, r.letras, r.tipo, 0);
       else if (k === "tue") simPontoForca(D, cx - 2.7, cy, false, 0);
@@ -895,13 +839,14 @@
     it.push({ k: "int", tipo: "i", letras: ["a"], h2: 8, t: "Interruptor intermediário (four-way) - S4w" });
     it.push({ k: "cond", t: "Condutores Fase, Neutro, Terra e Retorno, respectivamente" });
     it.push({ k: "luz", h2: 12, t: "Ponto de luz embutido no teto" }); it.push({ k: "luzp", h2: 12, t: "Ponto de luz na parede, a \"x\" cm do piso acabado" });
+    it.push({ k: "fita", t: "Fita de LED (sanca), no comprimento real; o círculo na ponta é o ponto do driver" });
     it.push({ k: "el", t: "Eletroduto corrugado flexível sobre o forro ou na laje (teto)" }); it.push({ k: "elw", t: "Eletroduto corrugado flexível embutido na parede" }); it.push({ k: "elp", t: "Eletroduto embutido no piso" });
     it.push({ k: "cp", t: "Caixa de passagem" }); it.push({ k: "sb", t: "Subida / descida de eletroduto na parede" });
     it.push({ k: "qd", h2: 9, t: "Quadro de distribuição de luz e força embutido" }); it.push({ k: "med", t: "Caixa para medidor" });
     return it;
   }
   /* ⚠ a legenda mostra SÓ os símbolos que a planta desenhou (pedido do Rogério, 19/12/2026): `uso` = o legUso da planta (chaves: tug:classe:amp:piso, tue, ld,
-     int:s:1|2|3, int:p:1, luz, luzp, el, elw, elp, qd, cond). O conjunto completo fica atrás de `completa` (desligado de fábrica; PQ.legendaCompleta / opts.legendaCompleta).
+     int:s:1|2|3, int:p:1, luz, luzp, fita, el, elw, elp, qd, cond). O conjunto completo fica atrás de `completa` (desligado de fábrica; PQ.legendaCompleta / opts.legendaCompleta).
      Sem `uso` conhecido (planta que não desenhou nada) a legenda sai completa: nunca some o que não se sabe. */
   function itensLegendaUsados(itens, uso) {
     if (!uso) return itens;
@@ -1027,6 +972,7 @@
     var walls = Object.keys(LE.porParede || {}).map(function (k) { return LE.porParede[k]; }).filter(function (w) { return (w.pav || 0) === pav.k && arr(w.pts).length >= 3; });
     var ambs = arr(LE.ambientes).filter(function (x) { return (x.pav || 0) === pav.k; });
     var k = o.k, x0 = o.x0, z0 = o.z0, ox = o.ox, oy = o.oy, areaD = o.areaD, marca = typeof o.marca === "function" ? o.marca : function () {}, rapidoPl = !!o.rapido;
+    var dePeca = typeof o.peca === "function" ? o.peca : function () {};   /* de que peça é o que se desenha agora (só a vista do BIM usa) */
     function P(x, z) { return [ox + (x - x0) * k, oy + (z - z0) * k]; }
     /* arquitetura: paredes cinza cheias; área externa/coberta tracejada; vãos abrem a parede */
     marca("arquitetura");
@@ -1136,6 +1082,7 @@
     var CAP_FNP = { F: 2, N: 2, PE: 2 };
     var coinc = [], simbolos = [], nodes = {}, nodeAmbId = {}, gruposParede = {}, porCirc = {}, rotPts = [], qdTexto = null;
     /* os símbolos: posição na face (ou livre), forma (para as linhas não atravessarem) e nó do grafo */
+    var famDe = {}; arr(o.estado && o.estado.familias).forEach(function (f) { if (f && f.id != null) famDe[String(f.id)] = f; });
     arr(Z.pontos).forEach(function (p) {
       if ((p.pav || 0) !== pav.k || !p.caixaP || !circDe[p.id]) return;
       var cid = circDe[p.id], px = p.caixaP[0], pz = p.caixaP[2], Pp = P(px, pz), am = ambDe(px, pz, p.amb), amb0 = ambs.filter(function (x0) { return x0.id === p.amb; })[0];
@@ -1143,7 +1090,7 @@
          as luminárias do forro alto (altura contada do pavimento de cima, 2,77 m) caíam como "baixas" no meio da sala: viravam arandela
          sem parede, desenhadas EM CIMA da luminária do forro baixo no mesmo X,Z, e as ligações delas, presas dentro do outro símbolo, saíam em
          zigue-zague. Longe de parede, luminária é sempre de teto (ou pendente) */
-      var hh1 = fin(p.h) ? p.h : 0.3, parede = p.kind === "luz" && !!(amb0 && fin(amb0.pe) && fin(p.h) && hh1 < amb0.pe - 0.3) && !!face(px, pz, am);
+      var hh1 = fin(p.h) ? p.h : 0.3, fitaP = p.kind === "luz" && !!famDe[p.id] && ES.ehFita(famDe[p.id].famId), parede = !fitaP && p.kind === "luz" && !!(amb0 && fin(amb0.pe) && fin(p.h) && hh1 < amb0.pe - 0.3) && !!face(px, pz, am);
       /* ⚠ a arandela de FORA (a da fachada, sem ambiente no modelo — 18/12/2026): baixa (até 2,50 m do piso) e com a caixa DENTRO da espessura de uma
          parede é luminária de parede, voltada para fora (a face mais perto da caixa, a externa). Antes saía como ponto de teto: um círculo de 4,2 mm por cima
          do interruptor da porta, e a ligação da luminária da sala até o interruptor entrava nele (test-ele-pranchas, defeito 2) */
@@ -1153,6 +1100,13 @@
          duplo de uma reforma um interruptor e uma luminária do forro alto saíam soltos na planta */
       var sm = { p: p, cid: cid, am: am, ambE: p.amb || (am ? am.id : null), parede: parede, fora: !!extP, nrm: [1, 0], ang: 0, caixa: false, t: 0, edge: -1, real: Pp, piso: false };
       (porCirc[cid] = porCirc[cid] || { amb: {} }).amb[sm.ambE] = 1;
+      if (fitaP) {
+        /* ⚠ a sanca tem UM ponto de luz (o driver, no começo do 1º lado: js/eleauto.js), mas cada lado é uma família e chega aqui como ponto. Os lados do mesmo circuito
+           saem num círculo só, com a potência somada: quatro círculos diziam quatro pontos para ligar (29/12/2026) */
+        var fS = famDe[p.id], sS = txt(fS.inst && fS.inst.Sanca), li = !sS ? null : simbolos.filter(function (o) { return o.fitas && o.sanca === sS && o.cid === cid; })[0];
+        if (li) { li.vaFita += vaInt[p.id] != null ? vaInt[p.id] : (fin(p.va) ? p.va : 0); nodes[p.id] = nodes[li.p.id]; return; }
+        sm.fitas = sS ? Object.keys(famDe).map(function (i1) { return famDe[i1]; }).filter(function (g) { return ES.ehFita(g.famId) && txt(g.inst && g.inst.Sanca) === sS; }) : [fS]; sm.sanca = sS;   /* pela família, não pelos pontos: a tira sai inteira mesmo quando só o driver é ponto */ sm.vaFita = vaInt[p.id] != null ? vaInt[p.id] : (fin(p.va) ? p.va : 0);
+      }
       if (p.kind === "luz" && !parede) {
         /* v2.3: duas luminárias no MESMO lugar (ambientes sobrepostos no modelo — o CLOSET em dobro da Reforma Casa 487) saem UMA vez na planta;
            o aviso vai para o relatório (diag.coincidentes), nunca para a folha */
@@ -1477,13 +1431,30 @@
     });
     marca("simbolos");
     simbolos.forEach(function (sm) {
+      /* os dois interruptores da mesma caixa e a luminária em dobro saem num símbolo só: os outros ids apontam para este */
+      dePeca(sm.p.id, (sm.junto || []).map(function (j) { return j.p.id; }).concat(coinc.filter(function (c0) { return c0[0] === sm.p.id; }).map(function (c0) { return c0[1]; })));
       var p = sm.p, q = sm.o, ang = sm.ang, cid = sm.cid.replace(/^C/, ""), vaT = fin(p.va) ? br(vaInt[p.id] != null ? vaInt[p.id] : p.va, 0) : "?", sc = !sm.caixa, emb = sm.caixa;
       if (p.kind === "luz") {
         legUso[sm.parede ? "luzp" : "luz"] = 1;
+        /* a fita de LED: cada lado da sanca com o id da própria família (o clique e o arraste são dela); a tira para na borda dos círculos de luz, para não riscar o texto deles */
+        if (sm.fitas) {
+          legUso.fita = 1;
+          sm.fitas.forEach(function (g) {
+            var pf = ES.pontasFita(g), a0 = P(pf[0][0], pf[0][1]), b0 = P(pf[1][0], pf[1][1]), dF = Math.hypot(b0[0] - a0[0], b0[1] - a0[1]) || 1, uF = [(b0[0] - a0[0]) / dF, (b0[1] - a0[1]) / dF], tr = [[0, dF]];
+            simbolos.forEach(function (o1) {
+              if (o1.p.kind !== "luz" || o1.parede) return;
+              var wx = o1.cen[0] - a0[0], wy = o1.cen[1] - a0[1], tm = wx * uF[0] + wy * uF[1], dn = Math.abs(wx * uF[1] - wy * uF[0]), rc = 3.7; if (dn >= rc) return;
+              var hc = Math.sqrt(rc * rc - dn * dn), novo = []; tr.forEach(function (s1) { if (tm + hc <= s1[0] || tm - hc >= s1[1]) { novo.push(s1); return; } if (tm - hc > s1[0]) novo.push([s1[0], tm - hc]); if (tm + hc < s1[1]) novo.push([tm + hc, s1[1]]); }); tr = novo;
+            });
+            dePeca(txt(g.id), []);
+            tr.forEach(function (s1) { if (s1[1] - s1[0] > 0.8) simFita(D, [a0[0] + uF[0] * s1[0], a0[1] + uF[1] * s1[0]], [a0[0] + uF[0] * s1[1], a0[1] + uF[1] * s1[1]]); });
+          });
+          dePeca(p.id, []);
+        }
         if (sm.parede) { simLuz(D, q[0], q[1], vaT, cid, letras[p.id] || "?", true, ang, true, sc, emb); rotPts.push({ sm: sm, l1: vaT, l2: cid + " " + (letras[p.id] || "?") }); }
-        else simLuz(D, sm.cen[0], sm.cen[1], vaT, cid, letras[p.id] || "?", false, 0);
+        else simLuz(D, sm.cen[0], sm.cen[1], sm.fitas ? br(sm.vaFita, 0) : vaT, cid, letras[p.id] || "?", false, 0);
         /* a luminária que foi colocada: potência real (W) e fluxo (lm) numa etiqueta ao lado, no lugar livre mais perto (a mesma busca dos rótulos); sem fluxo (0), só os W */
-        var rl = rotuloLum(p); if (rl) rotPts.push({ sm: sm, l1: rl, l2: "", lum: true });
+        var rl = sm.fitas ? "fita LED " + br(sm.fitas.reduce(function (s1, g) { var q1 = ES.pontasFita(g); return s1 + Math.hypot(q1[1][0] - q1[0][0], q1[1][1] - q1[0][1]); }, 0), 2) + " m" : rotuloLum(p); if (rl) rotPts.push({ sm: sm, l1: rl, l2: "", lum: true });
       } else if (p.kind === "interruptor") {
         var it0 = intTipo(p), ndI = nodes[sm.alvo || nodeAmbId[p.amb]], lyI = ndI ? (ndI.c[0] - q[0]) * (-Math.sin(ang)) + (ndI.c[1] - q[1]) * Math.cos(ang) : 0;
         var letrasI = lc.modulos[p.id] || ["?"], prefI = cid;
@@ -1518,6 +1489,7 @@
       else { var ca = classeAlt(fin(p.h) ? p.h : 0.3, C0); legUso["tug:" + (sm.piso ? "baixa" : ca.classe) + ":" + (ampDe(p) === 20 ? 20 : 10) + ":" + (sm.piso ? 1 : 0)] = 1; simTomada(D, q[0], q[1], ca.classe, ampDe(p), sm.piso, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
       diag.simbolos.push({ id: p.id, kind: p.kind, parede: sm.parede, caixa: sm.caixa, caixaC: sm.caixa ? [sm.q[0] - sm.nrm[0] * 0.55, sm.q[1] - sm.nrm[1] * 0.55] : null, forma: sm.forma, q: sm.q, nrm: sm.nrm, real: sm.real, amb: sm.am ? sm.am.id : p.amb, fora: !!sm.fora });
     });
+    dePeca(null);
     /* ⚠ cota de altura "h=1,20 m" nos pontos de PAREDE (19/12/2026): arandela, tomada média e alta, ponto de força (a baixa é a do padrão, 30 cm, na legenda). É etiqueta COMPLEMENTAR:
        mesma busca de lugar livre dos rótulos, sem máscara; sem lugar livre some e é contada (diag.altSemLugar) — nunca cobre traço nem texto. A altura é a do modelo (p.h, já relativa ao pavimento) */
     diag.alturas = [];
@@ -1529,7 +1501,7 @@
       var tx = "h=" + br(hP, 2) + " m"; diag.alturas.push({ id: p.id, h: hP, texto: tx });
       rotPts.push({ sm: sm, l1: tx, l2: "", lum: true, alt: true });
     });
-    if (qdPos) { var angQ = qdFace ? Math.atan2(qdFace.nz, qdFace.nx) : 0; simQuadro(D, qdPos[0], qdPos[1], angQ, 0.15 * k, 0.28 * k); uso.qd++; legUso.qd = 1; qdTexto = [qdPos[0] + (qdFace ? qdFace.nx : 0) * 8, qdPos[1] + (qdFace ? qdFace.nz : 0) * 8]; diag.simbolos.push({ id: "QD", kind: "qd", caixa: true, forma: nodes.QD.f, q: qdPos, nrm: qdFace ? [qdFace.nx, qdFace.nz] : [1, 0], real: qdPos, amb: Z.quadro.amb }); }
+    if (qdPos) { var angQ = qdFace ? Math.atan2(qdFace.nz, qdFace.nx) : 0; dePeca(Z.quadro.id); simQuadro(D, qdPos[0], qdPos[1], angQ, 0.15 * k, 0.28 * k); dePeca(null); uso.qd++; legUso.qd = 1; qdTexto = [qdPos[0] + (qdFace ? qdFace.nx : 0) * 8, qdPos[1] + (qdFace ? qdFace.nz : 0) * 8]; diag.simbolos.push({ id: "QD", kind: "qd", caixa: true, forma: nodes.QD.f, q: qdPos, nrm: qdFace ? [qdFace.nx, qdFace.nz] : [1, 0], real: qdPos, amb: Z.quadro.amb }); }
     /* ⚠ CAIXA DE PASSAGEM (elecp-) no pavimento: quadrado vazado de 2,2 mm (o mesmo da legenda), na pena dos pontos; a legenda só a mostra quando ela está aqui */
     /* cada caixa em UM pavimento só, pela MESMA regra do eletroduto (EleCircuitos pavDoTrecho): até 0,30 m acima do piso de um pavimento ainda é o forro/a laje do de BAIXO — assim a caixa de teto fica na mesma planta que os eletrodutos ligados a ela. O quadrado entra nos obstáculos dos rótulos */
     var fixosCp = [];
@@ -1537,7 +1509,7 @@
     arr(G.nos).forEach(function (nd) {
       if (!nd || nd.tipo !== "caixa" || !/^elecp-/.test(txt(nd.ref)) || !nd.p) return;
       var yN = Number(nd.p[1]); if (!fin(yN) || pavDeY(yN) !== pav.k) return;
-      var qN = P(nd.p[0], nd.p[2]); R(D, qN[0] - 1.1, qN[1] - 1.1, 2.2, 2.2, "ELE-PONTO"); uso.cp++; legUso.cp = 1;
+      var qN = P(nd.p[0], nd.p[2]); dePeca(nd.ref); R(D, qN[0] - 1.1, qN[1] - 1.1, 2.2, 2.2, "ELE-PONTO"); dePeca(null); uso.cp++; legUso.cp = 1;
       fixosCp.push({ t: "c", c: qN, r: 1.6 });
     });
     function tocaCp(bx, inf) { for (var ic = 0; ic < fixosCp.length; ic++) if (caixaToca(bx, fixosCp[ic], inf)) return true; return false; }
@@ -2171,6 +2143,7 @@
     function semTexto(b) { var tb = D.tb || []; for (var i = 0; i < tb.length; i++) { var t = tb[i]; if (t[0] < b[2] + 0.3 && t[2] > b[0] - 0.3 && t[1] < b[3] + 0.3 && t[3] > b[1] - 0.3) return false; } return true; }
     /* rótulo do ponto ("circuito" em cima, potência embaixo) COLADO ao símbolo, do lado de dentro do ambiente: o lugar livre mais perto do próprio símbolo */
     function poeRot(m) {
+      dePeca(m.sm && m.sm.p ? m.sm.p.id : null);
       var sm = m.sm, linhasT = [m.l1, m.l2].filter(function (t1) { return t1 !== "" && t1 != null; }), res = null;
       /* o lugar livre (de traço e de texto) mais perto do próprio símbolo, do lado de dentro; em ponto muito cercado, o corpo do texto cai de 2,8 para 2,2 mm antes de o número ir longe */
       function tenta(hh) {
@@ -2221,7 +2194,8 @@
     indexaSg();   /* ⚠ as chamadas desenharam traços depois do último índice: sem isto o livreG do rótulo não os veria */
     laco(rotPts, poeRot, function () {
     /* as marcas de condutor de CADA circuito da ligação, em grupos lado a lado ao longo da linha, com o número do circuito logo ACIMA de cada grupo, colado nele */
-    if (qdTexto) poe(qdTexto, ["QD"], 2.8, [4, 8, 16]);
+    dePeca(null);
+    if (qdTexto) { dePeca(Z.quadro && Z.quadro.id); poe(qdTexto, ["QD"], 2.8, [4, 8, 16]); dePeca(null); }
     /* ⚠ o USO da legenda vem do que a planta DESENHOU (a legenda mostra só os símbolos usados): eletroduto por local (as 3 penas da tabela) e marcas de condutor */
     if (usoLocal.teto) legUso.el = 1; if (usoLocal.par) legUso.elw = 1; if (usoLocal.piso) legUso.elp = 1;
     if (rotLig.some(function (g) { return g.cs && g.cs.some(function (c0) { return c0.tipos && c0.tipos.length; }); })) legUso.cond = 1;

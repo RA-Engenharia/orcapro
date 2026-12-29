@@ -518,7 +518,7 @@
   var memoForma = {};
   /* os perfis lisos de um desenho, guardados por nível de detalhe */
   function formaLisa(D, nivel) {
-    var ch = [D.pag, D.C, D.T, D.r ? D.r.length + "/" + D.r[D.r.length - 1][0] : "coluna", D.f.length, D.w.length, D.w[0][1], nivel].join(":"), o = memoForma[ch], k, fg = (D.r ? [1.2, 3, 8] : [0.5, 2, 6])[nivel];
+    var ch = [D.pag, D.cod || "", D.C, D.T, D.r ? D.r.length + "/" + D.r[D.r.length - 1][0] : "coluna", D.f.length, D.w.length, D.w[0][1], nivel].join(":"), o = memoForma[ch], k, fg = (D.r ? [1.2, 3, 8] : [0.5, 2, 6])[nivel];
     if (o) return o;
     o = {}; for (k in D) o[k] = D[k];
     ["f", "t", "w", "b"].forEach(function (c) { if (D[c]) o[c] = perfilLiso(D[c], D.q, fg); });
@@ -1100,6 +1100,8 @@
      de apoio — Aloha 56086: oval A = 510 × B = 390, C = 125; parede quase reta (o pé recua 4,5 %), borda
      arredondada, deck da torneira no fundo (furo a E = 80 mm da borda), abertura deslocada para a frente. */
   function geoCuba(P, q) {
+    var ficha = P.des > 0 && LFM() ? LFM().cuba(P.des) : null;
+    if (ficha) return geoCubaFicha(ficha, P, q);
     var W = P.W, Pp = P.P, Hc = P.Hc, Ea = Math.max(P.Ea, 0.1), partes = [], lo = parte("louca", "Cuba", LOUCA), mod = Math.round(P.modelo || 0), N = q.N;
     /* retangular de apoio/semi-encaixe é de canto quase vivo (foto Celite 73073, 61068, 61077); a de embutir segue como era */
     var pp = P.ret > 0.5 ? (mod === 1 ? 4.5 : 9) : 2.15, zB = -Pp / 2, yb, yTopo, zv = 0, yF;
@@ -1131,34 +1133,127 @@
     partes.push(lo);
     if (P.metais > 0.5) {
       /* Lote 1b: a torneira de embutir ficava 5 cm atrás da cuba MESMO que isso a pusesse atrás da parede (cuba funda, Distancia_parede padrão): agora para 3 cm dentro da parede */
-      var mt = parte("metais", "Torneira, válvula e sifão", CROMO, true);
       var zT = mod === 1 ? (num(P.Dp, 0) > Pp / 2 ? Math.max(zB - 0.05, -num(P.Dp, 0) + 0.03) : zB - 0.05) : zB + Math.min(0.08, Pp * 0.2), yT = mod === 1 ? 0 : yTopo, alt = mod === 1 ? 0.18 : Math.max(0.16, Hc * 1.2);
-      /* LOTE 3-5 (13/11/2026, cuba de apoio 2.800 → menos triângulos): a válvula fica no fundo da cuba e o corpo dela sob o tampo — o giro com
-         menos faces (12 em vez de N) não muda a silhueta nas 3 vistas; a torneira (a peça que aparece) segue no nível de detalhe cheio */
-      var qVal = { N: Math.min(q.N, 16), n: Math.min(q.n, 8), arco: Math.min(q.arco, 2), k: q.k, kv: q.kv }, qTor = { N: q.N, n: Math.min(q.n, 12), arco: Math.min(q.arco, 3), k: q.k, kv: q.kv, R: q.R };
-      /* Torneira_de_parede (26/12/2026): a torneira desenhada sai da parede no ponto de água; antes ficava a de mesa mesmo assim */
-      if (P.parede > 0.5) {
-        var xF = num(P.Af, 0.2) / 2, yP = num(P.Aw, 0.22), zP = Math.min(zB - 0.02, -num(P.Dp, 0.275));
-        torneiraParede(mt.m, xF, yP, zP, zv, qTor);
-        /* misturador de parede: a água quente entra pelo outro ponto e encontra a mesma bica */
-        if (P.quente > 0.5) { canopla(mt.m, [-xF, yP, zP], [0, 0, 1], 0.028, 0.008, qTor.n); tubo(mt.m, [[-xF, yP, zP], [-xF, yP, zP + 0.035], [0, yP, zv]], 0.011, Math.max(8, qTor.n - 4), { rc: 0.022, arco: qTor.arco }); }
-      }
-      else torneiraMesa(mt.m, [0, yT, zT], alt, Math.max(0.1, zv - zT + 0.02), qTor, true);
-      valvulaEscoamento(mt.m, [0, yF + 0.003, zv], 0.021, yb - 0.03, qVal);
-      raloValvula(partes, [0, yF + 0.003, zv], 0.021, q);
-      /* sifão de copo: a saída termina no CONECTOR de esgoto — N23 EMBUTIDO (26/10/2026): com a parede atrás (Distancia_parede além do
-         fundo da cuba) a saída do sifão vai até a PAREDE, com a canopla (o tubo de saída do sifão entra no ponto de esgoto da parede);
-         sem parede (ilha), no eixo (0, −Esgoto_abaixo_tampo, 0), como antes */
-      var yE = -Ea, zc = zv + 0.05, naParede = num(P.Dp, 0) > Pp / 2, zS = naParede ? -num(P.Dp, 0) : 0;
-      if (yb - 0.03 > yE + 0.07) {
-        /* o sifão de copo e o tubo até ele ficam sob o tampo, à sombra da cuba: menos faces no giro (o orçamento de triângulos do gerador), a mesma forma e as mesmas cotas */
-        var qSob = { N: q.N, n: Math.min(q.n, 10), arco: Math.min(q.arco, 2), k: q.k, kv: q.kv };
-        tubo(mt.m, [[0, yb - 0.03, zv], [0, yE + 0.075, zv], [0, yE + 0.06, zc]], 0.0155, qSob.n, { rc: 0.02, arco: qSob.arco });
-        sifaoCopo(mt.m, [0, yE + 0.06, zc], [0, yE, zS], qSob, !naParede);
-      } else tubo(mt.m, [[0, yb - 0.03, zv], [0, yE, zv], [0, yE, zS]], 0.0155, q.n, { rc: 0.02, arco: q.arco });
-      partes.push(mt);
+      metaisCuba(partes, P, { zB: zB, zT: zT, yT: yT, alt: alt, zv: zv, yF: yF, yb: yb }, q);
     }
     return partes;
+  }
+  /* ---------- cuba pela forma do próprio código (js/hidloucaforma.js: CUBAS) ----------
+     A origem segue na SUPERFÍCIE DO TAMPO e a louça estica para as cotas do tipo. ⚠ O sistema não recorta o tampo: a cuba de embutir (que na obra fica por baixo da pedra)
+     continua com a aba 8 mm acima dele, senão ela sumiria dentro da bancada. */
+  /* vira as faces de f0 em diante quando a soma das normais das faces de `amostra` em diante não aponta para o lado `s` do eixo Y */
+  function ladoY(m, f0, amostra, s) {
+    var k, v = m.v, y = 0; for (k = amostra; k + 2 < m.f.length; k += 3) { var a = m.f[k] * 3, b = m.f[k + 1] * 3, c = m.f[k + 2] * 3; y += (v[b + 2] - v[a + 2]) * (v[c] - v[a]) - (v[b] - v[a]) * (v[c + 2] - v[a + 2]); }
+    if (y * s < 0) for (k = f0; k + 2 < m.f.length; k += 3) { var t = m.f[k + 1]; m.f[k + 1] = m.f[k + 2]; m.f[k + 2] = t; }
+  }
+  function geoCubaFicha(D0, P, q) {
+    var gira = !!D0.gira, W = gira ? P.P : P.W, A = gira ? P.W : P.P, nv = q.N > 20 ? 0 : (q.N > 12 ? 1 : 2), D = formaLisa(D0, nv), N = [56, 36, 14][nv], M = N / 2, partes = [], lo = parte("louca", "Cuba", LOUCA);
+    var wT = maior(D.w, 1), sx = W / 2 / maior(D.r, 1), sw = W / 2 / wT, sr = A / maior(D.r, 0), sf = A / maior(D.f, 1), sy = P.Hc / D.C, zW = -A / 2, rb = 5, yc = Math.min(maior(D.f, 0), maior(D.w, 0)), wF = naAltura(D.w, yc), cR = meioContorno(D.r, M), cP = meiaSuper(D.k, M), i, k;
+    function y(v) { return (D.tp - v) * sy; }
+    function zd(d) { return zW + d * sr; }
+    function plano(T, v, ins) { return anelMeio(meioContorno(T, M), y(v), maior(T, 1) * sx - ins, zd(menor(T, 0)) + ins, zd(maior(T, 0)) - ins); }
+    function anel(v, ins) { var t = D.pr ? 1 : cl((naAltura(D.w, v) - wF) / (wT - wF), 0, 1); return anelMeio(D.pr ? cR : mistMeio(cP, cR, t * t * (3 - 2 * t)), y(v), naAltura(D.w, v) * sw - ins, zW + naAltura(D.t, v) * sr + ins, zW + naAltura(D.f, v) * sf - ins); }
+    var fora = [], vs, an = [];   /* de baixo para cima */
+    if (D.sc) {
+      for (i = D.sc.length - 1; i >= 0; i--) { an.push(Q(plano(D.sc[i][1], D.sc[i][0], 0), true)); fora.push([D.sc[i][0], plano(D.sc[i][1], D.sc[i][0], 0)]); }
+      vs = [D.sc[0][0] - 0.4, rb];
+    } else vs = alturas([D.f, D.t, D.w], rb, yc, [9, 20, 46][nv], D.q || []).reverse();
+    vs.forEach(function (v, j) { var a = anel(v, 0); fora.push([v, a]); an.push(Q(a, j === 0 || (D.q || []).indexOf(v) >= 0)); });
+    function borda(v, ins) { return anel(rb, ins).map(function (p) { return [p[0], y(v), p[2]]; }); }
+    /* quina boleada por fora e por dentro, em três passos de 30° */
+    an.push(borda(2.5, 0.0007), borda(0.7, 0.0025), borda(0, rb * 0.001));
+    var dp = 0, I, U, den = [], yi = yc - (D.bc ? 9 : 14), zu = zd(D.u), ult = 0;
+    if (D.dk) { dp = D.dp; an.push(Q(plano(D.dk, 0, 0), true), plano(D.dk, dp, 0.0035)); }
+    var rI = (function () { var m = 1e9, a = plano(D.i, dp, 0), b = an[an.length - 1].p || an[an.length - 1]; b.forEach(function (p, i) { if (Math.abs(p[2]) > 1e-6 && i === N / 2) m = a[i][2] - p[2]; }); return Math.max(0.0015, Math.min(num(D.ri, 5) * 0.001, m * 0.75)); })();
+    I = plano(D.i, dp + rI * 1000, 0);
+    if (nv < 2) an.push(plano(D.i, dp, -rI), plano(D.i, dp + rI * 134, -rI * 0.5), plano(D.i, dp + rI * 500, -rI * 0.134)); else an.push(plano(D.i, dp, 0));
+    an.push(I);
+    function foraEm(v) { for (var j = fora.length - 1; j > 1 && fora[j - 1][0] < v; j--); var a = fora[j], b = fora[j - 1]; return b[0] - a[0] < 0.01 ? b[1] : mistura(a[1], b[1], cl((v - a[0]) / (b[0] - a[0]), 0, 1), 0); }
+    if (D.rp || D.cv) {
+      var J;
+      if (D.rp) {
+        /* válvula oculta: o fundo sobe em rampa do pé da parede de trás até a borda da frente */
+        var d0 = menor(D.rp, 0), fd = D.rp.filter(function (p) { return p[1] > 0 || p[0] > d0; }).map(function (p) { return [p[0], p[2]]; });
+        J = plano(D.rp, 0, 0).map(function (p) { return [p[0], y(naAltura(fd, (p[2] - zW) / sr)), p[2]]; });
+        if (nv < 2) an.push(mistura(I, J, 0.5, 0));
+      } else {
+        D.cv.forEach(function (c, i) { if (nv === 2 && i % 3) return; J = I.map(function (p) { return [p[0] * c[0], y(dp + (yi - dp) * c[1]), p[2] + (p[2] < 0 ? 1 : -1) * 0.004 * c[1]]; }); if (i < D.cv.length - 1) an.push(J); });
+      }
+      /* ⚠ meio milímetro de caída para o meio: na parede de trás, reta, os pontos do fundo ficavam em linha, a tira que o fecha saía com área zero e a malha abria ali */
+      var xM = 0; J.forEach(function (p) { xM = Math.max(xM, Math.abs(p[0])); }); J.forEach(function (p) { p[1] -= 0.0005 * (1 - Math.abs(p[0]) / xM); });
+      loft(lo.m, an.concat([J]), { fim: false });
+      /* casca ainda aberta: o lado certo sai da tampa do pé (as últimas N faces), que olha para baixo; o fundo fecha de lado a lado */
+      ladoY(lo.m, 0, lo.m.f.length - 3 * N, -1);
+      var i0 = lo.m.v.length / 3, f0 = lo.m.f.length; J.forEach(function (p) { lo.m.v.push(p[0], p[1], p[2]); });
+      for (i = 0; i < M; i++) { var a1 = i0 + i, a2 = i0 + i + 1, b1 = i0 + (N - i) % N, b2 = i0 + N - i - 1; lo.m.f.push(a1, b2, a2, a1, b1, b2); }
+      ladoY(lo.m, f0, f0, 1);
+    }
+    if (D.rp) {
+      var fr = parte("furos-louca", "Fresta da válvula oculta", SOMBRA), h = D.rp[1], xf = h[1] * sx * 0.985, zp = zd(h[0]), yp = y(h[2]), nT = nrm([0, zp - zd(menor(D.i, 0)), y(0) - yp]);
+      function pf0(u, x, e) { return [x, yp + (y(0) - yp) * u + nT[1] * e, zp + (zd(menor(D.i, 0)) - zp) * u + nT[2] * e]; }
+      [0.0012, 0.0004].forEach(function (e) { fr.m.v = fr.m.v.concat(pf0(0.004, -xf, e), pf0(0.004, xf, e), pf0(0.1, xf, e), pf0(0.1, -xf, e)); });
+      fr.m.f = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6]; for (i = 0; i < 4; i++) { k = (i + 1) % 4; fr.m.f.push(i, i + 4, k, k, i + 4, k + 4); }
+      partes.push(fr); yi = h[2]; zu = zp + 0.012;
+    } else if (!D.cv) {
+      U = []; for (i = 0; i < N; i++) { var g = TAU * i / N; U.push([Math.sin(g) * 0.033, 0, zu + Math.cos(g) * 0.033]); }
+      var J2 = D.j ? plano(D.j, 0, 0) : null, pi = D.pi || [[0.012, 0.03], [0.05, 0.16], [0.13, 0.4], [0.28, 0.66], [0.52, 0.87], [0.8, 0.965]], pt = [];
+      if (J2) { pi.forEach(function (p) { pt.push([I, J2, p[0], p[1] * D.jv]); }); pt.push([I, J2, 0.985, D.jv * 0.993], [J2, U, 0.05, D.jv + 0.012], [J2, U, 0.55, 0.985]); }
+      else pi.forEach(function (p) { pt.push([I, U, p[0], p[1]]); });
+      if (nv === 2) pt = pt.filter(function (p, j) { return J2 ? j === 0 || j === pt.length - 2 : j % 3 === 1; });
+      pt.forEach(function (p) {
+        /* ⚠ o poço começa onde a quina de dentro termina: contado da borda, com a quina larga (14 a 30 mm) a primeira fileira voltava para cima e a dobra desenhava um risco escuro em volta */
+        var v0 = dp + rI * 1000, v = v0 + (yi - v0) * p[3], B = foraEm(v), t = J2 ? p[2] : Math.max(ult, p[2]), r;
+        /* nunca menos de 7 mm de louça até a face de fora */
+        for (;;) { r = mistura(p[0], p[1], t, 0); if (t >= 1 || r.every(function (u) { return dentroDe([u[0], u[2]], B, 0.007); })) break; t = Math.min(1, t + 0.03); }
+        ult = t; den.push(r.map(function (u) { return [u[0], y(v), u[2]]; }));
+      });
+      loft(lo.m, an.concat(den, [U.map(function (u) { return [u[0], y(yi), u[2]]; })]));
+    }
+    partes.push(lo);
+    if (D.C - yc > 5) torno(lo.m, [[(D.bc || [32])[0] * 0.001, -0.006], [(D.bc || [32])[0] * 0.001, 0], [(D.bc || [0, 30])[1] * 0.001, (D.C - yc) * sy]], q.n, { c: [0, y(yc), zu], eixo: [0, -1, 0] });
+    if (D.ld && den.length > 1) ladraoFicha(partes, lo, den[num(D.la, 1)], den[num(D.la, 1) + 1] || den[1], D.ld === 2, q);
+    /* a mesa no lado curto: a louça vira 90° e o fundo do desenho vai para a esquerda de quem usa */
+    if (gira) partes.forEach(function (p) { var v = p.m.v, t; for (k = 0; k < v.length; k += 3) { t = v[k]; v[k] = v[k + 2]; v[k + 2] = -t; } });
+    var xv = gira ? zu : 0, zv = gira ? 0 : zu, yF = y(yi), yT = y(D.dk ? dp : 0), zT = D.tn ? zd(D.tn[0]) : 0;
+    if (!(P.metais > 0.5)) { if (!D.rp) furosLouca(partes, [[xv, yF + 0.0005, zv, 0.0215]].concat(D.tn && !D.fo ? [[0, yT + 0.0006, zT, 0.0175]] : []), q, SOMBRA); }
+    else {
+      /* sem furo na louça a torneira sai do TAMPO, atrás da cuba, com a bica acima da borda */
+      var zB = -P.P / 2, tampo = !D.tn, zt = tampo ? (num(P.Dp, 0) > P.P / 2 ? Math.max(zB - 0.05, -num(P.Dp, 0) + 0.03) : zB - 0.05) : zT;
+      metaisCuba(partes, P, { zB: zB, zT: zt, yT: tampo ? 0 : yT, alt: tampo ? Math.max(0.18, y(0) + 0.13) : 0.16, zv: zv, xv: xv, yF: yF, yb: y(D.C), oculta: !!D.rp }, q);
+    }
+    if (PF()) partes.forEach(function (p) { if (p.id === "louca") vincarParte(p, 40); else p.semSombra = true; });
+    return partes;
+  }
+  /* torneira, válvula e sifão da cuba. o = { zB fundo, zT/yT pé da torneira, alt altura da bica, zv/xv válvula, yF fundo por dentro, yb pé da louça, oculta } */
+  function metaisCuba(partes, P, o, q) {
+    var mt = parte("metais", "Torneira, válvula e sifão", CROMO, true), zB = o.zB, zT = o.zT, yT = o.yT, alt = o.alt, zv = o.zv, xv = o.xv || 0, yF = o.yF, yb = o.yb, Pp = P.P, Ea = Math.max(P.Ea, 0.1);
+    /* LOTE 3-5 (13/11/2026, cuba de apoio 2.800 → menos triângulos): a válvula fica no fundo da cuba e o corpo dela sob o tampo — o giro com
+       menos faces (12 em vez de N) não muda a silhueta nas 3 vistas; a torneira (a peça que aparece) segue no nível de detalhe cheio */
+    var qVal = { N: Math.min(q.N, 16), n: Math.min(q.n, 8), arco: Math.min(q.arco, 2), k: q.k, kv: q.kv }, qTor = { N: q.N, n: Math.min(q.n, 12), arco: Math.min(q.arco, 3), k: q.k, kv: q.kv, R: q.R };
+    /* Torneira_de_parede (26/12/2026): a torneira desenhada sai da parede no ponto de água; antes ficava a de mesa mesmo assim */
+    if (P.parede > 0.5) {
+      var xF = num(P.Af, 0.2) / 2, yP = num(P.Aw, 0.22), zP = Math.min(zB - 0.02, -num(P.Dp, 0.275));
+      torneiraParede(mt.m, xF, yP, zP, zv, qTor);
+      /* misturador de parede: a água quente entra pelo outro ponto e encontra a mesma bica */
+      if (P.quente > 0.5) { canopla(mt.m, [-xF, yP, zP], [0, 0, 1], 0.028, 0.008, qTor.n); tubo(mt.m, [[-xF, yP, zP], [-xF, yP, zP + 0.035], [0, yP, zv]], 0.011, Math.max(8, qTor.n - 4), { rc: 0.022, arco: qTor.arco }); }
+    }
+    else torneiraMesa(mt.m, [0, yT, zT], alt, Math.max(0.1, zv - zT + 0.02), qTor, true);
+    if (o.oculta) torno(mt.m, [[0.021, -0.002], [0.021, 0.006], [0.016, 0.008], [0.016, 0.03]], qVal.n, { c: [xv, yb, zv], eixo: [0, -1, 0] });   /* a válvula escondida só aparece por baixo */
+    else {
+      valvulaEscoamento(mt.m, [xv, yF + 0.003, zv], 0.021, yb - 0.03, qVal);
+      raloValvula(partes, [xv, yF + 0.003, zv], 0.021, q);
+    }
+    /* sifão de copo: a saída termina no CONECTOR de esgoto — N23 EMBUTIDO (26/10/2026): com a parede atrás (Distancia_parede além do
+       fundo da cuba) a saída do sifão vai até a PAREDE, com a canopla (o tubo de saída do sifão entra no ponto de esgoto da parede);
+       sem parede (ilha), no eixo (0, −Esgoto_abaixo_tampo, 0), como antes */
+    var yE = -Ea, zc = zv + 0.05, naParede = num(P.Dp, 0) > Pp / 2, zS = naParede ? -num(P.Dp, 0) : 0;
+    if (yb - 0.03 > yE + 0.07) {
+      /* o sifão de copo e o tubo até ele ficam sob o tampo, à sombra da cuba: menos faces no giro (o orçamento de triângulos do gerador), a mesma forma e as mesmas cotas */
+      var qSob = { N: q.N, n: Math.min(q.n, 10), arco: Math.min(q.arco, 2), k: q.k, kv: q.kv };
+      tubo(mt.m, [[xv, yb - 0.03, zv], [xv, yE + 0.075, zv], [xv, yE + 0.06, zc]], 0.0155, qSob.n, { rc: 0.02, arco: qSob.arco });
+      sifaoCopo(mt.m, [xv, yE + 0.06, zc], [0, yE, zS], qSob, !naParede);
+    } else tubo(mt.m, [[xv, yb - 0.03, zv], [xv, yE, zv], [0, yE, zS]], 0.0155, q.n, { rc: 0.02, arco: q.arco });
+    partes.push(mt);
   }
 
   /* ---------- tanque — Celite G Builders 51264 (+ coluna 51203) ----------
@@ -6038,7 +6133,7 @@
   };
   /* ORÇAMENTO de triângulos do nível 0 (perto), por gerador — tools/test-hid-louca.js mede e reprova acima */
   var ORCAMENTO = {
-    bacia_caixa: 7000, bacia_valvula: 6800, lavatorio: 7000,   /* 28/12/2026: a forma do próprio código (de perto 2 962 a 6 778; médio até 2 842; longe até 1 526) */ cuba: 4400, pia: 7000, tanque: 4000, mictorio: 1800,
+    bacia_caixa: 7000, bacia_valvula: 6800, lavatorio: 7000,   /* 28/12/2026: a forma do próprio código (de perto 2 962 a 6 778; médio até 2 842; longe até 1 526) */ cuba: 6100,   /* 29/12/2026: idem, com a torneira, a válvula e o sifão */ pia: 7000, tanque: 4000, mictorio: 1800,
     chuveiro: 3200, ducha_higienica: 3800, torneira: 2000, misturador: 3200,   /* 24/12/2026 (metais remodelados pelo catálogo: canopla e base com 32 lados, cruzeta de três braços, bica curva) */ registro: 7500,   /* 16/11/2026: a esfera usa a forma do acessório no tubo (porcas ranhuradas, borboleta: ~7000 triângulos no DN 60) */ valvula_descarga: 5600, caixa_descarga_embutida: 1400,   /* 15/11/2026: a base da ficha (orelhas com furo, mola espiral, porca recartilhada, sextavado, castelo) — antes 1250 com o cilindro e a placa */
     caixa_sifonada: 4200, ralo: 2200, ralo_linear: 7500, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 5000, reservatorio: 26500,   /* 28/12/2026 (pedido 231): 26.388 de perto com as ligações, eram 19.988: tampa de quina viva +3.500, degraus e gancho da borda +1.840, marca em malha +970; de longe, 7.562 (eram 6.770). 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 20228 com as ligações (o registro remodelado pela ficha somou 2.448) e a metade depois do Traçar; é uma peça por casa */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
     hiwall: 1400, condensadora: 4200, cassete: 2150, pisoteto: 1100,
@@ -6100,9 +6195,14 @@
   /* ⚠ O VOLUME QUE O TRAÇADO DESVIA NÃO MUDA COM O DESENHO DA LOUÇA (28/12/2026). O js/biminst.js (volumesFamilias) tira dos caminhos a caixa envolvente do aparelho. Com a
      forma do próprio código essa caixa encolhia de 3 a 80 mm, o Traçar escolhia outro caminho e, no banheiro com válvula, a coluna de ventilação passou a encostar na bacia
      (tools/test-hid-af-louca.js). A forma nova é desenho: o volume continua o da forma geral com as mesmas cotas, e projeto salvo traça igual. */
-  var COM_TRACADO = { bacia_caixa: 1, bacia_valvula: 1, lavatorio: 1 };
+  var COM_TRACADO = { bacia_caixa: 1, bacia_valvula: 1, lavatorio: 1, cuba: 1 };
   function caixaDoTracado(g, P, nv) {
-    var P2 = {}, b = { x0: 1e9, y0: 1e9, z0: 1e9, x1: -1e9, y1: -1e9, z1: -1e9 }; Object.keys(P).forEach(function (k) { P2[k] = P[k]; }); P2.des = 0; P2.colDes = 0;
+    var P2 = {}, b = { x0: 1e9, y0: 1e9, z0: 1e9, x1: -1e9, y1: -1e9, z1: -1e9 };
+    /* a cuba leva junto os engates da forma geral (js/hidfamilias.js, engate-af-x e engate-sobe): com a torneira no lugar do desenho eles mudam de posição e saem da conta */
+    if (g === geoCuba && !(P.parede > 0.5) && P.Dp > P.P / 2) {
+      var em = Math.round(P.modelo) === 1, rE = num(P.Ed, 0) / 2, zE = em ? Math.max(-P.P / 2 - 0.05, -P.Dp + 0.03) : -P.P / 2 + Math.min(0.08, P.P * 0.2);
+      b = { x0: Math.min(-rE, P.quente > 0.5 ? -P.Af / 2 : 0), x1: Math.max(rE, P.Af / 2), y0: -P.Ab - rE, y1: em ? 0 : P.Hc * (Math.round(P.modelo) === 2 ? 0.45 : 1), z0: zE - rE, z1: zE + rE };
+    } Object.keys(P).forEach(function (k) { P2[k] = P[k]; }); P2.des = 0; P2.colDes = 0;
     try { g(P2, nv).forEach(function (p) { if (!p.m.f.length) return; limpar(p.m); var v = p.m.v, i; for (i = 0; i < v.length; i += 3) { b.x0 = Math.min(b.x0, v[i]); b.x1 = Math.max(b.x1, v[i]); b.y0 = Math.min(b.y0, v[i + 1]); b.y1 = Math.max(b.y1, v[i + 1]); b.z0 = Math.min(b.z0, v[i + 2]); b.z1 = Math.max(b.z1, v[i + 2]); } }); } catch (e) { return null; }
     return b.x1 > b.x0 ? b : null;
   }

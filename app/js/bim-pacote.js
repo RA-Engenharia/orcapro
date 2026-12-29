@@ -12579,7 +12579,7 @@ if (m.userData.famLod) { m.userData.famLodFixo = fn.nivel === 'medio' ? 1 : null
 });
 if (fn && ms.length && !ms[0].userData.mobSem2d && !ms[0].userData.fimpSem2d && fam && NV.simboloFamilia) {
 try {
-var sl = NV.simboloFamilia(fam.id, av.caixa, av.valores);
+var sl = NV.simboloFamilia(fam.id, av.caixa, av.valores, { tipoId: (av.tipo && av.tipo.id) || fi.tipoId, inst: fi.inst, peca: fam.mep && fam.mep.peca });
 if (sl && sl.length) {
 var wS = NV.simboloNoMundo(sl, fi);
 var yS = [fi.y + av.caixa.y0, fi.y + av.caixa.y1];

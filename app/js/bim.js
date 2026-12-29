@@ -16545,7 +16545,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        ligado (fn): sem ele a peça fica no passe da arquitetura, onde a luminária acima do corte não entraria. */
     if (fn && ms.length && !ms[0].userData.mobSem2d && !ms[0].userData.fimpSem2d && fam && NV.simboloFamilia) {
       try {
-        var sl = NV.simboloFamilia(fam.id, av.caixa, av.valores);
+        var sl = NV.simboloFamilia(fam.id, av.caixa, av.valores, { tipoId: (av.tipo && av.tipo.id) || fi.tipoId, inst: fi.inst, peca: fam.mep && fam.mep.peca });
         if (sl && sl.length) {
           var wS = NV.simboloNoMundo(sl, fi);
           var yS = [fi.y + av.caixa.y0, fi.y + av.caixa.y1];

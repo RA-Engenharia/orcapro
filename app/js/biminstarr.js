@@ -66,6 +66,17 @@
     var e = null; try { e = global.BIM.editarEstado(); } catch (x) { e = null; }
     var id = s.slice(5); return !!(e && e.estado && arr(e.estado.familias).some(function (f) { return f && String(f.id) === id && FAM_CAIXA.test(String(f.famId || "")); }));
   }
+  /* PONTO ELÉTRICO (28/12/2026, Rogério: "se eu quiser arrastar, vai arrastar tudo"): tomada, interruptor, luminária, quadro e ponto de força são
+     famílias; arrastam como a caixa-família, levando a caixa de embutir e o eletroduto */
+  function ehPontoEle(famId) {
+    var ES = global.EleSimbolos; if (!ES && typeof require === "function") { try { ES = require("./elesimbolos.js"); } catch (e) { ES = null; } }
+    var t = ES ? ES.tipoDe(famId) : ""; return !!t && t !== "passagem";
+  }
+  function ehPontoFam(uid) {
+    var s = String(uid || ""); if (!/^edit:/.test(s) || !global.BIM || !global.BIM.editarEstado) return false;
+    var e = null; try { e = global.BIM.editarEstado(); } catch (x) { e = null; }
+    var id = s.slice(5); return !!(e && e.estado && arr(e.estado.familias).some(function (f) { return f && String(f.id) === id && ehPontoEle(f.famId); }));
+  }
   /* parâmetro do ponto q no INTERIOR do segmento a–b (longe das pontas) a menos de tol do eixo; senão null */
   function interior(q, a, b, tol) {
     var ab = sub(b, a), L2 = dot(ab, ab); if (!(L2 > 1e-12)) return null;
@@ -114,7 +125,7 @@
        o arraste comum da família não levava os tubos presos nos conectores. Aqui ela anda como a caixa-peça: os tubos ligados nos conectores
        acompanham e, se o tubo que chega esticar, a família DESCE para ele manter a inclinação (ramo da família no abaixar). */
     var porF = {}, MF = {}, FCH = {};
-    arr(estado && estado.familias).forEach(function (f) { if (f && f.id != null && FAM_CAIXA.test(String(f.famId || ""))) porF[String(f.id)] = f; });
+    arr(estado && estado.familias).forEach(function (f) { if (f && f.id != null && (FAM_CAIXA.test(String(f.famId || "")) || ehPontoEle(f.famId))) porF[String(f.id)] = f; });
     TS.forEach(function (t) { porT[t.id] = t; }); PS.forEach(function (p) { porP[p.id] = p; });
     arr(alvos).forEach(function (a) {
       a = txt(a).replace(/^edit:/, "");
@@ -137,6 +148,12 @@
         }
         else if (arr(ins.acessorios).some(function (x) { return x.id === a; })) avisos.push("o registro " + a + " anda com o tubo dele (arraste o tubo)");
       }
+    });
+    /* a caixa de embutir do ponto anda com ele: a que a rede liga por ela e a "<ponto>-cx" do lançamento */
+    Object.keys(MF).forEach(function (fid) {
+      if (!ehPontoEle(MF[fid].famId)) return;
+      R0.ligacoes.forEach(function (l) { if (l.pelaCaixa && String(l.famInst) === fid && porP[l.pelaCaixa]) MP[l.pelaCaixa] = 1; });
+      if (porP[fid + "-cx"]) MP[fid + "-cx"] = 1;
     });
     if (!Object.keys(M).length && !Object.keys(MP).length && !Object.keys(MF).length && !nos.length && !opts.seguir) return falha("Nada para arrastar: selecione um tubo, uma conexão ou uma caixa.");
     /* --- o que é FIXO na ponta de um trecho (pela rede de antes) */
@@ -339,7 +356,7 @@
     Object.keys(MF).forEach(function (fid) {
       var fi = MF[fid]; FCH[fid] = { x: num(fi.x, 0) + d.x, y: num(fi.y, 0) + d.y, z: num(fi.z, 0) + d.z };
       R0.ligacoes.forEach(function (l) {
-        if (l.famInst == null || String(l.famInst) !== fid || M[l.trecho]) return;
+        if (l.famInst == null || String(l.famInst) !== fid || M[l.trecho] || (l.pelaCaixa && MP[l.pelaCaixa])) return;   /* pela caixa: ela já leva o tubo */
         var t = porT[l.trecho]; if (!t) return;
         var k = dist(t.p1, l) <= dist(t.p2, l) ? "p1" : "p2";
         MOV.push({ P0: cp(t[k]), disp: d, sis: t.sistema });
@@ -1088,7 +1105,7 @@
     return res;
   }
 
-  var BimInstArr = { VERSAO: 2, girarJoelho: girarJoelho, girarPossivel: girarPossivel, arrastar: arrastar, encaixe: encaixe, _interior: interior, registrosAfetados: registrosAfetados, arrastarComRegistro: arrastarComRegistro, ehCaixaFam: ehCaixaFam };
+  var BimInstArr = { VERSAO: 2, girarJoelho: girarJoelho, girarPossivel: girarPossivel, arrastar: arrastar, encaixe: encaixe, _interior: interior, registrosAfetados: registrosAfetados, arrastarComRegistro: arrastarComRegistro, ehCaixaFam: ehCaixaFam, ehPontoEle: ehPontoEle };
 
   /* ================================================================ A TELA (navegador) */
   if (typeof document !== "undefined") {
@@ -1102,7 +1119,7 @@
         if (!U || !U.ehInst || !b || !/^edit:/.test(s) || /^edit:ac\d/.test(s)) return false;
         if (U._previaHidro && !U._previaHidro()) return false;   /* P8 (junção 18/10/2026): arrastar o tubo com a rede só com a prévia hidro */
         try { var e = b.editarEstado ? b.editarEstado() : null; if (!e || !e.estado) return false; } catch (x) { return false; }
-        return !!U.ehInst(s) || ehCaixaFam(s);
+        return !!U.ehInst(s) || ehCaixaFam(s) || ehPontoFam(s);
       },
       _est: function () { var b = B(); try { var e = b.editarEstado(); return e ? e.estado : null; } catch (x) { return null; } },
       _aval: function () { var b = B(); return function (f, t, i) { return b.familiaAvaliar(f, t, i); }; },
@@ -1123,7 +1140,7 @@
       iniciar: function (vista, uid, ev, P) {
         var b = B(), U = global.BimInstUI; if (!b || !U || !this.pode(uid)) return false;
         this.fecharPainel(); this._fecharCota();
-        var sel = (b.selecao().uids || []).filter(function (u) { return /^edit:/.test(u) && !/^edit:ac\d/.test(u) && (U.ehInst(u) || ehCaixaFam(u)); });
+        var sel = (b.selecao().uids || []).filter(function (u) { return /^edit:/.test(u) && !/^edit:ac\d/.test(u) && (U.ehInst(u) || ehCaixaFam(u) || ehPontoFam(u)); });
         if (sel.indexOf(uid) < 0) { b.selecionar([uid], "trocar"); sel = [uid]; }
         var E = this._est(); if (!E) return false;
         var id = uid.slice(5), t = arr(E.instalacoes && E.instalacoes.trechos).filter(function (x) { return x.id === id; })[0];
@@ -1234,11 +1251,22 @@
         if (a.p0px && a.vista === "3d" && !a.ponta) r = this._deslocEixo(a);
         else { var P = this._ponto(a.ev); if (!P) return; r = this._desloc(P, a.ev.shiftKey || a.ev.altKey); }
         a.d = r.d; a.guia = r.guia; a.distParede = r.distParede;
+        this._simbolo(a, a.d);
         if (global.HidGuias) global.HidGuias.desenhar(this._guias, a.y0, function () { return !!global.BimInstArr._a; });
         /* a prévia sem as opções do Corrigir (elas rodam o traçado automático: só no soltar) */
         a.res = len(a.d) > 1e-4 ? arrastar(a.E, this._aval(), a.alvos, a.d, { ponta: a.ponta, _semCorrigir: true, manterAngulos: !a.livre }) : null;
         try { b.editarPreviaInst(a.res && a.res.ops.length ? a.res.ops : []); } catch (e) {}
         this._tubos(a); this._rotulo(a.ev, a);
+      },
+      /* o símbolo do ponto (e os rótulos e o realce dele) anda junto do cursor, antes de soltar */
+      _simbolo: function (a, d) {
+        var D = global.Bim2D, c = a && D && D._cache ? D._cache[a.vista] : null, def = c ? this._def(a.vista) : null;
+        if (!c || !c.el || !c.el.querySelectorAll || !def || def.tipo !== "planta") return;
+        var sx = (def.p6 === "forro" || def.p6base === "forro") ? -1 : 1;
+        arr(Array.prototype.slice.call(c.el.querySelectorAll("[data-d2-peca],[data-sl-simbolo]"))).forEach(function (e) {
+          var u = e.getAttribute("data-d2-peca") || e.getAttribute("data-sl-simbolo");
+          e.style.translate = d && a.alvos.indexOf(u) >= 0 ? (sx * d.x) + "px " + d.z + "px" : "";
+        });
       },
       /* O TUBO DE VERDADE durante o arraste (25/12/2026, js/bimtuboarraste.js): a prévia 3D acima não existe na planta nem no corte — lá só aparecia
          a distância. Recusado pelo motor (sem ops), desenha-se o arraste cru, em vermelho: a pessoa vê onde estava tentando pôr o tubo. */
@@ -1294,7 +1322,7 @@
       },
       cancelar: function () {
         var a = this._a, b = B(); if (!a) return false;
-        this._a = null; this._teclas(false); this._tirarRotulo(); if (global.BimEixo) global.BimEixo.esconderGuia();
+        this._a = null; this._simbolo(a, null); this._teclas(false); this._tirarRotulo(); if (global.BimEixo) global.BimEixo.esconderGuia();
         try { b.editarPreviaInst([]); } catch (e) {}
         status("Arraste cancelado.");
         return true;
@@ -1312,7 +1340,7 @@
           if (rg.confirmar) { this.painel(rg, gi); return true; }
           status("Girar o joelho: " + rg.erro); return true;
         }
-        if (len(a.d) < 1e-4) { status("Nada foi movido."); return true; }
+        if (len(a.d) < 1e-4) { this._simbolo(a, null); status("Nada foi movido."); return true; }
         var info = { alvos: a.alvos, d: a.d, ponta: a.ponta, x: a.ev ? a.ev.clientX : 200, y: a.ev ? a.ev.clientY : 200 }, self = this;
         /* TUBO COM REGISTRO (27/10/2026): se o movimento afeta um trecho que tem registro, pergunta antes (junto / no lugar / cancelar) */
         info.manterAngulos = !a.livre;
@@ -1320,7 +1348,7 @@
           if (r.ok) { self.aplicar(r.ops, r.avisos, info); return; }
           if (r.conflitos && r.conflitos.length) { self.painel(r, info); return; }
           if (r.confirmar) { self.painel(r, info); return; }
-          status("Arrastar: " + r.erro);
+          self._simbolo(a, null); status("Arrastar: " + r.erro);
         });
         return true;
       },

@@ -623,7 +623,7 @@
   }
   /* A miniatura do cartão sai do 2º tipo da família quando ninguém diz outro (tools/hid-icones.html), e o 2º virou o "legado", de forma genérica: a pessoa via no cartão uma
      peça e colocava outra. No lavatório com coluna é o 54005/54201, porque o primeiro da lista (58004) tem pernas de metal no lugar da coluna */
-  var MINIATURA = { "hid-lavatorio-coluna": /^54005\/54201/ };
+  var MINIATURA = { "hid-lavatorio-coluna": /^54005\/54201/ };   // hid:ok códigos do catálogo Celite
   function miniatura(fam) {
     var t = fam.tipos.filter(function (x) { return !x.legado && x.valores.Desenho_louca && (!MINIATURA[fam.id] || MINIATURA[fam.id].test(x.valores.Codigo)); })[0];
     if (t && !fam.tipoIcone) fam.tipoIcone = t.id;
@@ -635,7 +635,13 @@
     if (!F && typeof require === "function") { try { F = require("./hidloucaforma.js"); } catch (e) {} }
     if (!F) return;
     c = String(t.valores.Codigo || "").split("/"); l = Number(c[0]); k = Number(c[1]);
-    if (F.bacia(l) || F.lav(l)) t.valores.Desenho_louca = l;
+    if (F.bacia(l) || F.lav(l) || F.cuba(l)) t.valores.Desenho_louca = l;
+    if (F.cuba(l)) {
+      /* onde a torneira sai, para os engates chegarem nela: o furo do desenho ou, sem furo na louça, 5 cm atrás dela */
+      var D = F.cuba(l), fr = 0, v = t.valores; D.r.forEach(function (p) { if (p[0] > fr) fr = p[0]; });
+      v.Torneira_recuo = D.tn ? Math.round(D.tn[0] / fr * v.Profundidade * 1e4) / 1e4 : -0.05;   // hid:ok arredonda a décimo de milímetro; 5 cm = o recuo que js/hidlouca.js já usa
+      v.Borda_tampo = Math.round((D.tp - (D.dp || 0)) / D.C * v.Altura_cuba * 1e4) / 1e4;   // hid:ok arredonda a décimo de milímetro
+    }
     /* a página 16 cota o 58004 com o toalheiro e as pernas de METAL (58903); a coluna de louça 58201 é a opção de venda, e o desenho dela está no 58002 */
     if (l === 58004) k = 58903;   // hid:ok códigos do catálogo Celite, pág. 16
     if (F.lav(l) && F.coluna(k)) t.valores.Desenho_coluna = k;
@@ -648,6 +654,8 @@
        86904  lavatório suspenso sem coluna 40 x 30 cm                                                 86887 engate de inox · 100849 e 100851 assento comum e infantil
        86905 misturador de mesa · 86881 sifão garrafa cromado · 86877 válvula cromada: os metais que a peça DESENHA (parâmetro Com_metais). É a mesma soma da
        86940, "lavatório com coluna, com misturador, sifão, válvula e engates".
+       86901 cuba de embutir oval 35 x 50 cm · 86915 torneira de mesa de lavatório, padrão médio: a base só tem ESSA cuba de louça com preço (a redonda, 106773, sai
+       sem ele; a de sobrepor oval e a retangular existem só como insumo, sem a instalação: 11696 e 10427). As demais cubas ficam sem código.
      ⚠ SÓ A COMPOSIÇÃO QUE DESCREVE A PEÇA. O tipo de sifão sai da foto do catálogo; a medida do lavatório aceita 12 % de diferença para a da composição
        ("ou equivalente"). O que não tem fica SEM código, com o motivo em `semPreco`. Ficam de fora de propósito as que a base publica sem o preço da louça
        (106771, 106775 e o assento 100850): elas somariam quase nada e a peça pareceria orçada.
@@ -656,10 +664,17 @@
   var EQ = { bacia: ["86888", "86931", "86932", "100878", "106771", "95469", "95471", "100848"],
     lavatorio: ["86902", "86903", "86904", "86939", "86940", "86941", "86942", "86943", "106775"],
     assento: ["100849", "100850", "100851"], engate: ["86884", "86885", "86886", "86887"], sifao: ["86881", "86882", "86883"], valvula: ["86877", "86879"],
-    misturador: ["86905", "86906", "86915", "100853", "100854", "106778", "106779"] };
+    misturador: ["86905", "86906", "86915", "100853", "100854", "106778", "106779"],
+    cuba: ["86901", "86937", "86938", "106773", "93396", "86947"] };   /* as duas últimas são a bancada de lavatório pronta, com a cuba e os metais */
   var SEM_COLUNA_SUSPENSA = "a SINAPI não tem o lavatório com coluna suspensa com o preço da louça (a 106775 é a de PCD e sai sem ele): cotar com o fornecedor";
   var SEM_PCD = "bacia de altura para pessoa com deficiência sem composição que a descreva com o preço da louça: cotar com o fornecedor";
+  var SEM_CUBA = "a SINAPI só tem com preço a cuba de embutir oval de 35 x 50 cm (86901): cotar com o fornecedor", SO_INSUMO = "a SINAPI tem só a louça, sem a instalação (insumo ";
   var ORC_LOUCAS = {
+    "hid-cuba-apoio": { equivale: EQ.cuba, servicos: ["torneiraCuba", "misturadorCuba", "engateCuba", "sifao", "valvula"], todos: { torneira: "86915", misturador: "86905", engate: "86887", sifao: "86881", valvula: "86877" }, tipos: {
+      "76117": { c: "86901" }, "10129": { falta: "a composição da cuba redonda (106773) é publicada sem o preço da louça: cotar com o fornecedor" },
+      "10148": { falta: SO_INSUMO + "11696): cotar com o fornecedor" }, "10136": { falta: SO_INSUMO + "10427): cotar com o fornecedor" },
+      "10119": { falta: "cuba oval de 39 x 30 cm: " + SEM_CUBA }, "32048": { falta: SEM_CUBA + "; a torneira de parede também" } },
+      demais: { falta: SEM_CUBA } },
     "hid-bacia-caixa-acoplada": { equivale: EQ.bacia, servicos: ["engate1", "assento"], todos: { engate: "86887" }, tipos: {
       "54361": { c: "100878", s: { assento: "100849" } }, "54359": { falta: SEM_PCD },
       "91357": { falta: "saída de esgoto pela parede: a composição da bacia é a de saída no piso, cotar com o fornecedor", s: { assento: "100849" } },
@@ -681,6 +696,9 @@
     engate1: { id: "engate", descricao: "Engate flexível da caixa acoplada", unidade: "un", quantidade: "1", equivale: EQ.engate },
     assento: { id: "assento", descricao: "Assento sanitário", unidade: "un", quantidade: "1", equivale: EQ.assento },
     misturador: { id: "misturador", descricao: "Misturador ou torneira do lavatório (desligue \"Com metais\" quando for outra família)", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.misturador },
+    torneiraCuba: { id: "torneira", descricao: "Torneira de mesa da cuba, só água fria (desligue \"Com metais\" quando for outra família)", unidade: "un", quantidade: "se(Com_metais; se(Torneira_de_parede; 0; se(Agua_quente; 0; 1)); 0)", alternativa: true, equivale: EQ.misturador },
+    misturadorCuba: { id: "misturador", descricao: "Misturador de mesa da cuba (com água quente)", unidade: "un", quantidade: "se(Com_metais; se(Torneira_de_parede; 0; se(Agua_quente; 1; 0)); 0)", alternativa: true, equivale: EQ.misturador },
+    engateCuba: { id: "engate", descricao: "Engate flexível da torneira da cuba (dois com misturador)", unidade: "un", quantidade: "se(Com_metais; se(Torneira_de_parede; 0; se(Agua_quente; 2; 1)); 0)", alternativa: true, equivale: EQ.engate },
     engate2: { id: "engate", descricao: "Engates flexíveis do lavatório (água fria e quente)", unidade: "un", quantidade: "se(Com_metais; 2; 0)", alternativa: true, equivale: EQ.engate },
     sifao: { id: "sifao", descricao: "Sifão do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.sifao },
     valvula: { id: "valvula", descricao: "Válvula de escoamento do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.valvula } };
