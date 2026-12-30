@@ -1004,6 +1004,7 @@
   <script src="js/hidlados.js"></script>   <!-- ABRIR E FECHAR SAÍDA NA CONEXÃO: joelho → tê → cruzeta e a medida da saída (motor puro, 24/12/2026) -->
   <script src="js/hidguias.js"></script>   <!-- ALINHAMENTO COM LINHA-GUIA ao traçar e ao puxar o tubo (25/12/2026) -->
   <script src="js/bimtuboarraste.js"></script>   <!-- O TUBO DE VERDADE enquanto se arrasta ou puxa: planta, corte e 3D (25/12/2026) -->
+  <script src="js/hidpontas.js"></script>   <!-- PONTAS SOLTAS: o ímã que fecha a conta (comprimento, altura, desvio curto) e "Ligar pontas soltas" (motor puro, pedido 276) -->
   <script src="js/hidcantoui.js"></script>   <!-- APARAR, ESTENDER E PUXAR TUBO: tracejado e clique na planta, no corte e no 3D -->
   <script src="js/hideditarui.js"></script>   <!-- EDITAR TUBO: painel Editar da aba do tubo e botão direito, com a prévia do Traçar -->
   <script src="js/hidcadtubo.js"></script>   <!-- TUBOS PELAS LINHAS DO DWG: junta pontas, endireita 45°/90°, esgoto escoa para a saída (motor puro, 01/12/2026) -->
@@ -1031,6 +1032,7 @@
   <script src="js/hidsubstituirui.js"></script>   <!-- SUBSTITUIR A CONEXÃO: a janela com as fotos e o botão direito -->
   <script src="js/hidcaixa90ui.js"></script>   <!-- TROCAR CONEXÃO POR CAIXA: a janela com as fotos, a fita e o botão direito (pedido 273) -->
   <script src="js/hidligacaixaui.js"></script>   <!-- A CAIXA LIGADA NA TELA: o lote único do clique, a barra curta e "Alinhar com a caixa vizinha" (pedidos 274 e 275) -->
+  <script src="js/hidpontasui.js"></script>   <!-- PONTAS SOLTAS NA TELA: a marca em cada ponta sem ligação, "Ligar pontas soltas" e a barra do ímã (pedido 276) -->
   <script src="js/hidselrede.js"></script>   <!-- SELECIONAR A REDE: trecho, sistema, mesmo DN, Tab, trocar sistema (motor puro) -->
   <script src="js/hidselredeui.js"></script>   <!-- SELECIONAR A REDE: aba contextual, botão direito, Tab e atalhos ST/SS -->
   <script src="js/hidetiquetas.js"></script>   <!-- ETIQUETAS DE TUBO E PRUMADA, seta de escoamento e cota de fundo na planta (motor puro) -->
@@ -1611,6 +1613,7 @@
   <!-- VÍNCULOS (14/10/2026): mover ou esticar uma parede/barra leva junto o que está amarrado (canto L, T, emenda, nó da metálica, sapata, ligação desenhada); Alt segurado move só a peça — motor puro + a fiação da tela -->
   <script src="js/bimvinculos.js"></script>
   <script src="js/hidseguirparede.js"></script>   <!-- a parede puxada leva as louças e os tubos (27/12/2026) -->
+  <script src="js/hidligado.js"></script>   <!-- mexer numa peça leva o que está ligado nela: a rede acompanha qualquer comando, num lote só (motor puro, pedido 276) -->
   <script src="js/bimvinculosui.js"></script>
   <!-- UNIÃO DE CANTO (20/10/2026): encaixe da ponta ao soltar e "Fechar cantos abertos" (Modificar › Geometria) — motor puro + o diálogo -->
   <script src="js/bimfechar.js"></script>

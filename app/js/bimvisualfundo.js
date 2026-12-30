@@ -82,6 +82,16 @@
     return out;
   }
   /* a cor do grupo: a dele, a das faces, ou null (o branco de sempre). ⚠ Tubo e eletroduto ficam com a cor do sistema: ela é informação */
+  /* O TRAÇO POR PEÇA no 3D (30/12/2026). Roteiro do defeito: no Técnico em Cinza toda aresta saía no mesmo preto; a ripa de 5 cm tem três arestas em meia dúzia de pontos da tela, e o painel
+     ripado, o caixilho e a palmeira viravam mancha preta. Como no desenho de prancha: parede e laje na linha cheia, porta e janela mais claras, o resto fino. Só no modelo de linha forte
+     (contraste acima de 160 com a face); o de linha suave fica como está. null = um traço só */
+  function linhas3d(t) {
+    if (!t || t.estilo !== "linha") return null;
+    var f = t.cores && t.cores.face, L = rgb(t.linha || "#151515"), F = rgb(/^#/.test(f || "") ? f : "#f7f7f7"); if (!L || !F) return null;
+    function lum(c) { return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) * 255; }
+    function meio(q) { return "#" + [0, 1, 2].map(function (i) { return ("0" + Math.round((L[i] + (F[i] - L[i]) * q) * 255).toString(16)).slice(-2); }).join(""); }
+    return Math.abs(lum(L) - lum(F)) > 160 ? { forte: meio(0), media: meio(0.3), fina: meio(0.5) } : null;
+  }
   function cor3d(cores, grupo) { if (!cores) return null; return grupo === "tubo" ? "material" : cores[grupo] || cores.face || null; }
   /* o que nunca é pintado: tubo, eletroduto e ferro são linha e símbolo no desenho 2D */
   var SO_LINHA = /^IFC(PIPE|DUCT|CABLE|VALVE|FLOW(?!TERMINAL)|JUNCTIONBOX|OUTLET|SWITCHINGDEVICE|INTERCEPTOR|ELECTRICDISTRIBUTION|DISTRIBUTIONCHAMBER|REINFORC|TENDON|GRID|SPACE|OPENING)/;
@@ -205,7 +215,7 @@
     return { ok: true, url: url, x: jan.x0, y: jan.y0, w: jan.x1 - jan.x0, h: jan.y1 - jan.y0, px: [R.W, R.H], malhas: nM, materiais: Object.keys(mats).length, ms: Date.now() - t0 };
   }
 
-  var BimVisualFundo = { rumoDaLuz: rumoDaLuz, resolucao: resolucao, grupoDe: grupoDe, gruposDosMateriais: gruposDosMateriais, cor3d: cor3d, tomDe: tomDe, tintaDe: tintaDe, foto: foto };
+  var BimVisualFundo = { rumoDaLuz: rumoDaLuz, resolucao: resolucao, grupoDe: grupoDe, gruposDosMateriais: gruposDosMateriais, cor3d: cor3d, linhas3d: linhas3d, tomDe: tomDe, tintaDe: tintaDe, foto: foto };
   global.BimVisualFundo = BimVisualFundo;
   if (typeof module !== "undefined" && module.exports) module.exports = BimVisualFundo;
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));

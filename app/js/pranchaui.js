@@ -171,9 +171,10 @@
   /* NORMA NOVA (js/folhanorma.js): dobras, malha, centro, escala, assinatura e QR, numa camada por baixo dos blocos. '' sem a norma */
   function margemNorma(pr, fl, g, rec) {
     var F = global.FolhaNorma; if (!F || !g.norma) return '';
-    var P = g.papel;
+    var P = g.papel, el = F.elementos(pr, fl, g, { empresa: rec.empresa }), Ve = rec.modeloEscuro, qr = el.qr, s; if (Ve) el.qr = null;   /* papel escuro: a margem muda de cor, o QR não */
+    s = F.svg(el, { editor: !!rec.editor }); if (Ve) s = global.BimVisual.vestirFolha(s, Ve) + (qr && !qr.noCarimbo ? F.svgQr(qr) : '');
     return '<svg data-pv-norma="1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + P.w + ' ' + P.h + '" style="' + abs(0, 0, P.w, P.h, 'display:block;pointer-events:none;font-family:Arial,Helvetica,sans-serif') + '">' +
-      F.svg(F.elementos(pr, fl, g, { empresa: rec.empresa }), { editor: !!rec.editor }) + '</svg>';
+      s + '</svg>';
   }
 
   /* o quadro na norma nova: traço de 1,0 ou 0,7 com o EIXO na borda da área útil, por cima do carimbo (o fundo branco dele comia metade do traço) */
@@ -231,14 +232,17 @@
         return '<tr>' + (am ? '<' + tg + ' style="' + cel + '">' + (l.cab ? '' : amostraSvg(am[li])) + '</' + tg + '>' : '') + l.cels.map(function (c) { return '<' + tg + ' style="' + cel + 'text-align:' + (am && !l.cab ? 'left' : 'center') + '">' + c.map(esc).join('<br>') + '</' + tg + '>'; }).join('') + '</tr>';
       }).join('') + '</table>';
   }
-  function blocoHtml(b, rec, i) {
-    var t = '';
+  /* papel escuro (modeloEscuro): texto, tabela, cota e desenho da pessoa mudam de tinta. A vista não: ela já vem na cor do modelo, e só o título dela passa por aqui */
+  function naTinta(h, rec) { return h && rec && rec.modeloEscuro ? global.BimVisual.vestirHtml(h, rec.modeloEscuro) : h; }
+  function blocoHtml(b, rec, i) { var h = blocoHtml0(b, rec, i); return b.tipo === 'viewport' ? h : naTinta(h, rec); }
+  function blocoHtml0(b, rec, i) {
+    var t = '', chapa = rec && rec.modeloEscuro ? ';background:white' : '';   /* ⚠ `white` por extenso: a troca de tinta só mexe em cor #hex, e o logo de fundo transparente precisa do branco atrás */
     /* B3: desenho na folha — o MESMO SVG (mm) do PDF vetorial (js/folhadesenho.js), na caixa do bloco; a linha de altura zero deixa o traço vazar (overflow visível) */
     if (b.tipo === 'desenho') {
       var FDh = global.FolhaDesenho; if (!FDh) return '';
       var svgD = FDh.svg(b, { x: b.x, y: b.y, editor: !!rec.editor, numeroRev: FDh.numeroRev(b, rec.projeto), imagem: function (bb, x, y, w, h) {
         var im = rec.imagens && rec.imagens[bb.chave];
-        return im ? '<image href="' + esc(im) + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" preserveAspectRatio="xMidYMid meet"/>'
+        return im ? (chapa ? '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="white"/>' : '') + '<image href="' + esc(im) + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" preserveAspectRatio="xMidYMid meet"/>'
                   : '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="none" stroke="#b3261e" stroke-width="0.3" stroke-dasharray="2 1"/><text x="' + (x + w / 2) + '" y="' + (y + h / 2) + '" font-size="2.6" text-anchor="middle" fill="#b3261e">imagem não está neste computador</text>';
       } });
       if (rec.letraNorma && global.FolhaLetra) svgD = global.FolhaLetra.piso(svgD, 1).svg;   /* norma nova: a cota e o texto do desenho à mão também com 2,5 mm ou mais */
@@ -248,18 +252,18 @@
       /* a cópia com escala própria tem o desenho DELA (anotação na escala da cópia) */
       var vp = rec.viewports && ((b.escalaPropria && rec.viewports[b.vistaId + '@' + b.escala]) || rec.viewports[b.vistaId]);
       t = vp ? viewportSvg(vp, b)
-             : '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:0.3mm dashed #b3261e;color:#b3261e;font-size:9pt;text-align:center">vista "' + esc(b.tituloVista) + '" sem desenho (abra o modelo da obra)</div>';
+             : naTinta('<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:0.3mm dashed #b3261e;color:#b3261e;font-size:9pt;text-align:center">vista "' + esc(b.tituloVista) + '" sem desenho (abra o modelo da obra)</div>', rec);
       /* B5: vista GIRADA — o desenho vai numa caixa de lado (w e h trocados) girada em volta do centro do quadro; o título fica embaixo do quadro, sem girar */
       if (b.rot) { var imp = b.rot === 90 || b.rot === 270; t = '<div style="position:absolute;left:50%;top:50%;width:' + mm(imp ? b.h : b.w) + ';height:' + mm(imp ? b.w : b.h) + ';transform:translate(-50%,-50%) rotate(' + b.rot + 'deg)">' + t + '</div>'; }
-      return '<div data-pv-bloco="' + i + '" data-pv-vp="' + esc(b.vistaId) + '"' + (b.fixa ? ' data-pv-fixa="1"' : '') + ' style="' + abs(b.x, b.y, b.w, b.h) + '">' + t + tituloVista(b, vp, rec.letraNorma, rec.papelFolha) + (b.fixa && rec.editor ? '<div data-pv-pino="1" title="Vista fixada (alfinete): não arrasta. Solte para mover." style="position:absolute;right:-1mm;top:-1mm;width:5mm;height:5mm;border-radius:50%;background:#1a6cb5;color:#fff;font-size:3.4mm;line-height:5mm;text-align:center;pointer-events:none">&#128204;</div>' : '') + '</div>';
+      return '<div data-pv-bloco="' + i + '" data-pv-vp="' + esc(b.vistaId) + '"' + (b.fixa ? ' data-pv-fixa="1"' : '') + ' style="' + abs(b.x, b.y, b.w, b.h) + '">' + t + naTinta(tituloVista(b, vp, rec.letraNorma, rec.papelFolha), rec) + (b.fixa && rec.editor ? '<div data-pv-pino="1" title="Vista fixada (alfinete): não arrasta. Solte para mover." style="position:absolute;right:-1mm;top:-1mm;width:5mm;height:5mm;border-radius:50%;background:#1a6cb5;color:#fff;font-size:3.4mm;line-height:5mm;text-align:center;pointer-events:none">&#128204;</div>' : '') + '</div>';
     }
     if (b.tipo === 'vista') {
       var src = rec.vistas && rec.vistas[b.vistaId || b.origemVista];
-      t = src ? '<img src="' + esc(src) + '" style="width:100%;height:100%;object-fit:contain">'
+      t = src ? '<img src="' + esc(src) + '" style="width:100%;height:100%;object-fit:contain' + chapa + '">'
               : '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:0.3mm dashed #b3261e;color:#b3261e;font-size:9pt;text-align:center">vista "' + esc(b.titulo) + '" não encontrada nesta obra</div>';
     } else if (b.tipo === 'imagem') {
       var im = rec.imagens && rec.imagens[b.chave];
-      t = im ? '<img src="' + esc(im) + '" style="width:100%;height:100%;object-fit:contain">'
+      t = im ? '<img src="' + esc(im) + '" style="width:100%;height:100%;object-fit:contain' + chapa + '">'
              : '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:0.3mm dashed #b3261e;color:#b3261e;font-size:9pt">imagem não está neste computador</div>';
     } else if (b.tipo === 'texto') {
       var fsT = rec.letraNorma ? mm(Math.max(2.5, +b.alt || 0) / 0.716) : b.alt > 0 ? mm(b.alt / 0.716) : '8pt';   /* `alt` = altura da maiúscula em mm (como o texto do CAD) */
@@ -297,17 +301,29 @@
       L.ys.map(function (y) { return '<div style="' + abs(a.x, y, a.w, 0.0001, 'border-top:0.25mm dashed rgba(26,108,181,.45)') + '"></div>'; }).join('') + '</div>';
   }
 
-  /* MODELO DE VISTA PRONTO (js/bimvisual.js): a folha inteira veste o papel do modelo quando TODAS as vistas dela pedem o mesmo e o papel é claro. Papel escuro (planta azul) fica só no quadro
-     da vista: carimbo, notas e títulos são escritos em preto e sumiriam. Sem modelo devolve branco e a folha sai como sempre */
+  /* MODELO DE VISTA PRONTO (js/bimvisual.js): a folha inteira veste o papel do modelo quando TODAS as vistas dela pedem o mesmo. Sem modelo devolve branco e a folha sai como sempre.
+     PAPEL ESCURO (planta azul, noturno; 30/12/2026): até aqui a folha montada à mão ficava branca com o desenho azul no meio, e a folha gerada saía azul inteira. Agora as duas são iguais:
+     quem desenha a folha passa margem, notas, títulos, texto e tabela pelo modeloEscuro() abaixo. ⚠ Carimbo e QR continuam em fundo branco: o logo e a assinatura são feitos para papel
+     branco, e QR de cor invertida o celular não lê */
   function papelDaFolha(fl, rec) {
-    var cor = null, ok = true, v = (rec && rec.viewports) || {};
+    var cor = null, vis = null, ok = true, v = (rec && rec.viewports) || {}, BV = global.BimVisual;
     (fl.blocos || []).forEach(function (b) {
       if (b.tipo !== 'viewport') return; var vp = (b.escalaPropria && v[b.vistaId + '@' + b.escala]) || v[b.vistaId]; if (!vp || vp.tipo === '3d') return;
-      var c = vp.papel && vp.papel.cor; if (!c || (cor && cor !== c)) { ok = false; return; } cor = c;
+      var c = vp.papel && vp.papel.cor; if (!c || (cor && cor !== c)) { ok = false; return; } cor = c; vis = vp.papel;
     });
     if (!ok || !cor || !/^#[0-9a-f]{6}$/i.test(cor)) return '#fff';
     var r = parseInt(cor.substr(1, 2), 16), g = parseInt(cor.substr(3, 2), 16), a = parseInt(cor.substr(5, 2), 16);
-    return 0.3 * r + 0.59 * g + 0.11 * a > 200 ? cor : '#fff';
+    if (0.3 * r + 0.59 * g + 0.11 * a > 200) return cor;
+    return vis && vis.visual && BV && BV.vestirHtml && BV.existe(vis.visual) && BV.ler(vis.visual, vis.tipo).inverte ? cor : '#fff';
+  }
+  /* a ficha do modelo quando a folha tem papel escuro; null = folha clara, nada muda de cor */
+  function modeloEscuro(fl, rec) {
+    var BV = global.BimVisual, cor = papelDaFolha(fl, rec), v = (rec && rec.viewports) || {}, V = null; if (cor === '#fff' || !BV || !BV.vestirHtml) return null;
+    (fl.blocos || []).some(function (b) {
+      var vp = b.tipo === 'viewport' && ((b.escalaPropria && v[b.vistaId + '@' + b.escala]) || v[b.vistaId]), p = vp && vp.tipo !== '3d' && vp.papel;
+      if (p && BV.existe(p.visual)) V = BV.ler(p.visual, p.tipo); return !!V;
+    });
+    return V && V.inverte ? V : null;
   }
   function folha(pr, fl, rec, geo) {
     rec = rec || {};
@@ -315,6 +331,7 @@
     if (global.Prancha && global.Prancha.camposDoTexto) rec.campos = global.Prancha.camposDoTexto(pr, fl, rec.projeto, rec.empresa);
     var g = geo, P = g.papel, M = g.moldura, corpo;
     rec.papelFolha = papelDaFolha(fl, rec);
+    var Ve = rec.modeloEscuro = fl.imagemInteira ? null : modeloEscuro(fl, rec), vz = function (h) { return Ve ? global.BimVisual.vestirHtml(h, Ve) : h; };
     rec.letraNorma = !!g.norma;   /* norma nova: nada do que a folha escreve sai com menos de 2,5 mm */
     if (fl.imagemInteira && rec.imagens && rec.imagens[fl.imagemInteira]) {
       // a folha já pronta (ex.: a prancha oficial gerada fora): a imagem inteira, sem moldura por cima
@@ -323,8 +340,9 @@
          gravava e nada aparecia). `data-pv-mao`: fica acima da camada de ajuste do hidro (css/bim-revit.css) */
       corpo += (fl.blocos || []).map(function (b, i) { return blocoHtml(b, rec, i).replace(/^<div /, '<div data-pv-mao="1" '); }).join('');
     } else {
-      corpo = (g.norma ? margemNorma(pr, fl, g, rec) : '<div style="' + abs(M.x, M.y, M.w, M.h, 'border:0.5mm solid #111') + '"></div>') +
-        (fl.blocos || []).map(function (b, i) { return blocoHtml(b, rec, i); }).join('') + coluna(pr, g) + carimbo(pr, fl, g, rec) + (g.norma ? qrNoCarimbo(g, rec) + quadroNorma(g) : '') + eixoGuia(fl, g, rec);
+      corpo = (g.norma ? margemNorma(pr, fl, g, rec) : vz('<div style="' + abs(M.x, M.y, M.w, M.h, 'border:0.5mm solid #111') + '"></div>')) +
+        (fl.blocos || []).map(function (b, i) { return blocoHtml(b, rec, i); }).join('') + vz(coluna(pr, g)) + carimbo(pr, fl, g, rec) + (g.norma ? qrNoCarimbo(g, rec) + vz(quadroNorma(g)) : '') +
+        (Ve ? eixoGuia(fl, g, rec).replace(/rgba\(26,108,181,/g, 'rgba(255,255,255,') : eixoGuia(fl, g, rec));
     }
     return '<div class="folha" style="position:relative;width:' + mm(P.w) + ';height:' + mm(P.h) + ';overflow:hidden;page-break-after:always;break-after:page;background:' + rec.papelFolha + ';font-family:Arial,Helvetica,sans-serif;color:#111">' + corpo + '</div>';
   }
@@ -350,7 +368,7 @@
     return h;
   }
 
-  var PranchaUI = { colunasDe: colunasDe, blocoHtml: blocoHtml, folha: folha, documento: documento, viewportSvg: viewportSvg, papelDaFolha: papelDaFolha, tituloVista: tituloVista, tituloDoModelo: tituloDoModelo, ESTILO_PAPEL: ESTILO_PAPEL, carimboRA: carimboRA, COR_DESTAQUE: COR_DESTAQUE };
+  var PranchaUI = { colunasDe: colunasDe, blocoHtml: blocoHtml, folha: folha, documento: documento, viewportSvg: viewportSvg, papelDaFolha: papelDaFolha, modeloEscuro: modeloEscuro, tituloVista: tituloVista, tituloDoModelo: tituloDoModelo, ESTILO_PAPEL: ESTILO_PAPEL, carimboRA: carimboRA, COR_DESTAQUE: COR_DESTAQUE };
   global.PranchaUI = PranchaUI;
   if (typeof module !== 'undefined' && module.exports) module.exports = PranchaUI;
 })(typeof window !== 'undefined' ? window : this);

@@ -436,7 +436,12 @@
     arr(av.servicos).forEach(function (s) {
       var si = sobre[String(s.id).toLowerCase()], cod = si ? txt(si.codigo) : txt(s.codigo);
       if (si) delete sobre[String(s.id).toLowerCase()];
-      if (!cod) return;                                /* serviço da família ainda sem código: não entra (a tela mostra o campo vazio) */
+      if (!cod) {                                      /* serviço da família ainda sem código: não entra (a tela mostra o campo vazio) */
+        /* ⚠ menos o que DIZ por que falta (a bancada de pedra sob a cuba): calado, o orçamento sairia sem a pedra. Se a instância trouxe a peça inteira (a bancada
+           pronta 93396, com cuba e metais), não há pendência */
+        if (s.falta && s.quantidade > 0 && !inteira) linhas.push({ codigo: "", descricao: s.descricao, unidade: "", unidadeQto: s.unidade, quantidade: s.quantidade, status: "pendente", horas: [], servico: s.id, rotulo: s.descricao, avisos: [s.falta] });
+        return;
+      }
       if (!si && (inteira || daInstancia(s.equivale))) return;   /* a instância já trouxe a peça inteira, ou este mesmo item */
       if (s.alternativa === true && !si && !(s.quantidade > 0)) return;   /* composição que concorre com outra (a placa montada a 0,30, a 1,30 ou a 2,00 m): só a que vale entra; as outras sairiam com "quantidade zero: confira as medidas" */
       var l = orcar({ id: s.id, codigo: cod, unidade: s.unidade, quantidade: s.quantidade * (si ? num(si.fator, 1) : 1), descricao: s.descricao, rotulo: s.descricao }, base, opcoes);

@@ -593,6 +593,12 @@
       return "<" + tag + at + ">";
     });
   }
+  /* o mesmo, para a folha montada à mão na TELA, que é HTML: a cor mora no style="…". A cor do texto que ninguém escreveu também muda (senão ficava o preto da página). O que está em
+     <image>/<img> não tem cor para trocar */
+  function vestirHtml(html, V) {
+    var h = vestirFolha(html, V).replace(/\bstyle="([^"]*)"/g, function (_, s) { return 'style="' + s.replace(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g, function (c) { return tintaFolha(V, c); }) + '"'; });
+    return h.replace(/^(<div\b[^>]*?\bstyle=")/, "$1color:" + V.tinta + ";");
+  }
   /* O TÍTULO DA VISTA na folha: o mesmo jeito do modelo, com o número do desenho. Origem no canto de cima à esquerda; ocupa até 10 mm de altura. t = { num, nome, esc, hNome, hEsc, papelBranco, larg(texto, corpo) = quem mede a letra } */
   function tituloFolha(V, t) {
     var P = V.papel, c = V.titulo.cor, h = t.hNome || 3.53, hE = t.hEsc || 2.47, nm = String(t.nome || "").toUpperCase(), L = [], w, x = 10, lt, m = V.titulo.modelo;
@@ -618,7 +624,7 @@
   }
 
   var BimVisual = {
-    svgMm: svgMm, tintaFolha: tintaFolha, vestirFolha: vestirFolha, tituloFolha: tituloFolha, comCotas: comCotas, comLetra: comLetra,
+    svgMm: svgMm, tintaFolha: tintaFolha, vestirFolha: vestirFolha, vestirHtml: vestirHtml, tituloFolha: tituloFolha, comCotas: comCotas, comLetra: comLetra,
     MODELOS: MODELOS, BASE: BASE, OPCOES: OPCOES, existe: existe, ler: ler, lista: lista, nome: nome, disciplina: disciplina, SECOES: SECOES, conferir: conferir, parede: parede, vestirP6: vestirP6, classes: classes, vestirSvg: vestirSvg, noPapel: noPapel,
     nivel: nivel, secao: secao, eixo: eixo, ambiente: ambiente, pisoNoCorte: pisoNoCorte, titulo: titulo, chao: chao, caixaAlta: caixaAlta, largura: larg, miniatura: miniatura, claridade: claridade,
     _esquecer: function () { pronto = {}; }

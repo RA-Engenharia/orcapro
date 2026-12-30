@@ -225,7 +225,7 @@
     if (ctx.vps && !rotV) ctx.vps.push({ ix: i, b: b, vp: vp, ox: ox, oy: oy, k: k, svg: s, nuvens: sv.nuvens || [] });   /* vista girada: sem os pontos do PDF interativo (a posição seria a sem giro) */   /* PDF interativo: onde cada vista caiu no papel (mm) */
     return "<clipPath id=\"cvp" + i + "\"><rect x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\"/></clipPath>" +
       "<g clip-path=\"url(#cvp" + i + ")\">" + (rotV ? "<g transform=\"translate(" + n3(b.x + b.w / 2) + " " + n3(b.y + b.h / 2) + ")\"><g transform=\"rotate(" + rotV + ")\"><g transform=\"scale(" + (Math.round(k * 1e9) / 1e9) + ")\"><g transform=\"translate(" + n3(-(vb.x + vb.w / 2)) + " " + n3(-(vb.y + vb.h / 2)) + ")\">" + interiorSvg(s) + sobre + "</g></g></g></g></g>"
-        : "<g transform=\"translate(" + n3(ox) + " " + n3(oy) + ") scale(" + (Math.round(k * 1e9) / 1e9) + ")\">" + interiorSvg(s) + sobre + "</g></g>") + titulo(b, vp, ctx.norma, P, ctx.papel);
+        : "<g transform=\"translate(" + n3(ox) + " " + n3(oy) + ") scale(" + (Math.round(k * 1e9) / 1e9) + ")\">" + interiorSvg(s) + sobre + "</g></g>") + (ctx.escuro ? global.BimVisual.vestirFolha(titulo(b, vp, ctx.norma, P, ctx.papel), ctx.escuro) : titulo(b, vp, ctx.norma, P, ctx.papel));
   }
   function titulo(b, vp, norma, P, papel) {
     if (b.mostrarTitulo === false) return "";
@@ -383,22 +383,26 @@
     var PRc = global.Prancha, campos = PRc && PRc.camposDoTexto ? PRc.camposDoTexto(pr, fl, rec.projeto, rec.empresa) : null;
     var g = geo, Pp = g.papel, M = g.moldura, ctx = { n: 0, imagens: {}, alfa: {}, cfg: camCfg(camadas), cam: { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, vps: [], inter: inter || null, pr: pr, fl: fl, norma: !!g.norma }, s = "";
     ctx.papel = P.papelDaFolha ? P.papelDaFolha(fl, rec) : "#fff";
+    /* PAPEL ESCURO (js/pranchaui.js modeloEscuro): a mesma troca de tinta da tela. ⚠ A vista já vem na cor do modelo; carimbo, QR e a chapa branca atrás da imagem não mudam */
+    var Ve = ctx.escuro = P.modeloEscuro && !fl.imagemInteira ? P.modeloEscuro(fl, rec) : null;
+    function vz(t) { return Ve && t ? global.BimVisual.vestirFolha(t, Ve) : t; }
+    function chapa(x, y, w, h) { return Ve ? "<rect x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\" fill=\"#ffffff\" data-vs=\"1\"/>" : ""; }
     s += "<rect x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\" fill=\"" + ctx.papel + "\"/>";
     function desenharBloco(b, i) {
       if (b.tipo === "viewport") s += viewport(P, b, i, rec, ctx);
-      else if (b.tipo === "texto") s += blocoTexto(b, campos, ctx.norma);
-      else if (b.tipo === "tabela") s += blocoTabela(b, ctx.norma);
+      else if (b.tipo === "texto") s += vz(blocoTexto(b, campos, ctx.norma));
+      else if (b.tipo === "tabela") s += vz(blocoTabela(b, ctx.norma));
       else if (b.tipo === "desenho") {   /* B3: o desenho na folha — o MESMO SVG da tela (js/folhadesenho.js); a imagem entra pelo caminho das imagens do PDF */
         var FDp = global.FolhaDesenho || (typeof require === "function" ? require("./folhadesenho.js") : null);
-        if (FDp) s += (ctx.norma && letra() ? function (q) { return letra().piso(q, 1).svg; } : String)(FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec.projeto), imagem: function (bb, x, y, w, h) {
+        if (FDp) s += vz((ctx.norma && letra() ? function (q) { return letra().piso(q, 1).svg; } : String)(FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec.projeto), imagem: function (bb, x, y, w, h) {
           var uriD = rec.imagens && rec.imagens[bb.chave]; if (!uriD) return "";
-          var chD = "d" + i; ctx.imagens[chD] = uriD; return "<image data-im=\"" + chD + "\" data-fit=\"1\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
-        } }));
+          var chD = "d" + i; ctx.imagens[chD] = uriD; return chapa(x, y, w, h) + "<image data-im=\"" + chD + "\" data-fit=\"1\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
+        } })));
       }
       else if (b.tipo === "vista" || b.tipo === "imagem") {
         var uri = b.tipo === "vista" ? rec.vistas && rec.vistas[b.vistaId || b.origemVista] : rec.imagens && rec.imagens[b.chave];
-        if (uri) { var ch = "b" + i; ctx.imagens[ch] = uri; s += "<image data-im=\"" + ch + "\" data-fit=\"1\" x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\"/>"; }
-        if (b.titulo) s += "<text x=\"" + n3(b.x) + "\" y=\"" + n3(b.y + b.h + 4) + "\" font-size=\"3.528\" fill=\"#111\">" + esc(b.titulo) + "</text>";
+        if (uri) { var ch = "b" + i; ctx.imagens[ch] = uri; s += chapa(b.x, b.y, b.w, b.h) + "<image data-im=\"" + ch + "\" data-fit=\"1\" x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\"/>"; }
+        if (b.titulo) s += vz("<text x=\"" + n3(b.x) + "\" y=\"" + n3(b.y + b.h + 4) + "\" font-size=\"3.528\" fill=\"#111\">" + esc(b.titulo) + "</text>");
       }
     }
     if (fl.imagemInteira && rec.imagens && rec.imagens[fl.imagemInteira]) {
@@ -406,14 +410,15 @@
       (fl.blocos || []).forEach(desenharBloco);   /* o que a pessoa pôs na folha gerada vai por cima, como na tela */
     } else {
       var FNp = g.norma ? global.FolhaNorma || (typeof require === "function" ? require("./folhanorma.js") : null) : null;
-      if (!FNp) s += "<rect x=\"" + n3(M.x + 0.25) + "\" y=\"" + n3(M.y + 0.25) + "\" width=\"" + n3(M.w - 0.5) + "\" height=\"" + n3(M.h - 0.5) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.5\"/>";
-      var elN = FNp ? FNp.elementos(pr, fl, g, { empresa: rec.empresa }) : null; if (elN) s += "<g data-folha-norma=\"1\">" + FNp.svg(elN) + "</g>";   /* a guia de dobra inteira é só da tela: o svg() sem `editor` não a desenha */
+      if (!FNp) s += vz("<rect x=\"" + n3(M.x + 0.25) + "\" y=\"" + n3(M.y + 0.25) + "\" width=\"" + n3(M.w - 0.5) + "\" height=\"" + n3(M.h - 0.5) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.5\"/>");
+      var elN = FNp ? FNp.elementos(pr, fl, g, { empresa: rec.empresa }) : null; var qrN = elN && elN.qr; if (elN && Ve) elN.qr = null;
+      if (elN) s += "<g data-folha-norma=\"1\">" + vz(FNp.svg(elN)) + (Ve && qrN && !qrN.noCarimbo ? FNp.svgQr(qrN) : "") + "</g>"; if (elN) elN.qr = qrN;   /* a guia de dobra inteira é só da tela: o svg() sem `editor` não a desenha */
       (fl.blocos || []).forEach(desenharBloco);
-      s += coluna(P, pr, g) + carimbo(P, pr, fl, g, rec, ctx);
+      s += vz(coluna(P, pr, g)) + carimbo(P, pr, fl, g, rec, ctx);
       if (elN && elN.qr && elN.qr.noCarimbo) s += FNp.svgQr(elN.qr);
-      if (FNp) s += "<rect x=\"" + n3(M.x) + "\" y=\"" + n3(M.y) + "\" width=\"" + n3(M.w) + "\" height=\"" + n3(M.h) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"" + g.linhaQuadro + "\"/>";   /* por cima do carimbo: o fundo branco dele comia metade do traço */
+      if (FNp) s += vz("<rect x=\"" + n3(M.x) + "\" y=\"" + n3(M.y) + "\" width=\"" + n3(M.w) + "\" height=\"" + n3(M.h) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"" + g.linhaQuadro + "\"/>");   /* por cima do carimbo: o fundo branco dele comia metade do traço */
       var yL = FNp ? 4.2 : 7.4, xL = FNp ? FNp.vagaTopo(g, 22) : 20;   /* na norma nova a faixa de dentro da margem é dos números da malha */
-      if (ctx.inter && ctx.inter.indice !== false && ctx.inter.comIndice && xL >= 0) s += "<text x=\"" + xL + "\" y=\"" + yL + "\" font-size=\"2.6\" fill=\"#0b57a4\">Indice de folhas</text><line x1=\"" + xL + "\" y1=\"" + n3(yL + 0.8) + "\" x2=\"" + n3(xL + (SP() ? SP().largura("Indice de folhas", 2.6, false) : 20)) + "\" y2=\"" + n3(yL + 0.8) + "\" stroke=\"#0b57a4\" stroke-width=\"0.15\"/>";
+      if (ctx.inter && ctx.inter.indice !== false && ctx.inter.comIndice && xL >= 0) s += vz("<text x=\"" + xL + "\" y=\"" + yL + "\" font-size=\"2.6\" fill=\"#0b57a4\">Indice de folhas</text><line x1=\"" + xL + "\" y1=\"" + n3(yL + 0.8) + "\" x2=\"" + n3(xL + (SP() ? SP().largura("Indice de folhas", 2.6, false) : 20)) + "\" y2=\"" + n3(yL + 0.8) + "\" stroke=\"#0b57a4\" stroke-width=\"0.15\"/>");
       var PIx = global.PdfInterativo || (typeof require === "function" ? require("./pdfinterativo.js") : null);
       if (ctx.inter && PIx && PIx.rodapeFolha && !(FNp && (!FNp.dados().tipos[g.norma.tipo].qr || (elN.qr && g.norma.qr.destino === "modelo3d")))) {   /* projeto legal e PSCIP não levam QR; e com o QR do modelo 3D na coluna, um só basta */
         ctx.rodape = PIx.rodapeFolha({ pr: pr, folha: fl }, g, ctx.inter); s += ctx.rodape.svg; }   /* QR + "Abrir em 3D (Prancha Viva)": só com a placa da obra publicada */
@@ -424,7 +429,7 @@
       if (d && d.w > 0 && d.h > 0) { var k = Math.min(w / d.w, h / d.h), nw = d.w * k, nh = d.h * k; x += (w - nw) / 2; y += (h - nh) / 2; w = nw; h = nh; }
       return "<image data-im=\"" + ch + "\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
     });
-    return { svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + Pp.w + "mm\" height=\"" + Pp.h + "mm\" viewBox=\"0 0 " + Pp.w + " " + Pp.h + "\">" + s + "</svg>", alfa: ctx.alfa, imagens: ctx.imagens, cam: ctx.cam, vps: ctx.vps, rodape: ctx.rodape || null };
+    return { svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + Pp.w + "mm\" height=\"" + Pp.h + "mm\" viewBox=\"0 0 " + Pp.w + " " + Pp.h + "\">" + s + "</svg>", alfa: ctx.alfa, imagens: ctx.imagens, cam: ctx.cam, vps: ctx.vps, rodape: ctx.rodape || null, escuro: Ve };
   }
 
   /* itens: [{ pr, folha, rec, geo }]. opc.codificar(uri) → Promise<{ flate|jpeg (texto binário), pxW, pxH }>; opc.dimensoes(uri) → Promise<{w,h}> (opcional). */
@@ -459,7 +464,7 @@
       var interativo = null, plano = null, svgsFinal = svgs;
       if (I) {
         plano = PI.planejar({ itens: itens, res: resFolhas, I: I, P: P, camadas: camInfo, avisos: [] });
-        svgs = svgs.map(function (sv, i) { return plano.acrescimos && plano.acrescimos[i] ? sv.replace(/<\/svg>\s*$/, plano.acrescimos[i] + "</svg>") : sv; });   /* botões de modo na margem da folha */
+        svgs = svgs.map(function (sv, i) { var ac = plano.acrescimos && plano.acrescimos[i], V = resFolhas[i].escuro; return ac ? sv.replace(/<\/svg>\s*$/, (V ? global.BimVisual.vestirFolha(ac, V) : ac) + "</svg>") : sv; });   /* botões de modo na margem da folha */
         svgsFinal = plano.antes.concat(svgs, plano.depois);
         interativo = { anot: plano.anot, outline: plano.outline, anexos: plano.anexos, modos: plano.modos, idioma: "pt-BR" };
       }

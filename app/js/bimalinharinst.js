@@ -87,6 +87,8 @@
         if (opsP && opsP.length) return { op: A._lote(opsP, "Alinhar " + id), refeito: true };
       }
       if (tipo === "trecho" || tipo === "peca") {
+        var rHL = A._ligado(estado, tipo === "peca" ? { op: "mover", id: id, cx: r4(A._centro(estado, id).x + d.x), cz: r4(A._centro(estado, id).z + d.z) } : A._opTubo(estado, id, d), C);
+        if (rHL) return rHL;
         if (!Ar) return { erro: "Alinhar: o motor do arraste (js/biminstarr.js) não carregou." };
         var R = A._arrastar(estado, C.avaliar, [id], d);
         if (!R.ok) return { erro: "Alinhar: " + (R.erro || (arr(R.conflitos)[0] || {}).texto || "a rede não acompanha esse movimento") };
@@ -114,12 +116,21 @@
          pontas ficavam soltas, 24/12/2026) — a caixa anda e o barrilete se refaz no lugar novo, num lote só (js/hidkitui.js) */
       var opsB = fid != null && HKU && HKU.refazerBarAoMover ? HKU.refazerBarAoMover(fid, opMover) : null;
       if (opsB && opsB.length) return { op: A._lote(opsB, "Alinhar " + fid), refeito: true };
+      var rHL = info && info.presos && info.presos.length ? A._ligado(estado, opMover, C) : null; if (rHL) return rHL;
       if (!info || !info.presos.length || !BE || !Ar) return { op: opMover };
       var est1 = BE.aplicar(arr(C.ops).concat([opMover]));
       var R = A._arrastar(est1, C.avaliar, info.presos, info.d);
       if (!R.ok) return { op: opMover, avisos: ["os tubos ligados não acompanharam: " + (R.erro || "conflito na rede") + " — confira as pontas"] };
       return { op: A._lote([opMover].concat(R.ops), "Alinhar " + (opMover.ids || []).join(",")), avisos: R.avisos };
     },
+    /* A REDE ACOMPANHA SEM ENTORTAR (pedido 276, js/hidligado.js): o tubo anda paralelo e a caixa da outra ponta vai junto; o arraste de baixo, que gira o vizinho, fica de reserva */
+    _ligado: function (estado, op, C) {
+      var H = dep("HidLigado", "./hidligado.js"); if (!H || !op) return null;
+      var r = null; try { r = H.acompanhar({ estado: estado, ops: arr(C.ops), op: op, avaliar: C.avaliar, kitLigado: C.kitLigado }); } catch (e) { r = null; }
+      return r && r.ok ? { op: r.op, avisos: r.avisos } : null;
+    },
+    _centro: function (estado, id) { return arr(estado.instalacoes && estado.instalacoes.pecas).filter(function (k) { return k.id === id; })[0] || { x: 0, z: 0 }; },
+    _opTubo: function (estado, id, d) { var t = arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (k) { return k.id === id; })[0]; return t ? { op: "mover", id: id, cx: r4((t.p1.x + t.p2.x) / 2 + d.x), cz: r4((t.p1.z + t.p2.z) / 2 + d.z) } : null; },
     /* o arraste como o usuário resolveria o conflito: mantendo a inclinação; se a saída fixa não deixa, aceitando a
        inclinação menor (até a mínima do DN); por fim descendo a saída (a espera ainda não está ligada a nada) */
     _arrastar: function (estado, avaliar, alvos, d) {

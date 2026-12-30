@@ -73,7 +73,7 @@
     _topo: function () { var b = B(), l = b && b.editarOps ? b.editarOps() : []; return { n: l.length, id: l.length ? l[l.length - 1].id : null }; },
     /* troca a escolha: tira o lote de agora (só se ele ainda é o último) e grava o outro */
     _regravar: function (d, r, modo) {
-      var b = B(), t = U._topo(); if (!b || !d.lote || t.n !== d.lote.n || t.id !== d.lote.id) { U.fechar(); aviso("O modelo mudou depois da caixa: a escolha não vale mais. Use o botão direito na caixa › Alinhar com a caixa vizinha."); return false; }
+      var b = B(), t = U._topo(); if (!b || !d.lote || t.n !== d.lote.n || t.id !== d.lote.id) { U.fechar(); aviso(d.html ? "O modelo mudou depois da ligação: a escolha não vale mais. Desfaça com Ctrl+Z, se for o caso." : "O modelo mudou depois da caixa: a escolha não vale mais. Use o botão direito na caixa › Alinhar com a caixa vizinha."); return false; }
       if (!b.desfazer()) return false;
       var lt = d.aplicar ? d.aplicar(r) : U.lote(d.opF, r, d.item), ok = b.editarLote(lt); if (!ok) { aviso("Não consegui gravar a troca."); return false; }
       d.r = r; d.modo = modo; d.lote = U._topo(); status(r.texto + ". Um Ctrl+Z desfaz tudo."); U._mostrar(d); return true;
@@ -81,6 +81,7 @@
     escolher: function (k) {
       var d = U._barra && U._barra.d, H = L(); if (!d) return false;
       if (k === "fechar") { U.fechar(); return true; }
+      if (d.escolher) return d.escolher(k);   /* a barra emprestada (js/hidpontasui.js): uma barra só na tela, com as mesmas regras de sumir */
       if (k === "caimento" || k === "inverter") {
         var o = com(d.o, { modo: d.modo === "outra" ? "ficar" : d.modo }); if (k === "caimento") o.caimento = true; else { if (!d.r.inverte) return false; o.inverter = d.r.inverte.ids; o.trocar = d.r.inverte.trocar; }
         if (d.o.inverter && k !== "inverter") o.inverter = d.o.inverter;
@@ -93,6 +94,7 @@
       return U._regravar(d, q.proposta, k);
     },
     html: function (d) {
+      if (d.html) return d.html(d) + '<button type="button" class="hlc-x" data-hlc="fechar" aria-label="Fechar" title="Fechar (Esc)">×</button>';
       var a = d.alt, h = "", ops = [["esta", "Alinhar esta caixa"], ["outra", "Alinhar a outra caixa"], ["ficar", "Deixar como está"]];
       if (a) {
         ops.forEach(function (x) { var q = a[x[0]]; if (!q) return; if (x[0] === "outra" && !a.outraCaixa) x[1] = "Alinhar o outro tubo";
@@ -114,7 +116,7 @@
     },
     /* onde a caixa está na tela: a barra fica ao lado, nunca em cima dela */
     _lugar: function (el, d) {
-      var b = B(), p = d.r.pose, q = null, w = el.offsetWidth || 420, h = el.offsetHeight || 40, W = global.innerWidth, H = global.innerHeight, T = global.BimInstColocar && global.BimInstColocar.tela;
+      var b = B(), p = d.r.pose, q = null, w = el.offsetWidth || 420, h = el.offsetHeight || 40, W = global.innerWidth, H = global.innerHeight, T = global.BimInstColocar && global.BimInstColocar.tela;   // hid:ok px: tamanho da barra antes do primeiro desenho
       /* a vista ABERTA em que a caixa aparece: pelo menu não há ferramenta na mão para dizer qual é, e perguntar ao 3D escondido punha a barra no canto da tela */
       function dentro(r, s) { return !!(s && r && r.width > 1 && r.height > 1 && s.x >= r.left && s.x <= r.right && s.y >= r.top && s.y <= r.bottom); }   // hid:ok px: elemento escondido mede zero
       try {
@@ -127,14 +129,16 @@
     },
     _mostrar: function (d) {
       var doc = global.document; if (!doc || !doc.body) return; U.fechar(); U._estilo(doc);
-      var el = doc.createElement("div"); el.className = "hlc"; el.setAttribute("role", "toolbar"); el.setAttribute("aria-label", "Como alinhar a caixa"); el.setAttribute("data-hid-liga-barra", d.modo || ""); el.innerHTML = U.html(d); (doc.querySelector(".bim-revit") || doc.body).appendChild(el);   /* dentro do BIM: as cores (claro e escuro) são as dele */
+      var el = doc.createElement("div"); el.className = "hlc"; el.setAttribute("role", "toolbar"); el.setAttribute("aria-label", d.titulo || "Como alinhar a caixa"); el.setAttribute("data-hid-liga-barra", d.modo || ""); el.innerHTML = U.html(d); (doc.querySelector(".bim-revit") || doc.body).appendChild(el);   /* dentro do BIM: as cores (claro e escuro) são as dele */
       U._barra = { el: el, d: d }; U._lugar(el, d);
       el.addEventListener("pointerdown", function (e) { e.stopPropagation(); }); el.addEventListener("click", function (e) { var bt = e.target && e.target.closest ? e.target.closest("[data-hlc]") : null; e.stopPropagation(); if (bt && !bt.disabled) U.escolher(bt.getAttribute("data-hlc")); });
       U._fora = function (e) { if (U._barra && !U._barra.el.contains(e.target)) U.fechar(); };
       U._tecla = function (e) { if (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key || ""))) U.fechar(); };   /* sem parar o evento: o Esc continua encerrando a ferramenta, e o Ctrl+Z desfazendo */
       doc.addEventListener("pointerdown", U._fora, true); global.addEventListener("keydown", U._tecla, true);   /* ⚠ na JANELA: com a peça selecionada o Esc é tratado lá (js/bim.js) e não chega ao documento — a barra ficava na tela depois do Esc e do Ctrl+Z */
       function vencer() { if (!U._barra || U._barra.el !== el) return; if (el.matches(":hover") || el.contains(doc.activeElement)) { U._tempo = setTimeout(vencer, 2000); return; } U.fechar(); }   // hid:ok ms: com o mouse em cima ela espera
-      U._tempo = setTimeout(vencer, VIDA);
+      /* o tempo conta do 1º quadro desenhado: num PC engasgado (projeto grande redesenhando) a barra vencia antes de alguém vê-la (30/12/2026) */
+      function contar() { if (U._barra && U._barra.el === el && !U._tempo) U._tempo = setTimeout(vencer, VIDA); }
+      if (global.requestAnimationFrame) global.requestAnimationFrame(function () { global.requestAnimationFrame(contar); }); else contar();
     },
     fechar: function () {
       var x = U._barra, doc = global.document; U._barra = null; if (U._tempo) { clearTimeout(U._tempo); U._tempo = null; }

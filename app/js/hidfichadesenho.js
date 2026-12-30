@@ -636,6 +636,11 @@
     if (!F) return;
     c = String(t.valores.Codigo || "").split("/"); l = Number(c[0]); k = Number(c[1]);
     if (F.bacia(l) || F.lav(l) || F.cuba(l)) t.valores.Desenho_louca = l;
+    /* mictório 08280 (pág. 52): a mesma regra do tanque, só com a largura e a profundidade da ficha */
+    if (l === 8280 && Math.abs(t.valores.Largura * 1000 - 345) < 1 && Math.abs(t.valores.Profundidade * 1000 - 315) < 1) t.valores.Desenho_louca = l;   // hid:ok cotas B e A da ficha
+    /* tanque: o desenho só vale com a largura e a profundidade dele (o 51263 antigo, com as medidas de outro, fica na forma geral) */
+    var T = F.tanque && F.tanque(l);
+    if (T && Math.abs(t.valores.Largura * 1000 - T.B) < 1 && Math.abs(t.valores.Profundidade * 1000 - T.A) < 1) t.valores.Desenho_louca = l;
     if (F.cuba(l)) {
       /* onde a torneira sai, para os engates chegarem nela: o furo do desenho ou, sem furo na louça, 5 cm atrás dela */
       var D = F.cuba(l), fr = 0, v = t.valores; D.r.forEach(function (p) { if (p[0] > fr) fr = p[0]; });
@@ -665,12 +670,16 @@
     lavatorio: ["86902", "86903", "86904", "86939", "86940", "86941", "86942", "86943", "106775"],
     assento: ["100849", "100850", "100851"], engate: ["86884", "86885", "86886", "86887"], sifao: ["86881", "86882", "86883"], valvula: ["86877", "86879"],
     misturador: ["86905", "86906", "86915", "100853", "100854", "106778", "106779"],
-    cuba: ["86901", "86937", "86938", "106773", "93396", "86947"] };   /* as duas últimas são a bancada de lavatório pronta, com a cuba e os metais */
+    cuba: ["86901", "86937", "86938", "106773", "93396", "86947"],
+    /* o tanque só e os conjuntos com sifão, válvula e torneira: quem já pôs um deles na instância não paga a peça duas vezes */
+    tanque: ["86872", "86874", "86875", "86876", "86919", "86920", "86921", "86922", "86923", "86924", "86925", "86926", "86927", "86928", "86929", "86930"] };   /* as duas últimas são a bancada de lavatório pronta, com a cuba e os metais */
   var SEM_COLUNA_SUSPENSA = "a SINAPI não tem o lavatório com coluna suspensa com o preço da louça (a 106775 é a de PCD e sai sem ele): cotar com o fornecedor";
   var SEM_PCD = "bacia de altura para pessoa com deficiência sem composição que a descreva com o preço da louça: cotar com o fornecedor";
   var SEM_CUBA = "a SINAPI só tem com preço a cuba de embutir oval de 35 x 50 cm (86901): cotar com o fornecedor", SO_INSUMO = "a SINAPI tem só a louça, sem a instalação (insumo ";
+  /* TANQUE (30/12/2026): a capacidade é a da pág. 50 do catálogo Celite; a base só tem o de louça com coluna de 30 L (86872) e o suspenso de 20 L (86874) */
+  function semTanque(litros) { return "tanque com coluna de " + litros + " L: a SINAPI tem o de louça com coluna de 30 L (86872): cotar com o fornecedor"; }
   var ORC_LOUCAS = {
-    "hid-cuba-apoio": { equivale: EQ.cuba, servicos: ["torneiraCuba", "misturadorCuba", "engateCuba", "sifao", "valvula"], todos: { torneira: "86915", misturador: "86905", engate: "86887", sifao: "86881", valvula: "86877" }, tipos: {
+    "hid-cuba-apoio": { equivale: EQ.cuba, servicos: ["torneiraCuba", "misturadorCuba", "engateCuba", "sifao", "valvula", "bancada"], todos: { torneira: "86915", misturador: "86905", engate: "86887", sifao: "86881", valvula: "86877" }, tipos: {
       "76117": { c: "86901" }, "10129": { falta: "a composição da cuba redonda (106773) é publicada sem o preço da louça: cotar com o fornecedor" },
       "10148": { falta: SO_INSUMO + "11696): cotar com o fornecedor" }, "10136": { falta: SO_INSUMO + "10427): cotar com o fornecedor" },
       "10119": { falta: "cuba oval de 39 x 30 cm: " + SEM_CUBA }, "32048": { falta: SEM_CUBA + "; a torneira de parede também" } },
@@ -691,6 +700,12 @@
       "32036": { falta: "lavatório suspenso de 52,5 x 35,5 cm sem composição (a 86904 é a de 40 x 30): cotar com o fornecedor", parede: true },
       "04038": { falta: "lavatório oratório sem composição: cotar com o fornecedor", parede: true } },
       demais: { c: "86903" } },
+    "hid-tanque-lavar": { equivale: EQ.tanque, servicos: ["sifaoTanque", "valvulaTanque"], todos: { sifao: "86883", valvula: "86877" }, tipos: {
+      "51262": { c: "86872" }, "51260": { falta: semTanque(18) }, "51261": { falta: semTanque(22) }, "51264": { falta: semTanque(22) },   // hid:ok capacidades da pág. 50 do catálogo Celite
+      "51263": { falta: "tanque suspenso sem a capacidade impressa no catálogo (a 86874 é a de 20 L): cotar com o fornecedor" } },
+      demais: { falta: "tanque sem composição que descreva a peça: cotar com o fornecedor" } },
+    "hid-mictorio": { equivale: ["100858", "100859"], servicos: [], tipos: { "08280": { c: "100858" } },   /* sifonado, com a válvula de descarga: o que a peça desenha */
+      demais: { falta: "mictório sem composição que descreva a peça: cotar com o fornecedor" } },
     "hid-lavatorio-suspenso": { equivale: EQ.lavatorio, servicos: ["misturador", "engate2", "sifao", "valvula"], todos: { misturador: "86905", engate: "86887", sifao: "86881", valvula: "86877" }, tipos: {}, demais: { falta: SEM_COLUNA_SUSPENSA } } };
   var SERV_LOUCAS = {
     engate1: { id: "engate", descricao: "Engate flexível da caixa acoplada", unidade: "un", quantidade: "1", equivale: EQ.engate },
@@ -699,9 +714,14 @@
     torneiraCuba: { id: "torneira", descricao: "Torneira de mesa da cuba, só água fria (desligue \"Com metais\" quando for outra família)", unidade: "un", quantidade: "se(Com_metais; se(Torneira_de_parede; 0; se(Agua_quente; 0; 1)); 0)", alternativa: true, equivale: EQ.misturador },
     misturadorCuba: { id: "misturador", descricao: "Misturador de mesa da cuba (com água quente)", unidade: "un", quantidade: "se(Com_metais; se(Torneira_de_parede; 0; se(Agua_quente; 1; 0)); 0)", alternativa: true, equivale: EQ.misturador },
     engateCuba: { id: "engate", descricao: "Engate flexível da torneira da cuba (dois com misturador)", unidade: "un", quantidade: "se(Com_metais; se(Torneira_de_parede; 0; se(Agua_quente; 2; 1)); 0)", alternativa: true, equivale: EQ.engate },
+    /* pedido 247: a pedra ligada ("Com_pedra") vira linha PENDENTE com o motivo — as composições de bancada da SINAPI (86889, 86895, 106780) são só o tampo de granito cinza de 60 cm, sem saia */
+    bancada: { id: "bancada", descricao: "Bancada de pedra sob a cuba (tampo, saia e frontão)", unidade: "un", quantidade: "se(Com_pedra; 1; 0)",
+      falta: "a SINAPI não tem composição de bancada com saia e frontão: cotar com a marmoraria (ou montar em Arquitetura › Marmoraria)" },
     engate2: { id: "engate", descricao: "Engates flexíveis do lavatório (água fria e quente)", unidade: "un", quantidade: "se(Com_metais; 2; 0)", alternativa: true, equivale: EQ.engate },
     sifao: { id: "sifao", descricao: "Sifão do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.sifao },
-    valvula: { id: "valvula", descricao: "Válvula de escoamento do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.valvula } };
+    valvula: { id: "valvula", descricao: "Válvula de escoamento do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.valvula },
+    sifaoTanque: { id: "sifao", descricao: "Sifão do tanque", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.sifao },
+    valvulaTanque: { id: "valvula", descricao: "Válvula de escoamento do tanque", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.valvula } };
   function orcamentoLoucas(fam) {
     var O = ORC_LOUCAS[fam.id]; if (!O || fam.servicos) return;
     fam.quantitativo.equivale = O.equivale.slice();
@@ -858,6 +878,24 @@
     });
     novos.forEach(function (x) { fam.tipos.splice(fam.tipos.indexOf(x[0]), 0, x[1]); });
   }
+  /* TORNEIRAS (30/12/2026): valor só quando o NOME do catálogo diz o que a composição descreve (uso e montagem). Cozinha de mesa e de parede: a SINAPI pede "tubo móvel"
+     (86909/86910) e o catálogo não diz que a bica é móvel; inox escovado não é a cromada da 106779; parede de lavatório e jardim não têm composição */
+  var ORC_TORNEIRA = {
+    "00500906": { c: "86915" }, "00503206": { c: "86915" }, "00548806": { c: "86911" },
+    "00406806": { falta: "a SINAPI só tem torneira de cozinha de mesa de tubo móvel (86909) e o catálogo não diz que a bica é móvel: confirmar o modelo ou cotar" },
+    "00406706": { falta: "a SINAPI só tem torneira de cozinha de parede de tubo móvel (86910) ou a longa popular (86911), e o catálogo não diz qual é: confirmar o modelo ou cotar" },
+    "00428606": { falta: "a SINAPI não tem torneira de parede para lavatório: cotar com o fornecedor" },
+    "00534406": { falta: "a SINAPI não tem torneira de jardim (86913/86914 são a de tanque): cotar com o fornecedor" },
+    "00108316": { falta: "a 106779 é a torneira de fechamento automático CROMADA; esta é inox escovado: cotar com o fornecedor" }
+  };
+  function orcamentoTorneiras(fam) {
+    fam.tipos.forEach(function (t) {
+      var d = !t.legado && t.valores.Fabricante === "Docol" ? ORC_TORNEIRA[String(t.valores.Codigo)] : null; if (!d) return;
+      if (d.c) t.codigo = d.c; else t.semPreco = d.falta;
+      (t.avisos || (t.avisos = [])).push("Orçamento (SINAPI 06/2026): " + (d.c ? "torneira " + d.c : "SEM código — " + d.falta));
+    });
+  }
+
   function aplicar(fam) {
     if (!fam || !fam.tipos) return fam;
     if (/^hid-registro-(esfera|gaveta|pressao)$/.test(fam.id)) registros(fam);
@@ -866,11 +904,12 @@
     if (fam.id === "hid-chuveiro") chuveiros(fam);
     if (fam.id === "hid-ducha-higienica") metais(fam, DUCHAS);
     if (fam.id === "hid-torneira" || fam.id === "hid-misturador") metais(fam);
+    if (fam.id === "hid-torneira") orcamentoTorneiras(fam);
     else if (/^hid-(bacia-caixa-acoplada|bacia-convencional|lavatorio-coluna|lavatorio-suspenso|cuba-apoio|tanque-lavar|mictorio)$/.test(fam.id)) { loucas(fam); orcamentoLoucas(fam); }
     return fam;
   }
 
-  var API = { aplicar: aplicar, VALVULAS: VALVULAS, METAIS: METAIS, CHUVEIROS: CHUVEIROS, DUCHAS: DUCHAS, REGISTROS: REGISTROS, RALOS: RALOS, LOUCAS: LOUCAS, REPETIDOS: REPETIDOS, TROCA: TROCA, ORC_LOUCAS: ORC_LOUCAS };
+  var API = { aplicar: aplicar, ORC_TORNEIRA: ORC_TORNEIRA, VALVULAS: VALVULAS, METAIS: METAIS, CHUVEIROS: CHUVEIROS, DUCHAS: DUCHAS, REGISTROS: REGISTROS, RALOS: RALOS, LOUCAS: LOUCAS, REPETIDOS: REPETIDOS, TROCA: TROCA, ORC_LOUCAS: ORC_LOUCAS };
   global.HidFichaDesenho = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -261,7 +261,7 @@
   function correr(W, item, pr, al, q, C, rb) {
     var X = q.X; if (!X) return { motivo: "o tubo " + q.t.id + " corre paralelo ao primeiro, " + cm(q.lado) + " cm ao lado: correr pelo eixo não junta os dois" };
     var anda = d2(X, C); if (anda > GEO.alinha) return { motivo: "a caixa teria de andar " + cm(anda) + " cm" };
-    var F = pr.t[outra(pr.k)], P = pr.t[pr.k], u = dir(F, P), L = (X.x - F.x) * u.x + (X.z - F.z) * u.z - rb; if (al.tipo === "meio") L = Math.min(L, 1e9);
+    var F = pr.t[outra(pr.k)], P = pr.t[pr.k], u = dir(F, P), L = (X.x - F.x) * u.x + (X.z - F.z) * u.z - rb; if (al.tipo === "meio") L = Math.min(L, 1e9);   // hid:ok 1e9 = sem limite de comprimento
     if (L < GEO.reta) return { motivo: "o tubo " + pr.t.id + " ficaria com " + cm(Math.max(0, L)) + " cm até a boca" };
     var F2 = q.t[outra(q.k)], u2 = dir(F2, q.t[q.k]), L2 = (X.x - F2.x) * u2.x + (X.z - F2.z) * u2.z - rb; if (L2 < GEO.reta) return { motivo: "o tubo " + q.t.id + " ficaria com " + cm(Math.max(0, L2)) + " cm até a boca" };
     var g = lugar(W, item, X), g0 = lugar(W, item, C); if (g && !(g0 && !g.dentro)) return { motivo: g.motivo };   /* se a pessoa já a pôs encostada, o aviso basta; para dentro da casa não vai */

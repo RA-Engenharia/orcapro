@@ -17,6 +17,13 @@
  * Sem saída melhor, nasce uma perna (45° no esgoto, 90° na água).
  * A INCLINAÇÃO de cada tubo do esgoto é a que ele tinha: quem se ajusta é a altura da descida. Se não couber, recusa com o motivo e nada muda.
  * Nenhum valor de norma aqui: a declividade mínima é a do BimInst.declMinDn.
+ *
+ * QUALQUER PEÇA QUE ANDA (pedido 276, 30/12/2026, js/hidligado.js): a mesma conta serve para a louça, a caixa e o tubo movidos sem parede nenhuma. Aí o
+ * seguir recebe o.presos (o que andou) e o.ligado = { desloc(no), famNova, pecaNova, moveis, aprofunda }:
+ *   · desloc: quanto ESTE nó andou (a boca de uma peça girada anda diferente da outra); sem ele, todos andam o mesmo d;
+ *   · moveis: as caixas de inspeção/gordura que acompanham o tubo que anda de lado, em vez de o tubo entortar na boca delas;
+ *   · famNova / pecaNova: a peça já na posição que a pessoa pôs (a op dela entra no lote; aqui só confere a rede);
+ *   · o caimento de cada tubo é exatamente o desenhado, nem mais nem menos: se as duas pontas são fixas e ele teria de mudar, a conta recusa.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -31,6 +38,7 @@
   function hz(a, b) { var x = a.x - b.x, z = a.z - b.z; return Math.sqrt(x * x + z * z); }
   function outra(k) { return k === "p1" ? "p2" : "p1"; }
   function cm(v) { return (Math.round(v * 1000) / 10).toFixed(1).replace(".", ",") + " cm"; }
+  function pct(v) { return (Math.round(v * 1e4) / 100).toFixed(2).replace(".", ",") + " %"; }   // hid:ok fração → %, 2 casas
   function plural(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
 
   var FOLGA = 0.03;        // hid:ok 3 cm: a louça colocada está "encostada" até esta distância da face (a mesma do biminstcolocar)
@@ -38,6 +46,7 @@
   var PENDURADA = 0.15;    // hid:ok peça sem ponto de ligação só vai junto se está pendurada (a base a mais de 15 cm do piso da parede)
   var ALTO_TAMPO = 1.3;    // hid:ok acima de 1,30 m do piso não é tampo de bancada
   var MINIMO = 0.02;       // hid:ok 2 cm: tubo menor que isto é tubo que sumiu
+  var PERNA_MIN = 0.03;    // hid:ok 3 cm: desvio menor que isto não se monta (a boca aceita a mesma folga, TOL_CONECTOR do js/biminst.js)
   var PARAL = 0.01;        // hid:ok ~0,6°: a mesma tolerância de "mesma direção" do biminstarr
   var TORTO = 0.02;        // hid:ok ~1,1°: tubo desenhado à mão, um nada fora do esquadro da parede, ainda conta como atravessado nela
   var NAO_VAI = /^(hid-caixa-|hid-pisc|ra-piscina|ra-casa-maquinas|hid-reservatorio)/;   /* caixa de piso, caixa d'água e piscina não são da parede */
@@ -125,7 +134,8 @@
   }
 
   /* ================================================================ A REDE SE AJUSTA (chamado pelo BimInstArr.arrastar, opts.seguir) */
-  function ajustar(x, P, D, Ws, avisos) {
+  function ajustar(x, P, D, Ws, avisos, LG) {
+    LG = LG || {};
     var I = x.I, TS = x.TS, PS = x.PS, R0 = x.R0, TOL = x.TOL, M = {}, MF = {}, MP = {};
     P.trechos.forEach(function (id) { M[id] = 1; }); P.familias.forEach(function (id) { MF[id] = 1; }); P.pecas.forEach(function (id) { MP[id] = 1; });
     var nos = [], pontaNo = {}, porT = {};
@@ -173,13 +183,22 @@
       if (n.d) { if (Math.abs(n.d.x - dd.x) + Math.abs(n.d.z - dd.z) > 2e-3) { return false; } return true; }
       n.d = { x: dd.x, z: dd.z }; n.quem = quem || ""; fila.push(n); return true;
     }
+    function deNo(n) { return (LG.desloc && LG.desloc(n)) || D; }
     nos.forEach(function (n) {
-      if (n.fixo && n.fixo.vai) { por(n, D); return; }
+      if (n.fixo && n.fixo.vai) { por(n, deNo(n)); return; }
+      if (LG.puxa && LG.puxa(n)) { por(n, deNo(n)); return; }   /* a ponta solta puxada até a boca (js/hidpontas.js) */
+      if (n.fixo && LG.moveis && LG.moveis[n.fixo.id]) { n.movel = LG.moveis[n.fixo.id]; if (n.pontas.some(function (p) { return M[p.t.id]; })) por(n, deNo(n)); return; }   /* a caixa que acompanha: só anda se o tubo precisar */
       if (n.fixo) { por(n, Z); return; }
-      if (n.pontas.some(function (p) { return M[p.t.id]; })) por(n, D);
+      if (n.pontas.some(function (p) { return M[p.t.id]; })) por(n, deNo(n));
     });
     var semSaida = null;
-    TS.forEach(function (t) { if (M[t.id]) ["p1", "p2"].forEach(function (k) { var n = no(t, k); if (n.fixo && !n.fixo.vai) delete M[t.id]; }); });
+    var presas = {};
+    TS.forEach(function (t) { if (M[t.id]) ["p1", "p2"].forEach(function (k) {
+      var n = no(t, k); if (!n.fixo || n.fixo.vai) return;
+      if (!LG.desloc || n.movel) { delete M[t.id]; return; }
+      /* o tubo movido pela pessoa com a ponta numa boca que não anda (louça): ele vai para onde ela pôs, e um desvio curto liga a boca a ele */
+      var dt = LG.doTubo(t, k); if (Math.abs(dt.x) + Math.abs(dt.z) > 1e-4) { presas[t.id] = presas[t.id] || {}; presas[t.id][k] = dt; }   // hid:ok 0,1 mm: não andou
+    }); });
     fila = nos.filter(function (n) { return n.d && (n.d.x || n.d.z); });   /* os parados não empurram ninguém */
     function perp(dd, u) { var a = dd.x * u.x + dd.z * u.z; return { x: dd.x - a * u.x, z: dd.z - a * u.z }; }
     /* o deslocamento na direção u2 que, visto de lado pelo tubo de direção u, é o mesmo de dd */
@@ -190,14 +209,17 @@
       var ot = n.pontas.filter(function (p) { return p.t.id !== menos.id; });
       return n.fixo ? true : ot.length > 0 && ot.every(function (p) { return !dir(p.t); });
     }
-    function emParedeParada(t) { return x.paredes.some(function (E) { return dentro(E, t.p1, 0) && dentro(E, t.p2, 0) && Math.min(Math.max(t.p1.y, t.p2.y), E.y1) - Math.max(Math.min(t.p1.y, t.p2.y), E.y0) > 0.05; }); }   // hid:ok os mesmos 5 cm de cima
+    function emParedeParada(t, dd) { return x.paredes.some(function (E) {
+      if (LG.desloc && dd && (Math.abs(dd.x) + Math.abs(dd.z) < PERNA_MIN || dentro(E, { x: t.p1.x + dd.x, z: t.p1.z + dd.z }, 0) && dentro(E, { x: t.p2.x + dd.x, z: t.p2.z + dd.z }, 0))) return false;   /* corre dentro da mesma parede (ou andou menos que um desvio): não precisa ficar para trás */
+      return dentro(E, t.p1, 0) && dentro(E, t.p2, 0) && Math.min(Math.max(t.p1.y, t.p2.y), E.y1) - Math.max(Math.min(t.p1.y, t.p2.y), E.y0) > 0.05; }); }   // hid:ok os mesmos 5 cm de cima
     /* a ponta k do tubo v (deitado, direção u) quando ele anda de lado o tanto de dd → deslocamento, ou null (não há como sem mudar ângulo) */
     function ladoDe(v, k, u, dd) {
       var n = no(v, k), p = perp(dd, u); if (Math.abs(p.x) + Math.abs(p.z) <= 1e-5) return Z;
       if (n.d) return Math.abs(cruz(n.d, u) - cruz(dd, u)) <= 1e-3 ? n.d : null;
+      if (n.movel) return p;
       if (n.meio) return n.meio.u ? obliquo(dd, u, n.meio.u) : null;
       var ot = n.pontas.filter(function (q) { return q.t.id !== v.id; }), u2 = null, nv = 0, preso = false;
-      ot.forEach(function (q) { var w = dir(q.t); if (!w) { nv++; if (emParedeParada(q.t)) preso = true; return; } if (!u2 && Math.abs(cruz(w, u)) > PARAL) u2 = w; });
+      ot.forEach(function (q) { var w = dir(q.t); if (!w) { nv++; if (emParedeParada(q.t, dd)) preso = true; return; } if (!u2 && Math.abs(cruz(w, u)) > PARAL) u2 = w; });
       if (!ot.length) return dd;
       if (nv && preso) return u2 ? null : null;
       if (nv) return p;
@@ -209,6 +231,11 @@
     }
     for (var g = 0; fila.length && g < 4000 && !erro; g++) {
       var n = fila.shift();
+      if (n.movel) {   /* a caixa anda inteira: as outras bocas dela andam o mesmo tanto */
+        if (!n.movel.d) { n.movel.d = { x: n.d.x, z: n.d.z }; }
+        nos.forEach(function (q) { if (q.movel === n.movel && q !== n && !por(q, n.movel.d, n.quem)) erro = "a caixa " + n.fixo.id + " teria de ir a dois lugares ao mesmo tempo"; });
+        if (erro) break;
+      }
       /* o nó que mora no meio de um tubo que ainda não andou: escorrega nele, ou leva o tubo de lado */
       if (n.meio && !M[n.meio.h.id]) {
         var h = n.meio.h, uh = n.meio.u;
@@ -223,7 +250,7 @@
         if (M[v.id] || pernas[v.id]) return;
         if (!u) {   /* descida fora da parede */
           if (nf.d) { if (Math.abs(nf.d.x - n.d.x) + Math.abs(nf.d.z - n.d.z) > 2e-3) perna(v, p.k, n.d); return; }
-          if (emParedeParada(v) || nf.meio) { perna(v, p.k, n.d); return; }
+          if (emParedeParada(v, n.d) || nf.meio) { perna(v, p.k, n.d); return; }
           por(nf, n.d, v.id); return;
         }
         lado = Math.abs(cruz(n.d, u));
@@ -233,6 +260,8 @@
           perna(v, p.k, n.d); return;
         }
         if (lado <= 1e-4 + TORTO * Math.sqrt(n.d.x * n.d.x + n.d.z * n.d.z)) return;   /* só estica: a outra ponta nem sente */
+        /* água, peça movida pela pessoa: a outra resposta é deixar a linha onde está e ligar por um desvio só, junto da peça (quem escolhe é o js/hidligado.js: a de menos conexões) */
+        if (LG.perto && !grav(v)) { perna(v, p.k, n.d); return; }
         var df = ladoDe(v, f, u, n.d);
         if (df) { por(nf, df, v.id); return; }
         if (semDirecao(n, v) && (nf.meio ? !nf.meio.u : semDirecao(nf, v))) { giros[v.id] = 1; por(nf, Z, v.id); return; }
@@ -253,6 +282,17 @@
       });
     }
     if (fila.length) return { erro: "a rede não fechou o ajuste" };
+    /* ESGOTO, peça movida pela pessoa: o desvio que sai do pé da descida faz 45° com o tubo, nunca 90° na planta (a mesma regra do arraste, js/biminstarr.js): a ponta do
+       tubo recua no próprio eixo o tanto que andou de lado */
+    if (LG.desloc) Object.keys(pernas).forEach(function (id) {
+      var t = porT[id]; if (dir(t) || !grav(t)) return;
+      ["p1", "p2"].forEach(function (k) {
+        var dd = pernas[id][k]; if (!dd) return; var n = no(t, k), ot = n.pontas.filter(function (p) { return p.t.id !== id && dir(p.t); });
+        if (n.meio || n.fixo || ot.length !== 1) return;
+        var w = ot[0], u = dir(w.t), sg = w.k === "p1" ? 1 : -1, p = perp(dd, u), rec = Math.sqrt(p.x * p.x + p.z * p.z); if (rec < 1e-4) return;   // hid:ok 0,1 mm: não andou de lado
+        n.d = { x: p.x + u.x * sg * rec, z: p.z + u.z * sg * rec }; pernas[id][k] = n.d;
+      });
+    });
     /* --- as posições novas em planta */
     var N = {}, novas = [];
     TS.forEach(function (t) { N[t.id] = {}; ["p1", "p2"].forEach(function (k) { var d = no(t, k).d || Z; N[t.id][k] = { x: t[k].x + d.x, y: t[k].y, z: t[k].z + d.z }; }); });
@@ -265,9 +305,18 @@
         if (u && grav(t)) {   /* esgoto: a perna sai a 45° — a ponta do tubo recua o tanto que o nó andou de lado */
           var p = perp(dd, u), rec = Math.sqrt(p.x * p.x + p.z * p.z), sg = k === "p1" ? 1 : -1, al = (dd.x * u.x + dd.z * u.z);
           base.x += u.x * (al + sg * rec); base.z += u.z * (al + sg * rec);
-        }
+        } else if (u && LG.perto) { var al2 = dd.x * u.x + dd.z * u.z; base.x += u.x * al2; base.z += u.z * al2; }   /* a linha estica no eixo dela e o desvio só cobre o lado: 90°, sem diagonal */
         var alvo = { x: t[k].x + dd.x, y: t[k].y, z: t[k].z + dd.z };
         novas.push({ base: t, k: k, p1: k === "p1" ? alvo : cp(base), p2: k === "p1" ? cp(base) : alvo, no: no(t, k) });
+      });
+    });
+    Object.keys(presas).forEach(function (id) {
+      var t = porT[id], u = dir(t);
+      ["p1", "p2"].forEach(function (k) {
+        var dt = presas[id][k]; if (!dt) return; var base = { x: t[k].x + dt.x, y: t[k].y, z: t[k].z + dt.z }, boca = cp(t[k]), rec = Math.sqrt(dt.x * dt.x + dt.z * dt.z);
+        if (u && grav(t)) { var sg = k === "p1" ? 1 : -1; base.x += u.x * sg * rec; base.z += u.z * sg * rec; }
+        N[id][k] = base;
+        novas.push({ base: t, k: k, p1: k === "p1" ? boca : cp(base), p2: k === "p1" ? cp(base) : boca, no: no(t, k) });
       });
     });
     /* conferências da planta: ninguém inverte nem some; quem mora no meio continua no meio */
@@ -292,7 +341,10 @@
     /* --- 2. AS COTAS do que escoa: cada tubo fica com a inclinação dele, a partir de JUSANTE; a descida é que muda de altura */
     var Y = {}, fazendo = {};
     function altura(n) { return Y[n.i] != null ? Y[n.i] : n.P.y; }
-    function inc(t) { var L = hz(t.p1, t.p2); return L > TOL ? Math.max((t.p1.y - t.p2.y) / L, I.declMinDn(t.sistema, t.dn) / 100) : 0; }
+    function inc(t) {
+      var L = hz(t.p1, t.p2), i0 = L > TOL ? (t.p1.y - t.p2.y) / L : 0; if (!(L > TOL)) return 0;
+      return LG.desloc && i0 > 0 ? i0 : Math.max(i0, I.declMinDn(t.sistema, t.dn) / 100);   /* peça movida pela pessoa: o caimento é o desenhado (abaixo do mínimo quem fala é o auditor) */
+    }
     /* os trechos que SAEM deste nó (deitados), com a perna no meio do caminho quando nasceu uma */
     function sai(n) {
       var r = null;
@@ -318,7 +370,16 @@
       }
       Y[n.i] = y; fazendo[n.i] = 0; return y;
     }
-    var baixar = [];
+    /* o tubo passou a chegar mais baixo do que sai da caixa: a saída desce junto, senão o esgoto subiria dentro dela */
+    function saiAcima(n, visto) {
+      return nos.every(function (q) {
+        if (q === n || !q.fixo || String(q.fixo.id) !== String(n.fixo.id)) return true;
+        var t = sai(q), falta = altura(q) - altura(n); if (!t || falta <= 1e-4 || q.P.y < n.P.y - 1e-4 && altura(q) <= altura(n)) return true;   // hid:ok 0,1 mm: mesma altura
+        if (n.pontas.some(function (p) { return p.k === "p1"; })) return true;
+        return cede(q, falta, visto) && (cede(no(t, "p2"), falta, visto) || true);
+      });
+    }
+    var baixar = [], prof = {};
     nos.forEach(function (n) {
       if (!(n.sis.esgoto || n.sis.pluvial || n.ventCont)) return;
       var y = cota(n);
@@ -330,7 +391,10 @@
     function cede(n, dl, visto) {
       if (visto[n.i]) return true; visto[n.i] = 1;
       var pc = n.fixo && n.fixo.tipo === "peca" ? PS.filter(function (q) { return String(q.id) === String(n.fixo.id); })[0] : null;
-      if (pc && pc.hub && altura(n) - dl >= pc.hub.yBot - 1e-6 && altura(n) - dl <= pc.hub.yTop + 1e-6) { Y[n.i] = altura(n) - dl; return true; }
+      if (pc && pc.hub && altura(n) - dl >= pc.hub.yBot - 1e-6 && altura(n) - dl <= pc.hub.yTop + 1e-6) { Y[n.i] = altura(n) - dl; return LG.desloc ? saiAcima(n, visto) : true; }
+      if (pc && pc.hub && dl > 0 && LG.aprofunda && LG.aprofunda[pc.id]) {   /* o tubo chega mais fundo que a caixa: ela ganha profundidade (prolongador) */
+        prof[pc.id] = Math.max(prof[pc.id] || 0, pc.hub.yBot - (altura(n) - dl)); Y[n.i] = altura(n) - dl; return saiAcima(n, visto);
+      }
       if (n.fixo) return false;
       if (n.meio && n.meio.u) return false;
       Y[n.i] = altura(n) - dl;
@@ -345,6 +409,11 @@
       if (pc && pc.hub && y >= pc.hub.yBot - 1e-6 && y <= pc.hub.yTop + 1e-6) return;   /* a boca da caixa aceita */
       Y[n.i] = n.P.y; if (!t) return;
       var dl = y - n.P.y, L = comprimento(t), nj = no(t, "p2");
+      if (dl < 0 && LG.desloc) {   /* sobrou queda: a jusante sobe o mesmo tanto (dentro da caixa) e o caimento fica o desenhado; se não puder, recusa: a inclinação de tubo desenhado só muda com o sim de quem desenhou (a oferta é do js/hidpontas.js) */
+        var guarda = {}; Object.keys(Y).forEach(function (k) { guarda[k] = Y[k]; });
+        if (!cede(nj, dl, {})) { Y = guarda; if ((-dl) / L > 5e-4) erro = "o caimento do tubo " + t.id + " iria de " + pct(inc(t)) + " para " + pct((n.P.y - altura(nj)) / L) + ", e as duas pontas dele são fixas"; }   // hid:ok 0,05 ponto: abaixo disso não aparece na prancha
+        return;
+      }
       if (dl < 0) return;                                   /* sobrou queda: o tubo fica um pouco mais inclinado */
       if ((n.P.y - altura(nj)) / L >= inc(t) - 1e-6) return;
       if (!cede(nj, dl, {})) erro = "não há altura para manter a inclinação do tubo " + t.id + " (faltam " + cm(dl) + ")";
@@ -366,11 +435,12 @@
       if (t.sistema !== "ventilacao" && (a.y - b.y) / L < Math.min(im, i0) - 2e-4) erro = "o tubo " + t.id + " ficaria com inclinação menor que a mínima";
     });
     if (erro) return { erro: erro };
-    var res = { trechos: {}, novas: [], familias: {}, pecas: {}, giros: Object.keys(giros) };
+    var res = { trechos: {}, novas: [], familias: {}, pecas: {}, prof: prof, giros: Object.keys(giros) };
+    Object.keys(LG.moveis || {}).forEach(function (id) { var m = LG.moveis[id]; if (m.d && Math.abs(m.d.x) + Math.abs(m.d.z) > 1e-4) res[m.peca ? "pecas" : "familias"][id] = { x: m.d.x, z: m.d.z }; });   // hid:ok 0,1 mm: a caixa não andou
     TS.forEach(function (t) {
       var a = N[t.id].p1, b = N[t.id].p2; if (d3(a, t.p1) > 1e-5 || d3(b, t.p2) > 1e-5) res.trechos[t.id] = { p1: a, p2: b };
     });
-    res.novas = novas.map(function (q) { return { base: q.base, p1: q.p1, p2: q.p2 }; });
+    res.novas = novas.map(function (q) { return { base: q.base, k: q.k, p1: q.p1, p2: q.p2 }; });
     return res;
   }
 
@@ -405,6 +475,7 @@
     }); });
     return r;
   }
+  function unicos(L) { return L.filter(function (v, i) { return L.indexOf(v) === i; }); }
   function recusa(e, P) { return { ok: false, vazio: false, erro: e, ops: [], avisos: [], presos: P, ajustados: 0, texto: "" }; }
   function seguir(estado, avaliarFam, paredes, d, o) {
     o = o || {};
@@ -415,18 +486,21 @@
     var J = juntarRegistros(estado), E1 = J.estado, avisos = [], Ws = {}, parados = [];
     arr(paredes).forEach(function (c) { Ws[String(c.id)] = 1; });
     arr(estado.caixas).forEach(function (c) { if (c && c.tipo === "parede" && num(c.comprimento, 0) > 0 && !Ws[String(c.id)]) parados.push(eixo(c)); });
-    var P1 = J.lista.length ? presos(E1, avaliarFam, paredes) : P, sg = null;
+    var LG = o.ligado || null, P1 = !J.lista.length ? P : (LG ? { familias: P.familias, pecas: P.pecas, trechos: unicos(P.trechos.map(J.raizDe)) } : presos(E1, avaliarFam, paredes)), sg = null;
+    if (LG) { LG.raizDe = J.raizDe; Object.keys(LG.moveis || {}).forEach(function (id) { LG.moveis[id].d = null; }); }
     var r = A.arrastar(E1, avaliarFam, [], { x: D.x, y: 0, z: D.z }, { confirmar: true, seguir: function (x) {
-      x.paredes = parados; sg = ajustar(x, P1, D, null, avisos); if (sg.erro) return sg;
+      x.paredes = parados; sg = ajustar(x, P1, D, null, avisos, LG); if (sg.erro) return sg;
+      if (LG) { sg.famNova = LG.famNova; sg.pecaNova = LG.pecaNova; return sg; }
       sg.familias = {}; P1.familias.forEach(function (id) { sg.familias[id] = 1; }); sg.pecas = {}; P1.pecas.forEach(function (id) { sg.pecas[id] = 1; });
       return sg;
     } });
     if (!r.ok) return recusa(String(r.erro || "não deu para ajustar os tubos").replace(/\.$/, ""), P);
-    if (r.quebras && r.quebras.length) return recusa("a ligação do tubo " + r.quebras[0] + " se desfaria", P);
+    if (!LG && r.quebras && r.quebras.length) return recusa("a ligação do tubo " + r.quebras[0] + " se desfaria", P);
     /* ângulo sem conexão que já estava no desenho não é culpa do movimento */
     var angN = arr(r.angulos).filter(function (a) { var g0 = angulo(E1, a.ramos); return g0 == null || Math.abs(g0 - a.angulo) > 1.5; });   // hid:ok 1,5°
     r.angulos = angN;
-    if (r.angulos.length) return recusa("ficaria um ângulo sem conexão entre " + r.angulos[0].ramos.join(" e "), P);
+    if (LG && r.angulos.length) avisos.push("ângulo de " + (180 - r.angulos[0].angulo).toFixed(1).replace(".", ",") + "° entre " + r.angulos[0].ramos.join(" e ") + ": não existe conexão que o faça");   // hid:ok ângulo raso, graus
+    else if (r.angulos.length) return recusa("ficaria um ângulo sem conexão entre " + r.angulos[0].ramos.join(" e "), P);
     if (r.curtos && r.curtos.length) avisos.push("o tubo " + r.curtos[0].id + " ficou curto entre as conexões (" + cm(r.curtos[0].comprimento) + "): confira" + (r.curtos.length > 1 ? " (+" + (r.curtos.length - 1) + ")" : ""));
     /* os registros voltam para o tubo novo: o que está na parede anda com ela, o de fora fica onde estava */
     var ops = arr(r.ops), volta = [], erroR = null, W = arr(paredes).map(eixo);
@@ -435,7 +509,7 @@
     var apagar = tocados.slice().sort(function (a, b) { return ordem(b) - ordem(a); }).map(function (q) { return { op: "apagar", id: q.ac.id }; });
     function ordem(q) { return d3(q.ac.centro, arr(E1.instalacoes.trechos).filter(function (t) { return t.id === q.raiz; })[0].p1); }
     tocados.sort(function (a, b) { return ordem(a) - ordem(b); }).forEach(function (q) {
-      var t = mexidos[q.raiz], L = d3(t.p1, t.p2), u = { x: (t.p2.x - t.p1.x) / L, y: (t.p2.y - t.p1.y) / L, z: (t.p2.z - t.p1.z) / L }, c = q.ac.centro, vai = W.some(function (E) { return dentroAlt(E, c, FOLGA); }) || P1.trechos.indexOf(q.raiz) >= 0;
+      var t = mexidos[q.raiz], L = d3(t.p1, t.p2), u = { x: (t.p2.x - t.p1.x) / L, y: (t.p2.y - t.p1.y) / L, z: (t.p2.z - t.p1.z) / L }, c = q.ac.centro, vai = W.some(function (E) { return dentroAlt(E, c, FOLGA); }) || P1.trechos.indexOf(q.raiz) >= 0;   /* no tubo que andou, o registro anda com ele */
       var alvo = { x: c.x + (vai ? D.x : 0), y: c.y, z: c.z + (vai ? D.z : 0) }, s = (alvo.x - t.p1.x) * u.x + (alvo.y - t.p1.y) * u.y + (alvo.z - t.p1.z) * u.z, m = num(q.ac.comprimento, 0) / 2 + MINIMO;
       if (L < 2 * m) { erroR = "o registro " + (q.ac.nome || q.ac.id) + " não cabe no tubo ajustado"; return; }
       s = Math.max(m, Math.min(L - m, s));
@@ -449,7 +523,7 @@
     if (P.familias.length + P.pecas.length) partes.push(plural(P.familias.length + P.pecas.length, "peça", "peças"));
     if (nP) partes.push(plural(nP, "tubo", "tubos"));
     if (pernas) avisos.push(pernas === 1 ? "nasceu 1 perna de tubo para religar" : "nasceram " + pernas + " pernas de tubo para religar");
-    return { ok: true, vazio: false, erro: "", ops: ops, avisos: avisos, presos: P, ajustados: Math.max(0, nT - nP), giros: giros, pernas: pernas, curtos: r.curtos, texto: partes.join(" e ") + (partes.length ? " junto" : ""), estado1: r.estado1 };
+    return { ok: true, vazio: false, erro: "", ops: ops, avisos: avisos, presos: P, ajustados: Math.max(0, nT - nP), giros: giros, pernas: pernas, novas: sg.novas, andaram: LG ? { familias: sg.familias, pecas: sg.pecas } : null, prof: sg.prof, curtos: r.curtos, texto: partes.join(" e ") + (partes.length ? " junto" : ""), estado1: r.estado1 };
   }
 
   /* o contorno do que vai junto, para a prévia do arraste: [{ a: [x, y, z], b: [x, y, z] }] na posição de ANTES */

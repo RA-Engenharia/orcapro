@@ -8333,7 +8333,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       e.grupo.position.copy(modelRoot.position); e.grupo.quaternion.copy(modelRoot.quaternion); e.grupo.scale.copy(modelRoot.scale);
       /* o estilo desenho da planta tem as arestas dele: as duas juntas dobrariam o traço */
       e.grupo.visible = !estiloD.on && modelRoot.visible !== false && mo.grupo.visible !== false && !!(EST.luz || EST.cont);
-      e.ls.material = EST.luz ? EST.mat : estContMat();   /* linha oculta: o traço dela; contorno: o fino e quieto */
+      var porPeca = estArestasCores(e);
+      e.ls.material = EST.luz ? (porPeca ? estLinhaMat() : EST.mat) : estContMat();   /* linha oculta: o traço dela; contorno: o fino e quieto */
       /* modelo de vista com cor de planta (js/bimvisual.js): a folha é a mancha de cor; com o traço de cada folhinha ela virava um borrão escuro */
       var folhaPintada = !!(VIS3D && VIS3D.t.cores && VIS3D.t.cores.planta);
       var fx = e.faixas, sig = 0, k, m, mt, vis;
@@ -8389,11 +8390,29 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      delimita o ambiente (parede, laje, telhado, escada) tem o traço escuro; porta e janela, o do meio; o resto fica no cinza claro e fino de 14/11/2026
      (grafite em tudo pesava preto: um modelo passa de 1 milhão de arestas de tubo, parafuso e louça). Cor em RGB linear + alfa, 0 a 255. */
   var CONT_PESO = { forte: [5, 7, 10, 205], media: [18, 22, 28, 150], fina: [50, 58, 68, 107] };
-  function estContPeso(m) {
+  function estContClasse(m) {
     var t = String(m && m.userData && m.userData.tipo || '').toUpperCase();
-    if (/^IFC(WALL|SLAB|ROOF|STAIR|RAMP|CURTAINWALL)/.test(t)) return CONT_PESO.forte;
-    return /^IFC(DOOR|WINDOW)/.test(t) ? CONT_PESO.media : CONT_PESO.fina;
+    if (/^IFC(WALL|SLAB|ROOF|STAIR|RAMP|CURTAINWALL)/.test(t)) return 'forte';
+    return /^IFC(DOOR|WINDOW)/.test(t) ? 'media' : 'fina';
   }
+  function estContPeso(m) { return CONT_PESO[estContClasse(m)]; }
+  /* MODELO DE VISTA de linha forte (js/bimvisualfundo.js linhas3d): o mesmo peso por peça vale na linha oculta, na cor do modelo. A cor por vértice é uma só na malha: troca aqui quando o
+     modelo entra, muda ou sai. Devolve se o traço é por peça. ⚠ Sem modelo volta CONT_PESO: as Linhas de contorno leem o mesmo atributo */
+  function estVolumeCheio(f) {   /* a moldura da fachada e o bloco solto são "peça genérica" como a ripa, mas delimitam a casa: volume simples (até 40 arestas) e largo em duas medidas leva a linha cheia */
+    var u = f.ref.userData || {}, g = f.ref.geometry, b, d; if (f.folha || f.n > 80 || !/^IFCBUILDINGELEMENTPROXY/.test(String(u.tipo || '').toUpperCase())) return false;
+    if (!g.boundingBox) g.computeBoundingBox(); b = g.boundingBox; d = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].sort(function (x, y) { return x - y; }); return d[1] >= 0.6;
+  }
+  function estArestasCores(e) {
+    var B = window.BimVisualFundo, L3 = EST.luz && VIS3D && B && B.linhas3d ? B.linhas3d(VIS3D.t) : null, sg = L3 ? L3.forte + L3.media + L3.fina : '';
+    if (sg !== (e.corSig || '')) {
+      var at = e.ls.geometry.attributes.color, a = at.array, P = CONT_PESO; e.corSig = sg;
+      if (L3) { P = {}; Object.keys(L3).forEach(function (k) { var c = new THREE.Color(L3[k]); P[k] = [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255), 255]; }); }
+      e.faixas.forEach(function (f) { var p = P[L3 && estVolumeCheio(f) ? 'forte' : estContClasse(f.ref)], o = f.ini * 4, i; for (i = 0; i < f.n; i++) { a[o++] = p[0]; a[o++] = p[1]; a[o++] = p[2]; a[o++] = p[3]; } });
+      at.needsUpdate = true;
+    }
+    return !!L3;
+  }
+  function estLinhaMat() { return EST.matVis || (EST.matVis = new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true })); }
   /* ⚠ A TROCA PARCIAL (só as instalações: editar um tubo, mudar o nível de detalhe ou a cor) põe malhas NOVAS no MESMO modelo. A lista de linhas era conferida só
      pelo modelo, e as peças novas ficavam SEM contorno até a próxima reconstrução inteira (medido em 29/12/2026: 2.570 peças da casa de exemplo). A lista velha segue na
      tela (as peças que saíram somem dela) até as arestas novas estarem no cache, aos poucos. */
@@ -8632,7 +8651,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       k = (u.nomeMaterial || b.name || '') + ' <' + (m.userData.tipo || '') + '> #' + b.color.getHexString() + (u._linha ? '' : ' (cor da peça)');
       (o[g] = o[g] || {})[k] = (o[g][k] || 0) + 1;
     });
-    return { linha: EST.mat ? '#' + EST.mat.color.getHexString() : '', luz: !!EST.luz, grupos: o };
+    var tr = ''; Object.keys(EST.ar).forEach(function (k) { tr = EST.ar[k].corSig || tr; });
+    return { linha: EST.mat ? '#' + EST.mat.color.getHexString() : '', luz: !!EST.luz, traco: tr, grupos: o };
   };
   /* modelo novo chegou (ou a cena mudou): o estilo escolhido vale para ele */
   function estReaplicar() {
@@ -18106,6 +18126,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* A CAIXA ACOMPANHA A PEÇA (30/12/2026, js/elemanual.js): mover, girar, espelhar, copiar e apagar tomada/interruptor/arandela leva a caixa no mesmo lote */
     try { var _cx = window.EleManual && EleManual.acompanhar ? EleManual.acompanhar({ estado: edit.estado, ops: edit.ops, op: o, avaliar: famAval }) : null;
       if (_cx) { o = _cx.op; if (_cx.avisos.length) setTimeout(function () { if (S.alive) S._hint(_cx.avisos.join(' ')); }, 80); } } catch (_eCx) {}
+    /* A REDE ACOMPANHA (pedido 276, js/hidligado.js): mover, elevar, girar ou mudar a altura de louça, caixa ou tubo leva o que está ligado, no mesmo lote. Este é o ponto único
+       por onde passam todos os comandos; quem já fecha a rede (arraste do tubo, Traçar, kit) volta null na primeira conta */
+    try { var _lg = window.HidLigado && HidLigado.acompanhar ? HidLigado.acompanhar({ estado: edit.estado, ops: edit.ops, op: o, avaliar: famAval, kitLigado: !!(window.HidKitUI && (HidKitUI._sincAuto ? HidKitUI._sincAuto() : HidKitUI.ligado)) }) : null;
+      if (_lg) { o = _lg.op; HidLigado.ultimo = _lg; if (_lg.texto) setTimeout(function () { if (S.alive) { S._hint(_lg.texto); try { if (window.BimShell && BimShell.status) BimShell.status(_lg.texto); } catch (_eLs) {} } }, 80); } } catch (_eLg) { try { console.warn('[ligado]', _eLg); } catch (_e0) {} }
+    /* O ÍMÃ QUE FECHA A CONTA (pedido 276, js/hidpontasui.js): a peça recém-posta, ou a ponta recém-puxada, perto do que falta já entra ligada, no mesmo lote; a barra deixa trocar */
+    try { var _pt = window.HidPontasUI && HidPontasUI.aoGravar ? HidPontasUI.aoGravar(o, edit.estado, edit.ops, famAval, !!(window.HidKitUI && (HidKitUI._sincAuto ? HidKitUI._sincAuto() : HidKitUI.ligado))) : null; if (_pt) o = _pt; } catch (_ePt) {}
     /* PAVIMENTO DA PEÇA (rodada 3 do Hidro, 02/12/2026): tubo, peça e louça de instalação NOVOS criados com uma PLANTA ativa gravam o nivelId dela — este é o ponto único de entrada das
        ops novas (as ferramentas, os lotes e BIM.editarLote passam por aqui; o replay do projeto salvo NÃO). Nunca sobrescreve um nivelId já gravado; no 3D/corte não grava. */
     try { if (window.HidPavimentosUI && HidPavimentosUI.carimbar) HidPavimentosUI.carimbar(o); } catch (_nv) {}

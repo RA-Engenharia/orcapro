@@ -3804,6 +3804,7 @@
     malhas: function (st, famAval, THREE) {
       /* PROJETO INTELIGENTE (js/hidkitui.js): o kit do aparelho que entrou, mudou ou saiu — roda FORA do replay (setTimeout) */
       try { if (global.HidKitUI && global.HidKitUI.aoReconstruir) global.HidKitUI.aoReconstruir(st, famAval); } catch (eKit) {}
+      try { if (global.HidPontasUI) global.HidPontasUI.aoReconstruir(); } catch (ePon) {}   /* PONTAS SOLTAS (pedido 276, js/hidpontasui.js): o anel em cada ponta sem ligação */
       try { if (global.HidPiscinaUI && global.HidPiscinaUI.aoReconstruir) global.HidPiscinaUI.aoReconstruir(st, famAval); } catch (ePisc) {}   /* PISCINA: casa de máquinas arrastada refaz os tubos (js/hidpiscinaui.js) */
       if (!this._previaHidro()) return this._malhasMaster(st, famAval, THREE);   /* P8: sem a prévia hidro, o desenho do master */
       var I = BI(), self = this, out = []; if (!I || !THREE || !st || !st.instalacoes) return out;

@@ -170,6 +170,8 @@
     c("ctx-ajustar-caixa", "Ajustar caixa\nao tubo", "medir", "Caixa (gordura, inspeção, sifonada) + tubo selecionados (Ctrl+clique): a CAIXA desce pelo prolongador até a boca ficar na cota do tubo; o tubo não mexe (um Ctrl+Z). Atalho AJ."),
     /* TROCAR CONEXÃO POR CAIXA (pedido 273, js/hidcaixa90ui.js): o mesmo da aba Hidrossanitário, à mão com a área selecionada */
     c("ctx-trocar-caixa", "Conexão\npor caixa", "conexao", "Troca a conexão do esgoto (ou as que estão na área selecionada) por caixa de inspeção, de gordura, sifonada ou de areia: os tubos entram na caixa e a altura e o caimento são acertados, com a prévia antes (um Ctrl+Z desfaz).", { alias: "hid-trocar-caixa" }),
+    /* LIGAR PONTAS SOLTAS (pedido 276, js/hidpontasui.js): as da seleção */
+    c("ctx-ligar-pontas", "Ligar pontas\nsoltas", "conexao", "Liga as pontas soltas da seleção (marcadas em vermelho): estica o tubo, desce a caixa, põe o prolongador ou um desvio curto, sem mudar diâmetro nem caimento, com a prévia antes (um Ctrl+Z desfaz).", { alias: "hid-ligar-pontas" }),
     c("ctx-conectar", "Conectar a", "link", "Liga a ponta livre do 1º tubo selecionado ao 2º (Ctrl+clique): na ponta dele ou no meio, que é dividido no nó (um Ctrl+Z)."),
     c("ctx-conectar-altura", "Conectar\npela altura", "link", "Liga a ponta livre do 1º tubo ao 2º (Ctrl+clique) NA COTA DO 2º: desce/sobe na vertical e corre em L até ele (tê no meio; no esgoto, junção 45° a favor do escoamento e a declividade mínima), sem diagonal no ar — e recusa se as conexões não couberem (um Ctrl+Z)."),
     /* EDITAR TUBO (01/12/2026, js/hideditar.js + js/hideditarui.js): o painel "Editar" da aba do tubo — todos abrem a prévia do Traçar (Enter aplica, Esc cancela, um Ctrl+Z) */
@@ -352,7 +354,7 @@
     /* 30/12/2026: eram 16 comandos num painel só, chamado como a própria aba; a 1366 px ele ocupava meia fita e a Automação perdia os nomes.
        Três painéis pelo que se faz: pôr peça, ligar/corrigir o que está posto e trazer rede de fora. Nenhum id mudou. */
     { nome: "Modelar", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "hid-parede", "linha-ref", "hid-perfil"] },
-    { nome: "Ligar e corrigir", ids: ["hid-ligar-selecao", "hid-religar", "hid-desvio45", "hid-trocar-caixa", "loucas-presas", "hid-apagar-caminho", "hid-apagar-tracado"] },
+    { nome: "Ligar e corrigir", ids: ["hid-ligar-selecao", "hid-religar", "hid-ligar-pontas", "hid-desvio45", "hid-trocar-caixa", "loucas-presas", "hid-apagar-caminho", "hid-apagar-tracado"] },
     { nome: "Importar", ids: ["hid-cad-tubo", "ifc-instalacoes-hid"] },
     /* rodada 5: "Traçar neste ambiente" e "Traçar o projeto todo" (js/hidkitui.js) já se diziam deste painel e caíam no "Mais" */
     /* rodada 6 (11/12/2026): o "Auditar ambientes" é VERIFICAÇÃO e foi para o Verificar e documentar — sozinho numa coluna aqui ele
@@ -614,12 +616,12 @@
   var CTX_PAINEIS = {
     tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isolamento"] },
       { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
-      { nome: "Conexões", ids: ["ctx-trocar-caixa", "ctx-ajustar-caixa", "ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
+      { nome: "Conexões", ids: ["ctx-trocar-caixa", "ctx-ajustar-caixa", "ctx-conectar", "ctx-conectar-altura", "ctx-ligar-pontas", "ctx-desconexoes"] },
       { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao", "ctx-ed-unirconexao"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo", "ctx-sel-trecho", "ctx-sel-sistema", "ctx-sel-dn", "ctx-isolar-sistema", "ctx-trocar-sistema", "ctx-nome-prumada"] }],
     pecas: [{ nome: "Andaime", ids: ["ctx-andaime-pranchas"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
       { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
-      { nome: "Conexões", ids: ["ctx-trocar-caixa", "ctx-ajustar-caixa", "ctx-ed-unirconexao", "ctx-desconexoes"] },
+      { nome: "Conexões", ids: ["ctx-trocar-caixa", "ctx-ajustar-caixa", "ctx-ed-unirconexao", "ctx-ligar-pontas", "ctx-desconexoes"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat", "ctx-sel-sistema"] }],
     geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Andaime", ids: ["ctx-andaime-pranchas"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Caixa", ids: ["ctx-trocar-caixa", "ctx-ajustar-caixa"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
   };

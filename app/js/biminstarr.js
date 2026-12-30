@@ -93,7 +93,8 @@
   }
   function opPeca(p, y) {
     var o = { op: "peca", id: p.id, peca: p.peca, sistema: p.sistema, material: p.material, dn: p.dn, x: p.x, y: r4(y), z: p.z, rotY: p.rotY || 0 };
-    ["prof", "alturaPiso", "saidaGirada", "rebaixo", "comentarios", "faseCriada", "faseDemolida"].forEach(function (k) { if (p[k] != null && p[k] !== "") o[k] = p[k]; });
+    /* ⚠ a op "peca" SUBSTITUI a peça inteira: campo que não vai aqui se perde. Sem tipoCaixa/tampa/nome/nivelId, arrastar a caixa Tigre CI-01 a devolvia de alvenaria, sem nome e fora do pavimento (30/12/2026) */
+    ["prof", "alturaPiso", "saidaGirada", "rebaixo", "tipoCaixa", "tampa", "nome", "nivelId", "aplicacao", "capacidade", "aquecimento", "comentarios", "faseCriada", "faseDemolida"].forEach(function (k) { if (p[k] != null && p[k] !== "") o[k] = p[k]; });
     return o;
   }
   /* o que a ponta da conexão "come" do tubo (mm → m) e a bolsa do tubo: o tubo é CURTO se o que sobra livre entre as
@@ -111,6 +112,21 @@
     return mm / 1000;
   }
 
+  /* A REDE DO MODELO PARADO (pedido 276, 30/12/2026): durante o arraste o modelo é o mesmo e só o deslocamento muda, mas a rede dele era montada de novo a cada movimento do mouse
+     (casa exemplo, 340 tubos: 25 ms, e o tubo que leva a rede montava quatro). ⚠ A chave é o CONTEÚDO, não o objeto: quem mexe no estado sem trocar o objeto não recebe a rede velha.
+     ⚠ A rede ESCREVE em cada caixa o corpo que ela tem ali (`corpo`: base, prolongador), e a rede da prévia passa pelas mesmas caixas: ele fica fora da chave (senão nunca acharia)
+     e volta ao do modelo parado quando a guardada é usada. Quem recebe só lê: não alterar o que volta daqui. */
+  var _redes = [];
+  function redeDe(estado, avaliarFam) {
+    var I = BI(), ins = (estado && estado.instalacoes) || {}, PS = arr(ins.pecas), i, s, ch;
+    function semCorpo(p) { if (!p || p.corpo === undefined) return p; var q = {}, k; for (k in p) if (k !== "corpo") q[k] = p[k]; return q; }
+    ch = JSON.stringify([ins.trechos || null, PS.map(semCorpo), ins.acessorios || null, (estado && estado.familias) || null]);
+    for (i = 0; i < _redes.length; i++) {
+      s = _redes[i]; if (s.I !== I || s.av !== avaliarFam || s.ch !== ch) continue; if (i) { _redes.splice(i, 1); _redes.unshift(s); }
+      PS.forEach(function (p, n) { if (s.corpos[n] === undefined) delete p.corpo; else p.corpo = s.corpos[n]; }); return s.R;
+    }
+    s = { I: I, av: avaliarFam, ch: ch, R: I.rede(estado, avaliarFam) }; s.corpos = PS.map(function (p) { return p.corpo; }); _redes.unshift(s); if (_redes.length > 3) _redes.pop(); return s.R;
+  }
   function arrastar(estado, avaliarFam, alvos, d, opts) {
     opts = opts || {};
     var I = BI(); if (!I) return { ok: false, erro: "Motor das instalações não carregado.", ops: [], avisos: [] };
@@ -119,7 +135,11 @@
     d = { x: num(d && d.x, 0), y: num(d && d.y, 0), z: num(d && d.z, 0) };
     function falha(e) { return { ok: false, erro: e, ops: [], avisos: [], conflitos: [], corrigir: [], curtos: [], quebras: [], trocas: [], mudaram: [], pontes: [] }; }
     if (len(d) < 1e-4) return falha("Arraste sem deslocamento.");
-    var R0 = I.rede(estado, avaliarFam), porT = {}, porP = {}, M = {}, MP = {}, nos = [], avisos = [], deConexao = false;
+    /* A CAIXA ARRASTADA DE LADO (pedido 276, js/hidligado.js): antes o tubo que chegava de lado GIRAVA em torno da outra ponta e o eixo saía da boca. Agora ele anda paralelo e
+       a rede acompanha. Ao longo do tubo segue a conta de sempre (o tubo estica e a caixa desce com ele). Tab (sem manterAngulos) continua girando. */
+    var HLg = opts.manterAngulos && Math.abs(d.y) < 1e-4 ? dep("HidLigado", "./hidligado.js") : null;
+    if (HLg && HLg.arrastarCaixa) { var rLg = HLg.arrastarCaixa(estado, avaliarFam, alvos, d); if (rLg) return rLg; }
+    var R0 = redeDe(estado, avaliarFam), porT = {}, porP = {}, M = {}, MP = {}, nos = [], avisos = [], deConexao = false;
     /* ⚠ A CAIXA QUE É FAMÍLIA (16/12/2026, pedido do Rogério: "caixa de gordura, de extensão, sifonada… movimentar a caixa, o tubo aumenta e a
        caixa vai descendo de acordo com a inclinação do tubo"). A caixa de gordura do catálogo Tigre é FAMÍLIA (hid-caixa-*), não peça do grafo:
        o arraste comum da família não levava os tubos presos nos conectores. Aqui ela anda como a caixa-peça: os tubos ligados nos conectores
@@ -447,13 +467,18 @@
     });
     /* A PAREDE PUXADA (27/12/2026, js/hidseguirparede.js): quem resolve a planta e as cotas é ele; daqui para baixo valem as mesmas ops e as mesmas
        conferências do arraste (tubo mínimo, ligação desfeita, ângulo sem conexão, tubo curto) */
+    var NOVA = { f: {}, p: {} };
     if (opts.seguir) {
       var sg = opts.seguir({ I: I, TS: TS, PS: PS, R0: R0, TOL: TOL, interior: interior });
       if (!sg || sg.erro) return falha((sg && sg.erro) || "Não deu para ajustar os tubos.");
       Object.keys(sg.trechos).forEach(function (id) { var gs = G[id]; if (!gs) return; gs.p1 = sg.trechos[id].p1; gs.p2 = sg.trechos[id].p2; gs.mudou = true; gs.transl = true; });
       sg.novas.forEach(function (q) { pontes.push({ id: idPonte(q.base.id), base: q.base, p1: q.p1, p2: q.p2, nova: true, pronta: true }); });
-      Object.keys(sg.pecas).forEach(function (id) { var pg = porP[id]; if (pg) PCH[id] = { x: pg.x + d.x, y: pg.y, z: pg.z + d.z }; });
-      arr(estado && estado.familias).forEach(function (f) { if (f && sg.familias[String(f.id)]) { MF[String(f.id)] = f; FCH[String(f.id)] = { x: num(f.x, 0) + d.x, y: num(f.y, 0), z: num(f.z, 0) + d.z }; } });
+      /* cada peça pode andar um tanto diferente ({x, z}: a caixa que só acompanha de lado, js/hidligado.js); a posta pela pessoa já vem no lugar (famNova/pecaNova) e a op é a dela */
+      function andou(v) { return v && typeof v === "object" ? v : d; }
+      Object.keys(sg.pecas).forEach(function (id) { var pg = porP[id], dp = andou(sg.pecas[id]); if (pg) PCH[id] = { x: pg.x + dp.x, y: pg.y, z: pg.z + dp.z }; });
+      Object.keys(sg.prof || {}).forEach(function (id) { var pg = porP[id]; if (!pg) return; if (!PCH[id]) PCH[id] = { x: pg.x, y: pg.y, z: pg.z }; PCH[id].prof = r4(num(pg.prof, 0) + sg.prof[id]); });
+      arr(estado && estado.familias).forEach(function (f) { if (f && sg.familias[String(f.id)]) { var df = andou(sg.familias[String(f.id)]); MF[String(f.id)] = f; FCH[String(f.id)] = { x: num(f.x, 0) + df.x, y: num(f.y, 0), z: num(f.z, 0) + df.z }; } });
+      NOVA = { f: sg.famNova || {}, p: sg.pecaNova || {} };
     }
     if (erros.length) return falha(erros[0] + ".");
     /* --- ESGOTO/PLUVIAL: inclinação de cada trecho que mudou de forma; a jusante desce */
@@ -631,16 +656,18 @@
     });
     if (invalidos.length) return falha("Arraste recusado: " + invalidos[0] + ".");
     var pNovos = PS.map(function (p) {
+      if (NOVA.p[p.id]) return NOVA.p[p.id];
       var ch = PCH[p.id]; if (!ch) return p;
-      var o = opPeca(p, ch.y); o.x = r4(ch.x); o.z = r4(ch.z); ops.push(o);
+      var o = opPeca(p, ch.y); o.x = r4(ch.x); o.z = r4(ch.z); if (ch.prof != null) o.prof = ch.prof; ops.push(o);
       return I.normPeca(o) || p;
     });
     var E1 = {}; Object.keys(estado || {}).forEach(function (k) { E1[k] = estado[k]; });
     E1.instalacoes = {}; Object.keys(ins).forEach(function (k) { E1.instalacoes[k] = ins[k]; });
     E1.instalacoes.trechos = tNovos; E1.instalacoes.pecas = pNovos;
     /* a caixa-família: "mover" (planta) + "elevar" (cota) — as ops de sempre do editor (js/bimedit.js, js/bimelevar.js) */
-    if (Object.keys(MF).length) {
+    if (Object.keys(MF).length || Object.keys(NOVA.f).length) {
       E1.familias = arr(estado.familias).map(function (f) {
+        if (f && NOVA.f[String(f.id)]) return NOVA.f[String(f.id)];
         var ch = f && FCH[String(f.id)]; if (!ch) return f;
         var dyF = r4(ch.y - num(f.y, 0));
         ops.push({ op: "mover", id: f.id, cx: r4(ch.x), cz: r4(ch.z) });
@@ -939,6 +966,13 @@
     out.registroModo = "lugar"; out.registros = regs; out.pernas = novos.map(function (o) { return o.id; });
     return out;
   }
+  /* O ARRASTE DA TELA (pedido 276, 30/12/2026): primeiro a conta de sempre; se ela recusa o tubo de lado ("a ponta está presa no aparelho", "está ALINHADO com…"), o tubo anda
+     paralelo e leva a rede ligada nele, com um desvio curto se preciso (js/hidligado.js): a mesma conta do Mover. A prévia mostra antes de soltar, e Tab continua sendo o modo
+     em que o vizinho gira. Conflito e confirmação seguem no Corrigir, sem mudança. */
+  function arrastarOuLevar(estado, avaliarFam, alvos, d, opts) {
+    var r = arrastar(estado, avaliarFam, alvos, d, opts); if (r.ok || r.confirmar || arr(r.conflitos).length || !opts || !opts.manterAngulos || opts.ponta) return r;
+    var H = dep("HidLigado", "./hidligado.js"), q = H && H.arrastarTubo ? H.arrastarTubo(estado, avaliarFam, alvos, d) : null; return q || r;
+  }
   /* o arraste que conhece o registro. opts.registro = "junto" | "lugar"; sem a escolha devolve { ok:false, pergunta:true, registros } */
   function arrastarComRegistro(estado, avaliarFam, alvos, d, opts) {
     opts = opts || {};
@@ -1107,7 +1141,7 @@
     return res;
   }
 
-  var BimInstArr = { VERSAO: 2, girarJoelho: girarJoelho, girarPossivel: girarPossivel, arrastar: arrastar, encaixe: encaixe, _interior: interior, registrosAfetados: registrosAfetados, arrastarComRegistro: arrastarComRegistro, ehCaixaFam: ehCaixaFam, ehPontoEle: ehPontoEle };
+  var BimInstArr = { VERSAO: 2, girarJoelho: girarJoelho, girarPossivel: girarPossivel, arrastar: arrastar, arrastarOuLevar: arrastarOuLevar, encaixe: encaixe, _interior: interior, _opTrecho: opTrecho, _opPeca: opPeca, _redeDe: redeDe, registrosAfetados: registrosAfetados, arrastarComRegistro: arrastarComRegistro, ehCaixaFam: ehCaixaFam, ehPontoEle: ehPontoEle };
 
   /* ================================================================ A TELA (navegador) */
   if (typeof document !== "undefined") {
@@ -1256,7 +1290,7 @@
         this._simbolo(a, a.d);
         if (global.HidGuias) global.HidGuias.desenhar(this._guias, a.y0, function () { return !!global.BimInstArr._a; });
         /* a prévia sem as opções do Corrigir (elas rodam o traçado automático: só no soltar) */
-        a.res = len(a.d) > 1e-4 ? arrastar(a.E, this._aval(), a.alvos, a.d, { ponta: a.ponta, _semCorrigir: true, manterAngulos: !a.livre }) : null;
+        a.res = len(a.d) > 1e-4 ? arrastarOuLevar(a.E, this._aval(), a.alvos, a.d, { ponta: a.ponta, _semCorrigir: true, manterAngulos: !a.livre }) : null;
         try { b.editarPreviaInst(a.res && a.res.ops.length ? a.res.ops : []); } catch (e) {}
         this._tubos(a); this._rotulo(a.ev, a);
       },
@@ -1361,7 +1395,7 @@
       _regVale: function () { var m = this._regEscolha; if (m && Date.now() - m.t < 2500) { m.t = Date.now(); return m.v; } return null; },
       _resolver: function (E, alvos, d, opts, info, cont) {
         var regs = opts && opts.ponta ? [] : registrosAfetados(E, alvos), self = this;
-        if (!regs.length) { cont(arrastar(E, this._aval(), alvos, d, opts)); return; }
+        if (!regs.length) { cont(arrastarOuLevar(E, this._aval(), alvos, d, opts)); return; }
         function com(esc) {
           self._regEscolha = { v: esc, t: Date.now() };
           var o = {}; Object.keys(opts || {}).forEach(function (k) { o[k] = opts[k]; }); o.registro = esc;
@@ -1418,7 +1452,7 @@
         var u = this._ultimo, b = B(); if (!u || !(v > 0)) return false;
         var L = len(u.d); if (L < 1e-6) return false;
         if (!b.desfazer()) return false;
-        var E = this._est(), d = mul(u.d, v / L), r = arrastar(E, this._aval(), u.alvos, d, { ponta: u.ponta, confirmar: true, manterAngulos: u.manterAngulos !== false && !u.ponta });
+        var E = this._est(), d = mul(u.d, v / L), r = arrastarOuLevar(E, this._aval(), u.alvos, d, { ponta: u.ponta, confirmar: true, manterAngulos: u.manterAngulos !== false && !u.ponta });
         this._fecharCota();
         if (!r.ok) { status("Arrastar " + fmt(v, 3) + " m: " + r.erro); this.painel(r, { alvos: u.alvos, d: d, ponta: u.ponta, x: u.x, y: u.y }); return false; }
         return this.aplicar(r.ops, r.avisos, { alvos: u.alvos, d: d, ponta: u.ponta, x: u.x, y: u.y });
@@ -1468,7 +1502,7 @@
          deslocamento d = { x, y, z } em metros. Se o arraste pediria confirmação ou tem conflito, as setas não decidem: pedem o arraste. */
       moverDelta: function (uids, d) {
         var b = B(), U = global.BimInstUI, E = this._est(); if (!b || !U || !E) return { ok: false, erro: "Sem editor." };
-        var alvos = arr(uids).filter(function (u) { return /^edit:/.test(u) && !/^edit:ac\d/.test(u) && U.ehInst(u); });
+        var alvos = arr(uids).filter(function (u) { return /^edit:/.test(u) && !/^edit:ac\d/.test(u) && (U.ehInst(u) || ehCaixaFam(u)); });   /* a caixa do catálogo é família: sem o ehCaixaFam as setas diziam "Nada para andar" (30/12/2026) */
         if (!alvos.length) return { ok: false, erro: "Nada para andar." };
         var self = this, dd = { x: d.x, y: d.y, z: d.z }, regs = registrosAfetados(E, alvos), r;
         if (regs.length) {   /* TUBO COM REGISTRO: a mesma pergunta do arraste; a escolha vale para os toques seguidos */

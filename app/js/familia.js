@@ -679,10 +679,12 @@
     if (q.porServicos === true) qtd.porServicos = true;
     if (arr(q.equivale).length) qtd.equivale = q.equivale.slice();   /* as composições que são ESTA peça inteira: a que a instância já trouxe toma o lugar da do tipo (js/orcmodelo.js) */
     if (q.ambientacao === true) qtd.ambientacao = true;   /* ACERVO E3 (05/12/2026): peça de ambientação (o carro) — js/orcmodelo.js não a orça */   /* N23: a família orçada pelos serviços medidos (js/orcmodelo.js tira a linha principal sem código) */
-    var servicos = arr(fam.servicos).map(function (s) {
+    /* serviço com `falta` (a bancada de pedra sob a cuba): não tem composição, e só existe quando a peça tem o item (quantidade > 0) */
+    var servicos = arr(fam.servicos).filter(function (s) { return !s.falta || f(s.quantidade, 0) > 0; }).map(function (s) {
       var ct = tipo.codigos ? txt(lerChave(tipo.codigos, s.id)).trim() : "", cf = txt(s.codigo).trim();
       var sv = { id: s.id, descricao: txt(s.descricao) || s.id, unidade: s.unidade, quantidade: f(s.quantidade, 0), codigo: ct || cf, codigoOrigem: ct ? "tipo" : (cf ? "familia" : "") };
       if (arr(s.equivale).length) sv.equivale = s.equivale.slice();
+      if (s.falta) sv.falta = txt(s.falta);
       if (s.alternativa === true) sv.alternativa = true;   /* serviço que concorre com outro (a mesma placa montada baixa, média ou alta): o que não vale nesta peça não vira linha de quantidade zero (js/orcmodelo.js) */
       return sv;
     });

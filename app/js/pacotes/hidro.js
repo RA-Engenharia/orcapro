@@ -25534,7 +25534,19 @@ i: [[22, 0], [27, 48], [39, 84], [54, 112], [72, 136], [90, 152], [108, 162], [1
 };
 function bacia(cod) { var b = BACIAS[Math.round(cod)] || CONV[Math.round(cod)]; return b || null; }
 Object.keys(CUBAS).forEach(function (c) { CUBAS[c].cod = c; });
-var HidLoucaForma = { VERSAO: 1, cuba: function (cod) { return CUBAS[cod] || null; }, CUBAS: CUBAS, bacia: bacia, BACIAS: BACIAS, CONV: CONV, lav: function (cod) { return LAVS[cod] || null; }, coluna: function (cod) { return COLUNAS[cod] || null; }, LAVS: LAVS, COLUNAS: COLUNAS };
+var TANQUES = {
+51260: { B: 535, A: 485, D: 825, C: 310, aba: 40, fr: [[0, 485], [29, 475], [62, 393], [116, 334], [198, 303], [295, 283], [310, 281]], lado: [[40, 235], [310, 206]],
+in: { db: 38, df: 451, hb: 229, hf: 245 }, es: [307, 442, 6], ralo: 136, col: { fr: [206, 149], tras: 69, hw: [114, 69] } },
+51261: { B: 590, A: 520, D: 845, C: 330, aba: 40, fr: [[0, 520], [38, 513], [68, 424], [130, 352], [213, 307], [330, 266]], lado: [[40, 257], [330, 224]],
+in: { db: 33, df: 490, hb: 242, hf: 262 }, es: [310, 470, 7], ralo: 117, col: { fr: [220, 173], tras: 104, hw: [120, 72] } },
+51262: { B: 655, A: 565, D: 840, C: 335, aba: 47, fr: [[0, 562], [45, 552], [56, 496], [81, 442], [152, 389], [335, 290]], lado: [[47, 313], [335, 260]],
+in: { db: 34, df: 540, hb: 260, hf: 292 }, es: [347, 517, 8], ralo: 132, col: { fr: [236, 186], tras: 113, hw: [107, 68] } },
+51263: { B: 500, A: 380, D: 845, C: 280, aba: 45, fr: [[0, 380], [45, 376], [55, 325], [105, 287], [200, 278], [280, 272]], lado: [[45, 245], [139, 210], [280, 198]],
+in: { db: 24, df: 348, hb: 211, hf: 200, rb: 120 }, es: [265, 330, 6], ralo: 169, furos: [41, 194], col: null },
+51264: { B: 590, A: 520, D: 845, C: 340, aba: 42, fr: [[0, 520], [42, 509], [61, 420], [157, 358], [263, 304], [340, 267]], lado: [[47, 253], [340, 222]],
+in: { db: 34, df: 504, hb: 240, hf: 262, rb: 150 }, es: [306, 455, 8], ralo: 115, furos: [36, 225], col: { fr: [221, 174], tras: 103, hw: [120, 72] } }
+};
+var HidLoucaForma = { VERSAO: 1, tanque: function (cod) { return TANQUES[cod] || null; }, TANQUES: TANQUES, cuba: function (cod) { return CUBAS[cod] || null; }, CUBAS: CUBAS, bacia: bacia, BACIAS: BACIAS, CONV: CONV, lav: function (cod) { return LAVS[cod] || null; }, coluna: function (cod) { return COLUNAS[cod] || null; }, LAVS: LAVS, COLUNAS: COLUNAS };
 global.HidLoucaForma = HidLoucaForma;
 if (typeof module !== "undefined" && module.exports) module.exports = HidLoucaForma;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -26431,6 +26443,91 @@ partes.push(mt);
 }
 return partes;
 }
+var NA_PEDRA = { 10129: { rec: [320, 320], pag: 45 }, 76107: { rec: [460, 330], pag: 45 }, 76117: { rec: [445, 295], pag: 46 }, 10119: { rec: [350, 260], pag: 46 } };
+var pedrasReg = {};
+function registrarPedra(nome) {
+var A = global.BimAcabVis, M = global.MarmorariaDados, r = null;
+if (!A || !A.registrar || pedrasReg[nome]) return;
+pedrasReg[nome] = 1;
+if (A.porNome && A.porNome(nome)) return;
+((M && M.pedras) || []).forEach(function (x) { if (!r && x.nome === nome) r = x.render; });
+A.registrar([{ id: "marm-" + String(nome).toLowerCase().replace(/[^a-z0-9]+/g, "-"), rotulo: nome, grupo: "pedra", cor: (r && r.cor) || "#cccccc", slug: (r && r.slug) || "", rug: (r && r.rug) || 0.2, met: 0 }]);
+}
+function plantaDe(anel) {
+var o = [];
+anel.forEach(function (p) { var u = o[o.length - 1]; if (!u || Math.abs(u[0] - p[0]) + Math.abs(u[1] - p[2]) > 0.0007) o.push([p[0], p[2]]); });
+if (o.length > 1 && Math.abs(o[0][0] - o[o.length - 1][0]) + Math.abs(o[0][1] - o[o.length - 1][1]) <= 0.0007) o.pop();
+return PF().chapa.virado(o);
+}
+function normaisPlanta(p) {
+var n = p.length;
+function u(a, b) { var x = b[0] - a[0], z = b[1] - a[1], L = Math.sqrt(x * x + z * z) || 1; return [x / L, z / L]; }
+return p.map(function (b, i) { var e1 = u(p[(i + n - 1) % n], b), e2 = u(b, p[(i + 1) % n]), x = e1[1] + e2[1], z = -e1[0] - e2[0], L = Math.sqrt(x * x + z * z) || 1; return [x / L, z / L]; });
+}
+function lajeFurada(m, aneis, desvio, E, r) {
+var H = PF().chapa, niveis = r > 0 ? [[0, r], [-r * 0.29, r * 0.29], [-r, 0], [-E, 0]] : [[0, 0], [-E, 0]], ids = [], i, j, k, l;
+for (k = 0; k < aneis.length; k++) {
+ids.push([]);
+for (l = 0; l < niveis.length; l++) {
+var i0 = m.v.length / 3, a = aneis[k], d = desvio[k];
+for (i = 0; i < a.length; i++) { var o = d ? d[i] : null; m.v.push(a[i][0] + (o ? o[0] * niveis[l][1] : 0), niveis[l][0], a[i][1] + (o ? o[1] * niveis[l][1] : 0)); }
+ids[k].push(i0);
+}
+}
+[0, niveis.length - 1].forEach(function (nl) {
+var pts = [], id = [], listas = [];
+for (k = 0; k < aneis.length; k++) { var L = []; for (i = 0; i < aneis[k].length; i++) { var q = (ids[k][nl] + i) * 3; L.push(pts.length); pts.push([m.v[q], m.v[q + 2]]); id.push(ids[k][nl] + i); } listas.push(L); }
+H.triangular(pts, listas[0], listas.slice(1)).forEach(function (t) { if (nl) m.f.push(id[t[0]], id[t[1]], id[t[2]]); else m.f.push(id[t[0]], id[t[2]], id[t[1]]); });
+});
+for (k = 0; k < aneis.length; k++) for (l = 0; l + 1 < niveis.length; l++) for (i = 0; i < aneis[k].length; i++) {
+j = (i + 1) % aneis[k].length;
+var ti = ids[k][l] + i, tj = ids[k][l] + j, bi = ids[k][l + 1] + i, bj = ids[k][l + 1] + j;
+if (!k) m.f.push(ti, tj, bj, ti, bj, bi); else m.f.push(ti, bj, tj, ti, bi, bj);
+}
+}
+function caixaViva(m, x0, x1, y0, y1, z0, z1) {
+if (x1 - x0 < 0.002 || y1 - y0 < 0.002 || z1 - z0 < 0.002) return;
+var i = m.v.length / 3;
+m.v.push(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1);
+[0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0].forEach(function (n) { m.f.push(i + n); });
+}
+function circuloPlanta(x, z, r, n) { var o = [], i; for (i = 0; i < n; i++) { var t = TAU * i / n; o.push([x + Math.cos(t) * r, z + Math.sin(t) * r]); } return o; }
+function bancadaDePedra(partes, P, o, q) {
+var E = cl(num(P.pdE, 0.02), 0.01, 0.06), F = Math.max(0, num(P.pdF, 0)), S = Math.max(0, num(P.pdS, 0)), perto = q.N > 20, r = P.pdB > 0.5 && perto ? Math.min(0.004, E * 0.4) : 0;
+var nome = String(P.pedraOutra || "").replace(/^\s+|\s+$/g, "") || String(P.pedra || "Branco Dallas"), z0 = -Math.max(num(P.Dp, 0), P.P / 2 + 0.02), z1 = z0 + cl(num(P.pdP, 0.55), 0.25, 1.2), hw = 0, frente = 0, i, zt = o.torneira;
+if (o.corte) o.corte.forEach(function (p) { hw = Math.max(hw, Math.abs(p[0])); frente = Math.max(frente, p[1]); });
+if (o.modo === "b") z1 = Math.max(z1, frente + 0.05);
+else if (o.modo === "m") { z1 = Math.max(o.semi.zn + 0.03, Math.min(z1, o.semi.zf)); hw = o.semi.xm; }
+else { z1 = Math.max(z1, P.P / 2 + 0.02); hw = Math.max(hw, num(P.W, P.L) / 2 - 0.01); }
+var comp = cl(num(P.pdC, 1.2), 0.3, 6), esq = num(P.pdX, 0) > 0 ? P.pdX : comp / 2, x0 = -esq, x1 = x0 + comp;
+x0 = Math.min(x0, -(hw + 0.03)); x1 = Math.max(x1, hw + 0.03);
+var cont = [[x0, z0], [x1, z0], [x1, z1]], frontal = [false, false, true];
+if (o.modo === "m") { cont.push([o.semi.xm, z1], [o.semi.xm, o.semi.zn], [-o.semi.xm, o.semi.zn], [-o.semi.xm, z1]); frontal.push(true, false, false, true); }
+cont.push([x0, z1]); frontal.push(true);
+var aneis = [cont], desvio = [frontal.map(function (f) { return f ? [0, -1] : null; })], nc = Math.max(12, q.n);
+if (o.modo === "s" || o.modo === "b") { aneis.push(o.corte); desvio.push(o.modo === "b" ? normaisPlanta(o.corte) : null); }
+else if (o.modo === "a") { aneis.push(circuloPlanta(o.valvula[0], o.valvula[1], 0.0225, nc)); desvio.push(null); }
+if (zt != null) {
+zt = Math.max(zt, z0 + (F > 0 ? E : 0) + 0.022);
+var fundo = 1e9; if (o.corte) o.corte.forEach(function (p) { if (Math.abs(p[0]) < 0.03) fundo = Math.min(fundo, p[1]); });
+if (o.modo === "m") fundo = o.semi.zn;
+if (zt + 0.0175 < fundo - 0.004 && !(o.modo === "a" && Math.abs(zt - o.valvula[1]) < 0.045)) { aneis.push(circuloPlanta(0, zt, 0.0175, nc)); desvio.push(null); }
+}
+var pd = parte("pedra", "Bancada de pedra", nome, true);
+lajeFurada(pd.m, aneis, desvio, E, r);
+if (S > E + 0.005) {
+if (o.modo === "m") { caixaViva(pd.m, x0, -o.semi.xm, -S, -E, z1 - E, z1); caixaViva(pd.m, o.semi.xm, x1, -S, -E, z1 - E, z1); }
+else caixaViva(pd.m, x0, x1, -S, -E, z1 - E, z1);
+}
+if (F > 0.005) caixaViva(pd.m, x0, x1, 0, F, z0, z0 + E);
+for (i = 0; i < pd.m.v.length; i++) pd.m.v[i] = Math.round(pd.m.v[i] * 1e6) / 1e6;
+registrarPedra(nome);
+var desce = o.modo === "b" ? o.topo + E : 0;
+if (desce) partes.forEach(function (p) { var v = p.m.v, k; for (k = 1; k < v.length; k += 3) v[k] -= desce; });
+vincarParte(pd, 15); pd.semSombra = true; pd.foto = false;
+partes.push(pd);
+return { desce: desce, zt: zt };
+}
 function geoCuba(P, q) {
 var ficha = P.des > 0 && LFM() ? LFM().cuba(P.des) : null;
 if (ficha) return geoCubaFicha(ficha, P, q);
@@ -26459,8 +26556,21 @@ if (!(P.metais > 0.5)) furosLouca(partes, [[0, yF + 0.0005, zv, 0.022]].concat(d
 if (!dy) ladrao(partes, lo, mistura(reduz(Iv, 0.98), Iv, 0, -0.01), mistura(reduz(Iv, 0.9), Iv, 0, -(Hc - 0.02) * 0.5), 0.45, q);
 }
 partes.push(lo);
+var pd = null, tz = null;
+if (P.pd > 0.5 && PF()) {
+var rec = NA_PEDRA[parseInt(P.cod, 10)], modo = rec ? "b" : (mod === 1 ? "s" : (mod === 2 ? "m" : "a")), corte = null;
+if (modo === "s") corte = plantaDe(R(0, W / 2 - 0.026, Pp - 0.026, 0.026));
+else if (modo === "b") {
+var bw = rec.rec[0] / 2000, bp = rec.rec[1] / 1000;
+corte = plantaDe(sec(0, bw, Pp / 2 + bp / 2, Pp / 2 - bp / 2, { zW: zB, pF: P.ret > 0.5 ? 9 : 2.15, pB: P.ret > 0.5 ? 9 : 2.15 }, N));
+}
+pd = bancadaDePedra(partes, P, { modo: modo, corte: corte, semi: modo === "m" ? { xm: W * 0.45, zn: -Pp / 2 + 0.02, zf: Pp * 0.2 } : null, valvula: [0, zv], topo: yTopo,
+torneira: mod === 1 && !(P.parede > 0.5) ? (num(P.Dp, 0) > Pp / 2 ? Math.max(zB - 0.05, -num(P.Dp, 0) + 0.03) : zB - 0.05) : null }, q);
+tz = pd.zt; yF -= pd.desce; yb -= pd.desce;
+}
 if (P.metais > 0.5) {
 var zT = mod === 1 ? (num(P.Dp, 0) > Pp / 2 ? Math.max(zB - 0.05, -num(P.Dp, 0) + 0.03) : zB - 0.05) : zB + Math.min(0.08, Pp * 0.2), yT = mod === 1 ? 0 : yTopo, alt = mod === 1 ? 0.18 : Math.max(0.16, Hc * 1.2);
+if (tz != null) zT = tz;
 metaisCuba(partes, P, { zB: zB, zT: zT, yT: yT, alt: alt, zv: zv, yF: yF, yb: yb }, q);
 }
 return partes;
@@ -26530,11 +26640,26 @@ partes.push(lo);
 if (D.C - yc > 5) torno(lo.m, [[(D.bc || [32])[0] * 0.001, -0.006], [(D.bc || [32])[0] * 0.001, 0], [(D.bc || [0, 30])[1] * 0.001, (D.C - yc) * sy]], q.n, { c: [0, y(yc), zu], eixo: [0, -1, 0] });
 if (D.ld && den.length > 1) ladraoFicha(partes, lo, den[num(D.la, 1)], den[num(D.la, 1) + 1] || den[1], D.ld === 2, q);
 if (gira) partes.forEach(function (p) { var v = p.m.v, t; for (k = 0; k < v.length; k += 3) { t = v[k]; v[k] = v[k + 2]; v[k + 2] = -t; } });
-var xv = gira ? zu : 0, zv = gira ? 0 : zu, yF = y(yi), yT = y(D.dk ? dp : 0), zT = D.tn ? zd(D.tn[0]) : 0;
+var xv = gira ? zu : 0, zv = gira ? 0 : zu, yF = y(yi), yT = y(D.dk ? dp : 0), zT = D.tn ? zd(D.tn[0]) : 0, pd = null, yb = y(D.C);
+var noTampo = -P.P / 2, zPedra = !D.tn && !(P.parede > 0.5) ? (num(P.Dp, 0) > P.P / 2 ? Math.max(noTampo - 0.05, -num(P.Dp, 0) + 0.03) : noTampo - 0.05) : null;
+if (P.pd > 0.5 && PF()) {
+var rec = NA_PEDRA[D0.cod], modo = rec ? "b" : (D.sc ? "m" : (D.tp < D.C ? "s" : "a")), corte = null, semi = null;
+if (modo === "s") corte = plantaDe(anel(D.tp + 0.004 / sy, -0.004));
+else if (modo === "b") {
+var bc = plantaDe(plano(D.i, 0, 0)), ax = 1e9, bx = -1e9, az = 1e9, bz = -1e9;
+bc.forEach(function (p) { ax = Math.min(ax, p[0]); bx = Math.max(bx, p[0]); az = Math.min(az, p[1]); bz = Math.max(bz, p[1]); });
+var kx = rec.rec[0] * sx / (bx - ax), kz = rec.rec[1] * sr / (bz - az);
+corte = bc.map(function (p) { return [(p[0] - (ax + bx) / 2) * kx + (ax + bx) / 2, (p[1] - (az + bz) / 2) * kz + (az + bz) / 2]; });
+} else if (modo === "m") semi = { xm: D.sc[0][1][1][1] * sx + 0.004, zn: zd(D.sc[0][1][0][0]) - 0.004, zf: zd(D.sc[0][1][2][0]) };
+if (gira && corte) corte = PF().chapa.virado(corte.map(function (p) { return [p[1], -p[0]]; }));
+pd = bancadaDePedra(partes, P, { modo: modo, corte: corte, semi: semi, valvula: [xv, zv], topo: y(0), torneira: zPedra }, q);
+yF -= pd.desce; yb -= pd.desce;
+}
 if (!(P.metais > 0.5)) { if (!D.rp) furosLouca(partes, [[xv, yF + 0.0005, zv, 0.0215]].concat(D.tn && !D.fo ? [[0, yT + 0.0006, zT, 0.0175]] : []), q, SOMBRA); }
 else {
 var zB = -P.P / 2, tampo = !D.tn, zt = tampo ? (num(P.Dp, 0) > P.P / 2 ? Math.max(zB - 0.05, -num(P.Dp, 0) + 0.03) : zB - 0.05) : zT;
-metaisCuba(partes, P, { zB: zB, zT: zt, yT: tampo ? 0 : yT, alt: tampo ? Math.max(0.18, y(0) + 0.13) : 0.16, zv: zv, xv: xv, yF: yF, yb: y(D.C), oculta: !!D.rp }, q);
+if (tampo && pd && pd.zt != null) zt = pd.zt;
+metaisCuba(partes, P, { zB: zB, zT: zt, yT: tampo ? 0 : yT, alt: tampo ? Math.max(0.18, y(0) - (pd ? pd.desce : 0) + 0.13) : 0.16, zv: zv, xv: xv, yF: yF, yb: yb, oculta: !!D.rp }, q);
 }
 if (PF()) partes.forEach(function (p) { if (p.id === "louca") vincarParte(p, 40); else p.semSombra = true; });
 return partes;
@@ -26561,7 +26686,73 @@ sifaoCopo(mt.m, [xv, yE + 0.06, zc], [0, yE, zS], qSob, !naParede);
 } else tubo(mt.m, [[xv, yb - 0.03, zv], [xv, yE, zv], [0, yE, zS]], 0.0155, q.n, { rc: 0.02, arco: q.arco });
 partes.push(mt);
 }
+function interp(t, h) {
+if (h <= t[0][0]) return t[0][1];
+for (var i = 1; i < t.length; i++) if (h <= t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (h - t[i - 1][0]) / (t[i][0] - t[i - 1][0]);
+return t[t.length - 1][1];
+}
+function geoTanqueFicha(D, P, q) {
+var W = P.W, A = P.P, H = P.H, sx = W * 1000 / D.B, sz = A * 1000 / D.A,
+C = D.C / 1000, aba = D.aba / 1000, zW = -A / 2, N = q.N, partes = [], lo = parte("louca", "Tanque", LOUCA);
+var y0 = H - C, hx = W / 2, IN = D.in, perto = q.N > 20;
+function S(y, hw, dF, dB, pF, pB, afB) { return sec(y, hw, dF, dB, { zW: zW, pF: pF, pB: pB, afB: afB || 0 }, N); }
+var hs = {}, an = [];
+D.fr.concat(D.lado).forEach(function (p) { if (p[0] >= D.aba && p[0] <= D.C) hs[p[0]] = 1; });
+hs[D.aba] = 1; hs[D.C] = 1; hs[D.C - 12] = 1;
+Object.keys(hs).map(Number).sort(function (a, b) { return b - a; }).forEach(function (h) {
+var enc = h === D.C ? 10 : 0;
+an.push(S(H - h / 1000, interp(D.lado, h) * sx / 1000 - enc / 1000, interp(D.fr, h) * sz / 1000 - enc / 1000, 0.004, 4.5, 9));
+});
+an[0] = Q(an[0], true);
+var rim = interp(D.fr, 0) * sz / 1000;
+an.push(Q(S(H - aba + 0.003, hx - 0.004, rim - 0.004, 0.001, 5, 12), true), S(H - aba + 0.008, hx, rim, 0, 5, 12), S(H - 0.008, hx, rim + 0.001, 0, 5, 12), S(H - 0.002, hx - 0.003, rim - 0.003, 0.002, 5, 12), Q(S(H, hx - 0.009, rim - 0.009, 0.006, 5, 12), true));
+var hf = IN.hf * sx / 1000, hb = IN.hb * sx / 1000, afB = 1 - hb / hf, db = IN.db * sz / 1000, df = IN.df * sz / 1000, pB = IN.rb ? 2.6 : 5, fundo = D.C - 45;
+function dentro(h) { return Math.min(IN.df, interp(D.fr, h) - 20); }
+var hr = {}; [0, 8, 25, 50, 90, 150, 210, 260].concat(D.fr.map(function (p) { return p[0]; })).forEach(function (h) { if (h < fundo - 25) hr[h] = 1; });
+var alturas = Object.keys(hr).map(Number).sort(function (a, b) { return a - b; }).concat([fundo - 14, fundo]);
+var rampa = alturas.map(function (h) { return [h, h ? dentro(h) - (h >= fundo ? 25 : 0) : IN.df + 4]; });
+rampa.forEach(function (r, i) {
+var h = r[0], ult = i === rampa.length - 1, meia = Math.min(IN.hf, interp(D.lado, h) - 20) * sx / 1000 - (ult ? 0.014 : 0);
+an.push(S(H - h / 1000, meia + (i ? 0 : 0.005), r[1] * sz / 1000, db + (ult ? 0.012 : (i ? 0 : -0.005)), 5, pB, afB));
+});
+loft(lo.m, an);
+partes.push(lo);
+var es = parte("esfregador", "Esfregador", LOUCA), nf = perto ? D.es[2] : Math.ceil(D.es[2] / 2), i, j;
+function altura(d) {
+var k = 1; while (k < rampa.length - 2 && rampa[k][1] > d) k++;
+var p = rampa[k - 1], s = rampa[k];
+return p[0] + (s[0] - p[0]) * Math.max(0, Math.min(1, (p[1] - d) / (p[1] - s[1] || 1)));
+}
+var d0 = D.es[0], d1 = Math.min(D.es[1], rampa[0][1] - 8);
+for (i = 0; i < nf; i++) {
+var d = d0 + (d1 - d0) * i / Math.max(1, nf - 1), h = altura(d), larg = Math.min(IN.hf, interp(D.lado, h) - 20) * sx / 1000 * 0.72, zz = zW + (d - 1) * sz / 1000;
+tubo(es.m, [[-larg, H - h / 1000, zz - 0.008], [-larg * 0.55, H - h / 1000, zz], [larg * 0.55, H - h / 1000, zz], [larg, H - h / 1000, zz - 0.008]], 0.0042, perto ? 8 : 5, { rc: 0 });
+}
+partes.push(es);
+caixaR(lo.m, { x0: -hx + 0.006, x1: hx - 0.006, y0: y0, y1: H - aba + 0.004, z0: zW, z1: zW + 0.024, r: 0.006, rad: 0.008 }, q);
+var fx = parte("furos-fixacao", "Furos de fixação", ESCURO), xf = hx - 0.028;
+[-1, 1].forEach(function (s) { torno(fx.m, [[0.007, 0], [0.006, 0.001]], perto ? 16 : 8, { c: [s * xf, y0 + 0.045, zW + 0.0242], eixo: [0, 0, 1] }); });
+partes.push(fx);
+var zr = zW + D.ralo * sz / 1000, yf = H - fundo / 1000, fur = D.furos, xT = fur ? fur[1] * sx / 1000 : 0, zT = fur ? zW + fur[0] / 1000 : 0;
+if (D.col) {
+var col = parte("coluna", "Coluna", LOUCA), cf = D.col.fr, cw = D.col.hw, tr = D.col.tras * sz / 1000;
+function CL(y, t) { return S(y, (cw[1] + (cw[0] - cw[1]) * t) * sx / 1000, (cf[1] + (cf[0] - cf[1]) * t) * sz / 1000, tr, 3, 8); }
+loft(col.m, [Q(CL(0, 0), true), CL(0.012, 0.012 / y0), CL(y0 * 0.5, 0.5), CL(y0 + 0.004, 1)]);
+partes.push(col);
+}
+if (P.metais > 0.5) {
+var mt = parte("metais", fur ? "Torneira e válvula" : "Válvula", CROMO, true);
+if (fur) torneiraMesa(mt.m, [-xT, H, zT], 0.1, 0.14, q, true);
+if (fur) furosLouca(partes, [[xT, H - 0.0004, zT, 0.0175]], q);
+valvulaEscoamento(mt.m, [0, yf + 0.002, zr], 0.022, y0 - 0.03, q);
+tubo(mt.m, [[0, y0 - 0.03, zr], [0, 0.06, zr], [0, 0.025, zW + 0.03], [0, 0.025, zW]], 0.02, q.n, { rc: 0.04, arco: q.arco });
+partes.push(mt);
+} else if (fur) furosLouca(partes, [[-xT, H - 0.0004, zT, 0.0175], [xT, H - 0.0004, zT, 0.0175]], q);
+return partes;
+}
 function geoTanque(P, q) {
+var ficha = P.des > 0 && LFM() ? LFM().tanque(P.des) : null;
+if (ficha) return geoTanqueFicha(ficha, P, q);
 var W = P.W, A = P.P, H = P.H, zW = -A / 2, partes = [], lo = parte("louca", "Tanque", LOUCA), N = q.N, kk = q.k + 1;
 var C = Math.min(0.34, H * 0.4), y0 = H - C;
 function RR(y, hw, dF, dB, r) { return anelRR(y, 0, zW + (dF + dB) / 2, hw, (dF - dB) / 2, r, kk); }
@@ -26600,8 +26791,84 @@ partes.push(mt);
 }
 return partes;
 }
+var MIC = {
+borda: [[232, 321], [245, 248], [252, 219], [270, 191], [304, 163], [372, 136], [446, 116], [508, 100], [559, 89]],
+arco: [[0, 322], [60, 312], [110, 282], [145, 245], [170, 198], [173, 190]]
+};
+function geoMictorioFicha(P, q) {
+var sx = P.W / 0.345, sy = P.H / 0.565, sz = P.P / 0.315, zW = -P.P / 2, partes = [], lo = parte("louca", "Mictório", LOUCA);
+var M = Math.max(8, Math.round(q.N * 1.35)), perto = q.N > 20;
+function X(x) { return x * sx / 1000; } function Y(y) { return y * sy / 1000; } function Z(d) { return zW + d * sz / 1000; }
+function macio(p) {
+var n = p.length, out = [], i, k;
+function V(i) { return i < 0 ? [-p[-i][0], p[-i][1]] : i >= n ? [-p[2 * n - 2 - i][0], p[2 * n - 2 - i][1]] : p[i]; }
+for (i = 0; i < n - 1; i++) for (k = 0; k < 4; k++) {
+var t = k / 4, a = V(i - 1), b = p[i], e = p[i + 1], g = V(i + 2), v = [0, 1].map(function (j) { return 0.5 * (2 * b[j] + (e[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * e[j] - g[j]) * t * t + (3 * b[j] - a[j] - 3 * e[j] + g[j]) * t * t * t); });
+out.push([Math.max(0, v[0]), v[1]]);
+}
+out.push(p[n - 1]);
+return out;
+}
+function anel(cotas, d) {
+var c = [0], i, j, pts = [], L, s, meia = macio(cotas);
+for (i = 1; i < meia.length; i++) c.push(c[i - 1] + Math.hypot(meia[i][0] - meia[i - 1][0], meia[i][1] - meia[i - 1][1]));
+L = c[c.length - 1];
+for (i = 0; i <= M; i++) {
+s = L * i / M; j = 1; while (j < meia.length - 1 && c[j] < s) j++;
+var u = (s - c[j - 1]) / (c[j] - c[j - 1] || 1);
+pts.push([meia[j - 1][0] + (meia[j][0] - meia[j - 1][0]) * u, meia[j - 1][1] + (meia[j][1] - meia[j - 1][1]) * u]);
+}
+var volta = [];
+for (i = 0; i <= M; i++) volta.push([-pts[i][0], pts[i][1]]);
+for (i = M - 1; i > 0; i--) volta.push(pts[i]);
+return volta.map(function (p) { return [X(p[0]), Y(p[1]), Z(typeof d === "function" ? d(Math.abs(p[0]), p[1]) : interp(d, p[1]))]; });
+}
+function atras(t, recuo) { return function (x, y) { return Math.min(interp(t, y), interp(MIC.borda, y) - recuo, interp(MIC.arco, x) - recuo); }; }
+function borda(recuo) { return function (x, y) { return Math.min(interp(MIC.borda, y), interp(MIC.arco, x)) - recuo; }; }
+function fundo(min, recuo) { return function (x, y) { return Math.max(interp(min, y), Math.min(interp(MIC.borda, y), interp(MIC.arco, x)) - recuo); }; }
+var labio = [[0, 557], [80, 556], [90, 540], [107, 507], [128, 449], [151, 392], [167, 334], [171, 293], [165, 262], [148, 247], [112, 237], [60, 232], [0, 230]];
+loft(lo.m, [
+Q(anel([[0, 540], [70, 538], [95, 500], [115, 440], [135, 385], [150, 330], [152, 290], [140, 225], [112, 170], [60, 147], [0, 143]], [[143, 82], [200, 66], [260, 58], [350, 52], [450, 58], [540, 58]]), true),
+anel([[0, 553], [82, 552], [104, 507], [124, 449], [147, 392], [163, 334], [166, 293], [158, 245], [130, 185], [78, 150], [0, 144]], atras([[144, 160], [185, 108], [260, 75], [350, 66], [450, 72], [553, 70]], 40)),
+anel([[0, 559], [83, 558], [95, 540], [107, 507], [128, 449], [151, 392], [167, 334], [171, 293], [163, 253], [144, 218], [101, 172], [60, 155], [0, 149]], atras([[149, 228], [183, 205], [200, 165], [260, 145], [350, 110], [450, 92], [559, 76]], 24)),
+anel([[0, 558], [83, 557], [96, 538], [108, 507], [129, 449], [152, 392], [168, 334], [172, 293], [167, 262], [152, 232], [118, 205], [65, 188], [0, 183]], atras([[183, 276], [232, 290], [262, 200], [300, 150], [450, 106], [559, 80]], 12)),
+anel(labio, borda(7)),
+anel([[0, 536], [74, 533], [96, 495], [116, 440], [137, 385], [152, 332], [155, 295], [148, 270], [130, 256], [100, 248], [55, 243], [0, 241]], borda(0)),
+anel([[0, 504], [66, 504], [78, 495], [100, 430], [121, 362], [136, 310], [134, 285], [118, 266], [90, 256], [50, 251], [0, 250]], borda(10)),
+anel([[0, 488], [55, 486], [80, 430], [102, 370], [118, 320], [114, 282], [95, 262], [60, 252], [0, 250]], fundo([[250, 150], [300, 100], [488, 72]], 55)),
+anel([[0, 455], [42, 450], [66, 400], [85, 340], [86, 292], [72, 265], [42, 253], [0, 250]], [[250, 150], [262, 120], [300, 90], [455, 70]]),
+anel([[0, 420], [30, 415], [45, 380], [55, 330], [50, 292], [34, 272], [0, 262]], [[262, 112], [300, 82], [420, 70]])
+]);
+caixaR(lo.m, { x0: X(-76), x1: X(76), y0: Y(524), y1: Y(558), z0: zW, z1: Z(80), r: 0.014, rad: 0.012 }, q);
+torno(lo.m, [[0.02, 0], [0.019, Y(6)], [0.013, Y(6)]], perto ? 16 : 8, { c: [0, Y(559), Z(46)] });
+var o = { zW: zW, pF: 2.4, pB: 8 };
+var sif = [[0, 30, 134, 39], [8, 39, 157, 39], [32, 48, 178, 39], [75, 69, 189, 39], [117, 89, 198, 39], [143, 101, 207, 39], [144, 101, 207, 66], [160, 104, 208, 66], [172, 104, 204, 68], [188, 94, 150, 72]];
+loft(lo.m, sif.map(function (a, i) { var r = sec(Y(a[0]), X(a[1]), a[2] * sz / 1000, a[3] * sz / 1000, o, q.N); return i ? r : Q(r, true); }));
+partes.push(lo);
+var fm = parte("furos-louca", "Furos de escoamento", ESCURO);
+[-17, 0, 17].forEach(function (x) { torno(fm.m, [[0.0042, 0], [0.0036, 0.0012]], perto ? 10 : 6, { c: [X(x), Y(250.6), Z(182)] }); });
+if (perto) [-50, -31, -10, 10, 31, 50].forEach(function (x) { torno(fm.m, [[0.0032, 0], [0.0026, 0.001]], 8, { c: [X(x), Y(493), Z(interp(MIC.borda, 493) - 24)], eixo: [0, 0, 1] }); });
+partes.push(fm);
+return partes;
+}
+function mictorioMetais(partes, P, q) {
+var H = P.H, zW = -P.P / 2;
+if (P.metais > 0.5) {
+var mt = parte("metais", "Válvula de mictório e saída", CROMO, true);
+var Ya = P.Ya > 0 ? P.Ya : H, Ye = P.Ye > 0 ? P.Ye : 0.02;
+canopla(mt.m, [0, Ya, zW], [0, 0, 1], 0.025, 0.008, q.n);
+tubo(mt.m, [[0, Ya, zW], [0, Ya, zW + 0.06], [0, Ya - 0.05, zW + 0.06]], 0.009, q.n, { rc: 0.02, arco: q.arco });
+torno(mt.m, [[0.02, 0], [0.02, 0.06], [0.016, 0.07], [0, 0.072]], q.n, { c: [0, Ya + 0.005, zW + 0.06] });
+if (Ya - 0.05 > H) torno(mt.m, [[0.013, 0], [0.009, 0.006], [0.009, Ya - 0.05 - H + 0.012]], q.n, { c: [0, H - 0.012, zW + 0.06] });
+torno(mt.m, [[0.011, 0], [0.016, 0.004], [0, 0.008]], q.n, { c: [0, Ya + 0.077, zW + 0.06], eixo: [0, 1, 0] });
+tubo(mt.m, [[0, Ye + 0.02, zW + 0.05], [0, Ye, zW + 0.03], [0, Ye, zW]], 0.02, q.n, { rc: 0.015, arco: q.arco });
+partes.push(mt);
+}
+return partes;
+}
 function geoMictorio(P, q) {
 var W = P.W, A = P.P, H = P.H, zW = -A / 2, N = q.N, partes = [], lo = parte("louca", "Mictório", LOUCA);
+if (P.des === 8280) return mictorioMetais(geoMictorioFicha(P, q), P, q);
 function E(d, cy, ax, up, dn, afT, afB, incl) {
 var a = anelSup(0, { cx: 0, cz: cy, ax: ax, azF: up, azB: dn, p: 2.2, pB: 2.4, af: afT, afB: afB }, N), mx = 0;
 a.forEach(function (p) { mx = Math.max(mx, Math.abs(p[0])); }); if (mx > 1e-9) a.forEach(function (p) { p[0] *= ax / mx; });
@@ -26624,20 +26891,123 @@ partes.push(fm);
 var o = { zW: zW, pF: 2.1, pB: 8 };
 loft(lo.m, [Q(sec(0, W * 0.11, A * 0.59, 0.005, o, N), true), sec(0.004, W * 0.115, A * 0.595, 0.005, o, N), sec(0.15 * H, W * 0.22, A * 0.6, 0.005, o, N), sec(0.32 * H, W * 0.34, A * 0.66, 0.005, o, N), sec(0.42 * H, W * 0.36, A * 0.6, 0.005, o, N)]);
 partes.push(lo);
+return mictorioMetais(partes, P, q);
+}
+var PIAS = {
+93041: { tipo: "apoio", fl: [1200, 525, 8], bocas: [[0, 15, 400, 340, 80]], dr: [[0, -40]], h: 130, rv: 45, pag: 2 },
+94024: { tipo: "baixo", fl: [590, 370, 95], bocas: [[0, 0, 560, 340, 80]], dr: [[0, -58]], h: 170, rv: 57, nicho: [550, 330, 75], pag: 2 },
+94007: { tipo: "baixo", fl: [540, 440, 0], chanfro: 30, bocas: [[0, 0, 500, 400, 12]], dr: [[0, -80]], h: 205, rv: 57, nicho: [500, 400, 12], pag: 2 },
+93806: { tipo: "cima", fl: [685, 485, 22], bocas: [[0, 6, 600, 397, 70]], recorte: [53, 48, 111], torneiras: [[-35, -184], [35, -184]], dr: [[0, 25]], h: 203, rv: 57, nicho: [660, 460, 30], pag: 2 },
+94032: { tipo: "baixo", fl: [780, 398, 130], bocas: [[-190, 0, 340, 340, 100], [190, 0, 340, 340, 100]], dr: [[-142, 0], [142, 0]], h: 145, rv: 57, nicho: [751, 369, 125], pag: 2 }
+};
+function anelPia(y, cx, cz, hx, hz, r, k, ms, rec) {
+r = cl(r, 0.0004, Math.min(hx, hz));
+var o = [], cs = [[1, 1], [-1, 1], [-1, -1], [1, -1]], c, i, a, x, z, t, m = rec ? ms * 3 : ms;
+for (c = 0; c < 4; c++) {
+var a0 = c * Math.PI / 2, ccx = cs[c][0] * (hx - r), ccz = cs[c][1] * (hz - r);
+for (i = 0; i <= k; i++) { a = a0 + (Math.PI / 2) * i / k; o.push([cx + ccx + r * Math.cos(a), y, cz + ccz + r * Math.sin(a)]); }
+var p = o[o.length - 1], d = cs[(c + 1) % 4], a1 = (c + 1) * Math.PI / 2, qx = cx + d[0] * (hx - r) + r * Math.cos(a1), qz = cz + d[1] * (hz - r) + r * Math.sin(a1), nm = c === 2 ? m : ms;
+for (i = 1; i <= nm; i++) {
+t = i / (nm + 1); x = p[0] + (qx - p[0]) * t; z = p[2] + (qz - p[2]) * t;
+if (rec && c === 2) { a = Math.abs(x - cx); z += rec[0] * (a <= rec[1] ? 1 : (a >= rec[2] ? 0 : (rec[2] - a) / (rec[2] - rec[1]))); }
+o.push([x, y, z]);
+}
+}
+return o;
+}
+function cubaInox(m, b, y0, H, dr, rd, rec, e, q, dupla) {
+var k = q.N > 20 ? (dupla ? 4 : 6) : 2, ms = q.N > 20 ? (dupla ? 3 : 5) : 2,
+cx = b[0], cz = b[1], hx = b[2] / 2, hz = b[3] / 2, r = b[4], fr = Math.min(0.03, H * 0.2, r);
+function A(y, rec2) { return anelPia(y, cx, cz, hx - rec2, hz - rec2, Math.max(r - rec2, Math.min(r, 0.012)), k, ms, rec); }
+function C(y) { return A(y, 0.009 + fr).map(function (p) { var x = p[0] - dr[0], z = p[2] - dr[1], L = Math.sqrt(x * x + z * z) || 1; return [dr[0] + x * rd / L, y, dr[1] + z * rd / L]; }); }
+var yb = y0 - H;
+function M(y) { var a = A(y, 0.009 + fr), c = C(y); return a.map(function (p, i) { return [(p[0] + c[i][0]) / 2, y, (p[2] + c[i][2]) / 2]; }); }
+var an = [A(y0, 0), A(y0 - 0.008, 0.004), A(yb + fr, 0.009), A(yb + fr * 0.35, 0.009 + fr * 0.3), A(yb, 0.009 + fr), A(yb, 0.013 + fr), M(yb), C(yb),
+C(yb - e), M(yb - e), A(yb - e, 0.009 + fr - e), A(yb + fr * 0.35 - e, 0.009 + fr * 0.3 - e), A(yb + fr - e, 0.009 - e), A(y0 - 0.008 - e, 0.004 - e), A(y0, -e)];
+loft(m, an, { fechado: true });
+return plantaDe(A(0, -e));
+}
+function cestoPia(partes, mt, c, r, yFim, q) {
+var perto = q.N > 20, f = parte("furos-valvula", "Furos da válvula", ESCURO, true), n = perto ? 24 : 12, i, a;
+torno(mt, [[r * 0.64, -0.007], [r * 0.7, -0.004], [r * 0.76, 0.0015], [r * 0.95, 0.0025], [r, 0], [r * 0.8, -0.008]], n, { c: c, fechado: true });
+torno(mt, [[r * 0.66, -0.006], [0.012, -0.0055], [0.01, 0.0015], [0, 0.0035]], n, { c: c });
+if (perto) for (i = 0; i < 12; i++) { a = i * Math.PI / 6; torno(f.m, [[r * 0.11, 0], [r * 0.1, 0.0008]], 8, { c: [c[0] + r * 0.45 * Math.cos(a), c[1] - 0.0054, c[2] + r * 0.45 * Math.sin(a)] }); }
+else torno(f.m, [[r * 0.55, 0], [r * 0.5, 0.0008]], 8, { c: [c[0], c[1] - 0.005, c[2]] });
+if (yFim < c[1] - 0.012) torno(mt, [[0.022, 0], [0.022, c[1] - 0.006 - yFim]], n, { c: [c[0], c[1] - 0.006, c[2]], eixo: [0, -1, 0] });
+partes.push(f);
+}
+function frisoPia(m, y, cx, cz, hx, hz, r, raio, q) {
+var a = anelRR(y, cx, cz, hx, hz, r, q.N > 20 ? 5 : 2); a.push(a[0].slice());
+tubo(m, a, raio, q.N > 20 ? 6 : 4, { rc: 0 });
+}
+function contornoPia(f, k) {
+var hx = f.fl[0] / 2000, hz = f.fl[1] / 2000, c = (f.chanfro || 0) / 1000;
+if (c) return PF().chapa.virado([[hx - c, -hz], [hx, -hz + c], [hx, hz - c], [hx - c, hz], [-hx + c, hz], [-hx, hz - c], [-hx, -hz + c], [-hx + c, -hz]]);
+return plantaDe(anelRR(0, 0, 0, hx, hz, f.fl[2] / 1000, k));
+}
+function geoPiaInox(f, P, q) {
+var partes = [], ix = parte("bancada", "Cuba de inox", INOX), e = 0.0012, perto = q.N > 20, H = f.h / 1000, hx = f.fl[0] / 2000, hz = f.fl[1] / 2000;
+var k = perto ? 7 : 2, cima = f.tipo === "cima", y0 = cima ? 0.0025 : 0, rec = f.recorte ? [f.recorte[0] / 1000, f.recorte[1] / 1000, f.recorte[2] / 1000] : null, desce = 0;
+var bocas = f.bocas.map(function (b) { return [b[0] / 1000, b[1] / 1000, b[2] / 1000, b[3] / 1000, b[4] / 1000]; });
+var dr = f.dr.map(function (d) { return [d[0] / 1000, d[1] / 1000]; }), rv = f.rv / 1000;
+var furos = bocas.map(function (b, i) { return cubaInox(ix.m, b, y0, H, dr[i], rv * 0.9, rec, e, q, bocas.length > 1); });
+var ext = contornoPia(f, k + 2);
+function laje(m, aneis, y, esp, boleada) {
+var t = Malha(), i, i0 = m.v.length / 3;
+lajeFurada(t, aneis, aneis.map(function (a, n) { return boleada && !n ? normaisPlanta(a) : null; }), esp, boleada && perto ? esp * 0.7 : 0);
+for (i = 0; i < t.v.length; i += 3) m.v.push(t.v[i], t.v[i + 1] + y, t.v[i + 2]);
+for (i = 0; i < t.f.length; i++) m.f.push(t.f[i] + i0);
+}
+if (f.tipo === "apoio") {
+var reb = plantaDe(anelRR(0, 0, 0, hx - 0.045, hz - 0.045, 0.03, k));
+laje(ix.m, [ext, reb], 0, 0.005, true);
+furos = bocas.map(function (b) { return plantaDe(anelPia(0, b[0], b[1], b[2] / 2 + e, b[3] / 2 + e, b[4] + e, perto ? 7 : 2, perto ? 6 : 2, null)); });
+laje(ix.m, [plantaDe(anelRR(0, 0, 0, hx - 0.043, hz - 0.043, 0.032, k))].concat(furos), -0.004, 0.0012, false);
+caixaViva(ix.m, -hx, hx, -0.035, -0.003, hz - 0.0015, hz);
+caixaViva(ix.m, -hx, -hx + 0.0015, -0.035, -0.003, -hz, hz - 0.0015); caixaViva(ix.m, hx - 0.0015, hx, -0.035, -0.003, -hz, hz - 0.0015);
+caixaViva(ix.m, -hx, hx, -0.001, 0.028, -hz, -hz + 0.004);
+var fr = parte("frisos", "Frisos do escorredor", INOX);
+[-1, 1].forEach(function (s) {
+for (var i = -3; i <= 3; i++) tubo(fr.m, [[s * 0.265, -0.0045, 0.012 + i * 0.043], [s * 0.525, -0.0045, 0.012 + i * 0.048]], 0.0038, perto ? 10 : 6, { rc: 0 });
+frisoPia(fr.m, -0.004, s * 0.395, 0.012, 0.155, 0.178, 0.05, 0.0025, q);
+});
+partes.push(ix, fr);
+} else {
+var aneis = [ext].concat(furos);
+if (f.torneiras) f.torneiras.forEach(function (t) { aneis.push(circuloPlanta(t[0] / 1000, t[1] / 1000, 0.0175, perto ? 16 : 8)); });
+laje(ix.m, aneis, y0, cima ? 0.0025 : 0.0012, cima);
+if (cima) frisoPia(ix.m, y0, 0, 0, hx - 0.012, hz - 0.012, f.fl[2] / 1000 - 0.008, 0.0028, q);
+partes.push(ix);
+if (bocas.length > 1) {
+var fr2 = parte("frisos", "Rebordo estampado", INOX);
+frisoPia(fr2.m, y0, 0, 0, hx - 0.012, hz - 0.012, f.fl[2] / 1000 - 0.012, 0.0024, q);
+[-1, 1].forEach(function (s) {
+var u = [], i, n = perto ? 10 : 4, a;
+for (i = 0; i <= n; i++) { a = Math.PI * i / n; u.push([-0.022 * Math.cos(a), y0, s * (hz - 0.014 - 0.038 * Math.sin(a))]); }
+tubo(fr2.m, u, 0.0024, perto ? 8 : 4, { rc: 0 });
+});
+partes.push(fr2);
+}
+}
+vincarParte(ix, 35);
+if (P.pd > 0.5 && PF() && f.nicho) {
+var corte = plantaDe(anelRR(0, 0, 0, f.nicho[0] / 2000, f.nicho[1] / 2000, f.nicho[2] / 1000, perto ? 9 : 3));
+desce = bancadaDePedra(partes, P, { modo: cima ? "s" : "b", corte: corte, semi: null, valvula: [0, 0], topo: 0, torneira: null }, q).desce;
+}
 if (P.metais > 0.5) {
-var mt = parte("metais", "Válvula de mictório e saída", CROMO, true);
-var Ya = P.Ya > 0 ? P.Ya : H, Ye = P.Ye > 0 ? P.Ye : 0.02;
-canopla(mt.m, [0, Ya, zW], [0, 0, 1], 0.025, 0.008, q.n);
-tubo(mt.m, [[0, Ya, zW], [0, Ya, zW + 0.06], [0, Ya - 0.05, zW + 0.06]], 0.009, q.n, { rc: 0.02, arco: q.arco });
-torno(mt.m, [[0.02, 0], [0.02, 0.06], [0.016, 0.07], [0, 0.072]], q.n, { c: [0, Ya + 0.005, zW + 0.06] });
-if (Ya - 0.05 > H) torno(mt.m, [[0.013, 0], [0.009, 0.006], [0.009, Ya - 0.05 - H + 0.012]], q.n, { c: [0, H - 0.012, zW + 0.06] });
-torno(mt.m, [[0.011, 0], [0.016, 0.004], [0, 0.008]], q.n, { c: [0, Ya + 0.077, zW + 0.06], eixo: [0, 1, 0] });
-tubo(mt.m, [[0, Ye + 0.02, zW + 0.05], [0, Ye, zW + 0.03], [0, Ye, zW]], 0.02, q.n, { rc: 0.015, arco: q.arco });
-partes.push(mt);
+var mt = parte("metais", dr.length > 1 ? "Válvulas" : "Válvula", CROMO, true), sf = parte("sifao", "Sifão sanfonado", BRANCO, true);
+var yv = y0 - H - desce + 0.001, yr = yv - 0.033, zp = -(P.Dp > 0 ? P.Dp : hz), yc = -H - 0.06;
+dr.forEach(function (d) { cestoPia(partes, mt.m, [d[0], yv + 0.0025, d[1]], rv, yr, q); });
+if (dr.length > 1) {
+dr.forEach(function (d) { tubo(sf.m, [[d[0], yr + 0.004, d[1]], [d[0], yr - 0.03, d[1]], [0, yr - 0.03, d[1]]], 0.02, perto ? 10 : 6, { rc: 0.02, arco: perto ? 5 : 2 }); });
+sifaoSanfonado(sf.m, [0, yr - 0.03, dr[0][1]], [0, yc, zp], q);
+} else sifaoSanfonado(sf.m, [dr[0][0], yr, dr[0][1]], [0, yc, zp], q);
+partes.push(mt, sf);
 }
 return partes;
 }
 function geoPia(P, q) {
+var ficha = PIAS[parseInt(P.cod, 10)]; if (ficha && PF()) return geoPiaInox(ficha, P, q);
 var L = P.L, Pp = P.P, Hc = P.Hc, partes = [], ix = parte("bancada", "Bancada e cuba", INOX), k = q.k + 1;
 var wc = Math.min(0.5, L * 0.42) / 2, pc = Math.min(Pp - 0.12, 0.42) / 2, rc = 0.05, ab = 0.035, e = 0.0012;
 function R(y, hx, hz, r) { return anelRR(y, 0, 0, hx, hz, r, k); }
@@ -30772,7 +31142,7 @@ grelha_tg: geoGrelhaTG, porta_grelha_tg: geoPortaGrelhaTG, ralo_tg: geoRaloTG, g
 anti_infiltracao_tg: geoAntiInfiltracaoTG, luva_fix_tg: geoLuvaFixTG, prolongamento_tg: geoProlongamentoTG, adaptador_linear_tg: geoAdaptadorLinearTG, alavanca_registro: geoAlavancaRegistro
 };
 var ORCAMENTO = {
-bacia_caixa: 7000, bacia_valvula: 6800, lavatorio: 7000, cuba: 6100, pia: 7000, tanque: 4000, mictorio: 1800,
+bacia_caixa: 7000, bacia_valvula: 6800, lavatorio: 7000, cuba: 7000, pia: 7000, tanque: 5500 , mictorio: 4000 ,
 chuveiro: 3200, ducha_higienica: 3800, torneira: 2000, misturador: 3200, registro: 7500, valvula_descarga: 5600, caixa_descarga_embutida: 1400,
 caixa_sifonada: 4200, ralo: 2200, ralo_linear: 7500, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000, registro_tubo: 5000, reservatorio: 26500, bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
 hiwall: 1400, condensadora: 4200, cassete: 2150, pisoteto: 1100,
@@ -30803,7 +31173,7 @@ function gerar(nome, P, o) {
 var g = GERADORES[nome];
 if (!g) return { ok: false, erros: ["gerador de forma \"" + nome + "\" não existe"], partes: [] };
 var nv = NIVEIS[Math.max(0, Math.min(NIVEIS.length - 1, (o && o.nivel) || 0))], erros = [];
-Object.keys(P || {}).forEach(function (k) { if (k !== "cod" && (typeof P[k] !== "number" || !isFinite(P[k]))) erros.push("parâmetro " + k + " não é número"); });
+Object.keys(P || {}).forEach(function (k) { if (k !== "cod" && k !== "pedra" && k !== "pedraOutra" && (typeof P[k] !== "number" || !isFinite(P[k]))) erros.push("parâmetro " + k + " não é número"); });
 Object.keys(P || {}).forEach(function (k) { if ((POSITIVAS.indexOf(k) >= 0 || (/_tg$/.test(nome) && POSITIVAS_TG.indexOf(k) >= 0)) && (OPCIONAIS[nome] || []).indexOf(k) < 0 && !(P[k] > 0)) erros.push("cota " + k + " ≤ 0 (" + P[k] + ")"); });
 Object.keys(MINIMOS).forEach(function (k) { if (P && typeof P[k] === "number" && P[k] < MINIMOS[k]) erros.push("cota " + k + " < " + MINIMOS[k] + " (" + P[k] + ")"); });
 if (erros.length) return { ok: false, erros: erros, partes: [] };
@@ -30820,16 +31190,16 @@ out.push(o2);
 });
 if (!erros.length && partes.some(function (p) { return p.foto; })) sombraDeContato((o && o.nivel) || 0, out);
 var ret = { ok: !erros.length, erros: erros, partes: out };
-if (ret.ok && !(o && o.nivel) && COM_TRACADO[nome] && P.des > 0) ret.caixaTracado = caixaDoTracado(g, P, nv);
+if (ret.ok && !(o && o.nivel) && COM_TRACADO[nome] && (P.des > 0 || P.pd > 0.5)) ret.caixaTracado = caixaDoTracado(g, P, nv);
 return ret;
 }
-var COM_TRACADO = { bacia_caixa: 1, bacia_valvula: 1, lavatorio: 1, cuba: 1 };
+var COM_TRACADO = { bacia_caixa: 1, bacia_valvula: 1, lavatorio: 1, cuba: 1, pia: 1, tanque: 1, mictorio: 1 };
 function caixaDoTracado(g, P, nv) {
 var P2 = {}, b = { x0: 1e9, y0: 1e9, z0: 1e9, x1: -1e9, y1: -1e9, z1: -1e9 };
 if (g === geoCuba && !(P.parede > 0.5) && P.Dp > P.P / 2) {
 var em = Math.round(P.modelo) === 1, rE = num(P.Ed, 0) / 2, zE = em ? Math.max(-P.P / 2 - 0.05, -P.Dp + 0.03) : -P.P / 2 + Math.min(0.08, P.P * 0.2);
 b = { x0: Math.min(-rE, P.quente > 0.5 ? -P.Af / 2 : 0), x1: Math.max(rE, P.Af / 2), y0: -P.Ab - rE, y1: em ? 0 : P.Hc * (Math.round(P.modelo) === 2 ? 0.45 : 1), z0: zE - rE, z1: zE + rE };
-} Object.keys(P).forEach(function (k) { P2[k] = P[k]; }); P2.des = 0; P2.colDes = 0;
+} Object.keys(P).forEach(function (k) { P2[k] = P[k]; }); P2.des = 0; P2.colDes = 0; P2.pd = 0;
 try { g(P2, nv).forEach(function (p) { if (!p.m.f.length) return; limpar(p.m); var v = p.m.v, i; for (i = 0; i < v.length; i += 3) { b.x0 = Math.min(b.x0, v[i]); b.x1 = Math.max(b.x1, v[i]); b.y0 = Math.min(b.y0, v[i + 1]); b.y1 = Math.max(b.y1, v[i + 1]); b.z0 = Math.min(b.z0, v[i + 2]); b.z1 = Math.max(b.z1, v[i + 2]); } }); } catch (e) { return null; }
 return b.x1 > b.x0 ? b : null;
 }
@@ -31535,6 +31905,9 @@ if (!F && typeof require === "function") { try { F = require("./hidloucaforma.js
 if (!F) return;
 c = String(t.valores.Codigo || "").split("/"); l = Number(c[0]); k = Number(c[1]);
 if (F.bacia(l) || F.lav(l) || F.cuba(l)) t.valores.Desenho_louca = l;
+if (l === 8280 && Math.abs(t.valores.Largura * 1000 - 345) < 1 && Math.abs(t.valores.Profundidade * 1000 - 315) < 1) t.valores.Desenho_louca = l;
+var T = F.tanque && F.tanque(l);
+if (T && Math.abs(t.valores.Largura * 1000 - T.B) < 1 && Math.abs(t.valores.Profundidade * 1000 - T.A) < 1) t.valores.Desenho_louca = l;
 if (F.cuba(l)) {
 var D = F.cuba(l), fr = 0, v = t.valores; D.r.forEach(function (p) { if (p[0] > fr) fr = p[0]; });
 v.Torneira_recuo = D.tn ? Math.round(D.tn[0] / fr * v.Profundidade * 1e4) / 1e4 : -0.05;
@@ -31547,12 +31920,14 @@ var EQ = { bacia: ["86888", "86931", "86932", "100878", "106771", "95469", "9547
 lavatorio: ["86902", "86903", "86904", "86939", "86940", "86941", "86942", "86943", "106775"],
 assento: ["100849", "100850", "100851"], engate: ["86884", "86885", "86886", "86887"], sifao: ["86881", "86882", "86883"], valvula: ["86877", "86879"],
 misturador: ["86905", "86906", "86915", "100853", "100854", "106778", "106779"],
-cuba: ["86901", "86937", "86938", "106773", "93396", "86947"] };
+cuba: ["86901", "86937", "86938", "106773", "93396", "86947"],
+tanque: ["86872", "86874", "86875", "86876", "86919", "86920", "86921", "86922", "86923", "86924", "86925", "86926", "86927", "86928", "86929", "86930"] };
 var SEM_COLUNA_SUSPENSA = "a SINAPI não tem o lavatório com coluna suspensa com o preço da louça (a 106775 é a de PCD e sai sem ele): cotar com o fornecedor";
 var SEM_PCD = "bacia de altura para pessoa com deficiência sem composição que a descreva com o preço da louça: cotar com o fornecedor";
 var SEM_CUBA = "a SINAPI só tem com preço a cuba de embutir oval de 35 x 50 cm (86901): cotar com o fornecedor", SO_INSUMO = "a SINAPI tem só a louça, sem a instalação (insumo ";
+function semTanque(litros) { return "tanque com coluna de " + litros + " L: a SINAPI tem o de louça com coluna de 30 L (86872): cotar com o fornecedor"; }
 var ORC_LOUCAS = {
-"hid-cuba-apoio": { equivale: EQ.cuba, servicos: ["torneiraCuba", "misturadorCuba", "engateCuba", "sifao", "valvula"], todos: { torneira: "86915", misturador: "86905", engate: "86887", sifao: "86881", valvula: "86877" }, tipos: {
+"hid-cuba-apoio": { equivale: EQ.cuba, servicos: ["torneiraCuba", "misturadorCuba", "engateCuba", "sifao", "valvula", "bancada"], todos: { torneira: "86915", misturador: "86905", engate: "86887", sifao: "86881", valvula: "86877" }, tipos: {
 "76117": { c: "86901" }, "10129": { falta: "a composição da cuba redonda (106773) é publicada sem o preço da louça: cotar com o fornecedor" },
 "10148": { falta: SO_INSUMO + "11696): cotar com o fornecedor" }, "10136": { falta: SO_INSUMO + "10427): cotar com o fornecedor" },
 "10119": { falta: "cuba oval de 39 x 30 cm: " + SEM_CUBA }, "32048": { falta: SEM_CUBA + "; a torneira de parede também" } },
@@ -31573,6 +31948,12 @@ demais: { c: "95469", s: { assento: "100849" } } },
 "32036": { falta: "lavatório suspenso de 52,5 x 35,5 cm sem composição (a 86904 é a de 40 x 30): cotar com o fornecedor", parede: true },
 "04038": { falta: "lavatório oratório sem composição: cotar com o fornecedor", parede: true } },
 demais: { c: "86903" } },
+"hid-tanque-lavar": { equivale: EQ.tanque, servicos: ["sifaoTanque", "valvulaTanque"], todos: { sifao: "86883", valvula: "86877" }, tipos: {
+"51262": { c: "86872" }, "51260": { falta: semTanque(18) }, "51261": { falta: semTanque(22) }, "51264": { falta: semTanque(22) },
+"51263": { falta: "tanque suspenso sem a capacidade impressa no catálogo (a 86874 é a de 20 L): cotar com o fornecedor" } },
+demais: { falta: "tanque sem composição que descreva a peça: cotar com o fornecedor" } },
+"hid-mictorio": { equivale: ["100858", "100859"], servicos: [], tipos: { "08280": { c: "100858" } },
+demais: { falta: "mictório sem composição que descreva a peça: cotar com o fornecedor" } },
 "hid-lavatorio-suspenso": { equivale: EQ.lavatorio, servicos: ["misturador", "engate2", "sifao", "valvula"], todos: { misturador: "86905", engate: "86887", sifao: "86881", valvula: "86877" }, tipos: {}, demais: { falta: SEM_COLUNA_SUSPENSA } } };
 var SERV_LOUCAS = {
 engate1: { id: "engate", descricao: "Engate flexível da caixa acoplada", unidade: "un", quantidade: "1", equivale: EQ.engate },
@@ -31581,9 +31962,13 @@ misturador: { id: "misturador", descricao: "Misturador ou torneira do lavatório
 torneiraCuba: { id: "torneira", descricao: "Torneira de mesa da cuba, só água fria (desligue \"Com metais\" quando for outra família)", unidade: "un", quantidade: "se(Com_metais; se(Torneira_de_parede; 0; se(Agua_quente; 0; 1)); 0)", alternativa: true, equivale: EQ.misturador },
 misturadorCuba: { id: "misturador", descricao: "Misturador de mesa da cuba (com água quente)", unidade: "un", quantidade: "se(Com_metais; se(Torneira_de_parede; 0; se(Agua_quente; 1; 0)); 0)", alternativa: true, equivale: EQ.misturador },
 engateCuba: { id: "engate", descricao: "Engate flexível da torneira da cuba (dois com misturador)", unidade: "un", quantidade: "se(Com_metais; se(Torneira_de_parede; 0; se(Agua_quente; 2; 1)); 0)", alternativa: true, equivale: EQ.engate },
+bancada: { id: "bancada", descricao: "Bancada de pedra sob a cuba (tampo, saia e frontão)", unidade: "un", quantidade: "se(Com_pedra; 1; 0)",
+falta: "a SINAPI não tem composição de bancada com saia e frontão: cotar com a marmoraria (ou montar em Arquitetura › Marmoraria)" },
 engate2: { id: "engate", descricao: "Engates flexíveis do lavatório (água fria e quente)", unidade: "un", quantidade: "se(Com_metais; 2; 0)", alternativa: true, equivale: EQ.engate },
 sifao: { id: "sifao", descricao: "Sifão do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.sifao },
-valvula: { id: "valvula", descricao: "Válvula de escoamento do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.valvula } };
+valvula: { id: "valvula", descricao: "Válvula de escoamento do lavatório", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.valvula },
+sifaoTanque: { id: "sifao", descricao: "Sifão do tanque", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.sifao },
+valvulaTanque: { id: "valvula", descricao: "Válvula de escoamento do tanque", unidade: "un", quantidade: "se(Com_metais; 1; 0)", alternativa: true, equivale: EQ.valvula } };
 function orcamentoLoucas(fam) {
 var O = ORC_LOUCAS[fam.id]; if (!O || fam.servicos) return;
 fam.quantitativo.equivale = O.equivale.slice();
@@ -31714,6 +32099,21 @@ t.legado = true; novos.push([t, n]);
 });
 novos.forEach(function (x) { fam.tipos.splice(fam.tipos.indexOf(x[0]), 0, x[1]); });
 }
+var ORC_TORNEIRA = {
+"00500906": { c: "86915" }, "00503206": { c: "86915" }, "00548806": { c: "86911" },
+"00406806": { falta: "a SINAPI só tem torneira de cozinha de mesa de tubo móvel (86909) e o catálogo não diz que a bica é móvel: confirmar o modelo ou cotar" },
+"00406706": { falta: "a SINAPI só tem torneira de cozinha de parede de tubo móvel (86910) ou a longa popular (86911), e o catálogo não diz qual é: confirmar o modelo ou cotar" },
+"00428606": { falta: "a SINAPI não tem torneira de parede para lavatório: cotar com o fornecedor" },
+"00534406": { falta: "a SINAPI não tem torneira de jardim (86913/86914 são a de tanque): cotar com o fornecedor" },
+"00108316": { falta: "a 106779 é a torneira de fechamento automático CROMADA; esta é inox escovado: cotar com o fornecedor" }
+};
+function orcamentoTorneiras(fam) {
+fam.tipos.forEach(function (t) {
+var d = !t.legado && t.valores.Fabricante === "Docol" ? ORC_TORNEIRA[String(t.valores.Codigo)] : null; if (!d) return;
+if (d.c) t.codigo = d.c; else t.semPreco = d.falta;
+(t.avisos || (t.avisos = [])).push("Orçamento (SINAPI 06/2026): " + (d.c ? "torneira " + d.c : "SEM código — " + d.falta));
+});
+}
 function aplicar(fam) {
 if (!fam || !fam.tipos) return fam;
 if (/^hid-registro-(esfera|gaveta|pressao)$/.test(fam.id)) registros(fam);
@@ -31722,10 +32122,11 @@ if (fam.id === "hid-ralo-linear") ralos(fam);
 if (fam.id === "hid-chuveiro") chuveiros(fam);
 if (fam.id === "hid-ducha-higienica") metais(fam, DUCHAS);
 if (fam.id === "hid-torneira" || fam.id === "hid-misturador") metais(fam);
+if (fam.id === "hid-torneira") orcamentoTorneiras(fam);
 else if (/^hid-(bacia-caixa-acoplada|bacia-convencional|lavatorio-coluna|lavatorio-suspenso|cuba-apoio|tanque-lavar|mictorio)$/.test(fam.id)) { loucas(fam); orcamentoLoucas(fam); }
 return fam;
 }
-var API = { aplicar: aplicar, VALVULAS: VALVULAS, METAIS: METAIS, CHUVEIROS: CHUVEIROS, DUCHAS: DUCHAS, REGISTROS: REGISTROS, RALOS: RALOS, LOUCAS: LOUCAS, REPETIDOS: REPETIDOS, TROCA: TROCA, ORC_LOUCAS: ORC_LOUCAS };
+var API = { aplicar: aplicar, ORC_TORNEIRA: ORC_TORNEIRA, VALVULAS: VALVULAS, METAIS: METAIS, CHUVEIROS: CHUVEIROS, DUCHAS: DUCHAS, REGISTROS: REGISTROS, RALOS: RALOS, LOUCAS: LOUCAS, REPETIDOS: REPETIDOS, TROCA: TROCA, ORC_LOUCAS: ORC_LOUCAS };
 global.HidFichaDesenho = API;
 if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -32183,7 +32584,7 @@ G("Altura_cuba", 0.2, [0.1, 0.4], null, "Profundidade da cuba"),
 DN("DN_esgoto", null, "DN do esgoto")
 ],
 solidos: [{ id: "cuba", nome: "Pia", forma: "caixa", x: "0", y: "-Altura_cuba", z: "0", dx: "Largura", dy: "Altura_cuba", dz: "Profundidade", material: "Material" }],
-conectores: [{ id: "esgoto", nome: "Esgoto (saída do sifão, na parede)", sistema: "esgoto", dn: "DN_esgoto", x: "0", y: "-Altura_cuba - 0.06", z: "-Profundidade/2", papel: "saida", dir: dv("parede"), origemPos: "desenho", aConferir: "sem ficha de pia no catálogo: posição do desenho do sifão" }], material: "Aço inox" },
+conectores: [{ id: "esgoto", nome: "Esgoto (saída do sifão, na parede)", sistema: "esgoto", dn: "DN_esgoto", x: "0", y: "-Altura_cuba - 0.06", z: "-se(Distancia_parede > 0; Distancia_parede; Profundidade/2)", papel: "saida", dir: dv("parede"), origemPos: "desenho", aConferir: "sem ficha de pia no catálogo: posição do desenho do sifão" }], material: "Aço inox" },
 { id: "hid-tanque-lavar", nome: "Tanque de lavar roupa", categoria: "loucas", sistemas: ["esgoto"], tipos: ["tanque"],
 descricao: "Tanque de louça (laundry sink). Origem no piso, centro do aparelho; a parede fica em Z = −Profundidade/2.",
 avisos: [AV_LETRAS, AV_CONECTOR, "A torneira é outra família (hid-torneira)."],
@@ -32197,7 +32598,7 @@ solidos: [{ id: "corpo", nome: "Tanque", forma: "caixa", x: "0", y: "0", z: "0",
 conectores: [{ id: "esgoto", nome: "Esgoto", sistema: "esgoto", dn: "DN_esgoto", x: "0", y: "0", z: "-Profundidade/2", papel: "saida", dir: dv("parede"), origemPos: "extremidade", aConferir: "altura do esgoto do tanque sem cota na ficha (colocado no piso, na parede de trás)" }], material: "Louça branca" },
 { id: "hid-mictorio", nome: "Mictório", categoria: "loucas", sistemas: ["agua_fria", "esgoto"], tipos: ["mictorio"],
 descricao: "Mictório de louça. Origem na base do aparelho, centro; a parede fica em Z = −Profundidade/2.",
-avisos: [AV_LETRAS, AV_CONECTOR, "A válvula/descarga do mictório não está nesta família."],
+avisos: [AV_LETRAS, AV_CONECTOR, "A válvula de descarga é desenhada com os metais e está na composição do mictório (100858)."],
 geo: [
 G("Largura", 0.315, [0.2, 0.6], L("A"), "Largura (letra A da ficha)"),
 G("Profundidade", 0.345, [0.2, 0.6], L("B"), "Profundidade (letra B)"),
@@ -32830,6 +33231,25 @@ function XI(nome, tipoDado, def, grupo, desc) { var x = X(nome, tipoDado, def, g
 function X(nome, tipoDado, def, grupo, desc, le) { return { nome: nome, tipoDado: tipoDado, def: def, faixa: null, le: le || null, desc: desc, grupo: grupo, semConferir: true }; }
 function DESC(re, sim, nao) { return function (it) { return { v: re.test(txt(it.descricao)) ? sim : nao, origem: "catalogo" }; }; }
 var METAIS = X("Com_metais", "simnao", true, "Instalação", "Desenha os metais, a válvula, o sifão e os engates (desligue quando a torneira/o sifão for outra família)");
+function pedraX(pedra, m) {
+var G = "Bancada de pedra"; m = m || {};
+return [XI("Com_pedra", "simnao", false, G, "Desenha a bancada de pedra sob a cuba, com o recorte, a saia e o frontão"),
+comLista(XI("Pedra_material", "texto", pedra, G, "Pedra da bancada (as do módulo de marmoraria)"), nomesDePedra(pedra)),
+XI("Pedra_outra", "texto", "", G, "Outra pedra: digite o nome; preenchido, vale no lugar da lista"),
+XI("Pedra_comprimento", "comprimento", m.comp || 1.2, G, "Comprimento do tampo"), XI("Pedra_profundidade", "comprimento", m.prof || 0.55, G, "Profundidade do tampo, da parede à borda da frente"),
+XI("Pedra_espessura", "comprimento", 0.02, G, "Espessura da pedra"),
+XI("Pedra_posicao", "comprimento", 0, G, "Da ponta esquerda do tampo ao eixo da cuba; 0 = cuba no meio"),
+XI("Frontao_altura", "comprimento", 0.1, G, "Altura do frontão (rodabanca) no fundo; 0 = sem"),
+XI("Saia_altura", "comprimento", m.saia || 0.1, G, "Altura da saia medida do topo do tampo; 0 = sem"),
+XI("Pedra_borda_boleada", "simnao", true, G, "Quina boleada na borda da frente e no recorte da cuba de embutir")];
+}
+function comLista(p, opcoes) { p.opcoes = opcoes; return p; }
+function nomesDePedra(padrao) {
+var M = carregar("MarmorariaDados", "marmorariadados.js"), o = [padrao];
+((M && M.pedras) || []).forEach(function (p) { if (p.nome.indexOf("(") < 0 && o.indexOf(p.nome) < 0) o.push(p.nome); });
+if (o.length < 2) ["Branco Dallas", "Preto São Gabriel", "Cinza Corumbá", "Verde Ubatuba"].forEach(function (n) { if (o.indexOf(n) < 0) o.push(n); });
+return o;
+}
 var TAMPA = X("Tampa_aberta", "simnao", true, "Instalação", "Tampa do assento levantada (padrão: sim — a vista de cima mostra a abertura do assento, não um bloco)");
 var GA = "Adaptadores (Traçar)";
 var ADAPT_X = [X("Ad_entrada", "numero", 0, GA, "DN do adaptador da entrada (boia), mm"), X("Y_entrada", "numero", 0, GA, "Cota do eixo da entrada (boia) acima da base (m); 0 = 86 % do corpo"), X("Ad_saida", "numero", 0, GA, "DN do adaptador da saída, mm"), X("Y_saida", "numero", 0, GA, "Cota do eixo da saída acima da base (m); 0 = 3 cm"),
@@ -32865,13 +33285,13 @@ X("Sem_coluna", "simnao", false, "Forma 3D", "Lavatório preso só na parede ou 
 X("Costas_altura", "comprimento", 0, "Forma 3D", "Altura do painel de louça na parede, a partir do pé da bacia (Celite 04038, cota E); 0 = não tem"), FORMA_LOUCA, FORMA_COLUNA] },
 "hid-lavatorio-suspenso": { g: "lavatorio", p: { W: "Largura", P: "Profundidade", Hb: "Altura_borda", Hc: "Altura_cuba", Rc: "0.055", Aa: "Agua_altura", Ea: "Esgoto_altura", Af: "Agua_afastamento", suspenso: "1", metais: "Com_metais", des: "Desenho_louca", colDes: "Desenho_coluna" },
 env: ["0", "Altura_borda - Altura_cuba", "0", "Largura", "Altura_cuba", "Profundidade"], x: [METAIS, FORMA_LOUCA, FORMA_COLUNA] },
-"hid-cuba-apoio": { g: "cuba", p: { W: "Largura", P: "Profundidade", Hc: "Altura_cuba", Ea: "Esgoto_abaixo_tampo", Dp: "Distancia_parede", modelo: "Modelo_cuba", ret: "Retangular", metais: "Com_metais", parede: "Torneira_de_parede", Aw: "Agua_acima_tampo", Af: "Agua_afastamento", quente: "Agua_quente", des: "Desenho_louca", Ab: "Agua_abaixo_tampo", Ed: "Engate_diametro" },
+"hid-cuba-apoio": { g: "cuba", p: { W: "Largura", P: "Profundidade", Hc: "Altura_cuba", Ea: "Esgoto_abaixo_tampo", Dp: "Distancia_parede", modelo: "Modelo_cuba", ret: "Retangular", metais: "Com_metais", parede: "Torneira_de_parede", Aw: "Agua_acima_tampo", Af: "Agua_afastamento", quente: "Agua_quente", des: "Desenho_louca", Ab: "Agua_abaixo_tampo", Ed: "Engate_diametro", pd: "Com_pedra", pdC: "Pedra_comprimento", pdP: "Pedra_profundidade", pdE: "Pedra_espessura", pdX: "Pedra_posicao", pdF: "Frontao_altura", pdS: "Saia_altura", pdB: "Pedra_borda_boleada", pedra: "@Pedra_material", pedraOutra: "@Pedra_outra", cod: "@Codigo" },
 env: ["0", "0", "0", "Largura", "Altura_cuba", "Profundidade"],
 x: [METAIS, X("Modelo_cuba", "inteiro", 0, "Forma 3D", "0 = de apoio (sobre o tampo), 1 = de embutir/sobrepor (a cuba que não diz \"de apoio\" nem \"semi-encaixe\" é de embutir), 2 = de semi-encaixe — lido da descrição do catálogo", function (it) { var d = txt(it.descricao); return { v: /APOIO/i.test(d) ? 0 : (/SEMI/i.test(d) ? 2 : 1), origem: "catalogo" }; }),
-X("Retangular", "simnao", false, "Forma 3D", "Cuba retangular/quadrada (lido da descrição do catálogo); não = oval/redonda", DESC(/RETANG|QUADRAD|QR?\s*\d/i, 1, 0)), FORMA_LOUCA] },
-"hid-pia-cozinha": { g: "pia", p: { L: "Largura", P: "Profundidade", Hc: "Altura_cuba", metais: "Com_metais" }, env: ["0", "-Altura_cuba", "0", "Largura", "Altura_cuba", "Profundidade"], x: [METAIS] },
-"hid-tanque-lavar": { g: "tanque", p: { W: "Largura", P: "Profundidade", H: "Altura", metais: "Com_metais" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS] },
-"hid-mictorio": { g: "mictorio", p: { W: "Largura", P: "Profundidade", H: "Altura", Ya: "Agua_altura", Ye: "Esgoto_altura", metais: "Com_metais" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS] },
+X("Retangular", "simnao", false, "Forma 3D", "Cuba retangular/quadrada (lido da descrição do catálogo); não = oval/redonda", DESC(/RETANG|QUADRAD|QR?\s*\d/i, 1, 0)), FORMA_LOUCA].concat(pedraX("Branco Dallas")) },
+"hid-pia-cozinha": { g: "pia", p: { L: "Largura", P: "Profundidade", Hc: "Altura_cuba", metais: "Com_metais", Dp: "Distancia_parede", pd: "Com_pedra", pdC: "Pedra_comprimento", pdP: "Pedra_profundidade", pdE: "Pedra_espessura", pdX: "Pedra_posicao", pdF: "Frontao_altura", pdS: "Saia_altura", pdB: "Pedra_borda_boleada", pedra: "@Pedra_material", pedraOutra: "@Pedra_outra", cod: "@Codigo" }, env: ["0", "-Altura_cuba", "0", "Largura", "Altura_cuba", "Profundidade"], x: [METAIS] },
+"hid-tanque-lavar": { g: "tanque", p: { W: "Largura", P: "Profundidade", H: "Altura", metais: "Com_metais", des: "Desenho_louca" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS, FORMA_LOUCA] },
+"hid-mictorio": { g: "mictorio", p: { W: "Largura", P: "Profundidade", H: "Altura", Ya: "Agua_altura", Ye: "Esgoto_altura", metais: "Com_metais", des: "Desenho_louca" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS, FORMA_LOUCA] },
 "hid-chuveiro": { g: "chuveiro", p: { L: "se(Eletrico; Largura; Cl_diametro)", H: "se(Eletrico; Altura; Cl_queda)", P: "se(Eletrico; Profundidade; Cl_alcance)", eletrico: "Eletrico", est: "1", des: "Desenho_chuveiro" },
 env: ["0", "se(Eletrico; 0; -Cl_queda)", "se(No_teto; 0; se(Eletrico; Profundidade; Cl_alcance)/2)", "se(Eletrico; Largura; Cl_diametro)", "se(Eletrico; Altura; Cl_queda)", "se(Eletrico; Profundidade; Cl_alcance)"],
 x: [X("Eletrico", "simnao", false, "Instalação", "Chuveiro elétrico (corpo com resistência) no lugar da ducha metálica — mantém o desenho de chuveiro elétrico"),
@@ -32995,6 +33415,11 @@ var PRECO_INST = [X("Preco_unitario", "numero", 0, "Instalação", "Preço da pe
 X("Fonte_preco", "texto", "", "Instalação", "Fonte do preço (base, código, data)"), X("Peca_catalogo", "texto", "", "Instalação", "Identificação da referência de preço"),
 X("Preco_provisorio", "simnao", false, "Instalação", "Preço provisório (cotar com o fornecedor)"), X("Motivo_preco", "texto", "", "Instalação", "Por que o preço é provisório"), X("Data_preco", "texto", "", "Instalação", "Data-base do preço")];
 ESPECS.forEach(function (e) { if (e.id === "hid-pia-cozinha" && !e.geo.some(function (x) { return x.nome === "Uso"; })) e.geo.push(X("Uso", "texto", "", "Instalação", "Uso para o esgoto (NBR 8160): \"pia de cozinha\" (caixa de gordura), \"tanque / lavanderia\" ou \"lavatório\". Vazio = automático pelo cômodo (lavanderia / área de serviço = tanque)")); });
+ESPECS.forEach(function (e) {
+if (e.id !== "hid-pia-cozinha" || e.geo.some(function (x) { return x.nome === "Com_pedra"; })) return;
+e.geo = e.geo.concat([X("Distancia_parede", "comprimento", 0, "Instalação", "Da parede ao eixo da cuba; 0 = fundo da peça encostado"),
+X("Sifao_no_valor", "simnao", false, "Instalação", "O orçamento leva o sifão junto da peça")], pedraX("Preto São Gabriel", { comp: 1.5, prof: 0.6, saia: 0.04 }));
+});
 ESPECS.forEach(function (e) { if ((e.id === "hid-torneira" || e.id === "hid-misturador") && !e.geo.some(function (x) { return x.nome === "Uso"; })) e.geo.push(X("Uso", "texto", "", "Instalação", "Para que serve este ponto (vazão da norma no cálculo da água): jardim, tanque, máquina de lavar, pia de cozinha, lavatório, chuveiro, banheira ou bidê. Vazio = pelo nome do produto")); });
 ESPECS.forEach(function (e) { if (e.id === "hid-chuveiro") PRECO_INST.forEach(function (g) { if (!e.geo.some(function (x) { return x.nome === g.nome; })) e.geo.push(JSON.parse(JSON.stringify(g))); }); });
 ESPECS.push({
@@ -34088,6 +34513,7 @@ var def = g.def, r = g.le ? lerParam(g, null, e.id, "") : null;
 if (r && r.v != null && (g.grupo === "Instalação" || g.ehDN)) def = r.v;
 if (seen[g.nome]) return; seen[g.nome] = 1;
 ps.push({ nome: g.nome, tipoDado: g.tipoDado, escopo: g.grupo === "Instalação" || g.instancia ? "instancia" : "tipo", valor: def, grupo: g.grupo, descricao: g.desc });
+if (g.opcoes) ps[ps.length - 1].opcoes = g.opcoes.slice();
 if (g.semConferir && g.grupo === "Dimensões") ps[ps.length - 1].soNumaOrientacao = true;
 });
 arr(e.extraDados).forEach(function (x) { ps.push({ nome: x[0], tipoDado: "numero", escopo: "tipo", valor: 0, grupo: GRUPO, descricao: x[2] + " (0 = o catálogo não informa)" }); });
@@ -34393,6 +34819,33 @@ var t = fichaQ(m[0], m[1], { Fabricante: "(genérico, sem marca)", Descricao_fic
 t.avisos = fam.avisos.slice(); fam.tipos.push(t);
 });
 }
+var SEM_CUBA_INOX = "cuba de inox sem composição de mesma medida (a SINAPI publica 46 × 30 × 12 e 56 × 33 × 12 cm): cotar com o fornecedor";
+var PIAS_FICHA = [
+["93041", "New Raggi 40 — pia de apoio inox 120 × 52,5 cm", "93041/527", 1.2, 0.525, 0.13, 0, "106772", "A=525; B=1200; C=400; D=340; E=600; G=222,5; cuba de 13 cm; espelho 28 mm; AISI 430; válvula 3½\"",
+["Posição e frisos do escorredor, saia da frente e cantos: proporção da foto da ficha"]],
+["94024", "Lavínia 56 BL — cuba de embutir inox 56 × 34 cm", "94024/102", 0.59, 0.37, 0.17, 0.3, "", "boca 560×340 R80; aba 590×370; fundo 170; ralo a 112 da borda de trás; recorte 550×330 R75; AISI 304; válvula 4½\"",
+["Distância da parede (30 cm): proporção de um tampo de 60 cm"]],
+["94007", "Quadrum 50 U — cuba de embutir inox 50 × 40 cm, canto reto", "94007/112", 0.54, 0.44, 0.205, 0.3, "", "boca 500×400 R12; aba 540×440 de cantos chanfrados; fundo 205; ralo a 140 de trás; recorte 500×400 R12; AISI 304 1,0 mm; válvula 4½\"",
+["Chanfro da aba: proporção do desenho", "Distância da parede (30 cm): proporção de um tampo de 60 cm"]],
+["93806", "Morgana 60 FX — cuba de sobrepor inox 68,5 × 48,5 cm", "93806/122", 0.685, 0.485, 0.203, 0.3, "", "fora 685×485; boca 600×397; fundo 203; ralo a 342,5 da ponta e 267,5 de trás; recorte 660×460 R30; AISI 304 0,8 mm; válvula 4½\"",
+["Recorte das torneiras, furos e cantos: proporção do desenho da ficha", "Distância da parede (30 cm): proporção de um tampo de 60 cm"]],
+["94032", "Isis 2C 34 B6 — cuba dupla de embutir inox 78 × 40 cm", "94032/102", 0.78, 0.398, 0.145, 0.3, "", "fora 780×398; duas bocas 340×340 R100 com 40 entre elas; fundo 145; ralos a 248 da ponta, 284 entre si, 199 de trás; recorte 751×369 R125,3; válvula 4½\"",
+["Canto da aba: proporção do desenho", "Distância da parede (30 cm): proporção de um tampo de 60 cm"]]
+];
+function piasInox(fam) {
+if (fam.id !== "hid-pia-cozinha") return;
+fam.servicos = [{ id: "sifao", descricao: "Sifão da pia (desligue \"Com metais\" quando for outra família)", unidade: "un", quantidade: "se(Com_metais; se(Sifao_no_valor; 1; 0); 0)", alternativa: true }];
+PIAS_FICHA.forEach(function (m) {
+var t = fichaQ("t-tramontina-" + m[0], "Tramontina " + m[1] + " (" + m[2] + ")", { Fabricante: "Tramontina", Codigo: m[2], Descricao_ficha: m[1], Largura: m[3], Profundidade: m[4],
+Altura_cuba: m[5], Distancia_parede: m[6], Sifao_no_valor: true, Pagina_cotas: 2, Pagina_ficha: 2,
+Link_ficha: "https://assets.tramontina.com.br/upload/tramon/imagens/TEC/" + m[2].split("/")[0] + "FIP001.pdf", Cotas_ficha: m[8] + " (Tramontina, ficha " + m[2].split("/")[0] + "FIP001, pág. 2)" },
+"Tramontina, ficha técnica " + m[2].split("/")[0] + "FIP001, pág. 2", m[9]);
+t.codigos = { sifao: "86883" };
+if (m[7]) t.codigo = m[7]; else t.semPreco = SEM_CUBA_INOX;
+t.avisos = ["Orçamento (SINAPI 06/2026): " + (m[7] ? "pia " + m[7] : "cuba SEM código — " + SEM_CUBA_INOX) + "; sifão 86883. A torneira é da família Torneira; a pedra (\"Com pedra\") é cotada à parte."];
+fam.tipos.push(t);
+});
+}
 function construir(e) {
 var fam = {
 id: e.id, nome: e.nome, categoria: e.categoria, hospedagem: "livre", pset: PSET, origem: "HidCatalogo", aparelhoPrograma: APARELHO[e.id] || null,
@@ -34422,6 +34875,7 @@ fichaSifonada(fam);
 fichaSifonadaTigre(fam);
 fichaRaloTigre(fam); fichaRaloLateral(fam);
 raloGenericos(fam);
+piasInox(fam);
 cotasTigreRegistro(fam);
 ocultarCaixasSemCota(fam);
 var HFD = carregar("HidFichaDesenho", "hidfichadesenho.js"); if (HFD) HFD.aplicar(fam);
@@ -68235,6 +68689,297 @@ global.BimTuboArraste = API;
 if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidpontas.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
+function BI() { return dep("BimInst", "./biminst.js"); }
+function BE() { return dep("BimEdit", "./bimedit.js"); }
+function HE() { return dep("HidEditar", "./hideditar.js"); }
+function HC() { return dep("HidCanto", "./hidcanto.js"); }
+function HL() { return dep("HidLigado", "./hidligado.js"); }
+function HB() { return dep("HidBocas", "./hidbocas.js"); }
+function arr(a) { return Array.isArray(a) ? a : []; }
+function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
+function txt(v) { return v == null ? "" : String(v); }
+function r4(v) { return Math.round(v * 1e4) / 1e4; }
+function r6(v) { return Math.round(v * 1e6) / 1e6; }
+function copia(o) { return JSON.parse(JSON.stringify(o)); }
+function hz(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)); }
+function d3(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
+function outra(k) { return k === "p1" ? "p2" : "p1"; }
+function cm(v) { return String(Math.round(Math.abs(v) * 1000) / 10).replace(".", ","); }
+function pct(v) { return String(Math.round(v * 100) / 100).replace(".", ","); }
+function hidra(s) { return !!s && s !== "eletrica" && s !== "bandeja"; }
+function gravidade(s) { var I = BI(); return !!(I.SISTEMAS[s] && I.SISTEMAS[s].gravidade); }
+function semEdit(id) { return txt(id).replace(/^edit:/, ""); }
+var GEO = {
+alcance: 1.5,
+altura: 1.0,
+espera: 0.15,
+ima: 0.30,
+encosta: 0.06,
+noEixo: 0.005,
+lado: 0.02,
+vertical: 0.02,
+reta: 0.05,
+tentativas: 4,
+grade: 0.02
+};
+var PROF_MAX = 1.0;
+var ORDEM = ["comprimento", "peca", "altura", "curvas", "rede", "caimento"];
+var NOME = { comprimento: "Esticar o tubo", peca: "Levar a peça à espera", altura: "Descer a peça", curvas: "Desvio curto", rede: "Levar o tubo e a rede", caimento: "Mudar o caimento" };
+function aplicar(ctx, ops) { return ops.length ? BE().aplicar(copia(arr(ctx.ops).concat([{ op: "lote", id: "hp-prova", ops: ops }]))) : ctx.estado; }
+function porId(L) { var m = {}; arr(L).forEach(function (q) { if (q && q.id != null) m[txt(q.id)] = q; }); return m; }
+function trechos(e) { return arr(e && e.instalacoes && e.instalacoes.trechos); }
+function caimento(t) { var L = hz(t.p1, t.p2); return L > GEO.vertical ? (t.p1.y - t.p2.y) / L * 100 : null; }
+function fimDeVerdade(s, R) {
+var t = arr(R.trechos).filter(function (q) { return q.id === s.trecho; })[0]; if (!t) return false; var k = pontaDe(t, s), P = t[k], Q = t[outra(k)], sobe = P.y - Q.y > hz(P, Q);
+if (t.sistema === "ventilacao") return sobe; if (t.sistema !== "esgoto" && t.sistema !== "pluvial") return false;
+function junto(q) { return hz(q, P) <= GEO.alcance && Math.abs(q.y - P.y) <= GEO.altura; }
+if (arr(R.conectoresLivres).some(function (c) { return c.sistema === t.sistema && junto(c); }) || arr(R.pontasLivres).some(function (l) { return l.trecho !== t.id && l.sistema === t.sistema && junto(l); }) ||
+arr(R.pecas).some(function (p) { return p.hub && arr((BI().PECAS[p.peca] || {}).sistemas).indexOf(t.sistema) >= 0 && hz(p.hub, P) <= GEO.alcance + p.hub.r; })) return false;
+if (t.sistema === "pluvial" && hz(P, Q) <= GEO.vertical) return true;
+if (k !== "p2" || P.y > Q.y + 1e-4) return false;
+if (t.sistema === "pluvial") return true;
+var visto = {}, fila = [t]; visto[t.id] = 1;
+while (fila.length) {
+var u = fila.pop(), a = u.p1; if (arr(R.ligacoes).some(function (l) { return l.trecho === u.id && d3(l, a) <= d3(l, u.p2) && ((l.tipo === "peca" && !!arr(R.pecas).filter(function (p) { return txt(p.id) === txt(l.alvo) && p.peca === "caixa_inspecao"; })[0]) || (l.famInst != null && ehCaixa(R, l.famInst))); })) return true;
+arr(R.trechos).forEach(function (v) { if (!visto[v.id] && v.sistema === t.sistema && d3(v.p2, a) <= BI().TOL) { visto[v.id] = 1; fila.push(v); } });
+}
+return false;
+}
+function ehCaixa(R, id) { return !!(R._cx || {})[txt(id)]; }
+function soltas(e, aval, R0) {
+var R = R0 || BI().rede(e, aval), L = arr(BI().conectividade(e, aval, R).soltas).filter(function (s) { return hidra(s.sistema); }), R2; if (!L.length) return L;
+R2 = Object.create(R); R2.pecas = arr(e.instalacoes && e.instalacoes.pecas); R2._cx = {}; arr(e.familias).forEach(function (f) { if (f && /^hid-(caixa-(inspecao|gordura|areia)|fossa|filtro|sumidouro|tanque)/.test(txt(f.famId))) R2._cx[txt(f.id)] = 1; });
+return L.filter(function (s) { return !fimDeVerdade(s, R2); });
+}
+function pontaDe(t, s) { return s.ponta || (d3(t.p1, s) <= d3(t.p2, s) ? "p1" : "p2"); }
+function chaves(e, L) { var T = porId(trechos(e)), m = {}; L.forEach(function (s) { var t = T[txt(s.trecho)]; if (t) m[txt(s.trecho) + "|" + pontaDe(t, s)] = 1; }); return m; }
+function contar(L) { var m = {}; L.forEach(function (s) { m[txt(s.trecho)] = (m[txt(s.trecho)] || 0) + 1; }); return m; }
+function conferir(ctx, ops, s, S0) {
+var e = null; try { e = aplicar(ctx, ops); } catch (x) { return { ok: false, motivo: "o editor recusou a ligação" }; } if (!e) return { ok: false, motivo: "o editor recusou a ligação" };
+var S1 = soltas(e, ctx.avaliarFam), a = contar(S0), b = contar(S1), I = BI(), T0 = porId(trechos(ctx.estado)), T1 = porId(trechos(e)), nova = Object.keys(b).filter(function (id) { return b[id] > (a[id] || 0); })[0], mudou = [], ruim = null;
+if (S1.length >= S0.length) return { ok: false, motivo: "a ponta não fechou" };
+if (nova) return { ok: false, motivo: "abriria a ponta do tubo " + nova };
+Object.keys(T0).forEach(function (id) {
+var t = T0[id], u = T1[id], c0, c1; if (!u || ruim) return;
+if (u.dn !== t.dn || u.sistema !== t.sistema) { ruim = "mudaria o diâmetro do tubo " + id; return; }
+if (!gravidade(t.sistema)) return; c0 = caimento(t); c1 = caimento(u); if (c0 == null || c1 == null || Math.abs(c1 - c0) <= Math.max(GEO.grade, 0.1 / Math.max(hz(u.p1, u.p2), 0.1) * 0.1)) return;
+if (c1 < I.declMinDn(t.sistema, t.dn) - 1e-3 && c1 < c0) { ruim = "o tubo " + id + " ficaria com " + pct(c1) + "%, abaixo da mínima de " + pct(I.declMinDn(t.sistema, t.dn)) + "% do DN " + t.dn; return; }
+mudou.push({ id: id, de: c0, para: c1 });
+});
+return ruim ? { ok: false, motivo: ruim } : { ok: true, mudou: mudou, estado: e, soltas: S1 };
+}
+function opDe(t, k, Q, tira) {
+var o = HE()._int.opCompleta(t, k === "p1" ? Q : t.p1, k === "p2" ? Q : t.p2); ["junta", "peca", "partido"].forEach(function (c) { if (tira !== false) delete o[c + (k === "p1" ? "Ini" : "Fim")]; });
+if (o.continua === k) delete o.continua; else if (o.continua === "ambos") o.continua = outra(k); if (!o.continua) delete o.saidaLivre; return o;
+}
+function pedaco(t, id, a, b) { var o = opDe(t, "p1", a); o.id = id; o.p1 = a; o.p2 = b; ["continua", "saidaLivre", "tomada", "juntaIni", "juntaFim", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "kitParte", "ambParte"].forEach(function (c) { delete o[c]; }); return o; }
+function P3(x, y, z) { return { x: r4(x), y: r6(y), z: r4(z) }; }
+function reto(t, k, b) {
+var Q = t[outra(k)], v = { x: t[k].x - Q.x, y: t[k].y - Q.y, z: t[k].z - Q.z }, L = d3(t[k], Q); if (!(L > 0)) return { motivo: "tubo sem comprimento" };
+var w = { x: b.x - Q.x, y: b.y - Q.y, z: b.z - Q.z }, s = (w.x * v.x + w.y * v.y + w.z * v.z) / L, f = { x: Q.x + v.x / L * s, y: Q.y + v.y / L * s, z: Q.z + v.z / L * s }, fora = d3(f, b);
+if (fora > GEO.noEixo) return { motivo: "a boca está a " + cm(fora) + " cm do eixo do tubo" };
+if (s < GEO.reta) return { motivo: "a boca fica atrás da outra ponta do tubo" };
+return { ops: [opDe(t, k, P3(b.x, b.y, b.z))], texto: "o tubo " + t.id + " " + (s > L ? "esticou " : "encurtou ") + cm(s - L) + " cm até a boca" };
+}
+function curvas(ctx, t, k, b) {
+if (!b.dir) return { motivo: "a boca é vertical" };
+var Q = t[outra(k)], dn = num(t.dn, 0) / 1000, gr = gravidade(t.sistema), sQ = (Q.x - b.x) * b.dir.x + (Q.z - b.z) * b.dir.z, sP = (t[k].x - b.x) * b.dir.x + (t[k].z - b.z) * b.dir.z;
+function lado(p) { return Math.abs((p.x - b.x) * b.dir.z - (p.z - b.z) * b.dir.x); }
+if (hz(t.p1, t.p2) <= GEO.vertical) return { motivo: "o tubo está em pé" };
+if (Math.max(lado(Q), lado(t[k])) > GEO.lado) return { motivo: "o tubo está " + cm(Math.max(lado(Q), lado(t[k]))) + " cm fora do eixo da boca" };
+if (sQ < sP) return { motivo: "o tubo está virado para o outro lado" };
+var i = gr ? (t.p1.y - t.p2.y) / hz(t.p1, t.p2) : 0, jus = k === "p2"; if (gr && i <= 0) return { motivo: "o tubo está sem caimento" };
+function noTubo(s) { return jus ? Q.y - i * (sQ - s) : Q.y + i * (sQ - s); }
+var e = GEO.reta + dn, y1 = jus ? b.y + i * e : b.y - i * e, dif = noTubo(e) - y1;
+if (gr && (jus ? dif < 0 : dif > 0)) return { motivo: "o esgoto teria de subir " + cm(dif) + " cm para " + (jus ? "entrar na" : "sair da") + " boca" };
+var x = gr ? Math.abs(dif) / (1 - i) : 0, min = Math.max(GEO.reta, 0.9 * dn);
+if (Math.abs(dif) < min) return { motivo: "a diferença de " + cm(dif) + " cm é menor que o desvio pede (" + cm(min) + " cm)" };
+if (sQ - e - x < GEO.reta) return { motivo: "não há comprimento de tubo para o desvio" };
+var A = P3(b.x + b.dir.x * e, y1, b.z + b.dir.z * e), J = P3(b.x + b.dir.x * (e + x), noTubo(e + x), b.z + b.dir.z * (e + x)), Bb = P3(b.x, b.y, b.z), us = {}, I = BI();
+var id1 = I.idLivre(ctx.estado, t.id, { sufixo: "-dv", usados: us, ops: ctx.ops }); us[id1] = 1; var id2 = I.idLivre(ctx.estado, t.id, { sufixo: "-bc", usados: us, ops: ctx.ops });
+var q = [opDe(t, k, J)]; if (jus || !gr && k === "p2") q.push(pedaco(t, id1, J, A), pedaco(t, id2, A, Bb)); else q.push(pedaco(t, id1, A, J), pedaco(t, id2, Bb, A));
+return { ops: q, texto: gr ? "o tubo " + t.id + " chega " + cm(dif) + " cm " + (dif > 0 ? "acima" : "abaixo") + " da boca: entrou um par de curvas de 45°" : "o tubo " + t.id + " está " + cm(dif) + " cm " + (dif > 0 ? "acima" : "abaixo") + " da boca: entrou " + (dif > 0 ? "uma descida curta" : "uma subida curta") };
+}
+function levar(ctx, t, k, b) {
+var H = HL(); if (!H || !H.puxarPonta) return { motivo: "o motor da rede não carregou" };
+var r = H.puxarPonta({ estado: ctx.estado, ops: ctx.ops, avaliar: ctx.avaliarFam }, t.id, k, { x: b.x, y: b.y, z: b.z }, b.famInst != null ? txt(b.famInst) : null);
+return r.ok ? { ops: r.ops, texto: r.texto, avisos: r.avisos } : { motivo: r.motivo };
+}
+function naCaixa(ctx, t, k, p) {
+var h = p.hub, Q = t[outra(k)], L = hz(t.p1, t.p2), nome = p.nome || p.id; if (!h) return { motivo: "a peça não tem corpo" }; if (L <= GEO.vertical) return { motivo: "o tubo está em pé" };
+var u = { x: (t[k].x - Q.x) / L, z: (t[k].z - Q.z) / L }, s = (h.x - Q.x) * u.x + (h.z - Q.z) * u.z, lado = Math.abs((h.x - Q.x) * u.z - (h.z - Q.z) * u.x);
+if (s < GEO.reta) return { motivo: "a caixa fica atrás da outra ponta do tubo" };
+if (lado > h.r * 0.5) return { motivo: "o eixo do tubo passa a " + cm(lado) + " cm do centro da caixa" };
+var i = (t.p1.y - t.p2.y) / L, y = k === "p2" ? Q.y - i * s : Q.y + i * s, ops = [opDe(t, k, P3(Q.x + u.x * s, y, Q.z + u.z * s))], tx = "o tubo " + t.id + " " + (s > L ? "esticou " : "encurtou ") + cm(s - L) + " cm até a caixa " + nome, falta = h.yBot - y, av = [];
+if (y > h.yTop - num(t.dn, 0) / 2000) return { motivo: "o tubo " + t.id + " passaria da tampa da caixa" };
+if (gravidade(t.sistema) && k === "p1") { var R = BI().rede(ctx.estado, ctx.avaliarFam), T = porId(trechos(ctx.estado)), baixa = Infinity; arr(R.ligacoes).forEach(function (l) { var v = T[txt(l.trecho)]; if (l.tipo === "peca" && txt(l.alvo) === txt(p.id) && v && d3(v.p2, l) <= d3(v.p1, l)) baixa = Math.min(baixa, v.p2.y); }); if (y > baixa + 1e-4) return { motivo: "a saída ficaria " + cm(y - baixa) + " cm acima do tubo que chega na caixa" }; }
+if (falta > 1e-6) {
+if (p.fixo) return { motivo: "a caixa " + nome + " está fixada e o tubo chega abaixo do fundo dela" };
+var pf = r4(num(p.prof, 0) + falta); ops.push({ op: "instAlterar", id: p.id, prof: pf }); tx += "; ela ficou " + cm(falta) + " cm mais funda";
+if (pf > PROF_MAX) av.push("a caixa " + nome + " passa de 1,00 m de profundidade (NBR 8160:1999, 5.1.5.3)");
+}
+return { ops: ops, texto: tx, avisos: av, como: falta > 1e-6 ? "altura" : "comprimento" };
+}
+function fechar(ctx, ponta, alvo, o) {
+o = o || {}; var S0 = ctx._soltas || (ctx._soltas = soltas(ctx.estado, ctx.avaliarFam)), t = porId(trechos(ctx.estado))[txt(ponta.trecho)], k = ponta.ponta || (t && pontaDe(t, ponta)), op = [], E = HE(); if (!t) return { ok: false, motivo: "o tubo " + ponta.trecho + " não existe", opcoes: [] };
+function mais(como, r, extra) {
+if (!r) return null; var q = { como: como, nome: NOME[como], ok: false, sim: false, ops: [], texto: r.texto || "", avisos: arr(r.avisos), motivo: r.motivo || "" }; op.push(q); if (!r.ops) return q;
+var c = conferir(ctx, r.ops, ponta, S0); if (!c.ok) { q.motivo = c.motivo; return q; }
+q.ok = true; q.ops = r.ops; q.mudou = c.mudou; q.estado = c.estado; q.soltas = c.soltas; if (c.mudou.length) { q.sim = true; q.como = "caimento"; q.nome = NOME.caimento; q.texto = r.textoSim || (r.texto + " (" + c.mudou.map(function (m) { return "o tubo " + m.id + " iria de " + pct(m.de) + "% para " + pct(m.para) + "%"; }).join("; ") + ")"); }
+return q;
+}
+function fechou() { return op.some(function (q) { return q.ok && !q.sim; }); }
+function basta() { return fechou() && !o.todas; }
+if (alvo.tipo === "tubo") {
+var C = HC(); if (!C || !C.ligar) return { ok: false, motivo: "o motor de ligar tubos não carregou", opcoes: [] };
+[alvo.solto ? "canto" : "estender", alvo.solto ? "estender" : null].forEach(function (m) { if (!m || basta()) return; var r = C.ligar(ctx.estado, t.id, alvo.id, { modo: m, avaliarFam: ctx.avaliarFam, ops: ctx.ops }); mais("comprimento", r.ok ? { ops: r.ops, texto: minuscula(r.mensagem), avisos: r.avisos } : { motivo: minuscula(r.motivo) }); });
+} else if (alvo.tipo === "caixa") { var n = naCaixa(ctx, t, k, alvo.peca); mais(n.como || "comprimento", n); }
+else {
+var b = alvo.boca; mais("comprimento", reto(t, k, b)); var pg = null;
+if (!basta() && E && hz(t.p1, t.p2) > GEO.vertical) {
+var u = E.unirConexao(ctx.estado, alvo.id, t.id, { modo: "auto", boca: b.id, avaliarFam: ctx.avaliarFam, ops: ctx.ops }); pg = u;
+if (u.ok) mais(Math.abs(num(u.resumo && u.resumo.deslocamento, 0)) > 5e-4 || (u.resumo && u.resumo.descida) ? (u.resumo.descida ? "curvas" : "altura") : "comprimento", { ops: u.ops, texto: minuscula(u.mensagem), avisos: [] });
+else if (!u.pergunta) mais("altura", { motivo: minuscula(u.motivo || u.erro) });
+}
+if (!basta() && pg && pg.pergunta && o.recem) unir("tudo", "altura");
+if (!basta()) mais("curvas", curvas(ctx, t, k, b));
+if (!basta() && pg && pg.pergunta && !o.recem) unir("tudo", "rede");
+if (!basta()) mais("rede", levar(ctx, t, k, b));
+if ((o.todas || !fechou()) && pg && pg.pergunta) unir("tubo", "caimento");
+}
+function unir(modo, como) { var r = E.unirConexao(ctx.estado, alvo.id, t.id, { modo: modo, boca: alvo.boca.id, avaliarFam: ctx.avaliarFam, ops: ctx.ops }); mais(como, r.ok ? { ops: r.ops, texto: minuscula(r.mensagem) } : { motivo: minuscula(r.motivo || r.erro) }); }
+op.sort(function (a, c) { return ORDEM.indexOf(a.como) - ORDEM.indexOf(c.como); });
+var boa = op.filter(function (q) { return q.ok && !q.sim; })[0] || null, sim = op.filter(function (q) { return q.ok && q.sim; })[0] || null, ruim = op.filter(function (q) { return !q.ok && q.motivo; });
+if (boa) return { ok: true, como: boa.como, ops: boa.ops, texto: boa.texto, avisos: boa.avisos, estado: boa.estado, soltas: boa.soltas, opcoes: op, alvo: alvo };
+return { ok: false, sim: sim, motivo: ruim.length ? ruim[ruim.length - 1].motivo : "não há como ligar sem mudar o caimento", opcoes: op, alvo: alvo };
+}
+function minuscula(s) { s = txt(s).replace(/\.$/, ""); return s.charAt(0).toLowerCase() + s.slice(1); }
+function alvos(ctx, s, t, k, o) {
+var I = BI(), R = ctx._rede || (ctx._rede = I.rede(ctx.estado, ctx.avaliarFam)), P = t[k], ALC = num(o.alcance, GEO.alcance), L = [], usadas = {}, ins = ctx.estado.instalacoes || {};
+function perto(p) { return hz(p, P) <= ALC && Math.abs(p.y - P.y) <= GEO.altura; }
+function dirDe(c) { var v = c.dirTubo, h = v ? Math.sqrt(v.x * v.x + v.z * v.z) : 0; return h > 0.05 ? { x: v.x / h, z: v.z / h } : null; }
+arr(R.ligacoes).forEach(function (l) { usadas[txt(l.alvo)] = 1; });
+arr(ctx._cons || (ctx._cons = I.conectoresDoEstado(ctx.estado, ctx.avaliarFam))).forEach(function (c) {
+if (c.sistema !== t.sistema || usadas[txt(c.id)] || !perto(c)) return; if (o.so && !o.so[txt(c.famInst)] && !o.so[txt(t.id)]) return;
+L.push({ tipo: "boca", id: txt(c.famInst), nome: txt(c.nome), d: d3(c, P), boca: { id: c.id, x: c.x, y: c.y, z: c.z, dn: num(c.dn, 0), papel: c.papel, famInst: c.famInst, dir: dirDe(c) } });
+});
+arr(ins.pecas).forEach(function (p) {
+var D = I.PECAS && I.PECAS[p.peca]; if (!D || arr(D.sistemas).indexOf(t.sistema) < 0 || (o.so && !o.so[txt(p.id)] && !o.so[txt(t.id)])) return;
+var bs = []; try { bs = HB() ? HB().bocas(ctx.estado, p) : []; } catch (e) { bs = []; }
+if (!arr(bs).length) { if (p.hub && hz(p.hub, P) <= ALC + p.hub.r) L.push({ tipo: "caixa", id: txt(p.id), nome: txt(p.nome || p.id), d: Math.max(0, hz(p.hub, P) - p.hub.r), peca: p }); return; }
+bs.forEach(function (b) { if (b.ocupada || !perto(b)) return; L.push({ tipo: "boca", id: txt(p.id), nome: txt(p.nome || p.id), d: d3(b, P), boca: { id: b.id, x: b.x, y: b.y, z: b.z, dn: num(b.dn, 0), papel: b.papel, dir: b.dir ? { x: b.dir.x, z: b.dir.z } : null } }); });
+});
+var sol = chaves(ctx.estado, ctx._soltas || (ctx._soltas = soltas(ctx.estado, ctx.avaliarFam)));
+trechos(ctx.estado).forEach(function (v) {
+if (v.id === t.id || v.sistema !== t.sistema || (o.so && !o.so[txt(v.id)] && !o.so[txt(t.id)])) return;
+var q = noSegmento(P, v), d = d3(q, P), sp = ["p1", "p2"].filter(function (w) { return sol[v.id + "|" + w]; })[0] || null; if (d > ALC || Math.abs(q.y - P.y) > GEO.altura) return;
+L.push({ tipo: "tubo", id: txt(v.id), d: d, solto: sp });
+});
+return L.sort(function (a, b) { return a.d - b.d; });
+}
+function noSegmento(P, v) { var a = v.p1, b = v.p2, u = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }, L2 = u.x * u.x + u.y * u.y + u.z * u.z, s = L2 > 0 ? Math.max(0, Math.min(1, ((P.x - a.x) * u.x + (P.y - a.y) * u.y + (P.z - a.z) * u.z) / L2)) : 0; return { x: a.x + u.x * s, y: a.y + u.y * s, z: a.z + u.z * s }; }
+function contexto(ctx) {
+var f = ctx.avaliarFam || ctx.avaliar, m = {};
+return { estado: ctx.estado, ops: arr(ctx.ops), avaliarFam: function (a, b, i) { var k = a + "|" + b + "|" + JSON.stringify(i || {}); return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : (m[k] = f(a, b, i)); } };
+}
+function iniciar(ctx, o) {
+o = o || {}; var c = contexto(ctx), ids = null, S, T; if (!c.estado || !BI() || !BE()) return null; S = c._soltas = soltas(c.estado, c.avaliarFam); T = porId(trechos(c.estado));
+if (arr(o.ids).length) { ids = {}; o.ids.forEach(function (i) { ids[semEdit(i)] = 1; }); }
+var fila = S.map(function (s) { var t = T[txt(s.trecho)]; return { trecho: txt(s.trecho), sistema: s.sistema, ponta: t ? pontaDe(t, s) : null, x: s.x, y: s.y, z: s.z }; }).filter(function (s) {
+if (!s.ponta) return false; if (!ids || ids[s.trecho]) return true;
+return alvos(c, s, T[s.trecho], s.ponta, { so: ids }).length > 0;
+});
+return { c: c, o: o, ids: ids, fila: fila, total: fila.length, n: 0, itens: [], ops: [], mudou: {} };
+}
+function passo(st) {
+if (!st || !st.fila.length) return false; var s = st.fila.shift(), c = st.c, T = porId(trechos(c.estado)), t = T[s.trecho], it = { trecho: s.trecho, ponta: s.ponta, sistema: s.sistema, x: s.x, y: s.y, z: s.z, ok: false, texto: "", motivo: "", avisos: [] }, sim = null, mot = null; st.n++; st.itens.push(it);
+if (!t || !c._soltas.some(function (q) { return txt(q.trecho) === s.trecho && pontaDe(t, q) === s.ponta; })) { it.ok = true; it.junto = true; it.texto = "a ponta do tubo " + s.trecho + " fechou junto com outra"; return st.fila.length > 0; }
+var L = alvos(c, s, t, s.ponta, { so: st.ids, alcance: st.o.alcance }), n = 0;
+for (var i = 0; i < L.length && n < GEO.tentativas; i++) {
+var r = fechar(c, s, L[i], { recem: st.o.recem && st.o.recem[L[i].id] }); n++;
+if (r.ok) {
+it.ok = true; it.como = r.como; it.texto = r.texto; it.avisos = arr(r.avisos); it.alvo = L[i].id; st.ops = st.ops.concat(r.ops);
+st.c = { estado: r.estado, avaliarFam: c.avaliarFam, ops: c.ops.concat([{ op: "lote", id: "hp-" + st.n, ops: r.ops }]), _soltas: r.soltas }; return st.fila.length > 0;
+}
+if (!sim && r.sim) sim = r.sim; if (!mot) mot = (L[i].tipo === "tubo" ? "com o tubo " + L[i].id : "com " + (L[i].nome || L[i].id)) + ": " + r.motivo;
+}
+if (sim) { it.sim = { texto: sim.texto, ops: sim.ops }; it.motivo = "só liga mudando o caimento de tubo desenhado: " + sim.texto; }
+else it.motivo = mot || "nenhuma boca nem tubo de " + (BI().SISTEMAS[s.sistema] || { nome: s.sistema }).nome.toLowerCase() + " a até " + txt(num(st.o.alcance, GEO.alcance)).replace(".", ",") + " m";
+return st.fila.length > 0;
+}
+function fim(st) {
+var liga = st.itens.filter(function (i) { return i.ok; }), resta = st.itens.filter(function (i) { return !i.ok; });
+return { ok: liga.length > 0, total: st.total, ligam: liga.length, resta: resta, itens: st.itens, ops: st.ops, estado: st.c.estado,
+texto: !st.total ? "nenhuma ponta solta" : (liga.length ? (liga.length === 1 ? "1 ponta ligada" : liga.length + " pontas ligadas") : "nenhuma ponta ligada") + (resta.length ? "; " + (resta.length === 1 ? "1 continua solta" : resta.length + " continuam soltas") : "") };
+}
+function fimDaRede(ctx, id) {
+var c = contexto(ctx), S = soltas(c.estado, c.avaliarFam).filter(function (q) { return txt(q.trecho) === txt(id); }), t = porId(trechos(c.estado))[txt(id)], o, k; if (!S.length || !t) return { ok: false, motivo: "o tubo " + id + " não tem ponta solta" };
+k = S.length > 1 ? "ambos" : pontaDe(t, S[0]); if (t.continua && t.continua !== k) k = "ambos"; o = HE()._int.opCompleta(t, t.p1, t.p2); o.continua = k; o.saidaLivre = "fim da rede";
+var falta = S.some(function (s) { var kk = pontaDe(t, s), P = t[kk], Q = t[outra(kk)], L = d3(P, Q) || 1; return alvos(c, s, t, kk, { alcance: GEO.espera }).some(function (a) { var b = a.boca, d = b && d3(b, P); return b && (d <= BI().TOL || (d <= GEO.espera && ((b.x - P.x) * (P.x - Q.x) + (b.y - P.y) * (P.y - Q.y) + (b.z - P.z) * (P.z - Q.z)) / (d * L) >= 0.9)); }); });
+c._soltas = null;
+if (falta || soltas(aplicar(c, [o]), c.avaliarFam).some(function (q) { return txt(q.trecho) === txt(id); })) return { ok: false, motivo: "há uma boca ou outro tubo do mesmo sistema logo à frente dela: use Ligar a ponta solta" };
+return { ok: true, ops: [o], ponta: k };
+}
+function propor(ctx, o) { var st = iniciar(ctx, o); if (!st) return { ok: false, total: 0, ligam: 0, resta: [], itens: [], ops: [], texto: "o motor das instalações não carregou" }; while (passo(st)) {} return fim(st); }
+function aoPor(ctx, op, o) {
+var c0 = contexto(ctx), r = aoPorEm(c0, op), t, v, q, L, k, bom; if (!r || !op || op.op !== "familia" || !r.ligou) return r;
+v = aoLado(c0, op, r); if (!v) return r; q = aoPorEm(c0, v.op); L = mexe(r); if (q && !q.ligou) return r;
+if (!q) q = { op: v.op, texto: "", avisos: [], n: r.n, restam: soltas(BE().aplicar(copia(c0.ops.concat([v.op]))), c0.avaliarFam).length };
+k = q.op === v.op ? 0 : mexe(q); if (q.restam > r.restam || k >= L) return r;
+t = "a peça andou " + cm(v.d) + " cm para o lado, até a espera" + (q.texto ? "; " + q.texto : ""); bom = { como: "peca", nome: NOME.peca, ok: true, sim: false, base: v.op, ops: q.op === v.op ? [] : q.op.ops.slice(1), texto: t, avisos: q.avisos };
+return { op: { op: "lote", id: "ima-" + op.id, origem: "hid-ima", pedido: t, ops: [v.op].concat(bom.ops) }, ligou: true, texto: t, como: "peca", n: q.n, restam: q.restam, opcoes: [bom].concat(r.opcoes.map(function (x) { if (x.como === "todas") x.nome = NOME.rede; return x; })), ponta: r.ponta, alvo: r.alvo, base: op, avisos: q.avisos };
+}
+function mexe(r) { var m = {}; arr(r.op.ops).slice(1).forEach(function (q) { arr(q.ids).concat(q.id != null ? [q.id] : []).forEach(function (i) { m[txt(i)] = 1; }); }); return Object.keys(m).length; }
+function aoLado(c0, op, r) {
+var b = r.alvo && r.alvo.tipo === "boca" ? r.alvo.boca : null, a = num(op.rotY, 0), u, s, N, I = BI(); if (!b || b.famInst == null) return null; u = b.dir ? { x: -b.dir.z, z: b.dir.x } : { x: Math.cos(a), z: -Math.sin(a) };
+s = (r.ponta.x - b.x) * u.x + (r.ponta.z - b.z) * u.z; if (Math.abs(s) < GEO.noEixo || Math.abs(s) > GEO.ima) return null; N = copia(op); N.x = r4(num(op.x, 0) + u.x * s); N.z = r4(num(op.z, 0) + u.z * s);
+function vol(q) { return I.volumesFamilias({ familias: [q] }, c0.avaliarFam)[0]; }
+var A = vol(op), B2 = vol(N), H = dep("HidImplantacao", "./hidimplantacao.js"), V = [], ruim; if (!A || !B2) return { op: N, d: s };
+try { V = arr(H && H._int.paredes(c0.estado, {})).filter(function (w) { return !(w.altura > 0) || (w.base < A.y1 && w.base + w.altura > A.y0); }).map(function (w) { var L = hz(w.p1, w.p2) || 1; return { cx: (w.p1.x + w.p2.x) / 2, cz: (w.p1.z + w.p2.z) / 2, ux: (w.p2.x - w.p1.x) / L, uz: (w.p2.z - w.p1.z) / L, hl: L / 2, hw: w.esp / 2 }; }); } catch (e) { V = []; }
+V = V.concat(I.volumesFamilias(c0.estado, c0.avaliarFam).filter(function (w) { return w.y0 < A.y1 && w.y1 > A.y0; })); ruim = V.some(function (w) { return entra(B2, w) > entra(A, w) + GEO.lado; });
+return ruim ? null : { op: N, d: s };
+}
+function entra(a, b) {
+var m = Infinity; [a, b].forEach(function (q) { [[q.ux, q.uz], [-q.uz, q.ux]].forEach(function (e) {
+function meia(w) { return w.hl * Math.abs(w.ux * e[0] + w.uz * e[1]) + w.hw * Math.abs(-w.uz * e[0] + w.ux * e[1]); }
+m = Math.min(m, meia(a) + meia(b) - Math.abs((a.cx - b.cx) * e[0] + (a.cz - b.cz) * e[1]));
+}); }); return Math.max(0, m);
+}
+function aoPorEm(c0, op) {
+var ins = c0.estado && c0.estado.instalacoes, id = op && op.id != null ? txt(op.id) : "", novo, puxou; if (!ins || !id || !trechos(c0.estado).length) return null;
+var T0 = porId(trechos(c0.estado)); novo = (op.op === "familia" && !porId(c0.estado.familias)[id]) || (op.op === "peca" && !porId(ins.pecas)[id]); puxou = op.op === "trecho" && !!T0[id];
+if (!novo && !puxou) return null; if (["kit", "kitParte", "amb", "rede", "predio"].some(function (m) { return op[m] != null; })) return null;
+var S = c0._soltas = soltas(c0.estado, c0.avaliarFam); if (!S.length && !puxou) return null;
+if (novo && !S.some(function (s) { return hz(s, op) <= GEO.ima + 1; })) return null;
+var c = { estado: BE().aplicar(copia(c0.ops.concat([op]))), avaliarFam: c0.avaliarFam, ops: c0.ops.concat([op]) }, so = {}, rec = {}, feitos = [], oferta = null, tentou = {}; so[id] = 1; rec[id] = 1; c._soltas = soltas(c.estado, c.avaliarFam);
+function perto() {
+var T = porId(trechos(c.estado)), L = []; c._soltas.forEach(function (s) {
+var t = T[txt(s.trecho)], k = t && pontaDe(t, s); if (!t || (puxou && (txt(t.id) !== id || d3(t[k], T0[id][k]) < 1e-4))) return;
+alvos(c, s, t, k, { so: so, alcance: GEO.ima }).forEach(function (a) { var ch = t.id + k + a.tipo + a.id + (a.boca ? a.boca.id : ""); if ((a.tipo !== "tubo" || (puxou && a.d <= GEO.encosta)) && !tentou[ch]) L.push({ s: { trecho: txt(t.id), ponta: k, x: s.x, y: s.y, z: s.z }, a: a, ch: ch }); });
+});
+return L.sort(function (a, b) { return a.a.d - b.a.d; });
+}
+for (var v = 0; v < GEO.tentativas * 2; v++) {
+var q = perto()[0], r; if (!q) break; tentou[q.ch] = 1; r = fechar(c, q.s, q.a, { recem: !puxou, todas: true });
+if (r.ok) { feitos.push({ r: r, q: q }); c = { estado: r.estado, avaliarFam: c.avaliarFam, ops: c.ops.concat([{ op: "lote", id: "hp-ima" + v, ops: r.ops }]), _soltas: r.soltas }; } else if (r.sim && !oferta) oferta = { r: r, q: q };
+}
+if (!feitos.length && !oferta) return null;
+if (!feitos.length) return { op: op, ligou: false, texto: oferta.r.sim.texto, como: null, opcoes: oferta.r.opcoes, ponta: oferta.q.s, alvo: oferta.q.a, base: op, avisos: [] };
+var p0 = feitos[0], ops = [], tx = [], av = []; feitos.forEach(function (f) { ops = ops.concat(f.r.ops); tx.push(f.r.texto); av = av.concat(arr(f.r.avisos)); }); tx = tx.join("; ");
+return { op: { op: "lote", id: "ima-" + id, origem: "hid-ima", pedido: tx, ops: [op].concat(ops) }, ligou: true, texto: tx, como: feitos.length > 1 ? "todas" : p0.r.como, n: feitos.length, restam: c._soltas.length,
+opcoes: feitos.length > 1 ? [{ como: "todas", nome: "Ligar as " + feitos.length + " pontas", ok: true, sim: false, ops: ops, texto: tx, avisos: av }] : p0.r.opcoes, ponta: p0.q.s, alvo: p0.q.a, base: op, avisos: av };
+}
+var HidPontas = { VERSAO: 1, GEO: GEO, ORDEM: ORDEM, NOME: NOME, PROF_MAX: PROF_MAX, soltas: soltas, fechar: fechar, alvos: function (ctx, s, o) { var c = contexto(ctx), t = porId(trechos(c.estado))[txt(s.trecho)]; return t ? alvos(c, s, t, s.ponta || pontaDe(t, s), o || {}) : []; },
+iniciar: iniciar, passo: passo, fim: fim, propor: propor, aoPor: aoPor, fimDaRede: fimDaRede, _int: { curvas: curvas, reto: reto, naCaixa: naCaixa, conferir: conferir, contexto: contexto } };
+global.HidPontas = HidPontas;
+if (typeof module !== "undefined" && module.exports) module.exports = HidPontas;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/hidcantoui.js ==== */
 try {
 (function (global) {
@@ -76014,7 +76759,7 @@ U._mostrar(d); return d;
 },
 _topo: function () { var b = B(), l = b && b.editarOps ? b.editarOps() : []; return { n: l.length, id: l.length ? l[l.length - 1].id : null }; },
 _regravar: function (d, r, modo) {
-var b = B(), t = U._topo(); if (!b || !d.lote || t.n !== d.lote.n || t.id !== d.lote.id) { U.fechar(); aviso("O modelo mudou depois da caixa: a escolha não vale mais. Use o botão direito na caixa › Alinhar com a caixa vizinha."); return false; }
+var b = B(), t = U._topo(); if (!b || !d.lote || t.n !== d.lote.n || t.id !== d.lote.id) { U.fechar(); aviso(d.html ? "O modelo mudou depois da ligação: a escolha não vale mais. Desfaça com Ctrl+Z, se for o caso." : "O modelo mudou depois da caixa: a escolha não vale mais. Use o botão direito na caixa › Alinhar com a caixa vizinha."); return false; }
 if (!b.desfazer()) return false;
 var lt = d.aplicar ? d.aplicar(r) : U.lote(d.opF, r, d.item), ok = b.editarLote(lt); if (!ok) { aviso("Não consegui gravar a troca."); return false; }
 d.r = r; d.modo = modo; d.lote = U._topo(); status(r.texto + ". Um Ctrl+Z desfaz tudo."); U._mostrar(d); return true;
@@ -76022,6 +76767,7 @@ d.r = r; d.modo = modo; d.lote = U._topo(); status(r.texto + ". Um Ctrl+Z desfaz
 escolher: function (k) {
 var d = U._barra && U._barra.d, H = L(); if (!d) return false;
 if (k === "fechar") { U.fechar(); return true; }
+if (d.escolher) return d.escolher(k);
 if (k === "caimento" || k === "inverter") {
 var o = com(d.o, { modo: d.modo === "outra" ? "ficar" : d.modo }); if (k === "caimento") o.caimento = true; else { if (!d.r.inverte) return false; o.inverter = d.r.inverte.ids; o.trocar = d.r.inverte.trocar; }
 if (d.o.inverter && k !== "inverter") o.inverter = d.o.inverter;
@@ -76034,6 +76780,7 @@ var q = d.alt && d.alt[k]; if (!q || !q.ok || k === d.modo) return false;
 return U._regravar(d, q.proposta, k);
 },
 html: function (d) {
+if (d.html) return d.html(d) + '<button type="button" class="hlc-x" data-hlc="fechar" aria-label="Fechar" title="Fechar (Esc)">×</button>';
 var a = d.alt, h = "", ops = [["esta", "Alinhar esta caixa"], ["outra", "Alinhar a outra caixa"], ["ficar", "Deixar como está"]];
 if (a) {
 ops.forEach(function (x) { var q = a[x[0]]; if (!q) return; if (x[0] === "outra" && !a.outraCaixa) x[1] = "Alinhar o outro tubo";
@@ -76066,14 +76813,15 @@ el.style.left = Math.round(Math.max(8, Math.min(W - w - 8, q.x + 34))) + "px"; e
 },
 _mostrar: function (d) {
 var doc = global.document; if (!doc || !doc.body) return; U.fechar(); U._estilo(doc);
-var el = doc.createElement("div"); el.className = "hlc"; el.setAttribute("role", "toolbar"); el.setAttribute("aria-label", "Como alinhar a caixa"); el.setAttribute("data-hid-liga-barra", d.modo || ""); el.innerHTML = U.html(d); (doc.querySelector(".bim-revit") || doc.body).appendChild(el);
+var el = doc.createElement("div"); el.className = "hlc"; el.setAttribute("role", "toolbar"); el.setAttribute("aria-label", d.titulo || "Como alinhar a caixa"); el.setAttribute("data-hid-liga-barra", d.modo || ""); el.innerHTML = U.html(d); (doc.querySelector(".bim-revit") || doc.body).appendChild(el);
 U._barra = { el: el, d: d }; U._lugar(el, d);
 el.addEventListener("pointerdown", function (e) { e.stopPropagation(); }); el.addEventListener("click", function (e) { var bt = e.target && e.target.closest ? e.target.closest("[data-hlc]") : null; e.stopPropagation(); if (bt && !bt.disabled) U.escolher(bt.getAttribute("data-hlc")); });
 U._fora = function (e) { if (U._barra && !U._barra.el.contains(e.target)) U.fechar(); };
 U._tecla = function (e) { if (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key || ""))) U.fechar(); };
 doc.addEventListener("pointerdown", U._fora, true); global.addEventListener("keydown", U._tecla, true);
 function vencer() { if (!U._barra || U._barra.el !== el) return; if (el.matches(":hover") || el.contains(doc.activeElement)) { U._tempo = setTimeout(vencer, 2000); return; } U.fechar(); }
-U._tempo = setTimeout(vencer, VIDA);
+function contar() { if (U._barra && U._barra.el === el && !U._tempo) U._tempo = setTimeout(vencer, VIDA); }
+if (global.requestAnimationFrame) global.requestAnimationFrame(function () { global.requestAnimationFrame(contar); }); else contar();
 },
 fechar: function () {
 var x = U._barra, doc = global.document; U._barra = null; if (U._tempo) { clearTimeout(U._tempo); U._tempo = null; }
@@ -76103,6 +76851,193 @@ return [{ id: ID, rotulo: "Alinhar com a caixa vizinha", topo: true, fn: functio
 }
 };
 global.HidLigaCaixaUI = U;
+if (typeof module !== "undefined" && module.exports) module.exports = U;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidpontasui.js ==== */
+try {
+(function (global) {
+"use strict";
+var ID = "hid-ligar-pontas", NS = "http://www.w3.org/2000/svg", ESPERA = 350, RAIO = 8, MAX = 200;
+function arr(a) { return Array.isArray(a) ? a : []; }
+function txt(v) { return v == null ? "" : String(v); }
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
+function B() { return global.BIM || null; }
+function M() { return dep("HidPontas", "./hidpontas.js"); }
+function BR() { return dep("HidLigaCaixaUI", "./hidligacaixaui.js"); }
+function esc(s) { return txt(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
+function aviso(t) { status(t); try { if (global.UI && global.UI.toast) global.UI.toast(t, "aviso"); } catch (e) {} }
+function maiuscula(s) { s = txt(s); return s.charAt(0).toUpperCase() + s.slice(1); }
+function semEdit(u) { return txt(u).replace(/^edit:/, ""); }
+function n(q, um, varios) { return q + " " + (q === 1 ? um : varios); }
+function agora() { return new Date().getTime(); }
+function idLote(p) { return p + "-" + agora().toString(36); }
+var U = {
+VERSAO: 1, ID_CMD: ID, marcas: [], _el: null, _t: null, _raf: null, _ate: 0, _sig: null, _vis: null, _visT: 0, _nOps: null, _pend: null, _st: null,
+_ativo: function () { var P = global.BimPrevia; if (!P || typeof P.hidro !== "function") return true; try { return !!P.hidro(); } catch (e) { return true; } },
+_ctx: function () {
+var b = B(), e = null; try { e = b && b.editarEstado ? b.editarEstado() : null; } catch (x) { e = null; }
+return e && e.estado && M() ? { b: b, estado: e.estado, avaliarFam: b.familiaAvaliar, ops: b.editarOps ? b.editarOps() : [] } : null;
+},
+_sel: function () { var b = B(); try { return arr(b && b.selecao ? b.selecao().uids : []).map(semEdit); } catch (e) { return []; } },
+_disciplina: function () { var D = global.BimDisciplinas, a = null; try { a = D && D.atual ? D.atual() : null; } catch (e) { a = null; } return !a || a === "hidraulica" || a === "completo"; },
+aoReconstruir: function () {
+if (!global.document || !global.setTimeout) return; if (U._t) global.clearTimeout(U._t);
+U._t = global.setTimeout(function () { U._t = null; U.remarcar(); }, ESPERA);
+},
+remarcar: function () {
+var c = U._ativo() ? U._ctx() : null, H = M(), L = [], antes = U.marcas, nA = U._nOps, R = global.BimInstUI && global.BimInstUI._ultimaRede; if (!H) return [];
+if (c && arr(c.estado.instalacoes && c.estado.instalacoes.trechos).length) { try { L = H.soltas(c.estado, c.avaliarFam, R || null).slice(0, MAX); } catch (e) { L = []; } }
+U.marcas = L.map(function (s) { return { trecho: txt(s.trecho), x: s.x, y: s.y, z: s.z, sistema: s.sistema }; }); U._nOps = c ? c.ops.length : null; U._vis = null; U._sig = null;
+U._contarNovas(c, antes, nA); U._acordar(); return U.marcas;
+},
+_contarNovas: function (c, antes, nA) {
+if (!c || nA == null || c.ops.length !== nA + 1) return; var op = c.ops[c.ops.length - 1], apagou = op && (op.op === "apagar" || (op.op === "lote" && /^(delete|modificar|hidautocorrige|)$/.test(txt(op.origem)) && arr(op.ops).some(function (q) { return q.op === "apagar"; }))); if (!apagou) return;
+var m = {}; antes.forEach(function (a) { m[a.trecho] = (m[a.trecho] || 0) + 1; }); var novas = U.marcas.filter(function (a) { if (m[a.trecho] > 0) { m[a.trecho]--; return false; } return true; }).length;
+if (novas) status((novas === 1 ? "Ficou 1 ponta solta, marcada" : "Ficaram " + novas + " pontas soltas, marcadas") + " em vermelho. Use Ligar pontas soltas, ou Ctrl+Z desfaz.");
+},
+_acordar: function () { U._ate = agora() + 700; if (!U._raf && global.requestAnimationFrame) U._raf = global.requestAnimationFrame(U._passo); },
+_passo: function () {
+U._raf = null; var mudou = false; try { mudou = U._quadro(); } catch (e) { mudou = false; } if (mudou) U._ate = agora() + 700;
+if (U.marcas.length && agora() < U._ate) U._raf = global.requestAnimationFrame(U._passo);
+},
+_folha: function () {
+var d = global.document; if (U._el && U._el.parentNode) return U._el; if (!d || !d.body) return null;
+U._el = d.createElementNS(NS, "svg"); U._el.setAttribute("class", "hid-pontas"); U._el.setAttribute("aria-hidden", "true"); U._el.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:38;pointer-events:none"; d.body.appendChild(U._el); return U._el;
+},
+_visiveis: function () {
+var C = global.HidCantoUI, v = C && C._vista ? C._vista() : null, id = v ? v.getAttribute("data-vista") : "3d", D = global.Bim2D, k = id && id !== "3d" && D && D._cache && D._cache[id] ? D._cache[id].dados : null, t = agora();
+if (U._vis && U._vis.id === id && U._vis.dados === k && (id && id !== "3d" || t - U._visT < 1500)) return U._vis.L;
+var T = {}, c = U._ctx(), L = [], f = null; arr(c && c.estado.instalacoes && c.estado.instalacoes.trechos).forEach(function (q) { T[txt(q.id)] = q; });
+try { f = C && C._filtro ? C._filtro() : null; } catch (e) { f = null; }
+L = U.marcas.filter(function (m) { return T[m.trecho] && (!f || f(T[m.trecho])); });
+if (k && k.linhasUd) { var des = {}; arr(k.linhasUd).forEach(function (q) { if (q && q.u) des[q.u] = 1; }); L = L.filter(function (m) { return des["edit:" + m.trecho]; }); }
+U._vis = { id: id, dados: k, L: L }; U._visT = t; return L;
+},
+_quadro: function () {
+var K = global.BimInstCon, C = global.HidCantoUI, el = U._folha(); if (!el) return false;
+var v = C && C._vista ? C._vista() : null, r = v && v.getClientRects().length ? v.getBoundingClientRect() : null, pr = U.marcas.length && r && r.width > 1 && U._disciplina() && K && K._projetor ? K._projetor() : null;
+var P = [], s = ""; if (pr) U._visiveis().forEach(function (m) { var q = pr(m); if (q && q.x > r.left && q.x < r.right && q.y > r.top && q.y < r.bottom) P.push(q); });
+s = P.map(function (q) { return Math.round(q.x * 2) + "," + Math.round(q.y * 2); }).join(" "); if (s === U._sig) return false; U._sig = s;
+while (el.firstChild) el.removeChild(el.firstChild);
+P.forEach(function (q) { [["#fff", 5], ["#d1172a", 2.2]].forEach(function (e) { var o = global.document.createElementNS(NS, "circle"); o.setAttribute("cx", q.x); o.setAttribute("cy", q.y); o.setAttribute("r", RAIO); o.setAttribute("fill", "none"); o.setAttribute("stroke", e[0]); o.setAttribute("stroke-width", e[1]); if (e[1] > 3) o.setAttribute("stroke-opacity", ".8"); el.appendChild(o); }); });
+return true;
+},
+_soUma: function (o) {
+if (!o) return null; if (o.op !== "lote") return o; var L = arr(o.ops); return L.length === 1 && /^(|modificar|hidcanto|hidarrastar)$/.test(txt(o.origem)) ? L[0] : null;
+},
+aoGravar: function (o, estado, ops, avaliar, kitLigado) {
+var H = M(), q = U._soUma(o); if (!H || !q || !U._ativo() || !/^(familia|peca|trecho)$/.test(txt(q.op))) return null;
+if (kitLigado && q.op === "familia") return null;
+var r = null; try { r = H.aoPor({ estado: estado, avaliarFam: avaliar, ops: ops }, q, {}); } catch (e) { r = null; } if (!r) return null;
+U._pend = { base: q, id: idLote("ima"), nOps: arr(ops).length, r: r, atual: r.opcoes.filter(function (x) { return x.ok && !x.sim && x.como === r.como; })[0] || null };
+if (global.setTimeout) global.setTimeout(U._mostrarBarra, 90);
+return r.ligou ? U._lote(U._pend, U._pend.atual) : null;
+},
+_lote: function (d, q) { var b = q && q.base ? q.base : d.base; return { op: "lote", id: d.id, origem: "hid-ima", pedido: q ? q.texto : "", ops: (b ? [b] : []).concat(q ? q.ops : []) }; },
+_mostrarBarra: function () {
+var p = U._pend, c = U._ctx(), K = BR(); U._pend = null; if (!p || !c || !K || c.ops.length !== p.nOps + 1) return;
+U._barra(p, p.atual); status(p.atual ? maiuscula(p.atual.texto) + ". Um Ctrl+Z desfaz tudo." : "O tubo " + p.r.ponta.trecho + " não ligou sozinho: só fecha mudando o caimento dele. Escolha na barra, ou deixe solto.");
+},
+_barra: function (p, atual) {
+var K = BR(), op = p.r.opcoes.filter(function (x) { return x.ok; }), v = {}; op = op.filter(function (x) { if (v[x.como]) return false; v[x.como] = 1; return true; });
+var pose = { x: p.r.ponta.x, y: p.r.ponta.y, z: p.r.ponta.z }, d = { titulo: "Como ligar a ponta do tubo", modo: atual ? atual.como : "solto", r: { texto: atual ? atual.texto : p.r.ligou === false ? "só liga mudando o caimento: " + p.r.texto : "a ponta ficou solta", pose: pose }, lote: K._topo(),
+aplicar: function (r) { return U._lote(p, r.q); },
+html: function (x) {
+var h = "", at = x.r.q === undefined ? atual : x.r.q; op.forEach(function (q, i) { h += '<button type="button" data-hlc="op' + i + '"' + (q === at ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + ' title="' + esc(maiuscula(q.texto) + (q.sim ? ". O caimento de tubo desenhado só muda com o seu sim." : "")) + '">' + esc(q.nome) + "</button>"; });
+return h + '<button type="button" data-hlc="solto"' + (at ? ' aria-pressed="false"' : ' class="on" aria-pressed="true"') + ' title="A ponta fica solta e marcada em vermelho">Deixar solto</button><span class="hlc-m" data-hlc-aviso>' + esc(maiuscula(x.r.texto)) + "." + (at && arr(at.avisos).length ? " Atenção: " + esc(at.avisos[0]) + "." : "") + "</span>";
+},
+escolher: function (k) {
+var q = k === "solto" ? null : op[Number(k.slice(2))], t = K._topo(); if (k !== "solto" && !q) return false;
+if (!q && !p.base) { K.fechar(); if (t.n !== d.lote.n || t.id !== d.lote.id || !B().desfazer()) { aviso("O modelo mudou depois da ligação: desfaça com Ctrl+Z."); return false; } status("A ponta do tubo " + p.r.ponta.trecho + " voltou a ficar solta."); return true; }
+return K._regravar(d, { q: q, texto: q ? maiuscula(q.texto) : "A ponta ficou solta", pose: pose, avisos: q ? arr(q.avisos) : [] }, q ? q.como : "solto");
+} };
+K._mostrar(d); return d;
+},
+ligar: function (ids) {
+var c = U._ctx(), H = M(); if (!c) { aviso("Abra o projeto no BIM primeiro."); return null; } if (U._st) { status("Já estou ligando as pontas: Esc cancela."); return null; }
+var sel = arr(ids).length ? ids.map(semEdit) : U._sel(), ins = c.estado.instalacoes || {}, vale = {}; [ins.trechos, ins.pecas, c.estado.familias].forEach(function (L) { arr(L).forEach(function (q) { vale[txt(q.id)] = 1; }); });
+sel = sel.filter(function (i) { return vale[i]; });
+var st = H.iniciar(c, { ids: sel }); if (!st || !st.total) { status(sel.length ? "A seleção não tem ponta solta." : "Nenhuma ponta solta no projeto: a rede está toda ligada."); return { ok: false, total: 0 }; }
+U._st = st; st.nOps = c.ops.length; U._teclaSt(true); U._fatia(); return st;
+},
+_fatia: function () {
+var st = U._st; if (!st) return; status("Ligando pontas soltas: " + Math.min(st.n + 1, st.total) + " de " + st.total + "… Esc cancela.");
+global.setTimeout(function () { if (U._st !== st) return; var mais = false; try { mais = M().passo(st); } catch (e) { U._fimSt(); aviso("Não consegui fazer a conta (" + (e && e.message) + "). Nada foi mudado."); return; } if (mais) U._fatia(); else U._pronto(st); }, 0);
+},
+_teclaSt: function (liga) { if (!global.addEventListener) return; if (!U._kSt) U._kSt = function (e) { if (e.key === "Escape" && U._st) { e.preventDefault(); e.stopPropagation(); U._fimSt(); status("Cancelado: nada mudou."); } }; global[liga ? "addEventListener" : "removeEventListener"]("keydown", U._kSt, true); },
+_fimSt: function () { U._st = null; U._teclaSt(false); },
+_pronto: function (st) {
+U._fimSt(); var r = M().fim(st), K = global.HidKitUI, c = U._ctx(); if (!c || c.ops.length !== st.nOps) { aviso("O modelo mudou durante a conta: peça de novo."); return null; }
+if (!r.ligam) { var m = r.resta[0]; aviso((r.total === 1 ? "A ponta do tubo " + m.trecho + " não ligou: " : "Nenhuma das " + r.total + " pontas ligou. A primeira, do tubo " + m.trecho + ": ") + m.motivo + "."); if (r.total === 1 && m.sim) U.umaPonta(m.trecho); return r; }
+if (!K || !K._planoCorrigir) { aviso("A prévia do hidrossanitário não carregou."); return r; }
+var mud = {}, apg = {}; r.ops.forEach(function (q) { arr(q.op === "lote" ? q.ops : [q]).forEach(function (x) { arr(x.ids).concat(x.id != null ? [x.id] : []).forEach(function (i) { (x.op === "apagar" ? apg : mud)[txt(i)] = 1; }); }); });
+var P = K._planoCorrigir(K._ctx(), { ops: r.ops, texto: r.itens.filter(function (i) { return i.ok; }).map(function (i) { return i.texto + (i.avisos.length ? " (atenção: " + i.avisos[0] + ")" : ""); }).join("; "), mudados: Object.keys(mud), apagados: Object.keys(apg),
+restam: r.resta.map(function (i) { return { titulo: "ponta que continua solta", texto: "tubo " + i.trecho + ": " + i.motivo, ids: [i.trecho] }; }) }, "Ligar pontas soltas: " + r.texto);
+K._plano = P; K._planoUids = []; K._previa(P.ops); K._cardMostrar(P); status("Prévia: " + r.texto + ". Enter aplica, Esc cancela; um Ctrl+Z desfaz."); return r;
+},
+umaPonta: function (id) {
+var c = U._ctx(), H = M(), K = BR(); id = semEdit(id); if (!c || !K) return null; var s = H.soltas(c.estado, c.avaliarFam).filter(function (q) { return txt(q.trecho) === id; })[0]; if (!s) { status("O tubo " + id + " não tem ponta solta."); return null; }
+var L = H.alvos(c, s, {}), r = null, mot = ""; for (var i = 0; i < L.length && i < H.GEO.tentativas && !r; i++) { var f = H.fechar(H._int.contexto(c), s, L[i], { todas: true }); if (f.ok || f.sim) r = f; else if (!mot) mot = f.motivo; }
+if (!r) { aviso("A ponta do tubo " + id + " não ligou: " + (mot || "não há boca nem tubo do mesmo sistema por perto") + "."); return null; }
+var boa = r.ok ? r.opcoes.filter(function (x) { return x.ok && !x.sim && x.como === r.como; })[0] : null, p = { base: null, id: idLote("ima"), nOps: c.ops.length, r: { opcoes: r.opcoes, ponta: { trecho: id, x: s.x, y: s.y, z: s.z } } }, d;
+if (boa && !c.b.editarLote(U._lote(p, boa))) { aviso("Não consegui gravar a ligação."); return null; }
+if (!boa) { U._oferta(p); return r; }
+d = U._barra(p, boa); status(maiuscula(boa.texto) + ". Um Ctrl+Z desfaz tudo."); return d;
+},
+_oferta: function (p) {
+var K = BR(), op = p.r.opcoes.filter(function (x) { return x.ok; }), d = { titulo: "Como ligar a ponta do tubo", modo: "solto", r: { texto: "", pose: p.r.ponta }, lote: K._topo(),
+html: function () { return op.map(function (q, i) { return '<button type="button" data-hlc="op' + i + '" aria-pressed="false" title="' + esc(maiuscula(q.texto)) + '">' + esc(q.nome) + "</button>"; }).join("") + '<span class="hlc-m" data-hlc-aviso>' + esc(maiuscula(op[0].texto)) + ". O caimento de tubo desenhado só muda com o seu sim.</span>"; },
+escolher: function (k) { var q = op[Number(k.slice(2))], b = B(); if (!q || !b) return false; K.fechar(); if (!b.editarLote(U._lote(p, q))) { aviso("Não consegui gravar a ligação."); return false; } status(maiuscula(q.texto) + ". Um Ctrl+Z desfaz."); return true; } };
+K._mostrar(d); return d;
+},
+fimDaRede: function (id) {
+var c = U._ctx(), r; id = semEdit(id); if (!c) return false; r = M().fimDaRede(c, id); if (!r.ok) { aviso("Não marquei como fim da rede: " + r.motivo + "."); return false; }
+if (!c.b.editarLote({ op: "lote", id: idLote("fimrede"), origem: "hid-fim-rede", pedido: "a ponta do tubo " + id + " é o fim da rede", ops: r.ops })) { aviso("Não consegui gravar."); return false; }
+status("A ponta do tubo " + id + " ficou como fim da rede: não é mais marcada. Ctrl+Z desfaz, e as Propriedades do tubo mudam em Continua fora do modelo."); return true;
+},
+_sobMarca: function (ev) {
+var K = global.BimInstCon, pr = ev && K && K._projetor ? K._projetor() : null, d = RAIO + 6, q = null; if (!pr) return "";
+U._visiveis().forEach(function (m) { var p = pr(m), e = p ? Math.sqrt((p.x - ev.clientX) * (p.x - ev.clientX) + (p.y - ev.clientY) * (p.y - ev.clientY)) : Infinity; if (e <= d) { d = e; q = m; } }); return q ? q.trecho : "";
+},
+itensMenu: function (o) {
+if (!U._ativo() || !U.marcas.length || !U._disciplina()) return []; var uid = "", clicado = o && o.uid ? semEdit(o.uid) : "", c, f; try { uid = U._sobMarca(o && o.ev); } catch (e) { uid = ""; }
+if (!uid && U.marcas.some(function (m) { return m.trecho === clicado; })) uid = clicado;
+if (!uid) {
+c = U._ctx(); f = c && arr(c.estado.familias).concat(arr(c.estado.instalacoes && c.estado.instalacoes.pecas)).filter(function (q) { return txt(q.id) === clicado; })[0];
+if (!f || !U.marcas.some(function (m) { return Math.abs(m.x - f.x) <= 1 && Math.abs(m.z - f.z) <= 1; })) return [];
+return [{ id: ID, rotulo: "Ligar as pontas soltas em volta", topo: true, fn: function () { U.ligar([clicado]); } }];
+}
+return [{ id: ID, rotulo: "Ligar a ponta solta", topo: true, fn: function () { U.umaPonta(uid); } }, { id: "hid-fim-rede", rotulo: "A ponta é o fim da rede", topo: true, fn: function () { U.fimDaRede(uid); } }];
+},
+registrar: function (reg, R) {
+R = R || global.BimRibbon; if (!R || !reg) return false;
+if (!(R.comando && R.comando(ID))) try {
+R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-ligar-pontas", rotulo: "Ligar pontas\nsoltas", icone: "conexao",
+dica: "Liga as pontas de tubo que ficaram soltas (marcadas em vermelho): as da seleção, ou as do projeto todo se nada estiver selecionado. Estica o tubo, desce a caixa, põe o prolongador ou um desvio curto, sem mudar diâmetro nem caimento. Mostra a prévia; Enter aplica, um Ctrl+Z desfaz." }]);
+} catch (e) {}
+reg[ID] = function () { U.ligar(); return true; };
+try { var BD = global.BimDisciplinas; if (BD && BD.declarar) BD.declarar([ID], "hidraulica"); } catch (eD) {}
+return true;
+},
+_registrarTarde: function () {
+try {
+var R = global.BimRibbon, Cm = global.BimCmd; if (!R || !Cm || !R.aba || !R.aba("instalacoes") || (R.comando && R.comando(ID))) return false;
+var reg = {}; U.registrar(reg, R); Cm.registrar(reg); var Sh = global.BimShell; if (Sh && Sh.pintarFita && Sh._raiz) Sh.pintarFita(); return true;
+} catch (e) { return false; }
+}
+};
+(function embrulhar() {
+var K = global.HidKitUI; if (!K || K._hidPontasEmbrulho) return; K._hidPontasEmbrulho = true; var origR = K.registrar;
+if (typeof origR === "function") K.registrar = function (reg, R) { var r = origR.apply(this, arguments); try { U.registrar(reg, R); } catch (e) {} return r; };
+})();
+global.HidPontasUI = U;
+if (global.document && global.setTimeout) {
+global.setTimeout(function () { U._registrarTarde(); }, 0);
+["wheel", "pointermove", "pointerdown", "pointerup", "keydown", "resize"].forEach(function (ev) { global.addEventListener(ev, function (e) { if (U.marcas.length && (ev !== "pointermove" || e.buttons)) U._acordar(); }, { capture: true, passive: true }); });
+global.setInterval(function () { if (U.marcas.length && !global.document.hidden && !U._raf) { U._ate = 0; U._raf = global.requestAnimationFrame(U._passo); } }, 1200);
+}
 if (typeof module !== "undefined" && module.exports) module.exports = U;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }

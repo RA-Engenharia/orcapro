@@ -271,7 +271,7 @@
     "gm-cota-rede",
     /* ETIQUETAS DE TUBO (F4 da noite de 01/12/2026, js/hidetiquetasui.js) */
     "hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf",
-    "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar", "hid-trocar-caixa", "hid-apagar-tracado", "loucas-presas", "tracar-zero"]);
+    "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar", "hid-ligar-pontas", "hid-trocar-caixa", "hid-apagar-tracado", "loucas-presas", "tracar-zero"]);
   def(["hidraulica", "eletrica"], ["verificar-sistemas", "desconexoes", "tabela-mep"]);
   /* CLIMATIZAÇÃO NATIV (27/12/2026, js/ventui.js): segue a licença de hidráulica, como o painel Climatização */
   def("hidraulica", ["exa-auto", "vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"]);

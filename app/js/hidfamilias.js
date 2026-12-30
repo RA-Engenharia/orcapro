@@ -279,7 +279,7 @@
       solidos: [{ id: "cuba", nome: "Pia", forma: "caixa", x: "0", y: "-Altura_cuba", z: "0", dx: "Largura", dy: "Altura_cuba", dz: "Profundidade", material: "Material" }],
       /* QUALIDADE VISUAL 2 (rodada 2): o ponto de esgoto é a SAÍDA do sifão sanfonado, na parede de trás (6 cm abaixo do
          fundo da cuba, como o js/hidlouca.js o desenha) — antes ficava na válvula, acima do sifão. Sem ficha de pia: a conferir */
-      conectores: [{ id: "esgoto", nome: "Esgoto (saída do sifão, na parede)", sistema: "esgoto", dn: "DN_esgoto", x: "0", y: "-Altura_cuba - 0.06", z: "-Profundidade/2", papel: "saida", dir: dv("parede"), origemPos: "desenho", aConferir: "sem ficha de pia no catálogo: posição do desenho do sifão" }], material: "Aço inox" },   /* hid:ok geometria do sifão desenhado */
+      conectores: [{ id: "esgoto", nome: "Esgoto (saída do sifão, na parede)", sistema: "esgoto", dn: "DN_esgoto", x: "0", y: "-Altura_cuba - 0.06", z: "-se(Distancia_parede > 0; Distancia_parede; Profundidade/2)", papel: "saida", dir: dv("parede"), origemPos: "desenho", aConferir: "sem ficha de pia no catálogo: posição do desenho do sifão" }], material: "Aço inox" },   /* hid:ok geometria do sifão desenhado */
 
     { id: "hid-tanque-lavar", nome: "Tanque de lavar roupa", categoria: "loucas", sistemas: ["esgoto"], tipos: ["tanque"],
       descricao: "Tanque de louça (laundry sink). Origem no piso, centro do aparelho; a parede fica em Z = −Profundidade/2.",
@@ -295,7 +295,7 @@
 
     { id: "hid-mictorio", nome: "Mictório", categoria: "loucas", sistemas: ["agua_fria", "esgoto"], tipos: ["mictorio"],
       descricao: "Mictório de louça. Origem na base do aparelho, centro; a parede fica em Z = −Profundidade/2.",
-      avisos: [AV_LETRAS, AV_CONECTOR, "A válvula/descarga do mictório não está nesta família."],
+      avisos: [AV_LETRAS, AV_CONECTOR, "A válvula de descarga é desenhada com os metais e está na composição do mictório (100858)."],
       geo: [
         G("Largura", 0.315, [0.2, 0.6], L("A"), "Largura (letra A da ficha)"),                                       /* hid:ok geometria */
         G("Profundidade", 0.345, [0.2, 0.6], L("B"), "Profundidade (letra B)"),                                      /* hid:ok geometria */
@@ -1051,6 +1051,28 @@
   function X(nome, tipoDado, def, grupo, desc, le) { return { nome: nome, tipoDado: tipoDado, def: def, faixa: null, le: le || null, desc: desc, grupo: grupo, semConferir: true }; }
   function DESC(re, sim, nao) { return function (it) { return { v: re.test(txt(it.descricao)) ? sim : nao, origem: "catalogo" }; }; }
   var METAIS = X("Com_metais", "simnao", true, "Instalação", "Desenha os metais, a válvula, o sifão e os engates (desligue quando a torneira/o sifão for outra família)");
+  /* BANCADA DE PEDRA SOB A CUBA (pedido 247, 30/12/2026): desligada por padrão; a geometria mora em js/hidlouca.js (bancadaDePedra). Medidas iniciais = as
+     do módulo de marmoraria (bancada de banheiro: saia de 10 cm, frontão de 10 cm) com 1,20 × 0,55 m; a pessoa acerta nas Propriedades */
+  function pedraX(pedra, m) {
+    var G = "Bancada de pedra"; m = m || {};
+    return [XI("Com_pedra", "simnao", false, G, "Desenha a bancada de pedra sob a cuba, com o recorte, a saia e o frontão"),
+      comLista(XI("Pedra_material", "texto", pedra, G, "Pedra da bancada (as do módulo de marmoraria)"), nomesDePedra(pedra)),
+      XI("Pedra_outra", "texto", "", G, "Outra pedra: digite o nome; preenchido, vale no lugar da lista"),
+      XI("Pedra_comprimento", "comprimento", m.comp || 1.2, G, "Comprimento do tampo"), XI("Pedra_profundidade", "comprimento", m.prof || 0.55, G, "Profundidade do tampo, da parede à borda da frente"),
+      XI("Pedra_espessura", "comprimento", 0.02, G, "Espessura da pedra"),
+      XI("Pedra_posicao", "comprimento", 0, G, "Da ponta esquerda do tampo ao eixo da cuba; 0 = cuba no meio"),
+      XI("Frontao_altura", "comprimento", 0.1, G, "Altura do frontão (rodabanca) no fundo; 0 = sem"),
+      XI("Saia_altura", "comprimento", m.saia || 0.1, G, "Altura da saia medida do topo do tampo; 0 = sem"),
+      XI("Pedra_borda_boleada", "simnao", true, G, "Quina boleada na borda da frente e no recorte da cuba de embutir")];
+  }
+  function comLista(p, opcoes) { p.opcoes = opcoes; return p; }
+  /* os nomes do catálogo de pedras da marmoraria, sem as grafias repetidas ("... (chapa)"); sem o catálogo carregado, a lista curta */
+  function nomesDePedra(padrao) {
+    var M = carregar("MarmorariaDados", "marmorariadados.js"), o = [padrao];
+    ((M && M.pedras) || []).forEach(function (p) { if (p.nome.indexOf("(") < 0 && o.indexOf(p.nome) < 0) o.push(p.nome); });
+    if (o.length < 2) ["Branco Dallas", "Preto São Gabriel", "Cinza Corumbá", "Verde Ubatuba"].forEach(function (n) { if (o.indexOf(n) < 0) o.push(n); });
+    return o;
+  }
   var TAMPA = X("Tampa_aberta", "simnao", true, "Instalação", "Tampa do assento levantada (padrão: sim — a vista de cima mostra a abertura do assento, não um bloco)");
   /* N23 (26/10/2026): os ADAPTADORES COM FLANGE da caixa no DN real (antes Ø 52 mm fixo). Quem grava é o Traçar automaticamente
      (js/hidbarrilete.js); 0 = DN 25 na entrada/saída e a peça não desenhada no extravasor, na limpeza e na 2ª saída. Ângulo em
@@ -1099,13 +1121,13 @@
         X("Costas_altura", "comprimento", 0, "Forma 3D", "Altura do painel de louça na parede, a partir do pé da bacia (Celite 04038, cota E); 0 = não tem"), FORMA_LOUCA, FORMA_COLUNA] },
     "hid-lavatorio-suspenso": { g: "lavatorio", p: { W: "Largura", P: "Profundidade", Hb: "Altura_borda", Hc: "Altura_cuba", Rc: "0.055", Aa: "Agua_altura", Ea: "Esgoto_altura", Af: "Agua_afastamento", suspenso: "1", metais: "Com_metais", des: "Desenho_louca", colDes: "Desenho_coluna" },
       env: ["0", "Altura_borda - Altura_cuba", "0", "Largura", "Altura_cuba", "Profundidade"], x: [METAIS, FORMA_LOUCA, FORMA_COLUNA] },
-    "hid-cuba-apoio": { g: "cuba", p: { W: "Largura", P: "Profundidade", Hc: "Altura_cuba", Ea: "Esgoto_abaixo_tampo", Dp: "Distancia_parede", modelo: "Modelo_cuba", ret: "Retangular", metais: "Com_metais", parede: "Torneira_de_parede", Aw: "Agua_acima_tampo", Af: "Agua_afastamento", quente: "Agua_quente", des: "Desenho_louca", Ab: "Agua_abaixo_tampo", Ed: "Engate_diametro" },
+    "hid-cuba-apoio": { g: "cuba", p: { W: "Largura", P: "Profundidade", Hc: "Altura_cuba", Ea: "Esgoto_abaixo_tampo", Dp: "Distancia_parede", modelo: "Modelo_cuba", ret: "Retangular", metais: "Com_metais", parede: "Torneira_de_parede", Aw: "Agua_acima_tampo", Af: "Agua_afastamento", quente: "Agua_quente", des: "Desenho_louca", Ab: "Agua_abaixo_tampo", Ed: "Engate_diametro", pd: "Com_pedra", pdC: "Pedra_comprimento", pdP: "Pedra_profundidade", pdE: "Pedra_espessura", pdX: "Pedra_posicao", pdF: "Frontao_altura", pdS: "Saia_altura", pdB: "Pedra_borda_boleada", pedra: "@Pedra_material", pedraOutra: "@Pedra_outra", cod: "@Codigo" },
       env: ["0", "0", "0", "Largura", "Altura_cuba", "Profundidade"],
       x: [METAIS, X("Modelo_cuba", "inteiro", 0, "Forma 3D", "0 = de apoio (sobre o tampo), 1 = de embutir/sobrepor (a cuba que não diz \"de apoio\" nem \"semi-encaixe\" é de embutir), 2 = de semi-encaixe — lido da descrição do catálogo", function (it) { var d = txt(it.descricao); return { v: /APOIO/i.test(d) ? 0 : (/SEMI/i.test(d) ? 2 : 1), origem: "catalogo" }; }),
-        X("Retangular", "simnao", false, "Forma 3D", "Cuba retangular/quadrada (lido da descrição do catálogo); não = oval/redonda", DESC(/RETANG|QUADRAD|QR?\s*\d/i, 1, 0)), FORMA_LOUCA] },
-    "hid-pia-cozinha": { g: "pia", p: { L: "Largura", P: "Profundidade", Hc: "Altura_cuba", metais: "Com_metais" }, env: ["0", "-Altura_cuba", "0", "Largura", "Altura_cuba", "Profundidade"], x: [METAIS] },
-    "hid-tanque-lavar": { g: "tanque", p: { W: "Largura", P: "Profundidade", H: "Altura", metais: "Com_metais" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS] },
-    "hid-mictorio": { g: "mictorio", p: { W: "Largura", P: "Profundidade", H: "Altura", Ya: "Agua_altura", Ye: "Esgoto_altura", metais: "Com_metais" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS] },
+        X("Retangular", "simnao", false, "Forma 3D", "Cuba retangular/quadrada (lido da descrição do catálogo); não = oval/redonda", DESC(/RETANG|QUADRAD|QR?\s*\d/i, 1, 0)), FORMA_LOUCA].concat(pedraX("Branco Dallas")) },
+    "hid-pia-cozinha": { g: "pia", p: { L: "Largura", P: "Profundidade", Hc: "Altura_cuba", metais: "Com_metais", Dp: "Distancia_parede", pd: "Com_pedra", pdC: "Pedra_comprimento", pdP: "Pedra_profundidade", pdE: "Pedra_espessura", pdX: "Pedra_posicao", pdF: "Frontao_altura", pdS: "Saia_altura", pdB: "Pedra_borda_boleada", pedra: "@Pedra_material", pedraOutra: "@Pedra_outra", cod: "@Codigo" }, env: ["0", "-Altura_cuba", "0", "Largura", "Altura_cuba", "Profundidade"], x: [METAIS] },
+    "hid-tanque-lavar": { g: "tanque", p: { W: "Largura", P: "Profundidade", H: "Altura", metais: "Com_metais", des: "Desenho_louca" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS, FORMA_LOUCA] },
+    "hid-mictorio": { g: "mictorio", p: { W: "Largura", P: "Profundidade", H: "Altura", Ya: "Agua_altura", Ye: "Esgoto_altura", metais: "Com_metais", des: "Desenho_louca" }, env: ["0", "0", "0", "Largura", "Altura", "Profundidade"], x: [METAIS, FORMA_LOUCA] },
     "hid-chuveiro": { g: "chuveiro", p: { L: "se(Eletrico; Largura; Cl_diametro)", H: "se(Eletrico; Altura; Cl_queda)", P: "se(Eletrico; Profundidade; Cl_alcance)", eletrico: "Eletrico", est: "1", des: "Desenho_chuveiro" },
       env: ["0", "se(Eletrico; 0; -Cl_queda)", "se(No_teto; 0; se(Eletrico; Profundidade; Cl_alcance)/2)", "se(Eletrico; Largura; Cl_diametro)", "se(Eletrico; Altura; Cl_queda)", "se(Eletrico; Profundidade; Cl_alcance)"],
       x: [X("Eletrico", "simnao", false, "Instalação", "Chuveiro elétrico (corpo com resistência) no lugar da ducha metálica — mantém o desenho de chuveiro elétrico"),
@@ -1242,6 +1264,13 @@
     X("Preco_provisorio", "simnao", false, "Instalação", "Preço provisório (cotar com o fornecedor)"), X("Motivo_preco", "texto", "", "Instalação", "Por que o preço é provisório"), X("Data_preco", "texto", "", "Instalação", "Data-base do preço")];
   /* CASO B (15/11/2026): o USO da pia/cuba (instância) — vazio = automático pelo cômodo (lavanderia / área de serviço = tanque, sem caixa de gordura); escrito manda: "pia de cozinha", "tanque / lavanderia" ou "lavatório" (js/hidkit.js aparelhoDoElemento) */
   ESPECS.forEach(function (e) { if (e.id === "hid-pia-cozinha" && !e.geo.some(function (x) { return x.nome === "Uso"; })) e.geo.push(X("Uso", "texto", "", "Instalação", "Uso para o esgoto (NBR 8160): \"pia de cozinha\" (caixa de gordura), \"tanque / lavanderia\" ou \"lavatório\". Vazio = automático pelo cômodo (lavanderia / área de serviço = tanque)")); });
+  /* CUBAS E PIA DE INOX (30/12/2026): as fichas Tramontina entram como tipos DEPOIS do genérico (o que o Colocar insere não muda). A distância da parede ao eixo vale
+     para a cuba na pedra; no genérico fica 0 e a boca do esgoto continua onde estava */
+  ESPECS.forEach(function (e) {
+    if (e.id !== "hid-pia-cozinha" || e.geo.some(function (x) { return x.nome === "Com_pedra"; })) return;
+    e.geo = e.geo.concat([X("Distancia_parede", "comprimento", 0, "Instalação", "Da parede ao eixo da cuba; 0 = fundo da peça encostado"),
+      X("Sifao_no_valor", "simnao", false, "Instalação", "O orçamento leva o sifão junto da peça")], pedraX("Preto São Gabriel", { comp: 1.5, prof: 0.6, saia: 0.04 }));
+  });
   /* 25/12/2026: a torneira e o misturador avulsos têm o uso no nome do produto; quando ele não diz (misturador termostático, base de embutir), a pessoa escreve aqui e a vazão da norma entra no cálculo (js/hidaf.js usoDoMetal) */
   ESPECS.forEach(function (e) { if ((e.id === "hid-torneira" || e.id === "hid-misturador") && !e.geo.some(function (x) { return x.nome === "Uso"; })) e.geo.push(X("Uso", "texto", "", "Instalação", "Para que serve este ponto (vazão da norma no cálculo da água): jardim, tanque, máquina de lavar, pia de cozinha, lavatório, chuveiro, banheira ou bidê. Vazio = pelo nome do produto")); });
   ESPECS.forEach(function (e) { if (e.id === "hid-chuveiro") PRECO_INST.forEach(function (g) { if (!e.geo.some(function (x) { return x.nome === g.nome; })) e.geo.push(JSON.parse(JSON.stringify(g))); }); });
@@ -2539,6 +2568,7 @@
       if (r && r.v != null && (g.grupo === "Instalação" || g.ehDN)) def = r.v;               /* padrão da família = valor da regra de instalação do catálogo */
       if (seen[g.nome]) return; seen[g.nome] = 1;
       ps.push({ nome: g.nome, tipoDado: g.tipoDado, escopo: g.grupo === "Instalação" || g.instancia ? "instancia" : "tipo", valor: def, grupo: g.grupo, descricao: g.desc });
+      if (g.opcoes) ps[ps.length - 1].opcoes = g.opcoes.slice();   /* o parâmetro com lista vira caixa de escolha nas Propriedades (js/bimparam.js defsDaFamilia) */
       if (g.semConferir && g.grupo === "Dimensões") ps[ps.length - 1].soNumaOrientacao = true;   /* FRENTE H6: a cota do boiler que só vale no vertical (Altura) ou no horizontal (Comprimento) — o tipo da outra orientação não a tem */
     });
     arr(e.extraDados).forEach(function (x) { ps.push({ nome: x[0], tipoDado: "numero", escopo: "tipo", valor: 0, grupo: GRUPO, descricao: x[2] + " (0 = o catálogo não informa)" }); });
@@ -2921,6 +2951,38 @@
       t.avisos = fam.avisos.slice(); fam.tipos.push(t);
     });
   }
+  /* FICHAS TRAMONTINA (assets.tramontina.com.br/upload/tramon/imagens/TEC/<código>FIP001.pdf, pág. 2). Valor: só a New Raggi tem composição que descreve a peça
+     (106772 = pia de inox AISI 430 com 1 cuba central, válvula e escorredor duplo, 0,55 × 1,20 m). As cubas de inox da SINAPI são de 12 cm de fundo (86900: 46 × 30;
+     100852: 56 × 33) e as destas fichas têm de 14,5 a 20,5 cm: ficam sem código, com o motivo. O sifão sanfonado desenhado vai pela 86883 */
+  /* hid:fisica-inicio — cotas da ficha técnica (pág. 2) e códigos da base, fontes no comentário acima */
+  var SEM_CUBA_INOX = "cuba de inox sem composição de mesma medida (a SINAPI publica 46 × 30 × 12 e 56 × 33 × 12 cm): cotar com o fornecedor";
+  var PIAS_FICHA = [
+    ["93041", "New Raggi 40 — pia de apoio inox 120 × 52,5 cm", "93041/527", 1.2, 0.525, 0.13, 0, "106772", "A=525; B=1200; C=400; D=340; E=600; G=222,5; cuba de 13 cm; espelho 28 mm; AISI 430; válvula 3½\"",
+      ["Posição e frisos do escorredor, saia da frente e cantos: proporção da foto da ficha"]],
+    ["94024", "Lavínia 56 BL — cuba de embutir inox 56 × 34 cm", "94024/102", 0.59, 0.37, 0.17, 0.3, "", "boca 560×340 R80; aba 590×370; fundo 170; ralo a 112 da borda de trás; recorte 550×330 R75; AISI 304; válvula 4½\"",
+      ["Distância da parede (30 cm): proporção de um tampo de 60 cm"]],
+    ["94007", "Quadrum 50 U — cuba de embutir inox 50 × 40 cm, canto reto", "94007/112", 0.54, 0.44, 0.205, 0.3, "", "boca 500×400 R12; aba 540×440 de cantos chanfrados; fundo 205; ralo a 140 de trás; recorte 500×400 R12; AISI 304 1,0 mm; válvula 4½\"",
+      ["Chanfro da aba: proporção do desenho", "Distância da parede (30 cm): proporção de um tampo de 60 cm"]],
+    ["93806", "Morgana 60 FX — cuba de sobrepor inox 68,5 × 48,5 cm", "93806/122", 0.685, 0.485, 0.203, 0.3, "", "fora 685×485; boca 600×397; fundo 203; ralo a 342,5 da ponta e 267,5 de trás; recorte 660×460 R30; AISI 304 0,8 mm; válvula 4½\"",
+      ["Recorte das torneiras, furos e cantos: proporção do desenho da ficha", "Distância da parede (30 cm): proporção de um tampo de 60 cm"]],
+    ["94032", "Isis 2C 34 B6 — cuba dupla de embutir inox 78 × 40 cm", "94032/102", 0.78, 0.398, 0.145, 0.3, "", "fora 780×398; duas bocas 340×340 R100 com 40 entre elas; fundo 145; ralos a 248 da ponta, 284 entre si, 199 de trás; recorte 751×369 R125,3; válvula 4½\"",
+      ["Canto da aba: proporção do desenho", "Distância da parede (30 cm): proporção de um tampo de 60 cm"]]
+  ];
+  function piasInox(fam) {
+    if (fam.id !== "hid-pia-cozinha") return;
+    fam.servicos = [{ id: "sifao", descricao: "Sifão da pia (desligue \"Com metais\" quando for outra família)", unidade: "un", quantidade: "se(Com_metais; se(Sifao_no_valor; 1; 0); 0)", alternativa: true }];
+    PIAS_FICHA.forEach(function (m) {
+      var t = fichaQ("t-tramontina-" + m[0], "Tramontina " + m[1] + " (" + m[2] + ")", { Fabricante: "Tramontina", Codigo: m[2], Descricao_ficha: m[1], Largura: m[3], Profundidade: m[4],
+        Altura_cuba: m[5], Distancia_parede: m[6], Sifao_no_valor: true, Pagina_cotas: 2, Pagina_ficha: 2,
+        Link_ficha: "https://assets.tramontina.com.br/upload/tramon/imagens/TEC/" + m[2].split("/")[0] + "FIP001.pdf", Cotas_ficha: m[8] + " (Tramontina, ficha " + m[2].split("/")[0] + "FIP001, pág. 2)" },   /* hid:ok cotas da ficha */
+        "Tramontina, ficha técnica " + m[2].split("/")[0] + "FIP001, pág. 2", m[9]);
+      t.codigos = { sifao: "86883" };
+      if (m[7]) t.codigo = m[7]; else t.semPreco = SEM_CUBA_INOX;
+      t.avisos = ["Orçamento (SINAPI 06/2026): " + (m[7] ? "pia " + m[7] : "cuba SEM código — " + SEM_CUBA_INOX) + "; sifão 86883. A torneira é da família Torneira; a pedra (\"Com pedra\") é cotada à parte."];
+      fam.tipos.push(t);
+    });
+  }
+  /* hid:fisica-fim */
   function construir(e) {
     var fam = {
       id: e.id, nome: e.nome, categoria: e.categoria, hospedagem: "livre", pset: PSET, origem: "HidCatalogo", aparelhoPrograma: APARELHO[e.id] || null,
@@ -2954,6 +3016,7 @@
     fichaSifonadaTigre(fam);
     fichaRaloTigre(fam); fichaRaloLateral(fam);
     raloGenericos(fam);
+    piasInox(fam);
     cotasTigreRegistro(fam);
     ocultarCaixasSemCota(fam);
     var HFD = carregar("HidFichaDesenho", "hidfichadesenho.js"); if (HFD) HFD.aplicar(fam);   /* torneiras, misturadores e louças com desenho cotado do próprio código */

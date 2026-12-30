@@ -509,11 +509,28 @@
       r: [[0, 0], [1, 30], [6, 56], [15, 84], [27, 109], [39, 129], [54, 148], [72, 166], [90, 178], [108, 186], [126, 192], [150, 195], [174, 192], [192, 186], [210, 178], [228, 166], [246, 148], [261, 129], [273, 109], [285, 84], [294, 56], [299, 30], [300, 0]],
       i: [[22, 0], [27, 48], [39, 84], [54, 112], [72, 136], [90, 152], [108, 162], [126, 168], [150, 170], [174, 168], [192, 162], [210, 152], [228, 136], [246, 112], [261, 84], [273, 48], [278, 0]] }
   };
-  /* hid:fisica-fim */
 
   function bacia(cod) { var b = BACIAS[Math.round(cod)] || CONV[Math.round(cod)]; return b || null; }
   Object.keys(CUBAS).forEach(function (c) { CUBAS[c].cod = c; });
-  var HidLoucaForma = { VERSAO: 1, cuba: function (cod) { return CUBAS[cod] || null; }, CUBAS: CUBAS, bacia: bacia, BACIAS: BACIAS, CONV: CONV, lav: function (cod) { return LAVS[cod] || null; }, coluna: function (cod) { return COLUNAS[cod] || null; }, LAVS: LAVS, COLUNAS: COLUNAS };
+  /* ---------- TANQUES Celite (catálogo geral, pág. 50; 30/12/2026) ----------
+     Cotas em mm lidas nos desenhos de cima, de lado e de frente (ampliados a 600 dpi); as letras A (profundidade), B (largura), C (altura da cuba) e D (topo) são da
+     tabela e o resto é proporção medida no desenho. h = medida para BAIXO a partir do topo; d = medida para FORA a partir da parede; hw = meia largura.
+     fr = perfil de lado da frente [h, d]; lado = meia largura do bojo [h, hw]; aba = altura da borda; in = bacia por dentro (db fundo, df frente, hb/hf meia largura
+     atrás/na frente, rb = canto do fundo); es = esfregador [d0, d1, frisos]; ralo = d; furos = torneira na própria louça [d, x]; col = coluna 51203 */
+  var TANQUES = {
+    51260: { B: 535, A: 485, D: 825, C: 310, aba: 40, fr: [[0, 485], [29, 475], [62, 393], [116, 334], [198, 303], [295, 283], [310, 281]], lado: [[40, 235], [310, 206]],
+      in: { db: 38, df: 451, hb: 229, hf: 245 }, es: [307, 442, 6], ralo: 136, col: { fr: [206, 149], tras: 69, hw: [114, 69] } },
+    51261: { B: 590, A: 520, D: 845, C: 330, aba: 40, fr: [[0, 520], [38, 513], [68, 424], [130, 352], [213, 307], [330, 266]], lado: [[40, 257], [330, 224]],
+      in: { db: 33, df: 490, hb: 242, hf: 262 }, es: [310, 470, 7], ralo: 117, col: { fr: [220, 173], tras: 104, hw: [120, 72] } },
+    51262: { B: 655, A: 565, D: 840, C: 335, aba: 47, fr: [[0, 562], [45, 552], [56, 496], [81, 442], [152, 389], [335, 290]], lado: [[47, 313], [335, 260]],
+      in: { db: 34, df: 540, hb: 260, hf: 292 }, es: [347, 517, 8], ralo: 132, col: { fr: [236, 186], tras: 113, hw: [107, 68] } },
+    51263: { B: 500, A: 380, D: 845, C: 280, aba: 45, fr: [[0, 380], [45, 376], [55, 325], [105, 287], [200, 278], [280, 272]], lado: [[45, 245], [139, 210], [280, 198]],
+      in: { db: 24, df: 348, hb: 211, hf: 200, rb: 120 }, es: [265, 330, 6], ralo: 169, furos: [41, 194], col: null },
+    51264: { B: 590, A: 520, D: 845, C: 340, aba: 42, fr: [[0, 520], [42, 509], [61, 420], [157, 358], [263, 304], [340, 267]], lado: [[47, 253], [340, 222]],
+      in: { db: 34, df: 504, hb: 240, hf: 262, rb: 150 }, es: [306, 455, 8], ralo: 115, furos: [36, 225], col: { fr: [221, 174], tras: 103, hw: [120, 72] } }
+  };
+  /* hid:fisica-fim */
+  var HidLoucaForma = { VERSAO: 1, tanque: function (cod) { return TANQUES[cod] || null; }, TANQUES: TANQUES, cuba: function (cod) { return CUBAS[cod] || null; }, CUBAS: CUBAS, bacia: bacia, BACIAS: BACIAS, CONV: CONV, lav: function (cod) { return LAVS[cod] || null; }, coluna: function (cod) { return COLUNAS[cod] || null; }, LAVS: LAVS, COLUNAS: COLUNAS };
   global.HidLoucaForma = HidLoucaForma;
   if (typeof module !== "undefined" && module.exports) module.exports = HidLoucaForma;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

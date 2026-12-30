@@ -11869,6 +11869,7 @@
         try { if (window.HidSubstituirUI && HidSubstituirUI.itensMenu) itNiv = HidSubstituirUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eSb) {}
         /* TROCAR CONEXÃO POR CAIXA (30/12/2026, js/hidcaixa90ui.js): na conexão do esgoto ou na área selecionada */
         try { if (window.HidCaixa90UI) itNiv = HidCaixa90UI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eC9) {}
+        try { if (window.HidPontasUI) itNiv = HidPontasUI.itensMenu({ uid: sob || uid, ev: ev }).concat(itNiv); } catch (eP9) {}
         try { if (window.HidLigaCaixaUI) itNiv = HidLigaCaixaUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eL9) {}
         /* QUADRO ELÉTRICO (29/12/2026, js/elequadroabre.js): abrir a tampa, ver por dentro, ver de perto */
         try { if (window.EleQuadroAbre) itNiv = EleQuadroAbre.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eQa) {}

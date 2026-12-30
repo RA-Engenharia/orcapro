@@ -40,7 +40,7 @@
   function rotFerr(id) { try { var c = global.BimRibbon && global.BimRibbon.comando(id); return c ? String(c.rotulo || id).split("\n").join(" ") : id; } catch (e) { return id; } }
 
   var BimContaGotas = {
-    _fonte: null, _pend: null, _instalado: false,
+    _fonte: null, _pend: null, _talvez: null, _instalado: false,
     /* ------------------------------------------------------------ o estado do editor */
     _estado: function () { var b = B(); try { var e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; } catch (x) { return null; } },
     _elemento: function (id) {
@@ -125,6 +125,7 @@
       if (!u || !/^edit:/.test(u)) return false;
       var id = String(u).replace(/^edit:/, "");
       if (!this._serve(acao, id)) return false;
+      if (this._esperar(acao, id, ev)) return false;
       this._engolir(ev);
       this._agir(acao, id);
       return true;
@@ -136,9 +137,24 @@
       var h = null; try { h = b.pegarEm(ev.clientX, ev.clientY, ev.target); } catch (e) { h = null; }
       if (!h || h.parte || h.mid !== "edit") return;   /* fora do 3D, folha que abre (js/bimabrirui.js) ou peça do IFC: segue como sempre */
       if (!this._serve(acao, h.id)) return;
+      if (this._esperar(acao, h.id, ev)) return;
       ev.preventDefault(); ev.stopImmediatePropagation();
       this._engolir(ev);
       this._agir(acao, h.id);
+    },
+    /* ⚠ Alt + ARRASTAR a peça já SELECIONADA é do arrasto ("Alt: só esta peça", js/bimselecao.js): o conta-gotas pegava o aperto do botão, armava a Parede e a parede
+       selecionada não saía do lugar (30/12/2026). Na peça selecionada quem decide é o soltar: parado = conta-gotas; andou = arrasto. */
+    ANDOU: 4,   /* px de tela */
+    _esperar: function (acao, id, ev) {
+      var b = B(), u = []; this._talvez = null; if (acao !== "captar") return false;
+      try { u = (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { u = []; }
+      if (u.map(String).indexOf("edit:" + id) < 0) return false;
+      this._talvez = { id: id, ptr: ev.pointerId, x: ev.clientX, y: ev.clientY, andou: false }; return true;
+    },
+    _moveu: function (ev) { var t = this._talvez; if (t && ev.pointerId === t.ptr && Math.max(Math.abs(ev.clientX - t.x), Math.abs(ev.clientY - t.y)) > this.ANDOU) t.andou = true; },
+    _decidir: function (ev) {
+      var t = this._talvez, self = this; if (!t || ev.pointerId !== t.ptr) return; this._moveu(ev); this._talvez = null;
+      if (!t.andou && ev.type === "pointerup" && ev.altKey) setTimeout(function () { try { self.captar(t.id); } catch (e) {} }, 0);   /* depois do soltar e do click deste gesto: a ferramenta recém-armada não pode recebê-los */
     },
     /* o soltar e o click do MESMO ponteiro não chegam a ninguém (a ferramenta recém-armada não pode receber o clique) */
     _engolir: function (ev) { this._pend = { id: ev.pointerId, t: Date.now() }; },
@@ -155,7 +171,9 @@
       this._instalado = true;
       var self = this;
       global.addEventListener("pointerdown", function (ev) { try { self._down3d(ev); } catch (e) {} }, true);
-      global.addEventListener("pointerup", function (ev) { self._soltar(ev); }, true);
+      global.addEventListener("pointermove", function (ev) { if (self._talvez) self._moveu(ev); }, true);
+      global.addEventListener("pointercancel", function () { self._talvez = null; }, true);
+      global.addEventListener("pointerup", function (ev) { self._decidir(ev); self._soltar(ev); }, true);
       global.addEventListener("click", function (ev) { self._soltar(ev); }, true);
       global.addEventListener("dblclick", function (ev) { if (self._pend) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
       return true;
