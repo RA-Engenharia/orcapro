@@ -70,7 +70,7 @@
       if (!semPilha && reg && reg.id) {
         var antes = this.registros().filter(function (x) { return String(x.id) === String(reg.id); })[0];
         var passo = antes ? this._passo(antes, reg) : null;
-        if (passo) { this._pilha.push(passo); if (this._pilha.length > 60) this._pilha.shift(); this._refazerP = []; }
+        if (passo) { this._nDesenhos = (this._nDesenhos || 0) + 1; /* contador: a ferramenta na mão sabe que o clique concluiu */ this._pilha.push(passo); if (this._pilha.length > 60) this._pilha.shift(); this._refazerP = []; }
       }
       var r = global.Store.salvar(this.empresa(), "bim_pranchas", reg);
       if (!r) toast("Não consegui salvar a folha (armazenamento cheio?).", "erro");
@@ -981,7 +981,7 @@
       });
       c.tabIndex = 0;
     },
-    _pintarBarra: function (id) { var t = this._telas[id], b = t && t.el && t.el.querySelector(".pv-barra"); if (!b) return; var d = document.createElement("div"); d.innerHTML = this._barra(id); b.parentNode.replaceChild(d.firstChild, b); this._ajustar(id); },
+    _pintarBarra: function (id) { var t = this._telas[id], b = t && t.el && t.el.querySelector(".pv-barra"); if (!b) return; var d = document.createElement("div"); d.innerHTML = this._barra(id); b.parentNode.replaceChild(d.firstChild, b); this._ajustar(id); if (global.FerramaoGeral) global.FerramaoGeral.revisar(); /* FERRAMENTA NA MÃO: lápis e carimbo na prancha */ },
 
     /* --------------------------------------------- B3: DESENHO NA FOLHA (linha, retângulo, círculo, imagem/logo, norte, escala gráfica, nuvem de revisão)
        O motor é o js/folhadesenho.js; aqui só há a fiação: as ferramentas da barra, o arraste de criação, as Propriedades e a imagem (IndexedDB). */
@@ -1228,6 +1228,28 @@
       status("Escala da cópia " + (b.numeroDetalhe || "") + ": 1:" + f.blocos[ix].escala + (escala === "vista" ? " (a da vista)" : "") + ".");
       /* o aviso só vale DEPOIS do ajuste final (16/11/2026: ao puxar uma elevação para a folha o aviso saía antes de _caber, mesmo a vista terminando dentro da área) */
       if (!silencioso && this._foraDaArea(a, f, ix)) toast("Nesta escala parte da vista sai da área de desenho: arraste ou recorte (alça do canto).", "aviso");
+      return true;
+    },
+    /* TROCAR A VISTA posicionada (o motor é o js/prancha.js trocarVistaViewport). Só vistas desenhadas: a 3D é foto e entra por outro caminho */
+    vistasParaTroca: function () { return this.vistas2d().concat(this.vistasDetalhe(), this.vistasExtras().filter(function (v) { return !/^d3:/.test(v.id); })); },
+    trocarVista: function (id, ix, vistaId) {
+      var a = this.achar(id), b = a && a.folha.blocos[ix]; vistaId = String(vistaId || "");
+      if (!b || b.tipo !== "viewport" || !vistaId || vistaId === b.vistaId) return false;
+      var b2 = B2(); if (!b2 || !b2.ehVista2d(vistaId)) return false;
+      var dz = this.desenho(vistaId, true); if (!dz) { toast("Não consegui desenhar essa vista: abra o modelo da obra primeiro.", "erro"); return false; }
+      var esc = dz.escala, ar = a.geo.area;
+      /* ELEVAÇÃO: como ao posicionar, entra na MAIOR escala padrão que cabe na área (1:50 da casa inteira não cabe) */
+      if (/^d2e-/.test(vistaId)) {
+        var cand = [10, 20, 25, 50, 75, 100, 125, 200, 250, 500, 1000];
+        for (var ci = 0; ci < cand.length; ci++) if (cand[ci] >= dz.escala && dz.vb.w * 1000 / cand[ci] <= ar.w - 4 && dz.vb.h * 1000 / cand[ci] + 12 <= ar.h - 4) { esc = cand[ci]; break; }
+        if (esc !== dz.escala) dz = this.desenho(vistaId, false, esc) || dz;
+      }
+      /* uma gravação só: um Ctrl+Z devolve a vista de antes */
+      var r = PR().trocarVistaViewport(a.folha, ix, { vistaId: vistaId, nome: dz.nome, escala: esc, propria: esc !== this.desenho(vistaId).escala, caixa: { w: dz.vb.w, h: dz.vb.h }, area: ar });
+      if (!r) return false;
+      this.gravarFolha(a, r.folha); this._sel = { id: id, ix: ix }; this.pintar(id); this._pintarProps();
+      status("Detalhe " + (r.bloco.numeroDetalhe || "") + " agora é " + dz.nome + " · 1:" + esc + ", no mesmo lugar. Ctrl+Z volta a vista de antes.");
+      var a2 = this.achar(id); if (a2 && this._foraDaArea(a2, a2.folha, ix)) toast("Nesta escala parte da vista sai da área de desenho: arraste, recorte (alça do canto) ou mude a escala.", "aviso");
       return true;
     },
     /* ----- B5: GIRAR, FIXAR (alfinete), CENTRALIZAR, SETAS, MENU DO BOTÃO DIREITO; B6: COPIAR e COLAR entre folhas ----- */
@@ -1718,10 +1740,13 @@
       var dzV = this.desenho(b.vistaId), escV = dzV ? dzV.escala : b.escala, opEsc = PR().ESCALAS_VISTA.filter(function (e) { return e >= 10 && e <= 500; }).map(function (e) { return { id: String(e), rotulo: "1:" + e }; });
       if (b.escalaPropria && !opEsc.some(function (o) { return o.id === String(b.escala); })) opEsc.push({ id: String(b.escala), rotulo: "1:" + b.escala });
       opEsc.push({ id: "vista", rotulo: "A da vista (1:" + escV + ")" });
+      var opVs = this.vistasParaTroca().map(function (v) { return { id: v.id, rotulo: v.nome + (v.escala ? " · 1:" + v.escala : " · " + v.tipo) }; });
+      if (!opVs.some(function (o) { return o.id === b.vistaId; })) opVs.unshift({ id: b.vistaId, rotulo: b.tituloVista || b.vistaId });
       return {
         daVista: true, semEditarTipo: true, titulo: "Viewport: " + b.tituloVista, icone: "planta",
         secoes: [
           { nome: "Gráficos", params: [
+            { id: "trocarVista", rotulo: "Vista (trocar)", tipo: "lista", valor: b.vistaId, opcoes: opVs },
             { id: "escala", rotulo: "Escala desta cópia", tipo: "lista", valor: b.escalaPropria ? String(b.escala) : "vista", opcoes: opEsc },
             { id: "escalaLivre", rotulo: "Escala digitada (1:)", tipo: "texto", valor: String(b.escala) },
             { id: "numeroDetalhe", rotulo: "Número de detalhe", tipo: "texto", valor: b.numeroDetalhe },
@@ -1745,6 +1770,7 @@
         onMudar: function (pid, valor) {
           var a2 = self.achar(id); if (!a2 || !a2.folha.blocos[ix]) return null;
           var f = clone(a2.folha), bb = f.blocos[ix];
+          if (pid === "trocarVista") { self.trocarVista(id, ix, valor); return self.propsViewport(id, ix); }
           if (pid === "escala") { self.trocarEscala(id, ix, valor === "vista" ? "vista" : +valor); return self.propsViewport(id, ix); }
           if (pid === "escalaLivre") {
             var eL = global.FolhaExtras ? global.FolhaExtras.lerEscala(valor) : Math.round(+valor) || null;

@@ -132,6 +132,9 @@
                dist: st.p1 ? Math.abs(a - st.p1.a) : 0, prof: prof };
     },
 
+    /* o ponto que o ímã do corte/elevação segura agora, na medida do desenho (js/ferramaogeral.js) */
+    cursorVivo: function () { var r = st.cur; return r ? { id: st.id, x: r.a, y: r.b, ima: !!(r.sn && r.sn.tipo) } : null; },
+
     /* ------------------------------------------------ recusa: por quê + a vista certa */
     _recusar: function (id, q, sub, f, p) {
       var V = VP(), nv = V.nivelNaCota(this._niveis(), p ? -p[1] : 0), nome = nv ? nv.nivel.nome : null;
@@ -276,6 +279,7 @@
 
     /* ------------------------------------------------ o desenho da prévia (SVG) */
     _desenhar: function (id, q) {
+      if (global.FerramaoGeral) global.FerramaoGeral.aviso("vista");
       var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null, pm = PM(); if (!c || !c.svg || !pm) return;
       var sub = pm.ferramenta(); if (!sub || !q) { pm._limparCamada(id); return; }
       var NS_ = NS, g = c.svg.querySelector("g.pm-cam");

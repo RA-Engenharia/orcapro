@@ -66,6 +66,30 @@
 .bbo-slot { display: inline-flex; align-items: center; }
 .bbo .bp-opcoes { position: static; transform: none; box-shadow: none; border: 0; background: transparent; padding: 0; color: inherit; font-size: var(--t-micro); }
 
+/* ------------------------------------------------------------- DENTRO DA FITA (29/12/2026, pedido 263)
+   Com a ferramenta armada as opções são PAINÉIS da aba "Modificar | Colocar …": 3 linhas de 24 px por coluna e o nome do painel embaixo. A barra
+   solta (regras acima) continua na tela estreita, na fita recolhida e no modo modelagem. */
+.rv-fita > .bbo { height: 92px; flex: 0 0 auto; align-items: stretch; gap: 0; padding: 0; border: 0; background: transparent; z-index: auto; }
+.rv-fita > .bbo[data-bbo-vazio]:not(:has(.bbo-slot > *)) { display: none; }
+/* noutra aba (a pessoa clicou nela com a ferramenta na mão) as opções esperam na aba da ferramenta */
+.bim-revit:not([data-rv-aba-ativa="modificar"]):not([data-rv-aba-fixa]) .rv-fita > .bbo { display: none; }
+.rv-fita > .bbo > .bbo-corpo { flex: 0 0 auto; align-items: stretch; gap: 0; overflow: visible; height: 100%; }
+.rv-fita > .bbo .bbo-nome { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: 0; }   /* o nome já está na aba */
+.rv-fita > .bbo .bbo-rot { display: none; }
+.rv-fita > .bbo .bbo-grupo { position: relative; display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 24px); grid-auto-columns: max-content; align-content: start; align-items: center; gap: 1px 10px; padding: 3px 8px 0; min-width: 52px; box-sizing: border-box; }
+.rv-fita > .bbo .bbo-grupo::after { content: attr(data-bbo-grupo); position: absolute; left: 0; right: 0; bottom: 0; height: 17px; line-height: 16px; text-align: center; white-space: nowrap; }
+.rv-fita > .bbo .bbo-campo { justify-content: space-between; gap: 6px; }
+.rv-fita > .bbo .bbo-campo :is(input, select) { height: 21px; box-sizing: border-box; }
+.rv-fita > .bbo .bbo-campo select { width: 150px; max-width: 150px; }
+.rv-fita > .bbo .bbo-liga { height: 24px; justify-self: start; }
+/* a galeria das formas de desenho: grade de ícones em quadro próprio */
+.rv-fita > .bbo .bbo-desenhar { grid-auto-columns: 24px; gap: 1px 1px; }
+.rv-fita > .bbo .bbo-desenhar > .bbo-campo { width: max-content; margin-left: 6px; }
+.rv-fita > .bbo .bbo-forma { width: 24px; height: 24px; }
+.rv-fita > .bbo .bbo-modo { grid-template-rows: repeat(2, 37px); min-width: 48px; justify-items: center; gap: 0; }
+.rv-fita > .bbo .bbo-slot { align-items: center; padding: 0 8px; }
+.rv-fita > .bbo .bbo-slot:empty { display: none; }
+
 /* ------------------------------------------------------------- a planta */
 .d2-vista-tela[data-pm-ferr] { cursor: crosshair; }
 .pm-elastico { fill: none; stroke: var(--d2-sel); stroke-width: 1.5; }

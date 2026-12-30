@@ -31,12 +31,14 @@
     ["3", "explodir explodir-montar cotas-vivas explodir-geral explodir-paineis explodir-niveis explodir-coberturas"],
     ["3", "conc-ocultar conc-sim-def conc-sim-diag conc-sim-util conc-sim-laje conc-sim-limpar met-vista-portico peso-coletar inf-via-eixo-ver p11-entorno-ver"],
     /* desenham ou modificam no plano horizontal: planta e 3D (o corte/elevação recusa — js/bimvistaplano.js RECUSA — ou nem escuta) */
-    ["3P", "piso furo-laje eixo escada escada-u rampa guarda-corpo fundacao forro rodape rodape-acab"],
+    ["PCE", "vista-recortar vista-regiao"],
+    ["3PCED", "vista-ocultos"],
+    ["3P", "piso furo-laje abertura-parede eixo escada escada-u rampa guarda-corpo fundacao forro rodape rodape-acab"],
     ["3P", "fx-colar deslocamento espelhar mover-preciso copiar girar dividir-elemento matriz fixar desafixar"],
     ["3P", "ambiente separador-ambiente aplicar-ambiente telhado-borda telhado-unir cob-descida editar-contorno anotacao"],
     ["3P", "met-pilar met-viga met-diagonal met-terca met-chapa-cliques met-andaime met-andaime-contorno met-andaime-multi"],
     ["3P", "componentes aparelho acessorio-tubo linha-ref hid-perfil ele-perfil eletroduto eletrocalha extrusao revolucao varredura unir subtrair empurrar"],
-    ["3P", "p11-topo p11-subregiao p11-rotular p11-plataforma p11-divisa p11-comp p11-cerca p11-eixo"],
+    ["3P", "p11-topo p11-subregiao p11-rotular p11-plataforma p11-divisa p11-comp p11-cerca p11-eixo vaga-estacionamento"],
     /* desenham também no plano do corte e da elevação (js/bimvistaplano.js DIRETO_CORTE; o Alinhar e o Aparar de tubo têm caminho próprio lá) */
     ["3PCE", "parede porta janela pilar viga trelica cobertura tubo dispositivo-eletrico luminaria-mep quadro-eletrico alinhar aparar-canto aparar-varios"],
     /* cotas, anotações e medidas: trazem a vista 2D sozinhas quando o 3D está na frente; só a folha e a tabela não recebem */
@@ -65,6 +67,8 @@
     ["3PCED", "hid-detalhe detalhe-area"],
     /* VISTA DE CÁLCULO (js/hidvistacalcui.js): pinta o 3D e a planta; na folha e na tabela não há o que pintar */
     ["3PCED", "hid-vista-calculo"],
+    /* zoom por janela e anterior: em qualquer vista desenhada, folha inclusive; na tabela não há o que ampliar */
+    ["3PCEDF", "zoom-janela zoom-anterior"],
     /* desenho no papel da folha (js/bimfolhaui.js: "Abra uma folha") */
     ["F", "folha-linha folha-retangulo folha-circulo folha-imagem folha-norte folha-escala folha-nuvem folha-polilinha folha-arco folha-elipse folha-poligono folha-seta folha-hachura folha-cota-linear folha-cota-alinhada folha-cota-cadeia folha-chamada folha-tabela folha-tab-tubos folha-tab-conexoes folha-tab-acessorios folha-tab-modelo folha-biblioteca folha-salvar-bloco folha-legenda folha-notas folha-formato folha-png folha-renumerar folha-ed-vistas-x folha-ed-vistas-y folha-ed-girar folha-ed-espelhar folha-ed-repetir folha-ed-alinhar folha-ed-distribuir folha-ed-agrupar folha-ed-desagrupar folha-ed-travar folha-ed-soltar folha-ed-frente folha-ed-tras duplicar-folha excluir-folha"]
   ];
@@ -75,7 +79,7 @@
   var MOTIVOS_CONTEUDO = [
     /* paginar, elevações, graute, cálculo e assentada contam a parede que tem bloco (js/alvassentamento3d.js familiaDe) */
     ["paredesBloco", "Não há parede de bloco no modelo. Escolha um tipo de parede de bloco em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
-      "conferir-modulacao paginar-alvenaria elevacoes graute alv-estrutural alvenaria-assentada alv-vergas alv-cinta alv-caderno"],
+      "conferir-modulacao paginar-alvenaria elevacoes graute alv-estrutural alvenaria-assentada alv-ver alv-vergas alv-cinta alv-caderno"],
     /* js/blocokexecui.js só trabalha com parede de tipo Blocok */
     ["paredesBlocok", "Não há parede Blocok no modelo. Escolha um tipo de parede Blocok em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
       "blocok blocok-exec blocok-pecas blocok-docs"],

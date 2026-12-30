@@ -14037,11 +14037,11 @@ this._bimCascaAcoes();
 this._bimCascaContexto();
 this._nivArvore();
 this._bimVxRemontar();
-this._bimTemaCena(BimShell.temaSalvo());
+this._bimTemaCena(BimShell.temaDesenho ? BimShell.temaDesenho() : BimShell.temaSalvo());
 return true;
 },
 _bimTemaCena: function (tema) {
-this._bimTemaAlvo = tema === "escuro" ? "revit" : "claro";
+this._bimTemaAlvo = tema === "escuro" ? (window.BimShell && BimShell.temaSalvo() === "claro" ? "noite" : "revit") : "claro";
 this._bimTemaAplicar();
 },
 _bimTemaAplicar: function () {
@@ -14251,7 +14251,7 @@ reg["alvenaria-assentada"] = function () {
 if (!window.AlvAssentamento3D) return false;
 var r = AlvAssentamento3D.alternar();
 var n = r && r.resumo ? r.resumo.paredes : 0;
-try { UI.toast(r.ligado ? (n ? "Alvenaria assentada: " + n + " parede(s) crua(s), bloco a bloco (de perto; de longe volta o desenho)." : "Nenhuma parede de alvenaria do modelo para assentar.") : "Alvenaria assentada desligada: as paredes voltam ao acabamento.", n || !r.ligado ? "ok" : "alerta", 5000); } catch (e) {}
+try { UI.toast(r.ligado ? (n ? "Alvenaria assentada: " + n + " parede(s) crua(s), bloco a bloco (de perto; de longe volta o desenho)." + (AlvAssentamento3D.blocosNoEstilo && !AlvAssentamento3D.blocosNoEstilo() ? " Neste estilo de vista a parede fica lisa: para ver os blocos, use Blocos e ferragem." : "") : "Nenhuma parede de alvenaria do modelo para assentar.") : "Alvenaria assentada desligada: as paredes voltam ao acabamento.", n || !r.ligado ? "ok" : "alerta", 5000); } catch (e) {}
 return true;
 };
 reg["elevacoes"] = function () {
@@ -14429,6 +14429,11 @@ try { if (window.PranchaVivaUI) PranchaVivaUI.registrar(reg, self); } catch (ePv
 try { if (window.BimExplodirUI) BimExplodirUI.registrar(reg, self); } catch (eExp) {}
 try { if (window.BimCoresCatUI) BimCoresCatUI.registrar(reg, self); } catch (eCC) {}
 try { if (window.BimFocoUI) BimFocoUI.registrar(reg, self); } catch (eFoco) {}
+try { if (window.BimZoomJanelaUI) BimZoomJanelaUI.registrar(reg, self); } catch (eZJ) {}
+try { if (window.BimVaoParedeUI) BimVaoParedeUI.registrar(reg, self); } catch (eAb) {}
+try { if (window.BimRecorteArr) BimRecorteArr.registrar(reg); } catch (eRc) {}
+try { if (window.BimUnidades) BimUnidades.registrar(reg); } catch (eUn) {}
+try { if (window.BimVagaUI) BimVagaUI.registrar(reg); } catch (eVg) {}
 try { if (window.BimFita) BimFita.registrar(reg, self); } catch (eFita) {}
 try { if (window.BimProjetosUI) BimProjetosUI.registrar(reg, self); } catch (eProj) {}
 if (reg["acabamento-ia"] && !(window.BimRibbon && BimRibbon.comando("acabamento-ia"))) delete reg["acabamento-ia"];
@@ -15118,10 +15123,10 @@ return { id: "d2:" + cid, rotulo: "Corte " + c.letra, icone: "corte", arrastar: 
 ]) };
 }
 var st = this._bimVxEst();
-var v3d = [{ id: "3d", rotulo: "{3D}", icone: "quadrado", arrastar: "d3:atual", fn: function () { self._bimVxAtivar("3d"); }, menu: (window.BimApresentacaoUI && BimApresentacaoUI.menuNo) ? BimApresentacaoUI.menuNo() : undefined }];
+var v3d = [{ id: "3d", rotulo: "{3D}", icone: "cubo", arrastar: "d3:atual", fn: function () { self._bimVxAtivar("3d"); }, menu: (window.BimApresentacaoUI && BimApresentacaoUI.menuNo) ? BimApresentacaoUI.menuNo() : undefined }];
 st.lista.forEach(function (v) {
 if (v.tipo === "2d" || v.tipo === "folha" || v.tipo === "delim") return;
-v3d.push({ id: "vx:" + v.id, rotulo: v.nome + (v.janela ? " (outra janela)" : ""), icone: "quadrado",
+v3d.push({ id: "vx:" + v.id, rotulo: v.nome + (v.janela ? " (outra janela)" : ""), icone: "cubo",
 fn: function () { if (v.janela && !v.janela.closed) { try { v.janela.focus(); } catch (e) {} } else self._bimVxAtivar(v.id); } });
 });
 var pv = []; try { pv = this._bimVistaDaObra() || []; } catch (eV) {}
@@ -15153,7 +15158,7 @@ try { es = this._estRegs() || []; } catch (e3) {}
 try { mods = ((window.BIM && BIM.modelos) || []).filter(function (m) { return m && !m.sintetico; }); } catch (e4) {}
 var arv = [
 { id: "vistas", rotulo: "Vistas (todas)", icone: "planta", filhos: [
-{ id: "v3d", rotulo: "Vistas 3D", icone: "quadrado", filhos: v3d },
+{ id: "v3d", rotulo: "Vistas 3D", icone: "cubo", filhos: v3d },
 { id: "plantas", rotulo: "Plantas de piso", icone: "planta", aberto: !!ramoCortes, filhos: plantas }].concat(ramoCortes ? [ramoCortes] : []).concat(ramoElev ? [ramoElev] : []).concat([
 { id: "pvs", rotulo: "Pontos de vista", icone: "camera", n: pv.length, aberto: false,
 filhos: ramoPv.length ? ramoPv : [{ id: "pv:vazio", rotulo: "Nenhum — salve uma vista ou abra o arquivo da obra", icone: "camera", acao: "vistas" }] }
@@ -18235,7 +18240,7 @@ var caixa = false, orto = false, fundoAtual = "padrao", gradeAtual = true;
 try { var fe = b && b.fundoEstado ? b.fundoEstado() : null; if (fe) { fundoAtual = fe.fundo; gradeAtual = !!fe.grade; } } catch (eFu) {}
 try { caixa = id === "3d" ? b.caixaCorteAtiva() : b.vistaCaixaAtiva(id); orto = id === "3d" ? b.ortogonalAtivo() : b.vistaOrtoAtivo(id); } catch (e) {}
 var ret = {
-daVista: true, semEditarTipo: true, titulo: "Vista 3D: " + nome, icone: "quadrado",
+daVista: true, semEditarTipo: true, titulo: "Vista 3D: " + nome, icone: "vista3d",
 secoes: [
 { nome: "Gráficos", params: [
 { id: "vista-nome", rotulo: "Nome da vista", leitura: true, valor: nome },
@@ -18294,7 +18299,7 @@ return t;
 _bimVxDocs: function () {
 var st = this._bimVxEst();
 var docs = [{ id: "3d", nome: "{3D}", ativo: st.ativa === "3d", fechavel: false }];
-st.lista.forEach(function (v) { docs.push({ id: v.id, nome: v.nome, ativo: st.ativa === v.id, fora: !!(v.janela && !v.janela.closed), pvId: v.pvId }); });
+st.lista.forEach(function (v) { docs.push({ id: v.id, nome: v.nome, ativo: st.ativa === v.id, tipo: v.tipo, fora: !!(v.janela && !v.janela.closed), pvId: v.pvId }); });
 if (window.BimShell && BimShell.definirDocs) BimShell.definirDocs(docs, st.lado);
 try { if (window.BimVistaCab) BimVistaCab.atualizar(); } catch (eCb) {}
 },
@@ -93799,5 +93804,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=86d03b8105"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=2fcbec7f1c","modulo":true},{"src":"js/bim-pacote.js?v=3f2752f65f","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=225ffe1a50"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=48ce1632e6"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=15e4186eb2"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=3ed73c2b16"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=2fcbec7f1c","modulo":true},{"src":"js/bim-pacote.js?v=838d8c5e1e","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=225ffe1a50"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=48ce1632e6"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=15e4186eb2"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

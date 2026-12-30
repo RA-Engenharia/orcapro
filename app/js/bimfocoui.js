@@ -26,7 +26,7 @@
   function R() { return global.BimRibbon || null; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); }
   function status(t) { try { if (SH() && SH().status) SH().status(t); } catch (e) {} }
-  function ico(n, t) { try { return global.Icones ? global.Icones.get(n, t || 14) : ""; } catch (e) { return ""; } }
+  function ico(n, t) { try { return (global.IconesBim || global.Icones) ? (global.IconesBim || global.Icones).get(n, 16) : ""; } catch (e) { return ""; } }
 
   /* o id da disciplina da FITA que corresponde a cada foco (o inverso de BimFoco.DA_FITA) */
   var PARA_FITA = { coordenacao: "completo", arquitetura: "civil", hidrossanitario: "hidraulica", eletrica: "eletrica", estrutura: "estrutura" };

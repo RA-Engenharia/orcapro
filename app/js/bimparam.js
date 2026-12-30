@@ -1983,7 +1983,9 @@
   var DEFS_AUTORIA = [defAutoria("ORCAPRO_FAMILIA_CRIADA_NO", "Criada no", "app", "CriadaNo"), defAutoria("ORCAPRO_FAMILIA_CRIADOR", "Criador", "criador", "Criador")];
   /* os parâmetros PRÓPRIOS da família (o que ela declara), no grupo dela */
   function defsDaFamilia(fam) {
-    return arr(fam && fam.parametros).filter(function (p) { return p && nomeValido(p.nome) && !FAM_MAPEADOS[String(p.nome).toLowerCase()]; }).map(function (p) {
+    /* `medidasNaPeca` (js/bimvaoparede.js): a abertura sem esquadria não tem tipo que se escolha pela medida — a Largura, a Altura
+       e o Peitoril são da própria peça e precisam aparecer nas Propriedades para se digitar */
+    return arr(fam && fam.parametros).filter(function (p) { return p && nomeValido(p.nome) && (!FAM_MAPEADOS[String(p.nome).toLowerCase()] || (!!fam.medidasNaPeca && p.escopo === "instancia")); }).map(function (p) {
       var dado = DADOS[p.tipoDado] ? p.tipoDado : "numero";
       /* FAMIMPORT (js/familiamalha.js): o nome ORIGINAL da família importada (`rotulo`), o parâmetro com fórmula na
          família é de leitura (`somenteLeitura`), a lista de opções e a unidade de grandeza fora do SI (W, lm, K).

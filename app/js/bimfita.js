@@ -69,6 +69,7 @@
   function lsGet(k) { try { return global.localStorage ? global.localStorage.getItem(k) : null; } catch (e) { return null; } }
   function lsSet(k, v) { try { if (global.localStorage) { if (v == null) global.localStorage.removeItem(k); else global.localStorage.setItem(k, v); } } catch (e) {} }
   function ico(nome, tam, id) {
+    tam = !tam || tam < 20 ? 16 : (tam > 28 ? 32 : 24);   /* só 16, 24 ou 32 (js/bimshell.js ico) */
     if (global.IconesBim && global.IconesBim.get) { var sb = global.IconesBim.get(nome, tam || 15, id); if (sb) return sb; }
     try { if (global.Icones && global.Icones.get) { var s = global.Icones.get(nome, tam || 15); if (s) return s; } } catch (e) {}
     var t = tam || 15;
@@ -95,8 +96,11 @@
   /* ⚠ 12/12/2026 (rodada 8, pedido do Rogério: "o nome do botão é importante; só-ícone é o ÚLTIMO recurso, não o normal a 1440"):
      a Vista ganhou a irmã EXIBIR (navegar, exibir, estilo — o que a referência põe na barra de controle da vista, não na fita) e a Vista
      ficou como a aba Vista da referência (Gráficos, Apresentação, Criar). Medido com tools/bim-fita-varredura-mais.js. */
-  var ORDEM = ["arquivo", "modificar", "arquitetura", "cobertura", "alvenaria", "estrutura", "metalica", "icamento", "marcenaria", "instalacoes", "eletrica", "acabamentos",
-    "volume", "massa-terreno", "infraestrutura", "anotar", "detalhar", "vista", "exibir", "folhas", "analisar", "quantitativos", "gerenciar"];
+  /* ⚠ 29/12/2026 (pedido 263, decisão do Rogério: "a gente tem que ter as coisas no mesmo lugar, para ficar didático"): a ordem que o projetista
+     já conhece de cor — modelagem, sistemas, Inserir, Anotar, Analisar, Terreno; depois as abas que só nós temos; Vista e Gerenciar; e MODIFICAR É
+     A ÚLTIMA: é ela que vira a aba verde "Modificar | Colocar Parede" ou "Modificar | Paredes", no fim da fileira. */
+  var ORDEM = ["arquivo", "arquitetura", "estrutura", "metalica", "instalacoes", "eletrica", "inserir", "anotar", "detalhar", "analisar", "massa-terreno",
+    "cobertura", "alvenaria", "acabamentos", "marcenaria", "volume", "infraestrutura", "icamento", "quantitativos", "vista", "exibir", "folhas", "gerenciar", "modificar"];
 
   /* um comando novo (o mesmo formato do js/bimribbon.js) */
   function c(id, rotulo, icone, dica, extra) {
@@ -126,6 +130,8 @@
        "Modificar › Medir" (`fx-medir`, `fx-cota`): eram dois botões para a mesma ação. A parte que o `fx-medir` tinha de
        diferente — medir na PLANTA, no corte e na elevação — foi para a própria Trena (`medirTrena`, ligada no `registrar`);
        o id antigo na barra de acesso rápido vira `medir` (QA_LEGADO). */
+    /* FERRAMENTA NA MÃO (30/12/2026, js/ferramaoui.js): o painel mora em Gerenciar; enquanto se mede, a mesma escolha aparece na barrinha embaixo da vista */
+    c("fx-mao", "Ferramentas\nna mão", "ajustes", "Escolhe qual ferramenta de obra aparece no cursor em cada comando, ou a seta normal. O ponto do clique e a conta não mudam."),
     c("fx-medir-longo", "Medir ao longo", "regua", "Mede ao longo de um caminho: na planta, corte ou elevação, cada clique soma um trecho (Backspace tira o último, Esc encerra); no 3D, soma o comprimento dos tubos selecionados."),
     /* Caixa de seleção (BX) */
     c("fx-caixa-selecao", "Caixa de\nseleção", "quadrado", "Isola os elementos selecionados na vista 3D com uma caixa de corte justa em volta deles. Selecione em qualquer vista (planta, corte ou 3D) e aperte BX. Para voltar, desligue a Caixa de corte (tecla C).", { grande: true }),
@@ -150,6 +156,8 @@
     c("fx-alternar-janelas", "Alternar\njanelas", "camadas", "Lista as vistas abertas ({3D}, plantas, cortes, folhas) para ir direto a uma.", { grande: true }),
     c("fx-fechar-inativas", "Fechar\ninativas", "fechar", "Fecha todas as vistas abertas menos a ativa (a {3D} principal fica).", { grande: true }),
     c("fx-guia-vistas", "Guia de\nvistas", "lista", "As vistas abertas em guias (uma de cada vez) — o contrário de Vistas lado a lado.", { grande: true }),
+    /* TEMA DO DESENHO (29/12/2026, pedido 263): separado do ◐ da interface — troca SÓ o fundo da área de desenho; js/bimshell.js temaDesenho */
+    c("fx-tema-desenho", "Tema da área\nde desenho", "tema", "Troca só o fundo da área de desenho entre claro e escuro, sem mexer no tema da interface. Fica guardado neste computador. A folha, o PDF e o DXF não mudam.", { grande: true, tipo: "alterna" }),
     c("fx-interface", "Interface do\nusuário", "ajustes", "Liga e desliga o Navegador de projeto, Propriedades e a barra de status; tamanho da interface, estilo clássico e painéis no padrão.", { grande: true, tipo: "menu", menu: ["tamanho-ui", "pele-revit", "paineis"] })
   ];
 
@@ -223,18 +231,17 @@
    * ⚠ Mexeu aqui? Rode `node tools/bim-fita-inventario.js` (antes/depois) e as e2e que clicam na fita pela aba
    *   (e2e-bim-fita-org, e2e-bim-p1, e2e-bim-p10…): elas encontram o botão pela ABA + id.
    * =================================================================== */
+  /* ⚠ 29/12/2026 (pedido 263): a aba Modificar em GRADE de ícones (TAM_MODIFICAR, mais abaixo): 24 px em duas fileiras no que se usa a toda hora,
+     16 px em três fileiras no resto. O primeiro painel é o mesmo de TODA aba (só o Modificar); é por ele que `organizado()` reconhece a fita. */
   var ABA_MODIFICAR = [
-    /* rodada 6 (11/12/2026): a Caixa de seleção (BX) é SELEÇÃO e mora aqui, na pilha do Propriedades e do Filtro. Sozinha num
-       painel de um botão grande no fim da aba, ela e o Similar e grupos iam para o "Mais painéis" a 1440 px com 135 px vazios. */
-    { nome: "Selecionar", ids: ["fx-modificar", "fx-propriedades", "fx-filtro-selecao", "fx-caixa-selecao"] },
-    { nome: "Área de transferência", ids: ["fx-copiar-area", "fx-colar", "fx-colar-alinhado"] },
-    /* rodada 6 (11/12/2026): o Converter IFC genérico completa a 2ª pilha da Geometria (era um painel "IFC importado" de um botão
-       grande só para ele: ~100 px que, a 1440 px, mandavam o Similar e grupos para o "Mais painéis") */
-    { nome: "Geometria", ids: ["unir-geometria", "desunir-geometria", "juntas-parede", "fechar-cantos", "alternar-uniao", "converter-ifc"] },
-    { nome: "Modificar", ids: ["alinhar", "deslocamento", "espelhar", "mover-preciso", "copiar", "girar",
-      "aparar-canto", "aparar-varios", "dividir-elemento", "matriz", "escala", "fixar", "desafixar", "fx-excluir", "elevar", "apoiar", "snaps-editor"] },
-    { nome: "Ocultar e isolar", ids: ["fx-ocultar", "fx-isolar", "fx-restaurar-temp", "fx-sobrepor"] },
-    { nome: "Similar e grupos", grande: true, ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] }
+    { nome: "Selecionar", ids: ["fx-modificar"] },
+    { nome: "Propriedades", ids: ["fx-propriedades", "fx-filtro-selecao", "fx-caixa-selecao"] },
+    { nome: "Área de transferência", ids: ["fx-colar", "fx-copiar-area", "fx-colar-alinhado"] },
+    { nome: "Geometria", ids: ["unir-geometria", "desunir-geometria", "juntas-parede", "fechar-cantos", "alternar-uniao", "converter-ifc", "demolir"] },
+    { nome: "Modificar", ids: ["alinhar", "mover-preciso", "deslocamento", "copiar", "espelhar", "girar", "aparar-canto", "aparar-varios",
+      "dividir-elemento", "matriz", "escala", "fixar", "desafixar", "fx-excluir", "elevar", "apoiar", "snaps-editor"] },
+    { nome: "Vista", ids: ["fx-ocultar", "fx-isolar", "fx-restaurar-temp", "fx-sobrepor"] },
+    { nome: "Criar", ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] }
   ];
   /* ⚠ Explodida é o PRIMEIRO painel da Vista (03/11/2026): a faixa tem ~4.400 px e o painel, no meio, ficava fora da tela, rolado. */
   /* ⚠ RODADA 8 (12/12/2026): a VISTA É A ABA VISTA DE REFERÊNCIA — Gráficos · Apresentação · Criar (plantas, cortes, elevações). Navegar,
@@ -243,16 +250,18 @@
   var ABA_EXIBIR = [
     /* ⚠ Explodida é o PRIMEIRO painel (03/11/2026: no meio da faixa ele ficava fora da tela) — agora da aba Exibir */
     { nome: "Explodida", ids: ["explodir", "explodir-montar", "cotas-vivas"] },
-    { nome: "Navegar", ids: ["home", "fx-recuperar-vista", "orbita", "voo", "mesa", "imersivo", "vistas", "atalhos", "travar-vista"] },
-    { nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "cores-categoria", "cores-categoria-paleta", "foco-categorias", "cotas-ocultar", "ambientes-3d"] },
+    { nome: "Navegar", ids: ["home", "zoom-janela", "zoom-anterior", "fx-recuperar-vista", "orbita", "voo", "mesa", "imersivo", "vistas", "atalhos", "travar-vista"] },
+    { nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "cores-categoria", "cores-categoria-paleta", "foco-categorias", "cotas-ocultar", "ambientes-3d", "alv-ver"] },
     { nome: "Estilo e projeção", ids: ["estilo", "ceu", "materiais", "ultra", "ortogonal", "grade", "contorno-linhas", "caixa-corte"] }
   ];
   var ABA_VISTA = [
     { nome: "Gráficos da vista", ids: ["visual-pronto", "modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
-      "estilos-objeto"] },
+      "estilos-objeto", "vista-ocultos", "vista-recortar", "vista-regiao"] },
     { nome: "Apresentação", ids: ["cena", "unreal", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
     { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
-    { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] }
+    { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] },
+    /* 29/12/2026 (pedido 263): as Janelas voltaram da Folhas para o fim da Vista, o lugar em que todo projetista procura; com o tema da área de desenho */
+    { nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "fx-tema-desenho", "fx-interface", "nova-vista", "max-3d", "janela-3d", "navegador-org"] }
   ];
   /* ⚠ 12/12/2026 — a Vista DIVIDIDA DE PROPÓSITO (pedido do Rogério: "cada aba cabe a 1440 px sem Mais painéis"). Eram 14 painéis e
      ~5.000 px de faixa: a 1440 px onze iam para o "Mais painéis". Fica na Vista o que se faz NA vista (navegar, exibir, gráficos, criar
@@ -262,42 +271,42 @@
      Detalhar (é desenho 2D, junto da linha de detalhe e da nuvem), a Apresentação para a Vista e o Wood Frame para a Alvenaria */
   var ABA_FOLHAS = [
     { nome: "Folhas", ids: ["nova-folha", "duplicar-folha", "excluir-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },
-    { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha"] },
-    { nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "nova-vista", "max-3d", "janela-3d", "navegador-org",
-      "fx-interface"] }
+    { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha"] }
   ];
   /* na Vista os botões são pequenos (3 por coluna): são ~60 comandos — fora estes, que são o que mais se usa */
   var GRANDES_VISTA = { "visual-pronto": 1, "modelos-vista": 1, "vg-vista": 1, "render-fisico": 1, "cena": 1, "apresentar-reforma": 1, "fx-vista-3d": 1, "corte-2d": 1, "planta-2d": 1, "chamada-detalhe": 1,
-    "nova-folha": 1, "posicionar-vista": 1, "fx-alternar-janelas": 1, "fx-fechar-inativas": 1, "fx-guia-vistas": 1, "lado-a-lado": 1, "fx-interface": 1,
+    "nova-folha": 1, "posicionar-vista": 1, "fx-alternar-janelas": 1, "fx-fechar-inativas": 1, "fx-guia-vistas": 1, "lado-a-lado": 1, "fx-interface": 1, "fx-tema-desenho": 1,
     "home": 1, "orbita": 1, "voo": 1, "gerar-pranchas": 1, "estilo": 1 };
 
   var ABA_ARQUITETURA = [
-    { nome: "Construir", ids: ["parede", "piso", "rodape", "furo-laje", "componente", "acervo", "modelar-ia"] },
-    { nome: "Tipo", ids: ["tipos-parede", "editar-tipo", "combinar"] },
-    { nome: "Referência", ids: ["niveis", "nivel-atual", "eixo", "plano-trabalho"] },
-    { nome: "Circulação", ids: ["esc-auto", "esc-folhas", "escada", "escada-u", "rampa", "guarda-corpo"] },
-    { nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
-    { nome: "Ambientes", ids: ["ambiente", "gerar-ambientes", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
-    /* rodada 8 (12/12/2026): Mobiliário e Marmoraria foram para Acabamentos (o interior pronto) e Incêndio e acessibilidade para Analisar
-       (três dos quatro comandos são auditoria). A 1440 px a Arquitetura tinha 6 painéis só com o ícone (2.389 px num lugar de 1.440). */
-    { nome: "Reforma", ids: ["demolir"] }
+    /* 29/12/2026 (pedido 263): Porta, Janela, Cobertura e Forro voltaram para Construir (estavam em Esquadrias, Cobertura e Acabamentos) e ele abre a aba,
+       com um botão grande por peça. O que o programa faz SOZINHO tem painel próprio, Automação, no fim (FIXOS_ORG: nunca vai para o "Mais painéis"). */
+    { nome: "Construir", ids: ["parede", "porta", "janela", "componente", "cobertura", "forro", "piso", "rodape"] },
+    { nome: "Circulação", ids: ["guarda-corpo", "rampa", "escada", "escada-u", "esc-folhas"] },
+    { nome: "Modelo", ids: ["tipos-parede", "editar-tipo", "combinar"] },
+    { nome: "Ambiente e área", ids: ["ambiente", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
+    { nome: "Abertura", ids: ["abertura-parede", "furo-laje"] },
+    { nome: "Referência", ids: ["niveis", "eixo", "nivel-atual"] },
+    { nome: "Plano de trabalho", ids: ["plano-trabalho"] },
+    { nome: "Automação", ids: ["modelar-ia", "gerar-ambientes", "esq-auto", "esq-auditar", "esq-criterios", "esc-auto"] }
   ];
+  var GRANDES_ARQUITETURA = { "parede": 1, "porta": 1, "janela": 1, "componente": 1, "cobertura": 1, "forro": 1, "piso": 1, "guarda-corpo": 1, "rampa": 1, "escada": 1,
+    "ambiente": 1, "furo-laje": 1, "plano-trabalho": 1, "modelar-ia": 1 };
   /* ⚠ 12/12/2026 — a Arquitetura DIVIDIDA DE PROPÓSITO (pedido do Rogério): 16 painéis, ~4.000 px; a 1440 px dez iam para o "Mais
      painéis". A COBERTURA (telhado, estrutura e telhas, calhas e pluvial, forro e o contorno ligado às paredes) vira aba própria — é um
      trabalho à parte, de uma vez, depois das paredes. Nenhum id, ação ou atalho mudou; a disciplina de cada comando é a de sempre. */
   var ABA_COBERTURA = [
-    { nome: "Cobertura", ids: ["cobertura", "telhado-modelo", "telhado-borda", "telhado-unir"] },
+    { nome: "Cobertura", ids: ["telhado-modelo", "telhado-borda", "telhado-unir"] },
     /* rodada 5 (11/12/2026): os telhados que se lançam sozinhos e o contorno ligado às paredes (js/bimp3ui.js, bimtelhadoparamui.js,
        madcoberturaui.js, bimcontornoui.js) chegavam depois da organização e caíam num painel chamado só "Mais" */
-    { nome: "Telhado automático", ids: ["telhado-auto", "telhado-ambientes", "telhado-param", "mad-cob"] },
     { nome: "Estrutura e telhas", ids: ["cob-estrutura", "cob-telha", "cob-platibanda", "cob-quant"] },
     { nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"] },
     /* rodada 8: o Forro (forro, sanca, estrutura do forro, luminárias embutidas) foi para Acabamentos — é o teto pronto, não o telhado */
-    { nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] }
+    { nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] },
+    { nome: "Automação", ids: ["telhado-auto", "telhado-ambientes", "telhado-param", "mad-cob"] }
   ];
   var ABA_ALVENARIA = [
-    { nome: "Modulação", ids: ["conferir-modulacao"] },
-    { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "alvenaria-assentada"] },
+    { nome: "Paginação", ids: ["elevacoes", "alvenaria-assentada"] },
     /* 26/12/2026: o assunto estrutural num painel só (js/alvmodulo.js) */
     { nome: "Alvenaria estrutural", ids: ["alv-pecas", "graute", "alv-vergas", "alv-cinta", "alv-estrutural", "alv-arrimo", "alv-caderno"] },
     { nome: "Blocok", ids: ["blocok", "blocok-exec", "blocok-pecas", "blocok-docs"] },
@@ -305,7 +314,8 @@
        a 1440 px tinha 5 painéis só com o ícone */
     { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] },
     /* 27/12/2026: parede de perfis leves (js/steelframeui.js) */
-    { nome: "Steel Frame", ids: ["sf-parede"] }
+    { nome: "Steel Frame", ids: ["sf-parede"] },
+    { nome: "Automação", ids: ["paginar-alvenaria", "conferir-modulacao"] }
   ];
   /* ⚠ RODADA 5 DO ESPECIALISTA DE INTERFACE (11/12/2026): 12 comandos do concreto (js/concui.js, js/concvisual.js) chegavam
      depois da organização e caíam no painel "Mais" — que ia inteiro para o "Mais painéis" com ~540 px vazios na faixa.
@@ -313,16 +323,17 @@
      Só os principais ficam grandes (GRANDES_ESTRUTURA); o resto empilha 3 por coluna e a aba cabe inteira a 1440 px.
      Nenhum id, ação ou atalho mudou: os comandos só mudaram de painel. */
   var ABA_ESTRUTURA = [
-    /* a Sondagem 3D (os furos do solo no modelo) mora junto da Fundação: completa a pilha de pequenos sem alargar o painel */
-    { nome: "Elementos", ids: ["pilar", "viga", "fundacao", "trelica", "sondagem"] },
-    { nome: "Pré-lançamento", ids: ["conc-sugerir", "conc-prelancar", "conc-auditar", "conc-quant", "conc-ifc"] },
-    /* os critérios do pré-lançamento e as opções (pilar de 12–14 cm) vão junto do Calcular: com 6 botões o Pré-lançamento abria
-       uma 2ª pilha só para eles (~180 px) e o Projeto estrutural não cabia (o BimShell._tamanhos deixa 2 grandes por painel) */
+    { nome: "Elementos", ids: ["pilar", "viga", "trelica"] },
+    /* 29/12/2026 (pedido 263): 16 comandos de fundação e concreto chegaram depois da última organização e caíam no painel "Mais" */
+    { nome: "Fundação", ids: ["fundacao", "fund-sapata", "fund-bloco", "fund-corrida", "fund-baldrame", "fund-radier", "fund-tubulao", "fund-estaca", "fund-recalque", "sondagem"] },
+    { nome: "Concreto armado", ids: ["conc-escada", "conc-reservatorio", "conc-consolo", "conc-puncao", "conc-gamaz", "conc-protendido"] },
+    { nome: "Armadura", ids: ["nativ-armaduras", "conc-ferros", "ver-armadura"] },
     { nome: "Cálculo e critérios", ids: ["conc-calcular", "conc-memorial", "conc-criterios", "conc-opc"] },
-    { nome: "Ver no 3D", ids: ["ver-armadura", "conc-ocultar", "conc-sim-def", "conc-sim-diag", "conc-sim-util", "conc-sim-laje", "conc-sim-limpar"] },
-    { nome: "Projeto estrutural", ids: ["estrutural", "conc-vista", "conc-pranchas", "detalhe-peca"] }
+    { nome: "Ver no 3D", ids: ["conc-ocultar", "conc-sim-def", "conc-sim-diag", "conc-sim-util", "conc-sim-laje", "conc-sim-limpar"] },
+    { nome: "Projeto estrutural", ids: ["estrutural", "conc-vista", "conc-pranchas", "detalhe-peca"] },
+    { nome: "Automação", ids: ["conc-sugerir", "conc-prelancar", "conc-auditar", "conc-quant", "conc-ifc"] }
   ];
-  var GRANDES_ESTRUTURA = { "pilar": 1, "viga": 1, "conc-sugerir": 1, "conc-prelancar": 1, "conc-calcular": 1, "estrutural": 1 };
+  var GRANDES_ESTRUTURA = { "pilar": 1, "viga": 1, "trelica": 1, "fundacao": 1, "nativ-armaduras": 1, "conc-sugerir": 1, "conc-prelancar": 1, "conc-calcular": 1, "estrutural": 1 };
   var ABA_ACABAMENTOS = [
     /* 24/12/2026: a aba das bolas (js/bimrevestui.js) e o Pintar abrem a fila: revestir a parede pronta é o que mais se faz aqui */
     { nome: "Pintar e revestir", ids: ["revestimentos", "pintar-face", "dividir-face", "remover-pintura"] },
@@ -330,17 +341,20 @@
     { nome: "Piso e revestimento", ids: ["paginar-piso", "paginar-parede", "pranchas-paginacao", "rodape-acab"] },
     /* rodada 8 (12/12/2026): o interior pronto mora aqui — o teto (Forro, saiu da Cobertura), os móveis (Mobiliário) e as bancadas de
        pedra (Marmoraria), as duas da Arquitetura. Nenhum id, ação ou atalho mudou. */
-    { nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
-    { nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },
-    { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] }
+    { nome: "Forro", ids: ["cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
+    { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] },
+    { nome: "Automação", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] }
   ];
   var ABA_INSTALACOES = [
     /* 25/12/2026: "Instalações do IFC" veio para a coluna do "Tubos do DWG" (as duas trazem rede de fora): sozinha no Projeto inteligente abria uma coluna de ~130 px */
-    { nome: "Hidrossanitário", ids: ["componentes", "tubo", "hid-parede", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-perfil", "hid-cad-tubo", "ifc-instalacoes-hid", "hid-desvio45", "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar", "loucas-presas", "hid-apagar-tracado"] },
+    /* 30/12/2026: eram 16 comandos num painel só, chamado como a própria aba; a 1366 px ele ocupava meia fita e a Automação perdia os nomes.
+       Três painéis pelo que se faz: pôr peça, ligar/corrigir o que está posto e trazer rede de fora. Nenhum id mudou. */
+    { nome: "Modelar", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "hid-parede", "linha-ref", "hid-perfil"] },
+    { nome: "Ligar e corrigir", ids: ["hid-ligar-selecao", "hid-religar", "hid-desvio45", "loucas-presas", "hid-apagar-caminho", "hid-apagar-tracado"] },
+    { nome: "Importar", ids: ["hid-cad-tubo", "ifc-instalacoes-hid"] },
     /* rodada 5: "Traçar neste ambiente" e "Traçar o projeto todo" (js/hidkitui.js) já se diziam deste painel e caíam no "Mais" */
     /* rodada 6 (11/12/2026): o "Auditar ambientes" é VERIFICAÇÃO e foi para o Verificar e documentar — sozinho numa coluna aqui ele
        alargava o painel em ~140 px e, a 1440 px, o Verificar e documentar ia inteiro para o "Mais painéis" */
-    { nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "tracar-zero", "montar-barrilete", "hid-vista-calculo", "hid-equipar"] },
     { nome: "Rede de tubos", ids: ["cota", { grupo: "gm-cota-rede", rotulo: "Cotar a\nrede", icone: "regua", disc: "hidraulica", grande: true,
         dica: "Cota e numera a rede de uma vez: os trechos iguais ao último tocado, a rede inteira à vista, a numeração R01-T001…, a planilha por ramal e a limpeza das cotas.",
         itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] },
@@ -352,21 +366,22 @@
     /* 25/12/2026: o "Detalhe" (retângulo na planta → corte com chamadas, js/detalhecorte.js) não estava na lista e caía no "Mais painéis" */
     /* 27/12/2026: cálculos de climatização na janela única (js/ventui.js); fora da lista caíam no "Mais" */
     { nome: "Ventilação", ids: ["exa-auto", "vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"] },
-    { nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
+    { nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-vista-calculo", "legenda-mep", "tabela-mep"] },
+    { nome: "Automação", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "tracar-zero", "montar-barrilete", "hid-equipar", "hid-equipar-auditar"] }
   ];
   /* 14/11/2026 — a ELÉTRICA ganhou aba própria (pedido do Rogério: a faixa única de Instalações não cabia e o "Mais painéis" a engolia).
      Hidrossanitário fica em `instalacoes` (o id é o que os módulos de hidro e a vista Instalações conhecem); nenhum id mudou de nome.
      "Verificar e documentar" (sistemas, desconexões, legenda, tabela) serve às duas e fica na aba Instalações. */
   var ABA_ELETRICA = [
     { nome: "Elétrica · Modelar", ids: ["eletroduto", "ele-perfil", "eletrocalha", "ele-m-caixa", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "ele-m-aparelhos"] },
-    { nome: "Elétrica · Projeto inteligente", ids: ["ele-projeto", "ele-auto", "ele-ilum", "ele-aparelho-ponto", "qib-importar", "ifc-instalacoes"] },   /* 17/12/2026: importar QiBuilder e IFC à vista (fora da lista caíam no "Mais" e ninguém achava) */
-    { nome: "Elétrica · Dimensionar", ids: ["ele-circ", "ele-circ-auditar", "ele-auditar", "ele-criterios", "ele-circ-criterios"] },
+    { nome: "Elétrica · Dimensionar", ids: ["ele-circ", "ele-criterios", "ele-circ-criterios"] },
     /* 27/12/2026: circuito, quadro, curto, fator de potência, subestação e aterramento (js/ele{alim,sub,aterr}ui.js); fora da lista caíam na aba Hidrossanitário */
     { nome: "Elétrica · Força e média tensão", ids: ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"] },
     { nome: "Elétrica · SPDA e energia", ids: ["ele-spda", "ele-spda-risco", "ele-fv"] },
       { nome: "Elétrica · Dados e segurança", ids: ["ele-cab"] },
     { nome: "Elétrica · Documentos", ids: ["ele-docs", "ele-circ-pranchas"] },
-    { nome: "Elétrica · Ver", ids: ["ele-fiacao"] }
+    { nome: "Elétrica · Ver", ids: ["ele-fiacao"] },
+    { nome: "Automação", ids: ["ele-projeto", "ele-auto", "ele-ilum", "ele-aparelho-ponto", "ele-auditar", "ele-circ-auditar"] }
   ];
   /* a disciplina Metálica: do eixo à fabricação (o fluxo do detalhista).
      21/11/2026 — FITA ENXUTA (decisão do Rogério: "OK na fita"): eram 15 painéis e ~95 botões; ficam 6 painéis na ordem do
@@ -380,11 +395,8 @@
       { grupo: "gm-met-pecas", rotulo: "Chapa e\npeças", icone: "chapa", disc: "metalica", dica: "Chapa por cliques ou por diálogo, perfil avulso, enrijecedor, vigas entre pilares e peça mecânica.",
         itens: ["met-chapa-cliques", "met-chapa", "met-perfil", "met-enrijecedor", "met-vigas-pilares", "met-mecanica"] },
       { grupo: "gm-met-eixos", rotulo: "Eixos e\nvista", icone: "grade", disc: "metalica", dica: "Plano das peças de aço, grade de eixos, cotas dos eixos, níveis no 3D e mostrar/ocultar os parafusos.",
-        itens: ["met-plano", "met-grade-eixos", "met-cotas-eixos", "met-niveis-3d", "met-parafusos-ver"] },
-      { grupo: "gm-met-ligacao", rotulo: "Ligação\ninteligente", icone: "link", disc: "metalica", dica: "A ligação sugerida e calculada pelo sistema, em lote ou uma a uma; as ligações manuais (placa de base, chapa de extremidade, cantoneira dupla, emenda, clip, contraventamento, nó); conferir furos e o catálogo de ligações.",
-        itens: ["met-lig-inteligente", "met-lig-lote", "met-lig-config", "met-lig-tipos", "met-lig-biblio", "met-lig-memorial",
-                "met-placa-base", "met-chapa-ext", "met-cant-dupla", "met-emenda", "met-clip", "met-contravento", "met-no", "met-conferir", "met-apagar-lig", "met-lig-catalogo"] }] },
-    { nome: "Projeto", ids: ["met-galpao-portico",
+        itens: ["met-plano", "met-grade-eixos", "met-cotas-eixos", "met-niveis-3d", "met-parafusos-ver"] }] },
+    { nome: "Projeto", ids: [
       { grupo: "gm-met-prontas", rotulo: "Peças\nprontas", icone: "camadas", disc: "metalica", dica: "Treliça, escada, mezanino, viga de rolamento, rack, skid, tanques e andaimes (tubo-roll e multidirecional).",
         itens: ["met-pronta-trelica", "met-pronta-escada", "met-pronta-mezanino", "met-pronta-rolamento", "met-pronta-rack", "met-pronta-skid", "met-pronta-editar",
                 "met-tq-novo", "met-tq-modelos", "met-tq-editar", "met-tq-calcular", "met-andaime", "met-andaime-contorno", "met-andaime-pranchas", "met-andaime-ifc", "met-andaime-multi"] },
@@ -406,7 +418,11 @@
         itens: ["met-producao", "met-etiquetas"] }] },
     { nome: "Custo", ids: ["met-orcamento",
       { grupo: "gm-met-montagem", rotulo: "Montagem", icone: "guindaste", disc: "metalica", dica: "Plano de montagem (içamento) e o orçamento de fábrica.",
-        itens: ["met-montagem", "met-orcfab"] }] }
+        itens: ["met-montagem", "met-orcfab"] }] },
+    { nome: "Automação", ids: ["met-galpao-portico",
+      { grupo: "gm-met-ligacao", rotulo: "Ligação\ninteligente", icone: "link", disc: "metalica", dica: "A ligação sugerida e calculada pelo sistema, em lote ou uma a uma; as ligações manuais (placa de base, chapa de extremidade, cantoneira dupla, emenda, clip, contraventamento, nó); conferir furos e o catálogo de ligações.",
+        itens: ["met-lig-inteligente", "met-lig-lote", "met-lig-config", "met-lig-tipos", "met-lig-biblio", "met-lig-memorial",
+                "met-placa-base", "met-chapa-ext", "met-cant-dupla", "met-emenda", "met-clip", "met-contravento", "met-no", "met-conferir", "met-apagar-lig", "met-lig-catalogo"] }] }
   ];
   var ABA_MARCENARIA = [
     { nome: "Módulos", ids: ["marc-inserir", "marc-editar", "marc-explodir"] },
@@ -423,7 +439,7 @@
   var ABA_TERRENO = [
     { nome: "Modelar terreno", ids: ["p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover"] },
     { nome: "Terraplenagem", ids: ["p11-plataforma"] },
-    { nome: "Implantação", ids: ["p11-divisa", "p11-norte", "p11-comp", "p11-cerca", "p11-cerca-divisa", "p11-cercas"] },
+    { nome: "Implantação", ids: ["p11-divisa", "p11-norte", "p11-comp", "vaga-estacionamento", "p11-cerca", "p11-cerca-divisa", "p11-cercas"] },
     { nome: "Superfícies", ids: ["inf-sup-abrir", "inf-sup-calor", "inf-sup-xml"] },
     { nome: "Terreno pelo mapa", ids: ["inf-mapa-abrir"] },
     { nome: "Vias", ids: ["inf-via-secao", "inf-via-corredor", "inf-via-intersecao", "inf-via-eixo-ver", "inf-via-familias"] },
@@ -496,14 +512,22 @@
     { nome: "Peso", ids: ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio"] },
     { nome: "Plano de içamento", ids: ["icar-equipamento", "icar-posicao", "icar-pontos", "icar-vento", "icar-simular", "icar-plano"] }
   ];
+  /* INSERIR (29/12/2026, pedido 263): o que vem de fora para dentro do projeto — os modelos vinculados, a leitura de outros programas e a biblioteca de
+     famílias. Estavam espalhados por Gerenciar, Arquitetura e Elétrica. */
+  var ABA_INSERIR = [
+    { nome: "Vínculo", ids: ["modelos", "remover-modelos"] },
+    { nome: "Importar", ids: ["ifc-instalacoes", "qib-importar"] },
+    { nome: "Carregar da biblioteca", ids: ["acervo", "familias-param", "familias", "templates", "materiais-proj"] },
+    { nome: "Criar família", ids: ["editor-familia", "familia-ia"] }
+  ];
   var ABA_GERENCIAR = [
-    { nome: "Biblioteca", ids: ["familias-param", "editor-familia", "familia-ia", "familias", "templates", "materiais-proj"] },
     /* rodada 6 (11/12/2026): os modelos abertos (federação) e a colaboração (reunião no modelo, link) num painel só — como o
        Colaborar da referência, que cuida dos modelos vinculados. Eram dois painéis de 2 botões grandes (~340 px) e, a 1440 px, o
        Colaborar e o Metálica iam para o "Mais painéis" com 131 px vazios. */
-    { nome: "Modelos e colaboração", ids: ["modelos", "remover-modelos", "compartilhar", "reuniao"] },
+    { nome: "Colaborar", ids: ["compartilhar", "reuniao"] },
     { nome: "Fases e opções", ids: ["fases", "filtro-fase", "opcoes-projeto"] },
     { nome: "Consultar e limpar", ids: ["selecionar-id", "localizar-substituir", "advertencias", "limpar-nao-usados", "vista-inicial"] },
+    { nome: "Configurações", ids: ["unidades-projeto", "fx-mao"] },
     { nome: "Estilos de linha", ids: ["gerenc-estilos-linha", "gerenc-padroes-linha"] },
     /* 21/11/2026: o que saiu da fita da Metálica por ser CONSULTA (catálogos e fontes) e o cálculo avulso da estrutura desenhada
        (o "Calcular e corrigir" da Metálica já escolhe entre galpão e estrutura desenhada) */
@@ -512,7 +536,7 @@
   /* a lista que o `organizar` percorre: aba → painéis (a ordem das ABAS é a de ORDEM, mais abaixo). `rotulo` só quando muda. */
   var ORG = [
     { id: "modificar", rotulo: "Modificar", paineis: ABA_MODIFICAR },
-    { id: "arquitetura", rotulo: "Arquitetura", paineis: ABA_ARQUITETURA },
+    { id: "arquitetura", rotulo: "Arquitetura", paineis: ABA_ARQUITETURA, grandes: GRANDES_ARQUITETURA },
     { id: "cobertura", rotulo: "Cobertura", paineis: ABA_COBERTURA },
     { id: "alvenaria", rotulo: "Alvenaria", paineis: ABA_ALVENARIA },
     { id: "estrutura", rotulo: "Estrutura", paineis: ABA_ESTRUTURA, grandes: GRANDES_ESTRUTURA },
@@ -524,6 +548,7 @@
     { id: "volume", paineis: ABA_VOLUME },
     { id: "massa-terreno", paineis: ABA_TERRENO },
     { id: "infraestrutura", rotulo: "Infraestrutura", paineis: ABA_INFRAESTRUTURA },
+    { id: "inserir", rotulo: "Inserir", paineis: ABA_INSERIR },
     { id: "anotar", rotulo: "Anotar", paineis: ABA_ANOTAR },
     { id: "detalhar", rotulo: "Detalhar", paineis: ABA_DETALHAR },
     { id: "vista", rotulo: "Vista", paineis: ABA_VISTA, grandes: GRANDES_VISTA },
@@ -564,6 +589,25 @@
     "folha-nuvem": "Nuvem na folha"
   };
 
+  /* O TAMANHO de cada botão da aba Modificar (29/12/2026, pedido 263): g = 32 px com o nome embaixo · m = 24 px só o ícone, 2 por coluna · p = 16 px com o
+     nome · i = 16 px só o ícone, 3 por coluna. O nome do que é só ícone está na dica e no leitor de tela. */
+  var TAM_MODIFICAR = { "fx-modificar": "g", "fx-propriedades": "m", "fx-filtro-selecao": "m", "fx-caixa-selecao": "m", "fx-colar": "g", "fx-copiar-area": "i", "fx-colar-alinhado": "i",
+    "unir-geometria": "p", "desunir-geometria": "p", "juntas-parede": "p", "fechar-cantos": "i", "alternar-uniao": "i", "converter-ifc": "i", "demolir": "i",
+    "alinhar": "m", "mover-preciso": "m", "deslocamento": "m", "copiar": "m", "espelhar": "m", "girar": "m", "aparar-canto": "m", "aparar-varios": "m",
+    "dividir-elemento": "i", "matriz": "i", "escala": "i", "fixar": "i", "desafixar": "i", "fx-excluir": "i", "elevar": "i", "apoiar": "i", "snaps-editor": "i",
+    "fx-ocultar": "m", "fx-isolar": "m", "fx-restaurar-temp": "m", "fx-sobrepor": "m", "criar-similar": "m", "criar-grupo": "m", "editar-grupo": "i", "desagrupar": "i", "colar-niveis": "i" };
+  /* abas em que TODO botão marcado como grande fica grande (o teto de 2 por painel do BimShell._tamanhos não vale) */
+  var LIVRES = { "arquitetura": 1, "estrutura": 1 };
+  /* aba|painel em que se escolhe um a um quem é grande: no Modelar da hidráulica e no da elétrica, as peças que se põem o dia todo */
+  var GRANDES_DE = { "instalacoes|Modelar": { "componentes": 1, "tubo": 1, "conexao": 1, "aparelho": 1, "acessorio-tubo": 1 },
+    "eletrica|Elétrica · Modelar": { "eletroduto": 1, "dispositivo-eletrico": 1, "luminaria-mep": 1, "quadro-eletrico": 1 } };
+  /* FALTOU LARGURA: quem se recolhe primeiro (maior = antes). O resto vai da direita para a esquerda, e a Automação por último: é o que só nós temos,
+     e com o nome escrito é que ela se explica (coordenador, 30/12/2026: a 1366 px a Automação do Hidrossanitário virava sete ícones mudos) */
+  var RECOLHE = { "instalacoes": { "Importar": 3, "Ventilação": 2, "Rede de tubos": 1, "Verificar e documentar": 2 },
+    "eletrica": { "Força e média tensão": 3, "SPDA e energia": 2, "Dados e segurança": 1 } };
+  /* o painel que nunca vai para o "Mais painéis": as automações são o que só nós temos (pedido 263: "nossa diferença vai ser a automação") */
+  var FIXO = "Automação";
+
   /* a aba contextual: os painéis por categoria da seleção */
   var CTX_PAINEIS = {
     tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isolamento"] },
@@ -600,13 +644,13 @@
   /* 29/12/2026 (Rogério: "a mesma organização em tudo"): os pares que todo projetista já tem no dedo. Entram só onde o par estava livre (quem carrega antes ganha: _mapaTeclas) */
   var ATALHOS_FX = { BX: "fx-caixa-selecao", TL: "fx-linhas-finas", RV: "fx-recuperar-vista",
                      DR: "porta", WN: "janela", SB: "piso", CL: "pilar", GR: "eixo", LL: "niveis", TX: "p7-texto", DL: "p7-linha-detalhe",
-                     VG: "vg-vista", EH: "fx-ocultar", UG: "desagrupar", ZF: "home", PP: "fx-propriedades", KS: "atalhos" };
+                     VG: "vg-vista", EH: "fx-ocultar", UG: "desagrupar", ZF: "home", PP: "fx-propriedades", KS: "atalhos", ZR: "zoom-janela", ZP: "zoom-anterior" };
   /* ⚠ chave nova em 24/12/2026: as linhas finas nasciam LIGADAS e deixavam parede, hachura e cota com o mesmo traço ("tá feio, visibilidade melhor").
      Agora nascem desligadas, com as penas de cada coisa; quem ligar fica com elas ligadas. A chave antiga guardava o padrão velho, por isso não é lida */
   var CHAVE_FINAS = "orcapro:bim:linhas-finas2";
 
   var BimFita = {
-    ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, ABA_FOLHAS: ABA_FOLHAS, ABA_EXIBIR: ABA_EXIBIR, ABA_COBERTURA: ABA_COBERTURA, ABA_DETALHAR: ABA_DETALHAR,
+    ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, ABA_FOLHAS: ABA_FOLHAS, ABA_EXIBIR: ABA_EXIBIR, ABA_COBERTURA: ABA_COBERTURA, ABA_DETALHAR: ABA_DETALHAR, ABA_INSERIR: ABA_INSERIR, ABA_ARQUITETURA: ABA_ARQUITETURA,
     /* as abas divididas em 12/12/2026: a mãe de cada aba nova (quem procura um comando "na Vista" acha também na Folhas) */
     ABA_MAE: { cobertura: "arquitetura", detalhar: "anotar", folhas: "vista", exibir: "vista" }, CTX_PAINEIS: CTX_PAINEIS, ORG: ORG, REMOVIDOS_ORG: REMOVIDOS_ORG, ROTULOS_ORG: ROTULOS_ORG, ROTULOS_CURTOS: ROTULOS_CURTOS,
     QA_PADRAO: QA_PADRAO, ALTERNATIVA: ALTERNATIVA, ATALHOS_FX: ATALHOS_FX, EM_DESENVOLVIMENTO: EM_DESENVOLVIMENTO,
@@ -788,14 +832,10 @@
       var ordemMod = ABA_MODIFICAR.map(function (p) { return p.nome; }), posMod = function (p) { var k = ordemMod.indexOf(p.nome); return k < 0 ? 999 : k; };
       m.paineis = m.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return (posMod(a.p) - posMod(b.p)) || (a.i - b.i); }).map(function (o) { return o.p; });
       if (cat) {
-        /* ⚠ 11/12/2026 (rodada 6 do especialista de interface, decisão do Rogério): os painéis da categoria entram LOGO DEPOIS do
-           painel Modificar, como na referência ("Modificar | Paredes": Propriedades · Área de transferência · Geometria · Modificar ·
-           <os da parede>). No fim da aba (o lugar de antes) eles eram os primeiros a ir para o "Mais painéis": com uma parede, um
-           tubo ou uma porta selecionados, o que a pessoa selecionou para usar ficava escondido atrás de um clique a mais.
-           Ocultar e isolar, Similar e grupos e Caixa de seleção (que valem com ou sem seleção) vão para depois deles. */
-        var ins = -1;
-        m.paineis.forEach(function (p, i) { if (p.nome === "Modificar") ins = i + 1; });
-        if (ins < 0) ins = m.paineis.length;
+        /* 29/12/2026 (pedido 263): os painéis da categoria vão no FIM da aba, à direita dos do Modificar, como nos programas que o projetista já usa. Em
+           11/12 eles tinham vindo para o meio porque no fim caíam no "Mais painéis"; com o Modificar em grade de ícones (TAM_MODIFICAR) a aba inteira
+           ocupa ~700 px e eles cabem à vista. */
+        var ins = m.paineis.length;
         (CTX_PAINEIS[cat.k] || CTX_PAINEIS.geral).forEach(function (p) {
           if (p.nome === "Andaime") {   /* só com UMA peça de andaime selecionada (o botão existia sem painel: nunca aparecia) */
             var alvoA = null; try { alvoA = global.MetalProntasUI && MetalProntasUI.prontaSelecionada ? MetalProntasUI.prontaSelecionada() : null; } catch (eA) { alvoA = null; }
@@ -808,14 +848,84 @@
           var cs = p.ids.map(function (id) { return self._ctxCmd(id); }).filter(Boolean);
           if (cs.length) m.paineis.splice(ins++, 0, { nome: p.nome, comandos: cs });
         });
-        /* ... e a GEOMETRIA (unir, juntas de parede, converter IFC — trabalho de modelagem, não da peça selecionada) vai para depois
-           deles: com um tubo selecionado (5 painéis da categoria) ela empurrava Conexões, Editar e Sistema para o "Mais" a 1440 px. */
-        var geo = null; m.paineis.forEach(function (p, i) { if (p.nome === "Geometria") geo = i; });
-        if (geo != null && geo < ins) { var pg = m.paineis.splice(geo, 1)[0]; ins--; m.paineis.splice(ins, 0, pg); }
-        m.rotulo = "Modificar | " + cat.rot;
-      } else m.rotulo = "Modificar";
+        }
       this._ctx = cat || null;
+      m.rotulo = this._rotuloMod();
       return true;
+    },
+    /* ============================================================ A FERRAMENTA NA ABA (29/12/2026, pedido 263)
+     * Ferramenta armada → a aba Modificar vira "Modificar | Colocar Parede" (amarela: você está editando) e vem para a frente com os campos dela à direita (a barra de opções,
+     * js/bimbarraopcoes.js, mora dentro da fita); contorno → filete tracejado, com o painel Modo (cancelar e concluir). Soltou a ferramenta ou a seleção → a fita
+     * volta sozinha para a aba de antes. Quem trocou de aba à mão fica onde está. */
+    CONTORNO: { laje: 1, furo: 1, forro: 1, telhado: 1, cobertura: 1, extrusao: 1, revolucao: 1, varredura: 1 },
+    TRANSFORMAR: { mover: 1, copiar: 1, espelhar: 1, girar: 1, matriz: 1, escala: 1, alinhar: 1, deslocar: 1, aparar: 1, aparar2: 1, "aparar-varios": 1, dividir: 1, apagar: 1, unir: 1, subtrair: 1, empurrar: 1,
+      volprops: 1, pintar: 1, "remover-pintura": 1, "dividir-face": 1, elevar: 1, apoiar: 1,
+      fixar: 1, desafixar: 1, similar: 1, "corresp-tipo": 1, juntas: 1, "alternar-uniao": 1, "unir-geo": 1, "desunir-geo": 1 },
+    /* quem edita não "coloca": sem isto a aba dizia "Colocar Similar" */
+    NOME_TRANSF: { similar: "Criar similar", "corresp-tipo": "Igualar tipo", juntas: "Juntas de parede", "alternar-uniao": "Alternar união", "unir-geo": "Unir geometria", "desunir-geo": "Desunir geometria" },
+    TAM_MODIFICAR: TAM_MODIFICAR, FIXO: FIXO,
+    _ferr: null, _abaOrigem: null, _tinhaCtx: false, CHAVE_ABA: "orcapro:bim:aba-contexto",
+    /* js/bimbarraopcoes.js: a ferramenta armada mudou (null = nenhuma) */
+    armou: function (sub, nome) {
+      this._ferr = sub ? { sub: String(sub), nome: this.NOME_TRANSF[sub] || String(nome || sub), modo: this.CONTORNO[sub] ? "contorno" : (this.TRANSFORMAR[sub] ? "transformar" : "colocar") } : null;
+    },
+    /* "Ir para a aba Modificar ao escolher ferramenta ou peça" (Vista › Janelas › Interface do usuário): ligado por padrão */
+    abaSegue: function (on) { if (on != null) lsSet(this.CHAVE_ABA, on ? null : "0"); return lsGet(this.CHAVE_ABA) !== "0"; },
+    abaManual: function () { this._abaOrigem = null; },
+    /* a aba em que a pessoa estava antes de a fita pular sozinha para a Modificar */
+    abaBase: function () { var r = R(); return this._abaOrigem || (r ? r.abaAtiva() : ""); },
+    _rotuloMod: function () {
+      var f = this._ferr, c = this._ctx;
+      if (f && f.modo === "contorno") return "Modificar | Contorno: " + f.nome;
+      if (f && f.modo === "colocar") return "Modificar | Colocar " + f.nome;
+      if (c) return "Modificar | " + c.rot;
+      return f ? "Modificar | " + f.nome : "Modificar";
+    },
+    /* o estado da aba (comando em uso, contorno em desenho ou só peça selecionada: css/bim-padrao.css) e a ida e volta; roda dentro do antesDePintar (antes de a fita ler a aba ativa) */
+    _seguirAba: function (raiz) {
+      var r = R(), f = this._ferr, tem = !!(f || this._ctx), m = r.aba("modificar"); if (!m) return;
+      m.rotulo = this._rotuloMod();
+      var cor = f ? (f.modo === "contorno" ? "contorno" : "comando") : (tem ? "selecao" : "");
+      if ((raiz.getAttribute("data-rv-contexto") || "") !== cor) { if (cor) raiz.setAttribute("data-rv-contexto", cor); else raiz.removeAttribute("data-rv-contexto"); }
+      var chave = f ? f.sub : (tem ? "sel" : "");
+      if (chave !== this._ctxChave) {
+        var novaFerr = !!f && chave !== this._ctxChave;
+        if (this.abaSegue()) {
+          if (tem && (!this._tinhaCtx || novaFerr) && r.abaAtiva() !== "modificar") { this._abaOrigem = r.abaAtiva(); r.irPara("modificar"); }
+          else if (!tem && this._tinhaCtx && this._abaOrigem && r.abaAtiva() === "modificar") r.irPara(this._abaOrigem);
+        }
+        if (!tem) this._abaOrigem = null;
+        this._ctxChave = chave; this._tinhaCtx = tem;
+      }
+      /* quem desligou o "ir sozinha para a Modificar" vê as opções da ferramenta em qualquer aba */
+      if (this.abaSegue()) raiz.removeAttribute("data-rv-aba-fixa"); else raiz.setAttribute("data-rv-aba-fixa", "1");
+      if (raiz.getAttribute("data-rv-aba-ativa") !== r.abaAtiva()) raiz.setAttribute("data-rv-aba-ativa", r.abaAtiva());
+    },
+    /* O TAMANHO dos botões de um painel → ["g" | "m" | "p" | "i"] ou null (a regra de sempre do BimShell._tamanhos) */
+    tamanhos: function (abaId, p) {
+      if (!this.organizado()) return null;
+      var self = this, ctx = !!(this._ferr || this._ctx);
+      if (abaId === "modificar" && !this._ehCtx(p) && p.nome !== "Mais") return arr(p.comandos).map(function (cm) {
+        var t = TAM_MODIFICAR[cm.id] || "p";
+        /* com ferramenta ou seleção a Geometria fica só nos ícones: o lugar é dos painéis da peça */
+        return ctx && t === "p" && p.nome === "Geometria" ? "i" : t;
+      });
+      var gd = GRANDES_DE[abaId + "|" + p.nome];
+      if (gd) return arr(p.comandos).map(function (cm) { return gd[cm.id] ? "g" : "p"; });
+      if (LIVRES[abaId]) return arr(p.comandos).map(function (cm) { return cm.grande ? "g" : "p"; });
+      /* Vista › Janelas: quatro grandes (as que se procuram pelo nome) e o resto em ícone; com tudo grande o painel não cabia e virava só ícone */
+      if (abaId === "vista" && p.nome === "Janelas") return arr(p.comandos).map(function (cm) { return { "fx-alternar-janelas": 1, "lado-a-lado": 1, "fx-interface": 1, "fx-tema-desenho": 1 }[cm.id] ? "g" : "i"; });
+      void self; return null;
+    },
+    /* a ordem de recolher de um painel (js/bimshell.js _ajustarFita): maior = antes; -1 = por último */
+    recolhe: function (abaId, nome) { return nome === FIXO ? -1 : ((RECOLHE[abaId] || {})[nome] || 0); },
+    /* o painel "Selecionar" que abre TODA aba: o Modificar grande, aceso quando nenhuma ferramenta está armada. Nasce só na pintura (js/bimshell.js):
+       o comando continua morando num lugar só, a aba Modificar */
+    painelSelecionar: function () {
+      var r = R(); if (!this.organizado() || !r.comando("fx-modificar")) return null;
+      var cm = r.comando("fx-modificar"), d = r.disponibilidade("fx-modificar");
+      return { nome: "Selecionar", comandos: [{ id: "fx-modificar", rotulo: str(cm.rotulo), linhas: [str(cm.rotulo)], icone: cm.icone || "quadrado", dica: str(cm.dica), tipo: "alterna", grande: true, pro: false,
+        ativo: !this._ferr && !this._m2, habilitado: d.ok, motivo: d.motivo, emBreve: false, itens: [] }] };
     },
     _ctxObjs: null,
     _ctxCmd: function (id) {
@@ -981,6 +1091,10 @@
         status("Vistas em guias: uma de cada vez (Vistas lado a lado volta à grade).");
         return true;
       };
+      a["fx-tema-desenho"] = function () {
+        var s = SH(); if (!s || !s.trocarTemaDesenho) return false;
+        var t = s.trocarTemaDesenho(); status("Área de desenho " + (t === "escuro" ? "escura" : "clara") + " (a interface, a folha e o PDF continuam como estão)."); return true;
+      };
       a["fx-interface"] = function () { self.menuInterface(); return true; };
       /* contextuais */
       a["ctx-tipo"] = function () {
@@ -1017,6 +1131,7 @@
       a["ctx-hid-atribuir-pav"] = function () { var u = global.HidPavimentosUI; return !!u && (u.abrirAtribuir() || true); };   /* atribuir pavimento (js/hidpavimentosui.js) */
       /* P3 (junção 18/10/2026): os que eram "em breve" e agora fazem */
       a["fx-medir-longo"] = function () { return self.medirAoLongo(); };
+      a["fx-mao"] = function () { var u = global.FerramaoUI; if (!u) { self._aviso("Ferramentas na mão: o módulo js/ferramaoui.js não carregou."); return true; } u.abrir(); return true; };
       a["fx-linhas-ocultas-exibir"] = function () { return self.linhasOcultas(true); };
       a["fx-linhas-ocultas-remover"] = function () { return self.linhasOcultas(false); };
       a["fx-titulo-folha"] = function () { return self.tituloFolha(); };
@@ -1325,6 +1440,7 @@
           try { d.removeEventListener("keydown", m.tecla, true); } catch (e2) {}
           try { if (m.g && m.g.parentNode) m.g.parentNode.removeChild(m.g); } catch (e3) {}
           try { m.cont.style.cursor = m.cursor || ""; } catch (e4) {}
+          if (!m.longo && global.FerramaoUI) global.FerramaoUI.m2("desliga");
         }
         this._m2 = null;
         try { var r0 = R(); if (r0 && r0.comando("fx-medir")) r0.setAtivo("fx-medir", false); if (r0 && r0.comando("fx-medir-longo")) r0.setAtivo("fx-medir-longo", false); } catch (e5) {}
@@ -1366,18 +1482,34 @@
         return best ? { x: best.x, y: best.y, snap: true } : { x: p.x, y: p.y, snap: false };
       };
       var fmt = function (v) { return (Math.round(v * 1000) / 1000).toFixed(3).replace(".", ","); };
+      /* LASER NA VISTA 2D (30/12/2026): o vão livre a partir do ponto do mouse, só contra as PEÇAS CORTADAS (`d2-corte`) que a vista já
+         desenhou. Quem decide a regra é o js/ferramao.js; a conta da medida continua sendo a dos dois pontos, aqui embaixo. */
+      m.vao = function (p) {
+        var F = global.Ferramao; if (!F || !F.vaoDesenho || !p) return null;
+        if (!m.cortes) {
+          var R1 = svg.getScreenCTM(); if (!R1) return null; var i1 = R1.inverse(); m.cortes = [];
+          [].slice.call(svg.querySelectorAll("path.d2-corte")).forEach(function (el) {
+            var M = el.getClientRects().length ? el.getScreenCTM() : null; if (!M) return; M = i1.multiply(M);   /* sem retângulo = escondido pelo filtro da vista: não segura o feixe */
+            m.cortes.push(F.contornos(el.getAttribute("d")).map(function (c) { return { f: c.f, pts: c.pts.map(function (q) { return [q[0] * M.a + q[1] * M.c + M.e, q[0] * M.b + q[1] * M.d + M.f]; }) }; }));
+          });
+        }
+        var v = F.vaoDesenho(m.cortes, p, 14 / escala()); if (v.ok) v.texto = fmt(v.d) + " m"; return v;
+      };
       var desenhar = function (a, b) {
         g.innerHTML = "";
         if (!a) return;
         var k = 1 / escala(), el = function (tag, at) { var e = d.createElementNS(NS, tag); for (var n in at) if (at.hasOwnProperty(n)) e.setAttribute(n, at[n]); g.appendChild(e); return e; };
         el("circle", { cx: a.x, cy: a.y, r: 4 * k, fill: "none", stroke: "#d97706", "stroke-width": 1.5 * k });
-        if (!b) return;
+        if (!b) { mao(a, null); return; }
         el("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: "#d97706", "stroke-width": 1.5 * k, "stroke-dasharray": (6 * k) + " " + (3 * k) });
         el("circle", { cx: b.x, cy: b.y, r: 4 * k, fill: "none", stroke: "#d97706", "stroke-width": 1.5 * k });
         var dist = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
         var t = el("text", { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 6 * k, "font-size": 12 * k, "text-anchor": "middle", fill: "#b45309", stroke: "#fff", "stroke-width": 3 * k, "paint-order": "stroke" });
         t.textContent = fmt(dist) + " m";
+        mao(a, b);
       };
+      /* FERRAMENTA NA MÃO (js/ferramaoui.js): só ouve; `fim` = o 2º ponto foi clicado */
+      var mao = function (a, b) { if (!m.longo && global.FerramaoUI) global.FerramaoUI.m2("fita", { a: a, b: b, fim: !!b && b === m.b, txt: b ? g.lastChild.textContent : "" }); };
       /* AO LONGO: a polilinha com o valor de cada trecho e o TOTAL no último ponto */
       var desenharLongo = function (cur) {
         g.innerHTML = "";
@@ -1392,7 +1524,8 @@
         if (ev.button !== 0) return;
         ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
         var p = paraSvg(ev.clientX, ev.clientY); if (!p) return;
-        p = snap(p);
+        var vl = !m.longo && (!m.a || m.b) && global.FerramaoUI && global.FerramaoUI.m2vao ? global.FerramaoUI.m2vao(p) : null;   /* laser em "vão livre": um clique dá os dois pontos */
+        p = vl && vl.ok ? vl.b : snap(p);
         if (m.longo) {
           m.lista.push({ x: p.x, y: p.y }); desenharLongo(null);
           var tl = self.comprimentoPolilinha(m.lista), nt = m.lista.length - 1;
@@ -1400,7 +1533,8 @@
           status(nt ? "Ao longo: " + fmt(tl) + " m em " + nt + (nt === 1 ? " trecho" : " trechos") + ". Clique o próximo ponto; Backspace tira o último; Esc encerra." : "Medir ao longo: clique o 2º ponto (cada clique soma um trecho). Esc encerra.");
           return;
         }
-        if (!m.a || m.b) { m.a = p; m.b = null; desenhar(p, null); status("Medir: clique o 2º ponto" + (p.snap ? " (1º ponto na ponta da linha)" : "") + ". Esc encerra."); return; }
+        if (vl && vl.ok) { m.a = vl.a; m.b = null; }
+        else if (!m.a || m.b) { m.a = p; m.b = null; desenhar(p, null); status((vl ? (vl.motivo === "aberto" ? "Não há peça cortada em frente a esta linha. " : "O vão livre sai da linha de uma peça cortada. ") + "A medida segue entre dois pontos: clique o 2º" : "Medir: clique o 2º ponto") + (p.snap ? " (1º ponto na ponta da linha)" : "") + ". Esc encerra."); return; }
         m.b = p; desenhar(m.a, m.b);
         var dx = m.b.x - m.a.x, dy = m.b.y - m.a.y, dist = Math.sqrt(dx * dx + dy * dy);
         self._med2d = { d: dist, dx: dx, dy: dy, a: m.a, b: m.b, vista: m.id };
@@ -1408,8 +1542,8 @@
       };
       m.move = function (ev) {
         if (m.longo) { if (!m.lista.length) return; var pl = paraSvg(ev.clientX, ev.clientY); if (pl) desenharLongo(snap(pl)); return; }
-        if (!m.a || m.b) return;
         var p = paraSvg(ev.clientX, ev.clientY); if (!p) return;
+        if (!m.a || m.b) { if (global.FerramaoUI) global.FerramaoUI.m2("mira", p); return; }
         desenhar(m.a, snap(p));
       };
       m.tecla = function (ev) {
@@ -1420,6 +1554,7 @@
       cont.addEventListener("pointermove", m.move, true);
       d.addEventListener("keydown", m.tecla, true);
       cont.style.cursor = "crosshair";
+      if (!m.longo && global.FerramaoUI) global.FerramaoUI.m2("liga", m);
       try { var r1 = R(), kA = m.longo ? "fx-medir-longo" : "fx-medir"; if (r1 && r1.comando(kA)) r1.setAtivo(kA, true); } catch (eA) {}
       status(m.longo ? "Medir ao longo na vista 2D: clique o 1º ponto; cada clique soma um trecho (encaixa nas pontas das linhas). Esc encerra." : "Medir na vista 2D: clique o 1º ponto (encaixa nas pontas das linhas). Esc encerra.");
       return true;
@@ -1539,6 +1674,7 @@
         { id: "status", rot: "Barra de status", check: st, fn: function () { if (st) raiz.setAttribute("data-fx-sem-status", "1"); else raiz.removeAttribute("data-fx-sem-status"); self._relayout(); } }]
         /* CAIXA DE FERRAMENTAS (17/12/2026): o Rogério recolheu sem querer e não achou o filete — volta também por aqui (js/bimcaixaui.js) */
         .concat(global.BimCaixaUI && global.BimCaixaUI.elemento && global.BimCaixaUI.elemento() ? [{ id: "caixa", rot: "Caixa de ferramentas (lateral)", check: !global.BimCaixaUI.recolhida(), fn: function () { global.BimCaixaUI.recolher(); } }] : [])
+        .concat([{ id: "aba-segue", rot: "Ir para a aba Modificar ao escolher ferramenta ou peça", check: self.abaSegue(), fn: function () { self.abaSegue(!self.abaSegue()); } }])
         .concat([{ sep: true }]).concat(arr((R().comando("fx-interface") || {}).itens).map(function (it) {
           var al = it.tipo === "alterna";
           return { id: it.id, rot: str(it.rotulo).replace(/\s*\n\s*/g, " "), check: al ? R().ativo(it.id) : null, fn: function () { self._exec(it.id); } };
@@ -1645,7 +1781,10 @@
             sb.onclick = function () {
               self._abrirMenu(sb, [{ tit: "Medir" },
                 { id: "medir", ico: "medir", rot: "Medir entre dois pontos", dir: "M", fn: function () { self.qaExecutar("medir"); } },
-                { id: "fx-medir-longo", ico: "regua", rot: "Medir ao longo de um elemento", fn: function () { self.qaExecutar("fx-medir-longo"); } }], "medir");
+                { id: "fx-medir-longo", ico: "regua", rot: "Medir ao longo de um elemento", fn: function () { self.qaExecutar("fx-medir-longo"); } },
+                { tit: "O que aparece no cursor" }].concat([["trena", "Trena de obra"], ["laser", "Trena a laser"], ["linha", "Só a linha"]].map(function (q) {
+                  return { id: "fx-mao-" + q[0], check: !!global.FerramaoUI && global.FerramaoUI.prefs().itens.medir === q[0], rot: q[1], off: global.FerramaoUI ? "" : "Abra um modelo antes.", fn: function () { if (global.FerramaoUI) global.FerramaoUI.escolher("medir", q[0]); if (!r.ativo("medir")) self.qaExecutar("medir"); } };   /* já medindo: só troca o cursor (executar de novo desligaria) */
+                }), [{ id: "fx-mao", ico: "ajustes", rot: "Ferramentas na mão…", fn: function () { self.qaExecutar("fx-mao"); } }]), "medir");
             };
             qa.appendChild(sb);
           }
@@ -1728,12 +1867,20 @@
       var cm = r.comando(id), dp = cm ? r.disponibilidade(id) : { ok: true }, nome = this._nome(id), tec = this.tecla(id);
       var dica = cm ? str(cm.dica) : (b.getAttribute("data-fx-title") || "");
       if (!cm && QA_NATIVOS[id]) dica = id === "salvar-modelo" ? "Guarda o modelo e as edições dentro da obra." : (id === "desfazer" ? "Desfaz a última alteração do modelo." : "Refaz o que foi desfeito.");
+      /* o botão que cria um objeto abre a dica com o objeto GRANDE (320 px, js/iconesreais.js), o nome, a tecla e UMA linha.
+         ⚠ a imagem grande só é pedida aqui, com a dica aberta: são ~2 MB no total, que não podem entrar na abertura do modelador */
+      var IR = global.IconesReais, icN = cm ? (global.Icones && global.Icones.deComando ? global.Icones.deComando(id, cm.icone) : cm.icone) : "", kR = cm && IR && IR.doComando ? IR.doComando(icN, id) : "";
+      if (kR && this._ttFalta && this._ttFalta[kR]) kR = "";
+      if (kR) { var fr = /^[\s\S]*?[.!?](?=\s|$)/.exec(dica); if (fr) dica = fr[0]; }
       var tt = this._tt;
       if (!tt) { tt = d.createElement("div"); tt.className = "fx-tt"; tt.setAttribute("role", "tooltip"); this._tt = tt; }
-      tt.innerHTML = '<div class="fx-tt-cab"><b>' + esc(nome) + "</b>" + (tec ? ' <kbd>' + esc(tec) + "</kbd>" : "") + "</div>" +
-        '<div class="fx-tt-corpo"><div class="fx-tt-ico">' + ico(cm ? (cm.icone || "quadrado") : (id === "desfazer" ? "voltar" : id === "refazer" ? "avancar" : "salvar"), 32, id) + "</div>" +
+      if (kR) tt.setAttribute("data-real", kR); else tt.removeAttribute("data-real");
+      tt.innerHTML = (kR ? '<div class="fx-tt-real"><img width="148" height="148" alt="' + esc(IR.nome(kR)) + '" src="' + esc(IR.url(kR, true)) + '"></div>' : "") + '<div class="fx-tt-cab"><b>' + esc(nome) + "</b>" + (tec ? ' <kbd>' + esc(tec) + "</kbd>" : "") + "</div>" +
+        '<div class="fx-tt-corpo">' + (kR ? "" : '<div class="fx-tt-ico">' + ico(cm ? (cm.icone || "quadrado") : (id === "desfazer" ? "voltar" : id === "refazer" ? "avancar" : "salvar"), 32, id) + "</div>") +
         "<div>" + esc(dica) + (dp && !dp.ok && dp.motivo ? '<div class="fx-tt-motivo">' + esc(dp.motivo) + (ALTERNATIVA[id] ? " " + esc(ALTERNATIVA[id]) : "") + "</div>" : "") + "</div></div>" +
         (b.getAttribute("data-rv-cmd") ? '<div class="fx-tt-pe">Botão direito: ' + (this.qaLista().indexOf(id) >= 0 ? "tirar da" : "pôr na") + " barra de acesso rápido</div>" : "");
+      var im = kR ? tt.querySelector(".fx-tt-real img") : null, eu = this;
+      if (im) im.onerror = function () { (eu._ttFalta || (eu._ttFalta = {}))[kR] = 1; if (tt.getAttribute("data-real") === kR && tt.style.display !== "none") eu._ttMostrar(b); };   /* sem a imagem, a dica volta ao desenho e ao texto inteiro */
       if (!tt.parentNode) d.body.appendChild(tt);
       tt.style.display = "block";
       var rb = b.getBoundingClientRect(), vw = global.innerWidth || 1200, vh = global.innerHeight || 800;
@@ -1818,9 +1965,9 @@
         ".fx-tt{position:fixed;z-index:100002;max-width:360px;display:none;background:var(--rv-painel-bg,#f7f7f7);color:var(--rv-painel-tx,#1a1a1a);border:1px solid var(--rv-linha-forte,#b4b4b4);box-shadow:0 8px 22px var(--rv-sombra,rgba(0,0,0,.2));border-radius:5px;padding:8px 10px;font-size:var(--t-mini,11.5px);line-height:1.45;pointer-events:none}",
         ".fx-tt-cab{margin-bottom:6px}.fx-tt kbd{font:inherit;font-weight:600;border:1px solid var(--rv-linha-forte,#b4b4b4);border-radius:3px;padding:0 4px;margin-left:4px}",
         ".fx-tt-corpo{display:flex;gap:10px;align-items:flex-start}.fx-tt-ico{flex:0 0 auto;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:1px solid var(--rv-linha,#d4d4d4);border-radius:4px;background:var(--rv-tela,#fff)}",
+        ".fx-tt[data-real]{width:340px;max-width:340px;min-height:170px;padding:12px 12px 10px 172px;box-sizing:border-box}.fx-tt-real{position:absolute;left:10px;top:10px;width:148px;height:148px;display:flex;align-items:center;justify-content:center;background:var(--rv-tela,#fff);border:1px solid var(--rv-linha,#d4d4d4);box-sizing:border-box;border-radius:4px}.fx-tt-real img{display:block}",
+        ".fx-tt[data-real] .fx-tt-corpo{display:block}",
         ".fx-tt-motivo{margin-top:6px;color:var(--rv-tx-fraco,#6a6a6a)}.fx-tt-pe{margin-top:6px;padding-top:5px;border-top:1px solid var(--rv-linha,#d4d4d4);color:var(--rv-tx-fraco,#6a6a6a)}",
-        ".bim-revit[data-fx-ctx=\"1\"] .rv-abas [data-rv-aba=\"modificar\"]{box-shadow:inset 0 -3px 0 var(--verde,#2e9d5b);font-weight:600}",
-        ".bim-revit .rv-painel[data-fx-ctx-painel] {background:color-mix(in srgb, var(--verde,#2e9d5b) 9%, transparent)}",
         ".bim-revit[data-fx-linhas-finas=\"1\"] .bim-tela svg:not(.ic-svg):not(.dl-svg) *:not(text):not(tspan){stroke-width:1px !important;vector-effect:non-scaling-stroke}",
         ".bim-revit[data-fx-sem-nav=\"1\"] .rv-nav,.bim-revit[data-fx-sem-nav=\"1\"] .rv-split-h,.bim-revit[data-fx-sem-props=\"1\"] .rv-props,.bim-revit[data-fx-sem-props=\"1\"] .rv-split-h{display:none !important}",
         ".bim-revit[data-fx-sem-props=\"1\"] .rv-nav,.bim-revit[data-fx-sem-nav=\"1\"] .rv-props{flex:1 1 auto !important;height:auto !important}",
@@ -1887,12 +2034,14 @@
           if (global.BimGirar90) BimGirar90.atualizar();
           if (cat) s._raiz.setAttribute("data-fx-ctx", "1"); else s._raiz.removeAttribute("data-fx-ctx");
         }
+        this._seguirAba(s._raiz);
         /* os atalhos (alias) acendem junto com o comando de verdade */
         var self0 = this;
         if (this._m2 && this._ativa2d() !== this._m2.id) this.medir2d(false);   /* trocou de vista: a medida 2D sai */
         FX.concat(CTX).forEach(function (cm) { if (cm.alias && r.comando(cm.id)) { var on = r.ativo(cm.alias); if (r.ativo(cm.id) !== on) r.setAtivo(cm.id, on); } });
         /* a Trena acende com a medida da vista 2D (planta, corte, elevação) igual acende no 3D */
         if (r.comando("medir") && this._ativa2d()) { var on2 = !!(this._m2 && !this._m2.longo); if (r.ativo("medir") !== on2) r.setAtivo("medir", on2); }
+        if (r.comando("fx-tema-desenho") && s.temaDesenho) r.setAtivo("fx-tema-desenho", s.temaDesenho() === "escuro");
         if (r.comando("fx-linhas-finas")) r.setAtivo("fx-linhas-finas", s._raiz.getAttribute("data-fx-linhas-finas") === "1");
         if (r.comando("fx-medir-longo")) r.setAtivo("fx-medir-longo", !!(this._m2 && this._m2.longo));
       }
@@ -1912,7 +2061,7 @@
         var n = pn.querySelector(".rv-painel-nome"), on = R().abaAtiva() === "modificar" && n && nomes[n.textContent];
         if (on) pn.setAttribute("data-fx-ctx-painel", "1"); else pn.removeAttribute("data-fx-ctx-painel");
         /* Modificar › Modificar: 17 ferramentas só com o ícone (o nome e o atalho estão na dica) — a aba cabe na tela */
-        var compacto = R().abaAtiva() === "modificar" && n && n.textContent === "Modificar";
+        var compacto = R().abaAtiva() === "modificar" && n && n.textContent === "Modificar" && !pn.hasAttribute("data-rv-grade");   /* a grade de ícones do js/bimshell.js já é compacta */
         if (compacto !== pn.hasAttribute("data-fx-compacto")) mudouLargura = true;
         if (compacto) pn.setAttribute("data-fx-compacto", "1"); else pn.removeAttribute("data-fx-compacto");
       });

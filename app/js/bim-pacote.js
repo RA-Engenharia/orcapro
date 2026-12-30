@@ -5,6 +5,11 @@ import { Sky } from '../bim/vendor/Sky.js';
 import { criarCristal } from '../bim/cristal.js';
 import { IfcAPI } from 'web-ifc';
 import './bimcorviva.js';
+const IconesTraco = window.Icones || { get: function () { return ''; }, tem: function () { return false; } };
+const Icones = window.IconesBim ? {
+get: function (nome, tam) { const t = +tam || 16; return window.IconesBim.get(nome, t < 20 ? 16 : t < 29 ? 24 : 32) || IconesTraco.get(nome, tam); },
+tem: function (nome) { return IconesTraco.tem(nome); }
+} : IconesTraco;
 THREE.ColorManagement.enabled = true;
 function luzNum(hex) { return new THREE.Color().setRGB(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255, THREE.LinearSRGBColorSpace); }
 function texSRGB(t) { if (t) t.encoding = THREE.sRGBEncoding; return t; }
@@ -393,16 +398,18 @@ window.addEventListener('scroll', aoRolar, true);
 setBarra(barraAberta);
 var TEMAS = {
 orcapro: { nome: 'OrçaPRO', ativo: '#16a34a', bar: 'linear-gradient(180deg,rgba(15,39,64,.9),rgba(15,39,64,0))', painel: 'rgba(15,39,64,.97)', borda: '#24435f', texto: '#dbe8f5', fundo: 'radial-gradient(120% 120% at 50% 0%, #16324f 0%, #0b1a2b 70%)' },
-revit: { nome: 'Grafite', ativo: '#1858A8', bar: 'linear-gradient(180deg,rgba(59,68,75,.96),rgba(59,68,75,0))', painel: 'rgba(42,49,56,.97)', borda: '#565f66', texto: '#e8eaec', fundo: '#222933' },
+revit: { nome: 'Grafite', ativo: '#1858A8', bar: 'linear-gradient(180deg,rgba(59,68,75,.96),rgba(59,68,75,0))', painel: 'rgba(42,49,56,.97)', borda: '#565f66', texto: '#e8eaec', fundo: '#0b1526' },
 claro: { nome: 'Claro', ativo: '#0e7490', bar: 'linear-gradient(180deg,rgba(235,241,247,.95),rgba(235,241,247,0))', painel: 'rgba(248,250,252,.98)', borda: '#c4d0dc', texto: '#1a2b3c', fundo: '#ffffff' }
 };
+TEMAS.noite = {}; Object.keys(TEMAS.revit).forEach(function (k) { TEMAS.noite[k] = TEMAS.revit[k]; });
 var temaId = 'orcapro';
 try { var t0 = localStorage.getItem('orcapro:bim:tema'); if (t0 && TEMAS[t0]) temaId = t0; } catch (_) {}
 function corAtiva() { return TEMAS[temaId].ativo; }
+function fundoDoTema() { try { return fundoVale(); } catch (e) { return fundoPref.fundo; } }
 function aplicarTema() {
 var T = TEMAS[temaId];
 var h2 = (S && S.host) || host;
-h2.style.background = (typeof BimFundo !== 'undefined' ? BimFundo.css(fundoPref.fundo) : null) || ((S && ((S._estiloOn && S._estiloOn()) || (S._linhaOn && S._linhaOn()))) ? '#fff' : T.fundo);
+h2.style.background = (typeof BimFundo !== 'undefined' ? BimFundo.css(fundoDoTema()) : null) || ((S && ((S._estiloOn && S._estiloOn()) || (S._linhaOn && S._linhaOn()))) ? '#fff' : T.fundo);
 bar.style.background = T.bar;
 bar.style.color = T.texto;
 [S.editPanel, S.snapPanel, S.pavPanel, S.visPanel, S.editDist, S.p3dPanel].forEach(function (pn) {
@@ -423,6 +430,7 @@ if (!TEMAS[id]) return false;
 temaId = id;
 try { localStorage.setItem('orcapro:bim:tema', id); } catch (_) {}
 aplicarTema();
+try { if (S && S.alive) fundoAplicar(); } catch (eF) {}
 return true;
 }
 var SIS_ORDEM = ['agua_fria', 'agua_quente', 'esgoto', 'pluvial', 'gas', 'incendio', 'ventilacao', 'outros'];
@@ -571,6 +579,7 @@ var ceuMalha = null, realce = null, realceAp = null;
 var VIS3D = null;
 function fundoVale() {
 if (VIS3D && VIS3D.t.fundo) return 'branco';
+if (typeof fundoSalvo !== 'undefined' && fundoSalvo && fundoPref.fundo === 'branco' && fundoSalvo.fundo === 'padrao' && temaId !== 'claro' && !(typeof EST !== 'undefined' && EST && EST.real)) return 'padrao';
 var realista = typeof EST !== 'undefined' && !!EST && !!EST.real, salvo = typeof fundoSalvo !== 'undefined' && fundoSalvo ? fundoSalvo : fundoPref;
 return realista && BimFundo.modo(salvo.fundo) === 'padrao' ? BimFundo.efetivo(salvo.fundo, true) : fundoPref.fundo;
 }
@@ -1836,6 +1845,7 @@ try { if (window.BimExplodirUI) S._explodirUI = window.BimExplodirUI.criar(S, TH
 try { if (window.BimMouse && !visitante) S._mouse = window.BimMouse.instalar(S); } catch (_) {}
 try { if (window.BimAbrirUI && !visitante) S._abrirUI = window.BimAbrirUI.instalar(S, THREE); } catch (_) {}
 try { if (window.BimTwinmotion && !visitante) S._twinmotion = window.BimTwinmotion.instalar(S, THREE); } catch (_) {}
+try { if (window.FerramaoUI && !visitante) window.FerramaoUI.instalar(S, THREE); } catch (_) {}
 var cris = { hist: ['cubo'], congelado: null, obj: null, estado: 'cubo', t0: 0, tCarga: 0, curta: null, mo: null, c: null, escalado: null, ultimo: performance.now(), abriuEm: performance.now(), arr: null, semMov: false };
 try { cris.semMov = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
 function crisBA() { return (typeof window !== 'undefined') ? window.BimAbertura : null; }
@@ -2400,7 +2410,7 @@ return fundoPref.fundo;
 S._desenharComCeu = desenharComCeu;
 S._realceEstado = function () { return { motor: realce ? realce.estado() : null, dentro: !!(typeof EST !== 'undefined' && EST && EST.dentro),
 luz: { sol: dir.intensity, hemi: hemi.intensity, fill: fill.intensity, expo: renderer.toneMappingExposure, dirSol: dir.position.clone().sub(dir.target.position).normalize().toArray() } }; };
-S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, ceu: !!BimFundo.ceu(fundoVale()), ceuPronto: !!(ceuMalha && ceuMalha.userData.pronta()), ceuNaCena: !!(ceuMalha && ceuMalha.visible), fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
+S._fundoEstado = function () { return { fundo: fundoSalvo && fundoPref.fundo === 'branco' && fundoVale() === 'padrao' ? 'padrao' : fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, ceu: !!BimFundo.ceu(fundoVale()), ceuPronto: !!(ceuMalha && ceuMalha.userData.pronta()), ceuNaCena: !!(ceuMalha && ceuMalha.visible), fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
 S._ortoEstado = function () { return ortoMain.on; };
 S._camPlanos = function () { return { near: camera.near, far: camera.far, fov: camera.fov }; };
 S._irInicio = function () { irInicio(camera, orbit, function (p, t) { voarCam(p, t, 0.6); }); };
@@ -2454,6 +2464,7 @@ if (!d || e.button !== 0 || !SL || SL.mao() || SL.arrastou(d, { x: e.clientX, y:
 var u = selecionarNaVista(v, e.clientX, e.clientY, true);
 if (u) selAplicar(S._compExp ? S._compExp(u) : [u], (e.ctrlKey || e.metaKey) ? 'alternar' : 'trocar'); else if (!(e.ctrlKey || e.metaKey)) selAplicar([], 'trocar');
 });
+if (S._giroNaVista) S._giroNaVista(v, rr.domElement);
 redimVista(v);
 }
 function desmontarVista(v) {
@@ -3338,10 +3349,10 @@ return true;
 }
 function limparMarca(o) { scene.remove(o); if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }
 function tirarProv() { if (!medir.prov) return; var i = medir.objs.indexOf(medir.prov); if (i >= 0) { limparMarca(medir.prov); medir.objs.splice(i, 1); } medir.prov = null; }
-function limparMedidas() { medir.prov = null; area.pts = []; area.tmp = []; ang.pts = []; ang.tmp = []; medir.objs.forEach(limparMarca); medir.objs = []; medir.pts = []; medir.regs = []; medir.pilha = []; medir.ultima = null; atualizarElastico(null); btnCotas(); }
+function limparMedidas() { medir.prov = null; area.pts = []; area.tmp = []; ang.pts = []; ang.tmp = []; medir.objs.forEach(limparMarca); medir.objs = []; medir.pts = []; medir.regs = []; medir.pilha = []; medir.ultima = null; atualizarElastico(null); btnCotas(); maoDiz('desfez'); }
 S._limparMedidas = limparMedidas;
 function desfazerMedida() {
-if (medir.pts.length) { medir.pts = []; medir.dirAresta = null; tirarProv(); atualizarElastico(null); if (medir.on) S._hint(trenaTxt('on')); return 'ponto'; }
+if (medir.pts.length) { medir.pts = []; medir.dirAresta = null; tirarProv(); atualizarElastico(null); if (medir.on) S._hint(trenaTxt('on')); maoDiz('desfez'); return 'ponto'; }
 while (medir.pilha.length) {
 var u = medir.pilha.pop(), ri = medir.regs.indexOf(u.reg);
 if (ri < 0) continue;
@@ -3364,8 +3375,10 @@ if (S._pintarEixo) S._pintarEixo();
 var bm = bar.querySelector('[data-b="medir"]'); if (bm) { bm.style.background = on ? corAtiva() : ''; bm.style.color = on ? '#fff' : ''; }
 atualizarCursor();
 S._hint(on ? trenaTxt(planta.on ? 'planta' : 'on') + ((S._explodirUI && S._explodirUI.ligada && S._explodirUI.ligada()) ? ' Vista explodida aberta: a medida é entre peças afastadas.' : '') : (planta.on ? '' + (typeof Icones !== 'undefined' ? Icones.get('regua', 15) : '') + ' Planta baixa. Ajuste a altura do corte no painel.' : ''));
+maoDiz('medir', { on: medir.on });
 }
 S._setMedir = setMedir;
+function maoDiz(q, x) { if (S && S._mao) { try { S._mao(q, x); } catch (_) {} } }
 var _ultimosHits = [];
 function raycastEm(clientX, clientY) {
 var rc = canvasEl.getBoundingClientRect();
@@ -6412,6 +6425,7 @@ if (estiloD.on && !o.manterDesenho && !o.auto) setEstiloDesenho(false);
 if (VIS3D && !o.auto && !o.visual) { if (!EST.cont || !VIS3D.cont) estContorno(VIS3D.cont, true); EST.luzAj = VIS3D.luz; VIS3D = null; fundoAplicar(); }
 var somV = !!(VIS3D && VIS3D.som > 0);
 EST.modo = p.estilo; if (!o.auto) EST.fixo = true;
+if (window.AlvAssentamento3D && AlvAssentamento3D.aoEstilo) AlvAssentamento3D.aoEstilo();
 if (!o.naoGravar && !o.auto) { try { localStorage.setItem('orcapro:bim:estilo-visual', EST.modo); } catch (_) {} }
 if (!p.arestas && !EST.cont) estArestasLigar(false);
 if (!p.facesClaras) estLinhaFaces(false);
@@ -6447,6 +6461,7 @@ EST.luzAj = s ? (t.estilo === 'linha' ? { az: 35, el: 52, sol: 1.5 * s + 0.4, he
 estContorno(!!t.arestas && t.estilo !== 'linha', true);
 return estiloVisual(t.estilo, { naoGravar: true, visual: true }).then(function () { fundoAplicar(); return true; });
 }
+S._estiloClaro = function () { return !!(estPlano(EST.modo).facesClaras || (VIS3D && VIS3D.t && VIS3D.t.estilo !== 'textura' && VIS3D.t.estilo !== 'realista')); };
 S._visual3d = visual3d; S._visual3dOn = function () { return VIS3D ? VIS3D.t : null; };
 S._visual3dDiag = function () {
 var ms = [], o = {}, G; S.modelos.forEach(function (mo) { mo.grupo.children.forEach(function (m) { if (m.isMesh) ms.push(m); }); });
@@ -6634,6 +6649,7 @@ if (ctec.ativo) { ctecClique(sn.p.clone()); return; }
 var avisoMapa = function () { if (sn.mapa && window.BimTrenaMapa) S._hint((S._hintUltimo || '') + ' — ' + window.BimTrenaMapa.aviso([sn.mapa])); };
 if (area.on) { areaClique(sn.p.clone(), sn.mapa); avisoMapa(); return; }
 if (ang.on) { angClique(sn.p.clone(), sn.mapa); avisoMapa(); return; }
+if (!medir.pts.length && S._maoVao && S._maoVao(e, sn)) return;
 medir.pts.push({ p: sn.p.clone(), mapa: sn.mapa || '' });
 if (medir.pts.length === 1) medir.dirAresta = dirDaAresta(sn);
 if (medir.pts.length === 2) {
@@ -6644,11 +6660,13 @@ var ok = desenharMedida(medir.pts[0].p, rr.p, rr.rot ? false : null, rr.rot, [me
 marcarFechamento();
 S._hint(trenaTxt(ok ? 'ok' : 'perto'));
 avisoMapa();
+maoDiz('medida', { ok: ok, a: ok ? medir.regs[medir.regs.length - 1].pts[0] : null, b: ok ? medir.regs[medir.regs.length - 1].pts[1] : null, txt: ok ? medir.ultima.rotulo : '' });
 } else {
 var m0 = pontoMarca(medir.pts[0].p); addMed(m0); medir.prov = m0;
 if (medir.eixo === 'aresta' && !medir.dirAresta) S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('medir', 15) : '') + ' Para medir ao longo de uma aresta, comece o 1º ponto EM CIMA da aresta. Esta medida vai livre.');
 else S._hint(trenaTxt('2o'));
 avisoMapa();
+maoDiz('ponto', { p: medir.pts[0].p });
 }
 });
 var _snapHoverT = 0;
@@ -6665,6 +6683,7 @@ if (S._metp && S._metp.mover(e)) return;
 if (S._mtq && S._mtq.mover(e)) return;
 if (S.edit && S.edit.on && S.edit.sub === 'inst' && S._travaMover && S._travaMover(e)) return;
 if (S.edit && S.edit.on && S.edit.sub === 'inst' && S._paredeMover && S._paredeMover(e)) return;
+if (window.BimSubFerr && S.edit && S.edit.on) BimSubFerr.mover3d(S.edit.sub, e);
 if (S._prec && S._prec.mover(e)) {
 if (window.BimPlantaModelar && BimPlantaModelar.moverForma3d) BimPlantaModelar.moverForma3d();
 return;
@@ -6679,6 +6698,7 @@ var sn = mirarEm(e.clientX, e.clientY, raioToque(e));
 if (!sn || !sn.p) { esconderSnapMarca(); return; }
 mostrarSnapMarca(sn, e.clientX, e.clientY);
 });
+S._mirarAgora = function (x, y) { if (!S.alive || !ferramentaClique() || !snap.on || (S.lupa && S.lupa.on)) return; var sn = mirarEm(x, y); if (!sn || !sn.p) { esconderSnapMarca(); return; } mostrarSnapMarca(sn, x, y); };
 function modeladorOn() { try { return !!(window.BimPrevia && BimPrevia.modelador()); } catch (_) { return false; } }
 function SLx() { return window.BimSelecao || null; }
 function uidDeMalha(m) { var ud = m && m.userData; return ud && ud.expressID != null ? (ud.mid != null ? ud.mid : S.modelID) + ':' + ud.expressID : null; }
@@ -6767,6 +6787,7 @@ if (o.onPick) { try { o.onPick(m0 ? propsDe(m0.userData.mid != null ? m0.userDat
 if (novo.length > 1) S._hint(novo.length + ' peças selecionadas. Arraste uma delas para mover (com Ctrl, copia); Delete apaga; Esc limpa.');
 else if (eds.length === 1) S._hint('Selecionada. Arraste a peça para mover; as alças esticam a ponta; Delete apaga; Esc limpa.');
 try { if (SL && SL.mudou) SL.mudou(); } catch (_) {}
+try { if (S._emb && S._emb.atualizar) S._emb.atualizar(); } catch (_) {}
 try { if (window.MetalComponenteUI && MetalComponenteUI.aoSelecionar) MetalComponenteUI.aoSelecionar(novo); } catch (_) {}
 try { if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.aoSelecionar) BimTelhadoPecaUI.aoSelecionar(novo); } catch (_) {}
 try { if (window.BimVaoArr && BimVaoArr.aoSelecionar) BimVaoArr.aoSelecionar(novo); } catch (_) {}
@@ -6863,9 +6884,11 @@ orb.mouseButtons.LEFT = b.LEFT; orb.mouseButtons.MIDDLE = b.MIDDLE; orb.mouseBut
 }
 S._navBotoes = navBotoes;
 var _pivo = null;
+S._camPrincipal = function () { return camera; }; S._orbPrincipal = function () { return orbit; };
 var _giroP = null, _giroInercia = 0, _vY = new THREE.Vector3(0, 1, 0);
-function giroAplicar(P, dx, dy) {
-var h = canvasEl.clientHeight || 1, k = 2 * Math.PI * (orbit.rotateSpeed || 1) / h;
+function giroAplicar(P, dx, dy, cam, orb, cv) {
+var camera = cam || S._camPrincipal(), orbit = orb || S._orbPrincipal();
+var h = (cv || canvasEl).clientHeight || 1, k = 2 * Math.PI * (orbit.rotateSpeed || 1) / h;
 var off = new THREE.Vector3(), q = new THREE.Quaternion();
 q.setFromAxisAngle(_vY, -dx * k);
 off.subVectors(camera.position, P).applyQuaternion(q); camera.position.copy(P).add(off);
@@ -6894,7 +6917,7 @@ return;
 var p = _pivo; if (!p || e.pointerId !== p.id) return;
 var BMp = window.BimMouse; if (!BMp || !BMp.passouDoLimiar(p.x, p.y, e.clientX, e.clientY)) return;
 _pivo = null;
-var P = pontoSobCursor(p.x, p.y); if (!P) return;
+var P = pontoDoGiro(p.x, p.y, camera, canvasEl, renderer); if (!P) return;
 if (S._cancelTween) S._cancelTween();
 if (_giroInercia) { cancelAnimationFrame(_giroInercia); _giroInercia = 0; }
 var amortG = orbit.enableDamping; orbit.enableDamping = false; try { orbit.update(); } catch (_) {} orbit.enableDamping = amortG;
@@ -6971,6 +6994,73 @@ giroAplicar(g.P, vx, vy); vx *= fr; vy *= fr;
 _giroInercia = requestAnimationFrame(passo);
 })();
 }
+var _rayG = new THREE.Raycaster(), _mG = new THREE.Vector2(), _cxG = { t: -1e9, c: new THREE.Vector3(), d: 0 };
+function pontoDoGiro(cx, cy, cam, cv, rd) {
+var rc = cv.getBoundingClientRect(); if (!rc.width || !rc.height) return null;
+var pls = (rd && rd.clippingPlanes) || [];
+function fora(p) { for (var i = 0; i < pls.length; i++) if (pls[i].distanceToPoint(p) < -1e-6) return true; return false; }
+function acha(x, y) {
+_mG.x = ((x - rc.left) / rc.width) * 2 - 1; _mG.y = -((y - rc.top) / rc.height) * 2 + 1;
+_rayG.layers.mask = ray.layers.mask; _rayG.setFromCamera(_mG, cam);
+var hs = _rayG.intersectObjects(modelRoot.children, true), leve = null;
+for (var i = 0; i < hs.length; i++) {
+var o = hs[i].object, u = o.userData || {}, mt = Array.isArray(o.material) ? o.material[0] : o.material;
+if (fora(hs[i].point) || !mt || mt.visible === false) continue;
+if (!cadeiaVisivel(o) && !(u._focoOc === 2 && u._selOc !== 1 && !u._p10oculta && o.parent && cadeiaVisivel(o.parent)) && !(u._alvOculta === true && visivelParaRaio(o))) continue;
+var tenue = u._focoOc === 2 || u._focoNaoSel === true || u._ctxNaoSel === true || u._rvTr || fundoClicavel(o) || (mt.transparent && mt.opacity < 0.35);
+if (!tenue) return hs[i].point.clone();
+if (!leve) leve = hs[i].point.clone();
+}
+return leve;
+}
+var P = acha(cx, cy); if (P) return P;
+var raio = _rayG.ray.clone(), t0 = performance.now(), R = [7, 16, 30], a, i;
+for (i = 0; i < R.length; i++) for (a = 0; a < 8; a++) {
+if (performance.now() - t0 > 40) { i = R.length; break; }
+P = acha(cx + R[i] * Math.cos(a * Math.PI / 4), cy + R[i] * Math.sin(a * Math.PI / 4)); if (P) return P;
+}
+if (performance.now() - _cxG.t > 1500) {
+var bx = new THREE.Box3().setFromObject(modelRoot); _cxG.t = performance.now(); _cxG.d = 0;
+if (!bx.isEmpty()) { bx.getCenter(_cxG.c); _cxG.d = bx.getSize(new THREE.Vector3()).length(); }
+}
+if (!_cxG.d) return null;
+var Q = raio.closestPointToPoint(_cxG.c, new THREE.Vector3());
+return Q.distanceTo(_cxG.c) <= _cxG.d * 0.6 && Q.distanceTo(raio.origin) > 1e-3 ? Q : _cxG.c.clone();
+}
+S._giroNaVista = function (v, el) {
+var pv = null, g = null, quadro = 0;
+function soltar(e) {
+pv = null; var h = g; if (!h || (e && e.pointerId !== h.id)) return;
+g = null; h.orb.enableRotate = true;
+if (!h.orb.enableDamping || (e && e.type !== 'pointerup') || performance.now() - h.t > 80) return;
+var vx = h.vx * 16, vy = h.vy * 16, fr = 1 - (h.orb.dampingFactor || 0.08);
+(function passo() {
+if (!S || !S.alive || g || v.orbit !== h.orb || (Math.abs(vx) < 0.05 && Math.abs(vy) < 0.05)) { quadro = 0; return; }
+giroAplicar(h.P, vx, vy, v.camera, h.orb, el); vx *= fr; vy *= fr; if (S._marcarAtividade) S._marcarAtividade();
+quadro = requestAnimationFrame(passo);
+})();
+}
+el.addEventListener('pointerdown', function (e) {
+if (g) soltar(null); pv = null; if (quadro) { cancelAnimationFrame(quadro); quadro = 0; }
+var BMv = window.BimMouse, orb = v.orbit;
+if (BMv && orb && orb.enabled && orb.enableRotate !== false && !visitante && e.pointerType === 'mouse' && BMv.vaiGirar(e.button, orb.mouseButtons, e)) pv = { id: e.pointerId, x: e.clientX, y: e.clientY };
+}, true);
+el.addEventListener('pointermove', function (e) {
+if (g && e.pointerId === g.id) {
+var dx = e.clientX - g.x, dy = e.clientY - g.y, ag = performance.now(), dt = Math.max(ag - g.t, 1); g.x = e.clientX; g.y = e.clientY; g.t = ag;
+g.vx = g.vx * 0.5 + (dx / dt) * 0.5; g.vy = g.vy * 0.5 + (dy / dt) * 0.5;
+giroAplicar(g.P, dx, dy, v.camera, g.orb, el); if (S._marcarAtividade) S._marcarAtividade();
+return;
+}
+var p = pv; if (!p || e.pointerId !== p.id || !window.BimMouse.passouDoLimiar(p.x, p.y, e.clientX, e.clientY)) return;
+pv = null; var orb = v.orbit, P = pontoDoGiro(p.x, p.y, v.camera, el, v.renderer); if (!P) return;
+v.tween = null; var am = orb.enableDamping; orb.enableDamping = false; try { orb.update(); } catch (_) {} orb.enableDamping = am;
+orb.enableRotate = false;
+g = { id: e.pointerId, P: P, orb: orb, x: e.clientX, y: e.clientY, t: performance.now(), vx: 0, vy: 0 };
+S._ultimoPivo = { x: P.x, y: P.y, z: P.z, vista: String(v.id || '') };
+}, true);
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { el.addEventListener(n, soltar, true); });
+};
 S._giroEstado = function () { return { girando: !!_giroP, inercia: !!_giroInercia, enableRotate: orbit.enableRotate }; };
 canvasEl.addEventListener('pointerup', soltarPivo, true); canvasEl.addEventListener('pointercancel', soltarPivo, true);
 canvasEl.setAttribute('data-bim-nav', '1');
@@ -7356,7 +7446,7 @@ area.on = !!on;
 if (on) { setMode(false); if (medir.on) setMedir(false); if (ang.on) setAng(false); if (edit && edit.on) setEdit(false); }
 else { limparTmp(area.tmp); area.pts = []; esconderSnapMarca(); btnCotas(); }
 var b = bar.querySelector('[data-b="area"]'); if (b) { b.style.background = on ? corAtiva() : ''; b.style.color = on ? '#fff' : ''; }
-atualizarCursor();
+atualizarCursor(); maoDiz('area', { on: area.on });
 S._hint(on ? ('▱ Área: clique os cantos (3+)' + (planta.on ? ' na planta' : '') + ' e feche clicando de novo no 1º ponto (ou duplo-clique).') : (planta.on ? '' + (typeof Icones !== 'undefined' ? Icones.get('regua', 15) : '') + ' Planta baixa. Ajuste a altura do corte no painel.' : ''));
 }
 S._setArea = setArea;
@@ -7386,6 +7476,7 @@ var fmA = area.mapa || [];
 limparTmp(area.tmp); area.pts = []; area.mapa = [];
 if (pts.length < 3) { S._hint('▱ Pontos coincidentes — marque 3+ cantos distintos.'); return; }
 if (!desenharArea(pts, undefined, fmA)) { S._hint('▱ Pontos colineares — não formam área. Recomece.'); return; }
+maoDiz('areaFeita', { txt: medir.ultimaArea.rotulo });
 S._hint('▱ Área medida! Clique os cantos da próxima, ou Esc pra sair.');
 }
 function desenharArea(pts, horiz, mapa) {
@@ -7411,7 +7502,7 @@ ang.on = !!on;
 if (on) { setMode(false); if (medir.on) setMedir(false); if (area.on) setArea(false); if (edit && edit.on) setEdit(false); }
 else { limparTmp(ang.tmp); ang.pts = []; esconderSnapMarca(); btnCotas(); }
 var b = bar.querySelector('[data-b="angulo"]'); if (b) { b.style.background = on ? corAtiva() : ''; b.style.color = on ? '#fff' : ''; }
-atualizarCursor();
+atualizarCursor(); maoDiz('comando');
 S._hint(on ? '∠ Ângulo: clique o 1º ponto, depois o VÉRTICE, depois o 2º ponto.' : (planta.on ? '' + (typeof Icones !== 'undefined' ? Icones.get('regua', 15) : '') + ' Planta baixa. Ajuste a altura do corte no painel.' : ''));
 }
 S._setAng = setAng;
@@ -7469,7 +7560,7 @@ cortePanel.innerHTML = '<div style="display:flex;justify-content:space-between;a
 '<input type="range" data-c="alt" min="0" max="1000" value="620" style="width:100%;accent-color:var(--aco,#2d6a9c)">' +
 '<div style="font-size:11px;color:var(--texto-fraco,#5b6b7c)">Esconde o que está acima do corte — a planta baixa do pavimento. A ' + (typeof Icones !== 'undefined' ? Icones.get('medir', 15) : '') + ' trena funciona aqui (cota horizontal).</div>' +
 '<label style="display:flex;gap:6px;align-items:center;font-size:11.5px;cursor:pointer"><input type="checkbox" data-c="acima" checked> Peças acima do corte tracejadas (até o nível de cima)</label>' +
-'<button class="btn sm primary" data-c="planta2d" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('nota', 15) : '') + ' Planta baixa técnica (2D)</button>' +
+'<button class="btn sm primary" data-c="planta2d" style="width:100%">' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('nota', 15) : '') + ' Planta baixa técnica (2D)</button>' +
 '<button class="btn sm" data-c="estilo" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('editar', 15) : '') + ' Estilo desenho (branco)</button>' +
 '<button class="btn sm" data-c="cortetec" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('nota', 15) : '') + ' Gerar corte técnico (A–A)</button>';
 host.appendChild(cortePanel);
@@ -8375,16 +8466,16 @@ var css = '*{box-sizing:border-box}body{font-family:-apple-system,Segoe UI,Arial
 + '.pbtn{background:#16a34a;color:#fff;border:0;border-radius:8px;padding:9px 16px;font-size:13px;cursor:pointer}'
 + '@media print{.pbtn,.noprint{display:none}body{background:#fff}}';
 var html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plantas Executivas Blocok — ' + esc(obra) + '</title><style>' + css + '</style></head><body>'
-+ '<header><div><h1>' + (typeof Icones !== 'undefined' ? Icones.get('bloco', 15) : '') + ' Plantas Executivas — Sistema Blocok</h1><div class="sub">' + esc(obra) + ' · ' + hoje + ((typeof Empresa!=='undefined'&&Empresa.creditoTexto&&Empresa.creditoTexto())?' · gerado no NativBIM':'') + '</div></div><button class="pbtn noprint" onclick="window.print()">' + (typeof Icones !== 'undefined' ? Icones.get('imprimir', 15) : '') + ' Imprimir / PDF</button></header>'
++ '<header><div><h1>' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('bloco', 15) : '') + ' Plantas Executivas — Sistema Blocok</h1><div class="sub">' + esc(obra) + ' · ' + hoje + ((typeof Empresa!=='undefined'&&Empresa.creditoTexto&&Empresa.creditoTexto())?' · gerado no NativBIM':'') + '</div></div><button class="pbtn noprint" onclick="window.print()">' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('imprimir', 15) : '') + ' Imprimir / PDF</button></header>'
 + '<div class="wrap">'
 + '<div class="cards">' + cards + '</div>'
 + '<div class="leg"><span><i class="sw" style="background:#e6f0fb"></i> placa inteira 90×90 cm</span><span><i class="sw" style="background:#fdecc8"></i> recorte (dimensão em cm)</span><span><i class="sw" style="background:#e8ecef;border-style:dashed"></i> vão (porta/janela)</span></div>'
-+ (mapa ? '<h2>' + (typeof Icones !== 'undefined' ? Icones.get('planta', 15) : '') + ' Mapa de localização das paredes</h2>' + mapa : '')
-+ '<h2>' + (typeof Icones !== 'undefined' ? Icones.get('estoque', 15) : '') + ' Material — placas por espessura</h2><table><thead><tr><th>Espessura</th><th>Placas</th><th>Inteiras</th><th>Recortes</th><th>Área (m²)</th><th>Peso (kg)</th></tr></thead><tbody>' + trEsp + '<tr style="font-weight:bold;background:#eef4fa"><td>Total</td><td>' + m.totalPlacas + '</td><td>' + m.totalInteiras + '</td><td>' + m.totalRecortes + '</td><td>' + fmtB(m.areaPlacas) + '</td><td>' + fmtB(m.pesoTotalKg) + '</td></tr></tbody></table>'
++ (mapa ? '<h2>' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('planta', 15) : '') + ' Mapa de localização das paredes</h2>' + mapa : '')
++ '<h2>' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('estoque', 15) : '') + ' Material — placas por espessura</h2><table><thead><tr><th>Espessura</th><th>Placas</th><th>Inteiras</th><th>Recortes</th><th>Área (m²)</th><th>Peso (kg)</th></tr></thead><tbody>' + trEsp + '<tr style="font-weight:bold;background:#eef4fa"><td>Total</td><td>' + m.totalPlacas + '</td><td>' + m.totalInteiras + '</td><td>' + m.totalRecortes + '</td><td>' + fmtB(m.areaPlacas) + '</td><td>' + fmtB(m.pesoTotalKg) + '</td></tr></tbody></table>'
 + '<h2>🏭 Insumos de produção das placas <span style="font-size:11px;color:#6b7a8a;font-weight:400">(fábrica — por placa cheia produzida: ' + fmtB(ins.areaCheia) + ' m²)</span></h2><table><thead><tr><th>Insumo</th><th>Quantidade</th><th>Unid.</th></tr></thead><tbody>' + trProd + '</tbody></table>'
-+ '<h2>' + (typeof Icones !== 'undefined' ? Icones.get('bloco', 15) : '') + ' Insumos de montagem/assentamento <span style="font-size:11px;color:#6b7a8a;font-weight:400">(obra — junta: ' + esc(juntaNome) + ' · por ' + fmtB(ins.areaInstalada) + ' m² instalados)</span></h2><table><thead><tr><th>Insumo</th><th>Quantidade</th><th>Unid.</th></tr></thead><tbody>' + trMont + '</tbody></table>'
-+ '<h2>' + (typeof Icones !== 'undefined' ? Icones.get('obra', 15) : '') + ' Carga própria das paredes na fundação</h2><table><thead><tr><th>Parede</th><th>Comp. (m)</th><th>Esp. (cm)</th><th>Placas</th><th>Peso (kg)</th><th>Carga (kg/m)</th><th>Carga (kN/m)</th></tr></thead><tbody>' + trCg + '<tr style="font-weight:bold;background:#eef4fa"><td>Total</td><td>—</td><td>—</td><td>' + m.totalPlacas + '</td><td>' + fmtB(cg.pesoTotalKg) + '</td><td>—</td><td>—</td></tr></tbody></table>'
-+ '<h2>' + (typeof Icones !== 'undefined' ? Icones.get('regua', 15) : '') + ' Pranchas executivas por parede</h2>' + pranchas
++ '<h2>' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('bloco', 15) : '') + ' Insumos de montagem/assentamento <span style="font-size:11px;color:#6b7a8a;font-weight:400">(obra — junta: ' + esc(juntaNome) + ' · por ' + fmtB(ins.areaInstalada) + ' m² instalados)</span></h2><table><thead><tr><th>Insumo</th><th>Quantidade</th><th>Unid.</th></tr></thead><tbody>' + trMont + '</tbody></table>'
++ '<h2>' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('obra', 15) : '') + ' Carga própria das paredes na fundação</h2><table><thead><tr><th>Parede</th><th>Comp. (m)</th><th>Esp. (cm)</th><th>Placas</th><th>Peso (kg)</th><th>Carga (kg/m)</th><th>Carga (kN/m)</th></tr></thead><tbody>' + trCg + '<tr style="font-weight:bold;background:#eef4fa"><td>Total</td><td>—</td><td>—</td><td>' + m.totalPlacas + '</td><td>' + fmtB(cg.pesoTotalKg) + '</td><td>—</td><td>—</td></tr></tbody></table>'
++ '<h2>' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('regua', 15) : '') + ' Pranchas executivas por parede</h2>' + pranchas
 + '</div>'
 + '<footer><b>Observações e premissas (honestidade técnica):</b><br>'
 + '1) Os insumos são uma <b>estimativa técnica calculada</b> a partir da geometria do painel (2 faces de micro concreto + núcleo EPS + junta de assentamento) com um <b>traço de referência editável</b>: produção por placa cheia produzida, assentamento por m² instalado conforme a <b>junta escolhida</b>. Ajuste traço/junta/peso no painel se a sua fábrica usar valores próprios.<br>'
@@ -8433,7 +8524,7 @@ blocokPanel.innerHTML =
 + '<details style="border-top:1px solid var(--linha,#d3dce6);padding-top:5px"><summary style="cursor:pointer;font-size:11px;color:#243b52">Peso por placa (compra)</summary>' + pesos + '</details>'
 + '<details style="border-top:1px solid var(--linha,#d3dce6);padding-top:5px"><summary style="cursor:pointer;font-size:11px;color:#243b52">Mão de obra & logística (planilha)</summary>' + molog + '</details>'
 + '<label style="display:flex;align-items:center;gap:6px;margin-top:2px"><input type="checkbox" data-bk="vaos"' + (blocokCfg.descontarVaos ? ' checked' : '') + '> descontar vãos (portas/janelas)</label>'
-+ '<button class="btn sm primary" data-bk="gerar" style="margin-top:2px">' + (typeof Icones !== 'undefined' ? Icones.get('regua', 15) : '') + ' Gerar plantas executivas</button>'
++ '<button class="btn sm primary" data-bk="gerar" style="margin-top:2px">' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('regua', 15) : '') + ' Gerar plantas executivas</button>'
 + '<button class="btn sm" data-bk="planilha" style="margin-top:2px">' + (typeof Icones !== 'undefined' ? Icones.get('graficos', 15) : '') + ' Gerar planilha (Excel)</button>'
 + '<div style="font-size:10px;color:#8296ab;line-height:1.3">Planilha com abas por pavimento, romaneio de placas, material, insumos, mão de obra, cargas e logística. Insumos <b>calculados</b> (traço editável).</div>';
 }
@@ -8487,7 +8578,8 @@ var snapMarca = document.createElement('div');
 snapMarca.style.cssText = 'position:absolute;z-index:5;display:none;pointer-events:none;width:0;height:0;overflow:visible';
 snapMarca.innerHTML = '<div data-sm="ico" style="position:absolute;left:-8px;top:-8px;width:16px;height:16px;box-sizing:border-box;border:2px solid #22c55e"></div>' +
 '<div data-sm="rot" style="position:absolute;top:11px;left:0;transform:translateX(-50%);white-space:nowrap;font-size:10px;font-weight:700;color:#15803d;background:rgba(15,39,64,.8);border-radius:5px;padding:1px 6px;text-align:center"></div>' +
-'<div data-sm="dist" style="position:absolute;top:25px;left:0;transform:translateX(-50%);white-space:nowrap;display:none;font-size:11px;font-weight:800;color:#fff;background:rgba(15,39,64,.88);border-radius:6px;padding:1px 7px"></div>';
+'<div data-sm="dist" style="position:absolute;top:17px;left:0;transform:translateX(-50%);white-space:nowrap;display:none;z-index:2;font-size:12.5px;line-height:17px;font-weight:800;color:#fff;background:rgba(10,23,48,.96);border-radius:6px;padding:1px 8px"></div>';
+function arrumarMarca(dist) { snapMarca.querySelector('[data-sm="rot"]').style.top = dist ? '41px' : '11px'; snapMarca.style.zIndex = dist ? 22 : 5; }
 host.appendChild(snapMarca);
 S.snapMarca = snapMarca;
 var SNAP_VIS = { vertice: { cor: '#22c55e', borda: '0', rot: 'vértice' }, meio: { cor: '#f59e0b', borda: '50%', rot: 'meio' }, aresta: { cor: '#38bdf8', borda: '0', rot: 'aresta' }, intersecao: { cor: '#e879f9', borda: '0', rot: '✚ interseção' }, centro: { cor: '#facc15', borda: '50%', rot: '⊕ centro' } };
@@ -8572,10 +8664,11 @@ return fmtDist(d) + (eixoRot ? ' (' + eixoRot + ')' : horizontal ? ' (horizontal
 }
 function atualizarElastico(p) {
 var dv = snapMarca.querySelector('[data-sm="dist"]');
-if (!p || !medir.on || medir.pts.length !== 1) { elastico.visible = false; dv.style.display = 'none'; return; }
+if (!p || !medir.on || medir.pts.length !== 1) { elastico.visible = false; dv.style.display = 'none'; arrumarMarca(false); return; }
 var rr = restringir(medir.pts[0].p, p);
 linhaEm(elastico, medir.pts[0].p, rr.p);
-dv.textContent = distElastico(medir.pts[0].p, rr.p, rr.rot); dv.style.display = 'block';
+dv.textContent = distElastico(medir.pts[0].p, rr.p, rr.rot); dv.style.display = 'block'; arrumarMarca(true);
+maoDiz('fita', { a: medir.pts[0].p, b: rr.p, txt: dv.textContent });
 }
 var EIXOS = [{ k: 'livre', rot: 'Livre' }, { k: 'h', rot: 'Horizontal' }, { k: 'v', rot: 'Vertical' }, { k: 'aresta', rot: 'Ao longo da aresta' }];
 medir.eixo = 'livre'; medir.dirAresta = null;
@@ -8601,7 +8694,7 @@ return { p: p.clone(), rot: '' };
 S._restringirTrena = restringir;
 var eixoBar = document.createElement('div');
 eixoBar.setAttribute('data-bim', 'eixo');
-eixoBar.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:' + (opts.eixoBase != null ? opts.eixoBase : (opts.baseReservada || 0) + 14) + 'px;z-index:21;display:none;justify-content:center;width:max-content;max-width:calc(100% - 16px);box-sizing:border-box;gap:4px;padding:4px;border-radius:12px;background:rgba(11,26,43,.86);box-shadow:0 2px 10px rgba(0,0,0,.3);font:600 12px Inter,system-ui,sans-serif';
+eixoBar.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:' + (opts.eixoBase != null ? opts.eixoBase : (opts.baseReservada || 0) + 14) + 'px;z-index:21;display:none;justify-content:center;width:max-content;max-width:calc(100% - 16px);box-sizing:border-box;gap:4px;padding:3px;border-radius:12px;background:rgba(10,23,48,.92);border:1px solid rgba(255,255,255,.12);box-shadow:0 2px 10px rgba(5,11,22,.35);font:600 12px \'IBM Plex Sans\',Inter,system-ui,sans-serif';
 host.appendChild(eixoBar); S.eixoBar = eixoBar;
 function pintarEixo() {
 var vis = medir.on && !planta.on;
@@ -8609,13 +8702,13 @@ eixoBar.style.display = vis ? 'flex' : 'none';
 if (!vis) return;
 eixoBar.innerHTML = EIXOS.map(function (x) {
 var on = medir.eixo === x.k;
-return '<button type="button" data-eixo="' + x.k + '" style="border:0;border-radius:9px;padding:7px 11px;cursor:pointer;touch-action:manipulation;color:' + (on ? '#fff' : '#cbd8e6') + ';background:' + (on ? '#2563eb' : 'transparent') + '">' + x.rot + '</button>';
+return '<button type="button" data-eixo="' + x.k + '" style="border:0;border-radius:9px;padding:4px 11px;min-height:30px;font:inherit;cursor:pointer;touch-action:manipulation;color:' + (on ? '#06250f' : '#c6d3e6') + ';background:' + (on ? '#2fd27a' : 'transparent') + '">' + x.rot + '</button>';
 }).join('') + (ehToque() ? '' : '<span style="align-self:center;color:#7d93ab;font-size:11px;padding:0 6px">Shift: eixo mais perto</span>');
 }
 eixoBar.addEventListener('click', function (e) {
 var b = e.target.closest ? e.target.closest('[data-eixo]') : null; if (!b) return;
 e.stopPropagation();
-medir.eixo = b.getAttribute('data-eixo'); pintarEixo();
+medir.eixo = b.getAttribute('data-eixo'); pintarEixo(); maoDiz('eixo');
 if (_ultimaMira && _ultimaMira.sn && _ultimaMira.sn.p) atualizarElastico(_ultimaMira.sn.p);
 });
 S._pintarEixo = pintarEixo;
@@ -8631,6 +8724,7 @@ var nm = String((el && (fm || el.nome || el.tipo)) || ud.tipo || '');
 return nm.length > 30 ? nm.slice(0, 29) + '…' : nm;
 }
 function mostrarSnapMarca(sn) {
+maoDiz('mira', sn);
 notaveisDefinir(sn && sn.notaveis);
 if (sn && sn.p && sn.seg && (sn.tipo === 'aresta' || sn.tipo === 'meio')) { linhaEm(destaqueSnap, sn.seg[0], sn.seg[1]); destaqueSnap.material.color.set((SNAP_VIS[sn.tipo] || SNAP_VIS.aresta).cor); }
 else destaqueSnap.visible = false;
@@ -8670,7 +8764,7 @@ if (sn.editor && window.BimPrecisao) snapMarca.querySelector('[data-sm="rot"]').
 snapVivo = { p: sn.p.clone(), tipo: sn.tipo };
 posicionarSnapMarca();
 }
-function esconderSnapMarca() { snapVivo = null; snapMarca.style.display = 'none'; guiasEsconder(); notaveisEsconder(); destaqueSnap.visible = false; atualizarElastico(null); }
+function esconderSnapMarca() { maoDiz('mira', null); snapVivo = null; snapMarca.style.display = 'none'; guiasEsconder(); notaveisEsconder(); destaqueSnap.visible = false; atualizarElastico(null); }
 var guiaH = document.createElement('div'), guiaV = document.createElement('div');
 guiaH.setAttribute('data-bim', 'guia-h');
 guiaH.style.cssText = 'position:absolute;left:0;right:0;height:0;border-top:1px dashed rgba(34,197,94,.55);z-index:4;display:none;pointer-events:none';
@@ -9159,7 +9253,7 @@ if (!(sn && sn.tipo) && (medir.on || area.on || ang.on)) {
 var hm = mapaHitEm(cx, cy);
 if (hm && window.BimTrenaMapa.escolher(hit ? hit.distance : null, hm.distance) === 'mapa') sn = { p: hm.point.clone(), tipo: null, obj: null, mapa: hm.fonte };
 }
-_ultimaMira = { x: cx, y: cy, raio: raio, chave: chaveDaCena(), sn: sn };
+_ultimaMira = { x: cx, y: cy, raio: raio, chave: chaveDaCena(), sn: sn, hit: hit };
 return sn;
 }
 var _rayMapa = new THREE.Raycaster(); _rayMapa.layers.enableAll();
@@ -9201,6 +9295,66 @@ if (m && m.raio === raio && Math.abs(m.x - cx) <= 2 && Math.abs(m.y - cy) <= 2 &
 (!m.sn || ((!m.sn.obj || cadeiaVisivel(m.sn.obj)) && !(m.sn.p && foraDoClip(m.sn.p))))) return m.sn;
 return mirarEm(cx, cy, raio);
 }
+var _rayVao = new THREE.Raycaster();
+var _vaoL = { t: -1e9, rev: null, ids: '', o: [], s: null };
+function vaoPerto(raio, longe) {
+var ids = modelRoot.children.length + ':' + (modelRoot.children.length ? modelRoot.children[modelRoot.children.length - 1].id : ''), rv = edit && edit.rev || 0, t = performance.now(), L = _vaoL, i;
+if (t - L.t > 1000 || L.rev !== rv || L.ids !== ids) {
+var o = [], s = [], e = new THREE.Sphere();
+modelRoot.traverse(function (m) { var g = m.geometry; if (!g) return; if (m.isInstancedMesh) { if (!m.boundingSphere && m.computeBoundingSphere) m.computeBoundingSphere(); if (!m.boundingSphere) { o.push(m); s.push(0, 0, 0, Infinity); return; } e.copy(m.boundingSphere); } else { if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingSphere) return; e.copy(g.boundingSphere); } e.applyMatrix4(m.matrixWorld); o.push(m); s.push(e.center.x, e.center.y, e.center.z, e.radius); });
+L = _vaoL = { t: performance.now(), rev: rv, ids: ids, o: o, s: new Float64Array(s) };
+}
+var a = raio.origin, d = raio.direction, q = L.s, r = [];
+for (i = 0; i < L.o.length; i++) { var k = i * 4, R = q[k + 3], x = q[k] - a.x, y = q[k + 1] - a.y, z = q[k + 2] - a.z, p = x * d.x + y * d.y + z * d.z, w = x * x + y * y + z * z; if (w > R * R && (p < 0 || w - p * p > R * R || p - R > longe)) continue; r.push(L.o[i]); }
+return r;
+}
+var _sobV = new THREE.Vector2();
+S._pecaSob = function (cx, cy) {
+var rc = canvasEl.getBoundingClientRect(); if (!(rc.width > 0)) return false; _sobV.set(((cx - rc.left) / rc.width) * 2 - 1, -((cy - rc.top) / rc.height) * 2 + 1);
+_rayVao.layers.mask = ray.layers.mask; _rayVao.near = 0; _rayVao.far = Infinity; _rayVao.setFromCamera(_sobV, camera);
+var h = _rayVao.intersectObjects(vaoPerto(_rayVao.ray, Infinity), false); for (var i = 0; i < h.length; i++) if (visivelParaRaio(h[i].object) && !foraDoClip(h[i].point)) return true;
+return false;
+};
+S._vaoLivre = function (cx, cy) {
+var FM = window.Ferramao; if (!FM) return { ok: false, motivo: 'modulo' };
+var um = _ultimaMira, previa = cx == null; if (previa) { if (!um) return { ok: false, motivo: 'vazio' }; cx = um.x; cy = um.y; }
+var mesma = !!um && !!um.hit && Math.abs(um.x - cx) < 0.5 && Math.abs(um.y - cy) < 0.5 && visivelParaRaio(um.hit.object) && um.chave === chaveDaCena();
+var hit = mesma ? um.hit : raycastEm(cx, cy), n = null, a = null;
+if (!hit || !hit.face) return { ok: false, motivo: 'vazio' };
+var mw = hit.object.matrixWorld;
+if (hit.object.isInstancedMesh && hit.instanceId != null) { var mi = new THREE.Matrix4(); hit.object.getMatrixAt(hit.instanceId, mi); mw = new THREE.Matrix4().multiplyMatrices(mw, mi); }
+n = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(mw)).normalize(); a = hit.point.clone();
+if (planta.on && Math.abs(n.y) > 0.7) {
+var m = _ultimaMira && Math.abs(_ultimaMira.x - cx) <= 2 && Math.abs(_ultimaMira.y - cy) <= 2 && _ultimaMira.chave === chaveDaCena() ? _ultimaMira.sn : mirarEm(cx, cy);
+if (!m || !m.seg || Math.abs(m.seg[1].y - m.seg[0].y) > 0.01) return { ok: false, motivo: 'planta' };
+var dir = m.seg[1].clone().sub(m.seg[0]); dir.y = 0; if (dir.lengthSq() < 1e-8) return { ok: false, motivo: 'planta' };
+dir.normalize(); n = new THREE.Vector3(-dir.z, 0, dir.x);
+var lado = hit.point.clone().sub(m.seg[0]).dot(n); if (Math.abs(lado) < 1e-4) return { ok: false, motivo: 'planta' };
+if (lado < 0) n.negate();
+a = m.p.clone(); a.y = Math.min(planta.plane.constant - 0.01, planta.y1);
+} else {
+var olhar = camera.isPerspectiveCamera ? a.clone().sub(new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld)) : camera.getWorldDirection(new THREE.Vector3());
+if (n.dot(olhar) > 0) n.negate();
+}
+_rayVao.layers.mask = ray.layers.mask; _rayVao.near = 0;
+_rayVao.set(a, n);
+var o = null, perto = [12, 300];
+for (var pf = 0; pf < perto.length && !o; pf++) {
+_rayVao.far = perto[pf];
+o = FM.oposta(_rayVao.intersectObjects(previa ? vaoPerto(_rayVao.ray, perto[pf]) : modelRoot.children, !previa).map(function (h) { return { dist: h.distance, visivel: visivelParaRaio(h.object) && !foraDoClip(h.point), obj: h.object }; }));
+}
+if (!o) return { ok: false, motivo: 'aberto', a: a, n: n };
+return { ok: true, a: a, b: a.clone().add(n.clone().multiplyScalar(o.dist)), d: o.dist, n: n, nome: nomeDaPeca(o.obj), de: nomeDaPeca(hit.object), texto: fmtDist(o.dist) + ' (vão livre)' };
+};
+S._medirVao = function (v) {
+if (!medir.on || !v || !v.ok) return false;
+var ok = desenharMedida(v.a, v.b, false, 'vão livre', []); if (!ok) return false;
+medir.pts = []; atualizarElastico(null); marcarFechamento();
+S._hint((typeof Icones !== 'undefined' ? Icones.get('medir', 15) : '') + ' Vão livre: ' + fmtDist(v.d) + (v.nome ? ', até: ' + v.nome : '') + (ehToque() ? '. Toque em outra face.' : '. Clique em outra face, ou Esc para sair.'));
+maoDiz('medida', { ok: true, vao: true, a: pxyz(v.a), b: pxyz(v.b), txt: medir.ultima.rotulo, nome: v.nome });
+return true;
+};
+S._ehToque = ehToque;
 S._snapLimites = function (ms, pecas, checagens) { var ant = [SNAP_ORCAMENTO_MS, SNAP_MIN_PECAS, SNAP_MIN_CHECAGENS]; if (ms != null) { SNAP_ORCAMENTO_MS = ms; SNAP_MIN_PECAS = pecas; SNAP_MIN_CHECAGENS = checagens; } return ant; };
 S._ultimaMiraXY = function () { return _ultimaMira ? [_ultimaMira.x, _ultimaMira.y] : null; };
 S._marcaAtual = function () { return snapVivo ? { p: [snapVivo.p.x, snapVivo.p.y, snapVivo.p.z], tipo: snapVivo.tipo } : null; };
@@ -9213,12 +9367,12 @@ function ctecIniciar() {
 if (!planta.on) { setPlanta(true); if (!planta.on) return; }
 if (S.plantaCfg) S.plantaCfg.style.display = 'none';
 if (edit && edit.on) setEdit(false);
-ctecLimparDesenho(); ctec.ativo = true;
+ctecLimparDesenho(); ctec.ativo = true; maoDiz('comando');
 S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('nota', 15) : '') + ' Clique o 1º ponto da linha de corte (A) sobre a planta.');
 }
 function ctecCancelar(pergunta) {
 var tinha = ctec.ativo || ctecCfg.style.display !== 'none' || ctec.objs.length;
-ctec.ativo = false; ctecLimparDesenho(); ctecCfg.style.display = 'none';
+ctec.ativo = false; ctecLimparDesenho(); ctecCfg.style.display = 'none'; maoDiz('comando');
 if (tinha && !pergunta) S._hint('');
 return !!tinha;
 }
@@ -11371,11 +11525,11 @@ var android = /Android/i.test(navigator.userAgent || '') && !!(S.opts && S.opts.
 html += '<button class="btn sm longo" data-x="ratrava" style="width:100%;' + (raTrava ? 'background:var(--aco,#2d6a9c);color:var(--sobre-aco,#fff)' : '') + '">' +
 (raTrava ? (typeof Icones !== 'undefined' ? Icones.get('cadeado', 15) : '') + ' RA travada: encostar a mão não muda o tamanho nem tira do lugar' : (typeof Icones !== 'undefined' ? Icones.get('destravado', 15) : '') + ' RA livre: a pinça muda o tamanho da maquete') + '</button>';
 html += '<div style="font-size:11px;color:var(--texto-fraco,#5b6b7c)">Veja o projeto no ambiente ou ande dentro dele. Escolha o modo:</div>' +
-(ql ? '<button class="btn sm primary longo" data-x="quicklook" data-ql="real" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + ' RA do iPhone — no chão, tamanho real</button>' +
+(ql ? '<button class="btn sm primary longo" data-x="quicklook" data-ql="real" style="width:100%">' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('celular', 15) : '') + ' RA do iPhone — no chão, tamanho real</button>' +
 '<button class="btn sm longo" data-x="quicklook" data-ql="maquete" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + ' RA do iPhone — maquete na mesa</button>' : '') +
-(android ? '<button class="btn sm primary longo" data-x="sceneviewer" data-ql="real" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + ' RA do Android (app do Google) — tamanho real</button>' +
+(android ? '<button class="btn sm primary longo" data-x="sceneviewer" data-ql="real" style="width:100%">' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('celular', 15) : '') + ' RA do Android (app do Google) — tamanho real</button>' +
 '<button class="btn sm longo" data-x="sceneviewer" data-ql="maquete" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + ' RA do Android — maquete na mesa</button>' : '') +
-'<button class="btn sm ' + (ql || android ? '' : 'primary ') + 'longo" data-x="camera" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('camera', 15) : '') + ' Câmera + Projeto (ver no seu ambiente)</button>' +
+'<button class="btn sm ' + (ql || android ? '' : 'primary ') + 'longo" data-x="camera" style="width:100%">' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('camera', 15) : '') + ' Câmera + Projeto (ver no seu ambiente)</button>' +
 '<button class="btn sm longo" data-x="caminhar" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('caminhar', 15) : '') + ' Caminhar no projeto (fundo liso)</button>' +
 (ql ? '' : '<button class="btn sm longo" data-x="ar" style="width:100%" disabled>' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + ' RA com âncora (Android) <span data-x="arst" style="color:var(--texto-fraco,#5b6b7c)">(verificando…)</span></button>') +
 '<button class="btn sm longo" data-x="vr" style="width:100%" disabled>' + (typeof Icones !== 'undefined' ? Icones.get('vr', 15) : '') + ' VR imersivo <span data-x="vrst" style="color:var(--texto-fraco,#5b6b7c)">(verificando…)</span></button>' +
@@ -13747,6 +13901,7 @@ try { var _am = window.EleAparelhos && EleAparelhos.aoMover ? EleAparelhos.aoMov
 try { var _cx = window.EleManual && EleManual.acompanhar ? EleManual.acompanhar({ estado: edit.estado, ops: edit.ops, op: o, avaliar: famAval }) : null;
 if (_cx) { o = _cx.op; if (_cx.avisos.length) setTimeout(function () { if (S.alive) S._hint(_cx.avisos.join(' ')); }, 80); } } catch (_eCx) {}
 try { if (window.HidPavimentosUI && HidPavimentosUI.carimbar) HidPavimentosUI.carimbar(o); } catch (_nv) {}
+try { if (window.BimUnidades) BimUnidades.carimbarCota(o, edit.estado); } catch (_un) {}
 edit.ops.push(o); edit.redo = []; editRevAvancar();
 try {
 if (window.BimInstPartir && opTocaTubo(o)) {
@@ -14099,6 +14254,7 @@ if (!hb && edit.sub === 'cob-descida' && window.BimDescidaUI) hb = BimDescidaUI.
 if (!hb && edit.sub && S._p3) hb = S._p3.dica(edit.sub);
 if (!hb && edit.sub && S._emb) hb = S._emb.dica(edit.sub);
 if (!hb && edit.sub && S._cot) hb = S._cot.dica(edit.sub);
+if (!hb && window.BimSubFerr) hb = BimSubFerr.dica(edit.sub);
 var semPainel = !!(window.BimBarraOpcoes && BimBarraOpcoes.substituiPainel && BimBarraOpcoes.substituiPainel());
 if (semPainel) h.anotar = '' + (typeof Icones !== 'undefined' ? Icones.get('alvo', 15) : '') + ' Escreva o texto na barra de opções (Texto) e clique no ponto do modelo.';
 S._hint(edit.sub ? (hb || h[edit.sub] || '') : (semPainel ? '' : '' + (typeof Icones !== 'undefined' ? Icones.get('editar', 15) : '') + ' Editor: escolha uma ferramenta no painel.'));
@@ -14133,6 +14289,7 @@ var pAmb = editPontoPlano(e.clientX, e.clientY);
 if (pAmb && window.Gestao && Gestao._ambClique) Gestao._ambClique({ x: pAmb.x, z: pAmb.z });
 return;
 }
+if (window.BimSubFerr && BimSubFerr.clique(edit.sub, e, hit, pForcado)) { marcarFechamento(); return; }
 if (S._cot && S._cot.clique(e, hit, pForcado)) return;
 if (S._metc && S._metc.clique(e, hit, pForcado)) return;
 if (S._metp && S._metp.clique(e, hit, pForcado)) return;
@@ -14760,6 +14917,7 @@ var on2 = edit.sub === k;
 b.style.background = on2 ? corAtiva() : ''; b.style.color = on2 ? '#fff' : '';
 });
 if (S._prec) S._prec.aoSub(edit.sub);
+if (window.BimSubFerr) BimSubFerr.aoSub(edit.sub);
 if (S._p2d) S._p2d.aoSub(edit.sub);
 if (S._p11) S._p11.aoSub(edit.sub);
 if (S._p3) S._p3.aoSub(edit.sub);
@@ -14770,6 +14928,7 @@ if (S._metp) S._metp.aoSub(edit.sub);
 if (S._mtq) S._mtq.aoSub(edit.sub);
 if (window.BimBarraOpcoes && BimBarraOpcoes.armou) BimBarraOpcoes.armou(edit.sub);
 if (window.BimInstUI && BimInstUI.aoSub) BimInstUI.aoSub(edit.sub);
+maoDiz('comando');
 }
 function setEdit(on) {
 edit.on = !!on;
@@ -14797,6 +14956,7 @@ if (window.BimBarraOpcoes && BimBarraOpcoes.armou) BimBarraOpcoes.armou(null);
 if (window.BimInstUI && BimInstUI.aoSub) BimInstUI.aoSub(null);
 }
 var be = bar.querySelector('[data-b="editar"]'); if (be) { be.style.background = on ? corAtiva() : ''; be.style.color = on ? '#fff' : ''; }
+maoDiz('comando');
 }
 S._setEdit = setEdit;
 S._setEditSub = setEditSub;
@@ -15001,6 +15161,40 @@ THREE: THREE, S: S, edit: edit, vaos: function (st) { return BimEdit.vaosDasPare
 S._alv = (window.AlvAssentamento3D && AlvAssentamento3D.montar3d) ? AlvAssentamento3D.montar3d({
 THREE: THREE, S: S, edit: edit, scene: scene, vaos: function (st) { return BimEdit.vaosDasParedes(st, famAval); }
 }) : null;
+function vista3dDe(id) {
+if (!id || id === '3d') return { camera: camera, orbit: orbit, el: canvasEl, principal: true };
+var v = S.vistas[id]; return v && v.orbit && v.renderer ? { camera: v.camera, orbit: v.orbit, el: v.renderer.domElement } : null;
+}
+S._elemento3d = function (id) { var v = vista3dDe(id); return v ? v.el : null; };
+S._camera3d = function (id) {
+var v = vista3dDe(id); if (!v) return null; var c = v.camera;
+return { pos: c.position.toArray(), alvo: v.orbit.target.toArray(), up: c.up.toArray(), fov: c.fov, zoom: c.zoom || 1, near: c.near, travada: !!(v.principal && trava.on) };
+};
+S._camera3dPor = function (id, n) {
+var v = vista3dDe(id); if (!v || !n || !n.pos || !n.alvo || !n.pos.concat(n.alvo).every(isFinite)) return false;
+if (v.principal) { if (trava.on) return false; cancelTween(); if (S._pararInercia) S._pararInercia(); }
+if (n.near > 0) v.camera.near = n.near;
+v.camera.position.fromArray(n.pos); v.orbit.target.fromArray(n.alvo); v.orbit.update(); v.camera.updateProjectionMatrix();
+return true;
+};
+S._profundidade3d = function (id, cx, cy) {
+if (id && id !== '3d') return null;
+var hits = raycastEm(cx, cy); if (!hits || !hits.length) return null;
+var dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+return hits[0].point.clone().sub(camera.position).dot(dir);
+};
+S._paredeSob = function (cx, cy) {
+if (!raycastEm(cx, cy)) return null;
+var ph = editParedeDoHit(); return ph ? { parede: ph.parede, ponto: [ph.ponto.x, ph.ponto.y, ph.ponto.z] } : null;
+};
+var previaFerr = null;
+S._previaFerr = function (segs) {
+if (previaFerr) { scene.remove(previaFerr); previaFerr.geometry.dispose(); previaFerr.material.dispose(); previaFerr = null; }
+if (!segs || !segs.length) return;
+var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([].concat.apply([], segs), 3));
+previaFerr = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x3fb5e5, depthTest: false, transparent: true, opacity: 0.95 }));
+previaFerr.renderOrder = 998; scene.add(previaFerr);
+};
 S._raioDe = function (cx, cy) {
 var rc = canvasEl.getBoundingClientRect(), m2 = new THREE.Vector2(((cx - rc.left) / rc.width) * 2 - 1, -((cy - rc.top) / rc.height) * 2 + 1), rr = new THREE.Raycaster();
 rr.setFromCamera(m2, camera);
@@ -15907,14 +16101,14 @@ p3dPanel.classList.add('bim-flut');
 p3dPanel.innerHTML =
 '<div style="display:flex;justify-content:space-between;align-items:center"><b>' + (typeof Icones !== 'undefined' ? Icones.get('obra', 15) : '') + ' Planta 2D → 3D (DXF)</b><button class="btn sm" data-p3="fechar">' + (typeof Icones !== 'undefined' ? Icones.get('fechar', 15) : '') + '</button></div>' +
 '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
-'<button class="btn sm primary" data-p3="abrir">' + (typeof Icones !== 'undefined' ? Icones.get('abrir', 15) : '') + ' Abrir .DXF</button>' +
+'<button class="btn sm primary" data-p3="abrir">' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('abrir', 15) : '') + ' Abrir .DXF</button>' +
 '<label style="display:flex;gap:5px;align-items:center">Pé-direito <input data-p3="pd" class="inp" type="number" value="2.80" step="0.1" min="2" max="6" style="width:64px"> m</label>' +
 '<label style="display:flex;gap:5px;align-items:center">Unidade <select data-p3="un" class="inp" style="width:76px"><option value="">auto</option><option value="0.001">mm</option><option value="0.01">cm</option><option value="1">m</option></select></label>' +
 '<input type="file" data-p3="file"' + (ehToque() ? '' : ' accept=".dxf"') + ' style="display:none"></div>' +
 '<div data-p3="info" style="font-size:11.5px;color:var(--texto-fraco,#5b6b7c)">Exporte a planta baixa do seu CAD em <b>DXF</b> (AutoCAD/QCAD/LibreCAD; DWG? salve-como DXF). O sistema propõe as paredes — você confirma.</div>' +
 '<canvas data-p3="cv" width="448" height="300" style="background:#0b1a2b;border:1px solid var(--linha,#d3dce6);border-radius:8px;cursor:pointer;display:none"></canvas>' +
 '<div data-p3="res" style="font-size:12px"></div>' +
-'<button class="btn sm primary" data-p3="gerar" style="display:none">' + (typeof Icones !== 'undefined' ? Icones.get('obra', 15) : '') + ' Gerar 3D</button>' +
+'<button class="btn sm primary" data-p3="gerar" style="display:none">' + (typeof IconesTraco !== 'undefined' ? IconesTraco.get('obra', 15) : '') + ' Gerar 3D</button>' +
 '<div style="font-size:11px;color:#b45309;line-height:1.35">' + (typeof Icones !== 'undefined' ? Icones.get('alerta', 15) : '') + ' Volumetria de ESTUDO (paredes por par de linhas paralelas de 6–40 cm) — clique numa parede verde do preview pra ligar/desligar. Portas, janelas e cobertura não entram nesta fase. Não substitui o projeto.</div>';
 host.appendChild(p3dPanel);
 S.p3dPanel = p3dPanel;
@@ -19176,6 +19370,13 @@ editarB2: function (cfg) { return (S && S._b2Config) ? S._b2Config(cfg) : null; 
 planta2d: function () { return (S && S._planta2d) ? S._planta2d : null; },
 b2Fechar: function () { return !!(S && S._b2FecharExt && S._b2FecharExt()); },
 realceTelhadoPeca: function (pos) { return (S && S._telPecaRealce) ? S._telPecaRealce(pos) : false; },
+elemento3d: function (id) { return (S && S._elemento3d) ? S._elemento3d(id) : null; },
+camera3d: function (id) { return (S && S._camera3d) ? S._camera3d(id) : null; },
+camera3dPor: function (id, c) { return (S && S._camera3dPor) ? S._camera3dPor(id, c) : false; },
+profundidade3d: function (id, cx, cy) { return (S && S._profundidade3d) ? S._profundidade3d(id, cx, cy) : null; },
+paredeSob: function (cx, cy) { return (S && S._paredeSob) ? S._paredeSob(cx, cy) : null; },
+previa3d: function (segs) { if (S && S._previaFerr) S._previaFerr(segs); },
+baseEdicao: function () { return (S && S.edit) ? S.edit.base : null; },
 raioEm: function (clientX, clientY) { return (S && S._raioDe) ? S._raioDe(clientX, clientY) : null; },
 _raioNaCena: function (origem, direcao, maxDist) {
 if (!S || !S.scene || !origem || !direcao) return [];
@@ -19585,6 +19786,7 @@ ortogonalAtivo: function () { return !!(S && S._ortoEstado && S._ortoEstado()); 
 camPlanos: function () { return (S && S._camPlanos) ? S._camPlanos() : null; },
 irParaInicio: function () { if (S && S._irInicio) { S._irInicio(); return true; } return false; },
 principalOculta: function (on) { if (S) { S._principalOculta = !!on; if (S._cxMain) S._cxMain.suspender(!!on); if (!on) { try { if (S._sincAgreg) S._sincAgreg(); } catch (eAg) {} } if (!on && S._resize) S._resize(); } },
+_telaNaVista: function (id, w) { var v = S && S.vistas[id]; if (!v || !v.renderer) return null; v.camera.updateMatrixWorld(); var p = v.camera.position.clone().set(w[0], w[1], w[2]), d = p.distanceTo(v.camera.position), r = v.renderer.domElement.getBoundingClientRect(); p.project(v.camera); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, d: d }; },
 vistaNova: function (cont, nome) { return (S && S._novaVista && cont) ? S._novaVista(cont, nome) : null; },
 vistaFechar: function (id) { return !!(S && S._fecharVista && S._fecharVista(id)); },
 vistaMover: function (id, cont) { return !!(S && S._moverVista && S._moverVista(id, cont)); },

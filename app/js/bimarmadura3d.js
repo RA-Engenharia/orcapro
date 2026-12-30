@@ -404,6 +404,7 @@
   function ligar(on, sozinho) {
     E.ligado = !!on;
     if (!sozinho) E.escolheu = true;
+    var eg = doGraute(); if (eg && eg.atualizar) eg.atualizar();   /* ligado à mão mostra o ferro de todas as paredes; desligado, só o da selecionada */
     if (E.api) {
       if (E.ligado) { E.api.S.camera.layers.enable(CAMADA); construir(); seguirModelo(); atualizarPecas(); pintarLegenda(); }
       else { soltarGrupo(); restaurar(); soltarCache(); soltarLegenda(); verDaParede(); E.avisouAntigas = 0; }
@@ -451,7 +452,7 @@
       reg["ver-armadura"] = function (c) { ligar(c && c.ligado != null ? c.ligado : !E.ligado); return true; };
       return true;
     },
-    ligar: ligar, ligado: function () { return E.ligado; }, paraDesenho: paraDesenho,
+    ligar: ligar, ligado: function () { return E.ligado; }, aMao: function () { return !!(E.ligado && E.escolheu); }, legenda: function () { if (E.ligado) pintarLegenda(); }, paraDesenho: paraDesenho,
     /* a RA nativa é um arquivo: os ferros ligados vão nele (as bitolas apagadas não), com o mesmo esconde-esconde das peças */
     paraArquivo: function () {
       if (!E.ligado || !E.grupo || emDesenho()) return [];

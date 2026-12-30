@@ -964,8 +964,10 @@
     arvoreVistas: function (itens, org) {
       var self = this;
       function cmp(a, b) { try { return txt(a.nome).localeCompare(txt(b.nome), "pt-BR", { numeric: true, sensitivity: "base" }); } catch (e) { return a.nome < b.nome ? -1 : 1; } }
+      function ponto(it) { var Dc = global.BimDisciplinas; return Dc && Dc.pontoVista ? Dc.pontoVista(it) : ""; }
       function folha(it) {
-        var no = { id: "d2:" + it.id, rotulo: it.nome, icone: it.icone || "planta", vistaId: it.id };
+        var no = { id: "d2:" + it.id, rotulo: it.nome, icone: it.icone || "planta", vistaId: it.id }, pt = ponto(it);
+        if (pt) no.disc = pt;   /* o ponto de cor da disciplina, o mesmo da aba da fita */
         if (it.tipo === "planta" || it.tipo === "corte") no.arrastar = it.id;   /* P8: planta e corte vão para a folha arrastando (js/bimfolhaui.js) */
         if (it.nivelId != null && PLANTAS[it.tipo]) no.nivelId = it.nivelId;   /* S8: o clique direito da planta (copiar o nível, criar planta) */
         return no;
@@ -983,6 +985,7 @@
             filhos = ordemN.map(function (n) { return { id: prefixo + g.id + ":" + n, rotulo: n, icone: "niveis", n: porN[n].length, filhos: porN[n].map(folha) }; });
           } else filhos = fs.map(folha);
           var nog = { id: prefixo + g.id, rotulo: g.rotulo, icone: g.icone, n: fs.length, filhos: filhos };
+          var pg = ponto(fs[0]); if (pg && fs.every(function (it) { return ponto(it) === pg; })) nog.disc = pg;
           if (g.kit || (fs.length && fs.every(function (it) { return it.auto; }))) nog.aberto = false;   /* as que o sistema pôs entram recolhidas: o Navegador não vira uma lista sem fim */
           out.push(nog);
         });
@@ -992,7 +995,7 @@
         var porD = {}, ordem = [];
         itens.forEach(function (it) { var d = DISCIPLINAS[it.disciplina] ? it.disciplina : "arquitetura"; if (!porD[d]) { porD[d] = []; ordem.push(d); } porD[d].push(it); });
         ordem.sort(function (a, b) { return Object.keys(DISCIPLINAS).indexOf(a) - Object.keys(DISCIPLINAS).indexOf(b); });
-        return ordem.map(function (d) { return { id: "disc:" + d, rotulo: DISCIPLINAS[d], icone: "pasta", n: porD[d].length, filhos: grupos(porD[d], d + ":") }; });
+        return ordem.map(function (d) { return { id: "disc:" + d, rotulo: DISCIPLINAS[d], icone: "pasta", disc: ponto({ disciplina: d }), n: porD[d].length, filhos: grupos(porD[d], d + ":") }; });
       }
       return grupos(itens, "");
     },
@@ -2310,7 +2313,7 @@
         { id: "p6:c:corte", rotulo: "+ Corte (traçar na planta)", icone: "corte", fn: function () { try { global.BimShell.executar("corte-2d"); } catch (e) {} } },
         { id: "p6:c:des", rotulo: "+ Vista de desenho", icone: "regua", fn: function () { var P = P2(); if (P) P.criarDesenhoP6(); } }
       ] };
-      var v3d = { id: "v3d", rotulo: "Vistas 3D", icone: "quadrado", filhos: arr(ctx && ctx.v3d) };
+      var v3d = { id: "v3d", rotulo: "Vistas 3D", icone: "cubo", filhos: arr(ctx && ctx.v3d) };
       var filhos = nos.concat([v3d]);
       if (ctx && ctx.pontosDeVista) filhos.push(ctx.pontosDeVista);
       filhos.push(criar);

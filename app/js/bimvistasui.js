@@ -769,6 +769,7 @@
       try { this._pintarEstilo(); } catch (eEs) {}
       try { if (global.BimVisualUI) global.BimVisualUI.pintar(); } catch (eVz) {}   /* o modelo de vista pronto, ao lado */
       try { if (global.BimVistaCab) global.BimVistaCab.atualizar(); } catch (eCb) {}   /* o quadro de cada vista (escala, recorte, projeção) */
+      try { if (global.BimRecorteArr) global.BimRecorteArr.sincronizar(); } catch (eRc) {}   /* os botões de recorte e ocultos da fita */
       var d = typeof document !== "undefined" ? document.querySelector(".rv-vistabar") : null; if (!d) return false;
       var M = MV(), self = this, ctx = this.contexto(); this._ctx = ctx;
       d.setAttribute("data-ctx", ctx);

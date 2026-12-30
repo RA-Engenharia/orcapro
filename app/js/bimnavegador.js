@@ -37,7 +37,10 @@
      quatro botões no topo do Navegador mostram só uma parte da árvore. A escolha fica neste aparelho.
      O ramo que ninguém classificou cai em MODELO (é onde mora quase tudo: níveis, ambientes, vínculos, famílias…). */
   var CHAVE_FILTRO = "orcapro:bim:navegador:filtro";
-  var FILTROS = { tudo: "Tudo", modelo: "Modelo", vistas: "Vistas", folhas: "Folhas", publicar: "Publicar" };
+  /* 29/12/2026 (pedido 263): os botões viraram uma fileira de ÍCONES e ganharam os ramos que se procura sozinhos (legendas, tabelas, famílias, grupos, vínculos): RAMO diz qual */
+  var FILTROS = { tudo: "Tudo", vistas: "Vistas", legendas: "Legendas", tabelas: "Tabelas", folhas: "Folhas", familias: "Famílias", grupos: "Grupos", vinculos: "Vínculos", modelo: "Modelo", publicar: "Publicar" };
+  var RAMO = { legendas: "legendas", tabelas: "tabelas", familias: "fam", grupos: "grupos", vinculos: "mods" };
+  var ICONES_FILTRO = { tudo: "pasta", vistas: "planta", legendas: "lista", tabelas: "tabela", folhas: "prancha", familias: "familia", grupos: "camadas", vinculos: "link", modelo: "cubo", publicar: "imprimir" };
   var CATEGORIA = { vistas: "vistas", legendas: "vistas", tabelas: "vistas", folhas: "folhas", publicar: "publicar" };
   function categoria(id) { return CATEGORIA[String(id || "")] || "modelo"; }
 
@@ -227,7 +230,7 @@
     },
     acharNo: function (arvore, id) { return acharNo(arr(arvore), id); },
 
-    FILTROS: FILTROS,
+    FILTROS: FILTROS, ICONES_FILTRO: ICONES_FILTRO,
     ETAPAS: ETAPAS, ETAPAS_VISTA: ETAPAS_VISTA,
     etapasDe: etapasDe,
     filtrarEtapa: function (itens, e) { if (!ETAPAS[e] || e === "todas") return arr(itens).slice(); return arr(itens).filter(function (it) { return !!etapasDe(it)[e]; }); },
@@ -246,7 +249,7 @@
     filtrar: function (arvore, f) {
       var raiz = arr(arvore);
       if (!FILTROS[f] || f === "tudo") return raiz.slice();
-      return raiz.filter(function (n) { return n && categoria(n.id) === f; }).map(function (n) {
+      return raiz.filter(function (n) { return n && (RAMO[f] ? n.id === RAMO[f] : categoria(n.id) === f); }).map(function (n) {
         var c = {}; for (var k in n) if (Object.prototype.hasOwnProperty.call(n, k)) c[k] = n[k];
         c.aberto = true; return c;
       });

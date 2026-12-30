@@ -44,9 +44,9 @@
   }
   var HC = function (s) { return '[data-hid="' + s + '"]'; };
 
-  /* a cor marca a disciplina nos dois temas */
+  /* a cor marca a disciplina nos dois temas: a mesma do ponto da aba no modelador (js/bimdisciplinas.js acentoEscuro) */
   var DISCIPLINAS = [
-    d("arquitetura", "Arquitetura", "Modelo, acabamentos e apresentação", "#E8835A", "civil", [
+    d("arquitetura", "Arquitetura", "Modelo, acabamentos e apresentação", "#8FD14F", "civil", [
       m("projeto", "Projeto de arquitetura", "Modela a edificação, das paredes à cobertura, e confere esquadrias e acessibilidade.", [
         ["Modelagem",
           ["parede", "Paredes", "Paredes com camadas e espessura real", "parede"],
@@ -107,7 +107,7 @@
           ["parede-sf", "Parede de steel frame", "Montantes e fita em X (NBR 14762), com quantidades", "sf-parede"]]]),
       m("parede-concreto", "Paredes de concreto", "Paredes moldadas no local (NBR 16055).")
     ]),
-    d("concreto", "Concreto armado", "Lançamento, cálculo, simulação e entrega", "#9AA7B5", "estrutura", [
+    d("concreto", "Concreto armado", "Lançamento, cálculo, simulação e entrega", "#9FB0C4", "estrutura", [
       m("estrutura", "Estrutura de concreto armado", "Lança, calcula, simula e detalha pilares, vigas e lajes.", [
         ["Lançamento",
           ["pre-lancar", "Pré-lançar estrutura", "Pilares, vigas e lajes pela arquitetura", "conc-pre-auto"],
@@ -172,7 +172,7 @@
           ["grampeado", "Solo grampeado", "Ruptura global com grampos, fases de escavação, 3D e memorial", "cont-grampeado"],
           ["rebaixamento", "Rebaixamento de lençol", "Ponteiras ou poços: vazão, quantidade, curva, 3D e memorial", "cont-rebaixo"]]])
     ]),
-    d("metalica", "Estrutura metálica", "Cálculo, ligações, fabricação e içamento", "#ED7A68", "metalica", [
+    d("metalica", "Estrutura metálica", "Cálculo, ligações, fabricação e içamento", "#E08A5B", "metalica", [
       m("estrutura", "Estrutura metálica", "Lança e calcula galpões, mezaninos e estruturas de aço (NBR 8800 e 14762).", [
         ["Modelagem",
           ["pilar", "Pilar de aço", "Perfis em pé", "met-pilar"],
@@ -225,7 +225,7 @@
       m("incendio", "Aço em incêndio", "Temperatura, resistência ao fogo e revestimento de peças de aço, com 3D e memorial.", [["Dimensionar",
           ["aco-incendio", "Aço em incêndio", "Viga, pilar ou tirante no TRRF (NBR 14323)", "met-incendio"]]])
     ]),
-    d("madeira", "Madeira e marcenaria", "Estrutura, telhados e móveis", "#D4A373", "marcenaria", [
+    d("madeira", "Madeira e marcenaria", "Estrutura, telhados e móveis", "#C79A6B", "marcenaria", [
       m("estrutura", "Estrutura de madeira", "Calcula e modela telhados, tesouras, deck e pergolado (NBR 7190).", [
         ["Estrutura",
           ["engenharada", "Madeira engenharada", "MLC: casas, telhados e deck", "mad-eng-abrir"],
@@ -241,7 +241,7 @@
           ["etiquetas", "Etiquetas", "Uma por peça", "marc-etiquetas"],
           ["cnc", "DXF para CNC", "Arquivo para a máquina", "marc-dxf"]]])
     ]),
-    d("hidro", "Hidrossanitário", "Água, esgoto, gás, piscina e tratamento", "#5AA2F0", "hidraulica", [
+    d("hidro", "Hidrossanitário", "Água, esgoto, gás, piscina e tratamento", "#3FA9F5", "hidraulica", [
       m("predial", "Instalações hidrossanitárias", "Água fria e quente, esgoto e chuva: traça, dimensiona e confere.", [
         ["Modelagem",
           ["tubo", "Tubos", "Desenhe a rede", "tubo"],
@@ -284,7 +284,7 @@
         ["Alarme",
           ["lancar", "Alarme de incêndio", "Lança acionadores, avisadores e central (IT 14 de Minas Gerais)", "inc-alarme"]]])
     ]),
-    d("eletrica", "Elétrica", "Baixa tensão, subestação e aterramento", "#F2B632", "eletrica", [
+    d("eletrica", "Elétrica", "Baixa tensão, subestação e aterramento", "#FFC93C", "eletrica", [
       m("predial", "Elétrica predial (baixa tensão)", "Pontos, circuitos, quadro, fiação em 3D e documentos.", [
         ["Modelagem",
           ["eletrodutos", "Eletrodutos", "Desenhe a rede", "eletroduto"],
@@ -335,7 +335,7 @@
           ["piso-radiante", "Piso radiante", "Circuitos de água, vazão e perda de carga", "vent-piso"]]]),
       m("conforto", "Energia e conforto", "Consumo do edifício, acústica e iluminação.")
     ]),
-    d("infra", "Terraplenagem e infraestrutura", "Terreno, vias, redes e pontes", "#6FBF5F", "infra", [
+    d("infra", "Terraplenagem e infraestrutura", "Terreno, vias, redes e pontes", "#B79CFF", "infra", [
       m("terreno", "Terreno e terraplenagem", "Topografia, superfícies, volumes de corte e aterro e terreno pelo mapa.", [
         ["Terreno",
           ["topografia", "Topografia", "Terreno sólido", "p11-topo"],

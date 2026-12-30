@@ -250,7 +250,7 @@
      ⚠ Peça de TIPO DO PROJETO (tipoNomeado): o replay do js/bimparam.js reescreve inst.$tipo com o tipo — a largura daqui sumiria calada;
      recusa dizendo onde muda. */
   var LARG_MIN = 0.30;
-  function comLargura(inst, x) { var o = JSON.parse(JSON.stringify(inst || {})), tp = {}; Object.keys(o.$tipo || {}).forEach(function (k) { tp[k] = o.$tipo[k]; }); tp.Largura = r6(x); o.$tipo = tp; return o; }
+  function comLargura(inst, x, naPeca) { var o = JSON.parse(JSON.stringify(inst || {})), tp = {}; if (naPeca) { o.Largura = r6(x); return o; } Object.keys(o.$tipo || {}).forEach(function (k) { tp[k] = o.$tipo[k]; }); tp.Largura = r6(x); o.$tipo = tp; return o; }
   function vaoDe(av) { return av && av.abertura && av.abertura.largura > 0 ? { w: num(av.abertura.largura, NaN), d: num(av.abertura.deslocX, 0) } : (av && av.caixa && fin(av.caixa.x0) && fin(av.caixa.x1) ? { w: av.caixa.x1 - av.caixa.x0, d: (av.caixa.x0 + av.caixa.x1) / 2 } : null); }
   /* a largura pode mudar? { ok, L (o parâmetro), w (o vão) } | { ok:false, erro } */
   function larguraInfo(estado, avaliar, id) {
@@ -267,16 +267,20 @@
     if (W < LARG_MIN - 1e-9) return { ok: false, erro: "Largura mínima do vão: " + fmt(LARG_MIN) + " m." };
     var li = larguraInfo(estado, avaliar, id); if (!li.ok) return li;
     var I = li.I, f = I.f;
-    function vao(x) { return vaoDe(avaliar(f.famId, f.tipoId, comLargura(f.inst, x))); }
+    var naPeca = false;
+    function vao(x) { return vaoDe(avaliar(f.famId, f.tipoId, comLargura(f.inst, x, naPeca))); }
     var v0 = vao(li.L), v1 = vao(li.L + 0.1); if (!v0 || !v1) return { ok: false, erro: "A família não respondeu à largura." };
-    var k = (v1.w - v0.w) / 0.1; if (!fin(k) || Math.abs(k) < 1e-6) return { ok: false, erro: "O vão desta família não depende da Largura." };
+    var k = (v1.w - v0.w) / 0.1;
+    /* a ABERTURA (js/bimvaoparede.js) tem a Largura na própria peça, não no tipo: o $tipo não a mexe */
+    if (fin(k) && Math.abs(k) < 1e-6) { naPeca = true; v0 = vao(li.L); v1 = vao(li.L + 0.1); if (v0 && v1) k = (v1.w - v0.w) / 0.1; }
+    if (!v0 || !fin(k) || Math.abs(k) < 1e-6) return { ok: false, erro: "O vão desta família não depende da Largura." };
     var x = r6(li.L + (W - v0.w) / k);
     if (!(x > 0.05)) return { ok: false, erro: "Largura pequena demais para esta família." };
     var vN = vao(x); if (!vN || Math.abs(vN.w - W) > 1e-4) return { ok: false, erro: "A família não chega a esta largura (fórmula não linear)." };
     var tv0 = I.t + I.desl, x0 = tv0 - I.largura / 2, x1 = tv0 + I.largura / 2;
     var tvN = lado === "esq" ? x1 - W / 2 : (lado === "dir" ? x0 + W / 2 : tv0);
     var v = validar(estado, avaliar, id, I.parede.id, tvN, W); if (!v.ok) return v;
-    var ops = [{ op: "instancia", id: id, inst: { $tipo: comLargura(f.inst, x).$tipo } }], tN = r6(tvN - vN.d);
+    var ops = [{ op: "instancia", id: id, inst: naPeca ? { Largura: x } : { $tipo: comLargura(f.inst, x).$tipo } }], tN = r6(tvN - vN.d);
     if (Math.abs(tN - I.t) > 1e-6) ops.push(opMover(I.parede, id, tN));
     return { ok: true, ops: ops, largura: r6(W), param: x, t: tN, tVao: r6(tvN), x0: r6(tvN - W / 2), x1: r6(tvN + W / 2), lado: lado };
   }

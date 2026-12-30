@@ -180,10 +180,11 @@
       this._marcarVistas(true);
       try { if (global.BimShell) global.BimShell.pintarProps(this.esquemaFerramenta()); } catch (e2) {}
       status(this.dica());
+      if (global.FerramaoGeral) global.FerramaoGeral.revisar();   /* FERRAMENTA NA MÃO: esquadro na cota angular, lápis na linha, carimbo no símbolo */
       return true;
     },
     desarmar: function () {
-      var f = this._f; this._f = null; this._limparPrevia(); this._marcarVistas(false);
+      var f = this._f; this._f = null; this._limparPrevia(); this._marcarVistas(false); if (global.FerramaoGeral) global.FerramaoGeral.revisar();
       try { if (f && global.BimRibbon) global.BimRibbon.setAtivo(f.cmd, false); if (global.BimShell && global.BimShell.repintarFita) global.BimShell.repintarFita(); } catch (e) {}
       try { if (global.BimShell) global.BimShell.pintarProps(null); } catch (e2) {}
     },

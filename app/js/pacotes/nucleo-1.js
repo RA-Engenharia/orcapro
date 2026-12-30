@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.669",
+versao: "1.2.670",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -98077,11 +98077,21 @@ if (simples) avisos.push("Cena grande: as peças saem em caixa simples (teto de 
 lod(true);
 return estado.resumo;
 }
+var PREF_BLOCOS = "orcapro:bim:alv:blocos", _quer = null;
+function blocosQuer() {
+if (_quer == null) { try { _quer = global.localStorage.getItem(PREF_BLOCOS); } catch (e) {} if (_quer !== "sempre" && _quer !== "nunca") _quer = "estilo"; }
+return _quer;
+}
+function blocosCabem() {
+var q = blocosQuer(), S = estado.api && estado.api.S; if (q !== "estilo") return q === "sempre";
+return !(S && S._estiloClaro && S._estiloClaro());
+}
+function redesenharCena() { var S = estado.api && estado.api.S; if (S) S._cenaMudouEm = global.performance ? global.performance.now() : 0; }
 var _v = null;
 function lod(forcar) {
 var api = estado.api; if (!api || !estado.grupos.length) return;
 var S = api.S, T = api.THREE, cam = S && S.camera; if (!cam) return;
-var desenho = !cam.isPerspectiveCamera || (S.planta && S.planta.on) || (S.corteL && S.corteL.on);
+var desenho = !cam.isPerspectiveCamera || (S.planta && S.planta.on) || (S.corteL && S.corteL.on) || !blocosCabem();
 var D = AS().TETO.distanciaDetalhe;
 _v = _v || new T.Vector3();
 estado.grupos.forEach(function (g) {
@@ -98157,6 +98167,12 @@ var r = desenhar(st);
 return { ligado: estado.ligado, resumo: r };
 },
 ligado: function () { return estado.ligado; },
+blocos: function (v) {
+if (v === "estilo" || v === "sempre" || v === "nunca") { _quer = v; try { global.localStorage.setItem(PREF_BLOCOS, v); } catch (e) {} lod(true); redesenharCena(); }
+return blocosQuer();
+},
+blocosNoEstilo: blocosCabem,
+aoEstilo: function () { lod(true); redesenharCena(); },
 redesenhar: function () { return desenhar(estado.ultimo); },
 resumo: function () { return estado.resumo; },
 _camera: function (pos, alvo, mundo) {
@@ -98203,7 +98219,7 @@ o.userData._matCheio = o.material; o.material = c;
 lod(true);
 },
 paraArquivo: function (fn) {
-if (!estado.grupos.length) return fn();
+if (!estado.grupos.length || blocosQuer() === "nunca") return fn();
 estado.grupos.forEach(function (g) {
 if (estado.modos && estado.modos[g.id] === "oculta") return;
 g.grupo.visible = true; mostrarOriginal(g.id, false, g.soNucleo);

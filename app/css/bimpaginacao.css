@@ -55,7 +55,7 @@
 
 /* ---------- a paginação na planta baixa ---------- */
 .bim-grade > .bim-tela.bim-tela-2d { --d2-pag-junta: #6b7682; --d2-pag-rev: #1a6cb5; --d2-pag-velha: #b42318; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-pag-junta: #9aa5b1; --d2-pag-rev: #4a9fe0; --d2-pag-velha: #ff8a7a; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-pag-junta: #9aa5b1; --d2-pag-rev: #4a9fe0; --d2-pag-velha: #ff8a7a; }
 .d2-pag-pc { stroke: var(--d2-pag-junta, #6b7682); stroke-linejoin: miter; }
 .d2-pag-rec { fill: none; stroke: none; }   /* sem cor no recorte: só a junta (pedido 20/12/2026) */
 .d2-pag-bol { fill: none; stroke: none; }

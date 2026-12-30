@@ -1,0 +1,60 @@
+/* =====================================================================
+ * bim-icones.css — as cores da família única de ícones do NativBIM (docs/ICONES-BIM.md §9)
+ *
+ * Os desenhos (js/icones27.js) só dizem a camada; o tom vem daqui. A regra das cores (identidade do NativBIM, 29/12/2026):
+ *   corpo: branco com volume azulado no escuro; branco com contorno azul-marinho no claro (branco sobre a fita branca sumiria);
+ *   destaque: UMA cor por disciplina, a mesma do ponto da aba (--nd-*). Quem diz a disciplina é o data-nb-disc da fita (js/bimshell.js);
+ *     nas abas comuns e no resto da casca o destaque é o azul-royal da marca;
+ *   verde = o que vai ser criado e o que o programa faz sozinho; amarelo = editar; vermelho = apagar, cancelar e conflito.
+ * O contorno é o próprio traço do corpo pintado POR BAIXO (paint-order): 2 de espessura, 1 px para fora, nítido em coordenada inteira.
+ * O :root tem os tons do claro: menu e aviso abertos fora do modelador também mostram ícone, e cor sem valor apagaria o desenho.
+ * Entra DEPOIS do css/bim-estudio.css: troca os tons de cor (--ix-*, --ic-acento) que ele ainda declara.
+ * ===================================================================== */
+/* as disciplinas. --nd-x: ponto, linha e selo (3:1 ou mais sobre a fita e sobre a fila de abas); --nd-x-f: o preenchimento, que tem contorno */
+html:root, html .bim-revit, html body.bim-app {
+  --nd-arq: #4e8c1a; --nd-est: #5f7288; --nd-met: #b25a2b; --nd-hid: #1474c4; --nd-ele: #b07600; --nd-cli: #0e7c74; --nd-mad: #8a5a2e; --nd-inf: #6b4fc4;
+  --nd-arq-f: #8fd14f; --nd-est-f: #9fb0c4; --nd-met-f: #e08a5b; --nd-hid-f: #3fa9f5; --nd-ele-f: #ffc93c; --nd-cli-f: #4fd1c5; --nd-mad-f: #c79a6b; --nd-inf-f: #b79cff;
+  --nd-edit: #9a6f00; --nd-edit-f: #ffd21a; --nb-ac: #1b5fc9; --nb-acf: #4c8df5; --nb-luz: #ffffff; --nb-som: #0a1d39;
+  --nb-a: #ffffff; --nb-b: #d3dfef; --nb-c: #5c779f; --nb-v: #3c5680; --nb-s: #0a1d39; --nb-S: #5c779f;
+  --nb-y: #b88200; --nb-Y: #8a6200; --nb-r: #c62828; --nb-g: #009c46;
+  --nb-ct: #0a1d39; --nb-cta: #0a1d39; --nb-halo: #ffffff; }
+html .bim-revit[data-rv-tema="escuro"], html body.bim-app[data-tema="escuro"], html[data-tema="escuro"] body.bim-app {
+  --nd-arq: #8fd14f; --nd-est: #9fb0c4; --nd-met: #e08a5b; --nd-hid: #3fa9f5; --nd-ele: #ffc93c; --nd-cli: #4fd1c5; --nd-mad: #c79a6b; --nd-inf: #b79cff;
+  --nd-edit: #ffd21a; --nb-ac: #4c8df5; --nb-som: #0a1730;
+  --nb-a: #ffffff; --nb-b: #cbd8ea; --nb-c: #7e97bc; --nb-v: #5f7ca6; --nb-s: #eaf0f8; --nb-S: #8fa6c8;
+  --nb-y: #ffd21a; --nb-Y: #d9ad00; --nb-r: #ff7a72; --nb-g: #2fd27a;
+  --nb-ct: transparent; --nb-cta: transparent; --nb-halo: #122440; }
+html .bim-revit .rv-fita[data-nb-disc="arq"] { --nb-ac: var(--nd-arq); --nb-acf: var(--nd-arq-f); }
+html .bim-revit .rv-fita[data-nb-disc="est"] { --nb-ac: var(--nd-est); --nb-acf: var(--nd-est-f); }
+html .bim-revit .rv-fita[data-nb-disc="met"] { --nb-ac: var(--nd-met); --nb-acf: var(--nd-met-f); }
+html .bim-revit .rv-fita[data-nb-disc="hid"] { --nb-ac: var(--nd-hid); --nb-acf: var(--nd-hid-f); }
+html .bim-revit .rv-fita[data-nb-disc="ele"] { --nb-ac: var(--nd-ele); --nb-acf: var(--nd-ele-f); }
+html .bim-revit .rv-fita[data-nb-disc="cli"] { --nb-ac: var(--nd-cli); --nb-acf: var(--nd-cli-f); }
+html .bim-revit .rv-fita[data-nb-disc="mad"] { --nb-ac: var(--nd-mad); --nb-acf: var(--nd-mad-f); }
+html .bim-revit .rv-fita[data-nb-disc="inf"] { --nb-ac: var(--nd-inf); --nb-acf: var(--nd-inf-f); }
+html .bim-revit .rv-fita[data-nb-disc="edit"] { --nb-ac: var(--nd-edit); --nb-acf: var(--nd-edit-f); }
+/* ⚠ os três tons do destaque são contas sobre --nb-ac/--nb-acf: têm de ser declarados TAMBÉM na fita. Só na raiz, a conta sai uma vez com o
+   azul comum e a fita da elétrica nunca fica amarela */
+html:root, html .bim-revit, html body.bim-app, html .bim-revit .rv-fita {
+  --nb-k: var(--nb-acf); --nb-j: color-mix(in srgb, var(--nb-acf) 45%, var(--nb-luz)); --nb-K: color-mix(in srgb, var(--nb-acf) 72%, var(--nb-som));
+  --nb-e: var(--nb-ac); --nb-E: color-mix(in srgb, var(--nb-ac) 82%, var(--nb-som)); }
+/* o respiro do selo segue o fundo do painel do comando */
+html .bim-revit .rv-fita :is([data-fx-ctx-painel], .bbo) { --nb-halo: var(--pd-faixa, #122440); }
+.nb-svg { shape-rendering: geometricPrecision; --nb-w: 2; }
+.nb-svg.nb-meio { --nb-w: 3; }
+.nb-svg .nb-f { stroke: var(--nb-ct); stroke-width: var(--nb-w); stroke-linejoin: round; paint-order: stroke; }
+.nb-svg .nb-a { fill: var(--nb-a); } .nb-svg .nb-b { fill: var(--nb-b); } .nb-svg .nb-c { fill: var(--nb-c); } .nb-svg .nb-v { fill: var(--nb-v); }
+.nb-svg .nb-j { fill: var(--nb-j); } .nb-svg .nb-k { fill: var(--nb-k); } .nb-svg .nb-k2 { fill: var(--nb-K); }
+.nb-svg .nb-s { fill: var(--nb-s); } .nb-svg .nb-s2 { fill: var(--nb-S); } .nb-svg .nb-e { fill: var(--nb-e); } .nb-svg .nb-e2 { fill: var(--nb-E); }
+.nb-svg .nb-y { fill: var(--nb-y); } .nb-svg .nb-y2 { fill: var(--nb-Y); } .nb-svg .nb-r { fill: var(--nb-r); } .nb-svg .nb-g { fill: var(--nb-g); }
+.nb-svg .nb-j, .nb-svg .nb-k, .nb-svg .nb-k2 { stroke: var(--nb-cta); }
+/* o respiro do selo: um fio da cor da fita entre ele e o corpo. No claro o corpo já tem contorno, e o selo com corpo (ah, kh) fica com o dele */
+.nb-svg .nb-t.nb-h { stroke: var(--nb-halo); stroke-width: calc(var(--nb-w) + 1); paint-order: stroke; }
+html .bim-revit[data-rv-tema="escuro"] .nb-svg .nb-f.nb-h, html body.bim-app[data-tema="escuro"] .nb-svg .nb-f.nb-h, html[data-tema="escuro"] body.bim-app .nb-svg .nb-f.nb-h { stroke: var(--nb-halo); stroke-width: calc(var(--nb-w) + 1); }
+.nb-svg .nb-ls { stroke: var(--nb-s); } .nb-svg .nb-ls2 { stroke: var(--nb-S); } .nb-svg .nb-le { stroke: var(--nb-e); } .nb-svg .nb-le2 { stroke: var(--nb-E); }
+.nb-svg .nb-ly { stroke: var(--nb-y); } .nb-svg .nb-lr { stroke: var(--nb-r); } .nb-svg .nb-lg { stroke: var(--nb-g); }
+/* o traço v2 que ainda aparecer no modelador fica nas mesmas duas tintas */
+html .bim-revit, html body.bim-app { --ic-tinta: #0a1d39; --ic-acento: #1b5fc9; }
+html .bim-revit[data-rv-tema="escuro"], html body.bim-app[data-tema="escuro"], html[data-tema="escuro"] body.bim-app { --ic-tinta: #eaf0f8; --ic-acento: #4c8df5; }
+/* desligado: o mesmo desenho, sem cor e apagado */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit button:disabled .ix-svg.nb-svg, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit [data-rv-embreve] .ix-svg.nb-svg, html body .fx-menu button[aria-disabled="true"] .nb-svg { filter: grayscale(1); opacity: .38; }

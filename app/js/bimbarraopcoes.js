@@ -329,7 +329,7 @@
   function A() { return global.BimArq || null; }
   function PM() { return global.BimPlantaModelar || null; }
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function ico(nome, tam) { try { return global.Icones && global.Icones.get ? (global.Icones.get(nome, tam || 16) || "") : ""; } catch (e) { return ""; } }
+  function ico(nome, tam) { var I = global.IconesBim || global.Icones, t = !tam || tam < 20 ? 16 : (tam > 28 ? 32 : 24); try { return I && I.get ? (I.get(nome, t) || "") : ""; } catch (e) { return ""; } }   /* só 16, 24 ou 32 (js/bimshell.js ico) */
   /* o desenho das formas, para quando o js/bimdesenho.js não manda ícone próprio */
   var GLIFO_FORMA = {
     linha: '<path d="M4 18 L20 6"/>',
@@ -361,9 +361,41 @@
     try { return !!(global.BimShell && global.BimShell.raiz && global.BimShell.raiz() && global.BimShell.raiz().querySelector(".rv-fita")); } catch (e) { return false; }
   };
   /* ferramenta que não é traço do 3D: { rotulo, campos:[{id,rotulo,opcoes,valor,dica}], mudar(id,valor) }; null tira */
-  BimBarraOpcoes.externa = function (x) { UIst.ext = x && x.campos ? x : null; if (this.ativa()) this.pintar(); return !!UIst.ext; };
+  BimBarraOpcoes.externa = function (x) {
+    var antes = UIst.ext; UIst.ext = x && x.campos ? x : null;
+    if (this.ativa()) { this.pintar(); if (!!antes !== !!UIst.ext || (antes && UIst.ext && antes.rotulo !== UIst.ext.rotulo)) this._avisarFita(); }   /* ⚠ só quando MUDA: quem chama isto a cada pintura não pode disparar outra pintura */
+    return !!UIst.ext;
+  };
+  /* a fita acompanha a ferramenta (aba amarela, rótulo, painéis). Num fio à parte: trocar de ferramenta desarma e arma no mesmo gesto, e pintar no meio faria a aba ir e voltar */
+  BimBarraOpcoes._avisarFita = function () {
+    var F = global.BimFita, self = this; if (!F || !F.armou) return;
+    F.armou(UIst.sub || (UIst.ext ? "externa" : null), UIst.sub ? this._nome(UIst.sub) : UIst.ext ? UIst.ext.rotulo : "");
+    if (UIst.agFita) return; UIst.agFita = true;
+    var vai = function () { UIst.agFita = false; try { if (self.ativa() && global.BimShell && global.BimShell.raiz && global.BimShell.raiz()) global.BimShell.pintarFita(); } catch (e) {} };
+    if (global.Promise) global.Promise.resolve().then(vai); else setTimeout(vai, 0);
+  };
   /* onde a barra das ferramentas de transformar (js/bimprecisaoui.js) entra */
   BimBarraOpcoes.slot = function () { var e = this._garantir(); return e ? e.querySelector('[data-bbo="slot"]') : null; };
+  function tecla(k) {
+    var S = global.BimShell, ev;
+    try { ev = new global.KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true }); } catch (e) { return; }
+    if (S) S._semRepetir = true;   /* ⚠ o Enter sem contorno para fechar repetiria o último comando da fita (js/bimshell.js _onKey) */
+    try { document.body.dispatchEvent(ev); } finally { if (S) S._semRepetir = false; }
+  }
+  /* sai da ferramenta: o 1º Esc larga o traço, o seguinte desarma (três bastam em qualquer ferramenta) */
+  BimBarraOpcoes.cancelar = function () { for (var i = 0; i < 3 && UIst.sub; i++) tecla("Escape"); return !UIst.sub; };
+  /* fecha o contorno e sai da ferramenta; contorno que ainda não fecha (falta ponto) continua aberto, com a mensagem de sempre */
+  BimBarraOpcoes.concluir = function () {
+    var self = this; tecla("Enter");
+    setTimeout(function () {
+      var P = PM(), t = null, resta = false;
+      try { t = P && P.api && P.api() ? P.api().traco() : null; } catch (e) { t = null; }
+      if (t && (t.p1 || (t.pts && t.pts.length))) resta = true;
+      if (P && P.formaPendente && P.formaPendente()) resta = true;
+      if (!resta) self.cancelar();
+    }, 0);
+    return true;
+  };
   BimBarraOpcoes.elemento = function () { return UIst.el; };
   BimBarraOpcoes.ferramenta = function () { return UIst.sub; };
 
@@ -379,12 +411,37 @@
       el.innerHTML = '<div class="bbo-corpo" data-bbo="corpo"></div><span class="bbo-slot" data-bbo="slot"></span>';
       UIst.el = el; this._ligar(el);
     }
-    if (el.previousElementSibling !== fita) {
-      fita.parentNode.insertBefore(el, fita.nextSibling);
-      /* o palco perdeu a altura da barra: o canvas do 3D se mede de novo (senão o clique cai fora) */
+    var dentro = this._naFita(raiz);
+    if (dentro ? el.parentNode !== fita : el.previousElementSibling !== fita) {
+      if (dentro) fita.appendChild(el); else fita.parentNode.insertBefore(el, fita.nextSibling);
+      el.setAttribute("data-bbo-lugar", dentro ? "fita" : "barra");
+      /* o palco ganhou ou perdeu a altura da barra: o canvas do 3D se mede de novo (senão o clique cai fora) */
       try { requestAnimationFrame(function () { try { var b = B(); if (b && b.redimensionar) b.redimensionar(); if (b && b.vistasRedimensionar) b.vistasRedimensionar(); } catch (e2) {} }); } catch (e3) {}
     }
+    this._vigiarLargura(el);
     return el;
+  };
+  /* ONDE ELA MORA (29/12/2026, pedido 263): dentro da fita, como painéis da aba amarela "Modificar | Colocar Parede" (Tipo e nível, Desenhar, Opções).
+     Tela estreita (a fita é gaveta), fita recolhida e modo modelagem não têm faixa à vista: ali ela segue sendo a barra logo abaixo. */
+  BimBarraOpcoes._naFita = function (raiz) {
+    var larg = global.innerWidth || 1280;
+    return larg > 900 && raiz.getAttribute("data-rv-fita-rec") !== "1" && raiz.getAttribute("data-rv-foco") !== "1";
+  };
+  BimBarraOpcoes.lugar = function () { return UIst.el && this.ativa() ? !!this._garantir() : false; };
+  /* a barra mudou de largura (outra ferramenta, a gaveta de Mover/Copiar): a faixa refaz a conta do que cabe */
+  BimBarraOpcoes._vigiarLargura = function (el) {
+    if (UIst.roEl === el || !global.ResizeObserver) return;
+    UIst.roEl = el;
+    try {
+      if (UIst.ro) UIst.ro.disconnect();
+      UIst.ro = new global.ResizeObserver(function () {
+        var e = UIst.el, S = global.BimShell; if (!e || !S || !S._ajustarFita) return;
+        var w = e.getAttribute("data-bbo-lugar") === "fita" ? e.offsetWidth : 0;
+        if (w === UIst.larg) return; UIst.larg = w;
+        (global.requestAnimationFrame || setTimeout)(function () { try { S._ajustarFita(); } catch (e2) {} });
+      });
+      UIst.ro.observe(el);
+    } catch (e3) { UIst.ro = null; }
   };
   /* a casca acabou de montar (gancho no js/gestao.js): a barra nasce já, com a ferramenta que estiver armada */
   BimBarraOpcoes.montar = function () {
@@ -404,7 +461,14 @@
     lista.forEach(function (o) { if (!o.grupo) { soltos.push(o); return; } if (!por[o.grupo]) { por[o.grupo] = []; ordem.push(o.grupo); } por[o.grupo].push(o); });
     return soltos.map(op).join("") + ordem.map(function (g) { return '<optgroup label="' + esc(g) + '">' + por[g].map(op).join("") + "</optgroup>"; }).join("");
   }
-  function grupo(rot, html, cls) { return '<span class="bbo-grupo' + (cls ? " " + cls : "") + '"' + (rot ? ' data-bbo-grupo="' + esc(rot) + '"' : "") + ">" + (rot ? '<span class="bbo-rot">' + esc(rot) + "</span>" : "") + html + "</span>"; }
+  /* `rot` é o nome do painel na fita (css: ::after); a barra solta (tela estreita) mostra o .bbo-rot, menos onde `mudo` */
+  function grupo(rot, html, cls, mudo) { return '<span class="bbo-grupo' + (cls ? " " + cls : "") + '"' + (rot ? ' data-bbo-grupo="' + esc(rot) + '"' : "") + ">" + (rot && !mudo ? '<span class="bbo-rot">' + esc(rot) + "</span>" : "") + html + "</span>"; }
+  var X_MODO = '<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M9 9 L23 23 M23 9 L9 23" fill="none" stroke="#e5484d" stroke-width="5" stroke-linecap="square"/></svg>';
+  var OK_MODO = '<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M7 17 L13.5 23.5 L25.5 9.5" fill="none" stroke="#2f9e44" stroke-width="5" stroke-linecap="square"/></svg>';
+  /* o contorno se conclui no visto e se abandona no xis, os mesmos do Enter e do Esc (que continuam valendo) */
+  function painelModo() {
+    return grupo("Modo", '<button type="button" class="bbo-modo-b" data-bbo="cancelar" title="Cancelar o contorno (Esc)" aria-label="Cancelar o contorno">' + X_MODO + '</button><button type="button" class="bbo-modo-b" data-bbo="concluir" title="Concluir o contorno (Enter)" aria-label="Concluir o contorno">' + OK_MODO + "</button>", "bbo-modo", true);
+  }
   function liga(id, rot, on, dica, icone) {
     return '<button type="button" class="bbo-liga" data-bbo="' + id + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + esc(dica) + '">' + (icone ? ico(icone, 15) : "") + "<span>" + esc(rot) + "</span></button>";
   }
@@ -493,13 +557,16 @@
     var el = this._garantir(); if (!el) return false;
     var sub = UIst.sub, corpo = el.querySelector('[data-bbo="corpo"]'), slot = el.querySelector('[data-bbo="slot"]');
     el.setAttribute("data-bbo-sub", sub || "");
+    if (!sub && !UIst.ext) el.setAttribute("data-bbo-vazio", "1"); else el.removeAttribute("data-bbo-vazio");
     if (!sub && UIst.ext) {   /* ferramenta de outra tela (o Detalhe na planta 2D): os campos dela na mesma barra */
       var x = UIst.ext;
-      corpo.innerHTML = '<span class="bbo-nome">' + esc(x.rotulo) + "</span>" + x.campos.map(function (c2) { return campoSel("ext:" + c2.id, c2.rotulo, c2.opcoes, c2.valor, c2.dica); }).join("");
+      corpo.innerHTML = '<span class="bbo-nome">' + esc(x.rotulo) + "</span>" + grupo("Opções", x.campos.map(function (c2) { return campoSel("ext:" + c2.id, c2.rotulo, c2.opcoes, c2.valor, c2.dica); }).join(""), "bbo-cmd", true);
       this._fecharMenu(); return true;
     }
     if (!sub) { corpo.innerHTML = '<span class="bbo-nome bbo-vazio">Modificar</span>'; this._fecharMenu(); return true; }
     var c = this.cfg(sub), h = '<span class="bbo-nome">' + esc(this._nome(sub)) + "</span>";
+    var F = global.BimFita;
+    if (F && F.CONTORNO && F.CONTORNO[sub]) h += painelModo();
     var b2 = this._camposB2(sub, c);
     var esp = "";
     if (sub === "parede") {
@@ -546,6 +613,7 @@
         if (ISi && ISi.SISTEMAS[ic.sistema] && ISi.SISTEMAS[ic.sistema].gravidade) esp += campoNum("inst:incl", "Inclinação", fmt(ic.inclinacao), "%", "Inclinação do esgoto/pluvial (padrão: a mínima do DN pela norma)", "3.4em");
       }
     }
+    if (global.BimSubFerr) esp += global.BimSubFerr.campos(sub, campoNum, campoSel);
     if (sub === "anotar") esp += '<label class="bbo-campo">Texto <input data-bbo="texto" maxlength="200" style="width:14em" value="' + esc((this._texto || "")) + '"></label>';
     if (VOL[sub]) {
       var vp = null; try { vp = B() && B().volumeParametros ? B().volumeParametros({}) : null; } catch (eV) { vp = null; }
@@ -577,7 +645,8 @@
        moram na barra de baixo (js/bimbarrasnaps.js), uma vez só, valendo para toda ferramenta de
        criar. Aqui ficam só os campos DO comando (tipo, nível, encadear, deslocamento, formas…). */
     void c;
-    if (b2 || esp) h += grupo("", b2 + esp, "bbo-cmd");
+    if (b2) h += grupo("Tipo e nível", b2, "bbo-cmd", true);
+    if (esp) h += grupo("Opções", esp, "bbo-cmd", true);
 
     corpo.innerHTML = h;
     void slot;
@@ -603,6 +672,7 @@
     el.addEventListener("click", function (e) {
       var b = e.target.closest ? e.target.closest("[data-bbo]") : null; if (!b || !el.contains(b)) return;
       var k = b.getAttribute("data-bbo"), sub = UIst.sub; if (!sub) return;
+      if (k === "cancelar" || k === "concluir") { self[k](); return; }
       if (k === "forma") { self.mudar(sub, "forma", b.getAttribute("data-forma")); self._aplicar(sub, "forma"); self.pintar(); return; }
       if (k === "p3") { if (global.BimP3UI && global.BimP3UI.barraClique) global.BimP3UI.barraClique(b.getAttribute("data-p3")); self.pintar(); self._repintarProps(sub); return; }
       if (k === "orto" || k === "snap" || k === "grade" || k === "encadear" || k === "virar" || k === "mao" || k === "unir" || k === "marcar") {
@@ -665,6 +735,7 @@
       this.pintar(); return;
     }
     function b2(pid, v) { if (!U || !U.mudarFerramenta) return; U.mudarFerramenta(sub, pid, v); try { if (U._sub === sub && U._repintar) U._repintar(); } catch (e) {} }
+    if (k.indexOf("ex:") === 0) { if (global.BimSubFerr) global.BimSubFerr.mudar(sub, k.slice(3), valor); this.pintar(); return; }
     if (k.indexOf("p3:") === 0) { if (global.BimP3UI && global.BimP3UI.barraCampo) global.BimP3UI.barraCampo(k.slice(3), valor); this.pintar(); this._repintarProps(sub); return; }
     if (k === "tipoParede") { b2("b2f:tipoParede", valor); this.pintar(); return; }
     if (k === "tipoLaje") { b2("b2f:tipoLaje", valor); return; }
@@ -738,6 +809,7 @@
     }
     try { if (global.BimFavoritosUI && global.BimFavoritosUI.aoArmar) global.BimFavoritosUI.aoArmar(sub || null); } catch (eFv) {}
     this.pintar();
+    if (mudou) this._avisarFita();
   };
 
   global.BimBarraOpcoes = BimBarraOpcoes;

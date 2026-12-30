@@ -35,7 +35,7 @@
   function Pr() { return global.BimPrecisao || null; }
   function previa() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function ico(nome, tam) { try { return global.Icones && global.Icones.get ? (global.Icones.get(nome, tam || 14) || "") : ""; } catch (e) { return ""; } }
+  function ico(nome, tam) { try { if (global.IconesBim) return global.IconesBim.get(nome, tam && tam > 19 ? tam : 16); return global.Icones && global.Icones.get ? (global.Icones.get(nome, tam && tam > 19 ? tam : 16) || "") : ""; } catch (e) { return ""; } }
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   function fmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
   function num(v) { var n = Number(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) ? n : NaN; }

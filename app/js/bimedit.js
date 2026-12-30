@@ -893,6 +893,7 @@
          somada por família + tipo — é o que vira linha de orçamento */
       ((estado && estado.familias) || []).forEach(function (f) {
         var av = typeof avaliarFam === "function" ? avaliarFam(f.famId, f.tipoId, f.inst) : null;
+        if (av && av.semQuantitativo) return;   /* o vão sem esquadria não é peça: o efeito dele é a área descontada da parede */
         var k = f.famId + "|" + (av && av.tipo ? av.tipo.id : f.tipoId);
         var g = out.familias[k] || (out.familias[k] = { famId: f.famId, tipoId: av && av.tipo ? av.tipo.id : f.tipoId, tipoNome: av && av.tipo ? av.tipo.nome : "",
           descricao: av && av.quantitativo ? av.quantitativo.descricao : f.famId, unidade: av && av.quantitativo ? av.quantitativo.unidade : "un",

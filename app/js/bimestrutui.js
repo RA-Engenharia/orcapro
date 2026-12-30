@@ -95,7 +95,7 @@
         pt.push(ro("b2f:tr:nota", "Apoio", "o banzo inferior nasce no topo da parede (plano de trabalho + altura do editor)"));
         secs.push({ nome: "Treliça de madeira", params: pt });
       }
-      return { titulo: "Ferramenta: " + (sub === "rampa" ? "Rampa" : "Treliça"), icone: "quadrado", semEditarTipo: true, secoes: secs,
+      return { titulo: "Ferramenta: " + (sub === "rampa" ? "Rampa" : "Treliça"), icone: sub === "rampa" ? "rampa" : "trelica", semEditarTipo: true, secoes: secs,
                onMudar: function (pid, valor) { return self.mudar(sub, pid, valor); } };
     },
     mudar: function (sub, pid, valor) {

@@ -1,7 +1,7 @@
 /* =====================================================================
  * hidcadtuboui.js — "TUBOS PELAS LINHAS DO DWG" na tela (fiação do js/hidcadtubo.js; 01/12/2026, noite do fluxo à mão, frente F6).
  *
- * Onde o usuário acha: aba Hidrossanitário › painel Hidrossanitário › "Tubos pelas linhas do DWG".
+ * Onde o usuário acha: aba Hidrossanitário › painel Importar › "Tubos pelas linhas do DWG".
  * Fluxo: diálogo (sistema, DN, material, altura — água: altura do tubo; esgoto: cota do início + declividade + saída —, e as camadas do desenho
  * vinculado) → "Ver prévia" abre a MESMA prévia do Traçar automático (tubos translúcidos, o cartão com os avisos e o que não virou tubo; Enter cria num
  * lote só, Esc cancela, UM Ctrl+Z desfaz). Em vez de camadas, "Escolher clicando" deixa clicar linhas ou polilinhas na planta (cada clique escolhe a

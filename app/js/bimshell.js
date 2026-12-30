@@ -34,7 +34,9 @@
     });
   }
   /* `id` = o comando: o mesmo ícone serve a comandos de assunto diferente, e o desenho colorido (js/iconesbim.js) é do comando */
+  /* ⚠ ícone só em 16, 24 ou 32 px (pedido 263): fora disso o traço cai em meio pixel e borra. O tamanho pedido vai para o mais perto. */
   function ico(nome, tam, id) {
+    tam = tam && tam < 20 ? 16 : (tam > 28 ? 32 : 24);
     if (typeof IconesBim !== "undefined" && IconesBim.get) { var sb = IconesBim.get(nome, tam || 24, id); if (sb) return sb; }
     if (typeof Icones !== "undefined" && Icones.get) {
       var s = Icones.get(nome, tam || 24);
@@ -43,6 +45,27 @@
     /* sem ícone registrado: um quadrado discreto, nunca um buraco */
     var t = tam || 24;
     return '<svg viewBox="0 0 16 16" width="' + t + '" height="' + t + '" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-width="1" d="M2.5 2.5h11v11h-11z"/></svg>';
+  }
+  /* A PEÇA DE VERDADE NO BOTÃO GRANDE (pedido 266, 30/12/2026): o comando que CRIA um objeto mostra o objeto (js/iconesreais.js: bloco furado,
+     joelho, extintor); ação, 16 e 24 px continuam no desenho da família, porque ali a foto vira borrão.
+     ⚠ `usadas` = as imagens que já saíram neste painel: "Escada" e "Escada (concreto)" lado a lado com a MESMA foto não se distinguem — a segunda fica no desenho.
+     ⚠ data-ic e ix27 vão na <img> porque o _encolherPainel lê os dois para trocar o grande pelo miúdo.
+     A imagem que não chega (sem sinal, pacote antigo) marca a chave como faltando e a fita se pinta UMA vez de novo, já com o desenho. */
+  var _realFalta = {}, _realVolta = null;
+  function icoReal(nome, id, usadas) {
+    var IR = global.IconesReais, k = IR && IR.doComando ? IR.doComando(nome, id) : "";
+    if (!k || _realFalta[k] || (usadas && usadas[k])) return null;
+    if (usadas) usadas[k] = 1;
+    var im = el("img", "rv-real ix27");
+    im.setAttribute("data-ic", nome); im.setAttribute("data-real", k); im.setAttribute("width", "32"); im.setAttribute("height", "32");
+    im.alt = ""; im.draggable = false; im.decoding = "sync";
+    im.onerror = function () {
+      _realFalta[k] = 1;
+      if (_realVolta) return;
+      _realVolta = setTimeout(function () { _realVolta = null; Shell._fitaSig = null; try { Shell.pintarFita(); } catch (e) {} }, 60);
+    };
+    im.src = IR.url(k);
+    return im;
   }
   function R() { return global.BimRibbon || null; }
   function D() { return global.BimDisciplinas || null; }
@@ -83,12 +106,14 @@
       var self = this;
 
       var raiz = el("div", "bim-revit");
+      raiz.id = "bimpd";   /* ⚠ o css/bim-padrao.css se prende a este id: a camada do padrão vence as anteriores sem precisar de !important */
       raiz.setAttribute("data-rv-tema", opts.tema === "escuro" ? "escuro" : "claro");
+      raiz.setAttribute("data-rv-desenho", this.temaDesenho());
       this._raiz = raiz;
 
       raiz.appendChild(this._titulo(opts));
       raiz.appendChild(this._abas());
-      raiz.appendChild(el("div", "rv-fita"));
+      raiz.appendChild(el("div", "rv-fita"));   /* a barra de opções da ferramenta (js/bimbarraopcoes.js) mora DENTRO dela: a pintura preserva esse nó */
 
       var corpo = el("div", "rv-corpo");
       /* PAINÉIS ENCAIXÁVEIS (25/10/2026, js/bimdoca.js + js/bimdocaui.js): o corpo tem quatro ZONAS
@@ -218,7 +243,7 @@
         if (ev.key === "Escape" && !self._focoTravado && self.focoAtivo()) { self.alternarFoco(false); ev.preventDefault(); ev.stopPropagation(); return; }
         if (ev.key === "Escape") { var n = CMD() && CMD().cancelar(); if (n) { self.pintarFita(); ev.preventDefault(); } }
         /* janela de pergunta aberta: o Enter é do botão com foco (26/12/2026: ele repetia o último comando e o "Excluir" não confirmava) */
-        else if (ev.key === "Enter" && !(alvo.closest && alvo.closest(".modal-bg")) && !document.getElementById("modal-bg")) { var c = CMD(); if (c && c.ultimo()) { c.repetir(); self.pintarFita(); ev.preventDefault(); } }
+        else if (ev.key === "Enter" && !self._semRepetir && !(alvo.closest && alvo.closest(".modal-bg")) && !document.getElementById("modal-bg")) { var c = CMD(); if (c && c.ultimo()) { c.repetir(); self.pintarFita(); ev.preventDefault(); } }
         else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "z" || ev.key === "Z") && !ev.shiftKey) { self.executar("desfazer"); ev.preventDefault(); }
         else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "y" || ev.key === "Y" || ((ev.key === "z" || ev.key === "Z") && ev.shiftKey))) { self.executar("refazer"); ev.preventDefault(); }
         /* G = grade do chão (fita Vista › Exibir › Grade), sem Ctrl/Alt: o Ctrl+G do navegador fica livre */
@@ -434,7 +459,7 @@
           b.title = a.dica || a.rotulo || "";
           b.setAttribute("aria-label", a.rotulo || a.dica || "");
           /* no botão de fundo cheio o ícone é o de uma cor só (a do texto): o colorido some sobre o azul */
-          b.innerHTML = (a.primario && typeof Icones !== "undefined" ? Icones.get(a.ico || "quadrado", 14) : ico(a.ico || "quadrado", 14)) + '<span class="rv-tacao-rot">' + esc(a.rotulo || "") + "</span>";
+          b.innerHTML = (a.primario && typeof Icones !== "undefined" ? Icones.get(a.ico || "quadrado", 16) : ico(a.ico || "quadrado", 14)) + '<span class="rv-tacao-rot">' + esc(a.rotulo || "") + "</span>";
           ac.appendChild(b);
         });
         dir.appendChild(ac);
@@ -463,8 +488,6 @@
       var d = el("div", "rv-abas");
       d.setAttribute("role", "tablist");
       if (!r) return d;
-      /* o SELETOR DE DISCIPLINA vem antes do Arquivo (js/bimdisciplinas.js) */
-      if (D()) d.appendChild(this._seletorDisc());
       /* ⚠ as abas rolam NUMA lista própria; os botões rápidos e o da fita ficam FIXOS à direita.
          Antes tudo rolava junto e, em 1366 px, "Arquivo da obra / Órbita / Voo / Enquadrar / Ultra"
          ficavam fora da tela (achado da crítica de 25/10/2026) */
@@ -472,6 +495,8 @@
       this._listaAbas(r).forEach(function (a) { lista.appendChild(self._botaoAba(a)); });
       d.appendChild(lista);
       this._assinAbas = this._assinaturaAbas(this._listaAbas(r));
+      /* o SELETOR DE DISCIPLINA (js/bimdisciplinas.js) fica à DIREITA das abas (29/12/2026, pedido 263): a fileira começa na aba Arquivo, no canto, onde a mão já procura */
+      if (D()) d.appendChild(this._seletorDisc());
       /* a FITA recolhe: só as abas; clicar numa aba abre por cima do 3D (Ctrl+F1 também) */
       var pin = el("button", "rv-fita-pin");
       pin.type = "button"; pin.setAttribute("aria-label", "Recolher a fita"); pin.setAttribute("aria-pressed", "false");
@@ -532,9 +557,20 @@
       sinc();
       return wrap;
     },
-    _ABA_CURTA: { "Metálica & Mecânica": "Metálica", "Carpintaria & Marcenaria": "Marcenaria", "Modelar volume": "Volume", "Massa e terreno": "Terreno" },
+    _ABA_CURTA: { "Metálica & Mecânica": "Metálica", "Carpintaria & Marcenaria": "Marcenaria", "Modelar volume": "Volume", "Massa e terreno": "Terreno", "Instalações hidrossanitárias": "Hidrossanitário" },
     _listaAbas: function (r) { return r.abasVisiveis ? r.abasVisiveis() : r.abas(); },
     _assinaturaAbas: function (lista) { return lista.map(function (a) { return a.id + "=" + a.rotulo; }).join("|"); },
+    _pontoAba: function (id) { var dd = D(); return dd && dd.pontoAba ? dd.pontoAba(id) : ""; },
+    /* a disciplina de uma vista aberta (o mesmo ponto do Navegador, pela disciplina GRAVADA: a efetiva vira Coordenação quando a fita está
+       em Completo e o ponto sumia da ficha com a planta aberta); o {3D}, a folha e a tabela servem a todas e não têm */
+    _pontoDoc: function (id) {
+      try {
+        var dd = D(), M = global.BimModeloVista, V = global.BimVistasDisc, est = M && M.estado ? M.estado() : null; id = String(id || "");
+        if (!dd || !dd.pontoVista || !est || !/^(d2|pl)/.test(id)) return "";
+        var v = est.vistas[id];
+        return dd.pontoVista(v ? { kit: V ? V.kitDaVista(id, v) : "", tipo: v.tipo, disciplina: v.disciplina } : { disciplina: "arquitetura" });
+      } catch (e) { return ""; }
+    },
     _botaoAba: function (a) {
       var self = this, r = R();
       /* 18 abas numa linha só a 1366 px: os nomes compridos viram curtos NA ABA (a dica e o leitor de tela têm o nome inteiro) */
@@ -544,8 +580,10 @@
       b.type = "button";
       b.setAttribute("role", "tab");
       b.setAttribute("data-rv-aba", a.id);
+      var pt = this._pontoAba(a.id); if (pt) b.setAttribute("data-nb-disc", pt);   /* o ponto de cor da disciplina na aba */
       b.setAttribute("aria-selected", a.id === r.abaAtiva() ? "true" : "false");
       b.onclick = function () {
+        try { if (global.BimFita && global.BimFita.abaManual) global.BimFita.abaManual(); } catch (eAm) {}   /* trocou à mão: ao largar a ferramenta a fita não volta sozinha */
         r.irPara(a.id);
         try { if (global.BimInstUI && global.BimInstUI.aoTrocarAba) global.BimInstUI.aoTrocarAba(a.id); } catch (eVI) {}   /* VISTA INSTALAÇÕES liga/desliga com a aba */
         self._raiz.querySelectorAll("[data-rv-aba]").forEach(function (x) {
@@ -624,7 +662,7 @@
       raiz.appendChild(m);
       if (sel) {
         var rr = raiz.getBoundingClientRect(), rs = sel.getBoundingClientRect();
-        m.style.left = Math.max(4, rs.left - rr.left) + "px";
+        m.style.left = Math.max(4, Math.min(rs.left - rr.left, rr.width - m.offsetWidth - 6)) + "px";   /* o seletor mora à direita: o menu não passa da borda da tela */
         m.style.top = (rs.bottom - rr.top + 2) + "px";
         sel.setAttribute("aria-expanded", "true");
       }
@@ -784,8 +822,12 @@
       if (!fita) return;
       /* ORGANIZAÇÃO (js/bimfita.js): a aba Modificar acompanha a seleção e a barra de acesso rápido repinta */
       try { if (global.BimFita && global.BimFita.antesDePintar) global.BimFita.antesDePintar(); } catch (eFx) {}
+      try { if (global.BimBarraOpcoes && global.BimBarraOpcoes.lugar) global.BimBarraOpcoes.lugar(); } catch (eBo) {}
       this._sincAbas();
-      if (global.BimGrafico) global.BimGrafico.marcarAba(this._raiz, r.abaAtiva());   /* PADRÃO GRÁFICO: fora das abas de instalação, o tubo e o eletroduto ficam de fundo na planta */
+      /* o destaque dos ícones: a cor da disciplina da aba; na Modificar, o amarelo de editar (css/bim-icones.css) */
+      var ptF = r.abaAtiva() === "modificar" ? "edit" : this._pontoAba(r.abaAtiva());
+      if ((fita.getAttribute("data-nb-disc") || "") !== ptF) { if (ptF) fita.setAttribute("data-nb-disc", ptF); else fita.removeAttribute("data-nb-disc"); }
+      if (global.BimGrafico) global.BimGrafico.marcarAba(this._raiz, global.BimFita && global.BimFita.abaBase ? global.BimFita.abaBase() : r.abaAtiva());   /* PADRÃO GRÁFICO: fora das abas de instalação, o tubo e o eletroduto ficam de fundo na planta */
       this._pintarRapidos();
       /* a caixa de ferramentas lê o MESMO estado da fita (ativo, disponível, disciplina): acende e apaga junto */
       try { if (global.BimCaixaUI) global.BimCaixaUI.sincronizar(); } catch (eCx) {}
@@ -793,7 +835,7 @@
       try { if (global.BIM && global.BIM.linhasContorno && r.comando("contorno-linhas")) { var cOn = !!global.BIM.linhasContorno(); if (r.ativo("contorno-linhas") !== cOn) r.setAtivo("contorno-linhas", cOn); } } catch (eCt) {}
       var v = r.render();
       if (!v) {
-        fita.innerHTML = ""; fita.__rvSig = null; this._fitaSig = null;
+        this._limparFita(fita); fita.__rvSig = null; this._fitaSig = null;
         if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc0) {} }
         return;
       }
@@ -808,6 +850,7 @@
           v2.paineis = v.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (x, y) { return ((PRIM[x.p.nome] || 99) - (PRIM[y.p.nome] || 99)) || (x.i - y.i); }).map(function (o) { return o.p; }); v = v2;
         }
       } catch (eFo) {}
+      v = this._comSelecionar(v, r.abaAtiva());
       /* FLUIDEZ (04/12/2026): a faixa só se refaz quando o que ela MOSTRA mudou. A troca de vista pintava a faixa inteira 3×
          (o _bimVxLayout, as cores por categoria e o fim do _bimVxAtivar), cada vez com todos os botões e ícones e o "Mais painéis"
          medido de novo: 40–150 ms por troca (e2e-bim-troca-vista, perfil). A assinatura leva TUDO o que entra nos botões: o modelo
@@ -816,7 +859,7 @@
          (fita.__rvSig): a casca remontada nasce sem a marca e se pinta. Sem assinatura (erro) pinta como sempre. */
       var sig = null;
       try { sig = this._fitaAssinatura(v); } catch (eSg) { sig = null; }
-      if (sig && sig === this._fitaSig && fita.__rvSig === sig && fita.firstChild) {
+      if (sig && sig === this._fitaSig && fita.__rvSig === sig && fita.querySelector(".rv-painel")) {
         this._fitaPulos = (this._fitaPulos || 0) + 1;
         /* ⚠ o "Mais painéis" depende do que a assinatura não vê: a faixa à vista, a largura e a escala da interface (revisão
            04/12: a fita recolhida que abre por cima ao clicar na aba ativa, e o "Tamanho da interface", pintam com a MESMA
@@ -824,7 +867,7 @@
         try { if (fita.clientWidth !== this._fitaLarg || (fita.offsetParent !== null) !== this._fitaVis || this._zoomDe(fita) !== this._fitaZoom) this._ajustarFita(); } catch (eAj) {}
         return;
       }
-      fita.innerHTML = "";
+      this._limparFita(fita);
       fita.__rvSig = null;
       /* ⚠ trocar de aba volta a rolagem da faixa ao início (03/11/2026): a Vista tem ~4.400 px e a rolagem da aba anterior escondia o primeiro painel */
       if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc) {} }
@@ -834,10 +877,15 @@
         var pn = el("div", "rv-painel");
         var corpo = el("div", "rv-painel-corpo");
         var col = null;
-        var grandes = self._tamanhos(p.comandos);
+        var grandes = self._tamanhos(p.comandos), tam = null, colT = "", fotos = {};
+        /* 29/12/2026 (pedido 263): quatro tamanhos — g (ícone 32 e nome embaixo), m (só o ícone, 24, em 2 fileiras), p (ícone 16 e nome ao lado,
+           3 fileiras) e i (só o ícone, 16, 3 fileiras). Quem decide é o js/bimfita.js; sem ele vale a regra de sempre. */
+        try { tam = global.BimFita && global.BimFita.tamanhos ? global.BimFita.tamanhos(r.abaAtiva(), p) : null; } catch (eTm) { tam = null; }
+        if (tam && tam.some(function (t) { return t === "m" || t === "i"; })) pn.setAttribute("data-rv-grade", "1");
+        if (global.BimFita && p.nome === global.BimFita.FIXO) pn.setAttribute("data-rv-fixo", "1");
         p.comandos.forEach(function (c, ci) {
-          var gr = grandes[ci];
-          var b = el("button", "rv-cmd" + (gr ? "" : " rv-cmd-sm"));
+          var tm = tam ? tam[ci] : (grandes[ci] ? "g" : "p"), gr = tm === "g";
+          var b = el("button", "rv-cmd" + (gr ? "" : tm === "m" ? " rv-cmd-m" : " rv-cmd-sm" + (tm === "i" ? " rv-cmd-i" : "")));
           b.type = "button";
           b.setAttribute("data-rv-cmd", c.id);
           /* "em breve" NÃO fica disabled: o botão continua clicável e o clique
@@ -857,7 +905,9 @@
           if (c.tipo === "alterna") b.setAttribute("aria-pressed", c.ativo ? "true" : "false");
 
           var i = el("span", "rv-cmd-ico");
-          i.innerHTML = ico((global.Icones && global.Icones.deComando) ? global.Icones.deComando(c.id, c.icone) : c.icone, gr ? 32 : 16, c.id);
+          var nmIc = (global.Icones && global.Icones.deComando) ? global.Icones.deComando(c.id, c.icone) : c.icone, foto = gr ? icoReal(nmIc, c.id, fotos) : null;
+          if (foto) { i.className += " rv-ico-real"; i.appendChild(foto); }
+          else i.innerHTML = ico(nmIc, gr ? 32 : tm === "m" ? 24 : 16, c.id);
           b.appendChild(i);
 
           var rot = el("span", "rv-cmd-rot");
@@ -878,8 +928,8 @@
                duas linhas vazias embaixo, e o "Eixo" parecia solto no meio. Agora o pequeno seguinte completa a pilha aberta. */
             corpo.appendChild(b);
           } else {
-            /* pequenos empilham de três em três */
-            if (!col || col.childNodes.length >= 3) { col = el("div", "rv-col"); corpo.appendChild(col); }
+            /* pequenos empilham de três em três; os médios, de dois em dois */
+            if (!col || colT !== tm || col.childNodes.length >= (tm === "m" ? 2 : 3)) { col = el("div", "rv-col" + (tm === "m" ? " rv-col-m" : "")); corpo.appendChild(col); colT = tm; }
             col.appendChild(b);
           }
         });
@@ -891,6 +941,19 @@
       fita.__rvSig = sig; this._fitaSig = sig;
       this._ajustarFita();
     },
+    /* esvazia a faixa sem levar junto a barra de opções da ferramenta (js/bimbarraopcoes.js), que mora dentro dela com campo em uso e foco */
+    _limparFita: function (fita) {
+      [].slice.call(fita.childNodes).forEach(function (n) { if (!(n.classList && n.classList.contains("bbo"))) fita.removeChild(n); });
+    },
+    /* TODA aba começa pelo painel Selecionar com o Modificar grande, aceso enquanto nenhuma ferramenta está armada (js/bimfita.js) */
+    _comSelecionar: function (v, abaId) {
+      var ps = null; if (abaId === "arquivo") return v;
+      try { ps = global.BimFita && global.BimFita.painelSelecionar ? global.BimFita.painelSelecionar() : null; } catch (e) { ps = null; }
+      if (!ps) return v;
+      var v2 = {}; for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) v2[k] = v[k];
+      v2.paineis = abaId === "modificar" ? v.paineis.map(function (p) { return p.nome === "Selecionar" ? ps : p; }) : [ps].concat(v.paineis);
+      return v2;
+    },
     /* o que entra nos botões da faixa, num texto só (ver pintarFita, FLUIDEZ 04/12/2026) */
     _fitaAssinatura: function (v) {
       var F = global.BimFita, tec = [], at = "", pref = "";
@@ -898,7 +961,7 @@
       try { at = global.BimInstTipos && global.BimInstTipos.atalhos ? JSON.stringify(global.BimInstTipos.atalhos()) : ""; } catch (e2) { at = "?"; }
       try { pref = global.localStorage ? String(global.localStorage.getItem("orcapro:bim:fita-mais")) : ""; } catch (e3) { pref = "?"; }
       var icones = typeof Icones !== "undefined" && Icones.get ? 1 : 0;
-      return JSON.stringify([v, tec, at, pref, icones, (this._raiz && this._raiz.getAttribute("data-rv-foco")) || ""]);
+      return JSON.stringify([v, tec, at, pref, icones, (this._raiz && this._raiz.getAttribute("data-rv-foco")) || "", global.BimFita && global.BimFita._ferr ? 1 : 0]);
     },
 
     /* ------------------------------------------- FAIXA SEM ROLAGEM LATERAL
@@ -949,7 +1012,7 @@
       var chaveAj = null;
       try {
         var icoPref = global.localStorage ? String(global.localStorage.getItem("orcapro:bim:fita-icones")) : "";
-        chaveAj = fita.__rvSig ? [fita.__rvSig, disp, this._fitaZoom, raiz.getAttribute("data-fx-ctx") || "", global.BimRibbon && global.BimRibbon.abaAtiva ? global.BimRibbon.abaAtiva() : "", icoPref, semAreaTransf ? 1 : 0].join("\u0001") : null;
+        chaveAj = fita.__rvSig ? [fita.__rvSig, disp, this._fitaZoom, raiz.getAttribute("data-fx-ctx") || "", global.BimRibbon && global.BimRibbon.abaAtiva ? global.BimRibbon.abaAtiva() : "", icoPref, semAreaTransf ? 1 : 0, this._largOpcoes(fita)].join("\u0001") : null;
       } catch (eCh) { chaveAj = null; }
       var memoAj = chaveAj && !this._ajusteLento && this._ajMemo ? this._ajMemo[chaveAj] : null;
       if (memoAj) {
@@ -970,7 +1033,8 @@
           }) };
         } catch (eG) {}
       };
-      var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
+      /* ⚠ o painel Automação (data-rv-fixo) nunca vai para o "Mais": é o diferencial do programa e fica à vista no fim da aba (pedido 263); pode só encolher */
+      var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel") && !c.hasAttribute("data-rv-fixo"); });
       var movidos = 0, n = paineis.length;
       /* FLUIDEZ (04/12/2026): o laço abaixo lia a largura da faixa depois de CADA painel movido, e cada leitura refazia o layout
          da página inteira (com o BIM aberto): ~10 leituras na aba Vista, 30–90 ms por pintura. Agora uma leitura mede todos os
@@ -988,7 +1052,7 @@
             /* sobrou lugar? o primeiro movido volta enquanto couber (o laço antigo pararia antes de movê-lo) */
             while (movidos > 1) {
               var pv = paineis[n - movidos];
-              fita.insertBefore(pv, mais);
+              this._voltaFaixa(fita, pv, mais);
               if (fita.scrollWidth > disp + 1) { corpo.insertBefore(pv, corpo.firstChild); break; }
               movidos--;
             }
@@ -1017,16 +1081,25 @@
         if (p.offsetWidth < w0) return true;
         selfE._encolherPainel(p, false); return false;
       };
+      /* a fila de quem cede lugar: o que se usa menos primeiro, depois da direita para a esquerda, e a Automação por último (BimFita.recolhe) */
+      var abaR = R() ? R().abaAtiva() : "", filaDe = function (fora) {
+        var l = [].filter.call(fita.children, function (c) { return c !== mais && c !== fora && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
+        return l.map(function (p, i) {
+          var nm = p.querySelector(":scope > .rv-painel-nome"), t = nm ? nm.textContent : "", w = 0;
+          try { w = global.BimFita && global.BimFita.recolhe ? global.BimFita.recolhe(abaR, t) : 0; } catch (eR) { w = 0; }
+          return { p: p, w: w, i: i, t: t };
+        }).filter(function (o) { return o.t !== "Selecionar"; /* o Modificar é o mesmo botão, no mesmo lugar, em toda aba e largura */ }).sort(function (a, b) { return b.w - a.w || b.i - a.i; }).map(function (o) { return o.p; });
+      };
       while (movidos > 0) {
         var pq = corpo.firstChild;
         if (!pq) break;
         var ultimo = movidos === 1, feitos = [];
         if (ultimo) mais.style.display = "none";
-        fita.insertBefore(pq, mais);
+        this._voltaFaixa(fita, pq, mais);
         if (fita.scrollWidth > disp + 1 && encolheSeGanha(pq)) feitos.push(pq);
         if (fita.scrollWidth > disp + 1) {
-          var naFaixa = [].filter.call(fita.children, function (c) { return c !== mais && c !== pq && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
-          for (var ke = naFaixa.length - 1; ke >= 0 && fita.scrollWidth > disp + 1; ke--) if (encolheSeGanha(naFaixa[ke])) feitos.push(naFaixa[ke]);
+          var naFaixa = filaDe(pq);
+          for (var ke = 0; ke < naFaixa.length && fita.scrollWidth > disp + 1; ke++) if (encolheSeGanha(naFaixa[ke])) feitos.push(naFaixa[ke]);
         }
         if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
         for (var kd = 0; kd < feitos.length; kd++) this._encolherPainel(feitos[kd], false);
@@ -1077,11 +1150,11 @@
         if (!pi) break;
         var ultI = movidos === 1, feitosI = [], fz;
         if (ultI) mais.style.display = "none";
-        fita.insertBefore(pi, mais);
+        this._voltaFaixa(fita, pi, mais);
         if (fita.scrollWidth > disp + 1 && (fz = iconesSeGanha(pi))) feitosI.push(fz);
         if (fita.scrollWidth > disp + 1) {
-          var naFaixaI = [].filter.call(fita.children, function (c) { return c !== mais && c !== pi && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
-          for (var ki = naFaixaI.length - 1; ki >= 0 && fita.scrollWidth > disp + 1; ki--) if ((fz = iconesSeGanha(naFaixaI[ki]))) feitosI.push(fz);
+          var naFaixaI = filaDe(pi);
+          for (var ki = 0; ki < naFaixaI.length && fita.scrollWidth > disp + 1; ki++) if ((fz = iconesSeGanha(naFaixaI[ki]))) feitosI.push(fz);
         }
         if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
         desfazIcones(feitosI);
@@ -1089,10 +1162,48 @@
         if (ultI) mais.style.display = "";
         break;
       }
+      /* 6) O PAINEL PRINCIPAL DA ABA NÃO PAGA A CONTA DOS OUTROS (30/12/2026). Ele é o primeiro depois do Selecionar (Construir, Elementos, Modelar): é onde
+         se clica o dia todo e onde está a foto da peça. Os passos 3 e 5 podiam encolhê-lo com o resto ainda por extenso (Estrutura a 1920 px, Hidrossanitário
+         a 1366 px). Aqui ele volta inteiro — ou, não dando, só com os nomes — e quem cede é o resto da fila (só o ícone) e, por último, a Automação, que
+         fica miúda mas COM o nome. Não coube → tudo como estava. */
+      var cabeF = function () { return fita.scrollWidth <= disp + 1; }, fixoP = fita.querySelector(":scope > .rv-painel[data-rv-fixo]"), prin = null;
+      [].forEach.call(fita.children, function (c) {
+        var nm = c !== mais && c !== fixoP && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel") ? c.querySelector(":scope > .rv-painel-nome") : null;
+        if (!prin && nm && nm.textContent !== "Selecionar") prin = c;
+      });
+      var tiraNome = function (p, i, e) { if (e && !p.__rvEncolhido) selfE._encolherPainel(p, true); if (i) p.setAttribute("data-rv-icones", "1"); };
+      if (prin && !semIcones && (prin.__rvEncolhido || prin.hasAttribute("data-rv-icones"))) {
+        [true, false].some(function (inteiro) {
+          var eraI = prin.hasAttribute("data-rv-icones"), eraE = !!prin.__rvEncolhido, ced = [], fixoCedeu = false, zf;
+          if (!inteiro && !eraI) return true;   /* já está com os nomes */
+          prin.removeAttribute("data-rv-icones"); if (inteiro) selfE._encolherPainel(prin, false);
+          filaDe(prin).forEach(function (p) { if (p !== fixoP && !cabeF() && (zf = iconesSeGanha(p))) ced.push(zf); });
+          if (fixoP && !cabeF()) fixoCedeu = encolheSeGanha(fixoP);
+          if (cabeF()) return true;
+          if (fixoCedeu) selfE._encolherPainel(fixoP, false);
+          desfazIcones(ced); tiraNome(prin, eraI, eraE);
+          return false;
+        });
+      }
+      /* 7) SOBROU LUGAR → DEVOLVE. Quem cedeu por último pode ter cedido demais (300 px vazios no Hidrossanitário a 1366 px): do mais importante para o
+         menos, cada painel recupera o nome e depois o tamanho, enquanto couber. */
+      filaDe(null).reverse().forEach(function (p) {
+        if (p.hasAttribute("data-rv-icones")) { p.removeAttribute("data-rv-icones"); if (!cabeF()) p.setAttribute("data-rv-icones", "1"); }
+        if (p.__rvEncolhido && !p.hasAttribute("data-rv-icones")) { selfE._encolherPainel(p, false); if (!cabeF()) selfE._encolherPainel(p, true); }
+      });
       if (!movidos) { fita.removeChild(mais); guardarAj(); return; }
       this._fecharMais(raiz, mais, rec, corpo, movidos, reabrir);
       guardarAj();
     },
+    /* ⚠ o painel que volta do "Mais" entra no lugar DELE (data-ord): a Automação fica fixa na faixa, e pôr o que volta antes do botão "Mais" a deixava no meio
+       (Construir, Automação, Circulação…) */
+    _voltaFaixa: function (fita, p, mais) {
+      var ord = +p.getAttribute("data-ord"), antes = null;
+      [].forEach.call(fita.children, function (c) { if (!antes && c !== mais && c.getAttribute("data-ord") != null && +c.getAttribute("data-ord") > ord) antes = c; });
+      fita.insertBefore(p, antes || mais);
+    },
+    /* a largura que a barra de opções da ferramenta ocupa na faixa (0 = não está lá) */
+    _largOpcoes: function (fita) { var b = fita.querySelector(":scope > .bbo"); return b ? b.offsetWidth : 0; },
     /* o botão "Mais painéis" (vazio): o mesmo nos dois caminhos do ajuste */
     _novoMais: function () {
       var self = this, mais = el("div", "rv-painel rv-fita-mais"), rec = el("button", "rv-painel-rec"), corpo = el("div", "rv-fita-mais-corpo");
@@ -1147,12 +1258,12 @@
         pn.__rvEncolhido = null; pn.removeAttribute("data-rv-encolhido");
         return true;
       }
-      if (pn.__rvEncolhido) return false;
+      if (pn.__rvEncolhido || pn.hasAttribute("data-rv-grade")) return false;   /* o painel em grade de ícones já está no menor tamanho */
       var grandes = [].filter.call(corpo.children, function (c) { return c.classList && c.classList.contains("rv-cmd") && !c.classList.contains("rv-cmd-sm"); });
       if (!grandes.length) return false;
       var layout = [].map.call(corpo.children, function (c) { return { el: c, filhos: c.classList && c.classList.contains("rv-col") ? [].slice.call(c.children) : null }; });
       var guarda = grandes.map(function (b) {
-        var rot = b.querySelector(".rv-cmd-rot"), svg = b.querySelector(".rv-cmd-ico svg");
+        var rot = b.querySelector(".rv-cmd-rot"), svg = b.querySelector(".rv-cmd-ico > svg, .rv-cmd-ico > img");
         return { b: b, rot: rot ? rot.innerHTML : "", svg: svg, w: svg ? svg.getAttribute("width") : null, h: svg ? svg.getAttribute("height") : null };
       });
       var botoes = [];
@@ -1301,6 +1412,13 @@
       var bAp = el("button", "rv-btn-tipo rv-aplicar", "Aplicar");
       bAp.type = "button";
       bAp.onclick = (function (self) { return function () { self._aplicarProps(); }; })(this);
+      /* os três botões da esquerda: por grupo, de A a Z, e abrir/fechar todos os grupos (29/12/2026, pedido 263) */
+      [["grupo", "lista", "Propriedades por grupo"], ["az", "az", "Propriedades em ordem alfabética"], ["grupos", "recolher", "Abrir ou recolher todos os grupos"]].forEach(function (o) {
+        var bO = el("button", "rv-props-ord"); bO.type = "button"; bO.setAttribute("data-rv-ord", o[0]); bO.title = o[2]; bO.setAttribute("aria-label", o[2]);
+        bO.innerHTML = Shell._ICO_ORD[o[0]];
+        bO.onclick = function () { Shell.ordemProps(o[0]); };
+        pe.appendChild(bO);
+      });
       pe.appendChild(bAp);
       props.appendChild(pe);
 
@@ -1322,7 +1440,8 @@
       if (NV && NV.FILTROS && NV.filtrar) {
         var fl = el("div", "rv-nav-filtro"); fl.setAttribute("role", "group"); fl.setAttribute("aria-label", "Mostrar no Navegador");
         Object.keys(NV.FILTROS).forEach(function (k) {
-          var b = el("button", "rv-nav-filtro-b", NV.FILTROS[k]); b.type = "button"; b.setAttribute("data-rv-nav-filtro", k);
+          var b = el("button", "rv-nav-filtro-b"); b.type = "button"; b.title = NV.FILTROS[k]; b.setAttribute("aria-label", "Mostrar: " + NV.FILTROS[k]);
+          b.innerHTML = ico((NV.ICONES_FILTRO || {})[k] || "lista", 16); b.appendChild(el("span", "rv-nav-filtro-tx", NV.FILTROS[k])); b.setAttribute("data-rv-nav-filtro", k);
           fl.appendChild(b);
         });
         fl.onclick = (function (self) { return function (ev) {
@@ -1354,6 +1473,40 @@
      * esquema = { titulo, tipo, tipos:[{id,rotulo}], secoes:[
      *   { nome, params:[{ id, rotulo, valor, tipo:'texto'|'numero'|'lista'|'sim-nao'|'botao',
      *                     opcoes, unidade, leitura, motivo }] } ] } */
+    _ICO_ORD: {
+      grupo: '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M1 2h6v3H1zM3 7h11v1H3zM3 10h11v1H3zM3 13h11v1H3z"/></svg>',
+      az: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1.5 7.5 L4 1.5 L6.5 7.5 M2.4 5.5 H5.6 M1.5 9.5 H6.5 L1.5 14.5 H6.5 M11.5 2 V13.5 M9 11 L11.5 13.5 L14 11"/></svg>',
+      grupos: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3.5 7 L8 2.5 L12.5 7 M3.5 13 L8 8.5 L12.5 13"/></svg>'
+    },
+    /* a ORDEM das propriedades fica neste aparelho; "grupos" não é ordem: abre ou recolhe todos de uma vez */
+    ordemProps: function (qual) {
+      if (qual === "grupos") {
+        var ler = function () { return [].slice.call(this._raiz ? this._raiz.querySelectorAll(".rv-props .rv-params th") : []); }.bind(this);
+        var aberto = function (th) { var st = th.querySelector(".rv-seta"), tb = th.closest("tbody"), b = th.querySelector("button[aria-expanded]"); return b ? b.getAttribute("aria-expanded") === "true" : st && st.textContent ? st.textContent !== "►" : !(tb && /fechado/.test(tb.className)); };
+        var n = ler().length, algum = ler().some(aberto);
+        for (var i = 0; i < n; i++) { var th = ler()[i]; if (th && aberto(th) === algum) (th.querySelector("button") || th).click(); }   /* cada clique refaz a paleta: procura de novo a cada volta */
+        return;
+      }
+      try { localStorage.setItem("orcapro:bim:props-ordem", qual === "az" ? "az" : "grupo"); } catch (e) {}
+      if (global.BimPropsUI && global.BimPropsUI.repintar && this._raiz && this._raiz.querySelector(".rv-props .bp1-paleta")) { try { global.BimPropsUI.repintar(); return; } catch (e2) {} }
+      this.pintarProps(this._estado.props);
+    },
+    /* depois de cada pintura da paleta (daqui e do js/bimpropsui.js): de A a Z, as linhas saem dos grupos para uma lista só. São os MESMOS campos, só mudam de lugar */
+    ordenarProps: function (corpo) {
+      corpo = corpo || (this._raiz && this._raiz.querySelector(".rv-props .rv-doca-corpo")); if (!corpo) return;
+      var az = false; try { az = localStorage.getItem("orcapro:bim:props-ordem") === "az"; } catch (e) {}
+      if (this._raiz) [].forEach.call(this._raiz.querySelectorAll(".rv-props-ord"), function (b) { var k = b.getAttribute("data-rv-ord"); if (k !== "grupos") b.setAttribute("aria-pressed", (k === "az") === az ? "true" : "false"); });
+      if (!az) return;
+      [].forEach.call(corpo.querySelectorAll("table.rv-params"), function (t) {
+        var nomes = [], ls = [].filter.call(t.querySelectorAll("tr"), function (r) { return r.querySelector(".rv-p-nome"); });
+        if (!ls.length) return;
+        ls.forEach(function (r) { nomes.push({ r: r, n: r.querySelector(".rv-p-nome").textContent }); });
+        nomes.sort(function (a, b) { return a.n.localeCompare(b.n, "pt-BR"); });
+        var tb = el("tbody"); tb.setAttribute("data-rv-az", "1"); nomes.forEach(function (o) { o.r.style.display = ""; tb.appendChild(o.r); });
+        [].forEach.call(t.querySelectorAll("tbody:not([data-rv-az])"), function (g) { [].forEach.call(g.querySelectorAll("tr"), function (r) { if (r.querySelector("th")) r.style.display = "none"; }); });
+        t.insertBefore(tb, t.firstChild);
+      });
+    },
     pintarProps: function (esquema) {
       if (!this._raiz) return;
       var corpo = this._raiz.querySelector(".rv-props .rv-doca-corpo");
@@ -1378,7 +1531,7 @@
 
       var topo = el("div", "rv-tipo");
       var mini = el("div", "rv-tipo-mini");
-      mini.innerHTML = ico(esquema.icone || "quadrado", 26);
+      mini.innerHTML = ico(esquema.icone || "quadrado", 32);
       topo.appendChild(mini);
       var sel = el("div", "rv-tipo-sel");
       if (esquema.tipos && esquema.tipos.length) {
@@ -1447,6 +1600,7 @@
          fechar a conta. São coisas diferentes e não podem ter a mesma cara. */
       if (esquema.motivoLeitura) corpo.appendChild(el("div", "rv-p-aviso", esquema.motivoLeitura));
       if (esquema.pendencia) corpo.appendChild(el("div", "rv-p-pend", esquema.pendencia));
+      this.ordenarProps(corpo);
     },
 
     _campo: function (p) {
@@ -1536,7 +1690,7 @@
     _colapsar: function (th) {
       var tr = th.parentNode, seta = th.querySelector(".rv-seta");
       var aberto = seta.textContent === "▼";
-      seta.textContent = aberto ? "►" : "▼";
+      seta.textContent = aberto ? "►" : "▼"; th.setAttribute("aria-expanded", aberto ? "false" : "true");
       var n = tr.nextSibling;
       while (n && !(n.firstChild && n.firstChild.tagName === "TH")) {
         n.style.display = aberto ? "none" : "";
@@ -1590,6 +1744,13 @@
       this._pintarDocs(d);
       return d;
     },
+    /* o ícone da aba pelo tipo da vista: 3D, folha, corte/elevação, tabela ou planta */
+    _icoDoc: function (id, tipo) {
+      id = String(id || "");
+      if (/^fl-/.test(id)) return "prancha";
+      if (tipo === "2d" || /^(pl|d2|planta)/.test(id)) return /corte|elev|^co[-:]|^el[-:]|^cx-|^sv/.test(id) ? "corte" : "planta";
+      return /tab|qto/.test(id) ? "tabela" : "cubo";
+    },
     _pintarDocs: function (cont) {
       var self = this;
       var c = cont || (this._raiz && this._raiz.querySelector(".rv-docs"));
@@ -1599,10 +1760,12 @@
       this._estado.docs.forEach(function (doc) {
         var b = el("div", "rv-doc");
         b.setAttribute("data-rv-doc", doc.id);
+        var pt = self._pontoDoc(doc.id); if (pt) b.setAttribute("data-nb-disc", pt);
         b.setAttribute("aria-selected", doc.ativo ? "true" : "false");
         if (doc.fora) b.setAttribute("data-rv-fora", "1");
-        b.appendChild(el("span", null, doc.nome + (doc.fora ? " ↗" : "")));
-        b.title = doc.fora ? "Esta vista está em outra janela — clique para trazê-la para a frente" : "Botão direito: outra janela, duplicar, fechar";
+        var bi = el("span", "rv-doc-ico"); bi.innerHTML = ico(self._icoDoc(doc.id, doc.tipo), 16); bi.setAttribute("aria-hidden", "true"); b.appendChild(bi);
+        b.appendChild(el("span", "rv-doc-tx", doc.nome + (doc.fora ? " ↗" : "")));
+        b.title = doc.nome + " — " + (doc.fora ? "esta vista está em outra janela — clique para trazê-la para a frente" : "botão direito: outra janela, duplicar, fechar");
         /* o {3D} principal não fecha; as vistas abertas fecham no ✕ */
         if (doc.fechavel !== false && doc.id !== "3d") {
           var x = el("span", "rv-x", "✕");
@@ -1891,6 +2054,14 @@
           dir.appendChild(selo);
         }
       } catch (eSv) {}
+      /* SELEÇÃO no canto direito, onde quem modela já procura (pedido 263): os mesmos comandos do Modificar; o funil fica junto da contagem */
+      var sc = el("span", "rv-status-icos"), selfI = this;
+      [["selecionar-id", "Selecionar pelo ID"], ["ctx-sel-cat", "Selecionar todos da mesma categoria"], ["fx-caixa-selecao", "Isolar a seleção numa caixa de corte (BX)"], ["fx-filtro-selecao", "Filtrar a seleção por categoria"]].forEach(function (q) {
+        var bt = el("button", "rv-status-ico"), cR = R() && R().comando ? R().comando(q[0]) : null; bt.type = "button"; bt.title = q[1]; bt.setAttribute("aria-label", q[1]); bt.setAttribute("data-rv-st-cmd", q[0]);
+        bt.innerHTML = ico((cR && cR.icone) || "filtro", 16, q[0]); bt.onclick = function () { selfI.executar(q[0]); };
+        sc.appendChild(bt);
+      });
+      dir.insertBefore(sc, dir.children[1]);
       d.appendChild(dir);
       /* BARRA DE AJUSTES DO HIDRO (15/12/2026, pedido do Rogério: "o ícone lá embaixo, fácil de achar"): os ajustes de caixa e
          tubo ficavam só na aba contextual, que some sem seleção. Aqui ficam sempre à vista; cada um confere a seleção e diz o que falta. */
@@ -1982,9 +2153,31 @@
       this._raiz.setAttribute("data-rv-tema", novo);
       this._aplicarDisc();   /* o acento da disciplina é outro na fita escura */
       try { localStorage.setItem("orcapro:bim:tema-revit", novo); } catch (e) {}
-      if (typeof this._opts.onTema === "function") this._opts.onTema(novo);
+      this._aplicarDesenho();
       return novo;
     },
+    /* TEMA DA ÁREA DE DESENHO (29/12/2026, pedido 263): o fundo onde se desenha (2D e 3D) troca sem mexer na interface. Sem escolha, acompanha o
+       tema da interface; escolhido (Vista › Janelas), fica por computador até trocar de novo. A folha, o PDF e o DXF não leem isto. */
+    temaDesenho: function () {
+      var t = null; try { t = localStorage.getItem("orcapro:bim:tema-desenho"); } catch (e) { t = null; }
+      if (t === "claro" || t === "escuro") return t;
+      t = this._raiz ? this._raiz.getAttribute("data-rv-tema") : null;
+      return t === "claro" || t === "escuro" ? t : this.temaSalvo();
+    },
+    trocarTemaDesenho: function (tema) {
+      var novo = tema === "claro" || tema === "escuro" ? tema : (this.temaDesenho() === "escuro" ? "claro" : "escuro");
+      /* igual ao da interface = volta a acompanhar */
+      try { if (this._raiz && novo === this._raiz.getAttribute("data-rv-tema")) localStorage.removeItem("orcapro:bim:tema-desenho"); else localStorage.setItem("orcapro:bim:tema-desenho", novo); } catch (e) {}
+      this._aplicarDesenho();
+      return novo;
+    },
+    _aplicarDesenho: function () {
+      if (!this._raiz) return;
+      this._raiz.setAttribute("data-rv-desenho", this.temaDesenho());
+      if (this._opts && typeof this._opts.onTema === "function") this._opts.onTema(this.temaDesenho());
+      try { this.pintarFita(); } catch (e) {}
+    },
+    /* ⚠ padrão CLARO: a interface nova trouxe os dois temas; quem nunca escolheu não pode abrir a versão e achar a planta e a tela escuras sem ter pedido */
     temaSalvo: function () {
       try { return localStorage.getItem("orcapro:bim:tema-revit") || "claro"; } catch (e) { return "claro"; }
     },

@@ -764,10 +764,10 @@
 }
 
 /* ---------- VISTAS 2D: planta e corte em desenho técnico (js/bim2dui.js + js/desenho2d.js) ----------
-   Papel e tinta seguem o tema do BIM (claro = papel branco, escuro = azul-grafite #222933 com linha branca).
+   Papel e tinta seguem o tema do BIM (claro = papel branco, escuro = marinho #0b1526 com linha branca).
    A espessura da linha mora no SVG (penas fina/média/grossa, non-scaling-stroke). */
 .bim-grade > .bim-tela.bim-tela-2d { --d2-papel: #ffffff; --d2-tinta: #000000; --d2-fraco: #000000; --d2-sel: #003bbd; --d2-fonte: Arial, "Helvetica Neue", Helvetica, sans-serif; background: var(--d2-papel); }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-papel: #222933; --d2-tinta: #ffffff; --d2-fraco: #ffffff; --d2-sel: #5b9bff; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-papel: #0b1526; --d2-tinta: #ffffff; --d2-fraco: #ffffff; --d2-sel: #5b9bff; }
 .d2-vista-tela { position: absolute; inset: 0; overflow: hidden; cursor: default; touch-action: none; user-select: none; }
 /* SELECIONAR (js/bimselecao.js, 09/10/2026): seta no padrão; a mão só com a Mão ligada e durante o mover */
 .d2-vista-tela[data-d2-mao] { cursor: grab; }
@@ -798,7 +798,7 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
    de texto na planta de exemplo, e com a letra geométrica custam 160. O desenho também fica igual em todo zoom (a letra não "pula" de largura), como no papel. */
 .d2-svg text { text-rendering: geometricPrecision; }
 .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #000000; --d2-divisa: #000000; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #ffffff; --d2-divisa: #ffffff; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #ffffff; --d2-divisa: #ffffff; }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern :is(line, path) { stroke: var(--d2-hach); }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle:not([fill="none"]) { fill: var(--d2-hach); }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle[fill="none"] { stroke: var(--d2-hach); }
@@ -806,16 +806,16 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf-contorno { stroke: var(--d2-tinta); }
 /* ACIMA DO CORTE (js/desenho2d.js Acima, 14/10/2026): a projeção tracejada da peça acima do plano, em cinza */
 .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #000000; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #ffffff; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #ffffff; }
 .d2-acima-l { stroke: var(--d2-acima, #000000); fill: none; stroke-linecap: butt; }
 .d2-acima-tx { fill: var(--d2-acima, #000000); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 /* PADRÃO GRÁFICO (29/12/2026, js/bimgrafico.js): a hierarquia do desenho. Os cinzas escuros vêm por variável porque no papel escuro
    eles precisam CLAREAR para ter o mesmo peso; a folha e o PDF usam o valor de reserva. A parede cinza da vista é a da folha. */
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-t-esq: #dfe3e8; --d2-t-cob: #ccd1d8; --d2-t-esc: #b4bac3; --d2-t-lou: #a7aeb8; --d2-t-piso: #8c94a0; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon)[fill="#dcdcdc"] { fill: #48515e; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon)[fill="#9a9a9a"] { fill: #6d7787; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon):is([fill="#efefef"], [fill="#d9d9d9"]) { fill: #343c47; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d #d2-nm-alv line { stroke: #8c94a0 !important; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-t-esq: #dfe3e8; --d2-t-cob: #ccd1d8; --d2-t-esc: #b4bac3; --d2-t-lou: #a7aeb8; --d2-t-piso: #8c94a0; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon)[fill="#dcdcdc"] { fill: #48515e; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon)[fill="#9a9a9a"] { fill: #6d7787; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon):is([fill="#efefef"], [fill="#d9d9d9"]) { fill: #343c47; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d #d2-nm-alv line { stroke: #8c94a0 !important; }
 .d2-acima-cz .d2-acima-tx { fill: var(--d2-t-piso, #6b7178); }
 /* INSTALAÇÃO DE FUNDO: na planta de Coordenação, fora das abas de instalação, o tubo e o eletroduto ficam finos e claros atrás da
    arquitetura (data-d2-leve na vista, data-rv-inst na casca). ⚠ opacidade do TRAÇO e do cheio, não do grupo: a do grupo faz o navegador
@@ -827,7 +827,7 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .bim-revit:not([data-rv-inst]) [data-d2-leve] .d2-inst-img { opacity: .35; }
 /* P6 (js/bimmodelovista.js): estilos de objeto RA — meio-tom, marcas de elevação e de chamada, região de recorte */
 .bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #808080; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #90949a; }
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #90949a; }
 .d2-p6-l { fill: none; stroke-linecap: round; }
 .d2-p6-chamada-l, .d2-p6-recorte { stroke: var(--d2-tinta); fill: none; }
 .d2-p6-elev, .d2-p6-chamada { cursor: pointer; }
@@ -840,15 +840,15 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 /* vínculo CAD na planta: meio-tom, por baixo do modelo */
 .d2-cad-l { stroke: #9aa3ad; fill: none; stroke-linecap: round; }
 .d2-cad-tx { fill: #9aa3ad; font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
-.bim-revit[data-rv-tema="escuro"] .d2-cad-l { stroke: #6f7780; }
-.bim-revit[data-rv-tema="escuro"] .d2-cad-tx { fill: #6f7780; }
+.bim-revit[data-rv-desenho="escuro"] .d2-cad-l { stroke: #6f7780; }
+.bim-revit[data-rv-desenho="escuro"] .d2-cad-tx { fill: #6f7780; }
 /* AMBIENTES na planta (P2-D, js/bimambienteui.js): identificador (nome; número · área),
    esquema de cores (tokens --d2-amb-N: claro no papel branco, escuro no papel do tema escuro) e legenda */
 .bim-grade > .bim-tela.bim-tela-2d {
   --d2-amb-0: #e3e5e8; --d2-amb-1: #f6c9a8; --d2-amb-2: #b9dcf2; --d2-amb-3: #c8e6b5; --d2-amb-4: #f3e3a2; --d2-amb-5: #dcc8ef; --d2-amb-6: #f5bfcf;
   --d2-amb-7: #b5e3dc; --d2-amb-8: #e8d3b9; --d2-amb-9: #c9d3f5; --d2-amb-10: #e2efa8; --d2-amb-11: #f2c2b0; --d2-amb-12: #c4e0ee; --d2-amb-av: #b42318;
 }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d {
+.bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d {
   --d2-amb-0: #3a3d42; --d2-amb-1: #7a4f33; --d2-amb-2: #2f5c7a; --d2-amb-3: #3f6634; --d2-amb-4: #6e6127; --d2-amb-5: #5a4774; --d2-amb-6: #74404f;
   --d2-amb-7: #2f6a62; --d2-amb-8: #6a5843; --d2-amb-9: #3f4c7a; --d2-amb-10: #5c6a27; --d2-amb-11: #74493a; --d2-amb-12: #355f72; --d2-amb-av: #ff8a7a;
 }

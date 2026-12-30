@@ -210,7 +210,7 @@
       }
       if (leg._ccHtml !== h) { leg._ccHtml = h; leg.innerHTML = h; }   /* só refaz o DOM quando a legenda mudou (o clique de ocultar não perde o foco à toa) */
     },
-    _ico: function (n) { try { return global.Icones ? global.Icones.get(n, 13) : ""; } catch (e) { return ""; } },
+    _ico: function (n) { try { return (global.IconesBim || global.Icones) ? (global.IconesBim || global.Icones).get(n, 16) : ""; } catch (e) { return ""; } },
     _vistaDe: function (leg) { return leg ? leg.getAttribute("data-cc-vista") : null; },
     _clique: function (ev, leg) {
       var c = motor(), k = this._vistaDe(leg), alvo = ev.target, nm = alvo.closest ? alvo.closest("[data-cc-nm]") : null, ac = alvo.closest ? alvo.closest("[data-cc-acao]") : null;

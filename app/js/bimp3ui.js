@@ -567,7 +567,7 @@
       if (c.modo === "linha") h += grp("Linha é",
         bt("ref:beiral", c.ref !== "cumeeira", "Beiral", "a linha desenhada é o pé da água", '<path d="M3 17 H21"/><path d="M6 11 L12 6 L18 11" stroke-dasharray="2 2"/>') +
         bt("ref:cumeeira", c.ref === "cumeeira", "Cumeeira", "a linha desenhada é o topo (cumeeira)", '<path d="M3 7 H21"/><path d="M6 17 L12 8 L18 17" stroke-dasharray="2 2"/>'));
-      if (c.aguas === 1 && c.modo === "retangulo") h += grp("", '<button type="button" class="bbo-liga" data-bbo="p3" data-p3="seguir" aria-pressed="' + (segOn || peg ? "true" : "false") + '" title="Seguir inclinação de… — clique numa peça já modelada (viga/terça inclinada, peça de madeira, face inclinada de volume/laje): o telhado pega a inclinação, o sentido do caimento e a cota de apoio dela. Clique de novo para desligar.">' +
+      if (c.aguas === 1 && c.modo === "retangulo") h += grp("Seguir", '<button type="button" class="bbo-liga" data-bbo="p3" data-p3="seguir" aria-pressed="' + (segOn || peg ? "true" : "false") + '" title="Seguir inclinação de… — clique numa peça já modelada (viga/terça inclinada, peça de madeira, face inclinada de volume/laje): o telhado pega a inclinação, o sentido do caimento e a cota de apoio dela. Clique de novo para desligar.">' +
         svg('<path d="M3 19 L21 9"/><circle cx="12" cy="14" r="3"/><path d="M12 9 V11 M12 17 V19"/>') + "<span>" + (peg ? "Clique na peça…" : (segOn ? "Seguindo " + esc(c.seguir.rotulo) + " (" + n2(c.seguir.inclinacao, 1) + " %)" : "Seguir inclinação de…")) + "</span></button>");
       if (c.conjunto) {
         var TT = TM(), lst = TT ? TT.TIPOS.filter(function (x) { var tl = TT.telha(x.id); return tl && tl.familia === "sanduiche"; }) : [], FF = global.BimForro ? global.BimForro.TIPOS : [];
@@ -576,7 +576,7 @@
           sel("forroTipoId", "Forro", c.forroTipoId, FF.map(function (x) { return { id: x.id, rotulo: x.rotulo }; }), "Forro hospedado no telhado: a face de baixo fica no plano") +
           campo("v0", "V0", c.v0, "m/s", "Velocidade básica do vento (NBR 6123) do local: sem ela as terças saem verificadas só na gravidade"));
       }
-      h += grp("", campo("comp", "Compr.", c.comp, "m", c.modo === "corte" ? "Comprimento — vazio: pelos cliques" : "Comprimento da linha/retângulo — vazio: pelo clique (digite um número durante o desenho)") +
+      h += grp("Medidas", campo("comp", "Compr.", c.comp, "m", c.modo === "corte" ? "Comprimento — vazio: pelos cliques" : "Comprimento da linha/retângulo — vazio: pelo clique (digite um número durante o desenho)") +
         campo("larg", "Larg.", c.larg, "m", "Largura da água (linha) ou do retângulo — vazio: pelo clique") +
         campo("incl", "Incl.", segOn ? "" : c.inclinacao, "%", segOn ? "Inclinação da peça seguida" : "Inclinação (%) — no corte pelo 3D, a da linha desenhada"));
       return h;
@@ -1431,7 +1431,7 @@
         { nome: "Quantidades", params: [ ro("tpe:L", "Comprimento", n2(o.L) + " m"), aco ? ro("tpe:kg", "Massa", massa == null ? "—" : n2(massa, 1) + " kg") : ro("tpe:m3", "Volume", n2(o.L * o.w * o.h, 4) + " m³") ] }
       ];
       return {
-        daPeca: true, uid: info.uid, semEditarTipo: true, titulo: E.rotuloPeca(o) + " — telhado " + sub.tid, icone: "quadrado", secoes: secoes,
+        daPeca: true, uid: info.uid, semEditarTipo: true, titulo: E.rotuloPeca(o) + " — telhado " + sub.tid, icone: "telhado", secoes: secoes,
         onMudar: function (pid, valor) {
           var k = String(pid), c = null, v = parseFloat(String(valor).replace(",", "."));
           if (k === "tpe:secao") { c = {}; c[aco ? "perfil" : "secao"] = valor ? String(valor) : null; }

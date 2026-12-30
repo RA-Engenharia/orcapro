@@ -87,7 +87,7 @@
      e ela se refaz a cada peça criada). O olho e o × do grupo nascem quando o ponteiro entra na linha; o ícone colorido (uns dez traços
      cada), quando o ramo dele abre. A LINHA existe sempre no documento, mesmo recolhida: é por ela que se acha o nó. */
   var MOLDE = {};
-  function icone(nome) { var m = MOLDE[nome]; if (!m) { m = MOLDE[nome] = el("span", "rv-no-ico"); m.innerHTML = E.api.ico(nome, 14); } return m.cloneNode(true); }
+  function icone(nome) { var m = MOLDE[nome]; if (!m) { m = MOLDE[nome] = el("span", "rv-no-ico"); m.innerHTML = E.api.ico(nome, 16); } return m.cloneNode(true); }
   function porIcones(ul) {
     for (var li = ul.firstChild; li; li = li.nextSibling) {
       var L = li.firstChild && li.firstChild._nv; if (!L) continue;
@@ -170,6 +170,7 @@
     d._nv = L;
     d.setAttribute("data-rv-no", no.id);
     if (item.tem) d.setAttribute("data-nv-grupo", String(nivel));
+    if (no.disc) d.setAttribute("data-nb-disc", no.disc);
     if (item.oculto) d.setAttribute("data-nv-oculto", "1");
     if (E.sel ? E.sel === String(no.id) : no.selecionado) d.setAttribute("aria-selected", "true");   /* um só: o F2 renomeia a PRIMEIRA linha marcada */
     var exp = L.exp = el(item.tem ? "button" : "span", "rv-no-exp");
@@ -218,7 +219,7 @@
   /* a árvore desenhada, na ordem das linhas (os filhos antes do pai, como a linhaDe empilha): igual = não redesenha */
   function emFila(itens, fila) { itens.forEach(function (it) { emFila(it.filhos, fila); fila.push(it); }); return fila; }
   function assinatura(itens) {
-    return emFila(itens, []).map(function (i) { var n = i.no; return [n.id, n.rotulo, n.n, n.icone, i.tem ? (i.aberto ? "-" : "+") : "", i.oculto ? "o" : "", i.ocultas, n.selecionado ? "s" : "", n.arrastar || "", n.menu ? n.menu.length : 0, i.filhos.length].join("\u0001"); }).join("\u0002");
+    return emFila(itens, []).map(function (i) { var n = i.no; return [n.id, n.rotulo, n.n, n.icone, n.disc || "", i.tem ? (i.aberto ? "-" : "+") : "", i.oculto ? "o" : "", i.ocultas, n.selecionado ? "s" : "", n.arrastar || "", n.menu ? n.menu.length : 0, i.filhos.length].join("\u0001"); }).join("\u0002");
   }
   function pintarLegenda() {
     var nav = E.corpo && E.corpo.parentNode, lg = nav && nav.querySelector(".rv-nav-leg"); if (!lg) return;

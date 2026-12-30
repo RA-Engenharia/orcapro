@@ -40,29 +40,32 @@
    * `acento` é a cor de linha/ícone sobre a fita clara (≥ 3:1 sobre o
    * branco) e `acentoEscuro` a mesma coisa sobre a fita escura (≥ 3:1
    * sobre #383838 e sobre o vidro escuro da cara nova).
-   *   civil       #B5532A × branco 4,96 · acento escuro #E8835A 4,37
-   *   estrutura   #5F6B78 × branco 5,44 · #9AA7B5 4,78
-   *   hidraulica  #1F6FD1 × branco 4,94 · #5AA2F0 4,39
-   *   eletrica    #D99A00 × #15181d 7,26 · acento claro #B07600 3,86 · #F2B632 6,43
-   *   metalica    #A3392B × branco 6,61 · #ED7A68 4,24
-   *   marcenaria  #8A5A2E × branco 5,86 · #D4A373 5,18
+   * Identidade do NativBIM (29/12/2026): `acento`/`acentoEscuro` são o PONTO da disciplina na aba, no Navegador e na vista, e o destaque
+   * dos ícones: os mesmos valores de --nd-* em css/bim-icones.css (tools/test-interface-padrao.js confere que os dois concordam).
+   *   civil       #447A16 × branco 5,20 · acento 4,13 · escuro #8FD14F 8,43
+   *   estrutura   #5F7288 × branco 4,94 · #9FB0C4 7,01
+   *   hidraulica  #1474C4 × branco 4,86 · #3FA9F5 6,07
+   *   eletrica    #D99A00 × #15181d 7,26 · acento claro #B07600 3,86 · #FFC93C 10,11
+   *   metalica    #A8521F × branco 5,40 · #E08A5B 5,88 (cobre)
+   *   marcenaria  #8A5A2E × branco 5,86 · #C79A6B 6,11
+   *   infra       #6B4FC4 × branco 5,93 · #B79CFF 6,81
    *   completo    #2D6A9C × branco 5,75 · #3FB5E5 5,00 (a cor da marca)
    *   marmoraria  #6E5F52 × branco 6,1 · acento escuro #B8A89A 5,1 (pedra)
    * --------------------------------------------------------------- */
   var REGISTRO = [
     { id: "completo", nome: "Coordenação", curto: "Coordenação", cor: "#2D6A9C", texto: "#FFFFFF", acento: "#2D6A9C", acentoEscuro: "#3FB5E5", icone: "camadas",
       descricao: "Coordenação: tudo à vista e editável, e a fita inteira, com as ferramentas de todas as disciplinas." },
-    { id: "civil", nome: "Arquitetura & Civil", curto: "Arquitetura", cor: "#B5532A", texto: "#FFFFFF", acento: "#B5532A", acentoEscuro: "#E8835A", icone: "parede",
+    { id: "civil", nome: "Arquitetura & Civil", curto: "Arquitetura", cor: "#447A16", texto: "#FFFFFF", acento: "#4E8C1A", acentoEscuro: "#8FD14F", icone: "parede",
       descricao: "Parede, piso, forro, telhado, escada, ambiente, porta, janela, alvenaria, acabamentos e terreno." },
-    { id: "estrutura", nome: "Estrutura", curto: "Estrutura", cor: "#5F6B78", texto: "#FFFFFF", acento: "#5F6B78", acentoEscuro: "#9AA7B5", icone: "estrutura",
+    { id: "estrutura", nome: "Estrutura", curto: "Estrutura", cor: "#5F7288", texto: "#FFFFFF", acento: "#5F7288", acentoEscuro: "#9FB0C4", icone: "estrutura",
       descricao: "Concreto, fundação, armação e fôrma: pilar, viga, laje, sapata, bloco e estaca." },
-    { id: "hidraulica", nome: "Hidráulica & Sanitária", curto: "Hidrossanitário", cor: "#1F6FD1", texto: "#FFFFFF", acento: "#1F6FD1", acentoEscuro: "#5AA2F0", icone: "tubo",
+    { id: "hidraulica", nome: "Hidráulica & Sanitária", curto: "Hidrossanitário", cor: "#1474C4", texto: "#FFFFFF", acento: "#1474C4", acentoEscuro: "#3FA9F5", icone: "tubo",
       descricao: "Tubos, conexões, registros, louças, ralos e caixas — água fria, quente, esgoto e pluvial." },
-    { id: "eletrica", nome: "Elétrica & Dados", curto: "Elétrica", cor: "#D99A00", texto: "#15181D", acento: "#B07600", acentoEscuro: "#F2B632", icone: "raio",
+    { id: "eletrica", nome: "Elétrica & Dados", curto: "Elétrica", cor: "#D99A00", texto: "#15181D", acento: "#B07600", acentoEscuro: "#FFC93C", icone: "raio",
       descricao: "Eletrodutos, eletrocalhas, tomadas, interruptores, quadros, luminárias e cabos." },
-    { id: "metalica", nome: "Metálica & Mecânica", curto: "Metálica", cor: "#A3392B", texto: "#FFFFFF", acento: "#A3392B", acentoEscuro: "#ED7A68", icone: "perfil",
+    { id: "metalica", nome: "Metálica & Mecânica", curto: "Metálica", cor: "#A8521F", texto: "#FFFFFF", acento: "#B25A2B", acentoEscuro: "#E08A5B", icone: "perfil",
       descricao: "Perfis de aço, chapas, ligações, galpões, peças mecânicas e o içamento." },
-    { id: "marcenaria", nome: "Carpintaria & Marcenaria", curto: "Carpintaria", cor: "#8A5A2E", texto: "#FFFFFF", acento: "#8A5A2E", acentoEscuro: "#D4A373", icone: "madeira",
+    { id: "marcenaria", nome: "Carpintaria & Marcenaria", curto: "Carpintaria", cor: "#8A5A2E", texto: "#FFFFFF", acento: "#8A5A2E", acentoEscuro: "#C79A6B", icone: "madeira",
       descricao: "Estrutura de madeira, móveis em chapa e plano de corte." },
     /* MARMORARIA (módulo à parte, js/marmmodulo.js, 20/10/2026): a área ENXUTA do marmorista — parede, bancada,
        executivo, plano de chapa, tabela de preços, orçamento e proposta. Os comandos "comuns" aqui são SÓ os da lista
@@ -72,10 +75,16 @@
       descricao: "Parede, bancada de pedra com cuba e torneira, executivo, plano de chapa, tabela de preços, orçamento e proposta." },
     /* INFRAESTRUTURA & URBANISMO (INF-0, 04/12/2026): a fita dela é, por ora, a aba do terreno (massa-terreno, comandos p11-*,
        que seguem também no civil). Sem direito próprio no Modela ainda: só abre com licença "tudo". */
-    { id: "infra", nome: "Infraestrutura & Urbanismo", curto: "Infraestrutura", cor: "#3E7D3A", texto: "#FFFFFF", acento: "#3E7D3A", acentoEscuro: "#6FBF5F", icone: "via",
+    { id: "infra", nome: "Infraestrutura & Urbanismo", curto: "Infraestrutura", cor: "#6B4FC4", texto: "#FFFFFF", acento: "#6B4FC4", acentoEscuro: "#B79CFF", icone: "via",
       descricao: "Terreno, terraplenagem e implantação: topografia, curvas de nível, plataformas, divisas e entorno." }
   ];
   var COMUM = "comum";
+  /* O PONTO DE COR (29/12/2026): a disciplina de cada aba da fita e de cada vista → a chave do data-nb-disc (a cor é do css/bim-padrao.css). Aba
+     comum (Inserir, Anotar, Vista…) não tem ponto: ela serve a todas. A Modificar usa o amarelo de editar só no destaque dos ícones. */
+  var PONTO_ABA = { arquitetura: "arq", cobertura: "arq", alvenaria: "arq", acabamentos: "arq", marmoraria: "arq", estrutura: "est", metalica: "met", icamento: "met",
+    instalacoes: "hid", eletrica: "ele", marcenaria: "mad", "massa-terreno": "inf", infraestrutura: "inf" };
+  var PONTO_KIT = { arquitetura: "arq", piso: "arq", cd: "arq", forro: "arq", estrutural: "est", metalica: "met", madeira: "mad", hidro: "hid", eletrica: "ele", clima: "cli" };
+  var PONTO_DISC = { arquitetura: "arq", estrutural: "est", hidraulica: "hid", eletrica: "ele", mecanica: "cli" };
   var PADRAO = "completo";
   var MARM = "marmoraria";
   /* os comuns que a área da marmoraria mostra (o resto dos comuns some nela) */
@@ -83,7 +92,7 @@
   ["novo-projeto", "abrir-opbim", "salvar-opbim", "salvar-modelo", "arquivo-obra", "niveis",
    "mover-preciso", "copiar", "espelhar", "girar", "alinhar", "deslocamento", "aparar-canto",
    "medir", "area", "limpar-medidas", "snap", "cotar-selecao", "cotar-vista", "cotas-automaticas", "p7-cota-alinhada", "cota-continua", "p7-cota-linear", "p7-texto",
-   "planta-2d", "home", "orbita", "ortogonal", "estilo", "materiais", "vistas", "lado-a-lado", "tamanho-ui", "atalhos"].forEach(function (id) { ENXUTA_MARM[id] = 1; });
+   "planta-2d", "home", "zoom-janela", "zoom-anterior", "orbita", "ortogonal", "estilo", "materiais", "vistas", "lado-a-lado", "tamanho-ui", "atalhos"].forEach(function (id) { ENXUTA_MARM[id] = 1; });
   /* a licença deste aparelho é só a da marmoraria? (js/marmmodulo.js) — então a área enxuta é a única */
   function soMarm() { try { var MM = global.MarmModulo; return !!(MM && MM.soMarmoraria && MM.soMarmoraria()); } catch (e) { return false; } }
 
@@ -109,7 +118,7 @@
     "converter-ifc",
     /* grupos, fases e opções (js/bimp10ui.js) */
     "demolir", "criar-grupo", "colar-niveis", "editar-grupo", "desagrupar",
-    "fases", "filtro-fase", "opcoes-projeto", "selecionar-id", "localizar-substituir", "advertencias", "limpar-nao-usados", "vista-inicial",
+    "fases", "filtro-fase", "opcoes-projeto", "selecionar-id", "localizar-substituir", "advertencias", "limpar-nao-usados", "vista-inicial", "unidades-projeto", "fx-mao",
     /* volume livre (peça de qualquer disciplina) */
     "extrusao", "revolucao", "varredura", "unir", "subtrair", "empurrar",
     /* Anotar */
@@ -127,11 +136,11 @@
     /* fichas e garantias (js/ativosbim.js): bomba, quadro, ar e elevador são de disciplinas diferentes */
     "equipamentos",
     /* Vista: navegar, exibir, janelas, criar vistas, gráficos, render */
-    "home", "orbita", "voo", "mesa", "imersivo", "ultra", "atalhos",
+    "home", "zoom-janela", "zoom-anterior", "orbita", "voo", "mesa", "imersivo", "ultra", "atalhos",
     "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",
     "nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit",
     "render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "unreal", "apresentar-reforma",
-    "elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "detalhe-area", "vista-desenho", "duplicar-vista",
+    "vista-ocultos", "vista-recortar", "vista-regiao", "elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "detalhe-area", "vista-desenho", "duplicar-vista",
     "visual-pronto", "modelos-vista", "vg-vista", "estilos-objeto", "cores-categoria", "cores-categoria-paleta", "navegador-org", "tabela-quantidades", "levantamento-material",
     /* Folhas e exportação técnica */
     "nova-folha", "posicionar-vista", "revisoes-folha", "lista-folhas", "lista-vistas", "exportar-dxf", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha",
@@ -155,6 +164,8 @@
     "folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem", "folha-polilinha", "folha-arco", "folha-elipse", "folha-poligono", "folha-seta", "folha-hachura", "folha-cota-linear", "folha-cota-alinhada", "folha-cota-cadeia", "folha-chamada", "folha-tabela", "folha-tab-tubos", "folha-tab-conexoes", "folha-tab-acessorios", "folha-tab-modelo", "folha-biblioteca", "folha-salvar-bloco", "folha-legenda", "folha-notas", "folha-formato", "folha-png", "folha-renumerar", "folha-ed-vistas-x", "folha-ed-vistas-y", "folha-ed-girar", "folha-ed-espelhar", "folha-ed-repetir", "folha-ed-alinhar", "folha-ed-distribuir", "folha-ed-agrupar", "folha-ed-desagrupar", "folha-ed-travar", "folha-ed-soltar", "folha-ed-frente", "folha-ed-tras",
     "exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar",
     "ajustar-paredes", "ajustar-tudo-paredes", "rodape", "rodape-acab", "telhado-auto", "telhado-ambientes", "telhado-param", "hid-detalhe", "hid-vista-calculo",
+    /* o que a parede de bloco mostra no 3D (30/12/2026): atrapalha em qualquer disciplina, então o menu vale em todas */
+    "alv-ver", "alv-ferro-sel", "alv-ferro-sempre", "alv-ferro-nunca", "alv-blocos-estilo", "alv-blocos-sempre", "alv-blocos-nunca",
     /* madeiramento da cobertura (tesouras, terças, apoios) */
     "mad-cob", "mad-cob-calc", "mad-cob-ver", "mad-cob-ap-auto", "mad-cob-ap-laje", "mad-cob-ap-paredes", "mad-cob-ap-pilares",
     "mad-cob-fech-fechado", "mad-cob-fech-aberto", "mad-cob-tes-auto", "mad-cob-tes-pratt", "mad-cob-tes-howe", "mad-cob-tes-fink", "mad-cob-aparente", "mad-cob-oculta",
@@ -175,7 +186,7 @@
   ]);
   /* massa e terreno (js/bimterrenoui.js): do civil e da infraestrutura (INF-0) */
   def(["civil", "infra"], [
-    "p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-plataforma", "p11-divisa", "p11-norte", "p11-comp", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover",
+    "p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-plataforma", "p11-divisa", "p11-norte", "p11-comp", "vaga-estacionamento", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover",
     "inf-via-secao", "inf-via-corredor", "inf-via-intersecao", "inf-via-eixo-ver", "inf-via-familias",
     "p11-eixo", "inf-greide", "inf-curvas", "inf-notas", "inf-prancha",
     "p11-cerca", "p11-cerca-divisa", "p11-cercas"
@@ -238,7 +249,7 @@
   def(["civil", "eletrica"], ["cob-luminarias"]);
   def(["civil", "metalica"], ["guarda-corpo"]);
   /* furo na laje: shaft de tubo e de eletroduto também */
-  def(["civil", "estrutura", "hidraulica", "eletrica"], ["furo-laje"]);
+  def(["civil", "estrutura", "hidraulica", "eletrica"], ["furo-laje", "abertura-parede"]);
 
   /* ESTRUTURA (concreto, fundação, armação, fôrma) */
   def("estrutura", ["fundacao", "estrutural", "sondagem"]);
@@ -467,6 +478,10 @@
     },
 
     /* ---- cor e selo ---- */
+    PONTO_ABA: PONTO_ABA,
+    pontoAba: function (aba) { return PONTO_ABA[aba] || ""; },
+    /* a vista: o kit dela manda (planta metálica tem disciplina "Estrutural"); sem kit, o tipo e depois o campo Disciplina */
+    pontoVista: function (v) { return v ? PONTO_KIT[v.kit] || (v.tipo === "estrutural" ? "est" : PONTO_DISC[v.disciplina] || "") : ""; },
     cores: function (disc, tema) {
       var d = porId(disc || this.atual()) || porId(PADRAO);
       return { id: d.id, cor: d.cor, texto: d.texto, acento: tema === "escuro" ? d.acentoEscuro : d.acento };

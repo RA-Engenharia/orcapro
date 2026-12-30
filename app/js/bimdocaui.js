@@ -289,7 +289,9 @@
   function aplicarTamanhos(Lm) {
     var r = E.raiz, ferr = visivel("ferr") && !Lm.rec.ferr && E.cfg.largFerr ? E.cfg.largFerr() : 0, pos = D().onde(Lm, "ferr");
     function px(z) {
-      var v = Lm.tam[z];
+      var v = Lm.tam[z], lt = window.innerWidth || 0;
+      /* coluna nunca arrastada: em tela larga ela nasce com a largura em que o nome cabe (nome do parâmetro inteiro); quem arrastou fica com a dele */
+      if (z === "esq" && v === D().LIM.esq.pad) v = lt >= 1800 ? 358 : (lt >= 1600 ? 320 : v);
       if (ferr && pos && pos.zona === z && (z === "esq" || z === "dir")) v = Math.max(D().LIM[z].min, ferr);
       return v;
     }
@@ -320,6 +322,7 @@
     var rec = E.ativo && E.L.fita.rec;
     E.raiz.setAttribute("data-rv-fita-rec", rec ? "1" : "0");
     if (!rec) { E.fitaSobre = false; }
+    try { if (global.BimBarraOpcoes && global.BimBarraOpcoes.lugar) global.BimBarraOpcoes.lugar(); } catch (eB) {}   /* recolhida, as opções da ferramenta saem para baixo das abas; aberta, voltam para dentro */
     E.raiz.setAttribute("data-rv-fita-sobre", rec && E.fitaSobre ? "1" : "0");
     var pin = E.raiz.querySelector(".rv-fita-pin");
     if (pin) { pin.setAttribute("aria-pressed", rec ? "true" : "false"); pin.title = rec ? "Fixar a fita (mostrar os botões o tempo todo)" : "Recolher a fita (só as abas; clique numa aba para abrir por cima do 3D)"; }

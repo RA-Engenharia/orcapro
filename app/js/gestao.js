@@ -10686,7 +10686,7 @@
       /* o tema da cena só pode ser aplicado DEPOIS que o viewer montar —
        * antes disso não existe host para pintar. Por isso o _bimTemaCena
        * espera o BIM aparecer em vez de chamar direto. */
-      this._bimTemaCena(BimShell.temaSalvo());
+      this._bimTemaCena(BimShell.temaDesenho ? BimShell.temaDesenho() : BimShell.temaSalvo());
       return true;
     },
 
@@ -10696,7 +10696,8 @@
       /* guarda a intenção; quem aplica de fato é _bimTemaAplicar, chamado
        * DEPOIS do BIM.montar — antes disso não existe host para pintar e a
        * chamada falharia em silêncio. */
-      this._bimTemaAlvo = tema === "escuro" ? "revit" : "claro";
+      /* `tema` é o da ÁREA DE DESENHO (js/bimshell.js temaDesenho); escura com a interface clara, o fundo é um tom mais fundo */
+      this._bimTemaAlvo = tema === "escuro" ? (window.BimShell && BimShell.temaSalvo() === "claro" ? "noite" : "revit") : "claro";
       this._bimTemaAplicar();
     },
     _bimTemaAplicar: function () {
@@ -10995,7 +10996,7 @@
         if (!window.AlvAssentamento3D) return false;
         var r = AlvAssentamento3D.alternar();
         var n = r && r.resumo ? r.resumo.paredes : 0;
-        try { UI.toast(r.ligado ? (n ? "Alvenaria assentada: " + n + " parede(s) crua(s), bloco a bloco (de perto; de longe volta o desenho)." : "Nenhuma parede de alvenaria do modelo para assentar.") : "Alvenaria assentada desligada: as paredes voltam ao acabamento.", n || !r.ligado ? "ok" : "alerta", 5000); } catch (e) {}
+        try { UI.toast(r.ligado ? (n ? "Alvenaria assentada: " + n + " parede(s) crua(s), bloco a bloco (de perto; de longe volta o desenho)." + (AlvAssentamento3D.blocosNoEstilo && !AlvAssentamento3D.blocosNoEstilo() ? " Neste estilo de vista a parede fica lisa: para ver os blocos, use Blocos e ferragem." : "") : "Nenhuma parede de alvenaria do modelo para assentar.") : "Alvenaria assentada desligada: as paredes voltam ao acabamento.", n || !r.ligado ? "ok" : "alerta", 5000); } catch (e) {}
         return true;
       };
       reg["elevacoes"] = function () {
@@ -11246,6 +11247,11 @@
       /* PROJETOS BIM (12/10/2026): Novo/Abrir/Salvar passam pelo projeto, e um comando com a tela inicial na frente é a pessoa começando a trabalhar — js/bimprojetosui.js. POR ÚLTIMO: ele embrulha o que os outros registraram */
       /* ORGANIZAÇÃO DA FITA (18/10/2026): aba Modificar (e a contextual), Vista na ordem de trabalho, barra de acesso
          rápido e Caixa de seleção (BX) — js/bimfita.js. DEPOIS de todos os módulos acrescentarem à fita (ele MOVE comandos) */
+      try { if (window.BimZoomJanelaUI) BimZoomJanelaUI.registrar(reg, self); } catch (eZJ) {}   /* ZOOM POR JANELA (ZR) e ANTERIOR (ZP): js/bimzoomjanelaui.js */
+      try { if (window.BimVaoParedeUI) BimVaoParedeUI.registrar(reg, self); } catch (eAb) {}   /* ABERTURA NA PAREDE: js/bimvaoparedeui.js */
+      try { if (window.BimRecorteArr) BimRecorteArr.registrar(reg); } catch (eRc) {}   /* MOSTRAR OCULTOS e RECORTE na aba Vista: js/bimrecortearr.js */
+      try { if (window.BimUnidades) BimUnidades.registrar(reg); } catch (eUn) {}   /* UNIDADES DO PROJETO: js/bimunidades.js */
+      try { if (window.BimVagaUI) BimVagaUI.registrar(reg); } catch (eVg) {}   /* VAGA DE ESTACIONAMENTO: js/bimvagaui.js */
       try { if (window.BimFita) BimFita.registrar(reg, self); } catch (eFita) {}
       try { if (window.BimProjetosUI) BimProjetosUI.registrar(reg, self); } catch (eProj) {}
 
@@ -12080,10 +12086,10 @@
           ]) };
       }
       var st = this._bimVxEst();
-      var v3d = [{ id: "3d", rotulo: "{3D}", icone: "quadrado", arrastar: "d3:atual", fn: function () { self._bimVxAtivar("3d"); }, menu: (window.BimApresentacaoUI && BimApresentacaoUI.menuNo) ? BimApresentacaoUI.menuNo() : undefined }];   /* clique direito: Antes · Obra · Depois e a Apresentação da reforma (js/bimapresentacaoui.js) */
+      var v3d = [{ id: "3d", rotulo: "{3D}", icone: "cubo", arrastar: "d3:atual", fn: function () { self._bimVxAtivar("3d"); }, menu: (window.BimApresentacaoUI && BimApresentacaoUI.menuNo) ? BimApresentacaoUI.menuNo() : undefined }];   /* clique direito: Antes · Obra · Depois e a Apresentação da reforma (js/bimapresentacaoui.js) */
       st.lista.forEach(function (v) {
         if (v.tipo === "2d" || v.tipo === "folha" || v.tipo === "delim") return;   /* planta/corte 2D (e a folha, P8) aparecem no ramo deles; a aba de delimitar não é vista do projeto */
-        v3d.push({ id: "vx:" + v.id, rotulo: v.nome + (v.janela ? " (outra janela)" : ""), icone: "quadrado",
+        v3d.push({ id: "vx:" + v.id, rotulo: v.nome + (v.janela ? " (outra janela)" : ""), icone: "cubo",
                    fn: function () { if (v.janela && !v.janela.closed) { try { v.janela.focus(); } catch (e) {} } else self._bimVxAtivar(v.id); } });
       });
       var pv = []; try { pv = this._bimVistaDaObra() || []; } catch (eV) {}
@@ -12117,7 +12123,7 @@
       try { mods = ((window.BIM && BIM.modelos) || []).filter(function (m) { return m && !m.sintetico; }); } catch (e4) {}
       var arv = [
         { id: "vistas", rotulo: "Vistas (todas)", icone: "planta", filhos: [
-          { id: "v3d", rotulo: "Vistas 3D", icone: "quadrado", filhos: v3d },
+          { id: "v3d", rotulo: "Vistas 3D", icone: "cubo", filhos: v3d },
           { id: "plantas", rotulo: "Plantas de piso", icone: "planta", aberto: !!ramoCortes, filhos: plantas }].concat(ramoCortes ? [ramoCortes] : []).concat(ramoElev ? [ramoElev] : []).concat([
           { id: "pvs", rotulo: "Pontos de vista", icone: "camera", n: pv.length, aberto: false,
             filhos: ramoPv.length ? ramoPv : [{ id: "pv:vazio", rotulo: "Nenhum — salve uma vista ou abra o arquivo da obra", icone: "camera", acao: "vistas" }] }
@@ -15939,7 +15945,7 @@
       try { var fe = b && b.fundoEstado ? b.fundoEstado() : null; if (fe) { fundoAtual = fe.fundo; gradeAtual = !!fe.grade; } } catch (eFu) {}
       try { caixa = id === "3d" ? b.caixaCorteAtiva() : b.vistaCaixaAtiva(id); orto = id === "3d" ? b.ortogonalAtivo() : b.vistaOrtoAtivo(id); } catch (e) {}
       var ret = {
-        daVista: true, semEditarTipo: true, titulo: "Vista 3D: " + nome, icone: "quadrado",
+        daVista: true, semEditarTipo: true, titulo: "Vista 3D: " + nome, icone: "vista3d",
         secoes: [
           { nome: "Gráficos", params: [
             { id: "vista-nome", rotulo: "Nome da vista", leitura: true, valor: nome },
@@ -16008,7 +16014,7 @@
     _bimVxDocs: function () {
       var st = this._bimVxEst();
       var docs = [{ id: "3d", nome: "{3D}", ativo: st.ativa === "3d", fechavel: false }];
-      st.lista.forEach(function (v) { docs.push({ id: v.id, nome: v.nome, ativo: st.ativa === v.id, fora: !!(v.janela && !v.janela.closed), pvId: v.pvId }); });   /* pvId: a vista salva aberta em aba própria fica verde no Navegador */
+      st.lista.forEach(function (v) { docs.push({ id: v.id, nome: v.nome, ativo: st.ativa === v.id, tipo: v.tipo, fora: !!(v.janela && !v.janela.closed), pvId: v.pvId }); });   /* pvId: a vista salva aberta em aba própria fica verde no Navegador */
       if (window.BimShell && BimShell.definirDocs) BimShell.definirDocs(docs, st.lado);
       try { if (window.BimVistaCab) BimVistaCab.atualizar(); } catch (eCb) {}   /* o nome do cabeçalho segue a vista (renomear, desfazer) */
     },

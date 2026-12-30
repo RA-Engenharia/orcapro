@@ -709,6 +709,7 @@
 
     /* ------------------------------------------------ o desenho da prévia (SVG) */
     _desenhar: function (id) {
+      if (global.FerramaoGeral) global.FerramaoGeral.aviso("vista");   /* FERRAMENTA NA MÃO: o ponto do ímã sai DEPOIS do movimento do mouse; sem este aviso a ferramenta parava no ponto anterior */
       this._nDesenho = (this._nDesenho || 0) + 1;   /* o redesenharSugestao adiado confere: já desenhou neste meio-tempo → não repete */
       var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null; if (!c || !c.svg) return;
       var sub = this.ferramenta(); if (!sub) { this._limparCamada(id); return; }
@@ -785,6 +786,7 @@
         var lpD = []; try { lpD = global.BimDescidaUI.previaPlanta(r ? r.p : null) || []; } catch (eD) { lpD = []; }
         lpD.forEach(function (l) { caminho(l.pts, l.cls, l.fechar); });
       }
+      if (global.BimSubFerr) global.BimSubFerr.previaPlanta(sub, r ? r.p : null).forEach(function (l) { caminho(l.pts, l.cls, l.fechar); });
       /* porta/janela: a parede sob o cursor e o vão que vai abrir */
       if (sub === "familia" && r && this._familiaHospedada()) this._desenharVao(id, caminho, r, t, el, u);
       if (sub === "familia") this._desenharSetas(id, g, u);
@@ -1165,6 +1167,8 @@
     },
 
     /* ------------------------------------------------ 3D: a forma também vale lá */
+    /* há contorno começado (pontos ou linhas escolhidas)? — o visto da fita só sai da ferramenta quando não sobra nada (js/bimbarraopcoes.js) */
+    formaPendente: function () { return !!(st.forma && ((st.forma.pts && st.forma.pts.length) || (st.forma.picks && st.forma.picks.length))); },
     cliqueForma: function (sub, p, e) {
       if (!this.ativo() || (e && e._planta)) return false;
       var f = this.modoForma(sub); if (!f) return false;
@@ -1199,6 +1203,8 @@
       if (campo === "forma" || campo === "desloc" || campo === "raio" || campo === "lados") { if (st.forma) this._formaLimpar(); }
       if (st.id) this._desenhar(st.id);
     },
+    /* o ponto que o ímã da planta segura agora, na medida do desenho (js/ferramaogeral.js, a cada quadro: por isso não é o estado() inteiro) */
+    cursorVivo: function () { var r = st.cur; return r && r.p ? { id: st.id, x: r.p.x, y: r.p.z, ima: !!(r.sn && r.sn.tipo) } : null; },
     /* para o e2e e o suporte */
     estado: function () {
       var F = st.forma;

@@ -5567,6 +5567,899 @@ global.BimTrenaMapa = BimTrenaMapa;
 if (typeof module !== "undefined" && module.exports) module.exports = BimTrenaMapa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ferramao.js ==== */
+try {
+(function (global) {
+"use strict";
+var CHAVE = "orcapro:bim:ferramao:v1";
+var PI = Math.PI, RAD = PI / 180;
+var REAL = [{ id: "real", rot: "Real" }, { id: "linha", rot: "Seta normal" }];
+function obra(id, rot, dica, gesto) { return { id: id, rot: rot, dica: dica, pronta: true, opcoes: REAL, padrao: "real", gesto: gesto || null }; }
+var FERRAMENTAS = [
+{ id: "medir", rot: "Medir", dica: "Trena, no 3D e nas vistas", pronta: true,
+opcoes: [{ id: "trena", rot: "Trena de obra" }, { id: "laser", rot: "Trena a laser" }, { id: "linha", rot: "Linha simples" }], padrao: "trena" },
+obra("nivel", "Nível a laser", "Topografia, platô e cotas de nível", "linha"),
+obra("esquadro", "Esquadro", "Ângulo, cota angular e inclinação", "giro"),
+obra("colher", "Colher de pedreiro", "Parede, pilar, viga, fundação, escada e rampa"),
+obra("desempenadeira", "Desempenadeira", "Laje, piso, rodapé e ambiente", "desliza"),
+obra("grifo", "Chave grifo", "Tubos e peças de água, esgoto, gás e ar"),
+obra("alicate", "Alicate", "Eletroduto, eletrocalha e pontos de elétrica"),
+obra("serrote", "Serrote", "Aparar, estender e dividir"),
+obra("rolo", "Rolo de pintura", "Pintar e tirar a pintura", "faixa"),
+obra("marreta", "Marreta", "Apagar e demolir", "golpe"),
+obra("lapis", "Lápis de carpinteiro", "Eixos, divisas, linhas, cotas e textos"),
+obra("tocha", "Tocha de solda", "Pilar, viga, terça e chapa de aço", "faisca"),
+obra("carimbo", "Carimbo", "Símbolos e legendas das vistas e da prancha", "bate")
+];
+function lista(o) { var r = {}, k; for (k in o) if (o.hasOwnProperty(k)) o[k].split(" ").forEach(function (n) { if (n) r[n] = k; }); return r; }
+var POR_SUB = lista({
+nivel: "p11-topo p11-plataforma p11-rotular",
+colher: "parede pilar viga fundacao escada rampa",
+desempenadeira: "laje piso rodape ambiente",
+grifo: "cob-descida",
+serrote: "aparar aparar-varios dividir dividir-face",
+rolo: "pintar remover-pintura",
+marreta: "apagar",
+lapis: "eixo separador anotar cota extrusao varredura p11-divisa p11-subregiao p11-eixo p11-cerca",
+tocha: "met-pilar met-viga met-diagonal met-terca met-chapa-cliques met-pronta-colocar met-tanque-colocar"
+});
+var POR_COTA3D = { angular: "esquadro", inclinacao: "esquadro", elevacao: "nivel" };
+var POR_ANOT = lista({
+esquadro: "p7-cota-angular p7-cota-inclinacao", nivel: "p7-cota-elevacao p7-nivel-cota", carimbo: "p7-simbolo p7-legenda p7-componente p7-nota-chave",
+lapis: "p7-cota-alinhada cota-continua p7-cota-linear p7-cota-radial p7-cota-diametro p7-cota-arco cota-coordenada p7-texto p7-linha-detalhe p7-regiao p7-mascara p7-nuvem"
+});
+var FOLHA_CARIMBO = { norte: 1, imagem: 1, escala: 1 };
+var ELETRICA = { eletrica: 1, bandeja: 1 };
+function comando(e) {
+if (!e) return null;
+if (e.folha) return FOLHA_CARIMBO[e.folha] ? "carimbo" : "lapis";
+if (e.anot) return POR_ANOT[e.anot] || null;
+if (e.ang) return "esquadro";
+if (e.corte) return "lapis";
+if (e.sub === "inst") { var i = e.inst || {}; if (i.ferramenta === "linha-ref") return "lapis"; if (!i.grupo) return null; return ELETRICA[i.grupo] ? "alicate" : "grifo"; }
+if (e.sub === "cota3d") return POR_COTA3D[e.cota3d] || "lapis";
+return e.sub && POR_SUB.hasOwnProperty(e.sub) ? POR_SUB[e.sub] : null;
+}
+function naMao(e, p) { var f = comando(e), d = f && ferramenta(f); return d && d.pronta && escolha(p, f) === "real" ? f : null; }
+function ferramenta(id) { for (var i = 0; i < FERRAMENTAS.length; i++) if (FERRAMENTAS[i].id === id) return FERRAMENTAS[i]; return null; }
+function prontas() { return FERRAMENTAS.filter(function (f) { return f.pronta; }); }
+var TAMANHOS = { pequeno: 0.76, medio: 1 };
+var TRANSP = { auto: { rot: "Automática", sobre: 0.35, mira: 0.35 }, forte: { rot: "Mais visível", sobre: 0.65, mira: 0.5 }, leve: { rot: "Mais discreta", sobre: 0.22, mira: 0.15 } };
+var FURO = 14;
+function padrao() {
+var p = { v: 1, ligado: true, tam: "medio", transp: "auto", laser: "vao", itens: {} };
+FERRAMENTAS.forEach(function (f) { p.itens[f.id] = f.padrao; });
+return p;
+}
+function lerPrefs(txt) {
+var p = padrao(), o = null;
+try { o = typeof txt === "string" ? JSON.parse(txt) : txt; } catch (e) { o = null; }
+if (!o || typeof o !== "object") return p;
+if (typeof o.ligado === "boolean") p.ligado = o.ligado;
+if (typeof o.tam === "string" && TAMANHOS.hasOwnProperty(o.tam)) p.tam = o.tam;
+if (typeof o.transp === "string" && TRANSP.hasOwnProperty(o.transp)) p.transp = o.transp;
+if (o.laser === "vao" || o.laser === "dois") p.laser = o.laser;
+var it = o.itens && typeof o.itens === "object" ? o.itens : {};
+FERRAMENTAS.forEach(function (f) { var v = it[f.id]; if (typeof v === "string" && f.opcoes.some(function (q) { return q.id === v; })) p.itens[f.id] = v; });
+return p;
+}
+function escolha(p, id) { if (!p || !p.ligado) return "linha"; return (p.itens && p.itens[id]) || "linha"; }
+var ANG_LIVRE = 38 * RAD, FOLGA = 26;
+function ladoLivre(x, y, w, h, alc, antes, abaixo) {
+var a = antes || { sx: 1, sy: abaixo ? 1 : -1 }, r = { sx: a.sx, sy: a.sy };
+var ax = alc * Math.cos(ANG_LIVRE), ay = alc * Math.sin(ANG_LIVRE), pref = abaixo ? 1 : -1;
+if (r.sx > 0) { if (x + ax > w) r.sx = -1; } else if (x + ax + FOLGA < w) r.sx = 1;
+if (x - ax < 0 && r.sx < 0) r.sx = 1;
+if (r.sy === pref) { if (pref < 0 ? y - ay < 0 : y + ay > h) r.sy = -pref; } else if (pref < 0 ? y - ay - FOLGA > 0 : y + ay + FOLGA < h) r.sy = pref;
+r.ang = Math.atan2(r.sy * Math.sin(ANG_LIVRE), r.sx * Math.cos(ANG_LIVRE));
+return r;
+}
+function posicao(at, lado, tam) {
+var pq = tam === "pequeno", k = TAMANHOS[pq ? "pequeno" : "medio"], h = lado.sx > 0 ? "d" : "e", v = lado.sy > 0 ? "b" : "c", p = at.poses[h + v] || at.poses[h + (v === "b" ? "c" : "b")], r = p.rec[pq ? 1 : 0];
+return { pose: p.i, x: p.u[0] * r - p.anc[0] * k, y: p.u[1] * r - p.anc[1] * k, w: at.cel[0] * k, h: at.cel[1] * k, larg: p.tam[0] * k, alt: p.tam[1] * k, ax: p.anc[0] * k, ay: p.anc[1] * k, ux: p.u[0], uy: p.u[1], k: k };
+}
+function alcance(at, tam) { var q = posicao(at, { sx: 1, sy: -1 }, tam); return Math.max((q.x + q.larg) / Math.cos(ANG_LIVRE), -q.y / Math.sin(ANG_LIVRE)); }
+function norm(a) { while (a > PI) a -= 2 * PI; while (a <= -PI) a += 2 * PI; return a; }
+function giraPara(de, para, dt, tau) { var d = norm(para - de); if (!tau || Math.abs(d) < 0.002) return norm(para); return norm(de + d * (1 - Math.exp(-dt / tau))); }
+function suave(a, b, x) { var t = (x - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
+function fotoDe(ang, giros, doisLados, antes) {
+var lado = 1, g = norm(ang);
+if (doisLados) {
+var ab = Math.abs(g), h = 9 * RAD;
+lado = antes === 1 ? (ab > PI / 2 + h ? -1 : 1) : antes === -1 ? (ab < PI / 2 - h ? 1 : -1) : (ab > PI / 2 ? -1 : 1);
+if (lado < 0) g = norm(g - PI);
+}
+var gr = g / RAD, n = giros.length, i;
+if (gr <= giros[0]) { if (!doisLados && giros[n - 1] - giros[0] < 359) { var vao = giros[0] + 360 - giros[n - 1], t0 = (gr + 360 - giros[n - 1]) / vao; return { lado: lado, giro: g, a: n - 1, b: 0, p: Math.max(0, Math.min(1, t0)) }; } return { lado: lado, giro: g, a: 0, b: 0, p: 0 }; }
+if (gr >= giros[n - 1]) return { lado: lado, giro: g, a: n - 1, b: n - 1, p: 0 };
+for (i = 0; i + 1 < n; i++) if (gr <= giros[i + 1]) return { lado: lado, giro: g, a: i, b: i + 1, p: (gr - giros[i]) / (giros[i + 1] - giros[i]) };
+return { lado: lado, giro: g, a: n - 1, b: n - 1, p: 0 };
+}
+var T_CLIQUE = 200, T_MIRA = 300;
+function alfaAlvo(e, transp) {
+var t = TRANSP[transp] || TRANSP.auto;
+if (e.clique != null && e.clique < T_CLIQUE) return 1;
+if (!e.sobre) return 1;
+return e.parado >= T_MIRA ? t.mira : t.sobre;
+}
+function alfaPasso(atual, alvo, dt, seco) { if (seco) return alvo; var d = alvo - atual; return Math.abs(d) < 0.01 ? alvo : atual + d * (1 - Math.exp(-dt / (d > 0 ? 28 : 75))); }
+function alfaPonta(a) { return Math.max(0.62, a); }
+function alfaFita(a) { return 0.72 + 0.28 * a; }
+var PERTO = 1e-4;
+function segmento(A, B, w, h) {
+var f0 = 0, f1 = 1, dw = B[3] - A[3];
+if (A[3] < PERTO && B[3] < PERTO) return null;
+if (A[3] < PERTO) f0 = (PERTO - A[3]) / dw + 1e-6; else if (B[3] < PERTO) f1 = (PERTO - A[3]) / dw - 1e-6;
+var mx = w / 2, my = h / 2;
+var X0 = (A[0] + A[3]) * mx, Xd = (B[0] + B[3]) * mx - X0, Y0 = (A[3] - A[1]) * my, Yd = (B[3] - B[1]) * my - Y0, W0 = A[3];
+var kx = Xd * W0 - X0 * dw, ky = Yd * W0 - Y0 * dw, K = Math.sqrt(kx * kx + ky * ky);
+function em(f) { var W = W0 + dw * f; return [(X0 + Xd * f) / W, (Y0 + Yd * f) / W, W]; }
+var a = em(f0), b = em(f1);
+return { f0: f0, f1: f1, a: a, b: b, em: em, dw: dw, W0: W0, K: K, comp: Math.hypot ? Math.hypot(b[0] - a[0], b[1] - a[1]) : Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])), cortadoA: f0 > 0, cortadoB: f1 < 1 };
+}
+function pxPorM(s, d, f) { var W = s.W0 + s.dw * f; return s.K / (W * W) / d; }
+var PASSOS = [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 50, 100];
+var ROTULOS = [0.01, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100];
+function multiplo(k, s, maior) { var r = k * s / maior; return Math.abs(r - Math.round(r)) < 1e-6; }
+function faixa(s, d, passo, min) {
+var Wm = Math.sqrt(s.K * passo / (min * d));
+if (Math.abs(s.dw) < 1e-12) return s.W0 <= Wm ? [s.f0, s.f1] : null;
+var f = (Wm - s.W0) / s.dw, r = s.dw > 0 ? [s.f0, Math.min(s.f1, f)] : [Math.max(s.f0, f), s.f1];
+return r[1] >= r[0] ? r : null;
+}
+function visivel(s, cx) {
+if (!cx) return [s.f0, s.f1];
+var a = s.a, b = s.b, u0 = 0, u1 = 1, dx = b[0] - a[0], dy = b[1] - a[1];
+var t = [[-dx, a[0] - cx[0]], [dx, cx[2] - a[0]], [-dy, a[1] - cx[1]], [dy, cx[3] - a[1]]];
+for (var i = 0; i < 4; i++) { var p = t[i][0], q = t[i][1]; if (Math.abs(p) < 1e-9) { if (q < 0) return null; continue; } var r = q / p; if (p < 0) { if (r > u1) return null; if (r > u0) u0 = r; } else { if (r < u0) return null; if (r < u1) u1 = r; } }
+function f(u) { var x = a[0] + dx * u, y = a[1] + dy * u, X = Math.abs(dx) >= Math.abs(dy), p0 = X ? s.a[0] : s.a[1], p1 = X ? s.b[0] : s.b[1], pp = X ? x : y; if (Math.abs(p1 - p0) < 1e-9) return s.f0; var v = (pp - p0) / (p1 - p0), Wa = s.a[2], Wb = s.b[2]; return s.f0 + (s.f1 - s.f0) * (v * Wa) / (Wb + v * (Wa - Wb)); }
+var fa = f(u0), fb = f(u1); return fa <= fb ? [fa, fb] : [fb, fa];
+}
+function rotuloDe(t) {
+var mm = Math.round(t * 1000), m = Math.floor(mm / 1000), r = mm - m * 1000;
+if (r === 0) return { txt: m + " m", metro: true };
+return { txt: String(r / 10).replace(".", ","), dez: r % 100 === 0 };
+}
+function graduacao(s, d, opc) {
+var o = opc || {}, min = o.minRisco || 4.5, minR = o.minRotulo || 26, minM = Math.max(minR, o.minMetro || 0), teto = o.teto || 700, out = { riscos: [], rotulos: [], passo: 0 }, i, k;
+if (!s || !(d > 0)) return out;
+var v = visivel(s, o.caixa); if (!v) return out;
+var fx = PASSOS.map(function (p) { return faixa(s, d, p, min); });
+function finoEm(f) { for (var q = 0; q < PASSOS.length; q++) if (fx[q] && f >= fx[q][0] - 1e-9 && f <= fx[q][1] + 1e-9) return q; return PASSOS.length; }
+for (i = PASSOS.length - 1; i >= 0; i--) {
+var p = PASSOS[i], r = fx[i]; if (!r) continue;
+var ka = Math.ceil(Math.max(r[0], v[0]) * d / p - 1e-6), kb = Math.floor(Math.min(r[1], v[1]) * d / p + 1e-6), maior = PASSOS[i + 1];
+if (kb < ka) continue; if (out.riscos.length + (kb - ka) > teto) break;
+out.passo = p;
+for (k = ka; k <= kb; k++) { if (maior && multiplo(k, p, maior)) continue; var f = k * p / d; if (f > 1 + 1e-9) continue; var q = s.em(f); out.riscos.push({ t: k * p, x: q[0], y: q[1], W: q[2], n: Math.min(3, i - finoEm(f)) }); }
+}
+for (i = 0; i < ROTULOS.length; i++) {
+var pr = ROTULOS[i], ja = Math.max(1, Math.ceil(v[0] * d / pr - 1e-6)), jb = Math.floor(Math.min(1, v[1]) * d / pr + 1e-6); if (jb < ja) break;
+if (jb - ja > 160) continue;
+if (jb > ja) { var kt = s.dw > 0 ? jb : ja, e1 = s.em(kt * pr / d), e2 = s.em((kt === jb ? jb - 1 : ja + 1) * pr / d), ex = e1[0] - e2[0], ey = e1[1] - e2[1]; if (Math.sqrt(ex * ex + ey * ey) < (pr >= 1 ? minM : minR)) continue; }
+out.passoNum = pr;
+for (k = ja; k <= jb; k++) { var z = s.em(k * pr / d), rt = rotuloDe(k * pr); out.rotulos.push({ t: k * pr, x: z[0], y: z[1], W: z[2], txt: rt.txt, metro: !!rt.metro, dez: !!rt.dez }); }
+break;
+}
+return out;
+}
+var T_SEGURA = 1100, SOLTA_PX = 16, T_TRANCO = 150;
+function Estado() { this.fase = "fora"; this.desde = 0; this.saindo = false; this.dur = 0; this.mx = 0; this.my = 0; }
+Estado.prototype.vai = function (f, t) { this.fase = f; this.desde = t; };
+Estado.prototype.ligar = function (t) { if (this.fase === "fora" || this.saindo) this.vai("livre", t); this.saindo = false; };
+Estado.prototype.desligar = function (t, comp, seco) { if (this.fase === "fora") return; var fita = this.fase === "puxando" || this.fase === "travada" || this.fase === "recolhe"; if (!fita || seco || !(comp > 4)) { this.vai("fora", t); this.saindo = false; return; } if (this.fase !== "recolhe") this.recolher(t, comp); this.saindo = true; };
+Estado.prototype.ponto = function (t) { this.vai("puxando", t); this.saindo = false; };
+Estado.prototype.medida = function (t, x, y) { this.vai("travada", t); this.mx = x; this.my = y; };
+Estado.prototype.recolher = function (t, comp) { this.vai("recolhe", t); this.dur = Math.max(130, Math.min(280, 110 + comp * 0.25)); };
+Estado.prototype.quadro = function (t, x, y, comp, seco) {
+var d = t - this.desde;
+if (this.fase === "travada") {
+if (d > T_SEGURA || Math.abs(x - this.mx) + Math.abs(y - this.my) > SOLTA_PX) { if (seco) this.vai("livre", t); else this.recolher(t, comp); }
+return true;
+}
+if (this.fase === "recolhe") { if (seco || d >= this.dur + T_TRANCO) { this.vai(this.saindo ? "fora" : "livre", t); this.saindo = false; } return true; }
+return false;
+};
+Estado.prototype.fora = function (t) { if (this.fase !== "recolhe") return this.fase === "puxando" || this.fase === "travada" ? 1 : 0; var k = Math.min(1, (t - this.desde) / this.dur); return 1 - k * k * (0.35 + 0.65 * k); };
+Estado.prototype.tranco = function (t) { if (this.fase !== "recolhe") return 0; var k = (t - this.desde - this.dur) / T_TRANCO; return k <= 0 || k >= 1 ? 0 : 6 * Math.sin(k * PI * 2) * (1 - k) * (1 - k); };
+var COLADO = 0.005;
+function oposta(acertos) { for (var i = 0; i < (acertos || []).length; i++) { var a = acertos[i]; if (a && a.visivel && a.dist > COLADO) return a; } return null; }
+function contornos(d) {
+var s = String(d || ""), out = [], re = /([MLZ])([^MLZ]*)/g, m, at = null, n; if (/[^MLZ\d\s.,eE+-]/.test(s)) return out;
+while ((m = re.exec(s))) { if (m[1] === "Z") { if (at) at.f = true; continue; } n = m[2].match(/-?\d*\.?\d+(?:[eE][+-]?\d+)?/g) || []; if (m[1] === "M") { at = { pts: [], f: false }; out.push(at); } for (var i = 0; at && i + 1 < n.length; i += 2) at.pts.push([+n[i], +n[i + 1]]); }
+return out.filter(function (c) { return c.pts.length > 1; });
+}
+function porLado(pecas, f) { var i, j, k; for (i = 0; i < pecas.length; i++) for (j = 0; j < pecas[i].length; j++) { var c = pecas[i][j], q = c.pts, n = c.f ? q.length : q.length - 1; for (k = 0; k < n; k++) f(q[k], q[(k + 1) % q.length]); } }
+function noCheio(pecas, x, y) {
+for (var i = 0; i < pecas.length; i++) { var d = false; for (var j = 0; j < pecas[i].length; j++) { var c = pecas[i][j], q = c.pts; if (!c.f) continue; for (var k = 0, l = q.length - 1; k < q.length; l = k++) if ((q[k][1] > y) !== (q[l][1] > y) && x < (q[l][0] - q[k][0]) * (y - q[k][1]) / (q[l][1] - q[k][1]) + q[k][0]) d = !d; } if (d) return true; }
+return false;
+}
+function vaoDesenho(pecas, p, tol) {
+var bd = tol, q = null, n = null, e = COLADO + 0.001;
+porLado(pecas || [], function (a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy; if (l2 < 1e-10) return; var k = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.y - a[1]) * dy) / l2)), x = a[0] + dx * k, y = a[1] + dy * k, d = Math.sqrt((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y)); if (d < bd) { bd = d; q = { x: x, y: y }; var l = Math.sqrt(l2); n = [-dy / l, dx / l]; } });
+if (!q) return { ok: false, motivo: "longe" };
+var A = noCheio(pecas, q.x + n[0] * e, q.y + n[1] * e), B = noCheio(pecas, q.x - n[0] * e, q.y - n[1] * e), s = A && !B ? -1 : B && !A ? 1 : (p.x - q.x) * n[0] + (p.y - q.y) * n[1] < 0 ? -1 : 1;
+if (A && B) return { ok: false, motivo: "dentro" };
+var ux = n[0] * s, uy = n[1] * s, t = Infinity;
+porLado(pecas, function (a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], den = ux * dy - uy * dx; if (Math.abs(den) < 1e-9) return; var wx = a[0] - q.x, wy = a[1] - q.y, k = (wx * dy - wy * dx) / den, v = (wx * uy - wy * ux) / den; if (k > COLADO && k < t && v > -1e-9 && v < 1 + 1e-9) t = k; });
+return t < Infinity ? { ok: true, a: q, b: { x: q.x + ux * t, y: q.y + uy * t }, d: t } : { ok: false, motivo: "aberto" };
+}
+function meioVisivel(a, b, w, h, m) {
+var t0 = 0, t1 = 1, d = [b[0] - a[0], b[1] - a[1]], lim = [w - m, h - m];
+for (var i = 0; i < 2; i++) { if (Math.abs(d[i]) < 1e-9) { if (a[i] < m || a[i] > lim[i]) return null; continue; } var p = (m - a[i]) / d[i], q = (lim[i] - a[i]) / d[i]; if (p > q) { var z = p; p = q; q = z; } if (p > t0) t0 = p; if (q < t1) t1 = q; }
+if (t0 >= t1) return null; var k = (t0 + t1) / 2; return [a[0] + d[0] * k, a[1] + d[1] * k];
+}
+function visor(txt) { var m = /(-?\d+(?:[.,]\d+)?)\s*(m²|(?:mm|cm|m)\b)/.exec(String(txt || "")); return m ? { n: m[1], un: m[2] } : { n: "\u2013 \u2013", un: "m" }; }
+var Ferramao = {
+CHAVE: CHAVE, FERRAMENTAS: FERRAMENTAS, TAMANHOS: TAMANHOS, TRANSP: TRANSP, FURO: FURO, PASSOS: PASSOS, COLADO: COLADO, T_MIRA: T_MIRA, T_CLIQUE: T_CLIQUE,
+comando: comando, naMao: naMao, MAPA: { sub: POR_SUB, anot: POR_ANOT, folha: FOLHA_CARIMBO, cota3d: POR_COTA3D }, posicao: posicao, alcance: alcance,
+ferramenta: ferramenta, prontas: prontas, padrao: padrao, lerPrefs: lerPrefs, escolha: escolha,
+ladoLivre: ladoLivre, norm: norm, giraPara: giraPara, suave: suave, fotoDe: fotoDe,
+alfaAlvo: alfaAlvo, alfaPasso: alfaPasso, alfaPonta: alfaPonta, alfaFita: alfaFita,
+segmento: segmento, pxPorM: pxPorM, visivel: visivel, graduacao: graduacao, rotuloDe: rotuloDe,
+Estado: Estado, oposta: oposta, contornos: contornos, vaoDesenho: vaoDesenho, visor: visor, meioVisivel: meioVisivel
+};
+global.Ferramao = Ferramao;
+if (typeof module !== "undefined" && module.exports) module.exports = Ferramao;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ferramaoatlas.js ==== */
+try {
+(function (global) {
+"use strict";
+var FerramaoAtlas = {"trena-corpo":{"cel":[394,214],"anc":[197,179],"pxmm":2.3,"giros":[-90,-45,0,45,90],"linhas":{"3d+":{"l":0,"u":[0.9316,0],"y":[-0.2181,-0.7998],"z":[-0.2907,0.6002]},"3d-":{"l":1,"u":[-0.9316,0],"y":[0.2181,-0.7998],"z":[-0.2907,-0.6002]},"cima+":{"l":2,"u":[0.9944,0],"y":[-0.0959,-0.4278],"z":[-0.0454,0.9039]},"cima-":{"l":3,"u":[-0.9944,0],"y":[0.0959,-0.4278],"z":[-0.0454,-0.9039]}}},"trena-gancho":{"cel":[130,122],"anc":[65,83],"pxmm":2.3,"giros":[-90,-45,0,45,90],"linhas":{"3d+":{"l":0,"u":[0.9316,0],"y":[-0.2181,-0.7998],"z":[-0.2907,0.6002],"tom":["#fbd455","#fbd448","#fbd240","#fbd23a","#fbd136","#fbd137","#fcd43b","#fbd141","#fcd647"]},"3d-":{"l":1,"u":[-0.9316,0],"y":[0.2181,-0.7998],"z":[-0.2907,-0.6002],"tom":["#fad154","#face4c","#f9ca43","#f9c839","#f8c634","#f8c32f","#f7c02d","#f7c12d","#f5bd2c"]},"cima+":{"l":2,"u":[0.9944,0],"y":[-0.0959,-0.4278],"z":[-0.0454,0.9039],"tom":["#faca39","#face40","#fbd046","#fad04a","#f9cc4c","#f9cb4d","#f7c649","#f7c345","#f5bc3e"]},"cima-":{"l":3,"u":[-0.9944,0],"y":[0.0959,-0.4278],"z":[-0.0454,-0.9039],"tom":["#f9c531","#f8c535","#f9c738","#f8c43a","#f6bf3a","#f6bf3a","#f5be38","#f2b734","#efb231"]}}},"laser-corpo":{"cel":[270,144],"anc":[242,92],"pxmm":1.9,"giros":[-135,-90,-45,0,45,90,135,180],"linhas":{"3d+":{"l":0,"u":[0.9262,0],"y":[-0.1525,-0.9146],"z":[-0.3449,0.4045]},"cima+":{"l":1,"u":[0.9881,0],"y":[-0.0271,-0.9844],"z":[-0.1517,0.1757]}}},"obra":{"nivel":{"cel":[64,75],"poses":{"dc":{"i":0,"anc":[8,23.5],"u":[1,0],"rec":[20,18.8],"tam":[62.5,74]},"ec":{"i":1,"anc":[50,23.5],"u":[-1,0],"rec":[23,21.1],"tam":[62.5,72.5]}}},"esquadro":{"cel":[85,87],"poses":{"dc":{"i":0,"anc":[2.5,76],"u":[0.5018,-0.865],"rec":[18.2,17.5],"tam":[59,86]},"ec":{"i":1,"anc":[52,76],"u":[-0.5138,-0.8579],"rec":[21.4,19.8],"tam":[58.5,86]},"db":{"i":2,"anc":[3,2],"u":[0.8607,0.5092],"rec":[15.8,15.6],"tam":[84,61]},"eb":{"i":3,"anc":[76.5,2],"u":[-0.8654,0.5011],"rec":[15.8,15.6],"tam":[84,61]}}},"colher":{"cel":[92,74],"poses":{"dc":{"i":0,"anc":[1,65],"u":[0.7774,-0.629],"rec":[15.2,15.1],"tam":[81.5,73]},"ec":{"i":1,"anc":[76.5,65],"u":[-0.782,-0.6233],"rec":[19.3,18.3],"tam":[81,73]},"db":{"i":2,"anc":[1,1.5],"u":[0.8536,0.5209],"rec":[15.3,15.2],"tam":[91,60]},"eb":{"i":3,"anc":[85.5,1.5],"u":[-0.8568,0.5157],"rec":[15.3,15.2],"tam":[90,60]}}},"desempenadeira":{"cel":[89,74],"poses":{"dc":{"i":0,"anc":[11,49],"u":[0.8182,-0.575],"rec":[19.3,18.3],"tam":[88,64.5]},"ec":{"i":1,"anc":[74,49],"u":[-0.8321,-0.5547],"rec":[22.6,20.8],"tam":[88,65]},"db":{"i":2,"anc":[4.5,14],"u":[0.8719,0.4896],"rec":[16.3,16.2],"tam":[75.5,73]},"eb":{"i":3,"anc":[67,14],"u":[-0.867,0.4983],"rec":[18,17.3],"tam":[75.5,73]}}},"grifo":{"cel":[46,90],"poses":{"dc":{"i":0,"anc":[10.5,65.5],"u":[0.9659,0.2588],"rec":[22.5,20.7],"tam":[44.5,88.5]},"ec":{"i":1,"anc":[30,65.5],"u":[-0.9659,0.2588],"rec":[23.2,21.2],"tam":[44.5,88.5]},"db":{"i":2,"anc":[10.5,16],"u":[0.9659,-0.2588],"rec":[22.8,20.9],"tam":[44.5,88]},"eb":{"i":3,"anc":[30,16],"u":[-0.9659,-0.2588],"rec":[27.3,24.3],"tam":[44.5,88]}}},"alicate":{"cel":[79,75],"poses":{"dc":{"i":0,"anc":[3,64.5],"u":[0.737,-0.6759],"rec":[17.6,17],"tam":[76.5,74]},"ec":{"i":1,"anc":[69.5,64.5],"u":[-0.7421,-0.6703],"rec":[21.9,20.2],"tam":[76.5,74]},"db":{"i":2,"anc":[3,3.5],"u":[0.7443,0.6678],"rec":[16.2,15.9],"tam":[77,74]},"eb":{"i":3,"anc":[70.5,3.5],"u":[-0.7493,0.6622],"rec":[16.2,15.9],"tam":[77.5,74]}}},"serrote":{"cel":[95,70],"poses":{"dc":{"i":0,"anc":[2.5,57.5],"u":[0.858,-0.5136],"rec":[16.4,16.1],"tam":[92,68.5]},"ec":{"i":1,"anc":[85.5,57.5],"u":[-0.8605,-0.5094],"rec":[21.1,19.7],"tam":[92,68.5]},"db":{"i":2,"anc":[3.5,4],"u":[0.8715,0.4904],"rec":[15.9,15.6],"tam":[93.5,68.5]},"eb":{"i":3,"anc":[86,4],"u":[-0.8739,0.4862],"rec":[16.1,15.9],"tam":[93,68.5]}}},"rolo":{"cel":[79,77],"poses":{"dc":{"i":0,"anc":[17,51],"u":[0.692,-0.7219],"rec":[19,18],"tam":[77,75]},"ec":{"i":1,"anc":[56,51],"u":[-0.7785,-0.6276],"rec":[22.7,20.8],"tam":[77.5,75]},"db":{"i":2,"anc":[15.5,18.5],"u":[0.7811,0.6245],"rec":[16,15.8],"tam":[75.5,76]},"eb":{"i":3,"anc":[56,18.5],"u":[-0.7164,0.6977],"rec":[16.7,16.3],"tam":[75.5,76]}}},"marreta":{"cel":[91,46],"poses":{"dc":{"i":0,"anc":[17.5,33],"u":[-0.2588,-0.9659],"rec":[25.1,22.7],"tam":[90,45]},"ec":{"i":1,"anc":[68,33],"u":[0.2588,-0.9659],"rec":[23.8,21.7],"tam":[90,45]},"db":{"i":2,"anc":[17.5,5],"u":[-0.2588,0.9659],"rec":[18.7,17.8],"tam":[90,45]},"eb":{"i":3,"anc":[68,5],"u":[0.2588,0.9659],"rec":[18.7,17.8],"tam":[90,45]}}},"lapis":{"cel":[66,73],"poses":{"dc":{"i":0,"anc":[1,64.5],"u":[0.6631,-0.7486],"rec":[15.2,15.1],"tam":[63.5,71]},"ec":{"i":1,"anc":[58.5,64.5],"u":[-0.6694,-0.7429],"rec":[18.7,17.8],"tam":[63,71]},"db":{"i":2,"anc":[1,1],"u":[0.669,0.7433],"rec":[15.2,15.1],"tam":[64.5,71.5]},"eb":{"i":3,"anc":[59,1],"u":[-0.675,0.7378],"rec":[15.2,15.1],"tam":[63.5,71.5]}}},"tocha":{"cel":[102,66],"poses":{"dc":{"i":0,"anc":[1,53],"u":[0.8722,-0.4892],"rec":[15.6,15.4],"tam":[87,64.5]},"ec":{"i":1,"anc":[82,53],"u":[-0.8747,-0.4847],"rec":[19,18.1],"tam":[86.5,64.5]},"db":{"i":2,"anc":[1,11],"u":[0.9998,-0.021],"rec":[15.6,15.4],"tam":[101,29.5]},"eb":{"i":3,"anc":[96,11],"u":[-0.9998,-0.0208],"rec":[16.5,16.2],"tam":[100.5,29.5]}}},"carimbo":{"cel":[64,81],"poses":{"dc":{"i":0,"anc":[21,59.5],"u":[0.4551,-0.8904],"rec":[24.2,22],"tam":[63,79.5]},"ec":{"i":1,"anc":[37.5,59.5],"u":[-0.4721,-0.8815],"rec":[27.2,24.2],"tam":[62.5,79.5]},"db":{"i":2,"anc":[20,11.5],"u":[0.4668,0.8844],"rec":[20.4,19.1],"tam":[62,78]},"eb":{"i":3,"anc":[37.5,11.5],"u":[-0.4839,0.8751],"rec":[20.5,19.2],"tam":[61.5,78]}}}}};
+global.FerramaoAtlas = FerramaoAtlas;
+if (typeof module !== "undefined" && module.exports) module.exports = FerramaoAtlas;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ferramaoui.js ==== */
+try {
+(function (global) {
+"use strict";
+var doc = global.document, PASTA = "./img/ferramao/";
+var KMM = { trena: 0.86, laser: 0.76 };
+var PONTA = 16;
+var RECUO = { trena: 22, laser: 28 };
+var ALCANCE = { trena: 98, laser: 116 };
+var LARG = 30;
+var CONCHA = 2.2;
+var VISOR = { x: -33, y: 0, z: 15.2, w: 37.2, h: 36, ap: [0, -10.5, 1.5] };
+var ARQ = { trena: ["trena-corpo", "trena-gancho"], laser: ["laser-corpo"] };
+var U = null;
+var prefs = null, img = {}, red = {};
+var ST = { n: 0, soma: 0, max: 0, ult: [], vao: [] };
+function FM() { return global.Ferramao; }
+function AT() { return global.FerramaoAtlas || {}; }
+function agora() { return global.performance && performance.now ? performance.now() : +new Date(); }
+function seco() { try { return !!(global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; } }
+function geral() { return global.FerramaoGeral || null; }
+function P() { if (!prefs) { var t = null; try { t = global.localStorage.getItem(FM().CHAVE); } catch (e) {} prefs = FM().lerPrefs(t); } return prefs; }
+function grava() { try { global.localStorage.setItem(FM().CHAVE, JSON.stringify(P())); } catch (e) {} }
+function el(tag, css, attr) { var e = doc.createElement(tag); if (css) e.style.cssText = css; for (var k in attr || {}) if (attr.hasOwnProperty(k)) e.setAttribute(k, attr[k]); return e; }
+function rot(v, g) { var c = Math.cos(g), s = Math.sin(g); return [v[0] * c - v[1] * s, v[0] * s + v[1] * c]; }
+function buscar(n, fim) { var i = new Image(); img[n] = { i: i, ok: false }; i.onload = function () { img[n].ok = true; if (U) { U.chave = ""; pedir(); } if (fim) fim(); }; i.onerror = function () { delete img[n]; if (fim) fim(); }; i.src = PASTA + n + ".webp"; }
+function carregar(op) { (ARQ[op] || []).forEach(function (n) { if (!img[n]) buscar(n); }); }
+function preaquecer(u) {
+var fila = []; if (!P().ligado) return; var o = op(); if (o !== "linha") fila = fila.concat(ARQ[o] || []);
+if (geral()) FM().prontas().forEach(function (f) { if (f.id !== "medir" && FM().escolha(P(), f.id) === "real") fila.push(f.id); });
+function ocioso(f) { if (global.requestIdleCallback) global.requestIdleCallback(f); else setTimeout(f, 300); }
+function carregando() { var l = u.S.loading; return !!(l && l.style && l.style.display !== "none" && l.offsetWidth); }
+(function proxima() { ocioso(function () { if (u !== U || !fila.length) return; if (carregando()) { setTimeout(proxima, 1500); return; } var n = fila.shift(); if (img[n]) { proxima(); return; } buscar(n, function () { setTimeout(proxima, 60); }); }); })();
+}
+function pronta(op) { return (ARQ[op] || []).every(function (n) { return img[n] && img[n].ok && AT()[n]; }); }
+function folha(n, k, dpr) {
+var a = AT()[n], f = Math.min(1, k * dpr * 1.3 / a.pxmm), c = n + "|" + f.toFixed(3); if (red[n] && red[n].c === c) return red[n];
+var cv = doc.createElement("canvas"), cw = Math.max(2, Math.round(a.cel[0] * f)), ch = Math.max(2, Math.round(a.cel[1] * f)), nc = Math.round(img[n].i.naturalWidth / a.cel[0]), nl = Math.round(img[n].i.naturalHeight / a.cel[1]);
+cv.width = cw * nc; cv.height = ch * nl; var x = cv.getContext("2d"); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+x.save(); x.beginPath(); x.rect(0, 0, cw * a.giros.length, cv.height); x.clip(); x.shadowColor = "rgba(222,234,252,.62)"; x.shadowBlur = 1.5 * dpr; x.shadowOffsetX = cv.width; x.drawImage(img[n].i, 0, 0, a.cel[0] * nc, a.cel[1] * nl, -cv.width, 0, cv.width, cv.height); x.restore();
+x.drawImage(img[n].i, 0, 0, a.cel[0] * nc, a.cel[1] * nl, 0, 0, cv.width, cv.height);
+var i = 0, ord = {}; for (var l in a.linhas) if (a.linhas.hasOwnProperty(l)) ord[l] = i++;
+return (red[n] = { c: c, cv: cv, cw: cw, ch: ch, ax: a.anc[0] * f, ay: a.anc[1] * f, e: k / (a.pxmm * f), ord: ord, a: a });
+}
+function carimba(cx, n, k, dpr, linha, fo, x, y, sombra) {
+var f = folha(n, k, dpr), l = f.ord[linha] || 0, n0 = f.a.giros.length;
+cx.save(); cx.translate(x, y); cx.rotate(fo.giro); if (n !== "laser-corpo") { var ey = f.a.linhas[linha].y; cx.translate(-ey[0] * CONCHA * k, -ey[1] * CONCHA * k); } cx.scale(f.e, f.e);
+if (sombra) cx.drawImage(f.cv, n0 * f.cw, l * f.ch, f.cw, f.ch, -f.ax, -f.ay, f.cw, f.ch);
+else {
+cx.drawImage(f.cv, fo.a * f.cw, l * f.ch, f.cw, f.ch, -f.ax, -f.ay, f.cw, f.ch);
+if (fo.p > 0.02 && fo.b !== fo.a) { cx.globalAlpha *= fo.p; cx.drawImage(f.cv, fo.b * f.cw, l * f.ch, f.cw, f.ch, -f.ax, -f.ay, f.cw, f.ch); }
+}
+cx.restore();
+}
+function raioCorpo(op, k) { var a = AT()[op === "laser" ? "laser-corpo" : "trena-corpo"], x = Math.max(a.anc[0], a.cel[0] - a.anc[0]), y = Math.max(a.anc[1], a.cel[1] - a.anc[1]); return Math.ceil(Math.sqrt(x * x + y * y) / a.pxmm * k) + 8; }
+function montar(u) {
+if (u.raiz) return;
+u.raiz = el("div", "position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:4;overflow:hidden;contain:strict", { "data-bim": "ferramao", "aria-hidden": "true" });
+u.cv = el("canvas", "position:absolute;left:0;top:0;pointer-events:none;display:none", { "data-fm": "fita" });
+u.cp = el("canvas", "position:absolute;left:0;top:0;pointer-events:none;display:none;will-change:transform,opacity", { "data-fm": "corpo" });
+u.val = el("div", "position:absolute;left:0;top:0;pointer-events:none;display:none;white-space:nowrap;padding:3px 9px;border-radius:8px;background:#0a1730;color:#eaf0f8;border:1px solid rgba(255,210,26,.85);font:700 13px 'IBM Plex Sans',Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px rgba(5,11,22,.4)", { "data-fm": "valor" });
+u.raiz.appendChild(u.cv); u.raiz.appendChild(u.cp); u.raiz.appendChild(u.val);
+u.cx = u.cv.getContext("2d"); u.cpx = u.cp.getContext("2d");
+}
+function anfitriao(u) { return u.modo === "2d" ? u.m2.cont : u.S.host; }
+function telaDoModo(u) { return u.modo === "2d" ? u.m2.svg : (u.S._cvVivo || u.S.renderer.domElement); }
+function pendurar(u) {
+montar(u); var h = anfitriao(u); if (!h) return false;
+if (u.raiz.parentNode !== h) { h.appendChild(u.raiz); ouvir(u, h); }
+medirCaixa(u); return true;
+}
+function medirCaixa(u) {
+var h = anfitriao(u), t = telaDoModo(u); if (!h || !t) return;
+var hr = h.getBoundingClientRect(), r = t.getBoundingClientRect();
+u.x0 = r.left; u.y0 = r.top; var w = Math.round(r.width), a = Math.round(r.height), d = Math.min(2, global.devicePixelRatio || 1);
+u.raiz.style.left = (r.left - hr.left - (h.clientLeft || 0)) + "px"; u.raiz.style.top = (r.top - hr.top - (h.clientTop || 0)) + "px"; u.raiz.style.right = "auto"; u.raiz.style.bottom = "auto"; u.raiz.style.width = w + "px"; u.raiz.style.height = a + "px";
+if (w === u.w && a === u.h && d === u.dpr) return;
+u.w = w; u.h = a; u.dpr = d; u.chave = ""; u.cvW = 0;
+}
+function ouvir(u, h) {
+calar(u); u.ouvido = h; h.addEventListener("pointermove", u.mover, { passive: true, capture: true }); h.addEventListener("pointerdown", u.baixar, { passive: true, capture: true }); h.addEventListener("pointerup", u.soltar, { passive: true, capture: true }); h.addEventListener("pointerleave", u.sair, { passive: true }); h.addEventListener("wheel", u.roda, { passive: true, capture: true });
+global.addEventListener("resize", u.caixa); if (global.ResizeObserver) { u.ro = new global.ResizeObserver(u.caixa); u.ro.observe(h); }
+}
+function calar(u) { var h = u.ouvido; if (!h) return; h.removeEventListener("pointermove", u.mover, { capture: true }); h.removeEventListener("pointerdown", u.baixar, { capture: true }); h.removeEventListener("pointerup", u.soltar, { capture: true }); h.removeEventListener("pointerleave", u.sair); h.removeEventListener("wheel", u.roda, { capture: true }); global.removeEventListener("resize", u.caixa); if (u.ro) { u.ro.disconnect(); u.ro = null; } u.ouvido = null; }
+function recorte(u, p) {
+if (u.modo === "2d") { var M = u.ctm; if (!M) return null; var x = p.x * M.a + p.y * M.c + M.e - u.x0, y = p.x * M.b + p.y * M.d + M.f - u.y0; return [2 * x / u.w - 1, 1 - 2 * y / u.h, 0, 1]; }
+var c = u.S.camera, v = u.v4.set(p.x, p.y, p.z, 1).applyMatrix4(c.matrixWorldInverse).applyMatrix4(c.projectionMatrix); return [v.x, v.y, v.z, v.w];
+}
+function naTela(u, p) { var c = recorte(u, p); if (!c || c[3] <= 1e-6) return null; return [(c[0] / c[3] + 1) / 2 * u.w, (1 - c[1] / c[3]) / 2 * u.h]; }
+function copia(u, p) { return u.modo === "2d" ? { x: p.x, y: p.y } : new u.THREE.Vector3(p.x, p.y, p.z); }
+function dist(u, a, b) { var dx = b.x - a.x, dy = b.y - a.y; if (u.modo === "2d") return Math.sqrt(dx * dx + dy * dy); var dz = b.z - a.z; if (u.S.planta && u.S.planta.on) dy = 0; return Math.sqrt(dx * dx + dy * dy + dz * dz); }
+function deCima(u) { return u.modo === "2d" || !!(u.S.planta && u.S.planta.on) || !u.S.camera.isPerspectiveCamera; }
+function op() { return FM().escolha(P(), "medir"); }
+function ligar(modo, m2, area) {
+var u = U; if (!u) return;
+u.modo = modo; u.m2 = m2 || null; u.area = !!area; u.txtArea = ""; barra(); var o = op(); u.op = o;
+if (o === "linha") { fim(); return; }
+carregar(o); if (!pendurar(u)) return;
+u.E.ligar(agora()); u.ima = null; u.sobre = false; u.vao = null; u.pos = null; u.lado = null; u.fo = null; u.dentro = !!u.dentro && !u.toque; u.mt = agora();
+dicaLaser(); pedir();
+}
+function desligar() {
+var u = U; if (!u) return; barra(false);
+if (!u.raiz || u.E.fase === "fora") { u.modo = null; return; }
+u.vao = null; u.E.desligar(agora(), u.comp || 0, seco() || u.op === "laser");
+if (u.E.fase === "fora") fim(); else pedir();
+}
+function fim() { var u = U; if (!u) return; u.E.vai("fora", agora()); calar(u); if (u.raiz && u.raiz.parentNode) u.raiz.parentNode.removeChild(u.raiz); u.cvVis = false; if (u.cv) { u.cv.style.display = "none"; u.cv.width = u.cv.height = 1; u.cvW = 0; u.cp.style.display = "none"; u.val.style.display = "none"; u.cpVis = u.valVis = false; u.chave = ""; } u.A = u.B = u.Bv = null; u.vao = null; clearTimeout(u.tm); clearTimeout(u.tv); u.tv = 0; clearTimeout(u.tf); }
+function dicaLaser() {
+var u = U; if (u.op !== "laser" || u.modo !== "3d" || u.area || P().laser !== "vao" || !u.S._hint) return;
+var ic = typeof Icones !== "undefined" ? Icones.get("medir", 15) : "";
+u.S._hint(ic + (u.S.planta && u.S.planta.on ? (u.toque || u.S._ehToque && u.S._ehToque() ? " Laser: toque junto à linha da parede e o feixe mede o vão livre até a parede oposta." : " Laser: clique junto à linha da parede e o feixe mede o vão livre até a parede oposta. Esc sai.") : (u.S._ehToque && u.S._ehToque() ? " Laser: toque numa face e o feixe mede o vão livre até a primeira superfície em frente." : " Laser: clique numa face e o feixe mede o vão livre até a primeira superfície em frente. Esc sai.")));
+}
+function aviso(q, x) {
+var u = U, t = agora(); if (!u) return; if (geral()) geral().aviso(q, x);
+if (q === "medir") { if (x.on) ligar("3d"); else if (u.modo === "3d") desligar(); return; }
+if (q === "area") { if (x.on) { if (op() === "laser") ligar("3d", null, true); } else if (u.area) { u.area = false; desligar(); } return; }
+if (q === "areaFeita") { if (u.area) { u.txtArea = x.txt; u.tc = t; pedir(); } return; }
+if (q === "eixo") { if (u.modo) barra(); return; }
+if (u.modo !== "3d" || u.op === "linha" || u.E.fase === "fora") return;
+if (q === "mira") { mira(x); return; }
+if (q === "fita") { u.B = copia(u, x.b); u.txt = x.txt; u.bt = t; u.bx = u.mx; u.by = u.my; if (!u.Bv) u.Bv = copia(u, x.b); }
+else if (q === "ponto") { prende(x.p, t); if (u.semOposta) { var mo = u.semOposta; u.semOposta = null; if (u.S._hint && (mo === "aberto" || mo === "planta")) u.S._hint((typeof Icones !== "undefined" ? Icones.get("medir", 15) : "") + (mo === "aberto" ? " Não há superfície em frente a esta face. Clique no 2º ponto: a medida segue entre dois pontos." : " Na planta, o vão livre sai da linha da parede. Aqui a medida segue entre dois pontos: clique no 2º.")); } }
+else if (q === "medida") trava(x, t);
+else if (q === "desfez") { if (u.E.fase === "puxando") solta(t); }
+pedir();
+}
+function prende(p, t) { var u = U; u.A = copia(u, p); u.B = copia(u, p); u.Bv = copia(u, p); u.txt = ""; u.fixa = false; u.tc = t; u.vao = null; u.E.ponto(t); }
+function trava(x, t) {
+var u = U; u.tc = t; if (!x.ok) { solta(t); return; }
+var T = u.THREE, v = function (q) { return u.modo === "2d" ? { x: q.x, y: q.y } : new T.Vector3(q[0], q[1], q[2]); };
+u.A = v(x.a); u.B = v(x.b); if (!u.Bv || x.vao) u.Bv = v(x.b); u.txt = x.txt; u.fixa = true; u.vao = null; u.E.medida(t, u.mx, u.my);
+}
+function solta(t) { var u = U; if (seco() || u.op === "laser" || !(u.comp > 4)) u.E.vai("livre", t); else u.E.recolher(t, u.comp); }
+function mira(sn) {
+var u = U; u.bx = u.mx; u.by = u.my; u.sobre = !!sn; u.ima = sn && sn.p && sn.tipo && sn.tipo !== "face" && sn.tipo !== "livre" ? copia(u, sn.p) : null;
+if (u.op === "laser" && !u.area && P().laser === "vao" && u.E.fase === "livre" && !u.toque) { if (sn && !sn.mapa) olharVao(); else u.vao = null; }
+pedir();
+}
+function olharVao() {
+var u = U; if (u.tv) return;
+u.tv = setTimeout(function () {
+u.tv = 0; if (u.E.fase !== "livre" || u.op !== "laser" || P().laser !== "vao" || !u.dentro || u.modo !== "2d" && (!u.S.medir || !u.S.medir.on)) return;
+var t = agora(), v = null; try { v = u.modo === "2d" ? u.m2.vao(u.p2) : u.S._vaoLivre(); } catch (e) {}
+var c = agora() - t; ST.vao.push(c); if (ST.vao.length > 200) ST.vao.shift(); u.prox = agora() + Math.max(50, c * 4);
+u.vao = v && (v.ok || v.motivo === "aberto") ? v : null; pedir();
+}, Math.max(0, (u.prox || 0) - agora()));
+}
+function vaoNoClique(e, sn) {
+var u = U; if (!u) return false; u.semOposta = null;
+if (u.modo !== "3d" || op() !== "laser" || P().laser !== "vao" || !sn || sn.mapa) return false;
+var v = u.S._vaoLivre(e.clientX, e.clientY); if (v.ok && u.S._medirVao(v)) return true;
+u.semOposta = v.motivo; return false;
+}
+function m2(q, x) {
+var u = U; if (!u) return;
+if (q === "liga") { if (u.modo === "2d") fim(); ligar("2d", x); return; }
+if (u.modo !== "2d") return;
+if (q === "desliga") { desligar(); return; }
+if (u.op === "linha" || u.E.fase === "fora") return;
+var t = agora();
+if (q === "mira") { if (u.op === "laser" && P().laser === "vao" && u.E.fase === "livre" && !u.toque && u.m2.vao) { u.p2 = x; olharVao(); } return; }
+if (!x.b) { prende(x.a, t); u.ima = x.a.snap ? copia(u, x.a) : null; }
+else if (x.fim) { u.B = copia(u, x.b); trava({ ok: true, a: x.a, b: x.b, txt: x.txt, vao: u.E.fase !== "puxando" }, t); }
+else { u.B = copia(u, x.b); u.txt = x.txt; u.ima = x.b.snap ? copia(u, x.b) : null; if (!u.Bv) u.Bv = copia(u, x.b); }
+pedir();
+}
+function m2vao(p) { var u = U; return u && u.modo === "2d" && op() === "laser" && P().laser === "vao" && u.m2 && u.m2.vao ? u.m2.vao(p) : null; }
+function pedir() { var u = U; if (u && !u.raf && u.E.fase !== "fora") u.raf = global.requestAnimationFrame(function () { u.raf = 0; quadro(); }); }
+function quadro() {
+var u = U; if (!u || u.E.fase === "fora") return; var t0 = agora(), vivo = false;
+try { vivo = passo(u, t0, Math.max(1, Math.min(64, t0 - (u.tq || t0 - 16)))); } catch (e) { if (global.console) console.error("Ferramenta na mão:", e); fim(); return; }
+u.tq = t0; var c = agora() - t0; ST.n++; ST.soma += c; if (c > ST.max) ST.max = c; ST.ult.push(c); if (ST.ult.length > 600) ST.ult.shift();
+if (vivo) pedir();
+}
+function passo(u, t, dt) {
+var M = FM(), E = u.E, S = u.S, sc = seco(), laser = u.op === "laser", k = KMM[u.op] * M.TAMANHOS[P().tam], esc = M.TAMANHOS[P().tam], i;
+if (!pronta(u.op) || !(u.w > 0)) return false;
+if (u.modo === "3d" && u.raiz.parentNode !== S.host) pendurar(u);
+if (u.modo === "2d") u.ctm = u.m2.svg.getScreenCTM();
+E.quadro(t, u.mx, u.my, u.comp || 0, sc || laser);
+if (E.fase === "fora") { fim(); return false; }
+var anda = E.fase === "travada" || E.fase === "recolhe", estica = E.fase === "puxando" || anda;
+if (!estica) { u.comp = 0; u.A = null; }
+if (estica && u.Bv && u.B) { var q = sc ? 1 : 1 - Math.exp(-dt / 26), dx = u.B.x - u.Bv.x, dy = u.B.y - u.Bv.y, dz = u.modo === "2d" ? 0 : u.B.z - u.Bv.z; if (dx * dx + dy * dy + dz * dz < 1e-8) { u.Bv.x = u.B.x; u.Bv.y = u.B.y; if (u.modo !== "2d") u.Bv.z = u.B.z; } else { u.Bv.x += dx * q; u.Bv.y += dy * q; if (u.modo !== "2d") u.Bv.z += dz * q; anda = true; } }
+var s = null, cA = null, cB = null, metros = 0, vao = null;
+if (estica && u.A) { cA = recorte(u, u.A); cB = recorte(u, u.Bv); metros = dist(u, u.A, u.Bv); }
+else if (laser && u.vao && u.dentro && E.fase === "livre") { vao = u.vao; if (vao.ok) { cA = recorte(u, vao.a); cB = recorte(u, vao.b); metros = vao.d; } }
+if (cA && cB) s = M.segmento(cA, cB, u.w, u.h);
+var comp = s ? s.comp : 0; if (estica) u.comp = comp;
+var mx = u.mx, my = u.my, im = u.ima && E.fase === "livre" && !vao ? naTela(u, u.ima) : null; if (im) { mx = im[0]; my = im[1]; }
+u.lado = M.ladoLivre(mx, my, u.w, u.h, PONTA + ALCANCE[u.op] * esc, u.lado, false);
+var angL = u.lado.ang, alvo = [mx, my], ang = angL, rec = PONTA + RECUO[u.op] * esc;
+var furo = E.fase === "livre" ? [mx, my] : E.fase === "puxando" ? naTela(u, u.B) : E.fase === "recolhe" ? [u.mx, u.my] : null;
+if (s) {
+if (laser) u.alinha = comp > (u.alinha ? 26 : 40);
+var dirAB = Math.atan2(s.b[1] - s.a[1], s.b[0] - s.a[0]), g = laser ? (u.alinha ? 1 : 0) : M.suave(12, 62, comp);
+alvo = laser ? (s.cortadoA ? alvo : s.a) : s.b; ang = angL + M.norm((laser ? dirAB + Math.PI : dirAB) - angL) * g;
+var perto = E.fase === "puxando" && !laser || vao ? PONTA : 0; rec = perto + (rec - perto) * (1 - g);
+}
+var rq = u.rec == null || sc ? rec : rec + (u.rec - rec) * Math.exp(-dt / 38); if (Math.abs(rq - rec) < 0.3) rq = rec; else anda = true; rec = u.rec = rq;
+var reg = E.fase + (im ? "i" : "") + (s && vao ? "v" : "") + u.lado.sx + u.lado.sy;
+if (!u.pos || sc) { u.pos = alvo.slice(); u.off = [0, 0]; u.ang = ang; u.reg = reg; }
+else {
+if (reg !== u.reg) { u.off = [u.pos[0] - alvo[0], u.pos[1] - alvo[1]]; u.reg = reg; }
+var kq = Math.exp(-dt / (E.fase === "livre" && !im ? 48 : 30)); u.off[0] *= kq; u.off[1] *= kq;
+if (Math.abs(u.off[0]) + Math.abs(u.off[1]) < 0.4) u.off = [0, 0]; else anda = true;
+u.pos = [alvo[0] + u.off[0], alvo[1] + u.off[1]]; u.ang = M.giraPara(u.ang, ang, dt, 42); if (Math.abs(M.norm(u.ang - ang)) > 0.004) anda = true;
+}
+var tr = E.tranco(t), dirC = [Math.cos(u.ang), Math.sin(u.ang)], boca = [u.pos[0] + dirC[0] * (rec + tr), u.pos[1] + dirC[1] * (rec + tr)];
+var parado = t - (u.mt || 0), longe = estica && Math.abs(boca[0] - u.mx) + Math.abs(boca[1] - u.my) > 120, some = E.fase === "livre" && (!u.dentro || (u.toque && !u.tocando)) || !!(S.lupa && S.lupa.on && u.modo === "3d");
+var a1 = some ? 0 : longe ? 0.92 : M.alfaAlvo({ clique: t - (u.tc || -1e9), sobre: u.sobre, parado: parado }, P().transp);
+u.alfa = M.alfaPasso(u.alfa == null ? 0 : u.alfa, a1, dt, sc); if (u.alfa !== a1) anda = true;
+if (!some && u.sobre && parado < M.T_MIRA) { clearTimeout(u.tm); u.tm = setTimeout(pedir, M.T_MIRA - parado + 8); }
+u.furo = furo; corpo(u, k, boca, u.ang + Math.PI, rec, laser, !!s);
+if (s) { fita(u, k, s, cA, cB, metros, boca, laser, t, vao); } else esconderFita(u);
+etiqueta(u, s, t, laser, vao, comp);
+if ((E.fase === "puxando" || E.fase === "livre") && u.modo === "3d" && u.dentro && !u.toque && S._mirarAgora && !u.tf && (Math.abs(u.mx - u.bx) + Math.abs(u.my - u.by) > 1)) u.tf = setTimeout(function () { u.tf = 0; if ((u.E.fase === "puxando" || u.E.fase === "livre") && agora() - u.mt >= 55) { u.bx = u.mx; u.by = u.my; S._mirarAgora(u.mx + u.x0, u.my + u.y0); } else pedir(); }, 70);
+return anda;
+}
+function corpo(u, k, boca, ang, rec, laser, estica) {
+var M = FM(), n = laser ? "laser-corpo" : "trena-corpo", at = AT()[n], R = u.R || 0, d = u.dpr, fo = M.fotoDe(ang, at.giros, !laser, u.fo ? u.fo.lado : 0), vista = deCima(u) ? "cima" : "3d", linha = vista + (fo.lado > 0 ? "+" : "-");
+u.fo = fo; u.linha = linha;
+if (u.alfa <= 0.004) { if (u.cpVis) { u.cp.style.display = "none"; u.cpVis = false; } return; }
+if (u.Rk !== n + k + d) { u.Rk = n + k + d; R = u.R = raioCorpo(u.op, k); u.cp.width = u.cp.height = R * 2 * d; u.cp.style.width = u.cp.style.height = R * 2 + "px"; u.chave = ""; }
+var bx = Math.round(boca[0]), by = Math.round(boca[1]), fx = estica ? boca[0] - bx : 0, fy = estica ? boca[1] - by : 0;
+var fr = u.furo && (estica || u.off[0] || u.off[1]) ? [u.furo[0] - bx, u.furo[1] - by] : null; if (fr && Math.max(Math.abs(fr[0]), Math.abs(fr[1])) > R + M.FURO) fr = null;
+var txt = laser ? visorDe(u) : "", ch = [linha, fo.a, fo.b, fo.p.toFixed(2), fo.giro.toFixed(3), rec.toFixed(1), fx.toFixed(2), fy.toFixed(2), txt, k, estica ? 1 : 0, fr ? fr[0].toFixed(1) + "," + fr[1].toFixed(1) : "", u.ima ? 1 : 0].join("|");
+if (ch !== u.chave) {
+u.chave = ch; u.redesenhos = (u.redesenhos || 0) + 1; var c = u.cpx; c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, R * 2, R * 2); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "medium";
+var x = R + fx, y = R + fy, ca = Math.cos(ang), sa = Math.sin(ang), pt = rec - PONTA;
+c.globalAlpha = 0.42; carimba(c, n, k, d, linha, fo, x + 3, y + 6, true); c.globalAlpha = 1;
+if (!laser && !estica && pt > 1) lamina(c, x, y, x + ca * pt, y + sa * pt, u, k, fo.giro, 0.9);
+carimba(c, n, k, d, linha, fo, x, y, false);
+if (laser) visorDesenha(c, x, y, k, at.linhas[linha], fo.giro, txt);
+if (!laser && !estica) carimba(c, "trena-gancho", k, d, linha, fo, x + ca * pt, y + sa * pt, false);
+if (laser && !estica) feixe(c, x, y, x + ca * pt, y + sa * pt, 1, 0);
+if (fr) furar(c, R + fr[0], R + fr[1]);
+if (laser && !estica && !u.ima) pontinho(c, x + ca * rec, y + sa * rec);
+}
+u.cp.style.transform = "translate3d(" + (bx - R) + "px," + (by - R) + "px,0)"; u.cp.style.opacity = u.alfa.toFixed(3);
+if (!u.cpVis) { u.cp.style.display = "block"; u.cpVis = true; }
+}
+function visorDe(u) { var v = u.area ? (u.txtArea ? FM().visor(u.txtArea) : null) : u.E.fase === "livre" ? (u.vao && u.vao.ok ? FM().visor(u.vao.texto) : null) : FM().visor(u.txt); return v ? v.n + " " + v.un : "\u2013 \u2013"; }
+function visorDesenha(c, x, y, k, L, g, txt) {
+var ux = rot(L.u, g), vy = rot(L.y, g), vz = rot(L.z, g), px = VISOR.x - VISOR.ap[0], py = VISOR.y - VISOR.ap[1], pz = VISOR.z - VISOR.ap[2];
+var ox = x + (ux[0] * px + vy[0] * py + vz[0] * pz) * k, oy = y + (ux[1] * px + vy[1] * py + vz[1] * pz) * k;
+var dr = [-vy[0], -vy[1]], bx = [-ux[0], -ux[1]], op4 = [[dr, bx], [bx, [-dr[0], -dr[1]]], [[-dr[0], -dr[1]], [-bx[0], -bx[1]]], [[-bx[0], -bx[1]], dr]], m = op4[0], i; for (i = 1; i < 4; i++) if (op4[i][0][0] > m[0][0]) m = op4[i];
+var p = txt.split(" "), num = p[0] === "\u2013" ? "\u2013 \u2013" : p[0], un = p[0] === "\u2013" ? "" : p[1];
+c.save(); c.transform(m[0][0] * k, m[0][1] * k, m[1][0] * k, m[1][1] * k, ox, oy);
+c.fillStyle = "rgba(9,22,46,.93)"; c.fillRect(-17.2, -16.6, 34.4, 33.2);
+c.fillStyle = "#2fd27a"; c.fillRect(-15.6, -14.6, 31.2, 2.6);
+c.fillStyle = "#ffffff"; c.textAlign = "center"; c.textBaseline = "middle"; var fs = Math.min(19, 62 / Math.max(3, num.length)); c.font = "700 " + fs.toFixed(1) + "px 'IBM Plex Sans','Segoe UI',Arial,sans-serif"; c.fillText(num, 0, 0.6);
+c.fillStyle = "#a3b4cc"; c.font = "600 9px 'IBM Plex Sans','Segoe UI',Arial,sans-serif"; if (un) c.fillText(un, 0, 12.6);
+c.restore();
+}
+function largura(u, k, g) { var L = AT()["trena-corpo"].linhas[u.linha], z = rot(L.z, g), f = -u.fo.lado * LARG * k; return [z[0] * f, z[1] * f]; }
+function lamina(c, x0, y0, x1, y1, u, k, g, sombra) {
+var w = largura(u, k, g), dx = x1 - x0, dy = y1 - y0, l = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / l, ny = dx / l, h = w[0] * nx + w[1] * ny, tom = AT()["trena-gancho"].linhas[u.linha].tom, gr = c.createLinearGradient(x0, y0, x0 + nx * h, y0 + ny * h), i;
+function traca(ox, oy) { c.beginPath(); c.moveTo(x0 + ox, y0 + oy); c.lineTo(x1 + ox, y1 + oy); c.lineTo(x1 + ox + w[0], y1 + oy + w[1]); c.lineTo(x0 + ox + w[0], y0 + oy + w[1]); c.closePath(); }
+if (sombra) { c.fillStyle = "rgba(5,11,22,.1)"; traca(2, 5); c.fill(); traca(1.5, 3.5); c.fill(); traca(1, 2); c.fill(); }
+for (i = 0; i < tom.length; i++) gr.addColorStop(0.03 + 0.94 * i / (tom.length - 1), tom[i]);
+c.fillStyle = gr; traca(0, 0); c.fill();
+c.lineWidth = 0.8; c.strokeStyle = "rgba(40,30,0,.5)"; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.moveTo(x0 + w[0], y0 + w[1]); c.lineTo(x1 + w[0], y1 + w[1]); c.stroke();
+return w;
+}
+function esconderFita(u) { if (u.cvVis) { u.cvVis = false; u.cv.style.display = "none"; } }
+function fita(u, k, s, cA, cB, metros, boca, laser, t, vao) {
+var c = u.cx, d = u.dpr, M = FM(), E = u.E;
+if (u.cvW !== u.w + "x" + u.h + "x" + d) { u.cvW = u.w + "x" + u.h + "x" + d; u.cv.width = u.w * d; u.cv.height = u.h * d; u.cv.style.width = u.w + "px"; u.cv.style.height = u.h + "px"; u.caixaSuja = null; }
+c.setTransform(d, 0, 0, d, 0, 0); var z = u.caixaSuja; if (z) c.clearRect(z[0], z[1], z[2] - z[0], z[3] - z[1]);
+if (!u.cvVis) { u.cvVis = true; u.cv.style.display = "block"; }
+var a = s.a, b = s.b, F = 60; u.caixaSuja = [Math.max(0, Math.min(a[0], b[0], boca[0]) - F), Math.max(0, Math.min(a[1], b[1], boca[1]) - F), Math.min(u.w, Math.max(a[0], b[0], boca[0]) + F), Math.min(u.h, Math.max(a[1], b[1], boca[1]) + F)];
+if (laser) {
+u.cv.style.opacity = "1"; var forca = t - (u.tc || -1e9) < M.T_CLIQUE ? 1.7 : 1, px2 = E.fase === "puxando"; feixe(c, boca[0], boca[1], a[0], a[1], forca, 0);
+feixe(c, a[0], a[1], b[0], b[1], forca, s.cortadoB || px2 ? 0 : 1); if (u.furo) furar(c, u.furo[0], u.furo[1]);
+if (px2 && !s.cortadoB && !u.ima) pontinho(c, b[0], b[1]);
+return;
+}
+u.cv.style.opacity = M.alfaFita(u.alfa).toFixed(3);
+var f = 1 - E.fora(t); if (f > 0) { cA = [0, 1, 2, 3].map(function (i) { return cA[i] + (cB[i] - cA[i]) * f; }); metros *= 1 - f; s = M.segmento(cA, cB, u.w, u.h); if (!s) return; a = s.a; b = s.b; }
+if (metros < 1e-6 || s.comp < 0.5) { a = b = s.b; }
+var ang = s.comp > 3 ? Math.atan2(a[1] - b[1], a[0] - b[0]) : u.ang + Math.PI, g = u.fo.lado > 0 ? M.norm(ang) : M.norm(ang - Math.PI), w;
+w = lamina(c, a[0], a[1], b[0], b[1], u, k, g, 1);
+if (Math.abs(boca[0] - b[0]) + Math.abs(boca[1] - b[1]) > 0.6) lamina(c, b[0], b[1], boca[0], boca[1], u, k, g, 0);
+if (s.comp > 5) riscos(c, u, s, metros, w, g);
+carimba(c, "trena-gancho", k, d, u.linha, { giro: g, a: u.fo.a, b: u.fo.b, p: u.fo.p }, a[0], a[1], false);
+if (u.furo) furar(c, u.furo[0], u.furo[1]);
+}
+function furar(c, x, y) { c.save(); c.globalCompositeOperation = "destination-out"; c.fillStyle = "#000"; c.beginPath(); c.arc(x, y, FM().FURO, 0, 6.2832); c.fill(); c.restore(); }
+function pontinho(c, x, y) { c.fillStyle = "#ff3b2a"; c.beginPath(); c.arc(x, y, 2, 0, 6.2832); c.fill(); }
+var ALT = [0.2, 0.3, 0.42, 0.56];
+function riscos(c, u, s, metros, w, g) {
+var M = FM(), larg = Math.sqrt(w[0] * w[0] + w[1] * w[1]), ex = [Math.cos(g), Math.sin(g)], alt = Math.abs(w[0] * -ex[1] + w[1] * ex[0]);
+var gr = u.grad = M.graduacao(s, metros, { minRisco: 4.2, minRotulo: 25, minMetro: metros >= 100 ? 56 : metros >= 10 ? 45 : 35, caixa: [-20, -20, u.w + 20, u.h + 20] }), i, n, r;
+c.lineCap = "butt";
+for (n = 0; n < 4; n++) { c.beginPath(); for (i = 0; i < gr.riscos.length; i++) { r = gr.riscos[i]; if (r.n !== n || r.t === 0) continue; c.moveTo(r.x, r.y); c.lineTo(r.x + w[0] * ALT[n], r.y + w[1] * ALT[n]); } c.lineWidth = n ? 1 : 0.75; c.strokeStyle = n ? "rgba(18,20,24,.92)" : "rgba(18,20,24,.72)"; c.stroke(); }
+c.beginPath(); for (i = 0; i < gr.rotulos.length; i++) { r = gr.rotulos[i]; if (r.metro) { c.moveTo(r.x, r.y); c.lineTo(r.x + w[0], r.y + w[1]); } } c.lineWidth = 1.5; c.strokeStyle = "#c8171e"; c.stroke();
+var fs = Math.max(7.5, Math.min(12.5, alt * 0.6)), kx = -w[0] / larg, ky = -w[1] / larg, d = u.dpr, meio = 0.735; c.textAlign = "center"; c.textBaseline = "middle";
+for (i = 0; i < gr.rotulos.length; i++) {
+r = gr.rotulos[i]; if (r.t < 1e-9) continue; var X = r.x + w[0] * (r.metro ? 0.5 : meio), Y = r.y + w[1] * (r.metro ? 0.5 : meio);
+c.save(); c.transform(ex[0], ex[1], kx, ky, X, Y);
+if (r.metro) { c.font = "800 " + (fs + 0.5).toFixed(1) + "px 'IBM Plex Sans','Segoe UI',Arial,sans-serif"; var tw = c.measureText(r.txt).width / 2 + 3.5, th = fs * 0.62 + 1.2; c.fillStyle = "#c8171e"; c.beginPath(); if (c.roundRect) c.roundRect(-tw, -th, tw * 2, th * 2, 2.5); else c.rect(-tw, -th, tw * 2, th * 2); c.fill(); c.fillStyle = "#fff"; }
+else { c.font = (r.dez ? "800 " : "600 ") + (r.dez ? fs : fs - 1).toFixed(1) + "px 'IBM Plex Sans','Segoe UI',Arial,sans-serif"; c.fillStyle = r.dez ? "#b3131a" : "#15171b"; }
+c.fillText(r.txt, 0, 0.5); c.restore();
+}
+}
+function feixe(c, x0, y0, x1, y1, forca, ponto) {
+c.save(); c.lineCap = "round"; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1);
+c.lineWidth = 6 * forca; c.strokeStyle = "rgba(255,45,30,.14)"; c.stroke(); c.lineWidth = 2.8 * forca; c.strokeStyle = "rgba(255,45,30,.34)"; c.stroke(); c.lineWidth = 1.2; c.strokeStyle = "#ff3b2a"; c.stroke();
+if (ponto) { var R = 9 * Math.sqrt(forca), g = c.createRadialGradient(x1, y1, 0.5, x1, y1, R); g.addColorStop(0, "rgba(255,240,235,1)"); g.addColorStop(0.2, "rgba(255,70,50,.95)"); g.addColorStop(0.45, "rgba(255,45,30,.4)"); g.addColorStop(1, "rgba(255,45,30,0)"); c.fillStyle = g; c.beginPath(); c.arc(x1, y1, R, 0, 6.2832); c.fill(); }
+c.restore();
+}
+function etiqueta(u, s, t, laser, vao, comp) {
+var txt = "", fase = u.E.fase, presa = !!s && (fase === "travada" || (fase === "recolhe" && u.fixa && u.E.fora(t) > 0.45)); if (presa) txt = u.txt;
+else if (vao && u.alfa > 0.02) txt = vao.ok ? vao.texto : "sem superfície em frente"; else if (s && fase === "puxando" && u.modo === "2d" && comp > 12) txt = u.txt;
+if (!txt) { if (u.valVis) { u.valVis = false; u.val.style.display = "none"; } return; }
+if (u.valTxt !== txt) { u.valTxt = txt; u.val.textContent = txt; u.valW = 0; }
+if (!u.valVis) { u.valVis = true; u.val.style.display = "block"; u.valW = 0; }
+if (!u.valW) { u.valW = u.val.offsetWidth; u.valH = u.val.offsetHeight; }
+var x = s ? (s.a[0] + s.b[0]) / 2 : u.mx, y = s ? (s.a[1] + s.b[1]) / 2 : u.my; if (presa && u.modo === "3d") { var m = naTela(u, u.v3.copy(u.A).add(u.B).multiplyScalar(0.5)); if (m) { x = m[0]; y = m[1]; } }
+if (u.modo === "2d" && s) y -= 9;
+if (vao && s) { var mv = FM().meioVisivel(s.a, s.b, u.w, u.h, 8); if (mv) { x = mv[0]; y = mv[1]; comp = Math.min(comp, 2 * Math.max(Math.abs(mv[0] - s.a[0]), Math.abs(mv[1] - s.a[1]))); } }
+if (vao && comp < u.valW + 40) { x = u.mx; y = u.my + 58; if (u.barR && y + u.valH / 2 > u.barR.top - u.y0 - 4) y = u.my - 34; }
+x = Math.max(u.valW / 2 + 4, Math.min(u.w - u.valW / 2 - 4, x)); y = Math.max(u.valH / 2 + 4, Math.min(u.h - u.valH / 2 - 4, y));
+u.val.style.transform = "translate3d(" + Math.round(x - u.valW / 2) + "px," + Math.round(y - u.valH / 2) + "px,0)";
+}
+function estilos() {
+if (!doc || doc.getElementById("fm-css")) return; var s = el("style", "", { id: "fm-css" });
+s.textContent =
+".fm-barra{position:absolute;left:50%;transform:translateX(-50%);z-index:21;display:flex;align-items:center;justify-content:center;gap:2px;padding:3px;border-radius:12px;background:rgba(10,23,48,.92);border:1px solid rgba(255,255,255,.12);box-shadow:0 2px 10px rgba(5,11,22,.35);font:600 12px 'IBM Plex Sans',Inter,system-ui,sans-serif;max-width:calc(100% - 16px);box-sizing:border-box;white-space:nowrap}" +
+".fm-barra button{border:0;border-radius:9px;padding:0 10px;height:30px;cursor:pointer;color:#c6d3e6;background:transparent;font:inherit;display:inline-flex;align-items:center;gap:6px;touch-action:manipulation}" +
+".fm-barra button:hover{background:rgba(255,255,255,.1);color:#fff}.fm-barra button[aria-pressed=true]{background:#2fd27a;color:#06250f}.fm-barra button:focus-visible{outline:2px solid #ffd21a;outline-offset:1px}" +
+".fm-barra i{width:1px;height:18px;background:rgba(255,255,255,.18);margin:0 4px}.fm-barra img{height:22px;width:auto;display:block}.fm-barra svg{width:18px!important;height:18px!important;flex:none}.fm-barra .fm-eng{padding:0 8px}" +
+"@media (max-width:560px){.fm-barra{flex-wrap:wrap}.fm-barra button{padding:0 8px;height:36px}.fm-barra .fm-rot{display:none}.fm-barra button[aria-pressed=true] .fm-rot{display:inline}}" +
+".fm-pn{padding:14px 16px 16px;font:400 13px/1.45 'IBM Plex Sans',Inter,system-ui,sans-serif;color:inherit}" +
+".fm-pn h4{margin:18px 0 8px;font:600 13px/1.3 inherit;font-size:13px;font-weight:600}.fm-pn p{margin:4px 0 0;opacity:.8;font-size:12px}" +
+".fm-lin{display:flex;align-items:center;gap:12px;justify-content:space-between}.fm-lin b{font-weight:600}" +
+".fm-ch{position:relative;flex:none;width:44px;height:24px;border:0;border-radius:12px;background:#7889a3;cursor:pointer;padding:0}.fm-ch:after{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(5,11,22,.4);transition:transform .12s}.fm-ch[aria-checked=true]{background:#009c46}.fm-ch[aria-checked=true]:after{transform:translateX(20px)}" +
+".fm-ops{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}" +
+".fm-op{border:1.5px solid #7889a3;border-radius:10px;background:rgba(120,137,163,.09);color:inherit;padding:8px 6px 9px;cursor:pointer;font:600 12.5px inherit;font-family:inherit;font-size:12.5px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:6px}" +
+".fm-op:hover{background:rgba(47,210,122,.12)}.fm-op[aria-checked=true]{border-color:#009c46;box-shadow:0 0 0 1px #009c46}.fm-op img,.fm-op svg{height:74px;width:100%;object-fit:contain;display:block}.fm-op small{font-weight:400;font-size:11px;opacity:.8}" +
+".fm-seg{display:inline-flex;border:1px solid #7889a3;border-radius:9px;overflow:hidden}.fm-seg button{border:0;background:rgba(120,137,163,.09);color:inherit;font:500 12.5px inherit;font-family:inherit;font-size:12.5px;padding:7px 12px;cursor:pointer}.fm-seg button+button{border-left:1px solid #7889a3}.fm-seg button[aria-checked=true]{background:#00823b;color:#fff;font-weight:600}" +
+".fm-ferr{display:flex;align-items:center;gap:12px;padding:7px 0;border-top:1px solid rgba(120,137,163,.35)}.fm-mini{flex:none;width:52px;height:50px;display:flex;align-items:center;justify-content:center}.fm-mini i{display:block}.fm-nome{flex:1;min-width:0}.fm-nome b{display:block;font-weight:600}.fm-nome small{display:block;font-size:11.5px;line-height:1.35;opacity:.8}.fm-ferr .fm-seg{flex:none}.fm-ferr .fm-seg button{padding:7px 10px;font-size:12px}@media (max-width:420px){.fm-ferr{flex-wrap:wrap}.fm-ferr .fm-seg{margin-left:64px}}" +
+".fm-op:focus-visible,.fm-seg button:focus-visible,.fm-ch:focus-visible,.fm-volta:focus-visible{outline:2px solid #2f7de1;outline-offset:2px}" +
+".fm-campo{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 0;border-top:1px solid rgba(120,137,163,.35)}.fm-volta{border:1px solid #7889a3;border-radius:9px;background:transparent;color:inherit;font:500 12.5px inherit;font-family:inherit;font-size:12.5px;padding:7px 12px;cursor:pointer}.fm-off{opacity:.45;pointer-events:none}";
+(doc.head || doc.documentElement).appendChild(s);
+}
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
+function linhaSvg() { return '<svg viewBox="0 0 120 74" aria-hidden="true"><path d="M22 54 98 20" stroke="#22c55e" stroke-width="2.4" fill="none"/><g fill="none" stroke="#22c55e" stroke-width="2"><circle cx="22" cy="54" r="4.5"/><circle cx="98" cy="20" r="4.5"/></g></svg>'; }
+function modoLaser(u) { return u.area ? "area" : P().laser === "vao" ? "vao" : u.modo !== "2d" && u.S.medir && u.S.medir.eixo === "v" && !(u.S.planta && u.S.planta.on) ? "altura" : "dois"; }
+function porModo(v) {
+var u = U, S = u && u.S; if (!S) return false;
+if (v === "area") { if (!u.area && S._setArea) S._setArea(true); return true; }
+if (S.medir && v !== "vao") { if (v === "altura") S.medir.eixo = "v"; else if (S.medir.eixo === "v") S.medir.eixo = "livre"; }
+P().laser = v === "vao" ? "vao" : "dois"; if (u.area) { grava(); S._setMedir(true); } else { if (S._pintarEixo) S._pintarEixo(); mudar("laser", P().laser); }
+return true;
+}
+function barra(on) {
+var u = U; if (!u) return;
+var vis = on !== false && !!u.modo && P().ligado, h = vis ? anfitriao(u) : null;
+if (u.S.eixoBar) u.S.eixoBar.style.minWidth = "";
+if (!vis || !h) { if (u.bar && u.bar.parentNode) u.bar.parentNode.removeChild(u.bar); return; }
+estilos(); var o = op(), d2 = u.modo === "2d", b = u.bar || (u.bar = el("div", "", { "class": "fm-barra", "data-bim": "ferramao-barra", role: "group", "aria-label": "Ferramenta de medir" }));
+b.innerHTML = FM().ferramenta("medir").opcoes.map(function (q) { return '<button type="button" data-fm-op="' + q.id + '" aria-pressed="' + (o === q.id) + '" title="' + esc(q.rot) + '">' + (q.id === "linha" ? '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 14 15 4" stroke="currentColor" stroke-width="1.8" fill="none"/><circle cx="3" cy="14" r="2" fill="currentColor"/><circle cx="15" cy="4" r="2" fill="currentColor"/></svg>' : '<img alt="" src="' + PASTA + q.id + '-foto.webp">') + '<span class="fm-rot">' + { trena: "Trena", laser: "Laser", linha: "Linha" }[q.id] + "</span></button>"; }).join("") +
+(o === "laser" ? "<i></i>" + [["vao", "Vão livre", "Um clique numa face: mede até a primeira superfície em frente"], ["dois", "Dois pontos", "Do 1º ao 2º ponto clicado"], ["altura", "Altura", "Dois pontos, só a diferença na vertical (o eixo Vertical da barra de baixo)"], ["area", "Área", "Clique os cantos e feche no 1º ponto (o comando Área)"]].map(function (q) { return d2 && q[0] !== "vao" && q[0] !== "dois" || q[0] === "altura" && u.S.planta && u.S.planta.on ? "" : '<button type="button" data-fm-laser="' + q[0] + '" aria-pressed="' + (modoLaser(u) === q[0]) + '" title="' + q[2] + '">' + q[1] + "</button>"; }).join("") : "") +
+'<i></i><button type="button" class="fm-eng" data-fm-painel="1" title="Ferramentas na mão: escolher e ajustar" aria-label="Ferramentas na mão: escolher e ajustar">' + (typeof Icones !== "undefined" ? Icones.get("ajustes", 15) : "\u2026") + "</button>";
+if (!u.barOuve) { u.barOuve = true; b.addEventListener("click", function (e) { var q = e.target.closest ? e.target.closest("button") : null; if (!q) return; e.stopPropagation(); if (q.hasAttribute("data-fm-op")) escolher("medir", q.getAttribute("data-fm-op")); else if (q.hasAttribute("data-fm-laser")) porModo(q.getAttribute("data-fm-laser")); else abrir(); }); ["pointerdown", "pointermove", "pointerup", "dblclick"].forEach(function (n) { b.addEventListener(n, function (e) { e.stopPropagation(); }); }); }
+if (b.parentNode !== h) h.appendChild(b);
+var ex = !d2 && u.S.eixoBar && u.S.eixoBar.style.display !== "none" ? u.S.eixoBar : null; b.style.minWidth = "";
+if (ex) { var lg = Math.min(Math.max(ex.offsetWidth, b.offsetWidth), Math.max(0, h.clientWidth - 16)); ex.style.minWidth = b.style.minWidth = lg + "px"; }
+b.style.bottom = (ex ? (parseFloat(ex.style.bottom) || 14) + ex.offsetHeight + 8 : !d2 && u.S.eixoBar ? parseFloat(u.S.eixoBar.style.bottom) || 14 : 14) + "px"; u.barR = b.getBoundingClientRect();
+}
+function aplicar() {
+grava(); var u = U; pintarPainel(); if (!u) return; if (geral()) geral().revisar(); barra(); clearTimeout(u.tp); u.tp = setTimeout(function () { if (u === U) preaquecer(u); }, 1200);
+if (!u.modo) return;
+var o = op(), A = u.E.fase === "puxando" ? u.A : null, B = u.B, m = u.modo, mm = u.m2; if (o === u.op && o !== "linha" && u.E.fase !== "fora") { u.chave = ""; u.vao = null; dicaLaser(); pedir(); return; }
+if (o === "linha") { u.op = o; if (u.area) { u.area = false; u.modo = null; barra(); } fim(); return; }
+if (u.op === "linha" || u.E.fase === "fora") A = pontoVivo(u);
+if (u.area) { u.S._setMedir(true); return; }
+ligar(m, mm); if (A) { prende(A, agora() - 1000); if (B) { u.B = copia(u, B); u.Bv = copia(u, B); } } if (m === "3d" && u.dentro && u.S._mirarAgora) u.S._mirarAgora(u.mx + u.x0, u.my + u.y0); pedir();
+}
+function pontoVivo(u) { if (u.modo === "2d") return u.m2 && u.m2.a && !u.m2.b ? u.m2.a : null; var md = u.S.medir; return md && md.pts && md.pts.length === 1 ? md.pts[0].p : null; }
+function escolher(id, o) { var f = FM().ferramenta(id); if (!f || !f.opcoes.some(function (q) { return q.id === o; })) return false; P().itens[id] = o; if (o !== "linha") P().ligado = true; aplicar(); return true; }
+function mudar(c, v) { var p = P(); p[c] = v; prefs = FM().lerPrefs(p); aplicar(); }
+function padrao() { prefs = FM().padrao(); aplicar(); }
+function miniatura(id) { var a = (AT().obra || {})[id]; if (!a) return '<span class="fm-mini"></span>'; var n = 0, k = Math.min(46 / a.cel[0], 46 / a.cel[1]); for (var q in a.poses) if (a.poses.hasOwnProperty(q)) n++; return '<span class="fm-mini"><i style="width:' + (a.cel[0] * k).toFixed(1) + "px;height:" + (a.cel[1] * k).toFixed(1) + "px;background:url(" + PASTA + id + ".webp) 0 0/" + (a.cel[0] * k * n).toFixed(1) + "px " + (a.cel[1] * k).toFixed(1) + 'px no-repeat"></i></span>'; }
+function painelHtml() {
+var p = P(), h = "";
+function seg(c, lista, rot) { return '<span class="fm-seg" role="radiogroup" aria-label="' + rot + '">' + lista.map(function (q) { return '<button type="button" role="radio" data-fm-c="' + c + '" data-fm-v="' + q[0] + '" aria-checked="' + (p[c] === q[0]) + '">' + q[1] + "</button>"; }).join("") + "</span>"; }
+h += '<div class="fm-lin"><div><b>Usar ferramentas na mão</b><p>O cursor vira a ferramenta do comando. O ponto do clique, o ímã e a conta não mudam.</p></div><button type="button" class="fm-ch" role="switch" data-fm-c="ligado" aria-checked="' + p.ligado + '" aria-label="Usar ferramentas na mão"></button></div>';
+h += '<div class="' + (p.ligado ? "" : "fm-off") + '">';
+FM().prontas().forEach(function (f) {
+if (f.id !== "medir") return; h += "<h4>" + esc(f.rot) + '</h4><div class="fm-ops" role="radiogroup" aria-label="' + esc(f.rot) + '">' + f.opcoes.map(function (q) { return '<button type="button" class="fm-op" role="radio" data-fm-op="' + f.id + ":" + q.id + '" aria-checked="' + (p.itens[f.id] === q.id) + '">' + (q.id === "linha" ? linhaSvg() : '<img alt="" src="' + PASTA + q.id + '-foto.webp">') + "<span>" + esc(q.rot) + "</span><small>" + { trena: "a fita sai e trava no ponto", laser: "um clique mede o vão livre", linha: "seta normal" }[q.id] + "</small></button>"; }).join("") + "</div>";
+});
+h += '<div style="height:12px"></div>';
+if (p.itens.medir === "laser") h += '<div class="fm-campo"><span>O laser mede</span>' + seg("laser", [["vao", "Vão livre, um clique"], ["dois", "Dois pontos"]], "O laser mede") + "</div>";
+var obras = FM().prontas().filter(function (f) { return f.id !== "medir"; });
+if (obras.length) h += "<h4>As outras ferramentas</h4>" + obras.map(function (f) { return '<div class="fm-ferr" data-fm-linha="' + f.id + '">' + miniatura(f.id) + '<span class="fm-nome"><b>' + esc(f.rot) + "</b><small>" + esc(f.dica) + '</small></span><span class="fm-seg" role="radiogroup" aria-label="' + esc(f.rot) + '">' + f.opcoes.map(function (q) { return '<button type="button" role="radio" data-fm-op="' + f.id + ":" + q.id + '" aria-checked="' + (p.itens[f.id] === q.id) + '">' + esc(q.rot) + "</button>"; }).join("") + "</span></div>"; }).join("") + '<div style="height:12px"></div>';
+h += '<div class="fm-campo"><span>Tamanho</span>' + seg("tam", [["pequeno", "Pequeno"], ["medio", "Médio"]], "Tamanho") + "</div>";
+h += '<div class="fm-campo"><span>Transparência em cima das peças</span>' + seg("transp", [["leve", "Mais discreta"], ["auto", "Automática"], ["forte", "Mais visível"]], "Transparência") + "</div></div>";
+h += '<div class="fm-campo"><p style="flex:1;min-width:180px;margin:0">Selecionar, mover, copiar, girar e navegar ficam sempre com a seta normal. A escolha fica guardada neste computador.</p><button type="button" class="fm-volta" data-fm-padrao="1">Voltar ao padrão</button></div>';
+return h;
+}
+function pintarPainel() { var c = doc && doc.querySelector("[data-fm-pn]"); if (!c) return; var foco = doc.activeElement && c.contains(doc.activeElement) ? [].indexOf.call(c.querySelectorAll("button"), doc.activeElement) : -1, r = c.scrollTop; c.innerHTML = painelHtml(); c.scrollTop = r; if (foco >= 0) { var l = c.querySelectorAll("button"); if (l[foco]) l[foco].focus(); } }
+function abrir() {
+if (!doc) return false; estilos(); var c = el("div", "", { "class": "fm-pn", "data-fm-pn": "1" }); c.innerHTML = painelHtml();
+c.addEventListener("click", function (e) {
+var b = e.target.closest ? e.target.closest("button") : null; if (!b) return;
+if (b.hasAttribute("data-fm-op")) { var q = b.getAttribute("data-fm-op").split(":"); escolher(q[0], q[1]); }
+else if (b.hasAttribute("data-fm-padrao")) padrao();
+else if (b.getAttribute("data-fm-c") === "ligado") mudar("ligado", !P().ligado);
+else if (b.hasAttribute("data-fm-c")) mudar(b.getAttribute("data-fm-c"), b.getAttribute("data-fm-v"));
+});
+if (global.JanelasFlut && JanelasFlut.abrir) return !!JanelasFlut.abrir({ tipo: "ferramao", id: "fm-janela", titulo: "Ferramentas na mão", elemento: c, largura: 430 });
+return false;
+}
+function tinta(t) { return !!(t && t.ownerSVGElement && !(t.classList && t.classList.contains("d2-papel"))); }
+function instalar(S, THREE) {
+if (!FM() || !doc) return false; if (U) fim();
+var u = U = { S: S, THREE: THREE, E: new (FM().Estado)(), modo: null, op: "linha", mx: -999, my: -999, bx: 0, by: 0, v4: new THREE.Vector4(), v3: new THREE.Vector3(), alfa: 0, dentro: false };
+u.mover = function (e) { if (e.isPrimary === false) return; var x = e.clientX - u.x0, y = e.clientY - u.y0, dn = naVista(e); u.toque = e.pointerType === "touch"; if (x === u.mx && y === u.my && dn === u.dentro) return; u.mx = x; u.my = y; u.mt = agora(); u.dentro = dn; if (u.modo === "2d") u.sobre = tinta(e.target); pedir(); };
+u.baixar = function (e) { medirCaixa(u); u.tocando = true; u.mover(e); };
+u.soltar = function () { u.tocando = false; pedir(); };
+u.sair = function () { u.dentro = false; u.tocando = false; u.vao = null; pedir(); };
+u.roda = function () { u.mt = agora(); if (u.modo === "2d") { pedir(); setTimeout(pedir, 60); } };
+u.caixa = function () { if (!u.raiz || !u.raiz.parentNode) return; medirCaixa(u); barra(); pedir(); };
+function naVista(e) { var t = e.target; return !!t && (u.modo === "2d" ? u.m2.svg === t || u.m2.svg.contains(t) || t === u.m2.cont : t === telaDoModo(u)); }
+S._mao = aviso; S._maoVao = vaoNoClique;
+S._tickPos.push(function () {
+if (u !== U || u.E.fase === "fora" || u.modo !== "3d" || !(u.A || u.vao || u.ima)) return;
+var a = S.camera.matrixWorldInverse.elements, b = S.camera.projectionMatrix.elements, s = 0, i; for (i = 0; i < 16; i++) s += a[i] * (i + 1.37) + b[i] * (i * 3.1 + 7);
+if (s !== u.cam) { u.cam = s; if (u.raf) { global.cancelAnimationFrame(u.raf); u.raf = 0; } quadro(); }
+});
+S._tickExtra.push(function () { if (u !== U || u.modo !== "2d" || !u.A || u.E.fase === "fora") return; var m = u.m2.svg.getScreenCTM(); if (m && (!u.ctm || m.a !== u.ctm.a || m.e !== u.ctm.e || m.f !== u.ctm.f)) pedir(); });
+if (S.medir && S.medir.on) ligar("3d"); if (geral()) geral().instalar(S, THREE);
+u.tp = setTimeout(function () { if (u === U) preaquecer(u); }, 4000);
+return true;
+}
+function ordenado(l, q) { if (!l.length) return 0; var o = l.slice().sort(function (a, b) { return a - b; }); return +o[Math.min(o.length - 1, Math.floor(o.length * q))].toFixed(3); }
+global.FerramaoUI = {
+instalar: instalar, abrir: abrir, escolher: escolher, mudar: mudar, modoLaser: porModo, padrao: padrao, m2: m2, m2vao: m2vao,
+prefs: function () { return JSON.parse(JSON.stringify(P())); },
+recarregarPrefs: function () { prefs = null; P(); aplicarSemGravar(); },
+custo: function (zera) { var r = { n: ST.n, media: ST.n ? +(ST.soma / ST.n).toFixed(3) : 0, p50: ordenado(ST.ult, 0.5), p95: ordenado(ST.ult, 0.95), max: +ST.max.toFixed(3), vaoP50: ordenado(ST.vao, 0.5), vaoP95: ordenado(ST.vao, 0.95), vaoN: ST.vao.length }; if (zera) ST = { n: 0, soma: 0, max: 0, ult: [], vao: [] }; return r; },
+fotos: function () { return Object.keys(img).filter(function (n) { return img[n].ok; }); },
+_u: function () { return U; }, _p: P, _tinta: tinta,
+_foto: function (n) { if (!img[n]) buscar(n, function () { if (geral()) geral().revisar(); }); return img[n]; }
+};
+function aplicarSemGravar() { var g = grava; grava = function () {}; try { aplicar(); } finally { grava = g; } }
+})(typeof window !== "undefined" ? window : this);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/ferramaogeral.js ==== */
+try {
+(function (global) {
+"use strict";
+var doc = global.document, PASTA = "./img/ferramao/";
+var DUR = 180;
+var CONFERE = [30, 120, 280, 600];
+var G = null, ST = { n: 0, soma: 0, max: 0, ult: [] };
+function FM() { return global.Ferramao; }
+function UI() { return global.FerramaoUI; }
+function AT(id) { return ((global.FerramaoAtlas || {}).obra || {})[id] || null; }
+function agora() { return global.performance && performance.now ? performance.now() : +new Date(); }
+function seco() { try { return !!(global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; } }
+function P() { return UI()._p(); }
+function div(css, attr) { var e = doc.createElement("div"); e.style.cssText = css; for (var k in attr || {}) if (attr.hasOwnProperty(k)) e.setAttribute(k, attr[k]); return e; }
+function armado() {
+var S = G.S, ed = S.edit || {}, e = {}, A = global.BimAnot2DUI, F = global.BimFolhaUI, m = S.medir;
+e.anot = A && A._f ? A._f.cmd : null;
+e.folha = F && F._ferr ? F._ferr.qual : null;
+if (m && m.on) return e;
+e.ang = !!(S.ang && S.ang.on);
+e.corte = !e.ang && !(S.area && S.area.on) && !!(S._medidaAtiva && S._medidaAtiva());
+e.sub = ed.on ? ed.sub || null : null;
+if (e.sub === "inst") { var c = (global.BimInstUI || {}).cfg, SI = (global.BimInst || {}).SISTEMAS || {}; e.inst = c ? { ferramenta: c.ferramenta, grupo: (SI[c.sistema] || {}).grupo } : null; }
+if (e.sub === "cota3d" && S._cot && S._cot.estado) e.cota3d = (S._cot.estado() || {}).modo;
+return e;
+}
+function naVista(e, v) {
+if (v.tipo === "folha") return { folha: e.folha };
+if (v.tipo === "3d") return { ang: e.ang, corte: e.corte, sub: e.sub, inst: e.inst, cota3d: e.cota3d };
+if (e.anot) return { anot: e.anot };
+if (v.planta || !e.sub) return { sub: e.sub, inst: e.inst };
+var VM = global.BimVistaModelar; return e.sub === "inst" || (VM && VM.ocupado && VM.ocupado(v.id, e.sub)) ? { sub: e.sub, inst: e.inst } : {};
+}
+function alguma(e) { var p = P(), M = FM(); return !!(M.naMao({ folha: e.folha }, p) || M.naMao({ anot: e.anot }, p) || M.naMao({ ang: e.ang, corte: e.corte, sub: e.sub, inst: e.inst, cota3d: e.cota3d }, p)); }
+function vistaDe(t) {
+if (!t || !t.closest) return null;
+var S = G.S, h; if (t === (S._cvVivo || S.renderer.domElement)) return { tipo: "3d", host: S.host, ref: t };
+if (t.closest("button,input,select,textarea,label,a")) return null;
+if ((h = t.closest(".d2-vista-tela"))) { var q = qualVista(h); return { tipo: "2d", host: h, ref: h, id: q.id, planta: q.planta, peca: UI()._tinta(t) }; }
+if ((h = t.closest(".pv-tela"))) { var pp = t.closest(".pv-papel"); if (!pp && G.tocando && G.v && G.v.ref === h) return G.v; return pp && h.parentNode ? { tipo: "folha", host: h.parentNode, ref: h, peca: naTinta(t, pp) } : null; }
+return null;
+}
+function naTinta(t, pp) { return t.ownerSVGElement ? UI()._tinta(t) : !(t === pp || t.classList.contains("folha") || t.hasAttribute("data-pv-bloco") || /^svg$/i.test(t.tagName)); }
+function qualVista(h) {
+if (G.pl && G.pl.h === h) return G.pl;
+var D = global.Bim2D, c = D && D._cache || {}, r = { h: h, id: null, planta: false }; for (var k in c) if (c.hasOwnProperty(k) && c[k] && c[k].tela && (c[k].tela === h || h.contains(c[k].tela) || c[k].tela.contains(h))) { var d = D.def && D.def(k); r.id = k; r.planta = !!(d && d.tipo === "planta"); break; }
+return (G.pl = r);
+}
+function pendurar(v) {
+if (!G.camada) {
+G.camada = div("position:absolute;pointer-events:none;z-index:4;overflow:hidden;contain:strict", { "data-bim": "ferramao-geral", "aria-hidden": "true" });
+G.fx = div("position:absolute;left:0;top:0;pointer-events:none", { "data-fm": "efeito" });
+G.mao = div("position:absolute;left:0;top:0;pointer-events:none;will-change:transform,opacity;opacity:0", { "data-fm": "mao" });
+G.foto = div("position:absolute;left:0;top:0;pointer-events:none;background-repeat:no-repeat", { "data-fm": "foto" });
+G.mao.appendChild(G.foto); G.camada.appendChild(G.fx); G.camada.appendChild(G.mao);
+}
+if (G.camada.parentNode !== v.host || G.ref !== v.ref) { v.host.appendChild(G.camada); G.ref = v.ref; G.lado = null; medirCaixa(v); }
+}
+function medirCaixa(v) {
+var h = v.host.getBoundingClientRect(), r = v.ref.getBoundingClientRect(), s = G.camada.style;
+G.x0 = r.left; G.y0 = r.top; G.w = v.ref.clientWidth || Math.round(r.width); G.h = v.ref.clientHeight || Math.round(r.height);
+s.left = (r.left - h.left - (v.host.clientLeft || 0)) + "px"; s.top = (r.top - h.top - (v.host.clientTop || 0)) + "px"; s.width = G.w + "px"; s.height = G.h + "px";
+}
+function ouvir() { if (G.ouve) return; G.ouve = true; var o = { passive: true, capture: true }; doc.addEventListener("pointermove", mover, o); doc.addEventListener("pointerdown", baixar, o); doc.addEventListener("pointerup", soltar, o); doc.addEventListener("pointercancel", largar, o); doc.documentElement.addEventListener("pointerleave", largar, { passive: true }); global.addEventListener("resize", caixa); }
+function calar() { if (!G.ouve) return; G.ouve = false; var o = { capture: true }; doc.removeEventListener("pointermove", mover, o); doc.removeEventListener("pointerdown", baixar, o); doc.removeEventListener("pointerup", soltar, o); doc.removeEventListener("pointercancel", largar, o); doc.documentElement.removeEventListener("pointerleave", largar); global.removeEventListener("resize", caixa); }
+function caixa() { if (G.v && G.camada && G.camada.parentNode) { medirCaixa(G.v); pedir(); } }
+function revisar() {
+if (!G || !FM() || !UI()) return;
+if (alguma(armado())) { ouvir(); if (G.dentro && G.v) por(G.v); return; }
+fim();
+}
+function fim() {
+clearTimeout(G.tf); if (G.id && (G.confere || agora() < G.segura)) { G.tf = setTimeout(revisar, G.confere ? 60 : G.segura - agora() + 10); return; }
+calar(); esconder(); if (G.camada && G.camada.parentNode) G.camada.parentNode.removeChild(G.camada); G.v = G.ref = null; G.id = null; G.sn = null; G.dentro = false; clearTimeout(G.tm); clearTimeout(G.ts); G.ts = 0;
+}
+function esconder() { G.vis = false; G.alfa = 0; if (G.mao) G.mao.style.opacity = "0"; if (G.fx) G.fx.textContent = ""; if (G.raf) { global.cancelAnimationFrame(G.raf); G.raf = 0; } }
+function mover(e) {
+if (e.isPrimary === false) return;
+var v = vistaDe(e.target); G.toque = e.pointerType === "touch";
+if (!v || (G.toque && !G.tocando)) { largar(); return; }
+G.dentro = true; G.mx = e.clientX; G.my = e.clientY; G.mt = agora(); G.v = v; por(v);
+}
+function por(v) {
+var e = armado(), id = FM().naMao(naVista(e, v), P());
+if (!id || !AT(id)) { if (!G.confere && agora() >= G.segura) { G.id = null; esconder(); if (!alguma(e)) fim(); } return; }
+pendurar(v); if (id !== G.id) { G.id = id; G.chave = ""; G.f = UI()._foto(id); }
+if (v.tipo !== "3d") G.sobre = !!v.peca; else sondar();
+pedir();
+}
+function largar() { if (!G) return; G.dentro = false; G.sn = null; if (!G.confere && agora() >= G.segura) esconder(); }
+var SEM_PECA = { grade: 1, livre: 1, extensao: 1, paralelo: 1, rastreamento: 1, aparente: 1, eixos: 1 };
+function pegouPeca() { return !!(G.sn && G.sn.tipo && !SEM_PECA[G.sn.tipo]); }
+function sondar() {
+if (pegouPeca()) { G.sobre = true; return; } if (G.ts) return;
+G.ts = setTimeout(function () { G.ts = 0; if (!G.dentro || !G.v || G.v.tipo !== "3d" || !G.S._pecaSob) return; var s = true; try { s = G.S._pecaSob(G.mx, G.my); } catch (e) {} if (s !== G.sobre) { G.sobre = s; pedir(); } }, 90);
+}
+function baixar(e) {
+if (e.isPrimary === false) return; G.tocando = true; G.toque = e.pointerType === "touch"; if (e.button > 0) return;
+if (G.v && G.camada && G.camada.parentNode) medirCaixa(G.v);
+if (G.toque) mover(e); if (!G.id || !vistaDe(e.target)) return;
+G.px = e.clientX; G.py = e.clientY; G.marca = marca(); G.clicou = true;
+}
+function soltar(e) {
+G.tocando = false; if (!G.clicou) { if (G.toque) largar(); return; } G.clicou = false;
+if (Math.abs(e.clientX - G.px) + Math.abs(e.clientY - G.py) > 12 && !(G.v && G.v.tipo === "folha")) { if (G.toque) largar(); return; }
+G.tc = agora(); pedir(); conferir(0, G.marca, G.id);
+}
+function marca() { var S = G.S, F = global.BimFolhaUI; return [S.edit && S.edit.rev || 0, S.medir && S.medir.regs ? S.medir.regs.length : 0, F && F._nDesenhos || 0].join("|"); }
+function conferir(i, m, id) {
+G.confere = true; clearTimeout(G.tk);
+G.tk = setTimeout(function () {
+if (marca() !== m) { G.confere = false; gesto(id); G.segura = agora() + DUR; setTimeout(function () { if (!G) return; if (G.toque || !G.dentro) largar(); else revisar(); }, DUR + 20); return; }
+if (i + 1 < CONFERE.length) { conferir(i + 1, m, id); return; } G.confere = false; if (G.toque) largar(); else revisar();
+}, CONFERE[i] - (i ? CONFERE[i - 1] : 0));
+}
+function ima() {
+var v = G.v; if (!v) return null;
+if (v.tipo === "3d") { var s = G.sn; if (!s || !s.p || !s.tipo || s.tipo === "face" || s.tipo === "livre") return null; var q = G.v3.set(s.p.x, s.p.y, s.p.z).project(G.S.camera); return q.z > 1 ? null : perto((q.x + 1) / 2 * G.w, (1 - q.y) / 2 * G.h); }
+if (v.tipo === "2d") { var K = v.planta ? global.BimPlantaModelar : global.BimVistaModelar, c = K && K.cursorVivo ? K.cursorVivo() : null, sv = c && c.ima && c.id === v.id ? v.ref.querySelector("svg") : null, M = sv && sv.getScreenCTM ? sv.getScreenCTM() : null; if (M) return perto(c.x * M.a + c.y * M.c + M.e - G.x0, c.x * M.b + c.y * M.d + M.f - G.y0); }
+return null;
+}
+function perto(x, y) { return Math.abs(x - (G.mx - G.x0)) + Math.abs(y - (G.my - G.y0)) < 60 ? [x, y] : null; }
+function pedir() { if (!G.raf) G.raf = global.requestAnimationFrame(function () { G.raf = 0; var t = agora(), vivo = false; try { vivo = quadro(t); } catch (e) { if (global.console) console.error("Ferramenta na mão:", e); esconder(); } G.tq = t; var c = agora() - t; ST.n++; ST.soma += c; if (c > ST.max) ST.max = c; ST.ult.push(c); if (ST.ult.length > 600) ST.ult.shift(); if (vivo) pedir(); }); }
+function quadro(t) {
+var M = FM(), S = G.S, at = AT(G.id); if (!at || !G.f || !G.f.ok || !G.camada || !G.camada.parentNode) return false;
+var dt = Math.max(1, Math.min(64, t - (G.tq || t - 16))), sc = seco(), tam = P().tam, x = G.mx - G.x0, y = G.my - G.y0, im = ima(), anda = false; if (im) { x = im[0]; y = im[1]; }
+G.lado = M.ladoLivre(x, y, G.w, G.h, M.alcance(at, tam), G.lado, false);
+var q = M.posicao(at, G.lado, tam), ch = G.id + q.pose + tam; if (ch !== G.chave) vestir(q, at, ch);
+var reg = (im ? 1 : 0) + ch, ax = x + q.x + q.ax, ay = y + q.y + q.ay; if (!G.vis || sc) G.off = [0, 0]; else if (reg !== G.reg) G.off = [G.ax - ax, G.ay - ay]; G.reg = reg;
+var kq = Math.exp(-dt / 26); G.off[0] *= kq; G.off[1] *= kq; if (Math.abs(G.off[0]) + Math.abs(G.off[1]) < 0.4) G.off = [0, 0]; else anda = true;
+G.ax = ax + G.off[0]; G.ay = ay + G.off[1]; G.q = q; G.x = x; G.y = y; G.vis = true;
+G.mao.style.transform = "translate3d(" + Math.round(G.ax - q.ax) + "px," + Math.round(G.ay - q.ay) + "px,0)";
+var parado = t - (G.mt || 0), some = !!(S.lupa && S.lupa.on && G.v.tipo === "3d"), tr = M.TRANSP[P().transp];
+var a1 = some ? 0 : M.alfaAlvo({ clique: t - (G.tc || -1e9), sobre: G.sobre, parado: parado }, P().transp); G.alfa = M.alfaPasso(G.alfa || 0, a1, dt, sc); if (G.alfa !== a1) anda = true; G.mao.style.opacity = G.alfa.toFixed(3);
+clearTimeout(G.tm); var falta = t - (G.tc || -1e9) < M.T_CLIQUE ? M.T_CLIQUE - (t - G.tc) : G.sobre && tr && tr.sobre !== tr.mira && parado < M.T_MIRA ? M.T_MIRA - parado : 0; if (falta && !anda) G.tm = setTimeout(pedir, falta + 8);
+return anda;
+}
+function vestir(q, at, ch) {
+var s = G.foto.style; G.chave = ch; s.width = q.w + "px"; s.height = q.h + "px"; G.mao.style.width = q.w + "px"; G.mao.style.height = q.h + "px";
+s.backgroundImage = "url(" + PASTA + G.id + ".webp)"; s.backgroundSize = q.w * Object.keys(at.poses).length + "px " + q.h + "px"; s.backgroundPosition = -q.pose * q.w + "px 0";
+}
+function marcaFx(css, quadros, dur, ease) { var e = div("position:absolute;pointer-events:none;" + css); G.fx.appendChild(e); var a = e.animate(quadros, { duration: dur || DUR, easing: ease || "ease-out", fill: "both" }); a.onfinish = a.oncancel = function () { if (e.parentNode) e.parentNode.removeChild(e); }; return e; }
+function gesto(id) {
+var f = FM().ferramenta(id), g = f && f.gesto, q = G.q; if (!g || !q || !G.vis || G.id !== id || seco() || !G.foto.animate) return false;
+var R = FM().FURO + 2, x = G.x, y = G.y, s = q.ux >= 0 ? 1 : -1, b = G.lado.sy > 0 ? 1 : -1, dx = G.lado.sx, i, F = G.foto, o = { duration: DUR, easing: "linear" };
+G.fx.style.transform = "translate3d(" + Math.round(x) + "px," + Math.round(y) + "px,0)"; G.gestos = (G.gestos || 0) + 1; F.style.transformOrigin = q.ax + "px " + q.ay + "px";
+if (g === "giro") F.animate([{ transform: "rotate(0)" }, { transform: "rotate(" + (8 * dx * -b) + "deg)", offset: 0.45, easing: "ease-in-out" }, { transform: "rotate(0)" }], o);
+else if (g === "desliza") F.animate([{ transform: "translate(0,0)", easing: "ease-in-out" }, { transform: "translate(" + 14 * dx + "px," + 8 * b + "px)", offset: 0.5, easing: "ease-in-out" }, { transform: "translate(0,0)" }], o);
+else if (g === "golpe") {
+F.style.transformOrigin = (dx > 0 ? q.larg : 0) + "px " + q.ay + "px";
+F.animate([{ transform: "rotate(0)", easing: "ease-out" }, { transform: "rotate(" + 20 * dx * -b + "deg)", offset: 0.34, easing: "ease-in" }, { transform: "rotate(0)", offset: 0.6 }, { transform: "rotate(" + 4 * dx * -b + "deg)", offset: 0.78 }, { transform: "rotate(0)" }], o);
+for (i = 0; i < 10; i++) { var a = (i % 2 ? Math.PI : 0) + (i - 4.5) * 0.17, px = Math.cos(a) * (R + 6), py = Math.sin(a) * (R + 6), d = 7 + (i * 7) % 6; marcaFx("left:" + (px - d / 2) + "px;top:" + (py - d / 2) + "px;width:" + d + "px;height:" + d + "px;border-radius:50%;background:radial-gradient(circle,rgba(122,110,94,.95),rgba(150,138,120,.55) 60%,rgba(150,138,120,0))", [{ transform: "translate(0,0) scale(.4)", opacity: 0, offset: 0 }, { transform: "translate(0,0) scale(.6)", opacity: 0, offset: 0.5 }, { opacity: 0.9, offset: 0.58 }, { transform: "translate(" + px * 1.3 + "px," + py * 1.1 + "px) scale(1.7)", opacity: 0 }], DUR); }
+} else if (g === "bate") {
+F.animate([{ transform: "translate(0,0)", easing: "ease-out" }, { transform: "translate(" + q.ux * 11 + "px," + q.uy * 11 + "px)", offset: 0.4, easing: "ease-in" }, { transform: "translate(0,0)", offset: 0.66 }, { transform: "translate(0,0)" }], o);
+marcaFx("left:" + -(R + 5) + "px;top:" + -(R + 5) + "px;width:" + 2 * (R + 5) + "px;height:" + 2 * (R + 5) + "px;box-sizing:border-box;border:2.5px solid #b3131a;border-radius:50%", [{ transform: "scale(1)", opacity: 0, offset: 0 }, { transform: "scale(1)", opacity: 0, offset: 0.55 }, { opacity: 0.95, offset: 0.66 }, { transform: "scale(1.35)", opacity: 0 }]);
+} else if (g === "faixa") {
+var an = Math.atan2(q.uy, q.ux), L = 22 * q.k; F.animate([{ transform: "translate(0,0)", easing: "ease-in-out" }, { transform: "translate(" + q.ux * 20 + "px," + q.uy * 20 + "px)", offset: 0.55, easing: "ease-in-out" }, { transform: "translate(0,0)" }], o);
+marcaFx("left:0;top:" + -L / 2 + "px;width:66px;height:" + L + "px;transform-origin:0 50%;border-radius:2px 5px 5px 2px;background:linear-gradient(90deg,transparent " + R + "px,#2fd27a " + (R + 0.5) + "px,#2fd27a)", [{ transform: "rotate(" + an + "rad) scaleX(.3)", opacity: 0.9 }, { transform: "rotate(" + an + "rad) scaleX(1)", opacity: 0.85, offset: 0.55 }, { transform: "rotate(" + an + "rad) scaleX(1)", opacity: 0 }]);
+} else if (g === "faisca") {
+for (i = 0; i < 11; i++) { var an2 = Math.atan2(-q.uy, -q.ux) + (i / 10 - 0.5) * 3.4, c = Math.cos(an2), n = Math.sin(an2), l = 9 + (i * 5) % 8, ate = 22 + (i * 13) % 28, r0 = R + 1; marcaFx("left:0;top:-1.5px;width:" + l + "px;height:3px;border-radius:3px;transform-origin:0 50%;background:linear-gradient(90deg,#d9420b,#ff8a1a 45%,#ffe07a)", [{ transform: "translate(" + c * r0 + "px," + n * r0 + "px) rotate(" + an2 + "rad)", opacity: 1 }, { transform: "translate(" + c * (r0 + ate) + "px," + n * (r0 + ate) + "px) rotate(" + an2 + "rad) scaleX(.5)", opacity: 0 }], 110 + (i * 23) % 70); }
+marcaFx("left:" + -(R + 9) + "px;top:" + -(R + 9) + "px;width:" + 2 * (R + 9) + "px;height:" + 2 * (R + 9) + "px;border-radius:50%;background:radial-gradient(circle,transparent " + R + "px,rgba(255,226,120,.95) " + (R + 0.5) + "px,rgba(255,160,40,0) " + (R + 9) + "px)", [{ opacity: 1 }, { opacity: 0 }], 120);
+} else if (g === "linha") {
+[1, -1].forEach(function (l) { marcaFx("left:" + (l > 0 ? R : -R - 150) + "px;top:-3px;width:150px;height:6px;transform-origin:" + (l > 0 ? 0 : 100) + "% 50%;background:linear-gradient(rgba(255,45,30,0),#ff3b2a 40%,#ff3b2a 60%,rgba(255,45,30,0));-webkit-mask-image:linear-gradient(" + (l > 0 ? 90 : 270) + "deg,#000 40%,transparent);mask-image:linear-gradient(" + (l > 0 ? 90 : 270) + "deg,#000 40%,transparent)", [{ transform: "scaleX(.05)", opacity: 1 }, { transform: "scaleX(1)", opacity: 1, offset: 0.5 }, { transform: "scaleX(1)", opacity: 0 }]); });
+}
+return true;
+}
+function instalar(S, THREE) {
+if (!FM() || !doc) return false; if (G) { G.confere = false; G.segura = 0; fim(); }
+G = { S: S, v3: new THREE.Vector3(), id: null, segura: 0, mx: -999, my: -999, off: [0, 0], alfa: 0 }; revisar(); return true;
+}
+function aviso(q, x) {
+if (!G) return; if (q === "mira") { G.sn = x && x.p ? x : null; if (G.id && G.dentro && G.v && G.v.tipo === "3d") { sondar(); pedir(); } return; }
+if (q === "vista") { if (G.id && G.dentro && G.v && G.v.tipo === "2d") pedir(); return; }
+if (q === "comando" || q === "medir") revisar();
+}
+function centro(ids) {
+var S = G && G.S, c = S && S.renderer.domElement, r = c && c.offsetParent ? c.getBoundingClientRect() : null, b = r && r.width > 0 && S._caixaUids && S._caixaUids((ids || []).map(function (i) { return "edit:" + i; })); if (!b) return null;
+var q = G.v3.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2).project(S.camera), x = (q.x + 1) / 2 * r.width, y = (1 - q.y) / 2 * r.height;
+return q.z < 1 && x > 20 && y > 20 && x < r.width - 20 && y < r.height - 20 ? { x: r.left + x, y: r.top + y } : null;
+}
+function golpe(p) {
+if (!G || !p || FM().naMao({ sub: "apagar" }, P()) !== "marreta" || seco() || !AT("marreta")) return false;
+var f = UI()._foto("marreta"), c = G.S._cvVivo || G.S.renderer.domElement; if (!f.ok) return false;
+G.v = { tipo: "3d", host: G.S.host, ref: c }; pendurar(G.v); medirCaixa(G.v); G.id = "marreta"; G.f = f; G.chave = ""; G.sn = null; G.sobre = false; G.vis = false; G.dentro = false; G.mx = p.x; G.my = p.y; G.alfa = 1; G.tc = agora(); G.confere = false; G.segura = agora() + DUR + 160; quadro(agora()); gesto("marreta"); fim(); return true;
+}
+function ordenado(l, q) { if (!l.length) return 0; var o = l.slice().sort(function (a, b) { return a - b; }); return +o[Math.min(o.length - 1, Math.floor(o.length * q))].toFixed(3); }
+global.FerramaoGeral = {
+instalar: instalar, aviso: aviso, revisar: revisar, centro: centro, golpe: golpe, DUR: DUR,
+comando: function () { return G ? armado() : null; },
+naMao: function () { return G ? G.id : null; },
+custo: function (zera) { var r = { n: ST.n, media: ST.n ? +(ST.soma / ST.n).toFixed(3) : 0, p50: ordenado(ST.ult, 0.5), p95: ordenado(ST.ult, 0.95), max: +ST.max.toFixed(3) }; if (zera) ST = { n: 0, soma: 0, max: 0, ult: [] }; return r; },
+_g: function () { return G; }, _gesto: function (id) { return gesto(id || (G && G.id)); }
+};
+})(typeof window !== "undefined" ? window : this);
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimset.js ==== */
 try {
 (function (global) {
@@ -15729,6 +16622,19 @@ var n = JSON.parse(JSON.stringify(b)), t = tamanhoViewportGirado(caixa || { w: 1
 n.escala = e; n.escalaPropria = true; n.w = t.w; n.h = t.h; n.x = Math.round((cx - t.w / 2) * 10) / 10; n.y = Math.round((cy - t.h / 2) * 10) / 10;
 return n;
 }
+function trocarVistaViewport(folha, ix, o) {
+var b = folha && arr(folha.blocos)[ix];
+if (!b || b.tipo !== 'viewport' || !o || !o.vistaId) return null;
+var e = Math.max(1, Math.round(num(o.escala, 50))), t = tamanhoViewportGirado(o.caixa || { w: 1, h: 1 }, e, null, b.rot);
+var x = b.x + b.w / 2 - t.w / 2, y = b.y + b.h / 2 - t.h / 2, a = o.area;
+if (a) { x = Math.max(a.x, Math.min(x, a.x + a.w - t.w)); y = Math.max(a.y, Math.min(y, a.y + a.h - t.h - TITULO_VISTA_H)); }
+var n = JSON.parse(JSON.stringify(b));
+delete n.recorte; delete n.escalaPropria; delete n.semInst; delete n.convencao;
+n.vistaId = String(o.vistaId); n.tituloVista = String(o.nome || ''); n.escala = e; if (o.propria) n.escalaPropria = true;
+n.w = t.w; n.h = t.h; n.x = Math.round(x * 10) / 10; n.y = Math.round(y * 10) / 10;
+var nova = JSON.parse(JSON.stringify(folha)); nova.blocos[ix] = bloco(n);
+return { ok: true, folha: nova, bloco: nova.blocos[ix] };
+}
 function deslocarRecorte(b, caixa, dxMm, dyMm) {
 var n = JSON.parse(JSON.stringify(b)), v = vbDe(b, caixa), k = (+b.escala || 50) / 1000;
 var dd = desfazerGiro(b.rot || 0, num(dxMm, 0), num(dyMm, 0));
@@ -15983,7 +16889,7 @@ PENAS_PAPEL: PENAS_PAPEL, TITULO_VISTA_H: TITULO_VISTA_H, revisao: revisao, revi
 revisaoAtual: revisaoAtual, numeroFolha: numeroFolha, escalaFolha: escalaFolha, nomeArquivo: nomeArquivo, nomeArquivoLote: nomeArquivoLote,
 parametrosFolha: parametrosFolha, mapaParametros: mapaParametros, proximoNumeroDetalhe: proximoNumeroDetalhe, vistaEmFolha: vistaEmFolha,
 ajustarEixo: ajustarEixo, eixoGuiaLinhas: eixoGuiaLinhas, tamanhoViewport: tamanhoViewport, colocarViewport: colocarViewport,
-ESCALAS_VISTA: ESCALAS_VISTA, escalaViewport: escalaViewport, deslocarRecorte: deslocarRecorte, redimensionarViewport: redimensionarViewport, blocoTexto: blocoTexto,
+ESCALAS_VISTA: ESCALAS_VISTA, escalaViewport: escalaViewport, trocarVistaViewport: trocarVistaViewport, deslocarRecorte: deslocarRecorte, redimensionarViewport: redimensionarViewport, blocoTexto: blocoTexto,
 pdfCamadasNorm: pdfCamadasNorm, pdfCamadasDe: pdfCamadasDe,
 CAMPOS_CARIMBO_FOLHA: CAMPOS_CARIMBO_FOLHA, CAMPOS_CARIMBO_CONJ: CAMPOS_CARIMBO_CONJ,
 listaFolhas: listaFolhas, listaVistas: listaVistas, tabelaRevisoes: tabelaRevisoes, blocoDeLista: blocoDeLista,
@@ -18960,6 +19866,7 @@ out.cobertura.cumeeira = r4(out.cobertura.cumeeira + nf(c.comprimentoCumeeira));
 });
 ((estado && estado.familias) || []).forEach(function (f) {
 var av = typeof avaliarFam === "function" ? avaliarFam(f.famId, f.tipoId, f.inst) : null;
+if (av && av.semQuantitativo) return;
 var k = f.famId + "|" + (av && av.tipo ? av.tipo.id : f.tipoId);
 var g = out.familias[k] || (out.familias[k] = { famId: f.famId, tipoId: av && av.tipo ? av.tipo.id : f.tipoId, tipoNome: av && av.tipo ? av.tipo.nome : "",
 descricao: av && av.quantitativo ? av.quantitativo.descricao : f.famId, unidade: av && av.quantitativo ? av.quantitativo.unidade : "un",
@@ -26911,6 +27818,7 @@ if (global.BimShell && global.BimShell.pintarFita) global.BimShell.pintarFita();
 function ligar(on, sozinho) {
 E.ligado = !!on;
 if (!sozinho) E.escolheu = true;
+var eg = doGraute(); if (eg && eg.atualizar) eg.atualizar();
 if (E.api) {
 if (E.ligado) { E.api.S.camera.layers.enable(CAMADA); construir(); seguirModelo(); atualizarPecas(); pintarLegenda(); }
 else { soltarGrupo(); restaurar(); soltarCache(); soltarLegenda(); verDaParede(); E.avisouAntigas = 0; }
@@ -26953,7 +27861,7 @@ dica: "Mostra no 3D as barras e os estribos dimensionados dentro do concreto, na
 reg["ver-armadura"] = function (c) { ligar(c && c.ligado != null ? c.ligado : !E.ligado); return true; };
 return true;
 },
-ligar: ligar, ligado: function () { return E.ligado; }, paraDesenho: paraDesenho,
+ligar: ligar, ligado: function () { return E.ligado; }, aMao: function () { return !!(E.ligado && E.escolheu); }, legenda: function () { if (E.ligado) pintarLegenda(); }, paraDesenho: paraDesenho,
 paraArquivo: function () {
 if (!E.ligado || !E.grupo || emDesenho()) return [];
 atualizarPecas();
@@ -27031,11 +27939,54 @@ if (b.y1 > e.H + 1e-6) h += '<line x1="' + X(b.s) + '" y1="' + Y(e.H) + '" x2="'
 h += '<text x="' + X(0) + '" y="' + (Hh - 4).toFixed(0) + '" font-size="11" fill="currentColor">0</text><text x="' + X(e.L) + '" y="' + (Hh - 4).toFixed(0) + '" font-size="11" text-anchor="end" fill="currentColor">' + fmt(e.L) + ' m</text>';
 return h + "</svg>";
 }
+var PREF_FERRO = "orcapro:bim:alv:ferro", _ferro = null, _atualizarFerro = null, _naTela = null;
+var VER = { ferro: { selecao: "alv-ferro-sel", sempre: "alv-ferro-sempre", nunca: "alv-ferro-nunca" },
+blocos: { estilo: "alv-blocos-estilo", sempre: "alv-blocos-sempre", nunca: "alv-blocos-nunca" } };
+function prefFerro() {
+if (_ferro == null) { try { _ferro = global.localStorage.getItem(PREF_FERRO); } catch (e) {} if (_ferro !== "sempre" && _ferro !== "nunca") _ferro = "selecao"; }
+return _ferro;
+}
+function marcarVer() {
+var R = global.BimRibbon, A = global.AlvAssentamento3D; if (!R || !R.setAtivo) return;
+var q = { ferro: prefFerro(), blocos: A && A.blocos ? A.blocos() : "estilo" };
+Object.keys(VER).forEach(function (g) { Object.keys(VER[g]).forEach(function (k) { try { R.setAtivo(VER[g][k], q[g] === k); } catch (e) {} }); });
+}
+function verFerragem(v) {
+if (v === "selecao" || v === "sempre" || v === "nunca") { _ferro = v; try { global.localStorage.setItem(PREF_FERRO, v); } catch (e) {} if (_atualizarFerro) _atualizarFerro(); marcarVer(); }
+return prefFerro();
+}
+function registrarVer(reg) {
+var DIZ = { selecao: "A ferragem aparece só na parede selecionada.", sempre: "A ferragem aparece em todas as paredes.", nunca: "Ferragem das paredes oculta no 3D.",
+estilo: "Os blocos acompanham o estilo: aparecem com cor e somem no branco.", sempreB: "Os blocos aparecem em todos os estilos, de perto.", nuncaB: "Parede lisa: os blocos não aparecem no 3D." };
+var RB = global.BimRibbon;
+if (RB && RB.acrescentar) RB.acrescentar("vista", "Vista", "Exibir", [
+{ id: "alv-ver", rotulo: "Blocos e\nferragem", icone: "camadas", tipo: "menu", requer: "modelo",
+dica: "O que a parede de bloco mostra no 3D: a ferragem (só na parede selecionada, em todas ou em nenhuma) e os blocos (conforme o estilo de vista, sempre ou parede lisa).",
+itens: [
+{ id: "alv-ferro-sel", rotulo: "Ferragem: só na parede selecionada", icone: "armadura", tipo: "alterna", persistente: true },
+{ id: "alv-ferro-sempre", rotulo: "Ferragem: em todas as paredes", icone: "armadura", tipo: "alterna", persistente: true },
+{ id: "alv-ferro-nunca", rotulo: "Ferragem: ocultar", icone: "armadura", tipo: "alterna", persistente: true },
+{ id: "alv-blocos-estilo", rotulo: "Blocos: conforme o estilo de vista", icone: "bloco", tipo: "alterna", persistente: true },
+{ id: "alv-blocos-sempre", rotulo: "Blocos: mostrar em todos os estilos", icone: "bloco", tipo: "alterna", persistente: true },
+{ id: "alv-blocos-nunca", rotulo: "Blocos: ocultar (parede lisa)", icone: "bloco", tipo: "alterna", persistente: true }
+] }
+]);
+reg["alv-ver"] = function () { return true; };
+Object.keys(VER.ferro).forEach(function (k) { reg[VER.ferro[k]] = function () { verFerragem(k); toast(DIZ[k], "ok"); return true; }; });
+Object.keys(VER.blocos).forEach(function (k) { reg[VER.blocos[k]] = function () {
+var A = global.AlvAssentamento3D; if (!A || !A.blocos) return false;
+A.blocos(k); marcarVer(); toast(DIZ[k === "estilo" ? k : k + "B"], "ok"); return true;
+}; });
+marcarVer();
+}
 var BimEmBreveUI = {
+verFerragem: verFerragem,
+ferragemNaTela: function () { return _naTela ? _naTela() : null; },
 svgPlanta: svgPlanta, svgElevacao: svgElevacao,
 registrar: function (reg, G) {
 var self = this;
 this._G = G || null;
+registrarVer(reg);
 reg.combinar = function () {
 var b = B(); if (!b || !b.editarArmar) return false;
 if (!previa()) { toast("Igualar tipo está na prévia do modelador (?previa=modelador).", "aviso"); return true; }
@@ -27242,29 +28193,55 @@ if (P()) P().ouvir(function (p) {
 try { if (p && p.horizontal) edit.base = p.o[1]; else if (!p && api.baseNivel) edit.base = api.baseNivel(); } catch (e) {}
 desenharGrade(); pintarStatusPlano();
 });
-function desenharBarras(st) {
-barras.children.slice().forEach(function (o) { barras.remove(o); if (o.geometry) o.geometry.dispose(); });
-ferro = {};
+var porParede = {}, chave = null, semVer = {};
+function calcularBarras(st) {
+porParede = {}; chave = null;
 var BG = Gr(); if (!BG || !previa()) return;
 if (!(st.caixas || []).some(function (c) { return c.graute && c.graute.ativo; })) return;
-var R = BG.calcular(st, api.vaos ? api.vaos(st) : {}), pb = {}, pg = [];
+var R = BG.calcular(st, api.vaos ? api.vaos(st) : {});
 (st.caixas || []).forEach(function (c) {
 var r = R.paredes[c.id]; if (!r) return;
 var y0 = (+c.cy || 0) - (+c.altura || 0) / 2, H = +c.altura || 0, t = (r.modulo || 0.2) * 0.35, co = Math.cos(+c.rotY || 0), si = Math.sin(+c.rotY || 0);
-var phi = Number(r.cfg && r.cfg.bitola) || 10, lin = pb[phi] || (pb[phi] = []), fe = ferro[phi] || (ferro[phi] = { barras: 0, kg: 0 });
-fe.barras += r.barras || 0; fe.kg += r.acoKgExato || 0;
+var w = porParede[c.id] = { phi: Number(r.cfg && r.cfg.bitola) || 10, barras: r.barras || 0, kg: r.acoKgExato || 0, lin: [], canto: [], furos: [] };
 r.pontos.forEach(function (p) {
-if (!p.compartilhado) lin.push(p.x, y0, p.z, p.x, y0 + H + (BG.continua(st.caixas, p.x, p.z, y0 + H) ? r.transpasseM || 0 : -0.02), p.z);
+(p.compartilhado ? w.canto : w.lin).push(p.x, y0, p.z, p.x, y0 + H + (BG.continua(st.caixas, p.x, p.z, y0 + H) ? r.transpasseM || 0 : -0.02), p.z);
 [y0 + 0.02, y0 + H - 0.02].forEach(function (y) {
 var q = [[-t, -t], [t, -t], [t, t], [-t, t]].map(function (k) { return [p.x + k[0] * co + k[1] * si, p.z - k[0] * si + k[1] * co]; });
-for (var i = 0; i < 4; i++) { var a = q[i], b = q[(i + 1) % 4]; pg.push(a[0], y, a[1], b[0], y, b[1]); }
+for (var i = 0; i < 4; i++) { var a = q[i], b = q[(i + 1) % 4]; w.furos.push(a[0], y, a[1], b[0], y, b[1]); }
 });
 });
+});
+}
+function quais() {
+var ids = Object.keys(porParede), modo = prefFerro(), A3 = global.BimArmadura3D; if (!ids.length || modo === "nunca") return [];
+if (modo === "sempre" || (A3 && A3.aMao && A3.aMao())) return ids;
+var q = {}; arrSel().forEach(function (u) { u = String(u); if (u.slice(0, 5) === "edit:") q[u.slice(5)] = 1; });
+return ids.filter(function (id) { return q[id]; });
+}
+function arrSel() { try { return (api.S && api.S._selAtual ? api.S._selAtual() : null) || []; } catch (e) { return []; } }
+function pintarBarras() {
+var ids = quais(), k = ids.join("|"); if (k === chave) return false;
+var tinha = barras.children.length; chave = k;
+barras.children.slice().forEach(function (o) { barras.remove(o); if (o.geometry) o.geometry.dispose(); });
+ferro = {};
+var pb = {}, pg = [];
+function por(d, o) { for (var i = 0; i < o.length; i++) d.push(o[i]); }
+ids.forEach(function (id) {
+var w = porParede[id], fe = ferro[w.phi] || (ferro[w.phi] = { barras: 0, kg: 0 }), l = pb[w.phi] || (pb[w.phi] = []);
+fe.barras += w.barras; fe.kg += w.kg; por(l, w.lin); por(l, w.canto); por(pg, w.furos);
 });
 function seg(arr, mat) { if (!arr.length) return; var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3)); var l = new THREE.LineSegments(g, mat); l.renderOrder = 996; l.raycast = function () {}; barras.add(l); return l; }
-Object.keys(pb).forEach(function (phi) { var l = seg(pb[phi], materialBarra(phi)); if (l) l.userData.phi = Number(phi); });
+Object.keys(pb).forEach(function (phi) { var l = seg(pb[phi], materialBarra(phi)); if (l) { l.userData.phi = Number(phi); l.visible = !semVer[phi]; } });
 seg(pg, matGraute);
+if (api.S && (tinha || ids.length)) api.S._cenaMudouEm = global.performance ? global.performance.now() : 0;
+return true;
 }
+function desenharBarras(st) { calcularBarras(st); pintarBarras(); }
+_atualizarFerro = function () { return pintarBarras(); };
+_naTela = function () { return { paredes: chave ? chave.split("|") : [], linhas: barras.children.filter(function (l) { return l.visible; }).length }; };
+if (api.S && api.S._tickExtra) api.S._tickExtra.push(function () {
+if (pintarBarras() && global.BimArmadura3D && global.BimArmadura3D.legenda) global.BimArmadura3D.legenda();
+});
 return {
 clique: function (sub, e, hit, p) {
 var Pl = P(); if (!Pl) return false;
@@ -27310,8 +28287,9 @@ return { "plano-face": "Plano de trabalho: clique numa FACE plana (topo da laje,
 aposRebuild: function (st) { try { desenharBarras(st || { caixas: [] }); } catch (e) {} },
 grade: desenharGrade,
 ferro: function () { return ferro; },
-verBitola: function (phi, ver) { barras.children.forEach(function (l) { if (l.userData.phi === Number(phi)) l.visible = !!ver; }); },
-_estado: function () { return { grade: !!grade, barras: barras.children.length, linhaA: linhaA }; }
+atualizar: function () { pintarBarras(); },
+verBitola: function (phi, ver) { semVer[phi] = !ver; barras.children.forEach(function (l) { if (l.userData.phi === Number(phi)) l.visible = !!ver; }); },
+_estado: function () { return { grade: !!grade, barras: barras.children.length, paredes: chave ? chave.split("|") : [], linhaA: linhaA }; }
 };
 }
 };
@@ -80334,7 +81312,7 @@ partesMov = avaliarPartes(fam, f, solidos, caixaDe(solidos), erros);
 errosPartes = erros.slice(nE0);
 partesMov.forEach(function (pm) { solidos.forEach(function (sd) { if (pm.solidos.indexOf(String(sd.id)) >= 0) sd.parte = pm.id; }); });
 }
-var saida = { ok: !erros.length, erros: erros, tipo: { id: tipo.id, nome: tipo.nome }, valores: valores, solidos: solidos, abertura: abertura, quantitativo: qtd, servicos: servicos, caixa: caixaDe(solidos), conectores: conectores,
+var saida = { ok: !erros.length, erros: erros, tipo: { id: tipo.id, nome: tipo.nome }, valores: valores, solidos: solidos, abertura: abertura, quantitativo: qtd, semQuantitativo: !!fam.semQuantitativo, servicos: servicos, caixa: caixaDe(solidos), conectores: conectores,
 partesMoveis: partesMov, errosPartes: errosPartes };
 if (solidos.some(function (sd) { return sd.naParede; })) { var semP = solidos.filter(function (sd) { return !sd.naParede; }); if (semP.length) saida.caixaObstaculo = caixaDe(semP); }
 if (Object.keys(tracado).length) {
@@ -83748,7 +84726,7 @@ casas: null, ifc: { pset: "OrcaPRO_Identidade", prop: prop }, orc: null, tabela:
 }
 var DEFS_AUTORIA = [defAutoria("ORCAPRO_FAMILIA_CRIADA_NO", "Criada no", "app", "CriadaNo"), defAutoria("ORCAPRO_FAMILIA_CRIADOR", "Criador", "criador", "Criador")];
 function defsDaFamilia(fam) {
-return arr(fam && fam.parametros).filter(function (p) { return p && nomeValido(p.nome) && !FAM_MAPEADOS[String(p.nome).toLowerCase()]; }).map(function (p) {
+return arr(fam && fam.parametros).filter(function (p) { return p && nomeValido(p.nome) && (!FAM_MAPEADOS[String(p.nome).toLowerCase()] || (!!fam.medidasNaPeca && p.escopo === "instancia")); }).map(function (p) {
 var dado = DADOS[p.tipoDado] ? p.tipoDado : "numero";
 var imp = !!p.importado, lista = (imp || !!p.opcoes) && Array.isArray(p.opcoes) && p.opcoes.length, leit = !!p.formula || (imp && !!p.somenteLeitura);
 if (lista) dado = "lista";
@@ -156664,31 +157642,35 @@ function arr(v) { return Object.prototype.toString.call(v) === "[object Array]" 
 var REGISTRO = [
 { id: "completo", nome: "Coordenação", curto: "Coordenação", cor: "#2D6A9C", texto: "#FFFFFF", acento: "#2D6A9C", acentoEscuro: "#3FB5E5", icone: "camadas",
 descricao: "Coordenação: tudo à vista e editável, e a fita inteira, com as ferramentas de todas as disciplinas." },
-{ id: "civil", nome: "Arquitetura & Civil", curto: "Arquitetura", cor: "#B5532A", texto: "#FFFFFF", acento: "#B5532A", acentoEscuro: "#E8835A", icone: "parede",
+{ id: "civil", nome: "Arquitetura & Civil", curto: "Arquitetura", cor: "#447A16", texto: "#FFFFFF", acento: "#4E8C1A", acentoEscuro: "#8FD14F", icone: "parede",
 descricao: "Parede, piso, forro, telhado, escada, ambiente, porta, janela, alvenaria, acabamentos e terreno." },
-{ id: "estrutura", nome: "Estrutura", curto: "Estrutura", cor: "#5F6B78", texto: "#FFFFFF", acento: "#5F6B78", acentoEscuro: "#9AA7B5", icone: "estrutura",
+{ id: "estrutura", nome: "Estrutura", curto: "Estrutura", cor: "#5F7288", texto: "#FFFFFF", acento: "#5F7288", acentoEscuro: "#9FB0C4", icone: "estrutura",
 descricao: "Concreto, fundação, armação e fôrma: pilar, viga, laje, sapata, bloco e estaca." },
-{ id: "hidraulica", nome: "Hidráulica & Sanitária", curto: "Hidrossanitário", cor: "#1F6FD1", texto: "#FFFFFF", acento: "#1F6FD1", acentoEscuro: "#5AA2F0", icone: "tubo",
+{ id: "hidraulica", nome: "Hidráulica & Sanitária", curto: "Hidrossanitário", cor: "#1474C4", texto: "#FFFFFF", acento: "#1474C4", acentoEscuro: "#3FA9F5", icone: "tubo",
 descricao: "Tubos, conexões, registros, louças, ralos e caixas — água fria, quente, esgoto e pluvial." },
-{ id: "eletrica", nome: "Elétrica & Dados", curto: "Elétrica", cor: "#D99A00", texto: "#15181D", acento: "#B07600", acentoEscuro: "#F2B632", icone: "raio",
+{ id: "eletrica", nome: "Elétrica & Dados", curto: "Elétrica", cor: "#D99A00", texto: "#15181D", acento: "#B07600", acentoEscuro: "#FFC93C", icone: "raio",
 descricao: "Eletrodutos, eletrocalhas, tomadas, interruptores, quadros, luminárias e cabos." },
-{ id: "metalica", nome: "Metálica & Mecânica", curto: "Metálica", cor: "#A3392B", texto: "#FFFFFF", acento: "#A3392B", acentoEscuro: "#ED7A68", icone: "perfil",
+{ id: "metalica", nome: "Metálica & Mecânica", curto: "Metálica", cor: "#A8521F", texto: "#FFFFFF", acento: "#B25A2B", acentoEscuro: "#E08A5B", icone: "perfil",
 descricao: "Perfis de aço, chapas, ligações, galpões, peças mecânicas e o içamento." },
-{ id: "marcenaria", nome: "Carpintaria & Marcenaria", curto: "Carpintaria", cor: "#8A5A2E", texto: "#FFFFFF", acento: "#8A5A2E", acentoEscuro: "#D4A373", icone: "madeira",
+{ id: "marcenaria", nome: "Carpintaria & Marcenaria", curto: "Carpintaria", cor: "#8A5A2E", texto: "#FFFFFF", acento: "#8A5A2E", acentoEscuro: "#C79A6B", icone: "madeira",
 descricao: "Estrutura de madeira, móveis em chapa e plano de corte." },
 { id: "marmoraria", nome: "Marmoraria", curto: "Marmoraria", cor: "#6E5F52", texto: "#FFFFFF", acento: "#6E5F52", acentoEscuro: "#B8A89A", icone: "bancada",
 descricao: "Parede, bancada de pedra com cuba e torneira, executivo, plano de chapa, tabela de preços, orçamento e proposta." },
-{ id: "infra", nome: "Infraestrutura & Urbanismo", curto: "Infraestrutura", cor: "#3E7D3A", texto: "#FFFFFF", acento: "#3E7D3A", acentoEscuro: "#6FBF5F", icone: "via",
+{ id: "infra", nome: "Infraestrutura & Urbanismo", curto: "Infraestrutura", cor: "#6B4FC4", texto: "#FFFFFF", acento: "#6B4FC4", acentoEscuro: "#B79CFF", icone: "via",
 descricao: "Terreno, terraplenagem e implantação: topografia, curvas de nível, plataformas, divisas e entorno." }
 ];
 var COMUM = "comum";
+var PONTO_ABA = { arquitetura: "arq", cobertura: "arq", alvenaria: "arq", acabamentos: "arq", marmoraria: "arq", estrutura: "est", metalica: "met", icamento: "met",
+instalacoes: "hid", eletrica: "ele", marcenaria: "mad", "massa-terreno": "inf", infraestrutura: "inf" };
+var PONTO_KIT = { arquitetura: "arq", piso: "arq", cd: "arq", forro: "arq", estrutural: "est", metalica: "met", madeira: "mad", hidro: "hid", eletrica: "ele", clima: "cli" };
+var PONTO_DISC = { arquitetura: "arq", estrutural: "est", hidraulica: "hid", eletrica: "ele", mecanica: "cli" };
 var PADRAO = "completo";
 var MARM = "marmoraria";
 var ENXUTA_MARM = {};
 ["novo-projeto", "abrir-opbim", "salvar-opbim", "salvar-modelo", "arquivo-obra", "niveis",
 "mover-preciso", "copiar", "espelhar", "girar", "alinhar", "deslocamento", "aparar-canto",
 "medir", "area", "limpar-medidas", "snap", "cotar-selecao", "cotar-vista", "cotas-automaticas", "p7-cota-alinhada", "cota-continua", "p7-cota-linear", "p7-texto",
-"planta-2d", "home", "orbita", "ortogonal", "estilo", "materiais", "vistas", "lado-a-lado", "tamanho-ui", "atalhos"].forEach(function (id) { ENXUTA_MARM[id] = 1; });
+"planta-2d", "home", "zoom-janela", "zoom-anterior", "orbita", "ortogonal", "estilo", "materiais", "vistas", "lado-a-lado", "tamanho-ui", "atalhos"].forEach(function (id) { ENXUTA_MARM[id] = 1; });
 function soMarm() { try { var MM = global.MarmModulo; return !!(MM && MM.soMarmoraria && MM.soMarmoraria()); } catch (e) { return false; } }
 var MAPA = {};
 function def(disc, ids) { ids.forEach(function (id) { MAPA[id] = disc === COMUM ? COMUM : arr(disc).length ? disc.slice() : [disc]; }); }
@@ -156700,7 +157682,7 @@ def(COMUM, [
 "aparar-canto", "aparar-varios", "dividir-elemento", "fixar", "desafixar", "criar-similar", "escala", "elevar",
 "converter-ifc",
 "demolir", "criar-grupo", "colar-niveis", "editar-grupo", "desagrupar",
-"fases", "filtro-fase", "opcoes-projeto", "selecionar-id", "localizar-substituir", "advertencias", "limpar-nao-usados", "vista-inicial",
+"fases", "filtro-fase", "opcoes-projeto", "selecionar-id", "localizar-substituir", "advertencias", "limpar-nao-usados", "vista-inicial", "unidades-projeto", "fx-mao",
 "extrusao", "revolucao", "varredura", "unir", "subtrair", "empurrar",
 "medir", "area", "angulo", "snap", "limpar-medidas", "cotas-auto", "anotacao", "foto", "pranchas",
 "cotar-selecao", "cotar-vista", "cotas-automaticas", "cota-coordenada", "cota-furacao", "cotas-padrao",
@@ -156711,11 +157693,11 @@ def(COMUM, [
 "planta-2d", "corte-2d", "corte-tecnico", "clash", "conferir-ids", "planta", "corte", "quatro-d", "tarefas4d", "curva-s", "seis-d",
 "qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-modelo", "eap", "rastrear", "req-bim",
 "equipamentos",
-"home", "orbita", "voo", "mesa", "imersivo", "ultra", "atalhos",
+"home", "zoom-janela", "zoom-anterior", "orbita", "voo", "mesa", "imersivo", "ultra", "atalhos",
 "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",
 "nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit",
 "render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "unreal", "apresentar-reforma",
-"elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "detalhe-area", "vista-desenho", "duplicar-vista",
+"vista-ocultos", "vista-recortar", "vista-regiao", "elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "detalhe-area", "vista-desenho", "duplicar-vista",
 "visual-pronto", "modelos-vista", "vg-vista", "estilos-objeto", "cores-categoria", "cores-categoria-paleta", "navegador-org", "tabela-quantidades", "levantamento-material",
 "nova-folha", "posicionar-vista", "revisoes-folha", "lista-folhas", "lista-vistas", "exportar-dxf", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha",
 "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias",
@@ -156731,6 +157713,7 @@ var SEMPRE = [
 "folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem", "folha-polilinha", "folha-arco", "folha-elipse", "folha-poligono", "folha-seta", "folha-hachura", "folha-cota-linear", "folha-cota-alinhada", "folha-cota-cadeia", "folha-chamada", "folha-tabela", "folha-tab-tubos", "folha-tab-conexoes", "folha-tab-acessorios", "folha-tab-modelo", "folha-biblioteca", "folha-salvar-bloco", "folha-legenda", "folha-notas", "folha-formato", "folha-png", "folha-renumerar", "folha-ed-vistas-x", "folha-ed-vistas-y", "folha-ed-girar", "folha-ed-espelhar", "folha-ed-repetir", "folha-ed-alinhar", "folha-ed-distribuir", "folha-ed-agrupar", "folha-ed-desagrupar", "folha-ed-travar", "folha-ed-soltar", "folha-ed-frente", "folha-ed-tras",
 "exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar",
 "ajustar-paredes", "ajustar-tudo-paredes", "rodape", "rodape-acab", "telhado-auto", "telhado-ambientes", "telhado-param", "hid-detalhe", "hid-vista-calculo",
+"alv-ver", "alv-ferro-sel", "alv-ferro-sempre", "alv-ferro-nunca", "alv-blocos-estilo", "alv-blocos-sempre", "alv-blocos-nunca",
 "mad-cob", "mad-cob-calc", "mad-cob-ver", "mad-cob-ap-auto", "mad-cob-ap-laje", "mad-cob-ap-paredes", "mad-cob-ap-pilares",
 "mad-cob-fech-fechado", "mad-cob-fech-aberto", "mad-cob-tes-auto", "mad-cob-tes-pratt", "mad-cob-tes-howe", "mad-cob-tes-fink", "mad-cob-aparente", "mad-cob-oculta",
 "mad-cob-saidas", "mad-cob-modulo", "mad-cob-migrar", "mad-cob-manter", "mad-cob-limpar"
@@ -156745,7 +157728,7 @@ def("civil", [
 "revestimentos", "pintar-face", "dividir-face", "remover-pintura"
 ]);
 def(["civil", "infra"], [
-"p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-plataforma", "p11-divisa", "p11-norte", "p11-comp", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover",
+"p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-plataforma", "p11-divisa", "p11-norte", "p11-comp", "vaga-estacionamento", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover",
 "inf-via-secao", "inf-via-corredor", "inf-via-intersecao", "inf-via-eixo-ver", "inf-via-familias",
 "p11-eixo", "inf-greide", "inf-curvas", "inf-notas", "inf-prancha",
 "p11-cerca", "p11-cerca-divisa", "p11-cercas"
@@ -156782,7 +157765,7 @@ def(["civil", MARM], ["marm-ambiente", "marm-precos", "marm-orcamento"]);
 def(["civil", MARM], ["parede"]);
 def(["civil", "eletrica"], ["cob-luminarias"]);
 def(["civil", "metalica"], ["guarda-corpo"]);
-def(["civil", "estrutura", "hidraulica", "eletrica"], ["furo-laje"]);
+def(["civil", "estrutura", "hidraulica", "eletrica"], ["furo-laje", "abertura-parede"]);
 def("estrutura", ["fundacao", "estrutural", "sondagem"]);
 def("estrutura", ["fund-sapata", "fund-bloco", "fund-corrida", "fund-baldrame", "fund-tubulao", "fund-radier", "fund-recalque", "fund-estaca", "nativ-armaduras", "conc-puncao", "conc-escada", "conc-reservatorio", "conc-gamaz", "conc-consolo", "conc-ferros", "conc-protendido"]);
 def(["civil", "estrutura"], ["ver-armadura"]);
@@ -156949,6 +157932,9 @@ if (disc !== PADRAO) for (var k = 0; k < abas.length; k++) if (temVisivel(abas[k
 for (var m = 0; m < abas.length; m++) if (temVisivel(abas[m], false)) return abas[m].id;
 return abas.length ? abas[0].id : null;
 },
+PONTO_ABA: PONTO_ABA,
+pontoAba: function (aba) { return PONTO_ABA[aba] || ""; },
+pontoVista: function (v) { return v ? PONTO_KIT[v.kit] || (v.tipo === "estrutural" ? "est" : PONTO_DISC[v.disciplina] || "") : ""; },
 cores: function (disc, tema) {
 var d = porId(disc || this.atual()) || porId(PADRAO);
 return { id: d.id, cor: d.cor, texto: d.texto, acento: tema === "escuro" ? d.acentoEscuro : d.acento };
@@ -156972,12 +157958,14 @@ var REGRAS_VISTA = [
 ["3", "home orbita voo mesa travar-vista foco-categorias cotas-ocultar estilo ceu materiais ultra ortogonal grade contorno-linhas caixa-corte planta corte area angulo"],
 ["3", "explodir explodir-montar cotas-vivas explodir-geral explodir-paineis explodir-niveis explodir-coberturas"],
 ["3", "conc-ocultar conc-sim-def conc-sim-diag conc-sim-util conc-sim-laje conc-sim-limpar met-vista-portico peso-coletar inf-via-eixo-ver p11-entorno-ver"],
-["3P", "piso furo-laje eixo escada escada-u rampa guarda-corpo fundacao forro rodape rodape-acab"],
+["PCE", "vista-recortar vista-regiao"],
+["3PCED", "vista-ocultos"],
+["3P", "piso furo-laje abertura-parede eixo escada escada-u rampa guarda-corpo fundacao forro rodape rodape-acab"],
 ["3P", "fx-colar deslocamento espelhar mover-preciso copiar girar dividir-elemento matriz fixar desafixar"],
 ["3P", "ambiente separador-ambiente aplicar-ambiente telhado-borda telhado-unir cob-descida editar-contorno anotacao"],
 ["3P", "met-pilar met-viga met-diagonal met-terca met-chapa-cliques met-andaime met-andaime-contorno met-andaime-multi"],
 ["3P", "componentes aparelho acessorio-tubo linha-ref hid-perfil ele-perfil eletroduto eletrocalha extrusao revolucao varredura unir subtrair empurrar"],
-["3P", "p11-topo p11-subregiao p11-rotular p11-plataforma p11-divisa p11-comp p11-cerca p11-eixo"],
+["3P", "p11-topo p11-subregiao p11-rotular p11-plataforma p11-divisa p11-comp p11-cerca p11-eixo vaga-estacionamento"],
 ["3PCE", "parede porta janela pilar viga trelica cobertura tubo dispositivo-eletrico luminaria-mep quadro-eletrico alinhar aparar-canto aparar-varios"],
 ["3PCED", "medir fx-medir-longo vg-vista cotar-vista cota-continua cota-coordenada p7-cota-alinhada p7-cota-linear p7-cota-angular p7-cota-radial p7-cota-diametro p7-cota-arco p7-cota-elevacao p7-nivel-cota p7-cota-inclinacao"],
 ["3PCED", "p7-texto p7-simbolo p7-nota-chave p7-linha-detalhe p7-regiao p7-mascara p7-componente p7-nuvem p7-legenda identificar-categoria identificar-todos"],
@@ -156995,11 +157983,12 @@ var REGRAS_VISTA = [
 ["PCE", "chamada-detalhe chamada-circular"],
 ["3PCED", "hid-detalhe detalhe-area"],
 ["3PCED", "hid-vista-calculo"],
+["3PCEDF", "zoom-janela zoom-anterior"],
 ["F", "folha-linha folha-retangulo folha-circulo folha-imagem folha-norte folha-escala folha-nuvem folha-polilinha folha-arco folha-elipse folha-poligono folha-seta folha-hachura folha-cota-linear folha-cota-alinhada folha-cota-cadeia folha-chamada folha-tabela folha-tab-tubos folha-tab-conexoes folha-tab-acessorios folha-tab-modelo folha-biblioteca folha-salvar-bloco folha-legenda folha-notas folha-formato folha-png folha-renumerar folha-ed-vistas-x folha-ed-vistas-y folha-ed-girar folha-ed-espelhar folha-ed-repetir folha-ed-alinhar folha-ed-distribuir folha-ed-agrupar folha-ed-desagrupar folha-ed-travar folha-ed-soltar folha-ed-frente folha-ed-tras duplicar-folha excluir-folha"]
 ];
 var MOTIVOS_CONTEUDO = [
 ["paredesBloco", "Não há parede de bloco no modelo. Escolha um tipo de parede de bloco em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
-"conferir-modulacao paginar-alvenaria elevacoes graute alv-estrutural alvenaria-assentada alv-vergas alv-cinta alv-caderno"],
+"conferir-modulacao paginar-alvenaria elevacoes graute alv-estrutural alvenaria-assentada alv-ver alv-vergas alv-cinta alv-caderno"],
 ["paredesBlocok", "Não há parede Blocok no modelo. Escolha um tipo de parede Blocok em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
 "blocok blocok-exec blocok-pecas blocok-docs"],
 ["paredesWoodFrame", "Não há parede de Wood Frame no modelo. Escolha um tipo Wood Frame em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
@@ -157788,7 +158777,9 @@ disciplina: "Disciplina › tipo de vista",
 nivel: "Tipo de vista › nível"
 };
 var CHAVE_FILTRO = "orcapro:bim:navegador:filtro";
-var FILTROS = { tudo: "Tudo", modelo: "Modelo", vistas: "Vistas", folhas: "Folhas", publicar: "Publicar" };
+var FILTROS = { tudo: "Tudo", vistas: "Vistas", legendas: "Legendas", tabelas: "Tabelas", folhas: "Folhas", familias: "Famílias", grupos: "Grupos", vinculos: "Vínculos", modelo: "Modelo", publicar: "Publicar" };
+var RAMO = { legendas: "legendas", tabelas: "tabelas", familias: "fam", grupos: "grupos", vinculos: "mods" };
+var ICONES_FILTRO = { tudo: "pasta", vistas: "planta", legendas: "lista", tabelas: "tabela", folhas: "prancha", familias: "familia", grupos: "camadas", vinculos: "link", modelo: "cubo", publicar: "imprimir" };
 var CATEGORIA = { vistas: "vistas", legendas: "vistas", tabelas: "vistas", folhas: "folhas", publicar: "publicar" };
 function categoria(id) { return CATEGORIA[String(id || "")] || "modelo"; }
 var CHAVE_ETAPA = "orcapro:bim:navegador:etapa";
@@ -157947,7 +158938,7 @@ try { if (global.localStorage) global.localStorage.setItem(CHAVE_ORG, o); } catc
 return true;
 },
 acharNo: function (arvore, id) { return acharNo(arr(arvore), id); },
-FILTROS: FILTROS,
+FILTROS: FILTROS, ICONES_FILTRO: ICONES_FILTRO,
 ETAPAS: ETAPAS, ETAPAS_VISTA: ETAPAS_VISTA,
 etapasDe: etapasDe,
 filtrarEtapa: function (itens, e) { if (!ETAPAS[e] || e === "todas") return arr(itens).slice(); return arr(itens).filter(function (it) { return !!etapasDe(it)[e]; }); },
@@ -157965,7 +158956,7 @@ categoria: categoria,
 filtrar: function (arvore, f) {
 var raiz = arr(arvore);
 if (!FILTROS[f] || f === "tudo") return raiz.slice();
-return raiz.filter(function (n) { return n && categoria(n.id) === f; }).map(function (n) {
+return raiz.filter(function (n) { return n && (RAMO[f] ? n.id === RAMO[f] : categoria(n.id) === f); }).map(function (n) {
 var c = {}; for (var k in n) if (Object.prototype.hasOwnProperty.call(n, k)) c[k] = n[k];
 c.aberto = true; return c;
 });
@@ -158045,7 +159036,7 @@ b.ondblclick = function (ev) { ev.stopPropagation(); };
 return b;
 }
 var MOLDE = {};
-function icone(nome) { var m = MOLDE[nome]; if (!m) { m = MOLDE[nome] = el("span", "rv-no-ico"); m.innerHTML = E.api.ico(nome, 14); } return m.cloneNode(true); }
+function icone(nome) { var m = MOLDE[nome]; if (!m) { m = MOLDE[nome] = el("span", "rv-no-ico"); m.innerHTML = E.api.ico(nome, 16); } return m.cloneNode(true); }
 function porIcones(ul) {
 for (var li = ul.firstChild; li; li = li.nextSibling) {
 var L = li.firstChild && li.firstChild._nv; if (!L) continue;
@@ -158124,6 +159115,7 @@ var no = item.no, li = el("li"), d = el("div", "rv-no"), L = { item: item, d: d,
 d._nv = L;
 d.setAttribute("data-rv-no", no.id);
 if (item.tem) d.setAttribute("data-nv-grupo", String(nivel));
+if (no.disc) d.setAttribute("data-nb-disc", no.disc);
 if (item.oculto) d.setAttribute("data-nv-oculto", "1");
 if (E.sel ? E.sel === String(no.id) : no.selecionado) d.setAttribute("aria-selected", "true");
 var exp = L.exp = el(item.tem ? "button" : "span", "rv-no-exp");
@@ -158167,7 +159159,7 @@ return ul;
 function vazio(t) { return el("div", "rv-arv-vazio", t); }
 function emFila(itens, fila) { itens.forEach(function (it) { emFila(it.filhos, fila); fila.push(it); }); return fila; }
 function assinatura(itens) {
-return emFila(itens, []).map(function (i) { var n = i.no; return [n.id, n.rotulo, n.n, n.icone, i.tem ? (i.aberto ? "-" : "+") : "", i.oculto ? "o" : "", i.ocultas, n.selecionado ? "s" : "", n.arrastar || "", n.menu ? n.menu.length : 0, i.filhos.length].join("\u0001"); }).join("\u0002");
+return emFila(itens, []).map(function (i) { var n = i.no; return [n.id, n.rotulo, n.n, n.icone, n.disc || "", i.tem ? (i.aberto ? "-" : "+") : "", i.oculto ? "o" : "", i.ocultas, n.selecionado ? "s" : "", n.arrastar || "", n.menu ? n.menu.length : 0, i.filhos.length].join("\u0001"); }).join("\u0002");
 }
 function pintarLegenda() {
 var nav = E.corpo && E.corpo.parentNode, lg = nav && nav.querySelector(".rv-nav-leg"); if (!lg) return;
@@ -158373,464 +159365,938 @@ if (typeof module !== "undefined" && module.exports) module.exports = BimCmd;
 try {
 (function (global) {
 "use strict";
-var Icones27 = { COLS: 16, LINHAS: 12, ORDEM: "parede laje tiposParede niveis eixo escada escadaU porta janela ambiente gerarAmbientes demolir tee tubo tracarAuto pia auditar desconexao alvo eletroduto eletrocalha raio pontos quadro checklist circAuditar docEletrico pranchaEletrica fiacao medir area cotaLinear cotaSelecao ajustes texto nota etiqueta camadas modelosVista olho apresentar camera vista3d planta casa orbita pincel corte parametros familiaNova pessoas fases filtro opcoesProjeto buscar selecionarId localizarSubstituir estilosLinha estruturaDesenhada estoque obra abrir pasta importar exportar baixar enviar gerarDeDesenho desSelecionarParedes caixaSel similar criarGrupo telhado telhadoAuto telhadoAmbientes estrutura tesoura telha calha calculadora contorno ajustarParedes conferirModulacao paredecebola elevacoes bloco prancha pilar viga varinha concSugerir prelancar projetoEstrutural portico grafico desenhoFabricacao numerar dinheiro guindaste cebola paleta paginarPiso revestimento azulejo forro sanca familia engrenagem mesa inserirModulo editar explodirPecas chapasFitas planoCorte excel pergolado deck revolucao varredura unir subtrair expandir terreno curvas plataforma divisa sol regua tabela chuva quimica drenagem redeAgua redeEsgoto tanque loteamento bueiro poste placaVia contencao ponte pavimentacao entorno3d superficies terrenoMapa corredor greide secaoVia eixoVia compararSup extrusao calcular desLinha nuvem pranchasProjeto novaFolha posicionar janelas fecharInativas clash cronograma ciclo criterios extintor quantIlustrado ia insumo cotasAuto balanca clique caminhao pavimentos imprimir pdf cubo quadrado revit".split(" ") };
-global.Icones27 = Icones27;
-if (typeof module !== "undefined" && module.exports) module.exports = Icones27;
+function j() { return Array.prototype.join.call(arguments, "|"); }
+function n5(v) { return Math.round(v * 2) / 2; }
+function iso(ox, oy, s) { s = s || 2; return function (x, y, z) { return n5(ox + (x - y) * s) + " " + n5(oy + (x + y) * s / 2 - (z || 0) * s); }; }
+function pol(P, pts) { var d = "M", i; for (i = 0; i < pts.length; i++) d += (i ? "L" : "") + P(pts[i][0], pts[i][1], pts[i][2]); return d + "z"; }
+var N = ["a", "b", "c"], A = ["j", "k", "K"], W = ["b", "c", "v"];
+function bx(P, x, y, z, a, b, h, t) {
+var X = x + a, Y = y + b, Z = z + h; t = t || N;
+return j(t[1] + ":" + pol(P, [[x, Y, z], [X, Y, z], [X, Y, Z], [x, Y, Z]]), t[2] + ":" + pol(P, [[X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z]]), t[0] + ":" + pol(P, [[x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z]]));
+}
+function chao(P, x, y, z, a, b, cor) { return cor + ":" + pol(P, [[x, y, z], [x + a, y, z], [x + a, y + b, z], [x, y + b, z]]); }
+function riscos(P, cor, ls) { var d = "", i; for (i = 0; i < ls.length; i++) d += "M" + P(ls[i][0], ls[i][1], ls[i][2]) + "L" + P(ls[i][3], ls[i][4], ls[i][5]); return cor + ":" + d; }
+function R(x, y, w, h) { return "M" + x + " " + y + "h" + w + "v" + h + "h" + (-w) + "z"; }
+function rs() { var d = "", i; for (i = 0; i < arguments.length; i++) d += R.apply(null, arguments[i]); return d; }
+function doc(x, y, w, h, f) { f = f || 6; return "a:M" + x + " " + y + "h" + (w - f) + "l" + f + " " + f + "v" + (h - f) + "h" + (-w) + "z|c:M" + (x + w - f) + " " + y + "l" + f + " " + f + "h" + (-f) + "z"; }
+function textoLinhas(x, y, w, n, p) { var a = [], i; for (i = 0; i < n; i++) a.push(R(x, y + i * (p || 4), i === n - 1 && n > 1 ? Math.round(w * .3) * 2 : w, 2)); return "v:" + a.join(""); }
+function folha(x, y, w, h) { return "a:" + R(x, y, w, h) + "|c:" + R(x + w - 10, y + h - 8, 8, 6); }
+var S = {
+mais: "gh:M22 18h4v4h4v4h-4v4h-4v-4h-4v-4h4z",
+auto: "gh:M23 15l2.5 5.5 5.5 2.500-5.500 2.500-2.500 5.500-2.500-5.500-5.500-2.500 5.500-2.500z",
+visto: "eh:M16 23l3-3 3 3 6-6 3 3-9 9z",
+ok: "gh:M16 23l3-3 3 3 6-6 3 3-9 9z",
+xis: "rh:M18 20l2-2 4 4 4-4 2 2-4 4 4 4-2 2-4-4-4 4-2-2 4-4z",
+lapis: "yh:M26 14l4 4-9 9-5 2 1-6z|s:M16 29l1-4 3 3z",
+entra: "eh:M21 16h4v6h5l-7 8-7-8h5z",
+sai: "eh:M21 30h4v-6h5l-7-8-7 8h5z",
+dir: "eh:M16 21h6v-5l8 7-8 7v-5h-6z",
+lupa: "sh:M25 27l2-2 4 4-2 2z|kh:c 22 22 6",
+olho: "ah:M14 23c2-4 5-6 8-6s6 2 8 6c-2 4-5 6-8 6s-6-2-8-6z|e:c 22 23 3",
+raio: "eh:M25 14l-9 10h5l-2 7 9-10h-5z",
+calc: "ah:M17 14h13v16h-13z|e:M19 16h9v4h-9z|v:M19 22h2v2h-2zM22.500 22h2v2h-2zM26 22h2v2h-2zM19 26h2v2h-2zM22.500 26h2v2h-2zM26 26h2v2h-2z",
+ciclo: "eh:M23 15a7.500 7.500 0 1 1-7 5h3.500a4.500 4.500 0 1 0 3.500-2v3l-5-4.500 5-4.500z",
+regra: "sh:M17 17h13v2h-13zM17 22h13v2h-13zM17 27h13v2h-13z|eh:M19 15h4v6h-4zM25 20h4v6h-4zM20 25h4v6h-4z"
+};
+S.regra = "sh:M16 17h14v2h-14zM16 22h14v2h-14zM16 27h14v2h-14z|e:M18 16h4v4h-4zM24 21h4v4h-4zM19 26h4v4h-4z";
+var DOC = doc(4, 2, 20, 28), DOCL = doc(4, 2, 18, 24), FOLHA = folha(2, 5, 28, 20), FOLHAL = folha(2, 4, 26, 18);
+var P1 = iso(9, 17), Pc = iso(16, 16), CUBO = bx(iso(16, 16), 0, 0, 0, 6, 6, 6), CUBOP = bx(iso(13, 13), 0, 0, 0, 5, 5, 5);
+function parede(P, L, e, h, t) { return bx(P, 0, 0, 0, L, e, h, t); }
+function juntas(P, L, e, h, cor) {
+var d = [], z, x, k = 0; for (z = 2; z < h; z += 2) d.push([0, e, z, L, e, z]);
+for (z = 0; z < h; z += 2, k++) for (x = k % 2 ? 2 : 4; x < L; x += 4) d.push([x, e, z, x, e, z + 2]);
+return riscos(P, cor || "tS", d);
+}
+var JANELAP = "b:M2 4h20v18h-20z|k:M5 7h6v12h-6zM13 7h6v12h-6z|j:M5 7h5l-5 7zM13 7h5l-5 7z";
+var LISTA = "a:M4 3h24v26h-24z";
+function degraus(P, n, b, t, inv) { var o = [], i; for (i = 0; i < n; i++) o.push(bx(P, inv ? i * 2 : 0, 0, inv ? 0 : i * 2, inv ? 2 : (n - i) * 2, b, inv ? (i + 1) * 2 : 2, t)); return o.join("|"); }
+function casa(p, t) {
+return p ? "c:M12 13h11v9h-11z|b:M3 13l5-7 5 7v9h-10z|v:M6 16h4v6h-4z|" + t + ":M8 3h10l6 11h-10z|" + (t === "k" ? "K" : "c") + ":M8 3l2 3-6 8h-3z" :
+"c:M16 17h13v11h-13z|b:M4 17l6-9 6 9v11h-12z|v:M8 21h4v7h-4z|" + t + ":M10 3h13l8 15h-13z|" + (t === "k" ? "K" : "c") + ":M10 3l2 4-8 11h-3z";
+}
+function planta(k) { return "s:M2 4h28v22h-28zM5 7v16h8v-6h3v6h11v-8h-7v-3h7v-5h-11v4h-3v-4z" + (k ? "|" + k : ""); }
+var CAMINHO = { cubo: CUBO };
+var G = {};
+function g(o) { for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) G[k] = o[k]; }
+g({
+parede: j(parede(P1, 10, 3, 6, ["k", "b", "c"]), juntas(P1, 10, 3, 6)),
+laje: j(bx(iso(16, 11), 0, 0, 0, 7, 7, 3), bx(iso(16, 11), 0, 0, 3, 7, 4, 1.500, A)),
+rodape: j("b:M4 2h24v22h-24z", "k:M4 22h24v7h-24z", "K:M4 27h24v2h-24z", "tS:M4 9h24M4 16h24M12 2v7M20 9v7M12 16v6"),
+furo: j(bx(iso(16, 10), 0, 0, 0, 7, 7, 3), "v:" + pol(iso(16, 10), [[2, 2, 3], [5, 2, 3], [5, 5, 3], [2, 5, 3]]), "e:" + pol(iso(16, 10), [[2, 2, 3], [5, 2, 3], [5, 2, 1.500], [2, 2, 1.500]]), "E:" + pol(iso(16, 10), [[2, 2, 3], [2, 5, 3], [2, 5, 1.500], [2, 2, 1.500]])),
+componente: "b:M4 14h24v9h-24z|a:M7 5h18v12h-18z|k:M8 15h16v5h-16z|c:M3 12h4v13h-4zM25 12h4v13h-4z|s:M5 25h3v4h-3zM24 25h3v4h-3z",
+acervo: "b:M3 3h26v26h-26z|v:M6 6h20v8h-20zM6 17h20v9h-20z|a:M8 9h4v5h-4zM20 7h4v7h-4zM8 20h7v6h-7z|k:M14 8h4v6h-4zM18 19h6v7h-6z",
+comando: "b:M2 5h28v22h-28z|v:M4 9h24v16h-24z|s:M2 5h28v3h-28z|e:M7 12l2-2 6 6-6 6-2-2 4-4zM16 20h8v2h-8z",
+tiposParede: j(bx(iso(11, 14), 0, 0, 0, 7.500, 2, 5), bx(iso(11, 14), 0, 2, 0, 7.500, 1.500, 3.500, A), bx(iso(11, 14), 0, 3.500, 0, 7.500, 1.500, 2)),
+editarTipo: j("b:M3 3h10v10h-10zM15 3h10v10h-10zM3 15h10v10h-10z", "v:M5 5h6v6h-6z", S.lapis),
+igualarTipo: j("b:M3 4h11v11h-11z|k:M18 17h11v11h-11z", "e:M17 6h7v4h4l-6 6-6-6h4v-1h-3z", "S:M4 20h2v2h-2zM8 20h2v2h-2zM12 20h2v2h-2zM12 24h2v2h-2z"),
+escadaU: j(degraus(iso(17, 17), 3, 3, N), bx(iso(17, 17), -2, 0, 0, 2, 6.500, 6, A), bx(iso(17, 17), 0, 3.500, 0, 6, 3, 2, W)),
+escadaAuto: j(degraus(iso(9, 15), 3, 3.500, N), S.auto),
+escadaFolha: j(FOLHA, "e:M6 21h4v-4h4v-4h4v-4h4v3h-2v4h-4v4h-4v2h-6z"),
+esqAuto: j(JANELAP, S.auto), esqAuditar: j(JANELAP, S.visto), esqCriterios: j(JANELAP, S.regra),
+ambiente: j("b:" + pol(iso(16, 14), [[0, 0, 0], [7, 0, 0], [7, 0, 5.500], [0, 0, 5.500]]), "c:" + pol(iso(16, 14), [[0, 0, 0], [0, 7, 0], [0, 7, 5.500], [0, 0, 5.500]]), chao(iso(16, 14), 0, 0, 0, 7, 7, "k")),
+gerarAmbientes: j("b:" + pol(iso(14, 12), [[0, 0, 0], [5.500, 0, 0], [5.500, 0, 5], [0, 0, 5]]), "c:" + pol(iso(14, 12), [[0, 0, 0], [0, 5.500, 0], [0, 5.500, 5], [0, 0, 5]]), chao(iso(14, 12), 0, 0, 0, 5.500, 5.500, "a"), S.auto),
+separadorAmbiente: "s:M2 4h28v24h-28zM5 7v18h22v-18z|b:M5 7h10v18h-10z|S:M17 7h10v18h-10z|eh:M15 8h2v4h-2zM15 14h2v4h-2zM15 20h2v4h-2z",
+identificadorAmbiente: "s:M2 4h28v22h-28zM5 7v16h22v-16z|b:M5 7h22v16h-22z|kh:M10 13h12v8h-12z|s:M12 16h8v2h-8z",
+paleta: "b:M16 3c8 0 14 5 14 11 0 4-3 6-6 6h-3c-2 0-3 2-2 4 1 3-1 5-4 5-7 0-13-6-13-13s6-13 14-13z|e:c 10 11 2.500;c 18 8 2.500|v:c 24 12 2.500;c 8 18 2.500",
+demolir: j(parede(iso(8, 16), 6, 3, 6), juntas(iso(8, 16), 6, 3, 6), "r:M20 6l3 4-2 3 3 3-1 4h-3l2-4-3-3 2-3-2-3zM25 12h4v3h-4zM26 18h4v4h-4zM22 24h5v4h-5z")
+});
+G.escadaFolha = j(FOLHA, "e:M6 22v-4h4v-4h4v-4h4v2h-2v4h-4v4h-4v2z");
+var CASA = casa(0, "k"), CASAP = casa(0, "k");
+var TES = "s:M2 24l14-17 14 17v3h-28zM7 24h7v-8.500zM18 24h7l-7-9z";
+g({
+telhado: CASA,
+casa: "b:M6 14h20v15h-20z|k:M16 3l14 12-2 3-12-10-12 10-2-3z|v:M13 20h6v9h-6z",
+estrutura: j("c:M4 24h24v4h-24z", TES),
+telhadoBorda: j("b:M7 16h18v13h-18z", "s:M16 5l13 11-2 2-11-9-11 9-2-2z", "k:M1 16h9v5h-9zM22 16h9v5h-9z"),
+telhadoUnir: "b:M2 20l8-9 8 9v8h-16z|c:M14 20l8-9 8 9v8h-16z|e:M10 7l6 5 6-5 2 3-8 7-8-7z",
+telhadoAuto: j(casa(1, "a"), S.auto),
+telhadoAmbientes: "k:M16 2l14 10v3h-28v-3z|s:M4 17h24v12h-24zM7 20v6h7v-6zM17 20v6h8v-6z|b:M7 20h7v6h-7zM17 20h8v6h-8z",
+telhadoParam: j(casa(1, "a"), S.regra),
+madeiraCob: j("s:M1 20l11-13 11 13v2h-22zM6 19h5v-6zM13 19h5l-5-6z", S.calc),
+tesoura: "b:M2 26l14-19 14 19v3h-28zM8 25h7v-9.500zM17 25h7l-7-9.500z|k:M1 25h7v5h-7zM24 25h7v5h-7z|k:M13 5h6v5h-6z",
+platibanda: j("b:M4 14h24v15h-24z", "k:M2 5h28v8h-28z", "K:M2 11h28v2h-28z", "v:M8 18h6v6h-6zM18 18h6v11h-6z"),
+cobQuant: j(casa(1, "a"), "ah:M16 17h14v13h-14z|e:M16 17h14v4h-14z|v:M18 23h4v2h-4zM24 23h4v2h-4zM18 26h4v2h-4zM24 26h4v2h-4z"),
+calha: "b:M2 4h14l6 7h-14z|k:M10 12h20v4a10 9 0 0 1-20 0z|v:M12 12h16v3h-16z|s:M18 25h4v5h-4z",
+calhaCalc: j("k:M2 6h20v5a10 9 0 0 1-20 0z|v:M4 6h16v3h-16z", S.calc),
+pluvial: "b:M2 4h24v8h-24z|v:M4 4h20v3h-20z|k:M17 11h7v9h6v8h-9l-4-4z|c:M15 11h11v3h-11z",
+descida: "b:M4 2h12v28h-12z|v:M16 4h2v24h-2z|k:M20 2h7v28h-7z|K:M18 8h11v3h-11zM18 20h11v3h-11z",
+contorno: "b:M7 7h12v7h7v12h-19z|kh:M4 4h6v6h-6zM16 4h6v6h-6zM16 11h6v6h-6zM23 11h6v6h-6zM23 23h6v6h-6zM4 23h6v6h-6z",
+ajustarParedes: "b:M4 20h7v10h-7zM21 20h7v10h-7z|a:M16 3l14 10v4l-14-10-14 10v-4z|e:M7.500 12l5 5h-3v3h-4v-3h-3zM24.500 12l5 5h-3v3h-4v-3h-3z|c:M13 20h6v10h-6z",
+ajustarTudo: "a:M16 2l14 9v4l-14-9-14 9v-4z|b:M4 22h5v8h-5zM11 22h4v8h-4zM17 22h4v8h-4zM23 22h5v8h-5z|e:M3 18h26v3h-26zM16 9l5 5h-3v4h-4v-4h-3z"
+});
+function bloco3(P, t) { return j(bx(P, 0, 0, 0, 8, 4, 4, t), "v:" + pol(P, [[1, 1, 4], [3.500, 1, 4], [3.500, 3, 4], [1, 3, 4]]) + pol(P, [[4.500, 1, 4], [7, 1, 4], [7, 3, 4], [4.500, 3, 4]])); }
+function muro(x, y, w, h, cor) { return cor + ":" + R(x, y, w, h) + "|tS:" + "M" + x + " " + (y + 6) + "h" + w + "M" + x + " " + (y + 12) + "h" + w; }
+g({
+bloco: bloco3(iso(11, 16, 2.500), ["j", "k", "K"]),
+alvPecas: j(bloco3(iso(12, 20), N), bx(iso(12, 20), 0, 0, 4, 4, 4, 3.500, A)),
+paredecebola: "b:M2 4h12v6h-12zM16 4h14v6h-14zM2 12h6v6h-6zM24 12h6v6h-6zM2 20h12v6h-12zM16 20h14v6h-14z|k:M10 12h12v6h-12z|c:M2 28h28v2h-28z",
+alvAssentada: "b:M2 20h12v7h-12zM16 20h14v7h-14zM2 11h6v7h-6zM10 11h12v7h-12z|k:M4 2h12v7h-12z|e:M24 3h4v7h-4z|e:M21 10h10l-5 6z",
+elevacoes: "b:M3 10h26v18h-26z|k:M7 14h7v6h-7z|v:M18 16h6v12h-6z|a:M2 6h28v4h-28z|c:M1 28h30v2h-30z",
+conferirModulacao: j("b:M2 4h10v6h-10zM14 4h12v6h-12zM2 12h5v6h-5zM9 12h10v6h-10zM21 12h5v6h-5zM2 20h10v6h-10z", S.visto),
+graute: j(bx(iso(12, 18), 0, 0, 0, 8, 4, 4), "v:" + pol(iso(12, 18), [[4.500, 1, 4], [7, 1, 4], [7, 3, 4], [4.500, 3, 4]]), bx(iso(12, 18), 1, 1, 4, 2.500, 2, 3.500, A)),
+alvCinta: "b:M2 4h28v8h-28zM2 18h28v10h-28z|k:M2 12h28v6h-28z|v:M4 14h2v2h-2zM10 14h2v2h-2zM16 14h2v2h-2zM22 14h2v2h-2zM11 4h2v8h-2zM21 4h2v8h-2zM6 18h2v10h-2zM16 18h2v10h-2zM26 18h2v10h-2z",
+alvEstrutural: j("b:M3 8h26v20h-26z", "tS:M3 14.500h26M3 21.500h26M12 8v6M21 15v6M12 22v6", "e:M7 1h4v5h3l-5 6-5-6h3zM21 1h4v5h3l-5 6-5-6h3z"),
+alvCaderno: j("a:M2 4h13v24h-13zM17 4h13v24h-13z", "c:M15 4h2v24h-2z", "e:M5 8h7v5h-7z|v:M5 16h7v2h-7zM5 20h7v2h-7zM20 8h7v2h-7zM20 12h7v2h-7zM20 16h7v2h-7zM20 20h7v2h-7z"),
+blocok: j(bx(iso(11, 17), 0, 0, 0, 8, 3.500, 5, ["a", "b", "c"]), "kh:" + pol(iso(11, 17), [[2, 1, 5], [6, 1, 5], [6, 2.500, 5], [2, 2.500, 5]])),
+blocokExec: j(folha(2, 5, 28, 20), "k:M6 9h6v5h-6zM13 9h6v5h-6zM6 15h6v5h-6z|S:M13 15h6v5h-6z"),
+blocokPecas: j(bx(iso(9, 9), 0, 0, 0, 5, 2.500, 2.500), bx(iso(19, 17), 0, 0, 0, 5, 2.500, 2.500, A), bx(iso(8, 23), 0, 0, 0, 4, 2, 2)),
+wfQuadro: "b:M2 3h28v4h-28zM2 25h28v4h-28zM2 7h4v18h-4zM26 7h4v18h-4zM18 7h4v18h-4z|k:M10 7h4v18h-4z",
+wfPranchas: j(folha(2, 5, 28, 20), "k:M5 8h12v2h-12zM5 18h12v2h-12zM5 10h2v8h-2zM10 10h2v8h-2zM15 10h2v8h-2z"),
+sfParede: "c:M2 3h28v3h-28zM2 26h28v3h-28z|b:M3 6h4v20h-4zM25 6h4v20h-4z|a:M4.500 6h1v20h-1z|k:M10 6h4v20h-4zM18 6h4v20h-4z|K:M13 6h1v20h-1zM21 6h1v20h-1z"
+});
+function sap(t) { return j(bx(iso(16, 18), 0, 0, 0, 6.500, 6.500, 2.500, t || A), bx(iso(16, 18), 2, 2, 2.500, 2.500, 2.500, 5.500)); }
+g({
+viga: j(bx(iso(9, 11), 0, 0, -4, 2, 2, 6), bx(iso(9, 11), 8, 0, -4, 2, 2, 6), bx(iso(9, 11), -1, 0, 2, 11.500, 2, 3, A)),
+trelica: "b:M2 6h28v4h-28zM2 23h28v4h-28z|e:M4 23l7-13h3l-7 13zM11 10h3l7 13h-3zM18 23l7-13h3l-7 13z|s:M2 10h3v13h-3zM27 10h3v13h-3z",
+sondagem: "a:M2 10h12v4h-12zM19 10h11v4h-11z|b:M2 14h12v7h-12zM19 14h11v7h-11z|c:M2 21h12v8h-12zM19 21h11v8h-11z|e:M15 2h3v19h3l-4.500 8-4.500-8h3z",
+fundacao: sap(),
+concSugerir: j(bx(iso(13, 18), 0, 0, -.5, 5, 5, 1.500), bx(iso(13, 18), 1.500, 1.500, 1, 2.500, 2.500, 7), S.auto),
+prelancar: "b:M4 4h24v24h-24zM8 8v7h7v-7zM17 8v7h7v-7zM8 17v7h7v-7zM17 17v7h7v-7z|kh:M2 2h7v7h-7zM23 2h7v7h-7zM2 23h7v7h-7zM23 23h7v7h-7z",
+concAuditar: j(bx(iso(13, 18), 0, 0, -.5, 5, 5, 1.500), bx(iso(13, 18), 1.500, 1.500, 1, 2.500, 2.500, 7), S.visto),
+concQuant: j(bx(iso(13, 18), 0, 0, -.5, 5, 5, 1.500), bx(iso(13, 18), 1.500, 1.500, 1, 2.500, 2.500, 7), "ah:M16 17h14v13h-14z|e:M16 17h14v4h-14z|v:M18 23h10v2h-10zM18 26h10v2h-10z"),
+armadura: "b:M3 3h26v26h-26z|e:M7 7h18v18h-18zM9 9v14h14v-14z|s:M9 9h4v4h-4zM19 9h4v4h-4zM9 19h4v4h-4zM19 19h4v4h-4z",
+simDiag: "s:M2 8h28v3h-28z|k:M3 11h26c-4 12-8 16-13 16s-9-4-13-16z|tE:M9 11v10M16 11v16M23 11v10|b:M2 3h4v5h-4zM26 3h4v5h-4z",
+simUtil: j("c:M4 3h6v26h-6zM22 3h6v26h-6z", "k:M4 3h24v8h-24z", "e:M4 18h6v11h-6z|r:M22 14h6v15h-6z"),
+projetoEstrutural: (function () { var P = iso(16, 13, 2), o = [bx(P, 0, 0, -1, 1.500, 1.500, 5), bx(P, 5.500, 0, -1, 1.500, 1.500, 5), bx(P, 0, 5.500, -1, 1.500, 1.500, 5), bx(P, 5.500, 5.500, -1, 1.500, 1.500, 5)]; return o.join("|") + "|" + bx(P, 0, 0, 4, 7, 7, 1.500, A); })(),
+detalhePeca: "b:M2 14h14v14h-14z|v:M5 17h3v3h-3zM10 17h3v3h-3zM5 22h3v3h-3zM10 22h3v3h-3z|kh:c 21 11 8|s:M18 8h2v2h-2zM22 8h2v2h-2zM18 12h2v2h-2zM22 12h2v2h-2z",
+concCalcular: j(bx(iso(11, 16), 0, 0, -.5, 5, 5, 1.500), bx(iso(11, 16), 1.500, 1.500, 1, 2.500, 2.500, 6.500), S.calc),
+concCriterios: j(bx(iso(13, 18), 0, 0, -.5, 5, 5, 1.500), bx(iso(13, 18), 1.500, 1.500, 1, 2.500, 2.500, 7), S.regra),
+fundBloco: j("c:M7 18h5v12h-5zM20 18h5v12h-5z", bx(iso(13, 12), 0, 0, 0, 6.500, 4.500, 3.500, A), bx(iso(13, 12), 2.500, 1.500, 3.500, 1.800, 1.800, 3)),
+fundCorrida: j(bx(iso(9, 20), 0, 0, 0, 9, 3.500, 1.500, A), bx(iso(9, 20), 0, 1, 1.500, 9, 1.500, 5.500)),
+fundBaldrame: j(bx(iso(9, 20), 0, 0, 0, 9, 3, 3, A), bx(iso(9, 20), 0, .5, 3, 4.500, 2, 4)),
+fundTubulao: "b:M11 2h10v16h-10z|k:M11 18h10l7 9v3h-24v-3z|S:M2 6h7v2h-7zM23 6h7v2h-7z|c:M18 2h3v16h-3z",
+fundRadier: j(bx(iso(16, 14), 0, 0, 0, 7, 7, 1.500, A), bx(iso(16, 14), 1, 1, 1.500, 1.300, 1.300, 4), bx(iso(16, 14), 4.700, 1, 1.500, 1.300, 1.300, 4), bx(iso(16, 14), 1, 4.700, 1.500, 1.300, 1.300, 4), bx(iso(16, 14), 4.700, 4.700, 1.500, 1.300, 1.300, 4)),
+fundEstaca: "b:M4 3h24v7h-24z|k:M7 10h6v14l-3 6-3-6zM19 10h6v14l-3 6-3-6z|K:M11 10h2v14l-3 6zM23 10h2v14l-3 6z|S:M1 13h4v2h-4zM14 13h4v2h-4zM27 13h4v2h-4z",
+nativArmaduras: "b:M3 5h26v22h-26z|e:M5 8h22v2h-22zM5 22h22v2h-22zM8 8h2v16h-2zM13 8h2v16h-2zM18 8h2v16h-2zM23 8h2v16h-2z",
+concPuncao: "b:M2 12h28v7h-28z|b:M12 19h8v11h-8z|e:M9 19l4-7h6l4 7h-3l-3-5h-2l-3 5z|e:M14 2h4v4h4l-6 6-6-6h4z",
+concReservatorio: j("b:M4 8h24v21h-24z", "v:M7 8h18v4h-18z|k:M7 12h18v14h-18z|j:M7 12h18v3h-18z|a:M3 4h26v4h-26z"),
+concGamaz: "b:M8 10h16v20h-16z|v:M11 13h4v4h-4zM17 13h4v4h-4zM11 19h4v4h-4zM17 19h4v4h-4z|c:M8 26h16v4h-16z|e:M4 4h16v-3l8 5-8 5v-3h-16z",
+concConsolo: "b:M3 2h11v28h-11z|k:M14 10h14v7l-14 9z|K:M14 23l14-9v3l-14 9z|e:M19 1h4v3h3l-5 5-5-5h3z",
+concProtendido: "b:M2 9h28v14h-28z|le:M2 12c9 8 19 8 28 0|s:M1 9h4v6h-4zM27 9h4v6h-4z|S:M4 25h4v4h-4zM24 25h4v4h-4z",
+concFerros: "k:M3 4h4v20h20v-6h3v9h-27z|b:M12 3h3v14h-3zM18 3h3v14h-3zM24 3h3v12h-3z|a:M11 7h17v3h-17z"
+});
+function perfI(P, L, z, t) { return j(bx(P, 0, 0, z, L, 4, 1, t), bx(P, 0, 1.5, z + 1, L, 1, 3, t), bx(P, 0, 0, z + 4, L, 4, 1, t)); }
+function secI(x, y, w, h, e) { var a = (w - e) / 2; return "M" + x + " " + y + "h" + w + "v" + e + "h" + (-a) + "v" + (h - 2 * e) + "h" + a + "v" + e + "h" + (-w) + "v" + (-e) + "h" + a + "v" + (-(h - 2 * e)) + "h" + (-a) + "z"; }
+var LIG = "b:M3 2h8v28h-8z|c:M7 2h4v28h-4z|b:M11 9h19v3h-19zM11 20h19v3h-19zM11 12h19v8h-19z|k:M11 6h4v20h-4z|v:M12 9h2v2h-2zM12 15h2v2h-2zM12 21h2v2h-2z";
+var LIGP = "b:M2 2h7v24h-7z|c:M6 2h3v24h-3z|b:M12 7h14v11h-14z|k:M9 4h4v18h-4z|v:M10 7h2v2h-2zM10 12h2v2h-2zM10 17h2v2h-2z";
+var PORT = "k:M2 28v-15l14-9 14 9v15h-4v-13l-10-6-10 6v13z", PORTP = "k:M2 24v-13l10-7 10 7v4h-3v-2l-7-5-7 5v11z";
+var ANDA = "s:M5 2h3v28h-3zM24 2h3v28h-3z|k:M3 9h26v3h-26zM3 20h26v3h-26z|tS:M8 12l16 8M24 12l-16 8|S:M3 28h7v2h-7zM22 28h7v2h-7z";
+var LIVRO = "k:M5 3h22v22h-22z|K:M5 3h5v22h-5z|a:M5 25h22v4h-22z|s:M13 8h11v2h-11zM13 12h8v2h-8z";
+var CALC = "b:M6 2h20v28h-20z|k:M9 5h14v6h-14z|v:M9 14h4v4h-4zM14 14h4v4h-4zM19 14h4v4h-4zM9 19h4v4h-4zM14 19h4v4h-4zM9 24h4v4h-4zM14 24h4v4h-4z|E:M19 19h4v9h-4z";
+var PASTA = "c:M2 6h11l3 4h12v5h-26z|b:M2 13h28v14h-28z";
+function tabela(x, y, w, h) { var c = w / 4; return "a:" + R(x, y, w, h) + "|e:" + R(x, y, w, 5) + "|v:" + rs([x, y + 10, w, 1], [x, y + 15, w, 1], [x, y + 20, w, 1], [x + 7, y + 5, 1, h - 5], [x + 15, y + 5, 1, h - 5]); }
+g({
+metPilar: j(bx(iso(15, 17), -1, -1, -1.5, 6.5, 6.5, 1), bx(iso(15, 17), 0, 0, -.5, 1, 4.5, 8.5, A), bx(iso(15, 17), 1, 1.7, -.5, 2.5, 1, 8.500, A), bx(iso(15, 17), 3.500, 0, -.5, 1, 4.5, 8.5, A)),
+metViga: perfI(iso(10, 15), 9.500, -1, A),
+metDiagonal: "b:M2 2h5v28h-5zM25 2h5v28h-5z|c:M7 4h18v4h-18zM7 24h18v4h-18z|k:M7 19l15-11h3v4l-15 12h-3z",
+terca: "c:M4 2h5v28h-5zM23 2h5v28h-5z|k:M2 5h28v4h-28zM2 14h28v4h-28zM2 23h28v4h-28z",
+chapaCliques: "k:M6 6h14l6 7v13h-20z|sh:M3 3h6v6h-6zM17 3h6v6h-6zM23 10h6v6h-6zM23 23h6v6h-6zM3 23h6v6h-6z",
+perfilCoord: j("b:" + secI(6, 3, 20, 26, 5), "eh:M15 1h2v30h-2zM1 15h30v2h-30z"),
+enrijecedor: "b:M2 6h28v5h-28zM2 22h28v5h-28z|c:M2 11h28v11h-28z|k:M8 11h4v11h-4zM20 11h4v11h-4z",
+vigasEntrePilares: "b:M2 2h8v8h-8zM22 2h8v8h-8zM2 22h8v8h-8zM22 22h8v8h-8z|k:M10 4h12v4h-12zM10 24h12v4h-12zM4 10h4v12h-4zM24 10h4v12h-4z",
+engrenagem: "b:M13 3h6v4h3l3-3 4 4-3 3v3h4v6h-4v3l3 3-4 4-3-3h-3v3h-6v-3h-3l-3 3-4-4 3-3v-3h-4v-6h4v-3l-3-3 4-4 3 3h3z|k:c 16 17 5|v:c 16 17 2",
+parafuso: "k:M3 6h26v9h-26z|K:M10 6h12v9h-12z|b:M10 15h12v15h-12z|v:M10 18h12v2h-12zM10 22h12v2h-12zM10 26h12v2h-12z|c:M5 3h22v3h-22z",
+ligacao: LIG, ligAuto: j(LIGP, S.auto), ligConfig: j(LIGP, S.regra), ligApagar: j(LIGP, S.xis), ligConferir: j(LIGP, S.visto),
+ligLote: "b:M2 2h13v13h-13zM17 2h13v13h-13zM2 17h13v13h-13zM17 17h13v13h-13z|k:M5 5h4v7h-4zM20 5h4v7h-4zM5 20h4v7h-4zM20 20h4v7h-4z|c:M9 7h6v3h-6zM24 7h6v3h-6zM9 22h6v3h-6zM24 22h6v3h-6z",
+ligTipos: "b:M2 4h4v24h-4zM6 14h8v5h-8z|k:M6 11h2v11h-2z|b:M18 4h12v4h-12zM18 14h12v4h-12zM18 24h12v4h-12z",
+placaBase: "c:M2 26h28v4h-28z|k:M4 22h24v4h-24z|b:M11 2h10v20h-10z|c:M17 2h4v20h-4z|s:M6 18h3v4h-3zM23 18h3v4h-3z",
+chapaExt: "b:M2 8h18v4h-18zM2 20h18v4h-18zM2 12h18v8h-18z|k:M20 2h6v28h-6z|v:M22 5h2v2h-2zM22 11h2v2h-2zM22 19h2v2h-2zM22 25h2v2h-2z",
+cantoneiraDupla: "b:M13 3h6v26h-6z|k:M4 3h5v19h4v5h-9zM28 3h-5v19h-4v5h9z",
+emenda: "b:M2 8h13v16h-13zM17 8h13v16h-13z|k:M8 11h16v10h-16z|v:M10 13h2v2h-2zM10 17h2v2h-2zM20 13h2v2h-2zM20 17h2v2h-2z",
+clipLig: "b:M2 4h16v8h-16zM10 12h8v18h-8z|k:M18 8h4v12h8v4h-12z|v:M19 11h2v2h-2zM25 21h2v2h-2z",
+contraventamento: "b:M2 2h4v28h-4zM26 2h4v28h-4zM6 2h20v4h-20z|e:M6 7l20 19v4l-20-19zM26 7l-20 19v4l20-19z",
+noTrelica: "b:M2 4h28v6h-28z|b:M13 12h6v18h-6z|b:M4 28l9-15 4 3-9 14zM28 28l-9-15-4 3 9 14z|k:M8 8h16v5l-5 7h-6l-5-7z|v:M11 10h2v2h-2zM19 10h2v2h-2zM15 15h2v2h-2z",
+furoConferir: j("b:M3 3h20v20h-20z|v:c 9 9 3;c 17 9 3;c 9 17 3", S.visto),
+prontas: j("s:M2 14l8-11 8 11v2h-16zM6 13h8l-4-6z", bx(iso(23, 7), 0, 0, 0, 3, 3, 3), "k:M3 20h11v10h-11z|v:M6 23h5v7h-5z", "b:M18 20h12v3h-12zM18 25h12v3h-12z"),
+rolamento: "b:M2 12h4v18h-4zM26 12h4v18h-4z|k:M2 5h28v6h-28z|c:M12 2h9v3h-9z|s:M16 11h2v9h-2z|b:M12 20h10v7h-10z",
+rack: "s:M3 2h3v28h-3zM26 2h3v28h-3z|k:M3 9h26v3h-26zM3 18h26v3h-26zM3 27h26v3h-26z|b:M8 3h7v6h-7zM17 3h7v6h-7zM8 13h8v5h-8zM18 13h6v5h-6zM8 22h7v5h-7z",
+skid: "b:M9 5h10v14h-10z|c:M19 9h7v10h-7z|k:M2 19h28v5h-28z|s:M4 24h4v5h-4zM24 24h4v5h-4z|k:M11 8h6v4h-6z",
+tanqueV: "b:M5 7a11 4 0 0 1 22 0v17a11 4 0 0 1-22 0z|c:M20 4c4 0 7 1 7 3v17c0 2-3 3-7 4z|a:M5 7a11 4 0 0 1 22 0a11 4 0 0 1-22 0z|k:M5 14c4 4 18 4 22 0v10a11 4 0 0 1-22 0z",
+andaime: ANDA,
+andaimeContorno: "b:M9 9h14v14h-14z|led:M4 4h24v24h-24z|k:M2 2h5v5h-5zM25 2h5v5h-5zM2 25h5v5h-5zM25 25h5v5h-5z",
+andaimePranchas: j(FOLHA, "v:M6 9h2v13h-2zM15 9h2v13h-2z", "e:M5 11h13v2h-13zM5 17h13v2h-13z"),
+andaimeMulti: "s:M2 6h2v24h-2zM9 6h2v24h-2zM16 2h2v28h-2zM23 2h2v28h-2zM28 2h2v28h-2z|k:M2 11h9v3h-9zM2 21h9v3h-9zM16 7h14v3h-14zM16 15h14v3h-14zM16 23h14v3h-14z",
+acessos: "s:M20 12h3v18h-3zM27 12h3v18h-3z|k:M12 9h18v4h-18z|b:M2 30v-5h4v-4h4v-4h4v-4h4v5h-2v4h-4v4h-4v4z|s:M14 2h2v7h-2zM21 2h2v7h-2zM28 2h2v7h-2zM14 2h16v2h-16z",
+escadaMarinheiro: "b:M8 2h4v28h-4zM20 2h4v28h-4z|k:M12 5h8v3h-8zM12 11h8v3h-8zM12 17h8v3h-8zM12 23h8v3h-8z|S:M4 4h4v2h-4zM4 24h4v2h-4z",
+plataformaMet: "k:M2 13h28v4h-28z|s:M2 4h28v2h-28zM2 6h2v7h-2zM11 6h2v7h-2zM20 6h2v7h-2zM28 6h2v7h-2z|b:M5 17h4v13h-4zM23 17h4v13h-4z|c:M9 24h14v3h-14z",
+plataformaAnelar: "k:M16 2a14 14 0 1 0 .01 0zM16 8a8 8 0 1 1-.01 0z|b:c 16 16 6",
+passarela: "k:M2 16h28v4h-28z|s:M2 7h28v2h-28zM2 9h2v7h-2zM9 9h2v7h-2zM15 9h2v7h-2zM21 9h2v7h-2zM28 9h2v7h-2z|b:M2 20h6v9h-6zM24 20h6v9h-6z",
+pisoGrade: "b:M2 6h28v20h-28zM5 9v14h22v-14z|e:M5 11h22v2h-22zM5 15h22v2h-22zM5 19h22v2h-22z|S:M9 9h1v14h-1zM15 9h1v14h-1zM21 9h1v14h-1z",
+portico: PORT + "|c:M1 28h6v2h-6zM25 28h6v2h-6z|b:M11 18h10v10h-10z", resultados: "b:M2 2h4v24h24v4h-28z|k:M9 15h5v11h-5zM16 9h5v17h-5zM23 4h5v22h-5z",
+dadosObra: j("b:M4 12h17v13h-17z|k:M12 2l11 10h-22z", S.regra),
+livro: LIVRO, calculadora: CALC,
+misto: "k:M7 13h18v17h-18z|b:" + secI(9, 15, 14, 13, 3) + "|b:M2 4h28v7h-28z|v:M5 7h2v2h-2zM11 7h2v2h-2zM17 7h2v2h-2zM23 7h2v2h-2z",
+incendio: "k:M16 0c1 6 10 9 10 19a10 10 0 0 1-20 1c0-5 2-8 4-11 1 3 2 4 4 4 1-5 0-9 2-13z|a:M16 16c1 4 5 5 5 9a5 5 0 0 1-10 0c0-4 4-5 5-9z",
+pranchaPortico: j(FOLHA, "e:M5 21v-8l7-5 7 5v8h-2v-7l-5-3-5 3v7z"),
+pranchasExecutivas: "c:M8 3h22v17h-22z|b:M5 7h22v17h-22z|a:M2 11h22v17h-22z|e:M5 14h9v7h-9z|v:M16 22h6v4h-6zM16 14h6v2h-6z",
+desenhoFabricacao: j(FOLHA, "e:M5 14h18v2h-7v3h7v2h-18v-2h7v-3h-7z|v:M5 9h18v1h-18zM5 8h1v3h-1zM22 8h1v3h-1z"),
+numerar: j("b:M2 6h22v5h-22zM2 21h22v5h-22zM10 11h6v10h-6z", "kh:M15 10h15v12h-15z|v:M21 12h3v8h-3zM19 13h2v2h-2z"),
+pacote: j(PASTA, "k:M9 16h14v3h-14zM14.500 19h3v5h-3zM9 23h14v3h-14z"),
+listaCorte: "b:M2 3h28v5h-28zM2 14h28v5h-28zM2 25h28v5h-28z|k:M2 3h12v5h-12zM2 14h20v5h-20zM2 25h8v5h-8z|eh:M14 1h2v9h-2zM22 12h2v9h-2zM10 23h2v8h-2z",
+nesting: "b:M4 4h24v24h-24z|k:M6 6h8v12h-8zM16 6h10v6h-10zM16 14h4v6h6v6h-10z|v:M6 20h8v6h-8z",
+dobrada: "k:M3 5h7v13h12v-13h7v5h-3v12h-20v-12h-3z|c:M2 25h28v4h-28z",
+planificacao: "b:M11 11h10v10h-10z|k:M11 2h10v8h-10zM11 22h10v8h-10zM2 11h8v10h-8zM22 11h8v10h-8z",
+planilha: j(tabela(2, 4, 28, 24), "k:M10 15h7v4h-7zM18 20h12v4h-12z"), excel: j(tabela(2, 3, 26, 21), S.sai),
+ifcFabricacao: j(DOCL, "kh:M23 15l7 3.500v8l-7 3.500-7-3.500v-8z|K:M23 22l7-3.500v8l-7 3.500z|j:M23 15l7 3.500-7 3.500-7-3.500z"),
+planoMontagem: "s:M5 4h3v24h-3zM5 4h22v3h-22zM22 7h2v6h-2z|c:M2 27h28v3h-28z|k:M16 13h14v5h-14z|b:M12 21h4v6h-4zM24 21h4v6h-4z",
+fabrica: "b:M2 14l8-5v5l8-5v5l8-5v20h-24z|k:M22 2h5v12h-5z|v:M5 19h5v4h-5zM13 19h5v4h-5zM5 25h5v4h-5zM21 19h4v10h-4z",
+qr: "s:M2 2h12v12h-12zM5 5v6h6v-6zM18 2h12v12h-12zM21 5v6h6v-6zM2 18h12v12h-12zM5 21v6h6v-6z|e:M18 18h4v4h-4zM24 18h6v3h-6zM22 22h4v4h-4zM18 26h4v4h-4zM27 24h3v6h-3z|s:M7 7h2v2h-2zM23 7h2v2h-2zM7 23h2v2h-2z",
+catalogo: "b:M3 3h26v26h-26z|k:M6 6h9v9h-9z|v:M17 7h10v2h-10zM17 11h7v2h-7zM17 19h10v2h-10zM17 23h7v2h-7z|K:M6 17h9v9h-9z"
+});
+g({
+pesoPecas: j("s:M12 4a4 4 0 0 1 8 0v4h-3v-4h-2v4h-3z", "b:M8 8h16l6 21h-28z|k:M11 14h10v4h-10zM10 21h12v4h-12z"),
+pesoTipo: "b:M2 4h10v5h-10zM2 14h16v5h-16zM2 24h22v5h-22z|k:M14 4h16v5h-16zM20 14h10v5h-10zM26 24h4v5h-4z",
+pesoRelatorio: j(DOC, "v:M8 14h12v2h-12zM8 18h12v2h-12z|e:M8 22h4v5h-4zM14 20h4v7h-4z"),
+guindaste: "k:M4 22l18-21h6l-15 21z|s:M26 2h2v12h-2z|b:M21 14h10v8h-10z|b:M2 20h18v6h-18z|c:M3 26h6v5h-6zM13 26h6v5h-6z",
+caminhao: "k:M2 8h17v15h-17z|b:M19 12h6l5 6v5h-11z|v:M21 14h3l3 4h-6z|c:c 8 24 4;c 24 24 4|v:c 8 24 1.500;c 24 24 1.500",
+icarPontos: j(bx(iso(15, 17), 0, 0, 0, 7.500, 5.500, 3), "e:M15 2h2v5h-2z|le:M16 6l-9 8M16 6l9 8M16 6v11|E:M4 13h5v4h-5zM23 13h5v4h-5zM14 16h4v4h-4z"),});
+var ARM = "b:M4 3h24v24h-24z|v:M7 6h8v18h-8zM17 6h8v18h-8z|s:M6 27h4v3h-4zM22 27h4v3h-4z";
+function tabua(P, x, y, z, L, t) { return bx(P, x, y, z, L, 2.500, 1.500, t); }
+g({
+inserirModulo: j("b:M3 3h20v22h-20z|k:M6 6h14v7h-14z|v:M6 15h6v7h-6zM14 15h6v7h-6z", S.mais),
+editarModulo: j("b:M3 3h20v22h-20z|c:M6 6h14v7h-14z|v:M6 15h6v7h-6zM14 15h6v7h-6z", S.lapis),
+explodirPecas: "b:M11 11h10v10h-10z|k:M12 2h8v6h-8zM12 24h8v6h-8zM2 12h6v8h-6zM24 12h6v8h-6z|S:M3 3h4v4h-4zM25 3h4v4h-4zM3 25h4v4h-4zM25 25h4v4h-4z",
+chapasFitas: j(bx(iso(13, 8), 0, 0, 0, 8, 5, 1.500), bx(iso(13, 15), 0, 0, 0, 8, 5, 1.500), "k:M22 20a5 5 0 1 0 .01 0zM22 23a2 2 0 1 1-.01 0z"),
+planoCorte: "b:M2 4h28v24h-28z|k:M4 6h13v11h-13z|v:M19 6h9v11h-9zM4 19h8v7h-8zM14 19h14v7h-14z",
+cortecloud: "k:M8 20a6 6 0 0 1-1-12 8 8 0 0 1 15-2 7 7 0 0 1 2 14z|s:M14 30v-9h-4l6-7 6 7h-4v9z",
+csv: j(DOC, "e:M8 14h12v3h-12z|v:M8 19h5v3h-5zM15 19h5v3h-5zM8 24h5v3h-5zM15 24h5v3h-5z"),
+dxf: j(DOC, "le:M8 24l5-9 5 5 3-6|v:M7 23h3v3h-3zM12 14h3v3h-3zM17 19h3v3h-3z"),
+ferragens: "b:M3 3h9v26h-9zM20 3h9v26h-9z|k:M12 6h8v7h-8zM12 19h8v7h-8z|v:M6 8h3v3h-3zM23 8h3v3h-3zM6 21h3v3h-3zM23 21h3v3h-3z",
+pergolado: "b:M4 10h4v20h-4zM24 10h4v20h-4z|a:M2 8h28v4h-28z|k:M5 2h3v8h-3zM11 2h3v8h-3zM17 2h3v8h-3zM24 2h3v8h-3z|c:M8 26h16v2h-16z",
+madEng: "k:M2 26c2-14 8-20 14-22 6 2 12 8 14 22h-5c-2-10-5-14-9-16-4 2-7 6-9 16z|b:M1 26h7v4h-7zM24 26h7v4h-7z|K:M14 3h4v7h-4z",
+madExemplo: j("s:M1 16l11-13 11 13v2h-22zM6 15h5v-7zM13 15h5l-5-7z", "k:M3 21h11v9h-11z|b:M17 21h13v9h-13z"),
+madMemorial: j(DOC, "e:M7 17l7-7 7 7v2h-14z|v:M8 21h12v2h-12zM8 25h8v2h-8z"),
+madPrancha: j(FOLHA, "e:M5 19l7-10 7 10v2h-14zM8 19h3v-5zM13 19h3l-3-5z"),
+exportarModelo: j(bx(iso(12, 11), 0, 0, 0, 5, 5, 5), S.dir),});
+function tuboH(x, y, w, h, t) { return t[0] + ":" + R(x, y, w, h / 4) + "|" + t[1] + ":" + R(x, y + h / 4, w, h / 2) + "|" + t[2] + ":" + R(x, y + h * 3 / 4, w, h / 4); }
+g({
+tee: "k:M2 9h28v8h-28zM12 17h8v13h-8z|j:M2 9h28v2h-28z|K:M2 15h10v2h-10zM20 15h10v2h-10zM18 17h2v13h-2z|b:M2 7h5v12h-5zM25 7h5v12h-5zM10 25h12v5h-12z",
+componentesHid: "k:M2 6h16v7h-16zM7 13h6v7h-6z|b:M2 4h3v11h-3zM15 4h3v11h-3zM5 19h10v4h-10z|k:M20 20h4a6 6 0 0 1 6 6v4h-5v-3a2 2 0 0 0-2-2h-3z|b:M22 4h8v11h-8z|v:M24 7h4v5h-4z",
+tubo: "k:M2 5h12a13 13 0 0 1 13 13v12h-9v-12a4 4 0 0 0-4-4h-12z|j:M2 5h12a13 13 0 0 1 13 13v12h-2v-12a11 11 0 0 0-11-11h-12z|b:M2 3h5v13h-5zM16 25h13v5h-13z",
+conexao: "k:M5 8h9a10 10 0 0 1 10 10v7h-8v-7a2 2 0 0 0-2-2h-9z|b:M2 5h7v14h-7zM13 22h14v7h-14z|c:M2 16h7v3h-7zM24 22h3v7h-3z",
+aparelho: "b:M7 2h18v9h-18z|c:M7 9h18v2h-18z|a:M6 12h20c0 6-3 9-7 10h-6c-4-1-7-4-7-10z|k:M9 13h14c-1 4-3 6-7 6s-6-2-7-6z|b:M12 22h8l1 8h-10z",
+linhaRef: "b:M2 6h8v20h-8zM22 6h8v20h-8z|v:M4 6h2v20h-2zM26 6h2v20h-2z|led:M2 16h28|e:M13 13h6v6h-6z",
+cotarIguais: "b:M2 19h28v8h-28z|s:M2 4h2v12h-2zM15 4h2v12h-2zM28 4h2v12h-2z|e:M4 7h11v2h-11zM17 7h11v2h-11z|e:M8 11h3v2h-3zM8 14h3v2h-3zM21 11h3v2h-3zM21 14h3v2h-3z",
+cotaPlanilha: j("a:M2 13h22v16h-22z|e:M2 13h22v4h-22z|v:M2 21h22v1h-22zM2 25h22v1h-22zM9 17h1v12h-1z|s:M2 2h2v8h-2zM28 2h2v8h-2z|e:M4 5h24v2h-24z"),
+exaustor: "b:M3 3h26v26h-26z|v:c 16 16 11|k:M16 16c-1-8 7-10 8-5s-4 5-8 5zM16 16c7 4 5 11 0 11s-3-6 0-11zM16 16c-8 4-13-1-10-5s6 1 10 5z|a:c 16 16 2.500",
+exaustorAuto: j("b:M2 2h22v22h-22z|v:c 13 13 9|c:M13 13c-1-7 6-8 7-4s-3 4-7 4zM13 13c6 3 4 9 0 9s-3-5 0-9zM13 13c-7 3-11-1-8-4s5 1 8 4z", S.auto),
+ventRenovacao: "b:M6 10h20v20h-20zM9 13v14h14v-14z|v:M9 13h14v14h-14z|e:M2 17h12v-4l7 6-7 6v-4h-12z|e:M12 2h8v5h3l-7 6-7-6h3z",
+ventCoifa: "k:M10 12h12l8 10h-28z|b:M12 2h8v10h-8z|c:M2 22h28v4h-28z|S:M8 28h3v2h-3zM15 28h3v2h-3zM22 28h3v2h-3z",
+ventDutos: j(bx(iso(9, 14), 0, 0, 0, 10, 3.500, 3.500, A), "v:" + pol(iso(9, 14), [[10, .500, .5], [10, 3, .5], [10, 3, 3], [10, .500, 3]]), "s:M6 3h2v6h-2zM18 8h2v5h-2z"),
+ventPiso: j(bx(iso(16, 13), 0, 0, 0, 7, 7, 2), "v:" + pol(iso(16, 13), [[2, 2, 2], [5, 2, 2], [5, 5, 2], [2, 5, 2]]), "e:M13 15v-8h-4l7-6 7 6h-4v8l-3 1z"),
+detalheAlvo: j("b:M2 3h22v18h-22z|v:M5 6h16v2h-16zM5 10h16v2h-16zM5 14h9v2h-9z", "kh:c 21 20 8|s:M20 14h2v12h-2zM15 19h12v2h-12z"),
+verificarSistemas: j("b:M2 6h15v7h-15zM11 13h6v11h-6z|c:M2 4h3v11h-3zM9 22h10v4h-10z", "eh:M15 21l3-3 4 4 6-7 3 3-9 10z"),
+legendaTubulacao: "b:M4 4h24v24h-24z|v:M7 8h6v2h-6zM7 15h6v2h-6zM7 22h6v2h-6z|e:M15 7h10v4h-10zM15 14h4v4h-4zM21 14h4v4h-4z|v:M15 21h10v4h-10z",
+tabela: tabela(2, 4, 28, 24),
+ifcImportar: j(DOC, "eh:M30 21h-6v-5l-8 7 8 7v-5h6z"),
+pia: "c:M2 13h28v3h-28z|k:M5 16h22c0 7-4 10-8 10h-6c-4 0-8-3-8-10z|s:M9 13v-6a5 5 0 0 1 10 0v2h-3v-2a2 2 0 0 0-4 0v6z|b:M14 26h4v4h-4z",});
+var RAIO = "M19 1l-14 18h8l-3 12 15-18h-9z", QUADRO = "b:M4 2h24v28h-24z|v:M7 5h18v22h-18z|a:M9 8h6v4h-6zM9 14h6v4h-6zM9 20h6v4h-6z|k:M17 8h6v4h-6zM17 14h6v4h-6zM17 20h6v4h-6z";
+var QP = "b:M2 2h19v24h-19z|v:M5 5h13v18h-13z|a:M7 7h4v4h-4zM7 13h4v4h-4zM12 7h4v4h-4zM12 13h4v4h-4z";
+g({
+eletroduto: "b:M2 20h9a6 6 0 0 0 6-6v-12h9v12a15 15 0 0 1-15 15h-9z|k:M2 23h9a9 9 0 0 0 9-9v-12h3v12a12 12 0 0 1-12 12h-9z|c:M15 2h13v4h-13zM2 18h4v12h-4z",
+caixaPassagem: j(bx(iso(16, 16), 0, 0, 0, 6, 6, 5), "k:" + pol(iso(16, 16), [[1, 1, 5], [5, 1, 5], [5, 5, 5], [1, 5, 5]]), "v:" + pol(iso(16, 16), [[2, 6, 1.500], [4, 6, 1.500], [4, 6, 3.500], [2, 6, 3.500]]) + pol(iso(16, 16), [[6, 2, 1.500], [6, 4, 1.500], [6, 4, 3.500], [6, 2, 3.500]])),
+luminaria: "s:M15 2h2v7h-2zM10 2h12v2h-12z|b:M12 8h8l8 11h-24z|c:M4 19h24v3h-24z|k:M10 22h12a6 5 0 0 1-12 0z|S:M4 26h3v3h-3zM25 26h3v3h-3zM15 29h2v2h-2z",
+quadro: QUADRO,
+aparelhosEle: "b:M3 3h15v26h-15z|c:M3 12h15v2h-15z|v:M14 6h2v4h-2zM14 17h2v6h-2z|k:M20 12h10v17h-10z|s:M23 5h1v7h-1zM26 5h1v7h-1z|K:M22 15h6v5h-6z",
+eleProjeto: j(planta(), "eh:M23 8l-12 13h7l-3 10 14-14h-8z"),
+pontos: j("s:M2 3h26v20h-26zM5 6v14h9v-6h2v6h9v-14z|S:M8 9h3v3h-3zM19 9h3v3h-3zM8 15h3v3h-3z", S.auto),
+eleIlum: "b:M2 4h28v5h-28z|s:M15 9h2v5h-2z|k:M10 14h12l3 6h-18z|e:M8 23h3l-2 6h-3zM15 23h3v6h-3zM21 23h3l2 6h-3z",
+aparelhoPonto: j("b:M2 3h16v22h-16z|c:M2 11h16v2h-16z|v:M14 5h2v4h-2zM14 15h2v5h-2z", "kh:M17 15h13v14h-13z|s:M21 19h1v4h-1zM25 19h1v4h-1zM23 24h1v3h-1z"),
+circuitos: j("s:M15 2h2v6h-2zM4 13h24v2h-24zM15 8h2v5h-2z|k:M2 15h7v10h-7zM12.500 15h7v10h-7zM23 15h7v10h-7z|s:M5 25h2v5h-2zM15 25h2v5h-2zM25 25h2v5h-2z|b:M10 4h12v6h-12z"),
+circAuditar: j(QP, S.visto), eleAuditar: j(planta(), "eh:M15 21l3-3 4 4 6-7 3 3-9 10z"), eleCriterios: j("b:M3 2h20v26h-20z|e:M14 5l-8 10h5l-2 8 9-11h-5z", S.regra), circCriterios: j(QP, S.regra),
+alimentador: "b:M2 4h9v24h-9zM21 4h9v24h-9z|v:M4 8h5v6h-5zM23 8h5v6h-5z|k:M11 17h10v5h-10z|K:M11 20h10v2h-10z",
+quadroAlim: j(QP, S.raio), curto: "b:M2 6h10v6h-10zM20 6h10v6h-10zM2 21h10v6h-10zM20 21h10v6h-10z|r:M18 3l-8 13h5l-2 13 10-15h-6z",
+subestacao: "b:M4 10h24v18h-24z|k:c 13 19 6;c 19 19 6|E:c 16 19 3|s:M8 3h2v7h-2zM15 3h2v7h-2zM22 3h2v7h-2z|c:M2 28h28v2h-28z",
+spda: j("b:M4 18h24v12h-24z|s:M15 6h2v12h-2z|v:M8 22h5v8h-5zM18 22h6v4h-6z|e:M21 1l-6 8h4l-1 5 7-8h-4z|K:M2 16h28v2h-28zM27 18h2v12h-2z"),
+spdaRisco: j("b:M3 14h17v14h-17z|v:M7 18h4v10h-4zM14 18h4v4h-4z|k:M14 1l-7 9h4l-1 4 7-8h-4z", S.calc),
+fotovoltaica: "k:M6 8h20l4 18h-28z|s:M13 8h1l-1 18h-1zM19 8h1l1 18h-1zM4 14h23v1h-23zM3 20h26v1h-26z|b:M13 26h6v4h-6z|e:c 26 4 3",
+docEletrico: j(DOC, "e:M15 10l-7 8h4l-2 8 8-10h-4z"), pranchaEletrica: j(FOLHA, "e:M14 7l-7 8h4l-2 7 8-9h-4z"),});
+g({
+revestimento: j("b:M2 3h28v4h-28z", "k:M2 9h13v9h-13zM17 9h13v9h-13zM2 20h13v9h-13z|b:M17 20h13v9h-13z"),
+azulejo: "k:M3 3h12v12h-12zM17 17h12v12h-12z|b:M17 3h12v12h-12zM3 17h12v12h-12z",
+dividirFace: "b:M4 5h12v22h-12z|k:M16 5h12v22h-12z|sh:M15 1h2v5h-2zM15 9h2v5h-2zM15 17h2v5h-2zM15 25h2v6h-2z",
+cebola: j(bx(iso(11, 15), 0, 0, 0, 7.500, 1.500, 5.500), bx(iso(11, 15), 0, 1.500, 0, 7.500, 1, 4.500, W), bx(iso(11, 15), 0, 2.500, 0, 7.500, 1.500, 3, A), bx(iso(11, 15), 0, 4, 0, 7.500, 1, 1.500)),
+presets: "b:M2 3h13v12h-13zM17 3h13v12h-13zM2 17h13v12h-13z|k:M17 17h13v12h-13z|v:M2 9h13v2h-13zM22 3h2v12h-2z|c:M5 20h7v6h-7z",
+paginarParede: "b:M2 3h8v8h-8zM12 3h8v8h-8zM22 3h8v8h-8zM2 13h8v8h-8zM22 13h8v8h-8zM2 23h8v6h-8zM12 23h8v6h-8zM22 23h8v6h-8z|k:M12 13h8v8h-8z",
+forro: "s:M2 3h28v3h-28z|S:M7 6h2v9h-2zM15 6h2v9h-2zM23 6h2v9h-2z|k:M2 15h28v6h-28z|K:M2 19h28v2h-28z|c:M2 26h28v3h-28z",
+sanca: "b:M2 3h28v5h-28z|b:M2 8h6v21h-6z|k:M8 13h12v5h-12zM16 8h4v5h-4z|e:M22 10h3v2h-3zM24 13h3v2h-3zM22 16h3v2h-3z",
+forroEstrutura: "b:M2 3h28v4h-28z|s:M6 7h2v8h-2zM15 7h2v8h-2zM24 7h2v8h-2z|k:M2 15h28v4h-28z|k:M4 19h6v8h-6zM13 19h6v8h-6zM22 19h6v8h-6z",
+lampadaEmb: "b:M2 3h28v6h-28z|c:M8 9h16v4h-16z|k:M10 13h12l6 13h-24z|S:M2 28h28v2h-28z",
+mobAuto: j("b:M2 10h20v10h-20z|a:M5 5h14v8h-14z|c:M2 8h4v12h-4zM18 8h4v12h-4z|s:M3 20h3v4h-3zM18 20h3v4h-3z", S.auto),
+mobOpcoes: j("b:M2 10h20v10h-20z|a:M5 5h14v8h-14z|c:M2 8h4v12h-4zM18 8h4v12h-4z|s:M3 20h3v4h-3z", S.regra),
+mobAuditar: j("b:M2 10h20v10h-20z|a:M5 5h14v8h-14z|c:M2 8h4v12h-4zM18 8h4v12h-4z|s:M3 20h3v4h-3z", S.visto),
+marmAmbiente: j(bx(iso(10, 14), 0, 0, 0, 9, 4, 3.500), bx(iso(10, 14), -.5, 0, 3.500, 10, 4.500, 1, A)),
+marmBanho: "b:M4 2h24v11h-24z|k:M2 18h28v5h-28z|a:M9 13h14v5h-14z|c:M6 23h20v7h-20z|v:M15 25h2v3h-2z",
+marmCozinha: "k:M2 12h28v4h-28z|b:M3 16h26v14h-26z|v:M5 19h7v9h-7zM14 19h7v9h-7zM23 19h4v9h-4z|c:M18 9h9v3h-9z|s:M8 12v-7h6v3h-3v4z",
+marmExecutivo: j(FOLHA, "e:M5 9h18v3h-18z|v:M6 13h5v7h-5zM12 13h5v7h-5z"),
+marmOrcamento: j(DOC, "e:M8 13h12v3h-12z|v:M8 18h12v2h-12zM8 22h7v2h-7z|E:M17 22h4v5h-4z")
+});
+g({
+extrusao: j(bx(iso(16, 21), 0, 0, 0, 5.500, 5.500, 2), bx(iso(16, 21), 0, 0, 2, 5.500, 5.500, 3, A), "eh:M15 9v-2h-4l5-6 5 6h-4v2z"),
+revolucao: "b:M16 3c8 0 12 3 12 7s-3 5-6 6 6 3 6 8-4 6-12 6z|c:M16 3c-8 0-12 3-12 7s3 5 6 6-6 3-6 8 4 6 12 6z|eh:M15 1h2v6h-2zM15 9h2v6h-2zM15 17h2v6h-2zM15 25h2v6h-2z",
+varredura: "k:M4 21c8 0 7-14 15-14h9v9h-8c-5 0-5 14-13 14h-3z|b:M2 19h6v11h-6z|c:M26 5h4v13h-4z",
+unir: "b:M2 11h19v19h-19z|k:M11 2h19v19h-19z|j:M11 11h10v10h-10z",
+subtrair: "b:M2 2h19v9h-10v10h-9z|led:M12 12h17v17h-17z|k:M12 12h9v9h-9z",
+empurrar: j(bx(iso(13, 18), 0, 0, 0, 6, 6, 4.500), "k:" + pol(iso(13, 18), [[0, 0, 4.500], [6, 0, 4.500], [6, 6, 4.500], [0, 6, 4.500]]), "eh:M12 13v-7h-3l4-5 4 5h-3v7z")
+});
+var MONTE = "M2 24c4-2 5-12 10-12s5 5 9 4 5-8 9-8v21h-28z";
+g({
+terreno: "b:" + MONTE + "|k:M2 24c4-2 5-12 10-12s5 5 9 4 5-8 9-8v5c-4 0-5 7-9 8s-5-4-9-4-6 11-10 12z",
+curvas: "k:M2 9c6-8 12 2 18-3 4-3 7-3 10 0v4c-4-3-6-2-9 1-6 5-12-5-19 3z|b:M2 18c6-8 12 2 18-3 4-3 7-3 10 0v4c-4-3-6-2-9 1-6 5-12-5-19 3z|k:M2 27c6-8 12 2 18-3 4-3 7-3 10 0v4c-4-3-6-2-9 1-6 5-12-5-19 3z",
+pontosLevantamento: "b:M2 25h28v5h-28z|k:M8 4a5 5 0 0 1 5 5c0 4-5 9-5 9s-5-5-5-9a5 5 0 0 1 5-5zM23 8a5 5 0 0 1 5 5c0 4-5 9-5 9s-5-5-5-9a5 5 0 0 1 5-5z|s:c 8 9 2;c 23 13 2",
+entorno: "c:M2 27h28v3h-28z|b:M2 13h8v14h-8zM22 9h8v18h-8z|k:M11 4h10v23h-10z|v:M4 16h4v2h-4zM4 20h4v2h-4zM24 12h4v2h-4zM24 16h4v2h-4zM24 20h4v2h-4z|s:M13 7h2v2h-2zM17 7h2v2h-2zM13 12h2v2h-2zM17 12h2v2h-2zM13 17h2v2h-2zM17 17h2v2h-2z",
+entornoVer: j("b:M2 11h7v13h-7zM18 7h6v13h-6z|k:M10 3h7v21h-7z", S.olho), entornoRemover: j("b:M2 11h7v15h-7zM19 7h8v12h-8z|c:M10 3h8v23h-8z", S.xis),
+plataforma: j("c:M2 30l7-10h14l7 10z", "k:M7 14h18v6h-18z", "b:M2 24l5-4h2l-7 10zM30 24l-5-4h-2l7 10z", "e:M14 2h4v5h4l-6 6-6-6h4z"),
+norte: "b:c 16 17 13|k:M16 1l7 22-7-5-7 5z|K:M16 1l7 22-7-5z",
+arvore: "k:c 16 11 9;c 9 16 6;c 23 16 6|b:M14 18h4v12h-4z|S:M6 28h20v2h-20z",
+cerca: "b:M3 7l3-4 3 4v23h-6zM13 7l3-4 3 4v23h-6zM23 7l3-4 3 4v23h-6z|k:M1 11h30v4h-30zM1 21h30v4h-30z",
+cercaDivisa: "b:M4 4h24v24h-24zM8 8v16h16v-16z|k:M2 2h6v6h-6zM13 2h6v6h-6zM24 2h6v6h-6zM2 13h6v6h-6zM24 13h6v6h-6zM2 24h6v6h-6zM13 24h6v6h-6zM24 24h6v6h-6z|S:M11 15h10v2h-10z",
+cercasLista: j("a:M2 13h28v16h-28z|v:M5 20h22v2h-22zM5 24h14v2h-14z|e:M2 13h28v4h-28z", "b:M4 3h4v9h-4zM12 3h4v9h-4zM20 3h4v9h-4z|s:M2 6h26v2h-26z"),
+superficies: "b:M2 20l9-6 10 5 9-6v9l-9 6-10-5-9 6z|k:M2 11l9-6 10 5 9-6v7l-9 6-10-5-9 6z",
+compararSup: "b:M2 8c8-6 18 8 28 0v8c-10 8-20-6-28 0z|k:M2 21c8-6 18 8 28 0v7c-10 6-20-6-28 0z|s:M7 13h2v7h-2zM23 14h2v7h-2z",
+supXml: j(DOCL, "v:M7 10h8v2h-8z|kh:M14 23c5-5 9 3 16-2v7c-7 5-11-3-16 2z"),
+terrenoMapa: j("b:M2 6l9-3 10 3 9-3v23l-9 3-10-3-9 3z|c:M11 3l10 3v23l-10-3z", "eh:M16 4a6 6 0 0 1 6 6c0 5-6 11-6 11s-6-6-6-11a6 6 0 0 1 6-6z|s:c 16 10 2.500"),
+secaoVia: "c:M2 22l6-6h16l6 6v7h-28z|k:M8 12h16v4h-16z|s:M15 9h2v3h-2zM8 9h2v3h-2zM22 9h2v3h-2z|b:M2 18h5v4h-5zM25 18h5v4h-5z",
+corredor: "c:M12 3h8l10 26h-28z|k:M12 3h2l-6 26h-6zM20 3h-2l6 26h6z|s:M15 5h2v4h-2zM15 12h2v5h-2zM14 20h4v8h-4z",
+intersecao: "c:M11 2h10v9h9v10h-9v9h-10v-9h-9v-10h9z|k:c 16 16 5|s:M15 3h2v5h-2zM15 24h2v5h-2zM3 15h5v2h-5zM24 15h5v2h-5z",
+eixoViaVer: j("c:M8 2h7l8 22h-22z|s:M11 4h2v4h-2zM11 11h2v5h-2z", S.olho),
+familiasVia: "c:M2 19h28v4h-28z|k:M4 23h4v7h-4zM24 23h4v7h-4z|b:M2 8h28v5h-28z|s:M5 13h2v6h-2zM15 13h2v6h-2zM25 13h2v6h-2z",
+eixoVia: "c:M2 30c0-14 14-12 14-28h13c0 20-14 16-14 28z|e:M8 27h2v3h-2zM10 21h2v4h-2zM15 15h2v4h-2zM19 9h2v4h-2zM21 3h2v4h-2z",
+greide: "s:M2 2h2v28h-2zM2 28h28v2h-28z|b:M6 26v-9l8-5 8 6 8-5v13z|k:M6 13l24-7v4l-24 7z",
+curvasVia: "c:M3 30v-6c0-12 9-19 21-19h6v9h-6c-8 0-12 4-12 10v6z|k:M7 30v-6c0-10 7-15 17-15h6v1h-6c-9 0-16 5-16 14v6z|e:M21 22h9v3h-9zM21 27h6v3h-6z",
+notasServico: j(DOC, "e:M8 12h3v3h-3zM8 18h3v3h-3zM8 24h3v3h-3z|v:M13 13h8v2h-8zM13 19h8v2h-8zM13 25h6v2h-6z"),
+pranchaVia: j(FOLHA, "e:M5 21c0-8 8-4 9-13h4c-1 12-9 8-9 13z|v:M5 8h5v2h-5z")
+});
+g({
+chuva: "b:M8 17a6 6 0 0 1-1-12 8 8 0 0 1 15-1 7 7 0 0 1 2 13z|k:M8 20h3l-3 10h-3zM15 20h3l-3 10h-3zM22 20h3l-3 10h-3z",
+quimica: "b:M12 2h8v9l9 16v3h-26v-3l9-16z|k:M9 19h14l5 9h-24z|s:M10 2h12v2h-12z",
+redeAgua: "k:M2 13h28v6h-28zM13 2h6v28h-6z|b:c 16 16 7|s:M15 11h2v10h-2zM11 15h10v2h-10z",
+tanque: "c:M2 9h5l4 16h10l4-16h5v3h-3l-4 17h-14l-4-17h-3z|k:M8 13h16l-3 12h-10z|j:M8 13h16l-1 3h-14z|b:M2 6h6v3h-6zM24 6h6v3h-6z",
+loteamento: "b:M2 3h8v10h-8zM12 3h8v10h-8zM22 3h8v10h-8zM2 19h8v10h-8zM22 19h8v10h-8z|k:M12 19h8v10h-8z|c:M2 15h28v2h-28z",
+bueiro: "c:M4 8h24v20h-24z|k:c 16 18 8|v:c 16 18 5|s:M2 4h28v4h-28z",
+poste: "s:M7 4h3v26h-3z|b:M7 2h18v4h-18z|k:M19 6h9v4h-9z|k:M20 12h7l3 14h-13z|c:M3 28h11v2h-11z",
+placaVia: "k:M16 2l13 13-13 9-13-9z|s:M15 6h2v7h-2zM15 15h2v2h-2z|b:M14 22h4v8h-4z|c:M9 28h14v2h-14z",
+contencao: "c:M14 6c6-2 11-2 16-2v26h-16z|k:M8 3h6v27h-6z|s:M14 10h12v2h-12zM14 18h12v2h-12z|b:M2 26h6v4h-6z|b:M25 8h4v6h-4zM25 16h4v6h-4z",
+contMuro: "c:M16 5c5-2 10-2 14-2v27h-14z|k:M10 3h6v21h-6zM4 24h22v6h-22z|b:M2 20h8v4h-8z",
+contCortina: "c:M16 6h14v24h-14z|k:M4 2h4v28h-4zM10 2h4v28h-4z|S:M18 10h10v2h-10zM18 16h10v2h-10zM18 22h10v2h-10z",
+contTirante: "c:M12 3h18v27h-18z|b:M7 2h5v28h-5z|k:M2 5h5v7h-5z|e:M7 7l19 10-1 3-19-10z|k:M22 15l8 4-2 6-8-4z",
+contGrampeado: "c:M12 3h18v27h-10z|b:M8 2h4l8 28h-5z|e:M11 7h16v2h-16zM13 14h15v2h-15zM15 21h14v2h-14z|k:M8 5h4v6h-4zM10 12h4v6h-4zM12 19h4v6h-4z",
+terraEquip: "k:M9 7h10v13h-13v-6z|v:M11 9h5v5h-6z|b:M2 21h20v6h-20z|v:M5 23h3v2h-3zM10 23h3v2h-3zM15 23h3v2h-3z|s:M19 10l7-5 3 2-1 12-3-1v-8l-6 4z|b:M22 18h8l-2 6h-6z",
+terraAterro: "c:M2 21h28v9h-28z|k:M10 9h12l8 12h-28z|K:M7 14h18l2 3h-22z|e:M14 1h4v3h4l-6 5-6-5h4z",
+barragem: "b:M13 7h6l11 21h-28z|c:M16 7h3l11 21h-14z|k:M2 12h9l-9 16z|S:M20 25h10v3h-10z",
+ferrovia: "e:M10 2h3v28h-3zM19 2h3v28h-3z|b:M4 4h6v4h-6zM13 4h6v4h-6zM22 4h6v4h-6zM4 12h6v4h-6zM13 12h6v4h-6zM22 12h6v4h-6zM4 20h6v4h-6zM13 20h6v4h-6zM22 20h6v4h-6z",
+tunel: "c:M3 29v-13a13 13 0 0 1 26 0v13h-4v-12a9 9 0 0 0-18 0v12z|k:M7 29v-12a9 9 0 0 1 18 0v12h-3v-11a6 6 0 0 0-12 0v11z|v:M10 29v-11a6 6 0 0 1 12 0v11z|s:M15 22h2v2h-2zM14 26h4v3h-4z",
+ponte: "k:M2 11h28v5h-28z|b:M6 16h5v14h-5zM21 16h5v14h-5z|s:M2 5h2v6h-2zM9 5h2v6h-2zM15 5h2v6h-2zM21 5h2v6h-2zM28 5h2v6h-2zM2 5h28v2h-28z|S:M12 26h8v2h-8z",
+pavimentacao: j(bx(iso(16, 19), 0, 0, 0, 6.500, 5.500, 2, W), bx(iso(16, 14), 0, 0, 0, 6.500, 5.500, 2, N), bx(iso(16, 9), 0, 0, 0, 6.500, 5.500, 2, A)),
+entorno3d: j(bx(iso(16, 16), 0, 0, 0, 7, 7, 1), bx(iso(16, 16), .5, .5, 1, 2.500, 2.500, 4), bx(iso(16, 16), 4, .5, 1, 2.500, 2.500, 2.500), bx(iso(16, 16), .5, 4, 1, 2.500, 2.500, 2), bx(iso(16, 16), 3.700, 3.700, 1, 2.800, 2.800, 6, A)),
+intercepta: "b:M2 2h4v4h-4z"
+});
+delete G.intercepta;
+function cotaH(x0, x1, y, h) { return "s:" + rs([x0, y - h, 2, h * 2], [x1 - 2, y - h, 2, h * 2]) + "|e:" + R(x0 + 2, y - 1, x1 - x0 - 4, 2) + "M" + (x0 + 2) + " " + y + "l5-4v8zM" + (x1 - 2) + " " + y + "l-5 4v-8z"; }
+var PECA = "b:M2 17h28v10h-28z|c:M2 24h28v3h-28z", TXT = "M12 3h8l10 26h-6l-2-6h-12l-2 6h-6zM16 9l-4 9h8z";
+g({
+area: "S:M4 4h24v24h-24zM6 6v20h20v-20z|b:M8 8h16v16h-16z|e:M9 7h2l14 14v4h-4l-14-14v-4zM25 7v4l-14 14h-4v-4l14-14z|s:M2 2h6v6h-6zM24 2h6v6h-6zM2 24h6v6h-6zM24 24h6v6h-6z",
+angulo: "b:M3 27l18-23a28 28 0 0 1 8 23z|k:M10 18a13 13 0 0 1 6 9h-13z|s:M2 26h28v3h-28zM2 26l18-23 3 2-17 21z",
+snap: "b:M4 3h8v14a4 4 0 0 0 8 0v-14h8v14a12 12 0 0 1-24 0z|k:M4 3h8v6h-8zM20 3h8v6h-8z",
+medirLongo: "b:M2 21h28v8h-28z|v:M6 21h1v4h-1zM11 21h1v4h-1zM16 21h1v4h-1zM21 21h1v4h-1zM26 21h1v4h-1z|le:M4 15l8-9 8 7 8-9|kh:c 5 14 2.500;c 12 6 2.500;c 20 13 2.500;c 27 5 2.500",
+cotaAlinhada: "b:M3 26l19-19 7 7-13 15h-13z|le:M3 19l16-16|e:M2 20l1-7 6 6zM20 2l-7 1 6 6z",
+cotaContinua: j("s:M2 3h2v12h-2zM12 3h2v12h-2zM28 3h2v12h-2z|e:M4 8h8v2h-8zM14 8h14v2h-14z|e:M4 9l4-3v6zM12 9l-4-3v6zM14 9l4-3v6zM28 9l-4-3v6z", PECA),
+cotaSelecao: j(cotaH(2, 24, 7, 5), "b:M2 15h22v11h-22z", "ah:M15 13l15 9-7 2-3 7z"),
+cotarVista: j("s:M9 9h21v20h-21zM12 12v14h7v-8h2v8h6v-14z", "s:M9 2h2v5h-2zM28 2h2v5h-2zM2 9h5v2h-5zM2 27h5v2h-5z|e:M11 4h17v2h-17zM4 11h2v16h-2z"),
+cotasAuto: j(cotaH(2, 24, 7, 5), "b:M2 15h22v11h-22z", S.auto),
+cotaDesloc: "s:M4 15v14h-2v-14zM30 15v14h-2v-14z|e:M4 21h24v2h-24zM4 22l6-5v10zM28 22l-6 5v-10z|b:M6 2h20v12h-20z|v:M9 5h3v6h-3zM14 5h3v6h-3zM19 5h3v6h-3z",
+cotaRadial: "b:c 15 17 13|le:M15 17l10-10|e:M29 3l-9 3 6 6z|s:c 15 17 2.500",
+cotaDiametro: "b:c 16 16 13|le:M8 24l16-16|e:M27 5l-9 3 6 6zM5 27l9-3-6-6z",
+cotaArco: "b:M3 28a16 16 0 0 1 26 0l-7 3a9 9 0 0 0-12 0z|le:M4 16a17 17 0 0 1 24 0|e:M1 20l1-10 7 5zM31 20l-1-10-7 5z",
+cotaNivel: "k:M4 6h16l-8 11z|s:M2 17h28v3h-28zM20 6h10v2h-10z|b:M2 21h28v8h-28z",
+cotaInclinacao: "b:M2 27l28-15v17h-28z|le:M4 17l19-10|e:M28 4l-9 1 4 7z",
+cotaCoordenada: "s:M15 12h2v18h-2zM2 19h28v2h-28z|k:c 16 20 6|b:M18 3h12v9h-12z|v:M20 6h8v1h-8zM20 9h6v1h-6z|s:c 16 20 1.500|b:M3 3h11v9h-11z",
+cotaFuracao: j(cotaH(4, 28, 6, 4), "b:M2 12h28v17h-28z|v:c 9 20 4;c 23 20 4|e:c 9 20 1.500;c 23 20 1.500"),
+cotasPadrao: j(cotaH(2, 24, 7, 5), "b:M2 15h22v11h-22z", S.regra),
+padraoCotas: "b:M4 4h24v24h-24z|v:M7 7h2v6h-2zM19 7h2v6h-2zM7 19h2v6h-2zM19 19h2v6h-2z|e:M9 9h10v2h-10zM9 21h10v2h-10z|v:M23 9h3v2h-3zM23 21h3v2h-3z",
+tiposTexto: "b:M2 6h20v5h-7v18h-6v-18h-7z|k:M18 15h12v4h-4v10h-4v-10h-4z",
+simbolo: "b:c 16 16 13|k:M16 5l7 19-7-4-7 4z",
+notaChave: "k:c 11 11 8|v:c 11 11 3|b:M18 14l12 12v4h-6v-4h-4v-4h-3l-3-4z",
+identificar: "kh:M10 2h20v15h-20z|v:M13 6h14v2h-14zM13 10h10v2h-10z|s:M10 16l3 2-6 9h-4z|b:c 6 26 5",
+identificarTodos: "k:M12 2h17v8h-17zM12 12h17v8h-17zM12 22h17v8h-17z|s:M3 5h9v2h-9zM3 15h9v2h-9zM3 25h9v2h-9zM3 5h2v22h-2z|v:M15 5h11v2h-11zM15 15h11v2h-11zM15 25h11v2h-11z"
+});
+g({
+desLinha: "le:M6 26l20-20|sh:M2 24h6v6h-6zM24 2h6v6h-6z",
+linhaDetalhe: "b:M2 3h22v26h-22z|e:M6 23l13-15 2 2-13 15z|k:M20 14h10v10h-10z|v:M23 17h4v4h-4z",
+regiao: "k:M4 4h24v24h-24z|E:M4 12l8-8h4l-12 12zM4 24l20-20h4v0l-24 24zM12 28l16-16v4l-12 12z|S:M2 2h5v5h-5zM25 2h5v5h-5zM2 25h5v5h-5zM25 25h5v5h-5z",
+mascara: "b:M2 8h28v5h-28zM2 19h28v5h-28zM8 2h5v28h-5zM19 2h5v28h-5z|kh:M9 9h14v14h-14z",
+detalheComponente: "b:M4 4h24v24h-24z|k:M7 7h8v18h-8z|v:M18 7h7v7h-7zM18 17h7v8h-7z",
+estilosLinha: "s:M2 4h28v4h-28zM2 12h18v2h-18z|s:M2 18h5v2h-5zM9 18h5v2h-5zM2 24h3v2h-3zM7 24h3v2h-3zM12 24h3v2h-3z|eh:M26 12l4 4-12 12-6 2 2-6z",
+padroesLinha: "s:M2 4h28v4h-28z|e:M2 11h8v4h-8zM12 11h8v4h-8zM22 11h8v4h-8z|s:M2 18h12v4h-12zM16 18h4v4h-4zM22 18h8v4h-8z|e:M2 25h4v4h-4zM8 25h4v4h-4zM14 25h4v4h-4zM20 25h4v4h-4zM26 25h4v4h-4z",
+folhaRetangulo: "b:M4 7h24v18h-24z|k:M8 11h16v10h-16z|S:M2 5h5v5h-5zM25 22h5v5h-5z",
+folhaCirculo: "b:c 16 16 13|k:c 16 16 9|s:M15 11h2v10h-2zM11 15h10v2h-10z",
+folhaFormas: "k:c 10 10 8|b:M17 17h13v13h-13z|c:M23 3l7 11h-13z|b:M3 20h11v10h-11z",
+folhaPolilinha: "le:M4 26l7-16 9 9 8-14|sh:M2 23h5v5h-5zM9 7h5v5h-5zM18 17h5v5h-5zM25 3h5v5h-5z",
+folhaElipse: "b:M2 16a14 9 0 0 1 28 0a14 9 0 0 1-28 0z|k:M7 16a9 5 0 0 1 18 0a9 5 0 0 1-18 0z",
+folhaPoligono: "k:M16 2l13 10-5 16h-16l-5-16z",
+folhaSeta: "k:M2 11h14v-8l14 13-14 13v-8h-14z",
+folhaHachura: "b:M3 3h26v26h-26z|e:M5 13l8-8h4l-12 12zM5 24l19-19h3v1l-21 21h-1zM14 27l13-13v4l-9 9z",
+folhaCotar: j(cotaH(2, 30, 7, 5), folha(2, 14, 28, 16)),
+folhaChamada: "kh:M13 3h17v12h-17z|v:M16 7h11v2h-11zM16 11h7v2h-7z|s:M12 14l3 2-10 13h-3z",
+folhaTabelas: j(FOLHA, "e:M5 8h16v3h-16z|v:M5 13h16v1h-16zM5 17h16v1h-16zM10 11h1v9h-1zM15 11h1v9h-1z"),
+folhaEditar: j(folha(2, 4, 24, 18), S.lapis),
+folhaGirar: j(folha(2, 5, 20, 15), S.ciclo),
+folhaBiblioteca: "b:M3 3h26v26h-26z|v:M6 6h9v9h-9zM17 6h9v9h-9zM6 17h9v9h-9z|k:M17 17h9v9h-9z|s:M8 8h5v5h-5zM19 8h5v5h-5zM8 19h5v5h-5z",
+folhaSaida: j(folha(2, 4, 24, 18), S.dir),
+imagem: "b:M2 4h28v24h-28z|k:M5 7h22v18h-22z|a:c 21 12 3|E:M5 25l8-11 6 7 3-3 5 6v1z",
+folhaNorte: "b:c 16 18 12|k:M16 5l6 21-6-4-6 4z|s:M14 1h4v4h-4z",
+folhaEscala: "b:M2 8h28v9h-28z|k:M2 8h7v9h-7zM16 8h7v9h-7z|s:M2 21h2v4h-2zM9 21h2v4h-2zM16 21h2v4h-2zM23 21h2v4h-2zM28 21h2v4h-2zM2 25h28v2h-28z",
+folhaNuvem: "k:M8 27a6 6 0 0 1-4-10 6 6 0 0 1 4-10 6 6 0 0 1 9-3 6 6 0 0 1 9 5 6 6 0 0 1 2 10 6 6 0 0 1-7 8 7 7 0 0 1-13 0z|a:M10 12h12v8h-12z|v:M12 15h8v2h-8z",
+revisoes: "b:M4 4h24v24h-24z|e:M16 7l6 10h-12z|v:M7 20h18v2h-18zM7 24h12v2h-12z",
+nota: "a:M3 3h26v18h-13l-7 8v-8h-6z|e:M7 8h18v2h-18z|v:M7 12h18v2h-18zM7 16h10v2h-10z",
+camera: "b:M2 9h7l3-5h8l3 5h7v18h-28z|c:M2 9h28v3h-28z|k:c 16 18 6.500|K:c 16 18 3",
+pranchasProjeto: "c:M6 3h24v17h-24z|a:M2 8h24v20h-24z|e:M5 12h9v8h-9z|v:M16 12h7v2h-7zM16 16h7v2h-7z|c:M16 21h8v5h-8z"
+});
+g({
+visualPronto: j(CUBOP, "eh:M27 14l3 3-7 8-3-3zM19 23l3 3c0 3-3 5-7 5 2-2 1-6 4-8z"),
+modelosVista: "c:M9 2h21v17h-21z|b:M6 6h21v17h-21z|a:M2 10h22v19h-22z|e:M5 14h7v7h-7z|v:M14 14h7v2h-7zM14 18h7v2h-7zM5 24h16v2h-16z",
+visibilidade: j("b:M2 3h22v20h-22z|e:M5 6h4v4h-4zM5 12h4v4h-4z|v:M11 7h10v2h-10zM11 13h10v2h-10z", S.olho),
+categorias: j("b:M2 3h22v22h-22z|e:M5 6h4v4h-4zM5 12h4v4h-4zM5 18h4v4h-4z|v:M11 7h10v2h-10zM11 13h7v2h-7zM11 19h5v2h-5z", "kh:M14 14h16v3l-6 6v8l-4-3v-5l-6-6z"),
+linhasFinas: "s:M2 4h12v8h-12zM2 16h12v4h-12zM2 25h12v2h-12z|e:M18 7h12v2h-12zM18 17h12v2h-12zM18 25h12v2h-12z|S:M15 2h2v28h-2z",
+linhasOcultas: "led:M3 3h26v26h-26z|b:M8 8h16v16h-16z|k:M8 8h16v5h-16z",
+linhasOcultasTirar: j("ld:M3 3h20v20h-20z|b:M8 8h10v10h-10z", S.xis),
+estilosObjeto: j("b:M2 3h12v10h-12zM2 16h12v10h-12z|k:M17 3h12v10h-12z", S.lapis),
+apresentar: "b:M2 3h28v20h-28z|v:M5 6h22v14h-22z|k:M12 8l9 5-9 5z|c:M13 23h6v4h-6zM8 27h16v3h-16z",
+unreal: j("b:c 13 13 11|k:M9 7l10 6-10 6z", S.dir),
+renderFisico: "b:M2 9h7l3-5h8l3 5h7v18h-28z|c:M2 9h28v3h-28z|k:c 16 18 6.500|a:M16 12a6 6 0 0 1 6 6h-6z",
+renderIa: j("b:M2 7h6l2-4h6l2 4h6v15h-22z|k:c 13 14 5|K:c 13 14 2", S.auto),
+acabamentoIa: j("b:M2 3h10v10h-10zM14 3h10v10h-10zM2 15h10v10h-10z|k:M2 3h10v10h-10z", S.auto),
+galeriaRenders: "c:M8 4h22v18h-22z|b:M2 8h22v20h-22z|k:M5 11h16v14h-16z|E:M5 25l5-8 5 5 2-2 4 5z|a:c 17 14 2",
+construirDemolir: "b:M2 6h12v23h-12z|v:M5 10h2v3h-2zM9 10h2v3h-2zM5 16h2v3h-2zM9 16h2v3h-2zM5 22h6v7h-6z|k:M18 6h12v23h-12z|a:M21 10h2v3h-2zM25 10h2v3h-2zM21 16h2v3h-2zM25 16h2v3h-2zM21 22h6v7h-6z|s:M15 2h2v28h-2z",
+planta: j("s:M2 4h28v24h-28zM5 7v18h8v-7h3v7h11v-10h-6v-3h6v-5h-11v5h-3v-5z", "k:M5 7h8v18h-8z"),
+plantaNova: j("s:M2 3h24v20h-24zM5 6v14h7v-5h3v5h8v-14h-8v4h-3v-4z", S.mais),
+plantaForro: "s:M2 4h28v24h-28zM5 7v18h22v-18z|k:M7 9h5v5h-5zM14 9h5v5h-5zM21 9h4v5h-4zM7 16h5v7h-5zM14 16h5v7h-5zM21 16h4v7h-4z",
+plantaEstrutural: "s:M2 2h6v6h-6zM13 2h6v6h-6zM24 2h6v6h-6zM2 24h6v6h-6zM13 24h6v6h-6zM24 24h6v6h-6z|k:M8 3h5v4h-5zM19 3h5v4h-5zM8 25h5v4h-5zM19 25h5v4h-5zM3 8h4v16h-4zM14 8h4v16h-4zM25 8h4v16h-4z",
+corte: "led:M2 17h28|b:c 16 17 9|k:M1 5h10l-5 10zM21 5h10l-5 10z|s:M15 11h2v12h-2z",
+chamadaDetalhe: "ld:M3 3h18v18h-18z|b:M7 7h10v10h-10z|k:c 24 24 6|s:M19 19l2-2 2 3-2 2z|s:M21 23h6v2h-6z",
+chamadaCircular: "ld:c 12 12 9|b:M8 8h8v8h-8z|k:c 24 24 6|s:M21 23h6v2h-6z",
+vistaDesenho: "a:M2 4h28v24h-28z|e:M6 8h9v9h-9z|v:M18 8h8v2h-8zM18 12h8v2h-8zM6 21h20v2h-20z|c:M18 16h8v3h-8z",
+vistaDuplicar: "b:M3 3h17v19h-17z|c:M6 7h11v2h-11zM6 11h11v2h-11z|kh:M12 11h17v18h-17z|a:M15 15h11v3h-11z",
+vista3dSalvar: j(casa(1, "a"), S.entra),
+explodir: j(bx(iso(16, 18), 0, 0, 0, 6.500, 6.500, 1.500, W), bx(iso(16, 11), 0, 0, 0, 6.500, 6.500, 1.500, N), bx(iso(16, 4), 0, 0, 0, 6.500, 6.500, 1.500, A)),
+explodirMontar: j(bx(iso(16, 17), 0, 0, 0, 6.500, 6.500, 1.500, W), bx(iso(16, 14), 0, 0, 0, 6.500, 6.500, 1.500, N), "e:M14 1h4v7h4l-6 7-6-7h4z"),
+cotasVivas: j(cotaH(2, 30, 8, 5), "b:M6 16h20v13h-20z|k:M13 16h6v13h-6z"),
+recuperarVista: j(casa(1, "a"), S.ciclo),
+orbita: j(bx(iso(16, 13), 0, 0, 0, 3.500, 3.500, 3.500), "e:M4 11c-3 3-2 8 4 11 6 3 13 3 17 1v4l7-6-7-5v3c-5 2-10 1-14-1-5-2-6-5-4-7zM28 11c3 2 4 5 3 8l-3-2c0-2-1-3-3-4z"),
+voo: "k:M1 15l30-14-10 30-7-13z|K:M14 18l17-17-10 30z",
+mesa: "k:M2 8h28v6h-28z|b:M4 14h5v16h-5zM23 14h5v16h-5z|c:M9 18h14v5h-14z",
+vr: "b:M2 8h28v16h-9l-3-4h-4l-3 4h-9z|k:c 9.500 15 4;c 22.500 15 4|c:M4 5h24v3h-24z",
+pontosVista: j("b:M2 7h6l2-4h6l2 4h6v15h-22z|v:c 13 14 5|a:c 13 14 2", "kh:M18 16h12v15l-6-4-6 4z"),
+teclado: "b:M2 7h28v19h-28z|v:M5 10h4v4h-4zM11 10h4v4h-4zM17 10h4v4h-4zM23 10h4v4h-4zM5 16h4v4h-4zM23 16h4v4h-4z|e:M11 16h10v4h-10z|v:M8 22h16v2h-16z",
+cadeado: "s:M9 14v-4a7 7 0 0 1 14 0v4h-3v-4a4 4 0 0 0-8 0v4z|k:M5 14h22v15h-22z|v:M14 18h4v7h-4z",
+destravado: "s:M9 14v-4a7 7 0 0 1 13-3l-3 1a4 4 0 0 0-7 2v4z|b:M5 14h22v15h-22z|e:M14 18h4v7h-4z",
+olho: "b:M1 16c4-7 9-10 15-10s11 3 15 10c-4 7-9 10-15 10s-11-3-15-10z|k:c 16 16 6.500|E:c 16 16 3",
+olhoFechado: "S:M1 16c4-7 9-10 15-10s11 3 15 10c-4 7-9 10-15 10s-11-3-15-10zM16 10a6 6 0 1 0 .01 0z|v:c 16 16 3|eh:M5 3l3-2 20 27-3 2z",
+pavimentos: "b:M4 2h24v8h-24zM4 22h24v8h-24z|K:M2 11h28v10h-28z|k:M4 12h24v8h-24z|v:M7 4h4v4h-4zM14 4h4v4h-4zM21 4h4v4h-4zM7 24h4v4h-4zM14 24h4v6h-4zM21 24h4v4h-4z|a:M7 14h4v4h-4zM14 14h4v4h-4zM21 14h4v4h-4z",
+disciplinas: "b:M2 2h16v16h-16z|c:M18 7h5v16h-16v-5h11z|k:M23 12h7v18h-18v-7h11z",
+sistemas: "k:M2 6h13v5h-13zM10 11h5v10h-5zM15 21h15v5h-15z|b:c 6 8.500 5;c 25 23.500 5|c:M8 19h9v9h-9z",
+conjuntos: "led:M3 3h26v26h-26z|b:M7 7h8v8h-8z|k:M17 17h8v8h-8z|b:M17 7h8v8h-8zM7 17h8v8h-8z",
+coresCategoria: "b:M2 3h13v12h-13zM17 17h13v12h-13z|k:M17 3h13v12h-13z|c:M2 17h13v12h-13z",
+focoCategorias: "s:M15 1h2v7h-2zM15 24h2v7h-2zM1 15h7v2h-7zM24 15h7v2h-7z|b:c 16 16 10|k:c 16 16 5",
+cotaOculta: j("s:M2 4h2v12h-2zM28 4h2v12h-2z|S:M4 9h24v2h-24z|b:M2 19h28v9h-28z", "eh:M23 2l3 2-17 26-3-2z"),
+ambientes3d: j("b:" + pol(iso(16, 14), [[0, 0, 0], [7, 0, 0], [7, 0, 5.500], [0, 0, 5.500]]), "c:" + pol(iso(16, 14), [[0, 0, 0], [0, 7, 0], [0, 7, 5.500], [0, 0, 5.500]]), chao(iso(16, 14), 0, 0, 0, 7, 7, "v"), bx(iso(16, 14), 1.500, 1.500, 0, 4, 4, 3, A)),
+estiloVisual: "b:M16 3a13 13 0 0 1 0 26z|k:M16 3a13 13 0 0 0 0 26z|s:M15 1h2v30h-2z",
+ceu: "k:M4 4h24v18h-24z|a:M10 18a4 4 0 0 1 0-8 6 6 0 0 1 11-1 5 5 0 0 1 2 9z|c:M4 22h24v6h-24z",
+materiais: "k:c 11 11 9|j:c 8 8 3|b:M15 15h15v15h-15z|v:M15 19h15v1h-15zM15 24h15v1h-15zM22 15h1v4h-1zM19 20h1v4h-1zM26 20h1v4h-1zM22 25h1v5h-1z",
+diamante: "k:M9 3h14l7 9-14 18-14-18z|j:M9 3h14l7 9h-28z|K:M21 12h9l-14 18z",
+ortogonal: "b:M3 9h20v20h-20z|k:M3 9l6-6h20l-6 6z|c:M23 9l6-6v20l-6 6z",
+contornoLinhas: "s:M16 1l13 7v16l-13 7-13-7v-16zM16 4.500l-9 4.700 9 4.800 9-4.800zM6 12v10.500l8.500 4.500v-10.500zM26 12l-8.500 4.500v10.500l8.500-4.500z",
+caixaCorte: j("led:M3 3h26v26h-26z", bx(iso(16, 14), 0, 0, 0, 4.500, 4.500, 4.500, ["k", "b", "c"])),
+caixaSel: "led:M4 4h20v20h-20z|b:M8 8h10v10h-10z|S:M2 2h4v4h-4zM22 2h4v4h-4zM2 22h4v4h-4z|ah:M15 12l15 9-7 2-3 8z",
+temaInterface: "s:M16 2a14 14 0 1 0 .01 0zM16 5v22a11 11 0 0 1 0-22z",
+temaTela: "s:M2 3h28v23h-28z|v:M5 6h11v17h-11z|k:M16 6h11v17h-11z|a:M8 9h5v2h-5zM8 13h5v2h-5zM8 17h5v2h-5z|E:M19 9h5v2h-5zM19 13h5v2h-5zM19 17h5v2h-5z|S:M12 28h8v2h-8z"
+});
+G.temaTela = "c:M2 4h28v24h-28z|v:M4 6h12v20h-12z|a:M16 6h12v20h-12z|a:M7 10h9v2h-9zM7 10h2v12h-2zM7 20h9v2h-9z|e:M16 10h9v2h-9zM23 10h2v12h-2zM16 20h9v2h-9zM15 2h2v28h-2z";
+g({
+prancha: j(FOLHA, "e:M5 9h9v8h-9z|v:M16 9h10v2h-10z"),
+novaFolha: j(folha(2, 4, 26, 18), S.mais),
+folhaDuplicar: "b:" + R(7, 3, 23, 17) + "|ah:" + R(2, 9, 23, 18) + "|e:M5 12h8v7h-8z|c:M15 21h8v4h-8z",
+folhaExcluir: j(folha(2, 4, 26, 18), S.xis),
+posicionar: j("a:M2 4h28v24h-28z", "c:M20 21h8v5h-8z|e:M6 8h12v10h-12z|v:M11 9h2v8h-2zM8 12h8v2h-8z"),
+tituloVista: "a:M2 4h28v24h-28z|c:M6 7h20v10h-20z|k:c 8 22.500 3|v:M13 20h13v2h-13zM13 23h8v2h-8z",
+carimbo: "a:M2 4h28v24h-28z|k:M15 15h13v11h-13z|v:M17 17h9v2h-9zM17 21h4v3h-4zM22 21h4v3h-4z|c:M5 7h8v2h-8z",
+gerarPranchas: j("c:M7 2h20v15h-20z|a:M2 6h20v16h-20z|v:M5 9h7v6h-7zM14 9h5v2h-5z", S.auto),
+revisoesFolha: j(folha(2, 4, 26, 18), "kh:M22 15l8 15h-16z|s:M21 20h2v5h-2zM21 26h2v2h-2z"),
+listaFolhas: "a:M2 3h8v7h-8zM2 13h8v7h-8zM2 23h8v7h-8z|e:M4 5h3v3h-3zM4 15h3v3h-3zM4 25h3v3h-3z|s:M13 5h17v3h-17zM13 15h17v3h-17zM13 25h12v3h-12z",
+listaVistas: "k:M2 3h8v7h-8zM2 13h8v7h-8zM2 23h8v7h-8z|s:M13 5h17v3h-17zM13 15h17v3h-17zM13 25h12v3h-12z",
+tabelaDemolicao: j(tabela(2, 3, 26, 22), S.xis), tabelaCobertura: j(tabela(2, 3, 26, 22), "kh:M14 26l8-9 8 9v4h-16z|v:M20 26h4v4h-4z"),
+tabelaConstrucao: j(tabela(2, 3, 26, 22), "bh:M14 17h16v13h-16z|v:M14 21h16v1h-16zM14 25h16v1h-16zM21 17h1v4h-1zM18 22h1v3h-1zM25 22h1v3h-1zM21 26h1v4h-1z"),
+tabelaEsquadrias: j(tabela(2, 3, 26, 22), "bh:M15 15h15v15h-15z|e:M17 17h5v11h-5zM23 17h5v11h-5z"),
+pranchaViva: j(folha(2, 4, 26, 18), "kh:M18 15l12 8-12 8z"),
+exportarDxf: j(DOCL, "v:M7 11h8v2h-8zM7 15h8v2h-8z", S.sai), exportarCad: j(DOCL, "le:M7 19l5-8 5 5", S.dir), exportarDwg: j(DOCL, "e:M7 10h8v7h-8z", S.dir),
+imprimir: "a:M8 2h16v8h-16z|b:M2 10h28v12h-28z|v:M5 13h3v2h-3z|k:M8 18h16v12h-16z|a:M11 21h10v2h-10zM11 25h7v2h-7z",
+janelas: "c:M8 2h22v17h-22z|s:M8 2h22v4h-22z|b:M2 11h22v18h-22z|e:M2 11h22v4h-22z",
+fecharInativas: j("c:M7 2h20v16h-20z|b:M2 7h20v16h-20z|s:M2 7h20v3h-20z", S.xis),
+guiaVistas: "b:M2 10h28v18h-28z|k:M2 4h12v6h-12z|c:M16 4h6v5h-6zM24 4h6v5h-6z|v:M5 14h22v2h-22zM5 19h14v2h-14z",
+ladoALado: "b:M2 4h13v24h-13zM17 4h13v24h-13z|S:M2 4h13v4h-13z|e:M17 4h13v4h-13z",
+novaVista: j("b:M2 3h23v20h-23z|s:M2 3h23v4h-23z", S.mais),
+expandir: "e:M2 2h10v3h-5l6 6-2 2-6-6v5h-3zM30 2v10h-3v-5l-6 6-2-2 6-6h-5v-3zM30 30h-10v-3h5l-6-6 2-2 6 6v-5h3zM2 30v-10h3v5l6-6 2 2-6 6h5v3z|b:M12 12h8v8h-8z",
+janelaNova: j("b:M2 9h19v20h-19z|s:M2 9h19v4h-19z", "eh:M16 2h14v14h-4v-7l-9 9-3-3 9-9h-7z"),
+navegadorOrg: "k:M2 3h9v6h-9z|b:M14 13h16v5h-16zM14 23h16v5h-16z|s:M5 9h2v18h-2zM7 14h7v2h-7zM7 25h7v2h-7z|c:M14 4h12v4h-12z",
+interfaceUi: "b:M2 4h28v24h-28z|s:M2 4h28v4h-28z|k:M4 10h7v16h-7z|c:M13 10h15v12h-15z|v:M13 24h15v2h-15z",
+organizarPaineis: "k:M2 4h9v24h-9z|b:M13 4h17v11h-17zM13 17h17v11h-17z",
+peleClassica: "b:M2 4h28v24h-28z|e:M2 4h28v3h-28z|v:M4 10h6v5h-6zM12 10h6v5h-6zM20 10h6v5h-6zM4 18h24v8h-24z"
+});
+g({
+clash: "b:M2 2h18v18h-18z|k:M12 12h18v18h-18z|r:M12 12h8v8h-8z",
+checklist: "b:M4 4h24v26h-24z|c:M11 2h10v5h-10z|e:M7 11l2-2 2 2 3-4 2 2-5 6zM7 19l2-2 2 2 3-4 2 2-5 6zM7 26l2-2 2 2 3-3 2 1-5 5z|v:M18 11h7v2h-7zM18 18h7v2h-7zM18 25h7v2h-7z",
+plantaCorte: j("b:" + pol(iso(12, 18), [[0, 5, 0], [8, 5, 0], [8, 5, 5], [0, 5, 5]]) + "", "c:" + pol(iso(12, 18), [[8, 0, 0], [8, 5, 0], [8, 5, 5], [8, 0, 5]]), "k:" + pol(iso(12, 18), [[-1, -1, 5], [8.500, -1, 5], [8.500, 5, 5], [-1, 5, 5]]), "a:" + pol(iso(12, 18), [[1, 1, 5], [7, 1, 5], [7, 4, 5], [1, 4, 5]])),
+corte3d: j(bx(iso(12, 15), 0, 0, 0, 3.500, 6, 6), "k:" + pol(iso(12, 15), [[4.500, -1, -1], [4.500, 7, -1], [4.500, 7, 7], [4.500, -1, 7]]), bx(iso(12, 15), 5.500, 0, 0, 2.500, 6, 6)),
+cronograma: "b:M4 4h24v24h-24z|c:M4 4h24v5h-24z|e:M7 11h8v4h-8zM11 17h8v4h-8zM17 23h8v3h-8z",
+tarefas4d: "b:M3 5h26v24h-26z|c:M3 5h26v6h-26z|s:M8 2h3v6h-3zM21 2h3v6h-3z|v:M7 14h4v4h-4zM14 14h4v4h-4zM7 21h4v4h-4zM21 14h4v4h-4z|e:M14 21h4v4h-4zM21 21h4v4h-4z",
+curvaS: "s:M2 2h3v28h-3zM2 27h28v3h-28z|b:M8 21h4v6h-4zM14 16h4v11h-4zM20 9h4v18h-4zM26 6h4v21h-4z|le:M7 20c9 0 8-15 22-16",
+carbono: "k:M28 3c-14-1-22 4-22 13 0 3 1 6 3 8 9 4 19-1 19-21z|K:M28 3c-8 5-16 13-20 27l-3-1c3-12 11-21 23-26z",
+projLegal: j("b:M4 2h17v24h-17z|e:M13 5c0 4 4 5 4 9a5 5 0 0 1-10 0c0-3 3-3 3-6 1 1 2 1 3-3z", S.visto),
+incDados: j("b:M4 2h17v24h-17z|e:M13 5c0 4 4 5 4 9a5 5 0 0 1-10 0c0-3 3-3 3-6 1 1 2 1 3-3z", S.regra),
+extintor: "k:M9 14a6 6 0 0 1 12 0v16h-12z|b:M12 5h6v5h-6z|s:M6 2h14v3h-14zM4 5h3v14h-3zM18 4h9v4h-9z|a:M11 18h8v7h-8z",
+alarme: "b:M16 3a9 9 0 0 1 9 9c0 8 2 9 4 12h-26c2-3 4-4 4-12a9 9 0 0 1 9-9z|k:M12 25h8a4 4 0 0 1-8 0z|c:M14 1h4v3h-4z|e:M10 12a6 6 0 0 1 6-6v3a3 3 0 0 0-3 3z",
+incFolhas: j(FOLHA, "e:M12 7c0 4 4 5 4 9a5 5 0 0 1-10 0c0-3 3-3 3-6 1 1 2 1 3-3z"),
+incAuditar: j("k:M9 9a4 4 0 0 1 9 0v15h-9z|b:M11 3h5v3h-5z|s:M5 3h11v2h-11zM4 5h2v9h-2z|a:M11 12h5v5h-5z", S.visto),
+acsBanheiro: j("k:M3 3h19v19h-19z|a:c 11 6.500 2|a:M10 9h3v5h5v3h-8z|a:M8 13a5 5 0 1 0 7 6h-2a3 3 0 1 1-4-4z", S.auto),
+acsFolhas: j(FOLHA, "e:c 10 9 2|e:M9 12h3v4h5v2h-8zM7 14a4 4 0 1 0 7 6h-2a2 2 0 1 1-4-4z"),
+acsAuditar: j("k:M3 3h19v19h-19z|a:c 11 6.500 2|a:M10 9h3v5h5v3h-8z|a:M8 13a5 5 0 1 0 7 6h-2a3 3 0 1 1-4-4z", S.visto),
+insumosModelo: j(bx(iso(9, 17), 0, 0, 0, 3.500, 3.500, 3.500), bx(iso(23, 17), 0, 0, 0, 3.500, 3.500, 3.500), bx(iso(16, 9), 0, 0, 0, 3.500, 3.500, 3.500, A)),
+quantIlustrado: "b:M4 4h24v24h-24z|k:M7 7h8v8h-8z|v:M17 8h8v2h-8zM17 12h6v2h-6zM17 19h8v2h-8zM17 23h6v2h-6z|K:M7 17h8v8h-8z",
+pesoTotal: "s:M15 3h2v22h-2z|k:M2 15l5-9 5 9a5 5 0 0 1-10 0zM20 15l5-9 5 9a5 5 0 0 1-10 0z|b:M4 5h24v3h-24zM8 25h16v4h-16z",
+eap: "k:M11 2h10v7h-10z|s:M15 9h2v5h-2zM5 13h22v2h-22zM5 15h2v4h-2zM15 15h2v4h-2zM25 15h2v4h-2z|b:M2 19h8v9h-8zM12 19h8v9h-8zM22 19h8v9h-8z",
+rastrear: j(bx(iso(12, 11), 0, 0, 0, 5, 5, 5), S.lupa),
+reqBim: j(DOCL, "v:M7 10h8v2h-8zM7 14h10v2h-10zM7 18h6v2h-6z", "kh:M15 21h12l-1 5h-9zM12 17h3l1 4h-3z|s:c 18 29 1.500;c 25 29 1.500"),
+equipamentos: "b:M2 12h18v13h-18z|k:M20 9h10v16h-10z|v:M22 12h6v5h-6zM5 15h4v4h-4zM11 15h4v4h-4z|s:M4 6h3v6h-3z|c:M4 25h5v4h-5zM22 25h5v4h-5z",
+levantamento: j(tabela(2, 3, 26, 22), bx(iso(23, 20), 0, 0, 0, 3.500, 3.500, 3, A)),
+legendaMat: "k:M2 3h9v7h-9z|b:M2 13h9v7h-9z|c:M2 23h9v7h-9z|s:M14 5h16v3h-16zM14 15h16v3h-16zM14 25h11v3h-11z",
+parametros: "s:M2 6h28v3h-28zM2 15h28v3h-28zM2 24h28v3h-28z|kh:M6 3h6v9h-6zM19 12h6v9h-6zM10 21h6v9h-6z",
+familiasParam: j(CUBOP, S.regra), editorFamilia: j(CUBOP, S.mais), familiaIa: j(CUBOP, S.auto),
+familias: j("b:M2 2h13v13h-13z|k:M17 17h13v13h-13z|c:c 23.500 8.500 6.500|b:M8.500 17l6.500 13h-13z"),
+template: "a:M4 2h24v28h-24z|led:M8 6h16v10h-16z|v:M8 20h16v2h-16zM8 24h10v2h-10z",
+materiaisProj: "k:c 10 10 8|j:c 7 7 2.500|b:c 23 10 6.500|c:c 9 24 6|b:M17 18h13v12h-13z|v:M17 22h13v1h-13zM17 26h13v1h-13zM23 18h1v4h-1zM20 23h1v3h-1zM26 23h1v3h-1zM23 27h1v3h-1z",
+modelosAbertos: j(bx(iso(10, 9), 0, 0, 0, 4.200, 4.200, 3.500), bx(iso(20, 17), 0, 0, 0, 5, 5, 4, A)),
+removerModelos: j(CUBOP, S.xis),
+compartilhar: "s:M10 14l11-7 2 2-11 7zM10 18l11 7 2-2-11-7z|k:c 9 16 6|b:c 24 7 5.500;c 24 25 5.500",
+reuniao: "b:c 9 9 5|b:M1 27c0-7 3-11 8-11s8 4 8 11z|k:c 22 12 5|k:M14 30c0-7 3-11 8-11s8 4 8 11z",
+fases: "c:M2 3h8v26h-8z|b:M12 3h8v26h-8z|k:M22 3h8v26h-8z|v:M4 7h4v3h-4zM14 7h4v3h-4z|a:M24 7h4v3h-4z",
+filtroFase: "b:M3 3h26v4l-10 11v12l-6-4v-8l-10-11z|k:M3 3h26v4h-26z",
+opcoesProjeto: j("b:M3 14h11v15h-11z|k:M18 14h11v15h-11z", "s:M15 2h2v5h-2zM8 6h16v2h-16zM8 8h2v5h-2zM22 8h2v5h-2z|v:M6 18h5v3h-5zM6 23h5v3h-5z|a:M21 18h5v3h-5zM21 23h5v3h-5z"),
+selecionarId: j("b:M2 3h22v14h-22z|v:M5 7h2v6h-2zM9 7h2v6h-2zM11 7h3v2h-3zM11 11h3v2h-3zM14 9h2v2h-2z", S.lupa),
+localizarSubstituir: "b:M2 2h14v11h-14z|k:M16 19h14v11h-14z|v:M5 6h8v2h-8zM5 9h5v1h-5z|a:M19 23h8v2h-8zM19 26h5v1h-5z|e:M19 6h8v7h4l-6 5-6-5h4v-3h-4z|S:M13 27h-8v-7h-4l6-5 6 5h-4v3h4z",
+alerta: "b:M16 2l15 27h-30z|e:M14 11h4v9h-4zM14 22h4v4h-4z",
+vassoura: "s:M26 1l4 4-10 12-5-4z|b:M12 12l10 8-4 5-10-9z|k:M7 16l12 10-3 5h-15c4-4 4-9 6-15z",
+vistaInicial: "b:M6 14h20v15h-20z|k:M16 2l14 12-2 3-12-10-12 10-2-3z|v:M10 18h12v8h-12z|a:M12 20h8v4h-8z",
+estoque: "b:M2 12l14-9 14 9v18h-28z|v:M6 15h20v15h-20z|k:M8 22h7v7h-7zM17 22h7v7h-7zM12 15h8v6h-8z",
+fontes: "b:M2 4h13v24h-13zM17 4h13v24h-13z|c:M15 4h2v24h-2z|v:M5 9h7v2h-7zM5 13h7v2h-7zM5 17h7v2h-7z|k:M20 4h6v14l-3-3-3 3z"
+});
+g({
+obra: j(casa(1, "a"), S.mais),
+abrir: "c:M3 5h10l3 4h11v7h-24z|k:M7 14h23l-5 14h-23z",
+pasta: PASTA.replace("b:M2 13", "k:M2 13"),
+importar: "b:M12 2h18v28h-18z|v:M16 7h10v2h-10zM16 11h10v2h-10zM16 23h10v2h-10z|eh:M2 14h9v-5l9 8-9 8v-5h-9z",
+exportar: "b:M2 2h18v28h-18z|v:M6 7h10v2h-10zM6 11h10v2h-10zM6 23h8v2h-8z|eh:M12 14h9v-5l9 8-9 8v-5h-9z",
+importarOutros: j("c:M8 2h15l5 5v14h-20z|b:M3 7h14l5 5v17h-19z|c:M17 7l5 5h-5z", "eh:M30 18h-7v-5l-8 8 8 8v-5h7z"),
+baixar: "e:M12 2h8v10h6l-10 10-10-10h6z|b:M2 20h5v5h18v-5h5v10h-28z",
+enviar: "e:M12 22h8v-10h6l-10-10-10 10h6z|b:M2 20h5v5h18v-5h5v10h-28z",
+exportarIfc: j(DOCL, "v:M7 10h8v2h-8zM7 14h8v2h-8z", S.sai), exportarIfc4: j(DOCL, "v:M7 10h2v7h-2zM11 10h2v3h2v-3h2v7h-2v-2h-4z", S.sai),
+exportarParametrico: j(CUBOP, S.sai), exemplo: CUBO.replace(/^b:/, "k:").replace("|c:", "|K:").replace("|a:", "|j:"), cubo: CUBO,
+enviarEsboco: j(casa(1, "a"), S.dir),
+salvar: "b:M3 3h21l5 5v21h-26z|v:M9 3h12v9h-12z|a:M16 5h3v5h-3z|k:M8 17h16v12h-16z|a:M11 20h10v2h-10zM11 24h10v2h-10z"
+});
+g({
+copiar: "b:M3 2h17v21h-17z|kh:M12 9h17v21h-17z|a:M15 14h11v2h-11zM15 18h11v2h-11zM15 22h7v2h-7z",
+colar: "c:M4 4h20v25h-20z|v:M10 2h8v5h-8z|ah:M12 12h17v18h-17z|e:M15 16h11v2h-11zM15 20h11v2h-11zM15 24h7v2h-7z",
+colarAlinhado: j("c:M3 4h18v24h-18z|v:M8 2h8v5h-8z", "ah:M11 9h19v6h-19z|kh:M11 18h19v6h-19z|s:M9 27h21v2h-21z"),
+desunir: "b:M2 8h12v16h-12z|k:M18 8h12v16h-12z|s:M15 3h2v5h-2zM15 11h2v4h-2zM15 18h2v4h-2zM15 25h2v5h-2z",
+juntasParede: "b:M2 11h17v8h-17z|k:M19 2h9v28h-9z|c:M15 11h4v8h-4z",
+fecharCantos: "b:M3 3h8v18h-8zM11 21h18v8h-18z|k:M3 21h8v8h-8z|e:M26 5l-8 8v-5h-3v10h10v-3h-5l8-8z",
+alternarUniao: "b:M2 3h9v26h-9z|b:M11 12h7v8h-7z|k:M18 12h12v8h-12z|e:M14 4h9v-3l7 5-7 5v-3h-9zM30 25h-9v-3l-7 4 7 4v-3h9z",
+converterIfc: j(bx(iso(11, 10), 0, 0, 0, 4.500, 4.500, 4.500), S.ciclo),
+lixeira: "b:M6 10h20l-2 20h-16z|r:M3 5h26v4h-26zM12 2h8v3h-8z|v:M11 13h2v14h-2zM15 13h2v14h-2zM19 13h2v14h-2z",
+elevar: "b:M4 17h14v8h-14z|s:M2 27h28v3h-28z|e:M22 25v-14h-4l6-9 6 9h-4v14z",
+apoiar: "c:M2 23h28v7h-28z|b:M4 5h14v8h-14z|e:M22 3h4v11h4l-6 8-6-8h4z",
+isolar: "S:M3 3h9v9h-9zM20 3h9v9h-9zM3 20h9v9h-9z|k:M16 16h14v14h-14z",
+colarNiveis: "s:M2 9h28v2h-28zM2 19h28v2h-28zM2 28h28v2h-28z|b:M5 21h10v7h-10z|k:M5 11h10v8h-10zM5 2h10v7h-10z|e:M21 25v-14h-4l6-7 6 7h-4v14z",
+ctxDn: "b:c 16 16 14|v:c 16 16 10|k:M4 15h24v2h-24z|k:M4 16l6-4v8zM28 16l-6-4v8z",
+ctxIsolamento: "k:c 16 16 14|b:c 16 16 9|v:c 16 16 6",
+ctxInclinacao: "k:M2 6l28 9v8l-28-9z|s:M2 27h28v3h-28zM2 16h3v11h-3z|b:M2 6v8l6 2v-8z",
+ctxDesvio: "k:M2 19h8l8-12h12v8h-8l-8 12h-12z|b:M2 16h5v14h-5zM25 4h5v14h-5z",
+ctxUnirTubos: "k:M2 12h28v8h-28z|b:M12 10h8v12h-8z|e:M2 5h7v-3l5 4-5 4v-3h-7zM30 5h-7v-3l-5 4 5 4v-3h7z",
+ctxPrumada: "b:M12 2h8v28h-8z|c:M10 8h12v4h-12zM10 22h12v4h-12z|k:M18 13h12v8h-12z|v:M20 16h8v2h-8z",
+ctxPavimentos: "s:M2 8h16v2h-16zM2 18h16v2h-16zM2 28h16v2h-16z|k:M8 2h5v28h-5z|e:M23 26v-14h-4l6-8 5 8h-3v14z",
+ctxTipo: "b:M2 3h12v12h-12z|k:M18 17h12v12h-12z|e:M18 5h7v5h4l-6 5-6-5h4v-2h-3z|S:M14 27h-7v-5h-4l6-5 6 5h-4v2h3z",
+ctxSelTipo: "k:M2 3h12v11h-12zM2 18h12v11h-12z|b:M18 3h12v11h-12z|ah:M16 14l14 9-6 2-3 6z",
+ctxInspecao: "k:M2 16h28v8h-28zM12 8h8v8h-8z|b:M10 4h12v5h-12zM2 14h4v12h-4zM26 14h4v12h-4z",
+ctxCaixaTubo: "b:M3 4h16v24h-16z|v:M6 7h10v18h-10z|k:M16 16h14v7h-14z|e:M9 9h4v7h3l-5 6-5-6h3z"
+});
+function topo(x, y, z, a, b, t, P) { return chao(P, x, y, z, a, b, t); }
+g({
+vista3d: (function () { var P = iso(16, 18); return j("b:" + pol(P, [[0, 6, 0], [6, 6, 0], [6, 6, 4.500], [0, 6, 4.500]]), "c:" + pol(P, [[6, 0, 0], [6, 6, 0], [6, 6, 4.500], [6, 0, 4.500]]), "v:" + pol(P, [[2, 6, 0], [4, 6, 0], [4, 6, 3], [2, 6, 3]]), "k:" + pol(P, [[-1, 7, 4], [7, 7, 4], [3, 3, 11]]), "K:" + pol(P, [[7, -1, 4], [7, 7, 4], [3, 3, 11]])); })(),
+eixoCota: j(cotaH(4, 28, 6, 4), "led:M5 18v12M27 18v12|kh:c 6 17 5;c 26 17 5|b:M11 22h10v8h-10z"),
+nivelAtual: "S:M2 6h18v2h-18zM2 27h28v2h-28z|e:M2 16h28v3h-28z|kh:M17 6h14l-7 9z|b:M4 8h10v8h-10zM4 19h14v8h-14z",
+telha: "b:M2 25l6-18h22l-6 18z|k:M5 24h5l5-16h-5zM13 24h5l5-16h-5zM20 24h4l5-16h-4z|K:M10 24h2l5-16h-2zM18 24h2l5-16h-2z|c:M2 25h22v4h-22z",
+chapa: j(bx(iso(16, 7), 0, 0, 0, 7, 7, 2, A), "v:M14 9h4v2h-4zM7 13h4v2h-4zM21 13h4v2h-4zM14 16h4v2h-4z"),
+capacitor: "k:M8 4h6v24h-6zM18 4h6v24h-6z|s:M1 15h7v2h-7zM24 15h7v2h-7z",
+raio: "k:M19 0l-15 18h9l-5 14 20-19h-10l7-13z",
+cotaLimpar: j(cotaH(2, 26, 7, 5), "b:M2 16h22v10h-22z", S.xis),
+cotaTodas: j(cotaH(2, 30, 5, 3), "e:M4 12h2v16h-2z|s:M2 11h6v2h-6zM2 27h6v2h-6z|b:M11 11h19v18h-19z|k:M11 17h7v6h-7zM18 11h6v18h-6z"),
+drenagem: "c:M1 8h11v5h-11zM20 8h11v5h-11z|b:M8 13h16v17h-16z|v:M11 13h10v14h-10z|e:M11 21h10v6h-10z|s:M12 8h2v5h-2zM15 8h2v5h-2zM18 8h2v5h-2z|k:M21 18h10v6h-10z|e:M5 1c2 3 3 4 3 5a3 3 0 0 1-6 0c0-1 1-2 3-5zM16 0c2 3 3 4 3 5a3 3 0 0 1-6 0c0-1 1-2 3-5zM27 1c2 3 3 4 3 5a3 3 0 0 1-6 0c0-1 1-2 3-5z",
+redeEsgoto: "k:M6 12h6v8h8v6h-14zM18 5h12v6h-12z|b:c 9 8 7;c 23 23 7|v:c 9 8 3.500;c 23 23 3.500|s:M5 7h8v2h-8zM8 4h2v8h-2zM19 22h8v2h-8zM22 19h2v8h-2z",
+contRebaixo: "c:M1 4h8v26h-8zM23 4h8v26h-8z|k:M9 21h14v9h-14z|S:M9 14h14v2h-14z|b:M14 2h4v26h-4z|e:M10 16h3v3h-3zM19 16h3v3h-3z",
+divisa: "b:M6 7l19-2 2 21-20 1z|led:M6 7l19-2 2 21-20 1z|kh:M2 3h8v8h-8zM21 1h8v8h-8zM23 22h8v8h-8zM3 23h8v8h-8z",
+pinturaRemover: j("k:M2 3h20v8h-20z|s:M22 6h5v9h-13v3h-2v-5h13v-5h-3z|b:M10 17h6v12h-6z", S.xis),
+alvArrimo: "c:M15 6h15v24h-15z|b:M7 2h8v22h-8zM2 24h19v6h-19z|v:M7 7h8v1h-8zM7 12h8v1h-8zM7 17h8v1h-8zM10 2h1v5h-1zM11 8h1v4h-1zM10 13h1v4h-1z|e:M28 12h-6v-3l-6 5 6 5v-3h6z",
+alvVergas: "b:M4 4h24v24h-24z|v:M10 14h12v14h-12z|k:M4 8h24v6h-24z|v:M4 20h6v2h-6zM22 20h6v2h-6z",
+cabeamento: "b:M4 2h24v18h-24z|v:M8 6h16v10h-16z|e:M10 6h2v5h-2zM14 6h2v5h-2zM18 6h2v5h-2z|k:M11 20h10v5h-3v6h-4v-6h-3z",
+marmPrecos: j(tabela(2, 3, 26, 21), "kh:c 23 22 8|a:c 23 22 4"),
+dinheiro: "k:c 16 16 14|j:c 16 16 11|K:M14 5h4v3h4v4h-9v2h7l3 3v5l-3 3h-2v3h-4v-3h-5v-4h10v-2h-7l-3-3v-5l3-3h2z",
+orcModelo: j(CUBOP, "kh:c 22 22 9|a:M21 15h2v2h3v2h-6v2h4l2 2v2l-2 2h-1v2h-2v-2h-3v-2h6v-2h-4l-2-2v-2l2-2h1z"),
+pesoColetar: j("b:M7 7h12l5 17h-22z|s:M8 2h10v5h-3v-3h-4v3h-3z", "kh:M14 12l17 10-8 2-4 7z"),
+calcular: j("k:M2 13l11-9 11 9v13h-5v-10l-6-5-6 5v10h-5z|b:M2 22h5v5h-5zM19 22h5v5h-5z", S.raio), madCalcular: j("b:M1 20l12-17 12 17v6h-24zM7 20h5v-8zM14 20h5l-5-8z", S.raio),
+dstv: j("b:M2 3h22v6h-8v9h8v6h-22v-6h8v-9h-8z", S.dir),
+elePerfil: "s:M2 2h3v28h-3zM2 27h28v3h-28z|b:M7 5h23v6h-23z|k:M7 15h8v-3h6v3h9v5h-9v3h-6v-3h-8z",
+hidPerfil: "s:M2 2h3v28h-3zM2 27h28v3h-28z|k:M7 10l23 6v7l-23-6z|b:M9 3h6v14h-6zM22 7h6v16h-6z",
+pincel: "s:M26 1l5 4-14 15-5-5z|b:M12 14l7 6-4 4-7-6z|k:M8 17l8 7c-1 5-6 7-14 7 3-3 3-5 3-8s1-5 3-6z",
+paginarPiso: (function () { var P = iso(16, 7), o = [bx(P, 0, 0, -1.500, 7.500, 7.500, 1.500, W)], i, k; for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) o.push(chao(P, i * 2.500, k * 2.500, 0, 2.500, 2.500, (i + k) % 2 ? "k" : "a")); return o.join("|"); })(),
+torre: "k:M14 2h4l9 27h-6l-2-6h-6l-2 6h-6zM16 8l-2 6h4zM14 17l-1 4h6l-1-4z|s:M8 8h16v3h-16z|b:M2 28h28v3h-28z",
+galpao: "b:M2 12l14-9 14 9v17h-28z|v:M6 15h20v14h-20z|k:M8 17h16v12h-16z|v:M8 20h16v1h-16zM8 24h16v1h-16z",
+concEscada: "b:M2 30v-7h7v-7h7v-7h7v-7h7v9l-19 19z|e:M8 28l20-20v3l-17 17z",
+vento: "k:M2 10h17a3 3 0 1 0-3-3h-4a7 7 0 1 1 7 7h-17z|b:M2 15h22a6 6 0 1 1-6 6h4a2 2 0 1 0 2-2h-22z|c:M2 21h11a5 5 0 1 1-5 5h4a1 1 0 1 0 1-1h-11z",
+corrimao: "c:M2 2h12v28h-12z|k:M4 21l22-13 4 6-22 13z|s:M8 22h3v6h-3zM21 14h3v6h-3z|v:M2 9h12v1h-12zM2 23h12v1h-12z",
+simLaje: "S:M2 5h28v2h-28z|k:M2 9c9 9 19 9 28 0v7c-9 9-19 9-28 0z|b:M2 17h5v13h-5zM25 17h5v13h-5z",
+simDef: "b:M4 30v-24h6v24zM22 30v-24h6v24z|S:M2 3h28v2h-28z|k:M2 8c9 7 19 7 28 0v6c-9 7-19 7-28 0z",
+escadaHelicoidal: "b:M13 2h6v28h-6z|k:M19 4h11v4h-11zM2 10h11v4h-11zM19 16h11v4h-11zM2 22h11v4h-11z|c:M19 10h8v4h-8zM5 16h8v4h-8zM19 22h8v4h-8zM5 4h8v4h-8z",
+serradas: "b:M2 3h22v6h-22zM2 12h28v6h-28zM2 21h18v6h-18z|k:M24 3h6v6h-6zM20 21h10v6h-10z|v:M4 5h16v1h-16zM4 14h22v1h-22zM4 23h12v1h-12z",
+icarSimular: "b:M3 26h16v4h-16zM6 20h10v6h-10z|k:M8 20l16-19 4 3-14 16z|s:M25 5h2v10h-2z|b:M22 15h8v7h-8z",
+subregiao: j(chao(iso(16, 4), 0, 0, 0, 7.500, 7.500, "b"), "k:M9 17c0-5 6-6 9-4s7 1 6 5-6 4-9 3-6-1-6-4z", "c:M1 19l15 7.500 15-7.500v4l-15 7.500-15-7.500z"),
+cotaRede: j(cotaH(2, 24, 6, 4), "k:M2 13h22v6h-6v9h-6v-9h-10z", S.auto),
+desconexao: "k:M2 11h9v10h-9zM21 11h9v10h-9z|b:M9 8h4v16h-4zM19 8h4v16h-4z|r:M14 2h4v6h-4zM14 24h4v6h-4z",
+pintura: "k:M2 3h22v9h-22z|s:M24 6h6v11h-14v3h-3v-6h14v-5h-3z|b:M11 20h7v11h-7z",
+rotularCurvas: "S:M2 26c6-12 13-18 28-18v3c-13 0-20 6-25 16zM2 14c5-7 11-11 20-12v3c-8 1-13 5-17 10z|kh:M12 15h18v11h-18z|v:M15 19h12v3h-12z",
+deck: "k:M2 6h28v5h-28zM2 13h28v5h-28zM2 20h28v5h-28z|b:M5 25h5v5h-5zM22 25h5v5h-5z|c:M5 2h5v4h-5zM22 2h5v4h-5z",
+fiacao: "b:M2 11h8v10h-8zM22 11h8v10h-8z|le:M10 14c6-12 6 12 12 0M10 18c6-8 6 12 12 0|s:M4 14h4v4h-4zM24 14h4v4h-4z|k:M11 2h10v5h-10zM11 25h10v5h-10z",
+aterramento: "k:M13 2h6v12h-6zM3 14h26v5h-26zM8 21h16v4h-16zM13 27h6v4h-6z",
+mezanino: "k:M2 10h28v5h-28z|b:M4 15h4v15h-4zM24 15h4v15h-4z|s:M2 5h2v5h-2zM9 5h2v5h-2zM16 5h2v5h-2zM22 5h2v5h-2zM28 5h2v5h-2zM2 3h28v2h-28z|c:M12 26h9v4h-9zM15 22h6v4h-6zM18 18h3v4h-3z",
+acessorioTubo: "k:M2 14h28v9h-28z|b:M10 11h12v15h-12z|s:M15 5h2v6h-2z|b:M8 2h16v4h-16z",
+concOcultar: j("b:M3 2h7v24h-7zM18 2h7v24h-7zM10 5h8v6h-8z", S.olho + "|sh:M16 29l12-14 2 2-12 14z"),
+fundRecalque: "c:M2 14h28v4h-28z|b:M12 2h8v14h-8zM6 16h20v6h-20z|e:M14 23h4v3h4l-6 6-6-6h4z|S:M2 21h3v2h-3zM27 21h3v2h-3z",
+conectar: "k:M2 11h12v10h-12z|b:M18 11h12v10h-12z|s:M14 13h4v2h-4zM14 17h4v2h-4z|k:M5 6h6v5h-6zM5 21h6v5h-6z|c:M21 6h6v5h-6zM21 21h6v5h-6z",
+eletrocalha: "b:M2 8l20-5 8 4-20 6z|k:M2 8l8 5v14l-8-5z|c:M10 13l20-6v14l-20 6z|v:M14 15l3-1v6l-3 1zM20 13l3-1v6l-3 1z",
+tomada: "b:M4 4h24v24h-24z|v:M8 8h16v16h-16z|k:c 16 16 6|s:c 13.500 16 1.500;c 18.500 16 1.500",
+grade: "S:M3 3h26v26h-26zM5 5v22h22v-22z|e:M3 9h26v2h-26zM3 15h26v2h-26zM3 21h26v2h-26zM9 3h2v26h-2zM15 3h2v26h-2zM21 3h2v26h-2z",
+gerarDeDesenho: j("a:M2 12h18v18h-18z|v:M5 15h12v2h-12zM5 15h2v12h-2zM15 15h2v12h-2zM5 25h12v2h-12z", bx(iso(23, 13), 0, 0, 0, 3.500, 3.500, 5, A)),
+pdf: "a:M5 2h16l6 6v22h-22z|c:M21 2l6 6h-6z|r:M2 14h28v11h-28z|a:M5 17h2v6h-2zM7 17h3v4h-3zM12 17h2v6h-2zM14 17h2l1 1v4l-1 1h-2zM19 17h2v6h-2zM21 17h4v2h-4zM21 20h3v1h-3z",
+folhaRenumerar: j(folha(2, 4, 26, 18), "kh:M14 17h16v13h-16z|s:M17 20h2v7h-2zM22 20h5v2h-3v1h3v4h-5v-2h3v-1h-3z"),
+ctxEstender: "k:M2 11h14v10h-14z|led:M17 12h7v8h-7z|b:M24 2h6v28h-6z",
+limparMedidas: j(cotaH(2, 26, 7, 5), "S:M2 17h16v2h-16zM2 22h12v2h-12z", S.xis),
+estruturaDesenhada: j("b:M3 3h22v22h-22z|v:M3 10h22v1h-22zM3 18h22v1h-22zM10 3h1v22h-1zM18 3h1v22h-1z|k:M5 21l9-14 9 14h-4l-5-8-5 8z", S.lapis)});
+g({ sapata: "b:M12 2h8v13h-8z|k:M12 15h8l9 7v6h-26v-6z|S:M2 8h8v2h-8zM22 8h8v2h-8z|c:M1 28h30v3h-30z|K:M3 22h26v6h-26z" });
+g({
+hidParede: "b:M2 4h28v24h-28z|v:M2 11h28v2h-28zM2 19h28v2h-28zM10 4h2v7h-2zM22 4h2v7h-2zM22 21h2v7h-2zM8 21h2v7h-2z|kh:M13 6h7v20h-7z|j:M13 6h3v20h-3z",
+hidCadTubo: j("a:M2 2h28v16h-28z|v:M6 6h2v8h-2zM8 6h12v2h-12zM18 8h2v6h-2zM22 12h6v4h-6z", "k:M2 22h9v6h-9zM21 22h9v6h-9z|b:M13 20h6v10h-6z"),
+hidLigar: "k:M2 4h8v7h-8zM22 21h8v7h-8z|b:M8 2h4v11h-4zM20 19h4v11h-4z|e:M12 6h6v11h4v3h-7v-11h-3z|S:M2 20h10v2h-10zM2 25h10v2h-10z",
+hidApagarCaminho: j("k:M2 3h16v7h-16zM11 10h7v12h-7z|b:M2 1h4v11h-4z", S.xis), hidReligar: j("k:M2 4h20v7h-20z|b:M2 2h4v11h-4zM16 2h4v11h-4z|r:M4 17h8v3h-8z", S.ciclo),
+loucasPresas: "b:M3 4h26v6a13 9 0 0 1-26 0z|c:M12 18h8v5h-8z|s:M14 1h4v5h-4z|kh:M10 20h12v10h-12z|s:M12 20v-2a4 4 0 0 1 8 0v2h-2v-2a2 2 0 0 0-4 0v2z|v:M15 23h2v4h-2z",
+hidApagarTracado: j("k:M2 3h20v6h-20zM9 9h6v13h-6zM2 16h7v6h-7z", S.xis), etqTubos: "b:M2 20h28v8h-28z|c:M20 18h5v12h-5z|kh:M4 3h20v11h-20z|v:M7 6h14v2h-14zM7 10h9v2h-9z|s:M12 14h2v6h-2z",
+etqTodos: "b:M2 11h28v6h-28zM2 26h28v5h-28z|k:M4 2h16v7h-16zM12 19h16v6h-16z|v:M7 5h10v2h-10zM15 21h10v2h-10z", etqFaltam: "b:M2 20h28v8h-28z|c:M20 18h5v12h-5z|led:M5 4h18v10h-18z|S:M8 8h12v2h-12z|s:M12 15h2v5h-2z",
+etqArrumar: j("k:M2 3h14v6h-14zM2 12h14v6h-14zM2 21h14v6h-14z|v:M5 5h8v2h-8zM5 14h8v2h-8zM5 23h8v2h-8z|s:M19 2h2v14h-2z", S.lapis), etqSeta: "k:M2 18h28v9h-28z|j:M2 18h28v3h-28z|b:M2 16h4v13h-4zM26 16h4v13h-4z|e:M5 6h14v-4l9 6-9 6v-4h-14z",
+etqCf: "k:M4 4h24v9h-24z|j:M4 4h24v3h-24z|e:M10 23h12l-6-8z|s:M4 23h24v2h-24z|b:M8 26h16v5h-16z", hidVistaCalculo: j("b:M2 3h20v20h-20z|k:M5 7h11v4h-11zM11 11h5v9h-5z", "ah:M17 14h13v16h-13z|e:M19 16h9v4h-9z|v:M19 22h2v2h-2zM22 22h2v2h-2zM26 22h2v2h-2zM19 26h2v2h-2zM22 26h2v2h-2zM26 26h2v2h-2z"),
+tracarAuto: j("k:M2 3h22v7h-22zM8 10h7v14h-7z|b:M2 1h4v11h-4zM20 1h4v11h-4z", S.auto), tracarAmbiente: j("s:M2 3h26v24h-26zM5 6v18h20v-18z", "k:M8 9h12v5h-12zM8 14h5v7h-5z", S.auto), tracarProjeto: j("s:M2 4h28v22h-28zM5 7v16h22v-16zM14 7h3v7h-3z", "k:M7 16h18v4h-18zM8 9h4v7h-4zM20 9h4v7h-4z", S.auto),
+tracarZero: j("led:M3 4h22v8h-22zM9 12h8v14h-8z|b:M1 1h4v14h-4zM23 1h4v13h-4zM6 24h9v4h-9z", S.ciclo), barrilete: "b:M4 2h24v10h-24z|k:M6 4h20v6h-20z|b:M15 12h2v4h-2z|k:M2 16h28v5h-28zM4 21h4v9h-4zM14 21h4v9h-4zM24 21h4v9h-4z|s:M2 24h8v2h-8zM12 24h8v2h-8zM22 24h8v2h-8z",
+hidEquipar: j("b:M2 3h7v12h-7z|a:M9 9h13v5a8 7 0 0 1-8 7h-1v5h-7v-11h3z|k:M9 7h13v4h-13z", S.auto), hidEquiparAuditar: j("b:M2 3h7v12h-7z|a:M9 9h13v5a8 7 0 0 1-8 7h-1v5h-7v-11h3z|k:M9 7h13v4h-13z", S.visto)
+});
+var D = {
+filtroFase: "b:M2 3h20v3l-8 8v8l-4-3v-5l-8-8z|k:M2 3h20v3h-20z",
+caixaSel: "led:M3 3h15v15h-15z|b:M6 6h8v8h-8z|S:M1 1h4v4h-4zM16 1h4v4h-4zM1 16h4v4h-4z|ah:M11 9l12 7-6 1-2 6z",
+unir: "b:M2 6h12v12h-12z|k:M10 2h12v12h-12z|K:M10 6h4v8h-4z",
+desunir: "b:M1 6h9v12h-9z|k:M14 6h9v12h-9z|s:M11 2h2v4h-2zM11 8h2v3h-2zM11 13h2v3h-2zM11 18h2v4h-2z",
+juntasParede: "b:M1 8h14v7h-14z|k:M15 1h7v22h-7z|c:M12 8h3v7h-3z",
+fecharCantos: "b:M2 2h6v14h-6zM8 16h14v6h-14z|k:M2 16h6v6h-6z|e:M20 3l-6 6v-4h-3v9h9v-3h-4l6-6z",
+alternarUniao: "b:M1 2h7v20h-7zM8 9h5v6h-5z|k:M13 9h10v6h-10z|e:M11 3h6v-3l6 4.500-6 4v-3h-6zM23 18h-6v-2l-6 3.500 6 3.500v-2h6z",
+lixeira: "b:M4 8h16l-2 15h-12z|r:M2 4h20v3h-20zM9 1h6v3h-6z|v:M8 10h1v10h-1zM11 10h1v10h-1zM15 10h1v10h-1z",
+elevar: "b:M2 13h11v6h-11z|s:M1 21h22v2h-22z|e:M16 19v-10h-3l5-7 5 7h-3v10z",
+apoiar: "c:M1 17h22v6h-22z|b:M2 4h11v6h-11z|e:M16 2h4v8h3l-5 6-5-6h3z",
+snap: "b:M3 2h6v11a3 3 0 0 0 6 0v-11h6v11a9 9 0 0 1-18 0z|k:M3 2h6v5h-6zM15 2h6v5h-6z",
+olhoFechado: "S:M1 12c3-5 6-8 11-8s8 3 11 8c-3 5-6 8-11 8s-8-3-11-8zM12 7a5 5 0 1 0 .01 0z|v:c 12 12 2.500|eh:M3 3l2-2 16 20-2 2z",
+isolar: "S:M2 2h7v7h-7zM15 2h7v7h-7zM2 15h7v7h-7z|k:M12 12h11v11h-11z",
+paleta: "",
+medirLongo: "b:M2 16h20v6h-20z|v:M5 16h1v3h-1zM9 16h1v3h-1zM13 16h1v3h-1zM17 16h1v3h-1z|le:M4 11l5-6 6 5 5-6|kh:c 4 11 2;c 9 5 2;c 15 10 2;c 20 4 2"
+};
+delete D.paleta;
+var M = {
+hidCadTubo: "a:M1 0h14v8h-14z|v:M3 2h6v1h-6zM3 3h1v3h-1zM8 3h1v3h-1zM11 5h3v2h-3z|k:M0 11h5v3h-5zM11 11h5v3h-5z|b:M6 10h4v5h-4z",
+tubosIfc: "a:M5 0l5 2.500-5 2.500-5-2.500z|b:M0 3.500l4.500 2.250v6l-4.500-2.250z|c:M10 3.500l-4.500 2.250v6l4.500-2.250z|kh:M11 5h4v11h-4z|bh:M10 9h6v3h-6z",
+voltar: "e:M7 1v3h3a5 5 0 0 1 0 10h-6v-2h6a3 3 0 0 0 0-6h-3v3l-6-4z", avancar: "e:M9 1v3h-3a5 5 0 0 0 0 10h6v-2h-6a3 3 0 0 1 0-6h3v3l6-4z",
+setaEsq: "s:M10 2l2 2-4 4 4 4-2 2-6-6z", setaDir: "s:M6 2l-2 2 4 4-4 4 2 2 6-6z",
+buscar: "s:M10 11l1-1 4 4-1 1zM9.500 10l.5-.5 1 1-1 1z|k:c 6.500 6.500 5|j:c 6.500 6.500 3",
+check: "e:M1 8l2-2 3 3 7-7 2 2-9 9z", fechar: "s:M2 4l2-2 4 4 4-4 2 2-4 4 4 4-2 2-4-4-4 4-2-2 4-4z", mais: "s:M7 2h2v5h5v2h-5v5h-2v-5h-5v-2h5z",
+camadas: "c:M1 11l7-3 7 3-7 4z|b:M1 8l7-3 7 3-7 4z|k:M1 5l7-4 7 4-7 4z", editar: "k:M11 1l4 4-8 8-4-4z|s:M2 10l4 4-5 1z",
+alvo: "s:M7 0h2v4h-2zM7 12h2v4h-2zM0 7h4v2h-4zM12 7h4v2h-4z|k:c 8 8 4.500|j:c 8 8 1.500", regua: "b:M1 4h14v8h-14z|v:M3 4h1v4h-1zM5 4h1v2h-1zM7 4h1v4h-1zM9 4h1v2h-1zM11 4h1v4h-1zM13 4h1v2h-1z",
+ajustes: "s:M1 3h14v1h-14zM1 8h14v1h-14zM1 12h14v1h-14z|kh:M3 1h3v5h-3zM10 6h3v5h-3zM5 10h3v5h-3z",
+lista: "e:M1 2h3v3h-3zM1 7h3v3h-3zM1 12h3v3h-3z|s:M6 3h9v1h-9zM6 8h9v1h-9zM6 13h9v1h-9z", estrela: "k:M8 1l2 5h5l-4 3.500 2 5.500-5-3-5 3 2-5.500-4-3.500h5z",
+mao: "b:M4 8v-4h2v-2h2v-1h2v1h2v2h2v7l-3 4h-5l-4-6 1-1z|v:M6 4h.5v4h-.5zM8.500 3h.5v5h-.5zM11 4h.5v4h-.5z",
+ciclo: "e:M8 2a6 6 0 1 1-6 6h2.500a3.500 3.500 0 1 0 3.500-3.500v2.500l-5-3.500 5-3.500z", ia: "g:M7 2l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM13 0l1 2 2 1-2 1-1 2-1-2-2-1 2-1z",
+link: "b:M1 6l3-3h4l2 2-2 1-1-1h-2l-2 2v2l2 2h2v2h-3l-3-3z|k:M15 10l-3 3h-4l-2-2 2-1 1 1h2l2-2v-2l-2-2h-2v-2h3l3 3z", quadrado: "k:M3 3h10v10h-10z",
+sol: "e:M7 0h2v3h-2zM7 13h2v3h-2zM0 7h3v2h-3zM13 7h3v2h-3zM2 3l1-1 2 2-1 1zM11 12l1-1 2 2-1 1zM13 2l1 1-2 2-1-1zM4 11l1 1-2 2-1-1zM8 4a4 4 0 1 0 .01 0z", lua: "k:M6 1a7 7 0 1 0 9 9 6 6 0 0 1-9-9z",
+celular: "b:M4 1h8v14h-8z|k:M5 3h6v9h-6z|v:M7 13h2v1h-2z", pessoa: "b:c 8 4 3|k:M2 15c0-4 2-7 6-7s6 3 6 7z", relogio: "b:c 8 8 7|e:M7 3h2v4h3v2h-5z", caminhar: "b:c 9 2.500 2|k:M6 5h4l1 3 3 1-1 1.500-3-1-1 2 3 2v2.500h-2v-1.500l-3-2-2 3.500h-2.500l2.500-5v-2.500l-1 1v2.500h-2v-3.500z",
+quebracabeca: "k:M1 5h4a2 2 0 1 1 4 0h5v4a2 2 0 1 0 0 3v3h-13z", proibido: "r:M8 1a7 7 0 1 0 .01 0zM8 3a5 5 0 1 1-.01 0zM3 4l1-1 9 9-1 1z", reciclar: "g:M8 2a6 6 0 1 1-6 6h2.500a3.500 3.500 0 1 0 3.500-3.500v2.500l-5-3.500 5-3.500z",
+mensagem: "k:M1 2h14v9h-7l-4 4v-4h-3z|a:M4 5h8v1h-8zM4 8h5v1h-5z", megafone: "k:M1 6h4l8-4v11l-8-3h-4z|b:M3 11h3v4h-3z|s:M14 6h1v4h-1z", foguete: "b:M8 0c3 2 4 5 4 9h-8c0-4 1-7 4-9z|k:M4 7l-3 4v2l3-2zM12 7l3 4v2l-3-2z|e:M6 11h4l-2 5z", microfone: "k:M5 1h6v8h-6z|s:M2 7h2v3h8v-3h2v5h-5v2h3v1h-8v-1h3v-2h-5z", capacete: "k:M2 10a6 6 0 0 1 12 0z|b:M1 10h14v3h-14z",
+desLinha: "le:M3 13l10-10|s:M1 11h4v4h-4zM11 1h4v4h-4z", desRetangulo: "le:M3 4h10v8h-10z|s:M1 2h4v4h-4zM11 10h4v4h-4z", desPoligonoInscrito: "S:M8 1a7 7 0 1 0 .01 0zM8 2a6 6 0 1 1-.01 0z|le:M8 2l5 4-2 6h-6l-2-6z", desPoligonoCircunscrito: "le:M8 1l7 5-3 8h-8l-3-8z|S:M8 4a4 4 0 1 0 .01 0zM8 5a3 3 0 1 1-.01 0z",
+desCirculo: "le:M2 8a6 6 0 0 1 12 0a6 6 0 0 1-12 0z|s:M7 7h2v2h-2zM12 6h4v4h-4z", desArco3p: "le:M3 12c0-9 10-9 10 0|s:M1 11h4v4h-4zM11 11h4v4h-4zM6 3h4v4h-4z", desArcoCentro: "le:M3 4c6 0 9 3 9 9|s:M1 2h4v4h-4zM10 11h4v4h-4zM2 11h3v3h-3z", desArcoTangente: "S:M2 2h2v7h-2z|le:M3 8c0 5 4 5 9 5|s:M1 7h4v4h-4zM11 11h4v4h-4z", desArcoConcordancia: "S:M2 1h2v6h-2zM9 12h6v2h-6z|le:M3 6c0 5 2 7 7 7|s:M1 5h4v3h-4zM8 11h4v4h-4z",
+desElipse: "le:M2 8a6 4 0 0 1 12 0a6 4 0 0 1-12 0z|s:M7 7h2v2h-2zM12 6h4v4h-4z", desElipseParcial: "le:M2 11c0-8 12-8 12 0|s:M1 10h3v4h-3zM12 10h3v4h-3z|S:M4 12h1v1h-1zM7 12h1v1h-1zM10 12h1v1h-1z", desSpline: "le:M3 12c2-12 6 4 10-8|s:M1 11h4v4h-4zM11 1h4v4h-4z", desSelecionarLinhas: "le:M2 12l9-10|ah:M7 6l8 5-4 1-1 3z", desSelecionarParedes: "a:M3 1v12l4-3 2 5 3-1-2-5h5z",
+canto: "b:M1 2h4v9h-4zM5 11h9v4h-9z|k:M1 11h4v4h-4z", aparar: "s:M1 3h6v3h-6z|S:M10 12h3v4h-3z|k:M8 3h5v8h-3v-5h-2z", arredondar: "b:M1 9h14v5h-14z|v:M3 9h1v2h-1zM6 9h1v2h-1zM9 9h1v2h-1zM12 9h1v2h-1z|e:M2 2h2v5h-2zM5 5h2v2h-2zM8 2h5v5h-5zM10 4v1h1v-1z", perfil: "k:M2 2h12v3h-4v6h4v3h-12v-3h4v-6h-4z",
+varinha: "s:M9 6l2 2-8 8-2-2z|g:M11 0l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM4 1l.5 2 2 .5-2 .5-.5 2-.5-2-2-.5 2-.5z", clique: "a:M4 3l10 6-4 1-2 5z|e:M3 0h1v2h-1zM0 3h2v1h-2zM0 0l1 0 1 1-1 1z", seta: "k:M1 6h7v-4l7 6-7 6v-4h-7z", madeira: "b:M2 4h9v9h-9z|k:M2 4l3-2h9l-3 2z|c:M11 4l3-2v9l-3 2z|v:c 6.500 8.500 2.500", recorte: "s:M3 0h2v11h11v2h-13zM0 3h11v13h-2v-11h-9z|k:M6 6h3v4h-3z",
+grafico: "s:M1 1h1v13h13v1h-14z|b:M4 8h3v6h-3z|k:M8 5h3v9h-3z|b:M12 2h3v12h-3z", graficos: "s:M1 1h1v13h13v1h-14z|le:M3 11l4-4 3 3 5-7", relatorio: "a:M3 1h7l3 3v11h-10z|k:M5 9h2v4h-2zM8 7h2v6h-2z|v:M5 4h4v1h-4z", medicao: "b:M1 2h14v12h-14z|e:M3 8l2-1 2 2 4-5 1 1-5 7z",
+temaInterface: "s:M8 1a7 7 0 1 0 .01 0zM8 3v10a5 5 0 0 1 0-10z", temaTela: "c:M1 2h14v12h-14z|v:M2 3h6v10h-6z|a:M8 3h6v10h-6z|a:M4 5h4v1h-4zM4 5h1v6h-1zM4 10h4v1h-4z|e:M8 5h4v1h-4zM11 5h1v6h-1zM8 10h4v1h-4z",
+pdf: "a:M3 1h7l3 3v11h-10z|c:M10 1l3 3h-3z|r:M1 8h14v5h-14z|a:M3 9h1v3h-1zM4 9h1v2h-1zM7 9h1v3h-1zM8 9h1v1h-1zM11 9h1v3h-1zM12 9h1v1h-1z",
+nota: "a:M1 2h14v9h-6l-4 4v-4h-4z|e:M3 4h10v1h-10z|v:M3 6h10v1h-10zM3 8h5v1h-5z",
+snap: "b:M2 1h4v7a2 2 0 0 0 4 0v-7h4v7a6 6 0 0 1-12 0z|k:M2 1h4v3h-4zM10 1h4v3h-4z",
+imprimir: "a:M4 1h8v4h-8z|b:M1 5h14v6h-14z|k:M4 9h8v6h-8z|a:M5 11h6v1h-6zM5 13h4v1h-4z", olho: "b:M0 8c2-3 5-5 8-5s6 2 8 5c-2 3-5 5-8 5s-6-2-8-5z|k:c 8 8 3|E:c 8 8 1.500", expandir: "e:M1 1h5v2h-2l3 3-1 1-3-3v2h-2zM15 15h-5v-2h2l-3-3 1-1 3 3v-2h2z",
+planta: "s:M1 2h14v12h-14zM3 4v8h3v-3h2v3h5v-4h-3v-2h3v-2h-5v2h-1v-2z|k:M3 4h3v8h-3z", grade: "e:M2 1h1v14h-1zM5 1h1v14h-1zM8 1h1v14h-1zM11 1h1v14h-1zM1 5h14v1h-14zM1 8h14v1h-14zM1 11h14v1h-14z|b:M2 1h12v1h-12zM2 14h12v1h-12z",
+casa: "b:M3 7h10v8h-10z|k:M8 1l7 6v2h-1l-6-5-6 5h-1v-2z|v:M6 10h4v5h-4z", angulo: "s:M1 13h14v2h-14zM1 13l9-12 2 1-9 12z|k:M6 8a8 8 0 0 1 3 5h-6z", tabela: "a:M1 2h14v12h-14z|k:M1 2h14v3h-14z|v:M1 8h14v1h-14zM1 11h14v1h-14zM5 5h1v9h-1zM10 5h1v9h-1z",
+corte: "led:M1 8h14|b:c 8 8 4|k:M0 3h5l-2.500 4zM11 3h5l-2.500 4z|s:M7 6h2v4h-2z",
+};
+M.desfazer = M.voltar; M.refazer = M.avancar;
+var NOME = {
+familia: "familias", criterios: "parametros", auditar: "checklist", balanca: "pesoPecas", ima: "snap", calendario: "tarefas4d", insumo: "insumosModelo", revit: "peleClassica", tema: "temaInterface", pessoas: "reuniao", chave: "notaChave", nuvem: "folhaNuvem", sino: "alarme", lampada: "luminaria",
+assinar: "carimbo", etiqueta: "identificar", modelosProntos: "prontas", vistasLadoALado: "ladoALado", modular: "conferirModulacao", filtro: "filtroFase", familiaNova: "editorFamilia", clip: "clipLig", bancada: "marmBanho", via: "corredor", restaurar: "ciclo", relatorios: "relatorio", custoobra: "dinheiro", escopo: "checklist", quadroEletrico: "quadro",
+orcamento: "calculadora", laudo: "relatorio", dados: "tabela", cenarios: "opcoesProjeto", periodo: "tarefas4d", fluxo: "grafico", prevreal: "grafico", proposta: "marmOrcamento", execucao: "cronograma", sintetico: "tabela", bdi: "calculadora", reimportar: "ciclo"
+};
+D.sobrepor = "b:M2 2h13v13h-13z|k:M8 8h14v14h-14z|K:M8 8h7v7h-7z";
+g({
+sobrepor: "b:M2 2h18v18h-18z|k:M10 10h20v20h-20z|K:M10 10h10v10h-10z",
+orcFabrica: "b:M2 14l8-6v6l8-6v6l8-6v22h-24z|c:M26 2h4v28h-4z|kh:c 12 22 7|a:c 12 22 3", tubosIfc: j("a:M12 1l10 5-10 5-10-5z|b:M2 7l9 4.500v11l-9-4.500z|c:M22 7l-9 4.500v11l9-4.500z", "kh:M22 12h7v18h-7z|bh:M20 18h11v5h-11z"), qib: j("b:M2 3h22v18h-22z|k:M6 7h6v10h-6z|v:M14 7h7v2h-7zM14 11h7v2h-7zM14 15h7v2h-7z", S.entra), planoRigging: j(folha(2, 4, 26, 18), "e:M8 7h2v6h-2zM5 13h8v3h-8z"), listaCompra: "b:M2 4h5l2 5h21l-3 12h-17z|k:M9 9h21l-3 12h-15z|s:c 13 27 3;c 24 27 3",
+folhasAcab: j(FOLHA, "e:M6 9h5v4h-5zM12 14h5v4h-5z|c:M12 9h5v4h-5zM6 14h5v4h-5z"), conectarAltura: "k:M2 20h10v8h-10zM20 4h10v8h-10z|b:M12 18h8v12h-8zM12 2h8v12h-8z|e:M15 14h2v4h-2z",
+conectarUniao: "k:M2 12h10v9h-10zM20 12h10v9h-10z|b:M11 9h10v15h-10z|s:M15 2h2v5h-2zM15 26h2v5h-2z", selDn: j("k:c 12 12 10|v:c 12 12 6", "ah:M16 14l14 9-6 2-3 6z"), selTrecho: j("k:M2 4h20v8h-20z|b:M2 2h4v12h-4zM18 2h4v12h-4z", "ah:M12 14l16 9-7 2-3 6z"), selSistema: j("k:M9 2h6v24h-6zM15 6h9v6h-9zM2 15h7v6h-7z", "ah:M16 14l14 9-6 2-3 6z"), selCategoria: j("b:M2 2h9v9h-9zM13 2h9v9h-9zM2 13h9v9h-9z|k:M2 2h9v9h-9z", "ah:M14 13l16 10-7 2-3 6z"),
+isolarSistema: "S:M2 4h10v5h-10zM2 23h10v5h-10zM24 2h5v11h-5z|k:M2 13h12v6h-12zM14 9h6v20h-6z", trocarSistema: j("k:M2 4h20v7h-20z|b:M2 14h12v7h-12z", S.ciclo), alinharCota: "s:M2 15h28v2h-28z|k:M3 11h10v10h-10z|b:M19 2h9v8h-9z|k:M19 11h9v10h-9z|S:M19 24h9v2h-9z",
+mostrarDesconexao: j("k:M2 6h9v9h-9zM17 6h9v9h-9z|b:M9 4h3v13h-3zM16 4h3v13h-3z", S.olho)
+});
+var CMD = {};
+function usa(t) { var a = t.split(/\s+/), i, p; for (i = 0; i < a.length; i++) if (a[i]) { p = a[i].split(":"); CMD[p[0]] = p[1]; } }
+usa("novo-projeto:obra abrir-opbim:abrir abrir-ifc:importar arquivo-obra:pasta exemplo:exemplo importar-outros:importarOutros gerar-volumetria:gerarDeDesenho p3d:gerarDeDesenho salvar-opbim:baixar salvar-modelo:salvar exportar-ifc:exportarIfc exportar-ifc4:exportarIfc4 exportar-revit:exportarParametrico enviar-sketchup:enviarEsboco");
+usa("fx-modificar:modificar fx-propriedades:propriedades fx-filtro-selecao:filtroSel fx-caixa-selecao:caixaSel fx-copiar-area:copiar fx-colar:colar fx-colar-alinhado:colarAlinhado unir-geometria:unir desunir-geometria:desunir juntas-parede:juntasParede fechar-cantos:fecharCantos alternar-uniao:alternarUniao converter-ifc:converterIfc alinhar:alinhar deslocamento:deslocar espelhar:espelhar mover-preciso:mover copiar:copiarPeca girar:girar aparar-canto:apararCanto aparar-varios:apararVarios dividir-elemento:dividir matriz:matriz escala:escala fixar:fixar desafixar:desafixar fx-excluir:lixeira elevar:elevar apoiar:apoiar snaps-editor:snap fx-ocultar:olhoFechado fx-isolar:isolar fx-restaurar-temp:temporario fx-sobrepor:sobrepor criar-similar:similar criar-grupo:criarGrupo editar-grupo:editarGrupo desagrupar:desagrupar colar-niveis:colarNiveis desfazer:desfazer refazer:refazer");
+usa("piso:laje esc-auto:escadaAuto esc-folhas:escadaFolha esq-auto:esqAuto esq-auditar:esqAuditar esq-criterios:esqCriterios editar-tipo:editarTipo combinar:igualarTipo identificador-ambiente:identificadorAmbiente esquema-cores:paleta gerar-ambientes:gerarAmbientes componente:componente acervo:acervo modelar-ia:comando demolir:demolir");
+usa("cobertura:telhado telhado-modelo:estrutura telhado-unir:telhadoUnir mad-cob:madeiraCob mad-cob-calc:calculadora mad-cob-ver:resultados cob-estrutura:tesoura cob-estr-aco:metViga cob-estr-madeira:madEng cob-estr-verificar:checklist cob-quant:cobQuant cob-calha-calc:calhaCalc cob-pluvial:pluvial cob-descida:descida editar-contorno:contorno ajustar-paredes:ajustarParedes ajustar-tudo-paredes:ajustarTudo");
+usa("paginar-alvenaria:paredecebola alvenaria-assentada:alvAssentada alv-ver:olho alv-pecas:alvPecas alv-vergas:alvVergas alv-cinta:alvCinta alv-estrutural:alvEstrutural alv-arrimo:alvArrimo alv-caderno:alvCaderno blocok:blocok blocok-exec:blocokExec blocok-pecas:blocokPecas blocok-docs:livro wf-quadro:wfQuadro wf-aplicar:check wf-memorial:livro wf-pranchas:wfPranchas wf-pranchas-dxf:exportarDxf sf-parede:sfParede");
+usa("fundacao:fundacao conc-sugerir:concSugerir conc-auditar:concAuditar conc-quant:concQuant conc-ifc:exportarIfc conc-calcular:concCalcular conc-memorial:livro conc-criterios:concCriterios conc-opc:parametros ver-armadura:armadura conc-ocultar:concOcultar conc-sim-def:simDef conc-sim-diag:simDiag conc-sim-util:simUtil conc-sim-laje:simLaje conc-sim-limpar:lixeira conc-vista:portico conc-pranchas:pranchasExecutivas");
+usa("fund-sapata:fundacao fund-bloco:fundBloco fund-corrida:fundCorrida fund-baldrame:fundBaldrame fund-tubulao:fundTubulao fund-radier:fundRadier fund-recalque:fundRecalque fund-estaca:fundEstaca nativ-armaduras:nativArmaduras conc-puncao:concPuncao conc-escada:concEscada conc-reservatorio:concReservatorio conc-gamaz:concGamaz conc-consolo:concConsolo conc-protendido:concProtendido conc-ferros:concFerros");
+usa("met-pilar:metPilar met-viga:metViga met-diagonal:metDiagonal gm-met-pecas:chapaCliques met-chapa-cliques:chapaCliques met-mecanica:engrenagem gm-met-eixos:eixoGrade met-grade-eixos:eixoGrade met-cotas-eixos:eixoCota met-niveis-3d:niveis gm-met-ligacao:ligacao met-lig-inteligente:ligAuto met-lig-lote:ligLote met-lig-config:ligConfig met-lig-tipos:ligTipos met-lig-biblio:catalogo met-lig-memorial:livro met-conferir:ligConferir met-apagar-lig:ligApagar met-lig-catalogo:catalogo met-clip:clipLig");
+usa("met-galpao-portico:galpao gm-met-prontas:prontas met-pronta-escada:escada met-pronta-mezanino:mezanino met-pronta-rolamento:rolamento met-pronta-rack:rack met-pronta-skid:skid met-pronta-editar:editarModulo met-tq-novo:tanqueV met-tq-modelos:catalogo met-tq-calcular:livro met-andaime:andaime met-andaime-contorno:andaimeContorno met-andaime-pranchas:andaimePranchas ctx-andaime-pranchas:andaimePranchas met-andaime-ifc:ifcImportar met-andaime-multi:andaimeMulti");
+usa("gm-met-acessos:acessos met-ac-galeria:catalogo met-ac-escada:escada met-ac-escada-linha:linhaRef met-ac-marinheiro:escadaMarinheiro met-ac-helicoidal:escadaHelicoidal met-ac-rampa:rampa met-ac-plataforma:plataformaMet met-ac-anelar:plataformaAnelar met-ac-passarela:passarela met-ac-guarda:guardaCorpo met-ac-corrimao:corrimao met-ac-piso:pisoGrade met-ac-verificar:checklist");
+usa("met-calc-calcular:calcular met-calc-resultados:resultados met-dados-obra:dadosObra met-calc-normas:fontes gm-met-outros:calculadora met-lig-avulsa:parafuso met-misto:misto met-torre:torre met-incendio:incendio gm-met-pranchas:prancha met-calc-pranchas:prancha met-vista-portico:pranchaPortico met-calc-memorial:livro gm-met-pacote:pacote met-pacote:pacote met-dstv:dstv met-dxf:dxf met-dobrada:dobrada met-pintura:pintura met-listas:excel met-relacao:planilha met-lista-montagem:checklist gm-met-producao:qr met-etiquetas:identificar met-orcamento:dinheiro gm-met-montagem:planoMontagem met-orcfab:orcFabrica");
+usa("peso-pecas:pesoPecas peso-coletar:pesoColetar peso-tipo:pesoTipo peso-relatorio:pesoRelatorio icar-pontos:icarPontos icar-simular:icarSimular icar-plano:planoRigging");
+usa("marc-editar:editarModulo marc-planilha:excel marc-cortecloud:cortecloud marc-csv:csv marc-dxf:dxf marc-etiquetas:identificar marc-ferragens:ferragens marc-serradas:serradas mad-eng-abrir:madEng mad-eng-exemplo:madExemplo mad-eng-calcular:madCalcular mad-calc-abrir:estrutura mad-calc-exemplo:madExemplo mad-calc-calcular:madCalcular mad-calc-resultados:resultados mad-calc-memorial:madMemorial mad-calc-pranchas:madPrancha mad-calc-manual:livro mad-calc-cype:exportarModelo mad-calc-compra:listaCompra");
+usa("componentes:componentesHid tubo:tubo conexao:conexao aparelho:aparelho linha-ref:linhaRef hid-perfil:hidPerfil ifc-instalacoes-hid:tubosIfc cota:cota gm-cota-rede:cotaRede cota-todas:cotaTodas cota-planilha:cotaPlanilha cota-limpar:cotaLimpar exa-auto:exaustorAuto vent-renovacao:ventRenovacao vent-exaustao:exaustor vent-coifa:ventCoifa vent-dutos:ventDutos vent-piso:ventPiso hid-detalhe:detalheAlvo verificar-sistemas:verificarSistemas tabela-mep:tabela");
+usa("eletroduto:eletroduto ele-perfil:elePerfil ele-m-caixa:caixaPassagem luminaria-mep:luminaria ele-m-aparelhos:aparelhosEle ele-projeto:eleProjeto ele-auto:pontos ele-ilum:eleIlum ele-aparelho-ponto:aparelhoPonto qib-importar:qib ifc-instalacoes:tubosIfc ele-circ:circuitos ele-circ-auditar:circAuditar ele-auditar:eleAuditar ele-criterios:eleCriterios ele-circ-criterios:circCriterios ele-alim:alimentador ele-quadro-alim:quadroAlim ele-curto:curto ele-capacitor:capacitor ele-subestacao:subestacao ele-aterramento:aterramento ele-spda:spda ele-spda-risco:spdaRisco ele-fv:fotovoltaica ele-cab:cabeamento ele-fiacao:fiacao ele-circ-memorial:livro");
+usa("pintar-face:pintura dividir-face:dividirFace remover-pintura:pinturaRemover presets-acabamento:presets aplicar-ambiente:ambiente paginar-parede:paginarParede pranchas-paginacao:folhasAcab mob-auto:mobAuto mob-opcoes:mobOpcoes mob-auditar:mobAuditar marm-ambiente:marmAmbiente marm-banho:marmBanho marm-cozinha:marmCozinha marm-executivo:marmExecutivo marm-precos:marmPrecos marm-orcamento:marmOrcamento extrusao:extrusao empurrar:empurrar");
+usa("p11-rotular:rotularCurvas p11-entorno-ver:entornoVer p11-entorno-remover:entornoRemover p11-norte:norte p11-cerca:cerca p11-cerca-divisa:cercaDivisa p11-cercas:cercasLista inf-sup-abrir:superficies inf-sup-calor:compararSup inf-sup-xml:supXml inf-mapa-abrir:terrenoMapa inf-via-secao:secaoVia inf-via-corredor:corredor inf-via-intersecao:intersecao inf-via-eixo-ver:eixoViaVer inf-via-familias:familiasVia p11-eixo:eixoVia inf-greide:greide inf-curvas:curvasVia inf-notas:notasServico inf-prancha:pranchaVia");
+usa("inf-agua-abrir:chuva inf-quim-abrir:quimica inf-dren-abrir:drenagem inf-rede-abrir:redeAgua inf-esgoto-abrir:redeEsgoto inf-tanque-abrir:tanque inf-lote-abrir:loteamento inf-bueiro-abrir:bueiro inf-ilum-abrir:poste inf-sinal-abrir:placaVia inf-cont-abrir:contencao cont-muro:contMuro cont-cortina:contCortina cont-tirante:contTirante cont-grampeado:contGrampeado cont-rebaixo:contRebaixo terra-equip:terraEquip terra-aterro:terraAterro barragem-terra:barragem ferrovia-via:ferrovia tunel-ferradura:tunel inf-ponte-abrir:ponte inf-pav-abrir:pavimentacao inf-entorno-abrir:entorno3d");
+usa("fx-medir-longo:medirLongo limpar-medidas:limparMedidas p7-cota-alinhada:cotaAlinhada cotar-vista:cotarVista p7-cota-linear:cotaLinear p7-cota-angular:angulo p7-cota-arco:cotaArco p7-nivel-cota:niveis p7-cota-inclinacao:cotaInclinacao cota-coordenada:cotaCoordenada cota-furacao:cotaFuracao cotas-padrao:cotasPadrao padrao-cotas-projeto:padraoCotas p7-texto:texto p7-simbolo:simbolo p7-nota-chave:notaChave identificar-categoria:identificar identificar-todos:identificarTodos cotas-automaticas:cotasAuto cotas-auto:cotasAuto");
+usa("detalhe-area:chamadaDetalhe p7-linha-detalhe:linhaDetalhe p7-regiao:regiao p7-mascara:mascara p7-componente:detalheComponente p7-estilos-linha:estilosLinha p7-padroes-linha:padroesLinha folha-linha:desLinha folha-retangulo:folhaRetangulo folha-circulo:folhaCirculo folha-formas:folhaFormas folha-polilinha:folhaPolilinha folha-arco:desArco3p folha-elipse:folhaElipse folha-poligono:folhaPoligono folha-seta:folhaSeta folha-hachura:folhaHachura folha-cotar:folhaCotar folha-cota-linear:cotaLinear folha-cota-alinhada:cotaAlinhada folha-cota-cadeia:cotaContinua folha-chamada:folhaChamada folha-tabelas:folhaTabelas folha-tab-tubos:tubo folha-tab-conexoes:conexao folha-tab-acessorios:acessorioTubo folha-editar:folhaEditar folha-ed-girar:folhaGirar folha-ed-espelhar:espelhar folha-ed-repetir:matriz folha-ed-alinhar:alinhar folha-ed-distribuir:cotaDesloc folha-ed-agrupar:criarGrupo folha-ed-desagrupar:desagrupar folha-ed-soltar:destravado folha-ed-frente:sobrepor folha-ed-tras:vistaDuplicar folha-bib:folhaBiblioteca folha-biblioteca:folhaBiblioteca folha-legenda:legendaMat folha-saida:folhaSaida folha-renumerar:folhaRenumerar folha-png:imagem folha-imagem:imagem folha-norte:folhaNorte folha-escala:folhaEscala folha-nuvem:folhaNuvem p7-nuvem:folhaNuvem p7-revisoes:revisoes anotacao:nota foto:camera pranchas:pranchasProjeto");
+usa("visual-pronto:visualPronto modelos-vista:modelosVista vg-vista:visibilidade fx-filtros:categorias fx-linhas-finas:linhasFinas fx-linhas-ocultas-exibir:linhasOcultas fx-linhas-ocultas-remover:linhasOcultasTirar estilos-objeto:estilosObjeto cena:apresentar unreal:unreal render-fisico:renderFisico render-ia:renderIa acabamento-ia:acabamentoIa galeria-ia:galeriaRenders apresentar-reforma:construirDemolir planta-2d:planta planta-nova:plantaNova planta-forro:plantaForro planta-estrutural:plantaEstrutural corte-2d:corte chamada-detalhe:chamadaDetalhe chamada-circular:chamadaCircular elevacao-vista:elevacoes elevacao-interior:ambiente vista-desenho:vistaDesenho duplicar-vista:vistaDuplicar salvar-vista-3d:vista3dSalvar");
+usa("explodir:explodir explodir-geral:explodir explodir-paineis:prontas explodir-niveis:pavimentos explodir-coberturas:telhado explodir-montar:explodirMontar cotas-vivas:cotasVivas home:casa fx-recuperar-vista:recuperarVista imersivo:vr vistas:pontosVista atalhos:teclado travar-vista:cadeado visibilidade:olho sistemas:sistemas conjuntos:conjuntos cores-categoria:coresCategoria cores-categoria-paleta:paleta foco-categorias:focoCategorias cotas-ocultar:cotaOculta ambientes-3d:ambientes3d estilo:estiloVisual ceu:ceu ortogonal:ortogonal contorno-linhas:contornoLinhas caixa-corte:caixaCorte");
+usa("duplicar-folha:folhaDuplicar excluir-folha:folhaExcluir fx-titulo-folha:tituloVista fx-carimbo:carimbo revisoes-folha:revisoesFolha lista-folhas:listaFolhas lista-vistas:listaVistas tabela-demolicao:tabelaDemolicao tabela-cobertura:tabelaCobertura tabela-construcao:tabelaConstrucao tabela-esquadrias:tabelaEsquadrias prancha-viva:pranchaViva pranchaviva:pranchaViva exportar-dxf:exportarDxf exportar-cad:exportarCad exportar-dwg:exportarDwg pdf-lote:pacote plotar:imprimir pdf-folha:pdf fx-alternar-janelas:janelas fx-fechar-inativas:fecharInativas fx-guia-vistas:guiaVistas lado-a-lado:ladoALado nova-vista:novaVista max-3d:expandir janela-3d:janelaNova navegador-org:navegadorOrg fx-interface:interfaceUi tamanho-ui:expandir pele-revit:peleClassica paineis:organizarPaineis fx-tema-desenho:temaTela");
+usa("planta:plantaCorte corte:corte3d quatro-d:cronograma tarefas4d:tarefas4d curva-s:curvaS seis-d:carbono proj-legal:projLegal inc-dados:incDados inc-lancar:extintor inc-alarme:alarme inc-folhas:incFolhas inc-auditar:incAuditar acs-banheiro:acsBanheiro acs-folhas:acsFolhas acs-auditar:acsAuditar qto:calculadora insumos-modelo:insumosModelo peso-total:pesoTotal orc-modelo:orcModelo eap:eap rastrear:rastrear req-bim:reqBim equipamentos:equipamentos levantamento-material:levantamento p7-legenda:legendaMat");
+usa("familias-param:familiasParam editor-familia:editorFamilia familia-ia:familiaIa familias:familias materiais-proj:materiaisProj modelos:modelosAbertos remover-modelos:removerModelos compartilhar:compartilhar reuniao:reuniao filtro-fase:filtroFase opcoes-projeto:opcoesProjeto selecionar-id:selecionarId vista-inicial:vistaInicial gerenc-estilos-linha:estilosLinha gerenc-padroes-linha:padroesLinha met-calc-livre:estruturaDesenhada met-catalogo-br:estoque met-catalogo:catalogo met-fontes:fontes");
+usa("ctx-tipo:ctxTipo ctx-dn:ctxDn ctx-inclinacao:ctxInclinacao ctx-isolamento:ctxIsolamento ctx-ajustar-caixa:ctxCaixaTubo ctx-conectar:conectar ctx-conectar-altura:conectarAltura ctx-ed-dividir:dividir ctx-ed-unir:ctxUnirTubos ctx-ed-estender:ctxEstender ctx-ed-desvio:ctxDesvio ctx-ed-alinhar:alinharCota ctx-ed-unirconexao:conectarUniao ctx-ed-inspecao:ctxInspecao ctx-desconexoes:mostrarDesconexao ctx-inspetor:rastrear ctx-cotar-tubo:cota ctx-girar90:girar ctx-sel-tipo:ctxSelTipo ctx-sel-trecho:selTrecho ctx-sel-sistema:selSistema ctx-sel-dn:selDn ctx-isolar-sistema:isolarSistema ctx-trocar-sistema:trocarSistema ctx-nome-prumada:ctxPrumada ctx-hid-pavimentos:ctxPavimentos ctx-hid-atribuir-pav:niveis ctx-sel-cat:selCategoria");
+usa("fund-sapata:sapata hid-parede:hidParede hid-cad-tubo:hidCadTubo hid-desvio45:ctxDesvio hid-ligar-selecao:hidLigar hid-apagar-caminho:hidApagarCaminho hid-religar:hidReligar loucas-presas:loucasPresas hid-apagar-tracado:hidApagarTracado gm-etq-rede:etqTubos hid-etq-todos:etqTodos hid-etq-faltam:etqFaltam hid-etq-arrumar:etqArrumar hid-etq-seta:etqSeta hid-etq-cf:etqCf hid-vista-calculo:hidVistaCalculo tracar-auto:tracarAuto tracar-ambiente:tracarAmbiente tracar-projeto:tracarProjeto tracar-zero:tracarZero montar-barrilete:barrilete hid-equipar:hidEquipar hid-equipar-opcoes:parametros hid-equipar-auditar:hidEquiparAuditar");
+g({
+zoomJanela: "led:M2 2h22v18h-22z|b:c 19 19 9|v:c 19 19 6|s:M24 26l2-2 5 5-2 2z",
+zoomAnterior: "b:c 14 14 12|v:c 14 14 9|s:M21 23l2-2 8 8-2 2z|e:M7 14l7-6v4h7v4h-7v4z"
+});
+g({ aberturaParede: "b:M2 4h28v24h-28z|v:M9 11h14v17h-14z|t:M2 12h7M23 12h7M2 20h7M23 20h7|led:M9 11h14v17h-14z" });
+g({ vistaOcultos: "b:M2 16c4-7 8-9 14-9s10 2 14 9c-4 7-8 9-14 9S6 23 2 16z|j:c 16 16 6|e:c 16 16 2.500", vistaRecortar: "b:M7 1h4v20h20v4H7zM1 7h20v24h-4V11H1z|j:M13 13h10v10h-10z",
+vistaRegiao: "c:M7 7h18v18h-18z|led:M4 4h24v24h-24z|j:M2 2h6v6h-6zM24 2h6v6h-6zM2 24h6v6h-6zM24 24h6v6h-6z" });
+usa("zoom-janela:zoomJanela zoom-anterior:zoomAnterior abertura-parede:aberturaParede vista-ocultos:vistaOcultos vista-recortar:vistaRecortar vista-regiao:vistaRegiao unidades-projeto:unidadesProj vaga-estacionamento:vagaEstac");
+g({ unidadesProj: "b:M2 6h28v12H2z|t:M6 6v6M10 6v4M14 6v6M18 6v4M22 6v6M26 6v4|j:M2 22h12v8H2z|c:M18 22h12v8H18z" });
+g({ vagaEstac: "b:M3 3h4v26H3z|b:M25 3h4v26h-4z|b:M7 3h18v4H7z|j:M11 11h6a5 5 0 0 1 0 10h-2v7h-4zM15 14.5v3h2a1.5 1.5 0 0 0 0-3z" });
+function por(t, o) { for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) t[k] = o[k]; }
+por(G, {
+modificar: "a:M1 1l11 30 6-13z|k:M1 1l30 11-13 6z",
+alinhar: "e:M1 3h30v3h-30z|b:M3 8h7v21h-7z|k:M13 8h7v12h-7z|b:M23 8h7v17h-7z",
+deslocar: "b:M2 2h6v22h22v6h-28z|k:M16 2h5v9h9v5h-14z|e:M9 6h2v-3l4 4-4 4v-3h-2zM22 23h2v-2h3l-4-4-4 4h3z",
+copiarPeca: "b:M2 2h16v12h-16z|v:M5 6h4v4h-4zM11 6h4v4h-4z|k:M12 17h18v13h-18z|K:M16 21h4v5h-4zM22 21h4v5h-4z|g:M23 3h3v4h4v3h-4v4h-3v-4h-4v-3h4z",
+espelhar: "led:M16 1v30|b:M2 3h6v18h6v8h-12z|k:M30 3h-6v18h-6v8h12z|a:M8 10l4-5v3h8v-3l4 5-4 5v-3h-8v3z",
+girar: "b:M4 24h26v6h-26z|k:M2 21l14-18 5 4-14 18z|v:c 7 27 1.500|le:M27 21a20 20 0 0 0-3-7|e:M19 14l3-7 6 5z",
+mover: "b:M10 10h12v5h-12z|k:M10 15h12v7h-12z|e:M16 1l6 7h-12zM16 31l6-7h-12zM1 16l7-6v12zM31 16l-7-6v12z",
+apararCanto: "b:M1 3h29l-9 9h-20z|k:M30 3v27h-9v-18z",
+apararVarios: "k:M1 2h30v6h-30z|b:M3 19h6v11h-6zM13 19h6v11h-6zM23 19h6v11h-6z|e:M6 9l4 5h-2v4h-4v-4h-2zM16 9l4 5h-2v4h-4v-4h-2zM26 9l4 5h-2v4h-4v-4h-2z",
+dividir: "b:M1 10h14l-5 12h-9z|k:M20 10h11v12h-16z|e:M20 2h3l-11 28h-3z",
+matriz: "k:M2 10h7v20h-7z|b:M13 10h7v20h-7zM24 10h7v20h-7z|e:M4 3h20v-2l6 4-6 4v-2h-20z",
+escala: "led:M3 3h26v26h-26z|b:M2 16h14v14h-14z|k:M16 8v-6h14v14h-6v-4l-6 6-4-4 6-6z",
+fixar: "b:M2 4h18v16h-18z|s:M15 17v-3a6 6 0 0 1 12 0v3h-3v-3a3 3 0 0 0-6 0v3z|k:M12 17h18v13h-18z|v:M19 21h4v5h-4z",
+desafixar: "b:M2 12h16v16h-16z|s:M16 17v-9a6 6 0 0 1 12 0v2h-3v-2a3 3 0 0 0-6 0v9z|k:M12 17h18v13h-18z|v:M19 21h4v5h-4z",
+similar: "b:M6 2h9l5 8-5 8h-9l-5-8z|led:M17 14h9l5 8-5 8h-9l-5-8z|g:M20 17h3v4h4v3h-4v4h-3v-4h-4v-3h4z",
+criarGrupo: "c:M1 15h4v11h22v-11h4v15h-30z|k:M7 12h9v12h-9z|b:M18 16h7v8h-7z|g:M22 1h3v4h4v3h-4v4h-3v-4h-4v-3h4z",
+editarGrupo: "c:M1 15h4v11h22v-11h4v15h-30z|k:M7 12h9v12h-9z|b:M18 18h7v6h-7z|yh:M27 1l4 4-9 9-5 2 1-6z|s:M17 16l1-4 3 3z",
+desagrupar: "c:M1 19h4v7h22v-7h4v11h-30z|k:M3 2h10v11h-10z|b:M19 2h10v11h-10z|e:M8 14l5 6h-3v4h-4v-4h-3zM24 14l5 6h-3v4h-4v-4h-3z",
+porta: "c:M1 24h9v7h-9zM26 24h5v7h-5z|k:M7 3h4v22h-4z|le:M11 4a19 19 0 0 1 17 20|led:M10 27h16",
+janela: "b:M3 4h26v20h-26z|v:M18 6h9v15h-9z|j:M5 6h12v15h-12z|k:M5 6h3v15h-3zM15 6h3v15h-3zM8 6h7v2h-7zM8 19h7v2h-7z|c:M1 26h30v4h-30z",
+pilar: "b:M9 5h14v22h-14z|k:M9 5h8v22h-8z|j:M6 1h20v5h-20z|c:M4 26h24v5h-24z|S:M19 9h2v15h-2z",
+escada: "k:M1 27h6v-5h6v-5h6v-5h6v-5h6v10h-4l-14 13h-12z|s:M2 20v-7l20-11h4v3h-3l-18 10v5z",
+rampa: "k:M1 24l22-16h8v7h-6l-17 14h-7z|s:M4 14l18-13h8v3h-7l-18 13z|S:M6 14h2v7h-2zM14 8h2v7h-2zM22 3h2v6h-2z",
+guardaCorpo: "c:M1 26h30v5h-30z|j:M6 11h9v11h-9zM18 11h9v11h-9z|k:M1 4h30v4h-30z|s:M2 7h3v19h-3zM15 7h3v19h-3zM28 7h3v19h-3z",
+eixo: "led:M12 7h19M7 12v19|S:M20 15h11v2h-11zM15 20h2v11h-2z|k:c 7 7 6|b:M12 12h10v10h-10z|s:M6 4h2v6h-2z",
+eixoGrade: "led:M9 1v30M23 1v30M1 10h30M1 24h30|b:M5 6h8v8h-8zM19 6h8v8h-8zM5 20h8v8h-8z|k:M19 20h8v8h-8z",
+niveis: "c:M1 2h21v4h-21zM1 26h21v4h-21z|k:M1 14h21v4h-21z|S:M3 6h2v8h-2zM18 6h2v8h-2zM3 18h2v8h-2zM18 18h2v8h-2z|b:M9 8h5v6h-5zM9 20h5v6h-5z|e:M31 10v12l-7-6z",
+planoTrabalho: "k:M16 14l15 8-15 8-15-8z|tE:M8.500 18l15 8M23.500 18l-15 8|c:M16 23v-13l7-3.500v13z|b:M16 23v-13l-7-3.500v13z|a:M9 6.500l7-3.500 7 3.500-7 3.500z",
+texto: "led:M3 3h26v26h-26z|a:M7 7h18v6h-6v13h-6v-13h-6z|e:M1 1h5v5h-5zM26 26h5v5h-5z",
+medir: "k:M1 20L20 1l11 11-19 19z|s:M5 18l2-2 4 4-2 2zM9 14l2-2 3 3-2 2zM13 10l2-2 4 4-2 2zM17 6l2-2 3 3-2 2z|e:M2 2h9v2h-7v7h-2zM30 30h-9v-2h7v-7h2z",
+cota: "b:M4 18h24v12h-24z|v:M8 22h4v4h-4zM20 22h4v4h-4z|s:M4 2h2v14h-2zM26 2h2v14h-2z|e:M1 8h30v2h-30z|e:M2 12l6-7 2 1-6 7zM24 12l6-7 2 1-6 7z",
+cotaLinear: "b:M2 21h28v9h-28z|s:M4 3h2v16h-2zM26 3h2v16h-2z|e:M1 10h30v3h-30z|e:M1 15l7-8 2 2-7 8zM23 15l7-8 2 2-7 8z",
+propriedades: "k:M2 3h10v10h-10zM2 18h10v10h-10z|b:M14 3h16v10h-16zM14 18h16v10h-16z|v:M17 7h10v2h-10zM17 22h7v2h-7z|j:M4 5h6v3h-6zM4 20h6v3h-6z",
+filtroSel: "S:M3 1h6v5h-6zM23 1h6v5h-6z|k:M12 0h8v6h-8z|b:M2 9h28l-10 10h-8z|c:M12 19h8v4h-8z|k:M12 25h8v7h-8z",
+temporario: "led:M2 2h28v28h-28z|b:M4 16c3-5 7-8 12-8s9 3 12 8c-3 5-7 8-12 8s-9-3-12-8z|k:c 16 16 5|a:c 16 16 2"
+});
+por(D, {
+modificar: "a:M1 1l8 22 5-9z|k:M1 1l22 8-9 5z",
+alinhar: "e:M1 2h22v2h-22z|b:M2 6h6v16h-6z|k:M10 6h5v9h-5z|b:M17 6h5v13h-5z",
+deslocar: "b:M1 1h5v17h17v5h-22z|k:M12 1h4v7h7v4h-11z|e:M7 5h1v-2l3 3-3 3v-2h-1zM17 17h2v-1h2l-3-3-3 3h2z",
+copiarPeca: "b:M1 1h12v9h-12z|v:M3 4h3v3h-3zM8 4h3v3h-3z|k:M9 13h14v10h-14z|K:M12 16h3v4h-3zM17 16h3v4h-3z|g:M17 2h2v3h3v2h-3v3h-2v-3h-3v-2h3z",
+espelhar: "led:M12 1v22|b:M1 2h5v14h5v6h-10z|k:M23 2h-5v14h-5v6h10z|a:M6 8l3-4v3h6v-3l3 4-3 4v-3h-6v3z",
+girar: "b:M2 18h21v5h-21z|k:M1 15l11-13 4 3-11 14z|v:c 5 20.500 1|le:M20 16a16 16 0 0 0-2-6|e:M14 11l2-6 5 4z",
+mover: "b:M8 8h8v3h-8z|k:M8 11h8v5h-8z|e:M12 1l4 5h-8zM12 23l4-5h-8zM1 12l5-4v8zM23 12l-5-4v8z",
+apararCanto: "b:M1 4h21l-6 6h-15z|k:M22 4v19h-6v-13z",
+apararVarios: "k:M1 1h22v5h-22z|b:M2 14h5v9h-5zM10 14h4v9h-4zM17 14h5v9h-5z|e:M4.500 7l3 4h-2v2h-2v-2h-2zM12 7l3 4h-2v2h-2v-2h-2zM19.500 7l3 4h-2v2h-2v-2h-2z",
+dividir: "b:M1 7h10l-4 10h-6z|k:M15 7h8v10h-12z|e:M15 1h2l-8 22h-2z",
+matriz: "k:M1 8h5v14h-5z|b:M9 8h5v14h-5zM17 8h5v14h-5z|e:M3 3h14v-2l5 3-5 3v-2h-14z",
+escala: "led:M2 2h20v20h-20z|b:M1 12h11v11h-11z|k:M12 6v-5h11v11h-5v-3l-4 4-3-3 4-4z",
+fixar: "b:M1 2h14v13h-14z|s:M11 13v-3a4.500 4.500 0 0 1 9 0v3h-2v-3a2.500 2.500 0 0 0-5 0v3z|k:M8 13h15v10h-15z|v:M14 16h3v4h-3z",
+desafixar: "b:M1 9h12v13h-12z|s:M12 13v-7a4.500 4.500 0 0 1 9 0v2h-2v-2a2.500 2.500 0 0 0-5 0v7z|k:M8 13h15v10h-15z|v:M14 16h3v4h-3z",
+similar: "b:M5 1h7l3 6-3 6h-7l-4-6z|led:M12 11h7l4 6-4 6h-7l-3-6z|g:M15 13h2v3h3v2h-3v3h-2v-3h-3v-2h3z",
+criarGrupo: "c:M1 11h3v9h16v-9h3v12h-22z|k:M5 9h7v10h-7z|b:M13 12h6v7h-6z|g:M16 1h2v3h3v2h-3v3h-2v-3h-3v-2h3z",
+editarGrupo: "c:M1 11h3v9h16v-9h3v12h-22z|k:M5 9h7v10h-7z|b:M13 13h6v6h-6z|yh:M20 1l3 3-7 7-4 1 1-4z",
+desagrupar: "c:M1 14h3v6h16v-6h3v9h-22z|k:M2 1h8v8h-8z|b:M14 1h8v8h-8z|e:M6 10l4 5h-2v3h-4v-3h-2zM18 10l4 5h-2v3h-4v-3h-2z",
+propriedades: "k:M1 2h7v8h-7zM1 14h7v8h-7z|b:M10 2h13v8h-13zM10 14h13v8h-13z|v:M12 5h9v2h-9zM12 17h6v2h-6z",
+filtroSel: "S:M2 1h5v4h-5zM17 1h5v4h-5z|k:M9 1h6v4h-6z|b:M1 7h22l-8 8h-6z|k:M9 17h6v6h-6z",
+temporario: "led:M1 1h22v22h-22z|b:M3 12c2-4 5-6 9-6s7 2 9 6c-2 4-5 6-9 6s-7-2-9-6z|k:c 12 12 4|a:c 12 12 1.500"
+});
+por(M, {
+modificar: "a:M1 1l5 14 2-7z|k:M1 1l14 5-7 2z",
+alinhar: "e:M0 1h16v2h-16z|b:M1 4h4v11h-4z|k:M6 4h4v7h-4z|b:M11 4h4v9h-4z",
+deslocar: "b:M1 1h3v11h11v3h-14z|k:M8 1h3v4h4v3h-7z|e:M4 3h1v-1l2 2-2 2v-1h-1zM11 12h1v-2h1l-1.500-2-1.500 2h1z",
+copiarPeca: "b:M1 1h8v6h-8z|v:M2 3h2v2h-2zM6 3h2v2h-2z|k:M5 9h10v6h-10z|K:M7 11h2v2h-2zM11 11h2v2h-2z|g:M12 1h1v2h2v1h-2v2h-1v-2h-2v-1h2z",
+espelhar: "led:M8 0v16|b:M1 2h4v8h2v4h-6z|k:M15 2h-4v8h-2v4h6z",
+girar: "b:M1 12h14v3h-14z|k:M1 10l7-9 3 2-7 9z|le:M13 11a11 11 0 0 0-1-3|e:M9 8l2-4 3 3z",
+mover: "b:M5 5h6v2h-6z|k:M5 7h6v4h-6z|e:M8 0l3 4h-6zM8 16l3-4h-6zM0 8l4-3v6zM16 8l-4-3v6z",
+apararCanto: "b:M0 3h15l-4 4h-11z|k:M15 3v13h-4v-9z",
+apararVarios: "k:M0 1h16v3h-16z|b:M1 10h4v5h-4zM6 10h4v5h-4zM11 10h4v5h-4z|e:M3 5l2 3h-1v1h-2v-1h-1zM8 5l2 3h-1v1h-2v-1h-1zM13 5l2 3h-1v1h-2v-1h-1z",
+dividir: "b:M0 5h7l-2 6h-5z|k:M10 5h6v6h-8z|e:M10 1h2l-6 14h-2z",
+matriz: "k:M1 6h4v9h-4z|b:M6 6h4v9h-4zM11 6h4v9h-4z|e:M2 2h8v-2l5 3-5 3v-2h-8z",
+escala: "led:M1 1h14v14h-14z|b:M0 8h8v8h-8z|k:M8 4v-4h8v8h-4v-2l-3 3-2-2 3-3z",
+fixar: "b:M1 1h9v9h-9z|s:M7 9v-2a3.500 3.500 0 0 1 7 0v2h-2v-2a1.500 1.500 0 0 0-3 0v2z|k:M6 9h9v6h-9z|v:M10 11h1v2h-1z",
+desafixar: "b:M1 5h8v9h-8z|s:M8 9v-5a3.500 3.500 0 0 1 7 0v2h-2v-2a1.500 1.500 0 0 0-3 0v5z|k:M6 9h9v6h-9z|v:M10 11h1v2h-1z",
+similar: "b:M3 1h5l3 4-3 4h-5l-3-4z|g:M10 7h3v3h3v3h-3v3h-3v-3h-3v-3h3z",
+criarGrupo: "c:M0 7h2v6h12v-6h2v8h-16z|k:M3 5h5v7h-5z|b:M9 8h4v4h-4z|g:M11 1h2v2h2v2h-2v2h-2v-2h-2v-2h2z",
+editarGrupo: "c:M0 7h2v6h12v-6h2v8h-16z|k:M3 5h5v7h-5z|b:M9 9h4v3h-4z|yh:M13 0l3 3-5 4-3 1 1-3z",
+desagrupar: "c:M0 9h2v4h12v-4h2v6h-16z|k:M1 1h6v5h-6z|b:M9 1h6v5h-6z|e:M4 7l2 3h-1v2h-2v-2h-1zM12 7l2 3h-1v2h-2v-2h-1z",
+porta: "c:M0 12h5v4h-5zM13 12h3v4h-3z|k:M3 1h2v11h-2z|le:M5 2a9 9 0 0 1 9 10",
+janela: "b:M2 1h12v10h-12z|v:M9 3h3v6h-3z|j:M4 3h4v6h-4z|k:M4 3h1v6h-1zM7 3h2v6h-2z|c:M1 13h14v2h-14z",
+pilar: "k:M4 3h5v10h-5z|b:M9 3h3v10h-3z|j:M3 1h10v2h-10z|c:M2 13h12v2h-12z",
+escada: "k:M0 13h3v-3h3v-3h3v-3h3v-3h4v5l-10 9h-6z",
+rampa: "k:M0 12l11-8h5v4h-3l-9 7h-4z|S:M1 6l9-6h5v2h-4l-9 6z",
+guardaCorpo: "c:M0 13h16v2h-16z|j:M3 5h4v6h-4zM9 5h4v6h-4z|k:M0 2h16v2h-16z|s:M1 4h2v9h-2zM7 4h2v9h-2zM13 4h2v9h-2z",
+eixo: "led:M7 4h9M4 7v9|k:c 4 4 3.500|b:M8 8h7v7h-7z",
+eixoGrade: "led:M4 0v16M12 0v16M0 4h16M0 12h16|b:M2 2h4v4h-4zM10 2h4v4h-4zM2 10h4v4h-4z|k:M10 10h4v4h-4z",
+niveis: "c:M0 1h11v2h-11zM0 13h11v2h-11z|k:M0 7h11v2h-11z|S:M1 3h1v4h-1zM9 3h1v4h-1zM1 9h1v4h-1zM9 9h1v4h-1z|e:M16 5v6l-4-3z",
+planoTrabalho: "k:M8 7l8 4-8 4-8-4z|c:M8 11v-6l4-2v6z|b:M8 11v-6l-4-2v6z|a:M4 3l4-2 4 2-4 2z",
+texto: "s:M2 2h12v4h-1l-1-1h-2v8h1v1h-6v-1h1v-8h-2l-1 1h-1z|e:M0 0h2v2h-2zM14 14h2v2h-2z",
+medir: "k:M0 10L10 0l6 6-10 10z|s:M3 9l1-1 2 2-1 1zM5 7l1-1 1.500 1.500-1 1zM7 5l1-1 2 2-1 1zM9 3l1-1 1.500 1.500-1 1z",
+cota: "b:M2 9h12v6h-12z|s:M2 1h1v7h-1zM13 1h1v7h-1z|e:M0 4h16v1h-16zM1 6l3-4 1 1-3 4zM12 6l3-4 1 1-3 4z",
+cotaLinear: "b:M1 11h14v4h-14z|s:M2 1h1v9h-1zM13 1h1v9h-1z|e:M0 5h16v1h-16zM1 7l3-4 1 1-3 4zM12 7l3-4 1 1-3 4z",
+propriedades: "k:M1 1h4v6h-4zM1 9h4v6h-4z|b:M6 1h9v6h-9zM6 9h9v6h-9z|v:M8 4h5v1h-5zM8 12h4v1h-4z",
+filtroSel: "S:M1 0h4v3h-4zM11 0h4v3h-4z|k:M6 0h4v3h-4z|b:M0 5h16l-6 6h-4z|k:M6 12h4v4h-4z",
+temporario: "led:M1 1h14v14h-14z|b:M2 8c1.500-3 3.500-4 6-4s4.500 1 6 4c-1.500 3-3.500 4-6 4s-4.500-1-6-4z|k:c 8 8 2.500"
+});
+var FAGULHO = { "gerar-volumetria": 1, "modelar-ia": 1, "montar-barrilete": 1, "ele-ilum": 1, "telhado-ambientes": 1, "paginar-alvenaria": 1, "met-galpao-portico": 1 };
+global.Icones27 = { G: G, M: M, D: D, CMD: CMD, NOME: NOME, FAGULHO: FAGULHO, SELO_AUTO: S.auto };
+if (typeof module !== "undefined" && module.exports) module.exports = global.Icones27;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/iconesbim.js ==== */
 try {
 (function (global) {
 "use strict";
-function r1(v) { return Math.round(v * 10) / 10; }
-function r3(v) { return Math.round(v * 1000) / 1000; }
-function iso(ox, oy, s) { return function (x, y, z) { return r1(ox + (x - y) * s) + " " + r1(oy + (x + y) * s / 2 - z * s); }; }
-function pol(P, pts) { var d = "M", i; for (i = 0; i < pts.length; i++) d += (i ? "L" : "") + P(pts[i][0], pts[i][1], pts[i][2]); return d + "z"; }
-function cx(P, x, y, z, a, b, h, t, l) {
-var X = x + a, Y = y + b, Z = z + h, cima = [[x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z]], esq = [[x, Y, z], [X, Y, z], [X, Y, Z], [x, Y, Z]], dir = [[X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z]];
-return t[0] + ":" + pol(P, cima) + "|" + t[1] + ":" + pol(P, esq) + "|" + t[2] + ":" + pol(P, dir) + "|" + (l || "n") + ":" + pol(P, cima) + pol(P, esq) + pol(P, dir);
+var COR = { a: "#ffffff", b: "#cbd8ea", c: "#7e97bc", v: "#5f7ca6", j: "#aeccfb", k: "#4c8df5", K: "#3a6cbe", s: "#eaf0f8", S: "#8fa6c8", e: "#4c8df5", E: "#4078d2", y: "#ffd21a", Y: "#d9ad00", r: "#ff7a72", g: "#2fd27a" };
+var CORPO = "abcjkK";
+function cl(c) { var m = c.toLowerCase(); return m === c ? c : m + "2"; }
+function circulos(t) {
+var p = t.split(/\s+/), x = +p[1], y = +p[2], r = +p[3];
+return "M" + (x - r) + " " + y + "a" + r + " " + r + " 0 1 0 " + (2 * r) + " 0a" + r + " " + r + " 0 1 0 " + (-2 * r) + " 0z";
 }
-function plano(P, x, y, z, a, b, cor, l) { var d = pol(P, [[x, y, z], [x + a, y, z], [x + a, y + b, z], [x, y + b, z]]); return cor + ":" + d + "|" + (l || "n") + ":" + d; }
-function lin(P, l, p, q) { return l + ":M" + P(p[0], p[1], p[2]) + "L" + P(q[0], q[1], q[2]); }
-var N = ["a", "b", "c"];
-function T(k) { return [k + "2", k + "1", k + "3"]; }
-function j() { return Array.prototype.join.call(arguments, "|"); }
-function folha(x, y, w, h) { var d = "M" + x + " " + y + "h" + (w - 5) + "l5 5v" + (h - 5) + "h-" + w + "z"; return "w:" + d + "|n:" + d + "M" + (x + w - 5) + " " + y + "v5h5"; }
-function papel(x, y, w, h) { var d = "M" + x + " " + y + "h" + w + "v" + h + "h-" + w + "z"; return "w:" + d + "|n:" + d; }
-function selo(k, dentro) { return k + "1:c 24.5 24.5 6|ct:c 24.5 24.5 6|wl:" + dentro; }
-var MAIS = selo("vd", "M24.5 21v7M21 24.5h7"), VISTO = selo("vd", "M21.5 24.5l2.3 2.5 4-5"), XIS = selo("vm", "M22 22l5 5M27 22l-5 5"), CICLO = selo("pe", "M21.8 24a2.8 2.8 0 0 1 5-1.2M27.2 25a2.8 2.8 0 0 1-5 1.2M27 20.8v2.2h-2.2M22 28.2v-2.2h2.2");
-var BRILHO = "am1:M24.5 17l1.7 5.3 5.3 1.7-5.3 1.7-1.7 5.3-1.7-5.3-5.3-1.7 5.3-1.7z|am:M24.5 17l1.7 5.3 5.3 1.7-5.3 1.7-1.7 5.3-1.7-5.3-5.3-1.7 5.3-1.7z";
-var RAIO = "am1:M25 14.5l-7.5 9h4.5l-2 7.5 8.5-10.5h-5z|am:M25 14.5l-7.5 9h4.5l-2 7.5 8.5-10.5h-5z";
-var LUPA = "w:c 20.5 19.5 6|pe:c 20.5 19.5 6|s:M24.6 25.4l1.8-1.8 4.6 4.6-1.8 1.8z|n:M24.6 25.4l1.8-1.8 4.6 4.6-1.8 1.8z";
-function tuboH(y, x0, x1, k) { var w = x1 - x0; return k + "2:M" + x0 + " " + y + "h" + w + "v3h-" + w + "z|" + k + "1:M" + x0 + " " + (y + 3) + "h" + w + "v3h-" + w + "z|" + k + "3:M" + x0 + " " + (y + 6) + "h" + w + "v2h-" + w + "z|" + k + ":M" + x0 + " " + y + "h" + w + "M" + x0 + " " + (y + 8) + "h" + w; }
-function tuboV(x, y0, y1, k) { var h = y1 - y0; return k + "2:M" + x + " " + y0 + "h3v" + h + "h-3z|" + k + "1:M" + (x + 3) + " " + y0 + "h3v" + h + "h-3z|" + k + "3:M" + (x + 6) + " " + y0 + "h2v" + h + "h-2z|" + k + ":M" + x + " " + y0 + "v" + h + "M" + (x + 8) + " " + y0 + "v" + h; }
-function anel(x, y, w, h) { var d = "M" + x + " " + y + "h" + w + "v" + h + "h-" + w + "z"; return "b:" + d + "|n:" + d; }
-function cota(x0, x1, y, k) { return k + ":M" + (x0 - 1.5) + " " + y + "h" + (x1 - x0 + 3) + "M" + x0 + " " + (y - 3) + "v9M" + x1 + " " + (y - 3) + "v9M" + (x0 - 2) + " " + (y + 2) + "l4-4M" + (x1 - 2) + " " + (y + 2) + "l4-4"; }
-function seta(k, x, y, d) { return k + "1:M" + x + " " + y + (d === "baixo" ? "h5v7h4l-6.5 7.5-6.5-7.5h4z" : d === "cima" ? "h5v-7h4l-6.5-7.5-6.5 7.5h4z" : "v5h7v4l7.5-6.5-7.5-6.5v4z") + "|" + k + ":M" + x + " " + y + (d === "baixo" ? "h5v7h4l-6.5 7.5-6.5-7.5h4z" : d === "cima" ? "h5v-7h4l-6.5-7.5-6.5 7.5h4z" : "v5h7v4l7.5-6.5-7.5-6.5v4z"); }
-function linhas(x, y, w, n, p) { var d = "", i; for (i = 0; i < n; i++) d += "M" + x + " " + (y + i * (p || 3)) + "h" + (i === n - 1 ? Math.round(w * 0.6) : w); return "nt:" + d; }
-function prancheta(dentro) { return "ma2:M6.5 5.5h17v24h-17z|ma:M6.5 5.5h17v24h-17z|w:M8.5 9.5h13v18h-13z|nt:M8.5 9.5h13v18h-13z|b:M11.5 3.5h7v4h-7z|n:M11.5 3.5h7v4h-7z" + (dentro ? "|" + dentro : ""); }
-var A = iso(16, 15.7, 3), PAREDE = cx(A, -3.6, -0.7, -1.8, 7.2, 1.4, 4.6, N), Q = iso(16, 16, 3);
-function casa(P, tel) {
-var e = -2.6, d = 2.6, c = 3.4, b = 0.4, f = -2.4, g = 2.4;
-return j("b:" + pol(P, [[e, g, f], [d, g, f], [d, g, b], [e, g, b]]), "c:" + pol(P, [[d, -2.4, f], [d, g, f], [d, g, b], [d, 0, c], [d, -2.4, b]]),
-tel + "1:" + pol(P, [[e - .4, g + .5, b - .2], [d + .4, g + .5, b - .2], [d + .4, 0, c + .2], [e - .4, 0, c + .2]]), "n:" + pol(P, [[e, g, f], [d, g, f], [d, g, b], [e, g, b]]) + pol(P, [[d, -2.4, f], [d, g, f], [d, g, b], [d, 0, c], [d, -2.4, b]]),
-tel + ":" + pol(P, [[e - .4, g + .5, b - .2], [d + .4, g + .5, b - .2], [d + .4, 0, c + .2], [e - .4, 0, c + .2]]) + "M" + P(d + .4, 0, c + .2) + "L" + P(d + .4, -2.9, b - .2));
-}
-function pilha(k, n) {
-var o = [], i; for (i = 0; i < n; i++) o.push(plano(iso(16, 23.5 - i * (n > 3 ? 5 : 6.5), 1.8), -4, -4, 0, 8, 8, i === n - 1 ? k + "2" : (i % 2 ? "a" : "b"), i === n - 1 ? k : "n")); return o.join("|");
-}
-function sala(P, piso, linha) {
-return j(plano(P, -3.4, -3.4, -2, 6.8, 6.8, piso, linha), "az2:" + pol(P, [[-3.4, -3.4, -2], [3.4, -3.4, -2], [3.4, -3.4, 2.2], [-3.4, -3.4, 2.2]]), "az1:" + pol(P, [[-3.4, -3.4, -2], [-3.4, 3.4, -2], [-3.4, 3.4, 2.2], [-3.4, -3.4, 2.2]]),
-"az:" + pol(P, [[-3.4, -3.4, -2], [3.4, -3.4, -2], [3.4, -3.4, 2.2], [-3.4, -3.4, 2.2]]) + pol(P, [[-3.4, -3.4, -2], [-3.4, 3.4, -2], [-3.4, 3.4, 2.2], [-3.4, -3.4, 2.2]]));
-}
-function degraus(P, k, n, y, b, z0, inv) { var o = [], i; for (i = 0; i < n; i++) { var q = inv ? n - 1 - i : i; o.push(cx(P, inv ? q : n - 1 - i, y, z0, 1, b, (inv ? n - q : i + 1) * 0.9, [k + "1", "a", "c"])); } return (inv ? o.reverse() : o.reverse()).join("|"); }
-var PLANTA = "w:M3.5 5.5h25v21h-25z|n:M3.5 5.5h25v21h-25z|s:M6.5 8.5h19v2h-17v11h7v-5h2v5h6v-6h2v8h-19z|n:M6.5 8.5h19v2h-17v11h7v-5h2v5h6v-6h2v8h-19z";
-var P0 = iso(16, 16, 2.9), CUBO = cx(P0, -2.5, -2.5, -2.4, 5, 5, 5, N), CUBOP = cx(iso(13.5, 15, 2.5), -2.4, -2.4, -2.4, 4.8, 4.8, 4.8, N);
-var MONITOR = "c:M2.5 5.5h27v18h-27z|w:M4.5 7.5h23v14h-23z|n:M2.5 5.5h27v18h-27zM4.5 7.5h23v14h-23z|b:M12.5 23.5h7v3h-7z|n:M12.5 23.5h7v3h-7zM9 26.5h14";
-var PASTA = "am3:M3.5 7.5h9l3 3h12v4h-24z|am2:M6.5 14.5h23l-4 12h-22v-3z|am1:M7 13.5h22.5l-4 13h-22z|am:M3.5 26.5v-19h9l3 3h12v3M7 13.5h22.5l-4 13h-22z";
-var PESSOA = function (x, y, k) { var c = k ? k + "1" : "b", l = k || "n"; return c + ":M" + (x - 6) + " " + (y + 14) + "v-3c0-4 2.5-6 6-6s6 2 6 6v3z|" + l + ":M" + (x - 6) + " " + (y + 14) + "v-3c0-4 2.5-6 6-6s6 2 6 6v3z|" + (k ? k + "2" : "a") + ":c " + x + " " + y + " 3.8|" + l + ":c " + x + " " + y + " 3.8"; };
-var ETQ = function (x, y, k) { return k + "2:M" + x + " " + y + "h9l4 3.5-4 3.5h-9z|" + k + ":M" + x + " " + y + "h9l4 3.5-4 3.5h-9z|" + k + "1:c " + (x + 9) + " " + (y + 3.5) + " 1.2"; };
-var PIL = function (P, x, y, z, h, t) { return cx(P, x - .7, y - .7, z, 1.4, 1.4, h, t); };
-var ENG = "b:M14.3 8.5h3.4l.6 2.6 2.2 1 2.4-1.4 2.4 2.4-1.4 2.4 1 2.2 2.6.6v3.4l-2.6.6-1 2.2 1.4 2.4-2.4 2.4-2.4-1.4-2.2 1-.6 2.6h-3.4l-.6-2.6-2.2-1-2.4 1.4-2.4-2.4 1.4-2.4-1-2.2-2.6-.6v-3.4l2.6-.6 1-2.2-1.4-2.4 2.4-2.4 2.4 1.4 2.2-1z|n:M14.3 8.5h3.4l.6 2.6 2.2 1 2.4-1.4 2.4 2.4-1.4 2.4 1 2.2 2.6.6v3.4l-2.6.6-1 2.2 1.4 2.4-2.4 2.4-2.4-1.4-2.2 1-.6 2.6h-3.4l-.6-2.6-2.2-1-2.4 1.4-2.4-2.4 1.4-2.4-1-2.2-2.6-.6v-3.4l2.6-.6 1-2.2-1.4-2.4 2.4-2.4 2.4 1.4 2.2-1z|w:c 16 19.7 4|n:c 16 19.7 4";
-var CALC = "b:M6.5 3.5h17v25h-17z|n:M6.5 3.5h17v25h-17z|az2:M9.5 6.5h11v5h-11z|az:M9.5 6.5h11v5h-11z|w:M9.5 14.5h3v3h-3zM13.5 14.5h3v3h-3zM17.5 14.5h3v3h-3zM9.5 18.5h3v3h-3zM13.5 18.5h3v3h-3zM9.5 22.5h3v3h-3zM13.5 22.5h3v3h-3z|n:M9.5 14.5h3v3h-3zM13.5 14.5h3v3h-3zM17.5 14.5h3v3h-3zM9.5 18.5h3v3h-3zM13.5 18.5h3v3h-3zM9.5 22.5h3v3h-3zM13.5 22.5h3v3h-3z|am1:M17.5 18.5h3v7h-3z|am:M17.5 18.5h3v7h-3z";
-function grafico(k) { return "w:M4.5 4.5h23v23h-23z|n:M4.5 4.5v23h23|b:M8.5 18.5h4v9h-4z|a:M14.5 13.5h4v14h-4z|" + k + "1:M20.5 8.5h4v19h-4z|n:M8.5 27.5v-9h4v9M14.5 27.5v-14h4v14|" + k + ":M20.5 27.5v-19h4v19"; }
-var G = {
-parede: j(cx(A, -3.6, -0.8, -1.8, 7.2, 1.6, 4.4, ["az1", "a", "c"]), lin(A, "nt", [-3.6, .8, -.3], [3.6, .8, -.3]), lin(A, "nt", [-3.6, .8, 1.2], [3.6, .8, 1.2]), lin(A, "nt", [-1.2, .8, -1.8], [-1.2, .8, -.3]), lin(A, "nt", [1.4, .8, -1.8], [1.4, .8, -.3]), lin(A, "nt", [0, .8, -.3], [0, .8, 1.2]), lin(A, "nt", [-1.2, .8, 1.2], [-1.2, .8, 2.6]), lin(A, "nt", [1.4, .8, 1.2], [1.4, .8, 2.6])),
-laje: j(cx(iso(16, 15, 3.2), -2.1, -2.1, -.9, 4.2, 4.2, 1, ["az2", "b", "c"]), "az:M" + iso(16, 15, 3.2)(-.7, -2.1, .1) + "L" + iso(16, 15, 3.2)(-.7, 2.1, .1) + "M" + iso(16, 15, 3.2)(.7, -2.1, .1) + "L" + iso(16, 15, 3.2)(.7, 2.1, .1) + "M" + iso(16, 15, 3.2)(-2.1, -.7, .1) + "L" + iso(16, 15, 3.2)(2.1, -.7, .1) + "M" + iso(16, 15, 3.2)(-2.1, .7, .1) + "L" + iso(16, 15, 3.2)(2.1, .7, .1)),
-tiposParede: j(cx(A, -2.9, -2.4, -1.6, 5.6, 1.2, 4, ["ma1", "ma2", "ma3"]), cx(A, -2.9, -1.2, -1.6, 5.6, 1.7, 3.2, N), cx(A, -2.9, .5, -1.6, 5.6, .9, 2.4, T("az"))),
-niveis: j(plano(iso(13.5, 24, 1.6), -4, -4, 0, 8, 8, "b"), plano(iso(13.5, 17.5, 1.6), -4, -4, 0, 8, 8, "a"), plano(iso(13.5, 11, 1.6), -4, -4, 0, 8, 8, "az2", "az"), "az1:M27.5 10.5l3.5-5h-7z|az:M27.5 10.5l3.5-5h-7zM24 5.5h7"),
-eixo: "nd:M10.5 11v19M21.5 11v19M3 20.5h27|w:c 10.5 6.5 4.5;c 21.5 6.5 4.5|az:c 10.5 6.5 4.5;c 21.5 6.5 4.5|az:M10.5 4.5v4M9.3 5.5l1.2-1M20.2 5.3c.6-1 2.6-.9 2.6.4 0 1-2.6 2-2.6 3h2.8|s:M8.5 18.5h4v4h-4zM19.5 18.5h4v4h-4z|n:M8.5 18.5h4v4h-4zM19.5 18.5h4v4h-4z",
-escada: j(degraus(iso(8.5, 21, 3.6), "az", 4, -1.4, 2.8, 0)),
-escadaU: (function () { var P = iso(10.5, 22, 2.7), o = [], i; for (i = 0; i < 3; i++) o.push(cx(P, i, -2.6, 0, 1, 1.9, 5.4 - i * .9, ["az1", "a", "c"])); o.push(cx(P, 3, -2.6, 0, 1.5, 4.1, 2.7, ["az2", "a", "c"])); for (i = 0; i < 3; i++) o.splice(3 + i, 0, ""); o = o.filter(function (x) { return x; }); var f = []; for (i = 0; i < 3; i++) f.push(cx(P, i, -.4, 0, 1, 1.9, (i + 1) * .7, ["az1", "a", "c"])); return j(o.slice(0, 3).join("|"), o[3], f.reverse().join("|")); })(),
-porta: "b:M4.5 3.5h16v26h-16z|w:M7.5 6.5h10v23h-10z|n:M4.5 29.5v-26h16v26h-3v-23h-10v23z|az1:M7.5 6.5l11 4v20l-11-1z|az:M7.5 6.5l11 4v20l-11-1z|az2:M9.5 10l7 2.5v6l-7-1.6zM9.5 19l7 1.6v6.2l-7-1z|am1:c 16.8 20.4 1|azd:M27.5 29.5a16 16 0 0 0-5-11.5|n:M2 29.5h28",
-janela: "b:M3.5 5.5h25v21h-25z|n:M3.5 5.5h25v21h-25z|pe2:M6.5 8.5h8.5v15H6.5zM17 8.5h8.5v15H17z|pe:M6.5 8.5h8.5v15H6.5zM17 8.5h8.5v15H17z|wl:M8.5 16l5-5.5M8.5 19.5l5-5.5M19 16l5-5.5M19 19.5l5-5.5|a:M1.5 26.5h29v3h-29z|n:M1.5 26.5h29v3h-29z",
-ambiente: j(sala(iso(16, 16, 2.2), "am1", "am"), "w:M12.5 18.5h7v4h-7z|am:M12.5 18.5h7v4h-7zM14 20.5h4"),
-gerarAmbientes: j(sala(iso(13.5, 14, 1.85), "am1", "am"), BRILHO),
-demolir: j(cx(A, -3.6, -.8, -1.8, 3.2, 1.6, 4.4, N), "vmd:" + pol(A, [[-.4, .8, -1.8], [3.6, .8, -1.8], [3.6, .8, 2.6], [-.4, .8, 2.6]]) + "M" + A(-.4, -.8, 2.6) + "L" + A(3.6, -.8, 2.6) + "L" + A(3.6, .8, 2.6), "b:M" + A(-.4, .8, 2.6) + "l2.5 3-2 3 3 2.5-2 3.5z", XIS),
-tee: j(tuboV(12.5, 14, 29, "az"), tuboH(8.5, 4, 29, "az"), anel(2.5, 6.5, 4, 12), anel(26.5, 6.5, 4, 12), anel(10.5, 26.5, 12, 4)),
-tubo: j("az1:M2 6.5h11a14 14 0 0 1 14 14v8.5h-8v-8.5a6 6 0 0 0-6-6H2z|az2:M2 6.5h11a14 14 0 0 1 14 14v8.5h-2.6v-8.5a11.4 11.4 0 0 0-11.4-11.4H2z|az:M2 6.5h11a14 14 0 0 1 14 14v8.5M2 14.5h11a6 6 0 0 1 6 6v8.5", anel(1.5, 4.5, 4, 12), anel(17, 26.5, 12, 4)),
-tracarAuto: j("nt:M3.5 3.5h22v20h-22z|az1:M3 8.5h8v7h9v4h-13v-7h-4z|az:M3 8.5h8v7h9v4h-13v-7h-4z", anel(1.5, 7, 3, 7), BRILHO),
-pia: "a:M2.5 15.5h27v3h-27z|b:M4.5 18.5h23l-2.5 8h-18z|n:M2.5 15.5h27v3h-27zM4.5 18.5h23l-2.5 8h-18z|c:M13.5 26.5h5v4h-5z|n:M13.5 26.5h5v4h-5z|c:M8.5 15.5v-8a4 4 0 0 1 8 0v1.5h-2.6v-1.5a1.4 1.4 0 0 0-2.8 0v8z|n:M8.5 15.5v-8a4 4 0 0 1 8 0v1.5h-2.6v-1.5a1.4 1.4 0 0 0-2.8 0v8z|pe1:M21.5 3.5c2 2.8 3.2 4.4 3.2 6a3.2 3.2 0 0 1-6.4 0c0-1.6 1.2-3.2 3.2-6z|pe:M21.5 3.5c2 2.8 3.2 4.4 3.2 6a3.2 3.2 0 0 1-6.4 0c0-1.6 1.2-3.2 3.2-6z",
-auditar: j(prancheta("vd1:M10 12.2l1.4 1.6 2.6-3.2-.8-.7-1.8 2.2-.7-.7zM10 17.7l1.4 1.6 2.6-3.2-.8-.7-1.8 2.2-.7-.7z|nt:M15.5 12.5h4.5M15.5 18h4.5M11 23.5h7"), VISTO),
-desconexao: j(tuboH(12, 1.5, 11, "az"), tuboH(12, 21, 30.5, "az"), anel(9.5, 10, 4, 12), anel(18.5, 10, 4, 12), "vm:M16 3v5M11 4.5l2.5 4M21 4.5l-2.5 4M16 29v-5M11 27.5l2.5-4M21 27.5l-2.5-4"),
-alvo: j(papel(2.5, 4.5, 20, 22), "nt:M5.5 8.5h14M5.5 12.5h14M9.5 4.5v22", LUPA, "az1:M18 18h5v3h-5z|az:M18 18h5v3h-5z"),
-eletroduto: j("b:M2 20.5h9a5 5 0 0 0 5-5v-12h7v12a12 12 0 0 1-12 12H2z|a:M2 20.5h9a5 5 0 0 0 5-5v-12h2.4v12a7.4 7.4 0 0 1-7.4 7.4H2z|n:M2 20.5h9a5 5 0 0 0 5-5v-12h7v12a12 12 0 0 1-12 12H2z", anel(14, 2, 11, 3.5), RAIO),
-eletrocalha: (function () { var P = iso(16, 17, 2.6); return j(cx(P, -4, -1.8, -1.2, 8, .3, 2, N), cx(P, -4, -1.6, -1.2, 8, 3.2, .3, ["a", "b", "c"]), lin(P, "vm", [-4, -.8, -.7], [4, -.8, -.7]), lin(P, "az", [-4, 0, -.7], [4, 0, -.7]), lin(P, "vd", [-4, .8, -.7], [4, .8, -.7]), cx(P, -4, 1.5, -1.2, 8, .3, 2, ["am1", "a", "c"])); })(),
-raio: j(PLANTA, RAIO),
-pontos: j("w:M3.5 5.5h25v21h-25z|n:M3.5 5.5h25v21h-25zM15.5 5.5v9M3.5 18.5h8|am1:c 9 11.5 2.6;c 22 10.5 2.6;c 8.5 23 2|am:c 9 11.5 2.6;c 22 10.5 2.6;c 8.5 23 2", BRILHO),
-quadro: "b:M4.5 2.5h23v27h-23z|w:M7.5 5.5h17v21h-17z|n:M4.5 2.5h23v27h-23zM7.5 5.5h17v21h-17z|a:M9.5 8.5h4v7h-4zM14.5 8.5h4v7h-4zM19.5 8.5h3v7h-3zM9.5 18.5h4v6h-4zM14.5 18.5h4v6h-4zM19.5 18.5h3v6h-3z|n:M9.5 8.5h4v7h-4zM14.5 8.5h4v7h-4zM19.5 8.5h3v7h-3zM9.5 18.5h4v6h-4zM14.5 18.5h4v6h-4zM19.5 18.5h3v6h-3z|am1:M10.5 9.5h2v3h-2zM15.5 9.5h2v3h-2zM20 9.5h2v3h-2zM10.5 19.5h2v2.5h-2zM20 19.5h2v2.5h-2z|vm1:M15.5 21.5h2v2.5h-2z",
-checklist: j(prancheta("nt:M11 12.5h8M11 16.5h8M11 20.5h5"), VISTO),
-circAuditar: j(prancheta("am1:M16 10.5l-4.5 6h3l-1.5 5 5.5-7h-3.2z|am:M16 10.5l-4.5 6h3l-1.5 5 5.5-7h-3.2z"), VISTO),
-docEletrico: j("b:M9.5 2.5h17v22h-17z|n:M9.5 2.5h17v22h-17z", folha(4.5, 5.5, 17, 24), linhas(7.5, 12.5, 11, 5), RAIO),
-pranchaEletrica: j(papel(2.5, 5.5, 27, 20), "nt:M5.5 8.5h21v14h-21z|a:M19.5 17.5h7v5h-7z|n:M19.5 17.5h7v5h-7z|az:M8 12.5h7v6h-5v-3", RAIO),
-fiacao: "vm:M3 7.5h7c6 0 5 5 11 5h2M3 6.5h7c6 0 5 5 11 5h2|az:M3 15.5h20M3 16.5h20|vd:M3 24.5h7c6 0 5-5 11-5h2M3 25.5h7c6 0 5-5 11-5h2|b:M23 8.5h7v15h-7z|n:M23 8.5h7v15h-7z|am1:c 26.5 12 1.4;c 26.5 16 1.4;c 26.5 20 1.4",
-medir: "am1:M3.5 9.5a6 6 0 0 1 6-6h8a6 6 0 0 1 6 6v13h-20z|am:M3.5 9.5a6 6 0 0 1 6-6h8a6 6 0 0 1 6 6v13h-20z|w:c 13.5 12.5 5|am:c 13.5 12.5 5|c:c 13.5 12.5 1.8|w:M13.5 22.5h17v5h-17z|n:M13.5 22.5h17v5h-17zM16.5 22.5v2.5M19.5 22.5v2M22.5 22.5v2.5M25.5 22.5v2M28.5 22.5v2.5",
-area: "am2:M4.5 4.5h23v23h-23z|am1:M4.5 4.5h23l-11.5 11.5zM4.5 27.5h23l-11.5-11.5z|am:M4.5 4.5h23v23h-23zM4.5 4.5l23 23M27.5 4.5l-23 23|s:M2.5 2.5h4v4h-4zM25.5 2.5h4v4h-4zM2.5 25.5h4v4h-4zM25.5 25.5h4v4h-4z",
-cotaLinear: j(cx(iso(16, 22, 3), -3.4, -.9, -1, 6.8, 1.8, 1.8, N), "rx:M3 14.5l0-9M29.3 14.5v-9M1.5 7.5h29M1 9.5l4-4M27.3 9.5l4-4|rx2:M11.5 4.5h9v6h-9z|rx:M11.5 4.5h9v6h-9zM14 7.5h4"),
-cotaSelecao: j("nd:M3.5 12.5h22v16h-22z|b:M7.5 16.5h14v8h-14z|n:M7.5 16.5h14v8h-14z", "az1:M2 11h3v3h-3zM24 11h3v3h-3zM2 27h3v3h-3zM24 27h3v3h-3z", cota(7.5, 21.5, 6, "rx")),
-ajustes: j(cota(5.5, 26.5, 6, "rx"), "n:M4 16.5h24M4 22.5h24M4 28.5h24|b:M8.5 14.5h4v4h-4zM19.5 20.5h4v4h-4zM12.5 26.5h4v4h-4z|n:M8.5 14.5h4v4h-4zM19.5 20.5h4v4h-4zM12.5 26.5h4v4h-4z"),
-texto: "rx1:M8.5 25.5l6.5-19h3l6.5 19h-3.6l-1.5-4.7h-6l-1.5 4.7zM14.3 17.8h4.4l-2.2-6.8z|rx:M8.5 25.5l6.5-19h3l6.5 19h-3.6l-1.5-4.7h-6l-1.5 4.7zM14.3 17.8h4.4l-2.2-6.8z|n:M3 29.5h26|nd:M3.5 3.5h25.5",
-nota: j(cx(iso(13, 22, 2.7), -3.4, -.8, -1.2, 6.8, 1.6, 3, N), "rx:M14 21.5l5-9h2|rx1:c 14 21.5 1.6|rx2:M17.5 3.5h13v9h-13z|rx:M17.5 3.5h13v9h-13zM20.5 6.5h7M20.5 9.5h4"),
-etiqueta: j(ETQ(12.5, 2.5, "rx"), ETQ(16.5, 12.5, "rx"), ETQ(12.5, 22.5, "rx"), "n:M12.5 6h-6.5v20h6.5M6 16h10.5|s:c 6 6 1.8;c 6 16 1.8;c 6 26 1.8"),
-camadas: pilha("az", 3),
-modelosVista: j("b:M9.5 2.5h20v16h-20z|n:M9.5 2.5h20v16h-20z|a:M6.5 6.5h20v16h-20z|n:M6.5 6.5h20v16h-20z", papel(3.5, 10.5, 20, 16), "s:M6.5 13.5h14v2h-6v8h-2v-8h-6z|rx1:M19 20l9 0v9h-9z|rx:M19 20h9v9h-9z|wl:M21 23h5M21 26h3"),
-olho: j("w:M2.5 5.5h21v17h-21z|n:M2.5 5.5h21v17h-21z|az1:M4.5 7.5h5v4h-5z|am1:M4.5 12.5h5v4h-5z|vd1:M4.5 17.5h5v3h-5z|nt:M11.5 9.5h9M11.5 14.5h9M11.5 19h5", "w:M11.5 24c2.5-4 6-6 9.5-6s7 2 9.5 6c-2.5 4-6 6-9.5 6s-7-2-9.5-6z|n:M11.5 24c2.5-4 6-6 9.5-6s7 2 9.5 6c-2.5 4-6 6-9.5 6s-7-2-9.5-6z|vd1:c 21 24 3.6|vd:c 21 24 3.6|wf:c 22 23 1.1"),
-apresentar: j(MONITOR, "vd1:M12.5 9.5l8.5 5-8.5 5z|vd:M12.5 9.5l8.5 5-8.5 5z"),
-camera: "b:M2.5 9.5h6l2.5-4h10l2.5 4h6v17h-27z|a:M2.5 9.5h27v4h-27z|n:M2.5 9.5h6l2.5-4h10l2.5 4h6v17h-27zM2.5 13.5h27|c:c 16 18 6.5|n:c 16 18 6.5|pe1:c 16 18 4.2|pe:c 16 18 4.2|wf:c 14.5 16.5 1.3|am1:M24.5 10.5h3v2h-3z",
-vista3d: casa(iso(16, 17, 2.5), "az"),
-planta: PLANTA + "|az1:M8.5 10.5h7v4h-7z|azd:M23.5 15.5a6 6 0 0 0-6 6",
-casa: "b:M6.5 14.5l9.5-9 9.5 9v14h-19z|n:M6.5 14.5v14h19v-14|az1:M16 2.5l14 13-2.2 2.2-11.8-11-11.8 11-2.2-2.2z|az:M16 2.5l14 13-2.2 2.2-11.8-11-11.8 11-2.2-2.2z|w:M13.5 19.5h5v9h-5z|n:M13.5 19.5h5v9h-5z",
-orbita: j(cx(iso(16, 16.5, 2.6), -1.9, -1.9, -1.9, 3.8, 3.8, 3.8, N), "az:M4 10.5c-3 3-2 7 2.5 10 6 4 15 4.5 20 1.5M28 21.5c3-3.5 1.5-7.5-3-10.5|az1:M24.5 18.5l5 2.5-4.5 4z"),
-pincel: "ma1:M27.5 2.5l2 2-13 14.5-3.5-3.5z|ma:M27.5 2.5l2 2-13 14.5-3.5-3.5z|b:M13 15.5l3.5 3.5-2.5 2.5-3.5-3.5z|n:M13 15.5l3.5 3.5-2.5 2.5-3.5-3.5z|az1:M10.5 18l3.5 3.5c0 5-4 8-11.5 8 3-2 2-4 3-7 .8-2.6 2.6-4 5-4.5z|az:M10.5 18l3.5 3.5c0 5-4 8-11.5 8 3-2 2-4 3-7 .8-2.6 2.6-4 5-4.5z",
-corte: j(cx(iso(16, 17, 2.8), -3, -2.4, -2, 6, 2.4, 4.4, N), "az2:" + pol(iso(16, 17, 2.8), [[-4, .3, -2.8], [4, .3, -2.8], [4, .3, 3.2], [-4, .3, 3.2]]) + "|az:" + pol(iso(16, 17, 2.8), [[-4, .3, -2.8], [4, .3, -2.8], [4, .3, 3.2], [-4, .3, 3.2]]) + "|az1:M5 27l2.5-5 2.5 5zM25 30.5l2.5-5 2.5 5z"),
-parametros: j(CUBOP, "w:M17.5 17.5h13v13h-13z|az:M17.5 17.5h13v13h-13z|n:M20 21.5h8M20 25h8M20 28.5h8|az1:M21 20h2.5v3H21zM25 23.5h2.5v3H25zM22 27h2.5v3H22z"),
-familiaNova: j(CUBOP, MAIS),
-pessoas: j(PESSOA(21.5, 9, ""), PESSOA(11.5, 13, "pe"), "vd1:c 26.5 25.5 4|wl:M24.5 25.5l1.5 1.8 2.7-3.3"),
-fases: j(cx(iso(16, 22.5, 2.6), -2.4, -2.4, -1, 4.8, 4.8, 2, N), cx(iso(16, 16, 2.6), -2.4, -2.4, -1, 4.8, 4.8, 2, T("am")), cx(iso(16, 9.5, 2.6), -2.4, -2.4, -1, 4.8, 4.8, 2, T("vd"))),
-filtro: "a:M4.5 4.5h23v3l-8.5 9.5v11l-6-3.5v-7.5l-8.5-9.5z|b:M16 17v-9.5h11.5l-8.5 9.5v11l-3-1.8z|n:M4.5 4.5h23v3l-8.5 9.5v11l-6-3.5v-7.5l-8.5-9.5zM4.5 7.5h23|rx1:c 10 11.5 1.6;c 15 11 1.6;c 20.5 11.5 1.6",
-opcoesProjeto: j(cx(iso(10, 13, 2), -2, -2, -2, 4, 4, 4, N), cx(iso(22.5, 20.5, 2.2), -2, -2, -2, 4, 4, 4, T("rx")), "n:M16 6.5h7v5M9 21v5h6|s:M20.8 10.5h4.4l-2.2 3.5zM14 23.8v4.4l3.5-2.2z"),
-buscar: j(papel(2.5, 3.5, 19, 24), linhas(5.5, 8.5, 13, 5), LUPA),
-selecionarId: j(cx(iso(12, 13, 2.5), -2.3, -2.3, -2.3, 4.6, 4.6, 4.6, N), "w:c 21.5 20.5 6.5|az:c 21.5 20.5 6.5|s:M26 26.8l1.8-1.8 3.7 3.7-1.8 1.8z|n:M26 26.8l1.8-1.8 3.7 3.7-1.8 1.8z|az:M18.5 17.5v6M21.5 17.5v6h1c3 0 3-6 0-6z"),
-localizarSubstituir: j(papel(2.5, 3.5, 17, 11), "az:M5.5 11.5l2.5-5.5 2.5 5.5M6.5 9.5h3|nt:M12.5 7.5h5M12.5 10.5h5", papel(12.5, 17.5, 17, 11), "vd:M15.5 25.5v-5.5h2.5a1.4 1.4 0 0 1 0 2.7h-2.5M18 22.7a1.4 1.4 0 0 1 0 2.8h-2.5|nt:M22.5 21.5h5M22.5 24.5h5", "pe:M24.5 6.5h2.5v6.5M7.5 25.5h-2.5v-6.5|pe1:M24 12.5h6l-3 4zM2 19.5h6l-3-4z"),
-estilosLinha: "n:M3 5.5h26M3 6.5h26M3 7.5h26|n:M3 13.5h16|nd:M3 19.5h13|n:M3 25.5h3M8 25.5h1M11 25.5h3|az1:M27.8 10.5l3 3-11.5 12-4 1 1-4z|az:M27.8 10.5l3 3-11.5 12-4 1 1-4zM25.5 13l3 3",
-estruturaDesenhada: j(papel(2.5, 2.5, 27, 27), "nt:M2.5 8.5h27M2.5 14.5h27M2.5 20.5h27M2.5 26.5h27M8.5 2.5v27M14.5 2.5v27M20.5 2.5v27M26.5 2.5v27|az:M5 23.5h22M5 23.5l5.5-13h11l5.5 13M10.5 10.5l5.5 13 5.5-13|az1:c 5 23.5 2;c 27 23.5 2;c 10.5 10.5 2;c 21.5 10.5 2;c 16 23.5 2"),
-estoque: j(cx(iso(10.5, 22, 2.4), -1.9, -1.9, -1.8, 3.8, 3.8, 3.2, T("ma")), cx(iso(22, 22, 2.4), -1.9, -1.9, -1.8, 3.8, 3.8, 3.2, N), cx(iso(16.2, 11, 2.4), -1.9, -1.9, -1.8, 3.8, 3.8, 3.2, N)),
-obra: j(casa(iso(14, 15.5, 2.2), "ma"), MAIS),
-abrir: PASTA,
-pasta: "am3:M3.5 6.5h9l3 3h13v4h-25z|am1:M3.5 11.5h25v15h-25z|am:M3.5 26.5v-20h9l3 3h13v17zM3.5 11.5h25",
-importar: j(folha(4.5, 2.5, 18, 26), linhas(7.5, 9.5, 11, 3), seta("pe", 13.5, 19.5, "dir")),
-exportar: j(folha(4.5, 2.5, 18, 26), linhas(7.5, 9.5, 11, 3), seta("vd", 15.5, 19.5, "dir")),
-baixar: j("b:M4.5 19.5h6l2 3h7l2-3h6v9h-23z|n:M4.5 19.5h6l2 3h7l2-3h6v9h-23z", seta("pe", 13.5, 3.5, "baixo")),
-enviar: j("b:M4.5 19.5h6l2 3h7l2-3h6v9h-23z|n:M4.5 19.5h6l2 3h7l2-3h6v9h-23z", seta("vd", 13.5, 18, "cima")),
-gerarDeDesenho: j(papel(2.5, 12.5, 17, 16), "az:M5.5 15.5h11v10h-11zM11 15.5v10", "pe:M9 9.5c1-4 4-6 8-5.5|pe1:M16 1.5l4.5 2.7-4.5 2.8z", cx(iso(24, 17, 1.9), -2, -2, -2.2, 4, 4, 5, T("az"))),
-desSelecionarParedes: "az1:M7.5 3.5l17 15h-8l4.5 9-4 2-4.5-9-5 5.5z|az:M7.5 3.5l17 15h-8l4.5 9-4 2-4.5-9-5 5.5z",
-caixaSel: j("nd:M3.5 3.5h22v22h-22z|az2:M3.5 3.5h22v22h-22z|b:M7.5 8.5h9v7h-9z|n:M7.5 8.5h9v7h-9z", "az1:M16.5 14.5l14 10h-6.5l-4 5.5z|az:M16.5 14.5l14 10h-6.5l-4 5.5z"),
-similar: j(cx(iso(11, 12, 2.3), -2, -2, -2, 4, 4, 4, N), cx(iso(21, 21, 2.3), -2, -2, -2, 4, 4, 4, T("az"))),
-criarGrupo: j("azd:M3.5 3.5h25v25h-25z", cx(iso(11.5, 13, 1.9), -2, -2, -2, 4, 4, 4, N), cx(iso(20.5, 20, 1.9), -2, -2, -2, 4, 4, 4, N), "az1:M2 2h3v3h-3zM27 2h3v3h-3zM2 27h3v3h-3zM27 27h3v3h-3z"),
-telhado: casa(iso(16, 17, 2.5), "ma"),
-telhadoAuto: j(casa(iso(13.5, 15.5, 2.1), "ma"), BRILHO),
-telhadoAmbientes: j(plano(iso(16, 23, 2.05), -3.6, -3.6, 0, 7.2, 7.2, "am2", "am"), "ma1:" + pol(iso(16, 14, 2.05), [[-3, 3, 0], [3, 3, 0], [3, 0, 2.8], [-3, 0, 2.8]]) + "|ma3:" + pol(iso(16, 14, 2.05), [[3, -3, 0], [3, 3, 0], [3, 0, 2.8]]) + "|ma:" + pol(iso(16, 14, 2.05), [[-3, 3, 0], [3, 3, 0], [3, 0, 2.8], [-3, 0, 2.8]]) + pol(iso(16, 14, 2.05), [[3, -3, 0], [3, 3, 0], [3, 0, 2.8]])),
-estrutura: j("b:M4.5 24.5h23v4h-23z|n:M4.5 24.5h23v4h-23z|ma1:M1.5 21.5l14.5-14 14.5 14v3H1.5zM7 21.5h18l-9-8.7z|ma:M1.5 21.5l14.5-14 14.5 14v3H1.5zM7 21.5h18l-9-8.7zM16 12.8v8.7"),
-tesoura: "ma1:M1.5 24.5l14.5-17 14.5 17zM6.5 22h19l-9.5-11.2z|ma:M1.5 24.5l14.5-17 14.5 17zM6.5 22h19l-9.5-11.2z|ma:M16 11v11M10.8 17l2.7 5M21.2 17l-2.7 5|b:M1.5 24.5h6v4h-6zM24.5 24.5h6v4h-6z|n:M1.5 24.5h6v4h-6zM24.5 24.5h6v4h-6z",
-telha: (function () {
-var P = iso(16, 15.5, 2.05), o = [], i, q = function (x, w, y, h) { var z = function (v) { return 1.6 - (v + 3.6) * 0.45; }; return pol(P, [[x, y, z(y)], [x + w, y, z(y)], [x + w, y + h, z(y + h)], [x, y + h, z(y + h)]]); };
-for (i = 0; i < 6; i++) o.push((i % 2 ? "ma1:" : "ma2:") + q(-3.6 + i * 1.2, 1.2, -3.6, 7.2));
-return o.join("|") + "|ma:" + q(-3.6, 7.2, -3.6, 2.4) + q(-3.6, 7.2, -1.2, 2.4) + q(-3.6, 7.2, 1.2, 2.4) + q(-3.6, 2.4, -3.6, 7.2) + q(-1.2, 2.4, -3.6, 7.2) + q(1.2, 2.4, -3.6, 7.2);
-})(),
-calha: j("ma1:M2.5 3.5h9l10 8h-9z|ma:M2.5 3.5h9l10 8h-9z", "a:M12.5 13.5h16v3a8 8 0 0 1-16 0z|b:M20.5 13.5h8v3a8 8 0 0 1-8 8z|n:M12.5 13.5h16v3a8 8 0 0 1-16 0zM10.5 13.5h20|pe2:M14.5 16.5h12a6 6 0 0 1-12 0z|pe:M14.5 16.5h12a6 6 0 0 1-12 0z|pe1:M20.5 25c1.4 2 2 2.7 2 3.7a2 2 0 0 1-4 0c0-1 .6-1.7 2-3.7z"),
-calculadora: CALC,
-contorno: "nt:M2.5 9.5h27M2.5 22.5h27M9.5 2.5v27M22.5 2.5v27|ma2:M6.5 6.5h12v7h7v12h-19z|ma:M6.5 6.5h12v7h7v12h-19z|az1:M5 5h3v3H5zM17 5h3v3h-3zM17 12h3v3h-3zM24 12h3v3h-3zM24 24h3v3h-3zM5 24h3v3H5z",
-ajustarParedes: j("ma1:M2.5 13.5l13.5-10 13.5 10v3l-13.5-10-13.5 10z|ma:M2.5 13.5l13.5-10 13.5 10v3l-13.5-10-13.5 10z|b:M6.5 21.5h5v8h-5zM20.5 21.5h5v8h-5z|n:M6.5 21.5h5v8h-5zM20.5 21.5h5v8h-5z|az1:M9 14l3.5 4.5h-2v3h-3v-3h-2zM23 14l3.5 4.5h-2v3h-3v-3h-2z|az:M9 14l3.5 4.5h-2v3h-3v-3h-2zM23 14l3.5 4.5h-2v3h-3v-3h-2z"),
-conferirModulacao: j(cx(iso(12.5, 14, 2.5), -3.2, -.9, -2.4, 6.4, 1.8, 2, ["ma2", "ma1", "ma3"]), cx(iso(12.5, 14, 2.5), -1.8, -.9, -.4, 5, 1.8, 2, ["ma2", "ma1", "ma3"]), VISTO),
-paredecebola: "ma2:M2.5 5.5h27v21h-27z|ma1:M2.5 5.5h9v7h-9zM20.5 5.5h9v7h-9zM7 12.5h9v7h-9zM16 19.5h9v7h-9z|ma:M2.5 5.5h27v21h-27zM2.5 12.5h27M2.5 19.5h27M11.5 5.5v7M20.5 5.5v7M7 12.5v7M16 12.5v7M25 12.5v7M7.5 19.5v7M16 19.5v7M25 19.5v7",
-elevacoes: j("b:M4.5 10.5h23v16h-23z|n:M4.5 10.5h23v16h-23z|az1:M2.5 10.5l5-6h17l5 6z|az:M2.5 10.5l5-6h17l5 6z|pe2:M7.5 14.5h6v5h-6zM18.5 14.5h6v5h-6z|pe:M7.5 14.5h6v5h-6zM18.5 14.5h6v5h-6z|w:M14.5 19.5h3v7h-3z|n:M14.5 19.5h3v7h-3zM1.5 26.5h29"),
-bloco: (function () { var P = iso(16, 16, 3.1); return j(cx(P, -3, -1.6, -1.8, 6, 3.2, 3.4, T("ma")), "ma3:" + pol(P, [[-2.4, -.9, 1.6], [-.3, -.9, 1.6], [-.3, .9, 1.6], [-2.4, .9, 1.6]]) + pol(P, [[.4, -.9, 1.6], [2.5, -.9, 1.6], [2.5, .9, 1.6], [.4, .9, 1.6]]) + "|ma:" + pol(P, [[-2.4, -.9, 1.6], [-.3, -.9, 1.6], [-.3, .9, 1.6], [-2.4, .9, 1.6]]) + pol(P, [[.4, -.9, 1.6], [2.5, -.9, 1.6], [2.5, .9, 1.6], [.4, .9, 1.6]])); })(),
-prancha: j(papel(2.5, 5.5, 27, 21), "nt:M5.5 8.5h21v15h-21z|az:M8.5 11.5h9v8h-9zM13 11.5v4.5h4.5|a:M19.5 18.5h7v5h-7z|n:M19.5 18.5h7v5h-7z"),
-pilar: j(cx(iso(16, 22.5, 2.8), -2.4, -2.4, -.6, 4.8, 4.8, .9, N), cx(iso(16, 22.5, 2.8), -1, -1, .3, 2, 2, 6, T("az"))),
-viga: j(PIL(iso(16, 17.5, 3), -3, 0, -2.4, 4, N), PIL(iso(16, 17.5, 3), 3, 0, -2.4, 4, N), cx(iso(16, 17.5, 3), -4, -.8, 1.6, 8, 1.6, 1.5, T("az"))),
-varinha: "s:M4.5 26.5l15.5-15.5 2 2-15.5 15.5z|n:M4.5 26.5l15.5-15.5 2 2-15.5 15.5z|am1:M22.5 3l1.5 4.5 4.5 1.5-4.5 1.5-1.5 4.5-1.5-4.5-4.5-1.5 4.5-1.5zM10 5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9zM25.5 18l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z|am:M22.5 3l1.5 4.5 4.5 1.5-4.5 1.5-1.5 4.5-1.5-4.5-4.5-1.5 4.5-1.5zM10 5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9zM25.5 18l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z",
-concSugerir: j(cx(iso(12.5, 22, 2.6), -2, -2, -.6, 4, 4, .8, N), cx(iso(12.5, 22, 2.6), -.9, -.9, .2, 1.8, 1.8, 5.6, T("az")), BRILHO),
-prelancar: j(papel(2.5, 4.5, 27, 23), "nt:M8.5 4.5v23M23.5 4.5v23M2.5 9.5h27M2.5 22.5h27|az1:M6 7h5v5H6zM21 7h5v5h-5zM6 20h5v5H6zM21 20h5v5h-5z|az:M6 7h5v5H6zM21 7h5v5h-5zM6 20h5v5H6zM21 20h5v5h-5zM11 8.5h10M11 10.5h10M11 21.5h10M11 23.5h10"),
-projetoEstrutural: (function () { var P = iso(16, 19, 1.85), o = [], k = [[-3, -3], [3, -3], [-3, 3], [3, 3]], i; for (i = 0; i < 4; i++) o.push(PIL(P, k[i][0], k[i][1], -2, 4.4, N)); return j(o.join("|"), cx(P, -4, -4, 2.4, 8, 8, 1.2, T("az"))); })(),
-portico: "az1:M3.5 29.5v-16l12.5-9 12.5 9v16h-4v-13.8l-8.5-6.2-8.5 6.2v13.8z|az:M3.5 29.5v-16l12.5-9 12.5 9v16h-4v-13.8l-8.5-6.2-8.5 6.2v13.8z|n:M1 29.5h30|b:M2.5 27.5h6v2h-6zM23.5 27.5h6v2h-6z|n:M2.5 27.5h6v2h-6zM23.5 27.5h6v2h-6z",
-grafico: grafico("az"),
-desenhoFabricacao: j(papel(2.5, 5.5, 27, 21), "az1:M6.5 13.5h19v2h-8.5v4h8.5v2h-19v-2h8.5v-4h-8.5z|az:M6.5 13.5h19v2h-8.5v4h8.5v2h-19v-2h8.5v-4h-8.5z", "rx:M6.5 10h19M6.5 8.5v3M25.5 8.5v3"),
-numerar: j(cx(iso(11.5, 20, 2.6), -3, -.8, -1.2, 6, 1.6, 2.4, N), "rx2:c 23 9.5 6.5|rx:c 23 9.5 6.5M17.5 13l-5 5|rx:M21.5 7.5l2-1.5v7M21.5 13h4"),
-dinheiro: "vd1:M2.5 8.5h27v15h-27z|vd2:M5.5 11.5h21v9h-21z|vd:M2.5 8.5h27v15h-27zM5.5 11.5h21v9h-21z|w:c 16 16 3.4|vd:c 16 16 3.4M16 13.8v4.4M8.5 16h2M21.5 16h2|n:M4.5 26.5h23M6.5 29h19",
-guindaste: "s:M4.5 26.5h13v3h-13z|n:M4.5 26.5h13v3h-13z|am1:M9 4.5h4v22h-4z|am:M9 4.5h4v22h-4zM9 9l4 4-4 4 4 4-4 4|am1:M2.5 6.5h27v3h-27z|am:M2.5 6.5h27v3h-27zM11 2v4.5M11 2l12 4.5M11 2l-7 4.5|n:M25.5 9.5v7|az1:M21.5 16.5h8v6h-8z|az:M21.5 16.5h8v6h-8z",
-cebola: j(cx(iso(15, 16.2, 2.9), -2.6, -2.8, -1.6, 5.2, 1.4, 4, N), cx(iso(15, 16.2, 2.9), -2.6, -1.4, -1.6, 5.2, .7, 3.2, T("am")), cx(iso(15, 16.2, 2.9), -2.6, -.7, -1.6, 5.2, .7, 2.4, T("pe")), cx(iso(15, 16.2, 2.9), -2.6, 0, -1.6, 5.2, .7, 1.6, T("rx"))),
-paleta: "a:M16 3.5c7.5 0 13.5 5 13.5 11.5 0 4-3 6-6 6h-3c-2 0-2.5 2-1.5 3.5 1 2-.5 4-3 4-7.5 0-13.5-5.5-13.5-12.5s6-12.5 13.5-12.5z|n:M16 3.5c7.5 0 13.5 5 13.5 11.5 0 4-3 6-6 6h-3c-2 0-2.5 2-1.5 3.5 1 2-.5 4-3 4-7.5 0-13.5-5.5-13.5-12.5s6-12.5 13.5-12.5z|vm1:c 10 9.5 2.2|am1:c 17.5 7.5 2.2|vd1:c 24 12 2.2|az1:c 7.5 16.5 2.2|rx1:c 10.5 22.5 2.2",
-paginarPiso: (function () { var P = iso(16, 16, 1.65), o = [], i, k; for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) o.push(plano(P, -4.5 + i * 3, -4.5 + k * 3, 0, 3, 3, (i + k) % 2 ? "az2" : "az1", "az")); return o.join("|"); })(),
-revestimento: "a:M12.5 12.5L7.2 7.2A12.5 12.5 0 0 1 24 6.4L20.5 12z|b:M20.5 12L24 6.4A12.5 12.5 0 0 1 26.8 22.2L21.5 19.5z|c:M21.5 19.5L26.8 22.2A12.5 12.5 0 0 1 9.8 26.8L13.5 21z|ma2:M13.5 21L9.8 26.8A12.5 12.5 0 0 1 7.2 7.2L12.5 12.5z|ma1:M12.5 12.5L20.5 12L21.5 19.5L13.5 21z|n:c 16 16 12.5M12.5 12.5L7.2 7.2M20.5 12L24 6.4M21.5 19.5L26.8 22.2M13.5 21L9.8 26.8|ma:M12.5 12.5L20.5 12L21.5 19.5L13.5 21z",
-azulejo: "a:M3.5 3.5h25v25h-25z|az1:M3.5 3.5h8v8h-8zM20.5 3.5h8v8h-8zM12.5 12h7.5v8h-7.5zM3.5 20.5h8v8h-8zM20.5 20.5h8v8h-8z|az:M3.5 3.5h25v25h-25zM12 3.5v25M20 3.5v25M3.5 12h25M3.5 20h25",
-forro: j(cx(iso(16, 10, 2.15), -3.4, -3.4, -.4, 6.8, 6.8, .7, ["a", "az1", "az3"]), "n:M3.5 12.5v12M28.5 12.5v12M16 19v11|am1:c 16 9.5 1.8"),
-sanca: j("b:M3.5 3.5h25v5h-25z|n:M3.5 3.5h25v5h-25z|a:M3.5 8.5h7v8h9v-4h9v-4z|n:M3.5 8.5v8h11v-4h14v-4|am1:M15.5 13.5h4v2h-4z|am:M17.5 17.5v5M21 16.5l4 4M14 16.5l-4 6M24 14.5l5 1.5"),
-familia: j(cx(iso(10, 11, 2.1), -2, -2, -2, 4, 4, 4, N), cx(iso(22.5, 11, 2.1), -2, -2, -2, 4, 4, 4, T("az")), cx(iso(16.2, 22, 2.1), -2, -2, -2, 4, 4, 4, N)),
-engrenagem: ENG,
-mesa: j(cx(iso(16, 12, 2.5), -3.4, -2.4, 0, 6.8, 4.8, .7, T("ma")), "ma3:M2.5 12.5h2v11h-2zM17.5 20h2v9.5h-2zM27.5 15h2v11h-2z|ma:M2.5 12.5h2v11h-2zM17.5 20h2v9.5h-2zM27.5 15h2v11h-2z"),
-inserirModulo: j(cx(iso(13.5, 17, 2.8), -2.2, -1.6, -3, 4.4, 3.2, 6, T("ma")), lin(iso(13.5, 17, 2.8), "ma", [0, 1.6, -3], [0, 1.6, 3]), MAIS),
-editar: j(cx(iso(12.5, 18, 2.6), -2.2, -1.6, -2.6, 4.4, 3.2, 5.4, T("ma")), "am1:M27.5 11.5l3 3-9.5 10-4 1 1-4z|n:M27.5 11.5l3 3-9.5 10-4 1 1-4zM25.2 13.8l3 3"),
-explodirPecas: j(cx(iso(8, 17, 2.2), -.4, -2, -2.4, .8, 4, 5, T("ma")), cx(iso(16, 17, 2.2), -.4, -2, -2.4, .8, 4, 5, N), cx(iso(24, 17, 2.2), -.4, -2, -2.4, .8, 4, 5, T("ma")), "az:M7 27.5h18|az1:M3 27.5l4-2.5v5zM29 27.5l-4-2.500v5z"),
-chapasFitas: j(plano(iso(15, 21.5, 2), -3.4, -3.4, 0, 6.8, 6.8, "ma3", "ma"), plano(iso(15, 17, 2), -3.4, -3.4, 0, 6.8, 6.8, "ma1", "ma"), plano(iso(15, 12.5, 2), -3.4, -3.4, 0, 6.8, 6.8, "ma2", "ma"), "w:c 25.5 7 4.5|n:c 25.5 7 4.5;c 25.5 7 1.5"),
-planoCorte: j("ma2:M2.5 5.5h27v21h-27z|ma1:M2.5 5.5h11v12h-11zM13.5 5.5h9v7h-9zM2.5 17.500h17v9h-17z|ma:M2.5 5.5h27v21h-27zM13.5 5.5v12M2.5 17.500h17M22.5 5.5v7h-9M19.5 12.5v14|vmd:M1 17.500h30"),
-excel: j(folha(5.5, 2.5, 20, 27), "vd1:M8.5 11.500h14v4h-14z|vd:M8.5 11.500h14v14h-14zM8.5 15.500h14M8.5 20.500h14M13.5 11.500v14M18 11.500v14"),
-pergolado: j("ma3:M5 11h2.500v18.500H5zM24.5 11h2.500v18.500h-2.500z|ma1:M1.5 8.500h29v3h-29z|ma:M5 11.500v18h2.500v-18M24.5 11.500v18h2.500v-18M1.5 8.500h29v3h-29z|ma2:M4.5 4.500h3v4h-3zM10.5 4.500h3v4h-3zM16.5 4.500h3v4h-3zM22.5 4.500h3v4h-3z|ma:M4.5 4.500h3v4h-3zM10.5 4.500h3v4h-3zM16.5 4.500h3v4h-3zM22.5 4.500h3v4h-3z|vd:M1.5 29.500h29"),
-deck: (function () { var P = iso(16, 15, 2), o = [cx(P, -3.6, -3.6, -1, 7.2, 7.2, 1, T("ma"))], i; for (i = 1; i < 5; i++) o.push(lin(P, "ma", [-3.6 + i * 1.44, -3.6, 0], [-3.6 + i * 1.44, 3.6, 0])); return o.join("|"); })(),
-revolucao: "nd:M16 1.500v29|az2:M8.5 9.500c-3 4-3 12 0 16h15c3-4 3-12 0-16z|az1:M16 9.500h7.500c3 4 3 12 0 16h-7.500z|a:e 16 9.5 7.5 2.8|az:M8.5 9.500c-3 4-3 12 0 16M23.5 9.500c3 4 3 12 0 16M8.5 25.500c2 3 13 3 15 0;e 16 9.5 7.5 2.8",
-varredura: "az2:M3.5 21.500c0-10 6-16 16-16v8c-5 0-8 3-8 8z|az3:M11.5 21.500c0-5 3-8 8-8l4 2c-5 0-8 3-8 8z|az:M3.5 21.500c0-10 6-16 16-16v8c-5 0-8 3-8 8zM11.5 21.500l4 2c0-5 3-8 8-8l-4-2|az1:M3.5 21.500h8l4 2v5h-8l-4-2z|az:M3.5 21.500h8l4 2v5h-8l-4-2z|am:M24 8l4-4M28.5 8v-4.500h-4.5",
-unir: j(cx(iso(12, 13, 2.5), -2, -2, -2, 4, 4, 4, T("vd")), cx(iso(20, 20, 2.5), -2, -2, -2, 4, 4, 4, T("vd"))),
-subtrair: j(cx(iso(13, 14, 2.8), -2.2, -2.2, -2.2, 4.4, 4.4, 4.4, N), "vmd:" + pol(iso(22, 21, 2.3), [[-2, -2, 2], [2, -2, 2], [2, 2, 2], [-2, 2, 2]]) + pol(iso(22, 21, 2.3), [[-2, 2, -2], [2, 2, -2], [2, 2, 2], [-2, 2, 2]]) + pol(iso(22, 21, 2.3), [[2, -2, -2], [2, 2, -2], [2, 2, 2], [2, -2, 2]])),
-expandir: j(cx(iso(14, 19.5, 2.8), -2.4, -2.4, -1.8, 4.8, 4.8, 2.4, N), "az1:M14 2.500l5 6h-3v7h-4v-7h-3z|az:M14 2.500l5 6h-3v7h-4v-7h-3z"),
-terreno: "vd2:M2.5 19.500l7-10 6 5 6-9 8 13v5l-13 6-14-6z|vd1:M2.5 19.500l14 6 13-7v5l-13 6-14-6z|ma1:M2.5 23l14 5.5 13-6v2l-13 6-14-5.500z|vd:M2.5 19.500l7-10 6 5 6-9 8 13-13 7zM9.5 9.500l3 13.500M15.5 14.500l1 11M21.5 5.500l1 16|ma:M2.5 19.500v5.500l14 5.5 13-6v-6",
-curvas: "vd2:M4.5 17c0-8 6-12.5 12-12.500s11.5 4 11.5 10-5 13-12.5 13-11-4-11-10.500z|vd1:M9.5 17c0-4.5 3.5-7.5 7-7.500s7 2.5 7 6-3 7.5-7.5 7.5-6.5-2.5-6.5-6z|ma1:M13.5 16.500c0-2 1.5-3.5 3-3.500s3 1 3 2.7-1.2 3-3 3-3-.7-3-2.200z|vd:M4.5 17c0-8 6-12.5 12-12.500s11.5 4 11.5 10-5 13-12.5 13-11-4-11-10.500zM9.5 17c0-4.5 3.5-7.5 7-7.500s7 2.5 7 6-3 7.5-7.5 7.5-6.5-2.5-6.5-6z",
-plataforma: j("vd1:M1.5 21.500l6-6h17l6 6v8h-29z|vd:M1.5 21.500l6-6h17l6 6v8h-29z", cx(iso(16, 11, 2.4), -3, -3, -1, 6, 6, 1, T("ma"))),
-divisa: "vd2:M5.5 8.500l18-4 4 18-19 4z|vd:M5.5 8.500l18-4 4 18-19 4z|vm1:c 5.5 8.5 2.4;c 23.5 4.5 2.4;c 27.5 22.5 2.4;c 8.5 26.5 2.4|vmd:M5.5 8.500l18-4 4 18-19 4z",
-sol: "am1:c 16 16 6|am:c 16 16 6M16 2v4.500M16 25.500v4.500M2 16h4.500M25.5 16h4.500M6 6l3.2 3.200M22.8 22.800l3.2 3.200M6 26l3.2-3.200M22.8 9.200l3.2-3.2",
-regua: "am2:M2.5 10.500h27v11h-27z|am:M2.5 10.500h27v11h-27zM6.5 10.500v6M10.5 10.500v4M14.5 10.500v6M18.5 10.500v4M22.5 10.500v6M26.5 10.500v4",
-tabela: "w:M3.5 5.500h25v21h-25z|az1:M3.5 5.500h25v5h-25z|a:M3.5 10.500h7v16h-7z|n:M3.5 5.500h25v21h-25zM3.5 10.500h25M3.5 15.500h25M3.5 21h25M10.5 5.500v21M19.5 5.500v21",
-chuva: "b:M8.5 15.5a4.5 4.5 0 0 1-.5-9 7 7 0 0 1 13.5-1 5 5 0 0 1 1.5 10z|n:M8.5 15.5a4.5 4.5 0 0 1-.5-9 7 7 0 0 1 13.5-1 5 5 0 0 1 1.5 10z|pe:M9.5 18l-2 4.500M9 18l-2 4.500M15.5 18l-2 4.500M15 18l-2 4.500M21.5 18l-2 4.500M21 18l-2 4.5|vd1:M2.5 29.500v-3l8-2 10 2 9-3v6z|vd:M2.5 29.500v-3l8-2 10 2 9-3v6z",
-quimica: "w:M12.5 3.500v9l-8.5 14a2 2 0 0 0 1.7 3h20.600a2 2 0 0 0 1.7-3l-8.5-14v-9z|pe2:M9 19.500h14l4.5 7.500a1.7 1.7 0 0 1-1.5 2.500h-20a1.7 1.7 0 0 1-1.5-2.500z|pe1:M7 23h18l2.5 4a1.7 1.7 0 0 1-1.5 2.500h-20a1.7 1.7 0 0 1-1.5-2.500z|n:M12.5 3.500v9l-8.5 14a2 2 0 0 0 1.7 3h20.600a2 2 0 0 0 1.7-3l-8.5-14v-9M10.5 3.500h11|wf:c 12 26 1.2;c 18.5 24.5 1;c 20.5 27 .8",
-drenagem: j("b:M2.5 3.500h27v5h-27z|a:M2.5 3.500h27v2h-27z|n:M2.5 3.500h27v5h-27z|c:M11.5 8.500h9v14h-9z|w:M13.5 8.500h5v14h-5z|n:M11.5 8.500h9v14h-9zM13.5 8.500v14M18.5 8.500v14M13.5 3.500v5M16 3.500v5M18.5 3.500v5|pe1:M16 11c1.2 1.7 1.8 2.5 1.8 3.500a1.8 1.8 0 0 1-3.6 0c0-1 .6-1.8 1.8-3.500z", tuboH(21, 2.5, 29.5, "pe")),
-redeAgua: j(tuboH(17, 2.5, 29.5, "az"), anel(8.5, 15, 4, 12), anel(19.5, 15, 4, 12), "b:M14.5 9.500h3v7.500h-3z|n:M14.5 9.500h3v7.500h-3z|vm1:M10.5 6.500h11v3h-11z|vm:M10.5 6.500h11v3h-11z|pe1:M26 3c1.5 2.2 2.5 3.5 2.5 4.800a2.5 2.5 0 0 1-5 0c0-1.3 1-2.6 2.5-4.800z|pe:M26 3c1.5 2.2 2.5 3.5 2.5 4.800a2.5 2.5 0 0 1-5 0c0-1.3 1-2.6 2.5-4.800z"),
-redeEsgoto: j(tuboH(20, 2.5, 29.5, "ma"), "b:M9.5 7.500h13v22h-13z|a:M9.5 7.500h5v22h-5z|n:M9.5 7.500v22h13v-22|c:e 16 7.5 6.5 3|n:e 16 7.5 6.5 3|s:e 16 7 4 1.6|w:c 16 24 3.5|ma:c 16 24 3.5"),
-tanque: "ma1:M1.5 12.500h29v16h-29z|ma3:M1.5 24.500h29v4h-29z|pe2:M4.5 12.500h23c-1.5 7-6 10-11.5 10s-10-3-11.5-10z|pe1:M5.5 15.500h21c-2 5-6 7-10.5 7s-8.5-2-10.5-7z|pe:M4.5 12.500h23c-1.5 7-6 10-11.5 10s-10-3-11.5-10zM10.5 18.500h4M17.5 17.500h5|ma:M1.5 12.500v16h29v-16h-3M1.5 12.500h3|vd:M2 11.500v-4M4 11.500v-6M28 11.500v-6M30 11.500v-4",
-loteamento: "c:M2.5 2.500h27v27h-27z|vd1:M2.5 2.500h11.500v11.500h-11.500zM18.5 2.500h11v11.500h-11zM2.5 18.500h11.500v11h-11.500zM18.5 18.500h11v11h-11z|vd2:M2.5 2.500h5.500v11.500h-5.500zM18.5 2.500h11v5.500h-11zM2.5 18.500h11.500v5.500h-11.500zM24 18.500h5.500v11h-5.500z|vd:M2.5 2.500h11.500v11.500h-11.500zM18.5 2.500h11v11.500h-11zM2.5 18.500h11.500v11h-11.500zM18.5 18.500h11v11h-11zM8 2.500v11.500M18.5 8h11M2.5 24h11.500M24 18.500v11|wl:M16.3 3v4M16.3 10v4M16.3 18v4M16.3 25v4",
-bueiro: j("vd1:M1.5 8.500l5-4h19l5 4v2h-29z|vd:M1.5 8.500l5-4h19l5 4", "b:M3.5 10.500h25v15h-25z|n:M3.5 10.500h25v15h-25z|c:M7.5 14.500h7v11h-7zM17.5 14.500h7v11h-7z|n:M7.5 14.500h7v11h-7zM17.5 14.500h7v11h-7z|pe1:M7.5 21.500h7v4h-7zM17.5 21.500h7v4h-7z|pe2:M3.5 25.500h25l2 4h-29z|pe:M3.5 25.500h25l2 4h-29zM9.5 27.500h5M18.5 27.500h4"),
-poste: "am2:M17.5 9l-6 17h18l-6-17z|s:M7 6.500h2.500v21H7z|n:M7 27.500v-20a4 4 0 0 1 4-4h7M9.5 27.500v-19a2.5 2.5 0 0 1 2.5-2.500h6|b:M17.5 3.500h7l2 4h-11z|n:M17.5 3.500h7l2 4h-11z|am1:M17 7.500h7.500a3.7 3 0 0 1-7.5 0z|am:M17 7.500h7.500a3.7 3 0 0 1-7.5 0z|c:M3.5 27.500h9v2h-9z|n:M3.5 27.500h9v2h-9zM12.5 29.500h18",
-placaVia: "s:M14.5 18.500h3v11h-3z|n:M14.5 18.500v11h3v-11M8 29.500h16|am1:M16 2.500l9.5 9.5-9.5 9.5-9.5-9.500z|am:M16 2.500l9.5 9.5-9.5 9.5-9.5-9.500zM16 4.800l7.2 7.2-7.2 7.2-7.2-7.200z|n:M13.5 15.500v-3a2 2 0 0 1 2-2h3M16.5 8l2.5 2.5-2.5 2.5",
-contencao: "ma1:M15.5 5.500l14-2v26h-14z|ma3:M15.5 20.500h14v9h-14z|ma:M15.5 5.500l14-2v26h-14M19 11l2 2M24 9l2 2M20 17l2 2M25 15l2 2M20 24l2 2M25 23l2 2|vd:M15.5 5l14-2M15.5 4.500l14-2|b:M10.5 4.500h5v21h-5z|a:M10.5 4.500h2.500v21h-2.500z|c:M5.5 25.500h16v4h-16z|n:M10.5 4.500h5v21h-5zM5.5 25.500h16v4h-16zM1 29.500h4.5",
-ponte: "pe2:M1.5 24.500h29v5h-29z|pe:M3 26.500h5M12 27.500h6M22 26.500h6|b:M7.5 15.500h4v11h-4zM20.5 15.500h4v11h-4z|n:M7.5 15.500h4v11h-4zM20.5 15.500h4v11h-4z|az1:M1.5 11.500h29v4h-29z|az:M1.5 11.500h29v4h-29zM1.5 7.500h29M4.5 7.500v4M9.5 7.500v4M14.5 7.500v4M19.5 7.500v4M24.5 7.500v4M28.5 7.500v4",
-pavimentacao: j(cx(iso(16, 21, 2), -3.6, -3.6, -1.2, 7.2, 7.2, 1.6, T("ma")), cx(iso(16, 17.5, 2), -3.6, -3.6, -1.2, 7.2, 7.2, 1.6, T("am")), cx(iso(16, 14, 2), -3.6, -3.6, -1.2, 7.2, 7.2, 1.6, ["s", "b", "c"]), lin(iso(16, 14, 2), "wl", [-2.6, 0, .4], [-1, 0, .4]), lin(iso(16, 14, 2), "wl", [.6, 0, .4], [2.4, 0, .4])),
-entorno3d: (function () { var P = iso(16, 20, 2.1); return j(plano(P, -3.5, -3.5, 0, 7, 7, "vd1", "vd"), cx(P, -2.8, -2.8, 0, 2.2, 2.2, 5.4, N), cx(P, .6, -2.8, 0, 2.2, 2.2, 3, N), cx(P, -2.8, .6, 0, 2.2, 2.2, 2.2, N), cx(P, .6, .6, 0, 2.2, 2.2, 1.6, T("az"))); })(),
-superficies: "vd2:M2.5 14.500l10-7 17 5-9 12z|vd1:M2.5 14.500l8 4.5 10 5.5 9-12-9.5 3z|vd:M2.5 14.500l10-7 17 5-9 12zM6.5 11.700l11 9.300M12.5 7.500l8 8-10 3.500M12.5 7.500l-2 11.500M20.5 9.900l-.5 5.6.5 9M2.5 14.500l18 1 9-3|ma:M2.5 18.500l18 10 9-12",
-terrenoMapa: "a:M2.5 8.500l9-3 9 3 9-3v20l-9 3-9-3-9 3z|vd2:M2.5 8.500l9-3v20l-9 3zM20.5 8.500l9-3v20l-9 3z|n:M2.5 8.500l9-3 9 3 9-3v20l-9 3-9-3-9 3zM11.5 5.500v20M20.5 8.500v20|pe:M3 21c5-1 6-5 9-5s6 6 17 2|vm1:M20 3a6 6 0 0 1 6 6c0 4-6 10.5-6 10.500s-6-6.5-6-10.500a6 6 0 0 1 6-6z|vm:M20 3a6 6 0 0 1 6 6c0 4-6 10.5-6 10.500s-6-6.5-6-10.500a6 6 0 0 1 6-6z|wf:c 20 9 2.3",
-corredor: "vd1:M2.5 6.500h27v23h-27z|s:M13.5 6.500h5l8 23h-21z|vd:M2.5 6.500h27v23h-27z|n:M13.5 6.500l-8 23M18.5 6.500l8 23|wl:M16 8v3M16 14v4M16 22v5",
-greide: "w:M3.5 3.500h26v25h-26z|nt:M9.5 3.500v25M15.5 3.500v25M21.5 3.500v25M3.5 9.500h26M3.5 15.500h26M3.5 21.500h26|n:M3.5 3.500v25h26|ma:M3.5 20l6-6 6 5 6-9 8 6|vm:M3.5 17.500c8-3 14-2 26-7M3.5 16.500c8-3 14-2 26-7",
-secaoVia: "ma1:M1.5 26.500v-8l6-3h17l6 3v8z|ma3:M1.5 22.500h29v4h-29z|ma:M1.5 26.500v-8l6-3h17l6 3v8z|s:M7.5 12.500h17v3h-17z|n:M7.5 12.500h17v3h-17z|vd:M1.5 18l6-3M24.5 15l6 3|az:M7.5 7.500h17M7.5 5v5M24.5 5v5M16 6v3",
-eixoVia: "s:M3 24.500c9 0 9-18 26-18v5c-13 0-12 18-26 18z|n:M3 24.500c9 0 9-18 26-18M3 29.500c14 0 13-18 26-18|wl:M4 27c11 0 11-18 24-18|az1:c 9 25.5 2;c 15 17 2;c 23 9.5 2|az:c 9 25.5 2;c 15 17 2;c 23 9.5 2",
-compararSup: j(plano(iso(16, 22, 2), -3.5, -3.5, 0, 7, 7, "ma1", "ma"), plano(iso(16, 13, 2), -3.5, -3.5, 0, 7, 7, "vd2", "vd"), "az:M16 15v5M14 18l2 2.5 2-2.500M7 15v5M25 15v5"),
-extrusao: j(cx(iso(14, 20.5, 2.7), -2.3, -2.3, -1.2, 4.6, 4.6, 3.4, T("az")), "n:M27.5 25.500v-14M25 14l2.5-3 2.5 3"),
-calcular: j(CALC, "vd1:c 24.5 24.5 6|wl:M21.5 24.500l2.3 2.5 4-5"),
-desLinha: "az:M6 26.500l20-20M5.3 25.800l20-20|az1:M3 24.500h5v5H3zM24 3.500h5v5h-5z",
-nuvem: "pe2:M8.5 24.500a5.5 5.5 0 0 1-.500-11 8 8 0 0 1 15.5-1.5 6.3 6.3 0 0 1 0 12.500z|pe:M8.5 24.500a5.5 5.5 0 0 1-.500-11 8 8 0 0 1 15.5-1.5 6.3 6.3 0 0 1 0 12.500z",
-pranchasProjeto: j("b:M9.5 3.500h20v14h-20z|n:M9.5 3.500h20v14h-20z|a:M6.5 7.500h20v14h-20z|n:M6.5 7.500h20v14h-20z", papel(2.5, 11.5, 21, 15), "az:M5.5 14.500h8v7h-8zM9.5 14.500v7|a:M16.5 20.500h7v6h-7z|n:M16.5 20.500h7v6h-7z"),
-novaFolha: j(papel(2.5, 4.5, 25, 19), "nt:M5.5 7.500h19v13h-19z|a:M17.5 15.500h7v5h-7z|n:M17.5 15.500h7v5h-7z", MAIS),
-posicionar: j(papel(2.5, 5.5, 27, 21), "nt:M5.5 8.500h21v15h-21z|az2:M8.5 11.500h11v8h-11z|az:M8.5 11.500h11v8h-11zM14 8.500v14M5.5 15.500h17"),
-janelas: j("b:M10.5 4.500h19v15h-19z|c:M10.5 4.500h19v4h-19z|n:M10.5 4.500h19v15h-19zM10.5 8.500h19|w:M2.5 11.500h20v16h-20z|az1:M2.5 11.500h20v4.500h-20z|az:M2.5 11.500h20v16h-20zM2.5 16h20"),
-fecharInativas: j("b:M8.5 3.500h20v15h-20z|n:M8.5 3.500h20v15h-20z|w:M3.5 8.500h20v16h-20z|a:M3.5 8.500h20v4h-20z|n:M3.5 8.500h20v16h-20zM3.5 12.500h20", XIS),
-clash: j(cx(iso(12, 18, 2.4), -3.6, -.8, -1, 7.2, 1.6, 1.6, N), tuboV(14, 4, 27, "az"), "vm1:M18 9.500l2 3.5 4-1.5-1.5 4 3.5 2-3.5 2 1.5 4-4-1.5-2 3.5-2-3.5-4 1.5 1.5-4-3.5-2 3.5-2-1.5-4 4 1.500z|vm:M18 9.500l2 3.5 4-1.5-1.5 4 3.5 2-3.5 2 1.5 4-4-1.5-2 3.5-2-3.5-4 1.5 1.5-4-3.5-2 3.5-2-1.5-4 4 1.500z"),
-cronograma: "w:M2.5 4.500h27v23h-27z|c:M2.5 4.500h27v5h-27z|n:M2.5 4.500h27v23h-27z|nt:M9.5 9.500v18M16.5 9.500v18M23.5 9.500v18|az1:M4.5 12h9v3h-9z|am1:M10.5 17h9v3h-9z|vd1:M17.5 22h10v3h-10z|az:M4.5 12h9v3h-9z|am:M10.5 17h9v3h-9z|vd:M17.5 22h10v3h-10z",
-ciclo: "pe1:M16 3.500a12.5 12.5 0 0 1 11.8 8.400l2.7-1-2.5 8-7.5-4 2.9-1a7.8 7.8 0 0 0-7.4-5.200c-3 0-5.5 1.6-6.9 4l-4.1-2.300a12.5 12.5 0 0 1 11-6.900zM16 28.500a12.5 12.5 0 0 1-11.8-8.400l-2.7 1 2.5-8 7.5 4-2.9 1a7.8 7.8 0 0 0 7.4 5.200c3 0 5.5-1.6 6.9-4l4.1 2.300a12.5 12.5 0 0 1-11 6.900z|pe:M16 3.500a12.5 12.5 0 0 1 11.8 8.400l2.7-1-2.5 8-7.5-4 2.9-1a7.8 7.8 0 0 0-7.4-5.200c-3 0-5.5 1.6-6.9 4l-4.1-2.300a12.5 12.5 0 0 1 11-6.900zM16 28.500a12.5 12.5 0 0 1-11.8-8.400l-2.7 1 2.5-8 7.5 4-2.9 1a7.8 7.8 0 0 0 7.4 5.200c3 0 5.5-1.6 6.9-4l4.1 2.300a12.5 12.5 0 0 1-11 6.900z",
-criterios: j(prancheta("am1:M9.5 11.500h3v3h-3zM9.5 16.500h3v3h-3zM9.5 21.500h3v3h-3z|am:M9.5 11.500h3v3h-3zM9.5 16.500h3v3h-3zM9.5 21.500h3v3h-3z|nt:M14.5 13h6M14.5 18h6M14.5 23h6")),
-extintor: "vm1:M9.5 13.500a5.5 5.5 0 0 1 11 0v16h-11z|vm:M9.5 13.500a5.5 5.5 0 0 1 11 0v16h-11z|w:M11.5 17.500h7v6h-7z|vm:M11.5 17.500h7v6h-7z|c:M13.5 4.500h3v3.500h-3z|n:M13.5 4.500h3v3.500h-3zM11 4.500l10-2M16.5 6.500h5c4 0 5 4 5 9|c:M24.5 15.500h4v4h-4z|n:M24.5 15.500h4v4h-4z",
-quantIlustrado: j(cx(iso(10.5, 12, 2.2), -2, -2, -2, 4, 4, 4, T("az")), papel(14.5, 12.5, 15, 17), "nt:M14.5 17.500h15M14.5 21.500h15M14.5 25.500h15M23.5 12.500v17"),
-ia: "a:M6.5 8.500h19v15h-19z|n:M6.5 8.500h19v15h-19zM10.5 8.500v-4M16 8.500v-4M21.5 8.500v-4M10.5 27.500v-4M16 27.500v-4M21.5 27.500v-4M6.5 12.500h-4M6.5 19.500h-4M29.5 12.500h-4M29.5 19.500h-4|rx1:M16 10.500l1.7 3.8 3.8 1.7-3.8 1.7-1.7 3.8-1.7-3.8-3.8-1.7 3.8-1.700z|rx:M16 10.500l1.7 3.8 3.8 1.7-3.8 1.7-1.7 3.8-1.7-3.8-3.8-1.7 3.8-1.700z",
-insumo: j(cx(iso(16, 17, 3), -2.4, -2.4, -2.4, 4.8, 4.8, 4.6, T("ma")), "am1:" + pol(iso(16, 17, 3), [[-.5, -2.4, 2.2], [.5, -2.4, 2.2], [.5, 2.4, 2.2], [-.5, 2.4, 2.2]]) + pol(iso(16, 17, 3), [[-.5, 2.4, 2.2], [.5, 2.4, 2.2], [.5, 2.4, .4], [-.5, 2.4, .4]])),
-cotasAuto: j("b:M4.5 12.500h16v12h-16z|n:M4.5 12.500h16v12h-16z", cota(4.5, 20.5, 6, "rx"), BRILHO),
-balanca: "c:M14.5 5.500h3v20h-3z|n:M14.5 5.500h3v20h-3zM4 7.500h24|b:M9.5 25.500h13v4h-13z|n:M9.5 25.500h13v4h-13zM6.5 7.500l-4 10M6.5 7.500l4 10M25.5 7.500l-4 10M25.5 7.500l4 10|am1:M2 17.500h9a4.5 4.5 0 0 1-9 0zM21 17.500h9a4.5 4.5 0 0 1-9 0z|am:M2 17.500h9a4.5 4.5 0 0 1-9 0zM21 17.500h9a4.5 4.5 0 0 1-9 0z",
-clique: j(cx(iso(13, 13, 2.5), -2.2, -2.2, -2.2, 4.4, 4.4, 4.4, N), "az1:M17.5 15.500l12 9h-6l-3 5.500z|az:M17.5 15.500l12 9h-6l-3 5.500z"),
-caminhao: "b:M2.5 9.500h17v13h-17z|n:M2.5 9.500h17v13h-17z|am1:M19.5 13.500h6l4 5v4h-10z|am:M19.5 13.500h6l4 5v4h-10z|pe2:M21.5 15h3.500l2.5 3.500h-6z|pe:M21.5 15h3.500l2.5 3.500h-6z|c:c 8 24 3;c 24.5 24 3|n:c 8 24 3;c 24.5 24 3|w:c 8 24 1;c 24.5 24 1",
-pavimentos: pilha("az", 4),
-imprimir: "w:M9.5 3.5h13v9h-13z|n:M9.5 12.5v-9h13v9|b:M3.5 12.5h25v12h-25z|a:M3.5 12.5h25v4h-25z|n:M3.5 12.5h25v12h-25zM3.5 16.5h25|w:M8.5 20.5h15v8h-15z|n:M8.5 20.5h15v8h-15z|nt:M11 23.5h10M11 26h6|vd1:M23.5 13.5h3v2h-3z",
-pdf: "w:M6.5 2.5h14l6 6v20h-20z|n:M6.5 12.5v-10h14l6 6v4M20.5 2.5v6h6M6.5 25.5v3h20v-3|vm1:M2.5 12.5h27v13h-27z|vm:M2.5 12.5h27v13h-27z|wl:M7 23v-7.5h2.5a2.3 2.3 0 0 1 0 4.5h-2.5M14 15.5v7h1.800c3.600 0 3.600-7 0-7zM22 23v-7.5h4.5M22 19h3.5",
-cubo: CUBO, quadrado: CUBO, revit: j(CUBOP, CICLO)
-};
-var FL = "w:M3.5 1.5h6l3 3v10h-9z|n:M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3";
-var C16 = "a:M8 1.500l6 3-6 3-6-3z|b:M2 4.500l6 3v7l-6-3z|c:M14 4.500l-6 3v7l6-3z";
-var MIUDOS = {
-abrir: "am3:M1.5 3.500h4l1.5 1.500h6v2h-11.500z|am1:M3.5 6.500h11.500l-2.5 7h-11z|am:M1.5 13.500v-10h4l1.5 1.500h6v1.500M3.5 6.500h11.500l-2.5 7h-11z",
-pasta: "am1:M1.5 3.500h4l1.5 2h7.500v8h-13z|am:M1.5 3.500h4l1.5 2h7.500v8h-13z",
-salvar: "az1:M1.5 1.500h11l2 2v11h-13z|az:M1.5 1.500h11l2 2v11h-13z|wf:M4 2h6v4h-6zM4 9h8v5h-8z|az3:M8 2.500h1.500v3h-1.500z|az:M5.5 11.500h5",
-desfazer: "az:M3 5.500h7a4 4 0 0 1 0 8h-4M3 5.500l3.5-3.500M3 5.500l3.5 3.5",
-refazer: "az:M13 5.500h-7a4 4 0 0 0 0 8h4M13 5.500l-3.5-3.500M13 5.500l-3.5 3.5",
-imprimir: "w:M4.5 1.500h7v4h-7z|n:M4.5 5.500v-4h7v4|c:M1.5 5.500h13v6h-13z|n:M1.5 5.500h13v6h-13z|w:M4.5 9.500h7v5h-7z|n:M4.5 9.500h7v5h-7z|nt:M6 11.500h4|vd1:M11.5 7h1.500v1h-1.500z",
-pdf: "w:M3.5 1.500h6l3 3v10h-9z|n:M3.5 7v-5.500h6l3 3v2.500M9.5 1.500v3h3M3.5 14.500h9|vm1:M1 7h14v6h-14z|wl:M3.5 12v-3.500h1.200a.8.8 0 0 1 0 1.700h-1.200M7.5 8.500v3h.8c1.7 0 1.7-3 0-3zM11.5 12v-3.500h2M11.5 10.200h1.7",
-medir: "am1:M1.5 5.500l4-4 9 9-4 4z|am:M1.5 5.500l4-4 9 9-4 4zM4 8l1.5-1.500M6 10l2.5-2.500M8.5 12l1.5-1.5",
-regua: "am1:M1.5 5.500h13v5h-13z|am:M1.5 5.500h13v5h-13zM4.5 5.500v2.500M7.5 5.500v2.500M10.5 5.500v2.5",
-cotaLinear: "b:M2.5 10.500h11v3h-11z|n:M2.5 10.500h11v3h-11z|rx:M1 4.500h14M2.5 2v7M13.5 2v7M1.5 5.500l2-2M12.5 5.500l2-2",
-nota: "rx2:M5.5 1.500h9v6h-9z|rx:M5.5 1.500h9v6h-9zM7.5 4.500h5M5.5 7.500l-4 6|rx1:M0.5 12h3v3h-3z",
-etiqueta: "rx2:M1.5 1.500h6l7 7-6 6-7-7z|rx:M1.5 1.500h6l7 7-6 6-7-7z|w:c 4.5 4.5 1.2|rx:c 4.5 4.5 1.2",
-texto: "rx1:M3 13.500l3.7-11h2.600l3.7 11h-2.300l-.8-2.600h-3.800l-.8 2.600zM6.7 9h2.600l-1.3-4.200z",
-vista3d: "b:M3.5 7.500h5v6h-5z|c:M8.5 7.500h4v6h-4z|az1:M1.5 7.500l3.5-5h5.500l4 5z|n:M3.5 7.500v6h9v-6M8.5 7.500v6|az:M1.5 7.500l3.5-5h5.500l4 5z",
-casa: "b:M3.5 7.500h9v6h-9z|n:M3.5 7.500v6h9v-6|az1:M8 1.500l7 6.500h-14z|az:M8 1.500l7 6.500h-14z|w:M6.5 9.500h3v4h-3z|n:M6.5 13.500v-4h3v4",
-corte: "nd:M1 5.500h14|az1:M1 7h5l-2.5 5zM10 7h5l-2.5 5z|az:M1 7h5l-2.5 5zM10 7h5l-2.5 5z|n:M3.5 2v3M12.5 2v3",
-desLinha: "n:M1.5 3.500h13|nt:M1.5 6.500h13|az:M1.5 10.500h13M1.5 11.500h13M1.5 12.500h13",
-linhasFinas: "s:M1.5 2h13v3h-13z|n:M1.5 8.500h13|az:M1.5 12.500h13",
-fecharInativas: "a:M4.5 1.500h10v8h-10z|n:M4.5 1.500h10v8h-10z|w:M1.5 4.500h10v8h-10z|n:M1.5 4.500h10v8h-10zM1.5 6.500h10|vm1:c 11.5 11.5 3.5|wl:M10 10l3 3M13 10l-3 3",
-janelas: "a:M5.5 1.500h9v7h-9z|n:M5.5 1.500h9v7h-9zM5.5 3.500h9|w:M1.5 6.500h9v7h-9z|az1:M1.5 6.500h9v2.500h-9z|az:M1.5 6.500h9v7h-9z",
-camadas: "b:M1.5 11l6.5-3 6.5 3-6.5 3zM1.5 8l6.5-3 6.5 3-6.5 3z|n:M1.5 11l6.5 3 6.5-3M1.5 8l6.5 3 6.5-3|az1:M1.5 5l6.5-3 6.5 3-6.5 3z|az:M1.5 5l6.5-3 6.5 3-6.5 3z",
-vistasLadoALado: "w:M1.5 2.500h13v11h-13z|az1:M1.5 2.500h13v2.500h-13z|n:M1.5 2.500h13v11h-13zM7.5 2.500v11M1.5 8.500h6",
-modificar: "az1:M3.5 1.500l9 8h-4l2 4-2 1-2-4-3 3z|az:M3.5 1.500l9 8h-4l2 4-2 1-2-4-3 3z",
-prancha: "w:M1.5 3.500h13v9h-13z|n:M1.5 3.500h13v9h-13z|az:M3.5 5.500h5v4h-5z|a:M9.5 9.500h5v3h-5z|n:M9.5 9.500h5v3h-5z",
-apresentar: "c:M1.5 2.500h13v9h-13z|w:M3 4h10v6h-10z|n:M1.5 2.500h13v9h-13zM5 14.500h6M8 11.500v3|vd1:M6.5 4.500l4 2.5-4 2.500z",
-pranchaViva: "w:M1.5 2.500h13v9h-13z|n:M1.5 2.500h13v9h-13z|nt:M3.5 5.500h5M3.5 8.500h3|pe1:M8 6l6.5 5h-3.500l-1.5 3.500z|pe:M8 6l6.5 5h-3.500l-1.5 3.500z",
-planta: "w:M1.5 2.500h13v11h-13z|s:M3 4h10v1.500h-8.500v5h3v-2h1.500v2h2.500v-3h1.500v4.500h-10z|n:M1.5 2.500h13v11h-13z|az1:M5 6h3v2h-3z",
-forro: "w:M1.5 2.500h13v11h-13z|az:M1.5 2.500h13v11h-13zM5.5 2.500v11M10.5 2.500v11M1.5 6.500h13M1.5 10.500h13|am1:M6 7h4v3h-4z",
-elevacoes: "b:M2.5 6.500h11v7h-11z|az1:M1 6.500l2.5-4h9l2.5 4z|n:M2.5 6.500v7h11v-7M0.5 13.500h15|az:M1 6.500l2.5-4h9l2.5 4z|pe1:M4 8.500h2.500v2h-2.500z|w:M8.5 8.500h3v5h-3z|n:M8.5 13.500v-5h3v5",
-projetoEstrutural: "b:M2 6h2v8h-2zM12 6h2v8h-2z|n:M2.5 5.500v8.500M4 5.500v8.500M12 5.500v8.500M13.5 5.500v8.5|az1:M0.5 2.500h15v3h-15z|az:M0.5 2.500h15v3h-15z",
-cubo: C16 + "|n:M8 1.500l6 3v7l-6 3-6-3v-7zM2 4.500l6 3 6-3M8 7.500v7",
-quadrado: C16 + "|n:M8 1.500l6 3v7l-6 3-6-3v-7zM2 4.500l6 3 6-3M8 7.500v7",
-familia: "a:M1.5 1.500h5v5h-5zM1.5 9.500h5v5h-5z|n:M1.5 1.500h5v5h-5zM1.5 9.500h5v5h-5zM9.5 9.500h5v5h-5z|az1:M9.5 1.500h5v5h-5z|az:M9.5 1.500h5v5h-5z",
-camera: "b:M1.5 4.500h3l1.5-2h4l1.5 2h3v9h-13z|n:M1.5 4.500h3l1.5-2h4l1.5 2h3v9h-13z|pe1:c 8 9 2.8|pe:c 8 9 2.8",
-olho: "w:M1 8c1.7-3 4-4.5 7-4.500s5.3 1.5 7 4.500c-1.7 3-4 4.5-7 4.500s-5.3-1.5-7-4.500z|n:M1 8c1.7-3 4-4.5 7-4.500s5.3 1.5 7 4.500c-1.7 3-4 4.5-7 4.500s-5.3-1.5-7-4.500z|vd1:c 8 8 2.5|vd:c 8 8 2.5",
-olhoFechado: "w:M1 8c1.7-3 4-4.5 7-4.500s5.3 1.5 7 4.500c-1.7 3-4 4.5-7 4.500s-5.3-1.5-7-4.500z|n:M1 8c1.7-3 4-4.5 7-4.500s5.3 1.5 7 4.500c-1.7 3-4 4.5-7 4.500s-5.3-1.5-7-4.500z|b:c 8 8 2.2|vm:M2.5 13.500l11-11M3 14l11-11",
-sol: "am1:c 8 8 3|am:c 8 8 3M8 1v2.500M8 12.500v2.500M1 8h2.500M12.5 8h2.500M3 3l1.8 1.800M11.2 11.200l1.8 1.800M3 13l1.8-1.800M11.2 4.800l1.8-1.8",
-pincel: "ma1:M13 1.500l1.5 1.5-6 6.5-1.8-1.800z|ma:M13 1.500l1.5 1.5-6 6.5-1.8-1.800z|az1:M6 8.500l2 2c0 2.5-2 4-6 4 1.5-1 1-2 1.5-3.5.4-1.5 1.3-2.2 2.5-2.500z|az:M6 8.500l2 2c0 2.5-2 4-6 4 1.5-1 1-2 1.5-3.5.4-1.5 1.3-2.2 2.5-2.500z",
-revestimento: "b:M6.2 6.3L1.8 9.9A6.5 6.5 0 0 1 7.4 1.5z|ma1:M6.2 6.3L7.4 1.5A6.5 6.5 0 0 1 14.2 6.1L10 9.3z|ma2:M10 9.3L14.2 6.1A6.5 6.5 0 0 1 8.6 14.5z|a:M10 9.3L8.6 14.5A6.5 6.5 0 0 1 1.8 9.9L6.2 6.3z|n:c 8 8 6.5M6.2 6.3L10 9.3M6.2 6.3L7.4 1.5M6.2 6.3L1.8 9.9M10 9.3L14.2 6.1M10 9.3L8.6 14.5",
-paleta: "a:M8 1.500c4 0 6.5 2.5 6.5 5.5 0 2-1.5 3-3 3h-1.500c-1 0-1.3 1-.8 1.8.6 1-.2 2.2-1.5 2.2-3.7 0-6.2-2.8-6.2-6.200s2.5-6.3 6.5-6.300z|n:M8 1.500c4 0 6.5 2.5 6.5 5.5 0 2-1.5 3-3 3h-1.500c-1 0-1.3 1-.8 1.8.6 1-.2 2.2-1.5 2.2-3.7 0-6.2-2.8-6.2-6.200s2.5-6.3 6.5-6.300z|vm1:c 5 5 1.2|am1:c 9 4.2 1.2|vd1:c 11.8 7 1.2|az1:c 4.3 8.8 1.2",
-caixaCorte: C16 + "|azd:M1.5 1.500h13v13h-13z|n:M8 1.500l6 3v7l-6 3-6-3v-7zM2 4.500l6 3 6-3M8 7.500v7",
-recorte: "az2:M4.5 4.500h7v7h-7z|n:M4.5 1v10.500h10.5|az:M1 4.500h10.500v10.5",
-caixaSel: "az2:M2.5 2.500h11v11h-11z|azd:M2.5 2.500h11v11h-11z|az1:M1 1h3v3h-3zM12 1h3v3h-3zM1 12h3v3h-3zM12 12h3v3h-3z",
-expandir: "n:M1.5 5.500v-4h4M10.5 1.500h4v4M14.5 10.500v4h-4M5.5 14.500h-4v-4",
-restaurar: "a:M5.5 1.500h9v8h-9z|n:M5.5 1.500h9v8h-9z|w:M1.5 5.500h9v8h-9z|n:M1.5 5.500h9v8h-9zM1.5 7.500h9",
-lixeira: "vm1:M3.5 4.500h9l-1 10h-7z|n:M3.5 4.500l1 10h7l1-10M1.5 4.500h13M6 4.500v-2.500h4v2.500|wl:M6.5 7v5M9.5 7v5",
-editar: "am1:M12 1.500l2.5 2.5-8.5 8.5-3.5 1 1-3.500z|am:M12 1.500l2.5 2.5-8.5 8.5-3.5 1 1-3.500zM10 3.500l2.5 2.5",
-copiar: "a:M1.5 1.500h8v10h-8z|n:M1.5 1.500h8v10h-8z|w:M5.5 4.500h9v10h-9z|az:M5.5 4.500h9v10h-9z|nt:M7.5 7.500h5M7.5 10.500h5",
-tabela: "w:M1.5 2.500h13v11h-13z|az1:M1.5 2.500h13v3h-13z|n:M1.5 2.500h13v11h-13zM1.5 5.500h13M1.5 9.500h13M6.5 2.500v11",
-lista: "w:M2.5 1.500h11v13h-11z|n:M2.5 1.500h11v13h-11z|az1:M4.5 4h2v2h-2zM4.5 7h2v2h-2zM4.5 10h2v2h-2z|nt:M8 5h4M8 8h4M8 11h4",
-auditar: FL + "|vd1:c 11 11 4|wl:M9 11l1.5 1.7 2.7-3.3",
-check: "vd1:c 8 8 6.5|wl:M4.8 8.200l2.2 2.3 4.2-5",
-criterios: "w:M2.5 2.500h11v12h-11z|n:M2.5 2.500h11v12h-11z|s:M5.5 1h5v3h-5z|am1:M4.5 6h2v2h-2zM4.5 10h2v2h-2z|nt:M8 7h4M8 11h4",
-varinha: "s:M1.5 13l7.5-7.5 1.5 1.5-7.5 7.500z|n:M1.5 13l7.5-7.5 1.5 1.5-7.5 7.500z|am1:M12 1l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1zM4.5 1.500l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z",
-ambiente: "am1:M2.5 2.500h11v11h-11z|az:M2.5 2.500h11v11h-11zM2 2h12v12h-12z|w:M4.5 6.500h7v3h-7z|am:M4.5 6.500h7v3h-7z",
-separadorAmbiente: "am2:M1.5 2.500h13v11h-13z|am1:M1.5 2.500h6v11h-6z|n:M1.5 2.500h13v11h-13z|vmd:M7.5 1v14",
-rodape: "a:M1.5 1.500h13v9h-13z|n:M1.5 1.500h13v9h-13z|ma1:M1.5 10.500h13v3.500h-13z|ma:M1.5 10.500h13v3.500h-13z",
-furo: "b:M1.5 6.500l6.5-3.5 6.5 3.500v3l-6.5 3.5-6.5-3.500z|a:M1.5 6.500l6.5-3.5 6.5 3.5-6.5 3.500z|n:M1.5 6.500l6.5-3.5 6.5 3.500v3l-6.5 3.5-6.5-3.500zM1.5 6.500l6.5 3.5 6.5-3.5|az1:M5 6.500l3-1.7 3 1.7-3 1.700z|az:M5 6.500l3-1.7 3 1.7-3 1.700z",
-comando: "c:M1.5 2.500h13v11h-13z|n:M1.5 2.500h13v11h-13z|vd:M3.5 5.500l2.5 2.5-2.5 2.5|wl:M7.5 10.500h4",
-nivelAtual: "nt:M1 12.500h14|n:M1 9.500h14|az1:M4 9l3.5-5h-7z|az:M4 9l3.5-5h-7zM4 4h10",
-planoTrabalho: "az2:M1 10l5-5h9l-5 5z|az:M1 10l5-5h9l-5 5z|n:M8 7.500v-6M6.5 3l1.5-1.5 1.5 1.5",
-rampa: "az1:M1.5 12.500l13-8v8z|az:M1.5 12.500l13-8v8z|n:M1 13.500h14",
-guardaCorpo: "az1:M1 2.500h14v2h-14z|az:M1 2.500h14v2h-14z|n:M2.5 4.500v9M5.5 4.500v9M8.5 4.500v9M11.5 4.500v9M13.5 4.500v9M1 13.500h14",
-ciclo: "pe:M13.5 6.500a6 6 0 0 0-10.5-1.500M2.5 9.500a6 6 0 0 0 10.5 1.500M12.9 5.500a5 5 0 0 0-9-0M3.1 10.500a5 5 0 0 0 9 0|pe1:M14.5 2.500v5h-5zM1.5 13.500v-5h5z",
-acessorioTubo: "a:M0.5 5.500h15v5h-15z|n:M0.5 5.500h15M0.5 10.500h15|az1:M4 3.500l4 4.5-4 4.500zM12 3.500l-4 4.5 4 4.500z|az:M4 3.500l4 4.5-4 4.500zM12 3.500l-4 4.5 4 4.500zM8 8v-5.500M6 2.500h4",
-eixo: "nd:M8 6v9.5|w:c 8 3.5 2.9|az:c 8 3.5 2.9|s:M6 9h4v3h-4z",
-grade: "nt:M1.5 1.500h13v13h-13z|az:M5.5 1.500v13M10.5 1.500v13M1.5 5.500h13M1.5 10.500h13",
-link: "pe:M6.5 9.500l3-3M7 4.500l2-2a3 3 0 0 1 4.5 4.500l-2 2M9 11.500l-2 2a3 3 0 0 1-4.5-4.500l2-2M7.7 5.200l2-2M8.3 10.800l-2 2",
-legendaTubulacao: "w:M1.5 2.500h13v11h-13z|n:M1.5 2.500h13v11h-13z|az1:M3 4.500h4v2h-4z|vd1:M3 7.200h4v2h-4z|ma1:M3 10h4v2h-4z|nt:M8.5 5.500h4.500M8.5 8.200h4.500M8.5 11h4.5",
-tomada: "w:M2.5 2.500h11v11h-11z|n:M2.5 2.500h11v11h-11z|am2:c 8 8 4|am:c 8 8 4|s:c 6 8 .9;c 10 8 .9;c 8 9.2 .9",
-lampada: "am1:M4.5 6.500a3.5 3.5 0 0 1 7 0c0 1.8-1.5 2.5-1.5 4h-4c0-1.5-1.5-2.2-1.5-4z|am:M4.5 6.500a3.5 3.5 0 0 1 7 0c0 1.8-1.5 2.5-1.5 4h-4c0-1.5-1.5-2.2-1.5-4z|c:M6 11.500h4v2.500h-4z|am:M8 1v1M2 6.500h1M13 6.500h1M3.5 2.500l.8.800M12.5 2.500l-.8.8",
-quadro: "b:M2.5 1.500h11v13h-11z|w:M4.5 3.500h7v9h-7z|n:M2.5 1.500h11v13h-11zM4.5 3.500h7v9h-7z|am1:M5.5 5h2v2h-2zM8.5 5h2v2h-2zM5.5 9h2v2h-2z|vm1:M8.5 9h2v2h-2z",
-ima: "vm1:M2.5 2.500h4v6a1.5 1.5 0 0 0 3 0v-6h4v6a5.5 5.5 0 0 1-11 0z|vm:M2.5 2.500h4v6a1.5 1.5 0 0 0 3 0v-6h4v6a5.5 5.5 0 0 1-11 0z|w:M2.5 2.500h4v2.500h-4zM9.5 2.500h4v2.500h-4z|n:M2.5 2.500h4v2.500h-4zM9.5 2.500h4v2.500h-4z",
-mais: "vd1:M6 1.500h4v4.500h4.500v4h-4.500v4.500h-4v-4.500h-4.500v-4h4.500z|vd:M6 1.500h4v4.500h4.500v4h-4.500v4.500h-4v-4.500h-4.500v-4h4.500z",
-parametros: "n:M1.5 3.500h13M1.5 8h13M1.5 12.500h13|az1:M4 2h3v3h-3zM9.5 6.500h3v3h-3zM5 11h3v3h-3z|az:M4 2h3v3h-3zM9.5 6.500h3v3h-3zM5 11h3v3h-3z",
-niveis: "nt:M1.5 13.500h13|n:M1.5 9.500h9|az:M1.5 5.500h9|az1:M12.5 5.500l3-3.500h-6z|b:M12.5 9.500l2-2.500h-4z",
-area: "am2:M2.5 2.500h11v11h-11z|am:M2.5 2.500h11v11h-11zM2.5 2.500l11 11M13.5 2.500l-11 11",
-angulo: "rx:M2.5 13.500h12M2.5 13.500l9-10M8.5 13.500a6 6 0 0 0-2-4.5",
-parede: "a:M1.5 5.500h13v5h-13z|az1:M1.5 5.500h13v5h-13z|az:M1.5 5.500h13v5h-13z|wl:M4 10l4-4M8 10l4-4",
-laje: "az2:M1.5 6.500l6.5-3.5 6.5 3.5-6.5 3.500z|b:M1.5 6.500l6.5 3.500v2.500l-6.5-3.500z|c:M14.5 6.500l-6.5 3.500v2.500l6.5-3.500z|n:M1.5 6.500v2.500l6.5 3.5 6.5-3.500v-2.500M8 10v2.5|az:M1.5 6.500l6.5-3.5 6.5 3.5-6.5 3.500z",
-porta: "a:M3.5 1.500h7v13h-7z|n:M3.5 14.500v-13h7v13|az1:M3.5 1.500l5.5 2v11.500l-5.5-.5z|az:M3.5 1.500l5.5 2v11.500l-5.5-.5z|am1:c 7.7 9 .8|n:M1.5 14.500h13",
-janela: "pe2:M2.5 3.500h11v9h-11z|n:M2.5 3.500h11v9h-11z|pe:M8 3.500v9M4 8l2.5-3M9.5 8l2.5-3|n:M1 13.500h14",
-escada: "az1:M1.5 13.500v-3h3v-3h3v-3h3v-3h4v12z|az:M1.5 13.500v-3h3v-3h3v-3h3v-3h4v12z",
-telhado: "ma1:M8 2.500l7 6h-14z|ma:M8 2.500l7 6h-14z|b:M3.5 8.500h9v5h-9z|n:M3.5 8.500v5h9v-5",
-pilar: "nt:M8 0.500v15M0.5 8h15|az1:M4.5 4.500h7v7h-7z|az:M4.5 4.500h7v7h-7z",
-viga: "b:M2 8h3v6h-3zM11 8h3v6h-3z|n:M2.5 8v6M5 8v6M11 8v6M13.5 8v6|az1:M0.5 3.500h15v4.500h-15z|az:M0.5 3.500h15v4.500h-15z",
-tubo: "az1:M1 3.500h6a6.5 6.5 0 0 1 6.5 6.500v5h-5v-5a1.5 1.5 0 0 0-1.5-1.500h-6z|az:M1 3.500h6a6.5 6.5 0 0 1 6.5 6.500v5M1 8.500h6a1.5 1.5 0 0 1 1.5 1.500v5|b:M7.5 12.500h7v2h-7z|n:M7.5 12.500h7v2h-7z",
-conexao: "az1:M1.5 3.5h13v5h-13zM5.5 8.5h5v5h-5z|az2:M1.5 3.5h13v1.5h-13z|az:M1.5 3.5h13M1.5 8.5h4v5M14.5 8.5h-4v5|b:M0.5 2.5h2v7h-2zM13.5 2.5h2v7h-2zM4.5 12.5h7v2h-7z|n:M0.5 2.5h2v7h-2zM13.5 2.5h2v7h-2zM4.5 12.5h7v2h-7z",
-raio: "am1:M9.5 1l-6.5 8h4l-1.5 6 7-8.500h-4z|am:M9.5 1l-6.5 8h4l-1.5 6 7-8.500h-4z",
-pia: "a:M1.5 7.500h13v2h-13z|b:M2.5 9.500h11l-1.5 4h-8z|n:M1.5 7.500h13v2h-13zM2.5 9.500l1.5 4h8l1.5-4M4.5 7.500v-3a2 2 0 0 1 4 0|pe1:M11.5 1.500c1 1.5 1.7 2.2 1.7 3.200a1.7 1.7 0 0 1-3.4 0c0-1 .7-1.7 1.7-3.200z",
-alvo: "w:c 7 7 5|az:c 7 7 5|s:M10.5 12l1.5-1.5 3 3-1.5 1.500z|az1:M5 6h4v2h-4z",
-buscar: "pe2:c 7 7 4.5|n:c 7 7 4.5|s:M10 11.500l1.5-1.5 3.5 3.5-1.5 1.500z",
-importar: FL + "|pe1:M0.5 9h5v-2.500l4.5 4-4.5 4v-2.500h-5z",
-exportar: FL + "|vd1:M6 9h4.500v-2.500l5 4-5 4v-2.500h-4.500z",
-baixar: "n:M1.5 9.500v5h13v-5|pe1:M6 1h4v5h3l-5 5.5-5-5.500h3z",
-enviar: "n:M1.5 9.500v5h13v-5|vd1:M6 11.500h4v-5h3l-5-5.5-5 5.500h3z",
-calculadora: "b:M3.5 1.500h9v13h-9z|n:M3.5 1.500h9v13h-9z|az2:M5 3h6v3h-6z|w:M5 7.500h2v2h-2zM8 7.500h2v2h-2zM5 11h2v2h-2z|am1:M8.5 11h2.500v2h-2.500z",
-planilha: FL + "|vd1:M5 7.500h6v2h-6z|vd:M4.5 7.500h7v5h-7zM8 7.500v5M4.5 9.500h7",
-demolir: "b:M1.5 4.500h5v7h-5z|n:M1.5 4.500h5v7h-5z|vmd:M6.5 4.500h8v7h-8z|vm:M8 5.500l5 5M13 5.500l-5 5",
-novaFolha: "w:M1.5 2.500h11v9h-11z|n:M1.5 2.500h11v9h-11z|vd1:c 11.5 11 4|wl:M11.5 8.800v4.400M9.3 11h4.4",
-gerarPranchas: "a:M4.5 1.500h10v8h-10z|n:M4.5 1.500h10v8h-10z|w:M1.5 4.500h10v8h-10z|az:M1.5 4.500h10v8h-10z|am1:M12 8l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z",
-alerta: "am1:M8 1.500l7 13h-14z|am:M8 1.500l7 13h-14z|n:M8 6v4.500M8 12v1.5",
-ajustes: "n:M1.5 3.500h13M1.5 8h13M1.5 12.500h13|rx1:M4 2h3v3h-3zM9.5 6.500h3v3h-3zM5 11h3v3h-3z",
-contorno: "ma2:M2.5 3.500h7v4h4v6h-11z|ma:M2.5 3.500h7v4h4v6h-11z|az1:M1 2h3v3h-3zM12 12h3v3h-3z",
-familiaNova: C16 + "|n:M8 1.500l6 3v7l-6 3-6-3v-7zM2 4.500l6 3 6-3M8 7.500v7|vd1:c 12 12 3.5|wl:M12 10v4M10 12h4",
-disciplinas: "ma1:M1.5 1.500h6v6h-6z|az1:M8.5 1.500h6v6h-6z|vd1:M1.5 8.500h6v6h-6z|am1:M8.5 8.500h6v6h-6z",
-dlRet: "az2:M2.5 3.5h11v9h-11z|az:M2.5 3.5h11v9h-11z|w:M1.5 2.5h3v3h-3zM11.5 10.5h3v3h-3z|n:M1.5 2.5h3v3h-3zM11.5 10.5h3v3h-3z",
-dlRetas: "az2:M2.5 12.5l2-9 5 3.5 4-4v9.5z|az:M2.5 12.5l2-9 5 3.5 4-4v9.5z|w:c 4.5 3.5 1.4;c 9.5 7 1.4;c 2.5 12.5 1.4|n:c 4.5 3.5 1.4;c 9.5 7 1.4;c 2.5 12.5 1.4",
-dlArco: "az2:M2.5 12.5a5.5 5.5 0 0 1 11 0z|az:M2.5 12.5a5.5 5.5 0 0 1 11 0|w:c 2.5 12.5 1.4;c 13.5 12.5 1.4;c 8 7 1.4|n:c 2.5 12.5 1.4;c 13.5 12.5 1.4;c 8 7 1.4",
-dlCurva: "az:M2 11c2-9 4-9 6-3s4 5 6-3.5|w:c 2 11 1.4;c 8 8 1.4;c 14 4.5 1.4|n:c 2 11 1.4;c 8 8 1.4;c 14 4.5 1.4",
-dlCirc: "az2:c 8 8 6|az:c 8 8 6|n:M8 8h6|s:c 8 8 1.3",
-dlElipse: "az2:e 8 8 6.5 4|az:e 8 8 6.5 4|s:c 8 8 1.3",
-dlAltura: "w:M1.5 1.5h8v13h-8z|az1:M1.5 7.5h8v7h-8z|n:M1.5 1.5h8v13h-8z|az:M0.5 7.5h10|n:M13.5 7.5v7M12 9l1.5-1.5 1.5 1.5M12 13l1.5 1.5 1.5-1.5",
-dlProntas: "w:M1.5 1.5h13v13h-13z|az1:M4.5 14.5v-5a3.5 3.5 0 0 1 7 0v5z|n:M1.5 1.5h13v13h-13z|az:M4.5 14.5v-5a3.5 3.5 0 0 1 7 0v5",
-dlPor: "w:M1.5 1.5h13v13h-13z|n:M1.5 1.5h13v13h-13z|az1:M4.5 4.5h7v7h-7z|az:M4.5 4.5h7v7h-7z",
-dlTirar: "az1:M1.5 1.5h13v13h-13z|az:M1.5 1.5h13v13h-13z|w:M4.5 4.5h7v7h-7z|vm:M4.5 4.5h7v7h-7z",
-propriedades: "w:M2.5 1.5h11v13h-11z|a:M2.5 1.5h11v3h-11z|n:M2.5 1.5h11v13h-11zM2.5 4.5h11|az1:M4 6h3v2h-3zM4 9h3v2h-3zM4 12h3v1.5h-3z|nt:M8.5 7h3.5M8.5 10h3.5M8.5 12.5h3.5",
-categorias: "a:M1.5 2.5h13l-5 6v5l-3-1.5v-3.5z|n:M1.5 2.5h13l-5 6v5l-3-1.5v-3.5z|rx1:M4.5 4h2v2h-2zM8.5 4h2v2h-2z",
-colarAlinhado: "ma2:M2.5 2.5h9v11h-9z|ma:M2.5 2.5h9v11h-9z|b:M4.5 1.5h5v2h-5z|n:M4.5 1.5h5v2h-5z|w:M6.5 6.5h8v8h-8z|n:M6.5 6.5h8v8h-8z|az1:M8 9h5v1h-5zM8 11.5h3v1h-3z",
-unir: "a:M1.5 1.5h8v8h-8z|n:M1.5 1.5h8v8h-8z|vd2:M6.5 6.5h8v8h-8z|vd1:M6.5 6.5h3v3h-3z|vd:M6.5 6.5h8v8h-8z",
-canto: "a:M2.5 1.5h4v8h8v4h-12z|n:M2.5 9.5v-8h4v8h8v4h-8|az1:M2 9h5v5h-5z|az:M2.5 9.500h4v4h-4z",
-alinhar: "az:M1.5 1v14M2.5 1v14|b:M4.5 2.5h10v4h-10zM4.5 9.500h6v4h-6z|n:M4.5 2.5h10v4h-10zM4.5 9.500h6v4h-6z",
-espelhar: "b:M1.5 13.500v-9l5 9z|n:M1.5 13.500v-9l5 9z|azd:M8 1v14|az1:M14.5 13.500v-9l-5 9z|az:M14.5 13.500v-9l-5 9z",
-girar: "b:M5.5 6.500h6v6h-6z|n:M5.5 6.500h6v6h-6z|az:M2.5 11.500a6.5 6.5 0 0 1 9-9|az1:M10 0.500l5 2.5-4.5 3.500z",
-aparar: "n:M1.5 4.500h9v10M1.5 5.500h8v9|vmd:M10.5 4.500h4.500M10.5 4.500v-4|vm1:c 10.5 5 1.8",
-dividir: "b:M1.5 5.500h5v5h-5zM9.5 5.500h5v5h-5z|n:M6.5 5.500h-5v5h5M9.5 5.500h5v5h-5|az:M8 1.500v13|az1:M6 1h4l-2 2.500zM6 15h4l-2-2.500z",
-cadeado: "am1:M2.5 7.500h11v7h-11z|am:M2.5 7.500h11v7h-11z|n:M5.5 7.500v-3a2.5 2.5 0 0 1 5 0v3|wl:M8 9.500v3",
-destravado: "am2:M2.5 7.500h11v7h-11z|am:M2.5 7.500h11v7h-11zM8 9.500v3|n:M5.5 7.500v-3a2.5 2.5 0 0 1 5-.5",
-elevar: "b:M2.5 10.500h11v4h-11z|n:M2.5 10.500h11v4h-11z|az1:M6.5 9v-4h-2.500l4-4 4 4h-2.500v4z|az:M6.5 9v-4h-2.500l4-4 4 4h-2.500v4z",
-apoiar: "c:M1.5 12.500h13v2h-13z|n:M1.5 12.500h13v2h-13z|az1:M6.5 1.500v5h-2.500l4 4.5 4-4.500h-2.500v-5z|az:M6.5 1.500v5h-2.500l4 4.5 4-4.500h-2.500v-5z",
-desagrupar: "a:M1.5 1.500h6v6h-6z|n:M1.5 1.500h6v6h-6z|az2:M8.5 8.500h6v6h-6z|az:M8.5 8.500h6v6h-6z|vm:M10 6l3.5-3.500M10 2.500l3.5 3.5",
-mover: "az:M1.5 8h11M8 1.500v13|az1:M11 5l4 3-4 3zM5 5l-4 3 4 3zM5 4.500l3-3.5 3 3.500zM5 11.500l3 3.5 3-3.500z",
-fechar: "n:M3.5 3.500l9 9M12.5 3.500l-9 9",
-cotaContinua: "rx:M1 6.500h14M2.5 3.500v9M8 3.500v9M13.5 3.500v9M1.5 7.500l2-2M7 7.500l2-2M12.5 7.500l2-2",
-cotasAuto: "rx:M1 9.500h10M2.5 6.500v7M9.5 6.500v7M1.5 10.500l2-2M8.5 10.500l2-2|am1:M12 1l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z",
-cotaRadial: "a:c 8 8 6.5|n:c 8 8 6.5|rx:M8 8l4.5-4.5|rx1:c 8 8 1.2;c 12.3 3.7 1.2",
-cotaDiametro: "a:c 8 8 6.5|n:c 8 8 6.5|rx:M3.5 12.500l9-9|rx1:c 3.7 12.3 1.2;c 12.3 3.7 1.2",
-cotaNivel: "n:M1 11.500h14|rx1:M3.5 7.500h7l-3.5 4z|rx:M3.5 7.500h7l-3.5 4zM7 7.500v-4h7",
-arredondar: "n:M2.5 14v-6a5.5 5.5 0 0 1 11 0v6|rx1:M1 12h3v3h-3zM12 12h3v3h-3z",
-tiposTexto: "rx1:M1 2.500h9v2.500h-3.200v8.500h-2.600v-8.500h-3.200z|n:M9.5 8.500h5.500M12.5 8.500v6",
-simbolo: "rx2:c 8 8 6.5|rx:c 8 8 6.500M5 11.500l3-7 3 7M6 9.500h4",
-chave: "am1:c 5 10.5 3.5|am:c 5 10.5 3.500M7.5 8l6-6M11 4.500l2.5 2.500M9 6.500l2 2|w:c 4.5 11 1.1",
-medirLongo: "am:M2 13l3.5-7 4 3.5 4.5-7|am1:M0.5 11.500h3v3h-3zM4 4.500h3v3h-3zM8 8h3v3h-3zM12.5 1h3v3h-3z",
-renderIa: "b:M1.5 5.500h3l1-2h3v10h-7z|a:M1.5 5.500h13v8h-13z|n:M8.5 3.500h-3l-1 2h-3v8h13v-6|pe1:c 7.5 9.5 2.5|pe:c 7.5 9.5 2.5|rx1:M12 0.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z",
-galeriaRenders: "b:M4.5 1.500h10v8h-10z|n:M4.5 1.500h10v8h-10z|pe2:M1.5 5.500h10v8h-10z|vd1:M1.5 13.500l3-4 2.5 2.5 1.5-1.5 3 3z|am1:c 9 7.8 1|n:M1.5 5.500h10v8h-10z",
-construirDemolir: "vmd:M1.5 2.500h5v5h-5z|vd1:M9.5 8.500h5v5h-5z|vd:M9.5 8.500h5v5h-5z|az:M9 2.500h4.500v3.500M2.5 9.500v3.500h4.5|az1:M11.5 5.500h4l-2 2.500zM6.5 11v4l2.5-2z",
-desCirculo: "nd:c 7 9 5.5|az:c 7 9 5.500M11 5l3.5-3.5|az1:M12 1h3v3h-3z",
-ia: "a:M3.5 3.500h9v9h-9z|n:M3.5 3.500h9v9h-9zM6 3.500v-2M10 3.500v-2M6 14.500v-2M10 14.500v-2M3.5 6h-2M3.5 10h-2M14.5 6h-2M14.5 10h-2|rx1:M8 4.500l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z",
-template: FL + "|pe:M6 8l-2 2 2 2M9 8l2 2-2 2",
-modelosAbertos: "a:M1.5 1.500h8v8h-8z|n:M1.5 1.500h8v8h-8z|pe2:M5.5 5.500h9v9h-9z|pe1:M5.5 5.500h9v2.500h-9z|pe:M5.5 5.500h9v9h-9z",
-vassoura: "ma:M14 1.500l-6 7M14.5 2l-6 7|am1:M6 7l4 3.5-3.5 4h-5c2-1.5 3-4 4.5-7.500z|am:M6 7l4 3.5-3.5 4h-5c2-1.5 3-4 4.5-7.500zM5 14.500l2-3.5",
-livro: "az1:M2.5 1.500h11v11h-11z|az:M2.5 1.500h11v11h-11z|az3:M2.5 1.500h2.500v11h-2.500z|w:M2.5 12.500h11v2h-11z|n:M2.5 12.500h11v2h-11z|wl:M7 4.500h4.500M7 7h3",
-relatorio: FL + "|nt:M5 7.500h6M5 9.500h6|az1:M5 11h2v2.500h-2zM8 10h2v3.500h-2z",
-grafico: "n:M1.5 1.500v13h13|b:M3.5 9h2.500v5h-2.500z|az2:M7 6h2.500v8h-2.500z|az1:M10.5 3h2.500v11h-2.500z|n:M3.5 14.5v-5.500h2.500v5.500M7 14.5v-8.500h2.500v8.500M10.5 14.5v-11.500h2.500v11.500",
-pavimentos: "b:M2.5 11l5.5-2.5 5.5 2.5-5.5 2.500z|a:M2.5 8l5.5-2.5 5.5 2.5-5.5 2.500z|n:M2.5 11l5.5 2.5 5.5-2.500M2.5 8l5.5 2.5 5.5-2.5|az1:M2.5 5l5.5-2.5 5.5 2.5-5.5 2.500z|az:M2.5 5l5.5-2.5 5.5 2.5-5.5 2.500z",
-mao: "am2:M4.5 9v-4a1 1 0 0 1 2 0v-2a1 1 0 0 1 2 0v0a1 1 0 0 1 2 0v2a1 1 0 0 1 2 0v5c0 3-1.5 4.5-4 4.500s-3.5-1-4.5-3l-2-3.500a1 1 0 0 1 2.5-1z|n:M4.5 10v-5a1 1 0 0 1 2 0v3M6.5 8v-5a1 1 0 0 1 2 0v5M8.5 8v-4.500a1 1 0 0 1 2 0v4.500M10.5 8v-2.500a1 1 0 0 1 2 0v4.500c0 3-1.5 4.5-4 4.500s-3.5-1-4.5-3l-2-3.500a1 1 0 0 1 2.5-1"
-};
-var CMD_G = { "gerar-ambientes": "gerarAmbientes", "tracar-auto": "tracarAuto", "eletroduto": "eletroduto", "ele-projeto": "raio", "ele-circ-auditar": "circAuditar", "ele-fiacao": "fiacao", "modelos-vista": "modelosVista", "conc-sugerir": "concSugerir",
-"selecionar-id": "selecionarId", "opcoes-projeto": "opcoesProjeto", "gerenc-estilos-linha": "estilosLinha", "fx-alternar-janelas": "janelas", "fx-fechar-inativas": "fecharInativas", "tubo": "tubo", "marm-ambiente": "parede", "met-calc-calcular": "calcular", "mad-eng-calcular": "calcular", "extrusao": "extrusao", "blocok-pecas": "explodirPecas",
-"inf-agua-abrir": "chuva", "inf-quim-abrir": "quimica", "inf-dren-abrir": "drenagem", "inf-rede-abrir": "redeAgua", "inf-esgoto-abrir": "redeEsgoto", "inf-tanque-abrir": "tanque", "inf-lote-abrir": "loteamento", "inf-bueiro-abrir": "bueiro",
-"inf-ilum-abrir": "poste", "inf-sinal-abrir": "placaVia", "inf-cont-abrir": "contencao", "cont-muro": "contencao", "cont-cortina": "contencao", "cont-tirante": "contencao", "cont-grampeado": "contencao", "cont-rebaixo": "contencao", "terra-equip": "superficies", "terra-aterro": "superficies", "barragem-terra": "superficies", "ferrovia-via": "superficies", "tunel-ferradura": "superficies", "inf-ponte-abrir": "ponte", "inf-pav-abrir": "pavimentacao", "inf-entorno-abrir": "entorno3d", "inf-sup-abrir": "superficies", "inf-mapa-abrir": "terrenoMapa",
-"inf-via-corredor": "corredor", "inf-greide": "greide", "inf-via-secao": "secaoVia", "p11-eixo": "eixoVia", "inf-sup-calor": "compararSup", "ajustar-tudo-paredes": "ajustarParedes" };
-var CMD_M = { "desfazer": "desfazer", "refazer": "refazer", "fx-modificar": "modificar", "fx-linhas-finas": "linhasFinas", "fx-alternar-janelas": "janelas", "fx-fechar-inativas": "fecharInativas", "plotar": "imprimir", "pdf-folha": "pdf", "pdf-lote": "pdf", "pranchaviva": "pranchaViva", "prancha-viva": "pranchaViva",
-"conexao": "conexao", "aparelho": "pia", "tracar-ambiente": "varinha", "tracar-projeto": "varinha", "ifc-instalacoes-hid": "importar", "ifc-instalacoes": "importar", "qib-importar": "importar", "ele-m-caixa": "tomada", "dispositivo-eletrico": "tomada",
-"p7-cota-arco": "angulo", "p7-cota-inclinacao": "angulo", "cota-coordenada": "cotaLinear", "cota-furacao": "cotaLinear", "elevacao-interior": "elevacoes", "cotar-vista": "cotaLinear", "tubo": "tubo", "mover-preciso": "mover", "p7-cota-linear": "cotaLinear", "planta-estrutural": "projetoEstrutural" };
-var COR_NOMES = {
-vm: "fechar proibido clash demolir extintor subtrair desconexao placaBase aparar",
-am: "area sol lampada lampadaEmb raio abrir pasta alerta medir medirLongo regua tomada docEletrico pranchaEletrica quadro pontos estrela varinha balanca caminhao guindaste cadeado destravado chave fases eletrocalha galpao via editar",
-vd: "check terreno arvore subregiao plataforma divisa curvas entorno familiaNova janelaNova unir auditar conferirModulacao furoConferir excel planilha dinheiro checklist apresentar olho exportar enviar pontosLevantamento novaFolha similar",
-pe: "janela pia pluvial calha nuvem ciclo link importar baixar legendaTubulacao acessorioTubo buscar vento ifcFabricacao modelosAbertos camera vr voo pessoa pessoas template reciclar",
-rx: "nota etiqueta texto tiposTexto cotaLinear cotaContinua cotaSelecao cotasAuto cotaRadial cotaDiametro cotaNivel cotaOculta cotarIguais angulo simbolo numerar tabela lista paleta filtro ia renderIa materiais livro relatorio mascara assinar calendario localizarSubstituir perfilCoord arredondar criterios",
-ma: "telhado telhadoAuto telhadoAmbientes telhadoParam telhadoBorda tesoura terca telha platibanda madeira pergolado deck chapasFitas inserirModulo rodape paredecebola bloco planoCorte listaCorte forroEstrutura noTrelica mesa cebola sanca sondagem insumo estoque graute armadura"
-};
-var COR = {}; (function () { for (var k in COR_NOMES) { var l = COR_NOMES[k].split(" "); for (var i = 0; i < l.length; i++) COR[l[i]] = k; } })();
-function prim(t) {
-if (t.charAt(0) === "M") return '<path d="' + t + '"/>';
-var q = t.indexOf("M"), resto = q > 0 ? '<path d="' + t.slice(q) + '"/>' : "", p = (q > 0 ? t.slice(0, q) : t).split(/\s+/);
-if (p[0] === "e") return '<ellipse cx="' + p[1] + '" cy="' + p[2] + '" rx="' + p[3] + '" ry="' + p[4] + '"/>' + resto;
-return '<circle cx="' + p[1] + '" cy="' + p[2] + '" r="' + p[3] + '"/>' + resto;
-}
-function pedacos(p) {
-var o = [], i = p.charAt(0) === "M" ? 0 : p.indexOf("M"); if (i < 0) return [p];
-if (i > 0) o.push(p.slice(0, i));
-return o.concat(p.slice(i).split(/(?=M)/));
-}
-function borda(p, cheios) {
-if (p.charAt(0) !== "M" || /z\s*$/.test(p)) return true;
-for (var i = 0; i < cheios.length; i++) if (cheios[i].indexOf(p) >= 0) return true;
-return false;
-}
-var CONTORNAR = {}; "baixar enviar importar exportar texto tiposTexto pdf mover disciplinas check niveis auditar novaFolha familiaNova fecharInativas".split(" ").forEach(function (n) { CONTORNAR[n] = 1; });
-function corpo(def, contornar) {
-var h = "", ls = def.split("|"), i, m, q, ps, s, k, cheios = [], ct, c2;
-for (i = 0; i < ls.length; i++) if (/^(?:az|pe|vd|vm|am|rx|ma)[123]:|^[abcsw]:/.test(ls[i])) cheios.push(ls[i]);
+function corpo(def, meio) {
+var h = "", ls = def.split("|"), i, q, k, d, m, cor, c;
 for (i = 0; i < ls.length; i++) {
 q = ls[i].indexOf(":"); if (q < 0) continue;
-k = ls[i].slice(0, q); ps = ls[i].slice(q + 1).split(";"); s = ""; ct = ""; c2 = /^(?:az|pe|vd|vm|am|rx|ma)$/.test(k);
-for (m = 0; m < ps.length; m++) if (ps[m]) {
-if (!c2) { s += prim(ps[m]); continue; }
-pedacos(ps[m]).forEach(function (p) { if (borda(p, cheios)) ct += prim(p); else s += prim(p); });
+k = ls[i].slice(0, q);
+d = ls[i].slice(q + 1).split(";"); for (m = 0; m < d.length; m++) if (d[m].charAt(0) === "c") d[m] = circulos(d[m]);
+d = d.join("");
+if (/^[lt]/.test(k)) {
+cor = k.charAt(1) && k.charAt(1) !== "d" ? k.charAt(1) : "s"; if (!COR[cor]) continue;
+h += '<path class="nb-l nb-l' + cl(cor) + '" fill="none" stroke="' + COR[cor] + '" stroke-width="' + (k.charAt(0) === "t" && !meio ? 1 : 2) + '"' + (/d$/.test(k) ? ' stroke-dasharray="4 2"' : "") + ' d="' + d + '"/>';
+continue;
 }
-if (s) h += '<g class="ix-' + k + '">' + s + "</g>";
-if (contornar && /^(?:az|pe|vd|vm|am|rx|ma)1$/.test(k)) for (m = 0; m < ps.length; m++) pedacos(ps[m]).forEach(function (p) {
-if (!p) return; for (var z = 0; z < ls.length; z++) if (z !== i && ls[z].indexOf(p) >= 0) return;
-ct += prim(p);
-});
-if (ct) h += '<g class="ix-ct">' + ct + "</g>";
+cor = k.charAt(0); if (!COR[cor]) continue;
+c = (CORPO.indexOf(cor) >= 0 ? "nb-f " : "nb-t ") + "nb-" + cl(cor) + (k.charAt(1) === "h" ? " nb-h" : "");
+h += '<path class="' + c + '" fill="' + COR[cor] + '" fill-rule="' + (cor === "e" ? "nonzero" : "evenodd") + '" d="' + d + '"/>';
 }
 return h;
 }
-var CACHE = {};
-function montar(tab, nome, grade) { var k = grade + nome; if (!CACHE[k]) CACHE[k] = corpo(tab[nome], grade === 16 && CONTORNAR[nome]); return CACHE[k]; }
 function tem(o, k) { return !!k && Object.prototype.hasOwnProperty.call(o, k); }
+function fam() { return global.Icones27 || { G: {}, M: {}, D: {} }; }
+var CACHE = {}, CACHE_DE = null;
+function escolher(n, t) {
+var F = fam(), g = t >= 28 ? ["G", "D", "M"] : t > 20 ? ["D", "G", "M"] : ["M", "G", "D"], i;
+for (i = 0; i < 3; i++) if (F[g[i]] && tem(F[g[i]], n)) return [g[i], g[i] === "G" ? 32 : g[i] === "D" ? 24 : 16, F[g[i]][n]];
+return null;
+}
+function desenhoDe(nome, comando) {
+var C = fam().CMD || {};
+if (tem(C, comando) && escolher(C[comando], 16)) return C[comando];
+if (escolher(nome, 16)) return nome;
+C = fam().NOME || {};
+return tem(C, nome) && escolher(C[nome], 16) ? C[nome] : "";
+}
 var MARCA = '<defs><linearGradient id="@a" gradientUnits="userSpaceOnUse" x1="317" y1="121.6" x2="317" y2="277.1"><stop offset="0" stop-color="#1d446f"/><stop offset="1" stop-color="#0b1d35"/></linearGradient><linearGradient id="@i" gradientUnits="userSpaceOnUse" x1="259.1" y1="92.6" x2="394.3" y2="83"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9d9ec"/></linearGradient>' +
 '<linearGradient id="@j" gradientUnits="userSpaceOnUse" x1="162.5" y1="198.9" x2="120.7" y2="282.6"><stop offset="0" stop-color="#947c17"/><stop offset="0.16" stop-color="#927c1a"/><stop offset="0.28" stop-color="#717930"/><stop offset="0.47" stop-color="#20713f"/><stop offset="0.59" stop-color="#176c58"/><stop offset="0.81" stop-color="#25588c"/><stop offset="0.97" stop-color="#295394"/><stop offset="1" stop-color="#295394"/></linearGradient>' +
 '<linearGradient id="@k" gradientUnits="userSpaceOnUse" x1="278.4" y1="335.3" x2="220.5" y2="306.3"><stop offset="0" stop-color="#000a18" stop-opacity="0"/><stop offset="1" stop-color="#000a18" stop-opacity="0.72"/></linearGradient>' +
@@ -158851,26 +160317,21 @@ var MARCA = '<defs><linearGradient id="@a" gradientUnits="userSpaceOnUse" x1="31
 '<polygon points="162.5,198.9 239.8,289.8 239.8,400.4 162.5,309.4" fill="url(#@b)"/><polygon points="317,251.2 394.3,342.1 394.3,252.3 317,161.3" fill="url(#@c)"/><polygon points="317,251.2 394.3,342.1 394.3,252.3 317,161.3" fill="url(#@d)"/><polygon points="175.7,205.4 252.9,166.8 239.8,160.2 162.5,198.9" fill="url(#@e)" stroke="url(#@e)" stroke-width=".5" stroke-linejoin="round"/>' +
 '<polygon points="175.7,205.4 330.2,387.3 317,380.7 162.5,198.9" fill="url(#@f)" stroke="url(#@f)" stroke-width=".5" stroke-linejoin="round"/><polygon points="175.7,205.4 252.9,166.8 407.4,348.7 330.2,387.3" fill="url(#@g)" stroke="url(#@g)" stroke-width=".5" stroke-linejoin="round"/><polygon points="175.7,205.4 252.9,166.8 407.4,348.7 330.2,387.3" fill="url(#@h)"/>';
 var IconesBim = {
-GRANDES: G, MIUDOS: MIUDOS, COR: COR, CORES: ["az", "pe", "vd", "vm", "am", "rx", "ma"],
+CORES: COR,
+desenhoDe: desenhoDe,
 svg: function (nome, tam, comando) {
-var t = tam || 16, grande = t >= 24, T2 = grande ? G : MIUDOS, C2 = grande ? CMD_G : CMD_M, n = tem(C2, comando) && tem(T2, C2[comando]) ? C2[comando] : nome;
-if (!tem(T2, n)) return "";
-var v = grande ? 32 : 16;
-return '<svg class="ic-svg ix-svg" data-ic="' + nome + '" data-ix="' + n + '" viewBox="0 0 ' + v + " " + v + '" width="' + t + '" height="' + t + '" fill="none" stroke-linecap="butt" stroke-linejoin="round" aria-hidden="true" style="flex:0 0 auto"><g stroke-width="1">' + montar(T2, n, v) + "</g></svg>";
-},
-foto: function (nome, tam, comando) {
-var t = tam || 16, F = global.Icones27, n = tem(CMD_G, comando) && F && F.ORDEM.indexOf(CMD_G[comando]) >= 0 ? CMD_G[comando] : nome, i = F && t >= 24 ? F.ORDEM.indexOf(n) : -1;
-if (i < 0) return "";
-return '<svg class="ic-svg ix-svg ix27" data-ic="' + nome + '" data-ix="' + n + '" viewBox="0 0 64 64" width="' + t + '" height="' + t + '" aria-hidden="true" style="flex:0 0 auto;background-position:' +
-r3(i % F.COLS / (F.COLS - 1) * 100) + "% " + r3(Math.floor(i / F.COLS) / (F.LINHAS - 1) * 100) + '%"></svg>';
+var t = tam || 16, n = desenhoDe(nome, comando); if (!n) return "";
+var F = fam(), e = escolher(n, t), meio = e[1] === 32 && t <= 20, sozinho = e[1] === 32 && tem(F.FAGULHO, comando), k = e[0] + n + (meio ? "m" : "") + (sozinho ? "+" : "");
+if (CACHE_DE !== global.Icones27) { CACHE = {}; CACHE_DE = global.Icones27; }
+if (!CACHE[k]) CACHE[k] = corpo(e[2] + (sozinho ? "|" + F.SELO_AUTO : ""), meio);
+return '<svg class="ic-svg ix-svg nb-svg' + (meio ? " nb-meio" : "") + (t >= 24 ? " ix27" : "") + '" data-ic="' + nome + '" data-ix="' + n + '" viewBox="0 0 ' + e[1] + " " + e[1] + '" width="' + t + '" height="' + t + '" fill="none" aria-hidden="true" style="flex:0 0 auto;background:none">' + CACHE[k] + "</svg>";
 },
 get: function (nome, tam, comando) {
-var s = this.foto(nome, tam, comando) || this.svg(nome, tam, comando); if (s) return s;
+var s = this.svg(nome, tam, comando); if (s) return s;
 if (!global.Icones || !global.Icones.solo) return "";
 s = global.Icones.solo(nome, tam || 16);
-return s ? s.replace('class="ic-svg"', 'class="ic-svg icx' + (COR[nome] ? " icx-" + COR[nome] : "") + (s.indexOf("ic-kf") > 0 ? " icx-cheio" : "") + '"') : "";
+return s ? s.replace('class="ic-svg"', 'class="ic-svg icx"') : "";
 },
-corDe: function (nome) { return COR[nome] || ""; },
 marca: function (t) {
 var id = "nbm" + (this._seq = (this._seq || 0) + 1);
 return '<svg class="nb-marca" viewBox="0 0 512 512" width="' + (t || 22) + '" height="' + (t || 22) + '" role="img" aria-label="NativBIM">' + MARCA.replace(/@/g, id) + "</svg>";
@@ -158879,6 +160340,73 @@ return '<svg class="nb-marca" viewBox="0 0 512 512" width="' + (t || 22) + '" he
 global.IconesBim = IconesBim;
 if (typeof module !== "undefined" && module.exports) module.exports = IconesBim;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/iconesreais.js ==== */
+try {
+(function (global) {
+"use strict";
+var PASTA = "img/icones-reais/";
+var PECAS = {
+parede: "Parede de bloco cerâmico com chapisco, reboco e pintura", porta: "Porta de madeira com batente e fechadura", janela: "Janela de correr de alumínio",
+telhado: "Telhado de telha cerâmica capa-canal sobre madeiramento", escada: "Escada de concreto", paginarPiso: "Porcelanato assentado sobre argamassa",
+guardaCorpo: "Guarda-corpo de inox e vidro", pilar: "Pilar de concreto com a armadura de espera", viga: "Viga de concreto com a armadura em corte",
+fundacao: "Sapata de concreto com arranque", laje: "Laje de vigota treliçada e lajota cerâmica", metViga: "Perfil I de aço com chapa parafusada",
+telha: "Telha metálica trapezoidal sobre terça", tubo: "Tubo de PVC marrom com luva", conexao: "Joelho de PVC marrom", tee: "Tê de PVC marrom",
+registro: "Registro de esfera com alavanca vermelha", aparelho: "Bacia sanitária com caixa acoplada", pia: "Cuba de louça com torneira", quadro: "Quadro de distribuição com disjuntores",
+tomada: "Tomada 2P+T padrão brasileiro", luminaria: "Luminária pendente acesa", extintor: "Extintor de incêndio", incendio: "Abrigo de hidrante com mangueira",
+rodape: "Rodapé branco no encontro da parede com o piso", furo: "Furo na laje com a prumada passando", componente: "Poltrona", rampa: "Rampa de concreto com corrimão",
+escadaU: "Escada em U com patamar", forro: "Forro suspenso por tirantes na laje", calha: "Calha de chapa na beira do telhado, com o condutor", pluvial: "Tubo de queda de água pluvial com o ralo",
+tesoura: "Tesoura de madeira com chapas e parafusos", platibanda: "Platibanda com rufo à frente do telhado", estrutura: "Madeiramento do telhado: tesouras e terças",
+alvPecas: "Bloco estrutural e canaleta de concreto", graute: "Bloco grauteado com as barras", alvCinta: "Cinta de canaleta com armadura e graute",
+alvVergas: "Verga e contraverga no vão da parede", alvArrimo: "Arrimo de bloco com drenos", alvAssentada: "Alvenaria de bloco sendo assentada", wfQuadro: "Quadro de wood frame com chapa de OSB",
+sfParede: "Parede de steel frame com placa", demolir: "Parede de tijolo sendo demolida com marreta",
+fundBloco: "Bloco de coroamento sobre estacas", fundCorrida: "Sapata corrida sob a parede", fundBaldrame: "Viga baldrame entre dois blocos", fundTubulao: "Tubulão com base alargada no solo",
+fundEstaca: "Estacas cravadas no solo", fundRadier: "Radier de concreto com a tela aparente", concReservatorio: "Reservatório de concreto com água",
+concConsolo: "Consolo de concreto apoiando a viga", armadura: "Armadura de viga com estribos", sondagem: "Tripé de sondagem no terreno",
+metPilar: "Pilar de aço com placas", trelica: "Treliça de aço com chapas de nó", contraventamento: "Contraventamento em X entre pilares", placaBase: "Placa de base com chumbadores",
+parafuso: "Parafuso com porca e arruela", terca: "Terça de aço em perfil U enrijecido", chapaExt: "Ligação de viga em pilar com chapa parafusada", solda: "Cordão de solda com o eletrodo",
+enrijecedor: "Enrijecedores na alma da viga", chapa: "Chapa de aço furada", galpao: "Galpão de pórticos de aço", rolamento: "Viga de rolamento com ponte rolante",
+escadaMarinheiro: "Escada marinheiro com gaiola", escadaHelicoidal: "Escada helicoidal", andaime: "Andaime tubular com piso de prancha",
+plataformaMet: "Plataforma de aço com guarda-corpo e escada", pisoGrade: "Piso de grade de aço", tanqueV: "Tanque vertical de aço", rack: "Suporte de tubulações",
+guindaste: "Guindaste com a lança estendida", caminhao: "Caminhão carregado",
+pergolado: "Pergolado de madeira", deck: "Deck de madeira sobre barrotes", madEng: "Arcos de madeira laminada colada", inserirModulo: "Armário com portas e gavetas",
+chapasFitas: "Chapas de MDF e rolo de fita de borda", ferragens: "Dobradiça de aço com parafusos", serradas: "Pilha de madeira serrada",
+componentesHid: "Caixa sifonada com a grelha", ralo: "Ralo de inox no piso", caixaInspecao: "Caixa de inspeção de concreto com tampa", caixaDagua: "Caixa d'água com tampa",
+registroGaveta: "Registro de gaveta com volante", chuveiro: "Chuveiro com registro", tanqueLavar: "Tanque de lavar com torneira", hidrometro: "Hidrômetro com conexões",
+bomba: "Bomba centrífuga com motor", torneira: "Torneira de bica alta", exaustor: "Exaustor axial", ventDutos: "Duto de ar com grelha", ventCoifa: "Coifa sobre o fogão",
+arCondicionado: "Ar-condicionado: evaporadora e condensadora", barrilete: "Barrilete com três registros", redeAgua: "Tubo de rede de água na vala com registro",
+redeEsgoto: "Rede de esgoto na vala com poço de visita", hidranteColuna: "Hidrante de coluna", detector: "Detector de fumaça no teto", placaSaida: "Placa de saída de emergência",
+alarme: "Acionador de alarme com sinalizador",
+eletroduto: "Rolo de eletroduto corrugado com fios", eletrocalha: "Eletrocalha perfurada com cabos", caixaPassagem: "Caixa 4x2 com eletrodutos e fios", interruptor: "Interruptor de duas teclas",
+disjuntor: "Disjuntor bipolar", padraoEntrada: "Padrão de entrada com medidor", aterramento: "Haste de aterramento com conector", fotovoltaica: "Painel solar na estrutura",
+spda: "Captor e malha de para-raios na cobertura", subestacao: "Transformador", capacitor: "Banco de capacitores", cabeamento: "Cabo de rede com conector", aparelhosEle: "Chuveiro elétrico",
+fiacao: "Fios de cobre desencapados", revestimento: "Azulejo sendo assentado", sanca: "Sanca com luz indireta", lampadaEmb: "Luminária de embutir", marmCozinha: "Bancada de cozinha em granito",
+marmBanho: "Bancada de banheiro em mármore", acsBanheiro: "Sanitário acessível com barras de apoio",
+terreno: "Terreno com curvas de nível", arvore: "Árvore", cerca: "Cerca de mourões com tela", corredor: "Rua com meio-fio e calçada", pavimentacao: "Camadas do pavimento",
+poste: "Poste de iluminação", placaVia: "Placa de sinalização viária", bueiro: "Bueiro tubular com alas", drenagem: "Boca de lobo com grelha", tanque: "Lagoa de detenção",
+contencao: "Muro de contenção de concreto", contMuro: "Muro de gabião", contCortina: "Cortina de estacas com tirantes", barragem: "Barragem de terra",
+ferrovia: "Via férrea com trilhos e dormentes", tunel: "Boca de túnel", ponte: "Ponte de concreto", terraEquip: "Escavadeira hidráulica"
+};
+var IGUAIS = {
+sapata: "fundacao", acessorioTubo: "registroGaveta", hidrante: "incendio", piso: "paginarPiso", descida: "pluvial", acessos: "plataformaMet", mezanino: "plataformaMet", ligacao: "chapaExt",
+metDiagonal: "contraventamento", chapaCliques: "chapa", noTrelica: "trelica", alvEstrutural: "alvAssentada", concEscada: "escada", forroEstrutura: "forro", corrimao: "guardaCorpo", andaimeMulti: "andaime", skid: "bomba"
+};
+function tem(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+function peca(chave) { var k = String(chave || ""); if (tem(IGUAIS, k)) k = IGUAIS[k]; return tem(PECAS, k) ? k : ""; }
+function url(chave, grande) { var k = peca(chave); return k ? PASTA + k + (grande ? "-g" : "") + ".webp" : ""; }
+function nome(chave) { var k = peca(chave); return k ? PECAS[k] : ""; }
+var ACAO = /-(calcular|calc|auditar|memorial|pranchas?|dxf|ifc|pdf|criterios|resultados|editar|quant|precos|orcamento|executivo|opcoes|dados|folhas|docs|ver|tipos|catalogo|biblio|config|lote|conferir|ocultar|sugerir|exemplo|verificar|limpar|apagar|normas)$/;
+var NAO_CRIA = { "demolir": 1, "ele-fiacao": 1, "ver-armadura": 1, "ele-capacitor": 1, "marc-serradas": 1, "marc-catalogo": 1, "marc-ferragens": 1, "mad-calc-abrir": 1, "alv-estrutural": 1, "terra-equip": 1, "icar-posicao": 1 };
+function doComando(nome, id) {
+var i = String(id || ""), I = global.IconesBim;
+if (tem(NAO_CRIA, i) || ACAO.test(i)) return "";
+return peca(I && I.desenhoDe ? I.desenhoDe(nome, i) : nome);
+}
+function lista() { var r = [], k; for (k in PECAS) if (tem(PECAS, k)) r.push(k); return r; }
+var API = { PASTA: PASTA, PECAS: PECAS, IGUAIS: IGUAIS, tem: function (c) { return !!peca(c); }, url: url, nome: nome, lista: lista, doComando: doComando };
+global.IconesReais = API;
+if (typeof module !== "undefined" && module.exports) module.exports = API;
+})(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimshell.js ==== */
 try {
@@ -158896,6 +160424,7 @@ return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c];
 });
 }
 function ico(nome, tam, id) {
+tam = tam && tam < 20 ? 16 : (tam > 28 ? 32 : 24);
 if (typeof IconesBim !== "undefined" && IconesBim.get) { var sb = IconesBim.get(nome, tam || 24, id); if (sb) return sb; }
 if (typeof Icones !== "undefined" && Icones.get) {
 var s = Icones.get(nome, tam || 24);
@@ -158903,6 +160432,22 @@ if (s) return s;
 }
 var t = tam || 24;
 return '<svg viewBox="0 0 16 16" width="' + t + '" height="' + t + '" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-width="1" d="M2.5 2.5h11v11h-11z"/></svg>';
+}
+var _realFalta = {}, _realVolta = null;
+function icoReal(nome, id, usadas) {
+var IR = global.IconesReais, k = IR && IR.doComando ? IR.doComando(nome, id) : "";
+if (!k || _realFalta[k] || (usadas && usadas[k])) return null;
+if (usadas) usadas[k] = 1;
+var im = el("img", "rv-real ix27");
+im.setAttribute("data-ic", nome); im.setAttribute("data-real", k); im.setAttribute("width", "32"); im.setAttribute("height", "32");
+im.alt = ""; im.draggable = false; im.decoding = "sync";
+im.onerror = function () {
+_realFalta[k] = 1;
+if (_realVolta) return;
+_realVolta = setTimeout(function () { _realVolta = null; Shell._fitaSig = null; try { Shell.pintarFita(); } catch (e) {} }, 60);
+};
+im.src = IR.url(k);
+return im;
 }
 function R() { return global.BimRibbon || null; }
 function D() { return global.BimDisciplinas || null; }
@@ -158924,7 +160469,9 @@ if (!dentro && velha.parentNode) velha.parentNode.removeChild(velha);
 this._opts = opts = opts || {};
 var self = this;
 var raiz = el("div", "bim-revit");
+raiz.id = "bimpd";
 raiz.setAttribute("data-rv-tema", opts.tema === "escuro" ? "escuro" : "claro");
+raiz.setAttribute("data-rv-desenho", this.temaDesenho());
 this._raiz = raiz;
 raiz.appendChild(this._titulo(opts));
 raiz.appendChild(this._abas());
@@ -159020,7 +160567,7 @@ if (ev.key === "F11" && !ev.ctrlKey && !ev.altKey && !ev.metaKey) { self.alterna
 if (ev.key === "F1" && ev.ctrlKey && !ev.altKey && !ev.metaKey && self._doca) { self._doca.fitaRec(); ev.preventDefault(); return; }
 if (ev.key === "Escape" && !self._focoTravado && self.focoAtivo()) { self.alternarFoco(false); ev.preventDefault(); ev.stopPropagation(); return; }
 if (ev.key === "Escape") { var n = CMD() && CMD().cancelar(); if (n) { self.pintarFita(); ev.preventDefault(); } }
-else if (ev.key === "Enter" && !(alvo.closest && alvo.closest(".modal-bg")) && !document.getElementById("modal-bg")) { var c = CMD(); if (c && c.ultimo()) { c.repetir(); self.pintarFita(); ev.preventDefault(); } }
+else if (ev.key === "Enter" && !self._semRepetir && !(alvo.closest && alvo.closest(".modal-bg")) && !document.getElementById("modal-bg")) { var c = CMD(); if (c && c.ultimo()) { c.repetir(); self.pintarFita(); ev.preventDefault(); } }
 else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "z" || ev.key === "Z") && !ev.shiftKey) { self.executar("desfazer"); ev.preventDefault(); }
 else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "y" || ev.key === "Y" || ((ev.key === "z" || ev.key === "Z") && ev.shiftKey))) { self.executar("refazer"); ev.preventDefault(); }
 else if ((ev.key === "g" || ev.key === "G") && !ev.ctrlKey && !ev.altKey && !ev.metaKey && R() && R().comando("grade")) {
@@ -159184,7 +160731,7 @@ if (a.id) b.id = a.id;
 if (a.gacao) b.setAttribute("data-gacao", a.gacao);
 b.title = a.dica || a.rotulo || "";
 b.setAttribute("aria-label", a.rotulo || a.dica || "");
-b.innerHTML = (a.primario && typeof Icones !== "undefined" ? Icones.get(a.ico || "quadrado", 14) : ico(a.ico || "quadrado", 14)) + '<span class="rv-tacao-rot">' + esc(a.rotulo || "") + "</span>";
+b.innerHTML = (a.primario && typeof Icones !== "undefined" ? Icones.get(a.ico || "quadrado", 16) : ico(a.ico || "quadrado", 14)) + '<span class="rv-tacao-rot">' + esc(a.rotulo || "") + "</span>";
 ac.appendChild(b);
 });
 dir.appendChild(ac);
@@ -159209,11 +160756,11 @@ var self = this, r = R();
 var d = el("div", "rv-abas");
 d.setAttribute("role", "tablist");
 if (!r) return d;
-if (D()) d.appendChild(this._seletorDisc());
 var lista = el("div", "rv-abas-lista");
 this._listaAbas(r).forEach(function (a) { lista.appendChild(self._botaoAba(a)); });
 d.appendChild(lista);
 this._assinAbas = this._assinaturaAbas(this._listaAbas(r));
+if (D()) d.appendChild(this._seletorDisc());
 var pin = el("button", "rv-fita-pin");
 pin.type = "button"; pin.setAttribute("aria-label", "Recolher a fita"); pin.setAttribute("aria-pressed", "false");
 pin.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
@@ -159262,9 +160809,18 @@ try { if (global.MutationObserver) new global.MutationObserver(function (lista) 
 sinc();
 return wrap;
 },
-_ABA_CURTA: { "Metálica & Mecânica": "Metálica", "Carpintaria & Marcenaria": "Marcenaria", "Modelar volume": "Volume", "Massa e terreno": "Terreno" },
+_ABA_CURTA: { "Metálica & Mecânica": "Metálica", "Carpintaria & Marcenaria": "Marcenaria", "Modelar volume": "Volume", "Massa e terreno": "Terreno", "Instalações hidrossanitárias": "Hidrossanitário" },
 _listaAbas: function (r) { return r.abasVisiveis ? r.abasVisiveis() : r.abas(); },
 _assinaturaAbas: function (lista) { return lista.map(function (a) { return a.id + "=" + a.rotulo; }).join("|"); },
+_pontoAba: function (id) { var dd = D(); return dd && dd.pontoAba ? dd.pontoAba(id) : ""; },
+_pontoDoc: function (id) {
+try {
+var dd = D(), M = global.BimModeloVista, V = global.BimVistasDisc, est = M && M.estado ? M.estado() : null; id = String(id || "");
+if (!dd || !dd.pontoVista || !est || !/^(d2|pl)/.test(id)) return "";
+var v = est.vistas[id];
+return dd.pontoVista(v ? { kit: V ? V.kitDaVista(id, v) : "", tipo: v.tipo, disciplina: v.disciplina } : { disciplina: "arquitetura" });
+} catch (e) { return ""; }
+},
 _botaoAba: function (a) {
 var self = this, r = R();
 var curto = Shell._ABA_CURTA[a.rotulo];
@@ -159273,8 +160829,10 @@ if (curto) { b.title = a.rotulo; b.setAttribute("aria-label", a.rotulo); }
 b.type = "button";
 b.setAttribute("role", "tab");
 b.setAttribute("data-rv-aba", a.id);
+var pt = this._pontoAba(a.id); if (pt) b.setAttribute("data-nb-disc", pt);
 b.setAttribute("aria-selected", a.id === r.abaAtiva() ? "true" : "false");
 b.onclick = function () {
+try { if (global.BimFita && global.BimFita.abaManual) global.BimFita.abaManual(); } catch (eAm) {}
 r.irPara(a.id);
 try { if (global.BimInstUI && global.BimInstUI.aoTrocarAba) global.BimInstUI.aoTrocarAba(a.id); } catch (eVI) {}
 self._raiz.querySelectorAll("[data-rv-aba]").forEach(function (x) {
@@ -159345,7 +160903,7 @@ m.appendChild(o);
 raiz.appendChild(m);
 if (sel) {
 var rr = raiz.getBoundingClientRect(), rs = sel.getBoundingClientRect();
-m.style.left = Math.max(4, rs.left - rr.left) + "px";
+m.style.left = Math.max(4, Math.min(rs.left - rr.left, rr.width - m.offsetWidth - 6)) + "px";
 m.style.top = (rs.bottom - rr.top + 2) + "px";
 sel.setAttribute("aria-expanded", "true");
 }
@@ -159481,14 +161039,17 @@ if (!this._raiz || !r) return;
 var fita = this._raiz.querySelector(".rv-fita");
 if (!fita) return;
 try { if (global.BimFita && global.BimFita.antesDePintar) global.BimFita.antesDePintar(); } catch (eFx) {}
+try { if (global.BimBarraOpcoes && global.BimBarraOpcoes.lugar) global.BimBarraOpcoes.lugar(); } catch (eBo) {}
 this._sincAbas();
-if (global.BimGrafico) global.BimGrafico.marcarAba(this._raiz, r.abaAtiva());
+var ptF = r.abaAtiva() === "modificar" ? "edit" : this._pontoAba(r.abaAtiva());
+if ((fita.getAttribute("data-nb-disc") || "") !== ptF) { if (ptF) fita.setAttribute("data-nb-disc", ptF); else fita.removeAttribute("data-nb-disc"); }
+if (global.BimGrafico) global.BimGrafico.marcarAba(this._raiz, global.BimFita && global.BimFita.abaBase ? global.BimFita.abaBase() : r.abaAtiva());
 this._pintarRapidos();
 try { if (global.BimCaixaUI) global.BimCaixaUI.sincronizar(); } catch (eCx) {}
 try { if (global.BIM && global.BIM.linhasContorno && r.comando("contorno-linhas")) { var cOn = !!global.BIM.linhasContorno(); if (r.ativo("contorno-linhas") !== cOn) r.setAtivo("contorno-linhas", cOn); } } catch (eCt) {}
 var v = r.render();
 if (!v) {
-fita.innerHTML = ""; fita.__rvSig = null; this._fitaSig = null;
+this._limparFita(fita); fita.__rvSig = null; this._fitaSig = null;
 if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc0) {} }
 return;
 }
@@ -159500,14 +161061,15 @@ var v2 = {}; for (var kv in v) if (Object.prototype.hasOwnProperty.call(v, kv)) 
 v2.paineis = v.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (x, y) { return ((PRIM[x.p.nome] || 99) - (PRIM[y.p.nome] || 99)) || (x.i - y.i); }).map(function (o) { return o.p; }); v = v2;
 }
 } catch (eFo) {}
+v = this._comSelecionar(v, r.abaAtiva());
 var sig = null;
 try { sig = this._fitaAssinatura(v); } catch (eSg) { sig = null; }
-if (sig && sig === this._fitaSig && fita.__rvSig === sig && fita.firstChild) {
+if (sig && sig === this._fitaSig && fita.__rvSig === sig && fita.querySelector(".rv-painel")) {
 this._fitaPulos = (this._fitaPulos || 0) + 1;
 try { if (fita.clientWidth !== this._fitaLarg || (fita.offsetParent !== null) !== this._fitaVis || this._zoomDe(fita) !== this._fitaZoom) this._ajustarFita(); } catch (eAj) {}
 return;
 }
-fita.innerHTML = "";
+this._limparFita(fita);
 fita.__rvSig = null;
 if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc) {} }
 this._fitaPinturas = (this._fitaPinturas || 0) + 1;
@@ -159515,10 +161077,13 @@ v.paineis.forEach(function (p) {
 var pn = el("div", "rv-painel");
 var corpo = el("div", "rv-painel-corpo");
 var col = null;
-var grandes = self._tamanhos(p.comandos);
+var grandes = self._tamanhos(p.comandos), tam = null, colT = "", fotos = {};
+try { tam = global.BimFita && global.BimFita.tamanhos ? global.BimFita.tamanhos(r.abaAtiva(), p) : null; } catch (eTm) { tam = null; }
+if (tam && tam.some(function (t) { return t === "m" || t === "i"; })) pn.setAttribute("data-rv-grade", "1");
+if (global.BimFita && p.nome === global.BimFita.FIXO) pn.setAttribute("data-rv-fixo", "1");
 p.comandos.forEach(function (c, ci) {
-var gr = grandes[ci];
-var b = el("button", "rv-cmd" + (gr ? "" : " rv-cmd-sm"));
+var tm = tam ? tam[ci] : (grandes[ci] ? "g" : "p"), gr = tm === "g";
+var b = el("button", "rv-cmd" + (gr ? "" : tm === "m" ? " rv-cmd-m" : " rv-cmd-sm" + (tm === "i" ? " rv-cmd-i" : "")));
 b.type = "button";
 b.setAttribute("data-rv-cmd", c.id);
 b.disabled = !c.habilitado && !c.emBreve;
@@ -159530,7 +161095,9 @@ b.title = (c.habilitado ? c.dica : (c.motivo || c.dica)) + (tecDica && String(c.
 b.setAttribute("aria-label", String(c.rotulo || "").split("\n").join(" "));
 if (c.tipo === "alterna") b.setAttribute("aria-pressed", c.ativo ? "true" : "false");
 var i = el("span", "rv-cmd-ico");
-i.innerHTML = ico((global.Icones && global.Icones.deComando) ? global.Icones.deComando(c.id, c.icone) : c.icone, gr ? 32 : 16, c.id);
+var nmIc = (global.Icones && global.Icones.deComando) ? global.Icones.deComando(c.id, c.icone) : c.icone, foto = gr ? icoReal(nmIc, c.id, fotos) : null;
+if (foto) { i.className += " rv-ico-real"; i.appendChild(foto); }
+else i.innerHTML = ico(nmIc, gr ? 32 : tm === "m" ? 24 : 16, c.id);
 b.appendChild(i);
 var rot = el("span", "rv-cmd-rot");
 self._linhasRotulo(c.rotulo, gr).forEach(function (l) { rot.appendChild(el("span", null, l)); });
@@ -159544,7 +161111,7 @@ self.executar(c.id);
 if (gr) {
 corpo.appendChild(b);
 } else {
-if (!col || col.childNodes.length >= 3) { col = el("div", "rv-col"); corpo.appendChild(col); }
+if (!col || colT !== tm || col.childNodes.length >= (tm === "m" ? 2 : 3)) { col = el("div", "rv-col" + (tm === "m" ? " rv-col-m" : "")); corpo.appendChild(col); colT = tm; }
 col.appendChild(b);
 }
 });
@@ -159556,13 +161123,24 @@ fita.appendChild(pn);
 fita.__rvSig = sig; this._fitaSig = sig;
 this._ajustarFita();
 },
+_limparFita: function (fita) {
+[].slice.call(fita.childNodes).forEach(function (n) { if (!(n.classList && n.classList.contains("bbo"))) fita.removeChild(n); });
+},
+_comSelecionar: function (v, abaId) {
+var ps = null; if (abaId === "arquivo") return v;
+try { ps = global.BimFita && global.BimFita.painelSelecionar ? global.BimFita.painelSelecionar() : null; } catch (e) { ps = null; }
+if (!ps) return v;
+var v2 = {}; for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) v2[k] = v[k];
+v2.paineis = abaId === "modificar" ? v.paineis.map(function (p) { return p.nome === "Selecionar" ? ps : p; }) : [ps].concat(v.paineis);
+return v2;
+},
 _fitaAssinatura: function (v) {
 var F = global.BimFita, tec = [], at = "", pref = "";
 v.paineis.forEach(function (p) { p.comandos.forEach(function (c) { var t = ""; try { t = F && F.tecla ? F.tecla(c.id) : ""; } catch (e) { t = ""; } tec.push(t || ""); }); });
 try { at = global.BimInstTipos && global.BimInstTipos.atalhos ? JSON.stringify(global.BimInstTipos.atalhos()) : ""; } catch (e2) { at = "?"; }
 try { pref = global.localStorage ? String(global.localStorage.getItem("orcapro:bim:fita-mais")) : ""; } catch (e3) { pref = "?"; }
 var icones = typeof Icones !== "undefined" && Icones.get ? 1 : 0;
-return JSON.stringify([v, tec, at, pref, icones, (this._raiz && this._raiz.getAttribute("data-rv-foco")) || ""]);
+return JSON.stringify([v, tec, at, pref, icones, (this._raiz && this._raiz.getAttribute("data-rv-foco")) || "", global.BimFita && global.BimFita._ferr ? 1 : 0]);
 },
 _ajustarFita: function () {
 var self = this, raiz = this._raiz, fita = raiz && raiz.querySelector(".rv-fita");
@@ -159593,7 +161171,7 @@ if (!disp || fita.offsetParent === null || fita.scrollWidth <= disp + 1 || raiz.
 var chaveAj = null;
 try {
 var icoPref = global.localStorage ? String(global.localStorage.getItem("orcapro:bim:fita-icones")) : "";
-chaveAj = fita.__rvSig ? [fita.__rvSig, disp, this._fitaZoom, raiz.getAttribute("data-fx-ctx") || "", global.BimRibbon && global.BimRibbon.abaAtiva ? global.BimRibbon.abaAtiva() : "", icoPref, semAreaTransf ? 1 : 0].join("\u0001") : null;
+chaveAj = fita.__rvSig ? [fita.__rvSig, disp, this._fitaZoom, raiz.getAttribute("data-fx-ctx") || "", global.BimRibbon && global.BimRibbon.abaAtiva ? global.BimRibbon.abaAtiva() : "", icoPref, semAreaTransf ? 1 : 0, this._largOpcoes(fita)].join("\u0001") : null;
 } catch (eCh) { chaveAj = null; }
 var memoAj = chaveAj && !this._ajusteLento && this._ajMemo ? this._ajMemo[chaveAj] : null;
 if (memoAj) {
@@ -159613,7 +161191,7 @@ return { o: p.getAttribute("data-ord"), m: !!(p.parentNode && p.parentNode.class
 }) };
 } catch (eG) {}
 };
-var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
+var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel") && !c.hasAttribute("data-rv-fixo"); });
 var movidos = 0, n = paineis.length;
 if (!this._ajusteLento && n > 1) {
 var z = this._zoomDe(fita), sw = fita.scrollWidth, dir = paineis.map(function (p) { return p.getBoundingClientRect().right; }), k0 = -1;
@@ -159624,7 +161202,7 @@ movidos = n - k0;
 if (fita.scrollWidth <= disp + 1) {
 while (movidos > 1) {
 var pv = paineis[n - movidos];
-fita.insertBefore(pv, mais);
+this._voltaFaixa(fita, pv, mais);
 if (fita.scrollWidth > disp + 1) { corpo.insertBefore(pv, corpo.firstChild); break; }
 movidos--;
 }
@@ -159641,16 +161219,24 @@ if (!selfE._encolherPainel(p, true)) return false;
 if (p.offsetWidth < w0) return true;
 selfE._encolherPainel(p, false); return false;
 };
+var abaR = R() ? R().abaAtiva() : "", filaDe = function (fora) {
+var l = [].filter.call(fita.children, function (c) { return c !== mais && c !== fora && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
+return l.map(function (p, i) {
+var nm = p.querySelector(":scope > .rv-painel-nome"), t = nm ? nm.textContent : "", w = 0;
+try { w = global.BimFita && global.BimFita.recolhe ? global.BimFita.recolhe(abaR, t) : 0; } catch (eR) { w = 0; }
+return { p: p, w: w, i: i, t: t };
+}).filter(function (o) { return o.t !== "Selecionar"; }).sort(function (a, b) { return b.w - a.w || b.i - a.i; }).map(function (o) { return o.p; });
+};
 while (movidos > 0) {
 var pq = corpo.firstChild;
 if (!pq) break;
 var ultimo = movidos === 1, feitos = [];
 if (ultimo) mais.style.display = "none";
-fita.insertBefore(pq, mais);
+this._voltaFaixa(fita, pq, mais);
 if (fita.scrollWidth > disp + 1 && encolheSeGanha(pq)) feitos.push(pq);
 if (fita.scrollWidth > disp + 1) {
-var naFaixa = [].filter.call(fita.children, function (c) { return c !== mais && c !== pq && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
-for (var ke = naFaixa.length - 1; ke >= 0 && fita.scrollWidth > disp + 1; ke--) if (encolheSeGanha(naFaixa[ke])) feitos.push(naFaixa[ke]);
+var naFaixa = filaDe(pq);
+for (var ke = 0; ke < naFaixa.length && fita.scrollWidth > disp + 1; ke++) if (encolheSeGanha(naFaixa[ke])) feitos.push(naFaixa[ke]);
 }
 if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
 for (var kd = 0; kd < feitos.length; kd++) this._encolherPainel(feitos[kd], false);
@@ -159686,11 +161272,11 @@ var pi = corpo.firstChild;
 if (!pi) break;
 var ultI = movidos === 1, feitosI = [], fz;
 if (ultI) mais.style.display = "none";
-fita.insertBefore(pi, mais);
+this._voltaFaixa(fita, pi, mais);
 if (fita.scrollWidth > disp + 1 && (fz = iconesSeGanha(pi))) feitosI.push(fz);
 if (fita.scrollWidth > disp + 1) {
-var naFaixaI = [].filter.call(fita.children, function (c) { return c !== mais && c !== pi && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
-for (var ki = naFaixaI.length - 1; ki >= 0 && fita.scrollWidth > disp + 1; ki--) if ((fz = iconesSeGanha(naFaixaI[ki]))) feitosI.push(fz);
+var naFaixaI = filaDe(pi);
+for (var ki = 0; ki < naFaixaI.length && fita.scrollWidth > disp + 1; ki++) if ((fz = iconesSeGanha(naFaixaI[ki]))) feitosI.push(fz);
 }
 if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
 desfazIcones(feitosI);
@@ -159698,10 +161284,39 @@ corpo.insertBefore(pi, corpo.firstChild);
 if (ultI) mais.style.display = "";
 break;
 }
+var cabeF = function () { return fita.scrollWidth <= disp + 1; }, fixoP = fita.querySelector(":scope > .rv-painel[data-rv-fixo]"), prin = null;
+[].forEach.call(fita.children, function (c) {
+var nm = c !== mais && c !== fixoP && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel") ? c.querySelector(":scope > .rv-painel-nome") : null;
+if (!prin && nm && nm.textContent !== "Selecionar") prin = c;
+});
+var tiraNome = function (p, i, e) { if (e && !p.__rvEncolhido) selfE._encolherPainel(p, true); if (i) p.setAttribute("data-rv-icones", "1"); };
+if (prin && !semIcones && (prin.__rvEncolhido || prin.hasAttribute("data-rv-icones"))) {
+[true, false].some(function (inteiro) {
+var eraI = prin.hasAttribute("data-rv-icones"), eraE = !!prin.__rvEncolhido, ced = [], fixoCedeu = false, zf;
+if (!inteiro && !eraI) return true;
+prin.removeAttribute("data-rv-icones"); if (inteiro) selfE._encolherPainel(prin, false);
+filaDe(prin).forEach(function (p) { if (p !== fixoP && !cabeF() && (zf = iconesSeGanha(p))) ced.push(zf); });
+if (fixoP && !cabeF()) fixoCedeu = encolheSeGanha(fixoP);
+if (cabeF()) return true;
+if (fixoCedeu) selfE._encolherPainel(fixoP, false);
+desfazIcones(ced); tiraNome(prin, eraI, eraE);
+return false;
+});
+}
+filaDe(null).reverse().forEach(function (p) {
+if (p.hasAttribute("data-rv-icones")) { p.removeAttribute("data-rv-icones"); if (!cabeF()) p.setAttribute("data-rv-icones", "1"); }
+if (p.__rvEncolhido && !p.hasAttribute("data-rv-icones")) { selfE._encolherPainel(p, false); if (!cabeF()) selfE._encolherPainel(p, true); }
+});
 if (!movidos) { fita.removeChild(mais); guardarAj(); return; }
 this._fecharMais(raiz, mais, rec, corpo, movidos, reabrir);
 guardarAj();
 },
+_voltaFaixa: function (fita, p, mais) {
+var ord = +p.getAttribute("data-ord"), antes = null;
+[].forEach.call(fita.children, function (c) { if (!antes && c !== mais && c.getAttribute("data-ord") != null && +c.getAttribute("data-ord") > ord) antes = c; });
+fita.insertBefore(p, antes || mais);
+},
+_largOpcoes: function (fita) { var b = fita.querySelector(":scope > .bbo"); return b ? b.offsetWidth : 0; },
 _novoMais: function () {
 var self = this, mais = el("div", "rv-painel rv-fita-mais"), rec = el("button", "rv-painel-rec"), corpo = el("div", "rv-fita-mais-corpo");
 rec.type = "button"; rec.setAttribute("data-rv-rec", "mais"); rec.setAttribute("aria-haspopup", "true"); rec.setAttribute("aria-expanded", "false");
@@ -159751,12 +161366,12 @@ else if (o.svg) { o.svg.setAttribute("width", o.w); o.svg.setAttribute("height",
 pn.__rvEncolhido = null; pn.removeAttribute("data-rv-encolhido");
 return true;
 }
-if (pn.__rvEncolhido) return false;
+if (pn.__rvEncolhido || pn.hasAttribute("data-rv-grade")) return false;
 var grandes = [].filter.call(corpo.children, function (c) { return c.classList && c.classList.contains("rv-cmd") && !c.classList.contains("rv-cmd-sm"); });
 if (!grandes.length) return false;
 var layout = [].map.call(corpo.children, function (c) { return { el: c, filhos: c.classList && c.classList.contains("rv-col") ? [].slice.call(c.children) : null }; });
 var guarda = grandes.map(function (b) {
-var rot = b.querySelector(".rv-cmd-rot"), svg = b.querySelector(".rv-cmd-ico svg");
+var rot = b.querySelector(".rv-cmd-rot"), svg = b.querySelector(".rv-cmd-ico > svg, .rv-cmd-ico > img");
 return { b: b, rot: rot ? rot.innerHTML : "", svg: svg, w: svg ? svg.getAttribute("width") : null, h: svg ? svg.getAttribute("height") : null };
 });
 var botoes = [];
@@ -159880,6 +161495,12 @@ var pe = el("div", "rv-props-pe");
 var bAp = el("button", "rv-btn-tipo rv-aplicar", "Aplicar");
 bAp.type = "button";
 bAp.onclick = (function (self) { return function () { self._aplicarProps(); }; })(this);
+[["grupo", "lista", "Propriedades por grupo"], ["az", "az", "Propriedades em ordem alfabética"], ["grupos", "recolher", "Abrir ou recolher todos os grupos"]].forEach(function (o) {
+var bO = el("button", "rv-props-ord"); bO.type = "button"; bO.setAttribute("data-rv-ord", o[0]); bO.title = o[2]; bO.setAttribute("aria-label", o[2]);
+bO.innerHTML = Shell._ICO_ORD[o[0]];
+bO.onclick = function () { Shell.ordemProps(o[0]); };
+pe.appendChild(bO);
+});
 pe.appendChild(bAp);
 props.appendChild(pe);
 var nav = el("div", "rv-doca rv-nav");
@@ -159899,7 +161520,8 @@ var NV = global.BimNavegador;
 if (NV && NV.FILTROS && NV.filtrar) {
 var fl = el("div", "rv-nav-filtro"); fl.setAttribute("role", "group"); fl.setAttribute("aria-label", "Mostrar no Navegador");
 Object.keys(NV.FILTROS).forEach(function (k) {
-var b = el("button", "rv-nav-filtro-b", NV.FILTROS[k]); b.type = "button"; b.setAttribute("data-rv-nav-filtro", k);
+var b = el("button", "rv-nav-filtro-b"); b.type = "button"; b.title = NV.FILTROS[k]; b.setAttribute("aria-label", "Mostrar: " + NV.FILTROS[k]);
+b.innerHTML = ico((NV.ICONES_FILTRO || {})[k] || "lista", 16); b.appendChild(el("span", "rv-nav-filtro-tx", NV.FILTROS[k])); b.setAttribute("data-rv-nav-filtro", k);
 fl.appendChild(b);
 });
 fl.onclick = (function (self) { return function (ev) {
@@ -159924,6 +161546,38 @@ nav.appendChild(el("div", "rv-doca-corpo"));
 if (NU) { nav.appendChild(NU.legenda()); NU.medir(nav); }
 return { props: props, nav: nav };
 },
+_ICO_ORD: {
+grupo: '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M1 2h6v3H1zM3 7h11v1H3zM3 10h11v1H3zM3 13h11v1H3z"/></svg>',
+az: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1.5 7.5 L4 1.5 L6.5 7.5 M2.4 5.5 H5.6 M1.5 9.5 H6.5 L1.5 14.5 H6.5 M11.5 2 V13.5 M9 11 L11.5 13.5 L14 11"/></svg>',
+grupos: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3.5 7 L8 2.5 L12.5 7 M3.5 13 L8 8.5 L12.5 13"/></svg>'
+},
+ordemProps: function (qual) {
+if (qual === "grupos") {
+var ler = function () { return [].slice.call(this._raiz ? this._raiz.querySelectorAll(".rv-props .rv-params th") : []); }.bind(this);
+var aberto = function (th) { var st = th.querySelector(".rv-seta"), tb = th.closest("tbody"), b = th.querySelector("button[aria-expanded]"); return b ? b.getAttribute("aria-expanded") === "true" : st && st.textContent ? st.textContent !== "►" : !(tb && /fechado/.test(tb.className)); };
+var n = ler().length, algum = ler().some(aberto);
+for (var i = 0; i < n; i++) { var th = ler()[i]; if (th && aberto(th) === algum) (th.querySelector("button") || th).click(); }
+return;
+}
+try { localStorage.setItem("orcapro:bim:props-ordem", qual === "az" ? "az" : "grupo"); } catch (e) {}
+if (global.BimPropsUI && global.BimPropsUI.repintar && this._raiz && this._raiz.querySelector(".rv-props .bp1-paleta")) { try { global.BimPropsUI.repintar(); return; } catch (e2) {} }
+this.pintarProps(this._estado.props);
+},
+ordenarProps: function (corpo) {
+corpo = corpo || (this._raiz && this._raiz.querySelector(".rv-props .rv-doca-corpo")); if (!corpo) return;
+var az = false; try { az = localStorage.getItem("orcapro:bim:props-ordem") === "az"; } catch (e) {}
+if (this._raiz) [].forEach.call(this._raiz.querySelectorAll(".rv-props-ord"), function (b) { var k = b.getAttribute("data-rv-ord"); if (k !== "grupos") b.setAttribute("aria-pressed", (k === "az") === az ? "true" : "false"); });
+if (!az) return;
+[].forEach.call(corpo.querySelectorAll("table.rv-params"), function (t) {
+var nomes = [], ls = [].filter.call(t.querySelectorAll("tr"), function (r) { return r.querySelector(".rv-p-nome"); });
+if (!ls.length) return;
+ls.forEach(function (r) { nomes.push({ r: r, n: r.querySelector(".rv-p-nome").textContent }); });
+nomes.sort(function (a, b) { return a.n.localeCompare(b.n, "pt-BR"); });
+var tb = el("tbody"); tb.setAttribute("data-rv-az", "1"); nomes.forEach(function (o) { o.r.style.display = ""; tb.appendChild(o.r); });
+[].forEach.call(t.querySelectorAll("tbody:not([data-rv-az])"), function (g) { [].forEach.call(g.querySelectorAll("tr"), function (r) { if (r.querySelector("th")) r.style.display = "none"; }); });
+t.insertBefore(tb, t.firstChild);
+});
+},
 pintarProps: function (esquema) {
 if (!this._raiz) return;
 var corpo = this._raiz.querySelector(".rv-props .rv-doca-corpo");
@@ -159942,7 +161596,7 @@ try { esquema.render(corpo); return; } catch (eR) { corpo.innerHTML = ""; }
 }
 var topo = el("div", "rv-tipo");
 var mini = el("div", "rv-tipo-mini");
-mini.innerHTML = ico(esquema.icone || "quadrado", 26);
+mini.innerHTML = ico(esquema.icone || "quadrado", 32);
 topo.appendChild(mini);
 var sel = el("div", "rv-tipo-sel");
 if (esquema.tipos && esquema.tipos.length) {
@@ -160002,6 +161656,7 @@ tb.appendChild(tbody);
 corpo.appendChild(tb);
 if (esquema.motivoLeitura) corpo.appendChild(el("div", "rv-p-aviso", esquema.motivoLeitura));
 if (esquema.pendencia) corpo.appendChild(el("div", "rv-p-pend", esquema.pendencia));
+this.ordenarProps(corpo);
 },
 _campo: function (p) {
 var self = this;
@@ -160072,7 +161727,7 @@ else if (novo === true) this.pintarProps(esq);
 _colapsar: function (th) {
 var tr = th.parentNode, seta = th.querySelector(".rv-seta");
 var aberto = seta.textContent === "▼";
-seta.textContent = aberto ? "►" : "▼";
+seta.textContent = aberto ? "►" : "▼"; th.setAttribute("aria-expanded", aberto ? "false" : "true");
 var n = tr.nextSibling;
 while (n && !(n.firstChild && n.firstChild.tagName === "TH")) {
 n.style.display = aberto ? "none" : "";
@@ -160121,6 +161776,12 @@ var d = el("div", "rv-docs");
 this._pintarDocs(d);
 return d;
 },
+_icoDoc: function (id, tipo) {
+id = String(id || "");
+if (/^fl-/.test(id)) return "prancha";
+if (tipo === "2d" || /^(pl|d2|planta)/.test(id)) return /corte|elev|^co[-:]|^el[-:]|^cx-|^sv/.test(id) ? "corte" : "planta";
+return /tab|qto/.test(id) ? "tabela" : "cubo";
+},
 _pintarDocs: function (cont) {
 var self = this;
 var c = cont || (this._raiz && this._raiz.querySelector(".rv-docs"));
@@ -160130,10 +161791,12 @@ var acao = function (a, id) { if (typeof self._opts.onDocAcao === "function") se
 this._estado.docs.forEach(function (doc) {
 var b = el("div", "rv-doc");
 b.setAttribute("data-rv-doc", doc.id);
+var pt = self._pontoDoc(doc.id); if (pt) b.setAttribute("data-nb-disc", pt);
 b.setAttribute("aria-selected", doc.ativo ? "true" : "false");
 if (doc.fora) b.setAttribute("data-rv-fora", "1");
-b.appendChild(el("span", null, doc.nome + (doc.fora ? " ↗" : "")));
-b.title = doc.fora ? "Esta vista está em outra janela — clique para trazê-la para a frente" : "Botão direito: outra janela, duplicar, fechar";
+var bi = el("span", "rv-doc-ico"); bi.innerHTML = ico(self._icoDoc(doc.id, doc.tipo), 16); bi.setAttribute("aria-hidden", "true"); b.appendChild(bi);
+b.appendChild(el("span", "rv-doc-tx", doc.nome + (doc.fora ? " ↗" : "")));
+b.title = doc.nome + " — " + (doc.fora ? "esta vista está em outra janela — clique para trazê-la para a frente" : "botão direito: outra janela, duplicar, fechar");
 if (doc.fechavel !== false && doc.id !== "3d") {
 var x = el("span", "rv-x", "✕");
 x.title = "Fechar esta vista";
@@ -160362,6 +162025,13 @@ var selo = holder.firstChild; selo.onclick = function (ev) { if (ev && ev.stopPr
 dir.appendChild(selo);
 }
 } catch (eSv) {}
+var sc = el("span", "rv-status-icos"), selfI = this;
+[["selecionar-id", "Selecionar pelo ID"], ["ctx-sel-cat", "Selecionar todos da mesma categoria"], ["fx-caixa-selecao", "Isolar a seleção numa caixa de corte (BX)"], ["fx-filtro-selecao", "Filtrar a seleção por categoria"]].forEach(function (q) {
+var bt = el("button", "rv-status-ico"), cR = R() && R().comando ? R().comando(q[0]) : null; bt.type = "button"; bt.title = q[1]; bt.setAttribute("aria-label", q[1]); bt.setAttribute("data-rv-st-cmd", q[0]);
+bt.innerHTML = ico((cR && cR.icone) || "filtro", 16, q[0]); bt.onclick = function () { selfI.executar(q[0]); };
+sc.appendChild(bt);
+});
+dir.insertBefore(sc, dir.children[1]);
 d.appendChild(dir);
 var aj = el("div", "rv-status-aj"), selfS = this;
 [["ctx-ajustar-caixa", "\u2193 Caixa no tubo", "Caixa + tubo selecionados (Ctrl+clique): a caixa desce pelo prolongador até a boca ficar na cota do tubo. Atalho AJ."],
@@ -160436,8 +162106,26 @@ var novo = tema || (atual === "escuro" ? "claro" : "escuro");
 this._raiz.setAttribute("data-rv-tema", novo);
 this._aplicarDisc();
 try { localStorage.setItem("orcapro:bim:tema-revit", novo); } catch (e) {}
-if (typeof this._opts.onTema === "function") this._opts.onTema(novo);
+this._aplicarDesenho();
 return novo;
+},
+temaDesenho: function () {
+var t = null; try { t = localStorage.getItem("orcapro:bim:tema-desenho"); } catch (e) { t = null; }
+if (t === "claro" || t === "escuro") return t;
+t = this._raiz ? this._raiz.getAttribute("data-rv-tema") : null;
+return t === "claro" || t === "escuro" ? t : this.temaSalvo();
+},
+trocarTemaDesenho: function (tema) {
+var novo = tema === "claro" || tema === "escuro" ? tema : (this.temaDesenho() === "escuro" ? "claro" : "escuro");
+try { if (this._raiz && novo === this._raiz.getAttribute("data-rv-tema")) localStorage.removeItem("orcapro:bim:tema-desenho"); else localStorage.setItem("orcapro:bim:tema-desenho", novo); } catch (e) {}
+this._aplicarDesenho();
+return novo;
+},
+_aplicarDesenho: function () {
+if (!this._raiz) return;
+this._raiz.setAttribute("data-rv-desenho", this.temaDesenho());
+if (this._opts && typeof this._opts.onTema === "function") this._opts.onTema(this.temaDesenho());
+try { this.pintarFita(); } catch (e) {}
 },
 temaSalvo: function () {
 try { return localStorage.getItem("orcapro:bim:tema-revit") || "claro"; } catch (e) { return "claro"; }
@@ -160673,7 +162361,7 @@ if (temTipo) out += "\nDuplo clique: escolher o tipo (Propriedades) e as opçõe
 return out;
 },
 lerEstado: function (storage) {
-var o = { recolhida: false };
+var o = { recolhida: true };
 try { var s = storage && storage.getItem(CHAVE); if (s) { var v = JSON.parse(s); if (v && typeof v === "object") o.recolhida = v.recolhida === true; } } catch (e) {}
 return o;
 },
@@ -162368,7 +164056,8 @@ b.setAttribute("data-n", String(n));
 function aplicarTamanhos(Lm) {
 var r = E.raiz, ferr = visivel("ferr") && !Lm.rec.ferr && E.cfg.largFerr ? E.cfg.largFerr() : 0, pos = D().onde(Lm, "ferr");
 function px(z) {
-var v = Lm.tam[z];
+var v = Lm.tam[z], lt = window.innerWidth || 0;
+if (z === "esq" && v === D().LIM.esq.pad) v = lt >= 1800 ? 358 : (lt >= 1600 ? 320 : v);
 if (ferr && pos && pos.zona === z && (z === "esq" || z === "dir")) v = Math.max(D().LIM[z].min, ferr);
 return v;
 }
@@ -162397,6 +164086,7 @@ if (!E) return;
 var rec = E.ativo && E.L.fita.rec;
 E.raiz.setAttribute("data-rv-fita-rec", rec ? "1" : "0");
 if (!rec) { E.fitaSobre = false; }
+try { if (global.BimBarraOpcoes && global.BimBarraOpcoes.lugar) global.BimBarraOpcoes.lugar(); } catch (eB) {}
 E.raiz.setAttribute("data-rv-fita-sobre", rec && E.fitaSobre ? "1" : "0");
 var pin = E.raiz.querySelector(".rv-fita-pin");
 if (pin) { pin.setAttribute("aria-pressed", rec ? "true" : "false"); pin.title = rec ? "Fixar a fita (mostrar os botões o tempo todo)" : "Recolher a fita (só as abas; clique numa aba para abrir por cima do 3D)"; }
@@ -168268,6 +169958,8 @@ var DIu = global.DetalheIsoUI;
 if (DIu && DIu.down && ev.button === 0 && DIu.down(id, ev, self._ptSvg(id, ev))) { ev.preventDefault(); try { v.setPointerCapture(ev.pointerId); } catch (eDi) {} return; }
 var CGd = global.BimContaGotas;
 if (CGd && CGd.down2d && ev.altKey && ev.button === 0 && CGd.down2d(id, ev, self._ptSvg(id, ev))) { ev.preventDefault(); ev.stopPropagation(); return; }
+var RAr = global.BimRecorteArr;
+if (RAr && RAr.down(id, ev, self._ptSvg(id, ev))) { ev.preventDefault(); ev.stopPropagation(); try { v.setPointerCapture(ev.pointerId); } catch (eRa) {} return; }
 var A7 = global.BimAnot2DUI;
 if (A7 && A7.clique2d && ev.button === 0 && A7.clique2d(id, ev, self._ptSvg(id, ev))) return;
 var PMd = global.BimPlantaModelar;
@@ -168319,6 +170011,7 @@ v.addEventListener("auxclick", function (ev) { if (ev.button === 1) ev.preventDe
 v.addEventListener("pointermove", function (ev) {
 try { self._eleConfereModelar(id); } catch (eCm2) {}
 if (global.DetalheIsoUI && global.DetalheIsoUI.move && global.DetalheIsoUI._arr && global.DetalheIsoUI.move(id, ev, self._ptSvg(id, ev))) return;
+if (!arr && !rot && global.BimRecorteArr && global.BimRecorteArr.move(id, ev, self._ptSvg(id, ev), v)) return;
 if (rot) {
 if (!rot.moveu && Math.abs(ev.clientX - rot.x) + Math.abs(ev.clientY - rot.y) < 4) return;
 var pm = self._ptSvg(id, ev); if (!pm) return;
@@ -168340,6 +170033,7 @@ var dx = (ev.clientX - arr.x) * arr.s, dy = (ev.clientY - arr.y) * arr.s;
 self._aplicarVb(id, { x: arr.vb.x - dx, y: arr.vb.y - dy, w: arr.vb.w, h: arr.vb.h });
 });
 function solta(ev) {
+if (ev && global.BimRecorteArr && global.BimRecorteArr.up(id, ev, ev.type === "pointercancel")) return;
 if (ev && global.DetalheIsoUI && global.DetalheIsoUI.up && global.DetalheIsoUI.up(id, ev, self._ptSvg(id, ev), ev.type === "pointercancel")) return;
 var M6s = self._p6(); if (M6s && M6s.solta2d && ev && ev.type === "pointerup" && M6s.solta2d(id, ev, self._ptSvg(id, ev))) return;
 if (rot) {
@@ -173024,8 +174718,10 @@ GRUPOS: [
 arvoreVistas: function (itens, org) {
 var self = this;
 function cmp(a, b) { try { return txt(a.nome).localeCompare(txt(b.nome), "pt-BR", { numeric: true, sensitivity: "base" }); } catch (e) { return a.nome < b.nome ? -1 : 1; } }
+function ponto(it) { var Dc = global.BimDisciplinas; return Dc && Dc.pontoVista ? Dc.pontoVista(it) : ""; }
 function folha(it) {
-var no = { id: "d2:" + it.id, rotulo: it.nome, icone: it.icone || "planta", vistaId: it.id };
+var no = { id: "d2:" + it.id, rotulo: it.nome, icone: it.icone || "planta", vistaId: it.id }, pt = ponto(it);
+if (pt) no.disc = pt;
 if (it.tipo === "planta" || it.tipo === "corte") no.arrastar = it.id;
 if (it.nivelId != null && PLANTAS[it.tipo]) no.nivelId = it.nivelId;
 return no;
@@ -173042,6 +174738,7 @@ fs.forEach(function (it) { var n = it.nivel || "Sem nível"; if (!porN[n]) { por
 filhos = ordemN.map(function (n) { return { id: prefixo + g.id + ":" + n, rotulo: n, icone: "niveis", n: porN[n].length, filhos: porN[n].map(folha) }; });
 } else filhos = fs.map(folha);
 var nog = { id: prefixo + g.id, rotulo: g.rotulo, icone: g.icone, n: fs.length, filhos: filhos };
+var pg = ponto(fs[0]); if (pg && fs.every(function (it) { return ponto(it) === pg; })) nog.disc = pg;
 if (g.kit || (fs.length && fs.every(function (it) { return it.auto; }))) nog.aberto = false;
 out.push(nog);
 });
@@ -173051,7 +174748,7 @@ if (org === "disciplina") {
 var porD = {}, ordem = [];
 itens.forEach(function (it) { var d = DISCIPLINAS[it.disciplina] ? it.disciplina : "arquitetura"; if (!porD[d]) { porD[d] = []; ordem.push(d); } porD[d].push(it); });
 ordem.sort(function (a, b) { return Object.keys(DISCIPLINAS).indexOf(a) - Object.keys(DISCIPLINAS).indexOf(b); });
-return ordem.map(function (d) { return { id: "disc:" + d, rotulo: DISCIPLINAS[d], icone: "pasta", n: porD[d].length, filhos: grupos(porD[d], d + ":") }; });
+return ordem.map(function (d) { return { id: "disc:" + d, rotulo: DISCIPLINAS[d], icone: "pasta", disc: ponto({ disciplina: d }), n: porD[d].length, filhos: grupos(porD[d], d + ":") }; });
 }
 return grupos(itens, "");
 },
@@ -174233,7 +175930,7 @@ var criar = { id: "p6:criar", rotulo: "+ Criar vista", icone: "mais", aberto: fa
 { id: "p6:c:corte", rotulo: "+ Corte (traçar na planta)", icone: "corte", fn: function () { try { global.BimShell.executar("corte-2d"); } catch (e) {} } },
 { id: "p6:c:des", rotulo: "+ Vista de desenho", icone: "regua", fn: function () { var P = P2(); if (P) P.criarDesenhoP6(); } }
 ] };
-var v3d = { id: "v3d", rotulo: "Vistas 3D", icone: "quadrado", filhos: arr(ctx && ctx.v3d) };
+var v3d = { id: "v3d", rotulo: "Vistas 3D", icone: "cubo", filhos: arr(ctx && ctx.v3d) };
 var filhos = nos.concat([v3d]);
 if (ctx && ctx.pontosDeVista) filhos.push(ctx.pontosDeVista);
 filhos.push(criar);
@@ -175153,6 +176850,7 @@ atualizar: function () {
 try { this._pintarEstilo(); } catch (eEs) {}
 try { if (global.BimVisualUI) global.BimVisualUI.pintar(); } catch (eVz) {}
 try { if (global.BimVistaCab) global.BimVistaCab.atualizar(); } catch (eCb) {}
+try { if (global.BimRecorteArr) global.BimRecorteArr.sincronizar(); } catch (eRc) {}
 var d = typeof document !== "undefined" ? document.querySelector(".rv-vistabar") : null; if (!d) return false;
 var M = MV(), self = this, ctx = this.contexto(); this._ctx = ctx;
 d.setAttribute("data-ctx", ctx);
@@ -185580,7 +187278,7 @@ if (fin(p0) && Math.abs(p0 - v) > 1e-6) { var p1 = pv(v + 0.1), k = (p1 - p0) / 
 return { ok: true, op: { op: "instancia", id: id, inst: { Peitoril: r6(x) } }, valor: r6(v), lado: "peitoril" };
 }
 var LARG_MIN = 0.30;
-function comLargura(inst, x) { var o = JSON.parse(JSON.stringify(inst || {})), tp = {}; Object.keys(o.$tipo || {}).forEach(function (k) { tp[k] = o.$tipo[k]; }); tp.Largura = r6(x); o.$tipo = tp; return o; }
+function comLargura(inst, x, naPeca) { var o = JSON.parse(JSON.stringify(inst || {})), tp = {}; if (naPeca) { o.Largura = r6(x); return o; } Object.keys(o.$tipo || {}).forEach(function (k) { tp[k] = o.$tipo[k]; }); tp.Largura = r6(x); o.$tipo = tp; return o; }
 function vaoDe(av) { return av && av.abertura && av.abertura.largura > 0 ? { w: num(av.abertura.largura, NaN), d: num(av.abertura.deslocX, 0) } : (av && av.caixa && fin(av.caixa.x0) && fin(av.caixa.x1) ? { w: av.caixa.x1 - av.caixa.x0, d: (av.caixa.x0 + av.caixa.x1) / 2 } : null); }
 function larguraInfo(estado, avaliar, id) {
 var I = info(estado, avaliar, id); if (!I) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
@@ -185595,16 +187293,19 @@ if (!fin(W) || !(W > 0)) return { ok: false, erro: "Largura inválida." };
 if (W < LARG_MIN - 1e-9) return { ok: false, erro: "Largura mínima do vão: " + fmt(LARG_MIN) + " m." };
 var li = larguraInfo(estado, avaliar, id); if (!li.ok) return li;
 var I = li.I, f = I.f;
-function vao(x) { return vaoDe(avaliar(f.famId, f.tipoId, comLargura(f.inst, x))); }
+var naPeca = false;
+function vao(x) { return vaoDe(avaliar(f.famId, f.tipoId, comLargura(f.inst, x, naPeca))); }
 var v0 = vao(li.L), v1 = vao(li.L + 0.1); if (!v0 || !v1) return { ok: false, erro: "A família não respondeu à largura." };
-var k = (v1.w - v0.w) / 0.1; if (!fin(k) || Math.abs(k) < 1e-6) return { ok: false, erro: "O vão desta família não depende da Largura." };
+var k = (v1.w - v0.w) / 0.1;
+if (fin(k) && Math.abs(k) < 1e-6) { naPeca = true; v0 = vao(li.L); v1 = vao(li.L + 0.1); if (v0 && v1) k = (v1.w - v0.w) / 0.1; }
+if (!v0 || !fin(k) || Math.abs(k) < 1e-6) return { ok: false, erro: "O vão desta família não depende da Largura." };
 var x = r6(li.L + (W - v0.w) / k);
 if (!(x > 0.05)) return { ok: false, erro: "Largura pequena demais para esta família." };
 var vN = vao(x); if (!vN || Math.abs(vN.w - W) > 1e-4) return { ok: false, erro: "A família não chega a esta largura (fórmula não linear)." };
 var tv0 = I.t + I.desl, x0 = tv0 - I.largura / 2, x1 = tv0 + I.largura / 2;
 var tvN = lado === "esq" ? x1 - W / 2 : (lado === "dir" ? x0 + W / 2 : tv0);
 var v = validar(estado, avaliar, id, I.parede.id, tvN, W); if (!v.ok) return v;
-var ops = [{ op: "instancia", id: id, inst: { $tipo: comLargura(f.inst, x).$tipo } }], tN = r6(tvN - vN.d);
+var ops = [{ op: "instancia", id: id, inst: naPeca ? { Largura: x } : { $tipo: comLargura(f.inst, x).$tipo } }], tN = r6(tvN - vN.d);
 if (Math.abs(tN - I.t) > 1e-6) ops.push(opMover(I.parede, id, tN));
 return { ok: true, ops: ops, largura: r6(W), param: x, t: tN, tVao: r6(tvN), x0: r6(tvN - W / 2), x1: r6(tvN + W / 2), lado: lado };
 }
@@ -208318,7 +210019,7 @@ pt.push({ id: "b2f:tr:almaH", rotulo: "Montante e diagonal: altura", unidade: "c
 pt.push(ro("b2f:tr:nota", "Apoio", "o banzo inferior nasce no topo da parede (plano de trabalho + altura do editor)"));
 secs.push({ nome: "Treliça de madeira", params: pt });
 }
-return { titulo: "Ferramenta: " + (sub === "rampa" ? "Rampa" : "Treliça"), icone: "quadrado", semEditarTipo: true, secoes: secs,
+return { titulo: "Ferramenta: " + (sub === "rampa" ? "Rampa" : "Treliça"), icone: sub === "rampa" ? "rampa" : "trelica", semEditarTipo: true, secoes: secs,
 onMudar: function (pid, valor) { return self.mudar(sub, pid, valor); } };
 },
 mudar: function (sub, pid, valor) {
@@ -239829,7 +241530,7 @@ bt("modo:corte", c.modo === "corte", "Por corte", "a linha do perfil (beiral →
 if (c.modo === "linha") h += grp("Linha é",
 bt("ref:beiral", c.ref !== "cumeeira", "Beiral", "a linha desenhada é o pé da água", '<path d="M3 17 H21"/><path d="M6 11 L12 6 L18 11" stroke-dasharray="2 2"/>') +
 bt("ref:cumeeira", c.ref === "cumeeira", "Cumeeira", "a linha desenhada é o topo (cumeeira)", '<path d="M3 7 H21"/><path d="M6 17 L12 8 L18 17" stroke-dasharray="2 2"/>'));
-if (c.aguas === 1 && c.modo === "retangulo") h += grp("", '<button type="button" class="bbo-liga" data-bbo="p3" data-p3="seguir" aria-pressed="' + (segOn || peg ? "true" : "false") + '" title="Seguir inclinação de… — clique numa peça já modelada (viga/terça inclinada, peça de madeira, face inclinada de volume/laje): o telhado pega a inclinação, o sentido do caimento e a cota de apoio dela. Clique de novo para desligar.">' +
+if (c.aguas === 1 && c.modo === "retangulo") h += grp("Seguir", '<button type="button" class="bbo-liga" data-bbo="p3" data-p3="seguir" aria-pressed="' + (segOn || peg ? "true" : "false") + '" title="Seguir inclinação de… — clique numa peça já modelada (viga/terça inclinada, peça de madeira, face inclinada de volume/laje): o telhado pega a inclinação, o sentido do caimento e a cota de apoio dela. Clique de novo para desligar.">' +
 svg('<path d="M3 19 L21 9"/><circle cx="12" cy="14" r="3"/><path d="M12 9 V11 M12 17 V19"/>') + "<span>" + (peg ? "Clique na peça…" : (segOn ? "Seguindo " + esc(c.seguir.rotulo) + " (" + n2(c.seguir.inclinacao, 1) + " %)" : "Seguir inclinação de…")) + "</span></button>");
 if (c.conjunto) {
 var TT = TM(), lst = TT ? TT.TIPOS.filter(function (x) { var tl = TT.telha(x.id); return tl && tl.familia === "sanduiche"; }) : [], FF = global.BimForro ? global.BimForro.TIPOS : [];
@@ -239838,7 +241539,7 @@ h += grp("Conjunto", sel("tipoId", "Telha", c.tipoId, lst.map(function (x) { var
 sel("forroTipoId", "Forro", c.forroTipoId, FF.map(function (x) { return { id: x.id, rotulo: x.rotulo }; }), "Forro hospedado no telhado: a face de baixo fica no plano") +
 campo("v0", "V0", c.v0, "m/s", "Velocidade básica do vento (NBR 6123) do local: sem ela as terças saem verificadas só na gravidade"));
 }
-h += grp("", campo("comp", "Compr.", c.comp, "m", c.modo === "corte" ? "Comprimento — vazio: pelos cliques" : "Comprimento da linha/retângulo — vazio: pelo clique (digite um número durante o desenho)") +
+h += grp("Medidas", campo("comp", "Compr.", c.comp, "m", c.modo === "corte" ? "Comprimento — vazio: pelos cliques" : "Comprimento da linha/retângulo — vazio: pelo clique (digite um número durante o desenho)") +
 campo("larg", "Larg.", c.larg, "m", "Largura da água (linha) ou do retângulo — vazio: pelo clique") +
 campo("incl", "Incl.", segOn ? "" : c.inclinacao, "%", segOn ? "Inclinação da peça seguida" : "Inclinação (%) — no corte pelo 3D, a da linha desenhada"));
 return h;
@@ -240605,7 +242306,7 @@ ro("tpe:ed", "Edição", o.editada && o.editada.length ? "editada (" + o.editada
 { nome: "Quantidades", params: [ ro("tpe:L", "Comprimento", n2(o.L) + " m"), aco ? ro("tpe:kg", "Massa", massa == null ? "—" : n2(massa, 1) + " kg") : ro("tpe:m3", "Volume", n2(o.L * o.w * o.h, 4) + " m³") ] }
 ];
 return {
-daPeca: true, uid: info.uid, semEditarTipo: true, titulo: E.rotuloPeca(o) + " — telhado " + sub.tid, icone: "quadrado", secoes: secoes,
+daPeca: true, uid: info.uid, semEditarTipo: true, titulo: E.rotuloPeca(o) + " — telhado " + sub.tid, icone: "telhado", secoes: secoes,
 onMudar: function (pid, valor) {
 var k = String(pid), c = null, v = parseFloat(String(valor).replace(",", "."));
 if (k === "tpe:secao") { c = {}; c[aco ? "perfil" : "secao"] = valor ? String(valor) : null; }
@@ -268991,7 +270692,7 @@ return o;
 var G = null;
 var OPC_CANTO = [{ id: "topo", rotulo: "Topo — a criada antes passa (padrão)" }, { id: "esquadria", rotulo: "Meia-esquadria" }];
 var ROT_SUB = { parede: "Parede", laje: "Laje por contorno", furo: "Furo na laje", pilar: "Pilar por perfil", viga: "Viga por perfil", eixo: "Eixos", escada: "Escada", guarda: "Guarda-corpo", forro: "Forro", rodape: "Rodapé", rampa: "Rampa", trelica: "Treliça",
-telhado: "Telhado", fundacao: "Fundação", "telhado-borda": "Bordas do telhado", "telhado-unir": "Unir telhado", "cob-descida": "Posicionar descida",
+telhado: "Telhado", fundacao: "Fundação", "vao-parede": "Abertura na parede", "telhado-borda": "Bordas do telhado", "telhado-unir": "Unir telhado", "cob-descida": "Posicionar descida",
 "p11-topo": "Topossólido", "p11-subregiao": "Sub-região", "p11-rotular": "Rotular curvas",
 "p11-plataforma": "Plataforma", "p11-divisa": "Linha de divisa", "p11-comp": "Componente de terreno", "p11-eixo": "Eixo por PIs", "p11-cerca": "Cerca" };
 var BimArqUI = {
@@ -269982,6 +271683,7 @@ return (neg ? "-" : "") + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (p[1] ? "
 }
 function numCampo(v, def) {
 if (!fin(Number(v))) return "";
+var tu = global.BimUnidades ? global.BimUnidades.campo(v, def) : null; if (tu != null) return tu;
 var BP = BPm(), t = BP ? BP.formatar(Number(v), def) : String(v), un = def && def.un;
 if (un && t.slice(-(un.length + 1)) === " " + un) t = t.slice(0, -(un.length + 1));
 else if (un && t.slice(-un.length) === un) t = t.slice(0, -un.length);
@@ -270005,6 +271707,7 @@ VARIOS: VARIOS,
 contexto: function (estado, deps, extra) {
 var BP = BPm(); extra = extra || {};
 deps = deps || {};
+if (global.BimUnidades) global.BimUnidades.usar(estado);
 return {
 estado: estado, deps: deps, niveis: arr(deps.niveis),
 res: BP ? BP.resolver(estado, deps) : { pecas: [], porId: {}, avisos: [] },
@@ -270111,6 +271814,7 @@ var semOrcLinha = !!def.orcSoAco && pecas.some(function (p) { var ii = p.porId[d
 linhas.push({ id: def.id, nome: def.nome, grupo: def.grupo, def: def, dado: def.dado, un: def.un || "", orc: semOrcLinha ? null : (def.orc || null),
 valor: varios ? null : it.valor, bruto: varios ? null : brutos[0], texto: varios ? VARIOS : it.texto, varios: varios, editor: ed });
 });
+if (global.BimUnidades) global.BimUnidades.linhas([{ linhas: linhas }]);
 if (linhas.length) out.secoes.push({ grupo: sec.grupo, linhas: linhas });
 });
 if (filtro !== "comum") {
@@ -270140,7 +271844,7 @@ return comum || [];
 },
 lerValor: function (ed, def, bruto) {
 if (ed.tipo === "numero") {
-var r = lerNumero(bruto, def.un || "");
+var r = (global.BimUnidades && global.BimUnidades.ler(bruto, def)) || lerNumero(bruto, def.un || "");
 if (!r.ok) return r;
 if (def.dado === "inteiro") { if (Math.abs(r.valor - Math.round(r.valor)) > 1e-9) return { ok: false, erro: "Use um número inteiro." }; r.valor = Math.round(r.valor); }
 var fx = ed.faixa;
@@ -270477,6 +272181,7 @@ if (ed.leitura && d.fonte === "familia" && /^FAM:/.test(txt(d.id))) { var pq = p
 else if (ed.leitura && pf && pf.formula) ed.motivo = "Calculado pela fórmula: " + pf.formula;
 linhas.push({ id: it.def.id, nome: it.def.nome, def: d, dado: d.dado, un: d.un || "", valor: it.valor, bruto: it.valor, texto: it.texto, editor: ed });
 });
+if (global.BimUnidades) global.BimUnidades.linhas([{ linhas: linhas }]);
 return { grupo: s.grupo, linhas: linhas };
 }).filter(function (s) { return s.linhas.length; });
 return { cat: cat, tipoId: String(t.id), nome: t.nome, projeto: !!t.projeto, n: t.instancias.length, instancias: t.instancias.slice(), secoes: secoes, rep: rep.id,
@@ -270712,12 +272417,13 @@ if (ctx.res.avisos && ctx.res.avisos.length) {
 var av = ctx.res.avisos.filter(function (a) { return md.pecas.some(function (p) { return a.indexOf(p.id) >= 0; }); });
 if (av.length) raiz.appendChild(el(doc, "div", "rv-p-aviso", av.join(" ")));
 }
+if (global.BimShell && global.BimShell.ordenarProps) global.BimShell.ordenarProps(corpo);
 corpo.scrollTop = rolagem;
 if (focoId) { var f = raiz.querySelector('[data-bp1-foco="' + focoId + '"]'); if (f) try { f.focus({ preventScroll: true }); } catch (eF) {} }
 },
 _topo: function (doc, ctx, md) {
 var self = this, topo = el(doc, "div", "rv-tipo bp1-topo"), mini = el(doc, "div", "rv-tipo-mini");
-try { mini.innerHTML = global.Icones ? global.Icones.get(md.tipo && md.tipo.cat === "parede" ? "parede" : (md.tipo && md.tipo.cat === "pilar" ? "pilar" : "quadrado"), 26) : ""; } catch (e) {}
+try { mini.innerHTML = (global.IconesBim || global.Icones) ? (global.IconesBim || global.Icones).get(md.tipo && md.tipo.cat === "parede" ? "parede" : (md.tipo && md.tipo.cat === "pilar" ? "pilar" : "quadrado"), 32) : ""; } catch (e) {}
 var foto = this._foto(doc, ctx, md, function (cx) { if (cx.parentNode === topo) { topo.replaceChild(mini, cx); topo.className = topo.className.replace(" bp1-topo-foto", ""); } });
 if (foto) topo.className += " bp1-topo-foto";
 if (!foto && md.tipo && md.tipo.cat === "parede" && !md.tipo.varios && global.BimTipoCartoes) {
@@ -270826,7 +272532,7 @@ _linha: function (doc, ctx, md, l) {
 var self = this, ed = l.editor, tr = el(doc, "tr", "bp1-p" + (ed.leitura ? " rv-p-off" : ""));
 tr.setAttribute("data-bp1-param", l.id);
 var nome = el(doc, "td", "rv-p-nome"); nome.appendChild(doc.createTextNode(l.nome)); nome.title = l.nome;
-if (l.orc && l.orc.quantidade) { var cif = el(doc, "span", "bp1-orc", "$"); cif.title = "Entra no orçamento como " + (l.un || "quantidade"); nome.appendChild(cif); }
+if (l.orc && l.orc.quantidade) { var cif = el(doc, "span", "bp1-orc", "$"); cif.title = "Entra no orçamento como " + (l.unOrc || l.un || "quantidade"); nome.appendChild(cif); }
 tr.appendChild(nome);
 var td = el(doc, "td", "rv-p-val"), idCampo = "bp1-c-" + l.id.replace(/[^A-Za-z0-9_-]/g, "_");
 nome.id = idCampo + "-r";
@@ -272848,10 +274554,11 @@ this._sel = null;
 this._marcarVistas(true);
 try { if (global.BimShell) global.BimShell.pintarProps(this.esquemaFerramenta()); } catch (e2) {}
 status(this.dica());
+if (global.FerramaoGeral) global.FerramaoGeral.revisar();
 return true;
 },
 desarmar: function () {
-var f = this._f; this._f = null; this._limparPrevia(); this._marcarVistas(false);
+var f = this._f; this._f = null; this._limparPrevia(); this._marcarVistas(false); if (global.FerramaoGeral) global.FerramaoGeral.revisar();
 try { if (f && global.BimRibbon) global.BimRibbon.setAtivo(f.cmd, false); if (global.BimShell && global.BimShell.repintarFita) global.BimShell.repintarFita(); } catch (e) {}
 try { if (global.BimShell) global.BimShell.pintarProps(null); } catch (e2) {}
 },
@@ -275537,7 +277244,7 @@ function AU() { return global.BimArqUI || null; }
 function A() { return global.BimArq || null; }
 function PM() { return global.BimPlantaModelar || null; }
 function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-function ico(nome, tam) { try { return global.Icones && global.Icones.get ? (global.Icones.get(nome, tam || 16) || "") : ""; } catch (e) { return ""; } }
+function ico(nome, tam) { var I = global.IconesBim || global.Icones, t = !tam || tam < 20 ? 16 : (tam > 28 ? 32 : 24); try { return I && I.get ? (I.get(nome, t) || "") : ""; } catch (e) { return ""; } }
 var GLIFO_FORMA = {
 linha: '<path d="M4 18 L20 6"/>',
 retangulo: '<rect x="4" y="6" width="16" height="12"/>',
@@ -275562,8 +277269,37 @@ BimBarraOpcoes.substituiPainel = function () {
 if (!this.ativa()) return false;
 try { return !!(global.BimShell && global.BimShell.raiz && global.BimShell.raiz() && global.BimShell.raiz().querySelector(".rv-fita")); } catch (e) { return false; }
 };
-BimBarraOpcoes.externa = function (x) { UIst.ext = x && x.campos ? x : null; if (this.ativa()) this.pintar(); return !!UIst.ext; };
+BimBarraOpcoes.externa = function (x) {
+var antes = UIst.ext; UIst.ext = x && x.campos ? x : null;
+if (this.ativa()) { this.pintar(); if (!!antes !== !!UIst.ext || (antes && UIst.ext && antes.rotulo !== UIst.ext.rotulo)) this._avisarFita(); }
+return !!UIst.ext;
+};
+BimBarraOpcoes._avisarFita = function () {
+var F = global.BimFita, self = this; if (!F || !F.armou) return;
+F.armou(UIst.sub || (UIst.ext ? "externa" : null), UIst.sub ? this._nome(UIst.sub) : UIst.ext ? UIst.ext.rotulo : "");
+if (UIst.agFita) return; UIst.agFita = true;
+var vai = function () { UIst.agFita = false; try { if (self.ativa() && global.BimShell && global.BimShell.raiz && global.BimShell.raiz()) global.BimShell.pintarFita(); } catch (e) {} };
+if (global.Promise) global.Promise.resolve().then(vai); else setTimeout(vai, 0);
+};
 BimBarraOpcoes.slot = function () { var e = this._garantir(); return e ? e.querySelector('[data-bbo="slot"]') : null; };
+function tecla(k) {
+var S = global.BimShell, ev;
+try { ev = new global.KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true }); } catch (e) { return; }
+if (S) S._semRepetir = true;
+try { document.body.dispatchEvent(ev); } finally { if (S) S._semRepetir = false; }
+}
+BimBarraOpcoes.cancelar = function () { for (var i = 0; i < 3 && UIst.sub; i++) tecla("Escape"); return !UIst.sub; };
+BimBarraOpcoes.concluir = function () {
+var self = this; tecla("Enter");
+setTimeout(function () {
+var P = PM(), t = null, resta = false;
+try { t = P && P.api && P.api() ? P.api().traco() : null; } catch (e) { t = null; }
+if (t && (t.p1 || (t.pts && t.pts.length))) resta = true;
+if (P && P.formaPendente && P.formaPendente()) resta = true;
+if (!resta) self.cancelar();
+}, 0);
+return true;
+};
 BimBarraOpcoes.elemento = function () { return UIst.el; };
 BimBarraOpcoes.ferramenta = function () { return UIst.sub; };
 BimBarraOpcoes._garantir = function () {
@@ -275578,11 +277314,33 @@ el.className = "bbo"; el.setAttribute("data-bbo", "barra"); el.setAttribute("rol
 el.innerHTML = '<div class="bbo-corpo" data-bbo="corpo"></div><span class="bbo-slot" data-bbo="slot"></span>';
 UIst.el = el; this._ligar(el);
 }
-if (el.previousElementSibling !== fita) {
-fita.parentNode.insertBefore(el, fita.nextSibling);
+var dentro = this._naFita(raiz);
+if (dentro ? el.parentNode !== fita : el.previousElementSibling !== fita) {
+if (dentro) fita.appendChild(el); else fita.parentNode.insertBefore(el, fita.nextSibling);
+el.setAttribute("data-bbo-lugar", dentro ? "fita" : "barra");
 try { requestAnimationFrame(function () { try { var b = B(); if (b && b.redimensionar) b.redimensionar(); if (b && b.vistasRedimensionar) b.vistasRedimensionar(); } catch (e2) {} }); } catch (e3) {}
 }
+this._vigiarLargura(el);
 return el;
+};
+BimBarraOpcoes._naFita = function (raiz) {
+var larg = global.innerWidth || 1280;
+return larg > 900 && raiz.getAttribute("data-rv-fita-rec") !== "1" && raiz.getAttribute("data-rv-foco") !== "1";
+};
+BimBarraOpcoes.lugar = function () { return UIst.el && this.ativa() ? !!this._garantir() : false; };
+BimBarraOpcoes._vigiarLargura = function (el) {
+if (UIst.roEl === el || !global.ResizeObserver) return;
+UIst.roEl = el;
+try {
+if (UIst.ro) UIst.ro.disconnect();
+UIst.ro = new global.ResizeObserver(function () {
+var e = UIst.el, S = global.BimShell; if (!e || !S || !S._ajustarFita) return;
+var w = e.getAttribute("data-bbo-lugar") === "fita" ? e.offsetWidth : 0;
+if (w === UIst.larg) return; UIst.larg = w;
+(global.requestAnimationFrame || setTimeout)(function () { try { S._ajustarFita(); } catch (e2) {} });
+});
+UIst.ro.observe(el);
+} catch (e3) { UIst.ro = null; }
 };
 BimBarraOpcoes.montar = function () {
 if (!this.ativa()) return false;
@@ -275597,7 +277355,12 @@ var soltos = [], ordem = [], por = {};
 lista.forEach(function (o) { if (!o.grupo) { soltos.push(o); return; } if (!por[o.grupo]) { por[o.grupo] = []; ordem.push(o.grupo); } por[o.grupo].push(o); });
 return soltos.map(op).join("") + ordem.map(function (g) { return '<optgroup label="' + esc(g) + '">' + por[g].map(op).join("") + "</optgroup>"; }).join("");
 }
-function grupo(rot, html, cls) { return '<span class="bbo-grupo' + (cls ? " " + cls : "") + '"' + (rot ? ' data-bbo-grupo="' + esc(rot) + '"' : "") + ">" + (rot ? '<span class="bbo-rot">' + esc(rot) + "</span>" : "") + html + "</span>"; }
+function grupo(rot, html, cls, mudo) { return '<span class="bbo-grupo' + (cls ? " " + cls : "") + '"' + (rot ? ' data-bbo-grupo="' + esc(rot) + '"' : "") + ">" + (rot && !mudo ? '<span class="bbo-rot">' + esc(rot) + "</span>" : "") + html + "</span>"; }
+var X_MODO = '<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M9 9 L23 23 M23 9 L9 23" fill="none" stroke="#e5484d" stroke-width="5" stroke-linecap="square"/></svg>';
+var OK_MODO = '<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M7 17 L13.5 23.5 L25.5 9.5" fill="none" stroke="#2f9e44" stroke-width="5" stroke-linecap="square"/></svg>';
+function painelModo() {
+return grupo("Modo", '<button type="button" class="bbo-modo-b" data-bbo="cancelar" title="Cancelar o contorno (Esc)" aria-label="Cancelar o contorno">' + X_MODO + '</button><button type="button" class="bbo-modo-b" data-bbo="concluir" title="Concluir o contorno (Enter)" aria-label="Concluir o contorno">' + OK_MODO + "</button>", "bbo-modo", true);
+}
 function liga(id, rot, on, dica, icone) {
 return '<button type="button" class="bbo-liga" data-bbo="' + id + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + esc(dica) + '">' + (icone ? ico(icone, 15) : "") + "<span>" + esc(rot) + "</span></button>";
 }
@@ -275675,13 +277438,16 @@ BimBarraOpcoes.pintar = function () {
 var el = this._garantir(); if (!el) return false;
 var sub = UIst.sub, corpo = el.querySelector('[data-bbo="corpo"]'), slot = el.querySelector('[data-bbo="slot"]');
 el.setAttribute("data-bbo-sub", sub || "");
+if (!sub && !UIst.ext) el.setAttribute("data-bbo-vazio", "1"); else el.removeAttribute("data-bbo-vazio");
 if (!sub && UIst.ext) {
 var x = UIst.ext;
-corpo.innerHTML = '<span class="bbo-nome">' + esc(x.rotulo) + "</span>" + x.campos.map(function (c2) { return campoSel("ext:" + c2.id, c2.rotulo, c2.opcoes, c2.valor, c2.dica); }).join("");
+corpo.innerHTML = '<span class="bbo-nome">' + esc(x.rotulo) + "</span>" + grupo("Opções", x.campos.map(function (c2) { return campoSel("ext:" + c2.id, c2.rotulo, c2.opcoes, c2.valor, c2.dica); }).join(""), "bbo-cmd", true);
 this._fecharMenu(); return true;
 }
 if (!sub) { corpo.innerHTML = '<span class="bbo-nome bbo-vazio">Modificar</span>'; this._fecharMenu(); return true; }
 var c = this.cfg(sub), h = '<span class="bbo-nome">' + esc(this._nome(sub)) + "</span>";
+var F = global.BimFita;
+if (F && F.CONTORNO && F.CONTORNO[sub]) h += painelModo();
 var b2 = this._camposB2(sub, c);
 var esp = "";
 if (sub === "parede") {
@@ -275717,6 +277483,7 @@ esp += campoNum("inst:cota", "Deslocamento", fmt(IU.cotaMostrada ? IU.cotaMostra
 if (ISi && ISi.SISTEMAS[ic.sistema] && ISi.SISTEMAS[ic.sistema].gravidade) esp += campoNum("inst:incl", "Inclinação", fmt(ic.inclinacao), "%", "Inclinação do esgoto/pluvial (padrão: a mínima do DN pela norma)", "3.4em");
 }
 }
+if (global.BimSubFerr) esp += global.BimSubFerr.campos(sub, campoNum, campoSel);
 if (sub === "anotar") esp += '<label class="bbo-campo">Texto <input data-bbo="texto" maxlength="200" style="width:14em" value="' + esc((this._texto || "")) + '"></label>';
 if (VOL[sub]) {
 var vp = null; try { vp = B() && B().volumeParametros ? B().volumeParametros({}) : null; } catch (eV) { vp = null; }
@@ -275740,7 +277507,8 @@ return '<button type="button" class="bbo-forma" data-bbo="forma" data-forma="' +
 }).join("") + (fa && /^poligono/.test(fa.id) ? campoNum("lados", "Lados", String(c.lados), "", "Número de lados do polígono", "2.6em") : ""), "bbo-desenhar");
 }
 void c;
-if (b2 || esp) h += grupo("", b2 + esp, "bbo-cmd");
+if (b2) h += grupo("Tipo e nível", b2, "bbo-cmd", true);
+if (esp) h += grupo("Opções", esp, "bbo-cmd", true);
 corpo.innerHTML = h;
 void slot;
 if (UIst.menu) this._abrirMenu(UIst.menu, true);
@@ -275758,6 +277526,7 @@ var self = this;
 el.addEventListener("click", function (e) {
 var b = e.target.closest ? e.target.closest("[data-bbo]") : null; if (!b || !el.contains(b)) return;
 var k = b.getAttribute("data-bbo"), sub = UIst.sub; if (!sub) return;
+if (k === "cancelar" || k === "concluir") { self[k](); return; }
 if (k === "forma") { self.mudar(sub, "forma", b.getAttribute("data-forma")); self._aplicar(sub, "forma"); self.pintar(); return; }
 if (k === "p3") { if (global.BimP3UI && global.BimP3UI.barraClique) global.BimP3UI.barraClique(b.getAttribute("data-p3")); self.pintar(); self._repintarProps(sub); return; }
 if (k === "orto" || k === "snap" || k === "grade" || k === "encadear" || k === "virar" || k === "mao" || k === "unir" || k === "marcar") {
@@ -275812,6 +277581,7 @@ status("Peitoril " + fmt(pe) + " m para as próximas.");
 this.pintar(); return;
 }
 function b2(pid, v) { if (!U || !U.mudarFerramenta) return; U.mudarFerramenta(sub, pid, v); try { if (U._sub === sub && U._repintar) U._repintar(); } catch (e) {} }
+if (k.indexOf("ex:") === 0) { if (global.BimSubFerr) global.BimSubFerr.mudar(sub, k.slice(3), valor); this.pintar(); return; }
 if (k.indexOf("p3:") === 0) { if (global.BimP3UI && global.BimP3UI.barraCampo) global.BimP3UI.barraCampo(k.slice(3), valor); this.pintar(); this._repintarProps(sub); return; }
 if (k === "tipoParede") { b2("b2f:tipoParede", valor); this.pintar(); return; }
 if (k === "tipoLaje") { b2("b2f:tipoLaje", valor); return; }
@@ -275869,6 +277639,7 @@ if (ep && (ep.arqCat || /^Ferramenta: /.test(String(ep.titulo || ""))) && SHp.pi
 }
 try { if (global.BimFavoritosUI && global.BimFavoritosUI.aoArmar) global.BimFavoritosUI.aoArmar(sub || null); } catch (eFv) {}
 this.pintar();
+if (mudou) this._avisarFita();
 };
 global.BimBarraOpcoes = BimBarraOpcoes;
 if (typeof module !== "undefined" && module.exports) module.exports = BimBarraOpcoes;
@@ -275882,7 +277653,7 @@ function BO() { var b = global.BimBarraOpcoes; return b && typeof b.precisao ===
 function Pr() { return global.BimPrecisao || null; }
 function previa() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-function ico(nome, tam) { try { return global.Icones && global.Icones.get ? (global.Icones.get(nome, tam || 14) || "") : ""; } catch (e) { return ""; } }
+function ico(nome, tam) { try { if (global.IconesBim) return global.IconesBim.get(nome, tam && tam > 19 ? tam : 16); return global.Icones && global.Icones.get ? (global.Icones.get(nome, tam && tam > 19 ? tam : 16) || "") : ""; } catch (e) { return ""; } }
 function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
 function fmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
 function num(v) { var n = Number(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) ? n : NaN; }
@@ -277509,6 +279280,7 @@ var rt = c.tela ? c.tela.querySelector(".pm-rot") : null; if (rt) rt.style.displ
 var rs = c.tela ? c.tela.querySelector(".pm-snaprot") : null; if (rs) rs.style.display = "none";
 },
 _desenhar: function (id) {
+if (global.FerramaoGeral) global.FerramaoGeral.aviso("vista");
 this._nDesenho = (this._nDesenho || 0) + 1;
 var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null; if (!c || !c.svg) return;
 var sub = this.ferramenta(); if (!sub) { this._limparCamada(id); return; }
@@ -277574,6 +279346,7 @@ if (sub === "cob-descida" && global.BimDescidaUI) {
 var lpD = []; try { lpD = global.BimDescidaUI.previaPlanta(r ? r.p : null) || []; } catch (eD) { lpD = []; }
 lpD.forEach(function (l) { caminho(l.pts, l.cls, l.fechar); });
 }
+if (global.BimSubFerr) global.BimSubFerr.previaPlanta(sub, r ? r.p : null).forEach(function (l) { caminho(l.pts, l.cls, l.fechar); });
 if (sub === "familia" && r && this._familiaHospedada()) this._desenharVao(id, caminho, r, t, el, u);
 if (sub === "familia") this._desenharSetas(id, g, u);
 var CO = global.BimInstColocar, ima = !!(CO && CO.tela && CO.tela.engatado && CO.tela.engatado());
@@ -277906,6 +279679,7 @@ var b0 = self._base(sub);
 if ((b0.ang || b0.snap) && self._abrirDig(ev.key)) { ev.preventDefault(); ev.stopImmediatePropagation(); }
 }
 },
+formaPendente: function () { return !!(st.forma && ((st.forma.pts && st.forma.pts.length) || (st.forma.picks && st.forma.picks.length))); },
 cliqueForma: function (sub, p, e) {
 if (!this.ativo() || (e && e._planta)) return false;
 var f = this.modoForma(sub); if (!f) return false;
@@ -277938,6 +279712,7 @@ aoMudarBarra: function (sub, campo) {
 if (campo === "forma" || campo === "desloc" || campo === "raio" || campo === "lados") { if (st.forma) this._formaLimpar(); }
 if (st.id) this._desenhar(st.id);
 },
+cursorVivo: function () { var r = st.cur; return r && r.p ? { id: st.id, x: r.p.x, y: r.p.z, ima: !!(r.sn && r.sn.tipo) } : null; },
 estado: function () {
 var F = st.forma;
 return { ativo: this.ativo(), ferramenta: this.ferramenta(), ocupado: this.ocupado(), forma: F ? { sub: F.sub, id: F.f.id, pts: F.pts.length, picks: F.picks.length } : null,
@@ -278256,6 +280031,7 @@ try { var est = B().editarEstado().estado, cx = ((est && est.caixas) || []).filt
 return { a: r6(a), b: r6(b), y: r6(-b), raw: cur, sn: sn, tol: tol, lista: lista || [], tabIdx: cic ? cic.idx : 0, tabN: cic ? cic.n : 0,
 dist: st.p1 ? Math.abs(a - st.p1.a) : 0, prof: prof };
 },
+cursorVivo: function () { var r = st.cur; return r ? { id: st.id, x: r.a, y: r.b, ima: !!(r.sn && r.sn.tipo) } : null; },
 _recusar: function (id, q, sub, f, p) {
 var V = VP(), nv = V.nivelNaCota(this._niveis(), p ? -p[1] : 0), nome = nv ? nv.nivel.nome : null;
 var rotulo = (V.NOME && V.NOME[sub]) || sub;
@@ -278381,6 +280157,7 @@ status("Traço encerrado — clique o início do próximo, ou Esc para sair da f
 return true;
 },
 _desenhar: function (id, q) {
+if (global.FerramaoGeral) global.FerramaoGeral.aviso("vista");
 var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null, pm = PM(); if (!c || !c.svg || !pm) return;
 var sub = pm.ferramenta(); if (!sub || !q) { pm._limparCamada(id); return; }
 var NS_ = NS, g = c.svg.querySelector("g.pm-cam");
@@ -282411,6 +284188,7 @@ function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t
 function lsGet(k) { try { return global.localStorage ? global.localStorage.getItem(k) : null; } catch (e) { return null; } }
 function lsSet(k, v) { try { if (global.localStorage) { if (v == null) global.localStorage.removeItem(k); else global.localStorage.setItem(k, v); } } catch (e) {} }
 function ico(nome, tam, id) {
+tam = !tam || tam < 20 ? 16 : (tam > 28 ? 32 : 24);
 if (global.IconesBim && global.IconesBim.get) { var sb = global.IconesBim.get(nome, tam || 15, id); if (sb) return sb; }
 try { if (global.Icones && global.Icones.get) { var s = global.Icones.get(nome, tam || 15); if (s) return s; } } catch (e) {}
 var t = tam || 15;
@@ -282422,8 +284200,8 @@ function r4(v) { return Math.round(v * 10000) / 10000; }
 function d3(a, b) { var x = b.x - a.x, y = b.y - a.y, z = b.z - a.z; return Math.sqrt(x * x + y * y + z * z); }
 function cp3(p) { return { x: p.x, y: p.y, z: p.z }; }
 var TOL_NO = 0.02;
-var ORDEM = ["arquivo", "modificar", "arquitetura", "cobertura", "alvenaria", "estrutura", "metalica", "icamento", "marcenaria", "instalacoes", "eletrica", "acabamentos",
-"volume", "massa-terreno", "infraestrutura", "anotar", "detalhar", "vista", "exibir", "folhas", "analisar", "quantitativos", "gerenciar"];
+var ORDEM = ["arquivo", "arquitetura", "estrutura", "metalica", "instalacoes", "eletrica", "inserir", "anotar", "detalhar", "analisar", "massa-terreno",
+"cobertura", "alvenaria", "acabamentos", "marcenaria", "volume", "infraestrutura", "icamento", "quantitativos", "vista", "exibir", "folhas", "gerenciar", "modificar"];
 function c(id, rotulo, icone, dica, extra) {
 var o = { id: id, rotulo: rotulo, icone: icone, dica: dica };
 if (extra) for (var k in extra) if (extra.hasOwnProperty(k)) o[k] = extra[k];
@@ -282441,6 +284219,7 @@ c("fx-ocultar", "Ocultar elemento", "olhoFechado", "Oculta temporariamente os se
 c("fx-isolar", "Isolar elemento", "olho", "Isola temporariamente os selecionados: o resto do modelo some. Redefinir traz de volta."),
 c("fx-restaurar-temp", "Redefinir temporário", "ciclo", "Desfaz o ocultar/isolar temporário: tudo volta a aparecer."),
 c("fx-sobrepor", "Sobrepor gráficos", "paleta", "Sobrepor gráficos: na vista 2D abre Visibilidade/Gráficos (cor, pena e meio-tom por categoria e por filtro)."),
+c("fx-mao", "Ferramentas\nna mão", "ajustes", "Escolhe qual ferramenta de obra aparece no cursor em cada comando, ou a seta normal. O ponto do clique e a conta não mudam."),
 c("fx-medir-longo", "Medir ao longo", "regua", "Mede ao longo de um caminho: na planta, corte ou elevação, cada clique soma um trecho (Backspace tira o último, Esc encerra); no 3D, soma o comprimento dos tubos selecionados."),
 c("fx-caixa-selecao", "Caixa de\nseleção", "quadrado", "Isola os elementos selecionados na vista 3D com uma caixa de corte justa em volta deles. Selecione em qualquer vista (planta, corte ou 3D) e aperte BX. Para voltar, desligue a Caixa de corte (tecla C).", { grande: true }),
 c("acabamento-ia", "Acabamento\ncom IA", "pincel", "Testa acabamentos na imagem desta vista com IA: o preço aparece ANTES de gerar e o resultado vai para a galeria de renders. Ilustração, não projeto executivo.", { grande: true, requer: "modelo" }),
@@ -282455,6 +284234,7 @@ c("fx-carimbo", "Carimbo", "assinar", "Carimbo da folha: com uma folha aberta, o
 c("fx-alternar-janelas", "Alternar\njanelas", "camadas", "Lista as vistas abertas ({3D}, plantas, cortes, folhas) para ir direto a uma.", { grande: true }),
 c("fx-fechar-inativas", "Fechar\ninativas", "fechar", "Fecha todas as vistas abertas menos a ativa (a {3D} principal fica).", { grande: true }),
 c("fx-guia-vistas", "Guia de\nvistas", "lista", "As vistas abertas em guias (uma de cada vez) — o contrário de Vistas lado a lado.", { grande: true }),
+c("fx-tema-desenho", "Tema da área\nde desenho", "tema", "Troca só o fundo da área de desenho entre claro e escuro, sem mexer no tema da interface. Fica guardado neste computador. A folha, o PDF e o DXF não mudam.", { grande: true, tipo: "alterna" }),
 c("fx-interface", "Interface do\nusuário", "ajustes", "Liga e desliga o Navegador de projeto, Propriedades e a barra de status; tamanho da interface, estilo clássico e painéis no padrão.", { grande: true, tipo: "menu", menu: ["tamanho-ui", "pele-revit", "paineis"] })
 ];
 var CTX = [
@@ -282499,79 +284279,86 @@ var EM_DESENVOLVIMENTO = [
 ];
 var ALTERNATIVA = {};
 var ABA_MODIFICAR = [
-{ nome: "Selecionar", ids: ["fx-modificar", "fx-propriedades", "fx-filtro-selecao", "fx-caixa-selecao"] },
-{ nome: "Área de transferência", ids: ["fx-copiar-area", "fx-colar", "fx-colar-alinhado"] },
-{ nome: "Geometria", ids: ["unir-geometria", "desunir-geometria", "juntas-parede", "fechar-cantos", "alternar-uniao", "converter-ifc"] },
-{ nome: "Modificar", ids: ["alinhar", "deslocamento", "espelhar", "mover-preciso", "copiar", "girar",
-"aparar-canto", "aparar-varios", "dividir-elemento", "matriz", "escala", "fixar", "desafixar", "fx-excluir", "elevar", "apoiar", "snaps-editor"] },
-{ nome: "Ocultar e isolar", ids: ["fx-ocultar", "fx-isolar", "fx-restaurar-temp", "fx-sobrepor"] },
-{ nome: "Similar e grupos", grande: true, ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] }
+{ nome: "Selecionar", ids: ["fx-modificar"] },
+{ nome: "Propriedades", ids: ["fx-propriedades", "fx-filtro-selecao", "fx-caixa-selecao"] },
+{ nome: "Área de transferência", ids: ["fx-colar", "fx-copiar-area", "fx-colar-alinhado"] },
+{ nome: "Geometria", ids: ["unir-geometria", "desunir-geometria", "juntas-parede", "fechar-cantos", "alternar-uniao", "converter-ifc", "demolir"] },
+{ nome: "Modificar", ids: ["alinhar", "mover-preciso", "deslocamento", "copiar", "espelhar", "girar", "aparar-canto", "aparar-varios",
+"dividir-elemento", "matriz", "escala", "fixar", "desafixar", "fx-excluir", "elevar", "apoiar", "snaps-editor"] },
+{ nome: "Vista", ids: ["fx-ocultar", "fx-isolar", "fx-restaurar-temp", "fx-sobrepor"] },
+{ nome: "Criar", ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] }
 ];
 var ABA_EXIBIR = [
 { nome: "Explodida", ids: ["explodir", "explodir-montar", "cotas-vivas"] },
-{ nome: "Navegar", ids: ["home", "fx-recuperar-vista", "orbita", "voo", "mesa", "imersivo", "vistas", "atalhos", "travar-vista"] },
-{ nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "cores-categoria", "cores-categoria-paleta", "foco-categorias", "cotas-ocultar", "ambientes-3d"] },
+{ nome: "Navegar", ids: ["home", "zoom-janela", "zoom-anterior", "fx-recuperar-vista", "orbita", "voo", "mesa", "imersivo", "vistas", "atalhos", "travar-vista"] },
+{ nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "cores-categoria", "cores-categoria-paleta", "foco-categorias", "cotas-ocultar", "ambientes-3d", "alv-ver"] },
 { nome: "Estilo e projeção", ids: ["estilo", "ceu", "materiais", "ultra", "ortogonal", "grade", "contorno-linhas", "caixa-corte"] }
 ];
 var ABA_VISTA = [
 { nome: "Gráficos da vista", ids: ["visual-pronto", "modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
-"estilos-objeto"] },
+"estilos-objeto", "vista-ocultos", "vista-recortar", "vista-regiao"] },
 { nome: "Apresentação", ids: ["cena", "unreal", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
 { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
-{ nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] }
+{ nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] },
+{ nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "fx-tema-desenho", "fx-interface", "nova-vista", "max-3d", "janela-3d", "navegador-org"] }
 ];
 var ABA_FOLHAS = [
 { nome: "Folhas", ids: ["nova-folha", "duplicar-folha", "excluir-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },
-{ nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha"] },
-{ nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "nova-vista", "max-3d", "janela-3d", "navegador-org",
-"fx-interface"] }
+{ nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha"] }
 ];
 var GRANDES_VISTA = { "visual-pronto": 1, "modelos-vista": 1, "vg-vista": 1, "render-fisico": 1, "cena": 1, "apresentar-reforma": 1, "fx-vista-3d": 1, "corte-2d": 1, "planta-2d": 1, "chamada-detalhe": 1,
-"nova-folha": 1, "posicionar-vista": 1, "fx-alternar-janelas": 1, "fx-fechar-inativas": 1, "fx-guia-vistas": 1, "lado-a-lado": 1, "fx-interface": 1,
+"nova-folha": 1, "posicionar-vista": 1, "fx-alternar-janelas": 1, "fx-fechar-inativas": 1, "fx-guia-vistas": 1, "lado-a-lado": 1, "fx-interface": 1, "fx-tema-desenho": 1,
 "home": 1, "orbita": 1, "voo": 1, "gerar-pranchas": 1, "estilo": 1 };
 var ABA_ARQUITETURA = [
-{ nome: "Construir", ids: ["parede", "piso", "rodape", "furo-laje", "componente", "acervo", "modelar-ia"] },
-{ nome: "Tipo", ids: ["tipos-parede", "editar-tipo", "combinar"] },
-{ nome: "Referência", ids: ["niveis", "nivel-atual", "eixo", "plano-trabalho"] },
-{ nome: "Circulação", ids: ["esc-auto", "esc-folhas", "escada", "escada-u", "rampa", "guarda-corpo"] },
-{ nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
-{ nome: "Ambientes", ids: ["ambiente", "gerar-ambientes", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
-{ nome: "Reforma", ids: ["demolir"] }
+{ nome: "Construir", ids: ["parede", "porta", "janela", "componente", "cobertura", "forro", "piso", "rodape"] },
+{ nome: "Circulação", ids: ["guarda-corpo", "rampa", "escada", "escada-u", "esc-folhas"] },
+{ nome: "Modelo", ids: ["tipos-parede", "editar-tipo", "combinar"] },
+{ nome: "Ambiente e área", ids: ["ambiente", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
+{ nome: "Abertura", ids: ["abertura-parede", "furo-laje"] },
+{ nome: "Referência", ids: ["niveis", "eixo", "nivel-atual"] },
+{ nome: "Plano de trabalho", ids: ["plano-trabalho"] },
+{ nome: "Automação", ids: ["modelar-ia", "gerar-ambientes", "esq-auto", "esq-auditar", "esq-criterios", "esc-auto"] }
 ];
+var GRANDES_ARQUITETURA = { "parede": 1, "porta": 1, "janela": 1, "componente": 1, "cobertura": 1, "forro": 1, "piso": 1, "guarda-corpo": 1, "rampa": 1, "escada": 1,
+"ambiente": 1, "furo-laje": 1, "plano-trabalho": 1, "modelar-ia": 1 };
 var ABA_COBERTURA = [
-{ nome: "Cobertura", ids: ["cobertura", "telhado-modelo", "telhado-borda", "telhado-unir"] },
-{ nome: "Telhado automático", ids: ["telhado-auto", "telhado-ambientes", "telhado-param", "mad-cob"] },
+{ nome: "Cobertura", ids: ["telhado-modelo", "telhado-borda", "telhado-unir"] },
 { nome: "Estrutura e telhas", ids: ["cob-estrutura", "cob-telha", "cob-platibanda", "cob-quant"] },
 { nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"] },
-{ nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] }
+{ nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] },
+{ nome: "Automação", ids: ["telhado-auto", "telhado-ambientes", "telhado-param", "mad-cob"] }
 ];
 var ABA_ALVENARIA = [
-{ nome: "Modulação", ids: ["conferir-modulacao"] },
-{ nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "alvenaria-assentada"] },
+{ nome: "Paginação", ids: ["elevacoes", "alvenaria-assentada"] },
 { nome: "Alvenaria estrutural", ids: ["alv-pecas", "graute", "alv-vergas", "alv-cinta", "alv-estrutural", "alv-arrimo", "alv-caderno"] },
 { nome: "Blocok", ids: ["blocok", "blocok-exec", "blocok-pecas", "blocok-docs"] },
 { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] },
-{ nome: "Steel Frame", ids: ["sf-parede"] }
+{ nome: "Steel Frame", ids: ["sf-parede"] },
+{ nome: "Automação", ids: ["paginar-alvenaria", "conferir-modulacao"] }
 ];
 var ABA_ESTRUTURA = [
-{ nome: "Elementos", ids: ["pilar", "viga", "fundacao", "trelica", "sondagem"] },
-{ nome: "Pré-lançamento", ids: ["conc-sugerir", "conc-prelancar", "conc-auditar", "conc-quant", "conc-ifc"] },
+{ nome: "Elementos", ids: ["pilar", "viga", "trelica"] },
+{ nome: "Fundação", ids: ["fundacao", "fund-sapata", "fund-bloco", "fund-corrida", "fund-baldrame", "fund-radier", "fund-tubulao", "fund-estaca", "fund-recalque", "sondagem"] },
+{ nome: "Concreto armado", ids: ["conc-escada", "conc-reservatorio", "conc-consolo", "conc-puncao", "conc-gamaz", "conc-protendido"] },
+{ nome: "Armadura", ids: ["nativ-armaduras", "conc-ferros", "ver-armadura"] },
 { nome: "Cálculo e critérios", ids: ["conc-calcular", "conc-memorial", "conc-criterios", "conc-opc"] },
-{ nome: "Ver no 3D", ids: ["ver-armadura", "conc-ocultar", "conc-sim-def", "conc-sim-diag", "conc-sim-util", "conc-sim-laje", "conc-sim-limpar"] },
-{ nome: "Projeto estrutural", ids: ["estrutural", "conc-vista", "conc-pranchas", "detalhe-peca"] }
+{ nome: "Ver no 3D", ids: ["conc-ocultar", "conc-sim-def", "conc-sim-diag", "conc-sim-util", "conc-sim-laje", "conc-sim-limpar"] },
+{ nome: "Projeto estrutural", ids: ["estrutural", "conc-vista", "conc-pranchas", "detalhe-peca"] },
+{ nome: "Automação", ids: ["conc-sugerir", "conc-prelancar", "conc-auditar", "conc-quant", "conc-ifc"] }
 ];
-var GRANDES_ESTRUTURA = { "pilar": 1, "viga": 1, "conc-sugerir": 1, "conc-prelancar": 1, "conc-calcular": 1, "estrutural": 1 };
+var GRANDES_ESTRUTURA = { "pilar": 1, "viga": 1, "trelica": 1, "fundacao": 1, "nativ-armaduras": 1, "conc-sugerir": 1, "conc-prelancar": 1, "conc-calcular": 1, "estrutural": 1 };
 var ABA_ACABAMENTOS = [
 { nome: "Pintar e revestir", ids: ["revestimentos", "pintar-face", "dividir-face", "remover-pintura"] },
 { nome: "Camadas e padrões", ids: ["parede-cebola", "presets-acabamento", "aplicar-ambiente"] },
 { nome: "Piso e revestimento", ids: ["paginar-piso", "paginar-parede", "pranchas-paginacao", "rodape-acab"] },
-{ nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
-{ nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },
-{ nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] }
+{ nome: "Forro", ids: ["cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
+{ nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] },
+{ nome: "Automação", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] }
 ];
 var ABA_INSTALACOES = [
-{ nome: "Hidrossanitário", ids: ["componentes", "tubo", "hid-parede", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-perfil", "hid-cad-tubo", "ifc-instalacoes-hid", "hid-desvio45", "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar", "loucas-presas", "hid-apagar-tracado"] },
-{ nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "tracar-zero", "montar-barrilete", "hid-vista-calculo", "hid-equipar"] },
+{ nome: "Modelar", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "hid-parede", "linha-ref", "hid-perfil"] },
+{ nome: "Ligar e corrigir", ids: ["hid-ligar-selecao", "hid-religar", "hid-desvio45", "loucas-presas", "hid-apagar-caminho", "hid-apagar-tracado"] },
+{ nome: "Importar", ids: ["hid-cad-tubo", "ifc-instalacoes-hid"] },
 { nome: "Rede de tubos", ids: ["cota", { grupo: "gm-cota-rede", rotulo: "Cotar a\nrede", icone: "regua", disc: "hidraulica", grande: true,
 dica: "Cota e numera a rede de uma vez: os trechos iguais ao último tocado, a rede inteira à vista, a numeração R01-T001…, a planilha por ramal e a limpeza das cotas.",
 itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] },
@@ -282579,28 +284366,26 @@ itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limp
 dica: "Etiqueta os tubos da planta aberta (sistema, DN e inclinação): todos, só os que faltam, arrumar as etiquetas, seta de escoamento e cota de fundo.",
 itens: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] }] },
 { nome: "Ventilação", ids: ["exa-auto", "vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"] },
-{ nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
+{ nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-vista-calculo", "legenda-mep", "tabela-mep"] },
+{ nome: "Automação", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "tracar-zero", "montar-barrilete", "hid-equipar", "hid-equipar-auditar"] }
 ];
 var ABA_ELETRICA = [
 { nome: "Elétrica · Modelar", ids: ["eletroduto", "ele-perfil", "eletrocalha", "ele-m-caixa", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "ele-m-aparelhos"] },
-{ nome: "Elétrica · Projeto inteligente", ids: ["ele-projeto", "ele-auto", "ele-ilum", "ele-aparelho-ponto", "qib-importar", "ifc-instalacoes"] },
-{ nome: "Elétrica · Dimensionar", ids: ["ele-circ", "ele-circ-auditar", "ele-auditar", "ele-criterios", "ele-circ-criterios"] },
+{ nome: "Elétrica · Dimensionar", ids: ["ele-circ", "ele-criterios", "ele-circ-criterios"] },
 { nome: "Elétrica · Força e média tensão", ids: ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento"] },
 { nome: "Elétrica · SPDA e energia", ids: ["ele-spda", "ele-spda-risco", "ele-fv"] },
 { nome: "Elétrica · Dados e segurança", ids: ["ele-cab"] },
 { nome: "Elétrica · Documentos", ids: ["ele-docs", "ele-circ-pranchas"] },
-{ nome: "Elétrica · Ver", ids: ["ele-fiacao"] }
+{ nome: "Elétrica · Ver", ids: ["ele-fiacao"] },
+{ nome: "Automação", ids: ["ele-projeto", "ele-auto", "ele-ilum", "ele-aparelho-ponto", "ele-auditar", "ele-circ-auditar"] }
 ];
 var ABA_METALICA = [
 { nome: "Modelar", ids: ["met-pilar", "met-viga", "met-diagonal", "met-terca",
 { grupo: "gm-met-pecas", rotulo: "Chapa e\npeças", icone: "chapa", disc: "metalica", dica: "Chapa por cliques ou por diálogo, perfil avulso, enrijecedor, vigas entre pilares e peça mecânica.",
 itens: ["met-chapa-cliques", "met-chapa", "met-perfil", "met-enrijecedor", "met-vigas-pilares", "met-mecanica"] },
 { grupo: "gm-met-eixos", rotulo: "Eixos e\nvista", icone: "grade", disc: "metalica", dica: "Plano das peças de aço, grade de eixos, cotas dos eixos, níveis no 3D e mostrar/ocultar os parafusos.",
-itens: ["met-plano", "met-grade-eixos", "met-cotas-eixos", "met-niveis-3d", "met-parafusos-ver"] },
-{ grupo: "gm-met-ligacao", rotulo: "Ligação\ninteligente", icone: "link", disc: "metalica", dica: "A ligação sugerida e calculada pelo sistema, em lote ou uma a uma; as ligações manuais (placa de base, chapa de extremidade, cantoneira dupla, emenda, clip, contraventamento, nó); conferir furos e o catálogo de ligações.",
-itens: ["met-lig-inteligente", "met-lig-lote", "met-lig-config", "met-lig-tipos", "met-lig-biblio", "met-lig-memorial",
-"met-placa-base", "met-chapa-ext", "met-cant-dupla", "met-emenda", "met-clip", "met-contravento", "met-no", "met-conferir", "met-apagar-lig", "met-lig-catalogo"] }] },
-{ nome: "Projeto", ids: ["met-galpao-portico",
+itens: ["met-plano", "met-grade-eixos", "met-cotas-eixos", "met-niveis-3d", "met-parafusos-ver"] }] },
+{ nome: "Projeto", ids: [
 { grupo: "gm-met-prontas", rotulo: "Peças\nprontas", icone: "camadas", disc: "metalica", dica: "Treliça, escada, mezanino, viga de rolamento, rack, skid, tanques e andaimes (tubo-roll e multidirecional).",
 itens: ["met-pronta-trelica", "met-pronta-escada", "met-pronta-mezanino", "met-pronta-rolamento", "met-pronta-rack", "met-pronta-skid", "met-pronta-editar",
 "met-tq-novo", "met-tq-modelos", "met-tq-editar", "met-tq-calcular", "met-andaime", "met-andaime-contorno", "met-andaime-pranchas", "met-andaime-ifc", "met-andaime-multi"] },
@@ -282621,7 +284406,11 @@ itens: ["met-pacote", "met-dstv", "met-dxf", "met-nesting", "met-corte", "met-do
 itens: ["met-producao", "met-etiquetas"] }] },
 { nome: "Custo", ids: ["met-orcamento",
 { grupo: "gm-met-montagem", rotulo: "Montagem", icone: "guindaste", disc: "metalica", dica: "Plano de montagem (içamento) e o orçamento de fábrica.",
-itens: ["met-montagem", "met-orcfab"] }] }
+itens: ["met-montagem", "met-orcfab"] }] },
+{ nome: "Automação", ids: ["met-galpao-portico",
+{ grupo: "gm-met-ligacao", rotulo: "Ligação\ninteligente", icone: "link", disc: "metalica", dica: "A ligação sugerida e calculada pelo sistema, em lote ou uma a uma; as ligações manuais (placa de base, chapa de extremidade, cantoneira dupla, emenda, clip, contraventamento, nó); conferir furos e o catálogo de ligações.",
+itens: ["met-lig-inteligente", "met-lig-lote", "met-lig-config", "met-lig-tipos", "met-lig-biblio", "met-lig-memorial",
+"met-placa-base", "met-chapa-ext", "met-cant-dupla", "met-emenda", "met-clip", "met-contravento", "met-no", "met-conferir", "met-apagar-lig", "met-lig-catalogo"] }] }
 ];
 var ABA_MARCENARIA = [
 { nome: "Módulos", ids: ["marc-inserir", "marc-editar", "marc-explodir"] },
@@ -282638,7 +284427,7 @@ var ABA_VOLUME = [
 var ABA_TERRENO = [
 { nome: "Modelar terreno", ids: ["p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover"] },
 { nome: "Terraplenagem", ids: ["p11-plataforma"] },
-{ nome: "Implantação", ids: ["p11-divisa", "p11-norte", "p11-comp", "p11-cerca", "p11-cerca-divisa", "p11-cercas"] },
+{ nome: "Implantação", ids: ["p11-divisa", "p11-norte", "p11-comp", "vaga-estacionamento", "p11-cerca", "p11-cerca-divisa", "p11-cercas"] },
 { nome: "Superfícies", ids: ["inf-sup-abrir", "inf-sup-calor", "inf-sup-xml"] },
 { nome: "Terreno pelo mapa", ids: ["inf-mapa-abrir"] },
 { nome: "Vias", ids: ["inf-via-secao", "inf-via-corredor", "inf-via-intersecao", "inf-via-eixo-ver", "inf-via-familias"] },
@@ -282702,17 +284491,23 @@ var ABA_ICAMENTO = [
 { nome: "Peso", ids: ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio"] },
 { nome: "Plano de içamento", ids: ["icar-equipamento", "icar-posicao", "icar-pontos", "icar-vento", "icar-simular", "icar-plano"] }
 ];
+var ABA_INSERIR = [
+{ nome: "Vínculo", ids: ["modelos", "remover-modelos"] },
+{ nome: "Importar", ids: ["ifc-instalacoes", "qib-importar"] },
+{ nome: "Carregar da biblioteca", ids: ["acervo", "familias-param", "familias", "templates", "materiais-proj"] },
+{ nome: "Criar família", ids: ["editor-familia", "familia-ia"] }
+];
 var ABA_GERENCIAR = [
-{ nome: "Biblioteca", ids: ["familias-param", "editor-familia", "familia-ia", "familias", "templates", "materiais-proj"] },
-{ nome: "Modelos e colaboração", ids: ["modelos", "remover-modelos", "compartilhar", "reuniao"] },
+{ nome: "Colaborar", ids: ["compartilhar", "reuniao"] },
 { nome: "Fases e opções", ids: ["fases", "filtro-fase", "opcoes-projeto"] },
 { nome: "Consultar e limpar", ids: ["selecionar-id", "localizar-substituir", "advertencias", "limpar-nao-usados", "vista-inicial"] },
+{ nome: "Configurações", ids: ["unidades-projeto", "fx-mao"] },
 { nome: "Estilos de linha", ids: ["gerenc-estilos-linha", "gerenc-padroes-linha"] },
 { nome: "Metálica", ids: ["met-calc-livre", "met-catalogo-br", "met-catalogo", "met-fontes"] }
 ];
 var ORG = [
 { id: "modificar", rotulo: "Modificar", paineis: ABA_MODIFICAR },
-{ id: "arquitetura", rotulo: "Arquitetura", paineis: ABA_ARQUITETURA },
+{ id: "arquitetura", rotulo: "Arquitetura", paineis: ABA_ARQUITETURA, grandes: GRANDES_ARQUITETURA },
 { id: "cobertura", rotulo: "Cobertura", paineis: ABA_COBERTURA },
 { id: "alvenaria", rotulo: "Alvenaria", paineis: ABA_ALVENARIA },
 { id: "estrutura", rotulo: "Estrutura", paineis: ABA_ESTRUTURA, grandes: GRANDES_ESTRUTURA },
@@ -282724,6 +284519,7 @@ var ORG = [
 { id: "volume", paineis: ABA_VOLUME },
 { id: "massa-terreno", paineis: ABA_TERRENO },
 { id: "infraestrutura", rotulo: "Infraestrutura", paineis: ABA_INFRAESTRUTURA },
+{ id: "inserir", rotulo: "Inserir", paineis: ABA_INSERIR },
 { id: "anotar", rotulo: "Anotar", paineis: ABA_ANOTAR },
 { id: "detalhar", rotulo: "Detalhar", paineis: ABA_DETALHAR },
 { id: "vista", rotulo: "Vista", paineis: ABA_VISTA, grandes: GRANDES_VISTA },
@@ -282751,6 +284547,17 @@ var ROTULOS_CURTOS = {
 "foco-categorias": "Categorias", "cores-categoria-paleta": "Paleta de cores",
 "folha-nuvem": "Nuvem na folha"
 };
+var TAM_MODIFICAR = { "fx-modificar": "g", "fx-propriedades": "m", "fx-filtro-selecao": "m", "fx-caixa-selecao": "m", "fx-colar": "g", "fx-copiar-area": "i", "fx-colar-alinhado": "i",
+"unir-geometria": "p", "desunir-geometria": "p", "juntas-parede": "p", "fechar-cantos": "i", "alternar-uniao": "i", "converter-ifc": "i", "demolir": "i",
+"alinhar": "m", "mover-preciso": "m", "deslocamento": "m", "copiar": "m", "espelhar": "m", "girar": "m", "aparar-canto": "m", "aparar-varios": "m",
+"dividir-elemento": "i", "matriz": "i", "escala": "i", "fixar": "i", "desafixar": "i", "fx-excluir": "i", "elevar": "i", "apoiar": "i", "snaps-editor": "i",
+"fx-ocultar": "m", "fx-isolar": "m", "fx-restaurar-temp": "m", "fx-sobrepor": "m", "criar-similar": "m", "criar-grupo": "m", "editar-grupo": "i", "desagrupar": "i", "colar-niveis": "i" };
+var LIVRES = { "arquitetura": 1, "estrutura": 1 };
+var GRANDES_DE = { "instalacoes|Modelar": { "componentes": 1, "tubo": 1, "conexao": 1, "aparelho": 1, "acessorio-tubo": 1 },
+"eletrica|Elétrica · Modelar": { "eletroduto": 1, "dispositivo-eletrico": 1, "luminaria-mep": 1, "quadro-eletrico": 1 } };
+var RECOLHE = { "instalacoes": { "Importar": 3, "Ventilação": 2, "Rede de tubos": 1, "Verificar e documentar": 2 },
+"eletrica": { "Força e média tensão": 3, "SPDA e energia": 2, "Dados e segurança": 1 } };
+var FIXO = "Automação";
 var CTX_PAINEIS = {
 tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isolamento"] },
 { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
@@ -282775,10 +284582,10 @@ var TECLA_FIXA = { "desfazer": "Ctrl+Z", "refazer": "Ctrl+Y", "fx-modificar": "E
 "caixa-corte": "C", "fx-ocultar": "H", "fx-isolar": "I", "home": "F", "grade": "G", "atalhos": "?", "fx-copiar-area": "Ctrl+C", "fx-colar": "Ctrl+V" };
 var ATALHOS_FX = { BX: "fx-caixa-selecao", TL: "fx-linhas-finas", RV: "fx-recuperar-vista",
 DR: "porta", WN: "janela", SB: "piso", CL: "pilar", GR: "eixo", LL: "niveis", TX: "p7-texto", DL: "p7-linha-detalhe",
-VG: "vg-vista", EH: "fx-ocultar", UG: "desagrupar", ZF: "home", PP: "fx-propriedades", KS: "atalhos" };
+VG: "vg-vista", EH: "fx-ocultar", UG: "desagrupar", ZF: "home", PP: "fx-propriedades", KS: "atalhos", ZR: "zoom-janela", ZP: "zoom-anterior" };
 var CHAVE_FINAS = "orcapro:bim:linhas-finas2";
 var BimFita = {
-ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, ABA_FOLHAS: ABA_FOLHAS, ABA_EXIBIR: ABA_EXIBIR, ABA_COBERTURA: ABA_COBERTURA, ABA_DETALHAR: ABA_DETALHAR,
+ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, ABA_FOLHAS: ABA_FOLHAS, ABA_EXIBIR: ABA_EXIBIR, ABA_COBERTURA: ABA_COBERTURA, ABA_DETALHAR: ABA_DETALHAR, ABA_INSERIR: ABA_INSERIR, ABA_ARQUITETURA: ABA_ARQUITETURA,
 ABA_MAE: { cobertura: "arquitetura", detalhar: "anotar", folhas: "vista", exibir: "vista" }, CTX_PAINEIS: CTX_PAINEIS, ORG: ORG, REMOVIDOS_ORG: REMOVIDOS_ORG, ROTULOS_ORG: ROTULOS_ORG, ROTULOS_CURTOS: ROTULOS_CURTOS,
 QA_PADRAO: QA_PADRAO, ALTERNATIVA: ALTERNATIVA, ATALHOS_FX: ATALHOS_FX, EM_DESENVOLVIMENTO: EM_DESENVOLVIMENTO,
 _clip: null, _ctx: null, _ctxAssin: "", _G: null,
@@ -282928,9 +284735,7 @@ m.paineis = arr(m.paineis).filter(function (p) { return !self._ehCtx(p); });
 var ordemMod = ABA_MODIFICAR.map(function (p) { return p.nome; }), posMod = function (p) { var k = ordemMod.indexOf(p.nome); return k < 0 ? 999 : k; };
 m.paineis = m.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return (posMod(a.p) - posMod(b.p)) || (a.i - b.i); }).map(function (o) { return o.p; });
 if (cat) {
-var ins = -1;
-m.paineis.forEach(function (p, i) { if (p.nome === "Modificar") ins = i + 1; });
-if (ins < 0) ins = m.paineis.length;
+var ins = m.paineis.length;
 (CTX_PAINEIS[cat.k] || CTX_PAINEIS.geral).forEach(function (p) {
 if (p.nome === "Andaime") {
 var alvoA = null; try { alvoA = global.MetalProntasUI && MetalProntasUI.prontaSelecionada ? MetalProntasUI.prontaSelecionada() : null; } catch (eA) { alvoA = null; }
@@ -282942,12 +284747,68 @@ if (p.nome === "Copiar" && cat.k === "geral" && !(global.HidPavimentosUI && HidP
 var cs = p.ids.map(function (id) { return self._ctxCmd(id); }).filter(Boolean);
 if (cs.length) m.paineis.splice(ins++, 0, { nome: p.nome, comandos: cs });
 });
-var geo = null; m.paineis.forEach(function (p, i) { if (p.nome === "Geometria") geo = i; });
-if (geo != null && geo < ins) { var pg = m.paineis.splice(geo, 1)[0]; ins--; m.paineis.splice(ins, 0, pg); }
-m.rotulo = "Modificar | " + cat.rot;
-} else m.rotulo = "Modificar";
+}
 this._ctx = cat || null;
+m.rotulo = this._rotuloMod();
 return true;
+},
+CONTORNO: { laje: 1, furo: 1, forro: 1, telhado: 1, cobertura: 1, extrusao: 1, revolucao: 1, varredura: 1 },
+TRANSFORMAR: { mover: 1, copiar: 1, espelhar: 1, girar: 1, matriz: 1, escala: 1, alinhar: 1, deslocar: 1, aparar: 1, aparar2: 1, "aparar-varios": 1, dividir: 1, apagar: 1, unir: 1, subtrair: 1, empurrar: 1,
+volprops: 1, pintar: 1, "remover-pintura": 1, "dividir-face": 1, elevar: 1, apoiar: 1,
+fixar: 1, desafixar: 1, similar: 1, "corresp-tipo": 1, juntas: 1, "alternar-uniao": 1, "unir-geo": 1, "desunir-geo": 1 },
+NOME_TRANSF: { similar: "Criar similar", "corresp-tipo": "Igualar tipo", juntas: "Juntas de parede", "alternar-uniao": "Alternar união", "unir-geo": "Unir geometria", "desunir-geo": "Desunir geometria" },
+TAM_MODIFICAR: TAM_MODIFICAR, FIXO: FIXO,
+_ferr: null, _abaOrigem: null, _tinhaCtx: false, CHAVE_ABA: "orcapro:bim:aba-contexto",
+armou: function (sub, nome) {
+this._ferr = sub ? { sub: String(sub), nome: this.NOME_TRANSF[sub] || String(nome || sub), modo: this.CONTORNO[sub] ? "contorno" : (this.TRANSFORMAR[sub] ? "transformar" : "colocar") } : null;
+},
+abaSegue: function (on) { if (on != null) lsSet(this.CHAVE_ABA, on ? null : "0"); return lsGet(this.CHAVE_ABA) !== "0"; },
+abaManual: function () { this._abaOrigem = null; },
+abaBase: function () { var r = R(); return this._abaOrigem || (r ? r.abaAtiva() : ""); },
+_rotuloMod: function () {
+var f = this._ferr, c = this._ctx;
+if (f && f.modo === "contorno") return "Modificar | Contorno: " + f.nome;
+if (f && f.modo === "colocar") return "Modificar | Colocar " + f.nome;
+if (c) return "Modificar | " + c.rot;
+return f ? "Modificar | " + f.nome : "Modificar";
+},
+_seguirAba: function (raiz) {
+var r = R(), f = this._ferr, tem = !!(f || this._ctx), m = r.aba("modificar"); if (!m) return;
+m.rotulo = this._rotuloMod();
+var cor = f ? (f.modo === "contorno" ? "contorno" : "comando") : (tem ? "selecao" : "");
+if ((raiz.getAttribute("data-rv-contexto") || "") !== cor) { if (cor) raiz.setAttribute("data-rv-contexto", cor); else raiz.removeAttribute("data-rv-contexto"); }
+var chave = f ? f.sub : (tem ? "sel" : "");
+if (chave !== this._ctxChave) {
+var novaFerr = !!f && chave !== this._ctxChave;
+if (this.abaSegue()) {
+if (tem && (!this._tinhaCtx || novaFerr) && r.abaAtiva() !== "modificar") { this._abaOrigem = r.abaAtiva(); r.irPara("modificar"); }
+else if (!tem && this._tinhaCtx && this._abaOrigem && r.abaAtiva() === "modificar") r.irPara(this._abaOrigem);
+}
+if (!tem) this._abaOrigem = null;
+this._ctxChave = chave; this._tinhaCtx = tem;
+}
+if (this.abaSegue()) raiz.removeAttribute("data-rv-aba-fixa"); else raiz.setAttribute("data-rv-aba-fixa", "1");
+if (raiz.getAttribute("data-rv-aba-ativa") !== r.abaAtiva()) raiz.setAttribute("data-rv-aba-ativa", r.abaAtiva());
+},
+tamanhos: function (abaId, p) {
+if (!this.organizado()) return null;
+var self = this, ctx = !!(this._ferr || this._ctx);
+if (abaId === "modificar" && !this._ehCtx(p) && p.nome !== "Mais") return arr(p.comandos).map(function (cm) {
+var t = TAM_MODIFICAR[cm.id] || "p";
+return ctx && t === "p" && p.nome === "Geometria" ? "i" : t;
+});
+var gd = GRANDES_DE[abaId + "|" + p.nome];
+if (gd) return arr(p.comandos).map(function (cm) { return gd[cm.id] ? "g" : "p"; });
+if (LIVRES[abaId]) return arr(p.comandos).map(function (cm) { return cm.grande ? "g" : "p"; });
+if (abaId === "vista" && p.nome === "Janelas") return arr(p.comandos).map(function (cm) { return { "fx-alternar-janelas": 1, "lado-a-lado": 1, "fx-interface": 1, "fx-tema-desenho": 1 }[cm.id] ? "g" : "i"; });
+void self; return null;
+},
+recolhe: function (abaId, nome) { return nome === FIXO ? -1 : ((RECOLHE[abaId] || {})[nome] || 0); },
+painelSelecionar: function () {
+var r = R(); if (!this.organizado() || !r.comando("fx-modificar")) return null;
+var cm = r.comando("fx-modificar"), d = r.disponibilidade("fx-modificar");
+return { nome: "Selecionar", comandos: [{ id: "fx-modificar", rotulo: str(cm.rotulo), linhas: [str(cm.rotulo)], icone: cm.icone || "quadrado", dica: str(cm.dica), tipo: "alterna", grande: true, pro: false,
+ativo: !this._ferr && !this._m2, habilitado: d.ok, motivo: d.motivo, emBreve: false, itens: [] }] };
 },
 _ctxObjs: null,
 _ctxCmd: function (id) {
@@ -283104,6 +284965,10 @@ st.lado = false; st.max = null; g._bimVxLayout();
 status("Vistas em guias: uma de cada vez (Vistas lado a lado volta à grade).");
 return true;
 };
+a["fx-tema-desenho"] = function () {
+var s = SH(); if (!s || !s.trocarTemaDesenho) return false;
+var t = s.trocarTemaDesenho(); status("Área de desenho " + (t === "escuro" ? "escura" : "clara") + " (a interface, a folha e o PDF continuam como estão)."); return true;
+};
 a["fx-interface"] = function () { self.menuInterface(); return true; };
 a["ctx-tipo"] = function () {
 if (self._ctx && self._ctx.k !== "geral" && self._focarProp(["itp:material", "it:material", "ik:dn", "ik:material"], "Tipo/material do elemento em Propriedades: a troca vale para a seleção (um Ctrl+Z).")) return true;
@@ -283135,6 +285000,7 @@ a["ctx-nome-prumada"] = function () { var u = global.HidEtiquetasUI; return !!u 
 a["ctx-hid-pavimentos"] = function () { var u = global.HidPavimentosUI; return !!u && (u.abrir() || true); };
 a["ctx-hid-atribuir-pav"] = function () { var u = global.HidPavimentosUI; return !!u && (u.abrirAtribuir() || true); };
 a["fx-medir-longo"] = function () { return self.medirAoLongo(); };
+a["fx-mao"] = function () { var u = global.FerramaoUI; if (!u) { self._aviso("Ferramentas na mão: o módulo js/ferramaoui.js não carregou."); return true; } u.abrir(); return true; };
 a["fx-linhas-ocultas-exibir"] = function () { return self.linhasOcultas(true); };
 a["fx-linhas-ocultas-remover"] = function () { return self.linhasOcultas(false); };
 a["fx-titulo-folha"] = function () { return self.tituloFolha(); };
@@ -283404,6 +285270,7 @@ try { m.cont.removeEventListener("pointerdown", m.down, true); m.cont.removeEven
 try { d.removeEventListener("keydown", m.tecla, true); } catch (e2) {}
 try { if (m.g && m.g.parentNode) m.g.parentNode.removeChild(m.g); } catch (e3) {}
 try { m.cont.style.cursor = m.cursor || ""; } catch (e4) {}
+if (!m.longo && global.FerramaoUI) global.FerramaoUI.m2("desliga");
 }
 this._m2 = null;
 try { var r0 = R(); if (r0 && r0.comando("fx-medir")) r0.setAtivo("fx-medir", false); if (r0 && r0.comando("fx-medir-longo")) r0.setAtivo("fx-medir-longo", false); } catch (e5) {}
@@ -283445,18 +285312,31 @@ pontos().forEach(function (q) { var dx = q.x - p.x, dy = q.y - p.y, dist = Math.
 return best ? { x: best.x, y: best.y, snap: true } : { x: p.x, y: p.y, snap: false };
 };
 var fmt = function (v) { return (Math.round(v * 1000) / 1000).toFixed(3).replace(".", ","); };
+m.vao = function (p) {
+var F = global.Ferramao; if (!F || !F.vaoDesenho || !p) return null;
+if (!m.cortes) {
+var R1 = svg.getScreenCTM(); if (!R1) return null; var i1 = R1.inverse(); m.cortes = [];
+[].slice.call(svg.querySelectorAll("path.d2-corte")).forEach(function (el) {
+var M = el.getClientRects().length ? el.getScreenCTM() : null; if (!M) return; M = i1.multiply(M);
+m.cortes.push(F.contornos(el.getAttribute("d")).map(function (c) { return { f: c.f, pts: c.pts.map(function (q) { return [q[0] * M.a + q[1] * M.c + M.e, q[0] * M.b + q[1] * M.d + M.f]; }) }; }));
+});
+}
+var v = F.vaoDesenho(m.cortes, p, 14 / escala()); if (v.ok) v.texto = fmt(v.d) + " m"; return v;
+};
 var desenhar = function (a, b) {
 g.innerHTML = "";
 if (!a) return;
 var k = 1 / escala(), el = function (tag, at) { var e = d.createElementNS(NS, tag); for (var n in at) if (at.hasOwnProperty(n)) e.setAttribute(n, at[n]); g.appendChild(e); return e; };
 el("circle", { cx: a.x, cy: a.y, r: 4 * k, fill: "none", stroke: "#d97706", "stroke-width": 1.5 * k });
-if (!b) return;
+if (!b) { mao(a, null); return; }
 el("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: "#d97706", "stroke-width": 1.5 * k, "stroke-dasharray": (6 * k) + " " + (3 * k) });
 el("circle", { cx: b.x, cy: b.y, r: 4 * k, fill: "none", stroke: "#d97706", "stroke-width": 1.5 * k });
 var dist = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
 var t = el("text", { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 6 * k, "font-size": 12 * k, "text-anchor": "middle", fill: "#b45309", stroke: "#fff", "stroke-width": 3 * k, "paint-order": "stroke" });
 t.textContent = fmt(dist) + " m";
+mao(a, b);
 };
+var mao = function (a, b) { if (!m.longo && global.FerramaoUI) global.FerramaoUI.m2("fita", { a: a, b: b, fim: !!b && b === m.b, txt: b ? g.lastChild.textContent : "" }); };
 var desenharLongo = function (cur) {
 g.innerHTML = "";
 var L = m.lista.concat(cur ? [cur] : []); if (!L.length) return;
@@ -283470,7 +285350,8 @@ m.down = function (ev) {
 if (ev.button !== 0) return;
 ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
 var p = paraSvg(ev.clientX, ev.clientY); if (!p) return;
-p = snap(p);
+var vl = !m.longo && (!m.a || m.b) && global.FerramaoUI && global.FerramaoUI.m2vao ? global.FerramaoUI.m2vao(p) : null;
+p = vl && vl.ok ? vl.b : snap(p);
 if (m.longo) {
 m.lista.push({ x: p.x, y: p.y }); desenharLongo(null);
 var tl = self.comprimentoPolilinha(m.lista), nt = m.lista.length - 1;
@@ -283478,7 +285359,8 @@ self._med2d = { d: tl, longo: true, trechos: nt, pts: m.lista.slice(), vista: m.
 status(nt ? "Ao longo: " + fmt(tl) + " m em " + nt + (nt === 1 ? " trecho" : " trechos") + ". Clique o próximo ponto; Backspace tira o último; Esc encerra." : "Medir ao longo: clique o 2º ponto (cada clique soma um trecho). Esc encerra.");
 return;
 }
-if (!m.a || m.b) { m.a = p; m.b = null; desenhar(p, null); status("Medir: clique o 2º ponto" + (p.snap ? " (1º ponto na ponta da linha)" : "") + ". Esc encerra."); return; }
+if (vl && vl.ok) { m.a = vl.a; m.b = null; }
+else if (!m.a || m.b) { m.a = p; m.b = null; desenhar(p, null); status((vl ? (vl.motivo === "aberto" ? "Não há peça cortada em frente a esta linha. " : "O vão livre sai da linha de uma peça cortada. ") + "A medida segue entre dois pontos: clique o 2º" : "Medir: clique o 2º ponto") + (p.snap ? " (1º ponto na ponta da linha)" : "") + ". Esc encerra."); return; }
 m.b = p; desenhar(m.a, m.b);
 var dx = m.b.x - m.a.x, dy = m.b.y - m.a.y, dist = Math.sqrt(dx * dx + dy * dy);
 self._med2d = { d: dist, dx: dx, dy: dy, a: m.a, b: m.b, vista: m.id };
@@ -283486,8 +285368,8 @@ status("Medida: " + fmt(dist) + " m (Δx " + fmt(Math.abs(dx)) + " · Δy " + fm
 };
 m.move = function (ev) {
 if (m.longo) { if (!m.lista.length) return; var pl = paraSvg(ev.clientX, ev.clientY); if (pl) desenharLongo(snap(pl)); return; }
-if (!m.a || m.b) return;
 var p = paraSvg(ev.clientX, ev.clientY); if (!p) return;
+if (!m.a || m.b) { if (global.FerramaoUI) global.FerramaoUI.m2("mira", p); return; }
 desenhar(m.a, snap(p));
 };
 m.tecla = function (ev) {
@@ -283498,6 +285380,7 @@ cont.addEventListener("pointerdown", m.down, true);
 cont.addEventListener("pointermove", m.move, true);
 d.addEventListener("keydown", m.tecla, true);
 cont.style.cursor = "crosshair";
+if (!m.longo && global.FerramaoUI) global.FerramaoUI.m2("liga", m);
 try { var r1 = R(), kA = m.longo ? "fx-medir-longo" : "fx-medir"; if (r1 && r1.comando(kA)) r1.setAtivo(kA, true); } catch (eA) {}
 status(m.longo ? "Medir ao longo na vista 2D: clique o 1º ponto; cada clique soma um trecho (encaixa nas pontas das linhas). Esc encerra." : "Medir na vista 2D: clique o 1º ponto (encaixa nas pontas das linhas). Esc encerra.");
 return true;
@@ -283607,6 +285490,7 @@ var itens = [
 { id: "props", rot: "Propriedades", check: vis("props"), fn: function () { alterna("props", "Propriedades"); } },
 { id: "status", rot: "Barra de status", check: st, fn: function () { if (st) raiz.setAttribute("data-fx-sem-status", "1"); else raiz.removeAttribute("data-fx-sem-status"); self._relayout(); } }]
 .concat(global.BimCaixaUI && global.BimCaixaUI.elemento && global.BimCaixaUI.elemento() ? [{ id: "caixa", rot: "Caixa de ferramentas (lateral)", check: !global.BimCaixaUI.recolhida(), fn: function () { global.BimCaixaUI.recolher(); } }] : [])
+.concat([{ id: "aba-segue", rot: "Ir para a aba Modificar ao escolher ferramenta ou peça", check: self.abaSegue(), fn: function () { self.abaSegue(!self.abaSegue()); } }])
 .concat([{ sep: true }]).concat(arr((R().comando("fx-interface") || {}).itens).map(function (it) {
 var al = it.tipo === "alterna";
 return { id: it.id, rot: str(it.rotulo).replace(/\s*\n\s*/g, " "), check: al ? R().ativo(it.id) : null, fn: function () { self._exec(it.id); } };
@@ -283707,7 +285591,10 @@ sb.setAttribute("aria-label", "Opções de medir"); sb.textContent = "▾";
 sb.onclick = function () {
 self._abrirMenu(sb, [{ tit: "Medir" },
 { id: "medir", ico: "medir", rot: "Medir entre dois pontos", dir: "M", fn: function () { self.qaExecutar("medir"); } },
-{ id: "fx-medir-longo", ico: "regua", rot: "Medir ao longo de um elemento", fn: function () { self.qaExecutar("fx-medir-longo"); } }], "medir");
+{ id: "fx-medir-longo", ico: "regua", rot: "Medir ao longo de um elemento", fn: function () { self.qaExecutar("fx-medir-longo"); } },
+{ tit: "O que aparece no cursor" }].concat([["trena", "Trena de obra"], ["laser", "Trena a laser"], ["linha", "Só a linha"]].map(function (q) {
+return { id: "fx-mao-" + q[0], check: !!global.FerramaoUI && global.FerramaoUI.prefs().itens.medir === q[0], rot: q[1], off: global.FerramaoUI ? "" : "Abra um modelo antes.", fn: function () { if (global.FerramaoUI) global.FerramaoUI.escolher("medir", q[0]); if (!r.ativo("medir")) self.qaExecutar("medir"); } };
+}), [{ id: "fx-mao", ico: "ajustes", rot: "Ferramentas na mão…", fn: function () { self.qaExecutar("fx-mao"); } }]), "medir");
 };
 qa.appendChild(sb);
 }
@@ -283784,12 +285671,18 @@ if (!id) return;
 var cm = r.comando(id), dp = cm ? r.disponibilidade(id) : { ok: true }, nome = this._nome(id), tec = this.tecla(id);
 var dica = cm ? str(cm.dica) : (b.getAttribute("data-fx-title") || "");
 if (!cm && QA_NATIVOS[id]) dica = id === "salvar-modelo" ? "Guarda o modelo e as edições dentro da obra." : (id === "desfazer" ? "Desfaz a última alteração do modelo." : "Refaz o que foi desfeito.");
+var IR = global.IconesReais, icN = cm ? (global.Icones && global.Icones.deComando ? global.Icones.deComando(id, cm.icone) : cm.icone) : "", kR = cm && IR && IR.doComando ? IR.doComando(icN, id) : "";
+if (kR && this._ttFalta && this._ttFalta[kR]) kR = "";
+if (kR) { var fr = /^[\s\S]*?[.!?](?=\s|$)/.exec(dica); if (fr) dica = fr[0]; }
 var tt = this._tt;
 if (!tt) { tt = d.createElement("div"); tt.className = "fx-tt"; tt.setAttribute("role", "tooltip"); this._tt = tt; }
-tt.innerHTML = '<div class="fx-tt-cab"><b>' + esc(nome) + "</b>" + (tec ? ' <kbd>' + esc(tec) + "</kbd>" : "") + "</div>" +
-'<div class="fx-tt-corpo"><div class="fx-tt-ico">' + ico(cm ? (cm.icone || "quadrado") : (id === "desfazer" ? "voltar" : id === "refazer" ? "avancar" : "salvar"), 32, id) + "</div>" +
+if (kR) tt.setAttribute("data-real", kR); else tt.removeAttribute("data-real");
+tt.innerHTML = (kR ? '<div class="fx-tt-real"><img width="148" height="148" alt="' + esc(IR.nome(kR)) + '" src="' + esc(IR.url(kR, true)) + '"></div>' : "") + '<div class="fx-tt-cab"><b>' + esc(nome) + "</b>" + (tec ? ' <kbd>' + esc(tec) + "</kbd>" : "") + "</div>" +
+'<div class="fx-tt-corpo">' + (kR ? "" : '<div class="fx-tt-ico">' + ico(cm ? (cm.icone || "quadrado") : (id === "desfazer" ? "voltar" : id === "refazer" ? "avancar" : "salvar"), 32, id) + "</div>") +
 "<div>" + esc(dica) + (dp && !dp.ok && dp.motivo ? '<div class="fx-tt-motivo">' + esc(dp.motivo) + (ALTERNATIVA[id] ? " " + esc(ALTERNATIVA[id]) : "") + "</div>" : "") + "</div></div>" +
 (b.getAttribute("data-rv-cmd") ? '<div class="fx-tt-pe">Botão direito: ' + (this.qaLista().indexOf(id) >= 0 ? "tirar da" : "pôr na") + " barra de acesso rápido</div>" : "");
+var im = kR ? tt.querySelector(".fx-tt-real img") : null, eu = this;
+if (im) im.onerror = function () { (eu._ttFalta || (eu._ttFalta = {}))[kR] = 1; if (tt.getAttribute("data-real") === kR && tt.style.display !== "none") eu._ttMostrar(b); };
 if (!tt.parentNode) d.body.appendChild(tt);
 tt.style.display = "block";
 var rb = b.getBoundingClientRect(), vw = global.innerWidth || 1200, vh = global.innerHeight || 800;
@@ -283868,9 +285761,9 @@ st.textContent = [
 ".fx-tt{position:fixed;z-index:100002;max-width:360px;display:none;background:var(--rv-painel-bg,#f7f7f7);color:var(--rv-painel-tx,#1a1a1a);border:1px solid var(--rv-linha-forte,#b4b4b4);box-shadow:0 8px 22px var(--rv-sombra,rgba(0,0,0,.2));border-radius:5px;padding:8px 10px;font-size:var(--t-mini,11.5px);line-height:1.45;pointer-events:none}",
 ".fx-tt-cab{margin-bottom:6px}.fx-tt kbd{font:inherit;font-weight:600;border:1px solid var(--rv-linha-forte,#b4b4b4);border-radius:3px;padding:0 4px;margin-left:4px}",
 ".fx-tt-corpo{display:flex;gap:10px;align-items:flex-start}.fx-tt-ico{flex:0 0 auto;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:1px solid var(--rv-linha,#d4d4d4);border-radius:4px;background:var(--rv-tela,#fff)}",
+".fx-tt[data-real]{width:340px;max-width:340px;min-height:170px;padding:12px 12px 10px 172px;box-sizing:border-box}.fx-tt-real{position:absolute;left:10px;top:10px;width:148px;height:148px;display:flex;align-items:center;justify-content:center;background:var(--rv-tela,#fff);border:1px solid var(--rv-linha,#d4d4d4);box-sizing:border-box;border-radius:4px}.fx-tt-real img{display:block}",
+".fx-tt[data-real] .fx-tt-corpo{display:block}",
 ".fx-tt-motivo{margin-top:6px;color:var(--rv-tx-fraco,#6a6a6a)}.fx-tt-pe{margin-top:6px;padding-top:5px;border-top:1px solid var(--rv-linha,#d4d4d4);color:var(--rv-tx-fraco,#6a6a6a)}",
-".bim-revit[data-fx-ctx=\"1\"] .rv-abas [data-rv-aba=\"modificar\"]{box-shadow:inset 0 -3px 0 var(--verde,#2e9d5b);font-weight:600}",
-".bim-revit .rv-painel[data-fx-ctx-painel] {background:color-mix(in srgb, var(--verde,#2e9d5b) 9%, transparent)}",
 ".bim-revit[data-fx-linhas-finas=\"1\"] .bim-tela svg:not(.ic-svg):not(.dl-svg) *:not(text):not(tspan){stroke-width:1px !important;vector-effect:non-scaling-stroke}",
 ".bim-revit[data-fx-sem-nav=\"1\"] .rv-nav,.bim-revit[data-fx-sem-nav=\"1\"] .rv-split-h,.bim-revit[data-fx-sem-props=\"1\"] .rv-props,.bim-revit[data-fx-sem-props=\"1\"] .rv-split-h{display:none !important}",
 ".bim-revit[data-fx-sem-props=\"1\"] .rv-nav,.bim-revit[data-fx-sem-nav=\"1\"] .rv-props{flex:1 1 auto !important;height:auto !important}",
@@ -283927,10 +285820,12 @@ this.aplicarContexto(cat);
 if (global.BimGirar90) BimGirar90.atualizar();
 if (cat) s._raiz.setAttribute("data-fx-ctx", "1"); else s._raiz.removeAttribute("data-fx-ctx");
 }
+this._seguirAba(s._raiz);
 var self0 = this;
 if (this._m2 && this._ativa2d() !== this._m2.id) this.medir2d(false);
 FX.concat(CTX).forEach(function (cm) { if (cm.alias && r.comando(cm.id)) { var on = r.ativo(cm.alias); if (r.ativo(cm.id) !== on) r.setAtivo(cm.id, on); } });
 if (r.comando("medir") && this._ativa2d()) { var on2 = !!(this._m2 && !this._m2.longo); if (r.ativo("medir") !== on2) r.setAtivo("medir", on2); }
+if (r.comando("fx-tema-desenho") && s.temaDesenho) r.setAtivo("fx-tema-desenho", s.temaDesenho() === "escuro");
 if (r.comando("fx-linhas-finas")) r.setAtivo("fx-linhas-finas", s._raiz.getAttribute("data-fx-linhas-finas") === "1");
 if (r.comando("fx-medir-longo")) r.setAtivo("fx-medir-longo", !!(this._m2 && this._m2.longo));
 }
@@ -283947,7 +285842,7 @@ var self = this, nomes = {}, mudouLargura = false; arr((R().aba("modificar") || 
 [].slice.call(s._raiz.querySelectorAll(".rv-fita .rv-painel")).forEach(function (pn) {
 var n = pn.querySelector(".rv-painel-nome"), on = R().abaAtiva() === "modificar" && n && nomes[n.textContent];
 if (on) pn.setAttribute("data-fx-ctx-painel", "1"); else pn.removeAttribute("data-fx-ctx-painel");
-var compacto = R().abaAtiva() === "modificar" && n && n.textContent === "Modificar";
+var compacto = R().abaAtiva() === "modificar" && n && n.textContent === "Modificar" && !pn.hasAttribute("data-rv-grade");
 if (compacto !== pn.hasAttribute("data-fx-compacto")) mudouLargura = true;
 if (compacto) pn.setAttribute("data-fx-compacto", "1"); else pn.removeAttribute("data-fx-compacto");
 });
@@ -283957,6 +285852,992 @@ if (mudouLargura && s._ajustarFita) { try { s._ajustarFita(); } catch (eAj) {} }
 global.BimFita = BimFita;
 if (typeof module !== "undefined" && module.exports) module.exports = BimFita;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimzoomjanela.js ==== */
+try {
+(function (global) {
+"use strict";
+var MIN_PX = 8, MAX_PILHA = 40, ASSENTA_MS = 350;
+function fin(v) { return typeof v === "number" && isFinite(v); }
+function copia(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
+function retangulo(a, b) {
+return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+}
+function janelaValida(r) { return !!r && r.w >= MIN_PX && r.h >= MIN_PX; }
+function vbDaJanela(p1, p2, aspecto) {
+var r = retangulo(p1, p2);
+if (!(r.w > 0) || !(r.h > 0)) return null;
+var a = fin(aspecto) && aspecto > 0 ? aspecto : r.w / r.h;
+var w = r.w, h = r.h;
+if (w / h < a) w = h * a; else h = w / a;
+return { x: r.x + r.w / 2 - w / 2, y: r.y + r.h / 2 - h / 2, w: w, h: h };
+}
+function fatorFolha(r, quadro) {
+if (!r || !(r.w > 0) || !(r.h > 0) || !quadro) return 1;
+return Math.min(quadro.w / r.w, quadro.h / r.h);
+}
+function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function soma(a, b, k) { return [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]; }
+function esc(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function vet(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function unit(a) { var l = Math.sqrt(esc(a, a)); return l > 1e-9 ? [a[0] / l, a[1] / l, a[2] / l] : null; }
+function camera3d(cam, tela, r, prof) {
+if (!cam || !tela || !r || !(tela.w > 0) || !(tela.h > 0) || !(r.w > 0) || !(r.h > 0)) return null;
+var dir = unit(sub(cam.alvo, cam.pos)); if (!dir) return null;
+var dir2 = unit(vet(dir, cam.up || [0, 1, 0])); if (!dir2) dir2 = [1, 0, 0];
+var cima = vet(dir2, dir);
+var d = fin(prof) && prof > 0 ? prof : esc(sub(cam.alvo, cam.pos), dir);
+if (!(d > 0)) return null;
+var meiaH = d * Math.tan((cam.fov || 60) * Math.PI / 360) / (cam.zoom || 1), meiaW = meiaH * tela.w / tela.h;
+var nx = ((r.x + r.w / 2) / tela.w) * 2 - 1, ny = 1 - ((r.y + r.h / 2) / tela.h) * 2;
+var meio = soma(soma(soma(cam.pos, dir, d), dir2, nx * meiaW), cima, ny * meiaH);
+var s = Math.max(r.w / tela.w, r.h / tela.h);
+return { pos: soma(meio, dir, -d * s), alvo: meio, dist: d * s };
+}
+function igual(a, b) {
+if (a === b) return true;
+if (a == null || b == null) return false;
+if (typeof a === "number") return typeof b === "number" && Math.abs(a - b) <= 1e-3 * Math.max(1, Math.abs(a) * 1e-2);
+if (typeof a !== "object") return false;
+var k, n = 0, m = 0;
+for (k in a) if (Object.prototype.hasOwnProperty.call(a, k) && k.charAt(0) !== "_") { n++; if (!igual(a[k], b[k])) return false; }
+for (k in b) if (Object.prototype.hasOwnProperty.call(b, k) && k.charAt(0) !== "_") m++;
+return n === m;
+}
+function historico() {
+var V = {};
+function de(id) { return V[id] || (V[id] = { estavel: null, ultimo: null, t: 0, pilha: [] }); }
+function empilhar(o, e) { o.pilha.push(e); if (o.pilha.length > MAX_PILHA) o.pilha.shift(); }
+return {
+amostrar: function (id, estado, agora) {
+if (estado == null) return false;
+var o = de(id);
+if (o.estavel == null) { o.estavel = copia(estado); o.ultimo = copia(estado); o.t = agora; return false; }
+if (!igual(estado, o.ultimo)) { o.ultimo = copia(estado); o.t = agora; return false; }
+if (!igual(estado, o.estavel) && agora - o.t >= ASSENTA_MS) { empilhar(o, o.estavel); o.estavel = copia(estado); return true; }
+return false;
+},
+registrar: function (id, antes, depois) {
+var o = de(id);
+if (o.estavel != null && !igual(antes, o.estavel)) empilhar(o, o.estavel);
+if (!igual(antes, depois)) empilhar(o, copia(antes));
+o.estavel = copia(depois); o.ultimo = copia(depois);
+},
+anterior: function (id, atual) {
+var o = de(id), alvo = null;
+if (atual != null && o.estavel != null && !igual(atual, o.estavel)) alvo = o.estavel;
+else {
+while (o.pilha.length) { var x = o.pilha.pop(); if (atual == null || !igual(x, atual)) { alvo = x; break; } }
+}
+if (alvo == null) return null;
+o.estavel = copia(alvo); o.ultimo = copia(alvo);
+return copia(alvo);
+},
+passos: function (id) { return de(id).pilha.length; },
+esquecer: function (id) { if (id == null) V = {}; else delete V[id]; }
+};
+}
+var BimZoomJanela = {
+MIN_PX: MIN_PX, ASSENTA_MS: ASSENTA_MS, retangulo: retangulo, janelaValida: janelaValida,
+vbDaJanela: vbDaJanela, fatorFolha: fatorFolha, camera3d: camera3d, igual: igual, historico: historico
+};
+global.BimZoomJanela = BimZoomJanela;
+if (typeof module !== "undefined" && module.exports) module.exports = BimZoomJanela;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimzoomjanelaui.js ==== */
+try {
+(function (global) {
+"use strict";
+var ID = "zoom-janela", ID_ANT = "zoom-anterior";
+var armado = null;
+var hist = null, relogio = 0, G = null, ligado = false;
+function Z() { return global.BimZoomJanela; }
+function R() { return global.BimRibbon; }
+function B() { return global.BIM; }
+function D2() { return global.Bim2D; }
+function F() { return global.BimFolhaUI; }
+function doc() { return global.document; }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
+function H() { return hist || (hist = Z().historico()); }
+function caixaDe(el) { var r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null; return r && r.width > 40 && r.height > 40 ? r : null; }
+function vista() {
+var id = "3d";
+try { id = (G && G._bimVxEst ? G._bimVxEst().ativa : "3d") || "3d"; } catch (e) {}
+var f = F(), d = D2(), b = B();
+if (f && f._telas && f._telas[id] && caixaDe(f._telas[id].el)) return { tipo: "folha", id: id, el: f._telas[id].el };
+if (d && d._cache && d._cache[id] && caixaDe(d._cache[id].svg)) return { tipo: "2d", id: id, el: d._cache[id].svg };
+var el = b && b.elemento3d ? b.elemento3d(id) : null;
+return el && caixaDe(el) ? { tipo: "3d", id: id, el: el } : null;
+}
+function animador(v) {
+var o = v.tipo === "2d" ? D2()._cache[v.id] : (v.tipo === "folha" ? F()._telas[v.id] : null);
+return o && o._zs ? o._zs : null;
+}
+function assentar(v) { var z = animador(v); if (z && z.concluir) { try { z.concluir(); } catch (e) {} } }
+function andando(v) {
+var z = animador(v); return !!(z && z.ativo && z.ativo());
+}
+function ler(v) {
+try {
+if (v.tipo === "2d") { var c = D2()._cache[v.id]; if (!c || !c.vb) { var vb = v.el.viewBox && v.el.viewBox.baseVal; return vb && vb.width ? { x: vb.x, y: vb.y, w: vb.width, h: vb.height } : null; } return { x: c.vb.x, y: c.vb.y, w: c.vb.w, h: c.vb.h }; }
+if (v.tipo === "folha") { var t = F()._telas[v.id]; return t ? { z: t.zoom || 0, l: Math.round(t.el.scrollLeft), t: Math.round(t.el.scrollTop) } : null; }
+var cam = B().camera3d(v.id); return cam ? { pos: cam.pos, alvo: cam.alvo, _near: cam.near } : null;
+} catch (e) { return null; }
+}
+function por(v, e) {
+if (v.tipo === "2d") { D2()._aplicarVb(v.id, e); return true; }
+if (v.tipo === "folha") {
+var f = F(), t = f._telas[v.id]; if (!t) return false;
+t.zoom = e.z || null; f._ajustar(v.id); t.el.scrollLeft = e.l; t.el.scrollTop = e.t; return true;
+}
+return !!B().camera3dPor(v.id, { pos: e.pos, alvo: e.alvo, near: e._near });
+}
+function ampliar(v, r) {
+assentar(v);
+var antes = ler(v); if (!antes) return false;
+var cx = caixaDe(v.el); if (!cx) return false;
+if (v.tipo === "2d") {
+var d = D2(), a = d._ptSvg(v.id, { clientX: r.x, clientY: r.y }), b = d._ptSvg(v.id, { clientX: r.x + r.w, clientY: r.y + r.h });
+var vb = a && b ? Z().vbDaJanela({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, cx.width / cx.height) : null;
+if (!vb) return false;
+d._aplicarVb(v.id, vb);
+} else if (v.tipo === "folha") {
+var f = F(), t = f._telas[v.id];
+var mx = r.x + r.w / 2, my = r.y + r.h / 2;
+f.zoomTela(v.id, Z().fatorFolha(r, { w: cx.width, h: cx.height }), mx, my);
+v.el.scrollLeft += mx - (cx.left + cx.width / 2); v.el.scrollTop += my - (cx.top + cx.height / 2);
+} else {
+var cam = B().camera3d(v.id);
+if (!cam) return false;
+if (cam.travada) { status("A vista está travada (cadeado): destrave para ampliar."); return null; }
+var prof = B().profundidade3d ? B().profundidade3d(v.id, r.x + r.w / 2, r.y + r.h / 2) : null;
+var n = Z().camera3d(cam, { w: cx.width, h: cx.height }, { x: r.x - cx.left, y: r.y - cx.top, w: r.w, h: r.h }, prof);
+if (!n || !B().camera3dPor(v.id, { pos: n.pos, alvo: n.alvo, near: Math.min(cam.near, Math.max(0.01, n.dist * 0.2)) })) return false;
+}
+var depois = ler(v); if (depois) H().registrar(v.id, antes, depois);
+return true;
+}
+function marcar(on) { var r = R(); if (!r) return; try { r.setAtivo(ID, on); if (global.BimShell && global.BimShell.pintarFita) global.BimShell.pintarFita(); } catch (e) {} }
+function cancelar(msg) {
+if (!armado) return false;
+var a = armado; armado = null;
+if (a.lamina && a.lamina.parentNode) a.lamina.parentNode.removeChild(a.lamina);
+doc().removeEventListener("keydown", tecla, true);
+doc().removeEventListener("pointerdown", fora, true);
+marcar(false);
+if (msg !== null) status(msg || "Zoom por janela cancelado.");
+return true;
+}
+function tecla(e) {
+if (!armado || e.key !== "Escape") return;
+e.preventDefault(); e.stopImmediatePropagation(); cancelar();
+}
+function fora(e) {
+if (!armado || e.target === armado.lamina || armado.lamina.contains(e.target)) return;
+var bt = e.target && e.target.closest ? e.target.closest("[data-rv-cmd=\"" + ID + "\"]") : null;
+if (!bt) cancelar(null);
+}
+function pintar(a, p) {
+var r = Z().retangulo(a.p1, p), base = a.lamina.getBoundingClientRect(), s = a.caixa.style;
+s.display = "block"; s.left = (r.x - base.left) + "px"; s.top = (r.y - base.top) + "px"; s.width = r.w + "px"; s.height = r.h + "px";
+}
+function concluir(p2) {
+var a = armado, r = Z().retangulo(a.p1, p2);
+if (!Z().janelaValida(r)) return;
+var v = a.v, ok;
+cancelar(null);
+ok = ampliar(v, r);
+if (ok) status("Ampliado. ZP volta ao zoom anterior.");
+else if (ok === false) status("Não consegui ampliar esta vista.");
+}
+function iniciar() {
+var d = doc(); if (!d) return false;
+if (armado) { cancelar(); return true; }
+var v = vista();
+if (!v) { status("Zoom por janela: deixe na frente uma planta, um corte, uma folha ou o 3D."); return false; }
+var cx = caixaDe(v.el);
+var lamina = d.createElement("div"); lamina.id = "bim-zoom-janela";
+lamina.style.cssText = "position:fixed;z-index:99990;cursor:crosshair;touch-action:none;left:" + cx.left + "px;top:" + cx.top + "px;width:" + cx.width + "px;height:" + cx.height + "px";
+var caixa = d.createElement("div");
+caixa.style.cssText = "position:absolute;display:none;pointer-events:none;border:1.5px dashed #1f6fb2;background:rgba(31,111,178,.10)";
+lamina.appendChild(caixa); d.body.appendChild(lamina);
+armado = { v: v, lamina: lamina, caixa: caixa, p1: null };
+lamina.addEventListener("pointerdown", function (e) {
+e.preventDefault(); e.stopPropagation();
+if (e.button === 2) { cancelar(); return; }
+if (e.button !== 0 || !armado) return;
+var p = { x: e.clientX, y: e.clientY };
+if (!armado.p1) { armado.p1 = p; armado.novo = true; try { lamina.setPointerCapture(e.pointerId); } catch (x) {} status("Zoom por janela: arraste até o canto oposto, ou solte e clique nele. Esc cancela."); }
+else concluir(p);
+});
+lamina.addEventListener("pointermove", function (e) { if (armado && armado.p1) pintar(armado, { x: e.clientX, y: e.clientY }); });
+lamina.addEventListener("pointerup", function (e) {
+if (!armado || !armado.p1 || !armado.novo) return;
+armado.novo = false;
+concluir({ x: e.clientX, y: e.clientY });
+});
+lamina.addEventListener("contextmenu", function (e) { e.preventDefault(); cancelar(); });
+lamina.addEventListener("wheel", function (e) { e.preventDefault(); e.stopPropagation(); }, { passive: false });
+d.addEventListener("keydown", tecla, true);
+d.addEventListener("pointerdown", fora, true);
+marcar(true);
+status("Zoom por janela: arraste (ou clique dois cantos) sobre a área a ampliar. Esc cancela.");
+return true;
+}
+function anterior() {
+var v = vista();
+if (!v) { status("Zoom anterior: deixe na frente uma planta, um corte, uma folha ou o 3D."); return false; }
+assentar(v);
+var atual = ler(v), alvo = H().anterior(v.id, atual);
+if (!alvo) { status("Não há zoom anterior nesta vista."); return false; }
+if (!por(v, alvo)) { status("Não consegui voltar o zoom desta vista."); return false; }
+status("Zoom anterior.");
+return true;
+}
+function amostrar() {
+if (armado) { var a = vista(); if (!a || a.id !== armado.v.id) cancelar(null); return; }
+var v = vista(); if (!v || andando(v)) return;
+var e = ler(v); if (e) H().amostrar(v.id, e, Date.now());
+}
+function registrar(reg, Gest) {
+var r = R(); G = Gest || G;
+if (!r || !reg || !Z()) return false;
+r.acrescentar("exibir", "Exibir", "Navegar", [
+{ id: "zoom-janela", rotulo: "Zoom por\njanela", icone: "lupa", tipo: "alterna", dica: "Amplia a área que você arrastar, na planta, no corte, na folha ou no 3D (ZR)." },
+{ id: "zoom-anterior", rotulo: "Zoom\nanterior", icone: "lupa", dica: "Volta ao enquadramento de antes, na vista que está na frente (ZP)." }
+]);
+reg[ID] = function () { iniciar(); return true; };
+reg[ID_ANT] = function () { anterior(); return true; };
+if (!ligado && global.setInterval && doc()) { ligado = true; relogio = global.setInterval(amostrar, 250); }
+return true;
+}
+var BimZoomJanelaUI = {
+registrar: registrar, iniciar: iniciar, anterior: anterior, cancelar: cancelar,
+_estado: function () { var v = vista(); return { armado: !!armado, p1: !!(armado && armado.p1), vista: v ? { tipo: v.tipo, id: v.id } : null, enquadramento: v ? ler(v) : null, passos: v ? H().passos(v.id) : 0, relogio: relogio }; }
+};
+global.BimZoomJanelaUI = BimZoomJanelaUI;
+if (typeof module !== "undefined" && module.exports) module.exports = BimZoomJanelaUI;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimsubferramenta.js ==== */
+try {
+(function (global) {
+"use strict";
+var T = {}, atual = null, ultMov = 0;
+function de(sub) { return sub && Object.prototype.hasOwnProperty.call(T, sub) ? T[sub] : null; }
+function chamar(o, f, args) { if (!o || typeof o[f] !== "function") return undefined; try { return o[f].apply(o, args || []); } catch (e) { if (global.console) global.console.error("BimSubFerr." + f, e); return undefined; } }
+var BimSubFerr = {
+registrar: function (sub, def) {
+if (!sub || !def) return false;
+T[sub] = def;
+var B = global.BimBarraOpcoes;
+if (B && B.declarar) B.declarar(sub, { rotulo: def.rotulo, traco: false });
+return true;
+},
+tem: function (sub) { return !!de(sub); },
+clique: function (sub, e, hit, p) { var o = de(sub); if (!o) return false; chamar(o, "clique", [e, hit, p]); return true; },
+dica: function (sub) { return chamar(de(sub), "dica") || ""; },
+mover3d: function (sub, e) {
+var o = de(sub); if (!o) return false;
+var t = Date.now(); if (t - ultMov >= 33) { ultMov = t; chamar(o, "mover3d", [e]); }
+return true;
+},
+previaPlanta: function (sub, p) { return chamar(de(sub), "previaPlanta", [p]) || []; },
+campos: function (sub, campoNum, campoSel) { return chamar(de(sub), "campos", [campoNum, campoSel]) || ""; },
+mudar: function (sub, k, valor) { return chamar(de(sub), "mudar", [k, valor]); },
+aoSub: function (sub) {
+atual = sub || null;
+var R = global.BimRibbon, mudou = false;
+Object.keys(T).forEach(function (k) {
+var o = T[k]; chamar(o, "aoSub", [atual]);
+if (R && o.comando && R.comando(o.comando) && R.ativo(o.comando) !== (k === atual)) { R.setAtivo(o.comando, k === atual); mudou = true; }
+});
+if (mudou && global.BimShell && global.BimShell.pintarFita) { try { global.BimShell.pintarFita(); } catch (e) {} }
+},
+armar: function (sub) {
+var B = global.BIM;
+if (!B || !B.editarArmar) { if (global.BimShell && global.BimShell.status) global.BimShell.status("O editor 3D não está aberto."); return false; }
+if (atual === sub) { B.editarArmar(null); return false; }
+return B.editarArmar(sub) !== false;
+},
+atual: function () { return atual; },
+status: function (t) {
+try { if (global.BIM && global.BIM.dica) global.BIM.dica(t); } catch (e) {}
+try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e2) {}
+},
+gravar: function (id, ops) { var B = global.BIM; return !!(B && B.editarLote && B.editarLote({ op: "lote", id: "L" + id, ops: ops })); }
+};
+global.BimSubFerr = BimSubFerr;
+if (typeof module !== "undefined" && module.exports) module.exports = BimSubFerr;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimvaoparede.js ==== */
+try {
+(function (global) {
+"use strict";
+var FAM = "ra-vao-abertura", MIN = 0.10, PEITORIL_ZERO = 0.03;
+function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
+function r3(v) { return Math.round(v * 1000) / 1000; }
+function lim(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function fmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function familia() {
+function P(nome, valor, grupo, desc) { var o = { nome: nome, tipoDado: "comprimento", escopo: "instancia", valor: valor, grupo: grupo }; if (desc) o.descricao = desc; return o; }
+function cx(id, nome, x, y, dx, dy, vis) { var o = { id: id, nome: nome, forma: "caixa", x: x, y: y, z: "0", dx: dx, dy: dy, dz: "Espessura_parede", material: "", cor: "#9aa3ab" }; if (vis) o.visivel = vis; return o; }
+return {
+id: FAM, nome: "Abertura na parede (vão sem esquadria)", categoria: "generico", hospedagem: "parede", previa: "modelador", oculta: true, semQuantitativo: true, medidasNaPeca: true,
+descricao: "Vão aberto na parede, sem porta nem janela. Recorta a parede e desconta a área.",
+parametros: [P("Largura", 0.90, "Dimensões"), P("Altura", 2.10, "Dimensões"), P("Peitoril", 0, "Dimensões", "Altura do piso até a base do vão"),
+P("Espessura_parede", 0.15, "Hospedeiro", "Vem da parede onde o vão está")],
+tipos: [{ id: "livre", nome: "Vão livre", valores: {} }],
+abertura: { largura: "Largura", altura: "Altura", peitoril: "Peitoril" },
+solidos: [
+cx("ce", "Canto esquerdo", "-Largura/2 + 0.001", "Peitoril", "0.002", "Altura"),
+cx("cd", "Canto direito", "Largura/2 - 0.001", "Peitoril", "0.002", "Altura"),
+cx("ct", "Canto de cima", "0", "Peitoril + Altura - 0.002", "Largura", "0.002"),
+cx("cb", "Canto de baixo", "0", "Peitoril", "Largura", "0.002", "Peitoril > 0")
+],
+quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Abertura na parede (vão sem esquadria)" }
+};
+}
+function paredeReta(c) { return !!c && c.tipo === "parede" && !c.arco && c.comprimento > 0 && c.espessura > 0 && isFinite(c.cx) && isFinite(c.cz) && isFinite(c.rotY); }
+function baseDe(par) { return num(par.cy, 0) - num(par.altura, 0) / 2; }
+function local(par, p) {
+var dx = p.x - par.cx, dz = p.z - par.cz, c = Math.cos(par.rotY), s = Math.sin(par.rotY);
+return { t: dx * c - dz * s, w: dx * s + dz * c };
+}
+function ponto(par, t, w, y) {
+var c = Math.cos(par.rotY), s = Math.sin(par.rotY);
+return [par.cx + t * c + w * s, y, par.cz - t * s + w * c];
+}
+function paredeNoPonto(estado, p, o) {
+o = o || {};
+var tol = num(o.tol, 0.05), melhor = null, nota = Infinity;
+((estado && estado.caixas) || []).forEach(function (c) {
+if (!paredeReta(c)) return;
+var q = local(c, p); if (Math.abs(q.w) > c.espessura / 2 + tol || Math.abs(q.t) > c.comprimento / 2 + tol) return;
+var n = Math.abs(q.w);
+if (o.y != null && Math.abs(baseDe(c) - o.y) > 0.3) n += 100;
+if (n < nota) { nota = n; melhor = c; }
+});
+return melhor;
+}
+function medir(par, a, b, barra) {
+if (!paredeReta(par)) return { ok: false, erro: "A abertura vai numa parede reta criada no modelador." };
+var L = par.comprimento, H = par.altura, base = baseDe(par);
+var ta = lim(local(par, a).t, -L / 2, L / 2), tb = lim(local(par, b).t, -L / 2, L / 2);
+var larg = r3(Math.abs(tb - ta)), t = r3((ta + tb) / 2), pe, alt;
+if (a.y != null && b.y != null) {
+pe = lim(Math.min(a.y, b.y) - base, 0, H); var topo = lim(Math.max(a.y, b.y) - base, 0, H);
+if (pe < PEITORIL_ZERO) pe = 0;
+alt = topo - pe;
+} else {
+pe = lim(num(barra && barra.peitoril, 0), 0, H); alt = Math.min(num(barra && barra.altura, 2.10), H - pe);
+}
+pe = r3(pe); alt = r3(alt);
+var r = { ok: true, t: t, largura: larg, altura: alt, peitoril: pe };
+if (larg < MIN - 1e-9) { r.ok = false; r.erro = "Afaste os dois cantos ao menos " + fmt(MIN) + " m ao longo da parede."; }
+else if (alt < MIN - 1e-9) { r.ok = false; r.erro = "A altura do vão ficou menor que " + fmt(MIN) + " m."; }
+return r;
+}
+function ocupado(vaosDaParede, t, largura) {
+var x0 = t - largura / 2, x1 = t + largura / 2;
+return (((vaosDaParede && vaosDaParede.aceitos) || []).some(function (v) { return v.x0 < x1 - 1e-6 && v.x1 > x0 + 1e-6; }));
+}
+function op(id, par, m) {
+return { op: "familia", id: id, famId: FAM, tipoId: "livre", host: { id: par.id, t: m.t }, inst: { Largura: m.largura, Altura: m.altura, Peitoril: m.peitoril, Espessura_parede: par.espessura } };
+}
+function contorno3d(par, m) {
+var h = par.espessura / 2 + 0.005, base = baseDe(par), y0 = base + m.peitoril, y1 = y0 + m.altura, t0 = m.t - m.largura / 2, t1 = m.t + m.largura / 2, segs = [];
+[h, -h].forEach(function (w) {
+var q = [ponto(par, t0, w, y0), ponto(par, t1, w, y0), ponto(par, t1, w, y1), ponto(par, t0, w, y1)];
+for (var i = 0; i < 4; i++) segs.push(q[i], q[(i + 1) % 4]);
+});
+return segs;
+}
+function contornoPlanta(par, m) {
+var h = par.espessura / 2, t0 = m.t - m.largura / 2, t1 = m.t + m.largura / 2;
+return [ponto(par, t0, -h, 0), ponto(par, t1, -h, 0), ponto(par, t1, h, 0), ponto(par, t0, h, 0)].map(function (q) { return { x: q[0], z: q[2] }; });
+}
+var BimVaoParede = {
+FAM: FAM, MIN: MIN, familia: familia, local: local, ponto: ponto, baseDe: baseDe, paredeReta: paredeReta,
+paredeNoPonto: paredeNoPonto, medir: medir, ocupado: ocupado, op: op, contorno3d: contorno3d, contornoPlanta: contornoPlanta
+};
+if (global.FamiliasRA && global.FamiliasRA.registrar) global.FamiliasRA.registrar([familia()]);
+global.BimVaoParede = BimVaoParede;
+if (typeof module !== "undefined" && module.exports) module.exports = BimVaoParede;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimvaoparedeui.js ==== */
+try {
+(function (global) {
+"use strict";
+var SUB = "vao-parede", CMD = "abertura-parede";
+var canto = null;
+var barra = { altura: 2.10, peitoril: 0 };
+var seq = 0;
+function A() { return global.BimVaoParede; }
+function B() { return global.BIM; }
+function status(t) { if (global.BimSubFerr) global.BimSubFerr.status(t); }
+function fmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function estado() { try { return B().editarEstado().estado; } catch (e) { return null; } }
+function paredeDe(id) { var e = estado(); return ((e && e.caixas) || []).filter(function (c) { return c.id === id; })[0] || null; }
+function vaos(parId) {
+var BE = global.BimEdit; if (!BE || !BE.vaosDasParedes) return null;
+try { return BE.vaosDasParedes(estado(), function (f, t, i) { return B().familiaAvaliar(f, t, i); })[parId] || null; } catch (e) { return null; }
+}
+function limpar() { canto = null; if (B() && B().previa3d) B().previa3d(null); }
+function dica() {
+if (!canto) return "Abertura: clique o 1º canto do vão sobre uma parede (no 3D, um canto de baixo ou de cima). Esc sai.";
+return canto.em3d ? "Abertura: clique o canto OPOSTO na mesma parede. Esc sai." : "Abertura: clique o 2º canto, ao longo da mesma parede (altura e peitoril na barra de opções). Esc sai.";
+}
+function pontoDoClique(e, p) {
+if (e && e._planta) return p ? { em3d: false, p: { x: p.x, z: p.z } } : null;
+var h = e && B().paredeSob ? B().paredeSob(e.clientX, e.clientY) : null;
+if (h && (!canto || h.parede.id === canto.par)) return { em3d: true, par: h.parede.id, p: { x: h.ponto[0], y: h.ponto[1], z: h.ponto[2] } };
+if (canto && canto.em3d) {
+var par = paredeDe(canto.par), r = par && B().raioEm ? B().raioEm(e.clientX, e.clientY) : null;
+if (r) {
+var nx = Math.sin(par.rotY), nz = Math.cos(par.rotY), den = r.direcao[0] * nx + r.direcao[2] * nz;
+if (Math.abs(den) > 1e-6) {
+var k = ((canto.p.x - r.origem[0]) * nx + (canto.p.z - r.origem[2]) * nz) / den;
+if (k > 0) return { em3d: true, par: canto.par, p: { x: r.origem[0] + r.direcao[0] * k, y: r.origem[1] + r.direcao[1] * k, z: r.origem[2] + r.direcao[2] * k } };
+}
+}
+}
+return null;
+}
+function clique(e, hit, p) {
+var q = pontoDoClique(e, p);
+if (!canto) {
+var par0 = q && (q.em3d ? paredeDe(q.par) : A().paredeNoPonto(estado(), q.p, { y: B().baseEdicao ? B().baseEdicao() : null }));
+if (!par0 || !A().paredeReta(par0)) { status("Abertura: clique sobre uma parede reta criada no modelador."); return; }
+canto = { par: par0.id, p: q.p, em3d: q.em3d };
+status(dica());
+return;
+}
+var par = paredeDe(canto.par);
+if (!par || !q) { status("Abertura: o 2º canto precisa ficar na mesma parede."); return; }
+var a = canto.p, b = q.p;
+if (!canto.em3d || !q.em3d) { a = { x: a.x, z: a.z }; b = { x: b.x, z: b.z }; }
+var m = A().medir(par, a, b, barra);
+if (!m.ok) { status(m.erro + " Nada foi aberto."); return; }
+if (A().ocupado(vaos(par.id), m.t, m.largura)) { status("Já há uma porta, janela ou abertura neste trecho da parede. Nada foi aberto."); return; }
+var id = "ab" + Date.now().toString(36) + (++seq);
+var ok = global.BimSubFerr.gravar(id, [A().op(id, par, m)]);
+limpar();
+status(!ok ? "Não foi possível abrir o vão." : "Abertura de " + fmt(m.largura) + " × " + fmt(m.altura) + " m" + (m.peitoril > 0 ? ", peitoril " + fmt(m.peitoril) + " m" : "") + ". Clique o 1º canto da próxima, ou Esc.");
+}
+function mover3d(e) {
+if (!B().previa3d) return;
+if (!canto || !canto.em3d) { B().previa3d(null); return; }
+var par = paredeDe(canto.par), q = pontoDoClique(e, null);
+var m = par && q ? A().medir(par, canto.p, q.p, barra) : null;
+B().previa3d(m && m.largura > 0.005 && m.altura > 0.005 ? A().contorno3d(par, m) : null);
+if (m) setTimeout(function () { if (canto) status("Abertura: " + fmt(m.largura) + " × " + fmt(m.altura) + " m" + (m.peitoril > 0 ? ", peitoril " + fmt(m.peitoril) + " m" : "") + " — clique para abrir."); }, 60);
+}
+function previaPlanta(p) {
+if (!canto || !p) return [];
+var par = paredeDe(canto.par); if (!par) return [];
+var m = A().medir(par, { x: canto.p.x, z: canto.p.z }, { x: p.x, z: p.z }, barra);
+return m.largura > 0.005 && m.altura > 0 ? [{ pts: A().contornoPlanta(par, m), cls: "pm-elastico", fechar: true }] : [];
+}
+function campos(campoNum) {
+return campoNum("ex:altura", "Altura", fmt(barra.altura), "m", "Altura do vão desenhado na planta (no 3D ela sai dos dois cantos)", "3.4em") +
+campoNum("ex:peitoril", "Peitoril", fmt(barra.peitoril), "m", "Altura do piso até a base do vão (planta)", "3.4em");
+}
+function mudar(k, valor) {
+var v = Number(String(valor).replace(",", "."));
+if (k === "altura") { if (v >= A().MIN && v <= 20) barra.altura = v; else status("Altura do vão entre 0,10 e 20 m."); }
+else if (k === "peitoril") { if (v >= 0 && v <= 10) barra.peitoril = v; else status("Peitoril entre 0 e 10 m."); }
+}
+function registrar(reg) {
+var R = global.BimRibbon, F = global.BimSubFerr;
+if (!R || !reg || !F || !A()) return false;
+F.registrar(SUB, { comando: CMD, rotulo: "Abertura", dica: dica, clique: clique, mover3d: mover3d, previaPlanta: previaPlanta, campos: campos, mudar: mudar,
+aoSub: function (sub) { if (sub !== SUB) limpar(); } });
+R.acrescentar("arquitetura", "Arquitetura", "Abertura", [
+{ id: "abertura-parede", rotulo: "Abertura\nna parede", icone: "parede", grande: true, tipo: "alterna", dica: "Abre um vão sem porta nem janela: clique dois cantos sobre a parede. A área sai da alvenaria e do revestimento." }
+]);
+if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(CMD) < 0) R._EXCLUSIVOS.push(CMD);
+reg[CMD] = function () { if (F.armar(SUB)) status(dica()); return true; };
+return true;
+}
+var BimVaoParedeUI = { SUB: SUB, registrar: registrar, clique: clique, dica: dica, limpar: limpar, _estado: function () { return { canto: canto, altura: barra.altura, peitoril: barra.peitoril }; } };
+global.BimVaoParedeUI = BimVaoParedeUI;
+if (typeof module !== "undefined" && module.exports) module.exports = BimVaoParedeUI;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimrecortearr.js ==== */
+try {
+(function (global) {
+"use strict";
+var MIN = 0.2;
+var PEGA_PX = 8;
+function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
+function r4(v) { return Math.round(v * 10000) / 10000; }
+function normal(rc) {
+var x0 = num(rc && rc.x0, 0), x1 = num(rc && rc.x1, 0), y0 = num(rc && rc.y0, 0), y1 = num(rc && rc.y1, 0);
+return { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
+}
+function alca(rc, p, tol) {
+var r = normal(rc), x = p[0], y = p[1], a = { x: null, y: null };
+if (!(r.x1 - r.x0 > 0) || !(r.y1 - r.y0 > 0)) return null;
+if (y >= r.y0 - tol && y <= r.y1 + tol) {
+var e = Math.abs(x - r.x0), d = Math.abs(x - r.x1);
+if (Math.min(e, d) <= tol) a.x = e <= d ? "x0" : "x1";
+}
+if (x >= r.x0 - tol && x <= r.x1 + tol) {
+var c = Math.abs(y - r.y0), b = Math.abs(y - r.y1);
+if (Math.min(c, b) <= tol) a.y = c <= b ? "y0" : "y1";
+}
+return a.x || a.y ? a : null;
+}
+function arrastar(rc, a, p, min) {
+var r = normal(rc), m = num(min, MIN);
+if (a.x === "x0") r.x0 = r4(Math.min(p[0], r.x1 - m));
+if (a.x === "x1") r.x1 = r4(Math.max(p[0], r.x0 + m));
+if (a.y === "y0") r.y0 = r4(Math.min(p[1], r.y1 - m));
+if (a.y === "y1") r.y1 = r4(Math.max(p[1], r.y0 + m));
+return r;
+}
+function cursor(a) {
+if (!a) return "";
+if (a.x && a.y) return (a.x === "x0") === (a.y === "y0") ? "nwse-resize" : "nesw-resize";
+return a.x ? "ew-resize" : "ns-resize";
+}
+var arr = null;
+var sobre = null;
+function M() { return global.BimModeloVista; }
+function P2() { return global.Bim2D; }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
+function ferramentaArmada() {
+try { if (global.BimPlantaModelar && global.BimPlantaModelar.ferramenta && global.BimPlantaModelar.ferramenta()) return true; } catch (e) {}
+try { if (global.BimAnot2DUI && global.BimAnot2DUI._f) return true; } catch (e2) {}
+try { if (P2() && P2()._pick) return true; } catch (e3) {}
+return false;
+}
+function efetivo(id) {
+var mv = M(); if (!mv || !mv.efetivo) return null;
+var est = mv.estado(), v = est.vistas[id];
+return v ? mv.efetivo(v, est) : null;
+}
+function arrastavel(id) {
+var ef = efetivo(id); if (!ef || !ef.recorte) return null;
+if (!ef.recorte.ativo || !ef.recorte.visivel || (ef.travados || {}).recorte) return null;
+return ef.recorte;
+}
+function escala(id) {
+var c = P2() && P2()._cache ? P2()._cache[id] : null, m = c && c.svg && c.svg.getScreenCTM ? c.svg.getScreenCTM() : null;
+return m && m.a ? Math.abs(m.a) : 0;
+}
+function alcaEm(id, pt) {
+var rc = pt ? arrastavel(id) : null; if (!rc) return null;
+var s = escala(id); if (!s) return null;
+var a = alca(rc, pt, PEGA_PX / s);
+return a ? { a: a, rc: normal(rc) } : null;
+}
+function retangulo(id) {
+var c = P2() && P2()._cache ? P2()._cache[id] : null;
+return c && c.svg ? c.svg.querySelector("rect.d2-p6-recorte") : null;
+}
+function pintar(rect, r) {
+if (!rect) return;
+rect.setAttribute("x", r.x0); rect.setAttribute("y", r.y0); rect.setAttribute("width", r4(r.x1 - r.x0)); rect.setAttribute("height", r4(r.y1 - r.y0));
+}
+function tecla(e) {
+if (!arr || e.key !== "Escape") return;
+e.preventDefault(); e.stopImmediatePropagation();
+pintar(arr.rect, arr.base); soltar(); status("Recorte sem mudança.");
+}
+function soltar() {
+arr = null;
+try { global.removeEventListener("keydown", tecla, true); } catch (e) {}
+}
+function down(id, ev, pt) {
+if (!ev || ev.button !== 0 || ferramentaArmada()) return false;
+var h = alcaEm(id, pt); if (!h) return false;
+arr = { id: id, a: h.a, base: h.rc, rc: h.rc, rect: retangulo(id), moveu: false };
+try { global.addEventListener("keydown", tecla, true); } catch (e) {}
+status("Arrastando a borda do recorte: solte para aplicar, Esc cancela.");
+return true;
+}
+function move(id, ev, pt, el) {
+if (arr && arr.id === id) {
+if (pt) { arr.rc = arrastar(arr.base, arr.a, pt, MIN); arr.moveu = true; pintar(arr.rect, arr.rc); }
+return true;
+}
+if (el && !(ev && ev.buttons)) {
+var h = ferramentaArmada() ? null : alcaEm(id, pt), c = h ? cursor(h.a) : "";
+if (c) { el.style.cursor = c; var f = el.querySelector("svg"); if (f) f.style.cursor = c; sobre = el; }
+else if (sobre === el) { el.style.cursor = ""; var g = el.querySelector("svg"); if (g) g.style.cursor = ""; sobre = null; }
+}
+return false;
+}
+function up(id, ev, cancelado) {
+if (!arr || arr.id !== id) return false;
+var a = arr; soltar();
+if (cancelado || !a.moveu) { pintar(a.rect, a.base); return true; }
+aplicar(id, a.rc);
+return true;
+}
+function aplicar(id, r) {
+var mv = M(), p2 = P2(); if (!mv || !p2) return false;
+var d = p2.def(id);
+var ret = mv.mutar("Recorte da vista", [{ a: "vistas", k: id }], function () {
+var v = mv.vistaObj(id, d); if (!v) return false;
+v.recorte = { ativo: true, visivel: true, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 };
+});
+if (ret === false) return false;
+mv._redesenhar(id, true);
+try { if (mv._repintarProps) mv._repintarProps(); } catch (e) {}
+status("Recorte ajustado: " + (r.x1 - r.x0).toFixed(2).replace(".", ",") + " × " + (r.y1 - r.y0).toFixed(2).replace(".", ",") + " m. Ctrl+Z volta.");
+return true;
+}
+function vistaAtiva() { try { return global.Gestao._bimVxEst().ativa; } catch (e) { return null; } }
+function eh2d(id) { return !!(id && P2() && P2().ehVista2d && P2().ehVista2d(id) && !/^d2t-/.test(id)); }
+function acender(cmd, on) {
+var R = global.BimRibbon; if (!R || !R.comando || !R.comando(cmd) || R.ativo(cmd) === !!on) return false;
+R.setAtivo(cmd, !!on); return true;
+}
+function sincronizar() {
+var id = vistaAtiva(), ef = null, mudou = false, S = global.BimSelInst;
+if (eh2d(id)) { try { ef = efetivo(id); } catch (e) {} }
+var rc = (ef && ef.recorte) || {};
+mudou = acender("vista-recortar", !!rc.ativo) || mudou;
+mudou = acender("vista-regiao", !!(rc.ativo && rc.visivel)) || mudou;
+mudou = acender("vista-ocultos", !!(S && S.revelando && S.revelando())) || mudou;
+if (mudou && global.BimShell && global.BimShell.pintarFita) { try { global.BimShell.pintarFita(); } catch (e2) {} }
+return mudou;
+}
+function recortar(so) {
+var id = vistaAtiva();
+if (!eh2d(id)) { status("Recorte da vista: deixe uma planta, um corte ou uma elevação na frente (no 3D use a Caixa de corte)."); return false; }
+var mv = M(), d = P2().def(id), v = mv && mv.vistaObj(id, d);
+if (!v) { status("Esta vista não aceita recorte."); return false; }
+var ef = mv.efetivo(v, mv.estado());
+if ((ef.travados || {}).recorte) { status("O recorte desta vista é do modelo de vista: tire o modelo para mudar só nela."); return false; }
+var ativo = !!(ef.recorte && ef.recorte.ativo), visivel = !!(ef.recorte && ef.recorte.visivel);
+if (so === "regiao") {
+if (!ativo) { status("Ligue o recorte primeiro (Recortar a vista)."); return false; }
+mv.mudar(id, "p6:rec:visivel", !visivel);
+status(visivel ? "Região de recorte escondida." : "Região de recorte à vista: arraste a borda ou um canto.");
+} else {
+mv.mudar(id, "p6:rec:ativo", !ativo);
+if (!ativo && !visivel) mv.mudar(id, "p6:rec:visivel", true);
+status(ativo ? "Recorte desligado: a vista mostra tudo." : "Recorte ligado: arraste a borda ou um canto da região tracejada.");
+}
+try { if (global.BimVistasUI && global.BimVistasUI.aoMudar) global.BimVistasUI.aoMudar(); } catch (e) {}
+sincronizar();
+return true;
+}
+function revelar() {
+var S = global.BimSelInst; if (!S || !S.revelar) { status("O editor 3D não está aberto."); return false; }
+S.revelar();
+try { if (global.BimVistasUI && global.BimVistasUI.atualizar) global.BimVistasUI.atualizar(); } catch (e) {}
+sincronizar();
+return true;
+}
+function registrar(reg) {
+var R = global.BimRibbon; if (!R || !reg) return false;
+R.acrescentar("vista", "Vista", "Gráficos da vista", [
+{ id: "vista-ocultos", rotulo: "Mostrar\nocultos", icone: "olho", tipo: "alterna", dica: "Mostra em magenta o que foi ocultado ou isolado temporariamente, para escolher o que reexibir." },
+{ id: "vista-recortar", rotulo: "Recortar\na vista", icone: "recorte", tipo: "alterna", dica: "Liga o recorte da vista 2D. A região tracejada se arrasta pelas bordas e cantos." },
+{ id: "vista-regiao", rotulo: "Região de\nrecorte", icone: "caixaSel", tipo: "alterna", dica: "Mostra ou esconde a borda do recorte (o desenho continua recortado)." }
+]);
+reg["vista-ocultos"] = revelar;
+reg["vista-recortar"] = function () { return recortar("ativo"); };
+reg["vista-regiao"] = function () { return recortar("regiao"); };
+return true;
+}
+var BimRecorteArr = { MIN: MIN, normal: normal, alca: alca, arrastar: arrastar, cursor: cursor, down: down, move: move, up: up, aplicar: aplicar,
+registrar: registrar, sincronizar: sincronizar, _arrastando: function () { return !!arr; } };
+global.BimRecorteArr = BimRecorteArr;
+if (typeof module !== "undefined" && module.exports) module.exports = BimRecorteArr;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimunidades.js ==== */
+try {
+(function (global) {
+"use strict";
+var SUB = "unidades", CMD = "unidades-projeto";
+var BASE = { comprimento: "m", area: "m²" };
+var FATOR = { comprimento: { m: 1, cm: 100, mm: 1000 }, area: { "m²": 1, "cm²": 10000, "mm²": 1000000 } };
+var CASAS = { m: 3, cm: 1, mm: 0, "m²": 3, "cm²": 1, "mm²": 0 };
+var COMPRIDAS = { linear: 1, alinhada: 1, radial: 1, diametro: 1, arco: 1 };
+function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
+function padrao() { return { comprimento: { un: "m", casas: 2 }, area: { un: "m²", casas: 2 } }; }
+function normUm(v, dado) {
+var p = padrao()[dado];
+if (!v || !FATOR[dado][v.un]) return p;
+var c = Math.round(num(v.casas, p.casas));
+return { un: v.un, casas: Math.max(0, Math.min(CASAS[v.un], c)) };
+}
+function normalizar(v) { return { comprimento: normUm(v && v.comprimento, "comprimento"), area: normUm(v && v.area, "area") }; }
+function comUnidade(cfg, dado, un) { var r = normalizar(cfg); if (FATOR[dado][un]) r[dado] = { un: un, casas: un === BASE[dado] ? 2 : 0 }; return r; }
+var atual = padrao();
+function usar(estado) { atual = normalizar(estado && estado.unidades); return atual; }
+function dadoDe(def) {
+var d = def && def.dado; if (d !== "comprimento" && d !== "area") return null;
+if (def.un && def.un !== BASE[d]) return null;
+var c = atual[d]; if (c.un === BASE[d] && c.casas === 2) return null;
+return d;
+}
+function br(v, casas, milhar) {
+var s = (Math.round(v * Math.pow(10, casas)) / Math.pow(10, casas)).toFixed(casas), neg = s.charAt(0) === "-";
+if (neg) s = s.slice(1);
+var p = s.split("."), i = milhar ? p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") : p[0];
+if (neg && !/[1-9]/.test(p[0] + (p[1] || ""))) neg = false;
+return (neg ? "-" : "") + i + (p[1] ? "," + p[1] : "");
+}
+function casasDe(d, v) {
+var c = atual[d];
+if (c.un === "m" && c.casas === 2 && Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) return 3;
+return c.casas;
+}
+function valido(v) { return v !== null && v !== "" && isFinite(Number(v)); }
+function formatar(v, def) {
+var d = dadoDe(def); if (!d || !valido(v)) return null;
+return br(Number(v) * FATOR[d][atual[d].un], casasDe(d, Number(v)), true) + " " + atual[d].un;
+}
+function campo(v, def) {
+var d = dadoDe(def); if (!d || !valido(v)) return null;
+return br(Number(v) * FATOR[d][atual[d].un], casasDe(d, Number(v)), false);
+}
+function un(def) { var d = dadoDe(def); return d ? atual[d].un : null; }
+function ler(bruto, def) {
+var d = dadoDe(def); if (!d) return null;
+var s = String(bruto == null ? "" : bruto).trim().replace(/\s+/g, " ");
+if (!s) return { ok: false, erro: "Digite um valor." };
+var m = /^(-?[\d.,]+)\s*(mm²|cm²|m²|mm2|cm2|m2|mm|cm|m)?$/i.exec(s);
+if (!m) return { ok: false, erro: "Número inválido: \"" + s + "\"." };
+var n = m[1];
+if (n.indexOf(",") >= 0) n = n.replace(/\./g, "").replace(",", ".");
+else if ((n.match(/\./g) || []).length > 1) n = n.replace(/\./g, "");
+var v = parseFloat(n);
+if (!isFinite(v)) return { ok: false, erro: "Número inválido: \"" + s + "\"." };
+var u = (m[2] || "").toLowerCase().replace("2", "²") || atual[d].un;
+if (!FATOR[d][u]) return { ok: false, erro: "Unidade \"" + m[2] + "\" não serve aqui (o parâmetro é de " + (d === "area" ? "área" : "comprimento") + ")." };
+return { ok: true, valor: Math.round(v / FATOR[d][u] * 1e6) / 1e6 };
+}
+function linhas(secoes) {
+(secoes || []).forEach(function (s) {
+(s.linhas || []).forEach(function (l) {
+var d = dadoDe(l.def); if (!d) return;
+l.unOrc = l.un; l.un = atual[d].un;
+if (!l.varios) { var t = formatar(l.valor, l.def); if (t != null) l.texto = t; }
+});
+});
+return secoes;
+}
+function carimbarCota(o, estado) {
+if (!o) return o;
+if (o.op === "lote") { (o.ops || []).forEach(function (x) { carimbarCota(x, estado); }); return o; }
+var eh = (o.op === "anot2d" && o.tipo === "cota" && COMPRIDAS[o.cota]) || (o.op === "cota3d" && (o.k === "linear" || o.k === "alinhada"));
+if (!eh || o.unidade != null || o.casas != null || o.padrao != null || /-(cm|mm)$/.test(String(o.tipoCota || ""))) return o;
+var c = normalizar(estado && estado.unidades).comprimento;
+if (c.un === "m" && c.casas === 2) return o;
+o.unidade = c.un; o.casas = c.casas;
+return o;
+}
+function validaOp(o) {
+if (!o || o.op !== "unidades") return undefined;
+var v = o.valor;
+return !!(o.id != null && v && JSON.stringify(normalizar(v)) === JSON.stringify(v));
+}
+function aplicarOp(o, ctx) { if (!o || o.op !== "unidades" || !validaOp(o)) return false; ctx.ext.unidades = normalizar(o.valor); return true; }
+function fimOp(ctx, saida) { if (ctx.ext && ctx.ext.unidades) saida.unidades = ctx.ext.unidades; }
+function registrarOp(BE) { if (!BE || typeof BE.estender !== "function") return false; return BE.estender({ nome: "unidades", aplicar: aplicarOp, valida: validaOp, fim: fimOp }); }
+var seq = 0;
+function estadoAtual() { try { return global.BIM.editarEstado().estado; } catch (e) { return null; } }
+function cfgAtual() { return normalizar((estadoAtual() || {}).unidades); }
+function dica() { return "Unidades do projeto: escolha comprimento, área e casas na barra de opções. Vale nas Propriedades e nas cotas novas; o que é gravado e orçado não muda. Esc fecha."; }
+function opcoesUn(dado) {
+var R = dado === "area" ? [["m²", "m²"], ["cm²", "cm²"], ["mm²", "mm²"]] : [["m", "metro (m)"], ["cm", "centímetro (cm)"], ["mm", "milímetro (mm)"]];
+return R.map(function (o) { return { id: o[0], rotulo: o[1] }; });
+}
+function opcoesCasas(u) { var L = [], i; for (i = 0; i <= CASAS[u]; i++) L.push({ id: String(i), rotulo: String(i) }); return L; }
+function campos(campoNum, campoSel) {
+var c = cfgAtual();
+return campoSel("ex:comp", "Comprimento", opcoesUn("comprimento"), c.comprimento.un, "Unidade de comprimento nas Propriedades e nas cotas novas") +
+campoSel("ex:compCasas", "Casas", opcoesCasas(c.comprimento.un), c.comprimento.casas, "Casas decimais do comprimento") +
+campoSel("ex:area", "Área", opcoesUn("area"), c.area.un, "Unidade de área nas Propriedades") +
+campoSel("ex:areaCasas", "Casas", opcoesCasas(c.area.un), c.area.casas, "Casas decimais da área");
+}
+function gravar(cfg) {
+var F = global.BimSubFerr; if (!F) return false;
+var id = "un" + Date.now().toString(36) + (++seq);
+if (!F.gravar(id, [{ op: "unidades", id: id, valor: cfg }])) return false;
+usar({ unidades: cfg });
+try { if (global.BimShell && global.BimShell.repintarVista) global.BimShell.repintarVista(); } catch (e) {}
+F.status("Unidades do projeto: comprimento em " + cfg.comprimento.un + " (" + cfg.comprimento.casas + " casas), área em " + cfg.area.un + " (" + cfg.area.casas + " casas). Ctrl+Z desfaz.");
+return true;
+}
+function mudar(k, valor) {
+var c = cfgAtual(), n;
+if (k === "comp") n = comUnidade(c, "comprimento", valor);
+else if (k === "area") n = comUnidade(c, "area", valor);
+else if (k === "compCasas") n = normalizar({ comprimento: { un: c.comprimento.un, casas: valor }, area: c.area });
+else if (k === "areaCasas") n = normalizar({ comprimento: c.comprimento, area: { un: c.area.un, casas: valor } });
+else return false;
+return JSON.stringify(n) === JSON.stringify(c) ? false : gravar(n);
+}
+function registrar(reg) {
+var R = global.BimRibbon, F = global.BimSubFerr;
+if (!R || !reg || !F) return false;
+F.registrar(SUB, { comando: CMD, rotulo: "Unidades", dica: dica, campos: campos, mudar: mudar });
+R.acrescentar("gerenciar", "Gerenciar", "Configurações", [
+{ id: "unidades-projeto", rotulo: "Unidades\ndo projeto", icone: "regua", grande: true, tipo: "alterna", dica: "Comprimento em m, cm ou mm e área, com casas decimais. Só muda o que se mostra e se digita." }
+]);
+if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(CMD) < 0) R._EXCLUSIVOS.push(CMD);
+reg[CMD] = function () { if (F.armar(SUB)) F.status(dica()); return true; };
+return true;
+}
+var BimUnidades = { padrao: padrao, normalizar: normalizar, comUnidade: comUnidade, usar: usar, formatar: formatar, campo: campo, un: un, ler: ler, linhas: linhas,
+carimbarCota: carimbarCota, validaOp: validaOp, registrarOp: registrarOp, registrar: registrar, mudar: mudar };
+global.BimUnidades = BimUnidades;
+if (typeof module !== "undefined" && module.exports) module.exports = BimUnidades;
+var BEu = global.BimEdit || null; if (!BEu && typeof require === "function") { try { BEu = require("./bimedit.js"); } catch (eB) {} }
+if (BEu) registrarOp(BEu);
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimvaga.js ==== */
+try {
+(function (global) {
+"use strict";
+var FAM = "ra-vaga", TINTA = "sinalização branca", ALT = 0.003;
+var PADRAO = { largura: 2.5, comprimento: 5, angulo: 0 };
+var TRACOS = { "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcfgd" };
+function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
+function r4(v) { return Math.round(v * 10000) / 10000; }
+function inteiro(v) { return Math.max(0, Math.min(9999, Math.round(num(v, 0)))); }
+function tracosDoNumero(numero, largura, comprimento) {
+var t = String(inteiro(numero)); if (t === "0") return [];
+var n = t.length, w = 0.3, h = 0.55, e = 0.07, vao = 0.1;
+var k = Math.min(1, (largura * 0.8) / (n * w + (n - 1) * vao), (comprimento * 0.3) / h);
+w *= k; h *= k; e *= k; vao *= k;
+var z0 = comprimento / 2 - 0.35 - h / 2, x0 = -(n * w + (n - 1) * vao) / 2 + w / 2, L = [], i, j;
+for (i = 0; i < n; i++) {
+var x = x0 + i * (w + vao), s = TRACOS[t.charAt(i)];
+for (j = 0; j < s.length; j++) {
+var c = s.charAt(j);
+if (c === "a") L.push({ x: x, z: z0 - h / 2 + e / 2, dx: w, dz: e });
+else if (c === "d") L.push({ x: x, z: z0 + h / 2 - e / 2, dx: w, dz: e });
+else if (c === "g") L.push({ x: x, z: z0, dx: w, dz: e });
+else L.push({ x: x + (c === "b" || c === "c" ? 1 : -1) * (w / 2 - e / 2), z: z0 + (c === "b" || c === "f" ? -1 : 1) * h / 4, dx: e, dz: h / 2 });
+}
+}
+return L.map(function (q) { return { x: r4(q.x), z: r4(q.z), dx: r4(q.dx), dz: r4(q.dz) }; });
+}
+function gerar(c, v) {
+var L = Math.max(1, num(v.Largura, PADRAO.largura)), C = Math.max(1, num(v.Comprimento, PADRAO.comprimento)), t = Math.max(0.02, num(v.Linha, 0.1));
+[-1, 1].forEach(function (k) { c.caixa(TINTA, k * (L / 2 - t / 2), 0, 0, t, ALT, C); });
+c.caixa(TINTA, 0, 0, -C / 2 + t / 2, L - 2 * t, ALT, t);
+tracosDoNumero(v.Numero, L - 2 * t, C).forEach(function (q) { c.caixa(TINTA, q.x, 0, q.z, q.dx, ALT, q.dz); });
+}
+var feita = null;
+function familia() {
+if (feita) return feita;
+var Mob = global.FamiliasMob; if (!Mob && typeof require === "function") { try { Mob = require("./familiasmob.js"); } catch (e) {} }
+if (!Mob || !Mob.def) return null;
+function P(nome, tipo, valor, desc) { return { nome: nome, tipoDado: tipo, valor: valor, grupo: "Dimensões", escopo: "instancia", descricao: desc }; }
+var f = Mob.def({ id: FAM, nome: "Vaga de estacionamento", categoria: "equipamento", semOrigem: true, centro: true,
+descricao: "Pintura da vaga com o número no piso. Origem no piso, no centro da vaga; a entrada fica na frente.",
+parametros: [P("Largura", "comprimento", PADRAO.largura, "Largura da vaga (medida inicial editável)"), P("Comprimento", "comprimento", PADRAO.comprimento, "Comprimento da vaga (medida inicial editável)"),
+P("Linha", "comprimento", 0.1, "Largura da faixa pintada"), P("Numero", "numero", 1, "Número da vaga (0 = sem número)")],
+tipos: [{ id: "comum", nome: "Vaga comum", valores: {} }], gerar: gerar });
+f.descricao = "Pintura da vaga com o número no piso. Origem no piso, no centro da vaga; a entrada fica na frente.";
+f.disciplina = "arquitetura"; f.oculta = true; f.medidasNaPeca = true; delete f.previa;
+f.quantitativo = { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Pintura de vaga de estacionamento (orçar à parte)" };
+feita = f;
+return f;
+}
+function proximoNumero(estado) {
+var m = 0;
+((estado && estado.familias) || []).forEach(function (f) { if (f.famId === FAM) m = Math.max(m, inteiro(f.inst && f.inst.Numero)); });
+return Math.min(9999, m + 1);
+}
+function op(id, p, y, barra, numero) {
+return { op: "familia", id: id, famId: FAM, tipoId: "comum", x: r4(p.x), y: r4(num(y, 0)), z: r4(p.z), rotY: rad(barra),
+inst: { Largura: r4(num(barra && barra.largura, PADRAO.largura)), Comprimento: r4(num(barra && barra.comprimento, PADRAO.comprimento)), Numero: inteiro(numero) } };
+}
+function rad(barra) { return r4(num(barra && barra.angulo, 0) * Math.PI / 180); }
+function cantos(p, barra) {
+var a = rad(barra), c = Math.cos(a), s = Math.sin(a), L = num(barra && barra.largura, PADRAO.largura) / 2, C = num(barra && barra.comprimento, PADRAO.comprimento) / 2;
+return [[-L, -C], [L, -C], [L, C], [-L, C]].map(function (q) { return { x: r4(p.x + q[0] * c + q[1] * s), z: r4(p.z - q[0] * s + q[1] * c) }; });
+}
+function contorno3d(p, y, barra) {
+var q = cantos(p, barra).map(function (k) { return [k.x, num(y, 0) + 0.01, k.z]; }), segs = [], i;
+for (i = 0; i < 4; i++) segs.push(q[i], q[(i + 1) % 4]);
+return segs;
+}
+var BimVaga = { FAM: FAM, PADRAO: PADRAO, familia: familia, gerar: gerar, tracosDoNumero: tracosDoNumero, proximoNumero: proximoNumero, op: op, cantos: cantos, contorno3d: contorno3d };
+if (global.FamiliasRA && global.FamiliasRA.registrar && familia()) global.FamiliasRA.registrar([familia()]);
+global.BimVaga = BimVaga;
+if (typeof module !== "undefined" && module.exports) module.exports = BimVaga;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimvagaui.js ==== */
+try {
+(function (global) {
+"use strict";
+var SUB = "vaga", CMD = "vaga-estacionamento";
+var barra = { largura: 2.5, comprimento: 5, angulo: 0 }, numeroDigitado = null, seq = 0;
+function A() { return global.BimVaga; }
+function B() { return global.BIM; }
+function estado() { try { return B().editarEstado().estado; } catch (e) { return null; } }
+function status(t) { if (global.BimSubFerr) global.BimSubFerr.status(t); }
+function fmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function proximo() { return numeroDigitado != null ? numeroDigitado : A().proximoNumero(estado()); }
+function base() { var y = B().baseEdicao ? B().baseEdicao() : 0; return isFinite(y) && y != null ? y : 0; }
+function dica() { return "Vaga " + proximo() + ": clique onde fica o centro dela (medidas e ângulo na barra de opções). Esc sai."; }
+function ponto(e, p) {
+if (e && e._planta) return p ? { x: p.x, z: p.z } : null;
+var q = e && B().pontoPlanoY ? B().pontoPlanoY(e.clientX, e.clientY, base()) : null;
+return q ? { x: q.x, z: q.z } : null;
+}
+function clique(e, hit, p) {
+var q = ponto(e, p); if (!q) { status("Vaga: clique no piso, na planta ou no 3D."); return; }
+var n = proximo(), id = "vg" + Date.now().toString(36) + (++seq);
+if (!global.BimSubFerr.gravar(id, [A().op(id, q, base(), barra, n)])) { status("Não foi possível colocar a vaga."); return; }
+if (numeroDigitado != null) numeroDigitado = Math.min(9999, n + 1);
+status("Vaga " + n + " colocada. " + dica());
+}
+function mover3d(e) {
+if (!B().previa3d) return;
+var q = ponto(e, null);
+B().previa3d(q ? A().contorno3d(q, base(), barra) : null);
+}
+function previaPlanta(p) { return p ? [{ pts: A().cantos(p, barra), cls: "pm-elastico", fechar: true }] : []; }
+function campos(campoNum) {
+return campoNum("ex:largura", "Largura", fmt(barra.largura), "m", "Largura da vaga (valor inicial editável)", "3.4em") +
+campoNum("ex:comprimento", "Comprimento", fmt(barra.comprimento), "m", "Comprimento da vaga (valor inicial editável)", "3.4em") +
+campoNum("ex:angulo", "Ângulo", String(barra.angulo).replace(".", ","), "°", "Giro da vaga na planta, anti-horário", "3.4em") +
+campoNum("ex:numero", "Nº", String(proximo()), "", "Número da próxima vaga (0 = sem número)", "3.4em");
+}
+function mudar(k, valor) {
+var v = Number(String(valor).replace(",", "."));
+if (!isFinite(v)) { status("Vaga: digite um número."); return; }
+if (k === "largura" || k === "comprimento") { if (v >= 1 && v <= 20) barra[k] = v; else status("Largura e comprimento da vaga entre 1 e 20 m."); }
+else if (k === "angulo") barra.angulo = Math.max(-180, Math.min(180, v));
+else if (k === "numero") numeroDigitado = Math.max(0, Math.min(9999, Math.round(v)));
+}
+function registrar(reg) {
+var R = global.BimRibbon, F = global.BimSubFerr;
+if (!R || !reg || !F || !A()) return false;
+F.registrar(SUB, { comando: CMD, rotulo: "Vaga", dica: dica, clique: clique, mover3d: mover3d, previaPlanta: previaPlanta, campos: campos, mudar: mudar,
+aoSub: function (sub) { if (sub !== SUB) { numeroDigitado = null; if (B() && B().previa3d) B().previa3d(null); } } });
+R.acrescentar("massa-terreno", "Massa e terreno", "Implantação", [
+{ id: "vaga-estacionamento", rotulo: "Vaga de\nestacionamento", icone: "planta", grande: true, tipo: "alterna", dica: "Coloca vagas com o número no piso: medidas e ângulo na barra, numeração em sequência, na planta e no 3D." }
+]);
+if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(CMD) < 0) R._EXCLUSIVOS.push(CMD);
+reg[CMD] = function () { if (F.armar(SUB)) status(dica()); return true; };
+return true;
+}
+var BimVagaUI = { SUB: SUB, registrar: registrar, clique: clique, dica: dica, mudar: mudar, _estado: function () { return { barra: barra, proximo: proximo() }; } };
+global.BimVagaUI = BimVagaUI;
+if (typeof module !== "undefined" && module.exports) module.exports = BimVagaUI;
+})(typeof window !== "undefined" ? window : globalThis);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimmarcacorte.js ==== */
 try {
@@ -291917,7 +294798,7 @@ this._conferirObra();
 if (!semPilha && reg && reg.id) {
 var antes = this.registros().filter(function (x) { return String(x.id) === String(reg.id); })[0];
 var passo = antes ? this._passo(antes, reg) : null;
-if (passo) { this._pilha.push(passo); if (this._pilha.length > 60) this._pilha.shift(); this._refazerP = []; }
+if (passo) { this._nDesenhos = (this._nDesenhos || 0) + 1; this._pilha.push(passo); if (this._pilha.length > 60) this._pilha.shift(); this._refazerP = []; }
 }
 var r = global.Store.salvar(this.empresa(), "bim_pranchas", reg);
 if (!r) toast("Não consegui salvar a folha (armazenamento cheio?).", "erro");
@@ -292697,7 +295578,7 @@ if ((ev.key === "Delete" || ev.key === "Backspace") && self._sel && self._sel.id
 });
 c.tabIndex = 0;
 },
-_pintarBarra: function (id) { var t = this._telas[id], b = t && t.el && t.el.querySelector(".pv-barra"); if (!b) return; var d = document.createElement("div"); d.innerHTML = this._barra(id); b.parentNode.replaceChild(d.firstChild, b); this._ajustar(id); },
+_pintarBarra: function (id) { var t = this._telas[id], b = t && t.el && t.el.querySelector(".pv-barra"); if (!b) return; var d = document.createElement("div"); d.innerHTML = this._barra(id); b.parentNode.replaceChild(d.firstChild, b); this._ajustar(id); if (global.FerramaoGeral) global.FerramaoGeral.revisar(); },
 _FD: function () { return global.FolhaDesenho || null; },
 _imgFolha: {}, _imgCarregando: {},
 ferramentaDesenho: function (id, forma) {
@@ -292922,6 +295803,25 @@ f.blocos[ix] = PR().bloco(nb);
 this.gravarFolha(a, f); this.pintar(id); this._pintarProps();
 status("Escala da cópia " + (b.numeroDetalhe || "") + ": 1:" + f.blocos[ix].escala + (escala === "vista" ? " (a da vista)" : "") + ".");
 if (!silencioso && this._foraDaArea(a, f, ix)) toast("Nesta escala parte da vista sai da área de desenho: arraste ou recorte (alça do canto).", "aviso");
+return true;
+},
+vistasParaTroca: function () { return this.vistas2d().concat(this.vistasDetalhe(), this.vistasExtras().filter(function (v) { return !/^d3:/.test(v.id); })); },
+trocarVista: function (id, ix, vistaId) {
+var a = this.achar(id), b = a && a.folha.blocos[ix]; vistaId = String(vistaId || "");
+if (!b || b.tipo !== "viewport" || !vistaId || vistaId === b.vistaId) return false;
+var b2 = B2(); if (!b2 || !b2.ehVista2d(vistaId)) return false;
+var dz = this.desenho(vistaId, true); if (!dz) { toast("Não consegui desenhar essa vista: abra o modelo da obra primeiro.", "erro"); return false; }
+var esc = dz.escala, ar = a.geo.area;
+if (/^d2e-/.test(vistaId)) {
+var cand = [10, 20, 25, 50, 75, 100, 125, 200, 250, 500, 1000];
+for (var ci = 0; ci < cand.length; ci++) if (cand[ci] >= dz.escala && dz.vb.w * 1000 / cand[ci] <= ar.w - 4 && dz.vb.h * 1000 / cand[ci] + 12 <= ar.h - 4) { esc = cand[ci]; break; }
+if (esc !== dz.escala) dz = this.desenho(vistaId, false, esc) || dz;
+}
+var r = PR().trocarVistaViewport(a.folha, ix, { vistaId: vistaId, nome: dz.nome, escala: esc, propria: esc !== this.desenho(vistaId).escala, caixa: { w: dz.vb.w, h: dz.vb.h }, area: ar });
+if (!r) return false;
+this.gravarFolha(a, r.folha); this._sel = { id: id, ix: ix }; this.pintar(id); this._pintarProps();
+status("Detalhe " + (r.bloco.numeroDetalhe || "") + " agora é " + dz.nome + " · 1:" + esc + ", no mesmo lugar. Ctrl+Z volta a vista de antes.");
+var a2 = this.achar(id); if (a2 && this._foraDaArea(a2, a2.folha, ix)) toast("Nesta escala parte da vista sai da área de desenho: arraste, recorte (alça do canto) ou mude a escala.", "aviso");
 return true;
 },
 girarVista: function (id, ix, delta) {
@@ -293379,10 +296279,13 @@ if (b.tipo !== "viewport") return { daVista: true, semEditarTipo: true, titulo: 
 var dzV = this.desenho(b.vistaId), escV = dzV ? dzV.escala : b.escala, opEsc = PR().ESCALAS_VISTA.filter(function (e) { return e >= 10 && e <= 500; }).map(function (e) { return { id: String(e), rotulo: "1:" + e }; });
 if (b.escalaPropria && !opEsc.some(function (o) { return o.id === String(b.escala); })) opEsc.push({ id: String(b.escala), rotulo: "1:" + b.escala });
 opEsc.push({ id: "vista", rotulo: "A da vista (1:" + escV + ")" });
+var opVs = this.vistasParaTroca().map(function (v) { return { id: v.id, rotulo: v.nome + (v.escala ? " · 1:" + v.escala : " · " + v.tipo) }; });
+if (!opVs.some(function (o) { return o.id === b.vistaId; })) opVs.unshift({ id: b.vistaId, rotulo: b.tituloVista || b.vistaId });
 return {
 daVista: true, semEditarTipo: true, titulo: "Viewport: " + b.tituloVista, icone: "planta",
 secoes: [
 { nome: "Gráficos", params: [
+{ id: "trocarVista", rotulo: "Vista (trocar)", tipo: "lista", valor: b.vistaId, opcoes: opVs },
 { id: "escala", rotulo: "Escala desta cópia", tipo: "lista", valor: b.escalaPropria ? String(b.escala) : "vista", opcoes: opEsc },
 { id: "escalaLivre", rotulo: "Escala digitada (1:)", tipo: "texto", valor: String(b.escala) },
 { id: "numeroDetalhe", rotulo: "Número de detalhe", tipo: "texto", valor: b.numeroDetalhe },
@@ -293406,6 +296309,7 @@ b.recorte ? { id: "recorte", rotulo: "Região de recorte", tipo: "botao", rotulo
 onMudar: function (pid, valor) {
 var a2 = self.achar(id); if (!a2 || !a2.folha.blocos[ix]) return null;
 var f = clone(a2.folha), bb = f.blocos[ix];
+if (pid === "trocarVista") { self.trocarVista(id, ix, valor); return self.propsViewport(id, ix); }
 if (pid === "escala") { self.trocarEscala(id, ix, valor === "vista" ? "vista" : +valor); return self.propsViewport(id, ix); }
 if (pid === "escalaLivre") {
 var eL = global.FolhaExtras ? global.FolhaExtras.lerEscala(valor) : Math.round(+valor) || null;
@@ -368521,7 +371425,9 @@ var st = this.estado(), ids = this.selecao(), BF = global.BimFases;
 if (!st || !BF) return false;
 var r = BF.opDemolir(st, ids, this.fase(st), this.deps());
 if (!r.ok) { status(r.motivo); toast(r.motivo, "aviso"); return false; }
+var Mao = global.FerramaoGeral, onde = Mao ? Mao.centro(ids) : null;
 if (!this.enviar(r.op)) { toast("O editor recusou a demolição.", "erro"); return false; }
+if (onde) Mao.golpe(onde);
 status("Demolido na fase \"" + r.fase + "\": " + r.ids.join(", ") + " — sai do orçamento de construção e entra como demolição (Ctrl+Z desfaz)." + (r.pulos.length ? " Ficou de fora: " + r.pulos.map(function (p) { return p.id + " (" + p.motivo + ")"; }).join(", ") + "." : ""));
 return r;
 },
@@ -375719,7 +378625,7 @@ return m;
 }
 function contorno(m, padrao) { return modo(m) === "preto" ? 0xe6e6e6 : padrao; }
 function efetivo(m, realista) { m = modo(m); return realista && m === "padrao" ? "nuvens" : m; }
-function gradeEfetiva(g, m) { return ceu(m) ? false : (g === null || g === undefined ? true : !!g); }
+function gradeEfetiva(g, m) { return ceu(m) ? false : (g === null || g === undefined ? false : !!g); }
 function ler(st) {
 var r = { fundo: "padrao", grade: null };
 try {
@@ -376227,7 +379133,7 @@ function SH() { return global.BimShell || null; }
 function R() { return global.BimRibbon || null; }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); }
 function status(t) { try { if (SH() && SH().status) SH().status(t); } catch (e) {} }
-function ico(n, t) { try { return global.Icones ? global.Icones.get(n, t || 14) : ""; } catch (e) { return ""; } }
+function ico(n, t) { try { return (global.IconesBim || global.Icones) ? (global.IconesBim || global.Icones).get(n, 16) : ""; } catch (e) { return ""; } }
 var PARA_FITA = { coordenacao: "completo", arquitetura: "civil", hidrossanitario: "hidraulica", eletrica: "eletrica", estrutura: "estrutura" };
 var UI = {
 _painel: null,
@@ -376785,7 +379691,7 @@ h += '<div class="cc-pe">' + (nOc ? '<button type="button" class="cc-todas" data
 }
 if (leg._ccHtml !== h) { leg._ccHtml = h; leg.innerHTML = h; }
 },
-_ico: function (n) { try { return global.Icones ? global.Icones.get(n, 13) : ""; } catch (e) { return ""; } },
+_ico: function (n) { try { return (global.IconesBim || global.Icones) ? (global.IconesBim || global.Icones).get(n, 16) : ""; } catch (e) { return ""; } },
 _vistaDe: function (leg) { return leg ? leg.getAttribute("data-cc-vista") : null; },
 _clique: function (ev, leg) {
 var c = motor(), k = this._vistaDe(leg), alvo = ev.target, nm = alvo.closest ? alvo.closest("[data-cc-nm]") : null, ac = alvo.closest ? alvo.closest("[data-cc-acao]") : null;
@@ -379868,7 +382774,7 @@ return { id: cod + "." + t[0], nome: t[1], desc: t[2], cmd: t[3] || "", ir: t[4]
 }
 var HC = function (s) { return '[data-hid="' + s + '"]'; };
 var DISCIPLINAS = [
-d("arquitetura", "Arquitetura", "Modelo, acabamentos e apresentação", "#E8835A", "civil", [
+d("arquitetura", "Arquitetura", "Modelo, acabamentos e apresentação", "#8FD14F", "civil", [
 m("projeto", "Projeto de arquitetura", "Modela a edificação, das paredes à cobertura, e confere esquadrias e acessibilidade.", [
 ["Modelagem",
 ["parede", "Paredes", "Paredes com camadas e espessura real", "parede"],
@@ -379929,7 +382835,7 @@ m("steel-frame", "Steel frame", "Calcula paredes de perfis leves, com 3D, desenh
 ["parede-sf", "Parede de steel frame", "Montantes e fita em X (NBR 14762), com quantidades", "sf-parede"]]]),
 m("parede-concreto", "Paredes de concreto", "Paredes moldadas no local (NBR 16055).")
 ]),
-d("concreto", "Concreto armado", "Lançamento, cálculo, simulação e entrega", "#9AA7B5", "estrutura", [
+d("concreto", "Concreto armado", "Lançamento, cálculo, simulação e entrega", "#9FB0C4", "estrutura", [
 m("estrutura", "Estrutura de concreto armado", "Lança, calcula, simula e detalha pilares, vigas e lajes.", [
 ["Lançamento",
 ["pre-lancar", "Pré-lançar estrutura", "Pilares, vigas e lajes pela arquitetura", "conc-pre-auto"],
@@ -379994,7 +382900,7 @@ m("escavacoes", "Escavações e subsolos", "Cortinas, paredes diafragma, solo gr
 ["grampeado", "Solo grampeado", "Ruptura global com grampos, fases de escavação, 3D e memorial", "cont-grampeado"],
 ["rebaixamento", "Rebaixamento de lençol", "Ponteiras ou poços: vazão, quantidade, curva, 3D e memorial", "cont-rebaixo"]]])
 ]),
-d("metalica", "Estrutura metálica", "Cálculo, ligações, fabricação e içamento", "#ED7A68", "metalica", [
+d("metalica", "Estrutura metálica", "Cálculo, ligações, fabricação e içamento", "#E08A5B", "metalica", [
 m("estrutura", "Estrutura metálica", "Lança e calcula galpões, mezaninos e estruturas de aço (NBR 8800 e 14762).", [
 ["Modelagem",
 ["pilar", "Pilar de aço", "Perfis em pé", "met-pilar"],
@@ -380047,7 +382953,7 @@ m("mista", "Estrutura mista", "Dimensiona vigas mistas de aço e concreto, com 3
 m("incendio", "Aço em incêndio", "Temperatura, resistência ao fogo e revestimento de peças de aço, com 3D e memorial.", [["Dimensionar",
 ["aco-incendio", "Aço em incêndio", "Viga, pilar ou tirante no TRRF (NBR 14323)", "met-incendio"]]])
 ]),
-d("madeira", "Madeira e marcenaria", "Estrutura, telhados e móveis", "#D4A373", "marcenaria", [
+d("madeira", "Madeira e marcenaria", "Estrutura, telhados e móveis", "#C79A6B", "marcenaria", [
 m("estrutura", "Estrutura de madeira", "Calcula e modela telhados, tesouras, deck e pergolado (NBR 7190).", [
 ["Estrutura",
 ["engenharada", "Madeira engenharada", "MLC: casas, telhados e deck", "mad-eng-abrir"],
@@ -380063,7 +382969,7 @@ m("marcenaria", "Marcenaria", "Móveis paramétricos com plano de corte, etiquet
 ["etiquetas", "Etiquetas", "Uma por peça", "marc-etiquetas"],
 ["cnc", "DXF para CNC", "Arquivo para a máquina", "marc-dxf"]]])
 ]),
-d("hidro", "Hidrossanitário", "Água, esgoto, gás, piscina e tratamento", "#5AA2F0", "hidraulica", [
+d("hidro", "Hidrossanitário", "Água, esgoto, gás, piscina e tratamento", "#3FA9F5", "hidraulica", [
 m("predial", "Instalações hidrossanitárias", "Água fria e quente, esgoto e chuva: traça, dimensiona e confere.", [
 ["Modelagem",
 ["tubo", "Tubos", "Desenhe a rede", "tubo"],
@@ -380106,7 +383012,7 @@ m("alarme", "Detecção e alarme", "Detectores, acionadores e central.", [
 ["Alarme",
 ["lancar", "Alarme de incêndio", "Lança acionadores, avisadores e central (IT 14 de Minas Gerais)", "inc-alarme"]]])
 ]),
-d("eletrica", "Elétrica", "Baixa tensão, subestação e aterramento", "#F2B632", "eletrica", [
+d("eletrica", "Elétrica", "Baixa tensão, subestação e aterramento", "#FFC93C", "eletrica", [
 m("predial", "Elétrica predial (baixa tensão)", "Pontos, circuitos, quadro, fiação em 3D e documentos.", [
 ["Modelagem",
 ["eletrodutos", "Eletrodutos", "Desenhe a rede", "eletroduto"],
@@ -380157,7 +383063,7 @@ m("dutos", "Dutos e ventilação", "Renovação de ar, exaustão, coifas, rede d
 ["piso-radiante", "Piso radiante", "Circuitos de água, vazão e perda de carga", "vent-piso"]]]),
 m("conforto", "Energia e conforto", "Consumo do edifício, acústica e iluminação.")
 ]),
-d("infra", "Terraplenagem e infraestrutura", "Terreno, vias, redes e pontes", "#6FBF5F", "infra", [
+d("infra", "Terraplenagem e infraestrutura", "Terreno, vias, redes e pontes", "#B79CFF", "infra", [
 m("terreno", "Terreno e terraplenagem", "Topografia, superfícies, volumes de corte e aterro e terreno pelo mapa.", [
 ["Terreno",
 ["topografia", "Topografia", "Terreno sólido", "p11-topo"],

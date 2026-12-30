@@ -11,7 +11,7 @@
  * lugar nenhum. Passo manual em release é passo que uma hora não acontece:
  * agora o packer REPROVA o pacote se os dois números divergirem
  * (tools/check-versao.js, chamado no empacotar-cliente.ps1). */
-var CACHE = 'orcapro-app-v1.2.669';
+var CACHE = 'orcapro-app-v1.2.670';
 
 /* ⚠ SEM skipWaiting NO INSTALL, E PRÉ-CACHE CONFERIDO (21/11/2026).
  * Roteiro do defeito (1.2.308 → 1.2.410, notebook do Rogério): o worker novo
@@ -73,8 +73,12 @@ self.addEventListener('install', function (e) {
       './img/login-3d-orcapro.jpg', './img/login-3d-cplpro.jpg',
       /* as marcas do menu lateral (js/gestao.js MARCA_MENU): pedidas por script */
       './img/nativbim.svg', './img/cplpro.svg',
-      /* os ícones da fita do NativBIM (css/bim-estudio.css .ix27): sem eles a fita abre sem ícone no canteiro sem sinal */
-      './img/icones/nativbim-27-claro.webp', './img/icones/nativbim-27-escuro.webp',
+      /* os ícones da fita do NativBIM (as cores; o desenho é vetor): sem elas a fita abre sem ícone no canteiro sem sinal */
+      './css/bim-icones.css',
+      /* a ferramenta na mão (js/ferramaoui.js): pedidas por script, na primeira medida */
+      './img/ferramao/trena-corpo.webp', './img/ferramao/trena-gancho.webp', './img/ferramao/laser-corpo.webp', './img/ferramao/trena-foto.webp', './img/ferramao/laser-foto.webp',
+      './img/ferramao/nivel.webp', './img/ferramao/esquadro.webp', './img/ferramao/colher.webp', './img/ferramao/desempenadeira.webp', './img/ferramao/grifo.webp', './img/ferramao/alicate.webp',
+      './img/ferramao/serrote.webp', './img/ferramao/rolo.webp', './img/ferramao/marreta.webp', './img/ferramao/lapis.webp', './img/ferramao/tocha.webp', './img/ferramao/carimbo.webp',
       /* ⚠ OS import DO VISUALIZADOR (js/bim.js). Até 10/10/2026 eles vinham
          em toda abertura (o módulo estava no index.html) e o fetch abaixo os
          guardava; com o BIM sob demanda (js/carregar.js), quem nunca abriu o

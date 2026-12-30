@@ -10,7 +10,7 @@
  *   - "nuvens" e "tarde" (24/12/2026) = foto de céu atrás do modelo, como nas imagens de divulgação que o RT da RA aprovou.
  *     É desenhado só na TELA e nas fotos da vista: prancha, plano de içamento e miniatura seguem no branco (o js/bim.js
  *     acende o céu no quadro da vista e apaga em seguida, então nenhuma foto técnica nasce com nuvem).
- *   - grade: null = a pessoa nunca mexeu (vale o padrão: ligada na tela, fora
+ *   - grade: null = a pessoa nunca mexeu (vale o padrão: desligada na tela e fora
  *     da foto HD); true/false = escolha dela, que vale também na foto.
  *   - preferência por pessoa e aparelho (localStorage, chave orcapro:tela:...).
  * ===================================================================== */
@@ -90,7 +90,7 @@
   /* no céu a grade começa apagada: ela vai até 100 m e passaria por cima das nuvens; a pessoa ainda pode ligar (G) */
   /* no Realista, o fundo "Padrão" vira céu: fundo branco sem horizonte era o que mais denunciava maquete. A preferência gravada não muda */
   function efetivo(m, realista) { m = modo(m); return realista && m === "padrao" ? "nuvens" : m; }
-  function gradeEfetiva(g, m) { return ceu(m) ? false : (g === null || g === undefined ? true : !!g); }
+  function gradeEfetiva(g, m) { return ceu(m) ? false : (g === null || g === undefined ? false : !!g); }
 
   function ler(st) {
     var r = { fundo: "padrao", grade: null };

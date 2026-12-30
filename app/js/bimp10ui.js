@@ -132,7 +132,9 @@
       if (!st || !BF) return false;
       var r = BF.opDemolir(st, ids, this.fase(st), this.deps());
       if (!r.ok) { status(r.motivo); toast(r.motivo, "aviso"); return false; }
+      var Mao = global.FerramaoGeral, onde = Mao ? Mao.centro(ids) : null;   /* antes: demolida, a peça pode sair da tela conforme o filtro de fase */
       if (!this.enviar(r.op)) { toast("O editor recusou a demolição.", "erro"); return false; }
+      if (onde) Mao.golpe(onde);   /* FERRAMENTA NA MÃO: a marreta bate uma vez onde estava a peça */
       status("Demolido na fase \"" + r.fase + "\": " + r.ids.join(", ") + " — sai do orçamento de construção e entra como demolição (Ctrl+Z desfaz)." + (r.pulos.length ? " Ficou de fora: " + r.pulos.map(function (p) { return p.id + " (" + p.motivo + ")"; }).join(", ") + "." : ""));
       return r;
     },

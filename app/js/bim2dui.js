@@ -1429,6 +1429,9 @@
            (Com um traço em andamento o Alt é do traço — o próprio conta-gotas recusa.) */
         var CGd = global.BimContaGotas;
         if (CGd && CGd.down2d && ev.altKey && ev.button === 0 && CGd.down2d(id, ev, self._ptSvg(id, ev))) { ev.preventDefault(); ev.stopPropagation(); return; }
+        /* RECORTE DA VISTA (js/bimrecortearr.js): sem ferramenta armada, pegar a borda da região arrasta o recorte */
+        var RAr = global.BimRecorteArr;
+        if (RAr && RAr.down(id, ev, self._ptSvg(id, ev))) { ev.preventDefault(); ev.stopPropagation(); try { v.setPointerCapture(ev.pointerId); } catch (eRa) {} return; }
         /* P7 (js/bimanot2dui.js): ferramenta de anotação armada, ou clique numa anotação (seleciona) */
         var A7 = global.BimAnot2DUI;
         if (A7 && A7.clique2d && ev.button === 0 && A7.clique2d(id, ev, self._ptSvg(id, ev))) return;
@@ -1495,6 +1498,7 @@
       v.addEventListener("pointermove", function (ev) {
         try { self._eleConfereModelar(id); } catch (eCm2) {}
         if (global.DetalheIsoUI && global.DetalheIsoUI.move && global.DetalheIsoUI._arr && global.DetalheIsoUI.move(id, ev, self._ptSvg(id, ev))) return;
+        if (!arr && !rot && global.BimRecorteArr && global.BimRecorteArr.move(id, ev, self._ptSvg(id, ev), v)) return;
         if (rot) {   /* arrastando um rótulo: o grupo acompanha o mouse; o desenho refeito vem ao soltar */
           if (!rot.moveu && Math.abs(ev.clientX - rot.x) + Math.abs(ev.clientY - rot.y) < 4) return;
           var pm = self._ptSvg(id, ev); if (!pm) return;
@@ -1516,6 +1520,7 @@
         self._aplicarVb(id, { x: arr.vb.x - dx, y: arr.vb.y - dy, w: arr.vb.w, h: arr.vb.h });
       });
       function solta(ev) {
+        if (ev && global.BimRecorteArr && global.BimRecorteArr.up(id, ev, ev.type === "pointercancel")) return;
         if (ev && global.DetalheIsoUI && global.DetalheIsoUI.up && global.DetalheIsoUI.up(id, ev, self._ptSvg(id, ev), ev.type === "pointercancel")) return;
         var M6s = self._p6(); if (M6s && M6s.solta2d && ev && ev.type === "pointerup" && M6s.solta2d(id, ev, self._ptSvg(id, ev))) return;   /* DETALHE: arrastar e soltar */
         if (rot) {

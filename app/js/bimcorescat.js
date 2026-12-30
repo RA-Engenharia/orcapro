@@ -70,7 +70,7 @@
   /* ------------------------------------------------------------------
    * AS CATEGORIAS E A PALETA PADRÃO RA — o ÚNICO lugar onde as cores moram.
    * Cada cor tem contraste ≥ 3:1 (gráfico, WCAG 1.4.11) com o papel branco do
-   * desenho 2D E com o papel escuro dele (#222933) — conferido no teste — e as
+   * desenho 2D E com o papel escuro dele (#0b1526) — conferido no teste — e as
    * 17 ficam separadas entre si (distância Lab ≥ 25, buscada por maximin: com
    * a faixa de luminosidade que serve nos dois fundos sobra pouco espaço, e foi
    * por isso que "Lajes" é verde-azulado, "Paredes" é oliva e "Escadas" é magenta).

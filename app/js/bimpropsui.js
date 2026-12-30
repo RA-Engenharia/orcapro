@@ -98,6 +98,7 @@
   /* o número no campo, sem a unidade (ela fica ao lado) */
   function numCampo(v, def) {
     if (!fin(Number(v))) return "";
+    var tu = global.BimUnidades ? global.BimUnidades.campo(v, def) : null; if (tu != null) return tu;
     var BP = BPm(), t = BP ? BP.formatar(Number(v), def) : String(v), un = def && def.un;
     if (un && t.slice(-(un.length + 1)) === " " + un) t = t.slice(0, -(un.length + 1));
     else if (un && t.slice(-un.length) === un) t = t.slice(0, -un.length);
@@ -131,6 +132,7 @@
     contexto: function (estado, deps, extra) {
       var BP = BPm(); extra = extra || {};
       deps = deps || {};
+      if (global.BimUnidades) global.BimUnidades.usar(estado);   /* unidades do projeto (js/bimunidades.js): só mostram e leem */
       return {
         estado: estado, deps: deps, niveis: arr(deps.niveis),
         res: BP ? BP.resolver(estado, deps) : { pecas: [], porId: {}, avisos: [] },
@@ -262,6 +264,7 @@
           linhas.push({ id: def.id, nome: def.nome, grupo: def.grupo, def: def, dado: def.dado, un: def.un || "", orc: semOrcLinha ? null : (def.orc || null),
                         valor: varios ? null : it.valor, bruto: varios ? null : brutos[0], texto: varios ? VARIOS : it.texto, varios: varios, editor: ed });
         });
+        if (global.BimUnidades) global.BimUnidades.linhas([{ linhas: linhas }]);
         if (linhas.length) out.secoes.push({ grupo: sec.grupo, linhas: linhas });
       });
       /* o tipo: só com uma categoria */
@@ -295,7 +298,7 @@
     /* ------------------------------------------------ a leitura do valor */
     lerValor: function (ed, def, bruto) {
       if (ed.tipo === "numero") {
-        var r = lerNumero(bruto, def.un || "");
+        var r = (global.BimUnidades && global.BimUnidades.ler(bruto, def)) || lerNumero(bruto, def.un || "");   /* o digitado volta a metro aqui */
         if (!r.ok) return r;
         if (def.dado === "inteiro") { if (Math.abs(r.valor - Math.round(r.valor)) > 1e-9) return { ok: false, erro: "Use um número inteiro." }; r.valor = Math.round(r.valor); }
         var fx = ed.faixa;
@@ -708,6 +711,7 @@
           else if (ed.leitura && pf && pf.formula) ed.motivo = "Calculado pela fórmula: " + pf.formula;
           linhas.push({ id: it.def.id, nome: it.def.nome, def: d, dado: d.dado, un: d.un || "", valor: it.valor, bruto: it.valor, texto: it.texto, editor: ed });
         });
+        if (global.BimUnidades) global.BimUnidades.linhas([{ linhas: linhas }]);
         return { grupo: s.grupo, linhas: linhas };
       }).filter(function (s) { return s.linhas.length; });
       return { cat: cat, tipoId: String(t.id), nome: t.nome, projeto: !!t.projeto, n: t.instancias.length, instancias: t.instancias.slice(), secoes: secoes, rep: rep.id,
@@ -996,12 +1000,13 @@
         var av = ctx.res.avisos.filter(function (a) { return md.pecas.some(function (p) { return a.indexOf(p.id) >= 0; }); });
         if (av.length) raiz.appendChild(el(doc, "div", "rv-p-aviso", av.join(" ")));
       }
+      if (global.BimShell && global.BimShell.ordenarProps) global.BimShell.ordenarProps(corpo);
       corpo.scrollTop = rolagem;
       if (focoId) { var f = raiz.querySelector('[data-bp1-foco="' + focoId + '"]'); if (f) try { f.focus({ preventScroll: true }); } catch (eF) {} }
     },
     _topo: function (doc, ctx, md) {
       var self = this, topo = el(doc, "div", "rv-tipo bp1-topo"), mini = el(doc, "div", "rv-tipo-mini");
-      try { mini.innerHTML = global.Icones ? global.Icones.get(md.tipo && md.tipo.cat === "parede" ? "parede" : (md.tipo && md.tipo.cat === "pilar" ? "pilar" : "quadrado"), 26) : ""; } catch (e) {}
+      try { mini.innerHTML = (global.IconesBim || global.Icones) ? (global.IconesBim || global.Icones).get(md.tipo && md.tipo.cat === "parede" ? "parede" : (md.tipo && md.tipo.cat === "pilar" ? "pilar" : "quadrado"), 32) : ""; } catch (e) {}
       var foto = this._foto(doc, ctx, md, function (cx) { if (cx.parentNode === topo) { topo.replaceChild(mini, cx); topo.className = topo.className.replace(" bp1-topo-foto", ""); } });
       if (foto) topo.className += " bp1-topo-foto";
       /* parede: no lugar do ícone genérico, a miniatura do tipo que está na peça (o clique nela também abre a troca) */
@@ -1115,7 +1120,7 @@
       var self = this, ed = l.editor, tr = el(doc, "tr", "bp1-p" + (ed.leitura ? " rv-p-off" : ""));
       tr.setAttribute("data-bp1-param", l.id);
       var nome = el(doc, "td", "rv-p-nome"); nome.appendChild(doc.createTextNode(l.nome)); nome.title = l.nome;
-      if (l.orc && l.orc.quantidade) { var cif = el(doc, "span", "bp1-orc", "$"); cif.title = "Entra no orçamento como " + (l.un || "quantidade"); nome.appendChild(cif); }
+      if (l.orc && l.orc.quantidade) { var cif = el(doc, "span", "bp1-orc", "$"); cif.title = "Entra no orçamento como " + (l.unOrc || l.un || "quantidade"); nome.appendChild(cif); }
       tr.appendChild(nome);
       var td = el(doc, "td", "rv-p-val"), idCampo = "bp1-c-" + l.id.replace(/[^A-Za-z0-9_-]/g, "_");
       nome.id = idCampo + "-r";

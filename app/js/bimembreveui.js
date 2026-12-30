@@ -86,13 +86,60 @@
     return h + "</svg>";
   }
 
+  /* ------------------------------------------- BLOCOS E FERRAGEM NO 3D (30/12/2026)
+   * o menu "Blocos e ferragem": o que a parede de alvenaria mostra no 3D. A escolha é da pessoa, neste computador. */
+  var PREF_FERRO = "orcapro:bim:alv:ferro", _ferro = null, _atualizarFerro = null, _naTela = null;
+  var VER = { ferro: { selecao: "alv-ferro-sel", sempre: "alv-ferro-sempre", nunca: "alv-ferro-nunca" },
+              blocos: { estilo: "alv-blocos-estilo", sempre: "alv-blocos-sempre", nunca: "alv-blocos-nunca" } };
+  function prefFerro() {
+    if (_ferro == null) { try { _ferro = global.localStorage.getItem(PREF_FERRO); } catch (e) {} if (_ferro !== "sempre" && _ferro !== "nunca") _ferro = "selecao"; }
+    return _ferro;
+  }
+  function marcarVer() {
+    var R = global.BimRibbon, A = global.AlvAssentamento3D; if (!R || !R.setAtivo) return;
+    var q = { ferro: prefFerro(), blocos: A && A.blocos ? A.blocos() : "estilo" };
+    Object.keys(VER).forEach(function (g) { Object.keys(VER[g]).forEach(function (k) { try { R.setAtivo(VER[g][k], q[g] === k); } catch (e) {} }); });
+  }
+  function verFerragem(v) {
+    if (v === "selecao" || v === "sempre" || v === "nunca") { _ferro = v; try { global.localStorage.setItem(PREF_FERRO, v); } catch (e) {} if (_atualizarFerro) _atualizarFerro(); marcarVer(); }
+    return prefFerro();
+  }
+  function registrarVer(reg) {
+    var DIZ = { selecao: "A ferragem aparece só na parede selecionada.", sempre: "A ferragem aparece em todas as paredes.", nunca: "Ferragem das paredes oculta no 3D.",
+                estilo: "Os blocos acompanham o estilo: aparecem com cor e somem no branco.", sempreB: "Os blocos aparecem em todos os estilos, de perto.", nuncaB: "Parede lisa: os blocos não aparecem no 3D." };
+    var RB = global.BimRibbon;
+    if (RB && RB.acrescentar) RB.acrescentar("vista", "Vista", "Exibir", [
+      { id: "alv-ver", rotulo: "Blocos e\nferragem", icone: "camadas", tipo: "menu", requer: "modelo",
+        dica: "O que a parede de bloco mostra no 3D: a ferragem (só na parede selecionada, em todas ou em nenhuma) e os blocos (conforme o estilo de vista, sempre ou parede lisa).",
+        itens: [
+          { id: "alv-ferro-sel", rotulo: "Ferragem: só na parede selecionada", icone: "armadura", tipo: "alterna", persistente: true },
+          { id: "alv-ferro-sempre", rotulo: "Ferragem: em todas as paredes", icone: "armadura", tipo: "alterna", persistente: true },
+          { id: "alv-ferro-nunca", rotulo: "Ferragem: ocultar", icone: "armadura", tipo: "alterna", persistente: true },
+          { id: "alv-blocos-estilo", rotulo: "Blocos: conforme o estilo de vista", icone: "bloco", tipo: "alterna", persistente: true },
+          { id: "alv-blocos-sempre", rotulo: "Blocos: mostrar em todos os estilos", icone: "bloco", tipo: "alterna", persistente: true },
+          { id: "alv-blocos-nunca", rotulo: "Blocos: ocultar (parede lisa)", icone: "bloco", tipo: "alterna", persistente: true }
+        ] }
+    ]);
+    reg["alv-ver"] = function () { return true; };
+    Object.keys(VER.ferro).forEach(function (k) { reg[VER.ferro[k]] = function () { verFerragem(k); toast(DIZ[k], "ok"); return true; }; });
+    Object.keys(VER.blocos).forEach(function (k) { reg[VER.blocos[k]] = function () {
+      var A = global.AlvAssentamento3D; if (!A || !A.blocos) return false;
+      A.blocos(k); marcarVer(); toast(DIZ[k === "estilo" ? k : k + "B"], "ok"); return true;
+    }; });
+    marcarVer();
+  }
+
   var BimEmBreveUI = {
+    verFerragem: verFerragem,
+    /* as paredes com a ferragem à vista agora, lidas da cena (teste e painel de saúde) */
+    ferragemNaTela: function () { return _naTela ? _naTela() : null; },
     svgPlanta: svgPlanta, svgElevacao: svgElevacao,
 
     /* ------------------------------------------- os comandos da fita */
     registrar: function (reg, G) {
       var self = this;
       this._G = G || null;
+      registrarVer(reg);
       reg.combinar = function () {
         var b = B(); if (!b || !b.editarArmar) return false;
         if (!previa()) { toast("Igualar tipo está na prévia do modelador (?previa=modelador).", "aviso"); return true; }
@@ -311,30 +358,59 @@
         try { if (p && p.horizontal) edit.base = p.o[1]; else if (!p && api.baseNivel) edit.base = api.baseNivel(); } catch (e) {}
         desenharGrade(); pintarStatusPlano();
       });
-      function desenharBarras(st) {
-        barras.children.slice().forEach(function (o) { barras.remove(o); if (o.geometry) o.geometry.dispose(); });
-        ferro = {};
+      /* ⚠ 30/12/2026: as barras de TODAS as paredes ficavam acesas por cima do modelo, sem como apagar. Agora a conta sai por parede e
+         só vai à cena a da parede SELECIONADA (o padrão); o comando Armadura ligado à mão e a escolha "sempre" mostram todas. */
+      var porParede = {}, chave = null, semVer = {};
+      function calcularBarras(st) {
+        porParede = {}; chave = null;
         var BG = Gr(); if (!BG || !previa()) return;
         if (!(st.caixas || []).some(function (c) { return c.graute && c.graute.ativo; })) return;
-        var R = BG.calcular(st, api.vaos ? api.vaos(st) : {}), pb = {}, pg = [];
+        var R = BG.calcular(st, api.vaos ? api.vaos(st) : {});
         (st.caixas || []).forEach(function (c) {
           var r = R.paredes[c.id]; if (!r) return;
           var y0 = (+c.cy || 0) - (+c.altura || 0) / 2, H = +c.altura || 0, t = (r.modulo || 0.2) * 0.35, co = Math.cos(+c.rotY || 0), si = Math.sin(+c.rotY || 0);
-          var phi = Number(r.cfg && r.cfg.bitola) || 10, lin = pb[phi] || (pb[phi] = []), fe = ferro[phi] || (ferro[phi] = { barras: 0, kg: 0 });
-          fe.barras += r.barras || 0; fe.kg += r.acoKgExato || 0;
+          var w = porParede[c.id] = { phi: Number(r.cfg && r.cfg.bitola) || 10, barras: r.barras || 0, kg: r.acoKgExato || 0, lin: [], canto: [], furos: [] };
           r.pontos.forEach(function (p) {
-            if (!p.compartilhado) lin.push(p.x, y0, p.z, p.x, y0 + H + (BG.continua(st.caixas, p.x, p.z, y0 + H) ? r.transpasseM || 0 : -0.02), p.z);
+            /* a barra do canto é contada numa parede só (compartilhado na outra); com uma parede selecionada ela aparece nas duas */
+            (p.compartilhado ? w.canto : w.lin).push(p.x, y0, p.z, p.x, y0 + H + (BG.continua(st.caixas, p.x, p.z, y0 + H) ? r.transpasseM || 0 : -0.02), p.z);
             /* o graute: o contorno do furo no pé e no topo */
             [y0 + 0.02, y0 + H - 0.02].forEach(function (y) {
               var q = [[-t, -t], [t, -t], [t, t], [-t, t]].map(function (k) { return [p.x + k[0] * co + k[1] * si, p.z - k[0] * si + k[1] * co]; });
-              for (var i = 0; i < 4; i++) { var a = q[i], b = q[(i + 1) % 4]; pg.push(a[0], y, a[1], b[0], y, b[1]); }
+              for (var i = 0; i < 4; i++) { var a = q[i], b = q[(i + 1) % 4]; w.furos.push(a[0], y, a[1], b[0], y, b[1]); }
             });
           });
         });
-        function seg(arr, mat) { if (!arr.length) return; var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3)); var l = new THREE.LineSegments(g, mat); l.renderOrder = 996; l.raycast = function () {}; barras.add(l); return l; }
-        Object.keys(pb).forEach(function (phi) { var l = seg(pb[phi], materialBarra(phi)); if (l) l.userData.phi = Number(phi); });
-        seg(pg, matGraute);
       }
+      function quais() {
+        var ids = Object.keys(porParede), modo = prefFerro(), A3 = global.BimArmadura3D; if (!ids.length || modo === "nunca") return [];
+        if (modo === "sempre" || (A3 && A3.aMao && A3.aMao())) return ids;
+        var q = {}; arrSel().forEach(function (u) { u = String(u); if (u.slice(0, 5) === "edit:") q[u.slice(5)] = 1; });
+        return ids.filter(function (id) { return q[id]; });
+      }
+      function arrSel() { try { return (api.S && api.S._selAtual ? api.S._selAtual() : null) || []; } catch (e) { return []; } }
+      function pintarBarras() {
+        var ids = quais(), k = ids.join("|"); if (k === chave) return false;
+        var tinha = barras.children.length; chave = k;
+        barras.children.slice().forEach(function (o) { barras.remove(o); if (o.geometry) o.geometry.dispose(); });
+        ferro = {};
+        var pb = {}, pg = [];
+        function por(d, o) { for (var i = 0; i < o.length; i++) d.push(o[i]); }
+        ids.forEach(function (id) {
+          var w = porParede[id], fe = ferro[w.phi] || (ferro[w.phi] = { barras: 0, kg: 0 }), l = pb[w.phi] || (pb[w.phi] = []);
+          fe.barras += w.barras; fe.kg += w.kg; por(l, w.lin); por(l, w.canto); por(pg, w.furos);
+        });
+        function seg(arr, mat) { if (!arr.length) return; var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3)); var l = new THREE.LineSegments(g, mat); l.renderOrder = 996; l.raycast = function () {}; barras.add(l); return l; }
+        Object.keys(pb).forEach(function (phi) { var l = seg(pb[phi], materialBarra(phi)); if (l) { l.userData.phi = Number(phi); l.visible = !semVer[phi]; } });
+        seg(pg, matGraute);
+        if (api.S && (tinha || ids.length)) api.S._cenaMudouEm = global.performance ? global.performance.now() : 0;
+        return true;
+      }
+      function desenharBarras(st) { calcularBarras(st); pintarBarras(); }
+      _atualizarFerro = function () { return pintarBarras(); };
+      _naTela = function () { return { paredes: chave ? chave.split("|") : [], linhas: barras.children.filter(function (l) { return l.visible; }).length }; };
+      if (api.S && api.S._tickExtra) api.S._tickExtra.push(function () {
+        if (pintarBarras() && global.BimArmadura3D && global.BimArmadura3D.legenda) global.BimArmadura3D.legenda();   /* a legenda soma só o ferro que está à vista */
+      });
       return {
         clique: function (sub, e, hit, p) {
           var Pl = P(); if (!Pl) return false;
@@ -381,8 +457,9 @@
         grade: desenharGrade,
         /* o ferro vertical das paredes por bitola, para a legenda (js/bimarmadura3d.js), e mostrar/esconder uma bitola */
         ferro: function () { return ferro; },
-        verBitola: function (phi, ver) { barras.children.forEach(function (l) { if (l.userData.phi === Number(phi)) l.visible = !!ver; }); },
-        _estado: function () { return { grade: !!grade, barras: barras.children.length, linhaA: linhaA }; }
+        atualizar: function () { pintarBarras(); },
+        verBitola: function (phi, ver) { semVer[phi] = !ver; barras.children.forEach(function (l) { if (l.userData.phi === Number(phi)) l.visible = !!ver; }); },
+        _estado: function () { return { grade: !!grade, barras: barras.children.length, paredes: chave ? chave.split("|") : [], linhaA: linhaA }; }
       };
     }
   };

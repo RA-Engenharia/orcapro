@@ -137,9 +137,10 @@
       return out;
     },
 
-    /* preferência do aparelho: { recolhida } */
+    /* preferência do aparelho: { recolhida }. Sem escolha gravada a caixa nasce RECOLHIDA (29/12/2026, pedido 263: a fita já traz tudo e o desenho fica
+       com o lugar); quem a deixou aberta continua com ela aberta, e Vista › Janelas › Interface do usuário a traz de volta */
     lerEstado: function (storage) {
-      var o = { recolhida: false };
+      var o = { recolhida: true };
       try { var s = storage && storage.getItem(CHAVE); if (s) { var v = JSON.parse(s); if (v && typeof v === "object") o.recolhida = v.recolhida === true; } } catch (e) {}
       return o;
     },

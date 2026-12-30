@@ -921,6 +921,23 @@
     n.escala = e; n.escalaPropria = true; n.w = t.w; n.h = t.h; n.x = Math.round((cx - t.w / 2) * 10) / 10; n.y = Math.round((cy - t.h / 2) * 10) / 10;
     return n;
   }
+  /* TROCAR A VISTA de uma cópia que já está na folha: fica o lugar (o centro do quadro), o número do detalhe, o giro e o alfinete.
+     ⚠ o que era da vista VELHA sai: o recorte está nas coordenadas dela (mostraria um pedaço sem sentido da nova), a escala própria foi escolhida
+     para o tamanho dela, e o título e os filtros da folha gerada (semInst, convencao) também. o = { vistaId, nome, escala, propria, caixa (m), area (mm) } */
+  function trocarVistaViewport(folha, ix, o) {
+    var b = folha && arr(folha.blocos)[ix];
+    if (!b || b.tipo !== 'viewport' || !o || !o.vistaId) return null;
+    var e = Math.max(1, Math.round(num(o.escala, 50))), t = tamanhoViewportGirado(o.caixa || { w: 1, h: 1 }, e, null, b.rot);
+    var x = b.x + b.w / 2 - t.w / 2, y = b.y + b.h / 2 - t.h / 2, a = o.area;
+    /* a vista nova maior que a velha não pode cair em cima do carimbo: entra na área de desenho, título incluído */
+    if (a) { x = Math.max(a.x, Math.min(x, a.x + a.w - t.w)); y = Math.max(a.y, Math.min(y, a.y + a.h - t.h - TITULO_VISTA_H)); }
+    var n = JSON.parse(JSON.stringify(b));
+    delete n.recorte; delete n.escalaPropria; delete n.semInst; delete n.convencao;
+    n.vistaId = String(o.vistaId); n.tituloVista = String(o.nome || ''); n.escala = e; if (o.propria) n.escalaPropria = true;
+    n.w = t.w; n.h = t.h; n.x = Math.round(x * 10) / 10; n.y = Math.round(y * 10) / 10;
+    var nova = JSON.parse(JSON.stringify(folha)); nova.blocos[ix] = bloco(n);
+    return { ok: true, folha: nova, bloco: nova.blocos[ix] };
+  }
   /* "vista ativada": arrastar o desenho DENTRO do quadro (dx, dy em mm de papel) desloca o recorte; o quadro fica parado */
   function deslocarRecorte(b, caixa, dxMm, dyMm) {
     var n = JSON.parse(JSON.stringify(b)), v = vbDe(b, caixa), k = (+b.escala || 50) / 1000;
@@ -1245,7 +1262,7 @@
     revisaoAtual: revisaoAtual, numeroFolha: numeroFolha, escalaFolha: escalaFolha, nomeArquivo: nomeArquivo, nomeArquivoLote: nomeArquivoLote,
     parametrosFolha: parametrosFolha, mapaParametros: mapaParametros, proximoNumeroDetalhe: proximoNumeroDetalhe, vistaEmFolha: vistaEmFolha,
     ajustarEixo: ajustarEixo, eixoGuiaLinhas: eixoGuiaLinhas, tamanhoViewport: tamanhoViewport, colocarViewport: colocarViewport,
-    ESCALAS_VISTA: ESCALAS_VISTA, escalaViewport: escalaViewport, deslocarRecorte: deslocarRecorte, redimensionarViewport: redimensionarViewport, blocoTexto: blocoTexto,
+    ESCALAS_VISTA: ESCALAS_VISTA, escalaViewport: escalaViewport, trocarVistaViewport: trocarVistaViewport, deslocarRecorte: deslocarRecorte, redimensionarViewport: redimensionarViewport, blocoTexto: blocoTexto,
     pdfCamadasNorm: pdfCamadasNorm, pdfCamadasDe: pdfCamadasDe,
     CAMPOS_CARIMBO_FOLHA: CAMPOS_CARIMBO_FOLHA, CAMPOS_CARIMBO_CONJ: CAMPOS_CARIMBO_CONJ,
     listaFolhas: listaFolhas, listaVistas: listaVistas, tabelaRevisoes: tabelaRevisoes, blocoDeLista: blocoDeLista,

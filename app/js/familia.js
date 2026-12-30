@@ -696,7 +696,7 @@
       errosPartes = erros.slice(nE0);
       partesMov.forEach(function (pm) { solidos.forEach(function (sd) { if (pm.solidos.indexOf(String(sd.id)) >= 0) sd.parte = pm.id; }); });
     }
-    var saida = { ok: !erros.length, erros: erros, tipo: { id: tipo.id, nome: tipo.nome }, valores: valores, solidos: solidos, abertura: abertura, quantitativo: qtd, servicos: servicos, caixa: caixaDe(solidos), conectores: conectores,
+    var saida = { ok: !erros.length, erros: erros, tipo: { id: tipo.id, nome: tipo.nome }, valores: valores, solidos: solidos, abertura: abertura, quantitativo: qtd, semQuantitativo: !!fam.semQuantitativo, servicos: servicos, caixa: caixaDe(solidos), conectores: conectores,
                   partesMoveis: partesMov, errosPartes: errosPartes };
     /* REVISÃO H5 (21/10/2026): a caixa de OBSTÁCULO do traçado sem as peças rentes à parede (o registro do misturador da ducha, a
        1,10 m sob o braço: a caixa do aparelho inteiro ficaria com 1,3 m de altura na frente da parede e desviaria os ramais vizinhos) */
