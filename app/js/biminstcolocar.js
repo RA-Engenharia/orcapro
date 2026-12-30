@@ -602,11 +602,11 @@
     /* a precisão do BIM (snap e grade): o estado único da barra de baixo */
     precisao: function () { var b = global.BimBarraOpcoes; try { return b && typeof b.precisao === "function" ? b.precisao() : null; } catch (e) { return null; } },
     naGrade: function (p) { var g = encaixeGrade(p, T.precisao()); return g ? { x: g.x, y: p.y, z: g.z, grade: g.passo } : p; },
-    /* o modo de colocação armado agora: familia | peca | tubo | null */
+    /* o modo de colocação armado agora: familia | peca | tubo | no (a conexão escolhida, num nó da rede) | null */
     modo: function () {
       var c = T.ctx, ed = c && c.edit; if (!ed || !ed.on || !ed.sub || !T.ativo()) return null;
       if (ed.sub === "familia") { var fs = ed.famSel, f = fs && c.familia ? c.familia(fs.famId) : null; return f && f.hospedagem !== "parede" ? "familia" : null; }
-      if (ed.sub === "inst") { var U = global.BimInstUI, cf = U && U.cfg; if (!cf) return null; if (cf.ferramenta === "peca") return "peca"; if (cf.ferramenta === "acessorio") return "tubo"; }
+      if (ed.sub === "inst") { var U = global.BimInstUI, cf = U && U.cfg; if (!cf) return null; if (cf.ferramenta === "peca") return "peca"; if (cf.ferramenta === "acessorio") return "tubo"; if (cf.ferramenta === "conexao-manual" && cf.tipoConexao) return "no"; }
       return null;
     },
     estado: function () { var ed = T.ctx && T.ctx.edit; return (ed && ed.estado) || { instalacoes: { trechos: [], pecas: [] }, familias: [], caixas: [] }; },
@@ -622,7 +622,7 @@
     /* a pose da família armada no ponto p (o mesmo cálculo para a prévia e para o clique, no 3D e na planta) */
     poseFamiliaEm: function (p, e) {
       var ed = T.ctx.edit, fs = ed.famSel; if (!fs) return null;
-      var im = T.ima("familia", p, e); if (im) return im;
+      var im = T.ima("familia", p, e) || T.liga("familia", p, e); if (im) return im;
       if (!p) return null;
       var av = T.ctx.famAval(fs.famId, fs.tipoId, fs.inst || {}); if (!av) return null;
       p = T.naGrade(p);   /* item 8: o ponto de inserção no passo da grade */
@@ -630,7 +630,7 @@
     },
     posePecaEm: function (p, e) {
       var U = global.BimInstUI, cf = U && U.cfg, I = BI(); if (!cf || !I) return null;
-      var im = T.ima("peca", p, e); if (im) return im;
+      var im = T.ima("peca", p, e) || T.liga("peca", p, e); if (im) return im;
       if (!p) return null;
       p = T.naGrade(p);   /* item 8: o ponto de inserção no passo da grade */
       var P = I.PECAS[cf.peca], H = HN(), y = T.base();
@@ -672,8 +672,29 @@
       if (md === "familia" && Math.abs(r.altura - it.altura) > 1e-6) { var inst = {}; Object.keys(it.inst).forEach(function (k) { inst[k] = it.inst[k]; }); inst.Altura_montagem = r.altura; pose.inst = inst; }
       return pose;
     },
+    /* O ÍMÃ DA CAIXA (pedido 274, 30/12/2026; js/hidligacaixa.js): com a caixa na mão perto da ponta ou do eixo de um tubo, a boca certa gruda no eixo dele, na
+       altura dele, e o outro tubo que aponta para ali vem na outra boca. A prévia já é a posição final: o clique grava o que se vê. */
+    liga: function (md, p, e) {
+      var LU = global.HidLigaCaixaUI; if (!LU || !LU.ativo()) return null; var it = T.itemArmado(md), item = it && LU.item(it.item, md === "peca" ? global.BimInstUI.cfg : null); if (!item) return null;
+      var tresD = !!(e && isFinite(e.clientX) && !e.toque2d), q = (tresD && T._cursorNoTubo(e, item)) || p; if (!q) return null;
+      var H = HN(), yP = T.base(); if (H && H.em) { try { var nv = H.em(T.estado(), q, T.base(), H.parametros || {}); if (nv && isFinite(nv.y)) yP = r4(nv.y); } catch (eN) {} }
+      var r = LU.pose({ estado: T.estado(), avaliarFam: T.ctx.famAval, ops: T.ops() }, item, { x: q.x, z: q.z }, { yPiso: yP, raio: tresD || !T._esc2d ? undefined : Math.min(0.6, Math.max(0.2, 70 / T._esc2d)) });   // hid:ok o raio do ímã na tela (70 px), entre 20 e 60 cm
+      if (!r) { if (LU.motivo) T._status("Aqui a caixa não liga no tubo: " + LU.motivo + ". Clique para deixá-la solta, ou mude o lugar."); return null; }
+      return { x: r.pose.x, y: r.pose.y, z: r.pose.z, rotY: r.pose.rotY, inst: r.pose.inst, encaixe: "tubo", liga: r, item: item, yPiso: yP, cur: { x: q.x, z: q.z }, n: T.ops().length, ev: tresD ? { x: e.clientX, y: e.clientY } : null, cota: null };
+    },
+    /* no 3D o tubo está enterrado: o ponto do cursor no plano do piso cai longe dele. Vale o ponto na altura do tubo que se vê sob o mouse */
+    _cursorNoTubo: function (e, item) {
+      var b = B(), H = global.HidCaixa90, F = global.HidLigaCaixa; if (!b || !b.telaDe || !H || !F) return null; var S = item.sistema ? [item.sistema] : ["esgoto", "pluvial"];
+      var al = tuboSob(T.estado(), { x: e.clientX, y: e.clientY }, { proj: function (q) { var s = b.telaDe(q.x, q.y, q.z); return s && !s.atras ? s : null; }, tol: 48, filtro: function (t) { return S.indexOf(t.sistema) >= 0 && H._int.deitado(t); } });   // hid:ok px: o alcance do ímã na tela
+      return al ? T._planoY(e, al.q.y) : null;
+    },
+    /* o ponto do modelo na tela, numa planta ou corte aberto (a barra curta da caixa fica ao lado dela) */
+    naTela2d: function (id, p) {
+      var D = global.Bim2D, K = global.BimInstCon, c = D && D._cache ? D._cache[id] : null, def = D && D.def ? D.def(id) : null; if (!c || !c.svg || !def || !K) return null;
+      var s = K.noDesenho(def, p), m = c.svg.getScreenCTM(); if (!s || !m) return null; return { x: m.a * s.x + m.c * s.y + m.e, y: m.b * s.x + m.d * s.y + m.f };
+    },
     /* a prévia está pregada na parede agora? (o editor de precisão sai da frente: js/bimprecisaoui.js) */
-    engatado: function () { return !!(T.ctx && T._pose && T._pose.ima && T.modo() && (T._vista === "2d" || (T.grupo && T.grupo.visible))); },
+    engatado: function () { if (T.ctx && T.hoverNo && T.modo() === "no") return true; return !!(T.ctx && T._pose && (T._pose.ima || T._pose.liga) && T.modo() && (T._vista === "2d" || (T.grupo && T.grupo.visible))); },
     /* NUM CORTE OU ELEVAÇÃO: a primeira face de parede atrás do ponto do desenho (a que se vê) → o "toque" do ímã */
     faceNoCorte: function (def, w) {
       var K = global.BimInstCon, EM = global.EleManual; if (!K || !K.profundidade || !EM || !w) return null;
@@ -697,19 +718,34 @@
       if (!T._matErro) T._matErro = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
       return erro ? T._matErro : T._mat;
     },
+    /* A PEÇA DE VERDADE, MEIO TRANSPARENTE (pedido 274): a cor, a textura e as quinas são as dela. Tudo no mesmo azul, a caixa de inspeção no 3D era uma mancha,
+       sem tampa, sem boca e sem fundo */
+    _matPeca: function (m0) {
+      var THREE = T.ctx.THREE, k; if (Array.isArray(m0)) return m0.map(T._matPeca); if (!m0 || !m0.color || m0 === T._mat) return T.matFantasma(false);
+      k = m0.uuid || String(m0.color.getHex()); T._matsP = T._matsP || {}; if (T._matsP[k]) return T._matsP[k];
+      var n = new THREE.MeshStandardMaterial({ color: m0.color.getHex(), map: m0.map || null, transparent: true, opacity: 0.72 * (m0.opacity != null ? Math.max(0.5, m0.opacity) : 1), roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });   // hid:ok aparência da prévia
+      T._matsP[k] = n; return n;
+    },
+    _quinas: function (m) {
+      var THREE = T.ctx.THREE, S = T.ctx.S, a = S && S._arestasDe && THREE.LineSegments && m.geometry ? S._arestasDe(m.geometry) : null; if (!a || !a.length) return;
+      if (!T._matQ) T._matQ = new THREE.LineBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.9 });   // hid:ok aparência da prévia
+      var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(a, 3)); var l = new THREE.LineSegments(g, T._matQ); l.renderOrder = 998; l.userData.colocarQuinas = true; l.raycast = function () {}; m.add(l);
+    },
     _limparGrupo: function () { if (T.grupo) { T.ctx.scene.remove(T.grupo); T.grupo = null; } T._chave = null; },
     limpar: function () {
       if (!T.ctx) return;
       T._limparGrupo();
       if (T.cota) { T.ctx.scene.remove(T.cota); T.cota = null; }
+      if (T.marcas) { T.ctx.scene.remove(T.marcas); T.marcas = null; }
+      if (global.HidLigaCaixaUI) global.HidLigaCaixaUI.trocar = false;
       if (T.realce) T.realce.visible = false;
-      T.hover = null; T._fam = null; T._pose = null; T._u2d = null;
+      T.hover = null; T.hoverNo = null; T._fam = null; T._pose = null; T._u2d = null;
       T._limpar2d();
     },
     /* as malhas da peça na pose ZERO (cache por chave); o grupo leva a pose */
     _malhasFamilia: function (fs) {
       var av = T.ctx.famAval(fs.famId, fs.tipoId, fs.inst || {}); if (!av || !av.solidos || !av.solidos.length || !T.ctx.famMalhas) return [];
-      return T.ctx.famMalhas(av, { x: 0, y: 0, z: 0, rotY: 0 }, T.matFantasma(false));
+      return T.ctx.famMalhas(av, { x: 0, y: 0, z: 0, rotY: 0 }, null);
     },
     /* as malhas que o biminstui faria para estas ops (estado mínimo, fora do replay: sem kit, sem tocar a rede da cena) */
     _malhasInst: function (ops, so) {
@@ -727,8 +763,8 @@
     _grupoCom: function (chave, fazer) {
       if (T.grupo && T._chave === chave) return T.grupo;
       T._limparGrupo();
-      var THREE = T.ctx.THREE, g = new THREE.Group(), mat = T.matFantasma(false);
-      fazer().forEach(function (m) { m.material = mat; m.renderOrder = 997; g.add(m); });
+      var THREE = T.ctx.THREE, g = new THREE.Group();
+      fazer().forEach(function (m) { m.material = T._matPeca(m.material); m.userData = m.userData || {}; m.userData.colocarMat = m.material; m.renderOrder = 997; g.add(m); try { T._quinas(m); } catch (e) {} });
       g.userData.colocarFantasma = true; g.name = "inst-colocar-fantasma";
       T.ctx.scene.add(g); T.grupo = g; T._chave = chave;
       return g;
@@ -741,7 +777,7 @@
       T.grupo.position.set(pose.x + nx * 0.006, pose.y, pose.z + nz * 0.006);
       if (T.cota && o) T.cota.visible = (o.x - pose.x) * nx + (o.z - pose.z) * nz > 0;
     },
-    _pintarErro: function (erro) { if (!T.grupo) return; var m = T.matFantasma(!!erro); T.grupo.traverse(function (o) { if (o.isMesh) o.material = m; }); },
+    _pintarErro: function (erro) { if (!T.grupo) return; T.grupo.traverse(function (o) { if (o.isMesh) o.material = erro ? T.matFantasma(true) : (o.userData && o.userData.colocarMat) || T.matFantasma(false); }); },
     _cota3d: function (cota, y) {
       var THREE = T.ctx.THREE;
       if (T.cota) { T.ctx.scene.remove(T.cota); T.cota = null; }
@@ -779,7 +815,11 @@
     /* o pointermove do 3D (gancho no js/bim.js, antes de todos) */
     mover: function (e) {
       var md = T.modo();
-      if (!md) { if (T.grupo || T.cota || (T.realce && T.realce.visible)) T.limpar(); return false; }
+      if (!md) {
+        var fsH = T.ctx && T.ctx.edit && T.ctx.edit.on && T.ctx.edit.sub === "familia" ? T.ctx.edit.famSel : null;
+        if (fsH && T._chave && T._chave.indexOf("h|" + fsH.famId + "|") === 0) return false;   /* a prévia da peça de parede sem vão (T.hospedada) é do js/bim.js: não se desfaz a cada movimento */
+        if (T.grupo || T.cota || (T.realce && T.realce.visible)) T.limpar(); return false;
+      }
       /* JUNÇÃO 18/10/2026: o ÚLTIMO movimento antes de parar caía no limitador de 30 ms e a prévia ficava onde o mouse
          passou antes — o clique rápido punha o registro LONGE do cursor (e2e-bim-p12: 2,22 m em vez de 2,50 m). A posição
          é guardada sempre e o movimento descartado é refeito no fim do intervalo. */
@@ -788,9 +828,10 @@
       if (agora - T._t < 30) { if (!T._rastro) T._rastro = setTimeout(function () { T._rastro = null; var u = T._ev; if (u && T.modo()) T.mover({ clientX: u.x, clientY: u.y, shiftKey: u.shift }); }, 32); return false; }   // hid:ok intervalo do limitador (ms)
       T._t = agora;
       if (md === "tubo") return T._moverTubo3d(e);
+      if (md === "no") { var bN = B(), prN = bN && bN.telaDe ? function (q) { var s = bN.telaDe(q.x, q.y, q.z); return s && !s.atras ? s : null; } : null; T._mostrarNo(prN ? T._noSob({ x: e.clientX, y: e.clientY }, prN, 26) : null, "3d"); return false; }   // hid:ok px: o alcance do nó na tela
       var p = T.ctx.planoPonto ? T.ctx.planoPonto(e.clientX, e.clientY) : null;
       /* (o ímã não depende do plano do piso: numa vista deitada o raio nem toca o chão, mas bate na parede) */
-      if (!T._mostrarPose(md, p, { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey }) && T.grupo) T.grupo.visible = false;
+      if (!T._mostrarPose(md, p, { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey })) { if (T.grupo) T.grupo.visible = false; T._marcas3d(null); }
       return false;
     },
     _mostrarPose: function (md, p, e) {
@@ -806,15 +847,81 @@
         g = T._grupoCom("k|" + JSON.stringify(op0), function () { return T._malhasInst([op0], { __colocar: 1 }); });
       }
       g.position.set(pose.x, pose.y, pose.z); g.rotation.set(0, pose.rotY, 0); g.visible = true;
-      T._pose = pose; T._cota3d(pose.cota, pose.yCota != null ? pose.yCota : pose.y); T._naFace(pose);
+      T._pose = pose; T._cota3d(pose.cota, pose.yCota != null ? pose.yCota : pose.y); T._naFace(pose); T._marcas3d(T._bocasDe(md, pose));
+      if (pose.liga) { T._status(global.HidLigaCaixaUI.dica(pose.liga)); if (global.HidSelecaoUI && global.HidSelecaoUI.esconder) global.HidSelecaoUI.esconder(); }
       if (pose.ima) T._status(pose.ima.texto + ". Clique para colocar; Espaço troca a face; Shift + mouse muda a altura; Esc encerra.");
       if (pose.alturaPadrao) T._status("Entra a " + String(Math.round(pose.alturaPadrao.valor * 100) / 100).replace(".", ",") + " m do piso (altura padrão de instalação: " + pose.alturaPadrao.texto + "). Mude em Propriedades › Elevação.");
       return pose;
+    },
+    /* ENTRADA E SAÍDA (pedido 274): as bocas que a prévia marca. Da caixa no ímã, as da proposta; de qualquer família com os dois papéis, as do desenho dela */
+    _bocasDe: function (md, pose) {
+      if (pose.liga) return pose.liga.bocas; var PV = global.BimInstPrevia; if (!PV || md !== "familia") return null;
+      var fs = T.ctx.edit.famSel, av = fs && T.ctx.famAval(fs.famId, fs.tipoId, pose.inst || fs.inst || {}); return av ? PV.bocasDaFamilia(av.conectores, pose) : null;
+    },
+    _marcas3d: function (bocas) {
+      var PV = global.BimInstPrevia, THREE = T.ctx.THREE; if (!PV || !bocas || !bocas.length || typeof document === "undefined") { if (T.marcas) T.marcas.visible = false; return; }
+      var o = bocas[0], ch = JSON.stringify(bocas.map(function (b) { return [b.papel, r4(b.x - o.x), r4(b.y - o.y), r4(b.z - o.z), r4(b.d.x), r4(b.d.y || 0), r4(b.d.z), b.ligado ? 1 : 0]; }));
+      if (!T.marcas || T.marcas.userData.ch !== ch) {
+        if (T.marcas) T.ctx.scene.remove(T.marcas); var g = new THREE.Group(); g.userData.ch = ch; g.userData.colocarMarcas = true; T.marcas = g; T.ctx.scene.add(g);
+        bocas.forEach(function (b) {
+          var cor = PV.PAPEL[b.papel].cor, mt = new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: b.ligado ? 0.95 : 0.6, depthTest: false, toneMapped: false }), ent = b.papel === "entrada", d = new THREE.Vector3(b.d.x, b.d.y || 0, b.d.z), P0 = new THREE.Vector3(b.x - o.x, b.y - o.y, b.z - o.z), up = new THREE.Vector3(0, 1, 0);
+          var gb = new THREE.Group(), O = new THREE.Vector3(); gb.position.copy(P0); gb.userData.seta = true; g.add(gb);
+          var hs = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 10), mt), pt = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.08, 14), mt);   // hid:ok a seta na escala da peça (m)
+          hs.position.copy(O).addScaledVector(d, ent ? 0.21 : 0.12); pt.position.copy(O).addScaledVector(d, ent ? 0.09 : 0.24); hs.quaternion.setFromUnitVectors(up, d); pt.quaternion.setFromUnitVectors(up, ent ? d.clone().negate() : d);   // hid:ok idem
+          [hs, pt].forEach(function (m) { m.renderOrder = 1001; gb.add(m); });
+          var cv = document.createElement("canvas"); cv.width = 176; cv.height = 52; var c2 = cv.getContext("2d"); c2.fillStyle = "rgba(255,255,255,.94)"; c2.fillRect(0, 0, 176, 52); c2.strokeStyle = cor; c2.lineWidth = 4; c2.strokeRect(2, 2, 172, 48); c2.fillStyle = cor; c2.font = "bold 32px sans-serif"; c2.textAlign = "center"; c2.textBaseline = "middle"; c2.fillText(PV.PAPEL[b.papel].rotulo, 88, 28);
+          var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: T._texRotulo(cv), depthTest: false, transparent: true, toneMapped: false })); sp.position.copy(O).addScaledVector(d, 0.38); sp.position.y += 0.03; sp.userData.rotulo = true; sp.scale.set(0.2, 0.059, 1); sp.renderOrder = 1002; gb.add(sp);   // hid:ok idem
+        });
+      }
+      T.marcas.position.set(o.x, o.y, o.z); T.marcas.visible = true; T._tamanhoMarcas(o);
+    },
+    _texRotulo: function (cv) { var THREE = T.ctx.THREE, t = new THREE.CanvasTexture(cv); if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace; return t; },
+    /* de longe a seta e a palavra crescem no modelo para seguir legíveis na tela (18 px de altura na palavra) */
+    _tamanhoMarcas: function (o) {
+      var cam = T.ctx.camera ? T.ctx.camera() : null, cv = T.ctx.canvas, h = cv && cv.clientHeight ? cv.clientHeight : 600; if (!cam) return;   // hid:ok px
+      var m = cam.isOrthographicCamera ? (cam.top - cam.bottom) / (cam.zoom || 1) : 2 * Math.tan((cam.fov || 50) * Math.PI / 360) * Math.sqrt(Math.pow(cam.position.x - o.x, 2) + Math.pow(cam.position.y - o.y, 2) + Math.pow(cam.position.z - o.z, 2));   // hid:ok altura da tela em metros, na distância da peça
+      var alt = m / h * 18, k = Math.max(1, Math.min(4, alt / 0.059));   // hid:ok 18 px; 5,9 cm = a palavra no tamanho da peça; até 4 vezes
+      T.marcas.children.forEach(function (gb) { if (gb.userData && gb.userData.seta) gb.scale.setScalar(k); });
+    },
+    /* a cor de cada parte do registro: a do material que o desenho usa; sem ela, o azul da prévia */
+    _corParte: function (pt, P) {
+      var U = global.BimInstUI, m = null; try { m = U && U._matRegistro ? U._matRegistro(T.ctx.THREE, P.material, P.sistema, pt.acab || pt.papel) : null; } catch (e) { m = null; } return m || T.matFantasma(false);
+    },
+    /* logo depois do clique a prévia sai de cima da peça que entrou; volta no movimento seguinte do mouse */
+    aposClique: function () { if (T.grupo) T.grupo.visible = false; if (T.marcas) T.marcas.visible = false; if (T.cota) { T.ctx.scene.remove(T.cota); T.cota = null; } T._pose = null; T._limpar2d(); },
+    /* a família de parede que não abre vão (o js/bim.js calcula o lugar): a mesma malha translúcida. → true se desenhou */
+    hospedada: function (fs, pos, rotY) {
+      if (!T.ctx || !T.ativo()) return false; if (!pos) { if (T.grupo) T.grupo.visible = false; return true; }
+      var g = T._grupoCom("h|" + fs.famId + "|" + fs.tipoId + "|" + JSON.stringify(fs.inst || {}), function () { return T._malhasFamilia(fs); }); if (!g.children.length) { T._limparGrupo(); return false; }
+      g.position.set(pos.x, pos.y, pos.z); g.rotation.set(0, rotY, 0); g.visible = true; return true;
     },
     _moverTubo3d: function (e) {
       var b = B(), U = global.BimInstUI, cf = U && U.cfg; if (!b || !b.telaDe || !cf) return false;
       var est = T.estado(), al = tuboSob(est, { x: e.clientX, y: e.clientY }, { proj: function (q) { var s = b.telaDe(q.x, q.y, q.z); return s && !s.atras ? s : null; }, tol: GEO.pxTubo, filtro: T.filtroTubo(cf.famId) });
       return T._mostrarTubo(al, function (q) { return T._planoY(e, q.y); }, "3d");
+    },
+    /* A CONEXÃO ESCOLHIDA, NO NÓ (pedido 274): o joelho, o tê e a junção que a pessoa pega no catálogo aparecem no nó sob o mouse, com as bocas nos tubos dele,
+       antes do clique. É a peça que a rede vai pôr: a conta roda só com os tubos do nó. Se ela não serve ali, fica vermelha e a barra diz por quê. */
+    _noSob: function (cur, proj, tol) {
+      var U = global.BimInstUI, R = U && U._ultimaRede, best = null; if (!R) { try { R = BI().rede(T.estado(), T.ctx.famAval); } catch (e) { R = null; } }
+      arr(R && R.conexoes).forEach(function (c) { var s = proj(c); if (!s) return; var d = Math.hypot(s.x - cur.x, s.y - cur.y); if (d <= tol && (!best || d < best.d - 1e-9 || (d < best.d + 1e-9 && c.y > best.c.y))) best = { d: d, c: c }; });
+      return best && best.c;
+    },
+    _mostrarNo: function (no, vista) {
+      var U = global.BimInstUI, H = global.HidComponentes, I = BI(), cf = U.cfg, est = T.estado(); T.hoverNo = null;
+      if (!no || !H) { if (T.grupo) T.grupo.visible = false; T._status(U.dicaConexaoManual()); return null; }
+      var r = H.opsForcar(est, no, cf.tipoConexao), nome = I.nomeConexao(cf.tipoConexao, no.material); if (!r.ok) { if (T.grupo) T.grupo.visible = false; T._status(r.motivo); return { no: no, erro: r.motivo }; }
+      var ids = arr(no.ramos).map(String), trs = arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) { return ids.indexOf(String(t.id)) >= 0; }), ops = trs.map(function (t) { return I.opDoTrecho(t); }).concat(r.op.op === "lote" ? r.op.ops : [r.op]);
+      function rel(p) { return [r4(p.x - no.x), r4(p.y - no.y), r4(p.z - no.z)]; }
+      var forma = "n|" + cf.tipoConexao + "|" + JSON.stringify(trs.map(function (t) { var a = rel(t.p1), b = rel(t.p2), L = Math.max(0.3, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])); return [t.sistema, t.material, t.dn, a.map(function (v) { return Math.abs(v) < 0.03 ? 0 : r4(v / L); }), b.map(function (v) { return Math.abs(v) < 0.03 ? 0 : r4(v / L); })]; })), chave = forma + "|" + [r4(no.x), r4(no.y), r4(no.z)].join(",");   // hid:ok 3 cm: a ponta do nó; 30 cm: tubo curto
+      T._grupoCom(chave, function () { return T._malhasInst(ops, {}); });
+      if (!T._noRes || T._noRes.chave !== chave) {
+        var av = null; try { var R2 = I.rede(global.BimEdit.aplicar(ops), T.ctx.famAval), n2 = H.noEm(R2, no, 0.05), a2 = arr(R2.avisos).filter(function (a) { return a.x != null && d3(a, no) < 0.05; }); if (!n2 || n2.tipo !== cf.tipoConexao) av = a2.length ? a2[a2.length - 1].texto : nome + " não serve neste nó: fica a conexão automática."; } catch (e) { av = null; }   // hid:ok 5 cm: o mesmo nó
+        T._noRes = { chave: chave, erro: av };
+      }
+      T.grupo.position.set(0, 0, 0); T.grupo.rotation.set(0, 0, 0); T.grupo.visible = true; T._pintarErro(!!T._noRes.erro);
+      T.hoverNo = { t: Date.now(), no: no, vista: vista };
+      T._status(T._noRes.erro || nome + " no nó dos tubos " + ids.join(", ") + " · DN " + no.dn + ". Clique para colocar; Esc encerra."); return { no: no, erro: T._noRes.erro, forma: forma, trs: trs };
     },
     /* realce + prévia do acessório/conexão no tubo (3D); guarda o alvo para o clique (3D, planta ou corte) */
     _mostrarTubo: function (al, cursorDe, vista) {
@@ -829,14 +936,16 @@
         T._grupoCom(chave, function () {
           var G = global.HidGeo, I = BI(), THREE = T.ctx.THREE; if (!G || !U._malhaG) return [];
           var V0 = I.ACESSORIOS[P.acessorio].variantes[P.variante] || {}, rg = G.registro({ centro: P.centro, dir: P.dir, comprimento: P.comprimento, dn: P.dn, material: P.material, variante: P.variante, acessorio: P.acessorio, varMaterial: V0.material }, { lod: "perto", frente: frenteAcessorio(P) });
-          return rg.partes.map(function (pt) { return U._malhaG(THREE, pt.malha, T.matFantasma(false)); });
+          return rg.partes.filter(function (pt) { return pt.papel !== "marca"; }).map(function (pt) { return U._malhaG(THREE, pt.malha, T._corParte(pt, P)); });
         });
       } else T._grupoCom(chave, function () { return T._malhasInst(P.ops, null); });
       T.grupo.position.set(0, 0, 0); T.grupo.rotation.set(0, 0, 0); T.grupo.visible = true; T._pintarErro(false);
       T._status(r.nome + " no trecho " + r.trecho + " · DN " + r.dn + (r.avisos.length ? " — " + r.avisos.join(" ") : "") + ". Clique para colocar (o tubo é dividido); Espaço gira em torno do tubo; Esc encerra.");
       return true;
     },
-    _status: function (t) { if (t === T._ultStatus) return; T._ultStatus = t; try { if (global.BimShell && BimShell.status) BimShell.status(t); } catch (e) {} },
+    /* (o mesmo texto volta a ser escrito depois de meio segundo: a dica geral da ferramenta entrava por cima e a do ímã não aparecia mais) */
+    _status: function (t) { var ag = Date.now(); if (t === T._ultStatus && ag - (T._ultStT || 0) < 500) return; T._ultStatus = t; T._ultStT = ag;   // hid:ok ms
+      try { if (global.BimShell && BimShell.status) BimShell.status(t); } catch (e) {} },
 
     /* ------------------------------------------------ PLANTA e CORTE (SVG) */
     _limpar2d: function () { if (typeof document === "undefined" || !T._tem2d) return; T._tem2d = false; Array.prototype.forEach.call(document.querySelectorAll("g.ic-cam"), function (g) { g.parentNode.removeChild(g); }); },
@@ -852,10 +961,11 @@
       if (!g) { g = document.createElementNS(NS, "g"); g.setAttribute("class", "ic-cam"); g.setAttribute("pointer-events", "none"); g.setAttribute("data-colocar", "1"); }
       if (g.parentNode !== c.svg || c.svg.lastChild !== g) c.svg.appendChild(g);
       while (g.firstChild) g.removeChild(g.firstChild);
-      T._tem2d = true; T._vista = "2d"; T._u2d = { id: id, p: [p[0], p[1]] };
+      T._tem2d = true; T._vista = "2d"; T._u2d = { id: id, p: [p[0], p[1]] }; T._esc2d = planta ? esc : null; var t0 = global.performance ? global.performance.now() : 0;
+      function fimMs() { if (global.performance) { T._ms2d = global.performance.now() - t0; } }
       function el(tag, at) { var e = document.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { e.setAttribute(k, at[k]); }); if (tag !== "text") e.setAttribute("vector-effect", "non-scaling-stroke"); g.appendChild(e); return e; }
       function poli(pts, at) { var d = ""; pts.forEach(function (q, i) { var s = proj(q); if (s) d += (i ? "L" : "M") + r4(s.x) + " " + r4(s.y); }); return d ? el("path", Object.assign({ d: d }, at)) : null; }
-      var ESTILO = { fill: "rgba(56,189,248,.28)", stroke: "#0284c7", "stroke-width": "1.6" };
+      var ESTILO = { fill: "rgba(56,189,248,.28)", stroke: "#0284c7", "stroke-width": "1.6" }, EIXO = { stroke: "#d97706", "stroke-width": "1", "stroke-dasharray": "10 3 2 3", fill: "none", "data-previa-eixo": "1" };
       if (md === "tubo") {
         var cf = global.BimInstUI.cfg, wP = planta ? null : w;
         var al = tuboSob(T.estado(), { x: p[0], y: p[1] }, { proj: proj, tol: GEO.pxTubo / esc, filtro: T.filtroTubo(cf.famId), yTrab: wP ? wP.y : null });
@@ -868,14 +978,23 @@
           if (r.oQue === "acessorio") {
             var h = P.comprimento / 2, n = ladoBase(P.dir), f = frenteAcessorio(P), fr = f ? { x: f[0], y: f[1], z: f[2] } : n;
             var c0 = P.centro, a1 = add3(c0, P.dir, -h), a2 = add3(c0, P.dir, h), lw = de * 0.9;
-            poli([add3(a1, n, lw), add3(a2, n, lw), add3(a2, n, -lw), add3(a1, n, -lw), add3(a1, n, lw)], ESTILO);
+            if (!T._real2d(g, def, planta, proj, c0, 0, T._chaveTubo(P, cf), c0)) poli([add3(a1, n, lw), add3(a2, n, lw), add3(a2, n, -lw), add3(a1, n, -lw), add3(a1, n, lw)], ESTILO);
             poli([c0, add3(c0, fr, de * 2.4)], { stroke: "#0284c7", "stroke-width": "2", fill: "none" });
+            poli([add3(c0, P.dir, -h - 0.12), add3(c0, P.dir, h + 0.12)], EIXO);
           } else {
-            var s0 = proj(P.centro); if (s0) el("circle", { cx: r4(s0.x), cy: r4(s0.y), r: r4(6 / esc), fill: "rgba(56,189,248,.5)", stroke: "#0284c7", "stroke-width": "1.6" });
-            if (P.ramal) poli([P.centro, add3(P.centro, P.ramal, P.ramalL)], { stroke: "#0284c7", "stroke-width": "4", "stroke-opacity": ".7", fill: "none" });
+            var real = T._real2d(g, def, planta, proj, P.centro, 0, T._chaveTubo(P, cf), P.centro), s0 = real ? null : proj(P.centro); if (s0) el("circle", { cx: r4(s0.x), cy: r4(s0.y), r: r4(6 / esc), fill: "rgba(56,189,248,.5)", stroke: "#0284c7", "stroke-width": "1.6" });
+            if (P.ramal && !real) poli([P.centro, add3(P.centro, P.ramal, P.ramalL)], { stroke: "#0284c7", "stroke-width": "4", "stroke-opacity": ".7", fill: "none" });
+            if (P.ramal && real) poli([P.centro, add3(P.centro, P.ramal, P.ramalL)], EIXO);
           }
         } else if (r && !r.ok) { var sx = proj(al.q); if (sx) el("circle", { cx: r4(sx.x), cy: r4(sx.y), r: r4(7 / esc), fill: "rgba(239,68,68,.4)", stroke: "#dc2626" }); }
-        return;
+        fimMs(); return;
+      }
+      if (md === "no") {
+        var rn = T._mostrarNo(T._noSob({ x: p[0], y: p[1] }, proj, 26 / esc), id); if (!rn) { fimMs(); return; }   // hid:ok px: o alcance do nó na tela
+        var sn = proj(rn.no), okN = rn.forma && T._real2d(g, def, planta, proj, rn.no, 0, rn.forma + (rn.erro ? "|x" : ""), rn.no, !!rn.erro);
+        if (rn.trs) rn.trs.forEach(function (t) { var a = d3(t.p1, rn.no) < d3(t.p2, rn.no) ? t.p1 : t.p2, b = a === t.p1 ? t.p2 : t.p1, L = d3(a, b) || 1, q = Math.min(1, 0.25 / L); poli([rn.no, add3(rn.no, { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }, q)], EIXO); });   // hid:ok 25 cm de eixo em cada boca
+        if (!okN && sn) el("circle", { cx: r4(sn.x), cy: r4(sn.y), r: r4(7 / esc), fill: rn.erro ? "rgba(239,68,68,.4)" : "rgba(56,189,248,.5)", stroke: rn.erro ? "#dc2626" : "#0284c7", "stroke-width": "1.6" });   // hid:ok px
+        fimMs(); return;
       }
       var face = planta ? null : T.faceNoCorte(def, w), e2 = face ? { toque2d: face } : null;
       T._vista = "2d"; T._corte = face ? { x: w.x, z: w.z, e: e2 } : null;
@@ -885,9 +1004,12 @@
       if (T.ctx.scene && md) T._mostrarPose(md, { x: w.x, z: w.z }, e2);   /* o 3D lado a lado acompanha */
       var co = Math.cos(pose.rotY), si = Math.sin(pose.rotY);
       function W(lx, ly, lz) { return { x: pose.x + lx * co + lz * si, y: pose.y + ly, z: pose.z - lx * si + lz * co }; }
+      /* A PRÓPRIA PEÇA (pedido 274, js/biminstprevia.js): a malha da prévia projetada nesta vista; o retângulo de antes fica para quando ela não pode ser desenhada */
+      var real2 = T._real2d(g, def, planta, proj, pose, pose.rotY, T._chave || "", null), E9 = 0.08;   // hid:ok quanto o eixo passa da peça (m)
       if (md === "familia") {
-        var fs = T.ctx.edit.famSel, av = T.ctx.famAval(fs.famId, fs.tipoId, fs.inst || {}), b = av && (av.caixaObstaculo || av.caixa);
-        if (b) {
+        var fs = T.ctx.edit.famSel, av = T.ctx.famAval(fs.famId, fs.tipoId, pose.inst || fs.inst || {}), b = av && (av.caixaObstaculo || av.caixa);
+        if (b && real2) { if (!pose.liga) { if (planta) poli([W(b.x0 - E9, 0, 0), W(b.x1 + E9, 0, 0)], EIXO); else poli([W(0, b.y0 - E9, 0), W(0, b.y1 + E9, 0)], EIXO); poli([W(0, 0, b.z0 - E9), W(0, 0, b.z1 + E9 * 2)], EIXO); } }
+        else if (b) {
           if (planta) poli([W(b.x0, 0, b.z0), W(b.x1, 0, b.z0), W(b.x1, 0, b.z1), W(b.x0, 0, b.z1), W(b.x0, 0, b.z0)], ESTILO);
           else { var cs = [], xs = [], ys = []; [b.x0, b.x1].forEach(function (x) { [b.y0, b.y1].forEach(function (yv) { [b.z0, b.z1].forEach(function (z) { var s = proj(W(x, yv, z)); if (s) { xs.push(s.x); ys.push(s.y); } }); }); }); if (xs.length) el("rect", Object.assign({ x: r4(Math.min.apply(null, xs)), y: r4(Math.min.apply(null, ys)), width: r4(Math.max.apply(null, xs) - Math.min.apply(null, xs)), height: r4(Math.max.apply(null, ys) - Math.min.apply(null, ys)) }, ESTILO)); }
           if (planta && T.categoria(fs.famId) === "loucas") { var pts = []; for (var i = 0; i <= 24; i++) { var tt = TAU * i / 24; pts.push(W((b.x0 + b.x1) / 2 + (b.x1 - b.x0) * 0.36 * Math.cos(tt), b.y1, (b.z0 + b.z1) / 2 + (b.z1 - b.z0) * 0.36 * Math.sin(tt))); } poli(pts, { fill: "none", stroke: "#0284c7", "stroke-width": "1.2" }); }
@@ -895,9 +1017,13 @@
         }
       } else {
         var Pk = BI().PECAS[global.BimInstUI.cfg.peca] || {};
-        if (Pk.forma === "cil") { var cpt = []; for (var j = 0; j <= 24; j++) { var t2 = TAU * j / 24; cpt.push(W(Pk.r * Math.cos(t2), 0, Pk.r * Math.sin(t2))); } poli(cpt, ESTILO); }
+        if (real2) { if (!pose.liga) { var rx = Pk.forma === "cil" ? Pk.r : num(Pk.w, 0.15) / 2, rz = Pk.forma === "cil" ? Pk.r : num(Pk.d, Pk.w || 0.15) / 2; poli([W(-rx - E9, 0, 0), W(rx + E9, 0, 0)], EIXO); poli([W(0, 0, -rz - E9), W(0, 0, rz + E9 * 2)], EIXO); } }
+        else if (Pk.forma === "cil") { var cpt = []; for (var j = 0; j <= 24; j++) { var t2 = TAU * j / 24; cpt.push(W(Pk.r * Math.cos(t2), 0, Pk.r * Math.sin(t2))); } poli(cpt, ESTILO); }
         else { var hw = num(Pk.w, 0.15) / 2, hd = num(Pk.d, Pk.w || 0.15) / 2; poli([W(-hw, 0, -hd), W(hw, 0, -hd), W(hw, 0, hd), W(-hw, 0, hd), W(-hw, 0, -hd)], ESTILO); poli([W(0, 0, 0), W(0, 0, hd * 1.6)], { stroke: "#0284c7", "stroke-width": "1.2", "stroke-dasharray": "4 3", fill: "none" }); }
       }
+      if (pose.liga) pose.liga.bocas.forEach(function (bq) { var P9 = { x: bq.x, y: bq.y, z: bq.z }; poli([{ x: pose.x, y: bq.y, z: pose.z }, add3(P9, { x: bq.d.x, y: 0, z: bq.d.z }, 0.25)], EIXO); });   // hid:ok o eixo da boca passa 25 cm dela
+      T._setas2d(T._bocasDe(md, pose), pose, proj, esc, el);
+      fimMs();
       if (planta && pose.cota) {
         var A = proj({ x: pose.cota.a.x, y: pose.y, z: pose.cota.a.z }), Bq = proj({ x: pose.cota.b.x, y: pose.y, z: pose.cota.b.z });
         if (A && Bq) { el("line", { x1: r4(A.x), y1: r4(A.y), x2: r4(Bq.x), y2: r4(Bq.y), stroke: "#d97706", "stroke-width": "1.2", "stroke-dasharray": "5 3", "data-colocar-cota": "1" });
@@ -905,12 +1031,52 @@
       }
     },
 
+    /* o desenho da peça na vista: da memória (tipo + giro + vista), só com o lugar novo. → true se desenhou */
+    _real2d: function (g, def, planta, proj, pos, rotY, chave, origem, erro) {
+      var PV = global.BimInstPrevia, K = global.BimInstCon, S = T.ctx && T.ctx.S; if (!PV || !K || !T.grupo || !chave) return false;
+      var cd = def.corte || def, co = Math.cos(rotY), si = Math.sin(rotY), vk = planta ? "pl" + (def.p6 === "forro" || def.p6base === "forro" ? "f" : "") : [cd.ax, cd.az, cd.bx, cd.bz, cd.inv ? 1 : 0].join(","), ch = chave + "|" + vk + "|" + r4(rotY);
+      function W(v) { return { x: v.x * co + v.z * si, y: v.y, z: -v.x * si + v.z * co }; }
+      var r = PV.guardado(ch, function () {
+        var m = PV.doGrupo(T.grupo, S && S._arestasDe ? S._arestasDe : null, planta); if (!m) return null;
+        if (origem) [m.tri, m.seg].forEach(function (L) { for (var i = 0; i < L.length; i += 3) { L[i] -= origem.x; L[i + 1] -= origem.y; L[i + 2] -= origem.z; } });
+        return PV.desenho({ tri: m.tri, seg: m.seg, fixas: m.fixas, proj: function (v) { return K.noDesenho(def, W(v)); }, fundo: function (v) { var w = W(v); return planta ? -w.y : (K.profundidade(def, w) || 0); } });
+      });
+      var s = r && proj(pos); if (!s) return false;
+      if (!T._no2d || T._no2d.ch !== ch) {
+        var NS = "http://www.w3.org/2000/svg", n = document.createElementNS(NS, "g"), a = document.createElementNS(NS, "path"), b = document.createElementNS(NS, "path"); n.setAttribute("data-previa-real", chave.slice(0, 80));   // hid:ok texto curto no atributo
+        a.setAttribute("d", r.mancha || "M0 0"); a.setAttribute("fill", erro ? "rgba(239,68,68,.30)" : "rgba(56,189,248,.30)"); a.setAttribute("stroke", "none");
+        b.setAttribute("d", r.linhas || "M0 0"); b.setAttribute("fill", "none"); b.setAttribute("stroke", erro ? "#dc2626" : "#0284c7"); b.setAttribute("stroke-width", "1.2"); b.setAttribute("stroke-linecap", "round"); b.setAttribute("vector-effect", "non-scaling-stroke");
+        n.appendChild(a); n.appendChild(b); T._no2d = { ch: ch, no: n };
+      }
+      T._no2d.no.setAttribute("transform", "translate(" + r4(s.x) + " " + r4(s.y) + ")"); g.appendChild(T._no2d.no); return true;
+    },
+    /* a peça no tubo é desenhada no lugar dela: a chave da memória é a mesma peça no mesmo giro, em qualquer ponto do tubo */
+    _chaveTubo: function (P, cf) {
+      var q = JSON.parse(JSON.stringify(P)), c = P.centro || { x: 0, y: 0, z: 0 }; delete q.centro; delete q.trecho;
+      function rel(o) { if (o && isFinite(o.x) && isFinite(o.y) && isFinite(o.z)) { o.x = r4(o.x - c.x); o.y = r4(o.y - c.y); o.z = r4(o.z - c.z); } }
+      arr(q.ops).forEach(function (o) { delete o.id; rel(o); rel(o.p1); rel(o.p2); rel(o.centro); rel(o.a); rel(o.b); }); return "t|" + cf.famId + "|" + JSON.stringify(q);
+    },
+    /* as setas de ENTRADA e SAÍDA na planta e no corte: tamanho fixo na tela */
+    _setas2d: function (bocas, pose, proj, esc, el) {
+      var PV = global.BimInstPrevia; if (!PV || !bocas || !bocas.length) return; var c0 = proj(pose);
+      bocas.forEach(function (b) {
+        var P = proj(b), Q = proj({ x: b.x + b.d.x, y: b.y + (b.d.y || 0), z: b.z + b.d.z }), d = P && Q ? { x: Q.x - P.x, y: Q.y - P.y } : null; if (!d) return; var n = Math.hypot(d.x, d.y);
+        if (n < 0.3) { d = { x: P.x - c0.x, y: P.y - c0.y }; n = Math.hypot(d.x, d.y); }   // hid:ok a boca que aponta para quem olha: a seta sai do meio da peça para ela
+        if (n < 1e-3) return; d.x /= n; d.y /= n; var s = PV.seta(b.papel, P, d, 1 / esc), cor = PV.PAPEL[b.papel].cor, op = b.ligado ? "1" : ".6";   // hid:ok 1 mm
+        el("path", { d: s.corpo, stroke: cor, "stroke-width": "2.4", "stroke-opacity": op, fill: "none", "data-previa-boca": b.papel, "data-ligado": b.ligado || "" }); el("path", { d: s.ponta, fill: cor, "fill-opacity": op, stroke: "none" });
+        var t = el("text", { x: s.texto.x, y: s.texto.y, "text-anchor": s.texto.ancora, "font-size": r4(12 / esc), "font-weight": "700", fill: cor, "paint-order": "stroke", stroke: "#fff", "stroke-width": r4(3 / esc), style: "letter-spacing:0;word-spacing:0" }); t.textContent = PV.PAPEL[b.papel].rotulo;
+      });
+    },
+
     /* ------------------------------------------------ CLIQUES */
     /* o clique da família (gancho no editColocarFamilia do js/bim.js): a mesma pose da prévia */
     pose: function (p, e) { if (!T.ctx || T.modo() !== "familia") return null; return T.poseNoClique("familia", p, e); },
     /* o clique refaz a conta com a MESMA entrada da prévia: no 3D o cursor (o ponto com snap do editor pode ser outro), no corte a face vista */
     poseNoClique: function (md, p, e) {
-      var f = md === "familia" ? T.poseFamiliaEm : T.posePecaEm, q = p ? { x: p.x, z: p.z } : null;
+      var f = md === "familia" ? T.poseFamiliaEm : T.posePecaEm, q = p ? { x: p.x, z: p.z } : null, u = T._pose, e3 = !!(e && !e._planta && isFinite(e.clientX));
+      /* a caixa no ímã do tubo: vale a pose que a pessoa estava vendo, se o mouse não saiu do lugar */
+      if (u && u.liga && u.n === T.ops().length && (e3 ? u.ev && Math.abs(u.ev.x - e.clientX) < 4 && Math.abs(u.ev.y - e.clientY) < 4 : !u.ev && q && Math.sqrt((u.cur.x - q.x) * (u.cur.x - q.x) + (u.cur.z - q.z) * (u.cur.z - q.z)) < 0.15)) return u;   // hid:ok 4 px e 15 cm: o snap do clique
+      if (e3 && global.HidLigaCaixaUI) { var p3 = T.ctx.planoPonto ? T.ctx.planoPonto(e.clientX, e.clientY) : null, l3 = T.liga(md, p3 ? { x: p3.x, z: p3.z } : q, { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey }); if (l3) return l3; }
       if (e && !e._planta && isFinite(e.clientX)) { var it = T.itemArmado(md); if (it && global.EleManual && global.EleManual.classeDe(it.item, it.av)) { var pl = T.ctx.planoPonto ? T.ctx.planoPonto(e.clientX, e.clientY) : null; var r = f(pl ? { x: pl.x, z: pl.z } : null, { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey }); if (r) return r; } }
       if (!q) return null;
       var k = T._corte; return f(q, k && e && e._planta && Math.abs(k.x - q.x) < 0.05 && Math.abs(k.z - q.z) < 0.05 ? k.e : null);
@@ -952,6 +1118,8 @@
       if ((md === "familia" || md === "peca") && T._pose && T._pose.ima) {   /* na parede não há o que girar: Espaço troca de face */
         var par = T._pose.parede; if (T.trocar[par]) { T.trocar = {}; T.trocarEm = null; } else { T.trocar = {}; T.trocar[par] = true; T.trocarEm = par; }
         T._status("Outra face da parede — Espaço volta.");
+      } else if ((md === "familia" || md === "peca") && T._pose && T._pose.liga && global.HidLigaCaixaUI) {   /* no tubo quem manda no giro é a boca: Espaço põe a saída no lugar da entrada, e volta */
+        global.HidLigaCaixaUI.trocar = !global.HidLigaCaixaUI.trocar;
       } else if (md === "familia") {
         var ed = T.ctx.edit; ed.famRot = normAng(num(ed.famRot, 0) + sg * Math.PI / 2);
         T._status("Giro " + Math.round(ed.famRot * 180 / Math.PI) + "° — Espaço gira 90°, Shift+Espaço volta.");
@@ -966,7 +1134,7 @@
       var md = T.modo(), e = T._ev; T._t = 0;
       if (md === "tubo" && T.hover && T.hover.vista === "3d" && e) T._moverTubo3d({ clientX: e.x, clientY: e.y });
       else if ((md === "familia" || md === "peca") && T._vista === "3d" && e) T._mostrarPose(md, T.ctx.planoPonto ? T.ctx.planoPonto(e.x, e.y) : null, { clientX: e.x, clientY: e.y, shiftKey: e.shift });
-      else if ((md === "familia" || md === "peca") && T._pose) T._mostrarPose(md, { x: T._pose.x, z: T._pose.z });
+      else if ((md === "familia" || md === "peca") && T._pose) { var c9 = T._pose.cur || T._pose; T._mostrarPose(md, { x: c9.x, z: c9.z }); }
       var D = global.Bim2D, PM = global.BimPlantaModelar; if (T._ult2d && D && PM) T.mover2d(T._ult2d.id, null, T._ult2d.p);
     },
     girarSelecionada: function (sg) {
@@ -986,7 +1154,7 @@
     /* ------------------------------------------------ montagem */
     montar3d: function (ctx) {
       T.ctx = ctx; T.instalar();
-      return { mover: T.mover, pose: T.pose, familia: function () { return !!T.modo(); }, limpar: T.limpar };
+      return { mover: T.mover, pose: T.pose, familia: function () { return !!T.modo(); }, limpar: T.limpar, tela: T, hospedada: T.hospedada };
     },
     instalar: function () {
       if (T._instalado || typeof document === "undefined") return;
@@ -1000,10 +1168,17 @@
       /* a peça (caixa, ralo): a pose da prévia (giro, piso acabado) vai no clique */
       var cq = U.clique;
       U.clique = function (ctx, p, ev) {
+        /* a conexão no nó: vale o nó da prévia (no 3D o ponto do clique sai no plano do piso, longe do tubo enterrado) */
+        if (T.ctx && T.ativo() && this.cfg && this.cfg.ferramenta === "conexao-manual" && T.hoverNo && Date.now() - T.hoverNo.t < 4000) { var nH = T.hoverNo.no; T.aposClique(); T.hoverNo = null; return cq.call(this, ctx, { x: nH.x, y: nH.y, z: nH.z }, ev); }   // hid:ok ms
         if (T.ctx && T.ativo() && this.cfg && this.cfg.ferramenta === "peca" && ctx) {
           var pose = T.poseNoClique("peca", p, ev), op0 = ctx.op;
           if (!p && pose && pose.ima) p = { x: pose.x, y: pose.y, z: pose.z };
           /* item 8: o x/z da pose (no passo da grade, se ligada) — o mesmo lugar da prévia */
+          var LU = global.HidLigaCaixaUI;
+          if (pose && pose.liga && LU) {   /* a caixa e os tubos num lote só (pedido 274) */
+            var ligou = false; ctx = Object.assign({}, ctx, { op: function (o) { if (!o || o.op !== "peca") return op0(o); var b = B(), lt = LU.aoColocar(o, pose.liga, { estado: T.estado(), avaliarFam: T.ctx.famAval, ops: T.ops() }, pose.item, pose.cur, { yPiso: pose.yPiso }); ligou = !!(b && b.editarLote && b.editarLote(lt)); if (!ligou) return op0(o); } });
+            var rL = cq.call(this, ctx, p || { x: pose.x, y: pose.y, z: pose.z }, ev); if (ligou) { T.aposClique(); LU.depois(); } return rL;
+          }
           if (pose) ctx = Object.assign({}, ctx, { op: function (o) { if (o && o.op === "peca") { o.rotY = pose.rotY; if (!pose.ima && T.girouPeca && passoGiroPeca(o.peca) === 45) o.saidaGirada = true; o.x = pose.x; o.z = pose.z; if (pose.encaixe === "piso") o.y = pose.y; if (pose.ima) { o.y = pose.y; o.alturaPiso = pose.ima.altura; } } return op0(o); } });
         }
         return cq.call(this, ctx, p, ev);

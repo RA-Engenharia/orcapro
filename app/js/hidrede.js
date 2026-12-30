@@ -326,6 +326,32 @@
     ang.slice(1).forEach(function (a) { var r = Math.abs(a - ang[0]) % 90; out.desvio = Math.max(out.desvio, Math.min(r, 90 - r)); });   // hid:ok 90°: as bocas da caixa são em cruz
     return out;
   }
+  /* O TIPO E A PROFUNDIDADE DE UMA CAIXA (30/12/2026, extraído do passo 4 do gerar para a caixa do canto de 90° usar a MESMA conta — js/hidcaixa90.js):
+     o = { tipoCaixa (o pedido: "tigre", "alvenaria", "premoldado", "pvc300"), cotas: [y dos tubos], tampaY, dn (o maior), tubos: { entradas, dns, desvio }, parametros }
+     → { tipoCaixa, prof, naoTigre } */
+  function fichaCaixa(o) {
+    var par = o.parametros || {}, ys = arr(o.cotas), yT = o.tampaY, dn = o.dn, tipoC = o.tipoCaixa, r = { naoTigre: null };
+    var yMin = ys.length ? Math.min.apply(null, ys) : yT, yMax = ys.length ? Math.max.apply(null, ys) : yT, prof = r4(yT - yMin + raio(dn) + geo(par, "fundoCaixa"));
+    /* a caixa é o PRODUTO (js/hidcigeo.js, ficha do fabricante): as bocas cabem no corpo — o grupo de tubos centrado na
+       altura útil do corpo (abaixo do colarinho do prolongador); não cabendo, o mais baixo no fundo e o resto pede prolongador
+       com entrada (aviso da geometria) */
+    /* ⚠ TIGRE ONDE A NORMA ACEITA (23/12/2026 — o RT da RA: "a gente faz as caixas de alvenaria quando não der para utilizar pela norma essas caixas da Tigre"): com tipoCaixa "tigre" CADA caixa
+       decide pelos tubos que chegam nela de verdade; a que não pode sai de alvenaria e o motivo aparece na tela (js/hidcigeo.js porqueNaoTigre) */
+    var CIg = dep("HidCI", "./hidcigeo.js");
+    if (tipoC === "tigre") {
+      var lig = o.tubos || { entradas: 0, dns: [], desvio: 0 }; r.naoTigre = CIg.porqueNaoTigre({ entradas: lig.entradas, dns: lig.dns, prof: prof, desnivel: ys.length ? yMax - yMin : 0, desvio: lig.desvio });
+      if (r.naoTigre) tipoC = "alvenaria";
+    }
+    var fc = (tipoC === "pvc300" || tipoC === "tigre") && CIg && CIg.ficha ? CIg.ficha(tipoC) : null, GG = dep("HidGeo", "./biminstgeo.js");
+    if (fc && GG) {   /* só o dispositivo de PVC: a caixa de 0,60 m tem o fundo onde o tubo pede (acima) */
+      var od = GG.cotasConexao("pvc_esgoto", "luva", dn).od * 0.001, util = (fc.corpo.alt - CIg.FORMA.colarinho) * 0.001, span = yMax - yMin;   // hid:ok mm → m
+      var aLow = span + od <= util ? (util - span) / 2 : od / 2 + CIg.FORMA.chanfroFundo * 0.001;   // hid:ok mm → m
+      prof = r4(yT - yMin + aLow);
+      /* a caixa não fica mais rasa que o produto (corpo + tampa): o tubo raso entra mais alto no corpo, ainda dentro dele */
+      prof = Math.max(prof, r4((fc.corpo.alt + fc.tampa.alt) * 0.001));   // hid:ok mm → m
+    }
+    r.tipoCaixa = tipoC; r.prof = prof; return r;
+  }
   function geoTol() { return 0.01; }   // hid:ok 1 cm: a ponta do tubo e o centro da caixa saem da mesma conta (só arredondamento)
   function gerar(e) {
     e = e || {};
@@ -545,27 +571,9 @@
     }
     /* 4) as caixas: tampa no terreno, fundo abaixo do tubo mais baixo */
     cx.forEach(function (c, ci) {
-      var yT = c.yT, ys = cotaCaixa[ci].entradas.concat(cotaCaixa[ci].saida != null ? [cotaCaixa[ci].saida] : []), yMin = ys.length ? Math.min.apply(null, ys) : yT;
-      var yMax = ys.length ? Math.max.apply(null, ys) : yT, prof = r4(yT - yMin + rr(dnCol) + geo(par, "fundoCaixa"));
-      /* a caixa é o PRODUTO (js/hidcigeo.js, ficha do fabricante): as bocas cabem no corpo — o grupo de tubos centrado na
-         altura útil do corpo (abaixo do colarinho do prolongador); não cabendo, o mais baixo no fundo e o resto pede prolongador
-         com entrada (aviso da geometria) */
-      /* ⚠ TIGRE ONDE A NORMA ACEITA (23/12/2026 — o RT da RA: "a gente faz as caixas de alvenaria quando não der para utilizar pela norma essas caixas da Tigre"): com tipoCaixa "tigre" CADA caixa
-         decide pelos tubos que chegam nela de verdade; a que não pode sai de alvenaria e o motivo aparece na tela (js/hidcigeo.js porqueNaoTigre) */
-      var CIg = dep("HidCI", "./hidcigeo.js"), tipoC = tipoCx;
-      if (tipoCx === "tigre") {
-        var lig = tubosNaCaixa(novas, c); c.naoTigre = CIg.porqueNaoTigre({ entradas: lig.entradas, dns: lig.dns, prof: prof, desnivel: ys.length ? yMax - yMin : 0, desvio: lig.desvio });
-        tipoC = c.naoTigre ? "alvenaria" : "tigre";
-      }
+      var ys = cotaCaixa[ci].entradas.concat(cotaCaixa[ci].saida != null ? [cotaCaixa[ci].saida] : []), yT = c.yT, FC = fichaCaixa({ tipoCaixa: tipoCx, cotas: ys, tampaY: yT, dn: dnCol, tubos: tipoCx === "tigre" ? tubosNaCaixa(novas, c) : null, parametros: par });
+      var prof = FC.prof, tipoC = FC.tipoCaixa, pvcC = tipoC === "pvc300" || tipoC === "tigre"; if (tipoCx === "tigre") c.naoTigre = FC.naoTigre;
       c.tipoC = tipoC;
-      var pvcC = tipoC === "pvc300" || tipoC === "tigre", fc = pvcC && CIg && CIg.ficha ? CIg.ficha(tipoC) : null, GG = dep("HidGeo", "./biminstgeo.js");
-      if (fc && GG) {   /* só o dispositivo de PVC: a caixa de 0,60 m tem o fundo onde o tubo pede (acima) */
-        var od = GG.cotasConexao("pvc_esgoto", "luva", dnCol).od * 0.001, util = (fc.corpo.alt - CIg.FORMA.colarinho) * 0.001, span = yMax - yMin;   // hid:ok mm → m
-        var aLow = span + od <= util ? (util - span) / 2 : od / 2 + CIg.FORMA.chanfroFundo * 0.001;   // hid:ok mm → m
-        prof = r4(yT - yMin + aLow);
-        /* a caixa não fica mais rasa que o produto (corpo + tampa): o tubo raso entra mais alto no corpo, ainda dentro dele */
-        prof = Math.max(prof, r4((fc.corpo.alt + fc.tampa.alt) * 0.001));   // hid:ok mm → m
-      }
       var opCx = { op: "peca", id: c.id, peca: "caixa_inspecao", sistema: "esgoto", x: c.x, y: yT, z: c.z, prof: prof, tipoCaixa: tipoC, rede: redeId, redeParte: "caixa", nome: "CI-" + (ci < 9 ? "0" : "") + (ci + 1) };   /* F2 (Casa 487): CI-01, CI-02… de MONTANTE para a SAÍDA (a ordem do coletor); o usuário renomeia (instAlterar nome) */   // hid:ok numeração com 2 dígitos
       if (!pvcC) opCx.tampa = tampaCx;
       novas.unshift(opCx);
@@ -621,7 +629,7 @@
     return out;
   }
 
-  var HidRede = { VERSAO: 2, GEO_REDE: GEO_REDE, gerar: gerar, yMaxEntrada: yMaxEntrada, baldrames: baldrames, cruzamentos: cruzamentos, terrenoDe: terrenoDe, _int: { emendaEspera: emendaEspera, desceDosTubos: desceDosTubos, faltaNaQueda: faltaNaQueda,  linha: linha, noPonto: noPonto, projetar: projetar, esperasDe: esperasDe, vivas: vivas } };
+  var HidRede = { VERSAO: 2, GEO_REDE: GEO_REDE, gerar: gerar, yMaxEntrada: yMaxEntrada, fichaCaixa: fichaCaixa, baldrames: baldrames, cruzamentos: cruzamentos, terrenoDe: terrenoDe, _int: { emendaEspera: emendaEspera, desceDosTubos: desceDosTubos, faltaNaQueda: faltaNaQueda,  linha: linha, noPonto: noPonto, projetar: projetar, esperasDe: esperasDe, vivas: vivas } };
   global.HidRede = HidRede;
   if (typeof module !== "undefined" && module.exports) module.exports = HidRede;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

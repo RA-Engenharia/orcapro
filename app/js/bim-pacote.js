@@ -14489,8 +14489,12 @@ var cxE = EleManual.embutir({ estado: edit.estado, avaliar: famAval, op: opF, op
 if (cxE) ltC = BimEdit.sanear([{ op: 'lote', id: 'cx-' + opF.id, origem: (ltC.op === 'lote' && ltC.origem) || 'ele-manual', ops: lc.concat([cxE]) }])[0] || ltC;
 }
 } catch (_eC) {}
-editOp(ltC);
-S._hint(fam.nome + ' colocada' + (window.EletIlumUI && fam.mep && fam.mep.peca === 'luminaria' ? EletIlumUI.rotuloColocar() : '') + (ltA && window.EleAparelhos ? EleAparelhos.rotuloColocar() : '') + '. Barra de espaço gira 90°; clique para outra, ou Esc.');
+var lgC = null;
+try { if (pzC && pzC.liga && ltC === opF && window.HidLigaCaixaUI) lgC = BimEdit.sanear([HidLigaCaixaUI.aoColocar(JSON.parse(JSON.stringify(opF)), pzC.liga, { estado: edit.estado, avaliarFam: famAval, ops: edit.ops }, pzC.item, pzC.cur, { yPiso: pzC.yPiso })])[0] || null; } catch (_eG) { lgC = null; }
+editOp(lgC || ltC);
+if (S._colocar && S._colocar.tela && S._colocar.tela.aposClique) S._colocar.tela.aposClique();
+if (lgC) { try { HidLigaCaixaUI.depois(); } catch (_eG2) {} }
+else S._hint(fam.nome + ' colocada' + (window.EletIlumUI && fam.mep && fam.mep.peca === 'luminaria' ? EletIlumUI.rotuloColocar() : '') + (ltA && window.EleAparelhos ? EleAparelhos.rotuloColocar() : '') + '. Barra de espaço gira 90°; clique para outra, ou Esc.');
 try { if (typeof window !== 'undefined' && window.dispatchEvent && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('bim:familia-colocada', { detail: { id: idFam, famId: fsel.famId, tipoId: fsel.tipoId } })); } catch (eEv) {}
 }
 marcarFechamento();
@@ -14506,6 +14510,7 @@ if (fam.hospedagem === 'parede') {
 var ph = raycastEm(e.clientX, e.clientY) ? editParedeDoHit() : null;
 if (S._vao3 && av.abertura) { var v3 = editVaoDoHit(ph); S._vao3.mover(v3); return { vao: v3 }; }
 if (ph) { var hp = BimEdit.posicaoHospedada(ph.parede, BimEdit.tNaParede(ph.parede, ph.ponto)); pos = hp; rotY = hp.rotY; }
+if (S._colocar && S._colocar.hospedada && S._colocar.hospedada(fsel, pos, rotY)) { if (edit.ghost) edit.ghost.visible = false; return; }
 } else { var pp = editPontoPlano(e.clientX, e.clientY); if (pp) pos = { x: pp.x, y: edit.base, z: pp.z }; }
 if (!pos) { if (edit.ghost) edit.ghost.visible = false; return; }
 var b = av.caixa;

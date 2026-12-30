@@ -11302,6 +11302,7 @@
       f.vista = BD.tipoVista(id, def);
       f.ladoALado = !!st.lado && !st.max;
       try { if (window.HidEditarUI && HidEditarUI.temTuboDeitado) f.tuboDeitado = HidEditarUI.temTuboDeitado(); } catch (eT) {}
+      try { if (window.HidCaixa90UI) f.conexaoSel = HidCaixa90UI.temConexao(); } catch (eCx9) {}
       try { if (window.HidKitUI && HidKitUI.ligaveisDaSelecao) f.pecaLigavelSel = HidKitUI.ligaveisDaSelecao().length > 0; if (window.BIM && BIM.selecao) { f.duasPecasSel = ((BIM.selecao().uids) || []).length === 2; f.umaPecaSel = ((BIM.selecao().uids) || []).length === 1; } } catch (eL) {}   /* a seleção muda sem op: fora do cache */
       /* o cálculo de concreto não é op do modelo: pergunta direto, fora do cache */
       try { if (window.ConcUI && ConcUI.ultimoCalculo) f.concCalculado = !!ConcUI.ultimoCalculo(); } catch (eC) {}
@@ -11866,6 +11867,9 @@
         try { if (window.HidFichaPecaUI && HidFichaPecaUI.itensMenu) itNiv = HidFichaPecaUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eFp) {}
         /* SUBSTITUIR A CONEXÃO (26/12/2026, js/hidsubstituirui.js): as peças que servem naquele ponto, por foto */
         try { if (window.HidSubstituirUI && HidSubstituirUI.itensMenu) itNiv = HidSubstituirUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eSb) {}
+        /* TROCAR CONEXÃO POR CAIXA (30/12/2026, js/hidcaixa90ui.js): na conexão do esgoto ou na área selecionada */
+        try { if (window.HidCaixa90UI) itNiv = HidCaixa90UI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eC9) {}
+        try { if (window.HidLigaCaixaUI) itNiv = HidLigaCaixaUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eL9) {}
         /* QUADRO ELÉTRICO (29/12/2026, js/elequadroabre.js): abrir a tampa, ver por dentro, ver de perto */
         try { if (window.EleQuadroAbre) itNiv = EleQuadroAbre.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eQa) {}
         /* SELECIONAR A REDE (01/12/2026, js/hidselredeui.js): trecho, sistema, isolar e trocar sistema no tubo; sistema na caixa, conexão e registro */

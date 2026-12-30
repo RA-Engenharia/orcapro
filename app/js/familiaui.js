@@ -109,10 +109,22 @@
          forma velha e as bocas não desciam com o Prolongador. Cópia que é só versão antiga (soAntiga) passa a usar a forma do catálogo; os tipos
          e os valores dela ficam. Família que o usuário editou (parâmetro renomeado/criado) não entra aqui. */
       var FORMA = ["solidos", "conectores", "quantitativo", "sistemas"], formaVelha = soAntiga && FORMA.some(function (k) { return cat[k] !== undefined && JSON.stringify(g[k]) !== JSON.stringify(cat[k]); });
-      if (!falta.length && !pNovos.length && !formaVelha) return g;
+      /* ⚠ A FÓRMULA QUE ALIMENTA A FORMA VEM JUNTO (30/12/2026, print do Rogério: interruptor de 2 e 3 módulos com a placa DEITADA sobre a caixa 4×2 em pé, "às vezes").
+         A 1.2.654 pôs a placa em pé mudando a FÓRMULA de Placa_L/Placa_A; a cópia guardada antes recebia os sólidos novos e continuava com a fórmula velha, e só
+         quem tinha a cópia via o defeito. Só o parâmetro CALCULADO dos dois lados: valor digitado e valor de tipo da guardada ficam como estão. */
+      var fCat = {}; (cat.parametros || []).forEach(function (p) { if (p && p.nome && p.formula) fCat[p.nome] = p; });
+      var fVelha = soAntiga && (g.parametros || []).some(function (p) { return p && p.formula && fCat[p.nome] && fCat[p.nome].formula !== p.formula; });
+      /* o tipo que a guardada já tinha recebe o valor DELE no parâmetro que não preenchia: só com o padrão, o quadro de 12 módulos por fileira virava de 6, a tomada de 20 A
+         saía com o furo da de 10 A e o interruptor paralelo com a tecla do simples. Valor guardado não muda, e padrão que o usuário editou também não */
+      var pOk = {}, tCat = {}, vFalta = []; pNovos.forEach(function (p) { pOk[p.nome] = 1; }); cat.tipos.forEach(function (t) { if (t && t.id) tCat[t.id] = t.valores || {}; });
+      if (soAntiga) (g.parametros || []).forEach(function (p) { if (p && p.nome && !p.formula) (cat.parametros || []).forEach(function (q) { if (q && q.nome === p.nome && JSON.stringify(q.valor) === JSON.stringify(p.valor)) pOk[p.nome] = 1; }); });
+      g.tipos.forEach(function (t, i) { var v = t && t.id && tCat[t.id]; if (v) Object.keys(v).forEach(function (k) { if (pOk[k] && !(t.valores && Object.prototype.hasOwnProperty.call(t.valores, k))) vFalta.push([i, k, v[k]]); }); });
+      if (!falta.length && !pNovos.length && !formaVelha && !fVelha && !vFalta.length) return g;
       var c = JSON.parse(JSON.stringify(g));
+      if (fVelha) c.parametros.forEach(function (p) { var q = p && p.formula && fCat[p.nome]; if (q && q.formula !== p.formula) { p.formula = q.formula; if (q.descricao) p.descricao = q.descricao; } });
       if (formaVelha) FORMA.forEach(function (k) { if (cat[k] !== undefined) c[k] = JSON.parse(JSON.stringify(cat[k])); });
       if (pNovos.length) c.parametros = (c.parametros || []).concat(JSON.parse(JSON.stringify(pNovos)));
+      vFalta.forEach(function (x) { var t = c.tipos[x[0]]; t.valores = t.valores || {}; t.valores[x[1]] = x[2]; });
       if (falta.length) c.tipos = c.tipos.concat(JSON.parse(JSON.stringify(falta)));
       return c;
     },

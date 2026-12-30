@@ -93,6 +93,8 @@
     ["umaPecaSel", "Selecione antes o trecho do meio (ou um joelho dele) entre dois tubos.", "hid-religar"],
     ["duasPecasSel", "Selecione antes duas peças do mesmo traçado (Ctrl+clique soma).", "hid-apagar-caminho"],
     ["pecaLigavelSel", "Selecione antes as peças a ligar (aparelhos ou equipamentos; Ctrl+clique soma).", "hid-ligar-selecao"],
+    /* js/hidcaixa90ui.js: a conexão, ou a área com tubos e conexões */
+    ["conexaoSel", "Selecione antes a conexão do esgoto, ou arraste uma janela em volta dos tubos e conexões.", "hid-trocar-caixa"],
     ["tuboDeitado", "Selecione antes um tubo deitado (clique nele no 3D ou na planta).", "hid-desvio45"],
     /* js/hidparede.js: parede do editor OU face de um modelo aberto (IFC) */
     ["paredeOuModelo", "Não há parede no modelo. Lance as paredes em Arquitetura › Parede ou abra um modelo IFC.", "hid-parede"],

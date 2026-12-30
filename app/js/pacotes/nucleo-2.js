@@ -14470,6 +14470,7 @@ for (k in m) if (Object.prototype.hasOwnProperty.call(m, k)) f[k] = m[k];
 f.vista = BD.tipoVista(id, def);
 f.ladoALado = !!st.lado && !st.max;
 try { if (window.HidEditarUI && HidEditarUI.temTuboDeitado) f.tuboDeitado = HidEditarUI.temTuboDeitado(); } catch (eT) {}
+try { if (window.HidCaixa90UI) f.conexaoSel = HidCaixa90UI.temConexao(); } catch (eCx9) {}
 try { if (window.HidKitUI && HidKitUI.ligaveisDaSelecao) f.pecaLigavelSel = HidKitUI.ligaveisDaSelecao().length > 0; if (window.BIM && BIM.selecao) { f.duasPecasSel = ((BIM.selecao().uids) || []).length === 2; f.umaPecaSel = ((BIM.selecao().uids) || []).length === 1; } } catch (eL) {}
 try { if (window.ConcUI && ConcUI.ultimoCalculo) f.concCalculado = !!ConcUI.ultimoCalculo(); } catch (eC) {}
 return f;
@@ -14947,6 +14948,8 @@ try { if (window.HidLoucaPresa) itNiv = itNiv.concat(HidLoucaPresa.itensMenu({ u
 try { if (window.HidSubirTuboUI && HidSubirTuboUI.itensMenu) itNiv = itNiv.concat(HidSubirTuboUI.itensMenu({ uid: sob || uid })); } catch (eSt) {}
 try { if (window.HidFichaPecaUI && HidFichaPecaUI.itensMenu) itNiv = HidFichaPecaUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eFp) {}
 try { if (window.HidSubstituirUI && HidSubstituirUI.itensMenu) itNiv = HidSubstituirUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eSb) {}
+try { if (window.HidCaixa90UI) itNiv = HidCaixa90UI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eC9) {}
+try { if (window.HidLigaCaixaUI) itNiv = HidLigaCaixaUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eL9) {}
 try { if (window.EleQuadroAbre) itNiv = EleQuadroAbre.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eQa) {}
 try { if (window.HidSelRedeUI && HidSelRedeUI.itensMenu) itNiv = itNiv.concat(HidSelRedeUI.itensMenu({ uid: sob || uid })); } catch (eSr) {}
 try { if (window.HidEditarUI && HidEditarUI.itensMenu) itNiv = itNiv.concat(HidEditarUI.itensMenu({ uid: sob || uid, ponto: extra.pontoPlanta ? { x: extra.pontoPlanta[0], z: extra.pontoPlanta[1] } : null })); } catch (eEd) {}
@@ -93804,5 +93807,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=3ed73c2b16"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=2fcbec7f1c","modulo":true},{"src":"js/bim-pacote.js?v=838d8c5e1e","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=225ffe1a50"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=48ce1632e6"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=15e4186eb2"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=dc128b5201"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=2fcbec7f1c","modulo":true},{"src":"js/bim-pacote.js?v=8ae7e87df2","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=9cc1844f18"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=48ce1632e6"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=15e4186eb2"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

@@ -129,7 +129,7 @@
 .pm-esq-frente-vidro { fill: var(--d2-sel); fill-opacity: .22; stroke: none; }
 .pm-esq-quina { fill: none; stroke: var(--d2-sel); stroke-width: 1; }
 .pm-vcota { fill: none; stroke: var(--d2-sel); stroke-width: 1; }
-.pm-vcota-tx { fill: var(--d2-sel); font-family: inherit; font-weight: 600; letter-spacing: 0; word-spacing: 0; paint-order: stroke; stroke: var(--d2-papel); stroke-width: 3px; stroke-linejoin: round; }
+.pm-vcota-tx { fill: var(--d2-sel); font-family: inherit; font-weight: 600; letter-spacing: 0; word-spacing: 0; paint-order: stroke; stroke: var(--d2-papel); stroke-width: 3px; stroke-linejoin: round; }   /* ⚠ a espessura vem no próprio texto (js/bimplantamodelar.js e js/bimvistamodelar.js): em 3 px o contorno do número são 3 METROS do desenho, e ele apagava a parede e a porta da prévia (30/12/2026) */
 .pm-choque { stroke: var(--vermelho); }
 .pm-esq-ferragem.pm-choque { fill: var(--vermelho); }
 .pm-seta { cursor: pointer; }

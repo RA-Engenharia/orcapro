@@ -7515,6 +7515,9 @@ function regra(id, o) { o.id = id; R[id] = o; }
 regra("gas13103", { gravidade: "alerta", custo: 0, motor: false, titulo: "Aparelho a gás (NBR 13103)",
 porque: "Local proibido, volume e ventilação permanente do ambiente, exaustão (cobertura, trechos, terminal na fachada), posição do aquecedor, registros e os pontos de gás e de força — os valores da ABNT NBR 13103:2024, com o item em cada achado.",
 fonte: "ABNT NBR 13103:2024 — valores com o item (exemplar não licenciado à RA; 6ª ed. = 2020 + Emenda 1, lida e conferida)", corrigir: "Conforme o achado: trocar o tipo, ajustar a altura, lançar a tomada — ou mudar o aparelho de lugar" });
+regra("esgoto.canto90", { gravidade: "alerta", custo: 0, motor: false, titulo: "Canto de 90° enterrado sem caixa de inspeção",
+porque: "Na rede enterrada a mudança de direção é feita em caixa de inspeção: sem ela não há por onde desentupir o canto. O desvio de 45° sozinho fica como está (decisão do responsável técnico).",
+fonte: "ABNT NBR 8160:1999, 4.2.6.2 (desvios e junções de tubulação enterrada em caixa de inspeção ou poço de visita)", corrigir: "Pôr a caixa de inspeção no lugar das curvas (com a prévia; a rede segue com o caimento)" });
 regra("hid.nicho", { gravidade: "alerta", custo: 0, motor: false, titulo: "Abrigo do hidrômetro: parede fina para o nicho",
 porque: "A concessionária pede nicho com profundidade mínima; parede mais fina não comporta o abrigo e o vão atravessa a parede (sem fundo).",
 fonte: "padrão da concessionária escolhida na família (COPASA: cartilha v6 out/2022, p. 5 — nicho de no mínimo 12 cm); DMAE e SABESP sem profundidade mínima lida", corrigir: "Engrossar a parede (ou mudar o hidrômetro de lugar) até caber o nicho" });
@@ -8351,6 +8354,13 @@ corrigir: g.corrigir && arr(g.corrigir.ops).length ? { tipo: "ops", ops: g.corri
 contGas[grav]++;
 });
 cont.gas = contGas;
+cont.canto90 = 0;
+arr(E.cantos90).forEach(function (c) {
+var ids = arr(c.ids).map(String); if (!noEscopo(ids)) return;
+out.push({ id: "esgoto.canto90#" + (out.length + 1), regra: "esgoto.canto90", gravidade: R["esgoto.canto90"].gravidade, titulo: R["esgoto.canto90"].titulo, texto: c.texto, porque: R["esgoto.canto90"].porque, fonte: R["esgoto.canto90"].fonte, ids: ids, obstaculo: null,
+ponto: { x: r4(c.ponto.x), y: r4(c.ponto.y), z: r4(c.ponto.z) }, corrigir: { tipo: "caixa90", ids: ids.slice(), texto: R["esgoto.canto90"].corrigir } });
+cont.canto90++;
+});
 var ordG = { dura: 0, alerta: 1, sugestao: 2 }, ordR = Object.keys(R);
 out.sort(function (a, b) { return ordG[a.gravidade] - ordG[b.gravidade] || ordR.indexOf(a.regra) - ordR.indexOf(b.regra); });
 return { versao: 1, apontamentos: out, nota: nota, conceito: conceito, contagem: cont, custo: r4(custo), custoMotor: r4(custoMotor), trechos: T.length, pendencias: N.pendencias() };
@@ -8392,7 +8402,9 @@ if (HMi && typeof avaliarFam === "function") {
 try { semMist = HMi.precisa(estado, avaliarFam).filter(function (p) { return !p.montado && p.comAF && p.comAQ; }); } catch (eM) { semMist = []; }
 try { cruzaA = HMi.cruzamentos(estado); } catch (eC) { cruzaA = []; }
 }
-return { semMisturador: semMist, cruzamentosAgua: cruzaA, trechos: trechos, acessorios: acessorios, pecas: pecas, caixas: caixas, aparelhos: aparelhos, obstaculos: obst, ambientes: obst.ambientes || [], escopo: extra.escopo || null, parametros: extra.parametros || {}, piso: extra.piso, gas: gas, corpos: corpos, aparentes: aparentesE, nichos: nichos };
+var HC9 = dep("HidCaixa90", "./hidcaixa90.js"), cant = [];
+if (HC9 && HC9.achados) { try { cant = HC9.achados({ estado: estado, avaliarFam: avaliarFam }, { parametros: extra.parametros }); } catch (eC9) { cant = []; } }
+return { semMisturador: semMist, cruzamentosAgua: cruzaA, cantos90: cant, trechos: trechos, acessorios: acessorios, pecas: pecas, caixas: caixas, aparelhos: aparelhos, obstaculos: obst, ambientes: obst.ambientes || [], escopo: extra.escopo || null, parametros: extra.parametros || {}, piso: extra.piso, gas: gas, corpos: corpos, aparentes: aparentesE, nichos: nichos };
 }
 function resumo(A) {
 if (!A) return "";
@@ -8580,6 +8592,13 @@ var r = HMi.transpor(ctx, par); if (!r.ok) return { ok: false, motivo: r.motivo 
 var np = naoPiora(ctx, r.ops, "cruzamento", null); if (!np.ok) return { ok: false, motivo: "transpor " + par.a + " e " + par.b + ": " + np.motivo };
 return { ok: true, ops: r.ops, texto: r.texto, mudados: r.mudados, apagados: [] };
 }
+function corrigirCanto(ctx, a) {
+var H9 = dep("HidCaixa90", "./hidcaixa90.js"); if (!H9) return { ok: false, motivo: "o motor das caixas (js/hidcaixa90.js) não está carregado" };
+var ch = a.ids.join("|"), c = H9.cantos(ctx.estado, {}).filter(function (q) { return q.ids.join("|") === ch; })[0]; if (!c) return { ok: false, motivo: "o canto mudou: rode o Verificar sistemas de novo" };
+var r = H9.proporCanto(ctx, c, {}); if (!r.ok) return { ok: false, motivo: "caixa de inspeção no canto: " + r.motivo };
+var np = naoPiora(ctx, r.ops, "caixa90", null); if (!np.ok) return { ok: false, motivo: "caixa de inspeção no canto: " + np.motivo };
+return { ok: true, ops: r.ops, texto: r.texto, mudados: r.mudados.concat(r.caixas.map(function (k) { return k.id; })), apagados: r.apagados };
+}
 function religarCaixa(ctx, caixa) {
 var HRl = dep("HidCaixaReligar", "./hidcaixareligar.js"); if (!HRl) return { ok: false, motivo: "o motor de religar a caixa não está carregado" };
 var r = HRl.propor(ctx, caixa); if (!r.ok) return r;
@@ -8602,6 +8621,7 @@ if (a.regra === "estrutura.laje") return { tipo: "passante", texto: "Lançar o p
 if (a.regra === "instalacao.aparente" && c.tipo === "embutir") return { tipo: "embutir", texto: c.texto };
 if (c.tipo === "misturador") return { tipo: "misturador", texto: c.texto, famInst: c.famInst };
 if (c.tipo === "cruzamento") return { tipo: "cruzamento", texto: c.texto, par: c.par };
+if (c.tipo === "caixa90") return { tipo: "caixa90", texto: c.texto };
 if (c.tipo === "ops" && arr(c.ops).length) return { tipo: "ops", texto: c.texto, ops: c.ops };
 if (c.tipo === "refazer" && arr(c.aparelhos).length) return { tipo: "tracar", texto: "Refazer pelo Traçar automaticamente (o traçado deste aparelho é refeito, com a prévia)", aparelhos: c.aparelhos };
 if (c.tipo === "rt") return { tipo: "rt", texto: c.texto };
@@ -8646,6 +8666,7 @@ else if (c.tipo === "tomada") r = corrigirTomada(ctx, a);
 else if (c.tipo === "misturador") r = corrigirMisturador(ctx, a);
 else if (c.tipo === "cruzamento") r = corrigirCruzamento(ctx, a);
 else if (c.tipo === "caixaReligar") r = religarCaixa(ctx, c.caixa);
+else if (c.tipo === "caixa90") r = corrigirCanto(ctx, a);
 else if (c.tipo === "ops") r = { ok: true, ops: JSON.parse(JSON.stringify(c.ops)), texto: c.texto, mudados: c.ops.map(function (o) { return String(o.id); }), apagados: c.ops.filter(function (o) { return o.op === "apagar"; }).map(function (o) { return String(o.id); }) };
 else return { ok: false, tela: c.tipo, motivo: c.texto, famInst: c.famInst || null, aparelhos: c.aparelhos || null };
 } catch (e) { r = { ok: false, motivo: "a correção falhou: " + (e && e.message ? e.message : e) }; }
@@ -16879,6 +16900,23 @@ out.dns.push(num(o.dn, 0)); ang.push(Math.atan2(o.p2.z - o.p1.z, o.p2.x - o.p1.x
 ang.slice(1).forEach(function (a) { var r = Math.abs(a - ang[0]) % 90; out.desvio = Math.max(out.desvio, Math.min(r, 90 - r)); });
 return out;
 }
+function fichaCaixa(o) {
+var par = o.parametros || {}, ys = arr(o.cotas), yT = o.tampaY, dn = o.dn, tipoC = o.tipoCaixa, r = { naoTigre: null };
+var yMin = ys.length ? Math.min.apply(null, ys) : yT, yMax = ys.length ? Math.max.apply(null, ys) : yT, prof = r4(yT - yMin + raio(dn) + geo(par, "fundoCaixa"));
+var CIg = dep("HidCI", "./hidcigeo.js");
+if (tipoC === "tigre") {
+var lig = o.tubos || { entradas: 0, dns: [], desvio: 0 }; r.naoTigre = CIg.porqueNaoTigre({ entradas: lig.entradas, dns: lig.dns, prof: prof, desnivel: ys.length ? yMax - yMin : 0, desvio: lig.desvio });
+if (r.naoTigre) tipoC = "alvenaria";
+}
+var fc = (tipoC === "pvc300" || tipoC === "tigre") && CIg && CIg.ficha ? CIg.ficha(tipoC) : null, GG = dep("HidGeo", "./biminstgeo.js");
+if (fc && GG) {
+var od = GG.cotasConexao("pvc_esgoto", "luva", dn).od * 0.001, util = (fc.corpo.alt - CIg.FORMA.colarinho) * 0.001, span = yMax - yMin;
+var aLow = span + od <= util ? (util - span) / 2 : od / 2 + CIg.FORMA.chanfroFundo * 0.001;
+prof = r4(yT - yMin + aLow);
+prof = Math.max(prof, r4((fc.corpo.alt + fc.tampa.alt) * 0.001));
+}
+r.tipoCaixa = tipoC; r.prof = prof; return r;
+}
 function geoTol() { return 0.01; }
 function gerar(e) {
 e = e || {};
@@ -17055,21 +17093,9 @@ var PA = Lh.P[Lh.P.length - 2], PB = Lh.P[Lh.P.length - 1], dU = d2(PA, PB) || 1
 novas.push({ op: "trecho", id: redeId + "-saida", sistema: "esgoto", material: "pvc_esgoto", dn: dnCol, p1: { x: cU.x, y: ySa, z: cU.z }, p2: { x: r4(cU.x + uU.x * Ls), y: chao4(ySa - iC * Ls), z: r4(cU.z + uU.z * Ls) }, continua: "p2", rede: redeId, redeParte: "saida" });
 }
 cx.forEach(function (c, ci) {
-var yT = c.yT, ys = cotaCaixa[ci].entradas.concat(cotaCaixa[ci].saida != null ? [cotaCaixa[ci].saida] : []), yMin = ys.length ? Math.min.apply(null, ys) : yT;
-var yMax = ys.length ? Math.max.apply(null, ys) : yT, prof = r4(yT - yMin + rr(dnCol) + geo(par, "fundoCaixa"));
-var CIg = dep("HidCI", "./hidcigeo.js"), tipoC = tipoCx;
-if (tipoCx === "tigre") {
-var lig = tubosNaCaixa(novas, c); c.naoTigre = CIg.porqueNaoTigre({ entradas: lig.entradas, dns: lig.dns, prof: prof, desnivel: ys.length ? yMax - yMin : 0, desvio: lig.desvio });
-tipoC = c.naoTigre ? "alvenaria" : "tigre";
-}
+var ys = cotaCaixa[ci].entradas.concat(cotaCaixa[ci].saida != null ? [cotaCaixa[ci].saida] : []), yT = c.yT, FC = fichaCaixa({ tipoCaixa: tipoCx, cotas: ys, tampaY: yT, dn: dnCol, tubos: tipoCx === "tigre" ? tubosNaCaixa(novas, c) : null, parametros: par });
+var prof = FC.prof, tipoC = FC.tipoCaixa, pvcC = tipoC === "pvc300" || tipoC === "tigre"; if (tipoCx === "tigre") c.naoTigre = FC.naoTigre;
 c.tipoC = tipoC;
-var pvcC = tipoC === "pvc300" || tipoC === "tigre", fc = pvcC && CIg && CIg.ficha ? CIg.ficha(tipoC) : null, GG = dep("HidGeo", "./biminstgeo.js");
-if (fc && GG) {
-var od = GG.cotasConexao("pvc_esgoto", "luva", dnCol).od * 0.001, util = (fc.corpo.alt - CIg.FORMA.colarinho) * 0.001, span = yMax - yMin;
-var aLow = span + od <= util ? (util - span) / 2 : od / 2 + CIg.FORMA.chanfroFundo * 0.001;
-prof = r4(yT - yMin + aLow);
-prof = Math.max(prof, r4((fc.corpo.alt + fc.tampa.alt) * 0.001));
-}
 var opCx = { op: "peca", id: c.id, peca: "caixa_inspecao", sistema: "esgoto", x: c.x, y: yT, z: c.z, prof: prof, tipoCaixa: tipoC, rede: redeId, redeParte: "caixa", nome: "CI-" + (ci < 9 ? "0" : "") + (ci + 1) };
 if (!pvcC) opCx.tampa = tampaCx;
 novas.unshift(opCx);
@@ -17116,7 +17142,7 @@ out.ops = limpar.filter(function (o) { return !(o.op === "trecho" && emendadas[o
 out.terreno = T.y; out.modo = modo; out.ok = !!novas.length;
 return out;
 }
-var HidRede = { VERSAO: 2, GEO_REDE: GEO_REDE, gerar: gerar, yMaxEntrada: yMaxEntrada, baldrames: baldrames, cruzamentos: cruzamentos, terrenoDe: terrenoDe, _int: { emendaEspera: emendaEspera, desceDosTubos: desceDosTubos, faltaNaQueda: faltaNaQueda, linha: linha, noPonto: noPonto, projetar: projetar, esperasDe: esperasDe, vivas: vivas } };
+var HidRede = { VERSAO: 2, GEO_REDE: GEO_REDE, gerar: gerar, yMaxEntrada: yMaxEntrada, fichaCaixa: fichaCaixa, baldrames: baldrames, cruzamentos: cruzamentos, terrenoDe: terrenoDe, _int: { emendaEspera: emendaEspera, desceDosTubos: desceDosTubos, faltaNaQueda: faltaNaQueda, linha: linha, noPonto: noPonto, projetar: projetar, esperasDe: esperasDe, vivas: vivas } };
 global.HidRede = HidRede;
 if (typeof module !== "undefined" && module.exports) module.exports = HidRede;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -21473,6 +21499,987 @@ return out;
 var HidCaixas = { VERSAO: 1, listar: listar, ordenar: ordenar, nomear: nomear, renomear: renomear, cadeia: cadeia, ligarMapa: ligarMapa, nomeDe: nomeDe, FAMILIAS: FAMILIAS };
 global.HidCaixas = HidCaixas;
 if (typeof module !== "undefined" && module.exports) module.exports = HidCaixas;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidcaixa90.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
+function arr(a) { return Array.isArray(a) ? a : []; }
+function txt(v) { return v == null ? "" : String(v); }
+function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
+var CASAS = 10000;
+function r4(v) { return Math.round(v * CASAS) / CASAS; }
+function chao4(v) { return Math.floor(v * CASAS + 1e-6) / CASAS; }
+function copia(o) { return JSON.parse(JSON.stringify(o)); }
+function P(p) { return { x: num(p.x, 0), y: num(p.y, 0), z: num(p.z, 0) }; }
+function d2(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)); }
+function d3(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
+function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function cm(v) { return String(Math.round(v * 100)).replace(".", ","); }
+function grau(rad) { return rad * 180 / Math.PI; }
+var EPS = 1e-6;
+var GEO = {
+desvioMin: 67.5,
+desvioCurva: 20,
+entreCurvas: 0.60,
+dnMin: 100,
+no: 0.02,
+captura: 0.28,
+caixaPega: 0.35,
+raio: 0.30,
+parede: 0.15,
+raioTigre: 0.20,
+bocaTigre: 0.23,
+raioGordura: 0.20,
+folgaParede: 0.10,
+retaMin: 0.10,
+quedaTigre: 0.02,
+boca: 0.02,
+meio: 0.002
+};
+var MARCAS_GERADO = ["kit", "kitParte", "kitAss", "kitTipo", "amb", "ambInfo"];
+function deitado(t) { var L = d2(t.p1, t.p2); return L > 0.01 && Math.abs(num(t.p1.y, 0) - num(t.p2.y, 0)) < L * 0.5; }
+function outra(k) { return k === "p1" ? "p2" : "p1"; }
+function dirP(a, b) { var L = d2(a, b) || 1; return { x: (b.x - a.x) / L, z: (b.z - a.z) / L }; }
+function giro(u, v) { return grau(Math.atan2(u.x * v.z - u.z * v.x, u.x * v.x + u.z * v.z)); }
+function cruza(a, b) {
+var ux = a.p2.x - a.p1.x, uz = a.p2.z - a.p1.z, vx = b.p2.x - b.p1.x, vz = b.p2.z - b.p1.z, den = ux * vz - uz * vx;
+if (Math.abs(den) < 1e-3 * d2(a.p1, a.p2) * d2(b.p1, b.p2)) return null;
+var s = ((b.p1.x - a.p1.x) * vz - (b.p1.z - a.p1.z) * vx) / den;
+return { x: a.p1.x + ux * s, z: a.p1.z + uz * s };
+}
+function noEixo(t, q) {
+var L = d2(t.p1, t.p2) || 1, u = dirP(t.p1, t.p2), s = (q.x - t.p1.x) * u.x + (q.z - t.p1.z) * u.z;
+return { s: s, L: L, lado: Math.abs((q.x - t.p1.x) * u.z - (q.z - t.p1.z) * u.x), y: t.p1.y + (t.p2.y - t.p1.y) * s / L, x: t.p1.x + u.x * s, z: t.p1.z + u.z * s };
+}
+function demolido(t) { return !!(t && t.faseDemolida && String(t.faseDemolida) !== "Nenhum"); }
+function base(estado, o) {
+var par = (o && o.parametros) || {}, HR = dep("HidRede", "./hidrede.js"), HI = dep("HidImplantacao", "./hidimplantacao.js"), HC = dep("HidCaixas", "./hidcaixas.js"), ter = null, ws = [];
+try { ter = HR && HR.terrenoDe ? HR.terrenoDe(estado, par) : null; } catch (e) { ter = null; }
+try { ws = HI && HI._int && HI._int.paredes ? arr(HI._int.paredes(estado, { parametros: par })) : []; } catch (e2) { ws = []; }
+return { estado: estado, par: par, HR: HR, HI: HI, paredes: ws, yRef: ter ? ter.y : 0, temCasa: ws.length > 0 || arr(estado && estado.ambientes).length > 0, caixas: HC && HC.listar ? HC.listar(estado) : [] };
+}
+function tampaEm(b, p) { var N = dep("HidNivel", "./hidnivel.js"); try { return N ? num(N.em(b.estado, { x: p.x, z: p.z }, b.yRef, b.par).y, b.yRef) : b.yRef; } catch (e) { return b.yRef; } }
+function dentro(b, p) { try { return b.HI && b.HI.dentro ? b.HI.dentro(b.estado, { x: p.x, z: p.z }, { parametros: b.par }) : { dentro: false }; } catch (e) { return { dentro: false }; } }
+function enterrado(b, p, y, dn) { return y + num(dn, 0) / 2000 < tampaEm(b, p) - EPS; }
+function imin(sis, dn) { var B = dep("BimInst", "./biminst.js"); try { return num(B.declMinDn(sis, num(dn, 0)), 1) / 100; } catch (e) { return 0.01; } }
+function iMaxima() {
+var N = dep("HidNormas", "./hidnormas.js"), t = null; try { t = N && N.tabela ? N.tabela("es8160.declividade_maxima") : null; } catch (e) { t = null; }
+return t && t.linhas && t.linhas[0] ? num(t.linhas[0].valor, 5) / 100 : 0.05;
+}
+function cantos(estado, o) {
+o = o || {};
+var sis = o.sistema || "esgoto", b = o.base || base(estado, o), dnMin = num(o.dnMin, GEO.dnMin);
+var T = arr(estado && estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t && t.sistema === sis && num(t.dn, 0) >= dnMin && !demolido(t) && deitado(t); });
+var pontas = []; T.forEach(function (t) { pontas.push({ t: t, k: "p1" }, { t: t, k: "p2" }); });
+var grade = {}, C0 = 0.5;
+pontas.forEach(function (q) { var p = q.t[q.k], k = Math.floor(p.x / C0) + "|" + Math.floor(p.z / C0); (grade[k] = grade[k] || []).push(q); });
+function vizinhas(p, fora) {
+var out = [], i0 = Math.floor(p.x / C0), j0 = Math.floor(p.z / C0);
+for (var i = i0 - 1; i <= i0 + 1; i++) for (var j = j0 - 1; j <= j0 + 1; j++) arr(grade[i + "|" + j]).forEach(function (q) { if (q.t !== fora && d3(q.t[q.k], p) <= GEO.no) out.push(q); });
+return out;
+}
+function temCaixa(p) { return b.caixas.some(function (c) { return d2(c, p) <= (c.tipo === "CG" ? GEO.raioGordura + GEO.no : GEO.caixaPega); }); }
+var out = [], visto = {};
+function segue(a, ka, atual, kSai, soma, meio, nos) {
+var N = atual[kSai]; if (temCaixa(N)) return;
+vizinhas(N, atual).forEach(function (q) {
+var u = q.t; if (u === a || meio.indexOf(u) >= 0) return;
+var g = giro(dirP(atual[outra(kSai)], N), dirP(N, u[outra(q.k)]));
+if (Math.abs(g) < GEO.desvioCurva || (soma && g * soma < 0)) return;
+var tot = soma + g, nn = nos.concat([P(N)]);
+if (Math.abs(tot) >= GEO.desvioMin) {
+var ids = [txt(a.id)].concat(meio.map(function (m) { return txt(m.id); })).concat([txt(u.id)]), chave = ids.slice().sort().join("|");
+if (visto[chave]) return; visto[chave] = 1;
+var aChega = ka === "p2", uChega = q.k === "p2"; if (aChega === uChega) return;
+out.push(montar(aChega ? { t: a, k: ka } : { t: u, k: q.k }, aChega ? { t: u, k: q.k } : { t: a, k: ka }, meio, nn, Math.abs(tot)));
+return;
+}
+if (d2(u.p1, u.p2) <= GEO.entreCurvas) segue(a, ka, u, outra(q.k), tot, meio.concat([u]), nn);
+});
+}
+function montar(ent, sai, meio, nos, desvio) {
+var C = cruza(ent.t, sai.t) || { x: (nos[0].x + nos[nos.length - 1].x) / 2, z: (nos[0].z + nos[nos.length - 1].z) / 2 }, y = ent.t[ent.k].y, dn = Math.max(num(ent.t.dn, 0), num(sai.t.dn, 0));
+var lug = [C].concat(nos).map(function (q) { return dentro(b, q); }).filter(function (r) { return r.dentro; })[0] || null;
+return { a: txt(ent.t.id), b: txt(sai.t.id), meio: meio.map(function (m) { return txt(m.id); }), nos: nos, desvio: Math.round(desvio * 10) / 10, ponto: { x: r4(C.x), z: r4(C.z) }, y: y, dn: dn, sistema: sis,
+ids: [txt(ent.t.id)].concat(meio.map(function (m) { return txt(m.id); })).concat([txt(sai.t.id)]), fora: !lug, motivoDentro: lug ? lug.motivo : null, enterrado: enterrado(b, C, y, dn), temCasa: b.temCasa };
+}
+T.forEach(function (t) { ["p1", "p2"].forEach(function (k) { segue(t, k, t, k, 0, [], []); }); });
+return out;
+}
+function cobra(c) { return c.fora && c.enterrado && c.temCasa; }
+function verticeDe(estado, nos, some, sistema) {
+var fora = {}; arr(some).forEach(function (id) { fora[txt(id)] = 1; });
+var v = { sistema: sistema, nos: nos, some: arr(some).map(txt), pontas: [], passa: [] };
+arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) {
+if (t.sistema !== sistema || fora[txt(t.id)] || demolido(t)) return;
+var toca = false;
+["p1", "p2"].forEach(function (k) { if (!toca && nos.some(function (n) { return d3(n, t[k]) <= GEO.no; })) { v.pontas.push({ id: txt(t.id), k: k }); toca = true; } });
+if (!toca && deitado(t) && nos.some(function (n) { var e = noEixo(t, n); return e.s > GEO.no && e.s < e.L - GEO.no && e.lado <= GEO.no && Math.abs(e.y - n.y) <= GEO.no; })) v.passa.push(txt(t.id));
+});
+return v;
+}
+function verticeDoCanto(estado, c) { var v = verticeDe(estado, c.nos, c.meio, c.sistema); v.canto = c; v.principal = c.a; return v; }
+function vertices(estado, avaliarFam, uids, R0) {
+var B = dep("BimInst", "./biminst.js"), R = R0 || (B ? B.rede(estado, avaliarFam) : null), sel = {}, porId = {};
+arr(uids).forEach(function (u) { sel[txt(u).replace(/^edit:/, "")] = 1; });
+arr(R && R.trechos).forEach(function (t) { porId[txt(t.id)] = t; });
+var ok = arr(R && R.conexoes).filter(function (c) { return !c.soQto && c.tipo !== "reducao" && arr(c.ramos).length > 0; }), escolhidas = ok.filter(function (c) { return sel[txt(c.id)]; });
+if (!escolhidas.length) escolhidas = ok.filter(function (c) { return c.ramos.length > 1 && c.ramos.every(function (id) { return sel[txt(id)]; }); });
+var ign = 0, nos = [];
+escolhidas.forEach(function (c) {
+var t = porId[txt(c.ramos[0])], s = t && t.sistema; if (s !== "esgoto" && s !== "pluvial") { ign++; return; }
+var n = nos.filter(function (q) { return q.sistema === s && d3(q.p, c) <= GEO.no; })[0];
+if (!n) { n = { sistema: s, p: P(c), ramos: {}, g: nos.length }; nos.push(n); }
+c.ramos.forEach(function (id) { n.ramos[txt(id)] = 1; });
+});
+var some = {};
+function curto(id) { var t = porId[id]; return t && deitado(t) && d2(t.p1, t.p2) <= GEO.entreCurvas; }
+for (var i = 0; i < nos.length; i++) for (var j = i + 1; j < nos.length; j++) {
+if (nos[i].sistema !== nos[j].sistema) continue;
+var comum = Object.keys(nos[i].ramos).filter(function (id) { return nos[j].ramos[id] && curto(id) && [porId[id].p1, porId[id].p2].every(function (q) { return d3(q, nos[i].p) <= GEO.no || d3(q, nos[j].p) <= GEO.no; }); });
+if (!comum.length) continue;
+comum.forEach(function (id) { some[id] = 1; });
+var de = nos[j].g, para = nos[i].g; nos.forEach(function (q) { if (q.g === de) q.g = para; });
+}
+var grupos = {}, ordem = [];
+nos.forEach(function (n) { if (!grupos[n.g]) { grupos[n.g] = []; ordem.push(n.g); } grupos[n.g].push(n); });
+return { ignoradas: ign, lista: ordem.map(function (g) {
+var L = grupos[g], ids = {}; L.forEach(function (n) { Object.keys(n.ramos).forEach(function (id) { if (some[id]) ids[id] = 1; }); });
+return verticeDe(estado, L.map(function (n) { return n.p; }), Object.keys(ids), L[0].sistema);
+}) };
+}
+function montante(estado, avaliarFam, ids, R0) {
+var B = dep("BimInst", "./biminst.js"), K = dep("HidKit", "./hidkit.js"), R = R0 || (B ? B.rede(estado, avaliarFam) : { ligacoes: [], trechos: [] }), T = arr(R.trechos), visto = {}, fila = arr(ids).map(txt), aps = {}, fam = {}, ligT = {}, ligP = {};
+arr(estado && estado.familias).forEach(function (f) { fam[txt(f.id)] = f; });
+arr(R.ligacoes).forEach(function (l) { if (l.famInst != null) (ligT[txt(l.trecho)] = ligT[txt(l.trecho)] || []).push(txt(l.famInst)); else if (l.tipo === "peca") (ligP[txt(l.alvo)] = ligP[txt(l.alvo)] || []).push(l); });
+var porId = {}; T.forEach(function (t) { porId[txt(t.id)] = t; });
+function baixo(t) { return deitado(t) ? t.p2 : (t.p1.y >= t.p2.y ? t.p2 : t.p1); }
+function alto(t) { return deitado(t) ? t.p1 : (t.p1.y >= t.p2.y ? t.p1 : t.p2); }
+while (fila.length) {
+var id = fila.shift(), t = porId[id]; if (!t || visto[id]) continue; visto[id] = 1;
+arr(ligT[id]).forEach(function (f) { aps[f] = 1; });
+T.forEach(function (u) {
+if (u === t || visto[txt(u.id)] || u.sistema !== t.sistema) return;
+var q = baixo(u); if (d3(q, alto(t)) <= GEO.no) { fila.push(txt(u.id)); return; }
+if (deitado(t)) { var e = noEixo(t, q); if (e.s > -GEO.no && e.s < e.L - GEO.no && e.lado <= GEO.no && Math.abs(e.y - q.y) <= GEO.no) fila.push(txt(u.id)); }
+});
+Object.keys(ligP).forEach(function (pc) {
+var L = ligP[pc]; if (!L.some(function (l) { return txt(l.trecho) === id && d3(l, alto(t)) <= GEO.no; })) return;
+L.forEach(function (l) { var u = porId[txt(l.trecho)]; if (u && !visto[txt(u.id)] && d3(l, baixo(u)) <= GEO.no) fila.push(txt(u.id)); });
+});
+}
+var tipos = {}; Object.keys(aps).forEach(function (f) { var q = fam[f], k = q && K && K.tipoDaFamilia ? K.tipoDaFamilia(q.famId, q.tipoId) : null; if (k) tipos[k] = 1; });
+return { aparelhos: Object.keys(aps), tipos: tipos, bacia: Object.keys(tipos).some(function (k) { return /bacia|mictorio|bide/.test(k); }), pia: Object.keys(tipos).some(function (k) { return /pia|lava_?louca|cozinha/.test(k); }) };
+}
+function oficina(ctx, o) {
+var e = ctx.estado, ins = (e && e.instalacoes) || {}, W = { b: (o && o.base) || base(e, o), o: o || {}, T: {}, G0: {}, K: {}, F: arr(e && e.familias), mudou: {}, some: {}, kMudou: {}, novasPecas: [], novasFam: [], novosTr: [] };
+arr(ins.trechos).forEach(function (t) { if (demolido(t)) return; var c = copia(t); W.T[txt(t.id)] = c; W.G0[txt(t.id)] = { p1: P(t.p1), p2: P(t.p2) }; });
+arr(ins.pecas).forEach(function (k) { W.K[txt(k.id)] = copia(k); });
+var acess = {}; arr(ins.acessorios).forEach(function (a) { if (a && a.trecho != null) acess[txt(a.trecho)] = 1; if (a && a.novoId != null) acess[txt(a.novoId)] = 1; });
+var VOLTA = ["T", "K", "mudou", "some", "kMudou", "novasPecas", "novasFam", "novosTr"];
+W.foto = function () { var v = {}; VOLTA.forEach(function (k) { v[k] = W[k]; }); return JSON.stringify(v); };
+W.volta = function (s) { var v = JSON.parse(s); VOLTA.forEach(function (k) { W[k] = v[k]; }); };
+W.lista = function () { return Object.keys(W.T).map(function (k) { return W.T[k]; }); };
+W.temAcessorio = function (id) { return !!acess[txt(id)]; };
+W.livreId = function (raiz) {
+if (!W._usados) { W._usados = {}; var u = W._usados; (function rec(L) { arr(L).forEach(function (q) { if (!q) return; if (q.op === "lote") rec(q.ops); if (q.id != null) u[txt(q.id)] = 1; if (q.novoId != null) u[txt(q.novoId)] = 1; }); })(ctx.ops); [ins.trechos, ins.pecas, ins.acessorios, e && e.familias, e && e.caixas].forEach(function (L) { arr(L).forEach(function (q) { if (q && q.id != null) u[txt(q.id)] = 1; }); }); }
+var id = raiz, n = 1; while (W._usados[id]) id = raiz + (++n); W._usados[id] = 1; return id;
+};
+W.caixas = function () {
+return W.b.caixas.filter(function (c) { return c.fonte === "familia" || W.K[c.id]; }).map(function (c) { var k = W.K[c.id]; return k ? { id: c.id, x: k.x, y: k.y, z: k.z, tipo: c.tipo, fonte: "peca", sistema: k.sistema } : c; })
+.concat(W.novasPecas.filter(function (k) { return k.peca === "caixa_inspecao"; }).map(function (k) { return { id: k.id, x: k.x, y: k.y, z: k.z, tipo: "CI", fonte: "peca", sistema: k.sistema, nova: true }; }))
+.concat(W.novasFam.map(function (f) { return { id: f.id, x: f.x, y: f.y, z: f.z, tipo: "CG", fonte: "familia", sistema: "esgoto", nova: true }; }));
+};
+W.peca = function (id) { return W.K[id] || W.novasPecas.filter(function (k) { return k.id === id; })[0] || null; };
+return W;
+}
+function caixaEm(W, p, sistema) { var m = null; W.caixas().forEach(function (c) { if (c.sistema !== sistema) return; var d = d2(c, p); if (d <= GEO.captura + EPS && (!m || d < m.d)) m = { c: c, d: d }; }); return m ? m.c : null; }
+function comecaEm(W, id, y, prof) {
+var t = W.T[id]; if (!t) return "tubo " + id + " não encontrado";
+if (prof > 60) return "a rede a jusante dá a volta nela mesma";
+if (W.temAcessorio(id)) return "o tubo " + id + " tem uma peça montada nele (registro, válvula): mude a caixa de lugar ou tire a peça antes";
+W.mudou[id] = 1;
+if (!deitado(t)) { t.p1.y = r4(y); return t.p2.y < y - 0.01 ? null : "a descida " + id + " ficaria sem altura"; }
+var L = d2(t.p1, t.p2), i0 = (t.p1.y - t.p2.y) / L, im = W.o.manterCaimento ? Math.max(i0, 0) : Math.min(imin(t.sistema, t.dn), Math.max(i0, 0)), lim = y - im * L;
+if (t.p2.y <= lim + 5e-5) { t.p1.y = r4(y); return null; }
+var y0 = t.p2.y, P0 = P(t.p2), y2 = chao4(lim); t.p1.y = r4(y); t.p2.y = y2;
+var cx = caixaEm(W, t.p2, t.sistema);
+if (cx) {
+if (cx.fonte === "familia") return y0 - y2 <= GEO.boca ? null : "a caixa " + cx.id + " recebe o tubo " + cm(y0 - y2) + " cm mais baixo do que a boca dela: aprofunde a caixa ou suba o ramal";
+W.kMudou[cx.id] = 1;
+var falha = null;
+W.lista().forEach(function (u) { if (falha || u === t || u.sistema !== t.sistema || d2(u.p1, cx) > GEO.captura || d2(u.p2, cx) <= GEO.captura) return; if (u.p1.y > y2 + EPS) falha = comecaEm(W, txt(u.id), y2, prof + 1); });
+return falha;
+}
+var motivo = null, tocou = false;
+W.lista().forEach(function (u) {
+if (motivo || u === t || u.sistema !== t.sistema) return;
+if (d3(u.p1, P0) <= GEO.no) { tocou = true; if (u.p1.y > y2) motivo = comecaEm(W, txt(u.id), y2, prof + 1); return; }
+if (d3(u.p2, P0) <= GEO.no) { tocou = true; if (!W.temAcessorio(u.id)) { u.p2.y = y2; W.mudou[txt(u.id)] = 1; } return; }
+if (deitado(u)) { var e = noEixo(u, P0); if (e.s > GEO.no && e.s < e.L - GEO.no && e.lado <= GEO.no && Math.abs(e.y - y0) <= GEO.no) { tocou = true; if (y0 - y2 > GEO.meio) motivo = "o tubo chega no meio do trecho " + u.id + " e não há desnível para descer " + cm(y0 - y2) + " cm"; else t.p2.y = y0 - y2 > EPS ? y2 : y0; } }
+});
+if (motivo) return motivo;
+if (!tocou && y0 - y2 > GEO.boca && bocaFixa(W, P0, t.sistema)) return "o ponto em que o tubo " + id + " chega é fixo e não há desnível para descer " + cm(y0 - y2) + " cm";
+return null;
+}
+function bocaFixa(W, p, sistema) {
+var B = dep("BimInst", "./biminst.js"); if (W._con === undefined) { try { W._con = B.conectoresDoEstado(W.b.estado, W.aval); } catch (e) { W._con = []; } }
+return arr(W._con).some(function (c) { return c.sistema === sistema && d3(c, p) <= GEO.boca + EPS; });
+}
+function assentar(W) {
+var motivo = null, L = W.lista();
+Object.keys(W.mudou).forEach(function (id) {
+var t = W.T[id], g = W.G0[id]; if (motivo || !t || !g || W.some[id] || !deitado(t)) return;
+L.forEach(function (u) {
+if (u === t || motivo || W.some[txt(u.id)] || (u.sistema !== t.sistema && u.sistema !== "ventilacao")) return;
+["p1", "p2"].forEach(function (k) {
+var q = W.G0[txt(u.id)] ? W.G0[txt(u.id)][k] : null; if (!q || motivo) return;
+var e = noEixo(g, q); if (!(e.s > GEO.no && e.s < e.L - GEO.no && e.lado <= GEO.no && Math.abs(e.y - q.y) <= GEO.no)) return;
+var n = noEixo(t, q), dy = n.y - e.y;
+if (n.s < -EPS || n.s > n.L + EPS) { motivo = "o tubo " + u.id + " sai do meio do trecho " + id + ", no pedaço que muda de lugar"; return; }
+if (Math.abs(dy) < 5e-5) return;
+if (W.temAcessorio(u.id)) { motivo = "o tubo " + u.id + ", ligado no trecho " + id + ", tem uma peça montada nele"; return; }
+u[k].y = r4(q.y + dy); W.mudou[txt(u.id)] = 1;
+});
+});
+});
+return motivo;
+}
+function tubosDa(W, c, sistema) {
+var r = { entradas: 0, dns: [], desvio: 0, cotas: [], dn: 0 }, ang = [];
+W.lista().forEach(function (t) {
+if (t.sistema !== sistema) return; var ent = d2(t.p2, c) <= GEO.captura + EPS, sai = d2(t.p1, c) <= GEO.captura + EPS; if (ent === sai) return;
+if (ent) r.entradas++; r.dns.push(num(t.dn, 0)); r.dn = Math.max(r.dn, num(t.dn, 0)); r.cotas.push(ent ? t.p2.y : t.p1.y);
+if (deitado(t)) ang.push(grau(Math.atan2(t.p2.z - t.p1.z, t.p2.x - t.p1.x))); else r.desvio = 90;
+});
+ang.slice(1).forEach(function (a) { var g = Math.abs(a - ang[0]) % 90; r.desvio = Math.max(r.desvio, Math.min(g, 90 - g)); });
+return r;
+}
+function acertarCaixa(W, k, pedido) {
+var L = tubosDa(W, k, k.sistema); if (!L.cotas.length || !W.b.HR || !W.b.HR.fichaCaixa) return null;
+var fc = W.b.HR.fichaCaixa({ tipoCaixa: pedido, cotas: L.cotas, tampaY: k.y, dn: L.dn, tubos: L, parametros: W.b.par });
+k.tipoCaixa = fc.tipoCaixa; k.prof = fc.prof; k.tampa = fc.tipoCaixa === "tigre" || fc.tipoCaixa === "pvc300" ? "pvc" : (W.b.par.tampa === "ferro" ? "ferro" : "concreto");
+return { naoTigre: fc.naoTigre, tubos: L };
+}
+function ehPvc(tipo) { return tipo === "tigre" || tipo === "pvc300"; }
+function meia(tipo) { return tipo === "CG" ? { r: GEO.raioGordura, fora: GEO.raioGordura } : ehPvc(tipo) ? { r: GEO.raioTigre, fora: GEO.raioTigre } : { r: GEO.raio, fora: GEO.raio + GEO.parede }; }
+function tipoDaCaixa(W, c) { if (c.tipo === "CG") return "CG"; var k = c.fonte === "peca" ? W.peca(c.id) : null; return k ? k.tipoCaixa || "alvenaria" : "alvenaria"; }
+function tipoProvavel(W, sistema, entram, saem) {
+var ped = W.b.par.tipoCaixa || "tigre", CIg = dep("HidCI", "./hidcigeo.js"); if (sistema === "pluvial") return "alvenaria"; if (ped !== "tigre" || !CIg || !CIg.porqueNaoTigre) return ped;
+var g = entram[0] && saem[0] ? desvioDe(entram[0], saem[0]) % 90 : 0;
+return CIg.porqueNaoTigre({ entradas: entram.length, dns: entram.concat(saem).map(function (s) { return num(s.t.dn, 0); }), prof: 0.5, desnivel: 0, desvio: Math.min(g, 90 - g) }) ? "alvenaria" : "tigre";
+}
+function semLugar(W, C, exceto, tipo) {
+var M = meia(tipo);
+var din = dentro(W.b, C); if (din.dentro) return { motivo: "o ponto fica dentro da edificação (" + din.motivo + "), e caixa de inspeção é da área externa", dentro: true };
+var w = W.b.paredes.map(function (q) { var L2 = Math.pow(q.p2.x - q.p1.x, 2) + Math.pow(q.p2.z - q.p1.z, 2) || 1, s = Math.max(0, Math.min(1, ((C.x - q.p1.x) * (q.p2.x - q.p1.x) + (C.z - q.p1.z) * (q.p2.z - q.p1.z)) / L2)); return { q: q, falta: q.esp / 2 + M.r + GEO.folgaParede - d2(C, { x: q.p1.x + (q.p2.x - q.p1.x) * s, z: q.p1.z + (q.p2.z - q.p1.z) * s }) }; })
+.sort(function (a, b) { return b.falta - a.falta; })[0];
+if (w && w.falta > 0.005) return { motivo: "a caixa encostaria na parede " + w.q.id + " (faltam " + cm(w.falta) + " cm de folga)", parede: w.q.id, falta: w.falta };
+var c = W.caixas().filter(function (q) { return q.id !== exceto; }).map(function (q) { var m = meia(tipoDaCaixa(W, q)); return { c: q, d: d2(q, C), min: M.fora + m.fora, minR: M.r + m.r }; }).sort(function (a, b) { return (a.d - a.min) - (b.d - b.min); })[0];
+if (c && c.d < c.min - 0.005) return { motivo: "já há a caixa " + (c.c.nome || c.c.id) + " a " + cm(c.d) + " cm", caixa: c.c, d: c.d, encosta: c.d >= c.minR - 0.005 };
+return null;
+}
+function partes(W, v) {
+var r = { entram: [], saem: [], emPe: [] };
+v.passa.forEach(function (id) {
+var t = W.T[id]; if (!t) return; var n = v.nos.map(function (q) { return noEixo(t, q); }).filter(function (e) { return e.s > GEO.no && e.s < e.L - GEO.no && e.lado <= GEO.no; })[0]; if (!n) return;
+var novo = copia(t), idN = W.livreId(id + "-cx"); novo.id = idN; novo.p1 = { x: r4(n.x), y: r4(n.y), z: r4(n.z) }; t.p2 = copia(novo.p1);
+if (novo.continua === "p1") delete novo.continua; else if (novo.continua === "ambos") novo.continua = "p2";
+if (t.continua === "p2") delete t.continua; else if (t.continua === "ambos") t.continua = "p1";
+delete novo.pecaIni; delete t.pecaFim; W.T[idN] = novo; W.novosTr.push(idN); novo._de = id; W.mudou[id] = 1; W.mudou[idN] = 1;
+r.entram.push({ t: t, k: "p2" }); r.saem.push({ t: novo, k: "p1" }); r.partiu = id;
+});
+v.pontas.forEach(function (q) { var t = W.T[q.id]; if (!t || W.some[q.id]) return; if (!deitado(t)) { r.emPe.push({ t: t, k: q.k }); return; } (q.k === "p2" ? r.entram : r.saem).push({ t: t, k: q.k }); });
+return r;
+}
+function desvioDe(ent, sai) { return Math.abs(giro(dirP(ent.t.p1, ent.t.p2), dirP(sai.t.p1, sai.t.p2))); }
+function ligarNaCaixa(W, q) {
+var C = { x: r4(q.C.x), z: r4(q.C.z) }, sis = q.sistema, yT = tampaEm(W.b, C), tipoPed = q.tipoCaixa || W.b.par.tipoCaixa || "tigre", avisos = [], porque = null, prov = q.tipoCaixa || tipoProvavel(W, sis, q.entram, q.saem), rB = ehPvc(prov) ? GEO.bocaTigre : GEO.raio;
+if (sis === "pluvial") tipoPed = "alvenaria";
+if (q.saem.length > 1) return { ok: false, motivo: "o esgoto sai por " + q.saem.length + " tubos (" + q.saem.map(function (s) { return s.t.id; }).join(", ") + "): a caixa tem uma saída só — confira o sentido dos tubos" };
+if (!q.entram.length) return { ok: false, motivo: "nenhum tubo chega neste ponto no sentido do escoamento" };
+q.entram.concat(q.saem).forEach(function (s) {
+if (porque) return; var t = s.t;
+if (W.temAcessorio(t.id)) { porque = "o tubo " + t.id + " tem uma peça montada nele (registro, válvula)"; return; }
+var L0 = d2(t.p1, t.p2), i0 = (t.p1.y - t.p2.y) / L0, e = noEixo(t, C), F = e.lado <= 0.01 ? C : { x: r4(e.x), z: r4(e.z) }, r = num(t.dn, 0) / 2000, fixo = t[outra(s.k)];
+if (e.lado > 0.01 && e.lado + r > GEO.captura) { porque = "o eixo do tubo " + t.id + " passa a " + cm(e.lado) + " cm do centro da caixa"; return; }
+var u = dirP(t.p1, t.p2), anda = s.k === "p2" ? (F.x - t.p1.x) * u.x + (F.z - t.p1.z) * u.z : (t.p2.x - F.x) * u.x + (t.p2.z - F.z) * u.z;
+if (anda < rB + GEO.retaMin) { porque = "o tubo " + t.id + " ficaria com " + cm(Math.max(0, anda - rB)) + " cm fora da caixa"; return; }
+if (i0 < -EPS) { porque = "o tubo " + t.id + " sobe no sentido do escoamento: corrija o sentido dele antes"; return; }
+s.L = anda; s.i0 = i0; s.y = s.k === "p2" ? t.p1.y - i0 * anda : t.p2.y + i0 * anda; s.F = F; s.fixo = fixo;
+});
+if (porque) return { ok: false, motivo: porque };
+var sai = q.saem[0] || null, im = sai ? Math.min(imin(sis, sai.t.dn), Math.max(sai.i0, 0)) : 0, preciso = sai ? sai.t.p2.y + im * sai.L : -Infinity, teto = iMaxima();
+q.entram.forEach(function (s) {
+if (porque) return;
+var ym = W.b.HR && W.b.HR.yMaxEntrada ? W.b.HR.yMaxEntrada(W.b.par, num(s.t.dn, 0), yT, { tipoCaixa: tipoPed }) : Infinity, y = s.y;
+if (y > ym + EPS) {
+var iN = (s.t.p1.y - ym) / s.L;
+if (iN > teto + EPS) { porque = "o tubo " + s.t.id + " chega a " + cm(Math.max(0, yT - y)) + " cm do piso, e a caixa pede " + cm(yT - ym) + " cm para passar sob a tampa: rebaixe o ramal antes"; return; }
+avisos.push("o tubo " + s.t.id + " passa a ter " + f2(iN * 100) + "% de caimento para entrar abaixo da tampa"); y = ym;
+} else if (y < preciso) y = Math.max(y, Math.min(preciso, ym, s.t.p1.y - Math.min(imin(sis, s.t.dn), s.i0) * s.L));
+s.y = chao4(y);
+});
+if (porque) return { ok: false, motivo: porque };
+var yS = Math.min.apply(null, q.entram.map(function (s) { return s.y; }));
+if (sai) { var yCom = sai.t.p2.y + sai.i0 * sai.L; if (yS - yCom > GEO.quedaTigre) yS = chao4(yCom); }
+q.entram.forEach(function (s) { s.t.p2 = { x: s.F.x, y: s.y, z: s.F.z }; tirarFim(s.t, "p2"); W.mudou[txt(s.t.id)] = 1; });
+if (sai) {
+sai.t.p1 = { x: sai.F.x, y: sai.t.p1.y, z: sai.F.z }; tirarFim(sai.t, "p1"); W.mudou[txt(sai.t.id)] = 1;
+sai.t.p1.y = r4(sai.t.p2.y + sai.i0 * sai.L);
+var m = comecaEm(W, txt(sai.t.id), yS, 0); if (m) return { ok: false, motivo: m };
+}
+var k = q.caixa || { id: q.id, peca: "caixa_inspecao", sistema: sis, nova: true }; k.x = C.x; k.y = r4(yT); k.z = C.z;
+if (!q.caixa) W.novasPecas.push(k); else W.kMudou[txt(k.id)] = 2;
+var ac = acertarCaixa(W, k, tipoPed); if (!ac) return { ok: false, motivo: "o motor da caixa (js/hidrede.js) não está carregado" };
+if (ehPvc(prov) && !ehPvc(k.tipoCaixa)) {
+var g2 = semLugar(W, C, k.id, k.tipoCaixa), cur = q.entram.concat(q.saem).filter(function (s) { return s.L < GEO.raio + GEO.retaMin; })[0];
+if (g2 || cur) return { ok: false, motivo: "ali a caixa tem de ser a de 0,60 m (" + ac.naoTigre + "), e " + (g2 ? g2.motivo : "o tubo " + cur.t.id + " ficaria curto demais ao lado dela") };
+}
+return { ok: true, caixa: k, naoTigre: ac.naoTigre, avisos: avisos };
+}
+function tirarFim(t, k) {
+if (t.continua === k) delete t.continua; else if (t.continua === "ambos") t.continua = outra(k);
+if (k === "p2") delete t.pecaFim; else delete t.pecaIni;
+}
+function noInspecao(W, v) {
+if (v.passa.some(function (id) { return W.temAcessorio(id); })) return { ok: false, motivo: "o tubo " + v.passa[0] + " tem uma peça montada nele (registro, válvula)" };
+var p = partes(W, v), yT0;
+if (p.emPe.length) return { ok: false, motivo: "um tubo em pé (" + p.emPe.map(function (s) { return s.t.id; }).join(", ") + ") desce neste ponto: a caixa vai no pé dele, do lado de fora" };
+if (!p.saem.length) return { ok: false, motivo: p.entram.length ? "o esgoto não sai deste ponto: ligue o tubo de saída antes" : "não há tubo deitado neste ponto" };
+if (!p.entram.length) return { ok: false, motivo: "nenhum tubo chega neste ponto no sentido do escoamento" };
+var princ = p.entram.slice().sort(function (a, b) { return p.saem.length ? desvioDe(b, p.saem[0]) - desvioDe(a, p.saem[0]) : 0; })[0], C = null;
+if (desvioDe(princ, p.saem[0]) >= GEO.desvioCurva) C = cruza(princ.t, p.saem[0].t);
+if (!C) { var m = v.nos.reduce(function (s, n) { return { x: s.x + n.x / v.nos.length, z: s.z + n.z / v.nos.length }; }, { x: 0, z: 0 }), e0 = noEixo(p.saem[0].t, m); C = { x: e0.x, z: e0.z }; }
+yT0 = tampaEm(W.b, C); if (!enterrado(W.b, C, princ.t.p2.y, princ.t.dn)) return { ok: false, motivo: "o tubo não está enterrado neste ponto (eixo na cota " + f2(princ.t.p2.y) + " m, piso em " + f2(yT0) + " m)" };
+v.some.forEach(function (id) { W.some[id] = 1; delete W.T[id]; });
+var tp = tipoProvavel(W, v.sistema, p.entram, p.saem), falta = semLugar(W, C, null, tp), foto = W.foto();
+if (!falta) return comNome(ligarNaCaixa(W, { entram: p.entram, saem: p.saem, C: C, sistema: v.sistema, id: idNovo(W, v, princ) }), "nova");
+if (falta.caixa) return perto(W, v, falta, C, princ, foto) || { ok: false, motivo: falta.motivo };
+if (falta.parede) {
+var a = afastar(W, v, C, princ, foto, tp); if (a) return a;
+}
+return { ok: false, motivo: falta.motivo };
+}
+function comNome(r, como) { if (r.ok) r.como = como; return r; }
+function idNovo(W, v, princ) { return W.o.auto ? txt(princ.t.id) + "-ci" : W.livreId("ci90-" + txt(princ.t.id)); }
+function refazPartes(W, v) { return partes(W, { nos: v.nos, passa: [], pontas: v.pontas.concat(v.passa.map(function (id) { return { id: id, k: "p2" }; })).concat(W.novosTr.filter(function (id) { return v.passa.indexOf(W.T[id] && W.T[id]._de) >= 0; }).map(function (id) { return { id: id, k: "p1" }; })), some: [] }); }
+function perto(W, v, falta, C, princ, foto) {
+var c = falta.caixa, k = c.fonte === "peca" ? W.peca(c.id) : null, r = null, p;
+if (k && !k.nova && (W.o.moverCaixa ? W.o.moverCaixa(c.id) : true)) {
+p = refazPartes(W, v); k = W.peca(c.id);
+var outros = [], serve = true;
+W.lista().forEach(function (t) { if (t.sistema !== k.sistema || !deitado(t)) return; var e2 = d2(t.p2, k) <= GEO.captura, s1 = d2(t.p1, k) <= GEO.captura; if (e2 === s1) return; if (p.saem[0] && t === p.saem[0].t) return; if (noEixo(t, C).lado + num(t.dn, 0) / 2000 > GEO.captura) serve = false; outros.push({ t: t, k: e2 ? "p2" : "p1" }); });
+var ent = p.entram.concat(outros.filter(function (s) { return s.k === "p2"; })), sai = outros.filter(function (s) { return s.k === "p1"; }), junto = p.saem[0] && d2(p.saem[0].t.p2, k) <= GEO.captura;
+if (serve && junto && sai.length <= 1 && !semLugar(W, C, c.id, tipoProvavel(W, v.sistema, ent, sai))) {
+var idM = txt(p.saem[0].t.id); W.some[idM] = 1; delete W.T[idM];
+r = ligarNaCaixa(W, { entram: ent, saem: sai, C: C, sistema: v.sistema, caixa: k, tipoCaixa: k.tipoCaixa === "alvenaria" || k.tipoCaixa === "premoldado" ? k.tipoCaixa : null });
+if (r.ok) return comNome(r, "movida");
+}
+W.volta(foto);
+}
+p = refazPartes(W, v); k = k ? W.peca(c.id) : null; princ = p.entram.filter(function (s) { return txt(s.t.id) === txt(princ.t.id); })[0];
+if (k && p.entram.length === 1 && p.saem[0] && d2(p.saem[0].t.p2, k) <= GEO.captura) {
+var u = dirP(princ.t.p1, princ.t.p2), d = d2(C, k), t = princ.t, s2 = (C.x - t.p1.x) * u.x + (C.z - t.p1.z) * u.z - d, L0 = d2(t.p1, t.p2), i = Math.max(imin(t.sistema, t.dn), (t.p1.y - t.p2.y) / L0), sd = p.saem[0].t;
+if (s2 > GEO.retaMin && !W.temAcessorio(t.id) && !W.temAcessorio(sd.id)) {
+var V = { x: r4(t.p1.x + u.x * s2), z: r4(t.p1.z + u.z * s2) }, yV = chao4(t.p1.y - i * s2), yK = Math.min(sd.p2.y, chao4(yV - i * d * Math.SQRT2));
+t.p2 = { x: V.x, y: yV, z: V.z }; tirarFim(t, "p2"); sd.p1 = { x: V.x, y: yV, z: V.z }; tirarFim(sd, "p1"); W.mudou[txt(t.id)] = 1; W.mudou[txt(sd.id)] = 1; sd.p2.y = Math.max(yK, sd.p2.y);
+var mot = comecaEm(W, txt(sd.id), yV, 0);
+if (!mot && !dentro(W.b, V).dentro) { W.kMudou[txt(k.id)] = 1; var a2 = acertarCaixa(W, k, k.tipoCaixa); return { ok: true, caixa: k, como: "entra45", naoTigre: a2 && a2.naoTigre, avisos: [] }; }
+}
+W.volta(foto);
+}
+if (falta.encosta) { p = refazPartes(W, v); r = ligarNaCaixa(W, { entram: p.entram, saem: p.saem, C: C, sistema: v.sistema, id: idNovo(W, v, princ) }); if (r.ok) { r.avisos.push("ficou a " + cm(falta.d) + " cm da caixa " + (c.nome || c.id)); return comNome(r, "nova"); } W.volta(foto); }
+return null;
+}
+function afastar(W, v, C, princ, foto, tp) {
+var u = dirP(princ.t.p1, princ.t.p2), PASSO = 0.05, MAX = 0.80;
+for (var e = PASSO; e <= MAX + EPS; e += PASSO) {
+var D = { x: r4(C.x + u.x * e), z: r4(C.z + u.z * e) }; if (semLugar(W, D, null, tp)) continue;
+var p = refazPartes(W, v), sd = p.saem[0].t, cx = caixaEm(W, sd.p2, sd.sistema), n = { x: r4(sd.p2.x + u.x * e), z: r4(sd.p2.z + u.z * e) };
+var livre = !cx && !W.lista().some(function (t) { return t !== sd && t.sistema === sd.sistema && (d3(t.p1, sd.p2) <= GEO.no || d3(t.p2, sd.p2) <= GEO.no); }) && !bocaFixa(W, sd.p2, sd.sistema);
+if (cx && (cx.fonte !== "peca" || d2(n, cx) + num(sd.dn, 0) / 2000 > GEO.captura)) break;
+if (!cx && !livre) break;
+if (W.temAcessorio(sd.id)) break;
+sd.p1.x = r4(sd.p1.x + u.x * e); sd.p1.z = r4(sd.p1.z + u.z * e); sd.p2.x = n.x; sd.p2.z = n.z;
+var r = ligarNaCaixa(W, { entram: p.entram, saem: p.saem, C: D, sistema: v.sistema, id: idNovo(W, v, p.entram[0]) });
+if (r.ok) { if (cx) W.kMudou[cx.id] = 1; r.avisos.push("a caixa ficou " + cm(e) + " cm além do canto, para não encostar na parede"); return comNome(r, "nova"); }
+W.volta(foto); break;
+}
+return null;
+}
+function noSifonada(W, v) {
+if (v.passa.some(function (id) { return W.temAcessorio(id); })) return { ok: false, motivo: "o tubo " + v.passa[0] + " tem uma peça montada nele" };
+var p = partes(W, v), B = dep("BimInst", "./biminst.js"), Pk = B && B.PECAS ? B.PECAS.caixa_sifonada : null; if (!Pk) return { ok: false, motivo: "a caixa sifonada não está no catálogo carregado" };
+if (p.saem.length !== 1) return { ok: false, motivo: p.saem.length ? "o esgoto sai por mais de um tubo" : "o esgoto não sai deste ponto: ligue o tubo de saída antes" };
+if (!p.entram.length && !p.emPe.length) return { ok: false, motivo: "nenhum tubo chega neste ponto no sentido do escoamento" };
+var princ = p.entram.slice().sort(function (a, b) { return desvioDe(b, p.saem[0]) - desvioDe(a, p.saem[0]); })[0], C = princ && desvioDe(princ, p.saem[0]) >= GEO.desvioCurva ? cruza(princ.t, p.saem[0].t) : null;
+if (!C) C = { x: v.nos[0].x, z: v.nos[0].z };
+var y0 = p.saem[0].t.p1.y, yT = pisoAcima(W, C, y0), prof = num(Pk.prof, 0); if (yT == null) return { ok: false, motivo: "não achei o piso acima deste ponto para a grelha da caixa" };
+if (yT - y0 > prof) return { ok: false, motivo: "o tubo está " + cm(yT - y0) + " cm abaixo do piso, e a caixa sifonada com prolongador chega a " + cm(prof) + " cm" };
+if (yT - y0 < 0.10) return { ok: false, motivo: "o tubo está a " + cm(yT - y0) + " cm do piso: não há altura para a caixa sifonada" };
+v.some.forEach(function (id) { W.some[id] = 1; delete W.T[id]; });
+C = { x: r4(C.x), z: r4(C.z) }; var porque = null;
+p.entram.concat(p.saem).forEach(function (s) {
+var t = s.t, e = noEixo(t, C), L0 = d2(t.p1, t.p2), i0 = (t.p1.y - t.p2.y) / L0, L; if (porque) return;
+if (W.temAcessorio(t.id)) { porque = "o tubo " + t.id + " tem uma peça montada nele"; return; }
+if (e.lado > 0.01) { porque = "o eixo do tubo " + t.id + " passa a " + cm(e.lado) + " cm do centro da caixa"; return; }
+L = s.k === "p2" ? e.s : e.L - e.s; if (L < num(Pk.captura, 0) + 0.05) { porque = "o tubo " + t.id + " ficaria curto demais ao lado da caixa"; return; }
+if (s.k === "p2") t.p2 = { x: C.x, y: chao4(t.p1.y - i0 * L), z: C.z }; else t.p1 = { x: C.x, y: r4(t.p2.y + i0 * L), z: C.z };
+tirarFim(t, s.k); W.mudou[txt(t.id)] = 1;
+});
+if (porque) return { ok: false, motivo: porque };
+var ys = p.entram.map(function (s) { return s.t.p2.y; }), m = ys.length ? comecaEm(W, txt(p.saem[0].t.id), Math.min(p.saem[0].t.p1.y, Math.min.apply(null, ys)), 0) : null; if (m) return { ok: false, motivo: m };
+var dnS = num(p.saem[0].t.dn, 0), k = { id: W.livreId("cs-" + txt(p.saem[0].t.id)), peca: "caixa_sifonada", sistema: "esgoto", dn: dnS > 50 || p.entram.length > 2 ? "150x185x75" : "100x100x50", x: C.x, y: r4(yT), z: C.z, nova: true };
+W.novasPecas.push(k); return { ok: true, caixa: k, como: "nova", avisos: [] };
+}
+function pisoAcima(W, C, y) {
+var N = dep("HidNivel", "./hidnivel.js"), refs = [W.b.yRef]; arr(W.b.estado && W.b.estado.familias).forEach(function (f) { refs.push(num(f.y, 0)); });
+var cand = refs.filter(function (r) { return r > y; }).sort(function (a, b) { return a - b; })[0]; if (cand == null) return null;
+try { return N ? num(N.em(W.b.estado, C, W.b.yRef > y && Math.abs(W.b.yRef - cand) < 0.6 ? W.b.yRef : cand, W.b.par).y, cand) : cand; } catch (e) { return cand; }
+}
+function noGordura(W, v) {
+var p = partes(W, v); if (p.saem.length !== 1) return { ok: false, motivo: p.saem.length ? "o esgoto sai por mais de um tubo" : "o esgoto não sai deste ponto: ligue o tubo de saída antes" };
+var HF = dep("HidFamilias", "./hidfamilias.js"), Fa = dep("Familia", "./familia.js"), F = HF && HF.porId ? HF.porId("hid-caixa-gordura") : null, t = p.saem[0].t; if (!F || !W.aval) return { ok: false, motivo: "a caixa de gordura não está no catálogo carregado" };
+var tp = arr(F.tipos)[0], av = W.aval("hid-caixa-gordura", tp.id, {}), cs = arr(av && av.conectores), en = cs.filter(function (c) { return c.id === "entrada"; })[0], sa = cs.filter(function (c) { return c.id === "saida"; })[0];
+if (!en || !sa) return { ok: false, motivo: "a caixa de gordura do catálogo não tem as bocas marcadas" };
+if (W.temAcessorio(t.id)) return { ok: false, motivo: "o tubo " + t.id + " tem uma peça montada nele" };
+var dnE = num(en.dn, 0), grosso = p.entram.concat(p.saem).filter(function (s) { return s.k === "p2" ? num(s.t.dn, 0) > dnE : false; })[0]; if (dnE && grosso) return { ok: false, motivo: "o tubo " + grosso.t.id + " é DN " + grosso.t.dn + " e a boca de entrada dela é DN " + dnE };
+var u = dirP(t.p1, t.p2), L0 = d2(t.p1, t.p2), i0 = (t.p1.y - t.p2.y) / L0, vao = num(sa.x, 0) - num(en.x, 0), RETA = 0.20, meia = Math.abs(num(en.x, 0));
+if (i0 < -EPS) return { ok: false, motivo: "o tubo " + t.id + " sobe no sentido do escoamento: corrija o sentido dele antes" };
+if (L0 < RETA + vao + RETA) return { ok: false, motivo: "o tubo " + t.id + " tem " + f2(L0) + " m, e a caixa com as duas ligações pede " + f2(RETA + vao + RETA) + " m" };
+var C = null, s0; for (s0 = RETA + meia; s0 <= L0 - RETA - (vao - meia) + EPS; s0 += 0.05) { var q = { x: r4(t.p1.x + u.x * s0), z: r4(t.p1.z + u.z * s0) }; if (!lugarGordura(W, q)) { C = q; break; } }
+if (!C) return { ok: false, motivo: lugarGordura(W, { x: t.p1.x + u.x * (RETA + meia), z: t.p1.z + u.z * (RETA + meia) }) || "não há lugar no tubo " + t.id };
+var yT = tampaEm(W.b, C), E = { x: r4(C.x - u.x * meia), z: r4(C.z - u.z * meia) }, S = { x: r4(C.x + u.x * (vao - meia)), z: r4(C.z + u.z * (vao - meia)) }, yB = r4(t.p1.y - i0 * d2(t.p1, E)), prol = r4(yT + num(en.y, 0) - yB), dS = num(en.y, 0) - num(sa.y, 0);
+if (prol < -0.005) return { ok: false, motivo: "o tubo chega a " + cm(yT - yB) + " cm do piso, e a boca da caixa fica a " + cm(-num(en.y, 0)) + " cm: rebaixe o ramal antes" };
+prol = Math.max(0, prol); var av2 = W.aval("hid-caixa-gordura", tp.id, { Prolongador: prol }), e2 = arr(av2 && av2.conectores).filter(function (c) { return c.id === "entrada"; })[0];
+if (prol > 0.005 && !(e2 && Math.abs(num(en.y, 0) - num(e2.y, 0) - prol) < 1e-3)) return { ok: false, motivo: "este modelo de caixa de gordura não tem prolongador para descer " + cm(prol) + " cm" };
+var idF = W.livreId("cg-" + txt(t.id)), novo = copia(t), idN = W.livreId(txt(t.id) + "-cg"); novo.id = idN; novo._de = txt(t.id); novo.p1 = { x: S.x, y: r4(yB - dS), z: S.z }; delete novo.pecaIni; if (novo.continua === "p1") delete novo.continua; else if (novo.continua === "ambos") novo.continua = "p2";
+t.p2 = { x: E.x, y: yB, z: E.z }; tirarFim(t, "p2"); W.T[idN] = novo; W.novosTr.push(idN); W.mudou[txt(t.id)] = 1; W.mudou[idN] = 1;
+var dnS = num(sa.dn, 0); if (dnS && num(novo.dn, 0) < dnS) { novo.dn = dnS; }
+var yS = novo.p1.y; novo.p1.y = r4(novo.p2.y + Math.max(i0, imin("esgoto", novo.dn)) * d2(novo.p1, novo.p2)); var m = comecaEm(W, idN, yS, 0); if (m) return { ok: false, motivo: m };
+W.novasFam.push({ id: idF, famId: "hid-caixa-gordura", tipoId: tp.id, x: C.x, y: r4(yT), z: C.z, rotY: r4(Math.atan2(-u.z, u.x)), inst: prol > 0.005 ? { Prolongador: prol } : {} });
+return { ok: true, caixa: { id: idF, x: C.x, y: yT, z: C.z, familia: true, prolongador: prol }, como: "nova", avisos: (dnS && num(t.dn, 0) < dnS ? ["o tubo que sai dela passa a DN " + dnS + " (a boca de saída)"] : []).concat(p.entram.length && desvioDe(p.entram[0], { t: t }) >= GEO.desvioCurva ? ["as bocas dela são em linha: a curva fica antes da caixa"] : []) };
+}
+function lugarGordura(W, C) {
+var r = semLugar(W, C, null, "CG"); if (!r) return null; if (r.dentro) return r.motivo.replace("caixa de inspeção é", "caixa de gordura é");
+return r.motivo;
+}
+var TIPOS = {
+inspecao: { nome: "Caixa de inspeção", curto: "caixa de inspeção", plural: "caixas de inspeção", sistemas: { esgoto: 1 }, fazer: noInspecao },
+gordura: { nome: "Caixa de gordura", curto: "caixa de gordura", plural: "caixas de gordura", sistemas: { esgoto: 1 }, fazer: noGordura },
+sifonada: { nome: "Caixa sifonada", curto: "caixa sifonada", plural: "caixas sifonadas", sistemas: { esgoto: 1 }, fazer: noSifonada },
+areia: { nome: "Caixa de areia (pluvial)", curto: "caixa de areia", plural: "caixas de areia", sistemas: { pluvial: 1 }, fazer: noInspecao }
+};
+var ORDEM = ["inspecao", "gordura", "sifonada", "areia"];
+function proibido(ctx, W, v, tipo, R) {
+var T = TIPOS[tipo], p = v.nos[0]; if (!T.sistemas[v.sistema]) return tipo === "areia" ? "a caixa de areia é da rede de água pluvial" : (v.sistema === "pluvial" ? "a rede é de água pluvial: ali vai a caixa de areia" : "não é da rede de " + v.sistema);
+var d = dentro(W.b, p), dn = v.pontas.reduce(function (m, q) { var t = W.T[q.id]; return t && q.k === "p2" ? Math.max(m, num(t.dn, 0)) : m; }, 0), M;
+if (tipo === "sifonada") {
+if (!d.dentro && W.b.temCasa) return "a caixa sifonada é do piso do cômodo, e este ponto fica fora da edificação";
+M = montante(ctx.estado, ctx.avaliarFam, v.pontas.filter(function (q) { return q.k === "p2"; }).map(function (q) { return q.id; }), R);
+if (M.bacia) return "recebe a bacia sanitária: o esgoto dela vai direto ao tubo de queda ou à caixa de inspeção";
+if (dn > 50) return "o tubo que chega é DN " + dn + ", e as entradas dela são para ramal de descarga até DN 50";
+return null;
+}
+if (d.dentro) return "o ponto fica dentro da edificação: " + T.curto + " é da área externa";
+if (tipo === "gordura") {
+M = montante(ctx.estado, ctx.avaliarFam, v.pontas.filter(function (q) { return q.k === "p2"; }).map(function (q) { return q.id; }).concat(v.passa), R);
+if (M.bacia) return "o ramal traz a bacia sanitária: a caixa de gordura recebe só a cozinha (NBR 8160:1999, 5.1.5.1)";
+if (M.aparelhos.length && !M.pia) return "o ramal não traz a pia da cozinha: a caixa de gordura é só para ela (NBR 8160:1999, 5.1.5.1)";
+}
+return null;
+}
+function propor(ctx, vs, tipo, o) {
+o = o || {}; var T = TIPOS[tipo]; if (!T) return { ok: false, motivo: "tipo de caixa desconhecido" };
+var W = oficina(ctx, o); W.aval = ctx.avaliarFam; var B = dep("BimInst", "./biminst.js"), R = o.rede || null, caixas = [], recusas = [];
+if (!R && !o.auto) { try { R = B.rede(ctx.estado, ctx.avaliarFam); } catch (e) { R = null; } }
+arr(vs).forEach(function (v) {
+var foto = W.foto(), m = proibido(ctx, W, v, tipo, R), r = m ? { ok: false, motivo: m } : null;
+if (!r) { try { r = T.fazer(W, v); } catch (eF) { r = { ok: false, motivo: "não consegui montar a caixa (" + (eF && eF.message ? eF.message : eF) + ")" }; } }
+if (r.ok) { var ma = assentar(W); if (ma) r = { ok: false, motivo: ma }; }
+if (r.ok) caixas.push({ id: txt(r.caixa.id), como: r.como, vertice: v, avisos: arr(r.avisos), naoTigre: r.naoTigre || null });
+else { W.volta(foto); recusas.push({ vertice: v, ponto: v.nos[0], motivo: r.motivo }); }
+});
+if (!caixas.length) return { ok: false, motivo: recusas.length ? recusas[0].motivo : "nenhuma conexão da seleção pode virar caixa", recusas: recusas, caixas: [], ops: [] };
+Object.keys(W.kMudou).forEach(function (id) {
+var k = W.K[id]; if (!k || k.peca !== "caixa_inspecao") return; var p0 = num(k.prof, 0), t0 = k.tipoCaixa;
+if (acertarCaixa(W, k, t0 === "tigre" ? "tigre" : t0) && W.kMudou[id] !== 2) k.prof = Math.max(p0, k.prof);
+});
+var saida = emOps(ctx, W, o); nomear(ctx, W, saida.ops);
+return { ok: true, ops: saida.ops, caixas: caixas.map(function (c) { var k = W.peca(c.id), f = W.novasFam.filter(function (q) { return q.id === c.id; })[0]; c.peca = k ? copia(k) : null; c.familia = f ? copia(f) : null; return c; }), recusas: recusas, mudados: saida.mudados, apagados: saida.apagados, desceram: saida.desceram, texto: texto(tipo, caixas, recusas, saida) };
+}
+function texto(tipo, caixas, recusas, s) {
+var T = TIPOS[tipo], n = caixas.filter(function (c) { return c.como === "nova"; }).length, mv = caixas.filter(function (c) { return c.como === "movida"; }).length, e45 = caixas.filter(function (c) { return c.como === "entra45"; }).length, L = [];
+if (n) L.push(n + " " + (n === 1 ? T.curto + " no lugar da conexão" : T.plural + " no lugar das conexões"));
+if (mv) L.push(mv === 1 ? "a caixa que já estava perto foi para o canto" : mv + " caixas que já estavam perto foram para o canto");
+if (e45) L.push(e45 === 1 ? "o ramal passa a entrar a 45° na caixa que já estava perto" : e45 + " ramais passam a entrar a 45° nas caixas que já estavam perto");
+if (s.desceram.length) L.push("a rede depois dela desce até " + String(Math.max(1, Math.round(Math.max.apply(null, s.desceram.map(function (d) { return d.mm; }))))) + " mm para manter o caimento");
+caixas.forEach(function (c) { c.avisos.forEach(function (a) { L.push(a); }); });
+if (recusas.length) L.push((recusas.length === 1 ? "1 ponto fica como está: " : recusas.length + " pontos ficam como estão: ") + recusas[0].motivo);
+return L.join("; ");
+}
+function emOps(ctx, W, o) {
+var B = dep("BimInst", "./biminst.js"), ult = {}, ops = [], mudados = [], apagados = [], desceram = [];
+(function rec(L) { arr(L).forEach(function (q) { if (!q) return; if (q.op === "lote") rec(q.ops); else if (q.op === "trecho") ult[txt(q.id)] = q; else if (q.op === "acessorio" && q.novoId != null) delete ult[txt(q.novoId)]; }); })(ctx.ops);
+Object.keys(W.some).forEach(function (id) { ops.push({ op: "apagar", id: id }); apagados.push(id); });
+Object.keys(W.mudou).forEach(function (id) {
+var t = W.T[id], g = W.G0[id]; if (!t || W.some[id]) return;
+if (g && !g.inv && d3(g.p1, t.p1) < 1e-6 && d3(g.p2, t.p2) < 1e-6) return;
+var orig = ult[t._de || id], op = orig ? copia(orig) : (B && B.opDoTrecho ? B.opDoTrecho(t) : { op: "trecho", sistema: t.sistema, material: t.material, dn: t.dn });
+op.op = "trecho"; op.id = id; op.dn = t.dn; op.p1 = { x: r4(t.p1.x), y: r4(t.p1.y), z: r4(t.p1.z) }; op.p2 = { x: r4(t.p2.x), y: r4(t.p2.y), z: r4(t.p2.z) };
+["continua", "pecaIni", "pecaFim"].forEach(function (k) { if (t[k] != null) op[k] = t[k]; else delete op[k]; });
+if (!o.auto) MARCAS_GERADO.forEach(function (k) { delete op[k]; });
+ops.push(op); mudados.push(id);
+if (g && g.p2.y - t.p2.y > 5e-5 && d2(g.p2, t.p2) < 1e-6) desceram.push({ id: id, mm: (g.p2.y - t.p2.y) * 1000 });
+});
+Object.keys(W.kMudou).forEach(function (id) {
+var k = W.K[id], a = arr(W.b.estado.instalacoes && W.b.estado.instalacoes.pecas).filter(function (q) { return txt(q.id) === id; })[0]; if (!k || !a) return;
+if (W.kMudou[id] === 2) ops.push({ op: "mover", id: id, cx: k.x, cz: k.z });
+var al = { op: "instAlterar", id: id }, tem = false; if (Math.abs(num(a.prof, 0) - num(k.prof, 0)) > 5e-5) { al.prof = k.prof; tem = true; } if (a.tipoCaixa !== k.tipoCaixa) { al.tipoCaixa = k.tipoCaixa; al.tampa = k.tampa; tem = true; }
+if (tem) ops.push(al); if (tem || W.kMudou[id] === 2) mudados.push(id);
+});
+W.novasPecas.forEach(function (k) {
+var q = { op: "peca", id: k.id, peca: k.peca, sistema: k.sistema, x: k.x, y: k.y, z: k.z }; if (k.dn) q.dn = k.dn; if (k.prof != null) q.prof = k.prof; if (k.tipoCaixa) q.tipoCaixa = k.tipoCaixa; if (k.tampa && k.tampa !== "pvc") q.tampa = k.tampa;
+ops.push(q);
+});
+W.novasFam.forEach(function (f) { ops.push({ op: "familia", id: f.id, famId: f.famId, tipoId: f.tipoId, x: f.x, y: f.y, z: f.z, rotY: f.rotY, inst: f.inst }); });
+return { ops: ops, mudados: mudados, apagados: apagados, desceram: desceram };
+}
+function nomear(ctx, W, ops) {
+var maior = {}; W.b.caixas.forEach(function (c) { var m = /^(CI|CG|CP)-(\d+)/.exec(txt(c.nome)); if (m) maior[m[1]] = Math.max(maior[m[1]] || 0, Number(m[2])); });
+ops.forEach(function (q) { if (q.op !== "peca" || q.peca !== "caixa_inspecao") return; var t = q.sistema === "pluvial" ? "CP" : "CI", n = (maior[t] || 0) + 1; maior[t] = n; q.nome = t + "-" + (n < 10 ? "0" : "") + n; });
+}
+function opcoes(ctx, vs, o) {
+return ORDEM.map(function (id) {
+var T = TIPOS[id], r = arr(vs).length ? propor(ctx, vs, id, o) : { ok: false, motivo: "nenhuma conexão de esgoto ou pluvial na seleção" };
+return { id: id, nome: T.nome, cabe: !!r.ok, motivo: r.ok ? (r.recusas.length ? r.texto : null) : r.motivo, n: r.ok ? r.caixas.length : 0, proposta: r };
+});
+}
+var FONTE = "ABNT NBR 8160:1999, 4.2.6.2";
+function achados(ctx, o) {
+return cantos(ctx.estado, o).filter(cobra).map(function (c) {
+return { canto: c, ids: c.ids, ponto: { x: c.ponto.x, y: c.y, z: c.ponto.z }, titulo: "Canto de 90° enterrado sem caixa de inspeção", fonte: FONTE,
+texto: "O esgoto DN " + c.dn + " vira " + Math.round(c.desvio) + "° na horizontal, enterrado e fora da casa (" + c.ids.join(", ") + "), só com " + (c.meio.length ? "as curvas" : "o joelho") + ".",
+porque: "Na rede enterrada a mudança de direção é feita em caixa de inspeção: sem ela não há por onde desentupir o canto." };
+});
+}
+function proporCanto(ctx, c, o) { return propor(ctx, [verticeDoCanto(ctx.estado, c)], "inspecao", o); }
+function automatico(e) {
+var r = { feitos: [], recusas: [], manuais: [] }, plano = {}, dono = {}, BE = dep("BimEdit", "./bimedit.js"), aplicar = e.aplicar || (BE ? function (ops) { return BE.aplicar(ops); } : null); if (!aplicar) return r;
+function varre(L, f) { arr(L).forEach(function (q) { if (!q) return; if (q.op === "lote") varre(q.ops, f); else f(q, L); }); }
+function indexar() { plano = {}; varre(e.ops, function (q, L) { if (q.id == null) return; if (q.op === "trecho" || q.op === "peca") plano[txt(q.id)] = { op: q, L: L }; else if (q.op === "apagar") delete plano[txt(q.id)]; }); }
+varre(e.opsModelo, function (q) { if (q.op === "trecho" && q.id != null) dono[txt(q.id)] = q; });
+indexar();
+function gerado(id) { var q = (plano[id] && plano[id].op) || dono[id]; return !!plano[id] || !!(q && (q.amb != null || q.rede != null || q.kit != null || q.predio != null)); }
+function estadoCom(ops) { return aplicar(arr(e.opsModelo).concat([{ op: "lote", id: "previa-caixa90", ops: ops }])); }
+var est = estadoCom(e.ops), o = { parametros: e.parametros, auto: true, moverCaixa: function (id) { return !!plano[id]; } }, L = cantos(est, o).filter(cobra);
+L = L.filter(function (c) { var manual = c.ids.filter(function (id) { return !gerado(id); }); if (manual.length) r.manuais.push({ canto: c, ids: manual }); return !manual.length; });
+if (!L.length) return r;
+L.forEach(function (c) {
+var c1 = cantos(est, o).filter(function (q) { return q.ids.join("|") === c.ids.join("|"); })[0]; if (!c1) return;
+var ctx = { estado: est, avaliarFam: e.avaliarFam, ops: arr(e.opsModelo).concat([{ op: "lote", id: "plano", ops: e.ops }]) }, p = proporCanto(ctx, c1, o);
+if (!p.ok) { r.recusas.push({ canto: c1, motivo: p.motivo }); return; }
+var alheio = p.mudados.filter(function (id) { return !gerado(id) && !plano[id] && !(est.instalacoes.pecas || []).some(function (k) { return txt(k.id) === id; }); })[0];
+if (alheio) { r.recusas.push({ canto: c1, motivo: "a caixa mudaria a cota do tubo " + alheio + ", desenhado à mão" }); return; }
+marcar(p.ops, c1);
+var est2 = estadoCom(arr(e.ops).concat(p.ops)), mot = e.conferir ? e.conferir(est, est2) : null; if (mot) { r.recusas.push({ canto: c1, motivo: mot }); return; }
+juntar(p.ops); indexar(); est = estadoCom(e.ops);
+r.feitos.push({ canto: c1, caixas: p.caixas, texto: p.texto });
+});
+return r;
+function marcar(ops, c) {
+var de = c.ids.map(function (id) { return (plano[id] && plano[id].op) || dono[id]; }).filter(Boolean), rd = de.filter(function (q) { return q.rede != null; })[0], am = de.filter(function (q) { return q.amb != null; })[0], pr = de.filter(function (q) { return q.predio != null; })[0];
+ops.forEach(function (q) { if (q.op !== "peca") return; if (rd) { q.rede = rd.rede; q.redeParte = "caixa90"; } else if (am) { q.amb = am.amb; q.ambParte = "caixa90"; } if (pr && !rd) { q.predio = pr.predio; q.predioParte = "caixa90"; } });
+}
+function juntar(ops) {
+var noModelo = {}; varre(e.opsModelo, function (q) { if (q.id != null) noModelo[txt(q.id)] = q.op !== "apagar"; });
+ops.forEach(function (q) {
+var d = plano[txt(q.id)];
+if (q.op === "trecho" && d && d.op.op === "trecho") { d.op.p1 = q.p1; d.op.p2 = q.p2; ["continua", "pecaIni", "pecaFim"].forEach(function (k) { if (q[k] != null) d.op[k] = q[k]; else delete d.op[k]; }); return; }
+if (q.op === "apagar" && d) { var i = d.L.indexOf(d.op); if (i >= 0) d.L.splice(i, 1); if (!noModelo[txt(q.id)]) return; }
+if (q.op === "instAlterar" && d && d.op.op === "peca") { if (q.prof != null) d.op.prof = q.prof; if (q.tipoCaixa) { d.op.tipoCaixa = q.tipoCaixa; if (q.tampa && q.tampa !== "pvc") d.op.tampa = q.tampa; else delete d.op.tampa; } return; }
+if (q.op === "mover" && d && d.op.op === "peca") { d.op.x = q.cx; d.op.z = q.cz; return; }
+e.ops.push(q);
+});
+}
+}
+var HidCaixa90 = { VERSAO: 1, GEO: GEO, TIPOS: TIPOS, ORDEM: ORDEM, FONTE: FONTE, cantos: cantos, cobra: cobra, vertices: vertices, verticeDoCanto: verticeDoCanto, montante: montante, opcoes: opcoes, propor: propor, proporCanto: proporCanto, achados: achados, automatico: automatico,
+_int: { base: base, oficina: oficina, ligarNaCaixa: ligarNaCaixa, comecaEm: comecaEm, assentar: assentar, acertarCaixa: acertarCaixa, tubosDa: tubosDa, semLugar: semLugar, emOps: emOps, tampaEm: tampaEm, dentro: dentro, noEixo: noEixo, cruza: cruza, deitado: deitado, verticeDe: verticeDe, caixaEm: caixaEm, bocaFixa: bocaFixa, partes: partes, tirarFim: tirarFim, imin: imin, iMaxima: iMaxima } };
+global.HidCaixa90 = HidCaixa90;
+if (typeof module !== "undefined" && module.exports) module.exports = HidCaixa90;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidligacaixa.js ==== */
+try {
+(function (global) {
+"use strict";
+function arr(a) { return Array.isArray(a) ? a : []; }
+function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
+function txt(v) { return v == null ? "" : String(v); }
+function r4(v) { return Math.round(v * 1e4) / 1e4; }
+function r5(v) { return Math.round(v * 1e5) / 1e5; }
+function piso4(v) { return Math.floor(v * 1e4 + 1e-6) / 1e4; }
+function teto4(v) { return Math.ceil(v * 1e4 - 1e-6) / 1e4; }
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
+function copia(o) { return JSON.parse(JSON.stringify(o)); }
+function d2(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
+function d3(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
+function dir(a, b) { var L = d2(a, b) || 1; return { x: (b.x - a.x) / L, z: (b.z - a.z) / L }; }
+function cm(v) { var c = Math.round(v * 1000) / 10; return String(c).replace(".", ","); }
+function pc(i) { return (Math.round(i * 1e4) / 100).toFixed(2).replace(".", ","); }
+function outra(k) { return k === "p1" ? "p2" : "p1"; }
+function H90() { return dep("HidCaixa90", "./hidcaixa90.js"); }
+var EPS = 1e-6;
+var GEO = {
+raio: 0.60,
+gruda: 0.30,
+meioTubo: 0.35,
+frente: 3.0,
+alinha: 1.5,
+reta: 0.10,
+noEixo: 0.002,
+grau: 1.0,
+no: 0.03,
+fecha: 0.0006,
+pisca: 0.02
+};
+var FAMS = /^hid-caixa-(inspecao|gordura|sifonada|areia)$/, PECAS = { caixa_inspecao: 1, caixa_sifonada: 1 };
+var NOMES = { "hid-caixa-inspecao": "caixa de inspeção", "hid-caixa-gordura": "caixa de gordura", "hid-caixa-sifonada": "caixa sifonada", "hid-caixa-areia": "caixa de areia", caixa_inspecao: "caixa de inspeção", caixa_sifonada: "caixa sifonada" };
+function aceita(item) { return !!item && (item.tipo === "familia" ? FAMS.test(txt(item.famId)) : !!PECAS[txt(item.peca)]); }
+function nome(item) { return NOMES[item.famId || item.peca] || "caixa"; }
+function bocasDaFam(av) {
+return arr(av && av.conectores).map(function (c) { var x = num(c.x, 0), z = num(c.z, 0); return { id: c.id, papel: c.papel || (/^entrada/.test(c.id) ? "entrada" : "saida"), dn: num(c.dn, 0), r: Math.hypot(x, z), ang: Math.atan2(z, x), y: num(c.y, 0), sistema: c.sistema, opcional: !!c.opcional }; })
+.filter(function (b) { return b.r > 0.03; });
+}
+function giroDif(a, b) { var g = (a - b) % (2 * Math.PI); if (g > Math.PI) g -= 2 * Math.PI; if (g < -Math.PI) g += 2 * Math.PI; return Math.abs(g) * 180 / Math.PI; }
+function noMundo(ang, rot) { return ang - rot; }
+function angDe(u) { return Math.atan2(u.z, u.x); }
+function solta(W, t, k, menos) {
+var P = t[k], n = false; if (t.continua === k || t.continua === "ambos") return false;
+W.lista().forEach(function (u) { if (n || u === t || u.sistema !== t.sistema || (menos && menos[txt(u.id)])) return; if (d3(u.p1, P) <= GEO.no || d3(u.p2, P) <= GEO.no) { n = true; return; } if (H90()._int.deitado(u)) { var e = H90()._int.noEixo(u, P); if (e.s > GEO.no && e.s < e.L - GEO.no && e.lado <= GEO.no && Math.abs(e.y - P.y) <= GEO.no) n = true; } });
+return !n && !presa(W, P, t.sistema);
+}
+function presa(W, P, sis) {
+var I = H90()._int; if (I.caixaEm(W, P, sis) || I.bocaFixa(W, P, sis)) return true;
+return Object.keys(W.K).some(function (id) { var k = W.K[id], Pk = pecaDoCat(k.peca); return k.peca !== "caixa_inspecao" && Pk && num(Pk.captura, 0) > 0 && d2(k, P) <= Pk.captura && Math.abs(num(k.y, 0) - P.y) <= num(Pk.prof, 0) + 0.05; });
+}
+function pecaDoCat(p) { var B = dep("BimInst", "./biminst.js"); return B && B.PECAS ? B.PECAS[p] : null; }
+function alvoDe(W, sis, cur, raio) {
+var I = H90()._int, best = null, L = W.lista().filter(function (t) { return sis[t.sistema] && I.deitado(t); });
+L.forEach(function (t) { ["p1", "p2"].forEach(function (k) { var d = d2(t[k], cur); if (d <= raio && (!best || d < best.d) && !presa(W, t[k], t.sistema)) best = { d: d, t: t, k: k }; }); });
+if (best) {
+var N = best.t[best.k], v = I.verticeDe({ instalacoes: { trechos: W.lista() } }, [{ x: N.x, y: N.y, z: N.z }], [], best.t.sistema);
+if (v.pontas.length === 1 && !v.passa.length) return { tipo: "ponta", v: v, t: best.t, k: best.k, sistema: best.t.sistema };
+if (v.pontas.some(function (q) { return !I.deitado(W.T[q.id]); })) return { tipo: "pe", sistema: best.t.sistema };
+return { tipo: "no", v: v, sistema: best.t.sistema };
+}
+L.forEach(function (t) { var e = I.noEixo(t, cur); if (e.s > GEO.reta && e.s < e.L - GEO.reta && e.lado <= GEO.meioTubo && (!best || e.lado < best.d)) best = { d: e.lado, t: t, e: e }; });
+return best ? { tipo: "meio", t: best.t, v: { nos: [{ x: best.e.x, y: best.e.y, z: best.e.z }], passa: [txt(best.t.id)], pontas: [], some: [] }, sistema: best.t.sistema } : null;
+}
+function vizinhos(W, sis, C, fora, eixo) {
+var I = H90()._int, out = [];
+W.lista().forEach(function (t) {
+if (t.sistema !== sis || fora[txt(t.id)] || !I.deitado(t)) return; var bom = null;
+["p1", "p2"].forEach(function (k) {
+var P = t[k], u = dir(t[outra(k)], P), f = (C.x - P.x) * u.x + (C.z - P.z) * u.z, lado = Math.abs((C.x - P.x) * u.z - (C.z - P.z) * u.x), L = d2(t.p1, t.p2);
+if (f > GEO.frente || f < -(L - GEO.reta) || lado > GEO.alinha + EPS || (f < 0 && lado > GEO.raio)) return;
+if (!solta(W, t, k, fora)) return;
+var X = eixo ? I.cruza(eixo, t) : null, nota = Math.abs(f) + 2 * lado;
+if (!bom || nota < bom.nota) bom = { t: t, k: k, X: X, lado: lado, frente: f, nota: nota };
+});
+if (bom) out.push(bom);
+});
+return out.sort(function (a, b) { return a.nota - b.nota; });
+}
+function furaParede(W, A, B2) {
+return W.b.paredes.filter(function (q) {
+function lado(p, a, b) { return (b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x); }
+return lado(A, q.p1, q.p2) * lado(B2, q.p1, q.p2) < 0 && lado(q.p1, A, B2) * lado(q.p2, A, B2) < 0;
+})[0] || null;
+}
+function levar(W, id, k, y, prof) {
+var I = H90()._int, t = W.T[id], dy = y - t[k].y; if (Math.abs(dy) <= GEO.fecha) { t[k].y = r4(y); W.mudou[id] = 1; return null; }
+if (prof > 8) return "a rede ligada nele é longa demais para acompanhar";
+if (W.temAcessorio(id)) return "o tubo " + id + " tem uma peça montada nele";
+if (!I.deitado(t)) { t[k].y = r4(y); W.mudou[id] = 1; return t.p1.y > t.p2.y + 0.05 ? null : "o tubo em pé " + id + " ficaria sem altura"; }
+if (k === "p1" && dy < 0) return I.comecaEm(W, id, r4(y), 0);
+var o = outra(k), P0 = { x: t[o].x, y: t[o].y, z: t[o].z }, y2 = r4(t[o].y + dy), c = I.caixaEm(W, P0, t.sistema), falha = null, tocou = false;
+if (c && c.fonte === "familia") return "a caixa " + c.id + ", na outra ponta do tubo " + id + ", tem a boca na cota dela";
+if (c) {
+var k0 = W.peca(c.id), HR = W.b.HR, ym = HR && HR.yMaxEntrada ? HR.yMaxEntrada(W.b.par, num(t.dn, 0), num(k0.y, 0), { tipoCaixa: k0.tipoCaixa }) : Infinity;
+if (y2 > ym + EPS && dy > 0) return "o tubo " + id + " bateria na tampa da caixa " + (k0.nome || c.id);
+W.lista().forEach(function (u) {
+if (falha || u === t || u.sistema !== t.sistema) return; var ent = d2(u.p2, c) <= H90().GEO.captura, sai = d2(u.p1, c) <= H90().GEO.captura; if (ent === sai) return;
+if (o === "p1" && ent && y2 > u.p2.y + EPS) falha = "o tubo " + id + " sairia da caixa " + (k0.nome || c.id) + " acima do que entra nela";
+if (o === "p2" && sai && y2 < u.p1.y - EPS) falha = I.comecaEm(W, txt(u.id), y2, 0);
+});
+if (falha) return falha; W.kMudou[c.id] = W.kMudou[c.id] || 1;
+} else {
+if (I.bocaFixa(W, P0, t.sistema)) return "a outra ponta do tubo " + id + " está num ponto fixo";
+if (t.continua === o || t.continua === "ambos") return "a outra ponta do tubo " + id + " continua fora do modelo";
+}
+t[k].y = r4(y); t[o].y = y2; W.mudou[id] = 1;
+if (!c) W.lista().forEach(function (u) {
+if (falha || u === t || u.sistema !== t.sistema) return;
+["p1", "p2"].forEach(function (q) { if (!falha && d3(u[q], P0) <= GEO.no) { tocou = true; falha = levar(W, txt(u.id), q, y2, prof + 1); } });
+if (!falha && !tocou && I.deitado(u)) { var e = I.noEixo(u, P0); if (e.s > GEO.no && e.s < e.L - GEO.no && e.lado <= GEO.no && Math.abs(e.y - P0.y) <= GEO.no) falha = "o tubo " + id + " está ligado no meio do trecho " + u.id; }
+});
+return falha;
+}
+function inverter(W, id, al) {
+var t = W.T[id], q = al.t && txt(al.t.id) === id, I = H90()._int; if (!I.deitado(t)) return;
+var A = t.p1, B2 = t.p2, i = (A.y - B2.y), mao = t.pecaIni; t.p1 = { x: B2.x, y: r4(A.y + i), z: B2.z }; t.p2 = { x: A.x, y: A.y, z: A.z };
+if (t.pecaFim != null) t.pecaIni = t.pecaFim; else delete t.pecaIni; if (mao != null) t.pecaFim = mao; else delete t.pecaFim;
+if (t.continua === "p1" || t.continua === "p2") t.continua = outra(t.continua);
+W.G0[id] = { p1: copia(t.p1), p2: copia(t.p2), inv: true }; W.mudou[id] = 1; if (q) al.k = outra(al.k);
+}
+function base(ctx, o) {
+if (base._e === ctx.estado && base._p === (o && o.parametros)) return base._b;
+base._e = ctx.estado; base._p = o && o.parametros; base._b = H90()._int.base(ctx.estado, o); return base._b;
+}
+function propor(ctx, item, cur, o) {
+o = o || {}; var H = H90(), I = H && H._int; if (!H || !aceita(item) || !ctx || !ctx.estado || !cur) return null;
+var av = item.tipo === "familia" ? ctx.avaliarFam(item.famId, item.tipoId, item.inst || {}) : null, bocas = av ? bocasDaFam(av) : null; if (item.tipo === "familia" && !(bocas && bocas.length)) return null;
+var sis = {}; if (bocas) bocas.forEach(function (b) { sis[b.sistema] = 1; }); else sis[item.sistema || "esgoto"] = 1;
+var W = I.oficina(ctx, { parametros: o.parametros, base: base(ctx, o), manterCaimento: true }); W.aval = ctx.avaliarFam;
+var al = alvoDe(W, sis, cur, num(o.raio, GEO.raio)); if (!al || al.tipo === "pe") return null;
+var S = al.sistema, r = { ok: true, avisos: [], textos: [], ligados: [], soltos: [], modo: o.modo || "esta", sistema: S, alvo: al.tipo, desvio: 0, caimento: null, W: W, item: item, bocas: [] };
+(Array.isArray(o.inverter) ? o.inverter : (o.inverter ? [o.inverter] : [])).forEach(function (id) { if (W.T[txt(id)]) inverter(W, txt(id), al); });
+var lig = [], C, P0 = null, u1, R0 = bocas ? null : 0;
+function raioBoca(papel) { if (!bocas) return 0; var b = bocas.filter(function (q) { return q.papel === papel; })[0] || bocas[0]; return b.r; }
+if (al.tipo === "ponta") lig.push({ t: al.t, k: al.k });
+else {
+var ps = I.partes(W, al.v); lig = ps.entram.concat(ps.saem); C = { x: al.v.nos[0].x, z: al.v.nos[0].z }; r.partiu = ps.partiu || null;
+}
+lig.sort(function (a, b) { return (a.k === "p2" ? 0 : 1) - (b.k === "p2" ? 0 : 1); });
+var pr = lig[0], troca = !!o.trocar, papelDe = function (s) { return (s.k === "p2") !== troca ? "entrada" : "saida"; };
+var eixo1 = { p1: copia(pr.t.p1), p2: copia(pr.t.p2) };
+if (al.tipo === "ponta") {
+var P = pr.t[pr.k], F1 = pr.t[outra(pr.k)], rb = bocas ? raioBoca(papelDe(pr)) : 0, a, L1 = d2(pr.t.p1, pr.t.p2); u1 = dir(F1, P); P0 = copia(P);
+a = (cur.x - P.x) * u1.x + (cur.z - P.z) * u1.z; if (Math.abs(a - rb) <= GEO.gruda) a = rb;
+if (L1 + a - rb < GEO.reta) a = rb + GEO.reta - L1;
+C = { x: P.x + u1.x * a, z: P.z + u1.z * a };
+} else u1 = dir(pr.t[outra(pr.k)], C);
+var onde = { x: C.x, z: C.z };
+var fora = {}; lig.forEach(function (s) { fora[txt(s.t.id)] = 1; });
+var viz = o.semVizinho ? [] : vizinhos(W, S, C, fora, eixo1), alvoAl = null;
+if (al.tipo === "ponta" || al.tipo === "meio") viz.forEach(function (q) {
+if (alvoAl || q.lado <= GEO.noEixo) return; var ang = giroDif(angDe(dir(q.t.p1, q.t.p2)), angDe(u1)) % 90; if (Math.min(ang, 90 - ang) > GEO.grau && bocas) return;
+alvoAl = q;
+});
+if (alvoAl) { r.desvio = alvoAl.lado; r.outroTubo = txt(alvoAl.t.id); r.outraCaixa = caixaDaPonta(W, alvoAl.t, outra(alvoAl.k)); }
+if (alvoAl && r.modo === "esta") {
+var m = correr(W, item, pr, al, alvoAl, C, bocas ? raioBoca(papelDe(pr)) : 0);
+if (m.motivo) { r.recusaEsta = m.motivo; r.modo = "ficar"; } else C = m.C;
+}
+C = { x: r4(C.x), z: r4(C.z) }; r.andou = d2(C, onde);
+if (bocas) {
+var saiu = lig.filter(function (s) { return papelDe(s) === "saida"; })[0], cand = viz.filter(function (q) { return ladoDe(q.t, C) <= GEO.noEixo; }), dirA, bA;
+var vs = saiu ? null : cand.filter(function (q) { return (q.k === "p1") !== troca; })[0] || cand[0] || null;
+if (saiu) { dirA = dir(C, saiu.t[outra(saiu.k)]); bA = "saida"; } else if (vs) { dirA = dir(C, vs.t[outra(vs.k)]); bA = "saida"; r.saidaPor = txt(vs.t.id); } else { dirA = dir(C, pr.t[outra(pr.k)]); bA = papelDe(pr); }
+var b0 = bocas.filter(function (b) { return b.papel === bA; })[0] || bocas[0], rot = b0.ang - angDe(dirA), usadas = {};
+if (vs && !bocaPara(bocas, rot, dir(C, pr.t[outra(pr.k)]), {}, "entrada")) { vs = null; r.saidaPor = null; b0 = bocas.filter(function (b) { return b.papel === papelDe(pr); })[0] || bocas[0]; rot = b0.ang - angDe(dir(C, pr.t[outra(pr.k)])); }
+R0 = Math.atan2(Math.sin(rot), Math.cos(rot)); if (R0 < 0) R0 += 2 * Math.PI; R0 = r5(R0 > 2 * Math.PI - 1e-4 ? 0 : R0);
+lig.concat(cand.map(function (q) { return { t: q.t, k: q.k, viz: q }; })).forEach(function (s) {
+var d = dir(C, s.t[outra(s.k)]), b = bocaPara(bocas, R0, d, usadas, s === saiu || (vs && s.t === vs.t) ? "saida" : null);
+if (!b) { r.soltos.push({ id: txt(s.t.id), motivo: "não há boca livre na direção do tubo " + s.t.id }); return; }
+if (b.dn && num(s.t.dn, 0) > b.dn) { r.soltos.push({ id: txt(s.t.id), motivo: "o tubo " + s.t.id + " é DN " + s.t.dn + " e a boca é DN " + b.dn }); return; }
+usadas[b.id] = 1; s.b = b; s.principal = lig.indexOf(s) >= 0; r.ligados.push(s);
+});
+} else {
+lig.forEach(function (s) { s.principal = true; r.ligados.push(s); });
+viz.forEach(function (q) { if (ladoDe(q.t, C) + num(q.t.dn, 0) / 2000 <= H.GEO.captura) r.ligados.push({ t: q.t, k: q.k, viz: q }); });
+}
+if (!r.ligados.length || !r.ligados.some(function (s) { return s.principal; })) return null;
+var saem = r.ligados.filter(function (s) { return s.k === "p1"; }); if (saem.length > 1) saem.slice(1).forEach(function (s) { if (s.principal) return; r.ligados.splice(r.ligados.indexOf(s), 1); r.soltos.push({ id: txt(s.t.id), motivo: "a caixa já tem a saída (" + saem[0].t.id + ")" }); });
+var foto = W.foto(), falhou = null;
+r.ligados.slice().forEach(function (s) { var m = esticar(W, s, C); if (m) { if (s.principal && s === r.ligados[0]) falhou = m; r.ligados.splice(r.ligados.indexOf(s), 1); r.soltos.push({ id: txt(s.t.id), motivo: m }); } });
+if (falhou) return { ok: false, motivo: falhou, pose: null };
+var alt = bocas ? alturaFam(W, r, item, av, bocas, C, o) : alturaPeca(W, r, item, C, o); if (alt) { W.volta(foto); return { ok: false, motivo: alt, pose: null }; }
+var ma = I.assentar(W); if (ma) { W.volta(foto); return { ok: false, motivo: ma, pose: null }; }
+r.pose.rotY = R0; r.C = C; r.onde = onde;
+marcas(r, bocas, R0, C, troca);
+fechar(ctx, W, r, item, al, P0, C, o);
+return r;
+}
+function ladoDe(t, C) { return H90()._int.noEixo(t, C).lado; }
+function bocaPara(bocas, rot, d, usadas, papel) {
+var L = bocas.filter(function (b) { return !usadas[b.id] && giroDif(noMundo(b.ang, rot), angDe(d)) <= GEO.grau; });
+return (papel ? L.filter(function (b) { return b.papel === papel; })[0] : null) || L[0] || null;
+}
+function caixaDaPonta(W, t, k) { var c = H90()._int.caixaEm(W, t[k], t.sistema); if (c) return { id: c.id, nome: c.nome || c.id }; var f = famDaBoca(W, t[k], t.sistema); return f ? { id: f, nome: f } : null; }
+function famDaBoca(W, P, sis) {
+H90()._int.bocaFixa(W, P, sis); var c = arr(W._con).filter(function (q) { return q.sistema === sis && d3(q, P) <= 0.03; })[0]; if (!c || c.famInst == null) return null;
+var f = W.F.filter(function (q) { return txt(q.id) === txt(c.famInst); })[0]; return f && FAMS.test(txt(f.famId)) ? txt(f.id) : null;
+}
+function correr(W, item, pr, al, q, C, rb) {
+var X = q.X; if (!X) return { motivo: "o tubo " + q.t.id + " corre paralelo ao primeiro, " + cm(q.lado) + " cm ao lado: correr pelo eixo não junta os dois" };
+var anda = d2(X, C); if (anda > GEO.alinha) return { motivo: "a caixa teria de andar " + cm(anda) + " cm" };
+var F = pr.t[outra(pr.k)], P = pr.t[pr.k], u = dir(F, P), L = (X.x - F.x) * u.x + (X.z - F.z) * u.z - rb; if (al.tipo === "meio") L = Math.min(L, 1e9);
+if (L < GEO.reta) return { motivo: "o tubo " + pr.t.id + " ficaria com " + cm(Math.max(0, L)) + " cm até a boca" };
+var F2 = q.t[outra(q.k)], u2 = dir(F2, q.t[q.k]), L2 = (X.x - F2.x) * u2.x + (X.z - F2.z) * u2.z - rb; if (L2 < GEO.reta) return { motivo: "o tubo " + q.t.id + " ficaria com " + cm(Math.max(0, L2)) + " cm até a boca" };
+var g = lugar(W, item, X), g0 = lugar(W, item, C); if (g && !(g0 && !g.dentro)) return { motivo: g.motivo };
+var w = furaParede(W, C, X) || (d2(q.t[q.k], X) > rb ? furaParede(W, q.t[q.k], X) : null); if (w) return { motivo: "a parede " + w.id + " fica no caminho" };
+return { C: X };
+}
+function lugar(W, item, C) {
+var f = item.famId || "", p = item.peca || ""; if (/sifonada/.test(f + p)) return null;
+return H90()._int.semLugar(W, C, item.id || null, /gordura/.test(f) ? "CG" : (item.tipo === "familia" ? "tigre" : item.tipoCaixa || "tigre"));
+}
+function esticar(W, s, C) {
+var t = s.t, F = t[outra(s.k)], P = t[s.k], L0 = d2(t.p1, t.p2), i0 = (t.p1.y - t.p2.y) / L0, u = dir(F, P), rb = s.b ? s.b.r : 0, L = (C.x - F.x) * u.x + (C.z - F.z) * u.z - rb, min = s.b ? GEO.reta : H90().GEO.raioTigre + GEO.reta;
+if (W.temAcessorio(t.id)) return "o tubo " + t.id + " tem uma peça montada nele (registro, válvula)";
+if (L < min) return "o tubo " + t.id + " ficaria com " + cm(Math.max(0, s.b ? L : L - H90().GEO.raioTigre)) + " cm até a caixa";
+var N = { x: r4(F.x + u.x * L), z: r4(F.z + u.z * L) }, w = L > L0 + 0.01 ? furaParede(W, P, N) : null; if (w && s.viz) return "a parede " + w.id + " fica entre o tubo " + t.id + " e a caixa";
+s.L0 = L0; s.L = L; s.i0 = i0; s.y = s.k === "p2" ? piso4(F.y - i0 * L) : teto4(F.y + i0 * L);
+t[s.k] = { x: N.x, y: s.y, z: N.z }; H90()._int.tirarFim(t, s.k); W.mudou[txt(t.id)] = 1; return null;
+}
+function acertaCota(W, r, s, y, o) {
+var id = txt(s.t.id), foto = W.foto(), m = levar(W, id, s.k, y, 0); if (!m) { r.textos.push("o tubo " + id + " " + (y < s.y ? "desceu " : "subiu ") + cm(Math.abs(y - s.y)) + " cm e guarda o caimento"); return null; }
+W.volta(foto); r.ligados.forEach(function (q) { q.t = W.T[txt(q.t.id)]; });
+var t = s.t, F = t[outra(s.k)], iN = s.k === "p2" ? (F.y - y) / s.L : (y - F.y) / s.L, B = dep("BimInst", "./biminst.js"), im = 0.01; try { im = num(B.declMinDn(t.sistema, num(t.dn, 0)), 1) / 100; } catch (e) { im = 0.01; }
+if (iN >= Math.min(im, Math.max(s.i0, 0)) - 1e-5 && iN <= 0.05 + EPS) {
+if (o.caimento) { t[s.k].y = r4(y); W.mudou[id] = 1; r.textos.push("o tubo " + id + " passou de " + pc(s.i0) + "% para " + pc(iN) + "% de caimento"); return null; }
+if (!r.caimento) r.caimento = { id: id, de: s.i0, para: iN, texto: "Mudar o caimento do tubo " + id + " de " + pc(s.i0) + "% para " + pc(iN) + "%" };
+}
+return m;
+}
+function alturaFam(W, r, item, av, bocas, C, o) {
+var pr = r.ligados[0], yT = num(o.yPiso, NaN); if (!isFinite(yT)) yT = H90()._int.tampaEm(W.b, C);
+var ref = pr.t[pr.k].y - pr.b.y;
+r.ligados.slice(1).forEach(function (s) {
+var y = r4(ref + s.b.y), dif = s.t[s.k].y - y; if (Math.abs(dif) <= GEO.fecha) { s.t[s.k].y = y; return; }
+var m = acertaCota(W, r, s, y, o); if (m) { r.ligados.splice(r.ligados.indexOf(s), 1); r.soltos.push({ id: txt(s.t.id), motivo: m, cota: dif }); desligar(W, s); }
+});
+pr = r.ligados[0];
+var inst = copia(item.inst || {}), p0 = num(inst.Prolongador, 0), prol = r4(yT - ref + p0), y = yT;
+if (prol < -EPS) { y = r4(ref - p0); prol = 0; if (y - yT > GEO.pisca) r.avisos.push("o tubo está raso: a tampa fica " + cm(y - yT) + " cm acima do piso"); }
+if (Math.abs(prol - p0) > EPS) {
+inst.Prolongador = prol; var a2 = W.aval(item.famId, item.tipoId, inst), b2 = bocasDaFam(a2).filter(function (b) { return b.id === pr.b.id; })[0];
+if (!b2 || Math.abs((pr.b.y - b2.y) - (prol - p0)) > 1e-3) {
+inst = copia(item.inst || {}); y = r4(ref); prol = p0; r.avisos.push("este modelo não tem prolongador: a caixa inteira desceu " + cm(yT - y) + " cm. Use o tipo com as medidas da ficha");
+}
+}
+r.pose = { x: C.x, y: r4(y), z: C.z, rotY: 0, inst: inst }; r.prolongador = prol; r.fundo = r4(ref + pr.b.y);
+if (prol > p0 + 0.005) r.textos.push("prolongador de " + cm(prol) + " cm");
+return null;
+}
+function desligar(W, s) { var g = W.G0[txt(s.t.id)]; if (!g) return; s.t.p1 = copia(g.p1); s.t.p2 = copia(g.p2); delete W.mudou[txt(s.t.id)]; }
+function alturaPeca(W, r, item, C, o) {
+var I = H90()._int, yT = num(o.yPiso, NaN); if (!isFinite(yT)) yT = I.tampaEm(W.b, C);
+var ent = r.ligados.filter(function (s) { return s.k === "p2"; }), sai = r.ligados.filter(function (s) { return s.k === "p1"; })[0];
+if (sai && ent.length) {
+var yE = Math.min.apply(null, ent.map(function (s) { return s.t.p2.y; }));
+if (sai.t.p1.y > yE + EPS) { var m = acertaCota(W, r, sai, yE, o); if (m) { if (sai.principal) return m; r.ligados.splice(r.ligados.indexOf(sai), 1); r.soltos.push({ id: txt(sai.t.id), motivo: m, cota: sai.y - yE }); desligar(W, sai); } }
+}
+var cotas = r.ligados.map(function (s) { return s.t[s.k].y; }), k = { id: "__nova", peca: item.peca, sistema: r.sistema, x: C.x, y: r4(yT), z: C.z };
+r.pose = { x: C.x, y: r4(yT), z: C.z, rotY: 0 };
+if (item.peca === "caixa_inspecao") {
+var ac = I.acertarCaixa(W, k, item.tipoCaixa || (r.sistema === "pluvial" ? "alvenaria" : W.b.par.tipoCaixa || "tigre")); if (ac) { r.peca = { prof: k.prof, tipoCaixa: k.tipoCaixa, tampa: k.tampa }; r.textos.push("profundidade de " + cm(k.prof) + " cm"); if (ac.naoTigre) r.avisos.push("a caixa é a de alvenaria (" + ac.naoTigre + ")"); }
+var alto = r.ligados.filter(function (s) { return s.t[s.k].y + num(s.t.dn, 0) / 2000 > yT; })[0]; if (alto) r.avisos.push("o tubo " + alto.t.id + " passa acima da tampa");
+} else { var Pk = pecaDoCat(item.peca), fd = yT - Math.min.apply(null, cotas); if (Pk && fd > num(Pk.prof, 0)) r.avisos.push("o tubo está " + cm(fd) + " cm abaixo da grelha, e a caixa com prolongador chega a " + cm(Pk.prof) + " cm"); }
+r.fundo = Math.min.apply(null, cotas);
+return null;
+}
+function marcas(r, bocas, rot, C, troca) {
+var y = r.fundo, M = [];
+r.ligados.forEach(function (s) { var d = dir(C, s.t[outra(s.k)]), rb = s.b ? s.b.r : H90().GEO.raioTigre; M.push({ papel: s.b ? s.b.papel : (s.k === "p2" ? "entrada" : "saida"), boca: s.b ? s.b.id : null, x: C.x + d.x * rb, y: y, z: C.z + d.z * rb, d: d, ligado: txt(s.t.id) }); });
+if (bocas) bocas.forEach(function (b) { if (b.opcional || M.some(function (m) { return m.boca === b.id; })) return; var a = noMundo(b.ang, rot), d = { x: Math.cos(a), z: Math.sin(a) }; M.push({ papel: b.papel, boca: b.id, x: C.x + d.x * b.r, y: y, z: C.z + d.z * b.r, d: d, ligado: null }); });
+else if (!M.some(function (m) { return m.papel === "saida"; })) { var e = M[0].d; M.push({ papel: "saida", boca: null, x: C.x - e.x * H90().GEO.raioTigre, y: y, z: C.z - e.z * H90().GEO.raioTigre, d: { x: -e.x, z: -e.z }, ligado: null }); }
+r.bocas = M;
+var cs = r.ligados.filter(function (s) { return s.b && s.b.papel === (s.k === "p2" ? "saida" : "entrada") && Math.abs(num(s.i0, 0)) > 1e-4; }), contra = cs[0];
+if (contra) r.avisos.push("o tubo " + contra.t.id + (contra.k === "p2" ? " desce para a caixa, e está na boca de saída" : " desce para fora da caixa, e está na boca de entrada"));
+var entram = r.ligados.filter(function (s) { return s.k === "p2"; }), viz = entram.filter(function (s) { return s.viz; })[0];
+if (contra) r.inverte = { ids: cs.map(function (s) { return txt(s.t.id); }), trocar: false, texto: cs.length > 1 ? "Inverter os tubos " + cs.map(function (s) { return s.t.id; }).join(" e ") : "Inverter o tubo " + contra.t.id + ": ele vira a " + (contra.b.papel === "saida" ? "saída" : "entrada") };
+if (r.ligados.length > 1 && entram.length === r.ligados.length) {
+if (!contra) r.avisos.push("os dois tubos descem para a caixa: falta a saída");
+if (viz && !(contra && contra !== viz)) r.inverte = { ids: [txt(viz.t.id)], trocar: troca, texto: "Inverter o tubo " + viz.t.id + ": ele vira a saída" };
+}
+}
+function fechar(ctx, W, r, item, al, P0, C, o) {
+var I = H90()._int;
+Object.keys(W.kMudou).forEach(function (id) { var k = W.K[id]; if (!k || k.peca !== "caixa_inspecao") return; var p0 = num(k.prof, 0); if (I.acertarCaixa(W, k, k.tipoCaixa) && W.kMudou[id] !== 2) k.prof = Math.max(p0, k.prof); });
+var s = I.emOps(ctx, W, {}); r.ops = s.ops; r.mudados = s.mudados;
+var idC = o.id || W.livreId(item.tipo === "familia" ? "cxf" : "cxp"), q;
+if (item.tipo === "familia") q = { op: "familia", id: idC, famId: item.famId, tipoId: item.tipoId, x: r.pose.x, y: r.pose.y, z: r.pose.z, rotY: r.pose.rotY, inst: r.pose.inst };
+else { q = { op: "peca", id: idC, peca: item.peca, sistema: r.sistema, x: r.pose.x, y: r.pose.y, z: r.pose.z }; if (item.dn) q.dn = item.dn; if (item.nome) q.nome = item.nome; if (r.peca) { q.prof = r.peca.prof; q.tipoCaixa = r.peca.tipoCaixa; if (r.peca.tampa && r.peca.tampa !== "pvc") q.tampa = r.peca.tampa; } }
+r.opCaixa = q; r.idCaixa = idC;
+var pr = r.ligados[0]; if (al.tipo === "ponta" && pr) { var dL = pr.L - pr.L0; if (Math.abs(dL) > 0.005) r.textos.unshift("o tubo " + pr.t.id + " " + (dL > 0 ? "esticou " : "encurtou ") + cm(Math.abs(dL)) + " cm"); }
+if (r.partiu) r.textos.unshift("o tubo " + r.partiu + " foi dividido na caixa");
+r.ligados.slice(1).forEach(function (q2) { if (q2.viz) { var d = q2.L - q2.L0; r.textos.push("o tubo " + q2.t.id + " foi ligado" + (Math.abs(d) > 0.005 ? " (" + (d > 0 ? "esticou " : "encurtou ") + cm(Math.abs(d)) + " cm)" : "")); } });
+r.eixos = r.ligados.map(function (q2) { return { id: txt(q2.t.id), lado: r4(ladoDe(q2.t, C)) }; });
+r.texto = texto(r, item); delete r.W;
+}
+function texto(r, item) {
+var n = nome(item), L = [n.charAt(0).toUpperCase() + n.slice(1) + " ligada em " + r.ligados.length + (r.ligados.length === 1 ? " tubo" : " tubos")];
+if (r.modo === "esta" && r.andou > GEO.noEixo && r.desvio > GEO.noEixo) L.push("andou " + cm(r.andou) + " cm para ficar no eixo do tubo " + r.outroTubo);
+r.textos.forEach(function (t) { L.push(t); }); return L.join("; ");
+}
+function com(o, mais) { var q = {}; Object.keys(o || {}).forEach(function (k) { q[k] = o[k]; }); Object.keys(mais).forEach(function (k) { q[k] = mais[k]; }); return q; }
+function alternativas(ctx, item, cur, o) {
+var esta = propor(ctx, item, cur, com(o, { modo: "esta" })), ficar, out; if (!esta || !esta.ok) return { esta: { ok: false, motivo: esta ? esta.motivo : "nenhum tubo perto" }, outra: null, ficar: null, desvio: 0 };
+if (!(esta.desvio > GEO.noEixo)) return { esta: { ok: true, proposta: esta }, outra: null, ficar: null, desvio: 0 };
+ficar = propor(ctx, item, cur, com(o, { modo: "ficar" })); out = moverOutra(ctx, item, cur, o, ficar);
+return { desvio: esta.desvio, outroTubo: esta.outroTubo, outraCaixa: esta.outraCaixa, esta: esta.recusaEsta ? { ok: false, motivo: esta.recusaEsta } : { ok: true, proposta: esta }, outra: out, ficar: ficar && ficar.ok ? { ok: true, proposta: ficar } : { ok: false, motivo: ficar ? ficar.motivo : "" } };
+}
+function moverOutra(ctx, item, cur, o, fica) {
+if (!fica || !fica.ok) return { ok: false, motivo: "a caixa não liga onde foi posta" };
+var A = dep("BimInstArr", "./biminstarr.js"), BE = dep("BimEdit", "./bimedit.js"), H = H90(), I = H._int; if (!A || !BE) return { ok: false, motivo: "o motor do arraste não está carregado" };
+var t = arr(ctx.estado.instalacoes.trechos).filter(function (q) { return txt(q.id) === fica.outroTubo; })[0], cx = fica.outraCaixa, e = I.noEixo(t, fica.C), D = { x: fica.C.x - e.x, y: 0, z: fica.C.z - e.z }, L = Math.hypot(D.x, D.z);
+if (L > GEO.alinha) return { ok: false, motivo: "a outra caixa teria de andar " + cm(L) + " cm" };
+var trav = cx ? travada(ctx, cx.id) : travada(ctx, txt(t.id)); if (trav) return { ok: false, motivo: trav };
+var R = null; try { R = A.arrastar(ctx.estado, ctx.avaliarFam, [txt(t.id)].concat(cx ? [cx.id] : []), D, {}); } catch (x) { R = { ok: false, erro: "não consegui mover a outra caixa" }; }
+if (!R || !R.ok) return { ok: false, motivo: (R && (R.erro || (arr(R.conflitos)[0] || {}).texto)) || "a rede da outra caixa não acompanha" };
+if (arr(R.trocas).length || arr(R.quebras).length || arr(R.curtos).length || arr(R.pontes).length) return { ok: false, motivo: "um tubo ligado na outra caixa teria de girar ou sair do lugar" };
+var est1 = BE.aplicar(arr(ctx.ops).concat([{ op: "lote", id: "previa-outra", ops: R.ops }])), giro = virou(ctx.estado, est1, R.ops); if (giro) return { ok: false, motivo: "o tubo " + giro + ", ligado na outra caixa, sairia da direção dele" };
+var ctx1 = { estado: est1, avaliarFam: ctx.avaliarFam, ops: arr(ctx.ops).concat([{ op: "lote", id: "previa-outra", ops: R.ops }]) };
+if (cx) {
+var W1 = I.oficina(ctx1, { parametros: o && o.parametros }), c1 = W1.b.caixas.filter(function (q) { return q.id === cx.id; })[0], g = c1 ? I.semLugar(W1, c1, cx.id, "tigre") : null, W0 = I.oficina(ctx, { parametros: o && o.parametros }), c0 = W0.b.caixas.filter(function (q) { return q.id === cx.id; })[0], g0 = c0 ? I.semLugar(W0, c0, cx.id, "tigre") : null;
+if (g && !g0) return { ok: false, motivo: "a outra caixa não cabe no lugar novo: " + g.motivo };
+if (c0 && c1) { var w = furaParede(W0, c0, c1); if (w) return { ok: false, motivo: "a parede " + w.id + " fica no caminho da outra caixa" }; }
+}
+var p = propor(ctx1, item, cur, com(o, { modo: "ficar" })); if (!p || !p.ok) return { ok: false, motivo: p ? p.motivo : "a caixa nova não liga com a outra no lugar novo" };
+if (!p.ligados.some(function (s) { return txt(s.t.id) === fica.outroTubo; })) return { ok: false, motivo: (p.soltos[0] || {}).motivo || "o tubo não chega na boca" };
+p.ops = juntarOps(R.ops, p.ops); p.modo = "outra"; p.desvio = fica.desvio; p.outroTubo = fica.outroTubo; p.outraCaixa = cx;
+p.textos.unshift((cx ? "a caixa " + cx.nome + " andou " : "o tubo " + t.id + " andou ") + cm(L) + " cm"); p.texto = texto(p, item);
+return { ok: true, proposta: p };
+}
+function virou(e0, e1, ops) {
+var A = {}, r = null; arr(e0.instalacoes.trechos).forEach(function (t) { A[txt(t.id)] = t; });
+arr(e1.instalacoes.trechos).forEach(function (t) { var a = A[txt(t.id)]; if (r || !a || d2(a.p1, a.p2) < 0.05 || d2(t.p1, t.p2) < 0.05) return; var g = giroDif(angDe(dir(a.p1, a.p2)), angDe(dir(t.p1, t.p2))); if (g > 0.3) r = txt(t.id); });
+return r;
+}
+function juntarOps(a, b) {
+var de = {}; b.forEach(function (q) { if (q.op === "trecho") de[txt(q.id)] = 1; }); return a.filter(function (q) { return !(q.op === "trecho" && de[txt(q.id)]); }).concat(b);
+}
+function travada(ctx, id) {
+var f = arr(ctx.estado.familias).concat(arr(ctx.estado.instalacoes && ctx.estado.instalacoes.pecas), arr(ctx.estado.instalacoes && ctx.estado.instalacoes.trechos)).filter(function (q) { return txt(q.id) === id; })[0];
+return f && f.fixo ? "a peça " + (f.nome || id) + " está fixada (Desafixar solta a peça)" : null;
+}
+function alinhar(ctx, id, o) {
+o = o || {}; id = txt(id).replace(/^edit:/, ""); var BE = dep("BimEdit", "./bimedit.js"), f = arr(ctx.estado.familias).filter(function (q) { return txt(q.id) === id; })[0], k = arr(ctx.estado.instalacoes && ctx.estado.instalacoes.pecas).filter(function (q) { return txt(q.id) === id; })[0];
+var item = f ? { tipo: "familia", famId: f.famId, tipoId: f.tipoId, inst: f.inst || {} } : k ? { tipo: "peca", peca: k.peca, sistema: k.sistema, tipoCaixa: k.tipoCaixa, dn: k.dn, nome: k.nome } : null; if (!item || !aceita(item)) return { ok: false, motivo: "Selecione uma caixa de inspeção, de gordura, sifonada ou de areia." };
+var x = f || k, trav = travada(ctx, id);
+var w = arr(ctx.ops).concat([{ op: "fixar", ids: [id], fixo: false }, { op: "apagar", id: id }]), c1 = { estado: BE.aplicar(w), avaliarFam: ctx.avaliarFam, ops: w };
+var a = alternativas(c1, item, { x: num(x.x, 0), z: num(x.z, 0) }, com(o, { yPiso: num(x.y, 0), id: id })); if (!a.esta.ok && !a.outra) return { ok: false, motivo: "Não achei tubo ligado nesta caixa: " + a.esta.motivo };
+if (!(a.desvio > GEO.noEixo)) return { ok: false, motivo: "Os tubos já passam pelo eixo desta caixa." };
+if (trav) a.esta = { ok: false, motivo: trav };
+["esta", "outra", "ficar"].forEach(function (m) {
+var p = a[m] && a[m].proposta; if (!p) return; var q = p.opCaixa, L = [];
+if (Math.abs(q.x - num(x.x, 0)) > EPS || Math.abs(q.z - num(x.z, 0)) > EPS) L.push({ op: "mover", id: id, cx: q.x, cz: q.z });
+if (f) { var ins = {}; if (num((q.inst || {}).Prolongador, 0) !== num((f.inst || {}).Prolongador, 0)) ins.Prolongador = num((q.inst || {}).Prolongador, 0); var oi = { op: "instancia", id: id, rotY: q.rotY }; if (Object.keys(ins).length) oi.inst = ins; L.push(oi); if (Math.abs(q.y - num(f.y, 0)) > EPS) L.push({ op: "elevar", ids: [id], dy: r4(q.y - num(f.y, 0)) }); }
+else { var al = { op: "instAlterar", id: id }; if (q.prof != null) al.prof = q.prof; if (q.tipoCaixa) al.tipoCaixa = q.tipoCaixa; L.push(al); }
+p.opCaixa = null; p.ops = p.ops.concat(L);
+});
+return { ok: true, alternativas: a, item: item };
+}
+var API = { VERSAO: 1, GEO: GEO, aceita: aceita, nome: nome, propor: propor, alternativas: alternativas, alinhar: alinhar, _int: { alvoDe: alvoDe, vizinhos: vizinhos, levar: levar, bocasDaFam: bocasDaFam, solta: solta, travada: travada, virou: virou, furaParede: furaParede } };
+global.HidLigaCaixa = API;
+if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/hidautocorrige.js ==== */
@@ -31393,6 +32400,12 @@ var YB_TIGRE = "-Altura - Prolongador";
 if (k.id === "entrada") { k.x = "se(Estilo_amanco; -Bocal_entrada; se(Estilo_tigre; -Largura_bocais/2; -Diametro/2))"; k.y = "se(Estilo_amanco; Desnivel_entrada - Altura - Prolongador; se(Estilo_tigre; " + YB_TIGRE + "; 0))"; }
 if (k.id === "saida") { k.x = "se(Estilo_amanco; Bocal_saida; se(Estilo_tigre; Largura_bocais/2; Diametro/2))"; k.y = "se(Estilo_amanco; " + YB_TIGRE + "; se(Estilo_tigre; " + YB_TIGRE + "; " + k.y + "))"; k.aConferir = "tipo Tigre da ficha: entrada e saída na MESMA cota, a Bocas_abaixo_topo do topo do corpo, na ponta das bolsas; demais tipos: " + k.aConferir; }
 if (k.id === "entrada") k.aConferir = "tipo Tigre da ficha: na cota das bocas (Bocas_abaixo_topo), na ponta da bolsa; demais tipos: " + k.aConferir;
+});
+if (e.id !== "hid-caixa-inspecao") return;
+var en = e.conectores.filter(function (k) { return k.id === "entrada"; })[0];
+[["entrada2", "Entrada 2 (de lado)", "", "frente"], ["entrada3", "Entrada 3 (de lado)", "-", "parede"]].forEach(function (b) {
+e.conectores.push({ id: b[0], nome: b[1], sistema: en.sistema, dn: "DN_entrada", x: "0", y: en.y, z: b[2] + "se(Estilo_amanco; Bocal_entrada; Largura_bocais_z/2)", visivel: "se(Estilo_amanco; 1; se(Estilo_tigre; 1; 0))",
+papel: "entrada", dir: dv(b[3]), opcional: true, origemPos: "extremidade", aConferir: "boca de lado da ficha (4 × DN 100 em cruz), na cota da entrada; boca sem tubo fica tampada" });
 });
 });
 ESPECS.push(caixaCil("hid-caixa-areia", "Caixa de areia / inspeção (pluvial)", "caixa_inspecao", "C1", "Caixa de areia ou de inspeção do pluvial (produtos de caixa de inspeção do catálogo).", "pluvial"));
@@ -61401,6 +62414,7 @@ res.push(R);
 });
 if (res.length || temRede) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); }
 if (!ops.length) return null;
+U._caixas90(c, ops);
 var recN = U._conferirReligar(c, ops, res);
 if (recN) { U.ultimo = { ok: false, recusado: true, erro: recN.texto, pendencias: [{ chave: "inv.religar", texto: recN.texto }], invariantes: recN.falhas, quando: new Date().getTime() }; status(recN.texto); U._redesenhar(); return false; }
 if (!U._confirmarDn(c, ops, "O piso mudou de nível e refazer as ligações")) { status("Nível automático: ligações NÃO refeitas (os diâmetros desenhados ficam como estão)."); return false; }
@@ -61434,6 +62448,7 @@ resumo.ambientes.push(R);
 });
 if (est2 && resumo.ambientes.length) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); resumo.redes = RR.resultados; }
 if (!ops.length) return null;
+if (resumo.ambientes.length) U._caixas90(c, ops);
 var recA = resumo.ambientes.length ? U._conferirReligar(c, ops, resumo.ambientes) : null;
 if (recA) { U.ultimo = { ok: false, recusado: true, erro: recA.texto, resumo: resumo, pendencias: [{ chave: "inv.religar", texto: recA.texto }], invariantes: recA.falhas, quando: new Date().getTime() }; status(recA.texto); U._redesenhar(); return U.ultimo; }
 U._ocupado = true;
@@ -61510,6 +62525,7 @@ if (!R.ops.length) { U.ultimo = { ok: false, resumo: { kits: [], removidos: [], 
 U._marcar(R);
 var opsL = R.ops.slice(), BEl = dep("BimEdit"), RRl = BEl ? U._redes(c.ops, BEl.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: opsL }])), c.avaliarFam, opsL) : { ops: [], resultados: [] };
 RRl.ops.forEach(function (o) { opsL.push(o); });
+U._caixas90(c, opsL);
 var recL = U._conferirReligar(c, opsL, [R]);
 if (recL) { U.ultimo = { ok: false, recusado: true, erro: recL.texto, resumo: { kits: [], removidos: [], ambientes: [R] }, pendencias: [{ chave: "inv.religar", texto: recL.texto }], invariantes: recL.falhas, quando: new Date().getTime() }; status(recL.texto); U._redesenhar(); return U.ultimo; }
 U._ocupado = true; var ok = false;
@@ -61547,6 +62563,7 @@ if (R.ops.length) { U._marcar(R); R.ops.forEach(function (o) { ops.push(o); }); 
 res.push(R);
 });
 var RR = U._redes(c.ops, est, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); });
+U._caixas90(c, ops);
 var recT = res.length ? U._conferirReligar(c, ops, res) : null;
 if (recT) { status(recT.texto); return { ops: [], ambientes: res, redes: RR.resultados, recusa: recT }; }
 return { ops: ops, ambientes: res, redes: RR.resultados };
@@ -61604,6 +62621,7 @@ var o1 = R.ops.filter(function (o) { return o.op !== "apagar" && o.op !== "desan
 if (o1) o1.predioInfo = { id: R.id, decisoes: R.decisoes, pendencias: R.pendencias.map(function (p) { return { chave: p.chave, motivo: p.motivo }; }), unidades: R.unidades.length, prumadas: R.prumadas.length };
 var ops = R.ops.slice(), est2 = BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: ops }]));
 var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); });
+U._caixas90(c, ops);
 U._igualarDn(c, ops);
 try { if (U._unirAlinhados(c, ops)) U._igualarDn(c, ops); } catch (eUn) { status("Replicar unidade: não consegui unir os tubos alinhados (" + (eUn && eUn.message ? eUn.message : eUn) + "); confira as luvas."); }
 var ok = U._gravar(c, ops, "hidpredio");
@@ -62112,6 +63130,23 @@ try { pts = arr(global.BimInst.rede(est, c.avaliarFam).conectores).map(function 
 var R = HR.propor({ antes: antes, depois: arr(ins.trechos), novos: novos, saiu: saiu, pecas: arr(ins.pecas), fixos: pts });
 R.ops.forEach(function (o) { ops.push(o); });
 HR.textos(R).forEach(function (t) { avisos.push({ texto: t.texto, elementos: t.elementos, acao: null, corrigido: true }); });
+return R;
+},
+_HC90: function () { var H = dep("HidCaixa90"); if (!H && typeof require === "function") { try { H = require("./hidcaixa90.js"); } catch (e) { H = null; } } return H; },
+_caixas90: function (c, ops, avisos) {
+var H = U._HC90(), BE = dep("BimEdit"), BI = global.BimInst; if (!H || !BE || !BI || !arr(ops).length) return null;
+function conta(est) { var n = {}; arr(BI.verificar(est, c.avaliarFam).itens).forEach(function (a) { n[a.tipo] = (n[a.tipo] || 0) + 1; }); return n; }
+var R;
+try {
+R = H.automatico({ opsModelo: c.ops, ops: ops, avaliarFam: c.avaliarFam, parametros: U.parametros(), conferir: function (antes, depois) {
+var a = conta(antes), d = conta(depois), pior = Object.keys(d).filter(function (k) { return d[k] > (a[k] || 0); })[0];
+return pior ? "a rede ficaria com uma pendência nova (" + pior + ")" : null;
+} });
+} catch (e) { if (avisos) avisos.push({ texto: "Não consegui conferir os cantos de 90° da rede enterrada (" + (e && e.message ? e.message : e) + "): confira no Verificar.", elementos: [], acao: null }); return null; }
+if (avisos) {
+R.feitos.forEach(function (f) { avisos.push({ texto: "Canto de 90° enterrado: " + f.texto + " (" + H.FONTE + ").", elementos: f.caixas.map(function (k) { return k.id; }).concat(f.canto.ids.filter(function (id) { return f.canto.meio.indexOf(id) < 0; })), acao: null, corrigido: true }); });
+R.recusas.forEach(function (q) { avisos.push({ texto: "Canto de 90° enterrado sem caixa de inspeção: " + q.motivo + ". Mude o caminho do ramal ou ponha a caixa à mão (" + H.FONTE + ").", elementos: q.canto.ids, acao: null }); });
+}
 return R;
 },
 _conflitosManuais: function (c, ops, resumo) {
@@ -62707,6 +63742,7 @@ for (var iP = pendencias.length - 1; iP >= 0; iP--) { var pP = pendencias[iP]; i
 try { U._misturar(c, ops, esc0, opcoes._mistFora, avisos, pendencias).forEach(function (o) { ops.push(o); }); }
 catch (eMi) { pendencias.push({ chave: "ta.misturador", texto: "Misturador: a montagem falhou (" + (eMi && eMi.message ? eMi.message : eMi) + "); use o Corrigir no Verificar", elementos: [] }); }
 try { U._religar(c, ops, avisos); } catch (eRl) { avisos.push({ texto: "Não consegui religar à rede nova os tubos que você desenhou (" + (eRl && eRl.message ? eRl.message : eRl) + ").", elementos: [], acao: null }); }
+U._caixas90(c, ops, avisos);
 var resumo = U._resumo(c, ops);
 if (!resumo.tubos) {
 var porque = pendencias.map(function (p) { return p.texto; }).concat(ambs.reduce(function (l, R) { return l.concat(arr(R.descartadas).map(function (d) { return d.nome + ": " + d.motivo; })); }, []));
@@ -63580,7 +64616,7 @@ return h + '<div class="hidtr-bt"><button type="button" class="btn sm primary" d
 var R = P.resumo;
 h += '<p data-hid-tr-resumo class="hidtr-nums">' + [[R.tubos, "tubo(s)"], [String(R.metros).replace(".", ","), "m de tubo"], [R.conexoes, "conexão(ões)"], [R.ambientes, "ambiente(s)"]].map(function (x) { return "<span><b>" + x[0] + "</b> " + x[1] + "</span>"; }).join(" ") + "</p>";
 if (P.zero) h += '<p class="hidtr-parado" data-hid-tr-zero="' + P.zero.tubos + '"><b>Refeito do zero.</b> Ao aplicar, ' + (P.zero.tubos === 1 ? "sai 1 tubo que existe" : "saem os " + P.zero.tubos + " tubos que existem") + " hoje" + (P.zero.aMao.length ? " (" + P.zero.aMao.length + " " + (P.zero.aMao.length === 1 ? "desenhado" : "desenhados") + " à mão)" : "") + ". Louças e metais ficam.</p>";
-if (!P.curto && !P.barrilete && (P.doZero || U._temTubos())) h += '<label class="hidtr-zero"><input type="checkbox" data-hid-tr-dozero' + (P.doZero ? " checked" : "") + "> Desconsiderar o que já existe (refazer do zero)</label>";
+if (!P.curto && !P.barrilete && !(P.escopo && P.escopo.tipo === "corrigir") && (P.doZero || U._temTubos())) h += '<label class="hidtr-zero"><input type="checkbox" data-hid-tr-dozero' + (P.doZero ? " checked" : "") + "> Desconsiderar o que já existe (refazer do zero)</label>";
 if (R.caixaPosta) h += '<p class="hidtr-ok" data-hid-tr-caixa="' + esc(R.caixaPosta.id) + '">' + esc(R.caixaPosta.texto) + "</p>";
 if (P.comparacao) h += U._comparacaoHtml(P);
 else if (U._podeComparar(P)) h += '<p class="hidtr-cmp-bt"><button type="button" class="btn sm" data-hid-tr="comparar" title="Calcula os outros caminhos possíveis e põe lado a lado: tubo, conexões, choques, custo do orçamento e pressão no pior ponto">Comparar opções</button><span class="muted">' + (P.opcoes > 1 ? P.opcoes + " caminhos possíveis" : "Outros caminhos, lado a lado") + "</span></p>";
@@ -63644,7 +64680,7 @@ var d = global.document; if (!d || !d.body) return;
 var el = d.getElementById("hid-tracar");
 if (!el) {
 el = d.createElement("div"); el.id = "hid-tracar"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Traçar automaticamente — prévia");
-el.style.cssText = "position:fixed;right:16px;top:120px;z-index:100000;width:min(360px,calc(100vw - 32px));max-height:70vh;overflow:auto;background:var(--surface,#fff);color:var(--text,#1a1a1a);border:1px solid var(--border,#c3d0df);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.22);padding:0 12px;font-size:12.5px;line-height:1.45";
+el.style.cssText = "position:fixed;right:16px;top:120px;z-index:100000;width:min(360px,calc(100vw - 32px));max-height:70vh;overflow:auto;background:var(--surface,#fff);color:var(--texto,#1a1a1a);border:1px solid var(--border,#c3d0df);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.22);padding:0 12px;font-size:12.5px;line-height:1.45";
 el.addEventListener("click", function (ev) {
 var tx = ev.target && ev.target.closest ? ev.target.closest(".hidtr-tx") : null; if (tx) { tx.classList.toggle("aberto"); return; }
 var b = ev.target && ev.target.closest ? ev.target.closest("[data-hid-tr]") : null; if (!b) return;
@@ -63798,6 +64834,7 @@ if (R.ops.length) { U._marcar(R); R.ops.forEach(function (o) { ops.push(o); }); 
 });
 if (falhou) return null;
 if (arr(est2.hidRedes).length) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); }
+if (resD.length) U._caixas90(c, ops);
 var recD = resD.length ? U._conferirReligar(c, ops, resD) : null;
 if (recD) { U.ultimo = { ok: true, pendencias: [{ chave: "inv.religar", texto: recD.texto.replace(/^Religar recusado/, "Religar com pendência").replace(/ O modelo ficou como estava — corrija e religue\.$/, " Refaça o traçado do cômodo.") }], invariantes: recD.falhas, quando: new Date().getTime() }; status(U.ultimo.pendencias[0].texto); }
 return ops;
@@ -74219,6 +75256,7 @@ return t.tagName === "CANVAS" || !!t.closest("svg");
 mover: function (ev) {
 var self = SU; self._cur = { x: ev.clientX, y: ev.clientY };
 if (!self._ativo() || !self._sobreVista(ev) || (ev.buttons & 7)) { self.esconder(); return; }
+var TC = global.BimInstColocar && global.BimInstColocar.tela; if (TC && TC.engatado && TC.engatado()) { self.esconder(); return; }
 var now = Date.now(); if (now - self._t < 40) return; self._t = now;
 var st = estado(), H = HS(), K = global.BimInstCon; if (!st || !H || !K || !K._projetor) { self.esconder(); return; }
 var sis = self._sistema(), fil = self._filtro(sis), sig = sis + "|" + !!fil.sistemas + "|" + self._assinatura(st);
@@ -74798,6 +75836,273 @@ return r;
 fechar: function () { var d = global.document, x = d ? d.querySelector("#" + ID + " [data-jn-acao=fechar]") : null; if (x) x.click(); }
 };
 global.HidSubstituirUI = U;
+if (typeof module !== "undefined" && module.exports) module.exports = U;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidcaixa90ui.js ==== */
+try {
+(function (global) {
+"use strict";
+var ID = "hid-trocar-caixa";
+function arr(a) { return Array.isArray(a) ? a : []; }
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
+function B() { return global.BIM || null; }
+function M() { return dep("HidCaixa90", "./hidcaixa90.js"); }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
+function aviso(t) { status(t); try { if (global.UI && global.UI.toast) global.UI.toast(t, "aviso"); } catch (e) {} }
+var FOTO = { inspecao: { famId: "hid-caixa-inspecao" }, gordura: { famId: "hid-caixa-gordura" }, sifonada: { tipo: "caixa_sifonada", material: "pvc_esgoto" }, areia: null };
+function foto(id) { var G = dep("HidGaleria", "./hidgaleria.js"), f = null; try { f = G && FOTO[id] ? G.foto(FOTO[id]) : null; } catch (e) { f = null; } return f ? f.src : null; }
+function estilo() {
+var d = global.document; if (!d || d.getElementById("hcx-estilo")) return;
+var s = d.createElement("style"), linha = "var(--linha,rgba(127,127,127,.35))", suave = "var(--texto-suave,var(--muted,#5b6b7b))"; s.id = "hcx-estilo";
+s.textContent = ".hcx{font-size:13px} .hcx p{margin:0 0 10px;color:" + suave + "}" +
+".hcx-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}" +
+".hcx-c{appearance:none;display:flex;flex-direction:column;min-width:0;padding:0;border:1px solid " + linha + ";border-radius:8px;overflow:hidden;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}" +
+".hcx-c:hover:not([disabled]),.hcx-c:focus-visible{border-color:var(--aco,#0d6ebd);box-shadow:0 0 0 1px var(--aco,#0d6ebd);outline:none}" +
+".hcx-c[disabled]{opacity:1;cursor:not-allowed;color:" + suave + "} .hcx-c[disabled] .hcx-f img{opacity:.38;filter:grayscale(1)}" +
+".hcx-f{height:96px;padding:6px;box-sizing:border-box;background:#fff;color:#5b6b7b;font-size:12px;display:flex;align-items:center;justify-content:center;text-align:center;border-bottom:1px solid " + linha + "}" +
+".hcx-f img{max-width:100%;max-height:100%;object-fit:contain}" +
+".hcx-t{padding:6px 8px 8px} .hcx-t b{display:block;font-size:12.5px;line-height:1.3} .hcx-t span{display:block;margin-top:2px;font-size:11.5px;line-height:1.35;color:" + suave + "}";
+d.head.appendChild(s);
+}
+function cartao(x) {
+var f = foto(x.id), txt = x.cabe ? (x.n === 1 ? "1 caixa" : x.n + " caixas, uma em cada ponto") + (x.motivo ? ". " + x.motivo : "") : x.motivo;
+return '<button type="button" class="hcx-c" data-hcx="' + esc(x.id) + '"' + (x.cabe ? "" : " disabled") + ' title="' + esc(x.cabe ? "Pôr " + x.nome.toLowerCase() + " (mostra a prévia antes)" : x.motivo) + '">' +
+'<span class="hcx-f">' + (f ? '<img src="' + esc(f) + '" alt="">' : esc(x.nome)) + '</span><span class="hcx-t"><b>' + esc(x.nome) + "</b><span>" + esc(txt) + "</span></span></button>";
+}
+var U = {
+VERSAO: 1, ID_CMD: ID, _aberto: null,
+_ativo: function () { var P = global.BimPrevia; if (!P || typeof P.hidro !== "function") return true; try { return !!P.hidro(); } catch (e) { return true; } },
+_sel: function () { var b = B(); try { return arr(b && b.selecao ? b.selecao().uids : []); } catch (e) { return []; } },
+_ctx: function () {
+var b = B(), e = null; try { e = b && b.editarEstado ? b.editarEstado() : null; } catch (x) { e = null; }
+return e && e.estado && M() ? { b: b, estado: e.estado, avaliarFam: b.familiaAvaliar, ops: b.editarOps ? b.editarOps() : [] } : null;
+},
+temConexao: function (uids) {
+var L = arr(uids || U._sel()).map(String); if (!L.length) return false;
+if (L.some(function (u) { return /^edit:cx\d/.test(u); })) return true;
+if (L.length < 2) return false;
+var c = U._ctx(), T = {}, n = 0; if (!c) return false;
+arr(c.estado.instalacoes && c.estado.instalacoes.trechos).forEach(function (t) { if (t.sistema === "esgoto" || t.sistema === "pluvial") T["edit:" + t.id] = 1; });
+L.forEach(function (u) { if (T[u]) n++; }); return n > 1;
+},
+opcoes: function (uids) {
+var c = U._ctx(); if (!c) return { ok: false, motivo: "Abra o projeto no BIM primeiro." };
+var H = M(), BI = global.BimInst, R = null; try { R = BI ? BI.rede(c.estado, c.avaliarFam) : null; } catch (e) { R = null; }
+var v = H.vertices(c.estado, c.avaliarFam, arr(uids).length ? uids : U._sel(), R);
+if (!v.lista.length) return { ok: false, motivo: v.ignoradas ? "As conexões da seleção são de água, gás ou ventilação: a caixa entra só no esgoto e na água pluvial." : "Selecione a conexão (ou uma área com ela dentro): clique no joelho, ou arraste uma janela em volta dos tubos." };
+var par = {}; try { par = global.HidKitUI && global.HidKitUI.parametros ? global.HidKitUI.parametros() : {}; } catch (eP) { par = {}; }
+return { ok: true, c: c, vertices: v.lista, ignoradas: v.ignoradas, opcoes: H.opcoes(c, v.lista, { rede: R, parametros: par }) };
+},
+html: function (r) {
+var n = r.vertices.length;
+return '<div class="hcx"><p>' + (n === 1 ? "1 ponto da rede na seleção" : n + " pontos da rede na seleção (as curvas encostadas contam como um)") + ". Escolha a caixa: a conexão sai, os tubos entram nela e a altura é acertada.</p>" +
+'<div class="hcx-g">' + r.opcoes.filter(function (x) { return x.cabe; }).concat(r.opcoes.filter(function (x) { return !x.cabe; })).map(cartao).join("") + "</div></div>";
+},
+abrir: function (uids) {
+var r = U.opcoes(uids), J = global.JanelasFlut; if (!r.ok) { aviso(r.motivo); return r; }
+U._aberto = r; if (!J || !J.abrir) return r;
+estilo();
+var el = J.abrir({ id: ID, tipo: ID, titulo: "Trocar conexão por caixa", html: U.html(r), largura: 680, aoFechar: function () { U._aberto = null; } });
+if (el) el.addEventListener("click", function (e) { var bt = e.target && e.target.closest ? e.target.closest("[data-hcx]") : null; if (bt && !bt.disabled) U.escolher(bt.getAttribute("data-hcx")); });
+status("Trocar conexão por caixa: escolha a caixa. A que não cabe neste ponto aparece apagada, com o motivo.");
+return r;
+},
+escolher: function (id) {
+var a = U._aberto, K = global.HidKitUI, HC = global.HidCorrigir || (global.HidCriterios && global.HidCriterios.corrigir), c = U._ctx(); if (!a || !c) return null;
+if (c.ops.length !== a.c.ops.length) { U.fechar(); aviso("O modelo mudou enquanto a janela estava aberta: selecione a conexão de novo."); return null; }
+var x = a.opcoes.filter(function (q) { return q.id === id; })[0], r = x && x.proposta; if (!r || !r.ok) { aviso(x ? x.nome + ": " + x.motivo : "Caixa desconhecida."); return r || null; }
+if (HC && HC._int && HC._int.naoPiora) { var np = HC._int.naoPiora({ estado: c.estado, avaliarFam: c.avaliarFam, ops: c.ops }, r.ops, "caixa90", null); if (!np.ok) { aviso(x.nome + ": " + np.motivo + ". Nada foi mudado."); return { ok: false, motivo: np.motivo }; } }
+U.fechar();
+if (!K || !K._planoCorrigir) { aviso("A prévia do hidrossanitário não carregou."); return null; }
+var restam = r.recusas.map(function (q) { return { titulo: "ponto que fica como está", texto: q.motivo, ids: q.vertice.pontas.map(function (p) { return p.id; }) }; });
+var P = K._planoCorrigir(K._ctx(), { ops: r.ops, texto: r.texto, mudados: r.mudados.concat(r.caixas.map(function (k) { return k.id; })), apagados: r.apagados, restam: restam }, x.nome + " no lugar da conexão");
+K._plano = P; K._planoUids = []; K._previa(P.ops); K._cardMostrar(P);
+status("Prévia: " + r.texto + ". Enter aplica, Esc cancela; um Ctrl+Z desfaz.");
+return P;
+},
+fechar: function () { var d = global.document, x = d ? d.querySelector("#" + ID + " [data-jn-acao=fechar]") : null; U._aberto = null; if (x) x.click(); },
+itensMenu: function (o) {
+var uid = o && o.uid ? String(o.uid) : "", sel = U._sel(), usa = uid && sel.indexOf(uid) >= 0 && sel.length > 1 ? sel : (uid ? [uid] : sel); if (!U._ativo() || !U.temConexao(usa)) return [];
+if (usa.length === 1) { var R = global.BimInstUI && global.BimInstUI._ultimaRede, id = usa[0].replace(/^edit:/, ""), n = R ? arr(R.conexoes).filter(function (c) { return c.id === id; })[0] : null; if (n && n.sistema && n.sistema !== "esgoto" && n.sistema !== "pluvial") return []; }
+return [{ id: ID, rotulo: "Trocar conexão por caixa…", topo: true, fn: function () { U.abrir(usa); } }];
+},
+registrar: function (reg, R) {
+R = R || global.BimRibbon; if (!R || !reg) return false;
+if (!(R.comando && R.comando(ID))) try {
+R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-trocar-caixa", rotulo: "Conexão\npor caixa", icone: "conexao",
+dica: "Selecione a conexão do esgoto (ou uma área com tubos e conexões) e escolha a caixa: inspeção, gordura, sifonada ou de areia. A conexão sai, os tubos entram na caixa e a altura e o caimento são acertados. Mostra a prévia; Enter aplica, um Ctrl+Z desfaz." }]);
+} catch (e) {}
+reg[ID] = function () { U.abrir(); return true; };
+try { var BD = global.BimDisciplinas; if (BD && BD.declarar) BD.declarar([ID], "hidraulica"); } catch (eD) {}
+return true;
+},
+_registrarTarde: function () {
+try {
+var R = global.BimRibbon, Cm = global.BimCmd; if (!R || !Cm || !R.aba || !R.aba("instalacoes") || (R.comando && R.comando(ID))) return false;
+var reg = {}; U.registrar(reg, R); Cm.registrar(reg);
+var Sh = global.BimShell; if (Sh && Sh.pintarFita && Sh._raiz) Sh.pintarFita();
+return true;
+} catch (e) { return false; }
+}
+};
+(function embrulhar() {
+var K = global.HidKitUI; if (!K || K._hidCaixa90Embrulho) return;
+K._hidCaixa90Embrulho = true;
+var origR = K.registrar;
+if (typeof origR === "function") K.registrar = function (reg, R) { var r = origR.apply(this, arguments); try { U.registrar(reg, R); } catch (e) {} return r; };
+})();
+global.HidCaixa90UI = U;
+if (global.document && global.setTimeout) global.setTimeout(function () { U._registrarTarde(); }, 0);
+if (typeof module !== "undefined" && module.exports) module.exports = U;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidligacaixaui.js ==== */
+try {
+(function (global) {
+"use strict";
+var ID = "hid-alinhar-caixa", VIDA = 14000;
+function arr(a) { return Array.isArray(a) ? a : []; }
+function txt(v) { return v == null ? "" : String(v); }
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
+function B() { return global.BIM || null; }
+function L() { return dep("HidLigaCaixa", "./hidligacaixa.js"); }
+function esc(s) { return txt(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
+function aviso(t) { status(t); try { if (global.UI && global.UI.toast) global.UI.toast(t, "aviso"); } catch (e) {} }
+function parametros() { try { return global.HidKitUI && global.HidKitUI.parametros ? global.HidKitUI.parametros() : {}; } catch (e) { return {}; } }
+function com(o, mais) { var q = {}; [o || {}, mais || {}].forEach(function (x) { Object.keys(x).forEach(function (k) { q[k] = x[k]; }); }); return q; }
+var U = {
+VERSAO: 1, ID_CMD: ID, trocar: false, _memo: null, _barra: null, motivo: null,
+ativo: function () { return !!(L() && global.HidCaixa90 !== undefined && dep("HidCaixa90", "./hidcaixa90.js")); },
+item: function (it, cfg) {
+var H = L(); if (!H || !it) return null; var q = it;
+if (it.tipo === "peca") { q = { tipo: "peca", peca: it.peca, sistema: (cfg && cfg.sistema) === "pluvial" ? "pluvial" : "esgoto" }; if (cfg && cfg.pecaDn) q.dn = cfg.pecaDn; if (cfg && cfg.tipoCaixa) q.tipoCaixa = cfg.tipoCaixa; }
+return H.aceita(q) ? q : null;
+},
+pose: function (ctx, item, cur, o) {
+var H = L(); U.motivo = null; if (!H || !item || !cur || !ctx || !ctx.estado) return null;
+var ch = [cur.x, cur.z, U.trocar ? 1 : 0, ctx.ops ? ctx.ops.length : 0, item.famId || item.peca, item.tipoId || item.sistema, JSON.stringify(item.inst || {}), o && o.yPiso].join("|");
+if (U._memo && U._memo.ch === ch && U._memo.e === ctx.estado) { U.motivo = U._memo.m; return U._memo.r; }
+var r = null, m = null; try { r = H.propor(ctx, item, cur, com(o, { trocar: U.trocar, parametros: U._par || (U._par = parametros()) })); } catch (e) { r = null; }
+if (r && !r.ok) { m = r.motivo; r = null; }
+U._memo = { ch: ch, e: ctx.estado, r: r, m: m }; U.motivo = m; return r;
+},
+dica: function (r) {
+var n = txt(L().nome(r.item)), boca = r.bocas.filter(function (b) { return b.ligado; })[0];
+return n.charAt(0).toUpperCase() + n.slice(1) + " no tubo " + (boca ? boca.ligado : "") + " pela " + (boca && boca.papel === "saida" ? "saída" : "entrada") + (r.ligados.length > 1 ? ", e o tubo " + r.ligados[1].t.id + " na outra boca" : "") +
+(r.prolongador > 0.005 ? ", com prolongador de " + String(Math.round(r.prolongador * 100)) + " cm" : "") + ". Clique para colocar; " + (r.item.tipo === "familia" ? "Espaço troca entrada e saída; " : "") + "Tab percorre os encaixes; Esc encerra." + (r.avisos.length ? " Atenção: " + r.avisos[0] + "." : "");
+},
+lote: function (opF, r, item) {
+var q = com(opF, r.opCaixa); q.id = opF.id; if (opF.nome) q.nome = opF.nome;
+if (item && item.tipo === "peca") delete q.saidaGirada;
+return { op: "lote", id: "liga-" + txt(opF.id), origem: "hid-liga-caixa", pedido: r.texto, ops: r.ops.concat([q]) };
+},
+aoColocar: function (opF, r, ctx, item, cur, o) {
+var base = com(o, { trocar: U.trocar, parametros: parametros() }), dados = { opF: opF, item: item, cur: cur, o: base, r: r, ctx: { estado: ctx.estado, avaliarFam: ctx.avaliarFam, ops: arr(ctx.ops).slice() } };
+U.trocar = false; U._memo = null; U._pend = dados;
+return U.lote(opF, r, item);
+},
+depois: function () {
+var d = U._pend; U._pend = null; if (!d) return null; var H = L(), a = null;
+function diz() { status(d.r.texto + ". Um Ctrl+Z desfaz tudo." + (d.r.avisos.length ? " Atenção: " + d.r.avisos.join("; ") + "." : "")); }
+diz(); setTimeout(diz, 60);
+if (d.r.desvio > H.GEO.noEixo) { try { a = H.alternativas(d.ctx, d.item, d.cur, d.o); } catch (e) { a = null; } }
+d.alt = a; d.modo = d.r.modo; d.lote = U._topo(); if (!a && !d.r.caimento && !d.r.inverte && !d.r.avisos.length && !d.r.soltos.length) { U.fechar(); return d; }
+U._mostrar(d); return d;
+},
+_topo: function () { var b = B(), l = b && b.editarOps ? b.editarOps() : []; return { n: l.length, id: l.length ? l[l.length - 1].id : null }; },
+_regravar: function (d, r, modo) {
+var b = B(), t = U._topo(); if (!b || !d.lote || t.n !== d.lote.n || t.id !== d.lote.id) { U.fechar(); aviso("O modelo mudou depois da caixa: a escolha não vale mais. Use o botão direito na caixa › Alinhar com a caixa vizinha."); return false; }
+if (!b.desfazer()) return false;
+var lt = d.aplicar ? d.aplicar(r) : U.lote(d.opF, r, d.item), ok = b.editarLote(lt); if (!ok) { aviso("Não consegui gravar a troca."); return false; }
+d.r = r; d.modo = modo; d.lote = U._topo(); status(r.texto + ". Um Ctrl+Z desfaz tudo."); U._mostrar(d); return true;
+},
+escolher: function (k) {
+var d = U._barra && U._barra.d, H = L(); if (!d) return false;
+if (k === "fechar") { U.fechar(); return true; }
+if (k === "caimento" || k === "inverter") {
+var o = com(d.o, { modo: d.modo === "outra" ? "ficar" : d.modo }); if (k === "caimento") o.caimento = true; else { if (!d.r.inverte) return false; o.inverter = d.r.inverte.ids; o.trocar = d.r.inverte.trocar; }
+if (d.o.inverter && k !== "inverter") o.inverter = d.o.inverter;
+var p = null; try { p = H.propor(d.ctx, d.item, d.cur, o); } catch (e) { p = null; }
+if (!p || !p.ok) { aviso(p ? p.motivo : "Não consegui refazer a ligação."); return false; }
+d.o = com(d.o, k === "caimento" ? { caimento: true } : { inverter: o.inverter, trocar: o.trocar }); if (d.alt && k === "inverter") { try { d.alt = H.alternativas(d.ctx, d.item, d.cur, d.o); } catch (e2) {} }
+return U._regravar(d, p, p.modo);
+}
+var q = d.alt && d.alt[k]; if (!q || !q.ok || k === d.modo) return false;
+return U._regravar(d, q.proposta, k);
+},
+html: function (d) {
+var a = d.alt, h = "", ops = [["esta", "Alinhar esta caixa"], ["outra", "Alinhar a outra caixa"], ["ficar", "Deixar como está"]];
+if (a) {
+ops.forEach(function (x) { var q = a[x[0]]; if (!q) return; if (x[0] === "outra" && !a.outraCaixa) x[1] = "Alinhar o outro tubo";
+h += '<button type="button" data-hlc="' + x[0] + '"' + (d.modo === x[0] ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + (q.ok ? "" : " disabled") + ' title="' + esc(q.ok ? q.proposta.texto : q.motivo) + '">' + esc(x[1]) + "</button>"; });
+var ap = ops.map(function (x) { return a[x[0]]; }).filter(function (q) { return q && !q.ok; })[0]; if (ap) h += '<span class="hlc-m">' + esc(ap.motivo) + "</span>";
+}
+if (d.r.caimento) h += '<button type="button" data-hlc="caimento" title="' + esc("O tubo não chega na altura da boca com o caimento que tem. O caimento de um tubo desenhado só muda com o seu sim.") + '">' + esc(d.r.caimento.texto) + "</button>";
+if (d.r.inverte) h += '<button type="button" data-hlc="inverter" title="' + esc("Hoje ele desce ao contrário do que a boca pede. Invertido, guarda o mesmo caimento, para o outro lado.") + '">' + esc(d.r.inverte.texto) + "</button>";
+var L2 = d.r.soltos.map(function (s) { return "O tubo " + s.id + " não ligou: " + s.motivo; }).concat(d.r.avisos);
+if (L2.length) h += '<span class="hlc-m" data-hlc-aviso>' + esc(L2.slice(0, 2).join(". ")) + ".</span>";
+return h + '<button type="button" class="hlc-x" data-hlc="fechar" aria-label="Fechar" title="Fechar (Esc)">×</button>';
+},
+_estilo: function (doc) {
+if (doc.getElementById("hlc-estilo")) return; var s = doc.createElement("style"), li = "var(--rv-linha-forte,var(--border,#c3d0df))"; s.id = "hlc-estilo";
+s.textContent = ".hlc{position:fixed;z-index:62;display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:min(560px,calc(100vw - 24px));padding:5px 6px;border-radius:8px;border:1px solid " + li + ";background:var(--rv-painel-bg,var(--surface,#fff));color:var(--rv-painel-tx,var(--texto,#1a1a1a));box-shadow:0 6px 20px rgba(0,0,0,.28);font-size:12.5px;line-height:1.3}" +
+".hlc button{appearance:none;font:inherit;color:inherit;background:none;border:1px solid " + li + ";border-radius:6px;padding:4px 9px;cursor:pointer} .hlc button:hover:not([disabled]),.hlc button:focus-visible{border-color:var(--aco,#0d6ebd);outline:none;box-shadow:0 0 0 1px var(--aco,#0d6ebd)}" +
+".hlc button.on{background:var(--aco,#0d6ebd);border-color:var(--aco,#0d6ebd);color:#fff} .hlc button[disabled]{opacity:.5;cursor:not-allowed} .hlc .hlc-x{border-color:transparent;padding:4px 7px;font-size:15px;line-height:1} .hlc .hlc-m{flex-basis:100%;order:9;padding:2px 4px;color:inherit;font-size:12px}";
+doc.head.appendChild(s);
+},
+_lugar: function (el, d) {
+var b = B(), p = d.r.pose, q = null, w = el.offsetWidth || 420, h = el.offsetHeight || 40, W = global.innerWidth, H = global.innerHeight, T = global.BimInstColocar && global.BimInstColocar.tela;
+function dentro(r, s) { return !!(s && r && r.width > 1 && r.height > 1 && s.x >= r.left && s.x <= r.right && s.y >= r.top && s.y <= r.bottom); }
+try {
+var D = global.Bim2D, C2 = D && D._cache ? D._cache : {};
+Object.keys(C2).some(function (id) { var g = C2[id] && C2[id].svg, s2 = g && g.getClientRects().length && T ? T.naTela2d(id, p) : null; if (dentro(s2 && g.getBoundingClientRect(), s2)) q = s2; return !!q; });
+if (!q && b && b.telaDe) { var s = b.telaDe(p.x, p.y, p.z), cv = [].slice.call(global.document.querySelectorAll(".bim-revit canvas")).filter(function (c) { return s && dentro(c.getBoundingClientRect(), s); })[0]; if (s && !s.atras && cv) q = s; }
+} catch (e) { q = null; }
+if (!q) q = { x: W / 2, y: H - 150 };
+el.style.left = Math.round(Math.max(8, Math.min(W - w - 8, q.x + 34))) + "px"; el.style.top = Math.round(Math.max(8, Math.min(H - h - 40, q.y + 34))) + "px";
+},
+_mostrar: function (d) {
+var doc = global.document; if (!doc || !doc.body) return; U.fechar(); U._estilo(doc);
+var el = doc.createElement("div"); el.className = "hlc"; el.setAttribute("role", "toolbar"); el.setAttribute("aria-label", "Como alinhar a caixa"); el.setAttribute("data-hid-liga-barra", d.modo || ""); el.innerHTML = U.html(d); (doc.querySelector(".bim-revit") || doc.body).appendChild(el);
+U._barra = { el: el, d: d }; U._lugar(el, d);
+el.addEventListener("pointerdown", function (e) { e.stopPropagation(); }); el.addEventListener("click", function (e) { var bt = e.target && e.target.closest ? e.target.closest("[data-hlc]") : null; e.stopPropagation(); if (bt && !bt.disabled) U.escolher(bt.getAttribute("data-hlc")); });
+U._fora = function (e) { if (U._barra && !U._barra.el.contains(e.target)) U.fechar(); };
+U._tecla = function (e) { if (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key || ""))) U.fechar(); };
+doc.addEventListener("pointerdown", U._fora, true); global.addEventListener("keydown", U._tecla, true);
+function vencer() { if (!U._barra || U._barra.el !== el) return; if (el.matches(":hover") || el.contains(doc.activeElement)) { U._tempo = setTimeout(vencer, 2000); return; } U.fechar(); }
+U._tempo = setTimeout(vencer, VIDA);
+},
+fechar: function () {
+var x = U._barra, doc = global.document; U._barra = null; if (U._tempo) { clearTimeout(U._tempo); U._tempo = null; }
+if (doc && U._fora) { doc.removeEventListener("pointerdown", U._fora, true); global.removeEventListener("keydown", U._tecla, true); U._fora = null; }
+if (x && x.el.parentNode) x.el.parentNode.removeChild(x.el);
+},
+_ctx: function () { var b = B(), e = null; try { e = b && b.editarEstado ? b.editarEstado() : null; } catch (x) { e = null; } return e && e.estado && L() ? { b: b, estado: e.estado, avaliarFam: b.familiaAvaliar, ops: b.editarOps ? b.editarOps() : [] } : null; },
+ehCaixa: function (uid) {
+var c = U._ctx(), id = txt(uid).replace(/^edit:/, ""), H = L(); if (!c || !H) return false;
+var f = arr(c.estado.familias).filter(function (q) { return txt(q.id) === id; })[0]; if (f) return H.aceita({ tipo: "familia", famId: f.famId });
+var k = arr(c.estado.instalacoes && c.estado.instalacoes.pecas).filter(function (q) { return txt(q.id) === id; })[0]; return !!k && H.aceita({ tipo: "peca", peca: k.peca });
+},
+alinhar: function (uid) {
+var c = U._ctx(), b = B(), id = txt(uid).replace(/^edit:/, ""); if (!c) { aviso("Abra o projeto no BIM primeiro."); return null; }
+var r = null; try { r = L().alinhar(c, id, { parametros: parametros() }); } catch (e) { r = { ok: false, motivo: "não consegui fazer a conta (" + (e && e.message) + ")" }; }
+if (!r.ok) { aviso(r.motivo); return r; }
+var a = r.alternativas, k = ["esta", "outra"].filter(function (m) { return a[m] && a[m].ok; })[0]; if (!k) { aviso("Não deu para alinhar: " + (a.esta && a.esta.motivo) + (a.outra && a.outra.motivo ? "; " + a.outra.motivo : "") + "."); return r; }
+function lote(p) { return { op: "lote", id: "alinha-" + id + "-" + Date.now().toString(36), origem: "hid-liga-caixa", pedido: p.texto, ops: p.ops }; }
+var p = a[k].proposta; if (!b.editarLote(lote(p))) { aviso("Não consegui gravar o alinhamento."); return r; }
+if (k === "outra") status("Esta caixa não pôde andar (" + a.esta.motivo + "): a outra foi alinhada."); else status(p.texto + ". Um Ctrl+Z desfaz.");
+a.ficar = null;
+U._mostrar({ r: p, alt: a, modo: k, item: r.item, o: {}, ctx: c, cur: null, lote: U._topo(), aplicar: lote }); return r;
+},
+itensMenu: function (o) {
+var uid = o && o.uid ? txt(o.uid) : ""; if (!uid || !U.ehCaixa(uid)) return [];
+return [{ id: ID, rotulo: "Alinhar com a caixa vizinha", topo: true, fn: function () { U.alinhar(uid); } }];
+}
+};
+global.HidLigaCaixaUI = U;
 if (typeof module !== "undefined" && module.exports) module.exports = U;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }

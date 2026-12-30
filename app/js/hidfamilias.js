@@ -541,6 +541,16 @@
       if (k.id === "saida") { k.x = "se(Estilo_amanco; Bocal_saida; se(Estilo_tigre; Largura_bocais/2; Diametro/2))"; k.y = "se(Estilo_amanco; " + YB_TIGRE + "; se(Estilo_tigre; " + YB_TIGRE + "; " + k.y + "))"; k.aConferir = "tipo Tigre da ficha: entrada e saída na MESMA cota, a Bocas_abaixo_topo do topo do corpo, na ponta das bolsas; demais tipos: " + k.aConferir; }
       if (k.id === "entrada") k.aConferir = "tipo Tigre da ficha: na cota das bocas (Bocas_abaixo_topo), na ponta da bolsa; demais tipos: " + k.aConferir;
     });
+    /* ⚠ AS BOCAS DE LADO DA INSPEÇÃO (30/12/2026, pedido 274). A ficha Tigre traz 4 × DN 100 em cruz (e a Amanco, a saída e três entradas), e o 3D já as
+       desenhava; os conectores eram só os dois em linha. Resultado medido: o tubo que saía a 90° pela boca de lado virava "ponta solta" mais "Saída sem tubo",
+       e a caixa no canto do ramal (o lugar mais comum dela) não ligava. São opcionais: sem tubo, ficam tampadas e não viram pendência. Só nos tipos
+       com as medidas da ficha; os genéricos não têm essas bocas desenhadas. */
+    if (e.id !== "hid-caixa-inspecao") return;
+    var en = e.conectores.filter(function (k) { return k.id === "entrada"; })[0];
+    [["entrada2", "Entrada 2 (de lado)", "", "frente"], ["entrada3", "Entrada 3 (de lado)", "-", "parede"]].forEach(function (b) {
+      e.conectores.push({ id: b[0], nome: b[1], sistema: en.sistema, dn: "DN_entrada", x: "0", y: en.y, z: b[2] + "se(Estilo_amanco; Bocal_entrada; Largura_bocais_z/2)", visivel: "se(Estilo_amanco; 1; se(Estilo_tigre; 1; 0))",
+        papel: "entrada", dir: dv(b[3]), opcional: true, origemPos: "extremidade", aConferir: "boca de lado da ficha (4 × DN 100 em cruz), na cota da entrada; boca sem tubo fica tampada" });
+    });
   });
   /* pluvial (NBR 10844 5.7.3–5.7.5): inspeção aparente ou caixa de areia enterrada — os mesmos produtos de caixa de inspeção do catálogo */
   ESPECS.push(caixaCil("hid-caixa-areia", "Caixa de areia / inspeção (pluvial)", "caixa_inspecao", "C1", "Caixa de areia ou de inspeção do pluvial (produtos de caixa de inspeção do catálogo).", "pluvial"));

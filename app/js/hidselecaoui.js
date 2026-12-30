@@ -115,6 +115,7 @@
     mover: function (ev) {
       var self = SU; self._cur = { x: ev.clientX, y: ev.clientY };
       if (!self._ativo() || !self._sobreVista(ev) || (ev.buttons & 7)) { self.esconder(); return; }
+      var TC = global.BimInstColocar && global.BimInstColocar.tela; if (TC && TC.engatado && TC.engatado()) { self.esconder(); return; }   /* pedido 274: a peça já está no lugar dela, no eixo do tubo */
       var now = Date.now(); if (now - self._t < 40) return; self._t = now;
       var st = estado(), H = HS(), K = global.BimInstCon; if (!st || !H || !K || !K._projetor) { self.esconder(); return; }
       /* revisão A3: a lista se refaz quando QUALQUER geometria muda (arrastar um tubo, girar uma peça), não só a contagem */

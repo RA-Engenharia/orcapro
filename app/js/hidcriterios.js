@@ -99,6 +99,11 @@
   regra("gas13103", { gravidade: "alerta", custo: 0, motor: false, titulo: "Aparelho a gás (NBR 13103)",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
     porque: "Local proibido, volume e ventilação permanente do ambiente, exaustão (cobertura, trechos, terminal na fachada), posição do aquecedor, registros e os pontos de gás e de força — os valores da ABNT NBR 13103:2024, com o item em cada achado.",
     fonte: "ABNT NBR 13103:2024 — valores com o item (exemplar não licenciado à RA; 6ª ed. = 2020 + Emenda 1, lida e conferida)", corrigir: "Conforme o achado: trocar o tipo, ajustar a altura, lançar a tomada — ou mudar o aparelho de lugar" });
+  /* CANTO DE 90° ENTERRADO SEM CAIXA (30/12/2026, pedido 273; js/hidcaixa90.js): o traçado automático já põe a caixa; aqui é o tubo desenhado à mão e a obra salva
+     antes da regra. ⚠ Fica FORA da nota e da contagem, como o gás: a obra entregue não muda de nota nem trava documento por uma regra nova — ela avisa e oferece o Corrigir. */
+  regra("esgoto.canto90", { gravidade: "alerta", custo: 0, motor: false, titulo: "Canto de 90° enterrado sem caixa de inspeção",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
+    porque: "Na rede enterrada a mudança de direção é feita em caixa de inspeção: sem ela não há por onde desentupir o canto. O desvio de 45° sozinho fica como está (decisão do responsável técnico).",
+    fonte: "ABNT NBR 8160:1999, 4.2.6.2 (desvios e junções de tubulação enterrada em caixa de inspeção ou poço de visita)", corrigir: "Pôr a caixa de inspeção no lugar das curvas (com a prévia; a rede segue com o caimento)" });
   regra("hid.nicho", { gravidade: "alerta", custo: 0, motor: false, titulo: "Abrigo do hidrômetro: parede fina para o nicho",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
     porque: "A concessionária pede nicho com profundidade mínima; parede mais fina não comporta o abrigo e o vão atravessa a parede (sem fundo).",
     fonte: "padrão da concessionária escolhida na família (COPASA: cartilha v6 out/2022, p. 5 — nicho de no mínimo 12 cm); DMAE e SABESP sem profundidade mínima lida", corrigir: "Engrossar a parede (ou mudar o hidrômetro de lugar) até caber o nicho" });
@@ -1101,6 +1106,14 @@
       contGas[grav]++;
     });
     cont.gas = contGas;
+    /* pedido 273: o canto de 90° enterrado sem caixa (fora da nota e da contagem do traçado) */
+    cont.canto90 = 0;
+    arr(E.cantos90).forEach(function (c) {
+      var ids = arr(c.ids).map(String); if (!noEscopo(ids)) return;
+      out.push({ id: "esgoto.canto90#" + (out.length + 1), regra: "esgoto.canto90", gravidade: R["esgoto.canto90"].gravidade, titulo: R["esgoto.canto90"].titulo, texto: c.texto, porque: R["esgoto.canto90"].porque, fonte: R["esgoto.canto90"].fonte, ids: ids, obstaculo: null,
+        ponto: { x: r4(c.ponto.x), y: r4(c.ponto.y), z: r4(c.ponto.z) }, corrigir: { tipo: "caixa90", ids: ids.slice(), texto: R["esgoto.canto90"].corrigir } });
+      cont.canto90++;
+    });
     /* ordem: dura → alerta → sugestão, e a regra na ordem do catálogo */
     var ordG = { dura: 0, alerta: 1, sugestao: 2 }, ordR = Object.keys(R);
     out.sort(function (a, b) { return ordG[a.gravidade] - ordG[b.gravidade] || ordR.indexOf(a.regra) - ordR.indexOf(b.regra); });
@@ -1153,7 +1166,9 @@
       try { semMist = HMi.precisa(estado, avaliarFam).filter(function (p) { return !p.montado && p.comAF && p.comAQ; }); } catch (eM) { semMist = []; }
       try { cruzaA = HMi.cruzamentos(estado); } catch (eC) { cruzaA = []; }
     }
-    return { semMisturador: semMist, cruzamentosAgua: cruzaA, trechos: trechos, acessorios: acessorios, pecas: pecas, caixas: caixas, aparelhos: aparelhos, obstaculos: obst, ambientes: obst.ambientes || [], escopo: extra.escopo || null, parametros: extra.parametros || {}, piso: extra.piso, gas: gas, corpos: corpos, aparentes: aparentesE, nichos: nichos };
+    var HC9 = dep("HidCaixa90", "./hidcaixa90.js"), cant = [];
+    if (HC9 && HC9.achados) { try { cant = HC9.achados({ estado: estado, avaliarFam: avaliarFam }, { parametros: extra.parametros }); } catch (eC9) { cant = []; } }
+    return { semMisturador: semMist, cruzamentosAgua: cruzaA, cantos90: cant, trechos: trechos, acessorios: acessorios, pecas: pecas, caixas: caixas, aparelhos: aparelhos, obstaculos: obst, ambientes: obst.ambientes || [], escopo: extra.escopo || null, parametros: extra.parametros || {}, piso: extra.piso, gas: gas, corpos: corpos, aparentes: aparentesE, nichos: nichos };
   }
 
   /* texto curto para o memorial / painel */
@@ -1387,6 +1402,14 @@
     var np = naoPiora(ctx, r.ops, "cruzamento", null); if (!np.ok) return { ok: false, motivo: "transpor " + par.a + " e " + par.b + ": " + np.motivo };
     return { ok: true, ops: r.ops, texto: r.texto, mudados: r.mudados, apagados: [] };
   }
+  /* CANTO DE 90° ENTERRADO: a caixa de inspeção no lugar das curvas (js/hidcaixa90.js), com a mesma recusa das outras correções */
+  function corrigirCanto(ctx, a) {
+    var H9 = dep("HidCaixa90", "./hidcaixa90.js"); if (!H9) return { ok: false, motivo: "o motor das caixas (js/hidcaixa90.js) não está carregado" };
+    var ch = a.ids.join("|"), c = H9.cantos(ctx.estado, {}).filter(function (q) { return q.ids.join("|") === ch; })[0]; if (!c) return { ok: false, motivo: "o canto mudou: rode o Verificar sistemas de novo" };
+    var r = H9.proporCanto(ctx, c, {}); if (!r.ok) return { ok: false, motivo: "caixa de inspeção no canto: " + r.motivo };
+    var np = naoPiora(ctx, r.ops, "caixa90", null); if (!np.ok) return { ok: false, motivo: "caixa de inspeção no canto: " + np.motivo };
+    return { ok: true, ops: r.ops, texto: r.texto, mudados: r.mudados.concat(r.caixas.map(function (k) { return k.id; })), apagados: r.apagados };
+  }
   /* a caixa d'água do projeto antigo: a proposta do HidCaixaReligar com a mesma recusa das outras correções (não pode piorar o modelo) */
   function religarCaixa(ctx, caixa) {
     var HRl = dep("HidCaixaReligar", "./hidcaixareligar.js"); if (!HRl) return { ok: false, motivo: "o motor de religar a caixa não está carregado" };
@@ -1410,6 +1433,7 @@
     if (a.regra === "instalacao.aparente" && c.tipo === "embutir") return { tipo: "embutir", texto: c.texto };
     if (c.tipo === "misturador") return { tipo: "misturador", texto: c.texto, famInst: c.famInst };
     if (c.tipo === "cruzamento") return { tipo: "cruzamento", texto: c.texto, par: c.par };
+    if (c.tipo === "caixa90") return { tipo: "caixa90", texto: c.texto };
     if (c.tipo === "ops" && arr(c.ops).length) return { tipo: "ops", texto: c.texto, ops: c.ops };
     if (c.tipo === "refazer" && arr(c.aparelhos).length) return { tipo: "tracar", texto: "Refazer pelo Traçar automaticamente (o traçado deste aparelho é refeito, com a prévia)", aparelhos: c.aparelhos };
     if (c.tipo === "rt") return { tipo: "rt", texto: c.texto };
@@ -1458,6 +1482,7 @@
       else if (c.tipo === "misturador") r = corrigirMisturador(ctx, a);
       else if (c.tipo === "cruzamento") r = corrigirCruzamento(ctx, a);
       else if (c.tipo === "caixaReligar") r = religarCaixa(ctx, c.caixa);
+      else if (c.tipo === "caixa90") r = corrigirCanto(ctx, a);
       else if (c.tipo === "ops") r = { ok: true, ops: JSON.parse(JSON.stringify(c.ops)), texto: c.texto, mudados: c.ops.map(function (o) { return String(o.id); }), apagados: c.ops.filter(function (o) { return o.op === "apagar"; }).map(function (o) { return String(o.id); }) };
       else return { ok: false, tela: c.tipo, motivo: c.texto, famInst: c.famInst || null, aparelhos: c.aparelhos || null };   /* ligarPeca / tracar / rt: a tela faz (prévia do Traçar) */
     } catch (e) { r = { ok: false, motivo: "a correção falhou: " + (e && e.message ? e.message : e) }; }

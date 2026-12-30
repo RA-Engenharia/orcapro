@@ -342,7 +342,7 @@
         if (!(d > 0.004)) return;
         var k = 4 * u, hz = Math.abs(p[1] - t[1]) < 1e-9, tk = function (c) { return hz ? "M" + r6(c[0]) + " " + r6(c[1] - k) + "L" + r6(c[0]) + " " + r6(c[1] + k) : "M" + r6(c[0] - k) + " " + r6(c[1]) + "L" + r6(c[0] + k) + " " + r6(c[1]); };
         el("path", { d: "M" + r6(p[0]) + " " + r6(p[1]) + "L" + r6(t[0]) + " " + r6(t[1]) + tk(p) + tk(t), "class": "pm-vcota" });
-        var at = { x: r6(tx[0]), y: r6(tx[1]), "font-size": r6(11 * u), "text-anchor": "middle", "dominant-baseline": "central", "class": "pm-vcota-tx" };
+        var at = { x: r6(tx[0]), y: r6(tx[1]), "font-size": r6(11 * u), "text-anchor": "middle", "dominant-baseline": "central", "class": "pm-vcota-tx", style: "stroke-width:" + r6(3 * u) };
         if (gira) at.transform = "rotate(-90 " + r6(tx[0]) + " " + r6(tx[1]) + ")";
         el("text", at).textContent = fmt(d);
       }

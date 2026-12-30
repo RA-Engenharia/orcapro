@@ -277,6 +277,7 @@
       });
       if (res.length || temRede) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); }
       if (!ops.length) return null;
+      U._caixas90(c, ops);
       var recN = U._conferirReligar(c, ops, res);
       if (recN) { U.ultimo = { ok: false, recusado: true, erro: recN.texto, pendencias: [{ chave: "inv.religar", texto: recN.texto }], invariantes: recN.falhas, quando: new Date().getTime() }; status(recN.texto); U._redesenhar(); return false; }
       if (!U._confirmarDn(c, ops, "O piso mudou de nível e refazer as ligações")) { status("Nível automático: ligações NÃO refeitas (os diâmetros desenhados ficam como estão)."); return false; }
@@ -313,6 +314,7 @@
       /* a LINHA DA REDE refaz junto: o ambiente que mudou entra nela no mesmo lote */
       if (est2 && resumo.ambientes.length) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); resumo.redes = RR.resultados; }
       if (!ops.length) return null;
+      if (resumo.ambientes.length) U._caixas90(c, ops);
       var recA = resumo.ambientes.length ? U._conferirReligar(c, ops, resumo.ambientes) : null;
       if (recA) { U.ultimo = { ok: false, recusado: true, erro: recA.texto, resumo: resumo, pendencias: [{ chave: "inv.religar", texto: recA.texto }], invariantes: recA.falhas, quando: new Date().getTime() }; status(recA.texto); U._redesenhar(); return U.ultimo; }
       U._ocupado = true;
@@ -401,6 +403,7 @@
       U._marcar(R);
       var opsL = R.ops.slice(), BEl = dep("BimEdit"), RRl = BEl ? U._redes(c.ops, BEl.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: opsL }])), c.avaliarFam, opsL) : { ops: [], resultados: [] };
       RRl.ops.forEach(function (o) { opsL.push(o); });
+      U._caixas90(c, opsL);
       var recL = U._conferirReligar(c, opsL, [R]);
       if (recL) { U.ultimo = { ok: false, recusado: true, erro: recL.texto, resumo: { kits: [], removidos: [], ambientes: [R] }, pendencias: [{ chave: "inv.religar", texto: recL.texto }], invariantes: recL.falhas, quando: new Date().getTime() }; status(recL.texto); U._redesenhar(); return U.ultimo; }
       U._ocupado = true; var ok = false;
@@ -441,6 +444,7 @@
         res.push(R);
       });
       var RR = U._redes(c.ops, est, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); });
+      U._caixas90(c, ops);
       /* PACOTE 2: o religar de TUDO (linha da rede, modo do baldrame, refazer a rede) passa pelo validador do lote com a mesma regra (só a falha
          NOVA). Falha → nada grava (ops vazias; o _gravar não grava lote vazio) e a recusa nomeada vai para U.ultimo nos três chamadores */
       var recT = res.length ? U._conferirReligar(c, ops, res) : null;
@@ -507,6 +511,7 @@
       if (o1) o1.predioInfo = { id: R.id, decisoes: R.decisoes, pendencias: R.pendencias.map(function (p) { return { chave: p.chave, motivo: p.motivo }; }), unidades: R.unidades.length, prumadas: R.prumadas.length };
       var ops = R.ops.slice(), est2 = BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: ops }]));
       var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); });
+      U._caixas90(c, ops);
       U._igualarDn(c, ops);   /* #87: o DN do desenho = o calculado, no mesmo lote */
       try { if (U._unirAlinhados(c, ops)) U._igualarDn(c, ops); /* sem a luva a perda de carga muda: o DN no limite é refeito */ } catch (eUn) { status("Replicar unidade: não consegui unir os tubos alinhados (" + (eUn && eUn.message ? eUn.message : eUn) + "); confira as luvas."); }
       var ok = U._gravar(c, ops, "hidpredio");
@@ -1114,6 +1119,26 @@
       var R = HR.propor({ antes: antes, depois: arr(ins.trechos), novos: novos, saiu: saiu, pecas: arr(ins.pecas), fixos: pts });
       R.ops.forEach(function (o) { ops.push(o); });
       HR.textos(R).forEach(function (t) { avisos.push({ texto: t.texto, elementos: t.elementos, acao: null, corrigido: true }); });
+      return R;
+    },
+    /* ⚠ CANTO DE 90° ENTERRADO = CAIXA DE INSPEÇÃO (pedido 273, js/hidcaixa90.js): o ramal que saía da casa e virava 90° com duas curvas ficava sem caixa.
+       Vale em todo caminho que traça ou religa (o Traçar, Ligar agora, o nível, a rede, mover/alinhar), sempre por último: a rede refeita nasce de novo com
+       as curvas. Só mexe em tubo do próprio traçado; no desenhado à mão a regra é o aviso do Verificar. */
+    _HC90: function () { var H = dep("HidCaixa90"); if (!H && typeof require === "function") { try { H = require("./hidcaixa90.js"); } catch (e) { H = null; } } return H; },
+    _caixas90: function (c, ops, avisos) {
+      var H = U._HC90(), BE = dep("BimEdit"), BI = global.BimInst; if (!H || !BE || !BI || !arr(ops).length) return null;
+      function conta(est) { var n = {}; arr(BI.verificar(est, c.avaliarFam).itens).forEach(function (a) { n[a.tipo] = (n[a.tipo] || 0) + 1; }); return n; }
+      var R;
+      try {
+        R = H.automatico({ opsModelo: c.ops, ops: ops, avaliarFam: c.avaliarFam, parametros: U.parametros(), conferir: function (antes, depois) {
+          var a = conta(antes), d = conta(depois), pior = Object.keys(d).filter(function (k) { return d[k] > (a[k] || 0); })[0];
+          return pior ? "a rede ficaria com uma pendência nova (" + pior + ")" : null;
+        } });
+      } catch (e) { if (avisos) avisos.push({ texto: "Não consegui conferir os cantos de 90° da rede enterrada (" + (e && e.message ? e.message : e) + "): confira no Verificar.", elementos: [], acao: null }); return null; }
+      if (avisos) {
+        R.feitos.forEach(function (f) { avisos.push({ texto: "Canto de 90° enterrado: " + f.texto + " (" + H.FONTE + ").", elementos: f.caixas.map(function (k) { return k.id; }).concat(f.canto.ids.filter(function (id) { return f.canto.meio.indexOf(id) < 0; })), acao: null, corrigido: true }); });
+        R.recusas.forEach(function (q) { avisos.push({ texto: "Canto de 90° enterrado sem caixa de inspeção: " + q.motivo + ". Mude o caminho do ramal ou ponha a caixa à mão (" + H.FONTE + ").", elementos: q.canto.ids, acao: null }); });
+      }
       return R;
     },
     _conflitosManuais: function (c, ops, resumo) {
@@ -1873,6 +1898,7 @@
       /* ⚠ O TUBO DA PESSOA ACOMPANHA A REDE REFEITA (pedido 261, js/hidreligar.js): a rede nova nasce em outra cota e o ramal que a pessoa ligou nela ficava
          solto, com o cartão mandando apagar. Agora a cadeia dela sobe ou desce junto e a sobra da linha velha sai, na mesma prévia. */
       try { U._religar(c, ops, avisos); } catch (eRl) { avisos.push({ texto: "Não consegui religar à rede nova os tubos que você desenhou (" + (eRl && eRl.message ? eRl.message : eRl) + ").", elementos: [], acao: null }); }
+      U._caixas90(c, ops, avisos);
       var resumo = U._resumo(c, ops);
       /* ⚠ 0 tubo = NADA foi ligado (ao vivo, 18/10/2026: o cartão dizia "Tudo ligado" com 0 tubo): a prévia não abre como
          sucesso — diz o que não ligou e por quê (as estratégias descartadas e as pendências) */
@@ -2898,7 +2924,7 @@
       var R = P.resumo;
       h += '<p data-hid-tr-resumo class="hidtr-nums">' + [[R.tubos, "tubo(s)"], [String(R.metros).replace(".", ","), "m de tubo"], [R.conexoes, "conexão(ões)"], [R.ambientes, "ambiente(s)"]].map(function (x) { return "<span><b>" + x[0] + "</b> " + x[1] + "</span>"; }).join(" ") + "</p>";
       if (P.zero) h += '<p class="hidtr-parado" data-hid-tr-zero="' + P.zero.tubos + '"><b>Refeito do zero.</b> Ao aplicar, ' + (P.zero.tubos === 1 ? "sai 1 tubo que existe" : "saem os " + P.zero.tubos + " tubos que existem") + " hoje" + (P.zero.aMao.length ? " (" + P.zero.aMao.length + " " + (P.zero.aMao.length === 1 ? "desenhado" : "desenhados") + " à mão)" : "") + ". Louças e metais ficam.</p>";
-      if (!P.curto && !P.barrilete && (P.doZero || U._temTubos())) h += '<label class="hidtr-zero"><input type="checkbox" data-hid-tr-dozero' + (P.doZero ? " checked" : "") + "> Desconsiderar o que já existe (refazer do zero)</label>";
+      if (!P.curto && !P.barrilete && !(P.escopo && P.escopo.tipo === "corrigir") && (P.doZero || U._temTubos())) h += '<label class="hidtr-zero"><input type="checkbox" data-hid-tr-dozero' + (P.doZero ? " checked" : "") + "> Desconsiderar o que já existe (refazer do zero)</label>";
       if (R.caixaPosta) h += '<p class="hidtr-ok" data-hid-tr-caixa="' + esc(R.caixaPosta.id) + '">' + esc(R.caixaPosta.texto) + "</p>";
       if (P.comparacao) h += U._comparacaoHtml(P);
       else if (U._podeComparar(P)) h += '<p class="hidtr-cmp-bt"><button type="button" class="btn sm" data-hid-tr="comparar" title="Calcula os outros caminhos possíveis e põe lado a lado: tubo, conexões, choques, custo do orçamento e pressão no pior ponto">Comparar opções</button><span class="muted">' + (P.opcoes > 1 ? P.opcoes + " caminhos possíveis" : "Outros caminhos, lado a lado") + "</span></p>";
@@ -2970,7 +2996,7 @@
       var el = d.getElementById("hid-tracar");
       if (!el) {
         el = d.createElement("div"); el.id = "hid-tracar"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Traçar automaticamente — prévia");
-        el.style.cssText = "position:fixed;right:16px;top:120px;z-index:100000;width:min(360px,calc(100vw - 32px));max-height:70vh;overflow:auto;background:var(--surface,#fff);color:var(--text,#1a1a1a);border:1px solid var(--border,#c3d0df);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.22);padding:0 12px;font-size:12.5px;line-height:1.45";
+        el.style.cssText = "position:fixed;right:16px;top:120px;z-index:100000;width:min(360px,calc(100vw - 32px));max-height:70vh;overflow:auto;background:var(--surface,#fff);color:var(--texto,#1a1a1a);border:1px solid var(--border,#c3d0df);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.22);padding:0 12px;font-size:12.5px;line-height:1.45";
         el.addEventListener("click", function (ev) {
           var tx = ev.target && ev.target.closest ? ev.target.closest(".hidtr-tx") : null; if (tx) { tx.classList.toggle("aberto"); return; }
           var b = ev.target && ev.target.closest ? ev.target.closest("[data-hid-tr]") : null; if (!b) return;
@@ -3147,6 +3173,7 @@
       });
       if (falhou) return null;
       if (arr(est2.hidRedes).length) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); }
+      if (resD.length) U._caixas90(c, ops);
       /* mover/alinhar: aqui a falha NOVA vira PENDÊNCIA visível (não recusa) — recusar cairia no arraste, que no Alinhar da caixa recusa o movimento
          inteiro (o tubo a 45° escorregaria além da conexão); o usuário vê o motivo no painel e refaz o traçado */
       var recD = resD.length ? U._conferirReligar(c, ops, resD) : null;

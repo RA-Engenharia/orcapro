@@ -930,7 +930,7 @@
         var a = mundo(xa, z), b = mundo(xb, z), a1 = mundo(xa, z - tq), a2 = mundo(xa, z + tq), b1 = mundo(xb, z - tq), b2 = mundo(xb, z + tq), m = mundo((xa + xb) / 2, z + lado * 9 * u);
         el("path", { d: "M" + r6(a.x) + " " + r6(a.z) + "L" + r6(b.x) + " " + r6(b.z) + "M" + r6(a1.x) + " " + r6(a1.z) + "L" + r6(a2.x) + " " + r6(a2.z) + "M" + r6(b1.x) + " " + r6(b1.z) + "L" + r6(b2.x) + " " + r6(b2.z), "class": "pm-vcota" });
         var g = -(w.rotY || 0) * 180 / Math.PI; g = ((g % 180) + 180) % 180; if (g > 90 + 1e-6) g -= 180;   /* o texto nunca fica de cabeça para baixo */
-        var tx = el("text", { x: r6(m.x), y: r6(m.z), "font-size": r6(11 * u), "text-anchor": "middle", "dominant-baseline": "central", transform: "rotate(" + r6(g) + " " + r6(m.x) + " " + r6(m.z) + ")", "class": "pm-vcota-tx" });
+        var tx = el("text", { x: r6(m.x), y: r6(m.z), "font-size": r6(11 * u), "text-anchor": "middle", "dominant-baseline": "central", transform: "rotate(" + r6(g) + " " + r6(m.x) + " " + r6(m.z) + ")", "class": "pm-vcota-tx", style: "stroke-width:" + r6(3 * u) });
         tx.textContent = fmt(d);
       }
       if (v.c.esq != null) cota(v.c.x0 - v.c.esq, v.c.x0);
